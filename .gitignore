@@ -10,3 +10,4 @@
 /papers/
 /setup*.log
 /_build/
+/.claude/worktrees/

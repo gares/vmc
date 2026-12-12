@@ -17,7 +17,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 status=0
 for f in "$@"; do
   # The flags dune passes to rocq for this file (this also builds its dependencies).
-  args="$(opam exec -- dune rocq top --toplevel=echo "$f" 2>"$tmp/dune.err")" || {
+  args="$(opam exec -- dune rocq top --root "$repo" --toplevel=echo "$f" 2>"$tmp/dune.err")" || {
     cat "$tmp/dune.err"; status=1; continue; }
   read -r -a argv <<<"$args"
   # Replace -topfile PATH by compiling PATH itself, with timing, into a scratch .vo.

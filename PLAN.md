@@ -106,7 +106,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] Build/check script, documented in `README.setup.md`
 
 **M1, vertical slice** (`ACC`, `PUSH`, `APPLY`, `GRAB`, `RETURN`, `CLOSURE`, `MAKEBLOCK`, `SWITCH`, `ACCUMULATE`, `STOP` through every layer; removes the main risks early)
-- [ ] L0: `convSpecη` and the primitive-free fragment predicate (A)
+- [x] L0: `convSpecη` and the primitive-free fragment predicate (A)
 - [ ] L1: lambda IR, accumulator semantics, denotation `v ≈ t`, evaluation-soundness lemma (B)
 - [ ] L2: abstract machine, compiler port, simulation proof (C)
 - [ ] L3: value layout, non-moving allocation model, rooting-discipline type, GC glue lemma (D)

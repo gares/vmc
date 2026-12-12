@@ -22,7 +22,7 @@ diff -q "$tmp/rocq_arity.h" c/src/rocq_arity.h
 echo "ok (regenerate with scripts/gen-opcodes.sh if this fails)"
 
 step "dune build"
-opam exec -- dune build
+opam exec -- dune build --root "$repo"
 echo ok
 
 step "refinedc check"
