@@ -68,16 +68,23 @@ where Cerberus/Caesium rejects a construct or treats it as undefined behaviour
   in new files and new proofs. MetaRocq's own lemmas are used as they are.
   Since Rocq 9.3 ssreflect's rewrite tactic is named `rw` (`rewrite` is a
   compatibility alias): use `rw`.
-- **Proof-step time limits.** A proof step or command that takes more than
-  **2 seconds** must be reported as a warning (to the user, and in the commit
-  that introduces it) and is a candidate for rework. Any command is **stopped
-  after 1 minute**:
+- **Proof-step time limits.** A proof step or command over its threshold must
+  be reported as a warning (to the user, and in the commit that introduces it)
+  and is a candidate for rework:
+  - hand-written Rocq (`theories/`): any step over **2 seconds**;
+  - RefinedC's generated proofs (`c/src/proofs/**`), which run the automation
+    over a whole C function in one step: any step over **10 seconds**, or a
+    whole function (one `generated_proof_*.v` file) over **30 seconds**.
+
+  Any command is **stopped after 1 minute**, everywhere; a step that hits this
+  limit must be reworked (split the C function, add Lithium rules, simplify
+  side conditions) before the work is merged. The limits are enforced by:
   - builds: `theories/dune` passes `-set "Default Timeout=60"`;
   - interactive work through the `rocq` MCP server: `ROCQ_STEP_TIMEOUT` and
     `ROCQ_QED_TIMEOUT` are 60 in `.mcp.json`;
   - before committing proofs, run `scripts/rocq-timing.sh FILE.v...` on the
     changed files (theories or RefinedC's `c/src/proofs/**`): it prints a
-    `WARNING` for every sentence over 2 s and stops any command after 60 s
-    (RefinedC's generated dune files take no extra flags, so this script is
-    the 1-minute guard for them).
+    `WARNING` for every step and file over the thresholds above and stops any
+    command after 60 s (RefinedC's generated dune files take no extra flags,
+    so this script is the 1-minute guard for them).
 - Never delete parts of `_build` by hand; use `dune clean`.

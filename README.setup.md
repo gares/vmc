@@ -90,7 +90,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | `scripts/check.sh` | Everything: opcode files up to date, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 60 s |
 | `refinedc check c/src/FILE.c` | Verify one C file |
-| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s, stop after 60 s |
+| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 30 s for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 60 s |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
 
 ### Source trees and papers

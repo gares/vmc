@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Recompiles Rocq files with per-sentence timing and prints a WARNING for every
 # sentence (proof step or command) that takes more than $WARN_SECS seconds
-# (default 2). Every command is stopped after $TIMEOUT_SECS seconds (default 60).
-# Works for theories/ and for RefinedC's generated proofs in c/src/proofs/.
+# (default 2). RefinedC's generated proofs (c/src/proofs/**) run the automation
+# over a whole C function in one sentence, so for them the threshold is
+# $RC_WARN_SECS (default 10), plus a WARNING when the whole file (one C
+# function) takes more than $RC_FILE_SECS seconds (default 30).
+# Every command is stopped after $TIMEOUT_SECS seconds (default 60).
 #
 # Usage: scripts/rocq-timing.sh FILE.v...   (paths relative to the repository root)
 # Exit status: 1 if a file fails to compile (including a timeout), else 0.
@@ -11,6 +14,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"
 export OPAMSWITCH="$repo"
 WARN_SECS="${WARN_SECS:-2}"
+RC_WARN_SECS="${RC_WARN_SECS:-10}"
+RC_FILE_SECS="${RC_FILE_SECS:-30}"
 TIMEOUT_SECS="${TIMEOUT_SECS:-60}"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
@@ -38,9 +43,17 @@ for f in "$@"; do
     echo "FAILED $f"; status=1
   fi
   # Lines look like: Chars 120 - 135 [tactic~...] 2.345 secs (2.3u,0.01s)
-  gawk -v f="$f" -v w="$WARN_SECS" '
-    match($0, /^Chars ([0-9]+) - ([0-9]+) \[(.*)\] ([0-9.]+) secs/, m) && m[4] + 0 > w {
-      printf "WARNING %s:chars %s-%s took %.2fs: %s\n", f, m[1], m[2], m[4], substr(m[3], 1, 80) }' \
+  case "$f" in
+    c/src/proofs/*|*/c/src/proofs/*) w="$RC_WARN_SECS"; total="$RC_FILE_SECS" ;;
+    *) w="$WARN_SECS"; total="" ;;
+  esac
+  gawk -v f="$f" -v w="$w" -v total="$total" '
+    match($0, /^Chars ([0-9]+) - ([0-9]+) \[(.*)\] ([0-9.]+) secs/, m) {
+      sum += m[4]
+      if (m[4] + 0 > w)
+        printf "WARNING %s:chars %s-%s took %.2fs: %s\n", f, m[1], m[2], m[4], substr(m[3], 1, 80) }
+    END { if (total != "" && sum > total + 0)
+            printf "WARNING %s: whole file took %.2fs (over %ss)\n", f, sum, total }' \
     "$tmp/time" 2>/dev/null
   rm -f "$tmp/time"
 done
