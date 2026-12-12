@@ -575,13 +575,16 @@ Qed.
 Lemma prefix_le st1 st2 FV :
   st_le st1 st2 -> prefix (rev (fv_rev (cs_fv st2))) FV -> prefix (rev (fv_rev (cs_fv st1))) FV.
 Proof.
-Admitted.
+move=> [[new E] _] [l3 E3]; exists (rev new ++ l3).
+by move: E3; rw E !rev_eq List.rev_app_distr -app_assoc.
+Qed.
 
 Lemma funs_le st1 st2 :
   st_le st1 st2 -> (forall seg, In seg (cs_funs st2) -> Placed seg) ->
   (forall seg, In seg (cs_funs st1) -> Placed seg).
 Proof.
-Admitted.
+move=> [_ [[fs E] _]] H seg Hin; apply: H; rw E; apply/in_or_app; by right.
+Qed.
 
 (** ** Closures *)
 
@@ -686,13 +689,44 @@ Lemma branch_post cont tt R sz szb branch annot Rb s1 sb v L ct t' Rb' :
   r_sp Rb' = L ++ r_sp Rb -> r_env Rb' = r_env Rb -> r_extra Rb' = r_extra Rb ->
   Post (add_pop #|L| (branch :: ct)) t' v sb Rb' -> Post cont tt v s1 R.
 Proof.
-Admitted.
+move=> [Ea [Ee [[k [Ek [Eb [_ [_ [Esp Ex]]]]]]|[l [Eb [_ [_ [Esp [Ex Hc]]]]]]]]] Hs E1 E2 E3;
+  subst branch.
+- rw /Post Ek (_ : ret_drop (add_pop #|L| (Kreturn k :: ct)) = Some (#|L| + k)) //.
+  move=> H extras ra e x rest Hf [L0 [F1 [F2 F3]]].
+  have [w [s' [Hs' Hw]]] := H extras ra e x rest Hf
+    ltac:(exists (L ++ L0); rw E1 Esp F1 -app_assoc length_app E3 Ex; split => //; lia).
+  by exists w, s'; split => //; apply: star_trans Hs Hs'.
+- have Er : ret_drop (add_pop #|L| (Kjump :: ct)) = Some #|L|.
+    by rw /=; case: Nat.eqb_spec => [->|_] //=; rw Nat.add_0_r.
+  rw /Post Er => H.
+  have [w [s' [Hs' [Hw Hd]]]] := H [] (Cpos (lpos l)) (r_env R) (r_extra R) (r_sp R) ltac:(done)
+    ltac:(exists L; rw E1 Esp E3 Ex; split => //).
+  rw /done_ret in Hd; subst s'.
+  apply: (Post_pre _ _ _ _ _ _ w (star_trans _ _ _ _ _ Hs Hs')).
+  apply: finish; last by [].
+  have := Hc (set_accu R w); rw /at_pc /=.
+  by [].
+Qed.
 
 (** ** The simulation, case by case *)
 
 Lemma sim_rel ρ n v : nth_error ρ n = Some v -> P_eval ρ (Lrel n) v.
 Proof.
-Admitted.
+move=> Hn r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv.
+apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+apply bind_inv in Hc as [k [st2 [E2 Hc]]].
+move: Hc => [Ec Es]; subst code st'.
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+have [v0 [w [Hv0 [Hvw [Hx [Hst Hacc]]]]]] :=
+  var_ok _ _ _ _ _ _ _ _ _ _ E2 ltac:(lia) Hok1 Hpre Hcenv Henv.
+move: Hv0; rw /= Nat.sub_0_r Hn => -[Ev]; subst v0.
+have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
+apply: Post_pre Hs _.
+have Hk : (if k is Kpush then S tt else tt) = tt
+  by have := pos_rel_entry _ _ _ _ _ _ E2; case: (k).
+rw Hk in Hm'.
+by apply: finish Hm' _.
+Qed.
 
 Lemma sim_lam ρ ids b : P_eval ρ (Llam ids b) (L.Vclos ρ #|ids| b).
 Proof.
@@ -706,7 +740,17 @@ Admitted.
 
 Lemma sim_int ρ tag : P_eval ρ (Lint tag) (L.Vint tag).
 Proof.
-Admitted.
+move=> r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv.
+apply bind_inv in Hc as [[] [st1 [_ Hc]]].
+rw /compile_structured_constant in Hc.
+apply bind_inv in Hc as [[] [st2 [_ Hc]]].
+move: Hc => [Ec _]; subst code.
+have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm erefl
+  (ltac:(by move: Hwf => /= ->) :
+     sexec1 (Kconst (Const_b0 tag)) R = Some (set_accu R (Vint (Z.of_nat tag))))
+  (fun _ E => ltac:(discriminate E)).
+apply: Post_pre Hs _; apply: finish Hm' _; exact: vr_int.
+Qed.
 
 Lemma sim_makeblock ρ tag args vs :
   eval_args_ok ρ args vs -> P_args ρ args vs -> P_eval ρ (Lmakeblock tag args) (L.Vblock tag vs).
