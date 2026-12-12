@@ -1155,6 +1155,74 @@ have [? [_ [_ Hm]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ t R Hpl
 exact: Hm.
 Qed.
 
+Lemma fields_from_block t fs k n :
+  k + n <= #|fs| -> fields_from (Vblock t fs) k n = Some (firstn n (skipn k fs)).
+Proof.
+elim: n k => [|n IH] k Hk; first by [].
+have [x Hx] : exists x, nth_error fs k = Some x.
+  by case E: (nth_error fs k) => [x|]; [exists x|move/nth_error_None: E; lia].
+rw /= Hx IH; first lia.
+congr Some; elim: k fs Hx {Hk IH} => [|k IH] [|y fs] //=; first by case=> ->.
+exact: IH.
+Qed.
+
+Lemma fields_from_all t fs : fields_from (Vblock t fs) 0 #|fs| = Some fs.
+Proof. by rw fields_from_block // skipn_0 firstn_all. Qed.
+
+Lemma cenv_ok_param r szb ar : cenv_ok r szb 0 -> cenv_ok (push_param ar szb r) (szb + ar) 0.
+Proof.
+move=> [Ho [Hl Hc]]; split => //; split; first by rw /= length_add_param Hl; lia.
+move=> i pos /=; rw nth_add_param; case: Nat.ltb_spec => Hi.
+- by move=> [<-]; lia.
+- by move/Hc; lia.
+Qed.
+
+Lemma env_rel_param ρ r szb FV Rb R' vs ws :
+  cenv_ok r szb 0 -> env_rel ρ r szb FV Rb -> Forall2 vrel vs ws ->
+  r_sp R' = map SVal ws ++ r_sp Rb -> r_env R' = r_env Rb ->
+  env_rel (List.rev vs ++ ρ) (push_param #|vs| szb r) (szb + #|vs|) FV R'.
+Proof.
+move=> [_ [_ Hc]] [Hsz [Hst Hfv]] Hf E1 E2.
+have Hlw := Forall2_length Hf.
+split; first by rw E1 length_app length_map; lia.
+split.
+- move=> i /= Hi; rw nth_add_param.
+  case: (Nat.ltb_spec i #|vs|) => Hiv.
+  + have [v0 Hv0] : exists v0, nth_error vs (#|vs| - 1 - i) = Some v0.
+      by case E: (nth_error vs _) => [v0|]; [exists v0|move/nth_error_None: E; lia].
+    have [w0 [Hw0 Hvw]] := Forall2_nth_error_Some _ _ Hf Hv0.
+    exists (S i + szb), v0, w0; split => //; split.
+      have Hi' : i < #|List.rev vs| by rw List.length_rev.
+      rw (nth_error_app1 _ _ Hi') List.nth_error_rev; case: Nat.ltb_spec => H; last lia.
+      by rw (_ : #|vs| - S i = #|vs| - 1 - i); first lia.
+    split => //.
+    rw E1 (_ : szb + #|vs| - (S i + szb) = #|vs| - 1 - i); first lia.
+    have Hi2 : #|vs| - 1 - i < #|map SVal ws| by rw length_map; lia.
+    by rw /nth_val (nth_error_app1 _ _ Hi2) nth_error_map Hw0.
+  + have [pos [v0 [w0 [Hp [Hv [Hw Hvw]]]]]] := Hst (i - #|vs|) ltac:(lia).
+    have Hpos := Hc _ _ Hp.
+    exists pos, v0, w0; split => //; split.
+      by rw nth_error_app2 List.length_rev.
+    split => //.
+    rw E1 nth_val_app_r length_map; first lia.
+    by rw -Hlw (_ : szb + #|vs| - pos - #|vs| = szb - pos); first lia.
+- move=> q j Hq; have [Hj [v0 [w0 [Hv [Hw Hvw]]]]] := Hfv q j Hq.
+  split => //; exists v0, w0; rw E2; split => //.
+  rw /= nth_error_app2 List.length_rev; first lia.
+  by rw (_ : nb_stack r + #|vs| + j - 1 - #|vs| = nb_stack r + j - 1); first lia.
+Qed.
+
+Lemma saved_ok cont tt R w sz szb branch annot Rb :
+  mode cont tt (set_accu R w) sz szb branch annot Rb -> sz <= #|r_sp R| ->
+  saved_stack (value_of_annot annot) (r_sp Rb) sz =
+  Some (Vblock default_tag (map item_value (firstn sz (r_sp R)))).
+Proof.
+move=> [_ [_ [[k [_ [_ [_ [Htc [Esp _]]]]]]|[l [_ [_ [Htc [Esp _]]]]]]]] Hsz;
+  case: sz Hsz => [|sz] Hsz //; rw /saved_stack /is_tailrec_switch /= Htc /= Esp.
+- by rw /slice skipn_0 firstn_length_le //; rw Nat.eqb_refl.
+- by rw /slice /= firstn_length_le //; rw Nat.eqb_refl.
+Qed.
+
 (** ** The simulation, case by case *)
 
 Lemma sim_rel ρ n v : nth_error ρ n = Some v -> P_eval ρ (Lrel n) v.
