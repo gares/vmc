@@ -570,6 +570,44 @@ move: Hk; rw /pos_rel; case: (Nat.leb_spec i (nb_stack r)) => Hle.
     by rw Nat.sub_diag.
 Qed.
 
+(** ** Unfolding the compiler, one construct at a time *)
+
+Local Notation "x <- m ;; k" := (bind m (fun x => k))
+  (at level 61, m at next level, right associativity).
+Local Notation "' p <- m ;; k" := (bind m (fun x => let p := x in k))
+  (at level 61, p pattern, m at next level, right associativity).
+Local Notation "m ;;; k" := (bind m (fun _ => k))
+  (at level 61, right associativity).
+
+Lemma compile_lam_rel r n sz cont :
+  compile_lam ge r (Lrel n) sz cont =
+  (set_max_stack_size sz ;;; k <- pos_rel (S n) r sz ;; ret (k :: cont)).
+Proof. reflexivity. Qed.
+
+Lemma compile_lam_lam r ids b sz cont :
+  compile_lam ge r (Llam ids b) sz cont =
+  (set_max_stack_size sz ;;;
+   lbl_fun <- new_label ;;
+   '(cont_fun, fv, max_fun) <-
+     in_new_function (compile_lam ge (comp_env_fun #|ids|) b #|ids| [Kreturn #|ids|]) ;;
+   push_fun (add_grab #|ids| lbl_fun (ensure_stack_capacity max_fun cont_fun)) ;;;
+   compile_fv r (fv_rev fv) sz (Kclosure lbl_fun (size fv) :: cont)).
+Proof. reflexivity. Qed.
+
+Lemma compile_lam_app r f args sz cont :
+  compile_lam ge r (Lapp f args) sz cont =
+  (set_max_stack_size sz ;;;
+   comp_app (compile_lam ge r) (fun a sz cont => compile_lam ge r a sz cont) f args sz cont).
+Proof. reflexivity. Qed.
+
+Lemma compile_lam_makeblock r tag args sz cont :
+  compile_lam ge r (Lmakeblock tag args) sz cont =
+  (set_max_stack_size sz ;;;
+   cont <- code_makeblock (sz + #|args| - 1) #|args| tag cont ;;
+   if #|args| =? 0 then ret cont
+   else comp_args (fun a sz cont => compile_lam ge r a sz cont) args sz cont).
+Proof. reflexivity. Qed.
+
 (** ** Compiler state *)
 
 Lemma prefix_le st1 st2 FV :
@@ -584,6 +622,26 @@ Lemma funs_le st1 st2 :
   (forall seg, In seg (cs_funs st1) -> Placed seg).
 Proof.
 move=> [_ [[fs E] _]] H seg Hin; apply: H; rw E; apply/in_or_app; by right.
+Qed.
+
+Lemma matchk_dec i k t s R d :
+  matchk (i :: k) t s R -> ctrl i -> dinstr lpos i = Some d -> instr_ok i ->
+  exists q, s = at_pc (Cpos q) R /\
+    decode c (Cpos q) = Some (d, (q + isize (emit_instr i))%Z) /\
+    placed (q + isize (emit_instr i)) (emit_code k).
+Proof.
+move=> H Hc Hd Hok; have [q [-> Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ H Hc.
+by exists q; split => //; apply: decode_instr Hd Hok Hpl.
+Qed.
+
+Lemma in_new_function_funs {A} (m : M A) st a fv1 mx st' :
+  in_new_function m st = ((a, fv1, mx), st') ->
+  exists st0 st1, m st0 = (a, st1) /\ cs_fv st0 = empty_fv /\ cs_fv st1 = fv1 /\
+    cs_funs st' = cs_funs st1.
+Proof.
+rw /in_new_function /bind /get_fv /get_max /set_fv /set_max /=.
+case Em: (m _) => [a' st2] [<- <- _ <-].
+by eexists _, st2; split; first exact: Em.
 Qed.
 
 (** ** Closures *)
@@ -768,7 +826,66 @@ Qed.
 
 Lemma sim_lam ρ ids b : P_eval ρ (Llam ids b) (L.Vclos ρ #|ids| b).
 Proof.
-Admitted.
+move=> r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+move: Hwf => /= /andP [/Nat.ltb_lt Hn Hwfb].
+rw compile_lam_lam in Hc.
+apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+apply bind_inv in Hc as [lbl [st2 [E2 Hc]]].
+apply bind_inv in Hc as [[[body fv] mx] [st3 [E3 Hc]]]; cbv beta iota zeta in Hc.
+apply bind_inv in Hc as [[] [st4 [E4 Hc]]].
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+have [_ Hok2] := mono_new_label _ _ _ E2 Hok1.
+have [_ Hok3] := mono_in_new_function _ (compile_lam_mono ge _ _ _ _) _ _ _ E3 Hok2.
+have [_ Hok4] := mono_push_fun _ _ _ _ E4 Hok3.
+have [Hle5 _] := mono_compile_fv _ _ _ _ _ _ _ Hc Hok4.
+have [st0 [st5 [Eb [E0 [E5 Ef]]]]] := in_new_function_funs _ _ _ _ _ _ E3.
+have Hok0 : fv_ok st0 by rw /fv_ok E0.
+have [_ Hok5] := compile_lam_mono ge _ _ _ _ _ _ _ Eb Hok0.
+have Hin4 : In (add_grab #|ids| lbl (ensure_stack_capacity mx body)) (cs_funs st4).
+  by move: E4; rw /push_fun => -[<-] /=; left.
+have Hfuns4 := funs_le _ _ Hle5 Hfuns.
+have Hfun : fun_code #|ids| b lbl (rev (fv_rev fv)).
+  exists st0, body, st5, mx; split => //; split => //; split; first by rw E5.
+  split; first exact: Hfuns4 _ Hin4.
+  split => // seg; rw -Ef => Hs; apply: Hfuns4.
+  by move: E4; rw /push_fun => -[<-] /=; right.
+have Hscope := compile_lam_scope ge (comp_env_fun #|ids|) b #|ids| [Kreturn #|ids|] st0 body st5
+  #|ρ| Hwfb Eb ltac:(by rw E0).
+rw E5 in Hscope.
+have Hsize : size fv = #|fv_rev fv| by move: Hok5; rw /fv_ok E5.
+case Efv: (fv_rev fv) Hc Hscope Hsize Hfun => [|d l] Hc Hscope Hsize Hfun.
+- move: Hc => [Ec Es]; subst code st'.
+  have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ _ Hm erefl erefl erefl.
+  subst s; set w := Vclos (Cpos (lpos lbl)) closure_info [].
+  apply: (Post_pre _ _ _ _ (at_pc (Cpos (q + isize (emit_instr (Kclosure lbl (size fv)))))
+                              (set_accu R w)) R w).
+    apply: star_one; rw /at_pc /=; move: Hd; rw Hsize => Hd.
+    by apply: SR_closure Hd _.
+  apply: finish; first exact: matchk_at.
+  apply: (vr_clos _ _ _ _ _ _ Hfun Hwfb) => q0 j.
+  by rw rev_eq /= nth_error_nil.
+- have Hj : Forall (fun d => let 'FVrel j := d in 1 <= j) (d :: l).
+    apply/Forall_forall => -[j] Hin.
+    by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+  have [ws [wl [s' [Hs [Hf Hm']]]]] := compile_fv_run _ _ _ _ _ _ _ _ _ _ _ _ Hc
+    ltac:(discriminate) Hj Hok4 Hpre Hcenv Henv Hm.
+  have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ _ Hm' erefl erefl erefl.
+  subst s'.
+  have Hlen : size fv = #|wl :: List.rev ws|.
+    by rw Hsize (Forall2_length Hf) length_app /= List.length_rev; lia.
+  set w := Vclos (Cpos (lpos lbl)) closure_info (wl :: List.rev ws).
+  apply: (Post_pre _ _ _ _ (at_pc (Cpos (q + isize (emit_instr (Kclosure lbl (size fv))))) (set_accu R w)) R w).
+    apply: (star_trans _ _ _ _ _ Hs); apply: star_one; rw /at_pc /=.
+    move: Hd; rw Hlen => Hd.
+    exact: SR_closure Hd (pop_vals_map (wl :: List.rev ws) _).
+  apply: finish; first exact: matchk_at.
+  apply: (vr_clos _ _ _ _ _ _ Hfun Hwfb) => q0 j.
+  rw rev_eq => Hq.
+  have Hf' := Forall2_rev _ _ _ _ _ Hf.
+  rw List.rev_app_distr in Hf'.
+  have [w0 [Hw0 [v [Hv Hvw]]]] := Forall2_nth_error_Some _ _ Hf' Hq.
+  by exists v, w0.
+Qed.
 
 Lemma sim_app ρ f args vf vs v :
   P_args ρ args vs -> P_eval ρ f vf -> apply_ok vf vs v -> P_apply vf vs v ->
