@@ -42,7 +42,16 @@ Definition vmlay_set_addr (L : vmlay) (A : gmap blk loc) : vmlay :=
 (** Address of block [b] (the first field). *)
 Definition addr_of (L : vmlay) (b : blk) : loc := L.(vl_addr) !!! b.
 
-Definition header_val (wosize tag : Z) (color : Z) : Z := wosize * 1024 + color + tag.
+(** An OCaml header: [wosize] above bit 10, the 2-bit GC colour in bits 8-9,
+    the tag in bits 0-7 (OCaml 4.14 [Make_header]). *)
+Definition header_val (wosize tag : Z) (color : Z) : Z :=
+  wosize * 1024 + (color `mod` 4) * 256 + tag `mod` 256.
+
+(** The bytecode is not empty and lies in the range of [intnat] (so that
+    [StoreRA] does not overflow). A notation, so that Lithium sees through it. *)
+Notation code_wf L :=
+  ((0 < length (vl_prog L))%nat ∧ 0 ≤ (vl_code L).2 ∧
+   (vl_code L).2 + 4 * Z.of_nat (length (vl_prog L)) < max_int i64) (only parsing).
 
 (** Number of free words below [sp]. A definition (not unfolded by [simpl]),
     so that Lithium can instantiate the stack of a [vm_state] by unification. *)
@@ -53,22 +62,19 @@ Section types.
 
   (** ** Words
 
-      Open points (the handlers concerned are trusted for now):
-      - [WCode]: [Code_val(v) = pc + ...] stores a [code_t], i.e. pointer
-        bytes, while [Field(v, 0)] reads integer bytes; this definition only
-        covers the latter (the form after a read at [IntOp], which exposes
-        the provenance). CLOSURE and GRAB need a [vmword] that accepts both.
-      - [WRet]: [StoreRA(p)] is [(value)p + 1]; the arithmetic drops the
-        provenance in Caesium, so the pointer rebuilt by [LoadRA] cannot be
-        dereferenced. RETURN, GRAB and ACCUMULATE need a provenance-restoring
-        rewrite of [LoadRA] (e.g. [copy_alloc_id] from the code base). *)
+      Code pointers ([WCode], the [Code_val] of a closure) are stored as
+      integers with provenance, i.e. as written by [(value)p]; return
+      addresses ([WRet], [StoreRA(p)] = [(value)p + 1]) are plain integers,
+      whose provenance [LoadRA] restores with [copy_alloc_id] (see
+      c/DISCREPANCIES.md, category [caesium]). Both point into the bytecode. *)
   Definition word_val (L : vmlay) (w : word) (v : val) : iProp Σ :=
     match w with
     | WInt n => ⌜val_to_Z v i64 = Some (2 * n + 1)%Z⌝
     | WPtr b => ⌜b ∈ dom L.(vl_addr)⌝ ∗ v ◁ᵥ (addr_of L b) @ intptr i64
     | WAtom t => v ◁ᵥ (L.(vl_atoms) offset{value_ly}ₗ (t + 1)) @ intptr i64
-    | WCode c => v ◁ᵥ (L.(vl_code) offset{code_ly}ₗ c) @ intptr i64
-    | WRet c => ⌜val_to_Z v i64 = Some ((L.(vl_code) offset{code_ly}ₗ c).2 + 1)%Z⌝
+    | WCode c => ⌜0 ≤ c ≤ length L.(vl_prog)⌝ ∗ v ◁ᵥ (L.(vl_code) offset{code_ly}ₗ c) @ intptr i64
+    | WRet c => ⌜0 ≤ c ≤ length L.(vl_prog)⌝ ∗
+                ⌜val_to_Z v i64 = Some ((L.(vl_code) offset{code_ly}ₗ c).2 + 1)%Z⌝
     end%I.
 
   Global Instance word_val_persistent L w v : Persistent (word_val L w v).
@@ -81,8 +87,9 @@ Section types.
       unfold int; simpl_type. iDestruct "H" as %?. eauto.
     - iIntros "H"; iDestruct (intptr_wand_int with "H") as "H".
       unfold int; simpl_type; iDestruct "H" as %?; eauto.
-    - iIntros "H"; iDestruct (intptr_wand_int with "H") as "H".
+    - iIntros "(_&H)"; iDestruct (intptr_wand_int with "H") as "H".
       unfold int; simpl_type; iDestruct "H" as %?; eauto.
+    - iIntros "(_&%)"; iPureIntro; eauto.
   Qed.
 
   Program Definition vmword_type (L : vmlay) (w : word) : type := {|
@@ -172,11 +179,14 @@ End types.
 Global Typeclasses Opaque vmword_type vmword heap_own block_hdr stkptr.
 
 (** The memory of an L3 state besides the registers (which are in
-    [struct vm_state]): bytecode, VM stack, heap. A notation, so that
+    [struct vm_state]): bytecode, VM stack (and its bound: here rather than
+    in the struct, so that a callee's stack is determined by the stack
+    array before the bound is checked), heap. A notation, so that
     Lithium sees the three separate resources. *)
 Abbreviation vm_mem L sg :=
   ((vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
    (vl_stk L ◁ₗ array value_ly (stack_tys L (st_stack sg))) ∗
+   ⌜(length (st_stack sg) ≤ vl_cap L)%nat⌝ ∗
    heap_own L (st_heap sg))%I.
 
 Notation "vmword< L >" := (vmword L) (only printing, format "'vmword<' L '>'") : printing_sugar.

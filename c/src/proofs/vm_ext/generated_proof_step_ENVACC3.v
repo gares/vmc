@@ -1,0 +1,45 @@
+From refinedc.typing Require Import typing.
+From vmc.c.src.vm_ext Require Import generated_code.
+From vmc.c.src.vm_ext Require Import generated_spec.
+From caesium Require Import builtins_specs.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelSlice.
+From VMC.Repr Require Import StatePtr.
+From VMC.Repr Require Import ModelClosure.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import Rules.
+From VMC.Repr Require Import RulesSlice.
+From VMC.Repr Require Import RulesClosure.
+From VMC.Repr Require Import RulesExt.
+Set Default Proof Using "Type".
+
+(* Generated from [c/src/vm_ext.c]. *)
+Section proof_step_ENVACC3.
+  Context `{!typeG Σ} `{!globalG Σ}.
+
+  (* Typing proof for [step_ENVACC3]. *)
+  Lemma type_step_ENVACC3  :
+    ⊢ typed_function impl_step_ENVACC3 (type_of_step_ENVACC3 ).
+  Proof.
+    Local Open Scope printing_sugar.
+    start_function "step_ENVACC3" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s.
+    prepare_parameters (L pc0 stk a e x h p).
+    split_blocks ((
+      ∅
+    )%I : gmap label (iProp Σ)) (
+      @nil Prop
+    ).
+    - repeat liRStep; liShow.
+      all: print_typesystem_goal "step_ENVACC3" "#0".
+    Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_solve.
+    all: try by vm_side.
+    all: try by apply: hx_envacc_n; [vm_in|done|eassumption|vm_lookup].
+    all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
+    all: try by vmx_stack_push.
+    all: print_sidecondition_goal "step_ENVACC3".
+    Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_ENVACC3".
+  Qed.
+End proof_step_ENVACC3.

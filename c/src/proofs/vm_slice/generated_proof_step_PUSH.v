@@ -5,7 +5,14 @@ From caesium Require Import builtins_specs.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelSlice.
+From VMC.Repr Require Import StatePtr.
+From VMC.Repr Require Import ModelClosure.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
+From VMC.Repr Require Import RulesSlice.
+From VMC.Repr Require Import RulesClosure.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_slice.c]. *)
@@ -29,7 +36,7 @@ Section proof_step_PUSH.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
     all: try by apply: handler_push.
-    all: try by apply: stack_tys_push; lia.
+    all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
     all: print_sidecondition_goal "step_PUSH".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSH".
   Qed.
