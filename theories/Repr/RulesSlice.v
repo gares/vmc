@@ -205,3 +205,51 @@ Ltac vm_gc_closure :=
 Ltac vm_closure_handler :=
   vm_compares; apply: handler_closure'; first [eassumption | lia].
 
+
+(** ** Block headers: [Hd_val(v)] = [((header_t * )v)[-1]] *)
+Lemma header_val_wosize n t c : header_val n t c ≫ 10 = n.
+Proof.
+  rw /header_val Z.shiftr_div_pow2 //. change (2 ^ 10) with 1024.
+  have ? := Z.mod_pos_bound c 4. have ? := Z.mod_pos_bound t 256.
+  symmetry. apply Z.div_unique with ((c `mod` 4) * 256 + t `mod` 256); lia.
+Qed.
+#[export] Hint Rewrite header_val_wosize : lithium_rewrite.
+
+Lemma hdr_loc_eq l : (l offset{it_layout u64}ₗ -1) = (l offset{value_ly}ₗ -1).
+Proof. done. Qed.
+
+Section hdr.
+  Context `{!typeG Σ}.
+
+  (** Reading the header of an open block: the place one word before the
+      fields, typed by [block_hdr]. *)
+  Lemma type_place_block_hdr l β tys it v K T :
+    (∃ n t, block_hdr l n t ∗
+       ∀ col, typed_place K (l offset{it_layout u64}ₗ -1) Own (header_val n t col @ int u64)
+         (λ l2 β2 ty2 typ R, T l2 β2 ty2 (λ _, array value_ly tys)
+            (λ ty', (l offset{it_layout u64}ₗ -1) ◁ₗ typ ty' ∗ R ty')))
+    ⊢ typed_place (BinOpPCtx (PtrOffsetOp (it_layout u64)) (IntOp it) v ((-1) @ int it) :: K) l β (array value_ly tys) T.
+  Proof.
+    iIntros "HT" (Φ) "Harr HΦ" => /=. iIntros "Hi".
+    iDestruct "HT" as "(%n & %t & Hhdr & HT)".
+    unfold int; simpl_type. iDestruct "Hi" as %Hv.
+    rw /block_hdr. iDestruct "Hhdr" as (col) "Hh". rw -hdr_loc_eq.
+    iDestruct (int_loc_in_bounds with "Hh") as "#Hlib".
+    iApply wp_ptr_offset => //; [by apply val_to_of_loc| |].
+    { iApply (loc_in_bounds_shorten with "Hlib"). lia. }
+    iIntros "!#". iExists _. iSplit => //.
+    iApply ("HT" $! col with "Hh"). iIntros (l' β2 ty2 typ R) "Hl' Htyp HT".
+    iApply ("HΦ" with "Hl' [Htyp Harr] HT"). iIntros (ty') "Hl'".
+    iMod ("Htyp" with "Hl'") as "[? $]". by iFrame.
+  Qed.
+  Definition type_place_block_hdr_inst := [instance type_place_block_hdr].
+  Global Existing Instance type_place_block_hdr_inst | 0.
+
+  (** ... and folding it back after the read. *)
+  Lemma simplify_hyp_block_hdr l n t c M T :
+    (block_hdr l n t -∗ ‖M‖ T)
+    ⊢ simplify_hyp ((l offset{it_layout u64}ₗ -1) ◁ₗ (header_val n t c) @ int u64) M T.
+  Proof. iIntros "HT Hl". iApply "HT". rw /block_hdr -hdr_loc_eq. by iExists c. Qed.
+  Definition simplify_hyp_block_hdr_inst := [instance simplify_hyp_block_hdr with 0%N].
+  Global Existing Instance simplify_hyp_block_hdr_inst.
+End hdr.

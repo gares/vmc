@@ -42,7 +42,10 @@ Definition vmlay_set_addr (L : vmlay) (A : gmap blk loc) : vmlay :=
 (** Address of block [b] (the first field). *)
 Definition addr_of (L : vmlay) (b : blk) : loc := L.(vl_addr) !!! b.
 
-Definition header_val (wosize tag : Z) (color : Z) : Z := wosize * 1024 + color + tag.
+(** An OCaml header: [wosize] above bit 10, the 2-bit GC colour in bits 8-9,
+    the tag in bits 0-7 (OCaml 4.14 [Make_header]). *)
+Definition header_val (wosize tag : Z) (color : Z) : Z :=
+  wosize * 1024 + (color `mod` 4) * 256 + tag `mod` 256.
 
 (** The bytecode is not empty and lies in the range of [intnat] (so that
     [StoreRA] does not overflow). A notation, so that Lithium sees through it. *)
