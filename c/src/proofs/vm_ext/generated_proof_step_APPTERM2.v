@@ -1,0 +1,40 @@
+From refinedc.typing Require Import typing.
+From vmc.c.src.vm_ext Require Import generated_code.
+From vmc.c.src.vm_ext Require Import generated_spec.
+From caesium Require Import builtins_specs.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import Rules.
+From VMC.Repr Require Import RulesExt.
+Set Default Proof Using "Type".
+
+(* Generated from [c/src/vm_ext.c]. *)
+Section proof_step_APPTERM2.
+  Context `{!typeG Σ} `{!globalG Σ}.
+
+  (* Typing proof for [step_APPTERM2]. *)
+  Lemma type_step_APPTERM2  :
+    ⊢ typed_function impl_step_APPTERM2 (type_of_step_APPTERM2 ).
+  Proof.
+    Local Open Scope printing_sugar.
+    start_function "step_APPTERM2" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s local_arg1 local_arg2.
+    prepare_parameters (L pc0 stk a e x h p).
+    split_blocks ((
+      ∅
+    )%I : gmap label (iProp Σ)) (
+      @nil Prop
+    ).
+    - repeat liRStep; liShow.
+      all: print_typesystem_goal "step_APPTERM2" "#0".
+    Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_solve.
+    all: try by vm_side.
+    all: try by vmx_lookup_total.
+    all: try by apply: (hx_appterm_k_lookup _ _ 2%nat); [vm_in|..]; first [eassumption|simpl in *; lia].
+    all: try by vmx_appterm_stack 2%nat.
+    all: print_sidecondition_goal "step_APPTERM2".
+    Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_APPTERM2".
+  Qed.
+End proof_step_APPTERM2.

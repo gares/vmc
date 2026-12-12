@@ -3,6 +3,9 @@ generated_proof_caml_alloc_shr.v
 generated_proof_caml_initialize.v
 generated_proof_rocq_alloc_small.v
 generated_proof_rocq_check_stack.v
+generated_proof_step_APPTERM1.v
+generated_proof_step_APPTERM2.v
+generated_proof_step_APPTERM3.v
 generated_proof_step_CONST0.v
 generated_proof_step_CONST1.v
 generated_proof_step_CONST2.v

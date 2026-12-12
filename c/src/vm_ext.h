@@ -13,7 +13,6 @@
 #include "vm_state.h"
 
 //@rc::import ModelExt from VMC.Repr
-//@rc::import RulesExt from VMC.Repr (for proofs only)
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
@@ -414,5 +413,56 @@ void step_PUSHACC(struct vm_state *s);
               "all: try by apply: hx_push_retaddr; apply: operand_lookup.",
               "all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [] [_; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_PUSH_RETADDR(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ slot w1 rest b tg c fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some slot ∧\
+                  stk = w1 :: rest ∧ (1 ≤ Z.to_nat slot ≤ length stk)%nat ∧\
+                  a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max}")]]
+[[rc::exists("slot : Z", "pc2 : Z")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some slot}",
+              "own p : {(L, pc2, take 1 stk ++ drop (Z.to_nat slot) stk, a, a, x + 0)} @ vm_state",
+              "[vm_mem L (St pc2 (take 1 stk ++ drop (Z.to_nat slot) stk) a a (x + 0) h)]",
+              "{handler_x (vl_prog L) APPTERM1 (St pc0 stk a e x h) (St pc2 (take 1 stk ++ drop (Z.to_nat slot) stk) a a (x + 0) h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
+              "all: try by apply: (hx_appterm_k_lookup _ _ 1%nat); [vm_in|..]; first [eassumption|simpl in *; lia].",
+              "all: try by vmx_appterm_stack 1%nat.")]]
+void step_APPTERM1(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ slot w1 w2 rest b tg c fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some slot ∧\
+                  stk = w1 :: w2 :: rest ∧ (2 ≤ Z.to_nat slot ≤ length stk)%nat ∧\
+                  a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max}")]]
+[[rc::exists("slot : Z", "pc2 : Z")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some slot}",
+              "own p : {(L, pc2, take 2 stk ++ drop (Z.to_nat slot) stk, a, a, x + 1)} @ vm_state",
+              "[vm_mem L (St pc2 (take 2 stk ++ drop (Z.to_nat slot) stk) a a (x + 1) h)]",
+              "{handler_x (vl_prog L) APPTERM2 (St pc0 stk a e x h) (St pc2 (take 2 stk ++ drop (Z.to_nat slot) stk) a a (x + 1) h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
+              "all: try by apply: (hx_appterm_k_lookup _ _ 2%nat); [vm_in|..]; first [eassumption|simpl in *; lia].",
+              "all: try by vmx_appterm_stack 2%nat.")]]
+void step_APPTERM2(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ slot w1 w2 w3 rest b tg c fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some slot ∧\
+                  stk = w1 :: w2 :: w3 :: rest ∧ (3 ≤ Z.to_nat slot ≤ length stk)%nat ∧\
+                  a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max}")]]
+[[rc::exists("slot : Z", "pc2 : Z")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some slot}",
+              "own p : {(L, pc2, take 3 stk ++ drop (Z.to_nat slot) stk, a, a, x + 2)} @ vm_state",
+              "[vm_mem L (St pc2 (take 3 stk ++ drop (Z.to_nat slot) stk) a a (x + 2) h)]",
+              "{handler_x (vl_prog L) APPTERM3 (St pc0 stk a e x h) (St pc2 (take 3 stk ++ drop (Z.to_nat slot) stk) a a (x + 2) h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
+              "all: try by apply: (hx_appterm_k_lookup _ _ 3%nat); [vm_in|..]; first [eassumption|simpl in *; lia].",
+              "all: try by vmx_appterm_stack 3%nat.")]]
+void step_APPTERM3(struct vm_state *s);
 
 #endif /* VM_EXT_H */

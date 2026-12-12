@@ -64,3 +64,6 @@ The handlers of `src/vm_ext.c` (specifications in `src/vm_ext.h`, shared with th
 | 105 | rocq_interp.c:492 (ENVACC, also reached from PUSHENVACC) | `accu = Field(rocq_env, 2 + *pc++);` | `accu = Field(rocq_env, 2 + *pc); pc++;` | `side-effect` | `*pc` is read before the increment in both; the increment does not affect `rocq_env`. |
 | 106 | rocq_interp.c:435 (POP) | `sp += *pc++;` | `sp += *pc; pc++;` | `side-effect` | As row 10. |
 | 107 | rocq_interp.c:513 (PUSH_RETADDR) | `sp -= 3;` | `sp = sp - 3;` | `frontend` | As row 9. |
+| 108 | rocq_interp.c:671-705 (APPTERM1-3) | handlers inside `switch(curr_instr)` | one function `step_APPTERMk` each (vm_ext.c) | `extract` | As row 1. |
+| 109 | rocq_interp.c:676, 687, 701 (APPTERM1-3) | `pc = Code_val(accu);` | `pc = (code_t) Field(accu, 0);` | `caesium` | As row 27. |
+| 110 | rocq_interp.c:678, 690, 704 (APPTERM1-3) | `goto check_stack;` | the handler function returns; the dispatch loop then calls `rocq_check_stack(s)` | `dispatch`, `runtime-model` | As row 18. |

@@ -3,6 +3,8 @@
    ORIG comment and is listed in c/DISCREPANCIES.md. */
 #include "vm_ext.h"
 
+//@rc::import RulesExt from VMC.Repr (for proofs only)
+
 void step_CONST0(struct vm_state *s) {
         print_instr("CONST0");
         accu = Val_int(0);
@@ -247,4 +249,48 @@ void step_PUSH_RETADDR(struct vm_state *s) {
         sp[2] = Val_long(rocq_extra_args);
         rocq_extra_args = 0;
         pc++;
+}
+
+void step_APPTERM1(struct vm_state *s) {
+        value arg1 = sp[0];
+        print_instr("APPTERM1");
+        sp = sp + *pc - 1;
+        sp[0] = arg1;
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
+        rocq_env = accu;
+        /* ORIG: goto check_stack; */
+        /* (done by the dispatch loop after this function returns) */
+}
+
+void step_APPTERM2(struct vm_state *s) {
+        value arg1 = sp[0];
+        value arg2 = sp[1];
+        print_instr("APPTERM2");
+        sp = sp + *pc - 2;
+        sp[0] = arg1;
+        sp[1] = arg2;
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
+        rocq_env = accu;
+        rocq_extra_args += 1;
+        /* ORIG: goto check_stack; */
+        /* (done by the dispatch loop after this function returns) */
+}
+
+void step_APPTERM3(struct vm_state *s) {
+        value arg1 = sp[0];
+        value arg2 = sp[1];
+        value arg3 = sp[2];
+        print_instr("APPTERM3");
+        sp = sp + *pc - 3;
+        sp[0] = arg1;
+        sp[1] = arg2;
+        sp[2] = arg3;
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
+        rocq_env = accu;
+        rocq_extra_args += 2;
+        /* ORIG: goto check_stack; */
+        /* (done by the dispatch loop after this function returns) */
 }
