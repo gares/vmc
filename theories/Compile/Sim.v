@@ -191,9 +191,15 @@ Definition cenv_ok (r : comp_env) (sz t : nat) : Prop :=
 (** ** Returning and applying *)
 
 (** The entry state of a function application: [w] applied to [args]
-    above the stack [stk] (as APPLY, APPTERM and RETURN leave it). *)
-Definition entry (w : value) (args : list value) (stk : stack) : state :=
-  mkState (if w is Vclos cp _ _ then cp else Caccumulate) (map SVal args ++ stk) w w
+    above the stack [stk] (as APPLY, APPTERM and RETURN leave it, with
+    [accu = w]). The accumulator [a] is left free: it is dead at function
+    entry (RESTART and GRAB keep it, ACCUMULATE and a partial GRAB
+    overwrite it, function bodies never read it first), and leaving it free
+    lets an entry state reached with all arguments at once stand for the
+    entry of a partial application (or of an accumulator) to the
+    remaining ones. *)
+Definition entry (a w : value) (args : list value) (stk : stack) : state :=
+  mkState (if w is Vclos cp _ _ then cp else Caccumulate) (map SVal args ++ stk) a w
           (#|args| - 1).
 
 Definition is_fun (v : L.value) : Prop :=
@@ -209,7 +215,7 @@ Definition raw_ret (w : value) (extras : list value) (ra : codeptr) (e : value) 
     (rest : stack) : state :=
   match extras with
   | [] => mkState ra rest w e x
-  | _ => entry w extras (frame ra e x ++ rest)
+  | _ => entry w w extras (frame ra e x ++ rest)
   end.
 
 #[local] Abbreviation matchk := (matchk c gd lpos).
@@ -229,7 +235,7 @@ Definition done_ret (w : value) (extras : list value) (ra : codeptr) (e : value)
     (rest : stack) (s' : state) : Prop :=
   match extras with
   | [] => s' = mkState ra rest w e x
-  | _ => norm (entry w extras (frame ra e x ++ rest)) s'
+  | _ => exists a, norm (entry a w extras (frame ra e x ++ rest)) s'
   end.
 
 (** The post-condition of evaluating a subterm whose code is followed by
@@ -264,9 +270,9 @@ Definition P_args (ρ : L.env) (ls : list lambda) (vs : list L.value) : Prop :=
              (mkRegs (map SVal ws ++ r_sp R) w (r_env R) (r_extra R)).
 
 Definition P_apply (f : L.value) (vs : list L.value) (v : L.value) : Prop :=
-  forall wf ws extras ra e x rest s,
+  forall wf ws extras ra e x rest a s,
     vrel f wf -> Forall2 vrel vs ws -> (extras <> [] -> is_fun v) ->
-    norm (entry wf (ws ++ extras) (frame ra e x ++ rest)) s ->
+    norm (entry a wf (ws ++ extras) (frame ra e x ++ rest)) s ->
     exists w s', star s s' /\ vrel v w /\ done_ret w extras ra e x rest s'.
 
 (** ** Returning *)
@@ -430,24 +436,24 @@ case: (Nat.eq_dec n 1) => [En|Hn].
   by do 2 eexists; split; first exact: Hd.
 Qed.
 
-Lemma norm_entry v w args ra e x rest :
+Lemma norm_entry v w a args ra e x rest :
   vrel v w -> is_fun v -> args <> [] ->
-  exists s', norm (entry w args (frame ra e x ++ rest)) s'.
+  exists s', norm (entry a w args (frame ra e x ++ rest)) s'.
 Proof.
 move=> Hv Hf Ha; case: Hv Hf => //.
 - move=> ρ n b lbl FVT fvs Hfc Hwf _ _.
   have [d [p [Hd [N1 N2]]]] := fun_entry_decode _ _ _ _ _ Hfc Hwf.
-  exists (entry (Vclos (Cpos (lpos lbl)) closure_info fvs) args (frame ra e x ++ rest)).
-  rw /norm (_ : st_pc (entry _ _ _) = Cpos (lpos lbl)) // Hd.
+  exists (entry a (Vclos (Cpos (lpos lbl)) closure_info fvs) args (frame ra e x ++ rest)).
+  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl)) // Hd.
   by case: d Hd N1 N2.
 - move=> ρ n b vs lbl FVT fvs ws [st [body [st' [mx [_ [_ [_ [[q Hpl] [_ Hn]]]]]]]]]
     Hwf Hn0 Hvs _ _ _.
   have [_ H2] := add_grab_layout _ _ _ _ Hpl.
   have Hlen : #|vs| <> 0 by case: (vs) Hvs.
   have [Hd _] := H2 ltac:(lia).
-  rw /norm (_ : st_pc (entry _ _ _) = Cpos (lpos lbl - 1)) // Hd; cbv beta iota.
+  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl - 1)) // Hd; cbv beta iota.
   eexists; apply: SR_restart Hd.
-- move=> a args0 wa ws _ _ _.
+- move=> a1 args0 wa ws _ _ _.
   rw /norm /= /entry /=.
   eexists; apply: SR_accumulate.
   + done.
@@ -469,10 +475,10 @@ move=> Hm Hv; rw /Post; case Hk: (ret_drop cont) => [k|].
   have Hs := ret_exec _ _ _ _ _ _ _ _ _ _ Hm Hk Hsh Hcl.
   case: extras Hf Hsh Hcl Hs => [|a0 l] Hf Hsh Hcl Hs.
   + by exists (r_accu R), (raw_ret (r_accu R) [] ra e x rest).
-  + have [s'' Hn] := norm_entry v (r_accu R) (a0 :: l) ra e x rest Hv (Hf ltac:(discriminate))
-      ltac:(discriminate).
-    exists (r_accu R), s''; split => //.
-    by apply: star_trans Hs (norm_star _ _ Hn).
+  + have [s'' Hn] := norm_entry v (r_accu R) (r_accu R) (a0 :: l) ra e x rest Hv
+      (Hf ltac:(discriminate)) ltac:(discriminate).
+    exists (r_accu R), s''; split; first by apply: star_trans Hs (norm_star _ _ Hn).
+    by split => //; exists (r_accu R).
 - by exists (r_accu R), s; split; [apply: star_refl|split => //; rw set_accu_id].
 Qed.
 
@@ -489,6 +495,9 @@ Qed.
 
 (** ** Variables *)
 
+Lemma rev_eq {A} (l : list A) : rev l = List.rev l.
+Proof. by elim: l => // a l IH; rw rev_cons IH. Qed.
+
 Lemma find_rev_nth fv l p : find_rev fv l = Some p -> nth_error (List.rev l) p = Some fv.
 Proof.
 elim: l => [|d l IH] //=.
@@ -498,6 +507,67 @@ case E: (eqb_fv_elem fv d).
   by clear IH; case: fv d E => [i] [j] /= /Nat.eqb_eq ->.
 - move=> /IH H; rw nth_error_app1 //.
   exact: nth_error_Some_length H.
+Qed.
+
+(** ** Environments under pushes *)
+
+Lemma env_rel_regs ρ r sz FV R R' :
+  r_sp R' = r_sp R -> r_env R' = r_env R -> env_rel ρ r sz FV R -> env_rel ρ r sz FV R'.
+Proof. by move=> E1 E2; rw /env_rel E1 E2. Qed.
+
+Lemma cenv_ok_le r sz t t' : t' <= t -> cenv_ok r sz t -> cenv_ok r sz t'.
+Proof.
+move=> Ht [H1 [H2 H3]]; split => //; split => // i pos /H3; lia.
+Qed.
+
+Lemma cenv_ok_push r sz t m : cenv_ok r sz t -> cenv_ok r (sz + m) (t + m).
+Proof.
+move=> [H1 [H2 H3]]; split => //; split => // i pos /H3; lia.
+Qed.
+
+Lemma env_rel_push ρ r sz FV R R' L tt :
+  cenv_ok r sz tt -> r_sp R' = L ++ r_sp R -> r_env R' = r_env R ->
+  env_rel ρ r sz FV R -> env_rel ρ r (sz + #|L|) FV R'.
+Proof.
+move=> [_ [_ Hc]] E1 E2 [H1 [H2 H3]]; rw /env_rel E1 E2; split.
+  by rw length_app; lia.
+split => // i Hi.
+have [pos [v [w [Hp [Hv [Hw Hvw]]]]]] := H2 i Hi.
+exists pos, v, w; do 2 (split => //); split => //.
+have Hpos := Hc _ _ Hp.
+by rw nth_val_app_r; [lia|rw (_ : sz + #|L| - pos - #|L| = sz - pos); [lia|]].
+Qed.
+
+(** ** Variable access *)
+
+Lemma var_ok i r sz st k st1 FV tt ρ R :
+  pos_rel i r sz st = (k, st1) -> 1 <= i -> fv_ok st ->
+  prefix (rev (fv_rev (cs_fv st1))) FV -> cenv_ok r sz tt -> env_rel ρ r sz FV R ->
+  exists v w, nth_error ρ (i - 1) = Some v /\ vrel v w /\
+    sexec1 k R = Some (set_accu R w) /\ straight k /\ (forall n, k = Kacc n -> tt <= n).
+Proof.
+move=> Hk Hi Hok [FV' EFV] [Ho [Hl Hc]] [Hsz [Hst Hfv]].
+move: Hk; rw /pos_rel; case: (Nat.leb_spec i (nb_stack r)) => Hle.
+- move=> [<- _].
+  have [pos [v [w [Hp [Hv [Hw Hvw]]]]]] := Hst (i - 1) ltac:(lia).
+  have Hpos := Hc _ _ Hp.
+  exists v, w; split => //; split => //.
+  rw (nth_error_nth _ _ _ Hp) /= Hw; split => //; split => // n [<-]; lia.
+- have Hgen : forall p, nth_error FV p = Some (FVrel (i - nb_stack r)) -> k = Kenvacc p ->
+    exists (v : L.value) (w : value), nth_error ρ (i - 1) = Some v /\ vrel v w /\
+      sexec1 k R = Some (set_accu R w) /\ straight k /\ (forall n : nat, k = Kacc n -> tt <= n).
+    move=> p Hp ->; have [v [w [Hv [Hw Hvw]]]] := Hfv _ _ Hp.
+    exists v, w; rw (_ : i - 1 = nb_stack r + (i - nb_stack r) - 1); first lia.
+    by rw /= Hw.
+  rw rev_eq in EFV.
+  rw /bind /get_fv /=; case Ef: find_at => [p|] /=.
+  + move=> [Ek Es]; subst st1; apply: (Hgen p); last by rw -Ek Ho.
+    have Hn := find_rev_nth _ _ _ Ef.
+    by rw EFV nth_error_app1 //; apply: nth_error_Some_length Hn.
+  + move=> [Ek Es]; subst st1; apply: (Hgen (size (cs_fv st))); last by rw -Ek Ho.
+    rw EFV /= nth_error_app1; first by rw length_app /=; move: Hok; rw /fv_ok List.length_rev; lia.
+    rw nth_error_app2; move: Hok; rw /fv_ok ?List.length_rev => ->; first lia.
+    by rw Nat.sub_diag.
 Qed.
 
 End Rel.
