@@ -1,0 +1,2 @@
+; Only our own directories: rocq/, refinedc/, metarocq/ are upstream references.
+(dirs theories)
