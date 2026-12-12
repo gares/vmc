@@ -1,0 +1,255 @@
+(** * Lithium rules for the VM types of [Repr/Types.v] *)
+From refinedc.typing Require Import typing.
+From VMC.Repr Require Import Model Types.
+Set Default Proof Using "Type".
+Local Open Scope Z_scope.
+
+Section rules.
+  Context `{!typeG Σ}.
+
+  (** Indexing from an interior array pointer: [sp[i]], [pc[i]]. Without
+      this rule RefinedC first takes the pointed-to element out of the array
+      ([simplify_hyp_array_ptr]), after which the index arithmetic is stuck. *)
+  Lemma type_place_offset_array_ptr l β ly it v tyv base idx (len : nat) K T:
+    (v ◁ᵥ tyv -∗ ∃ i, v ◁ᵥ i @ int it ∗ ⌜layout_wf ly⌝ ∗ ⌜0 ≤ idx + i ≤ len⌝ ∗
+       typed_place K (base offset{ly}ₗ (idx + i)) β (array_ptr ly base (idx + i) len)
+         (λ l2 β2 ty2 typ R, T l2 β2 ty2 (λ _, array_ptr ly base idx len)
+             (λ ty', (base offset{ly}ₗ (idx + i)) ◁ₗ{β} typ ty' ∗ R ty')))
+    ⊢ typed_place (BinOpPCtx (PtrOffsetOp ly) (IntOp it) v tyv :: K) l β (array_ptr ly base idx len) T.
+  Proof.
+    iIntros "HT" (Φ) "Hl HΦ" => /=. iIntros "Hv".
+    iDestruct ("HT" with "Hv") as (i) "(Hi & %Hwf & %Hrange & HT)".
+    unfold int; simpl_type. iDestruct "Hi" as %Hi.
+    rw !/(ty_own (array_ptr _ _ _ _))/=.
+    iDestruct "Hl" as "(-> & %Hlay & %Hidx & #Hb)".
+    iApply wp_ptr_offset => //; [by apply val_to_of_loc | | ].
+    { iApply (loc_in_bounds_offset with "Hb"); simpl; unfold addr in *; [done|..].
+      all: have H1 : 0 ≤ ly_size ly * (idx + i) by apply Z.mul_nonneg_nonneg; lia.
+      all: have H2 : ly_size ly * (idx + i) ≤ ly_size ly * len
+             by apply Z.mul_le_mono_nonneg_l; lia.
+      all: rw Z.mul_add_distr_l in H1 H2; rw ?Nat2Z.inj_mul; lia. }
+    rw offset_loc_offset_loc.
+    iIntros "!#". iExists _. iSplit => //.
+    iApply ("HT" with "[]").
+    { rw !/(ty_own (array_ptr _ _ _ _))/=. iSplit; [done|]. iSplit.
+      - iPureIntro. rw -offset_loc_offset_loc. by apply has_layout_loc_offset_loc.
+      - iFrame "Hb". iPureIntro. lia. }
+    iIntros (l2 β2 ty2 typ R) "Hl2 Hc HT". iApply ("HΦ" with "Hl2 [Hc] HT").
+    iIntros (ty') "Hl3". iMod ("Hc" with "Hl3") as "[$ $]". iModIntro.
+    rw !/(ty_own (array_ptr _ _ _ _))/=. iFrame "Hb". iPureIntro. done.
+  Qed.
+  Definition type_place_offset_array_ptr_inst := [instance type_place_offset_array_ptr].
+  Global Existing Instance type_place_offset_array_ptr_inst | 50.
+
+  (** [vmword]s are matched by equality of the word and of the layout:
+      there is deliberately no rule changing the layout of a [vmword] (see
+      the rooting discipline in [Types.v]). *)
+  Lemma subsume_vmword_place A M l β w1 L1 (w2 : A → word) (L2 : A → vmlay) T :
+    (∃ x, ⌜w1 = w2 x⌝ ∗ ⌜L1 = L2 x⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ{β} w1 @ vmword L1) M (λ x, l ◁ₗ{β} (w2 x) @ vmword (L2 x)) T.
+  Proof. iIntros "(%x & -> & -> & HT) Hl !>". iExists x. iFrame. Qed.
+  Definition subsume_vmword_place_inst := [instance subsume_vmword_place].
+  Global Existing Instance subsume_vmword_place_inst.
+
+  Lemma subsume_vmword_val A M v w1 L1 (w2 : A → word) (L2 : A → vmlay) T :
+    (∃ x, ⌜w1 = w2 x⌝ ∗ ⌜L1 = L2 x⌝ ∗ T x)
+    ⊢ subsume (v ◁ᵥ w1 @ vmword L1) M (λ x, v ◁ᵥ (w2 x) @ vmword (L2 x)) T.
+  Proof. iIntros "(%x & -> & -> & HT) Hv !>". iExists x. iFrame. Qed.
+  Definition subsume_vmword_val_inst := [instance subsume_vmword_val].
+  Global Existing Instance subsume_vmword_val_inst.
+
+  (** [stkptr] is unfolded as soon as [sp] is dereferenced... *)
+  Lemma simplify_hyp_stkptr l β L ws M T :
+    (l ◁ₗ{β} array_ptr value_ly (vl_stk L) (stack_free L ws) (vl_cap L) -∗ ‖M‖ T)
+    ⊢ simplify_hyp (l ◁ₗ{β} stkptr L ws) M T.
+  Proof. iIntros "HT Hl". by iApply "HT". Qed.
+  Definition simplify_hyp_stkptr_inst := [instance simplify_hyp_stkptr with 40%N].
+  Global Existing Instance simplify_hyp_stkptr_inst.
+
+  Lemma simplify_goal_stkptr l β L ws M T :
+    (l ◁ₗ{β} array_ptr value_ly (vl_stk L) (stack_free L ws) (vl_cap L) ∗ T)
+    ⊢ simplify_goal M (l ◁ₗ{β} stkptr L ws) T.
+  Proof. iIntros "[$ $]". done. Qed.
+  Definition simplify_goal_stkptr_inst := [instance simplify_goal_stkptr with 40%N].
+  Global Existing Instance simplify_goal_stkptr_inst.
+
+  Lemma type_bin_op_offset_stkptr (l : loc) β L ws it v i T:
+    typed_bin_op v (v ◁ᵥ i @ int it) l (l ◁ₗ{β} array_ptr value_ly (vl_stk L) (stack_free L ws) (vl_cap L))
+      (PtrOffsetOp value_ly) (IntOp it) PtrOp T
+    ⊢ typed_bin_op v (v ◁ᵥ i @ int it) l (l ◁ₗ{β} stkptr L ws) (PtrOffsetOp value_ly) (IntOp it) PtrOp T.
+  Proof. done. Qed.
+  Definition type_bin_op_offset_stkptr_inst := [instance type_bin_op_offset_stkptr].
+  Global Existing Instance type_bin_op_offset_stkptr_inst.
+
+  Lemma type_bin_op_neg_offset_stkptr (l : loc) β L ws it v i T:
+    typed_bin_op v (v ◁ᵥ i @ int it) l (l ◁ₗ{β} array_ptr value_ly (vl_stk L) (stack_free L ws) (vl_cap L))
+      (PtrNegOffsetOp value_ly) (IntOp it) PtrOp T
+    ⊢ typed_bin_op v (v ◁ᵥ i @ int it) l (l ◁ₗ{β} stkptr L ws) (PtrNegOffsetOp value_ly) (IntOp it) PtrOp T.
+  Proof. done. Qed.
+  Definition type_bin_op_neg_offset_stkptr_inst := [instance type_bin_op_neg_offset_stkptr].
+  Global Existing Instance type_bin_op_neg_offset_stkptr_inst.
+
+  (** ... and matched by unification when it is not. *)
+  Lemma subsume_stkptr A M l β L1 ws1 (L2 : A → vmlay) ws2 T :
+    (∃ x, ⌜L1 = L2 x⌝ ∗ ⌜ws1 = ws2 x⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ{β} stkptr L1 ws1) M (λ x, l ◁ₗ{β} stkptr (L2 x) (ws2 x)) T.
+  Proof. iIntros "(%x & -> & -> & HT) Hl !>". iExists x. iFrame. Qed.
+  Definition subsume_stkptr_inst := [instance subsume_stkptr].
+  Global Existing Instance subsume_stkptr_inst.
+
+  Lemma subsume_array_ptr_stkptr A M l β ly base idx len (L2 : A → vmlay) ws2 T :
+    (∃ x, ⌜ly = value_ly⌝ ∗ ⌜base = vl_stk (L2 x)⌝ ∗ ⌜idx = stack_free (L2 x) (ws2 x)⌝ ∗
+       ⌜len = vl_cap (L2 x)⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ{β} array_ptr ly base idx len) M (λ x, l ◁ₗ{β} stkptr (L2 x) (ws2 x)) T.
+  Proof. iIntros "(%x & -> & -> & -> & -> & HT) Hl !>". iExists x. iFrame. Qed.
+  Definition subsume_array_ptr_stkptr_inst := [instance subsume_array_ptr_stkptr].
+  Global Existing Instance subsume_array_ptr_stkptr_inst.
+
+  (** A block header proves that the block's allocation is alive. *)
+  Lemma block_hdr_alive l n t : block_hdr l n t -∗ alloc_alive_loc l.
+  Proof.
+    rw /block_hdr. iIntros "(%col & Hl)".
+    iDestruct (alloc_alive_alive with "[] Hl") as "Ha"; [done|].
+    by iApply (alloc_alive_loc_mono with "Ha").
+  Qed.
+
+  (** [(value* )v] for a [v] that points to a block. The int-to-pointer cast
+      needs the allocation to be alive: the block header, which only the
+      allocating handler owns outside of [heap_own], provides that. *)
+  Lemma type_cast_vmword_ptr v L b T :
+    (⌜b ∈ dom (vl_addr L)⌝ -∗
+      ((∃ n t, block_hdr (addr_of L b) n t) ∗ True) ∧
+      T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b))))
+    ⊢ typed_un_op v (v ◁ᵥ (WPtr b) @ vmword L) (CastOp PtrOp) (IntOp i64) T.
+  Proof.
+    iIntros "HT Hv". unfold vmword; simpl_type. iDestruct "Hv" as (Hb) "Hv".
+    iApply (type_cast_intptr_ptr with "[HT] Hv"). iSplit.
+    - iDestruct ("HT" with "[//]") as "[[[%n [%t Hh]] _] _]".
+      iSplitL; [by iApply block_hdr_alive|done].
+    - iDestruct ("HT" with "[//]") as "[_ $]".
+  Qed.
+  Definition type_cast_vmword_ptr_inst := [instance type_cast_vmword_ptr].
+  Global Existing Instance type_cast_vmword_ptr_inst.
+
+  (** Block headers: found by location, matched by equality. *)
+  Definition FindBlockHdr (l : loc) := {| fic_A := iProp Σ; fic_Prop P := P; |}.
+  Global Instance related_to_block_hdr A l (n t : A → Z) :
+    RelatedTo (λ x : A, block_hdr l (n x) (t x)) := {| rt_fic := FindBlockHdr l |}.
+
+  Lemma find_in_context_block_hdr l T:
+    find_in_context (FindBlockHdr l) T :-
+      pattern: n t, block_hdr l n t; return T (block_hdr l n t).
+  Proof. iDestruct 1 as (n t) "[Hb HT]". iExists (block_hdr _ _ _). iFrame. Qed.
+  Definition find_in_context_block_hdr_inst :=
+    [instance find_in_context_block_hdr with FICSyntactic].
+  Global Existing Instance find_in_context_block_hdr_inst | 1.
+
+  Lemma subsume_block_hdr A M l n1 n2 t1 t2 T:
+    (∃ x, ⌜n1 = n2 x⌝ ∗ ⌜t1 = t2 x⌝ ∗ T x)
+    ⊢ subsume (block_hdr l n1 t1) M (λ x : A, block_hdr l (n2 x) (t2 x)) T.
+  Proof. iIntros "[% [-> [-> ?]]] ? !>". iExists _. iFrame. Qed.
+  Definition subsume_block_hdr_inst := [instance subsume_block_hdr].
+  Global Existing Instance subsume_block_hdr_inst.
+
+  (** Adding a freshly initialised block to the heap. *)
+  Lemma heap_own_insert L h b blk :
+    h !! b = None → b ∈ dom (vl_addr L) →
+    heap_own L h -∗ block_own L (addr_of L b) blk -∗ heap_own L (<[b := blk]> h).
+  Proof.
+    iIntros (Hb Hdom) "Hh Hblk". rw /heap_own big_sepM_insert //. by iFrame.
+  Qed.
+
+  Lemma subsume_heap_own_insert A M L1 L2 h1 h2 b tag fields T:
+    (∃ x, ⌜L1 = L2 x⌝ ∗ ⌜h1 = h2 x⌝ ∗ ⌜h1 !! b x = None⌝ ∗ ⌜b x ∈ dom (vl_addr L1)⌝ ∗
+       block_hdr (addr_of L1 (b x)) (length (fields x)) (tag x) ∗
+       (addr_of L1 (b x)) ◁ₗ array value_ly ((fields x `at_type` vmword L1)%I) ∗ T x)
+    ⊢ subsume (heap_own L1 h1) M
+        (λ x : A, heap_own (L2 x) (<[b x := Block (tag x) (fields x)]> (h2 x))) T.
+  Proof.
+    iIntros "(%x & -> & -> & % & % & Hhdr & Harr & HT) Hh !>". iExists x. iFrame "HT".
+    iApply (heap_own_insert with "Hh"); [done|done|]. iFrame.
+  Qed.
+  Definition subsume_heap_own_insert_inst := [instance subsume_heap_own_insert].
+  Global Existing Instance subsume_heap_own_insert_inst | 5.
+End rules.
+
+(** Pushing on the VM stack changes the stack array at one index only. *)
+Lemma stack_tys_push `{!typeG Σ} L a stk i :
+  (length stk < vl_cap L)%nat → i = (vl_cap L - length stk - 1)%nat →
+  list_subequiv [i] (stack_tys L stk) (stack_tys L (a :: stk)).
+Proof.
+  move=> Hlt -> j. rw /stack_tys /stack_free fmap_cons /=.
+  have -> : (vl_cap L - length stk = S (vl_cap L - S (length stk)))%nat by lia.
+  rw replicate_S_end -app_assoc /=.
+  split. { rw !length_app /= !length_replicate. lia. }
+  move=> /list_elem_of_singleton Hj.
+  destruct (decide (j < vl_cap L - S (length stk))%nat).
+  - rw !lookup_app_l ?length_replicate //.
+  - rw !lookup_app_r ?length_replicate; [|lia|lia].
+    destruct (j - (vl_cap L - S (length stk)))%nat eqn:?; [lia|done].
+Qed.
+
+(** Popping [ws] off the VM stack changes the stack array only at the
+    indices of the popped words. *)
+Lemma stack_tys_pop `{!typeG Σ} L ws stk ixs :
+  (length ws + length stk ≤ vl_cap L)%nat →
+  (∀ j, (vl_cap L - length ws - length stk ≤ j < vl_cap L - length stk)%nat → j ∈ ixs) →
+  list_subequiv ixs (stack_tys L (ws ++ stk)) (stack_tys L stk).
+Proof.
+  move=> Hle Hix j. rw /stack_tys /stack_free fmap_app length_app.
+  split. { rw !length_app !length_replicate !length_fmap. lia. }
+  move=> Hj.
+  have {}Hj : (j < vl_cap L - length ws - length stk ∨ vl_cap L - length stk ≤ j)%nat.
+  { destruct (decide (j < vl_cap L - length ws - length stk)%nat); [by left|right].
+    destruct (decide (vl_cap L - length stk ≤ j)%nat); [done|]. exfalso. apply: Hj.
+    apply: Hix. lia. }
+  rw app_assoc. destruct Hj as [Hj|Hj].
+  - rw !lookup_app_l ?length_replicate ?length_app ?length_replicate; try lia.
+    rw !lookup_replicate_2 //; lia.
+  - rw !lookup_app_r ?length_replicate ?length_app ?length_replicate ?length_fmap; try lia.
+    f_equal. lia.
+Qed.
+
+Ltac vm_pop_ix := move=> ? ?; rw ?elem_of_cons ?elem_of_nil; simpl in *; lia.
+
+(** Side conditions about the stack geometry, for [rc::tactics]. *)
+Ltac vm_stack_solve := unfold stack_free in *; simpl in *; lia.
+
+Lemma nat_add_sub_cancel_l (n m : nat) : (n + m - n = m)%nat.
+Proof. lia. Qed.
+Lemma nat_add_sub_cancel_l2 (n : nat) : (n + 1 + 1 - n = 2)%nat.
+Proof. lia. Qed.
+Lemma nat_add_sub_cancel_l3 (n : nat) : (n + 1 + 1 + 1 - n = 3)%nat.
+Proof. lia. Qed.
+#[export] Hint Rewrite Z.add_0_r nat_add_sub_cancel_l : lithium_rewrite.
+#[export] Hint Rewrite nat_add_sub_cancel_l2 nat_add_sub_cancel_l3 : lithium_rewrite.
+#[export] Hint Rewrite Z2Nat.inj_add using can_solve : lithium_rewrite.
+Lemma stack_free_eq L ws : stack_free L ws = (vl_cap L - length ws)%nat.
+Proof. done. Qed.
+#[export] Hint Rewrite stack_free_eq : lithium_rewrite.
+Lemma Z2Nat_1 : Z.to_nat 1 = 1%nat. Proof. done. Qed.
+Lemma nat_sub_push (c l : nat) : (l < c)%nat → (c - l - 1 - (c - S l))%nat = 0%nat.
+Proof. lia. Qed.
+Lemma Z2Nat_2 : Z.to_nat 2 = 2%nat. Proof. done. Qed.
+Lemma Z2Nat_3 : Z.to_nat 3 = 3%nat. Proof. done. Qed.
+Lemma Z2Nat_4 : Z.to_nat 4 = 4%nat. Proof. done. Qed.
+#[export] Hint Rewrite Z2Nat_1 Z2Nat_2 Z2Nat_3 Z2Nat_4 : lithium_rewrite.
+#[export] Hint Rewrite nat_sub_push using can_solve : lithium_rewrite.
+
+(** Membership in the small opcode tables of [Model.handler]. *)
+Ltac vm_in := repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
+
+(** Two lookups at indices equal up to arithmetic return the same element. *)
+Ltac vm_lookup_eq :=
+  match goal with
+  | H1 : ?l !! ?i = Some ?a, H2 : ?l !! ?j = Some ?b |- ?a = ?b =>
+      let E := fresh "E" in
+      assert (E : i = j) by (unfold stack_free in *; lia);
+      rw E in H1; rw H1 in H2; by injection H2
+  | H1 : ?l !! ?i = Some ?a, H2 : ?l !! ?j = Some ?b |- ?b = ?a =>
+      let E := fresh "E" in
+      assert (E : i = j) by (unfold stack_free in *; lia);
+      rw E in H1; rw H1 in H2; by injection H2
+  end.
+
+Ltac vm_solve := first [vm_stack_solve | vm_lookup_eq].
