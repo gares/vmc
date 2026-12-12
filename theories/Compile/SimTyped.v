@@ -22,7 +22,8 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICTyping.
-From VMC.Compile Require Import Sim.
+From VMC.Machine Require Import Values Machine.
+From VMC.Compile Require Import Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Lambda Require Import Syntax Translate Eval Denote.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -215,3 +216,34 @@ Proof.
 Qed.
 
 End Typed.
+
+(** ** The whole compiler on well-typed terms
+
+    [compile_program_correct] and [compile_program_safe] (SimProgram.v)
+    with [eval] and typing in place of [eval_ok]. [wf_lam] (SimCompile.v)
+    remains: it collects the compiler's own side conditions (immediate
+    constant tags, fewer than 245 non-constant constructors, ...). *)
+Section TypedProgram.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
+Variables (ge : glob_env) (ak : nat -> nat).
+
+Theorem compile_program_correct_typed t σ T lam ρ v sp a envv x :
+  lambda_of_term Σ t = Some lam -> eval ρ lam v -> Forall2 (denote Σ) ρ σ ->
+  Σ ;;; Γ |- subst σ 0 t : T -> wf_lam #|ρ| lam ->
+  let P := compile_program ge lam in
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v0 w0) ->
+  (exists w s', star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\ st_accu s' = w /\
+     step_rel (pg_code P) (pg_globals P) s' (Halt s')) /\
+  (forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
+     exists o, step (pg_code P) (pg_globals P) s1 = Some o).
+Proof.
+move=> Hl He Hρ HT Hwf P HFV.
+have Hok := eval_ok_of_typed Σ wfΣ Γ _ _ _ _ _ _ He Hl Hρ HT.
+split; first exact: compile_program_correct ge lam ak ρ v sp a envv x Hwf Hok HFV.
+exact: (proj1 (compile_program_safe ge lam ak ρ v sp a envv x Hwf Hok HFV)).
+Qed.
+
+End TypedProgram.
