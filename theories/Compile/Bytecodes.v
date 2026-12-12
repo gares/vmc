@@ -1,0 +1,81 @@
+(** * Symbolic bytecode of the compiler (M1 slice)
+
+    A Rocq copy of the part of [Vmbytecodes.instruction]
+    (rocq/kernel/vmbytecodes.mli) that [compile_lam] emits on the lambda IR
+    of the M1 slice (theories/Lambda/Syntax.v), plus the switch annotation
+    [Vmvalues.annot_switch] (rocq/kernel/vmvalues.mli:50-53).
+
+    Not copied, because the slice never emits them: [Koffsetclosure],
+    [Kgrabrec], [Kclosurerec], [Kclosurecofix] (fix/cofix, M2),
+    [Kgetglobal], [Ksubstinstance] (constants, universes), [Ksetfield],
+    [Kproj], [Kbranch] (only emitted for primitives), [Kprim], [Kcamlprim].
+    [Ksequence] is not an instruction here: the compiled program is kept as
+    the list of its code segments (main code, then the function codes), see
+    Bytegen.v. Structured constants are only [Const_b0] (constant
+    constructors). *)
+
+From Stdlib Require Import List ZArith.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import BasicAst Kernames.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** [Vmbytecodes.Label.t]. OCaml's labels are [int]s from 0
+    ([Label.create], vmbytecodes.ml:21-28); [Label.no] (-1) only fills
+    arrays before their entries are set, which the port does not need. *)
+Definition label := nat.
+
+(** [Vmvalues.reloc_table]: the [(tag, arity)] of each constructor, in
+    declaration order. *)
+Definition reloc_table := list (nat * nat).
+
+(** [Vmvalues.annot_switch] (vmvalues.ml:64-65). *)
+Record annot_switch := mk_annot_switch {
+  rtbl : reloc_table;
+  tailcall : bool;
+  max_stack_size : nat }.
+
+(** [Vmvalues.structured_constant], restricted to [Const_b0] (the tag of a
+    constant constructor). *)
+Inductive structured_constant :=
+| Const_b0 (tag : nat).
+
+(** [Vmbytecodes.instruction], restricted to the slice. The comments are
+    those of vmbytecodes.mli. *)
+Inductive instruction :=
+| Klabel (l : label)
+| Kacc (n : nat)                          (* accu = sp[n] *)
+| Kenvacc (n : nat)                       (* accu = rocq_env[n] *)
+| Kpush                                   (* sp = accu :: sp *)
+| Kpop (n : nat)                          (* sp = skipn n sp *)
+| Kpush_retaddr (l : label)               (* sp = pc :: rocq_env :: rocq_extra_args :: sp ; rocq_extra_args = 0 *)
+| Kshort_apply (n : nat)                  (* number of arguments (arguments on top of stack) *)
+| Kapply (n : nat)                        (* number of arguments (arguments on top of stack) *)
+| Kappterm (n sz : nat)                   (* number of arguments, slot size *)
+| Kreturn (n : nat)                       (* slot size *)
+| Kjump
+| Krestart
+| Kgrab (n : nat)                         (* number of arguments *)
+| Kclosure (l : label) (nfv : nat)        (* label, number of free variables *)
+| Kconst (c : structured_constant)
+| Kmakeblock (size : nat) (tag : nat)     (* allocate an ocaml block. Index 0 is accu,
+                                             all others are popped from the top of the stack *)
+| Kmakeswitchblock (typlbl swlbl : label) (annot : annot_switch) (sz : nat)
+| Kswitch (consts blocks : list label)
+| Kpushfields (n : nat)
+| Kfield (n : nat)                        (* accu = accu[n] *)
+| Kstop
+| Kensurestackcapacity (n : nat).
+
+Abbreviation bytecodes := (list instruction).
+
+(** ** Decidable equalities (needed by the relocation table of the emitter,
+    which shares equal annotations as [Hashtbl] does in vmemitcodes.ml) *)
+
+Definition eqb_reloc_table (t1 t2 : reloc_table) : bool :=
+  forallb2 (fun '(a1, b1) '(a2, b2) => (a1 =? a2) && (b1 =? b2)) t1 t2
+  && (#|t1| =? #|t2|).
+
+Definition eqb_annot_switch (a1 a2 : annot_switch) : bool :=
+  eqb_reloc_table (rtbl a1) (rtbl a2) && Bool.eqb (tailcall a1) (tailcall a2)
+  && (max_stack_size a1 =? max_stack_size a2).
