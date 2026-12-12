@@ -476,4 +476,28 @@ move=> Hm Hv; rw /Post; case Hk: (ret_drop cont) => [k|].
 - by exists (r_accu R), s; split; [apply: star_refl|split => //; rw set_accu_id].
 Qed.
 
+Lemma Post_pre cont t v s s' R a :
+  star s s' -> Post cont t v s' (set_accu R a) -> Post cont t v s R.
+Proof.
+move=> Hs; rw /Post; case: (ret_drop cont) => [k|].
+- move=> H extras ra e x rest Hf [L [E1 [E2 E3]]].
+  have [w [s'' [Hs' Hw]]] := H extras ra e x rest Hf ltac:(by exists L).
+  by exists w, s''; split => //; apply: star_trans Hs Hs'.
+- move=> [w [s'' [Hs' [Hw Hm]]]]; exists w, s''; split; first exact: star_trans Hs Hs'.
+  by split.
+Qed.
+
+(** ** Variables *)
+
+Lemma find_rev_nth fv l p : find_rev fv l = Some p -> nth_error (List.rev l) p = Some fv.
+Proof.
+elim: l => [|d l IH] //=.
+case E: (eqb_fv_elem fv d).
+- case=> <-; have -> : #|l| = #|List.rev l| by rw List.length_rev.
+  rw nth_error_app2 // Nat.sub_diag /=.
+  by clear IH; case: fv d E => [i] [j] /= /Nat.eqb_eq ->.
+- move=> /IH H; rw nth_error_app1 //.
+  exact: nth_error_Some_length H.
+Qed.
+
 End Rel.
