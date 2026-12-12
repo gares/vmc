@@ -165,3 +165,8 @@ Ltac vm_blk_exit :=
       assert (Hm : m = 0%nat) by (unfold stack_free in *; lia); rw Hm /= app_nil_r
   end;
   repeat f_equal; lia.
+
+(** A collection done by the allocator, or none. *)
+Ltac vm_gc :=
+  first [ apply: rtc_refl
+        | apply: rtc_once; split; [simpl; assumption|reflexivity] ].

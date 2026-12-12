@@ -60,6 +60,8 @@ Section proof_step_GRAB.
     all: try by vm_compares; vm_ret_stack.
     all: try by vm_loc_eq.
     all: try by vm_blk_exit.
+    all: try by vm_gc.
+    all: try by vm_compares; vm_refine_all; apply: handler_grab_partial'; try eassumption; lia.
     all: try by vm_blk_entry.
     all: try by apply: h_grab_enough; [apply: operand_lookup; [lia|eassumption] | vm_side2].
     all: print_sidecondition_goal "step_GRAB".

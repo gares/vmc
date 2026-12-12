@@ -541,7 +541,8 @@ void step_RETURN(struct vm_state *s) {
                      (if bool_decide (x < req) then\
                         <[b := Block Closure_tag (WCode (pc0 - 2) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h1 else h1))}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.", "all: try by vm_compares; vm_ret_stack.",
-              "all: try by vm_loc_eq.", "all: try by vm_blk_exit.", "all: try by vm_blk_entry.",
+              "all: try by vm_loc_eq.", "all: try by vm_blk_exit.", "all: try by vm_gc.",
+              "all: try by vm_compares; vm_refine_all; apply: handler_grab_partial'; try eassumption; lia.", "all: try by vm_blk_entry.",
               "all: try by apply: h_grab_enough; [apply: operand_lookup; [lia|eassumption] | vm_side2].")]]
 void step_GRAB(struct vm_state *s) {
         /* ORIG: int required = *pc++; */
