@@ -644,6 +644,9 @@ case Em: (m _) => [a' st2] [<- <- _ <-].
 by eexists _, st2; split; first exact: Em.
 Qed.
 
+Lemma eval_args_ok_length ρ ls vs : eval_args_ok ρ ls vs -> #|ls| = #|vs|.
+Proof. by elim=> //= *; congr S. Qed.
+
 (** ** Closures *)
 
 Definition fv_val (ρ : L.env) (d : fv_elem) (w : value) : Prop :=
@@ -936,7 +939,49 @@ Proof. by move=> *. Qed.
 Lemma sim_args_cons ρ l ls v vs :
   P_eval ρ l v -> eval_args_ok ρ ls vs -> P_args ρ ls vs -> P_args ρ (l :: ls) (v :: vs).
 Proof.
-Admitted.
+move=> IHl Hls IHls r base i c0 code st st' FV tt s R Hwf _ Hloop Hok Hpre Hfuns Hle Hcenv Hm
+  Henv Hrd.
+move: Hwf => /= /andP [Hwl Hwls].
+have {}Hloop : bind (compile_lam ge r l (base - i) (if i =? 0 then c0 else Kpush :: c0))
+    (fun c => args_loop (compile_lam ge r) base (S i) ls c) st = (code, st') by [].
+apply bind_inv in Hloop as [c1 [st1 [E1 E2]]].
+have [Hle1 Hok1] := compile_lam_mono ge _ _ _ _ _ _ _ E1 Hok.
+have [Hle2 _] := mono_args_loop (compile_lam ge r) base (S i) ls c1
+  (fun a d c _ => compile_lam_mono ge r a d c) _ _ _ E2 Hok1.
+case: ls Hls IHls Hwls E2 Hle Hcenv Henv Hle2 => [|l' ls'] Hls IHls Hwls E2 Hle Hcenv Henv Hle2.
+- inversion Hls; subst; move: E2 => [Ec Es]; subst c1 st1.
+  have Ed : base - (i + #|[l]| - 1) = base - i by rw /=; lia.
+  rw Ed in Hcenv Henv.
+  have := IHl r (base - i) _ code st st' FV tt s R Hwl E1 Hok Hpre Hfuns Hcenv Hm Henv.
+  rw /Post Hrd => -[w [s' [Hs [Hvw Hm']]]].
+  exists w, [], s'; split => //; split; first by constructor.
+  by rw (_ : tt + #|[l]| - 1 = tt) //=; lia.
+- set ls := l' :: ls'.
+  have Hlen := eval_args_ok_length _ _ _ Hls.
+  have [w1 [ws1 [s1 [Hs1 [Hf1 Hm1]]]]] := IHls r base (S i) c1 code st1 st' FV tt s R Hwls
+    ltac:(discriminate) E2 Hok1 Hpre Hfuns ltac:(rw /= in Hle *; lia)
+    ltac:(by rw (_ : S i + #|ls| - 1 = i + #|l :: ls| - 1) //=; lia)
+    Hm ltac:(by rw (_ : S i + #|ls| - 1 = i + #|l :: ls| - 1) //=; lia) erefl.
+  rw /= in Hm1.
+  have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl (fun _ E => ltac:(discriminate E)).
+  have Hlw : #|ls| = S #|ws1| by rw Hlen (Forall2_length Hf1).
+  have Ed : base - i = base - (i + #|l :: ls| - 1) + #|map SVal (w1 :: ws1)|.
+    by rw length_map /= -Hlw; move: Hle; rw /= => Hle; lia.
+  have Et : S (tt + #|ls| - 1) = tt + #|map SVal (w1 :: ws1)|.
+    by move: Hlw; rw length_map /=; lia.
+  rw Et in Hm2.
+  have := IHl r (base - i) _ c1 st st1 FV _ s2 _ Hwl E1 Hok
+    (prefix_le _ _ _ Hle2 Hpre) (funs_le _ _ Hle2 Hfuns)
+    ltac:(rw Ed; exact: cenv_ok_push Hcenv) Hm2
+    ltac:(by rw Ed; apply: (env_rel_push _ _ _ _ R _ (map SVal (w1 :: ws1)) _ Hcenv _ _ Henv)).
+  rw /Post Hrd => -[w [s3 [Hs3 [Hvw Hm3]]]].
+  exists w, (w1 :: ws1), s3; split.
+    by apply: star_trans Hs1 (star_trans _ _ _ _ _ Hs2 Hs3).
+  split; first by constructor.
+  have Et2 : tt + #|l :: ls| - 1 = tt + #|map SVal (w1 :: ws1)|.
+    by move: Hlw; rw length_map /=; lia.
+  by rw Et2.
+Qed.
 
 Lemma sim_apply_exact ρ n b vs v :
   vs <> [] -> #|vs| = n -> P_eval (List.rev vs ++ ρ) b v -> P_apply (L.Vclos ρ n b) vs v.
