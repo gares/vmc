@@ -112,3 +112,79 @@ split; [|split].
                       (fun f vs v _ => L.apply f vs v)); by econstructor; eauto.
 Qed.
 
+
+(** ** Value and environment relations *)
+
+Definition prefix {A} (l1 l2 : list A) : Prop := exists l3, l2 = l1 ++ l3.
+
+Section Rel.
+Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
+
+#[local] Abbreviation placed := (placed c gd lpos).
+
+Definition Placed (seg : bytecodes) : Prop := exists q, placed q (emit_code seg).
+
+(** The compiled code of a function of arity [n] and body [b], at label
+    [lbl], with free-variable table [FVT] (indexed by position). *)
+Definition fun_code (n : nat) (b : lambda) (lbl : label) (FVT : list fv_elem) : Prop :=
+  exists st body st' mx,
+    cs_fv st = empty_fv /\
+    compile_lam ge (comp_env_fun n) b n [Kreturn n] st = (body, st') /\
+    FVT = rev (fv_rev (cs_fv st')) /\
+    Placed (add_grab n lbl (ensure_stack_capacity mx body)) /\
+    (forall seg, In seg (cs_funs st') -> Placed seg) /\ 0 < n.
+
+Inductive vrel : L.value -> value -> Prop :=
+| vr_int t : vrel (L.Vint t) (Vint (Z.of_nat t))
+| vr_block t vs ws :
+    1 <= t < last_non_constant_constructor_tag -> Forall2 vrel vs ws ->
+    vrel (L.Vblock t vs) (Vblock (Z.of_nat t) ws)
+| vr_clos ρ n b lbl FVT fvs :
+    fun_code n b lbl FVT -> wf_lam (n + #|ρ|) b ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+    vrel (L.Vclos ρ n b) (Vclos (Cpos (lpos lbl)) closure_info fvs)
+| vr_partial ρ n b vs lbl FVT fvs ws :
+    fun_code (n + #|vs|) b lbl FVT -> wf_lam (n + #|vs| + #|ρ|) b -> 0 < n -> vs <> [] ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+    Forall2 vrel vs ws ->
+    vrel (L.Vclos (List.rev vs ++ ρ) n b)
+         (Vclos (Cpos (lpos lbl - 1)) closure_info
+                (Vclos (Cpos (lpos lbl)) closure_info fvs :: ws))
+| vr_accu a args wa ws :
+    arel a wa -> Forall2 vrel args ws -> vrel (L.Vaccu a args) (accu_of wa ws)
+with arel : L.atom -> value -> Prop :=
+| ar_rel n k : ak k = n -> arel (L.Arel n) (atom_id k)
+| ar_switch acc ci ρ brs wacc typ sw annot saved envv r sz FV lc lb rest :
+    vrel acc wacc ->
+    sz <= #|saved| ->
+    (forall i, i < nb_stack r -> exists pos v w,
+       nth_error (in_stack r) i = Some pos /\ nth_error ρ i = Some v /\
+       nth_error saved (sz - pos) = Some w /\ vrel v w) ->
+    (forall q j, nth_error FV q = Some (FVrel j) -> exists v w,
+       nth_error ρ (nb_stack r + j - 1) = Some v /\ field envv (2 + q) = Some w /\ vrel v w) ->
+    placed sw (emit_code (Kswitch lc lb :: rest)) ->
+    #|lc| = #|constant_branches brs| -> #|lb| = S #|nonconstant_branches brs| ->
+    arel (L.Aswitch acc ci ρ brs)
+         (Vblock atom_switch_tag
+            [wacc; Vblock default_tag [Vcode (Cpos typ); Vcode (Cpos sw); annot;
+                                       Vblock default_tag saved; envv]]).
+
+(** Environments: stack variable [i] is [sp[sz - in_stack[i]]], free
+    variable at table position [q] is environment field [2 + q]. *)
+Definition env_rel (ρ : L.env) (r : comp_env) (sz : nat) (FV : list fv_elem) (R : regs) : Prop :=
+  sz <= #|r_sp R| /\
+  (forall i, i < nb_stack r -> exists pos v w,
+     nth_error (in_stack r) i = Some pos /\ nth_error ρ i = Some v /\
+     nth_val (r_sp R) (sz - pos) = Some w /\ vrel v w) /\
+  (forall q j, nth_error FV q = Some (FVrel j) -> exists v w,
+     nth_error ρ (nb_stack r + j - 1) = Some v /\ field (r_env R) (2 + q) = Some w /\ vrel v w).
+
+(** The compilation environment: stack positions are in [1, sz - t], [t]
+    temporaries being above the topmost variable. *)
+Definition cenv_ok (r : comp_env) (sz t : nat) : Prop :=
+  offset r = 0 /\ #|in_stack r| = nb_stack r /\
+  forall i pos, nth_error (in_stack r) i = Some pos -> 1 <= pos /\ pos + t <= sz.
+
+End Rel.
