@@ -440,13 +440,15 @@ Section lemmas.
 End lemmas.
 
 (** ** The remaining handlers of the M1 slice: MAKESWITCHBLOCK, BRANCH,
-      PUSHENVACCMANY, ENSURESTACKCAPACITY
+      PUSHENVACCMANY, ENSURESTACKCAPACITY, and GETGLOBAL, PUSHGETGLOBAL
+      (the global constants of sorts and inductive types, M2)
 
     A third inductive [handler_y], so that [handler], [handler_x] and every
     relation built on them stay as they are; [handler_full], [step_full],
     [gc_step_full] and [vm_step_full] cover all three.
 
-    MAKESWITCHBLOCK reads two things the L3 state does not hold:
+    MAKESWITCHBLOCK reads two things the L3 state does not hold (GETGLOBAL
+    and PUSHGETGLOBAL read the first):
     - [gdp], the word [rocq_global_data] (the argument of [rocq_interprete],
       rocq_interp.c:288, rooted by [CAMLparam2], rocq_interp.c:291): a
       pointer to the block of the global data, read with
@@ -553,7 +555,20 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state �
 | hy_ensurestackcapacity pc stk accu env x h size :
     operand prog pc = Some size →
     handler_y prog acc gdp ENSURESTACKCAPACITY (St pc stk accu env x h)
-      (St (pc + 1) stk accu env x h).
+      (St (pc + 1) stk accu env x h)
+(* GETGLOBAL n (rocq_interp.c:961-967): accu = Field(rocq_global_data, n).
+   As for the annotation of MAKESWITCHBLOCK, a negative slot is excluded
+   (the C does not check it; the compiler emits relocation indices). *)
+| hy_getglobal pc stk accu env x h n bg gbl w :
+    operand prog pc = Some n → 0 ≤ n →
+    gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
+    handler_y prog acc gdp GETGLOBAL (St pc stk accu env x h) (St (pc + 1) stk w env x h)
+(* PUSHGETGLOBAL n (rocq_interp.c:956-960): *--sp = accu, then GETGLOBAL. *)
+| hy_pushgetglobal pc stk accu env x h n bg gbl w :
+    operand prog pc = Some n → 0 ≤ n →
+    gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
+    handler_y prog acc gdp PUSHGETGLOBAL (St pc stk accu env x h)
+      (St (pc + 1) (accu :: stk) w env x h).
 
 Definition handler_full (prog : list Z) (acc : Z) (gdp : word) (op : opcode) (σ σ' : state)
     : Prop :=

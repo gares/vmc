@@ -115,7 +115,7 @@ From VMC.Lambda Require Import Syntax Translate Eval Denote.
 From VMC.Machine Require Opcodes.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
-From VMC.Refine Require Sim SimExt.
+From VMC.Refine Require Sim SimExt SimSwitch SimFull.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -269,6 +269,115 @@ Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
 have := slice_theorem t [] T lam [] v sp a envv x σ0 σ1 r Htrans (Forall2_nil _) Htyped'
   Hwf_lam Hterm (fv_loaded_closed lam envv Hwf_lam) Hprog_acc Hprog_int32 Hload Hrun Hfinal.
+by rw subst_empty.
+Qed.
+
+(** ** The full L3 machine [Model.vm_step_full]
+
+    [vm_step_full prog acc gdp] adds MAKESWITCHBLOCK, BRANCH,
+    PUSHENVACCMANY and ENSURESTACKCAPACITY ([handler_y]) to [vm_step], and
+    takes two words the L3 state does not hold: [acc], the code pointer of
+    the static [accumulate] code, instantiated with [acc_pc] (the position
+    that represents [Caccumulate], see [prog_acc]); and [gdp], the word
+    [rocq_global_data], a free parameter.
+
+    Its run refinement ([SimSwitch.vm_run_full_refine]) has two hypotheses
+    besides those of [vm_step]:
+    - [repr_gd h]: [gdp] points to a block representing the global data
+      [pg_globals P]. It is stated on the initial heap ([Hgd], part of the
+      L3 loading, like [Hload]) and carried along runs. Since [runs_refine]
+      quantifies over every initial state, the step relation given to
+      [slice_gen] is [vm_step_gd]: a step of [vm_step_full] from a state
+      whose heap satisfies [repr_gd]. Every run of [vm_step_full] from such
+      a state is a run of [vm_step_gd] ([rtc_vm_step_gd]).
+    - [gd_tailcall]: field 1 of a global datum is never a foreign value;
+      it holds for every compiled program ([compile_program_tailcall]). *)
+
+(** [gd_tailcall] for compiled programs: a global datum is an
+    [annot_switch] record, whose field 1 is an integer, an integer, or the
+    accumulator of a sort or an inductive type, whose field 1 is its info
+    word [Val_int(2)]. *)
+Lemma globals_tailcall relocs i a k :
+  nth_error (globals ge relocs) i = Some a -> field a 1 <> Some (Vforeign k).
+Proof.
+rw /globals nth_error_map. by case: nth_error => [[ann|[t|s|ind]]|] //= [<-].
+Qed.
+
+Lemma compile_program_tailcall lam i a k :
+  nth_error (pg_globals (compile_program ge lam)) i = Some a -> field a 1 <> Some (Vforeign k).
+Proof. rw /compile_program. case: to_memory => code relocs /=. exact: globals_tailcall. Qed.
+
+(** [rocq_global_data] represents [gd] (SimSwitch.v). *)
+Definition repr_gd (gd : list Values.value) (gdp : Model.word) h : Prop :=
+  SimSwitch.repr_gd gd acc_pc fw gdp h.
+
+(** The step relation given to [slice_gen] (Refine/SimFull.v). *)
+Definition vm_step_gd (gd : list Values.value) (gdp : Model.word) (prog : list Z) :=
+  SimFull.vm_step_gd prog gd acc_pc fw gdp.
+
+Lemma vm_step_full_runs_refine prog gd gdp :
+  prog_acc prog -> prog_int32 prog ->
+  (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
+  runs_refine (vm_step_gd gd gdp) prog gd.
+Proof.
+move=> Hacc H32 Htc σ0 σ1 s r.
+exact: SimFull.vm_run_gd_refine prog gd acc_pc fw gdp Hacc H32 Htc σ0 σ1 s r.
+Qed.
+
+(** The M1 slice theorem for the full L3 machine [vm_step_full]: it covers
+    every opcode the compiler emits for the M1 fragment (MAKESWITCHBLOCK,
+    BRANCH, PUSHENVACCMANY and ENSURESTACKCAPACITY included). Besides the
+    hypotheses of [slice_theorem]: [Hgd], the global data are loaded at
+    [gdp] in the initial heap. *)
+Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x σ0 σ1 r
+    (Htrans : lambda_of_term Σ t = Some lam)
+    (Hsubst : Forall2 (denote Σ) ρ σ)
+    (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hterm : eval ρ lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded lam ρ envv)
+    (Hprog_acc : prog_acc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd (pg_globals P) gdp (Model.st_heap σ0))
+    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists s' w t',
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
+    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+Proof.
+exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv
+  (vm_step_full_runs_refine _ _ gdp Hprog_acc Hprog_int32 (compile_program_tailcall lam))
+  Hload (SimFull.rtc_vm_step_gd _ _ _ _ _ _ _ Hgd Hrun) Hfinal.
+Qed.
+
+Corollary slice_closed_full gdp t T lam v sp a envv x σ0 σ1 r
+    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htyped : Σ ;;; Γ |- t : T)
+    (Hwf_lam : wf_lam 0 lam)
+    (Hterm : eval [] lam v)
+    (P := compile_program ge lam)
+    (Hprog_acc : prog_acc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd (pg_globals P) gdp (Model.st_heap σ0))
+    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists s' w t',
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
+    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
+Proof.
+have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
+have := slice_theorem_full gdp t [] T lam [] v sp a envv x σ0 σ1 r Htrans (Forall2_nil _)
+  Htyped' Hwf_lam Hterm (fv_loaded_closed lam envv Hwf_lam) Hprog_acc Hprog_int32 Hload Hgd
+  Hrun Hfinal.
 by rw subst_empty.
 Qed.
 

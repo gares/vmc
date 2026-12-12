@@ -26,6 +26,11 @@ matches, sorts, inductive types, products").
   `sim_makeblock_gen`, `compile_lam_prod`, `sim_prod`, `sim_sort`, `sim_ind`),
   `SimProgram.v`, `SimTyped.v`. `Main/Slice.v` unchanged.
 
+## Merge with main (M1 closure)
+- L3 handlers `hy_getglobal`, `hy_pushgetglobal` in `Repr/Model.v` (`handler_y`), refinement in
+  `Refine/SimSwitch.v`, progress in `Refine/Progress.v`, `loop_ops_full` in `Refine/Safe.v`;
+  `globals_tailcall` in `Main/Slice.v` covers the sort/inductive accumulators.
+
 ## Open (for later work)
-- L3/L4: handlers for GETGLOBAL, PUSHGETGLOBAL.
+- L4: C proofs for GETGLOBAL, PUSHGETGLOBAL.
 - `ar_switch` does not relate `pt` to the code at `typlbl` (readback/conversion will).
