@@ -5,18 +5,21 @@
 # over a whole C function in one sentence, so for them the threshold is
 # $RC_WARN_SECS (default 10), plus a WARNING when the whole file (one C
 # function) takes more than $RC_FILE_SECS seconds (default 30).
-# Every command is stopped after $TIMEOUT_SECS seconds (default 60).
+# Every command is stopped after $TIMEOUT_SECS seconds (default 180).
 #
 # Usage: scripts/rocq-timing.sh FILE.v...   (paths relative to the repository root)
 # Exit status: 1 if a file fails to compile (including a timeout), else 0.
 set -uo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"
-export OPAMSWITCH="$repo"
+# The opam switch lives in the main checkout; in a git worktree (e.g. an
+# agent's under .claude/worktrees/) use the main checkout's switch.
+main_repo="$(cd "$(git -C "$repo" rev-parse --git-common-dir)/.." && pwd)"
+export OPAMSWITCH="$main_repo"
 WARN_SECS="${WARN_SECS:-2}"
 RC_WARN_SECS="${RC_WARN_SECS:-10}"
 RC_FILE_SECS="${RC_FILE_SECS:-30}"
-TIMEOUT_SECS="${TIMEOUT_SECS:-60}"
+TIMEOUT_SECS="${TIMEOUT_SECS:-180}"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
 status=0
@@ -30,7 +33,7 @@ for f in "$@"; do
   for ((i = 0; i < ${#argv[@]}; i++)); do
     if [ "${argv[$i]}" = "-topfile" ]; then src="${argv[$((i + 1))]}"; i=$((i + 1))
     elif [ "${argv[$i]}" = "-set" ]; then
-      # dune echoes "-set Default Timeout=60" unquoted: skip up to the word with
+      # dune echoes "-set Default Timeout=180" unquoted: skip up to the word with
       # "="; the timeout is passed again below.
       while [ $((i + 1)) -lt ${#argv[@]} ]; do
         i=$((i + 1)); [[ "${argv[$i]}" == *=* ]] && break

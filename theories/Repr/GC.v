@@ -95,7 +95,7 @@ Section restrict.
     repr_val h v w → repr_val (filter (λ kv, kv.1 ∈ R) h) v w.
   Proof.
     move=> HR Hw H. move: H Hw.
-    elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH|cp info env b c ws Hb Hc _ IH|k] Hw.
+    elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH|cp info env b c ws Hb Hc _ IH|k|cp b c Hb Hc|cp c Hc] Hw.
     - by constructor.
     - by constructor.
     - have HbR : b ∈ R by exact: Hw.
@@ -106,6 +106,8 @@ Section restrict.
       apply: RClos => //; first by apply/restrict_lookup.
       apply: (Forall2_mem_impl _ (λ w, ∀ b, w = WPtr b → b ∈ R)); first exact: IH.
       move=> w' Hw' b' ?; subst w'. apply: (HR _ _ _ HbR Hb). by right; right.
+    - by constructor.
+    - apply: RCode => //. apply/restrict_lookup. split=> //. exact: Hw.
     - by constructor.
   Qed.
 
