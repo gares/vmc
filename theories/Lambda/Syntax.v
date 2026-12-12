@@ -1,0 +1,108 @@
+(** * L1: the lambda IR (M1 slice)
+
+    A Rocq model of the subset of [Genlambda.node] (rocq/kernel/genlambda.ml)
+    needed for the M1 slice: variables, n-ary abstraction, n-ary application,
+    constructors (constant constructors as immediate integers, non-constant
+    ones as blocks) and match on constructors.
+
+    Differences with genlambda, all deliberate:
+    - de Bruijn indices are 0-based, as in PCUIC's [tRel] (genlambda's [Lrel]
+      is 1-based, as [Constr.Rel]); the [Name.t] of [Lrel] is dropped.
+    - [Lint] carries the inductive type as a ghost annotation. It is not part
+      of the VM's immediate integer; it lets the evaluation of [Lcase] check
+      that the scrutinee belongs to the matched inductive type, which the
+      soundness proof needs because it does not assume typing. The L2
+      representation relation forgets it.
+    - [Lcase] carries the [case_info] of PCUIC instead of genlambda's
+      [case_annot] (case_info, reloc table, finiteness), and no code for the
+      return type ([sw_type_code] in the VM). The return-type code is needed
+      only by readback and conversion of stuck matches (M2), together with
+      [Lsort], [Lind] and [Lprod], which are outside the M1 slice.
+    - [Lval] (pre-built constant blocks, [Vmlambda.as_value]) is not modelled:
+      a fully applied constructor whose arguments are all values is kept as
+      [Lmakeblock]. This is an optimisation of the VM (sharing of constant
+      blocks) and is observationally the same block. *)
+
+From Stdlib Require Import List.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import BasicAst Kernames.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** Branches of a match, as [Genlambda.lam_branches]: the constant
+    constructors are indexed by their tag (from 0), the non-constant ones by
+    their tag minus 1 (block tags start at 1, tag 0 being the accumulator
+    tag), each with the names of the constructor's arguments. *)
+Record lam_branches_gen (lambda : Type) := mk_lam_branches {
+  constant_branches : list lambda;
+  nonconstant_branches : list (list aname * lambda) }.
+Arguments mk_lam_branches {lambda}.
+Arguments constant_branches {lambda}.
+Arguments nonconstant_branches {lambda}.
+
+Inductive lambda : Type :=
+| Lrel (n : nat)
+    (** variable, 0-based de Bruijn index *)
+| Llam (ids : list aname) (body : lambda)
+    (** n-ary abstraction; [ids] is never empty and lists the binders
+        outermost first *)
+| Lapp (f : lambda) (args : list lambda)
+    (** n-ary application; [args] is never empty *)
+| Lint (ind : inductive) (tag : nat)
+    (** constant constructor of [ind] (ghost) with tag [tag] *)
+| Lmakeblock (ind : inductive) (tag : nat) (args : list lambda)
+    (** non-constant constructor: block with tag [tag] (from 1) *)
+| Lcase (ci : case_info) (scrut : lambda) (brs : lam_branches_gen lambda)
+    (** match on [scrut]; the branches of non-constant constructors bind the
+        constructor arguments, the last argument being [Lrel 0] *)
+.
+
+Abbreviation lam_branches := (lam_branches_gen lambda).
+
+(** [Genlambda.mkLapp]: application, merging nested applications. *)
+Definition mkLapp (f : lambda) (args : list lambda) : lambda :=
+  match args with
+  | [] => f
+  | _ :: _ =>
+    match f with
+    | Lapp f' args' => Lapp f' (args' ++ args)
+    | _ => Lapp f args
+    end
+  end.
+
+(** [Genlambda.mkLlam]: abstraction, merging nested abstractions. *)
+Definition mkLlam (ids : list aname) (body : lambda) : lambda :=
+  match ids with
+  | [] => body
+  | _ :: _ =>
+    match body with
+    | Llam ids' body' => Llam (ids ++ ids') body'
+    | _ => Llam ids body
+    end
+  end.
+
+(** The anonymous, relevant binder annotation ([Context.anonR]). *)
+Definition anonR : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+
+(** [Lrels n] = [[Lrel (n-1); ...; Lrel 0]]: the last [n] variables, in
+    binding order ([Genlambda.make_args n 1]). *)
+Fixpoint Lrels (n : nat) : list lambda :=
+  match n with
+  | 0 => []
+  | S n => Lrel n :: Lrels n
+  end.
+
+(** The body of the eta-expansion of a constructor with [arity] arguments
+    ([Genlambda.expand_constructor]). *)
+Definition expand_body (ind : inductive) (tag arity : nat) : lambda :=
+  match arity with
+  | 0 => Lint ind tag
+  | S _ => Lmakeblock ind tag (Lrels arity)
+  end.
+
+(** [Genlambda.expand_constructor ind tag nparams arity]. *)
+Definition expand_constructor (ind : inductive) (tag nparams arity : nat) : lambda :=
+  mkLlam (repeat anonR (nparams + arity)) (expand_body ind tag arity).
+
+Lemma length_Lrels n : #|Lrels n| = n.
+Proof. by elim: n => //= n ->. Qed.
