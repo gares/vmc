@@ -20,3 +20,7 @@
 {"ts":"2026-12-12T07:44:26Z","event":"prompt","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","prompt":"strip the IDE context from prompts in the hook log; show me how telemetry can present the stats"}
 {"ts":"2026-12-12T07:45:35Z","event":"usage","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","api_calls":10,"models":["claude-opus-5-5"],"input_tokens":24,"output_tokens":6888,"cache_creation_input_tokens":9966,"cache_read_input_tokens":1841392}
 {"ts":"2026-12-12T07:45:44Z","event":"prompt","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","prompt":"commit all of it"}
+{"ts":"2026-12-12T07:45:48Z","event":"usage","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","api_calls":2,"models":["claude-opus-5-5"],"input_tokens":6,"output_tokens":447,"cache_creation_input_tokens":623,"cache_read_input_tokens":381462}
+{"ts":"2026-12-12T07:45:57Z","event":"prompt","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","prompt":"run the telemetry report"}
+{"ts":"2026-12-12T07:46:08Z","event":"usage","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","api_calls":2,"models":["claude-opus-5-5"],"input_tokens":6,"output_tokens":833,"cache_creation_input_tokens":518,"cache_read_input_tokens":382811}
+{"ts":"2026-12-12T07:46:32Z","event":"prompt","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","prompt":"commit the logs; then we start the real project"}
