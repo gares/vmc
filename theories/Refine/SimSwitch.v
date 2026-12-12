@@ -1,0 +1,305 @@
+(** * Forward simulation of L2 by L3: MAKESWITCHBLOCK, BRANCH,
+      PUSHENVACCMANY, ENSURESTACKCAPACITY, and runs of the full machine
+
+    - [handler_y_refine]: every handler of [handler_y] (Model.v) is matched
+      by the L2 step, as [handler_x_refine] (SimExt.v) does for [handler_x].
+    - [step_full_refine]: the same for [step_full] (all three handler
+      relations).
+    - [gc_step_full_refine]: a collection of the full machine is a
+      stuttering step.
+    - [vm_star_full_refine], [vm_run_full_refine]: runs of [vm_step_full]
+      are matched by L2 runs.
+
+    The L3 relations of the full machine take the word [gdp] of
+    [rocq_global_data] and the code pointer [acc] of [accumulate]; here
+    [acc] is the position [acc_pc] that represents [Caccumulate]
+    ([repr_cp]). The L2 global data [gd] is represented by [gdp]:
+    [repr_gd h], i.e. [gdp] points to a block whose fields represent [gd]
+    (the OCaml array [rocq_global_data]). The handlers only add fresh
+    blocks to the heap, and [gc_step_full] roots [gdp], so this invariant
+    is kept along runs.
+
+    Hypotheses, besides those of Sim.v ([prog_acc], [prog_int32], L2
+    safety):
+    - [gd_tailcall]: field 1 of a global datum is never a foreign value.
+      MAKESWITCHBLOCK reads [Is_tailrec_switch(annot)], the word comparison
+      [Field(annot, 1) == Val_true]; L2 decides it on values
+      ([Machine.is_tailrec_switch]: true exactly on [Vint 1]). A foreign
+      value is a word [fw k] the VM never inspects, which could be the
+      word [Val_int(1)]: then the two would disagree. The VM relies on the
+      annotation being an [annot_switch] record, whose field 1 is the
+      boolean [tailcall] (vmvalues.ml:64-65); the compiled global data
+      ([Compile/Emit.v], [globals]) hold such records ([value_of_annot],
+      field 1 is a [Vint]) and integers (no field 1). *)
+From Stdlib Require Import ssreflect.
+From stdpp Require Import base list gmap.
+From VMC.Machine Require Import Opcodes Values.
+From VMC.Machine Require Machine.
+From VMC.Repr Require Import Model.
+From VMC.Repr Require GC.
+From VMC.Refine Require Import Repr Sim SimExt.
+Local Open Scope Z_scope.
+
+(** ** Heaps only grow in a handler step *)
+
+Lemma insert_fresh_sub (h h' : gmap blk block) b bl :
+  h ⊆ h' → h !! b = None → h ⊆ <[b := bl]> h'.
+Proof.
+  move=> Hs Hb. apply/map_subseteq_spec => b0 bl0 H0.
+  rw lookup_insert_ne; last congruence. exact: lookup_weaken H0 Hs.
+Qed.
+
+Lemma handler_heap_sub prog op σ σ' : handler prog op σ σ' → st_heap σ ⊆ st_heap σ'.
+Proof. case=> /= *; try reflexivity; by apply: insert_subseteq. Qed.
+
+Lemma handler_x_heap_sub prog op σ σ' : handler_x prog op σ σ' → st_heap σ ⊆ st_heap σ'.
+Proof. case=> /= *; reflexivity. Qed.
+
+Lemma save_stack_sub h a stk n sv h1 : save_stack h a stk n sv h1 → h ⊆ h1.
+Proof. case=> [|*]; [reflexivity|by apply: insert_subseteq]. Qed.
+
+(** The blocks allocated by MAKESWITCHBLOCK after the saved stack. *)
+Lemma switch_heap_sub (h1 : gmap blk block) bt bw bz ba bc blt blw blz bla blc :
+  Forall (λ b, h1 !! b = None) [bt; bw; bz; ba; bc] →
+  h1 ⊆ <[bc := blc]> (<[ba := bla]> (<[bz := blz]> (<[bw := blw]> (<[bt := blt]> h1)))).
+Proof.
+  rw !Forall_cons => -[? [? [? [? [? _]]]]].
+  do 5 (apply: insert_fresh_sub; last done). reflexivity.
+Qed.
+
+Lemma handler_y_heap_sub prog acc gdp op σ σ' :
+  handler_y prog acc gdp op σ σ' → st_heap σ ⊆ st_heap σ'.
+Proof.
+  case=> /=; try (move=> *; reflexivity).
+  move=> pc stk accu env x h tofs sofs annot sz bm tm fm atom t bg gbl a sv h1
+    bt bw bz ba bc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hs _ Hf.
+  transitivity h1; [exact: save_stack_sub Hs|exact: switch_heap_sub Hf].
+Qed.
+
+Lemma handler_full_heap_sub prog acc gdp op σ σ' :
+  handler_full prog acc gdp op σ σ' → st_heap σ ⊆ st_heap σ'.
+Proof.
+  case=> [[H|H]|H]; [exact: handler_heap_sub H|exact: handler_x_heap_sub H|exact: handler_y_heap_sub H].
+Qed.
+
+Section sim_switch.
+  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : word).
+  Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
+  Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
+  Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
+
+  Local Abbreviation repr_val := (repr_val acc_pc fw).
+  Local Abbreviation repr_item := (repr_item acc_pc fw).
+  Local Abbreviation repr_state := (repr_state acc_pc fw).
+  Local Abbreviation field_repr' := (field_repr' acc_pc fw).
+  Local Abbreviation fields_from_repr := (fields_from_repr acc_pc fw).
+  Local Abbreviation pc_ok := (pc_ok prog).
+
+  (** [rocq_global_data] represents the global data [gd]. *)
+  Definition repr_gd (h : gmap blk block) : Prop := repr_val h (Vblock default_tag gd) gdp.
+
+  Lemma word_tag_repr h v w t t' :
+    repr_val h v w → word_tag h w = Some t → tag_of v = Some t' → t = t'.
+  Proof.
+    case=> [n|t0|tg fs b ws Hb _|cp info env b c ws Hb _ _|k|cp b c Hb _|cp c _] /=;
+      rw ?Hb /=; try congruence.
+    by move=> [<-] [<-].
+  Qed.
+
+  Lemma repr_items_vals h sp ws :
+    Forall2 (repr_item h) sp ws → Forall2 (repr_val h) (map M.item_value sp) ws.
+  Proof.
+    elim=> [|i w sp' ws' Hi _ IH] /=; constructor => //.
+    case: i Hi => [v Hv|cp]; first exact Hv.
+    case: w => // c Hc. by constructor.
+  Qed.
+
+  (** [Is_tailrec_switch] at both levels. *)
+  Lemma saved_ofs_repr h u f1 :
+    repr_val h u f1 → (∀ k, u ≠ Vforeign k) →
+    saved_ofs f1 = if (if u is Vint n then n =? 1 else false) then 0%nat else 3%nat.
+  Proof. case=> //= k Hk. by case: (Hk k). Qed.
+
+  Lemma save_stack_repr h a stk n sv h1 a2 sp saved2 :
+    save_stack h a stk n sv h1 → repr_val h a2 a → Forall2 (repr_item h) sp stk →
+    (∀ k, field a2 1 ≠ Some (Vforeign k)) →
+    M.saved_stack a2 sp n = Some saved2 → repr_val h1 saved2 sv.
+  Proof.
+    case=> [|sz ba abl f1 bs Hsz -> Hba Hf1 Hlen Hbs] Ha Hst Hnf /=.
+    - case=> <-. exact: RAtom.
+    - case: sz Hsz Hlen Hbs => [|sz] Hsz Hlen Hbs; first lia.
+      rw /M.saved_stack /M.is_tailrec_switch.
+      case Ef: (field a2 1) => [u|] //=.
+      have Hu := field_repr' _ _ _ _ _ _ _ Ha Hba Hf1 Ef.
+      have Hofs := saved_ofs_repr _ _ _ Hu (λ k E, Hnf k (eq_trans Ef (f_equal Some E))).
+      case Es: M.slice => [ws|] // [<-]. case: (slice_inv _ _ _ _ Es) => -> _.
+      rw -Hofs.
+      apply: RBlock; first exact: lookup_insert_eq.
+      apply: (repr_vals_weaken (insert_subseteq _ _ _ Hbs)). apply: repr_items_vals.
+      apply: Forall2_take. exact: Forall2_drop.
+  Qed.
+
+  Ltac dec Hf :=
+    rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
+    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
+
+  Local Ltac simpl_exec :=
+    cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count
+          M.code_val M.block_index field tag_of M.fields_from M.saved_stack
+          Nat.leb Nat.ltb Z.leb Z.ltb Z.eqb Z.shiftr Z.land Z.modulo Z.pow].
+
+  (** The lookup of the block inserted [n] levels below the top. *)
+  Local Ltac lookup_at :=
+    match goal with hf := _ |- _ => rw /hf end;
+    repeat (rw lookup_insert_eq; done) || (rw lookup_insert_ne; last set_solver).
+
+  Theorem handler_y_refine op σ0 σ' : handler_y prog acc_pc gdp op σ0 σ' →
+    ∀ pc2 sp accu env extra o,
+    pc_ok op pc2 (st_pc σ0) →
+    Forall2 (repr_item (st_heap σ0)) sp (st_stack σ0) →
+    repr_val (st_heap σ0) accu (st_accu σ0) →
+    repr_val (st_heap σ0) env (st_env σ0) →
+    st_extra σ0 = Z.of_nat extra →
+    repr_gd (st_heap σ0) →
+    M.step prog gd (M.mkState pc2 sp accu env extra) = Some o →
+    ∃ s', o = M.Continue s' ∧ repr_state σ' s'.
+  Proof.
+    case=> {op σ0 σ'}
+      [pc stk accu3 env3 x h tofs sofs annot sz bm tm fm atom t bg gbl a sv h1 bt bw bz ba bc
+         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh
+      |pc stk accu3 env3 x h ofs Hofs
+      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen
+      |pc stk accu3 env3 x h size Hsize]
+      pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep; subst x.
+    (* MAKESWITCHBLOCK *)
+    - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
+      move: Hstep; dec Hf.
+      rw fetch_operand Htofs; simpl_exec. rw fetch_operand Hsofs; simpl_exec.
+      rw (fetch_count_of _ _ _ Hannot Hannot0); simpl_exec.
+      rw (fetch_count_of _ _ _ Hsz Hsz0); simpl_exec.
+      case Ef: (field accu 2) => [atom2|] //=.
+      have Hat := field_repr' _ _ _ _ _ _ _ Ha Hbm Hatom Ef.
+      case Et: (tag_of atom2) => [t2|] //=.
+      have Et2 := word_tag_repr _ _ _ _ _ Hat Ht Et. subst t2.
+      have -> : ((t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag))%bool = false.
+      { apply/orb_false_iff; split; apply/Z.eqb_neq; [exact Ht6|exact Ht7]. }
+      simpl_exec.
+      case Eg: (nth_error gd (Z.to_nat annot)) => [a2|] //=.
+      rw /repr_gd Egd in Hgd.
+      have Ha2 := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hann Eg.
+      case Es: M.saved_stack => [saved2|] // [<-].
+      have Hsv := save_stack_repr _ _ _ _ _ _ _ _ _ Hsave Ha2 Hst
+                    (λ k, gd_tailcall _ _ k Eg) Es.
+      have Hs1 := save_stack_sub _ _ _ _ _ _ Hsave.
+      set hf := <[bc := _]> _.
+      have Hs2 : h1 ⊆ hf by exact: switch_heap_sub Hfresh.
+      have Hsub : h ⊆ hf by transitivity h1.
+      rw !NoDup_cons in Hnd. case: Hnd => Nt [Nw [Nz [Na _]]].
+      eexists; split; first done; split => //=.
+      + exact: repr_stack_weaken Hsub Hst.
+      + apply: RClos; [by lookup_at|done|].
+        constructor; last done.
+        apply: RBlock; first by lookup_at.
+        constructor; first exact: repr_val_weaken Hsub Ha.
+        constructor; last done.
+        apply: RBlock; first by lookup_at.
+        constructor; first by apply: RCode; [lookup_at|].
+        constructor; first by apply: RCode; [lookup_at|].
+        constructor; first exact: repr_val_weaken Hsub Ha2.
+        constructor; first exact: repr_val_weaken Hs2 Hsv.
+        constructor; [exact: repr_val_weaken Hsub He|done].
+      + exact: repr_val_weaken Hsub He.
+    (* BRANCH *)
+    - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
+      move: Hstep; dec Hf. rw fetch_operand Hofs; simpl_exec => -[<-].
+      eexists; split; first done. by split.
+    (* PUSHENVACCMANY *)
+    - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
+      move: Hstep; dec Hf.
+      rw (fetch_count_of _ _ _ Hfirst Hfirst0); simpl_exec.
+      rw (fetch_count_of _ _ _ Hsize); last lia. simpl_exec.
+      have -> : (1 <=? Z.to_nat size)%nat = true by apply Nat.leb_le; lia.
+      simpl_exec.
+      case Ev: field => [v|] //. case Evs: M.fields_from => [vs|] // [<-].
+      have E2 : Z.to_nat (first + 2) = (Z.to_nat first + 2)%nat by lia.
+      have E3 : Z.to_nat (first + 3) = (Z.to_nat first + 3)%nat by lia.
+      rw E2 in Hw. rw E3.
+      eexists; split; first done. split => //=.
+      + apply: Forall2_app; last by constructor.
+        apply/repr_stack_vals. exact: fields_from_repr He Hbe Evs.
+      + exact: field_repr' He Hbe Hw Ev.
+    (* ENSURESTACKCAPACITY *)
+    - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
+      move: Hstep; dec Hf. rw fetch_operand Hsize; simpl_exec => -[<-].
+      eexists; split; first done. by split.
+  Qed.
+
+  (** ** One step of the full machine *)
+
+  Theorem step_full_refine σ σ' s o :
+    repr_state σ s → repr_gd (st_heap σ) → step_full prog acc_pc gdp σ σ' →
+    M.step prog gd s = Some o →
+    ∃ s', o = M.Continue s' ∧ repr_state σ' s' ∧ repr_gd (st_heap σ').
+  Proof.
+    move=> Hr Hgd [op [Hop Hh]] Hstep.
+    have Hgd' : repr_gd (st_heap σ') := repr_val_weaken (handler_full_heap_sub _ _ _ _ _ _ Hh) Hgd.
+    case: Hh => [Hh|Hh].
+    - case: (step_all_refine prog gd acc_pc fw prog_acc prog_int32 σ σ' s o Hr
+               (ex_intro _ op (conj Hop Hh)) Hstep) => s' [? ?].
+      by exists s'.
+    - case: s Hr Hstep => pc2 sp accu env extra [/= Hpc Hst Ha He Hx] Hstep.
+      case: (handler_y_refine _ _ _ Hh _ _ _ _ _ _ (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop)
+               Hst Ha He Hx Hgd Hstep) => s' [? ?].
+      by exists s'.
+  Qed.
+
+  Corollary step_full_refine_rel σ σ' s :
+    repr_state σ s → repr_gd (st_heap σ) → step_full prog acc_pc gdp σ σ' →
+    (∃ o, M.step_rel prog gd s o) →
+    ∃ s', M.step_rel prog gd s (M.Continue s') ∧ repr_state σ' s' ∧ repr_gd (st_heap σ').
+  Proof.
+    move=> Hr Hgd Hs [o /M.step_sound Ho].
+    case: (step_full_refine _ _ _ _ Hr Hgd Hs Ho) => s' [? Hr']; subst.
+    exists s'. split=> //. exact: M.step_complete.
+  Qed.
+
+  (** ** Collections of the full machine *)
+
+  Theorem gc_step_full_refine σ σ' s :
+    repr_state σ s → repr_gd (st_heap σ) → gc_step_full gdp σ σ' →
+    repr_state σ' s ∧ repr_gd (st_heap σ').
+  Proof.
+    move=> Hr Hgd Hgc. split; first exact: gc_step_refine Hr (gc_step_full_gc_step _ _ _ Hgc).
+    case: Hgc => [[R [Hroots [Hcl Eh]]] _]. rw Eh.
+    apply: GC.repr_val_restrict => // b Hb. apply: Hroots. rw -Hb.
+    apply/elem_of_app; right. by left.
+  Qed.
+
+  (** ** Runs of the full machine (handlers and collections) *)
+
+  Theorem vm_star_full_refine σ σ' s :
+    repr_state σ s → repr_gd (st_heap σ) → rtc (vm_step_full prog acc_pc gdp) σ σ' →
+    safe prog gd s →
+    ∃ s', M.star prog gd s s' ∧ repr_state σ' s' ∧ repr_gd (st_heap σ').
+  Proof.
+    move=> Hr Hgd Hrtc. elim: Hrtc s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] s Hr Hgd Hsafe.
+    - exists s. split=> //. exact: M.star_refl.
+    - case: (step_full_refine_rel _ _ _ Hr Hgd H12 (Hsafe s (M.star_refl _ _ _)))
+        => s2 [Hs2 [Hr2 Hgd2]].
+      case: (IH s2 Hr2 Hgd2) => [s' Hs'|s3 [Hs3 Hr3]].
+      + apply: Hsafe. exact: M.star_step Hs2 Hs'.
+      + exists s3. split=> //. exact: M.star_step Hs2 Hs3.
+    - case: (gc_step_full_refine _ _ _ Hr Hgd H12) => Hr2 Hgd2. exact: IH Hr2 Hgd2 Hsafe.
+  Qed.
+
+  Theorem vm_run_full_refine σ σ' s r :
+    repr_state σ s → repr_gd (st_heap σ) → rtc (vm_step_full prog acc_pc gdp) σ σ' →
+    final prog σ' r → safe prog gd s →
+    ∃ s', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
+          repr_val (st_heap σ') (M.st_accu s') r.
+  Proof.
+    move=> Hr Hgd Hrtc Hfin Hsafe.
+    case: (vm_star_full_refine _ _ _ Hr Hgd Hrtc Hsafe) => s' [Hs' [Hr' _]].
+    case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr' Hfin) => Hh Hv. by exists s'.
+  Qed.
+End sim_switch.
