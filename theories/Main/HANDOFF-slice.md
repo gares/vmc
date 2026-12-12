@@ -27,12 +27,22 @@ simulation is forward), `Hfv`, `Hload` (L3 loading), `Hrun`/`Hfinal` (C
 postcondition), `Hprog_acc`, `Hprog_int32` (Refine/Sim.v). L2 safety and the
 identification of the two L2 runs are discharged inside the proof.
 
-## Re-instantiating with `vm_step_full`
-Once Model.v has `vm_step_full` (MAKESWITCHBLOCK, BRANCH,
-ENSURESTACKCAPACITY, PUSHENVACCMANY) and its run refinement lemma, prove
-`runs_refine vm_step_full prog gd` from it (as `vm_step_runs_refine`) and
-apply `slice_gen`. Until then `slice_theorem` only says something about
-programs that avoid those opcodes (an L3 `vm_step` run cannot pass them).
+## The full machine `vm_step_full` (done)
+- `slice_theorem_full gdp ...` / `slice_closed_full`: `slice_gen` instantiated
+  with `vm_step_gd (pg_globals P) gdp`, i.e. steps of
+  `Model.vm_step_full (pg_code P) acc_pc gdp` from states whose heap loads the
+  global data at `gdp` (`repr_gd`). The hypotheses are those of
+  `slice_theorem` plus `Hgd : repr_gd (pg_globals P) gdp (st_heap σ0)`, and
+  `Hrun` is a run of `vm_step_full`; it is converted by
+  `SimFull.rtc_vm_step_gd` (`repr_gd` is an invariant of `vm_step_full`:
+  `SimFull.repr_gd_vm_step_full`). The detour through `vm_step_gd` is needed
+  because `runs_refine` quantifies over every initial state.
+- `acc` (the `accumulate` code pointer of `vm_step_full`) is `acc_pc`.
+- `gd_tailcall` is discharged: `compile_program_tailcall` (from
+  `globals_tailcall`: global data are `value_of_annot` records, field 1 an
+  integer, or integers).
+- `Print Assumptions slice_theorem_full`: the same 36 axioms as
+  `slice_theorem`.
 
 ## Not done here
 - The C precondition `vm_safe` (Repr/Loop.v) of `rocq_interprete_slice` is
