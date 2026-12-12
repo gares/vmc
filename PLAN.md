@@ -103,7 +103,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] dune project: `dune-project` with `(using rocq 0.11)`, `theories/` depending on MetaRocq
 - [x] `c/` RefinedC project (`rc-project.toml` at the repository root, C sources in `c/src/`), `c/DISCREPANCIES.md` skeleton
 - [x] Opcode generator from `kernel/genOpcodeFiles.ml`
-- [ ] Build/check script, documented in `README.setup.md`
+- [x] Build/check script, documented in `README.setup.md`
 
 **M1, vertical slice** (`ACC`, `PUSH`, `APPLY`, `GRAB`, `RETURN`, `CLOSURE`, `MAKEBLOCK`, `SWITCH`, `ACCUMULATE`, `STOP` through every layer; removes the main risks early)
 - [ ] L0: `convSpecη` and the primitive-free fragment predicate (A)

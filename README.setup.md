@@ -66,7 +66,25 @@ runs inside `./_opam`. Claude Code asks once to approve project MCP servers;
 check with `/mcp`. Its tools are `open`, `build`, `verify`, `check`, `step`,
 `try`, `rollback`, `state` and `auto_close`. It finds load paths from the
 project's `_RocqProject`, `_CoqProject` or `dune-project`, so build the project
-before opening files with it.
+before opening files with it. Steps and `Qed`s are stopped after 60 s
+(`ROCQ_STEP_TIMEOUT`, `ROCQ_QED_TIMEOUT` in `.mcp.json`).
+
+### Building and checking
+
+The repository root is both the dune project (Rocq development in `theories/`,
+library `VMC`) and the RefinedC project (`rc-project.toml`; C sources in
+`c/src/`, generated proofs in `c/src/proofs/`). The root [dune](dune) file
+restricts dune to `theories/` and `c/`, so the upstream trees are not built.
+[_CoqProject](_CoqProject) gives editors and the MCP server the load paths
+(RefinedC appends a line per checked C file).
+
+| Command | What it does |
+|---|---|
+| `scripts/check.sh` | Everything: opcode files up to date, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `dune build` | Build `theories/` (inside the switch); every command is stopped after 60 s |
+| `refinedc check c/src/FILE.c` | Verify one C file |
+| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s, stop after 60 s |
+| `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
 
 ### Source trees and papers
 

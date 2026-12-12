@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Builds and checks the whole development:
+#   1. generated opcode files are up to date with rocq/kernel/genOpcodeFiles.ml
+#   2. dune build of theories/ (every command stopped after 60 s)
+#   3. refinedc check of every C file in c/src/
+#   4. no Admitted / admit in theories/ (reported, does not fail until M3)
+# Usage: scripts/check.sh
+set -euo pipefail
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo"
+export OPAMSWITCH="$repo"
+step() { printf '\n== %s\n' "$*"; }
+
+step "Opcode files up to date"
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+opam exec -- ocaml tools/gen_opcodes.ml rocq/kernel/genOpcodeFiles.ml > "$tmp/Opcodes.v"
+opam exec -- ocaml rocq/kernel/genOpcodeFiles.ml enum  > "$tmp/rocq_instruct.h"
+opam exec -- ocaml rocq/kernel/genOpcodeFiles.ml arity > "$tmp/rocq_arity.h"
+diff -q "$tmp/Opcodes.v" theories/Machine/Opcodes.v
+diff -q "$tmp/rocq_instruct.h" c/src/rocq_instruct.h
+diff -q "$tmp/rocq_arity.h" c/src/rocq_arity.h
+echo "ok (regenerate with scripts/gen-opcodes.sh if this fails)"
+
+step "dune build"
+opam exec -- dune build
+echo ok
+
+step "refinedc check"
+shopt -s nullglob
+c_files=(c/src/*.c)
+if [ ${#c_files[@]} -eq 0 ]; then echo "no C files yet"; fi
+for f in "${c_files[@]}"; do opam exec -- refinedc check "$f"; done
+
+step "Admitted proofs"
+if grep -rnE '\b(Admitted|admit)\b' theories --include='*.v'; then
+  echo "(listed above; must be empty at M3)"
+else
+  echo "none"
+fi
