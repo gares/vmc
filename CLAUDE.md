@@ -1,0 +1,49 @@
+# VMC: project conventions
+
+VMC proves Rocq's bytecode VM (`vm_compute` / VM conversion) correct with
+respect to MetaRocq. The plan, with progress checkboxes, is [PLAN.md](PLAN.md);
+the environment setup is [README.setup.md](README.setup.md).
+
+## Environment
+
+- Work inside the local opam switch: `eval $(opam env --switch=. --set-switch)`,
+  or prefix commands with `opam exec --switch=. --`.
+- `rocq/`, `refinedc/`, `metarocq/`, `papers/` and `_opam/` are git-ignored and
+  recreated by `scripts/setup.sh`. Never edit `rocq/`, `refinedc/` or
+  `metarocq/`: they are the pinned upstream references.
+- The `rocq` MCP server (rocq-mcp-evolve) is available for interactive proofs.
+
+## Working conventions
+
+- **Progress reports every 10 minutes** while work is running: done, in
+  progress, blockers.
+- **Delegate to subagents**, especially proofs: give each one the relevant
+  definitions, the exact statement and the files it may touch. Check their
+  results by building before accepting them.
+- **Commit messages are short and say what changed, not how**
+  (e.g. "Prove ACC handler").
+- **Tick the box in PLAN.md** for a finished task in the same commit as the work.
+- Document every setup step in README.setup.md (and `scripts/setup.sh` when it
+  can be scripted): the project may move to another machine.
+- Push after every commit.
+- Commit `logs/claude-usage.jsonl` and `telemetry/otel.jsonl` along with the work.
+
+## C code under verification (`c/`)
+
+The C under verification is a copy of `rocq/kernel/byterun`, rewritten only
+where Cerberus/Caesium rejects a construct or treats it as undefined behaviour
+(e.g. `*sp++`, nested or compound assignments, signed right shifts).
+
+- Every rewrite keeps the upstream code in a comment directly next to it, in
+  exactly this format: `/* ORIG: <upstream code> */`.
+- Every rewrite is listed in `c/DISCREPANCIES.md` (location, original,
+  rewritten, category, why it preserves behaviour), in the same commit.
+- Do not change behaviour: a rewrite that cannot be justified as equivalent
+  must instead be raised with the user.
+
+## Rocq development (`theories/`)
+
+- Built with dune (`(using rocq 0.11)`), on top of MetaRocq; never fork
+  MetaRocq, add extensions in `theories/Spec/`.
+- No `Admitted` in finished work; `Print Assumptions` on the main theorems
+  must show only the trusted base listed in PLAN.md.
