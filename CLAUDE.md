@@ -43,6 +43,14 @@ where Cerberus/Caesium rejects a construct or treats it as undefined behaviour
 
 ## Rocq development (`theories/`)
 
+- **Mirror the VM as closely as possible** in every model (L1 lambda
+  semantics, L2 abstract machine, L3 memory model): same data layout, same
+  dispatch decisions (e.g. a match dispatches on the tag alone), same
+  representation of accumulators and argument arrays. Deviate only when
+  unavoidable, and document each deviation in the file and in PLAN.md.
+  Assumptions the VM relies on (e.g. well-typedness) become explicit
+  hypotheses, not extra checks in the models.
+
 - Built with dune (`(using rocq 0.11)`), on top of MetaRocq; never fork
   MetaRocq, add extensions in `theories/Spec/`.
 - No `Admitted` in finished work; `Print Assumptions` on the main theorems
