@@ -701,6 +701,25 @@ case: l IH Hc Hj => [|d l] IH Hc Hj.
 Qed.
 
 (** ** Function entry *)
+Lemma add_param_eq n sz l : add_param n sz l = map (fun i => S i + sz) (seq 0 n) ++ l.
+Proof.
+elim: n l => [|n IH] l //.
+by rw (_ : add_param (S n) sz l = add_param n sz ((S n + sz) :: l)) // IH seq_S map_app
+  -app_assoc.
+Qed.
+
+Lemma nth_add_param n sz l i :
+  nth_error (add_param n sz l) i = if i <? n then Some (S i + sz) else nth_error l (i - n).
+Proof.
+rw add_param_eq; case: Nat.ltb_spec => Hi.
+- rw nth_error_app1; first by rw length_map length_seq.
+  by rw nth_error_map nth_error_seq //; case: Nat.ltb_spec => //; lia.
+- by rw nth_error_app2 length_map length_seq.
+Qed.
+
+Lemma length_add_param n sz l : #|add_param n sz l| = n + #|l|.
+Proof. by rw add_param_eq length_app length_map length_seq. Qed.
+
 
 Lemma fun_enter N b lbl FVT fvs args stk a :
   fun_code N b lbl FVT -> N <= #|args| ->
@@ -712,7 +731,24 @@ Lemma fun_enter N b lbl FVT fvs args stk a :
     matchk body 0 s' (mkRegs (map SVal args ++ stk) a (Vclos (Cpos (lpos lbl)) closure_info fvs)
                         (#|args| - N)).
 Proof.
-Admitted.
+move=> [st [body [st' [mx [E0 [Eb [EF [[q Hpl] [Hfuns Hn]]]]]]]]] HN.
+exists st, body, st'.
+have [H1 H2] := add_grab_layout _ _ _ _ Hpl.
+case: (Nat.eq_dec N 1) => [EN|EN].
+- subst N.
+  have [s' [Hs Hm]] := ens_step _ _ _ 0
+    (mkRegs (map SVal args ++ stk) a (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|args| - 1))
+    (H1 erefl).
+  by exists s'.
+- have [_ [Hd Hpl2]] := H2 EN.
+  set R := mkRegs (map SVal args ++ stk) a (Vclos (Cpos (lpos lbl)) closure_info fvs)
+                  (#|args| - N).
+  have [s' [Hs Hm]] := ens_step _ _ _ 0 R Hpl2.
+  exists s'; do 4 (split => //); split => //.
+  apply: (star_step _ _ _ _ _ _ Hs).
+  rw /R /at_pc /= (_ : #|args| - N = #|args| - 1 - (N - 1)); first lia.
+  by apply: SR_grab Hd _; lia.
+Qed.
 
 Lemma call_body N b lbl FVT fvs ρ0 vsall wsall extras ra e x rest a v :
   P_eval (List.rev vsall ++ ρ0) b v ->
@@ -724,7 +760,55 @@ Lemma call_body N b lbl FVT fvs ρ0 vsall wsall extras ra e x rest a v :
                        a (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|wsall ++ extras| - 1)) s' /\
     vrel v w /\ done_ret w extras ra e x rest s'.
 Proof.
-Admitted.
+move=> IH Hfc Hwf HFV Hf HN Hfx.
+have [st [body [st' [s' [E0 [Eb [EF [Hfuns [Hs Hm]]]]]]]]] :=
+  fun_enter _ _ _ _ fvs (wsall ++ extras) (frame ra e x ++ rest) a Hfc
+    ltac:(rw length_app; lia).
+have Hlv : #|vsall| = N by rw (Forall2_length Hf).
+have Hscope := compile_lam_scope ge (comp_env_fun N) b N [Kreturn N] st body st' #|ρ0| Hwf Eb
+  ltac:(by rw E0).
+have Henv : env_rel (List.rev vsall ++ ρ0) (comp_env_fun N) N FVT
+    (mkRegs (map SVal (wsall ++ extras) ++ frame ra e x ++ rest) a
+            (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|wsall ++ extras| - N)).
+{ split; first by rw /= length_app length_map length_app; lia.
+  split.
+  - move=> i Hi; rw /= in Hi.
+    have [v0 Hv0] : exists v0, nth_error vsall (N - 1 - i) = Some v0.
+      case E: (nth_error vsall (N - 1 - i)) => [v0|]; first by exists v0.
+      by move/nth_error_None: E; lia.
+    have [w0 [Hw0 Hvw]] := Forall2_nth_error_Some _ _ Hf Hv0.
+    exists (S i), v0, w0; split.
+      by rw /= nth_add_param; case: Nat.ltb_spec => H; [rw Nat.add_0_r|lia].
+    split.
+      have Hi' : i < #|List.rev vsall| by rw List.length_rev; lia.
+      rw (nth_error_app1 _ _ Hi').
+      rw List.nth_error_rev Hlv; case: Nat.ltb_spec => H; last lia.
+      by rw (_ : N - S i = N - 1 - i); first lia.
+    split => //.
+    rw (_ : N - S i = N - 1 - i); first lia.
+    have Hi2 : N - 1 - i < #|map SVal wsall| by rw length_map; lia.
+    by rw /= map_app -app_assoc /nth_val (nth_error_app1 _ _ Hi2) nth_error_map Hw0.
+  - move=> q j Hq.
+    have Hj : 1 <= j.
+      have Hin : In (FVrel j) (fv_rev (cs_fv st')).
+        by apply/in_rev; rw -rev_eq -EF; apply: nth_error_In Hq.
+      by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+    have [v0 [w0 [Hv0 [Hw0 Hvw]]]] := HFV q j Hq.
+    exists v0, w0; split; last by split.
+    rw /= nth_error_app2 List.length_rev; first lia.
+    by rw (_ : N + j - 1 - #|vsall| = j - 1); first lia. }
+have Hcenv : cenv_ok (comp_env_fun N) N 0.
+  split => //; split; first by rw /= length_add_param /= Nat.add_0_r.
+  move=> i pos /=; rw nth_add_param; case: Nat.ltb_spec => Hi; last by rw nth_error_nil.
+  by move=> [<-]; lia.
+have := IH (comp_env_fun N) N [Kreturn N] body st st' FVT 0 s' _
+  ltac:(by rw length_app List.length_rev Hlv) Eb ltac:(by rw /fv_ok E0)
+  ltac:(by exists []; rw EF app_nil_r) Hfuns Hcenv Hm Henv.
+rw /Post /= => H.
+have [w [s'' [Hs' [Hvw Hd]]]] := H extras ra e x rest Hfx
+  ltac:(exists (map SVal wsall); rw /= map_app -app_assoc length_map length_app; split => //; lia).
+by exists w, s''; split => //; apply: star_trans Hs Hs'.
+Qed.
 
 (** ** Matches *)
 
