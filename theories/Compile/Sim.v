@@ -599,7 +599,45 @@ Lemma compile_fv_run r l sz K st code st1 FV tt ρ s R :
   exists ws wl s', star s s' /\ Forall2 (fv_val ρ) l (ws ++ [wl]) /\
     matchk K (tt + #|ws|) s' (mkRegs (map SVal (List.rev ws) ++ r_sp R) wl (r_env R) (r_extra R)).
 Proof.
-Admitted.
+elim: l sz K st code st1 tt s R => [//|[i] l IH] sz K st code st1 tt s R Hc _ Hj Hok Hpre Hcenv
+  Henv Hm.
+move: Hj => /Forall_cons_iff [Hi Hj].
+case: l IH Hc Hj => [|d l] IH Hc Hj.
+- apply bind_inv in Hc as [[] [stm [E1 Hc]]].
+  apply bind_inv in Hc as [k [st2 [E2 Hc]]]; move: Hc => [Ec Es]; subst code st2.
+  have [_ Hokm] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+  have [v [w [Hv [Hvw [Hx [Hst Hacc]]]]]] :=
+    var_ok _ _ _ _ _ _ _ _ _ _ E2 Hi Hokm Hpre Hcenv Henv.
+  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
+  have Hk : (if k is Kpush then S tt else tt) = tt
+    by have := pos_rel_entry _ _ _ _ _ _ E2; case: (k).
+  rw Hk in Hm'.
+  exists [], w, s'; split => //; split; first by constructor => //; exists v.
+  by rw Nat.add_0_r.
+- have {}Hc : bind (compile_fv r (d :: l) (sz + 1) K)
+      (fun c => compile_fv_elem r (FVrel i) sz (Kpush :: c)) st = (code, st1) by [].
+  apply bind_inv in Hc as [c1 [stm [E1 Hc]]].
+  apply bind_inv in Hc as [k [st2 [E2 Hc]]]; move: Hc => [Ec Es]; subst code st2.
+  have [Hle1 Hokm] := mono_compile_fv _ _ _ _ _ _ _ E1 Hok.
+  have [Hle2 _] := mono_pos_rel _ _ _ _ _ _ E2 Hokm.
+  have [v [w [Hv [Hvw [Hx [Hst Hacc]]]]]] :=
+    var_ok _ _ _ _ _ _ _ _ _ _ E2 Hi Hokm Hpre Hcenv Henv.
+  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
+  have Hk : (if k is Kpush then S tt else tt) = tt
+    by have := pos_rel_entry _ _ _ _ _ _ E2; case: (k).
+  rw Hk in Hm'.
+  have [s'' [Hs' Hm'']] := advance _ _ _ _ _ _ _ _ _ Hm' erefl erefl
+    (fun _ E => ltac:(discriminate E)).
+  have [ws [wl [s3 [Hs3 [Hf Hm3]]]]] := IH (sz + 1) K st c1 stm (S tt) s'' _ E1
+    ltac:(discriminate) Hj Hok (prefix_le _ _ _ Hle2 Hpre)
+    ltac:(by rw (_ : S tt = tt + 1); [lia|apply: cenv_ok_push])
+    (env_rel_push _ _ _ _ R (set_sp (set_accu R w) (SVal w :: r_sp R)) [SVal w] _ Hcenv
+       erefl erefl Henv) Hm''.
+  exists (w :: ws), wl, s3; split; first by apply: star_trans Hs (star_trans _ _ _ _ _ Hs' Hs3).
+  split; first by constructor => //; exists v.
+  move: Hm3; rw /= map_app -app_assoc /=.
+  by rw Nat.add_succ_r.
+Qed.
 
 (** ** Function entry *)
 
