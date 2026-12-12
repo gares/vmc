@@ -2,4 +2,6 @@
 
 (rocq.theory
  (name VMC)
+ ; Stop any single command after 60 s (CLAUDE.md, working conventions).
+ (flags :standard -set "Default Timeout=60")
  (theories Stdlib ExtLib Ltac2 Equations MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC))

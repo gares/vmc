@@ -47,3 +47,19 @@ where Cerberus/Caesium rejects a construct or treats it as undefined behaviour
   MetaRocq, add extensions in `theories/Spec/`.
 - No `Admitted` in finished work; `Print Assumptions` on the main theorems
   must show only the trusted base listed in PLAN.md.
+- **Prefer SSReflect-style proofs** (`From Stdlib Require Import ssreflect
+  ssrfun ssrbool.`; `move=>`, `case:`, `elim:`, `rewrite`, `have`, `//`, `/=`),
+  in new files and new proofs. MetaRocq's own lemmas are used as they are.
+- **Proof-step time limits.** A proof step or command that takes more than
+  **2 seconds** must be reported as a warning (to the user, and in the commit
+  that introduces it) and is a candidate for rework. Any command is **stopped
+  after 1 minute**:
+  - builds: `theories/dune` passes `-set "Default Timeout=60"`;
+  - interactive work through the `rocq` MCP server: `ROCQ_STEP_TIMEOUT` and
+    `ROCQ_QED_TIMEOUT` are 60 in `.mcp.json`;
+  - before committing proofs, run `scripts/rocq-timing.sh FILE.v...` on the
+    changed files (theories or RefinedC's `c/src/proofs/**`): it prints a
+    `WARNING` for every sentence over 2 s and stops any command after 60 s
+    (RefinedC's generated dune files take no extra flags, so this script is
+    the 1-minute guard for them).
+- Never delete parts of `_build` by hand; use `dune clean`.

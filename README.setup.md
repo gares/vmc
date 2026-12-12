@@ -16,7 +16,7 @@ dependency pinned to an exact commit.
 ### Setup on a new machine
 
 Prerequisites: `opam` ≥ 2.1, `git`, `curl`, a C compiler (`gcc` or `clang`,
-also used by RefinedC's front end), and `ps2pdf` (Ghostscript) for the thesis.
+also used by RefinedC's front end), `ps2pdf` (Ghostscript) for the thesis, and GNU `gawk` for `scripts/rocq-timing.sh`.
 About 10 GB of disk; the full build takes on the order of an hour or more
 (MetaRocq dominates).
 

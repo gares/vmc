@@ -1,7 +1,11 @@
 {
   "mcpServers": {
     "rocq": {
-      "command": "./scripts/rocq-mcp.sh"
+      "command": "./scripts/rocq-mcp.sh",
+      "env": {
+        "ROCQ_STEP_TIMEOUT": "60",
+        "ROCQ_QED_TIMEOUT": "60"
+      }
     }
   }
 }
