@@ -921,6 +921,9 @@ Definition mode (cont : bytecodes) (tt : nat) (R : regs) (sz szb : nat) (branch 
       r_sp Rb = frame (Cpos (lpos l)) (r_env R) (r_extra R) ++ r_sp R /\ r_extra Rb = 0 /\
       forall R2, matchk cont tt (at_pc (Cpos (lpos l)) R2) R2)).
 
+Lemma dd_dd l : dd (dd l) = dd l.
+Proof. by elim: l => [|i l IH] //; case: i. Qed.
+
 Lemma case_spec n r ci a brs sz cont st code st' :
   wf_lam n (Lcase ci a brs) -> compile_lam ge r (Lcase ci a brs) sz cont st = (code, st') ->
   fv_ok st ->
@@ -947,7 +950,113 @@ Lemma case_spec n r ci a brs sz cont st code st' :
            (add_pop #|ids| (branch :: ct)) st1 = (aux, st2) /\
          c3 = A ++ Klabel l :: Kpushfields #|ids| :: aux).
 Proof.
-Admitted.
+move=> Hwf Hc Hok.
+move: Hwf => /andP [/andP [/andP [/andP [_ _] /Nat.ltb_lt Hnb] _] _].
+rw compile_lam_case in Hc.
+apply bind_inv in Hc as [[] [s1 [E1 Hc]]].
+apply bind_inv in Hc as [[br cont1] [s2 [E2 Hc]]]; cbv beta iota zeta in Hc.
+apply bind_inv in Hc as [max0 [s3 [E3 Hc]]].
+apply bind_inv in Hc as [[] [s4 [E4 Hc]]].
+apply bind_inv in Hc as [[] [s5 [E5 Hc]]].
+apply bind_inv in Hc as [max_ret [s6 [E6 Hc]]].
+apply bind_inv in Hc as [[] [s7 [E7 Hc]]].
+apply bind_inv in Hc as [[lbl_typ fcode] [s8 [E8 Hc]]]; cbv beta iota zeta in Hc.
+apply bind_inv in Hc as [[] [s9 [E9 Hc]]].
+apply bind_inv in Hc as [lsw [s10 [E10 Hc]]].
+have Hne : S #|nonconstant_branches brs| - last_non_constant_constructor_tag = 0.
+  by rw /last_non_constant_constructor_tag in Hnb *; lia.
+have Hnbl : Nat.min (S #|nonconstant_branches brs|) (S last_non_constant_constructor_tag) =
+            S #|nonconstant_branches brs|.
+  by rw /last_non_constant_constructor_tag in Hnb *; lia.
+rw Hne Hnbl in Hc.
+have [L1 O1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+have [L2 O2] := mono_make_branch _ _ _ _ E2 O1.
+have [L3 O3] := mono_get_max _ _ _ E3 O2.
+have [L4 O4] := mono_set_max _ _ _ _ E4 O3.
+have [L5 O5] := mono_set_max_stack_size _ _ _ _ E5 O4.
+have [L6 O6] := mono_get_max _ _ _ E6 O5.
+have [L7 O7] := mono_set_max _ _ _ _ E7 O6.
+have [L8 O8] := mono_label_code _ _ _ _ E8 O7.
+have [L9 O9] := mono_push_fun _ _ _ _ E9 O8.
+have [L10 O10] := mono_new_label _ _ _ E10 O9.
+have [szb [branch [is_tc Eb]]] : exists szb branch is_tc,
+    match br with Return k => (sz, Kreturn k, true) | Branch _ => (sz + 3, Kjump, false) end =
+    (szb, branch, is_tc) by case: br {E2 Hc}; eexists _, _, _.
+rw Eb in Hc; cbv beta iota zeta in Hc.
+have Hbr : branch = Kjump \/ exists k, branch = Kreturn k.
+  by case: br Eb {E2 Hc} => [k|l] [_ <- _]; [right; exists k|left].
+apply bind_inv in Hc as [leb [s11 [E11 Hc]]].
+rw /alloc_labels /= in E11; case: E11 => Eleb Es11; subst leb s11.
+apply bind_inv in Hc as [[lb0 c0] [s12 [E12 Hc]]]; cbv beta iota zeta in Hc.
+rw /= in E12; case: E12 => Elb0 Ec0 Es12; subst lb0 c0 s12.
+apply bind_inv in Hc as [[lc c2] [s13 [E13 Hc]]]; cbv beta iota zeta in Hc.
+apply bind_inv in Hc as [[lb' c3] [s14 [E14 Hc]]]; cbv beta iota zeta in Hc.
+apply bind_inv in Hc as [m [s15 [E15 Hc]]].
+apply bind_inv in Hc as [[] [s16 [E16 Hc]]].
+apply bind_inv in Hc as [[lacc code_accu] [s17 [E17 Hc]]]; cbv beta iota zeta in Hc.
+have [L13 O13] := mono_const_loop ge r szb branch (dd cont1) (constant_branches brs)
+  (fun b _ cenv sz cont => compile_lam_mono ge cenv b sz cont) _ _ _ E13 O10.
+have [L14 O14] := mono_block_loop ge r szb branch [] _ c2 0 _
+  (fun ids b _ cenv sz cont => compile_lam_mono ge cenv b sz cont) _ _ _ E14 O13.
+have [L15 O15] := mono_get_max _ _ _ E15 O14.
+have [L16 O16] := mono_set_max_stack_size _ _ _ _ E16 O15.
+have [L17 O17] := mono_label_code _ _ _ _ E17 O16.
+have L0_10 : st_le st s10.
+  apply: (st_le_trans _ _ _ L1); apply: (st_le_trans _ _ _ L2).
+  apply: (st_le_trans _ _ _ L3); apply: (st_le_trans _ _ _ L4).
+  apply: (st_le_trans _ _ _ L5); apply: (st_le_trans _ _ _ L6).
+  apply: (st_le_trans _ _ _ L7); apply: (st_le_trans _ _ _ L8).
+  exact: (st_le_trans _ _ _ L9 L10).
+have L14_17 : st_le s14 s17.
+  apply: (st_le_trans _ _ _ L15); exact: (st_le_trans _ _ _ L16 L17).
+have [Hlc [[A1 HA1] [Hdd2 Hcb]]] := const_loop_spec ge r szb branch (dd cont1) _ s10 lc c2 s13
+  E13 O10 Hbr (dd_dd cont1).
+have [Hlb [[A2 HA2] [Hdd3 [H0 Hbb]]]] := block_loop_spec ge r szb branch [] _ c2 0 _ s13 lb' c3 s14
+  E14 O13 Hbr Hdd2 ltac:(by []) ltac:(by rw /= repeat_length).
+have Eca : code_accu = Klabel lacc :: Kmakeswitchblock lbl_typ lsw
+    {| rtbl := ge_rtbl ge (ci_ind ci); tailcall := is_tc; max_stack_size := m - sz |} sz
+    :: branch :: c3.
+  by case: (label_code_sfx _ _ _ _ _ E17) => [//|[_ [c' Ec']]].
+subst code_accu.
+pose annot := {| rtbl := ge_rtbl ge (ci_ind ci); tailcall := is_tc; max_stack_size := m - sz |}.
+have Hlen' : #|set_nth lb' 0 lacc| = S #|nonconstant_branches brs|.
+  by rw length_set_nth Hlb /= repeat_length.
+exists (match br with
+        | Return _ => Klabel lsw :: Kswitch lc (set_nth lb' 0 lacc) :: Klabel lacc ::
+                      Kmakeswitchblock lbl_typ lsw annot sz :: branch :: c3
+        | Branch lbl => Kpush_retaddr lbl :: Klabel lsw :: Kswitch lc (set_nth lb' 0 lacc) ::
+                      Klabel lacc :: Kmakeswitchblock lbl_typ lsw annot sz :: branch :: c3
+        end), s17, lsw, lc, (set_nth lb' 0 lacc), lacc, lbl_typ, annot, c3, branch, szb.
+split => //; split => //.
+split; first by apply: (st_le_trans _ _ _ L0_10); apply: (st_le_trans _ _ _ L13);
+  apply: (st_le_trans _ _ _ L14).
+split.
+{ case: (make_branch_spec _ _ _ _ _ E2) => [[k [Ebr [Ec1 Hrd]]]|[l [c' [Ebr [Ec1 Hc']]]]];
+    subst br; move: Eb => [Ez Ebr2 Etc]; subst szb branch is_tc.
+  - by left; exists k.
+  - right; exists l, (A2 ++ A1), c'; do 4 (split => //).
+    split; first by rw HA2 HA1 Ec1 /= app_assoc.
+    by rw -Ec1. }
+split; first done.
+split; first done.
+split; first by rw nth_error_set_nth_eq //; rw Hlb /=; lia.
+split.
+- move=> t b Hb.
+  have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [Le1 [Le2 [Hcomp [HX HXa]]]]]]]]]]]]] := Hcb t b Hb.
+  exists l, (A2 ++ A), ct, st1, aux, st2, X; do 2 (split => //).
+  split; first exact: st_le_trans _ _ _ L0_10 Le1.
+  split; first by apply: (st_le_trans _ _ _ Le2); exact: (st_le_trans _ _ _ L14 L14_17).
+  split => //; split => //.
+  by rw HA2 HX app_assoc.
+- move=> t ids b Hb.
+  have [l [A [ct [st1 [aux [st2 [Hl [Ok1 [Le1 [Le2 [Hcomp HX]]]]]]]]]]] := Hbb t ids b Hb.
+  exists l, A, ct, st1, aux, st2; split.
+    by rw nth_error_set_nth_neq.
+  split => //.
+  split; first by apply: (st_le_trans _ _ _ L0_10); exact: (st_le_trans _ _ _ L13 Le1).
+  split; first exact: (st_le_trans _ _ _ Le2 L14_17).
+  by split.
+Qed.
 
 Lemma reach_switch cont tt R sz szb lsw lc lb lacc typ annot c3 branch code_sw s1 w :
   ((exists k, ret_drop cont = Some k /\ branch = Kreturn k /\ szb = sz /\ tailcall annot = true /\
