@@ -52,6 +52,7 @@ Section proof_rocq_interprete_slice.
         (global_with_type "rocq_sp" Own (uninit (void*))) ∗
         (vm_run (vl_prog L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0)) ∗
         ⌜vl_prog L = vl_prog L0⌝ ∗
+        ⌜vl_atoms L = vl_atoms L0⌝ ∗
         ⌜(vl_cap L0 ≤ vl_cap L)%nat⌝ ∗
         ⌜rtc (vm_step (vl_prog L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)⌝
     ]> $
