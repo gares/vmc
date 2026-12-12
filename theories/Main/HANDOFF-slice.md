@@ -44,10 +44,31 @@ identification of the two L2 runs are discharged inside the proof.
 - `Print Assumptions slice_theorem_full`: the same 36 axioms as
   `slice_theorem`.
 
+## The C loop's precondition (L2 → L3 progress)
+- `SliceSafe.vm_safe_full_compiled`: under the hypotheses of
+  `slice_theorem_full` (with `Hgd`) and `Hl2 : ∀ s reachable in L2 from the
+  initial state, Safe.l2_ok (pg_code P) cap s`, the L3 initial state
+  satisfies `Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0`. L2 safety
+  comes from `compile_program_correct_typed` (so `Hterm` is needed here
+  too).
+- `vm_safe_full` is Loop.v's `vm_safe_def` with `vm_step_full`,
+  `handler_full`, `loop_ops_full` (= `loop_ops` ++ PUSHACCMANY, APPTERM,
+  RESTART, PUSHFIELDS, MAKESWITCHBLOCK, BRANCH, PUSHENVACCMANY,
+  ENSURESTACKCAPACITY). Loop.v is unchanged: its `vm_safe` (on `vm_step`)
+  cannot hold for programs reaching the four `handler_y` opcodes.
+- What is not derived from L2 safety (`l2_ok`, Refine/Progress.v and
+  Refine/Safe.v): stack capacity; `extra ≤ tagged_max`; GRAB at position
+  ≥ 1 and `extra + 4 ≤ Max_young_wosize`; CLOSURE `2 + nvars ≤
+  Max_young_wosize` and label in the code; PUSH_RETADDR label in the code;
+  SWITCH `sizes ≥ 0` and accu not an atom; PUSHFIELDS `n ≥ 1`;
+  CONSTINT/PUSHCONSTINT `n ≥ 0`; ENVACC/PUSHENVACC `2 + n < 2^31`; PUSHACC
+  `n ≥ 1`.
+
 ## Not done here
-- The C precondition `vm_safe` (Repr/Loop.v) of `rocq_interprete_slice` is
-  not derived: it needs an L2 → L3 progress lemma (L2 safety ⇒ an L3 step in
-  `loop_ops` within `c_ok`, plus stack capacity).
 - The C link is at the postcondition level: the loop is `rc::trust_me`
   (its generated proof file is empty) and the RefinedC theory depends on
   `VMC`, so it cannot be imported in `theories/`.
+- `l2_ok` is not discharged: the static parts need an analysis of the
+  compiled code at instruction boundaries, the dynamic parts (stack
+  capacity, `extra` bounds, no SWITCH on an atom) an invariant of the
+  L1–L2 simulation or a model of the stack reallocation (M2).

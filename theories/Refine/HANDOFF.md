@@ -22,6 +22,30 @@ State (branch `l3-switch`, on top of `refine-l3l2`):
   New hypothesis `gd_tailcall`: field 1 of a global datum is never a
   `Vforeign` (L2 decides `Is_tailrec_switch` on values, L3/C on words).
 
+- `SimFull.v`: `repr_gd` is an invariant of `vm_step_full` alone
+  (`repr_gd_vm_step_full`); `vm_step_gd` (steps of `vm_step_full` from a
+  heap satisfying `repr_gd`), `rtc_vm_step_gd`, `vm_run_gd_refine` (no
+  hypothesis on the initial heap): what Main/Slice.v instantiates
+  `slice_gen` with.
+- `Progress.v` (L2 → L3 progress): `progress` (if L2 steps from `s`, an L3
+  state representing `s` is `final` or makes a `step_full` handler step;
+  per opcode in `progress_pos`, the static `accumulate` code in
+  `progress_acc`) and `progress_c_ok` (`c_ok` holds). Hypotheses on the L2
+  state: `l2_instr` (SWITCH `sizes ≥ 0` and accu not an atom; PUSHFIELDS
+  `n ≥ 1`; GRAB at position ≥ 1 and `extra + 4 ≤ Max_young_wosize`;
+  CLOSURE free variables and label; PUSH_RETADDR label; CONSTINT and
+  PUSHCONSTINT `≥ 0`; ENVACC/PUSHENVACC `2 + n < 2^31`; PUSHACC `n ≥ 1`) and
+  `l2_extra` (`extra ≤ tagged_max`). Only SWITCH `sizes ≥ 0` and PUSHFIELDS
+  `n ≥ 1` are needed for the handler step (L3 is more partial than L2
+  there); the rest is for `c_ok`. MAKEBLOCK tags, APPLY counts, SWITCH
+  block tags (< 256) and the SWITCH target (via L2 safety of the
+  successor) are derived.
+- `Safe.v`: `vm_safe_full` (Loop.v's `vm_safe_def` for `vm_step_full`,
+  `handler_full`, `loop_ops_full`), `l2_ok` (stack capacity, `l2_extra`,
+  `l2_instr`), `vm_safe_full_of_l2` (from a represented safe L2 state whose
+  reachable states satisfy `l2_ok`). Main/SliceSafe.v instantiates it for
+  compiled programs.
+
 Model.v (`handler_y`, `save_stack`, `handler_full`, `step_full`,
 `gc_step_full`, `vm_step_full`) takes two parameters the L3 state lacks:
 `acc` (the code pointer `accumulate`, instantiated with `acc_pc`) and `gdp`
