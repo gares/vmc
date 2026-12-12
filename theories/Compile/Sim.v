@@ -881,7 +881,32 @@ Lemma partial_ret N b lbl FVT fvs ρ0 vsall wsall extras ra e x rest a :
     vrel (L.Vclos (List.rev vsall ++ ρ0) (N - #|vsall|) b) w /\
     done_ret w extras ra e x rest s'.
 Proof.
-Admitted.
+move=> Hfc Hwf HFV Hf Hne Hlt.
+have Hlw : #|wsall| = #|vsall| by rw (Forall2_length Hf).
+have Hl1 : 1 <= #|vsall| by case: (vsall) Hne => //= *; lia.
+set wfull := Vclos (Cpos (lpos lbl)) closure_info fvs.
+set w := Vclos (Cpos (lpos lbl - 1)) closure_info (wfull :: wsall).
+have E : N - #|vsall| + #|vsall| = N by lia.
+have Hvw : vrel (L.Vclos (List.rev vsall ++ ρ0) (N - #|vsall|) b) w.
+  by apply: (vr_partial _ _ _ _ _ FVT); [rw E|rw E|lia|done|exact: HFV|done].
+have [st [body [st' [mx [_ [_ [_ [[q Hpl] _]]]]]]]] := Hfc.
+have [_ H2] := add_grab_layout _ _ _ _ Hpl.
+have [Hd1 [Hd2 _]] := H2 ltac:(lia).
+case: extras => [|y ys].
+- exists w, (mkState ra rest w e x); split; last by split.
+  apply: star_one; rw /at_fun app_nil_r /w.
+  rw (_ : (lpos lbl - 1 = lpos lbl + 2 - 3)%Z); first lia.
+  apply: SR_grab_partial Hd2 _ _ (pop_frame_frame _ _ _ _); first lia.
+  rw (_ : S (#|wsall| - 1) = #|wsall|); first lia.
+  exact: pop_vals_map.
+- exists w, (at_fun lbl fvs (wsall ++ y :: ys) (frame ra e x ++ rest) a).
+  split; first exact: star_refl.
+  split => //; exists a.
+  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl - 1)) // Hd1.
+  rw /at_fun /entry /w map_app -app_assoc
+     (_ : #|wsall ++ y :: ys| - 1 = #|y :: ys| - 1 + #|wsall|); first by rw length_app /=; lia.
+  exact: SR_restart Hd1.
+Qed.
 
 (** ** Matches *)
 
