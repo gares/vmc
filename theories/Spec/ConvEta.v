@@ -24,7 +24,12 @@
       is arbitrary, as in Rocq's kernel, and as in the VM, whose closures do
       not record the domain of a lambda.  With beta this identifies
       [tLambda na A b] and [tLambda na B b] for every [A] and [B]
-      (eta-expand one side, then beta-reduce).
+      (eta-expand one side, then beta-reduce).  Decided with the user: keep
+      it untyped, faithful to the VM; the main theorem assumes [t] and [u]
+      well-typed, where this domain irrelevance is harmless.
+    - {b Congruences (decided with the user).}  The missing congruences will
+      be added at the start of M2 as one generic rule for one-hole contexts
+      (MetaRocq's [PCUICPosition] stacks), not one rule per constructor.
     - {b Well-scoped transitivity.}  As MetaRocq's [cumul_Trans], the
       transitivity rule requires [is_closed_context Γ] and that the middle
       term be well-scoped in [Γ] ([is_open_term Γ u]); this keeps the

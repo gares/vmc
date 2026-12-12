@@ -49,7 +49,7 @@ L4  C code: verification-friendly variant of rocq_interp.c (switch dispatch)
 ## Workstreams
 
 **A. Spec extensions to MetaRocq** (`theories/Spec/`)
-- Define the extended conversion `convSpecη` (convSpec plus lambda eta) and prove the basic metatheory needed for it.
+- Define the extended conversion `convSpecη` (convSpec plus lambda eta) and prove the basic metatheory needed for it. Decisions: eta is untyped, with any domain, as in the VM (harmless because the main theorem assumes well-typed terms); congruences come from one generic one-hole-context rule (`PCUICPosition` stacks), added at the start of M2.
 - Define the fragment predicate (no `tPrim`, no primitive constants) that the first milestones' theorem assumes.
 - Later (M4, M5): a primitive-operation reduction rule. When a registered primitive constant is applied to `tPrim` literals, it reduces to the result computed by a Rocq model: Rocq's `Uint63` specification for int63, and later `SpecFloat` for floats.
 - Keep these extensions in separate files on top of the pinned MetaRocq, so MetaRocq itself is not forked. Reuse `PCUICReduction`, `PCUICCumulativitySpec`, `PCUICNormal` and `PCUICPrimitive`.
@@ -118,6 +118,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] Strong reduction: `MAKESWITCHBLOCK`, `MAKEACCU`, `BRANCH`, `PROJ` (cofix forcing)
 - [ ] Remaining stack, environment, application and block handlers
 - [ ] Stack capacity: `ENSURESTACKCAPACITY`, `check_stack`, `realloc_rocq_stack`
+- [ ] `convSpecη`: generic one-hole-context congruence rule (replaces per-constructor congruences)
 - [ ] `conv_val`/`conv_whd` soundness with respect to `convSpecη`
 
 **M3, integration**
