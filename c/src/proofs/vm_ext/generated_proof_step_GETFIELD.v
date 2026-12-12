@@ -14,6 +14,8 @@ From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesExt.
+From VMC.Repr Require Import ModelExt2.
+From VMC.Repr Require Import RulesExt2.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_ext.c]. *)
