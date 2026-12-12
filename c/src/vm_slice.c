@@ -527,14 +527,27 @@ void step_RETURN(struct vm_state *s) {
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{(∃ σ', handler (vl_prog L) GRAB (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) GRAB (St pc0 stk a e x h)}", "{(2 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
+               "{∃ req, 2 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some req ∧ x + 4 ≤ Max_young_wosize ∧\
+                  (x < req → 0 ≤ x ∧\
+                     ∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest)}",
+               "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("req : Z", "L2 : vmlay", "pc2 : Z", "e2 : word", "x2 : Z", "b : blk",
+             "h1 : {gmap blk block}")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some req}",
+              "own p : {(L2, pc2, if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk, if bool_decide (x < req) then WPtr b else a, e2, x2)} @ vm_state",
+              "[vm_mem L2 (St pc2 (if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk) (if bool_decide (x < req) then WPtr b else a) e2 x2\
+                  (if bool_decide (x < req) then\
+                     <[b := Block Closure_tag (WCode (pc0 - 2) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h1 else h1))]",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
               "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
-              "{handler (vl_prog L) GRAB (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+              "{handler (vl_prog L) GRAB (St pc0 stk a e x h1)\
+                  (St pc2 (if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk) (if bool_decide (x < req) then WPtr b else a) e2 x2\
+                     (if bool_decide (x < req) then\
+                        <[b := Block Closure_tag (WCode (pc0 - 2) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h1 else h1))}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.", "all: try by vm_compares; vm_ret_stack.",
+              "all: try by vm_loc_eq.", "all: try by vm_blk_exit.", "all: try by vm_gc.",
+              "all: try by vm_compares; vm_refine_all; apply: handler_grab_partial'; try eassumption; lia.", "all: try by vm_blk_entry.",
+              "all: try by apply: h_grab_enough; [apply: operand_lookup; [lia|eassumption] | vm_side2].")]]
 void step_GRAB(struct vm_state *s) {
         /* ORIG: int required = *pc++; */
         int required = *pc;
@@ -550,8 +563,20 @@ void step_GRAB(struct vm_state *s) {
           accu = rocq_alloc_small(s, num_args + 3, Closure_tag);
           Field(accu, 1) = Val_int(2);
           Field(accu, 2) = rocq_env;
+          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat", "req : Z")]]
+          [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0 + 1, stk, WPtr b, e, x)} @ vm_state>",
+                         "i : {Z.of_nat k} @ int<u64>", "num_args : {1 + x} @ int<u64>")]]
+          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x h2)]",
+                            "{vl_prog L !! Z.to_nat pc0 = Some req}", "{x < req}",
+                            "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
+                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
+                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; WInt 2 @ vmword (vmlay_set_addr L A);\
+                                   e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k))]")]]
           for (i = 0; i < num_args; i++) Field(accu, i + 3) = sp[i];
-          Code_val(accu) = pc - 3; /* Point to the preceding RESTART instr. */
+          /* ORIG: Code_val(accu) = pc - 3; */ /* Point to the preceding RESTART instr. */
+          Field(accu, 0) = (value)(pc - 3);
           sp += num_args;
           pc = LoadRA(sp[0]);
           rocq_env = sp[1];
