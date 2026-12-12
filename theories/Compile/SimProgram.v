@@ -197,3 +197,116 @@ elim: segs q => [|s segs IH] q //= /placed_app [Hs Hr] seg [<-|Hin].
 - by exists q.
 - exact: IH Hr _ Hin.
 Qed.
+
+(** ** The whole program *)
+
+Lemma star_halt_det c gd s s1 s' :
+  star c gd s s1 -> star c gd s s' -> step_rel c gd s' (Halt s') -> star c gd s1 s'.
+Proof.
+move=> H1; elim: H1 s' => [s0|s0 s2 s3 Hst H23 IH] s' Hs Hh //.
+case: Hs Hst Hh => [s4|s4 s5 s6 Hst' H56] Hst Hh.
+- by have := step_rel_det _ _ _ _ _ Hst Hh.
+- have [E] := step_rel_det _ _ _ _ _ Hst Hst'; subst s5.
+  exact: IH H56 Hh.
+Qed.
+
+Lemma star_run c gd s s' :
+  star c gd s s' -> step_rel c gd s' (Halt s') -> exists n, run n c gd s = Some (Halt s').
+Proof.
+elim=> [s0|s0 s2 s3 Hst _ IH] Hh.
+- by exists 1; rw /= (step_sound _ _ _ _ Hh).
+- have [n Hn] := IH Hh; exists (S n).
+  by rw /= (step_sound _ _ _ _ Hst).
+Qed.
+
+Section Program.
+Variables (ge : glob_env) (lam : lambda) (ak : nat -> nat).
+
+(** The emitted items of the program and its label positions. *)
+Definition prog_items : list item := concat (map emit_code (cp_segments (compile ge lam))).
+Definition prog_lpos (l : label) : Z := assoc_label l (label_positions 0 prog_items).
+
+Lemma program_placed n code relocs :
+  wf_lam n lam -> to_memory (cp_segments (compile ge lam)) = (code, relocs) ->
+  placed code (globals relocs) prog_lpos 0 prog_items.
+Proof.
+move=> Hwf E.
+have Hnd : NoDup (map fst (label_positions 0 prog_items)).
+  rw label_positions_fst /prog_items ldefs_concat map_map.
+  have -> : forall s, map (fun l => ldefs (emit_code l)) s = map deflabels s.
+    by elim=> //= s0 s IH; rw IH emit_ldefs.
+  exact: compile_labels Hwf.
+have [Hp _] := assemble_placed code relocs (label_positions 0 prog_items) prog_items 0 [] code
+  relocs E ltac:(by move=> k; rw /fetch Z.add_0_l; case: Z.ltb_spec; [lia|rw Nat2Z.id])
+  ltac:(by exists []; rw app_nil_r) (fun l p => assoc_label_In _ l p Hnd).
+exact: Hp.
+Qed.
+
+(** Running the compiled code of a term that evaluates: from position 0,
+    with the values of the free variables [pg_fv] in the fields of
+    [rocq_env] (from field 2), the machine reaches STOP with the value of
+    the term in [accu]. *)
+Theorem compile_program_correct ρ v sp a envv x :
+  wf_lam #|ρ| lam -> eval_ok ρ lam v ->
+  let P := compile_program ge lam in
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
+  exists w s', star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    vrel ge (pg_code P) (pg_globals P) prog_lpos ak v w /\ st_accu s' = w /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s').
+Proof.
+move=> Hwf Hev.
+have Hpl := program_placed _ _ _ Hwf.
+rw /compile_program.
+case Em: to_memory Hpl => [code relocs] Hpl /= HFV.
+have {}Hpl := Hpl _ _ erefl.
+move: Hpl HFV; rw /prog_items /compile.
+case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
+move=> /placed_app [Hp0 Hpf] HFV.
+have Hfuns := placed_segments _ _ _ _ _ Hpf.
+set R := mkRegs sp a envv x.
+have [s1 [Hs1 Hm1]] := ens_step code (globals relocs) prog_lpos _ _ _ 0 R Hp0.
+have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl
+  ltac:(by []).
+have Henv : env_rel ge code (globals relocs) prog_lpos ak ρ empty_comp_env 0
+    (List.rev (fv_rev (cs_fv st))) R.
+  split; first by rw /=; lia.
+  split; first by move=> i /= Hi; lia.
+  move=> q j Hq; split; last exact: HFV.
+  have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+  by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+have := (proj1 (sim ge code (globals relocs) prog_lpos ak)) _ _ _ Hev empty_comp_env 0 [Kstop]
+  code0 init_cstate st _ 0 s1 R Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
+  ltac:(by split => //; split => // i pos; rw nth_error_nil) Hm1 Henv.
+rw /Post /= => -[w [s2 [Hs2 [Hvw Hm2]]]].
+have [q [Eq [Hd _]]] := matchk_dec code (globals relocs) prog_lpos _ _ _ _ _ Istop Hm2 erefl
+  erefl erefl.
+exists w, s2; split; first by apply: star_trans Hs1 Hs2.
+split => //; split; first by rw Eq.
+by apply: SR_stop; rw Eq; exact: Hd.
+Qed.
+
+(** L2 safety: the machine started on the compiled code of a term that
+    evaluates is never stuck (every reachable state makes a step, until
+    STOP), and [run] reaches STOP. *)
+Theorem compile_program_safe ρ v sp a envv x :
+  wf_lam #|ρ| lam -> eval_ok ρ lam v ->
+  let P := compile_program ge lam in
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
+  (forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
+     exists o, step (pg_code P) (pg_globals P) s1 = Some o) /\
+  exists n s', run n (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) = Some (Halt s').
+Proof.
+move=> Hwf Hev P HFV.
+have [w [s' [Hs [_ [_ Hh]]]]] := compile_program_correct ρ v sp a envv x Hwf Hev HFV.
+split; last by have [n Hn] := star_run _ _ _ _ Hs Hh; exists n, s'.
+move=> s1 Hs1; have Hd := star_halt_det _ _ _ _ _ Hs1 Hs Hh; move: Hd Hh.
+case=> [s0|s0 s2 s3 Hst _] Hh.
+- by exists (Halt s0); apply: step_sound.
+- by exists (Continue s2); apply: step_sound.
+Qed.
+
+End Program.
