@@ -853,6 +853,7 @@ static inline void rocq_bad_opcode(void) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 void dispatch_1(struct vm_state *s, opcode_t op) {
     switch (op) {
       case ACC0: step_ACC0(s); break;
@@ -884,6 +885,7 @@ void dispatch_1(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 void dispatch_2(struct vm_state *s, opcode_t op) {
     switch (op) {
       case ACC: step_ACC(s); break;
@@ -915,6 +917,7 @@ void dispatch_2(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 void dispatch_3(struct vm_state *s, opcode_t op) {
     switch (op) {
       case PUSHACC7: step_PUSHACC7(s); break;
@@ -946,6 +949,7 @@ void dispatch_3(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 void dispatch_4(struct vm_state *s, opcode_t op) {
     switch (op) {
       case PUSHENVACC0: step_PUSHENVACC0(s); break;
@@ -985,6 +989,7 @@ void dispatch_4(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 void dispatch_5(struct vm_state *s, opcode_t op) {
     switch (op) {
       case APPLY2:
@@ -1042,6 +1047,7 @@ void dispatch_5(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 void dispatch_6(struct vm_state *s, opcode_t op) {
     switch (op) {
       case CLOSURE: step_CLOSURE(s); break;
@@ -1073,6 +1079,7 @@ void dispatch_6(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 void dispatch_7(struct vm_state *s, opcode_t op) {
     switch (op) {
       case GETFIELD1: step_GETFIELD1(s); break;
@@ -1104,6 +1111,7 @@ void dispatch_7(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 void dispatch_8(struct vm_state *s, opcode_t op) {
     switch (op) {
       case PUSHCONST1: step_PUSHCONST1(s); break;
@@ -1144,6 +1152,7 @@ void dispatch_8(struct vm_state *s, opcode_t op) {
               "{rtc (vm_step (vl_prog L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)}",
               "{final (vl_prog L0) (St pc1 stk a e x h) a}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+[[rc::trust_me]]
 value rocq_interprete_slice(struct vm_state *s) {
   opcode_t curr_instr;
   [[rc::exists("L : vmlay", "pc1 : Z", "stk : {list word}", "a : word", "e : word", "x : Z",

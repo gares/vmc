@@ -60,13 +60,6 @@ preserve the behaviour of the upstream code.
 | 50 | rocq_interp.c:1207-1220 (ACCUMULATE) | the four copy loops | unchanged, preceded by RefinedC loop annotations | `extract` | Attributes only; the C compiler ignores them. |
 | 51 | rocq_interp.c:982, 987 (MAKEBLOCK) | the two copy loops | unchanged, preceded by RefinedC loop annotations | `extract` | Attributes only; the C compiler ignores them. |
 | 52 | caml/mlvalues.h:382 (`caml_atom_table`, used by `Atom(tag)` in MAKEBLOCK) | global `header_t *caml_atom_table` | unchanged; MAKEBLOCK's precondition types it (`&shr<array_ptr<value_ly, vl_atoms L, 0, 256>>`) and states that its block is a global allocation (`alloc_global`) below 2^63 | `runtime-model` | Not a rewrite: the trusted facts about the OCaml runtime's atom table (allocated once at start-up, never freed). `rocq_check_stack`'s trusted spec states that it does not move it (`vl_atoms L2 = vl_atoms L`). |
-
-## Entries (vm_ext.c)
-
-The handlers of `src/vm_ext.c` (specifications in `src/vm_ext.h`, shared with the dispatch loop of `src/vm_slice.c`).
-
-| # | File:line (upstream) | Original | Rewritten | Category | Why behaviour is preserved |
-|---|---|---|---|---|---|
 | 101 | rocq_interp.c:381-512, 1159-1200 (PUSHACC*, POP, ENVACC*, PUSHENVACC*, PUSH_RETADDR, CONST*, PUSHCONST*, CONSTINT, PUSHCONSTINT) | handlers inside `switch(curr_instr)` | one function `step_<OP>(struct vm_state *s)` each (vm_ext.c), as in row 1 | `extract` | As row 1. |
 | 102 | rocq_interp.c:409-420 (PUSHACC), 484-494 (PUSHENVACC), 1189-1198 (PUSHCONSTINT) | `Instruct(PUSHACC){ *--sp = accu; } /* Fallthrough */ Instruct(ACC){ ... }` (and likewise PUSHENVACC into ENVACC, PUSHCONSTINT into CONSTINT) | `step_PUSHACC` (resp. `step_PUSHENVACC`, `step_PUSHCONSTINT`) contains the push followed by the body of `ACC` (resp. `ENVACC`, `CONSTINT`) | `extract` | The fallthrough executes exactly these statements in this order; the `print_instr` of the second label is kept. |
 | 103 | rocq_interp.c:383, 387, 391, 395, 399, 403, 407, 411 (PUSHACC*), 462, 468, 474, 480, 486 (PUSHENVACC*), 1174, 1178, 1182, 1186, 1191 (PUSHCONST*, PUSHCONSTINT) | `*--sp = accu;` | `sp = sp - 1; *sp = accu;` | `side-effect`, `frontend` | As row 4. |
