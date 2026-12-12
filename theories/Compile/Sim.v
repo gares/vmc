@@ -831,6 +831,16 @@ rw /norm; case: (decode c (st_pc s0)) => [[i p]|]; last by move=> -> ->.
 by case: i; intros; first [subst; reflexivity | apply: Hdet; eassumption].
 Qed.
 
+Lemma accu_entry a fs args ra e x rest :
+  args <> [] ->
+  norm (entry a (Vclos Caccumulate closure_info fs) args (frame ra e x ++ rest))
+       (mkState ra rest (Vclos Caccumulate closure_info (fs ++ args)) e x).
+Proof.
+move=> Ha; rw /norm /= /entry /=.
+apply: SR_accumulate => //; last exact: pop_frame_frame.
+by rw (_ : S (#|args| - 1) = #|args|) ?pop_vals_map //; case: (args) Ha => //= *; lia.
+Qed.
+
 Lemma clos_entry ρ n b wf vs ws extras stk a s :
   vrel (L.Vclos ρ n b) wf -> Forall2 vrel vs ws -> ws <> [] ->
   norm (entry a wf (ws ++ extras) stk) s ->
@@ -1337,7 +1347,24 @@ Qed.
 Lemma sim_apply_accu a args vs :
   vs <> [] -> P_apply (L.Vaccu a args) vs (L.Vaccu a (args ++ vs)).
 Proof.
-Admitted.
+move=> Hne wf ws extras ra e x rest a1 s Hvf Hf Hfx Hnorm.
+have [wa [ws0 [Har [Hf0 Ewf]]]] : exists wa ws0, arel a wa /\ Forall2 vrel args ws0 /\
+    wf = accu_of wa ws0 by inversion Hvf; do 2 eexists; eauto.
+subst wf.
+have Hwne : ws <> [] by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil;
+  exact: Forall2_length Hf.
+have Es := norm_det _ _ _ Hnorm (accu_entry a1 (wa :: ws0) (ws ++ extras) ra e x rest
+  ltac:(by case: (ws) Hwne)).
+subst s.
+exists (accu_of wa (ws0 ++ ws)), (mkState ra rest
+  (Vclos Caccumulate closure_info ((wa :: ws0) ++ ws ++ extras)) e x).
+split; first exact: star_refl.
+split; first by apply: vr_accu Har (Forall2_app Hf0 Hf).
+case: extras {Hfx Hnorm} => [|y ys]; first by rw /done_ret app_nil_r.
+exists a1; rw /accu_of (_ : (wa :: ws0) ++ ws ++ y :: ys = (wa :: ws0 ++ ws) ++ y :: ys).
+  by rw /= app_assoc.
+exact: accu_entry.
+Qed.
 
 (** ** The simulation *)
 
