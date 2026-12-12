@@ -1,4 +1,4 @@
-(** * Correctness of the bytecode compiler (M1 slice): L1 -> L2 simulation
+(** * Correctness of the bytecode compiler: L1 -> L2 simulation
 
     Running the code [compile_lam] produces for a lambda term on the
     abstract machine (Machine.v) simulates its evaluation in L1 (Eval.v).
@@ -8,14 +8,24 @@
     - Side conditions on terms ([wf_lam]): constant tags are immediate
       ([is_immed]), block tags are in [1, 245) (no nested blocks), fewer
       than 245 non-constant and 2^24 constant branches, non-empty binders,
-      applications and blocks, and scoping.
+      applications and blocks, and scoping (including the return-type
+      code of a match, whose free variables are free variables of the
+      enclosing function).
     - The arity of a matched block must be the number of binders of its
       branch: on well-typed terms this follows from typing; here [eval_ok]
       is [eval] with this condition as an extra premise (deviation, see
       PLAN.md).
     - [vrel]: the value relation; [env_rel]: environments (stack variable
       [i] is [sp[sz - in_stack[i]]], free variable at table position [q] is
-      environment field [2 + q]).
+      environment field [2 + q]). Products are blocks of tag 0 in both
+      layers; sorts and inductive types are accumulators whose atom holds
+      the foreign name the compilation environment gives them
+      ([ge_sort_key], [ge_ind_key]). The switch atom does not relate the
+      return-type code [pt] to the code at [typlbl]: the simulation never
+      runs it (readback/conversion, M2, will).
+    - The code of [Lprod dom codom] is the code of
+      [Lmakeblock 0 [dom; codom]] ([compile_lam_prod]); [Lsort] and [Lind]
+      load a global constant (GETGLOBAL, or PUSHGETGLOBAL after a push).
     - Motives: [eval] forward, ending at the continuation ([matchk]) or, for
       continuations that return ([ret_drop]), at the state after RETURN;
       [apply] from a normalised entry state (after RESTART for a partial
