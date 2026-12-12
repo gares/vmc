@@ -14,9 +14,20 @@
       code pointer [cp], field 1 the closure info [info] (always [Val_int(2)]:
       the environment starts at offset 2), fields 2.. are [env]
       (vmbytegen.ml:30-35, vmvalues.ml:208-210);
+    - a bytecode wrapper, a block of tag [Abstract_tag] (251) and size 1
+      whose field is a raw code pointer [cp], is [Vcode cp]; MAKESWITCHBLOCK
+      builds them for the two labels of a switch (rocq_interp.c:1297-1302:
+      [Rocq_alloc_small(accu, 1, Abstract_tag); Code_val(accu) = typlbl]);
+    - a return address [StoreRA(cp)] (a stack word, see [stack_item] below)
+      copied into a heap block is [Vretaddr cp]: MAKESWITCHBLOCK copies raw
+      stack words, which may include return frames, into the block saving
+      the stack of a blocked match (rocq_interp.c:1279-1295);
     - an OCaml value that the VM only stores and moves, and never inspects
       (e.g. the [id_key] carried by an [ATOM_ID_TAG] atom) is [Vforeign k];
       [k] names it in a table kept by the OCaml side.
+
+    [field v i] is OCaml's [Field(v, i)] and [tag_of v] its [Tag_val(v)], on
+    the values where they denote a value.
 
     Accumulators are not a separate constructor: as in C, they are closures
     whose code pointer is the static [accumulate] code (rocq_fix_code.c:55-56)
@@ -30,8 +41,11 @@
       offset of the function (e.g. [Vfix blk i]); [Vclos] covers only the
       case of a pointer to the start of a block.
     - M2: the atoms with tags 3-7 ([ATOM_PROJ_TAG] .. [ATOM_COFIXEVALUATED_TAG],
-      rocq_values.h:24-28) are [Vblock]s whose fields are VM values; the
-      switch atom carries a [vswitch] record that will need its own encoding.
+      rocq_values.h:24-28) are [Vblock]s whose fields are VM values. The
+      switch atom built by MAKESWITCHBLOCK is
+      [Vblock atom_switch_tag [accu; zipper]], where the zipper (a
+      [vswitch] record, vmvalues.ml:196-202) is
+      [Vblock default_tag [Vcode typlbl; Vcode swlbl; annot; stk; env]].
     - M4/M5: primitive values (unboxed [uint63] on 64-bit, boxed [float64]
       with [Double_tag]) will be new constructors of [value]. *)
 
@@ -62,11 +76,15 @@ Inductive value : Type :=
 | Vint (n : Z)
 | Vblock (tag : Z) (fields : list value)
 | Vclos (cp : codeptr) (info : Z) (env : list value)
+| Vcode (cp : codeptr)
+| Vretaddr (cp : codeptr)
 | Vforeign (k : nat).
 
 (** ** Tags (rocq_values.h, OCaml's mlvalues.h) *)
 
+Definition default_tag : Z := 0.     (* rocq_values.h:19 *)
 Definition closure_tag : Z := 247.
+Definition abstract_tag : Z := 251.  (* OCaml's mlvalues.h *)
 
 (** Largest tag of an OCaml non-constant constructor
     ([Obj.last_non_constant_constructor_tag], 245 with the OCaml of the opam
@@ -91,6 +109,31 @@ Definition atom_cofixevaluated_tag : Z := 7.
     ([Field(accu, 1) = Val_int(2)], e.g. rocq_interp.c:753, 835): the
     environment starts at field 2. *)
 Definition closure_info : Z := 2.
+
+(** ** Fields and tags *)
+
+(** [Field(v, i)]. Field 0 of a closure is its raw code pointer, which is
+    not a value; field 0 of a [Vcode] is a raw code pointer too. *)
+Definition field (v : value) (i : nat) : option value :=
+  match v with
+  | Vblock _ fs => nth_error fs i
+  | Vclos _ info fs =>
+      match i with
+      | O => None
+      | S O => Some (Vint info)
+      | S (S i) => nth_error fs i
+      end
+  | _ => None
+  end.
+
+(** [Tag_val(v)], on blocks. *)
+Definition tag_of (v : value) : option Z :=
+  match v with
+  | Vblock t _ => Some t
+  | Vclos _ _ _ => Some closure_tag
+  | Vcode _ => Some abstract_tag
+  | _ => None
+  end.
 
 (** ** Atoms and accumulators *)
 
