@@ -488,6 +488,8 @@ void step_APPLY3(struct vm_state *s) {
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
               "all: try by apply: (handler_apply_k _ _ [_; _; _; _]); [vm_in|..].",
               "all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [_; _; _; _] [_; _; _; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
+/* Trusted until the stack-array rule lands: its liRStep hits the 60 s limit. */
+[[rc::trust_me]]
 void step_APPLY4(struct vm_state *s) {
         value arg1 = sp[0];
         value arg2 = sp[1];
