@@ -334,8 +334,8 @@ Qed.
 
 Lemma norm_star s s' : norm s s' -> star s s'.
 Proof.
-rw /norm; case: (decode c (st_pc s)) => [[[] p]|]; try (by move=> ->; apply: star_refl).
-all: exact: star_one.
+rw /norm; case: (decode c (st_pc s)) => [[i p]|]; last by move=> ->; apply: star_refl.
+case: i => *; first [by subst; apply: star_refl | by apply: star_one].
 Qed.
 
 End Rel.
