@@ -67,8 +67,10 @@ the top of [scripts/setup.sh](scripts/setup.sh) and rerun `scripts/setup.sh swit
 
 [.mcp.json](.mcp.json) registers rocq-mcp-evolve as the project MCP server
 `rocq`, started through [scripts/rocq-mcp.sh](scripts/rocq-mcp.sh) so that it
-runs inside `./_opam`. Claude Code asks once to approve project MCP servers;
-check with `/mcp`. Its tools are `open`, `build`, `verify`, `check`, `step`,
+runs inside `./_opam`. It is pre-approved by `"enabledMcpjsonServers": ["rocq"]`
+in [.claude/settings.json](.claude/settings.json) (the VS Code extension does
+not always show the approval prompt for project servers); servers are loaded at
+session start, so reload the window after a change, and check with `/mcp`. Its tools are `open`, `build`, `verify`, `check`, `step`,
 `try`, `rollback`, `state` and `auto_close`. It finds load paths from the
 project's `_RocqProject`, `_CoqProject` or `dune-project`, so build the project
 before opening files with it. Steps and `Qed`s are stopped after 60 s
