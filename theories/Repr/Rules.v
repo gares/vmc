@@ -760,7 +760,7 @@ Ltac vm_refine_step :=
             | assert (E : j = (m + 1)%nat) by (unfold stack_free in *; lia)
             | assert (E : j = (m + 2)%nat) by (unfold stack_free in *; lia)
             | assert (E : j = (m + 3)%nat) by (unfold stack_free in *; lia) ];
-      rw E -lookup_drop Hd /= in H; clear E; injection H as <-
+      first [rw E -lookup_drop Hd /= in H | rw -lookup_drop Hd /= in H]; clear E; injection H as <-
   end.
 Ltac vm_refine := progress (repeat (vm_refine_step; vm_refine_destruct)).
 Global Hint Extern 10 (LiEntails _ _ (li_tactic vm_refine _)) =>

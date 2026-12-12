@@ -318,6 +318,17 @@ Definition stack_put_read `{!typeG Σ} (tys : list type) (idx : Z) (ty t : type)
 Arguments stack_put_read : simpl never.
 Global Typeclasses Opaque stack_put_read.
 
+(** A slot among the words [X] of the view, at a symbolic offset [j]: the
+    arithmetic [R] that places it there is left as a side condition when
+    [lia] does not prove it at once. *)
+Definition stack_lookup_word `{!typeG Σ} (tys : list type) (idx : Z)
+    (T : option (vmlay * list word * nat * Prop) → iProp Σ) : iProp Σ :=
+  ∃ o, ⌜if o is Some (L, X, j, R) then
+         R → 0 ≤ idx ∧ ∀ w, X !! j = Some w → tys !! Z.to_nat idx = Some (w @ vmword L)%I
+       else True⌝ ∗ T o.
+Arguments stack_lookup_word : simpl never.
+Global Typeclasses Opaque stack_lookup_word.
+
 Section tac.
   Context `{!typeG Σ}.
 
@@ -364,6 +375,32 @@ Section tac.
     (j < length ts)%nat → <[j := t]> ts = ts' →
     <[Z.to_nat idx := t]> tys = stack_view L ws0 k ts' ws.
   Proof. move=> -> ? ? <-. by apply: stack_view_insert. Qed.
+  Lemma stack_lookup_word_some Δ M tys idx L X j (R : Prop) T :
+    (R → 0 ≤ idx ∧ ∀ w, X !! j = Some w → tys !! Z.to_nat idx = Some (w @ vmword L)%I) →
+    LiEntailsShelved Δ M (T (Some (L, X, j, R))) → LiEntails Δ M (li_tactic (stack_lookup_word tys idx) T).
+  Proof.
+    rw /LiEntails /LiEntailsShelved /li_tactic /stack_lookup_word => ?. rw environments.envs_entails_unseal => ->.
+    apply: li_modal_mono. iIntros "?". iExists (Some (L, X, j, R)). by iFrame.
+  Qed.
+
+  Lemma stack_lookup_word_none Δ M tys idx T :
+    LiEntailsShelved Δ M (T None) → LiEntails Δ M (li_tactic (stack_lookup_word tys idx) T).
+  Proof.
+    rw /LiEntails /LiEntailsShelved /li_tactic /stack_lookup_word. rw environments.envs_entails_unseal => ->.
+    apply: li_modal_mono. iIntros "?". iExists None. by iFrame.
+  Qed.
+
+  Lemma stack_word_view tys idx L ws0 k ts X j (R : Prop) :
+    tys = stack_view L ws0 k ts X →
+    (R → 0 ≤ idx ∧ Z.to_nat idx = (stack_free L ws0 - k + length ts + j)%nat) →
+    R → 0 ≤ idx ∧ ∀ w, X !! j = Some w → tys !! Z.to_nat idx = Some (w @ vmword L)%I.
+  Proof.
+    move=> -> H /H [? Hi]. split; [done|]. move=> w Hw. rw Hi /stack_view.
+    rw lookup_app_r length_replicate; [|lia].
+    have -> : (stack_free L ws0 - k + length ts + j - (stack_free L ws0 - k) = length ts + j)%nat by lia.
+    rw lookup_app_r; [|lia]. have -> : (length ts + j - length ts = j)%nat by lia.
+    by rw list_lookup_fmap Hw.
+  Qed.
 End tac.
 
 Ltac vs_lookup_tac :=
@@ -381,6 +418,68 @@ Ltac vs_lookup_tac :=
       | eapply stack_lookup_none; shelve ]
   end.
 Global Hint Extern 10 (LiEntails _ _ (li_tactic (stack_lookup _ _) _)) => vs_lookup_tac : li_entails.
+
+
+(** [idx] as [base + c] with a literal [c]. *)
+Ltac vs_strip idx :=
+  lazymatch idx with
+  | (?a + ?c)%Z =>
+      lazymatch c with
+      | Z0 => let r := vs_strip a in r
+      | Zpos _ => let r := vs_strip a in
+          lazymatch r with (?b, ?c0) => let s := eval vm_compute in (c0 + c)%Z in constr:((b, s)) end
+      | Zneg _ => let r := vs_strip a in
+          lazymatch r with (?b, ?c0) => let s := eval vm_compute in (c0 + c)%Z in constr:((b, s)) end
+      | _ => constr:((idx, 0%Z))
+      end
+  | (?a - ?c)%Z =>
+      lazymatch c with
+      | Z0 => let r := vs_strip a in r
+      | Zpos _ => let r := vs_strip a in
+          lazymatch r with (?b, ?c0) => let s := eval vm_compute in (c0 - c)%Z in constr:((b, s)) end
+      | Zneg _ => let r := vs_strip a in
+          lazymatch r with (?b, ?c0) => let s := eval vm_compute in (c0 - c)%Z in constr:((b, s)) end
+      | _ => constr:((idx, 0%Z))
+      end
+  | _ => constr:((idx, 0%Z))
+  end.
+
+(** [idx] as [stack_free L ws + e + c] with a symbolic [e]: [(L, ws, e, c)]. *)
+Ltac vs_parse_sym idx :=
+  let r := vs_strip idx in
+  lazymatch r with (?b, ?c) =>
+  lazymatch b with (?a + ?e)%Z =>
+  let r0 := vs_parse_idx a in
+  lazymatch r0 with (?L, ?ws, ?c0) =>
+    let s := eval vm_compute in (c0 + c)%Z in constr:((L, ws, e, s))
+  end end end.
+
+Ltac vs_lookup_word_tac :=
+  lazymatch goal with
+  | |- LiEntails _ _ (li_tactic (stack_lookup_word ?tys ?idx) _) =>
+      first [
+        let v := vs_view tys in
+        lazymatch v with (?L, ?ws0, ?k, ?ts, ?X) =>
+        let r := vs_parse_sym idx in
+        lazymatch r with (L, ?wsA, ?e, ?c) =>
+        let d := vs_rebase ws0 wsA c in
+        let n := vs_len ts in
+        let c' := eval vm_compute in (d + Z.of_nat k - Z.of_nat n)%Z in
+        let j := lazymatch c' with
+                 | Z0 => constr:(Z.to_nat e)
+                 | Zpos _ => let c'' := eval vm_compute in (Z.to_nat c') in constr:((Z.to_nat e + c'')%nat)
+                 | Zneg _ => constr:(Z.to_nat (e + c'))
+                 end in
+        let A := constr:(0 ≤ idx ∧ Z.to_nat idx = (stack_free L ws0 - k + n + j)%nat) in
+        let R := match goal with _ => let _ := constr:(ltac:(vs_lia) : A) in constr:(True) | _ => A end in
+        eapply (stack_lookup_word_some _ _ tys idx L X j R);
+        [ apply: (stack_word_view tys idx L ws0 k ts X j R);
+          [ vs_view_eq | first [ move=> _; vs_lia | exact: id ] ]
+        | shelve ]
+        end end
+      | eapply stack_lookup_word_none; shelve ]
+  end.
+Global Hint Extern 10 (LiEntails _ _ (li_tactic (stack_lookup_word _ _) _)) => vs_lookup_word_tac : li_entails.
 
 (** After a write: fold the view into [stack_tys] if it holds words only. *)
 Ltac vs_put_tac :=
@@ -494,27 +593,15 @@ Section rules.
   Definition find_in_context_stack_arr_inst := [instance find_in_context_stack_arr with FICSyntactic].
   Global Existing Instance find_in_context_stack_arr_inst | 1.
 
-  Lemma type_read_stack l L idx len ot mc T :
-    find_in_context (FindStackArr L) (λ tys,
-      li_tactic (stack_lookup tys idx) (λ o,
-        match o with
-        | Some ty =>
-            typed_read_end false ⊤ l Own ty ot mc (λ v tyl tyv,
-              li_tactic (stack_put_read tys idx ty tyl) (λ tys',
-                vl_stk L ◁ₗ array value_ly tys' -∗ T v (array_ptr value_ly (vl_stk L) idx len) tyv))
-        | None =>
-            vl_stk L ◁ₗ array value_ly tys -∗
-            ∃ tys0, vl_stk L ◁ₗ array value_ly tys0 ∗ ⌜idx < length tys0⌝ ∗ ⌜len = length tys0⌝ ∗
-            ∀ ty, ⌜tys0 !! Z.to_nat idx = Some ty⌝ -∗
-              typed_read_end false ⊤ l Own ty ot mc (λ v tyl tyv,
-                vl_stk L ◁ₗ array value_ly (<[Z.to_nat idx := tyl]> tys0) -∗
-                T v (array_ptr value_ly (vl_stk L) idx len) tyv)
-        end))
-    ⊢ typed_read_end false ⊤ l Own (array_ptr value_ly (vl_stk L) idx len) ot mc T.
+  Lemma type_read_stack_slot l L idx len ot mc T tys ty :
+    0 ≤ idx → tys !! Z.to_nat idx = Some ty →
+    vl_stk L ◁ₗ array value_ly tys -∗
+    typed_read_end false ⊤ l Own ty ot mc (λ v tyl tyv,
+      li_tactic (stack_put_read tys idx ty tyl) (λ tys',
+        vl_stk L ◁ₗ array value_ly tys' -∗ T v (array_ptr value_ly (vl_stk L) idx len) tyv)) -∗
+    typed_read_end false ⊤ l Own (array_ptr value_ly (vl_stk L) idx len) ot mc T.
   Proof.
-    rw /li_tactic /stack_lookup /stack_put_read. iDestruct 1 as (tys) "[Harr (%o & %Ho & HT)]".
-    case: o Ho => [ty [? Hty] | ?]; last first.
-    { iDestruct ("HT" with "Harr") as "HT". iApply type_read_array_ptr. liFromSyntax. done. }
+    rw /li_tactic /stack_put_read. iIntros (? Hty) "Harr HT".
     iApply typed_read_end_mono_strong; [done|]. iIntros "H !>".
     rw !/(ty_own (array_ptr _ _ _ _))/=. iDestruct "H" as "(->&%&%&Hb)".
     rw !/(ty_own (array _ _))/=. iDestruct "Harr" as "[% [#Hinb Hcontents]]".
@@ -527,6 +614,44 @@ Section rules.
     rw length_insert. iFrame. iExists _. iSplitL "Hb"; last first.
     - iApply "Hupdate". by iFrame "∗#%".
     - rw /(ty_own (array_ptr _ _ _ _))/=. by iFrame "∗#%".
+  Qed.
+
+  Lemma type_read_stack l L idx len ot mc T :
+    find_in_context (FindStackArr L) (λ tys,
+      li_tactic (stack_lookup tys idx) (λ o,
+        match o with
+        | Some ty =>
+            typed_read_end false ⊤ l Own ty ot mc (λ v tyl tyv,
+              li_tactic (stack_put_read tys idx ty tyl) (λ tys',
+                vl_stk L ◁ₗ array value_ly tys' -∗ T v (array_ptr value_ly (vl_stk L) idx len) tyv))
+        | None =>
+          li_tactic (stack_lookup_word tys idx) (λ o',
+            match o' with
+            | Some (L', X, j, R) =>
+                ⌜R⌝ ∗ ⌜(j < length X)%nat⌝ ∗ ∀ w, ⌜X !! j = Some w⌝ -∗
+                typed_read_end false ⊤ l Own (w @ vmword L') ot mc (λ v tyl tyv,
+                  li_tactic (stack_put_read tys idx (w @ vmword L') tyl) (λ tys',
+                    vl_stk L ◁ₗ array value_ly tys' -∗ T v (array_ptr value_ly (vl_stk L) idx len) tyv))
+            | None =>
+                vl_stk L ◁ₗ array value_ly tys -∗
+                ∃ tys0, vl_stk L ◁ₗ array value_ly tys0 ∗ ⌜idx < length tys0⌝ ∗ ⌜len = length tys0⌝ ∗
+                ∀ ty, ⌜tys0 !! Z.to_nat idx = Some ty⌝ -∗
+                  typed_read_end false ⊤ l Own ty ot mc (λ v tyl tyv,
+                    vl_stk L ◁ₗ array value_ly (<[Z.to_nat idx := tyl]> tys0) -∗
+                    T v (array_ptr value_ly (vl_stk L) idx len) tyv)
+            end)
+        end))
+    ⊢ typed_read_end false ⊤ l Own (array_ptr value_ly (vl_stk L) idx len) ot mc T.
+  Proof.
+    rw /li_tactic /stack_lookup /stack_lookup_word. iDestruct 1 as (tys) "[Harr (%o & %Ho & HT)]".
+    case: o Ho => [ty [? Hty] | _].
+    { by iApply (type_read_stack_slot with "Harr HT"). }
+    iDestruct "HT" as (o' Ho') "HT".
+    case: o' Ho' => [[[[L' X] j] R] HR | _]; last first.
+    { iDestruct ("HT" with "Harr") as "HT". iApply type_read_array_ptr. liFromSyntax. done. }
+    iDestruct "HT" as (HRp Hj) "HT". have [? Hw] := HR HRp.
+    have [w Hwj] := lookup_lt_is_Some_2 _ _ Hj.
+    iApply (type_read_stack_slot with "Harr [HT]"); [done|by apply: Hw|]. by iApply "HT".
   Qed.
   Definition type_read_stack_inst := [instance type_read_stack].
   Global Existing Instance type_read_stack_inst | 5.
