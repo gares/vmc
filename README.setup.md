@@ -16,7 +16,7 @@ dependency pinned to an exact commit.
 ### Setup on a new machine
 
 Prerequisites: `opam` ≥ 2.1, `git`, `curl`, a C compiler (`gcc` or `clang`,
-also used by RefinedC's front end), `ps2pdf` (Ghostscript) for the thesis, and GNU `gawk` for `scripts/rocq-timing.sh`.
+also used by RefinedC's front end), `ps2pdf` (Ghostscript) for the thesis, GNU `gawk` for `scripts/rocq-timing.sh`, and `python3` (≥ 3.8, standard library only) for `scripts/check-rewrites.sh`.
 About 10 GB of disk; the full build takes on the order of an hour or more
 (MetaRocq dominates).
 
@@ -87,7 +87,8 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/check.sh` | Everything: opcode files up to date, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/check.sh` | Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/check-rewrites.sh` | Rewrite check ([tools/check_rewrites.py](tools/check_rewrites.py)): every `/* ORIG: … */` comment in `c/src/` matches upstream (`rocq/kernel/byterun`, OCaml's headers in `_opam/lib/ocaml/caml`) up to whitespace and comments, inside the upstream handler of its `step_<OP>`, and is covered by a `c/DISCREPANCIES.md` row whose quoted original contains it and whose `file:line(s)` holds it (±5 lines, `--window N`; drift is printed as `WARNING`); every quoted original of a row occurs upstream at its recorded lines. Exits 1 on any `ERROR`. In a git worktree it reads `rocq/` and `_opam/` from the main checkout |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
 | `refinedc check c/src/FILE.c` | Verify one C file |
 | `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 30 s for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
