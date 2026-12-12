@@ -80,3 +80,45 @@ Proof.
     exists n, o end.
   rw bool_decide_gt0. split_and! => //; cbv zeta in *; lia.
 Qed.
+
+(** ** ACCUMULATE *)
+
+(** The block of a pointer word, and the fields of the block of [w] in [h]
+    (as the loop invariants of the C code state them). *)
+Definition wptr_blk (w : word) : blk := match w with WPtr b => b | _ => 1%positive end.
+Definition env_fields (h : gmap blk block) (w : word) : list word :=
+  from_option blk_fields [] (h !! wptr_blk w).
+
+(** A collection keeps the blocks of the roots. *)
+Lemma collect_root ws h h2 b : collect ws h h2 → WPtr b ∈ ws → h2 !! b = h !! b.
+Proof.
+  move=> [R [HR [_ ->]]] Hb. have ? := HR b Hb.
+  case E: (h !! b) => [bl|].
+  - apply map_lookup_filter_Some. split; [done|]. done.
+  - apply map_lookup_filter_None. by left.
+Qed.
+
+Lemma pre_ACCUMULATE prog pc0 stk a e x h σ' :
+  handler prog ACCUMULATE (St pc0 stk a e x h) σ' →
+  ∃ be benv c e' x' rest, e = WPtr be ∧ h !! be = Some benv ∧ 0 ≤ x ∧
+    drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest.
+Proof. move=> Hh. vm_inv Hh. by do 6 eexists. Qed.
+
+Lemma handler_accumulate' prog pc stk a be x h benv b c e' x' rest :
+  h !! be = Some benv → 0 ≤ x →
+  drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest → h !! b = None →
+  handler prog ACCUMULATE (St pc stk a (WPtr be) x h)
+    (St c (drop (Z.to_nat (x + 1) + 3) stk) (WPtr b) e' x'
+        (<[b := Block Closure_tag (env_fields h (WPtr be) ++ take (Z.to_nat (x + 1)) stk)]> h)).
+Proof.
+  move=> Hbe ? Hd ?. rw /env_fields /= Hbe /= -drop_drop Hd /=.
+  exact: h_accumulate.
+Qed.
+
+Lemma handler_accumulate2 prog pc stk a be x h benv b c e' x' rest m :
+  m = Z.to_nat (x + 1) → h !! be = Some benv → 0 ≤ x →
+  drop m stk = WRet c :: e' :: WInt x' :: rest → h !! b = None →
+  handler prog ACCUMULATE (St pc stk a (WPtr be) x h)
+    (St c (drop (m + 3) stk) (WPtr b) e' x'
+        (<[b := Block Closure_tag (blk_fields benv ++ take m stk)]> h)).
+Proof. move=> -> Hbe ? Hd ?. rw -drop_drop Hd /=. exact: h_accumulate. Qed.

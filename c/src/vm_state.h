@@ -6,6 +6,7 @@
 #define VM_STATE_H
 #include "vm_runtime.h"
 //@rc::import ModelSlice from VMC.Repr
+//@rc::import StatePtr from VMC.Repr
 //@rc::import RulesSlice from VMC.Repr (for proofs only)
 //@rc::import ModelClosure from VMC.Repr
 //@rc::import RulesClosure from VMC.Repr (for proofs only)
@@ -76,11 +77,11 @@ value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "t : Z")]]
 [[rc::args("n @ int<u64>", "t @ int<u32>")]]
-[[rc::requires("own p : {(L, pc0, stk, a, e, x)} @ vm_state",
+[[rc::requires("[vm_state_ptr p]", "own p : {(L, pc0, stk, a, e, x)} @ vm_state",
                "[vm_mem L (St pc0 stk a e x h)]", "{0 < n}", "{0 ≤ t < 256}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::returns("{WPtr b} @ vmword<{vmlay_set_addr L A}>")]]
-[[rc::ensures("own p : {(vmlay_set_addr L A, pc0, stk, a, e, x)} @ vm_state",
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, stk, a, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
               "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) n t]",
