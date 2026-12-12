@@ -27,6 +27,14 @@ the environment setup is [README.setup.md](README.setup.md).
   can be scripted): the project may move to another machine.
 - Push after every commit.
 - Commit `logs/claude-usage.jsonl` and `telemetry/otel.jsonl` along with the work.
+- **Heavy runs take turns through a lock, never through polling.** Agents
+  share the machine, so wrap each RefinedC check or large Rocq build in
+  `flock <lockfile> <command>` with one lock file shared by all agents (e.g.
+  `rc.lock` in the session scratchpad); `flock` blocks until the lock is free.
+  Never wait with `until ! pgrep -f PATTERN; do sleep …; done`: the waiting
+  shell's own command line contains PATTERN, so the loop matches itself and
+  never ends. To wait for a command run in the background, wait for its
+  completion notification.
 
 ## C code under verification (`c/`)
 
