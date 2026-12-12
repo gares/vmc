@@ -57,20 +57,27 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
 | ok_makeblock ρ tag args vs :
     eval_args_ok ρ args vs ->
     eval_ok ρ (Lmakeblock tag args) (L.Vblock tag vs)
-| ok_case_int ρ ci sc brs tag b v :
+| ok_case_int ρ ci pt sc brs tag b v :
     eval_ok ρ sc (L.Vint tag) ->
     nth_error (constant_branches brs) tag = Some b ->
     eval_ok ρ b v ->
-    eval_ok ρ (Lcase ci sc brs) v
-| ok_case_block ρ ci sc brs tag vs ids b v :
-    eval_ok ρ sc (L.Vblock tag vs) ->
+    eval_ok ρ (Lcase ci pt sc brs) v
+| ok_case_block ρ ci pt sc brs tag vs ids b v :
+    eval_ok ρ sc (L.Vblock tag vs) -> 0 < tag ->
     nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
     #|ids| = #|vs| ->
     eval_ok (List.rev vs ++ ρ) b v ->
-    eval_ok ρ (Lcase ci sc brs) v
-| ok_case_accu ρ ci sc brs a args :
+    eval_ok ρ (Lcase ci pt sc brs) v
+| ok_case_accu ρ ci pt sc brs a args :
     eval_ok ρ sc (L.Vaccu a args) ->
-    eval_ok ρ (Lcase ci sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ brs) [])
+    eval_ok ρ (Lcase ci pt sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) [])
+| ok_sort ρ s :
+    eval_ok ρ (Lsort s) (L.Vaccu (L.Asort s) [])
+| ok_inductive ρ ind :
+    eval_ok ρ (Lind ind) (L.Vaccu (L.Aind ind) [])
+| ok_prod ρ dom codom vd vc :
+    eval_ok ρ dom vd -> eval_ok ρ codom vc ->
+    eval_ok ρ (Lprod dom codom) (L.Vblock 0 [vd; vc])
 
 with eval_args_ok : L.env -> list lambda -> list L.value -> Prop :=
 | ok_args_nil ρ : eval_args_ok ρ [] []
@@ -120,7 +127,7 @@ Definition prefix {A} (l1 l2 : list A) : Prop := exists l3, l2 = l1 ++ l3.
 Section Rel.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 
-#[local] Abbreviation placed := (placed c gd lpos).
+#[local] Abbreviation placed := (placed ge c gd lpos).
 
 Definition Placed (seg : bytecodes) : Prop := exists q, placed q (emit_code seg).
 
@@ -137,7 +144,7 @@ Definition fun_code (n : nat) (b : lambda) (lbl : label) (FVT : list fv_elem) : 
 Inductive vrel : L.value -> value -> Prop :=
 | vr_int t : vrel (L.Vint t) (Vint (Z.of_nat t))
 | vr_block t vs ws :
-    1 <= t < last_non_constant_constructor_tag -> Forall2 vrel vs ws ->
+    t < last_non_constant_constructor_tag -> Forall2 vrel vs ws ->
     vrel (L.Vblock t vs) (Vblock (Z.of_nat t) ws)
 | vr_clos ρ n b lbl FVT fvs :
     fun_code n b lbl FVT -> wf_lam (n + #|ρ|) b ->
@@ -156,7 +163,9 @@ Inductive vrel : L.value -> value -> Prop :=
     arel a wa -> Forall2 vrel args ws -> vrel (L.Vaccu a args) (accu_of wa ws)
 with arel : L.atom -> value -> Prop :=
 | ar_rel n k : ak k = n -> arel (L.Arel n) (atom_id k)
-| ar_switch acc ci ρ brs wacc typ sw annot saved envv r sz FV lc lb rest :
+| ar_sort s : arel (L.Asort s) (atom_sort (ge_sort_key ge s))
+| ar_ind ind : arel (L.Aind ind) (atom_ind (ge_ind_key ge ind))
+| ar_switch acc ci ρ pt brs wacc typ sw annot saved envv r sz FV lc lb rest :
     vrel acc wacc ->
     sz <= #|saved| ->
     (forall i, i < nb_stack r -> exists pos v w,
@@ -166,7 +175,7 @@ with arel : L.atom -> value -> Prop :=
        nth_error ρ (nb_stack r + j - 1) = Some v /\ field envv (2 + q) = Some w /\ vrel v w) ->
     placed sw (emit_code (Kswitch lc lb :: rest)) ->
     #|lc| = #|constant_branches brs| -> #|lb| = S #|nonconstant_branches brs| ->
-    arel (L.Aswitch acc ci ρ brs)
+    arel (L.Aswitch acc ci ρ pt brs)
          (Vblock atom_switch_tag
             [wacc; Vblock default_tag [Vcode (Cpos typ); Vcode (Cpos sw); annot;
                                        Vblock default_tag saved; envv]]).
@@ -218,7 +227,8 @@ Definition raw_ret (w : value) (extras : list value) (ra : codeptr) (e : value) 
   | _ => entry w w extras (frame ra e x ++ rest)
   end.
 
-#[local] Abbreviation matchk := (matchk c gd lpos).
+#[local] Abbreviation matchk := (matchk ge c gd lpos).
+#[local] Abbreviation sexec1 := (sexec1 ge).
 #[local] Abbreviation star := (star c gd).
 
 (** Normalisation of an entry state: the RESTART of a partial
@@ -313,26 +323,26 @@ Proof.
 elim: cont t s R k => [|i cont IH] t s R k //.
 case: i => //=.
 - (* Klabel *)
-  move=> l Hm Hk Hsh Hf; have [q [_ [_ Hm']]] := matchk_label _ _ _ _ _ _ _ _ Hm.
+  move=> l Hm Hk Hsh Hf; have [q [_ [_ Hm']]] := matchk_label _ _ _ _ _ _ _ _ _ Hm.
   exact: IH Hm' Hk Hsh Hf.
 - (* Kpop *)
   move=> m Hm; case Hk': (ret_drop cont) => [k'|] //= [<-] [L [Esp [HL Hx]]] Hf.
   have Hdr := drop_app m L (map SVal extras ++ frame ra e x ++ rest) ltac:(lia).
   rw -Esp in Hdr.
-  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm erefl
+  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ _ Hm erefl
     (ltac:(by rw /= Hdr) : sexec1 (Kpop m) R = Some (set_sp R _)) (fun _ E => ltac:(discriminate E)).
   apply: star_trans Hs _.
   apply: (IH _ _ _ _ Hm' Hk') => //.
   exists (skipn m L); split => //; split => //; rw length_skipn; lia.
 - (* Kreturn *)
   move=> n Hm [<-] [L [Esp [HL Hx]]] Hf.
-  have [q [Es Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm erefl.
-  have [Hd _] := decode_instr c gd lpos (Kreturn n) _ q _ erefl erefl Hpl.
+  have [q [Es Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ _ Hm erefl.
+  have [Hd _] := decode_instr ge c gd lpos (Kreturn n) _ q _ erefl erefl Hpl.
   apply: star_one; rw Es /at_pc Hx; apply: ret_step Hd _ Hf.
   by rw Esp -HL drop_app // skipn_all.
 - (* Kjump *)
   move=> Hm [<-] [L [Esp [HL Hx]]] Hf.
-  have [q [n [p [Hpc [Hd [Hdr [Ha [He Hx']]]]]]]] := matchk_jump _ _ _ _ _ _ _ Hm.
+  have [q [n [p [Hpc [Hd [Hdr [Ha [He Hx']]]]]]]] := matchk_jump _ _ _ _ _ _ _ _ Hm.
   apply: star_one; rw -[s]at_pc_regs_of Hpc /at_pc /= Ha He Hx' Hx.
   apply: ret_step Hd _ Hf; rw Hdr Esp.
   by case: L HL {Esp} => // _.
@@ -376,13 +386,13 @@ rw /add_grab; case: Nat.eqb_spec => [->|Hn]; cbv beta iota => Hpl.
   by split => // _; move: Hpl; rw emit_code_step /= => -[->].
 split => // _.
 move: Hpl; rw emit_code_step step1_ctrl // => Hpl.
-have [Hd1 Hpl1] := decode_instr c gd lpos Krestart _ q _ erefl erefl Hpl.
+have [Hd1 Hpl1] := decode_instr ge c gd lpos Krestart _ q _ erefl erefl Hpl.
 have E1 : step1 (Klabel lbl :: Kgrab (n - 1) :: X) = ([Ldef lbl], Kgrab (n - 1) :: X) by [].
 move: Hpl1; rw emit_code_step E1 => /placed_app [[El _] Hpl2].
 have Eq1 : (q + isize (emit_instr Krestart) + isize [Ldef lbl] = lpos lbl)%Z.
   by rw El; cbn [isize item_size]; lia.
 rw Eq1 emit_code_step step1_ctrl // in Hpl2.
-have [Hd2 Hpl3] := decode_instr c gd lpos (Kgrab (n - 1)) _ (lpos lbl) _ erefl erefl Hpl2.
+have [Hd2 Hpl3] := decode_instr ge c gd lpos (Kgrab (n - 1)) _ (lpos lbl) _ erefl erefl Hpl2.
 have Eq : q = (lpos lbl - 1)%Z by rw El; cbn [isize item_size emit_instr Zn]; lia.
 split; first by rw -Eq Hd1 El; congr (Some (_, _)); cbn [isize item_size emit_instr Zn]; lia.
 have Eq2 : (lpos lbl + isize (emit_instr (Kgrab (n - 1))) = lpos lbl + 2)%Z.
@@ -399,7 +409,7 @@ Proof.
 rw /ensure_stack_capacity; case: Nat.ltb => Hpl; last by exists (at_pc (Cpos q) R); split;
   [apply: star_refl|apply: matchk_at].
 move: Hpl; rw emit_code_step step1_ctrl // => Hpl.
-have [Hd Hq] := decode_instr c gd lpos (Kensurestackcapacity _) _ q _ erefl erefl Hpl.
+have [Hd Hq] := decode_instr ge c gd lpos (Kensurestackcapacity _) _ q _ erefl erefl Hpl.
 eexists; split; first by apply: star_one; apply: SR_ensurestackcapacity Hd.
 exact: matchk_at.
 Qed.
@@ -409,13 +419,26 @@ Lemma entry_decode i k q :
   exists d p, decode c (Cpos q) = Some (d, p) /\ d <> Irestart /\ d <> Iaccumulate.
 Proof.
 move=> Hi; rw emit_code_step.
-have [d Hd] : exists d, dinstr lpos i = Some d /\ instr_ok i /\
-    (step1 (i :: k)).1 = emit_instr i /\ d <> Irestart /\ d <> Iaccumulate.
-  destruct i; try (by []); try (eexists; by repeat split).
-  by case: c0 Hi => k' /= Hk; eexists; repeat split => //; rw /= ?Hk.
-move: Hd => [Hd [Hok [E [N1 N2]]]]; rw E => Hpl.
-have [Hd' _] := decode_instr c gd lpos i d q _ Hd Hok Hpl.
-by exists d, (q + isize (emit_instr i))%Z; split => //; split.
+have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
+      match cs with Const_b0 _ => False | _ => True end) \/
+    (forall cs, i = Kconst cs -> exists t, cs = Const_b0 t).
+  case: i {Hi} => //; try by (right => ? ?; discriminate).
+  case=> [t|s0|ind]; [right => cs [<-]; by exists t|left; by eexists|left; by eexists].
+- (* a constant in the global data: GETGLOBAL *)
+  subst i; case: cs Hcs {Hi} => // [s0|ind] _ /placed_app [Hpl _].
+  + have [id [_ Hd]] := decode_getglobal ge c gd lpos _ _ Hpl.
+    by do 2 eexists; split; first exact: Hd.
+  + have [id [_ Hd]] := decode_getglobal ge c gd lpos _ _ Hpl.
+    by do 2 eexists; split; first exact: Hd.
+- have [d Hd] : exists d, dinstr lpos i = Some d /\ instr_ok i /\
+      (step1 (i :: k)).1 = emit_instr i /\ d <> Irestart /\ d <> Iaccumulate.
+    destruct i; try (by []); try (eexists; by repeat split).
+    case: c0 Hi Hnc => [k'|s0|ind] /= Hk Hnc;
+      [by eexists; repeat split => //; rw /= ?Hk
+      |by case: (Hnc _ erefl) => ? [=]|by case: (Hnc _ erefl) => ? [=]].
+  move: Hd => [Hd [Hok [E [N1 N2]]]]; rw E => Hpl.
+  have [Hd' _] := decode_instr ge c gd lpos i d q _ Hd Hok Hpl.
+  by exists d, (q + isize (emit_instr i))%Z; split => //; split.
 Qed.
 
 (** The code at a closure's code pointer is never RESTART or ACCUMULATE. *)
@@ -428,7 +451,7 @@ have [H1 H2] := add_grab_layout _ _ _ _ Hpl.
 case: (Nat.eq_dec n 1) => [En|Hn].
 - have {}Hpl := H1 En; move: Hpl; rw /ensure_stack_capacity; case: Nat.ltb => Hpl.
   + move: Hpl; rw emit_code_step step1_ctrl // => Hpl.
-    have [Hd _] := decode_instr c gd lpos (Kensurestackcapacity _) _ _ _ erefl erefl Hpl.
+    have [Hd _] := decode_instr ge c gd lpos (Kensurestackcapacity _) _ _ _ erefl erefl Hpl.
     by do 2 eexists; split; first exact: Hd.
   + have [i [k [Eb Hi]]] := compile_lam_head ge _ _ _ _ _ _ _ _ Hwf Hc.
     by rw Eb in Hpl; apply: entry_decode Hi Hpl.
@@ -630,7 +653,7 @@ Lemma matchk_dec i k t s R d :
     decode c (Cpos q) = Some (d, (q + isize (emit_instr i))%Z) /\
     placed (q + isize (emit_instr i)) (emit_code k).
 Proof.
-move=> H Hc Hd Hok; have [q [-> Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ H Hc.
+move=> H Hc Hd Hok; have [q [-> Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ _ H Hc.
 by exists q; split => //; apply: decode_instr Hd Hok Hpl.
 Qed.
 
@@ -669,7 +692,7 @@ case: l IH Hc Hj => [|d l] IH Hc Hj.
   have [_ Hokm] := mono_set_max_stack_size _ _ _ _ E1 Hok.
   have [v [w [Hv [Hvw [Hx [Hst Hacc]]]]]] :=
     var_ok _ _ _ _ _ _ _ _ _ _ E2 Hi Hokm Hpre Hcenv Henv.
-  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
+  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
   have Hk : (if k is Kpush then S tt else tt) = tt
     by have := pos_rel_entry _ _ _ _ _ _ E2; case: (k).
   rw Hk in Hm'.
@@ -683,11 +706,11 @@ case: l IH Hc Hj => [|d l] IH Hc Hj.
   have [Hle2 _] := mono_pos_rel _ _ _ _ _ _ E2 Hokm.
   have [v [w [Hv [Hvw [Hx [Hst Hacc]]]]]] :=
     var_ok _ _ _ _ _ _ _ _ _ _ E2 Hi Hokm Hpre Hcenv Henv.
-  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
+  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
   have Hk : (if k is Kpush then S tt else tt) = tt
     by have := pos_rel_entry _ _ _ _ _ _ E2; case: (k).
   rw Hk in Hm'.
-  have [s'' [Hs' Hm'']] := advance _ _ _ _ _ _ _ _ _ Hm' erefl erefl
+  have [s'' [Hs' Hm'']] := advance _ _ _ _ _ _ _ _ _ _ Hm' erefl erefl
     (fun _ E => ltac:(discriminate E)).
   have [ws [wl [s3 [Hs3 [Hf Hm3]]]]] := IH (sz + 1) K st c1 stm (S tt) s'' _ E1
     ltac:(discriminate) Hj Hok (prefix_le _ _ _ Hle2 Hpre)
@@ -924,8 +947,8 @@ Definition mode (cont : bytecodes) (tt : nat) (R : regs) (sz szb : nat) (branch 
 Lemma dd_dd l : dd (dd l) = dd l.
 Proof. by elim: l => [|i l IH] //; case: i. Qed.
 
-Lemma case_spec n r ci a brs sz cont st code st' :
-  wf_lam n (Lcase ci a brs) -> compile_lam ge r (Lcase ci a brs) sz cont st = (code, st') ->
+Lemma case_spec n r ci pt a brs sz cont st code st' :
+  wf_lam n (Lcase ci pt a brs) -> compile_lam ge r (Lcase ci pt a brs) sz cont st = (code, st') ->
   fv_ok st ->
   exists code_sw st_a lsw lc lb lacc typ annot c3 branch szb,
     compile_lam ge r a sz code_sw st_a = (code, st') /\ fv_ok st_a /\ st_le st st_a /\
@@ -951,13 +974,13 @@ Lemma case_spec n r ci a brs sz cont st code st' :
          c3 = A ++ Klabel l :: Kpushfields #|ids| :: aux).
 Proof.
 move=> Hwf Hc Hok.
-move: Hwf => /andP [/andP [/andP [/andP [_ _] /Nat.ltb_lt Hnb] _] _].
+move: Hwf => /andP [/andP [/andP [/andP [/andP [_ _] /Nat.ltb_lt Hnb] _] _] _].
 rw compile_lam_case in Hc.
 apply bind_inv in Hc as [[] [s1 [E1 Hc]]].
 apply bind_inv in Hc as [[br cont1] [s2 [E2 Hc]]]; cbv beta iota zeta in Hc.
 apply bind_inv in Hc as [max0 [s3 [E3 Hc]]].
 apply bind_inv in Hc as [[] [s4 [E4 Hc]]].
-apply bind_inv in Hc as [[] [s5 [E5 Hc]]].
+apply bind_inv in Hc as [tcode [s5 [E5 Hc]]].
 apply bind_inv in Hc as [max_ret [s6 [E6 Hc]]].
 apply bind_inv in Hc as [[] [s7 [E7 Hc]]].
 apply bind_inv in Hc as [[lbl_typ fcode] [s8 [E8 Hc]]]; cbv beta iota zeta in Hc.
@@ -973,7 +996,7 @@ have [L1 O1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
 have [L2 O2] := mono_make_branch _ _ _ _ E2 O1.
 have [L3 O3] := mono_get_max _ _ _ E3 O2.
 have [L4 O4] := mono_set_max _ _ _ _ E4 O3.
-have [L5 O5] := mono_set_max_stack_size _ _ _ _ E5 O4.
+have [L5 O5] := compile_lam_mono ge _ _ _ _ _ _ _ E5 O4.
 have [L6 O6] := mono_get_max _ _ _ E6 O5.
 have [L7 O7] := mono_set_max _ _ _ _ E7 O6.
 have [L8 O8] := mono_label_code _ _ _ _ E8 O7.
@@ -1074,12 +1097,12 @@ Lemma reach_switch cont tt R sz szb lsw lc lb lacc typ annot c3 branch code_sw s
 Proof.
 set SW := Kswitch lc lb :: Klabel lacc :: Kmakeswitchblock typ lsw annot sz :: branch :: c3.
 have Hsw : forall q R1, matchk SW tt (at_pc (Cpos q) R1) R1 -> placed q (emit_code SW).
-  move=> q R1 Hm; have [q' [Es Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm erefl.
+  move=> q R1 Hm; have [q' [Es Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ _ Hm erefl.
   by move: Es => [->]; rw emit_code_step step1_ctrl.
 move=> [[k [Hrd [Eb [Esz [Htc Ec]]]]]|[l [A [c' [Eb [Esz [Htc [Ec [Ec3 Hc']]]]]]]]] Hm; subst code_sw.
-- have [q [Hpc [Hl Hm']]] := matchk_label _ _ _ _ _ _ _ _ Hm.
+- have [q [Hpc [Hl Hm']]] := matchk_label _ _ _ _ _ _ _ _ _ Hm.
   have Es1 : s1 = at_pc (Cpos q) (set_accu R w).
-    have [q' [Es _]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm' erefl.
+    have [q' [Es _]] := matchk_ctrl _ _ _ _ _ _ _ _ _ Hm' erefl.
     by move: Hpc; rw Es /= => -[->].
   subst s1; exists (set_accu R w); rw Hl; split; first exact: star_refl.
   split; first exact: Hsw Hm'.
@@ -1094,11 +1117,11 @@ move=> [[k [Hrd [Eb [Esz [Htc Ec]]]]]|[l [A [c' [Eb [Esz [Htc [Ec [Ec3 Hc']]]]]]
   split => //; split => //; split => //; right; exists l; do 5 (split => //).
   move=> R2.
   have Hpll : placed (lpos l) (emit_code (Klabel l :: c')).
-    apply: (placed_label _ _ _ (Kswitch lc lb :: Klabel lacc ::
+    apply: (placed_label _ _ _ _ (Kswitch lc lb :: Klabel lacc ::
       Kmakeswitchblock typ lsw annot sz :: branch :: A) _ _ p).
     by move: HplSW; rw /SW Ec3.
   case: Hc' => [<-|<-]; first exact: matchk_at.
-  by have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ 0 R2 Hpll);
+  by have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ _ 0 R2 Hpll);
     apply: matchk_mono Hm2; lia.
 Qed.
 
@@ -1151,7 +1174,7 @@ Lemma branch_at A l X aux q t R :
   matchk aux t (at_pc (Cpos (lpos l)) R) R.
 Proof.
 move=> /placed_label Hpl [<-|<-]; last exact: matchk_at.
-have [? [_ [_ Hm]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ t R Hpl).
+have [? [_ [_ Hm]]] := matchk_label _ _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ _ t R Hpl).
 exact: Hm.
 Qed.
 
@@ -1241,7 +1264,7 @@ have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
 have [v0 [w [Hv0 [Hvw [Hx [Hst Hacc]]]]]] :=
   var_ok _ _ _ _ _ _ _ _ _ _ E2 ltac:(lia) Hok1 Hpre Hcenv Henv.
 move: Hv0; rw /= Nat.sub_0_r Hn => -[Ev]; subst v0.
-have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
+have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ _ Hm Hst Hx Hacc.
 apply: Post_pre Hs _.
 have Hk : (if k is Kpush then S tt else tt) = tt
   by have := pos_rel_entry _ _ _ _ _ _ E2; case: (k).
@@ -1343,7 +1366,7 @@ have Ed : d + (#|args| - 1) - (0 + #|args| - 1) = d by lia.
 have [w [ws [s1 [Hs1 [Hf1 Hm1]]]]] := IHargs r _ 0 _ code st2 st3 FV tt s R Hwa Hne Ea Hok2
   Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) erefl.
 rw /= in Hm1.
-have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl (fun _ E => ltac:(discriminate E)).
+have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ _ Hm1 erefl erefl (fun _ E => ltac:(discriminate E)).
 have Hlw : #|args| = #|map SVal (w :: ws)| by rw length_map Hlen (Forall2_length Hf1).
 have Et : S (tt + #|args| - 1) = tt + #|args| by lia.
 rw Et in Hm2.
@@ -1439,7 +1462,7 @@ case Etc: (is_tailcall cont) => [k|] Hc.
     have [wf [ws [s1 [Hs1 [Hvf [Hf [Hlw Hm1]]]]]]] := app_prefix _ _ _ _ _ _ (sz + 3) _ _ _ _ _ _
       _ _ _ _ IHargs IHf Hargs Hwf Hwa Hne
       Ec Ea Hok2 Hpre Hfuns Hcenv'
-      (matchk_at _ _ _ _ _ _ R' Hpl) Henv' erefl.
+      (matchk_at _ _ _ _ _ _ _ R' Hpl) Henv' erefl.
     have [cp [i [fs Ewf]]] := vrel_fun _ _ Hvf Hfun.
     have [q1 [Eq1 [Hd1 Hpl1]]] := matchk_dec _ _ _ _ _ _ Hm1 erefl erefl erefl.
     subst s1.
@@ -1470,18 +1493,24 @@ apply bind_inv in Hc as [[] [st1 [_ Hc]]].
 rw /compile_structured_constant in Hc.
 apply bind_inv in Hc as [[] [st2 [_ Hc]]].
 move: Hc => [Ec _]; subst code.
-have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm erefl
+have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ _ Hm erefl
   (ltac:(by move: Hwf => /= ->) :
      sexec1 (Kconst (Const_b0 tag)) R = Some (set_accu R (Vint (Z.of_nat tag))))
   (fun _ E => ltac:(discriminate E)).
 apply: Post_pre Hs _; apply: finish Hm' _; exact: vr_int.
 Qed.
 
-Lemma sim_makeblock ρ tag args vs :
-  eval_args_ok ρ args vs -> P_args ρ args vs -> P_eval ρ (Lmakeblock tag args) (L.Vblock tag vs).
+(** A block of [args] with tag [tag] (below 245): [Lmakeblock], and
+    [Lprod] whose code is the same. *)
+Lemma sim_makeblock_gen ρ tag args vs r sz cont code st st' FV tt s R :
+  eval_args_ok ρ args vs -> P_args ρ args vs ->
+  tag < last_non_constant_constructor_tag -> 0 < #|args| -> forallb (wf_lam #|ρ|) args ->
+  compile_lam ge r (Lmakeblock tag args) sz cont st = (code, st') -> fv_ok st ->
+  prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
+  cenv_ok r sz tt -> matchk code tt s R -> env_rel ρ r sz FV R ->
+  Post cont tt (L.Vblock tag vs) s R.
 Proof.
-move=> Hargs IHargs r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
-move: Hwf => /andP [/andP [/andP [/Nat.leb_le Ht1 /Nat.ltb_lt Ht2] /Nat.ltb_lt Hn] Hwa].
+move=> Hargs IHargs Ht2 Hn Hwa Hc Hok Hpre Hfuns Hcenv Hm Henv.
 rw compile_lam_makeblock in Hc.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
 apply bind_inv in Hc as [c1 [st2 [E2 Hc]]].
@@ -1512,14 +1541,37 @@ apply: finish; first exact: matchk_at.
 by apply: vr_block => //; split => //.
 Qed.
 
-Lemma sim_case_int ρ ci sc brs tag b v :
+Lemma sim_makeblock ρ tag args vs :
+  eval_args_ok ρ args vs -> P_args ρ args vs -> P_eval ρ (Lmakeblock tag args) (L.Vblock tag vs).
+Proof.
+move=> Hargs IHargs r sz cont code st st' FV tt s R Hwf.
+move: Hwf => /andP [/andP [/andP [/Nat.leb_le Ht1 /Nat.ltb_lt Ht2] /Nat.ltb_lt Hn] Hwa].
+exact: sim_makeblock_gen.
+Qed.
+
+(** A product: the code of [Lprod dom codom] is the code of
+    [Lmakeblock 0 [dom; codom]] (vmbytegen.ml compiles both with
+    [MAKEBLOCK2 0] after the codomain, pushed, and the domain). *)
+Lemma compile_lam_prod r d cd sz cont st :
+  compile_lam ge r (Lprod d cd) sz cont st = compile_lam ge r (Lmakeblock 0 [d; cd]) sz cont st.
+Proof.
+rw /= /bind /comp_args /code_makeblock /=.
+case: (set_max_stack_size sz st) => [[] s1].
+rw (_ : sz + 1 - 0 = S sz); first lia.
+rw (_ : sz + 1 - 1 = sz); first lia.
+rw /bind /ret.
+case: (compile_lam ge r d (S sz) (Kmakeblock 2 0 :: cont) s1) => c1 s2.
+by case: (compile_lam ge r cd sz (Kpush :: c1) s2).
+Qed.
+
+Lemma sim_case_int ρ ci pt sc brs tag b v :
   P_eval ρ sc (L.Vint tag) -> nth_error (constant_branches brs) tag = Some b ->
-  P_eval ρ b v -> P_eval ρ (Lcase ci sc brs) v.
+  P_eval ρ b v -> P_eval ρ (Lcase ci pt sc brs) v.
 Proof.
 move=> IHsc Hb IHb r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
-  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
-move: Hwf => /andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] Hwcb] _].
+  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
+move: Hwf => /andP [/andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] Hwcb] _] _].
 rw /last_non_constant_constructor_tag in Hnb.
 have [La _] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Oka.
 have Hrd : ret_drop code_sw = None.
@@ -1530,7 +1582,7 @@ have Ew : w = Vint (Z.of_nat tag) by inversion Hvw.
 subst w.
 have [Rb [Hs2 [Hplsw Hmd]]] := reach_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hshape Hm1.
 have Hacc : r_accu Rb = Vint (Z.of_nat tag) by case: Hmd.
-have [Hd [Htc [_ _]]] := decode_switch c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
+have [Hd [Htc [_ _]]] := decode_switch ge c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
   ltac:(rw Hlc; exact: Hnc) (switch_placed _ _ _ _ Hplsw).
 have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [Le1 [Le2 [Hcomp [HA HX]]]]]]]]]]]]] := Hcb _ _ Hb.
 have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
@@ -1555,26 +1607,27 @@ apply: (Post_pre _ _ _ _ _ _ _ Hs1).
 apply: (branch_post _ _ _ _ _ _ _ _ _ _ _ [] ct 0 Rb Hmd (star_trans _ _ _ _ _ Hs2 Hjump)) => //.
 Qed.
 
-Lemma sim_case_block ρ ci sc brs tag vs ids b v :
-  P_eval ρ sc (L.Vblock tag vs) -> nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
-  #|ids| = #|vs| -> P_eval (List.rev vs ++ ρ) b v -> P_eval ρ (Lcase ci sc brs) v.
+Lemma sim_case_block ρ ci pt sc brs tag vs ids b v :
+  P_eval ρ sc (L.Vblock tag vs) -> 0 < tag ->
+  nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
+  #|ids| = #|vs| -> P_eval (List.rev vs ++ ρ) b v -> P_eval ρ (Lcase ci pt sc brs) v.
 Proof.
-move=> IHsc Hb Hids IHb r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+move=> IHsc Htag0 Hb Hids IHb r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
-  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
-move: Hwf => /andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] _] Hwnb].
+  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
+move: Hwf => /andP [/andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] _] Hwnb] _].
 rw /last_non_constant_constructor_tag in Hnb.
 have [La _] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Oka.
 have Hrd : ret_drop code_sw = None.
   by case: Hshape => [[? [_ [_ [_ [_ ->]]]]]|[? [? [? [_ [_ [_ [-> _]]]]]]]].
 have := IHsc r sz code_sw code st_a st' FV tt s R Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv.
 rw /Post Hrd => -[w [s1 [Hs1 [Hvw Hm1]]]].
-have [ws [Ht [Hf Ew]]] : exists ws, 1 <= tag < last_non_constant_constructor_tag /\
+have [ws [Ht [Hf Ew]]] : exists ws, tag < last_non_constant_constructor_tag /\
     Forall2 vrel vs ws /\ w = Vblock (Z.of_nat tag) ws by inversion Hvw; eexists; eauto.
 subst w; rw /last_non_constant_constructor_tag in Ht.
 have [Rb [Hs2 [Hplsw Hmd]]] := reach_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hshape Hm1.
 have Hacc : r_accu Rb = Vblock (Z.of_nat tag) ws by case: Hmd.
-have [Hd [_ [Htb _]]] := decode_switch c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
+have [Hd [_ [Htb _]]] := decode_switch ge c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
   ltac:(rw Hlc; exact: Hnc) (switch_placed _ _ _ _ Hplsw).
 have [l [A [ct [st1 [aux [st2 [Hl [Ok1 [Le1 [Le2 [Hcomp HA]]]]]]]]]]] := Hbb _ _ _ Hb.
 have Htag : S (tag - 1) = tag by lia.
@@ -1591,12 +1644,12 @@ have Hjump : star (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos l)) Rb).
   by rw Hbi -(Htb _ _ Hl) Nat2Z.inj_add Z.add_assoc.
 have [Hcb' Heb] := branch_env _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcenv Henv.
 have Hpll : placed (lpos l) (emit_code (Klabel l :: Kpushfields #|ids| :: aux)).
-  apply: (placed_label _ _ _ (Kswitch lc lb :: Klabel lacc :: Kmakeswitchblock typ lsw annot sz ::
+  apply: (placed_label _ _ _ _ (Kswitch lc lb :: Klabel lacc :: Kmakeswitchblock typ lsw annot sz ::
                      branch :: A) _ _ (lpos lsw)).
   by move: Hplsw; rw HA.
-have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ 0 Rb Hpll).
+have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ _ 0 Rb Hpll).
 have Hlen : #|ids| = #|ws| by rw Hids (Forall2_length Hf).
-have [s3 [Hs3 Hm3]] := matchk_pushfields _ _ _ _ _ 0 0 _ _ ws Hm2
+have [s3 [Hs3 Hm3]] := matchk_pushfields _ _ _ _ _ _ 0 0 _ _ ws Hm2
   ltac:(by rw Hacc Hlen fields_from_all).
 have Hwb : wf_lam #|List.rev vs ++ ρ| b.
   rw length_app List.length_rev -Hids.
@@ -1613,14 +1666,14 @@ apply: (branch_post _ _ _ _ _ _ _ _ _ _ _ (map SVal ws) ct 0 _ Hmd _ _ _ _ HP) =
 by apply: star_trans Hs2 (star_trans _ _ _ _ _ Hjump Hs3).
 Qed.
 
-Lemma sim_case_accu ρ ci sc brs a args :
+Lemma sim_case_accu ρ ci pt sc brs a args :
   P_eval ρ sc (L.Vaccu a args) ->
-  P_eval ρ (Lcase ci sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ brs) []).
+  P_eval ρ (Lcase ci pt sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) []).
 Proof.
 move=> IHsc r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
-  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
-move: Hwf => /andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] _] _].
+  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
+move: Hwf => /andP [/andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] _] _] _].
 rw /last_non_constant_constructor_tag in Hnb.
 have Hrd : ret_drop code_sw = None.
   by case: Hshape => [[? [_ [_ [_ [_ ->]]]]]|[? [? [? [_ [_ [_ [-> _]]]]]]]].
@@ -1632,7 +1685,7 @@ subst w.
 have [Rb [Hs2 [Hplsw Hmd]]] := reach_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hshape Hm1.
 have Hacc : r_accu Rb = accu_of wa ws by case: Hmd.
 have Henvb : r_env Rb = r_env R by case: Hmd => _ [-> _].
-have [Hd [_ [Htb _]]] := decode_switch c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
+have [Hd [_ [Htb _]]] := decode_switch ge c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
   ltac:(rw Hlc; exact: Hnc) (switch_placed _ _ _ _ Hplsw).
 have Hjump : star (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos lacc)) Rb).
   apply: star_one.
@@ -1643,25 +1696,26 @@ have Hjump : star (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos lacc)) Rb).
   by have := Htb _ _ H0; rw Nat.add_0_r.
 have Hplacc : placed (lpos lacc)
     (emit_code (Klabel lacc :: Kmakeswitchblock typ lsw annot sz :: branch :: c3)).
-  exact: (placed_label _ _ _ [Kswitch lc lb] _ _ _ Hplsw).
-have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ 0 Rb Hplacc).
-have [q [Eq Hplq]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm2 erefl.
-have [id [Hgd [Hdm Hpl5]]] := decode_msb _ _ _ _ _ _ _ _ _ Hplq.
+  exact: (placed_label _ _ _ _ [Kswitch lc lb] _ _ _ Hplsw).
+have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ _ 0 Rb Hplacc).
+have [q [Eq Hplq]] := matchk_ctrl _ _ _ _ _ _ _ _ _ Hm2 erefl.
+have [id [Hgd [Hdm Hpl5]]] := decode_msb _ _ _ _ _ _ _ _ _ _ Hplq.
 have [Hsz [Hst Hfv]] := Henv.
 have Hsaved := saved_ok _ _ _ _ _ _ _ _ _ Hmd Hsz.
 set saved := map item_value (firstn sz (r_sp R)) in Hsaved.
 have [t [Htag [Ht6 Ht7]]] : exists t, tag_of wa = Some t /\ t <> atom_cofix_tag /\
     t <> atom_cofixevaluated_tag.
   by case: Har => *; eexists; split; first [reflexivity|
-    cbv [atom_cofix_tag atom_cofixevaluated_tag atom_id_tag atom_switch_tag]; split; lia].
+    cbv [atom_cofix_tag atom_cofixevaluated_tag atom_id_tag atom_switch_tag atom_type_tag
+         atom_inductive_tag]; split; lia].
 set wsw := switch_accu (accu_of wa ws) (lpos typ) (lpos lsw) (value_of_annot annot)
              (Vblock default_tag saved) (r_env Rb).
 have Hmsb : star (at_pc (Cpos (lpos lacc)) Rb) (at_pc (Cpos (q + 5)) (set_accu Rb wsw)).
   apply: star_one; rw Eq /at_pc /= Hacc.
   by apply: SR_makeswitchblock Hdm _ Htag Ht6 Ht7 Hgd Hsaved.
-have Hvsw : vrel (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ brs) []) wsw.
+have Hvsw : vrel (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) []) wsw.
 { apply: vr_accu; last by constructor.
-  apply: (ar_switch _ _ _ _ _ _ _ _ _ _ r sz FV lc lb
+  apply: (ar_switch _ _ _ _ _ _ _ _ _ _ _ r sz FV lc lb
            (Klabel lacc :: Kmakeswitchblock typ lsw annot sz :: branch :: c3) Hvw) => //.
   - by rw /saved length_map firstn_length_le.
   - move=> i Hi; have [pos [v0 [w0 [Hp [Hv [Hw Hvw0]]]]]] := Hst i Hi.
@@ -1671,7 +1725,7 @@ have Hvsw : vrel (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ brs) []) wsw.
     by rw (nth_val_nth_error _ _ _ Hw).
   - move=> q0 j Hq; have [_ [v0 [w0 [Hv [Hw Hvw0]]]]] := Hfv q0 j Hq.
     by exists v0, w0; rw Henvb. }
-have HP := finish _ _ _ _ _ (matchk_at _ _ _ _ _ 0 (set_accu Rb wsw) Hpl5) Hvsw.
+have HP := finish _ _ _ _ _ (matchk_at _ _ _ _ _ _ 0 (set_accu Rb wsw) Hpl5) Hvsw.
 rw -(mode_branch _ _ _ _ _ _ _ _ Hmd c3) in HP.
 apply: (Post_pre _ _ _ _ _ _ _ Hs1).
 apply: (branch_post _ _ _ _ _ _ _ _ _ _ _ [] c3 0 _ Hmd _ _ _ _ HP) => //.
@@ -1708,7 +1762,7 @@ case: ls Hls IHls Hwls E2 Hle Hcenv Henv Hle2 => [|l' ls'] Hls IHls Hwls E2 Hle 
     ltac:(by rw (_ : S i + #|ls| - 1 = i + #|l :: ls| - 1) //=; lia)
     Hm ltac:(by rw (_ : S i + #|ls| - 1 = i + #|l :: ls| - 1) //=; lia) erefl.
   rw /= in Hm1.
-  have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl (fun _ E => ltac:(discriminate E)).
+  have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ _ Hm1 erefl erefl (fun _ E => ltac:(discriminate E)).
   have Hlw : #|ls| = S #|ws1| by rw Hlen (Forall2_length Hf1).
   have Ed : base - i = base - (i + #|l :: ls| - 1) + #|map SVal (w1 :: ws1)|.
     by rw length_map /= -Hlw; move: Hle; rw /= => Hle; lia.
@@ -1802,6 +1856,51 @@ exists a1; rw /accu_of (_ : (wa :: ws0) ++ ws ++ y :: ys = (wa :: ws0 ++ ws) ++ 
 exact: accu_entry.
 Qed.
 
+Lemma sim_prod ρ dom codom vd vc :
+  eval_ok ρ dom vd -> P_eval ρ dom vd -> eval_ok ρ codom vc -> P_eval ρ codom vc ->
+  P_eval ρ (Lprod dom codom) (L.Vblock 0 [vd; vc]).
+Proof.
+move=> Hd IHd Hc IHc r sz cont code st st' FV tt s R Hwf.
+rw compile_lam_prod => Hcomp Hok Hpre Hfuns Hcenv Hm Henv.
+move: Hwf => /= /andP [Hwd Hwc].
+have Hargs : eval_args_ok ρ [dom; codom] [vd; vc].
+  by apply: ok_args_cons Hd _; apply: ok_args_cons Hc (ok_args_nil _).
+have IHargs : P_args ρ [dom; codom] [vd; vc].
+  by apply: sim_args_cons IHd _ _; [apply: ok_args_cons Hc (ok_args_nil _)
+    |apply: sim_args_cons IHc (ok_args_nil _) (sim_args_nil _)].
+exact: (sim_makeblock_gen ρ 0 [dom; codom] [vd; vc] r sz cont code st st' FV tt s R Hargs IHargs
+  ltac:(rw /last_non_constant_constructor_tag; lia) ltac:(rw /=; lia) ltac:(by rw /= Hwd Hwc)
+  Hcomp Hok Hpre Hfuns Hcenv Hm Henv).
+Qed.
+
+Lemma sim_sort ρ s0 : P_eval ρ (Lsort s0) (L.Vaccu (L.Asort s0) []).
+Proof.
+move=> r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv.
+apply bind_inv in Hc as [[] [st1 [_ Hc]]].
+rw /compile_structured_constant in Hc.
+apply bind_inv in Hc as [[] [st2 [_ Hc]]].
+move: Hc => [Ec _]; subst code.
+have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ _ Hm erefl
+  (erefl : sexec1 (Kconst (Const_sort s0)) R = Some (set_accu R (value_of_const ge (Const_sort s0))))
+  (fun _ E => ltac:(discriminate E)).
+apply: Post_pre Hs _; apply: finish Hm' _.
+by apply: vr_accu; [exact: ar_sort|constructor].
+Qed.
+
+Lemma sim_ind ρ ind : P_eval ρ (Lind ind) (L.Vaccu (L.Aind ind) []).
+Proof.
+move=> r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv.
+apply bind_inv in Hc as [[] [st1 [_ Hc]]].
+rw /compile_structured_constant in Hc.
+apply bind_inv in Hc as [[] [st2 [_ Hc]]].
+move: Hc => [Ec _]; subst code.
+have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ _ Hm erefl
+  (erefl : sexec1 (Kconst (Const_ind ind)) R = Some (set_accu R (value_of_const ge (Const_ind ind))))
+  (fun _ E => ltac:(discriminate E)).
+apply: Post_pre Hs _; apply: finish Hm' _.
+by apply: vr_accu; [exact: ar_ind|constructor].
+Qed.
+
 (** ** The simulation *)
 
 Theorem sim :
@@ -1820,6 +1919,7 @@ all: intros; first
   [ by eapply sim_rel; eauto | by eapply sim_lam; eauto | by eapply sim_app; eauto
   | by eapply sim_int; eauto | by eapply sim_makeblock; eauto | by eapply sim_case_int; eauto
   | by eapply sim_case_block; eauto | by eapply sim_case_accu; eauto
+  | by eapply sim_sort; eauto | by eapply sim_ind; eauto | by eapply sim_prod; eauto
   | by eapply sim_args_nil; eauto | by eapply sim_args_cons; eauto
   | by eapply sim_apply_exact; eauto | by eapply sim_apply_partial; eauto
   | by eapply sim_apply_over; eauto | by eapply sim_apply_accu; eauto ].
