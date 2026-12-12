@@ -65,7 +65,7 @@ Fixpoint opt_list {A} (l : list (option A)) : option (list A) :=
 Definition is_assumption_context (Γ : context) : bool :=
   forallb (fun d => match decl_body d with None => true | Some _ => false end) Γ.
 
-Section Translate.
+Section Translation.
 Context (Σ : global_env).
 
 (** [Genlambda.makeblock]: [nparams] parameters are still expected, [args]
@@ -170,7 +170,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
   | _ => None
   end.
 
-End Translate.
+End Translation.
 
 (** ** Unfolding lemmas *)
 

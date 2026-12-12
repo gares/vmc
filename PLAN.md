@@ -107,7 +107,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 
 **M1, vertical slice** (`ACC`, `PUSH`, `APPLY`, `GRAB`, `RETURN`, `CLOSURE`, `MAKEBLOCK`, `SWITCH`, `ACCUMULATE`, `STOP` through every layer; removes the main risks early)
 - [x] L0: `convSpecη` and the primitive-free fragment predicate (A)
-- [ ] L1: lambda IR, accumulator semantics, denotation `v ≈ t`, evaluation-soundness lemma (B)
+- [x] L1: lambda IR, accumulator semantics, denotation `v ≈ t`, evaluation-soundness lemma `eval_sound` (B)
 - [x] L2: abstract values and machine for the slice opcodes, step function ⇔ step relation, executable tests (C)
 - [ ] L2: extend the slice with the opcodes compiled terms need (`ENVACC*`, `POP`, `PUSHFIELDS`, `CONST*`, `OFFSETCLOSURE` as required by the compiler port)
 - [ ] L2: compiler port and simulation proof (C)
@@ -121,6 +121,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] Remaining stack, environment, application and block handlers
 - [ ] Stack capacity: `ENSURESTACKCAPACITY`, `check_stack`, `realloc_rocq_stack`
 - [ ] `convSpecη`: generic one-hole-context congruence rule (replaces per-constructor congruences)
+- [ ] L1: compile the return type of matches (`Lcase` type code, with `Lsort`, `Lind`, `Lprod`), needed by `conv_val`
 - [ ] `conv_val`/`conv_whd` soundness with respect to `convSpecη`
 
 **M3, integration**
@@ -140,6 +141,9 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - **Possible upstream issue, `PUSHACCMANY`** (`rocq_interp.c:421-431`): after `sp -= size` it reads `sp[first+i]`, which for `first < size` are reserved but not yet written slots; the peephole in `vmemitcodes.ml:562-575` can emit `PUSHACCMANY 0 n` for a chain of `Kpush; Kacc 0`. Modelled as undefined in `theories/Machine/Machine.v`; to investigate whether genlambda can produce it.
 - **`SWITCH`** (`rocq_interp.c:1047-1063`) has no bounds checks and sends every `Closure_tag` block to block entry 0; the compiler must guarantee in-range tags.
 - **Atom payloads** are `Vforeign k` in L2; the L1–L2 connection must interpret them (open item for the slice theorem).
+- **L1 design (`theories/Lambda/`).** Ints and blocks carry the inductive as ghost data and a match fires only when it equals `ci_ind`, so `eval_sound` needs no typing hypothesis (the L1–L2 relation forgets it). `eval` and `denote` are in `Prop`, with `red` squashed. Partial constructor applications are closures with their own denotation rule.
+- **L1 gaps:** `optimize`/`simplify` and `Lval` are not ported; branches with let-ins are rejected; successive applications of an accumulator push separate `Zapp` items, whereas the VM merges them into one argument array (the L1–L2 relation must account for this).
+- **L1–L2 simulation** will also need the converse direction ("if the machine terminates, `eval` holds"), so `eval`'s side checks (e.g. the ghost inductive) must be shown to hold on well-typed terms.
 
 ## Working conventions
 

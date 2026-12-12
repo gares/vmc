@@ -49,9 +49,14 @@ The script is idempotent: rerun it after a failure and it resumes.
 | rocq-mcp-evolve (Rocq MCP server) | branch `rocq-9.3` @ `a7249733` | pinned from GitHub |
 | vsrocq-language-server (`vsrocqtop`) | 2.5.1 | opam |
 
-For the VsRocq editor extension, point its language-server path at
-`_opam/bin/vsrocqtop` (or start the editor from a shell where
-`eval $(opam env --switch=. --set-switch)` was run).
+For the VsRocq editor extension (VS Code), set its language-server path in
+`.vscode/settings.json` (per machine, not committed; use this machine's
+absolute path to the repository), then reload the window:
+```json
+"vsrocq.path": "/ABSOLUTE/PATH/TO/vmc/_opam/bin/vsrocqtop"
+```
+Without it the extension uses whatever `vsrocqtop` is on VS Code's `PATH`,
+typically from another switch, and reports missing libraries.
 
 The switch uses three opam repositories: `default` (opam.ocaml.org),
 `rocq-released` (rocq-prover.org/opam/released) and `iris-dev`

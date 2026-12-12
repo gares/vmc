@@ -45,7 +45,7 @@ Fixpoint rels (n : nat) : list term :=
   | S n => tRel n :: rels n
   end.
 
-Section Denote.
+Section Denotation.
 Context (Σ : global_env).
 Local Abbreviation lot := (lambda_of_term Σ).
 
@@ -98,7 +98,7 @@ with denote_stack : term -> list zitem -> term -> Prop :=
                     (map_branches_k (subst σ) id 0 brs)) stk t ->
     denote_stack h (Zswitch ci ρ (mk_lam_branches cs bs) :: stk) t.
 
-End Denote.
+End Denotation.
 
 (** ** Substitution lemmas *)
 
