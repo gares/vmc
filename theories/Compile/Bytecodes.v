@@ -1,8 +1,8 @@
-(** * Symbolic bytecode of the compiler (M1 slice)
+(** * Symbolic bytecode of the compiler
 
     A Rocq copy of the part of [Vmbytecodes.instruction]
     (rocq/kernel/vmbytecodes.mli) that [compile_lam] emits on the lambda IR
-    of the M1 slice (theories/Lambda/Syntax.v), plus the switch annotation
+    (theories/Lambda/Syntax.v), plus the switch annotation
     [Vmvalues.annot_switch] (rocq/kernel/vmvalues.mli:50-53).
 
     Not copied, because the slice never emits them: [Koffsetclosure],
@@ -11,12 +11,13 @@
     [Kproj], [Kbranch] (only emitted for primitives), [Kprim], [Kcamlprim].
     [Ksequence] is not an instruction here: the compiled program is kept as
     the list of its code segments (main code, then the function codes), see
-    Bytegen.v. Structured constants are only [Const_b0] (constant
-    constructors). *)
+    Bytegen.v. Structured constants are [Const_b0] (constant
+    constructors), [Const_sort] and [Const_ind] (closed sorts and
+    inductive types). *)
 
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
-From MetaRocq.Common Require Import BasicAst Kernames.
+From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -36,9 +37,11 @@ Record annot_switch := mk_annot_switch {
   max_stack_size : nat }.
 
 (** [Vmvalues.structured_constant], restricted to [Const_b0] (the tag of a
-    constant constructor). *)
+    constant constructor), [Const_sort] and [Const_ind]. *)
 Inductive structured_constant :=
-| Const_b0 (tag : nat).
+| Const_b0 (tag : nat)
+| Const_sort (s : sort)
+| Const_ind (ind : inductive).
 
 (** [Vmbytecodes.instruction], restricted to the slice. The comments are
     those of vmbytecodes.mli. *)
@@ -75,6 +78,15 @@ Abbreviation bytecodes := (list instruction).
 Definition eqb_reloc_table (t1 t2 : reloc_table) : bool :=
   forallb2 (fun '(a1, b1) '(a2, b2) => (a1 =? a2) && (b1 =? b2)) t1 t2
   && (#|t1| =? #|t2|).
+
+(** [Vmvalues.eq_structured_constant] on the constants of the port. *)
+Definition eqb_structured_constant (c1 c2 : structured_constant) : bool :=
+  match c1, c2 with
+  | Const_b0 t1, Const_b0 t2 => t1 =? t2
+  | Const_sort s1, Const_sort s2 => eqb s1 s2
+  | Const_ind i1, Const_ind i2 => eqb i1 i2
+  | _, _ => false
+  end.
 
 Definition eqb_annot_switch (a1 a2 : annot_switch) : bool :=
   eqb_reloc_table (rtbl a1) (rtbl a2) && Bool.eqb (tailcall a1) (tailcall a2)

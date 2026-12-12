@@ -25,8 +25,9 @@
     APPTERM1..APPTERM3, RETURN, RESTART, GRAB, CLOSURE, MAKEBLOCK,
     MAKEBLOCK1..MAKEBLOCK4, SWITCH, PUSHFIELDS, GETFIELD0, GETFIELD1,
     GETFIELD, ENSURESTACKCAPACITY, CONST0..CONST3, CONSTINT,
-    PUSHCONST0..PUSHCONST3, PUSHCONSTINT, ACCUMULATE, MAKESWITCHBLOCK (but
-    not its cofix cases, M2), BRANCH, STOP.
+    PUSHCONST0..PUSHCONST3, PUSHCONSTINT, GETGLOBAL, PUSHGETGLOBAL,
+    ACCUMULATE, MAKESWITCHBLOCK (but not its cofix cases, M2), BRANCH,
+    STOP.
 
     Not modelled, on purpose:
     - stack capacity ([CHECK_STACK], rocq_interp.c:103-109, the
@@ -203,6 +204,8 @@ Inductive instr : Type :=
 | Iensurestackcapacity (size : Z)(* ENSURESTACKCAPACITY size *)
 | Iconst (n : Z)                 (* CONST0..CONST3, CONSTINT n *)
 | Ipushconst (n : Z)             (* PUSHCONST0..PUSHCONST3, PUSHCONSTINT n *)
+| Igetglobal (n : nat)           (* GETGLOBAL n *)
+| Ipushgetglobal (n : nat)       (* PUSHGETGLOBAL n *)
 | Iaccumulate                    (* ACCUMULATE *)
 | Imakeswitchblock (typlbl swlbl : Z) (annot sz : nat)
                                  (* MAKESWITCHBLOCK typlbl swlbl annot sz *)
@@ -314,6 +317,8 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
     | PUSHCONST2 => Some (Ipushconst 2, p)
     | PUSHCONST3 => Some (Ipushconst 3, p)
     | PUSHCONSTINT => let* n := fetch c p in Some (Ipushconst n, p + 1)
+    | GETGLOBAL => let* n := fetch_count c p in Some (Igetglobal n, p + 1)
+    | PUSHGETGLOBAL => let* n := fetch_count c p in Some (Ipushgetglobal n, p + 1)
     | ACCUMULATE => Some (Iaccumulate, p)
     | MAKESWITCHBLOCK =>
         (* [typlbl = pc + *pc] relative to the first operand word, [swlbl]
@@ -529,6 +534,17 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       (* PUSHCONST0..PUSHCONST3 (rocq_interp.c:1172-1187), PUSHCONSTINT
          falling through to CONSTINT (1189-1200) *)
       Some (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra))
+  | Igetglobal n =>
+      (* GETGLOBAL (rocq_interp.c:961-967):
+         [accu = Field(rocq_global_data, *pc)]; a slot outside the global
+         data (or a negative operand) is an out-of-bounds read *)
+      let* v := nth_error gd n in
+      Some (Continue (mkState (Cpos p) sp v env extra))
+  | Ipushgetglobal n =>
+      (* PUSHGETGLOBAL (rocq_interp.c:956-960), falling through to
+         GETGLOBAL: [*--sp = accu] then GETGLOBAL *)
+      let* v := nth_error gd n in
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
   | Iaccumulate =>
       (* ACCUMULATE (rocq_interp.c:1203-1225): [rocq_env] is the
          accumulator being applied; copy all its words (code pointer, info,
@@ -748,6 +764,16 @@ Inductive step_rel : state -> outcome -> Prop :=
     decode c pc = Some (Ipushconst n, p) ->
     step_rel (mkState pc sp accu env extra)
       (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra))
+| SR_getglobal pc sp accu env extra n p v :
+    decode c pc = Some (Igetglobal n, p) ->
+    nth_error gd n = Some v ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp v env extra))
+| SR_pushgetglobal pc sp accu env extra n p v :
+    decode c pc = Some (Ipushgetglobal n, p) ->
+    nth_error gd n = Some v ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
 | SR_accumulate pc sp accu cp info fs extra p args sp' ra e x sp'' :
     decode c pc = Some (Iaccumulate, p) ->
     pop_vals (S extra) sp = Some (args, sp') ->
@@ -835,6 +861,8 @@ Local Ltac solve_rule :=
   | solve [eapply SR_ensurestackcapacity; eauto; lia]
   | solve [eapply SR_const; eauto; lia]
   | solve [eapply SR_pushconst; eauto; lia]
+  | solve [eapply SR_getglobal; eauto; lia]
+  | solve [eapply SR_pushgetglobal; eauto; lia]
   | solve [eapply SR_accumulate; eauto; lia]
   | solve [eapply SR_makeswitchblock; eauto; lia]
   | solve [eapply SR_branch; eauto; lia]

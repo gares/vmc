@@ -9,7 +9,7 @@
 
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
-From MetaRocq.Common Require Import BasicAst Kernames.
+From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Lambda Require Import Syntax.
 From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
@@ -23,7 +23,9 @@ Open Scope Z_scope.
 Definition ind0 : inductive := {| inductive_mind := (MPfile [], "t"); inductive_ind := 0 |}.
 Definition ci0 : case_info := {| ci_ind := ind0; ci_npar := 0; ci_relevance := Relevant |}.
 Definition rtbl0 : reloc_table := [(0, 0); (1, 1); (2, 2)]%nat.
-Definition ge : glob_env := mk_glob_env (fun _ => rtbl0).
+(** The foreign names of sorts and inductive types: [ind0] is named 1,
+    every sort 0. *)
+Definition ge : glob_env := mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat).
 Definition x := anonR.
 Definition int (n : nat) : lambda := Lint n.
 Definition blk (tag : nat) (args : list lambda) : lambda := Lmakeblock tag args.
@@ -132,23 +134,27 @@ Proof. by vm_compute. Qed.
 (** ** 4. A match in tail position: [fun x => match x with C0 => C0 | C1 y
     => y | C2 y z => y end]. Block entry 0 is the accumulator branch
     (MAKESWITCHBLOCK, then RETURN); the branch with one field uses the
-    [Kpushfields 1] peephole rule (GETFIELD0; PUSH); the return-type code
-    is the placeholder [POP 1; STOP]. *)
+    [Kpushfields 1] peephole rule (GETFIELD0; PUSH). The return type is
+    [fun _ => ind0]: its code (a function code of its own, ending with
+    [POP 1; STOP]) builds the closure of the predicate, whose body loads
+    the inductive type from the global data (GETGLOBAL). *)
 
 Definition brs4 : lam_branches :=
   mk_lam_branches [int 0] [([x], Lrel 0); ([x; x], Lrel 1)].
-Definition t4 := Llam [x] (Lcase ci0 (Lrel 0) brs4).
+Definition pt0 : lambda := Llam [x] (Lind ind0).
+Definition t4 := Llam [x] (Lcase ci0 pt0 (Lrel 0) brs4).
 
 Example t4_instructions :
   compile ge t4 =
   mk_compiled []
     [[Kclosure 0 0; Kstop];
-     [Klabel 0; Kacc 0; Klabel 2; Kswitch [3] [6; 5; 4]; Klabel 6;
-      Kmakeswitchblock 1 2 (mk_annot_switch rtbl0 true 2) 1; Kreturn 1;
-      Klabel 5; Kpushfields 1; Kacc 0; Kreturn 2;
-      Klabel 4; Kpushfields 2; Kacc 0; Kreturn 3;
-      Klabel 3; Kconst (Const_b0 0); Kreturn 1];
-     [Klabel 1; Kpop 1; Kstop]]%nat.
+     [Klabel 0; Kacc 0; Klabel 3; Kswitch [4] [7; 6; 5]; Klabel 7;
+      Kmakeswitchblock 2 3 (mk_annot_switch rtbl0 true 2) 1; Kreturn 1;
+      Klabel 6; Kpushfields 1; Kacc 0; Kreturn 2;
+      Klabel 5; Kpushfields 2; Kacc 0; Kreturn 3;
+      Klabel 4; Kconst (Const_b0 0); Kreturn 1];
+     [Klabel 2; Kclosure 1 0; Kpop 1; Kstop];
+     [Klabel 1; Kconst (Const_ind ind0); Kreturn 1]]%nat.
 Proof. by vm_compute. Qed.
 
 Example t4_code :
@@ -173,8 +179,13 @@ Example t4_code :
     ; op RETURN; 3          (* 25                              *)
     ; op CONST0             (* 27                              *)
     ; op RETURN; 1          (* 28                              *)
-    ; op POP; 1; op STOP ]  (* 30: return-type placeholder     *)
-    [annot_v true 2].
+    ; op CLOSURE; 0; 4      (* 30: return-type code, the closure
+                               of the predicate, label 32 + 4 = 36 *)
+    ; op POP; 1; op STOP    (* 33                              *)
+    ; op GETGLOBAL; 1       (* 36: body of the predicate: ind0,
+                               global data slot 1              *)
+    ; op RETURN; 1 ]        (* 38                              *)
+    [annot_v true 2; accu_of (atom_ind 1) []].
 Proof. by vm_compute. Qed.
 
 Example t4_run_block :
@@ -201,7 +212,7 @@ Proof. by vm_compute. Qed.
     free. PUSH_RETADDR to the continuation; branches end with RETURN n
     ([Kpop n; Kjump]); the accumulator branch saves no stack word. *)
 
-Definition t5 := blk 1 [Lcase ci0 (Lrel 0) brs4].
+Definition t5 := blk 1 [Lcase ci0 pt0 (Lrel 0) brs4].
 
 Example t5_code :
   compile_program ge t5 =
@@ -222,8 +233,11 @@ Example t5_code :
     ; op RETURN; 0          (* 26                              *)
     ; op MAKEBLOCK1; 1      (* 28: the continuation            *)
     ; op STOP               (* 30                              *)
-    ; op POP; 0; op STOP ]  (* 31: return-type placeholder     *)
-    [annot_v false 5].
+    ; op CLOSURE; 0; 4      (* 31: return-type code, label 37  *)
+    ; op POP; 0; op STOP    (* 34                              *)
+    ; op GETGLOBAL; 1       (* 37: ind0                        *)
+    ; op RETURN; 1 ]        (* 39                              *)
+    [annot_v false 5; accu_of (atom_ind 1) []].
 Proof. by vm_compute. Qed.
 
 Example t5_run_block :
@@ -293,15 +307,15 @@ Proof. by vm_compute. Qed.
     read is the field just pushed ([first = size - 1], see Machine.v). *)
 
 Definition t8 :=
-  Llam [x; x] (Lcase ci0 (Lrel 0)
+  Llam [x; x] (Lcase ci0 pt0 (Lrel 0)
     (mk_lam_branches [int 0] [([x], Llam [x] (blk 1 [Lrel 1; Lrel 3; Lrel 2]));
                               ([x; x], int 0)])).
 
 Example t8_instructions :
   option_map (fun c => firstn 10 (skipn 10 c))
     (nth_error (cp_segments (compile ge t8)) 1) =
-  Some [Kpushfields 1; Kacc 2; Kpush; Kacc 2; Kpush; Kacc 2; Kclosure 5 3; Kreturn 3;
-        Klabel 4; Kpushfields 2]%nat.
+  Some [Kpushfields 1; Kacc 2; Kpush; Kacc 2; Kpush; Kacc 2; Kclosure 6 3; Kreturn 3;
+        Klabel 5; Kpushfields 2]%nat.
 Proof. by vm_compute. Qed.
 
 Example t8_code :
@@ -394,7 +408,7 @@ Proof. by vm_compute. Qed.
     PUSHFIELDS (n+1); POP 1]). *)
 Definition brs_many : lam_branches :=
   mk_lam_branches [] (repeat ([x], Lrel 0) 246).
-Definition t12_match := Llam [x] (Lcase ci0 (Lrel 0) brs_many).
+Definition t12_match := Llam [x] (Lcase ci0 pt0 (Lrel 0) brs_many).
 
 Example t12_run_low :
   result (compile_program ge (Lapp t12_match [blk 244 [int 3]])) [] = Some (Vint 3).
@@ -422,4 +436,71 @@ Example t12_nested_switch :
     (pg_code (compile_program ge t12_match))
   && is_infix [op ACC0; op POP; 1; op PUSHFIELDS; 2; op POP; 1]
        (pg_code (compile_program ge t12_match)).
+Proof. by vm_compute. Qed.
+
+(** ** 13. Sorts, inductive types and products (vmbytegen.ml:595-623):
+    [forall A : Prop, A -> ind0]. A product is the block [0_[dom | codom]]
+    (MAKEBLOCK2 0) of the value of its domain and of the closure of its
+    codomain, compiled first; sorts and inductive types are accumulators
+    in the global data (GETGLOBAL, PUSHGETGLOBAL after a push). *)
+
+Definition t13 :=
+  Lprod (Lsort sProp) (Llam [x] (Lprod (Lrel 0) (Llam [x] (Lind ind0)))).
+
+Example t13_instructions :
+  compile ge t13 =
+  mk_compiled []
+    [[Kclosure 0 0; Kpush; Kconst (Const_sort sProp); Kmakeblock 2 0; Kstop];
+     [Klabel 0; Kclosure 1 0; Kpush; Kacc 1; Kmakeblock 2 0; Kreturn 1];
+     [Klabel 1; Kconst (Const_ind ind0); Kreturn 1]]%nat.
+Proof. by vm_compute. Qed.
+
+Example t13_code :
+  compile_program ge t13 =
+  mk_program []
+    [ op CLOSURE; 0; 6      (* 0: codomain, label 2 + 6 = 8    *)
+    ; op PUSHGETGLOBAL; 0   (* 3: Kpush; Kconst (Prop), slot 0 *)
+    ; op MAKEBLOCK2; 0      (* 5: [0| Prop; codomain]          *)
+    ; op STOP               (* 7                               *)
+    ; op CLOSURE; 0; 6      (* 8: fun A => A -> ind0, label 16 *)
+    ; op PUSHACC1           (* 11: Kpush; Kacc 1 (A)           *)
+    ; op MAKEBLOCK2; 0      (* 12                              *)
+    ; op RETURN; 1          (* 14                              *)
+    ; op GETGLOBAL; 1       (* 16: ind0, slot 1                *)
+    ; op RETURN; 1 ]        (* 18                              *)
+    [accu_of (atom_sort 0) []; accu_of (atom_ind 1) []].
+Proof. by vm_compute. Qed.
+
+Example t13_run :
+  result (compile_program ge t13) []
+  = Some (Vblock 0 [accu_of (atom_sort 0) []; Vclos (Cpos 8) closure_info []]).
+Proof. by vm_compute. Qed.
+
+(** ** 14. The free variables of a return type are free variables of the
+    enclosing function ([ret_env] shares [in_env] with [cenv]): in
+    [fun x => match x return (fun _ => C1 x z) with ...], [z] free, the
+    function captures [z] although only the return type uses it. *)
+
+Definition t14 := Llam [x] (Lcase ci0 (Llam [x] (blk 1 [Lrel 1; Lrel 2])) (Lrel 0) brs4).
+
+Example t14_instructions :
+  compile ge t14 =
+  mk_compiled [FVrel 1]
+    [[Kenvacc 0; Kclosure 0 1; Kstop];
+     [Klabel 0; Kacc 0; Klabel 3; Kswitch [4] [7; 6; 5]; Klabel 7;
+      Kmakeswitchblock 2 3 (mk_annot_switch rtbl0 true 2) 1; Kreturn 1;
+      Klabel 6; Kpushfields 1; Kacc 0; Kreturn 2;
+      Klabel 5; Kpushfields 2; Kacc 0; Kreturn 3;
+      Klabel 4; Kconst (Const_b0 0); Kreturn 1];
+     [Klabel 2; Kenvacc 0; Kpush; Kacc 1; Kclosure 1 2; Kpop 1; Kstop];
+     [Klabel 1; Kenvacc 1; Kpush; Kenvacc 0; Kmakeblock 2 1; Kreturn 1]]%nat.
+Proof. by vm_compute. Qed.
+
+(** The stuck match saves the environment of the function, holding [z]. *)
+Example t14_run_accu :
+  result (compile_program ge (Lapp t14 [Lrel 0])) [acc 0] =
+  Some (accu_of (Vblock atom_switch_tag
+                   [acc 0; Vblock 0 [Vcode (Cpos 33); Vcode (Cpos 8);
+                                     annot_v true 2; Vblock 0 [acc 0];
+                                     Vclos (Cpos 7) closure_info [acc 0]]]) []).
 Proof. by vm_compute. Qed.
