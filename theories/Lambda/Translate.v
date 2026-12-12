@@ -1,8 +1,9 @@
-(** * L1: translation from PCUIC terms to the lambda IR (M1 slice)
+(** * L1: translation from PCUIC terms to the lambda IR
 
     [lambda_of_term Σ t] follows [Genlambda.Make.lambda_of_constr]
-    (rocq/kernel/genlambda.ml) on the M1 slice: [tRel], [tLambda], [tApp],
-    [tConstruct] and [tCase]. It returns [None] outside the slice.
+    (rocq/kernel/genlambda.ml) on the fragment: [tRel], [tLambda], [tApp],
+    [tConstruct], [tCase] (with its return predicate), [tSort], [tInd]
+    and [tProd]. It returns [None] outside the fragment.
 
     Known gaps and deviations (M1):
     - [Genlambda.optimize] (the [simplify] and [remove_let] passes run by the
@@ -12,13 +13,25 @@
     - Parameters of constructors are dropped without being translated, as in
       genlambda; they may therefore lie outside the slice. The same holds for
       the binder types of [tLambda] and the contexts of branches.
-    - The return type of a match is not translated (see Syntax.v).
-    - Branches whose context contains let-ins are rejected (genlambda
-      eta-expands them with [lam_lift]); [Llet] is outside the slice.
+    - The return type of a match is translated as genlambda translates the
+      predicate [fun (indices) (x : I params indices) => P] built by
+      [Inductive.expand_case]: the abstraction of the translation of
+      [preturn] over the names of [pcontext] (merged by [mkLlam], as
+      [decompose_lambda] does). The parameters, which only occur in the
+      (dropped) binder types, are not translated.
+    - Branches and return predicates whose context contains let-ins are
+      rejected (genlambda eta-expands such branches with [lam_lift], and
+      translates the let-ins of a predicate context as [Llet]); [Llet] is
+      outside the fragment.
+    - [tInd] is translated only with an empty universe instance (the
+      universe-polymorphic case passes the instance as an argument in
+      [vmbytegen.ml]); [tSort] is translated as is: the compiler is the
+      [Global] (universe-monomorphic) case of [vmbytegen.ml], where every
+      sort is a closed constant.
     - An over-applied constructor (more arguments than parameters plus
       arity) is rejected; genlambda builds an over-full block. Such a term is
       ill-typed.
-    - Universe instances are ignored, as in genlambda. *)
+    - Universe instances of constructors are ignored, as in genlambda. *)
 
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
@@ -117,16 +130,27 @@ Fixpoint lambda_of_branches (ctors : list constructor_body)
   | _, _, _ => None
   end.
 
-(** The [Case] case of [lambda_of_constr], given the translations [lc] of
-    the scrutinee and [lbs] of the branch bodies. *)
-Definition lambda_of_case (ci : case_info) (brs : list (branch term))
-    (lc : lambda) (lbs : list (option lambda)) : option lambda :=
+(** The return-type code of a match: the translation of the predicate
+    [fun pcontext => preturn], given the translation [lt] of [preturn]. *)
+Definition lambda_of_pred (p : predicate term) (lt : option lambda) : option lambda :=
+  if is_assumption_context (pcontext p) then
+    match lt with
+    | Some lt => Some (mkLlam (List.rev (map decl_name (pcontext p))) lt)
+    | None => None
+    end
+  else None.
+
+(** The [Case] case of [lambda_of_constr], given the translations [lt] of
+    the return type, [lc] of the scrutinee and [lbs] of the branch
+    bodies. *)
+Definition lambda_of_case (ci : case_info) (p : predicate term) (brs : list (branch term))
+    (lt : option lambda) (lc : lambda) (lbs : list (option lambda)) : option lambda :=
   match lookup_inductive Σ (ci_ind ci) with
   | Some (mib, oib) =>
     if ci_npar ci =? ind_npars mib then
-      match lambda_of_branches (ind_ctors oib) brs lbs with
-      | Some (cs, bs) => Some (Lcase ci lc (mk_lam_branches cs bs))
-      | None => None
+      match lambda_of_pred p lt, lambda_of_branches (ind_ctors oib) brs lbs with
+      | Some pt, Some (cs, bs) => Some (Lcase ci pt lc (mk_lam_branches cs bs))
+      | _, _ => None
       end
     else None
   | None => None
@@ -157,16 +181,23 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
       end in
     spine f [lambda_of_term a]
   | tConstruct ind c _ => lambda_of_construct ind c []
-  | tCase ci _ c brs =>
+  | tCase ci p c brs =>
     match lambda_of_term c with
     | Some lc =>
-      lambda_of_case ci brs lc
+      lambda_of_case ci p brs (lambda_of_term (preturn p)) lc
         ((fix go (brs : list (branch term)) : list (option lambda) :=
             match brs with
             | [] => []
             | br :: brs => lambda_of_term (bbody br) :: go brs
             end) brs)
     | None => None
+    end
+  | tSort s => Some (Lsort s)
+  | tInd ind [] => Some (Lind ind)
+  | tProd na A B =>
+    match lambda_of_term A, lambda_of_term B with
+    | Some ld, Some lc => Some (Lprod ld (Llam [na] lc))
+    | _, _ => None
     end
   | _ => None
   end.
@@ -199,7 +230,7 @@ Qed.
 Lemma lot_tCase ci p c brs :
   lot (tCase ci p c brs) =
   match lot c with
-  | Some lc => lambda_of_case Σ ci brs lc (map (fun br => lot (bbody br)) brs)
+  | Some lc => lambda_of_case Σ ci p brs (lot (preturn p)) lc (map (fun br => lot (bbody br)) brs)
   | None => None
   end.
 Proof.
@@ -316,12 +347,18 @@ Inductive lot_spec : term -> lambda -> Prop :=
     #|pars| = ind_npars mib -> #|args| = cstr_arity cdecl -> 0 < #|args| ->
     Forall2 (fun a l => lot a = Some l) args las ->
     lot_spec (mkApps (tConstruct ind c u) (pars ++ args)) (Lmakeblock tag las)
-| ls_case ci p c brs lc mib oib cs bs :
+| ls_case ci p c brs pt lc mib oib cs bs :
     lot c = Some lc ->
     lookup_inductive Σ (ci_ind ci) = Some (mib, oib) ->
     ci_npar ci = ind_npars mib ->
+    lambda_of_pred p (lot (preturn p)) = Some pt ->
     lambda_of_branches (ind_ctors oib) brs (map (fun br => lot (bbody br)) brs) = Some (cs, bs) ->
-    lot_spec (tCase ci p c brs) (Lcase ci lc (mk_lam_branches cs bs)).
+    lot_spec (tCase ci p c brs) (Lcase ci pt lc (mk_lam_branches cs bs))
+| ls_sort s : lot_spec (tSort s) (Lsort s)
+| ls_ind ind : lot_spec (tInd ind []) (Lind ind)
+| ls_prod na A B ld lc :
+    lot A = Some ld -> lot B = Some lc ->
+    lot_spec (tProd na A B) (Lprod ld (Llam [na] lc)).
 
 Lemma lookup_constructor_inductive ind c mib oib cdecl :
   lookup_constructor Σ ind c = Some (mib, oib, cdecl) ->
@@ -376,16 +413,22 @@ Proof.
   case: args => [|a args].
   - case: h Hh => //.
     + by move=> n _ /= [<-]; constructor.
+    + by move=> s _ [<-]; constructor.
+    + move=> na A B _ /=.
+      case EA: (lot A) => [ld|] //; case EB: (lot B) => [lc|] // [<-].
+      exact: ls_prod.
     + move=> na A t1 _ /=; case E: (lot t1) => [lb|] // [<-].
       case: lb E => /=; try by move=> *; apply: ls_lam_one.
       by move=> ids b E; apply: ls_lam_merge.
+    + by move=> ind [|? ?] _ //= [<-]; constructor.
     + by move=> ind c u _; exact: (lot_construct_spec _ _ _ []).
     + move=> ci p c brs _; rw (lot_tCase _ ci p c brs).
       case Ec: (lot c) => [lc|] //; rw /lambda_of_case.
       case Ei: (lookup_inductive _ _) => [[mib oib]|] //.
       case: Nat.eqb_spec => // Hn.
+      case Ep: (lambda_of_pred _ _) => [pt|] //.
       case Eb: (lambda_of_branches _ _ _) => [[cs bs]|] // [<-].
-      exact: (ls_case _ _ _ _ _ mib oib).
+      exact: (ls_case _ _ _ _ _ _ mib oib).
   - case Hc: (isConstruct h).
     + case: h Hh Hc => // ind c u _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.
