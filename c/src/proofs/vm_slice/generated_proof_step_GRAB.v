@@ -6,8 +6,11 @@ From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require Import Types.
 From VMC.Repr Require Import ModelSlice.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
+From VMC.Repr Require Import RulesClosure.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_slice.c]. *)

@@ -176,11 +176,14 @@ End types.
 Global Typeclasses Opaque vmword_type vmword heap_own block_hdr stkptr.
 
 (** The memory of an L3 state besides the registers (which are in
-    [struct vm_state]): bytecode, VM stack, heap. A notation, so that
+    [struct vm_state]): bytecode, VM stack (and its bound: here rather than
+    in the struct, so that a callee's stack is determined by the stack
+    array before the bound is checked), heap. A notation, so that
     Lithium sees the three separate resources. *)
 Abbreviation vm_mem L sg :=
   ((vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
    (vl_stk L ◁ₗ array value_ly (stack_tys L (st_stack sg))) ∗
+   ⌜(length (st_stack sg) ≤ vl_cap L)%nat⌝ ∗
    heap_own L (st_heap sg))%I.
 
 Notation "vmword< L >" := (vmword L) (only printing, format "'vmword<' L '>'") : printing_sugar.

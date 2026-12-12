@@ -4,6 +4,7 @@ From caesium Require Import builtins_specs.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import Loop.
 Set Default Proof Using "Type".
@@ -27,7 +28,6 @@ Section spec.
       (&own (array_ptr (code_ly) (vl_code L) (pc0) (length (vl_prog L)))) ;
       (&own (stkptr (L) (stk)))
     ]) (
-      ⌜(length stk ≤ vl_cap L)%nat⌝ ∗
       ⌜code_wf L⌝
     )
   )%I.
@@ -55,7 +55,6 @@ Section spec.
         (&own (array_ptr (code_ly) (vl_code L) (pc0) (length (vl_prog L)))) ;
         (&own (stkptr (L) (stk)))
       ]) (
-        ⌜(length stk ≤ vl_cap L)%nat⌝ ∗
         ⌜code_wf L⌝
       )
     )%I.
@@ -387,13 +386,13 @@ Section spec.
 
   (* Specifications for function [step_GRAB]. *)
   Definition type_of_step_GRAB  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(∃ σ', handler (vl_prog L) GRAB (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) GRAB (St pc0 stk a e x h)⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
-      → ∃ (L2, pc2, stk2, a2, e2, x2, h1, h2) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * (gmap blk block), (void); (p ◁ₗ (((L2, pc2, stk2, a2, e2, x2)) @ (vm_state))) ∗ (vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)) ∗ ⌜vl_prog L2 = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L2)%nat⌝ ∗ ⌜rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)⌝ ∗ ⌜handler (vl_prog L) GRAB (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ req, 2 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some req ∧ x + 4 ≤ Max_young_wosize ∧                  (x < req → 0 ≤ x ∧                     ∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest)⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
+      → ∃ (req, L2, pc2, e2, x2, b, h1) : Z * vmlay * Z * word * Z * blk * (gmap blk block), (void); ⌜vl_prog L !! Z.to_nat pc0 = Some req⌝ ∗ (p ◁ₗ (((L2, pc2, if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk, if bool_decide (x < req) then WPtr b else a, e2, x2)) @ (vm_state))) ∗ (vm_mem L2 (St pc2 (if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk) (if bool_decide (x < req) then WPtr b else a) e2 x2                  (if bool_decide (x < req) then                     <[b := Block Closure_tag (WCode (pc0 - 2) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h1 else h1))) ∗ ⌜vl_prog L2 = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L2)%nat⌝ ∗ ⌜rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)⌝ ∗ ⌜handler (vl_prog L) GRAB (St pc0 stk a e x h1)                  (St pc2 (if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk) (if bool_decide (x < req) then WPtr b else a) e2 x2                     (if bool_decide (x < req) then                        <[b := Block Closure_tag (WCode (pc0 - 2) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h1 else h1))⌝.
 
   (* Specifications for function [step_CLOSURE]. *)
   Definition type_of_step_CLOSURE  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(∃ σ', handler (vl_prog L) CLOSURE (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) CLOSURE (St pc0 stk a e x h)⌝ ∗ ⌜(3 ≤ stack_free L stk)%nat⌝)
-      → ∃ (L2, pc2, stk2, a2, e2, x2, h1, h2) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * (gmap blk block), (void); (p ◁ₗ (((L2, pc2, stk2, a2, e2, x2)) @ (vm_state))) ∗ (vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)) ∗ ⌜vl_prog L2 = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L2)%nat⌝ ∗ ⌜rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)⌝ ∗ ⌜handler (vl_prog L) CLOSURE (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ nv ofs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some nv ∧                  vl_prog L !! Z.to_nat (pc0 + 1) = Some ofs ∧ 0 ≤ nv ∧ 2 + nv ≤ Max_young_wosize ∧                  0 ≤ pc0 + 1 + ofs ≤ Z.of_nat (length (vl_prog L)) ∧                  (Z.to_nat nv ≤ length (if bool_decide (nv > 0)%Z then a :: stk else stk))%nat⌝ ∗ ⌜(3 ≤ stack_free L stk)%nat⌝)
+      → ∃ (nv, ofs, A, b, h1) : Z * Z * (gmap blk loc) * blk * (gmap blk block), (void); ⌜vl_prog L !! Z.to_nat pc0 = Some nv⌝ ∗ ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some ofs⌝ ∗ (p ◁ₗ (((vmlay_set_addr L A, pc0 + 2, drop (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk), WPtr b, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk)) (WPtr b) e x                  (<[b := Block Closure_tag (WCode (pc0 + 1 + ofs) :: WInt 2 :: take (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk))]> h1))) ∗ ⌜vl_prog (vmlay_set_addr L A) = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap (vmlay_set_addr L A))%nat⌝ ∗ ⌜rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)⌝ ∗ ⌜handler (vl_prog L) CLOSURE (St pc0 stk a e x h1) (St (pc0 + 2) (drop (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk)) (WPtr b) e x                  (<[b := Block Closure_tag (WCode (pc0 + 1 + ofs) :: WInt 2 :: take (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk))]> h1))⌝.
 
   (* Specifications for function [step_SWITCH]. *)
   Definition type_of_step_SWITCH  :=

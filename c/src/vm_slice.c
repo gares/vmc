@@ -589,14 +589,24 @@ void step_GRAB(struct vm_state *s) {
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{(∃ σ', handler (vl_prog L) CLOSURE (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) CLOSURE (St pc0 stk a e x h)}", "{(3 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
+               "{∃ nv ofs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some nv ∧\
+                  vl_prog L !! Z.to_nat (pc0 + 1) = Some ofs ∧ 0 ≤ nv ∧ 2 + nv ≤ Max_young_wosize ∧\
+                  0 ≤ pc0 + 1 + ofs ≤ Z.of_nat (length (vl_prog L)) ∧\
+                  (Z.to_nat nv ≤ length (if bool_decide (nv > 0)%Z then a :: stk else stk))%nat}",
+               "{(3 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("nv : Z", "ofs : Z", "A : {gmap blk loc}", "b : blk", "h1 : {gmap blk block}")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some nv}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some ofs}",
+              "own p : {(vmlay_set_addr L A, pc0 + 2, drop (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk), WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk)) (WPtr b) e x\
+                  (<[b := Block Closure_tag (WCode (pc0 + 1 + ofs) :: WInt 2 :: take (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk))]> h1))]",
+              "{vl_prog (vmlay_set_addr L A) = vl_prog L}", "{(vl_cap L ≤ vl_cap (vmlay_set_addr L A))%nat}",
               "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
-              "{handler (vl_prog L) CLOSURE (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+              "{handler (vl_prog L) CLOSURE (St pc0 stk a e x h1) (St (pc0 + 2) (drop (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk)) (WPtr b) e x\
+                  (<[b := Block Closure_tag (WCode (pc0 + 1 + ofs) :: WInt 2 :: take (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk))]> h1))}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.", "all: try by vm_compares; vm_ret_stack.",
+              "all: try by vm_loc_eq.", "all: try by vm_closure_exit.", "all: try by vm_gc_closure2.",
+              "all: try by vm_closure_handler2.", "all: try by vm_blk_entry.",
+              "all: try by vm_closure_side.")]]
 void step_CLOSURE(struct vm_state *s) {
         /* ORIG: int nvars = *pc++; */
         int nvars = *pc;
@@ -609,8 +619,22 @@ void step_CLOSURE(struct vm_state *s) {
         /* ORIG: Rocq_alloc_small(accu, 2 + nvars, Closure_tag); */
         accu = rocq_alloc_small(s, 2 + nvars, Closure_tag);
         Field(accu, 1) = Val_int(2);
-        Code_val(accu) = pc + *pc;
+        /* ORIG: Code_val(accu) = pc + *pc; */
+        Field(accu, 0) = (value)(pc + *pc);
         pc++;
+        [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat", "nv : Z",
+                     "ofs : Z", "S : {list word}")]]
+        [[rc::inv_vars("nvars : nv @ int<i32>", "i : {Z.of_nat k} @ int<i32>",
+                       "s : p @ &own<{(vmlay_set_addr L A, pc0 + 2, S, WPtr b, e, x)} @ vm_state>")]]
+        [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) S (WPtr b) e x h2)]",
+                          "{S = if bool_decide (nv > 0)%Z then a :: stk else stk}",
+                          "{vl_prog L !! Z.to_nat pc0 = Some nv}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some ofs}",
+                          "{collect (a :: e :: S) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{(k ≤ Z.to_nat nv)%nat}", "{(Z.to_nat nv ≤ length S)%nat}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
+                          "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
+                              (blk_tys (vmlay_set_addr L A) [WCode (pc0 + 1 + ofs) @ vmword (vmlay_set_addr L A);\
+                                 WInt 2 @ vmword (vmlay_set_addr L A)] (take k S) (Z.to_nat nv - k))]")]]
         for (i = 0; i < nvars; i++) {
           print_lint(sp[i]);
           Field(accu, i + 2) = sp[i];

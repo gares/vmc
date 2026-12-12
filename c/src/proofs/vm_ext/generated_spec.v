@@ -4,6 +4,7 @@ From caesium Require Import builtins_specs.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import ModelExt.
 Set Default Proof Using "Type".
 
@@ -26,7 +27,6 @@ Section spec.
       (&own (array_ptr (code_ly) (vl_code L) (pc0) (length (vl_prog L)))) ;
       (&own (stkptr (L) (stk)))
     ]) (
-      ⌜(length stk ≤ vl_cap L)%nat⌝ ∗
       ⌜code_wf L⌝
     )
   )%I.
@@ -54,7 +54,6 @@ Section spec.
         (&own (array_ptr (code_ly) (vl_code L) (pc0) (length (vl_prog L)))) ;
         (&own (stkptr (L) (stk)))
       ]) (
-        ⌜(length stk ≤ vl_cap L)%nat⌝ ∗
         ⌜code_wf L⌝
       )
     )%I.

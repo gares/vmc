@@ -7,6 +7,7 @@
 #include "vm_runtime.h"
 //@rc::import ModelSlice from VMC.Repr
 //@rc::import RulesSlice from VMC.Repr (for proofs only)
+//@rc::import RulesClosure from VMC.Repr (for proofs only)
 
 /* rocq_interp.c:91-99 (_ROCQ_DEBUG_ undefined) */
 #define print_instr(s)
@@ -16,7 +17,7 @@
 /* The machine registers of rocq_interprete (rocq_interp.c:293-303). */
 struct [[rc::refined_by("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                         "x : Z")]]
-       [[rc::constraints("{(length stk ≤ vl_cap L)%nat}", "{code_wf L}")]]
+       [[rc::constraints("{code_wf L}")]]
 vm_state {
   [[rc::field("a @ vmword<L>")]]
   value accu;
