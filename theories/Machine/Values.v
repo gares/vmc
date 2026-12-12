@@ -1,0 +1,131 @@
+(** * Abstract values of the Rocq bytecode VM (layer L2)
+
+    The values the interpreter [rocq_interprete] (rocq/kernel/byterun/
+    rocq_interp.c) manipulates are OCaml heap words. This file abstracts them
+    while keeping the shape of the memory layout, so that the representation
+    relation of layer L3 is a direct, field-by-field correspondence:
+
+    - an immediate integer [Val_long n] is [Vint n]; Rocq uses them for
+      constant constructors (rocq_interp.c:1056-1060, SWITCH on [Long_val]);
+    - a structured block of tag [t] and fields [f0 .. fk] is [Vblock t fs];
+      Rocq uses them for non-constant constructors (MAKEBLOCK*,
+      rocq_interp.c:971-1042) and for atoms (see below);
+    - a block of tag [Closure_tag] (247) is [Vclos cp info env]: field 0 is the
+      code pointer [cp], field 1 the closure info [info] (always [Val_int(2)]:
+      the environment starts at offset 2), fields 2.. are [env]
+      (vmbytegen.ml:30-35, vmvalues.ml:208-210);
+    - an OCaml value that the VM only stores and moves, and never inspects
+      (e.g. the [id_key] carried by an [ATOM_ID_TAG] atom) is [Vforeign k];
+      [k] names it in a table kept by the OCaml side.
+
+    Accumulators are not a separate constructor: as in C, they are closures
+    whose code pointer is the static [accumulate] code (rocq_fix_code.c:55-56)
+    and whose fields are [atom; arg1; ...; argn]
+    (vmvalues.ml:229-237: [At_[accumulate | envofs=2 | accu | arg1 ... argn]]).
+
+    Room left for later milestones (not defined here):
+    - M2: mutually recursive closures ([CLOSUREREC], vmbytegen.ml:46-57) are
+      pointers into the middle of one closure block, after an [Infix_tag]
+      header. They will need a constructor carrying the whole block and the
+      offset of the function (e.g. [Vfix blk i]); [Vclos] covers only the
+      case of a pointer to the start of a block.
+    - M2: the atoms with tags 3-7 ([ATOM_PROJ_TAG] .. [ATOM_COFIXEVALUATED_TAG],
+      rocq_values.h:24-28) are [Vblock]s whose fields are VM values; the
+      switch atom carries a [vswitch] record that will need its own encoding.
+    - M4/M5: primitive values (unboxed [uint63] on 64-bit, boxed [float64]
+      with [Double_tag]) will be new constructors of [value]. *)
+
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+From Stdlib Require Import ZArith List.
+Import ListNotations.
+
+Open Scope Z_scope.
+
+(** ** Code pointers *)
+
+(** A code pointer is either a position in the code being executed (a word
+    index, see Machine.v) or the static one-word code [accumulate], which
+    holds the single instruction [ACCUMULATE] (rocq_fix_code.c:55-65). The
+    latter lives outside every compiled code segment, hence its own
+    constructor. *)
+Inductive codeptr : Type :=
+| Cpos (p : Z)
+| Caccumulate.
+
+(** ** Values *)
+
+(** Lets Rocq derive a nested induction principle for [value]
+    (its fields are lists of values). *)
+Scheme All for list.
+
+Inductive value : Type :=
+| Vint (n : Z)
+| Vblock (tag : Z) (fields : list value)
+| Vclos (cp : codeptr) (info : Z) (env : list value)
+| Vforeign (k : nat).
+
+(** ** Tags (rocq_values.h, OCaml's mlvalues.h) *)
+
+Definition closure_tag : Z := 247.
+
+(** Largest tag of an OCaml non-constant constructor
+    ([Obj.last_non_constant_constructor_tag], 245 with the OCaml of the opam
+    switch). The compiler never emits larger [MAKEBLOCK] tags: it nests the
+    remaining constructors under this tag (vmbytegen.ml:466-479). Larger tags
+    have a meaning for the OCaml runtime (e.g. [Forward_tag], [Closure_tag]),
+    so a [Vblock] with such a tag would not be an ordinary block. *)
+Definition max_block_tag : Z := 245.
+
+(** Atom tags (rocq_values.h:21-28). The comment in vmvalues.ml:230-235 gives
+    stale numbers; the code (vmvalues.ml:37-43) uses these. *)
+Definition atom_id_tag : Z := 0.
+Definition atom_inductive_tag : Z := 1.
+Definition atom_type_tag : Z := 2.
+Definition atom_proj_tag : Z := 3.
+Definition atom_fix_tag : Z := 4.
+Definition atom_switch_tag : Z := 5.
+Definition atom_cofix_tag : Z := 6.
+Definition atom_cofixevaluated_tag : Z := 7.
+
+(** The closure info word written by every closure allocation in the slice
+    ([Field(accu, 1) = Val_int(2)], e.g. rocq_interp.c:753, 835): the
+    environment starts at field 2. *)
+Definition closure_info : Z := 2.
+
+(** ** Atoms and accumulators *)
+
+(** The inert atoms of [vmvalues.ml:262-265] ([Aid], [Aind], [Asort]) are
+    OCaml variants, i.e. blocks of tag 0, 1, 2 with one field holding the
+    OCaml payload, which the VM never inspects. *)
+Definition atom_id (k : nat) : value := Vblock atom_id_tag [Vforeign k].
+Definition atom_ind (k : nat) : value := Vblock atom_inductive_tag [Vforeign k].
+Definition atom_sort (k : nat) : value := Vblock atom_type_tag [Vforeign k].
+
+(** An accumulator: atom [a] applied to [args]. *)
+Definition accu_of (a : value) (args : list value) : value :=
+  Vclos Caccumulate closure_info (a :: args).
+
+Definition is_accumulator (v : value) : bool :=
+  match v with
+  | Vclos Caccumulate _ (_ :: _) => true
+  | _ => false
+  end.
+
+(** ** Stack items *)
+
+(** The VM stack is an array of words. Besides values it holds return
+    addresses: [StoreRA(p)] is the code pointer [p] with its lowest bit set,
+    so that the GC skips it (rocq_interp.c:257-262). A return frame, as
+    pushed by PUSH_RETADDR (rocq_interp.c:511-519) or by APPLY1..APPLY4, is
+    three words: return address, saved [env], saved [extra_args] as an
+    immediate integer. We keep the word granularity because compiled code
+    indexes through frames: e.g. the branches of a non-tail [match] are
+    compiled at stack depth [sz + 3] (vmbytegen.ml:722). *)
+Inductive stack_item : Type :=
+| SVal (v : value)
+| SRetAddr (cp : codeptr).
+
+Definition stack : Type := list stack_item.
+
+Definition frame (ra : codeptr) (env : value) (extra : nat) : stack :=
+  [SRetAddr ra; SVal env; SVal (Vint (Z.of_nat extra))].
