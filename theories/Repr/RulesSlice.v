@@ -168,54 +168,6 @@ Ltac vm_gc :=
   first [ apply: rtc_refl
         | apply: rtc_once; split; [simpl; assumption|reflexivity] ].
 
-(** ** The VM stack after a push, before a call
-
-    A function called after [*--sp = accu] (CLOSURE) needs the stack in
-    [stkptr L ws] form, with [ws] an evar of the callee's specification.
-    [vm_stack_shape] reads [ws] off the type of the stack array when it is
-    [stack_tys L ws0] with one pushed word inserted. *)
-Definition vm_stack_shape `{!typeG Σ} (ty : type) (T : option (list word) → iProp Σ) : iProp Σ :=
-  ∃ o, T o.
-Arguments vm_stack_shape : simpl never.
-Global Typeclasses Opaque vm_stack_shape.
-
-Lemma vm_stack_shape_tac `{!typeG Σ} Δ M ty o (T : option (list word) → iProp Σ) :
-  LiEntailsShelved Δ M (T o) → LiEntails Δ M (li_tactic (vm_stack_shape ty) T).
-Proof.
-  rw /LiEntails /LiEntailsShelved /li_tactic /vm_stack_shape => HT.
-  rw environments.envs_entails_unseal in HT *. rw HT. apply li_modal_mono. iIntros "?". by iExists o.
-Qed.
-
-Global Hint Extern 10 (LiEntails _ _ (li_tactic (vm_stack_shape ?ty0) _)) =>
-  let ty := eval cbn [snd fst] in ty0 in
-  lazymatch ty with
-  | array _ (<[?j := (?w @ vmword _)%I]> (stack_tys ?L ?ws0)) =>
-      first [ assert_succeeds (assert ((j < stack_free L ws0)%nat) by (unfold stack_free in *; lia));
-              eapply (vm_stack_shape_tac _ _ _ (Some (w :: ws0)))
-            | eapply (vm_stack_shape_tac _ _ _ None) ]
-  | _ => eapply (vm_stack_shape_tac _ _ _ None)
-  end; shelve : li_entails.
-
-Section stack_shape.
-  Context `{!typeG Σ}.
-
-  Lemma subsume_array_ptr_stkptr_shape A M l β ly base idx len (L2 : A → vmlay) ws2 T :
-    find_in_context (FindLoc base) (λ '(β', ty), base ◁ₗ{β'} ty -∗
-      li_tactic (vm_stack_shape ty) (λ o,
-        ∃ x, ⌜ly = value_ly⌝ ∗ ⌜base = vl_stk (L2 x)⌝ ∗
-          ⌜match o with Some ws => ws2 x = ws | None => True end⌝ ∗
-          ⌜idx = stack_free (L2 x) (ws2 x)⌝ ∗ ⌜len = vl_cap (L2 x)⌝ ∗ T x))
-    ⊢ subsume (l ◁ₗ{β} array_ptr ly base idx len) M (λ x, l ◁ₗ{β} stkptr (L2 x) (ws2 x)) T.
-  Proof.
-    iIntros "(%p & Hb & HT) Hl". destruct p as [β' ty]. iDestruct ("HT" with "Hb") as "HT".
-    rw /li_tactic /vm_stack_shape. iDestruct "HT" as (o x) "(-> & -> & _ & -> & -> & HT)".
-    iModIntro. iExists x. iFrame.
-  Qed.
-  Definition subsume_array_ptr_stkptr_shape_inst := [instance subsume_array_ptr_stkptr_shape].
-  Global Existing Instance subsume_array_ptr_stkptr_shape_inst | 0.
-
-End stack_shape.
-
 Section code_le.
   Context `{!typeG Σ}.
 
@@ -253,44 +205,3 @@ Ltac vm_gc_closure :=
 Ltac vm_closure_handler :=
   vm_compares; apply: handler_closure'; first [eassumption | lia].
 
-(** ** Calling a function after a push (CLOSURE)
-
-    The callee's stack [ws] is an evar when the stack pointer is checked;
-    the check of its index is postponed to the end, by which time [ws] has
-    been found from the type of the stack array. *)
-Section push_call.
-  Context `{!typeG Σ}.
-
-  Lemma simplify_goal_stkptr_late l β L ws M T :
-    (∃ idx, l ◁ₗ{β} array_ptr value_ly (vl_stk L) idx (vl_cap L) ∗ (T ∗ ⌜idx = stack_free L ws⌝))
-    ⊢ simplify_goal M (l ◁ₗ{β} stkptr L ws) T.
-  Proof. iIntros "(%idx & Hl & HT & ->)". rw /simplify_goal. iFrame. by iModIntro. Qed.
-  Definition simplify_goal_stkptr_late_inst := [instance simplify_goal_stkptr_late with 30%N].
-  Global Existing Instance simplify_goal_stkptr_late_inst.
-
-  (** A pushed word, on its way to a callee. *)
-  Lemma stack_tys_push_eq L w ws0 j :
-    (length ws0 < vl_cap L)%nat → j = (stack_free L ws0 - 1)%nat →
-    <[j := (w @ vmword L)%I]> (stack_tys L ws0) = stack_tys L (w :: ws0).
-  Proof.
-    move=> Hlt ->. rw /stack_tys /stack_free fmap_cons /=.
-    set n := (vl_cap L - S (length ws0))%nat.
-    have -> : (vl_cap L - length ws0 = S n)%nat by rw /n; lia.
-    rw replicate_S_end -app_assoc /=.
-    match goal with |- <[?i := _]> _ = _ =>
-      have -> : i = (length (replicate n (uninit value_ly)) + 0)%nat by rw length_replicate /n; lia end.
-    by rw insert_app_r.
-  Qed.
-
-  Lemma subsume_array_stack_push A M l j w L ws0 `{!CanSolve (j = stack_free L ws0 - 1 ∧ length ws0 < vl_cap L)%nat}
-      (L2 : A → vmlay) (ws2 : A → list word) T :
-    (∃ x, ⌜L2 x = L⌝ ∗ ⌜ws2 x = w :: ws0⌝ ∗ T x)
-    ⊢ subsume (l ◁ₗ array value_ly (<[j := (w @ vmword L)%I]> (stack_tys L ws0))) M
-        (λ x, l ◁ₗ array value_ly (stack_tys (L2 x) (ws2 x))) T.
-  Proof.
-    unfold CanSolve in *. iIntros "(%x & %HL & %Hws & HT) Hl !>". iExists x. iFrame "HT".
-    rw HL Hws -(stack_tys_push_eq _ _ _ j) //; lia.
-  Qed.
-  Definition subsume_array_stack_push_inst := [instance subsume_array_stack_push].
-  Global Existing Instance subsume_array_stack_push_inst | 0.
-End push_call.
