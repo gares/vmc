@@ -12,6 +12,10 @@
    started on a state representing sg ends in a state representing sg2 with
    [handler prog OP sg sg2]. */
 #include "vm_state.h"
+#include "vm_ext.h"
+#include "rocq_instruct.h"
+
+//@rc::import Loop from VMC.Repr
 
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
@@ -679,4 +683,71 @@ value step_STOP(struct vm_state *s) {
         rocq_sp = sp;
         /* ORIG: CAMLreturn(accu); */
         return accu;
+}
+
+/* The default case of the dispatch loop: caml_failwith with a string
+   literal, which RefinedC's front end does not support; the C compiler sees
+   the upstream call. It raises an OCaml exception; the case is unreachable
+   under the hypothesis of the loop, hence the precondition. */
+#if defined(__cerb__)
+[[rc::requires("{False}")]]
+[[rc::ensures("{False}")]]
+void rocq_bad_opcode(void);
+#else
+#include <caml/fail.h>
+static inline void rocq_bad_opcode(void) {
+  caml_failwith("Rocq VM: Fatal error: bad opcode");
+}
+#endif
+
+/* The dispatch loop of rocq_interprete (rocq_interp.c:329-345, 2038-2046,
+   switch dispatch): fetch the opcode at pc, run its handler. The handlers
+   outside loop_ops (theories/Repr/Loop.v) are not dispatched: their
+   opcodes go to the default case, unreachable by vm_safe.
+
+   Specification: if the loop returns, the state reached from the initial
+   one by the L3 steps and collections (Model.vm_step) is final and the
+   result is its accumulator. Loop invariant: the struct and the memory
+   represent a state sg reached from the initial one, under a layout with the
+   same bytecode and at least the initial stack capacity. */
+[[rc::parameters("L0 : vmlay", "pc0 : Z", "stk0 : {list word}", "a0 : word", "e0 : word",
+                 "x0 : Z", "h0 : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L0, pc0, stk0, a0, e0, x0)} @ vm_state>")]]
+[[rc::requires("[vm_mem L0 (St pc0 stk0 a0 e0 x0 h0)]", "global rocq_sp : uninit<void*>",
+               "{vm_safe (vl_prog L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0)}")]]
+[[rc::exists("L : vmlay", "pc1 : Z", "stk : {list word}", "a : word", "e : word", "x : Z",
+             "h : {gmap blk block}", "lsp : loc")]]
+[[rc::returns("a @ vmword<L>")]]
+[[rc::ensures("own p : {(L, pc1 + 1, stk, a, e, x)} @ vm_state", "[vm_mem L (St pc1 stk a e x h)]",
+              "global rocq_sp : &own<place<lsp>>", "{vl_prog L = vl_prog L0}",
+              "{rtc (vm_step (vl_prog L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)}",
+              "{final (vl_prog L0) (St pc1 stk a e x h) a}")]]
+[[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+value rocq_interprete_slice(struct vm_state *s) {
+  opcode_t curr_instr;
+  [[rc::exists("L : vmlay", "pc1 : Z", "stk : {list word}", "a : word", "e : word", "x : Z",
+               "h : {gmap blk block}")]]
+  [[rc::inv_vars("s : p @ &own<{(L, pc1, stk, a, e, x)} @ vm_state>",
+                 "curr_instr : uninit<{it_layout i32}>")]]
+  [[rc::constraints("[vm_mem L (St pc1 stk a e x h)]", "global rocq_sp : uninit<void*>",
+                    "{vl_prog L = vl_prog L0}", "{(vl_cap L0 ≤ vl_cap L)%nat}",
+                    "{rtc (vm_step (vl_prog L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)}")]]
+  while (1) {
+    /* ORIG: curr_instr = *pc++; */
+    curr_instr = *pc;
+    pc++;
+    switch (curr_instr) {
+      case ACC0: step_ACC0(s); break;
+      case PUSH: step_PUSH(s); break;
+      case APPLY:
+        step_APPLY(s);
+        /* (the check_stack block that the handler jumps to) */
+        rocq_check_stack(s);
+        break;
+      case STOP: return step_STOP(s);
+      default:
+        /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
+        rocq_bad_opcode();
+    }
+  }
 }

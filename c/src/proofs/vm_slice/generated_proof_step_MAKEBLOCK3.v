@@ -5,6 +5,8 @@ From caesium Require Import builtins_specs.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 Set Default Proof Using "Type".
 
