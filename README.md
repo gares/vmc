@@ -12,7 +12,8 @@ history is versioned with the code:
 | `telemetry/otel.jsonl` | OpenTelemetry, via a local collector in Docker | One event per API request (including subagents) with model, tokens, cost estimate and duration, plus prompts, responses and cumulative metrics. |
 
 Both are configured in [.claude/settings.json](.claude/settings.json), which is
-committed, so they apply to anyone who opens the project in Claude Code.
+committed, so they apply to anyone who opens the project in Claude Code. The VS
+Code extension needs one extra, per-machine setting for telemetry (step 3 below).
 
 ### Setup on a new machine
 
@@ -26,9 +27,28 @@ Prerequisites: Claude Code, `jq`, and Docker.
    It runs the `otel/opentelemetry-collector-contrib` image as a container named
    `vmc-otel`, listening on `localhost:4317` (gRPC) and `localhost:4318` (HTTP),
    with the config in [otel/collector.yaml](otel/collector.yaml).
-3. Start Claude Code in the repository and accept the prompt to trust the
+3. **VS Code extension only:** the extension does not apply the `env` block of
+   [.claude/settings.json](.claude/settings.json), so telemetry has to be
+   enabled in the VS Code user settings. (The hooks work without this step, and
+   `claude` run in a terminal needs no extra setup.) Run **Preferences: Open
+   User Settings (JSON)** from the Command Palette and add:
+   ```json
+   "claudeCode.environmentVariables": [
+     { "name": "CLAUDE_CODE_ENABLE_TELEMETRY", "value": "1" },
+     { "name": "OTEL_METRICS_EXPORTER", "value": "otlp" },
+     { "name": "OTEL_LOGS_EXPORTER", "value": "otlp" },
+     { "name": "OTEL_EXPORTER_OTLP_PROTOCOL", "value": "grpc" },
+     { "name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": "http://localhost:4317" },
+     { "name": "OTEL_LOG_USER_PROMPTS", "value": "1" }
+   ],
+   ```
+   This setting can only be set per machine, not per workspace, so it applies to
+   every project opened in VS Code: their telemetry also ends up in this
+   repository's `telemetry/otel.jsonl` while the collector is running.
+4. Start Claude Code in the repository and accept the prompt to trust the
    folder: project hooks and environment variables apply only to trusted folders.
-   Settings are read at startup, so restart any session that was already open.
+   Settings are read at startup, so restart any session that was already open
+   (in VS Code, open a new conversation or run **Developer: Reload Window**).
 
 Check that it works: after one prompt, `logs/claude-usage.jsonl` has new lines
 immediately, and `telemetry/otel.jsonl` within a few seconds (events are
