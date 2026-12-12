@@ -1,0 +1,465 @@
+(** * L1: translation from PCUIC terms to the lambda IR (M1 slice)
+
+    [lambda_of_term Σ t] follows [Genlambda.Make.lambda_of_constr]
+    (rocq/kernel/genlambda.ml) on the M1 slice: [tRel], [tLambda], [tApp],
+    [tConstruct] and [tCase]. It returns [None] outside the slice.
+
+    Known gaps and deviations (M1):
+    - [Genlambda.optimize] (the [simplify] and [remove_let] passes run by the
+      VM compiler before code generation) is not ported: the IR produced here
+      is the unoptimised one. Porting it, or proving it correct separately,
+      is left to a later milestone (PLAN.md, workstream B).
+    - Parameters of constructors are dropped without being translated, as in
+      genlambda; they may therefore lie outside the slice. The same holds for
+      the binder types of [tLambda] and the contexts of branches.
+    - The return type of a match is not translated (see Syntax.v).
+    - Branches whose context contains let-ins are rejected (genlambda
+      eta-expands them with [lam_lift]); [Llet] is outside the slice.
+    - An over-applied constructor (more arguments than parameters plus
+      arity) is rejected; genlambda builds an over-full block. Such a term is
+      ill-typed.
+    - Universe instances are ignored, as in genlambda. *)
+
+From Stdlib Require Import List PeanoNat.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import BasicAst Kernames.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils.
+From VMC.Lambda Require Import Syntax.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** ** Constructor tags ([mind_reloc_tbl], kernel/indtypes.ml)
+
+    Constant constructors are numbered from 0, non-constant ones from 1, in
+    declaration order and separately. [ars] lists the arities (numbers of
+    non-parameter arguments, without let-ins) of the constructors. *)
+
+Fixpoint count_const (ars : list nat) : nat :=
+  match ars with
+  | [] => 0
+  | a :: ars => (if a =? 0 then 1 else 0) + count_const ars
+  end.
+
+Fixpoint count_block (ars : list nat) : nat :=
+  match ars with
+  | [] => 0
+  | a :: ars => (if a =? 0 then 0 else 1) + count_block ars
+  end.
+
+Definition ctor_tag (ars : list nat) (c : nat) : nat :=
+  if nth c ars 0 =? 0 then count_const (firstn c ars)
+  else S (count_block (firstn c ars)).
+
+Definition cstr_arities (oib : one_inductive_body) : list nat :=
+  map cstr_arity (ind_ctors oib).
+
+(** ** Helpers *)
+
+Fixpoint opt_list {A} (l : list (option A)) : option (list A) :=
+  match l with
+  | [] => Some []
+  | Some x :: l => match opt_list l with Some l => Some (x :: l) | None => None end
+  | None :: _ => None
+  end.
+
+Definition is_assumption_context (Γ : context) : bool :=
+  forallb (fun d => match decl_body d with None => true | Some _ => false end) Γ.
+
+Section Translate.
+Context (Σ : global_env).
+
+(** [Genlambda.makeblock]: [nparams] parameters are still expected, [args]
+    are the (translated) non-parameter arguments. *)
+Definition makeblock (ind : inductive) (tag nparams arity : nat)
+    (args : list lambda) : option lambda :=
+  if (0 <? nparams) || (#|args| <? arity) then
+    Some (mkLapp (expand_constructor ind tag nparams arity) args)
+  else if #|args| =? arity then
+    Some (match arity with 0 => Lint ind tag | S _ => Lmakeblock ind tag args end)
+  else None.
+
+(** The [Construct] case of [Genlambda.lambda_of_app]: [largs] are the
+    translations of all the arguments, parameters included; the parameters
+    are dropped. *)
+Definition lambda_of_construct (ind : inductive) (c : nat)
+    (largs : list (option lambda)) : option lambda :=
+  match lookup_constructor Σ ind c with
+  | Some (mib, oib, cdecl) =>
+    let npars := ind_npars mib in
+    let tag := ctor_tag (cstr_arities oib) c in
+    if npars <? #|largs| then
+      match opt_list (skipn npars largs) with
+      | Some args => makeblock ind tag 0 (cstr_arity cdecl) args
+      | None => None
+      end
+    else makeblock ind tag (npars - #|largs|) (cstr_arity cdecl) []
+  | None => None
+  end.
+
+(** The branches of [Lcase] (the loop in the [Case] case of
+    [lambda_of_constr]): [lbs] are the translations of the bodies of
+    [brs]. *)
+Fixpoint lambda_of_branches (ctors : list constructor_body)
+    (brs : list (branch term)) (lbs : list (option lambda))
+    : option (list lambda * list (list aname * lambda)) :=
+  match ctors, brs, lbs with
+  | [], [], [] => Some ([], [])
+  | cdecl :: ctors, br :: brs, Some lb :: lbs =>
+    if is_assumption_context (bcontext br) && (#|bcontext br| =? cstr_arity cdecl) then
+      match lambda_of_branches ctors brs lbs with
+      | Some (cs, bs) =>
+        if cstr_arity cdecl =? 0 then Some (lb :: cs, bs)
+        else Some (cs, (List.rev (map decl_name (bcontext br)), lb) :: bs)
+      | None => None
+      end
+    else None
+  | _, _, _ => None
+  end.
+
+(** The [Case] case of [lambda_of_constr], given the translations [lc] of
+    the scrutinee and [lbs] of the branch bodies. *)
+Definition lambda_of_case (ci : case_info) (brs : list (branch term))
+    (lc : lambda) (lbs : list (option lambda)) : option lambda :=
+  match lookup_inductive Σ (ci_ind ci) with
+  | Some (mib, oib) =>
+    if ci_npar ci =? ind_npars mib then
+      match lambda_of_branches (ind_ctors oib) brs lbs with
+      | Some (cs, bs) => Some (Lcase ci lc (mk_lam_branches cs bs))
+      | None => None
+      end
+    else None
+  | None => None
+  end.
+
+(** [lambda_of_constr]. An application is traversed down its spine
+    ([lambda_of_app]): a constructor head drops the parameters, any other
+    head [f] gives [Lapp (lambda_of_term f) args]. Since [f] is not an
+    application, [Lapp] is what genlambda's [mkLapp] builds here. *)
+Fixpoint lambda_of_term (t : term) : option lambda :=
+  match t with
+  | tRel n => Some (Lrel n)
+  | tLambda na _ b =>
+    match lambda_of_term b with
+    | Some lb => Some (mkLlam [na] lb)
+    | None => None
+    end
+  | tApp f a =>
+    let fix spine (f : term) (largs : list (option lambda)) : option lambda :=
+      match f with
+      | tApp g b => spine g (lambda_of_term b :: largs)
+      | tConstruct ind c _ => lambda_of_construct ind c largs
+      | _ =>
+        match lambda_of_term f, opt_list largs with
+        | Some lf, Some las => Some (Lapp lf las)
+        | _, _ => None
+        end
+      end in
+    spine f [lambda_of_term a]
+  | tConstruct ind c _ => lambda_of_construct ind c []
+  | tCase ci _ c brs =>
+    match lambda_of_term c with
+    | Some lc =>
+      lambda_of_case ci brs lc
+        ((fix go (brs : list (branch term)) : list (option lambda) :=
+            match brs with
+            | [] => []
+            | br :: brs => lambda_of_term (bbody br) :: go brs
+            end) brs)
+    | None => None
+    end
+  | _ => None
+  end.
+
+End Translate.
+
+(** ** Unfolding lemmas *)
+
+Section Unfold.
+Context (Σ : global_env).
+Local Abbreviation lot := (lambda_of_term Σ).
+
+(** The spine traversal of [lambda_of_term], as a top-level function. *)
+Fixpoint lambda_of_spine (f : term) (largs : list (option lambda)) : option lambda :=
+  match f with
+  | tApp g b => lambda_of_spine g (lot b :: largs)
+  | tConstruct ind c _ => lambda_of_construct Σ ind c largs
+  | _ =>
+    match lot f, opt_list largs with
+    | Some lf, Some las => Some (Lapp lf las)
+    | _, _ => None
+    end
+  end.
+
+Lemma lot_tApp f a : lot (tApp f a) = lambda_of_spine f [lot a].
+Proof.
+  rw /=; move: [lot a]; elim: f => //= g IHg b _ l; exact: IHg.
+Qed.
+
+Lemma lot_tCase ci p c brs :
+  lot (tCase ci p c brs) =
+  match lot c with
+  | Some lc => lambda_of_case Σ ci brs lc (map (fun br => lot (bbody br)) brs)
+  | None => None
+  end.
+Proof.
+  by rw /=; case: (lot c).
+Qed.
+
+Lemma lambda_of_spine_mkApps h args largs :
+  lambda_of_spine (mkApps h args) largs = lambda_of_spine h (map lot args ++ largs).
+Proof. by elim: args h largs => //= a args IH h largs; rw IH. Qed.
+
+(** Every term is an application spine whose head is not an application. *)
+Lemma app_view t : exists h args, t = mkApps h args /\ ~~ isApp h.
+Proof.
+  elim: t; try by move=> *; eexists _, []; split.
+  move=> f [h [args [-> Hh]]] a _; exists h, (args ++ [a]); split => //.
+  by rw mkApps_app.
+Qed.
+
+Lemma lot_mkApps_spine h args :
+  args <> [] -> lot (mkApps h args) = lambda_of_spine h (map lot args).
+Proof.
+  case/(@exists_last _) => args' [a ->].
+  by rw mkApps_app (lot_tApp (mkApps h args')) lambda_of_spine_mkApps map_app.
+Qed.
+
+Lemma lot_mkApps_construct ind c u args :
+  lot (mkApps (tConstruct ind c u) args) = lambda_of_construct Σ ind c (map lot args).
+Proof.
+  case: args => [|a args] //.
+  by rw lot_mkApps_spine.
+Qed.
+
+Definition isConstruct (t : term) : bool :=
+  match t with tConstruct _ _ _ => true | _ => false end.
+
+Lemma lot_mkApps_other h args :
+  ~~ isApp h -> ~~ isConstruct h -> args <> [] ->
+  lot (mkApps h args) =
+  match lot h, opt_list (map lot args) with
+  | Some lf, Some las => Some (Lapp lf las)
+  | _, _ => None
+  end.
+Proof. by move=> Ha Hc /lot_mkApps_spine ->; case: h Ha Hc. Qed.
+
+End Unfold.
+
+(** ** Inversion: the shapes of a successful translation *)
+
+Definition isLlam (l : lambda) : bool :=
+  match l with Llam _ _ => true | _ => false end.
+
+Lemma opt_list_map_Forall2 {A B} (f : A -> option B) l l' :
+  opt_list (map f l) = Some l' -> Forall2 (fun a b => f a = Some b) l l'.
+Proof.
+  elim: l l' => [|a l IH] l' /=; first by case=> <-.
+  case E: (f a) => [b|] //; case E': (opt_list _) => [l''|] // [<-].
+  constructor => //; exact: IH.
+Qed.
+
+Lemma Forall2_opt_list_map {A B} (f : A -> option B) l l' :
+  Forall2 (fun a b => f a = Some b) l l' -> opt_list (map f l) = Some l'.
+Proof. by elim=> //= a b l1 l2 -> _ ->. Qed.
+
+Lemma expand_constructor_eq ind tag k a :
+  0 < k + a ->
+  expand_constructor ind tag k a = Llam (repeat anonR (k + a)) (expand_body ind tag a).
+Proof.
+  rw /expand_constructor; case: (k + a) => [|n] H; first lia.
+  by rw /=; case: a.
+Qed.
+
+Section Spec.
+Context (Σ : global_env).
+Local Abbreviation lot := (lambda_of_term Σ).
+
+(** [ctor_info Σ ind c mib oib cdecl tag]: constructor [c] of [ind] is
+    declared by [mib], [oib], [cdecl] and has tag [tag]. *)
+Definition ctor_info ind c mib oib cdecl tag : Prop :=
+  lookup_constructor Σ ind c = Some (mib, oib, cdecl) /\
+  tag = ctor_tag (cstr_arities oib) c.
+
+Inductive lot_spec : term -> lambda -> Prop :=
+| ls_rel n : lot_spec (tRel n) (Lrel n)
+| ls_lam_merge na A t1 ids b :
+    lot t1 = Some (Llam ids b) ->
+    lot_spec (tLambda na A t1) (Llam (na :: ids) b)
+| ls_lam_one na A t1 b :
+    lot t1 = Some b -> ~~ isLlam b ->
+    lot_spec (tLambda na A t1) (Llam [na] b)
+| ls_app h args lf las :
+    ~~ isApp h -> ~~ isConstruct h -> args <> [] ->
+    lot h = Some lf -> Forall2 (fun a l => lot a = Some l) args las ->
+    lot_spec (mkApps h args) (Lapp lf las)
+| ls_ctor_params ind c u pars mib oib cdecl tag :
+    (** missing parameters or arguments, no argument given: eta-expanded *)
+    ctor_info ind c mib oib cdecl tag ->
+    #|pars| <= ind_npars mib -> 0 < ind_npars mib - #|pars| + cstr_arity cdecl ->
+    lot_spec (mkApps (tConstruct ind c u) pars)
+      (Llam (repeat anonR (ind_npars mib - #|pars| + cstr_arity cdecl))
+         (expand_body ind tag (cstr_arity cdecl)))
+| ls_ctor_partial ind c u pars args mib oib cdecl tag las :
+    (** all parameters, some but not all arguments *)
+    ctor_info ind c mib oib cdecl tag ->
+    #|pars| = ind_npars mib -> 0 < #|args| < cstr_arity cdecl ->
+    Forall2 (fun a l => lot a = Some l) args las ->
+    lot_spec (mkApps (tConstruct ind c u) (pars ++ args))
+      (Lapp (Llam (repeat anonR (cstr_arity cdecl)) (expand_body ind tag (cstr_arity cdecl))) las)
+| ls_ctor_const ind c u pars mib oib cdecl tag :
+    ctor_info ind c mib oib cdecl tag ->
+    #|pars| = ind_npars mib -> cstr_arity cdecl = 0 ->
+    lot_spec (mkApps (tConstruct ind c u) pars) (Lint ind tag)
+| ls_ctor_block ind c u pars args mib oib cdecl tag las :
+    ctor_info ind c mib oib cdecl tag ->
+    #|pars| = ind_npars mib -> #|args| = cstr_arity cdecl -> 0 < #|args| ->
+    Forall2 (fun a l => lot a = Some l) args las ->
+    lot_spec (mkApps (tConstruct ind c u) (pars ++ args)) (Lmakeblock ind tag las)
+| ls_case ci p c brs lc mib oib cs bs :
+    lot c = Some lc ->
+    lookup_inductive Σ (ci_ind ci) = Some (mib, oib) ->
+    ci_npar ci = ind_npars mib ->
+    lambda_of_branches (ind_ctors oib) brs (map (fun br => lot (bbody br)) brs) = Some (cs, bs) ->
+    lot_spec (tCase ci p c brs) (Lcase ci lc (mk_lam_branches cs bs)).
+
+Lemma lookup_constructor_inductive ind c mib oib cdecl :
+  lookup_constructor Σ ind c = Some (mib, oib, cdecl) ->
+  lookup_inductive Σ ind = Some (mib, oib) /\ nth_error (ind_ctors oib) c = Some cdecl.
+Proof.
+  rw /lookup_constructor /lookup_constructor_gen /lookup_inductive.
+  case: (lookup_inductive_gen _ ind) => [[mib' oib']|] //.
+  case E: nth_error => [cd|] // [? ? ?]; subst; by rw E.
+Qed.
+
+Lemma lot_construct_spec ind c u args l :
+  lambda_of_construct Σ ind c (map lot args) = Some l ->
+  lot_spec (mkApps (tConstruct ind c u) args) l.
+Proof.
+  rw /lambda_of_construct.
+  case E: (lookup_constructor Σ ind c) => [[[mib oib] cdecl]|] //.
+  have Hi : ctor_info ind c mib oib cdecl (ctor_tag (cstr_arities oib) c) by [].
+  rw length_map; case: Nat.ltb_spec => Hlt.
+  - rw -map_skipn; case Eo: (opt_list _) => [las|] // .
+    have Hl := opt_list_map_Forall2 _ _ _ Eo.
+    have Hlen : #|las| = #|args| - ind_npars mib.
+      by rw -(Forall2_length Hl) length_skipn.
+    rw -(firstn_skipn (ind_npars mib) args).
+    have Hp : #|firstn (ind_npars mib) args| = ind_npars mib.
+      by rw length_firstn; lia.
+    rw /makeblock /=; case: Nat.ltb_spec => Ha.
+    + case=> <-.
+      have -> : mkLapp (expand_constructor ind (ctor_tag (cstr_arities oib) c) 0 (cstr_arity cdecl)) las
+              = Lapp (Llam (repeat anonR (cstr_arity cdecl))
+                        (expand_body ind (ctor_tag (cstr_arities oib) c) (cstr_arity cdecl))) las.
+        rw expand_constructor_eq /=; first lia.
+        by case: las Hlen {Hl Ha Eo} => [|? ?] /=; first lia.
+      apply: (ls_ctor_partial _ _ _ _ _ mib oib cdecl) => //; rw length_skipn; lia.
+    + case: Nat.eqb_spec => // Ha' [<-].
+      move: Ha'; case Ea: (cstr_arity cdecl) => [|n] Ha'.
+      * lia.
+      * apply: (ls_ctor_block _ _ _ _ _ mib oib cdecl) => //; rw ?Ea length_skipn; lia.
+  - rw /makeblock /=.
+    case: (Nat.ltb_spec 0 (ind_npars mib - #|args|)) => Hk /=.
+    + case=> <-; rw expand_constructor_eq; first lia.
+      apply: (ls_ctor_params _ _ _ _ mib oib cdecl) => //; lia.
+    + case: (Nat.ltb_spec 0 (cstr_arity cdecl)) => Ha /=.
+      * case=> <-; rw expand_constructor_eq; first lia.
+        apply: (ls_ctor_params _ _ _ _ mib oib cdecl) => //; lia.
+      * have Ha0 : cstr_arity cdecl = 0 by lia.
+        rw Ha0 => -[<-]; apply: (ls_ctor_const _ _ _ _ mib oib cdecl) => //; lia.
+Qed.
+
+Lemma lot_specP t l : lot t = Some l -> lot_spec t l.
+Proof.
+  case: (app_view t) => h [args [-> Hh]].
+  case: args => [|a args].
+  - case: h Hh => //.
+    + by move=> n _ /= [<-]; constructor.
+    + move=> na A t1 _ /=; case E: (lot t1) => [lb|] // [<-].
+      case: lb E => /=; try by move=> *; apply: ls_lam_one.
+      by move=> ids b E; apply: ls_lam_merge.
+    + by move=> ind c u _; exact: (lot_construct_spec _ _ _ []).
+    + move=> ci p c brs _; rw (lot_tCase _ ci p c brs).
+      case Ec: (lot c) => [lc|] //; rw /lambda_of_case.
+      case Ei: (lookup_inductive _ _) => [[mib oib]|] //.
+      case: Nat.eqb_spec => // Hn.
+      case Eb: (lambda_of_branches _ _ _) => [[cs bs]|] // [<-].
+      exact: (ls_case _ _ _ _ _ mib oib).
+  - case Hc: (isConstruct h).
+    + case: h Hh Hc => // ind c u _ _; rw lot_mkApps_construct.
+      exact: lot_construct_spec.
+    + rw lot_mkApps_other //; first by rw Hc.
+      case Eh: (lot h) => [lf|] //; case Eo: (opt_list _) => [las|] // [<-].
+      apply: ls_app => //; first by rw Hc.
+      exact: opt_list_map_Forall2.
+Qed.
+
+End Spec.
+
+(** ** Branch selection: the branch [Lcase] picks by tag is the translation
+    of the branch PCUIC picks by constructor index *)
+
+Lemma ctor_tag_cons_S a ars c :
+  ctor_tag (a :: ars) (S c) =
+  if nth c ars 0 =? 0 then (if a =? 0 then 1 else 0) + ctor_tag ars c
+  else (if a =? 0 then 0 else 1) + ctor_tag ars c.
+Proof. by rw /ctor_tag /=; case: (nth c ars 0 =? 0); case: (a =? 0). Qed.
+
+Lemma ctor_tag_block ars c :
+  nth c ars 0 <> 0 -> ctor_tag ars c = S (ctor_tag ars c - 1).
+Proof. by rw /ctor_tag; case: Nat.eqb_spec => //= _ _; lia. Qed.
+
+Lemma nth_map_arity ctors c cdecl :
+  nth_error ctors c = Some cdecl -> nth c (map cstr_arity ctors) 0 = cstr_arity cdecl.
+Proof. by move=> H; apply: nth_error_nth; rw nth_error_map H. Qed.
+
+Lemma branches_const ctors brs lbs cs bs c cdecl :
+  lambda_of_branches ctors brs lbs = Some (cs, bs) ->
+  nth_error ctors c = Some cdecl -> cstr_arity cdecl = 0 ->
+  exists br lb, nth_error brs c = Some br /\ nth_error lbs c = Some (Some lb) /\
+    nth_error cs (ctor_tag (map cstr_arity ctors) c) = Some lb /\ bcontext br = [].
+Proof.
+  elim: ctors brs lbs cs bs c => [|cd ctors IH] [|br brs] [|[lb|] lbs] cs bs c //=.
+  1: by move=> _; rw nth_error_nil.
+  case: ifP => // /andP [Hass /Nat.eqb_spec Hlen].
+  case E: (lambda_of_branches ctors brs lbs) => [[cs' bs']|] //.
+  case: c => [|c] /=.
+  - move=> + [Hc] Ha; rw -Hc in Ha; rw Ha /= => -[<- _].
+    exists br, lb; do 3 split => //.
+    by apply/length_zero_iff_nil; rw Hlen.
+  - move=> Hif Hn Ha.
+    have [br' [lb' [H1 [H2 [H3 H4]]]]] := IH _ _ _ _ _ E Hn Ha.
+    exists br', lb'; do 3 split => //.
+    rw ctor_tag_cons_S (nth_map_arity _ _ _ Hn) Ha /=.
+    by case: (cstr_arity cd =? 0) Hif => -[<- _].
+Qed.
+
+Lemma branches_block ctors brs lbs cs bs c cdecl :
+  lambda_of_branches ctors brs lbs = Some (cs, bs) ->
+  nth_error ctors c = Some cdecl -> cstr_arity cdecl <> 0 ->
+  exists br lb, nth_error brs c = Some br /\ nth_error lbs c = Some (Some lb) /\
+    nth_error bs (ctor_tag (map cstr_arity ctors) c - 1) =
+      Some (List.rev (map decl_name (bcontext br)), lb) /\
+    is_assumption_context (bcontext br) /\ #|bcontext br| = cstr_arity cdecl.
+Proof.
+  elim: ctors brs lbs cs bs c => [|cd ctors IH] [|br brs] [|[lb|] lbs] cs bs c //=.
+  1: by move=> _; rw nth_error_nil.
+  case: ifP => // /andP [Hass /Nat.eqb_spec Hlen].
+  case E: (lambda_of_branches ctors brs lbs) => [[cs' bs']|] //.
+  case: c => [|c] /=.
+  - move=> + [Hc] Ha; rw -Hc in Ha.
+    have /Nat.eqb_spec/negbTE -> := Ha.
+    move=> -[_ <-]; exists br, lb; rw /ctor_tag /= -Hc.
+    have /Nat.eqb_spec/negbTE -> := Ha.
+    by rw /= Hlen.
+  - move=> Hif Hn Ha.
+    have [br' [lb' [H1 [H2 [H3 H4]]]]] := IH _ _ _ _ _ E Hn Ha.
+    exists br', lb'; do 2 split => //; split => //.
+    have Hnth := nth_map_arity _ _ _ Hn.
+    have /Nat.eqb_spec/negbTE Ha' := Ha.
+    rw ctor_tag_cons_S Hnth Ha'.
+    have := ctor_tag_block (map cstr_arity ctors) c ltac:(by rw Hnth).
+    move: (ctor_tag _ c) H3 => [|k] H3 // _.
+    case: (cstr_arity cd =? 0) Hif => -[_ <-]; first exact: H3.
+    by move: H3; rw /= Nat.sub_0_r.
+Qed.
