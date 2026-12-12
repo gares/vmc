@@ -272,7 +272,7 @@ void step_MAKEBLOCK4(struct vm_state *s) {
 }
 
 
-/* ---- Handlers with trusted specifications ([[rc::trust_me]]) ---- */
+/* ---- Handlers with loops and allocation ---- */
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
