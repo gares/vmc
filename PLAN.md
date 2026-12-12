@@ -101,7 +101,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] Commit this plan as `PLAN.md` at the repository root, linked from `README.setup.md` (first step)
 - [x] `CLAUDE.md` with the project conventions: the working conventions below and the C rewrite rule (rewrite rejected constructs, keep the original in an `ORIG:` comment, record the change in `c/DISCREPANCIES.md`)
 - [x] dune project: `dune-project` with `(using rocq 0.11)`, `theories/` depending on MetaRocq
-- [ ] `c/` RefinedC project (`rc-project.toml`), `c/DISCREPANCIES.md` skeleton
+- [x] `c/` RefinedC project (`rc-project.toml` at the repository root, C sources in `c/src/`), `c/DISCREPANCIES.md` skeleton
 - [ ] Opcode generator from `kernel/genOpcodeFiles.ml`
 - [ ] Build/check script, documented in `README.setup.md`
 

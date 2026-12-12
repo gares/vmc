@@ -1,0 +1,6 @@
+# Editor / MCP load paths. RefinedC appends -Q lines for checked C files.
+-arg -w -arg -notation-incompatible-prefix
+-arg -w -arg -redundant-canonical-projection
+-arg -w -arg -level-tolerance
+-arg -w -arg -postfix-notation-not-level-1
+-Q _build/default/theories VMC

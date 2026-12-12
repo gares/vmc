@@ -1,0 +1,11 @@
+# RefinedC project: the repository root (RefinedC requires it to be the dune root).
+# C sources under verification live in c/src/; generated proofs go next to them.
+
+coq_root = "vmc"
+
+[cpp]
+include = []
+use_rc_include = true
+
+[coq]
+extra_theories = ["VMC"]
