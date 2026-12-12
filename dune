@@ -1,2 +1,9 @@
 ; Only our own directories: rocq/, refinedc/, metarocq/ are upstream references.
-(dirs theories c)
+(dirs theories c tools)
+
+; `dune build` builds theories/ and c/; the differential test in
+; tools/difftest/ is built only on request (scripts/difftest.sh).
+(rule
+ (alias default)
+ (deps (alias_rec theories/default) (alias_rec c/default))
+ (action (progn)))

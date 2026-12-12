@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds and checks the whole development:
 #   1. generated opcode files are up to date with rocq/kernel/genOpcodeFiles.ml
-#   2. dune build of theories/ (every command stopped after 60 s)
-#   3. refinedc check of every C file in c/src/
-#   4. no Admitted / admit in theories/ (reported, does not fail until M3)
+#   2. rewrite check: ORIG comments vs upstream and c/DISCREPANCIES.md
+#   3. dune build of theories/ (every command stopped after 60 s)
+#   4. refinedc check of every C file in c/src/
+#   5. no Admitted / admit in theories/ (reported, does not fail until M3)
 # Usage: scripts/check.sh
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,6 +21,9 @@ diff -q "$tmp/Opcodes.v" theories/Machine/Opcodes.v
 diff -q "$tmp/rocq_instruct.h" c/src/rocq_instruct.h
 diff -q "$tmp/rocq_arity.h" c/src/rocq_arity.h
 echo "ok (regenerate with scripts/gen-opcodes.sh if this fails)"
+
+step "Rewrite check (c/src ORIG comments, c/DISCREPANCIES.md)"
+scripts/check-rewrites.sh
 
 step "dune build"
 opam exec -- dune build --root "$repo"

@@ -16,7 +16,7 @@ dependency pinned to an exact commit.
 ### Setup on a new machine
 
 Prerequisites: `opam` ≥ 2.1, `git`, `curl`, a C compiler (`gcc` or `clang`,
-also used by RefinedC's front end), `ps2pdf` (Ghostscript) for the thesis, and GNU `gawk` for `scripts/rocq-timing.sh`.
+also used by RefinedC's front end), `ps2pdf` (Ghostscript) for the thesis, GNU `gawk` for `scripts/rocq-timing.sh`, and `python3` (≥ 3.8, standard library only) for `scripts/check-rewrites.sh`.
 About 10 GB of disk; the full build takes on the order of an hour or more
 (MetaRocq dominates).
 
@@ -87,11 +87,49 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/check.sh` | Everything: opcode files up to date, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/check.sh` | Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/check-rewrites.sh` | Rewrite check ([tools/check_rewrites.py](tools/check_rewrites.py)): every `/* ORIG: … */` comment in `c/src/` matches upstream (`rocq/kernel/byterun`, OCaml's headers in `_opam/lib/ocaml/caml`) up to whitespace and comments, inside the upstream handler of its `step_<OP>`, and is covered by a `c/DISCREPANCIES.md` row whose quoted original contains it and whose `file:line(s)` holds it (±5 lines, `--window N`; drift is printed as `WARNING`); every quoted original of a row occurs upstream at its recorded lines. Exits 1 on any `ERROR`. In a git worktree it reads `rocq/` and `_opam/` from the main checkout |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
 | `refinedc check c/src/FILE.c` | Verify one C file |
 | `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 30 s for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
+| `scripts/difftest.sh` | Differential test of the compiler model against Rocq's bytecode compiler (below) |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
+
+### Differential test of the compiler model (`tools/difftest/`)
+
+`scripts/difftest.sh [-v] [corpus.v ...]` compares the Rocq compiler model
+(`theories/Compile/`) with Rocq's own bytecode compiler on the corpus files
+(default `tools/difftest/corpus/*.v`); it needs nothing beyond the switch.
+It is not part of `dune build` (the root [dune](dune) file restricts the
+default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
+
+| Path | What it is |
+|---|---|
+| `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program` to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
+| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the driver `vmcdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables) and `VMCDiffSummary.` (fails if any test is `DIFF`) |
+| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the M1 fragment) |
+
+For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
+runs) and reads the code words before relocation (`Vmemitcodes.to_patch` is
+abstract: the plugin reads it through a mirror of its private record type,
+Rocq 9.3.0 `vmemitcodes.ml:86-249`, with a layout check). The model side
+translates the lambda term that Rocq compiled (`Vmlambda.lambda_of_constr`,
+after `Genlambda.optimize`) to the model's IR (0-based indices; the
+relocation table of a match is taken from genlambda's case annotation, since
+the model has no definition of it) and runs the extracted compiler. Both
+word streams are disassembled with the opcode names and arities of
+`c/src/rocq_instruct.h` and `c/src/rocq_arity.h`; labels become instruction
+indices, relocation slots their contents, and the code reachable only from
+a `MAKESWITCHBLOCK` return-type label is removed (the model compiles a
+placeholder there). Verdicts: `EXACT` (same words, same relocations), `OK`
+(same listing after the normalisations it lists), `EXPECTED` (a documented
+model deviation: genlambda's pre-built constant blocks `Lval`, which the
+model builds with `MAKEBLOCK`; or a match return type mentioning outer
+variables, which the real compiler may add to the closure environment),
+`SKIP` (genlambda produced a node outside the model's IR, e.g. `Llet` for a
+β-redex, `Lconst`), `DIFF` (unexplained). `-v` prints the raw and normalised
+listings of both sides. In a git worktree the script uses the main
+checkout's `_opam/`.
 
 ### Source trees and papers
 

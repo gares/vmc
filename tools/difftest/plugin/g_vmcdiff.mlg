@@ -1,0 +1,15 @@
+(* Commands of the differential test (tools/difftest/README in
+   README.setup.md): compare the compiler model with Rocq's bytecode
+   compiler on a term. *)
+
+DECLARE PLUGIN "vmc.difftest-plugin"
+
+{
+open Stdarg
+}
+
+VERNAC COMMAND EXTEND VMCDiff CLASSIFIED AS QUERY
+| [ "VMCDiff" string(name) constr(c) ] -> { Vmcdiff.run name 0 c }
+| [ "VMCDiffOpen" natural(n) string(name) constr(c) ] -> { Vmcdiff.run name n c }
+| [ "VMCDiffSummary" ] -> { Vmcdiff.summary () }
+END
