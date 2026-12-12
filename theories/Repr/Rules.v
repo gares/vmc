@@ -4,6 +4,28 @@ From VMC.Repr Require Import Model Types.
 Set Default Proof Using "Type".
 Local Open Scope Z_scope.
 
+(** Lithium tactic: the heap block [h !! b], read off a hypothesis
+    [h !! b = Some blk] or [h !! b = None] of the context. *)
+Definition vm_find_block {Σ} (h : gmap blk block) (b : blk) (T : option block → iProp Σ) : iProp Σ :=
+  T (h !! b).
+Arguments vm_find_block : simpl never.
+Global Typeclasses Opaque vm_find_block.
+
+Lemma vm_find_block_tac {Σ} Δ M h b ob (T : option block → iProp Σ) :
+  h !! b = ob → LiEntailsShelved Δ M (T ob) → LiEntails Δ M (li_tactic (vm_find_block h b) T).
+Proof. rw /LiEntails /LiEntailsShelved /li_tactic /vm_find_block => -> //. Qed.
+
+Ltac vm_find_block_solve :=
+  lazymatch goal with
+  | |- delete ?b ?h !! ?b = _ => exact: lookup_delete_eq
+  | |- delete ?b' ?h !! ?b = _ =>
+      rw lookup_delete_ne; [vm_find_block_solve|done]
+  | |- ?h !! ?b = _ =>
+      match goal with H : h !! b = _ |- _ => exact H end
+  end.
+Global Hint Extern 10 (LiEntails _ _ (li_tactic (vm_find_block _ _) _)) =>
+  eapply vm_find_block_tac; [vm_find_block_solve|shelve] : li_entails.
+
 Section rules.
   Context `{!typeG Σ}.
 
@@ -113,23 +135,72 @@ Section rules.
     by iApply (alloc_alive_loc_mono with "Ha").
   Qed.
 
+  (** The heap of a layout, found by the layout. *)
+  Definition FindHeap (L : vmlay) := {| fic_A := gmap blk block; fic_Prop h := heap_own L h; |}.
+  Lemma find_in_context_heap L T :
+    find_in_context (FindHeap L) T :- pattern: h, heap_own L h; return T h.
+  Proof. iDestruct 1 as (h) "[Hh HT]". iExists h. iFrame. Qed.
+  Definition find_in_context_heap_inst := [instance find_in_context_heap with FICSyntactic].
+  Global Existing Instance find_in_context_heap_inst | 1.
+
   (** [(value* )v] for a [v] that points to a block. The int-to-pointer cast
-      needs the allocation to be alive: the block header, which only the
-      allocating handler owns outside of [heap_own], provides that. *)
+      needs the allocation to be alive. A block of the heap is taken out of
+      [heap_own] (its header gives liveness; [subsume_heap_own_delete] puts
+      it back); a block that is not in the heap (a fresh one, or one taken
+      out already) must have its header in the context. *)
   Lemma type_cast_vmword_ptr v L b T :
     (⌜b ∈ dom (vl_addr L)⌝ -∗
-      ((∃ n t, block_hdr (addr_of L b) n t) ∗ True) ∧
-      T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b))))
+     find_in_context (FindHeap L) (λ h,
+       li_tactic (vm_find_block h b) (λ ob,
+         match ob with
+         | Some blk =>
+             heap_own L (delete b h) -∗
+             block_hdr (addr_of L b) (length blk.(blk_fields)) blk.(blk_tag) -∗
+             (addr_of L b) ◁ₗ array value_ly (blk.(blk_fields) `at_type` vmword L) -∗
+             T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b)))
+         | None =>
+             heap_own L h -∗
+             ((∃ n t, block_hdr (addr_of L b) n t) ∗ True) ∧
+             T (val_of_loc (addr_of L b)) ((addr_of L b) @ frac_ptr Own (place (addr_of L b)))
+         end)))
     ⊢ typed_un_op v (v ◁ᵥ (WPtr b) @ vmword L) (CastOp PtrOp) (IntOp i64) T.
   Proof.
     iIntros "HT Hv". unfold vmword; simpl_type. iDestruct "Hv" as (Hb) "Hv".
-    iApply (type_cast_intptr_ptr with "[HT] Hv"). iSplit.
-    - iDestruct ("HT" with "[//]") as "[[[%n [%t Hh]] _] _]".
-      iSplitL; [by iApply block_hdr_alive|done].
-    - iDestruct ("HT" with "[//]") as "[_ $]".
+    iDestruct ("HT" with "[//]") as (h) "[Hh HT]". iRevert "HT".
+    rw /li_tactic /vm_find_block. case Hlk: (h !! b) => [blk|]; iIntros "HT".
+    - unfold heap_own, block_own.
+      iDestruct (big_sepM_delete with "Hh") as "[[_ [Hhdr Harr]] Hh]"; first done.
+      iApply (type_cast_intptr_ptr with "[-Hv] Hv"). iSplit.
+      + iSplitL; [by iApply block_hdr_alive|done].
+      + iApply ("HT" with "Hh Hhdr Harr").
+    - iDestruct ("HT" with "Hh") as "HT".
+      iApply (type_cast_intptr_ptr with "[HT] Hv"). iSplit.
+      + iDestruct "HT" as "[[[%n [%t Hh]] _] _]".
+        iSplitL; [by iApply block_hdr_alive|done].
+      + iDestruct "HT" as "[_ $]".
   Qed.
   Definition type_cast_vmword_ptr_inst := [instance type_cast_vmword_ptr].
   Global Existing Instance type_cast_vmword_ptr_inst.
+
+  (** Putting a block taken out by [type_cast_vmword_ptr] back into the heap. *)
+  Lemma subsume_heap_own_delete A M L1 h1 b (L2 : A → vmlay) h2 T :
+    li_tactic (vm_find_block h1 b) (λ ob,
+      match ob with
+      | Some blk =>
+          ⌜b ∈ dom (vl_addr L1)⌝ ∗
+          block_hdr (addr_of L1 b) (length blk.(blk_fields)) blk.(blk_tag) ∗
+          (addr_of L1 b) ◁ₗ array value_ly (blk.(blk_fields) `at_type` vmword L1) ∗
+          subsume (heap_own L1 h1) M (λ x, heap_own (L2 x) (h2 x)) T
+      | None => False
+      end)
+    ⊢ subsume (heap_own L1 (delete b h1)) M (λ x : A, heap_own (L2 x) (h2 x)) T.
+  Proof.
+    rw /li_tactic /vm_find_block. case Hlk: (h1 !! b) => [blk|]; [|by iIntros "[]"].
+    iIntros "(% & Hhdr & Harr & Hsub) Hh". iApply "Hsub".
+    unfold heap_own, block_own. iApply (big_sepM_delete _ h1 b blk); first done. by iFrame.
+  Qed.
+  Definition subsume_heap_own_delete_inst := [instance subsume_heap_own_delete].
+  Global Existing Instance subsume_heap_own_delete_inst | 3.
 
   (** Block headers: found by location, matched by equality. *)
   Definition FindBlockHdr (l : loc) := {| fic_A := iProp Σ; fic_Prop P := P; |}.
@@ -253,3 +324,12 @@ Ltac vm_lookup_eq :=
   end.
 
 Ltac vm_solve := first [vm_stack_solve | vm_lookup_eq].
+
+(** Solves [l !! j = Some a] from a hypothesis [l !! i = Some a] with [i = j]
+    up to arithmetic. *)
+Ltac vm_lookup :=
+  match goal with
+  | H : ?l !! ?i = Some ?a |- ?l !! ?j = Some ?a =>
+      first [exact H | let E := fresh "E" in
+                       assert (E : j = i) by (unfold stack_free in *; lia); rw E; exact H]
+  end.

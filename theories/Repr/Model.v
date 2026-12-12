@@ -182,6 +182,164 @@ Definition step (prog : list Z) (σ σ' : state) : Prop :=
 Definition final (prog : list Z) (σ : state) (r : word) : Prop :=
   operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number STOP)) ∧ r = σ.(st_accu).
 
+(** ** Further handlers, needed by the compiler (appended to the slice).
+
+    A separate inductive, so that [handler] and the proofs about it stay as
+    they are; [handler_all] and [step_all] cover both. *)
+Inductive handler_x (prog : list Z) : opcode → state → state → Prop :=
+(* *--sp = accu; accu = sp[n] *)
+| hx_pushacc_n op n pc stk accu env x h w :
+    (op, n) ∈ [(PUSHACC1, 1%nat); (PUSHACC2, 2%nat); (PUSHACC3, 3%nat); (PUSHACC4, 4%nat);
+               (PUSHACC5, 5%nat); (PUSHACC6, 6%nat); (PUSHACC7, 7%nat)] →
+    (accu :: stk) !! n = Some w →
+    handler_x prog op (St pc stk accu env x h) (St pc (accu :: stk) w env x h)
+| hx_pushacc pc stk accu env x h n w :
+    operand prog pc = Some n → 0 ≤ n → (accu :: stk) !! Z.to_nat n = Some w →
+    handler_x prog PUSHACC (St pc stk accu env x h) (St (pc + 1) (accu :: stk) w env x h)
+(* PUSHACCMANY first size: the size-1 words from sp[first+1-size] and accu are
+   pushed, then accu = sp[first]; defined only when no slot is read before
+   it is written (see PLAN.md, findings). *)
+| hx_pushaccmany pc stk accu env x h first size w :
+    operand prog pc = Some first → operand prog (pc + 1) = Some size →
+    1 ≤ size ≤ first + 1 → (Z.to_nat first ≤ length stk)%nat →
+    let stk' := take (Z.to_nat size - 1) (drop (Z.to_nat (first + 1 - size)) stk) ++ accu :: stk in
+    stk' !! Z.to_nat first = Some w →
+    handler_x prog PUSHACCMANY (St pc stk accu env x h) (St (pc + 2) stk' w env x h)
+(* sp += n *)
+| hx_pop pc stk accu env x h n :
+    operand prog pc = Some n → 0 ≤ n → (Z.to_nat n ≤ length stk)%nat →
+    handler_x prog POP (St pc stk accu env x h) (St (pc + 1) (drop (Z.to_nat n) stk) accu env x h)
+(* accu = Field(env, 2 + n) *)
+| hx_envacc_n op n pc stk accu env x h be bl w :
+    (op, n) ∈ [(ENVACC0, 0%nat); (ENVACC1, 1%nat); (ENVACC2, 2%nat); (ENVACC3, 3%nat)] →
+    env = WPtr be → h !! be = Some bl → bl.(blk_fields) !! (2 + n)%nat = Some w →
+    handler_x prog op (St pc stk accu env x h) (St pc stk w env x h)
+| hx_envacc pc stk accu env x h n be bl w :
+    operand prog pc = Some n → 0 ≤ n →
+    env = WPtr be → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (2 + n) = Some w →
+    handler_x prog ENVACC (St pc stk accu env x h) (St (pc + 1) stk w env x h)
+| hx_pushenvacc_n op n pc stk accu env x h be bl w :
+    (op, n) ∈ [(PUSHENVACC0, 0%nat); (PUSHENVACC1, 1%nat); (PUSHENVACC2, 2%nat); (PUSHENVACC3, 3%nat)] →
+    env = WPtr be → h !! be = Some bl → bl.(blk_fields) !! (2 + n)%nat = Some w →
+    handler_x prog op (St pc stk accu env x h) (St pc (accu :: stk) w env x h)
+| hx_pushenvacc pc stk accu env x h n be bl w :
+    operand prog pc = Some n → 0 ≤ n →
+    env = WPtr be → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (2 + n) = Some w →
+    handler_x prog PUSHENVACC (St pc stk accu env x h) (St (pc + 1) (accu :: stk) w env x h)
+(* PUSH_RETADDR ofs: push the frame (pc + ofs, env, extra_args) *)
+| hx_push_retaddr pc stk accu env x h ofs :
+    operand prog pc = Some ofs →
+    handler_x prog PUSH_RETADDR (St pc stk accu env x h)
+      (St (pc + 1) (WRet (pc + ofs) :: env :: WInt x :: stk) accu env 0 h)
+(* APPTERM nargs slotsize: keep the nargs arguments, drop the rest of the frame *)
+| hx_appterm pc stk accu env x h nargs slot c :
+    operand prog pc = Some nargs → operand prog (pc + 1) = Some slot →
+    0 ≤ nargs ≤ slot → (Z.to_nat slot ≤ length stk)%nat →
+    closure_code (St pc stk accu env x h) accu = Some c →
+    handler_x prog APPTERM (St pc stk accu env x h)
+      (St c (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) accu accu (x + nargs - 1) h)
+| hx_appterm_k op k pc stk accu env x h slot c :
+    (op, k) ∈ [(APPTERM1, 1%nat); (APPTERM2, 2%nat); (APPTERM3, 3%nat)] →
+    operand prog pc = Some slot → (k ≤ Z.to_nat slot ≤ length stk)%nat →
+    closure_code (St pc stk accu env x h) accu = Some c →
+    handler_x prog op (St pc stk accu env x h)
+      (St c (take k stk ++ drop (Z.to_nat slot) stk) accu accu (x + Z.of_nat k - 1) h)
+(* RESTART: push the arguments saved by GRAB, restore its environment *)
+| hx_restart pc stk accu env x h be tag f0 f1 e args :
+    env = WPtr be → h !! be = Some (Block tag (f0 :: f1 :: e :: args)) →
+    handler_x prog RESTART (St pc stk accu env x h)
+      (St pc (args ++ stk) accu e (x + Z.of_nat (length args)) h)
+(* PUSHFIELDS n: push the first n fields of accu *)
+| hx_pushfields pc stk accu env x h n b bl :
+    operand prog pc = Some n → 0 ≤ n →
+    accu = WPtr b → h !! b = Some bl → (Z.to_nat n ≤ length bl.(blk_fields))%nat →
+    handler_x prog PUSHFIELDS (St pc stk accu env x h)
+      (St (pc + 1) (take (Z.to_nat n) bl.(blk_fields) ++ stk) accu env x h)
+(* accu = Field(accu, n) *)
+| hx_getfield_n op n pc stk accu env x h b bl w :
+    (op, n) ∈ [(GETFIELD0, 0%nat); (GETFIELD1, 1%nat)] →
+    accu = WPtr b → h !! b = Some bl → bl.(blk_fields) !! n = Some w →
+    handler_x prog op (St pc stk accu env x h) (St pc stk w env x h)
+| hx_getfield pc stk accu env x h n b bl w :
+    operand prog pc = Some n → 0 ≤ n →
+    accu = WPtr b → h !! b = Some bl → bl.(blk_fields) !! Z.to_nat n = Some w →
+    handler_x prog GETFIELD (St pc stk accu env x h) (St (pc + 1) stk w env x h)
+(* integer constants *)
+| hx_const_n op n pc stk accu env x h :
+    (op, n) ∈ [(CONST0, 0); (CONST1, 1); (CONST2, 2); (CONST3, 3)] →
+    handler_x prog op (St pc stk accu env x h) (St pc stk (WInt n) env x h)
+| hx_pushconst_n op n pc stk accu env x h :
+    (op, n) ∈ [(PUSHCONST0, 0); (PUSHCONST1, 1); (PUSHCONST2, 2); (PUSHCONST3, 3)] →
+    handler_x prog op (St pc stk accu env x h) (St pc (accu :: stk) (WInt n) env x h)
+| hx_constint pc stk accu env x h n :
+    operand prog pc = Some n →
+    handler_x prog CONSTINT (St pc stk accu env x h) (St (pc + 1) stk (WInt n) env x h)
+| hx_pushconstint pc stk accu env x h n :
+    operand prog pc = Some n →
+    handler_x prog PUSHCONSTINT (St pc stk accu env x h) (St (pc + 1) (accu :: stk) (WInt n) env x h).
+
+Definition handler_all (prog : list Z) (op : opcode) (σ σ' : state) : Prop :=
+  handler prog op σ σ' ∨ handler_x prog op σ σ'.
+
+Definition step_all (prog : list Z) (σ σ' : state) : Prop :=
+  ∃ op, operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) ∧
+        handler_all prog op (St (σ.(st_pc) + 1) σ.(st_stack) σ.(st_accu) σ.(st_env)
+                                σ.(st_extra) σ.(st_heap)) σ'.
+
+(** ** Garbage collection
+
+    An allocation, and the signal check of [check_stack], may run the
+    collector: the heap is then restricted to a set of blocks [R] that
+    contains the blocks of the roots and is closed under the fields. Words
+    are logical, so no renaming is involved (moving is in the address map of
+    [Repr/Types.v]). [Repr/GC.v] uses the same restriction. *)
+Definition roots_in (R : gset blk) (ws : list word) : Prop :=
+  ∀ b, WPtr b ∈ ws → b ∈ R.
+
+Definition heap_closed (h : gmap blk block) (R : gset blk) : Prop :=
+  ∀ b bl b', b ∈ R → h !! b = Some bl → WPtr b' ∈ bl.(blk_fields) → b' ∈ R.
+
+(** [h'] is what is left of [h] after a collection with roots [ws]. *)
+Definition collect (ws : list word) (h h' : gmap blk block) : Prop :=
+  ∃ R, roots_in R ws ∧ heap_closed h R ∧ h' = filter (λ kv, kv.1 ∈ R) h.
+
+Definition st_roots (σ : state) : list word := σ.(st_accu) :: σ.(st_env) :: σ.(st_stack).
+
+Definition with_heap (σ : state) (h : gmap blk block) : state :=
+  St σ.(st_pc) σ.(st_stack) σ.(st_accu) σ.(st_env) σ.(st_extra) h.
+
+(** A collection in state [σ]. *)
+Definition gc_step (σ σ' : state) : Prop :=
+  collect (st_roots σ) σ.(st_heap) σ'.(st_heap) ∧ σ' = with_heap σ σ'.(st_heap).
+
+(** A step of the interpreter: a handler or a collection. *)
+Definition vm_step (prog : list Z) (σ σ' : state) : Prop :=
+  step_all prog σ σ' ∨ gc_step σ σ'.
+
+(** ** Conditions of the C code beyond the handler relation
+
+    What the C handler needs besides the premises of [handler]/[handler_x]:
+    the absence of undefined behaviour in Caesium (overflows, out-of-range
+    conversions and pointer arithmetic) and the limits of the OCaml runtime
+    ([Alloc_small] only for small blocks, tags below 256). Stated for the
+    state after the opcode fetch ([st_pc] at the first operand). *)
+Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
+  let pc := σ.(st_pc) in
+  let len := Z.of_nat (length prog) in
+  let x := σ.(st_extra) in
+  match op with
+  | MAKEBLOCK1 | MAKEBLOCK2 | MAKEBLOCK3 | MAKEBLOCK4 =>
+      ∀ tag, operand prog pc = Some tag → 0 ≤ tag < 256
+  | MAKEBLOCK => ∀ tag, operand prog (pc + 1) = Some tag → 0 ≤ tag < 256
+  | APPLY => ∀ n, operand prog pc = Some n → 0 < n
+  | APPLY1 | APPLY2 | APPLY3 | APPLY4 | PUSH_RETADDR => 0 ≤ x ≤ tagged_max
+  | GRAB => 2 ≤ pc ∧ x + 4 ≤ Max_young_wosize
+  | CLOSURE => ∀ nvars ofs, operand prog pc = Some nvars → operand prog (pc + 1) = Some ofs →
+      2 + nvars ≤ Max_young_wosize ∧ 0 ≤ pc + 1 + ofs ≤ len
+  | SWITCH => ∀ sizes, operand prog pc = Some sizes → 0 ≤ sizes
+  | _ => True
+  end.
+
 (** ** Handler lemmas in the shape used by the C specifications *)
 Section lemmas.
   Context (prog : list Z).

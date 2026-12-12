@@ -18,8 +18,8 @@ Section proof_step_MAKEBLOCK4.
     typed_function (impl_step_MAKEBLOCK4 global_rocq_alloc_small) (type_of_step_MAKEBLOCK4 ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "step_MAKEBLOCK4" ([[[[[[[[[[[L pc0] w1] w2] w3] stk] a] e] x] h] p] tag]) => arg_s local_block local_tag.
-    prepare_parameters (L pc0 w1 w2 w3 stk a e x h p tag).
+    start_function "step_MAKEBLOCK4" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s local_block local_tag.
+    prepare_parameters (L pc0 stk a e x h p).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (
@@ -29,6 +29,7 @@ Section proof_step_MAKEBLOCK4.
       all: print_typesystem_goal "step_MAKEBLOCK4" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
+    all: try by split.
     all: try by apply: (handler_makeblock_n _ _ [w1; w2; w3]); [vm_in|..].
     all: try by apply: (stack_tys_pop _ [w1; w2; w3]); [simpl; lia|vm_pop_ix].
     all: print_sidecondition_goal "step_MAKEBLOCK4".

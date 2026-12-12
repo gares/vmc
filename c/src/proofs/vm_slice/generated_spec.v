@@ -25,7 +25,8 @@ Section spec.
       (&own (array_ptr (code_ly) (vl_code L) (pc0) (length (vl_prog L)))) ;
       (&own (stkptr (L) (stk)))
     ]) (
-      ⌜(length stk ≤ vl_cap L)%nat⌝
+      ⌜(length stk ≤ vl_cap L)%nat⌝ ∗
+      ⌜code_wf L⌝
     )
   )%I.
   Global Typeclasses Opaque vm_state_rec.
@@ -52,7 +53,8 @@ Section spec.
         (&own (array_ptr (code_ly) (vl_code L) (pc0) (length (vl_prog L)))) ;
         (&own (stkptr (L) (stk)))
       ]) (
-        ⌜(length stk ≤ vl_cap L)%nat⌝
+        ⌜(length stk ≤ vl_cap L)%nat⌝ ∗
+        ⌜code_wf L⌝
       )
     )%I.
   Proof. apply: (type_fixpoint_unfold2 vm_state_rec). Qed.
@@ -79,12 +81,12 @@ Section spec.
   (* Specifications for function [rocq_alloc_small]. *)
   Definition type_of_rocq_alloc_small  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p, n, t) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z * Z; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))), (n @ (int (u64))), (t @ (int (u32))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜0 < n ≤ Max_young_wosize⌝ ∗ ⌜0 ≤ t < 256⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
-      → ∃ (A, b) : (gmap blk loc) * blk, ((WPtr b) @ (vmword (vmlay_set_addr L A))); (p ◁ₗ (((vmlay_set_addr L A, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h)) ∗ ⌜h !! b = None⌝ ∗ ⌜b ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) b) n t) ∗ (addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))).
+      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), ((WPtr b) @ (vmword (vmlay_set_addr L A))); (p ◁ₗ (((vmlay_set_addr L A, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜b ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) b) n t) ∗ (addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))).
 
   (* Specifications for function [caml_alloc_shr]. *)
   Definition type_of_caml_alloc_shr  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p, n, t) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z * Z; (n @ (int (u64))), (t @ (int (u32))); (p ◁ₗ (((L, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk a e x h)) ∗ ⌜0 < n⌝ ∗ ⌜0 ≤ t < 256⌝)
-      → ∃ (A, b) : (gmap blk loc) * blk, ((WPtr b) @ (vmword (vmlay_set_addr L A))); (p ◁ₗ (((vmlay_set_addr L A, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h)) ∗ ⌜h !! b = None⌝ ∗ ⌜b ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) b) n t) ∗ (addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))).
+      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), ((WPtr b) @ (vmword (vmlay_set_addr L A))); (p ◁ₗ (((vmlay_set_addr L A, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜b ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) b) n t) ∗ (addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))).
 
   (* Specifications for function [caml_initialize]. *)
   Definition type_of_caml_initialize  :=
@@ -94,52 +96,52 @@ Section spec.
   (* Specifications for function [rocq_check_stack]. *)
   Definition type_of_rocq_check_stack  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)))
-      → ∃ L2 : vmlay, (void); (p ◁ₗ (((L2, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L2 (St pc0 stk a e x h)) ∗ ⌜vl_prog L2 = vl_prog L⌝.
+      → ∃ (L2, h2) : vmlay * (gmap blk block), (void); (p ◁ₗ (((L2, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L2 (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk) h h2⌝ ∗ ⌜vl_prog L2 = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L2)%nat⌝.
 
   (* Specifications for function [step_ACC0]. *)
   Definition type_of_step_ACC0  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜stk !! 0%nat = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC0 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(0 < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC0 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_ACC1]. *)
   Definition type_of_step_ACC1  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜stk !! 1%nat = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC1 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(1 < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC1 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_ACC2]. *)
   Definition type_of_step_ACC2  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜stk !! 2%nat = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC2 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(2 < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC2 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_ACC3]. *)
   Definition type_of_step_ACC3  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜stk !! 3%nat = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC3 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(3 < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC3 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_ACC4]. *)
   Definition type_of_step_ACC4  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜stk !! 4%nat = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC4 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(4 < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC4 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_ACC5]. *)
   Definition type_of_step_ACC5  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜stk !! 5%nat = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC5 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(5 < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC5 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_ACC6]. *)
   Definition type_of_step_ACC6  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜stk !! 6%nat = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC6 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(6 < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC6 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_ACC7]. *)
   Definition type_of_step_ACC7  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜stk !! 7%nat = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC7 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(7 < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk w e x h)) ∗ ⌜handler (vl_prog L) ACC7 (St pc0 stk a e x h) (St pc0 stk w e x h)⌝.
 
   (* Specifications for function [step_ACC]. *)
   Definition type_of_step_ACC  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, n, w) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z * word; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜0 ≤ pc0⌝ ∗ ⌜vl_prog L !! Z.to_nat pc0 = Some n⌝ ∗ ⌜0 ≤ n⌝ ∗ ⌜stk !! Z.to_nat n = Some w⌝)
-      → ∃ () : (), (void); (p ◁ₗ (((L, (pc0 + 1), stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) stk w e x h)) ∗ ⌜handler (vl_prog L) ACC (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, (pc0 + 1), stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) stk w e x h)) ∗ ⌜handler (vl_prog L) ACC (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)⌝.
 
   (* Specifications for function [step_PUSH]. *)
   Definition type_of_step_PUSH  :=
@@ -148,23 +150,23 @@ Section spec.
 
   (* Specifications for function [step_MAKEBLOCK1]. *)
   Definition type_of_step_MAKEBLOCK1  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p, tag) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z; (p @ (&own (((L, pc0, (stk), a, e, x)) @ (vm_state)))); ⌜0 ≤ pc0⌝ ∗ (vm_mem L (St pc0 (stk) a e x h)) ∗ ⌜vl_prog L !! Z.to_nat pc0 = Some tag⌝ ∗ ⌜0 ≤ tag < 256⌝ ∗ ⌜(2 ≤ stack_free L (stk))%nat⌝)
-      → ∃ (A, b) : (gmap blk loc) * blk, (void); (p ◁ₗ (((vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a]]> h))) ∗ ⌜handler (vl_prog L) MAKEBLOCK1 (St pc0 (stk) a e x h) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a]]> h))⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ tag, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tag ∧ 0 ≤ tag < 256⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
+      → ∃ (A, b, tag, h2) : (gmap blk loc) * blk * Z * (gmap blk block), (void); (p ◁ₗ (((vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) (stk) (WPtr b) e x (<[b := Block tag [a]]> h2))) ∗ ⌜gc_step (St pc0 stk a e x h) (St pc0 stk a e x h2)⌝ ∗ ⌜handler (vl_prog L) MAKEBLOCK1 (St pc0 stk a e x h2) (St (pc0 + 1) (stk) (WPtr b) e x (<[b := Block tag [a]]> h2))⌝.
 
   (* Specifications for function [step_MAKEBLOCK2]. *)
   Definition type_of_step_MAKEBLOCK2  :=
-    fn(∀ (L, pc0, w1, stk, a, e, x, h, p, tag) : vmlay * Z * word * (list word) * word * word * Z * (gmap blk block) * loc * Z; (p @ (&own (((L, pc0, (w1 :: stk), a, e, x)) @ (vm_state)))); ⌜0 ≤ pc0⌝ ∗ (vm_mem L (St pc0 (w1 :: stk) a e x h)) ∗ ⌜vl_prog L !! Z.to_nat pc0 = Some tag⌝ ∗ ⌜0 ≤ tag < 256⌝ ∗ ⌜(2 ≤ stack_free L (w1 :: stk))%nat⌝)
-      → ∃ (A, b) : (gmap blk loc) * blk, (void); (p ◁ₗ (((vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1]]> h))) ∗ ⌜handler (vl_prog L) MAKEBLOCK2 (St pc0 (w1 :: stk) a e x h) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1]]> h))⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ tag w1 stk', 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: stk'⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
+      → ∃ (A, b, tag, h2) : (gmap blk loc) * blk * Z * (gmap blk block), (void); (p ◁ₗ (((vmlay_set_addr L A, (pc0 + 1), drop 1 stk, (WPtr b), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) (drop 1 stk) (WPtr b) e x (<[b := Block tag (a :: take 1 stk)]> h2))) ∗ ⌜gc_step (St pc0 stk a e x h) (St pc0 stk a e x h2)⌝ ∗ ⌜handler (vl_prog L) MAKEBLOCK2 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 1 stk) (WPtr b) e x (<[b := Block tag (a :: take 1 stk)]> h2))⌝.
 
   (* Specifications for function [step_MAKEBLOCK3]. *)
   Definition type_of_step_MAKEBLOCK3  :=
-    fn(∀ (L, pc0, w1, w2, stk, a, e, x, h, p, tag) : vmlay * Z * word * word * (list word) * word * word * Z * (gmap blk block) * loc * Z; (p @ (&own (((L, pc0, (w1 :: w2 :: stk), a, e, x)) @ (vm_state)))); ⌜0 ≤ pc0⌝ ∗ (vm_mem L (St pc0 (w1 :: w2 :: stk) a e x h)) ∗ ⌜vl_prog L !! Z.to_nat pc0 = Some tag⌝ ∗ ⌜0 ≤ tag < 256⌝ ∗ ⌜(2 ≤ stack_free L (w1 :: w2 :: stk))%nat⌝)
-      → ∃ (A, b) : (gmap blk loc) * blk, (void); (p ◁ₗ (((vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1; w2]]> h))) ∗ ⌜handler (vl_prog L) MAKEBLOCK3 (St pc0 (w1 :: w2 :: stk) a e x h) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1; w2]]> h))⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ tag w1 w2 stk', 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: w2 :: stk'⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
+      → ∃ (A, b, tag, h2) : (gmap blk loc) * blk * Z * (gmap blk block), (void); (p ◁ₗ (((vmlay_set_addr L A, (pc0 + 1), drop 2 stk, (WPtr b), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) (drop 2 stk) (WPtr b) e x (<[b := Block tag (a :: take 2 stk)]> h2))) ∗ ⌜gc_step (St pc0 stk a e x h) (St pc0 stk a e x h2)⌝ ∗ ⌜handler (vl_prog L) MAKEBLOCK3 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 2 stk) (WPtr b) e x (<[b := Block tag (a :: take 2 stk)]> h2))⌝.
 
   (* Specifications for function [step_MAKEBLOCK4]. *)
   Definition type_of_step_MAKEBLOCK4  :=
-    fn(∀ (L, pc0, w1, w2, w3, stk, a, e, x, h, p, tag) : vmlay * Z * word * word * word * (list word) * word * word * Z * (gmap blk block) * loc * Z; (p @ (&own (((L, pc0, (w1 :: w2 :: w3 :: stk), a, e, x)) @ (vm_state)))); ⌜0 ≤ pc0⌝ ∗ (vm_mem L (St pc0 (w1 :: w2 :: w3 :: stk) a e x h)) ∗ ⌜vl_prog L !! Z.to_nat pc0 = Some tag⌝ ∗ ⌜0 ≤ tag < 256⌝ ∗ ⌜(2 ≤ stack_free L (w1 :: w2 :: w3 :: stk))%nat⌝)
-      → ∃ (A, b) : (gmap blk loc) * blk, (void); (p ◁ₗ (((vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1; w2; w3]]> h))) ∗ ⌜handler (vl_prog L) MAKEBLOCK4 (St pc0 (w1 :: w2 :: w3 :: stk) a e x h) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1; w2; w3]]> h))⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ tag w1 w2 w3 stk', 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: w2 :: w3 :: stk'⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
+      → ∃ (A, b, tag, h2) : (gmap blk loc) * blk * Z * (gmap blk block), (void); (p ◁ₗ (((vmlay_set_addr L A, (pc0 + 1), drop 3 stk, (WPtr b), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) (drop 3 stk) (WPtr b) e x (<[b := Block tag (a :: take 3 stk)]> h2))) ∗ ⌜gc_step (St pc0 stk a e x h) (St pc0 stk a e x h2)⌝ ∗ ⌜handler (vl_prog L) MAKEBLOCK4 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 3 stk) (WPtr b) e x (<[b := Block tag (a :: take 3 stk)]> h2))⌝.
 
   (* Specifications for function [step_MAKEBLOCK]. *)
   Definition type_of_step_MAKEBLOCK  :=

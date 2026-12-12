@@ -21,7 +21,7 @@
 /* The machine registers of rocq_interprete (rocq_interp.c:293-303). */
 struct [[rc::refined_by("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                         "x : Z")]]
-       [[rc::constraints("{(length stk ≤ vl_cap L)%nat}")]]
+       [[rc::constraints("{(length stk ≤ vl_cap L)%nat}", "{code_wf L}")]]
 vm_state {
   [[rc::field("a @ vmword<L>")]]
   value accu;
@@ -48,7 +48,8 @@ vm_state {
 
    Non-moving model with a GC-agnostic interface: the registers, the stack
    and the heap are restated under a new address map A, about which the
-   caller learns nothing else. A value held in a C local across the call is
+   caller learns nothing else; the heap h2 is what the collector keeps of h
+   (Model.collect: the blocks reachable from a set containing the roots). A value held in a C local across the call is
    therefore unusable afterwards (vmword<L> and vmword<L'> are unrelated):
    this is the rooting discipline. The new block is uninitialised; its
    header is set. The two stack words used by Setup_for_gc must be free. */
@@ -57,11 +58,11 @@ vm_state {
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "n @ int<u64>", "t @ int<u32>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{0 < n ≤ Max_young_wosize}", "{0 ≤ t < 256}",
                "{(2 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("A : {gmap blk loc}", "b : blk")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::returns("{WPtr b} @ vmword<{vmlay_set_addr L A}>")]]
 [[rc::ensures("own p : {(vmlay_set_addr L A, pc0, stk, a, e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h)]",
-              "{h !! b = None}", "{b ∈ dom A}",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
+              "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) n t]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))]")]]
 value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
@@ -79,11 +80,11 @@ value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
 [[rc::args("n @ int<u64>", "t @ int<u32>")]]
 [[rc::requires("own p : {(L, pc0, stk, a, e, x)} @ vm_state",
                "[vm_mem L (St pc0 stk a e x h)]", "{0 < n}", "{0 ≤ t < 256}")]]
-[[rc::exists("A : {gmap blk loc}", "b : blk")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::returns("{WPtr b} @ vmword<{vmlay_set_addr L A}>")]]
 [[rc::ensures("own p : {(vmlay_set_addr L A, pc0, stk, a, e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h)]",
-              "{h !! b = None}", "{b ∈ dom A}",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
+              "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) n t]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))]")]]
 value caml_alloc_shr(mlsize_t wosize, tag_t tag);
@@ -98,122 +99,132 @@ void caml_initialize(value *fp, value val);
 /* The check_stack block of rocq_interprete (rocq_interp.c:589-627, OCaml
    4.14 branch): CHECK_STACK(0), which may reallocate the VM stack, then
    caml_process_pending_actions_exn between Setup_for_gc/Restore_after_gc.
-   Trusted: the logical state is unchanged, its layout (stack and block
-   addresses) may change. An OCaml exception raised by a signal handler
+   Trusted: the logical state is unchanged up to a collection, its layout
+   (stack and block addresses) may change; the stack does not shrink. An OCaml exception raised by a signal handler
    (Handle_potential_exception) is not modelled. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
-[[rc::exists("L2 : vmlay")]]
+[[rc::exists("L2 : vmlay", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc0, stk, a, e, x)} @ vm_state",
-              "[vm_mem L2 (St pc0 stk a e x h)]", "{vl_prog L2 = vl_prog L}")]]
+              "[vm_mem L2 (St pc0 stk a e x h2)]", "{collect (a :: e :: stk) h h2}",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}")]]
 void rocq_check_stack(struct vm_state *s);
 
 /* rocq_memory.h:40 */
 extern value * rocq_sp;
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{stk !! 0%nat = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(0 < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{handler (vl_prog L) ACC0 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; vm_in.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC0(struct vm_state *s) {
         print_instr("ACC0");
         accu = sp[0];
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{stk !! 1%nat = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(1 < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{handler (vl_prog L) ACC1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; vm_in.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC1(struct vm_state *s) {
         print_instr("ACC1");
         accu = sp[1];
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{stk !! 2%nat = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(2 < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{handler (vl_prog L) ACC2 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; vm_in.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC2(struct vm_state *s) {
         print_instr("ACC2");
         accu = sp[2];
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{stk !! 3%nat = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(3 < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{handler (vl_prog L) ACC3 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; vm_in.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC3(struct vm_state *s) {
         print_instr("ACC3");
         accu = sp[3];
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{stk !! 4%nat = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(4 < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{handler (vl_prog L) ACC4 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; vm_in.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC4(struct vm_state *s) {
         print_instr("ACC4");
         accu = sp[4];
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{stk !! 5%nat = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(5 < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{handler (vl_prog L) ACC5 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; vm_in.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC5(struct vm_state *s) {
         print_instr("ACC5");
         accu = sp[5];
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{stk !! 6%nat = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(6 < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{handler (vl_prog L) ACC6 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; vm_in.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC6(struct vm_state *s) {
         print_instr("ACC6");
         accu = sp[6];
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{stk !! 7%nat = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(7 < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
               "{handler (vl_prog L) ACC7 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; vm_in.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC7(struct vm_state *s) {
         print_instr("ACC7");
         accu = sp[7];
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "w : word")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some n}",
-               "{0 ≤ n}", "{stk !! Z.to_nat n = Some w}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat}")]]
+[[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, (pc0 + 1), stk, w, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) stk w e x h)]",
               "{handler (vl_prog L) ACC (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
@@ -242,15 +253,17 @@ void step_PUSH(struct vm_state *s) {
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "tag : Z")]]
-[[rc::args("p @ &own<{(L, pc0, (stk), a, e, x)} @ vm_state>")]]
-[[rc::requires("{0 ≤ pc0}", "[vm_mem L (St pc0 (stk) a e x h)]", "{vl_prog L !! Z.to_nat pc0 = Some tag}",
-               "{0 ≤ tag < 256}", "{(2 ≤ stack_free L (stk))%nat}")]]
-[[rc::exists("A : {gmap blk loc}", "b : blk")]]
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ tag, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tag ∧ 0 ≤ tag < 256}",
+               "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "tag : Z", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a]]> h))]",
-              "{handler (vl_prog L) MAKEBLOCK1 (St pc0 (stk) a e x h) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a]]> h))}")]]
-[[rc::tactics("all: try by vm_solve.",
+              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) (stk) (WPtr b) e x (<[b := Block tag [a]]> h2))]",
+              "{gc_step (St pc0 stk a e x h) (St pc0 stk a e x h2)}",
+              "{handler (vl_prog L) MAKEBLOCK1 (St pc0 stk a e x h2) (St (pc0 + 1) (stk) (WPtr b) e x (<[b := Block tag [a]]> h2))}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by split.",
               "all: try by apply: (handler_makeblock_n _ _ []); [vm_in|..].")]]
 void step_MAKEBLOCK1(struct vm_state *s) {
         /* ORIG: tag_t tag = *pc++; */
@@ -265,18 +278,20 @@ void step_MAKEBLOCK1(struct vm_state *s) {
         accu = block;
 }
 
-[[rc::parameters("L : vmlay", "pc0 : Z", "w1 : word", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "tag : Z")]]
-[[rc::args("p @ &own<{(L, pc0, (w1 :: stk), a, e, x)} @ vm_state>")]]
-[[rc::requires("{0 ≤ pc0}", "[vm_mem L (St pc0 (w1 :: stk) a e x h)]", "{vl_prog L !! Z.to_nat pc0 = Some tag}",
-               "{0 ≤ tag < 256}", "{(2 ≤ stack_free L (w1 :: stk))%nat}")]]
-[[rc::exists("A : {gmap blk loc}", "b : blk")]]
-[[rc::ensures("own p : {(vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1]]> h))]",
-              "{handler (vl_prog L) MAKEBLOCK2 (St pc0 (w1 :: stk) a e x h) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1]]> h))}")]]
-[[rc::tactics("all: try by vm_solve.",
-              "all: try by apply: (handler_makeblock_n _ _ [w1]); [vm_in|..].",
-              "all: try by apply: (stack_tys_pop _ [w1]); [simpl; lia|vm_pop_ix].")]]
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ tag w1 stk', 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: stk'}",
+               "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "tag : Z", "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(vmlay_set_addr L A, (pc0 + 1), drop 1 stk, (WPtr b), e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) (drop 1 stk) (WPtr b) e x (<[b := Block tag (a :: take 1 stk)]> h2))]",
+              "{gc_step (St pc0 stk a e x h) (St pc0 stk a e x h2)}",
+              "{handler (vl_prog L) MAKEBLOCK2 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 1 stk) (WPtr b) e x (<[b := Block tag (a :: take 1 stk)]> h2))}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by split.",
+              "all: try by apply: (handler_makeblock_n _ _ [_]); [vm_in|..].",
+              "all: try by apply: (stack_tys_pop _ [_]); [simpl; lia|vm_pop_ix].")]]
 void step_MAKEBLOCK2(struct vm_state *s) {
         /* ORIG: tag_t tag = *pc++; */
         tag_t tag = *pc;
@@ -292,16 +307,18 @@ void step_MAKEBLOCK2(struct vm_state *s) {
         accu = block;
 }
 
-[[rc::parameters("L : vmlay", "pc0 : Z", "w1 : word", "w2 : word", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "tag : Z")]]
-[[rc::args("p @ &own<{(L, pc0, (w1 :: w2 :: stk), a, e, x)} @ vm_state>")]]
-[[rc::requires("{0 ≤ pc0}", "[vm_mem L (St pc0 (w1 :: w2 :: stk) a e x h)]", "{vl_prog L !! Z.to_nat pc0 = Some tag}",
-               "{0 ≤ tag < 256}", "{(2 ≤ stack_free L (w1 :: w2 :: stk))%nat}")]]
-[[rc::exists("A : {gmap blk loc}", "b : blk")]]
-[[rc::ensures("own p : {(vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1; w2]]> h))]",
-              "{handler (vl_prog L) MAKEBLOCK3 (St pc0 (w1 :: w2 :: stk) a e x h) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1; w2]]> h))}")]]
-[[rc::tactics("all: try by vm_solve.",
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ tag w1 w2 stk', 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: w2 :: stk'}",
+               "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "tag : Z", "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(vmlay_set_addr L A, (pc0 + 1), drop 2 stk, (WPtr b), e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) (drop 2 stk) (WPtr b) e x (<[b := Block tag (a :: take 2 stk)]> h2))]",
+              "{gc_step (St pc0 stk a e x h) (St pc0 stk a e x h2)}",
+              "{handler (vl_prog L) MAKEBLOCK3 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 2 stk) (WPtr b) e x (<[b := Block tag (a :: take 2 stk)]> h2))}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by split.",
               "all: try by apply: (handler_makeblock_n _ _ [w1; w2]); [vm_in|..].",
               "all: try by apply: (stack_tys_pop _ [w1; w2]); [simpl; lia|vm_pop_ix].")]]
 void step_MAKEBLOCK3(struct vm_state *s) {
@@ -320,16 +337,18 @@ void step_MAKEBLOCK3(struct vm_state *s) {
         accu = block;
 }
 
-[[rc::parameters("L : vmlay", "pc0 : Z", "w1 : word", "w2 : word", "w3 : word", "stk : {list word}", "a : word", "e : word",
-                 "x : Z", "h : {gmap blk block}", "p : loc", "tag : Z")]]
-[[rc::args("p @ &own<{(L, pc0, (w1 :: w2 :: w3 :: stk), a, e, x)} @ vm_state>")]]
-[[rc::requires("{0 ≤ pc0}", "[vm_mem L (St pc0 (w1 :: w2 :: w3 :: stk) a e x h)]", "{vl_prog L !! Z.to_nat pc0 = Some tag}",
-               "{0 ≤ tag < 256}", "{(2 ≤ stack_free L (w1 :: w2 :: w3 :: stk))%nat}")]]
-[[rc::exists("A : {gmap blk loc}", "b : blk")]]
-[[rc::ensures("own p : {(vmlay_set_addr L A, (pc0 + 1), stk, (WPtr b), e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1; w2; w3]]> h))]",
-              "{handler (vl_prog L) MAKEBLOCK4 (St pc0 (w1 :: w2 :: w3 :: stk) a e x h) (St (pc0 + 1) stk (WPtr b) e x (<[b := Block tag [a; w1; w2; w3]]> h))}")]]
-[[rc::tactics("all: try by vm_solve.",
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ tag w1 w2 w3 stk', 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: w2 :: w3 :: stk'}",
+               "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "tag : Z", "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(vmlay_set_addr L A, (pc0 + 1), drop 3 stk, (WPtr b), e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) (drop 3 stk) (WPtr b) e x (<[b := Block tag (a :: take 3 stk)]> h2))]",
+              "{gc_step (St pc0 stk a e x h) (St pc0 stk a e x h2)}",
+              "{handler (vl_prog L) MAKEBLOCK4 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 3 stk) (WPtr b) e x (<[b := Block tag (a :: take 3 stk)]> h2))}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by split.",
               "all: try by apply: (handler_makeblock_n _ _ [w1; w2; w3]); [vm_in|..].",
               "all: try by apply: (stack_tys_pop _ [w1; w2; w3]); [simpl; lia|vm_pop_ix].")]]
 void step_MAKEBLOCK4(struct vm_state *s) {

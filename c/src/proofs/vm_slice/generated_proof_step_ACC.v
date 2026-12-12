@@ -17,8 +17,8 @@ Section proof_step_ACC.
     ⊢ typed_function impl_step_ACC (type_of_step_ACC ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "step_ACC" ([[[[[[[[[L pc0] stk] a] e] x] h] p] n] w]) => arg_s.
-    prepare_parameters (L pc0 stk a e x h p n w).
+    start_function "step_ACC" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s.
+    prepare_parameters (L pc0 stk a e x h p).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (

@@ -44,6 +44,11 @@ Definition addr_of (L : vmlay) (b : blk) : loc := L.(vl_addr) !!! b.
 
 Definition header_val (wosize tag : Z) (color : Z) : Z := wosize * 1024 + color + tag.
 
+(** The bytecode lies in the range of [intnat] (so that [StoreRA] does not
+    overflow). A notation, so that Lithium sees through it. *)
+Notation code_wf L :=
+  (0 ≤ (vl_code L).2 ∧ (vl_code L).2 + 4 * Z.of_nat (length (vl_prog L)) < max_int i64) (only parsing).
+
 (** Number of free words below [sp]. A definition (not unfolded by [simpl]),
     so that Lithium can instantiate the stack of a [vm_state] by unification. *)
 Definition stack_free (L : vmlay) (ws : list word) : nat := (vl_cap L - length ws)%nat.
@@ -53,22 +58,19 @@ Section types.
 
   (** ** Words
 
-      Open points (the handlers concerned are trusted for now):
-      - [WCode]: [Code_val(v) = pc + ...] stores a [code_t], i.e. pointer
-        bytes, while [Field(v, 0)] reads integer bytes; this definition only
-        covers the latter (the form after a read at [IntOp], which exposes
-        the provenance). CLOSURE and GRAB need a [vmword] that accepts both.
-      - [WRet]: [StoreRA(p)] is [(value)p + 1]; the arithmetic drops the
-        provenance in Caesium, so the pointer rebuilt by [LoadRA] cannot be
-        dereferenced. RETURN, GRAB and ACCUMULATE need a provenance-restoring
-        rewrite of [LoadRA] (e.g. [copy_alloc_id] from the code base). *)
+      Code pointers ([WCode], the [Code_val] of a closure) are stored as
+      integers with provenance, i.e. as written by [(value)p]; return
+      addresses ([WRet], [StoreRA(p)] = [(value)p + 1]) are plain integers,
+      whose provenance [LoadRA] restores with [copy_alloc_id] (see
+      c/DISCREPANCIES.md, category [caesium]). Both point into the bytecode. *)
   Definition word_val (L : vmlay) (w : word) (v : val) : iProp Σ :=
     match w with
     | WInt n => ⌜val_to_Z v i64 = Some (2 * n + 1)%Z⌝
     | WPtr b => ⌜b ∈ dom L.(vl_addr)⌝ ∗ v ◁ᵥ (addr_of L b) @ intptr i64
     | WAtom t => v ◁ᵥ (L.(vl_atoms) offset{value_ly}ₗ (t + 1)) @ intptr i64
-    | WCode c => v ◁ᵥ (L.(vl_code) offset{code_ly}ₗ c) @ intptr i64
-    | WRet c => ⌜val_to_Z v i64 = Some ((L.(vl_code) offset{code_ly}ₗ c).2 + 1)%Z⌝
+    | WCode c => ⌜0 ≤ c ≤ length L.(vl_prog)⌝ ∗ v ◁ᵥ (L.(vl_code) offset{code_ly}ₗ c) @ intptr i64
+    | WRet c => ⌜0 ≤ c ≤ length L.(vl_prog)⌝ ∗
+                ⌜val_to_Z v i64 = Some ((L.(vl_code) offset{code_ly}ₗ c).2 + 1)%Z⌝
     end%I.
 
   Global Instance word_val_persistent L w v : Persistent (word_val L w v).
@@ -81,8 +83,9 @@ Section types.
       unfold int; simpl_type. iDestruct "H" as %?. eauto.
     - iIntros "H"; iDestruct (intptr_wand_int with "H") as "H".
       unfold int; simpl_type; iDestruct "H" as %?; eauto.
-    - iIntros "H"; iDestruct (intptr_wand_int with "H") as "H".
+    - iIntros "(_&H)"; iDestruct (intptr_wand_int with "H") as "H".
       unfold int; simpl_type; iDestruct "H" as %?; eauto.
+    - iIntros "(_&%)"; iPureIntro; eauto.
   Qed.
 
   Program Definition vmword_type (L : vmlay) (w : word) : type := {|
