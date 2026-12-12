@@ -1,0 +1,1153 @@
+(** * Emission layer of the compiler-correctness proof (M1 slice)
+
+    The peephole optimiser [emit] (Emit.v) fuses consecutive symbolic
+    instructions into one machine instruction (e.g. [Kpush; Kacc n] is
+    PUSHACC n), possibly across the code of two subterms. The simulation
+    proof (Sim.v) therefore reasons on symbolic code:
+
+    - [placed q its]: the emitted items [its] occupy the code [c] from word
+      [q], labels being resolved by [lpos] and relocation slots by the
+      global data [gd];
+    - [step1 l]: one iteration of [emit], i.e. one fused window and the
+      code that follows it; [emit_code_step] unfolds [emit_code] by one
+      window (fuel independence);
+    - [sexec]: the effect on the registers of straight-line symbolic
+      instructions ([Kpush], [Kacc], [Kenvacc], [Kconst], [Kpop]);
+    - [matchk k t s R]: the machine state [s] sits at the start of a window
+      whose symbolic code is [pre ++ k], with [pre] a proper prefix of that
+      window; running [pre] symbolically from [s] gives the registers [R]
+      (up to [accu] when [k] overwrites it). [t] bounds the pushes of
+      [pre]: this is what guarantees PUSHACCMANY's side condition
+      [size <= first + 1].
+
+    Lemmas: [advance] (one straight-line symbolic instruction),
+    [matchk_ctrl] (a control instruction is a window of its own),
+    [matchk_label] and [placed_label] (labels), and the decoding lemmas of
+    the control instructions. *)
+
+From Stdlib Require Import List ZArith Arith Lia.
+From MetaRocq.Utils Require Import utils.
+From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Lambda Require Import Syntax.
+From VMC.Compile Require Import Bytecodes Bytegen Emit.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+Open Scope nat_scope.
+
+(** ** Placement of emitted items *)
+
+Section Placed.
+Variables (c : code) (gd : list value) (lpos : label -> Z).
+
+Fixpoint placed (q : Z) (its : list item) : Prop :=
+  match its with
+  | [] => True
+  | Word w :: its => fetch c q = Some w /\ placed (q + 1) its
+  | Lref l back :: its => fetch c q = Some (lpos l - (q - back))%Z /\ placed (q + 1) its
+  | Ldef l :: its => lpos l = q /\ placed q its
+  | Slot r :: its =>
+      (exists id : nat, fetch c q = Some (Z.of_nat id) /\
+                        nth_error gd id = Some (value_of_reloc r)) /\
+      placed (q + 1) its
+  end.
+
+Fixpoint isize (its : list item) : Z :=
+  match its with
+  | [] => 0
+  | it :: its => item_size it + isize its
+  end.
+
+Lemma isize_app a b : isize (a ++ b) = (isize a + isize b)%Z.
+Proof. elim: a => [|it a IH] /=; lia. Qed.
+
+Lemma placed_app q a b :
+  placed q (a ++ b) <-> placed q a /\ placed (q + isize a) b.
+Proof.
+elim: a q => [|it a IH] q; cbn [placed isize app].
+  by rw Z.add_0_r; tauto.
+have E1 : (q + (1 + isize a) = q + 1 + isize a)%Z by lia.
+have E0 : (q + (0 + isize a) = q + isize a)%Z by lia.
+case: it => [w|l bk|l|r]; cbn [item_size]; rw ?E1 ?E0.
+all: split => [[H1 /IH [H2 H3]]|[[H1 H2] H3]] //.
+all: by split => //; apply/IH.
+Qed.
+
+End Placed.
+
+(** ** One window of [emit] *)
+
+(** The body of [emit], one iteration: the items of the first window and
+    the code [emit] continues with. *)
+Definition step1 (insns : bytecodes) : list item * bytecodes :=
+  match insns with
+  | [] => ([], [])
+  | Kpush :: Kacc n :: c =>
+      let '(nb, c') := push_acc_chain n c 1 in
+      if (3 <=? nb) || ((2 <=? nb) && (7 <? n)) then
+        ([Word (op PUSHACCMANY); Zn n; Zn nb], c')
+      else
+        ((if n =? 0 then [Word (op PUSH)]
+          else if n <? 8 then [Word (op PUSHACC1 + Z.of_nat n - 1)]
+          else [Word (op PUSHACC); Zn n]), c)
+  | Kpush :: Kenvacc n :: c =>
+      let '(nb, c') := push_envacc_chain n c 1 in
+      if (3 <=? nb) || ((2 <=? nb) && (3 <? n)) then
+        ([Word (op PUSHENVACCMANY); Zn (n + 1 - nb); Zn nb], c')
+      else
+        ((if n <=? 3 then [Word (op PUSHENVACC0 + Z.of_nat n)]
+          else [Word (op PUSHENVACC); Zn n]), c)
+  | Kpush :: Kconst (Const_b0 i) :: c =>
+      ((if is_immed i then
+          if i <=? 3 then [Word (op PUSHCONST0 + Z.of_nat i)]
+          else [Word (op PUSHCONSTINT); Zn i]
+        else [Word (op PUSHGETGLOBAL); Slot (Reloc_const (Const_b0 i))]), c)
+  | Kpushfields 1 :: c =>
+      if is_accu_dead c then ([Word (op GETFIELD0)], Kpush :: c)
+      else (emit_instr (Kpushfields 1), c)
+  | Kpop n :: Kjump :: c => ([Word (op RETURN); Zn n], c)
+  | i :: c => (emit_instr i, c)
+  end.
+
+Lemma emit_nil f : emit f [] = [].
+Proof. by case: f. Qed.
+
+Lemma emit_S f l : emit (S f) l = (step1 l).1 ++ emit f (step1 l).2.
+Proof.
+case: l => [|i l] /=; first by rw emit_nil.
+case: i => //.
+- case: l => [|i l] //; case: i => // [n|n|[k]].
+  + by case: push_acc_chain => nb c'; case: (_ || _).
+  + by case: push_envacc_chain => nb c'; case: (_ || _).
+  + done.
+- by move=> n; case: l => [|[]] //.
+- by case=> [|[|n]] //=; case: is_accu_dead.
+Qed.
+
+(** The fuel [emit] needs. *)
+Definition need (l : bytecodes) : nat :=
+  match l with
+  | Kpush :: _ => 2 * #|l|
+  | _ => S (2 * #|l|)
+  end.
+
+Lemma list_len_ind {A} (P : list A -> Prop) :
+  (forall l, (forall l', #|l'| < #|l| -> P l') -> P l) -> forall l, P l.
+Proof.
+move=> H l; have [n Hn] : exists n, #|l| < n by exists (S #|l|).
+elim: n l Hn => [|n IH] l Hl; first lia.
+by apply: H => l' Hl'; apply: IH; lia.
+Qed.
+
+Lemma push_acc_chain_suffix n c nb :
+  let '(nb', c') := push_acc_chain n c nb in
+  nb <= nb' /\ c = concat (repeat [Kpush; Kacc n] (nb' - nb)) ++ c'.
+Proof.
+move: nb; elim/(@list_len_ind instruction): c => c IH nb.
+destruct c as [|i c]; simpl; first by rw Nat.sub_diag.
+destruct i; simpl; try by rw Nat.sub_diag.
+destruct c as [|i c]; simpl; first by rw Nat.sub_diag.
+destruct i; simpl; try by rw Nat.sub_diag.
+case: Nat.eqb_spec => [E|] //=; last by rw Nat.sub_diag.
+subst.
+have := IH c ltac:(simpl; lia) (S nb).
+case: (push_acc_chain n c (S nb)) => nb' c' /= [Hle ->]; split; first lia.
+by have -> : nb' - nb = S (nb' - S nb) by lia.
+Qed.
+
+Lemma push_envacc_chain_suffix n c nb :
+  let '(nb', c') := push_envacc_chain n c nb in
+  nb <= nb' /\ nb' <= Nat.max nb (S n) /\
+  c = concat (map (fun i => [Kpush; Kenvacc (n - i)]) (seq nb (nb' - nb))) ++ c'.
+Proof.
+move: nb; elim/(@list_len_ind instruction): c => c IH nb.
+destruct c as [|i c]; simpl; first by rw Nat.sub_diag /=; split; [lia|split; [lia|]].
+destruct i; simpl; try by rw Nat.sub_diag /=; split; [lia|split; [lia|]].
+destruct c as [|i c]; simpl; first by rw Nat.sub_diag /=; split; [lia|split; [lia|]].
+destruct i; simpl; try by rw Nat.sub_diag /=; split; [lia|split; [lia|]].
+case Hb: (_ && _) => /=; last by rw Nat.sub_diag /=; split; [lia|split; [lia|]].
+move: Hb => /andP [/Nat.leb_le Hnb /Nat.eqb_eq ->].
+have := IH c ltac:(simpl; lia) (S nb).
+case: (push_envacc_chain n c (S nb)) => nb' c' /= [Hle [Hmax ->]]; split; first lia.
+split; first lia.
+by have -> : nb' - nb = S (nb' - S nb) by lia.
+Qed.
+
+Lemma length_concat_app {A} (l : list (list A)) c : #|c| <= #|concat l ++ c|.
+Proof. rw length_app; lia. Qed.
+
+(** The code after a window is a suffix of the code (except for the
+    [Kpushfields 1] rule, which continues on [Kpush :: c]). *)
+Local Ltac one W := right; right; refine (ex_intro _ W _); split; [reflexivity|discriminate].
+
+Lemma step1_cases l :
+  (exists c, l = Kpushfields 1 :: c /\ is_accu_dead c /\
+             step1 l = ([Word (op GETFIELD0)], Kpush :: c)) \/
+  (l = [] /\ step1 l = ([], [])) \/
+  (exists W, l = W ++ (step1 l).2 /\ W <> []).
+Proof.
+destruct l as [|i l]; [by right; left|].
+destruct i; simpl; try one uconstr:([_]).
+- destruct l as [|i l]; simpl; try one uconstr:([Kpush]).
+  destruct i; simpl; try one uconstr:([Kpush]).
+  + have := push_acc_chain_suffix n l 1.
+    destruct (push_acc_chain n l 1) as [nb c']; move=> [_ E].
+    destruct (_ || _); simpl.
+    * right; right; by exists (Kpush :: Kacc n :: concat (repeat [Kpush; Kacc n] (nb - 1))); rw {1}E.
+    * one uconstr:([Kpush; Kacc n]).
+  + have := push_envacc_chain_suffix n l 1.
+    destruct (push_envacc_chain n l 1) as [nb c']; move=> [_ [_ E]].
+    destruct (_ || _); simpl.
+    * right; right; by exists (Kpush :: Kenvacc n :: concat (map (fun i => [Kpush; Kenvacc (n - i)])
+                                                   (seq 1 (nb - 1)))); rw {1}E.
+    * one uconstr:([Kpush; Kenvacc n]).
+  + destruct c as [k]; one uconstr:([Kpush; Kconst (Const_b0 k)]).
+- destruct l as [|i l]; simpl; try one uconstr:([Kpop n]).
+  destruct i; simpl; try one uconstr:([Kpop n]).
+  one uconstr:([Kpop n; Kjump]).
+- destruct n as [|[|n]]; simpl; try one uconstr:([Kpushfields _]).
+  case Hd: (is_accu_dead l); [by left; exists l; rw Hd|one uconstr:([Kpushfields 1])].
+Qed.
+
+Lemma need_le l : need l <= 2 * #|l| + 1.
+Proof. by rw /need; case: l => [|[]] *; lia. Qed.
+
+Lemma need_ge l : 2 * #|l| <= need l.
+Proof. by rw /need; case: l => [|[]] *; lia. Qed.
+
+Lemma need_step1 l : l <> [] -> need (step1 l).2 < need l.
+Proof.
+case: (step1_cases l) => [[c [-> [Hd ->]]]|[[-> _] //|[W [E HW]]]] _.
+- by rw /need /=; case: c Hd => [|[] c] //=; lia.
+- have : #|(step1 l).2| < #|l| by rw {2}E length_app; destruct W; [done|simpl; lia].
+  have := need_le (step1 l).2; have := need_ge l; lia.
+Qed.
+
+Lemma emit_fuel l f1 f2 : need l <= f1 -> need l <= f2 -> emit f1 l = emit f2 l.
+Proof.
+elim: f1 l f2 => [|f1 IH] l [|f2] H1 H2.
+- done.
+- by move: H1; rw /need; case: l {H2} => [|[]] ? /=; lia.
+- by move: H2; rw /need; case: l {H1} => [|[]] ? /=; lia.
+- rw !emit_S; destruct l as [|i l]; first by rw /= !emit_nil.
+  have Hn := need_step1 (i :: l) ltac:(discriminate).
+  by rw (IH _ f2) //; lia.
+Qed.
+
+
+
+Lemma emit_code_step l :
+  emit_code l = (step1 l).1 ++ emit_code (step1 l).2.
+Proof.
+destruct l as [|i l]; first done.
+have Hn := need_step1 (i :: l) ltac:(discriminate).
+rw /emit_code.
+have -> : 2 * #|i :: l| + 1 = S (2 * #|i :: l|) by simpl; lia.
+rw emit_S; congr (_ ++ _).
+apply: emit_fuel; last exact: need_le.
+have := need_le (i :: l); lia.
+Qed.
+
+(** ** Registers and symbolic execution *)
+
+Record regs := mkRegs { r_sp : stack; r_accu : value; r_env : value; r_extra : nat }.
+
+Definition regs_of (s : state) : regs := mkRegs (st_sp s) (st_accu s) (st_env s) (st_extra s).
+Definition at_pc (pc : codeptr) (R : regs) : state :=
+  mkState pc (r_sp R) (r_accu R) (r_env R) (r_extra R).
+Definition set_accu (R : regs) (v : value) : regs := mkRegs (r_sp R) v (r_env R) (r_extra R).
+Definition set_sp (R : regs) (sp : stack) : regs := mkRegs sp (r_accu R) (r_env R) (r_extra R).
+
+Lemma regs_of_at_pc pc R : regs_of (at_pc pc R) = R.
+Proof. by case: R. Qed.
+
+Lemma at_pc_regs_of s : at_pc (st_pc s) (regs_of s) = s.
+Proof. by case: s. Qed.
+
+(** One straight-line symbolic instruction. *)
+Definition sexec1 (i : instruction) (R : regs) : option regs :=
+  match i with
+  | Kpush => Some (set_sp R (SVal (r_accu R) :: r_sp R))
+  | Kacc n => option_map (set_accu R) (nth_val (r_sp R) n)
+  | Kenvacc n => option_map (set_accu R) (field (r_env R) (2 + n))
+  | Kconst (Const_b0 k) => if is_immed k then Some (set_accu R (Vint (Z.of_nat k))) else None
+  | Kpop n => option_map (set_sp R) (drop n (r_sp R))
+  | _ => None
+  end.
+
+Fixpoint sexec (l : bytecodes) (R : regs) : option regs :=
+  match l with
+  | [] => Some R
+  | i :: l => match sexec1 i R with Some R' => sexec l R' | None => None end
+  end.
+
+Lemma sexec_app l1 l2 R :
+  sexec (l1 ++ l2) R = match sexec l1 R with Some R' => sexec l2 R' | None => None end.
+Proof. elim: l1 R => [|i l1 IH] R //=; by case: sexec1. Qed.
+
+Fixpoint pushes (l : bytecodes) : nat :=
+  match l with
+  | [] => 0
+  | Kpush :: l => S (pushes l)
+  | _ :: l => pushes l
+  end.
+
+Lemma pushes_app l1 l2 : pushes (l1 ++ l2) = pushes l1 + pushes l2.
+Proof. by elim: l1 => [|[] l1 IH] //=; rw IH. Qed.
+
+Definition straight (i : instruction) : bool :=
+  match i with Kpush | Kacc _ | Kenvacc _ | Kconst _ | Kpop _ => true | _ => false end.
+
+(** Equality of registers, up to [accu] when it is dead. *)
+Definition regs_eq (dead : bool) (R0 R : regs) : Prop :=
+  r_sp R0 = r_sp R /\ r_env R0 = r_env R /\ r_extra R0 = r_extra R /\
+  (dead \/ r_accu R0 = r_accu R).
+
+Lemma regs_eq_refl b R : regs_eq b R R.
+Proof. by do 3 (split => //); right. Qed.
+
+(** ** Opcodes *)
+
+Lemma opcode_of_word_op o : opcode_of_word (op o) = Some o.
+Proof.
+rw /opcode_of_word /op.
+have -> : (Z.of_nat (opcode_number o) <? 0)%Z = false by apply/Z.ltb_ge; lia.
+by rw Nat2Z.id opcode_of_number_number.
+Qed.
+
+Lemma opcode_of_word_nat k : opcode_of_word (Z.of_nat k) = opcode_of_number k.
+Proof.
+rw /opcode_of_word.
+have -> : (Z.of_nat k <? 0)%Z = false by apply/Z.ltb_ge; lia.
+by rw Nat2Z.id.
+Qed.
+
+Lemma opcode_of_word_add o k :
+  opcode_of_word (op o + Z.of_nat k) = opcode_of_number (opcode_number o + k).
+Proof. by rw /op -Nat2Z.inj_add opcode_of_word_nat. Qed.
+
+Lemma opcode_of_word_addS o k :
+  opcode_of_word (op o + Z.of_nat (S k) - 1) = opcode_of_number (opcode_number o + k).
+Proof.
+have -> : (op o + Z.of_nat (S k) - 1 = op o + Z.of_nat k)%Z by lia.
+exact: opcode_of_word_add.
+Qed.
+
+Lemma op_add o k o' : opcode_number o' = opcode_number o + k ->
+  (op o + Z.of_nat k)%Z = op o'.
+Proof. by rw /op => ->; lia. Qed.
+
+(** ** Decoding of emitted instructions *)
+
+Section Decode.
+Variables (c : code) (gd : list value) (lpos : label -> Z).
+#[local] Abbreviation placed := (placed c gd lpos).
+
+Lemma fetch_count_nat q n : fetch c q = Some (Z.of_nat n) -> fetch_count c q = Some n.
+Proof.
+rw /fetch_count => ->.
+have -> : (Z.of_nat n <? 0)%Z = false by apply/Z.ltb_ge; lia.
+by rw Nat2Z.id.
+Qed.
+
+Lemma fetch_pos q w : fetch c q = Some w -> (0 <= q)%Z.
+Proof. by rw /fetch; case: Z.ltb_spec. Qed.
+
+(** The instruction a symbolic instruction decodes to. *)
+Definition dinstr (i : instruction) : option instr :=
+  match i with
+  | Kacc n => Some (Iacc n)
+  | Kenvacc n => Some (Ienvacc n)
+  | Kpush => Some Ipush
+  | Kpop n => Some (Ipop n)
+  | Kpush_retaddr l => Some (Ipush_retaddr (lpos l))
+  | Kshort_apply n => Some (Iapply_short n)
+  | Kapply n => Some (Iapply n)
+  | Kappterm n sz => Some (Iappterm n sz)
+  | Kreturn n => Some (Ireturn n)
+  | Kjump => Some (Ireturn 0)
+  | Krestart => Some Irestart
+  | Kgrab n => Some (Igrab n)
+  | Kclosure l n => Some (Iclosure n (lpos l))
+  | Kconst (Const_b0 k) => Some (Iconst (Z.of_nat k))
+  | Kmakeblock n t => Some (Imakeblock n (Z.of_nat t))
+  | Kpushfields n => Some (Ipushfields n)
+  | Kfield n => Some (Igetfield n)
+  | Kensurestackcapacity n => Some (Iensurestackcapacity (Z.of_nat n))
+  | Kstop => Some Istop
+  | Kswitch _ _ | Kmakeswitchblock _ _ _ _ | Klabel _ => None
+  end.
+
+(** The operand conditions the emitter assumes ([assert]s of
+    vmemitcodes.ml, immediate constants). *)
+Definition instr_ok (i : instruction) : bool :=
+  match i with
+  | Kshort_apply n => (1 <=? n) && (n <=? 4)
+  | Kappterm n _ => 1 <=? n
+  | Kconst (Const_b0 k) => is_immed k
+  | _ => true
+  end.
+
+Local Arguments fetch : simpl never.
+Local Arguments fetch_count : simpl never.
+
+Local Ltac dec :=
+  repeat match goal with
+  | H : placed _ (_ :: _) |- _ => cbn [SimEmit.placed Zn] in H
+  | H : _ /\ _ |- _ => case: H => ? ?
+  | H : True |- _ => clear H
+  end;
+  rw /decode;
+  repeat (first
+    [ match goal with
+      | H : fetch c ?p = Some (Z.of_nat _) |- context [fetch_count c ?p] =>
+          rw (fetch_count_nat _ _ H)
+      end
+    | match goal with
+      | H : fetch c ?p = Some _ |- context [fetch_count c ?p] =>
+          rw /fetch_count H /=
+      end
+    | match goal with
+      | H : fetch c ?p = Some _ |- context [fetch c ?p] => rw H
+      end
+    | rw opcode_of_word_op
+    | rw opcode_of_word_addS
+    | rw opcode_of_word_add
+    | rw opcode_of_word_nat
+    | progress (rw -?Z.add_assoc; cbn -[Z.add Z.sub]) ]).
+
+Local Ltac fin := dec; f_equal; f_equal; try f_equal; lia.
+
+Local Ltac norm_hyps :=
+  repeat match goal with
+  | H : fetch c _ = _ |- _ => move: H
+  end;
+  rw -?Z.add_assoc /=; intros.
+
+Lemma decode_instr i d q rest :
+  dinstr i = Some d -> instr_ok i -> placed q (emit_instr i ++ rest) ->
+  decode c (Cpos q) = Some (d, (q + isize (emit_instr i))%Z) /\
+  placed (q + isize (emit_instr i))%Z rest.
+Proof.
+move=> Hd Hok /placed_app [Hi Hr]; split => //.
+case: i Hd Hok Hi {Hr}; cbn [emit_instr dinstr instr_ok].
+all: try (move=> *; discriminate).
+- (* Kacc *) move=> n [<-] _; case: (Nat.ltb_spec n 8) => Hn Hi; last by fin.
+  by do 8 (case: n Hn Hi => [|n] Hn Hi; first by fin); lia.
+- (* Kenvacc *) move=> n [<-] _; case: (Nat.leb_spec n 3) => Hn Hi; last by fin.
+  by do 4 (case: n Hn Hi => [|n] Hn Hi; first by fin); lia.
+- (* Kpush *) by move=> [<-] _ Hi; fin.
+- (* Kpop *) by move=> n [<-] _ Hi; fin.
+- (* Kpush_retaddr *) by move=> l [<-] _ Hi; fin.
+- (* Kshort_apply *) move=> n [<-] /andP [/Nat.leb_le H1 /Nat.leb_le H2] Hi.
+  case: n H1 H2 Hi => [|n] H1 H2 Hi; first lia.
+  by do 4 (case: n H1 H2 Hi => [|n] H1 H2 Hi; first by fin); lia.
+- (* Kapply *) by move=> n [<-] _ Hi; fin.
+- (* Kappterm *) move=> n sz [<-] /Nat.leb_le H1.
+  case: (Nat.ltb_spec n 4) => Hn Hi; last by fin.
+  case: n H1 Hn Hi => [|n] H1 Hn Hi; first lia.
+  by do 3 (case: n H1 Hn Hi => [|n] H1 Hn Hi; first by fin); lia.
+- (* Kreturn *) by move=> n [<-] _ Hi; fin.
+- (* Kjump *) by move=> [<-] _ Hi; fin.
+- (* Krestart *) by move=> [<-] _ Hi; fin.
+- (* Kgrab *) by move=> n [<-] _ Hi; fin.
+- (* Kclosure *) by move=> l n [<-] _ Hi; fin.
+- (* Kconst *) case=> k [<-] Hk; rw Hk => Hi.
+  case: (Nat.leb_spec k 3) Hi => Hk3 Hi; last by fin.
+  by do 4 (case: k Hk Hk3 Hi => [|k] Hk Hk3 Hi; first by fin); lia.
+- (* Kmakeblock *) move=> n t [<-] _.
+  case Hn: (_ && _) => Hi; last by fin.
+  move: Hn => /andP [/Nat.ltb_lt H1 /Nat.ltb_lt H2].
+  case: n H1 H2 Hi => [|n] H1 H2 Hi; first lia.
+  by do 3 (case: n H1 H2 Hi => [|n] H1 H2 Hi; first by fin); lia.
+- (* Kpushfields *) by move=> n [<-] _ Hi; fin.
+- (* Kfield *) move=> n [<-] _; case: (Nat.leb_spec n 1) => Hn Hi; last by fin.
+  by do 2 (case: n Hn Hi => [|n] Hn Hi; first by fin); lia.
+- (* Kstop *) by move=> [<-] _ Hi; fin.
+- (* Kensurestackcapacity *) by move=> n [<-] _ Hi; fin.
+Qed.
+
+Lemma placed_table tbl first k q :
+  placed q (mapi_rec (fun i l => Lref l (Z.of_nat (first + i))) tbl k) ->
+  forall i l, nth_error tbl i = Some l ->
+  fetch c (q + Z.of_nat i) = Some (lpos l - (q - Z.of_nat (first + k)))%Z.
+Proof.
+elim: tbl k q => [|l0 tbl IH] k q /=; first by move=> _ [].
+move=> [H0 Hr] [|i] l /=.
+- by case=> <-; rw Z.add_0_r H0; congr Some; lia.
+- have -> : (q + Z.of_nat (S i) = q + 1 + Z.of_nat i)%Z by lia.
+  by move=> /(IH _ _ Hr) ->; congr Some; lia.
+Qed.
+
+Lemma isize_table tbl first k :
+  isize (mapi_rec (fun i l => Lref l (Z.of_nat (first + i))) tbl k) = Z.of_nat #|tbl|.
+Proof. elim: tbl k => [|l0 tbl IH] k; cbn [isize mapi_rec item_size length] => //; rw IH; lia. Qed.
+
+Lemma decode_switch tc tb q rest :
+  (Z.of_nat #|tb| < 256)%Z -> (Z.of_nat #|tc| < 2 ^ 24)%Z ->
+  placed q (emit_instr (Kswitch tc tb) ++ rest) ->
+  decode c (Cpos q) = Some (Iswitch (Z.of_nat #|tc|) (Z.of_nat #|tb|), (q + 2)%Z) /\
+  (forall i l, nth_error tc i = Some l ->
+     fetch c (q + 2 + Z.of_nat i) = Some (lpos l - (q + 2)))%Z /\
+  (forall i l, nth_error tb i = Some l ->
+     fetch c (q + 2 + Z.of_nat (#|tc| + i)) = Some (lpos l - (q + 2)))%Z /\
+  placed (q + isize (emit_instr (Kswitch tc tb)))%Z rest.
+Proof.
+move=> Hb Hc /placed_app [Hi Hr]; split; last split; last split => //.
+- move: Hi; cbn [emit_instr] => /placed_app [[H0 [H1 _]] _].
+  have {}Hc : (Z.of_nat #|tc| < 16777216)%Z by exact: Hc.
+  rw /decode H0 opcode_of_word_op /= H1 (_ : Z.pow_pos 2 32 = 4294967296%Z) //.
+  congr (Some (Iswitch _ _, _)).
+  + rw Z.mod_small; first lia.
+    rw Z.shiftr_div_pow2 // (_ : (2 ^ 8 = 256)%Z) //.
+    rw Z.mul_comm Z.div_add // Z.div_small; lia.
+  + rw Z.mod_small; first lia.
+    rw (_ : 255%Z = Z.ones 8) // Z.land_ones // (_ : (2 ^ 8 = 256)%Z) //.
+    rw Z.mul_comm Z.mod_add // Z.mod_small; lia.
+  + lia.
+- move: Hi; cbn [emit_instr] => /placed_app [_ /placed_app [Ht _]] i l Hl.
+  have := placed_table _ _ _ _ Ht i l Hl; rw /isize /= => ->.
+  congr Some; lia.
+- move: Hi; cbn [emit_instr] => /placed_app [_ /placed_app [_ Ht]] i l Hl.
+  move: Ht; rw isize_table => Ht.
+  have := placed_table _ _ _ _ Ht i l Hl; rw /isize /=.
+  have -> : (q + (1 + (1 + 0)) + Z.of_nat #|tc| + Z.of_nat i =
+             q + 2 + Z.of_nat (#|tc| + i))%Z by lia.
+  move=> ->; congr Some; lia.
+Qed.
+
+Lemma isize_switch tc tb :
+  isize (emit_instr (Kswitch tc tb)) = (2 + Z.of_nat #|tc| + Z.of_nat #|tb|)%Z.
+Proof. rw /emit_instr isize_app isize_app /out_table /mapi !isize_table; cbn [isize item_size]; lia. Qed.
+
+Lemma decode_msb tl sl a sz q rest :
+  placed q (emit_instr (Kmakeswitchblock tl sl a sz) ++ rest) ->
+  exists id, nth_error gd id = Some (value_of_annot a) /\
+    decode c (Cpos q) = Some (Imakeswitchblock (lpos tl) (lpos sl) id sz, (q + 5)%Z) /\
+    placed (q + 5)%Z rest.
+Proof.
+move=> /placed_app [Hi Hr]; move: Hi => /= [H0 [H1 [H2 [[id [H3 Hid]] [H4 _]]]]].
+have E : isize (emit_instr (Kmakeswitchblock tl sl a sz)) = 5%Z by [].
+exists id; split => //; split; last by rw -E.
+move: H3 H4; rw (_ : (q + 1 + 1 + 1 = q + 1 + 2)%Z); first lia.
+rw (_ : (q + 1 + 2 + 1 = q + 1 + 3)%Z); first lia.
+move=> /fetch_count_nat H3 /fetch_count_nat H4.
+rw /decode H0 opcode_of_word_op /= H1 H2 H3 H4.
+congr (Some (Imakeswitchblock _ _ _ _, _)); lia.
+Qed.
+
+(** ** Straight-line windows *)
+
+Lemma star_one s s' : step_rel c gd s (Continue s') -> star c gd s s'.
+Proof. by move=> H; apply: (star_step _ _ _ _ _ H); apply: star_refl. Qed.
+
+Lemma slice_0 sp k : slice sp k 0 = Some [].
+Proof. done. Qed.
+
+Lemma slice_S sp k m x l :
+  nth_error sp k = Some x -> slice sp (S k) m = Some l -> slice sp k (S m) = Some (x :: l).
+Proof.
+rw /slice => Hk.
+have E : skipn k sp = x :: skipn (S k) sp.
+  elim: k sp Hk {l} => [|k IH] [|y sp] //=; first by case=> ->.
+  exact: IH.
+rw E /=; case: Nat.eqb_spec => // Hl [<-] /=.
+by [].
+Qed.
+
+Lemma slice_length sp k m l : slice sp k m = Some l -> #|l| = m.
+Proof. by rw /slice; case: Nat.eqb_spec => // ? [<-]. Qed.
+
+Lemma nth_val_app_r l1 l2 n :
+  #|l1| <= n -> nth_val (l1 ++ l2) n = nth_val l2 (n - #|l1|).
+Proof. by move=> H; rw /nth_val nth_error_app2. Qed.
+
+Lemma nth_val_nth_error sp n v : nth_val sp n = Some v -> nth_error sp n = Some (SVal v).
+Proof. by rw /nth_val; case: nth_error => // [[w|]] // [->]. Qed.
+
+Lemma app_eq_r {A} (W rest : list A) : W ++ rest = rest -> W = [].
+Proof. by move=> /(f_equal (@length _)); rw length_app; case: W => //= *; lia. Qed.
+
+Lemma concat_repeat_S {A} (x : list A) j :
+  concat (repeat x (S j)) = concat (repeat x j) ++ x.
+Proof. by rw (_ : S j = j + 1) ?repeat_app ?concat_app /= ?app_nil_r //; lia. Qed.
+
+Lemma sexec_rep_acc n j R R' :
+  1 <= j <= n + 1 ->
+  sexec (concat (repeat [Kpush; Kacc n] j)) R = Some R' ->
+  exists moved,
+    nth_val (SVal (r_accu R) :: r_sp R) (n + 1 - j) = Some (r_accu R') /\
+    slice (r_sp R) (n + 1 - j) (j - 1) = Some moved /\
+    r_sp R' = moved ++ SVal (r_accu R) :: r_sp R /\
+    r_env R' = r_env R /\ r_extra R' = r_extra R.
+Proof.
+elim: j R' => [|j IH] R' Hj; first lia.
+rw concat_repeat_S sexec_app.
+case: j IH Hj => [|j] IH Hj.
+- rw /=; case Hv: nth_val => [v|] //= [<-] /=.
+  by exists []; rw Nat.add_sub Hv.
+- case Hj': sexec => [Rj|] //.
+  have [moved [Hv [Hs [Hsp [He Hx]]]]] := IH Rj ltac:(lia) Hj'.
+  rw /= Hsp.
+  have Hm := slice_length _ _ _ _ Hs.
+  rw (nth_val_app_r (SVal (r_accu Rj) :: moved)) /=; first lia.
+  rw (_ : n - S #|moved| = n + 1 - S (S j)); first lia.
+  case Hv': nth_val => [v|] //= [<-] /=.
+  exists (SVal (r_accu Rj) :: moved); split; last split; last split => //.
+  + done.
+  + apply: slice_S.
+    * apply: nth_val_nth_error.
+      by move: Hv; rw (_ : n + 1 - S j = S (n + 1 - S (S j))); first lia.
+    * rw (_ : S (n + 1 - S (S j)) = n + 1 - S j); first lia.
+      by move: Hs; rw /= Nat.sub_0_r.
+Qed.
+
+Lemma sexec_rep_envacc n j R R' :
+  1 <= j <= n + 1 ->
+  sexec (concat (map (fun i => [Kpush; Kenvacc (n - i)]) (seq 0 j))) R = Some R' ->
+  exists vs,
+    field (r_env R) (2 + (n + 1 - j)) = Some (r_accu R') /\
+    fields_from (r_env R) (3 + (n + 1 - j)) (j - 1) = Some vs /\
+    r_sp R' = map SVal vs ++ SVal (r_accu R) :: r_sp R /\
+    r_env R' = r_env R /\ r_extra R' = r_extra R.
+Proof.
+elim: j R' => [|j IH] R' Hj; first lia.
+rw seq_S map_app concat_app sexec_app /=.
+case: j IH Hj => [|j] IH Hj.
+- rw /= Nat.sub_0_r; case Hv: field => [v|] //= [<-] /=.
+  by exists []; rw Nat.add_sub Hv.
+- case Hj': sexec => [Rj|] //.
+  have [vs [Hv [Hs [Hsp [He Hx]]]]] := IH Rj ltac:(lia) Hj'.
+  rw /= He; case Hv': field => [v|] //= [<-] /=.
+  exists (r_accu Rj :: vs); split; last split; last split => //.
+  + by rw (_ : n + 1 - S (S j) = n - S j); first lia.
+  + rw (_ : n + 1 - S (S j) = n - S j); first lia.
+    rw (_ : S (S (S (S (n - S j)))) = 3 + (n + 1 - S j)); first lia.
+    rw (_ : S (S (S (n - S j))) = 2 + (n + 1 - S j)); first lia.
+    rw Hv.
+    by move: Hs; rw /= Nat.sub_0_r => ->.
+  + by rw Hsp.
+Qed.
+
+Local Arguments op : simpl never.
+Local Arguments Z.add : simpl never.
+Local Arguments Z.sub : simpl never.
+
+Lemma pushes_rep_acc n j : pushes (concat (repeat [Kpush; Kacc n] j)) = j.
+Proof. by elim: j => //= j ->. Qed.
+
+Lemma cons_neq {A} (x : A) l : x :: l <> l.
+Proof. by move=> /(f_equal (@length _)) /=; lia. Qed.
+
+Lemma app_cons_neq {A} (W : list A) x l : W ++ x :: l <> l.
+Proof. by move=> /(f_equal (@length _)); rw length_app /=; lia. Qed.
+
+Lemma regs_eta R : R = mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R).
+Proof. by case: R. Qed.
+
+Local Ltac to_state :=
+  rw /at_pc /set_accu /set_sp; cbn [r_sp r_accu r_env r_extra].
+
+Local Ltac stepdec I :=
+  match goal with
+  | |- star _ _ _ (at_pc (Cpos ?p) _) =>
+      have Hd : decode c (Cpos q) = Some (I, p) by fin
+  end.
+
+Local Ltac lencontra :=
+  match goal with
+  | H : @eq (list _) ?a ?b |- _ =>
+      have := f_equal (@length _) H; rw /= ?length_app /=; lia
+  end.
+
+Lemma decode_pushacc_win n q :
+  n <> 0 ->
+  let its := if n <? 8 then [Word (op PUSHACC1 + Z.of_nat n - 1)]
+             else [Word (op PUSHACC); Zn n] in
+  placed q its -> decode c (Cpos q) = Some (Ipushacc n, (q + isize its)%Z).
+Proof.
+move=> Hn its; rw /its {its}.
+case: (Nat.ltb_spec n 8) => Hn8 Hi; last by fin.
+case: n Hn Hn8 Hi => [//|n] _ Hn8 Hi.
+by do 7 (case: n Hn8 Hi => [|n] Hn8 Hi; first by fin); lia.
+Qed.
+
+Lemma decode_pushenvacc_win n q :
+  let its := if n <=? 3 then [Word (op PUSHENVACC0 + Z.of_nat n)]
+             else [Word (op PUSHENVACC); Zn n] in
+  placed q its -> decode c (Cpos q) = Some (Ipushenvacc n, (q + isize its)%Z).
+Proof.
+move=> its; rw /its {its}; case: (Nat.leb_spec n 3) => Hn3 Hi; last by fin.
+by do 4 (case: n Hn3 Hi => [|n] Hn3 Hi; first by fin); lia.
+Qed.
+
+Lemma decode_pushconst_win k q :
+  is_immed k ->
+  let its := if is_immed k then
+               if k <=? 3 then [Word (op PUSHCONST0 + Z.of_nat k)]
+               else [Word (op PUSHCONSTINT); Zn k]
+             else [Word (op PUSHGETGLOBAL); Slot (Reloc_const (Const_b0 k))] in
+  placed q its -> decode c (Cpos q) = Some (Ipushconst (Z.of_nat k), (q + isize its)%Z).
+Proof.
+move=> Hk its; rw /its {its} Hk; case: (Nat.leb_spec k 3) => Hk3 Hi; last by fin.
+by do 4 (case: k Hk3 Hi => [|k] Hk3 Hi; first by fin); lia.
+Qed.
+
+(** One fused window of straight-line instructions runs as one machine
+    step with the effect [sexec] gives it. *)
+Lemma sl_exec W rest q R R' :
+  (step1 (W ++ rest)).2 = rest -> W <> [] -> forallb straight W ->
+  sexec W R = Some R' ->
+  (forall W' n, W = W' ++ [Kacc n] -> pushes W <= n + 1) ->
+  placed q (emit_code (W ++ rest)) ->
+  exists q', star c gd (at_pc (Cpos q) R) (at_pc (Cpos q') R') /\
+             placed q' (emit_code rest).
+Proof.
+move=> Hst HW Hstr Hex Hacc; rw emit_code_step.
+case Es: (step1 (W ++ rest)) Hst => [its r] /= Er; subst r.
+move=> /placed_app [Hits Hrest].
+exists (q + isize its)%Z; split => //.
+move: Es Hits Hex Hacc {Hrest}.
+case: W HW Hstr => [|i W1] HW; first by exfalso; apply: HW.
+move=> {HW} /= /andP [Hi Hstr].
+case: i Hi => //.
+- (* Kacc *)
+  move=> n _ [<-] /app_eq_r -> Hits; rw /= /nth_val.
+  case Hv: nth_error => [[v|]|] //= [<-] _.
+  have [Hd _] := decode_instr (Kacc n) _ q [] erefl erefl ltac:(by rw app_nil_r).
+  by apply: star_one; to_state; apply: SR_acc Hd _; rw /nth_val Hv.
+- (* Kenvacc *)
+  move=> n _ [<-] /app_eq_r -> Hits; rw /=.
+  case Hv: field => [v|] //= [<-] _.
+  have [Hd _] := decode_instr (Kenvacc n) _ q [] erefl erefl ltac:(by rw app_nil_r).
+  by apply: star_one; to_state; apply: SR_envacc Hd Hv.
+- (* Kpush *)
+  move=> _.
+  case: W1 Hstr => [|i2 W2] Hstr.
+  + destruct rest as [|i3 rest]; [|destruct i3];
+      try (match goal with s : structured_constant |- _ => destruct s end);
+      move=> Es Hits Hex _.
+    all: try (exfalso; move: Es; rw /=;
+      match goal with
+      | |- context [push_acc_chain ?n ?r 1] =>
+          have := push_acc_chain_suffix n r 1;
+          case: (push_acc_chain n r 1) => nb c' [_ HX]; case: (_ || _) => -[_ E]
+      | |- context [push_envacc_chain ?n ?r 1] =>
+          have := push_envacc_chain_suffix n r 1;
+          case: (push_envacc_chain n r 1) => nb c' [_ [_ HX]]; case: (_ || _) => -[_ E]
+      | _ => case=> _ E
+      end; try rw E in HX; lencontra).
+    all: case: Es => Eits; subst its; rw /= in Hex; case: Hex => <-.
+    all: have [Hd _] := decode_instr Kpush _ q [] erefl erefl ltac:(by rw app_nil_r).
+    all: by apply: star_one; to_state; apply: SR_push Hd.
+  + move: Hstr => /andP [Hi2 Hstr].
+    case: i2 Hi2 => // [n|n||n|[k]] _ Es Hits Hex Hacc; rw /= in Es.
+    * (* PUSHACC, PUSHACCMANY *)
+      have := push_acc_chain_suffix n (W2 ++ rest) 1.
+      case E: (push_acc_chain n (W2 ++ rest) 1) Es => [nb c'] Es [Hnb HX].
+      cbv beta iota in Es; case Hm: (_ || _) in Es.
+      -- case: Es => Eits Ec; subst its c'.
+         move: HX => /app_inv_tail HX; subst W2.
+         have HW : Kpush :: Kacc n :: concat (repeat [Kpush; Kacc n] (nb - 1)) =
+                   concat (repeat [Kpush; Kacc n] nb).
+           by case: nb Hnb {Hm Hits Hstr Hex Hacc E} => [|nb] Hnb; [lia|rw /= Nat.sub_0_r].
+         have Hp : nb <= n + 1.
+           have : Kpush :: Kacc n :: concat (repeat [Kpush; Kacc n] (nb - 1)) =
+                  (concat (repeat [Kpush; Kacc n] (nb - 1)) ++ [Kpush]) ++ [Kacc n].
+             rw HW -app_assoc.
+             by rw (_ : nb = S (nb - 1)) ?concat_repeat_S; [lia|rw /= Nat.sub_0_r].
+           by move=> /Hacc; rw /= pushes_rep_acc; lia.
+         have {}Hex : sexec (concat (repeat [Kpush; Kacc n] nb)) R = Some R' by rw -HW.
+         have [moved [Hv [Hs [Hsp [He Hx]]]]] := sexec_rep_acc n nb R R' ltac:(lia) Hex.
+         stepdec (Ipushaccmany n nb).
+         apply: star_one; to_state; rw Hsp He Hx.
+         by apply: SR_pushaccmany Hd _ Hv Hs; lia.
+      -- case: Es => Eits /app_eq_r EW; subst its W2.
+         rw /= /nth_val in Hex.
+         case Hv: (nth_error (SVal (r_accu R) :: r_sp R) n) Hex => [[v|]|] Hex //.
+         rw /= in Hex; case: Hex => <-.
+         case: (Nat.eqb_spec n 0) => [En|Hn0].
+         ++ subst n; move: Hv => /= [<-]; rw /= in Hits; stepdec Ipush.
+            by apply: star_one; to_state; apply: SR_push Hd.
+         ++ have E0 : (n =? 0) = false by apply/Nat.eqb_neq.
+            rw E0 in Hits; have Hd := decode_pushacc_win n q Hn0 Hits.
+            by apply: star_one; to_state; apply: SR_pushacc Hd _; rw /nth_val Hv.
+    * (* PUSHENVACC, PUSHENVACCMANY *)
+      have := push_envacc_chain_suffix n (W2 ++ rest) 1.
+      case E: (push_envacc_chain n (W2 ++ rest) 1) Es => [nb c'] Es [Hnb [Hmax HX]].
+      cbv beta iota in Es; case Hm: (_ || _) in Es.
+      -- case: Es => Eits Ec; subst its c'.
+         move: HX => /app_inv_tail HX; subst W2.
+         have HW : Kpush :: Kenvacc n ::
+                     concat (map (fun i => [Kpush; Kenvacc (n - i)]) (seq 1 (nb - 1))) =
+                   concat (map (fun i => [Kpush; Kenvacc (n - i)]) (seq 0 nb)).
+           by case: nb Hnb {Hm Hits Hmax Hstr Hex Hacc E} => [|nb] Hnb; [lia|rw /= !Nat.sub_0_r].
+         have {}Hex : sexec (concat (map (fun i => [Kpush; Kenvacc (n - i)]) (seq 0 nb))) R
+                        = Some R' by rw -HW.
+         have [vs [Hv [Hs [Hsp [He Hx]]]]] := sexec_rep_envacc n nb R R' ltac:(lia) Hex.
+         stepdec (Ipushenvaccmany (n + 1 - nb) nb).
+         apply: star_one; to_state; rw Hsp He Hx.
+         apply: SR_pushenvaccmany Hd _ _ _; first lia.
+         ++ by rw Nat.add_comm.
+         ++ by rw Nat.add_comm.
+      -- case: Es => Eits /app_eq_r EW; subst its W2.
+         rw /= in Hex.
+         case Hv: (field (r_env R) (2 + n)) Hex => [v|] Hex //.
+         rw /= in Hex; case: Hex => <-.
+         have Hd := decode_pushenvacc_win n q Hits.
+         by apply: star_one; to_state; apply: SR_pushenvacc Hd Hv.
+    * (* Kpush; Kpush *) exfalso; case: Es => _ E; lencontra.
+    * (* Kpush; Kpop *) exfalso; case: Es => _ E; lencontra.
+    * (* PUSHCONST *)
+      case: Es => Eits /app_eq_r EW; subst its W2.
+      have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
+      rw /= Hk in Hex; case: Hex => <-.
+      have Hd := decode_pushconst_win k q Hk Hits.
+      by apply: star_one; to_state; apply: SR_pushconst Hd.
+- (* Kpop *)
+  move=> n _.
+  case: W1 Hstr => [|i2 W2] Hstr.
+  + destruct rest as [|i3 rest]; [|destruct i3].
+    all: try (move=> /= -[_ Hst]; exfalso; move: Hst;
+              by [apply: cons_neq | move=> /esym; apply: cons_neq]).
+    all: move=> [<-] Hits /=; case Hdr: (drop n (r_sp R)) => [sp|] //= [<-] _.
+    all: have [Hd _] := decode_instr (Kpop n) _ q [] erefl erefl ltac:(by rw app_nil_r).
+    all: by apply: star_one; to_state; apply: SR_pop Hd Hdr.
+  + case: i2 Hstr => //= *; exfalso.
+    all: match goal with H : (_, _ :: _ ++ ?r) = (_, ?r) |- _ =>
+           have := f_equal (fun p => length (snd p)) H; rw /= length_app; lia end.
+- (* Kconst *)
+  case=> k _ [<-] /app_eq_r -> Hits Hex _.
+  have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
+  rw /= Hk in Hex; case: Hex => <-.
+  have [Hd _] := decode_instr (Kconst (Const_b0 k)) _ q [] erefl (Hk : instr_ok (Kconst (Const_b0 k)))
+                   ltac:(by rw app_nil_r).
+  by apply: star_one; to_state; apply: SR_const Hd.
+Qed.
+
+End Decode.
+
+
+
+
+(** ** Shape of the windows *)
+
+(** Instructions that can follow the first one in a fused window. *)
+Definition fusable (i : instruction) : bool :=
+  match i with Kpush | Kacc _ | Kenvacc _ | Kconst _ => true | _ => false end.
+
+Lemma fusable_rep_acc n j : forallb fusable (concat (repeat [Kpush; Kacc n] j)).
+Proof. by elim: j. Qed.
+
+Lemma fusable_rep_envacc n l :
+  forallb fusable (concat (map (fun i => [Kpush; Kenvacc (n - i)]) l)).
+Proof. by elim: l. Qed.
+
+Local Ltac one' W := refine (ex_intro _ W _); split; [reflexivity|split; [discriminate|]].
+
+Lemma step1_window l :
+  l <> [] -> ~ (exists c, l = Kpushfields 1 :: c /\ is_accu_dead c) ->
+  exists W, l = W ++ (step1 l).2 /\ W <> [] /\
+    ((exists n, W = [Kpop n; Kjump]) \/ forallb fusable (tl W)).
+Proof.
+case: l => [//|i l] _ Hpf.
+case: i Hpf => /=; try by move=> *; one' uconstr:([_]); right.
+- case: l => [|i l] Hpf; first by one' [Kpush]; right.
+  case: i Hpf; try by move=> *; one' uconstr:([Kpush]); right.
+  + move=> n _; have := push_acc_chain_suffix n l 1.
+    case: (push_acc_chain n l 1) => nb c' [_ E].
+    case: (_ || _) => /=.
+    * exists (Kpush :: Kacc n :: concat (repeat [Kpush; Kacc n] (nb - 1))).
+      split; first by rw {1}E. split => //; right; exact: fusable_rep_acc.
+    * by one' [Kpush; Kacc n]; right.
+  + move=> n _; have := push_envacc_chain_suffix n l 1.
+    case: (push_envacc_chain n l 1) => nb c' [_ [_ E]].
+    case: (_ || _) => /=.
+    * exists (Kpush :: Kenvacc n :: concat (map (fun i => [Kpush; Kenvacc (n - i)])
+                                                (seq 1 (nb - 1)))).
+      split; first by rw {1}E. split => //; right; exact: fusable_rep_envacc.
+    * by one' [Kpush; Kenvacc n]; right.
+  + by case=> k _; one' [Kpush; Kconst (Const_b0 k)]; right.
+- move=> n; case: l => [|i l] Hpf; first by one' [Kpop n]; right.
+  case: i Hpf; try by move=> *; one' uconstr:([Kpop n]); right.
+  by move=> _; one' [Kpop n; Kjump]; left; exists n.
+- case=> [|[|n]] Hpf; try by one' uconstr:([Kpushfields _]); right.
+  case Hd: (is_accu_dead l); last by one' [Kpushfields 1]; right.
+  by exfalso; apply: Hpf; exists l.
+Qed.
+
+(** The instruction after a proper prefix of a window. *)
+Lemma window_inv pre i k :
+  pre <> [] -> forallb straight pre ->
+  (exists k1, i :: k = k1 ++ (step1 (pre ++ i :: k)).2 /\ k1 <> []) ->
+  (i = Kjump /\ exists n, pre = [Kpop n]) \/ fusable i.
+Proof.
+move=> Hpre Hstr [k1 [Ek Hk1]].
+have Hpf : ~ (exists c, pre ++ i :: k = Kpushfields 1 :: c /\ is_accu_dead c).
+  move=> [c0 [E _]]; clear Ek.
+  case: pre Hpre Hstr E => [//|p pre] _ /= /andP [Hp _] E.
+  by case: E Hp => -> _.
+have [W [El [HW Hsh]]] := step1_window (pre ++ i :: k) ltac:(by destruct pre) Hpf.
+move: Ek El; set r := (step1 _).2 => Ek El; clearbody r.
+rw Ek app_assoc in El; move: El => /app_inv_tail EW; subst W.
+clear Hpf HW; case: pre Hpre Hstr Hsh => [//|p pre] _ _ /=.
+case: k1 Hk1 Ek => [//|i' k1] _ [-> _].
+case=> [[n [Ep Ei]]|]; last by rw forallb_app => /andP [_ /= /andP [-> _]]; right.
+left; subst p; case: pre Ei => [|p' pre] /=; first by case=> -> _; split=> //; exists n.
+by case=> _ /(f_equal (@length _)); rw length_app /=; lia.
+Qed.
+
+(** ** States matching symbolic code *)
+
+Section Match.
+Variables (c : code) (gd : list value) (lpos : label -> Z).
+#[local] Abbreviation placed := (placed c gd lpos).
+
+(** [matchk k t s R]: [s] is at the start of a window of the emitted code
+    of [pre ++ k], where [pre] (straight-line, at most [t + 1] pushes) is a
+    proper prefix of that window; running [pre] from [s] gives [R], up to
+    [accu] when [k] overwrites it. *)
+Definition matchk (k : bytecodes) (t : nat) (s : state) (R : regs) : Prop :=
+  exists pre q R0,
+    st_pc s = Cpos q /\ placed q (emit_code (pre ++ k)) /\
+    (pre <> [] -> exists k1, k = k1 ++ (step1 (pre ++ k)).2 /\ k1 <> []) /\
+    pushes pre <= t + 1 /\ forallb straight pre /\
+    sexec pre (regs_of s) = Some R0 /\ regs_eq (is_accu_dead k) R0 R.
+
+Lemma matchk_at q k t R : placed q (emit_code k) -> matchk k t (at_pc (Cpos q) R) R.
+Proof.
+move=> H; exists [], q, R; rw regs_of_at_pc.
+split => //; split => //; split; first by move=> E; exfalso; apply: E.
+split; first by rw /=; lia.
+by split => //; split => //; exact: regs_eq_refl.
+Qed.
+
+Lemma matchk_mono k t t' s R : t <= t' -> matchk k t s R -> matchk k t' s R.
+Proof.
+move=> Ht [pre [q [R0 [H1 [H2 [H3 [H4 H5]]]]]]].
+by exists pre, q, R0; do 3 (split => //); split => //; lia.
+Qed.
+
+Lemma regs_eq_false R0 R : regs_eq false R0 R -> R0 = R.
+Proof.
+move=> [E1 [E2 [E3 H]]]; case: H => // E4.
+by rw (regs_eta R0) (regs_eta R) E1 E2 E3 E4.
+Qed.
+
+Lemma sexec1_upto i k R0 R R1 :
+  regs_eq (is_accu_dead (i :: k)) R0 R -> straight i ->
+  sexec1 i R = Some R1 -> sexec1 i R0 = Some R1.
+Proof.
+case: i => //.
+- by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
+- by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
+- by move=> /regs_eq_false ->.
+- by move=> n /regs_eq_false ->.
+- by case=> k' /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
+Qed.
+
+Lemma sexec_one i R : sexec [i] R = sexec1 i R.
+Proof. by rw /=; case: sexec1. Qed.
+
+(** One straight-line symbolic instruction. *)
+Lemma advance i k t s R R1 :
+  matchk (i :: k) t s R -> straight i -> sexec1 i R = Some R1 ->
+  (forall n, i = Kacc n -> t <= n) ->
+  exists s', star c gd s s' /\ matchk k (if i is Kpush then S t else t) s' R1.
+Proof.
+move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hpu [Hst [Hse Heq]]]]]]]]] Hi Hx Hacc.
+have Hx0 := sexec1_upto _ _ _ _ _ Heq Hi Hx.
+have Hse' : sexec (pre ++ [i]) (regs_of s) = Some R1 by rw sexec_app Hse sexec_one.
+have [k1 [Ek Hk1]] : exists k1, i :: k = k1 ++ (step1 (pre ++ i :: k)).2 /\ k1 <> [].
+  case: pre Hwin {Hpl Hpu Hst Hse Hse' Heq} => [|p pre] Hwin; last by apply: Hwin.
+  have Hpf : ~ (exists c0, i :: k = Kpushfields 1 :: c0 /\ is_accu_dead c0).
+    by move=> [c0 [[Ei _] _]]; move: Hi; rw Ei.
+  by have [W [El [HW _]]] := step1_window (i :: k) ltac:(discriminate) Hpf; exists W.
+case: k1 Ek Hk1 => [//|i' k1'] [<- Ek] _.
+have Hpl' : placed q (emit_code ((pre ++ [i]) ++ k)) by rw -app_assoc.
+case: k1' Ek => [|i'' k1''] Ek.
+- have Hw : (step1 ((pre ++ [i]) ++ k)).2 = k by rw -app_assoc; exact: esym Ek.
+  have [q' [Hstar Hq']] := sl_exec c gd lpos (pre ++ [i]) k q (regs_of s) R1 Hw
+    ltac:(by case: pre {Hwin Hpl Hpu Hst Hse Hse' Hpl' Hw Ek})
+    ltac:(by rw forallb_app Hst /= Hi) Hse'
+    ltac:(by move=> W' n /(@app_inj_tail instruction) [_ En]; rw pushes_app En /=;
+                    have := Hacc n En; lia) Hpl'.
+  exists (at_pc (Cpos q') R1); split; last exact: matchk_at.
+  by rw -[s]at_pc_regs_of Hpc.
+- exists s; split; first exact: star_refl.
+  exists (pre ++ [i]), q, R1; split => //; split => //; split.
+    by move=> _; exists (i'' :: k1''); rw -app_assoc.
+  split; first by rw pushes_app; case: i {Hi Hx Hx0 Hacc Hse' Hpl' Ek Heq Hwin Hpl} => /=; lia.
+  split; first by rw forallb_app Hst /= Hi.
+  by split => //; exact: regs_eq_refl.
+Qed.
+
+(** Instructions that are a window of their own, emitted by [emit_instr]. *)
+Definition ctrl (i : instruction) : bool :=
+  match i with
+  | Klabel _ | Kpush | Kacc _ | Kenvacc _ | Kconst _ | Kpop _ | Kjump
+  | Kpushfields 1 => false
+  | _ => true
+  end.
+
+Lemma step1_ctrl i k : ctrl i -> step1 (i :: k) = (emit_instr i, k).
+Proof. by case: i => // -[|[|n]]. Qed.
+
+Lemma ctrl_not_dead i k : ctrl i -> is_accu_dead (i :: k) = false.
+Proof. by case: i. Qed.
+
+(** At a non-fusable instruction, [pre] is empty. *)
+Lemma matchk_pre_nil i k t s R :
+  matchk (i :: k) t s R -> ~~ fusable i -> i <> Kjump ->
+  exists q, st_pc s = Cpos q /\ placed q (emit_code (i :: k)) /\
+            regs_eq (is_accu_dead (i :: k)) (regs_of s) R.
+Proof.
+move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hpu [Hst [Hse Heq]]]]]]]]] Hf Hj.
+case: pre Hpl Hwin Hpu Hst Hse => [|p pre] Hpl Hwin Hpu Hst Hse.
+- by case: Hse => E; subst R0; exists q.
+- exfalso.
+  case: (window_inv (p :: pre) i k ltac:(discriminate) Hst (Hwin ltac:(discriminate))).
+    by case.
+  by rw (negbTE Hf).
+Qed.
+
+Lemma matchk_ctrl i k t s R :
+  matchk (i :: k) t s R -> ctrl i ->
+  exists q, s = at_pc (Cpos q) R /\ placed q (emit_instr i ++ emit_code k).
+Proof.
+move=> H Hc.
+have [q [Hpc [Hpl Heq]]] := matchk_pre_nil _ _ _ _ _ H
+  ltac:(by clear H; case: i Hc) ltac:(by clear H; case: i Hc).
+exists q; split.
+- by rw (ctrl_not_dead _ _ Hc) in Heq; rw -(regs_eq_false _ _ Heq) -Hpc at_pc_regs_of.
+- by move: Hpl; rw emit_code_step step1_ctrl.
+Qed.
+
+Lemma matchk_label l k t s R :
+  matchk (Klabel l :: k) t s R ->
+  exists q, st_pc s = Cpos q /\ lpos l = q /\ matchk k t s R.
+Proof.
+move=> H; have [q [Hpc [Hpl Heq]]] := matchk_pre_nil _ _ _ _ _ H erefl ltac:(discriminate).
+move: Hpl; rw emit_code_step /= => -[Hl Hpl].
+exists q; split => //; split => //.
+have -> : s = at_pc (Cpos q) R by rw -(regs_eq_false _ _ Heq) -Hpc at_pc_regs_of.
+exact: matchk_at.
+Qed.
+
+(** [Kjump] is RETURN, possibly fused with a preceding [Kpop n]. *)
+Lemma matchk_jump k t s R :
+  matchk (Kjump :: k) t s R ->
+  exists q n p, st_pc s = Cpos q /\ decode c (Cpos q) = Some (Ireturn n, p) /\
+    drop n (st_sp s) = Some (r_sp R) /\ st_accu s = r_accu R /\
+    st_env s = r_env R /\ st_extra s = r_extra R.
+Proof.
+move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hpu [Hst [Hse Heq]]]]]]]]].
+have {}Heq := regs_eq_false _ _ Heq; subst R0.
+case: pre Hpl Hwin Hpu Hst Hse => [|p pre] Hpl Hwin Hpu Hst Hse.
+- case: Hse => <-; exists q, 0.
+  move: Hpl; rw emit_code_step /= => Hpl.
+  have [Hd _] := decode_instr c gd lpos Kjump _ q _ erefl erefl Hpl.
+  eexists; split => //; split; first exact: Hd.
+  by split => //.  
+- have [[_ [n En]]|//] :=
+    window_inv (p :: pre) Kjump k ltac:(discriminate) Hst (Hwin ltac:(discriminate)).
+  rw En in Hpl Hse; move: Hse; rw /=; case Hd: drop => [sp|] //= [<-].
+  exists q, n; move: Hpl; rw emit_code_step /= => Hpl.
+  have [Hd' _] := decode_instr c gd lpos (Kreturn n) _ q _ erefl erefl Hpl.
+  by eexists; split => //; split; first exact: Hd'.
+Qed.
+
+(** PUSHFIELDS, and its [Kpushfields 1] peephole rule (GETFIELD0 then a
+    virtual [Kpush] that is the [pre] of the next window). *)
+Lemma accu_dead_window k :
+  is_accu_dead k -> exists k1, k = k1 ++ (step1 (Kpush :: k)).2 /\ k1 <> [].
+Proof.
+destruct k as [|i0 c0]; first done.
+destruct i0 as [| n | n | | | | | | | | | | | | [k] | | | | | | |]; try done; move=> _;
+  simpl.
+- have := push_acc_chain_suffix n c0 1.
+  case: (push_acc_chain n c0 1) => nb c' [_ E]; case: (_ || _) => /=.
+  + by exists (Kacc n :: concat (repeat [Kpush; Kacc n] (nb - 1))); rw {1}E.
+  + by exists [Kacc n].
+- have := push_envacc_chain_suffix n c0 1.
+  case: (push_envacc_chain n c0 1) => nb c' [_ [_ E]]; case: (_ || _) => /=.
+  + by exists (Kenvacc n :: concat (map (fun i => [Kpush; Kenvacc (n - i)])
+                                       (seq 1 (nb - 1)))); rw {1}E.
+  + by exists [Kenvacc n].
+- by exists [Kconst (Const_b0 k)].
+Qed.
+
+Lemma matchk_pushfields n k t t' s R fs :
+  matchk (Kpushfields n :: k) t s R -> fields_from (r_accu R) 0 n = Some fs ->
+  exists s', star c gd s s' /\ matchk k t' s' (set_sp R (map SVal fs ++ r_sp R)).
+Proof.
+move=> H Hfs.
+have [q [Hpc [Hpl Heq]]] := matchk_pre_nil _ _ _ _ _ H erefl ltac:(discriminate).
+have {}Heq := regs_eq_false _ _ Heq.
+have Es : s = at_pc (Cpos q) R by rw -Heq -Hpc at_pc_regs_of.
+subst s; move: Hpl; rw emit_code_step.
+have Hgen : forall m, step1 (Kpushfields m :: k) = (emit_instr (Kpushfields m), k) ->
+    placed q ((step1 (Kpushfields m :: k)).1 ++ emit_code (step1 (Kpushfields m :: k)).2) ->
+    fields_from (r_accu R) 0 m = Some fs ->
+    exists s', star c gd (at_pc (Cpos q) R) s' /\
+               matchk k t' s' (set_sp R (map SVal fs ++ r_sp R)).
+  move=> m -> /= Hpl Hfs'.
+  have [Hd Hq] := decode_instr c gd lpos (Kpushfields m) _ q _ erefl erefl Hpl.
+  exists (at_pc (Cpos (q + isize (emit_instr (Kpushfields m)))) (set_sp R (map SVal fs ++ r_sp R))).
+  split; first by apply: star_one; apply: SR_pushfields Hd Hfs'.
+  exact: matchk_at.
+clear H; case: n Hfs => [|[|n']] Hfs.
+1: by move=> Hpl; apply: (Hgen 0 erefl Hpl Hfs).
+2: by move=> Hpl; apply: (Hgen (S (S n')) erefl Hpl Hfs).
+case Hd: (is_accu_dead k).
+2: by move=> Hpl; apply: (Hgen 1 _ Hpl Hfs); rw /= Hd.
+have -> : step1 (Kpushfields 1 :: k) = ([Word (op GETFIELD0)], Kpush :: k) by rw /= Hd.
+move=> /placed_app [[Hw _] Hpl].
+move: Hfs; rw /=; case Hf: (field (r_accu R) 0) => [f|] //= [<-].
+have Hdec : decode c (Cpos q) = Some (Igetfield 0, (q + 1)%Z).
+  by rw /decode Hw opcode_of_word_op.
+exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
+  by apply: star_one; apply: SR_getfield Hdec Hf.
+exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
+split => //; split => //; split.
+  by move=> _; apply: accu_dead_window.
+split; first by rw /=; lia.
+by split => //; split => //; do 3 (split => //); left.
+Qed.
+
+(** A label inside emitted code is emitted at its position. *)
+Lemma placed_label A l B q :
+  placed q (emit_code (A ++ Klabel l :: B)) -> placed (lpos l) (emit_code (Klabel l :: B)).
+Proof.
+have [n Hn] : exists n, need A < n by exists (S (need A)).
+elim: n A Hn q => [|n IH] A Hn q; first lia.
+case: A Hn => [|a A'] Hn.
+  by move=> Hpl; have := Hpl; rw emit_code_step /= => -[->].
+rw emit_code_step.
+case Hpf: (match a with Kpushfields 1 => is_accu_dead (A' ++ Klabel l :: B) | _ => false end).
+- case: a Hn Hpf => // -[|[|//]] // Hn Hpf.
+  have -> : step1 ((Kpushfields 1 :: A') ++ Klabel l :: B) =
+            ([Word (op GETFIELD0)], (Kpush :: A') ++ Klabel l :: B) by rw /= Hpf.
+  move=> /placed_app [_ Hpl]; apply: IH Hpl.
+  by move: Hn; rw /need /=; lia.
+- have Hnpf : ~ (exists c0, (a :: A') ++ Klabel l :: B = Kpushfields 1 :: c0 /\ is_accu_dead c0).
+    by move=> [c0 [[Ea Ec] Hd]]; move: Hpf; rw Ea /= Ec Hd.
+  have [W [El [HW Hsh]]] := step1_window ((a :: A') ++ Klabel l :: B) ltac:(discriminate) Hnpf.
+  move: El; set r := (step1 _).2 => El; clearbody r.
+  move=> /placed_app [_ Hpl].
+  have [m [[EA Er]|[EW Em]]] := app_eq_app _ _ _ _ El.
+  + rw Er in Hpl; apply: IH Hpl.
+    have HA : #|m| < #|a :: A'|.
+      by rw EA length_app; case: W HW {El EA Hsh Er} => //= *; lia.
+    have := need_le m; have := need_ge (a :: A'); lia.
+  + case: m EW Em => [|m0 m'] EW Em.
+    * rw app_nil_r in EW; subst W; rw /= in Em; rw -Em in Hpl.
+      apply: (IH [] _ _ Hpl); have := need_ge (a :: A'); move: Hn; rw /= => *; lia.
+    * exfalso; case: Em => El0 _; subst m0 W.
+      case: Hsh => [[n0 Ew]|].
+      -- move: Ew => /= [_]; case: (A') => [|a' A''] /=; first by case.
+         by case=> _ /(f_equal (@length _)); rw length_app /=; lia.
+      -- by rw /= forallb_app /= => /andP [_].
+Qed.
+
+End Match.
