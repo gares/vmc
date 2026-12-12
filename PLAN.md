@@ -1,0 +1,167 @@
+# VMC: high-level mechanization plan (RefinedC ↔ MetaRocq)
+
+## Context
+
+**Goal.** Prove that the reduction machine behind `vm_compute` and VM conversion agrees with MetaRocq's conversion.
+
+**Scope decisions (made with the user):**
+- **Verify the C interpreter first.** The C interpreter (`rocq/kernel/byterun`) is verified with RefinedC. The OCaml bytecode compiler (`vmbytegen.ml` …) and the OCaml conversion and readback code (`vconv.ml`, `vm.ml`) are modelled in Rocq, not verified as OCaml code.
+- **Target soundness of VM conversion** with respect to MetaRocq conversion.
+- **First fragment:** the core λ-calculus with inductive types (constructors, match, fix/cofix, accumulators). Primitive int63 and floats come in later milestones.
+
+**Facts from exploration that shape the plan:**
+- **The interpreter.** `rocq_interprete` (`rocq_interp.c:287-2048`) is one function of about 1,760 lines with 141 opcode handlers.
+  - The list of 141 opcodes has a single source: `kernel/genOpcodeFiles.ml`.
+  - **Dispatch:** the interpreter uses computed `goto` when `THREADED_CODE` is set and a `switch` otherwise. RefinedC preprocesses with `-DDEBUG`, so it sees only the `switch` version (`refinedc/frontend/cerb_wrapper.ml:59-75`).
+- **C that RefinedC can't take as written.** Nested side effects such as `*sp++` are rejected (`refinedc/frontend/ail_to_coq.ml:485,533`). Caesium has no floats. A right shift of a negative signed integer, as in `Long_val`, is undefined behaviour in Caesium. Inline `asm` is silently erased.
+- **The OCaml runtime.** The interpreter allocates in the OCaml heap (`Alloc_small` and others). The GC can move objects; `Setup_for_gc` saves `accu` and `env` on the VM stack beforehand. The VM stack is a GC root through `caml_scan_roots_hook` (`rocq_memory.c`). Primitive operations and pending signals call back into OCaml.
+- **Gaps in MetaRocq.**
+  - PCUIC has no eta conversion and no SProp proof irrelevance. It also has no reduction rules for primitive operations: `tPrim` holds only literals, and operations such as `add` never reduce.
+  - The cast kinds `VmCast` and `NativeCast` disappear in TemplateToPCUIC.
+  - There is no strong-reduction, accumulator or readback semantics anywhere.
+- **Specification targets in MetaRocq.**
+  - Declarative conversion: `convSpec`/`cumulSpec` (`pcuic/theories/PCUICCumulativitySpec.v:204`).
+  - Algorithmic conversion: `conv_cum` / `cumulAlgo_gen`, with `convSpec_convAlgo` (`PCUICConversion.v:4055`).
+  - The safe checker: `isconv_term_sound` (`safechecker/theories/PCUICSafeConversion.v:6187`).
+  - Reduction: `red1`/`red` (`PCUICReduction.v`) and weak call-by-value evaluation `eval` (`PCUICWcbvEval.v:231`).
+  - Normal forms: `whne`/`whnf`/`nf` (`PCUICNormal.v`).
+
+## Main theorem (target statement)
+
+> Let Σ be a well-formed environment and t, u well-typed in Γ. If the modelled VM conversion test, run on the bytecode that the modelled compiler produces and executed by the verified C interpreter, says t ≡ u, then Σ;Γ ⊢ t =ₛ u.
+
+Here `=ₛ` is MetaRocq's `convSpec`, extended with eta (and, in the later primitive milestones, with primitive-operation reduction). In the first milestones, t and u contain no primitive values or operations. The proof is partial correctness: if the VM does not terminate, the theorem says nothing. Completeness (convertible terms make the VM answer "yes", given normalization) is a stretch goal.
+
+## Architecture: five layers with a refinement proof between each pair
+
+```
+L0  MetaRocq PCUIC + VMC extensions (eta; prim-op reduction later)   [spec]
+ ▲  denotation (v ≈ t): λ-acc evaluation ⊆ PCUIC reduction; conv_val ⊆ convSpec+η
+L1  λ-acc: Rocq model of Genlambda + accumulator semantics        [Grégoire–Leroy 2002]
+ ▲  compiler correctness: machine run of compile(l) simulates L1 evaluation
+L2  Abstract VM: 141-instruction small-step machine on abstract values
+ ▲  representation: abstract values ↔ OCaml heap words (headers, tags, fields)
+L3  Memory-level VM state in Caesium/Iris (stack array, registers, logical OCaml blocks)
+ ▲  RefinedC: each C handler implements one L2 step; dispatch-loop invariant
+L4  C code: verification-friendly variant of rocq_interp.c (switch dispatch)
+```
+
+## Workstreams
+
+**A. Spec extensions to MetaRocq** (`theories/Spec/`)
+- Define the extended conversion `convSpecη` (convSpec plus lambda eta) and prove the basic metatheory needed for it.
+- Define the fragment predicate (no `tPrim`, no primitive constants) that the first milestones' theorem assumes.
+- Later (M4, M5): a primitive-operation reduction rule. When a registered primitive constant is applied to `tPrim` literals, it reduces to the result computed by a Rocq model: Rocq's `Uint63` specification for int63, and later `SpecFloat` for floats.
+- Keep these extensions in separate files on top of the pinned MetaRocq, so MetaRocq itself is not forked. Reuse `PCUICReduction`, `PCUICCumulativitySpec`, `PCUICNormal` and `PCUICPrimitive`.
+
+**B. λ-acc layer** (`theories/Lambda/`)
+- Port `genlambda.ml` to Rocq as a function from PCUIC terms to the lambda IR. Port its `optimize`/`simplify` passes too, or prove them correct separately.
+- Define a weak call-by-value semantics with **accumulators** for open and stuck terms, following Grégoire–Leroy 2002. The atoms and zippers are `Zapp`, `Zfix`, `Zswitch` and `Zproj` (`vmvalues.ml:279`).
+- Define a **denotation relation** `v ≈ t` ("value v denotes PCUIC term t", up to reduction). Closures denote λ-terms with their environment substituted, and accumulators denote neutral terms (`whne`). This is a proof device for stating soundness; it is not the OCaml `vm_compute` readback (`vnorm.ml`), which comes in M6. A relation, not a function, so that L2 closures holding compiled code never have to be decompiled.
+- **Key lemma:** if l is the lambda translation of t and l evaluates to v, then t reduces to some t' with v ≈ t'.
+- Port the conversion test `conv_val`/`conv_whd` (`vconv.ml:72-234`) and prove it sound: if v1 ≈ t1, v2 ≈ t2 and `conv_val v1 v2 = true`, then t1 and t2 are related by `convSpecη`.
+
+**C. Abstract machine and compiler** (`theories/Machine/`)
+- **Instruction set.** Generate the Rocq instruction type from `kernel/genOpcodeFiles.ml`, so there is no hand-copied opcode list.
+- **Machine.** Define a small-step semantics over abstract values: closures, recursive closures, accumulators and blocks. Leave room in the value type for primitive values, added in M4 and M5.
+- **Compiler.** Port `compile_lam` (`vmbytegen.ml:564-845`) and the peephole rules in `vmemitcodes.ml:emit`.
+- **Compiler correctness.** Prove that running the compiled code simulates L1, in the ZINC/CompCert style. The machine re-entries that the conversion test performs (`vm.ml`: `apply_arguments`, `reduce_fix` …, e.g. to eta-expand) are modelled as machine runs.
+
+**D. Memory representation** (`theories/Repr/`, Iris)
+- **Value layout.** Model the OCaml value layout: header word, tag, `Closure_tag`/`Infix_tag`, the accumulator layout `[accumulate | 2 | atom | args…]`, and tagged integers.
+- **GC: split into two proofs.** OCaml's GC moves blocks (minor collections, compaction) at any allocation or signal check, while Caesium's memory never moves. So:
+  1. **Functional correctness in a non-moving model.** The RefinedC proofs treat allocation as returning a fresh, immovable block.
+  2. **Rooting discipline.** At every point where a collection can happen, every live heap pointer is in a root: the VM stack between `rocq_sp` and `rocq_stack_high`, the `CAMLparam` roots, or global data. No block is partially initialised there. In RefinedC this is an "unrooted value" type that each allocation call removes, so using a stale pointer afterwards is a type error.
+  3. **Glue lemma, proved once.** Under the discipline, a moving collector behaves like the non-moving model up to renaming addresses, following Melocoton's (POPL 2023) logical-block model. This keeps the moving-GC reasoning out of the per-handler proofs.
+- **Runtime functions.** Give trusted RefinedC/Iris specifications to `caml_alloc_small`, `caml_alloc_shr`, `caml_initialize`, `caml_modify`, `caml_process_pending_actions_exn` and the callbacks. Follow the pattern of the abstract `malloc_block` predicate (`refinedc/theories/typing/malloc.v`, `include/refinedc_malloc.h`).
+- **Refinement types.** Define RefinedC types `vmval<v>`, `vmstack<vs>` and `vmstate<σ>` that refine L2 states.
+
+**E. C verification** (`c/`, a RefinedC project)
+- **Rewriting before Caesium.** Constructs that Cerberus/Caesium rejects or treats as undefined are rewritten in the verification copy before it goes through RefinedC. Examples: `*sp++`/`*--sp` become a separate access and a separate pointer update; nested or compound assignments are split; `Long_val`'s signed right shift is replaced. Each rewrite keeps the original code in a comment directly next to it, in a fixed format (e.g. `/* ORIG: *--sp = accu; */`), so a reviewer can compare them line by line.
+- **Discrepancy report.** `c/DISCREPANCIES.md` lists every difference between the verified copy and the upstream `rocq/kernel/byterun` sources: location, original code, rewritten code, the category (side-effect splitting, UB-free arithmetic, handler extraction, removed `asm`/threaded dispatch, …), and why the rewrite preserves behaviour. It is updated in the same change as each rewrite and is part of the trusted base.
+- **Verification-friendly variant of `rocq_interp.c`.** Keep the `switch` dispatch, and put each handler in its own `static inline` function `step_<OP>(state*)` so proofs stay per function. Implement `Long_val` and the other shifts without undefined behaviour. Leave the primitive handlers (`CHECK*INT63`, `CHECK*FLOAT`, `CHECKCAMLCALL*`) out of the verified variant for now: on the fragment their opcodes never occur, and the verified dispatch treats them as unreachable (recorded in `c/DISCREPANCIES.md`).
+- **Specifications.**
+  - Each `step_<OP>` gets the spec "state represents σ ⇒ the new state represents σ' with σ →L2 σ'".
+  - The loop invariant: "∃σ. the state represents σ ∧ σ₀ →* σ".
+  - `rocq_interprete`: if it returns normally, `accu` represents v with σ₀ →* final(v).
+- **Supporting files.** Also verify `rocq_memory.c` (stack reallocation) and the parts of `rocq_fix_code.c` needed for switch-mode code.
+- **Threaded code.** Treat computed-goto dispatch as equal to switch dispatch; this is a trusted assumption.
+- **Reuse from RefinedC.** `examples/ocaml_runtime.c` (`Val_long`/`Is_block`), `examples/tagged_ptr.c` (tagged pointers), `RC_MACRO` rules (`examples/wrapping_add.c`), `theories/typing/array.v` (the stack as an array) and `RC_FOCUS` (verify one handler at a time).
+
+**F. Validating the trusted links** (`tools/`)
+- **Compiler model vs real compiler.** Extract the Rocq compiler model. Compare its bytecode with the real `Vmbytegen` and `Vmemitcodes` output, dumped by a small Rocq plugin, on a corpus that includes Rocq's VM test-suite.
+- **Rewrite check.** A script checks that every `ORIG:` comment in the verified copy matches the upstream source at the location recorded in `c/DISCREPANCIES.md`, and that every rewrite has an entry there. This catches drift when Rocq's sources change.
+- **Verified C variant vs original.** Build Rocq with the verified C variant and run the VM part of the test-suite. Benchmark it against the original. Later, propose the refactors upstream.
+
+## Milestones
+
+Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is committed together with the work it describes.
+
+**M0, infrastructure**
+- [x] Commit this plan as `PLAN.md` at the repository root, linked from `README.setup.md` (first step)
+- [ ] `CLAUDE.md` with the project conventions: the working conventions below and the C rewrite rule (rewrite rejected constructs, keep the original in an `ORIG:` comment, record the change in `c/DISCREPANCIES.md`)
+- [ ] dune project: `dune-project` with `(using rocq 0.11)`, `theories/` depending on MetaRocq
+- [ ] `c/` RefinedC project (`rc-project.toml`), `c/DISCREPANCIES.md` skeleton
+- [ ] Opcode generator from `kernel/genOpcodeFiles.ml`
+- [ ] Build/check script, documented in `README.setup.md`
+
+**M1, vertical slice** (`ACC`, `PUSH`, `APPLY`, `GRAB`, `RETURN`, `CLOSURE`, `MAKEBLOCK`, `SWITCH`, `ACCUMULATE`, `STOP` through every layer; removes the main risks early)
+- [ ] L0: `convSpecη` and the primitive-free fragment predicate (A)
+- [ ] L1: lambda IR, accumulator semantics, denotation `v ≈ t`, evaluation-soundness lemma (B)
+- [ ] L2: abstract machine, compiler port, simulation proof (C)
+- [ ] L3: value layout, non-moving allocation model, rooting-discipline type, GC glue lemma (D)
+- [ ] L4: rewritten C handlers with `ORIG:` comments, RefinedC proofs, dispatch-loop invariant (E)
+- [ ] Slice theorem connecting L4 to L0
+
+**M2, core fragment** (all handlers except the primitive ones)
+- [ ] fix/cofix: `CLOSUREREC`, `CLOSURECOFIX`, `OFFSETCLOSURE*`, `GRABREC`
+- [ ] Strong reduction: `MAKESWITCHBLOCK`, `MAKEACCU`, `BRANCH`, `PROJ` (cofix forcing)
+- [ ] Remaining stack, environment, application and block handlers
+- [ ] Stack capacity: `ENSURESTACKCAPACITY`, `check_stack`, `realloc_rocq_stack`
+- [ ] `conv_val`/`conv_whd` soundness with respect to `convSpecη`
+
+**M3, integration**
+- [ ] Main theorem for the primitive-free fragment
+- [ ] `Print Assumptions` shows only the trusted base
+- [ ] Differential testing (F): bytecode comparison, VM test-suite on a Rocq built with the verified interpreter
+
+**Later milestones**
+- [ ] M4, primitive int63: primitive-operation reduction in L0, `CHECK*INT63` handlers with the `CheckPrimArgs` fallback (64-bit native uint63 only)
+- [ ] M5, primitive floats: `CHECK*FLOAT` and `rocq_float64.c`, with trusted external specifications against SpecFloat (Caesium has no floats)
+- [ ] M6, `vm_compute` (last): readback (`vnorm.ml`) and the theorem that `vm_compute` returns a term convertible to its input
+
+**Out of scope for now:** primitive arrays and strings (`CHECKCAMLCALL*`); universe instances (`SUBSTINSTANCE`); SProp proof irrelevance; native compute; 32-bit uint63 emulation; completeness.
+
+## Working conventions
+
+- **Progress reports every 10 minutes** while work is running: what was done, what is in progress, and any blockers.
+- **Delegate to subagents**, especially proofs: independent lemmas, handlers or files go to parallel subagents, each briefed with the relevant definitions and the statement to prove. Their results are checked by building before a box is ticked.
+- **Commit messages are short and say what changed, not how** (e.g. "Prove ACC handler", "Add accumulator semantics").
+- **Tick the plan.** When a task is done, tick its box in `PLAN.md` in the same commit.
+
+## Trusted base (to be documented as assumptions)
+
+- The OCaml-side compiler, conversion and readback agree with their Rocq models. This is checked by testing in F, not proved.
+- The specifications of the OCaml runtime: allocation, GC and callbacks.
+- Computed-goto dispatch equals switch dispatch.
+- The rewrites listed in `c/DISCREPANCIES.md` preserve the behaviour of the upstream C code.
+- The C compiler, and Cerberus/Caesium's model of C.
+- MetaRocq's own axioms: the guard condition, and normalization where it is used.
+
+## Main risks
+
+| Risk | Mitigation |
+|---|---|
+| A moving GC inside Caesium: any allocation may move blocks, so a heap pointer held in a C local across it dangles; Caesium cannot express moving memory, and ignoring it would be unsound | The split in workstream D: non-moving functional proofs, a rooting-discipline type, and one glue lemma. Try all three in M1 on the allocating opcodes (`CLOSURE`, `MAKEBLOCK`, `GRAB`) before scaling up. |
+| Proof size and time for 141 handlers | One function per handler; `RC_FOCUS`; custom Lithium rules for VM types. |
+| Mismatch between PCUIC and Rocq's kernel (eta, primitives, casts) | Keep the extensions in workstream A small and explicit, as named definitions. |
+| The C variant drifts from the original | Build Rocq with it and diff against the original (F). |
+
+## Verification
+
+- `dune build` of `theories/`, with no `Admitted` in the final development.
+- `refinedc check` on every C file in `c/src/`.
+- The rewrite check passes: every `ORIG:` comment matches upstream and every rewrite is listed in `c/DISCREPANCIES.md`.
+- `Print Assumptions vmc_conv_sound` shows only the trusted base above.
+- The differential tests in `tools/` pass: matching bytecode, and the VM test-suite passing on a Rocq built with the verified interpreter.
+- Use the `rocq` MCP server (`build`, `step`, `check`) for interactive proof work.
