@@ -131,7 +131,7 @@ void step_ACC7(struct vm_state *s) {
 [[rc::ensures("own p : {(L, (pc0 + 1), stk, w, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) stk w e x h)]",
               "{handler (vl_prog L) ACC (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc => //; vm_lookup.")]]
 void step_ACC(struct vm_state *s) {
         print_instr("ACC");
         /* ORIG: accu = sp[*pc++]; */
