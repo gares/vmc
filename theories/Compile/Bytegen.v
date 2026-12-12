@@ -22,8 +22,6 @@
 
     - de Bruijn indices of [Lrel] are 0-based in the IR, 1-based in
       genlambda: [Lrel n] is compiled as OCaml's [Lrel (_, n+1)].
-    - The ghost data of the IR (the inductive carried by [Lint] and
-      [Lmakeblock]) is ignored.
     - [Lcase] in the IR has no return-type code (see Syntax.v). Where OCaml
       compiles it ([compile_lam env ret_env t sz [Kpop sz; Kstop]]) the port
       emits the code of an empty return type, [[Kpop sz; Kstop]], with the
@@ -382,7 +380,7 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
   | Lrel n =>
       k <- pos_rel (S n) cenv sz ;; ret (k :: cont)
 
-  | Lint _ i => compile_structured_constant (Const_b0 i) sz cont
+  | Lint i => compile_structured_constant (Const_b0 i) sz cont
 
   | Llam ids body =>
       let ar := #|ids| in
@@ -398,7 +396,7 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
       comp_app (compile_lam cenv) (fun a sz cont => compile_lam cenv a sz cont)
         f args sz cont
 
-  | Lmakeblock _ tag args =>
+  | Lmakeblock tag args =>
       let ar := #|args| in
       cont <- code_makeblock (sz + ar - 1) ar tag cont ;;
       if ar =? 0 then ret cont

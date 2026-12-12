@@ -25,8 +25,8 @@ Definition ci0 : case_info := {| ci_ind := ind0; ci_npar := 0; ci_relevance := R
 Definition rtbl0 : reloc_table := [(0, 0); (1, 1); (2, 2)]%nat.
 Definition ge : glob_env := mk_glob_env (fun _ => rtbl0).
 Definition x := anonR.
-Definition int (n : nat) : lambda := Lint ind0 n.
-Definition blk (tag : nat) (args : list lambda) : lambda := Lmakeblock ind0 tag args.
+Definition int (n : nat) : lambda := Lint n.
+Definition blk (tag : nat) (args : list lambda) : lambda := Lmakeblock tag args.
 
 (** The annotation of a switch on [ind0] in the global data. *)
 Definition annot_v (tailcall : bool) (mss : Z) : value :=
