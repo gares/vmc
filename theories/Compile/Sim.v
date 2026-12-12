@@ -187,4 +187,155 @@ Definition cenv_ok (r : comp_env) (sz t : nat) : Prop :=
   offset r = 0 /\ #|in_stack r| = nb_stack r /\
   forall i pos, nth_error (in_stack r) i = Some pos -> 1 <= pos /\ pos + t <= sz.
 
+
+(** ** Returning and applying *)
+
+(** The entry state of a function application: [w] applied to [args]
+    above the stack [stk] (as APPLY, APPTERM and RETURN leave it). *)
+Definition entry (w : value) (args : list value) (stk : stack) : state :=
+  mkState (if w is Vclos cp _ _ then cp else Caccumulate) (map SVal args ++ stk) w w
+          (#|args| - 1).
+
+Definition is_fun (v : L.value) : Prop :=
+  match v with L.Vclos _ _ _ | L.Vaccu _ _ => True | _ => False end.
+
+Definition stack_shape (k : nat) (R : regs) (extras : list value) (ra : codeptr) (e : value)
+    (x : nat) (rest : stack) : Prop :=
+  exists L, r_sp R = L ++ map SVal extras ++ frame ra e x ++ rest /\ #|L| = k /\
+            r_extra R = #|extras|.
+
+(** The state right after RETURN. *)
+Definition raw_ret (w : value) (extras : list value) (ra : codeptr) (e : value) (x : nat)
+    (rest : stack) : state :=
+  match extras with
+  | [] => mkState ra rest w e x
+  | _ => entry w extras (frame ra e x ++ rest)
+  end.
+
+#[local] Abbreviation matchk := (matchk c gd lpos).
+#[local] Abbreviation star := (star c gd).
+
+(** Normalisation of an entry state: the RESTART of a partial
+    application, the ACCUMULATE of an accumulator. *)
+Definition norm (s s' : state) : Prop :=
+  match decode c (st_pc s) with
+  | Some (Irestart, _) | Some (Iaccumulate, _) => step_rel c gd s (Continue s')
+  | _ => s' = s
+  end.
+
+(** Where a function body ends: after its RETURN, either back in the
+    caller, or applying the result to the remaining arguments. *)
+Definition done_ret (w : value) (extras : list value) (ra : codeptr) (e : value) (x : nat)
+    (rest : stack) (s' : state) : Prop :=
+  match extras with
+  | [] => s' = mkState ra rest w e x
+  | _ => norm (entry w extras (frame ra e x ++ rest)) s'
+  end.
+
+(** The post-condition of evaluating a subterm whose code is followed by
+    [cont]. *)
+Definition Post (cont : bytecodes) (t : nat) (v : L.value) (s : state) (R : regs) : Prop :=
+  match ret_drop cont with
+  | Some k =>
+      forall extras ra e x rest,
+        (extras <> [] -> is_fun v) -> stack_shape k R extras ra e x rest ->
+        exists w s', star s s' /\ vrel v w /\ done_ret w extras ra e x rest s'
+  | None => exists w s', star s s' /\ vrel v w /\ matchk cont t s' (set_accu R w)
+  end.
+
+Definition P_eval (ρ : L.env) (t : lambda) (v : L.value) : Prop :=
+  forall r sz cont code st st' FV tt s R,
+    wf_lam #|ρ| t -> compile_lam ge r t sz cont st = (code, st') -> fv_ok st ->
+    prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
+    cenv_ok r sz tt -> matchk code tt s R -> env_rel ρ r sz FV R ->
+    Post cont tt v s R.
+
+Definition P_args (ρ : L.env) (ls : list lambda) (vs : list L.value) : Prop :=
+  forall r base i c0 code st st' FV tt s R,
+    forallb (wf_lam #|ρ|) ls -> ls <> [] ->
+    args_loop (compile_lam ge r) base i ls c0 st = (code, st') -> fv_ok st ->
+    prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
+    i + #|ls| - 1 <= base ->
+    cenv_ok r (base - (i + #|ls| - 1)) tt -> matchk code tt s R ->
+    env_rel ρ r (base - (i + #|ls| - 1)) FV R ->
+    ret_drop (if i =? 0 then c0 else Kpush :: c0) = None ->
+    exists w ws s', star s s' /\ Forall2 vrel vs (w :: ws) /\
+      matchk (if i =? 0 then c0 else Kpush :: c0) (tt + #|ls| - 1) s'
+             (mkRegs (map SVal ws ++ r_sp R) w (r_env R) (r_extra R)).
+
+Definition P_apply (f : L.value) (vs : list L.value) (v : L.value) : Prop :=
+  forall wf ws extras ra e x rest s,
+    vrel f wf -> Forall2 vrel vs ws -> (extras <> [] -> is_fun v) ->
+    norm (entry wf (ws ++ extras) (frame ra e x ++ rest)) s ->
+    exists w s', star s s' /\ vrel v w /\ done_ret w extras ra e x rest s'.
+
+(** ** Returning *)
+
+Lemma drop_app n L X : n <= #|L| -> drop n (L ++ X) = Some (skipn n L ++ X).
+Proof.
+move=> H; rw /drop length_app.
+have -> : (n <=? #|L| + #|X|) = true by apply/Nat.leb_le; lia.
+by rw skipn_app (_ : n - #|L| = 0) //; lia.
+Qed.
+
+Lemma pop_frame_frame ra e x rest : pop_frame (frame ra e x ++ rest) = Some (ra, e, x, rest).
+Proof.
+rw /pop_frame /=; have -> : (Z.of_nat x <? 0)%Z = false by apply/Z.ltb_ge; lia.
+by rw Nat2Z.id.
+Qed.
+
+Lemma ret_step pc n p sp accu env extras ra e x rest :
+  decode c pc = Some (Ireturn n, p) ->
+  drop n sp = Some (map SVal extras ++ frame ra e x ++ rest) ->
+  (extras <> [] -> exists cp i fs, accu = Vclos cp i fs) ->
+  step_rel c gd (mkState pc sp accu env #|extras|) (Continue (raw_ret accu extras ra e x rest)).
+Proof.
+move=> Hd Hdr Hf; case: extras Hdr Hf => [|w ws] Hdr Hf.
+- by apply: SR_return Hd Hdr (pop_frame_frame _ _ _ _).
+- have [cp [i [fs ->]]] := Hf ltac:(discriminate).
+  rw /raw_ret /entry /= Nat.sub_0_r.
+  by apply: SR_return_apply Hd Hdr _.
+Qed.
+
+Definition clos_val (v : value) : Prop := exists cp i fs, v = Vclos cp i fs.
+
+Lemma ret_exec cont t s R k extras ra e x rest :
+  matchk cont t s R -> ret_drop cont = Some k -> stack_shape k R extras ra e x rest ->
+  (extras <> [] -> clos_val (r_accu R)) ->
+  star s (raw_ret (r_accu R) extras ra e x rest).
+Proof.
+elim: cont t s R k => [|i cont IH] t s R k //.
+case: i => //=.
+- (* Klabel *)
+  move=> l Hm Hk Hsh Hf; have [q [_ [_ Hm']]] := matchk_label _ _ _ _ _ _ _ _ Hm.
+  exact: IH Hm' Hk Hsh Hf.
+- (* Kpop *)
+  move=> m Hm; case Hk': (ret_drop cont) => [k'|] //= [<-] [L [Esp [HL Hx]]] Hf.
+  have Hdr := drop_app m L (map SVal extras ++ frame ra e x ++ rest) ltac:(lia).
+  rw -Esp in Hdr.
+  have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm erefl
+    (ltac:(by rw /= Hdr) : sexec1 (Kpop m) R = Some (set_sp R _)) (fun _ E => ltac:(discriminate E)).
+  apply: star_trans Hs _.
+  apply: (IH _ _ _ _ Hm' Hk') => //.
+  exists (skipn m L); split => //; split => //; rw length_skipn; lia.
+- (* Kreturn *)
+  move=> n Hm [<-] [L [Esp [HL Hx]]] Hf.
+  have [q [Es Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm erefl.
+  have [Hd _] := decode_instr c gd lpos (Kreturn n) _ q _ erefl erefl Hpl.
+  apply: star_one; rw Es /at_pc Hx; apply: ret_step Hd _ Hf.
+  by rw Esp -HL drop_app // skipn_all.
+- (* Kjump *)
+  move=> Hm [<-] [L [Esp [HL Hx]]] Hf.
+  have [q [n [p [Hpc [Hd [Hdr [Ha [He Hx']]]]]]]] := matchk_jump _ _ _ _ _ _ _ Hm.
+  apply: star_one; rw -[s]at_pc_regs_of Hpc /at_pc /= Ha He Hx' Hx.
+  apply: ret_step Hd _ Hf; rw Hdr Esp.
+  by case: L HL {Esp} => // _.
+Qed.
+
+Lemma norm_star s s' : norm s s' -> star s s'.
+Proof.
+rw /norm; case: (decode c (st_pc s)) => [[[] p]|]; try (by move=> ->; apply: star_refl).
+all: exact: star_one.
+Qed.
+
 End Rel.
