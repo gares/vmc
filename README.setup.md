@@ -46,6 +46,11 @@ The script is idempotent: rerun it after a failure and it resumes.
 | Cerberus (`cerberus-lib`, RefinedC's C front end) | `f11e6b33` | pinned, as RefinedC's README requires |
 | MetaRocq (`rocq-metarocq` and its parts) | branch `9.3` @ `1e7e0c8d` | pinned from `metarocq/` (no opam release for Rocq 9.3 yet) |
 | rocq-mcp-evolve (Rocq MCP server) | branch `rocq-9.3` @ `a7249733` | pinned from GitHub |
+| vsrocq-language-server (`vsrocqtop`) | 2.5.1 | opam |
+
+For the VsRocq editor extension, point its language-server path at
+`_opam/bin/vsrocqtop` (or start the editor from a shell where
+`eval $(opam env --switch=. --set-switch)` was run).
 
 The switch uses three opam repositories: `default` (opam.ocaml.org),
 `rocq-released` (rocq-prover.org/opam/released) and `iris-dev`

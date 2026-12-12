@@ -22,7 +22,8 @@ METAROCQ_COMMIT=1e7e0c8d8f7ece44be1a151073c091c30508cb2b     # branch 9.3, 2026-
 CERBERUS_COMMIT=f11e6b335a687c1b77539f7e5695607d09dfc3ea     # as required by RefinedC's README
 EVOLVE_URL=https://github.com/LLM4Rocq/rocq-mcp-evolve.git
 EVOLVE_COMMIT=a7249733aa90a0f4201e9dad865c986c22c9fb30       # branch rocq-9.3, 2026-11-30
-DUNE_VERSION=3.23.1                                          # see the pin in switch()
+VSROCQ_VERSION=2.5.1                                         # vsrocq-language-server (vsrocqtop)
+DUNE_VERSION=3.23.1                                         # see the pin in switch()
 OCAML_COMPILER="ocaml-variants.4.14.2+options,ocaml-option-flambda"  # RefinedC's CI compiler
 REPOS="default,rocq-released=https://rocq-prover.org/opam/released,iris-dev=git+https://gitlab.mpi-sws.org/iris/opam.git"
 
@@ -69,7 +70,8 @@ switch() {
   opam pin add -n "git+file://$repo/metarocq#$METAROCQ_COMMIT"   # all rocq-metarocq-* packages
   opam pin add -n rocq-mcp-evolve "git+$EVOLVE_URL#$EVOLVE_COMMIT"
   opam install -j "$(nproc)" \
-    "rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc rocq-metarocq rocq-mcp-evolve
+    "rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc rocq-metarocq rocq-mcp-evolve \
+    "vsrocq-language-server.$VSROCQ_VERSION"
   opam exec -- rocq --version
 }
 
