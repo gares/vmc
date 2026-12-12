@@ -1,6 +1,14 @@
 generated_proof___builtin_ffsll.v
 generated_proof_caml_alloc_shr.v
 generated_proof_caml_initialize.v
+generated_proof_dispatch_1.v
+generated_proof_dispatch_2.v
+generated_proof_dispatch_3.v
+generated_proof_dispatch_4.v
+generated_proof_dispatch_5.v
+generated_proof_dispatch_6.v
+generated_proof_dispatch_7.v
+generated_proof_dispatch_8.v
 generated_proof_rocq_alloc_small.v
 generated_proof_rocq_bad_opcode.v
 generated_proof_rocq_check_stack.v

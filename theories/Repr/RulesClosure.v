@@ -145,8 +145,8 @@ Qed.
 Lemma header_low_byte n t col : 0 ≤ t < 256 → header_val n t col `mod` 256 = t.
 Proof.
   move=> ?. rw /header_val.
-  have -> : n * 1024 + col `mod` 4 * 256 + t = t + (n * 4 + col `mod` 4) * 256 by lia.
-  rw Z_mod_plus_full Z.mod_small //.
+  have -> : n * 1024 + col `mod` 4 * 256 + t `mod` 256 = t `mod` 256 + (n * 4 + col `mod` 4) * 256 by lia.
+  rw Z_mod_plus_full Z.mod_mod // Z.mod_small //.
 Qed.
 
 (** Guards: [w] is a variable; [w] is a word that SWITCH excludes. *)

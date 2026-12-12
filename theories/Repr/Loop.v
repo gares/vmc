@@ -2,10 +2,11 @@
     [rocq_interprete_slice]): its hypothesis on the L3 run, the
     preconditions of the slice handlers derived from [Model.handler], and the
     lemmas that extend a run by one handler step or a collection. *)
+From refinedc.typing Require Import typing.
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model ModelExt Types Rules.
+From VMC.Repr Require Import Model ModelExt ModelSlice ModelClosure Types Rules.
 Local Open Scope Z_scope.
 
 (** The state seen by a handler: [pc] past the opcode. *)
@@ -36,6 +37,33 @@ Definition vm_safe (prog : list Z) (cap : nat) (σ0 : state) : Prop :=
      ∃ op σ', op ∈ loop_ops ∧ operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) ∧
               handler_all prog op (fetched σ) σ' ∧ c_ok prog op (fetched σ)).
 
+(** The hypothesis of the loop as an assertion, so that the dispatch
+    functions find the initial state and the bytecode by unification. *)
+Section run.
+  Context `{!typeG Σ}.
+  Definition vm_run (prog : list Z) (cap : nat) (σ0 : state) : iProp Σ := ⌜vm_safe prog cap σ0⌝.
+
+  Definition FindVmRun := {| fic_A := iProp Σ; fic_Prop P := P; |}.
+  Global Instance related_to_vm_run A (prog : A → list Z) cap s :
+    RelatedTo (λ x : A, vm_run (prog x) (cap x) (s x)) := {| rt_fic := FindVmRun |}.
+  Lemma find_in_context_vm_run T :
+    find_in_context FindVmRun T :- pattern: prog cap s, vm_run prog cap s; return T (vm_run prog cap s).
+  Proof. iDestruct 1 as (prog cap s) "[Hb HT]". iExists (vm_run _ _ _). iFrame. Qed.
+  Definition find_in_context_vm_run_inst := [instance find_in_context_vm_run with FICSyntactic].
+  Global Existing Instance find_in_context_vm_run_inst | 1.
+  Lemma subsume_vm_run A M p1 c1 s1 (p2 : A → list Z) c2 s2 T :
+    (∃ x, ⌜p1 = p2 x⌝ ∗ ⌜c1 = c2 x⌝ ∗ ⌜s1 = s2 x⌝ ∗ T x)
+    ⊢ subsume (vm_run p1 c1 s1) M (λ x, vm_run (p2 x) (c2 x) (s2 x)) T.
+  Proof. iIntros "(% & -> & -> & -> & ?) ? !>". iExists _. iFrame. Qed.
+  Definition subsume_vm_run_inst := [instance subsume_vm_run].
+  Global Existing Instance subsume_vm_run_inst.
+End run.
+Global Typeclasses Opaque vm_run.
+
+(** [False], as the precondition of the [default] case: an empty inductive,
+    so that the generic side-condition solvers leave it to [vm_loop_pre]. *)
+Inductive vm_unreachable : Prop := .
+
 Lemma opcode_number_inj o1 o2 : opcode_number o1 = opcode_number o2 → o1 = o2.
 Proof.
   move=> H. have := opcode_of_number_number o1. rw H opcode_of_number_number. by case.
@@ -54,7 +82,7 @@ Section loop.
     0 ≤ pc ∧ (Z.to_nat pc < length prog)%nat.
   Proof.
     move=> Hs Hr. have [n Hn] : ∃ n, operand prog pc = Some n.
-    { case: (Hs _ Hr) => _ [[/= Hf _]|[op' [σ' [_ [/= Ho _]]]]]; eauto. }
+    { case: (Hs _ Hr) => _ [[/= Hf _] |[op' [σ' [_ [/= Ho _]]]]]; eauto. }
     case: (operand_inv _ _ _ Hn) => ? Hl. split; [done|]. exact: lookup_lt_Some Hl.
   Qed.
 
@@ -65,7 +93,7 @@ Section loop.
     ∃ σ', handler_all prog op (St (pc + 1) stk a e x h) σ' ∧ c_ok prog op (St (pc + 1) stk a e x h).
   Proof.
     move=> Hs Hr Hpc Hop Hne. have Hop' := operand_lookup prog _ _ Hpc Hop.
-    case: (Hs _ Hr) => _ [[/= Hf _]|[op' [σ' [_ [/= Ho [Hh Hc]]]]]].
+    case: (Hs _ Hr) => _ [[/= Hf _] |[op' [σ' [_ [/= Ho [Hh Hc]]]]]].
     - rw Hop' in Hf. case: Hf => /Nat2Z.inj Heq. exfalso. apply: Hne. exact: opcode_number_inj.
     - rw Hop' in Ho. case: Ho => /Nat2Z.inj Heq. rw (opcode_number_inj _ _ Heq). by exists σ'.
   Qed.
@@ -78,7 +106,7 @@ Section loop.
     (∀ op, op ∈ loop_ops → n ≠ Z.of_nat (opcode_number op)) → False.
   Proof.
     move=> Hs Hr Hpc Hn Hstop Hops. have Hn' := operand_lookup prog _ _ Hpc Hn.
-    case: (Hs _ Hr) => _ [[/= Hf _]|[op' [σ' [Hin [/= Ho _]]]]].
+    case: (Hs _ Hr) => _ [[/= Hf _] |[op' [σ' [Hin [/= Ho _]]]]].
     - rw Hn' in Hf. case: Hf => ?. by apply: Hstop.
     - rw Hn' in Ho. case: Ho => ?. by apply: (Hops op').
   Qed.
@@ -270,7 +298,9 @@ Ltac vm_pre_solve Hh Hc :=
                                   | eapply pre_APPLY2 | eapply pre_APPLY3 | eapply pre_APPLY4
                                   | eapply pre_CONSTINT | eapply pre_PUSHCONSTINT | eapply pre_PUSHACC
                                   | eapply pre_PUSH_RETADDR | eapply pre_APPTERM1 | eapply pre_APPTERM2
-                                  | eapply pre_APPTERM3 ]; [exact Hh | exact Hc] ]
+                                  | eapply pre_APPTERM3 | eapply pre_GRAB | eapply pre_CLOSURE
+                                  | eapply pre_SWITCH ]; [exact Hh | exact Hc] ]
+          | |- _ => solve [ eapply pre_ACCUMULATE; exact Hh ]
           end ].
 
 (** A handler relation for another opcode. *)
@@ -278,40 +308,44 @@ Ltac vm_absurd Hh :=
   solve [inversion Hh; subst;
          repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end].
 
-(** Preconditions of the handler called in a case: from [vm_safe]. *)
+(** Preconditions of the handler called in a case: from [vm_safe]. The
+    kind of side condition is read off its shape. *)
 Ltac vm_loop_pre :=
   vm_prog_eq;
-  first [
   match goal with
-  | Hs : vm_safe ?prog ?cap ?σ0, Hr : rtc (vm_step ?prog) ?σ0 (St ?pc ?stk ?a ?e ?x ?h) |- _ =>
-      have [? ?] := safe_pc _ _ _ _ _ _ _ _ _ Hs Hr; lia
-  end |
-  match goal with
-  | Hs : vm_safe ?prog ?cap ?σ0, Hr : rtc (vm_step ?prog) ?σ0 (St ?pc ?stk ?a ?e ?x ?h),
-    Hl : ?prog !! Z.to_nat ?pc = Some ?k |- _ =>
-      first
-        [ (* capacity *)
-          have := safe_cap _ _ _ _ _ _ _ _ _ Hs Hr; unfold stack_free in *; simpl in *; lia
-        | (* pc in the bytecode *)
-          have [? ?] := safe_pc _ _ _ _ _ _ _ _ _ Hs Hr; lia
-        | let op := vm_loop_op k in
-          let Hh := fresh "Hh" in let Hc := fresh "Hc" in let Hpc := fresh "Hpc" in
-          destruct (safe_pc _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
-          destruct (safe_step _ _ _ _ _ _ _ _ _ op Hs Hr Hpc Hl ltac:(discriminate)) as [? [Hh Hc]];
-          unfold handler_all in Hh; destruct Hh as [Hh|Hh];
-          first [vm_absurd Hh | vm_pre_solve Hh Hc] ]
-  end |
-  (* the default case *)
-  match goal with
-  | Hs : vm_safe ?prog ?cap ?σ0, Hr : rtc (vm_step ?prog) ?σ0 (St ?pc ?stk ?a ?e ?x ?h),
-    Hl : ?prog !! Z.to_nat ?pc = Some ?y |- False =>
-      let Hpc := fresh "Hpc" in
-      destruct (safe_pc _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
-      apply: (safe_default _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl);
-      [ simpl; lia
-      | intros ?op; rw /loop_ops !elem_of_cons elem_of_nil;
-        intuition (subst; simpl; lia) ]
-  end ].
+  | Hs : vm_safe ?prog ?cap ?σ0, Hr : rtc (vm_step ?prog) ?σ0 (St ?pc ?stk ?a ?e ?x ?h) |- ?G =>
+    lazymatch G with
+    | (_ ≤ stack_free _ _)%nat =>
+        (* capacity *)
+        have := safe_cap _ _ _ _ _ _ _ _ _ Hs Hr; rw /stack_free; lia
+    | vm_unreachable =>
+        (* the default case *)
+        exfalso;
+        match goal with
+        | Hl : prog !! Z.to_nat pc = Some ?y |- _ =>
+            let Hpc := fresh "Hpc" in
+            destruct (safe_pc _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
+            apply: (safe_default _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl);
+            [ simpl; lia
+            | intros ?op; rw /loop_ops !elem_of_cons elem_of_nil;
+              intuition (subst; simpl; lia) ]
+        end
+    | _ =>
+        first
+          [ (* pc in the bytecode *)
+            have [? ?] := safe_pc _ _ _ _ _ _ _ _ _ Hs Hr; lia
+          | (* the precondition of the handler *)
+            match goal with
+            | Hl : prog !! Z.to_nat pc = Some ?k |- _ =>
+                let op := vm_loop_op k in
+                let Hh := fresh "Hh" in let Hc := fresh "Hc" in let Hpc := fresh "Hpc" in
+                destruct (safe_pc _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
+                destruct (safe_step _ _ _ _ _ _ _ _ _ op Hs Hr Hpc Hl ltac:(discriminate)) as [? [Hh Hc]];
+                unfold handler_all in Hh; destruct Hh as [Hh|Hh];
+                first [vm_absurd Hh | vm_pre_solve Hh Hc]
+            end ]
+    end
+  end.
 
 (** [0 ≤ pc] for the current state. *)
 Ltac vm_pc_nonneg :=
@@ -343,3 +377,24 @@ Ltac vm_loop_post :=
           first [ done | lia
                 | eapply reach_collect; [vm_reach_step | eassumption]
                 | vm_reach_step ] ].
+
+(** ** Tactics for the manual proof of the loop (c/src/proofs/vm_slice/loop_proof.v) *)
+
+(** Run Lithium up to the [switch], then split it into one goal per case
+    (each goal starts with the trace of its case). *)
+Ltac vm_to_cases :=
+  repeat (lazymatch goal with |- context [TraceSwitchIntCase] => fail | _ => liRStep end);
+  repeat (lazymatch goal with
+          | |- environments.envs_entails _ (li_modal _ (li_trace (TraceSwitchIntCase _) _)) => fail
+          | |- environments.envs_entails _ (li_modal _ (li_trace TraceSwitchIntDefault _)) => fail
+          | _ => liRStep
+          end).
+
+(** One case: Lithium, then its side conditions, in one sentence. *)
+Ltac vm_case :=
+  unshelve (repeat liRStep; liShow);
+  [ print_typesystem_goal "rocq_interprete_slice" "#1" | .. ];
+  try (unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal;
+       try solve_goal; unsolved_sidecond_hook);
+  try (by vm_loop_pre); try (by vm_loop_post); try done; try apply: inhabitant;
+  print_sidecondition_goal "rocq_interprete_slice".
