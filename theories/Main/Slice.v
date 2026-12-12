@@ -1,0 +1,275 @@
+(** * The M1 slice theorem: from an L3 run (the C interpreter) to PCUIC
+
+    A well-typed, primitive-free term [t] (under a substitution [σ], as in
+    [eval_sound]) is translated to the lambda IR ([lambda_of_term], L1),
+    compiled ([compile_program], L2 bytecode) and loaded in an L3 state
+    [σ0] representing the initial L2 state. If the interpreter returns a
+    word [r], i.e. an L3 run [rtc (vstep prog) σ0 σ1] reaches a state that
+    is [final] with result [r] (exactly the postcondition of
+    [rocq_interprete_slice] in c/src/vm_slice.c), then
+
+    - L2 runs from the initial state to STOP, with an accumulator [w]
+      represented by [r];
+    - [w] is related by [vrel] to the L1 value [v] of the term;
+    - [t] reduces in PCUIC to a term [t'] denoted by [v].
+
+    Composition:
+    - L1 → L2 ([compile_program_correct_typed], Compile/SimTyped.v): the
+      compiled program reaches STOP with [vrel v w], and L2 is safe (every
+      reachable state steps). The latter discharges the L2-safety premise
+      of the L3 → L2 refinement.
+    - L3 → L2 ([vm_run_refine], Refine/SimExt.v): the L3 run is matched by
+      an L2 run to a halted state whose accumulator is represented by [r].
+    - L2 determinism ([star_halt_det], Compile/SimProgram.v): the two L2
+      runs end in the same halted state, so [r] represents [w].
+    - L1 → L0 ([eval_sound], Lambda/Denote.v).
+
+    ** The L3 step relation is a parameter
+
+    [slice_gen] is stated for any L3 step relation [vstep] whose runs refine
+    L2 runs ([runs_refine], the shape of [vm_run_refine]).
+    [slice_theorem] instantiates it with [Model.vm_step] (the handlers of
+    the slice and [handler_x], plus collections). [vm_step] has no handler
+    yet for MAKESWITCHBLOCK, BRANCH, ENSURESTACKCAPACITY and PUSHENVACCMANY,
+    which the compiler emits (BRANCH and MAKESWITCHBLOCK for matches,
+    ENSURESTACKCAPACITY for large stack frames). For programs containing
+    them an L3 run of [vm_step] stops before such an opcode and never
+    reaches [final] at a later STOP: [slice_theorem] remains true, but it is
+    only informative for programs that avoid them. Once [vm_step_full]
+    (Model.v) and its refinement lemma exist, [slice_gen] is re-instantiated
+    with them, with no change to this proof.
+
+    ** Hypotheses (all explicit) and what discharges them
+
+    - [wf Σ], [Htyped : Σ ;;; Γ |- subst σ 0 t : T],
+      [Hsubst : Forall2 (denote Σ) ρ σ]:
+      as in [eval_sound]; the VM relies on well-typedness (a match
+      dispatches on the tag alone). Part of the main theorem's statement.
+    - [Htrans : lambda_of_term Σ t = Some lam]: the translation succeeds. It is
+      defined on [tRel], [tLambda], [tApp], [tConstruct] and [tCase] only
+      (Lambda/Translate.v) and returns [None] elsewhere (primitives,
+      fixpoints, let-ins in branches, ...), so it implies the M1 fragment
+      (in particular primitive-freeness).
+    - [Hwf_lam : wf_lam #|ρ| lam] (Compile/SimCompile.v): the compiler's own side
+      conditions (immediate constant tags, fewer than 245 non-constant
+      constructors, scoping). A hypothesis of every compiler theorem;
+      discharged later from the well-formedness of the inductive
+      declarations in [Σ] and the translation.
+    - [Hterm : eval ρ lam v] (L1 termination): the simulation is forward
+      (L1 evaluation ⇒ L2 run), so the L1 value must exist. Discharged
+      later either by the converse simulation (an L2 run to STOP comes from
+      an L1 evaluation; PLAN.md, "L1–L2 simulation will also need the
+      converse direction"), or from normalization of well-typed terms
+      (MetaRocq's normalization assumption) together with an L1 progress
+      lemma (a well-typed translated term does not get stuck).
+    - [Hfv : fv_loaded lam ρ envv]: the free variables of the program ([pg_fv]) are in the fields
+      of [rocq_env] from field 2, related to the environment [ρ]. This is
+      the calling convention of compiled code ([Vmbytegen.compile]); it is
+      vacuous for closed terms ([slice_closed]).
+    - [Hload : repr_state σ0 (mkState (Cpos 0) sp a envv x)]: the L3
+      loading of the program: pc at 0, and stack, accumulator, environment
+      and extra arguments representing the L2 ones. This is what the caller
+      of the interpreter sets up (rocq_interprete's prologue in the VM).
+    - [Hrun : rtc (vstep prog) σ0 σ1] and [Hfinal : final prog σ1 r]: the
+      postcondition of [rocq_interprete_slice] (c/src/vm_slice.c), with
+      [prog = vl_prog L0].
+    - [Hrefine : runs_refine vstep prog gd] ([slice_gen] only): the
+      refinement lemma of the step relation; [vm_step_runs_refine] for
+      [vm_step].
+    - For [vm_step] ([slice_theorem]), the hypotheses of Refine/Sim.v:
+      [Hprog_acc : prog_acc prog] (some position [acc_pc] of the loaded bytecode holds
+      ACCUMULATE: the static [accumulate] code, which L3 does not
+      distinguish; to be removed when Model.v represents it) and
+      [Hprog_int32 : prog_int32 prog] (every word is an int32). At the C
+      level [prog_int32] holds for [vl_prog L0], whose words are stored in
+      an [int i32] array (Repr/Types.v); for [pg_code P] it is a check on
+      the concrete program (operands and label offsets fit in 32 bits).
+
+    The atom-key map [ak] (of [vrel]), the foreign-word map [fw] and
+    [acc_pc] (of [repr_val]) are free parameters.
+
+    ** The C link
+
+    The C dispatch loop [rocq_interprete_slice] is still [rc::trust_me];
+    RefinedC's generated typing lemma for it
+    (c/src/proofs/vm_slice/generated_proof_rocq_interprete_slice.v) is
+    empty for a trusted function, and the RefinedC project
+    ([vmc.c.src.vm_slice]) depends on this library ([VMC]), so it cannot be
+    imported here. The link is therefore stated at the level of the
+    postcondition: [Hrun] and [Hfinal] are its two pure conjuncts
+    ([{rtc (vm_step (vl_prog L0)) σ0 σ1}], [{final (vl_prog L0) σ1 a}]),
+    and the result [a] is the word [r]. Calling the function also needs its
+    precondition [vm_safe (vl_prog L0) (vl_cap L0) σ0] (Repr/Loop.v: L3
+    progress within [loop_ops], stack capacity, [c_ok]); that is a
+    hypothesis of the C function, not of this theorem, and is discharged
+    later by an L2 → L3 progress lemma from L2 safety. *)
+
+From Stdlib Require Import List PeanoNat ZArith Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
+  PCUICReduction PCUICTyping.
+From VMC.Machine Require Import Values Machine.
+From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
+From VMC.Lambda Require Import Syntax Translate Eval Denote.
+From VMC.Machine Require Opcodes.
+From VMC.Repr Require Model.
+From VMC.Refine Require Repr.
+From VMC.Refine Require Sim SimExt.
+From stdpp Require relations.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** A run from a halted state stays there. *)
+Lemma star_from_halt c gd s s' :
+  star c gd s s' -> step_rel c gd s (Halt s) -> s' = s.
+Proof.
+case=> [//|s0 s2 s3 Hst _] Hh.
+by have := step_rel_det _ _ _ _ _ Hst Hh.
+Qed.
+
+Section Slice.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
+Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+
+(** ** Refinement of L3 runs, for a step relation [vstep]
+
+    The shape of [SimExt.vm_run_refine]: an L3 run from a state
+    representing an L2 state [s], ending in a [final] state with result
+    [r], is matched by an L2 run from [s] to a halted state whose
+    accumulator [r] represents, provided L2 is safe from [s]. *)
+Definition runs_refine (vstep : list Z -> Model.state -> Model.state -> Prop)
+    (prog : list Z) (gd : list Values.value) : Prop :=
+  forall σ0 σ1 s r,
+    Repr.repr_state acc_pc fw σ0 s -> relations.rtc (vstep prog) σ0 σ1 ->
+    Model.final prog σ1 r -> Sim.safe prog gd s ->
+    exists s', star prog gd s s' /\ step_rel prog gd s' (Halt s') /\
+      Repr.repr_val acc_pc fw (Model.st_heap σ1) (st_accu s') r.
+
+(** ** Named hypotheses *)
+
+(** The calling convention of compiled code: the free variables [pg_fv]
+    of the program are in the fields of [rocq_env] from field 2, related to
+    the L1 environment [ρ]. *)
+Definition fv_loaded (lam : lambda) (ρ : list Eval.value) (envv : Values.value) : Prop :=
+  let P := compile_program ge lam in
+  forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+    exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+      vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v0 w0.
+
+(** The hypotheses of Refine/Sim.v on the loaded bytecode. *)
+Definition prog_acc (prog : list Z) : Prop :=
+  Model.operand prog acc_pc = Some (Z.of_nat (Opcodes.opcode_number Opcodes.ACCUMULATE)).
+Definition prog_int32 (prog : list Z) : Prop :=
+  Forall (fun w => (- 2 ^ 31 <= w < 2 ^ 31)%Z) prog.
+
+(** ** The slice theorem, for any L3 step relation whose runs refine L2 *)
+Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
+    t σ T lam ρ v sp a envv x σ0 σ1 r
+    (Htrans : lambda_of_term Σ t = Some lam)
+    (Hsubst : Forall2 (denote Σ) ρ σ)
+    (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hterm : eval ρ lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded lam ρ envv)
+    (Hrefine : runs_refine vstep (pg_code P) (pg_globals P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hrun : relations.rtc (vstep (pg_code P)) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists s' w t',
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
+    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+Proof.
+have [[w [s2 [Hs2 [Hvw [Ew Hh2]]]]] Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak
+  t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hfv.
+have Hsafe' : Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
+  move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
+have [s3 [Hs3 [Hh3 Hr3]]] := Hrefine _ _ _ _ Hload Hrun Hfinal Hsafe'.
+have E : s2 = s3.
+  exact: star_from_halt (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
+subst s3.
+have [t' [Hred Hden]] := eval_sound Σ wfΣ Γ ρ lam v t σ T Hterm Htrans Hsubst Htyped.
+subst w; exists s2, (st_accu s2), t'.
+by do 6 (split; first by []).
+Qed.
+
+(** ** Instance: the L3 interpreter [Model.vm_step] *)
+
+Lemma vm_step_runs_refine prog gd :
+  prog_acc prog -> prog_int32 prog -> runs_refine Model.vm_step prog gd.
+Proof.
+move=> Hacc H32 σ0 σ1 s r Hr Hrun Hfin Hsafe.
+exact: (SimExt.vm_run_refine prog gd acc_pc fw Hacc H32 σ0 σ1 s r Hr Hrun Hfin Hsafe).
+Qed.
+
+(** The M1 slice theorem, for runs of [vm_step], i.e. the postcondition of
+    [rocq_interprete_slice] (c/src/vm_slice.c). *)
+Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
+    (Htrans : lambda_of_term Σ t = Some lam)
+    (Hsubst : Forall2 (denote Σ) ρ σ)
+    (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hterm : eval ρ lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded lam ρ envv)
+    (Hprog_acc : prog_acc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hrun : relations.rtc (Model.vm_step (pg_code P)) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists s' w t',
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
+    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+Proof.
+exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv
+  (vm_step_runs_refine _ _ Hprog_acc Hprog_int32) Hload Hrun Hfinal.
+Qed.
+
+(** ** Closed terms
+
+    With the empty environment the compiled program has no free variables
+    ([compile_lam_scope] with bound 0), so [Hfv] holds whatever [rocq_env]
+    is. *)
+Lemma fv_loaded_closed lam envv : wf_lam 0 lam -> fv_loaded lam [] envv.
+Proof.
+move=> Hwf P q j; rw /P /compile_program /compile.
+case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
+case: to_memory => [code relocs] /= Hq; exfalso.
+have := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st 0 Hwf Ecl
+  ltac:(by []).
+have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+by move=> /Forall_forall /(_ _ Hin) /=; lia.
+Qed.
+
+Corollary slice_closed t T lam v sp a envv x σ0 σ1 r
+    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htyped : Σ ;;; Γ |- t : T)
+    (Hwf_lam : wf_lam 0 lam)
+    (Hterm : eval [] lam v)
+    (P := compile_program ge lam)
+    (Hprog_acc : prog_acc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hrun : relations.rtc (Model.vm_step (pg_code P)) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists s' w t',
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
+    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
+Proof.
+have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
+have := slice_theorem t [] T lam [] v sp a envv x σ0 σ1 r Htrans (Forall2_nil _) Htyped'
+  Hwf_lam Hterm (fv_loaded_closed lam envv Hwf_lam) Hprog_acc Hprog_int32 Hload Hrun Hfinal.
+by rw subst_empty.
+Qed.
+
+End Slice.
