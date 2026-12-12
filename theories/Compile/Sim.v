@@ -913,7 +913,37 @@ Qed.
 Lemma sim_makeblock ρ tag args vs :
   eval_args_ok ρ args vs -> P_args ρ args vs -> P_eval ρ (Lmakeblock tag args) (L.Vblock tag vs).
 Proof.
-Admitted.
+move=> Hargs IHargs r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+move: Hwf => /andP [/andP [/andP [/Nat.leb_le Ht1 /Nat.ltb_lt Ht2] /Nat.ltb_lt Hn] Hwa].
+rw compile_lam_makeblock in Hc.
+apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+apply bind_inv in Hc as [c1 [st2 [E2 Hc]]].
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+have [_ Hok2] := mono_code_makeblock _ _ _ _ _ _ _ E2 Hok1.
+move: E2; rw /code_makeblock (_ : (tag <? last_non_constant_constructor_tag) = true);
+  first by apply/Nat.ltb_lt.
+move=> [Ec1 _]; subst c1.
+move: Hc; rw (_ : (#|args| =? 0) = false); first by apply/Nat.eqb_neq; lia.
+rw comp_args_loop => Hc.
+have Hlen := eval_args_ok_length _ _ _ Hargs.
+have Ed : sz + (#|args| - 1) - (0 + #|args| - 1) = sz by lia.
+have [w [ws [s1 [Hs1 [Hf Hm1]]]]] := IHargs r _ 0 _ code st2 st' FV tt s R Hwa
+  ltac:(move=> E; rw E /= in Hn; lia) Hc Hok2 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed)
+  erefl.
+rw /= in Hm1.
+have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ _ Hm1 erefl erefl erefl.
+subst s1.
+have Hk : #|args| = S #|ws| by rw Hlen (Forall2_length Hf).
+set wb := Vblock (Z.of_nat tag) (w :: ws).
+apply: (Post_pre _ _ _ _ (at_pc (Cpos (q + isize (emit_instr (Kmakeblock #|args| tag))))
+                            (set_accu R wb)) R wb).
+  apply: (star_trans _ _ _ _ _ Hs1); apply: star_one; rw /at_pc /=.
+  move: Hd; rw Hk => Hd.
+  apply: SR_makeblock Hd _ (pop_vals_map ws _).
+  rw /max_block_tag /last_non_constant_constructor_tag in Ht2 *; lia.
+apply: finish; first exact: matchk_at.
+by apply: vr_block => //; split => //.
+Qed.
 
 Lemma sim_case_int ρ ci sc brs tag b v :
   P_eval ρ sc (L.Vint tag) -> nth_error (constant_branches brs) tag = Some b ->
