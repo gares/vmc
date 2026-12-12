@@ -438,3 +438,146 @@ Section lemmas.
     rw list_lookup_total_alt Hn /= -drop_drop Hd /=. exact: handler_return.
   Qed.
 End lemmas.
+
+(** ** The remaining handlers of the M1 slice: MAKESWITCHBLOCK, BRANCH,
+      PUSHENVACCMANY, ENSURESTACKCAPACITY
+
+    A third inductive [handler_y], so that [handler], [handler_x] and every
+    relation built on them stay as they are; [handler_full], [step_full],
+    [gc_step_full] and [vm_step_full] cover all three.
+
+    MAKESWITCHBLOCK reads two things the L3 state does not hold:
+    - [gdp], the word [rocq_global_data] (the argument of [rocq_interprete],
+      rocq_interp.c:288, rooted by [CAMLparam2], rocq_interp.c:291): a
+      pointer to the block of the global data, read with
+      [Field(rocq_global_data, annot)] (rocq_interp.c:1278). Being a
+      [CAMLparam] root, it is a root of the collections of the full machine
+      ([gc_step_full]);
+    - [acc], the code pointer [accumulate] (rocq_fix_code.c:55-56), stored in
+      the accumulator it builds (rocq_interp.c:1316: [Code_val(block) =
+      accumulate]); L3 words have no separate kind for it (see [acc_pc] in
+      Refine/Repr.v).
+    Both are parameters of the new relations, fixed for a whole run, as they
+    are in the C code. *)
+
+(** Tags of rocq_values.h:19-28 and of OCaml's mlvalues.h. *)
+Definition Default_tag : Z := 0.
+Definition Abstract_tag : Z := 251.
+Definition Atom_switch_tag : Z := 5.
+Definition Atom_cofix_tag : Z := 6.
+Definition Atom_cofixevaluated_tag : Z := 7.
+
+(** [Tag_val(w)]: the tag of a heap block, or of a static atom. *)
+Definition word_tag (h : gmap blk block) (w : word) : option Z :=
+  match w with
+  | WPtr b => blk_tag <$> h !! b
+  | WAtom t => Some t
+  | _ => None
+  end.
+
+(** Where the saved stack of MAKESWITCHBLOCK starts, given
+    [Field(annot, 1)]: [Is_tailrec_switch(annot)] is the word comparison
+    [Field(annot, 1) == Val_true] (rocq_values.h:31); then the words are
+    [sp[i+2]] (on top of the stack once the C code has pushed [accu] and
+    [annot]), otherwise [sp[i+5]] (below the frame pushed by PUSH_RETADDR). *)
+Definition saved_ofs (f1 : word) : nat :=
+  match f1 with WInt n => if Z.eqb n 1 then 0%nat else 3%nat | _ => 3%nat end.
+
+(** The block saving the stack (rocq_interp.c:1279-1295), built from the
+    stack [stk] the handler starts with and the annotation [a]: for
+    [sz = 0] the static [Atom(0)], otherwise a fresh block of tag
+    [Default_tag] holding [sz] stack words ([Rocq_alloc_small] or
+    [caml_alloc_shr]: the same logical block). *)
+Inductive save_stack (h : gmap blk block) (a : word) (stk : list word) :
+    nat → word → gmap blk block → Prop :=
+| ss_atom : save_stack h a stk 0 (WAtom 0) h
+| ss_block sz ba abl f1 bs :
+    (0 < sz)%nat → a = WPtr ba → h !! ba = Some abl → abl.(blk_fields) !! 1%nat = Some f1 →
+    (saved_ofs f1 + sz ≤ length stk)%nat → h !! bs = None →
+    save_stack h a stk sz (WPtr bs)
+      (<[bs := Block Default_tag (take sz (drop (saved_ofs f1) stk))]> h).
+
+Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state → state → Prop :=
+(* MAKESWITCHBLOCK typlbl swlbl annot sz, default case (rocq_interp.c:1264-1323):
+   accu is an accumulator whose atom [Field(accu, 2)] is neither a cofix nor
+   an evaluated cofix (those cases, rocq_interp.c:1232-1263, are M2). The C
+   pushes and pops balance: the stack is unchanged. The new blocks: the
+   saved stack (see [save_stack]), the wrappers of typlbl and swlbl, the
+   zipper [typlbl | swlbl | annot | saved stack | env], the atom
+   [ATOM_SWITCH_TAG | accu | zipper] and the accumulator
+   [Closure_tag | accumulate | Val_int(2) | atom].
+   Deviation: the C code may run a collection at each of its allocations;
+   here they are atomic (fresh, distinct blocks), and collections are
+   separate steps ([gc_step_full]). A collection between two allocations
+   keeps the new blocks (all reachable from the stack or [accu]) and, of the
+   old ones, a closed set containing the initial roots, so it is a
+   collection before the handler. *)
+| hy_makeswitchblock pc stk accu env x h tofs sofs annot sz bm tm fm atom t bg gbl a sv h1
+    bt bw bz ba bc :
+    operand prog pc = Some tofs → operand prog (pc + 1) = Some sofs →
+    operand prog (pc + 2) = Some annot → operand prog (pc + 3) = Some sz →
+    0 ≤ annot → 0 ≤ sz →
+    accu = WPtr bm → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some atom →
+    word_tag h atom = Some t → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
+    gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some a →
+    save_stack h a stk (Z.to_nat sz) sv h1 →
+    NoDup [bt; bw; bz; ba; bc] → Forall (λ b, h1 !! b = None) [bt; bw; bz; ba; bc] →
+    handler_y prog acc gdp MAKESWITCHBLOCK (St pc stk accu env x h)
+      (St (pc + 4) stk (WPtr bc) env x
+         (<[bc := Block Closure_tag [WCode acc; WInt 2; WPtr ba]]>
+          (<[ba := Block Atom_switch_tag [accu; WPtr bz]]>
+           (<[bz := Block Default_tag [WPtr bt; WPtr bw; a; sv; env]]>
+            (<[bw := Block Abstract_tag [WCode (pc + 1 + sofs)]]>
+             (<[bt := Block Abstract_tag [WCode (pc + tofs)]]> h1))))))
+(* BRANCH ofs: pc += *pc (rocq_interp.c:1365-1371) *)
+| hy_branch pc stk accu env x h ofs :
+    operand prog pc = Some ofs →
+    handler_y prog acc gdp BRANCH (St pc stk accu env x h) (St (pc + ofs) stk accu env x h)
+(* PUSHENVACCMANY first size (rocq_interp.c:496-507): push the size-1 fields
+   Field(env, first+3) .. Field(env, first+size+1), then accu; then
+   accu = Field(env, first+2). As for PUSHACCMANY, size = 0 (which writes
+   sp[-1]) is excluded. *)
+| hy_pushenvaccmany pc stk accu env x h first size be bl w :
+    operand prog pc = Some first → operand prog (pc + 1) = Some size →
+    0 ≤ first → 1 ≤ size →
+    env = WPtr be → h !! be = Some bl →
+    bl.(blk_fields) !! Z.to_nat (first + 2) = Some w →
+    (Z.to_nat (first + 2 + size) ≤ length bl.(blk_fields))%nat →
+    handler_y prog acc gdp PUSHENVACCMANY (St pc stk accu env x h)
+      (St (pc + 2) (take (Z.to_nat size - 1) (drop (Z.to_nat (first + 3)) bl.(blk_fields)) ++
+                    accu :: stk) w env x h)
+(* ENSURESTACKCAPACITY size (rocq_interp.c:645-653): CHECK_STACK(size) may
+   reallocate the VM stack, which changes the layout only (as in the
+   trusted [rocq_check_stack] of c/src/vm_state.h); a collection is a
+   separate step ([gc_step_full]). *)
+| hy_ensurestackcapacity pc stk accu env x h size :
+    operand prog pc = Some size →
+    handler_y prog acc gdp ENSURESTACKCAPACITY (St pc stk accu env x h)
+      (St (pc + 1) stk accu env x h).
+
+Definition handler_full (prog : list Z) (acc : Z) (gdp : word) (op : opcode) (σ σ' : state)
+    : Prop :=
+  handler_all prog op σ σ' ∨ handler_y prog acc gdp op σ σ'.
+
+Definition step_full (prog : list Z) (acc : Z) (gdp : word) (σ σ' : state) : Prop :=
+  ∃ op, operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) ∧
+        handler_full prog acc gdp op (St (σ.(st_pc) + 1) σ.(st_stack) σ.(st_accu) σ.(st_env)
+                                        σ.(st_extra) σ.(st_heap)) σ'.
+
+(** A collection of the full machine: [rocq_global_data] is a root as well
+    (rocq_interp.c:291), so the annotations MAKESWITCHBLOCK reads survive.
+    Every [gc_step_full] is a [gc_step] ([gc_step_full_gc_step]). *)
+Definition gc_step_full (gdp : word) (σ σ' : state) : Prop :=
+  collect (st_roots σ ++ [gdp]) σ.(st_heap) σ'.(st_heap) ∧ σ' = with_heap σ σ'.(st_heap).
+
+Definition vm_step_full (prog : list Z) (acc : Z) (gdp : word) (σ σ' : state) : Prop :=
+  step_full prog acc gdp σ σ' ∨ gc_step_full gdp σ σ'.
+
+Lemma gc_step_full_gc_step gdp σ σ' : gc_step_full gdp σ σ' → gc_step σ σ'.
+Proof.
+  move=> [[R [Hr [Hc Eh]]] Eσ]. split=> //. exists R. split=> // b Hb.
+  apply: Hr. by apply/elem_of_app; left.
+Qed.
+
+Lemma step_all_step_full prog acc gdp σ σ' : step_all prog σ σ' → step_full prog acc gdp σ σ'.
+Proof. move=> [op [Hop Hh]]. exists op. split=> //. by left. Qed.

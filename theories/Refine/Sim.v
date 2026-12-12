@@ -19,8 +19,9 @@
       [int i32] array of Repr/Types.v), so that SWITCH reads the same sizes
       at both levels.
 
-    Not covered: RESTART, PUSHACC*, PUSHACCMANY and PUSH_RETADDR have no
-    handler in Model.v; STOP is matched by [final] ([final_refine]). *)
+    STOP is matched by [final] ([final_refine]). The further handlers of
+    Model.v ([handler_x]), [step_all], collections ([gc_step]) and runs of
+    [vm_step] are in Refine/SimExt.v. *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Opcodes Values.
@@ -138,7 +139,7 @@ Section sim.
     repr_cp cp c.
   Proof.
     move=> + Hv. rw /closure_code.
-    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc|]; subst => //=.
+    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc]; subst => //=.
     by rw Hb => -[<-] [<-].
   Qed.
 
@@ -356,13 +357,18 @@ Section sim.
       rw -Z.add_assoc in Hofs.
       move: Hstep; dec Hf. rw fetch_operand Hsz; simpl_exec.
       rw (sizes_mod _ _ Hsz Hsz0).
-      inversion Ha as [| |t fs' b' ws Hb' Hfs|cp info env' b' c' ws Hb' Hc' Hfs|k Ek];
+      inversion Ha as [| |t fs' b' ws Hb' Hfs|cp info env' b' c' ws Hb' Hc' Hfs|k Ek|cp b' c' Hb' Hc'|cp c' Hc'];
         subst; simpl_exec => //.
       + move: Hb; rw Hb' => -[? _]; subst. rw -block_index_idx in Hofs.
         case: (_ && _) => //. rw fetch_operand Hofs; simpl_exec => -[<-].
         eexists; split; first done. by split.
       + move: Hb; rw Hb' => -[? _]; subst. rw bool_decide_true // Z.add_0_r in Hofs.
         case: (0 <? _) => //. rw fetch_operand Hofs; simpl_exec => -[<-].
+        eexists; split; first done. by split.
+      + move: Hb; rw Hb' => -[? _]; subst.
+        have Ei : (if bool_decide (abstract_tag = Closure_tag) then 0 else abstract_tag) =
+                  abstract_tag by vm_compute.
+        rw Ei in Hofs. case: (_ <? _) => //. rw fetch_operand Hofs; simpl_exec => -[<-].
         eexists; split; first done. by split.
     (* SWITCH on an atom *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
@@ -385,7 +391,7 @@ Section sim.
         cbn beta iota. by rw opcode_of_word_number. }
       have E1 : Z.to_nat (Z.of_nat extra + 1) = S extra by lia.
       rw E1 in Hdrop *.
-      inversion He as [| |? ? ? ? ? ?|cp info env' b' c0 ws Hb' Hc0 Hfs|];
+      inversion He as [| |? ? ? ? ? ?|cp info env' b' c0 ws Hb' Hc0 Hfs| |? ? ? ? ?|? ? ?];
         subst; move: Hstep; rw /M.step; cbn [M.st_pc]; rw Hdec; simpl_exec => //.
       move: Hbe; rw Hb' => -[<-] /=.
       have Hsub : h ⊆ <[b := Block Closure_tag (WCode c0 :: WInt info ::

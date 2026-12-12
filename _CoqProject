@@ -5,3 +5,4 @@
 -arg -w -arg -postfix-notation-not-level-1
 -Q _build/default/theories VMC
 -Q _build/default/c/src/proofs/vm_slice vmc.c.src.vm_slice
+-Q _build/default/c/src/proofs/vm_ext vmc.c.src.vm_ext
