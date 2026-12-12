@@ -69,6 +69,13 @@ jq -s '[.[] | select(.event == "usage")]
      cache_read:  (map(.cache_read_input_tokens) | add)}' logs/claude-usage.jsonl
 ```
 
+A summary of the telemetry (totals, usage by model and call type, and usage
+per prompt, including subagent and background calls):
+```bash
+./otel/report.sh                                  # all sessions
+./otel/report.sh telemetry/otel.jsonl 913e3f57    # one session (id prefix)
+```
+
 Every API request from the telemetry, as tab-separated
 `time  model  input  output  cache_read  cache_write  cost_usd`:
 ```bash

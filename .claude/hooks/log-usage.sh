@@ -29,8 +29,12 @@ case "$mode" in
   prompt)
     # Remember where the transcript stood when this prompt was submitted.
     line_count >"$state_file"
+    # The VS Code extension prepends IDE context (<ide_opened_file>, <ide_selection>, ...)
+    # to the prompt; drop it so the log holds only what was typed.
     jq -c --arg ts "$now" \
-      '{ts: $ts, event: "prompt", session_id, prompt}' <<<"$input" >>"$log_file"
+      '{ts: $ts, event: "prompt", session_id,
+        prompt: (.prompt | gsub("<(?<t>ide_[a-z_]+)>[\\s\\S]*?</\\k<t>>\\s*"; ""))}' \
+      <<<"$input" >>"$log_file"
     ;;
 
   stop)
