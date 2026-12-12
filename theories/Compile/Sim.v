@@ -1072,7 +1072,35 @@ Lemma reach_switch cont tt R sz szb lsw lc lb lacc typ annot c3 branch code_sw s
                                   Kmakeswitchblock typ lsw annot sz :: branch :: c3)) /\
     mode cont tt (set_accu R w) sz szb branch annot Rb.
 Proof.
-Admitted.
+set SW := Kswitch lc lb :: Klabel lacc :: Kmakeswitchblock typ lsw annot sz :: branch :: c3.
+have Hsw : forall q R1, matchk SW tt (at_pc (Cpos q) R1) R1 -> placed q (emit_code SW).
+  move=> q R1 Hm; have [q' [Es Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm erefl.
+  by move: Es => [->]; rw emit_code_step step1_ctrl.
+move=> [[k [Hrd [Eb [Esz [Htc Ec]]]]]|[l [A [c' [Eb [Esz [Htc [Ec [Ec3 Hc']]]]]]]]] Hm; subst code_sw.
+- have [q [Hpc [Hl Hm']]] := matchk_label _ _ _ _ _ _ _ _ Hm.
+  have Es1 : s1 = at_pc (Cpos q) (set_accu R w).
+    have [q' [Es _]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm' erefl.
+    by move: Hpc; rw Es /= => -[->].
+  subst s1; exists (set_accu R w); rw Hl; split; first exact: star_refl.
+  split; first exact: Hsw Hm'.
+  split => //; split => //; left; exists k; do 4 (split => //).
+- have [q [Es1 [Hd Hpl]]] := matchk_dec _ _ _ _ _ _ Hm erefl erefl erefl.
+  subst s1.
+  set p := (q + isize (emit_instr (Kpush_retaddr l)))%Z in Hd Hpl.
+  set Rb := mkRegs (frame (Cpos (lpos l)) (r_env R) (r_extra R) ++ r_sp R) w (r_env R) 0.
+  have Hl : lpos lsw = p by move: Hpl; rw emit_code_step /= => -[].
+  have HplSW : placed p (emit_code SW) by move: Hpl; rw emit_code_step /= => -[].
+  exists Rb; rw Hl; split; first by apply: star_one; apply: SR_push_retaddr Hd.
+  split => //; split => //; split => //; right; exists l; do 5 (split => //).
+  move=> R2.
+  have Hpll : placed (lpos l) (emit_code (Klabel l :: c')).
+    apply: (placed_label _ _ _ (Kswitch lc lb :: Klabel lacc ::
+      Kmakeswitchblock typ lsw annot sz :: branch :: A) _ _ p).
+    by move: HplSW; rw /SW Ec3.
+  case: Hc' => [<-|<-]; first exact: matchk_at.
+  by have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ 0 R2 Hpll);
+    apply: matchk_mono Hm2; lia.
+Qed.
 
 Lemma branch_post cont tt R sz szb branch annot Rb s1 sb v L ct t' Rb' :
   mode cont tt R sz szb branch annot Rb -> star s1 sb ->
