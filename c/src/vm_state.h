@@ -108,7 +108,7 @@ void caml_initialize(value *fp, value val);
 [[rc::exists("L2 : vmlay", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc0, stk, a, e, x)} @ vm_state",
               "[vm_mem L2 (St pc0 stk a e x h2)]", "{collect (a :: e :: stk) h h2}",
-              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}")]]
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}")]]
 void rocq_check_stack(struct vm_state *s);
 
 /* rocq_memory.h:40 */

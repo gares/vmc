@@ -277,15 +277,22 @@ void step_MAKEBLOCK4(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{(∃ σ', handler (vl_prog L) MAKEBLOCK (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) MAKEBLOCK (St pc0 stk a e x h)}", "{(2 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
-              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
-              "{handler (vl_prog L) MAKEBLOCK (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ ws tag, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some ws ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some tag ∧\
+                  0 ≤ ws ∧ 0 ≤ tag < 256 ∧ (Z.to_nat ws - 1 ≤ length stk)%nat}",
+               "{(2 ≤ stack_free L stk)%nat}", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+               "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
+[[rc::exists("ws : Z", "tag : Z", "A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "L2 : vmlay", "a2 : word")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
+              "{a2 = (if bool_decide (ws = 0) then WAtom tag else WPtr b)}",
+              "{L2 = (if bool_decide (ws = 0) then L else vmlay_set_addr L A)}",
+              "own p : {(L2, pc0 + 2, drop (Z.to_nat ws - 1) stk, a2, e, x)} @ vm_state",
+              "[vm_mem L2 (St (pc0 + 2) (drop (Z.to_nat ws - 1) stk) a2 e x (if bool_decide (ws = 0) then h else <[b := Block tag (a :: take (Z.to_nat ws - 1) stk)]> h2))]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x (if bool_decide (ws = 0) then h else h2))}",
+              "{handler (vl_prog L) MAKEBLOCK (St pc0 stk a e x (if bool_decide (ws = 0) then h else h2)) (St (pc0 + 2) (drop (Z.to_nat ws - 1) stk) a2 e x (if bool_decide (ws = 0) then h else <[b := Block tag (a :: take (Z.to_nat ws - 1) stk)]> h2))}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_mb_side.",
+              "all: try by vm_mb_handler.")]]
 void step_MAKEBLOCK(struct vm_state *s) {
         /* ORIG: mlsize_t wosize = *pc++; */
         mlsize_t wosize = *pc;
@@ -302,12 +309,36 @@ void step_MAKEBLOCK(struct vm_state *s) {
           /* ORIG: Rocq_alloc_small(block, wosize, tag); */
           block = rocq_alloc_small(s, wosize, tag);
           Field(block, 0) = accu;
+          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat", "ws : Z", "tag : Z")]]
+          [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
+                         "s : p @ &own<{(vmlay_set_addr L A, pc0 + 2, drop (k - 1) stk, a, e, x)} @ vm_state>",
+                         "block : {WPtr b} @ vmword<{vmlay_set_addr L A}>",
+                         "wosize : ws @ int<u64>", "tag : tag @ int<u32>")]]
+          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                            "{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
+                            "{0 < ws ≤ Max_young_wosize}", "{ws ≠ 0}", "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{(1 ≤ k ≤ Z.to_nat ws)%nat}", "{(Z.to_nat ws - 1 ≤ length stk)%nat}",
+                            "[block_hdr (addr_of (vmlay_set_addr L A) b) ws tag]",
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                                [a @ vmword (vmlay_set_addr L A)]%I (take (k - 1) stk) (Z.to_nat ws - k))]")]]
           /* ORIG: for (i = 1; i < wosize; i++) Field(block, i) = *sp++; */
           for (i = 1; i < wosize; i++) { Field(block, i) = *sp; sp++; }
           accu = block;
         } else {
           block = caml_alloc_shr(wosize, tag);
           caml_initialize(&Field(block, 0), accu);
+          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat", "ws : Z", "tag : Z")]]
+          [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
+                         "s : p @ &own<{(vmlay_set_addr L A, pc0 + 2, drop (k - 1) stk, a, e, x)} @ vm_state>",
+                         "block : {WPtr b} @ vmword<{vmlay_set_addr L A}>",
+                         "wosize : ws @ int<u64>", "tag : tag @ int<u32>")]]
+          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                            "{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
+                            "{Max_young_wosize < ws}", "{ws ≠ 0}", "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{(1 ≤ k ≤ Z.to_nat ws)%nat}", "{(Z.to_nat ws - 1 ≤ length stk)%nat}",
+                            "[block_hdr (addr_of (vmlay_set_addr L A) b) ws tag]",
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                                [a @ vmword (vmlay_set_addr L A)]%I (take (k - 1) stk) (Z.to_nat ws - k))]")]]
           /* ORIG: for (i = 1; i < wosize; i++) caml_initialize(&Field(block, i), *sp++); */
           for (i = 1; i < wosize; i++) { caml_initialize(&Field(block, i), *sp); sp++; }
           accu = block;

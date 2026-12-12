@@ -282,8 +282,15 @@ Ltac vm_env_rw :=
   | H : ?h !! ?b = Some _, H' : context [env_fields ?h (WPtr ?b)] |- _ => rw /env_fields /= H /= in H'
   end.
 
+(** Two lookups at the same index give the same value. *)
+Ltac vm_same_lookups :=
+  repeat match goal with
+  | H1 : ?l !! ?i = Some ?a, H2 : ?l !! ?i = Some ?b |- _ =>
+      tryif constr_eq a b then fail else (rw H1 in H2; injection H2 as H2; subst b)
+  end.
+
 Ltac vm_acc_norm :=
-  vm_compares; vm_refine_all; vm_env_rw;
+  vm_compares; vm_same_lookups; vm_refine_all; vm_env_rw;
   repeat match goal with H : context [drop _ _ !! _] |- _ => rw lookup_drop in H end;
   try rw lookup_drop.
 
@@ -314,7 +321,7 @@ Ltac vm_blk_step2 :=
       let E1 := fresh "E" in let E2 := fresh "E" in
       assert (E1 : j' = (j + 1)%nat) by (unfold stack_free in *; lia);
       assert (E2 : m1 = S m2) by (unfold stack_free in *; lia); rw E1 E2;
-      apply: blk_tys_copy; [vm_lookup|rw ?length_fmap; lia]
+      apply: blk_tys_copy; [vm_lookup|rw /= ?length_fmap; lia]
   end.
 
 (** Leaving a copy loop: the block is full. *)
@@ -352,3 +359,80 @@ Section place.
   Definition subsume_array_insert_place_inst := [instance subsume_array_insert_place].
   Global Existing Instance subsume_array_insert_place_inst | 0.
 End place.
+
+(** ** MAKEBLOCK: [Atom(tag)] *)
+Section atoms.
+  Context `{!typeG Σ}.
+
+  (** [(value)p] for a pointer into the atom table, a global allocation. *)
+  Lemma type_cast_atoms_ptr_int (p : loc) β L idx (len : nat) it T :
+    (⌜0 ≤ idx ≤ len⌝ -∗
+      alloc_global (vl_atoms L) ∗ ⌜(vl_atoms L offset{value_ly}ₗ idx).2 ∈ it⌝ ∗
+      (p ◁ₗ{β} array_ptr value_ly (vl_atoms L) idx len -∗
+       ∀ v, T v ((vl_atoms L offset{value_ly}ₗ idx) @ intptr it)))
+    ⊢ typed_un_op p (p ◁ₗ{β} array_ptr value_ly (vl_atoms L) idx len) (CastOp (IntOp it)) PtrOp T.
+  Proof.
+    iIntros "HT Hp". iEval (rw /ty_own/=) in "Hp". iDestruct "Hp" as "(-> & %Hlay & %Hidx & #Hb)".
+    iDestruct ("HT" with "[//]") as "(#Hg & %Hit & HT)".
+    iIntros (Φ) "HΦ".
+    iAssert (loc_in_bounds (vl_atoms L offset{value_ly}ₗ idx) 0) as "#Hlib".
+    { iApply (loc_in_bounds_offset with "Hb"); rw /offset_loc /shift_loc /= ?value_ly_size;
+        [done|unfold addr in *; lia|].
+      have -> : ly_size (mk_array_layout value_ly len) = (8 * len)%nat by done.
+      unfold addr in *. lia. }
+    iDestruct (loc_in_bounds_has_alloc_id with "Hlib") as %[aid Haid].
+    have [v' Hv'] := val_of_Z_is_Some (Some aid) it _ Hit.
+    iApply (wp_cast_ptr_int _ _ _ _ _ _ (val_to_of_loc _) Haid Hv'). iSplit.
+    - iDestruct (alloc_global_alive with "Hg") as "Ha".
+      by iApply (alloc_alive_loc_mono with "Ha").
+    - iNext. iApply ("HΦ" $! _ ((vl_atoms L offset{value_ly}ₗ idx) @ intptr it)%I with "[] [HT]").
+      + unfold intptr; simpl_type. iExists aid. iSplit; [done|]. iSplit.
+        { iPureIntro. by apply: val_to_of_Z. }
+        iSplit; [iPureIntro; by apply: val_of_Z_to_prov|done].
+      + iApply ("HT" with "[]"). rw !/(ty_own (array_ptr _ _ _ _))/=. by iFrame "Hb".
+  Qed.
+  Definition type_cast_atoms_ptr_int_inst := [instance type_cast_atoms_ptr_int].
+  Global Existing Instance type_cast_atoms_ptr_int_inst | 0.
+
+  (** An address one word past an atom header, as an integer, is an atom. *)
+  Lemma subsume_intptr_vmword_atom_place A M l β p (L : A → vmlay) (t : A → Z) T :
+    (∃ x, ⌜p = vl_atoms (L x) offset{value_ly}ₗ (t x + 1)⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ{β} p @ intptr i64) M (λ x, l ◁ₗ{β} (WAtom (t x)) @ vmword (L x)) T.
+  Proof.
+    iIntros "(%x & -> & HT) Hl !>". iExists x. iFrame "HT".
+    rw /ty_own/=. iDestruct "Hl" as (v aid ? ? ? ?) "[#Hlib Hl]".
+    iExists v. iFrame. iSplit; [done|]. iExists aid. by iFrame "Hlib".
+  Qed.
+  Definition subsume_intptr_vmword_atom_place_inst := [instance subsume_intptr_vmword_atom_place].
+  Global Existing Instance subsume_intptr_vmword_atom_place_inst.
+End atoms.
+
+Lemma insert0_replicate {A} (x u : A) n :
+  (0 < n)%nat → <[0%nat := x]> (replicate n u) = x :: replicate (n - 1) u.
+Proof. case: n => [|n] ? //=; [lia|by rw Nat.sub_0_r]. Qed.
+
+(** Entering the copy loop of MAKEBLOCK: field 0 holds [accu]. *)
+Ltac vm_mb_entry :=
+  vm_compares; vm_same_lookups; apply: tys_le_eq; rw /blk_tys /= ?take_0 /=;
+  match goal with
+  | |- <[?i := ?t]> (replicate ?n ?u) = ?t :: replicate ?m ?u =>
+      let E1 := fresh "E" in
+      assert (E1 : i = 0%nat) by lia; rw E1 insert0_replicate; [f_equal; f_equal; lia | lia]
+  end.
+
+(** Leaving the copy loop of MAKEBLOCK. *)
+Lemma blk_tys_full `{!typeG Σ} L pre ws m : m = 0%nat → blk_tys L pre ws m = pre ++ (ws `at_type` vmword L)%I.
+Proof. move=> ->. by rw /blk_tys app_nil_r. Qed.
+Ltac vm_mb_exit :=
+  vm_acc_norm; rw blk_tys_full; [simpl; repeat f_equal; unfold stack_free in *; lia | unfold stack_free in *; lia].
+
+Ltac vm_mb_handler :=
+  vm_acc_norm; try case_bool_decide;
+  first [ exfalso; lia | apply: handler_makeblock_zero; first [eassumption | lia]
+        | apply: handler_makeblock_pos; first [eassumption | lia] ].
+
+Ltac vm_mb_side :=
+  vm_compares; vm_same_lookups; try case_bool_decide;
+  first [ done | solve [exfalso; lia] | solve [f_equal; lia] | solve [apply: rtc_refl] | solve [vm_gc]
+        | solve [vm_mb_entry] | solve [vm_blk_step2] | solve [vm_mb_exit] | solve [vm_acc_exit] | solve [vm_acc_side]
+        | solve [vm_mb_handler] ].
