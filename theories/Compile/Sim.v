@@ -338,4 +338,142 @@ rw /norm; case: (decode c (st_pc s)) => [[i p]|]; last by move=> ->; apply: star
 case: i => *; first [by subst; apply: star_refl | by apply: star_one].
 Qed.
 
+(** ** Entering functions *)
+
+Lemma pop_vals_map vs sp : pop_vals #|vs| (map SVal vs ++ sp) = Some (vs, sp).
+Proof.
+elim: vs => [|v vs IH] //.
+change (match pop_vals #|vs| (map SVal vs ++ sp) with
+        | Some (vs', sp') => Some (v :: vs', sp') | None => None end = Some (v :: vs, sp)).
+by rw IH.
+Qed.
+
+Lemma pop_vals_app vs1 vs2 sp :
+  pop_vals #|vs1| (map SVal (vs1 ++ vs2) ++ sp) = Some (vs1, map SVal vs2 ++ sp).
+Proof.
+elim: vs1 => [|v vs IH] //.
+change (match pop_vals #|vs| (map SVal (vs ++ vs2) ++ sp) with
+        | Some (vs', sp') => Some (v :: vs', sp') | None => None end =
+        Some (v :: vs, map SVal vs2 ++ sp)).
+by rw IH.
+Qed.
+
+(** The layout of a function's code segment. *)
+Lemma add_grab_layout n lbl X q :
+  placed q (emit_code (add_grab n lbl X)) ->
+  (n = 1 -> placed (lpos lbl) (emit_code X)) /\
+  (n <> 1 -> decode c (Cpos (lpos lbl - 1)) = Some (Irestart, lpos lbl) /\
+             decode c (Cpos (lpos lbl)) = Some (Igrab (n - 1), (lpos lbl + 2)%Z) /\
+             placed (lpos lbl + 2) (emit_code X)).
+Proof.
+rw /add_grab; case: Nat.eqb_spec => [->|Hn]; cbv beta iota => Hpl.
+  by split => // _; move: Hpl; rw emit_code_step /= => -[->].
+split => // _.
+move: Hpl; rw emit_code_step step1_ctrl // => Hpl.
+have [Hd1 Hpl1] := decode_instr c gd lpos Krestart _ q _ erefl erefl Hpl.
+have E1 : step1 (Klabel lbl :: Kgrab (n - 1) :: X) = ([Ldef lbl], Kgrab (n - 1) :: X) by [].
+move: Hpl1; rw emit_code_step E1 => /placed_app [[El _] Hpl2].
+have Eq1 : (q + isize (emit_instr Krestart) + isize [Ldef lbl] = lpos lbl)%Z.
+  by rw El; cbn [isize item_size]; lia.
+rw Eq1 emit_code_step step1_ctrl // in Hpl2.
+have [Hd2 Hpl3] := decode_instr c gd lpos (Kgrab (n - 1)) _ (lpos lbl) _ erefl erefl Hpl2.
+have Eq : q = (lpos lbl - 1)%Z by rw El; cbn [isize item_size emit_instr Zn]; lia.
+split; first by rw -Eq Hd1 El; congr (Some (_, _)); cbn [isize item_size emit_instr Zn]; lia.
+have Eq2 : (lpos lbl + isize (emit_instr (Kgrab (n - 1))) = lpos lbl + 2)%Z.
+  by cbn [isize item_size emit_instr Zn]; lia.
+by rw Eq2 in Hd2 Hpl3.
+Qed.
+
+(** A state at the code of [ensure_stack_capacity mx body] reaches the
+    body. *)
+Lemma ens_step q mx body t R :
+  placed q (emit_code (ensure_stack_capacity mx body)) ->
+  exists s', star (at_pc (Cpos q) R) s' /\ matchk body t s' R.
+Proof.
+rw /ensure_stack_capacity; case: Nat.ltb => Hpl; last by exists (at_pc (Cpos q) R); split;
+  [apply: star_refl|apply: matchk_at].
+move: Hpl; rw emit_code_step step1_ctrl // => Hpl.
+have [Hd Hq] := decode_instr c gd lpos (Kensurestackcapacity _) _ q _ erefl erefl Hpl.
+eexists; split; first by apply: star_one; apply: SR_ensurestackcapacity Hd.
+exact: matchk_at.
+Qed.
+
+Lemma entry_decode i k q :
+  entry_instr i -> placed q (emit_code (i :: k)) ->
+  exists d p, decode c (Cpos q) = Some (d, p) /\ d <> Irestart /\ d <> Iaccumulate.
+Proof.
+move=> Hi; rw emit_code_step.
+have [d Hd] : exists d, dinstr lpos i = Some d /\ instr_ok i /\
+    (step1 (i :: k)).1 = emit_instr i /\ d <> Irestart /\ d <> Iaccumulate.
+  destruct i; try (by []); try (eexists; by repeat split).
+  by case: c0 Hi => k' /= Hk; eexists; repeat split => //; rw /= ?Hk.
+move: Hd => [Hd [Hok [E [N1 N2]]]]; rw E => Hpl.
+have [Hd' _] := decode_instr c gd lpos i d q _ Hd Hok Hpl.
+by exists d, (q + isize (emit_instr i))%Z; split => //; split.
+Qed.
+
+(** The code at a closure's code pointer is never RESTART or ACCUMULATE. *)
+Lemma fun_entry_decode n b lbl FVT m :
+  fun_code n b lbl FVT -> wf_lam (n + m) b ->
+  exists d p, decode c (Cpos (lpos lbl)) = Some (d, p) /\ d <> Irestart /\ d <> Iaccumulate.
+Proof.
+move=> [st [body [st' [mx [_ [Hc [_ [[q Hpl] _]]]]]]]] Hwf.
+have [H1 H2] := add_grab_layout _ _ _ _ Hpl.
+case: (Nat.eq_dec n 1) => [En|Hn].
+- have {}Hpl := H1 En; move: Hpl; rw /ensure_stack_capacity; case: Nat.ltb => Hpl.
+  + move: Hpl; rw emit_code_step step1_ctrl // => Hpl.
+    have [Hd _] := decode_instr c gd lpos (Kensurestackcapacity _) _ _ _ erefl erefl Hpl.
+    by do 2 eexists; split; first exact: Hd.
+  + have [i [k [Eb Hi]]] := compile_lam_head ge _ _ _ _ _ _ _ _ Hwf Hc.
+    by rw Eb in Hpl; apply: entry_decode Hi Hpl.
+- have [_ [Hd _]] := H2 Hn.
+  by do 2 eexists; split; first exact: Hd.
+Qed.
+
+Lemma norm_entry v w args ra e x rest :
+  vrel v w -> is_fun v -> args <> [] ->
+  exists s', norm (entry w args (frame ra e x ++ rest)) s'.
+Proof.
+move=> Hv Hf Ha; case: Hv Hf => //.
+- move=> ρ n b lbl FVT fvs Hfc Hwf _ _.
+  have [d [p [Hd [N1 N2]]]] := fun_entry_decode _ _ _ _ _ Hfc Hwf.
+  exists (entry (Vclos (Cpos (lpos lbl)) closure_info fvs) args (frame ra e x ++ rest)).
+  rw /norm (_ : st_pc (entry _ _ _) = Cpos (lpos lbl)) // Hd.
+  by case: d Hd N1 N2.
+- move=> ρ n b vs lbl FVT fvs ws [st [body [st' [mx [_ [_ [_ [[q Hpl] [_ Hn]]]]]]]]]
+    Hwf Hn0 Hvs _ _ _.
+  have [_ H2] := add_grab_layout _ _ _ _ Hpl.
+  have Hlen : #|vs| <> 0 by case: (vs) Hvs.
+  have [Hd _] := H2 ltac:(lia).
+  rw /norm (_ : st_pc (entry _ _ _) = Cpos (lpos lbl - 1)) // Hd; cbv beta iota.
+  eexists; apply: SR_restart Hd.
+- move=> a args0 wa ws _ _ _.
+  rw /norm /= /entry /=.
+  eexists; apply: SR_accumulate.
+  + done.
+  + by rw (_ : S (#|args| - 1) = #|args|) ?pop_vals_map //; case: (args) Ha => //= *; lia.
+  + exact: pop_frame_frame.
+Qed.
+
+Lemma set_accu_id R : set_accu R (r_accu R) = R.
+Proof. by case: R. Qed.
+
+(** Finishing an evaluation whose value is in [accu]. *)
+Lemma finish cont t s R v :
+  matchk cont t s R -> vrel v (r_accu R) -> Post cont t v s R.
+Proof.
+move=> Hm Hv; rw /Post; case Hk: (ret_drop cont) => [k|].
+- move=> extras ra e x rest Hf Hsh.
+  have Hcl : extras <> [] -> clos_val (r_accu R).
+    move=> /Hf Hfun; case: Hv Hfun => // *; by do 3 eexists.
+  have Hs := ret_exec _ _ _ _ _ _ _ _ _ _ Hm Hk Hsh Hcl.
+  case: extras Hf Hsh Hcl Hs => [|a0 l] Hf Hsh Hcl Hs.
+  + by exists (r_accu R), (raw_ret (r_accu R) [] ra e x rest).
+  + have [s'' Hn] := norm_entry v (r_accu R) (a0 :: l) ra e x rest Hv (Hf ltac:(discriminate))
+      ltac:(discriminate).
+    exists (r_accu R), s''; split => //.
+    by apply: star_trans Hs (norm_star _ _ Hn).
+- by exists (r_accu R), s; split; [apply: star_refl|split => //; rw set_accu_id].
+Qed.
+
 End Rel.
