@@ -646,14 +646,15 @@ void step_CLOSURE(struct vm_state *s) {
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{(∃ σ', handler (vl_prog L) SWITCH (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) SWITCH (St pc0 stk a e x h)}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
-              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
-              "{handler (vl_prog L) SWITCH (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+               "{∃ sizes, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some sizes ∧ 0 ≤ sizes ∧\
+                  switch_pre (vl_prog L) pc0 sizes a h}")]]
+[[rc::exists("pc2 : Z")]]
+[[rc::ensures("own p : {(L, pc2, stk, a, e, x)} @ vm_state",
+              "[vm_mem L (St pc2 stk a e x h)]", "{vl_prog L = vl_prog L}", "{(vl_cap L ≤ vl_cap L)%nat}",
+              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h)}",
+              "{handler (vl_prog L) SWITCH (St pc0 stk a e x h) (St pc2 stk a e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: rtc_refl.", "all: try by vm_switch_side.",
+              "all: try by vm_switch_handler.")]]
 void step_SWITCH(struct vm_state *s) {
         /* ORIG: uint32_t sizes = *pc++; */
         uint32_t sizes = *pc;

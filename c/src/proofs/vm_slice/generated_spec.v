@@ -5,6 +5,7 @@ From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require Import Types.
 From VMC.Repr Require Import ModelSlice.
+From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import Loop.
 Set Default Proof Using "Type".
@@ -396,8 +397,8 @@ Section spec.
 
   (* Specifications for function [step_SWITCH]. *)
   Definition type_of_step_SWITCH  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜(∃ σ', handler (vl_prog L) SWITCH (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) SWITCH (St pc0 stk a e x h)⌝)
-      → ∃ (L2, pc2, stk2, a2, e2, x2, h1, h2) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * (gmap blk block), (void); (p ◁ₗ (((L2, pc2, stk2, a2, e2, x2)) @ (vm_state))) ∗ (vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)) ∗ ⌜vl_prog L2 = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L2)%nat⌝ ∗ ⌜rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)⌝ ∗ ⌜handler (vl_prog L) SWITCH (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ sizes, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some sizes ∧ 0 ≤ sizes ∧                  switch_pre (vl_prog L) pc0 sizes a h⌝)
+      → ∃ pc2 : Z, (void); (p ◁ₗ (((L, pc2, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc2 stk a e x h)) ∗ ⌜vl_prog L = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L)%nat⌝ ∗ ⌜rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h)⌝ ∗ ⌜handler (vl_prog L) SWITCH (St pc0 stk a e x h) (St pc2 stk a e x h)⌝.
 
   (* Specifications for function [step_ACCUMULATE]. *)
   Definition type_of_step_ACCUMULATE  :=

@@ -7,6 +7,7 @@
 #include "vm_runtime.h"
 //@rc::import ModelSlice from VMC.Repr
 //@rc::import RulesSlice from VMC.Repr (for proofs only)
+//@rc::import ModelClosure from VMC.Repr
 //@rc::import RulesClosure from VMC.Repr (for proofs only)
 
 /* rocq_interp.c:91-99 (_ROCQ_DEBUG_ undefined) */

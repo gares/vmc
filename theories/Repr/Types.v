@@ -42,7 +42,9 @@ Definition vmlay_set_addr (L : vmlay) (A : gmap blk loc) : vmlay :=
 (** Address of block [b] (the first field). *)
 Definition addr_of (L : vmlay) (b : blk) : loc := L.(vl_addr) !!! b.
 
-Definition header_val (wosize tag : Z) (color : Z) : Z := wosize * 1024 + color + tag.
+(** A block header (OCaml 4.14, no profinfo): wosize in the high bits, the
+    two colour bits at 8-9, the tag in the low byte. *)
+Definition header_val (wosize tag : Z) (color : Z) : Z := wosize * 1024 + (color `mod` 4) * 256 + tag.
 
 (** The bytecode is not empty and lies in the range of [intnat] (so that
     [StoreRA] does not overflow). A notation, so that Lithium sees through it. *)

@@ -42,7 +42,8 @@ typedef opcode_t * code_t;
 #define Hd_val(val) (((header_t *) (val)) [-1])        /* Also an l-value. */
 #define Wosize_hd(hd) ((mlsize_t) ((hd) >> 10))
 #define Wosize_val(val) (Wosize_hd (Hd_val (val)))
-#define Tag_val(val) (((unsigned char *) (val)) [-sizeof(value)])
+/* ORIG: #define Tag_val(val) (((unsigned char *) (val)) [-sizeof(value)]) */
+#define Tag_val(val) (((unsigned char *) (val)) [-(intnat) sizeof(value)])
 #define Field(x, i) (((value *)(x)) [i])           /* Also an l-value. */
 #define Code_val(val) (((code_t *) (val)) [0])     /* Also an l-value. */
 

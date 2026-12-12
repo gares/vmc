@@ -336,7 +336,10 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
   | GRAB => 2 ≤ pc ∧ x + 4 ≤ Max_young_wosize
   | CLOSURE => ∀ nvars ofs, operand prog pc = Some nvars → operand prog (pc + 1) = Some ofs →
       2 + nvars ≤ Max_young_wosize ∧ 0 ≤ pc + 1 + ofs ≤ len
-  | SWITCH => ∀ sizes, operand prog pc = Some sizes → 0 ≤ sizes
+  | SWITCH => (∀ sizes, operand prog pc = Some sizes → 0 ≤ sizes) ∧
+      (∀ t, σ.(st_accu) ≠ WAtom t) ∧
+      (∀ b tag fs, σ.(st_accu) = WPtr b → σ.(st_heap) !! b = Some (Block tag fs) → 0 ≤ tag < 256) ∧
+      (∀ σ', handler prog SWITCH σ σ' → 0 ≤ σ'.(st_pc) ≤ len)
   (* handlers of vm_ext.c *)
   | PUSH_RETADDR => 0 ≤ x ≤ tagged_max ∧ ∀ ofs, operand prog pc = Some ofs → 0 ≤ pc + ofs ≤ len
   | CONSTINT | PUSHCONSTINT => ∀ n, operand prog pc = Some n → 0 ≤ n

@@ -56,6 +56,7 @@ preserve the behaviour of the upstream code.
 | 31 | rocq_interp.c:754 (GRAB) | `for (i = 0; i < num_args; i++) Field(accu, i + 3) = sp[i];` | unchanged, preceded by RefinedC loop annotations (`rc::exists`, `rc::inv_vars`, `rc::constraints`) | `extract` | Attributes only; the C compiler ignores them. |
 | 40 | rocq_interp.c:836 (CLOSURE) | `Code_val(accu) = pc + *pc;` | `Field(accu, 0) = (value)(pc + *pc);` | `caesium` | As row 28. |
 | 41 | rocq_interp.c:838-841 (CLOSURE) | `for (i = 0; i < nvars; i++) { ... }` | unchanged, preceded by RefinedC loop annotations (`rc::exists`, `rc::inv_vars`, `rc::constraints`) | `extract` | As row 31. |
+| 42 | mlvalues.h (OCaml 4.14.2), `Tag_val` | `#define Tag_val(val) (((unsigned char *) (val)) [-sizeof(value)])` | `#define Tag_val(val) (((unsigned char *) (val)) [-(intnat) sizeof(value)])` (vm_runtime.h) | `caesium`, `runtime-model` | `-sizeof(value)` negates an unsigned `size_t`: C defines it as 2^64 - 8 and the indexing wraps around to the byte 8 bytes before `val` (GCC/Clang compute `val - 8`); Caesium has no wrap-around for unsigned negation (undefined behaviour). With the signed offset `-8` the same byte is read. |
 
 ## Entries (vm_ext.c)
 
