@@ -1,0 +1,31 @@
+# OpenTelemetry Collector config: receives Claude Code telemetry over OTLP
+# and appends it to telemetry/otel.jsonl (mounted at /out in the container).
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+
+processors:
+  # Keep the account email out of the committed telemetry file.
+  attributes/scrub:
+    actions:
+      - { key: user.email, action: delete }
+  resource/scrub:
+    attributes:
+      - { key: user.email, action: delete }
+
+exporters:
+  file:
+    path: /out/otel.jsonl
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [attributes/scrub, resource/scrub]
+      exporters: [file]
+    logs:
+      receivers: [otlp]
+      processors: [attributes/scrub, resource/scrub]
+      exporters: [file]
