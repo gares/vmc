@@ -58,6 +58,8 @@ preserve the behaviour of the upstream code.
 | 41 | rocq_interp.c:838-841 (CLOSURE) | `for (i = 0; i < nvars; i++) { ... }` | unchanged, preceded by RefinedC loop annotations (`rc::exists`, `rc::inv_vars`, `rc::constraints`) | `extract` | As row 31. |
 | 42 | mlvalues.h (OCaml 4.14.2), `Tag_val` | `#define Tag_val(val) (((unsigned char *) (val)) [-sizeof(value)])` | `#define Tag_val(val) (((unsigned char *) (val)) [-(intnat) sizeof(value)])` (vm_runtime.h) | `caesium`, `runtime-model` | `-sizeof(value)` negates an unsigned `size_t`: C defines it as 2^64 - 8 and the indexing wraps around to the byte 8 bytes before `val` (GCC/Clang compute `val - 8`); Caesium has no wrap-around for unsigned negation (undefined behaviour). With the signed offset `-8` the same byte is read. |
 | 50 | rocq_interp.c:1207-1220 (ACCUMULATE) | the four copy loops | unchanged, preceded by RefinedC loop annotations | `extract` | Attributes only; the C compiler ignores them. |
+| 51 | rocq_interp.c:982, 987 (MAKEBLOCK) | the two copy loops | unchanged, preceded by RefinedC loop annotations | `extract` | Attributes only; the C compiler ignores them. |
+| 52 | caml/mlvalues.h:382 (`caml_atom_table`, used by `Atom(tag)` in MAKEBLOCK) | global `header_t *caml_atom_table` | unchanged; MAKEBLOCK's precondition types it (`&shr<array_ptr<value_ly, vl_atoms L, 0, 256>>`) and states that its block is a global allocation (`alloc_global`) below 2^63 | `runtime-model` | Not a rewrite: the trusted facts about the OCaml runtime's atom table (allocated once at start-up, never freed). `rocq_check_stack`'s trusted spec states that it does not move it (`vl_atoms L2 = vl_atoms L`). |
 
 ## Entries (vm_ext.c)
 

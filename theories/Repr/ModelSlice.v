@@ -148,3 +148,23 @@ Proof.
   - subst. rw /= drop_0. apply: h_makeblock_0; apply operand_lookup => //; lia.
   - apply: h_makeblock => //; try (apply operand_lookup => //; lia). lia.
 Qed.
+
+Lemma handler_makeblock_zero prog pc stk a e x h tag :
+  0 ≤ pc → prog !! Z.to_nat pc = Some 0 → prog !! (Z.to_nat pc + 1)%nat = Some tag →
+  handler prog MAKEBLOCK (St pc stk a e x h) (St (pc + 2) stk (WAtom tag) e x h).
+Proof.
+  move=> ? ? Ht. apply: h_makeblock_0; apply operand_lookup => //; [lia|].
+  by rw Z2Nat.inj_add.
+Qed.
+
+Lemma handler_makeblock_pos prog pc stk a e x h ws tag b :
+  ws ≠ 0 → 0 ≤ ws → 0 ≤ pc → prog !! Z.to_nat pc = Some ws → prog !! (Z.to_nat pc + 1)%nat = Some tag →
+  (Z.to_nat ws - 1 ≤ length stk)%nat → h !! b = None →
+  handler prog MAKEBLOCK (St pc stk a e x h)
+    (St (pc + 2) (drop (Z.to_nat ws - 1) stk) (WPtr b) e x
+        (<[b := Block tag (a :: take (Z.to_nat ws - 1) stk)]> h)).
+Proof.
+  move=> ? ? ? ? Ht ? ?. apply: h_makeblock => //; try (apply operand_lookup => //; lia).
+  - apply operand_lookup; [lia|]. by rw Z2Nat.inj_add.
+  - lia.
+Qed.
