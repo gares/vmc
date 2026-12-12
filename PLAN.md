@@ -111,8 +111,11 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] L2: abstract values and machine for the slice opcodes, step function ⇔ step relation, executable tests (C)
 - [ ] L2: extend the slice with the opcodes compiled terms need (`ENVACC*`, `POP`, `PUSHFIELDS`, `CONST*`, `OFFSETCLOSURE` as required by the compiler port)
 - [ ] L2: compiler port and simulation proof (C)
-- [ ] L3: value layout, non-moving allocation model, rooting-discipline type, GC glue lemma (D)
-- [ ] L4: rewritten C handlers with `ORIG:` comments, RefinedC proofs, dispatch-loop invariant (E)
+- [x] L3: memory-level model (`theories/Repr/`), value layout, RefinedC types, allocation spec under a changing address map, rooting discipline (D)
+- [ ] L3: GC glue lemma; L2 ↔ L3 representation relation and refinement of the slice handlers
+- [x] L4: `c/src/vm_slice.c` with `ORIG:` rewrites; ACC, ACC0–7, PUSH, MAKEBLOCK1–4 verified (E)
+- [ ] L4: verify the remaining slice handlers (MAKEBLOCK, APPLY, APPLY1–4, GRAB, RETURN, CLOSURE, SWITCH, ACCUMULATE, STOP), currently `trust_me`
+- [ ] L4: dispatch loop and its invariant
 - [ ] Slice theorem connecting L4 to L0
 
 **M2, core fragment** (all handlers except the primitive ones)
@@ -141,6 +144,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - **Possible upstream issue, `PUSHACCMANY`** (`rocq_interp.c:421-431`): after `sp -= size` it reads `sp[first+i]`, which for `first < size` are reserved but not yet written slots; the peephole in `vmemitcodes.ml:562-575` can emit `PUSHACCMANY 0 n` for a chain of `Kpush; Kacc 0`. Modelled as undefined in `theories/Machine/Machine.v`; to investigate whether genlambda can produce it.
 - **`SWITCH`** (`rocq_interp.c:1047-1063`) has no bounds checks and sends every `Closure_tag` block to block entry 0; the compiler must guarantee in-range tags.
 - **Atom payloads** are `Vforeign k` in L2; the L1–L2 connection must interpret them (open item for the slice theorem).
+- **RefinedC spike results (`c/src/vm_slice.c`, `theories/Repr/`).** Values are typed relative to an address map that allocation may replace, so a pointer kept in a C local across an allocation is a type error (checked on a deliberately wrong MAKEBLOCK1). Ownership of code, stack and heap lives in a separate `vm_mem` resource because RefinedC struct constraints must be persistent. MAKEBLOCK1–4 take 2.1–6.1 s in their single automation step (to improve).
+- **Decisions on the spike's open questions:** (1) `StoreRA`/`LoadRA` lose pointer provenance in Caesium: rewrite `LoadRA` with `copy_alloc_id` from the code pointer (behaviour-preserving, recorded in `c/DISCREPANCIES.md`). (2) Code pointers stored as pointer bytes but read as integers: the word type must accept both. (3) Specs may require two free stack words for `Setup_for_gc`; this invariant is discharged in M2 by the stack-capacity work. (4) `Val_long`'s out-of-range `uintnat`→`intnat` cast is implementation-defined: trusted (two's complement, GCC/Clang). (5) Allocation is modelled on the OCaml 4.14.2 runtime of this switch; OCaml 5's `Enter_gc` path is not modelled.
 - **L1 design (`theories/Lambda/`).** Ints and blocks carry the inductive as ghost data and a match fires only when it equals `ci_ind`, so `eval_sound` needs no typing hypothesis (the L1–L2 relation forgets it). `eval` and `denote` are in `Prop`, with `red` squashed. Partial constructor applications are closures with their own denotation rule.
 - **L1 gaps:** `optimize`/`simplify` and `Lval` are not ported; branches with let-ins are rejected; successive applications of an accumulator push separate `Zapp` items, whereas the VM merges them into one argument array (the L1–L2 relation must account for this).
 - **L1–L2 simulation** will also need the converse direction ("if the machine terminates, `eval` holds"), so `eval`'s side checks (e.g. the ghost inductive) must be shown to hold on well-typed terms.
@@ -157,6 +162,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - The OCaml-side compiler, conversion and readback agree with their Rocq models. This is checked by testing in F, not proved.
 - The specifications of the OCaml runtime: allocation, GC and callbacks.
 - Computed-goto dispatch equals switch dispatch.
+- Implementation-defined C behaviour as in GCC/Clang: two's-complement integer conversions (e.g. `Val_long`).
+- The OCaml runtime is OCaml 4.14 (this switch); OCaml 5's allocation path is not covered.
 - The rewrites listed in `c/DISCREPANCIES.md` preserve the behaviour of the upstream C code.
 - The C compiler, and Cerberus/Caesium's model of C.
 - MetaRocq's own axioms: the guard condition, and normalization where it is used.
