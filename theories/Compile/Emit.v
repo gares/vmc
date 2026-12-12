@@ -1,0 +1,297 @@
+(** * Emission of the bytecode (M1 slice): a port of [Vmemitcodes]
+
+    A port of [emit_instr] and of the peephole optimiser [emit]
+    (rocq/kernel/vmemitcodes.ml:454-597) and of the label and relocation
+    handling of [to_memory] (vmemitcodes.ml:325-372, 619-668), producing
+    the word-level code of theories/Machine/Machine.v.
+
+    ** Layout
+
+    OCaml writes 32-bit little-endian words into a byte buffer and
+    back-patches labels. Here a word is a [Z] (the value the C code reads
+    with [*pc]); positions and label offsets count words, not bytes (OCaml
+    divides byte displacements by 4 in [out_label_with_orig] and
+    [backpatch]). The emission is done in two passes: [emit] produces a list
+    of [item]s (words, label references, label definitions, relocation
+    slots), [assemble] then places them and resolves labels and slots. The
+    result is the same as OCaml's back-patching: an instruction's size never
+    depends on label positions.
+
+    ** Relocations
+
+    [slot_for_*] write the identifier of a relocation (vmemitcodes.ml:
+    360-372); [enter] gives equal relocations the same identifier, numbered
+    from 0 in order of first occurrence. At link time ([Vmsymtable]) each
+    identifier is replaced by an index in the global data
+    [rocq_global_data]. The port keeps the identifiers in the code and
+    returns the relocation table; [globals] encodes it as the global data
+    array of Machine.v, i.e. the port assumes identifier [i] is linked to
+    global slot [i].
+
+    ** Deviations
+    - [Ksequence] is not an instruction (Bytecodes.v): the program is a list
+      of segments emitted one after the other, as [emit] does for
+      [init_code @ [Ksequence c1; ...]]: the peephole patterns never span
+      two segments.
+    - [Kconst] of a non-immediate constant emits [GETGLOBAL] with a
+      relocation, as in OCaml; GETGLOBAL is not modelled by Machine.v. *)
+
+From Stdlib Require Import List ZArith Arith Bool.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import BasicAst Kernames.
+From VMC.Machine Require Import Opcodes Values.
+From VMC.Lambda Require Import Syntax.
+From VMC.Compile Require Import Bytecodes Bytegen.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+Open Scope Z_scope.
+
+Definition op (o : opcode) : Z := Z.of_nat (opcode_number o).
+
+(** Relocations of the slice ([Vmemitcodes.reloc_info]). *)
+Inductive reloc_info :=
+| Reloc_annot (a : annot_switch)
+| Reloc_const (c : structured_constant).
+
+Definition eqb_reloc_info (r1 r2 : reloc_info) : bool :=
+  match r1, r2 with
+  | Reloc_annot a1, Reloc_annot a2 => eqb_annot_switch a1 a2
+  | Reloc_const (Const_b0 t1), Reloc_const (Const_b0 t2) => (t1 =? t2)%nat
+  | _, _ => false
+  end.
+
+(** The output of the first pass. *)
+Inductive item :=
+| Word (w : Z)                (* [out env w], [out_int env w] *)
+| Lref (l : label) (back : Z) (* [out_label_with_orig env orig l]:
+                                 the offset of [l] from the word [back]
+                                 words before this one *)
+| Ldef (l : label)            (* [define_label env l]: no word *)
+| Slot (r : reloc_info).      (* [slot_for env r] *)
+
+(** [out_label env l]: relative to the label word itself. *)
+Definition out_label (l : label) : item := Lref l 0.
+
+(** [Kswitch] tables: relative to the start of the table ([org]). *)
+Definition out_table (lbls : list label) (first : nat) : list item :=
+  mapi (fun i l => Lref l (Z.of_nat (first + i))) lbls.
+
+(** [Vmemitcodes.is_immed]: [0 <= i <= maxuint31] for the [nat] tags. *)
+Definition is_immed (i : nat) : bool := (Z.of_nat i <=? 2147483647).
+
+(** [Vmemitcodes.is_accu_dead] *)
+Definition is_accu_dead (c : bytecodes) : bool :=
+  match c with
+  | (Kacc _ | Kenvacc _ | Kconst _) :: _ => true
+  | _ => false
+  end.
+
+Definition Zn (n : nat) : item := Word (Z.of_nat n).
+
+(** [Vmemitcodes.emit_instr] (vmemitcodes.ml:454-553), slice cases. *)
+Definition emit_instr (i : instruction) : list item :=
+  match i with
+  | Klabel lbl => [Ldef lbl]
+  | Kacc n =>
+      if (n <? 8)%nat then [Word (op ACC0 + Z.of_nat n)] else [Word (op ACC); Zn n]
+  | Kenvacc n =>
+      if (n <=? 3)%nat then [Word (op ENVACC0 + Z.of_nat n)]
+      else [Word (op ENVACC); Zn n]
+  | Kpush => [Word (op PUSH)]
+  | Kpop n => [Word (op POP); Zn n]
+  | Kpush_retaddr lbl => [Word (op PUSH_RETADDR); out_label lbl]
+  | Kshort_apply n =>
+      (* assert (1 <= n && n <= 4) *)
+      [Word (op APPLY1 + Z.of_nat n - 1)]
+  | Kapply n => [Word (op APPLY); Zn n]
+  | Kappterm n sz =>
+      if (n <? 4)%nat then [Word (op APPTERM1 + Z.of_nat n - 1); Zn sz]
+      else [Word (op APPTERM); Zn n; Zn sz]
+  | Kreturn n => [Word (op RETURN); Zn n]
+  | Kjump => [Word (op RETURN); Word 0]
+  | Krestart => [Word (op RESTART)]
+  | Kgrab n => [Word (op GRAB); Zn n]
+  | Kclosure lbl n => [Word (op CLOSURE); Zn n; out_label lbl]
+  | Kconst (Const_b0 i) =>
+      if is_immed i then
+        if (i <=? 3)%nat then [Word (op CONST0 + Z.of_nat i)]
+        else [Word (op CONSTINT); Zn i]
+      else [Word (op GETGLOBAL); Slot (Reloc_const (Const_b0 i))]
+  | Kmakeblock n t =>
+      if (0 <? n)%nat && (n <? 4)%nat then [Word (op MAKEBLOCK1 + Z.of_nat n - 1); Zn t]
+      else [Word (op MAKEBLOCK); Zn n; Zn t]
+  | Kmakeswitchblock typlbl swlbl annot sz =>
+      [Word (op MAKESWITCHBLOCK); out_label typlbl; out_label swlbl;
+       Slot (Reloc_annot annot); Zn sz]
+  | Kswitch tbl_const tbl_block =>
+      let lenb := #|tbl_block| in
+      let lenc := #|tbl_const| in
+      (* assert (lenb < 0x100 && lenc < 0x1000000);
+         out_word env lenb lenc (lenc asr 8) (lenc asr 16) *)
+      [Word (op SWITCH); Word (Z.of_nat lenb + 256 * Z.of_nat lenc)]
+      ++ out_table tbl_const 0 ++ out_table tbl_block lenc
+  | Kpushfields n => [Word (op PUSHFIELDS); Zn n]
+  | Kfield n =>
+      if (n <=? 1)%nat then [Word (op GETFIELD0 + Z.of_nat n)]
+      else [Word (op GETFIELD); Zn n]
+  | Kensurestackcapacity size => [Word (op ENSURESTACKCAPACITY); Zn size]
+  | Kstop => [Word (op STOP)]
+  end.
+
+(** The [aux] loop of the [Kpush :: Kacc n] peephole rule: the number of
+    consecutive [Kpush; Kacc n] (the first one included) and the rest. *)
+Fixpoint push_acc_chain (n : nat) (c : bytecodes) (nb : nat) : nat * bytecodes :=
+  match c with
+  | Kpush :: Kacc j :: c' => if (j =? n)%nat then push_acc_chain n c' (S nb) else (nb, c)
+  | _ => (nb, c)
+  end.
+
+(** The [aux] loop of the [Kpush :: Kenvacc n] rule: [Kpush; Kenvacc j]
+    with [j = n - nb] (OCaml's [int]s: never true for [nb > n]). *)
+Fixpoint push_envacc_chain (n : nat) (c : bytecodes) (nb : nat) : nat * bytecodes :=
+  match c with
+  | Kpush :: Kenvacc j :: c' =>
+      if (nb <=? n)%nat && (j =? n - nb)%nat then push_envacc_chain n c' (S nb)
+      else (nb, c)
+  | _ => (nb, c)
+  end.
+
+(** [Vmemitcodes.emit] (vmemitcodes.ml:557-597) on one code segment. The
+    OCaml function recurses on suffixes of its argument, except for the
+    [Kpushfields 1] rule, which continues on [Kpush :: c]; [fuel] bounds
+    the recursion ([emit_code] gives enough). *)
+Fixpoint emit (fuel : nat) (insns : bytecodes) : list item :=
+  match fuel with
+  | O => []
+  | S fuel =>
+  match insns with
+  | [] => []
+  (* Peephole optimizations *)
+  | Kpush :: Kacc n :: c =>
+      let '(nb, c') := push_acc_chain n c 1 in
+      if (3 <=? nb)%nat || ((2 <=? nb)%nat && (7 <? n)%nat) then
+        [Word (op PUSHACCMANY); Zn n; Zn nb] ++ emit fuel c'
+      else
+        (if (n =? 0)%nat then [Word (op PUSH)]
+         else if (n <? 8)%nat then [Word (op PUSHACC1 + Z.of_nat n - 1)]
+         else [Word (op PUSHACC); Zn n]) ++ emit fuel c
+  | Kpush :: Kenvacc n :: c =>
+      let '(nb, c') := push_envacc_chain n c 1 in
+      if (3 <=? nb)%nat || ((2 <=? nb)%nat && (3 <? n)%nat) then
+        [Word (op PUSHENVACCMANY); Zn (n + 1 - nb); Zn nb] ++ emit fuel c'
+      else
+        (if (n <=? 3)%nat then [Word (op PUSHENVACC0 + Z.of_nat n)]
+         else [Word (op PUSHENVACC); Zn n]) ++ emit fuel c
+  | Kpush :: Kconst (Const_b0 i) :: c =>
+      (if is_immed i then
+         if (i <=? 3)%nat then [Word (op PUSHCONST0 + Z.of_nat i)]
+         else [Word (op PUSHCONSTINT); Zn i]
+       else [Word (op PUSHGETGLOBAL); Slot (Reloc_const (Const_b0 i))])
+      ++ emit fuel c
+  | Kpushfields 1 :: c =>
+      if is_accu_dead c then [Word (op GETFIELD0)] ++ emit fuel (Kpush :: c)
+      else emit_instr (Kpushfields 1) ++ emit fuel c
+  | Kpop n :: Kjump :: c => [Word (op RETURN); Zn n] ++ emit fuel c
+  (* Default case *)
+  | i :: c => emit_instr i ++ emit fuel c
+  end
+  end.
+
+Definition emit_code (insns : bytecodes) : list item := emit (2 * #|insns| + 1) insns.
+
+(** ** Second pass: placement, labels and relocations *)
+
+Definition item_size (it : item) : Z :=
+  match it with Ldef _ => 0 | _ => 1 end.
+
+(** The position of each label definition, as an association list. *)
+Fixpoint label_positions (pos : Z) (its : list item) : list (label * Z) :=
+  match its with
+  | [] => []
+  | Ldef l :: its => (l, pos) :: label_positions pos its
+  | it :: its => label_positions (pos + item_size it) its
+  end.
+
+Fixpoint assoc_label (l : label) (tbl : list (label * Z)) : Z :=
+  match tbl with
+  | [] => 0   (* undefined label: OCaml's [to_memory] asserts there is none *)
+  | (l', p) :: tbl => if (l =? l')%nat then p else assoc_label l tbl
+  end.
+
+(** [Vmemitcodes.enter]: the identifier of relocation [r] in [tbl] (the
+    relocations met so far, in order of identifiers), adding it if new. *)
+Fixpoint find_reloc (r : reloc_info) (tbl : list reloc_info) (i : nat) : option nat :=
+  match tbl with
+  | [] => None
+  | r' :: tbl => if eqb_reloc_info r r' then Some i else find_reloc r tbl (S i)
+  end.
+
+Definition enter (r : reloc_info) (tbl : list reloc_info) : nat * list reloc_info :=
+  match find_reloc r tbl 0 with
+  | Some i => (i, tbl)
+  | None => (#|tbl|, tbl ++ [r])
+  end.
+
+(** Places the items from position [pos]: the words and the relocation
+    table. *)
+Fixpoint assemble (lbls : list (label * Z)) (pos : Z) (its : list item)
+    (relocs : list reloc_info) : list Z * list reloc_info :=
+  match its with
+  | [] => ([], relocs)
+  | Word w :: its =>
+      let '(ws, relocs) := assemble lbls (pos + 1) its relocs in (w :: ws, relocs)
+  | Lref l back :: its =>
+      let w := assoc_label l lbls - (pos - back) in
+      let '(ws, relocs) := assemble lbls (pos + 1) its relocs in (w :: ws, relocs)
+  | Ldef _ :: its => assemble lbls pos its relocs
+  | Slot r :: its =>
+      let '(id, relocs) := enter r relocs in
+      let '(ws, relocs) := assemble lbls (pos + 1) its relocs in
+      (Z.of_nat id :: ws, relocs)
+  end.
+
+(** [Vmemitcodes.to_memory] on the segments of a program: the code and the
+    relocation table. *)
+Definition to_memory (segments : list bytecodes) : list Z * list reloc_info :=
+  let its := concat (map emit_code segments) in
+  assemble (label_positions 0 its) 0 its [].
+
+(** ** Global data
+
+    The values of the relocations, as the OCaml runtime represents them:
+    an [annot_switch] record is a block of tag 0 with fields [rtbl]
+    (an array of pairs, i.e. a block of tag 0 of blocks of tag 0, or the
+    atom [Atom(0)] when empty), [tailcall] ([Val_true] is [Val_int 1]) and
+    [max_stack_size]; [Const_b0 t] is [Val_int t]. *)
+Definition value_of_reloc_table (t : reloc_table) : value :=
+  Vblock 0 (map (fun '(tag, ar) => Vblock 0 [Vint (Z.of_nat tag); Vint (Z.of_nat ar)]) t).
+
+Definition value_of_annot (a : annot_switch) : value :=
+  Vblock 0 [value_of_reloc_table (rtbl a);
+            Vint (if tailcall a then 1 else 0);
+            Vint (Z.of_nat (max_stack_size a))].
+
+Definition value_of_reloc (r : reloc_info) : value :=
+  match r with
+  | Reloc_annot a => value_of_annot a
+  | Reloc_const (Const_b0 t) => Vint (Z.of_nat t)
+  end.
+
+Definition globals (relocs : list reloc_info) : list value := map value_of_reloc relocs.
+
+(** ** The whole compiler
+
+    [compile_program env lam] is the code of [lam] ([Vmbytegen.compile]
+    followed by [to_memory]), the global data it needs, and its free
+    variables: the code starts at position 0 and expects in [rocq_env] a
+    closure whose fields from 2 on hold the values of [cp_fv], in order. *)
+Record program := mk_program {
+  pg_fv : list fv_elem;
+  pg_code : list Z;
+  pg_globals : list value }.
+
+Definition compile_program (env : glob_env) (lam : lambda) : program :=
+  let cp := compile env lam in
+  let '(code, relocs) := to_memory (cp_segments cp) in
+  mk_program (cp_fv cp) code (globals relocs).

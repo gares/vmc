@@ -3,10 +3,14 @@
     A small-step semantics of [rocq_interprete] (rocq/kernel/byterun/
     rocq_interp.c) on the abstract values of Values.v. The state mirrors the
     C registers (rocq_interp.c:58-66): [pc], [sp] (the stack, top first),
-    [accu], [rocq_env] and [rocq_extra_args]. The code is a list of words, as
-    produced by [rocq_tcode_of_code] (rocq_fix_code.c:119-158) in switch mode:
-    opcodes numbered as in Opcodes.v, operands inline, labels stored as
-    offsets relative to the word holding them (vmemitcodes.ml:347-357).
+    [accu], [rocq_env] and [rocq_extra_args]. The argument
+    [rocq_global_data] of [rocq_interprete] (rocq_interp.c:288), read-only
+    for the opcodes we model, is a parameter [gd] of [exec], [step], [run],
+    [step_rel] and [star]: slot [i] is [nth_error gd i]. The code is a list
+    of words, as produced by [rocq_tcode_of_code] (rocq_fix_code.c:119-158)
+    in switch mode: opcodes numbered as in Opcodes.v, operands inline,
+    labels stored as offsets relative to the word holding them
+    (vmemitcodes.ml:347-357).
 
     One step decodes the instruction at [pc] ([decode], which plays the role
     of [curr_instr = *pc++] and of the operand reads) and executes it
@@ -15,14 +19,19 @@
     operand, an out-of-range switch index ...), i.e. on behaviours that
     well-formed compiled code never exhibits; and on every opcode outside the
     M1 slice:
-    ACC0..ACC7, ACC, PUSH, PUSHACC1..PUSHACC7, PUSHACC, PUSHACCMANY,
-    PUSH_RETADDR, APPLY, APPLY1..APPLY4, RETURN, RESTART, GRAB, CLOSURE,
-    MAKEBLOCK, MAKEBLOCK1..MAKEBLOCK4, SWITCH, ACCUMULATE, STOP.
+    ACC0..ACC7, ACC, PUSH, PUSHACC1..PUSHACC7, PUSHACC, PUSHACCMANY, POP,
+    ENVACC0..ENVACC3, ENVACC, PUSHENVACC0..PUSHENVACC3, PUSHENVACC,
+    PUSHENVACCMANY, PUSH_RETADDR, APPLY, APPLY1..APPLY4, APPTERM,
+    APPTERM1..APPTERM3, RETURN, RESTART, GRAB, CLOSURE, MAKEBLOCK,
+    MAKEBLOCK1..MAKEBLOCK4, SWITCH, PUSHFIELDS, GETFIELD0, GETFIELD1,
+    GETFIELD, ENSURESTACKCAPACITY, CONST0..CONST3, CONSTINT,
+    PUSHCONST0..PUSHCONST3, PUSHCONSTINT, ACCUMULATE, MAKESWITCHBLOCK (but
+    not its cofix cases, M2), BRANCH, STOP.
 
     Not modelled, on purpose:
-    - stack capacity ([CHECK_STACK], rocq_interp.c:103-109, and the
-      [check_stack] block, rocq_interp.c:611-643): the abstract stack is
-      unbounded; reallocation is workstream M2;
+    - stack capacity ([CHECK_STACK], rocq_interp.c:103-109, the
+      [check_stack] block, rocq_interp.c:611-643, and ENSURESTACKCAPACITY):
+      the abstract stack is unbounded; reallocation is workstream M2;
     - GC and pending signals/actions polled at [check_stack]: they do not
       change the abstract state (GC moves are handled in layer L3);
     - [Max_young_wosize] vs [caml_alloc_shr] allocation paths
@@ -114,6 +123,55 @@ Definition block_index (tag : Z) : Z := if tag =? closure_tag then 0 else tag.
 Definition code_val (v : value) : option codeptr :=
   match v with Vclos cp _ _ => Some cp | _ => None end.
 
+(** [Field(v, k) .. Field(v, k+n-1)]. *)
+Fixpoint fields_from (v : value) (k n : nat) : option (list value) :=
+  match n with
+  | O => Some []
+  | S n =>
+      let* x := field v k in
+      let* xs := fields_from v (S k) n in
+      Some (x :: xs)
+  end.
+
+(** A stack word copied into a heap block (MAKESWITCHBLOCK). *)
+Definition item_value (it : stack_item) : value :=
+  match it with SVal v => v | SRetAddr cp => Vretaddr cp end.
+
+(** [Is_tailrec_switch(annot)], i.e. [Field(annot, 1) == Val_true]
+    (rocq_values.h:31, OCaml's [Val_true] is [Val_int(1)]): a word
+    comparison, false for every other value of the field. *)
+Definition is_tailrec_switch (annot : value) : option bool :=
+  let* f := field annot 1 in
+  Some (if f is Vint n then n =? 1 else false).
+
+(** The block saving the stack of a blocked match, built by MAKESWITCHBLOCK
+    (rocq_interp.c:1279-1295) from the stack [sp] the handler starts with:
+    the [sz] words on top of it in a tail-recursive switch, the [sz] words
+    below the return frame pushed by PUSH_RETADDR otherwise. (The C code,
+    which has pushed [accu] and [annot] first, reads [sp[i+2]] and
+    [sp[i+5]].) For [sz = 0] it is the static [Atom(0)] and the annotation
+    is not inspected. *)
+Definition saved_stack (annot : value) (sp : stack) (sz : nat) : option value :=
+  match sz with
+  | O => Some (Vblock default_tag [])
+  | S _ =>
+      let* tail := is_tailrec_switch annot in
+      let* ws := slice sp (if tail then 0 else 3)%nat sz in
+      Some (Vblock default_tag (map item_value ws))
+  end.
+
+(** The accumulator built by MAKESWITCHBLOCK (rocq_interp.c:1296-1322): the
+    zipper is a [vswitch] record (vmvalues.ml:196-202: [sw_type_code],
+    [sw_code], [sw_annot], [sw_stk], [sw_env]); the C code stores the
+    wrapper of [typlbl] in field 0 ([sp[0]]), that of [swlbl] in field 1
+    ([accu]), the annotation in field 2 ([sp[2]]), the saved stack in field 3
+    ([sp[1]]) and [rocq_env] in field 4. *)
+Definition switch_accu (accu : value) (typlbl swlbl : Z) (annot saved env : value)
+    : value :=
+  let zipper := Vblock default_tag
+                  [Vcode (Cpos typlbl); Vcode (Cpos swlbl); annot; saved; env] in
+  accu_of (Vblock atom_switch_tag [accu; zipper]) [].
+
 (** ** Decoding *)
 
 (** Decoded instructions of the slice. Several opcodes decode to the same
@@ -125,23 +183,37 @@ Inductive instr : Type :=
 | Ipush                          (* PUSH *)
 | Ipushacc (n : nat)             (* PUSHACC1..PUSHACC7, PUSHACC n *)
 | Ipushaccmany (first size : nat)(* PUSHACCMANY first size *)
+| Ipop (n : nat)                 (* POP n *)
+| Ienvacc (n : nat)              (* ENVACC0..ENVACC3, ENVACC n *)
+| Ipushenvacc (n : nat)          (* PUSHENVACC0..PUSHENVACC3, PUSHENVACC n *)
+| Ipushenvaccmany (first size : nat) (* PUSHENVACCMANY first size *)
 | Ipush_retaddr (ra : Z)         (* PUSH_RETADDR lbl *)
 | Iapply (n : nat)               (* APPLY n *)
 | Iapply_short (n : nat)         (* APPLY1..APPLY4 *)
+| Iappterm (nargs slotsize : nat)(* APPTERM nargs slotsize,
+                                    APPTERM1..APPTERM3 slotsize *)
 | Ireturn (n : nat)              (* RETURN n *)
 | Irestart                       (* RESTART *)
 | Igrab (n : nat)                (* GRAB n *)
 | Iclosure (nvars : nat) (lbl : Z) (* CLOSURE nvars lbl *)
 | Imakeblock (size : nat) (tag : Z)(* MAKEBLOCK size tag, MAKEBLOCK1..4 tag *)
 | Iswitch (nconst nblock : Z)    (* SWITCH sizes; the jump table follows *)
+| Ipushfields (n : nat)          (* PUSHFIELDS n *)
+| Igetfield (n : nat)            (* GETFIELD0, GETFIELD1, GETFIELD n *)
+| Iensurestackcapacity (size : Z)(* ENSURESTACKCAPACITY size *)
+| Iconst (n : Z)                 (* CONST0..CONST3, CONSTINT n *)
+| Ipushconst (n : Z)             (* PUSHCONST0..PUSHCONST3, PUSHCONSTINT n *)
 | Iaccumulate                    (* ACCUMULATE *)
+| Imakeswitchblock (typlbl swlbl : Z) (annot sz : nat)
+                                 (* MAKESWITCHBLOCK typlbl swlbl annot sz *)
+| Ibranch (lbl : Z)              (* BRANCH lbl *)
 | Istop.                         (* STOP *)
 
 (** [decode c pc] returns the instruction at [pc] and the value of the C
     variable [pc] once the handler has read its operands (for SWITCH: the
-    start of the jump table; for APPLY: unused, since APPLY jumps). The
-    static [accumulate] code holds ACCUMULATE alone; its "next pc" is never
-    used, we return 0. *)
+    start of the jump table; for APPLY, APPTERM, BRANCH: unused, since they
+    jump). The static [accumulate] code holds ACCUMULATE alone; its "next
+    pc" is never used, we return 0. *)
 Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
   match pc with
   | Caccumulate => Some (Iaccumulate, 0)
@@ -172,6 +244,21 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
         let* first := fetch_count c p in
         let* size := fetch_count c (p + 1) in
         Some (Ipushaccmany first size, p + 2)
+    | POP => let* n := fetch_count c p in Some (Ipop n, p + 1)
+    | ENVACC0 => Some (Ienvacc 0, p)
+    | ENVACC1 => Some (Ienvacc 1, p)
+    | ENVACC2 => Some (Ienvacc 2, p)
+    | ENVACC3 => Some (Ienvacc 3, p)
+    | ENVACC => let* n := fetch_count c p in Some (Ienvacc n, p + 1)
+    | PUSHENVACC0 => Some (Ipushenvacc 0, p)
+    | PUSHENVACC1 => Some (Ipushenvacc 1, p)
+    | PUSHENVACC2 => Some (Ipushenvacc 2, p)
+    | PUSHENVACC3 => Some (Ipushenvacc 3, p)
+    | PUSHENVACC => let* n := fetch_count c p in Some (Ipushenvacc n, p + 1)
+    | PUSHENVACCMANY =>
+        let* first := fetch_count c p in
+        let* size := fetch_count c (p + 1) in
+        Some (Ipushenvaccmany first size, p + 2)
     | PUSH_RETADDR =>
         (* [StoreRA(pc + *pc)]: relative to the operand word *)
         let* ofs := fetch c p in Some (Ipush_retaddr (p + ofs), p + 1)
@@ -180,6 +267,13 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
     | APPLY2 => Some (Iapply_short 2, p)
     | APPLY3 => Some (Iapply_short 3, p)
     | APPLY4 => Some (Iapply_short 4, p)
+    | APPTERM =>
+        let* nargs := fetch_count c p in
+        let* slotsize := fetch_count c (p + 1) in
+        Some (Iappterm nargs slotsize, p + 2)
+    | APPTERM1 => let* sz := fetch_count c p in Some (Iappterm 1 sz, p + 1)
+    | APPTERM2 => let* sz := fetch_count c p in Some (Iappterm 2 sz, p + 1)
+    | APPTERM3 => let* sz := fetch_count c p in Some (Iappterm 3 sz, p + 1)
     | RETURN => let* n := fetch_count c p in Some (Ireturn n, p + 1)
     | RESTART => Some (Irestart, p)
     | GRAB => let* n := fetch_count c p in Some (Igrab n, p + 1)
@@ -204,7 +298,36 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
         let* w := fetch c p in
         let sizes := w mod 2 ^ 32 in
         Some (Iswitch (Z.shiftr sizes 8) (Z.land sizes 255), p + 1)
+    | PUSHFIELDS => let* n := fetch_count c p in Some (Ipushfields n, p + 1)
+    | GETFIELD0 => Some (Igetfield 0, p)
+    | GETFIELD1 => Some (Igetfield 1, p)
+    | GETFIELD => let* n := fetch_count c p in Some (Igetfield n, p + 1)
+    | ENSURESTACKCAPACITY =>
+        let* size := fetch c p in Some (Iensurestackcapacity size, p + 1)
+    | CONST0 => Some (Iconst 0, p)
+    | CONST1 => Some (Iconst 1, p)
+    | CONST2 => Some (Iconst 2, p)
+    | CONST3 => Some (Iconst 3, p)
+    | CONSTINT => let* n := fetch c p in Some (Iconst n, p + 1)
+    | PUSHCONST0 => Some (Ipushconst 0, p)
+    | PUSHCONST1 => Some (Ipushconst 1, p)
+    | PUSHCONST2 => Some (Ipushconst 2, p)
+    | PUSHCONST3 => Some (Ipushconst 3, p)
+    | PUSHCONSTINT => let* n := fetch c p in Some (Ipushconst n, p + 1)
     | ACCUMULATE => Some (Iaccumulate, p)
+    | MAKESWITCHBLOCK =>
+        (* [typlbl = pc + *pc] relative to the first operand word, [swlbl]
+           relative to the second; then the global-data slot of the
+           annotation and the size of the saved stack
+           (rocq_interp.c:1272-1277, vmemitcodes.ml:519-522) *)
+        let* tofs := fetch c p in
+        let* sofs := fetch c (p + 1) in
+        let* annot := fetch_count c (p + 2) in
+        let* sz := fetch_count c (p + 3) in
+        Some (Imakeswitchblock (p + tofs) (p + 1 + sofs) annot sz, p + 4)
+    | BRANCH =>
+        (* [pc += *pc]: relative to the operand word *)
+        let* ofs := fetch c p in Some (Ibranch (p + ofs), p + 1)
     | STOP => Some (Istop, p)
     | _ => None
     end
@@ -212,9 +335,10 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
 
 (** ** Execution *)
 
-(** [exec c i p s]: execute [i] in state [s], where [p] is the C [pc] after
-    the operands of [i] have been read. *)
-Definition exec (c : code) (i : instr) (p : Z) (s : state) : option outcome :=
+(** [exec c gd i p s]: execute [i] in state [s], with global data [gd],
+    where [p] is the C [pc] after the operands of [i] have been read. *)
+Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
+    : option outcome :=
   let '(mkState _ sp accu env extra) := s in
   match i with
   | Iacc n =>
@@ -233,14 +357,42 @@ Definition exec (c : code) (i : instr) (p : Z) (s : state) : option outcome :=
       Some (Continue (mkState (Cpos p) sp v env extra))
   | Ipushaccmany first size =>
       (* PUSHACCMANY (rocq_interp.c:421-431): the effect of [size] times
-         [PUSH; ACC first]. The C code reads [sp[first + i]] after
-         [sp -= size]; when [first < size] some of these words are the
-         freshly reserved, not yet written, slots, and [size = 0] writes
-         [sp[-1]]: both make the step undefined. *)
-      if (1 <=? size)%nat && (size <=? first)%nat then
-        let* v := nth_val sp (first - size) in
-        let* moved := slice sp (first - size + 1) (size - 1) in
+         [PUSH; ACC first]. After [sp -= size], the loop copies
+         [sp[first + i]], i.e. the old [sp[first + 1 - size + (i - 1)]], to
+         [sp[i - 1]] for [i = 1 .. size - 1]; then [sp[size - 1] = accu] and
+         [accu = sp[first]], which is the old accu when [first = size - 1].
+         When [first <= size - 2] the first read is a freshly reserved, not
+         yet written, slot, and [size = 0] writes [sp[-1]]: both make the
+         step undefined. *)
+      if (1 <=? size)%nat && (size <=? first + 1)%nat then
+        let* v := nth_val (SVal accu :: sp) (first + 1 - size) in
+        let* moved := slice sp (first + 1 - size) (size - 1) in
         Some (Continue (mkState (Cpos p) (moved ++ SVal accu :: sp) v env extra))
+      else None
+  | Ipop n =>
+      (* POP (rocq_interp.c:433-437): [sp += n] *)
+      let* sp := drop n sp in
+      Some (Continue (mkState (Cpos p) sp accu env extra))
+  | Ienvacc n =>
+      (* ENVACC0..ENVACC3 (rocq_interp.c:440-459), ENVACC (489-494):
+         [accu = Field(rocq_env, 2 + n)] *)
+      let* v := field env (2 + n) in
+      Some (Continue (mkState (Cpos p) sp v env extra))
+  | Ipushenvacc n =>
+      (* PUSHENVACC0..PUSHENVACC3 (rocq_interp.c:460-483), PUSHENVACC
+         falling through to ENVACC (484-494): [*--sp = accu] then ENVACC *)
+      let* v := field env (2 + n) in
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
+  | Ipushenvaccmany first size =>
+      (* PUSHENVACCMANY (rocq_interp.c:496-507): [first += 2; sp -= size;
+         sp[i - 1] = Field(rocq_env, first + i)] for [i = 1 .. size - 1],
+         [sp[size - 1] = accu; accu = Field(rocq_env, first)], i.e. [size]
+         times [PUSH; ENVACC] (vmemitcodes.ml:578-583). [size = 0] writes
+         [sp[-1]]. *)
+      if (1 <=? size)%nat then
+        let* v := field env (first + 2) in
+        let* vs := fields_from env (first + 3) (size - 1) in
+        Some (Continue (mkState (Cpos p) (map SVal vs ++ SVal accu :: sp) v env extra))
       else None
   | Ipush_retaddr ra =>
       (* PUSH_RETADDR (rocq_interp.c:511-519) *)
@@ -261,6 +413,24 @@ Definition exec (c : code) (i : instr) (p : Z) (s : state) : option outcome :=
       let* cp := code_val accu in
       Some (Continue (mkState cp (map SVal args ++ frame (Cpos p) env extra ++ sp)
                         accu accu (n - 1)))
+  | Iappterm nargs slotsize =>
+      (* APPTERM (rocq_interp.c:655-670), APPTERM1..APPTERM3 (671-705):
+         slide the [nargs] arguments on top of the stack to the top of the
+         [slotsize] words of the current frame, discard the rest, jump to
+         [accu]; then check_stack (no abstract effect). For
+         [slotsize < nargs] the C loop overwrites words it has yet to read
+         (the compiler always emits [slotsize >= nargs]); [nargs = 0] would
+         decrement [rocq_extra_args]. *)
+      match nargs with
+      | O => None
+      | S n =>
+          if (nargs <=? slotsize)%nat then
+            let* (args, sp) := pop_vals nargs sp in
+            let* sp := drop (slotsize - nargs) sp in
+            let* cp := code_val accu in
+            Some (Continue (mkState cp (map SVal args ++ sp) accu accu (extra + n)))
+          else None
+      end
   | Ireturn n =>
       (* RETURN (rocq_interp.c:707-729) *)
       let* sp := drop n sp in
@@ -329,10 +499,36 @@ Definition exec (c : code) (i : instr) (p : Z) (s : state) : option outcome :=
             if (0 <=? block_index tag) && (block_index tag <? nblock)
             then Some (nconst + block_index tag) else None
         | Vclos _ _ _ => if 0 <? nblock then Some nconst else None
-        | Vforeign _ => None
+        | Vcode _ =>
+            (* a block of tag [Abstract_tag]: never matched by compiled
+               code, but the C code would use block entry 251 *)
+            if abstract_tag <? nblock then Some (nconst + abstract_tag) else None
+        | Vretaddr _ | Vforeign _ => None
         end in
       let* ofs := fetch c (p + idx) in
       Some (Continue (mkState (Cpos (p + ofs)) sp accu env extra))
+  | Ipushfields n =>
+      (* PUSHFIELDS (rocq_interp.c:1065-1072): [sp -= n;
+         sp[i] = Field(accu, i)] for [i = 0 .. n - 1] *)
+      let* vs := fields_from accu 0 n in
+      Some (Continue (mkState (Cpos p) (map SVal vs ++ sp) accu env extra))
+  | Igetfield n =>
+      (* GETFIELD0, GETFIELD1, GETFIELD (rocq_interp.c:1074-1091):
+         [accu = Field(accu, n)] *)
+      let* v := field accu n in
+      Some (Continue (mkState (Cpos p) sp v env extra))
+  | Iensurestackcapacity _ =>
+      (* ENSURESTACKCAPACITY (rocq_interp.c:645-653): [CHECK_STACK(size)],
+         no abstract effect *)
+      Some (Continue (mkState (Cpos p) sp accu env extra))
+  | Iconst n =>
+      (* CONST0..CONST3 (rocq_interp.c:1159-1170), CONSTINT (1194-1200):
+         [accu = Val_int(n)] *)
+      Some (Continue (mkState (Cpos p) sp (Vint n) env extra))
+  | Ipushconst n =>
+      (* PUSHCONST0..PUSHCONST3 (rocq_interp.c:1172-1187), PUSHCONSTINT
+         falling through to CONSTINT (1189-1200) *)
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra))
   | Iaccumulate =>
       (* ACCUMULATE (rocq_interp.c:1203-1225): [rocq_env] is the
          accumulator being applied; copy all its words (code pointer, info,
@@ -345,23 +541,43 @@ Definition exec (c : code) (i : instr) (p : Z) (s : state) : option outcome :=
           Some (Continue (mkState ra sp (Vclos cp info (fs ++ args)) e x))
       | _ => None
       end
+  | Imakeswitchblock typlbl swlbl annot sz =>
+      (* MAKESWITCHBLOCK (rocq_interp.c:1227-1326) on an accumulator [accu]
+         blocked on a match: [atom = Field(accu, 2)]. The cases
+         [ATOM_COFIX_TAG] and [ATOM_COFIXEVALUATED_TAG] (1232-1263, forcing
+         a cofix) are workstream M2. The [default] case (1264-1323) reads
+         [Field(rocq_global_data, annot)], saves the stack and returns the
+         accumulator [switch_accu]; its pushes and pops balance, so the
+         stack is unchanged. *)
+      let* atom := field accu 2 in
+      let* t := tag_of atom in
+      if (t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag) then None
+      else
+        let* a := nth_error gd annot in
+        let* saved := saved_stack a sp sz in
+        Some (Continue (mkState (Cpos p) sp (switch_accu accu typlbl swlbl a saved env)
+                          env extra))
+  | Ibranch lbl =>
+      (* BRANCH (rocq_interp.c:1365-1371) *)
+      Some (Continue (mkState (Cpos lbl) sp accu env extra))
   | Istop =>
       (* STOP (rocq_interp.c:2034-2038) *)
       Some (Halt s)
   end.
 
-Definition step (c : code) (s : state) : option outcome :=
-  let* (i, p) := decode c (st_pc s) in exec c i p s.
+Definition step (c : code) (gd : list value) (s : state) : option outcome :=
+  let* (i, p) := decode c (st_pc s) in exec c gd i p s.
 
 (** Fuel-bounded execution: [None] if the machine gets stuck,
     [Some (Halt s)] if it reaches STOP, [Some (Continue s)] if it runs out
     of fuel in [s]. *)
-Fixpoint run (fuel : nat) (c : code) (s : state) : option outcome :=
+Fixpoint run (fuel : nat) (c : code) (gd : list value) (s : state)
+    : option outcome :=
   match fuel with
   | O => Some (Continue s)
   | S fuel =>
-      match step c s with
-      | Some (Continue s') => run fuel c s'
+      match step c gd s with
+      | Some (Continue s') => run fuel c gd s'
       | o => o
       end
   end.
@@ -370,6 +586,7 @@ Fixpoint run (fuel : nat) (c : code) (s : state) : option outcome :=
 
 Section Rel.
 Variable c : code.
+Variable gd : list value.
 
 Inductive step_rel : state -> outcome -> Prop :=
 | SR_acc pc sp accu env extra n p v :
@@ -388,11 +605,33 @@ Inductive step_rel : state -> outcome -> Prop :=
       (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
 | SR_pushaccmany pc sp accu env extra first size p v moved :
     decode c pc = Some (Ipushaccmany first size, p) ->
-    (1 <= size <= first)%nat ->
-    nth_val sp (first - size) = Some v ->
-    slice sp (first - size + 1) (size - 1) = Some moved ->
+    (1 <= size <= first + 1)%nat ->
+    nth_val (SVal accu :: sp) (first + 1 - size) = Some v ->
+    slice sp (first + 1 - size) (size - 1) = Some moved ->
     step_rel (mkState pc sp accu env extra)
       (Continue (mkState (Cpos p) (moved ++ SVal accu :: sp) v env extra))
+| SR_pop pc sp accu env extra n p sp' :
+    decode c pc = Some (Ipop n, p) ->
+    drop n sp = Some sp' ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp' accu env extra))
+| SR_envacc pc sp accu env extra n p v :
+    decode c pc = Some (Ienvacc n, p) ->
+    field env (2 + n) = Some v ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp v env extra))
+| SR_pushenvacc pc sp accu env extra n p v :
+    decode c pc = Some (Ipushenvacc n, p) ->
+    field env (2 + n) = Some v ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
+| SR_pushenvaccmany pc sp accu env extra first size p v vs :
+    decode c pc = Some (Ipushenvaccmany first size, p) ->
+    (1 <= size)%nat ->
+    field env (first + 2) = Some v ->
+    fields_from env (first + 3) (size - 1) = Some vs ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) (map SVal vs ++ SVal accu :: sp) v env extra))
 | SR_push_retaddr pc sp accu env extra ra p :
     decode c pc = Some (Ipush_retaddr ra, p) ->
     step_rel (mkState pc sp accu env extra)
@@ -409,6 +648,14 @@ Inductive step_rel : state -> outcome -> Prop :=
     step_rel (mkState pc sp accu env extra)
       (Continue (mkState cp (map SVal args ++ frame (Cpos p) env extra ++ sp')
                    accu accu (n - 1)))
+| SR_appterm pc sp accu env extra n slotsize p args sp' sp'' cp :
+    decode c pc = Some (Iappterm (S n) slotsize, p) ->
+    (S n <= slotsize)%nat ->
+    pop_vals (S n) sp = Some (args, sp') ->
+    drop (slotsize - S n) sp' = Some sp'' ->
+    code_val accu = Some cp ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState cp (map SVal args ++ sp'') accu accu (extra + n)))
 | SR_return_apply pc sp accu env extra n p sp' cp :
     decode c pc = Some (Ireturn n, p) ->
     drop n sp = Some sp' ->
@@ -473,12 +720,55 @@ Inductive step_rel : state -> outcome -> Prop :=
     fetch c (p + nconst) = Some ofs ->
     step_rel (mkState pc sp (Vclos cp info fs) env extra)
       (Continue (mkState (Cpos (p + ofs)) sp (Vclos cp info fs) env extra))
+| SR_switch_code pc sp cp env extra nconst nblock p ofs :
+    decode c pc = Some (Iswitch nconst nblock, p) ->
+    abstract_tag < nblock ->
+    fetch c (p + (nconst + abstract_tag)) = Some ofs ->
+    step_rel (mkState pc sp (Vcode cp) env extra)
+      (Continue (mkState (Cpos (p + ofs)) sp (Vcode cp) env extra))
+| SR_pushfields pc sp accu env extra n p vs :
+    decode c pc = Some (Ipushfields n, p) ->
+    fields_from accu 0 n = Some vs ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) (map SVal vs ++ sp) accu env extra))
+| SR_getfield pc sp accu env extra n p v :
+    decode c pc = Some (Igetfield n, p) ->
+    field accu n = Some v ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp v env extra))
+| SR_ensurestackcapacity pc sp accu env extra size p :
+    decode c pc = Some (Iensurestackcapacity size, p) ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp accu env extra))
+| SR_const pc sp accu env extra n p :
+    decode c pc = Some (Iconst n, p) ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp (Vint n) env extra))
+| SR_pushconst pc sp accu env extra n p :
+    decode c pc = Some (Ipushconst n, p) ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra))
 | SR_accumulate pc sp accu cp info fs extra p args sp' ra e x sp'' :
     decode c pc = Some (Iaccumulate, p) ->
     pop_vals (S extra) sp = Some (args, sp') ->
     pop_frame sp' = Some (ra, e, x, sp'') ->
     step_rel (mkState pc sp accu (Vclos cp info fs) extra)
       (Continue (mkState ra sp'' (Vclos cp info (fs ++ args)) e x))
+| SR_makeswitchblock pc sp accu env extra typlbl swlbl annot sz p atom t a saved :
+    decode c pc = Some (Imakeswitchblock typlbl swlbl annot sz, p) ->
+    field accu 2 = Some atom ->
+    tag_of atom = Some t ->
+    t <> atom_cofix_tag ->
+    t <> atom_cofixevaluated_tag ->
+    nth_error gd annot = Some a ->
+    saved_stack a sp sz = Some saved ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp (switch_accu accu typlbl swlbl a saved env)
+                   env extra))
+| SR_branch pc sp accu env extra lbl p :
+    decode c pc = Some (Ibranch lbl, p) ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos lbl) sp accu env extra))
 | SR_stop s p :
     decode c (st_pc s) = Some (Istop, p) ->
     step_rel s (Halt s).
@@ -502,12 +792,16 @@ Local Ltac bool_to_prop :=
   repeat match goal with
   | H : (_ && _) = true |- _ => apply andb_prop in H; destruct H
   | H : (_ && _) = false |- _ => apply andb_false_iff in H; destruct H
+  | H : (_ || _) = true |- _ => apply orb_prop in H; destruct H
+  | H : (_ || _) = false |- _ => apply orb_false_iff in H; destruct H
   | H : (_ <=? _)%nat = true |- _ => apply Nat.leb_le in H
   | H : (_ <=? _)%nat = false |- _ => apply Nat.leb_gt in H
   | H : (_ <=? _)%Z = true |- _ => apply Z.leb_le in H
   | H : (_ <=? _)%Z = false |- _ => apply Z.leb_gt in H
   | H : (_ <? _)%Z = true |- _ => apply Z.ltb_lt in H
   | H : (_ <? _)%Z = false |- _ => apply Z.ltb_ge in H
+  | H : (_ =? _)%Z = true |- _ => apply Z.eqb_eq in H
+  | H : (_ =? _)%Z = false |- _ => apply Z.eqb_neq in H
   end.
 
 Local Ltac solve_rule :=
@@ -516,9 +810,14 @@ Local Ltac solve_rule :=
   | solve [eapply SR_push; eauto; lia]
   | solve [eapply SR_pushacc; eauto; lia]
   | solve [eapply SR_pushaccmany; eauto; lia]
+  | solve [eapply SR_pop; eauto; lia]
+  | solve [eapply SR_envacc; eauto; lia]
+  | solve [eapply SR_pushenvacc; eauto; lia]
+  | solve [eapply SR_pushenvaccmany; eauto; lia]
   | solve [eapply SR_push_retaddr; eauto; lia]
   | solve [eapply SR_apply; eauto; lia]
   | solve [eapply SR_apply_short; eauto; lia]
+  | solve [eapply SR_appterm; eauto; lia]
   | solve [eapply SR_return_apply; eauto; lia]
   | solve [eapply SR_return; eauto; lia]
   | solve [eapply SR_restart; eauto; lia]
@@ -530,10 +829,18 @@ Local Ltac solve_rule :=
   | solve [eapply SR_switch_int; eauto; lia]
   | solve [eapply SR_switch_block; eauto; lia]
   | solve [eapply SR_switch_clos; eauto; lia]
+  | solve [eapply SR_switch_code; eauto; lia]
+  | solve [eapply SR_pushfields; eauto; lia]
+  | solve [eapply SR_getfield; eauto; lia]
+  | solve [eapply SR_ensurestackcapacity; eauto; lia]
+  | solve [eapply SR_const; eauto; lia]
+  | solve [eapply SR_pushconst; eauto; lia]
   | solve [eapply SR_accumulate; eauto; lia]
+  | solve [eapply SR_makeswitchblock; eauto; lia]
+  | solve [eapply SR_branch; eauto; lia]
   | solve [eapply SR_stop; eauto; lia] ].
 
-Lemma step_complete c s o : step c s = Some o -> step_rel c s o.
+Lemma step_complete c gd s o : step c gd s = Some o -> step_rel c gd s o.
 Proof.
 case: s => pc sp accu env extra; rw /step /=.
 case Hd: decode => [[i p]|] //=.
@@ -541,13 +848,14 @@ by case: i Hd => * /=; destr_hyp; bool_to_prop; solve_rule.
 Qed.
 
 Local Ltac simpl_exec :=
-  cbn -[pop_vals nth_val slice drop pop_frame fetch Nat.leb Nat.ltb Z.leb Z.ltb].
+  cbn -[pop_vals nth_val slice drop pop_frame fetch field fields_from tag_of
+        saved_stack switch_accu atom_cofix_tag atom_cofixevaluated_tag
+        abstract_tag Nat.leb Nat.ltb Z.leb Z.ltb Z.eqb].
 
-Lemma step_sound c s o : step_rel c s o -> step c s = Some o.
+Lemma step_sound c gd s o : step_rel c gd s o -> step c gd s = Some o.
 Proof.
-case=> {s o} [> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *
-  |> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *
-  |[] > /= Hd]; rw /step Hd; simpl_exec;
+case=> {s o}; last by case=> > /= Hd; rw /step Hd.
+all: move=> > Hd *; rw /step Hd; simpl_exec;
   repeat (match goal with
           | H : ?x = Some _ |- context [?x] => rw H
           | |- context [if ?b then _ else _] =>
@@ -556,18 +864,26 @@ case=> {s o} [> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *|> Hd *
   done.
 Qed.
 
-Lemma step_rel_iff c s o : step c s = Some o <-> step_rel c s o.
+Lemma step_rel_iff c gd s o : step c gd s = Some o <-> step_rel c gd s o.
 Proof. by split; [apply: step_complete | apply: step_sound]. Qed.
 
+Lemma step_rel_det c gd s o1 o2 :
+  step_rel c gd s o1 -> step_rel c gd s o2 -> o1 = o2.
+Proof. by move=> /step_sound H1 /step_sound; rw H1 => -[]. Qed.
+
+Lemma star_trans c gd s1 s2 s3 :
+  star c gd s1 s2 -> star c gd s2 s3 -> star c gd s1 s3.
+Proof. by elim=> // > H _ IH /IH; apply: star_step H. Qed.
+
 (** A halted run is a sequence of steps ending on a STOP. *)
-Lemma run_halt fuel c s s' :
-  run fuel c s = Some (Halt s') -> star c s s' /\ step_rel c s' (Halt s').
+Lemma run_halt fuel c gd s s' :
+  run fuel c gd s = Some (Halt s') -> star c gd s s' /\ step_rel c gd s' (Halt s').
 Proof.
 elim: fuel s => [|fuel IH] s //=.
 case Hs: step => [[s1|s1]|] //.
 - move=> /IH [Hst Hh]; split=> //.
-  exact: star_step _ _ _ _ (step_complete _ _ _ Hs) Hst.
-- case=> <-; have Hr := step_complete _ _ _ Hs.
+  exact: star_step _ _ _ _ _ (step_complete _ _ _ _ Hs) Hst.
+- case=> <-; have Hr := step_complete _ _ _ _ Hs.
   by inversion Hr; subst; split=> //; apply: star_refl.
 Qed.
 
@@ -578,11 +894,19 @@ Qed.
     will need as invariants:
 
     - Well-formed code: every reachable [pc] decodes, all words are int32
-      values, label operands (PUSH_RETADDR, CLOSURE, SWITCH tables) point to
-      instruction starts inside the code, count operands are non-negative,
-      [APPLY n] has [n >= 1] (n > 4 in practice), MAKEBLOCK tags are at most
-      [max_block_tag], and every SWITCH table has [nconst] + [nblock]
+      values, label operands (PUSH_RETADDR, CLOSURE, SWITCH tables, BRANCH,
+      MAKESWITCHBLOCK) point to instruction starts inside the code, count
+      operands are non-negative, [APPLY n] has [n >= 1] (n > 4 in
+      practice), [APPTERM nargs slotsize] has [1 <= nargs <= slotsize],
+      [PUSHACCMANY first size] has [1 <= size <= first + 1],
+      [PUSHENVACCMANY first size] has [size >= 1], MAKEBLOCK tags are at
+      most [max_block_tag], and every SWITCH table has [nconst] + [nblock]
       entries.
+    - Global data: the annotation slot of every MAKESWITCHBLOCK is in [gd]
+      and holds an [annot_switch] record whose field 1 is the [tailcall]
+      boolean, consistent with the code (tail iff the instruction is
+      followed by [RETURN sz]; otherwise the match was entered through
+      PUSH_RETADDR, so the frame is the 3 words on top of the stack).
     - Function layout (vmbytegen.ml:432-434): the code pointer of a closure
       of arity [n > 1] points to [GRAB (n-1)] and is preceded by RESTART, so
       that GRAB's [pc - 3] is a RESTART.
@@ -590,15 +914,18 @@ Qed.
       [args(1 + extra_args) ++ frame ++ ...]: inside a function body, the
       first [arity] words are its arguments, then the [extra_args]
       remaining arguments, then a return frame (vmbytegen.ml:40-44);
-      [ACC n] and [RETURN n] never read past the current segment's frame,
+      [ACC n], [POP n], [RETURN n], [APPTERM _ slotsize] and the saved
+      stack of MAKESWITCHBLOCK never read past the current segment's frame,
       and the compiler's static stack depth [sz] (vmbytegen.ml) counts a
       frame as 3 words.
-    - [rocq_env] is a closure ([Vclos]) whenever ENVACC/RESTART/ACCUMULATE
-      run, and [accu] is a closure when it is applied (APPLY*, RETURN with
-      [extra_args > 0]).
+    - [rocq_env] is a closure ([Vclos]) whenever ENVACC/PUSHENVACC*/RESTART/
+      ACCUMULATE run, with enough free variables for ENVACC; [accu] is a
+      closure when it is applied (APPLY*, APPTERM*, RETURN with
+      [extra_args > 0]) and a block with enough fields for PUSHFIELDS and
+      GETFIELD*.
     - SWITCH is only run on constructor values of the matched inductive
       ([Vint] below [nconst], [Vblock] with tag below [nblock]) or
-      accumulators (block entry 0).
+      accumulators (block entry 0); MAKESWITCHBLOCK only on accumulators.
     - Accumulators are [Vclos Caccumulate 2 (atom :: args)]; only
       ACCUMULATE builds accumulators with arguments, so the [info] word is
       always [closure_info]. *)

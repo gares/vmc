@@ -1,0 +1,512 @@
+(** * The bytecode compiler (M1 slice): a port of [Vmbytegen.compile_lam]
+
+    A port of rocq/kernel/vmbytegen.ml on the lambda IR of the M1 slice
+    ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase],
+    theories/Lambda/Syntax.v). Each definition names the OCaml function it
+    mirrors; the code follows the OCaml one statement by statement.
+
+    ** Side effects
+
+    The OCaml compiler is imperative: the free variables of the function
+    being compiled ([cenv.in_env], a [ref]), its maximal stack size
+    ([cenv.max_stack_size], a [ref]), the code of the closures
+    ([glob_env.fun_code]) and the label counter ([Label.counter]) are
+    mutable. The port threads them in a state monad ([cstate]). The order of
+    the effects matters (it numbers the free variables) and is that of the
+    OCaml code, where the continuation is always computed before the code
+    that precedes it; where OCaml evaluates several effectful arguments of
+    one call, the port follows OCaml's right-to-left evaluation order
+    ([compile_fv]).
+
+    ** Deviations from the OCaml code (all on purpose)
+
+    - de Bruijn indices of [Lrel] are 0-based in the IR, 1-based in
+      genlambda: [Lrel n] is compiled as OCaml's [Lrel (_, n+1)].
+    - [Lcase] in the IR has no return-type code (see Syntax.v). Where OCaml
+      compiles it ([compile_lam env ret_env t sz [Kpop sz; Kstop]]) the port
+      emits the code of an empty return type, [[Kpop sz; Kstop]], with the
+      maximal stack size [sz] that [compile_lam] would record at least. It
+      is pushed as a function code and labelled exactly as in OCaml. To be
+      replaced when the IR gets return types (PLAN.md, M2).
+    - The number of constant constructors and of constructors with
+      arguments are those of the branch lists of [Lcase]; OCaml reads them
+      from the inductive declaration ([mind_nb_constant], [mind_nb_args]),
+      which genlambda uses to build the branch arrays, so they agree. The
+      relocation table [rtbl] of the switch annotation, which genlambda
+      stores in the [Lcase] node and the IR does not have, is given by the
+      [ge_rtbl] field of the global environment.
+    - In the case of more than [last_non_constant_constructor_tag] (245)
+      constructors with arguments, OCaml fills the array [lbl_eblocks] of
+      the nested switch after building the [Kswitch] that refers to it (the
+      array is mutable). The port allocates those labels before the loop
+      over the branches: label numbers differ, the emitted code does not
+      (every such branch starts with [Kacc 0], so [label_code] always
+      creates a fresh label there).
+    - Only the [uclosed] case of [Vmbytegen.compile] is ported (no
+      universe instance). The mask of [compile] (unused arguments) is not
+      computed.
+    - The function codes are returned as a list of code segments instead of
+      [Ksequence] instructions (see Emit.v). *)
+
+From Stdlib Require Import List ZArith Arith.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import BasicAst Kernames.
+From VMC.Lambda Require Import Syntax.
+From VMC.Compile Require Import Bytecodes.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** [Obj.last_non_constant_constructor_tag] *)
+Definition last_non_constant_constructor_tag : nat := 245.
+
+(** [Vmbytegen.Config] *)
+Definition stack_threshold : nat := 256.
+Definition stack_safety_margin : nat := 15.
+
+(** ** Environments *)
+
+(** [Vmbytegen.fv_elem], restricted to [FVrel] (no named variables, no
+    universe instance in the slice). [FVrel i] is the free de Bruijn
+    variable [i] (1-based) of a function body, relative to the function. *)
+Inductive fv_elem := FVrel (i : nat).
+
+Definition eqb_fv_elem (a b : fv_elem) : bool :=
+  let '(FVrel i) := a in let '(FVrel j) := b in i =? j.
+
+(** [Vmbytegen.vm_env]: [fv_rev] lists the free variables newest first; a
+    variable's position (its index in the closure environment) is the
+    number of variables added before it. [fv_fwd], the reverse map, is
+    computed from [fv_rev] by [find_at]. *)
+Record vm_env := mk_vm_env {
+  size : nat;
+  fv_rev : list fv_elem }.
+
+Definition empty_fv : vm_env := mk_vm_env 0 [].
+
+(** [Vmbytegen.push_fv] *)
+Definition push_fv (d : fv_elem) (e : vm_env) : vm_env :=
+  mk_vm_env (S (size e)) (d :: fv_rev e).
+
+(** [Vmbytegen.find_at]: [FvMap.find fv env.fv_fwd]. *)
+Fixpoint find_rev (fv : fv_elem) (l : list fv_elem) : option nat :=
+  match l with
+  | [] => None
+  | d :: l => if eqb_fv_elem fv d then Some #|l| else find_rev fv l
+  end.
+
+Definition find_at (fv : fv_elem) (e : vm_env) : option nat := find_rev fv (fv_rev e).
+
+(** [Vmbytegen.comp_env], without the mutable fields [in_env] and
+    [max_stack_size], which live in the compiler state, and without
+    [toplevel_univs] and [pos_rec] (always [false] and empty in the slice).
+    [in_stack] is OCaml's [Range.t] as a list: the [i]-th element is the
+    stack position of de Bruijn variable [i+1]. *)
+Record comp_env := mk_comp_env {
+  arity : nat;
+  nb_stack : nat;
+  in_stack : list nat;
+  offset : nat }.
+
+(** ** The compiler state *)
+
+(** The mutable state of the OCaml compiler: [in_env] and [max_stack_size]
+    of the current function, [fun_code] of [glob_env] (newest first, as
+    [push_fun] conses) and the label counter (the next label). *)
+Record cstate := mk_cstate {
+  cs_fv : vm_env;
+  cs_max : nat;
+  cs_funs : list bytecodes;
+  cs_lbl : label }.
+
+Definition M (A : Type) : Type := cstate -> A * cstate.
+
+Definition ret {A} (a : A) : M A := fun s => (a, s).
+Definition bind {A B} (m : M A) (f : A -> M B) : M B :=
+  fun s => let '(a, s) := m s in f a s.
+
+Local Notation "x <- m ;; k" := (bind m (fun x => k))
+  (at level 61, m at next level, right associativity).
+Local Notation "' p <- m ;; k" := (bind m (fun x => let p := x in k))
+  (at level 61, p pattern, m at next level, right associativity).
+Local Notation "m ;;; k" := (bind m (fun _ => k))
+  (at level 61, right associativity).
+
+Definition get_fv : M vm_env := fun s => (cs_fv s, s).
+Definition set_fv (e : vm_env) : M unit :=
+  fun s => (tt, mk_cstate e (cs_max s) (cs_funs s) (cs_lbl s)).
+Definition get_max : M nat := fun s => (cs_max s, s).
+Definition set_max (n : nat) : M unit :=
+  fun s => (tt, mk_cstate (cs_fv s) n (cs_funs s) (cs_lbl s)).
+
+(** [Label.create] *)
+Definition new_label : M label :=
+  fun s => (cs_lbl s, mk_cstate (cs_fv s) (cs_max s) (cs_funs s) (S (cs_lbl s))).
+
+(** [Vmbytegen.push_fun] *)
+Definition push_fun (c : bytecodes) : M unit :=
+  fun s => (tt, mk_cstate (cs_fv s) (cs_max s) (c :: cs_funs s) (cs_lbl s)).
+
+(** [Vmbytegen.set_max_stack_size] *)
+Definition set_max_stack_size (stack_size : nat) : M unit :=
+  m <- get_max ;; if m <? stack_size then set_max stack_size else ret tt.
+
+(** [Vmbytegen.ensure_stack_capacity], given the maximal stack size of the
+    function. *)
+Definition ensure_stack_capacity (max_stack : nat) (code : bytecodes) : bytecodes :=
+  let used_safe := max_stack + stack_safety_margin in
+  if stack_threshold <? used_safe then Kensurestackcapacity used_safe :: code
+  else code.
+
+(** Runs [m] with a fresh [in_env] and [max_stack_size] (the new [ref]s of
+    [comp_env_fun]) and returns its result with the final free variables
+    and maximal stack size of the new function; restores the caller's. *)
+Definition in_new_function {A} (m : M A) : M (A * vm_env * nat) :=
+  fv0 <- get_fv ;; max0 <- get_max ;;
+  set_fv empty_fv ;;; set_max 0 ;;;
+  a <- m ;;
+  fv1 <- get_fv ;; max1 <- get_max ;;
+  set_fv fv0 ;;; set_max max0 ;;;
+  ret (a, fv1, max1).
+
+(** ** Creation of [comp_env]s *)
+
+(** [Vmbytegen.add_param] *)
+Fixpoint add_param (n sz : nat) (l : list nat) : list nat :=
+  match n with
+  | 0 => l
+  | S n' => add_param n' sz ((n + sz) :: l)
+  end.
+
+(** [Vmbytegen.empty_comp_env] *)
+Definition empty_comp_env : comp_env := mk_comp_env 0 0 [] 0.
+
+(** [Vmbytegen.comp_env_fun] *)
+Definition comp_env_fun (ar : nat) : comp_env :=
+  mk_comp_env ar ar (add_param ar 0 []) 0.
+
+(** [Vmbytegen.push_param] *)
+Definition push_param (n sz : nat) (r : comp_env) : comp_env :=
+  mk_comp_env (arity r) (nb_stack r + n) (add_param n sz (in_stack r)) (offset r).
+
+(** ** Compilation of variables *)
+
+(** [Vmbytegen.pos_rel] ([pos_rec] is empty in the slice). *)
+Definition pos_rel (i : nat) (r : comp_env) (sz : nat) : M instruction :=
+  if i <=? nb_stack r then ret (Kacc (sz - nth (i - 1) (in_stack r) 0))
+  else
+    let db := FVrel (i - nb_stack r) in
+    env <- get_fv ;;
+    match find_at db env with
+    | Some p => ret (Kenvacc (offset r + p))
+    | None =>
+        let pos := size env in
+        set_fv (push_fv db env) ;;;
+        ret (Kenvacc (offset r + pos))
+    end.
+
+(** ** Examination of the continuation *)
+
+(** [Vmbytegen.discard_dead_code] *)
+Fixpoint discard_dead_code (cont : bytecodes) : bytecodes :=
+  match cont with
+  | [] => []
+  | (Klabel _ | Krestart) :: _ => cont
+  | _ :: cont => discard_dead_code cont
+  end.
+
+(** [Vmbytegen.label_code] ([Kbranch] is not in the slice). *)
+Definition label_code (cont : bytecodes) : M (label * bytecodes) :=
+  match cont with
+  | Klabel lbl :: _ => ret (lbl, cont)
+  | _ => lbl <- new_label ;; ret (lbl, Klabel lbl :: cont)
+  end.
+
+(** The branch instruction computed by [make_branch]: [Kbranch lbl] is
+    represented by [Branch lbl] ([Kbranch] is not an instruction of the
+    slice: [compile_lam] only uses its label, for [Kpush_retaddr]). *)
+Inductive branch_kind :=
+| Return (n : nat)        (* Kreturn n *)
+| Branch (lbl : label).   (* Kbranch lbl *)
+
+(** [Vmbytegen.make_branch_2] *)
+Fixpoint make_branch_2 (lbl : option label) (n : nat) (cont c : bytecodes)
+    : M (branch_kind * bytecodes) :=
+  match c with
+  | Kreturn m :: _ => ret (Return (n + m), cont)
+  | Klabel _ :: c => make_branch_2 lbl n cont c
+  | Kpop m :: c => make_branch_2 lbl (n + m) cont c
+  | _ =>
+      match lbl with
+      | Some lbl => ret (Branch lbl, cont)
+      | None => lbl <- new_label ;; ret (Branch lbl, Klabel lbl :: cont)
+      end
+  end.
+
+(** [Vmbytegen.make_branch] *)
+Definition make_branch (cont : bytecodes) : M (branch_kind * bytecodes) :=
+  match cont with
+  | Kreturn n :: _ => ret (Return n, cont)
+  | Klabel lbl :: _ => make_branch_2 (Some lbl) 0 cont cont
+  | _ => make_branch_2 None 0 cont cont
+  end.
+
+(** [Vmbytegen.is_tailcall] *)
+Fixpoint is_tailcall (cont : bytecodes) : option nat :=
+  match cont with
+  | Kreturn k :: _ => Some k
+  | Klabel _ :: c => is_tailcall c
+  | _ => None
+  end.
+
+(** [Vmbytegen.add_pop] *)
+Fixpoint add_pop (n : nat) (cont : bytecodes) : bytecodes :=
+  match cont with
+  | Kpop m :: cont => add_pop (n + m) cont
+  | Kreturn m :: cont => Kreturn (n + m) :: cont
+  | _ => if n =? 0 then cont else Kpop n :: cont
+  end.
+
+(** [Vmbytegen.add_grab] *)
+Definition add_grab (ar : nat) (lbl : label) (cont : bytecodes) : bytecodes :=
+  if ar =? 1 then Klabel lbl :: cont
+  else Krestart :: Klabel lbl :: Kgrab (ar - 1) :: cont.
+
+(** ** Constructors *)
+
+(** [Vmbytegen.nest_block] *)
+Definition nest_block (tag ar : nat) (cont : bytecodes) : bytecodes :=
+  Kconst (Const_b0 (tag - last_non_constant_constructor_tag))
+  :: Kmakeblock (ar + 1) last_non_constant_constructor_tag :: cont.
+
+(** [Vmbytegen.code_makeblock] *)
+Definition code_makeblock (stack_size ar tag : nat) (cont : bytecodes) : M bytecodes :=
+  if tag <? last_non_constant_constructor_tag then ret (Kmakeblock ar tag :: cont)
+  else
+    set_max_stack_size (stack_size + 1) ;;;
+    ret (Kpush :: nest_block tag ar cont).
+
+(** [Vmbytegen.compile_structured_constant] *)
+Definition compile_structured_constant (sc : structured_constant) (sz : nat)
+    (cont : bytecodes) : M bytecodes :=
+  set_max_stack_size sz ;;; ret (Kconst sc :: cont).
+
+(** ** Applications and free variables *)
+
+(** [Vmbytegen.comp_args]: [args.(0)] is compiled first (it is the last
+    one evaluated), at depth [sz + nargs - 1], then [args.(i)] at depth
+    [sz + nargs - 1 - i], each followed by [Kpush]. *)
+Definition comp_args {A} (comp_expr : A -> nat -> bytecodes -> M bytecodes)
+    (args : list A) (sz : nat) (cont : bytecodes) : M bytecodes :=
+  let nargs_m_1 := #|args| - 1 in
+  let fix loop (i : nat) (args : list A) (c : bytecodes) : M bytecodes :=
+    match args with
+    | [] => ret c
+    | a :: args =>
+        c <- comp_expr a (sz + nargs_m_1 - i) (if i =? 0 then c else Kpush :: c) ;;
+        loop (S i) args c
+    end in
+  loop 0 args cont.
+
+(** [Vmbytegen.comp_app] *)
+Definition comp_app {A B}
+    (comp_fun : A -> nat -> bytecodes -> M bytecodes)
+    (comp_arg : B -> nat -> bytecodes -> M bytecodes)
+    (f : A) (args : list B) (sz : nat) (cont : bytecodes) : M bytecodes :=
+  let nargs := #|args| in
+  if nargs =? 0 then comp_fun f sz cont
+  else
+  match is_tailcall cont with
+  | Some k =>
+      c <- comp_fun f (sz + nargs) (Kappterm nargs (k + nargs) :: discard_dead_code cont) ;;
+      comp_args comp_arg args sz (Kpush :: c)
+  | None =>
+      if nargs <=? 4 then
+        c <- comp_fun f (sz + nargs) (Kshort_apply nargs :: cont) ;;
+        comp_args comp_arg args sz (Kpush :: c)
+      else
+        '(lbl, cont1) <- label_code cont ;;
+        c <- comp_fun f (sz + 3 + nargs) (Kapply nargs :: cont1) ;;
+        c <- comp_args comp_arg args (sz + 3) (Kpush :: c) ;;
+        ret (Kpush_retaddr lbl :: c)
+  end.
+
+(** [Vmbytegen.compile_fv_elem] *)
+Definition compile_fv_elem (cenv : comp_env) (fv : fv_elem) (sz : nat)
+    (cont : bytecodes) : M bytecodes :=
+  let '(FVrel i) := fv in
+  k <- pos_rel i cenv sz ;; ret (k :: cont).
+
+(** [Vmbytegen.compile_fv]. In [compile_fv_elem cenv fvn sz (Kpush ::
+    compile_fv cenv tl (sz + 1) cont)] OCaml evaluates the argument, i.e.
+    the rest of the list, first. *)
+Fixpoint compile_fv (cenv : comp_env) (l : list fv_elem) (sz : nat)
+    (cont : bytecodes) : M bytecodes :=
+  match l with
+  | [] => ret cont
+  | [fvn] => set_max_stack_size (sz + 1) ;;; compile_fv_elem cenv fvn sz cont
+  | fvn :: tl =>
+      c <- compile_fv cenv tl (sz + 1) cont ;;
+      compile_fv_elem cenv fvn sz (Kpush :: c)
+  end.
+
+(** ** Global environment *)
+
+(** What [compile_lam] reads from [glob_env.env] in the slice: the
+    relocation table of an inductive type (in OCaml it comes with the
+    [Lcase] node, from [mind_reloc_tbl]). *)
+Record glob_env := mk_glob_env {
+  ge_rtbl : inductive -> reloc_table }.
+
+(** ** Matches *)
+
+(** The labels of the branches of a switch: [lbl_consts] in order, and
+    the block entries [lbl_blocks] as an association list from index to
+    label, filled as OCaml fills its arrays. *)
+Fixpoint set_nth {A} (l : list A) (n : nat) (a : A) : list A :=
+  match l, n with
+  | [], _ => []
+  | _ :: l, 0 => a :: l
+  | b :: l, S n => b :: set_nth l n a
+  end.
+
+Section CompileLam.
+Context (env : glob_env).
+
+(** [Vmbytegen.compile_lam] (vmbytegen.ml:564-845), slice cases. *)
+Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
+    (cont : bytecodes) {struct lam} : M bytecodes :=
+  set_max_stack_size sz ;;;
+  match lam with
+  | Lrel n =>
+      k <- pos_rel (S n) cenv sz ;; ret (k :: cont)
+
+  | Lint i => compile_structured_constant (Const_b0 i) sz cont
+
+  | Llam ids body =>
+      let ar := #|ids| in
+      let r_fun := comp_env_fun ar in
+      lbl_fun <- new_label ;;
+      '(cont_fun, fv, max_fun) <-
+        in_new_function (compile_lam r_fun body ar [Kreturn ar]) ;;
+      let cont_fun := ensure_stack_capacity max_fun cont_fun in
+      push_fun (add_grab ar lbl_fun cont_fun) ;;;
+      compile_fv cenv (fv_rev fv) sz (Kclosure lbl_fun (size fv) :: cont)
+
+  | Lapp f args =>
+      comp_app (compile_lam cenv) (fun a sz cont => compile_lam cenv a sz cont)
+        f args sz cont
+
+  | Lmakeblock tag args =>
+      let ar := #|args| in
+      cont <- code_makeblock (sz + ar - 1) ar tag cont ;;
+      if ar =? 0 then ret cont
+      else comp_args (fun a sz cont => compile_lam cenv a sz cont) args sz cont
+
+  | Lcase ci a branches =>
+      let rtbl := ge_rtbl env (ci_ind ci) in
+      let nconst := #|constant_branches branches| in
+      let nallblock := S #|nonconstant_branches branches| in (* +1 : accumulate *)
+      let nblock := Nat.min nallblock (S last_non_constant_constructor_tag) in
+      let neblock := nallblock - last_non_constant_constructor_tag in
+      '(branch1, cont) <- make_branch cont ;;
+      (* Compilation of the return type (see the header: empty here) *)
+      max0 <- get_max ;; set_max 0 ;;; set_max_stack_size sz ;;;
+      max_ret <- get_max ;; set_max max0 ;;;
+      let fcode := ensure_stack_capacity max_ret [Kpop sz; Kstop] in
+      '(lbl_typ, fcode) <- label_code fcode ;;
+      push_fun fcode ;;;
+      (* Compilation of the branches *)
+      lbl_sw <- new_label ;;
+      let '(sz_b, branch, is_tc) :=
+        match branch1 with
+        | Return k => (sz, Kreturn k, true)
+        | Branch _ => (sz + 3, Kjump, false)
+        end in
+      let c := discard_dead_code cont in
+      (* labels of the nested switch, allocated in advance (see header) *)
+      lbl_eblocks <- (fix alloc n := match n with
+                        | 0 => ret []
+                        | S n => l <- new_label ;; ls <- alloc n ;; ret (l :: ls)
+                        end) neblock ;;
+      let lbl_blocks := repeat 0 nblock in
+      (* Perform the extra match if needed (too many block constructors) *)
+      '(lbl_blocks, c) <-
+        (if neblock =? 0 then ret (lbl_blocks, c)
+         else
+           '(lbl_b, code_b) <- label_code (Kpush :: Kfield 0 :: Kswitch lbl_eblocks [] :: c) ;;
+           ret (set_nth lbl_blocks last_non_constant_constructor_tag lbl_b, code_b)) ;;
+      (* Compilation of constant branches, from the last one (the loop
+         runs on the tail of the list first) *)
+      '(lbl_consts, c) <-
+        (fix loop (bs : list lambda) : M (list label * bytecodes) :=
+           match bs with
+           | [] => ret ([], c)
+           | b :: bs =>
+               '(lbls, c) <- loop bs ;;
+               aux <- compile_lam cenv b sz_b (branch :: c) ;;
+               '(lbl_b, code_b) <- label_code aux ;;
+               ret (lbl_b :: lbls, code_b)
+           end) (constant_branches branches) ;;
+      (* Compilation of the branches with arguments, from the last one *)
+      '(lbl_blocks, c) <-
+        (fix loop (i : nat) (bs : list (list aname * lambda))
+             : M (list label * bytecodes) :=
+           match bs with
+           | [] => ret (lbl_blocks, c)
+           | (ids, body) :: bs =>
+               '(lbl_blocks, c) <- loop (S i) bs ;;
+               let tag := S i in
+               let ar := #|ids| in
+               code_b <- compile_lam (push_param ar sz_b cenv) body (sz_b + ar)
+                           (add_pop ar (branch :: c)) ;;
+               code_b <-
+                 (if tag <? last_non_constant_constructor_tag then
+                    set_max_stack_size (sz_b + ar) ;;; ret (Kpushfields ar :: code_b)
+                  else
+                    set_max_stack_size (sz_b + ar + 1) ;;;
+                    ret (Kacc 0 :: Kpop 1 :: Kpushfields (ar + 1) :: Kpop 1 :: code_b)) ;;
+               '(lbl_b, code_b) <-
+                 (if tag <? last_non_constant_constructor_tag then label_code code_b
+                  else
+                    let lbl := nth (tag - last_non_constant_constructor_tag) lbl_eblocks 0 in
+                    ret (lbl, Klabel lbl :: code_b)) ;;
+               let lbl_blocks :=
+                 if tag <? last_non_constant_constructor_tag then set_nth lbl_blocks tag lbl_b
+                 else lbl_blocks in
+               ret (lbl_blocks, code_b)
+           end) 0 (nonconstant_branches branches) ;;
+      m <- get_max ;;
+      let annot := mk_annot_switch rtbl is_tc (m - sz) in
+      (* Compiling branch for accumulators *)
+      set_max_stack_size (sz + 3) ;;;
+      '(lbl_accu, code_accu) <-
+        label_code (Kmakeswitchblock lbl_typ lbl_sw annot sz :: branch :: c) ;;
+      let lbl_blocks := set_nth lbl_blocks 0 lbl_accu in
+      let c := Klabel lbl_sw :: Kswitch lbl_consts lbl_blocks :: code_accu in
+      let code_sw :=
+        match branch1 with
+        | Branch lbl => Kpush_retaddr lbl :: c
+        | Return _ => c
+        end in
+      compile_lam cenv a sz code_sw
+  end.
+
+End CompileLam.
+
+(** ** Compilation of a closed (universe-free) term:
+    [Vmbytegen.compile], [uclosed] case (vmbytegen.ml:905-916).
+
+    Returns the free variables of the term (the toplevel environment
+    [rocq_env] must hold their values, in this order, from field 2), the
+    main code and the function codes, in the order [init_code @ fun_code]
+    of OCaml (the most recently pushed function first). *)
+Record compiled := mk_compiled {
+  cp_fv : list fv_elem;
+  cp_segments : list bytecodes }.
+
+Definition init_cstate : cstate := mk_cstate empty_fv 0 [] 0.
+
+Definition compile (env : glob_env) (lam : lambda) : compiled :=
+  let '(cont, st) := compile_lam env empty_comp_env lam 0 [Kstop] init_cstate in
+  let cont := ensure_stack_capacity (cs_max st) cont in
+  mk_compiled (List.rev (fv_rev (cs_fv st))) (cont :: cs_funs st).

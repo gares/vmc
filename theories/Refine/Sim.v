@@ -97,7 +97,7 @@ Proof.
 Qed.
 
 Section sim.
-  Context (prog : list Z) (acc_pc : Z) (fw : nat → word).
+  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
 
@@ -188,7 +188,7 @@ Section sim.
     repr_val (st_heap σ0) accu (st_accu σ0) →
     repr_val (st_heap σ0) env (st_env σ0) →
     st_extra σ0 = Z.of_nat extra →
-    M.step prog (M.mkState pc2 sp accu env extra) = Some o →
+    M.step prog gd (M.mkState pc2 sp accu env extra) = Some o →
     ∃ s', o = M.Continue s' ∧ repr_state σ' s'.
   Proof.
     case=> {op σ0 σ'}
@@ -416,19 +416,19 @@ Section sim.
 
   (** L2 is deterministic: its step is the function [M.step]. *)
   Theorem step_refine σ σ' s o :
-    repr_state σ s → step prog σ σ' → M.step prog s = Some o →
+    repr_state σ s → step prog σ σ' → M.step prog gd s = Some o →
     ∃ s', o = M.Continue s' ∧ repr_state σ' s'.
   Proof.
     case: s => pc2 sp accu env extra [/= Hpc Hst Ha He Hx] [op [Hop Hh]].
     exact: (handler_refine _ _ _ Hh _ _ _ _ _ _ (pc_ok_repr _ _ _ Hpc Hop)).
   Qed.
 
-  Lemma step_rel_det s o1 o2 : M.step_rel prog s o1 → M.step_rel prog s o2 → o1 = o2.
+  Lemma step_rel_det s o1 o2 : M.step_rel prog gd s o1 → M.step_rel prog gd s o2 → o1 = o2.
   Proof. move=> /M.step_sound H1 /M.step_sound H2. move: H1. by rw H2 => -[]. Qed.
 
   Corollary step_refine_rel σ σ' s :
-    repr_state σ s → step prog σ σ' → (∃ o, M.step_rel prog s o) →
-    ∃ s', M.step_rel prog s (M.Continue s') ∧ repr_state σ' s'.
+    repr_state σ s → step prog σ σ' → (∃ o, M.step_rel prog gd s o) →
+    ∃ s', M.step_rel prog gd s (M.Continue s') ∧ repr_state σ' s'.
   Proof.
     move=> Hr Hs [o /M.step_sound Ho].
     case: (step_refine _ _ _ _ Hr Hs Ho) => s' [? Hr']; subst.
@@ -438,7 +438,7 @@ Section sim.
   (** STOP: L3 ends the run ([final]), L2 halts with the related value. *)
   Theorem final_refine σ s r :
     repr_state σ s → final prog σ r →
-    M.step_rel prog s (M.Halt s) ∧ repr_val (st_heap σ) (M.st_accu s) r.
+    M.step_rel prog gd s (M.Halt s) ∧ repr_val (st_heap σ) (M.st_accu s) r.
   Proof.
     case: s => pc2 sp accu env extra [/= Hpc Hst Ha He Hx] [Hop ->]. split=> //.
     eapply M.SR_stop. case: pc2 Hpc => [p|] /= Hpc.
@@ -450,15 +450,15 @@ Section sim.
   (** ** Runs *)
 
   (** L2 never gets stuck from [s]. *)
-  Definition safe (s : M.state) : Prop := ∀ s', M.star prog s s' → ∃ o, M.step_rel prog s' o.
+  Definition safe (s : M.state) : Prop := ∀ s', M.star prog gd s s' → ∃ o, M.step_rel prog gd s' o.
 
   Theorem star_refine σ σ' s :
     repr_state σ s → rtc (step prog) σ σ' → safe s →
-    ∃ s', M.star prog s s' ∧ repr_state σ' s'.
+    ∃ s', M.star prog gd s s' ∧ repr_state σ' s'.
   Proof.
     move=> Hr Hrtc. elim: Hrtc s Hr => {σ σ'} [σ|σ1 σ2 σ3 H12 _ IH] s Hr Hsafe.
     - exists s. split=> //. exact: M.star_refl.
-    - case: (step_refine_rel _ _ _ Hr H12 (Hsafe s (M.star_refl _ _))) => s2 [Hs2 Hr2].
+    - case: (step_refine_rel _ _ _ Hr H12 (Hsafe s (M.star_refl _ _ _))) => s2 [Hs2 Hr2].
       case: (IH s2 Hr2) => [s' Hs'|s3 [Hs3 Hr3]].
       + apply: Hsafe. exact: M.star_step Hs2 Hs'.
       + exists s3. split=> //. exact: M.star_step Hs2 Hs3.
@@ -466,7 +466,7 @@ Section sim.
 
   Theorem run_refine σ σ' s r :
     repr_state σ s → rtc (step prog) σ σ' → final prog σ' r → safe s →
-    ∃ s', M.star prog s s' ∧ M.step_rel prog s' (M.Halt s') ∧
+    ∃ s', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
           repr_val (st_heap σ') (M.st_accu s') r.
   Proof.
     move=> Hr Hrtc Hfin Hsafe.

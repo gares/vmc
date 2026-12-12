@@ -2,10 +2,10 @@
 
     Each program is laid out as [vmbytegen.ml] and [vmemitcodes.ml] would lay
     it out: the main code first, function bodies after it, labels as offsets
-    relative to the word holding them. Since CONST*, ENVACC* and PUSHFIELDS
-    are outside the M1 slice, the inputs (integers, accumulators) are given
-    in the initial [accu] and stack, as the OCaml side does when it enters
-    the interpreter. *)
+    relative to the word holding them. The inputs (integers, accumulators)
+    are given in the initial [accu] and stack, as the OCaml side does when
+    it enters the interpreter. The global data is empty ([[]]) except for
+    the MAKESWITCHBLOCK tests. *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List.
@@ -36,7 +36,7 @@ Definition code_id : code :=
   ; op RETURN; 1 ].         (* 9                               *)
 
 Example id_block :
-  run 100 code_id (init (Vint 3) [Vint 4])
+  run 100 code_id [] (init (Vint 3) [Vint 4])
   = halted 7 [] (Vblock 1 [Vint 3; Vint 4]).
 Proof. by vm_compute. Qed.
 
@@ -66,14 +66,14 @@ Definition clos_f : value := Vclos (Cpos 13) closure_info [].
 
 (** After [f a], [accu] is the RESTART closure [12 | 2 | f | a]. *)
 Example partial_app :
-  run 5 code_partial (init (Vint 0) [Vint 10; Vint 20])
+  run 5 code_partial [] (init (Vint 0) [Vint 10; Vint 20])
   = Some (Continue (mkState (Cpos 6) (map SVal [Vint 10; Vint 20])
                       (Vclos (Cpos 12) closure_info [clos_f; Vint 10])
                       (Vint 0) 0)).
 Proof. by vm_compute. Qed.
 
 Example partial_then_complete :
-  run 100 code_partial (init (Vint 0) [Vint 10; Vint 20])
+  run 100 code_partial [] (init (Vint 0) [Vint 10; Vint 20])
   = halted 11
       [Vclos (Cpos 12) closure_info [clos_f; Vint 10]; Vint 10; Vint 20]
       (Vblock 1 [Vint 10; Vint 20]).
@@ -96,7 +96,7 @@ Definition code_over : code :=
   ; op RETURN; 1 ].         (* 15                              *)
 
 Example over_app :
-  run 100 code_over (init (Vint 0) [Vint 10; Vint 20])
+  run 100 code_over [] (init (Vint 0) [Vint 10; Vint 20])
   = halted 8 [Vint 10; Vint 20] (Vint 20).
 Proof. by vm_compute. Qed.
 
@@ -119,7 +119,7 @@ Definition code_match : code :=
   ; op STOP ].              (* 18                              *)
 
 Definition run_match (v : value) : option outcome :=
-  run 100 code_match (init v [Vint 100; Vint 101; Vint 102]).
+  run 100 code_match [] (init v [Vint 100; Vint 101; Vint 102]).
 
 Definition stack_match : list value := [Vint 100; Vint 101; Vint 102].
 
@@ -158,7 +158,7 @@ Definition code_accu : code :=
   ; op STOP ].              (* 2                               *)
 
 Example accu_app :
-  run 100 code_accu (init acc0 [Vint 1; Vint 2; Vint 3])
+  run 100 code_accu [] (init acc0 [Vint 1; Vint 2; Vint 3])
   = halted 2 [] (accu_of (atom_id 0) [Vint 1; Vint 2; Vint 3]).
 Proof. by vm_compute. Qed.
 
@@ -179,17 +179,324 @@ Definition code_accu5' : code :=
 Definition args5 : list value := [Vint 1; Vint 2; Vint 3; Vint 4; Vint 5].
 
 Example accu_app5 :
-  run 100 code_accu5 (init (Vint 0) (acc0 :: args5))
+  run 100 code_accu5 [] (init (Vint 0) (acc0 :: args5))
   = halted 9 (acc0 :: args5) (accu_of (atom_id 0) args5).
 Proof. by vm_compute. Qed.
 
 Example accu_app5' :
-  run 100 code_accu5' (init (Vint 0) (acc0 :: args5))
+  run 100 code_accu5' [] (init (Vint 0) (acc0 :: args5))
   = halted 21 (acc0 :: args5) (accu_of (atom_id 0) args5).
 Proof. by vm_compute. Qed.
 
-(** ** 5. Opcodes outside the slice are undefined *)
+(** ** 5. PUSHACCMANY (rocq_interp.c:421-431) is [size] times [PUSH; ACC
+    first], also when [first = size - 1] (the last read is the slot holding
+    the old [accu]) and [first >= size]. *)
 
-Example pop_undefined :
-  step [op POP; 1; op STOP] (init (Vint 0) [Vint 1]) = None.
+(** The stack and accumulator of a halted run. *)
+Definition result (o : option outcome) : option (stack * value) :=
+  if o is Some (Halt s) then Some (st_sp s, st_accu s) else None.
+
+Definition xs : list value := [Vint 10; Vint 11; Vint 12; Vint 13; Vint 14].
+
+Example pushaccmany_first_size_1 :
+  let o1 := run 100 [op PUSHACCMANY; 2; 3; op STOP] [] (init (Vint 0) xs) in
+  let o2 := run 100 (concat (repeat [op PUSH; op ACC; 2] 3) ++ [op STOP]) []
+              (init (Vint 0) xs) in
+  result o1 = result o2
+  /\ result o1 = Some (map SVal ([Vint 10; Vint 11; Vint 0] ++ xs), Vint 0).
+Proof. by vm_compute. Qed.
+
+Example pushaccmany_first_ge_size :
+  let o1 := run 100 [op PUSHACCMANY; 4; 2; op STOP] [] (init (Vint 0) xs) in
+  let o2 := run 100 (concat (repeat [op PUSH; op ACC; 4] 2) ++ [op STOP]) []
+              (init (Vint 0) xs) in
+  result o1 = result o2
+  /\ result o1 = Some (map SVal ([Vint 13; Vint 0] ++ xs), Vint 12).
+Proof. by vm_compute. Qed.
+
+(** [first <= size - 2]: the loop reads a reserved, unwritten slot. *)
+Example pushaccmany_undefined :
+  step [op PUSHACCMANY; 0; 2; op STOP] [] (init (Vint 0) xs) = None.
+Proof. by vm_compute. Qed.
+
+(** ** 6. Environment access: ENVACC0..3, ENVACC, PUSHENVACC0..3,
+    PUSHENVACC (rocq_interp.c:440-494), POP (433-437). [rocq_env] is a
+    closure whose free variables start at field 2. *)
+
+Definition env6 : value :=
+  Vclos (Cpos 0) closure_info [Vint 20; Vint 21; Vint 22; Vint 23; Vint 24; Vint 25].
+
+Definition init_env (accu : value) (sp : list value) (env : value) : state :=
+  mkState (Cpos 0) (map SVal sp) accu env 0.
+
+Definition code_env : code :=
+  [ op ENVACC0              (* 0: accu = 20                    *)
+  ; op PUSHENVACC1          (* 1: push 20, accu = 21           *)
+  ; op PUSHENVACC2          (* 2: push 21, accu = 22           *)
+  ; op PUSHENVACC3          (* 3: push 22, accu = 23           *)
+  ; op ENVACC1              (* 4: accu = 21                    *)
+  ; op ENVACC2              (* 5: accu = 22                    *)
+  ; op ENVACC3              (* 6: accu = 23                    *)
+  ; op PUSHENVACC; 4        (* 7: push 23, accu = 24           *)
+  ; op ENVACC; 5            (* 9: accu = 25                    *)
+  ; op POP; 2               (* 11: pop 23, 22                  *)
+  ; op STOP ].              (* 13                              *)
+
+Example env_access :
+  run 100 code_env [] (init_env (Vint 0) [Vint 1] env6)
+  = Some (Halt (mkState (Cpos 13) (map SVal [Vint 21; Vint 20; Vint 1])
+                  (Vint 25) env6 0)).
+Proof. by vm_compute. Qed.
+
+(** Past the end of the environment, or in a non-block environment. *)
+Example envacc_out_of_range :
+  step [op ENVACC; 6; op STOP] [] (init_env (Vint 0) [] env6) = None.
+Proof. by vm_compute. Qed.
+
+Example envacc_not_a_block :
+  step [op ENVACC0; op STOP] [] (init (Vint 0) []) = None.
+Proof. by vm_compute. Qed.
+
+(** POP past the bottom of the stack. *)
+Example pop_underflow :
+  step [op POP; 2; op STOP] [] (init (Vint 0) [Vint 1]) = None.
+Proof. by vm_compute. Qed.
+
+(** PUSHENVACCMANY (rocq_interp.c:496-507) is [size] times [PUSH; ENVACC]
+    (the peephole of vmemitcodes.ml:578-583). *)
+Example pushenvaccmany :
+  let o1 := run 100 [op PUSHENVACCMANY; 1; 3; op STOP] []
+              (init_env (Vint 0) [Vint 1] env6) in
+  let o2 := run 100 [op PUSH; op ENVACC; 3; op PUSH; op ENVACC; 2;
+                     op PUSH; op ENVACC; 1; op STOP] []
+              (init_env (Vint 0) [Vint 1] env6) in
+  result o1 = result o2
+  /\ result o1 = Some (map SVal [Vint 22; Vint 23; Vint 0; Vint 1], Vint 21).
+Proof. by vm_compute. Qed.
+
+(** [size = 0] writes [sp[-1]]. *)
+Example pushenvaccmany_undefined :
+  step [op PUSHENVACCMANY; 1; 0; op STOP] [] (init_env (Vint 0) [] env6) = None.
+Proof. by vm_compute. Qed.
+
+(** ** 7. Integer constants: CONST0..3, CONSTINT (rocq_interp.c:1159-1170,
+    1194-1200), PUSHCONST0..3, PUSHCONSTINT (1172-1192) *)
+
+Definition code_const : code :=
+  [ op CONST0               (* 0: accu = 0                     *)
+  ; op PUSHCONST1           (* 1: push 0, accu = 1             *)
+  ; op PUSHCONST2           (* 2: push 1, accu = 2             *)
+  ; op PUSHCONST3           (* 3: push 2, accu = 3             *)
+  ; op PUSHCONSTINT; 42     (* 4: push 3, accu = 42            *)
+  ; op PUSH                 (* 6: push 42                      *)
+  ; op CONST1               (* 7                               *)
+  ; op PUSH                 (* 8: push 1                       *)
+  ; op CONST2               (* 9                               *)
+  ; op PUSH                 (* 10: push 2                      *)
+  ; op CONST3               (* 11                              *)
+  ; op PUSH                 (* 12: push 3                      *)
+  ; op CONSTINT; -5         (* 13: accu = -5                   *)
+  ; op STOP ].              (* 15                              *)
+
+Example constants :
+  run 100 code_const [] (init (Vint 7) [])
+  = halted 15 [Vint 3; Vint 2; Vint 1; Vint 42; Vint 3; Vint 2; Vint 1; Vint 0]
+      (Vint (-5)).
+Proof. by vm_compute. Qed.
+
+(** ** 8. Fields: PUSHFIELDS (rocq_interp.c:1065-1072), GETFIELD0,
+    GETFIELD1, GETFIELD (1074-1091); ENSURESTACKCAPACITY (645-653) and
+    BRANCH (1365-1371) *)
+
+Definition blk2 : value := Vblock 2 [Vint 5; Vint 6; Vint 7].
+Definition blk0 : value := Vblock 0 [Vint 1; blk2; Vint 3].
+
+Definition code_fields : code :=
+  [ op PUSHFIELDS; 3        (* 0: push 3, blk2, 1 (1 on top)   *)
+  ; op ACC1                 (* 2: accu = blk2                  *)
+  ; op GETFIELD; 2          (* 3: accu = 7                     *)
+  ; op ACC1                 (* 5: accu = blk2                  *)
+  ; op GETFIELD1            (* 6: accu = 6                     *)
+  ; op PUSH                 (* 7                               *)
+  ; op ACC2                 (* 8: accu = blk2                  *)
+  ; op GETFIELD0            (* 9: accu = 5                     *)
+  ; op ENSURESTACKCAPACITY; 10 (* 10                           *)
+  ; op BRANCH; 3            (* 12: to 13+3 = 16                *)
+  ; op CONST0               (* 14: skipped                     *)
+  ; op STOP                 (* 15: skipped                     *)
+  ; op STOP ].              (* 16                              *)
+
+Example fields :
+  run 100 code_fields [] (init blk0 [])
+  = halted 16 [Vint 6; Vint 1; blk2; Vint 3] (Vint 5).
+Proof. by vm_compute. Qed.
+
+(** A closure: field 0 is a raw code pointer, field 1 the info word. *)
+Example getfield_closure :
+  run 100 [op GETFIELD1; op STOP] [] (init env6 []) = halted 1 [] (Vint 2)
+  /\ step [op GETFIELD0; op STOP] [] (init env6 []) = None.
+Proof. by vm_compute. Qed.
+
+Example pushfields_too_many :
+  step [op PUSHFIELDS; 4; op STOP] [] (init blk0 []) = None.
+Proof. by vm_compute. Qed.
+
+(** ** 9. Tail application: APPTERM (rocq_interp.c:655-670),
+    APPTERM1..APPTERM3 (671-705). The [nargs] arguments slide over the
+    [slotsize] words of the frame; the callee becomes [rocq_env]. *)
+
+Definition clos_g : value := Vclos (Cpos 5) closure_info [].
+Definition abcde : list value := [Vint 1; Vint 2; Vint 3; Vint 4; Vint 5].
+
+Definition after_appterm (sp : list value) (extra : nat) : option outcome :=
+  Some (Continue (mkState (Cpos 5) (map SVal sp) clos_g clos_g extra)).
+
+Example appterm :
+  step [op APPTERM; 2; 3] [] (init clos_g abcde)
+  = after_appterm [Vint 1; Vint 2; Vint 4; Vint 5] 1.
+Proof. by vm_compute. Qed.
+
+Example appterm1 :
+  step [op APPTERM1; 2] [] (init clos_g abcde)
+  = after_appterm [Vint 1; Vint 3; Vint 4; Vint 5] 0.
+Proof. by vm_compute. Qed.
+
+Example appterm2 :
+  step [op APPTERM2; 2] [] (init clos_g abcde) = after_appterm abcde 1.
+Proof. by vm_compute. Qed.
+
+Example appterm3 :
+  step [op APPTERM3; 4] [] (init clos_g abcde)
+  = after_appterm [Vint 1; Vint 2; Vint 3; Vint 5] 2.
+Proof. by vm_compute. Qed.
+
+(** [slotsize < nargs]: the C loop overwrites arguments before reading
+    them. *)
+Example appterm_undefined :
+  step [op APPTERM; 3; 2] [] (init clos_g abcde) = None.
+Proof. by vm_compute. Qed.
+
+(** A whole program: [f a] with [f := fun x => g x 3] and
+    [g := fun x y => C1 x y], the call to [g] being a tail call. *)
+Definition code_tail : code :=
+  [ op ACC0                 (* 0: accu = a                     *)
+  ; op PUSH                 (* 1                               *)
+  ; op CLOSURE; 0; 3        (* 2: f, label 4+3 = 7             *)
+  ; op APPLY1               (* 5                               *)
+  ; op STOP                 (* 6                               *)
+  ; op CONST3               (* 7: f's body                     *)
+  ; op PUSHACC1             (* 8: push 3, accu = x             *)
+  ; op PUSH                 (* 9                               *)
+  ; op CLOSURE; 0; 4        (* 10: g, label 12+4 = 16          *)
+  ; op APPTERM2; 3          (* 13: g x 3, frame of 3 words     *)
+  ; op RESTART              (* 15                              *)
+  ; op GRAB; 1              (* 16: g's code pointer            *)
+  ; op ACC1                 (* 18: accu = y                    *)
+  ; op PUSH                 (* 19                              *)
+  ; op ACC1                 (* 20: accu = x                    *)
+  ; op MAKEBLOCK2; 1        (* 21: [1| x; y]                   *)
+  ; op RETURN; 2 ].         (* 23                              *)
+
+Example tail_call :
+  run 100 code_tail [] (init (Vint 0) [Vint 9])
+  = halted 6 [Vint 9] (Vblock 1 [Vint 9; Vint 3]).
+Proof. by vm_compute. Qed.
+
+(** ** 10. MAKESWITCHBLOCK (rocq_interp.c:1227-1326): a match on an
+    accumulator (vmbytegen.ml:704-797). The accumulator takes block entry 0
+    of the SWITCH, whose code is [MAKESWITCHBLOCK typlbl swlbl annot sz]
+    followed by the branch ending ([RETURN 0] for a non-tail match, which
+    returns to the frame pushed by PUSH_RETADDR; [RETURN sz] for a tail
+    one). The annotation (an [annot_switch] record [{rtbl; tailcall;
+    max_stack_size}], vmvalues.ml) is in the global data; its field 1 says
+    whether the match is a tail one. *)
+
+Definition annot_nontail : value := Vblock 0 [Vforeign 0; Vint 0; Vint 4].
+Definition annot_tail : value := Vblock 0 [Vforeign 0; Vint 1; Vint 0].
+
+(** Non-tail match, with [sz = 2] local variables on the stack. *)
+Definition code_sw_nontail : code :=
+  [ op PUSH_RETADDR; 17     (* 0: return to 1+17 = 18          *)
+  ; op SWITCH; 1 * 256 + 2  (* 2: 1 constant, 2 block entries  *)
+  ; 3                       (* 4: constant 0 -> 7              *)
+  ; 6                       (* 5: accumulator -> 10            *)
+  ; 3                       (* 6: tag 1 -> 7                   *)
+  ; op CONST0; op RETURN; 0 (* 7                               *)
+  ; op MAKESWITCHBLOCK      (* 10                              *)
+  ; 6                       (* 11: typlbl 11+6 = 17            *)
+  ; -10                     (* 12: swlbl 12-10 = 2, the SWITCH *)
+  ; 0                       (* 13: annot = global data slot 0  *)
+  ; 2                       (* 14: sz                          *)
+  ; op RETURN; 0            (* 15                              *)
+  ; op STOP                 (* 17: code of the return type     *)
+  ; op STOP ].              (* 18                              *)
+
+Example makeswitchblock_nontail :
+  run 100 code_sw_nontail [annot_nontail] (init acc0 [Vint 100; Vint 101])
+  = halted 18 [Vint 100; Vint 101]
+      (accu_of (Vblock atom_switch_tag
+                  [acc0; Vblock 0 [Vcode (Cpos 17); Vcode (Cpos 2); annot_nontail;
+                                   Vblock 0 [Vint 100; Vint 101]; Vint 0]]) []).
+Proof. by vm_compute. Qed.
+
+(** Tail match, as the [match] inside a branch of an outer non-tail match:
+    the local variables ([sz = 4]) are one variable and the return frame
+    pushed for the outer match, which is copied into the saved stack
+    (return address as [Vretaddr]). The global data slot is 1. *)
+Definition code_sw_tail : code :=
+  [ op SWITCH; 1 * 256 + 2  (* 0: 1 constant, 2 block entries  *)
+  ; 3                       (* 2: constant 0 -> 5              *)
+  ; 6                       (* 3: accumulator -> 8             *)
+  ; 3                       (* 4: tag 1 -> 5                   *)
+  ; op CONST0; op RETURN; 4 (* 5                               *)
+  ; op MAKESWITCHBLOCK      (* 8                               *)
+  ; 6                       (* 9: typlbl 9+6 = 15              *)
+  ; -10                     (* 10: swlbl 10-10 = 0, the SWITCH *)
+  ; 1                       (* 11: annot = global data slot 1  *)
+  ; 4                       (* 12: sz                          *)
+  ; op RETURN; 4            (* 13                              *)
+  ; op STOP                 (* 15: code of the return type     *)
+  ; op STOP ].              (* 16: return address              *)
+
+Definition sp_tail : stack :=
+  SVal (Vint 100) :: frame (Cpos 16) (Vint 7) 0 ++ frame (Cpos 16) (Vint 0) 0.
+
+Example makeswitchblock_tail :
+  run 100 code_sw_tail [Vint 0; annot_tail] (mkState (Cpos 0) sp_tail acc0 (Vint 0) 0)
+  = halted 16 []
+      (accu_of (Vblock atom_switch_tag
+                  [acc0; Vblock 0 [Vcode (Cpos 15); Vcode (Cpos 0); annot_tail;
+                                   Vblock 0 [Vint 100; Vretaddr (Cpos 16);
+                                             Vint 7; Vint 0];
+                                   Vint 0]]) []).
+Proof. by vm_compute. Qed.
+
+(** [sz = 0] gives [Atom(0)] without inspecting the annotation
+    (rocq_interp.c:1280). *)
+Example makeswitchblock_empty :
+  step [op MAKESWITCHBLOCK; 0; 0; 0; 0] [Vint 0] (init acc0 [])
+  = Some (Continue (mkState (Cpos 5) [] (switch_accu acc0 1 2 (Vint 0)
+                                         (Vblock 0 []) (Vint 0)) (Vint 0) 0)).
+Proof. by vm_compute. Qed.
+
+(** A cofix atom (rocq_interp.c:1232-1263, forcing a cofix) is outside
+    the model; so is a missing global data slot. *)
+Example makeswitchblock_cofix :
+  let a := accu_of (Vblock atom_cofix_tag [Vforeign 0; Vint 0]) [] in
+  step code_sw_nontail [annot_nontail] (mkState (Cpos 10) [] a (Vint 0) 0) = None.
+Proof. by vm_compute. Qed.
+
+Example makeswitchblock_cofixevaluated :
+  let a := accu_of (Vblock atom_cofixevaluated_tag [Vforeign 0; Vint 0]) [] in
+  step code_sw_nontail [annot_nontail] (mkState (Cpos 10) [] a (Vint 0) 0) = None.
+Proof. by vm_compute. Qed.
+
+Example makeswitchblock_no_annot :
+  run 100 code_sw_nontail [] (init acc0 [Vint 100; Vint 101]) = None.
+Proof. by vm_compute. Qed.
+
+(** ** 11. Opcodes outside the slice are undefined *)
+
+Example offsetclosure_undefined :
+  step [op OFFSETCLOSURE0; op STOP] [] (init (Vint 0) [Vint 1]) = None.
 Proof. by vm_compute. Qed.

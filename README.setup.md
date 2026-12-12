@@ -67,8 +67,10 @@ the top of [scripts/setup.sh](scripts/setup.sh) and rerun `scripts/setup.sh swit
 
 [.mcp.json](.mcp.json) registers rocq-mcp-evolve as the project MCP server
 `rocq`, started through [scripts/rocq-mcp.sh](scripts/rocq-mcp.sh) so that it
-runs inside `./_opam`. Claude Code asks once to approve project MCP servers;
-check with `/mcp`. Its tools are `open`, `build`, `verify`, `check`, `step`,
+runs inside `./_opam`. It is pre-approved by `"enabledMcpjsonServers": ["rocq"]`
+in [.claude/settings.json](.claude/settings.json) (the VS Code extension does
+not always show the approval prompt for project servers); servers are loaded at
+session start, so reload the window after a change, and check with `/mcp`. Its tools are `open`, `build`, `verify`, `check`, `step`,
 `try`, `rollback`, `state` and `auto_close`. It finds load paths from the
 project's `_RocqProject`, `_CoqProject` or `dune-project`, so build the project
 before opening files with it. Steps and `Qed`s are stopped after 60 s
@@ -88,7 +90,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | `scripts/check.sh` | Everything: opcode files up to date, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 60 s |
 | `refinedc check c/src/FILE.c` | Verify one C file |
-| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s, stop after 60 s |
+| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 30 s for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 60 s |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
 
 ### Source trees and papers
