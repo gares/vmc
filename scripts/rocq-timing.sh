@@ -12,7 +12,10 @@
 set -uo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"
-export OPAMSWITCH="$repo"
+# The opam switch lives in the main checkout; in a git worktree (e.g. an
+# agent's under .claude/worktrees/) use the main checkout's switch.
+main_repo="$(cd "$(git -C "$repo" rev-parse --git-common-dir)/.." && pwd)"
+export OPAMSWITCH="$main_repo"
 WARN_SECS="${WARN_SECS:-2}"
 RC_WARN_SECS="${RC_WARN_SECS:-10}"
 RC_FILE_SECS="${RC_FILE_SECS:-30}"
