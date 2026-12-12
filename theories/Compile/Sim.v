@@ -178,7 +178,7 @@ Definition env_rel (ρ : L.env) (r : comp_env) (sz : nat) (FV : list fv_elem) (R
   (forall i, i < nb_stack r -> exists pos v w,
      nth_error (in_stack r) i = Some pos /\ nth_error ρ i = Some v /\
      nth_val (r_sp R) (sz - pos) = Some w /\ vrel v w) /\
-  (forall q j, nth_error FV q = Some (FVrel j) -> exists v w,
+  (forall q j, nth_error FV q = Some (FVrel j) -> 1 <= j /\ exists v w,
      nth_error ρ (nb_stack r + j - 1) = Some v /\ field (r_env R) (2 + q) = Some w /\ vrel v w).
 
 (** The compilation environment: stack positions are in [1, sz - t], [t]
@@ -556,7 +556,7 @@ move: Hk; rw /pos_rel; case: (Nat.leb_spec i (nb_stack r)) => Hle.
 - have Hgen : forall p, nth_error FV p = Some (FVrel (i - nb_stack r)) -> k = Kenvacc p ->
     exists (v : L.value) (w : value), nth_error ρ (i - 1) = Some v /\ vrel v w /\
       sexec1 k R = Some (set_accu R w) /\ straight k /\ (forall n : nat, k = Kacc n -> tt <= n).
-    move=> p Hp ->; have [v [w [Hv [Hw Hvw]]]] := Hfv _ _ Hp.
+    move=> p Hp ->; have [_ [v [w [Hv [Hw Hvw]]]]] := Hfv _ _ Hp.
     exists v, w; rw (_ : i - 1 = nb_stack r + (i - nb_stack r) - 1); first lia.
     by rw /= Hw.
   rw rev_eq in EFV.
@@ -794,7 +794,7 @@ have Henv : env_rel (List.rev vsall ++ ρ0) (comp_env_fun N) N FVT
         by apply/in_rev; rw -rev_eq -EF; apply: nth_error_In Hq.
       by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
     have [v0 [w0 [Hv0 [Hw0 Hvw]]]] := HFV q j Hq.
-    exists v0, w0; split; last by split.
+    split => //; exists v0, w0; split; last by split.
     rw /= nth_error_app2 List.length_rev; first lia.
     by rw (_ : N + j - 1 - #|vsall| = j - 1); first lia. }
 have Hcenv : cenv_ok (comp_env_fun N) N 0.
