@@ -1553,7 +1553,59 @@ Lemma sim_case_block ρ ci sc brs tag vs ids b v :
   P_eval ρ sc (L.Vblock tag vs) -> nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
   #|ids| = #|vs| -> P_eval (List.rev vs ++ ρ) b v -> P_eval ρ (Lcase ci sc brs) v.
 Proof.
-Admitted.
+move=> IHsc Hb Hids IHb r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
+  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
+move: Hwf => /andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] _] Hwnb].
+rw /last_non_constant_constructor_tag in Hnb.
+have [La _] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Oka.
+have Hrd : ret_drop code_sw = None.
+  by case: Hshape => [[? [_ [_ [_ [_ ->]]]]]|[? [? [? [_ [_ [_ [-> _]]]]]]]].
+have := IHsc r sz code_sw code st_a st' FV tt s R Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv.
+rw /Post Hrd => -[w [s1 [Hs1 [Hvw Hm1]]]].
+have [ws [Ht [Hf Ew]]] : exists ws, 1 <= tag < last_non_constant_constructor_tag /\
+    Forall2 vrel vs ws /\ w = Vblock (Z.of_nat tag) ws by inversion Hvw; eexists; eauto.
+subst w; rw /last_non_constant_constructor_tag in Ht.
+have [Rb [Hs2 [Hplsw Hmd]]] := reach_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hshape Hm1.
+have Hacc : r_accu Rb = Vblock (Z.of_nat tag) ws by case: Hmd.
+have [Hd [_ [Htb _]]] := decode_switch c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
+  ltac:(rw Hlc; exact: Hnc) (switch_placed _ _ _ _ Hplsw).
+have [l [A [ct [st1 [aux [st2 [Hl [Ok1 [Le1 [Le2 [Hcomp HA]]]]]]]]]]] := Hbb _ _ _ Hb.
+have Htag : S (tag - 1) = tag by lia.
+have Htlt := nth_error_Some_length Hb.
+rw Htag in Hl.
+have Hjump : star (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos l)) Rb).
+  apply: star_one.
+  have -> : Rb = mkRegs (r_sp Rb) (Vblock (Z.of_nat tag) ws) (r_env Rb) (r_extra Rb).
+    by case: (Rb) Hacc => ? ? ? ? /= ->.
+  have Hbi : block_index (Z.of_nat tag) = Z.of_nat tag.
+    by rw /block_index /closure_tag; case: Z.eqb_spec => //; lia.
+  rw /at_pc /= (_ : lpos l = lpos lsw + 2 + (lpos l - (lpos lsw + 2)))%Z; first lia.
+  apply: SR_switch_block Hd _ _; first by rw Hbi Hlb; lia.
+  by rw Hbi -(Htb _ _ Hl) Nat2Z.inj_add Z.add_assoc.
+have [Hcb' Heb] := branch_env _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcenv Henv.
+have Hpll : placed (lpos l) (emit_code (Klabel l :: Kpushfields #|ids| :: aux)).
+  apply: (placed_label _ _ _ (Kswitch lc lb :: Klabel lacc :: Kmakeswitchblock typ lsw annot sz ::
+                     branch :: A) _ _ (lpos lsw)).
+  by move: Hplsw; rw HA.
+have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ 0 Rb Hpll).
+have Hlen : #|ids| = #|ws| by rw Hids (Forall2_length Hf).
+have [s3 [Hs3 Hm3]] := matchk_pushfields _ _ _ _ _ 0 0 _ _ ws Hm2
+  ltac:(by rw Hacc Hlen fields_from_all).
+have Hwb : wf_lam #|List.rev vs ++ ρ| b.
+  rw length_app List.length_rev -Hids.
+  by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
+have Lst2 := st_le_trans _ _ _ Le2 La.
+have Henv' := env_rel_param _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _ Hcb' Heb Hf erefl
+  erefl.
+rw -Hids in Henv'.
+have := IHb (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ Hwb Hcomp Ok1
+  (prefix_le _ _ _ Lst2 Hpre) (funs_le _ _ Lst2 Hfuns) (cenv_ok_param _ _ _ Hcb') Hm3 Henv'.
+rw Hlen -(length_map SVal ws) => HP.
+apply: (Post_pre _ _ _ _ _ _ _ Hs1).
+apply: (branch_post _ _ _ _ _ _ _ _ _ _ _ (map SVal ws) ct 0 _ Hmd _ _ _ _ HP) => //.
+by apply: star_trans Hs2 (star_trans _ _ _ _ _ Hjump Hs3).
+Qed.
 
 Lemma sim_case_accu ρ ci sc brs a args :
   P_eval ρ sc (L.Vaccu a args) ->
