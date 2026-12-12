@@ -5,7 +5,7 @@
     relative to the word holding them. The inputs (integers, accumulators)
     are given in the initial [accu] and stack, as the OCaml side does when
     it enters the interpreter. The global data is empty ([[]]) except for
-    the MAKESWITCHBLOCK tests. *)
+    the MAKESWITCHBLOCK and GETGLOBAL tests. *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List.
@@ -499,4 +499,38 @@ Proof. by vm_compute. Qed.
 
 Example offsetclosure_undefined :
   step [op OFFSETCLOSURE0; op STOP] [] (init (Vint 0) [Vint 1]) = None.
+Proof. by vm_compute. Qed.
+
+(** ** 12. GETGLOBAL, PUSHGETGLOBAL (rocq_interp.c:956-967): the structured
+    constants of the global data, e.g. the accumulators of a sort and of
+    an inductive type ([Const_sort], [Const_ind], vmvalues.ml); here
+    combined into a product block [0_[dom | codom]] as vmbytegen.ml
+    compiles [Lprod] (codomain first, pushed, then the domain, then
+    [MAKEBLOCK2 0]). *)
+
+Definition sort_v : value := accu_of (atom_sort 0) [].
+Definition ind_v : value := accu_of (atom_ind 1) [].
+
+Definition code_globals : code :=
+  [ op GETGLOBAL; 1         (* 0: accu = gd[1]                 *)
+  ; op PUSHGETGLOBAL; 0     (* 2: push; accu = gd[0]           *)
+  ; op MAKEBLOCK2; 0        (* 4: accu = [0| gd[0]; gd[1]]     *)
+  ; op STOP ].              (* 6                               *)
+
+Example getglobal_prod :
+  run 100 code_globals [sort_v; ind_v] (init (Vint 7) [])
+  = halted 6 [] (Vblock 0 [sort_v; ind_v]).
+Proof. by vm_compute. Qed.
+
+(** PUSHGETGLOBAL pushes the old [accu]. *)
+Example pushgetglobal_push :
+  step code_globals [sort_v; ind_v] (init (Vint 7) [])
+  = Some (Continue (mkState (Cpos 2) [] ind_v (Vint 0) 0))
+  /\ step [op PUSHGETGLOBAL; 0] [sort_v] (init (Vint 7) [])
+  = Some (Continue (mkState (Cpos 2) [SVal (Vint 7)] sort_v (Vint 0) 0)).
+Proof. by split; vm_compute. Qed.
+
+(** A slot outside the global data is an out-of-bounds read. *)
+Example getglobal_out_of_bounds :
+  step [op GETGLOBAL; 2; op STOP] [sort_v; ind_v] (init (Vint 0) []) = None.
 Proof. by vm_compute. Qed.

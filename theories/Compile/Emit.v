@@ -1,4 +1,4 @@
-(** * Emission of the bytecode (M1 slice): a port of [Vmemitcodes]
+(** * Emission of the bytecode: a port of [Vmemitcodes]
 
     A port of [emit_instr] and of the peephole optimiser [emit]
     (rocq/kernel/vmemitcodes.ml:454-597) and of the label and relocation
@@ -33,8 +33,12 @@
       of segments emitted one after the other, as [emit] does for
       [init_code @ [Ksequence c1; ...]]: the peephole patterns never span
       two segments.
-    - [Kconst] of a non-immediate constant emits [GETGLOBAL] with a
-      relocation, as in OCaml; GETGLOBAL is not modelled by Machine.v. *)
+    - [Kconst] of a non-immediate constant emits [GETGLOBAL] (or
+      [PUSHGETGLOBAL]) with a relocation, as in OCaml. The global data of a
+      sort or an inductive type is the accumulator OCaml's linker builds
+      ([Vmvalues.obj_of_str_const]), whose atom holds the OCaml sort or
+      inductive as a foreign value named by the compilation environment
+      ([ge_sort_key], [ge_ind_key], Bytegen.v). *)
 
 From Stdlib Require Import List ZArith Arith Bool.
 From MetaRocq.Utils Require Import utils.
@@ -57,7 +61,7 @@ Inductive reloc_info :=
 Definition eqb_reloc_info (r1 r2 : reloc_info) : bool :=
   match r1, r2 with
   | Reloc_annot a1, Reloc_annot a2 => eqb_annot_switch a1 a2
-  | Reloc_const (Const_b0 t1), Reloc_const (Const_b0 t2) => (t1 =? t2)%nat
+  | Reloc_const c1, Reloc_const c2 => eqb_structured_constant c1 c2
   | _, _ => false
   end.
 
@@ -118,6 +122,7 @@ Definition emit_instr (i : instruction) : list item :=
         if (i <=? 3)%nat then [Word (op CONST0 + Z.of_nat i)]
         else [Word (op CONSTINT); Zn i]
       else [Word (op GETGLOBAL); Slot (Reloc_const (Const_b0 i))]
+  | Kconst c => [Word (op GETGLOBAL); Slot (Reloc_const c)]
   | Kmakeblock n t =>
       if (0 <? n)%nat && (n <? 4)%nat then [Word (op MAKEBLOCK1 + Z.of_nat n - 1); Zn t]
       else [Word (op MAKEBLOCK); Zn n; Zn t]
@@ -183,11 +188,15 @@ Fixpoint emit (fuel : nat) (insns : bytecodes) : list item :=
       else
         (if (n <=? 3)%nat then [Word (op PUSHENVACC0 + Z.of_nat n)]
          else [Word (op PUSHENVACC); Zn n]) ++ emit fuel c
-  | Kpush :: Kconst (Const_b0 i) :: c =>
-      (if is_immed i then
-         if (i <=? 3)%nat then [Word (op PUSHCONST0 + Z.of_nat i)]
-         else [Word (op PUSHCONSTINT); Zn i]
-       else [Word (op PUSHGETGLOBAL); Slot (Reloc_const (Const_b0 i))])
+  | Kpush :: Kconst cst :: c =>
+      (match cst with
+       | Const_b0 i =>
+           if is_immed i then
+             if (i <=? 3)%nat then [Word (op PUSHCONST0 + Z.of_nat i)]
+             else [Word (op PUSHCONSTINT); Zn i]
+           else [Word (op PUSHGETGLOBAL); Slot (Reloc_const (Const_b0 i))]
+       | _ => [Word (op PUSHGETGLOBAL); Slot (Reloc_const cst)]
+       end)
       ++ emit fuel c
   | Kpushfields 1 :: c =>
       if is_accu_dead c then [Word (op GETFIELD0)] ++ emit fuel (Kpush :: c)
@@ -263,7 +272,10 @@ Definition to_memory (segments : list bytecodes) : list Z * list reloc_info :=
     an [annot_switch] record is a block of tag 0 with fields [rtbl]
     (an array of pairs, i.e. a block of tag 0 of blocks of tag 0, or the
     atom [Atom(0)] when empty), [tailcall] ([Val_true] is [Val_int 1]) and
-    [max_stack_size]; [Const_b0 t] is [Val_int t]. *)
+    [max_stack_size]; [Const_b0 t] is [Val_int t]; [Const_sort s] and
+    [Const_ind ind] are accumulators of atoms [Asort s], [Aind ind] and no
+    argument ([Vmvalues.obj_of_atom]), whose OCaml payload is named by the
+    compilation environment [ge]. *)
 Definition value_of_reloc_table (t : reloc_table) : value :=
   Vblock 0 (map (fun '(tag, ar) => Vblock 0 [Vint (Z.of_nat tag); Vint (Z.of_nat ar)]) t).
 
@@ -272,13 +284,21 @@ Definition value_of_annot (a : annot_switch) : value :=
             Vint (if tailcall a then 1 else 0);
             Vint (Z.of_nat (max_stack_size a))].
 
-Definition value_of_reloc (r : reloc_info) : value :=
-  match r with
-  | Reloc_annot a => value_of_annot a
-  | Reloc_const (Const_b0 t) => Vint (Z.of_nat t)
+Definition value_of_const (ge : glob_env) (c : structured_constant) : value :=
+  match c with
+  | Const_b0 t => Vint (Z.of_nat t)
+  | Const_sort s => accu_of (atom_sort (ge_sort_key ge s)) []
+  | Const_ind ind => accu_of (atom_ind (ge_ind_key ge ind)) []
   end.
 
-Definition globals (relocs : list reloc_info) : list value := map value_of_reloc relocs.
+Definition value_of_reloc (ge : glob_env) (r : reloc_info) : value :=
+  match r with
+  | Reloc_annot a => value_of_annot a
+  | Reloc_const c => value_of_const ge c
+  end.
+
+Definition globals (ge : glob_env) (relocs : list reloc_info) : list value :=
+  map (value_of_reloc ge) relocs.
 
 (** ** The whole compiler
 
@@ -294,4 +314,4 @@ Record program := mk_program {
 Definition compile_program (env : glob_env) (lam : lambda) : program :=
   let cp := compile env lam in
   let '(code, relocs) := to_memory (cp_segments cp) in
-  mk_program (cp_fv cp) code (globals relocs).
+  mk_program (cp_fv cp) code (globals env relocs).

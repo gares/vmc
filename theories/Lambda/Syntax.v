@@ -1,9 +1,10 @@
-(** * L1: the lambda IR (M1 slice)
+(** * L1: the lambda IR
 
     A Rocq model of the subset of [Genlambda.node] (rocq/kernel/genlambda.ml)
-    needed for the M1 slice: variables, n-ary abstraction, n-ary application,
+    needed so far: variables, n-ary abstraction, n-ary application,
     constructors (constant constructors as immediate integers, non-constant
-    ones as blocks) and match on constructors.
+    ones as blocks), match on constructors (with the code of its return
+    type), sorts, inductive types and products.
 
     Differences with genlambda, all deliberate:
     - de Bruijn indices are 0-based, as in PCUIC's [tRel] (genlambda's [Lrel]
@@ -17,10 +18,15 @@
       consequence of typing, an explicit hypothesis of [eval_sound]
       (Denote.v), not a check of the model.
     - [Lcase] carries the [case_info] of PCUIC instead of genlambda's
-      [case_annot] (case_info, reloc table, finiteness), and no code for the
-      return type ([sw_type_code] in the VM). The return-type code is needed
-      only by readback and conversion of stuck matches (M2), together with
-      [Lsort], [Lind] and [Lprod], which are outside the M1 slice.
+      [case_annot] (case_info, reloc table, finiteness). Its second
+      component is, as in genlambda, the code of the return type: the
+      translation of the return predicate, an abstraction over the indices
+      and the matched term ([Inductive.expand_case]).
+    - [Lsort] and [Lind] carry PCUIC's [sort] and [inductive]; [Lind] has no
+      universe instance: only inductive types with an empty instance are
+      translated (Translate.v), for which [vmbytegen.ml] emits the closed
+      constant [Const_ind] (the universe-polymorphic case passes the
+      instance as an argument, not modelled).
     - [Lval] (pre-built constant blocks, [Vmlambda.as_value]) is not modelled:
       a fully applied constructor whose arguments are all values is kept as
       [Lmakeblock]. This is an optimisation of the VM (sharing of constant
@@ -28,7 +34,7 @@
 
 From Stdlib Require Import List.
 From MetaRocq.Utils Require Import utils.
-From MetaRocq.Common Require Import BasicAst Kernames.
+From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -55,9 +61,17 @@ Inductive lambda : Type :=
     (** constant constructor with tag [tag] (from 0) *)
 | Lmakeblock (tag : nat) (args : list lambda)
     (** non-constant constructor: block with tag [tag] (from 1) *)
-| Lcase (ci : case_info) (scrut : lambda) (brs : lam_branches_gen lambda)
-    (** match on [scrut]; the branches of non-constant constructors bind the
-        constructor arguments, the last argument being [Lrel 0] *)
+| Lcase (ci : case_info) (pt : lambda) (scrut : lambda) (brs : lam_branches_gen lambda)
+    (** match on [scrut] with return-type code [pt]; the branches of
+        non-constant constructors bind the constructor arguments, the last
+        argument being [Lrel 0] *)
+| Lsort (s : sort)
+    (** a sort *)
+| Lind (ind : inductive)
+    (** an inductive type (empty universe instance) *)
+| Lprod (dom codom : lambda)
+    (** a product; as in genlambda, [codom] is the abstraction
+        [Llam [na] B] of the codomain [B] (built without merging) *)
 .
 
 Abbreviation lam_branches := (lam_branches_gen lambda).

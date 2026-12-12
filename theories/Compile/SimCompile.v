@@ -29,12 +29,15 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   | Lmakeblock tag args =>
       (1 <=? tag) && (tag <? last_non_constant_constructor_tag) &&
       (0 <? #|args|) && forallb (wf_lam n) args
-  | Lcase ci sc brs =>
+  | Lcase ci pt sc brs =>
       wf_lam n sc &&
       (Z.of_nat #|constant_branches brs| <? 2 ^ 24)%Z &&
       (#|nonconstant_branches brs| <? last_non_constant_constructor_tag) &&
       forallb (wf_lam n) (constant_branches brs) &&
-      forallb (fun '(ids, b) => wf_lam (#|ids| + n) b) (nonconstant_branches brs)
+      forallb (fun '(ids, b) => wf_lam (#|ids| + n) b) (nonconstant_branches brs) &&
+      wf_lam n pt
+  | Lsort _ | Lind _ => true
+  | Lprod d c => wf_lam n d && wf_lam n c
   end.
 
 (** ** Induction on terms *)
@@ -45,12 +48,15 @@ Lemma lambda_ind' (P : lambda -> Prop) :
   (forall f args, P f -> Forall P args -> P (Lapp f args)) ->
   (forall tag, P (Lint tag)) ->
   (forall tag args, Forall P args -> P (Lmakeblock tag args)) ->
-  (forall ci sc brs, P sc -> Forall P (constant_branches brs) ->
-     Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci sc brs)) ->
+  (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
+     Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
+  (forall s, P (Lsort s)) ->
+  (forall ind, P (Lind ind)) ->
+  (forall d c, P d -> P c -> P (Lprod d c)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci sc [cs bs]].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -60,7 +66,7 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci sc [cs bs]].
 - apply: Hmb.
   exact: ((fix F l : Forall P l :=
              match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
-- apply: Hcase (IH sc) _ _.
+- apply: Hcase (IH pt) (IH sc) _ _.
   + exact: ((fix F l : Forall P l :=
                match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) cs).
   + exact: ((fix F (l : list (list aname * lambda)) : Forall (fun p => P p.2) l :=
@@ -68,6 +74,9 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci sc [cs bs]].
                | [] => Forall_nil _
                | a :: l => Forall_cons _ (IH a.2) (F l)
                end) bs).
+- exact: Hsort.
+- exact: Hind.
+- exact: Hprod (IH d) (IH c).
 Qed.
 
 (** ** The compiler state *)
@@ -250,8 +259,8 @@ Definition block_loop (env : glob_env) (cenv : comp_env) (sz_b : nat) (branch : 
                ret (lbl_blocks, code_b)
            end.
 
-Lemma compile_lam_case env cenv ci a branches sz cont :
-  compile_lam env cenv (Lcase ci a branches) sz cont =
+Lemma compile_lam_case env cenv ci t a branches sz cont :
+  compile_lam env cenv (Lcase ci t a branches) sz cont =
   (set_max_stack_size sz ;;;
       let rtbl := ge_rtbl env (ci_ind ci) in
       let nconst := #|constant_branches branches| in
@@ -259,10 +268,11 @@ Lemma compile_lam_case env cenv ci a branches sz cont :
       let nblock := Nat.min nallblock (S last_non_constant_constructor_tag) in
       let neblock := nallblock - last_non_constant_constructor_tag in
       '(branch1, cont) <- make_branch cont ;;
-      (* Compilation of the return type (see the header: empty here) *)
-      max0 <- get_max ;; set_max 0 ;;; set_max_stack_size sz ;;;
+      (* Compilation of the return type *)
+      max0 <- get_max ;; set_max 0 ;;;
+      fcode <- compile_lam env cenv t sz [Kpop sz; Kstop] ;;
       max_ret <- get_max ;; set_max max0 ;;;
-      let fcode := ensure_stack_capacity max_ret [Kpop sz; Kstop] in
+      let fcode := ensure_stack_capacity max_ret fcode in
       '(lbl_typ, fcode) <- label_code fcode ;;
       push_fun fcode ;;;
       (* Compilation of the branches *)
@@ -405,7 +415,7 @@ elim/lambda_ind': t r sz cont.
   case: Nat.eqb; first exact: mono_ret.
   by move=> st x st'; rw comp_args_loop; apply: mono_args_loop => a d c' Ha;
      move: IHargs => /Forall_forall /(_ a Ha).
-- move=> ci sc brs IHsc IHc IHb r sz cont.
+- move=> ci pt sc brs IHpt IHsc IHc IHb r sz cont.
   rw compile_lam_case.
   have Hc : forall b, In b (constant_branches brs) ->
               forall cenv sz cont, mono (compile_lam env cenv b sz cont).
@@ -420,8 +430,14 @@ elim/lambda_ind': t r sz cont.
     | exact: mono_ret | exact: mono_set_max_stack_size | exact: mono_get_max
     | exact: mono_get_fv | exact: mono_set_max | exact: mono_new_label
     | exact: mono_push_fun | exact: mono_label_code | exact: mono_make_branch
-    | exact: mono_alloc_labels | exact: IHsc
+    | exact: mono_alloc_labels | exact: IHsc | exact: IHpt
     | exact: mono_const_loop | exact: mono_block_loop ].
+- by move=> s r sz cont /=; rw /compile_structured_constant; mono_tac.
+- by move=> ind r sz cont /=; rw /compile_structured_constant; mono_tac.
+- move=> d c IHd IHc r sz cont /=.
+  apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+  apply: mono_bind => [|c1]; first exact: IHd.
+  exact: IHc.
 Qed.
 
 End Mono.
@@ -688,7 +704,7 @@ elim/lambda_ind': t r sz cont st code st'.
   apply: sfx_comp (code_makeblock_sfx _ _ _ _ _ _ _ E0).
   case: (#|args| =? 0) H => H; first by move: H => [= <- _]; exact: sfx_refl.
   rw comp_args_loop in H; exact: args_loop_sfx _ _ _ _ _ _ _ _ Ha H.
-- move=> ci sc brs IHsc /Forall_forall IHc /Forall_forall IHb r sz cont st code st'.
+- move=> ci pt sc brs _ IHsc /Forall_forall IHc /Forall_forall IHb r sz cont st code st'.
   rw compile_lam_case => H.
   do 2 binv H.
   have Hc0 : sfx cont (dd l).
@@ -712,6 +728,14 @@ elim/lambda_ind': t r sz cont st code st'.
   all: case: (_ =? 0) E10 => E10; first by move: E10 => [= _ <- _]; exact: sfx_refl.
   all: binv E10; move: E10 => [= _ <- _].
   all: exact: sfx_comp (label_code_sfx' _ _ _ _ _ E16) (sfx_app [_; _; _] _).
+- move=> s r sz cont st code st' /= H; rw /compile_structured_constant in H.
+  by binv H; binv H; move: H => [= <- _]; exact: sfx_cons.
+- move=> ind r sz cont st code st' /= H; rw /compile_structured_constant in H.
+  by binv H; binv H; move: H => [= <- _]; exact: sfx_cons.
+- move=> d c IHd IHc r sz cont st code st' /= H; binv H; binv H.
+  apply: sfx_comp (IHc _ _ _ _ _ _ H) _.
+  apply: sfx_comp (sfx_cons _ _) _.
+  exact: sfx_comp (IHd _ _ _ _ _ _ E0) (sfx_cons _ _).
 Qed.
 
 (** Free variables of a function body are in its scope. *)
@@ -916,11 +940,13 @@ elim/lambda_ind': t r sz cont B.
   apply: pres_bind => [|c]; first by apply: pres_keep; exact: keep_code_makeblock.
   case: Nat.eqb; first by apply: pres_keep; exact: keep_ret.
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
-- move=> ci sc brs IHsc /Forall_forall IHc /Forall_forall IHb r sz cont B Hwf.
+- move=> ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb r sz cont B Hwf.
   rw compile_lam_case; simpl in Hwf.
-  move: Hwf => /andP [/andP [/andP [/andP [Hsc _] _] /forallb_forall Hc] /forallb_forall Hb].
+  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc _] _] /forallb_forall Hc] /forallb_forall Hb] Hpt].
   have {}Hsc : forall sz cont, pres (Pfv B) (compile_lam env r sc sz cont).
     by move=> sz' cont'; exact: IHsc.
+  have {}Hpt : forall sz cont, pres (Pfv B) (compile_lam env r pt sz cont).
+    by move=> sz' cont'; exact: IHpt.
   have {}Hc : forall sz' branch c, pres (Pfv B) (const_loop env r sz' branch c (constant_branches brs)).
     move=> sz' branch c; apply: pres_const_loop => b Hb' cont'.
     by apply: IHc => //; exact: Hc.
@@ -933,9 +959,17 @@ elim/lambda_ind': t r sz cont B.
     [ progress cbv beta iota zeta
     | apply: pres_bind; [|move=> ?]
     | match goal with |- pres _ (match ?x with _ => _ end) => destruct x end
-    | exact: Hsc | exact: Hc | exact: Hb
+    | exact: Hsc | exact: Hpt | exact: Hc | exact: Hb
     | (apply: pres_keep; exact: keep_alloc_labels)
     | (apply: pres_keep; keep_tac; fail) ].
+- move=> s r sz cont B _ /=; rw /compile_structured_constant.
+  by apply: pres_keep; keep_tac.
+- move=> ind r sz cont B _ /=; rw /compile_structured_constant.
+  by apply: pres_keep; keep_tac.
+- move=> d c IHd IHc r sz cont B /= /andP [Hd Hc].
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_bind => [|c1]; first exact: IHd.
+  exact: IHc.
 Qed.
 
 Lemma compile_lam_scope r t sz cont st code st' B :
@@ -948,6 +982,7 @@ Definition entry_instr (i : instruction) : bool :=
   match i with
   | Kacc _ | Kenvacc _ | Kclosure _ _ | Kpush_retaddr _ | Kmakeblock _ _ => true
   | Kconst (Const_b0 k) => is_immed k
+  | Kconst _ => true
   | _ => false
   end.
 
@@ -1011,11 +1046,17 @@ elim/lambda_ind': t n r sz cont st code st'.
   have Hne : args <> [] by move=> Ea; move: Hn; rw Ea /=; lia.
   move: H; have -> : (#|args| =? 0) = false by apply/Nat.eqb_neq; lia.
   by rw comp_args_loop => H; apply: args_loop_head H; [exact: Ha|left].
-- move=> ci sc brs IHsc _ _ n r sz cont st code st' Hwf.
+- move=> ci pt sc brs _ IHsc _ _ n r sz cont st code st' Hwf.
   rw compile_lam_case => H; simpl in Hwf.
-  move: Hwf => /andP [/andP [/andP [/andP [Hsc _] _] _] _].
+  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc _] _] _] _] _].
   do 2 binv H; do 8 binv H; destruct b as [kr|lr]; cbv beta iota in H; do 7 binv H.
   all: exact: IHsc _ _ _ _ _ _ _ Hsc H.
+- move=> s n r sz cont st code st' _ /=; rw /compile_structured_constant => H.
+  by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_sort s)), cont.
+- move=> ind n r sz cont st code st' _ /=; rw /compile_structured_constant => H.
+  by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_ind ind)), cont.
+- move=> d c _ IHc n r sz cont st code st' /= /andP [_ Hc] H; binv H; binv H.
+  exact: IHc _ _ _ _ _ _ _ Hc H.
 Qed.
 
 Lemma length_set_nth {A} (l : list A) n a : #|set_nth l n a| = #|l|.

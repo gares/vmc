@@ -169,7 +169,9 @@ Section sim_switch.
          Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh
       |pc stk accu3 env3 x h ofs Hofs
       |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen
-      |pc stk accu3 env3 x h size Hsize]
+      |pc stk accu3 env3 x h size Hsize
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw]
       pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep; subst x.
     (* MAKESWITCHBLOCK *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
@@ -232,6 +234,20 @@ Section sim_switch.
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hsize; simpl_exec => -[<-].
       eexists; split; first done. by split.
+    (* GETGLOBAL *)
+    - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
+      move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
+      case Eg: (nth_error gd (Z.to_nat n)) => [v|] // [<-].
+      rw /repr_gd Egd in Hgd.
+      have Hv := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hw Eg.
+      eexists; split; first done. by split.
+    (* PUSHGETGLOBAL *)
+    - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
+      move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
+      case Eg: (nth_error gd (Z.to_nat n)) => [v|] // [<-].
+      rw /repr_gd Egd in Hgd.
+      have Hv := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hw Eg.
+      eexists; split; first done. split => //=. by constructor.
   Qed.
 
   (** ** One step of the full machine *)

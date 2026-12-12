@@ -1,8 +1,8 @@
-(** * The bytecode compiler (M1 slice): a port of [Vmbytegen.compile_lam]
+(** * The bytecode compiler: a port of [Vmbytegen.compile_lam]
 
-    A port of rocq/kernel/vmbytegen.ml on the lambda IR of the M1 slice
-    ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase],
-    theories/Lambda/Syntax.v). Each definition names the OCaml function it
+    A port of rocq/kernel/vmbytegen.ml on the lambda IR
+    ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase], [Lsort],
+    [Lind], [Lprod], theories/Lambda/Syntax.v). Each definition names the OCaml function it
     mirrors; the code follows the OCaml one statement by statement.
 
     ** Side effects
@@ -22,12 +22,15 @@
 
     - de Bruijn indices of [Lrel] are 0-based in the IR, 1-based in
       genlambda: [Lrel n] is compiled as OCaml's [Lrel (_, n+1)].
-    - [Lcase] in the IR has no return-type code (see Syntax.v). Where OCaml
-      compiles it ([compile_lam env ret_env t sz [Kpop sz; Kstop]]) the port
-      emits the code of an empty return type, [[Kpop sz; Kstop]], with the
-      maximal stack size [sz] that [compile_lam] would record at least. It
-      is pushed as a function code and labelled exactly as in OCaml. To be
-      replaced when the IR gets return types (PLAN.md, M2).
+    - The return-type code of [Lcase] is compiled as in OCaml, in the
+      environment [ret_env = { cenv with max_stack_size = ref 0 }]: its own
+      maximal stack size, but the free variables ([in_env]) of the
+      enclosing function, which the port gets by saving and resetting only
+      [cs_max] around its compilation.
+    - [Lsort] and [Lind] are compiled as closed constants ([Const_sort],
+      [Const_ind]): the port is the [Global] universe case of OCaml (see
+      below), where [is_closed_sort] always holds, and [Lind] has no
+      universe instance (Syntax.v).
     - The number of constant constructors and of constructors with
       arguments are those of the branch lists of [Lcase]; OCaml reads them
       from the inductive declaration ([mind_nb_constant], [mind_nb_args]),
@@ -43,14 +46,14 @@
       (every such branch starts with [Kacc 0], so [label_code] always
       creates a fresh label there).
     - Only the [uclosed] case of [Vmbytegen.compile] is ported (no
-      universe instance). The mask of [compile] (unused arguments) is not
-      computed.
+      universe instance, [env.uinstance = Global]). The mask of [compile]
+      (unused arguments) is not computed.
     - The function codes are returned as a list of code segments instead of
       [Ksequence] instructions (see Emit.v). *)
 
 From Stdlib Require Import List ZArith Arith.
 From MetaRocq.Utils Require Import utils.
-From MetaRocq.Common Require Import BasicAst Kernames.
+From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -351,11 +354,18 @@ Fixpoint compile_fv (cenv : comp_env) (l : list fv_elem) (sz : nat)
 
 (** ** Global environment *)
 
-(** What [compile_lam] reads from [glob_env.env] in the slice: the
-    relocation table of an inductive type (in OCaml it comes with the
-    [Lcase] node, from [mind_reloc_tbl]). *)
+(** What [compile_lam] reads from [glob_env.env]: the relocation table of
+    an inductive type (in OCaml it comes with the [Lcase] node, from
+    [mind_reloc_tbl]). And the names of the OCaml values carried by the
+    atoms of sorts and inductive types, which the linker
+    ([Vmsymtable.slot_for_str_cst], [Vmvalues.obj_of_str_const]) puts in
+    the global data: the VM never inspects them, the abstract machine
+    represents them as foreign values [Vforeign k] (Values.v), and these
+    fields give their names [k] (used by [Emit.globals]). *)
 Record glob_env := mk_glob_env {
-  ge_rtbl : inductive -> reloc_table }.
+  ge_rtbl : inductive -> reloc_table;
+  ge_sort_key : sort -> nat;
+  ge_ind_key : inductive -> nat }.
 
 (** ** Matches *)
 
@@ -372,7 +382,7 @@ Fixpoint set_nth {A} (l : list A) (n : nat) (a : A) : list A :=
 Section CompileLam.
 Context (env : glob_env).
 
-(** [Vmbytegen.compile_lam] (vmbytegen.ml:564-845), slice cases. *)
+(** [Vmbytegen.compile_lam] (vmbytegen.ml:564-845), cases of the IR. *)
 Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
     (cont : bytecodes) {struct lam} : M bytecodes :=
   set_max_stack_size sz ;;;
@@ -381,6 +391,14 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
       k <- pos_rel (S n) cenv sz ;; ret (k :: cont)
 
   | Lint i => compile_structured_constant (Const_b0 i) sz cont
+
+  | Lind ind => compile_structured_constant (Const_ind ind) sz cont
+
+  | Lsort s => compile_structured_constant (Const_sort s) sz cont
+
+  | Lprod dom codom =>
+      cont1 <- compile_lam cenv dom (S sz) (Kmakeblock 2 0 :: cont) ;;
+      compile_lam cenv codom sz (Kpush :: cont1)
 
   | Llam ids body =>
       let ar := #|ids| in
@@ -402,17 +420,19 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
       if ar =? 0 then ret cont
       else comp_args (fun a sz cont => compile_lam cenv a sz cont) args sz cont
 
-  | Lcase ci a branches =>
+  | Lcase ci t a branches =>
       let rtbl := ge_rtbl env (ci_ind ci) in
       let nconst := #|constant_branches branches| in
       let nallblock := S #|nonconstant_branches branches| in (* +1 : accumulate *)
       let nblock := Nat.min nallblock (S last_non_constant_constructor_tag) in
       let neblock := nallblock - last_non_constant_constructor_tag in
       '(branch1, cont) <- make_branch cont ;;
-      (* Compilation of the return type (see the header: empty here) *)
-      max0 <- get_max ;; set_max 0 ;;; set_max_stack_size sz ;;;
+      (* Compilation of the return type, with its own maximal stack size
+         ([ret_env], see the header) *)
+      max0 <- get_max ;; set_max 0 ;;;
+      fcode <- compile_lam cenv t sz [Kpop sz; Kstop] ;;
       max_ret <- get_max ;; set_max max0 ;;;
-      let fcode := ensure_stack_capacity max_ret [Kpop sz; Kstop] in
+      let fcode := ensure_stack_capacity max_ret fcode in
       '(lbl_typ, fcode) <- label_code fcode ;;
       push_fun fcode ;;;
       (* Compilation of the branches *)

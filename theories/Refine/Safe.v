@@ -4,7 +4,8 @@
     [rocq_interprete_slice] on runs of [vm_step]: every reachable L3 state
     leaves three free stack words and is [final] or makes a handler step of
     an opcode of [loop_ops], within [c_ok]. Compiled programs contain
-    MAKESWITCHBLOCK, BRANCH, PUSHENVACCMANY and ENSURESTACKCAPACITY, which
+    MAKESWITCHBLOCK, BRANCH, PUSHENVACCMANY, ENSURESTACKCAPACITY, GETGLOBAL
+    and PUSHGETGLOBAL, which
     only the full machine [vm_step_full] executes, so for them the loop
     hypothesis must be stated on [vm_step_full]: [vm_safe_full] below is
     [vm_safe_def] with [vm_step_full], [handler_full] and [loop_ops_full]
@@ -38,7 +39,8 @@ Local Open Scope Z_scope.
     opcodes of [handler_x] and [handler_y]. *)
 Definition loop_ops_full : list opcode :=
   Loop.loop_ops ++ [PUSHACCMANY; APPTERM; RESTART; PUSHFIELDS;
-                    MAKESWITCHBLOCK; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY].
+                    MAKESWITCHBLOCK; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY;
+                    GETGLOBAL; PUSHGETGLOBAL].
 
 (** [Loop.vm_safe_def] for the full machine. *)
 Definition vm_safe_full (prog : list Z) (acc : Z) (gdp : word) (cap : nat) (σ0 : state) : Prop :=

@@ -294,11 +294,13 @@ Qed.
       it holds for every compiled program ([compile_program_tailcall]). *)
 
 (** [gd_tailcall] for compiled programs: a global datum is an
-    [annot_switch] record, whose field 1 is an integer, or an integer. *)
+    [annot_switch] record, whose field 1 is an integer, an integer, or the
+    accumulator of a sort or an inductive type, whose field 1 is its info
+    word [Val_int(2)]. *)
 Lemma globals_tailcall relocs i a k :
-  nth_error (globals relocs) i = Some a -> field a 1 <> Some (Vforeign k).
+  nth_error (globals ge relocs) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof.
-rw /globals nth_error_map. by case: nth_error => [[ann|[t]]|] //= [<-].
+rw /globals nth_error_map. by case: nth_error => [[ann|[t|s|ind]]|] //= [<-].
 Qed.
 
 Lemma compile_program_tailcall lam i a k :

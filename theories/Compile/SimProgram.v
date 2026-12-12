@@ -55,7 +55,7 @@ Lemma ldefs_emit_instr i : ldefs (emit_instr i) = deflabels [i].
 Proof.
 case: i => /=; intros; repeat (case: ifP => _ /=); try done.
 all: try by match goal with x : structured_constant |- _ =>
-  case: x => k /=; repeat (case: ifP => _ /=) end.
+  case: x => * /=; repeat (case: ifP => _ /=) end.
 all: by rw ldefs_app /out_table /mapi !ldefs_table.
 Qed.
 
@@ -68,10 +68,10 @@ have Hdef : forall i l, ~~ (match i with Kpush | Kpop _ | Kpushfields _ => true 
     step1 (i :: l) = (emit_instr i, l) by case.
 case Hi: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end).
 - case: i Hi => // [_|n _|n _].
-  + case: l => [|i l] //; case: i => // [n|n|[k]] /=.
+  + case: l => [|i l] //; case: i => // [n|n|cst] /=.
     * by case: push_acc_chain => nb c'; repeat (case: ifP => _ /=).
     * by case: push_envacc_chain => nb c'; repeat (case: ifP => _ /=).
-    * by repeat (case: ifP => _ /=).
+    * by case: cst => * /=; repeat (case: ifP => _ /=).
   + by case: l => [|[] l].
   + by case: n => [|[|n]] //=; case: is_accu_dead.
 - by rw Hdef ?Hi //; apply: ldefs_emit_instr.
@@ -109,12 +109,20 @@ rw /eqb_reloc_table => /andP [H _]; elim: t1 t2 H => [|[a b] t1 IH] [|[a' b'] t2
 by move=> /andP [/andP [/Nat.eqb_eq -> /Nat.eqb_eq ->] /IH ->].
 Qed.
 
+Lemma eqb_structured_constant_eq c1 c2 : eqb_structured_constant c1 c2 -> c1 = c2.
+Proof.
+case: c1 c2 => [k1|s1|i1] [k2|s2|i2] H; try discriminate H.
+- by rw ((proj1 (Nat.eqb_eq k1 k2)) H).
+- by rw (eqb_eq s1 s2 H).
+- by rw (eqb_eq i1 i2 H).
+Qed.
+
 Lemma eqb_reloc_info_eq r1 r2 : eqb_reloc_info r1 r2 -> r1 = r2.
 Proof.
-case: r1 r2 => [[t1 c1 m1]|[k1]] [[t2 c2 m2]|[k2]] //=.
+case: r1 r2 => [[t1 c1 m1]|k1] [[t2 c2 m2]|k2] //=.
 - rw /eqb_annot_switch /= => /andP [/andP [/eqb_reloc_table_eq -> /Bool.eqb_prop ->]
     /Nat.eqb_eq ->] //.
-- by move=> /Nat.eqb_eq ->.
+- by move=> /eqb_structured_constant_eq ->.
 Qed.
 
 Lemma find_reloc_spec r tbl k i :
@@ -151,12 +159,12 @@ Qed.
 Lemma label_positions_fst pos its : map fst (label_positions pos its) = ldefs its.
 Proof. by elim: its pos => [|it its IH] pos //=; case: it => * /=; rw IH. Qed.
 
-Lemma assemble_placed c F lbls its : forall pos relocs ws relocs',
+Lemma assemble_placed ge c F lbls its : forall pos relocs ws relocs',
   assemble lbls pos its relocs = (ws, relocs') ->
   (forall k, fetch c (pos + Z.of_nat k) = nth_error ws k) ->
   (exists F', F = relocs' ++ F') ->
   (forall l p, In (l, p) (label_positions pos its) -> assoc_label l lbls = p) ->
-  placed c (globals F) (fun l => assoc_label l lbls) pos its /\ exists R, relocs' = relocs ++ R.
+  placed ge c (globals ge F) (fun l => assoc_label l lbls) pos its /\ exists R, relocs' = relocs ++ R.
 Proof.
 elim: its => [|it its IH] pos relocs ws relocs' /=.
   by case=> _ <- _ _ _; split => //; exists []; rw app_nil_r.
@@ -189,9 +197,9 @@ case: it => [w|l back|l|r] /=.
 Qed.
 
 (** The segments of a program, placed one after the other. *)
-Lemma placed_segments c gd lpos q segs :
-  placed c gd lpos q (concat (map emit_code segs)) ->
-  forall seg, In seg segs -> Placed c gd lpos seg.
+Lemma placed_segments ge c gd lpos q segs :
+  placed ge c gd lpos q (concat (map emit_code segs)) ->
+  forall seg, In seg segs -> Placed ge c gd lpos seg.
 Proof.
 elim: segs q => [|s segs IH] q //= /placed_app [Hs Hr] seg [<-|Hin].
 - by exists q.
@@ -228,7 +236,7 @@ Definition prog_lpos (l : label) : Z := assoc_label l (label_positions 0 prog_it
 
 Lemma program_placed n code relocs :
   wf_lam n lam -> to_memory (cp_segments (compile ge lam)) = (code, relocs) ->
-  placed code (globals relocs) prog_lpos 0 prog_items.
+  placed ge code (globals ge relocs) prog_lpos 0 prog_items.
 Proof.
 move=> Hwf E.
 have Hnd : NoDup (map fst (label_positions 0 prog_items)).
@@ -236,7 +244,7 @@ have Hnd : NoDup (map fst (label_positions 0 prog_items)).
   have -> : forall s, map (fun l => ldefs (emit_code l)) s = map deflabels s.
     by elim=> //= s0 s IH; rw IH emit_ldefs.
   exact: compile_labels Hwf.
-have [Hp _] := assemble_placed code relocs (label_positions 0 prog_items) prog_items 0 [] code
+have [Hp _] := assemble_placed ge code relocs (label_positions 0 prog_items) prog_items 0 [] code
   relocs E ltac:(by move=> k; rw /fetch Z.add_0_l; case: Z.ltb_spec; [lia|rw Nat2Z.id])
   ltac:(by exists []; rw app_nil_r) (fun l p => assoc_label_In _ l p Hnd).
 exact: Hp.
@@ -264,23 +272,23 @@ have {}Hpl := Hpl _ _ erefl.
 move: Hpl HFV; rw /prog_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.
-have Hfuns := placed_segments _ _ _ _ _ Hpf.
+have Hfuns := placed_segments _ _ _ _ _ _ Hpf.
 set R := mkRegs sp a envv x.
-have [s1 [Hs1 Hm1]] := ens_step code (globals relocs) prog_lpos _ _ _ 0 R Hp0.
+have [s1 [Hs1 Hm1]] := ens_step ge code (globals ge relocs) prog_lpos _ _ _ 0 R Hp0.
 have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl
   ltac:(by []).
-have Henv : env_rel ge code (globals relocs) prog_lpos ak ρ empty_comp_env 0
+have Henv : env_rel ge code (globals ge relocs) prog_lpos ak ρ empty_comp_env 0
     (List.rev (fv_rev (cs_fv st))) R.
   split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.
   move=> q j Hq; split; last exact: HFV.
   have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
   by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
-have := (proj1 (sim ge code (globals relocs) prog_lpos ak)) _ _ _ Hev empty_comp_env 0 [Kstop]
+have := (proj1 (sim ge code (globals ge relocs) prog_lpos ak)) _ _ _ Hev empty_comp_env 0 [Kstop]
   code0 init_cstate st _ 0 s1 R Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
   ltac:(by split => //; split => // i pos; rw nth_error_nil) Hm1 Henv.
 rw /Post /= => -[w [s2 [Hs2 [Hvw Hm2]]]].
-have [q [Eq [Hd _]]] := matchk_dec code (globals relocs) prog_lpos _ _ _ _ _ Istop Hm2 erefl
+have [q [Eq [Hd _]]] := matchk_dec ge code (globals ge relocs) prog_lpos _ _ _ _ _ Istop Hm2 erefl
   erefl erefl.
 exists w, s2; split; first by apply: star_trans Hs1 Hs2.
 split => //; split; first by rw Eq.
