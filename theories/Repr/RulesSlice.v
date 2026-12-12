@@ -253,3 +253,102 @@ Section hdr.
   Definition simplify_hyp_block_hdr_inst := [instance simplify_hyp_block_hdr with 0%N].
   Global Existing Instance simplify_hyp_block_hdr_inst.
 End hdr.
+
+(** ** ACCUMULATE *)
+(** The block of a root after a collection: [h2 !! b = h !! b = Some _]. *)
+Global Hint Extern 5 (LiEntails _ _ (li_tactic (vm_find_block ?h2 ?b) _)) =>
+  match goal with H1 : h2 !! b = ?h !! b, H2 : ?h !! b = Some _ |- _ =>
+    eapply vm_find_block_tac; [rw H1; exact H2 | shelve] end : li_entails.
+
+(** A fresh block while another block is open. *)
+Global Hint Extern 4 (LiEntails _ _ (li_tactic (vm_find_block (delete ?b' ?h) ?b) _)) =>
+  match goal with H : h !! b = None |- _ =>
+    eapply (vm_find_block_tac _ _ _ _ None); [apply lookup_delete_None; right; exact H | shelve] end
+  : li_entails.
+
+(** Popping words, from one point of a pop loop to a later one. *)
+Lemma stack_tys_drop_le2 `{!typeG Σ} L stk j j' ig :
+  (length stk ≤ vl_cap L)%nat → (j ≤ j' ≤ length stk)%nat →
+  stack_le ig (stack_tys L (drop j stk)) (stack_tys L (drop j' stk)).
+Proof.
+  move=> ? ?. have -> : drop j' stk = drop (j' - j) (drop j stk) by rw drop_drop; f_equal; lia.
+  apply: stack_tys_drop_le; rw ?length_drop; lia.
+Qed.
+
+(** [env_fields h (WPtr b)] is the field list of the block of [b]. *)
+Ltac vm_env_rw :=
+  repeat match goal with
+  | H : ?h !! ?b = Some _ |- context [env_fields ?h (WPtr ?b)] => rw /env_fields /= H /=
+  | H : ?h !! ?b = Some _, H' : context [env_fields ?h (WPtr ?b)] |- _ => rw /env_fields /= H /= in H'
+  end.
+
+Ltac vm_acc_norm :=
+  vm_compares; vm_refine_all; vm_env_rw;
+  repeat match goal with H : context [drop _ _ !! _] |- _ => rw lookup_drop in H end;
+  try rw lookup_drop.
+
+Ltac vm_acc_side :=
+  vm_acc_norm;
+  first [ done
+        | unfold header_val in *; vm_arith
+        | apply: collect_root; [eassumption|set_solver]
+        | apply: stack_tys_drop_le2; vm_drop_lengths; unfold stack_free in *; simpl in *; lia
+        | apply: tys_le_eq; rw /blk_tys /= ?take_0 /= ?app_nil_r; repeat f_equal; unfold stack_free in *; lia
+        | vm_blk_step
+        | vm_blk_exit
+        | vm_gc ].
+
+Ltac vm_acc_handler :=
+  vm_acc_norm;
+  match goal with
+  | H : collect _ ?h ?h2, Hb : ?h !! ?be = Some _ |- handler _ _ _ _ =>
+      have ? : h2 !! be = h !! be by (apply: collect_root; [exact H|set_solver])
+  end;
+  apply: handler_accumulate2; [lia|by etrans|lia|eassumption|eassumption].
+
+(** A pop loop that copies into a block: the copied prefix grows by one. *)
+Ltac vm_blk_step2 :=
+  vm_acc_norm; apply: tys_le_eq;
+  match goal with
+  | |- <[?i := (?w @ vmword ?L)%I]> (blk_tys ?L ?pre (take ?j ?s) ?m1) = blk_tys ?L ?pre (take ?j' ?s) ?m2 =>
+      let E1 := fresh "E" in let E2 := fresh "E" in
+      assert (E1 : j' = (j + 1)%nat) by (unfold stack_free in *; lia);
+      assert (E2 : m1 = S m2) by (unfold stack_free in *; lia); rw E1 E2;
+      apply: blk_tys_copy; [vm_lookup|rw ?length_fmap; lia]
+  end.
+
+(** Leaving a copy loop: the block is full. *)
+Ltac vm_acc_exit :=
+  vm_acc_norm; rw /blk_tys ?fmap_app -?app_assoc; f_equal;
+  match goal with
+  | |- (?F <$> take ?j ?s) ++ replicate ?m _ = ?F <$> take ?j' ?s =>
+      let E1 := fresh "E" in let E2 := fresh "E" in
+      assert (E1 : m = 0%nat) by (unfold stack_free in *; lia);
+      assert (E2 : j = j') by (unfold stack_free in *; lia); rw E1 E2 app_nil_r
+  end.
+
+Section place.
+  Context `{!typeG Σ}.
+
+  (** A field written through [&Field(v, i)] (by [caml_initialize]): put the
+      type of its location back into the block array. *)
+  Lemma subsume_array_insert_place A M l (i : nat) l' tys (L2 : A → vmlay) pre ws n T :
+    find_in_context (FindLoc l') (λ '(β, ty), ⌜β = Own⌝ ∗
+      subsume (l ◁ₗ array value_ly (<[i := ty]> tys)) M
+        (λ x, l ◁ₗ array value_ly (blk_tys (L2 x) (pre x) (ws x) (n x))) T)
+    ⊢ subsume (l ◁ₗ array value_ly (<[i := place l']> tys)) M
+        (λ x, l ◁ₗ array value_ly (blk_tys (L2 x) (pre x) (ws x) (n x))) T.
+  Proof.
+    iDestruct 1 as ([β ty]) "[Hl [-> HT]]". iIntros "Harr". iApply "HT".
+    rw !/(ty_own (array _ _))/= !length_insert. iDestruct "Harr" as "(%Hly & #Hb & Hall)".
+    iSplit; [done|]. iSplit; [done|].
+    destruct (decide (i < length tys)%nat) as [Hi|Hi].
+    - iDestruct (big_sepL_insert_acc _ _ i (place l') with "Hall") as "[Hp Hc]".
+      { by rw list_lookup_insert_eq. }
+      rw /ty_own /=. iDestruct "Hp" as %->.
+      iDestruct ("Hc" $! ty with "Hl") as "Hall". by rw list_insert_insert_eq.
+    - rw !list_insert_ge; [done|lia|lia].
+  Qed.
+  Definition subsume_array_insert_place_inst := [instance subsume_array_insert_place].
+  Global Existing Instance subsume_array_insert_place_inst | 0.
+End place.
