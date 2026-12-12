@@ -120,7 +120,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] L4: `c/src/vm_slice.c` with `ORIG:` rewrites; ACC, ACC0–7, PUSH, MAKEBLOCK1–4 verified (E)
 - [ ] L4: verify the remaining slice handlers (MAKEBLOCK, APPLY, APPLY1–4, GRAB, RETURN, CLOSURE, SWITCH, ACCUMULATE, STOP); all verified except APPLY4, trusted at the checkpoint because its proof step took 54–60 s against the then 1-minute limit (the limit is now 3 minutes, user decision)
 - [ ] L4: dispatch loop and its invariant
-- [ ] Slice theorem connecting L4 to L0
+- [x] Slice theorem connecting L4 to L0 (`theories/Main/Slice.v`, stated at the C loop's postcondition; see findings)
+- [ ] L2 → L3 progress: derive the C loop's precondition `vm_safe` (Repr/Loop.v) from L2 safety, so the loop spec applies to compiled programs
 
 **M2, core fragment** (all handlers except the primitive ones)
 - [ ] fix/cofix: `CLOSUREREC`, `CLOSURECOFIX`, `OFFSETCLOSURE*`, `GRABREC`
@@ -166,6 +167,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - **L3 → L2 refinement, extended (`theories/Refine/SimExt.v`).** `handler_x_refine` covers every extra L3 handler; `gc_step_refine` shows a collection preserves the relation (stuttering step); `vm_run_refine` refines whole L3 runs, collections included. `Print Assumptions vm_run_refine`: closed under the global context; no new hypotheses (where L3 accepts more than L2 the proof uses L2 safety). `repr_val` relates `Vcode` (Abstract_tag block holding the code pointer) and `Vretaddr` (the stack word itself), as MAKESWITCHBLOCK builds them. Open: L3 has no handler for MAKESWITCHBLOCK, BRANCH, ENSURESTACKCAPACITY, PUSHENVACCMANY yet; the `acc_pc` hypothesis remains until Model.v represents the static `accumulate` code.
 
 - **Hard time limit raised to 3 minutes (user decision).** Any command is stopped after 180 s (`theories/dune`, `.mcp.json`, `scripts/rocq-timing.sh`); the warning thresholds are unchanged (2 s for hand-written Rocq; 10 s per step and 30 s per file for RefinedC's generated proofs).
+
+- **M1 slice theorem (`theories/Main/Slice.v`).** `slice_gen` is parameterised by the L3 step relation (`runs_refine vstep prog gd`, the shape of `vm_run_refine`), so it can be re-instantiated with `vm_step_full` once the four missing L3 handlers land; `slice_theorem` instantiates it with `Model.vm_step`, `slice_closed` is the closed-term case. Statement: for a typed term `t` translated to `l`, compiled to `P`, if an L3 run of `P` from a state representing the initial L2 state reaches `final` with result word `r` (exactly the pure postcondition of `rocq_interprete_slice`), then `r` represents the accumulator of a halted L2 run, related to the L1 value `v` of `l`, and `t ⇝* t'` with `v` denoting `t'`. Assumptions: MetaRocq's trusted base only. Explicit hypotheses: typing, `wf_lam` (compiler side conditions), **L1 termination `eval ρ l v`** (the simulation goes forward only; to be discharged by the converse simulation or by MetaRocq's normalization plus L1 progress), the free-variable calling convention (vacuous for closed terms), the L3 loading of the program, `prog_acc`, `prog_int32`. The C link is at the level of the loop's postcondition: the loop is still trusted, and RefinedC's generated theory depends on `VMC`, so `theories/` cannot import it. Caveat: `vm_step` lacks MAKESWITCHBLOCK, BRANCH, ENSURESTACKCAPACITY, PUSHENVACCMANY, so until `vm_step_full` is used the theorem is vacuous for programs containing them.
 
 ## Working conventions
 
