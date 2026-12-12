@@ -1,3 +1,11 @@
 # Claude Code: per-session offsets used by .claude/hooks/log-usage.sh
 .claude/.usage-state/
 .claude/settings.local.json
+
+# VMC environment, recreated by scripts/setup.sh
+/_opam/
+/rocq/
+/refinedc/
+/metarocq/
+/papers/
+/setup*.log

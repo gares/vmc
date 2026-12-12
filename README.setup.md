@@ -1,5 +1,79 @@
 # vmc
 
+VMC: the Rocq VM proved Correct. The goal is to prove that the reduction
+machine implemented by `vm_compute` (the C bytecode interpreter in Rocq's
+`kernel/byterun/`) is equivalent to the reduction described by MetaRocq.
+
+## Development environment
+
+Everything lives inside the repository directory: a local opam switch
+(`_opam/`), the source trees we study or build from, and the reference papers.
+None of these are committed (see [.gitignore](.gitignore)); the script
+[scripts/setup.sh](scripts/setup.sh) recreates all of them, with every external
+dependency pinned to an exact commit.
+
+### Setup on a new machine
+
+Prerequisites: `opam` ≥ 2.1, `git`, `curl`, a C compiler (`gcc` or `clang`,
+also used by RefinedC's front end), and `ps2pdf` (Ghostscript) for the thesis.
+About 10 GB of disk; the full build takes on the order of an hour or more
+(MetaRocq dominates).
+
+```bash
+scripts/setup.sh            # everything: sources, papers, switch
+scripts/setup.sh sources    # only the source trees
+scripts/setup.sh papers     # only the papers
+scripts/setup.sh switch     # only the opam switch
+```
+
+Then use the switch from the repository directory:
+```bash
+eval $(opam env --switch=. --set-switch)
+rocq --version              # The Rocq Prover, version 9.3.0
+```
+
+The script is idempotent: rerun it after a failure and it resumes.
+
+### What the switch contains
+
+| Component | Version | Source |
+|---|---|---|
+| OCaml | 4.14.2 + flambda | the compiler RefinedC's CI uses |
+| dune | 3.23.1 (pinned) | Cerberus needs < 3.24, rocq-mcp-evolve ≥ 3.23 |
+| Rocq (`rocq-core`, `rocq-stdlib`) | 9.3.0 | opam |
+| Iris, stdpp | development versions required by RefinedC | `iris-dev` opam repository |
+| RefinedC (`refinedc`, `coq-lithium`) | `master` @ `e52b77f6` | pinned from `refinedc/` |
+| Cerberus (`cerberus-lib`, RefinedC's C front end) | `f11e6b33` | pinned, as RefinedC's README requires |
+| MetaRocq (`rocq-metarocq` and its parts) | branch `9.3` @ `1e7e0c8d` | pinned from `metarocq/` (no opam release for Rocq 9.3 yet) |
+| rocq-mcp-evolve (Rocq MCP server) | branch `rocq-9.3` @ `a7249733` | pinned from GitHub |
+
+The switch uses three opam repositories: `default` (opam.ocaml.org),
+`rocq-released` (rocq-prover.org/opam/released) and `iris-dev`
+(gitlab.mpi-sws.org/iris/opam). To move to newer versions, change the pins at
+the top of [scripts/setup.sh](scripts/setup.sh) and rerun `scripts/setup.sh switch`.
+
+### Rocq MCP server
+
+[.mcp.json](.mcp.json) registers rocq-mcp-evolve as the project MCP server
+`rocq`, started through [scripts/rocq-mcp.sh](scripts/rocq-mcp.sh) so that it
+runs inside `./_opam`. Claude Code asks once to approve project MCP servers;
+check with `/mcp`. Its tools are `open`, `build`, `verify`, `check`, `step`,
+`try`, `rollback`, `state` and `auto_close`. It finds load paths from the
+project's `_RocqProject`, `_CoqProject` or `dune-project`, so build the project
+before opening files with it.
+
+### Source trees and papers
+
+| Path | Contents |
+|---|---|
+| `rocq/` | Rocq at tag `V9.3.0`; the VM interpreter is in `rocq/kernel/byterun/` |
+| `refinedc/` | RefinedC sources (examples, tutorial, Caesium C semantics, Lithium) |
+| `metarocq/` | MetaRocq sources (PCUIC, the safe checker and its reduction machinery) |
+| `papers/refinedc-pldi21.pdf`, `papers/refinedc-pldi21-appendix.pdf` | Sammler et al., *RefinedC*, PLDI 2021 |
+| `papers/gregoire-these-2003.pdf` | B. Grégoire, *Compilation des termes de preuves : un (nouveau) mariage entre Coq et OCaml*, PhD thesis, 2003 (converted from the author's PostScript) |
+| `papers/leroy-zinc-tr117-1990.pdf` | X. Leroy, *The ZINC experiment*, INRIA TR 117, 1990 (scanned, no text layer) |
+| `papers/gregoire-leroy-icfp02-strong-reduction.pdf` | Grégoire and Leroy, *A compiled implementation of strong reduction*, ICFP 2002 |
+
 ## Tracking Claude Code prompts and token usage
 
 This repository records every prompt sent to Claude Code and the tokens each

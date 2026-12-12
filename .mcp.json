@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "rocq": {
+      "command": "./scripts/rocq-mcp.sh"
+    }
+  }
+}

@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Recreates the VMC working environment from scratch (idempotent):
+#   1. source trees next to the switch: rocq/ (for kernel/byterun), refinedc/, metarocq/
+#   2. reference papers in papers/
+#   3. the local opam switch ./_opam with Rocq 9.3, Iris, stdpp, RefinedC,
+#      MetaRocq and the rocq-mcp-evolve MCP server
+# Every external dependency is pinned to an exact commit (see below).
+#
+# Usage: scripts/setup.sh [sources|papers|switch|all]   (default: all)
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo"
+
+# --- pinned versions -------------------------------------------------------
+ROCQ_TAG=V9.3.0
+ROCQ_CORE=9.3.0
+REFINEDC_URL=https://gitlab.mpi-sws.org/iris/refinedc.git
+REFINEDC_COMMIT=e52b77f616f905c20db2757d09afcaaacbda832b     # master, 2026-12-04
+METAROCQ_URL=https://github.com/MetaRocq/metarocq.git
+METAROCQ_COMMIT=1e7e0c8d8f7ece44be1a151073c091c30508cb2b     # branch 9.3, 2026-11-11
+CERBERUS_COMMIT=f11e6b335a687c1b77539f7e5695607d09dfc3ea     # as required by RefinedC's README
+EVOLVE_URL=https://github.com/LLM4Rocq/rocq-mcp-evolve.git
+EVOLVE_COMMIT=a7249733aa90a0f4201e9dad865c986c22c9fb30       # branch rocq-9.3, 2026-11-30
+DUNE_VERSION=3.23.1                                          # see the pin in switch()
+OCAML_COMPILER="ocaml-variants.4.14.2+options,ocaml-option-flambda"  # RefinedC's CI compiler
+REPOS="default,rocq-released=https://rocq-prover.org/opam/released,iris-dev=git+https://gitlab.mpi-sws.org/iris/opam.git"
+
+checkout() {  # checkout <dir> <url> <commit-or-tag>
+  local dir=$1 url=$2 rev=$3
+  if [ ! -d "$dir/.git" ]; then git clone -q "$url" "$dir"; fi
+  git -C "$dir" fetch -q --tags origin "$rev" 2>/dev/null || git -C "$dir" fetch -q --tags origin
+  git -C "$dir" -c advice.detachedHead=false checkout -q "$rev"
+  echo "$dir @ $(git -C "$dir" log -1 --format='%h %ci')"
+}
+
+sources() {
+  checkout rocq     https://github.com/rocq-prover/rocq.git "$ROCQ_TAG"
+  checkout refinedc "$REFINEDC_URL" "$REFINEDC_COMMIT"
+  checkout metarocq "$METAROCQ_URL" "$METAROCQ_COMMIT"
+}
+
+papers() {
+  mkdir -p papers
+  local ua='Mozilla/5.0 (X11; Linux x86_64)'
+  fetch() { [ -s "papers/$1" ] || curl -sSfL -A "$ua" --max-time 300 -o "papers/$1" "$2"; echo "papers/$1"; }
+  fetch refinedc-pldi21.pdf                        https://pub.ista.ac.at/~msammler/paper/refinedc.pdf
+  fetch refinedc-pldi21-appendix.pdf               https://plv.mpi-sws.org/refinedc/appendix.pdf
+  fetch leroy-zinc-tr117-1990.pdf                  https://xavierleroy.org/publi/ZINC.pdf
+  fetch gregoire-leroy-icfp02-strong-reduction.pdf https://xavierleroy.org/publi/strong-reduction.pdf
+  if [ ! -s papers/gregoire-these-2003.pdf ]; then
+    fetch gregoire-these-2003.ps.gz http://www-sop.inria.fr/everest/personnel/Benjamin.Gregoire/Publi/gregoire_these.ps.gz
+    gunzip -c papers/gregoire-these-2003.ps.gz | ps2pdf - papers/gregoire-these-2003.pdf
+    echo papers/gregoire-these-2003.pdf
+  fi
+}
+
+switch() {
+  if [ ! -d _opam ]; then
+    opam switch create . --packages="$OCAML_COMPILER" --repos="$REPOS" --no-install -y
+  fi
+  export OPAMSWITCH="$repo" OPAMYES=1
+  opam update
+  opam pin add -n cerberus-lib "git+https://github.com/rems-project/cerberus.git#$CERBERUS_COMMIT"
+  # Cerberus still uses dune's (using coq ...) extension, removed in dune 3.24;
+  # RefinedC needs (using rocq 0.11) and rocq-mcp-evolve dune >= 3.23.
+  opam pin add -n dune "$DUNE_VERSION"
+  opam pin add -n "git+file://$repo/refinedc#$REFINEDC_COMMIT"   # coq-lithium, refinedc, ...
+  opam pin add -n "git+file://$repo/metarocq#$METAROCQ_COMMIT"   # all rocq-metarocq-* packages
+  opam pin add -n rocq-mcp-evolve "git+$EVOLVE_URL#$EVOLVE_COMMIT"
+  opam install -j "$(nproc)" \
+    "rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc rocq-metarocq rocq-mcp-evolve
+  opam exec -- rocq --version
+}
+
+case "${1:-all}" in
+  sources) sources ;;
+  papers)  papers ;;
+  switch)  switch ;;
+  all)     sources; papers; switch ;;
+  *) echo "usage: $0 [sources|papers|switch|all]" >&2; exit 1 ;;
+esac
