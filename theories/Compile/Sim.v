@@ -890,11 +890,156 @@ case Efv: (fv_rev fv) Hc Hscope Hsize Hfun => [|d l] Hc Hscope Hsize Hfun.
   by exists v, w0.
 Qed.
 
+Lemma apply_ok_fun f vs v : apply_ok f vs v -> is_fun f.
+Proof. by case. Qed.
+
+Lemma vrel_fun v w : vrel v w -> is_fun v -> exists cp i fs, w = Vclos cp i fs.
+Proof. by case=> // *; do 3 eexists. Qed.
+
+Lemma is_tailcall_ret cont k : is_tailcall cont = Some k -> ret_drop cont = Some k.
+Proof. by elim: cont => [|[] cont IH] //= => [l /IH|n [<-]]. Qed.
+
+(** Evaluating the arguments, then the function, of an application. *)
+Lemma app_prefix ρ f args vf vs r d K cf st1 st2 code st3 FV tt s R :
+  P_args ρ args vs -> P_eval ρ f vf -> eval_args_ok ρ args vs ->
+  wf_lam #|ρ| f -> forallb (wf_lam #|ρ|) args -> args <> [] ->
+  compile_lam ge r f (d + #|args|) K st1 = (cf, st2) ->
+  args_loop (compile_lam ge r) (d + (#|args| - 1)) 0 args (Kpush :: cf) st2 = (code, st3) ->
+  fv_ok st1 -> prefix (rev (fv_rev (cs_fv st3))) FV ->
+  (forall seg, In seg (cs_funs st3) -> Placed seg) ->
+  cenv_ok r d tt -> matchk code tt s R -> env_rel ρ r d FV R -> ret_drop K = None ->
+  exists wf ws s', star s s' /\ vrel vf wf /\ Forall2 vrel vs ws /\ #|ws| = #|args| /\
+    matchk K (tt + #|args|) s' (mkRegs (map SVal ws ++ r_sp R) wf (r_env R) (r_extra R)).
+Proof.
+move=> IHargs IHf Hargs Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hrd.
+have [Hle2 Hok2] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Hok1.
+have [Hle3 _] := mono_args_loop (compile_lam ge r) _ 0 args _
+  (fun a d c _ => compile_lam_mono ge r a d c) _ _ _ Ea Hok2.
+have Hlen := eval_args_ok_length _ _ _ Hargs.
+have Hn : 1 <= #|args| by case: (args) Hne => //= *; lia.
+have Ed : d + (#|args| - 1) - (0 + #|args| - 1) = d by lia.
+have [w [ws [s1 [Hs1 [Hf1 Hm1]]]]] := IHargs r _ 0 _ code st2 st3 FV tt s R Hwa Hne Ea Hok2
+  Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) erefl.
+rw /= in Hm1.
+have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl (fun _ E => ltac:(discriminate E)).
+have Hlw : #|args| = #|map SVal (w :: ws)| by rw length_map Hlen (Forall2_length Hf1).
+have Et : S (tt + #|args| - 1) = tt + #|args| by lia.
+rw Et in Hm2.
+have := IHf r (d + #|args|) K cf st1 st2 FV (tt + #|args|) s2 _ Hwf Ec Hok1
+  (prefix_le _ _ _ Hle3 Hpre) (funs_le _ _ Hle3 Hfuns)
+  ltac:(exact: cenv_ok_push Hcenv) Hm2
+  ltac:(by rw Hlw; apply: (env_rel_push _ _ _ _ R _ (map SVal (w :: ws)) _ Hcenv _ _ Henv)).
+rw /Post Hrd => -[wf [s3 [Hs3 [Hvf Hm3]]]].
+exists wf, (w :: ws), s3; split; first by apply: star_trans Hs1 (star_trans _ _ _ _ _ Hs2 Hs3).
+split => //; split => //; split; first by move: Hlw; rw length_map.
+exact: Hm3.
+Qed.
+
 Lemma sim_app ρ f args vf vs v :
-  P_args ρ args vs -> P_eval ρ f vf -> apply_ok vf vs v -> P_apply vf vs v ->
+  eval_args_ok ρ args vs -> P_args ρ args vs -> P_eval ρ f vf -> apply_ok vf vs v ->
+  P_apply vf vs v ->
   P_eval ρ (Lapp f args) v.
 Proof.
-Admitted.
+move=> Hargs IHargs IHf Happ IHapp r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns
+  Hcenv Hm Henv.
+move: Hwf => /andP [/andP [/Nat.ltb_lt Hn Hwf] Hwa].
+have Hne : args <> [] by move=> E; rw E /= in Hn; lia.
+have Hfun := apply_ok_fun _ _ _ Happ.
+have Hlen := eval_args_ok_length _ _ _ Hargs.
+rw compile_lam_app in Hc.
+apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+move: Hc; rw /comp_app (_ : (#|args| =? 0) = false); first by apply/Nat.eqb_neq; lia.
+case Etc: (is_tailcall cont) => [k|] Hc.
+- (* tail call: APPTERM *)
+  apply bind_inv in Hc as [cf [st2 [Ec Ea]]]; rw comp_args_loop in Ea.
+  have [wf [ws [s1 [Hs1 [Hvf [Hf [Hlw Hm1]]]]]]] := app_prefix _ _ _ _ _ _ sz _ _ _ _ _ _ _ _ _ _
+    IHargs IHf Hargs Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv erefl.
+  rw /Post (is_tailcall_ret _ _ Etc) => extras ra e x rest Hfx [L [E1' [E2' E3']]].
+  have [cp [i [fs Ewf]]] := vrel_fun _ _ Hvf Hfun.
+  have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ _ Hm1 erefl erefl ltac:(by apply/Nat.leb_le; lia).
+  subst s1.
+  have [s2 Hn2] := norm_entry _ _ wf (ws ++ extras) ra e x rest Hvf Hfun
+    ltac:(by case: (ws) Hlw => //= E; rw -E in Hn; lia).
+  have [w [s3 [Hs3 [Hvw Hd3]]]] := IHapp wf ws extras ra e x rest wf s2 Hvf Hf Hfx Hn2.
+  exists w, s3; split => //.
+  apply: (star_trans _ _ _ _ _ Hs1); apply: star_step _ _ _ _ _ (star_trans _ _ _ _ _ (norm_star _ _ Hn2) Hs3).
+  case: #|args| Hlw Hn Hd => [|n'] Hlw Hn Hd; first lia.
+  have -> : entry wf wf (ws ++ extras) (frame ra e x ++ rest) =
+            mkState cp (map SVal ws ++ map SVal extras ++ frame ra e x ++ rest) wf wf
+                    (r_extra R + n').
+    by rw /entry Ewf map_app -app_assoc length_app E3' Hlw; congr mkState; lia.
+  have Hp : pop_vals (S n') (map SVal ws ++ r_sp R) = Some (ws, r_sp R).
+    by rw -Hlw pop_vals_map.
+  rw /at_pc /=; apply: SR_appterm Hd _ Hp _ _.
+  + lia.
+  + rw E1' (_ : k + S n' - S n' = k); first lia.
+    rw drop_app; first lia.
+    by rw -E2' skipn_all.
+  + by rw Ewf.
+- case: (Nat.leb_spec #|args| 4) Hc => Hle4 Hc.
+  + (* short application: APPLY1..4 *)
+    apply bind_inv in Hc as [cf [st2 [Ec Ea]]]; rw comp_args_loop in Ea.
+    have [wf [ws [s1 [Hs1 [Hvf [Hf [Hlw Hm1]]]]]]] := app_prefix _ _ _ _ _ _ sz _ _ _ _ _ _ _ _ _ _
+      IHargs IHf Hargs Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv erefl.
+    have [cp [i [fs Ewf]]] := vrel_fun _ _ Hvf Hfun.
+    have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ _ Hm1 erefl erefl
+      ltac:(by apply/andP; split; apply/Nat.leb_le; lia).
+    subst s1.
+    set p := (q + isize (emit_instr (Kshort_apply #|args|)))%Z in Hd Hpl.
+    have [s2 Hn2] := norm_entry _ _ wf (ws ++ []) (Cpos p) (r_env R) (r_extra R) (r_sp R) Hvf Hfun
+      ltac:(by rw app_nil_r; case: (ws) Hlw => //= E; rw -E in Hn; lia).
+    have [w [s3 [Hs3 [Hvw Hd3]]]] := IHapp wf ws [] (Cpos p) (r_env R) (r_extra R) (r_sp R) wf s2
+      Hvf Hf ltac:(done) Hn2.
+    rw /done_ret in Hd3; subst s3.
+    apply: (Post_pre _ _ _ _ (at_pc (Cpos p) (set_accu R w)) R w).
+      apply: (star_trans _ _ _ _ _ Hs1).
+      apply: star_step _ _ _ _ _ (star_trans _ _ _ _ _ (norm_star _ _ Hn2) Hs3).
+      rw /entry Ewf app_nil_r /at_pc /=; move: Hd; rw -Hlw => Hd.
+      by apply: SR_apply_short Hd (pop_vals_map _ _) _.
+    by apply: finish; [exact: matchk_at|].
+  + (* long application: PUSH_RETADDR ... APPLY *)
+    apply bind_inv in Hc as [[lbl cont1] [st2 [El Hc]]]; cbv beta iota zeta in Hc.
+    apply bind_inv in Hc as [cf [st3 [Ec Hc]]].
+    apply bind_inv in Hc as [ca [st4 [Ea Hc]]]; move: Hc => [Ecode Est]; subst code st4.
+    rw comp_args_loop in Ea.
+    have [_ Hok2] := mono_label_code _ _ _ _ El Hok1.
+    have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ _ Hm erefl erefl erefl.
+    subst s.
+    set p := (q + isize (emit_instr (Kpush_retaddr lbl)))%Z in Hd Hpl.
+    set R' := mkRegs (frame (Cpos (lpos lbl)) (r_env R) (r_extra R) ++ r_sp R) (r_accu R)
+                     (r_env R) 0.
+    have Hcenv' : cenv_ok r (sz + 3) 0.
+      by apply: cenv_ok_le (cenv_ok_push _ _ _ 3 Hcenv); lia.
+    have Henv' : env_rel ρ r (sz + 3) FV R'.
+      exact: (env_rel_push _ _ _ _ R R' (frame (Cpos (lpos lbl)) (r_env R) (r_extra R)) _ Hcenv
+               erefl erefl Henv).
+    have [wf [ws [s1 [Hs1 [Hvf [Hf [Hlw Hm1]]]]]]] := app_prefix _ _ _ _ _ _ (sz + 3) _ _ _ _ _ _
+      _ _ _ _ IHargs IHf Hargs Hwf Hwa Hne
+      Ec Ea Hok2 Hpre Hfuns Hcenv'
+      (matchk_at _ _ _ _ _ _ R' Hpl) Henv' erefl.
+    have [cp [i [fs Ewf]]] := vrel_fun _ _ Hvf Hfun.
+    have [q1 [Eq1 [Hd1 Hpl1]]] := matchk_dec _ _ _ _ _ _ Hm1 erefl erefl erefl.
+    subst s1.
+    have [s2 Hn2] := norm_entry _ _ wf (ws ++ []) (Cpos (lpos lbl)) (r_env R) (r_extra R) (r_sp R)
+      Hvf Hfun ltac:(by rw app_nil_r; case: (ws) Hlw => //= E; rw -E in Hn; lia).
+    have [w [s3 [Hs3 [Hvw Hd3]]]] := IHapp wf ws [] (Cpos (lpos lbl)) (r_env R) (r_extra R)
+      (r_sp R) wf s2 Hvf Hf ltac:(done) Hn2.
+    rw /done_ret in Hd3; subst s3.
+    apply: (Post_pre _ _ _ _ (at_pc (Cpos (lpos lbl)) (set_accu R w)) R w).
+      apply: star_step; first by apply: SR_push_retaddr Hd.
+      apply: (star_trans _ _ _ _ _ Hs1).
+      apply: star_step _ _ _ _ _ (star_trans _ _ _ _ _ (norm_star _ _ Hn2) Hs3).
+      case: #|args| Hlw Hn Hd1 => [|n'] Hlw Hn Hd1; first lia.
+      rw /entry Ewf app_nil_r /at_pc /= Hlw (_ : S n' - 1 = n'); first lia.
+      by apply: SR_apply Hd1 _.
+    apply: finish => //.
+    apply: matchk_at.
+    move: Hpl1; case: (label_code_sfx _ _ _ _ _ El) => [->|[-> [c' Ec']]].
+    * by rw emit_code_step /= => -[<-].
+    * move=> Hp; have := Hp; rw {1}Ec' emit_code_step /= => -[El' _].
+      by rw El'.
+Qed.
 
 Lemma sim_int ρ tag : P_eval ρ (Lint tag) (L.Vint tag).
 Proof.
