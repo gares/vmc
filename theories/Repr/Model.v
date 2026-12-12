@@ -332,11 +332,17 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
       ∀ tag, operand prog pc = Some tag → 0 ≤ tag < 256
   | MAKEBLOCK => ∀ tag, operand prog (pc + 1) = Some tag → 0 ≤ tag < 256
   | APPLY => ∀ n, operand prog pc = Some n → 0 < n
-  | APPLY1 | APPLY2 | APPLY3 | APPLY4 | PUSH_RETADDR => 0 ≤ x ≤ tagged_max
+  | APPLY1 | APPLY2 | APPLY3 | APPLY4 => 0 ≤ x ≤ tagged_max
   | GRAB => 2 ≤ pc ∧ x + 4 ≤ Max_young_wosize
   | CLOSURE => ∀ nvars ofs, operand prog pc = Some nvars → operand prog (pc + 1) = Some ofs →
       2 + nvars ≤ Max_young_wosize ∧ 0 ≤ pc + 1 + ofs ≤ len
   | SWITCH => ∀ sizes, operand prog pc = Some sizes → 0 ≤ sizes
+  (* handlers of vm_ext.c *)
+  | PUSH_RETADDR => 0 ≤ x ≤ tagged_max ∧ ∀ ofs, operand prog pc = Some ofs → 0 ≤ pc + ofs ≤ len
+  | CONSTINT | PUSHCONSTINT => ∀ n, operand prog pc = Some n → 0 ≤ n
+  | APPTERM | APPTERM1 | APPTERM2 | APPTERM3 => 0 ≤ x ≤ tagged_max
+  | ENVACC | PUSHENVACC => ∀ n, operand prog pc = Some n → 2 + n < 2 ^ 31
+  | PUSHACC => ∀ n, operand prog pc = Some n → 1 ≤ n
   | _ => True
   end.
 

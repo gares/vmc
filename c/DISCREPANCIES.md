@@ -50,3 +50,17 @@ preserve the behaviour of the upstream code.
 | 25 | caml/mlvalues.h:75 (OCaml 4.14.2) | `Val_long(x) ((intnat) (((uintnat)(x) << 1)) + 1)` | unchanged | `runtime-model` | Not a rewrite; noted because the conversion of an out-of-range `uintnat` to `intnat` is implementation-defined in C. It occurs only in trusted handlers (APPLY1-4, GRAB, CLOSURE) for now. |
 | 26 | rocq_interp.c:262 | `#define LoadRA(p) ((code_t)((value)(p) - 1))` | `#define LoadRA(p) ((code_t) copy_alloc_id((value)(p) - 1, pc))` | `caesium` | `copy_alloc_id(a, p)` (refinedc.h) is `(void *)a` for the C compiler (it also evaluates `(uintptr_t)p`, which has no effect). In Caesium the integer `(value)p - 1` has no provenance, so the pointer cast from it cannot be dereferenced; `copy_alloc_id` takes the provenance of the current code pointer `pc`. Return addresses point into the same bytecode as `pc` (assumption of the L3 model: one code block). |
 | 27 | rocq_interp.c:524, 542, 561, 583, 603 (APPLY, APPLY1-4), 719 (RETURN) | `pc = Code_val(accu);` | `pc = (code_t) Field(accu, 0);` | `caesium` | Both read the 8 bytes of field 0 and use them as a code pointer: `Code_val(v)` is `((code_t *)(v))[0]`, `Field(v, 0)` is `((value *)(v))[0]`, and `code_t`/`value` have the same size and representation on the supported platforms. In Caesium, code pointers are stored as integers (row 28, and `ACCUMULATE` copies fields as integers) and a pointer-typed read of integer bytes is not typeable; the integer read followed by an integer-to-pointer cast uses the provenance of the bytes and is. |
+
+## Entries (vm_ext.c)
+
+The handlers of `src/vm_ext.c` (specifications in `src/vm_ext.h`, shared with the dispatch loop of `src/vm_slice.c`).
+
+| # | File:line (upstream) | Original | Rewritten | Category | Why behaviour is preserved |
+|---|---|---|---|---|---|
+| 101 | rocq_interp.c:381-512, 1159-1200 (PUSHACC*, POP, ENVACC*, PUSHENVACC*, PUSH_RETADDR, CONST*, PUSHCONST*, CONSTINT, PUSHCONSTINT) | handlers inside `switch(curr_instr)` | one function `step_<OP>(struct vm_state *s)` each (vm_ext.c), as in row 1 | `extract` | As row 1. |
+| 102 | rocq_interp.c:409-420 (PUSHACC), 484-494 (PUSHENVACC), 1189-1198 (PUSHCONSTINT) | `Instruct(PUSHACC){ *--sp = accu; } /* Fallthrough */ Instruct(ACC){ ... }` (and likewise PUSHENVACC into ENVACC, PUSHCONSTINT into CONSTINT) | `step_PUSHACC` (resp. `step_PUSHENVACC`, `step_PUSHCONSTINT`) contains the push followed by the body of `ACC` (resp. `ENVACC`, `CONSTINT`) | `extract` | The fallthrough executes exactly these statements in this order; the `print_instr` of the second label is kept. |
+| 103 | rocq_interp.c:383, 387, 391, 395, 399, 403, 407, 411 (PUSHACC*), 462, 468, 474, 480, 486 (PUSHENVACC*), 1174, 1178, 1182, 1186, 1191 (PUSHCONST*, PUSHCONSTINT) | `*--sp = accu;` | `sp = sp - 1; *sp = accu;` | `side-effect`, `frontend` | As row 4. |
+| 104 | rocq_interp.c:417 (ACC part of PUSHACC) | `accu = sp[*pc++];` | `accu = sp[*pc]; pc++;` | `side-effect` | As row 3. |
+| 105 | rocq_interp.c:492 (ENVACC, also reached from PUSHENVACC) | `accu = Field(rocq_env, 2 + *pc++);` | `accu = Field(rocq_env, 2 + *pc); pc++;` | `side-effect` | `*pc` is read before the increment in both; the increment does not affect `rocq_env`. |
+| 106 | rocq_interp.c:435 (POP) | `sp += *pc++;` | `sp += *pc; pc++;` | `side-effect` | As row 10. |
+| 107 | rocq_interp.c:513 (PUSH_RETADDR) | `sp -= 3;` | `sp = sp - 3;` | `frontend` | As row 9. |

@@ -1,0 +1,40 @@
+From refinedc.typing Require Import typing.
+From vmc.c.src.vm_ext Require Import generated_code.
+From vmc.c.src.vm_ext Require Import generated_spec.
+From caesium Require Import builtins_specs.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import Rules.
+From VMC.Repr Require Import RulesExt.
+Set Default Proof Using "Type".
+
+(* Generated from [c/src/vm_ext.c]. *)
+Section proof_step_PUSHENVACC.
+  Context `{!typeG Σ} `{!globalG Σ}.
+
+  (* Typing proof for [step_PUSHENVACC]. *)
+  Lemma type_step_PUSHENVACC  :
+    ⊢ typed_function impl_step_PUSHENVACC (type_of_step_PUSHENVACC ).
+  Proof.
+    Local Open Scope printing_sugar.
+    start_function "step_PUSHENVACC" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s.
+    prepare_parameters (L pc0 stk a e x h p).
+    split_blocks ((
+      ∅
+    )%I : gmap label (iProp Σ)) (
+      @nil Prop
+    ).
+    - repeat liRStep; liShow.
+      all: print_typesystem_goal "step_PUSHENVACC" "#0".
+    Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_solve.
+    all: try by vm_side.
+    all: try by apply: hx_pushenvacc; [apply: operand_lookup|..]; first [eassumption|done|lia|vm_lookup].
+    all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
+    all: try by vmx_stack_push.
+    all: print_sidecondition_goal "step_PUSHENVACC".
+    Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSHENVACC".
+  Qed.
+End proof_step_PUSHENVACC.
