@@ -1,0 +1,230 @@
+(** * The dispatch loop of the verified interpreter (c/src/vm_slice.c,
+    [rocq_interprete_slice]): its hypothesis on the L3 run, the
+    preconditions of the slice handlers derived from [Model.handler], and the
+    lemmas that extend a run by one handler step or a collection. *)
+From Stdlib Require Import ssreflect.
+From stdpp Require Import base list gmap relations.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model ModelExt.
+Local Open Scope Z_scope.
+
+(** The state seen by a handler: [pc] past the opcode. *)
+Definition fetched (σ : state) : state :=
+  St (σ.(st_pc) + 1) σ.(st_stack) σ.(st_accu) σ.(st_env) σ.(st_extra) σ.(st_heap).
+
+(** The opcodes dispatched by the loop to a C handler; the others go to the
+    [default] case, which is unreachable by [vm_safe]. *)
+Definition loop_ops : list opcode :=
+  [ACC0; ACC1; ACC2; ACC3; ACC4; ACC5; ACC6; ACC7; ACC; PUSH;
+   PUSHACC1; PUSHACC2; PUSHACC3; PUSHACC4; PUSHACC5; PUSHACC6; PUSHACC7; PUSHACC;
+   POP; ENVACC0; ENVACC1; ENVACC2; ENVACC3; ENVACC;
+   PUSHENVACC0; PUSHENVACC1; PUSHENVACC2; PUSHENVACC3; PUSHENVACC;
+   PUSH_RETADDR; APPLY; APPLY1; APPLY2; APPLY3; APPLY4; APPTERM1; APPTERM2; APPTERM3;
+   RETURN; GRAB; CLOSURE; MAKEBLOCK; MAKEBLOCK1; MAKEBLOCK2; MAKEBLOCK3; MAKEBLOCK4;
+   SWITCH; GETFIELD0; GETFIELD1; GETFIELD; CONST0; CONST1; CONST2; CONST3;
+   PUSHCONST0; PUSHCONST1; PUSHCONST2; PUSHCONST3; PUSHCONSTINT; CONSTINT; ACCUMULATE].
+
+(** Hypothesis of the loop on the run from [σ0] (to be discharged by the
+    layers above, cf. [Refine/Sim.v]): every reachable state leaves three
+    free stack words (stack capacity, PLAN.md decision 3) and is either final
+    or makes a handler step of the loop, within the conditions [c_ok] of the
+    C code. *)
+Definition vm_safe (prog : list Z) (cap : nat) (σ0 : state) : Prop :=
+  ∀ σ, rtc (vm_step prog) σ0 σ →
+    (length σ.(st_stack) + 3 ≤ cap)%nat ∧
+    (final prog σ σ.(st_accu) ∨
+     ∃ op σ', op ∈ loop_ops ∧ operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) ∧
+              handler_all prog op (fetched σ) σ' ∧ c_ok prog op (fetched σ)).
+
+Lemma opcode_number_inj o1 o2 : opcode_number o1 = opcode_number o2 → o1 = o2.
+Proof.
+  move=> H. have := opcode_of_number_number o1. rw H opcode_of_number_number. by case.
+Qed.
+
+Section loop.
+  Context (prog : list Z) (cap : nat) (σ0 : state).
+
+  Lemma safe_cap pc stk a e x h :
+    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) → (length stk + 3 ≤ cap)%nat.
+  Proof. move=> Hs Hr. by case: (Hs _ Hr). Qed.
+
+  (** The opcode at [pc] is [op]: the handler of [op] can run. *)
+  Lemma safe_step pc stk a e x h op :
+    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) → op ≠ STOP →
+    ∃ σ', handler_all prog op (St (pc + 1) stk a e x h) σ' ∧ c_ok prog op (St (pc + 1) stk a e x h).
+  Proof.
+    move=> Hs Hr Hpc Hop Hne. have Hop' := operand_lookup prog _ _ Hpc Hop.
+    case: (Hs _ Hr) => _ [[/= Hf _]|[op' [σ' [_ [/= Ho [Hh Hc]]]]]].
+    - rw Hop' in Hf. case: Hf => /Nat2Z.inj Heq. exfalso. apply: Hne. exact: opcode_number_inj.
+    - rw Hop' in Ho. case: Ho => /Nat2Z.inj Heq. rw (opcode_number_inj _ _ Heq). by exists σ'.
+  Qed.
+
+  (** The opcode at [pc] is not one of the loop: unreachable. *)
+  Lemma safe_default pc stk a e x h n :
+    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    0 ≤ pc → prog !! Z.to_nat pc = Some n →
+    n ≠ Z.of_nat (opcode_number STOP) →
+    (∀ op, op ∈ loop_ops → n ≠ Z.of_nat (opcode_number op)) → False.
+  Proof.
+    move=> Hs Hr Hpc Hn Hstop Hops. have Hn' := operand_lookup prog _ _ Hpc Hn.
+    case: (Hs _ Hr) => _ [[/= Hf _]|[op' [σ' [Hin [/= Ho _]]]]].
+    - rw Hn' in Hf. case: Hf => ?. by apply: Hstop.
+    - rw Hn' in Ho. case: Ho => ?. by apply: (Hops op').
+  Qed.
+
+  (** Extending the run: collections, then a handler step. *)
+  Definition with_pc (p : Z) (σ : state) : state :=
+    St p σ.(st_stack) σ.(st_accu) σ.(st_env) σ.(st_extra) σ.(st_heap).
+
+  Lemma gc_rtc_pc p σ1 σ2 : rtc gc_step σ1 σ2 → rtc (vm_step prog) (with_pc p σ1) (with_pc p σ2).
+  Proof.
+    elim=> [σ|σa σb σc [Hc Heq] _ IH]; [done|].
+    apply: rtc_l; [|exact: IH]. right. split; [exact Hc|].
+    rw Heq. by case: σa {Hc Heq IH}.
+  Qed.
+
+  Lemma reach_step pc stk a e x h h1 op σ' :
+    rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) →
+    rtc gc_step (St (pc + 1) stk a e x h) (St (pc + 1) stk a e x h1) →
+    handler_all prog op (St (pc + 1) stk a e x h1) σ' →
+    rtc (vm_step prog) σ0 σ'.
+  Proof.
+    move=> Hr Hpc Hop Hgc Hh. have Hop' := operand_lookup prog _ _ Hpc Hop.
+    apply: rtc_trans; [exact: Hr|].
+    apply: rtc_trans; [exact: (gc_rtc_pc pc _ _ Hgc)|].
+    apply: rtc_once. left. by exists op.
+  Qed.
+
+  (** A collection after the step (the signal check of [check_stack]). *)
+  Lemma reach_collect pc stk a e x h h2 :
+    rtc (vm_step prog) σ0 (St pc stk a e x h) → collect (a :: e :: stk) h h2 →
+    rtc (vm_step prog) σ0 (St pc stk a e x h2).
+  Proof. move=> Hr Hc. apply: rtc_r; [exact: Hr|]. right. by split. Qed.
+End loop.
+
+(** ** Preconditions of the slice handlers (the [requires] of their C
+    specifications) from the handler relation. *)
+Ltac pre_inv0 :=
+  match goal with
+  | H : handler _ _ _ _ |- _ => inversion H; subst; clear H
+  end;
+  repeat match goal with
+  | H : (_, _) ∈ _ |- _ => mem_inv H
+  | H : operand _ _ = Some _ |- _ => apply operand_inv in H; destruct H
+  | H : closure_code _ _ = Some _ |- _ =>
+      apply closure_code_inv in H; destruct H as (? & ? & ? & ? & ?); subst
+  end; simpl in *.
+
+(** Use [c_ok]'s condition on the first operand. *)
+Ltac use_cok Hc :=
+  match goal with
+  | H1 : 0 ≤ ?pc, H2 : ?prog !! Z.to_nat ?pc = Some ?t |- _ =>
+      have := Hc t (operand_lookup prog pc t H1 H2)
+  end.
+
+Section pre_slice.
+  Context (prog : list Z).
+  Implicit Types (pc x : Z) (stk : list word) (a e : word) (h : gmap blk block).
+
+  Lemma pre_ACC_n op n pc stk a e x h σ' :
+    (op, n) ∈ [(ACC0, 0%nat); (ACC1, 1%nat); (ACC2, 2%nat); (ACC3, 3%nat);
+               (ACC4, 4%nat); (ACC5, 5%nat); (ACC6, 6%nat); (ACC7, 7%nat)] →
+    handler prog op (St pc stk a e x h) σ' → (n < length stk)%nat.
+  Proof. move=> Hop Hh. mem_inv Hop; pre_inv0; by apply: lookup_lt_Some. Qed.
+
+  Lemma pre_ACC pc stk a e x h σ' :
+    handler prog ACC (St pc stk a e x h) σ' →
+    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat.
+  Proof. move=> Hh. pre_inv0. eexists; split_and!; try done. by apply: lookup_lt_Some. Qed.
+
+  Lemma pre_MAKEBLOCK1 pc stk a e x h σ' :
+    handler prog MAKEBLOCK1 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK1 (St pc stk a e x h) →
+    ∃ tag, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some tag ∧ 0 ≤ tag < 256.
+  Proof.
+    move=> Hh Hc. pre_inv0. use_cok Hc => ?. eexists; split_and!; try done; lia.
+  Qed.
+
+  Lemma pre_MAKEBLOCK2 pc stk a e x h σ' :
+    handler prog MAKEBLOCK2 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK2 (St pc stk a e x h) →
+    ∃ tag w1 stk', 0 ≤ pc ∧ prog !! Z.to_nat pc = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: stk'.
+  Proof.
+    move=> Hh Hc. pre_inv0. destruct stk as [|w1 stk]; [simpl in *; lia|].
+    use_cok Hc => ?. do 3 eexists; split_and!; try done; lia.
+  Qed.
+
+  Lemma pre_MAKEBLOCK3 pc stk a e x h σ' :
+    handler prog MAKEBLOCK3 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK3 (St pc stk a e x h) →
+    ∃ tag w1 w2 stk', 0 ≤ pc ∧ prog !! Z.to_nat pc = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: w2 :: stk'.
+  Proof.
+    move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 stk]]; [simpl in *; lia..|].
+    use_cok Hc => ?. do 4 eexists; split_and!; try done; lia.
+  Qed.
+
+  Lemma pre_MAKEBLOCK4 pc stk a e x h σ' :
+    handler prog MAKEBLOCK4 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK4 (St pc stk a e x h) →
+    ∃ tag w1 w2 w3 stk', 0 ≤ pc ∧ prog !! Z.to_nat pc = Some tag ∧ 0 ≤ tag < 256 ∧
+      stk = w1 :: w2 :: w3 :: stk'.
+  Proof.
+    move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 [|w3 stk]]]; [simpl in *; lia..|].
+    use_cok Hc => ?. do 5 eexists; split_and!; try done; lia.
+  Qed.
+
+  Lemma pre_APPLY pc stk a e x h σ' :
+    handler prog APPLY (St pc stk a e x h) σ' → c_ok prog APPLY (St pc stk a e x h) →
+    ∃ n b tg c fs, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 < n ∧
+      a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)).
+  Proof.
+    move=> Hh Hc. pre_inv0. use_cok Hc => ?. do 5 eexists; split_and!; try done.
+  Qed.
+
+  Lemma pre_APPLY1 pc stk a e x h σ' :
+    handler prog APPLY1 (St pc stk a e x h) σ' → c_ok prog APPLY1 (St pc stk a e x h) →
+    ∃ w1 stk' b tg c fs, stk = w1 :: stk' ∧ a = WPtr b ∧
+      h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+  Proof.
+    move=> Hh Hc. pre_inv0. destruct stk as [|w1 stk]; [simpl in *; lia|].
+    do 6 eexists; split_and!; try done; apply Hc.
+  Qed.
+
+  Lemma pre_APPLY2 pc stk a e x h σ' :
+    handler prog APPLY2 (St pc stk a e x h) σ' → c_ok prog APPLY2 (St pc stk a e x h) →
+    ∃ w1 w2 stk' b tg c fs, stk = w1 :: w2 :: stk' ∧ a = WPtr b ∧
+      h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+  Proof.
+    move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 stk]]; [simpl in *; lia..|].
+    do 7 eexists; split_and!; try done; apply Hc.
+  Qed.
+
+  Lemma pre_APPLY3 pc stk a e x h σ' :
+    handler prog APPLY3 (St pc stk a e x h) σ' → c_ok prog APPLY3 (St pc stk a e x h) →
+    ∃ w1 w2 w3 stk' b tg c fs, stk = w1 :: w2 :: w3 :: stk' ∧ a = WPtr b ∧
+      h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+  Proof.
+    move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 [|w3 stk]]]; [simpl in *; lia..|].
+    do 8 eexists; split_and!; try done; apply Hc.
+  Qed.
+
+  Lemma pre_APPLY4 pc stk a e x h σ' :
+    handler prog APPLY4 (St pc stk a e x h) σ' → c_ok prog APPLY4 (St pc stk a e x h) →
+    ∃ w1 w2 w3 w4 stk' b tg c fs, stk = w1 :: w2 :: w3 :: w4 :: stk' ∧ a = WPtr b ∧
+      h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+  Proof.
+    move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 [|w3 [|w4 stk]]]]; [simpl in *; lia..|].
+    do 9 eexists; split_and!; try done; apply Hc.
+  Qed.
+
+  Lemma pre_RETURN pc stk a e x h σ' :
+    handler prog RETURN (St pc stk a e x h) σ' →
+    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat ∧
+      (0 < x → ∃ b tg c fs, a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs))) ∧
+      (x ≤ 0 → ∃ c e' x' rest, drop (Z.to_nat n) stk = WRet c :: e' :: WInt x' :: rest).
+  Proof.
+    move=> Hh. pre_inv0.
+    - eexists; split_and!; try done; [move=> _; by do 4 eexists|lia].
+    - match goal with H : drop _ _ = _ |- _ => have := f_equal length H end.
+      rw length_drop /= => ?.
+      eexists; split_and!; try done; [lia|lia|move=> _; by do 4 eexists].
+  Qed.
+End pre_slice.
