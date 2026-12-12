@@ -1126,6 +1126,35 @@ move=> [Ea [Ee [[k [Ek [Eb [_ [_ [Esp Ex]]]]]]|[l [Eb [_ [_ [Esp [Ex Hc]]]]]]]]]
   by [].
 Qed.
 
+Lemma branch_env r sz szb tt cont R w branch annot Rb ρ FV :
+  mode cont tt (set_accu R w) sz szb branch annot Rb -> cenv_ok r sz tt ->
+  env_rel ρ r sz FV R -> cenv_ok r szb 0 /\ env_rel ρ r szb FV Rb.
+Proof.
+move=> [_ [Ee [[k [_ [_ [-> [_ [Esp _]]]]]]|[l [_ [-> [_ [Esp _]]]]]]]] Hc He.
+- by split; [exact: (cenv_ok_le _ _ _ _ (Nat.le_0_l _) Hc)|exact: env_rel_regs _ _ _ _ R _ Esp Ee He].
+- split; first exact: (cenv_ok_le _ _ _ _ (Nat.le_0_l _) (cenv_ok_push _ _ _ 3 Hc)).
+  exact: (env_rel_push _ _ _ _ R Rb (frame (Cpos (lpos l)) (r_env R) (r_extra R)) _ Hc Esp Ee He).
+Qed.
+
+Lemma mode_branch cont tt R sz szb branch annot Rb :
+  mode cont tt R sz szb branch annot Rb -> forall ct, add_pop 0 (branch :: ct) = branch :: ct.
+Proof. by move=> [_ [_ [[k [_ [-> _]]]|[l [-> _]]]]]. Qed.
+
+Lemma switch_placed lc lb rest q :
+  placed q (emit_code (Kswitch lc lb :: rest)) ->
+  placed q (emit_instr (Kswitch lc lb) ++ emit_code rest).
+Proof. by rw emit_code_step step1_ctrl. Qed.
+
+(** The code of a branch, at its label. *)
+Lemma branch_at A l X aux q t R :
+  placed q (emit_code (A ++ Klabel l :: X)) -> (X = aux \/ Klabel l :: X = aux) ->
+  matchk aux t (at_pc (Cpos (lpos l)) R) R.
+Proof.
+move=> /placed_label Hpl [<-|<-]; last exact: matchk_at.
+have [? [_ [_ Hm]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ t R Hpl).
+exact: Hm.
+Qed.
+
 (** ** The simulation, case by case *)
 
 Lemma sim_rel ρ n v : nth_error ρ n = Some v -> P_eval ρ (Lrel n) v.
@@ -1413,7 +1442,44 @@ Lemma sim_case_int ρ ci sc brs tag b v :
   P_eval ρ sc (L.Vint tag) -> nth_error (constant_branches brs) tag = Some b ->
   P_eval ρ b v -> P_eval ρ (Lcase ci sc brs) v.
 Proof.
-Admitted.
+move=> IHsc Hb IHb r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
+  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
+move: Hwf => /andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] Hwcb] _].
+rw /last_non_constant_constructor_tag in Hnb.
+have [La _] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Oka.
+have Hrd : ret_drop code_sw = None.
+  by case: Hshape => [[? [_ [_ [_ [_ ->]]]]]|[? [? [? [_ [_ [_ [-> _]]]]]]]].
+have := IHsc r sz code_sw code st_a st' FV tt s R Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv.
+rw /Post Hrd => -[w [s1 [Hs1 [Hvw Hm1]]]].
+have Ew : w = Vint (Z.of_nat tag) by inversion Hvw.
+subst w.
+have [Rb [Hs2 [Hplsw Hmd]]] := reach_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hshape Hm1.
+have Hacc : r_accu Rb = Vint (Z.of_nat tag) by case: Hmd.
+have [Hd [Htc [_ _]]] := decode_switch c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
+  ltac:(rw Hlc; exact: Hnc) (switch_placed _ _ _ _ Hplsw).
+have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [Le1 [Le2 [Hcomp [HA HX]]]]]]]]]]]]] := Hcb _ _ Hb.
+have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
+have Hjump : star (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos l)) Rb).
+  apply: star_one.
+  have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb).
+    by case: (Rb) Hacc => ? ? ? ? /= ->.
+  rw /at_pc /= (_ : lpos l = lpos lsw + 2 + (lpos l - (lpos lsw + 2)))%Z; first lia.
+  apply: SR_switch_int Hd _ (Htc _ _ Hl); lia.
+have [Hcb' Heb] := branch_env _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcenv Henv.
+have Hm2 : matchk aux 0 (at_pc (Cpos (lpos l)) Rb) Rb.
+  apply: (branch_at (Kswitch lc lb :: Klabel lacc :: Kmakeswitchblock typ lsw annot sz ::
+                     branch :: A) l X aux (lpos lsw) 0 Rb _ HX).
+  by move: Hplsw; rw HA.
+have Hwb : wf_lam #|ρ| b.
+  by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
+have Lst2 := st_le_trans _ _ _ Le2 La.
+have := IHb r szb (branch :: ct) aux st1 st2 FV 0 _ Rb Hwb Hcomp Ok1
+  (prefix_le _ _ _ Lst2 Hpre) (funs_le _ _ Lst2 Hfuns) Hcb' Hm2 Heb.
+rw -(mode_branch _ _ _ _ _ _ _ _ Hmd ct) => HP.
+apply: (Post_pre _ _ _ _ _ _ _ Hs1).
+apply: (branch_post _ _ _ _ _ _ _ _ _ _ _ [] ct 0 Rb Hmd (star_trans _ _ _ _ _ Hs2 Hjump)) => //.
+Qed.
 
 Lemma sim_case_block ρ ci sc brs tag vs ids b v :
   P_eval ρ sc (L.Vblock tag vs) -> nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
