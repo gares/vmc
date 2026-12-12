@@ -1,1 +1,37 @@
-(* Let's skip that, you seem to have some faith. *)
+From refinedc.typing Require Import typing.
+From vmc.c.src.vm_slice Require Import generated_code.
+From vmc.c.src.vm_slice Require Import generated_spec.
+From caesium Require Import builtins_specs.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Types.
+From VMC.Repr Require Import Rules.
+Set Default Proof Using "Type".
+
+(* Generated from [c/src/vm_slice.c]. *)
+Section proof_step_APPLY2.
+  Context `{!typeG Σ} `{!globalG Σ}.
+
+  (* Typing proof for [step_APPLY2]. *)
+  Lemma type_step_APPLY2  :
+    ⊢ typed_function impl_step_APPLY2 (type_of_step_APPLY2 ).
+  Proof.
+    Local Open Scope printing_sugar.
+    start_function "step_APPLY2" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s local_arg1 local_arg2.
+    prepare_parameters (L pc0 stk a e x h p).
+    split_blocks ((
+      ∅
+    )%I : gmap label (iProp Σ)) (
+      @nil Prop
+    ).
+    - repeat liRStep; liShow.
+      all: print_typesystem_goal "step_APPLY2" "#0".
+    Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_solve.
+    all: try by vm_arith.
+    all: try by apply: (handler_apply_k _ _ [_; _]); [vm_in|..].
+    all: try by apply: (stack_tys_change _ [_; _] [_; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].
+    all: print_sidecondition_goal "step_APPLY2".
+    Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_APPLY2".
+  Qed.
+End proof_step_APPLY2.

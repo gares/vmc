@@ -375,4 +375,19 @@ Section lemmas.
     - by apply operand_lookup.
     - rw length_app. lia.
   Qed.
+
+  Lemma handler_apply pc stk b e x h n tg c fs :
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → h !! b = Some (Block tg (WCode c :: fs)) →
+    handler prog APPLY (St pc stk (WPtr b) e x h) (St c stk (WPtr b) (WPtr b) (n - 1) h).
+  Proof. move=> ? ? Hb. apply: h_apply; [by apply operand_lookup|by rw /closure_code /= Hb]. Qed.
+
+  Lemma handler_apply_k op ws pc stk b e x h tg c fs :
+    (op, length ws) ∈ [(APPLY1, 1%nat); (APPLY2, 2%nat); (APPLY3, 3%nat); (APPLY4, 4%nat)] →
+    h !! b = Some (Block tg (WCode c :: fs)) →
+    handler prog op (St pc (ws ++ stk) (WPtr b) e x h)
+      (St c (ws ++ [WRet pc; e; WInt x] ++ stk) (WPtr b) (WPtr b) (Z.of_nat (length ws) - 1) h).
+  Proof.
+    move=> Hop Hb. have := h_apply_k prog op (length ws) pc (ws ++ stk) (WPtr b) e x h c Hop.
+    rw take_app_length drop_app_length. apply; [rw length_app; lia|by rw /closure_code /= Hb].
+  Qed.
 End lemmas.

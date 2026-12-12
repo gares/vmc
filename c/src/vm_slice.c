@@ -67,9 +67,10 @@ vm_state {
               "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))]")]]
 value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
 
-/* rocq_interp.c:251-252 */
+/* rocq_interp.c:261-262 */
 #define StoreRA(p) ((value)(p) + 1)
-#define LoadRA(p) ((code_t)((value)(p) - 1))
+/* ORIG: #define LoadRA(p) ((code_t)((value)(p) - 1)) */
+#define LoadRA(p) ((code_t) copy_alloc_id((value)(p) - 1, pc))
 
 /* Trusted specification of caml_alloc_shr (major heap; never triggers a GC,
    rocq_interp.c:130-135): same interface as rocq_alloc_small, without the
@@ -411,32 +412,38 @@ void step_MAKEBLOCK(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) APPLY (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n b tg c fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 < n ∧\
+                  a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs))}")]]
+[[rc::exists("pc2 : Z", "x2 : Z")]]
+[[rc::ensures("own p : {(L, pc2, stk, a, a, x2)} @ vm_state",
+              "[vm_mem L (St pc2 stk a a x2 h)]",
+              "{handler (vl_prog L) APPLY (St pc0 stk a e x h) (St pc2 stk a a x2 h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_apply.")]]
 void step_APPLY(struct vm_state *s) {
         print_instr("APPLY");
         rocq_extra_args = *pc - 1;
-        pc = Code_val(accu);
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
         rocq_env = accu;
         /* ORIG: goto check_stack; */
-        rocq_check_stack(s);
+        /* (done by the dispatch loop after this function returns) */
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(3 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) APPLY1 (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ w1 stk' b tg c fs, stk = w1 :: stk' ∧ a = WPtr b ∧\
+                  h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max}",
+               "{(3 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("pc2 : Z")]]
+[[rc::ensures("own p : {(L, pc2, take 1 stk ++ [WRet pc0; e; WInt x] ++ drop 1 stk, a, a, 0)} @ vm_state",
+              "[vm_mem L (St pc2 (take 1 stk ++ [WRet pc0; e; WInt x] ++ drop 1 stk) a a 0 h)]",
+              "{handler (vl_prog L) APPLY1 (St pc0 stk a e x h) (St pc2 (take 1 stk ++ [WRet pc0; e; WInt x] ++ drop 1 stk) a a 0 h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
+              "all: try by apply: (handler_apply_k _ _ [_]); [vm_in|..].",
+              "all: try by apply: (stack_tys_change _ [_] [_; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_APPLY1(struct vm_state *s) {
         value arg1;
       apply1:
@@ -448,23 +455,28 @@ void step_APPLY1(struct vm_state *s) {
         sp[1] = StoreRA(pc);
         sp[2] = rocq_env;
         sp[3] = Val_long(rocq_extra_args);
-        pc = Code_val(accu);
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
         rocq_env = accu;
         rocq_extra_args = 0;
         /* ORIG: goto check_stack; */
-        rocq_check_stack(s);
+        /* (done by the dispatch loop after this function returns) */
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(3 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) APPLY2 (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ w1 w2 stk' b tg c fs, stk = w1 :: w2 :: stk' ∧ a = WPtr b ∧\
+                  h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max}",
+               "{(3 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("pc2 : Z")]]
+[[rc::ensures("own p : {(L, pc2, take 2 stk ++ [WRet pc0; e; WInt x] ++ drop 2 stk, a, a, 1)} @ vm_state",
+              "[vm_mem L (St pc2 (take 2 stk ++ [WRet pc0; e; WInt x] ++ drop 2 stk) a a 1 h)]",
+              "{handler (vl_prog L) APPLY2 (St pc0 stk a e x h) (St pc2 (take 2 stk ++ [WRet pc0; e; WInt x] ++ drop 2 stk) a a 1 h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
+              "all: try by apply: (handler_apply_k _ _ [_; _]); [vm_in|..].",
+              "all: try by apply: (stack_tys_change _ [_; _] [_; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_APPLY2(struct vm_state *s) {
         value arg1;
         value arg2;
@@ -479,23 +491,28 @@ void step_APPLY2(struct vm_state *s) {
         sp[2] = StoreRA(pc);
         sp[3] = rocq_env;
         sp[4] = Val_long(rocq_extra_args);
-        pc = Code_val(accu);
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
         rocq_env = accu;
         rocq_extra_args = 1;
         /* ORIG: goto check_stack; */
-        rocq_check_stack(s);
+        /* (done by the dispatch loop after this function returns) */
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(3 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) APPLY3 (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ w1 w2 w3 stk' b tg c fs, stk = w1 :: w2 :: w3 :: stk' ∧ a = WPtr b ∧\
+                  h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max}",
+               "{(3 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("pc2 : Z")]]
+[[rc::ensures("own p : {(L, pc2, take 3 stk ++ [WRet pc0; e; WInt x] ++ drop 3 stk, a, a, 2)} @ vm_state",
+              "[vm_mem L (St pc2 (take 3 stk ++ [WRet pc0; e; WInt x] ++ drop 3 stk) a a 2 h)]",
+              "{handler (vl_prog L) APPLY3 (St pc0 stk a e x h) (St pc2 (take 3 stk ++ [WRet pc0; e; WInt x] ++ drop 3 stk) a a 2 h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
+              "all: try by apply: (handler_apply_k _ _ [_; _; _]); [vm_in|..].",
+              "all: try by apply: (stack_tys_change _ [_; _; _] [_; _; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_APPLY3(struct vm_state *s) {
         value arg1;
         value arg2;
@@ -513,23 +530,28 @@ void step_APPLY3(struct vm_state *s) {
         sp[3] = StoreRA(pc);
         sp[4] = rocq_env;
         sp[5] = Val_long(rocq_extra_args);
-        pc = Code_val(accu);
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
         rocq_env = accu;
         rocq_extra_args = 2;
         /* ORIG: goto check_stack; */
-        rocq_check_stack(s);
+        /* (done by the dispatch loop after this function returns) */
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(3 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) APPLY4 (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ w1 w2 w3 w4 stk' b tg c fs, stk = w1 :: w2 :: w3 :: w4 :: stk' ∧ a = WPtr b ∧\
+                  h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max}",
+               "{(3 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("pc2 : Z")]]
+[[rc::ensures("own p : {(L, pc2, take 4 stk ++ [WRet pc0; e; WInt x] ++ drop 4 stk, a, a, 3)} @ vm_state",
+              "[vm_mem L (St pc2 (take 4 stk ++ [WRet pc0; e; WInt x] ++ drop 4 stk) a a 3 h)]",
+              "{handler (vl_prog L) APPLY4 (St pc0 stk a e x h) (St pc2 (take 4 stk ++ [WRet pc0; e; WInt x] ++ drop 4 stk) a a 3 h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
+              "all: try by apply: (handler_apply_k _ _ [_; _; _; _]); [vm_in|..].",
+              "all: try by apply: (stack_tys_change _ [_; _; _; _] [_; _; _; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_APPLY4(struct vm_state *s) {
         value arg1 = sp[0];
         value arg2 = sp[1];
@@ -545,11 +567,12 @@ void step_APPLY4(struct vm_state *s) {
         sp[4] = StoreRA(pc);
         sp[5] = rocq_env;
         sp[6] = Val_long(rocq_extra_args);
-        pc = Code_val(accu);
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
         rocq_env = accu;
         rocq_extra_args = 3;
         /* ORIG: goto check_stack; */
-        rocq_check_stack(s);
+        /* (done by the dispatch loop after this function returns) */
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
@@ -729,11 +752,11 @@ void step_ACCUMULATE(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[∃ ty, global_with_type \"rocq_sp\" Own ty]")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "global rocq_sp : uninit<void*>")]]
+[[rc::exists("lsp : loc")]]
 [[rc::returns("a @ vmword<L>")]]
 [[rc::ensures("own p : {(L, pc0, stk, a, e, x)} @ vm_state", "[vm_mem L (St pc0 stk a e x h)]",
-              "[∃ ty, global_with_type \"rocq_sp\" Own ty]")]]
-[[rc::trust_me]]
+              "global rocq_sp : &own<place<lsp>>")]]
 value step_STOP(struct vm_state *s) {
         print_instr("STOP");
         rocq_sp = sp;

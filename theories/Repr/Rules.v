@@ -202,6 +202,198 @@ Section rules.
   Definition subsume_heap_own_delete_inst := [instance subsume_heap_own_delete].
   Global Existing Instance subsume_heap_own_delete_inst | 3.
 
+  (** ** Code pointers and return addresses *)
+
+  (** The bytecode array is alive (it is not empty). *)
+  Lemma code_alive L l :
+    (0 < length (vl_prog L))%nat → l.1 = (vl_code L).1 →
+    vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) -∗ alloc_alive_loc l.
+  Proof.
+    move=> Hlen Hl. rw !/(ty_own (array _ _))/=. iIntros "(_ & _ & Harr)".
+    have [n Hn] : is_Some (vl_prog L !! 0%nat) by apply lookup_lt_is_Some_2.
+    iDestruct (big_sepL_lookup _ _ 0%nat with "Harr") as "H0".
+    { by rw list_lookup_fmap Hn. }
+    iDestruct (ty_deref _ (IntOp i32) MCNone with "H0") as (v0) "[Hm Hv0]"; [done|].
+    iDestruct (ty_size_eq _ (IntOp i32) MCNone with "Hv0") as %Hsz; [done|].
+    iDestruct (heap_mapsto_alive with "Hm") as "Ha". { rw Hsz. done. }
+    iApply (alloc_alive_loc_mono with "Ha"). by rw Hl.
+  Qed.
+
+  Lemma code_array_ptr L c :
+    0 ≤ c ≤ length (vl_prog L) →
+    vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) -∗
+    vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) ∗
+    (vl_code L offset{code_ly}ₗ c) ◁ₗ array_ptr code_ly (vl_code L) c (length (vl_prog L)).
+  Proof.
+    move=> Hc. rw !/(ty_own (array _ _))/=. iIntros "(%Hlay & #Hb & Harr)".
+    iSplitL "Harr"; [iSplit; [done|]; by iFrame "Hb"|].
+    rw !/(ty_own (array_ptr _ _ _ _))/=. iSplit; [done|]. iSplit.
+    { iPureIntro. apply: has_layout_loc_offset_loc => //. by exists 1%nat. }
+    iSplit; [done|]. rw length_fmap. iApply (loc_in_bounds_shorten with "Hb"). by rw /mk_array_layout /ly_mult.
+  Qed.
+
+  (** [(code_t)v] for a code pointer [v] (the C reads [Code_val] as an
+      integer, see c/DISCREPANCIES.md). *)
+  Lemma type_cast_vmword_code v L c T :
+    (⌜0 ≤ c ≤ length (vl_prog L)⌝ -∗
+     vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) ∗ ⌜(0 < length (vl_prog L))%nat⌝ ∗
+     (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) -∗
+       T (val_of_loc (vl_code L offset{code_ly}ₗ c))
+         ((vl_code L offset{code_ly}ₗ c) @ frac_ptr Own (array_ptr code_ly (vl_code L) c (length (vl_prog L))))))
+    ⊢ typed_un_op v (v ◁ᵥ (WCode c) @ vmword L) (CastOp PtrOp) (IntOp i64) T.
+  Proof.
+    iIntros "HT Hv". unfold vmword; simpl_type. iDestruct "Hv" as (Hc) "Hv".
+    iDestruct ("HT" with "[//]") as "(Harr & %Hlen & HT)".
+    unfold intptr; simpl_type. iDestruct "Hv" as (aid Haid Hv Hprov) "#Hlib".
+    iIntros (Φ) "HΦ".
+    have Hl : (vl_code L offset{code_ly}ₗ c) = (ProvAlloc (Some aid), (vl_code L offset{code_ly}ₗ c).2).
+    { by apply injective_projections. }
+    iApply (wp_cast_int_ptr_alive _ _ _ _ _ _ Hv Hprov Hl with "Hlib"). iSplit.
+    - iApply (code_alive with "Harr"); done.
+    - iNext. iDestruct (code_array_ptr L c with "Harr") as "[Harr Hp]"; [done|].
+      iApply ("HΦ" with "[Hp] [HT Harr]"); [|by iApply "HT"].
+      unfold frac_ptr; simpl_type. by iFrame.
+  Qed.
+  Definition type_cast_vmword_code_inst := [instance type_cast_vmword_code].
+  Global Existing Instance type_cast_vmword_code_inst.
+
+  (** [(value)p] for a pointer into the bytecode. *)
+  Lemma type_cast_code_ptr_int (p : loc) β L idx it T :
+    (⌜0 ≤ idx ≤ length (vl_prog L)⌝ -∗
+      vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) ∗ ⌜(0 < length (vl_prog L))%nat⌝ ∗
+      ⌜(vl_code L offset{code_ly}ₗ idx).2 ∈ it⌝ ∗
+      (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) -∗
+       p ◁ₗ{β} array_ptr code_ly (vl_code L) idx (length (vl_prog L)) -∗
+       ∀ v, T v ((vl_code L offset{code_ly}ₗ idx) @ intptr it)))
+    ⊢ typed_un_op p (p ◁ₗ{β} array_ptr code_ly (vl_code L) idx (length (vl_prog L))) (CastOp (IntOp it)) PtrOp T.
+  Proof.
+    iIntros "HT Hp". iEval (rw /ty_own/=) in "Hp". iDestruct "Hp" as "(-> & %Hlay & %Hidx & #Hb)".
+    iDestruct ("HT" with "[//]") as "(Harr & %Hlen & %Hit & HT)".
+    iIntros (Φ) "HΦ".
+    iAssert (loc_in_bounds (vl_code L offset{code_ly}ₗ idx) 0) as "#Hlib".
+    { have Hsz : ly_size code_ly = 4%nat by done.
+      iApply (loc_in_bounds_offset with "Hb"); rw /offset_loc /shift_loc /= ?Hsz; [done|unfold addr in *; lia|].
+      have -> : ly_size (mk_array_layout code_ly (length (vl_prog L))) = (4 * length (vl_prog L))%nat by done.
+      unfold addr in *. lia. }
+    iDestruct (loc_in_bounds_has_alloc_id with "Hlib") as %[aid Haid].
+    have [v' Hv'] := val_of_Z_is_Some (Some aid) it _ Hit.
+    iApply (wp_cast_ptr_int _ _ _ _ _ _ (val_to_of_loc _) Haid Hv'). iSplit.
+    - iApply (code_alive with "Harr"); done.
+    - iNext. iApply ("HΦ" $! _ ((vl_code L offset{code_ly}ₗ idx) @ intptr it)%I with "[] [HT Harr]").
+      + unfold intptr; simpl_type. iExists aid. iSplit; [done|]. iSplit.
+        { iPureIntro. by apply: val_to_of_Z. }
+        iSplit; [iPureIntro; by apply: val_of_Z_to_prov|done].
+      + iApply ("HT" with "Harr [] "). rw !/(ty_own (array_ptr _ _ _ _))/=. by iFrame "Hb".
+  Qed.
+  Definition type_cast_code_ptr_int_inst := [instance type_cast_code_ptr_int].
+  Global Existing Instance type_cast_code_ptr_int_inst | 0.
+
+  (** A pointer into the bytecode stored as an integer is a code pointer. *)
+  Lemma subsume_intptr_vmword_code_place A M l β p (L : A → vmlay) (c : A → Z) T :
+    (∃ x, ⌜p = vl_code (L x) offset{code_ly}ₗ c x⌝ ∗ ⌜0 ≤ c x ≤ length (vl_prog (L x))⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ{β} p @ intptr i64) M (λ x, l ◁ₗ{β} (WCode (c x)) @ vmword (L x)) T.
+  Proof.
+    iIntros "(%x & -> & % & HT) Hl !>". iExists x. iFrame "HT".
+    rw /ty_own/=. iDestruct "Hl" as (v aid ? ? ? ?) "[#Hlib Hl]".
+    iExists v. iFrame. iSplit; [done|]. iSplit; [done|]. iExists aid. by iFrame "Hlib".
+  Qed.
+  Definition subsume_intptr_vmword_code_place_inst := [instance subsume_intptr_vmword_code_place].
+  Global Existing Instance subsume_intptr_vmword_code_place_inst.
+
+  Lemma subsume_intptr_vmword_code_val A M v p (L : A → vmlay) (c : A → Z) T :
+    (∃ x, ⌜p = vl_code (L x) offset{code_ly}ₗ c x⌝ ∗ ⌜0 ≤ c x ≤ length (vl_prog (L x))⌝ ∗ T x)
+    ⊢ subsume (v ◁ᵥ p @ intptr i64) M (λ x, v ◁ᵥ (WCode (c x)) @ vmword (L x)) T.
+  Proof.
+    iIntros "(%x & -> & % & HT) Hv !>". iExists x. iFrame "HT".
+    unfold vmword; simpl_type. by iFrame.
+  Qed.
+  Definition subsume_intptr_vmword_code_val_inst := [instance subsume_intptr_vmword_code_val].
+  Global Existing Instance subsume_intptr_vmword_code_val_inst.
+
+  (** Integers stored as tagged integers or as return addresses. *)
+  Lemma subsume_int_vmword_int_place A M l β (n : Z) (L : A → vmlay) (m : A → Z) T :
+    (∃ x, ⌜(n = 2 * m x + 1)%Z⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ{β} n @ int i64) M (λ x, l ◁ₗ{β} (WInt (m x)) @ vmword (L x)) T.
+  Proof.
+    iIntros "(%x & -> & HT) Hl !>". iExists x. iFrame "HT".
+    rw /ty_own/=. iDestruct "Hl" as (v ? ?) "Hl". iExists v. by iFrame.
+  Qed.
+  Definition subsume_int_vmword_int_place_inst := [instance subsume_int_vmword_int_place].
+  Global Existing Instance subsume_int_vmword_int_place_inst.
+
+  Lemma subsume_int_vmword_int_val A M v (n : Z) (L : A → vmlay) (m : A → Z) T :
+    (∃ x, ⌜(n = 2 * m x + 1)%Z⌝ ∗ T x)
+    ⊢ subsume (v ◁ᵥ n @ int i64) M (λ x, v ◁ᵥ (WInt (m x)) @ vmword (L x)) T.
+  Proof. iIntros "(%x & -> & HT) Hv !>". iExists x. iFrame "HT". by rw vmword_int_val. Qed.
+  Definition subsume_int_vmword_int_val_inst := [instance subsume_int_vmword_int_val].
+  Global Existing Instance subsume_int_vmword_int_val_inst.
+
+  Lemma subsume_int_vmword_ret_place A M l β (n : Z) (L : A → vmlay) (c : A → Z) T :
+    (∃ x, ⌜(n = (vl_code (L x) offset{code_ly}ₗ c x).2 + 1)%Z⌝ ∗ ⌜0 ≤ c x ≤ length (vl_prog (L x))⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ{β} n @ int i64) M (λ x, l ◁ₗ{β} (WRet (c x)) @ vmword (L x)) T.
+  Proof.
+    iIntros "(%x & -> & % & HT) Hl !>". iExists x. iFrame "HT".
+    rw /ty_own/=. iDestruct "Hl" as (v ? ?) "Hl". iExists v. by iFrame.
+  Qed.
+  Definition subsume_int_vmword_ret_place_inst := [instance subsume_int_vmword_ret_place].
+  Global Existing Instance subsume_int_vmword_ret_place_inst.
+
+  (** [LoadRA(p)] = [copy_alloc_id((value)p - 1, pc)]: the integer part. *)
+  Lemma type_sub_vmword_ret v1 v2 L c n T :
+    (⌜0 ≤ c ≤ length (vl_prog L)⌝ -∗ ⌜n = 1⌝ ∗ ⌜(vl_code L offset{code_ly}ₗ c).2 ∈ i64⌝ ∗
+      T (i2v (vl_code L offset{code_ly}ₗ c).2 i64) ((vl_code L offset{code_ly}ₗ c).2 @ int i64))
+    ⊢ typed_bin_op v1 (v1 ◁ᵥ (WRet c) @ vmword L) v2 (v2 ◁ᵥ n @ int i64) SubOp (IntOp i64) (IntOp i64) T.
+  Proof.
+    iIntros "HT Hv1 Hv2". unfold vmword; simpl_type. iDestruct "Hv1" as "[%Hc %Hv1]".
+    iDestruct ("HT" with "[//]") as (-> Hin) "HT".
+    set a := (vl_code L offset{code_ly}ₗ c).2.
+    iApply (type_arithop_int_int (a + 1) 1 (a + 1 - 1) SubOp i64 with "[HT] [] Hv2"); [done| |].
+    - iIntros (? ?). rw Z.add_simpl_r. by iFrame.
+    - unfold int; simpl_type. done.
+  Qed.
+  Definition type_sub_vmword_ret_inst := [instance type_sub_vmword_ret].
+  Global Existing Instance type_sub_vmword_ret_inst.
+
+  Lemma code_lib base (len : nat) c :
+    0 ≤ c ≤ len →
+    loc_in_bounds base (ly_size (mk_array_layout code_ly len)) -∗
+    loc_in_bounds (base offset{code_ly}ₗ c) 0.
+  Proof.
+    move=> Hc. iIntros "Hb". have Hsz : ly_size code_ly = 4%nat by done.
+    iApply (loc_in_bounds_offset with "Hb"); rw /offset_loc /shift_loc /= ?Hsz; [done|unfold addr in *; lia|].
+    have -> : ly_size (mk_array_layout code_ly len) = (4 * len)%nat by done.
+    unfold addr in *. lia.
+  Qed.
+
+  (** [LoadRA]: [copy_alloc_id] from the code pointer [pc] to an address in
+      the bytecode. *)
+  Lemma type_copy_aid_code v a it l β L idx T :
+    (∃ c, ⌜a = (vl_code L offset{code_ly}ₗ c).2⌝ ∗ ⌜0 ≤ c ≤ length (vl_prog L)⌝ ∗
+      vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) ∗ ⌜(0 < length (vl_prog L))%nat⌝ ∗
+      (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32) -∗
+       l ◁ₗ{β} array_ptr code_ly (vl_code L) idx (length (vl_prog L)) -∗
+        T (val_of_loc (vl_code L offset{code_ly}ₗ c))
+          ((vl_code L offset{code_ly}ₗ c) @ frac_ptr Own (array_ptr code_ly (vl_code L) c (length (vl_prog L))))))
+    ⊢ typed_copy_alloc_id v (v ◁ᵥ a @ int it) l (l ◁ₗ{β} array_ptr code_ly (vl_code L) idx (length (vl_prog L))) (IntOp it) T.
+  Proof.
+    unfold int; simpl_type.
+    iIntros "HT %Hv Hl" (Φ) "HΦ". iDestruct "HT" as (c -> Hc) "(Harr & %Hlen & HT)".
+    iEval (rw /ty_own/=) in "Hl". iDestruct "Hl" as "(-> & %Hlay & %Hidx & #Hb)".
+    have Hl1 : ((vl_code L offset{code_ly}ₗ idx).1, (vl_code L offset{code_ly}ₗ c).2) =
+               vl_code L offset{code_ly}ₗ c by done.
+    iApply wp_copy_alloc_id; [done|by rw val_to_of_loc| |].
+    { rw Hl1. by iApply code_lib. }
+    iSplit.
+    - iApply (code_alive with "Harr"); done.
+    - iNext. rw Hl1. iDestruct (code_array_ptr L c with "Harr") as "[Harr Hp]"; [done|].
+      iApply ("HΦ" $! _ ((vl_code L offset{code_ly}ₗ c) @ frac_ptr Own
+                (array_ptr code_ly (vl_code L) c (length (vl_prog L))))%I with "[Hp] [HT Harr]").
+      + unfold frac_ptr; simpl_type. by iFrame.
+      + iApply ("HT" with "Harr []"). rw !/(ty_own (array_ptr _ _ _ _))/=. by iFrame "Hb".
+  Qed.
+  Definition type_copy_aid_code_inst := [instance type_copy_aid_code].
+  Global Existing Instance type_copy_aid_code_inst.
+
   (** Block headers: found by location, matched by equality. *)
   Definition FindBlockHdr (l : loc) := {| fic_A := iProp Σ; fic_Prop P := P; |}.
   Global Instance related_to_block_hdr A l (n t : A → Z) :
@@ -281,6 +473,28 @@ Proof.
     f_equal. lia.
 Qed.
 
+(** Replacing the top words [ws1] of the VM stack by [ws2] changes the stack
+    array only at the indices of the replaced words. *)
+Lemma stack_tys_change `{!typeG Σ} L ws1 ws2 stk ixs :
+  (length ws1 + length stk ≤ vl_cap L)%nat → (length ws2 + length stk ≤ vl_cap L)%nat →
+  (∀ j, (vl_cap L - length ws1 - length stk ≤ j < vl_cap L - length stk ∨
+         vl_cap L - length ws2 - length stk ≤ j < vl_cap L - length stk)%nat → j ∈ ixs) →
+  list_subequiv ixs (stack_tys L (ws1 ++ stk)) (stack_tys L (ws2 ++ stk)).
+Proof.
+  move=> Hle1 Hle2 Hix j. rw /stack_tys /stack_free !fmap_app ?length_app.
+  split. { rw ?length_app !length_replicate ?length_app !length_fmap. lia. }
+  move=> Hj.
+  have {}Hj : (j < vl_cap L - length ws1 - length stk ∧ j < vl_cap L - length ws2 - length stk ∨
+               vl_cap L - length stk ≤ j)%nat.
+  { destruct (decide (vl_cap L - length stk ≤ j)%nat); [by right|left].
+    split; apply: not_ge => ?; apply: Hj; apply: Hix; lia. }
+  rw !app_assoc. case: Hj => [ [Hj1 Hj2] | Hj ].
+  - rw !lookup_app_l ?length_replicate ?length_app ?length_replicate ?length_fmap; try lia.
+    rw !lookup_replicate_2 //; lia.
+  - rw !lookup_app_r ?length_replicate ?length_app ?length_replicate ?length_fmap; try lia.
+    f_equal. lia.
+Qed.
+
 Ltac vm_pop_ix := move=> ? ?; rw ?elem_of_cons ?elem_of_nil; simpl in *; lia.
 
 (** Side conditions about the stack geometry, for [rc::tactics]. *)
@@ -306,6 +520,39 @@ Lemma Z2Nat_3 : Z.to_nat 3 = 3%nat. Proof. done. Qed.
 Lemma Z2Nat_4 : Z.to_nat 4 = 4%nat. Proof. done. Qed.
 #[export] Hint Rewrite Z2Nat_1 Z2Nat_2 Z2Nat_3 Z2Nat_4 : lithium_rewrite.
 #[export] Hint Rewrite nat_sub_push using can_solve : lithium_rewrite.
+(** [sp - 3] then [sp[k]], as in [APPLYk]: the same slot as [sp[k - 3]]. *)
+Lemma Z_sub3_add4 (z : Z) : z - 3 + 4 = z + 1. Proof. lia. Qed.
+Lemma Z_sub3_add5 (z : Z) : z - 3 + 5 = z + 2. Proof. lia. Qed.
+Lemma Z_sub3_add6 (z : Z) : z - 3 + 6 = z + 3. Proof. lia. Qed.
+#[export] Hint Rewrite Z_sub3_add4 Z_sub3_add5 Z_sub3_add6 : lithium_rewrite.
+(** Offsets into the stack after pushing: [free - k + j - free'] with
+    [free' = free - k]. *)
+Lemma nat_idx0 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k - (c - m) = 0)%nat.
+Proof. lia. Qed.
+Lemma nat_idx1 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 - (c - m) = 1)%nat.
+Proof. lia. Qed.
+Lemma nat_idx2 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 - (c - m) = 2)%nat.
+Proof. lia. Qed.
+Lemma nat_idx3 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 + 1 - (c - m) = 3)%nat.
+Proof. lia. Qed.
+Lemma nat_idx4 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 + 1 + 1 - (c - m) = 4)%nat.
+Proof. lia. Qed.
+Lemma nat_idx5 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 + 1 + 1 + 1 - (c - m) = 5)%nat.
+Proof. lia. Qed.
+Lemma nat_idx6 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 + 1 + 1 + 1 + 1 - (c - m) = 6)%nat.
+Proof. lia. Qed.
+Lemma nat_idx3p1 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 1 - (c - m) = 4)%nat.
+Proof. lia. Qed.
+Lemma nat_idx3p2 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 2 - (c - m) = 5)%nat.
+Proof. lia. Qed.
+Lemma nat_idx3p3 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 3 - (c - m) = 6)%nat.
+Proof. lia. Qed.
+#[export] Hint Rewrite nat_idx0 nat_idx1 nat_idx2 nat_idx3 nat_idx4 nat_idx5 nat_idx6 using lia : lithium_rewrite.
+Lemma nat_idx3q2 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 1 + 1 - (c - m) = 5)%nat.
+Proof. lia. Qed.
+Lemma nat_idx3q3 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 1 + 1 + 1 - (c - m) = 6)%nat.
+Proof. lia. Qed.
+#[export] Hint Rewrite nat_idx3p1 nat_idx3p2 nat_idx3p3 nat_idx3q2 nat_idx3q3 using lia : lithium_rewrite.
 
 (** Membership in the small opcode tables of [Model.handler]. *)
 Ltac vm_in := repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
@@ -324,6 +571,22 @@ Ltac vm_lookup_eq :=
   end.
 
 Ltac vm_solve := first [vm_stack_solve | vm_lookup_eq].
+
+(** Arithmetic side conditions about tagged integers and code addresses. *)
+Lemma Z_shiftl_1 (z : Z) : z ≪ 1 = 2 * z.
+Proof. rw Z.shiftl_mul_pow2 //. lia. Qed.
+Lemma code_ly_size : ly_size code_ly = 4%nat.
+Proof. done. Qed.
+Lemma value_ly_size : ly_size value_ly = 8%nat.
+Proof. done. Qed.
+Create HintDb vm_arith discriminated.
+#[export] Hint Rewrite Z_shiftl_1 code_ly_size value_ly_size : vm_arith.
+Ltac vm_arith :=
+  autorewrite with vm_arith in *;
+  unfold stack_free, offset_loc, shift_loc, addr, tagged_max, tagged_min, Max_young_wosize in *;
+  unfold elem_of, int_elem_of_it, min_int, max_int, int_half_modulus, int_modulus,
+    bits_per_int, bytes_per_int, bits_per_byte in *;
+  simpl in *; lia.
 
 (** Solves [l !! j = Some a] from a hypothesis [l !! i = Some a] with [i = j]
     up to arithmetic. *)

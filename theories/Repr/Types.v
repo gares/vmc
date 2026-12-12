@@ -44,10 +44,11 @@ Definition addr_of (L : vmlay) (b : blk) : loc := L.(vl_addr) !!! b.
 
 Definition header_val (wosize tag : Z) (color : Z) : Z := wosize * 1024 + color + tag.
 
-(** The bytecode lies in the range of [intnat] (so that [StoreRA] does not
-    overflow). A notation, so that Lithium sees through it. *)
+(** The bytecode is not empty and lies in the range of [intnat] (so that
+    [StoreRA] does not overflow). A notation, so that Lithium sees through it. *)
 Notation code_wf L :=
-  (0 ≤ (vl_code L).2 ∧ (vl_code L).2 + 4 * Z.of_nat (length (vl_prog L)) < max_int i64) (only parsing).
+  ((0 < length (vl_prog L))%nat ∧ 0 ≤ (vl_code L).2 ∧
+   (vl_code L).2 + 4 * Z.of_nat (length (vl_prog L)) < max_int i64) (only parsing).
 
 (** Number of free words below [sp]. A definition (not unfolded by [simpl]),
     so that Lithium can instantiate the stack of a [vm_state] by unification. *)
