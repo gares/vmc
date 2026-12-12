@@ -8,11 +8,14 @@
     Differences with genlambda, all deliberate:
     - de Bruijn indices are 0-based, as in PCUIC's [tRel] (genlambda's [Lrel]
       is 1-based, as [Constr.Rel]); the [Name.t] of [Lrel] is dropped.
-    - [Lint] carries the inductive type as a ghost annotation. It is not part
-      of the VM's immediate integer; it lets the evaluation of [Lcase] check
-      that the scrutinee belongs to the matched inductive type, which the
-      soundness proof needs because it does not assume typing. The L2
-      representation relation forgets it.
+    - [Lmakeblock] carries only the tag and the arguments: genlambda's
+      [Lmakeblock] also carries the inductive type, which only the native
+      compiler reads ([vmbytegen.ml] ignores it). Constructors are thus,
+      as in the VM, an immediate integer ([Lint]) or a block, identified by
+      their tag alone, and a match dispatches on the tag alone (the VM's
+      [SWITCH]). That the tag belongs to the matched inductive type is a
+      consequence of typing, an explicit hypothesis of [eval_sound]
+      (Denote.v), not a check of the model.
     - [Lcase] carries the [case_info] of PCUIC instead of genlambda's
       [case_annot] (case_info, reloc table, finiteness), and no code for the
       return type ([sw_type_code] in the VM). The return-type code is needed
@@ -48,9 +51,9 @@ Inductive lambda : Type :=
         outermost first *)
 | Lapp (f : lambda) (args : list lambda)
     (** n-ary application; [args] is never empty *)
-| Lint (ind : inductive) (tag : nat)
-    (** constant constructor of [ind] (ghost) with tag [tag] *)
-| Lmakeblock (ind : inductive) (tag : nat) (args : list lambda)
+| Lint (tag : nat)
+    (** constant constructor with tag [tag] (from 0) *)
+| Lmakeblock (tag : nat) (args : list lambda)
     (** non-constant constructor: block with tag [tag] (from 1) *)
 | Lcase (ci : case_info) (scrut : lambda) (brs : lam_branches_gen lambda)
     (** match on [scrut]; the branches of non-constant constructors bind the
@@ -94,15 +97,15 @@ Fixpoint Lrels (n : nat) : list lambda :=
 
 (** The body of the eta-expansion of a constructor with [arity] arguments
     ([Genlambda.expand_constructor]). *)
-Definition expand_body (ind : inductive) (tag arity : nat) : lambda :=
+Definition expand_body (tag arity : nat) : lambda :=
   match arity with
-  | 0 => Lint ind tag
-  | S _ => Lmakeblock ind tag (Lrels arity)
+  | 0 => Lint tag
+  | S _ => Lmakeblock tag (Lrels arity)
   end.
 
-(** [Genlambda.expand_constructor ind tag nparams arity]. *)
-Definition expand_constructor (ind : inductive) (tag nparams arity : nat) : lambda :=
-  mkLlam (repeat anonR (nparams + arity)) (expand_body ind tag arity).
+(** [Genlambda.expand_constructor ind tag nparams arity], without [ind]. *)
+Definition expand_constructor (tag nparams arity : nat) : lambda :=
+  mkLlam (repeat anonR (nparams + arity)) (expand_body tag arity).
 
 Lemma length_Lrels n : #|Lrels n| = n.
 Proof. by elim: n => //= n ->. Qed.

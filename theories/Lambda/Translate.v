@@ -68,14 +68,15 @@ Definition is_assumption_context (Γ : context) : bool :=
 Section Translation.
 Context (Σ : global_env).
 
-(** [Genlambda.makeblock]: [nparams] parameters are still expected, [args]
+(** [Genlambda.makeblock], without the inductive type and the [Lval]
+    optimisation: [nparams] parameters are still expected, [args]
     are the (translated) non-parameter arguments. *)
-Definition makeblock (ind : inductive) (tag nparams arity : nat)
+Definition makeblock (tag nparams arity : nat)
     (args : list lambda) : option lambda :=
   if (0 <? nparams) || (#|args| <? arity) then
-    Some (mkLapp (expand_constructor ind tag nparams arity) args)
+    Some (mkLapp (expand_constructor tag nparams arity) args)
   else if #|args| =? arity then
-    Some (match arity with 0 => Lint ind tag | S _ => Lmakeblock ind tag args end)
+    Some (match arity with 0 => Lint tag | S _ => Lmakeblock tag args end)
   else None.
 
 (** The [Construct] case of [Genlambda.lambda_of_app]: [largs] are the
@@ -89,10 +90,10 @@ Definition lambda_of_construct (ind : inductive) (c : nat)
     let tag := ctor_tag (cstr_arities oib) c in
     if npars <? #|largs| then
       match opt_list (skipn npars largs) with
-      | Some args => makeblock ind tag 0 (cstr_arity cdecl) args
+      | Some args => makeblock tag 0 (cstr_arity cdecl) args
       | None => None
       end
-    else makeblock ind tag (npars - #|largs|) (cstr_arity cdecl) []
+    else makeblock tag (npars - #|largs|) (cstr_arity cdecl) []
   | None => None
   end.
 
@@ -262,9 +263,9 @@ Lemma Forall2_opt_list_map {A B} (f : A -> option B) l l' :
   Forall2 (fun a b => f a = Some b) l l' -> opt_list (map f l) = Some l'.
 Proof. by elim=> //= a b l1 l2 -> _ ->. Qed.
 
-Lemma expand_constructor_eq ind tag k a :
+Lemma expand_constructor_eq tag k a :
   0 < k + a ->
-  expand_constructor ind tag k a = Llam (repeat anonR (k + a)) (expand_body ind tag a).
+  expand_constructor tag k a = Llam (repeat anonR (k + a)) (expand_body tag a).
 Proof.
   rw /expand_constructor; case: (k + a) => [|n] H; first lia.
   by rw /=; case: a.
@@ -298,23 +299,23 @@ Inductive lot_spec : term -> lambda -> Prop :=
     #|pars| <= ind_npars mib -> 0 < ind_npars mib - #|pars| + cstr_arity cdecl ->
     lot_spec (mkApps (tConstruct ind c u) pars)
       (Llam (repeat anonR (ind_npars mib - #|pars| + cstr_arity cdecl))
-         (expand_body ind tag (cstr_arity cdecl)))
+         (expand_body tag (cstr_arity cdecl)))
 | ls_ctor_partial ind c u pars args mib oib cdecl tag las :
     (** all parameters, some but not all arguments *)
     ctor_info ind c mib oib cdecl tag ->
     #|pars| = ind_npars mib -> 0 < #|args| < cstr_arity cdecl ->
     Forall2 (fun a l => lot a = Some l) args las ->
     lot_spec (mkApps (tConstruct ind c u) (pars ++ args))
-      (Lapp (Llam (repeat anonR (cstr_arity cdecl)) (expand_body ind tag (cstr_arity cdecl))) las)
+      (Lapp (Llam (repeat anonR (cstr_arity cdecl)) (expand_body tag (cstr_arity cdecl))) las)
 | ls_ctor_const ind c u pars mib oib cdecl tag :
     ctor_info ind c mib oib cdecl tag ->
     #|pars| = ind_npars mib -> cstr_arity cdecl = 0 ->
-    lot_spec (mkApps (tConstruct ind c u) pars) (Lint ind tag)
+    lot_spec (mkApps (tConstruct ind c u) pars) (Lint tag)
 | ls_ctor_block ind c u pars args mib oib cdecl tag las :
     ctor_info ind c mib oib cdecl tag ->
     #|pars| = ind_npars mib -> #|args| = cstr_arity cdecl -> 0 < #|args| ->
     Forall2 (fun a l => lot a = Some l) args las ->
-    lot_spec (mkApps (tConstruct ind c u) (pars ++ args)) (Lmakeblock ind tag las)
+    lot_spec (mkApps (tConstruct ind c u) (pars ++ args)) (Lmakeblock tag las)
 | ls_case ci p c brs lc mib oib cs bs :
     lot c = Some lc ->
     lookup_inductive Σ (ci_ind ci) = Some (mib, oib) ->
@@ -348,9 +349,9 @@ Proof.
       by rw length_firstn; lia.
     rw /makeblock /=; case: Nat.ltb_spec => Ha.
     + case=> <-.
-      have -> : mkLapp (expand_constructor ind (ctor_tag (cstr_arities oib) c) 0 (cstr_arity cdecl)) las
+      have -> : mkLapp (expand_constructor (ctor_tag (cstr_arities oib) c) 0 (cstr_arity cdecl)) las
               = Lapp (Llam (repeat anonR (cstr_arity cdecl))
-                        (expand_body ind (ctor_tag (cstr_arities oib) c) (cstr_arity cdecl))) las.
+                        (expand_body (ctor_tag (cstr_arities oib) c) (cstr_arity cdecl))) las.
         rw expand_constructor_eq /=; first lia.
         by case: las Hlen {Hl Ha Eo} => [|? ?] /=; first lia.
       apply: (ls_ctor_partial _ _ _ _ _ mib oib cdecl) => //; rw length_skipn; lia.
