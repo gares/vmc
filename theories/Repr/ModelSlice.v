@@ -47,3 +47,36 @@ Proof.
   - split_and! => // ?. lia.
   - split_and! => // _. split; [lia|]. by do 4 eexists.
 Qed.
+
+Lemma bool_decide_gt0 (n : Z) : bool_decide (n > 0) = bool_decide (0 < n).
+Proof. apply bool_decide_ext. lia. Qed.
+
+Section closure.
+  Context (prog : list Z).
+
+  Lemma handler_closure' pc stk a e x h nv ofs b :
+    0 ≤ pc → prog !! Z.to_nat pc = Some nv → prog !! Z.to_nat (pc + 1) = Some ofs → 0 ≤ nv →
+    (Z.to_nat nv ≤ length (if bool_decide (nv > 0)%Z then a :: stk else stk))%nat → h !! b = None →
+    handler prog CLOSURE (St pc stk a e x h)
+      (St (pc + 2) (drop (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk)) (WPtr b) e x
+          (<[b := Block Closure_tag (WCode (pc + 1 + ofs) :: WInt 2 ::
+                   take (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk))]> h)).
+  Proof.
+    move=> ? Hn Ho ? Hl ?. rw bool_decide_gt0 in Hl *.
+    apply: (h_closure prog pc stk a e x h nv ofs b) => //; apply operand_lookup => //; lia.
+  Qed.
+End closure.
+
+Lemma pre_CLOSURE prog pc0 stk a e x h σ' :
+  handler prog CLOSURE (St pc0 stk a e x h) σ' → c_ok prog CLOSURE (St pc0 stk a e x h) →
+  ∃ nv ofs, 0 ≤ pc0 ∧ prog !! Z.to_nat pc0 = Some nv ∧
+    prog !! Z.to_nat (pc0 + 1) = Some ofs ∧ 0 ≤ nv ∧ 2 + nv ≤ Max_young_wosize ∧
+    0 ≤ pc0 + 1 + ofs ≤ Z.of_nat (length prog) ∧
+    (Z.to_nat nv ≤ length (if bool_decide (nv > 0)%Z then a :: stk else stk))%nat.
+Proof.
+  move=> Hh Hc. rw /c_ok /= in Hc. vm_inv Hh.
+  match goal with H1 : operand prog _ = Some ?n, H2 : operand prog (_ + 1) = Some ?o |- _ =>
+    case: (Hc n o H1 H2) => ??; case: (operand_Some _ _ _ H1) => ??; case: (operand_Some _ _ _ H2) => ??;
+    exists n, o end.
+  rw bool_decide_gt0. split_and! => //; cbv zeta in *; lia.
+Qed.
