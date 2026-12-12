@@ -1212,6 +1212,12 @@ split.
   by rw (_ : nb_stack r + #|vs| + j - 1 - #|vs| = nb_stack r + j - 1); first lia.
 Qed.
 
+Lemma nth_error_firstn_lt {A} (l : list A) n i : i < n -> nth_error (firstn n l) i = nth_error l i.
+Proof.
+elim: l n i => [|x l IH] [|n] [|i] H //=; try lia.
+by apply: IH; lia.
+Qed.
+
 Lemma saved_ok cont tt R w sz szb branch annot Rb :
   mode cont tt (set_accu R w) sz szb branch annot Rb -> sz <= #|r_sp R| ->
   saved_stack (value_of_annot annot) (r_sp Rb) sz =
@@ -1611,7 +1617,66 @@ Lemma sim_case_accu ρ ci sc brs a args :
   P_eval ρ sc (L.Vaccu a args) ->
   P_eval ρ (Lcase ci sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ brs) []).
 Proof.
-Admitted.
+move=> IHsc r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
+  [Hlc [Hlb [H0 [Hcb Hbb]]]]]]]]]]]]]]]]]]] := case_spec _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
+move: Hwf => /andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] _] _].
+rw /last_non_constant_constructor_tag in Hnb.
+have Hrd : ret_drop code_sw = None.
+  by case: Hshape => [[? [_ [_ [_ [_ ->]]]]]|[? [? [? [_ [_ [_ [-> _]]]]]]]].
+have := IHsc r sz code_sw code st_a st' FV tt s R Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv.
+rw /Post Hrd => -[w [s1 [Hs1 [Hvw Hm1]]]].
+have [wa [ws [Har [Hf Ew]]]] : exists wa ws, arel a wa /\ Forall2 vrel args ws /\
+    w = accu_of wa ws by inversion Hvw; do 2 eexists; eauto.
+subst w.
+have [Rb [Hs2 [Hplsw Hmd]]] := reach_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hshape Hm1.
+have Hacc : r_accu Rb = accu_of wa ws by case: Hmd.
+have Henvb : r_env Rb = r_env R by case: Hmd => _ [-> _].
+have [Hd [_ [Htb _]]] := decode_switch c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
+  ltac:(rw Hlc; exact: Hnc) (switch_placed _ _ _ _ Hplsw).
+have Hjump : star (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos lacc)) Rb).
+  apply: star_one.
+  have -> : Rb = mkRegs (r_sp Rb) (Vclos Caccumulate closure_info (wa :: ws)) (r_env Rb)
+                        (r_extra Rb) by case: (Rb) Hacc => ? ? ? ? /= ->.
+  rw /at_pc /= (_ : lpos lacc = lpos lsw + 2 + (lpos lacc - (lpos lsw + 2)))%Z; first lia.
+  apply: SR_switch_clos Hd _ _; first by rw Hlb; lia.
+  by have := Htb _ _ H0; rw Nat.add_0_r.
+have Hplacc : placed (lpos lacc)
+    (emit_code (Klabel lacc :: Kmakeswitchblock typ lsw annot sz :: branch :: c3)).
+  exact: (placed_label _ _ _ [Kswitch lc lb] _ _ _ Hplsw).
+have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ 0 Rb Hplacc).
+have [q [Eq Hplq]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm2 erefl.
+have [id [Hgd [Hdm Hpl5]]] := decode_msb _ _ _ _ _ _ _ _ _ Hplq.
+have [Hsz [Hst Hfv]] := Henv.
+have Hsaved := saved_ok _ _ _ _ _ _ _ _ _ Hmd Hsz.
+set saved := map item_value (firstn sz (r_sp R)) in Hsaved.
+have [t [Htag [Ht6 Ht7]]] : exists t, tag_of wa = Some t /\ t <> atom_cofix_tag /\
+    t <> atom_cofixevaluated_tag.
+  by case: Har => *; eexists; split; first [reflexivity|
+    cbv [atom_cofix_tag atom_cofixevaluated_tag atom_id_tag atom_switch_tag]; split; lia].
+set wsw := switch_accu (accu_of wa ws) (lpos typ) (lpos lsw) (value_of_annot annot)
+             (Vblock default_tag saved) (r_env Rb).
+have Hmsb : star (at_pc (Cpos (lpos lacc)) Rb) (at_pc (Cpos (q + 5)) (set_accu Rb wsw)).
+  apply: star_one; rw Eq /at_pc /= Hacc.
+  by apply: SR_makeswitchblock Hdm _ Htag Ht6 Ht7 Hgd Hsaved.
+have Hvsw : vrel (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ brs) []) wsw.
+{ apply: vr_accu; last by constructor.
+  apply: (ar_switch _ _ _ _ _ _ _ _ _ _ r sz FV lc lb
+           (Klabel lacc :: Kmakeswitchblock typ lsw annot sz :: branch :: c3) Hvw) => //.
+  - by rw /saved length_map firstn_length_le.
+  - move=> i Hi; have [pos [v0 [w0 [Hp [Hv [Hw Hvw0]]]]]] := Hst i Hi.
+    have [Hp1 Hp2] := (proj2 (proj2 Hcenv)) _ _ Hp.
+    exists pos, v0, w0; do 2 (split => //); split => //.
+    rw /saved nth_error_map nth_error_firstn_lt; first lia.
+    by rw (nth_val_nth_error _ _ _ Hw).
+  - move=> q0 j Hq; have [_ [v0 [w0 [Hv [Hw Hvw0]]]]] := Hfv q0 j Hq.
+    by exists v0, w0; rw Henvb. }
+have HP := finish _ _ _ _ _ (matchk_at _ _ _ _ _ 0 (set_accu Rb wsw) Hpl5) Hvsw.
+rw -(mode_branch _ _ _ _ _ _ _ _ Hmd c3) in HP.
+apply: (Post_pre _ _ _ _ _ _ _ Hs1).
+apply: (branch_post _ _ _ _ _ _ _ _ _ _ _ [] c3 0 _ Hmd _ _ _ _ HP) => //.
+by apply: star_trans Hs2 (star_trans _ _ _ _ _ Hjump Hmsb).
+Qed.
 
 Lemma sim_args_nil ρ : P_args ρ [] [].
 Proof. by move=> *. Qed.
