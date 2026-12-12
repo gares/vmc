@@ -10,7 +10,12 @@
       [Closure_tag | WCode c | WInt info | env...] with [c] representing [cp];
       a [Vforeign k] is the word [fw k] of the foreign table [fw], kept by the
       OCaml side (the VM never inspects it, so its block, if any, is not
-      described).
+      described); a bytecode wrapper [Vcode cp] is, as built by
+      MAKESWITCHBLOCK ([Rocq_alloc_small(accu, 1, Abstract_tag);
+      Code_val(accu) = typlbl]), a pointer to a block
+      [Abstract_tag | WCode c] with [c] representing [cp]; a return address
+      [Vretaddr cp] copied from the stack into a block is the stack word
+      itself, [WRet c].
     - Code pointers ([repr_cp]): [Cpos p] is [p]; the static [accumulate]
       code, which L3 does not distinguish, is a fixed position [acc_pc] of
       the bytecode holding ACCUMULATE (hypothesis of Refine/Sim.v).
@@ -51,7 +56,11 @@ Section repr.
       h !! b = Some (Block Closure_tag (WCode c :: WInt info :: ws)) →
       repr_cp cp c → Forall2 (repr_val h) env ws →
       repr_val h (Vclos cp info env) (WPtr b)
-  | RForeign k : repr_val h (Vforeign k) (fw k).
+  | RForeign k : repr_val h (Vforeign k) (fw k)
+  | RCode cp b c :
+      h !! b = Some (Block abstract_tag [WCode c]) → repr_cp cp c →
+      repr_val h (Vcode cp) (WPtr b)
+  | RRetaddr cp c : repr_cp cp c → repr_val h (Vretaddr cp) (WRet c).
 
   (** Induction principle with the induction hypothesis on the fields. *)
   Section ind.
@@ -66,6 +75,9 @@ Section repr.
       repr_cp cp c → Forall2 (repr_val h) env ws → Forall2 P env ws →
       P (Vclos cp info env) (WPtr b).
     Hypothesis HForeign : ∀ k, P (Vforeign k) (fw k).
+    Hypothesis HCode : ∀ cp b c,
+      h !! b = Some (Block abstract_tag [WCode c]) → repr_cp cp c → P (Vcode cp) (WPtr b).
+    Hypothesis HRetaddr : ∀ cp c, repr_cp cp c → P (Vretaddr cp) (WRet c).
 
     Fixpoint repr_val_ind' v w (H : repr_val h v w) {struct H} : P v w :=
       let fix go vs ws (H : Forall2 (repr_val h) vs ws) : Forall2 P vs ws :=
@@ -81,6 +93,8 @@ Section repr.
       | RClos _ cp info env b c ws Hb Hc Hfs =>
           HClos cp info env b c ws Hb Hc Hfs (go _ _ Hfs)
       | RForeign _ k => HForeign k
+      | RCode _ cp b c Hb Hc => HCode cp b c Hb Hc
+      | RRetaddr _ cp c Hc => HRetaddr cp c Hc
       end.
   End ind.
 
@@ -92,6 +106,8 @@ Section repr.
     - by constructor.
     - move=> t fs b ws Hb _ IH. econstructor; [exact: lookup_weaken Hb Hsub|exact IH].
     - move=> cp info env b c ws Hb Hc _ IH. econstructor; [exact: lookup_weaken Hb Hsub|done|exact IH].
+    - by constructor.
+    - move=> cp b c Hb Hc. apply: RCode; [exact: lookup_weaken Hb Hsub|done].
     - by constructor.
   Qed.
 
