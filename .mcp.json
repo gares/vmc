@@ -3,8 +3,8 @@
     "rocq": {
       "command": "./scripts/rocq-mcp.sh",
       "env": {
-        "ROCQ_STEP_TIMEOUT": "60",
-        "ROCQ_QED_TIMEOUT": "60"
+        "ROCQ_STEP_TIMEOUT": "180",
+        "ROCQ_QED_TIMEOUT": "180"
       }
     }
   }

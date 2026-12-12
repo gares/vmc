@@ -118,7 +118,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] L3: GC glue lemma (`theories/Repr/GC.v`); L2 ↔ L3 representation relation and refinement of the slice handlers defined in L3 (`theories/Refine/`)
 - [x] L3 → L2 refinement for the handlers added to L3 later (RESTART, PUSHACC*, PUSH_RETADDR, compiler opcodes), adapting `Refine/Sim.v` to Model.v changes
 - [x] L4: `c/src/vm_slice.c` with `ORIG:` rewrites; ACC, ACC0–7, PUSH, MAKEBLOCK1–4 verified (E)
-- [ ] L4: verify the remaining slice handlers (MAKEBLOCK, APPLY, APPLY1–4, GRAB, RETURN, CLOSURE, SWITCH, ACCUMULATE, STOP); all verified except APPLY4, trusted until the stack-array rule brings it under the 60 s limit
+- [ ] L4: verify the remaining slice handlers (MAKEBLOCK, APPLY, APPLY1–4, GRAB, RETURN, CLOSURE, SWITCH, ACCUMULATE, STOP); all verified except APPLY4, trusted at the checkpoint because its proof step took 54–60 s against the then 1-minute limit (the limit is now 3 minutes, user decision)
 - [ ] L4: dispatch loop and its invariant
 - [ ] Slice theorem connecting L4 to L0
 
@@ -164,6 +164,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - **Deviation from decision (2) on code pointers.** Caesium encodes pointer bytes in the opposite byte order to integers, so a code pointer stored in a block field and read back as a word changes value. The verified copy therefore stores code pointers into value fields as integers (`Field(v, 0) = (value)p`, reads `(code_t) Field(v, 0)`), recorded as `caesium` rows in `c/DISCREPANCIES.md`; upstream does the same store through `Code_val` without the explicit cast. Relies on GCC/Clang round-tripping pointers through `intnat` unchanged (part of the trusted C-compiler assumptions).
 - **RefinedC proof times (thresholds 10 s per step, 30 s per file).** Over the thresholds at the checkpoint: ACCUMULATE (steps 29–45 s, file 162 s), GRAB (32 s, file 67 s), APPLY3 (40 s, file 59 s), APPTERM3 (25 s, file 42 s), MAKEBLOCK (file 42 s), RETURN (22 s, file 37 s), APPLY2 (23 s, file 36 s), CLOSURE (11 s, file 33 s), APPLY1 (15 s), SWITCH (14 s), APPTERM2 (12 s). Cause: Lithium handles every stack slot read or written with index rewriting; a dedicated stack-array subsumption rule (one pure side condition per stack update) is being written to bring them under the thresholds and to verify APPLY4.
 - **L3 → L2 refinement, extended (`theories/Refine/SimExt.v`).** `handler_x_refine` covers every extra L3 handler; `gc_step_refine` shows a collection preserves the relation (stuttering step); `vm_run_refine` refines whole L3 runs, collections included. `Print Assumptions vm_run_refine`: closed under the global context; no new hypotheses (where L3 accepts more than L2 the proof uses L2 safety). `repr_val` relates `Vcode` (Abstract_tag block holding the code pointer) and `Vretaddr` (the stack word itself), as MAKESWITCHBLOCK builds them. Open: L3 has no handler for MAKESWITCHBLOCK, BRANCH, ENSURESTACKCAPACITY, PUSHENVACCMANY yet; the `acc_pc` hypothesis remains until Model.v represents the static `accumulate` code.
+
+- **Hard time limit raised to 3 minutes (user decision).** Any command is stopped after 180 s (`theories/dune`, `.mcp.json`, `scripts/rocq-timing.sh`); the warning thresholds are unchanged (2 s for hand-written Rocq; 10 s per step and 30 s per file for RefinedC's generated proofs).
 
 ## Working conventions
 
