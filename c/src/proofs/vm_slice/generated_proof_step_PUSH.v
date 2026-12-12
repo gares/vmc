@@ -29,7 +29,7 @@ Section proof_step_PUSH.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
     all: try by apply: handler_push.
-    all: try by apply: stack_tys_push; lia.
+    all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
     all: print_sidecondition_goal "step_PUSH".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSH".
   Qed.

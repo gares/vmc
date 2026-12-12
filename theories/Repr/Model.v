@@ -390,4 +390,42 @@ Section lemmas.
     move=> Hop Hb. have := h_apply_k prog op (length ws) pc (ws ++ stk) (WPtr b) e x h c Hop.
     rw take_app_length drop_app_length. apply; [rw length_app; lia|by rw /closure_code /= Hb].
   Qed.
+
+  Lemma handler_return_extra pc stk b e x h n tg c fs :
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → (Z.to_nat n ≤ length stk)%nat → 0 < x →
+    h !! b = Some (Block tg (WCode c :: fs)) →
+    handler prog RETURN (St pc stk (WPtr b) e x h)
+      (St c (drop (Z.to_nat n) stk) (WPtr b) (WPtr b) (x - 1) h).
+  Proof.
+    move=> ? ? ? ? ? Hb. apply: h_return_extra => //; [by apply operand_lookup|by rw /closure_code /= Hb].
+  Qed.
+
+  Lemma handler_return pc stk a e x h n c e' x' rest :
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → x ≤ 0 →
+    drop (Z.to_nat n) stk = WRet c :: e' :: WInt x' :: rest →
+    handler prog RETURN (St pc stk a e x h) (St c rest a e' x' h).
+  Proof. move=> ? ? ? ? ?. apply: h_return => //. by apply operand_lookup. Qed.
+
+  (** The stack after [RETURN] (both cases), as the C spec states it. *)
+  Definition ret_stack (pc x : Z) (stk : list word) : list word :=
+    drop (Z.to_nat (prog !!! Z.to_nat pc) + (if bool_decide (0 < x)%Z then 0 else 3))%nat stk.
+
+  Lemma handler_return_extra' pc stk b e x h n tg c fs :
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → (Z.to_nat n ≤ length stk)%nat → 0 < x →
+    h !! b = Some (Block tg (WCode c :: fs)) →
+    handler prog RETURN (St pc stk (WPtr b) e x h)
+      (St c (ret_stack pc x stk) (WPtr b) (WPtr b) (x - 1) h).
+  Proof.
+    move=> ? Hn ? ? ? ?. rw /ret_stack bool_decide_true // list_lookup_total_alt Hn /= Nat.add_0_r.
+    exact: handler_return_extra.
+  Qed.
+
+  Lemma handler_return' pc stk a e x h n c e' x' rest :
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → x ≤ 0 →
+    drop (Z.to_nat n) stk = WRet c :: e' :: WInt x' :: rest →
+    handler prog RETURN (St pc stk a e x h) (St c (ret_stack pc x stk) a e' x' h).
+  Proof.
+    move=> ? Hn ? ? Hd. rw /ret_stack bool_decide_false; [lia|].
+    rw list_lookup_total_alt Hn /= -drop_drop Hd /=. exact: handler_return.
+  Qed.
 End lemmas.

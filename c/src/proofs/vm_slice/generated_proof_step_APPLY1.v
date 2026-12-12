@@ -30,7 +30,7 @@ Section proof_step_APPLY1.
     all: try by vm_solve.
     all: try by vm_arith.
     all: try by apply: (handler_apply_k _ _ [_]); [vm_in|..].
-    all: try by apply: (stack_tys_change _ [_] [_; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].
+    all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [_] [_; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].
     all: print_sidecondition_goal "step_APPLY1".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_APPLY1".
   Qed.

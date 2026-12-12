@@ -31,7 +31,7 @@ Section proof_step_MAKEBLOCK4.
     all: try by vm_solve.
     all: try by split.
     all: try by apply: (handler_makeblock_n _ _ [w1; w2; w3]); [vm_in|..].
-    all: try by apply: (stack_tys_pop _ [w1; w2; w3]); [simpl; lia|vm_pop_ix].
+    all: try by apply: subequiv_stack_le; apply: (stack_tys_pop _ [w1; w2; w3]); [simpl; lia|vm_pop_ix].
     all: print_sidecondition_goal "step_MAKEBLOCK4".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_MAKEBLOCK4".
   Qed.

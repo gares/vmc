@@ -26,6 +26,40 @@ Ltac vm_find_block_solve :=
 Global Hint Extern 10 (LiEntails _ _ (li_tactic (vm_find_block _ _) _)) =>
   eapply vm_find_block_tac; [vm_find_block_solve|shelve] : li_entails.
 
+(** The VM stack array after a handler: every slot not written ([ig]) keeps
+    its type or, if it was popped, becomes uninitialised. *)
+Definition stack_le `{!typeG Σ} (ig : list nat) (l1 l2 : list type) : Prop :=
+  length l1 = length l2 ∧
+  ∀ i, i ∉ ig → l1 !! i = l2 !! i ∨
+    ∃ t, l1 !! i = Some t ∧ l2 !! i = Some (uninit value_ly) ∧ ty_has_op_type t (UntypedOp value_ly) MCNone.
+
+Lemma big_sepL_impl2 {PROP : bi} {A B} (Φ : nat → A → PROP) (Ψ : nat → B → PROP) l1 l2 :
+  length l1 = length l2 →
+  ([∗ list] k↦x ∈ l1, Φ k x) -∗
+  □ (∀ k x y, ⌜l1 !! k = Some x⌝ → ⌜l2 !! k = Some y⌝ → Φ k x -∗ Ψ k y) -∗
+  [∗ list] k↦y ∈ l2, Ψ k y.
+Proof.
+  iIntros (Hlen) "H #Himp".
+  iInduction l1 as [|x l1] "IH" forall (l2 Φ Ψ Hlen); destruct l2 as [|y l2]; simplify_eq/=; [done|].
+  iDestruct "H" as "[Hx H]". iSplitL "Hx". { by iApply ("Himp" $! 0%nat with "[] [] Hx"). }
+  iApply ("IH" $! l2 (λ k, Φ (S k)) (λ k, Ψ (S k)) with "[] [] H"); [done|].
+  iIntros "!>" (k x' y' ? ?). by iApply ("Himp" $! (S k)).
+Qed.
+
+Lemma subequiv_stack_le `{!typeG Σ} ig l1 l2 : list_subequiv ig l1 l2 → stack_le ig l1 l2.
+Proof. move=> H. split; [by case: (H 0%nat)|]. move=> i Hi. left. by case: (H i) => _ ->. Qed.
+
+(** Lithium tactic: refine the hypotheses (see [vm_refine] below), then
+    continue. Used when a word is needed in a more precise shape than the
+    context gives it. *)
+Definition vm_refine {Σ} (T : unit → iProp Σ) : iProp Σ := T tt.
+Arguments vm_refine : simpl never.
+Global Typeclasses Opaque vm_refine.
+
+Lemma vm_refine_tac {Σ} Δ M (T : unit → iProp Σ) :
+  LiEntailsShelved Δ M (T tt) → LiEntails Δ M (li_tactic vm_refine T).
+Proof. done. Qed.
+
 Section rules.
   Context `{!typeG Σ}.
 
@@ -394,6 +428,87 @@ Section rules.
   Definition type_copy_aid_code_inst := [instance type_copy_aid_code].
   Global Existing Instance type_copy_aid_code_inst.
 
+  (** The VM stack array: popped slots become uninitialised. *)
+  Lemma subsume_sep_list_stack A M id ig L (l1 : list type) (L2 : A → vmlay) (ws : A → list word) T :
+    (∃ x, ⌜stack_le ig l1 (stack_tys (L2 x) (ws x))⌝ ∗ T x)
+    ⊢ subsume (sep_list id type ig l1 (λ i ty, (vl_stk L offset{value_ly}ₗ i) ◁ₗ ty)) M
+        (λ x, sep_list id type ig (stack_tys (L2 x) (ws x)) (λ i ty, (vl_stk L offset{value_ly}ₗ i) ◁ₗ ty)) T.
+  Proof.
+    iIntros "(%x & %Hle & HT)". rw /sep_list. iIntros "[%Hlen Hl] !>". iExists x. iFrame "HT".
+    move: Hle. move: (stack_tys (L2 x) (ws x)) => l2 [Hlen2 Hle]. iSplit; [iPureIntro; lia|].
+    iApply (big_sepL_impl2 with "Hl"); [lia|]. iIntros "!>" (k t1 t2 H1 H2) "Ht".
+    case_bool_decide as Hk; [done|].
+    case: (Hle k Hk) => [Heq|[t [Ht1 [Ht2 Hop]]]].
+    - rw H1 H2 in Heq. by simplify_eq.
+    - rw H1 in Ht1. rw H2 in Ht2. simplify_eq.
+      iDestruct (ty_aligned with "Ht") as %?; [done|].
+      iDestruct (ty_deref with "Ht") as (v) "[Hl Hv]"; [done|].
+      iDestruct (ty_size_eq with "Hv") as %?; [done|].
+      rw /ty_own/=. iExists v. iFrame. iPureIntro. split_and!; [done|done|by rw Forall_forall].
+  Qed.
+  Definition subsume_sep_list_stack_inst := [instance subsume_sep_list_stack].
+  Global Existing Instance subsume_sep_list_stack_inst | 999.
+
+  (** Casting a word to [value] does not change it. *)
+  Lemma type_cast_vmword_id v L w T :
+    (∀ v', T v' (w @ vmword L))
+    ⊢ typed_un_op v (v ◁ᵥ w @ vmword L) (CastOp (IntOp i64)) (IntOp i64) T.
+  Proof.
+    iIntros "HT Hv" (Φ) "HΦ". unfold vmword; simpl_type.
+    iDestruct (word_val_Z with "Hv") as %[z Hz].
+    have [v' Hv'] := val_of_Z_is_Some (val_to_byte_prov v) i64 z (val_to_Z_in_range _ _ _ Hz).
+    iApply wp_cast_int; [done|done|]. iNext. iApply ("HΦ" with "[Hv] HT").
+    move: (val_to_of_Z _ _ _ _ Hv') (val_of_Z_to_prov _ _ _ _ Hv') => Hz' Hp'.
+    unfold vmword; simpl_type. destruct w => /=.
+    - iDestruct "Hv" as %?. iPureIntro. congruence.
+    - iDestruct "Hv" as "[$ Hv]". unfold intptr; simpl_type.
+      iDestruct "Hv" as (aid ? ? ?) "?". iExists aid. iFrame. iPureIntro. split_and!; congruence.
+    - unfold intptr; simpl_type.
+      iDestruct "Hv" as (aid ? ? ?) "?". iExists aid. iFrame. iPureIntro. split_and!; congruence.
+    - iDestruct "Hv" as "[$ Hv]". unfold intptr; simpl_type.
+      iDestruct "Hv" as (aid ? ? ?) "?". iExists aid. iFrame. iPureIntro. split_and!; congruence.
+    - iDestruct "Hv" as "[$ %]". iPureIntro. congruence.
+  Qed.
+  Definition type_cast_vmword_id_inst := [instance type_cast_vmword_id].
+  Global Existing Instance type_cast_vmword_id_inst | 5.
+
+  Lemma type_un_op_vmword_refine v L w op ot T :
+    li_tactic vm_refine (λ _, typed_un_op v (v ◁ᵥ w @ vmword L) op ot T)
+    ⊢ typed_un_op v (v ◁ᵥ w @ vmword L) op ot T.
+  Proof. done. Qed.
+  Definition type_un_op_vmword_refine_inst := [instance type_un_op_vmword_refine].
+  Global Existing Instance type_un_op_vmword_refine_inst | 100.
+
+  (** ** Words of unknown shape: refine the context first *)
+
+
+  Lemma type_bin_op_vmword_refine v1 L w v2 P op ot1 ot2 T :
+    li_tactic vm_refine (λ _, typed_bin_op v1 (v1 ◁ᵥ w @ vmword L) v2 P op ot1 ot2 T)
+    ⊢ typed_bin_op v1 (v1 ◁ᵥ w @ vmword L) v2 P op ot1 ot2 T.
+  Proof. done. Qed.
+  Definition type_bin_op_vmword_refine_inst := [instance type_bin_op_vmword_refine].
+  Global Existing Instance type_bin_op_vmword_refine_inst | 100.
+
+  (** Tagged integers in arithmetic. *)
+  Lemma type_bin_op_vmword_int_l v1 L n v2 P op ot T :
+    typed_bin_op v1 (v1 ◁ᵥ (2 * n + 1) @ int i64) v2 P op (IntOp i64) ot T
+    ⊢ typed_bin_op v1 (v1 ◁ᵥ (WInt n) @ vmword L) v2 P op (IntOp i64) ot T.
+  Proof.
+    iIntros "HT". iApply (typed_bin_op_wand with "HT"); last by iIntros "$".
+    iIntros "Hv". by rw vmword_int_val.
+  Qed.
+  Definition type_bin_op_vmword_int_l_inst := [instance type_bin_op_vmword_int_l].
+  Global Existing Instance type_bin_op_vmword_int_l_inst | 10.
+
+  Lemma type_un_op_vmword_int v L n op T :
+    typed_un_op v (v ◁ᵥ (2 * n + 1) @ int i64) op (IntOp i64) T
+    ⊢ typed_un_op v (v ◁ᵥ (WInt n) @ vmword L) op (IntOp i64) T.
+  Proof.
+    iIntros "HT". iApply (typed_un_op_wand with "HT"). iIntros "Hv". by rw vmword_int_val.
+  Qed.
+  Definition type_un_op_vmword_int_inst := [instance type_un_op_vmword_int].
+  Global Existing Instance type_un_op_vmword_int_inst | 10.
+
   (** Block headers: found by location, matched by equality. *)
   Definition FindBlockHdr (l : loc) := {| fic_A := iProp Σ; fic_Prop P := P; |}.
   Global Instance related_to_block_hdr A l (n t : A → Z) :
@@ -570,7 +685,9 @@ Ltac vm_lookup_eq :=
       rw E in H1; rw H1 in H2; by injection H2
   end.
 
-Ltac vm_solve := first [vm_stack_solve | vm_lookup_eq].
+Ltac vm_stack_refl :=
+  match goal with |- stack_le _ ?l ?l => apply: subequiv_stack_le; by move=> ? end.
+Ltac vm_solve := first [vm_stack_solve | vm_lookup_eq | vm_stack_refl].
 
 (** Arithmetic side conditions about tagged integers and code addresses. *)
 Lemma Z_shiftl_1 (z : Z) : z ≪ 1 = 2 * z.
@@ -579,14 +696,37 @@ Lemma code_ly_size : ly_size code_ly = 4%nat.
 Proof. done. Qed.
 Lemma value_ly_size : ly_size value_ly = 8%nat.
 Proof. done. Qed.
-Create HintDb vm_arith discriminated.
-#[export] Hint Rewrite Z_shiftl_1 code_ly_size value_ly_size : vm_arith.
+(** [lia] after turning [Z.compare] equations into inequalities. *)
+Ltac vm_compares :=
+  repeat match goal with
+  | H : Z.compare ?a ?b = Datatypes.Lt |- _ => change (a < b)%Z in H
+  | H : Z.compare ?a ?b = Datatypes.Gt |- _ => change (a > b)%Z in H
+  | H : Z.compare ?a ?b ≠ Datatypes.Lt |- _ => change (a >= b)%Z in H
+  | H : Z.compare ?a ?b ≠ Datatypes.Gt |- _ => change (a <= b)%Z in H
+  end.
+Ltac vm_lia := vm_compares; lia.
+
+(** [Long_val] (with the [ub-free] rewrite, c/DISCREPANCIES.md) of a tagged integer. *)
+Lemma long_val_pos (n : Z) : 0 ≤ 2 * n + 1 → (2 * n + 1) ≫ 1 = n.
+Proof.
+  move=> ?. rw Z.shiftr_div_pow2; [lia|]. change (2 ^ 1) with 2.
+  have := Z_div_mod_eq_full (2 * n + 1) 2. have := Z.mod_pos_bound (2 * n + 1) 2. lia.
+Qed.
+Lemma long_val_neg (n : Z) : 2 * n + 1 < 0 → Z.lnot (Z.lnot (2 * n + 1) ≫ 1) = n.
+Proof.
+  move=> ?. rw !Z.lnot_eq_pred_opp Z.shiftr_div_pow2; [lia|]. change (2 ^ 1) with 2.
+  have := Z_div_mod_eq_full (- (2 * n + 1) - 1) 2. have := Z.mod_pos_bound (- (2 * n + 1) - 1) 2. lia.
+Qed.
+#[export] Hint Rewrite long_val_pos long_val_neg using vm_lia : lithium_rewrite.
+
+Create Rewrite HintDb vm_arith.
+#[export] Hint Rewrite Z_shiftl_1 code_ly_size value_ly_size Z.lnot_eq_pred_opp : vm_arith.
 Ltac vm_arith :=
-  autorewrite with vm_arith in *;
+  vm_compares; autorewrite with vm_arith in *;
   unfold stack_free, offset_loc, shift_loc, addr, tagged_max, tagged_min, Max_young_wosize in *;
   unfold elem_of, int_elem_of_it, min_int, max_int, int_half_modulus, int_modulus,
     bits_per_int, bytes_per_int, bits_per_byte in *;
-  simpl in *; lia.
+  simpl in *; vm_lia.
 
 (** Solves [l !! j = Some a] from a hypothesis [l !! i = Some a] with [i = j]
     up to arithmetic. *)
@@ -596,3 +736,74 @@ Ltac vm_lookup :=
       first [exact H | let E := fresh "E" in
                        assert (E : j = i) by (unfold stack_free in *; lia); rw E; exact H]
   end.
+
+(** [vm_refine]: specialise the hypotheses [P → Q] whose premise holds by
+    arithmetic, and compute the stack words read at an offset given by a
+    hypothesis [drop m stk = ws]; then split and substitute. Fails if nothing
+    changes. *)
+Ltac vm_refine_destruct :=
+  repeat match goal with
+  | H : ∃ _, _ |- _ => destruct H
+  | H : _ ∧ _ |- _ => destruct H
+  end; try subst.
+Ltac vm_refine_step :=
+  match goal with
+  | H : ?P → _ |- _ =>
+      lazymatch type of P with Prop => idtac end;
+      let HP := fresh "HP" in
+      assert P as HP by (unfold stack_free in *; lia);
+      specialize (H HP); clear HP
+  | H : ?l !! ?j = Some ?w, Hd : drop ?m ?l = _ |- _ =>
+      is_var w;
+      let E := fresh "E" in
+      first [ assert (E : j = (m + 0)%nat) by (unfold stack_free in *; lia)
+            | assert (E : j = (m + 1)%nat) by (unfold stack_free in *; lia)
+            | assert (E : j = (m + 2)%nat) by (unfold stack_free in *; lia)
+            | assert (E : j = (m + 3)%nat) by (unfold stack_free in *; lia) ];
+      rw E -lookup_drop Hd /= in H; clear E; injection H as <-
+  end.
+Ltac vm_refine := progress (repeat (vm_refine_step; vm_refine_destruct)).
+Global Hint Extern 10 (LiEntails _ _ (li_tactic vm_refine _)) =>
+  vm_refine; eapply vm_refine_tac; shelve : li_entails.
+
+(** Arithmetic side conditions, after refining the context and recording the
+    lengths given by [drop] equations. *)
+Ltac vm_drop_lengths :=
+  repeat match goal with
+  | H : drop ?m ?l = ?ws |- _ =>
+      let Hl := fresh "Hl" in
+      have Hl := f_equal length H; rw length_drop /= in Hl; clear H
+  end.
+
+(** Popping [k] words. *)
+Lemma stack_tys_drop_le `{!typeG Σ} L stk k ig :
+  (length stk ≤ vl_cap L)%nat → (k ≤ length stk)%nat →
+  stack_le ig (stack_tys L stk) (stack_tys L (drop k stk)).
+Proof.
+  move=> Hle Hk. rw /stack_le /stack_tys /stack_free !length_app !length_replicate !length_fmap length_drop.
+  split; [lia|]. move=> i _.
+  destruct (decide (i < vl_cap L - length stk)%nat).
+  - left. rw !lookup_app_l ?length_replicate; [|lia|lia]. rw !lookup_replicate_2 //; lia.
+  - destruct (decide (i < vl_cap L - (length stk - k))%nat).
+    + right. have [w Hw] : is_Some (stk !! (i - (vl_cap L - length stk))%nat)
+        by apply lookup_lt_is_Some_2; lia.
+      eexists _. split; [|split].
+      * rw lookup_app_r ?length_replicate; [|lia]. by rw list_lookup_fmap Hw.
+      * rw lookup_app_l ?length_replicate; [|lia]. rw lookup_replicate_2 //; lia.
+      * done.
+    + left. rw !lookup_app_r ?length_replicate; [|lia|lia].
+      rw !list_lookup_fmap lookup_drop. f_equal. f_equal. lia.
+Qed.
+
+(** Refine the context as much as possible (no failure). *)
+Ltac vm_refine_all := try vm_refine.
+
+(** Normalise a side condition: refine the context, record [drop] lengths,
+    replace total lookups by the values of the context, split on
+    [bool_decide]. *)
+Ltac vm_lookups :=
+  repeat match goal with H : ?l !! ?i = Some _ |- context [?l !!! ?i] => rw list_lookup_total_alt H /= end.
+Ltac vm_norm :=
+  vm_refine_all; vm_drop_lengths; vm_lookups; repeat case_bool_decide.
+Ltac vm_side := vm_norm; vm_arith.
+Ltac vm_ret_stack := vm_norm; apply: stack_tys_drop_le; vm_arith.

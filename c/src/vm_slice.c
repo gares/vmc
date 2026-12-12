@@ -245,7 +245,7 @@ void step_ACC(struct vm_state *s) {
               "[vm_mem L (St pc0 (a :: stk) a e x h)]",
               "{handler (vl_prog L) PUSH (St pc0 stk a e x h) (St pc0 (a :: stk) a e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_push.",
-              "all: try by apply: stack_tys_push; lia.")]]
+              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.")]]
 void step_PUSH(struct vm_state *s) {
         print_instr("PUSH");
         /* ORIG: *--sp = accu; */
@@ -292,7 +292,7 @@ void step_MAKEBLOCK1(struct vm_state *s) {
               "{handler (vl_prog L) MAKEBLOCK2 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 1 stk) (WPtr b) e x (<[b := Block tag (a :: take 1 stk)]> h2))}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by split.",
               "all: try by apply: (handler_makeblock_n _ _ [_]); [vm_in|..].",
-              "all: try by apply: (stack_tys_pop _ [_]); [simpl; lia|vm_pop_ix].")]]
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_pop _ [_]); [simpl; lia|vm_pop_ix].")]]
 void step_MAKEBLOCK2(struct vm_state *s) {
         /* ORIG: tag_t tag = *pc++; */
         tag_t tag = *pc;
@@ -321,7 +321,7 @@ void step_MAKEBLOCK2(struct vm_state *s) {
               "{handler (vl_prog L) MAKEBLOCK3 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 2 stk) (WPtr b) e x (<[b := Block tag (a :: take 2 stk)]> h2))}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by split.",
               "all: try by apply: (handler_makeblock_n _ _ [w1; w2]); [vm_in|..].",
-              "all: try by apply: (stack_tys_pop _ [w1; w2]); [simpl; lia|vm_pop_ix].")]]
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_pop _ [w1; w2]); [simpl; lia|vm_pop_ix].")]]
 void step_MAKEBLOCK3(struct vm_state *s) {
         /* ORIG: tag_t tag = *pc++; */
         tag_t tag = *pc;
@@ -351,7 +351,7 @@ void step_MAKEBLOCK3(struct vm_state *s) {
               "{handler (vl_prog L) MAKEBLOCK4 (St pc0 stk a e x h2) (St (pc0 + 1) (drop 3 stk) (WPtr b) e x (<[b := Block tag (a :: take 3 stk)]> h2))}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by split.",
               "all: try by apply: (handler_makeblock_n _ _ [w1; w2; w3]); [vm_in|..].",
-              "all: try by apply: (stack_tys_pop _ [w1; w2; w3]); [simpl; lia|vm_pop_ix].")]]
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_pop _ [w1; w2; w3]); [simpl; lia|vm_pop_ix].")]]
 void step_MAKEBLOCK4(struct vm_state *s) {
         /* ORIG: tag_t tag = *pc++; */
         tag_t tag = *pc;
@@ -443,7 +443,7 @@ void step_APPLY(struct vm_state *s) {
               "{handler (vl_prog L) APPLY1 (St pc0 stk a e x h) (St pc2 (take 1 stk ++ [WRet pc0; e; WInt x] ++ drop 1 stk) a a 0 h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
               "all: try by apply: (handler_apply_k _ _ [_]); [vm_in|..].",
-              "all: try by apply: (stack_tys_change _ [_] [_; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [_] [_; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_APPLY1(struct vm_state *s) {
         value arg1;
       apply1:
@@ -476,7 +476,7 @@ void step_APPLY1(struct vm_state *s) {
               "{handler (vl_prog L) APPLY2 (St pc0 stk a e x h) (St pc2 (take 2 stk ++ [WRet pc0; e; WInt x] ++ drop 2 stk) a a 1 h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
               "all: try by apply: (handler_apply_k _ _ [_; _]); [vm_in|..].",
-              "all: try by apply: (stack_tys_change _ [_; _] [_; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [_; _] [_; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_APPLY2(struct vm_state *s) {
         value arg1;
         value arg2;
@@ -512,7 +512,7 @@ void step_APPLY2(struct vm_state *s) {
               "{handler (vl_prog L) APPLY3 (St pc0 stk a e x h) (St pc2 (take 3 stk ++ [WRet pc0; e; WInt x] ++ drop 3 stk) a a 2 h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
               "all: try by apply: (handler_apply_k _ _ [_; _; _]); [vm_in|..].",
-              "all: try by apply: (stack_tys_change _ [_; _; _] [_; _; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [_; _; _] [_; _; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_APPLY3(struct vm_state *s) {
         value arg1;
         value arg2;
@@ -551,7 +551,7 @@ void step_APPLY3(struct vm_state *s) {
               "{handler (vl_prog L) APPLY4 (St pc0 stk a e x h) (St pc2 (take 4 stk ++ [WRet pc0; e; WInt x] ++ drop 4 stk) a a 3 h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_arith.",
               "all: try by apply: (handler_apply_k _ _ [_; _; _; _]); [vm_in|..].",
-              "all: try by apply: (stack_tys_change _ [_; _; _; _] [_; _; _; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [_; _; _; _] [_; _; _; _; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_APPLY4(struct vm_state *s) {
         value arg1 = sp[0];
         value arg2 = sp[1];
@@ -578,13 +578,20 @@ void step_APPLY4(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) RETURN (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::trust_me]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat ∧\
+                  (0 < x → ∃ b tg c fs, a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs))) ∧\
+                  (x ≤ 0 → ∃ c e' x' rest, drop (Z.to_nat n) stk = WRet c :: e' :: WInt x' :: rest)}")]]
+[[rc::exists("n : Z", "pc2 : Z", "e2 : word", "x2 : Z")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some n}",
+              "own p : {(L, pc2, drop (Z.to_nat n + if bool_decide (x > 0)%Z then 0%nat else 3%nat) stk, a, e2, x2)} @ vm_state",
+              "[vm_mem L (St pc2 (drop (Z.to_nat n + if bool_decide (x > 0)%Z then 0%nat else 3%nat) stk) a e2 x2 h)]",
+              "{handler (vl_prog L) RETURN (St pc0 stk a e x h) (St pc2 (drop (Z.to_nat n + if bool_decide (x > 0)%Z then 0%nat else 3%nat) stk) a e2 x2 h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_refine_all; apply: handler_return_extra; first [eassumption | lia].",
+              "all: try by vm_refine_all; rw -drop_drop; match goal with H : drop _ _ = _ |- _ => rw H end;\
+                 apply: handler_return; first [eassumption | lia].",
+              "all: try by vm_ret_stack.")]]
 void step_RETURN(struct vm_state *s) {
         print_instr("RETURN");
         print_int(*pc);
@@ -599,7 +606,8 @@ void step_RETURN(struct vm_state *s) {
           print_instr("extra args > 0");
           print_lint(rocq_extra_args);
           rocq_extra_args--;
-          pc = Code_val(accu);
+          /* ORIG: pc = Code_val(accu); */
+          pc = (code_t) Field(accu, 0);
           rocq_env = accu;
         } else {
           print_instr("extra args = 0");
