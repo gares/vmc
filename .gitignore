@@ -3,11 +3,13 @@
 .claude/settings.local.json
 
 # VMC environment, recreated by scripts/setup.sh
-/_opam/
-/rocq/
-/refinedc/
-/metarocq/
-/papers/
+/_opam
+/rocq
+/refinedc
+/metarocq
+/papers
 /setup*.log
 /_build/
 /.claude/worktrees/
+.lia.cache
+.nia.cache

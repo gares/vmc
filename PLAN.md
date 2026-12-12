@@ -108,7 +108,9 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 **M1, vertical slice** (`ACC`, `PUSH`, `APPLY`, `GRAB`, `RETURN`, `CLOSURE`, `MAKEBLOCK`, `SWITCH`, `ACCUMULATE`, `STOP` through every layer; removes the main risks early)
 - [x] L0: `convSpecη` and the primitive-free fragment predicate (A)
 - [ ] L1: lambda IR, accumulator semantics, denotation `v ≈ t`, evaluation-soundness lemma (B)
-- [ ] L2: abstract machine, compiler port, simulation proof (C)
+- [x] L2: abstract values and machine for the slice opcodes, step function ⇔ step relation, executable tests (C)
+- [ ] L2: extend the slice with the opcodes compiled terms need (`ENVACC*`, `POP`, `PUSHFIELDS`, `CONST*`, `OFFSETCLOSURE` as required by the compiler port)
+- [ ] L2: compiler port and simulation proof (C)
 - [ ] L3: value layout, non-moving allocation model, rooting-discipline type, GC glue lemma (D)
 - [ ] L4: rewritten C handlers with `ORIG:` comments, RefinedC proofs, dispatch-loop invariant (E)
 - [ ] Slice theorem connecting L4 to L0
@@ -132,6 +134,12 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] M6, `vm_compute` (last): readback (`vnorm.ml`) and the theorem that `vm_compute` returns a term convertible to its input
 
 **Out of scope for now:** primitive arrays and strings (`CHECKCAMLCALL*`); universe instances (`SUBSTINSTANCE`); SProp proof irrelevance; native compute; 32-bit uint63 emulation; completeness.
+
+## Findings and open items
+
+- **Possible upstream issue, `PUSHACCMANY`** (`rocq_interp.c:421-431`): after `sp -= size` it reads `sp[first+i]`, which for `first < size` are reserved but not yet written slots; the peephole in `vmemitcodes.ml:562-575` can emit `PUSHACCMANY 0 n` for a chain of `Kpush; Kacc 0`. Modelled as undefined in `theories/Machine/Machine.v`; to investigate whether genlambda can produce it.
+- **`SWITCH`** (`rocq_interp.c:1047-1063`) has no bounds checks and sends every `Closure_tag` block to block entry 0; the compiler must guarantee in-range tags.
+- **Atom payloads** are `Vforeign k` in L2; the L1–L2 connection must interpret them (open item for the slice theorem).
 
 ## Working conventions
 

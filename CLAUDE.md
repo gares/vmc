@@ -48,8 +48,10 @@ where Cerberus/Caesium rejects a construct or treats it as undefined behaviour
 - No `Admitted` in finished work; `Print Assumptions` on the main theorems
   must show only the trusted base listed in PLAN.md.
 - **Prefer SSReflect-style proofs** (`From Stdlib Require Import ssreflect
-  ssrfun ssrbool.`; `move=>`, `case:`, `elim:`, `rewrite`, `have`, `//`, `/=`),
+  ssrfun ssrbool.`; `move=>`, `case:`, `elim:`, `rw`, `have`, `//`, `/=`),
   in new files and new proofs. MetaRocq's own lemmas are used as they are.
+  Since Rocq 9.3 ssreflect's rewrite tactic is named `rw` (`rewrite` is a
+  compatibility alias): use `rw`.
 - **Proof-step time limits.** A proof step or command that takes more than
   **2 seconds** must be reported as a warning (to the user, and in the commit
   that introduces it) and is a candidate for rework. Any command is **stopped
