@@ -570,4 +570,217 @@ move: Hk; rw /pos_rel; case: (Nat.leb_spec i (nb_stack r)) => Hle.
     by rw Nat.sub_diag.
 Qed.
 
+(** ** Compiler state *)
+
+Lemma prefix_le st1 st2 FV :
+  st_le st1 st2 -> prefix (rev (fv_rev (cs_fv st2))) FV -> prefix (rev (fv_rev (cs_fv st1))) FV.
+Proof.
+Admitted.
+
+Lemma funs_le st1 st2 :
+  st_le st1 st2 -> (forall seg, In seg (cs_funs st2) -> Placed seg) ->
+  (forall seg, In seg (cs_funs st1) -> Placed seg).
+Proof.
+Admitted.
+
+(** ** Closures *)
+
+Definition fv_val (ρ : L.env) (d : fv_elem) (w : value) : Prop :=
+  let 'FVrel j := d in exists v, nth_error ρ (j - 1) = Some v /\ vrel v w.
+
+Lemma compile_fv_run r l sz K st code st1 FV tt ρ s R :
+  compile_fv r l sz K st = (code, st1) -> l <> [] ->
+  Forall (fun d => let 'FVrel j := d in 1 <= j) l -> fv_ok st ->
+  prefix (rev (fv_rev (cs_fv st1))) FV -> cenv_ok r sz tt -> env_rel ρ r sz FV R ->
+  matchk code tt s R ->
+  exists ws wl s', star s s' /\ Forall2 (fv_val ρ) l (ws ++ [wl]) /\
+    matchk K (tt + #|ws|) s' (mkRegs (map SVal (List.rev ws) ++ r_sp R) wl (r_env R) (r_extra R)).
+Proof.
+Admitted.
+
+(** ** Function entry *)
+
+Lemma fun_enter N b lbl FVT fvs args stk a :
+  fun_code N b lbl FVT -> N <= #|args| ->
+  exists st body st' s',
+    cs_fv st = empty_fv /\ compile_lam ge (comp_env_fun N) b N [Kreturn N] st = (body, st') /\
+    FVT = rev (fv_rev (cs_fv st')) /\ (forall seg, In seg (cs_funs st') -> Placed seg) /\
+    star (mkState (Cpos (lpos lbl)) (map SVal args ++ stk) a
+            (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|args| - 1)) s' /\
+    matchk body 0 s' (mkRegs (map SVal args ++ stk) a (Vclos (Cpos (lpos lbl)) closure_info fvs)
+                        (#|args| - N)).
+Proof.
+Admitted.
+
+Lemma call_body N b lbl FVT fvs ρ0 vsall wsall extras ra e x rest a v :
+  P_eval (List.rev vsall ++ ρ0) b v ->
+  fun_code N b lbl FVT -> wf_lam (N + #|ρ0|) b ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ0 (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  Forall2 vrel vsall wsall -> #|wsall| = N -> (extras <> [] -> is_fun v) ->
+  exists w s', star (mkState (Cpos (lpos lbl)) (map SVal (wsall ++ extras) ++ frame ra e x ++ rest)
+                       a (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|wsall ++ extras| - 1)) s' /\
+    vrel v w /\ done_ret w extras ra e x rest s'.
+Proof.
+Admitted.
+
+(** ** Matches *)
+
+(** How the branches of a match end: [Return k] (tail position) or
+    [Branch l] (the frame pushed by PUSH_RETADDR returns to [l]). *)
+Definition mode (cont : bytecodes) (tt : nat) (R : regs) (sz szb : nat) (branch : instruction)
+    (annot : annot_switch) (Rb : regs) : Prop :=
+  r_accu Rb = r_accu R /\ r_env Rb = r_env R /\
+  ((exists k, ret_drop cont = Some k /\ branch = Kreturn k /\ szb = sz /\ tailcall annot = true /\
+              r_sp Rb = r_sp R /\ r_extra Rb = r_extra R) \/
+   (exists l, branch = Kjump /\ szb = sz + 3 /\ tailcall annot = false /\
+      r_sp Rb = frame (Cpos (lpos l)) (r_env R) (r_extra R) ++ r_sp R /\ r_extra Rb = 0 /\
+      forall R2, matchk cont tt (at_pc (Cpos (lpos l)) R2) R2)).
+
+Lemma case_spec n r ci a brs sz cont st code st' :
+  wf_lam n (Lcase ci a brs) -> compile_lam ge r (Lcase ci a brs) sz cont st = (code, st') ->
+  fv_ok st ->
+  exists code_sw st_a lsw lc lb lacc typ annot c3 branch szb,
+    compile_lam ge r a sz code_sw st_a = (code, st') /\ fv_ok st_a /\ st_le st st_a /\
+    ((exists k, ret_drop cont = Some k /\ branch = Kreturn k /\ szb = sz /\ tailcall annot = true /\
+        code_sw = Klabel lsw :: Kswitch lc lb :: Klabel lacc ::
+                  Kmakeswitchblock typ lsw annot sz :: branch :: c3) \/
+     (exists l A c', branch = Kjump /\ szb = sz + 3 /\ tailcall annot = false /\
+        code_sw = Kpush_retaddr l :: Klabel lsw :: Kswitch lc lb :: Klabel lacc ::
+                  Kmakeswitchblock typ lsw annot sz :: branch :: c3 /\
+        c3 = A ++ Klabel l :: c' /\ (Klabel l :: c' = cont \/ c' = cont))) /\
+    #|lc| = #|constant_branches brs| /\ #|lb| = S #|nonconstant_branches brs| /\
+    nth_error lb 0 = Some lacc /\
+    (forall t b, nth_error (constant_branches brs) t = Some b ->
+       exists l A ct st1 aux st2 X,
+         nth_error lc t = Some l /\ fv_ok st1 /\ st_le st st1 /\ st_le st2 st_a /\
+         compile_lam ge r b szb (branch :: ct) st1 = (aux, st2) /\
+         c3 = A ++ Klabel l :: X /\ (X = aux \/ Klabel l :: X = aux)) /\
+    (forall t ids b, nth_error (nonconstant_branches brs) t = Some (ids, b) ->
+       exists l A ct st1 aux st2,
+         nth_error lb (S t) = Some l /\ fv_ok st1 /\ st_le st st1 /\ st_le st2 st_a /\
+         compile_lam ge (push_param #|ids| szb r) b (szb + #|ids|)
+           (add_pop #|ids| (branch :: ct)) st1 = (aux, st2) /\
+         c3 = A ++ Klabel l :: Kpushfields #|ids| :: aux).
+Proof.
+Admitted.
+
+Lemma reach_switch cont tt R sz szb lsw lc lb lacc typ annot c3 branch code_sw s1 w :
+  ((exists k, ret_drop cont = Some k /\ branch = Kreturn k /\ szb = sz /\ tailcall annot = true /\
+      code_sw = Klabel lsw :: Kswitch lc lb :: Klabel lacc ::
+                Kmakeswitchblock typ lsw annot sz :: branch :: c3) \/
+   (exists l A c', branch = Kjump /\ szb = sz + 3 /\ tailcall annot = false /\
+      code_sw = Kpush_retaddr l :: Klabel lsw :: Kswitch lc lb :: Klabel lacc ::
+                Kmakeswitchblock typ lsw annot sz :: branch :: c3 /\
+      c3 = A ++ Klabel l :: c' /\ (Klabel l :: c' = cont \/ c' = cont))) ->
+  matchk code_sw tt s1 (set_accu R w) ->
+  exists Rb, star s1 (at_pc (Cpos (lpos lsw)) Rb) /\
+    placed (lpos lsw) (emit_code (Kswitch lc lb :: Klabel lacc ::
+                                  Kmakeswitchblock typ lsw annot sz :: branch :: c3)) /\
+    mode cont tt (set_accu R w) sz szb branch annot Rb.
+Proof.
+Admitted.
+
+Lemma branch_post cont tt R sz szb branch annot Rb s1 sb v L ct t' Rb' :
+  mode cont tt R sz szb branch annot Rb -> star s1 sb ->
+  r_sp Rb' = L ++ r_sp Rb -> r_env Rb' = r_env Rb -> r_extra Rb' = r_extra Rb ->
+  Post (add_pop #|L| (branch :: ct)) t' v sb Rb' -> Post cont tt v s1 R.
+Proof.
+Admitted.
+
+(** ** The simulation, case by case *)
+
+Lemma sim_rel ρ n v : nth_error ρ n = Some v -> P_eval ρ (Lrel n) v.
+Proof.
+Admitted.
+
+Lemma sim_lam ρ ids b : P_eval ρ (Llam ids b) (L.Vclos ρ #|ids| b).
+Proof.
+Admitted.
+
+Lemma sim_app ρ f args vf vs v :
+  P_args ρ args vs -> P_eval ρ f vf -> apply_ok vf vs v -> P_apply vf vs v ->
+  P_eval ρ (Lapp f args) v.
+Proof.
+Admitted.
+
+Lemma sim_int ρ tag : P_eval ρ (Lint tag) (L.Vint tag).
+Proof.
+Admitted.
+
+Lemma sim_makeblock ρ tag args vs :
+  eval_args_ok ρ args vs -> P_args ρ args vs -> P_eval ρ (Lmakeblock tag args) (L.Vblock tag vs).
+Proof.
+Admitted.
+
+Lemma sim_case_int ρ ci sc brs tag b v :
+  P_eval ρ sc (L.Vint tag) -> nth_error (constant_branches brs) tag = Some b ->
+  P_eval ρ b v -> P_eval ρ (Lcase ci sc brs) v.
+Proof.
+Admitted.
+
+Lemma sim_case_block ρ ci sc brs tag vs ids b v :
+  P_eval ρ sc (L.Vblock tag vs) -> nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
+  #|ids| = #|vs| -> P_eval (List.rev vs ++ ρ) b v -> P_eval ρ (Lcase ci sc brs) v.
+Proof.
+Admitted.
+
+Lemma sim_case_accu ρ ci sc brs a args :
+  P_eval ρ sc (L.Vaccu a args) ->
+  P_eval ρ (Lcase ci sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ brs) []).
+Proof.
+Admitted.
+
+Lemma sim_args_nil ρ : P_args ρ [] [].
+Proof. by move=> *. Qed.
+
+Lemma sim_args_cons ρ l ls v vs :
+  P_eval ρ l v -> eval_args_ok ρ ls vs -> P_args ρ ls vs -> P_args ρ (l :: ls) (v :: vs).
+Proof.
+Admitted.
+
+Lemma sim_apply_exact ρ n b vs v :
+  vs <> [] -> #|vs| = n -> P_eval (List.rev vs ++ ρ) b v -> P_apply (L.Vclos ρ n b) vs v.
+Proof.
+Admitted.
+
+Lemma sim_apply_partial ρ n b vs :
+  vs <> [] -> #|vs| < n -> P_apply (L.Vclos ρ n b) vs (L.Vclos (List.rev vs ++ ρ) (n - #|vs|) b).
+Proof.
+Admitted.
+
+Lemma sim_apply_over ρ n b vs1 vs2 v1 v :
+  vs1 <> [] -> #|vs1| = n -> vs2 <> [] -> P_eval (List.rev vs1 ++ ρ) b v1 ->
+  apply_ok v1 vs2 v -> P_apply v1 vs2 v -> P_apply (L.Vclos ρ n b) (vs1 ++ vs2) v.
+Proof.
+Admitted.
+
+Lemma sim_apply_accu a args vs :
+  vs <> [] -> P_apply (L.Vaccu a args) vs (L.Vaccu a (args ++ vs)).
+Proof.
+Admitted.
+
+(** ** The simulation *)
+
+Theorem sim :
+  (forall ρ t v, eval_ok ρ t v -> P_eval ρ t v) /\
+  (forall ρ ts vs, eval_args_ok ρ ts vs -> P_args ρ ts vs) /\
+  (forall f vs v, apply_ok f vs v -> P_apply f vs v).
+Proof.
+have H := eval_ok_mut (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+  (fun f vs v _ => P_apply f vs v).
+have H1 := eval_args_ok_mut (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+  (fun f vs v _ => P_apply f vs v).
+have H2 := apply_ok_mut (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+  (fun f vs v _ => P_apply f vs v).
+split; [|split]; [apply: H|apply: H1|apply: H2].
+all: intros; first
+  [ by eapply sim_rel; eauto | by eapply sim_lam; eauto | by eapply sim_app; eauto
+  | by eapply sim_int; eauto | by eapply sim_makeblock; eauto | by eapply sim_case_int; eauto
+  | by eapply sim_case_block; eauto | by eapply sim_case_accu; eauto
+  | by eapply sim_args_nil; eauto | by eapply sim_args_cons; eauto
+  | by eapply sim_apply_exact; eauto | by eapply sim_apply_partial; eauto
+  | by eapply sim_apply_over; eauto | by eapply sim_apply_accu; eauto ].
+Qed.
+
 End Rel.
