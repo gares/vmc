@@ -273,11 +273,14 @@ void step_MAKEBLOCK4(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(2 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(L2, pc2, stk2, a2, e, x)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e x h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) MAKEBLOCK (St pc0 stk a e x h) (St pc2 stk2 a2 e x h2)}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{(∃ σ', handler (vl_prog L) MAKEBLOCK (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) MAKEBLOCK (St pc0 stk a e x h)}", "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
+              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
+              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
+              "{handler (vl_prog L) MAKEBLOCK (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::trust_me]]
 void step_MAKEBLOCK(struct vm_state *s) {
         /* ORIG: mlsize_t wosize = *pc++; */
@@ -519,12 +522,14 @@ void step_RETURN(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{(∃ σ', handler (vl_prog L) GRAB (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) GRAB (St pc0 stk a e x h)}", "{(2 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
+             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) GRAB (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
+              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
+              "{handler (vl_prog L) GRAB (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::trust_me]]
 void step_GRAB(struct vm_state *s) {
         /* ORIG: int required = *pc++; */
@@ -554,12 +559,14 @@ void step_GRAB(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(3 ≤ stack_free L stk)%nat}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{(∃ σ', handler (vl_prog L) CLOSURE (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) CLOSURE (St pc0 stk a e x h)}", "{(3 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
+             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) CLOSURE (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
+              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
+              "{handler (vl_prog L) CLOSURE (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::trust_me]]
 void step_CLOSURE(struct vm_state *s) {
         /* ORIG: int nvars = *pc++; */
@@ -585,12 +592,14 @@ void step_CLOSURE(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{(∃ σ', handler (vl_prog L) SWITCH (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) SWITCH (St pc0 stk a e x h)}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
+             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) SWITCH (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
+              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
+              "{handler (vl_prog L) SWITCH (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::trust_me]]
 void step_SWITCH(struct vm_state *s) {
         /* ORIG: uint32_t sizes = *pc++; */
@@ -617,12 +626,14 @@ void step_SWITCH(struct vm_state *s) {
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{(∃ σ', handler (vl_prog L) ACCUMULATE (St pc0 stk a e x h) σ') ∧ c_ok (vl_prog L) ACCUMULATE (St pc0 stk a e x h)}", "{(2 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
-             "h2 : {gmap blk block}")]]
+             "h1 : {gmap blk block}", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
-              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}",
-              "{handler (vl_prog L) ACCUMULATE (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]", "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
+              "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
+              "{handler (vl_prog L) ACCUMULATE (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::trust_me]]
 void step_ACCUMULATE(struct vm_state *s) {
         mlsize_t i, size, sz;
