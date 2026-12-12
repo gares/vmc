@@ -849,7 +849,30 @@ Lemma clos_entry ρ n b wf vs ws extras stk a s :
     Forall2 vrel vs0 ws0 /\ ρ = List.rev vs0 ++ ρ0 /\ N = n + #|vs0| /\ 0 < n /\
     s = at_fun lbl fvs ((ws0 ++ ws) ++ extras) stk a.
 Proof.
-Admitted.
+move=> Hvf Hf Hwne Hnorm.
+have Hlw : 1 <= #|ws| by case: (ws) Hwne => //= *; lia.
+move: Hvf Hnorm; move E: (L.Vclos ρ n b) => v0 Hvf.
+case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs Hfc Hwf HFV|
+               ρ0 n' b' vs0 lbl FVT fvs ws0 Hfc Hwf Hn0 Hvs0 HFV Hf0|a' args wa ws' _ _] //.
+- move=> [-> -> ->] Hnorm.
+  have Hn : 0 < n' by case: Hfc => [? [? [? [? [_ [_ [_ [_ [_ ?]]]]]]]]].
+  have [d [p [Hd [N1 N2]]]] := fun_entry_decode _ _ _ _ _ Hfc Hwf.
+  have Hs : s = entry a (Vclos (Cpos (lpos lbl)) closure_info fvs) (ws ++ extras) stk.
+    move: Hnorm; rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl)) // Hd.
+    by case: d {Hd} N1 N2.
+  by exists n', lbl, FVT, fvs, ρ', [], []; do 5 (split => //).
+- move=> [Eρ -> ->] Hnorm.
+  have [st [body [st' [mx [_ [_ [_ [[q Hpl] _]]]]]]]] := Hfc.
+  have [_ H2] := add_grab_layout _ _ _ _ Hpl.
+  have Hlv : 1 <= #|vs0| by case: (vs0) Hvs0 => //= *; lia.
+  have [Hd _] := H2 ltac:(lia).
+  move: Hnorm; rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl - 1)) // Hd => Hnorm.
+  have Hs := step_rel_det _ _ _ _ _ Hnorm (SR_restart _ _ _ _ _ _ _ _ _ _ _ Hd).
+  case: Hs => -> {Hnorm}.
+  exists (n' + #|vs0|), lbl, FVT, fvs, ρ0, vs0, ws0; do 7 (split => //).
+  rw /at_fun /entry /= !map_app -!app_assoc !length_app.
+  by congr mkState; lia.
+Qed.
 
 Lemma partial_ret N b lbl FVT fvs ρ0 vsall wsall extras ra e x rest a :
   fun_code N b lbl FVT -> wf_lam (N + #|ρ0|) b -> fv_rel ρ0 fvs FVT ->
