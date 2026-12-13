@@ -611,7 +611,7 @@ Lemma eta_step Ξ K v1 v2 w1 w2 c1 c2 :
   R Ξ c1 c2 -> clos_term Σ c1 \/ clos_term Σ c2 ->
   apply v1 [fresh_var K] w1 -> apply v2 [fresh_var K] w2 ->
   (forall Ξ' c1' c2', #|Ξ'| = S K -> den (S K) w1 c1' -> den (S K) w2 c2' ->
-     R Ξ' c1' c2' -> conv_sq Ξ' c1' c2') ->
+     ok (S K) w1 -> ok (S K) w2 -> R Ξ' c1' c2' -> conv_sq Ξ' c1' c2') ->
   conv_sq Ξ c1 c2.
 Proof.
   move=> HK Hd1 Hd2 Ho1 Ho2 HR12 Hcl Ha1 Ha2 IH.
@@ -624,9 +624,9 @@ Proof.
     by rw -Nat.add_1_r; move: Ho1 => /andP [Hc Hl]; exact: den_lift.
   have Hl2 : den (S K) v2 (lift0 1 c2).
     by rw -Nat.add_1_r; move: Ho2 => /andP [Hc Hl]; exact: den_lift.
-  have [c1' [Hr1 [Hd1' _]]] :=
+  have [c1' [Hr1 [Hd1' Hw1']]] :=
     apply_den (Ξ ,, vass na A) (S K) _ _ _ _ _ Ha1 Hl1 Hx (ok_mono K (S K) _ ltac:(lia) Ho1) Hox Hw1.
-  have [c2' [Hr2 [Hd2' _]]] :=
+  have [c2' [Hr2 [Hd2' Hw2']]] :=
     apply_den (Ξ ,, vass na A) (S K) _ _ _ _ _ Ha2 Hl2 Hx (ok_mono K (S K) _ ltac:(lia) Ho2) Hox Hw2.
   have HR' := inv_red _ _ HR _ _ _ _ _ HRA Hr1 Hr2.
   have [HΓA _] := inv_scope _ _ HR _ _ _ HRA.
@@ -706,4 +706,134 @@ Proof.
     by rw subst_mkApps => /mkApps_construct_not_lambda.
   - move=> na' A' B' b' E [_ _ <-].
     by exists σ, B', []; split => //; split => //; left.
+Qed.
+
+(** ** The statement proved by induction on conversion derivations *)
+
+(** [peel k j v v']: [v'] is [v] applied to [j] fresh variables (when
+    [j > 0], [v] is a closure of arity at least [j]). *)
+Definition peel (k j : nat) (v v' : value) : Prop :=
+  (j = 0 /\ v' = v) \/
+  (exists ρ n b, v = Vclos ρ n b /\ 0 < j <= n /\ apply v (fresh k j) v').
+
+(** Soundness at depth [k], after peeling [j] binders off both sides (the
+    return types of matches and the codomains of products are compared
+    under their binders). *)
+Definition sound_val (k : nat) (v1 v2 : value) : Prop :=
+  forall j Ξ v1' v2' t1 t2, #|Ξ| = k + j ->
+  peel k j v1 v1' -> peel k j v2 v2' -> ok k v1 -> ok k v2 ->
+  ok (k + j) v1' -> ok (k + j) v2' ->
+  den (k + j) v1' t1 -> den (k + j) v2' t2 ->
+  R Ξ t1 t2 -> conv_sq Ξ t1 t2.
+
+(** Two closures can be applied to as many fresh variables as the smaller
+    arity (the re-entries of [decompose_vfun2] terminate). *)
+Definition can_peel (k : nat) (v1 v2 : value) : Prop :=
+  forall ρ1 n1 b1 ρ2 n2 b2, v1 = Vclos ρ1 n1 b1 -> v2 = Vclos ρ2 n2 b2 ->
+  exists w1 w2, apply v1 (fresh k (Nat.min n1 n2)) w1 /\ apply v2 (fresh k (Nat.min n1 n2)) w2.
+
+Definition P_val (k : nat) (v1 v2 : value) : Prop := can_peel k v1 v2 /\ sound_val k v1 v2.
+
+Lemma apply_step k j ρ n b w :
+  apply (Vclos ρ n b) (fresh k (S j)) w -> j < n ->
+  apply (Vclos (List.rev (fresh k j) ++ ρ) (n - j) b) [fresh_var (k + j)] w.
+Proof.
+  rw fresh_snoc => Ha Hj.
+  case/apply_clos_inv: Ha => [[_ [Hl He]]|[[_ [Hl ->]]|[vs1 [vs2 [v1 [E [_ [Hl1 [Hne _]]]]]]]]].
+  - rw length_app length_fresh /= in Hl.
+    apply: apply_exact => //=; first lia.
+    by move: He; rw List.rev_app_distr -app_assoc.
+  - rw length_app length_fresh /= in Hl *.
+    rw (_ : n - (j + 1) = n - j - 1); first lia.
+    rw List.rev_app_distr -app_assoc.
+    by apply: (apply_partial _ _ _ [fresh_var (k + j)]) => //=; lia.
+  - move: (f_equal (@length _) E); rw !length_app length_fresh /= Hl1.
+    by case: (vs2) Hne => //= *; lia.
+Qed.
+
+Lemma ok_partial k j ρ n b :
+  ok k (Vclos ρ n b) -> j <= n -> ok (k + j) (Vclos (List.rev (fresh k j) ++ ρ) (n - j) b).
+Proof.
+  move=> /andP [/= /andP [Hc Hb] Hl] Hj.
+  have Ho : forallb (ok (k + j)) (List.rev (fresh k j) ++ ρ).
+    rw forallb_app forallb_rev ok_fresh //.
+    by rw ok_split Hc /=; apply: forallb_impl_Forall Hl; apply/Forall_forall => x _;
+      apply: levels_lt_mono; lia.
+  move: Ho; rw ok_split => /andP [Hc' Hl'].
+  rw /ok /= Hc' Hl' /= andbT.
+  by apply: closedL_up Hb _; rw length_app List.length_rev length_fresh; lia.
+Qed.
+
+Lemma den_clos_term K ρ n b t : den K (Vclos ρ n b) t -> clos_term Σ t.
+Proof. by rw /den /reindex /= => H; do 3 eexists; exact: H. Qed.
+
+(** [conv_fun]: from the comparison of the two closures applied to
+    [min n1 n2] fresh variables, by eta steps. *)
+Lemma fun_sound k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
+  apply (Vclos ρ1 n1 b1) (fresh k (Nat.min n1 n2)) w1 ->
+  apply (Vclos ρ2 n2 b2) (fresh k (Nat.min n1 n2)) w2 ->
+  sound_val (k + Nat.min n1 n2) w1 w2 ->
+  sound_val k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2).
+Proof.
+  set m := Nat.min n1 n2 => Ha1 Ha2 IH.
+  have Hm : 0 < m.
+    move: Ha1; rw /m; case: (Nat.min n1 n2) => [|m'] /= Ha; last lia.
+    by have := apply_nonnil _ _ _ Ha.
+  set V1 := fun j => if j <? m then Vclos (List.rev (fresh k j) ++ ρ1) (n1 - j) b1 else w1.
+  set V2 := fun j => if j <? m then Vclos (List.rev (fresh k j) ++ ρ2) (n2 - j) b2 else w2.
+  have Hok1 := ok_partial k _ ρ1 n1 b1.
+  have Hok2 := ok_partial k _ ρ2 n2 b2.
+  (* the claim, by descending induction on [j] *)
+  have claim : forall d j Ξ c1 c2, m - j = d -> j <= m -> #|Ξ| = k + j ->
+      ok (k + j) (V1 j) -> ok (k + j) (V2 j) ->
+      den (k + j) (V1 j) c1 -> den (k + j) (V2 j) c2 -> R Ξ c1 c2 -> conv_sq Ξ c1 c2.
+  { elim=> [|d IHd] j Ξ c1 c2 Hd Hj HΞ Ho1 Ho2 Hd1 Hd2 HR12.
+    - have Ej : j = m by lia.
+      move: Ho1 Ho2 Hd1 Hd2; rw /V1 /V2 Ej Nat.ltb_irrefl => Ho1 Ho2 Hd1 Hd2.
+      subst j; apply: (IH 0 Ξ w1 w2); rw ?Nat.add_0_r //; try by left.
+    - have Hjm : j < m by lia.
+      move: Ho1 Ho2 Hd1 Hd2; rw /V1 /V2 (proj2 (Nat.ltb_lt _ _) Hjm) => Ho1 Ho2 Hd1 Hd2.
+      have HA1 : apply (Vclos (List.rev (fresh k j) ++ ρ1) (n1 - j) b1) [fresh_var (k + j)] (V1 (S j)).
+      { rw /V1; case: Nat.ltb_spec => H.
+        - rw (_ : n1 - S j = n1 - j - 1); first lia.
+          rw fresh_snoc List.rev_app_distr -app_assoc.
+          by apply: (apply_partial _ _ _ [fresh_var (k + j)]) => //=; lia.
+        - have Ej : S j = m by lia.
+          by apply: apply_step; [rw Ej | lia]. }
+      have HA2 : apply (Vclos (List.rev (fresh k j) ++ ρ2) (n2 - j) b2) [fresh_var (k + j)] (V2 (S j)).
+      { rw /V2; case: Nat.ltb_spec => H.
+        - rw (_ : n2 - S j = n2 - j - 1); first lia.
+          rw fresh_snoc List.rev_app_distr -app_assoc.
+          by apply: (apply_partial _ _ _ [fresh_var (k + j)]) => //=; lia.
+        - have Ej : S j = m by lia.
+          by apply: apply_step; [rw Ej | lia]. }
+      apply: (eta_step Ξ (k + j) _ _ _ _ c1 c2 HΞ Hd1 Hd2 Ho1 Ho2 HR12 _ HA1 HA2).
+        by left; exact: den_clos_term Hd1.
+      move=> Ξ' c1' c2' HΞ' Hd1' Hd2' Ho1' Ho2' HR'.
+      rw -Nat.add_succ_r in HΞ' Hd1' Hd2' Ho1' Ho2'.
+      by apply: (IHd (S j)) => //; lia. }
+  move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2 Ho1 Ho2 Ho1' Ho2' Hd1 Hd2 HR12.
+  (* the peeled values are [V1 j], [V2 j] *)
+  have [Hjm [E1 E2]] : j <= m /\ v1' = V1 j /\ v2' = V2 j.
+  { case: Hp1 => [[Ej ->]|[ρ [n [b [[? ? ?] [Hj1 Ha1']]]]]]; subst.
+    -  case: Hp2 => [[_ ->]|[ρ' [n' [b' [_ [Hj2 _]]]]]]; last lia.
+      by rw /V1 /V2 (proj2 (Nat.ltb_lt _ _) Hm) /= !Nat.sub_0_r; split; [lia|].
+    - case: Hp2 => [[Hj0 _]|[ρ' [n' [b' [[? ? ?] [Hj2 Ha2']]]]]]; subst; first lia.
+      have Hjm : j <= m by rw /m; lia.
+      split => //.
+      rw /V1 /V2; case: Nat.ltb_spec => H.
+      + case/apply_clos_inv: Ha1' => [[_ [Hl _]]|[[_ [_ ->]]|[vs1 [vs2 [v [E [_ [Hl1 [Hne _]]]]]]]]].
+        * rw length_fresh in Hl; rw /m in H; lia.
+        * case/apply_clos_inv: Ha2' => [[_ [Hl _]]|[[_ [_ ->]]|[vs1 [vs2 [v [E [_ [Hl1 [Hne _]]]]]]]]].
+          -- rw length_fresh in Hl; rw /m in H; lia.
+          -- by rw length_fresh.
+          -- move: (f_equal (@length _) E); rw length_app length_fresh Hl1.
+             by case: (vs2) Hne => //= *; lia.
+        * move: (f_equal (@length _) E); rw length_app length_fresh Hl1.
+          by case: (vs2) Hne => //= *; lia.
+      + have Ej : j = m by lia.
+        rw Ej in Ha1' Ha2'.
+        by split; [exact: apply_det Ha1' Ha1 | exact: apply_det Ha2' Ha2]. }
+  subst v1' v2'.
+  exact: (claim (m - j) j Ξ t1 t2).
 Qed.
