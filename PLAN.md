@@ -131,7 +131,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] fix/cofix: `CLOSUREREC`, `CLOSURECOFIX`, `OFFSETCLOSURE*`, `GRABREC` (with the large-block fix of rocq-prover/rocq PR #22793, as GRAB and CLOSURE: `caml_alloc_shr` + `caml_initialize` above `Max_young_wosize`; `upstream-fix` rows in `c/DISCREPANCIES.md`)
 - [ ] Strong reduction: `MAKESWITCHBLOCK`, `MAKEACCU`, `BRANCH`, `PROJ` (cofix forcing)
 - [ ] Remaining stack, environment, application and block handlers
-- [ ] Stack capacity: `ENSURESTACKCAPACITY`, `check_stack`, `realloc_rocq_stack`
+- [x] Stack capacity: ghost capacity raised by the stack checks (`Machine/Capacity.v`, `Repr/Loop.v`), static check `stack_ok` sound for L2 runs (`Machine/StackCheck.v`), `CHECK_STACK`/`realloc_rocq_stack` modelled and proved in `Repr/StackRealloc.v` (the C stays trusted, see trusted base); open: `stack_ok` for every compiler output, and the new fixpoint opcodes
 - [x] `convSpecη`: generic one-hole-context congruence rule (replaces per-constructor congruences)
 - [x] L1: compile the return type of matches (`Lcase` type code, with `Lsort`, `Lind`, `Lprod`), needed by `conv_val`; new L2 opcodes GETGLOBAL/PUSHGETGLOBAL with L3 handlers and refinement
 - [x] L1: `Llet` and `Lval`, and the whole of genlambda's `optimize` (`Lambda/Optimize.v`, proved correct w.r.t. PCUIC in `OptimizeCorrect.v`); main theorems stated on `vm_lambda_of_term`, the code the VM runs
