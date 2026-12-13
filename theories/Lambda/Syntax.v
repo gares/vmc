@@ -40,10 +40,9 @@
       genlambda's [Lfix] also carries the names of the functions and the
       inductive types of their recursive arguments, which only the native
       compiler reads ([vmbytegen.ml] ignores them), so they are dropped.
-      The bodies are, as genlambda builds them since rocq-prover/rocq
-      commit 2efdc9b62 (Rocq 9.4), abstractions over at least [rarg + 1]
-      arguments ([fix_eta], Translate.v). Cofixpoints ([Lcofix]) are not
-      in the IR yet.
+      The bodies are genlambda's of Rocq 9.3.0/9.3.1, not eta-expanded
+      (the eta-expansion of rocq-prover/rocq PR #22661 is in 9.4 only).
+      Cofixpoints ([Lcofix]) are not in the IR yet.
     - [Lval] carries a structured constant [sconst] for genlambda's ['v]
       ([Vmlambda.lval], the hash and the OCaml value of a pre-built
       block). The constant is a tree of constant constructors ([SCint]) and

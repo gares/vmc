@@ -934,33 +934,8 @@ Qed.
 (** ** The translation
 
     [lambda_of_term] gives code for the term it translates (moved here
-    from Denote.v: the eta-expansion of the bodies of fixpoints,
-    [fix_eta], is code for the body by the lifting lemmas above). *)
-
-Lemma fix_eta_eq r l ids b : decompose_Llam l = (ids, b) ->
-  fix_eta r l =
-  if S r <=? #|ids| then l
-  else mkLlam (ids ++ repeat anonR (S r - #|ids|))
-         (mkLapp (lift_lam (S r - #|ids|) 0 b) (Lrels (S r - #|ids|))).
-Proof. by rw /fix_eta => ->. Qed.
-
-Lemma otr_fix_eta t r l : otr Σ t l -> otr Σ t (fix_eta r l).
-Proof.
-case: (Llam_dec l) => [[ids [b ->]]|Hnl].
-- rw (fix_eta_eq r _ ids b) //; case: Nat.leb_spec => Hr H //.
-  have [Hn Hb] := otr_Llam_inv _ _ _ _ H.
-  apply: otr_mkLlam; apply: o_lam; first by rw length_app; lia.
-  rw length_app repeat_length.
-  have := mkApps_lift_rels t #|ids| (#|ids| + (S r - #|ids|)) ltac:(lia).
-  rw (_ : #|ids| + (S r - #|ids|) - #|ids| = S r - #|ids|); first lia.
-  move=> <-; apply: otr_mkLapp; first exact: lift_otr.
-  exact: Forall2_otr_rels.
-- rw (fix_eta_eq r l [] l); first by case: l Hnl => // ids b /(_ ids b).
-  rw (_ : #|@nil aname| = 0) // Nat.sub_0_r app_nil_l; case: Nat.leb_spec => Hr; first lia.
-  move=> H; apply: otr_mkLlam; apply: o_lam; rw repeat_length; first lia.
-  apply: otr_mkLapp; first exact: lift_otr.
-  exact: Forall2_otr_rels.
-Qed.
+    from Denote.v; proved by induction on the size of the term, which
+    reaches the bodies of fixpoints). *)
 
 Lemma In_list_size {A} (f : A -> nat) x l : In x l -> f x <= list_size f l.
 Proof. by elim: l => //= y l IH [<-|/IH]; lia. Qed.
@@ -976,8 +951,7 @@ move=> H HR; elim: HR H => [|x y xs' ys' Hxy _ IH] H; constructor.
 - by apply: IH => x' y' Hi; apply: H; right.
 Qed.
 
-(** The functions of a block of fixpoints: the translated bodies are
-    eta-expanded ([fix_eta]). *)
+(** The functions of a block of fixpoints. *)
 Lemma lambda_of_fixdefs_otr mfix defs :
   (forall d, In d mfix ->
      (forall l, lambda_of_term Σ (dtype d) = Some l -> otr Σ (dtype d) l) /\
@@ -989,12 +963,11 @@ case Et: (lambda_of_term Σ (dtype d)) => [lt|] //.
 case Eb: (lambda_of_term Σ (dbody d)) => [lb|] //.
 case Ed: (lambda_of_fixdefs Σ mfix) => [lds|] // [<-].
 have [Ht Hb] := H d (or_introl erefl).
-constructor; first by split => //; split; [apply: Ht | apply: otr_fix_eta; apply: Hb].
+constructor; first by split => //; split; [apply: Ht | apply: Hb].
 by apply: IH Ed => d' Hd'; apply: H; right.
 Qed.
 
-(** By induction on the size of the term: the body of a fixpoint is
-    translated to [fix_eta r lb], of which [lb] is not a subterm. *)
+(** By induction on the size of the term. *)
 Lemma lot_otr_size n : forall t l, size t < n -> lambda_of_term Σ t = Some l -> otr Σ t l.
 Proof.
 elim: n => [|n IH] t l Hs; first lia.

@@ -319,8 +319,8 @@ elim: l l' => [|a l IH] [|b l'] //= [E1 E2]; constructor => //; exact: IH.
 Qed.
 
 (** [lambda_of_term] gives code for the term it translates: [lot_otr], in
-    OptimizeCorrect.v (the eta-expansion of the bodies of fixpoints,
-    [fix_eta], needs the lifting lemmas proved there). *)
+    OptimizeCorrect.v (proved there by induction on the size of the
+    term). *)
 
 End Lot.
 

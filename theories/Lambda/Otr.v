@@ -27,8 +27,7 @@
     - [Lfix i defs] is code for a block of fixpoints [tFix mfix i] whose
       functions have the recursive arguments of [defs] and whose types and
       bodies have the code of [defs] ([o_fix]); a body is code under the
-      recursive variables of the block, and may have more abstractions
-      than the term ([fix_eta], through [o_lam]);
+      recursive variables of the block;
     - binder names and binder types are irrelevant. *)
 
 From Stdlib Require Import List PeanoNat Lia.

@@ -35,18 +35,12 @@
       arity) is rejected; genlambda builds an over-full block. Such a term is
       ill-typed.
     - Universe instances of constructors are ignored, as in genlambda.
-    - [tFix]: the types and bodies are translated, and each body is
-      eta-expanded to at least [rarg + 1] abstractions ([fix_eta]), as
-      genlambda does since rocq-prover/rocq commit 2efdc9b62 ("Perform
-      conditional η-expansion of bodies of fixpoints in Genlambda", Rocq
-      9.4; Rocq 9.3.0 does not expand, and its [add_grabrec] has a special
-      case for such bodies). This is an upstream change the model follows,
-      as the other upstream fixes of the trusted base (PLAN.md). The new
-      binders are anonymous: genlambda names them after the binders of the
-      type of the function, up to its recursive argument, which it gets by
-      weak-head normalising the type ([get_fix_struct]); names are not
-      observable. The inductive types of the recursive arguments, also
-      computed by [get_fix_struct], are dropped (Syntax.v). *)
+    - [tFix]: the types and bodies are translated, as genlambda does in
+      Rocq 9.3.0 and 9.3.1. The conditional eta-expansion of the bodies of
+      rocq-prover/rocq PR #22661 (commit 2efdc9b62, Rocq 9.4) is not
+      mirrored: the target is Rocq 9.3.1. The inductive types of the
+      recursive arguments, which genlambda computes by weak-head
+      normalising the types ([get_fix_struct]), are dropped (Syntax.v). *)
 
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
@@ -92,18 +86,6 @@ Fixpoint opt_list {A} (l : list (option A)) : option (list A) :=
 
 Definition is_assumption_context (Γ : context) : bool :=
   forallb (fun d => match decl_body d with None => true | Some _ => false end) Γ.
-
-(** The conditional eta-expansion of the body [l] of a fixpoint with
-    recursive argument [r] (genlambda.ml, [Fix] case of [lambda_of_constr],
-    since rocq-prover/rocq commit 2efdc9b62): if [l] has fewer than [r + 1]
-    abstractions, the missing ones are added and the body is applied to
-    them. *)
-Definition fix_eta (r : nat) (l : lambda) : lambda :=
-  let '(ids, b) := decompose_Llam l in
-  if S r <=? #|ids| then l
-  else
-    let k := S r - #|ids| in
-    mkLlam (ids ++ repeat anonR k) (mkLapp (lift_lam k 0 b) (Lrels k)).
 
 Section Translation.
 Context (Σ : global_env).
@@ -232,7 +214,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
              | [] => Some []
              | d :: ds =>
                match lambda_of_term (dtype d), lambda_of_term (dbody d), go ds with
-               | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt (fix_eta (rarg d) lb) :: lds)
+               | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt lb :: lds)
                | _, _, _ => None
                end
              end) mfix with
@@ -273,7 +255,7 @@ Fixpoint lambda_of_fixdefs (ds : list (def term)) : option (list lfixdef) :=
   | [] => Some []
   | d :: ds =>
     match lot (dtype d), lot (dbody d), lambda_of_fixdefs ds with
-    | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt (fix_eta (rarg d) lb) :: lds)
+    | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt lb :: lds)
     | _, _, _ => None
     end
   end.
@@ -290,7 +272,7 @@ Proof.
       | [] => Some []
       | d :: ds =>
         match lot (dtype d), lot (dbody d), go ds with
-        | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt (fix_eta (rarg d) lb) :: lds)
+        | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt lb :: lds)
         | _, _, _ => None
         end
       end) mfix = lambda_of_fixdefs mfix by [].

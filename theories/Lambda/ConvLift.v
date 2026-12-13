@@ -247,8 +247,7 @@ case: Nat.eqb_spec => Ha /=.
 by rw /= List.length_rev length_map Nat.add_comm.
 Qed.
 
-(** Lifting commutes with genlambda's lifting [lift_lam] and with the
-    eta-expansion of the bodies of fixpoints ([fix_eta]). *)
+(** Lifting commutes with genlambda's lifting [lift_lam]. *)
 Lemma liftL_lift_lam n m b : forall j K, j <= K ->
   liftL n (K + m) (lift_lam m j b) = lift_lam m j (liftL n K b).
 Proof.
@@ -292,15 +291,7 @@ Lemma decompose_Llam_liftL n k l :
   let '(ids, b) := decompose_Llam l in (ids, liftL n (k + #|ids|) b).
 Proof. by case: l => //= *; rw Nat.add_0_r. Qed.
 
-Lemma liftL_fix_eta n k r l : liftL n k (fix_eta r l) = fix_eta r (liftL n k l).
-Proof.
-case E: (decompose_Llam l) => [ids b].
-have E' : decompose_Llam (liftL n k l) = (ids, liftL n (k + #|ids|) b).
-  by rw decompose_Llam_liftL E.
-rw (fix_eta_eq _ _ _ _ E) (fix_eta_eq _ _ _ _ E'); case: Nat.leb_spec => H //.
-rw liftL_mkLlam liftL_mkLapp length_app repeat_length map_liftL_Lrels; first lia.
-by rw Nat.add_assoc liftL_lift_lam //; lia.
-Qed.
+
 
 Lemma lambda_of_fixdefs_length Σ mfix defs :
   lambda_of_fixdefs Σ mfix = Some defs -> #|defs| = #|mfix|.
@@ -387,7 +378,7 @@ all: try (by intros; split => [k|k la]; [|apply: spine_default_lift]).
     elim: IH => [|d mfix' [[IHt _] [IHb _]] _ IHm] //=.
     rw IHt IHb IHm; case: (lot (dtype d)) => [lt|] //=; case: (lot (dbody d)) => [lb|] //=.
     case: (lambda_of_fixdefs Σ mfix') => [lds|] //=.
-    by rw liftL_fix_eta (Nat.add_comm m k).
+    by rw (Nat.add_comm m k).
   have E k : lot (lift n k (tFix mfix i)) = option_map (liftL n k) (lot (tFix mfix i)).
     change (lift n k (tFix mfix i)) with
       (tFix (map (map_def (lift n k) (lift n (#|mfix| + k))) mfix) i).

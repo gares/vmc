@@ -52,7 +52,7 @@ Lemma deflabels_add_grab ar l c : deflabels (add_grab ar l c) = l :: deflabels c
 Proof. by rw /add_grab; case: Nat.eqb. Qed.
 
 Lemma deflabels_add_grabrec rk ar l c : deflabels (add_grabrec rk ar l c) = l :: deflabels c.
-Proof. by rw /add_grabrec; case: Nat.eqb. Qed.
+Proof. by rw /add_grabrec; case: (_ && _). Qed.
 
 Lemma deflabels_add_pop n c : deflabels (add_pop n c) = deflabels c.
 Proof.
@@ -439,7 +439,7 @@ Qed.
 Lemma add_grabrec_app rk ar l c :
   exists P, add_grabrec rk ar l c = P ++ c /\ deflabels P = [l].
 Proof.
-rw /add_grabrec; case: Nat.eqb.
+rw /add_grabrec; case: (_ && _).
 - by exists [Klabel l; Kgrabrec 0; Krestart].
 - by exists [Krestart; Klabel l; Kgrabrec rk; Krestart; Kgrab (ar - 1)].
 Qed.

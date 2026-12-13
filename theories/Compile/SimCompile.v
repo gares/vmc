@@ -64,7 +64,8 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   | Lfix init defs =>
       (* the function [init] is in the block; every body is an abstraction
          over more arguments than its recursive argument (genlambda's
-         eta-expansion, asserted by [add_grabrec]); the types are code in
+         eta-expansion in Rocq 9.4; in 9.3.x [add_grabrec] has a special
+         case for an arity-0 body, excluded here); the types are code in
          the enclosing scope, the bodies under the [#|defs|] functions *)
       (init <? #|defs|) &&
       forallb (fun '(mk_lfixdef r ty bd) =>

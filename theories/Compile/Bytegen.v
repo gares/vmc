@@ -50,15 +50,16 @@
       (unused arguments) is not computed.
     - The function codes are returned as a list of code segments instead of
       [Ksequence] instructions (see Emit.v).
-    - [Lfix]: as OCaml since rocq-prover/rocq commit 2efdc9b62 (Rocq 9.4),
-      whose [add_grabrec] relies on genlambda's eta-expansion of the bodies
-      ([Translate.fix_eta]): an arity of 1 always has recursive argument 0,
-      and OCaml asserts [rec_arg < arity] (a side condition of the
-      simulation, [wf_lam], here). The free-variable table [rfv] shared by
-      the types and the bodies of the block is the state's [cs_fv] during
-      their compilation; each type and each body gets its own maximal stack
-      size, as the fresh [ref]s of [comp_env_fix_type] and
-      [comp_env_fix]. *)
+    - [Lfix]: as in Rocq 9.3.0/9.3.1 ([add_grabrec] included, with its
+      special case of an arity-0 body, which emits [Kgrab (-1)] and which
+      the side conditions of the simulation, [wf_lam], exclude: a body is
+      an abstraction over more arguments than its recursive argument, as on
+      well-guarded terms; there the code is also that of Rocq 9.4, whose
+      genlambda eta-expands the bodies, PR #22661). The free-variable
+      table [rfv] shared by the types and the bodies of the block is the
+      state's [cs_fv] during their compilation; each type and each body
+      gets its own maximal stack size, as the fresh [ref]s of
+      [comp_env_fix_type] and [comp_env_fix]. *)
 
 From Stdlib Require Import List ZArith Arith.
 From MetaRocq.Utils Require Import utils.
@@ -300,10 +301,11 @@ Definition add_grab (ar : nat) (lbl : label) (cont : bytecodes) : bytecodes :=
   if ar =? 1 then Klabel lbl :: cont
   else Krestart :: Klabel lbl :: Kgrab (ar - 1) :: cont.
 
-(** [Vmbytegen.add_grabrec], as in Rocq 9.4 (see the header): [rec_arg <
-    arity] (asserted by OCaml). *)
+(** [Vmbytegen.add_grabrec] (Rocq 9.3.0/9.3.1). With [arity = 0] OCaml
+    emits [Kgrab (-1)] ("arity 0 is possible", vmbytegen.ml:437-442); the
+    port computes [0 - 1 = 0] in [nat], a case [wf_lam] excludes. *)
 Definition add_grabrec (rec_arg ar : nat) (lbl : label) (cont : bytecodes) : bytecodes :=
-  if ar =? 1 then Klabel lbl :: Kgrabrec 0 :: Krestart :: cont
+  if (ar =? 1) && (rec_arg <? ar) then Klabel lbl :: Kgrabrec 0 :: Krestart :: cont
   else Krestart :: Klabel lbl :: Kgrabrec rec_arg :: Krestart :: Kgrab (ar - 1) :: cont.
 
 (** ** Constructors *)

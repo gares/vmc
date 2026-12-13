@@ -583,7 +583,7 @@ Proof. by vm_compute. Qed.
 Example t18_run : result (compile_program ge t18) [] = Some (Vblock 1 [Vint 0; Vint 0; Vint 0]).
 Proof. by vm_compute. Qed.
 
-(** ** 19. Fixpoints (vmbytegen.ml, [Lfix]; Rocq 9.4's [add_grabrec]):
+(** ** 19. Fixpoints (vmbytegen.ml, [Lfix]; Rocq 9.3.1's [add_grabrec]):
     natural numbers are [ind0]'s constant constructor [0] and its
     constructor [1] (tag 1, one argument). The types of the block and its
     bodies share one table of free variables; each body is a function code
