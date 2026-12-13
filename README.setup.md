@@ -32,6 +32,9 @@ Then use the switch from the repository directory:
 eval $(opam env --switch=. --set-switch)
 rocq --version              # The Rocq Prover, version 9.3.0
 ```
+The target is Rocq 9.3.1 (the sources in `rocq/`, see below); the switch
+still has `rocq-core` 9.3.0 until it is rebuilt at the 9.3.1 commit (an open
+step in PLAN.md).
 
 The script is idempotent: rerun it after a failure and it resumes.
 
@@ -41,7 +44,7 @@ The script is idempotent: rerun it after a failure and it resumes.
 |---|---|---|
 | OCaml | 4.14.2 + flambda | the compiler RefinedC's CI uses |
 | dune | 3.23.1 (pinned) | Cerberus needs < 3.24, rocq-mcp-evolve ≥ 3.23 |
-| Rocq (`rocq-core`, `rocq-stdlib`) | 9.3.0 | opam |
+| Rocq (`rocq-core`, `rocq-stdlib`) | 9.3.0 (the target, 9.3.1, is in `rocq/`; the switch is not rebuilt yet) | opam |
 | Iris, stdpp | development versions required by RefinedC | `iris-dev` opam repository |
 | RefinedC (`refinedc`, `coq-lithium`) | `master` @ `e52b77f6` | pinned from `refinedc/` |
 | Cerberus (`cerberus-lib`, RefinedC's C front end) | `f11e6b33` | pinned, as RefinedC's README requires |
@@ -62,6 +65,11 @@ The switch uses three opam repositories: `default` (opam.ocaml.org),
 `rocq-released` (rocq-prover.org/opam/released) and `iris-dev`
 (gitlab.mpi-sws.org/iris/opam). To move to newer versions, change the pins at
 the top of [scripts/setup.sh](scripts/setup.sh) and rerun `scripts/setup.sh switch`.
+The Rocq sources in `rocq/` are pinned separately (`ROCQ_REPO`, `ROCQ_REF`,
+`ROCQ_COMMIT`: Rocq 9.3.1, i.e. backport PR rocq-prover/rocq#23012 until the
+`V9.3.1` tag exists) from the switch's `ROCQ_CORE` (9.3.0, until the switch is
+rebuilt at that commit); `scripts/setup.sh sources` points an existing `rocq/`
+clone's `origin` at `ROCQ_REPO` and checks out `ROCQ_COMMIT`.
 
 ### Rocq MCP server
 
@@ -92,6 +100,8 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
 | `refinedc check c/src/FILE.c` | Verify one C file |
 | `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 2 minutes for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
+| `scripts/proof-timing.sh [--frontend] [--files FILE.v...]` | CPU time of checking every proof file, for the cost report (see "Cost report" below) |
+| `scripts/cost-report.sh` | Cost report: tokens, USD and proof-checking CPU per layer, and per instruction for L4 (see "Cost report" below) |
 | `scripts/difftest.sh` | Differential test of the compiler model against Rocq's bytecode compiler (below) |
 | `scripts/convdiff.sh` | Differential test of the conversion test model against Rocq's `Vconv` (below) |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
@@ -110,12 +120,13 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 | `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml` and `convdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` and `VMCConvSummary.` (fails if any pair is `DISAGREE`) |
 | `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, and the terms where `remove_let` yields a let of a variable) |
 | `tools/difftest/conv/` | `ConvPairs.v`: pairs for `scripts/convdiff.sh` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760) |
-| `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, 9.3.1 and 9.4, not in 9.3.0); the verified C copy has the fix (`c/DISCREPANCIES.md`, row 137) |
+| `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, 9.3.1 and 9.4, not in 9.3.0); the target, 9.3.1, and so the verified C copy, have the fix (`c/DISCREPANCIES.md`, row 137, a deviation from 9.3.0 only) |
 
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
 runs) and reads the code words before relocation (`Vmemitcodes.to_patch` is
 abstract: the plugin reads it through a mirror of its private record type,
-Rocq 9.3.0 `vmemitcodes.ml:86-249`, with a layout check). The model side
+`vmemitcodes.ml:86-249` of Rocq 9.3.0, the switch's, unchanged in 9.3.1,
+with a layout check). The model side
 translates the lambda term that Rocq compiled (`Vmlambda.lambda_of_constr`,
 after `Genlambda.optimize`) to the model's IR (0-based indices; match return
 types, `Lsort`, `Lind` with an empty universe instance, `Lprod`, `Llet`,
@@ -149,8 +160,9 @@ pass changes nothing), `SKIP` (the unoptimised term is outside the IR) or
 `DIFF` (counted as a failure). Finally the plugin reports as `HAZARD` an
 `Llet` whose definition is a variable in the optimised term and a real
 `PUSHACCMANY n nb` with `n <= nb - 2`, which Rocq 9.3.0's interpreter executes
-wrongly (`tools/difftest/upstream/pushaccmany.v`); the verified C copy has the
-upstream fix (rocq-prover/rocq#22931), so the proofs cover these terms.
+wrongly (`tools/difftest/upstream/pushaccmany.v`); Rocq 9.3.1, the target, and
+so the verified C copy, have the upstream fix (rocq-prover/rocq#22931), so the
+proofs cover these terms.
 `-v` prints the raw and normalised listings of both sides. In a git worktree
 the script uses the main checkout's `_opam/` (run the build with
 `--root` the worktree, as the script does). Current corpus: 130 terms in
@@ -194,7 +206,8 @@ which the VM relies on), `KNOWN` (Vconv says convertible, the model and the
 standard conversion say not, and the pair matches over an inductive type
 with an extended constructor tag, >= 245, with arguments: Rocq 9.3.0's
 `Vmvalues.branch_arg` bug, rocq-prover/rocq#22760, fixed by PR #22811,
-which the model mirrors), `SKIP` (outside the fragment: constants,
+which is in 9.3.1, the target, and which the model mirrors; the plugin runs
+on the switch's Rocq, 9.3.0 until the switch is rebuilt), `SKIP` (outside the fragment: constants,
 fix/cofix, projections, let-in, casts, primitive values, universe
 polymorphism, primitive records, let-ins in constructor arguments or
 indices), `DISAGREE` (unexplained; counted as a failure). Current corpus
@@ -205,15 +218,16 @@ both accept and the standard conversion rejects), 3 `KNOWN`, 3 `SKIP`,
 
 ### Rocq built with the verified interpreter (`scripts/vmbuild.sh`)
 
-A Rocq 9.3.0 whose VM runs the verified C handlers, built outside the
-repository and without touching the switch (it uses the switch's OCaml and
-libraries); optional, not part of `scripts/setup.sh all`
+A Rocq built from `rocq/` (9.3.1 since the re-pin) whose VM runs the
+verified C handlers, built outside the repository and without touching the
+switch (it uses the switch's OCaml and libraries; `stock` below is the
+switch's Rocq, 9.3.0 until the switch is rebuilt); optional, not part of `scripts/setup.sh all`
 (`scripts/setup.sh vmbuild` runs it). Needs `rsync` and `python3`.
 
 | Command | What it does |
 |---|---|
 | `scripts/vmbuild.sh [hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` are `c/src`'s, and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`) |
-| `scripts/vmtest.sh [vm\|all] [VARIANT...]` | Rocq 9.3.0's test-suite files on the switch's Rocq (`stock`) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each. Results in `$VMBUILD/test/` |
+| `scripts/vmtest.sh [vm\|all] [VARIANT...]` | The test-suite files of `rocq/` (9.3.1) on the switch's Rocq (`stock`) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each. Results in `$VMBUILD/test/` |
 | `scripts/vmbench.sh [VARIANT...]` | Median of 5 runs (`RUNS`) of the `Time Eval vm_compute` of each [tools/vmbuild/bench/](tools/vmbuild/bench/) file, stock vs builds, same flags ([tools/vmbuild/vmbench.py](tools/vmbuild/vmbench.py)); checks the results are equal |
 
 To use a build by hand, findlib must find its plugins and worker binary
@@ -273,7 +287,8 @@ To check what got inlined, disassemble `rocq_interprete` in the build's
 `lib/rocq-runtime/rocqworker` (`bin/rocq` is a shim without the VM):
 `objdump -d --disassemble=rocq_interprete $VMBUILD/prefix-<variant>/lib/rocq-runtime/rocqworker | grep -E 'call.*<(step_|rocq_)'`.
 
-Current results (details in PLAN.md, F findings): VM set 160/160 and all
+Current results (measured with Rocq 9.3.0 sources and switch, before the
+re-pin to 9.3.1; details in PLAN.md, F findings): VM set 160/160 and all
 2350 files pass on stock, `switch` and `hybrid`, with identical outputs
 except load paths and Ltac profiler timings; `pushaccmany.v` proves `False`
 on stock and `switch` and is rejected by `hybrid` (correct `vm_compute`
@@ -287,7 +302,7 @@ results); the benchmark's `hybrid` takes 1.5-2.8 times stock's time
 
 | Path | Contents |
 |---|---|
-| `rocq/` | Rocq at tag `V9.3.0`; the VM interpreter is in `rocq/kernel/byterun/` |
+| `rocq/` | Rocq 9.3.1: until the tag `V9.3.1` exists, the backport PR rocq-prover/rocq#23012 (repository `https://github.com/gares/coq.git`, branch `9.3.1-backports`, commit `4ae830a3`); the VM interpreter is in `rocq/kernel/byterun/` |
 | `refinedc/` | RefinedC sources (examples, tutorial, Caesium C semantics, Lithium) |
 | `metarocq/` | MetaRocq sources (PCUIC, the safe checker and its reduction machinery) |
 | `papers/refinedc-pldi21.pdf`, `papers/refinedc-pldi21-appendix.pdf` | Sammler et al., *RefinedC*, PLDI 2021 |
@@ -393,6 +408,63 @@ jq -r '.resourceLogs[]?.scopeLogs[].logRecords[]
 
 `cost_usd` is Claude Code's estimate at list prices, not a billed amount; the
 token counts are exact.
+
+### Cost report (`scripts/proof-timing.sh`, `scripts/cost-report.sh`)
+
+Meant to run once at the very end, when everything is complete (open box in
+PLAN.md, M3). Two steps:
+
+1. **Proof-checking CPU**: `scripts/proof-timing.sh --frontend --lock LOCK`
+   compiles every `.v` of `theories/` and `c/src/proofs/**` (the files in git)
+   one at a time with the flags dune passes (as `scripts/rocq-timing.sh`), with
+   `rocq c -time-file`, under the 20 GB memory cap and the 180 s per-command
+   limit, and measures each compilation's user+sys CPU with `/usr/bin/time`.
+   `dune rocq top` builds each file's dependencies first (untimed), so every
+   file is timed once, on one core. It writes `logs/proof-timing/<date>.tsv`
+   (`file cpu_s user_s sys_s wall_s max_rss_mb status slowest_s
+   slowest_sentence`, after a `#` header with the date, commit and CPU count);
+   commit it. `--frontend` adds one row per `c/src/*.c` for RefinedC's front
+   end (`refinedc check --no-build`, a fraction of a second; the files it
+   regenerates are put back as they were). The whole run holds the shared
+   lock: `--lock FILE` (default `$VMC_LOCK`, else `${TMPDIR:-/tmp}/vmc-rc.lock`;
+   agents pass the session's `rc.lock`). `--files F.v...` times a subset (for
+   testing), `--out FILE` writes elsewhere. The full run takes as long as a
+   sequential build of the whole development.
+2. **Report**: `scripts/cost-report.sh` (`tools/cost/report.py`, Python 3
+   standard library only) reads the telemetry (`telemetry/`, as
+   `otel/report.sh`), the agent transcripts, the newest timing log and the
+   layer mapping [tools/cost/layers.json](tools/cost/layers.json), and writes
+   `reports/cost-<date>.md` (tables and the method) plus
+   `-layers.tsv`, `-opcodes.tsv`, `-agents.tsv` and `.json`. Options:
+   `--telemetry DIR`, `--timing FILE`, `--projects-dir DIR` (default
+   `~/.claude/projects/<main checkout path, / and . as ->`, where Claude Code
+   keeps the transcripts: on a new machine point it at the copied directory),
+   `--sessions DIR...` (default: every session directory there),
+   `--out-dir`, `--date`. The transcripts are only read, never copied; the
+   agents table carries only agent ids, the task descriptions and figures.
+
+How usage is attributed (estimates; the report repeats this):
+- Usage per agent is exact (telemetry `api_request` events by `agent_id`).
+  Main-session requests go to *coordination*; requests of sessions of other
+  projects (the collector is per machine) are excluded.
+- An agent's usage is split over layers in proportion to its **write
+  operations** per layer: `Edit`/`Write` calls and `Bash` commands that write
+  files (redirections, `sed -i`, `tee`, `cp`/`mv`/`rm`, `refinedc check
+  FILE.c`, paths in inline Python scripts that write files), one per (call,
+  file), with worktree paths mapped back to the repository and scratch copies
+  matched by path suffix or unique base name. Top-level docs count only for
+  an agent that wrote nothing else; `logs/`/`telemetry/` never. An agent that
+  wrote nothing is *coordination*; files outside every layer are
+  *unattributed*. Subagents of subagents are attributed by their own edits; a
+  fork's transcript repeats its parent's messages, so each API request counts
+  only in the shallowest transcript that has it.
+- Per instruction (L4): proof CPU of `generated_proof_step_<OP>.v` plus the
+  helpers extracted for it (`opcode_helpers` in `layers.json`), the dispatch
+  loop in its own row; the L3+L4 part of each agent's usage split by the
+  agent's mentions of the opcode (as a word: `step_GRAB`, `handler prog GRAB`,
+  the proof file name, its helpers) in its own edits and commands; status
+  (verified / trusted / unverified / not implemented) from `c/src/*.c` and the
+  generated proof files.
 
 ### What is committed, and privacy
 

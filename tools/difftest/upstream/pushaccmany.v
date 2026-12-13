@@ -2,10 +2,11 @@
     slots it has not written yet (found by the VMC proof, confirmed here).
     Upstream issue rocq-prover/rocq#22930, fixed by PR rocq-prover/rocq#22931
     (in Rocq 9.2.1, 9.3.1 and 9.4): [sp[size-1] = accu] first, then the loop
-    copies downwards. The verified C copy (c/src/vm_ext.c, [step_PUSHACCMANY])
-    has this fix (c/DISCREPANCIES.md, row 137, category [upstream-fix]), and
-    the proofs no longer exclude the [Llet]s below; this file still fails
-    (proves [False]) on the installed Rocq 9.3.0, which does not.
+    copies downwards. The target, Rocq 9.3.1, has this fix, and so does the
+    verified C copy (c/src/vm_ext.c, [step_PUSHACCMANY]; c/DISCREPANCIES.md,
+    row 137, a deviation from 9.3.0 only), and the proofs no longer exclude
+    the [Llet]s below; this file still fails (proves [False]) on the
+    installed Rocq 9.3.0, which does not have it.
 
     Compile with plain Rocq (no plugin needed):
       opam exec --switch=. -- rocq c tools/difftest/upstream/pushaccmany.v

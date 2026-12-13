@@ -73,11 +73,12 @@
       ([convert_instances], [conv_arguments ~from:1]) are left out.
     - {b [branch_arg] after the upstream fix.} [branch_arg] mirrors
       [Vmvalues.branch_arg] after rocq-prover/rocq PR #22811 (issue #22760;
-      in Rocq 9.4): Rocq 9.3.0 gives the arguments of constructors with
-      extended tags (≥ 245 non-constant constructors) levels off by one; the
-      trusted-base assumption that the OCaml conversion agrees with this
-      model therefore needs that fix (or inductive types with fewer than 245
-      non-constant constructors).
+      in Rocq 9.3.1 and 9.4): Rocq 9.3.0 gives the arguments of constructors
+      with extended tags (≥ 245 non-constant constructors) levels off by one;
+      the trusted-base assumption that the OCaml conversion agrees with this
+      model needs that fix, which the target, Rocq 9.3.1, has (on 9.3.0 it
+      would need inductive types with fewer than 245 non-constant
+      constructors).
     - {b Fixpoints, Rocq 9.3.1.} [conv_whd] compares two fixpoints
       ([cw_fix]: unapplied, or applied to the same number of arguments,
       the VM's [Vfix (f, None)] / [Vfix (f, Some args)]; one unapplied
@@ -100,8 +101,8 @@
       itself as environment, what [apply] (Eval.v) and Sim.v's [entry]
       model. A body without a leading lambda ([GRAB -1]) gives a body
       closure of arity 0, which [decompose_vfun2] rejects by an assertion
-      (an anomaly of Rocq 9.3.x, kernel/vm.ml:79, found by the
-      differential test; 9.4 eta-expands the bodies): no derivation
+      (an anomaly of Rocq 9.3.0 and 9.3.1, kernel/vm.ml:79 at the 9.3.1 pin,
+      found by the differential test; 9.4 eta-expands the bodies): no derivation
       ([cf_fun] needs a non-empty application). Physical equality of the
       two fixpoints ([f1 == f2]) is not modelled, as above.
     - {b Out of the fragment} (M2): cofixpoints and projections
@@ -240,11 +241,12 @@ Fixpoint fresh (k n : nat) : list value :=
 
 (** [Vmvalues.branch_arg]: constructor [tag] of arity [a] applied to fresh
     variables. This mirrors [Vmvalues.branch_arg] after the upstream fix
-    rocq-prover/rocq PR #22811 (issue #22760; in Rocq 9.4): Rocq 9.3.0 gives
-    the arguments of constructors with extended tags (≥ 245 non-constant
-    constructors) levels off by one; the trusted-base assumption that the
-    OCaml conversion agrees with this model therefore needs that fix (or
-    inductive types with fewer than 245 non-constant constructors). *)
+    rocq-prover/rocq PR #22811 (issue #22760; in Rocq 9.3.1 and 9.4): Rocq
+    9.3.0 gives the arguments of constructors with extended tags (≥ 245
+    non-constant constructors) levels off by one; the trusted-base
+    assumption that the OCaml conversion agrees with this model needs that
+    fix, which the target, Rocq 9.3.1, has (on 9.3.0 it would need inductive
+    types with fewer than 245 non-constant constructors). *)
 Definition branch_arg (k tag a : nat) : value :=
   if a =? 0 then Vint tag else Vblock tag (fresh k a).
 
@@ -255,7 +257,7 @@ Definition branch_arg (k tag a : nat) : value :=
     arity [#|ids|] ([decompose_Llam]; the VM's closure points to the
     RESTART after GRABREC, before GRAB [#|ids| - 1]); a body with no
     leading lambda gives a closure of arity 0, which [decompose_vfun2]
-    rejects ([assert (0 < arity)], vm.ml:79: an anomaly of Rocq 9.3.x, see
+    rejects ([assert (0 < arity)], vm.ml:79: an anomaly of Rocq 9.3.0 and 9.3.1, see
     [conv_fix]). *)
 Definition fix_body_val (ρ : env) (d : lfixdef) : value :=
   let '(ids, b) := decompose_Llam (lf_body d) in Vclos ρ #|ids| b.

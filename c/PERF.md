@@ -2,6 +2,9 @@
 
 What it costs to run Rocq 9.3.0 with the C code proved in this directory, what
 the cost comes from, and which parts of the speed are covered by the proofs.
+The measurements below were made with Rocq 9.3.0 (sources and opam switch),
+before the project's target moved to Rocq 9.3.1; they are to be redone once
+the switch is rebuilt at 9.3.1 (PLAN.md).
 
 **In short:** compiled into the interpreter as one unit, with the machine
 registers kept in CPU registers as upstream does, the verified handlers run at
@@ -31,7 +34,8 @@ depending on the workload.
 
 ## How it is measured
 
-`scripts/vmbuild.sh <variant>` builds Rocq 9.3.0 from a copy of `rocq/`. The
+`scripts/vmbuild.sh <variant>` builds Rocq from a copy of `rocq/` (9.3.0 for
+the measurements below, 9.3.1 since the re-pin). The
 generator `tools/vmbuild/gen_hybrid.py` takes upstream's `rocq_interp.c` and
 makes every verified instruction call `step_<OP>` instead of upstream's
 handler. All other instructions keep upstream's code. The verified `.c` files

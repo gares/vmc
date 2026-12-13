@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Rocq 9.3.0 (rocq-runtime, rocq-core) whose VM runs the verified C
+# Builds Rocq (rocq-runtime, rocq-core) from rocq/ (9.3.1) whose VM runs the verified C
 # handlers of c/src, into its own prefix, outside the repository and without
 # touching the project's opam switch (whose OCaml and libraries it uses).
 #
@@ -70,7 +70,7 @@ python3 "$repo/tools/vmbuild/gen_hybrid.py" --mode "$variant" \
 cd "$src"
 {
   echo "== configure"
-  # as the opam package rocq-runtime.9.3.0 (no native compiler in the switch)
+  # as the opam package rocq-runtime (no native compiler in the switch)
   run ./configure -release -relocatable -native-compiler no
   echo "== dunestrap"
   run make dunestrap

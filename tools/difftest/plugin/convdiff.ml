@@ -29,14 +29,14 @@
                    inductive type with an extended constructor tag (>= 245,
                    [Obj.last_non_constant_constructor_tag]) with arguments
                    occurs: Rocq 9.3.0's [Vmvalues.branch_arg] bug
-                   (rocq-prover/rocq#22760, fixed by PR #22811, which the
-                   model mirrors);
+                   (rocq-prover/rocq#22760, fixed by PR #22811, in Rocq
+                   9.3.1, which the model mirrors);
    - [KNOWN]       also: Vconv raises the anomaly of [Vm.decompose_vfun2]
                    ([assert (0 < arity)], vm.ml:79) and the model gives no
                    answer: two fixpoints with a body without a leading
                    lambda (a let-in before it, e.g. from a beta-redex that
                    [simplify] turns into a let), whose body closure has
-                   arity 0 (GRAB -1); Rocq 9.3.x only (9.4's genlambda
+                   arity 0 (GRAB -1); Rocq 9.3.0 and 9.3.1 (9.4's genlambda
                    eta-expands the bodies, PR #22661);
    - [SKIP]        a term is outside the fragment (cofix/proj,
                    constants, primitive values, let-in, universe
@@ -264,7 +264,7 @@ let check name env sigma t1 t2 =
                                     && contains r "Assertion failed" ->
         show ();
         Known "Vconv: anomaly (Vm.decompose_vfun2: closure of arity 0, a fixpoint body \
-               without a leading lambda, Rocq 9.3.x), model: no answer (no derivation)"
+               without a leading lambda, Rocq 9.3.0 and 9.3.1), model: no answer (no derivation)"
       | Conv, NotConv when refc = NotConv && (has_extended_match env t1 || has_extended_match env t2) ->
         show ();
         Known "Vconv: convertible, model and standard conversion: not convertible; \

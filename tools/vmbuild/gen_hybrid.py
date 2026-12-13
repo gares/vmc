@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the sources of a Rocq 9.3.0 build whose VM runs the verified C.
+"""Generate the sources of a Rocq build (rocq/, 9.3.1) whose VM runs the verified C.
 
 Usage: gen_hybrid.py --mode MODE --upstream BYTERUN --verified CSRC
                      --refinedc-h REFINEDC_H --out BYTERUN_OUT

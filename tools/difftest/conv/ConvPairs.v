@@ -141,7 +141,7 @@ VMCConv "skip_let" (let x := 1 in x) with 1.
     is the extra tag. Rocq 9.3.0's [Vmvalues.branch_arg] gives the
     arguments of such a constructor, in [branch_of_switch], the levels
     [k+1 .. k+arity] instead of [k .. k+arity-1]; the model mirrors the
-    fixed [branch_arg] (PR #22811). A branch whose value, at depth
+    fixed [branch_arg] (PR #22811, in Rocq 9.3.1). A branch whose value, at depth
     [k+arity], compares an argument with the next fresh variable shows the
     difference: Rocq 9.3.0's [Vconv] accepts the pair [big_ext_bug], which
     is not convertible. *)

@@ -1,0 +1,23 @@
+{
+  "_doc": "Layer mapping for tools/cost/report.py. A repository path belongs to the first layer with a matching prefix (a prefix ending in '/' is a directory; '*.md' matches top-level Markdown files). 'ignore' paths (bookkeeping) never count as edits. 'opcode_helpers' map RefinedC helper functions (regular expressions on the function name of generated_proof_<fn>.v and on mentions) to the opcode whose handler calls them; 'dispatch' gathers the dispatch loop.",
+  "layers": [
+    {"id": "L0", "name": "L0 spec: MetaRocq extensions", "prefixes": ["theories/Spec/"]},
+    {"id": "L1", "name": "L1 lambda-acc and conversion test", "prefixes": ["theories/Lambda/"]},
+    {"id": "L2", "name": "L2 abstract machine, compiler, L1-L2 simulation", "prefixes": ["theories/Machine/", "theories/Compile/"]},
+    {"id": "L3", "name": "L3 memory model and RefinedC types (Repr)", "prefixes": ["theories/Repr/"]},
+    {"id": "L2-L3", "name": "L2-L3 refinement", "prefixes": ["theories/Refine/"]},
+    {"id": "L4", "name": "L4 verified C (RefinedC)", "prefixes": ["c/"]},
+    {"id": "integration", "name": "Integration: slice and main theorems", "prefixes": ["theories/Main/"]},
+    {"id": "tooling", "name": "F / tooling (tools, scripts, telemetry, config)", "prefixes": ["tools/", "scripts/", "otel/", ".claude/", ".mcp.json", ".gitignore", "dune", "dune-project", "_CoqProject", "rc-project.toml", "theories/dune"]},
+    {"id": "docs", "name": "Docs only (PLAN, README, CLAUDE.md)", "prefixes": ["*.md"]}
+  ],
+  "ignore": ["logs/", "telemetry/", "reports/"],
+  "opcode_layers": ["L3", "L4"],
+  "opcode_helpers": {
+    "rocq_grab_closure": "GRAB",
+    "rocq_accumulate_\\w+": "ACCUMULATE",
+    "rocq_makeswitchblock_\\w+": "MAKESWITCHBLOCK",
+    "rocq_closure_alloc": "CLOSURE"
+  },
+  "dispatch": "dispatch(?:_[0-9a-f])?|rocq_interprete_slice|rocq_bad_opcode"
+}

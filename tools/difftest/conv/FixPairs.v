@@ -118,7 +118,7 @@ VMCConv "fix_stuck_diff"
 
 (** * A body without a leading lambda (a let-in before it, from a
     beta-redex): GRAB -1, a body closure of arity 0 in [mk_fix_body];
-    Rocq 9.3.x's [decompose_vfun2] asserts a positive arity (anomaly),
+    Rocq 9.3.0's and 9.3.1's [decompose_vfun2] asserts a positive arity (anomaly),
     the model has no derivation ([KNOWN]). *)
 Definition let_before_beta : nat -> nat.
 Proof.

@@ -4,7 +4,8 @@
 # with the compiler model (tools/difftest/model/). Builds the Rocq plugin of
 # tools/difftest/, then runs the corpus files (default:
 # tools/difftest/conv/*.v). Each pair prints AGREE, KNOWN (the upstream
-# Rocq 9.3.0 bug rocq-prover/rocq#22760), SKIP (outside the fragment) or
+# Rocq 9.3.0 bug rocq-prover/rocq#22760, fixed in 9.3.1; the plugin runs on
+# the switch's Rocq), SKIP (outside the fragment) or
 # DISAGREE; the run fails if there is any DISAGREE.
 # Usage: scripts/convdiff.sh [-v] [corpus.v ...]   (-v: the whole compiler output)
 set -euo pipefail
