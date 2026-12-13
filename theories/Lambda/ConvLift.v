@@ -482,13 +482,142 @@ Qed.
 Lemma codeok_ren f v : codeok (ren_val f v) = codeok v.
 Proof. exact: (codeok_ren_all f).1. Qed.
 
+(** Evaluation does not preserve [codeok] in general: a match on a block
+    with fewer fields than its branch binds runs the branch in an
+    environment shorter than the scope of its code, e.g.
+    [Lcase ci pt (Lmakeblock 1 [Lint 0]) {| nonconstant_branches :=
+    [([x; y], Llam [z] (Lrel 2))] |}] evaluates (in the empty environment)
+    to [Vclos [Vint 0] 1 (Lrel 2)], whose code is not scoped. This never
+    happens on well-typed terms (the block of a constructor has as many
+    fields as its branch binds). [eval_ar] is [eval] where the match on a
+    block also checks that the numbers agree ([#|vs| = #|ids|]); it is a
+    sub-relation of [eval] ([eval_ar_eval]) and preserves [codeok]. *)
+Inductive eval_ar : env -> lambda -> value -> Prop :=
+| ear_rel ρ n v :
+    nth_error ρ n = Some v ->
+    eval_ar ρ (Lrel n) v
+| ear_lam ρ ids b :
+    eval_ar ρ (Llam ids b) (Vclos ρ #|ids| b)
+| ear_app ρ f args vf vs v :
+    eval_args_ar ρ args vs ->
+    eval_ar ρ f vf ->
+    apply_ar vf vs v ->
+    eval_ar ρ (Lapp f args) v
+| ear_int ρ tag :
+    eval_ar ρ (Lint tag) (Vint tag)
+| ear_makeblock ρ tag args vs :
+    eval_args_ar ρ args vs ->
+    eval_ar ρ (Lmakeblock tag args) (Vblock tag vs)
+| ear_case_int ρ ci pt sc brs tag b v :
+    eval_ar ρ sc (Vint tag) ->
+    nth_error (constant_branches brs) tag = Some b ->
+    eval_ar ρ b v ->
+    eval_ar ρ (Lcase ci pt sc brs) v
+| ear_case_block ρ ci pt sc brs tag vs ids b v :
+    eval_ar ρ sc (Vblock tag vs) -> 0 < tag ->
+    nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
+    #|vs| = #|ids| ->
+    eval_ar (List.rev vs ++ ρ) b v ->
+    eval_ar ρ (Lcase ci pt sc brs) v
+| ear_case_accu ρ ci pt sc brs a args :
+    eval_ar ρ sc (Vaccu a args) ->
+    eval_ar ρ (Lcase ci pt sc brs) (Vaccu (Aswitch (Vaccu a args) ci ρ pt brs) [])
+| ear_sort ρ s :
+    eval_ar ρ (Lsort s) (Vaccu (Asort s) [])
+| ear_inductive ρ ind :
+    eval_ar ρ (Lind ind) (Vaccu (Aind ind) [])
+| ear_prod ρ dom codom vd vc :
+    eval_ar ρ dom vd -> eval_ar ρ codom vc ->
+    eval_ar ρ (Lprod dom codom) (Vblock 0 [vd; vc])
+with eval_args_ar : env -> list lambda -> list value -> Prop :=
+| ear_args_nil ρ : eval_args_ar ρ [] []
+| ear_args_cons ρ l ls v vs :
+    eval_ar ρ l v -> eval_args_ar ρ ls vs -> eval_args_ar ρ (l :: ls) (v :: vs)
+with apply_ar : value -> list value -> value -> Prop :=
+| aar_exact ρ n b vs v :
+    vs <> [] -> #|vs| = n ->
+    eval_ar (List.rev vs ++ ρ) b v ->
+    apply_ar (Vclos ρ n b) vs v
+| aar_partial ρ n b vs :
+    vs <> [] -> #|vs| < n ->
+    apply_ar (Vclos ρ n b) vs (Vclos (List.rev vs ++ ρ) (n - #|vs|) b)
+| aar_over ρ n b vs1 vs2 v1 v :
+    vs1 <> [] -> #|vs1| = n -> vs2 <> [] ->
+    eval_ar (List.rev vs1 ++ ρ) b v1 ->
+    apply_ar v1 vs2 v ->
+    apply_ar (Vclos ρ n b) (vs1 ++ vs2) v
+| aar_accu a args vs :
+    vs <> [] ->
+    apply_ar (Vaccu a args) vs (Vaccu a (args ++ vs)).
+
+Scheme eval_ar_mut := Induction for eval_ar Sort Prop
+  with eval_args_ar_mut := Induction for eval_args_ar Sort Prop
+  with apply_ar_mut := Induction for apply_ar Sort Prop.
+Combined Scheme eval_ar_apply_mut from eval_ar_mut, eval_args_ar_mut, apply_ar_mut.
+
+Lemma eval_ar_eval_all :
+  (forall ρ l v, eval_ar ρ l v -> eval ρ l v) /\
+  (forall ρ ls vs, eval_args_ar ρ ls vs -> eval_args ρ ls vs) /\
+  (forall g vs v, apply_ar g vs v -> apply g vs v).
+Proof.
+apply: eval_ar_apply_mut; intros;
+  solve [econstructor; eauto | eapply eval_case_int; eauto | eapply eval_case_block; eauto
+        | eapply eval_case_accu; eauto | eapply apply_partial; eauto | eapply apply_over; eauto].
+Qed.
+
+Lemma eval_ar_eval ρ l v : eval_ar ρ l v -> eval ρ l v.
+Proof. exact: eval_ar_eval_all.1. Qed.
+
+Lemma apply_ar_apply g vs v : apply_ar g vs v -> apply g vs v.
+Proof. exact: eval_ar_eval_all.2.2. Qed.
+
+Lemma closedL_up k k' l : closedL k l -> k <= k' -> closedL k' l.
+Proof.
+move=> H Hk; apply: closedL_liftL1; apply: (liftL_closed _ k) => //.
+Qed.
+
+Lemma eval_codeok_all :
+  (forall ρ l v, eval_ar ρ l v -> forallb codeok ρ -> closedL #|ρ| l -> codeok v) /\
+  (forall ρ ls vs, eval_args_ar ρ ls vs -> forallb codeok ρ ->
+     forallb (closedL #|ρ|) ls -> forallb codeok vs) /\
+  (forall g vs v, apply_ar g vs v -> codeok g -> forallb codeok vs -> codeok v).
+Proof.
+apply: eval_ar_apply_mut => //=.
+- move=> ρ n v E H _; exact: nth_error_forallb E H.
+- by move=> ρ ids b -> Hb; rw Nat.add_comm.
+- move=> ρ f args vf vs v _ IHa _ IHf _ IHap H /andP [Hf Ha].
+  exact: IHap (IHf H Hf) (IHa H Ha).
+- move=> ρ ci pt sc brs tag b v _ IHsc Hnth _ IHb H /andP [/andP [/andP [_ Hsc] Hcs] _].
+  apply: IHb H _; exact: nth_error_forallb Hnth Hcs.
+- move=> ρ ci pt sc brs tag vs ids b v _ IHsc _ Hnth Hlen _ IHb H
+    /andP [/andP [/andP [_ Hsc] _] Hbs].
+  apply: IHb; first by rw forallb_app forallb_rev (IHsc H Hsc) H.
+  have := nth_error_forallb Hnth Hbs => /=.
+  by rw length_app List.length_rev Hlen Nat.add_comm.
+- move=> ρ ci pt sc brs a args _ IHsc H /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs].
+  move: (IHsc H Hsc) => /andP [-> ->]; rw H Hpt /closed_brs Hcs Hbs.
+  by [].
+- by move=> ρ dom codom vd vc _ IHd _ IHc H /andP [Hd Hc]; rw (IHd H Hd) (IHc H Hc).
+- by move=> ρ l ls v vs _ IHl _ IHls H /andP [Hl Hls]; rw (IHl H Hl) (IHls H Hls).
+- move=> ρ n b vs v _ Hlen _ IH /andP [H Hb] Hvs; apply: IH.
+    by rw forallb_app forallb_rev Hvs H.
+  by rw length_app List.length_rev Hlen.
+- move=> ρ n b vs _ Hlt /andP [H Hb] Hvs.
+  rw forallb_app forallb_rev Hvs H /= length_app List.length_rev.
+  by rw (_ : n - #|vs| + (#|vs| + #|ρ|) = n + #|ρ|); first lia.
+- move=> ρ n b vs1 vs2 v1 v _ Hlen _ _ IH1 _ IH2 /andP [H Hb]; rw forallb_app => /andP [H1 H2].
+  apply: IH2 => //; apply: IH1; first by rw forallb_app forallb_rev H1 H.
+  by rw length_app List.length_rev Hlen.
+- by move=> a args vs _ /andP [-> H1] H2; rw forallb_app H1 H2.
+Qed.
+
 Lemma eval_codeok ρ l v :
-  eval ρ l v -> forallb codeok ρ -> closedL #|ρ| l -> codeok v.
-Proof. Admitted.
+  eval_ar ρ l v -> forallb codeok ρ -> closedL #|ρ| l -> codeok v.
+Proof. exact: eval_codeok_all.1. Qed.
 
 Lemma apply_codeok g vs v :
-  apply g vs v -> codeok g -> forallb codeok vs -> codeok v.
-Proof. Admitted.
+  apply_ar g vs v -> codeok g -> forallb codeok vs -> codeok v.
+Proof. exact: eval_codeok_all.2.2. Qed.
 
 (** ** Free variables as levels *)
 
