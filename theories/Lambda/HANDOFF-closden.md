@@ -67,4 +67,15 @@ constructor types).
   `vm_conv_sound_m_halting_typed`: the `_halting` theorems without `~ wrong`.
 
 ## Checks
-See the commit message / final report.
+- Full `dune build --root . theories` clean (only the existing warnings).
+- `scripts/rocq-timing.sh` on Otr, Denote, OptimizeCorrect, SimTyped, ConvLift,
+  Conv, VmInv, VmEta, VmEtaCase, ClosProd, Canonical, Progress, Main,
+  HaltingTyped, SimBack, Halting: no step over 2 s.
+- `Print Assumptions` of `clos_prod_of_wf`, `R_vm_vm_inv_of_inv`,
+  `vm_conv_sound_typed_inv''`, `vm_not_wrong`, `vm_conv_sound_halting_typed`,
+  `slice_closed_full_halting_typed`: `guard_checking`,
+  `guard_checking_correct`, `functional_extensionality_dep`, primitive-type
+  axioms only.
+- Not done: `eta_inv` itself stays a hypothesis (confluence of beta-eta on
+  erased terms); non-vacuity is shown by `R_vm_vm_inv_of_inv`, not by a
+  closed instance of `eta_inv`.
