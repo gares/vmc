@@ -97,7 +97,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
-  PCUICRedTypeIrrelevance.
+  PCUICRedTypeIrrelevance PCUICInduction PCUICClosedTyp.
 From VMC.Spec Require Import ConvEta.
 From VMC.Lambda Require Import Syntax Translate Eval Denote ConvLift.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -145,7 +145,11 @@ Definition is_clos (v : value) : bool :=
 Definition fresh_var (k : nat) : value := Vaccu (Arel k) [].
 
 (** [n] fresh variables, levels [k] to [k + n - 1]. *)
-Definition fresh (k n : nat) : list value := map (fun i => fresh_var (k + i)) (seq 0 n).
+Fixpoint fresh (k n : nat) : list value :=
+  match n with
+  | 0 => []
+  | S n => fresh_var k :: fresh (S k) n
+  end.
 
 (** [Vmvalues.branch_arg]: constructor [tag] of arity [a] applied to fresh
     variables. *)
@@ -257,3 +261,345 @@ Scheme conv_val_mut := Induction for conv_val Sort Prop
   with conv_args_mut := Induction for conv_args Sort Prop.
 
 End Port.
+
+(** ** Term-level stacks
+
+    The terms denoted by the zippers: [F_app a] applies to [a],
+    [F_case ci p brs] matches. [zip t st] plugs [t] into [st], innermost
+    frame first (the order of [vconv.ml]'s stacks). *)
+Inductive frame : Type :=
+| F_app (a : term)
+| F_case (ci : case_info) (p : predicate term) (brs : list (branch term)).
+
+Definition fill_frame (f : frame) (t : term) : term :=
+  match f with
+  | F_app a => tApp t a
+  | F_case ci p brs => tCase ci p t brs
+  end.
+
+Fixpoint zip (t : term) (st : list frame) : term :=
+  match st with
+  | [] => t
+  | f :: st => zip (fill_frame f t) st
+  end.
+
+Lemma zip_app t st1 st2 : zip t (st1 ++ st2) = zip (zip t st1) st2.
+Proof. by elim: st1 t => //= f st1 IH t; rw IH. Qed.
+
+Lemma zip_apps t ts : zip t (map F_app ts) = mkApps t ts.
+Proof. by elim: ts t => //= a ts IH t; rw IH. Qed.
+
+(** ** What the VM relies on *)
+
+Section Inv.
+Context {cf : checker_flags} (Σ : global_env_ext).
+
+(** [Γ'] has the same length and the same let-bindings as [Γ]; only the
+    types of assumptions may differ (reduction cannot tell them apart,
+    [PCUICRedTypeIrrelevance]). *)
+Definition ctx_lb (Γ' Γ : context) : Prop := ∥ All2_fold (fun _ _ => pres_let_bodies) Γ' Γ ∥.
+
+(** [t] is well typed in a context that differs from [Γ] only in the types
+    of assumptions. Each side of a comparison is typed in its own context:
+    under a binder the two sides may have different domains, which the VM
+    does not compare. *)
+Definition wt_in (Γ : context) (t : term) : Prop :=
+  exists Γ', ctx_lb Γ' Γ /\ welltyped Σ Γ' t.
+
+(** [t] is denoted by a closure: an abstraction or a partially applied
+    constructor. *)
+Definition clos_term (t : term) : Prop := exists ρ n b, denote Σ (Vclos ρ n b) t.
+
+Definition conv_sq (Γ : context) (t u : term) : Prop := ∥ Σ ;;; Γ |- t =η u ∥.
+
+Definition frame_rel (R : context -> term -> term -> Prop) (Γ : context) (f1 f2 : frame) : Prop :=
+  match f1, f2 with
+  | F_app a1, F_app a2 => R Γ a1 a2
+  | F_case ci1 p1 brs1, F_case ci2 p2 brs2 =>
+    ci1 = ci2 /\ puinst p1 = puinst p2 /\
+    Forall2 (conv_sq Γ) (pparams p1) (pparams p2) /\
+    ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
+    R (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
+    Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+               R (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2
+  | _, _ => False
+  end.
+
+(** [vm_inv R]: [R Γ t1 t2] means "the VM may compare [t1] and [t2] in
+    [Γ]". The intended instance is "[t1] and [t2] are well typed in [Γ] with
+    convertible types (or are both types)"; each field is a property the VM
+    relies on, true of that instance by the metatheory of PCUIC with eta
+    (subject reduction, uniqueness of types, injectivity of products and
+    inductive types, all up to eta), which MetaRocq does not provide; they
+    are therefore hypotheses. *)
+Record vm_inv (R : context -> term -> term -> Prop) : Prop := {
+  (** compared terms are well scoped (from typing) *)
+  inv_scope Γ t1 t2 :
+    R Γ t1 t2 -> is_closed_context Γ /\ is_open_term Γ t1 /\ is_open_term Γ t2;
+  (** each side is well typed, up to the types of the assumptions of [Γ]:
+      this is what evaluation needs ([eval_sound]) *)
+  inv_wt Γ t1 t2 : R Γ t1 t2 -> wt_in Γ t1 /\ wt_in Γ t2;
+  (** subject reduction *)
+  inv_red Γ t1 t2 t1' t2' :
+    R Γ t1 t2 -> ∥ red Σ Γ t1 t1' ∥ -> ∥ red Σ Γ t2 t2' ∥ -> R Γ t1' t2';
+  (** eta on the fly, [conv_fun]: when one side is a function, both have a
+      product type, and both applied to a fresh variable of its domain are
+      comparable *)
+  inv_eta Γ t1 t2 :
+    R Γ t1 t2 -> clos_term t1 \/ clos_term t2 ->
+    exists na A, R (Γ ,, vass na A) (tApp (lift0 1 t1) (tRel 0)) (tApp (lift0 1 t2) (tRel 0));
+  (** products: the domains are comparable, and the codomains once the
+      domains are convertible; the binders have the same relevance *)
+  inv_prod Γ na1 A1 B1 na2 A2 B2 :
+    R Γ (tProd na1 A1 B1) (tProd na2 A2 B2) ->
+    eq_binder_annot na1 na2 /\ R Γ A1 A2 /\
+    (conv_sq Γ A1 A2 -> R (Γ ,, vass na1 A1) B1 B2);
+  (** constructors with the same tag and the same number of arguments are
+      the same constructor of the same inductive type, with convertible
+      parameters (the VM compares tags only) *)
+  inv_ctor Γ i1 c1 u1 pars1 ts1 i2 c2 u2 pars2 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
+    R Γ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)) ->
+    ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
+    #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
+    cstr_arity cd1 = #|ts1| -> cstr_arity cd2 = #|ts2| -> #|ts1| = #|ts2| ->
+    i1 = i2 /\ c1 = c2 /\ u1 = u2 /\ Forall2 (conv_sq Γ) pars1 pars2;
+  (** neutral terms: once the parts below a frame are convertible, the
+      frames are comparable: arguments, and for matches the same
+      annotation, universe instance, convertible parameters (the VM does
+      not store them), the same binder contexts up to names, comparable
+      return types and branches *)
+  inv_frame Γ c1 c2 f1 f2 o1 o2 :
+    R Γ (zip c1 (f1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
+    conv_sq Γ c1 c2 -> frame_rel R Γ f1 f2 }.
+
+End Inv.
+
+(** ** Soundness *)
+
+(** Substitution facts for going under binders. *)
+
+Lemma nth_error_rev_rels j i : i < j -> nth_error (List.rev (rels j)) i = Some (tRel i).
+Proof.
+  elim: j i => [|j IH] i Hi /=; first lia.
+  case: (Nat.lt_ge_cases i j) => H.
+  - by rw nth_error_app1 ?List.length_rev ?length_rels // IH.
+  - have -> : i = j by lia.
+    by rw nth_error_app2 List.length_rev length_rels // Nat.sub_diag.
+Qed.
+
+Lemma subst_ids_lift j k t : subst (List.rev (rels j)) k (lift j (k + j) t) = t.
+Proof.
+  induction t in k |- * using term_forall_list_ind; simpl; eauto;
+    try (f_equal; rewrite -> ?map_map_compose, ?compose_on_snd, ?compose_map_def,
+                  ?length_map, ?Nat.add_assoc, ?map_predicate_map_predicate; solve_all).
+  case: (Nat.leb_spec (k + j) n) => H1.
+  - rw (_ : (k <=? j + n) = true); first by apply/Nat.leb_spec0; lia.
+    rw (proj2 (nth_error_None _ _)); first by rw List.length_rev length_rels; lia.
+    by rw List.length_rev length_rels; congr tRel; lia.
+  - case: (Nat.leb_spec k n) => H2 //.
+    rw nth_error_rev_rels; first lia.
+    by rw /=; congr tRel; lia.
+Qed.
+
+(** Running a body under [j] fresh variables: the environment
+    [rev (fresh k j) ++ ρ] denotes [rev (rels j) ++ map (lift0 j) σ], and
+    the source term is lifted past the substitution. *)
+Lemma subst_peel σ j k t :
+  subst (List.rev (rels j) ++ map (lift0 j) σ) k (lift j (k + j + #|σ|) t) = subst σ (k + j) t.
+Proof.
+  rw subst_app_simpl List.length_rev length_rels.
+  have := distr_lift_subst_rec t σ j (k + j) 0.
+  rw !Nat.add_0_r => <-.
+  exact: subst_ids_lift.
+Qed.
+
+Section Sound.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
+Local Abbreviation lot := (lambda_of_term Σ).
+Local Abbreviation den := (den Σ).
+Local Abbreviation wt_in := (wt_in Σ).
+Local Abbreviation conv_sq := (conv_sq Σ).
+
+Definition ok (k : nat) (v : value) : bool := codeok v && levels_lt k v.
+
+Lemma Forall2_den_reindex k vs ts :
+  Forall2 (den k) vs ts <-> Forall2 (denote Σ) (map (reindex k) vs) ts.
+Proof.
+  split.
+  - by elim=> //= *; constructor.
+  - elim: vs ts => [|v vs IH] [|t ts] //= H; inversion H; subst; constructor; auto.
+Qed.
+
+Lemma ctx_lb_red Γ' Γ t u : ctx_lb Γ' Γ -> ∥ red Σ Γ' t u ∥ -> ∥ red Σ Γ t u ∥.
+Proof. by move=> [H] [Hr]; constructor; exact: context_pres_let_bodies_red H Hr. Qed.
+
+Lemma ctx_lb_length Γ' Γ : ctx_lb Γ' Γ -> #|Γ'| = #|Γ|.
+Proof. by move=> [H]; exact: All2_fold_length H. Qed.
+
+Lemma ok_split k vs : forallb (ok k) vs = forallb codeok vs && forallb (levels_lt k) vs.
+Proof. by elim: vs => //= v vs ->; rw /ok; case: (codeok v); case: (levels_lt k v); case: (forallb codeok vs). Qed.
+
+(** Evaluation, at depth [k], of a translated term well typed up to the
+    types of the assumptions. *)
+Lemma eval_den Γ k ρ l v s σ :
+  eval ρ l v -> lot s = Some l -> Forall2 (den k) ρ σ -> forallb (ok k) ρ ->
+  closedL #|ρ| l -> wt_in Γ (subst σ 0 s) ->
+  exists t', ∥ red Σ Γ (subst σ 0 s) t' ∥ /\ den k v t' /\ ok k v.
+Proof.
+  move=> He El /Forall2_den_reindex Hρ Hok Hcl [Γ' [Hlb [T HT]]].
+  have He' := eval_reindex k _ _ _ He.
+  have [t' [Hr Hd]] := eval_sound Σ wfΣ Γ' _ _ _ _ _ _ He' El Hρ HT.
+  exists t'; split; first exact: ctx_lb_red Hlb Hr.
+  split => //.
+  move: Hok; rw ok_split => /andP [Hc Hl].
+  rw /ok (eval_levels k _ _ _ He Hl) andbT -(codeok_ren (fun l => k - S l)).
+  apply: (eval_codeok _ _ _ (eval_wt_ar Σ wfΣ Γ' _ _ _ _ _ He' El Hρ (iswelltyped HT))).
+  - rw forallb_map; apply: forallb_impl_Forall Hc.
+    by apply/Forall_forall => x _; rw /reindex codeok_ren.
+  - by rw length_map.
+Qed.
+
+(** Scoping. *)
+
+Lemma red_open Γ t u :
+  is_closed_context Γ -> is_open_term Γ t -> ∥ red Σ Γ t u ∥ -> is_open_term Γ u.
+Proof.
+  move=> HΓ Ht [Hr]; apply: (red_on_free_vars Hr Ht).
+  by rw on_free_vars_ctx_on_ctx_free_vars.
+Qed.
+
+Lemma open_lift1 (Γ : context) (d : context_decl) (t : term) :
+  is_open_term Γ t -> is_open_term (Γ ,, d) (lift0 1 t).
+Proof.
+  move=> Ht; apply: on_free_vars_lift0.
+  rw (_ : #|Γ ,, d| = 1 + #|Γ|) // -shiftnP_add.
+Qed.
+
+Lemma red_conv Γ t u :
+  is_closed_context Γ -> is_open_term Γ t -> ∥ red Σ Γ t u ∥ -> conv_sq Γ t u.
+Proof. by move=> HΓ Ht [Hr]; constructor; exact: red_convSpecη. Qed.
+
+Lemma conv_trans Γ t u v :
+  is_closed_context Γ -> is_open_term Γ u -> conv_sq Γ t u -> conv_sq Γ u v -> conv_sq Γ t v.
+Proof. by move=> HΓ Hu [H1] [H2]; constructor; exact: convSpecη_trans H1 H2. Qed.
+
+Lemma conv_sym Γ t u : conv_sq Γ t u -> conv_sq Γ u t.
+Proof. by move=> [H]; constructor; exact: convSpecη_sym. Qed.
+
+Lemma conv_refl Γ t : conv_sq Γ t t.
+Proof. by constructor; exact: convSpecη_refl. Qed.
+
+(** Closing an eta step: if [c1] and [c2] applied to a fresh variable reduce
+    to convertible terms, then [c1 =η c2]. *)
+Lemma eta_close Ξ na A c1 c2 c1' c2' :
+  is_closed_context (Ξ ,, vass na A) -> is_open_term Ξ c1 -> is_open_term Ξ c2 ->
+  ∥ red Σ (Ξ ,, vass na A) (tApp (lift0 1 c1) (tRel 0)) c1' ∥ ->
+  ∥ red Σ (Ξ ,, vass na A) (tApp (lift0 1 c2) (tRel 0)) c2' ∥ ->
+  conv_sq (Ξ ,, vass na A) c1' c2' -> conv_sq Ξ c1 c2.
+Proof.
+  move=> HΓA H1 H2 Hr1 Hr2 H12.
+  have [HΞ HA] := on_free_vars_ctx_snoc_impl HΓA.
+  move: HA; rw /on_free_vars_decl /test_decl /= => HA.
+  have Ho1 : is_open_term (Ξ ,, vass na A) (tApp (lift0 1 c1) (tRel 0)).
+    by rw /= (open_lift1 Ξ (vass na A) c1 H1).
+  have Ho2 : is_open_term (Ξ ,, vass na A) (tApp (lift0 1 c2) (tRel 0)).
+    by rw /= (open_lift1 Ξ (vass na A) c2 H2).
+  have Happ : conv_sq (Ξ ,, vass na A) (tApp (lift0 1 c1) (tRel 0)) (tApp (lift0 1 c2) (tRel 0)).
+    apply: (conv_trans _ _ c1' _ HΓA (red_open _ _ _ HΓA Ho1 Hr1)); first exact: red_conv.
+    apply: (conv_trans _ _ c2' _ HΓA (red_open _ _ _ HΓA Ho2 Hr2)) => //.
+    exact: conv_sym (red_conv _ _ _ HΓA Ho2 Hr2).
+  case: Happ => Happ.
+  apply: (conv_trans _ _ (tLambda na A (tApp (lift0 1 c1) (tRel 0))) _ HΞ).
+    by rw /= HA shiftnP_add (open_lift1 Ξ (vass na A) c1 H1).
+    by constructor; apply: convSpecη_sym; exact: convSpecη_eta.
+  apply: (conv_trans _ _ (tLambda na A (tApp (lift0 1 c2) (tRel 0))) _ HΞ).
+    by rw /= HA shiftnP_add (open_lift1 Ξ (vass na A) c2 H2).
+    by constructor; exact: convSpecη_Lambda_bd.
+  by constructor; exact: convSpecη_eta.
+Qed.
+
+(** ** Applying values *)
+
+Lemma eval_args_Lrels vs ρ : eval_args (List.rev vs ++ ρ) (Lrels #|vs|) vs.
+Proof.
+  elim: vs ρ => [|v vs IH] ρ /=; first by constructor.
+  constructor.
+  - by constructor; rw -app_assoc nth_error_app2 List.length_rev // Nat.sub_diag.
+  - by rw -app_assoc; exact: IH.
+Qed.
+
+Lemma isApp_mkApps_ne h l t : mkApps h l = t -> ~~ isApp t -> h = t.
+Proof. by move=> /mkApps_nisApp H /H []. Qed.
+
+Lemma apply_nonnil f vs w : apply f vs w -> vs <> [].
+Proof. by case=> // ρ n b [|x vs1] vs2 v1 v. Qed.
+
+Lemma apply_den Γ k f vs w tf ts :
+  apply f vs w -> den k f tf -> Forall2 (den k) vs ts -> ok k f -> forallb (ok k) vs ->
+  wt_in Γ (mkApps tf ts) ->
+  exists t', ∥ red Σ Γ (mkApps tf ts) t' ∥ /\ den k w t' /\ ok k w.
+Proof.
+  move=> Ha Hf Hvs Hof Hovs Hwt.
+  have Hne := apply_nonnil _ _ _ Ha.
+  have Hlen := Forall2_length Hvs.
+  have He : eval (List.rev vs ++ [f]) (Lapp (Lrel #|vs|) (Lrels #|vs|)) w.
+    apply: eval_app (eval_args_Lrels vs [f]) _ Ha.
+    by constructor; rw nth_error_app2 List.length_rev // Nat.sub_diag.
+  have Hl : lot (mkApps (tRel #|vs|) (rels #|vs|)) = Some (Lapp (Lrel #|vs|) (Lrels #|vs|)).
+    rw lot_mkApps_other //.
+      by case: (vs) Hne => //= *.
+    by rw map_lot_rels opt_list_map_Some.
+  have Hσ : Forall2 (den k) (List.rev vs ++ [f]) (List.rev ts ++ [tf]).
+    by apply: Forall2_app; [exact: Forall2_rev | constructor].
+  have Es : subst (List.rev ts ++ [tf]) 0 (mkApps (tRel #|vs|) (rels #|vs|)) = mkApps tf ts.
+    rw subst_mkApps Hlen (subst_rels ts [tf]) /= Nat.sub_0_r nth_error_app2 List.length_rev //.
+    by rw Nat.sub_diag /= lift0_p.
+  have := eval_den Γ k _ _ _ _ _ He Hl Hσ _ _.
+  rw Es; apply => //.
+  - by rw forallb_app forallb_rev Hovs /= Hof.
+  - rw /= length_app List.length_rev /=.
+    apply/andP; split; first by apply/Nat.ltb_spec0; lia.
+    by apply: closedL_Lrels; lia.
+Qed.
+
+(** ** Fresh variables *)
+
+Lemma den_fresh k j : Forall2 (den (k + j)) (fresh k j) (rels j).
+Proof.
+  elim: j k => [|j IH] k /=; first by constructor.
+  constructor.
+  - rw /den /reindex /= (_ : k + S j - S k = j); first lia.
+    by apply: (den_accu _ _ [] _ []) => //; constructor.
+  - by rw (_ : k + S j = S k + j); [lia | exact: IH].
+Qed.
+
+Lemma ok_fresh K k j : k + j <= K -> forallb (ok K) (fresh k j).
+Proof.
+  elim: j k => [|j IH] k //= H.
+  have -> : forallb (ok K) (fresh (S k) j) by apply: IH; lia.
+  by rw andbT /ok /= andbT; apply/Nat.ltb_spec0; lia.
+Qed.
+
+Lemma length_fresh k j : #|fresh k j| = j.
+Proof. by elim: j k => //= j IH k; rw IH. Qed.
+
+Lemma fresh_snoc k j : fresh k (S j) = fresh k j ++ [fresh_var (k + j)].
+Proof.
+  elim: j k => [|j IH] k; first by rw /= Nat.add_0_r.
+  rw -[fresh k (S (S j))]/(fresh_var k :: fresh (S k) (S j)) IH.
+  by rw /= Nat.add_succ_r.
+Qed.
+
+Lemma ok_mono k k' v : k <= k' -> ok k v -> ok k' v.
+Proof. by move=> H /andP [Hc Hl]; rw /ok Hc (levels_lt_mono _ _ _ H Hl). Qed.
+
+Lemma forallb_ok_mono k k' vs : k <= k' -> forallb (ok k) vs -> forallb (ok k') vs.
+Proof. by move=> H; elim: vs => //= v vs IH /andP [/(ok_mono _ _ _ H) -> /IH]. Qed.
+
+Lemma den_lift_all k j vs ts :
+  Forall2 (den k) vs ts -> forallb (ok k) vs -> Forall2 (den (k + j)) vs (map (lift0 j) ts).
+Proof.
+  elim=> //= v t vs' ts' Hd _ IH /andP [/andP [Hc Hl] Ho].
+  by constructor; [exact: den_lift | exact: IH].
+Qed.
