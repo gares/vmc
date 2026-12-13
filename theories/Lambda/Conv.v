@@ -886,12 +886,12 @@ Qed.
 Lemma peel_body Γ Δ k j ρ σ n b t w :
   #|Γ| = k -> #|Δ| = j -> 0 < j <= n ->
   Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL (n + #|ρ|) b ->
-  otr Σ (mkApps (lift0 (n - j) t) (rels (n - j))) b ->
+  otr Σ (mkApps (lift0 (n - j) t) (rels (n - j))) b -> lam_like Σ (n - j) t ->
   apply (Vclos ρ n b) (fresh k j) w ->
   (n = j -> wt_in (Γ ,,, Δ) (subst σ j t)) ->
   exists c, ∥ red Σ (Γ ,,, Δ) (subst σ j t) c ∥ /\ den (k + j) w c /\ ok (k + j) w.
 Proof.
-  move=> HΓ HΔ Hj Hρ Hoρ Hb Ht Ha Hwt.
+  move=> HΓ HΔ Hj Hρ Hoρ Hb Ht HL Ha Hwt.
   have Hlen := Forall2_length Hρ.
   have Hb' : closedL (n + #|σ|) b by rw -Hlen.
   have Es := otr_lift Σ j (n + #|σ|) _ _ Hb' Ht.
@@ -916,7 +916,7 @@ Proof.
     exists (subst σ j t); split; first by constructor; apply: refl_red.
     split.
     + rw /den /reindex /= -Esub.
-      apply: den_clos; [exact/Forall2_den_reindex | lia | exact: Es].
+      apply: den_clos; [exact/Forall2_den_reindex | lia | exact: lam_like_lift HL | exact: Es].
     + move: Hoρ'; rw ok_split => /andP [Hc Hl'].
       rw /ok /= Hc Hl' /= andbT.
       by apply: closedL_up Hb _; rw length_app List.length_rev length_fresh; lia.
@@ -1236,9 +1236,11 @@ Proof.
   | H1 : denote _ (ren_val _ vd1) ?A1, H2 : denote _ (ren_val _ vd2) ?A2,
     E1 : Forall2 (denote _) (map _ ρ1) ?σ1, E2 : Forall2 (denote _) (map _ ρ2) ?σ2,
     B1 : otr _ (mkApps (lift0 (n1 - 1) ?B01) _) b1, B2 : otr _ (mkApps (lift0 (n2 - 1) ?B02) _) b2,
+    L1 : lam_like _ (n1 - 1) ?B01, L2 : lam_like _ (n2 - 1) ?B02,
     N1 : 0 < n1, N2 : 0 < n2 |- _ =>
       rename H1 into HdA1; rename H2 into HdA2; rename E1 into Hρ1; rename E2 into Hρ2;
-      rename B1 into Hb1; rename B2 into Hb2; rename N1 into Hn1; rename N2 into Hn2
+      rename B1 into Hb1; rename B2 into Hb2; rename N1 into Hn1; rename N2 into Hn2;
+      rename L1 into HL1; rename L2 into HL2
   end.
   move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
   match goal with |- conv_sq _ (tProd ?na1 ?A1 (subst ?σ1 1 ?B01)) (tProd ?na2 ?A2 (subst ?σ2 1 ?B02)) =>
@@ -1258,9 +1260,9 @@ Proof.
   have [HwB1 HwB2] := inv_wt _ _ HR _ _ _ HRB.
   match goal with |- conv_sq _ (tProd ?na1 _ _) _ =>
   have [c1 [Hr1 [Hc1 Hoc1]]] := peel_body Ξ [vass na1 _] k 1 ρ1 _ n1 b1 _ w1 HΞ erefl
-    ltac:(lia) Hρ1 Hoρ1 Hcb1 Hb1 Ha1 (fun _ => HwB1);
+    ltac:(lia) Hρ1 Hoρ1 Hcb1 Hb1 HL1 Ha1 (fun _ => HwB1);
   have [c2 [Hr2 [Hc2 Hoc2]]] := peel_body Ξ [vass na1 _] k 1 ρ2 _ n2 b2 _ w2 HΞ erefl
-    ltac:(lia) Hρ2 Hoρ2 Hcb2 Hb2 Ha2 (fun _ => HwB2) end.
+    ltac:(lia) Hρ2 Hoρ2 Hcb2 Hb2 HL2 Ha2 (fun _ => HwB2) end.
   have HRc := inv_red _ _ HR _ _ _ _ _ HRB Hr1 Hr2.
   have [HΞA [HsB1 HsB2]] := inv_scope _ _ HR _ _ _ HRB.
   have Hc12 : conv_sq (Ξ ,, vass na A) c1 c2.
@@ -1604,17 +1606,19 @@ Proof.
     subst ns; rw /= in He Hcl.
     have [c [Hr [Hd Hok]]] := eval_den (Ξ ,,, Δ) k ρ lt vt (preturn p) σ He Elt Hρ Hoρ Hcl ltac:(by rw -Hj).
     by split => //; left; split => //; exists c.
-  - have [ids [b [Ept' [Hle Hpeel]]]] : exists ids b, mkLlam ns lt = Llam ids b /\
+  - have [ids [b [Ept' [Hle [Hpeel HL]]]]] : exists ids b, mkLlam ns lt = Llam ids b /\
         #|pcontext p| <= #|ids| /\
-        otr Σ (mkApps (lift0 (#|ids| - #|pcontext p|) (preturn p)) (rels (#|ids| - #|pcontext p|))) b.
+        otr Σ (mkApps (lift0 (#|ids| - #|pcontext p|) (preturn p)) (rels (#|ids| - #|pcontext p|))) b /\
+        lam_like Σ (#|ids| - #|pcontext p|) (preturn p).
     { clear He Hcl; case: ns Hns => [|na ns'] Hns; first by simpl in Hns; lia.
       case: (Llam_dec lt) => [[ids' [b' Elt']]|Hnl].
       - subst lt; have [Hn' Hb'] := otr_Llam_inv _ _ _ _ Elt.
         exists ((na :: ns') ++ ids'), b'; split => //.
         rw length_app -Hns (_ : #|na :: ns'| + #|ids'| - #|na :: ns'| = #|ids'|); first lia.
-        by split => //; lia.
+        split; first lia.
+        by split => //; exact: otr_Llam_like Elt.
       - exists (na :: ns'), lt; split; first exact: mkLlam_nonlam.
-        rw -Hns Nat.sub_diag /= lift0_p; split => //. }
+        rw -Hns Nat.sub_diag /= lift0_p; split => //; split => //; exact: ll_zero. }
     rw Ept' in He Hcl.
     move: HΞ; inversion He; subst => HΞ.
     have Hok : ok k (Vclos ρ #|ids| b).
@@ -1623,7 +1627,7 @@ Proof.
     split => //; right; exists #|ids|, b; split => //; split; first lia.
     move=> v' Ha.
     have Hcl' : closedL (#|ids| + #|ρ|) b by move: Hcl => /=; rw Nat.add_comm.
-    apply: (peel_body Ξ Δ k #|pcontext p| ρ σ #|ids| b (preturn p) v' HΞ HΔ _ Hρ Hoρ Hcl' Hpeel Ha) => //.
+    apply: (peel_body Ξ Δ k #|pcontext p| ρ σ #|ids| b (preturn p) v' HΞ HΔ _ Hρ Hoρ Hcl' Hpeel HL Ha) => //.
     lia.
 Qed.
 
@@ -2006,7 +2010,8 @@ Proof.
     by apply: forallb_ok_mono Hoρ; lia.
   split.
   - rw /den /reindex /= -Esub.
-    by apply: den_clos; [exact/Forall2_den_reindex | exact: Hm | exact: Es].
+    apply: den_clos; [exact/Forall2_den_reindex | exact: Hm | | exact: Es].
+    exact: lam_like_lift (otr_decompose_like _ _ _ _ _ Ht Hdec).
   - move: Hoρ'; rw ok_split => /andP [Hc Hl'].
     rw /ok /= Hc Hl' /= andbT.
     by apply: closedL_up Hcb _; rw length_app List.length_rev length_fresh; lia.

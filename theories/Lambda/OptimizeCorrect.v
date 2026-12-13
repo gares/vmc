@@ -26,58 +26,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 Local Open Scope sigma_scope.
 
-(** ** Sigma calculus *)
-
-Lemma lift0_inst n t : lift0 n t = inst (↑^n) t.
-Proof. by rw lift0_rename rename_inst; apply: inst_ext; apply: ren_shiftk. Qed.
-
-Lemma lift1_inst_shift t : lift0 1 t = inst ↑ t.
-Proof. by rw lift0_inst; apply: inst_ext => i. Qed.
-
-Lemma liftn_inst n σ t : lift0 n (inst σ t) = inst (⇑^n σ) (lift0 n t).
-Proof.
-rw !lift0_inst !inst_assoc; apply: inst_ext => i.
-by rw (shiftn_Upn n σ i).
-Qed.
-
-Lemma lift1_inst σ t : lift0 1 (inst σ t) = inst (⇑ σ) (lift0 1 t).
-Proof. by rw liftn_inst; apply: inst_ext; apply: Upn_1. Qed.
-
-Lemma Upn_lt n σ i : i < n -> (⇑^n σ) i = tRel i.
-Proof. by move=> H; rw -(@up_Upn n σ i) /up; case: Nat.leb_spec => //; lia. Qed.
-
-Lemma Upn_ids n : ⇑^n ids =1 ids.
-Proof.
-move=> i; rw -(@up_Upn n ids i) /up; case: Nat.leb_spec => H //=.
-by rw /ids; f_equal; lia.
-Qed.
-
-Lemma inst_Upn_ids n t : inst (⇑^n ids) t = t.
-Proof. by rw (inst_ext _ _ (Upn_ids n)) subst_ids. Qed.
-
-Lemma Upn_shift j i : (⇑^j ↑) i = tRel (if j <=? i then S i else i).
-Proof.
-rw -(@up_Upn j ↑ i) /up; case: Nat.leb_spec => H //=.
-cbn; f_equal; lia.
-Qed.
-
-Lemma Upn_shiftk j k i : (⇑^j (↑^k)) i = tRel (if j <=? i then k + i else i).
-Proof.
-rw -(@up_Upn j (↑^k) i) /up; case: Nat.leb_spec => H //=.
-cbn; f_equal; lia.
-Qed.
-
-Lemma inst_rels n σ : map (inst (⇑^n σ)) (rels n) = rels n.
-Proof.
-suff H : forall k, k <= n -> map (inst (⇑^n σ)) (rels k) = rels k by apply: H.
-elim=> [|k IH] Hk //=.
-rw IH; first lia.
-by rw Upn_lt //; lia.
-Qed.
-
-Lemma mkApps_lift_inst n σ t :
-  mkApps (lift0 n (inst σ t)) (rels n) = inst (⇑^n σ) (mkApps (lift0 n t) (rels n)).
-Proof. by rw inst_mkApps inst_rels liftn_inst. Qed.
+(** ** Sigma calculus (more in Otr.v) *)
 
 Lemma inst_lift1_cons σ a x : inst (a ⋅ σ) (lift0 1 x) = inst σ x.
 Proof. by rw lift1_inst_shift inst_assoc. Qed.
@@ -299,6 +248,7 @@ case: (Llam_dec b) => [[ns2 [b2 E]]|Hnl]; last by rw mkLlam_nonlam.
 subst b; have -> : mkLlam (na :: ns) (Llam ns2 b2) = Llam ((na :: ns) ++ ns2) b2 by [].
 have [Hn2 H2] := otr_Llam_inv _ _ _ _ H1.
 apply: o_lam; first by rw length_app; lia.
+  by rw length_app; apply: ll_app (otr_Llam_like _ _ _ _ H) (otr_Llam_like _ _ _ _ H1).
 have := mkApps_lift_rels t #|na :: ns| (#|na :: ns| + #|ns2|) ltac:(lia).
 have -> : #|na :: ns| + #|ns2| - #|na :: ns| = #|ns2| by lia.
 by rw length_app => <-.
@@ -357,7 +307,9 @@ Lemma otr_Llam_inst σ t ns b b' :
   otr Σ t (Llam ns b) -> (forall T, otr Σ T b -> otr Σ (inst (⇑^#|ns| σ) T) b') ->
   otr Σ (inst σ t) (Llam ns b').
 Proof.
-by move/otr_Llam_inv => [Hn H] Hb; apply: o_lam => //; rw mkApps_lift_inst; apply: Hb.
+move=> Ht Hb; have [Hn H] := otr_Llam_inv _ _ _ _ Ht; apply: o_lam => //.
+  exact: lam_like_inst (otr_Llam_like _ _ _ _ Ht).
+by rw mkApps_lift_inst; apply: Hb.
 Qed.
 
 Lemma otr_Lapp_inst σ t f args f' g :
@@ -383,15 +335,19 @@ Qed.
 
 (** The codomain of a product, given by its body under [ns] binders. *)
 Lemma otr_prod_body_mkLlam B ns x :
-  0 < #|ns| -> otr Σ (mkApps (lift0 (#|ns| - 1) B) (rels (#|ns| - 1))) x ->
-  exists ns' b', mkLlam ns x = Llam ns' b' /\ 0 < #|ns'| /\
+  0 < #|ns| -> lam_like Σ (#|ns| - 1) B ->
+  otr Σ (mkApps (lift0 (#|ns| - 1) B) (rels (#|ns| - 1))) x ->
+  exists ns' b', mkLlam ns x = Llam ns' b' /\ 0 < #|ns'| /\ lam_like Σ (#|ns'| - 1) B /\
     otr Σ (mkApps (lift0 (#|ns'| - 1) B) (rels (#|ns'| - 1))) b'.
 Proof.
-case: ns => [|na ns] /= Hn Hx; first lia.
+case: ns => [|na ns] /= Hn HB Hx; first lia.
 case: (Llam_dec x) => [[ns2 [b2 E]]|Hnl].
 - subst x; exists ((na :: ns) ++ ns2), b2; split => //.
   have [Hn2 H2] := otr_Llam_inv _ _ _ _ Hx.
   split; first by rw length_app /=; lia.
+  split.
+    have -> : #|(na :: ns) ++ ns2| - 1 = #|ns| - 0 + #|ns2| by rw length_app /=; lia.
+    exact: ll_app HB (otr_Llam_like _ _ _ _ Hx).
   have := mkApps_lift_rels B (#|ns| - 0) (#|ns| - 0 + #|ns2|) ltac:(lia).
   rw (_ : #|ns| - 0 + #|ns2| - (#|ns| - 0) = #|ns2|); first lia.
   move=> E; move: H2; rw E => H2.
@@ -408,15 +364,16 @@ Lemma otr_Lprod_inst σ t d c d' c' (g : nat -> lambda -> lambda) :
      forall T, otr Σ T b -> otr Σ (inst (⇑^#|ns| σ) T) (g #|ns| b)) ->
   otr Σ (inst σ t) (Lprod d' c').
 Proof.
-move/otr_Lprod_inv_body => [na [A [B [ns [b [Hr [HA [Ec [Hn HB]]]]]]]]] Hd Hc.
+move/otr_Lprod_inv_body => [na [A [B [ns [b [Hr [HA [Ec [Hn [HBl HB]]]]]]]]]] Hd Hc.
 have [Ec' Hg] := Hc _ _ Ec.
 have HB' : otr Σ (mkApps (lift0 (#|ns| - 1) (inst (⇑ σ) B)) (rels (#|ns| - 1))) (g #|ns| b).
   rw -inst_Upn1 mkApps_lift_inst inst_Upn_Upn.
   by rw (_ : #|ns| - 1 + 1 = #|ns|); [lia | apply: Hg].
-have [ns' [b' [E' [Hn' HB'']]]] := otr_prod_body_mkLlam _ _ _ Hn HB'.
+have [ns' [b' [E' [Hn' [HBl' HB'']]]]] :=
+  otr_prod_body_mkLlam _ _ _ Hn (lam_like_inst _ _ _ _ HBl) HB'.
 apply: o_red (sred_inst _ σ _ _ Hr) _; rw Ec' E' /=.
 apply: o_prod => //; first exact: Hd.
-by rw inst_up inst_Upn1.
+all: by rw inst_up inst_Upn1.
 Qed.
 
 Lemma otr_Llet_dec σ t na d b : otr Σ t (Llet na d b) ->
@@ -664,8 +621,10 @@ Qed.
 Lemma lstate_step t id lids body :
   otr Σ t (lstate (id :: lids) body) -> otr Σ (tApp (lift0 1 t) (tRel 0)) (lstate lids body).
 Proof.
-move=> /= /otr_Llam_inv [_ H]; case: lids H => [|id' lids] H //=.
+move=> /= Ht; have [_ H] := otr_Llam_inv _ _ _ _ Ht.
+case: lids Ht H => [|id' lids] Ht H //=.
 apply: o_lam; first by rw /=; lia.
+  by have := lam_like_rels _ _ 1 _ (otr_Llam_like _ _ _ _ Ht); rw /= ?Nat.sub_0_r.
 have E : mkApps (lift0 (S #|lids|) (tApp (lift0 1 t) (tRel 0))) (rels (S #|lids|)) =
   mkApps (lift0 (S (S #|lids|)) t) (rels (S (S #|lids|))).
   exact: (mkApps_lift_rels t 1 (S (S #|lids|)) ltac:(lia)).
@@ -887,8 +846,8 @@ Theorem lval_pass_otr l : forall t, otr Σ t l -> otr Σ t (lval_pass l).
 Proof.
 elim/lambda_ind_otr: l.
 - by [].
-- move=> ns b IH t /otr_Llam_inv [Hn H] /=.
-  by apply: o_lam Hn _; apply: IH.
+- move=> ns b IH t Ht /=; have [Hn H] := otr_Llam_inv _ _ _ _ Ht.
+  by apply: o_lam Hn (otr_Llam_like _ _ _ _ Ht) _; apply: IH.
 - move=> f args IHf IHa t /otr_Lapp_inv [h [targs [Hr [Hne [Hh Ha]]]]] /=.
   apply: o_red Hr _; apply: o_app Hne (IHf _ Hh) _.
   rw -(map_id targs); apply: Forall2_map2 Ha _.
@@ -919,7 +878,7 @@ elim/lambda_ind_otr: l.
   + by apply: (Forall_impl IHbs) => a Ha T HT; rw inst_Upn_ids; apply: Ha.
 - by [].
 - by [].
-- move=> d c IHd IHc IHb t /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn HB]]]]]]]]].
+- move=> d c IHd IHc IHb t /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn [HBl HB]]]]]]]]]].
   subst c; apply: o_red Hr _ => /=; apply: o_prod => //; first exact: IHd.
   exact: (IHb _ _ erefl _ HB).
 - move=> na d b IHd IHb t /otr_Llet_inv [h [pre [a [post [Hr [Ha Hb]]]]]] /=.
@@ -986,11 +945,13 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     by case: (args) Hne => [|a args'] // _ /=; have := size_pos a; lia.
   + by apply: IHargs Eargs; rw size_mkApps; have := size_pos h; lia.
 - move=> ind c u pars mib oib cdecl tag Hi Hle Hpos _ _.
-  by apply: o_lam; rw repeat_length //; apply: otr_expand Hi Hle.
+  apply: o_lam; rw repeat_length //; last exact: otr_expand Hi Hle.
+  by apply: ll_ctor Hi _; lia.
 - move=> ind c u pars args mib oib cdecl tag las Hi Hp Ha Eargs _ IHargs.
   rw mkApps_app; apply: o_app.
   + by case: (args) Ha => //= ; lia.
   + apply: o_lam; rw repeat_length; first lia.
+      by apply: ll_ctor Hi _; lia.
     have := otr_expand Σ ind c u pars mib oib cdecl tag Hi ltac:(lia).
     by rw Hp Nat.sub_diag.
   + by apply: IHargs Eargs; rw size_mkApps list_size_app /=; lia.
@@ -1015,6 +976,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
 - by move=> ind _ _; apply: o_ind.
 - move=> na A B ld lc EA EB IHs _; apply: o_prod => //.
   + by apply: IHs EA; rw /=; lia.
+  + exact: ll_zero.
   + by rw /= lift0_p; apply: IHs EB; rw /=; lia.
 - move=> mfix i defs Ed IHs _; apply: o_fix; apply: lambda_of_fixdefs_otr Ed => d Hd.
   have := In_list_size (def_size size) _ _ Hd.
