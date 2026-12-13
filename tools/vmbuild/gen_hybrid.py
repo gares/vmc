@@ -5,7 +5,8 @@ Usage: gen_hybrid.py --mode MODE --upstream BYTERUN --verified CSRC
                      --refinedc-h REFINEDC_H --out BYTERUN_OUT
                      [--root-dune ROOT_DUNE_IN ROOT_DUNE_OUT]
 
-MODE is one of hybrid, switch, hybrid-lto, hybrid-inline, hybrid-nosync.
+MODE is one of hybrid, switch, hybrid-lto, hybrid-inline, hybrid-nosync,
+hybrid-regs, hybrid-regs-env, hybrid-regs-pcsp.
 
 BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
 (c/src), BYTERUN_OUT the kernel/byterun of the copied Rocq tree to write
@@ -64,6 +65,15 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  MAKESWITCHBLOCK before rocq_makeswitchblock_save). With
                  every function inlined the struct's address does not
                  escape, so GCC can keep its fields in registers.
+  hybrid-regs    as hybrid-nosync, but pc, sp, accu are local register
+                 variables pinned to upstream's registers (PC_REG, SP_REG,
+                 ACCU_REG: r15, r14, r13 on x86-64), copied into the struct
+                 before each verified step and back after it (as hybrid's
+                 sync, without the GC root); rocq_env, rocq_extra_args stay
+                 the struct's fields.
+  hybrid-regs-env  hybrid-regs, and rocq_env a local pinned to r12 (x86-64;
+                 x22 on AArch64) too.
+  hybrid-regs-pcsp hybrid-regs with only pc and sp pinned (accu a field).
 """
 import argparse
 import hashlib
@@ -238,15 +248,36 @@ def check_stack_block(interp):
 
 VMC_INLINE = "static inline __attribute__((always_inline))"
 
+# Modes whose registers are the struct's fields, except the ones listed:
+# local register variables pinned to the registers of REG_MACROS, copied
+# into the struct before each verified step and back after it.
+FIELD_MODES = {
+    "hybrid-nosync": [],
+    "hybrid-regs": ["pc", "sp", "accu"],
+    "hybrid-regs-env": ["pc", "sp", "accu", "rocq_env"],
+    "hybrid-regs-pcsp": ["pc", "sp"],
+}
+REG_TYPES = {"pc": "code_t", "sp": "value *", "accu": "value", "rocq_env": "value"}
+REG_FIELDS = {"pc": "pc", "sp": "sp", "accu": "accu", "rocq_env": "env",
+              "rocq_extra_args": "extra_args"}
+# The register macro of each local: upstream's PC_REG, SP_REG, ACCU_REG, and
+# for rocq_env a callee-saved register upstream leaves free.
+REG_MACROS = {"pc": "PC_REG", "sp": "SP_REG", "accu": "ACCU_REG", "rocq_env": "VMC_ENV_REG"}
+ENV_REG_DEF = ("#if defined(PC_REG) && defined(__x86_64__)\n#define VMC_ENV_REG asm(\"%r12\")\n"
+               "#elif defined(PC_REG) && defined(__aarch64__)\n#define VMC_ENV_REG asm(\"%x22\")\n"
+               "#else\n#define VMC_ENV_REG\n#endif\n")
+
 
 def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
                inline=None):
     """inline: None (hybrid), or (defs, macros, digest) for the single
-    translation unit of modes hybrid-inline and hybrid-nosync."""
+    translation unit of modes hybrid-inline, hybrid-nosync, hybrid-regs*."""
     text = after_line(interp, '#include "rocq_values.h"', NO_THREADED)
     if mode == "switch":
         return text, []
-    nosync = mode == "hybrid-nosync"
+    nosync = mode in FIELD_MODES
+    locals_ = FIELD_MODES.get(mode, [])
+    fields = [r for r in REG_FIELDS if r not in locals_]
     names, reg_lines = regs
     cs = check_stack_block(interp)
     if inline is None:
@@ -298,7 +329,21 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "_Static_assert(sizeof(struct vm_state) == 6 * sizeof(value), \"struct vm_state layout\");",
         ]
         tstatic = VMC_INLINE + " "
-    if nosync:
+    if locals_:
+        sync = [
+            "/* %s: the registers %s are local register" % (mode, ", ".join(locals_)),
+            "   variables, copied into the struct before each verified step and",
+            "   back after it; the other registers are the struct's fields (macros",
+            "   in rocq_interprete); its global_data, not a GC root, is set from the",
+            "   root rocq_global_data before each verified step. */",
+            "#define VMC_SYNC_IN do { %s vmc_st.global_data = rocq_global_data; } while (0)"
+            % " ".join("vmc_st.%s = %s;" % (REG_FIELDS[r], r) for r in locals_),
+            "#define VMC_SYNC_OUT do { %s } while (0)"
+            % " ".join("%s = vmc_st.%s;" % (r, REG_FIELDS[r]) for r in locals_),
+        ]
+        if "rocq_env" in locals_:
+            sync.append(ENV_REG_DEF)
+    elif nosync:
         sync = [
             "/* hybrid-nosync: the registers are the struct's fields (macros in",
             "   rocq_interprete); its global_data, not a GC root, is set from the root",
@@ -363,14 +408,28 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
                      "  register value * sp;\n  register value accu;\n#endif\n")
         if text.count(regs_decl) != 1:
             die("register declarations not found")
+        if locals_:
+            comment = (
+                "  /* VMC %s: the registers %s are local register\n"
+                "     variables (upstream's PC_REG, SP_REG, ACCU_REG where it pins them),\n"
+                "     copied into the struct handed to the verified step functions\n"
+                "     before each step and back after it; the other registers are the\n"
+                "     struct's fields; its global_data is set from rocq_global_data\n"
+                "     before each step. */\n" % (mode, ", ".join(locals_)))
+            decls = "".join(
+                "#ifdef %s\n  register %s %s %s;\n#else\n  register %s %s;\n#endif\n"
+                % (REG_MACROS[r], REG_TYPES[r], r, REG_MACROS[r], REG_TYPES[r], r)
+                for r in locals_)
+        else:
+            comment = (
+                "  /* VMC hybrid-nosync: the registers are the fields of the struct\n"
+                "     handed to the verified step functions (no copy in and out); its\n"
+                "     global_data is set from rocq_global_data before each step. */\n")
+            decls = ""
         text = text.replace(regs_decl, (
-            "  /* VMC hybrid-nosync: the registers are the fields of the struct\n"
-            "     handed to the verified step functions (no copy in and out); its\n"
-            "     global_data is set from rocq_global_data before each step. */\n"
-            "  struct vm_state vmc_st;\n"
-            "#define pc (vmc_st.pc)\n#define sp (vmc_st.sp)\n#define accu (vmc_st.accu)\n"
-            "#define rocq_env (vmc_st.env)\n#define rocq_extra_args (vmc_st.extra_args)\n"
-            "  rocq_env = vmc_arg_env;\n  rocq_extra_args = vmc_arg_extra_args;\n"
+            comment + "  struct vm_state vmc_st;\n" + decls
+            + "".join("#define %s (vmc_st.%s)\n" % (r, REG_FIELDS[r]) for r in fields)
+            + "  rocq_env = vmc_arg_env;\n  rocq_extra_args = vmc_arg_extra_args;\n"
             "  vmc_st.global_data = rocq_global_data;\n"), 1)
         sig = "value rocq_env, long rocq_extra_args)\n{"
         if text.count(sig) != 1:
@@ -424,8 +483,8 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         if not m:
             die("rocq_interprete not found")
         end = match_brace(text, m.end() - 1) + 1
-        text = (text[:end] + "\n#undef pc\n#undef sp\n#undef accu\n#undef rocq_env\n"
-                "#undef rocq_extra_args\n" + text[end:])
+        text = (text[:end] + "\n" + "".join("#undef %s\n" % r for r in fields)
+                + text[end:])
     return text, done
 
 
@@ -437,7 +496,7 @@ def gen_dune(dune, mode):
               "  (flags :standard (:include %{project_root}/config/dune.c_flags)))")
     if stanza not in dune:
         die("foreign_stubs stanza of kernel/byterun/dune not found")
-    if mode in ("hybrid-inline", "hybrid-nosync"):
+    if mode == "hybrid-inline" or mode in FIELD_MODES:
         # rocq_interp.c includes the verified files: their RefinedC
         # annotations (-Wno-attributes) and <refinedc.h> (-I .).
         return dune.replace(stanza, stanza[:-2] + (
@@ -476,7 +535,7 @@ def gen_root_dune(dune):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", required=True,
-                    choices=["hybrid", "switch", "hybrid-lto", "hybrid-inline", "hybrid-nosync"])
+                    choices=["hybrid", "switch", "hybrid-lto", "hybrid-inline"] + list(FIELD_MODES))
     ap.add_argument("--root-dune", nargs=2, metavar=("IN", "OUT"))
     ap.add_argument("--upstream", required=True)
     ap.add_argument("--verified", required=True)
@@ -509,7 +568,7 @@ def main():
         if calls[0] not in protos:
             die("no definition of %s" % calls[0])
     inline = None
-    if a.mode in ("hybrid-inline", "hybrid-nosync"):
+    if a.mode == "hybrid-inline" or a.mode in FIELD_MODES:
         h = hashlib.sha256()
         for f in VERIFIED_FILES:
             h.update(rd(a.verified, f).encode())
