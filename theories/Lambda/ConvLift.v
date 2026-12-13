@@ -65,11 +65,104 @@ Definition closed_brs (k : nat) (brs : lam_branches) : bool :=
   forallb (closedL k) (constant_branches brs) &&
   forallb (fun '(ids, b) => closedL (k + #|ids|) b) (nonconstant_branches brs).
 
+(** Induction on lambda code, with the nested lists. *)
+Lemma lambda_ind' (P : lambda -> Prop) :
+  (forall n, P (Lrel n)) ->
+  (forall ids b, P b -> P (Llam ids b)) ->
+  (forall f args, P f -> Forall P args -> P (Lapp f args)) ->
+  (forall tag, P (Lint tag)) ->
+  (forall tag args, Forall P args -> P (Lmakeblock tag args)) ->
+  (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
+     Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
+  (forall s, P (Lsort s)) ->
+  (forall ind, P (Lind ind)) ->
+  (forall d c, P d -> P c -> P (Lprod d c)) ->
+  forall t, P t.
+Proof.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c].
+- exact: Hrel.
+- exact: Hlam (IH b).
+- apply: Happ (IH f) _.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- exact: Hint.
+- apply: Hmb.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- apply: Hcase (IH pt) (IH sc) _ _.
+  + exact: ((fix F l : Forall P l :=
+               match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) cs).
+  + exact: ((fix F (l : list (list aname * lambda)) : Forall (fun p => P p.2) l :=
+               match l with
+               | [] => Forall_nil _
+               | a :: l => Forall_cons _ (IH a.2) (F l)
+               end) bs).
+- exact: Hsort.
+- exact: Hind.
+- exact: Hprod (IH d) (IH c).
+Qed.
+
+Lemma map_id_Forall {A} (f : A -> A) l :
+  Forall (fun x => f x = x) l -> map f l = l.
+Proof. by elim=> //= x l' Hx _ IH; rw Hx IH. Qed.
+
+Lemma Forall_map_id {A} (f : A -> A) l :
+  map f l = l -> Forall (fun x => f x = x) l.
+Proof. elim: l => //= x l IH [Hx /IH]; by constructor. Qed.
+
+Lemma map_fix_Forall {A} (P : A -> Prop) (Q : A -> bool) (f : A -> A) l :
+  Forall (fun x => Q x -> f x = x) l -> forallb Q l -> map f l = l.
+Proof. by elim=> //= x l' Hx _ IH /andP [/Hx -> /IH ->]. Qed.
+
 Lemma liftL_closed n k k' l : closedL k l -> k <= k' -> liftL n k' l = l.
-Proof. Admitted.
+Proof.
+elim/lambda_ind': l k k' => /=.
+- move=> i k k' /Nat.ltb_spec0 Hi Hk; case: Nat.ltb_spec => //; lia.
+- move=> ids b IH k k' Hb Hk; f_equal; apply: IH Hb _; lia.
+- move=> f args IHf IHa k k' /andP [Hf Ha] Hk; rw (IHf k k') //; f_equal.
+  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Ha).
+  apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
+- by [].
+- move=> tag args IHa k k' Ha Hk; f_equal.
+  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Ha).
+  apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
+- move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs k k' /= /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs] Hk.
+  rw (IHpt k k') // (IHsc k k') //.
+  rw (map_fix_Forall (fun _ => True) _ _ _ _ Hcs); first by apply: (Forall_impl IHcs) => x Hx Hc; exact: Hx Hc Hk.
+  rw (map_fix_Forall (fun _ => True) _ _ _ _ Hbs) //.
+  apply: (Forall_impl IHbs) => -[ids b] /= Hx Hc; rw (Hx (k + #|ids|) (k' + #|ids|)) //; lia.
+- by [].
+- by [].
+- move=> d c IHd IHc k k' /andP [Hd Hc] Hk; by rw (IHd k k') // (IHc k k').
+Qed.
+
+Lemma forallb_Forall2 {A} (P Q : A -> Prop) (b : A -> bool) l :
+  Forall P l -> Forall Q l -> (forall x, P x -> Q x -> b x) -> forallb b l.
+Proof.
+move=> HP; elim: HP => //= x l' Hx _ IH HQ H; inversion HQ; subst.
+by rw (H x) //= IH.
+Qed.
 
 Lemma closedL_liftL1 k l : liftL 1 k l = l -> closedL k l.
-Proof. Admitted.
+Proof.
+elim/lambda_ind': l k => /=.
+- move=> i k [] ; case: Nat.ltb_spec => //= H E; lia.
+- by move=> ids b IH k [/IH].
+- move=> f args IHf IHa k [/IHf -> /Forall_map_id Ha] /=.
+  by apply: (forallb_Forall2 _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
+- by [].
+- move=> tag args IHa k [/Forall_map_id Ha].
+  by apply: (forallb_Forall2 _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
+- move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs k [/IHpt -> /IHsc -> /Forall_map_id Hcs /Forall_map_id Hbs] /=.
+  apply/andP; split.
+  + by apply: (forallb_Forall2 _ _ _ _ IHcs Hcs) => x H1 H2; apply: H1.
+  + apply: (forallb_Forall2 _ _ _ _ IHbs Hbs) => -[ids b] /= H1 H2; apply: H1.
+    by case: H2.
+- by [].
+- by [].
+- by move=> d c IHd IHc k [/IHd -> /IHc ->].
+Qed.
 
 (** The translation commutes with lifting. *)
 Lemma lot_lift Σ n k t :
