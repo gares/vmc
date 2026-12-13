@@ -153,6 +153,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] Discharge L1 termination (`Hterm`): converse simulation `back`/`compile_program_terminates` (`theories/Compile/SimBack.v`) and `_halting` slice/main theorems (`theories/Main/Halting.v`), with `Hterm` replaced by L1 progress `~ wrong ρ lam`
 - [ ] L1 progress from typing: `~ wrong` for `vm_lambda_of_term` code of well-typed terms (needs a typed invariant on L1 values; `otr`/`denote` are too loose for closures)
 - [ ] `Print Assumptions` shows only the trusted base
+- [ ] Run the final cost report: `scripts/proof-timing.sh --frontend` (full run, under the shared lock), then `scripts/cost-report.sh`; commit `logs/proof-timing/<date>.tsv` and `reports/cost-<date>.*`
 - [x] Rewrite check (F): `scripts/check-rewrites.sh`, every `ORIG:` against upstream and `c/DISCREPANCIES.md` (in `scripts/check.sh`)
 - [x] Differential testing (F), first version: `scripts/difftest.sh`, extracted compiler model vs Rocq's `Vmbytegen` on a 45-term corpus (0 unexplained differences)
 - [x] Differential testing (F): return types, sorts, inductive types and products compared exactly (92-term corpus, 0 unexplained differences)

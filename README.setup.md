@@ -92,6 +92,8 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
 | `refinedc check c/src/FILE.c` | Verify one C file |
 | `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 2 minutes for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
+| `scripts/proof-timing.sh [--frontend] [--files FILE.v...]` | CPU time of checking every proof file, for the cost report (see "Cost report" below) |
+| `scripts/cost-report.sh` | Cost report: tokens, USD and proof-checking CPU per layer, and per instruction for L4 (see "Cost report" below) |
 | `scripts/difftest.sh` | Differential test of the compiler model against Rocq's bytecode compiler (below) |
 | `scripts/convdiff.sh` | Differential test of the conversion test model against Rocq's `Vconv` (below) |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
@@ -393,6 +395,63 @@ jq -r '.resourceLogs[]?.scopeLogs[].logRecords[]
 
 `cost_usd` is Claude Code's estimate at list prices, not a billed amount; the
 token counts are exact.
+
+### Cost report (`scripts/proof-timing.sh`, `scripts/cost-report.sh`)
+
+Meant to run once at the very end, when everything is complete (open box in
+PLAN.md, M3). Two steps:
+
+1. **Proof-checking CPU**: `scripts/proof-timing.sh --frontend --lock LOCK`
+   compiles every `.v` of `theories/` and `c/src/proofs/**` (the files in git)
+   one at a time with the flags dune passes (as `scripts/rocq-timing.sh`), with
+   `rocq c -time-file`, under the 20 GB memory cap and the 180 s per-command
+   limit, and measures each compilation's user+sys CPU with `/usr/bin/time`.
+   `dune rocq top` builds each file's dependencies first (untimed), so every
+   file is timed once, on one core. It writes `logs/proof-timing/<date>.tsv`
+   (`file cpu_s user_s sys_s wall_s max_rss_mb status slowest_s
+   slowest_sentence`, after a `#` header with the date, commit and CPU count);
+   commit it. `--frontend` adds one row per `c/src/*.c` for RefinedC's front
+   end (`refinedc check --no-build`, a fraction of a second; the files it
+   regenerates are put back as they were). The whole run holds the shared
+   lock: `--lock FILE` (default `$VMC_LOCK`, else `${TMPDIR:-/tmp}/vmc-rc.lock`;
+   agents pass the session's `rc.lock`). `--files F.v...` times a subset (for
+   testing), `--out FILE` writes elsewhere. The full run takes as long as a
+   sequential build of the whole development.
+2. **Report**: `scripts/cost-report.sh` (`tools/cost/report.py`, Python 3
+   standard library only) reads the telemetry (`telemetry/`, as
+   `otel/report.sh`), the agent transcripts, the newest timing log and the
+   layer mapping [tools/cost/layers.json](tools/cost/layers.json), and writes
+   `reports/cost-<date>.md` (tables and the method) plus
+   `-layers.tsv`, `-opcodes.tsv`, `-agents.tsv` and `.json`. Options:
+   `--telemetry DIR`, `--timing FILE`, `--projects-dir DIR` (default
+   `~/.claude/projects/<main checkout path, / and . as ->`, where Claude Code
+   keeps the transcripts: on a new machine point it at the copied directory),
+   `--sessions DIR...` (default: every session directory there),
+   `--out-dir`, `--date`. The transcripts are only read, never copied; the
+   agents table carries only agent ids, the task descriptions and figures.
+
+How usage is attributed (estimates; the report repeats this):
+- Usage per agent is exact (telemetry `api_request` events by `agent_id`).
+  Main-session requests go to *coordination*; requests of sessions of other
+  projects (the collector is per machine) are excluded.
+- An agent's usage is split over layers in proportion to its **write
+  operations** per layer: `Edit`/`Write` calls and `Bash` commands that write
+  files (redirections, `sed -i`, `tee`, `cp`/`mv`/`rm`, `refinedc check
+  FILE.c`, paths in inline Python scripts that write files), one per (call,
+  file), with worktree paths mapped back to the repository and scratch copies
+  matched by path suffix or unique base name. Top-level docs count only for
+  an agent that wrote nothing else; `logs/`/`telemetry/` never. An agent that
+  wrote nothing is *coordination*; files outside every layer are
+  *unattributed*. Subagents of subagents are attributed by their own edits; a
+  fork's transcript repeats its parent's messages, so each API request counts
+  only in the shallowest transcript that has it.
+- Per instruction (L4): proof CPU of `generated_proof_step_<OP>.v` plus the
+  helpers extracted for it (`opcode_helpers` in `layers.json`), the dispatch
+  loop in its own row; the L3+L4 part of each agent's usage split by the
+  agent's mentions of the opcode (as a word: `step_GRAB`, `handler prog GRAB`,
+  the proof file name, its helpers) in its own edits and commands; status
+  (verified / trusted / unverified / not implemented) from `c/src/*.c` and the
+  generated proof files.
 
 ### What is committed, and privacy
 
