@@ -224,7 +224,7 @@ history is versioned with the code:
 | Output | Written by | Contents |
 |---|---|---|
 | `logs/claude-usage.jsonl` | hooks ([.claude/hooks/log-usage.sh](.claude/hooks/log-usage.sh)) | One line per prompt and one line per turn with summed tokens (input, output, cache write, cache read). Simple, needs only `jq`. Does not include subagent usage. |
-| `telemetry/otel.jsonl` | OpenTelemetry, via a local collector in Docker | One event per API request (including subagents) with model, tokens, cost estimate and duration, plus prompts, responses and cumulative metrics. |
+| `telemetry/otel.jsonl` (current) and `telemetry/otel-<time>.jsonl.gz` (closed chunks) | OpenTelemetry, via a local collector in Docker | One event per API request (including subagents) with model, tokens, cost estimate and duration, plus prompts, responses and cumulative metrics. |
 
 Both are configured in [.claude/settings.json](.claude/settings.json), which is
 committed, so they apply to anyone who opens the project in Claude Code. The VS
@@ -242,6 +242,14 @@ Prerequisites: Claude Code, `jq`, and Docker.
    It runs the `otel/opentelemetry-collector-contrib` image as a container named
    `vmc-otel`, listening on `localhost:4317` (gRPC) and `localhost:4318` (HTTP),
    with the config in [otel/collector.yaml](otel/collector.yaml).
+   The collector rotates `telemetry/otel.jsonl` at 20 MB into
+   `telemetry/otel-<time>.jsonl`; [otel/archive.sh](otel/archive.sh) gzips those
+   closed chunks (about 20x smaller). Run it before committing the telemetry,
+   so that only the small current file keeps changing (GitHub rejects files
+   over 100 MB):
+   ```bash
+   ./otel/archive.sh && git add telemetry/
+   ```
 3. **VS Code extension only:** the extension does not apply the `env` block of
    [.claude/settings.json](.claude/settings.json), so telemetry has to be
    enabled in the VS Code user settings. (The hooks work without this step, and
@@ -287,8 +295,9 @@ jq -s '[.[] | select(.event == "usage")]
 A summary of the telemetry (totals, usage by model and call type, and usage
 per prompt, including subagent and background calls):
 ```bash
-./otel/report.sh                                  # all sessions
-./otel/report.sh telemetry/otel.jsonl 913e3f57    # one session (id prefix)
+./otel/report.sh                       # all sessions, every chunk in telemetry/
+./otel/report.sh telemetry 913e3f57    # one session (id prefix)
+./otel/report.sh telemetry/otel.jsonl  # one file only
 ```
 
 Every API request from the telemetry, as tab-separated
@@ -299,7 +308,7 @@ jq -r '.resourceLogs[]?.scopeLogs[].logRecords[]
   | select(.["event.name"] == "api_request")
   | [.["event.timestamp"], .model, (.input_tokens|tonumber), (.output_tokens|tonumber),
      (.cache_read_tokens|tonumber), (.cache_creation_tokens|tonumber), .cost_usd] | @tsv' \
-  telemetry/otel.jsonl
+  <(zcat -f telemetry/otel-*.jsonl.gz telemetry/otel.jsonl)
 ```
 
 `cost_usd` is Claude Code's estimate at list prices, not a billed amount; the

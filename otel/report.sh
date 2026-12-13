@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Summarizes Claude Code telemetry from telemetry/otel.jsonl:
+# Summarizes Claude Code telemetry from telemetry/ (the current otel.jsonl and
+# the rotated chunks otel-*.jsonl[.gz], read in time order):
 #   totals, usage by model and call type, and usage per prompt.
 # Each API request is linked to the prompt that caused it via prompt.id, so the
 # per-prompt figures include subagent and background calls.
 #
-# Usage: otel/report.sh [telemetry-file] [session-id-prefix]
+# Usage: otel/report.sh [telemetry-file-or-dir] [session-id-prefix]
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-file="${1:-$repo/telemetry/otel.jsonl}"
+src="${1:-$repo/telemetry}"
 session="${2:-}"
 
 # Flattens every telemetry event into {attr: value}, numbers converted.
@@ -32,9 +33,17 @@ def row(f): [f.calls, f.in, f.out, f.cr, f.cw, f.cost, f.secs];
 def head(cols): (cols + ["calls","input","output","cache_read","cache_write","cost_usd","api_secs"]) | @tsv;
 '
 
-table() { jq -rs --arg session "$session" "$prelude $1" "$file" | column -t -s $'\t'; }
+# All telemetry as one stream: rotated chunks (oldest first), then the current file.
+if [ -d "$src" ]; then
+  files=$(ls "$src"/otel-*.jsonl.gz "$src"/otel-*.jsonl 2>/dev/null | sort; [ -s "$src/otel.jsonl" ] && echo "$src/otel.jsonl")
+else
+  files="$src"
+fi
+[ -n "$files" ] || { echo "No telemetry in $src"; exit 0; }
+tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+for f in $files; do zcat -f "$f"; done > "$tmp"
 
-[ -s "$file" ] || { echo "No telemetry in $file"; exit 0; }
+table() { jq -rs --arg session "$session" "$prelude $1" "$tmp" | column -t -s $'\t'; }
 
 echo "== Totals"
 table 'head([]), (requests | sums | row(.) | @tsv)'
