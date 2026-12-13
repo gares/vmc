@@ -554,6 +554,61 @@ void step_RETURN(struct vm_state *s) {
         }
 }
 
+/* The closure of a partial application in GRAB (rocq_interp.c:752-755 with
+   the upstream fix, c/DISCREPANCIES.md row 138), in a function of its own
+   (code unchanged), so that the rest of the handler is verified once rather
+   than once per branch: the block of the closure, with its fields 2 (the
+   environment) and 3.. (the num_args arguments, from the stack) written;
+   fields 0 and 1 are written by the caller. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{1 + x} @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{0 ≤ x ≤ tagged_max}",
+               "{(Z.to_nat (1 + x) ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
+                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;\
+                     e @ vmword (vmlay_set_addr L A)] (take (Z.to_nat (1 + x)) stk) 0)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
+              "all: try by vm_blk_entry.", "all: try by vm_blk_full.")]]
+void rocq_grab_closure(struct vm_state *s, mlsize_t num_args) {
+          mlsize_t i;
+          if (num_args + 3 <= Max_young_wosize) {
+            /* ORIG: Rocq_alloc_small(accu, num_args + 3, Closure_tag); */
+            accu = rocq_alloc_small(s, num_args + 3, Closure_tag);
+            Field(accu, 2) = rocq_env;
+            [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+            [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
+                           "i : {Z.of_nat k} @ int<u64>")]]
+            [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]", "{0 ≤ x ≤ tagged_max}",
+                              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                              "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
+                              "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
+                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
+                                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;\
+                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k))]")]]
+            for (i = 0; i < num_args; i++) Field(accu, i + 3) = sp[i];
+          } else {
+            accu = caml_alloc_shr(num_args + 3, Closure_tag);
+            caml_initialize(&Field(accu, 2), rocq_env);
+            [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+            [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
+                           "i : {Z.of_nat k} @ int<u64>")]]
+            [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]", "{0 ≤ x ≤ tagged_max}",
+                              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                              "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
+                              "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
+                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
+                                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;\
+                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k))]")]]
+            for (i = 0; i < num_args; i++) caml_initialize(&Field(accu, i + 3), sp[i]);
+          }
+}
+
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -575,10 +630,10 @@ void step_RETURN(struct vm_state *s) {
                   (St pc2 (if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk) (if bool_decide (x < req) then WPtr b else a) e2 x2\
                      (if bool_decide (x < req) then\
                         <[b := Block Closure_tag (WCode (pc0 - 2) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h1 else h1))}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.", "all: try by vm_compares; vm_ret_stack.",
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_compares; vm_ret_stack.",
               "all: try by vm_loc_eq.", "all: try by vm_blk_exit.", "all: try by vm_gc.",
               "all: try by vm_compares; vm_refine_all; apply: handler_grab_partial'; try eassumption; lia.",
-              "all: try by vm_compares; vm_refine_all; apply: handler_grab_partial_S; try eassumption; lia.", "all: try by vm_blk_entry.",
+              "all: try by vm_compares; vm_refine_all; apply: handler_grab_partial_S; try eassumption; lia.",
               "all: try by apply: h_grab_enough; [apply: operand_lookup; [lia|eassumption] | vm_side2].")]]
 void step_GRAB(struct vm_state *s) {
         /* ORIG: int required = *pc++; */
@@ -592,39 +647,8 @@ void step_GRAB(struct vm_state *s) {
           mlsize_t num_args, i;
           num_args = 1 + rocq_extra_args; /* arg1 + extra args */
           /* ORIG: Rocq_alloc_small(accu, num_args + 3, Closure_tag); Field(accu, 1) = Val_int(2); Field(accu, 2) = rocq_env; for (i = 0; i < num_args; i++) Field(accu, i + 3) = sp[i]; */
-          /* Upstream fix: rocq-prover/rocq PR #22793 (in Rocq 9.4): 9.3.0 used Alloc_small above Max_young_wosize. */
-          if (num_args + 3 <= Max_young_wosize) {
-            /* ORIG: Rocq_alloc_small(accu, num_args + 3, Closure_tag); */
-            accu = rocq_alloc_small(s, num_args + 3, Closure_tag);
-            Field(accu, 2) = rocq_env;
-            [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat", "req : Z")]]
-            [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0 + 1, stk, WPtr b, e, x)} @ vm_state>",
-                           "i : {Z.of_nat k} @ int<u64>", "num_args : {1 + x} @ int<u64>")]]
-            [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x h2)]",
-                              "{vl_prog L !! Z.to_nat pc0 = Some req}", "{x < req}", "{0 ≤ x ≤ tagged_max}",
-                              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                              "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
-                              "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
-                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
-                                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;\
-                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k))]")]]
-            for (i = 0; i < num_args; i++) Field(accu, i + 3) = sp[i];
-          } else {
-            accu = caml_alloc_shr(num_args + 3, Closure_tag);
-            caml_initialize(&Field(accu, 2), rocq_env);
-            [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat", "req : Z")]]
-            [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0 + 1, stk, WPtr b, e, x)} @ vm_state>",
-                           "i : {Z.of_nat k} @ int<u64>", "num_args : {1 + x} @ int<u64>")]]
-            [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x h2)]",
-                              "{vl_prog L !! Z.to_nat pc0 = Some req}", "{x < req}", "{0 ≤ x ≤ tagged_max}",
-                              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                              "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
-                              "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
-                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
-                                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;\
-                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k))]")]]
-            for (i = 0; i < num_args; i++) caml_initialize(&Field(accu, i + 3), sp[i]);
-          }
+          /* Upstream fix: rocq-prover/rocq PR #22793 (in Rocq 9.4): 9.3.0 used Alloc_small above Max_young_wosize; the allocation is in rocq_grab_closure. */
+          rocq_grab_closure(s, num_args);
           Field(accu, 1) = Val_int(2);
           /* ORIG: Code_val(accu) = pc - 3; */ /* Point to the preceding RESTART instr. */
           Field(accu, 0) = (value)(pc - 3);
@@ -633,6 +657,64 @@ void step_GRAB(struct vm_state *s) {
           rocq_env = sp[1];
           rocq_extra_args = Long_val(sp[2]);
           sp += 3;
+        }
+}
+
+/* The closure of CLOSURE (rocq_interp.c:834-841 with the upstream fix,
+   c/DISCREPANCIES.md row 139), in a function of its own (code unchanged),
+   so that the rest of the handler is verified once rather than once per
+   branch: the block of the closure, with its fields 2.. (the nvars free
+   variables, from the stack) written; fields 0 and 1 are written by the
+   caller. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "nv : Z")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "nv @ int<i32>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{0 ≤ nv}", "{2 + nv < 2 ^ 31}",
+               "{(Z.to_nat nv ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
+                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take (Z.to_nat nv) stk) 0)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
+              "all: try by vm_blk_entry.", "all: try by vm_blk_full.")]]
+void rocq_closure_alloc(struct vm_state *s, int nvars) {
+        int i;
+        if (2 + nvars <= Max_young_wosize) {
+          /* ORIG: Rocq_alloc_small(accu, 2 + nvars, Closure_tag); */
+          accu = rocq_alloc_small(s, 2 + nvars, Closure_tag);
+          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+          [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                         "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>")]]
+          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
+                            "{0 ≤ nv}", "{2 + nv < 2 ^ 31}",
+                            "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{(k ≤ Z.to_nat nv)%nat}", "{(Z.to_nat nv ≤ length stk)%nat}",
+                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
+                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k stk) (Z.to_nat nv - k))]")]]
+          for (i = 0; i < nvars; i++) {
+            print_lint(sp[i]);
+            Field(accu, i + 2) = sp[i];
+          }
+        } else {
+          accu = caml_alloc_shr(2 + nvars, Closure_tag);
+          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+          [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                         "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>")]]
+          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
+                            "{0 ≤ nv}", "{2 + nv < 2 ^ 31}",
+                            "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{(k ≤ Z.to_nat nv)%nat}", "{(Z.to_nat nv ≤ length stk)%nat}",
+                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
+                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k stk) (Z.to_nat nv - k))]")]]
+          for (i = 0; i < nvars; i++) {
+            print_lint(sp[i]);
+            caml_initialize(&Field(accu, i + 2), sp[i]);
+          }
         }
 }
 
@@ -654,10 +736,9 @@ void step_GRAB(struct vm_state *s) {
               "{rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
               "{handler (vl_prog L) CLOSURE (St pc0 stk a e x h1) (St (pc0 + 2) (drop (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk)) (WPtr b) e x\
                   (<[b := Block Closure_tag (WCode (pc0 + 1 + ofs) :: WInt 2 :: take (Z.to_nat nv) (if bool_decide (nv > 0) then a :: stk else stk))]> h1))}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.", "all: try by vm_compares; vm_ret_stack.",
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_compares; vm_ret_stack.",
               "all: try by vm_loc_eq.", "all: try by vm_closure_exit.", "all: try by vm_gc_closure2.",
-              "all: try by vm_closure_handler2.", "all: try by vm_blk_entry.",
-              "all: try by vm_closure_side.")]]
+              "all: try by vm_closure_handler3.", "all: try by vm_closure_side.")]]
 void step_CLOSURE(struct vm_state *s) {
         /* ORIG: int nvars = *pc++; */
         int nvars = *pc;
@@ -668,45 +749,8 @@ void step_CLOSURE(struct vm_state *s) {
         /* ORIG: if (nvars > 0) *--sp = accu; */
         if (nvars > 0) { sp = sp - 1; *sp = accu; }
         /* ORIG: Rocq_alloc_small(accu, 2 + nvars, Closure_tag); Field(accu, 1) = Val_int(2); Code_val(accu) = pc + *pc; pc++; for (i = 0; i < nvars; i++) { print_lint(sp[i]); Field(accu, i + 2) = sp[i]; } */
-        /* Upstream fix: rocq-prover/rocq PR #22793 (in Rocq 9.4): 9.3.0 used Alloc_small above Max_young_wosize. */
-        if (2 + nvars <= Max_young_wosize) {
-          /* ORIG: Rocq_alloc_small(accu, 2 + nvars, Closure_tag); */
-          accu = rocq_alloc_small(s, 2 + nvars, Closure_tag);
-          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat", "nv : Z",
-                       "ofs : Z", "S : {list word}")]]
-          [[rc::inv_vars("nvars : nv @ int<i32>", "i : {Z.of_nat k} @ int<i32>",
-                         "s : p @ &own<{(vmlay_set_addr L A, pc0 + 1, S, WPtr b, e, x)} @ vm_state>")]]
-          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) S (WPtr b) e x h2)]",
-                            "{S = if bool_decide (nv > 0)%Z then a :: stk else stk}",
-                            "{vl_prog L !! Z.to_nat pc0 = Some nv}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some ofs}",
-                            "{collect (a :: e :: S ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{(k ≤ Z.to_nat nv)%nat}", "{(Z.to_nat nv ≤ length S)%nat}",
-                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
-                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k S) (Z.to_nat nv - k))]")]]
-          for (i = 0; i < nvars; i++) {
-            print_lint(sp[i]);
-            Field(accu, i + 2) = sp[i];
-          }
-        } else {
-          accu = caml_alloc_shr(2 + nvars, Closure_tag);
-          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat", "nv : Z",
-                       "ofs : Z", "S : {list word}")]]
-          [[rc::inv_vars("nvars : nv @ int<i32>", "i : {Z.of_nat k} @ int<i32>",
-                         "s : p @ &own<{(vmlay_set_addr L A, pc0 + 1, S, WPtr b, e, x)} @ vm_state>")]]
-          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) S (WPtr b) e x h2)]",
-                            "{S = if bool_decide (nv > 0)%Z then a :: stk else stk}",
-                            "{vl_prog L !! Z.to_nat pc0 = Some nv}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some ofs}",
-                            "{collect (a :: e :: S ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{(k ≤ Z.to_nat nv)%nat}", "{(Z.to_nat nv ≤ length S)%nat}",
-                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
-                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k S) (Z.to_nat nv - k))]")]]
-          for (i = 0; i < nvars; i++) {
-            print_lint(sp[i]);
-            caml_initialize(&Field(accu, i + 2), sp[i]);
-          }
-        }
+        /* Upstream fix: rocq-prover/rocq PR #22793 (in Rocq 9.4): 9.3.0 used Alloc_small above Max_young_wosize; the allocation is in rocq_closure_alloc. */
+        rocq_closure_alloc(s, nvars);
         Field(accu, 1) = Val_int(2);
         /* ORIG: Code_val(accu) = pc + *pc; */
         Field(accu, 0) = (value)(pc + *pc);
@@ -749,6 +793,142 @@ void step_SWITCH(struct vm_state *s) {
         }
 }
 
+/* The two branches of the closure of ACCUMULATE (rocq_interp.c:1208-1219:
+   the fields of the environment, then the arguments, popped from the
+   stack), each in a function of its own (code unchanged), so that the rest
+   of the handler is verified once rather than once per branch, and each
+   branch separately. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "n : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{Z.of_nat n} @ int<u64>",
+           "{Z.of_nat n + x + 1} @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{n = length (env_fields h e)}",
+               "{∃ be benv, e = WPtr be ∧ h !! be = Some benv}", "{0 ≤ x}",
+               "{(Z.to_nat (x + 1) ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}",
+               "{Z.of_nat (length (env_fields h e)) + x + 1 ≤ Max_young_wosize}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{h2 !! wptr_blk e = h !! wptr_blk e}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                  (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I (take (Z.to_nat (x + 1)) stk) 0)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+              "all: try by vm_blk_step2.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.")]]
+void rocq_accumulate_small(struct vm_state *s, mlsize_t size, mlsize_t sz) {
+        mlsize_t i;
+        /* ORIG: Rocq_alloc_small(accu, sz, Closure_tag); */
+        accu = rocq_alloc_small(s, sz, Closure_tag);
+        [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+        [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
+                       "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>")]]
+        [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
+                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{h2 !! wptr_blk e = h !! wptr_blk e}", "{(k ≤ length (env_fields h e))%nat}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
+                          "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (env_fields h e))\
+                              (length (env_fields h e) + Z.to_nat (x + 1) - k))]")]]
+        for (i = 0; i < size; ++i)
+          Field(accu, i) = Field(rocq_env, i);
+        [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+        [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
+                       "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)} @ vm_state>")]]
+        [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
+                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{h2 !! wptr_blk e = h !! wptr_blk e}",
+                          "{(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat}",
+                          "{(Z.to_nat (x + 1) ≤ length stk)%nat}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
+                          "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                              (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I\
+                              (take (k - length (env_fields h e)) stk) (length (env_fields h e) + Z.to_nat (x + 1) - k))]")]]
+        /* ORIG: for (i = size; i < sz; ++i) Field(accu, i) = *sp++; */
+        for (i = size; i < sz; ++i) {
+          Field(accu, i) = *sp;
+          sp++;
+        }
+}
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "n : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{Z.of_nat n} @ int<u64>",
+           "{Z.of_nat n + x + 1} @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{n = length (env_fields h e)}",
+               "{∃ be benv, e = WPtr be ∧ h !! be = Some benv}", "{0 ≤ x}",
+               "{(Z.to_nat (x + 1) ≤ length stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{h2 !! wptr_blk e = h !! wptr_blk e}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                  (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I (take (Z.to_nat (x + 1)) stk) 0)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+              "all: try by vm_blk_step2.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.")]]
+void rocq_accumulate_shr(struct vm_state *s, mlsize_t size, mlsize_t sz) {
+        mlsize_t i;
+        accu = caml_alloc_shr(sz, Closure_tag);
+        [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+        [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
+                       "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>")]]
+        [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
+                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{h2 !! wptr_blk e = h !! wptr_blk e}", "{(k ≤ length (env_fields h e))%nat}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
+                          "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (env_fields h e))\
+                              (length (env_fields h e) + Z.to_nat (x + 1) - k))]")]]
+        for (i = 0; i < size; ++i)
+          caml_initialize(&Field(accu, i), Field(rocq_env, i));
+        [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+        [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
+                       "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)} @ vm_state>")]]
+        [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
+                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{h2 !! wptr_blk e = h !! wptr_blk e}",
+                          "{(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat}",
+                          "{(Z.to_nat (x + 1) ≤ length stk)%nat}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
+                          "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                              (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I\
+                              (take (k - length (env_fields h e)) stk) (length (env_fields h e) + Z.to_nat (x + 1) - k))]")]]
+        /* ORIG: for (i = size; i < sz; ++i) caml_initialize(&Field(accu, i), *sp++); */
+        for (i = size; i < sz; ++i) {
+          caml_initialize(&Field(accu, i), *sp);
+          sp++;
+        }
+}
+
+/* The closure of ACCUMULATE (rocq_interp.c:1207-1219), in a function of its
+   own (code unchanged; each branch in a function of its own, above), so
+   that the rest of the handler is verified once. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "n : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{Z.of_nat n} @ int<u64>",
+           "{Z.of_nat n + x + 1} @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{n = length (env_fields h e)}",
+               "{∃ be benv, e = WPtr be ∧ h !! be = Some benv}", "{0 ≤ x}",
+               "{(Z.to_nat (x + 1) ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{h2 !! wptr_blk e = h !! wptr_blk e}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                  (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I (take (Z.to_nat (x + 1)) stk) 0)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.")]]
+void rocq_accumulate_fill(struct vm_state *s, mlsize_t size, mlsize_t sz) {
+        if (sz <= Max_young_wosize) {
+          /* ORIG: Rocq_alloc_small(accu, sz, Closure_tag); for (i = 0; i < size; ++i) Field(accu, i) = Field(rocq_env, i); for (i = size; i < sz; ++i) Field(accu, i) = *sp++; */
+          rocq_accumulate_small(s, size, sz);
+        } else {
+          /* ORIG: accu = caml_alloc_shr(sz, Closure_tag); for (i = 0; i < size; ++i) caml_initialize(&Field(accu, i), Field(rocq_env, i)); for (i = size; i < sz; ++i) caml_initialize(&Field(accu, i), *sp++); */
+          rocq_accumulate_shr(s, size, sz);
+        }
+}
+
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -766,82 +946,14 @@ void step_SWITCH(struct vm_state *s) {
                   (St pc2 (drop (Z.to_nat (x + 1) + 3) stk) (WPtr b) e2 x2\
                      (<[b := Block Closure_tag (env_fields h e ++ take (Z.to_nat (x + 1)) stk)]> h2))}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
-              "all: try by vm_acc_handler.", "all: try by vm_blk_step2.", "all: try by vm_acc_exit.")]]
+              "all: try by vm_acc_handler.", "all: try by vm_blk_full_at.")]]
 void step_ACCUMULATE(struct vm_state *s) {
         mlsize_t i, size, sz;
         print_instr("ACCUMULATE");
         size = Wosize_val(rocq_env);
         sz = size + rocq_extra_args + 1;
-        if (sz <= Max_young_wosize) {
-          /* ORIG: Rocq_alloc_small(accu, sz, Closure_tag); */
-          accu = rocq_alloc_small(s, sz, Closure_tag);
-          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
-          [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
-                         "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
-                         "size : {Z.of_nat (length (env_fields h e))} @ int<u64>",
-                         "sz : {Z.of_nat (length (env_fields h e)) + x + 1} @ int<u64>")]]
-          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
-                            "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{h2 !! wptr_blk e = h !! wptr_blk e}", "{(k ≤ length (env_fields h e))%nat}",
-                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (env_fields h e))\
-                                (length (env_fields h e) + Z.to_nat (x + 1) - k))]")]]
-          for (i = 0; i < size; ++i)
-            Field(accu, i) = Field(rocq_env, i);
-          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
-          [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
-                         "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)} @ vm_state>",
-                         "size : {Z.of_nat (length (env_fields h e))} @ int<u64>",
-                         "sz : {Z.of_nat (length (env_fields h e)) + x + 1} @ int<u64>")]]
-          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
-                            "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{h2 !! wptr_blk e = h !! wptr_blk e}",
-                            "{(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat}",
-                            "{(Z.to_nat (x + 1) ≤ length stk)%nat}",
-                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
-                                (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I\
-                                (take (k - length (env_fields h e)) stk) (length (env_fields h e) + Z.to_nat (x + 1) - k))]")]]
-          /* ORIG: for (i = size; i < sz; ++i) Field(accu, i) = *sp++; */
-          for (i = size; i < sz; ++i) {
-            Field(accu, i) = *sp;
-            sp++;
-          }
-        } else {
-          accu = caml_alloc_shr(sz, Closure_tag);
-          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
-          [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
-                         "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
-                         "size : {Z.of_nat (length (env_fields h e))} @ int<u64>",
-                         "sz : {Z.of_nat (length (env_fields h e)) + x + 1} @ int<u64>")]]
-          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
-                            "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{h2 !! wptr_blk e = h !! wptr_blk e}", "{(k ≤ length (env_fields h e))%nat}",
-                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (env_fields h e))\
-                                (length (env_fields h e) + Z.to_nat (x + 1) - k))]")]]
-          for (i = 0; i < size; ++i)
-            caml_initialize(&Field(accu, i), Field(rocq_env, i));
-          [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
-          [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
-                         "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)} @ vm_state>",
-                         "size : {Z.of_nat (length (env_fields h e))} @ int<u64>",
-                         "sz : {Z.of_nat (length (env_fields h e)) + x + 1} @ int<u64>")]]
-          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
-                            "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{h2 !! wptr_blk e = h !! wptr_blk e}",
-                            "{(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat}",
-                            "{(Z.to_nat (x + 1) ≤ length stk)%nat}",
-                            "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
-                                (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I\
-                                (take (k - length (env_fields h e)) stk) (length (env_fields h e) + Z.to_nat (x + 1) - k))]")]]
-          /* ORIG: for (i = size; i < sz; ++i) caml_initialize(&Field(accu, i), *sp++); */
-          for (i = size; i < sz; ++i) {
-            caml_initialize(&Field(accu, i), *sp);
-            sp++;
-          }
-        }
+        /* ORIG: if (sz <= Max_young_wosize) { ... } else { ... } */
+        rocq_accumulate_fill(s, size, sz);
         pc = LoadRA(sp[0]);
         rocq_env = sp[1];
         rocq_extra_args = Long_val(sp[2]);

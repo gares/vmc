@@ -257,6 +257,10 @@ Global Instance simpl_and_push2_stack (c : nat) (stk ws : list word) :
 Proof. split => -> /=. lia. Qed.
 
 (** The stack of an allocation after a push on [k] known words. *)
+Global Instance simpl_and_pushk1_stack (c : nat) (stk ws : list word) :
+  SimplAndUnsafe ((c - S (length stk) - 1)%nat = (c - length ws)%nat)
+    (∃ w1 w2, ws = w1 :: w2 :: stk).
+Proof. split => -[w1 [w2 ->]] /=. lia. Qed.
 Global Instance simpl_and_pushk2_stack (c : nat) (stk ws : list word) :
   SimplAndUnsafe ((c - S (S (length stk)) - 1)%nat = (c - length ws)%nat)
     (∃ w1 w2 w3, ws = w1 :: w2 :: w3 :: stk).
@@ -374,10 +378,50 @@ Proof.
   - by rw /word_tag Hbat.
 Qed.
 
-Ltac msb_final_tac := eapply msb_final; eassumption.
+(** The layouts of the parts of the handler ([rocq_makeswitchblock_save],
+    [rocq_makeswitchblock_wrappers], [rocq_makeswitchblock_accu]): each
+    specification relates the projections of its final layout to those of
+    its initial one; the save's is a case on [sz = 0]. *)
+Ltac msb_if_layout :=
+  match goal with |- context [if ?b then _ else _] => destruct b end; reflexivity.
+Ltac msb_proj_chain :=
+  repeat match goal with
+  | E : ?f ?X = ?f ?Y |- ?f ?X = _ => rw E
+  end;
+  first [ reflexivity | msb_if_layout ].
+Lemma msb_gdp_if (b : bool) L A : vl_gdp (if b then L else vmlay_set_addr L A) = vl_gdp L.
+Proof. by case: b. Qed.
+(** The root [rocq_global_data] of every collection, as [vl_gdp] of the
+    entry layout. *)
+Ltac msb_gdp_norm :=
+  repeat match goal with
+  | H : context [vl_gdp (if ?b then ?L else vmlay_set_addr ?L ?A)] |- _ => rw (msb_gdp_if b L A) in H
+  end;
+  repeat match goal with
+  | E : vl_gdp ?X = vl_gdp ?Y, H : context [vl_gdp ?X] |- _ =>
+      lazymatch type of H with vl_gdp X = _ => fail | _ => rw E in H end
+  end.
+
+Ltac msb_final_tac :=
+  msb_gdp_norm;
+  match goal with |- context [gc_step_full ?g] => eapply (msb_final _ _ g g) end;
+  first [eassumption | reflexivity].
+
+(** The collections of [rocq_makeswitchblock_wrappers] and
+    [rocq_makeswitchblock_accu], whose intermediate heaps and blocks
+    appear only there: from the hypotheses given by the allocations. *)
+Ltac msb_collects :=
+  repeat eexists; repeat split; eassumption.
 
 Ltac sidecond_hook ::=
   try (solve [msb_code_side]);
   try (lazymatch goal with
+       | |- ∃ _, collect _ _ _ ∧ _ => solve [msb_collects]
+       end);
+  try (lazymatch goal with
        | |- ∃ _, _ ∧ handler_y _ _ _ MAKESWITCHBLOCK _ _ => solve [msb_final_tac]
+       | |- vl_prog _ = vl_prog _ => solve [msb_proj_chain]
+       | |- vl_code _ = vl_code _ => solve [msb_proj_chain]
+       | |- vl_atoms _ = vl_atoms _ => solve [msb_proj_chain]
+       | |- vl_gdp _ = vl_gdp _ => solve [msb_proj_chain]
        end).

@@ -203,3 +203,15 @@ Abbreviation vm_mem L sg :=
    heap_own L (st_heap sg))%I.
 
 Notation "vmword< L >" := (vmword L) (only printing, format "'vmword<' L '>'") : printing_sugar.
+
+(** ** Partially initialised blocks
+
+    The field types of a fresh block while a loop fills it: a prefix [pre],
+    the words [ws] already copied, and [n] uninitialised fields. Opaque, so
+    that loop invariants match it syntactically. Here rather than in
+    RulesSlice.v, so that specifications (of the extracted copy loops) can
+    use it. *)
+Definition blk_tys `{!typeG Σ} (L : vmlay) (pre : list type) (ws : list word) (n : nat) : list type :=
+  pre ++ (ws `at_type` vmword L)%I ++ replicate n (uninit value_ly).
+Global Typeclasses Opaque blk_tys.
+Arguments blk_tys : simpl never.
