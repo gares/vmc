@@ -5,8 +5,11 @@
     the rule of a match on a block: the selected branch binds as many
     variables as the matched block has fields (the VM's PUSHFIELDS pushes
     [#|ids|] fields). This file removes that deviation for well-typed terms:
-    [eval_ok_of_typed] shows that an evaluation of the translation of a
-    well-typed term satisfies the premise.
+    [eval_ok_of_typed] shows that an evaluation of code for a well-typed
+    term ([otr], Otr.v: the translation, or the code the VM runs after its
+    optimisation passes) satisfies the premise. [compile_program_correct_typed]
+    is stated for the code the VM runs, [vm_lambda_of_term] (Optimize.v),
+    which is code for the term ([vm_lambda_otr], OptimizeCorrect.v).
 
     The proof follows [eval_sound_wt] (Denote.v) case by case, with motives
     that conjoin [eval_ok] (resp. [eval_args_ok], [apply_ok]) with the
@@ -61,17 +64,17 @@ Proof.
   - (* Lapp *)
     move=> {}ρ f args vf vs {}v _ IHargs _ IHf _ IHapp t σ
       /otr_Lapp_inv [h [targs [Hs [_ [Eh Eargs]]]]] Hρ Hwt0.
-    have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
+    have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
     have [Hwh Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) targs).
       by apply: welltyped_mkApps_inv; rw -subst_mkApps.
     have [Okargs [ts' [Hargs Hvs]]] := IHargs _ _ Eargs Hρ Hwargs.
     have [Okf [tf [[Hf] Hdf]]] := IHf _ _ Eh Hρ Hwh.
-    have [Hargs'] := Forall2_red_All2 _ _ Hargs.
+    have [Hargs'] := Forall2_red_All2 _ _ _ _ Hargs.
     have Hred : Σ ;;; Γ |- subst σ 0 (mkApps h targs) ⇝* mkApps tf ts'.
       by rw subst_mkApps; apply: red_mkApps.
     have [Okapp [t' [[Ht'] Hd]]] := IHapp _ _ Hdf Hvs (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred)).
     split; first exact: ok_app Okargs Okf Okapp.
-    exists t'; split => //; apply: red_sq_trans Hr0 _.
+    exists t'; split => //; apply: (red_sq_trans _ _ _ _ _ Hr0).
     by constructor; apply: red_trans Hred Ht'.
   - (* Lint *)
     move=> {}ρ tag t σ E Hρ Hwt.
@@ -80,14 +83,14 @@ Proof.
   - (* Lmakeblock *)
     move=> {}ρ tag args vs _ IHargs t σ
       /otr_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [Hs [Hi [Hp [Ha [Hpos Eargs]]]]]]]]]]]]] Hρ Hwt0.
-    have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
+    have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
     have Hwargs : Forall wt (map (subst σ 0) targs).
       move: Hwt; rw subst_mkApps map_app => /welltyped_mkApps_inv [_ /Forall_app []] //.
     have [Okargs [ts' [Hargs Hvs]]] := IHargs _ _ Eargs Hρ Hwargs.
-    have [Hargs'] := Forall2_red_All2 _ _ Hargs.
+    have [Hargs'] := Forall2_red_All2 _ _ _ _ Hargs.
     split; first exact: ok_makeblock.
     exists (mkApps (tConstruct ind c u) (map (subst σ 0) pars ++ ts')); split.
-      apply: red_sq_trans Hr0 _.
+      apply: (red_sq_trans _ _ _ _ _ Hr0).
       constructor; rw subst_mkApps map_app /=.
       by apply: red_mkApps; [apply: refl_red | apply: All2_app => //; apply: All2_red_refl].
     have Hlen : cstr_arity cdecl = #|vs|.
@@ -98,7 +101,7 @@ Proof.
       /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
         [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0;
       subst brs.
-    have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
+    have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
     have [Oksc [tc [[Hc] Hdc]]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt).
     have Hred : Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝*
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
@@ -106,7 +109,7 @@ Proof.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
     inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | |]; subst.
     have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
-    have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ Hi.
+    have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
     move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
     have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
     have Hnth' := Hnth.
@@ -118,14 +121,14 @@ Proof.
     rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
     have [Okb [t' [[Ht'] Hd]]] := IHb _ _ Eb Hρ (welltyped_red _ wfΣ _ _ _ Hwc (sq (red1_red _ _ _ _ Hiota))).
     split; first exact: ok_case_int Oksc Hnth' Okb.
-    exists t'; split => //; apply: red_sq_trans Hr0 _; constructor.
+    exists t'; split => //; apply: (red_sq_trans _ _ _ _ _ Hr0); constructor.
     by apply: red_trans Hred _; apply: red_step Ht'.
   - (* Lcase on a block *)
     move=> {}ρ ci pt sc brs tag vs ids b {}v _ IHsc Htag0 Hnth _ IHb t σ
       /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
         [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0;
       subst brs.
-    have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
+    have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
     have [Oksc [tc [[Hc] Hdc]]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt).
     have Hred : Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝*
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
@@ -134,7 +137,7 @@ Proof.
     inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | |]; subst;
       last by lia.
     have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
-    have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ Hi.
+    have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
     move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
     have [br [lb [Hbr [Hlb [Hbs [Hass' Hlen]]]]]] :=
       branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
@@ -153,18 +156,18 @@ Proof.
       by rw Hlen Ha (Forall2_length Hvs).
     have [Okb [t' [[Ht'] Hd]]] := IHb _ _ Eb Hρ' (welltyped_red _ wfΣ _ _ _ Hwc (sq (red1_red _ _ _ _ Hiota))).
     split; first exact: ok_case_block Oksc Htag0 Hnth' Hok Okb.
-    exists t'; split => //; apply: red_sq_trans Hr0 _; constructor.
+    exists t'; split => //; apply: (red_sq_trans _ _ _ _ _ Hr0); constructor.
     by apply: red_trans Hred _; apply: red_step Ht'.
   - (* Lcase on an accumulator *)
     move=> {}ρ ci pt sc brs a args _ IHsc t σ
       /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
         [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0;
       subst brs pt.
-    have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
+    have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
     have [Oksc [tc [[Hc] Hdc]]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt).
     split; first exact: ok_case_accu.
     exists (tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs)).
-    split; first by apply: red_sq_trans Hr0 _; constructor; apply: red_case_c Hc.
+    split; first by apply: (red_sq_trans _ _ _ _ _ Hr0); constructor; apply: red_case_c Hc.
     apply: (den_accu _ _ [] _ []) => //.
     by apply: da_switch; eauto.
   - (* Lsort *)
@@ -178,19 +181,19 @@ Proof.
   - (* Lprod: the codomain is a closure, the domain is evaluated *)
     move=> {}ρ dom codom vd vc _ IHd Hc _ t σ
       /otr_Lprod_inv [na [A [B [ids [b [Hs [EA [Ec Elam]]]]]]]] Hρ Hwt0; subst codom.
-    have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
+    have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
     inversion Hc; subst.
     have [Okd [A' [[HA] HdA]]] := IHd _ _ EA Hρ (welltyped_prod_dom _ wfΣ _ _ _ _ Hwt).
     split; first exact: ok_prod Okd (ok_lam _ _ _).
     exists (tProd na A' (subst σ 1 B)); split.
-      by apply: red_sq_trans Hr0 _; constructor; rw /=; apply: red_prod_l.
+      by apply: (red_sq_trans _ _ _ _ _ Hr0); constructor; rw /=; apply: red_prod_l.
     apply: (den_prod _ _ _ _ na (subst σ 0 A)) => //.
     have [Hn Hb] := otr_Llam_inv _ _ _ _ Elam.
     exact: (den_clos _ _ _ (tLambda na A B) _ b Hρ Hn Hb).
   - (* Llet: the definition is evaluated, then the body *)
     move=> {}ρ na d b vd {}v _ IHd _ IHb t σ
       /otr_Llet_inv [h [pre [a [post [Hs [Ea Eb]]]]]] Hρ Hwt0.
-    have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
+    have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
     have [_ Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) (pre ++ a :: post)).
       by apply: welltyped_mkApps_inv; rw -subst_mkApps.
     have Hwa : wt (subst σ 0 a).
@@ -209,7 +212,7 @@ Proof.
     rw -E in Hred Hwb.
     have [Okb [t' [[Ht'] Hd]]] := IHb _ _ Eb (Forall2_cons _ _ Hda Hρ) Hwb.
     split; first exact: ok_let Okd Okb.
-    exists t'; split => //; apply: red_sq_trans Hr0 _.
+    exists t'; split => //; apply: (red_sq_trans _ _ _ _ _ Hr0).
     by constructor; apply: red_trans Hred Ht'.
   - (* Lval *)
     move=> {}ρ c t σ E Hρ Hwt.

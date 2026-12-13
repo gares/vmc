@@ -2,14 +2,18 @@
 
     [denote Σ v t] ("[v] denotes [t]", written [v ≈ t] in PLAN.md) relates a
     value of the accumulator semantics to a PCUIC term:
-    - a closure denotes the source term it was built from with its
-      environment substituted: a λ-abstraction, or a constructor still
-      waiting for parameters or arguments (whose code is the
-      eta-expansion built by [expand_constructor]);
+    - a closure of arity [n] and code [b] denotes, with its environment
+      substituted, any term [t] such that [t] applied to [n] fresh variables
+      has code [b] ([otr], Otr.v): a λ-abstraction (with merged binders,
+      possibly after beta-reductions done by the optimiser), or a
+      constructor still waiting for parameters or arguments (whose code is
+      the eta-expansion built by [expand_constructor], possibly with some
+      arguments already substituted by [Genlambda.simplify]);
     - a block (or an integer) denotes a constructor of any inductive type
       with that tag, applied to its arguments, with arbitrary parameters
       reinserted (which inductive type is fixed by typing, not by the
-      value, as in the VM);
+      value, as in the VM); a pre-built value ([Lval]) evaluates to such a
+      block ([sval_denote]);
     - a product block [Vblock 0 [vd; vc]] denotes [tProd na A B] when [vd]
       denotes [A] and the closure [vc] denotes an abstraction
       [tLambda na A' B] (the domain [A'] of the abstraction is not
@@ -18,26 +22,31 @@
       atom denotes, applied to the terms its arguments denote. The atom
       [Arel n] denotes [tRel n], [Asort s] denotes [tSort s], [Aind ind]
       denotes [tInd ind []]; the switch atom [Aswitch acc ci ρ pt brs]
-      denotes the match stuck on the term [acc] denotes, whose return
-      predicate is translated to [pt] and whose branches are translated to
-      [brs], substituted by the terms [ρ] denotes.
+      denotes the match stuck on the term [acc] denotes, for which [pt] is
+      code for the return predicate and [brs] code for the branches
+      ([otr]), substituted by the terms [ρ] denotes.
 
     This is a proof device, not the VM readback ([vnorm.ml]). It is a
     relation, so that closures never need to be decompiled.
 
-    Main result: [eval_sound]. Let [Σ] be well formed ([wf Σ]). If
-    [lambda_of_term Σ t = Some l], [eval ρ l v], the environment [ρ]
-    denotes the substitution [σ] pointwise and [subst σ 0 t] is well typed
-    in [Γ], then [subst σ 0 t] reduces (PCUIC [red], in [Γ]) to a term
-    that [v] denotes. The typing hypothesis is on the substituted term
-    only, not on [σ]: it is what the induction needs (the subterms and
+    Main results: [eval_sound_otr] and [eval_sound]. Let [Σ] be well formed
+    ([wf Σ]). If [l] is code for [t] ([otr Σ t l]: in particular the
+    translation [lambda_of_term Σ t = Some l], [lot_otr], or the code the
+    VM runs, [vm_lambda_of_term], OptimizeCorrect.v), [eval ρ l v], the
+    environment [ρ] denotes the substitution [σ] pointwise and [subst σ 0 t]
+    is well typed in [Γ], then [subst σ 0 t] reduces (PCUIC [red], in [Γ])
+    to a term that [v] denotes. The typing hypothesis is on the substituted
+    term only, not on [σ]: it is what the induction needs (the subterms and
     the reducts of a well-typed term are well typed: inversion and subject
     reduction), and it is what the main theorem provides (there [σ] is
     empty or a renaming of the variables of [Γ]). Typing is what makes the
     VM's dispatch on the tag alone sound: in a well-typed match the
     scrutinee's constructor belongs to the matched inductive type
     ([welltyped_case_ctor]). [eval] and [denote] are in [Prop] and [red]
-    is in [Type], so the reduction is squashed ([∥ _ ∥]).
+    is in [Type], so the reduction is squashed ([∥ _ ∥]). A local
+    definition [Llet] is code for an application whose argument it binds
+    ([o_let]): its evaluation is the reduction of that argument followed by
+    the evaluation of the rest.
  *)
 
 From Stdlib Require Import List PeanoNat.
