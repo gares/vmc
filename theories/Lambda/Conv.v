@@ -603,3 +603,107 @@ Proof.
   elim=> //= v t vs' ts' Hd _ IH /andP [/andP [Hc Hl] Ho].
   by constructor; [exact: den_lift | exact: IH].
 Qed.
+
+(** ** Going under one binder by eta *)
+
+Lemma eta_step Ξ K v1 v2 w1 w2 c1 c2 :
+  #|Ξ| = K -> den K v1 c1 -> den K v2 c2 -> ok K v1 -> ok K v2 ->
+  R Ξ c1 c2 -> clos_term Σ c1 \/ clos_term Σ c2 ->
+  apply v1 [fresh_var K] w1 -> apply v2 [fresh_var K] w2 ->
+  (forall Ξ' c1' c2', #|Ξ'| = S K -> den (S K) w1 c1' -> den (S K) w2 c2' ->
+     R Ξ' c1' c2' -> conv_sq Ξ' c1' c2') ->
+  conv_sq Ξ c1 c2.
+Proof.
+  move=> HK Hd1 Hd2 Ho1 Ho2 HR12 Hcl Ha1 Ha2 IH.
+  have [na [A HRA]] := inv_eta _ _ HR _ _ _ HR12 Hcl.
+  have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HRA.
+  have Hx : Forall2 (den (S K)) [fresh_var K] [tRel 0].
+    by have := den_fresh K 1; rw Nat.add_1_r.
+  have Hox : forallb (ok (S K)) [fresh_var K] by apply: (ok_fresh _ K 1); lia.
+  have Hl1 : den (S K) v1 (lift0 1 c1).
+    by rw -Nat.add_1_r; move: Ho1 => /andP [Hc Hl]; exact: den_lift.
+  have Hl2 : den (S K) v2 (lift0 1 c2).
+    by rw -Nat.add_1_r; move: Ho2 => /andP [Hc Hl]; exact: den_lift.
+  have [c1' [Hr1 [Hd1' _]]] :=
+    apply_den (Ξ ,, vass na A) (S K) _ _ _ _ _ Ha1 Hl1 Hx (ok_mono K (S K) _ ltac:(lia) Ho1) Hox Hw1.
+  have [c2' [Hr2 [Hd2' _]]] :=
+    apply_den (Ξ ,, vass na A) (S K) _ _ _ _ _ Ha2 Hl2 Hx (ok_mono K (S K) _ ltac:(lia) Ho2) Hox Hw2.
+  have HR' := inv_red _ _ HR _ _ _ _ _ HRA Hr1 Hr2.
+  have [HΓA _] := inv_scope _ _ HR _ _ _ HRA.
+  have [_ [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+  apply: (eta_close Ξ na A c1 c2 c1' c2' HΓA Hs1 Hs2 Hr1 Hr2).
+  by apply: IH => //=; rw HK.
+Qed.
+
+(** ** Peeling the binders of a closure whose source is known *)
+
+Lemma peel_body Γ Δ k j ρ σ n b t ids' w :
+  #|Γ| = k -> #|Δ| = j -> 0 < j <= n ->
+  Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL (n + #|ρ|) b ->
+  (n = j /\ lot t = Some b) \/ (j < n /\ lot t = Some (Llam ids' b) /\ #|ids'| = n - j) ->
+  apply (Vclos ρ n b) (fresh k j) w ->
+  (n = j -> wt_in (Γ ,,, Δ) (subst σ j t)) ->
+  exists c, ∥ red Σ (Γ ,,, Δ) (subst σ j t) c ∥ /\ den (k + j) w c /\ ok (k + j) w.
+Proof.
+  move=> HΓ HΔ Hj Hρ Hoρ Hb Ht Ha Hwt.
+  have Hlen := Forall2_length Hρ.
+  have Es : lot (lift j (j + #|σ|) t) = lot t.
+  { rw lot_lift; case: Ht => [[En ->]|[Hlt [-> Hids]]]; congr Some.
+    - by apply: liftL_closed Hb _; lia.
+    - apply: (liftL_closed _ (j + #|σ|) (j + #|σ|)) => //=.
+      by apply: (closedL_up _ _ _ Hb); lia. }
+  have Esub := subst_peel σ j 0 t; rw /= in Esub.
+  have Hρ' : Forall2 (den (k + j)) (List.rev (fresh k j) ++ ρ) (List.rev (rels j) ++ map (lift0 j) σ).
+    apply: Forall2_app; first exact: Forall2_rev (den_fresh k j).
+    exact: den_lift_all.
+  have Hoρ' : forallb (ok (k + j)) (List.rev (fresh k j) ++ ρ).
+    rw forallb_app forallb_rev ok_fresh //.
+    by apply: forallb_ok_mono Hoρ; lia.
+  case/apply_clos_inv: Ha => [[_ [Hl He]]|[[_ [Hl ->]]|[vs1 [vs2 [v1 [E [_ [Hl1 [Hne _]]]]]]]]].
+  - rw length_fresh in Hl; subst n.
+    case: Ht => [[_ Et]|[Hlt _]]; last lia.
+    have := eval_den (Γ ,,, Δ) (k + j) _ _ _ (lift j (j + #|σ|) t) _ He _ Hρ' Hoρ' _ _.
+    rw Esub; apply => //.
+    + by rw Es.
+    + by rw length_app List.length_rev length_fresh.
+    + exact: Hwt.
+  - rw length_fresh in Hl *.
+    case: Ht => [[En _]|[Hlt [Et Hids]]]; first lia.
+    exists (subst σ j t); split; first by constructor; apply: refl_red.
+    split.
+    + rw /den /reindex /= -Esub.
+      apply: den_clos; first exact/Forall2_den_reindex.
+      rw -Hids; apply: cs_lot; rw Es //.
+    + move: Hoρ'; rw ok_split => /andP [Hc Hl'].
+      rw /ok /= Hc Hl' /= andbT.
+      by apply: closedL_up Hb _; rw length_app List.length_rev length_fresh; lia.
+  - move: (f_equal (@length _) E); rw length_app length_fresh Hl1.
+    by case: (vs2) Hne => //= *; lia.
+Qed.
+
+Lemma mkApps_construct_not_lambda i c u l na A B :
+  mkApps (tConstruct i c u) l <> tLambda na A B.
+Proof. by move=> /mkApps_nisApp /(_ erefl) []. Qed.
+
+Lemma den_lambda_inv k ρ n b na A B :
+  den k (Vclos ρ n b) (tLambda na A B) ->
+  exists σ B0 ids', Forall2 (den k) ρ σ /\ B = subst σ 1 B0 /\
+    ((n = 1 /\ lot B0 = Some b) \/ (1 < n /\ lot B0 = Some (Llam ids' b) /\ #|ids'| = n - 1)).
+Proof.
+  rw /den /reindex /= => H.
+  inversion H as [ρ0 σ t n0 b0 Hρ Hcs E1 E2 | | | |]; subst.
+  move/Forall2_den_reindex: Hρ => Hρ.
+  case: Hcs E2 => {H}.
+  - move=> t' ids b' E; case: (lot_Llam_inv _ _ _ _ E) => [|[]].
+    + move=> [na' [A' [t1 [ids'' [-> [-> E1]]]]]] [_ _ <-].
+      have := lot_Llam_nonempty _ _ _ _ E1.
+      by exists σ, t1, ids''; split => //; split => //; right; split => /=; [lia | split => //; lia].
+    + move=> [na' [A' [t1 [-> [-> E1]]]]] [_ _ <-].
+      by exists σ, t1, []; split => //; split => //; left.
+    + move=> [ind [c [u [pars [mib [oib [cdecl [tag [-> _]]]]]]]]].
+      by rw subst_mkApps => /mkApps_construct_not_lambda.
+  - move=> ind c u pars r m mib oib cdecl tag _ _ _ _ _.
+    by rw subst_mkApps => /mkApps_construct_not_lambda.
+  - move=> na' A' B' b' E [_ _ <-].
+    by exists σ, B', []; split => //; split => //; left.
+Qed.
