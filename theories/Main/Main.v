@@ -1,0 +1,410 @@
+(** * The main theorem (M3), first version: VM conversion is sound
+
+    PLAN.md's target: for a well-formed [Σ] and [t1], [t2] well typed in
+    [Γ], if the modelled VM conversion test, run on the bytecode that the
+    modelled compiler produces and executed by the verified C interpreter,
+    says [t1 ≡ t2], then [Σ ;;; Γ |- t1 =η t2].
+
+    [vm_conv_sound] states it for the primitive-free fragment as it stands
+    today. Each side [ti] is
+
+    - translated and optimised as the VM does ([vm_lambda_of_term], which
+      is defined on the fragment only, so it implies primitive-freeness)
+      and compiled ([compile_program], the bytecode [Pi]);
+    - loaded in an L3 state [σ0i] (pc 0, the free variables of [Γ] in the
+      closure environment [envvi], as [Vmsymtable.slot_for_fv] builds
+      them: the accumulators of the levels [#|Γ| - 1 - j], i.e. [rel_env],
+      the environment of [Conv.conv_term_sound]), with the global data at
+      [gdpi];
+    - run by the verified C loop [rocq_interprete_slice] to a final state
+      [σ1i] with result word [ri]: [Hruni] and [Hfinali] are the two pure
+      conjuncts of the loop's postcondition (Repr/Loop.v), as in
+      [Slice.slice_theorem_full];
+
+    and the conversion test accepts the two results: [Hconv] says that
+    [conv_val Σ #|Γ|] (Lambda/Conv.v, the L1 model of [Vconv.conv_val])
+    holds of the L1 values of the terms that the result words represent
+    ([reads]: [repr_val] from the word to an L2 value, [vrel] from the L1
+    value to it). Under the relation [R] of [Conv.vm_inv] ("the VM may
+    compare [t1] and [t2] in [Γ]"), the conclusion is
+    [∥ Σ ;;; Γ |- t1 =η t2 ∥].
+
+    ** Composition
+
+    - Per side ([side_reads]): the L1 value [vi] of the code is an
+      [eval_ok] evaluation ([eval_ok_rel_env], from typing), so the L1 → L2
+      simulation ([compile_program_correct], [compile_program_safe]) and
+      the L3 → L2 refinement of [vm_step_full]
+      ([Slice.vm_step_full_runs_refine]) give an L2 value [wi] with
+      [repr_val wi ri] and [vrel vi wi]: this is [Slice.slice_gen]'s
+      argument, and [Slice.slice_theorem_full] for the free-variable
+      environment of [Γ] (see below).
+    - Both sides: [Hconv] on [v1], [v2], then [Conv.conv_term_sound].
+
+    ** Why not [slice_theorem_full] verbatim
+
+    [slice_theorem_full] takes the environment [ρ] with a substitution [σ]
+    it denotes ([Forall2 (denote Σ) ρ σ]) and the typing of [subst σ 0 t].
+    [denote] reads a variable atom [Arel n] as the de Bruijn index [n],
+    while the VM (and [conv_val]) uses levels: the environment of [Γ] is
+    [rel_env #|Γ|] (index [i] ↦ level [#|Γ| - 1 - i]), which denotes the
+    reversal [rels #|Γ|], and [subst (rels #|Γ|) 0 t] is in general not
+    well typed. The typing is only used to obtain [eval_ok] (the block
+    arities of matches); [eval_ok_rel_env] obtains it on the reindexed
+    evaluation ([ConvLift.reindex], whose environment denotes the identity
+    substitution) and renames back ([eval_ok_ren]). For [Γ = []] the two
+    coincide ([vm_conv_sound_closed] could equally use
+    [slice_closed_full]).
+
+    ** Hypotheses and what discharges them
+
+    - [wf Σ] (section), [HR : vm_inv Σ R] (section) and [HR12 : R Γ t1 t2]:
+      the VM's test is only sound on terms it may compare. The intended
+      instance of [R] is "[t1] and [t2] are well typed in [Γ] with
+      convertible types, or are both types", i.e. PLAN.md's "t, u well
+      typed" plus "of the same type" (what the kernel guarantees before
+      calling the VM). That this instance satisfies [vm_inv] needs the
+      metatheory of PCUIC with eta (subject reduction, uniqueness of types,
+      injectivity of products and inductive types up to eta), which
+      MetaRocq does not provide: open.
+    - [Htrans1], [Htrans2] ([vm_lambda_of_term Σ ti = Some li]): the
+      fragment (no primitives, fixpoints, let-ins, constants, ...).
+    - [Hwf1], [Hwf2] ([wf_lam #|Γ| li]): the compiler's side conditions
+      (immediate constant tags, fewer than 245 non-constant constructors,
+      scoping); to be derived from the well-formedness of the inductive
+      declarations of [Σ] and the translation.
+    - [Hterm1], [Hterm2] (L1 termination, [exists v, eval (rel_env #|Γ|) li v]):
+      the simulation goes forward only. To be discharged by the converse
+      simulation (an L2 run to STOP comes from an L1 evaluation) or by
+      normalization (a MetaRocq assumption) plus L1 progress.
+    - Loading, per side: [Hfvi] ([fv_loaded]: the free variables of the
+      program are the accumulators of [rel_env #|Γ|] in [envvi]; vacuous
+      for [Γ = []], see [vm_conv_sound_closed]), [Hloadi] ([repr_state]
+      of the initial L2 state), [Hgdi] (the global data at [gdpi]): what
+      the caller of the interpreter sets up; to be discharged by a model
+      of [Vmbytegen]'s loading and of [Vmsymtable.slot_for_fv].
+    - [Hprog_acci] ([prog_acc]: a position of the loaded code holds
+      ACCUMULATE, L3's stand-in for the static [accumulate] code) and
+      [Hprog_int32_i] ([prog_int32]: the code words are int32; true of the
+      C array [vl_prog], a check on the concrete program): the hypotheses
+      of the L3 → L2 refinement (Refine/Sim.v).
+    - [Hruni], [Hfinali]: the C loop's postcondition. Calling the loop
+      needs its precondition [vm_safe_full]; [side_pre] derives it for
+      each side, up to [Safe.l2_ok] (stack capacity, [rocq_extra_args] in
+      range, static facts of compiled code and dynamic bounds; PLAN.md,
+      "Discharge [l2_ok]").
+    - [Hconv]: the conversion test accepts the results (see the gap).
+
+    The atom-key maps [aki] (of [vrel]), the foreign-word maps [fwi] and
+    the positions [acci] (of [repr_val]) are free parameters.
+
+    ** The gap
+
+    Rocq's VM conversion ([Vconv.vm_conv]) runs the interpreter once per
+    side and then compares the two OCaml values with [conv_val], which
+    re-enters the machine: it applies closures to fresh variables
+    ([Vm.apply_whd], [decompose_vfun2]: eta and function bodies), runs the
+    return-type code of a stuck match ([type_of_switch]) and its branches
+    on constructors applied to fresh variables ([branch_of_switch]). In
+    Conv.v these re-entries are L1 evaluations ([eval]/[apply] premises
+    of [conv_val]), not further C runs, and [conv_val] itself is an L1
+    relation, not the OCaml code on words. So the theorem covers: both top-level
+    evaluations are C runs (L3/L4) related to L1 and to PCUIC; the
+    comparison and its re-entries are modelled at L1. What remains:
+    - an L3 model of the comparison on words ([vconv.ml] on [repr_val]
+      values) and its refinement to [conv_val] on the values read
+      ([reads]), which would turn [Hconv] into "the L3 test answers
+      yes";
+    - each re-entry as a C run: [apply_whd] / [branch_of_switch] /
+      [type_of_switch] start the interpreter on an existing closure (or
+      match code) with fresh accumulators as arguments; relating them to
+      the L1 [apply]/[run_switch]/[eval] premises is a slice theorem for
+      runs that start inside compiled code (the L1–L2 simulation of
+      [apply] plus [vm_run_full_refine]), not only at pc 0;
+    - the trusted-base assumption that [vconv.ml] agrees with the model
+      (physical-equality shortcuts, fresh-variable order, [branch_arg]
+      after rocq-prover/rocq PR #22811; Conv.v's header). *)
+
+From Stdlib Require Import List PeanoNat ZArith Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOnFreeVars
+  PCUICTyping.
+From VMC.Spec Require Import ConvEta.
+From VMC.Machine Require Import Values Machine.
+From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect
+  ConvLift Conv.
+From VMC.Repr Require Model.
+From VMC.Refine Require Repr Safe.
+From VMC.Refine Require Sim SimFull.
+From VMC.Main Require Import Slice.
+From stdpp Require relations.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** ** Renaming the free-variable levels of an [eval_ok] evaluation
+
+    [ConvLift.eval_ren] for [eval_ok] (Compile/Sim.v): the block-arity
+    premise does not look at the values' variables. *)
+
+Combined Scheme eval_ok_all from eval_ok_mut, eval_args_ok_mut, apply_ok_mut.
+
+Lemma eval_ok_ren_all f :
+  (forall ρ l v, eval_ok ρ l v -> eval_ok (map (ren_val f) ρ) l (ren_val f v)) /\
+  (forall ρ ls vs, eval_args_ok ρ ls vs ->
+     eval_args_ok (map (ren_val f) ρ) ls (map (ren_val f) vs)) /\
+  (forall g vs v, apply_ok g vs v -> apply_ok (ren_val f g) (map (ren_val f) vs) (ren_val f v)).
+Proof.
+apply: eval_ok_all => /=.
+- move=> ρ n v E; constructor; by rw nth_error_map E.
+- move=> ρ ids b; exact: ok_lam.
+- move=> *; econstructor; eauto.
+- move=> *; econstructor.
+- move=> *; econstructor; eauto.
+- move=> *; econstructor; eauto.
+- move=> ρ ci pt sc brs tag vs ids b v _ IHsc Htag Hnth Hlen _ IHb.
+  apply: ok_case_block IHsc Htag Hnth _ _; first by rw length_map.
+  by rw -map_rev_app.
+- move=> ρ ci pt sc brs a args _ IHsc; exact: ok_case_accu IHsc.
+- move=> *; econstructor.
+- move=> *; econstructor.
+- move=> *; econstructor; eauto.
+- move=> *; econstructor; eauto.
+- by move=> ρ c; rw ren_sconst; constructor.
+- move=> *; econstructor.
+- move=> *; econstructor; eauto.
+- move=> ρ n b vs v Hne Hlen _ IH; apply: ok_apply_exact.
+  + by case: vs Hne {Hlen IH}.
+  + by rw length_map.
+  + by rw -map_rev_app.
+- move=> ρ n b vs Hne Hlt; rw map_rev_app.
+  have := ok_apply_partial (map (ren_val f) ρ) n b (map (ren_val f) vs); rw length_map.
+  apply => //; by case: vs Hne {Hlt}.
+- move=> ρ n b vs1 vs2 v1 v Hne1 Hlen Hne2 _ IH1 _ IH2; rw map_app.
+  apply: (ok_apply_over _ _ _ _ _ (ren_val f v1)).
+  + by case: vs1 Hne1 {Hlen IH1}.
+  + by rw length_map.
+  + by case: vs2 Hne2 {IH2}.
+  + by rw -map_rev_app.
+  + exact: IH2.
+- move=> a args vs Hne; rw map_app; apply: ok_apply_accu; by case: vs Hne.
+Qed.
+
+Lemma ren_val_id_all :
+  (forall v, ren_val (fun l => l) v = v) /\ (forall a, ren_atom (fun l => l) a = a).
+Proof.
+have Hl (l : list Eval.value) :
+    Forall (fun v => ren_val (fun l => l) v = v) l -> map (ren_val (fun l => l)) l = l.
+  by elim=> //= x l' -> _ ->.
+apply: value_atom_ind => //=.
+- by move=> ρ m b /Hl ->.
+- by move=> tag vs /Hl ->.
+- by move=> a vs -> /Hl ->.
+- by move=> acc ci ρ pt brs -> /Hl ->.
+Qed.
+
+(** [reindex k] is an involution on values whose levels are below [k]. *)
+Lemma reindex_invol k v : levels_lt k v -> reindex k (reindex k v) = v.
+Proof.
+move=> Hv; rw /reindex (ren_comp_all _ _).1.
+have [H _] := ren_ext_lt_all k ((fun l => k - S l) \o (fun l => k - S l)) (fun l => l)
+  ltac:(move=> l Hl /=; lia).
+by rw (H _ Hv) (ren_val_id_all.1 v).
+Qed.
+
+Lemma reindex_invol_list k ρ :
+  forallb (levels_lt k) ρ -> map (reindex k) (map (reindex k) ρ) = ρ.
+Proof. by elim: ρ => //= v ρ IH /andP [/reindex_invol -> /IH ->]. Qed.
+
+Lemma length_rel_env k : #|rel_env k| = k.
+Proof. by rw /rel_env List.length_rev length_fresh. Qed.
+
+Lemma levels_rel_env k : forallb (levels_lt k) (rel_env k).
+Proof.
+have := ok_fresh k 0 k (Nat.le_refl k).
+by rw /rel_env forallb_rev ok_split => /andP [].
+Qed.
+
+Section VMConv.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Variable (ge : glob_env).
+
+(** ** One side *)
+
+(** The evaluation of the code of a term [t] well typed (up to the types of
+    assumptions) in [Γ], in the environment of the free variables of [Γ],
+    has the block arities the compiler relies on ([eval_ok]). *)
+Lemma eval_ok_rel_env Γ t l v :
+  otr Σ t l -> eval (rel_env #|Γ|) l v -> wt_in Σ Γ t -> is_open_term Γ t ->
+  eval_ok (rel_env #|Γ|) l v.
+Proof.
+move=> El He [Γ' [Hlb [T HT]]] Ho.
+have Hc := closedn_open _ _ Ho.
+have Ht : subst (List.rev (rels #|Γ|)) 0 t = t.
+  by have := subst_ids_lift #|Γ| 0 t; rw /= (lift_closed _ _ _ Hc).
+have Hρ : Forall2 (denote Σ) (map (reindex #|Γ|) (rel_env #|Γ|)) (List.rev (rels #|Γ|)).
+  apply/Forall2_den_reindex; apply: Forall2_rev; exact: (den_fresh _ 0 #|Γ|).
+have HT' : Σ ;;; Γ' |- subst (List.rev (rels #|Γ|)) 0 t : T by rw Ht.
+have Hok := eval_ok_of_typed Σ wfΣ Γ' _ _ _ _ _ _ (eval_reindex #|Γ| _ _ _ He) El Hρ HT'.
+have Hlρ := levels_rel_env #|Γ|.
+have := (eval_ok_ren_all (fun l => #|Γ| - S l)).1 _ _ _ Hok.
+rw -/(reindex #|Γ| _) (reindex_invol _ _ (eval_levels _ _ _ _ He Hlρ)).
+by rw (_ : map _ _ = map (reindex #|Γ|) (map (reindex #|Γ|) (rel_env #|Γ|))) //
+  reindex_invol_list.
+Qed.
+
+(** The L1 values a result word [r] of the C loop represents, on the
+    program compiled from [lam]: [r] represents ([repr_val], in the final
+    heap) an L2 value [w] related by [vrel] to [v]. *)
+Definition reads (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word) (lam : lambda)
+    (σ1 : Model.state) (r : Model.word) (v : Eval.value) : Prop :=
+  let P := compile_program ge lam in
+  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w.
+
+(** [slice_gen]'s argument for [vm_step_full], from [eval_ok] (rather than
+    from typing under an index-based substitution). *)
+Lemma side_reads ak acc_pc fw gdp lam ρ v sp a envv x σ0 σ1 r
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hok : eval_ok ρ lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak lam ρ envv)
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
+    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  reads ak acc_pc fw lam σ1 r v.
+Proof.
+have [w [s2 [Hs2 [Hvw [Ew Hh2]]]]] :=
+  compile_program_correct ge lam ak ρ v sp a envv x Hwf_lam Hok Hfv.
+have [Hsafe _] := compile_program_safe ge lam ak ρ v sp a envv x Hwf_lam Hok Hfv.
+have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
+  move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
+have [s3 [Hs3 [Hh3 Hr3]]] :=
+  vm_step_full_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
+    (compile_program_tailcall ge lam) _ _ _ _ Hload
+    (SimFull.rtc_vm_step_gd _ _ _ _ _ _ _ Hgd Hrun) Hfinal Hsafe'.
+have E : s2 = s3 := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
+by subst s3 w; exists (st_accu s2).
+Qed.
+
+(** The precondition of the C loop ([vm_safe_full], Repr/Loop.v) for one
+    side, up to [Safe.l2_ok] on the reachable L2 states: the loop can be
+    called on the loaded program. *)
+Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
+    (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Hwf_lam : wf_lam #|Γ| lam)
+    (Hterm : exists v, eval (rel_env #|Γ|) lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak lam (rel_env #|Γ|) envv)
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
+    (Hl2 : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s ->
+             Safe.l2_ok (pg_code P) cap s) :
+  Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
+Proof.
+have [v He] := Hterm.
+have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ _ Htrans) He Hwt Ho.
+have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
+have [Hsafe _] := compile_program_safe ge lam ak _ v sp a envv x Hwf Hok Hfv.
+apply: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc Hprog_int32
+          (compile_program_tailcall ge lam) cap σ0 _ Hload Hgd _ Hl2).
+move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
+Qed.
+
+(** ** The main theorem *)
+
+Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
+
+Theorem vm_conv_sound Γ t1 t2 l1 l2
+    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (* the VM may compare [t1] and [t2] (intended: same type) *)
+    (HR12 : R Γ t1 t2)
+    (* the code the VM compiles, in the fragment *)
+    (Htrans1 : vm_lambda_of_term Σ t1 = Some l1)
+    (Htrans2 : vm_lambda_of_term Σ t2 = Some l2)
+    (* the compiler's side conditions *)
+    (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
+    (* L1 termination *)
+    (Hterm1 : exists v1, eval (rel_env #|Γ|) l1 v1)
+    (Hterm2 : exists v2, eval (rel_env #|Γ|) l2 v2)
+    (* loading *)
+    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
+    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
+    (* the C loop's postcondition, on each side *)
+    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
+    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
+    (* the conversion test accepts the values of the terms read from the results *)
+    (Hconv : forall v1 v2, eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
+       reads ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ak2 acc2 fw2 l2 σ12 r2 v2 ->
+       conv_val Σ #|Γ| v1 v2) :
+  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+Proof.
+have [_ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
+have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
+have [v1 He1] := Hterm1; have [v2 He2] := Hterm2.
+have Hok1 := eval_ok_rel_env Γ t1 l1 v1 (vm_lambda_otr _ _ _ Htrans1) He1 Hw1 Ho1.
+have Hok2 := eval_ok_rel_env Γ t2 l2 v2 (vm_lambda_otr _ _ _ Htrans2) He2 Hw2 Ho2.
+have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
+have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
+have Hr1 := side_reads ak1 acc1 fw1 gdp1 l1 _ v1 sp1 a1 envv1 x1 σ01 σ11 r1 Hwf1' Hok1 Hfv1
+  Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1.
+have Hr2 := side_reads ak2 acc2 fw2 gdp2 l2 _ v2 sp2 a2 envv2 x2 σ02 σ12 r2 Hwf2' Hok2 Hfv2
+  Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2.
+exact: (conv_term_sound Σ wfΣ R HR Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
+  (Hconv _ _ He1 He2 Hr1 Hr2)).
+Qed.
+
+(** Closed terms ([Γ = []]): the free-variable hypotheses [Hfv1], [Hfv2]
+    are discharged ([fv_loaded_closed]), whatever the closure
+    environments. *)
+Corollary vm_conv_sound_closed t1 t2 l1 l2
+    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (HR12 : R [] t1 t2)
+    (Htrans1 : vm_lambda_of_term Σ t1 = Some l1)
+    (Htrans2 : vm_lambda_of_term Σ t2 = Some l2)
+    (Hwf1 : wf_lam 0 l1) (Hwf2 : wf_lam 0 l2)
+    (Hterm1 : exists v1, eval [] l1 v1)
+    (Hterm2 : exists v2, eval [] l2 v2)
+    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
+    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
+    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
+    (Hconv : forall v1 v2, eval [] l1 v1 -> eval [] l2 v2 ->
+       reads ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ak2 acc2 fw2 l2 σ12 r2 v2 ->
+       conv_val Σ 0 v1 v2) :
+  ∥ Σ ;;; [] |- t1 =η t2 ∥.
+Proof.
+exact: (vm_conv_sound [] t1 t2 l1 l2
+  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+  HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2
+  (fv_loaded_closed ge ak1 l1 envv1 Hwf1) (fv_loaded_closed ge ak2 l2 envv2 Hwf2)
+  Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
+  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
+Qed.
+
+End VMConv.
