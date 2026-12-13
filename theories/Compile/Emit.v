@@ -88,7 +88,7 @@ Definition is_immed (i : nat) : bool := (Z.of_nat i <=? 2147483647).
 (** [Vmemitcodes.is_accu_dead] *)
 Definition is_accu_dead (c : bytecodes) : bool :=
   match c with
-  | (Kacc _ | Kenvacc _ | Kconst _) :: _ => true
+  | (Kacc _ | Kenvacc _ | Kconst _ | Koffsetclosure _) :: _ => true
   | _ => false
   end.
 
@@ -103,6 +103,9 @@ Definition emit_instr (i : instruction) : list item :=
   | Kenvacc n =>
       if (n <=? 3)%nat then [Word (op ENVACC0 + Z.of_nat n)]
       else [Word (op ENVACC); Zn n]
+  | Koffsetclosure ofs =>
+      if (ofs <=? 1)%nat then [Word (op OFFSETCLOSURE0 + Z.of_nat ofs)]
+      else [Word (op OFFSETCLOSURE); Zn ofs]
   | Kpush => [Word (op PUSH)]
   | Kpop n => [Word (op POP); Zn n]
   | Kpush_retaddr lbl => [Word (op PUSH_RETADDR); out_label lbl]
@@ -117,7 +120,13 @@ Definition emit_instr (i : instruction) : list item :=
   | Kjump => [Word (op RETURN); Word 0]
   | Krestart => [Word (op RESTART)]
   | Kgrab n => [Word (op GRAB); Zn n]
+  | Kgrabrec rec_arg => [Word (op GRABREC); Zn rec_arg]
   | Kclosure lbl n => [Word (op CLOSURE); Zn n; out_label lbl]
+  | Kclosurerec nfv init lbl_types lbl_bodies =>
+      (* the labels of the types relative to the first of them, those of
+         the bodies relative to the first of them *)
+      [Word (op CLOSUREREC); Zn #|lbl_bodies|; Zn nfv; Zn init]
+      ++ out_table lbl_types 0 ++ out_table lbl_bodies 0
   | Kconst (Const_b0 i) =>
       if is_immed i then
         if (i <=? 3)%nat then [Word (op CONST0 + Z.of_nat i)]
@@ -189,6 +198,9 @@ Fixpoint emit (fuel : nat) (insns : bytecodes) : list item :=
       else
         (if (n <=? 3)%nat then [Word (op PUSHENVACC0 + Z.of_nat n)]
          else [Word (op PUSHENVACC); Zn n]) ++ emit fuel c
+  | Kpush :: Koffsetclosure ofs :: c =>
+      (if (ofs <=? 1)%nat then [Word (op PUSHOFFSETCLOSURE0 + Z.of_nat ofs)]
+       else [Word (op PUSHOFFSETCLOSURE); Zn ofs]) ++ emit fuel c
   | Kpush :: Kconst cst :: c =>
       (match cst with
        | Const_b0 i =>
