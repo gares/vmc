@@ -1,20 +1,22 @@
-(** * The stack check on compiled programs
+(** * The stack checks on compiled programs
 
     [StackCheck.stack_ok] accepts the programs of the compiler tests
     (Tests.v), and a function whose body needs more than
     [stack_threshold - stack_safety_margin] stack words, for which the
-    compiler emits ENSURESTACKCAPACITY (Bytegen.v, [ensure_stack_capacity]). *)
+    compiler emits ENSURESTACKCAPACITY (Bytegen.v, [ensure_stack_capacity]).
+    So does the check of Machine/Pending.v ([depth_ok]: the pending
+    arguments are on the stack). *)
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst.
 From VMC.Lambda Require Import Syntax.
-From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+From VMC.Machine Require Import Opcodes Values Machine StackCheck Pending.
 From VMC.Compile Require Import Bytecodes Bytegen Emit Tests.
 From Stdlib Require Import ssreflect.
 Import ListNotations.
 
 Definition ok (l : lambda) : bool :=
-  let P := compile_program ge l in stack_ok (pg_code P) (pg_globals P).
+  let P := compile_program ge l in stack_ok (pg_code P) (pg_globals P) && depth_ok (pg_code P) (pg_globals P).
 
 Example tests_ok :
   forallb ok [t1; t2; t3; Lapp t3 [Lrel 0; int 5]; t4; Lapp t4 [blk 2 [int 7; int 8]]; t5; t6; t7;

@@ -72,6 +72,14 @@ Definition vm_aligned (L : vmlay) : Prop :=
   map_Forall (λ _ l, l.2 `mod` 8 = 0) (vl_addr L) ∧
   map_Forall (λ _ l, l.2 ≤ 2 ^ 62) (vl_addr L).
 
+(** The largest VM stack, in words (exclusive): the stack array of
+    [vl_cap L] words lies in the 64-bit address space, so
+    [8 * vl_cap L < 2^64] ([stack_cap_lt] derives it from the stack array).
+    It bounds the ghost capacity of the loop's runs (Repr/Loop.v), hence
+    [rocq_extra_args], which counts arguments on the stack
+    (Machine/Pending.v). *)
+Definition stack_max : Z := 2 ^ 61.
+
 (** Number of free words below [sp]. A definition (not unfolded by [simpl]),
     so that Lithium can instantiate the stack of a [vm_state] by unification. *)
 Definition stack_free (L : vmlay) (ws : list word) : nat := (vl_cap L - length ws)%nat.
@@ -202,15 +210,31 @@ End types.
 
 Global Typeclasses Opaque vmword_type vmword heap_own block_hdr stkptr.
 
+(** The stack array fits in memory. *)
+Lemma stack_cap_lt `{!typeG Σ} (L : vmlay) (ws : list word) :
+  (length ws ≤ vl_cap L)%nat →
+  vl_stk L ◁ₗ array value_ly (stack_tys L ws) -∗ ⌜Z.of_nat (vl_cap L) < stack_max⌝.
+Proof.
+  iIntros (Hl) "Ha". rw /ty_own /=. iDestruct "Ha" as "(_ & Hb & _)".
+  iDestruct (loc_in_bounds_ptr_in_range with "Hb") as %[H1 H2]. iPureIntro.
+  have E : length (stack_tys L ws) = vl_cap L.
+  { rw /stack_tys length_app length_replicate length_fmap /stack_free. lia. }
+  rw E in H2. have Hs : ly_size value_ly = 8%nat by done.
+  rw Hs in H2. move: H1 H2. rw /min_alloc_start /max_alloc_end /stack_max.
+  have -> : (2 ^ (bytes_per_addr * bits_per_byte) = 2 ^ 64)%Z by done. lia.
+Qed.
+
 (** The memory of an L3 state besides the registers (which are in
     [struct vm_state]): bytecode, VM stack (and its bound: here rather than
     in the struct, so that a callee's stack is determined by the stack
     array before the bound is checked), heap. A notation, so that
-    Lithium sees the three separate resources. *)
+    Lithium sees the three separate resources. The bound [stack_max] on the
+    capacity follows from the stack array ([stack_cap_lt]); it is stated so
+    that the loop's side conditions see it. *)
 Abbreviation vm_mem L sg :=
   ((vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
    (vl_stk L ◁ₗ array value_ly (stack_tys L (st_stack sg))) ∗
-   ⌜(length (st_stack sg) ≤ vl_cap L)%nat⌝ ∗
+   ⌜(length (st_stack sg) ≤ vl_cap L)%nat⌝ ∗ ⌜Z.of_nat (vl_cap L) < stack_max⌝ ∗
    heap_own L (st_heap sg))%I.
 
 Notation "vmword< L >" := (vmword L) (only printing, format "'vmword<' L '>'") : printing_sugar.
