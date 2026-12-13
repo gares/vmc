@@ -37,6 +37,15 @@ the environment setup is [README.setup.md](README.setup.md).
   shell's own command line contains PATTERN, so the loop matches itself and
   never ends. To wait for a command run in the background, wait for its
   completion notification.
+- **Memory cap on every Rocq/RefinedC run: 20 GB.** Run builds, `rocq c`,
+  `refinedc check` and the rocq MCP server's heavy work under
+  `ulimit -v 20000000` (virtual memory, KB), e.g.
+  `flock <lockfile> bash -c 'ulimit -v 20000000; opam exec --switch=. -- dune build --root .'`.
+  `scripts/check.sh` and `scripts/rocq-timing.sh` set it themselves
+  (`MEM_LIMIT_KB` overrides). A proof that hits it fails with `Out_of_memory`
+  and must be reworked like one that hits the time limit (a 42 GB
+  `rocqworker` once triggered the kernel's OOM killer and took the whole
+  session down).
 
 ## C code under verification (`c/`)
 

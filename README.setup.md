@@ -87,7 +87,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/check.sh` | Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/check.sh` | (Under a 20 GB memory cap, `MEM_LIMIT_KB` overrides.) Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
 | `scripts/check-rewrites.sh` | Rewrite check ([tools/check_rewrites.py](tools/check_rewrites.py)): every `/* ORIG: … */` comment in `c/src/` matches upstream (`rocq/kernel/byterun`, OCaml's headers in `_opam/lib/ocaml/caml`) up to whitespace and comments, inside the upstream handler of its `step_<OP>`, and is covered by a `c/DISCREPANCIES.md` row whose quoted original contains it and whose `file:line(s)` holds it (±5 lines, `--window N`; drift is printed as `WARNING`); every quoted original of a row occurs upstream at its recorded lines. Exits 1 on any `ERROR`. In a git worktree it reads `rocq/` and `_opam/` from the main checkout |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
 | `refinedc check c/src/FILE.c` | Verify one C file |
