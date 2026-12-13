@@ -63,16 +63,24 @@
       accumulator of the atom [Afix] stuck on it, applied to the arguments
       after it;
     - when the argument [r] is a constructor ([is_ctor_value]: an integer
-      or a block of non-zero tag), the body [Llam ids b] of the function
-      [i] is entered with [all] as a closure of arity [#|ids|] is (GRABREC
-      then falls through to GRAB [#|ids| - 1]): [b] is evaluated in the
+      or a block of non-zero tag), the body of the function [i], [b] under
+      the abstraction [ids] ([decompose_Llam]: [ids] is empty when the body
+      is not an abstraction, e.g. a let-in), is entered with [all] as a
+      closure of arity [#|ids|] is (GRABREC then falls through to GRAB
+      [#|ids| - 1], [GRAB -1] for [ids = []]): [b] is evaluated in the
       environment [fix_env ρ defs] of the block (the [#|defs|] functions
       of the block, the last one first, PCUIC's [fix_subst]; the VM
       reaches them by OFFSETCLOSURE, followed by [ρ]) extended with the
       arguments ([apply_fix_exact]); with too few arguments the result is
       the closure GRAB builds ([apply_fix_grab]); with too many, the
       result of the body is applied to the remaining ones
-      ([apply_fix_over]).
+      ([apply_fix_over]). A body with no leading abstraction (a let-in
+      before the first lambda, in the source or after [simplify]) is
+      always over-applied: [ids = []], the body is evaluated in
+      [fix_env ρ defs] and its value applied to all the arguments (GRAB
+      [-1] adds one to [rocq_extra_args], then RETURN 0 applies the
+      result). A recursive argument after a let-in ([lf_rarg d >= #|ids|])
+      is likewise always over-applied.
     Deviation: the VM unfolds the fixpoint on any recursive argument that
     is not an accumulator (GRABREC tests [Is_accu]); a closure or a
     product there is ill-typed, and the model is stuck, as for a match on
@@ -224,19 +232,19 @@ with apply : value -> list value -> value -> Prop :=
       (Vaccu (Afix (Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
              (skipn (S (lf_rarg d)) (args ++ vs)))
 | apply_fix_exact ρ defs i args vs d ids b vr v :
-    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
     #|args ++ vs| = #|ids| ->
     eval (List.rev (args ++ vs) ++ fix_env ρ defs) b v ->
     apply (Vfix ρ defs i args) vs v
 | apply_fix_grab ρ defs i args vs d ids b vr :
-    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
     #|args ++ vs| < #|ids| ->
     apply (Vfix ρ defs i args) vs
       (Vclos (List.rev (args ++ vs) ++ fix_env ρ defs) (#|ids| - #|args ++ vs|) b)
 | apply_fix_over ρ defs i args vs vs1 vs2 d ids b vr v1 v :
-    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
     args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
     eval (List.rev vs1 ++ fix_env ρ defs) b v1 ->

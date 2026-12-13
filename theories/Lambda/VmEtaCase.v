@@ -256,9 +256,8 @@ Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
 Theorem case_bodies_meta_of_inv : case_bodies_meta Σ.
 Proof.
 move=> Γ c1 c2 [ind np1 r1] p1 brs1 [ind' np2 r2] p2 brs2 o1 o2 HR _ Hs _ Ha Hb.
-have [ci2' [p2' [brs2' [Ef [Eind [Enp [Hpars [Hpctx]]]]]]]] :=
-  em_frame_case_head Σ wfΣ Hinv _ _ _ _ _ _ _ _ _ HR Hs.
-case: Ef => ? ? ?; subst ci2' p2' brs2'.
+have [Eind [Enp [Hpars [Hpctx]]]] :=
+  em_frame_case_head Σ wfΣ Hinv _ _ _ _ _ _ _ _ _ _ _ HR Hs.
 move: Eind Enp => /= Eind Enp; subst ind' np2.
 have [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] := HR.
 have Eu : puinst p1 = puinst p2.

@@ -296,7 +296,7 @@ Proof.
     by apply: firstn_length_le; have := nth_error_Some_length Hnth; lia.
   - (* unfolding of a fixpoint, with exactly as many arguments as its body *)
     move=> {}ρ defs i args vs d ids b vr {}v Hne Hd Hbody Hnth Hctor Hlen _ IHb t ts Hden Hvs Hwt.
-    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+    have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
       fix_unfold_red Σ Γ _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
     have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
     have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall).
@@ -310,7 +310,7 @@ Proof.
   - (* unfolding of a fixpoint, with fewer arguments than its body *)
     move=> {}ρ defs i args vs d ids b vr Hne Hd Hbody Hnth Hctor Hlt t ts Hden Hvs _.
     split; first exact: ok_apply_fix_grab Hne Hd Hbody Hnth Hctor Hlt.
-    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+    have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
       fix_unfold_red Σ Γ _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
     have Hn' : #|ts'| = #|args ++ vs| by rw (Forall2_length Hall).
     exists (mkApps (subst σ' 0 t0) ts'); split => //.
@@ -321,7 +321,7 @@ Proof.
   - (* unfolding of a fixpoint, with more arguments than its body *)
     move=> {}ρ defs i args vs vs1 vs2 d ids b vr v1 {}v Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2
       _ IHb _ IHapp t ts Hden Hvs Hwt.
-    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+    have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
       fix_unfold_red Σ Γ _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
     have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
     move: Hall; rw Heq => /Forall2_app_inv_l [ts1 [ts2 [Hvs1 [Hvs2 Ets]]]]; subst ts'.

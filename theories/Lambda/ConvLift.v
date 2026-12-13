@@ -693,19 +693,19 @@ with apply_ar : value -> list value -> value -> Prop :=
       (Vaccu (Afix (Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
              (skipn (S (lf_rarg d)) (args ++ vs)))
 | aar_fix_exact ρ defs i args vs d ids b vr v :
-    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
     #|args ++ vs| = #|ids| ->
     eval_ar (List.rev (args ++ vs) ++ fix_env ρ defs) b v ->
     apply_ar (Vfix ρ defs i args) vs v
 | aar_fix_grab ρ defs i args vs d ids b vr :
-    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
     #|args ++ vs| < #|ids| ->
     apply_ar (Vfix ρ defs i args) vs
       (Vclos (List.rev (args ++ vs) ++ fix_env ρ defs) (#|ids| - #|args ++ vs|) b)
 | aar_fix_over ρ defs i args vs vs1 vs2 d ids b vr v1 v :
-    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
     args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
     eval_ar (List.rev vs1 ++ fix_env ρ defs) b v1 ->
@@ -764,12 +764,17 @@ Proof. by move=> H; elim: n => //= n ->; rw H. Qed.
 
 (** The code of a function of a block of fixpoints, unfolded, is scoped by
     the environment of the bodies. *)
+Lemma closedL_decompose k l ids b :
+  closedL k l -> decompose_Llam l = (ids, b) -> closedL (k + #|ids|) b.
+Proof. by case: l => //= *; match goal with E : (_, _) = (_, _) |- _ => case: E => <- <- end;
+  rw ?Nat.add_0_r. Qed.
+
 Lemma codeok_fix_clos ρ defs i args d ids b :
-  codeok (Vfix ρ defs i args) -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+  codeok (Vfix ρ defs i args) -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
   codeok (Vclos (fix_env ρ defs) #|ids| b).
 Proof.
 move=> /= /andP [/andP [Hρ Hd] _] Hnth Hb.
-have [_] := closed_defs_nth _ _ _ _ Hd Hnth; rw Hb /= => Hc.
+have [_] := closed_defs_nth _ _ _ _ Hd Hnth; move=> /closedL_decompose /(_ Hb) Hc.
 rw /fix_env forallb_app Hρ andbT length_app length_fix_vals; apply/andP; split.
 - by apply: forallb_fix_vals => j /=; rw Hρ Hd.
 - by move: Hc; rw (_ : #|ρ| + #|defs| + #|ids| = #|ids| + (#|defs| + #|ρ|)) //; lia.
@@ -878,16 +883,17 @@ Qed.
     closure of its body, in the environment of the bodies, denotes the
     unfolded body (PCUIC's [red_fix]), applied to the arguments. *)
 Lemma fix_unfold_den ρ defs i args vs d ids b vr t ts :
-  nth_error defs i = Some d -> lf_body d = Llam ids b ->
+  nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
   nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
   denote Σ (Vfix ρ defs i args) t -> Forall2 (denote Σ) vs ts -> wt (mkApps t ts) ->
-  exists T us, denote Σ (Vclos (fix_env ρ defs) #|ids| b) T /\
-    Forall2 (denote Σ) (args ++ vs) us /\ wt (mkApps T us).
+  exists σ0 t0 us, Forall2 (denote Σ) (fix_env ρ defs) σ0 /\
+    otr (mkApps (lift0 #|ids| t0) (rels #|ids|)) b /\
+    Forall2 (denote Σ) (args ++ vs) us /\ wt (mkApps (subst σ0 0 t0) us).
 Proof.
 move=> Hd Hbody Hnth Hctor Hden Hvs Hwt.
 inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
 have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
-move: Hbd; rw Hbody => /otr_Llam_inv [Hn Hb].
+have Hb := otr_decompose_inv _ _ _ _ _ Hbd Hbody.
 have Hall := Forall2_app Hargs Hvs.
 have [tr [Htr Hdr]] := Forall2_nth_error_Some _ _ Hall Hnth.
 have Hcons : is_constructor (rarg dd) (ts0 ++ ts).
@@ -899,9 +905,9 @@ have Hunf : unfold_fix mfix' i = Some (rarg dd, subst (fix_subst mfix' ++ σ0) 0
 have Hstep : Σ ;;; Γ |- mkApps (tFix mfix' i) (ts0 ++ ts) ⇝
                mkApps (subst (fix_subst mfix' ++ σ0) 0 (dbody dd)) (ts0 ++ ts).
   exact: red_fix Hunf Hcons.
-exists (subst (fix_subst mfix' ++ σ0) 0 (dbody dd)), (ts0 ++ ts); split.
-  exact: den_clos _ _ _ _ _ _ (fix_env_denote _ _ _ _ _ Hρ Hdefs) Hn Hb.
-split => //; move: Hwt; rw -mkApps_app => Hwt.
+exists (fix_subst mfix' ++ σ0), (dbody dd), (ts0 ++ ts); split.
+  exact: fix_env_denote _ _ _ _ _ Hρ Hdefs.
+split => //; split => //; move: Hwt; rw -mkApps_app => Hwt.
 exact: welltyped_red _ wfΣ _ _ _ Hwt (sq (red1_red _ _ _ _ Hstep)).
 Qed.
 
@@ -1081,8 +1087,8 @@ apply: eval_apply_mut.
   move=> ρ defs i args vs d a aargs Hne Hd Hnth *; exact: aar_fix_accu Hne Hd Hnth.
 - (* unfolding of a fixpoint, exact application *)
   move=> ρ defs i args vs d ids b vr v Hne Hd Hbody Hnth Hctor Hlen _ IHb t ts Hden Hvs Hwt.
-  have [T [us [HdT [Hus HwT]]]] := fix_unfold_den _ _ _ _ _ _ _ _ _ _ _ Hd Hbody Hnth Hctor Hden Hvs Hwt.
-  inversion HdT as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
+  have [σ0 [t0 [us [Hρ [Hb [Hus HwT]]]]]] :=
+    fix_unfold_den _ _ _ _ _ _ _ _ _ _ _ Hd Hbody Hnth Hctor Hden Hvs Hwt.
   have Hn' : #|us| = #|ids| by rw -(Forall2_length Hus).
   have Hρ' : Forall2 (denote Σ) (List.rev (args ++ vs) ++ fix_env ρ defs) (List.rev us ++ σ0).
     by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1095,9 +1101,9 @@ apply: eval_apply_mut.
 - (* unfolding of a fixpoint, over-application *)
   move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v Hne Hd Hbody Hnth Hctor E Hlen Hne2 Hb1 IHb Happ IHapp
     t ts Hden Hvs Hwt.
-  have [T [us [HdT [Hus HwT]]]] := fix_unfold_den _ _ _ _ _ _ _ _ _ _ _ Hd Hbody Hnth Hctor Hden Hvs Hwt.
+  have [σ0 [t0 [us [Hρ [Hb [Hus HwT]]]]]] :=
+    fix_unfold_den _ _ _ _ _ _ _ _ _ _ _ Hd Hbody Hnth Hctor Hden Hvs Hwt.
   move: Hus; rw E => /Forall2_app_inv_l [ts1 [ts2 [Hvs1 [Hvs2 Eus]]]]; subst us.
-  inversion HdT as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
   have Hn' : #|ts1| = #|ids| by rw -(Forall2_length Hvs1).
   have Hρ' : Forall2 (denote Σ) (List.rev vs1 ++ fix_env ρ defs) (List.rev ts1 ++ σ0).
     by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1245,7 +1251,7 @@ Lemma apply_fix_inv ρ defs i args vs v : apply (Vfix ρ defs i args) vs v ->
    (exists a aargs, nth_error (args ++ vs) (lf_rarg d) = Some (Vaccu a aargs) /\
       v = Vaccu (Afix (Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
                 (skipn (S (lf_rarg d)) (args ++ vs))) \/
-   (exists ids b vr, lf_body d = Llam ids b /\ nth_error (args ++ vs) (lf_rarg d) = Some vr /\
+   (exists ids b vr, decompose_Llam (lf_body d) = (ids, b) /\ nth_error (args ++ vs) (lf_rarg d) = Some vr /\
       is_ctor_value vr /\
       ((#|args ++ vs| = #|ids| /\ eval (List.rev (args ++ vs) ++ fix_env ρ defs) b v) \/
        (#|args ++ vs| < #|ids| /\

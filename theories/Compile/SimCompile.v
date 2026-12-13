@@ -62,19 +62,23 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   | Llet _ d b => wf_lam n d && wf_lam (S n) b
   | Lval c => wf_sconst c
   | Lfix init defs =>
-      (* the function [init] is in the block; every body is an abstraction
-         over more arguments than its recursive argument (genlambda's
-         eta-expansion in Rocq 9.4; in 9.3.x [add_grabrec] has a special
-         case for an arity-0 body, excluded here); the types are code in
-         the enclosing scope, the bodies under the [#|defs|] functions *)
+      (* the function [init] is in the block; the types are code in the
+         enclosing scope, the bodies under the [#|defs|] functions (a body
+         need not be an abstraction, nor bind the recursive argument:
+         [add_grabrec] emits [GRAB -1] for a body with a let-in before its
+         first lambda) *)
       (init <? #|defs|) &&
-      forallb (fun '(mk_lfixdef r ty bd) =>
-                 wf_lam n ty &&
-                 match bd with
-                 | Llam ids b => (r <? #|ids|) && wf_lam (#|ids| + (#|defs| + n)) b
-                 | _ => false
-                 end) defs
+      forallb (fun d => wf_lam n (lf_type d) && wf_lam (#|defs| + n) (lf_body d)) defs
   end.
+
+(** The body under the abstraction of a function of a block of
+    fixpoints ([decompose_Llam]). *)
+Lemma wf_lam_decompose n t ids b :
+  wf_lam n t -> decompose_Llam t = (ids, b) -> wf_lam (#|ids| + n) b.
+Proof.
+case: t => //= *; match goal with E : (_, _) = (_, _) |- _ => case: E => <- <- end => //.
+by match goal with H : is_true (_ && _) |- _ => case/andP: H end.
+Qed.
 
 (** ** Induction on terms *)
 
@@ -413,8 +417,8 @@ Definition fix_type_loop (env : glob_env) : list lfixdef -> M (list label) :=
                ret (lbl :: lbls)
            end.
 
-(** The loop over the bodies of a block of [ndef] fixpoints: each body
-    [Llam ids b] is compiled as a function of arity [#|ids|] in
+(** The loop over the bodies of a block of [ndef] fixpoints: each body,
+    [b] under the abstraction [ids] ([decompose_Llam]), is compiled as a function of arity [#|ids|] in
     [comp_env_fix ndef #|ids|], with its own maximal stack size, and
     pushed with its [add_grabrec] header. *)
 Definition fix_body_loop (env : glob_env) (ndef : nat) : list lfixdef -> M (list label) :=
@@ -1144,12 +1148,13 @@ by apply: IH => d Hd; apply: H; right.
 Qed.
 
 Lemma pres_fix_body_loop Q ndef defs :
-  (forall d, In d defs -> exists ids b, lf_body d = Llam ids b /\
+  (forall d, In d defs -> exists ids b, decompose_Llam (lf_body d) = (ids, b) /\
      pres Q (compile_lam env (comp_env_fix ndef #|ids|) b #|ids| [Kreturn #|ids|])) ->
   pres Q (fix_body_loop env ndef defs).
 Proof.
 elim: defs => [|[rk ty bd] defs IH] H /=; first by apply: pres_keep; exact: keep_ret.
-have [ids [b [/= Ebd Hb]]] := H (mk_lfixdef rk ty bd) (or_introl erefl); subst bd.
+have [ids [b [/= Ebd Hb]]] := H (mk_lfixdef rk ty bd) (or_introl erefl).
+rw fix_body_match Ebd /=.
 apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max.
 apply: pres_bind => [|c1]; first exact: Hb.
 apply: pres_bind => [|mx]; first by apply: pres_keep; exact: keep_get_max.
@@ -1247,13 +1252,14 @@ elim/lambda_ind': t r sz cont B.
       pres (Pfv n) (compile_lam env comp_env_fix_type (lf_type d) 0 [Kstop]).
     move=> [rk ty bd] Hd; have := Hdefs _ Hd; have [/= IHt _] := IH _ Hd.
     by move=> /andP [Ht _]; apply: IHt.
-  have HB' : forall d, In d defs -> exists ids b, lf_body d = Llam ids b /\
+  have HB' : forall d, In d defs -> exists ids b, decompose_Llam (lf_body d) = (ids, b) /\
       pres (Pfv n) (compile_lam env (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|]).
     move=> [rk ty bd] Hd; have [_ [_ /= IHb]] := IH _ Hd.
     have /= /andP [_ Hbd] := Hdefs _ Hd.
-    case: bd Hbd IHb {Hd} => // ids b /andP [_ Hb] IHb.
+    case Ebd: (decompose_Llam bd) IHb => [ids b] /= IHb.
     exists ids, b; split => //; apply: IHb.
-    by rw /= length_map length_seq.
+    rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
+    by congr (wf_lam _ _ = true); rw /n; lia.
   have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
   have H1 := pres_fix_type_loop (Pfv n) defs HT _ _ _ Et H0.
   have H2 := pres_fix_body_loop (Pfv n) #|defs| defs HB' _ _ _ Eb H1.
@@ -1560,14 +1566,15 @@ split => // -[|j] d /= Hj.
     (st_le_trans _ _ _ Le_d Le_e))) Le1.
 Qed.
 
-(** The loop over the bodies: the body [b] of function [j], [Llam ids b],
+(** The loop over the bodies: the body [b] of function [j] under the
+    abstraction [ids] ([decompose_Llam]),
     is compiled as a function of arity [#|ids|] from a state [st1] (with
     a maximal stack size reset to 0) to a state [st2], and its code,
     labelled with the [j]-th label of [lbs], is pushed. *)
 Lemma fix_body_loop_spec ndef defs st lbs st' :
   fix_body_loop env ndef defs st = (lbs, st') -> fv_ok st ->
   #|lbs| = #|defs| /\ st_le st st' /\ fv_ok st' /\
-  forall j d ids b, nth_error defs j = Some d -> lf_body d = Llam ids b ->
+  forall j d ids b, nth_error defs j = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     exists l st1 body st2,
       nth_error lbs j = Some l /\ fv_ok st1 /\ st_le st st1 /\ st_le st2 st' /\
       cs_max st1 = 0 /\
@@ -1602,11 +1609,11 @@ split; first by rw /= Hlen.
 split; first by apply: st_le_trans Le_a (st_le_trans _ _ _ Le_b
   (st_le_trans _ _ _ Le_d (st_le_trans _ _ _ Le_e Le_f))).
 split => // -[|j] d ids b /= Hj.
-- move: Hj => [<-] /= Ebd; subst bd; exists l, sa, body, sb.
+- move: Hj => [<-] /= Ebd; exists l, sa, body, sb.
   split; first done. split; first exact: Hok_a. split; first exact: Le_a.
   split; first exact: st_le_trans Le_d (st_le_trans _ _ _ Le_e Le_f).
-  split; first exact: Ma. split; first exact: Eb.
-  by apply: st_le_funs Le_f _; rw Fe; left.
+  split; first exact: Ma. split; first by move: Eb; rw fix_body_match Ebd.
+  by apply: st_le_funs Le_f _; rw Fe Ebd; left.
 - move=> Hb; have [l1 [st1 [bc [st2 [Hl [Hok1 [Le1 [Le2 [M1 [Ec1 Hin]]]]]]]]]] := Hall _ _ _ _ Hj Hb.
   exists l1, st1, bc, st2; split; first exact: Hl. split; first exact: Hok1.
   split; last by [].
@@ -1619,8 +1626,8 @@ Qed.
     the bodies, with the free-variable table [FV] shared by the types and
     the bodies (its variables are in [1, n]), preceded by the code that
     pushes their values ([compile_fv], from state [s2], which has the
-    free variables of [st]). For each function [j], with body
-    [Llam ids b]:
+    free variables of [st]). For each function [j], with body [b] under
+    the abstraction [ids] ([decompose_Llam]):
     - its type was compiled from [st1] (maximal stack size 0) to [st2],
       and its code, labelled with the [j]-th label of [lts], was pushed;
     - its body [b] was compiled as a function of arity [#|ids|] in
@@ -1648,7 +1655,7 @@ Lemma compile_lam_fix_spec n cenv init defs sz cont st code st' :
          (exists fs, cs_funs s2 = fs ++ cs_funs st2) /\
          In (Klabel l :: ensure_stack_capacity (cs_max st2) tcode) (cs_funs s2)) /\
       (exists ids b l st1 body st2,
-         lf_body d = Llam ids b /\
+         decompose_Llam (lf_body d) = (ids, b) /\
          nth_error lbs j = Some l /\ fv_ok st1 /\ cs_max st1 = 0 /\
          Forall (fv_in n) (fv_rev (cs_fv st1)) /\
          compile_lam env (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|] st1 = (body, st2) /\
@@ -1670,12 +1677,13 @@ have [Hlb [Le1 [Hok1 Hb]]] := fix_body_loop_spec _ _ _ _ _ Eb Hok01.
 have HT : forall d, In d defs ->
     pres (Pfv n) (compile_lam env comp_env_fix_type (lf_type d) 0 [Kstop]).
   by move=> d Hd; apply: compile_lam_pres; exact: Hwt.
-have HB : forall d, In d defs -> exists ids b, lf_body d = Llam ids b /\
+have HB : forall d, In d defs -> exists ids b, decompose_Llam (lf_body d) = (ids, b) /\
     pres (Pfv n) (compile_lam env (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|]).
   move=> [rk ty bd] Hd; have /= /andP [_ Hbd] := Hdefs _ Hd.
-  case: bd Hbd {Hd} => // ids b /andP [_ Hb'].
+  case Ebd: (decompose_Llam bd) => [ids b].
   exists ids, b; split => //; apply: compile_lam_pres.
-  by rw /= length_map length_seq.
+  rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
+  by congr (wf_lam _ _ = true); lia.
 have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
 have H1 := pres_fix_body_loop _ _ _ HB _ _ _ Eb (pres_fix_type_loop _ _ HT _ _ _ Et H0).
 have Le02 : st_le st s2.

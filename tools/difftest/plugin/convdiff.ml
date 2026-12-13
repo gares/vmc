@@ -31,7 +31,14 @@
                    occurs: Rocq 9.3.0's [Vmvalues.branch_arg] bug
                    (rocq-prover/rocq#22760, fixed by PR #22811, in Rocq
                    9.3.1, which the model mirrors);
-   - [SKIP]        a term is outside the fragment (fix/cofix/proj,
+   - [KNOWN]       also: Vconv raises the anomaly of [Vm.decompose_vfun2]
+                   ([assert (0 < arity)], vm.ml:79) and the model gives no
+                   answer: two fixpoints with a body without a leading
+                   lambda (a let-in before it, e.g. from a beta-redex that
+                   [simplify] turns into a let), whose body closure has
+                   arity 0 (GRAB -1); Rocq 9.3.0 and 9.3.1 (9.4's genlambda
+                   eta-expands the bodies, PR #22661);
+   - [SKIP]        a term is outside the fragment (cofix/proj,
                    constants, primitive values, let-in, universe
                    polymorphism, ...), with the reason;
    - [DISAGREE]    anything else: an unexplained difference. *)
@@ -118,7 +125,10 @@ let rec quote q (c : Constr.t) : M.term0 =
   | Var _ -> raise (Outside "section variable")
   | Evar _ | Meta _ -> raise (Outside "existential variable")
   | Proj _ -> raise (Outside "projection")
-  | Fix _ -> raise (Outside "fixpoint")
+  | Fix ((rargs, i), (_, tys, bds)) ->
+    M.TFix (List.init (Array.length tys) (fun j ->
+        { M.dname = anon; M.dtype = quote q tys.(j); M.dbody = quote q bds.(j);
+          M.rarg = nat_of_int rargs.(j) }), nat_of_int i)
   | CoFix _ -> raise (Outside "cofixpoint")
   | Int _ | Float _ | String _ | Array _ -> raise (Outside "primitive value")
 
@@ -203,6 +213,11 @@ let rec has_extended_match env (c : Constr.t) : bool =
    | _ -> false)
   || Constr.fold (fun b c -> b || has_extended_match env c) false c
 
+let contains (s : string) (sub : string) : bool =
+  let n = String.length s and m = String.length sub in
+  let rec go i = i + m <= n && (String.sub s i m = sub || go (i + 1)) in
+  go 0
+
 (* The VM relies on the two terms having the same type, or both being
    types ([Conv.vm_inv]). *)
 let same_type env sigma t1 t2 =
@@ -245,6 +260,11 @@ let check name env sigma t1 t2 =
                        ++ str "; standard conversion: " ++ str sref) in
       match real, model with
       | (Conv, Conv) | (NotConv, NotConv) -> Agree (model, flags)
+      | NoAnswer r, NoAnswer _ when contains r "vm.ml" && contains r "line 79"
+                                    && contains r "Assertion failed" ->
+        show ();
+        Known "Vconv: anomaly (Vm.decompose_vfun2: closure of arity 0, a fixpoint body \
+               without a leading lambda, Rocq 9.3.0 and 9.3.1), model: no answer (no derivation)"
       | Conv, NotConv when refc = NotConv && (has_extended_match env t1 || has_extended_match env t2) ->
         show ();
         Known "Vconv: convertible, model and standard conversion: not convertible; \

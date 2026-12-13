@@ -185,6 +185,15 @@ move=> H; remember (Llam ids b) as l eqn:E; induction H; try discriminate.
 - by case: E => <- <-.
 Qed.
 
+(** The body of an abstraction, or the term itself ([decompose_Llam]). *)
+Lemma otr_decompose_inv t l ids b : otr t l -> decompose_Llam l = (ids, b) ->
+  otr (mkApps (lift0 #|ids| t) (rels #|ids|)) b.
+Proof.
+case: l => /=; try by move=> *; match goal with E : (_, _) = (_, _) |- _ => case: E => <- <- end;
+  rw lift0_id.
+move=> ids' b' /otr_Llam_inv [_ H] [<- <-]; exact: H.
+Qed.
+
 Lemma otr_Lapp_inv t f ls : otr t (Lapp f ls) ->
   exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls.
 Proof.

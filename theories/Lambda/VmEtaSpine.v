@@ -11,11 +11,14 @@
     [it_mkLambda_or_LetIn (inst_case_predicate_context p) (preturn p)]
     ([conv_ptm]): both are substitution instances [subst0 (rev pars) N] of
     one term, compared by the beta trick for several arguments
-    ([conv_subst_args]), which also covers let-ins in the binder context.
+    ([conv_subst_args]), which also covers let-ins in the binder context;
+    fixpoint heads ([sc_fix]: blocks whose types the VM has compared) by
+    [inversion_Fix], the type of the function being its declared type.
 
     [em_frame_app_of_inv] is the field [em_frame_app] of [VmInv.eta_meta].
-    For [em_frame_case], [em_frame_case_head] proves the frame shape, the
-    inductive type, the parameters and the binder contexts. The rest of
+    Both fields are stated on two frames of the same kind (the VM's
+    [compare_stack] has checked it). For [em_frame_case],
+    [em_frame_case_head] proves the inductive type, the parameters and the binder contexts. The rest of
     the field fails when the index context of the inductive type has a
     let-in whose body mentions a parameter: [R_vm] on the return types asks
     for a context with the let-bodies of [Γ ,,, inst_case_predicate_context p1]
@@ -232,6 +235,8 @@ move=> HΓ + + H; elim: H => {c1 c2}.
   + exact: cumul_Refl.
   + rw /cumul_branches; apply: (All2_impl Hb22) => br' br2 [He Eb]; split => //.
     rw Eb; exact: cumul_Refl.
+- (* fixpoints: convertible by hypothesis *)
+  by move=> m1 m2 i _ Hc _ _.
 Qed.
 
 (** [inversion_Case], keeping the typing at the type the rule gives. *)
@@ -524,6 +529,16 @@ elim: Hsc T1 T2 => {c1 c2}.
   + have := All2_skipn _ _ _ _ _ #|pparams p1| Hl2; rw -Hn skipn_all_app => H.
     apply: All2_sym; apply: (All2_impl H) => x y H'.
     apply: ws_cumul_pb_sym; exact: ws_cumul_pb_pres_let_bodies Hlb HΓ H'.
+- (* fixpoints: the types of the functions, which the VM has compared *)
+  move=> m1 m2 i Htys _ T1 T2 H1 H2.
+  have [d1 [Hg1 [Hn1 [Hty1 [Hbd1 [Hwf1 Hc1]]]]]] := inversion_Fix Σ wfΣ H1.
+  have [d2 [Hg2 [Hn2 [Hty2 [Hbd2 [Hwf2 Hc2]]]]]] := inversion_Fix Σ wfΣ H2.
+  exists (dtype d1), (dtype d2).
+  split; first by constructor; apply: type_Fix => //; exact: typing_wf_local H1.
+  split; first by constructor; apply: type_Fix => //; exact: typing_wf_local H2.
+  split; first by constructor.
+  split; first by constructor.
+  exact: (Forall2_at _ _ _ _ _ _ Htys Hn1 Hn2).
 Qed.
 
 (** [A ≡ A1 =η A2 ≡ A'], the last conversion in [Γ2]. *)
@@ -543,39 +558,27 @@ Qed.
 
 (** ** [em_frame_app] *)
 
-Lemma em_frame_app_of_inv Γ c1 c2 a1 f2 o1 o2 :
-  R_vm Σ Γ (zip c1 (F_app a1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
-  spine_conv Σ Γ c1 c2 -> conv_sq Γ c1 c2 ->
-  exists a2, f2 = F_app a2 /\ R_vm Σ Γ a1 a2.
+Lemma em_frame_app_of_inv Γ c1 c2 a1 a2 o1 o2 :
+  R_vm Σ Γ (zip c1 (F_app a1 :: o1)) (zip c2 (F_app a2 :: o2)) -> #|o1| = #|o2| ->
+  spine_conv Σ Γ c1 c2 -> conv_sq Γ c1 c2 -> R_vm Σ Γ a1 a2.
 Proof.
 move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] _ Hsc _.
 have [Hlb] := ctx_eta_lb Σ _ _ Hc.
 have [T1' H1'] := typing_zip_inner Σ wfΣ _ (tApp c1 a1) o1 _ H1.
-have [T2' H2'] := typing_zip_inner Σ wfΣ _ (fill_frame f2 c2) o2 _ H2.
+have [T2' H2'] := typing_zip_inner Σ wfΣ _ (tApp c2 a2) o2 _ H2.
 have HΓ := wf_local_closed_context (wfΣ := wfΣ) (typing_wf_local H1').
 have [na [A [B [Hf1 [Ha1 _]]]]] := inversion_App Σ wfΣ H1'.
-case: f2 H2' {H2} => [a2|ci p brs] /= H2'.
-- (* the domains of the two types of the heads *)
-  have [na' [A' [B' [Hf2 [Ha2 _]]]]] := inversion_App Σ wfΣ H2'.
-  exists a2; split => //.
-  have [U1 [U2 [[HU1] [[HU2] [[HC1] [[HC2] HU]]]]]] := spine_types _ _ _ _ _ _ Hc Hsc Hf1 Hf2.
-  have [na1 [A1 [B1 [Hr1 _ HA1 _]]]] := ws_cumul_pb_Prod_r_inv (wfΣ := wfΣ) HC1.
-  have [na2 [A2 [B2 [Hr2 _ HA2 _]]]] := ws_cumul_pb_Prod_r_inv (wfΣ := wfΣ) HC2.
-  have [na2' [A2' [B2' [E [HA _]]]]] := eta_heads_prod _ _ _ _ _
-    (heads_of _ _ _ _ _ _ _ _ Hc HU1 HU2 HU Hr1 Hr2 (th_prod _ _ _) (th_prod _ _ _)).
-  case: E => ? ? ?; subst na2' A2' B2'.
-  exists Γ2, A, A'; split => //; split; first by constructor.
-  split; first by constructor.
-  left; exact: (conv_chain _ _ _ A1 A2 _ Hlb HΓ HA1 HA HA2).
-- (* a product is not eta-convertible to an applied inductive type *)
-  have [mdecl [idecl [isd [indices [[ps _ _ _ _ _ _ _ _ _ _ scrut _ _ _] _]]]]] :=
-    inversion_Case Σ wfΣ H2'.
-  have [U1 [U2 [[HU1] [[HU2] [[HC1] [[HC2] HU]]]]]] := spine_types _ _ _ _ _ _ Hc Hsc Hf1 scrut.
-  have [na1 [A1 [B1 [Hr1 _ _ _]]]] := ws_cumul_pb_Prod_r_inv (wfΣ := wfΣ) HC1.
-  have [ui2 [l2 [Hr2 _ _]]] := ws_cumul_pb_Ind_r_inv (wfΣ := wfΣ) HC2.
-  have [na2' [A2' [B2' [E _]]]] := eta_heads_prod _ _ _ _ _
-    (heads_of _ _ _ _ _ _ _ _ Hc HU1 HU2 HU Hr1 Hr2 (th_prod _ _ _) (th_ind _ _ _)).
-  by move: E => /(f_equal decompose_app); rw decompose_app_mkApps.
+(* the domains of the two types of the heads *)
+have [na' [A' [B' [Hf2 [Ha2 _]]]]] := inversion_App Σ wfΣ H2'.
+have [U1 [U2 [[HU1] [[HU2] [[HC1] [[HC2] HU]]]]]] := spine_types _ _ _ _ _ _ Hc Hsc Hf1 Hf2.
+have [na1 [A1 [B1 [Hr1 _ HA1 _]]]] := ws_cumul_pb_Prod_r_inv (wfΣ := wfΣ) HC1.
+have [na2 [A2 [B2 [Hr2 _ HA2 _]]]] := ws_cumul_pb_Prod_r_inv (wfΣ := wfΣ) HC2.
+have [na2' [A2' [B2' [E [HA _]]]]] := eta_heads_prod _ _ _ _ _
+  (heads_of _ _ _ _ _ _ _ _ Hc HU1 HU2 HU Hr1 Hr2 (th_prod _ _ _) (th_prod _ _ _)).
+case: E => ? ? ?; subst na2' A2' B2'.
+exists Γ2, A, A'; split => //; split; first by constructor.
+split; first by constructor.
+left; exact: (conv_chain _ _ _ A1 A2 _ Hlb HΓ HA1 HA HA2).
 Qed.
 
 (** ** [em_frame_case]: the part that holds
@@ -583,10 +586,9 @@ Qed.
     The frame of the right-hand side is a match on the same inductive type,
     with eta-convertible parameters and the same binder context up to
     names. *)
-Lemma em_frame_case_head Γ c1 c2 ci1 p1 brs1 f2 o1 o2 :
-  R_vm Σ Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (f2 :: o2)) ->
+Lemma em_frame_case_head Γ c1 c2 ci1 p1 brs1 ci2 p2 brs2 o1 o2 :
+  R_vm Σ Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (F_case ci2 p2 brs2 :: o2)) ->
   spine_conv Σ Γ c1 c2 ->
-  exists ci2 p2 brs2, f2 = F_case ci2 p2 brs2 /\
     ci_ind ci1 = ci_ind ci2 /\ ci_npar ci1 = ci_npar ci2 /\
     Forall2 (conv_sq Γ) (pparams p1) (pparams p2) /\
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥.
@@ -594,20 +596,12 @@ Proof.
 move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] Hsc.
 have [Hlb] := ctx_eta_lb Σ _ _ Hc.
 have [T1' H1'] := typing_zip_inner Σ wfΣ _ (tCase ci1 p1 c1 brs1) o1 _ H1.
-have [T2' H2'] := typing_zip_inner Σ wfΣ _ (fill_frame f2 c2) o2 _ H2.
+have [T2' H2'] := typing_zip_inner Σ wfΣ _ (tCase ci2 p2 c2 brs2) o2 _ H2.
 have HΓ := wf_local_closed_context (wfΣ := wfΣ) (typing_wf_local H1').
 have [mdecl [idecl [isd1 [ind1 [[ps1 Enp1 ? wfp1 ? ? cpc1 ? ? ? ? scrut1 ? ? ? ?] _]]]]] :=
   inversion_Case Σ wfΣ H1'.
-case: f2 H2' {H2} => [a2|ci2 p2 brs2] /= H2'.
-- (* an applied inductive type is not eta-convertible to a product *)
-  have [na' [A' [B' [Hf2 [Ha2 _]]]]] := inversion_App Σ wfΣ H2'.
-  have [U1 [U2 [[HU1] [[HU2] [[HC1] [[HC2] HU]]]]]] := spine_types _ _ _ _ _ _ Hc Hsc scrut1 Hf2.
-  have [ui1 [l1 [Hr1 _ _]]] := ws_cumul_pb_Ind_r_inv (wfΣ := wfΣ) HC1.
-  have [na2 [A2 [B2 [Hr2 _ _ _]]]] := ws_cumul_pb_Prod_r_inv (wfΣ := wfΣ) HC2.
-  have [u2' [l2' [E _]]] := eta_heads_ind _ _ _ _ _
-    (heads_of _ _ _ _ _ _ _ _ Hc HU1 HU2 HU Hr1 Hr2 (th_ind _ _ _) (th_prod _ _ _)).
-  by move: E => /esym /(f_equal decompose_app); rw decompose_app_mkApps.
-- (* the same inductive type, eta-convertible arguments *)
+(* the same inductive type, eta-convertible arguments *)
+- 
   have [mdecl2 [idecl2 [isd2 [ind2 [[ps2 Enp2 ? wfp2 ? ? cpc2 ? ? ? ? scrut2 ? ? ? ?] _]]]]] :=
     inversion_Case Σ wfΣ H2'.
   have [U1 [U2 [[HU1] [[HU2] [[HC1] [[HC2] HU]]]]]] := spine_types _ _ _ _ _ _ Hc Hsc scrut1 scrut2.
@@ -620,7 +614,7 @@ case: f2 H2' {H2} => [a2|ci2 p2 brs2] /= H2'.
   have [? ?] := declared_inductive_inj (declared_inductive_to_gen (wfΣ := wfΣ) isd1)
     (declared_inductive_to_gen (wfΣ := wfΣ) isd2).
   subst mdecl2 idecl2.
-  exists ci2, p2, brs2; split => //; split => //; split; first by rw -Enp1 -Enp2.
+  split => //; split; first by rw -Enp1 -Enp2.
   split; last first.
   { constructor; etransitivity; [exact: cpc1|symmetry; exact: cpc2]. }
   (* the parameters: [pars1 ≡ firstn l1 =η firstn l2 ≡ pars2] *)

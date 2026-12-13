@@ -441,7 +441,7 @@ Lemma add_grabrec_app rk ar l c :
 Proof.
 rw /add_grabrec; case: (_ && _).
 - by exists [Klabel l; Kgrabrec 0; Krestart].
-- by exists [Krestart; Klabel l; Kgrabrec rk; Krestart; Kgrab (ar - 1)].
+- by exists [Krestart; Klabel l; Kgrabrec rk; Krestart; Kgrab (Z.of_nat ar - 1)].
 Qed.
 
 (** The loops of a block of fixpoints only push function codes. *)
@@ -656,8 +656,9 @@ elim/lambda_ind': t n r sz cont st code st'.
     apply: fix_body_loop_CL Eb => -[rk ty bd] Hd ar st1 c1 st2 E1.
     have [_ [_ /= IHb]] := IH _ Hd.
     have /= /andP [_ Hbd] := Hdefs _ Hd.
-    move: E1 IHb; case: bd Hbd {Hd} => // ids b /andP [_ Hb] E1 IHb.
-    exact: IHb _ _ _ _ _ _ _ (rec_ok_fix _ _) Hb E1.
+    case Ebd: (decompose_Llam bd) => [ids b].
+    move: E1 IHb; rw /= Ebd /= => E1 IHb.
+    exact: IHb _ _ _ _ _ _ _ (rec_ok_fix _ _) (wf_lam_decompose _ _ _ _ Hbd Ebd) E1.
   have H01 := CL_comp _ _ _ _ _ _ HB HT.
   exact: CL_funs [Kclosurerec _ _ _ _] cont _ _
     (CL_st _ _ _ _ _ _ (esym Fu0) (esym L0) Fu2 L2 H01) erefl.

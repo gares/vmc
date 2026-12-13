@@ -140,14 +140,12 @@ VMCDiff "in_fix_type" (fix d (k : nat) : TT k := match k as k0 return TT k0 with
     turns it into an [Llet] (an argument [Lint] or a block is not
     substituted); [remove_let] keeps a let used twice. In both cases the
     model's own translation (Translate.v, no [tLetIn]) reaches them through
-    [Optimize.simplify]. Two shapes are outside [wf_lam] (Compile/SimCompile.v:
-    a body must be [Llam ids b] with [rarg < #|ids|]), so the theorems do not
-    cover them:
+    [Optimize.simplify]. Both shapes are inside [wf_lam] (Compile/SimCompile.v):
     - recursive argument 1, one leading lambda ([let_between*]): GRABREC 1 on
-      a body of arity 1; the port's code is Rocq's (EXACT);
-    - no leading lambda ([let_before*]): Rocq 9.3.0/9.3.1 emits [GRAB -1] (counting
-      the first argument as an extra argument of the returned closure), the
-      port [GRAB 0] (OK with that normalisation, see vmcdiff.ml). *)
+      a body of arity 1, then GRAB 0;
+    - no leading lambda ([let_before*]): GRABREC, then [GRAB -1], as Rocq 9.3.0/9.3.1 does (all the
+      arguments become extra arguments of the closure the body returns,
+      applied by its RETURN 0); the port's [Kgrab] has an integer operand. *)
 Definition let_between : nat -> nat -> nat.
 Proof.
   fix f 2.
@@ -192,5 +190,42 @@ Proof.
   refine (fun n => let t := S n in fun m => match n with 0 => (match t with 0 => m | S _ => t end) | S k => f k t end).
 Defined.
 VMCDiff "let_after" ltac:(let x := eval cbv delta [let_after] in let_after in exact x).
+
+(** More bodies without a leading lambda: two lets, a recursive argument
+    after the let, a let before and one between the lambdas, mutual
+    fixpoints, and a use of such a fixpoint inside a term. *)
+Definition let_before_two : nat -> nat.
+Proof.
+  fix f 1.
+  refine (let t := 0 in let u := S t in
+          fun n => match n with 0 => u | S k => match f k with 0 => t | S _ => u end end).
+Defined.
+VMCDiff "let_before_two" ltac:(let x := eval cbv delta [let_before_two] in let_before_two in exact x).
+
+Definition let_before_rarg1 : nat -> nat -> nat.
+Proof.
+  fix f 2.
+  refine (let t := 0 in fun m n => match n with 0 => t | S k => match f m k with 0 => t | S _ => m end end).
+Defined.
+VMCDiff "let_before_rarg1" ltac:(let x := eval cbv delta [let_before_rarg1] in let_before_rarg1 in exact x).
+
+Definition let_before_between : nat -> nat -> nat.
+Proof.
+  fix f 2.
+  refine (let t := 0 in fun m => let u := S m in
+          fun n => match n with 0 => t | S k => match f u k with 0 => u | S _ => t end end).
+Defined.
+VMCDiff "let_before_between" ltac:(let x := eval cbv delta [let_before_between] in let_before_between in exact x).
+
+Definition let_before_mut : nat -> nat.
+Proof.
+  fix f 1 with (g (n : nat) {struct n} : nat).
+  - refine (let t := 0 in fun n => match n with 0 => t | S k => match g k with 0 => t | S _ => k end end).
+  - refine (let u := 1 in fun n => match n with 0 => u | S k => match f k with 0 => u | S _ => k end end).
+Defined.
+VMCDiff "let_before_mut" ltac:(let x := eval cbv delta [let_before_mut] in let_before_mut in exact x).
+
+VMCDiff "let_before_used" ltac:(let x := eval cbv delta [let_before]
+  in (fun y : nat => match let_before (S y) with 0 => let_before y | S z => z end) in exact x).
 
 VMCDiffSummary.

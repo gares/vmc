@@ -692,3 +692,56 @@ Proof. by vm_compute. Qed.
 Example t19_odd_3 :
   result (compile_program ge (Lapp (evenodd 1) [nat_l 3])) [Vint 42] = Some (Vint 42).
 Proof. by vm_compute. Qed.
+
+(** ** 20. Fixpoint bodies with a let-in before or between their lambdas
+    (Rocq 9.3.x [add_grabrec]): with no leading lambda the code is
+    GRABREC, RESTART, GRAB -1, then the body, whose value (a closure) is
+    applied by its RETURN 0 to all the arguments; with a let-in between
+    the lambdas and the recursive argument after it, GRAB 0 follows
+    GRABREC and the body is always over-applied. *)
+
+(** [add] with [let t := 0] before its lambdas: in the body [n] is
+    [Lrel 0], [m] is [Lrel 1], [t] is [Lrel 2], [add] is [Lrel 3]. *)
+Definition addl_body : lambda :=
+  Lcase ci0 pt0 (Lrel 0)
+    (mk_lam_branches [Lrel 1] [([x], blk 1 [Lapp (Lrel 4) [Lrel 2; Lrel 0]]); ([x; x], Lrel 3)]).
+Definition addl : lambda :=
+  Lfix 0 [mk_lfixdef 1 (Lind ind0) (Llet x (int 0) (Llam [x; x] addl_body))].
+
+Example t20_wf : SimCompile.wf_lam 0 (Lapp addl [nat_l 2; nat_l 3]) = true.
+Proof. by vm_compute. Qed.
+
+Example t20_code :
+  nth_error (cp_segments (compile ge (Lapp addl [nat_l 2; nat_l 3]))) 1 =
+  Some [Krestart; Klabel 9%nat; Kgrabrec 1; Krestart; Kgrab (-1);
+        Kconst (Const_b0 0); Kpush; Koffsetclosure 0; Kclosure 1%nat 1; Kreturn 1].
+Proof. by vm_compute. Qed.
+
+Example t20_run : result (compile_program ge (Lapp addl [nat_l 2; nat_l 3])) [] = Some (nat_v 5).
+Proof. by vm_compute. Qed.
+
+Example t20_partial_run :
+  result (compile_program ge (Llet x (Lapp addl [nat_l 2]) (Lapp (Lrel 0) [nat_l 3]))) []
+  = Some (nat_v 5).
+Proof. by vm_compute. Qed.
+
+Example t20_accu_run :
+  exists v, result (compile_program ge (Lapp addl [nat_l 2; Lrel 0])) [acc 0] = Some v.
+Proof. by eexists; vm_compute. Qed.
+
+(** [add] with its recursive argument after a let-in:
+    [fun m => let t := S m in fun n => ...], recursive argument 1. In the
+    body, [n] is [Lrel 0], [t] is [Lrel 1], [m] is [Lrel 2], [add] is
+    [Lrel 3]: [add m O = S m], [add m (S p) = S (add m p)]. *)
+Definition addb_body : lambda :=
+  Lcase ci0 pt0 (Lrel 0)
+    (mk_lam_branches [Lrel 1] [([x], blk 1 [Lapp (Lrel 4) [Lrel 3; Lrel 0]]); ([x; x], Lrel 3)]).
+Definition addb : lambda :=
+  Lfix 0 [mk_lfixdef 1 (Lind ind0) (Llam [x] (Llet x (blk 1 [Lrel 0]) (Llam [x] addb_body)))].
+
+Example t20_between_wf : SimCompile.wf_lam 0 (Lapp addb [nat_l 2; nat_l 3]) = true.
+Proof. by vm_compute. Qed.
+
+Example t20_between_run :
+  result (compile_program ge (Lapp addb [nat_l 2; nat_l 3])) [] = Some (nat_v 6).
+Proof. by vm_compute. Qed.

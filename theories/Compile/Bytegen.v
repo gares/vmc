@@ -51,11 +51,10 @@
     - The function codes are returned as a list of code segments instead of
       [Ksequence] instructions (see Emit.v).
     - [Lfix]: as in Rocq 9.3.0/9.3.1 ([add_grabrec] included, with its
-      special case of an arity-0 body, which emits [Kgrab (-1)] and which
-      the side conditions of the simulation, [wf_lam], exclude: a body is
-      an abstraction over more arguments than its recursive argument, as on
-      well-guarded terms; there the code is also that of Rocq 9.4, whose
-      genlambda eta-expands the bodies, PR #22661). The free-variable
+      case of an arity-0 body, a body with a let-in before its first
+      lambda, which emits [Kgrab (-1)]: the operand of [Kgrab] is an
+      integer, as in OCaml; Rocq 9.4's genlambda eta-expands the bodies,
+      PR #22661, and never emits it). The free-variable
       table [rfv] shared by the types and the bodies of the block is the
       state's [cs_fv] during their compilation; each type and each body
       gets its own maximal stack size, as the fresh [ref]s of
@@ -299,14 +298,14 @@ Fixpoint add_pop (n : nat) (cont : bytecodes) : bytecodes :=
 (** [Vmbytegen.add_grab] *)
 Definition add_grab (ar : nat) (lbl : label) (cont : bytecodes) : bytecodes :=
   if ar =? 1 then Klabel lbl :: cont
-  else Krestart :: Klabel lbl :: Kgrab (ar - 1) :: cont.
+  else Krestart :: Klabel lbl :: Kgrab (Z.of_nat ar - 1) :: cont.
 
-(** [Vmbytegen.add_grabrec] (Rocq 9.3.0/9.3.1). With [arity = 0] OCaml
-    emits [Kgrab (-1)] ("arity 0 is possible", vmbytegen.ml:437-442); the
-    port computes [0 - 1 = 0] in [nat], a case [wf_lam] excludes. *)
+(** [Vmbytegen.add_grabrec] (Rocq 9.3.0/9.3.1). With [arity = 0] (a body
+    with no leading lambda) it emits [Kgrab (-1)] ("arity 0 is possible",
+    vmbytegen.ml:437-442). *)
 Definition add_grabrec (rec_arg ar : nat) (lbl : label) (cont : bytecodes) : bytecodes :=
   if (ar =? 1) && (rec_arg <? ar) then Klabel lbl :: Kgrabrec 0 :: Krestart :: cont
-  else Krestart :: Klabel lbl :: Kgrabrec rec_arg :: Krestart :: Kgrab (ar - 1) :: cont.
+  else Krestart :: Klabel lbl :: Kgrabrec rec_arg :: Krestart :: Kgrab (Z.of_nat ar - 1) :: cont.
 
 (** ** Constructors *)
 
