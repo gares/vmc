@@ -59,7 +59,17 @@
       the first variable access of its body), with any number of pushes:
       PUSHACCMANY, with the upstream fix of its copy loop
       (rocq-prover/rocq PR #22931), is the effect of [size] times
-      [PUSH; ACC first] for any [first]. *)
+      [PUSH; ACC first] for any [first].
+    - Runs: [star] is [Dyn.gstar] here, runs whose steps meet the dynamic
+      conditions of the C handlers ([Dyn.dyn]: SWITCH on a value with
+      fields or an integer, RESTART's environment shorter than its GRAB's
+      operand, GRABREC's recursive argument a constructor or an
+      accumulator, ...), which each step of the proof establishes from
+      [vrel]; [vr_block] requires fields, as every L1 block built by the
+      code has ([wf_lam], [wf_sconst]), and [fix_code] records the number
+      of functions of a block as a word of the code. The coercion
+      [gstar_star] lets the files using the simulation read its runs as
+      [Machine.star]. *)
 
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
