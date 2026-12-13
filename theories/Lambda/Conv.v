@@ -962,3 +962,94 @@ Proof.
   - exact: mkApps_conv (conv_refl _ _) Hpars.
   - by rw !app_nil_r !zip_apps.
 Qed.
+
+Lemma can_peel_nonclos k v1 v2 : ~~ is_clos v1 -> can_peel k v1 v2.
+Proof. by move=> H ρ1 n1 b1 ρ2 n2 b2 E; rw E in H. Qed.
+
+Lemma ok_block k tag vs : ok k (Vblock tag vs) = forallb (ok k) vs.
+Proof. by rw /ok /= ok_split. Qed.
+
+Lemma const_sound k tag : P_val k (Vint tag) (Vint tag).
+Proof.
+  split; first exact: can_peel_nonclos.
+  move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
+  case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
+  rw Nat.add_0_r in HΞ * => _ _ _ _ Hd1 Hd2 HR12.
+  rw /den /reindex /= in Hd1 Hd2; move: HΞ.
+  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 | | |]; subst.
+  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 | | |]; subst.
+  move=> HΞ.
+  have := ctor_sound Ξ k i1 c1 u1 pars1 [] i2 c2 u2 pars2 [] [] [] _ _ _ _ _ _ tag
+    (Forall2_nil _) HΞ Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 (Forall2_nil _) (Forall2_nil _) erefl erefl.
+  by rw !app_nil_r; apply.
+Qed.
+
+Lemma block_sound k tag vs1 vs2 :
+  0 < tag -> Forall2 (P_val k) vs1 vs2 -> P_val k (Vblock tag vs1) (Vblock tag vs2).
+Proof.
+  move=> Htag HP; split; first exact: can_peel_nonclos.
+  move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
+  case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
+  rw Nat.add_0_r in HΞ *; rw ok_block ok_block => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
+  rw /den /reindex /= in Hd1 Hd2; move: HΞ.
+  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 |]; subst;
+    last by lia.
+  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 |]; subst;
+    last by lia.
+  move=> HΞ; rw length_map in Ha1; rw length_map in Ha2.
+  apply: (ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag
+            HP HΞ Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 _ _ Ho1 Ho2 HR12).
+  all: by apply Forall2_den_reindex.
+Qed.
+
+Lemma prod_sound k vd1 vc1 vd2 vc2 :
+  P_val k vd1 vd2 -> P_val k vc1 vc2 -> P_val k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2]).
+Proof.
+  move=> [_ Hsd] [Hpc Hsc]; split; first exact: can_peel_nonclos.
+  move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
+  case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
+  rw Nat.add_0_r in HΞ *; rw ok_block ok_block /= !andbT => /andP [Hod1 Hoc1] /andP [Hod2 Hoc2] _ _ Hd1 Hd2 HR12.
+  rw /den /reindex /= in Hd1 Hd2; move: HΞ.
+  inversion Hd1 as [| | i c u pars ? ts mib oib cd tg Hi _ Ha _ _ |vd A1 vc na1 A1' B1 HA1 HB1 |]; subst.
+    move: (ctor_tag_pos _ _ _ _ _ _ Hi); rw Ha /= => /(_ ltac:(lia)); lia.
+  inversion Hd2 as [| | i c u pars ? ts mib oib cd tg Hi _ Ha _ _ |vd A2 vc na2 A2' B2 HA2 HB2 |]; subst.
+    move: (ctor_tag_pos _ _ _ _ _ _ Hi); rw Ha /= => /(_ ltac:(lia)); lia.
+  move=> HΞ.
+  have [Hna [HRA HRB]] := inv_prod _ _ HR _ _ _ _ _ _ _ HR12.
+  have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+  (* domains *)
+  have HcA : conv_sq Ξ A1 A2.
+    apply: (Hsd 0 Ξ vd1 vd2) => //; rw ?Nat.add_0_r //; by left.
+  have {}HRB := HRB HcA.
+  (* codomains, under the binder of the left-hand side *)
+  have [ρ1 [n1 [b1 E1]]] := den_lambda_clos k vc1 _ _ _ HB1.
+  have [ρ2 [n2 [b2 E2]]] := den_lambda_clos k vc2 _ _ _ HB2.
+  subst vc1 vc2.
+  have [σ1 [B01 [ids1 [Hρ1 [EB1 Hb1]]]]] := den_lambda_inv _ _ _ _ _ _ _ HB1.
+  have [σ2 [B02 [ids2 [Hρ2 [EB2 Hb2]]]]] := den_lambda_inv _ _ _ _ _ _ _ HB2.
+  have Hn1 : 0 < n1 by case: Hb1 => [[-> _]|[H _]]; lia.
+  have Hn2 : 0 < n2 by case: Hb2 => [[-> _]|[H _]]; lia.
+  have [w1' [w2' [Ha1 Ha2]]] := peel_exists k 1 _ _ _ _ _ _ Hpc ltac:(lia).
+  move: Hoc1 Hoc2 => /andP [/= /andP [Hcρ1 Hcb1] Hlρ1] /andP [/= /andP [Hcρ2 Hcb2] Hlρ2].
+  have Hoρ1 : forallb (ok k) ρ1 by rw ok_split Hcρ1 Hlρ1.
+  have Hoρ2 : forallb (ok k) ρ2 by rw ok_split Hcρ2 Hlρ2.
+  have [HwB1 HwB2] := inv_wt _ _ HR _ _ _ HRB.
+  have [c1 [Hr1 [Hc1 Hoc1]]] := peel_body Ξ [vass na1 A1] k 1 ρ1 σ1 n1 b1 B01 ids1 w1' HΞ erefl
+    ltac:(lia) Hρ1 Hoρ1 Hcb1 Hb1 Ha1 ltac:(by rw -EB1).
+  have [c2 [Hr2 [Hc2 Hoc2]]] := peel_body Ξ [vass na1 A1] k 1 ρ2 σ2 n2 b2 B02 ids2 w2' HΞ erefl
+    ltac:(lia) Hρ2 Hoρ2 Hcb2 Hb2 Ha2 ltac:(by rw -EB2).
+  rw -EB1 in Hr1; rw -EB2 in Hr2.
+  have HRc := inv_red _ _ HR _ _ _ _ _ HRB Hr1 Hr2.
+  have [HΞA [HsB1 HsB2]] := inv_scope _ _ HR _ _ _ HRB.
+  have Hc12 : conv_sq (Ξ ,, vass na1 A1) c1 c2.
+    apply: (Hsc 1 (Ξ ,, vass na1 A1) w1' w2') => //=.
+    all: try first [ by rw HΞ; lia
+               | by right; eexists _, _, _; split; [reflexivity | split; [lia | eassumption]]
+               | by rw /ok /= ?Hcρ1 ?Hcb1 ?Hlρ1 ?Hcρ2 ?Hcb2 ?Hlρ2 ].
+  have HcB : conv_sq (Ξ ,, vass na1 A1) B1 B2.
+    apply: (conv_trans _ _ c1 _ HΞA (red_open _ _ _ HΞA HsB1 Hr1)); first exact: red_conv.
+    apply: (conv_trans _ _ c2 _ HΞA (red_open _ _ _ HΞA HsB2 Hr2)) => //.
+    exact: conv_sym (red_conv _ _ _ HΞA HsB2 Hr2).
+  case: HcA => HcA; case: HcB => HcB.
+  by constructor; apply: convSpecη_Prod.
+Qed.
