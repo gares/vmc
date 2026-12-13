@@ -33,11 +33,14 @@ Record vmlay := VmLay {
   vl_addr : gmap blk loc;    (** address of the first field of each block *)
   vl_stk : loc;              (** [rocq_stack_low] *)
   vl_cap : nat;              (** stack capacity in words *)
+  vl_gdp : word;             (** [rocq_global_data]: the word of the global data, fixed for a
+                                 run (like [vl_prog]); a GC root (CAMLparam2), so its block,
+                                 if any, moves with the collections *)
 }.
 
 (** Same placement of everything except the address map. *)
 Definition vmlay_set_addr (L : vmlay) (A : gmap blk loc) : vmlay :=
-  VmLay L.(vl_prog) L.(vl_code) L.(vl_atoms) A L.(vl_stk) L.(vl_cap).
+  VmLay L.(vl_prog) L.(vl_code) L.(vl_atoms) A L.(vl_stk) L.(vl_cap) L.(vl_gdp).
 
 (** Address of block [b] (the first field). *)
 Definition addr_of (L : vmlay) (b : blk) : loc := L.(vl_addr) !!! b.
@@ -52,6 +55,16 @@ Definition header_val (wosize tag : Z) (color : Z) : Z :=
 Notation code_wf L :=
   ((0 < length (vl_prog L))%nat ∧ 0 ≤ (vl_code L).2 ∧
    (vl_code L).2 + 4 * Z.of_nat (length (vl_prog L)) < max_int i64) (only parsing).
+
+(** Alignment of the placement (a constraint of [struct vm_state], provided
+    by the caller of the loop and by the trusted runtime functions that
+    change the layout): the bytecode is an array of 32-bit words, the atom
+    table an array of headers, and every block (its first field) is
+    word-aligned, as OCaml allocates them. Used to tell a pointer from the
+    tagged integer [Val_true] (MAKESWITCHBLOCK's [Is_tailrec_switch]). *)
+Definition vm_aligned (L : vmlay) : Prop :=
+  (vl_code L).2 `mod` 4 = 0 ∧ (vl_atoms L).2 `mod` 8 = 0 ∧
+  map_Forall (λ _ l, l.2 `mod` 8 = 0) (vl_addr L).
 
 (** Number of free words below [sp]. A definition (not unfolded by [simpl]),
     so that Lithium can instantiate the stack of a [vm_state] by unification. *)

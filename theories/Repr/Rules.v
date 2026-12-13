@@ -726,6 +726,9 @@ Ltac vm_refine_step :=
             | assert (E : j = (m + 2)%nat) by (unfold stack_free in *; lia)
             | assert (E : j = (m + 3)%nat) by (unfold stack_free in *; lia) ];
       first [rw E -lookup_drop Hd /= in H | rw -lookup_drop Hd /= in H]; clear E; injection H as <-
+  | H : vl_gdp ?L = WPtr ?b |- context [vl_gdp ?L] =>
+      (* [rocq_global_data] (the struct field typed [vl_gdp L]) is a pointer *)
+      rw H
   end.
 Ltac vm_refine := progress (repeat (vm_refine_step; vm_refine_destruct)).
 Global Hint Extern 10 (LiEntails _ _ (li_tactic vm_refine _)) =>

@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -43,7 +44,7 @@ Section proof_step_GRAB.
         (vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk (WPtr b) e x h2)) ∗
         ⌜vl_prog L !! Z.to_nat pc0 = Some req⌝ ∗
         ⌜x < req⌝ ∗
-        ⌜collect (a :: e :: stk) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(k ≤ Z.to_nat (1 + x))%nat⌝ ∗

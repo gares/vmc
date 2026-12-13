@@ -103,12 +103,14 @@
     ([vmc.c.src.vm_slice]) depends on this library ([VMC]), so it cannot be
     imported here. The link is therefore stated at the level of the
     postcondition: [Hrun] and [Hfinal] are its two pure conjuncts
-    ([{rtc (vm_step (vl_prog L0)) σ0 σ1}], [{final (vl_prog L0) σ1 a}]),
-    and the result [a] is the word [r]. Calling the function also needs its
-    precondition [vm_safe (vl_prog L0) (vl_cap L0) σ0] (Repr/Loop.v: L3
-    progress within [loop_ops], stack capacity, [c_ok]); that is a
-    hypothesis of the C function, not of this theorem, and is discharged
-    later by an L2 → L3 progress lemma from L2 safety. *)
+    ([{rtc (vm_step_full (vl_prog L0) acc0 (vl_gdp L0)) σ0 σ1}],
+    [{final (vl_prog L0) σ1 a}]), and the result [a] is the word [r]: the
+    loop's run is the [vm_step_full] run of [slice_theorem_full]. Calling
+    the function also needs its precondition [vm_safe_full (vl_prog L0)
+    acc0 (vl_gdp L0) (vl_cap L0) σ0] (Repr/Loop.v: L3 progress within
+    [loop_ops], stack capacity, [c_ok]); that is a hypothesis of the C
+    function, not of this theorem, discharged from L2 safety by
+    [Refine/Safe.v]'s [vm_safe_full_of_l2]. *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
