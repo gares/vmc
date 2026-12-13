@@ -1,6 +1,7 @@
 generated_proof___builtin_ffsll.v
 generated_proof_caml_alloc_shr.v
 generated_proof_caml_initialize.v
+generated_proof_dispatch.v
 generated_proof_dispatch_1.v
 generated_proof_dispatch_2.v
 generated_proof_dispatch_3.v
@@ -9,6 +10,10 @@ generated_proof_dispatch_5.v
 generated_proof_dispatch_6.v
 generated_proof_dispatch_7.v
 generated_proof_dispatch_8.v
+generated_proof_dispatch_9.v
+generated_proof_dispatch_a.v
+generated_proof_dispatch_b.v
+generated_proof_dispatch_c.v
 generated_proof_rocq_alloc_small.v
 generated_proof_rocq_bad_opcode.v
 generated_proof_rocq_check_stack.v
@@ -28,6 +33,7 @@ generated_proof_step_APPLY1.v
 generated_proof_step_APPLY2.v
 generated_proof_step_APPLY3.v
 generated_proof_step_APPLY4.v
+generated_proof_step_APPTERM.v
 generated_proof_step_APPTERM1.v
 generated_proof_step_APPTERM2.v
 generated_proof_step_APPTERM3.v
@@ -61,6 +67,7 @@ generated_proof_step_PUSHACC4.v
 generated_proof_step_PUSHACC5.v
 generated_proof_step_PUSHACC6.v
 generated_proof_step_PUSHACC7.v
+generated_proof_step_PUSHACCMANY.v
 generated_proof_step_PUSHCONST0.v
 generated_proof_step_PUSHCONST1.v
 generated_proof_step_PUSHCONST2.v
@@ -71,7 +78,9 @@ generated_proof_step_PUSHENVACC0.v
 generated_proof_step_PUSHENVACC1.v
 generated_proof_step_PUSHENVACC2.v
 generated_proof_step_PUSHENVACC3.v
+generated_proof_step_PUSHFIELDS.v
 generated_proof_step_PUSH_RETADDR.v
+generated_proof_step_RESTART.v
 generated_proof_step_RETURN.v
 generated_proof_step_STOP.v
 generated_proof_step_SWITCH.v

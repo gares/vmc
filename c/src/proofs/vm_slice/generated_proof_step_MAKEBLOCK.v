@@ -44,6 +44,7 @@ Section proof_step_MAKEBLOCK.
         local_block ◁ₗ ((WPtr b) @ (vmword (vmlay_set_addr L A))) ∗
         local_wosize ◁ₗ (ws @ (int (u64))) ∗
         local_tag ◁ₗ (tag @ (int (u32))) ∗
+        (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)) ∗
         (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L) (0) (256)))) ∗
         ⌜vl_prog L !! Z.to_nat pc0 = Some ws⌝ ∗
@@ -70,6 +71,7 @@ Section proof_step_MAKEBLOCK.
         local_block ◁ₗ ((WPtr b) @ (vmword (vmlay_set_addr L A))) ∗
         local_wosize ◁ₗ (ws @ (int (u64))) ∗
         local_tag ◁ₗ (tag @ (int (u32))) ∗
+        (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)) ∗
         (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L) (0) (256)))) ∗
         ⌜vl_prog L !! Z.to_nat pc0 = Some ws⌝ ∗

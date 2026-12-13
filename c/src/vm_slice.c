@@ -283,7 +283,7 @@ void step_MAKEBLOCK4(struct vm_state *s) {
                "{(2 ≤ stack_free L stk)%nat}", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
 [[rc::exists("ws : Z", "tag : Z", "A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "L2 : vmlay", "a2 : word")]]
-[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
+[[rc::ensures("[vm_state_ptr p]", "{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
               "{a2 = (if bool_decide (ws = 0) then WAtom tag else WPtr b)}",
               "{L2 = (if bool_decide (ws = 0) then L else vmlay_set_addr L A)}",
               "own p : {(L2, pc0 + 2, drop (Z.to_nat ws - 1) stk, a2, e, x)} @ vm_state",
@@ -314,7 +314,7 @@ void step_MAKEBLOCK(struct vm_state *s) {
                          "s : p @ &own<{(vmlay_set_addr L A, pc0 + 2, drop (k - 1) stk, a, e, x)} @ vm_state>",
                          "block : {WPtr b} @ vmword<{vmlay_set_addr L A}>",
                          "wosize : ws @ int<u64>", "tag : tag @ int<u32>")]]
-          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                             "{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
                             "{0 < ws ≤ Max_young_wosize}", "{ws ≠ 0}", "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{(1 ≤ k ≤ Z.to_nat ws)%nat}", "{(Z.to_nat ws - 1 ≤ length stk)%nat}",
@@ -332,7 +332,7 @@ void step_MAKEBLOCK(struct vm_state *s) {
                          "s : p @ &own<{(vmlay_set_addr L A, pc0 + 2, drop (k - 1) stk, a, e, x)} @ vm_state>",
                          "block : {WPtr b} @ vmword<{vmlay_set_addr L A}>",
                          "wosize : ws @ int<u64>", "tag : tag @ int<u32>")]]
-          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                             "{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
                             "{Max_young_wosize < ws}", "{ws ≠ 0}", "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{(1 ≤ k ≤ Z.to_nat ws)%nat}", "{(Z.to_nat ws - 1 ≤ length stk)%nat}",
@@ -569,7 +569,7 @@ void step_RETURN(struct vm_state *s) {
               "[vm_mem L2 (St pc2 (if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk) (if bool_decide (x < req) then WPtr b else a) e2 x2\
                   (if bool_decide (x < req) then\
                      <[b := Block Closure_tag (WCode (pc0 - 2) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h1 else h1))]",
-              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
               "{rtc gc_step (St pc0 stk a e x h) (St pc0 stk a e x h1)}",
               "{handler (vl_prog L) GRAB (St pc0 stk a e x h1)\
                   (St pc2 (if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk) (if bool_decide (x < req) then WPtr b else a) e2 x2\
@@ -716,7 +716,7 @@ void step_SWITCH(struct vm_state *s) {
                   drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest}",
                "{(2 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "pc2 : Z", "e2 : word", "x2 : Z", "h2 : {gmap blk block}")]]
-[[rc::ensures("own p : {(vmlay_set_addr L A, pc2, drop (Z.to_nat (x + 1) + 3) stk, WPtr b, e2, x2)} @ vm_state",
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc2, drop (Z.to_nat (x + 1) + 3) stk, WPtr b, e2, x2)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (x + 1) + 3) stk) (WPtr b) e2 x2\
                   (<[b := Block Closure_tag (env_fields h e ++ take (Z.to_nat (x + 1)) stk)]> h2))]",
               "{vl_prog (vmlay_set_addr L A) = vl_prog L}", "{(vl_cap L ≤ vl_cap (vmlay_set_addr L A))%nat}",
@@ -739,7 +739,7 @@ void step_ACCUMULATE(struct vm_state *s) {
                          "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
                          "size : {Z.of_nat (length (env_fields h e))} @ int<u64>",
                          "sz : {Z.of_nat (length (env_fields h e)) + x + 1} @ int<u64>")]]
-          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
+          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
                             "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{h2 !! wptr_blk e = h !! wptr_blk e}", "{(k ≤ length (env_fields h e))%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
@@ -752,7 +752,7 @@ void step_ACCUMULATE(struct vm_state *s) {
                          "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)} @ vm_state>",
                          "size : {Z.of_nat (length (env_fields h e))} @ int<u64>",
                          "sz : {Z.of_nat (length (env_fields h e)) + x + 1} @ int<u64>")]]
-          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
+          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
                             "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{h2 !! wptr_blk e = h !! wptr_blk e}",
                             "{(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat}",
@@ -773,7 +773,7 @@ void step_ACCUMULATE(struct vm_state *s) {
                          "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
                          "size : {Z.of_nat (length (env_fields h e))} @ int<u64>",
                          "sz : {Z.of_nat (length (env_fields h e)) + x + 1} @ int<u64>")]]
-          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
+          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
                             "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{h2 !! wptr_blk e = h !! wptr_blk e}", "{(k ≤ length (env_fields h e))%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
@@ -786,7 +786,7 @@ void step_ACCUMULATE(struct vm_state *s) {
                          "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)} @ vm_state>",
                          "size : {Z.of_nat (length (env_fields h e))} @ int<u64>",
                          "sz : {Z.of_nat (length (env_fields h e)) + x + 1} @ int<u64>")]]
-          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
+          [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
                             "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{h2 !! wptr_blk e = h !! wptr_blk e}",
                             "{(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat}",
@@ -853,7 +853,6 @@ static inline void rocq_bad_opcode(void) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 void dispatch_1(struct vm_state *s, opcode_t op) {
     switch (op) {
       case ACC0: step_ACC0(s); break;
@@ -885,7 +884,6 @@ void dispatch_1(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 void dispatch_2(struct vm_state *s, opcode_t op) {
     switch (op) {
       case ACC: step_ACC(s); break;
@@ -902,14 +900,14 @@ void dispatch_2(struct vm_state *s, opcode_t op) {
     }
 }
 
-/* Dispatch of the opcodes PUSHACC7..ENVACC (numbers up to 24). */
+/* Dispatch of the opcodes PUSHACC7..ENVACC3 (numbers up to 23). */
 [[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
                "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
                "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
-               "{prog0 !! Z.to_nat pc1 = Some n}", "{15 < n ∧ n ≤ 24}")]]
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{15 < n ∧ n ≤ 23}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
@@ -917,31 +915,30 @@ void dispatch_2(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 void dispatch_3(struct vm_state *s, opcode_t op) {
     switch (op) {
       case PUSHACC7: step_PUSHACC7(s); break;
       case PUSHACC: step_PUSHACC(s); break;
+      case PUSHACCMANY: step_PUSHACCMANY(s); break;
       case POP: step_POP(s); break;
       case ENVACC0: step_ENVACC0(s); break;
       case ENVACC1: step_ENVACC1(s); break;
       case ENVACC2: step_ENVACC2(s); break;
       case ENVACC3: step_ENVACC3(s); break;
-      case ENVACC: step_ENVACC(s); break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
         rocq_bad_opcode();
     }
 }
 
-/* Dispatch of the opcodes PUSHENVACC0..APPLY1 (numbers up to 33). */
+/* Dispatch of the opcodes ENVACC..APPLY (numbers up to 32). */
 [[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
                "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
                "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
-               "{prog0 !! Z.to_nat pc1 = Some n}", "{24 < n ∧ n ≤ 33}")]]
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{23 < n ∧ n ≤ 32}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
@@ -949,9 +946,9 @@ void dispatch_3(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 void dispatch_4(struct vm_state *s, opcode_t op) {
     switch (op) {
+      case ENVACC: step_ENVACC(s); break;
       case PUSHENVACC0: step_PUSHENVACC0(s); break;
       case PUSHENVACC1: step_PUSHENVACC1(s); break;
       case PUSHENVACC2: step_PUSHENVACC2(s); break;
@@ -963,25 +960,20 @@ void dispatch_4(struct vm_state *s, opcode_t op) {
         /* (the check_stack block that the handler jumps to) */
         rocq_check_stack(s);
         break;
-      case APPLY1:
-        step_APPLY1(s);
-        /* (the check_stack block that the handler jumps to) */
-        rocq_check_stack(s);
-        break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
         rocq_bad_opcode();
     }
 }
 
-/* Dispatch of the opcodes APPLY2..GRAB (numbers up to 43). */
+/* Dispatch of the opcodes APPLY1..APPTERM3 (numbers up to 40). */
 [[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
                "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
                "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
-               "{prog0 !! Z.to_nat pc1 = Some n}", "{33 < n ∧ n ≤ 43}")]]
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{32 < n ∧ n ≤ 40}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
@@ -989,9 +981,13 @@ void dispatch_4(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 void dispatch_5(struct vm_state *s, opcode_t op) {
     switch (op) {
+      case APPLY1:
+        step_APPLY1(s);
+        /* (the check_stack block that the handler jumps to) */
+        rocq_check_stack(s);
+        break;
       case APPLY2:
         step_APPLY2(s);
         /* (the check_stack block that the handler jumps to) */
@@ -1004,6 +1000,11 @@ void dispatch_5(struct vm_state *s, opcode_t op) {
         break;
       case APPLY4:
         step_APPLY4(s);
+        /* (the check_stack block that the handler jumps to) */
+        rocq_check_stack(s);
+        break;
+      case APPTERM:
+        step_APPTERM(s);
         /* (the check_stack block that the handler jumps to) */
         rocq_check_stack(s);
         break;
@@ -1022,22 +1023,20 @@ void dispatch_5(struct vm_state *s, opcode_t op) {
         /* (the check_stack block that the handler jumps to) */
         rocq_check_stack(s);
         break;
-      case RETURN: step_RETURN(s); break;
-      case GRAB: step_GRAB(s); break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
         rocq_bad_opcode();
     }
 }
 
-/* Dispatch of the opcodes CLOSURE..GETFIELD0 (numbers up to 63). */
+/* Dispatch of the opcodes RETURN..MAKEBLOCK3 (numbers up to 59). */
 [[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
                "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
                "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
-               "{prog0 !! Z.to_nat pc1 = Some n}", "{43 < n ∧ n ≤ 63}",
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{40 < n ∧ n ≤ 59}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
@@ -1045,33 +1044,33 @@ void dispatch_5(struct vm_state *s, opcode_t op) {
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
               "[vm_run prog0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{(cap0 ≤ vl_cap L2)%nat}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 void dispatch_6(struct vm_state *s, opcode_t op) {
     switch (op) {
+      case RETURN: step_RETURN(s); break;
+      case RESTART: step_RESTART(s); break;
+      case GRAB: step_GRAB(s); break;
       case CLOSURE: step_CLOSURE(s); break;
       case MAKEBLOCK: step_MAKEBLOCK(s); break;
       case MAKEBLOCK1: step_MAKEBLOCK1(s); break;
       case MAKEBLOCK2: step_MAKEBLOCK2(s); break;
       case MAKEBLOCK3: step_MAKEBLOCK3(s); break;
-      case MAKEBLOCK4: step_MAKEBLOCK4(s); break;
-      case SWITCH: step_SWITCH(s); break;
-      case GETFIELD0: step_GETFIELD0(s); break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
         rocq_bad_opcode();
     }
 }
 
-/* Dispatch of the opcodes GETFIELD1..PUSHCONST0 (numbers up to 74). */
+/* Dispatch of the opcodes MAKEBLOCK4..CONST1 (numbers up to 70). */
 [[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
                "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
                "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
-               "{prog0 !! Z.to_nat pc1 = Some n}", "{63 < n ∧ n ≤ 74}")]]
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{59 < n ∧ n ≤ 70}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
@@ -1079,31 +1078,30 @@ void dispatch_6(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 void dispatch_7(struct vm_state *s, opcode_t op) {
     switch (op) {
+      case MAKEBLOCK4: step_MAKEBLOCK4(s); break;
+      case SWITCH: step_SWITCH(s); break;
+      case PUSHFIELDS: step_PUSHFIELDS(s); break;
+      case GETFIELD0: step_GETFIELD0(s); break;
       case GETFIELD1: step_GETFIELD1(s); break;
       case GETFIELD: step_GETFIELD(s); break;
       case CONST0: step_CONST0(s); break;
       case CONST1: step_CONST1(s); break;
-      case CONST2: step_CONST2(s); break;
-      case CONST3: step_CONST3(s); break;
-      case CONSTINT: step_CONSTINT(s); break;
-      case PUSHCONST0: step_PUSHCONST0(s); break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
         rocq_bad_opcode();
     }
 }
 
-/* Dispatch of the opcodes PUSHCONST1..ACCUMULATE (numbers up to 79). */
+/* Dispatch of the opcodes CONST2..PUSHCONSTINT (numbers up to 78). */
 [[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
                "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
                "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
-               "{prog0 !! Z.to_nat pc1 = Some n}", "{74 < n ∧ n ≤ 79}")]]
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{70 < n ∧ n ≤ 78}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
@@ -1111,17 +1109,159 @@ void dispatch_7(struct vm_state *s, opcode_t op) {
               "{vl_atoms L2 = vl_atoms L}",
               "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 void dispatch_8(struct vm_state *s, opcode_t op) {
     switch (op) {
+      case CONST2: step_CONST2(s); break;
+      case CONST3: step_CONST3(s); break;
+      case CONSTINT: step_CONSTINT(s); break;
+      case PUSHCONST0: step_PUSHCONST0(s); break;
       case PUSHCONST1: step_PUSHCONST1(s); break;
       case PUSHCONST2: step_PUSHCONST2(s); break;
       case PUSHCONST3: step_PUSHCONST3(s); break;
       case PUSHCONSTINT: step_PUSHCONSTINT(s); break;
+      default:
+        /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
+        rocq_bad_opcode();
+    }
+}
+
+/* Dispatch of the opcodes ACCUMULATE..ACCUMULATE (numbers up to 79). */
+[[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+                 "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
+[[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
+[[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
+               "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
+               "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{78 < n ∧ n ≤ 79}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
+              "[vm_run prog0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "{vl_atoms L2 = vl_atoms L}",
+              "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+[[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+void dispatch_9(struct vm_state *s, opcode_t op) {
+    switch (op) {
       case ACCUMULATE: step_ACCUMULATE(s); break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
         rocq_bad_opcode();
+    }
+}
+
+/* Dispatch to dispatch_1..dispatch_3 (opcode numbers n ≤ 23). */
+[[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+                 "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
+[[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
+[[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
+               "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
+               "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{n ≤ 23}",
+               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+               "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
+              "[vm_run prog0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "{vl_atoms L2 = vl_atoms L}",
+              "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
+[[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+void dispatch_a(struct vm_state *s, opcode_t op) {
+    if (op <= 7) {
+      dispatch_1(s, op);
+    } else if (op <= 15) {
+      dispatch_2(s, op);
+    } else {
+      dispatch_3(s, op);
+    }
+}
+
+/* Dispatch to dispatch_4..dispatch_6 (opcode numbers 23 < n ∧ n ≤ 59). */
+[[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+                 "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
+[[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
+[[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
+               "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
+               "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{23 < n ∧ n ≤ 59}",
+               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+               "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
+              "[vm_run prog0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "{vl_atoms L2 = vl_atoms L}",
+              "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
+[[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+void dispatch_b(struct vm_state *s, opcode_t op) {
+    if (op <= 32) {
+      dispatch_4(s, op);
+    } else if (op <= 40) {
+      dispatch_5(s, op);
+    } else {
+      dispatch_6(s, op);
+    }
+}
+
+/* Dispatch to dispatch_7..dispatch_9 (opcode numbers 59 < n). */
+[[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+                 "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
+[[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
+[[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
+               "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
+               "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{59 < n ∧ n ≠ Z.of_nat (opcode_number STOP)}",
+               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+               "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
+              "[vm_run prog0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "{vl_atoms L2 = vl_atoms L}",
+              "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
+[[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+void dispatch_c(struct vm_state *s, opcode_t op) {
+    if (op <= 70) {
+      dispatch_7(s, op);
+    } else if (op <= 78) {
+      dispatch_8(s, op);
+    } else if (op <= 79) {
+      dispatch_9(s, op);
+    } else {
+      /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
+      rocq_bad_opcode();
+    }
+}
+
+/* Dispatch of the opcodes of loop_ops (theories/Repr/Loop.v) other than STOP, by
+   ranges of opcode numbers: a tree of calls, with at most three calls per function. */
+[[rc::parameters("prog0 : {list Z}", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+                 "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
+[[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
+[[rc::requires("[vm_run prog0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
+               "{vm_safe prog0 cap0 s0}", "{vl_prog L = prog0}", "{(cap0 ≤ vl_cap L)%nat}",
+               "{rtc (vm_step prog0) s0 (St pc1 stk a e x h)}",
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{n ≠ Z.of_nat (opcode_number STOP)}",
+               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+               "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
+              "[vm_run prog0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "{vl_atoms L2 = vl_atoms L}",
+              "{rtc (vm_step prog0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
+[[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
+void dispatch(struct vm_state *s, opcode_t op) {
+    if (op <= 23) {
+      dispatch_a(s, op);
+    } else if (op <= 59) {
+      dispatch_b(s, op);
+    } else {
+      dispatch_c(s, op);
     }
 }
 
@@ -1152,7 +1292,6 @@ void dispatch_8(struct vm_state *s, opcode_t op) {
               "{rtc (vm_step (vl_prog L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)}",
               "{final (vl_prog L0) (St pc1 stk a e x h) a}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
-[[rc::trust_me]]
 value rocq_interprete_slice(struct vm_state *s) {
   opcode_t curr_instr;
   [[rc::exists("L : vmlay", "pc1 : Z", "stk : {list word}", "a : word", "e : word", "x : Z",
@@ -1160,6 +1299,7 @@ value rocq_interprete_slice(struct vm_state *s) {
   [[rc::inv_vars("s : p @ &own<{(L, pc1, stk, a, e, x)} @ vm_state>",
                  "curr_instr : uninit<{it_layout i32}>")]]
   [[rc::constraints("[vm_mem L (St pc1 stk a e x h)]", "[vm_state_ptr p]", "global rocq_sp : uninit<void*>",
+                    "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L0}, {0}, {256}>>",
                     "[vm_run (vl_prog L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0)]",
                     "{vl_prog L = vl_prog L0}", "{vl_atoms L = vl_atoms L0}", "{(vl_cap L0 ≤ vl_cap L)%nat}",
                     "{rtc (vm_step (vl_prog L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)}")]]
@@ -1169,26 +1309,7 @@ value rocq_interprete_slice(struct vm_state *s) {
     pc++;
     /* ORIG: switch(curr_instr) { Instruct(ACC0) {...} ... Instruct(STOP) {...} default: ... } */
     if (curr_instr == STOP) return step_STOP(s);
-    if (curr_instr <= 7) {
-      dispatch_1(s, curr_instr);
-    } else if (curr_instr <= 15) {
-      dispatch_2(s, curr_instr);
-    } else if (curr_instr <= 24) {
-      dispatch_3(s, curr_instr);
-    } else if (curr_instr <= 33) {
-      dispatch_4(s, curr_instr);
-    } else if (curr_instr <= 43) {
-      dispatch_5(s, curr_instr);
-    } else if (curr_instr <= 63) {
-      dispatch_6(s, curr_instr);
-    } else if (curr_instr <= 74) {
-      dispatch_7(s, curr_instr);
-    } else if (curr_instr <= 79) {
-      dispatch_8(s, curr_instr);
-    } else {
-      /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
-      rocq_bad_opcode();
-    }
+    dispatch(s, curr_instr);
 
   }
 }
