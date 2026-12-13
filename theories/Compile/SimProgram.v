@@ -109,12 +109,20 @@ rw /eqb_reloc_table => /andP [H _]; elim: t1 t2 H => [|[a b] t1 IH] [|[a' b'] t2
 by move=> /andP [/andP [/Nat.eqb_eq -> /Nat.eqb_eq ->] /IH ->].
 Qed.
 
+Lemma eqb_sconst_eq c1 c2 : eqb_sconst c1 c2 -> c1 = c2.
+Proof.
+elim/sconst_ind': c1 c2 => [t1|t1 a1 IH] [t2|t2 a2] //=; first by move=> /Nat.eqb_eq ->.
+move=> /andP [/Nat.eqb_eq -> Ha]; congr SCblock.
+elim: a1 a2 IH Ha => [|x1 a1 IHa] [|x2 a2] //= /Forall_cons_iff [Hx IH] /andP [/Hx -> /IHa ->] //.
+Qed.
+
 Lemma eqb_structured_constant_eq c1 c2 : eqb_structured_constant c1 c2 -> c1 = c2.
 Proof.
-case: c1 c2 => [k1|s1|i1] [k2|s2|i2] H; try discriminate H.
+case: c1 c2 => [k1|s1|i1|v1] [k2|s2|i2|v2] H; try discriminate H.
 - by rw ((proj1 (Nat.eqb_eq k1 k2)) H).
 - by rw (eqb_eq s1 s2 H).
 - by rw (eqb_eq i1 i2 H).
+- by rw (eqb_sconst_eq v1 v2 H).
 Qed.
 
 Lemma eqb_reloc_info_eq r1 r2 : eqb_reloc_info r1 r2 -> r1 = r2.

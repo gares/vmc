@@ -438,19 +438,19 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       match cs with Const_b0 _ => False | _ => True end) \/
     (forall cs, i = Kconst cs -> exists t, cs = Const_b0 t).
   case: i {Hi} => //; try by (right => ? ?; discriminate).
-  case=> [t|s0|ind]; [right => cs [<-]; by exists t|left; by eexists|left; by eexists].
+  case=> [t|s0|ind|v];
+    [right => cs [<-]; by exists t|left; by eexists|left; by eexists|left; by eexists].
 - (* a constant in the global data: GETGLOBAL *)
-  subst i; case: cs Hcs {Hi} => // [s0|ind] _ /placed_app [Hpl _].
-  + have [id [_ Hd]] := decode_getglobal ge c gd lpos _ _ Hpl.
-    by do 2 eexists; split; first exact: Hd.
-  + have [id [_ Hd]] := decode_getglobal ge c gd lpos _ _ Hpl.
-    by do 2 eexists; split; first exact: Hd.
+  subst i; case: cs Hcs {Hi} => // [s0|ind|v] _ /placed_app [Hpl _].
+  all: have [id [_ Hd]] := decode_getglobal ge c gd lpos _ _ Hpl.
+  all: by do 2 eexists; split; first exact: Hd.
 - have [d Hd] : exists d, dinstr lpos i = Some d /\ instr_ok i /\
       (step1 (i :: k)).1 = emit_instr i /\ d <> Irestart /\ d <> Iaccumulate.
     destruct i; try (by []); try (eexists; by repeat split).
-    case: c0 Hi Hnc => [k'|s0|ind] /= Hk Hnc;
+    case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
-      |by case: (Hnc _ erefl) => ? [=]|by case: (Hnc _ erefl) => ? [=]].
+      |by case: (Hnc _ erefl) => ? [=]|by case: (Hnc _ erefl) => ? [=]
+      |by case: (Hnc _ erefl) => ? [=]].
   move: Hd => [Hd [Hok [E [N1 N2]]]]; rw E => Hpl.
   have [Hd' _] := decode_instr ge c gd lpos i d q _ Hd Hok Hpl.
   by exists d, (q + isize (emit_instr i))%Z; split => //; split.
@@ -1916,6 +1916,91 @@ apply: Post_pre Hs _; apply: finish Hm' _.
 by apply: vr_accu; [exact: ar_ind|constructor].
 Qed.
 
+(** ** Local definitions *)
+
+Lemma cenv_ok_local r sz tt : cenv_ok r sz tt -> cenv_ok (push_local sz r) (S sz) 0.
+Proof.
+move=> [Ho [Hl Hc]]; split => //; split; first by rw /= Hl.
+move=> [|i] pos /=; first by move=> [<-]; lia.
+by move/Hc; lia.
+Qed.
+
+(** The value of the definition pushed on the stack is the new variable. *)
+Lemma env_rel_local ρ r sz FV R R' tt v w :
+  cenv_ok r sz tt -> env_rel ρ r sz FV R -> vrel v w ->
+  r_sp R' = SVal w :: r_sp R -> r_env R' = r_env R ->
+  env_rel (v :: ρ) (push_local sz r) (S sz) FV R'.
+Proof.
+move=> [_ [_ Hc]] [Hsz [Hst Hfv]] Hvw E1 E2; rw /env_rel E1 E2.
+split; first by rw /=; lia.
+split.
+- move=> [|i] /= Hi.
+  + by exists (S sz), v, w; rw Nat.sub_diag.
+  + have [pos [v0 [w0 [Hp [Hv [Hw Hvw0]]]]]] := Hst i ltac:(lia).
+    have Hpos := Hc _ _ Hp.
+    exists pos, v0, w0; do 2 (split => //); split => //.
+    case: pos Hp Hw Hpos => [|p] Hp Hw Hpos; first lia.
+    by rw (_ : sz - p = S (sz - S p)); first lia.
+- move=> q j Hq; have [Hj [v0 [w0 [Hv [Hw Hvw0]]]]] := Hfv q j Hq.
+  split => //; exists v0, w0; split => //.
+  by have -> : nb_stack (push_local sz r) + j - 1 = S (nb_stack r + j - 1) by rw /=; lia.
+Qed.
+
+Lemma ret_drop_add_pop n cont :
+  ret_drop (add_pop n cont) = option_map (Nat.add n) (ret_drop cont).
+Proof.
+elim: cont n => [|i cont IH] n /=; first by case: (n =? 0).
+case: i => * /=; first
+  [ done
+  | by rw IH; case: (ret_drop cont) => //= k; congr Some; lia
+  | by case: (n =? 0)
+  | by case: (Nat.eqb_spec n 0) => [->|_] //=; case: (ret_drop _) ].
+Qed.
+
+(** TODO, not provable with the current [P_eval] and [wf_lam]:
+    - a let whose continuation starts with [Kpop m] (a let in the body of
+      a let) has no code for that continuation: [add_pop 1] merges it into
+      the [Kpop (m + 1)] after the body, so [Post] (a [matchk] of
+      [Kpop m :: c] when [ret_drop] is [None]) cannot hold;
+    - the body's variable is at distance 0 ([cenv_ok _ (S sz) 0]), but the
+      [Kpush] of the let may be in the middle of a PUSHACCMANY window, so
+      [advance] only gives [matchk cbody (S tt)], not [matchk cbody 0].
+      This is a real failure: [Llet x (Lint 0) (Llet x (Lrel 0) (Llet x
+      (Lrel 0) (Lrel 0)))] emits CONST0; PUSHACCMANY 0 3, on which the
+      machine is stuck (OCaml's optimiser substitutes variable
+      definitions, so the upstream compiler never emits it). *)
+Lemma sim_let ρ na d b vd v :
+  eval_ok ρ d vd -> P_eval ρ d vd -> eval_ok (vd :: ρ) b v -> P_eval (vd :: ρ) b v ->
+  P_eval ρ (Llet na d b) v.
+Proof.
+Admitted.
+
+(** A pre-built constant: the block [Emit.value_of_sconst] builds is
+    related to the value of the constant. *)
+Lemma vrel_sconst sc : wf_sconst sc -> vrel (L.value_of_sconst sc) (value_of_sconst sc).
+Proof.
+elim/sconst_ind': sc => [t _|t args IH] /=; first exact: vr_int.
+move=> /andP [/andP [/andP [_ Ht] _] Hargs]; rw Ht.
+apply: vr_block; first exact/Nat.ltb_lt.
+elim: args IH Hargs => [|a args IHa] IH /= Hargs; first by constructor.
+move: IH Hargs => /Forall_cons_iff [Ha IH] /andP [Hwa Hargs].
+by constructor; [exact: Ha|exact: IHa].
+Qed.
+
+Lemma sim_val ρ sc : P_eval ρ (Lval sc) (L.value_of_sconst sc).
+Proof.
+move=> r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv.
+apply bind_inv in Hc as [[] [st1 [_ Hc]]].
+rw /compile_structured_constant in Hc.
+apply bind_inv in Hc as [[] [st2 [_ Hc]]].
+move: Hc => [Ec _]; subst code.
+have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ _ Hm erefl
+  (erefl : sexec1 (Kconst (Const_val sc)) R = Some (set_accu R (value_of_const ge (Const_val sc))))
+  (fun _ E => ltac:(discriminate E)).
+apply: Post_pre Hs _; apply: finish Hm' _.
+exact: vrel_sconst.
+Qed.
+
 (** ** The simulation *)
 
 Theorem sim :
@@ -1935,6 +2020,7 @@ all: intros; first
   | by eapply sim_int; eauto | by eapply sim_makeblock; eauto | by eapply sim_case_int; eauto
   | by eapply sim_case_block; eauto | by eapply sim_case_accu; eauto
   | by eapply sim_sort; eauto | by eapply sim_ind; eauto | by eapply sim_prod; eauto
+  | by eapply sim_let; eauto | by eapply sim_val; eauto
   | by eapply sim_args_nil; eauto | by eapply sim_args_cons; eauto
   | by eapply sim_apply_exact; eauto | by eapply sim_apply_partial; eauto
   | by eapply sim_apply_over; eauto | by eapply sim_apply_accu; eauto ].

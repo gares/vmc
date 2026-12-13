@@ -95,6 +95,16 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c].
 - exact: Hval.
 Qed.
 
+(** Induction on structured constants, with a hypothesis on every field. *)
+Lemma sconst_ind' (P : sconst -> Prop) :
+  (forall t, P (SCint t)) ->
+  (forall t args, Forall P args -> P (SCblock t args)) ->
+  forall c, P c.
+Proof.
+move=> Hint Hblock; fix IH 1 => -[t|t args]; first exact: Hint.
+apply: Hblock; elim: args => [|a args IHa]; constructor; [exact: IH|exact: IHa].
+Qed.
+
 (** ** The compiler state *)
 
 Definition fv_ok (st : cstate) : Prop := size (cs_fv st) = #|fv_rev (cs_fv st)|.
@@ -454,6 +464,11 @@ elim/lambda_ind': t r sz cont.
   apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
   apply: mono_bind => [|c1]; first exact: IHd.
   exact: IHc.
+- move=> na d b IHd IHb r sz cont /=.
+  apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+  apply: mono_bind => [|cb]; first exact: IHb.
+  exact: IHd.
+- by move=> c r sz cont /=; rw /compile_structured_constant; mono_tac.
 Qed.
 
 End Mono.
@@ -505,6 +520,13 @@ Proof. exact: (sfx_app []). Qed.
 
 Lemma sfx_dd cont : sfx cont (dd cont).
 Proof. by exists []. Qed.
+
+Lemma add_pop_sfx n c : sfx c (add_pop n c).
+Proof.
+elim: c n => [|i c IH] n /=; first by case: (n =? 0); [exact: sfx_refl|exact: sfx_cons].
+case: i => *; try by case: (n =? 0); [exact: sfx_refl|exact: sfx_cons].
+exact: IH.
+Qed.
 
 Section Sfx.
 Variable env : glob_env.
@@ -628,13 +650,6 @@ Local Ltac binv H :=
 Lemma sfx_cons_dd i cont : sfx cont (i :: dd cont).
 Proof. by exists [i]. Qed.
 
-Lemma add_pop_sfx n c : sfx c (add_pop n c).
-Proof.
-elim: c n => [|i c IH] n /=; first by case: (n =? 0); [exact: sfx_refl|exact: sfx_cons].
-case: i => *; try by case: (n =? 0); [exact: sfx_refl|exact: sfx_cons].
-exact: IH.
-Qed.
-
 Lemma code_makeblock_sfx a b t c st code st' :
   code_makeblock a b t c st = (code, st') -> sfx c code.
 Proof.
@@ -752,6 +767,12 @@ elim/lambda_ind': t r sz cont st code st'.
   apply: sfx_comp (IHc _ _ _ _ _ _ H) _.
   apply: sfx_comp (sfx_cons _ _) _.
   exact: sfx_comp (IHd _ _ _ _ _ _ E0) (sfx_cons _ _).
+- move=> na d b IHd IHb r sz cont st code st' /= H; binv H; binv H.
+  apply: sfx_comp (IHd _ _ _ _ _ _ H) _.
+  apply: sfx_comp (sfx_cons _ _) _.
+  exact: sfx_comp (IHb _ _ _ _ _ _ E0) (add_pop_sfx _ _).
+- move=> c r sz cont st code st' /= H; rw /compile_structured_constant in H.
+  by binv H; binv H; move: H => [= <- _]; exact: sfx_cons.
 Qed.
 
 (** Free variables of a function body are in its scope. *)
@@ -986,6 +1007,12 @@ elim/lambda_ind': t r sz cont B.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|c1]; first exact: IHd.
   exact: IHc.
+- move=> na d b IHd IHb r sz cont B /= /andP [Hd Hb].
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_bind => [|cb]; first exact: (IHb (push_local sz r)).
+  exact: IHd.
+- move=> c r sz cont B _ /=; rw /compile_structured_constant.
+  by apply: pres_keep; keep_tac.
 Qed.
 
 Lemma compile_lam_scope r t sz cont st code st' B :
@@ -1073,6 +1100,10 @@ elim/lambda_ind': t n r sz cont st code st'.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_ind ind)), cont.
 - move=> d c _ IHc n r sz cont st code st' /= /andP [_ Hc] H; binv H; binv H.
   exact: IHc _ _ _ _ _ _ _ Hc H.
+- move=> na d b IHd _ n r sz cont st code st' /= /andP [Hd _] H; binv H; binv H.
+  exact: IHd _ _ _ _ _ _ _ Hd H.
+- move=> c n r sz cont st code st' _ /=; rw /compile_structured_constant => H.
+  by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_val c)), cont.
 Qed.
 
 Lemma length_set_nth {A} (l : list A) n a : #|set_nth l n a| = #|l|.

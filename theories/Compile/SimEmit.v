@@ -832,10 +832,10 @@ case: i Hi => //.
     * (* PUSHCONST, PUSHGETGLOBAL *)
       case: Es => Eits /app_eq_r EW; subst its W2.
       case: cst Hits Hex Hacc => [k|s0|ind|v] Hits Hex Hacc.
-      -- have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
-         rw /= Hk in Hex; case: Hex => <-.
-         have Hd := decode_pushconst_win k q Hk Hits.
-         by apply: star_one; to_state; apply: SR_pushconst Hd.
+      { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
+        rw /= Hk in Hex; case: Hex => <-.
+        have Hd := decode_pushconst_win k q Hk Hits.
+        by apply: star_one; to_state; apply: SR_pushconst Hd. }
       all: rw /= in Hex; case: Hex => <-.
       all: have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
       all: by apply: star_one; to_state; apply: SR_pushgetglobal Hd Hgd.
@@ -853,11 +853,11 @@ case: i Hi => //.
            have := f_equal (fun p => length (snd p)) H; rw /= length_app; lia end.
 - (* Kconst *)
   case=> [k|s0|ind|v] _ [<-] /app_eq_r -> Hits Hex _.
-  + have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
+  { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
     rw /= Hk in Hex; case: Hex => <-.
     have [Hd _] := decode_instr (Kconst (Const_b0 k)) _ q [] erefl (Hk : instr_ok (Kconst (Const_b0 k)))
                      ltac:(by rw app_nil_r).
-    by apply: star_one; to_state; apply: SR_const Hd.
+    by apply: star_one; to_state; apply: SR_const Hd. }
   all: rw /= in Hex; case: Hex => <-.
   all: have [id [Hgd Hd]] := decode_getglobal _ q Hits.
   all: by apply: star_one; to_state; apply: SR_getglobal Hd Hgd.
@@ -983,7 +983,7 @@ case: i => //.
 - by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
 - by move=> /regs_eq_false ->.
 - by move=> n /regs_eq_false ->.
-- by case=> [k'|s'|i'] /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
+- by case=> [k'|s'|i'|v'] /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
 Qed.
 
 Lemma sexec_one i R : sexec [i] R = sexec1 i R.
