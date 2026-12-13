@@ -142,7 +142,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] `Print Assumptions` shows only the trusted base
 - [x] Rewrite check (F): `scripts/check-rewrites.sh`, every `ORIG:` against upstream and `c/DISCREPANCIES.md` (in `scripts/check.sh`)
 - [x] Differential testing (F), first version: `scripts/difftest.sh`, extracted compiler model vs Rocq's `Vmbytegen` on a 45-term corpus (0 unexplained differences)
-- [ ] Differential testing (F): extend `to_model` to the new `Lcase` (return types), `Lsort`, `Lind`, `Lprod` and remove the return-type normalisation (the plugin does not compile against the current model); grow the corpus
+- [x] Differential testing (F): return types, sorts, inductive types and products compared exactly (92-term corpus, 0 unexplained differences)
+- [ ] Differential testing (F): `Llet`/`Lval` in `to_model` once they are in the model; `Lconst` (global constants) when the model supports them
 - [ ] VM test-suite and benchmark on a Rocq built with the verified interpreter (hybrid `rocq_interp.c`, local Rocq build scripted in setup.sh)
 
 **Later milestones**
