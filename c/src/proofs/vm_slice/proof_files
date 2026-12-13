@@ -22,6 +22,9 @@ generated_proof_rocq_alloc_small.v
 generated_proof_rocq_bad_opcode.v
 generated_proof_rocq_check_stack.v
 generated_proof_rocq_closure_alloc.v
+generated_proof_rocq_closurerec_alloc.v
+generated_proof_rocq_closurerec_block.v
+generated_proof_rocq_closurerec_types.v
 generated_proof_rocq_ensure_stack.v
 generated_proof_rocq_grab_closure.v
 generated_proof_rocq_grabrec_accu.v
