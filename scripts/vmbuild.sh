@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Builds Rocq 9.3.0 (rocq-runtime, rocq-core) whose VM runs the verified C
+# handlers of c/src, into its own prefix, outside the repository and without
+# touching the project's opam switch (whose OCaml and libraries it uses).
+#
+# Usage: scripts/vmbuild.sh [VARIANT]        (default: hybrid)
+#   hybrid  upstream's rocq_interp.c with switch dispatch, every opcode of the
+#           verified dispatch loop running the verified step_<OP> of
+#           c/src/vm_slice.c / vm_ext.c (tools/vmbuild/gen_hybrid.py)
+#   switch  control build: upstream's interpreter with switch dispatch only
+#           (THREADED_CODE off), to separate dispatch cost from sync cost
+#   hybrid-lto     hybrid, the VM's C files compiled and the executables
+#                  linked with -flto (cross-file inlining of step_<OP>)
+#   hybrid-inline  hybrid, the verified files #included into rocq_interp.c
+#                  (one translation unit), every step function inlined
+#   hybrid-nosync  hybrid-inline, the interpreter's registers kept in the
+#                  struct vm_state itself (no copy in/out per opcode)
+#   hybrid-regs    hybrid-nosync, but pc, sp, accu local register variables
+#                  pinned to upstream's registers (r15, r14, r13 on x86-64),
+#                  copied to/from the struct around each verified step
+#   hybrid-regs-env   hybrid-regs, rocq_env pinned too (r12)
+#   hybrid-regs-pcsp  hybrid-regs, only pc and sp pinned
+#   (performance experiments, tools/vmbuild/gen_hybrid.py)
+#
+# Environment: VMBUILD (work directory, default <main checkout>/../vmc-build),
+# JOBS (default: half the CPUs).
+# Result: $VMBUILD/rocq-<variant> (copied sources and _build),
+#         $VMBUILD/prefix-<variant> (installed Rocq), and
+#         $VMBUILD/build-<variant>.log, $VMBUILD/cwarn-<variant>.log
+#         (C compiler warnings of the VM's C files, -Wall -Wextra).
+# Use the result with scripts/vmtest.sh, scripts/vmbench.sh, or by hand with
+# OCAMLPATH=$VMBUILD/prefix-<variant>/lib (README.setup.md).
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# In a git worktree the git-ignored trees (rocq/, _opam/) live in the main checkout.
+main="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)/.." && pwd)"
+variant="${1:-hybrid}"
+case "$variant" in
+  hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp) ;;
+  *) echo "usage: $0 [hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp]" >&2; exit 1 ;;
+esac
+VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build}"
+JOBS="${JOBS:-$(( $(nproc) / 2 ))}"
+src="$VMBUILD/rocq-$variant"
+prefix="$VMBUILD/prefix-$variant"
+log="$VMBUILD/build-$variant.log"
+run() { opam exec --switch="$main" -- "$@"; }
+
+[ -f "$main/rocq/kernel/byterun/rocq_interp.c" ] || { echo "no $main/rocq: run scripts/setup.sh sources" >&2; exit 1; }
+mkdir -p "$VMBUILD"
+echo "== copying $main/rocq to $src"
+# _build is kept (incremental rebuilds); the copy never writes to rocq/.
+rsync -a --delete --exclude=.git --exclude=/_build "$main/rocq/" "$src/"
+# A new variant starts from another variant's _build (dune rebuilds what differs).
+if [ ! -d "$src/_build" ]; then
+  for v in hybrid-nosync hybrid switch; do
+    if [ -d "$VMBUILD/rocq-$v/_build" ]; then
+      echo "== seeding $src/_build from rocq-$v"; cp -a "$VMBUILD/rocq-$v/_build" "$src/_build"; break
+    fi
+  done
+fi
+
+echo "== generating kernel/byterun ($variant)"
+python3 "$repo/tools/vmbuild/gen_hybrid.py" --mode "$variant" \
+  --upstream "$main/rocq/kernel/byterun" --verified "$repo/c/src" \
+  --refinedc-h "$main/_opam/lib/refinedc/include/refinedc.h" \
+  --out "$src/kernel/byterun" --root-dune "$main/rocq/dune" "$src/dune"
+
+cd "$src"
+{
+  echo "== configure"
+  # as the opam package rocq-runtime.9.3.0 (no native compiler in the switch)
+  run ./configure -release -relocatable -native-compiler no
+  echo "== dunestrap"
+  run make dunestrap
+  echo "== dune build -p rocq-runtime,rocq-core -j $JOBS"
+  run dune build -p rocq-runtime,rocq-core -j "$JOBS" --promote-install-files=false @install
+  echo "== install into $prefix"
+  rm -rf "$prefix"
+  run dune install -p rocq-runtime,rocq-core --prefix "$prefix" rocq-runtime rocq-core
+} 2>&1 | tee "$log"
+
+# The opcode numbering the verified C was written against is the build's.
+gen=_build/default/kernel/byterun
+cmp "$gen/rocq_instruct.h" "$repo/c/src/rocq_instruct.h"
+cmp "$gen/rocq_arity.h" "$repo/c/src/rocq_arity.h"
+
+# Warnings of the VM's C files with Rocq's flags plus -Wextra (the build
+# itself uses -Wall -Wno-unused, config/dune.c_flags).
+cflags="$(run ocamlfind ocamlc -config | sed -n 's/^ocamlc_cflags: //p') $(run ocamlfind ocamlc -config | sed -n 's/^ocamlc_cppflags: //p')"
+cc="$(run ocamlfind ocamlc -config | sed -n 's/^c_compiler: //p')"
+ocamlinc="$(run ocamlfind ocamlc -where)"
+files="rocq_interp.c rocq_fix_code.c"
+case "$variant" in hybrid|hybrid-lto) files="$files vm_slice.c vm_ext.c" ;; esac
+{
+  echo "C compiler: $($cc --version | head -1); flags: $cflags -Wall -Wextra -Wno-attributes"
+  for f in $files; do
+    echo "== $f"
+    (cd "$gen" && $cc $cflags -Wall -Wextra -Wno-attributes -I . -I "$ocamlinc" -c "$f" -o /dev/null 2>&1 \
+       | grep -E 'warning:|error:' | sed 's/^[^ ]*: //' | sort | uniq -c) || true
+  done
+} > "$VMBUILD/cwarn-$variant.log"
+cat "$VMBUILD/cwarn-$variant.log"
+echo "== installed: $prefix ($("$prefix/bin/rocq" --version | head -1))"

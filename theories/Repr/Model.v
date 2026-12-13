@@ -367,6 +367,9 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
   (* handlers of vm_ext.c *)
   | PUSH_RETADDR => 0 ≤ x ≤ tagged_max ∧ ∀ ofs, operand prog pc = Some ofs → 0 ≤ pc + ofs ≤ len
   | CONSTINT | PUSHCONSTINT => ∀ n, operand prog pc = Some n → 0 ≤ n
+  (* [CHECK_STACK(size)] passes [size + Rocq_stack_threshold / sizeof(value)]
+     to [realloc_rocq_stack] as an unsigned size *)
+  | ENSURESTACKCAPACITY => ∀ n, operand prog pc = Some n → 0 ≤ n
   | APPTERM | APPTERM1 | APPTERM2 | APPTERM3 => 0 ≤ x ≤ tagged_max
   | ENVACC | PUSHENVACC => ∀ n, operand prog pc = Some n → 2 + n < 2 ^ 31
   | PUSHACC => ∀ n, operand prog pc = Some n → 1 ≤ n

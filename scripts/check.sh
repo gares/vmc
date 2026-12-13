@@ -2,12 +2,16 @@
 # Builds and checks the whole development:
 #   1. generated opcode files are up to date with rocq/kernel/genOpcodeFiles.ml
 #   2. rewrite check: ORIG comments vs upstream and c/DISCREPANCIES.md
-#   3. dune build of theories/ (every command stopped after 60 s)
+#   3. dune build of theories/ (every command stopped after 180 s)
 #   4. refinedc check of every C file in c/src/
 #   5. no Admitted / admit in theories/ (reported, does not fail until M3)
 # Usage: scripts/check.sh
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Memory cap (CLAUDE.md): a runaway proof fails with Out_of_memory instead of
+# exhausting the machine (a 42 GB rocqworker once triggered the OOM killer).
+MEM_LIMIT_KB="${MEM_LIMIT_KB:-20000000}"   # about 20 GB of virtual memory
+ulimit -v "$MEM_LIMIT_KB"
 cd "$repo"
 export OPAMSWITCH="$repo"
 step() { printf '\n== %s\n' "$*"; }

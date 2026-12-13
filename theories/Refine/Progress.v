@@ -31,7 +31,8 @@
       and its label is in the code;
       the label of PUSH_RETADDR is in the code; GRAB is not at position 0
       (it follows RESTART); CONSTINT/PUSHCONSTINT operands are
-      non-negative; ENVACC/PUSHENVACC operands are below [2^31 - 2]; PUSHACC
+      non-negative, and so are ENSURESTACKCAPACITY operands;
+      ENVACC/PUSHENVACC operands are below [2^31 - 2]; PUSHACC
       operands are at least 1; PUSHFIELDS operands are at least 1;
       PUSHACCMANY [first + size ≤ 2^31];
     - dynamic properties of the L2 state: [rocq_extra_args] is at most
@@ -69,6 +70,7 @@ Definition l2_instr (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :
       2 + nvars < 2 ^ 31 ∧ 0 ≤ pc + 1 + ofs ≤ len
   | PUSH_RETADDR => ∀ ofs, operand prog pc = Some ofs → 0 ≤ pc + ofs ≤ len
   | CONSTINT | PUSHCONSTINT => ∀ n, operand prog pc = Some n → 0 ≤ n
+  | ENSURESTACKCAPACITY => ∀ n, operand prog pc = Some n → 0 ≤ n
   | ENVACC | PUSHENVACC => ∀ n, operand prog pc = Some n → 2 + n < 2 ^ 31
   | PUSHACC => ∀ n, operand prog pc = Some n → 1 ≤ n
   (* [first] and [size] are offsets in the current stack segment, far below
@@ -605,7 +607,7 @@ Section progress.
     - (* GETFIELD *) done.
     - (* SETFIELD *) done.
     - (* PROJ *) done.
-    - (* ENSURESTACKCAPACITY *) done.
+    - (* ENSURESTACKCAPACITY *) exact Hl.
     - (* CONST0 *) done.
     - (* CONST1 *) done.
     - (* CONST2 *) done.

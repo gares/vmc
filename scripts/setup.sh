@@ -6,7 +6,9 @@
 #      MetaRocq and the rocq-mcp-evolve MCP server
 # Every external dependency is pinned to an exact commit (see below).
 #
-# Usage: scripts/setup.sh [sources|papers|switch|all]   (default: all)
+# Usage: scripts/setup.sh [sources|papers|switch|all|vmbuild]   (default: all)
+#   vmbuild (optional, not part of all): a Rocq 9.3.0 whose VM runs the
+#   verified C handlers, built into ../vmc-build by scripts/vmbuild.sh
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -80,5 +82,6 @@ case "${1:-all}" in
   papers)  papers ;;
   switch)  switch ;;
   all)     sources; papers; switch ;;
-  *) echo "usage: $0 [sources|papers|switch|all]" >&2; exit 1 ;;
+  vmbuild) scripts/vmbuild.sh hybrid ;;
+  *) echo "usage: $0 [sources|papers|switch|all|vmbuild]" >&2; exit 1 ;;
 esac

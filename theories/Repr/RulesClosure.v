@@ -1,5 +1,6 @@
 (** * Lithium rules for CLOSURE and SWITCH (c/src/vm_slice.c) *)
 From refinedc.typing Require Import typing.
+From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model Types Rules ModelSlice RulesSlice ModelClosure.
 Set Default Proof Using "Type".
 Local Open Scope Z_scope.
@@ -82,13 +83,35 @@ Ltac vm_gc_closure2 :=
   apply: rtc_once; split; [rw /st_roots /=|reflexivity];
   match goal with H : collect _ _ _ |- _ =>
     apply: (collect_roots_sub _ _ _ _ H); move=> w;
-    match goal with |- context [if ?c then _ else _] => destruct c end; set_solver end.
+    try match goal with |- context [if ?c then _ else _] => destruct c end; set_solver end.
 
-Ltac vm_closure_handler2 :=
-  vm_compares; apply: handler_closure';
-  [ lia | eassumption
-  | rw Z2Nat.inj_add; [|lia|lia]; rw (_ : Z.to_nat 1 = 1%nat) //; eassumption
-  | lia | eassumption | eassumption ].
+(** [handler_closure'] with the optional push decided (the two branches of
+    [step_CLOSURE] once the closure is built by [rocq_closure_alloc]). *)
+Lemma handler_closure_push prog pc stk a e x h nv ofs b :
+  0 ≤ pc → prog !! Z.to_nat pc = Some nv → prog !! (Z.to_nat pc + 1)%nat = Some ofs → nv > 0 →
+  (Z.to_nat nv ≤ length (if bool_decide (nv > 0)%Z then a :: stk else stk))%nat → h !! b = None →
+  handler prog CLOSURE (St pc stk a e x h)
+    (St (pc + 2) (drop (Z.to_nat nv) (a :: stk)) (WPtr b) e x
+        (<[b := Block Closure_tag (WCode (pc + 1 + ofs) :: WInt 2 :: take (Z.to_nat nv) (a :: stk))]> h)).
+Proof.
+  move=> ? ? Ho Hn Hl ?. have E : bool_decide (nv > 0) = true by apply bool_decide_true.
+  rw E in Hl. have := handler_closure' prog pc stk a e x h nv ofs b. rw E. apply => //; try lia.
+  rw Z2Nat.inj_add; [exact Ho|lia|lia].
+Qed.
+Lemma handler_closure_nopush prog pc stk a e x h nv ofs b :
+  0 ≤ pc → prog !! Z.to_nat pc = Some nv → prog !! (Z.to_nat pc + 1)%nat = Some ofs → 0 ≤ nv → ¬ nv > 0 →
+  (Z.to_nat nv ≤ length (if bool_decide (nv > 0)%Z then a :: stk else stk))%nat → h !! b = None →
+  handler prog CLOSURE (St pc stk a e x h)
+    (St (pc + 2) (drop (Z.to_nat nv) stk) (WPtr b) e x
+        (<[b := Block Closure_tag (WCode (pc + 1 + ofs) :: WInt 2 :: take (Z.to_nat nv) stk)]> h)).
+Proof.
+  move=> ? ? Ho ? Hn Hl ?. have E : bool_decide (nv > 0) = false by apply bool_decide_false.
+  rw E in Hl. have := handler_closure' prog pc stk a e x h nv ofs b. rw E. apply => //.
+  rw Z2Nat.inj_add; [exact Ho|lia|lia].
+Qed.
+Ltac vm_closure_handler3 :=
+  vm_compares;
+  first [ apply: handler_closure_push | apply: handler_closure_nopush ]; first [ eassumption | lia ].
 
 (** Leaving the copy loop: every field is written (the header fields are
     written after the loop, so the prefix is unfolded). *)

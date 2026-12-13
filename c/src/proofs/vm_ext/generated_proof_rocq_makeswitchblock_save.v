@@ -28,119 +28,22 @@ Section proof_rocq_makeswitchblock_save.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [rocq_makeswitchblock_save]. *)
-  Lemma type_rocq_makeswitchblock_save (global_caml_atom_table global_caml_alloc_shr global_caml_initialize global_rocq_alloc_small : loc)  :
+  Lemma type_rocq_makeswitchblock_save (global_caml_atom_table global_rocq_makeswitchblock_save_shr global_rocq_makeswitchblock_save_small : loc)  :
     global_locs !! "caml_atom_table" = Some global_caml_atom_table →
-    global_caml_alloc_shr ◁ᵥ global_caml_alloc_shr @ function_ptr type_of_caml_alloc_shr -∗
-    global_caml_initialize ◁ᵥ global_caml_initialize @ function_ptr type_of_caml_initialize -∗
-    global_rocq_alloc_small ◁ᵥ global_rocq_alloc_small @ function_ptr type_of_rocq_alloc_small -∗
-    typed_function (impl_rocq_makeswitchblock_save global_caml_atom_table global_caml_alloc_shr global_caml_initialize global_rocq_alloc_small) (type_of_rocq_makeswitchblock_save ).
+    global_rocq_makeswitchblock_save_shr ◁ᵥ global_rocq_makeswitchblock_save_shr @ function_ptr type_of_rocq_makeswitchblock_save_shr -∗
+    global_rocq_makeswitchblock_save_small ◁ᵥ global_rocq_makeswitchblock_save_small @ function_ptr type_of_rocq_makeswitchblock_save_small -∗
+    typed_function (impl_rocq_makeswitchblock_save global_caml_atom_table global_rocq_makeswitchblock_save_shr global_rocq_makeswitchblock_save_small) (type_of_rocq_makeswitchblock_save ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "rocq_makeswitchblock_save" ([[[[[[[[[[L pc0] an] w] rest] c] e] x] h] p] sz]) => arg_s arg_sz local_i.
+    start_function "rocq_makeswitchblock_save" ([[[[[[[[[[L pc0] an] w] rest] c] e] x] h] p] sz]) => arg_s arg_sz.
     prepare_parameters (L pc0 an w rest c e x h p sz).
     split_blocks ((
-      <[ "#9" :=
-        ∃ A : gmap blk loc,
-        ∃ b : blk,
-        ∃ h2 : gmap blk block,
-        ∃ k : nat,
-        local_i ◁ₗ ((Z.of_nat k) @ (int (i32))) ∗
-        arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)) @ (vm_state)))) ∗
-        arg_sz ◁ₗ (sz @ (int (u64))) ∗
-        (vm_state_ptr p) ∗
-        (vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)) ∗
-        (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L) (0) (256)))) ∗
-        ⌜0 < sz ≤ Max_young_wosize⌝ ∗
-        ⌜sz ≠ 0⌝ ∗
-        ⌜sz + 5 ≤ 2 ^ 31⌝ ∗
-        ⌜collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2⌝ ∗
-        ⌜h2 !! b = None⌝ ∗
-        ⌜b ∈ dom A⌝ ∗
-        ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat⌝ ∗
-        ⌜(k ≤ Z.to_nat sz)%nat⌝ ∗
-        (block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k)))
-    ]> $
-      <[ "#5" :=
-        ∃ A : gmap blk loc,
-        ∃ b : blk,
-        ∃ h2 : gmap blk block,
-        ∃ k : nat,
-        local_i ◁ₗ ((Z.of_nat k) @ (int (i32))) ∗
-        arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)) @ (vm_state)))) ∗
-        arg_sz ◁ₗ (sz @ (int (u64))) ∗
-        (vm_state_ptr p) ∗
-        (vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)) ∗
-        (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L) (0) (256)))) ∗
-        ⌜0 < sz ≤ Max_young_wosize⌝ ∗
-        ⌜sz ≠ 0⌝ ∗
-        ⌜sz + 5 ≤ 2 ^ 31⌝ ∗
-        ⌜collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2⌝ ∗
-        ⌜h2 !! b = None⌝ ∗
-        ⌜b ∈ dom A⌝ ∗
-        ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat⌝ ∗
-        ⌜(k ≤ Z.to_nat sz)%nat⌝ ∗
-        (block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k)))
-    ]> $
-      <[ "#18" :=
-        ∃ A : gmap blk loc,
-        ∃ b : blk,
-        ∃ h2 : gmap blk block,
-        ∃ k : nat,
-        local_i ◁ₗ ((Z.of_nat k) @ (int (i32))) ∗
-        arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)) @ (vm_state)))) ∗
-        arg_sz ◁ₗ (sz @ (int (u64))) ∗
-        (vm_state_ptr p) ∗
-        (vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)) ∗
-        (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L) (0) (256)))) ∗
-        ⌜Max_young_wosize < sz⌝ ∗
-        ⌜sz ≠ 0⌝ ∗
-        ⌜sz + 5 ≤ 2 ^ 31⌝ ∗
-        ⌜collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2⌝ ∗
-        ⌜h2 !! b = None⌝ ∗
-        ⌜b ∈ dom A⌝ ∗
-        ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat⌝ ∗
-        ⌜(k ≤ Z.to_nat sz)%nat⌝ ∗
-        (block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k)))
-    ]> $
-      <[ "#14" :=
-        ∃ A : gmap blk loc,
-        ∃ b : blk,
-        ∃ h2 : gmap blk block,
-        ∃ k : nat,
-        local_i ◁ₗ ((Z.of_nat k) @ (int (i32))) ∗
-        arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)) @ (vm_state)))) ∗
-        arg_sz ◁ₗ (sz @ (int (u64))) ∗
-        (vm_state_ptr p) ∗
-        (vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)) ∗
-        (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L) (0) (256)))) ∗
-        ⌜Max_young_wosize < sz⌝ ∗
-        ⌜sz ≠ 0⌝ ∗
-        ⌜sz + 5 ≤ 2 ^ 31⌝ ∗
-        ⌜collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2⌝ ∗
-        ⌜h2 !! b = None⌝ ∗
-        ⌜b ∈ dom A⌝ ∗
-        ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat⌝ ∗
-        ⌜(k ≤ Z.to_nat sz)%nat⌝ ∗
-        (block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k)))
-    ]> $
       ∅
     )%I : gmap label (iProp Σ)) (
       @nil Prop
     ).
     - repeat liRStep; liShow.
       all: print_typesystem_goal "rocq_makeswitchblock_save" "#0".
-    - repeat liRStep; liShow.
-      all: print_typesystem_goal "rocq_makeswitchblock_save" "#9".
-    - repeat liRStep; liShow.
-      all: print_typesystem_goal "rocq_makeswitchblock_save" "#5".
-    - repeat liRStep; liShow.
-      all: print_typesystem_goal "rocq_makeswitchblock_save" "#18".
-    - repeat liRStep; liShow.
-      all: print_typesystem_goal "rocq_makeswitchblock_save" "#14".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
     all: try by vm_side2.

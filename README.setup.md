@@ -87,11 +87,11 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/check.sh` | Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/check.sh` | (Under a 20 GB memory cap, `MEM_LIMIT_KB` overrides.) Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
 | `scripts/check-rewrites.sh` | Rewrite check ([tools/check_rewrites.py](tools/check_rewrites.py)): every `/* ORIG: … */` comment in `c/src/` matches upstream (`rocq/kernel/byterun`, OCaml's headers in `_opam/lib/ocaml/caml`) up to whitespace and comments, inside the upstream handler of its `step_<OP>`, and is covered by a `c/DISCREPANCIES.md` row whose quoted original contains it and whose `file:line(s)` holds it (±5 lines, `--window N`; drift is printed as `WARNING`); every quoted original of a row occurs upstream at its recorded lines. Exits 1 on any `ERROR`. In a git worktree it reads `rocq/` and `_opam/` from the main checkout |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
 | `refinedc check c/src/FILE.c` | Verify one C file |
-| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 30 s for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
+| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 2 minutes for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
 | `scripts/difftest.sh` | Differential test of the compiler model against Rocq's bytecode compiler (below) |
 | `scripts/convdiff.sh` | Differential test of the conversion test model against Rocq's `Vconv` (below) |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
@@ -202,6 +202,86 @@ indices), `DISAGREE` (unexplained; counted as a failure). Current corpus
 28 not convertible; 3 flagged: ill-typed pairs that the VM and the model
 both accept and the standard conversion rejects), 3 `KNOWN`, 3 `SKIP`,
 0 `DISAGREE`.
+
+### Rocq built with the verified interpreter (`scripts/vmbuild.sh`)
+
+A Rocq 9.3.0 whose VM runs the verified C handlers, built outside the
+repository and without touching the switch (it uses the switch's OCaml and
+libraries); optional, not part of `scripts/setup.sh all`
+(`scripts/setup.sh vmbuild` runs it). Needs `rsync` and `python3`.
+
+| Command | What it does |
+|---|---|
+| `scripts/vmbuild.sh [hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` are `c/src`'s, and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`) |
+| `scripts/vmtest.sh [vm\|all] [VARIANT...]` | Rocq 9.3.0's test-suite files on the switch's Rocq (`stock`) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each. Results in `$VMBUILD/test/` |
+| `scripts/vmbench.sh [VARIANT...]` | Median of 5 runs (`RUNS`) of the `Time Eval vm_compute` of each [tools/vmbuild/bench/](tools/vmbuild/bench/) file, stock vs builds, same flags ([tools/vmbuild/vmbench.py](tools/vmbuild/vmbench.py)); checks the results are equal |
+
+To use a build by hand, findlib must find its plugins and worker binary
+(`rocq` execs `rocqworker` from the findlib package `rocq-runtime`):
+```bash
+eval $(opam env --switch=. --set-switch)
+OCAMLPATH=../vmc-build/prefix-hybrid/lib ../vmc-build/prefix-hybrid/bin/rocq c file.v
+```
+
+Variants. **`hybrid`**: upstream's `rocq_interp.c` with `THREADED_CODE`
+undefined (switch dispatch; also in `rocq_fix_code.c`, so the bytecode keeps
+opcode numbers); each opcode the verified dispatch loop handles
+(`c/src/vm_slice.c`, `dispatch_*` and STOP: 72 opcodes) runs the verified
+`step_<OP>` on a `struct vm_state` copied from the register locals before
+and back after, followed by `rocq_check_stack` where the verified dispatch
+calls it (APPLY*, APPTERM*); the labels `apply1..3` (targets of the
+primitives' `CheckPrimArgs`) stay at the start of their cases (`step_RESTART`
+runs `CHECK_STACK(num_args)` itself, as `rocq_ensure_stack`,
+`c/DISCREPANCIES.md` row 119); upstream's handler is kept
+under `#if 0` after each replaced case. The struct's `global_data` is
+registered as a local GC root, as `rocq_global_data` is. The trusted
+functions are implemented in `rocq_interp.c` with upstream's own macros
+under the register macros of `vm_state.h`: `rocq_alloc_small` is
+`Rocq_alloc_small` (OCaml's `Alloc_small` with `Setup_for_gc`/`Restore_after_gc`),
+`rocq_check_stack` is the text of upstream's `check_stack` block,
+`rocq_ensure_stack` is `CHECK_STACK(size)`; `caml_alloc_shr` and
+`caml_initialize` are OCaml's; `rocq_bad_opcode`, `copy_alloc_id` (RefinedC's
+`refinedc.h`, the identity) and `rocq_makeswitchblock_cofix` are the C
+compiler's side of the verified sources. `vm_slice.c`, `vm_ext.c` and their
+headers are compiled unchanged, in their own translation units, with their
+own `vm_runtime.h` (an extra `foreign_stubs` stanza, `-Wno-attributes` for
+the RefinedC annotations); the other opcodes, primitives included, are
+upstream's code. **`switch`**: the control, upstream's interpreter with
+switch dispatch and nothing else changed.
+
+Performance experiments, on the same verified sources as `hybrid`:
+**`hybrid-lto`**: the C files of `kernel/byterun` compiled with
+`-flto=auto -ffat-lto-objects` and the executables linked with
+`-ccopt -flto=auto` (a `link_flags` field added to the release env of
+Rocq's root `dune`). **`hybrid-inline`**: one translation unit:
+`rocq_interp.c` `#include`s `vm_slice.c` and `vm_ext.c`, after declaring
+their functions and the trusted functions `static inline
+__attribute__((always_inline))` (the definitions are `c/src`'s, unchanged)
+and saving the macros of the verified headers (`#pragma push_macro`,
+restored after the `#include`); `rocq_interp.c` is compiled with
+`-Wno-attributes -I .`. **`hybrid-nosync`**: `hybrid-inline` with the
+interpreter's registers defined as the fields of the `struct vm_state`
+(no copy per opcode); the struct's `global_data` is not a GC root, it is
+set from upstream's root `rocq_global_data` before each verified step.
+**`hybrid-regs`**: `hybrid-nosync` with `pc`, `sp`, `accu` local register
+variables pinned to upstream's registers (`PC_REG`, `SP_REG`, `ACCU_REG`
+of `rocq_interp.c`: `r15`, `r14`, `r13` on x86-64; `hybrid-nosync` loses
+them), copied into the struct before each verified step and back after it
+(`rocq_env`, `rocq_extra_args` stay fields); **`hybrid-regs-env`**: also
+`rocq_env` pinned (`r12`); **`hybrid-regs-pcsp`**: only `pc` and `sp`.
+To check what got inlined, disassemble `rocq_interprete` in the build's
+`lib/rocq-runtime/rocqworker` (`bin/rocq` is a shim without the VM):
+`objdump -d --disassemble=rocq_interprete $VMBUILD/prefix-<variant>/lib/rocq-runtime/rocqworker | grep -E 'call.*<(step_|rocq_)'`.
+
+Current results (details in PLAN.md, F findings): VM set 160/160 and all
+2350 files pass on stock, `switch` and `hybrid`, with identical outputs
+except load paths and Ltac profiler timings; `pushaccmany.v` proves `False`
+on stock and `switch` and is rejected by `hybrid` (correct `vm_compute`
+results); the benchmark's `hybrid` takes 1.5-2.8 times stock's time
+(`switch`: 1.04-1.30). The experiments pass the VM set and reject
+`pushaccmany.v` too; `hybrid-lto` takes 1.3-2.0 times stock's time,
+`hybrid-inline` 1.2-1.7, `hybrid-nosync` 1.03-1.47 (0.94-1.13 times
+`switch`'s), `hybrid-regs` 1.03-1.28 (0.96-1.03 times `switch`'s).
 
 ### Source trees and papers
 

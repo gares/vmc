@@ -630,6 +630,13 @@ Lemma Z2Nat_4 : Z.to_nat 4 = 4%nat. Proof. done. Qed.
 (* The index arithmetic of stack accesses at constant offsets is done by the
    rules of [RulesStack.v], without rewrite hints. *)
 
+(** Lithium's rewrite-based normalisation ([normalize_autorewrite] of
+    refinedc.typing), with the evar of the result instantiated by the plain
+    [exact] instead of ssreflect's [exact:], which costs about 5 ms per call
+    on the large contexts of the handlers (a few thousand calls per proof;
+    e.g. 15% of GRAB's proof). Same rewrite database, same result. *)
+Ltac lithium.hooks.normalize_hook ::= autorewrite with lithium_rewrite; exact eq_refl.
+
 (** Membership in the small opcode tables of [Model.handler]. *)
 Ltac vm_in := repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
 
