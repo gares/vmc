@@ -15,11 +15,9 @@
       refinement ([prog_acc], [prog_int32]), vm.ml's code fragments
       ([stop_at], [popstop_at], as in Main/Reentry.v), the OCaml payloads
       of atoms read as the L1 atoms the foreign words stand for
-      ([so_rel_key], [so_rel_fw], [so_ind], [so_sort]), and the reloc
-      table of every switch annotation is the one of its inductive type
-      in [ge] ([so_annot]: true of the compiler, Bytegen.v's
-      [mk_annot_switch (ge_rtbl env (ci_ind ci)) ...]; [Sim.switch_code]
-      does not record it).
+      ([so_rel_key], [so_rel_fw], [so_ind], [so_sort]). (The reloc table
+      of every switch annotation is the one of its inductive type in
+      [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_rtbl].)
     - [conv_ready Σ k v]: the L1 value [v] is a value of the fragment the
       L3 model reads (no fixpoint; every stuck match is stuck on an
       accumulator; the non-constant constructors of matched inductive
@@ -142,14 +140,6 @@ Definition rreads (R : rside) (h : heap) (w : Model.word) (v : value) : Prop :=
 Definition rgd (R : rside) (h : heap) : Prop :=
   repr_gd (rs_acc R) (rs_fw R) (pg_globals (rs_P R)) (rs_gdp R) h.
 
-(** The L2 zipper of a switch atom of the program. *)
-Definition switch_atom (acc : Values.value) (typ swp : Z) (annot : Values.value)
-    (saved : list Values.value) (envv : Values.value) : Values.value :=
-  Values.Vblock Values.atom_switch_tag
-    [acc; Values.Vblock Values.default_tag
-            [Values.Vcode (Values.Cpos typ); Values.Vcode (Values.Cpos swp); annot;
-             Values.Vblock Values.default_tag saved; envv]].
-
 Record side_ok (R : rside) : Prop := {
   so_acc : prog_acc (rs_acc R) (rs_prog R);
   so_int32 : prog_int32 (rs_prog R);
@@ -158,10 +148,7 @@ Record side_ok (R : rside) : Prop := {
   so_rel_key : forall key n, dec_rel D (rs_fw R key) = Some n -> rs_ak R key = n;
   so_rel_fw : forall p n, dec_rel D p = Some n -> exists key, p = rs_fw R key /\ rs_ak R key = n;
   so_ind : forall ind i, dec_ind D (rs_fw R (ge_ind_key ge ind)) = Some i -> i = ind;
-  so_sort : forall s s', dec_sort D (rs_fw R (ge_sort_key ge s)) = Some s' -> s' = s;
-  so_annot : forall acc ci ρ pt brs xacc typ swp annot saved envv an,
-    rs_arel R (Aswitch acc ci ρ pt brs) (switch_atom xacc typ swp annot saved envv) ->
-    annot = value_of_annot an -> Bytecodes.rtbl an = ge_rtbl ge (ci_ind ci) }.
+  so_sort : forall s s', dec_sort D (rs_fw R (ge_sort_key ge s)) = Some s' -> s' = s }.
 
 (** ** Readings of head normal forms *)
 

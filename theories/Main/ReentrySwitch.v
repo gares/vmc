@@ -202,7 +202,7 @@ Proof.
 move=> Har Hz Htc Hstop Hps Hrun Ha.
 have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hrec [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]]] :=
   arel_switch _ _ _ _ _ _ _ _ Har Hz.
-have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb Hbb]]]]]]]]]]] := Hsc.
+have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb [Hbb _]]]]]]]]]]]] := Hsc.
 move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] Hwcb] Hwnb] _].
 rw /last_non_constant_constructor_tag in Hnb.
 have Etc : tc = tailcall an by move: Htc; rw Ean tailrec_annot => -[<-].

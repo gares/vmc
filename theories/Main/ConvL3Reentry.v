@@ -62,7 +62,7 @@ Proof.
 move=> Har Hz Htc Hstop Hps Hrun Ha.
 have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hrec [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]]] :=
   arel_switch ge c gd lpos ak _ _ _ _ _ _ _ _ Har Hz.
-have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb Hbb]]]]]]]]]]] := Hsc.
+have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb [Hbb _]]]]]]]]]]]] := Hsc.
 move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] Hwcb] Hwnb] _].
 rw /last_non_constant_constructor_tag in Hnb.
 have Etc : tc = tailcall an by move: Htc; rw Ean tailrec_annot => -[<-].
@@ -247,6 +247,32 @@ have [sc [an [branch [szb [_ [_ [_ [Ean _]]]]]]]] := Hsc.
 by exists typ, p, an, saved, envv; rw Ean.
 Qed.
 
+(** The reloc table of the annotation of a stuck match is the one of its
+    inductive type in [ge] (recorded by [Sim.switch_code]). *)
+Lemma value_of_reloc_table_inj rt1 rt2 :
+  value_of_reloc_table rt1 = value_of_reloc_table rt2 -> rt1 = rt2.
+Proof.
+rw /value_of_reloc_table => -[]; elim: rt1 rt2 => [|[t1 a1] rt1 IH] [|[t2 a2] rt2] //= [Et Ea /IH ->].
+by rw (Nat2Z.inj _ _ Et) (Nat2Z.inj _ _ Ea).
+Qed.
+
+Lemma arel_switch_rtbl (R : rside) acc ci ρ pt brs xacc typ swp an saved envv :
+  rs_arel ge R (Aswitch acc ci ρ pt brs)
+    (Values.Vblock Values.atom_switch_tag
+       [xacc; Values.Vblock Values.default_tag
+                [Values.Vcode (Values.Cpos typ); Values.Vcode (Values.Cpos swp); value_of_annot an;
+                 Values.Vblock Values.default_tag saved; envv]]) ->
+  Bytecodes.rtbl an = ge_rtbl ge (ci_ind ci).
+Proof.
+move=> H.
+inversion H as [| | |? ? ? ? ? ? typ' p annot saved' envv' r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+  Hlb Hsz Hsc|]; subst.
+have [sc [an' [branch [szb [_ [_ [_ [Ean [_ [_ [_ [_ Hrt]]]]]]]]]]]] := Hsc.
+have E : value_of_reloc_table (Bytecodes.rtbl an) = value_of_reloc_table (Bytecodes.rtbl an').
+  by move: Ean => /(f_equal (fun v => match v with Values.Vblock _ (x :: _) => x | _ => v end)).
+by rw (value_of_reloc_table_inj _ _ E).
+Qed.
+
 (** The fields of a block, as [block_fields] reads them. *)
 Lemma block_fields_repr (R : rside) h t fs w ws :
   rrepr R h (Values.Vblock t fs) w -> block_fields h w ws -> Forall2 (rrepr R h) fs ws.
@@ -353,7 +379,7 @@ move=> Hok Har Hz Hrs Hra.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ Har; subst xz.
 have [_ [_ [Hann _]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [-> _] := annot_repr _ _ _ _ _ _ Hann Hra.
-by rw (so_annot _ _ _ Hok _ _ _ _ _ _ _ _ _ _ _ an Har erefl).
+by rw (arel_switch_rtbl _ _ _ _ _ _ _ _ _ _ _ _ Har).
 Qed.
 
 (** ** The branches of a stuck match *)
