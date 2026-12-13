@@ -360,11 +360,22 @@ Inductive read_annot (h : heap) : word → list (Z * Z) → bool → Prop :=
 Section Reentry.
 Context (D : odec) (Sd : side).
 
-(** [val_of_rel n]: [Closure_tag | accumulate | Val_int 2 | Aid (RelKey n)]. *)
+(** [val_of_rel n]: [Closure_tag | accumulate | Val_int 2 | Aid (RelKey n)].
+    The payload [p] (OCaml's [RelKey n]) is an immediate or a block of the
+    heap that is not a closure, as the foreign values of the L2 → L3
+    relation ([Refine/Repr.v], [fgn_ok]: [Is_accu] of GRABREC reads its
+    tag). *)
+Definition rel_payload_ok (h : heap) (p : word) : Prop :=
+  match p with
+  | WPtr bp => ∃ bl, h !! bp = Some bl ∧ bl.(blk_tag) ≠ Closure_tag
+  | WInfix _ _ => False
+  | _ => True
+  end.
+
 Definition rel_accu (h : heap) (n : nat) (w : word) : Prop :=
   ∃ b ba p, w = WPtr b ∧
     h !! b = Some (Block Closure_tag [WCode (sd_acc Sd); WInt 2; WPtr ba]) ∧
-    h !! ba = Some (Block 0 [p]) ∧ dec_rel D p = Some n.
+    h !! ba = Some (Block 0 [p]) ∧ dec_rel D p = Some n ∧ rel_payload_ok h p.
 
 (** [ws] are the fresh variables of levels [k], [k + 1], ... *)
 Fixpoint fresh_ok (h : heap) (k : nat) (ws : list word) : Prop :=

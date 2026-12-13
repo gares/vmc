@@ -147,6 +147,20 @@ by match type of H2 with Machine.fetch c ?a = _ => have -> : lpos lbl = a by lia
 Qed.
 
 
+(** The words of [add_grabrec] for an arity other than 1: RESTART at
+    [lbl + 2], GRAB [n - 1] at [lbl + 3]. *)
+Lemma add_grabrec_words r N lbl X q :
+  SimEmit.placed ge c gd lpos q (emit_code (add_grabrec r N lbl X)) -> N <> 1 ->
+  Machine.fetch c (lpos lbl + 2) = Some (op RESTART) /\
+  Machine.fetch c (lpos lbl + 3) = Some (op GRAB) /\
+  Machine.fetch c (lpos lbl + 4) = Some (Z.of_nat N - 1)%Z.
+Proof.
+move=> Hpl /Nat.eqb_neq Hn; move: Hpl; rw /add_grabrec Hn /=.
+move=> [_ [El [_ [_ [H3 [H4 [H5 _]]]]]]]. rw El.
+split; [|split]; [move: H3|move: H4|move: H5];
+  match goal with |- Machine.fetch c ?a = _ -> Machine.fetch c ?b = _ => have -> : b = a by lia end; done.
+Qed.
+
 (** The code of a function of arity 1 starts with none of the opcodes of
     [entry_free] ([Sim.fun_entry_decode]). *)
 Lemma fun_entry_free n b lbl FVT m :
@@ -172,15 +186,12 @@ Variable (ge : glob_env).
 Lemma vrel_clos_pos (R : rside) h v p info env w :
   rs_vrel ge R v (Values.Vclos (Values.Cpos p) info env) ->
   rrepr R h (Values.Vclos (Values.Cpos p) info env) w ->
+  (forall ρ defs i args, v <> Vfix ρ defs i args) ->
   exists ρ n b, v = Vclos ρ n b /\ 0 < n /\
     is_accumulate (rs_prog ge R) p = false /\ kind_of_closure (rs_prog ge R) p = VCfun /\
     closure_arity (rs_prog ge R) p (2 + length env) = Some (Z.of_nat n).
 Proof.
-rw /rs_vrel /rrepr => Hv Hr.
-have Hinfix : forall l fs i ws, env <> Values.Vinfix l fs i :: ws.
-{ move=> l fs i ws E; subst env; inversion Hr; subst.
-  match goal with H : Forall2 _ (_ :: _) _ |- _ => inversion H; subst end.
-  match goal with H : Repr.repr_val _ _ _ (Values.Vinfix _ _ _) _ |- _ => inversion H end. }
+rw /rs_vrel /rrepr => Hv Hr Hnofix.
 inversion Hv; subst.
 - (* vr_clos *)
   match goal with H : fun_code _ _ _ _ _ _ _ _, H' : is_true (wf_lam _ _) |- _ =>
@@ -218,8 +229,36 @@ inversion Hv; subst.
   rw operand_fetch Ha.
   change (#|_ :: ws|) with (S #|ws|).
   by do 2 split => //; congr Some; lia.
-- (* vr_fix_partial *) by exfalso; apply: Hinfix; reflexivity.
-- (* vr_fix_grab *) by exfalso; apply: Hinfix; reflexivity.
+- (* vr_fix_partial *) by exfalso; apply: Hnofix.
+- (* vr_fix_grab: GRAB in a fixpoint body, the closure of the RESTART at
+     [lbl + 2] *)
+  match goal with H : fix_code _ _ _ _ _ _ _ |- _ => rename H into Hfc end.
+  match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
+  match goal with H : vs <> [] |- _ => rename H into Hvs end.
+  match goal with
+  | Hd : nth_error _ _ = Some ?d, Hl : nth_error _ _ = Some ?l, Hdec : decompose_Llam _ = (?ids, _) |- _ =>
+      have [ids' [b' [l' [st [body [st' [mx [Hd' [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] :=
+        (proj2 (proj2 Hfc)) _ _ Hd;
+      rw Hdec in Hd'; case: Hd' => ? ?; subst ids' b';
+      rw Hl in Hl'; case: Hl' => ?; subst l'
+  end.
+  have Hlen := Forall2_length Hws.
+  have Hv0 : #|vs| <> 0 by move/length_zero_iff_nil.
+  eexists _, n, _; split; first reflexivity. split; first lia.
+  match goal with H : (n + #|vs|)%nat = #|?ids| |- _ => rename H into HN end.
+  have [HR [HG Ha]] := add_grabrec_words _ _ _ _ _ _ _ _ _ Hpl ltac:(lia).
+  have HA := is_op_fetch_false _ _ _ ACCUMULATE HR ltac:(discriminate).
+  have HG' := is_op_fetch_false _ _ _ GRAB HR ltac:(discriminate).
+  have HR' : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) l + 2) RESTART = true by apply/is_op_fetch.
+  have HGG : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) l + 3) GRAB = true by apply/is_op_fetch.
+  have HGR := is_op_fetch_false _ _ _ GRABREC HG ltac:(discriminate).
+  have HM := is_op_fetch_false _ _ _ MAKEACCU HG ltac:(discriminate).
+  have E1 : (prog_lpos ge (rs_lam R) l + 2 + 1 = prog_lpos ge (rs_lam R) l + 3)%Z by lia.
+  have E2 : (prog_lpos ge (rs_lam R) l + 2 + 2 = prog_lpos ge (rs_lam R) l + 4)%Z by lia.
+  rw /is_accumulate HA /kind_of_closure HG' HR' E1 HGR HM /closure_arity HR' E1 HGG E2.
+  rw operand_fetch Ha.
+  change (#|_ :: ws|) with (S #|ws|).
+  by do 2 split => //; congr Some; lia.
 Qed.
 
 End Code.

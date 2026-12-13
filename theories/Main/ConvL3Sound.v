@@ -60,13 +60,16 @@ Lemma eta_side (R : rside) h k d h' r v :
     conv_ready Σ (S k) w /\ is_fun3 d = is_clos v.
 Proof.
 move=> Hok Hg Hy Hd Ha.
+have Hnf : forall ρ defs i args, v <> Vfix ρ defs i args.
+{ case: Ha Hd => [f0 h1 r1 _|w0 a stk h1 r1 _] /=;
+    [move=> [_ [ρ0 [n0 [b0 ->]]]] | move=> [_ [la [args0 [lh [lstk [-> _]]]]]]]; by move=> ????. }
 have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R h f v /\ apply_fresh3 D (rs_side ge R) h f k 1 h' r /\
     is_fun3 d = is_clos v /\ exists w, apply_ok v [fresh_var k] w /\ conv_ready Σ (S k) w.
 { case: Ha Hd => [f h1 r1 Haf|w0 a stk h1 r1 Haf] /=.
   - move=> [Hr [ρ [n [b Ev]]]]; subst v; exists f; do 3 (split => //).
     move: Hr => [x [Hx Hv]].
     have [p [info [env Ex]]] := vrel_clos_shape ge R ρ n b x Hv; subst x.
-    have [ρ' [n' [b' [E' [Hn _]]]]] := vrel_clos_pos ge R h _ _ _ _ _ Hv Hx.
+    have [ρ' [n' [b' [E' [Hn _]]]]] := vrel_clos_pos ge R h _ _ _ _ _ Hv Hx ltac:(by move=> ????).
     case: E' => ? ? ?; subst ρ' n' b'.
     inversion Hy as [| |k' ρ' n' b' Hex Hall E1 E2|]; subst.
     have [w Hw] := Hex 1 ltac:(lia) ltac:(lia).
@@ -76,7 +79,7 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R h f v /\ apply_fresh3 D (rs_s
     inversion Hy as [| | |k' a' args' _ _ Hall E1 E2]; subst.
     by apply: Hall; apply: ok_apply_accu. }
 have [w [Hok1 Hy']] := Hw.
-have [Hr' Hg'] := reentry_apply ge D R h f v k 1 h' r w Hok Hf Hg Haf Hok1.
+have [Hr' Hg'] := reentry_apply ge D R h f v k 1 h' r w Hok Hf Hg Haf Hok1 Hnf.
 by exists w; split; first by split => //; apply: machine_apply_of_ok.
 Qed.
 
@@ -91,7 +94,7 @@ Proof.
 move=> Hok Hg Hy Hf Hm Hmn Haf.
 inversion Hy as [| |k' ρ' n' b' Hex Hall E1 E2|]; subst.
 have [w Hw] := Hex m Hm Hmn.
-have [Hr' Hg'] := reentry_apply ge D R h f _ k m h' r w Hok Hf Hg Haf Hw.
+have [Hr' Hg'] := reentry_apply ge D R h f _ k m h' r w Hok Hf Hg Haf Hw ltac:(by move=> ????).
 exists w; split; first by split => //; apply: machine_apply_of_ok.
 by do 2 (split => //); apply: Hall Hw.
 Qed.

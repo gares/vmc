@@ -192,11 +192,12 @@ Lemma fresh_repr (R : rside) h k ws :
   exists xs, Forall2 (rrepr R h) xs ws /\ Forall2 (rs_vrel ge R) (fresh k #|ws|) xs.
 Proof.
 move=> Hok; elim: ws k => [|w ws IH] k /=; first by exists [].
-move=> [[b [ba [p [-> [Hb [Hba Hp]]]]]] /IH [xs [Hxs Hvs]]].
+move=> [[b [ba [p [-> [Hb [Hba [Hp Hpok]]]]]]] /IH [xs [Hxs Hvs]]].
 have [key [Ep Ek]] := so_rel_fw _ _ _ Hok _ _ Hp; subst p.
 exists (Values.accu_of (Values.atom_id key) [] :: xs); split; constructor => //.
 - apply: Repr.RClos Hb _ _ => //; constructor => //.
-  by apply: Repr.RBlock Hba _; constructor => //; constructor.
+  apply: Repr.RBlock Hba _; constructor => //; apply: Repr.RForeign.
+  by move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
 - by apply: Sim.vr_accu => //; apply: Sim.ar_rel.
 Qed.
 
@@ -205,18 +206,20 @@ Qed.
 Lemma reentry_apply (R : rside) h f vf k m h1 r w :
   side_ok ge D R -> rreads ge R h f vf -> rgd ge R h ->
   apply_fresh3 D (rs_side ge R) h f k m h1 r -> apply_ok vf (fresh k m) w ->
+  (forall ρ defs i args, vf <> Vfix ρ defs i args) ->
   rreads ge R h1 r w /\ rgd ge R h1.
 Proof.
-move=> Hok [x [Hx Hvx]] Hgd Haf Happ.
+move=> Hok [x [Hx Hvx]] Hgd Haf Happ Hnf.
 destruct Haf as [h0 ws c sz h1 r Hsub Hfr Hlen Hm Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
 have [cp Ecp] := vrel_code_val _ _ _ _ _ _ _ Hvx (apply_ok_fun _ _ _ Happ).
 have [xs [Hxs Hvs]] := fresh_repr _ _ _ _ Hok Hfr.
 have Exs := Forall2_length Hxs.
-case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx; last by inversion Hx0.
+case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx;
+  last by inversion Hvx; subst; exfalso; apply: Hnf.
 move=> [Ecp]; subst cp0.
-inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | |]; subst.
+inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | | | |]; subst.
 move: Hcl; rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[Ec _]; subst c0.
 have Hload : Repr.repr_state (rs_acc R) (rs_fw R)
     (apply_st (rs_side ge R) c (Model.WPtr b) ws h0) (apply_state (rs_stop R) (Values.Vclos cp info env) xs []).
@@ -251,7 +254,7 @@ Qed.
 Lemma block_fields_repr (R : rside) h t fs w ws :
   rrepr R h (Values.Vblock t fs) w -> block_fields h w ws -> Forall2 (rrepr R h) fs ws.
 Proof.
-move=> Hr Hbf; inversion Hr as [| |? ? b ws0 Hb Hfs| | | |]; subst.
+move=> Hr Hbf; inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | |]; subst.
 - by inversion Hbf; subst; constructor.
 - inversion Hbf as [|b' t' fs' Hb']; subst.
   by move: Hb'; rw Hb => -[_ <-].
@@ -268,15 +271,15 @@ Lemma read_switch_repr (R : rside) h zw sw3 typ swp annot saved envv :
 Proof.
 move=> Hr Hrs.
 inversion Hrs as [bz wt wc tc c an sv env stk Hbz [bt [Ewt Hbt]] [bc [Ewc Hbc]] Hsv]; subst => /=.
-inversion Hr as [| |t fs b ws Hb Hfs| | | |]; subst.
+inversion Hr as [| |t fs b ws Hb Hfs| | | | | |]; subst.
 move: Hb; rw Hbz => -[Ews]; subst ws.
 inversion_clear Hfs as [|? ? ? ? Ht Hfs1].
 inversion_clear Hfs1 as [|? ? ? ? Hc Hfs2].
 inversion_clear Hfs2 as [|? ? ? ? Ha Hfs3].
 inversion_clear Hfs3 as [|? ? ? ? Hs Hfs4].
 inversion_clear Hfs4 as [|? ? ? ? He _].
-inversion Ht as [| | | | |? b1 c1 Hb1 Hc1|]; subst.
-inversion Hc as [| | | | |? b2 c2 Hb2 Hc2|]; subst.
+inversion Ht as [| | | | |? b1 c1 Hb1 Hc1| | |]; subst.
+inversion Hc as [| | | | |? b2 c2 Hb2 Hc2| | |]; subst.
 move: Hb1; rw Hbt => -[->]; move: Hb2; rw Hbc => -[->].
 do 4 (split => //).
 exact: block_fields_repr Hs Hsv.
@@ -294,7 +297,7 @@ elim: t ws rt => [|[tag ar] t IH] ws rt /= Hf Hp.
 - by inversion Hf; subst; inversion Hp.
 - inversion Hf as [|? ? w ws' Hw Hf']; subst.
   inversion Hp as [|bp t' a ws'' ps Hbp Hp']; subst.
-  inversion Hw as [| |? ? b ws1 Hb Hfs| | | |]; subst.
+  inversion Hw as [| |? ? b ws1 Hb Hfs| | | | | |]; subst.
   move: Hb; rw Hbp => -[Ews]; subst ws1.
   inversion_clear Hfs as [|? ? ? ? H1 Hfs1].
   inversion_clear Hfs1 as [|? ? ? ? H2 _].
@@ -309,7 +312,7 @@ Lemma annot_repr (R : rside) h an wa rt tc :
 Proof.
 move=> Hr Hra.
 inversion Hra as [ba wr tcw mss ws rt' tc' Hba Hwr Hws Etcw]; subst.
-inversion Hr as [| |? ? b ws0 Hb Hfs| | | |]; subst.
+inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | |]; subst.
 move: Hb; rw Hba => -[Ews]; subst ws0.
 inversion_clear Hfs as [|? ? ? ? Hrt Hfs1].
 inversion_clear Hfs1 as [|? ? ? ? Htc _].
