@@ -767,6 +767,9 @@ Qed.
 Lemma den_clos_term K ρ n b t : den K (Vclos ρ n b) t -> clos_term Σ t.
 Proof. by rw /den /reindex /= => H; do 3 eexists; exact: H. Qed.
 
+Lemma den_is_clos K v t : den K v t -> is_clos v -> clos_term Σ t.
+Proof. by case: v => // ρ n b /den_clos_term. Qed.
+
 (** [conv_fun]: from the comparison of the two closures applied to
     [min n1 n2] fresh variables, by eta steps. *)
 Lemma fun_sound k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
@@ -1052,4 +1055,129 @@ Proof.
     exact: conv_sym (red_conv _ _ _ HΞA HsB2 Hr2).
   case: HcA => HcA; case: HcB => HcB.
   by constructor; apply: convSpecη_Prod.
+Qed.
+
+(** ** Eta on the fly *)
+
+Lemma eta_whd_sound k v1 v2 w1 w2 :
+  xorb (is_clos v1) (is_clos v2) ->
+  apply v1 [fresh_var k] w1 -> apply v2 [fresh_var k] w2 ->
+  P_val (S k) w1 w2 -> P_val k v1 v2.
+Proof.
+  move=> Hx Ha1 Ha2 [_ Hs]; split.
+    by move=> ρ1 n1 b1 ρ2 n2 b2 E1 E2; subst.
+  move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2 Ho1 Ho2 Ho1' Ho2' Hd1 Hd2 HR12.
+  have Ej : j = 0.
+  { move: Hx; case C1: (is_clos v1) => /= Hx.
+    - by case/peel_nonclos: Hp2.
+    - by case/peel_nonclos: Hp1 => //; rw C1. }
+  subst j.
+  have E1 : v1' = v1 by case: Hp1 => [[_ ->]|[? [? [? [_ [H _]]]]]] //; lia.
+  have E2 : v2' = v2 by case: Hp2 => [[_ ->]|[? [? [? [_ [H _]]]]]] //; lia.
+  subst v1' v2'; rw Nat.add_0_r in HΞ Hd1 Hd2.
+  apply: (eta_step Ξ k v1 v2 w1 w2 t1 t2 HΞ Hd1 Hd2 Ho1 Ho2 HR12 _ Ha1 Ha2).
+  - move: Hx; case C1: (is_clos v1) => /= Hx.
+    + by left; exact: den_is_clos Hd1 C1.
+    + by right; apply: (den_is_clos _ v2) Hd2 _; move: Hx; case: (is_clos v2).
+  - move=> Ξ' c1 c2 HΞ' Hc1 Hc2 Hoc1 Hoc2 HR'.
+    apply: (Hs 0 Ξ' w1 w2) => //; rw ?Nat.add_0_r //; by left.
+Qed.
+
+(** ** Accumulators *)
+
+Definition atom_den (k : nat) (a : atom) (h : term) : Prop :=
+  denote_atom Σ (ren_atom (fun l => k - S l) a) h.
+
+(** The frames denoted by a stack of zippers. *)
+Inductive stack_den (k : nat) : list zipper -> list frame -> Prop :=
+| sd_nil : stack_den k [] []
+| sd_app args ts stk st :
+    Forall2 (den k) args ts -> stack_den k stk st ->
+    stack_den k (Zapp args :: stk) (map F_app ts ++ st)
+| sd_switch ci ρ σ p pt tbrs mib oib cs bs stk st :
+    Forall2 (den k) ρ σ ->
+    lookup_inductive Σ (ci_ind ci) = Some (mib, oib) ->
+    ci_npar ci = ind_npars mib ->
+    lambda_of_pred p (lot (preturn p)) = Some pt ->
+    lambda_of_branches (ind_ctors oib) tbrs (map (fun br => lot (bbody br)) tbrs) = Some (cs, bs) ->
+    stack_den k stk st ->
+    stack_den k (Zswitch ci ρ pt (mk_lam_branches cs bs) :: stk)
+      (F_case ci (map_predicate_k id (subst σ) 0 p) (map_branches_k (subst σ) id 0 tbrs) :: st).
+
+Fixpoint stack_ok (k : nat) (stk : list zipper) : bool :=
+  match stk with
+  | [] => true
+  | Zapp args :: stk => forallb (ok k) args && stack_ok k stk
+  | Zswitch _ ρ pt brs :: stk =>
+    forallb (ok k) ρ && closedL #|ρ| pt && closed_brs #|ρ| brs && stack_ok k stk
+  end.
+
+Definition whd_stmt k a args : Prop :=
+  forall stk h stk' t st, whd_accu a args stk = (h, stk') ->
+  den k (Vaccu a args) t -> ok k (Vaccu a args) -> stack_den k stk st -> stack_ok k stk ->
+  exists th st', atom_den k h th /\ stack_den k stk' st' /\ stack_ok k stk' /\ zip t st = zip th st'.
+
+Definition push_args (args : list value) (stk : list zipper) : list zipper :=
+  match args with [] => stk | _ :: _ => Zapp args :: stk end.
+
+Lemma whd_accu_eq a args stk :
+  whd_accu a args stk =
+  match a with
+  | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: push_args args stk)
+  | _ => (a, push_args args stk)
+  end.
+Proof. by case: a => //= [[]]. Qed.
+
+Lemma whd_pre k a args t stk st :
+  den k (Vaccu a args) t -> ok k (Vaccu a args) -> stack_den k stk st -> stack_ok k stk ->
+  exists h0 ts, atom_den k a h0 /\ t = mkApps h0 ts /\
+    stack_den k (push_args args stk) (map F_app ts ++ st) /\ stack_ok k (push_args args stk).
+Proof.
+  rw /den /reindex /= => Hd /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]] Hst Hsok.
+  inversion Hd as [| | | |a0 ? h0 ts Ha Hts]; subst.
+  have Hts' : Forall2 (den k) args ts by apply Forall2_den_reindex.
+  exists h0, ts; split => //; split => //.
+  case: args Hts' {Hd Hts} Hcargs Hlargs => [|x xs] Hts' Hcargs Hlargs.
+  - by inversion Hts'.
+  - split; first by constructor.
+    change (forallb (ok k) (x :: xs) && stack_ok k stk).
+    by rw Hsok andbT ok_split Hcargs.
+Qed.
+
+Lemma whd_accu_den k : forall a args, whd_stmt k a args.
+Proof.
+  have simple a args : (forall a' args' ci ρ pt brs, a <> Aswitch (Vaccu a' args') ci ρ pt brs) ->
+      whd_stmt k a args.
+  { move=> Hna stk h stk' t st Ew Hd Hok Hst Hsok.
+    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
+    move: Ew; rw whd_accu_eq.
+    have -> : match a with
+              | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: push_args args stk)
+              | _ => (a, push_args args stk) end = (a, push_args args stk).
+      by case: a Hna {Ha Hd Hok} => // [[]] //= a' args' ci ρ pt brs /(_ a' args' ci ρ pt brs).
+    move=> [<- <-]; exists h0, (map F_app ts ++ st); do 3 split => //.
+    by rw zip_app zip_apps. }
+  apply: (proj2 (value_atom_ind
+    (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _)) => //.
+  - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
+  - by move=> n args; apply: simple.
+  - move=> acc ci ρ pt brs IHacc _ args.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'] eqn:Eacc; try by apply: simple.
+    move=> stk h stk' t st Ew Hd Hok Hst Hsok.
+    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
+    move: Ew; rw whd_accu_eq => Ew.
+    move: Ha; rw /atom_den /= => Ha.
+    inversion Ha as [|? tacc ? ? σ p ? tbrs mib oib cs bs Hacc Hρ Hi Hn Hp Hb | |]; subst.
+    move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcpt] Hcbrs] _]
+                             /andP [/andP [Hlacc Hlρ] _]].
+    have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
+    have := IHacc a' args' erefl _ h stk' tacc
+      (F_case ci (map_predicate_k id (subst σ) 0 p) (map_branches_k (subst σ) id 0 tbrs) :: map F_app ts ++ st)
+      Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+    rw -zip_apps -zip_app; apply.
+    + by apply: (sd_switch _ _ _ _ _ _ _ mib oib).
+    + by rw /= Hsok1 ok_split Hcρ Hlρ Hcpt Hcbrs.
+  - by move=> s args; apply: simple.
+  - by move=> ind args; apply: simple.
 Qed.
