@@ -8,6 +8,56 @@ From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model ModelSlice ModelExt.
 Local Open Scope Z_scope.
 
+(** ** The stack after PUSHACCMANY ([pushaccmany_stk], Model.v) *)
+Section pushaccmany.
+  Implicit Types (ws stk : list word) (a : word).
+
+  Lemma length_pushaccmany_fill f k ws : length (pushaccmany_fill f k ws) = (k + length ws)%nat.
+  Proof. elim: k => [|k IH] //=. by rw IH. Qed.
+
+  Lemma drop_pushaccmany_fill f k ws : drop k (pushaccmany_fill f k ws) = ws.
+  Proof. by elim: k => [|k IH] //=. Qed.
+
+  (** The slots written by the loop: [sp[p] = sp[p + first + 1]]. *)
+  Lemma pushaccmany_fill_lookup f k ws p :
+    (f < length ws)%nat → (p < k)%nat →
+    pushaccmany_fill f k ws !! p = pushaccmany_fill f k ws !! (p + f + 1)%nat.
+  Proof.
+    move=> Hf. elim: k p => [|k IH] p Hp /=; first lia.
+    case: p Hp => [|p] Hp /=.
+    - have Hl : (f < length (pushaccmany_fill f k ws))%nat by rw length_pushaccmany_fill; lia.
+      by rw Nat.add_1_r /= (list_lookup_lookup_total_lt _ _ Hl).
+    - apply: IH; lia.
+  Qed.
+
+  Lemma length_pushaccmany_stk first size a stk :
+    1 ≤ size → length (pushaccmany_stk first size a stk) = (Z.to_nat size + length stk)%nat.
+  Proof. move=> ?. rw /pushaccmany_stk length_pushaccmany_fill /=. lia. Qed.
+
+  Lemma drop_pushaccmany_stk first size a stk :
+    drop (Z.to_nat size - 1) (pushaccmany_stk first size a stk) = a :: stk.
+  Proof. exact: drop_pushaccmany_fill. Qed.
+
+  Lemma pushaccmany_stk_lookup_ge first size a stk i :
+    1 ≤ size → (Z.to_nat size ≤ i)%nat →
+    pushaccmany_stk first size a stk !! i = stk !! (i - Z.to_nat size)%nat.
+  Proof.
+    move=> ? ?. have -> : i = (Z.to_nat size - 1 + S (i - Z.to_nat size))%nat by lia.
+    rw -lookup_drop drop_pushaccmany_stk /=. f_equal. lia.
+  Qed.
+
+  Lemma pushaccmany_stk_lookup_last first size a stk :
+    1 ≤ size → pushaccmany_stk first size a stk !! (Z.to_nat size - 1)%nat = Some a.
+  Proof.
+    move=> ?. rw -(Nat.add_0_r (Z.to_nat size - 1)) -lookup_drop drop_pushaccmany_stk. done.
+  Qed.
+
+  Lemma pushaccmany_stk_lookup_lt first size a stk p :
+    0 ≤ first → (Z.to_nat first ≤ length stk)%nat → (p < Z.to_nat size - 1)%nat →
+    pushaccmany_stk first size a stk !! p = pushaccmany_stk first size a stk !! (p + Z.to_nat first + 1)%nat.
+  Proof. move=> ? ? ?. apply: pushaccmany_fill_lookup => //=. lia. Qed.
+End pushaccmany.
+
 Section handlers.
   Context (prog : list Z).
 
@@ -43,18 +93,13 @@ Section handlers.
     by apply: hx_restart.
   Qed.
 
-  (** The stack after [PUSHACCMANY first size]. *)
-  Definition pushaccmany_stk (first size : Z) (a : word) (stk : list word) : list word :=
-    take (Z.to_nat size - 1) (drop (Z.to_nat (first + 1 - size)) stk) ++ a :: stk.
-  Global Arguments pushaccmany_stk : simpl never.
-
   Lemma hx_pushaccmany_lookup pc stk a e x h first size w :
     0 ≤ pc → prog !! Z.to_nat pc = Some first → prog !! Z.to_nat (pc + 1) = Some size →
-    1 ≤ size ≤ first + 1 → (Z.to_nat first ≤ length stk)%nat →
+    0 ≤ first → 1 ≤ size → (Z.to_nat first ≤ length stk)%nat →
     pushaccmany_stk first size a stk !! Z.to_nat first = Some w →
     handler_x prog PUSHACCMANY (St pc stk a e x h)
-      (St (pc + 2) (take (Z.to_nat size - 1) (drop (Z.to_nat (first + 1 - size)) stk) ++ a :: stk) w e x h).
-  Proof. move=> ? ? ? ? ? ?. apply: hx_pushaccmany => //; apply operand_lookup => //; lia. Qed.
+      (St (pc + 2) (pushaccmany_stk first size a stk) w e x h).
+  Proof. move=> ? ? ? ? ? ? ?. apply: hx_pushaccmany => //; apply operand_lookup => //; lia. Qed.
 End handlers.
 
 (** ** Preconditions of the C specifications (c/src/vm_ext.h) *)
@@ -88,7 +133,7 @@ Section pre_lemmas.
   Lemma pre_PUSHACCMANY pc stk a e x h σ' :
     handler_x prog PUSHACCMANY (St pc stk a e x h) σ' → c_ok prog PUSHACCMANY (St pc stk a e x h) →
     ∃ first size, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some first ∧ prog !! Z.to_nat (pc + 1) = Some size ∧
-      1 ≤ size ≤ first + 1 ∧ (Z.to_nat first ≤ length stk)%nat ∧ first + size ≤ 2 ^ 31.
+      0 ≤ first ∧ 1 ≤ size ∧ (Z.to_nat first ≤ length stk)%nat ∧ first + size ≤ 2 ^ 31.
   Proof.
     move=> Hh Hc. inversion Hh; subst; clear Hh;
       repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.

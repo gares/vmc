@@ -188,9 +188,8 @@ Example accu_app5' :
   = halted 21 (acc0 :: args5) (accu_of (atom_id 0) args5).
 Proof. by vm_compute. Qed.
 
-(** ** 5. PUSHACCMANY (rocq_interp.c:421-431) is [size] times [PUSH; ACC
-    first], also when [first = size - 1] (the last read is the slot holding
-    the old [accu]) and [first >= size]. *)
+(** ** 5. PUSHACCMANY (rocq_interp.c:421-431, with the upstream fix) is
+    [size] times [PUSH; ACC first], for any [first] and [size >= 1]. *)
 
 (** The stack and accumulator of a halted run. *)
 Definition result (o : option outcome) : option (stack * value) :=
@@ -214,9 +213,28 @@ Example pushaccmany_first_ge_size :
   /\ result o1 = Some (map SVal ([Vint 13; Vint 0] ++ xs), Vint 12).
 Proof. by vm_compute. Qed.
 
-(** [first <= size - 2]: the loop reads a reserved, unwritten slot. *)
+(** [first <= size - 2]: with the upstream fix (rocq-prover/rocq PR #22931)
+    the loop copies downwards and reads only slots it has written (Rocq
+    9.3.0 read reserved, unwritten slots here). *)
+Example pushaccmany_first_lt_size_1 :
+  let o1 := run 100 [op PUSHACCMANY; 0; 3; op STOP] [] (init (Vint 0) xs) in
+  let o2 := run 100 (concat (repeat [op PUSH; op ACC; 0] 3) ++ [op STOP]) []
+              (init (Vint 0) xs) in
+  result o1 = result o2
+  /\ result o1 = Some (map SVal ([Vint 0; Vint 0; Vint 0] ++ xs), Vint 0).
+Proof. by vm_compute. Qed.
+
+Example pushaccmany_first_lt_size_2 :
+  let o1 := run 100 [op PUSHACCMANY; 1; 4; op STOP] [] (init (Vint 0) xs) in
+  let o2 := run 100 (concat (repeat [op PUSH; op ACC; 1] 4) ++ [op STOP]) []
+              (init (Vint 0) xs) in
+  result o1 = result o2
+  /\ result o1 = Some (map SVal ([Vint 10; Vint 0; Vint 10; Vint 0] ++ xs), Vint 0).
+Proof. by vm_compute. Qed.
+
+(** [size = 0] writes [sp[-1]]. *)
 Example pushaccmany_undefined :
-  step [op PUSHACCMANY; 0; 2; op STOP] [] (init (Vint 0) xs) = None.
+  step [op PUSHACCMANY; 0; 0; op STOP] [] (init (Vint 0) xs) = None.
 Proof. by vm_compute. Qed.
 
 (** ** 6. Environment access: ENVACC0..3, ENVACC, PUSHENVACC0..3,

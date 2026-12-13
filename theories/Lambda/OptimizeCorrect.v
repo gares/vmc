@@ -197,7 +197,7 @@ Lemma lambda_ind_otr (P : lambda -> Prop) :
      Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
   (forall s, P (Lsort s)) ->
   (forall ind, P (Lind ind)) ->
-  (forall d c, P d -> P c -> P (Lprod d c)) ->
+  (forall d c, P d -> P c -> (forall ns b, c = Llam ns b -> P b) -> P (Lprod d c)) ->
   (forall na d b, P d -> P b -> P (Llet na d b)) ->
   (forall c, P (Lval c)) ->
   forall t, P t.
@@ -218,7 +218,7 @@ elim/lambda_ind_all.
   + by apply: (Forall_impl IHb (fun _ => proj1)).
 - by move=> s; split => // ? ? E.
 - by move=> ind; split => // ? ? E.
-- by move=> d c [IHd _] [IHc _]; split => [|? ? E] //; apply: Hprod.
+- by move=> d c [IHd _] [IHc IHc']; split => [|? ? E] //; apply: Hprod.
 - by move=> na d b [IHd _] [IHb _]; split => [|? ? E] //; apply: Hlet.
 - by move=> c; split => // ? ? E.
 Qed.
@@ -372,18 +372,42 @@ apply: o_block Hi _ _ _ _; rw ?length_map //.
 exact: Forall2_map2 Hargs Hg.
 Qed.
 
-Lemma otr_Lprod_inst σ t d c d' c' :
+(** The codomain of a product, given by its body under [ns] binders. *)
+Lemma otr_prod_body_mkLlam B ns x :
+  0 < #|ns| -> otr Σ (mkApps (lift0 (#|ns| - 1) B) (rels (#|ns| - 1))) x ->
+  exists ns' b', mkLlam ns x = Llam ns' b' /\ 0 < #|ns'| /\
+    otr Σ (mkApps (lift0 (#|ns'| - 1) B) (rels (#|ns'| - 1))) b'.
+Proof.
+case: ns => [|na ns] /= Hn Hx; first lia.
+case: (Llam_dec x) => [[ns2 [b2 E]]|Hnl].
+- subst x; exists ((na :: ns) ++ ns2), b2; split => //.
+  have [Hn2 H2] := otr_Llam_inv _ _ _ _ Hx.
+  split; first by rw length_app /=; lia.
+  have := mkApps_lift_rels B (#|ns| - 0) (#|ns| - 0 + #|ns2|) ltac:(lia).
+  rw (_ : #|ns| - 0 + #|ns2| - (#|ns| - 0) = #|ns2|); first lia.
+  move=> E; move: H2; rw E => H2.
+  have E2 : #|(na :: ns) ++ ns2| - 1 = #|ns| - 0 + #|ns2| by rw length_app /=; lia.
+  by rw E2.
+- exists (na :: ns), x; split; [|split => //].
+  by case: x Hnl Hx => //= ns' b' /(_ ns' b').
+Qed.
+
+Lemma otr_Lprod_inst σ t d c d' c' (g : nat -> lambda -> lambda) :
   otr Σ t (Lprod d c) -> (forall T, otr Σ T d -> otr Σ (inst σ T) d') ->
-  (forall T, otr Σ T c -> otr Σ (inst σ T) c') ->
-  (forall ns b, c = Llam ns b -> ns <> [] -> exists ns' b', c' = Llam ns' b') ->
+  (forall ns b, c = Llam ns b ->
+     c' = mkLlam ns (g #|ns| b) /\
+     forall T, otr Σ T b -> otr Σ (inst (⇑^#|ns| σ) T) (g #|ns| b)) ->
   otr Σ (inst σ t) (Lprod d' c').
 Proof.
-move/otr_Lprod_inv => [na [A [B [ns [b [Hr [HA [Ec HL]]]]]]]] Hd Hc Hl.
-have [ns' [b' Ec']] : exists ns' b', c' = Llam ns' b'.
-  apply: Hl Ec _ => En; have [Hn _] := otr_Llam_inv _ _ _ _ HL.
-  by rw En /= in Hn; lia.
-apply: o_red (sred_inst _ σ _ _ Hr) _; rw Ec' /=; apply: o_prod; first exact: Hd.
-by rw -Ec'; subst c; apply: (Hc _ HL).
+move/otr_Lprod_inv_body => [na [A [B [ns [b [Hr [HA [Ec [Hn HB]]]]]]]]] Hd Hc.
+have [Ec' Hg] := Hc _ _ Ec.
+have HB' : otr Σ (mkApps (lift0 (#|ns| - 1) (inst (⇑ σ) B)) (rels (#|ns| - 1))) (g #|ns| b).
+  rw -inst_Upn1 mkApps_lift_inst inst_Upn_Upn.
+  by rw (_ : #|ns| - 1 + 1 = #|ns|); [lia | apply: Hg].
+have [ns' [b' [E' [Hn' HB'']]]] := otr_prod_body_mkLlam _ _ _ Hn HB'.
+apply: o_red (sred_inst _ σ _ _ Hr) _; rw Ec' E' /=.
+apply: o_prod => //; first exact: Hd.
+by rw inst_up inst_Upn1.
 Qed.
 
 Lemma otr_Llet_dec σ t na d b : otr Σ t (Llet na d b) ->
@@ -516,10 +540,11 @@ elim/lambda_ind_otr: l.
   + by apply: (Forall_impl IHbs) => a Ha T HT; apply: Ha HT; apply: csg_up.
 - by move=> so s σ t _; apply: otr_Lsort_inst.
 - by move=> ind s σ t _; apply: otr_Lind_inst.
-- move=> d c IHd IHc s σ t Hs H; apply: otr_Lprod_inst H _ _ _.
+- move=> d c IHd IHc IHb s σ t Hs H.
+  apply: (otr_Lprod_inst _ _ _ _ _ _ (fun n => csubst (sliftn n s)) H).
   + by move=> T HT; apply: IHd.
-  + by move=> T HT; apply: IHc.
-  + by move=> ns b -> Hn /=; apply: mkLlam_Llam.
+  + move=> ns b Ec; split; first by rw Ec.
+    by move=> T HT; apply: (IHb _ _ Ec) HT; apply: csg_up.
 - move=> na d b IHd IHb s σ t Hs H.
   have [a [u [Ha [Hu [_ Hlet]]]]] := otr_Llet_dec σ _ _ _ _ H.
   apply: (Hlet []); first by apply: IHd.
@@ -671,10 +696,10 @@ move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na
   + by apply/Forall_forall => q _ T HT; apply: IH1 HT; apply: compat_sliftn.
 - exact: otr_Lsort_inst H.
 - exact: otr_Lind_inst H.
-- apply: otr_Lprod_inst H _ _ _.
+- apply: (otr_Lprod_inst _ _ _ _ _ _ (fun n => simplify (Nat.pred F) (sliftn n s)) H).
   + by move=> T HT; apply: IH1 Hs HT.
-  + by move=> T HT; apply: IH1 Hs HT.
-  + by move=> ns b -> Hn; rw simplify_Llam; apply: mkLlam_Llam.
+  + move=> ns b ->; split; first by rw simplify_Llam.
+    by move=> T HT; apply: IHp1 HT; apply: compat_sliftn.
 - have [a [u [Ha [Hu [Hr Hlet]]]]] := otr_Llet_dec σ _ _ _ _ H.
   case: (can_subst _).
   + have Hd := IH1 _ _ _ _ Hs Ha.
@@ -782,10 +807,11 @@ elim/lambda_ind_otr: l.
   + by apply: (Forall_impl IHbs) => a Ha T HT; apply: Ha HT; apply: compat_sliftn.
 - by move=> so s σ t _; apply: otr_Lsort_inst.
 - by move=> ind s σ t _; apply: otr_Lind_inst.
-- move=> d c IHd IHc s σ t Hs H; apply: otr_Lprod_inst H _ _ _.
+- move=> d c IHd IHc IHb s σ t Hs H.
+  apply: (otr_Lprod_inst _ _ _ _ _ _ (fun n => remove_let (sliftn n s)) H).
   + by move=> T HT; apply: IHd.
-  + by move=> T HT; apply: IHc.
-  + by move=> ns b -> Hn /=; apply: mkLlam_Llam.
+  + move=> ns b Ec; split; first by rw Ec.
+    by move=> T HT; apply: (IHb _ _ Ec) HT; apply: compat_sliftn.
 - move=> na d b IHd IHb s σ t Hs H.
   have [a [u [Ha [Hu [Hr Hlet]]]]] := otr_Llet_dec σ _ _ _ _ H.
   rw /=; case: (_ && _).
@@ -851,9 +877,9 @@ elim/lambda_ind_otr: l.
   + by apply: (Forall_impl IHbs) => a Ha T HT; rw inst_Upn_ids; apply: Ha.
 - by [].
 - by [].
-- move=> d c IHd IHc t /otr_Lprod_inv [na [A [B [ns [b [Hr [HA [Ec HL]]]]]]]].
-  subst c; apply: o_red Hr _ => /=; apply: o_prod; first exact: IHd.
-  exact: (IHc _ HL).
+- move=> d c IHd IHc IHb t /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn HB]]]]]]]]].
+  subst c; apply: o_red Hr _ => /=; apply: o_prod => //; first exact: IHd.
+  exact: (IHb _ _ erefl _ HB).
 - move=> na d b IHd IHb t /otr_Llet_inv [h [pre [a [post [Hr [Ha Hb]]]]]] /=.
   by apply: o_red Hr _; apply: o_let; [apply: IHd | apply: IHb].
 - by [].

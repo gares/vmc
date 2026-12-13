@@ -4,11 +4,13 @@
     plugin compares with OCaml's on every term of the corpus.
 
     The last group are the terms for which [remove_let] produces an [Llet]
-    whose definition is a variable (excluded by the proofs' [wf_lam]): their
-    code contains a [PUSHACCMANY n nb] with [n <= nb - 2], which reads stack
-    slots it has not written yet; the plugin reports them as HAZARD.
-    tools/difftest/upstream/pushaccmany.v shows that Rocq 9.3.0 computes
-    wrong results on them. *)
+    whose definition is a variable: their code contains a
+    [PUSHACCMANY n nb] with [n <= nb - 2], which Rocq 9.3.0's interpreter
+    executes by reading stack slots it has not written yet; the plugin
+    reports them as HAZARD. tools/difftest/upstream/pushaccmany.v shows that
+    Rocq 9.3.0 computes wrong results on them. The verified C copy has the
+    upstream fix (rocq-prover/rocq PR #22931, c/DISCREPANCIES.md row 137),
+    so the proofs cover these terms. *)
 
 Declare ML Module "vmc.difftest-plugin".
 

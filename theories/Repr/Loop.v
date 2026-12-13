@@ -307,9 +307,7 @@ Section loop.
   Lemma safe_cap_PUSHACCMANY pc stk a e x h :
     vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number PUSHACCMANY)) →
-    (length (take (Z.to_nat (prog !!! Z.to_nat (pc + 1 + 1)) - 1)
-               (drop (Z.to_nat (prog !!! Z.to_nat (pc + 1) + 1 - prog !!! Z.to_nat (pc + 1 + 1))) stk)
-             ++ a :: stk) + 3 ≤ cap)%nat.
+    (length (pushaccmany_stk (prog !!! Z.to_nat (pc + 1)) (prog !!! Z.to_nat (pc + 1 + 1)) a stk) + 3 ≤ cap)%nat.
   Proof.
     move=> Hs Hr Hpc Hop.
     case: (safe_step_x _ _ _ _ _ _ PUSHACCMANY ltac:(by right; right) Hs Hr Hpc Hop) => σ' [Hh Hc].
