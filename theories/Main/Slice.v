@@ -1,7 +1,9 @@
 (** * The M1 slice theorem: from an L3 run (the C interpreter) to PCUIC
 
     A well-typed, primitive-free term [t] (under a substitution [σ], as in
-    [eval_sound]) is translated to the lambda IR ([lambda_of_term], L1),
+    [eval_sound]) is translated to the lambda IR and optimised as the VM
+    does ([vm_lambda_of_term]: [lambda_of_term], then the pre-built values
+    and [Genlambda.optimize], Lambda/Optimize.v; L1),
     compiled ([compile_program], L2 bytecode) and loaded in an L3 state
     [σ0] representing the initial L2 state. If the interpreter returns a
     word [r], i.e. an L3 run [rtc (vstep prog) σ0 σ1] reaches a state that
@@ -22,7 +24,8 @@
       an L2 run to a halted state whose accumulator is represented by [r].
     - L2 determinism ([star_halt_det], Compile/SimProgram.v): the two L2
       runs end in the same halted state, so [r] represents [w].
-    - L1 → L0 ([eval_sound], Lambda/Denote.v).
+    - L1 → L0 ([eval_sound_otr], Lambda/Denote.v, with [vm_lambda_otr],
+      Lambda/OptimizeCorrect.v: the optimised code is code for [t]).
 
     ** The L3 step relation is a parameter
 
@@ -45,16 +48,19 @@
       [Hsubst : Forall2 (denote Σ) ρ σ]:
       as in [eval_sound]; the VM relies on well-typedness (a match
       dispatches on the tag alone). Part of the main theorem's statement.
-    - [Htrans : lambda_of_term Σ t = Some lam]: the translation succeeds. It is
-      defined on [tRel], [tLambda], [tApp], [tConstruct] and [tCase] only
-      (Lambda/Translate.v) and returns [None] elsewhere (primitives,
-      fixpoints, let-ins in branches, ...), so it implies the M1 fragment
+    - [Htrans : vm_lambda_of_term Σ t = Some lam]: the translation succeeds
+      and [lam] is the optimised code the VM compiles. It is defined on
+      [tRel], [tLambda], [tApp], [tConstruct], [tCase], [tSort], [tInd] and
+      [tProd] only (Lambda/Translate.v) and returns [None] elsewhere
+      (primitives, fixpoints, let-ins, ...), so it implies the fragment
       (in particular primitive-freeness).
     - [Hwf_lam : wf_lam #|ρ| lam] (Compile/SimCompile.v): the compiler's own side
       conditions (immediate constant tags, fewer than 245 non-constant
-      constructors, scoping). A hypothesis of every compiler theorem;
-      discharged later from the well-formedness of the inductive
-      declarations in [Σ] and the translation.
+      constructors, scoping, no [Llet] whose definition is a variable). A
+      hypothesis of every compiler theorem; discharged later from the
+      well-formedness of the inductive declarations in [Σ] and the
+      translation, except the [Llet] condition, which the optimiser does
+      not guarantee (see [wf_lam]).
     - [Hterm : eval ρ lam v] (L1 termination): the simulation is forward
       (L1 evaluation ⇒ L2 run), so the L1 value must exist. Discharged
       later either by the converse simulation (an L2 run to STOP comes from
@@ -111,7 +117,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
   PCUICReduction PCUICTyping.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
-From VMC.Lambda Require Import Syntax Translate Eval Denote.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
 From VMC.Machine Require Opcodes.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
@@ -166,7 +172,7 @@ Definition prog_int32 (prog : list Z) : Prop :=
 (** ** The slice theorem, for any L3 step relation whose runs refine L2 *)
 Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
     t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
@@ -192,7 +198,8 @@ have [s3 [Hs3 [Hh3 Hr3]]] := Hrefine _ _ _ _ Hload Hrun Hfinal Hsafe'.
 have E : s2 = s3.
   exact: star_from_halt (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
 subst s3.
-have [t' [Hred Hden]] := eval_sound Σ wfΣ Γ ρ lam v t σ T Hterm Htrans Hsubst Htyped.
+have [t' [Hred Hden]] :=
+  eval_sound_otr Σ wfΣ Γ ρ lam v t σ T Hterm (vm_lambda_otr _ _ _ Htrans) Hsubst Htyped.
 subst w; exists s2, (st_accu s2), t'.
 by do 6 (split; first by []).
 Qed.
@@ -209,7 +216,7 @@ Qed.
 (** The M1 slice theorem, for runs of [vm_step], i.e. the postcondition of
     [rocq_interprete_slice] (c/src/vm_slice.c). *)
 Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
@@ -249,7 +256,7 @@ by move=> /Forall_forall /(_ _ Hin) /=; lia.
 Qed.
 
 Corollary slice_closed t T lam v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Htyped : Σ ;;; Γ |- t : T)
     (Hwf_lam : wf_lam 0 lam)
     (Hterm : eval [] lam v)
@@ -294,13 +301,20 @@ Qed.
       it holds for every compiled program ([compile_program_tailcall]). *)
 
 (** [gd_tailcall] for compiled programs: a global datum is an
-    [annot_switch] record, whose field 1 is an integer, an integer, or the
+    [annot_switch] record, whose field 1 is an integer, an integer, the
     accumulator of a sort or an inductive type, whose field 1 is its info
-    word [Val_int(2)]. *)
+    word [Val_int(2)], or a pre-built block, whose fields are integers or
+    blocks. *)
 Lemma globals_tailcall relocs i a k :
   nth_error (globals ge relocs) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof.
-rw /globals nth_error_map. by case: nth_error => [[ann|[t|s|ind]]|] //= [<-].
+rw /globals nth_error_map.
+case: nth_error => [[ann|[t|s|ind|v]]|] //= [<-] //.
+have Hv c : Some (Emit.value_of_sconst c) <> Some (Vforeign k).
+  by case: c => [t|tag args] //=; case: Nat.ltb.
+case: v => [t|tag args] //=; case: Nat.ltb => /=.
+- by case: args => [|c1 [|c args]] //= E; exact: Hv c E.
+- by case: args => [|c args] //= E; exact: Hv c E.
 Qed.
 
 Lemma compile_program_tailcall lam i a k :
@@ -330,7 +344,7 @@ Qed.
     hypotheses of [slice_theorem]: [Hgd], the global data are loaded at
     [gdp] in the initial heap. *)
 Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
@@ -356,7 +370,7 @@ exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv
 Qed.
 
 Corollary slice_closed_full gdp t T lam v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Htyped : Σ ;;; Γ |- t : T)
     (Hwf_lam : wf_lam 0 lam)
     (Hterm : eval [] lam v)

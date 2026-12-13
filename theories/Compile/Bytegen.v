@@ -2,7 +2,7 @@
 
     A port of rocq/kernel/vmbytegen.ml on the lambda IR
     ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase], [Lsort],
-    [Lind], [Lprod], theories/Lambda/Syntax.v). Each definition names the OCaml function it
+    [Lind], [Lprod], [Llet], [Lval], theories/Lambda/Syntax.v). Each definition names the OCaml function it
     mirrors; the code follows the OCaml one statement by statement.
 
     ** Side effects
@@ -186,6 +186,11 @@ Definition empty_comp_env : comp_env := mk_comp_env 0 0 [] 0.
 (** [Vmbytegen.comp_env_fun] *)
 Definition comp_env_fun (ar : nat) : comp_env :=
   mk_comp_env ar ar (add_param ar 0 []) 0.
+
+(** [Vmbytegen.push_local]: a new variable on the stack at position
+    [sz + 1]. *)
+Definition push_local (sz : nat) (r : comp_env) : comp_env :=
+  mk_comp_env (arity r) (S (nb_stack r)) (S sz :: in_stack r) (offset r).
 
 (** [Vmbytegen.push_param] *)
 Definition push_param (n sz : nat) (r : comp_env) : comp_env :=
@@ -395,6 +400,13 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
   | Lind ind => compile_structured_constant (Const_ind ind) sz cont
 
   | Lsort s => compile_structured_constant (Const_sort s) sz cont
+
+  | Lval v => compile_structured_constant (Const_val v) sz cont
+
+  | Llet _ def body =>
+      (* OCaml evaluates the argument, the code of the body, first *)
+      cbody <- compile_lam (push_local sz cenv) body (S sz) (add_pop 1 cont) ;;
+      compile_lam cenv def sz (Kpush :: cbody)
 
   | Lprod dom codom =>
       cont1 <- compile_lam cenv dom (S sz) (Kmakeblock 2 0 :: cont) ;;

@@ -6,10 +6,12 @@
     and [tProd]. It returns [None] outside the fragment.
 
     Known gaps and deviations (M1):
-    - [Genlambda.optimize] (the [simplify] and [remove_let] passes run by the
-      VM compiler before code generation) is not ported: the IR produced here
-      is the unoptimised one. Porting it, or proving it correct separately,
-      is left to a later milestone (PLAN.md, workstream B).
+    - The IR produced here is genlambda's before its pre-built values
+      ([Lval], [Vmlambda.as_value] in [makeblock]) and before
+      [Genlambda.optimize]: those are separate passes ([lval_pass],
+      [simplify], [remove_let], Optimize.v), composed with this translation
+      in [vm_lambda_of_term], the term the VM compiles (proved correct in
+      OptimizeCorrect.v).
     - Parameters of constructors are dropped without being translated, as in
       genlambda; they may therefore lie outside the slice. The same holds for
       the binder types of [tLambda] and the contexts of branches.
@@ -21,8 +23,8 @@
       (dropped) binder types, are not translated.
     - Branches and return predicates whose context contains let-ins are
       rejected (genlambda eta-expands such branches with [lam_lift], and
-      translates the let-ins of a predicate context as [Llet]); [Llet] is
-      outside the fragment.
+      translates the let-ins of a predicate context as [Llet]); [tLetIn] is
+      not translated ([Llet] only comes from [Genlambda.simplify]).
     - [tInd] is translated only with an empty universe instance (the
       universe-polymorphic case passes the instance as an argument in
       [vmbytegen.ml]); [tSort] is translated as is: the compiler is the

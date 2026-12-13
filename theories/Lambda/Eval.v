@@ -47,6 +47,11 @@
     case) or on a constructor with no branch is stuck, where the VM jumps
     somewhere; none of them happens on well-typed terms.
 
+    A local definition [Llet na d b] evaluates [d] and then [b] with the
+    value of [d] as [Lrel 0] (the VM pushes it on the stack); a pre-built
+    constant [Lval c] evaluates to the integer or block [c] stands for (the
+    VM loads it from the global data).
+
     Environments list the most recent binding first: variable [Lrel n] is
     the [n]-th element. Applying a closure to [v1 ... vk] evaluates its body
     in [rev [v1; ...; vk] ++ ρ]: the last argument is [Lrel 0]. *)
@@ -70,6 +75,14 @@ with atom : Type :=
 | Aind (ind : inductive).
 
 Abbreviation env := (list value).
+
+(** The value of a structured constant: the integer or the block it stands
+    for. *)
+Fixpoint value_of_sconst (c : sconst) : value :=
+  match c with
+  | SCint tag => Vint tag
+  | SCblock tag args => Vblock tag (map value_of_sconst args)
+  end.
 
 Inductive eval : env -> lambda -> value -> Prop :=
 | eval_rel ρ n v :
@@ -107,6 +120,11 @@ Inductive eval : env -> lambda -> value -> Prop :=
 | eval_prod ρ dom codom vd vc :
     eval ρ dom vd -> eval ρ codom vc ->
     eval ρ (Lprod dom codom) (Vblock 0 [vd; vc])
+| eval_let ρ na d b vd v :
+    eval ρ d vd -> eval (vd :: ρ) b v ->
+    eval ρ (Llet na d b) v
+| eval_val ρ c :
+    eval ρ (Lval c) (value_of_sconst c)
 
 with eval_args : env -> list lambda -> list value -> Prop :=
 | eval_args_nil ρ : eval_args ρ [] []

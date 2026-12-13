@@ -20,6 +20,28 @@ Set Warnings "-spurious-ssr-injection".
 
 (** ** Side conditions on terms *)
 
+(** A pre-built constant: immediate constant tags, block tags in
+    [1, 245) (no nested blocks), non-empty blocks. *)
+Fixpoint wf_sconst (c : sconst) : bool :=
+  match c with
+  | SCint tag => is_immed tag
+  | SCblock tag args =>
+      (1 <=? tag) && (tag <? last_non_constant_constructor_tag) &&
+      (0 <? #|args|) && forallb wf_sconst args
+  end.
+
+Definition is_lrel (t : lambda) : bool := if t is Lrel _ then true else false.
+
+(** The side conditions of the simulation (Sim.v). For a local definition
+    [Llet na d b], the definition [d] must not be a variable: the code of a
+    variable is ACC (or ENVACC), which the emitter fuses with the PUSH of
+    the let and the first ACC of the body into PUSHACC or PUSHACCMANY
+    windows that read stack slots the window itself has not written yet.
+    For instance [Llet x (Lint 0) (Llet x (Lrel 0) (Llet x (Lrel 0)
+    (Lrel 0)))] emits CONST0; PUSHACCMANY 0 3, on which the machine is
+    stuck (and the C code reads uninitialised slots). This is a hypothesis
+    of the simulation, not an invariant of the optimiser (Optimize.v can
+    turn a definition into a variable). *)
 Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   match t with
   | Lrel i => i <? n
@@ -38,6 +60,8 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
       wf_lam n pt
   | Lsort _ | Lind _ => true
   | Lprod d c => wf_lam n d && wf_lam n c
+  | Llet _ d b => ~~ is_lrel d && wf_lam n d && wf_lam (S n) b
+  | Lval c => wf_sconst c
   end.
 
 (** ** Induction on terms *)
@@ -53,10 +77,12 @@ Lemma lambda_ind' (P : lambda -> Prop) :
   (forall s, P (Lsort s)) ->
   (forall ind, P (Lind ind)) ->
   (forall d c, P d -> P c -> P (Lprod d c)) ->
+  (forall na d b, P d -> P b -> P (Llet na d b)) ->
+  (forall c, P (Lval c)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -77,6 +103,18 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c].
 - exact: Hsort.
 - exact: Hind.
 - exact: Hprod (IH d) (IH c).
+- exact: Hlet (IH d) (IH b).
+- exact: Hval.
+Qed.
+
+(** Induction on structured constants, with a hypothesis on every field. *)
+Lemma sconst_ind' (P : sconst -> Prop) :
+  (forall t, P (SCint t)) ->
+  (forall t args, Forall P args -> P (SCblock t args)) ->
+  forall c, P c.
+Proof.
+move=> Hint Hblock; fix IH 1 => -[t|t args]; first exact: Hint.
+apply: Hblock; elim: args => [|a args IHa]; constructor; [exact: IH|exact: IHa].
 Qed.
 
 (** ** The compiler state *)
@@ -438,6 +476,11 @@ elim/lambda_ind': t r sz cont.
   apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
   apply: mono_bind => [|c1]; first exact: IHd.
   exact: IHc.
+- move=> na d b IHd IHb r sz cont /=.
+  apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+  apply: mono_bind => [|cb]; first exact: IHb.
+  exact: IHd.
+- by move=> c r sz cont /=; rw /compile_structured_constant; mono_tac.
 Qed.
 
 End Mono.
@@ -489,6 +532,13 @@ Proof. exact: (sfx_app []). Qed.
 
 Lemma sfx_dd cont : sfx cont (dd cont).
 Proof. by exists []. Qed.
+
+Lemma add_pop_sfx n c : sfx c (add_pop n c).
+Proof.
+elim: c n => [|i c IH] n /=; first by case: (n =? 0); [exact: sfx_refl|exact: sfx_cons].
+case: i => *; try by case: (n =? 0); [exact: sfx_refl|exact: sfx_cons].
+exact: IH.
+Qed.
 
 Section Sfx.
 Variable env : glob_env.
@@ -612,13 +662,6 @@ Local Ltac binv H :=
 Lemma sfx_cons_dd i cont : sfx cont (i :: dd cont).
 Proof. by exists [i]. Qed.
 
-Lemma add_pop_sfx n c : sfx c (add_pop n c).
-Proof.
-elim: c n => [|i c IH] n /=; first by case: (n =? 0); [exact: sfx_refl|exact: sfx_cons].
-case: i => *; try by case: (n =? 0); [exact: sfx_refl|exact: sfx_cons].
-exact: IH.
-Qed.
-
 Lemma code_makeblock_sfx a b t c st code st' :
   code_makeblock a b t c st = (code, st') -> sfx c code.
 Proof.
@@ -736,6 +779,12 @@ elim/lambda_ind': t r sz cont st code st'.
   apply: sfx_comp (IHc _ _ _ _ _ _ H) _.
   apply: sfx_comp (sfx_cons _ _) _.
   exact: sfx_comp (IHd _ _ _ _ _ _ E0) (sfx_cons _ _).
+- move=> na d b IHd IHb r sz cont st code st' /= H; binv H; binv H.
+  apply: sfx_comp (IHd _ _ _ _ _ _ H) _.
+  apply: sfx_comp (sfx_cons _ _) _.
+  exact: sfx_comp (IHb _ _ _ _ _ _ E0) (add_pop_sfx _ _).
+- move=> c r sz cont st code st' /= H; rw /compile_structured_constant in H.
+  by binv H; binv H; move: H => [= <- _]; exact: sfx_cons.
 Qed.
 
 (** Free variables of a function body are in its scope. *)
@@ -970,6 +1019,12 @@ elim/lambda_ind': t r sz cont B.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|c1]; first exact: IHd.
   exact: IHc.
+- move=> na d b IHd IHb r sz cont B /= /andP [/andP [_ Hd] Hb].
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_bind => [|cb]; first exact: (IHb (push_local sz r)).
+  exact: IHd.
+- move=> c r sz cont B _ /=; rw /compile_structured_constant.
+  by apply: pres_keep; keep_tac.
 Qed.
 
 Lemma compile_lam_scope r t sz cont st code st' B :
@@ -1057,6 +1112,10 @@ elim/lambda_ind': t n r sz cont st code st'.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_ind ind)), cont.
 - move=> d c _ IHc n r sz cont st code st' /= /andP [_ Hc] H; binv H; binv H.
   exact: IHc _ _ _ _ _ _ _ Hc H.
+- move=> na d b IHd _ n r sz cont st code st' /= /andP [/andP [_ Hd] _] H; binv H; binv H.
+  exact: IHd _ _ _ _ _ _ _ Hd H.
+- move=> c n r sz cont st code st' _ /=; rw /compile_structured_constant => H.
+  by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_val c)), cont.
 Qed.
 
 Lemma length_set_nth {A} (l : list A) n a : #|set_nth l n a| = #|l|.
