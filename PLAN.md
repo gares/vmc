@@ -140,7 +140,10 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] `conv_val`/`conv_whd` soundness with respect to `convSpecη` (`theories/Lambda/Conv.v`: `conv_val_sound`, `conv_term_sound` on `vm_lambda_of_term`), under the `vm_inv` hypothesis (the VM compares terms of the same type); fix/cofix/proj not yet in L1
 
 **M3, integration**
-- [ ] Main theorem for the primitive-free fragment
+- [x] Main theorem for the primitive-free fragment, first version (`theories/Main/Main.v`: `vm_conv_sound`): both sides run by the verified C loop, values compared by `conv_val` at L1; MetaRocq's trusted base only
+- [ ] Close the conversion gap: an L3 model of `vconv.ml` on result words refining `conv_val`, and a slice theorem for machine re-entries (applying a closure to fresh variables, running a stuck match's branches) so each re-entry is a C run
+- [ ] Discharge `vm_inv` for "same type" (needs PCUIC-with-eta metatheory: subject reduction, uniqueness of types, injectivity of products and inductives up to eta)
+- [ ] Discharge L1 termination (`Hterm`): converse L1–L2 simulation, or normalization plus L1 progress
 - [ ] `Print Assumptions` shows only the trusted base
 - [x] Rewrite check (F): `scripts/check-rewrites.sh`, every `ORIG:` against upstream and `c/DISCREPANCIES.md` (in `scripts/check.sh`)
 - [x] Differential testing (F), first version: `scripts/difftest.sh`, extracted compiler model vs Rocq's `Vmbytegen` on a 45-term corpus (0 unexplained differences)
