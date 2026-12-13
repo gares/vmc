@@ -13,6 +13,7 @@ From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
+From VMC.Repr Require Import RulesStack.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_slice.c]. *)
@@ -40,6 +41,7 @@ Section proof_step_ACCUMULATE.
         arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)) @ (vm_state)))) ∗
         local_size ◁ₗ ((Z.of_nat (length (env_fields h e))) @ (int (u64))) ∗
         local_sz ◁ₗ ((Z.of_nat (length (env_fields h e)) + x + 1) @ (int (u64))) ∗
+        (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)) ∗
         ⌜collect (a :: e :: stk) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
@@ -59,6 +61,7 @@ Section proof_step_ACCUMULATE.
         arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, stk, WPtr b, e, x)) @ (vm_state)))) ∗
         local_size ◁ₗ ((Z.of_nat (length (env_fields h e))) @ (int (u64))) ∗
         local_sz ◁ₗ ((Z.of_nat (length (env_fields h e)) + x + 1) @ (int (u64))) ∗
+        (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
         ⌜collect (a :: e :: stk) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
@@ -77,6 +80,7 @@ Section proof_step_ACCUMULATE.
         arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)) @ (vm_state)))) ∗
         local_size ◁ₗ ((Z.of_nat (length (env_fields h e))) @ (int (u64))) ∗
         local_sz ◁ₗ ((Z.of_nat (length (env_fields h e)) + x + 1) @ (int (u64))) ∗
+        (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)) ∗
         ⌜collect (a :: e :: stk) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
@@ -96,6 +100,7 @@ Section proof_step_ACCUMULATE.
         arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, stk, WPtr b, e, x)) @ (vm_state)))) ∗
         local_size ◁ₗ ((Z.of_nat (length (env_fields h e))) @ (int (u64))) ∗
         local_sz ◁ₗ ((Z.of_nat (length (env_fields h e)) + x + 1) @ (int (u64))) ∗
+        (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
         ⌜collect (a :: e :: stk) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗

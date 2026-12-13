@@ -279,6 +279,26 @@ Section spec.
   Definition type_of_step_APPTERM3  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ slot w1 w2 w3 rest b tg c fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some slot ∧                  stk = w1 :: w2 :: w3 :: rest ∧ (3 ≤ Z.to_nat slot ≤ length stk)%nat ∧                  a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max⌝)
       → ∃ (slot, pc2) : Z * Z, (void); ⌜vl_prog L !! Z.to_nat pc0 = Some slot⌝ ∗ (p ◁ₗ (((L, pc2, take 3 stk ++ drop (Z.to_nat slot) stk, a, a, x + 2)) @ (vm_state))) ∗ (vm_mem L (St pc2 (take 3 stk ++ drop (Z.to_nat slot) stk) a a (x + 2) h)) ∗ ⌜handler_x (vl_prog L) APPTERM3 (St pc0 stk a e x h) (St pc2 (take 3 stk ++ drop (Z.to_nat slot) stk) a a (x + 2) h)⌝.
+
+  (* Specifications for function [step_PUSHACCMANY]. *)
+  Definition type_of_step_PUSHACCMANY  :=
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ first size, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some first ∧                  vl_prog L !! Z.to_nat (pc0 + 1) = Some size ∧ 1 ≤ size ≤ first + 1 ∧                  (Z.to_nat first ≤ length stk)%nat ∧ first + size ≤ 2 ^ 31⌝ ∗ ⌜(length (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) + 3 ≤ vl_cap L)%nat⌝)
+      → ∃ w : word, (void); (p ◁ₗ (((L, pc0 + 2, take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 2) (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) w e x h)) ∗ ⌜handler_x (vl_prog L) PUSHACCMANY (St pc0 stk a e x h) (St (pc0 + 2) (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) w e x h)⌝.
+
+  (* Specifications for function [step_APPTERM]. *)
+  Definition type_of_step_APPTERM  :=
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ nargs slot b tg c fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some nargs ∧                  vl_prog L !! Z.to_nat (pc0 + 1) = Some slot ∧ 0 ≤ nargs ≤ slot ∧ (Z.to_nat slot ≤ length stk)%nat ∧                  a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max⌝)
+      → ∃ (nargs, slot, pc2) : Z * Z * Z, (void); ⌜vl_prog L !! Z.to_nat pc0 = Some nargs⌝ ∗ ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some slot⌝ ∗ (p ◁ₗ (((L, pc2, take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk, a, a, x + nargs - 1)) @ (vm_state))) ∗ (vm_mem L (St pc2 (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) a a (x + nargs - 1) h)) ∗ ⌜handler_x (vl_prog L) APPTERM (St pc0 stk a e x h) (St pc2 (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) a a (x + nargs - 1) h)⌝.
+
+  (* Specifications for function [step_RESTART]. *)
+  Definition type_of_step_RESTART  :=
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ be bl, e = WPtr be ∧ h !! be = Some bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧                  Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 ∧ 0 ≤ x ≤ tagged_max⌝ ∗ ⌜(length (drop 3 (env_fields h e) ++ stk) + 3 ≤ vl_cap L)%nat⌝)
+      → ∃ (e2, x2) : word * Z, (void); (p ◁ₗ (((L, pc0, drop 3 (env_fields h e) ++ stk, a, e2, x2)) @ (vm_state))) ∗ (vm_mem L (St pc0 (drop 3 (env_fields h e) ++ stk) a e2 x2 h)) ∗ ⌜handler_x (vl_prog L) RESTART (St pc0 stk a e x h) (St pc0 (drop 3 (env_fields h e) ++ stk) a e2 x2 h)⌝.
+
+  (* Specifications for function [step_PUSHFIELDS]. *)
+  Definition type_of_step_PUSHFIELDS  :=
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧                  a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n ≤ length bl.(blk_fields))%nat⌝ ∗ ⌜(length (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) + 3 ≤ vl_cap L)%nat⌝)
+      → ∃ () : (), (void); (p ◁ₗ (((L, pc0 + 1, take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) a e x h)) ∗ ⌜handler_x (vl_prog L) PUSHFIELDS (St pc0 stk a e x h) (St (pc0 + 1) (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) a e x h)⌝.
 End spec.
 
 Global Typeclasses Opaque vm_state_rec.

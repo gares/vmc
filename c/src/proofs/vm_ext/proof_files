@@ -3,6 +3,7 @@ generated_proof_caml_alloc_shr.v
 generated_proof_caml_initialize.v
 generated_proof_rocq_alloc_small.v
 generated_proof_rocq_check_stack.v
+generated_proof_step_APPTERM.v
 generated_proof_step_APPTERM1.v
 generated_proof_step_APPTERM2.v
 generated_proof_step_APPTERM3.v
@@ -28,6 +29,7 @@ generated_proof_step_PUSHACC4.v
 generated_proof_step_PUSHACC5.v
 generated_proof_step_PUSHACC6.v
 generated_proof_step_PUSHACC7.v
+generated_proof_step_PUSHACCMANY.v
 generated_proof_step_PUSHCONST0.v
 generated_proof_step_PUSHCONST1.v
 generated_proof_step_PUSHCONST2.v
@@ -38,4 +40,6 @@ generated_proof_step_PUSHENVACC0.v
 generated_proof_step_PUSHENVACC1.v
 generated_proof_step_PUSHENVACC2.v
 generated_proof_step_PUSHENVACC3.v
+generated_proof_step_PUSHFIELDS.v
 generated_proof_step_PUSH_RETADDR.v
+generated_proof_step_RESTART.v
