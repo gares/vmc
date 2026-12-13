@@ -84,13 +84,43 @@
     [t2] that [v1], [v2] denote: the VM relies on typing. For instance
     [Vint 0] denotes both [true] and [O] (a constructor is a tag), and
     [conv_whd] accepts [Vint 0] against [Vint 0]; a stuck match does not
-    record the parameters of its inductive type; a closure does not record
-    the domain of its abstraction. The VM is only run on two terms of the
-    same type (up to conversion), and then these erased parts agree. The
-    soundness theorem ([conv_val_sound]) therefore takes, as an explicit
-    hypothesis, a relation [R Γ t1 t2] ("[t1] and [t2] are compared at
-    compatible types in [Γ]") with the properties the VM relies on, collected
-    in [vm_inv] and documented field by field. *)
+    record the parameters of its inductive type, so
+    [fun x : list nat => match x with nil => 0 | _ => 1 end] and the same
+    function on [list bool] are accepted by the VM (no domain, no
+    parameter is compared) although they are not [=η]-convertible. The
+    kernel only runs the test on terms of the same type (up to
+    conversion), and then these erased parts agree. The soundness theorems
+    therefore take, as an explicit hypothesis, a relation [R Γ t1 t2] ("the
+    VM may compare [t1] and [t2] in [Γ]") with the properties the VM relies
+    on, collected in the record [vm_inv] and documented field by field:
+    scoping, typing of each side (up to the types of assumptions: that is
+    what evaluation needs), subject reduction, eta (both sides of a
+    function comparison have a product type), products, constructors (same
+    tag means same constructor, with convertible parameters), and neutral
+    terms (once the parts below a frame are convertible, the frames are
+    comparable; for a match: same annotation and universe instance,
+    convertible parameters, same binder contexts up to names). The intended
+    instance is "[t1] and [t2] are well typed with convertible types, or
+    are both types"; its fields are consequences of the metatheory of PCUIC
+    with eta (subject reduction, uniqueness of types, injectivity of
+    products and inductive types, all up to eta), which MetaRocq does not
+    provide.
+
+    Main results ([Section Sound], for [wf Σ] and [vm_inv Σ R]):
+    - [conv_val_sound]: [conv_val k v1 v2], [v1], [v2] denote [t1], [t2] at
+      depth [k] ([den], levels as in the VM), the values are well scoped
+      ([ok]) and [R Ξ t1 t2] with [#|Ξ| = k] imply [∥ Σ ;;; Ξ |- t1 =η t2 ∥];
+    - [conv_term_sound]: for translated terms [t1], [t2] evaluated in the
+      environment of the free variables of [Γ] ([rel_env], as
+      [Vmsymtable.slot_for_fv]), [R Γ t1 t2] and [conv_val #|Γ| v1 v2]
+      imply [∥ Σ ;;; Γ |- t1 =η t2 ∥].
+    The proof is by induction on conversion derivations; the re-entries
+    are related to PCUIC reduction by [eval_sound] (Denote.v), applied to
+    renamed values ([ConvLift.reindex]); going under a binder lifts the
+    denotations ([ConvLift.den_lift]); a function comparison is closed by
+    eta and the one-position congruence under the binder; products and
+    matches by [convSpecη_Prod] and [convSpecη_Case] (plus one [cumul_Case]
+    step for the binder names of the contexts). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
