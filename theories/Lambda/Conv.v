@@ -121,8 +121,9 @@
     function comparison have a product type), products, constructors (same
     tag means same constructor, with convertible parameters), and neutral
     terms (once the parts below a frame are convertible, the frames are
-    comparable; for a match: same annotation and universe instance,
-    convertible parameters, same binder contexts up to names). The intended
+    comparable; for a match: same universe instance, convertible
+    parameters, same binder contexts up to names, and the same annotation
+    once the return types are convertible). The intended
     instance is "[t1] and [t2] are well typed with convertible types, or
     are both types" ([VmInv.R_vm]); [VmInv.R_vm_vm_inv] proves [vm_inv]
     for it from MetaRocq's metatheory (subject reduction, inversion) plus
@@ -131,9 +132,11 @@
     which MetaRocq does not provide and are hypotheses there
     ([VmInv.eta_meta]). Each field relates parts only once the VM has
     compared what precedes them: the binder annotations of products once
-    the domains are convertible, the branches of matches once the return
-    types are, the frames of rigid terms ([rigid]) only; in the stronger
-    form (annotations or branches unconditionally, frames of any term) no
+    the domains are convertible, the annotations and branches of matches
+    once the return types are, the frames of two terms only when these
+    have the same rigid head under pairwise convertible frames
+    ([spine_conv]); in the stronger form (annotations or branches
+    unconditionally, frames of any convertible terms) no
     relation containing the same-type pairs satisfies it
     ([VmInv.same_type_annot_false] and the examples in VmInv.v).
 
@@ -383,29 +386,52 @@ Definition clos_term (t : term) : Prop := exists ρ n b, denote Σ (Vclos ρ n b
 
 Definition conv_sq (Γ : context) (t u : term) : Prop := ∥ Σ ;;; Γ |- t =η u ∥.
 
-(** [t] is rigid: a variable, a sort, an inductive type or a constructor
-    under frames. The VM only decomposes stacks of such terms (accumulators,
-    whose head atoms are variables, sorts and inductive types, and
-    constructors); for other terms the frames of two convertible terms need
-    not be comparable ([fun x : nat => 0] and [fun x : bool => 0] are
-    convertible by eta, their arguments [0] and [true] have different
-    types). *)
+(** [c1] and [c2] have the same rigid head (a variable, a sort, an
+    inductive type or a constructor) under frames that are pairwise
+    convertible: the arguments, and for matches the same annotation and
+    universe instance, convertible parameters, the same binder contexts up
+    to names, convertible return types and branches. This is what the VM
+    has established when it decomposes two stacks (accumulators, whose head
+    atoms are variables, sorts and inductive types, and constructors).
+    Convertibility of [c1] and [c2] alone does not suffice: the frames of
+    two convertible terms need not be comparable, e.g. for
+    [match true with true => fun x : nat => 0 | false => fun x : nat => 0 end]
+    and [match true with true => fun x : bool => 0 | false => fun x : bool => 0 end]
+    (convertible by iota and eta, applied to [0] and [true]), or for
+    [f true] and [f false] with [f := fun (b : bool) (y : if b then nat else bool) => 0]
+    a let-bound variable (convertible by delta, beta and eta, applied to
+    [0] and [true]). *)
 Definition rigid_head (h : term) : Prop :=
   match h with tRel _ | tSort _ | tInd _ _ | tConstruct _ _ _ => True | _ => False end.
 
-Definition rigid (t : term) : Prop := exists h st, rigid_head h /\ t = zip h st.
+Inductive spine_conv (Γ : context) : term -> term -> Prop :=
+| sc_head h : rigid_head h -> spine_conv Γ h h
+| sc_app c1 c2 a1 a2 :
+    spine_conv Γ c1 c2 -> conv_sq Γ a1 a2 -> spine_conv Γ (tApp c1 a1) (tApp c2 a2)
+| sc_case ci p1 p2 c1 c2 brs1 brs2 :
+    spine_conv Γ c1 c2 ->
+    puinst p1 = puinst p2 ->
+    Forall2 (conv_sq Γ) (pparams p1) (pparams p2) ->
+    ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ ->
+    conv_sq (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
+    Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+               conv_sq (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2 ->
+    spine_conv Γ (tCase ci p1 c1 brs1) (tCase ci p2 c2 brs2).
 
 Definition frame_rel (R : context -> term -> term -> Prop) (Γ : context) (f1 f2 : frame) : Prop :=
   match f1, f2 with
   | F_app a1, F_app a2 => R Γ a1 a2
   | F_case ci1 p1 brs1, F_case ci2 p2 brs2 =>
-    ci1 = ci2 /\ puinst p1 = puinst p2 /\
+    puinst p1 = puinst p2 /\
     Forall2 (conv_sq Γ) (pparams p1) (pparams p2) /\
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
-    R (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
-    (conv_sq (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
-     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
-               R (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)
+    (is_assumption_context (pcontext p1) ->
+     forallb (fun br => is_assumption_context (bcontext br)) brs1 ->
+     R (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
+     (conv_sq (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
+      ci1 = ci2 /\
+      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+                R (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2))
   | _, _ => False
   end.
 
@@ -452,29 +478,24 @@ Record vm_inv (R : context -> term -> term -> Prop) : Prop := {
     i1 = i2 /\ c1 = c2 /\ u1 = u2 /\ Forall2 (conv_sq Γ) pars1 pars2;
   (** rigid terms (accumulators and constructors): once the parts below a
       frame are convertible, the frames are comparable: arguments, and for
-      matches the same annotation, universe instance, convertible
-      parameters (the VM does not store them), the same binder contexts up
-      to names, comparable return types, and comparable branches once the
-      return types are convertible (the VM compares them in that order;
-      two matches of the same type may have branches of unrelated types) *)
+      matches the same universe instance, convertible parameters (the VM
+      does not store them), the same binder contexts up to names,
+      comparable return types, and, once the return types are convertible,
+      the same annotation and comparable branches (the VM compares them in
+      that order; two matches of the same type may have branches of
+      unrelated types, and return types in sorts of different relevance,
+      hence different [ci_relevance]) *)
   inv_frame Γ c1 c2 f1 f2 o1 o2 :
     R Γ (zip c1 (f1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
-    rigid c1 -> rigid c2 -> conv_sq Γ c1 c2 -> frame_rel R Γ f1 f2 }.
+    spine_conv Γ c1 c2 -> conv_sq Γ c1 c2 -> frame_rel R Γ f1 f2 }.
 
-Lemma rigid_zip t st : rigid t -> rigid (zip t st).
-Proof. by move=> [h [st0 [Hh ->]]]; exists h, (st0 ++ st); rw zip_app. Qed.
-
-Lemma rigid_tApp t a : rigid t -> rigid (tApp t a).
-Proof. exact: (rigid_zip t [F_app a]). Qed.
-
-Lemma rigid_mkApps t ts : rigid t -> rigid (mkApps t ts).
-Proof. by rw -zip_apps; exact: rigid_zip. Qed.
-
-Lemma rigid_tCase ci p t brs : rigid t -> rigid (tCase ci p t brs).
-Proof. exact: (rigid_zip t [F_case ci p brs]). Qed.
-
-Lemma rigid_head_rigid h : rigid_head h -> rigid h.
-Proof. by move=> H; exists h, []. Qed.
+Lemma spine_conv_mkApps Γ c1 c2 ts1 ts2 :
+  spine_conv Γ c1 c2 -> Forall2 (conv_sq Γ) ts1 ts2 ->
+  spine_conv Γ (mkApps c1 ts1) (mkApps c2 ts2).
+Proof.
+  move=> + H; elim: H c1 c2 => //= a1 a2 ts1' ts2' Ha _ IH c1 c2 Hc.
+  by apply: IH; constructor.
+Qed.
 
 End Inv.
 
@@ -524,6 +545,7 @@ Local Abbreviation lot := (lambda_of_term Σ).
 Local Abbreviation den := (den Σ).
 Local Abbreviation wt_in := (wt_in Σ).
 Local Abbreviation conv_sq := (conv_sq Σ).
+Local Abbreviation spine_conv := (spine_conv Σ).
 
 Definition ok (k : nat) (v : value) : bool := codeok v && levels_lt k v.
 
@@ -984,21 +1006,21 @@ Lemma args_sound Ξ k vs1 vs2 ts1 ts2 c1 c2 o1 o2 :
   Forall2 (P_val k) vs1 vs2 -> #|Ξ| = k ->
   Forall2 (den k) vs1 ts1 -> Forall2 (den k) vs2 ts2 ->
   forallb (ok k) vs1 -> forallb (ok k) vs2 ->
-  rigid c1 -> rigid c2 -> conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
+  spine_conv Ξ c1 c2 -> conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
   R Ξ (zip c1 (map F_app ts1 ++ o1)) (zip c2 (map F_app ts2 ++ o2)) ->
-  conv_sq Ξ (mkApps c1 ts1) (mkApps c2 ts2).
+  conv_sq Ξ (mkApps c1 ts1) (mkApps c2 ts2) /\ spine_conv Ξ (mkApps c1 ts1) (mkApps c2 ts2).
 Proof.
   move=> HP HΞ; elim: HP ts1 ts2 c1 c2 => [|v1 v2 vs1' vs2' [_ Hs] HP' IH] ts1 ts2 c1 c2 Hd1 Hd2.
-  - by inversion Hd1; inversion Hd2.
+  - by inversion Hd1; inversion Hd2; move=> *.
   - inversion Hd1 as [|? t1 ? ts1' Ht1 Hts1]; inversion Hd2 as [|? t2 ? ts2' Ht2 Hts2]; subst.
-    move=> /= /andP [Ho1 Hos1] /andP [Ho2 Hos2] Hrg1 Hrg2 Hc Ho HR12.
+    move=> /= /andP [Ho1 Hos1] /andP [Ho2 Hos2] Hrg Hc Ho HR12.
     have Hlen : #|map F_app ts1' ++ o1| = #|map F_app ts2' ++ o2|.
       by rw !length_app !length_map -(Forall2_length Hts1) -(Forall2_length Hts2)
            (Forall2_length HP') Ho.
-    have HRa := inv_frame _ _ HR Ξ c1 c2 (F_app t1) (F_app t2) _ _ HR12 Hlen Hrg1 Hrg2 Hc; rw /= in HRa.
+    have HRa := inv_frame _ _ HR Ξ c1 c2 (F_app t1) (F_app t2) _ _ HR12 Hlen Hrg Hc; rw /= in HRa.
     have Hta : conv_sq Ξ t1 t2.
       apply: (Hs 0 Ξ v1 v2) => //; rw ?Nat.add_0_r //; by left.
-    have Hrt1 := rigid_tApp _ t1 Hrg1; have Hrt2 := rigid_tApp _ t2 Hrg2.
+    have Hrt : spine_conv Ξ (tApp c1 t1) (tApp c2 t2) by constructor.
     apply: (IH ts1' ts2' (tApp c1 t1) (tApp c2 t2)) => //.
     have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
     rw zip_app in Hs1; rw zip_app in Hs2.
@@ -1034,9 +1056,9 @@ Proof.
     by apply: (open_zip_inner _ _ (map F_app ts1)); rw zip_apps.
   have Ho2' : is_open_term Ξ (mkApps (tConstruct i1 c1 u1) pars2).
     by apply: (open_zip_inner _ _ (map F_app ts2)); rw zip_apps.
-  have Hrg1 : rigid (mkApps (tConstruct i1 c1 u1) pars1) by apply: rigid_mkApps; exists (tConstruct i1 c1 u1), [].
-  have Hrg2 : rigid (mkApps (tConstruct i1 c1 u1) pars2) by apply: rigid_mkApps; exists (tConstruct i1 c1 u1), [].
-  apply: (args_sound Ξ k vs1 vs2 ts1 ts2 _ _ [] []) => //.
+  have Hrg : spine_conv Ξ (mkApps (tConstruct i1 c1 u1) pars1) (mkApps (tConstruct i1 c1 u1) pars2).
+    by apply: spine_conv_mkApps => //; constructor.
+  apply: (proj1 (args_sound Ξ k vs1 vs2 ts1 ts2 _ _ [] [] _ _ _ _ _ _ Hrg _ _ _)) => //.
   - exact: mkApps_conv (conv_refl _ _) Hpars.
   - by rw !app_nil_r !zip_apps.
 Qed.
@@ -1300,7 +1322,7 @@ Definition sound_atom (k : nat) (a1 : atom) (stk1 : list zipper) (a2 : atom) (st
 Definition sound_stack (k : nat) (stk1 stk2 : list zipper) : Prop :=
   forall Ξ c1 c2 st1 st2 o1 o2, #|Ξ| = k ->
   stack_den k stk1 st1 -> stack_den k stk2 st2 -> stack_ok k stk1 -> stack_ok k stk2 ->
-  rigid c1 -> rigid c2 -> conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
+  spine_conv Ξ c1 c2 -> conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
   R Ξ (zip c1 (st1 ++ o1)) (zip c2 (st2 ++ o2)) -> conv_sq Ξ (zip c1 st1) (zip c2 st2).
 
 Definition sound_branches (k : nat) (ρ1 : env) (brs1 : lam_branches) (ρ2 : env) (brs2 : lam_branches)
@@ -1334,7 +1356,7 @@ Lemma atom_sound_eq k a stk1 stk2 :
 Proof.
   move=> Heq Hrg Hs Ξ h1 h2 st1 st2 HΞ Ha1 Ha2 Hst1 Hst2 Ho1 Ho2 HR12.
   rw -(Heq _ Ha1 _ Ha2) in HR12 *.
-  have Hr1 := rigid_head_rigid _ (Hrg _ Ha1).
+  have Hr1 : spine_conv Ξ h1 h1 by constructor; exact: Hrg _ Ha1.
   apply: (Hs Ξ h1 h1 st1 st2 [] []) => //; first exact: conv_refl.
   by rw !app_nil_r.
 Qed.
@@ -1351,7 +1373,7 @@ Qed.
 
 Lemma stack_nil_sound k : sound_stack k [] [].
 Proof.
-  move=> Ξ c1 c2 st1 st2 o1 o2 _ H1 H2 _ _ _ _ Hc _ _.
+  move=> Ξ c1 c2 st1 st2 o1 o2 _ H1 H2 _ _ _ Hc _ _.
   by inversion H1; inversion H2.
 Qed.
 
@@ -1359,13 +1381,13 @@ Lemma stack_app_sound k args1 stk1 args2 stk2 :
   Forall2 (P_val k) args1 args2 -> conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
   sound_stack k (Zapp args1 :: stk1) (Zapp args2 :: stk2).
 Proof.
-  move=> HP Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 /= /andP [Hoa1 Hos1] /andP [Hoa2 Hos2] Hrg1 Hrg2 Hc Ho HR12.
+  move=> HP Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 /= /andP [Hoa1 Hos1] /andP [Hoa2 Hos2] Hrg Hc Ho HR12.
   inversion H1 as [|? ts1 ? st1' Hts1 Hst1|]; inversion H2 as [|? ts2 ? st2' Hts2 Hst2|]; subst.
   have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
   rw -!app_assoc in HR12.
   have Happ := args_sound Ξ _ args1 args2 ts1 ts2 c1 c2 (st1' ++ o1) (st2' ++ o2) HP erefl Hts1 Hts2
-    Hoa1 Hoa2 Hrg1 Hrg2 Hc ltac:(by rw !length_app Hl Ho) HR12.
-  have Hrt1 := rigid_mkApps _ ts1 Hrg1; have Hrt2 := rigid_mkApps _ ts2 Hrg2.
+    Hoa1 Hoa2 Hrg Hc ltac:(by rw !length_app Hl Ho) HR12.
+  case: Happ => Happ Hrt.
   rw !zip_app !zip_apps.
   apply: (IH Ξ (mkApps c1 ts1) (mkApps c2 ts2) st1' st2' o1 o2) => //.
   by rw -!zip_apps -!zip_app.
@@ -1509,6 +1531,16 @@ Proof.
   by rw -(test_context_k_upto _ _ _ _ Hbr) H1 -(All2_length Hbr) H2 IH.
 Qed.
 
+Lemma Forall2_nth_impl {A B} (P Q : A -> B -> Prop) (l1 : list A) (l2 : list B) :
+  Forall2 P l1 l2 ->
+  (forall n x y, nth_error l1 n = Some x -> nth_error l2 n = Some y -> P x y -> Q x y) ->
+  Forall2 Q l1 l2.
+Proof.
+  elim=> [|x y l1' l2' Hxy _ IH] H; constructor.
+  - exact: (H 0).
+  - by apply: IH => n; exact: (H (S n)).
+Qed.
+
 Lemma All2_of_nth {A B} (P : A -> B -> Type) (l1 : list A) (l2 : list B) :
   #|l1| = #|l2| ->
   (forall n x y, nth_error l1 n = Some x -> nth_error l2 n = Some y -> ∥ P x y ∥) ->
@@ -1554,7 +1586,8 @@ Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 p1 ns1 lt1 tbrs1 mib1 oib1 l
     ci2 ρ2 σ2 p2 ns2 lt2 tbrs2 mib2 oib2 lbs2 cs2 bs2 vt1 vt2 :
   #|Ξ| = k ->
   Forall2 (den k) ρ1 σ1 -> lookup_inductive Σ (ci_ind ci1) = Some (mib1, oib1) ->
-  ci_npar ci1 = ind_npars mib1 -> otr Σ (preturn p1) lt1 -> #|ns1| = #|pcontext p1| ->
+  ci_npar ci1 = ind_npars mib1 -> is_assumption_context (pcontext p1) ->
+  otr Σ (preturn p1) lt1 -> #|ns1| = #|pcontext p1| ->
   Forall2 (fun br lb => otr Σ (bbody br) lb) tbrs1 lbs1 ->
   lambda_of_branches (ind_ctors oib1) tbrs1 (map Some lbs1) = Some (cs1, bs1) ->
   Forall2 (den k) ρ2 σ2 -> lookup_inductive Σ (ci_ind ci2) = Some (mib2, oib2) ->
@@ -1565,24 +1598,35 @@ Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 p1 ns1 lt1 tbrs1 mib1 oib1 l
   forallb (ok k) ρ2 -> closedL #|ρ2| (mkLlam ns2 lt2) -> closed_brs #|ρ2| (mk_lam_branches cs2 bs2) ->
   eval ρ1 (mkLlam ns1 lt1) vt1 -> eval ρ2 (mkLlam ns2 lt2) vt2 -> P_val k vt1 vt2 ->
   sound_branches k ρ1 (mk_lam_branches cs1 bs1) ρ2 (mk_lam_branches cs2 bs2) (rtbl Σ ci1) ->
-  rigid c1 -> rigid c2 -> conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
+  spine_conv Ξ c1 c2 -> conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
   R Ξ (zip c1 (F_case ci1 (map_predicate_k id (subst σ1) 0 p1) (map_branches_k (subst σ1) id 0 tbrs1) :: o1))
       (zip c2 (F_case ci2 (map_predicate_k id (subst σ2) 0 p2) (map_branches_k (subst σ2) id 0 tbrs2) :: o2)) ->
   conv_sq Ξ (tCase ci1 (map_predicate_k id (subst σ1) 0 p1) c1 (map_branches_k (subst σ1) id 0 tbrs1))
+            (tCase ci2 (map_predicate_k id (subst σ2) 0 p2) c2 (map_branches_k (subst σ2) id 0 tbrs2)) /\
+  spine_conv Ξ (tCase ci1 (map_predicate_k id (subst σ1) 0 p1) c1 (map_branches_k (subst σ1) id 0 tbrs1))
             (tCase ci2 (map_predicate_k id (subst σ2) 0 p2) c2 (map_branches_k (subst σ2) id 0 tbrs2)).
 Proof.
-  move=> HΞ Hρ1 Hi1 Hn1 Hlt1 Hns1 Hlbs1 Hb1 Hρ2 Hi2 Hn2 Hlt2 Hns2 Hlbs2 Hb2
-    Hoρ1 Hpt1 Hbr1 Hoρ2 Hpt2 Hbr2 He1 He2 [Hcp Hst] HPb Hrg1 Hrg2 Hc Ho HR12.
+  move=> HΞ Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1 Hρ2 Hi2 Hn2 Hlt2 Hns2 Hlbs2 Hb2
+    Hoρ1 Hpt1 Hbr1 Hoρ2 Hpt2 Hbr2 He1 He2 [Hcp Hst] HPb Hrg Hc Ho HR12.
   set p1' := map_predicate_k id (subst σ1) 0 p1 in HR12 *.
   set p2' := map_predicate_k id (subst σ2) 0 p2 in HR12 *.
   set brs1' := map_branches_k (subst σ1) id 0 tbrs1 in HR12 *.
   set brs2' := map_branches_k (subst σ2) id 0 tbrs2 in HR12 *.
-  have [Eci [Eu [Hpars [[Hpctx] [HRret HRbrs]]]]] :=
-    inv_frame _ _ HR Ξ c1 c2 (F_case ci1 p1' brs1') (F_case ci2 p2' brs2') o1 o2 HR12 Ho Hrg1 Hrg2 Hc.
-  subst ci2; move: Hi2; rw Hi1 => -[? ?]; subst mib2 oib2.
+  have [Eu [Hpars [[Hpctx] Hbodies]]] :=
+    inv_frame _ _ HR Ξ c1 c2 (F_case ci1 p1' brs1') (F_case ci2 p2' brs2') o1 o2 HR12 Ho Hrg Hc.
+  have [HRret HRbrs] : R (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2') /\
+    (conv_sq (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2') ->
+     ci1 = ci2 /\
+     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+               R (Ξ ,,, inst_case_branch_context p1' br1) (bbody br1) (bbody br2)) brs1' brs2').
+  { apply: Hbodies; first exact: Hpa1.
+    rw /brs1' forallb_map /=.
+    apply: Forall_forallb; last by move=> br; exact: id.
+    apply: (Forall2_Forall_right (lambda_of_branches_ctx _ _ _ _ _ Hb1)).
+    by move=> cd br []. }
   have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
   have Ho1 : is_open_term Ξ (tCase ci1 p1' c1 brs1') := open_zip_inner _ _ o1 Hs1.
-  have Ho2 : is_open_term Ξ (tCase ci1 p2' c2 brs2') := open_zip_inner _ _ o2 Hs2.
+  have Ho2 : is_open_term Ξ (tCase ci2 p2' c2 brs2') := open_zip_inner _ _ o2 Hs2.
   (* return types *)
   have Hret : conv_sq (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2').
   { set Δ := inst_case_predicate_context p1'.
@@ -1611,8 +1655,9 @@ Proof.
       + by right; exists ρ1, n1, b1; split => //; split => //; lia.
       + by right; exists ρ2, n2, b2; split => //; split => //; lia.
       + exact: inv_red _ _ HR _ _ _ _ _ HRret Hr1 Hr2. }
-  (* branches *)
-  have {}HRbrs := HRbrs Hret.
+  (* the case annotations, then the branches *)
+  have [Eci {}HRbrs] := HRbrs Hret.
+  subst ci2; move: Hi2; rw Hi1 => -[? ?]; subst mib2 oib2.
   have Hctx1 := lambda_of_branches_ctx _ _ _ _ _ Hb1.
   have Hctx2 := lambda_of_branches_ctx _ _ _ _ _ Hb2.
   have Hbrs : forall n br1 br2, nth_error brs1' n = Some br1 -> nth_error brs2' n = Some br2 ->
@@ -1677,6 +1722,10 @@ Proof.
     have [y' [Ey' [[Hup] _]]] := Forall2_nth_error_Some n br1 HRbrs Eb1.
     move: Ey'; rw Ey => -[?]; subst y'.
     by constructor; split => //; apply: cumul_Refl. }
+  split; last first.
+  { apply: sc_case => //.
+    apply: (Forall2_nth_impl _ _ _ _ HRbrs) => n br1 br2 E1 E2 [Hctx _].
+    by split => //; exact: Hbrs E1 E2. }
   case: Hret => Hret; case: Hc => Hc.
   apply: (conv_trans _ _ (tCase ci1 p2'' c2 brs2'') _ HΞc HoM).
   - constructor; apply: convSpecη_Case => //.
@@ -1695,17 +1744,18 @@ Lemma stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
   conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
   sound_stack k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2).
 Proof.
-  move=> He1 He2 HPt HPb Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 Ho1 Ho2 Hrg1 Hrg2 Hc Ho HR12.
-  inversion H1 as [| |? ? σ1 p1 tbrs1 mib1 oib1 lt1 ns1 lbs1 cs1 bs1 ? st1' Hρ1 Hi1 Hn1 _ Hlt1 Hns1 Hlbs1 Hb1 Hst1]; subst.
+  move=> He1 He2 HPt HPb Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 Ho1 Ho2 Hrg Hc Ho HR12.
+  inversion H1 as [| |? ? σ1 p1 tbrs1 mib1 oib1 lt1 ns1 lbs1 cs1 bs1 ? st1' Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1 Hst1]; subst.
   inversion H2 as [| |? ? σ2 p2 tbrs2 mib2 oib2 lt2 ns2 lbs2 cs2 bs2 ? st2' Hρ2 Hi2 Hn2 _ Hlt2 Hns2 Hlbs2 Hb2 Hst2]; subst.
   move: Ho1 Ho2 => /= /andP [/andP [/andP [Hoρ1 Hpt1] Hbr1] Hos1] /andP [/andP [/andP [Hoρ2 Hpt2] Hbr2] Hos2].
   have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
   have Hcase := case_frame_sound Ξ _ c1 c2 (st1' ++ o1) (st2' ++ o2) ci1 ρ1 σ1 p1 ns1 lt1 tbrs1 mib1 oib1 lbs1 cs1 bs1
-    ci2 ρ2 σ2 p2 ns2 lt2 tbrs2 mib2 oib2 lbs2 cs2 bs2 vt1 vt2 erefl Hρ1 Hi1 Hn1 Hlt1 Hns1 Hlbs1 Hb1
+    ci2 ρ2 σ2 p2 ns2 lt2 tbrs2 mib2 oib2 lbs2 cs2 bs2 vt1 vt2 erefl Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1
     Hρ2 Hi2 Hn2 Hlt2 Hns2 Hlbs2 Hb2
-    Hoρ1 Hpt1 Hbr1 Hoρ2 Hpt2 Hbr2 He1 He2 HPt HPb Hrg1 Hrg2 Hc ltac:(by rw !length_app Hl Ho) HR12.
+    Hoρ1 Hpt1 Hbr1 Hoρ2 Hpt2 Hbr2 He1 He2 HPt HPb Hrg Hc ltac:(by rw !length_app Hl Ho) HR12.
+  case: Hcase => Hcase Hrt.
   rw /=.
-  apply: (IH Ξ _ _ st1' st2' o1 o2) => //; exact: rigid_tCase.
+  by apply: (IH Ξ _ _ st1' st2' o1 o2).
 Qed.
 
 (** ** Soundness of the conversion test *)
