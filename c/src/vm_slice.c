@@ -996,15 +996,15 @@ static inline void rocq_bad_opcode(void) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{n ≤ 7}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_1(struct vm_state *s, opcode_t op) {
     switch (op) {
@@ -1027,15 +1027,15 @@ void dispatch_1(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{7 < n ∧ n ≤ 15}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_2(struct vm_state *s, opcode_t op) {
     switch (op) {
@@ -1058,15 +1058,15 @@ void dispatch_2(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{15 < n ∧ n ≤ 23}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_3(struct vm_state *s, opcode_t op) {
     switch (op) {
@@ -1089,15 +1089,15 @@ void dispatch_3(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{23 < n ∧ n ≤ 32}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_4(struct vm_state *s, opcode_t op) {
     switch (op) {
@@ -1125,15 +1125,15 @@ void dispatch_4(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{32 < n ∧ n ≤ 40}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_5(struct vm_state *s, opcode_t op) {
     switch (op) {
@@ -1188,17 +1188,17 @@ void dispatch_5(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{40 < n ∧ n ≤ 59}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_6(struct vm_state *s, opcode_t op) {
@@ -1224,15 +1224,15 @@ void dispatch_6(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{59 < n ∧ n ≤ 70}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_7(struct vm_state *s, opcode_t op) {
     switch (op) {
@@ -1256,15 +1256,15 @@ void dispatch_7(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{70 < n ∧ n ≤ 78}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}")]]
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_8(struct vm_state *s, opcode_t op) {
     switch (op) {
@@ -1287,8 +1287,8 @@ void dispatch_8(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{78 < n ∧ n ≤ 83}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}",
@@ -1296,9 +1296,9 @@ void dispatch_8(struct vm_state *s, opcode_t op) {
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}",
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc0}, n0>>",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
@@ -1318,17 +1318,17 @@ void dispatch_9(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{n ≤ 23}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_a(struct vm_state *s, opcode_t op) {
@@ -1346,17 +1346,17 @@ void dispatch_a(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{23 < n ∧ n ≤ 59}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_b(struct vm_state *s, opcode_t op) {
@@ -1374,8 +1374,8 @@ void dispatch_b(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{59 < n ∧ n ≠ Z.of_nat (opcode_number STOP)}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}",
@@ -1383,9 +1383,9 @@ void dispatch_b(struct vm_state *s, opcode_t op) {
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc0}, n0>>")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
@@ -1408,8 +1408,8 @@ void dispatch_c(struct vm_state *s, opcode_t op) {
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
-               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", "{(cap0 ≤ vl_cap L)%nat}",
-               "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc1 stk a e x h)}",
+               "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
+               "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
                "{prog0 !! Z.to_nat pc1 = Some n}", "{n ≠ Z.of_nat (opcode_number STOP)}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}",
@@ -1417,9 +1417,9 @@ void dispatch_c(struct vm_state *s, opcode_t op) {
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
-              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}", "{(cap0 ≤ vl_cap L2)%nat}",
+              "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{rtc (vm_step_full prog0 acc0 gdp0) s0 (St pc2 stk2 a2 e2 x2 h2)}",
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc0}, n0>>")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
@@ -1443,7 +1443,8 @@ void dispatch(struct vm_state *s, opcode_t op) {
    (Model.vm_step_full) is final and the
    result is its accumulator. Loop invariant: the struct and the memory
    represent a state sg reached from the initial one, under a layout with the
-   same bytecode and at least the initial stack capacity. */
+   same bytecode, whose stack capacity is at least the ghost capacity of the
+   run (Loop.reach: the initial capacity, raised by the stack checks). */
 [[rc::parameters("L0 : vmlay", "pc0 : Z", "stk0 : {list word}", "a0 : word", "e0 : word",
                  "x0 : Z", "h0 : {gmap blk block}", "p : loc", "acc0 : Z")]]
 [[rc::args("p @ &own<{(L0, pc0, stk0, a0, e0, x0)} @ vm_state>")]]
@@ -1472,9 +1473,9 @@ value rocq_interprete_slice(struct vm_state *s) {
                     "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L0}, {0}, {256}>>",
                     "global accumulate : &shr<array_ptr<{code_ly}, {vl_code L0}, {acc0}, {length (vl_prog L0)}>>",
                     "[vm_run (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0)]",
-                    "{vl_prog L = vl_prog L0}", "{vl_atoms L = vl_atoms L0}", "{(vl_cap L0 ≤ vl_cap L)%nat}",
+                    "{vl_prog L = vl_prog L0}", "{vl_atoms L = vl_atoms L0}",
                     "{vl_gdp L = vl_gdp L0}", "{vl_code L = vl_code L0}",
-                    "{rtc (vm_step_full (vl_prog L0) acc0 (vl_gdp L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)}")]]
+                    "{reach (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h) (vl_cap L)}")]]
   while (1) {
     /* ORIG: curr_instr = *pc++; */
     curr_instr = *pc;

@@ -363,18 +363,20 @@ void step_RESTART(struct vm_state *s) {
         int i;
         print_instr("RESTART");
         /* ORIG: CHECK_STACK(num_args); */
-        /* (the stack capacity is a precondition) */
+        rocq_ensure_stack(s, num_args);
         /* ORIG: sp -= num_args; */
         sp = sp - num_args;
-        [[rc::exists("k : Z", "be : blk", "bl : block")]]
-        [[rc::inv_vars("s : p @ &own<{(L, pc0, drop 3 (env_fields h e) ++ stk, a, e, x)} @ vm_state>",
+        [[rc::exists("L1 : vmlay", "k : Z", "be : blk", "bl : block")]]
+        [[rc::inv_vars("s : p @ &own<{(L1, pc0, drop 3 (env_fields h e) ++ stk, a, e, x)} @ vm_state>",
                        "num_args : {Z.of_nat (length (env_fields h e)) - 3} @ int<i32>", "i : {k} @ int<i32>")]]
         [[rc::constraints("{e = WPtr be}", "{h !! be = Some bl}", "{(3 ≤ length bl.(blk_fields))%nat}",
                           "{Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31}", "{0 ≤ x ≤ tagged_max}",
                           "{0 ≤ k ≤ Z.of_nat (length bl.(blk_fields)) - 3}",
-                          "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
-                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (drop 3 (env_fields h e) ++ stk) (Z.to_nat k) (length bl.(blk_fields) - 3 - Z.to_nat k))]",
-                          "{(length stk + length bl.(blk_fields) - 3 ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+                          "{vl_prog L1 = vl_prog L}", "{(vl_cap L ≤ vl_cap L1)%nat}", "{vl_atoms L1 = vl_atoms L}",
+                          "{vl_code L1 = vl_code L}", "{vl_gdp L1 = vl_gdp L}",
+                          "[vl_code L1 ◁ₗ array code_ly (vl_prog L1 `at_type` int i32)]",
+                          "[vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h e) ++ stk) (Z.to_nat k) (length bl.(blk_fields) - 3 - Z.to_nat k))]",
+                          "{(length stk + length bl.(blk_fields) - 3 + 256 ≤ vl_cap L1)%nat}", "[heap_own L1 h]")]]
         for (i = 0; i < num_args; i++) sp[i] = Field(rocq_env, i + 3);
         rocq_env = Field(rocq_env, 2);
         rocq_extra_args += num_args;

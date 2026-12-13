@@ -104,12 +104,15 @@ value caml_alloc_shr(mlsize_t wosize, tag_t tag);
 [[rc::ensures("own l : w @ vmword<L>")]]
 void caml_initialize(value *fp, value val);
 
-/* The check_stack block of rocq_interprete (rocq_interp.c:589-627, OCaml
+/* The check_stack block of rocq_interprete (rocq_interp.c:611-643, OCaml
    4.14 branch): CHECK_STACK(0), which may reallocate the VM stack, then
    caml_process_pending_actions_exn between Setup_for_gc/Restore_after_gc.
    Trusted: the logical state is unchanged up to a collection (whose roots
    include rocq_global_data), its layout (stack and block addresses) may
-   change; the stack does not shrink, the bytecode does not move. An OCaml exception raised by a signal handler
+   change; the bytecode does not move. CHECK_STACK(0) leaves at least
+   Rocq_stack_threshold / sizeof(value) = 256 words free below sp, and the
+   stack does not shrink (as for rocq_ensure_stack below).
+   An OCaml exception raised by a signal handler
    (Handle_potential_exception) is not modelled. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
@@ -119,24 +122,39 @@ void caml_initialize(value *fp, value val);
 [[rc::ensures("own p : {(L2, pc0, stk, a, e, x)} @ vm_state",
               "[vm_mem L2 (St pc0 stk a e x h2)]", "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}",
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
-              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}")]]
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{(length stk + 256 ≤ vl_cap L2)%nat}")]]
 void rocq_check_stack(struct vm_state *s);
 
-/* CHECK_STACK(size) of ENSURESTACKCAPACITY (rocq_interp.c:103-109, 651):
-   if fewer than size words (plus the threshold) are free below sp, the VM
-   stack is reallocated (realloc_rocq_stack: a new array, the words copied,
-   rocq_sp and sp moved), which allocates nothing on the OCaml heap.
-   Trusted: the logical state, heap included, is unchanged; the layout
-   (stack address and capacity) may change, the stack does not shrink. */
+/* CHECK_STACK(size) (rocq_interp.c:103-109) of ENSURESTACKCAPACITY
+   (rocq_interp.c:651) and RESTART (rocq_interp.c:735): if fewer than size
+   words (plus the threshold, 256 words) are free below sp, the VM stack is
+   reallocated (realloc_rocq_stack: a new array, the words copied, rocq_sp
+   and sp moved), which allocates nothing on the OCaml heap. Afterwards at
+   least size + 256 words are free. The logical state, heap included, is
+   unchanged; the layout (stack address and capacity) may change, the stack
+   does not shrink. Trusted, as an interface: the handlers do not own the
+   stack globals (rocq_stack_low, rocq_stack_high, rocq_stack_threshold,
+   rocq_sp) that CHECK_STACK and realloc_rocq_stack (rocq_memory.c:110-137)
+   use; the trusted part is that these globals describe the stack array of
+   the layout L (vl_stk L = rocq_stack_low, vl_cap L = rocq_stack_high -
+   rocq_stack_low, rocq_stack_threshold = rocq_stack_low + 256), that
+   rocq_stat_alloc returns a fresh array (or raises Out_of_memory: no
+   return), that memmove copies the used words to the top of the new array,
+   and that the collector scans [rocq_sp, rocq_stack_high) of the current
+   array. The capacity claim is checked on a model of the C code of
+   CHECK_STACK and realloc_rocq_stack (theories/Repr/StackRealloc.v,
+   check_stack_cap_spec). */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
-[[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{0 ≤ n}")]]
 [[rc::exists("L2 : vmlay")]]
 [[rc::ensures("own p : {(L2, pc0, stk, a, e, x)} @ vm_state",
               "[vm_mem L2 (St pc0 stk a e x h)]",
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
-              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}")]]
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{(length stk + Z.to_nat n + 256 ≤ vl_cap L2)%nat}")]]
 void rocq_ensure_stack(struct vm_state *s, int size);
 
 /* rocq_memory.h:40 */

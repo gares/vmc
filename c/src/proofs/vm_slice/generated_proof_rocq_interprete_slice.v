@@ -49,10 +49,9 @@ Section proof_rocq_interprete_slice.
         (vm_run (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0)) ∗
         ⌜vl_prog L = vl_prog L0⌝ ∗
         ⌜vl_atoms L = vl_atoms L0⌝ ∗
-        ⌜(vl_cap L0 ≤ vl_cap L)%nat⌝ ∗
         ⌜vl_gdp L = vl_gdp L0⌝ ∗
         ⌜vl_code L = vl_code L0⌝ ∗
-        ⌜rtc (vm_step_full (vl_prog L0) acc0 (vl_gdp L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)⌝
+        ⌜reach (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h) (vl_cap L)⌝
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (
