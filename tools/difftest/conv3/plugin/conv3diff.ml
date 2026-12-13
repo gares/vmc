@@ -1,0 +1,593 @@
+(* Word-level differential test of the conversion test (PLAN.md, workstream
+   F; README.md of this directory): Rocq's [Vconv] against the L3 model
+   [conv3] (theories/Refine/ConvL3.v), through its executable checker
+   [ConvL3Check.cv] (theories/Test/ConvL3Check.v, extracted to
+   Vmc_conv3_model), run on the heap words of the real VM values.
+
+   This plugin runs inside a Rocq built by scripts/vmbuild.sh (variant
+   [hybrid]: the verified C handlers; or [switch]: upstream's interpreter),
+   whose bytecode is not threaded: a code word holds the opcode number, as
+   in the model.
+
+   For a pair [t1], [t2]:
+   - real side: [Vconv.vm_conv_gen CONV], as convdiff;
+   - model side: [Vmsymtable.val_of_constr] gives the two VM values (the
+     same compilation and evaluation as [vm_conv_gen]), the checker reads
+     them as words of the live OCaml heap (below), with
+     - [look]: a block of the heap, its tag and fields as model words
+       ([WInt], [WPtr], [WAtom], [WInfix], and [WCode] for the code
+       pointers of closures and bytecode wrappers);
+     - [code c]: the 32-bit code word at address [4 c] (Rocq's own
+       [rocq_int_tcode]);
+     - the payload decoders: [RelKey n], [inductive] and [Sorts.t] values,
+       compared with [Environ.QInd.equal] and
+       [Conversion.sort_cmp_universes CONV] as [Vconv] does;
+     - the re-entries, built by the checker as [conv3] builds them
+       ([apply_fresh3], [apply_whd3], [type_of_switch3], [branch_arg3] and
+       [apply_switch3]) from primitives: [Vmvalues.val_of_rel], a block
+       allocation, and one run of the real interpreter
+       ([Vmsymtable.vm_interp]) after vm.ml's stack set-up
+       ([rocq_push_ra], [rocq_push_vstack]) on the code, stack,
+       environment and frame the checker read from words;
+   - reference: the kernel's standard conversion, as a third opinion.
+
+   Every value the checker reads (the two values, every re-entry result,
+   recursively through product domains, block fields, accumulator
+   arguments and switch stacks) is also cross-checked: the model's readers
+   ([whd_val_c], [closure_arity3_c], [read_switch_c], [read_annot_c]) on
+   its words against Rocq's [Vmvalues.whd_val], [closure_arity] and the
+   [vswitch] record. A difference is a reader DIFF.
+
+   Verdicts:
+   - [AGREE]    same answer (flagged if the standard conversion differs);
+   - [KNOWN]    Vconv says convertible, conv3 and the standard conversion
+                say not convertible, a stuck match over extended tags was
+                compared, and the Rocq under test has Rocq 9.3.0's
+                [branch_arg] (rocq-prover/rocq#22760, probed at load time);
+   - [KNOWN]    Vconv raises the anomaly of [Vm.decompose_vfun2] (a
+                closure of arity 0: a fixpoint body without a leading
+                lambda, as convdiff's KNOWN) and the checker stops on the
+                arity ([SArity]);
+   - [GAP]      the checker stops on a fixpoint or cofixpoint, which
+                [conv3] does not read yet (open item of PLAN.md, M3);
+   - [OUTSIDE]  the checker stops on an atom outside the fragment
+                (a constant or a section variable: [ConstKey]/[VarKey]);
+   - [SKIP]     the bytecode compiler rejects a term;
+   - [DIFF]     anything else, or a reader difference. *)
+
+module M = Vmc_conv3_model
+
+(* ------------------------------------------------------------------------ *)
+(* Numbers *)
+
+let rec nat_of_int_acc acc n = if n <= 0 then acc else nat_of_int_acc (M.S acc) (n - 1)
+let nat_of_int n = nat_of_int_acc M.O n
+let int_of_nat n = let rec go acc = function M.O -> acc | M.S n -> go (acc + 1) n in go 0 n
+
+let rec pos_of_int n =
+  if n = 1 then M.XH
+  else if n land 1 = 0 then M.XO (pos_of_int (n lsr 1))
+  else M.XI (pos_of_int (n lsr 1))
+let rec int_of_pos = function
+  | M.XH -> 1
+  | M.XO p -> 2 * int_of_pos p
+  | M.XI p -> 2 * int_of_pos p + 1
+let z_of_int n = if n = 0 then M.Z0 else if n > 0 then M.Zpos (pos_of_int n) else M.Zneg (pos_of_int (- n))
+let int_of_z = function M.Z0 -> 0 | M.Zpos p -> int_of_pos p | M.Zneg p -> - (int_of_pos p)
+
+(* ------------------------------------------------------------------------ *)
+(* The live heap as a model heap
+
+   A block met by the checker gets an identity (a positive), and the table
+   [objs] keeps the OCaml value: it is a GC root, so the value stays alive
+   and is updated when the collector moves it. Blocks are never written
+   after their initialisation (ConvL3.v), so a block's reading is cached.
+   The same OCaml block met twice may get two identities: the readers
+   never compare identities. *)
+
+let objs : Obj.t array ref = ref (Array.make 1024 (Obj.repr 0))
+let nobjs = ref 0
+let blocks : (int, M.block) Hashtbl.t = Hashtbl.create 1024
+let atoms : (int, Obj.t) Hashtbl.t = Hashtbl.create 16
+
+let reset_heap () =
+  objs := Array.make 1024 (Obj.repr 0); nobjs := 0; Hashtbl.reset blocks
+
+let register (o : Obj.t) : int =
+  if !nobjs + 1 >= Array.length !objs then begin
+    let a = Array.make (2 * Array.length !objs) (Obj.repr 0) in
+    Array.blit !objs 0 a 0 (Array.length !objs); objs := a
+  end;
+  incr nobjs; (!objs).(!nobjs) <- o; !nobjs
+
+let obj_of_blk (b : M.positive) : Obj.t =
+  let i = int_of_pos b in
+  if i < 1 || i > !nobjs then failwith "conv3diff: unknown block" else (!objs).(i)
+
+(* A code address as a model code index: OCaml's opcode_t is int32_t. *)
+let code_index (addr : nativeint) : M.z =
+  if Nativeint.rem addr 4n <> 0n then failwith "conv3diff: misaligned code pointer";
+  z_of_int (Nativeint.to_int (Nativeint.div addr 4n))
+
+let word_of_obj (o : Obj.t) : M.word =
+  if Obj.is_int o then M.WInt (z_of_int (Obj.obj o : int))
+  else if Obj.size o = 0 then begin
+    (* a static atom: Atom(tag) *)
+    Hashtbl.replace atoms (Obj.tag o) o; M.WAtom (z_of_int (Obj.tag o))
+  end
+  else if Obj.tag o = Obj.infix_tag then
+    (* function [off/3] of a block of mutually recursive closures *)
+    let off = Obj.size o in
+    M.WInfix (pos_of_int (register (Obj.add_offset o (Int32.of_int (- off * 8)))), z_of_int off)
+  else M.WPtr (pos_of_int (register o))
+
+let obj_of_word (w : M.word) : Obj.t =
+  match w with
+  | M.WInt n -> Obj.repr (int_of_z n)
+  | M.WPtr b -> obj_of_blk b
+  | M.WInfix (b, k) -> Obj.add_offset (obj_of_blk b) (Int32.of_int (8 * int_of_z k))
+  | M.WAtom t -> Hashtbl.find atoms (int_of_z t)
+  | M.WCode _ | M.WRet _ -> failwith "conv3diff: a code word is not a value"
+
+(* An odd raw word: an OCaml integer (an info word, an Infix header). *)
+let int_word (r : nativeint) : M.word = M.WInt (z_of_int (Nativeint.to_int (Nativeint.shift_right r 1)))
+
+(* The fields of a block as model words. A closure ([Closure_tag]): up to
+   its environment (the start of environment of its info word, field 1),
+   every third field from 0 is a code pointer, the others are info words
+   and Infix headers (ModelFix's [rec_funs]); then values. A bytecode
+   wrapper ([Abstract_tag], [tcode]): a code pointer. Other unscanned
+   blocks (strings, floats, custom blocks) are not read by the model:
+   their fields are placeholders. *)
+let block_of_obj (o : Obj.t) : M.block =
+  let tag = Obj.tag o and size = Obj.size o in
+  let fields =
+    if tag = Obj.closure_tag then begin
+      let info = Obj.raw_field o 1 in
+      let startenv =
+        Nativeint.to_int (Nativeint.shift_right_logical (Nativeint.shift_left info 8) 9) in
+      List.init size (fun i ->
+          if i < startenv && i mod 3 = 0 then M.WCode (code_index (Obj.raw_field o i))
+          else if i < startenv then int_word (Obj.raw_field o i)
+          else word_of_obj (Obj.field o i))
+    end
+    else if tag = Obj.abstract_tag then
+      List.init size (fun i ->
+          let r = Obj.raw_field o i in
+          if Nativeint.logand r 1n = 0n then M.WCode (code_index r) else int_word r)
+    else if tag >= Obj.no_scan_tag then List.init size (fun _ -> M.WInt M.Z0)
+    else List.init size (fun i -> word_of_obj (Obj.field o i)) in
+  { M.blk_tag = z_of_int tag; M.blk_fields = fields }
+
+let look () (b : M.positive) : M.block option =
+  let i = int_of_pos b in
+  match Hashtbl.find_opt blocks i with
+  | Some bl -> Some bl
+  | None ->
+    if i < 1 || i > !nobjs then None
+    else begin
+      let bl = block_of_obj (!objs).(i) in
+      Hashtbl.replace blocks i bl; Some bl
+    end
+
+(* The code: [rocq_int_tcode] reads the code word at an offset of the code
+   pointer of a [tcode] (an [Abstract_tag] block whose field is the code
+   pointer); [code_ptr] is such a block, pointed at the address. *)
+external int_tcode : Obj.t -> int -> int = "rocq_int_tcode"
+let code_ptr = Obj.new_block Obj.abstract_tag 1
+let code (c : M.z) : M.z option =
+  Obj.set_raw_field code_ptr 0 (Nativeint.mul 4n (Nativeint.of_int (int_of_z c)));
+  Some (z_of_int (int_tcode code_ptr 0))
+
+(* ------------------------------------------------------------------------ *)
+(* Payload decoders *)
+
+let dec_rel (p : M.word) : M.nat option =
+  match obj_of_word p with
+  | o when Obj.is_block o && Obj.tag o = 2 && Obj.size o = 1 && Obj.is_int (Obj.field o 0) ->
+    (match (Obj.obj o : Vmvalues.id_key) with
+     | Vmvalues.RelKey n -> Some (nat_of_int n)
+     | _ -> None)
+  | _ -> None
+
+let dec_ind (p : M.word) : Names.inductive option =
+  match obj_of_word p with
+  | o when Obj.is_block o && Obj.tag o = 0 && Obj.size o = 2 && Obj.is_int (Obj.field o 1) ->
+    Some (Obj.obj o : Names.inductive)
+  | _ -> None
+
+let dec_sort (p : M.word) : Sorts.t option = Some (Obj.obj (obj_of_word p) : Sorts.t)
+
+(* ------------------------------------------------------------------------ *)
+(* Reader cross-check: the model's readers against Rocq's on a value *)
+
+let fuel = 100_000
+let nfuel = nat_of_int fuel
+let mismatches : string list ref = ref []
+let checked = ref 0
+let mismatch s = if not (List.mem s !mismatches) then mismatches := s :: !mismatches
+
+let rec pp_word = function
+  | M.WInt n -> Printf.sprintf "int %d" (int_of_z n)
+  | M.WPtr b -> Printf.sprintf "ptr #%d" (int_of_pos b)
+  | M.WAtom t -> Printf.sprintf "atom %d" (int_of_z t)
+  | M.WCode c -> Printf.sprintf "code %x" (4 * int_of_z c)
+  | M.WRet c -> Printf.sprintf "ret %x" (4 * int_of_z c)
+  | M.WInfix (b, k) -> Printf.sprintf "infix #%d+%d" (int_of_pos b) (int_of_z k)
+
+let pp_kind (k : Vmvalues.kind) = Pp.string_of_ppcmds (Vmvalues.pr_kind k)
+
+let is_fix_kind (k : Vmvalues.kind) =
+  match k with
+  | Values.Vfix _ | Values.Vcofix _ -> true
+  | Values.Vaccu (_, stk) -> List.exists (function Vmvalues.Zfix _ -> true | _ -> false) stk
+  | _ -> false
+
+let same (w : M.word) (o : Obj.t) = obj_of_word w == o
+
+(* What the cross-check met, over the whole run (printed by the summary):
+   evidence that the corpus exercises each reader. *)
+let features : (string, int) Hashtbl.t = Hashtbl.create 16
+let ext_switch_seen = ref false   (* in the current pair *)
+let feature f =
+  if f = "switch: extended tags" then ext_switch_seen := true;
+  Hashtbl.replace features f (1 + (match Hashtbl.find_opt features f with Some n -> n | None -> 0))
+
+let budget = ref 0
+
+let rec crosscheck depth (o : Obj.t) =
+  if depth > 0 && !budget > 0 then begin
+    decr budget; incr checked;
+    let w = word_of_obj o in
+    let rk = Vmvalues.whd_val (Obj.obj o) in
+    let mw = M.whd_val_c look code nfuel () w in
+    let bad what = mismatch (Printf.sprintf "%s: model reads %s, Rocq reads %s" what
+                               (match mw with None -> "nothing" | Some _ -> "another kind") (pp_kind rk)) in
+    match rk, mw with
+    | Values.Vconst n, Some (M.W3const z) -> feature "integer"; if int_of_z z <> n then bad "integer"
+    | Values.Vblock b, Some (M.W3block (t, fs)) ->
+      feature (if Vmvalues.bsize b = 0 then "static atom block" else "block");
+      if Vmvalues.btag b >= Obj.last_non_constant_constructor_tag then feature "block of extended tag";
+      if int_of_z t <> Vmvalues.btag b || List.length fs <> Vmvalues.bsize b then bad "block"
+      else List.iteri (fun i f ->
+          let v = Obj.repr (Vmvalues.bfield b i) in
+          if not (same f v) then bad "block field";
+          crosscheck (depth - 1) v) fs
+    | Values.Vprod p, Some (M.W3prod (d, c)) ->
+      feature "product";
+      if not (same d (Obj.repr (Vmvalues.dom p)) && same c (Obj.repr (Vmvalues.codom p))) then bad "product";
+      crosscheck (depth - 1) (Obj.repr (Vmvalues.dom p))
+    | Values.Vfun f, Some (M.W3fun _) ->
+      feature (if M.is_opc code (match M.closure_of_c look () w with Some (c, _) -> c | None -> M.Z0) M.RESTART
+               then "closure: partial application (RESTART)" else "closure");
+      if Obj.size o > 2 then feature "closure with environment";
+      let ra = try Some (Vmvalues.closure_arity f) with Failure _ -> None in
+      let ma = Option.map int_of_z (M.closure_arity3_c look code () w) in
+      if ra <> ma then
+        mismatch (Printf.sprintf "closure arity: model %s, Rocq %s"
+                    (match ma with Some a -> string_of_int a | None -> "none")
+                    (match ra with Some a -> string_of_int a | None -> "failure"))
+    | Values.Vaccu (a, stk), Some (M.W3accu (_, a3, stk3)) ->
+      let ao = Obj.repr a in
+      feature (match a3 with M.A3id _ -> "accumulator: variable" | M.A3ind _ -> "accumulator: inductive type"
+                             | M.A3sort _ -> "accumulator: sort");
+      let atom_ok = match a3 with
+        | M.A3id p -> Obj.tag ao = 0 && same p (Obj.field ao 0)
+        | M.A3ind p -> Obj.tag ao = 1 && same p (Obj.field ao 0)
+        | M.A3sort p -> Obj.tag ao = 2 && same p (Obj.field ao 0) in
+      if not atom_ok then bad "atom";
+      if List.length stk <> List.length stk3 then bad "accumulator stack"
+      else List.iter2 (fun z z3 -> match z, z3 with
+          | Vmvalues.Zapp args, M.Z3app ws ->
+            feature "accumulator arguments";
+            if Vmvalues.nargs args <> List.length ws then bad "accumulator arguments"
+            else List.iteri (fun i w ->
+                let v = Obj.repr (Vmvalues.arg args i) in
+                if not (same w v) then bad "accumulator argument";
+                crosscheck (depth - 1) v) ws
+          | Vmvalues.Zswitch sw, M.Z3switch z ->
+            feature (if sw.Vmvalues.sw_annot.Vmvalues.tailcall then "switch: tail" else "switch: non-tail");
+            if Array.length sw.Vmvalues.sw_stk > 0 then feature "switch: with a stack";
+            if Array.exists (fun (t, a) -> t >= Obj.last_non_constant_constructor_tag && a > 0)
+                sw.Vmvalues.sw_annot.Vmvalues.rtbl then feature "switch: extended tags";
+            if not (same z (Obj.repr sw)) then bad "switch record";
+            crosscheck_switch depth sw z
+          | _ -> bad "zipper") stk stk3
+    | _, None when is_fix_kind rk -> feature "fixpoint (not read)"   (* fixpoints: not read by conv3 (GAP) *)
+    | (Values.Vint64 _ | Values.Vfloat64 _ | Values.Vstring _ | Values.Varray _), None -> ()
+    | _ -> bad "value"
+  end
+
+and crosscheck_switch depth (sw : Vmvalues.vswitch) (z : M.word) =
+  let open Vmvalues in
+  match M.read_switch_c look () z with
+  | None -> mismatch "switch record: model reads nothing"
+  | Some s3 ->
+    let tcode_index (t : tcode) = code_index (Obj.raw_field (Obj.repr t) 0) in
+    if s3.M.s3_type_code <> tcode_index sw.sw_type_code || s3.M.s3_code <> tcode_index sw.sw_code
+    then mismatch "switch record: code pointers";
+    if not (same s3.M.s3_annot (Obj.repr sw.sw_annot) && same s3.M.s3_env (Obj.repr sw.sw_env))
+    then mismatch "switch record: annotation or environment";
+    if List.length s3.M.s3_stk <> Array.length sw.sw_stk then mismatch "switch record: stack size"
+    else List.iteri (fun i w ->
+        if not (same w (Obj.repr sw.sw_stk.(i))) then mismatch "switch record: stack";
+        crosscheck (depth - 1) (Obj.repr sw.sw_stk.(i))) s3.M.s3_stk;
+    match M.read_annot_c look () s3.M.s3_annot with
+    | None -> mismatch "switch annotation: model reads nothing"
+    | Some (rt, tc) ->
+      let rt = List.map (fun (t, a) -> int_of_z t, int_of_z a) rt in
+      if rt <> Array.to_list sw.sw_annot.rtbl then mismatch "switch annotation: rtbl";
+      if tc <> sw.sw_annot.tailcall then mismatch "switch annotation: tailcall"
+
+let crosscheck_word (w : M.word) = budget := 20_000; crosscheck 200 (obj_of_word w)
+
+(* ------------------------------------------------------------------------ *)
+(* Re-entries: vm.ml's functions *)
+
+let oracle_error : string option ref = ref None
+(* After a reader difference no more re-entry is run: the interpreter
+   would run on inputs the model misread (and may crash). *)
+let oracle name f =
+  if !mismatches <> [] then None else
+  try let r = f () in r
+  with e when CErrors.noncritical e || (match e with Assert_failure _ -> true | _ -> false) ->
+    (if !oracle_error = None then oracle_error := Some (name ^ ": " ^ Printexc.to_string e)); None
+
+let result (v : Vmvalues.values) : M.word =
+  let w = word_of_obj (Obj.repr v) in crosscheck_word w; w
+
+(* The primitives are vm.ml's: its externals, and [Vmsymtable.vm_interp]
+   (vm.ml's [interprete]); every input comes from the checker: the code
+   index of the closure, the arguments, the switch record's code, stack
+   and environment as the model read them, the tail-call flag and the
+   branch argument. vm.ml's own [stop] and [popstop_code] are not exported:
+   this plugin allocates the same code ([rocq_pushpop]: [STOP], or
+   [POP n; STOP]). *)
+external push_ra : Vmvalues.tcode -> unit = "rocq_push_ra"
+external push_vstack : Vmvalues.vstack -> int -> unit = "rocq_push_vstack"
+external mk_popstop_code : int -> Vmvalues.tcode = "rocq_pushpop"
+
+let popstop_tbl : (int, Vmvalues.tcode) Hashtbl.t = Hashtbl.create 16
+let popstop_code n =
+  match Hashtbl.find_opt popstop_tbl n with
+  | Some c -> c
+  | None -> let c = mk_popstop_code n in Hashtbl.replace popstop_tbl n c; c
+let stop = popstop_code 0
+
+(* A [tcode] for a model code index. *)
+let tcode_of_index (c : M.z) : Vmvalues.tcode =
+  let b = Obj.new_block Obj.abstract_tag 1 in
+  Obj.set_raw_field b 0 (Nativeint.mul 4n (Nativeint.of_int (int_of_z c)));
+  Obj.obj b
+
+let value (w : M.word) : Vmvalues.values = Obj.obj (obj_of_word w)
+let vstack (ws : M.word list) : Vmvalues.vstack = Array.of_list (List.map value ws)
+
+let fresh () k m =
+  oracle "val_of_rel" (fun () ->
+      let k = int_of_nat k in
+      Some ((), List.init (int_of_nat m) (fun i -> result (Vmvalues.val_of_rel (k + i)))))
+
+let alloc () t ws =
+  oracle "alloc" (fun () ->
+      let vs = List.map obj_of_word ws in
+      let b = Obj.new_block (int_of_z t) (List.length vs) in
+      List.iteri (fun i v -> Obj.set_field b i v) vs;
+      Some ((), word_of_obj b))
+
+(* [apply_varray]: [push_ra stop], the arguments, then the closure's code
+   with the closure as accumulator and environment. *)
+let apply () c vf args =
+  oracle "apply_varray" (fun () ->
+      let n = List.length args in
+      if n = 0 then None
+      else begin
+        let tc = tcode_of_index c and args = vstack args and f = value vf in
+        push_ra stop;
+        push_vstack args 0;
+        Some ((), result (Vmsymtable.vm_interp tc f (Obj.magic f : Vmvalues.vm_env) (n - 1)))
+      end)
+
+(* [type_of_switch]. *)
+let tysw () (sw : M.vswitch3) =
+  oracle "type_of_switch" (fun () ->
+      let tc = tcode_of_index sw.M.s3_type_code and stk = vstack sw.M.s3_stk in
+      let env : Vmvalues.vm_env = Obj.obj (obj_of_word sw.M.s3_env) in
+      push_vstack stk 0;
+      Some ((), result (Vmsymtable.vm_interp tc Vmvalues.crazy_val env 0)))
+
+(* [apply_switch]; the stack size to reserve is the annotation's
+   [max_stack_size] (not read by the model: a resource, not a value). *)
+let branch () (sw : M.vswitch3) tailcall arg =
+  oracle "apply_switch" (fun () ->
+      let c = tcode_of_index sw.M.s3_code and stk = vstack sw.M.s3_stk in
+      let env : Vmvalues.vm_env = Obj.obj (obj_of_word sw.M.s3_env) in
+      let mss = (Obj.obj (Obj.field (obj_of_word sw.M.s3_annot) 2) : int) in
+      let a = value arg in
+      if tailcall then (push_ra stop; push_vstack stk mss)
+      else (push_vstack stk mss; push_ra (popstop_code (Array.length stk)));
+      Some ((), result (Vmsymtable.vm_interp c a env 0)))
+
+let ops = { M.so_code = code; M.so_fresh = fresh; M.so_alloc = alloc; M.so_apply = apply;
+            M.so_type = tysw; M.so_branch = branch }
+
+(* ------------------------------------------------------------------------ *)
+(* The three sides *)
+
+exception Outside of string
+
+type answer = Conv | NotConv | NoAnswer of string
+
+let string_of_answer = function
+  | Conv -> "convertible"
+  | NotConv -> "not convertible"
+  | NoAnswer s -> "no answer (" ^ s ^ ")"
+
+let real_side env sigma t1 t2 : answer =
+  match Vconv.vm_conv_gen Conversion.CONV sigma env
+          (Environ.universes env, Conversion.checked_universes) t1 t2 with
+  | Result.Ok _ -> Conv
+  | Result.Error _ -> NotConv
+  | exception (Sys.Break as e) -> raise e
+  | exception e -> NoAnswer ("exception " ^ Printexc.to_string e)
+
+let reference_side env t1 t2 : answer =
+  match Conversion.conv env t1 t2 with
+  | Result.Ok () -> Conv
+  | Result.Error () -> NotConv
+  | exception (Sys.Break as e) -> raise e
+  | exception e -> NoAnswer ("exception " ^ Printexc.to_string e)
+
+let string_of_stuck = function
+  | M.SFuel -> "out of fuel"
+  | M.SRead w -> "no reading of " ^ pp_word w
+  | M.SArity -> "closure arity (decompose_vfun2's 0 < arity)"
+  | M.SEta -> "eta against a value that is not a function or an accumulator"
+  | M.SDec -> "atom payload outside the fragment"
+  | M.SSwitch w -> "switch record or annotation not read: " ^ pp_word w
+  | M.SOracle -> "re-entry failed"
+
+let string_of_verdict = function
+  | M.VConv -> "convertible"
+  | M.VNot -> "not convertible"
+  | M.VStuck s -> "stuck (" ^ string_of_stuck s ^ ")"
+
+(* The model side: the values, as [vm_conv_gen] computes them, and the
+   checker at depth [nb_rel env = 0]. *)
+let model_side env sigma t1 t2 : M.verdict =
+  let v1 = Vmsymtable.val_of_constr env sigma t1 and v2 = Vmsymtable.val_of_constr env sigma t2 in
+  let w1 = result v1 and w2 = result v2 in
+  let univs = Environ.universes env in
+  let ind_eqb i1 i2 = Environ.QInd.equal env i1 i2 in
+  let sort_convb s1 s2 =
+    match fst (Conversion.sort_cmp_universes Conversion.CONV s1 s2
+                 (univs, Conversion.checked_universes)) with
+    | Result.Ok _ -> true
+    | Result.Error _ -> false in
+  M.cv look dec_rel dec_ind ind_eqb dec_sort sort_convb ops ops nfuel M.O () w1 () w2
+
+(* Does the Rocq under test have the [Vmvalues.branch_arg] of Rocq 9.3.0
+   (rocq-prover/rocq#22760: the fresh variables of an extended-tag
+   constructor start at [k + 1]), fixed in 9.3.1 by PR #22811, which
+   [conv3]'s [branch_arg3] mirrors? *)
+let branch_arg_bug =
+  let b = Obj.repr (Vmvalues.branch_arg 0 (Obj.last_non_constant_constructor_tag + 5, 1)) in
+  Obj.field b 1 == Obj.repr (Vmvalues.val_of_rel 1)
+
+(* Is the word a fixpoint, as Rocq reads it? *)
+let reads_as_fix (w : M.word) =
+  try is_fix_kind (Vmvalues.whd_val (Obj.obj (obj_of_word w))) with _ -> false
+
+let contains (s : string) (sub : string) : bool =
+  let n = String.length s and m = String.length sub in
+  let rec go i = i + m <= n && (String.sub s i m = sub || go (i + 1)) in
+  go 0
+
+(* ------------------------------------------------------------------------ *)
+(* Tests *)
+
+type verdict =
+  | Agree of answer * string list
+  | Known of string
+  | Gap of string
+  | Outside_v of string
+  | Skip of string
+  | Diff of string
+
+let results : (string * verdict) list ref = ref []
+let total_checked = ref 0
+
+let check name env sigma t1 t2 =
+  reset_heap (); mismatches := []; checked := 0; oracle_error := None; ext_switch_seen := false;
+  let verdict =
+    try
+      (try ignore (Vmsymtable.val_of_constr env sigma t1); ignore (Vmsymtable.val_of_constr env sigma t2)
+       with Not_found | Invalid_argument _ | Vmerrors.CompileError _ ->
+         raise (Outside "the bytecode compiler rejects it"));
+      let real = real_side env sigma t1 t2 in
+      let model = try model_side env sigma t1 t2
+        with e when CErrors.noncritical e -> M.VStuck M.SOracle in
+      let refc = reference_side env t1 t2 in
+      let flags = if refc <> real then ["standard conversion: " ^ string_of_answer refc] else [] in
+      let desc () = Printf.sprintf "Vconv: %s, conv3: %s, standard conversion: %s%s"
+          (string_of_answer real) (string_of_verdict model) (string_of_answer refc)
+          (match !oracle_error with Some e -> "; re-entry error: " ^ e | None -> "") in
+      if !mismatches <> [] then
+        Diff ("reader: " ^ String.concat "; " (List.rev !mismatches) ^ "; " ^ desc ())
+      else match real, model with
+        | Conv, M.VConv | NotConv, M.VNot -> Agree (real, flags)
+        | NoAnswer r, M.VStuck M.SArity
+          when contains r "vm.ml" && contains r "line 79" && contains r "Assertion failed" ->
+          Known ("Vconv: anomaly (Vm.decompose_vfun2: closure of arity 0, a fixpoint body \
+                  without a leading lambda), conv3: no rule (arity 0)")
+        | Conv, M.VNot when refc = NotConv && branch_arg_bug && !ext_switch_seen ->
+          Known "Vconv: convertible, conv3 and the standard conversion: not convertible; \
+                 the Rocq under test has Rocq 9.3.0's Vmvalues.branch_arg on extended tags \
+                 (rocq-prover/rocq#22760, fixed by PR #22811 in 9.3.1, mirrored by conv3)"
+        | _, M.VStuck (M.SRead w) when reads_as_fix w ->
+          Gap ("conv3 has no rule for fixpoints; " ^ desc ())
+        | _, M.VStuck M.SDec -> Outside_v (desc ())
+        | _ -> Diff (desc ())
+    with
+    | Outside what -> Skip what
+    | Failure msg -> Diff msg
+    | e when CErrors.noncritical e -> Diff ("exception: " ^ Pp.string_of_ppcmds (CErrors.print e))
+  in
+  total_checked := !total_checked + !checked;
+  reset_heap ();
+  results := (name, verdict) :: !results;
+  let open Pp in
+  let head = match verdict with
+    | Agree (a, []) -> str "AGREE (" ++ str (string_of_answer a) ++ str ")"
+    | Agree (a, fl) -> str "AGREE (" ++ str (string_of_answer a) ++ str "; "
+                       ++ prlist_with_sep (fun () -> str "; ") str fl ++ str ")"
+    | Known s -> str "KNOWN (" ++ str s ++ str ")"
+    | Gap s -> str "GAP (" ++ str s ++ str ")"
+    | Outside_v s -> str "OUTSIDE (" ++ str s ++ str ")"
+    | Skip s -> str "SKIP (" ++ str s ++ str ")"
+    | Diff s -> str "DIFF (" ++ str s ++ str ")" in
+  Feedback.msg_notice (str "[conv3diff] " ++ str name ++ str ": " ++ head
+                       ++ str (Printf.sprintf " [%d values cross-checked]" !checked))
+
+let interp env sigma c =
+  let sigma, c = Constrintern.interp_constr_evars env sigma c in
+  if Evarutil.has_undefined_evars sigma c then
+    CErrors.user_err Pp.(str "[conv3diff] the term has unresolved existential variables");
+  sigma, c
+
+let run name c1 c2 =
+  let env = Global.env () in
+  let sigma = Evd.from_env env in
+  let sigma, t1 = interp env sigma c1 in
+  let sigma, t2 = interp env sigma c2 in
+  let sigma = Evd.minimize_universes sigma in
+  let t1 = EConstr.to_constr sigma t1 and t2 = EConstr.to_constr sigma t2 in
+  let env = Environ.push_context_set ~strict:false (Evd.universe_context_set sigma) env in
+  check name env (Genlambda.empty_evars env) t1 t2
+
+let summary () =
+  let l = List.rev !results in
+  let count f = List.length (List.filter (fun (_, v) -> f v) l) in
+  let ac = count (function Agree (Conv, _) -> true | _ -> false)
+  and an = count (function Agree (NotConv, _) -> true | _ -> false)
+  and fl = count (function Agree (_, _ :: _) -> true | _ -> false)
+  and kn = count (function Known _ -> true | _ -> false)
+  and gp = count (function Gap _ -> true | _ -> false)
+  and ou = count (function Outside_v _ -> true | _ -> false)
+  and sk = count (function Skip _ -> true | _ -> false)
+  and df = count (function Diff _ -> true | _ -> false) in
+  let open Pp in
+  Feedback.msg_notice
+    (str (Printf.sprintf "[conv3diff] SUMMARY: %d pairs: %d agree (%d convertible, %d not convertible; %d flagged), %d known, %d gap (fixpoints), %d outside, %d skipped, %d DIFF; %d values cross-checked"
+            (List.length l) (ac + an) ac an fl kn gp ou sk df !total_checked));
+  Feedback.msg_notice
+    (str "[conv3diff] readers exercised: "
+     ++ prlist_with_sep (fun () -> str ", ") (fun (f, n) -> str (Printf.sprintf "%s %d" f n))
+       (List.sort compare (Hashtbl.fold (fun f n l -> (f, n) :: l) features [])));
+  Hashtbl.reset features;
+  results := []; total_checked := 0;
+  if df > 0 then
+    CErrors.user_err (str "[conv3diff] differences: "
+                      ++ prlist_with_sep (fun () -> str ", ") str
+                        (List.filter_map (fun (n, v) -> match v with
+                             | Diff _ -> Some n | _ -> None) l))

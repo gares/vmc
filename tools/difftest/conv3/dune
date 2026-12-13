@@ -1,0 +1,9 @@
+; Extraction of the word-level conversion checker (theories/Test/ConvL3Check.v)
+; for the differential test of conv3 against Rocq's Vconv (README.md).
+; The plugin (plugin/) is built by scripts/conv3diff.sh against a Rocq
+; built by scripts/vmbuild.sh, outside dune.
+(rocq.extraction
+ (prelude Extract)
+ (extracted_modules vmc_conv3_model)
+ (theories Stdlib ExtLib Ltac2 Equations MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC
+  stdpp iris caesium lithium refinedc.typing refinedc.typing.automation RecordUpdate VMC))
