@@ -34,7 +34,7 @@ From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model ModelExt.
 From VMC.Repr Require Loop.
 From VMC.Refine Require Import Repr Sim SimExt SimSwitch Progress Boundary.
-From VMC.Machine Require CodeBound.
+From VMC.Machine Require CodeBound Dyn.
 Local Open Scope Z_scope.
 
 (** The loop's hypothesis on the full machine ([Loop.vm_safe_full]): the
@@ -181,5 +181,20 @@ case: (Hdyn s Hst) => Hx [Hpam Hd]. split=> //. split=> // op p Hpc Hop.
 have Hb := CodeBound.binv_star B prog gd Hc Hgd _ _ Hb0 Hst.
 have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
 apply: (l2_instr_bound prog gd B Hc Hr Hs op p s Hpc Hp Hop _ (Hd _ _ Hpc Hop)).
+case: (Hsafe s Hst) => o Ho. exists o. exact: M.step_sound.
+Qed.
+
+(** [l2_dyn_ok] from [Dyn.dyn] (which the simulation gives on the runs of
+    compiled code) and [l2_extra]: [rocq_extra_args] counts pending
+    arguments, which are on the stack; that it fits in a tagged integer is
+    a resource bound that L2's unbounded stack does not give. *)
+Lemma l2_dyn_ok_of_dyn prog gd s0 :
+  prog_small prog → safe prog gd s0 →
+  (∀ s, M.star prog gd s0 s → l2_extra s) →
+  (∀ s, M.star prog gd s0 s → Dyn.dyn prog s) →
+  ∀ s, M.star prog gd s0 s → l2_dyn_ok prog s.
+Proof.
+move=> Hs Hsafe Hx Hd s Hst. split; first exact: Hx. split; first exact: Dyn.dyn_pam (Hd _ Hst).
+move=> op p Hpc Hop. apply: (l2_dyn_bound prog gd Hs op p s Hpc Hop _ (Hd _ Hst)).
 case: (Hsafe s Hst) => o Ho. exists o. exact: M.step_sound.
 Qed.

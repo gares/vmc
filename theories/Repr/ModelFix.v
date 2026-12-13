@@ -221,7 +221,7 @@ Section pre_grabrec.
     - (* not an accumulator *)
       split=> ?; last lia. split; first lia.
       eexists; split_and!; [eassumption|apply: is_accu_word_arg; [eassumption|]|..].
-      + move=> b' [t fs] Ew Hb; subst; apply: Htg; [lia|eassumption|exact Hb].
+      + move=> b' [t fs] Ew Hb; subst; apply: Htg; [lia|lia|eassumption|exact Hb].
       + move=> _. do 4 eexists; split_and!; first [reflexivity|eassumption|lia].
       + congruence.
     - (* partial application *)
@@ -236,7 +236,7 @@ Section pre_grabrec.
       eexists; split_and!.
       + exact Hw.
       + apply: is_accu_word_arg; [eassumption|].
-        move=> b' [t fs] Ew Hb; subst; apply: Htg; [lia|exact Hw|exact Hb].
+        move=> b' [t fs] Ew Hb; subst; apply: Htg; [lia|lia|exact Hw|exact Hb].
       + by move=> [].
       + move=> _. do 4 eexists.
         apply: drop_args3. lia.

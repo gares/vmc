@@ -30,7 +30,8 @@
 
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
-From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Import Opcodes Values Machine Dyn.
+From VMC.Machine Require StackCheck.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -654,6 +655,34 @@ elim: j R' => [|j IH] R'.
   by rw Hf /= (nth_val_nth_error _ _ _ Hv) Hv'.
 Qed.
 
+Lemma skipn_nth_cons {A} (l : list A) k x :
+  nth_error l k = Some x -> skipn k l = x :: skipn (S k) l.
+Proof. elim: l k => [|y l IH] [|k] //=; [by case=> ->|exact: IH]. Qed.
+
+(** The words the fused [Kpush; Kacc n] pairs read below the pushed ones
+    are values: those PUSHACCMANY copies ([StackCheck.pam_ok]). *)
+Lemma sexec_rep_acc_vals n j R R' :
+  sexec (concat (repeat [Kpush; Kacc n] (S j))) R = Some R' ->
+  Forall (fun it => exists v, it = SVal v) (skipn (n - j) (firstn n (r_sp R))).
+Proof.
+elim: j R' => [|j IH] R'.
+- move=> _. rw Nat.sub_0_r skipn_all2 // length_firstn. lia.
+- rw concat_repeat_S sexec_app. case Hj': sexec => [Rj|] //= _.
+  have Hprev := IH Rj Hj'.
+  have [Hf [Hv _]] := sexec_rep_acc n j R Rj Hj'.
+  have [nw [Esp [Hl _]]] := StackCheck.fill_inv (fun _ => True) n j _ _ Hf
+    ltac:(by apply/Forall_forall).
+  case: (Nat.le_gt_cases n j) => Hnj.
+  + by rw (_ : n - S j = n - j); first lia.
+  + move: Hv. rw Esp /nth_val nth_error_app2; first lia.
+    rw Hl (_ : n - j = S (n - S j)); first lia.
+    cbn [nth_error]. case Ei: (nth_error (r_sp R) (n - S j)) => [[v|]|] // _.
+    rw (skipn_nth_cons _ _ (SVal v)).
+      by rw List.nth_error_firstn; case: Nat.ltb_spec => //; lia.
+    rw (_ : S (n - S j) = n - j); first lia.
+    constructor; [by exists v|exact: Hprev].
+Qed.
+
 Lemma sexec_rep_envacc n j R R' :
   1 <= j <= n + 1 ->
   sexec (concat (map (fun i => [Kpush; Kenvacc (n - i)]) (seq 0 j))) R = Some R' ->
@@ -699,7 +728,7 @@ Local Ltac to_state :=
 
 Local Ltac stepdec I :=
   match goal with
-  | |- star _ _ _ (at_pc (Cpos ?p) _) =>
+  | |- gstar _ _ _ (at_pc (Cpos ?p) _) =>
       have Hd : decode c (Cpos q) = Some (I, p) by fin
   end.
 
@@ -779,7 +808,7 @@ Lemma sl_exec W rest q R R' :
   (step1 (W ++ rest)).2 = rest -> W <> [] -> forallb straight W ->
   sexec W R = Some R' ->
   placed q (emit_code (W ++ rest)) ->
-  exists q', star c gd (at_pc (Cpos q) R) (at_pc (Cpos q') R') /\
+  exists q', gstar c gd (at_pc (Cpos q) R) (at_pc (Cpos q') R') /\
              placed q' (emit_code rest).
 Proof.
 move=> Hst HW Hstr Hex; rw emit_code_step.
@@ -794,12 +823,12 @@ case: i Hi => //.
   move=> n _ [<-] /app_eq_r -> Hits; rw /= /nth_val.
   case Hv: nth_error => [[v|]|] //= [<-].
   have [Hd _] := decode_instr (Kacc n) _ q [] erefl erefl ltac:(by rw app_nil_r).
-  by apply: star_one; to_state; apply: SR_acc Hd _; rw /nth_val Hv.
+  by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_acc Hd _; rw /nth_val Hv.
 - (* Kenvacc *)
   move=> n _ [<-] /app_eq_r -> Hits; rw /=.
   case Hv: field => [v|] //= [<-].
   have [Hd _] := decode_instr (Kenvacc n) _ q [] erefl erefl ltac:(by rw app_nil_r).
-  by apply: star_one; to_state; apply: SR_envacc Hd Hv.
+  by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_envacc Hd Hv.
 - (* Kpush *)
   move=> _.
   case: W1 Hstr => [|i2 W2] Hstr.
@@ -818,7 +847,7 @@ case: i Hi => //.
       end; try rw E in HX; lencontra).
     all: case: Es => Eits; subst its; rw /= in Hex; case: Hex => <-.
     all: have [Hd _] := decode_instr Kpush _ q [] erefl erefl ltac:(by rw app_nil_r).
-    all: by apply: star_one; to_state; apply: SR_push Hd.
+    all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_push Hd.
   + move: Hstr => /andP [Hi2 Hstr].
     case: i2 Hi2 => // [n|n||n|n|cst] _ Es Hits Hex; rw /= in Es.
     * (* PUSHACC, PUSHACCMANY *)
@@ -829,8 +858,13 @@ case: i Hi => //.
          move: HX => /app_inv_tail HX; subst W2.
          have {}Hex : sexec (concat (repeat [Kpush; Kacc n] (S (nb - 1)))) R = Some R' by [].
          have [Hf [Hv [He Hx]]] := sexec_rep_acc n (nb - 1) R R' Hex.
+         have Hvals := sexec_rep_acc_vals n (nb - 1) R R' Hex.
          stepdec (Ipushaccmany n nb).
-         apply: star_one; to_state; rw He Hx.
+         apply: gstar_one; last first.
+           eapply dyn_at; first exact: Hd.
+           rw /dyn_instr /= (_ : n + 1 - nb = n - (nb - 1)); first lia.
+           exact: Hvals.
+         to_state; rw He Hx.
          by apply: SR_pushaccmany Hd _ Hf Hv; lia.
       -- case: Es => Eits /app_eq_r EW; subst its W2.
          rw /= /nth_val in Hex.
@@ -838,10 +872,10 @@ case: i Hi => //.
          rw /= in Hex; case: Hex => <-.
          case: (Nat.eqb_spec n 0) => [En|Hn0].
          ++ subst n; move: Hv => /= [<-]; rw /= in Hits; stepdec Ipush.
-            by apply: star_one; to_state; apply: SR_push Hd.
+            by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_push Hd.
          ++ have E0 : (n =? 0) = false by apply/Nat.eqb_neq.
             rw E0 in Hits; have Hd := decode_pushacc_win n q Hn0 Hits.
-            by apply: star_one; to_state; apply: SR_pushacc Hd _; rw /nth_val Hv.
+            by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushacc Hd _; rw /nth_val Hv.
     * (* PUSHENVACC, PUSHENVACCMANY *)
       have := push_envacc_chain_suffix n (W2 ++ rest) 1.
       case E: (push_envacc_chain n (W2 ++ rest) 1) Es => [nb c'] Es [Hnb [Hmax HX]].
@@ -856,7 +890,7 @@ case: i Hi => //.
                         = Some R' by rw -HW.
          have [vs [Hv [Hs [Hsp [He Hx]]]]] := sexec_rep_envacc n nb R R' ltac:(lia) Hex.
          stepdec (Ipushenvaccmany (n + 1 - nb) nb).
-         apply: star_one; to_state; rw Hsp He Hx.
+         apply: gstar_one; last dyn_safe_tac; to_state; rw Hsp He Hx.
          apply: SR_pushenvaccmany Hd _ _ _; first lia.
          ++ by rw Nat.add_comm.
          ++ by rw Nat.add_comm.
@@ -865,7 +899,7 @@ case: i Hi => //.
          case Hv: (field (r_env R) (2 + n)) Hex => [v|] Hex //.
          rw /= in Hex; case: Hex => <-.
          have Hd := decode_pushenvacc_win n q Hits.
-         by apply: star_one; to_state; apply: SR_pushenvacc Hd Hv.
+         by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushenvacc Hd Hv.
     * (* Kpush; Kpush *) exfalso; case: Es => _ E; lencontra.
     * (* Kpush; Kpop *) exfalso; case: Es => _ E; lencontra.
     * (* PUSHOFFSETCLOSURE *)
@@ -874,17 +908,17 @@ case: i Hi => //.
       case Hv: (offset_closure (r_env R) (closure_ofs n)) Hex => [v|] Hex //.
       rw /= in Hex; case: Hex => <-.
       have Hd := decode_pushoffsetclosure_win n q Hits.
-      by apply: star_one; to_state; apply: SR_pushoffsetclosure Hd Hv.
+      by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushoffsetclosure Hd Hv.
     * (* PUSHCONST, PUSHGETGLOBAL *)
       case: Es => Eits /app_eq_r EW; subst its W2.
       case: cst Hits Hex => [k|s0|ind|v] Hits Hex.
       { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
         rw /= Hk in Hex; case: Hex => <-.
         have Hd := decode_pushconst_win k q Hk Hits.
-        by apply: star_one; to_state; apply: SR_pushconst Hd. }
+        by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushconst Hd. }
       all: rw /= in Hex; case: Hex => <-.
       all: have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
-      all: by apply: star_one; to_state; apply: SR_pushgetglobal Hd Hgd.
+      all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushgetglobal Hd Hgd.
 - (* Kpop *)
   move=> n _.
   case: W1 Hstr => [|i2 W2] Hstr.
@@ -893,7 +927,7 @@ case: i Hi => //.
               by [apply: cons_neq | move=> /esym; apply: cons_neq]).
     all: move=> [<-] Hits /=; case Hdr: (drop n (r_sp R)) => [sp|] //= [<-].
     all: have [Hd _] := decode_instr (Kpop n) _ q [] erefl erefl ltac:(by rw app_nil_r).
-    all: by apply: star_one; to_state; apply: SR_pop Hd Hdr.
+    all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pop Hd Hdr.
   + case: i2 Hstr => //= *; exfalso.
     all: match goal with H : (_, _ :: _ ++ ?r) = (_, ?r) |- _ =>
            have := f_equal (fun p => length (snd p)) H; rw /= length_app; lia end.
@@ -901,17 +935,17 @@ case: i Hi => //.
   move=> n _ [<-] /app_eq_r -> Hits; rw /=.
   case Hv: offset_closure => [v|] //= [<-].
   have [Hd _] := decode_instr (Koffsetclosure n) _ q [] erefl erefl ltac:(by rw app_nil_r).
-  by apply: star_one; to_state; apply: SR_offsetclosure Hd Hv.
+  by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_offsetclosure Hd Hv.
 - (* Kconst *)
   case=> [k|s0|ind|v] _ [<-] /app_eq_r -> Hits Hex.
   { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
     rw /= Hk in Hex; case: Hex => <-.
     have [Hd _] := decode_instr (Kconst (Const_b0 k)) _ q [] erefl (Hk : instr_ok (Kconst (Const_b0 k)))
                      ltac:(by rw app_nil_r).
-    by apply: star_one; to_state; apply: SR_const Hd. }
+    by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_const Hd. }
   all: rw /= in Hex; case: Hex => <-.
   all: have [id [Hgd Hd]] := decode_getglobal _ q Hits.
-  all: by apply: star_one; to_state; apply: SR_getglobal Hd Hgd.
+  all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_getglobal Hd Hgd.
 Qed.
 
 End Decode.
@@ -1041,7 +1075,7 @@ Proof. by rw /=; case: sexec1. Qed.
 (** One straight-line symbolic instruction. *)
 Lemma advance i k s R R1 :
   matchk (i :: k) s R -> straight i -> sexec1 i R = Some R1 ->
-  exists s', star c gd s s' /\ matchk k s' R1.
+  exists s', gstar c gd s s' /\ matchk k s' R1.
 Proof.
 move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hst [Hse Heq]]]]]]]] Hi Hx.
 have Hx0 := sexec1_upto _ _ _ _ _ Heq Hi Hx.
@@ -1060,7 +1094,7 @@ case: k1' Ek => [|i'' k1''] Ek.
     ltac:(by rw forallb_app Hst /= Hi) Hse' Hpl'.
   exists (at_pc (Cpos q') R1); split; last exact: matchk_at.
   by rw -[s]at_pc_regs_of Hpc.
-- exists s; split; first exact: star_refl.
+- exists s; split; first exact: gstar_refl.
   exists (pre ++ [i]), q, R1; split => //; split => //; split.
     by move=> _; exists (i'' :: k1''); rw -app_assoc.
   split; first by rw forallb_app Hst /= Hi.
@@ -1194,6 +1228,46 @@ have Hdec : decode c (Cpos q) = Some (Igetfield 0, (q + 1)%Z).
   by rw /decode Hw opcode_of_word_op.
 exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
   by apply: star_one; apply: SR_getfield Hdec Hf.
+exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
+split => //; split => //; split.
+  by move=> _; apply: accu_dead_window.
+by split => //; split => //; do 3 (split => //); left.
+Qed.
+
+(** The same, as a run meeting [Dyn.dyn]: [accu] is not a pointer into a
+    block of mutually recursive closures. *)
+Lemma matchk_pushfields_g n k s R fs :
+  matchk (Kpushfields n :: k) s R -> fields_from (r_accu R) 0 n = Some fs ->
+  (forall cps e j, r_accu R <> Vinfix cps e j) ->
+  exists s', gstar c gd s s' /\ matchk k s' (set_sp R (map SVal fs ++ r_sp R)).
+Proof.
+move=> H Hfs Hni.
+have [q [Hpc [Hpl Heq]]] := matchk_pre_nil _ _ _ _ H erefl ltac:(discriminate).
+have {}Heq := regs_eq_false _ _ Heq.
+have Es : s = at_pc (Cpos q) R by rw -Heq -Hpc at_pc_regs_of.
+subst s; move: Hpl; rw emit_code_step.
+have Hgen : forall m, step1 (Kpushfields m :: k) = (emit_instr (Kpushfields m), k) ->
+    placed q ((step1 (Kpushfields m :: k)).1 ++ emit_code (step1 (Kpushfields m :: k)).2) ->
+    fields_from (r_accu R) 0 m = Some fs ->
+    exists s', gstar c gd (at_pc (Cpos q) R) s' /\
+               matchk k s' (set_sp R (map SVal fs ++ r_sp R)).
+  move=> m -> /= Hpl Hfs'.
+  have [Hd Hq] := decode_instr ge c gd lpos (Kpushfields m) _ q _ erefl erefl Hpl.
+  exists (at_pc (Cpos (q + isize (emit_instr (Kpushfields m)))) (set_sp R (map SVal fs ++ r_sp R))).
+  split; first by apply: gstar_one; [apply: SR_pushfields Hd Hfs'|eapply dyn_at; [exact: Hd|exact: Hni]].
+  exact: matchk_at.
+clear H; case: n Hfs => [|[|n']] Hfs.
+1: by move=> Hpl; apply: (Hgen 0 erefl Hpl Hfs).
+2: by move=> Hpl; apply: (Hgen (S (S n')) erefl Hpl Hfs).
+case Hd: (is_accu_dead k).
+2: by move=> Hpl; apply: (Hgen 1 _ Hpl Hfs); rw /= Hd.
+have -> : step1 (Kpushfields 1 :: k) = ([Word (op GETFIELD0)], Kpush :: k) by rw /= Hd.
+move=> /placed_app [[Hw _] Hpl].
+move: Hfs; rw /=; case Hf: (field (r_accu R) 0) => [f|] //= [<-].
+have Hdec : decode c (Cpos q) = Some (Igetfield 0, (q + 1)%Z).
+  by rw /decode Hw opcode_of_word_op.
+exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
+  by apply: gstar_one; [apply: SR_getfield Hdec Hf|eapply dyn_at; [exact: Hdec|exact: Hni]].
 exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
 split => //; split => //; split.
   by move=> _; apply: accu_dead_window.

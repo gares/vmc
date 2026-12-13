@@ -96,11 +96,12 @@
       256 free words, as after the [CHECK_STACK(0)] of [rocq_interprete]'s
       entry), the bound [Boundary.prog_small] on the code words,
       [StaticSyn.wf_branches], loaded values with no code pointer into
-      the program ([CodeBound.nocode]), and the dynamic part
-      [Safe.l2_dyn_ok] of [Safe.l2_ok] ([rocq_extra_args] in range,
-      PUSHACCMANY copying values, the dynamic conditions [l2_dyn]); the
-      static conditions hold at the instruction boundaries of compiled
-      code (Compile/Static.v; PLAN.md, "Discharge [l2_ok]").
+      the program ([CodeBound.nocode]), and [rocq_extra_args] in range on
+      the reachable L2 states ([Progress.l2_extra]); the static
+      conditions hold at the instruction boundaries of compiled code
+      (Compile/Static.v), the other dynamic ones on the run of compiled
+      code ([compile_program_dyn], Machine/Dyn.v; PLAN.md, "Discharge
+      [l2_ok]").
     - [Hconv]: the conversion test accepts the results (see the gap).
 
     The atom-key maps [aki] (of [vrel]), the foreign-word maps [fwi] and
@@ -338,11 +339,12 @@ by subst s3 w; exists (st_accu s2).
 Qed.
 
 (** The precondition of the C loop ([vm_safe_full], Repr/Loop.v) for one
-    side, up to the stack check and the dynamic part [Safe.l2_dyn_ok] of [Safe.l2_ok] on the
-    reachable L2 states (its static part holds at the instruction boundaries of compiled
-    code, given [Boundary.prog_small], [StaticSyn.wf_branches] and loaded values with no code
-    pointer into the program, [CodeBound.nocode]): the loop can be called on the loaded
-    program. *)
+    side, up to the stack check and [rocq_extra_args] in range on the reachable L2 states
+    ([Progress.l2_extra]): the static part of [Safe.l2_ok] holds at the instruction
+    boundaries of compiled code, given [Boundary.prog_small], [StaticSyn.wf_branches] and
+    loaded values with no code pointer into the program ([CodeBound.nocode]), its other
+    dynamic conditions on the run of compiled code ([compile_program_dyn]): the loop can be
+    called on the loaded program. *)
 Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
     (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
     (Htrans : vm_lambda_of_term Σ t = Some lam)
@@ -358,8 +360,8 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x))
-    (Hdyn : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s ->
-             Safe.l2_dyn_ok (pg_code P) s) :
+    (Hextra : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s ->
+             VMC.Refine.Progress.l2_extra s) :
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
@@ -371,7 +373,8 @@ have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) s
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _)
-  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
+  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'
+  (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hextra (compile_program_dyn ge lam ak _ v sp a envv x Hwf Hok Hfv)).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge lam) (compile_program_noinfix ge lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2).

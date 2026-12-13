@@ -69,7 +69,7 @@ Theorem fixtype_reentry ρ defs i lbls tcs FVT fvs j d tc v rest :
   exists s', star (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest) s' /\
     step_rel c gd s' (Halt s') /\ vrel v (st_accu s').
 Proof.
-move=> [Hlen [Hj1 [_ Htys]]] Hwf HFV Hd Htc Hev.
+move=> [Hlen [[Hj1 _] [_ Htys]]] Hwf HFV Hd Htc Hev.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ Hd.
 rw Htc in Htl; case: Htl => ->.
 set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0.

@@ -26,6 +26,7 @@ From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICTyping.
 From VMC.Machine Require Import Values Machine.
+From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -381,6 +382,22 @@ move=> Hl He Hρ HT Hwf P HFV.
 have Hok := eval_ok_of_typed Σ wfΣ Γ _ _ _ _ _ _ He (vm_lambda_otr _ _ _ Hl) Hρ HT.
 split; first exact: compile_program_correct ge lam ak ρ v sp a envv x Hwf Hok HFV.
 exact: (proj1 (compile_program_safe ge lam ak ρ v sp a envv x Hwf Hok HFV)).
+Qed.
+
+(** The dynamic conditions of the C handlers on every state of the run. *)
+Theorem compile_program_dyn_typed t σ T lam ρ v sp a envv x :
+  vm_lambda_of_term Σ t = Some lam -> eval ρ lam v -> Forall2 (denote Σ) ρ σ ->
+  Σ ;;; Γ |- subst σ 0 t : T -> wf_lam #|ρ| lam ->
+  let P := compile_program ge lam in
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v0 w0) ->
+  forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
+    Dyn.dyn (pg_code P) s1.
+Proof.
+move=> Hl He Hρ HT Hwf P HFV.
+have Hok := eval_ok_of_typed Σ wfΣ Γ _ _ _ _ _ _ He (vm_lambda_otr _ _ _ Hl) Hρ HT.
+exact: compile_program_dyn ge lam ak ρ v sp a envv x Hwf Hok HFV.
 Qed.
 
 End TypedProgram.

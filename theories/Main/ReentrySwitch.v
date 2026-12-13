@@ -159,7 +159,7 @@ have [w [s' [Hs [Hvw Hd]]]] := H [] (Cpos stop) val_unit 0 rest
   ltac:(by []) ltac:(exists (L ++ map SVal saved); split; [by rw Esp -app_assoc|
                      split; [by rw length_app length_map|by rw Ex]]).
 rw /done_ret in Hd; subst s'.
-exists (mkState (Cpos stop) rest w val_unit 0); split => //.
+exists (mkState (Cpos stop) rest w val_unit 0); split; first exact: Hs.
 by split; first by apply: SR_stop; exact: Hq.
 Qed.
 
@@ -177,7 +177,8 @@ have [w [s1 [Hs [Hvw Hd]]]] := H [] (Cpos ps) val_unit 0 (map SVal saved ++ rest
 rw /done_ret in Hd; subst s1.
 move: Hps; rw /popstop_at; case Hn: #|saved| => [|n].
 - move=> [q Hq]; exists (mkState (Cpos ps) (map SVal saved ++ rest) w val_unit 0).
-  by split => //; split; first by apply: SR_stop; exact: Hq.
+  split; first exact: Hs.
+  by split; first by apply: SR_stop; exact: Hq.
 - move=> [q [q' [Hd1 Hd2]]]; exists (mkState (Cpos q) rest w val_unit 0).
   split.
     apply: (star_trans _ _ _ _ _ Hs); apply: star_one; apply: SR_pop Hd1 _.

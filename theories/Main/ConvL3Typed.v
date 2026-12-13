@@ -260,11 +260,11 @@ case: v Hv Hr Hrd => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hr Hrd.
   inversion Hv; subst. inversion Hx; subst. inversion Hw; subst.
   rw /= Nat2Z.id. split => //. lia.
 - move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [|t' vs' ws Ht Hvs| | | | | |]; subst.
+  inversion Hv as [|t' vs' ws Ht Hne Hvs| | | | | |]; subst.
   rw /last_non_constant_constructor_tag in Ht.
   inversion Hx as [|t0|t0 fs b0 ws' Hb Hws| | | | | |]; subst.
-  + inversion Hvs; subst. inversion Hw as [|t1 Hpt| | | |]; subst.
-    exists []. rw Nat2Z.id. split => //. split => //. case: Hpt => ? _. lia.
+  + (* an atom: [vr_block] has fields *)
+    by inversion Hvs; subst.
   + have Hrd' := reads_of ge R h _ _ _ Hvs Hws.
     inversion Hw as [n0|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa];
       subst; rw Hb in Hb1; case: Hb1 => *; subst.
