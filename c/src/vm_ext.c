@@ -461,15 +461,63 @@ void rocq_makeswitchblock_save(struct vm_state *s, mlsize_t sz) {
               /* ORIG: Rocq_alloc_small(accu, sz, Default_tag); */
               accu = rocq_alloc_small(s, sz, Default_tag);
               if (Is_tailrec_switch(*sp)) {
+                [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+                [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                               "s : p @ &own<{(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)} @ vm_state>",
+                               "sz : sz @ int<u64>")]]
+                [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)]",
+                                  "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                                  "{0 < sz ≤ Max_young_wosize}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
+                                  "{collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                                  "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat}",
+                                  "{(k ≤ Z.to_nat sz)%nat}",
+                                  "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
+                                  "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k))]")]]
                 for (i = 0; i < sz; i++) Field(accu, i) = sp[i+2];
               }else{
+                [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+                [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                               "s : p @ &own<{(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)} @ vm_state>",
+                               "sz : sz @ int<u64>")]]
+                [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)]",
+                                  "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                                  "{0 < sz ≤ Max_young_wosize}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
+                                  "{collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                                  "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat}",
+                                  "{(k ≤ Z.to_nat sz)%nat}",
+                                  "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
+                                  "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k))]")]]
                 for (i = 0; i < sz; i++) Field(accu, i) = sp[i+5];
               }
             } else {
               accu = caml_alloc_shr(sz, Default_tag);
               if (Is_tailrec_switch(*sp)) {
+                [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+                [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                               "s : p @ &own<{(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)} @ vm_state>",
+                               "sz : sz @ int<u64>")]]
+                [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)]",
+                                  "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                                  "{Max_young_wosize < sz}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
+                                  "{collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                                  "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat}",
+                                  "{(k ≤ Z.to_nat sz)%nat}",
+                                  "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
+                                  "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k))]")]]
                 for (i = 0; i < sz; i++) caml_initialize(&Field(accu, i), sp[i+2]);
               }else{
+                [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+                [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                               "s : p @ &own<{(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)} @ vm_state>",
+                               "sz : sz @ int<u64>")]]
+                [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)]",
+                                  "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                                  "{Max_young_wosize < sz}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
+                                  "{collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                                  "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat}",
+                                  "{(k ≤ Z.to_nat sz)%nat}",
+                                  "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
+                                  "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k))]")]]
                 for (i = 0; i < sz; i++) caml_initialize(&Field(accu, i), sp[i+5]);
               }
             }
