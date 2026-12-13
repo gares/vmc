@@ -195,7 +195,7 @@ Variable (ge : glob_env).
 Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
   forall ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r,
     let P := compile_program ge lam in
-    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak in
+    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot in
     vrelP f wf -> Forall2 vrelP vs ws -> stop_at (pg_code P) stop ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw σ0 (apply_state stop wf ws rest) ->
@@ -210,8 +210,8 @@ Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
 Definition machine_type (ρ : env) (pt : lambda) (v : value) : Prop :=
   forall acc ci brs ak acc_pc fw lam gdp wacc z sw rest σ0 σ1 r,
     let P := compile_program ge lam in
-    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak in
-    Sim.arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak (Aswitch acc ci ρ pt brs)
+    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot in
+    Sim.arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (Aswitch acc ci ρ pt brs)
       (Values.Vblock Values.atom_switch_tag [wacc; z]) ->
     vswitch_of z = Some sw ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
@@ -227,8 +227,8 @@ Definition machine_type (ρ : env) (pt : lambda) (v : value) : Prop :=
 Definition machine_branch (ρ : env) (brs : lam_branches) (a v : value) : Prop :=
   forall acc ci pt ak acc_pc fw lam gdp wacc z sw tc stop popstop warg rest σ0 σ1 r,
     let P := compile_program ge lam in
-    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak in
-    Sim.arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak (Aswitch acc ci ρ pt brs)
+    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot in
+    Sim.arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (Aswitch acc ci ρ pt brs)
       (Values.Vblock Values.atom_switch_tag [wacc; z]) ->
     vswitch_of z = Some sw -> Machine.is_tailrec_switch (sw_annot sw) = Some tc ->
     stop_at (pg_code P) stop -> popstop_at (pg_code P) #|sw_stk sw| (popstop #|sw_stk sw|) ->

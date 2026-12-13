@@ -406,49 +406,49 @@ Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak :
 #[local] Abbreviation star := (star c gd).
 #[local] Abbreviation fin := (fin c gd).
 #[local] Abbreviation norm := (norm c gd).
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak).
-#[local] Abbreviation env_rel := (env_rel ge c gd lpos ak).
-#[local] Abbreviation fv_rel := (fv_rel ge c gd lpos ak).
+#[local] Abbreviation vrel := (vrel ge c gd lpos ak noslot).
+#[local] Abbreviation env_rel := (env_rel ge c gd lpos ak noslot).
+#[local] Abbreviation fv_rel := (fv_rel ge c gd lpos ak noslot).
 #[local] Abbreviation fun_code := (fun_code ge c gd lpos).
 #[local] Abbreviation body_at := (body_at ge c gd lpos).
-#[local] Abbreviation env_at := (env_at ge c gd lpos ak).
-#[local] Abbreviation cenv_ok_fenv := (cenv_ok_fenv lpos ak).
-#[local] Abbreviation fix_unfold_entry := (fix_unfold_entry ge c gd lpos ak).
+#[local] Abbreviation env_at := (env_at ge c gd lpos ak noslot).
+#[local] Abbreviation cenv_ok_fenv := (cenv_ok_fenv lpos ak noslot).
+#[local] Abbreviation fix_unfold_entry := (fix_unfold_entry ge c gd lpos ak noslot).
 #[local] Abbreviation sim := (sim ge c gd lpos ak).
 #[local] Abbreviation compile_lam_makeblock := (compile_lam_makeblock ge).
 #[local] Abbreviation compile_lam_app := (compile_lam_app ge).
-#[local] Abbreviation compile_lam_prod := (compile_lam_prod ge lpos ak).
-#[local] Abbreviation case_spec := (case_spec ge lpos ak).
-#[local] Abbreviation fields_from_all := (fields_from_all lpos ak).
-#[local] Abbreviation nth_add_param := (nth_add_param lpos ak).
+#[local] Abbreviation compile_lam_prod := (compile_lam_prod ge lpos ak noslot).
+#[local] Abbreviation case_spec := (case_spec ge lpos ak noslot).
+#[local] Abbreviation fields_from_all := (fields_from_all lpos ak noslot).
+#[local] Abbreviation nth_add_param := (nth_add_param lpos ak noslot).
 #[local] Abbreviation ens_step := (ens_step ge c gd lpos).
 #[local] Abbreviation branch_at := (branch_at ge c gd lpos).
 #[local] Abbreviation reach_switch := (reach_switch ge c gd lpos).
-#[local] Abbreviation branch_env := (branch_env ge c gd lpos ak).
-#[local] Abbreviation app_prefix := (app_prefix ge c gd lpos ak).
-#[local] Abbreviation clos_entry := (clos_entry ge c gd lpos ak).
-#[local] Abbreviation fun_enter := (fun_enter ge c gd lpos ak).
-#[local] Abbreviation call_body := (call_body ge c gd lpos ak).
-#[local] Abbreviation norm_entry := (norm_entry ge c gd lpos ak).
-#[local] Abbreviation Post_none := (Post_none ge c gd lpos ak).
-#[local] Abbreviation env_rel_param := (env_rel_param ge c gd lpos ak).
-#[local] Abbreviation env_rel_local := (env_rel_local ge c gd lpos ak).
-#[local] Abbreviation env_rel_push := (env_rel_push ge c gd lpos ak).
-#[local] Abbreviation npops_sp := (npops_sp ge c gd lpos ak).
-#[local] Abbreviation mode_tail := (mode_tail ge c gd lpos ak).
-#[local] Abbreviation mode_tail0 := (mode_tail0 ge c gd lpos ak).
-#[local] Abbreviation mode_npops := (mode_npops ge c gd lpos ak).
+#[local] Abbreviation branch_env := (branch_env ge c gd lpos ak noslot).
+#[local] Abbreviation app_prefix := (app_prefix ge c gd lpos ak noslot).
+#[local] Abbreviation clos_entry := (clos_entry ge c gd lpos ak noslot).
+#[local] Abbreviation fun_enter := (fun_enter ge c gd lpos ak noslot).
+#[local] Abbreviation call_body := (call_body ge c gd lpos ak noslot).
+#[local] Abbreviation norm_entry := (norm_entry ge c gd lpos ak noslot).
+#[local] Abbreviation Post_none := (Post_none ge c gd lpos ak noslot).
+#[local] Abbreviation env_rel_param := (env_rel_param ge c gd lpos ak noslot).
+#[local] Abbreviation env_rel_local := (env_rel_local ge c gd lpos ak noslot).
+#[local] Abbreviation env_rel_push := (env_rel_push ge c gd lpos ak noslot).
+#[local] Abbreviation npops_sp := (npops_sp ge c gd lpos ak noslot).
+#[local] Abbreviation mode_tail := (mode_tail ge c gd lpos ak noslot).
+#[local] Abbreviation mode_tail0 := (mode_tail0 ge c gd lpos ak noslot).
+#[local] Abbreviation mode_npops := (mode_npops ge c gd lpos ak noslot).
 #[local] Abbreviation mode_branch := (mode_branch ge c gd lpos).
 #[local] Abbreviation mode_nopop := (mode_nopop ge c gd lpos).
-#[local] Abbreviation vrel_fun := (vrel_fun ge c gd lpos ak).
+#[local] Abbreviation vrel_fun := (vrel_fun ge c gd lpos ak noslot).
 #[local] Abbreviation funs_le := (funs_le ge c gd lpos).
 #[local] Abbreviation switch_placed := (switch_placed ge c gd lpos).
-#[local] Abbreviation cenv_ok_push := (cenv_ok_push lpos ak).
-#[local] Abbreviation cenv_ok_param := (cenv_ok_param lpos ak).
-#[local] Abbreviation cenv_ok_local := (cenv_ok_local lpos ak).
-#[local] Abbreviation cenv_ok_le := (cenv_ok_le lpos ak).
+#[local] Abbreviation cenv_ok_push := (cenv_ok_push lpos ak noslot).
+#[local] Abbreviation cenv_ok_param := (cenv_ok_param lpos ak noslot).
+#[local] Abbreviation cenv_ok_local := (cenv_ok_local lpos ak noslot).
+#[local] Abbreviation cenv_ok_le := (cenv_ok_le lpos ak noslot).
 #[local] Abbreviation norm_star := (norm_star c gd).
-#[local] Abbreviation drop_app := (drop_app lpos ak).
+#[local] Abbreviation drop_app := (drop_app lpos ak noslot).
 #[local] Abbreviation length_add_param := (length_add_param).
 #[local] Abbreviation matchk_dec := (Sim.matchk_dec ge c gd lpos).
 
@@ -543,7 +543,7 @@ case: ls Hnls IHls Hwls E2 Hle Hcenv Henv Hle2 => [|l' ls'] Hnls IHls Hwls E2 Hl
   by exists [v]; constructor => //; constructor.
 - set ls := l' :: ls'.
   have Hpc1 : ~~ pop_head c1.
-    have Hrok := env_rel_rec_ok ge c gd lpos ak _ _ _ _ _ Henv.
+    have Hrok := env_rel_rec_ok ge c gd lpos ak noslot _ _ _ _ _ Henv.
     by have [i1 [k1 [-> Hi1]]] := compile_lam_head ge _ _ _ _ _ _ _ _ Hrok Hwl E1; case: i1 Hi1.
   have Hle' : S i + #|ls| - 1 <= base by rw /= in Hle *; lia.
   have Ed : S i + #|ls| - 1 = i + #|l :: ls| - 1 by rw /=; lia.
@@ -1228,7 +1228,7 @@ Theorem compile_program_terminates ρ sp a envv x s' :
   let P := compile_program ge lam in
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v0 w0) ->
+       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0) ->
   star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' ->
   final (pg_code P) (pg_globals P) s' ->
   exists v, eval_ok ρ lam v.
@@ -1247,7 +1247,7 @@ set R := mkRegs sp a envv x.
 have [s1 [Hs1 Hm1]] := ens_step ge code (globals ge relocs) (prog_lpos ge lam) _ _ _ R Hp0.
 have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl
   ltac:(by []).
-have Henv : env_rel ge code (globals ge relocs) (prog_lpos ge lam) ak ρ empty_comp_env 0
+have Henv : env_rel ge code (globals ge relocs) (prog_lpos ge lam) ak noslot ρ empty_comp_env 0
     (List.rev (fv_rev (cs_fv st))) R.
   split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.

@@ -46,8 +46,8 @@ Module L := VMC.Lambda.Eval.
 Section Back.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak).
-#[local] Abbreviation arel := (arel ge c gd lpos ak).
+#[local] Abbreviation vrel := (vrel ge c gd lpos ak noslot).
+#[local] Abbreviation arel := (arel ge c gd lpos ak noslot).
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation matchk := (matchk ge c gd lpos).
 
@@ -66,7 +66,7 @@ have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have Hwne : ws ++ [] <> [].
   rw app_nil_r => E; subst ws; apply: Hne; apply/length_zero_iff_nil.
   exact: Forall2_length Hvs.
-have [s Hnorm] := norm_entry ge c gd lpos ak f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest Hf
+have [s Hnorm] := norm_entry ge c gd lpos ak noslot f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest Hf
   (not_wrong_fun _ _ Hnw) Hwne.
 move: Hn; rw apply_state_entry => Hn.
 have Hb := (proj2 (proj2 (back ge c gd lpos ak n))) f vs Hnw Hne.
@@ -95,7 +95,7 @@ have [st1 [tcode [st2 [mx [Ok1 [[Hpre Hfuns] [Ecomp Hpl]]]]]]] := Htyp.
 move: Hwf => /andP [_ Hwpt].
 set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0.
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
-have Henv : env_rel ge c gd lpos ak ρ r sz FV R :=
+have Henv : env_rel ge c gd lpos ak noslot ρ r sz FV R :=
   env_rel_saved ge c gd lpos ak _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
 move: Hn; rw /type_state Etc => Hn.
 exact: (proj1 (back ge c gd lpos ak n)) ρ pt Hnw r sz [Kpop sz; Kstop] tcode st1 st2 FV 0 s1 R
@@ -134,7 +134,7 @@ have Henv0 := env_rel_saved ge c gd lpos ak _ _ _ _ _ (sw_env sw) rest warg 0 Hc
 have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
     branch_state stop popstop sw tc warg rest = at_pc (sw_code sw) Rb /\
     r_accu Rb = warg /\ r_extra Rb = 0 /\ cenv_ok r szb 0 /\
-    env_rel ge c gd lpos ak ρ r szb FV Rb /\
+    env_rel ge c gd lpos ak noslot ρ r szb FV Rb /\
     (branch = Kreturn sz \/ branch = Kjump) /\
     forall R L ct, r_sp R = L ++ r_sp Rb -> r_extra R = 0 ->
       shape_ok (add_pop #|L| (branch :: ct)) R.
@@ -149,9 +149,9 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
     by rw length_app length_map Hsz.
   - exists (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0).
     split => //; do 2 (split => //).
-    split; first exact: (cenv_ok_le lpos ak _ _ _ _ (Nat.le_0_l _) (cenv_ok_push lpos ak _ _ _ 3 Hcenv)).
+    split; first exact: (cenv_ok_le lpos ak noslot _ _ _ _ (Nat.le_0_l _) (cenv_ok_push lpos ak noslot _ _ _ 3 Hcenv)).
     split.
-      exact: (env_rel_push ge c gd lpos ak _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0)
+      exact: (env_rel_push ge c gd lpos ak noslot _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0)
         (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0)
         (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl Henv0).
     split; first by right.
@@ -209,11 +209,11 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=
   have [? [_ [_ Hm2]]] := matchk_label ge c gd lpos _ _ _ _ (matchk_at ge c gd lpos _ _ Rb Hpll).
   have Hlen : #|ids| = #|ws| by rw Hids (Forall2_length Hf).
   have [s3 [Hs3 Hm3]] := matchk_pushfields ge c gd lpos _ _ _ _ ws Hm2
-    ltac:(by rw Hrb Ew Hlen fields_from_all).
+    ltac:(by rw Hrb Ew Hlen (fields_from_all lpos ak noslot)).
   have Hwb : wf_lam #|List.rev vs ++ ρ| b.
     rw length_app List.length_rev -Hids.
     by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
-  have Henv' := env_rel_param ge c gd lpos ak _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _
+  have Henv' := env_rel_param ge c gd lpos ak noslot _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _
     Ecb Heb Hf erefl erefl.
   rw -Hids in Henv'.
   have Htr' : forall k, tail_ret (add_pop #|ids| (branch :: ct)) = Some k -> k = szb + #|ids|.
@@ -225,7 +225,7 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=
   rw length_map -Hlen in Hsh.
   have [v Hv] := (proj1 (back ge c gd lpos ak n)) (List.rev vs ++ ρ) b Hnwb
     (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ Hwb Hcomp Ok1 Hpre Hfuns
-    (cenv_ok_param lpos ak _ _ _ Ecb) Hm3 Henv' Hnp' Htr' Hsh
+    (cenv_ok_param lpos ak noslot _ _ _ Ecb) Hm3 Henv' Hnp' Htr' Hsh
     (fin_star _ _ _ _ _ Hn (star_trans _ _ _ _ _ Hjump Hs3)).
   by exists v; apply: rso_block Htag0 Hb Hids Hv.
 Qed.

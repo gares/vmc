@@ -45,7 +45,7 @@ Definition fixtype_state (tc : codeptr) (et : value) (rest : stack) : state :=
 Section Fix.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak).
+#[local] Abbreviation vrel := (vrel ge c gd lpos ak noslot).
 #[local] Abbreviation star := (star c gd).
 
 Lemma wf_fix_type n i defs j d :
@@ -76,14 +76,14 @@ set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0.
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
 have Hn : 0 < #|lbls|.
 { rw Hlen. have : j < #|defs| by apply/nth_error_Some; rw Hd. lia. }
-have Henv : env_rel ge c gd lpos ak ρ comp_env_fix_type 0 FVT R.
+have Henv : env_rel ge c gd lpos ak noslot ρ comp_env_fix_type 0 FVT R.
 { split; first by rw /=; lia.
   split; first by move=> ? /= /Nat.nlt_0_r.
   split; first by move=> j0 /= /Nat.nlt_0_r.
   move=> q j0 Hq; split; first exact: Hj1 Hq.
   have [v0 [w0 [Hv0 [Hw0 Hvw0]]]] := HFV _ _ Hq.
   exists v0, w0; split; first by rw /=.
-  split=> //. rw /R; cbn [r_env]; rw -Hlen fixv_field_env // nth_error_app1 //.
+  split=> //. rw /R; cbn [r_env]; rw -Hlen (fixv_field_env lpos ak noslot) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
 have := (proj1 (sim ge c gd lpos ak)) _ _ _ Hev comp_env_fix_type 0 [Kstop] tcode st1 st2 FVT 0 s1 R
   (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns cenv_ok_fix_type Hm1 Henv ltac:(rw /=; lia)
@@ -106,7 +106,7 @@ Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word
     returns a word representing an L2 value related to the type. *)
 Theorem fixtype_reentry_l3 lam gdp ρ defs i lbls tcs FVT fvs j d tc v rest σ0 σ1 r
     (P := compile_program ge lam)
-    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak)
+    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot)
     (Hfc : fix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT)
     (Hwf : wf_lam #|ρ| (Lfix i defs))
     (HFV : forall q j, nth_error FVT q = Some (FVrel j) ->

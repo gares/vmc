@@ -57,11 +57,12 @@ move=> Hok [x [Hx Hvx]] Hgd Haf Hm Hnw Hnf.
 destruct Haf as [h0 ws c sz h1 r Hsub Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
-have [cp Ecp] := vrel_code_val _ _ _ _ _ _ _ Hvx (not_wrong_fun _ _ Hnw).
+have [cp Ecp] := vrel_code_val _ _ _ _ _ noslot _ _ Hvx (not_wrong_fun _ _ Hnw).
 have [xs [Hxs Hvs]] := fresh_repr ge D _ _ _ _ Hok Hfr.
 have Exs := Forall2_length Hxs.
 case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx;
-  last by inversion Hvx; subst; exfalso; apply: Hnf.
+  last by inversion Hvx; subst;
+    first [by match goal with H : noslot _ |- _ => case: H end | exfalso; apply: Hnf].
 move=> [Ecp]; subst cp0.
 inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | | | |]; subst.
 move: Hcl; rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[Ec _]; subst c0.

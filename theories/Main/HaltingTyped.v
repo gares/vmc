@@ -60,7 +60,7 @@ Theorem slice_theorem_full_halting_typed gdp t σ T lam ρ sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have Hsafe1 := not_wrong_typed Σ wfΣ Γ ρ lam t σ T (vm_lambda_otr _ _ _ Htrans) Hsubst Htyped
@@ -86,7 +86,7 @@ Corollary slice_closed_full_halting_typed gdp t T lam sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have Hsafe1 := vm_not_wrong_nil Σ wfΣ Γ t T lam Htrans Htyped (wf_lam_closedL _ _ Hwf_lam).

@@ -682,8 +682,9 @@ with arel : L.atom -> value -> Prop :=
 | ar_rel n k : ak k = n -> arel (L.Arel n) (atom_id k)
 | ar_sort s : arel (L.Asort s) (atom_sort (ge_sort_key ge s))
 | ar_ind ind : arel (L.Aind ind) (atom_ind (ge_ind_key ge ind))
-(** The atom [Aid (RelKey n)] of the atom table, read by MAKEACCU. *)
-| ar_relkey n : arel (L.Arel n) (rel_atom n)
+(** The atom [Aid (RelKey n)] of the atom table, read by MAKEACCU when a
+    slot [n] is applied. *)
+| ar_relkey n : sl n -> arel (L.Arel n) (rel_atom n)
 (** A stuck match: its scrutinee [acc], and the environment [ρ] of the
     match in the saved stack [saved] (stack variables) and environment
     [envv] (free variables), as MAKESWITCHBLOCK leaves them
@@ -1413,7 +1414,7 @@ case: i Hd; try by move=> *; subst; exact: star_refl.
     have [_ H2] := add_grab_layout _ _ _ _ Hpl.
     have [Hd1 _] := H2 ltac:(lia).
     rw Hd1 in Hd; case: Hd => <-.
-    exists (Z.of_nat (n + #|vs|) - 1)%Z; split; first by apply: add_grab_word Hpl _; lia.
+    right; exists (Z.of_nat (n + #|vs|) - 1)%Z; split; first by apply: add_grab_word Hpl _; lia.
     rw /= -(Forall2_length Hf); lia.
   + by move=> a0 args0 wa ws _ _; rw /= /accu_of.
   + by move=> ρ defs i lbls FVT fvs0 tcs _ _ _ _; rw /fixv.
@@ -1426,7 +1427,7 @@ case: i Hd; try by move=> *; subst; exact: star_refl.
     have [_ [_ [Hall _]]] := Hfc.
     have [ids' [b' [l' [st [body [st' [mx [_ [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] := Hall _ _ Hd0.
     rw Hl in Hl'; case: Hl' => El; subst l'.
-    exists (Z.of_nat (lf_rarg d)); split; first exact: add_grabrec_rarg Hpl.
+    right; exists (Z.of_nat (lf_rarg d)); split; first exact: add_grabrec_rarg Hpl.
     rw /= -(Forall2_length Hf); lia.
   + move=> ρ defs i lbls FVT fvs0 tcs d ids b l n vs ws Hfc Hwf _ Hd0 Hb Hl Hn Hn0 Hvs Hf Hd
       [_ _ <-].
@@ -1438,9 +1439,23 @@ case: i Hd; try by move=> *; subst; exact: star_refl.
     rw Hl in Hl'; case: Hl' => El; subst l'.
     rw Hb in Eb; case: Eb => E1 E2; subst ids' b'.
     have Hlv : #|vs| <> 0 by case: (vs) Hvs.
-    exists (Z.of_nat #|ids| - 1)%Z; split.
+    right; exists (Z.of_nat #|ids| - 1)%Z; split.
       by rw (_ : (lpos l + 3 + 1 = lpos l + 4)%Z); [lia|apply: add_grabrec_grab Hpl _; lia].
     rw /= -(Forall2_length Hf); lia.
+  + by move=> n0 cps env j p0 q _ Hj Hdp; rw /= Hj Hdp.
+  + move=> ρ defs i lbls FVT fvs0 tcs d ids b l n vs ws k cps Hfc Hwf _ Hd0 Hb Hl Hn Hn0 Hf _ Hd
+      [_ _ <-].
+    have [ids0 [b0 [l' [_ [Hl' [_ [Hd2 _]]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd0 _ Hwf.
+    rw Hl in Hl'; case: Hl' => El; subst l'.
+    rw Hd2 in Hd; case: Hd => <-.
+    case: vs Hn Hf => [|v0 vs] Hn Hf; first by left; inversion Hf.
+    have [_ [_ [Hall _]]] := Hfc.
+    have [ids' [b' [l' [st [body [st' [mx [Eb [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] := Hall _ _ Hd0.
+    rw Hl in Hl'; case: Hl' => El; subst l'.
+    rw Hb in Eb; case: Eb => E1 E2; subst ids' b'.
+    right; exists (Z.of_nat #|ids| - 1)%Z; split.
+      by rw (_ : (lpos l + 3 + 1 = lpos l + 4)%Z); [lia|apply: add_grabrec_grab Hpl _; move: Hn => /=; lia].
+    rw /= -(Forall2_length Hf) /=; move: Hn => /=; lia.
 - (* ACCUMULATE *)
   move=> Hd H. apply: star_one H _. by eapply dyn_safe; first exact: Hd.
 Qed.
@@ -1458,15 +1473,18 @@ Qed.
 (** The recursive argument of a fixpoint, a constructor or an
     accumulator, as GRABREC reads it. *)
 Lemma vrel_rec_arg v w :
-  vrel v w -> L.is_ctor_value v \/ (exists a args, v = L.Vaccu a args) -> rec_arg_ok w.
+  vrel v w -> L.is_ctor_value v \/ (exists a args, v = L.Vaccu a args /\ ~ slot sl v) ->
+  rec_arg_ok w.
 Proof.
-move=> Hv [Hc|[a0 [args0 Ev]]].
+move=> Hv [Hc|[a0 [args0 [Ev Hns]]]].
 - case: Hv Hc => //=.
   + by move=> t _; left; eexists.
   + move=> t vs ws Ht Hne Hf _. right; left.
     case: ws Hf => [|w0 ws] Hf; first by inversion Hf; subst.
     exists (Z.of_nat t), w0, ws; split=> //. rw /last_non_constant_constructor_tag in Ht. lia.
-- subst v. inversion Hv; subst. right; right. by eexists _, _, _.
+- subst v. inversion Hv as [| | | |? ? ? ? _ _| | | |n0 ? ? ? ? ? Hs _ _|]; subst.
+  + right; right. by eexists _, _, _.
+  + by case: Hns; exists n0.
 Qed.
 
 Lemma set_accu_id R : set_accu R (r_accu R) = R.
@@ -2008,7 +2026,7 @@ Lemma fix_body_slots ρ defs i lbls FVT fvs tcs d ids b l k cps :
 Proof.
 move=> Hfc Hwf HFV Hd Hb Hl [Hcl Hsl].
 have [Hba [Hwb _]] := fix_body ρ defs i lbls FVT fvs tcs d ids b l Hfc Hwf HFV Hd Hb Hl.
-have Hfc' := Hfc; move: Hfc' => [Hlen [Hj1 _]].
+have Hfc' := Hfc; move: Hfc' => [Hlen [[Hj1 _] _]].
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hn : 0 < #|defs| by lia.
 split; last split.
@@ -3424,12 +3442,12 @@ have Hwne : ws <> [] by move=> E; subst ws; apply: Hne; apply/length_zero_iff_ni
   exact: Forall2_length Hf.
 have Hcase :
     (exists wa ws0, arel a wa /\ Forall2 vrel args ws0 /\ wf = accu_of wa ws0) \/
-    (exists n cps env j p q, a = L.Arel n /\ args = [] /\ wf = Vinfix cps env j /\
+    (exists n cps env j p q, a = L.Arel n /\ args = [] /\ wf = Vinfix cps env j /\ sl n /\
        nth_error cps j = Some (Cpos p) /\ decode c (Cpos p) = Some (Imakeaccu n, q)).
-{ inversion Hvf as [| | | |? ? ? ? Har Hf0| | | |n0 cps0 env0 j0 p0 q0 _ Hj Hdp|]; subst.
+{ inversion Hvf as [| | | |? ? ? ? Har Hf0| | | |n0 cps0 env0 j0 p0 q0 Hsl Hj Hdp|]; subst.
   - by left; do 2 eexists; eauto.
-  - by right; do 6 eexists; eauto. }
-case: Hcase => [[wa [ws0 [Har [Hf0 Ewf]]]]|[n [cps [env [j [p [q [En [Ea [Ewf [Hj Hdp]]]]]]]]]]];
+  - by right; exists n0, cps0, env0, j0, p0, q0. }
+case: Hcase => [[wa [ws0 [Har [Hf0 Ewf]]]]|[n [cps [env [j [p [q [En [Ea [Ewf [Hsl [Hj Hdp]]]]]]]]]]]];
   last first.
 { (* a function slot of [mk_fix_body]'s copy: MAKEACCU *)
   subst a args wf.
@@ -3440,11 +3458,10 @@ case: Hcase => [[wa [ws0 [Har [Hf0 Ewf]]]]|[n [cps [env [j [p [q [En [Ea [Ewf [H
     by rw length_app; case: (ws) Hwne => //= *; lia.
   exists (accu_of (rel_atom n) ws), (mkState ra rest (accu_of (rel_atom n) (ws ++ extras)) e x).
   split.
-  { apply: star_one; rw /entry /= Hj.
-    apply: SR_makeaccu; first exact: Hdp.
-    - by rw Hl pop_vals_map.
-    - exact: pop_frame_frame. }
-  split; first by apply: vr_accu; [exact: ar_relkey|].
+  { apply: star_one.
+    - rw /entry /= Hj. apply: SR_makeaccu; [exact: Hdp|by rw Hl pop_vals_map|exact: pop_frame_frame].
+    - apply: (dyn_safe _ _ (Imakeaccu n) q) => //. by rw /entry /= Hj Hdp. }
+  split; first by apply: vr_accu; [exact: ar_relkey Hsl|].
   case: extras {Hfx Hnorm Hl} => [|y ys]; first by rw /done_ret app_nil_r.
   exists a1; rw /accu_of (_ : rel_atom n :: ws ++ y :: ys = (rel_atom n :: ws) ++ y :: ys) //.
   exact: accu_entry. }
@@ -3563,7 +3580,7 @@ split.
   apply: (dyn_grabrec _ _ _ _ _ _ _ _ _ _ _ _ Hfc Hl Hd0).
     exact: ne_app_l _ _ (app_ne _ _ Hwne).
   move=> w0 _ Hw0. rw Hw' in Hw0. case: Hw0 => <-.
-  apply: vrel_rec_arg Hvacc _. right. by do 2 eexists.
+  apply: vrel_rec_arg Hvacc _. right. by exists a, aargs.
 split => //.
 case: extras {Hfx Hstep Hw' Ef Esk Hnorm} => [|y ys]; first by rw /done_ret app_nil_r.
 exists a1; exact: accu_entry.
@@ -3907,7 +3924,11 @@ have H1 := eval_args_sl_mut sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ =
 have H2 := apply_sl_mut sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
   (fun f vs v _ => P_apply f vs v).
 split; [|split]; [apply: H|apply: H1|apply: H2].
-all: intros; first
+all: intros; repeat match goal with
+  | E : eval_sl _ _ _ _ |- _ => move: (proj1 (eval_sl_ok sl) _ _ _ E) => ?; clear E
+  | E : eval_args_sl _ _ _ _ |- _ => move: (proj1 (proj2 (eval_sl_ok sl)) _ _ _ E) => ?; clear E
+  | E : apply_sl _ _ _ _ |- _ => move: (proj2 (proj2 (eval_sl_ok sl)) _ _ _ E) => ?; clear E
+  end; first
   [ by eapply sim_rel; eauto | by eapply sim_lam; eauto | by eapply sim_app; eauto
   | by eapply sim_int; eauto | by eapply sim_makeblock; eauto | by eapply sim_case_int; eauto
   | by eapply sim_case_block; eauto | by eapply sim_case_accu; eauto
@@ -3923,6 +3944,10 @@ all: intros; first
 Qed.
 
 End Rel.
+
+(** Without slots, there is no copy of a block of fixpoints. *)
+Lemma slots_code_noslot c k n cps : slots_code c noslot k n cps -> n = 0.
+Proof. case=> _ H. case: n H => // n H. by have [p [q [_ [_ []]]]] := H 0 ltac:(lia). Qed.
 
 (** The simulation for [eval_ok], with no slot. *)
 Theorem sim ge c gd lpos ak :

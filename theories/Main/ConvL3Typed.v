@@ -99,7 +99,7 @@ Lemma whd_val3_nofix (R : rside) h w ρ defs i args d :
 Proof.
 move=> [x [Hx Hv]] Hw; move: Hv; rw /rs_vrel => Hv.
 inversion Hv as [| | | | |? ? ? lbls FVT fvs tcs Hfc Hwf HFV
-                 |? ? ? ? lbls FVT fvs tcs ws dd l Hfc Hwf HFV Hd Hl Hne Hle Hws|]; subst.
+                 |? ? ? ? lbls FVT fvs tcs ws dd l Hfc Hwf HFV Hd Hl Hne Hle Hws| | |]; subst.
 - (* a block of fixpoints: a pointer to the code of function [i] *)
   move: Hx; rw /rrepr /fixv => Hx.
   inversion Hx as [| | | | | | |cps env i' b cs ws Hb Hcs Henv Hi|]; subst.
@@ -260,7 +260,7 @@ case: v Hv Hr Hrd => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hr Hrd.
   inversion Hv; subst. inversion Hx; subst. inversion Hw; subst.
   rw /= Nat2Z.id. split => //. lia.
 - move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [|t' vs' ws Ht Hne Hvs| | | | | |]; subst.
+  inversion Hv as [|t' vs' ws Ht Hne Hvs| | | | | | | |]; subst.
   rw /last_non_constant_constructor_tag in Ht.
   inversion Hx as [|t0|t0 fs b0 ws' Hb Hws| | | | | |]; subst.
   + (* an atom: [vr_block] has fields *)
@@ -276,7 +276,8 @@ case: v Hv Hr Hrd => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hr Hrd.
     * unfold Model.Closure_tag in *. lia.
     * unfold Model.Closure_tag in *. lia.
 - have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | |]; subst.
+  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | | |]; subst;
+    last by match goal with H : noslot _ |- _ => case: H end.
   move: Hx; rw /Values.accu_of => Hx.
   inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws| | | | |]; subst.
   move: Hc => /= ?; subst c. rw /Model.Closure_tag in Hb.
@@ -320,7 +321,7 @@ Lemma arel_switch_nc (R : rside) acc ci ρ pt brs x :
   rs_arel ge R (Aswitch acc ci ρ pt brs) x ->
   #|nonconstant_branches brs| < last_non_constant_constructor_tag.
 Proof.
-move=> H; inversion H as [| | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+move=> H; inversion H as [| | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
   Hlb Hsz Hsc|]; subst.
 have [sc [an [branch [szb [Hwf _]]]]] := Hsc.
 by move: Hwf => /andP [/andP [/andP [/andP [/andP [_ _] /Nat.ltb_lt Hnb] _] _] _].

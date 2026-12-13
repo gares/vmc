@@ -188,7 +188,7 @@ Proof. by case=> // ρ n b vs1 vs2 v1 v' Hne _ _ _ _ E; apply: Hne; case: vs1 E.
 Section Apply.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak).
+#[local] Abbreviation vrel := (vrel ge c gd lpos ak noslot).
 
 Lemma apply_state_entry stop vf args rest :
   apply_state stop vf args rest = entry vf vf (args ++ []) (ra_frame stop ++ rest).
@@ -209,7 +209,7 @@ have Hne := apply_ok_ne _ _ _ Happ.
 have Hwne : ws ++ [] <> [].
   rw app_nil_r => E; subst ws; apply: Hne; apply/length_zero_iff_nil.
   exact: Forall2_length Hvs.
-have [s Hn] := norm_entry ge c gd lpos ak f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest Hf
+have [s Hn] := norm_entry ge c gd lpos ak noslot f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest Hf
   (apply_ok_fun _ _ _ Happ) Hwne.
 have [w [s' [Hs [Hvw Hd]]]] := (proj2 (proj2 (sim ge c gd lpos ak))) _ _ _ Happ wf ws []
   (Cpos stop) val_unit 0 rest wf s Hf Hvs (fun H => False_ind _ (H erefl)) Hn.
@@ -234,7 +234,7 @@ Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word
     represents an L2 value related to the L1 result [v]. *)
 Theorem apply_reentry_l3 lam gdp f vs v wf ws stop rest σ0 σ1 r
     (P := compile_program ge lam)
-    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak)
+    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot)
     (Happ : apply_ok f vs v)
     (Hf : vrelP f wf) (Hvs : Forall2 vrelP vs ws)
     (Hstop : stop_at (pg_code P) stop)

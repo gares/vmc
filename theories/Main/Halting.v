@@ -146,7 +146,7 @@ Theorem slice_theorem_full_halting gdp t σ T lam ρ sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have [v He] := side_eval ge ak acc_pc fw gdp lam ρ sp a envv x σ0 σ1 r Hwf_lam Hsafe1 Hfv
@@ -173,7 +173,7 @@ Corollary slice_closed_full_halting gdp t T lam sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
