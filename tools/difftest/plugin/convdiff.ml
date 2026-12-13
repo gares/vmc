@@ -1,0 +1,310 @@
+(* Differential test of the conversion test (PLAN.md, workstream F): Rocq's
+   [Vconv] against the executable model of theories/Lambda/ConvFun.v
+   (extracted to Vmc_model), on pairs of closed terms.
+
+   For a pair [t1], [t2]:
+   - real side: [Vconv.vm_conv_gen CONV] (the VM conversion test without
+     [vm_conv]'s syntactic-equality shortcut), at depth [nb_rel env = 0]:
+     both terms compiled and run by the VM, then [Vconv.conv_val] on the
+     values; the terms are compiled once before, so that
+     [vm_conv_gen]'s fallback to the standard conversion on a compilation
+     failure cannot happen silently;
+   - model side: the terms are quoted to PCUIC terms (below) together with
+     the PCUIC environment of their inductive types, translated by the
+     extracted [vm_lambda_of_term] (the code [conv_term_sound] is about),
+     evaluated by [eval_fun] and compared by [conv_val_fun] (both in
+     [conv_closed_fun], whose [Some true] implies a [conv_val] derivation:
+     [ConvFun.conv_closed_fun_sound]); sorts are compared by the kernel's
+     own universe check ([Conversion.sort_cmp_universes CONV], what [Vconv]
+     calls);
+   - reference: the kernel's standard conversion ([Conversion.conv], the
+     reduction-machine test with eta), as a third opinion.
+
+   Verdicts:
+   - [AGREE]       Vconv and the model give the same answer (convertible or
+                   not); flagged if the standard conversion differs or the
+                   two terms do not have the same type (the VM relies on it);
+   - [KNOWN]       Vconv says convertible, the model and the standard
+                   conversion say not convertible, and a match over an
+                   inductive type with an extended constructor tag (>= 245,
+                   [Obj.last_non_constant_constructor_tag]) with arguments
+                   occurs: Rocq 9.3.0's [Vmvalues.branch_arg] bug
+                   (rocq-prover/rocq#22760, fixed by PR #22811, which the
+                   model mirrors);
+   - [SKIP]        a term is outside the fragment (fix/cofix/proj,
+                   constants, primitive values, let-in, universe
+                   polymorphism, ...), with the reason;
+   - [DISAGREE]    anything else: an unexplained difference. *)
+
+module M = Vmc_model
+open Vmcdiff
+
+let rec nat_of_int_acc acc n = if n <= 0 then acc else nat_of_int_acc (M.S acc) (n - 1)
+let nat_of_int n = nat_of_int_acc M.O n
+
+(* ------------------------------------------------------------------------ *)
+(* Quoting a closed Rocq term to a PCUIC term, in the fragment of
+   Translate.v. The binder names, the binder types of the contexts of a
+   match and the universe instances of constructors are not read by the
+   translation (only lengths and let-bodies of contexts): names are
+   anonymous, context types are placeholders ([Extract.vm_case]).
+   Inductive types are named by their kernel name. *)
+
+type qctx = {
+  vctx : Vmcdiff.ctx;                                  (* sorts, for [model_sort] *)
+  mutable minds : (Names.MutInd.t * M.kername) list;   (* inductive blocks met *)
+}
+
+let kername_of (mind : Names.MutInd.t) : M.kername =
+  (M.MPfile [], bytestring (Names.MutInd.to_string mind))
+
+let register q (mind : Names.MutInd.t) : M.kername =
+  match List.find_opt (fun (m, _) -> Names.MutInd.CanOrd.equal m mind) q.minds with
+  | Some (_, kn) -> kn
+  | None ->
+    let mib = Environ.lookup_mind mind q.vctx.env in
+    let open Declarations in
+    if Declareops.inductive_is_polymorphic mib then
+      raise (Outside "universe-polymorphic inductive type");
+    Array.iter (fun p ->
+        (match p.mind_record with
+         | PrimRecord _ -> raise (Outside "primitive record")
+         | NotRecord | FakeRecord -> ());
+        if p.mind_nrealdecls <> p.mind_nrealargs then
+          raise (Outside "inductive type with let-ins in its indices");
+        if p.mind_consnrealdecls <> p.mind_consnrealargs then
+          raise (Outside "constructor with let-ins in its arguments"))
+      mib.mind_packets;
+    let kn = kername_of mind in
+    q.minds <- q.minds @ [mind, kn];
+    kn
+
+let model_inductive q ((mind, i) : Names.inductive) : M.inductive =
+  { M.inductive_mind = register q mind; M.inductive_ind = nat_of_int i }
+
+(* The PCUIC environment: for each block, the number of parameters and
+   the arities (real arguments, no let-in) of the constructors. *)
+let model_env q : M.PCUICEnvironment.global_env_ext =
+  M.pcuic_env (List.map (fun (mind, kn) ->
+      let mib = Environ.lookup_mind mind q.vctx.env in
+      let bodies = Array.to_list (Array.map (fun p ->
+          List.map nat_of_int (Array.to_list p.Declarations.mind_consnrealargs))
+          mib.Declarations.mind_packets) in
+      ((kn, nat_of_int mib.Declarations.mind_nparams), bodies)) q.minds)
+
+let rec quote q (c : Constr.t) : M.term0 =
+  let open Constr in
+  match kind c with
+  | Rel n -> M.TRel (nat_of_int (n - 1))
+  | Sort s -> M.TSort (model_sort q.vctx s)
+  | Prod (_, a, b) -> M.TProd (anon, quote q a, quote q b)
+  | Lambda (_, a, b) -> M.TLambda (anon, quote q a, quote q b)
+  | App (f, args) -> Array.fold_left (fun f a -> M.TApp (f, quote q a)) (quote q f) args
+  | Ind (ind, u) ->
+    if not (UVars.Instance.is_empty u) then raise (Outside "inductive type with a universe instance");
+    M.TInd (model_inductive q ind, [])
+  | Construct ((ind, j), _) -> M.TConstruct (model_inductive q ind, nat_of_int (j - 1), [])
+  | Case (ci, u, params, ((nas, ret), _), iv, d, brs) ->
+    if not (UVars.Instance.is_empty u) then raise (Outside "match with a universe instance");
+    (match iv with NoInvert -> () | CaseInvert _ -> raise (Outside "match with an inversion (SProp)"));
+    let ind = model_inductive q ci.ci_ind in
+    let anons a = List.rev (List.map (fun _ -> anon) (Array.to_list a)) in
+    M.vm_case ind (nat_of_int ci.ci_npar) (List.map (quote q) (Array.to_list params))
+      (anons nas) (quote q ret) (quote q d)
+      (List.map (fun (bnas, b) -> anons bnas, quote q b) (Array.to_list brs))
+  | LetIn _ -> raise (Outside "let-in (tLetIn is not translated, Translate.v)")
+  | Cast _ -> raise (Outside "cast")
+  | Const _ -> raise (Outside "constant")
+  | Var _ -> raise (Outside "section variable")
+  | Evar _ | Meta _ -> raise (Outside "existential variable")
+  | Proj _ -> raise (Outside "projection")
+  | Fix _ -> raise (Outside "fixpoint")
+  | CoFix _ -> raise (Outside "cofixpoint")
+  | Int _ | Float _ | String _ | Array _ -> raise (Outside "primitive value")
+
+(* ------------------------------------------------------------------------ *)
+(* The three sides *)
+
+type answer = Conv | NotConv | NoAnswer of string
+
+let string_of_answer = function
+  | Conv -> "convertible"
+  | NotConv -> "not convertible"
+  | NoAnswer s -> "no answer (" ^ s ^ ")"
+
+let fuel = 100_000
+
+let real_side env t1 t2 : answer =
+  let sigma = Genlambda.empty_evars env in
+  (try ignore (Vmsymtable.val_of_constr env sigma t1); ignore (Vmsymtable.val_of_constr env sigma t2)
+   with Not_found | Invalid_argument _ | Vmerrors.CompileError _ ->
+     raise (Outside "the bytecode compiler rejects it"));
+  match Vconv.vm_conv_gen Conversion.CONV sigma env
+          (Environ.universes env, Conversion.checked_universes) t1 t2 with
+  | Result.Ok _ -> Conv
+  | Result.Error _ -> NotConv
+  | exception (Sys.Break as e) -> raise e
+  | exception e -> NoAnswer ("exception " ^ Printexc.to_string e)
+
+let model_side q t1 t2 : answer * M.lambda * M.lambda =
+  let p1 = quote q t1 and p2 = quote q t2 in
+  let sigma = model_env q in
+  let lam p = match M.vm_lambda_of_term (fst sigma) p with
+    | Some l -> l
+    | None -> raise (Outside "vm_lambda_of_term rejects it (Translate.v)") in
+  let l1 = lam p1 and l2 = lam p2 in
+  (* sorts: back to the Rocq sorts they quote, compared as [Vconv] does *)
+  let rocq_sort s = fst (List.find (fun (_, s') -> s' = s) q.vctx.sorts) in
+  let univs = Environ.universes q.vctx.env in
+  let sort_eqb s1 s2 =
+    match fst (Conversion.sort_cmp_universes Conversion.CONV (rocq_sort s1) (rocq_sort s2)
+                 (univs, Conversion.checked_universes)) with
+    | Result.Ok _ -> true
+    | Result.Error _ -> false in
+  let ans = match M.vm_conv_closed sigma sort_eqb (nat_of_int fuel) l1 l2 with
+    | Some true -> Conv
+    | Some false -> NotConv
+    | None -> NoAnswer "out of fuel or stuck" in
+  ans, l1, l2
+
+let reference_side env t1 t2 : answer =
+  match Conversion.conv env t1 t2 with
+  | Result.Ok () -> Conv
+  | Result.Error () -> NotConv
+  | exception (Sys.Break as e) -> raise e
+  | exception e -> NoAnswer ("exception " ^ Printexc.to_string e)
+
+(* The relocation tables of the model ([Conv.rtbl] on the quoted
+   environment) are Rocq's ([mind_reloc_tbl]). *)
+let check_rtbl q =
+  let sigma = model_env q in
+  List.iter (fun (mind, kn) ->
+      let mib = Environ.lookup_mind mind q.vctx.env in
+      Array.iteri (fun i p ->
+          let ci = { M.ci_ind = { M.inductive_mind = kn; M.inductive_ind = nat_of_int i };
+                     M.ci_npar = nat_of_int mib.Declarations.mind_nparams;
+                     M.ci_relevance = M.Relevant } in
+          let mt = List.map (fun (t, a) -> int_of_nat t, int_of_nat a) (M.rtbl sigma ci) in
+          if mt <> Array.to_list p.Declarations.mind_reloc_tbl then
+            failwith ("relocation table of " ^ Names.Id.to_string p.Declarations.mind_typename
+                      ^ ": model " ^ pp_rtbl mt ^ ", Rocq "
+                      ^ pp_rtbl (Array.to_list p.Declarations.mind_reloc_tbl)))
+        mib.Declarations.mind_packets) q.minds
+
+(* The shape of rocq-prover/rocq#22760: a match over an inductive type
+   with a constructor of extended tag (>= 245) that has arguments. *)
+let rec has_extended_match env (c : Constr.t) : bool =
+  let open Constr in
+  (match kind c with
+   | Case (ci, _, _, _, _, _, _) ->
+     let mib = Environ.lookup_mind (fst ci.ci_ind) env in
+     Array.exists (fun (t, a) -> t >= Obj.last_non_constant_constructor_tag && a > 0)
+       mib.Declarations.mind_packets.(snd ci.ci_ind).Declarations.mind_reloc_tbl
+   | _ -> false)
+  || Constr.fold (fun b c -> b || has_extended_match env c) false c
+
+(* The VM relies on the two terms having the same type, or both being
+   types ([Conv.vm_inv]). *)
+let same_type env sigma t1 t2 =
+  let ty1 = Retyping.get_type_of env sigma (EConstr.of_constr t1)
+  and ty2 = Retyping.get_type_of env sigma (EConstr.of_constr t2) in
+  Reductionops.is_conv env sigma ty1 ty2
+  || (EConstr.isSort sigma (Reductionops.whd_all env sigma ty1)
+      && EConstr.isSort sigma (Reductionops.whd_all env sigma ty2))
+
+(* ------------------------------------------------------------------------ *)
+(* Tests *)
+
+type verdict =
+  | Agree of answer * string list   (* the common answer, flags *)
+  | Known of string
+  | Skip of string
+  | Disagree of string
+
+let results : (string * verdict) list ref = ref []
+
+let check name env sigma t1 t2 =
+  let q = { vctx = { env; inds = []; sorts = [] }; minds = [] } in
+  let details = ref Pp.(mt ()) in
+  let verdict =
+    try
+      let model, l1, l2 = model_side q t1 t2 in
+      check_rtbl q;
+      let real = real_side env t1 t2 in
+      let refc = reference_side env t1 t2 in
+      let flags =
+        (if refc <> real then ["standard conversion: " ^ string_of_answer refc] else [])
+        @ (if same_type env sigma t1 t2 then [] else ["the terms do not have the same type"]) in
+      let sreal = string_of_answer real and smodel = string_of_answer model
+      and sref = string_of_answer refc in
+      let short s = if String.length s <= 300 then s else String.sub s 0 300 ^ " ..." in
+      let show () =
+        details := Pp.(str "  model code 1: " ++ str (short (pp_mlam l1)) ++ fnl ()
+                       ++ str "  model code 2: " ++ str (short (pp_mlam l2)) ++ fnl ()
+                       ++ str "  Vconv: " ++ str sreal ++ str "; model: " ++ str smodel
+                       ++ str "; standard conversion: " ++ str sref) in
+      match real, model with
+      | (Conv, Conv) | (NotConv, NotConv) -> Agree (model, flags)
+      | Conv, NotConv when refc = NotConv && (has_extended_match env t1 || has_extended_match env t2) ->
+        show ();
+        Known "Vconv: convertible, model and standard conversion: not convertible; \
+               Rocq 9.3.0's Vmvalues.branch_arg on extended tags (rocq-prover/rocq#22760, \
+               fixed by PR #22811, mirrored by the model)"
+      | _ ->
+        show ();
+        Disagree (Printf.sprintf "Vconv: %s, model: %s, standard conversion: %s"
+                    (string_of_answer real) (string_of_answer model) (string_of_answer refc))
+    with
+    | Outside what -> Skip what
+    | Failure msg -> Disagree msg
+    | e when CErrors.noncritical e -> Disagree ("exception: " ^ Pp.string_of_ppcmds (CErrors.print e))
+  in
+  results := (name, verdict) :: !results;
+  let open Pp in
+  let head = match verdict with
+    | Agree (a, []) -> str "AGREE (" ++ str (string_of_answer a) ++ str ")"
+    | Agree (a, fl) -> str "AGREE (" ++ str (string_of_answer a) ++ str "; "
+                       ++ prlist_with_sep (fun () -> str "; ") str fl ++ str ")"
+    | Known s -> str "KNOWN (" ++ str s ++ str ")"
+    | Skip s -> str "SKIP (" ++ str s ++ str ")"
+    | Disagree s -> str "DISAGREE (" ++ str s ++ str ")" in
+  Feedback.msg_notice (str "[convdiff] " ++ str name ++ str ": " ++ head
+                       ++ (if ismt !details then mt () else fnl () ++ !details))
+
+let interp env sigma c =
+  let sigma, c = Constrintern.interp_constr_evars env sigma c in
+  if Evarutil.has_undefined_evars sigma c then
+    CErrors.user_err Pp.(str "[convdiff] the term has unresolved existential variables");
+  sigma, c
+
+(* The universes the elaboration creates (e.g. for the return type of a
+   dependent match) are minimised and added to the environment, as a
+   definition would declare them. *)
+let run name c1 c2 =
+  let env = Global.env () in
+  let sigma = Evd.from_env env in
+  let sigma, t1 = interp env sigma c1 in
+  let sigma, t2 = interp env sigma c2 in
+  let sigma = Evd.minimize_universes sigma in
+  let t1 = EConstr.to_constr sigma t1 and t2 = EConstr.to_constr sigma t2 in
+  let env = Environ.push_context_set ~strict:false (Evd.universe_context_set sigma) env in
+  check name env sigma t1 t2
+
+let summary () =
+  let l = List.rev !results in
+  let count f = List.length (List.filter (fun (_, v) -> f v) l) in
+  let ac = count (function Agree (Conv, _) -> true | _ -> false)
+  and an = count (function Agree (NotConv, _) -> true | _ -> false)
+  and fl = count (function Agree (_, _ :: _) -> true | _ -> false)
+  and kn = count (function Known _ -> true | _ -> false)
+  and sk = count (function Skip _ -> true | _ -> false)
+  and df = count (function Disagree _ -> true | _ -> false) in
+  let open Pp in
+  Feedback.msg_notice
+    (str (Printf.sprintf "[convdiff] SUMMARY: %d pairs: %d agree (%d convertible, %d not convertible; %d flagged), %d known upstream discrepancies, %d skipped, %d unexplained disagreements"
+            (List.length l) (ac + an) ac an fl kn sk df));
+  if df > 0 then
+    CErrors.user_err (str "[convdiff] disagreements: "
+                      ++ prlist_with_sep (fun () -> str ", ") str
+                        (List.filter_map (fun (n, v) -> match v with
+                             | Disagree _ -> Some n | _ -> None) l))

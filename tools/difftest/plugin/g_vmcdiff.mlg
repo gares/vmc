@@ -1,6 +1,7 @@
-(* Commands of the differential test (tools/difftest/README in
-   README.setup.md): compare the compiler model with Rocq's bytecode
-   compiler on a term. *)
+(* Commands of the differential tests (README.setup.md): compare the
+   compiler model with Rocq's bytecode compiler on a term (VMCDiff...), and
+   the conversion test model with Rocq's Vconv on a pair of terms
+   (VMCConv...). *)
 
 DECLARE PLUGIN "vmc.difftest-plugin"
 
@@ -12,4 +13,6 @@ VERNAC COMMAND EXTEND VMCDiff CLASSIFIED AS QUERY
 | [ "VMCDiff" string(name) constr(c) ] -> { Vmcdiff.run name 0 c }
 | [ "VMCDiffOpen" natural(n) string(name) constr(c) ] -> { Vmcdiff.run name n c }
 | [ "VMCDiffSummary" ] -> { Vmcdiff.summary () }
+| [ "VMCConv" string(name) constr(c1) "with" constr(c2) ] -> { Convdiff.run name c1 c2 }
+| [ "VMCConvSummary" ] -> { Convdiff.summary () }
 END
