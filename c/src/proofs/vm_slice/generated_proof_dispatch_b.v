@@ -11,6 +11,7 @@ From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -24,15 +25,16 @@ Section proof_dispatch_b.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [dispatch_b]. *)
-  Lemma type_dispatch_b (global_dispatch_4 global_dispatch_5 global_dispatch_6 : loc)  :
+  Lemma type_dispatch_b (global_dispatch_4 global_dispatch_5 global_dispatch_6 global_dispatch_6b : loc)  :
     global_dispatch_4 ◁ᵥ global_dispatch_4 @ function_ptr type_of_dispatch_4 -∗
     global_dispatch_5 ◁ᵥ global_dispatch_5 @ function_ptr type_of_dispatch_5 -∗
     global_dispatch_6 ◁ᵥ global_dispatch_6 @ function_ptr type_of_dispatch_6 -∗
-    typed_function (impl_dispatch_b global_dispatch_4 global_dispatch_5 global_dispatch_6) (type_of_dispatch_b ).
+    global_dispatch_6b ◁ᵥ global_dispatch_6b @ function_ptr type_of_dispatch_6b -∗
+    typed_function (impl_dispatch_b global_dispatch_4 global_dispatch_5 global_dispatch_6 global_dispatch_6b) (type_of_dispatch_b ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "dispatch_b" ([[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
-    prepare_parameters (prog0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n).
+    start_function "dispatch_b" ([[[[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n] c0] n0]) => arg_s arg_op.
+    prepare_parameters (prog0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n c0 n0).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (

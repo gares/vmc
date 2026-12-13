@@ -8,6 +8,7 @@ generated_proof_dispatch_3.v
 generated_proof_dispatch_4.v
 generated_proof_dispatch_5.v
 generated_proof_dispatch_6.v
+generated_proof_dispatch_6b.v
 generated_proof_dispatch_7.v
 generated_proof_dispatch_8.v
 generated_proof_dispatch_9.v
@@ -23,7 +24,14 @@ generated_proof_rocq_check_stack.v
 generated_proof_rocq_closure_alloc.v
 generated_proof_rocq_ensure_stack.v
 generated_proof_rocq_grab_closure.v
+generated_proof_rocq_grabrec_accu.v
+generated_proof_rocq_grabrec_accumulator.v
+generated_proof_rocq_grabrec_atom.v
+generated_proof_rocq_grabrec_closure.v
+generated_proof_rocq_grabrec_env.v
+generated_proof_rocq_grabrec_partial.v
 generated_proof_rocq_interprete_slice.v
+generated_proof_rocq_is_accu.v
 generated_proof_rocq_makeswitchblock_accu.v
 generated_proof_rocq_makeswitchblock_cofix.v
 generated_proof_rocq_makeswitchblock_save.v
@@ -51,6 +59,7 @@ generated_proof_step_APPTERM2.v
 generated_proof_step_APPTERM3.v
 generated_proof_step_BRANCH.v
 generated_proof_step_CLOSURE.v
+generated_proof_step_CLOSUREREC.v
 generated_proof_step_CONST0.v
 generated_proof_step_CONST1.v
 generated_proof_step_CONST2.v
@@ -67,12 +76,16 @@ generated_proof_step_GETFIELD0.v
 generated_proof_step_GETFIELD1.v
 generated_proof_step_GETGLOBAL.v
 generated_proof_step_GRAB.v
+generated_proof_step_GRABREC.v
 generated_proof_step_MAKEBLOCK.v
 generated_proof_step_MAKEBLOCK1.v
 generated_proof_step_MAKEBLOCK2.v
 generated_proof_step_MAKEBLOCK3.v
 generated_proof_step_MAKEBLOCK4.v
 generated_proof_step_MAKESWITCHBLOCK.v
+generated_proof_step_OFFSETCLOSURE.v
+generated_proof_step_OFFSETCLOSURE0.v
+generated_proof_step_OFFSETCLOSURE1.v
 generated_proof_step_POP.v
 generated_proof_step_PUSH.v
 generated_proof_step_PUSHACC.v
@@ -97,6 +110,9 @@ generated_proof_step_PUSHENVACC3.v
 generated_proof_step_PUSHENVACCMANY.v
 generated_proof_step_PUSHFIELDS.v
 generated_proof_step_PUSHGETGLOBAL.v
+generated_proof_step_PUSHOFFSETCLOSURE.v
+generated_proof_step_PUSHOFFSETCLOSURE0.v
+generated_proof_step_PUSHOFFSETCLOSURE1.v
 generated_proof_step_PUSH_RETADDR.v
 generated_proof_step_RESTART.v
 generated_proof_step_RETURN.v

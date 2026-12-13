@@ -64,14 +64,15 @@ Section pre.
   Implicit Types (pc x : Z) (stk : list word) (a e : word) (h : gmap blk block).
 
   Lemma pre_ENVACC_n_y op n pc stk a e x h σ' :
-    (op, n) ∈ [(ENVACC0, 0%nat); (ENVACC1, 1%nat); (ENVACC2, 2%nat); (ENVACC3, 3%nat);
-               (PUSHENVACC0, 0%nat); (PUSHENVACC1, 1%nat); (PUSHENVACC2, 2%nat); (PUSHENVACC3, 3%nat)] →
+    (op, n) ∈ [(ENVACC0, 2%nat); (ENVACC1, 3%nat); (ENVACC2, 4%nat); (ENVACC3, 5%nat);
+               (PUSHENVACC0, 2%nat); (PUSHENVACC1, 3%nat); (PUSHENVACC2, 4%nat); (PUSHENVACC3, 5%nat)] →
     handler_y prog acc gdp op (St pc stk a e x h) σ' →
-    ∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 2 + n < length bl.(blk_fields))%nat.
+    ∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + n < length bl.(blk_fields))%nat.
   Proof.
     move=> Hop Hh. mem_inv Hop; inversion Hh; subst;
       repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end;
-      do 3 eexists; split_and!; try done; by apply: lookup_lt_Some.
+      do 3 eexists; split_and!; try done;
+      (have := lookup_lt_Some _ _ _ ltac:(eassumption)); lia.
   Qed.
 
   Lemma pre_ENVACC_y op pc stk a e x h σ' :

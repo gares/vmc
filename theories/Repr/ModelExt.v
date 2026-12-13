@@ -81,13 +81,13 @@ Section pre_lemmas.
   Qed.
 
   Lemma pre_ENVACC_n op n pc stk a e x h σ' :
-    (op, n) ∈ [(ENVACC0, 0%nat); (ENVACC1, 1%nat); (ENVACC2, 2%nat); (ENVACC3, 3%nat);
-               (PUSHENVACC0, 0%nat); (PUSHENVACC1, 1%nat); (PUSHENVACC2, 2%nat); (PUSHENVACC3, 3%nat)] →
+    (op, n) ∈ [(ENVACC0, 2%nat); (ENVACC1, 3%nat); (ENVACC2, 4%nat); (ENVACC3, 5%nat);
+               (PUSHENVACC0, 2%nat); (PUSHENVACC1, 3%nat); (PUSHENVACC2, 4%nat); (PUSHENVACC3, 5%nat)] →
     handler_x prog op (St pc stk a e x h) σ' →
-    ∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 2 + n < length bl.(blk_fields))%nat.
+    ∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + n < length bl.(blk_fields))%nat.
   Proof.
     move=> Hop Hh. mem_inv Hop; pre_inv; exists be, 0, bl; split_and!; try done;
-      by apply: lookup_lt_Some.
+      (have := lookup_lt_Some _ _ _ ltac:(eassumption)); simpl; lia.
   Qed.
 
   Lemma pre_ENVACC op pc stk a e x h σ' :
