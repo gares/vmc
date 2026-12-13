@@ -520,7 +520,7 @@ Ltac vm_absurd Hh :=
   solve [inversion Hh; subst;
          repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end].
 
-(** Preconditions of the handler called in a case: from [vm_safe]. The
+(** Preconditions of the handler called in a case: from [vm_safe_full]. The
     kind of side condition is read off its shape. *)
 Ltac vm_loop_pre :=
   vm_prog_eq;

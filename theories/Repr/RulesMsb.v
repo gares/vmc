@@ -247,7 +247,7 @@ Section fresh.
     - iDestruct ("Hf" with "Hhdr Hl") as (x -> ->) "HT". iModIntro. iExists x. by iFrame.
   Qed.
   Definition subsume_heap_own_fresh_inst := [instance subsume_heap_own_fresh].
-  Global Existing Instance subsume_heap_own_fresh_inst | 2.
+  Global Existing Instance subsume_heap_own_fresh_inst | 5.
 End fresh.
 
 (** The stack of the save helper after two pushes: [free - 2 = stack_free
