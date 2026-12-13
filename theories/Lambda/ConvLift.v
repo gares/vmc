@@ -1040,10 +1040,17 @@ elim/lambda_ind_otr: l.
     by apply: (Ha' (#|ids| + k) _ T (idk_up _ _ _ Hσ)) HT; rw Nat.add_comm.
 - by move=> so k σ t _ _; apply: otr_Lsort_inst.
 - by move=> ind k σ t _ _; apply: otr_Lind_inst.
-- move=> d c IHd IHc k σ t Hσ /= /andP [Hd Hc] H; apply: otr_Lprod_inst H _ _ _.
-  + by move=> T HT; exact: IHd k σ T Hσ Hd HT.
-  + by move=> T HT; exact: IHc k σ T Hσ Hc HT.
-  + by move=> ns b -> _; exists ns, b.
+- move=> d c IHd IHc IHb k σ t Hσ /= /andP [Hd Hc]
+    /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn HB]]]]]]]]]; subst c.
+  apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=.
+  apply: o_prod => //; first exact: IHd k σ A Hσ Hd HA.
+  have := IHb _ _ erefl (#|ns| + k) _ _ (idk_up _ _ _ Hσ) ltac:(by rw Nat.add_comm) HB.
+  have E : inst (⇑^#|ns| σ) (mkApps (lift0 (#|ns| - 1) B) (rels (#|ns| - 1))) =
+           mkApps (lift0 (#|ns| - 1) (inst (up 1 σ) B)) (rels (#|ns| - 1)).
+    rw mkApps_lift_inst; apply: inst_ext => i.
+    rw (Upn_ext (#|ns| - 1) _ _ (@up_Upn 1 σ) i) -Upn_Upn.
+    by rw (_ : #|ns| - 1 + 1 = #|ns|) //; lia.
+  by rw E.
 - move=> na d b IHd IHb k σ t Hσ /= /andP [Hd Hb] H.
   have [a [u [Ha [Hu [_ Hlet]]]]] := otr_Llet_dec Σ σ _ _ _ _ H.
   apply: (Hlet []); first exact: IHd k σ a Hσ Hd Ha.
@@ -1114,13 +1121,26 @@ rw !Nat.add_0_r; have := distr_lift_subst_rec b σ n #|ctx| 0.
 by rw !Nat.add_0_r.
 Qed.
 
+Definition lift_ok (v : value) : Prop :=
+  forall t, denote Σ v t -> codeok v -> denote Σ (r v) (lift0 n t).
+
+Lemma Forall_lift_ok (l : list value) :
+  Forall (fun v => lift_ok v /\ match v with Vclos ρ _ _ => Forall lift_ok ρ | _ => True end) l ->
+  Forall lift_ok l.
+Proof. by move=> H; apply: (Forall_impl H) => x []. Qed.
+
 Lemma denote_lift_all :
   (forall v t, denote Σ v t -> codeok v -> denote Σ (r v) (lift0 n t)) /\
   (forall a h, denote_atom Σ a h -> atom_codeok a ->
      denote_atom Σ (ren_atom (Nat.add n) a) (lift0 n h)).
 Proof.
+suff [H1 H2] : (forall v, lift_ok v /\ match v with Vclos ρ _ _ => Forall lift_ok ρ | _ => True end) /\
+    (forall a h, denote_atom Σ a h -> atom_codeok a ->
+       denote_atom Σ (ren_atom (Nat.add n) a) (lift0 n h)).
+  by split => // v; case: (H1 v).
 apply: value_atom_ind.
-- move=> ρ m b HP t Hd; inversion Hd as [? σ s ? ? Hρ Hm Hb| | | |]; subst.
+- move=> ρ m b /Forall_lift_ok HP; split => // t Hd.
+  inversion Hd as [? σ s ? ? Hρ Hm Hb| | | |]; subst.
   move=> /= /andP [Hcρ Hcb].
   have Hlen := Forall2_length Hρ.
   rw distr_lift_subst Nat.add_0_r; apply: den_clos => //.
@@ -1129,20 +1149,30 @@ apply: value_atom_ind.
   have := otr_lift Σ n (m + #|σ|) _ _ Hcb' Hb.
   rw lift_mkApps map_lift_rels; first lia.
   by rw (permute_lift s n #|σ| m 0 (Nat.le_0_l _)) (Nat.add_comm #|σ|).
-- move=> tag t Hd; inversion Hd; subst => _ /=.
+- move=> tag; split => // t Hd; inversion Hd; subst => _ /=.
   rw lift_mkApps /=; apply: den_int; eauto; by rw length_map.
-- move=> tag vs HP t Hd; inversion Hd as [| |ind c u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs|vd A vc na A' B HdA HdB|]; subst => /= Hc.
+- move=> tag vs HP; split => // t Hd.
+  inversion Hd as [| |ind c u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
+                  |vd A ρ σ m b na B0 HdA Hρ Hm Hb|]; subst => /= Hc.
   + rw lift_mkApps map_app /=; apply: den_block; eauto; rw ?length_map //.
-    exact: Forall2_denote_lift.
-  + inversion HP as [|? ? HPd HP']; subst; inversion HP' as [|? ? HPc _]; subst.
-    move: Hc => /andP [Hcd /andP [Hcc _]].
-    apply: (den_prod _ _ _ _ na (lift0 n A')); first exact: HPd.
-    exact: (HPc _ HdB Hcc).
-- move=> a vs Ha HP t Hd; inversion Hd as [| | | |? ? h ts Hda Hvs]; subst => /= /andP [Hca Hcv].
+    exact: Forall2_denote_lift (Forall_lift_ok _ HP) Hvs Hc.
+  + inversion HP as [|? ? [HPd _] HP']; subst; inversion HP' as [|? ? [_ HPρ] _]; subst.
+    move: Hc => /andP [Hcd /andP [/andP [Hcρ Hcb] _]].
+    have Hlen := Forall2_length Hρ.
+    have := distr_lift_subst_rec B0 σ n 1 0; rw !Nat.add_0_r => ->.
+    apply: den_prod => //; first exact: HPd.
+      exact: Forall2_denote_lift.
+    have Hcb' : closedL (m + #|σ|) b by rw -Hlen.
+    have := otr_lift Σ n (m + #|σ|) _ _ Hcb' Hb.
+    rw lift_mkApps map_lift_rels; first lia.
+    rw (permute_lift B0 n (1 + #|σ|) (m - 1) 0 (Nat.le_0_l _)).
+    by rw (_ : 1 + #|σ| + (m - 1) = m + #|σ|) //; lia.
+- move=> a vs Ha HP; split => // t Hd.
+  inversion Hd as [| | | |? ? h ts Hda Hvs]; subst => /= /andP [Hca Hcv].
   rw lift_mkApps; apply: den_accu; first exact: Ha.
-  exact: Forall2_denote_lift.
+  exact: Forall2_denote_lift (Forall_lift_ok _ HP) Hvs Hcv.
 - move=> i h Hd; inversion Hd; subst => _ /=; exact: da_rel.
-- move=> acc ci ρ pt brs Hacc HP h Hd.
+- move=> acc ci ρ pt brs [Hacc _] /Forall_lift_ok HP h Hd.
   inversion Hd as [|acc' t ? ? σ p tbrs mib oib lt ns lbs cs bs Hdacc Hρ Hi Hnp Hass Hlt Hns Hlbs Eb| |]; subst.
   rw /= /closed_brs /= => /andP [/andP [/andP [Hcacc Hcρ] Hpt] /andP [Hcs Hbs]].
   have Hlen := Forall2_length Hρ.

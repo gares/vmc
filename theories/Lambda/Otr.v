@@ -142,7 +142,8 @@ Inductive otr : term -> lambda -> Prop :=
 | o_sort s : otr (tSort s) (Lsort s)
 | o_ind ind : otr (tInd ind []) (Lind ind)
 | o_prod na A B ld ids b :
-    otr A ld -> otr (tLambda na A B) (Llam ids b) -> otr (tProd na A B) (Lprod ld (Llam ids b))
+    otr A ld -> 0 < #|ids| -> otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b ->
+    otr (tProd na A B) (Lprod ld (Llam ids b))
 | o_let h pre a post na d b :
     otr a d ->
     otr (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) b ->
@@ -235,9 +236,9 @@ move=> H; remember (Lind ind) as l eqn:E; induction H; try discriminate.
 - by case: E => ->; apply: sred_refl.
 Qed.
 
-Lemma otr_Lprod_inv t ld lc : otr t (Lprod ld lc) ->
+Lemma otr_Lprod_inv_body t ld lc : otr t (Lprod ld lc) ->
   exists na A B ids b, sred Σ t (tProd na A B) /\ otr A ld /\ lc = Llam ids b /\
-    otr (tLambda na A B) (Llam ids b).
+    0 < #|ids| /\ otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b.
 Proof.
 move=> H; remember (Lprod ld lc) as l eqn:E; induction H; try discriminate.
 - have [na [A [B [ids [b [Hr Hrest]]]]]] := IHotr E.
@@ -295,6 +296,18 @@ Lemma otr_lam_one na na' A t b : otr t b -> otr (tLambda na A t) (Llam [na'] b).
 Proof.
 move=> H; apply: o_lam => //=; apply: o_red (sred_lam_rels _ _ _ 0) _.
 by rw /= lift0_id.
+Qed.
+
+(** The codomain of a product, as an abstraction. *)
+Lemma otr_Lprod_inv t ld lc : otr t (Lprod ld lc) ->
+  exists na A B ids b, sred Σ t (tProd na A B) /\ otr A ld /\ lc = Llam ids b /\
+    otr (tLambda na A B) (Llam ids b).
+Proof.
+move/otr_Lprod_inv_body => [na [A [B [ids [b [Hr [HA [Ec [Hn Hb]]]]]]]]].
+exists na, A, B, ids, b; do 3 split => //.
+have E : #|ids| = S (#|ids| - 1) by lia.
+apply: o_lam Hn _.
+rw E; exact: o_red (sred_lam_rels na A B (#|ids| - 1)) Hb.
 Qed.
 
 End Otr.
