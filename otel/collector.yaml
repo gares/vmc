@@ -1,5 +1,7 @@
 # OpenTelemetry Collector config: receives Claude Code telemetry over OTLP
 # and appends it to telemetry/otel.jsonl (mounted at /out in the container).
+# The file is rotated at 20 MB into telemetry/otel-<timestamp>.jsonl;
+# otel/archive.sh gzips those closed chunks for committing.
 receivers:
   otlp:
     protocols:
@@ -18,6 +20,9 @@ processors:
 exporters:
   file:
     path: /out/otel.jsonl
+    rotation:
+      max_megabytes: 20
+      max_backups: 0   # keep every chunk (otel/archive.sh gzips them)
 
 service:
   pipelines:
