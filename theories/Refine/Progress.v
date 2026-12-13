@@ -118,13 +118,15 @@ Definition l2_instr (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :
         0 ≤ lbl_at prog (pc + 3) j ≤ len ∧ 0 ≤ lbl_at prog (pc + 3 + nf) j ≤ len
   (* GRABREC follows a RESTART and is followed by one ([add_grabrec]); the
      [int] [rec_pos + 3]; the info word of the environment is an [int];
-     the recursive argument, when present, is a value of an inductive type
+     the recursive argument, when present ([rec_pos <= rocq_extra_args]:
+     the C reads [sp[rec_pos]] only then), is a value of an inductive type
      or an accumulator: an integer, a block with fields or a closure (the C
      reads the header of a block, not the atom table; L2's [is_accu] reads
      no tag on a foreign value or an interior pointer). *)
   | GRABREC => 2 ≤ pc ∧ pc + 2 ≤ len ∧ (∀ rp, operand prog pc = Some rp → rp + 3 < 2 ^ 31) ∧
       (∀ ofs, field (M.st_env s) 1 = Some (Vint ofs) → - 2 ^ 31 + 2 ≤ ofs < 2 ^ 31) ∧
-      (∀ rp v, operand prog pc = Some rp → 0 ≤ rp → M.nth_val (M.st_sp s) (Z.to_nat rp) = Some v →
+      (∀ rp v, operand prog pc = Some rp → 0 ≤ rp → rp ≤ Z.of_nat (M.st_extra s) →
+         M.nth_val (M.st_sp s) (Z.to_nat rp) = Some v →
          (∃ n, v = Vint n) ∨ (∃ t f fs, v = Vblock t (f :: fs) ∧ 0 ≤ t < 256) ∨ (∃ cp info env, v = Vclos cp info env))
   (* the [int] [*pc * 3] *)
   | OFFSETCLOSURE | PUSHOFFSETCLOSURE => ∀ n, operand prog pc = Some n → 3 * n < 2 ^ 31
@@ -390,7 +392,7 @@ Section progress.
       have Hv : repr_val h v w by exact: nth_val_repr acc_pc fw _ _ _ _ _ _ Hst Hw Ev.
       have Hacc : is_accu_word h w = Some (M.is_accu v).
       { apply: (is_accu_word_of _ _ _ Hv).
-        case: (Hshape _ _ Hop ltac:(lia) ltac:(by rw Nat2Z.id)) => [?|[[t [f [fs [? _]]]]|?]];
+        case: (Hshape _ _ Hop ltac:(lia) ltac:(simpl; lia) ltac:(by rw Nat2Z.id)) => [?|[[t [f [fs [? _]]]]|?]];
           [by left|right; left; by exists t, f, fs|by right; right]. }
       case Ea: (M.is_accu v) Hacc => Hacc.
       + (* the recursive argument is an accumulator *)
@@ -786,11 +788,11 @@ Section progress.
       have := Forall2_length _ _ _ Hfs. have := Hl _ _ _ eq_refl. move=> /= ? ?. lia.
     - (* GRAB *) split; [exact Hl|split; [lia|exact Hx]].
     - (* GRABREC *) case: Hl => H1 [H2 [H3 [_ Hsh]]]. split_and!; [exact H1|exact H2|lia|exact Hx|exact H3|].
-      move=> rp b tag fs Hop Hrp Hw Hb.
+      move=> rp b tag fs Hop Hrp Hrx Hw Hb.
       case: (Forall2_lookup_r _ _ _ _ _ Hst Hw) => i [Hi Hiw].
       case: i Hi Hiw => [v|cp] Hi Hiw; last done.
       have Hv : M.nth_val sp (Z.to_nat rp) = Some v by rw /M.nth_val nth_error_lookup Hi.
-      case: (Hsh _ _ Hop Hrp Hv) => [[n ?]|[[t [f [fs' [? Ht]]]]|[cp [info [env' ?]]]]]; subst v;
+      case: (Hsh _ _ Hop Hrp ltac:(simpl in Hrx |- *; lia) Hv) => [[n ?]|[[t [f [fs' [? Ht]]]]|[cp [info [env' ?]]]]]; subst v;
         inversion Hiw; subst;
         simplify_map_eq; first [done|rw /Closure_tag; lia].
     - (* CLOSURE *) exact Hl.

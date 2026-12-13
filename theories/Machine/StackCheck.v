@@ -68,12 +68,16 @@
 
     ** A dynamic condition
 
-    PUSHACCMANY copies stack words: its loop copies words of
-    [sp[0..first-1]] (and [accu]), which in compiled code are stack
-    variables (values). L2 does not require them to be values; a copied
-    return address would be a frame at a new height. [pam_ok] requires
-    them to be values, a condition on reachable states like those of
-    [Refine/Progress.v]'s [l2_instr]. *)
+    PUSHACCMANY copies stack words: its loop copies the words
+    [sp[first + 1 - size] .. sp[first - 1]] (and [accu]), which in
+    compiled code are stack variables (values). L2 does not require them to
+    be values; a copied return address would be a frame at a new height.
+    [pam_ok] requires them to be values, a condition on reachable states
+    like those of [Refine/Progress.v]'s [l2_instr] (Machine/Dyn.v, proved
+    for compiled code by the simulation). The words above them,
+    [sp[0 .. first - size]], may hold a return frame: in the branch of a
+    non-tail match, the variables of the enclosing code lie below the frame
+    of PUSH_RETADDR. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Machine Require Import Opcodes Values Machine Capacity.
@@ -312,10 +316,11 @@ Definition l2_bump (c : code) (s s' : state) (cap : nat) : nat :=
 Definition cstep (c : code) (gd : list value) (x y : state * nat) : Prop :=
   step c gd x.1 = Some (Continue y.1) /\ y.2 = l2_bump c x.1 y.1 x.2.
 
-(** PUSHACCMANY copies values (see the header). *)
+(** PUSHACCMANY copies values (see the header): the words its loop
+    copies, [sp[first + 1 - size] .. sp[first - 1]] (and [accu]). *)
 Definition pam_ok (c : code) (s : state) : Prop :=
   forall first size p, decode c (st_pc s) = Some (Ipushaccmany first size, p) ->
-    Forall (fun it => exists v, it = SVal v) (firstn first (st_sp s)).
+    Forall (fun it => exists v, it = SVal v) (skipn (first + 1 - size) (firstn first (st_sp s))).
 
 (** ** The invariant *)
 
@@ -528,20 +533,36 @@ move: H1. rw Nat2Z.id. have -> : (length sp' - 0 = length sp')%nat by lia.
 done.
 Qed.
 
-(** The words PUSHACCMANY's loop pushes are among the first [first + 1]
-    words it starts from. *)
+(** The words PUSHACCMANY's loop pushes in [k] iterations are among the
+    words [first + 1 - k .. first] it starts from. *)
+Lemma fill_inv_win (P : stack_item -> Prop) first k sp sp' :
+  pushaccmany_fill first k sp = Some sp' -> Forall P (skipn (first + 1 - k) (firstn (S first) sp)) ->
+  exists nw, sp' = nw ++ sp /\ length nw = k /\ Forall P nw.
+Proof.
+move=> E HP.
+suff H : forall j sp1, (j <= k)%nat -> pushaccmany_fill first j sp = Some sp1 ->
+    exists nw, sp1 = nw ++ sp /\ length nw = j /\ Forall P nw by exact: H k sp' (le_n k) E.
+elim=> [|j IH] sp1 Hj /=; first by case=> <-; exists []; split.
+case E1: pushaccmany_fill => [sp2|] //. case Ei: nth_error => [it|] // [<-].
+case: (IH _ ltac:(lia) E1) => nw [Esp [Hl Hin]]; subst sp2. exists (it :: nw). split=> //.
+split; first by rw /= Hl.
+constructor=> //.
+case: (Nat.lt_ge_cases first (length nw)) => Hf.
+- rw nth_error_app1 // in Ei. exact: (proj1 (Forall_forall _ _) Hin _ (nth_error_In _ _ Ei)).
+- rw nth_error_app2 // in Ei. apply: (proj1 (Forall_forall _ _) HP).
+  apply: (nth_error_In _ (first - length nw - (first + 1 - k))).
+  rw nth_error_skipn nth_error_firstn.
+  have -> : (first + 1 - k + (first - length nw - (first + 1 - k)) = first - length nw)%nat by lia.
+  case: Nat.ltb_spec => //. lia.
+Qed.
+
 Lemma fill_inv (P : stack_item -> Prop) first k sp sp' :
   pushaccmany_fill first k sp = Some sp' -> Forall P (firstn (S first) sp) ->
   exists nw, sp' = nw ++ sp /\ length nw = k /\ Forall P nw.
 Proof.
-move=> + HP. elim: k sp' => [|k IH] sp' /=; first by case=> <-; exists []; split.
-case E: pushaccmany_fill => [sp1|] //. case Ei: nth_error => [it|] // [<-].
-case: (IH _ E) => nw [Esp [Hl Hin]]; subst sp1. exists (it :: nw). split=> //. split; first by rw /= Hl.
-constructor=> //.
-case: (Nat.lt_ge_cases first (length nw)) => Hf.
-- rw nth_error_app1 // in Ei. exact: (proj1 (Forall_forall _ _) Hin _ (nth_error_In _ _ Ei)).
-- rw nth_error_app2 // in Ei. apply: (proj1 (Forall_forall _ _) HP). apply: (nth_error_In _ (first - length nw)).
-  rw nth_error_firstn. case: Nat.ltb_spec => //. lia.
+move=> E HP. apply: (fill_inv_win _ _ _ _ _ E). apply/Forall_forall => it Hin.
+apply: (proj1 (Forall_forall _ _) HP). rw -(firstn_skipn (first + 1 - k) (firstn (S first) sp)).
+apply: in_or_app. by right.
 Qed.
 End lemmas.
 
@@ -606,7 +627,7 @@ case: pc Hpam Hinv Hd Hex Hpc => [q|] Hpam Hinv Hd Hex Hpc; last first.
 { case: Hd => Ei Ep; subst i p. apply: Hplain => //. exact: inv_accumulate Hinv Hex. }
 case: Hpc => r [Hr Hc]. have := table_ok_need _ _ _ _ Htab Hr. rw /need_ok Hr Hd => Hok.
 have {}Hpam : forall first size p', decode c (Cpos q) = Some (Ipushaccmany first size, p') ->
-    Forall (fun it => exists v, it = SVal v) (firstn first sp) := Hpam.
+    Forall (fun it => exists v, it = SVal v) (skipn (first + 1 - size) (firstn first sp)) := Hpam.
 clear Hinv.
 have Hsw : forall nc nb, exec c gd (Iswitch nc nb) p (mkState (Cpos q) sp accu env extra) = Some (Continue s') ->
     0 <= nc -> 0 <= nb ->
@@ -627,12 +648,22 @@ case: i Hd Hex Hok Hplain => /=.
 (* Ipushaccmany *)
 - move=> first [|size] Hd //.
   case E1: pushaccmany_fill => [sp'|] //. case E2: nth_val => [v|] // [<-] Hok Hp. apply: Hp => //.
-  have HP : Forall (fun it => exists v, it = SVal v /\ v_ok T v) (firstn (S first) (SVal accu :: sp)).
-  { rw firstn_cons. constructor; first by exists accu.
-    have := Hpam _ _ _ Hd. rw /=. move: Hs. rw -{1}(firstn_skipn first sp) forallb_app => /andP [Hs1 _].
-    elim: (firstn first sp) Hs1 => //= it l IH /andP [Hi Hl] /Forall_cons_iff [[v' Ev] /(IH Hl) H].
-    constructor=> //. exists v'. subst it. done. }
-  case: (fill_inv _ _ _ _ _ E1 HP) => nw [Esp' [Hl /vals_of [vs [Enw Hvs]]]]. subst sp' nw.
+  have HP : Forall (fun it => exists v, it = SVal v /\ v_ok T v)
+      (skipn (first + 1 - size) (firstn (S first) (SVal accu :: sp))).
+  { have Hok' : forall l, Forall (fun it => exists v, it = SVal v) l -> forallb (item_ok T) l ->
+        Forall (fun it => exists v, it = SVal v /\ v_ok T v) l.
+    { elim=> //= it l IH /Forall_cons_iff [[v' Ev] /IH H] /andP [Hi Hl].
+      constructor; last exact: H Hl. exists v'. by subst it. }
+    have Hsf : forall m, forallb (item_ok T) (skipn m (firstn first sp)).
+    { move=> m. move: Hs. rw -{1}(firstn_skipn first sp) forallb_app => /andP [Hs1 _].
+      move: Hs1. rw -{1}(firstn_skipn m (firstn first sp)) forallb_app. by case/andP. }
+    have := Hpam _ _ _ Hd. rw firstn_cons.
+    case E: (first + 1 - size)%nat => [|m] /=.
+    - have -> : (first + 1 - S size = 0)%nat by lia. rw skipn_O => H.
+      constructor; first by exists accu. apply: Hok' H _. by have := Hsf 0%nat; rw skipn_O.
+    - have -> : (first + 1 - S size = m)%nat by lia. move=> H. exact: Hok' H (Hsf m). }
+  rw (_ : (S size - 1 = size)%nat) in E1; first lia.
+  case: (fill_inv_win _ _ _ _ _ E1 HP) => nw [Esp' [Hl /vals_of [vs [Enw Hvs]]]]. subst sp' nw.
   have Hs' : forallb (item_ok T) (map SVal vs ++ SVal accu :: sp) by rw items_ok_vals Hvs /= Ha Hs.
   constructor=> //=; [|by rw frames_ok_vals|exact: nth_val_ok Hs' E2].
   apply: succ_le_ret Hok _ Hc. zify_len. rw length_map in Hl. lia.
