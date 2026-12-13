@@ -14,10 +14,12 @@
       reinserted (which inductive type is fixed by typing, not by the
       value, as in the VM); a pre-built value ([Lval]) evaluates to such a
       block ([sval_denote]);
-    - a product block [Vblock 0 [vd; vc]] denotes [tProd na A B] when [vd]
-      denotes [A] and the closure [vc] denotes an abstraction
-      [tLambda na A' B] (the domain [A'] of the abstraction is not
-      evaluated, the domain [A] of the product is);
+    - a product block [Vblock 0 [vd; Vclos ρ n b]] denotes [tProd na A B]
+      when [vd] denotes [A] and the closure of the codomain is code for [B]
+      under its binder: [B] is [subst σ 1 B0] with [ρ] denoting [σ] and
+      [B0] applied to the other [n - 1] binders of the closure having code
+      [b] (as [o_prod]); the codomain is given by its body, so that its
+      evaluation under a fresh variable is evaluation of [B];
     - an accumulator [Vaccu a args] denotes a neutral term: the term its
       atom denotes, applied to the terms its arguments denote. The atom
       [Arel n] denotes [tRel n], [Asort s] denotes [tSort s], [Aind ind]
@@ -80,9 +82,10 @@ Inductive denote : value -> term -> Prop :=
     #|pars| = ind_npars mib -> cstr_arity cdecl = #|vs| -> 0 < #|vs| ->
     Forall2 denote vs ts ->
     denote (Vblock tag vs) (mkApps (tConstruct ind c u) (pars ++ ts))
-| den_prod vd A vc na A' B :
-    denote vd A -> denote vc (tLambda na A' B) ->
-    denote (Vblock 0 [vd; vc]) (tProd na A B)
+| den_prod vd A ρ σ n b na B0 :
+    denote vd A -> Forall2 denote ρ σ -> 0 < n ->
+    otr Σ (mkApps (lift0 (n - 1) B0) (rels (n - 1))) b ->
+    denote (Vblock 0 [vd; Vclos ρ n b]) (tProd na A (subst σ 1 B0))
 | den_accu a args h ts :
     denote_atom a h -> Forall2 denote args ts ->
     denote (Vaccu a args) (mkApps h ts)
@@ -368,7 +371,8 @@ elim/lambda_ind_all: l.
 - move=> ind; split => // t /lot_Lind_inv ->; exact: o_ind.
 - move=> d c [IHd _] [_ IHc]; split => // t /lot_Lprod_inv [na [A [B [lb [-> [EA [EB Ec]]]]]]].
   subst c; have [IHlb _] := IHc _ _ erefl.
-  by apply: o_prod; [apply: IHd | apply: otr_lam_one; apply: IHlb].
+  apply: o_prod; [by apply: IHd | by [] |].
+  by rw /= lift0_p; apply: IHlb.
 - move=> na d b _ _; split => // t H.
   by have /lot_specP H' := H; inversion H'.
 - move=> c; split => // t H.
@@ -675,15 +679,13 @@ Proof.
     by apply: (den_accu _ _ [] _ []) => //; apply: da_ind.
   - (* Lprod: the codomain is a closure, the domain is evaluated *)
     move=> {}ρ dom codom vd vc _ IHd Hc _ t σ
-      /otr_Lprod_inv [na [A [B [ids [b [Hs [EA [Ec Elam]]]]]]]] Hρ Hwt0; subst codom.
+      /otr_Lprod_inv_body [na [A [B [ids [b [Hs [EA [Ec [Hn Hb]]]]]]]]] Hρ Hwt0; subst codom.
     have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
     inversion Hc; subst.
     have [A' [[HA] HdA]] := IHd _ _ EA Hρ (welltyped_prod_dom _ wfΣ _ _ _ _ Hwt).
     exists (tProd na A' (subst σ 1 B)); split.
       by apply: red_sq_trans Hr0 _; constructor; rw /=; apply: red_prod_l.
-    apply: (den_prod _ _ _ _ na (subst σ 0 A)) => //.
-    have [Hn Hb] := otr_Llam_inv _ _ _ _ Elam.
-    exact: (den_clos _ _ _ (tLambda na A B) _ b Hρ Hn Hb).
+    exact: den_prod HdA Hρ Hn Hb.
   - (* Llet: the definition is evaluated, then the body *)
     move=> {}ρ na d b vd {}v _ IHd _ IHb t σ
       /otr_Llet_inv [h [pre [a [post [Hs [Ea Eb]]]]]] Hρ Hwt0.

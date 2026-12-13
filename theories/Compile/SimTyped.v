@@ -180,16 +180,14 @@ Proof.
     exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_inductive _ _) _ _ E Hρ Hwt).
   - (* Lprod: the codomain is a closure, the domain is evaluated *)
     move=> {}ρ dom codom vd vc _ IHd Hc _ t σ
-      /otr_Lprod_inv [na [A [B [ids [b [Hs [EA [Ec Elam]]]]]]]] Hρ Hwt0; subst codom.
+      /otr_Lprod_inv_body [na [A [B [ids [b [Hs [EA [Ec [Hn Hb]]]]]]]]] Hρ Hwt0; subst codom.
     have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
     inversion Hc; subst.
     have [Okd [A' [[HA] HdA]]] := IHd _ _ EA Hρ (welltyped_prod_dom _ wfΣ _ _ _ _ Hwt).
     split; first exact: ok_prod Okd (ok_lam _ _ _).
     exists (tProd na A' (subst σ 1 B)); split.
       by apply: (red_sq_trans _ _ _ _ _ Hr0); constructor; rw /=; apply: red_prod_l.
-    apply: (den_prod _ _ _ _ na (subst σ 0 A)) => //.
-    have [Hn Hb] := otr_Llam_inv _ _ _ _ Elam.
-    exact: (den_clos _ _ _ (tLambda na A B) _ b Hρ Hn Hb).
+    exact: den_prod HdA Hρ Hn Hb.
   - (* Llet: the definition is evaluated, then the body *)
     move=> {}ρ na d b vd {}v _ IHd _ IHb t σ
       /otr_Llet_inv [h [pre [a [post [Hs [Ea Eb]]]]]] Hρ Hwt0.
