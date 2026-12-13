@@ -410,6 +410,7 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
     by apply: SimSwitch.insert_fresh_sub Hb; reflexivity.
   have -> : branch_arg k tag ar = Vblock tag (fresh k ar).
     by rw /branch_arg; case: Nat.eqb_spec => //; lia.
+  have Hfne : fresh k ar <> [] by case E: (ar) => [|ar'] //=; lia.
   by apply: Sim.vr_block => //; apply: Htag; lia.
 - by have := Htag ltac:(lia); lia.
 Qed.

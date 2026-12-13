@@ -1,0 +1,142 @@
+(** * Dynamic conditions of L2 steps, and runs that meet them
+
+    Some conditions of the C handlers on the state cannot be read off the
+    code: they hold in the runs of compiled code because of typing and of
+    the frame structure, which only the L1–L2 simulation (Compile/Sim.v)
+    knows. [dyn c s] collects them, for the instruction decoded at [pc]
+    ([dyn_instr]):
+    - PUSHACCMANY copies values: the words [sp[first + 1 - size] ..
+      sp[first - 1]] it copies are stack values, not return addresses
+      ([StackCheck.pam_ok]);
+    - SWITCH never on an atom [Vblock t []];
+    - PUSHFIELDS and GETFIELD never on a pointer into a block of mutually
+      recursive closures ([Vinfix]);
+    - RESTART: [rocq_env] has at most [w + 2] fields, [w] the operand of
+      the GRAB or GRABREC after it (Refine/Boundary.v bounds it with
+      [prog_small]);
+    - MAKESWITCHBLOCK: the atom of the accumulator is a non-empty block
+      with a tag below 256, and [accu] is not a [Vinfix];
+    - GRABREC: [rocq_env] points to the function [j] of a block of [n]
+      mutually recursive closures, [n] being a word of the code (its info
+      word is then [3 (n - j) - 1], which [prog_small] bounds), and its
+      recursive argument, when it is there ([rec_pos <= rocq_extra_args];
+      the C reads [sp[rec_pos]] only then), is an integer, a non-empty
+      block with a tag below 256 or a closure.
+
+    [gstar c gd]: runs of L2 whose every step starts from a state
+    satisfying [dyn]. The
+    simulation produces them (Compile/Sim.v declares the coercion
+    [gstar_star] to runs); [gstar_halt_dyn]: if such a run reaches STOP,
+    every state reachable from its start satisfies [dyn] (L2 is
+    deterministic). *)
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+From Stdlib Require Import ZArith List Lia.
+From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+Import ListNotations.
+
+Open Scope Z_scope.
+
+(** The recursive argument of GRABREC: an integer, a block with fields
+    and a tag below 256, or a closure (an accumulator). *)
+Definition rec_arg_ok (v : value) : Prop :=
+  (exists n, v = Vint n) \/ (exists t f fs, v = Vblock t (f :: fs) /\ 0 <= t < 256) \/
+  (exists cp info fs, v = Vclos cp info fs).
+
+Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
+  match i with
+  | Ipushaccmany first size =>
+      Forall (fun it => exists v, it = SVal v) (skipn (first + 1 - size) (firstn first (st_sp s)))
+  | Iswitch _ _ => forall t, st_accu s <> Vblock t []
+  | Ipushfields _ | Igetfield _ => forall cps e j, st_accu s <> Vinfix cps e j
+  | Irestart => forall cp info fvs, st_env s = Vclos cp info fvs ->
+      exists w, fetch c (p + 1) = Some w /\ Z.of_nat (length fvs) <= w + 2
+  | Imakeswitchblock _ _ _ _ =>
+      (forall atom, field (st_accu s) 2 = Some atom ->
+         (forall t, atom <> Vblock t []) /\ (forall cps e j, atom <> Vinfix cps e j) /\
+         forall t, tag_of atom = Some t -> 0 <= t < 256) /\
+      (forall cps e j, st_accu s <> Vinfix cps e j)
+  | Igrabrec rp =>
+      (exists cps e j q, st_env s = Vinfix cps e j /\ (j < length cps)%nat /\
+         fetch c q = Some (Z.of_nat (length cps))) /\
+      (rp <= st_extra s -> forall v, nth_val (st_sp s) rp = Some v -> rec_arg_ok v)%nat
+  | _ => True
+  end.
+
+Definition dyn (c : code) (s : state) : Prop :=
+  forall i p, decode c (st_pc s) = Some (i, p) -> dyn_instr c i p s.
+
+(** The instructions without dynamic conditions. *)
+Definition danger (i : instr) : bool :=
+  match i with
+  | Ipushaccmany _ _ | Iswitch _ _ | Ipushfields _ | Igetfield _ | Irestart
+  | Imakeswitchblock _ _ _ _ | Igrabrec _ => true
+  | _ => false
+  end.
+
+Lemma dyn_safe c s i p : decode c (st_pc s) = Some (i, p) -> danger i = false -> dyn c s.
+Proof. move=> Hd Hi i' p'. rw Hd => -[<- _]. by case: i Hd Hi. Qed.
+
+Lemma dyn_at c s i p : decode c (st_pc s) = Some (i, p) -> dyn_instr c i p s -> dyn c s.
+Proof. move=> Hd H i' p'. by rw Hd => -[<- <-]. Qed.
+
+Lemma dyn_pam c s : dyn c s -> pam_ok c s.
+Proof. move=> H first size p Hd. exact: (H _ _ Hd). Qed.
+
+(** The operands that bound the conditions of RESTART and GRABREC. *)
+Lemma fetch_count_fetch c q n : fetch_count c q = Some n -> fetch c q = Some (Z.of_nat n).
+Proof.
+rw /fetch_count. case: fetch => [w|] //=. case: Z.ltb_spec => // ? [<-]. by rw Z2Nat.id.
+Qed.
+
+Lemma fetch_labels_length c org k n ls : fetch_labels c org k n = Some ls -> length ls = n.
+Proof.
+elim: n k ls => [|n IH] k ls /=; first by case=> <-.
+case: fetch => // ?. case E: fetch_labels => [ls'|] // [<-] /=. by rw (IH _ _ E).
+Qed.
+
+(** ** Runs whose steps meet [dyn] *)
+
+Section gstar.
+Context (c : code) (gd : list value).
+
+Inductive gstar : state -> state -> Prop :=
+| gstar_refl s : gstar s s
+| gstar_step s1 s2 s3 : step_rel c gd s1 (Continue s2) -> dyn c s1 -> gstar s2 s3 -> gstar s1 s3.
+
+Lemma gstar_trans s1 s2 s3 : gstar s1 s2 -> gstar s2 s3 -> gstar s1 s3.
+Proof. elim=> // > H Hd _ IH H3. apply: gstar_step H Hd (IH H3). Qed.
+
+Lemma gstar_one s s' : step_rel c gd s (Continue s') -> dyn c s -> gstar s s'.
+Proof. move=> H Hd. exact: gstar_step H Hd (gstar_refl _). Qed.
+
+(** A step of an instruction without dynamic condition. *)
+Lemma gstar_safe s s' i p :
+  decode c (st_pc s) = Some (i, p) -> danger i = false ->
+  step_rel c gd s (Continue s') -> gstar s s'.
+Proof. move=> Hd Hi H. exact: gstar_one H (dyn_safe _ _ _ _ Hd Hi). Qed.
+End gstar.
+
+Lemma gstar_star c gd s s' : gstar c gd s s' -> star c gd s s'.
+Proof. elim=> [s0|> H _ _ IH]; [exact: star_refl | exact: star_step H IH]. Qed.
+
+
+(** The state of a STOP meets [dyn]. *)
+Lemma dyn_halt c gd s : step_rel c gd s (Halt s) -> dyn c s.
+Proof. move=> H. inversion H; subst. eapply dyn_safe; [eassumption|reflexivity]. Qed.
+
+(** If a run meeting [dyn] reaches STOP, every state reachable from its
+    start meets [dyn]. *)
+Lemma gstar_halt_dyn c gd s0 sf :
+  gstar c gd s0 sf -> step_rel c gd sf (Halt sf) -> forall s, star c gd s0 s -> dyn c s.
+Proof.
+move=> H Hh. elim: H Hh => {s0 sf} [s0|s1 s2 s3 Hst Hd _ IH] Hh s Hs.
+- case: Hs Hh => [s1|s1 s2 s3 Hst _] Hh; first exact: dyn_halt Hh.
+  by have := step_rel_det _ _ _ _ _ Hst Hh.
+- case: Hs Hst Hd => [s4|s4 s5 s6 Hst' H56] Hst Hd; first done.
+  have [E] := step_rel_det _ _ _ _ _ Hst Hst'. subst s5.
+  exact: IH Hh _ H56.
+Qed.
+
+(** A step of an instruction without dynamic condition, at a state whose
+    decoded instruction is in the context. *)
+Ltac dyn_safe_tac := eapply dyn_safe; [eassumption|reflexivity].

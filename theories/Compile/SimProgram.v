@@ -21,6 +21,7 @@ From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
 From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Dyn.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile SimLabels Sim.
@@ -263,13 +264,13 @@ Qed.
     with the values of the free variables [pg_fv] in the fields of
     [rocq_env] (from field 2), the machine reaches STOP with the value of
     the term in [accu]. *)
-Theorem compile_program_correct ρ v sp a envv x :
+Theorem compile_program_run ρ v sp a envv x :
   wf_lam #|ρ| lam -> eval_ok ρ lam v ->
   let P := compile_program ge lam in
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
        vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
-  exists w s', star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+  exists w s', Dyn.gstar (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     vrel ge (pg_code P) (pg_globals P) prog_lpos ak v w /\ st_accu s' = w /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s').
 Proof.
@@ -301,9 +302,41 @@ have := (proj1 (sim ge code (globals ge relocs) prog_lpos ak)) _ _ _ Hev empty_c
 rw /Post /= => -[w [s2 [Hs2 [Hvw Hm2]]]].
 have [q [Eq [Hd _]]] := matchk_dec ge code (globals ge relocs) prog_lpos _ _ _ _ Istop Hm2 erefl
   erefl erefl.
-exists w, s2; split; first by apply: star_trans Hs1 Hs2.
+exists w, s2; split; first by apply: Dyn.gstar_trans Hs1 Hs2.
 split => //; split; first by rw Eq.
 by apply: SR_stop; rw Eq; exact: Hd.
+Qed.
+
+Theorem compile_program_correct ρ v sp a envv x :
+  wf_lam #|ρ| lam -> eval_ok ρ lam v ->
+  let P := compile_program ge lam in
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
+  exists w s', star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    vrel ge (pg_code P) (pg_globals P) prog_lpos ak v w /\ st_accu s' = w /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s').
+Proof.
+move=> Hwf Hev P HFV.
+have [w [s' [Hs H]]] := compile_program_run ρ v sp a envv x Hwf Hev HFV.
+by exists w, s'; split; first exact: Dyn.gstar_star Hs.
+Qed.
+
+(** The dynamic conditions of the C handlers ([Dyn.dyn]) hold on every
+    state of the run: the run of the simulation meets them, and L2 is
+    deterministic. *)
+Theorem compile_program_dyn ρ v sp a envv x :
+  wf_lam #|ρ| lam -> eval_ok ρ lam v ->
+  let P := compile_program ge lam in
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
+  forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
+    Dyn.dyn (pg_code P) s1.
+Proof.
+move=> Hwf Hev P HFV.
+have [w [s' [Hs [_ [_ Hh]]]]] := compile_program_run ρ v sp a envv x Hwf Hev HFV.
+exact: Dyn.gstar_halt_dyn Hs Hh.
 Qed.
 
 (** L2 safety: the machine started on the compiled code of a term that

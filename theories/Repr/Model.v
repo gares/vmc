@@ -540,10 +540,12 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
   (* [rocq_extra_args] in a [long]; the code pointer [pc - 3] of the partial
      application and the RESTART skipped by [pc++] are in the bytecode; the
      [int] [rec_pos + 3]; [Is_accu] reads the tag of the block of the
-     recursive argument (a header byte) *)
+     recursive argument (a header byte), which is there, and read, only if
+     [rec_pos <= rocq_extra_args] *)
   | GRABREC => 2 ≤ pc ∧ pc + 2 ≤ len ∧ 0 ≤ x ≤ tagged_max ∧
       (∀ rp, operand prog pc = Some rp → rp + 3 < 2 ^ 31) ∧
-      (∀ rp b tag fs, operand prog pc = Some rp → 0 ≤ rp → σ.(st_stack) !! Z.to_nat rp = Some (WPtr b) →
+      (∀ rp b tag fs, operand prog pc = Some rp → 0 ≤ rp → rp ≤ x →
+         σ.(st_stack) !! Z.to_nat rp = Some (WPtr b) →
          σ.(st_heap) !! b = Some (Block tag fs) → 0 ≤ tag < 256)
   (* the [int] [*pc * 3] *)
   | OFFSETCLOSURE | PUSHOFFSETCLOSURE => ∀ n, operand prog pc = Some n → - 2 ^ 31 < 3 * n < 2 ^ 31

@@ -22,7 +22,7 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list.
 From VMC.Machine Require Import Opcodes Values CodeBound.
-From VMC.Machine Require Machine StackCheck.
+From VMC.Machine Require Machine StackCheck Dyn.
 From VMC.Repr Require Import Model.
 From VMC.Refine Require Import Repr Sim Progress.
 Local Open Scope Z_scope.
@@ -47,7 +47,8 @@ Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
       (∀ cps env i, M.st_accu s ≠ Vinfix cps env i)
   | GRABREC =>
       (∀ ofs, field (M.st_env s) 1 = Some (Vint ofs) → - 2 ^ 31 + 2 ≤ ofs < 2 ^ 31) ∧
-      (∀ rp v, operand prog pc = Some rp → 0 ≤ rp → M.nth_val (M.st_sp s) (Z.to_nat rp) = Some v →
+      (∀ rp v, operand prog pc = Some rp → 0 ≤ rp → rp ≤ Z.of_nat (M.st_extra s) →
+         M.nth_val (M.st_sp s) (Z.to_nat rp) = Some v →
          (∃ n, v = Vint n) ∨ (∃ t f fs, v = Vblock t (f :: fs) ∧ 0 ≤ t < 256) ∨
          (∃ cp info env, v = Vclos cp info env))
   | _ => True
@@ -178,3 +179,59 @@ case: op {Hop Hf}; rw /l2_instr /l2_dyn; cbn beta iota zeta; try (by move=> _ _ 
   by case: M.fetch_count => // ? [<- _] [].
 Qed.
 End bound.
+
+(** ** The dynamic conditions from [Dyn.dyn]
+
+    The simulation (Compile/Sim.v) gives [Dyn.dyn] on the states of the
+    runs of compiled code; [prog_small] turns its bounds by code words
+    (RESTART's environment, GRABREC's number of functions) into the
+    [int] bounds of [l2_dyn]. *)
+Section dyn.
+Context (prog : list Z) (gd : list value).
+Hypothesis Hs : prog_small prog.
+
+Lemma small_fetch' q w : M.fetch prog q = Some w → - 2 ^ 29 ≤ w < 2 ^ 29.
+Proof.
+rw fetch_operand /operand. case_bool_decide; last done. move=> Hl.
+by have := proj1 (Forall_lookup _ _) Hs _ _ Hl.
+Qed.
+
+Lemma rec_field_info n e j :
+  (j < n)%nat → rec_field n e (3 * j + 1) = Some (Vint (Z.of_nat ((n - j) * 3 - 1))).
+Proof.
+move=> Hj. rw /rec_field.
+have -> : (3 * j + 1 <? 3 * n - 1)%nat = true by apply/Nat.ltb_lt; lia.
+have E3 : (3 * j + 1 = 1 + j * 3)%nat by lia.
+have Em : Nat.modulo (3 * j + 1) 3 = 1%nat by rw E3 Nat.Div0.mod_add.
+have Ed : Nat.div (3 * j + 1) 3 = j by rw E3 Nat.div_add.
+
+by rw Em Ed.
+Qed.
+
+Lemma l2_dyn_bound op p s :
+  M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
+  (∃ o, M.step prog gd s = Some o) → Dyn.dyn prog s → l2_dyn prog op p s.
+Proof.
+move=> Hpc Hop [o Hst] Hdyn.
+have Hf : M.fetch prog p = Some (Z.of_nat (opcode_number op)) by rw fetch_operand.
+move: Hst. rw /M.step Hpc. case Hd: M.decode => [[i p']|] // _.
+have := Hdyn i p'. rw Hpc => /(_ Hd) Hdi.
+move: Hd Hdi. rw /M.decode Hf StackCheck.opcode_of_word_number'.
+case: op {Hop Hf}; rw /l2_dyn; cbn beta iota zeta; try by move=> *.
+(* SWITCH, PUSHFIELDS, GETFIELD0/1, GETFIELD, MAKESWITCHBLOCK: the same condition *)
+all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|] //=);
+          by move=> [<- _] H).
+- (* RESTART *)
+  move=> [<- <-] /= H cp info fvs Ee. case: (H _ _ _ Ee) => w [Hw Hle].
+  have := small_fetch' _ _ Hw. lia.
+- (* GRABREC *)
+  case E: M.fetch_count => [n|] // [<- _] /= [[cps [e [j [q [Ee [Hj Hq]]]]]] Hsh].
+  split.
+  + move=> ofs. rw Ee /= rec_field_info // => -[<-].
+    have := small_fetch' _ _ Hq. lia.
+  + move=> rp v Hrp Hr0 Hrx Hv.
+    have Hn : rp = Z.of_nat n.
+    { move: E. rw /M.fetch_count fetch_operand Hrp /=. case: Z.ltb_spec => // ? [<-]. lia. }
+    subst rp. apply: Hsh; first lia. by rw Nat2Z.id in Hv.
+Qed.
+End dyn.
