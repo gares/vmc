@@ -306,6 +306,32 @@ Proof.
     by econstructor; eauto using eval_fun_sound.
 Qed.
 
+(** The types of the functions of a block ([Vm.reduce_fix]: [interprete]
+    of each type code in the environment of the block). *)
+Fixpoint eval_types_fun (n : nat) (ρ : env) (defs : list lfixdef) : option (list value) :=
+  match defs with
+  | [] => Some []
+  | d :: defs =>
+    match eval_fun n ρ (lf_type d), eval_types_fun n ρ defs with
+    | Some v, Some vs => Some (v :: vs)
+    | _, _ => None
+    end
+  end.
+
+Lemma eval_types_fun_sound n ρ defs vts :
+  eval_types_fun n ρ defs = Some vts -> Forall2 (fun d vt => eval ρ (lf_type d) vt) defs vts.
+Proof.
+  elim: defs vts => [|d defs IH] vts /=; first by case=> <-.
+  case E1: (eval_fun n ρ (lf_type d)) => [v|] //.
+  case E2: (eval_types_fun n ρ defs) => [vs|] // [<-].
+  by constructor; [exact: eval_fun_sound E1 | exact: IH].
+Qed.
+
+(** [Vmvalues.check_fix]: the same function of blocks with the same
+    number of functions and the same recursive arguments. *)
+Definition check_fix_fun (i1 i2 : nat) (defs1 defs2 : list lfixdef) : bool :=
+  (i1 =? i2) && (if list_eq_dec Nat.eq_dec (map lf_rarg defs1) (map lf_rarg defs2) then true else false).
+
 (** ** The conversion test with fuel *)
 
 (** Sequencing of comparisons: the first one that does not succeed
@@ -352,9 +378,13 @@ with conv_whd_fun (n : nat) (k : nat) (v1 v2 : value) {struct n} : option bool :
       let '(h1, stk1) := whd_accu a1 args1 [] in
       let '(h2, stk2) := whd_accu a2 args2 [] in
       conv_atom_fun n k h1 stk1 h2 stk2
-    | Vfix _ _ _ _, Vfix _ _ _ _ =>
-      (* [conv_fix] is not ported (Conv.v): no verdict *)
-      None
+    | Vfix ρ1 d1 i1 a1, Vfix ρ2 d2 i2 a2 =>
+      (* unapplied ([None]) or applied to the same number of arguments
+         ([Some]): [conv_fix], then [conv_arguments] *)
+      if #|a1| =? #|a2| then
+        (if check_fix_fun i1 i2 d1 d2 then conv_fix_fun n k ρ1 d1 ρ2 d2 else Some false)
+        &&& conv_args_fun n k a1 a2
+      else Some false
     | _, _ =>
       if xorb (is_clos v1) (is_clos v2) then
         (* eta on the fly: [apply_whd k] on both sides *)
@@ -382,6 +412,23 @@ with conv_fun_fun (n : nat) (k : nat) (v1 v2 : value) {struct n} : option bool :
     end
   end
 
+(** [Vconv.conv_fix] after [check_fix]: [reduce_fix] on both sides (the
+    types are evaluated, the bodies closed over fresh variables), then the
+    types and the bodies ([conv_vect]; two closures are compared by
+    [conv_val] as by [conv_fun]). *)
+with conv_fix_fun (n : nat) (k : nat) (ρ1 : env) (d1 : list lfixdef) (ρ2 : env) (d2 : list lfixdef)
+    {struct n} : option bool :=
+  match n with
+  | 0 => None
+  | S n =>
+    match eval_types_fun n ρ1 d1, eval_types_fun n ρ2 d2 with
+    | Some vts1, Some vts2 =>
+      conv_args_fun n k vts1 vts2
+      &&& conv_args_fun n (k + #|d1|) (fix_bodies k ρ1 d1) (fix_bodies k ρ2 d2)
+    | _, _ => None
+    end
+  end
+
 (** [Vconv.conv_atom], on the fragment's atoms. *)
 with conv_atom_fun (n : nat) (k : nat) (a1 : atom) (stk1 : list zipper)
     (a2 : atom) (stk2 : list zipper) {struct n} : option bool :=
@@ -398,9 +445,8 @@ with conv_atom_fun (n : nat) (k : nat) (a1 : atom) (stk1 : list zipper)
     | Asort s1, Asort s2 => Some (sort_eqb s1 s2)
     | Aswitch _ _ _ _ _, _ | _, Aswitch _ _ _ _ _ => None
     | Afix _ _ _ _ _, _ | _, Afix _ _ _ _ _ =>
-      (* a fixpoint stuck on its recursive argument: [Vmvalues.whd_accu]
-         pushes a [Zfix] zipper and [conv_stack] compares it with
-         [conv_fix], not ported (Conv.v): no verdict *)
+      (* not a head: [whd_accu] decomposes a fixpoint stuck on an
+         accumulator ([Zfix]) *)
       None
     | _, _ => Some false
     end
@@ -415,6 +461,9 @@ with conv_stack_fun (n : nat) (k : nat) (stk1 stk2 : list zipper) {struct n} : o
     | [], [] => Some true
     | Zapp args1 :: stk1, Zapp args2 :: stk2 =>
       conv_args_fun n k args1 args2 &&& conv_stack_fun n k stk1 stk2
+    | Zfix ρ1 d1 i1 a1 :: stk1, Zfix ρ2 d2 i2 a2 :: stk2 =>
+      (if check_fix_fun i1 i2 d1 d2 then conv_fix_fun n k ρ1 d1 ρ2 d2 else Some false)
+      &&& conv_args_fun n k a1 a2 &&& conv_stack_fun n k stk1 stk2
     | Zswitch ci1 ρ1 pt1 brs1 :: stk1, Zswitch ci2 ρ2 pt2 brs2 :: stk2 =>
       if check_switch_fun ci1 ci2 then
         (* [type_of_switch] *)
@@ -468,19 +517,25 @@ Hypothesis sort_eqb_sound : forall s1 s2, sort_eqb s1 s2 -> compare_sort Σ Conv
 Lemma seq_true (x y : option bool) : (x &&& y) = Some true -> x = Some true /\ y = Some true.
 Proof. by case: x => [[]|]. Qed.
 
+Lemma check_fix_funP i1 i2 d1 d2 :
+  check_fix_fun i1 i2 d1 d2 -> i1 = i2 /\ map lf_rarg d1 = map lf_rarg d2.
+Proof. by rw /check_fix_fun; case: Nat.eqb_spec => //= ->; case: list_eq_dec. Qed.
+
 Lemma conv_fun_sound_all n :
   (forall k v1 v2, conv_val_fun n k v1 v2 = Some true -> conv_val Σ k v1 v2) /\
   (forall k v1 v2, conv_whd_fun n k v1 v2 = Some true -> conv_whd Σ k v1 v2) /\
   (forall k v1 v2, conv_fun_fun n k v1 v2 = Some true -> conv_fun Σ k v1 v2) /\
+  (forall k ρ1 d1 ρ2 d2, map lf_rarg d1 = map lf_rarg d2 ->
+     conv_fix_fun n k ρ1 d1 ρ2 d2 = Some true -> conv_fix Σ k ρ1 d1 ρ2 d2) /\
   (forall k a1 s1 a2 s2, conv_atom_fun n k a1 s1 a2 s2 = Some true -> conv_atom Σ k a1 s1 a2 s2) /\
   (forall k s1 s2, conv_stack_fun n k s1 s2 = Some true -> conv_stack Σ k s1 s2) /\
   (forall k ρ1 b1 ρ2 b2 rt, conv_branches_fun n k ρ1 b1 ρ2 b2 rt = Some true ->
                             conv_branches Σ k ρ1 b1 ρ2 b2 rt) /\
   (forall k vs1 vs2, conv_args_fun n k vs1 vs2 = Some true -> conv_args Σ k vs1 vs2).
 Proof.
-  elim: n => [|n [IHv [IHw [IHf [IHa [IHs [IHb IHargs]]]]]]];
-    first by (split; [|split; [|split; [|split; [|split; [|split]]]]]) => /= *.
-  split; [|split; [|split; [|split; [|split; [|split]]]]].
+  elim: n => [|n [IHv [IHw [IHf [IHx [IHa [IHs [IHb IHargs]]]]]]]];
+    first by (split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]) => /= *.
+  split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]].
   - (* conv_val *)
     by move=> k v1 v2 /= /IHw H; constructor.
   - (* conv_whd *)
@@ -507,12 +562,23 @@ Proof.
     + case E1: (whd_accu a1 args1 []) => [h1 stk1].
       case E2: (whd_accu a2 args2 []) => [h2 stk2].
       by move/IHa => H; econstructor; eauto.
+    + case: (Nat.eqb_spec #|fa1| #|fa2|) => // _.
+      case Hc: (check_fix_fun i1 i2 d1 d2) => //.
+      case/check_fix_funP: Hc => <- Hr.
+      by case/seq_true => /(IHx _ _ _ _ _ Hr) H1 /IHargs H2; constructor.
   - (* conv_fun *)
     move=> k [ρ1 n1 b1||||] // [ρ2 n2 b2||||] //=.
     case E1: (apply_fun n _ _) => [w1|] //.
     case E2: (apply_fun n _ _) => [w2|] // H.
     by apply: (cf_fun _ _ _ _ _ _ _ _ w1 w2);
       [exact: apply_fun_sound E1|exact: apply_fun_sound E2|exact: IHv].
+  - (* conv_fix *)
+    move=> k ρ1 d1 ρ2 d2 Hr /=.
+    case E1: (eval_types_fun n ρ1 d1) => [vts1|] //.
+    case E2: (eval_types_fun n ρ2 d2) => [vts2|] //.
+    case/seq_true => /IHargs H1 /IHargs H2.
+    exact: (cfix _ _ _ _ _ _ vts1 vts2 Hr (eval_types_fun_sound _ _ _ _ E1)
+              (eval_types_fun_sound _ _ _ _ E2) H1 H2).
   - (* conv_atom *)
     move=> k a1 s1 a2 s2 /=.
     case: a1 => [l1|acc1 ci1 ρ1 pt1 brs1|so1|i1|? ? ? ? ?];
@@ -525,9 +591,13 @@ Proof.
       case Hc: (compare_stack s1 s2) => //= /IHs H.
       by constructor; rw ?Hc.
   - (* conv_stack *)
-    move=> k [|[args1|ci1 ρ1 pt1 brs1] s1] [|[args2|ci2 ρ2 pt2 brs2] s2] //=.
+    move=> k [|[args1|ρ1 d1 i1 a1|ci1 ρ1 pt1 brs1] s1]
+             [|[args2|ρ2 d2 i2 a2|ci2 ρ2 pt2 brs2] s2] //=.
     + by move=> _; constructor.
     + by case/seq_true => /IHargs H1 /IHs H2; constructor.
+    + case Hc: (check_fix_fun i1 i2 d1 d2) => //.
+      case/check_fix_funP: Hc => <- Hr.
+      by case/seq_true => /seq_true [/(IHx _ _ _ _ _ Hr) H1 /IHargs H2] /IHs H3; constructor.
     + case Hsw: (check_switch_fun ci1 ci2) => //=.
       have Hrt : rtbl Σ ci1 = rtbl Σ ci2.
       { by move: Hsw; rw /check_switch_fun; case: list_eq_dec. }

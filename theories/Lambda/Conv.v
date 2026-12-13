@@ -177,6 +177,7 @@ Import ListNotations.
     branches). *)
 Inductive zipper : Type :=
 | Zapp (args : list value)
+| Zfix (ρ : env) (defs : list lfixdef) (i : nat) (args : list value)
 | Zswitch (ci : case_info) (ρ : env) (pt : lambda) (brs : lam_branches).
 
 (** [whd_accu a args stk]: the accumulator [Vaccu a args] under the stack
@@ -186,12 +187,14 @@ Fixpoint whd_accu (a : atom) (args : list value) (stk : list zipper) : atom * li
   let stk := match args with [] => stk | _ :: _ => Zapp args :: stk end in
   match a with
   | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: stk)
+  | Afix (Vaccu a' args') ρ defs i fargs => whd_accu a' args' (Zfix ρ defs i fargs :: stk)
   | _ => (a, stk)
   end.
 
 Definition compare_zipper (z1 z2 : zipper) : bool :=
   match z1, z2 with
   | Zapp args1, Zapp args2 => #|args1| =? #|args2|
+  | Zfix _ _ _ args1, Zfix _ _ _ args2 => #|args1| =? #|args2|
   | Zswitch _ _ _ _, Zswitch _ _ _ _ => true
   | _, _ => false
   end.
@@ -227,6 +230,21 @@ Fixpoint fresh (k n : nat) : list value :=
     inductive types with fewer than 245 non-constant constructors). *)
 Definition branch_arg (k tag a : nat) : value :=
   if a =? 0 then Vint tag else Vblock tag (fresh k a).
+
+(** [Vmvalues.mk_fix_body k ndef fb]: the bodies of a block of fixpoints
+    closed by [ρ], the function [j] of the block being the fresh variable
+    [k + j] (the VM replaces the code pointers of a copy of the block by
+    [relaccu_code (k + j)]). The body of each function is a closure of
+    arity [#|ids|] ([decompose_Llam]; the VM's closure points to the
+    RESTART after GRABREC, before GRAB [#|ids| - 1]); a body with no
+    leading lambda gives a closure of arity 0, which [decompose_vfun2]
+    rejects ([assert (0 < arity)], vm.ml:79: an anomaly of Rocq 9.3.x, see
+    [conv_fix]). *)
+Definition fix_body_val (ρ : env) (d : lfixdef) : value :=
+  let '(ids, b) := decompose_Llam (lf_body d) in Vclos ρ #|ids| b.
+
+Definition fix_bodies (k : nat) (ρ : env) (defs : list lfixdef) : list value :=
+  map (fix_body_val (List.rev (fresh k #|defs|) ++ ρ)) defs.
 
 (** [Vm.apply_switch]: running the code of a match on a constructor value;
     the dispatch of [eval_case_int] and [eval_case_block]. *)
@@ -268,6 +286,9 @@ with conv_whd : nat -> value -> value -> Prop :=
 | cw_block k tag vs1 vs2 :
     0 < tag -> conv_args k vs1 vs2 ->
     conv_whd k (Vblock tag vs1) (Vblock tag vs2)
+| cw_fix k ρ1 defs1 i args1 ρ2 defs2 args2 :
+    conv_fix k ρ1 defs1 ρ2 defs2 -> conv_args k args1 args2 ->
+    conv_whd k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
 | cw_accu k a1 args1 a2 args2 h1 stk1 h2 stk2 :
     whd_accu a1 args1 [] = (h1, stk1) -> whd_accu a2 args2 [] = (h2, stk2) ->
     conv_atom k h1 stk1 h2 stk2 ->
@@ -285,6 +306,23 @@ with conv_fun : nat -> value -> value -> Prop :=
     conv_val (k + Nat.min n1 n2) w1 w2 ->
     conv_fun k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
 
+(** [Vconv.conv_fix] (the same function [i] of both blocks is given by the
+    rules that use it): [check_fix] (same number of functions, same
+    recursive arguments), then [reduce_fix] on both sides (the types run in
+    the environment of the block, the bodies closed over fresh variables
+    for the functions, [fix_bodies]), then the types ([conv_vect conv_val])
+    and the bodies at depth [k + #|defs1|] ([conv_vect conv_fun]: two
+    closures are compared by [conv_val] only through [cw_fun], i.e.
+    [conv_fun]). *)
+with conv_fix : nat -> env -> list lfixdef -> env -> list lfixdef -> Prop :=
+| cfix k ρ1 defs1 ρ2 defs2 vts1 vts2 :
+    map lf_rarg defs1 = map lf_rarg defs2 ->
+    Forall2 (fun d vt => eval ρ1 (lf_type d) vt) defs1 vts1 ->
+    Forall2 (fun d vt => eval ρ2 (lf_type d) vt) defs2 vts2 ->
+    conv_args k vts1 vts2 ->
+    conv_args (k + #|defs1|) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
+    conv_fix k ρ1 defs1 ρ2 defs2
+
 with conv_atom : nat -> atom -> list zipper -> atom -> list zipper -> Prop :=
 | ca_ind k ind stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack k stk1 stk2 ->
@@ -301,6 +339,9 @@ with conv_stack : nat -> list zipper -> list zipper -> Prop :=
 | cs_app k args1 stk1 args2 stk2 :
     conv_args k args1 args2 -> conv_stack k stk1 stk2 ->
     conv_stack k (Zapp args1 :: stk1) (Zapp args2 :: stk2)
+| cs_fix k ρ1 defs1 i args1 stk1 ρ2 defs2 args2 stk2 :
+    conv_fix k ρ1 defs1 ρ2 defs2 -> conv_args k args1 args2 -> conv_stack k stk1 stk2 ->
+    conv_stack k (Zfix ρ1 defs1 i args1 :: stk1) (Zfix ρ2 defs2 i args2 :: stk2)
 | cs_switch k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
     rtbl ci1 = rtbl ci2 ->
     eval ρ1 pt1 vt1 -> eval ρ2 pt2 vt2 -> conv_val k vt1 vt2 ->
@@ -327,11 +368,12 @@ with conv_args : nat -> list value -> list value -> Prop :=
 Scheme conv_val_mut := Induction for conv_val Sort Prop
   with conv_whd_mut := Induction for conv_whd Sort Prop
   with conv_fun_mut := Induction for conv_fun Sort Prop
+  with conv_fix_mut := Induction for conv_fix Sort Prop
   with conv_atom_mut := Induction for conv_atom Sort Prop
   with conv_stack_mut := Induction for conv_stack Sort Prop
   with conv_branches_mut := Induction for conv_branches Sort Prop
   with conv_args_mut := Induction for conv_args Sort Prop.
-Combined Scheme conv_mut from conv_val_mut, conv_whd_mut, conv_fun_mut, conv_atom_mut,
+Combined Scheme conv_mut from conv_val_mut, conv_whd_mut, conv_fun_mut, conv_fix_mut, conv_atom_mut,
   conv_stack_mut, conv_branches_mut, conv_args_mut.
 
 End Port.
@@ -1212,6 +1254,7 @@ Fixpoint stack_ok (k : nat) (stk : list zipper) : bool :=
   match stk with
   | [] => true
   | Zapp args :: stk => forallb (ok k) args && stack_ok k stk
+  | Zfix ρ defs i args :: stk => ok k (Vfix ρ defs i args) && stack_ok k stk
   | Zswitch _ ρ pt brs :: stk =>
     forallb (ok k) ρ && closedL #|ρ| pt && closed_brs #|ρ| brs && stack_ok k stk
   end.
@@ -1228,9 +1271,10 @@ Lemma whd_accu_eq a args stk :
   whd_accu a args stk =
   match a with
   | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: push_args args stk)
+  | Afix (Vaccu a' args') ρ defs i fargs => whd_accu a' args' (Zfix ρ defs i fargs :: push_args args stk)
   | _ => (a, push_args args stk)
   end.
-Proof. by case: a => //= [[]]. Qed.
+Proof. by case: a => //= [[]|[]]. Qed.
 
 Lemma whd_pre k a args t stk st :
   den k (Vaccu a args) t -> ok k (Vaccu a args) -> stack_den k stk st -> stack_ok k stk ->
@@ -1251,14 +1295,17 @@ Qed.
 Lemma whd_accu_den k : forall a args, whd_stmt k a args.
 Proof.
   have simple a args : (forall a' args' ci ρ pt brs, a <> Aswitch (Vaccu a' args') ci ρ pt brs) ->
+      (forall a' args' ρ defs i fargs, a <> Afix (Vaccu a' args') ρ defs i fargs) ->
       whd_stmt k a args.
-  { move=> Hna stk h stk' t st Ew Hd Hok Hst Hsok.
+  { move=> Hna Hnf stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq.
     have -> : match a with
               | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: push_args args stk)
+              | Afix (Vaccu a' args') ρ defs i fargs => whd_accu a' args' (Zfix ρ defs i fargs :: push_args args stk)
               | _ => (a, push_args args stk) end = (a, push_args args stk).
-      by case: a Hna {Ha Hd Hok} => // [[]] //= a' args' ci ρ pt brs /(_ a' args' ci ρ pt brs).
+      case: a Hna Hnf {Ha Hd Hok} => // [[]|[]] //= *;
+        by exfalso; match goal with H : forall _ _ _ _ _ _, _ <> _ |- _ => eapply H; reflexivity end.
     move=> [<- <-]; exists h0, (map F_app ts ++ st); do 3 split => //.
     by rw zip_app zip_apps. }
   apply: (proj2 (value_atom_ind
@@ -1284,8 +1331,11 @@ Proof.
     + by rw /= Hsok1 ok_split Hcρ Hlρ Hcpt Hcbrs.
   - by move=> s args; apply: simple.
   - by move=> ind args; apply: simple.
-  - by move=> acc ρ defs i fargs _ _ _ args; apply: simple.
-Qed.
+  - (* TODO(fix-conv): the [Zfix] zipper of a stuck fixpoint *)
+    move=> acc ρ defs i fargs _ _ _ args.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
+    admit.
+Admitted.
 
 (** A sort is never applied nor matched in a well-typed term. *)
 Lemma wt_zip_inner Γ c st : welltyped Σ Γ (zip c st) -> welltyped Σ Γ c.
@@ -1343,6 +1393,8 @@ Proof.
     inversion H1 as [|? ts1 ? st1' Hts1 Hst1|]; inversion H2 as [|? ts2 ? st2' Hts2 Hst2|]; subst.
     rw !length_app !length_map -(Forall2_length Hts1) -(Forall2_length Hts2) (conv_args_len _ _ _ Ha).
     by rw (IH _ _ Hst1 Hst2).
+  - (* TODO(fix-conv) *)
+    by move=> k ρ1 defs1 i args1 stk1 ρ2 defs2 args2 stk2 _ _ _ _ st1 st2 H1; inversion H1.
   - move=> k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 _ _ _ _ _ _ IH st1 st2 H1 H2.
     inversion H1 as [| |? ? σ1 p1 tbrs1 ? ? ? ? ? ? ? ? st1' _ _ _ _ _ _ _ _ Hst1];
     inversion H2 as [| |? ? σ2 p2 tbrs2 ? ? ? ? ? ? ? ? st2' _ _ _ _ _ _ _ _ Hst2]; subst.
@@ -1764,6 +1816,8 @@ Theorem conv_sound_all :
   (forall k v1 v2, conv_val Σ k v1 v2 -> P_val k v1 v2) /\
   (forall k v1 v2, conv_whd Σ k v1 v2 -> P_val k v1 v2) /\
   (forall k v1 v2, conv_fun Σ k v1 v2 -> P_val k v1 v2) /\
+  (* TODO(fix-conv): the statement for [conv_fix] *)
+  (forall k ρ1 defs1 ρ2 defs2, conv_fix Σ k ρ1 defs1 ρ2 defs2 -> True) /\
   (forall k a1 stk1 a2 stk2, conv_atom Σ k a1 stk1 a2 stk2 -> sound_atom k a1 stk1 a2 stk2) /\
   (forall k stk1 stk2, conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2) /\
   (forall k ρ1 brs1 ρ2 brs2 rt, conv_branches Σ k ρ1 brs1 ρ2 brs2 rt ->
@@ -1776,6 +1830,7 @@ Proof.
   - by move=> k ρ1 n1 b1 ρ2 n2 b2 _.
   - by move=> k tag; exact: const_sound.
   - by move=> k tag vs1 vs2 Htag _ IH; exact: block_sound.
+  - (* TODO(fix-conv) *) admit.
   - move=> k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 _ IH; split; first exact: can_peel_nonclos.
     move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
@@ -1788,6 +1843,7 @@ Proof.
   - move=> k ρ1 n1 b1 ρ2 n2 b2 w1 w2 Ha1 Ha2 _ [_ IH]; split.
       by move=> ? ? ? ? ? ? [? ? ?] [? ? ?]; subst; exists w1, w2.
     exact: fun_sound IH.
+  - (* TODO(fix-conv) *) by [].
   - move=> k ind stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
     + by move=> h H h' H'; inversion H; inversion H'.
     + by move=> h H; inversion H.
@@ -1797,6 +1853,7 @@ Proof.
   - by move=> k s1 s2 stk1 stk2 Hs; exact: sort_sound.
   - by move=> k; exact: stack_nil_sound.
   - by move=> k args1 stk1 args2 stk2 _ IHa Hcs IHs; exact: stack_app_sound.
+  - (* TODO(fix-conv) *) admit.
   - move=> k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 _ He1 He2 _ IHt _ IHb Hcs IHs.
     exact: (stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 He1 He2 IHt IHb Hcs IHs).
   - by move=> k ρ1 brs1 ρ2 brs2 [|i] tag a.
@@ -1805,7 +1862,7 @@ Proof.
     + exact: IHrt.
   - by move=> k; constructor.
   - by move=> k v1 v2 vs1 vs2 _ IH1 _ IH2; constructor.
-Qed.
+Admitted.
 
 (** [conv_val_sound]: if [conv_val k v1 v2] (the VM's test succeeds at
     depth [k]), [v1] and [v2] denote [t1] and [t2] at depth [k], and [t1],
