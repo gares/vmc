@@ -621,7 +621,7 @@ Proof.
 move=> IHsc IHc IHb Hnw r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp
   Htr Hsh Hfin.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
-  [Hlc [Hlb [H0 [Hcb [Hbb [Htyp Htail]]]]]]]]]]]]]]]]]]]]] :=
+  [Hlc [Hlb [H0 [Hcb [Hbb [Htyp [Htail _]]]]]]]]]]]]]]]]]]]]]] :=
   case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
 have Hnr := npops_sp _ _ _ _ _ _ Henv Hnp.
 have Hpsw : ~~ pop_head code_sw.

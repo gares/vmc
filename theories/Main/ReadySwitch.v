@@ -1,0 +1,302 @@
+(** * Re-entries into a typed stuck match make progress
+
+    The L3 conversion test (Refine/ConvL3.v) re-enters the machine on a
+    stuck match: it runs the return-type code ([Vm.type_of_switch]) and the
+    branches on every constructor of the matched inductive type applied to
+    fresh variables ([Vm.apply_switch], [Conv.branch_arg]). For a match
+    that is [sw_typed] (Main/ReadyDefs.v), these runs do not go wrong (L1
+    progress, [Progress.not_wrong_ren]) and their results are typed again:
+    - [sw_type_reentry]: the return-type code. When the predicate context
+      is empty it is code for the return type, a term typed by a sort in
+      the context of the match; its value is [typed_at]. Otherwise it is a
+      λ-abstraction of exactly [#|pcontext p|] binders: its code cannot
+      merge more binders, since a function of more arguments ([lam_like],
+      [VmEta.lam_like_type_prod]) would have a type reducing to a product,
+      not a sort. Its value is a closure that is [clos_typed]: applied to
+      fresh variables it runs code for the return type, typed in the
+      context extended by the instantiated predicate context
+      ([Conv.subst_peel]).
+    - [sw_branch_reentry]: the branch of each constructor ([Conv.rtbl]),
+      whose body is typed in the context extended by the instantiated
+      branch context ([inversion_Case]); the branch exists and has the
+      arity of the constructor ([Translate.branches_const],
+      [branches_block]); its value is [typed_at] ([Conv.branch_side]).
+    - [sw_typed_weaken]: [sw_typed] survives going under binders, by
+      MetaRocq's weakening with [j] assumptions of type [Prop] and the
+      lifting of the substitution ([ConvLift.lift_subst_pred],
+      [lift_subst_brs]). *)
+
+From Stdlib Require Import List PeanoNat Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames Universes.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
+  PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICCasesContexts PCUICWeakeningTyp
+  PCUICRedTypeIrrelevance.
+From VMC.Compile Require Import Sim SimBack Progress.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv Canonical
+  OptimizeCorrect VmEta.
+From VMC.Main Require Import ReentrySwitch ReadyDefs.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** ** Running a branch *)
+
+Lemma run_switch_ok_run ρ brs a w : run_switch_ok ρ brs a w -> run_switch ρ brs a w.
+Proof.
+case=> [tag b v Hb He|tag vs ids b v Ht Hb _ He].
+- exact: rs_int Hb (eval_ok_eval.1 _ _ _ He).
+- exact: rs_block Ht Hb (eval_ok_eval.1 _ _ _ He).
+Qed.
+
+Lemma run_switch_ok_fixok ρ brs a v :
+  run_switch_ok ρ brs a v -> forallb fixok ρ -> fixok a -> fixok v.
+Proof.
+case=> [tag b v' _ He|tag vs ids b v' _ _ _ He] Hρ Ha.
+- exact: eval_ok_fixok.1 _ _ _ He Hρ.
+- by apply: eval_ok_fixok.1 _ _ _ He _; rw forallb_rev_app Hρ andbT.
+Qed.
+
+Lemma fixok_branch_arg K tag ar : fixok (branch_arg K tag ar).
+Proof. by rw /branch_arg; case: (ar =? 0) => //=; exact: fixok_fresh. Qed.
+
+Lemma swok_branch_arg K tag ar : swok (branch_arg K tag ar).
+Proof. by rw /branch_arg; case: (ar =? 0) => //=; exact: swok_fresh. Qed.
+
+(** ** Contexts *)
+
+(** [n] assumptions of type [Prop]. *)
+Definition sprop_ctx (n : nat) : context :=
+  repeat (vass (mkBindAnn nAnon Relevant) (tSort sProp)) n.
+
+Lemma sprop_ctx_length n : #|sprop_ctx n| = n.
+Proof. exact: repeat_length. Qed.
+
+Lemma ctx_lb_refl Γ : ctx_lb Γ Γ.
+Proof. by constructor; elim: Γ => [|d Γ IH]; constructor => //; reflexivity. Qed.
+
+Lemma wt_in_of {cf : checker_flags} (Σ : global_env_ext) Γ t :
+  welltyped Σ Γ t -> wt_in Σ Γ t.
+Proof. by move=> H; exists Γ; split => //; exact: ctx_lb_refl. Qed.
+
+Lemma lift_tCase j ci p c brs :
+  lift0 j (tCase ci p c brs) =
+  tCase ci (map_predicate_k id (lift j) 0 p) (lift0 j c) (map_branches_k (lift j) id 0 brs).
+Proof. by []. Qed.
+
+Section Switch.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+
+Lemma wf_local_sprop Γ n : wf_local Σ Γ -> wf_local Σ (Γ ,,, sprop_ctx n).
+Proof.
+move=> HΓ; elim: n => [|n IH] //=.
+apply: localenv_cons_abs => //.
+split => //; exists (Sort.super sProp); split => //.
+by apply: type_Sort.
+Qed.
+
+(** What the typing of a match gives: its inductive type, the typing of
+    its return type by a sort and of each branch body. *)
+Lemma sw_inv Ξ ci p c brs :
+  welltyped Σ Ξ (tCase ci p c brs) ->
+  exists mdecl idecl ps,
+    lookup_inductive Σ (ci_ind ci) = Some (mdecl, idecl) /\
+    ∥ Σ ;;; Ξ ,,, inst_case_predicate_context p |- preturn p : tSort ps ∥ /\
+    (forall i cdecl br, nth_error (ind_ctors idecl) i = Some cdecl -> nth_error brs i = Some br ->
+       welltyped Σ (Ξ ,,, inst_case_branch_context p br) (bbody br)).
+Proof.
+move=> [T /(inversion_Case _ wfΣ) [mdecl [idecl [isdecl [indices [D _]]]]]].
+destruct D as [ps _ pctx wfp _ wfpctx cpc pret _ _ _ _ _ ptm _ brsty].
+have Ec := inst_case_predicate_context_eq cpc.
+move: pret; rw /pctx Ec => pret.
+exists mdecl, idecl, ps; split.
+  exact: declared_inductive_lookup_gen (declared_inductive_to_gen (wfΣ := wfΣ) isdecl).
+split; first by constructor.
+move=> i cdecl br Hc Hb.
+have [He [_ [Hty _]]] := All2i_nth_error brsty Hc Hb.
+move: Hty; rw case_branch_type_fst (inst_case_branch_context_eq He) => Hty.
+exact: iswelltyped Hty.
+Qed.
+
+(** The return-type code of a typed match is not a λ-abstraction of more
+    binders than its predicate context: the return type has a sort as
+    type. *)
+Lemma ret_not_lam Γ σ k p lt ps :
+  otr Σ (preturn p) lt -> Σ ;;; Γ |- subst σ k (preturn p) : tSort ps ->
+  forall ids b, lt <> Llam ids b.
+Proof.
+move=> Hlt Hret ids b Elt; subst lt.
+have [Hn _] := otr_Llam_inv _ _ _ _ Hlt.
+have HL : lam_like Σ (S (#|ids| - 1)) (subst σ k (preturn p)).
+  apply: lam_like_subst; have -> : S (#|ids| - 1) = #|ids| by lia.
+  exact: otr_Llam_like Hlt.
+have [na [A [B Hr]]] := lam_like_type_prod Σ wfΣ _ _ _ _ HL Hret.
+have [Hcr] := typed_closed_red Σ wfΣ _ _ _ _ Hret Hr.
+by move/(invert_red_sort (wfΣ := wfΣ)): Hcr.
+Qed.
+
+(** The environment of a body run under [j] fresh variables. *)
+Lemma env_under K j ρ σ :
+  Forall2 (den Σ K) ρ σ -> forallb (ok K) ρ ->
+  Forall2 (den Σ (K + j)) (List.rev (fresh K j) ++ ρ) (List.rev (rels j) ++ map (lift0 j) σ).
+Proof.
+move=> Hρ Hoρ; apply: Forall2_app; first exact: Forall2_rev (den_fresh Σ K j).
+exact: den_lift_all.
+Qed.
+
+Theorem sw_type_reentry K ci ρ pt brs :
+  sw_typed Σ K ci ρ pt brs ->
+  ~ wrong ρ pt /\
+  (forall vt, eval_ok ρ pt vt ->
+     (typed_at Σ K vt /\ ok K vt /\ fixok vt /\ swok vt) \/
+     (exists n b, vt = Vclos ρ n b /\ clos_typed Σ K ρ n b)).
+Proof.
+move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Ξ [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
+  [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs Hwt]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+have [mdecl [idecl [ps [_ [[Hret] _]]]]] := sw_inv _ _ _ _ _ Hwt.
+set Δ := inst_case_predicate_context _ in Hret.
+have HΔ : #|Δ| = #|pcontext p| by rw /Δ inst_case_predicate_context_length.
+move: Hret; rw /= Nat.add_0_r => Hret.
+have Hnl := ret_not_lam _ _ _ _ _ _ Hlt Hret.
+have Hco : forallb codeok ρ by move: Hoρ; rw ok_split => /andP [].
+case: (Nat.eq_dec #|pcontext p| 0) => Hj.
+- have En : ns = [] by apply/length_zero_iff_nil; rw Hns.
+  subst ns pt; rw /= in Hpt *.
+  move: Hret; rw Hj => Hret.
+  split.
+  + apply: (not_wrong_ren Σ wfΣ (fun l => K - S l) (Ξ ,,, Δ) ρ lt (preturn p) σ _ Hlt _ Hret
+      Hpt Hco Hfρ).
+    exact/Forall2_den_reindex.
+  + move=> vt He; left.
+    have He' := eval_ok_eval.1 _ _ _ He.
+    have [t' [Hr [Hd Hok]]] := eval_den Σ wfΣ (Ξ ,,, Δ) K ρ lt vt (preturn p) σ He' Hlt Hρ Hoρ Hpt
+      (wt_in_of _ _ _ (iswelltyped Hret)).
+    split; last split => //; last split.
+    * exists (Ξ ,,, Δ), t'; split; first by rw app_context_length HΔ Hj HΞ.
+      split => //; exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped Hret) Hr.
+    * exact: eval_ok_fixok.1 _ _ _ He Hfρ.
+    * exact: eval_ok_swok.1 _ _ _ He Hsρ.
+- have {}Ept : pt = Llam ns lt.
+    rw Ept; apply: mkLlam_nonlam => // En; move: Hns; rw En /=; lia.
+  subst pt.
+  split; first by move=> Hw; inversion Hw.
+  move=> vt He; right; have -> : vt = Vclos ρ #|ns| lt by inversion He.
+  exists #|ns|, lt; split => //.
+  split; first by rw Hns; lia.
+  do 3 (split => //).
+  have Hcl : closedL (#|ns| + #|ρ|) lt by move: Hpt => /=; rw Nat.add_comm.
+  split => //.
+  exists (Ξ ,,, Δ), (List.rev (rels #|ns|) ++ map (lift0 #|ns|) σ),
+    (lift #|ns| (#|ns| + #|σ|) (preturn p)).
+  split; first by rw app_context_length HΔ HΞ -Hns; lia.
+  split; first exact: env_under.
+  split; first by apply: otr_lift Hlt; rw -(Forall2_length Hρ).
+  have := subst_peel σ #|ns| 0 (preturn p); rw /= => ->.
+  by rw Hns; exact: iswelltyped Hret.
+Qed.
+
+Theorem sw_branch_reentry K ci ρ pt brs tag ar :
+  sw_typed Σ K ci ρ pt brs -> In (tag, ar) (Conv.rtbl Σ ci) ->
+  switch_safe ρ brs (branch_arg K tag ar) /\
+  (0 < ar -> 0 < tag <= #|nonconstant_branches brs|) /\
+  (forall w, run_switch_ok ρ brs (branch_arg K tag ar) w ->
+     typed_at Σ (K + ar) w /\ ok (K + ar) w /\ fixok w /\ swok w).
+Proof.
+move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Ξ [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
+  [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs Hwt]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+rw /rtbl Hi => Hin; have [c' Hc'] := In_nth_error _ _ Hin.
+move: Hc'; rw nth_error_mapi /cstr_arities nth_error_map.
+case Ec: (nth_error (ind_ctors oib) c') => [cdecl|] //= [<- <-].
+have [mdecl [idecl [ps [Hi' [_ Hbt]]]]] := sw_inv _ _ _ _ _ Hwt.
+move: Hi'; rw Hi => -[? ?]; subst mdecl idecl.
+have [br [Hbr [Hlen Hass']]] :=
+  Forall2_nth_error_Some _ _ (lambda_of_branches_ctx _ _ _ _ _ Hlob) Ec.
+have [lb [Hlb Elb]] := Forall2_nth_error_Some _ _ Hlbs Hbr.
+set br' := map_branch_k (subst σ) id 0 br.
+have [T HT] : welltyped Σ (Ξ ,,, inst_case_branch_context (map_predicate_k id (subst σ) 0 p) br')
+    (subst σ (cstr_arity cdecl) (bbody br)).
+  have := Hbt _ _ _ Ec (map_nth_error _ _ _ Hbr).
+  by rw /br' /= Nat.add_0_r Hlen.
+set Ξ' := Ξ ,,, _ in HT.
+have HΞ' : #|Ξ'| = K + (cstr_arity cdecl).
+  by rw /Ξ' app_context_length inst_case_branch_context_length /br' /= Hlen HΞ Nat.add_comm.
+have Hco : forallb codeok ρ by move: Hoρ; rw ok_split => /andP [].
+have Hbrs' := Hbrs; move: Hbrs'; rw Ebrs => /andP [Hclc Hclb].
+subst pt brs; rw /=.
+split; last split; last first.
+- move=> w Hrs.
+  have Hrs' := run_switch_ok_run _ _ _ _ Hrs.
+  have [t' [Hr [Hd Hok]]] := branch_side Σ wfΣ Ξ' K ρ σ _ _ _ _ _ c' cdecl br w Hlob Hlbs Ec Hbr
+    Hrs' Hρ Hoρ Hbrs ltac:(by rw HΞ') ltac:(exact: wt_in_of _ _ _ (iswelltyped HT)).
+  split; last split => //; last split.
+  + exists Ξ', t'; split; first by rw HΞ'.
+    split => //; apply: welltyped_red Σ wfΣ _ _ _ (iswelltyped HT) _; exact: Hr.
+  + by apply: run_switch_ok_fixok Hrs Hfρ _; exact: fixok_branch_arg.
+  + by apply: run_switch_ok_swok Hrs Hsρ _; exact: swok_branch_arg.
+- case: (Nat.eq_dec (cstr_arity cdecl) 0) => Ha; first lia.
+  move=> _.
+  have [br0 [lb0 [Hbr0 [_ [Hbs _]]]]] := branches_block _ _ _ _ _ _ _ Hlob Ec Ha.
+  have Htag : 0 < ctor_tag (map cstr_arity (ind_ctors oib)) c'.
+    by rw /ctor_tag (nth_map_arity _ _ _ Ec); case: Nat.eqb_spec => // ?; lia.
+  split => //; move: Hbs => /nth_error_Some_length; lia.
+- rw /branch_arg; case: (Nat.eqb_spec (cstr_arity cdecl) 0) => Ha.
+  + have [br0 [lb0 [Hbr0 [Hlb0 [Hcs _]]]]] := branches_const _ _ _ _ _ _ _ Hlob Ec Ha.
+    move: Hbr0 Hlb0; rw Hbr nth_error_map Hlb => -[?] /= -[?]; subst br0 lb0.
+    exists lb; split => //.
+    have Hcl : closedL #|ρ| lb := All_nth_error _ _ _ _ _ (forallb_All _ _ Hclc) Hcs.
+    move: HT; rw Ha => HT.
+    apply: (not_wrong_ren Σ wfΣ (fun l => K - S l) Ξ' ρ lb (bbody br) σ T Elb _ HT Hcl Hco Hfρ).
+    exact/Forall2_den_reindex.
+  + have [br0 [lb0 [Hbr0 [Hlb0 [Hbs [_ Hlen0]]]]]] := branches_block _ _ _ _ _ _ _ Hlob Ec Ha.
+    move: Hbr0 Hlb0; rw Hbr nth_error_map Hlb => -[?] /= -[?]; subst br0 lb0.
+    have Htag : 0 < ctor_tag (map cstr_arity (ind_ctors oib)) c'.
+      by rw /ctor_tag (nth_map_arity _ _ _ Ec); case: Nat.eqb_spec => // ?; lia.
+    split => //.
+    exists (List.rev (map decl_name (bcontext br))), lb.
+    split => //.
+    split; first by rw List.length_rev length_map length_fresh Hlen.
+    have Hcl : closedL ((cstr_arity cdecl) + #|ρ|) lb.
+      move: (All_nth_error _ _ _ _ _ (forallb_All _ _ Hclb) Hbs) => /=.
+      by rw List.length_rev length_map Hlen Nat.add_comm.
+    have HT' : Σ ;;; Ξ' |-
+        subst (List.rev (rels (cstr_arity cdecl)) ++ map (lift0 (cstr_arity cdecl)) σ) 0
+        (lift (cstr_arity cdecl) ((cstr_arity cdecl) + #|σ|) (bbody br)) : T.
+      by have := subst_peel σ (cstr_arity cdecl) 0 (bbody br); rw /= => ->.
+    apply: (not_wrong_ren Σ wfΣ (fun l => (K + (cstr_arity cdecl)) - S l) Ξ' _ lb _ _ T _ _ HT').
+    * by apply: otr_lift Elb; rw -(Forall2_length Hρ).
+    * exact/Forall2_den_reindex/env_under.
+    * by rw length_app List.length_rev length_fresh.
+    * by rw forallb_rev_app codeok_fresh.
+    * by rw forallb_rev_app fixok_fresh.
+Qed.
+
+Lemma sw_typed_weaken K j ci ρ pt brs :
+  sw_typed Σ K ci ρ pt brs -> sw_typed Σ (K + j) ci ρ pt brs.
+Proof.
+move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Ξ [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
+  [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [T HT]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+have Hlen := Forall2_length Hρ.
+subst pt brs.
+split; first by apply: forallb_ok_mono Hoρ; lia.
+do 4 (split => //).
+have Hlbs' : Forall2 (fun br lb => otr Σ (bbody br) lb) (map_branches_k (lift j) id #|σ| tbrs) lbs.
+{ have Hcl := lob_closed _ _ _ _ _ #|ρ| Hlob Hbrs.
+  elim: Hlbs Hcl => {Hlob} [|br lb brs' lbs' Hbr _ IH] Hcl /=; first by constructor.
+  inversion Hcl as [|? ? ? ? Hc Hcl']; subst; constructor; last exact: IH.
+  by rw /=; apply: otr_lift Hbr; rw -Hlen Nat.add_comm. }
+exists (Ξ ,,, sprop_ctx j), (map (lift0 j) σ), (map_predicate_k id (lift j) #|σ| p),
+  (map_branches_k (lift j) id #|σ| tbrs), mib, oib, lt, ns, lbs, cs, bs, (lift0 j c).
+split; first by rw app_context_length sprop_ctx_length HΞ; lia.
+split; first exact: den_lift_all.
+do 3 (split => //).
+split.
+  rw /=; apply: otr_lift Hlt.
+  by move: (closedL_mkLlam_inv _ _ _ Hpt); rw Hns -Hlen Nat.add_comm.
+do 2 (split => //).
+split; first by rw lob_map_ctx.
+do 2 (split => //).
+exists (lift0 j T).
+have := weakening Σ Ξ (sprop_ctx j) _ _ wfΣ (wf_local_sprop _ _ (typing_wf_local HT)) HT.
+by rw sprop_ctx_length lift_tCase lift_subst_pred lift_subst_brs.
+Qed.
+
+End Switch.

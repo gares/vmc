@@ -1,0 +1,222 @@
+(** * Values ready for the L3 conversion test, from typing
+
+    The L3 model of [vconv.ml] (Refine/ConvL3.v) re-enters the machine:
+    it applies closures to fresh variables, runs the return-type code of a
+    stuck match and its branches on constructors of fresh variables. Each
+    re-entry is an L3 run that reached [final], hence a finite L2 run
+    (Halting.v's [vm_run_full_final]), hence an L1 run ([SimBack.back],
+    Main/ReentryBack.v) provided L1 does not go wrong there (L1 progress).
+    This file defines what makes L1 progress hold at every re-entry, and
+    stay true of the results: [vready K v].
+
+    - [swok v]: every stuck match inside [v] is stuck on an accumulator
+      (evaluation only builds such matches, [eval_ok_swok]); the L3 model
+      follows the scrutinee of a stuck match only when it is an
+      accumulator ([whd_accu3]).
+    - [typed_at K v]: [v] denotes, at depth [K] (fresh variables are
+      levels below [K], [Conv.den]), a term well typed in some context of
+      length [K].
+    - [clos_typed K ρ n b]: the closure [Vclos ρ n b] applied to [n] fresh
+      variables (levels [K .. K + n - 1]) runs code for a term well typed
+      in a context of length [K + n]: every application of the closure
+      to at most [n] fresh variables makes progress, and so does its
+      result.
+    - [sw_typed K ci ρ pt brs]: [ρ], [pt], [brs] are the environment, the
+      return-type code and the branches of a well-typed match (the data of
+      [Denote.da_switch]): its return type and its branches on
+      constructors applied to fresh variables make progress.
+    - [vready K v]: structurally, every closure in [v] is [clos_typed],
+      every stuck match is [sw_typed] and stuck on an accumulator. Only
+      closures and matches are re-entered, so this is all the comparison
+      needs; unlike [typed_at] it survives the application of an
+      accumulator to a fresh variable (eta), whose type need not be a
+      product on one side alone.
+    - [switch_safe ρ brs a]: the branch of [brs] that [a] selects exists,
+      has the arity of [a], and its body does not go wrong: the condition
+      under which the branch re-entry evaluates ([run_switch_ok]). *)
+
+From Stdlib Require Import List PeanoNat Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICTyping.
+From VMC.Compile Require Import Sim SimBack Progress.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv.
+From VMC.Main Require Import ReentrySwitch.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** ** Stuck matches are stuck on accumulators *)
+
+Fixpoint swok (v : value) : bool :=
+  match v with
+  | Vclos ρ _ _ => forallb swok ρ
+  | Vint _ => true
+  | Vblock _ vs => forallb swok vs
+  | Vaccu a vs => atom_swok a && forallb swok vs
+  | Vfix ρ defs i args =>
+    forallb swok ρ && forallb swok args &&
+    (if nth_error defs i is Some d then #|args| <=? lf_rarg d else true)
+  end
+with atom_swok (a : atom) : bool :=
+  match a with
+  | Aswitch acc _ ρ _ _ =>
+    (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ
+  | Afix acc ρ _ _ args => swok acc && forallb swok ρ && forallb swok args
+  | Arel _ | Asort _ | Aind _ => true
+  end.
+
+(** [swok] also bounds the arguments of fixpoints, everywhere (also
+    inside accumulators): it implies [Progress.fixok]. *)
+Lemma swok_fixok_all :
+  (forall v, swok v -> fixok v) /\ (forall a, atom_swok a -> True).
+Proof.
+apply: value_atom_ind => //=.
+- move=> ρ n b /Forall_forall H /forallb_forall H1.
+  by apply/forallb_forall => x Hx; apply: H => //; apply: H1.
+- move=> tag vs /Forall_forall H /forallb_forall H1.
+  by apply/forallb_forall => x Hx; apply: H => //; apply: H1.
+- move=> ρ defs i args /Forall_forall Hρ /Forall_forall Ha /andP [/andP [/forallb_forall H1 /forallb_forall H2] ->].
+  rw andbT; apply/andP; split; apply/forallb_forall => x Hx.
+  + by apply: Hρ => //; apply: H1.
+  + by apply: Ha => //; apply: H2.
+Qed.
+
+Lemma swok_fixok v : swok v -> fixok v.
+Proof. exact: swok_fixok_all.1. Qed.
+
+Lemma forallb_swok_fixok vs : forallb swok vs -> forallb fixok vs.
+Proof. by move=> /forallb_forall H; apply/forallb_forall => x /H; apply: swok_fixok. Qed.
+
+Lemma swok_fresh k n : forallb swok (fresh k n).
+Proof. by elim: n k => //= n IH k; rw IH. Qed.
+
+Lemma swok_sconst c : swok (value_of_sconst c).
+Proof.
+elim/sconst_ind_all: c => //= tag args IH.
+by rw forallb_map; apply: (forallb_Forall2 _ _ _ _ IH IH) => x H _.
+Qed.
+
+Lemma swok_fix_vals ρ defs n : forallb swok ρ -> forallb swok (fix_vals ρ defs n).
+Proof. by move=> H; elim: n => //= n ->; rw H /=; case: nth_error. Qed.
+
+Lemma swok_fix_env ρ defs : forallb swok ρ -> forallb swok (fix_env ρ defs).
+Proof. by move=> H; rw /fix_env forallb_app H andbT; apply: swok_fix_vals. Qed.
+
+Lemma forallb_firstn_l {A} (p : A -> bool) n l : forallb p l -> forallb p (firstn n l).
+Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
+
+Lemma forallb_skipn_l {A} (p : A -> bool) n l : forallb p l -> forallb p (skipn n l).
+Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
+
+Lemma eval_ok_swok :
+  (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> swok v) /\
+  (forall ρ ls vs, eval_args_ok ρ ls vs -> forallb swok ρ -> forallb swok vs) /\
+  (forall f vs v, apply_ok f vs v -> swok f -> forallb swok vs -> swok v).
+Proof.
+apply: eval_ok_all_mut => //=.
+- move=> ρ n v E H; exact: nth_error_forallb E H.
+- move=> ρ f args vf vs v _ IHa _ IHf _ IHp H; exact: IHp (IHf H) (IHa H).
+- move=> ρ ci pt sc brs tag vs ids b v _ IHsc _ _ _ _ IHb H.
+  by apply: IHb; rw forallb_rev_app H andbT; apply: IHsc.
+- by move=> ρ ci pt sc brs a args _ IHsc H; rw andbT IHsc // H.
+- by move=> ρ dom codom vd vc _ IHd _ IHc H; rw IHd // IHc.
+- by move=> ρ na d b vd v _ IHd _ IHb H; apply: IHb => /=; rw H IHd.
+- by move=> ρ c _; apply: swok_sconst.
+- by move=> ρ init defs -> /=; case: nth_error.
+- by move=> ρ l ls v vs _ IHl _ IHls H; rw IHl // IHls.
+- by move=> ρ n b vs v _ _ _ IHb H1 H2; apply: IHb; rw forallb_rev_app H1 H2.
+- by move=> ρ n b vs _ _ H1 H2; rw forallb_rev_app H1 H2.
+- move=> ρ n b vs1 vs2 v1 v _ _ _ _ IHb _ IHp H1; rw forallb_app => /andP [H2 H3].
+  by apply: IHp H3; apply: IHb; rw forallb_rev_app H1 H2.
+- by move=> a args vs _ /andP [H1 H2] H3; rw H1 forallb_app H2 H3.
+- move=> ρ defs i args vs d _ Hd Hle /andP [/andP [H1 H2] _] H3.
+  by rw H1 forallb_app H2 H3 Hd /=; apply/Nat.leb_le.
+- move=> ρ defs i args vs d a aargs _ _ Ha /andP [/andP [H1 H2] _] H3.
+  have H4 : forallb swok (args ++ vs) by rw forallb_app H2 H3.
+  have /= -> := nth_error_forallb Ha H4.
+  rw H1 andbT.
+  by rw forallb_firstn_l // forallb_skipn_l.
+- move=> ρ defs i args vs d ids b vr v _ _ _ _ _ _ _ IHb /andP [/andP [H1 H2] _] H3.
+  by apply: IHb; rw forallb_rev_app forallb_app H2 H3 swok_fix_env.
+- move=> ρ defs i args vs d ids b vr _ _ _ _ _ _ /andP [/andP [H1 H2] _] H3.
+  by rw forallb_rev_app forallb_app H2 H3 swok_fix_env.
+- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v _ _ _ _ _ E _ _ _ IHb _ IHp
+    /andP [/andP [H1 H2] _] H3.
+  have : forallb swok (vs1 ++ vs2) by rw -E forallb_app H2 H3.
+  rw forallb_app => /andP [H4 H5]; apply: IHp H5; apply: IHb.
+  by rw forallb_rev_app H4 swok_fix_env.
+Qed.
+
+Lemma run_switch_ok_swok ρ brs a v :
+  run_switch_ok ρ brs a v -> forallb swok ρ -> swok a -> swok v.
+Proof.
+case=> [tag b v' _ He|tag vs ids b v' _ _ _ He] Hρ Ha.
+- exact: eval_ok_swok.1 _ _ _ He Hρ.
+- by apply: eval_ok_swok.1 _ _ _ He _; rw forallb_rev_app Hρ andbT.
+Qed.
+
+(** ** Branches that make progress *)
+
+Definition switch_safe (ρ : env) (brs : lam_branches) (a : value) : Prop :=
+  match a with
+  | Vint tag => exists b, nth_error (constant_branches brs) tag = Some b /\ ~ wrong ρ b
+  | Vblock tag vs =>
+      0 < tag /\ exists ids b, nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) /\
+        #|ids| = #|vs| /\ ~ wrong (List.rev vs ++ ρ) b
+  | _ => False
+  end.
+
+(** ** Typed values, closures and matches *)
+
+Section Ready.
+Context {cf : checker_flags} (Σ : global_env_ext).
+
+(** [v] denotes at depth [K] a term well typed in a context of length [K]. *)
+Definition typed_at (K : nat) (v : value) : Prop :=
+  exists Ξ t, #|Ξ| = K /\ den Σ K v t /\ welltyped Σ Ξ t.
+
+(** The closure [Vclos ρ n b] applied to [n] fresh variables runs code for
+    a term well typed in a context of length [K + n]. *)
+Definition clos_typed (K : nat) (ρ : env) (n : nat) (b : lambda) : Prop :=
+  0 < n /\ forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL (n + #|ρ|) b /\
+  exists Ξ σ t, #|Ξ| = K + n /\ Forall2 (den Σ (K + n)) (List.rev (fresh K n) ++ ρ) σ /\
+    otr Σ t b /\ welltyped Σ Ξ (subst σ 0 t).
+
+(** [ρ], [pt], [brs] are the environment, the return-type code and the
+    branches of a well-typed match ([Denote.da_switch]). *)
+Definition sw_typed (K : nat) (ci : case_info) (ρ : env) (pt : lambda) (brs : lam_branches)
+    : Prop :=
+  forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL #|ρ| pt /\
+  closed_brs #|ρ| brs /\
+  exists Ξ σ p tbrs mib oib lt ns lbs cs bs c,
+    #|Ξ| = K /\ Forall2 (den Σ K) ρ σ /\
+    lookup_inductive Σ (ci_ind ci) = Some (mib, oib) /\ ci_npar ci = ind_npars mib /\
+    is_assumption_context (pcontext p) /\ otr Σ (preturn p) lt /\ #|ns| = #|pcontext p| /\
+    Forall2 (fun br lb => otr Σ (bbody br) lb) tbrs lbs /\
+    lambda_of_branches (ind_ctors oib) tbrs (map Some lbs) = Some (cs, bs) /\
+    pt = mkLlam ns lt /\ brs = mk_lam_branches cs bs /\
+    welltyped Σ Ξ
+      (tCase ci (map_predicate_k id (subst σ) 0 p) c (map_branches_k (subst σ) id 0 tbrs)).
+
+(** Every closure in the value is [clos_typed], every stuck match is
+    [sw_typed] and stuck on an accumulator. Fixpoints have no
+    requirement: the L3 model never reads them (Refine/Repr.v has no
+    representation of [Vinfix] yet); the accumulator a stuck fixpoint is
+    stuck on is ready, since [whd_accu] goes through it. *)
+Inductive vready (K : nat) : value -> Prop :=
+| rd_clos ρ n b : clos_typed K ρ n b -> vready K (Vclos ρ n b)
+| rd_int tag : vready K (Vint tag)
+| rd_block tag vs : (forall v, In v vs -> vready K v) -> vready K (Vblock tag vs)
+| rd_accu a args :
+    aready K a -> (forall v, In v args -> vready K v) -> vready K (Vaccu a args)
+| rd_fix ρ defs i args : vready K (Vfix ρ defs i args)
+with aready (K : nat) : atom -> Prop :=
+| ard_rel n : aready K (Arel n)
+| ard_sort s : aready K (Asort s)
+| ard_ind ind : aready K (Aind ind)
+| ard_switch a args ci ρ pt brs :
+    vready K (Vaccu a args) -> sw_typed K ci ρ pt brs ->
+    aready K (Aswitch (Vaccu a args) ci ρ pt brs)
+| ard_fix acc ρ defs i args : vready K acc -> aready K (Afix acc ρ defs i args).
+
+End Ready.

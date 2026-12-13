@@ -374,7 +374,8 @@ Definition switch_code (n : nat) (ci : case_info) (pt : lambda) (brs : lam_branc
          nth_error lb (S t) = Some l /\ fv_ok st1 /\ glob_ok st2 FV /\
          compile_lam ge (push_param #|ids| szb r) b (szb + #|ids|)
            (add_pop #|ids| (branch :: ct)) st1 = (aux, st2) /\
-         rest = A ++ Klabel l :: Kpushfields #|ids| :: aux).
+         rest = A ++ Klabel l :: Kpushfields #|ids| :: aux) /\
+    Bytecodes.rtbl an = ge_rtbl ge (ci_ind ci).
 
 (** The code of a block of mutual fixpoints [defs] whose bodies are at
     the labels [lbls] (one per function), with the free-variable table
@@ -1922,7 +1923,8 @@ Lemma case_spec n r ci pt a brs sz cont st code st' :
        compile_lam ge r pt sz [Kpop sz; Kstop] st1 = (tcode, st2) /\
        In (Klabel typ :: X) (cs_funs st_a) /\
        (X = ensure_stack_capacity mx tcode \/ Klabel typ :: X = ensure_stack_capacity mx tcode)) /\
-    (forall k, branch = Kreturn k -> tail_ret cont = Some k).
+    (forall k, branch = Kreturn k -> tail_ret cont = Some k) /\
+    rtbl annot = ge_rtbl ge (ci_ind ci).
 Proof.
 move=> Hwf Hc Hok.
 move: Hwf => /andP [/andP [/andP [/andP [/andP [_ _] /Nat.ltb_lt Hnb] _] _] _].
@@ -2045,7 +2047,8 @@ split; [|split; [|split]].
   case: (label_code_sfx _ _ _ _ _ E8) => [Ef|[Ef [c' Ec']]]; rw Ef in Hin.
   + by exists s4, tcode, s5, max_ret, (ensure_stack_capacity max_ret tcode); do 5 (split => //); left.
   + by exists s4, tcode, s5, max_ret, c'; do 5 (split => //); [rw -Ec'|right].
-- move=> k Ek; subst branch.
+- split; last by [].
+  move=> k Ek; subst branch.
   destruct br as [k'|l].
   + by move: Eb => [= _ <- _]; exact: make_branch_tail E2.
   + by case: Eb.
@@ -2587,7 +2590,7 @@ Lemma sim_case_int ρ ci pt sc brs tag b v :
 Proof.
 move=> IHsc Hb IHb r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
-  [Hlc [Hlb [H0 [Hcb [Hbb [Htyp Htail]]]]]]]]]]]]]]]]]]]]] :=
+  [Hlc [Hlb [H0 [Hcb [Hbb [Htyp [Htail Hrtbl]]]]]]]]]]]]]]]]]]]]]] :=
   case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
 have Hnr := npops_sp _ _ _ _ _ _ Henv Hnp.
 have Hpsw : ~~ pop_head code_sw.
@@ -2638,7 +2641,7 @@ Lemma sim_case_block ρ ci pt sc brs tag vs ids b v :
 Proof.
 move=> IHsc Htag0 Hb Hids IHb r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
-  [Hlc [Hlb [H0 [Hcb [Hbb [Htyp Htail]]]]]]]]]]]]]]]]]]]]] :=
+  [Hlc [Hlb [H0 [Hcb [Hbb [Htyp [Htail Hrtbl]]]]]]]]]]]]]]]]]]]]]] :=
   case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
 have Hnr := npops_sp _ _ _ _ _ _ Henv Hnp.
 have Hpsw : ~~ pop_head code_sw.
@@ -2703,7 +2706,7 @@ Lemma sim_case_accu ρ ci pt sc brs a args :
 Proof.
 move=> IHsc r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
-  [Hlc [Hlb [H0 [Hcb [Hbb [Htyp Htail]]]]]]]]]]]]]]]]]]]]] :=
+  [Hlc [Hlb [H0 [Hcb [Hbb [Htyp [Htail Hrtbl]]]]]]]]]]]]]]]]]]]]]] :=
   case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
 have Hnr := npops_sp _ _ _ _ _ _ Henv Hnp.
 have Hpsw : ~~ pop_head code_sw.
@@ -2788,7 +2791,8 @@ have Hvsw : vrel (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) []) wsw.
         st2, X; do 2 (split => //).
       split; first exact: glob_ok_le (st_le_trans _ _ _ Le2 La) Hglob.
       by split => //; split => //; rw HA.
-    + move=> t0 ids b Hb.
+    + split; last exact: Hrtbl.
+      move=> t0 ids b Hb.
       have [l [A [ct [st1 [aux [st2 [Hl [Ok1 [_ [Le2 [Hcomp HA]]]]]]]]]]] := Hbb t0 ids b Hb.
       exists l, (Klabel lacc :: Kmakeswitchblock typ lsw annot sz :: branch :: A), ct, st1, aux,
         st2; do 2 (split => //).

@@ -13,10 +13,8 @@
     - [side_ok] on each side: vm.ml's code fragments [stop] and
       [popstop_code n] are in the code ([stop_at], [popstop_at], as for
       Main/Reentry.v's re-entry lemmas); the OCaml payloads of the atoms
-      ([odec]) read as the atoms the foreign words stand for; the reloc
-      table of every switch annotation is [ge]'s (true of the compiler,
-      not recorded by [Sim.switch_code]); [prog_acc] and [prog_int32], as
-      before;
+      ([odec]) read as the atoms the foreign words stand for; [prog_acc]
+      and [prog_int32], as before;
     - [Hrtbl]: [ge]'s reloc tables are those of [Σ]'s inductive types;
     - [Hready1], [Hready2] ([conv_ready]): the values of the two terms are
       in the fragment the model reads (no fixpoint value; inductive types

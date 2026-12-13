@@ -1,0 +1,530 @@
+(** * Re-entries into a typed closure make progress; typed values are ready
+
+    The L3 conversion test (Refine/ConvL3.v) applies closures to fresh
+    variables ([Vm.decompose_vfun2]). For a closure that is [clos_typed]
+    (Main/ReadyDefs.v) this application does not go wrong (L1 progress,
+    [Progress.not_wrong_ren]) and its result is [vready] again:
+    - [clos_reentry]: applied to [m <= n] fresh variables. A partial
+      application ([m < n]) is a closure of the same body, [clos_typed]
+      with the same witness ([fresh_add]); a full one runs the body, whose
+      value denotes a reduct of the typed body ([Conv.eval_den], subject
+      reduction), hence is ready by [typed_vready].
+    - [typed_vready]: a value denoting a well-typed term ([typed_at]),
+      scoped ([ok]) and whose stuck matches are stuck on accumulators
+      ([swok]) is [vready], by induction on values. A closure denoting a
+      function of [n] arguments ([lam_like]) is [clos_typed]: its source
+      applied to [n] fresh variables is typed under [n] binders
+      ([lam_like_spine], by [VmEta.lam_like_type_prod]: the type of such a
+      function reduces to a product). The codomain closure of a product
+      has arity 1 (a function of more arguments would have a product as
+      type, not a sort). A stuck match is [sw_typed] by the typing of the
+      match it denotes.
+    - [clos_typed_weaken]: [clos_typed] survives going under [j] more
+      binders: MetaRocq's weakening inserts [j] assumptions of type [Prop]
+      between the context of [ρ] and the [n] binders of the body. The
+      denotations of [ρ] are lifted by [lift j n] ([den_liftk], from
+      [denote_liftk_all], the generalisation of [ConvLift.denote_lift_all]
+      to liftings above [k]); those of the fresh variables are unchanged
+      ([den_fresh_inv]). *)
+
+From Stdlib Require Import List PeanoNat Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames Universes.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
+  PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICWeakeningTyp PCUICValidity
+  PCUICGeneration.
+From VMC.Compile Require Import Sim SimBack Progress.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv Canonical VmEta VmInv.
+From VMC.Main Require Import ReadyDefs ReadySwitch.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** ** Lifting a denotation above [k] *)
+
+Lemma closed_defs_up k k' defs : closed_defs k defs -> k <= k' -> closed_defs k' defs.
+Proof.
+move=> H Hk; apply: forallb_impl_Forall H; apply/Forall_forall => -[r ty bd] _ /=.
+by move=> /andP [H1 H2]; rw (closedL_up _ _ _ H1) // (closedL_up _ _ _ H2) //; lia.
+Qed.
+
+Section DenoteLiftK.
+Context (Σ : global_env) (n k : nat).
+
+(** The renaming of indices done by [lift n k]. *)
+Definition lren (i : nat) : nat := if k <=? i then n + i else i.
+Local Abbreviation r := (ren_val lren).
+
+Lemma Forall2_denote_liftk (l : list value) ts :
+  Forall (fun v => forall t, denote Σ v t -> codeok v -> denote Σ (r v) (lift n k t)) l ->
+  Forall2 (denote Σ) l ts -> forallb codeok l ->
+  Forall2 (denote Σ) (map r l) (map (lift n k) ts).
+Proof.
+move=> HP H2; elim: H2 HP => //= v t l' ts' Hd _ IH HP /andP [Hc Hl].
+inversion HP; subst; constructor; auto.
+Qed.
+
+Lemma lift_subst_pred_k σ p :
+  map_predicate_k id (lift n) k (map_predicate_k id (subst σ) 0 p) =
+  map_predicate_k id (subst (map (lift n k) σ)) 0 (map_predicate_k id (lift n) (#|σ| + k) p).
+Proof.
+case: p => [pars u ctx ret]; rw /map_predicate_k /=; f_equal.
+- rw !map_map; apply: map_ext => x; by rw distr_lift_subst.
+- rw !Nat.add_0_r; have := distr_lift_subst_rec ret σ n #|ctx| k.
+  by rw Nat.add_assoc.
+Qed.
+
+Lemma lift_subst_brs_k σ (brs : list (branch term)) :
+  map_branches_k (lift n) id k (map_branches_k (subst σ) id 0 brs) =
+  map_branches_k (subst (map (lift n k) σ)) id 0 (map_branches_k (lift n) id (#|σ| + k) brs).
+Proof.
+rw !map_map; apply: map_ext => -[ctx b]; rw /map_branch_k /=; f_equal.
+rw !Nat.add_0_r; have := distr_lift_subst_rec b σ n #|ctx| k.
+by rw Nat.add_assoc.
+Qed.
+
+Definition lift_okk (v : value) : Prop :=
+  forall t, denote Σ v t -> codeok v -> denote Σ (r v) (lift n k t).
+
+Lemma Forall_lift_okk (l : list value) :
+  Forall (fun v => lift_okk v /\ match v with Vclos ρ _ _ => Forall lift_okk ρ | _ => True end) l ->
+  Forall lift_okk l.
+Proof. by move=> H; apply: (Forall_impl H) => x []. Qed.
+
+(** The body of a closure (or of the codomain of a product) of arity [m]. *)
+Lemma otr_body_liftk m (σ : list term) s b :
+  closedL (m + #|σ|) b -> otr Σ (mkApps (lift0 m s) (rels m)) b ->
+  otr Σ (mkApps (lift0 m (lift n (#|σ| + k) s)) (rels m)) b.
+Proof.
+move=> Hcb Hb.
+have Hcb' : closedL (m + (#|σ| + k)) b by apply: (closedL_up _ _ _ Hcb); lia.
+have := otr_lift Σ n (m + (#|σ| + k)) _ _ Hcb' Hb.
+rw lift_mkApps map_lift_rels; last lia.
+by rw (permute_lift s n (#|σ| + k) m 0 (Nat.le_0_l _)) (Nat.add_comm (#|σ| + k)).
+Qed.
+
+Lemma lift_tFix_subst (σ : list term) mfix i :
+  lift n k (subst σ 0 (tFix mfix i)) =
+  subst (map (lift n k) σ) 0
+    (tFix (map (map_def (lift n (#|σ| + k)) (lift n (#|mfix| + (#|σ| + k)))) mfix) i).
+Proof. by rw distr_lift_subst. Qed.
+
+Lemma otr_defs_liftk (σ : list term) mfix defs :
+  otr_defs Σ mfix defs -> closed_defs #|σ| defs ->
+  otr_defs Σ (map (map_def (lift n (#|σ| + k)) (lift n (#|mfix| + (#|σ| + k)))) mfix) defs.
+Proof.
+move=> Hd Hc; have Hld : #|mfix| = #|defs| by rw /otr_defs in Hd; exact: Forall2_length Hd.
+have : closed_defs (#|σ| + k) defs by apply: (closed_defs_up _ _ _ Hc); lia.
+by rw /closed_defs -Hld; apply: otr_defs_lift.
+Qed.
+
+Lemma denote_liftk_all :
+  (forall v t, denote Σ v t -> codeok v -> denote Σ (r v) (lift n k t)) /\
+  (forall a h, denote_atom Σ a h -> atom_codeok a ->
+     denote_atom Σ (ren_atom lren a) (lift n k h)).
+Proof.
+suff [H1 H2] : (forall v, lift_okk v /\ match v with Vclos ρ _ _ => Forall lift_okk ρ | _ => True end) /\
+    (forall a h, denote_atom Σ a h -> atom_codeok a ->
+       denote_atom Σ (ren_atom lren a) (lift n k h)).
+  by split => // v; case: (H1 v).
+apply: value_atom_ind.
+- move=> ρ m b /Forall_lift_okk HP; split => // t Hd.
+  inversion Hd as [? σ s ? ? Hρ Hm Hl Hb| | | | |]; subst.
+  move=> /= /andP [Hcρ Hcb].
+  have Hlen := Forall2_length Hρ.
+  rw distr_lift_subst; apply: den_clos => //.
+    exact: Forall2_denote_liftk.
+    exact: lam_like_lift.
+  by apply: otr_body_liftk => //; rw -Hlen.
+- move=> tag; split => // t Hd; inversion Hd; subst => _ /=.
+  rw lift_mkApps /=; apply: den_int; eauto; by rw length_map.
+- move=> tag vs HP; split => // t Hd.
+  inversion Hd as [| |ind c u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
+                  |vd A ρ σ m b na B0 HdA Hρ Hm HB0 Hb| |]; subst => /= Hc.
+  + rw lift_mkApps map_app /=; apply: den_block; eauto; rw ?length_map //.
+    exact: Forall2_denote_liftk (Forall_lift_okk _ HP) Hvs Hc.
+  + inversion HP as [|? ? [HPd _] HP']; subst; inversion HP' as [|? ? [_ HPρ] _]; subst.
+    move: Hc => /andP [Hcd /andP [/andP [Hcρ Hcb] _]].
+    have Hlen := Forall2_length Hρ.
+    have := distr_lift_subst_rec B0 σ n 1 k; rw -/(lift n (S k)) => ->.
+    apply: den_prod => //; first exact: HPd.
+      exact: Forall2_denote_liftk.
+      exact: lam_like_lift.
+    have Hcb' : closedL ((m - 1) + #|1 :: map (fun _ => 0) σ|) b.
+      by rw /= length_map; apply: (closedL_up _ _ _ Hcb); lia.
+    have := otr_body_liftk (m - 1) (tRel 0 :: σ) B0 b _ Hb.
+    by rw /= (_ : S (#|σ| + k) = 1 + #|σ| + k) //; apply; move: Hcb'; rw /= length_map.
+- move=> a vs Ha HP; split => // t Hd.
+  inversion Hd as [| | | |? ? h ts Hda Hvs|]; subst => /= /andP [Hca Hcv].
+  rw lift_mkApps; apply: den_accu; first exact: Ha.
+  exact: Forall2_denote_liftk (Forall_lift_okk _ HP) Hvs Hcv.
+- move=> ρ defs i args /Forall_lift_okk Hρ /Forall_lift_okk Hargs; split => // t Hd.
+  inversion Hd as [| | | | | ? σ mfix ? ? ? ts Hdρ Hdefs Hdargs]; subst.
+  move=> Hc; have /= /andP [/andP [Hcρ Hcd] Hca] := Hc.
+  have Hlen := Forall2_length Hdρ.
+  have -> : tFix (map (map_def (subst0 σ) (subst σ (#|mfix| + 0))) mfix) i = subst σ 0 (tFix mfix i)
+    by [].
+  rw lift_mkApps lift_tFix_subst.
+  apply: den_fix.
+  + exact: Forall2_denote_liftk Hρ Hdρ Hcρ.
+  + by apply: otr_defs_liftk => //; rw -Hlen.
+  + exact: Forall2_denote_liftk Hargs Hdargs Hca.
+- move=> i h Hd; inversion Hd; subst => _ /=.
+  by rw /lren; case: (k <=? i); exact: da_rel.
+- move=> acc ci ρ pt brs [Hacc _] /Forall_lift_okk HP h Hd.
+  inversion Hd as [|acc' t ? ? σ p tbrs mib oib lt ns lbs cs bs Hdacc Hρ Hi Hnp Hass Hlt Hns Hlbs Eb| | |]; subst.
+  rw /= /closed_brs /= => /andP [/andP [/andP [Hcacc Hcρ] Hpt] /andP [Hcs Hbs]].
+  have Hlen := Forall2_length Hρ.
+  rw lift_subst_pred_k lift_subst_brs_k.
+  apply: (da_switch _ _ _ _ _ _ _ _ mib oib lt ns lbs) => //.
+  + exact: Hacc.
+  + exact: Forall2_denote_liftk.
+  + rw /=; apply: otr_lift Hlt.
+    move: (closedL_mkLlam_inv _ _ _ Hpt); rw Hns -Hlen => H.
+    by apply: (closedL_up _ _ _ H); lia.
+  + have Hcl := lob_closed _ _ _ _ _ #|ρ| Eb ltac:(by rw /closed_brs Hcs Hbs).
+    elim: Hlbs Hcl => {Eb} [|br lb brs' lbs' Hbr _ IH] Hcl /=; first by constructor.
+    inversion Hcl as [|? ? ? ? Hc Hcl']; subst; constructor; last exact: IH.
+    rw /=; apply: otr_lift Hbr; rw -Hlen; apply: (closedL_up _ _ _ Hc); lia.
+  + by rw lob_map_ctx.
+- move=> s h Hd; inversion Hd; subst => _ /=; exact: da_sort.
+- move=> ind h Hd; inversion Hd; subst => _ /=; exact: da_ind.
+- move=> acc ρ defs i args [Hacc _] /Forall_lift_okk Hρ /Forall_lift_okk Hargs h Hd.
+  inversion Hd as [| | | |? tacc ? σ mfix ? ? ? ts d Hdacc Hdρ Hdefs Hdargs Hnth Hlen']; subst.
+  move=> Hc; have /= /andP [/andP [/andP [Hcacc Hcρ] Hcd] Hca] := Hc.
+  have Hlen := Forall2_length Hdρ.
+  have -> : tFix (map (map_def (subst0 σ) (subst σ (#|mfix| + 0))) mfix) i = subst σ 0 (tFix mfix i)
+    by [].
+  rw lift_mkApps map_app lift_tFix_subst.
+  apply: da_fix Hnth _.
+  + exact: Hacc.
+  + exact: Forall2_denote_liftk Hρ Hdρ Hcρ.
+  + by apply: otr_defs_liftk => //; rw -Hlen.
+  + exact: Forall2_denote_liftk Hargs Hdargs Hca.
+  + by rw length_map.
+Qed.
+
+End DenoteLiftK.
+
+(** ** Denotations at depth [K + n] of values below [K], under [j] new binders *)
+
+Lemma reindex_liftk K n j v :
+  levels_lt K v -> reindex (K + j + n) v = ren_val (lren j n) (reindex (K + n) v).
+Proof.
+move=> Hv; rw /reindex (ren_comp_all _ _).1.
+have [H _] := ren_ext_lt_all K (fun l => K + j + n - S l) (lren j n \o (fun l => K + n - S l))
+  ltac:(move=> l Hl /=; rw /lren; case: Nat.leb_spec; lia).
+exact: H Hv.
+Qed.
+
+Lemma den_liftk Σ K n j v t :
+  den Σ (K + n) v t -> ok K v -> den Σ (K + j + n) v (lift j n t).
+Proof.
+rw /den => Hd /andP [Hc Hl]; rw reindex_liftk //.
+by apply: (denote_liftk_all Σ j n).1 => //; rw /reindex codeok_ren.
+Qed.
+
+Lemma Forall2_den_liftk Σ K n j vs ts :
+  Forall2 (den Σ (K + n)) vs ts -> forallb (ok K) vs ->
+  Forall2 (den Σ (K + j + n)) vs (map (lift j n) ts).
+Proof.
+elim=> //= v t vs' ts' Hd _ IH /andP [Hv Hvs].
+by constructor; [exact: den_liftk | exact: IH].
+Qed.
+
+Lemma F2rev {A B} (R : A -> B -> Prop) l l' :
+  Forall2 R l l' -> Forall2 R (List.rev l) (List.rev l').
+Proof. by elim=> //= x y l1 l2 Hxy _ IH; apply: Forall2_app => //; constructor. Qed.
+
+(** The denotations of fresh variables are determined. *)
+Lemma den_fresh_inv Σ k m ts : Forall2 (den Σ (k + m)) (fresh k m) ts -> ts = rels m.
+Proof.
+elim: m k ts => [|m IH] k ts /=; first by move=> H; inversion H.
+move=> H; inversion H as [|? t ? ts' Hd Hts]; subst.
+have E : S k + m = k + S m by lia.
+rw -E in Hts; rw (IH _ _ Hts).
+move: Hd; rw /den /reindex /= => Hd.
+inversion Hd as [| | | |? ? h ts0 Hda Hts0|]; subst.
+inversion Hts0; subst; inversion Hda; subst => /=.
+by congr (_ :: _); congr tRel; lia.
+Qed.
+
+Lemma fresh_add k a b : fresh k (a + b) = fresh k a ++ fresh (k + a) b.
+Proof.
+elim: a k => [|a IH] k /=; first by rw Nat.add_0_r.
+by rw IH (_ : S k + a = k + S a) //; lia.
+Qed.
+
+Section Clos.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+
+(** ** Weakening *)
+
+Lemma clos_typed_weaken K j ρ n b : clos_typed Σ K ρ n b -> clos_typed Σ (K + j) ρ n b.
+Proof.
+move=> [Hn [Hoρ [Hfρ [Hsρ [Hb [Ξ [σ [t [HΞ [Hσ [Ht [T HT]]]]]]]]]]]].
+split => //; split; first by apply: forallb_ok_mono Hoρ; lia.
+do 3 (split => //).
+have Hlen := Forall2_length Hσ.
+move: Hlen; rw length_app List.length_rev length_fresh => Hlen.
+have [σ1 [σ2 [H1 [H2 Eσ]]]] := Forall2_app_inv_l _ _ Hσ; subst σ.
+have E1 : σ1 = List.rev (rels n).
+  have := F2rev _ _ _ H1; rw List.rev_involutive (Nat.add_comm K n).
+  rw (Nat.add_comm n K) => /den_fresh_inv <-.
+  by rw List.rev_involutive.
+subst σ1.
+have Hl2 := Forall2_length H2.
+set Γ := skipn n Ξ; set Γ' := firstn n Ξ.
+have HΓ' : #|Γ'| = n by rw /Γ' length_firstn; lia.
+have EΞ : Ξ = Γ ,,, Γ' by rw /Γ /Γ' /app_context firstn_skipn.
+exists (Γ ,,, sprop_ctx j ,,, lift_context j 0 Γ'),
+  (List.rev (rels n) ++ map (lift j n) σ2), (lift j (#|List.rev (rels n) ++ σ2| + n) t).
+split; first by rw !app_context_length lift_context_length sprop_ctx_length HΓ' /Γ length_skipn; lia.
+split.
+  by apply: Forall2_app; [exact: F2rev _ _ _ (den_fresh Σ (K + j) n)
+                         | exact: Forall2_den_liftk Σ K n j _ _ H2 Hoρ].
+split.
+  apply: otr_lift Ht; apply: (closedL_up _ _ _ Hb).
+  by rw length_app List.length_rev length_rels; lia.
+have Hw : wf_local Σ (Γ ,,, sprop_ctx j).
+  apply: wf_local_sprop; apply: (wf_local_app_l Σ Γ Γ'); rw -EΞ; exact: typing_wf_local HT.
+rw EΞ in HT; have := weakening_typing (wfΣ := wfΣ) (Γ'' := sprop_ctx j) Hw HT.
+rw sprop_ctx_length HΓ' distr_lift_subst map_app.
+rw (map_rev (lift j n)) map_lift_rels //.
+by move=> H; exists (lift j n T).
+Qed.
+
+(** ** Iterated products *)
+
+Lemma app_rel0_typed Ξ t na A B :
+  Σ ;;; Ξ |- t : tProd na A B -> Σ ;;; Ξ ,, vass na A |- tApp (lift0 1 t) (tRel 0) : B.
+Proof.
+move=> Ht.
+have Hw : wf_local Σ (Ξ ,, vass na A).
+  have [_ [s [Hs _]]] := validity (wfΣ := wfΣ) Ht.
+  have [s1 [_ [HA' [Hr _]]]] := typing_Prod_inv Σ wfΣ _ _ _ _ _ Hs.
+  apply: localenv_cons_abs; first exact: typing_wf_local Ht.
+  by split => //; exists s1.
+have Hl := weakening Σ Ξ [vass na A] t _ wfΣ Hw Ht; rw /= in Hl.
+have Hx : Σ ;;; Ξ ,, vass na A |- tRel 0 : lift0 1 A by exact: (@type_Rel cf Σ _ 0 _ Hw erefl).
+have := type_App' (wfΣ := wfΣ) Hl Hx.
+by rw /subst1 subst_rel0_lift_id.
+Qed.
+
+(** A well-typed function of [n] arguments ([lam_like]) applied to [n]
+    fresh variables is well typed under [n] binders. *)
+Lemma lam_like_spine n : forall Ξ t T, lam_like Σ n t -> Σ ;;; Ξ |- t : T ->
+  exists Δ, #|Δ| = n /\ welltyped Σ (Ξ ,,, Δ) (mkApps (lift0 n t) (rels n)).
+Proof.
+elim: n => [|n IH] Ξ t T HL HT.
+  by exists []; split => //=; rw lift0_p; exact: iswelltyped HT.
+have [na [A [B [Hr]]]] := lam_like_type_prod Σ wfΣ Ξ n t T HL HT.
+have Happ := app_rel0_typed _ _ _ _ _ (type_reduction (wfΣ := wfΣ) HT Hr).
+have HL' : lam_like Σ n (tApp (lift0 1 t) (tRel 0)).
+  by have := lam_like_app _ _ _ (tRel 0) (lam_like_lift _ _ 0 1 _ HL); rw /= Nat.sub_0_r.
+have [Δ [HΔ Hw]] := IH _ _ _ HL' Happ.
+exists (Δ ++ [vass na A]); split; first by rw length_app HΔ /=; lia.
+move: Hw; rw /app_context -app_assoc /= simpl_lift; [|lia|lia].
+by rw Nat.add_0_r Nat.add_1_r.
+Qed.
+
+
+(** ** Typed values are ready *)
+
+Lemma list_ready K Ξ vs ts : #|Ξ| = K ->
+  Forall (fun v => typed_at Σ K v -> ok K v -> swok v -> vready Σ K v) vs ->
+  Forall2 (den Σ K) vs ts -> Forall (welltyped Σ Ξ) ts -> forallb (ok K) vs -> forallb swok vs ->
+  forall v, In v vs -> vready Σ K v.
+Proof.
+move=> HK HP H2; elim: H2 HP => [|v t vs' ts' Hd _ IH] HP Hw Ho Hs w //=.
+inversion HP as [|? ? Hv HP']; subst; inversion Hw as [|? ? Ht Hw']; subst.
+move: Ho Hs => /= /andP [Hov Hovs] /andP [Hsv Hsvs] [<-|Hin].
+- by apply: Hv => //; exists Ξ, t.
+- exact: IH.
+Qed.
+
+Lemma den_block_inv K tag vs t : den Σ K (Vblock tag vs) t ->
+  (exists f ts, t = mkApps f ts /\ Forall2 (den Σ K) vs ts) \/
+  (exists vd A ρ σ n b na B0, vs = [vd; Vclos ρ n b] /\ t = tProd na A (subst σ 1 B0) /\
+     den Σ K vd A /\ Forall2 (den Σ K) ρ σ /\ 0 < n /\ lam_like Σ (n - 1) B0 /\
+     otr Σ (mkApps (lift0 (n - 1) B0) (rels (n - 1))) b).
+Proof.
+rw /den /reindex /= => Hd.
+inversion Hd as [| |ind c u pars vs0 ts mib oib cdecl tag0 Hi Hp Ha Hpos Hvs
+                |vd A ρ σ n b na B0 HdA Hρ Hn HB0 Hb| |]; subst.
+- left; exists (mkApps (tConstruct ind c u) pars), ts; split; first by rw mkApps_app.
+  exact: (Forall2_den_reindex Σ K vs ts).2.
+- right; clear Hd; case: vs H0 => [|x [|y [|? ?]]] //= [Ex Ey].
+  case: y Ey => //= ρ0 n0 b0 [Eρ En Eb]; subst.
+  exists x, A, ρ0, σ, n0, b0, na, B0; do 2 (split => //); split => //.
+  split; first exact: (Forall2_den_reindex Σ K ρ0 σ).2.
+  by do 2 (split => //).
+Qed.
+
+Lemma typed_vready_all K :
+  (forall v, typed_at Σ K v -> ok K v -> swok v -> vready Σ K v) /\
+  (forall a, forall Ξ h, #|Ξ| = K -> denote_atom Σ (ren_atom (fun l => K - S l) a) h ->
+     welltyped Σ Ξ h -> atom_codeok a -> atom_levels_lt K a -> atom_swok a -> aready Σ K a).
+Proof.
+apply: value_atom_ind.
+- move=> ρ n b _ [Ξ [t [HK [Hd [T HT]]]]] /andP [/= /andP [Hcρ Hcb] Hlρ] /= Hsρ.
+  move: Hd; rw /den /reindex /= => Hd.
+  move: HK; inversion Hd as [? σ t0 ? ? Hρ Hn HL Hb| | | | |]; subst => HK.
+  apply: rd_clos.
+  have Hρ' : Forall2 (den Σ K) ρ σ := (Forall2_den_reindex Σ K ρ σ).2 Hρ.
+  have Hoρ : forallb (ok K) ρ by rw ok_split Hcρ.
+  have Hlen := Forall2_length Hρ'.
+  have [Δ [HΔ Hw]] := lam_like_spine n Ξ _ T (lam_like_subst _ σ 0 _ _ HL) HT.
+  do 2 (split => //); split; first exact: forallb_swok_fixok.
+  do 2 (split => //).
+  exists (Ξ ,,, Δ), (List.rev (rels n) ++ map (lift0 n) σ),
+    (lift n (n + #|σ|) (mkApps (lift0 n t0) (rels n))).
+  split; first by rw app_context_length HΔ HK; lia.
+  split; first exact: env_under.
+  split; first by apply: otr_lift Hb; rw -Hlen.
+  have E1 := subst_peel σ n 0 (lift0 n t0); rw /= in E1.
+  have E2 := commut_lift_subst_rec t0 σ n 0 0 (le_n 0); rw /= in E2.
+  have E3 := subst_rels (rels n) (map (lift0 n) σ); rw length_rels in E3.
+  rw lift_mkApps map_lift_rels; last lia.
+  by rw subst_mkApps E3 E1 -E2.
+- by move=> tag *; apply: rd_int.
+- move=> tag vs IH [Ξ [t [HK [Hd Hw]]]] Ho /= Hs.
+  move: Ho; rw ok_block => Ho.
+  case/den_block_inv: Hd => [[f [ts [Et Hts]]]|
+    [vd [A [ρ [σ [n [b [na [B0 [Evs [Et [HdA [Hρ [Hn [HB0 Hb]]]]]]]]]]]]]]].
+    subst t; have [_ Hwts] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hw.
+    by apply: rd_block; exact: list_ready HK IH Hts Hwts Ho Hs.
+  subst vs t; move/Forall_cons_iff: IH => [IHvd _].
+  move: Ho Hs => /= /andP [Hovd /andP [/andP [/= /andP [Hcρ Hcb] Hlρ] _]]
+    /andP [Hsvd /andP [Hsρ _]].
+  have Hoρ : forallb (ok K) ρ by rw ok_split Hcρ.
+  have Hρ' := Hρ; have Hlen := Forall2_length Hρ.
+  move: Hw => [T HT].
+  have [s1 [s2 [_ [HB _]]]] := inversion_Prod Σ wfΣ HT.
+  have En : n = 1.
+    move: HB0; case E: (n - 1) => [|m] HB0'; first lia.
+    exfalso; have HL := lam_like_subst _ σ 1 _ _ HB0'.
+    have [na' [A' [B' Hr]]] := lam_like_type_prod Σ wfΣ _ _ _ _ HL HB.
+    have [Hcr] := typed_closed_red Σ wfΣ _ _ _ _ HB Hr.
+    by move/(invert_red_sort (wfΣ := wfΣ)): Hcr.
+  subst n; move: Hb; rw /= lift0_p => Hb.
+  apply: rd_block => w /= [<-|[<-|[]]].
+    apply: IHvd => //; exists Ξ, A; do 2 (split => //).
+    exact: welltyped_prod_dom Σ wfΣ _ _ _ _ (iswelltyped HT).
+  apply: rd_clos; do 2 (split => //); split; first exact: forallb_swok_fixok.
+  do 2 (split => //).
+  exists (Ξ ,, vass na A), (List.rev (rels 1) ++ map (lift0 1) σ), (lift 1 (0 + 1 + #|σ|) B0).
+  split; first by rw /= HK; lia.
+  split; first exact: env_under.
+  split; first by apply: otr_lift Hb; rw /= -Hlen.
+  by rw subst_peel; exists (tSort s2).
+- move=> a args IHa IH [Ξ [t [HK [Hd Hw]]]] /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]]
+    /= /andP [Hsa Hsargs].
+  move: Hd; rw /den /reindex /= => Hd.
+  move: HK; inversion Hd as [| | | |? ? h ts Hda Hts|]; subst => HK.
+  have [Hwh Hwts] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hw.
+  apply: rd_accu; first exact: IHa Ξ h HK Hda Hwh Hca Hla Hsa.
+  apply: list_ready HK IH _ Hwts _ Hsargs; first exact: (Forall2_den_reindex Σ K args ts).2.
+  by rw ok_split Hcargs Hlargs.
+- by move=> *; exact: rd_fix.
+- by move=> *; exact: ard_rel.
+- move=> acc ci ρ pt brs IHacc _ Ξ h HK /= Hda Hwh /= Hc Hl Hs.
+  move: Hc Hl => /andP [/andP [/andP [Hcacc Hcρ] Hpt] Hbrs] /andP [Hlacc Hlρ].
+  have [a [args Eacc]] : exists a args, acc = Vaccu a args.
+    by case: (acc) Hs => //= a args _; exists a, args.
+  subst acc; move: Hs => /= /andP [Hsacc Hsρ].
+  move: HK; inversion Hda as [|acc' t ? ? σ p tbrs mib oib lt ns lbs cs bs Hdacc Hρ Hi Hnp Hass
+    Hlt Hns Hlbs Eb| | |]; subst => HK.
+  apply: ard_switch.
+    apply: IHacc; last by [].
+      exists Ξ, t; do 2 (split => //).
+      exact: welltyped_case_scrut Σ wfΣ _ _ _ _ _ Hwh.
+    by rw /ok Hcacc Hlacc.
+  split; first by rw ok_split Hcρ Hlρ.
+  split; first exact: forallb_swok_fixok.
+  do 3 (split => //).
+  exists Ξ, σ, p, tbrs, mib, oib, lt, ns, lbs, cs, bs, t.
+  split => //; split; first exact: (Forall2_den_reindex Σ K ρ σ).2.
+  by do 9 (split => //).
+- by move=> *; exact: ard_sort.
+- by move=> *; exact: ard_ind.
+- move=> acc ρ defs i args IHacc _ _ Ξ h HK /= Hda Hwh /= Hc Hl Hs.
+  move: Hc Hl Hs => /andP [/andP [/andP [Hcacc _] _] _] /andP [/andP [Hlacc _] _]
+    /andP [/andP [Hsacc _] _].
+  move: HK; inversion Hda as [| | | |? tacc ? σ mfix ? ? ? ts d Hdacc Hdρ Hdefs Hdargs Hnth
+    Hlen']; subst => HK.
+  have [_ /Forall_app [_ Hlast]] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hwh.
+  move/Forall_cons_iff: Hlast => [Htacc _].
+  apply: ard_fix; apply: IHacc => //; last by rw /ok Hcacc Hlacc.
+  by exists Ξ, tacc.
+Qed.
+
+
+Theorem typed_vready K v : typed_at Σ K v -> ok K v -> fixok v -> swok v -> vready Σ K v.
+Proof. by move=> Ht Ho _; exact: (typed_vready_all K).1 v Ht Ho. Qed.
+
+(** ** Applying a typed closure to fresh variables *)
+
+Lemma wrong_apply_clos ρ n b vs : wrong_apply (Vclos ρ n b) vs ->
+  n < #|vs| \/ (#|vs| = n /\ wrong (List.rev vs ++ ρ) b).
+Proof.
+move=> H; inversion H; subst.
+all: first [ by right
+           | match goal with Hf : ~ is_fun _ |- _ => by exfalso; exact (Hf I) end
+           | left; match goal with Hne : ?l <> [] |- _ =>
+               destruct l; [by case: Hne | rw length_app /=; lia] end ].
+Qed.
+
+Lemma apply_ok_clos ρ n b vs w : apply_ok (Vclos ρ n b) vs w ->
+  (#|vs| = n /\ eval_ok (List.rev vs ++ ρ) b w) \/
+  (#|vs| < n /\ w = Vclos (List.rev vs ++ ρ) (n - #|vs|) b) \/ n < #|vs|.
+Proof.
+move=> H; inversion H; subst.
+all: first [ by left
+           | by right; left
+           | right; right; match goal with Hne : ?l <> [] |- _ =>
+               destruct l; [by case: Hne | rw length_app /=; lia] end ].
+Qed.
+
+Theorem clos_reentry K ρ n b m :
+  clos_typed Σ K ρ n b -> 0 < m -> m <= n ->
+  ~ wrong_apply (Vclos ρ n b) (fresh K m) /\
+  (forall w, apply_ok (Vclos ρ n b) (fresh K m) w -> vready Σ (K + m) w).
+Proof.
+move=> Hc Hm Hmn.
+have [Hn [Hoρ [Hfρ [Hsρ [Hb [Ξ [σ [t [HΞ [Hσ [Ht [T HT]]]]]]]]]]]] := Hc.
+have Hoe : forallb (ok (K + n)) (List.rev (fresh K n) ++ ρ).
+  rw forallb_rev_app ok_fresh /=; last lia.
+  apply: forallb_ok_mono Hoρ; lia.
+have Hce : forallb codeok (List.rev (fresh K n) ++ ρ) by move: Hoe; rw ok_split => /andP [].
+have Hfe : forallb fixok (List.rev (fresh K n) ++ ρ) by rw forallb_rev_app fixok_fresh.
+have Hse : forallb swok (List.rev (fresh K n) ++ ρ) by rw forallb_rev_app swok_fresh.
+have Hbe : closedL #|List.rev (fresh K n) ++ ρ| b.
+  by rw length_app List.length_rev length_fresh.
+split.
+- move/wrong_apply_clos; rw length_fresh => -[|[Em Hwr]]; first lia.
+  subst m; apply: (not_wrong_ren Σ wfΣ (fun l => K + n - S l) Ξ _ _ t σ T Ht _ HT Hbe Hce Hfe Hwr).
+  exact: (Forall2_den_reindex Σ (K + n) _ σ).1.
+- move=> w /apply_ok_clos; rw length_fresh => -[[Em He]|[[Hlt ->]|]]; last lia.
+  + subst m.
+    have [t' [Hr [Hd Ho]]] := eval_den Σ wfΣ Ξ (K + n) _ _ _ _ _ (eval_ok_eval.1 _ _ _ He)
+      Ht Hσ Hoe Hbe (wt_in_of Σ _ _ (iswelltyped HT)).
+    apply: typed_vready => //.
+    * exists Ξ, t'; do 2 (split => //); exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped HT) Hr.
+    * exact: eval_ok_fixok.1 _ _ _ He Hfe.
+    * exact: eval_ok_swok.1 _ _ _ He Hse.
+  + apply: rd_clos.
+    split; first lia.
+    split.
+      rw forallb_rev_app ok_fresh /=; last lia.
+      apply: forallb_ok_mono Hoρ; lia.
+    split; first by rw forallb_rev_app fixok_fresh.
+    split; first by rw forallb_rev_app swok_fresh.
+    split.
+      by rw length_app List.length_rev length_fresh (_ : n - m + (m + #|ρ|) = n + #|ρ|) //; lia.
+    exists Ξ, σ, t; split; first by rw HΞ; lia.
+    split; last by split => //; exists T.
+    have -> : K + m + (n - m) = K + n by lia.
+    by rw app_assoc -List.rev_app_distr -fresh_add (_ : m + (n - m) = n) //; lia.
+Qed.
+
+End Clos.
