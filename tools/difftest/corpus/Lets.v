@@ -8,9 +8,9 @@
     [PUSHACCMANY n nb] with [n <= nb - 2], which Rocq 9.3.0's interpreter
     executes by reading stack slots it has not written yet; the plugin
     reports them as HAZARD. tools/difftest/upstream/pushaccmany.v shows that
-    Rocq 9.3.0 computes wrong results on them. The verified C copy has the
-    upstream fix (rocq-prover/rocq PR #22931, c/DISCREPANCIES.md row 137),
-    so the proofs cover these terms. *)
+    Rocq 9.3.0 computes wrong results on them. The target, Rocq 9.3.1, and
+    so the verified C copy, have the upstream fix (rocq-prover/rocq PR
+    #22931, c/DISCREPANCIES.md row 137), so the proofs cover these terms. *)
 
 Declare ML Module "vmc.difftest-plugin".
 

@@ -15,8 +15,9 @@ PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
   use `fix_self` in 9.3.1 (#22652; 9.3.0's `fix_env` entered a mutual block at its last
   function, a proof of False). Not modelled yet (fixpoints are not compared); model them with
   `fix_self` when conversion of fixpoints is ported. #22869 (`mk_cofix_body`) is for cofix.
-- C: #22793 (large blocks in GRABREC/CLOSUREREC/CLOSURECOFIX) is 9.4; applied to the C side by
-  user decision (beyond 9.3.1). L2 ignores allocation paths.
+- C: #22793 (large blocks in GRAB/GRABREC/CLOSURE/CLOSUREREC/CLOSURECOFIX) is in 9.3.1 (backported
+  by PR #23012 at the pinned commit) and 9.4: upstream code, not a deviation. L2 ignores allocation
+  paths.
 
 ## Constructs and semantics
 - Syntax.v: `lfixdef` (`lf_rarg`, `lf_type`, `lf_body`), `Lfix init defs`; `lift_lam` and
@@ -73,7 +74,7 @@ PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
   remove the `False` cases of `l2_instr` (Refine/Progress.v), adding the C-only `c_ok`
   conditions (e.g. `nfuncs * 3 + nvars < 2^31`, `start < nfuncs`, labels in the code).
 - C (RefinedC): `step_CLOSUREREC`, `step_GRABREC`, `step_OFFSETCLOSURE*` with #22793 rows in
-  `c/DISCREPANCIES.md` (`upstream-fix`, beyond 9.3.1), interior-pointer arithmetic (Caesium
+  `c/DISCREPANCIES.md` (9.3.1's own code, not `upstream-fix`), interior-pointer arithmetic (Caesium
   pointer offsets inside one allocation; `Infix_offset_val`), the `Make_header` write.
 - Cofix (all layers): CLOSURECOFIX builds a cyclic structure (accumulators pointing to
   closures pointing back to them) and forcing (MAKESWITCHBLOCK's `ATOM_COFIX_TAG` case,

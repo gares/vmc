@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the VM part of Rocq 9.3.0's test-suite on the switch's stock Rocq and
+# Runs the VM part of the test-suite of rocq/ (Rocq 9.3.1) on the switch's stock Rocq and
 # on the builds of scripts/vmbuild.sh, and compares them
 # (tools/vmbuild/vmtest.py); then the PUSHACCMANY reproducer
 # tools/difftest/upstream/pushaccmany.v on each.

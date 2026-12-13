@@ -39,7 +39,7 @@ Fixpoint wf_sconst (c : sconst) : bool :=
     slots it has just pushed (e.g. [Llet x (Lint 0) (Llet x (Lrel 0)
     (Llet x (Lrel 0) (Lrel 0)))] emits CONST0; PUSHACCMANY 0 3), which the
     VM executes correctly with the upstream fix of PUSHACCMANY
-    (rocq-prover/rocq PR #22931, c/DISCREPANCIES.md; Rocq 9.3.0 read
+    (rocq-prover/rocq PR #22931, in Rocq 9.3.1, the target; Rocq 9.3.0 read
     unwritten slots there). *)
 Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   match t with
