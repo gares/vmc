@@ -339,11 +339,11 @@ Lemma compile_program_noinfix lam i a :
 Proof. rw /compile_program. case: to_memory => code relocs /=. exact: globals_noinfix. Qed.
 
 (** [rocq_global_data] represents [gd] (SimSwitch.v). *)
-Definition repr_gd (gd : list Values.value) (gdp : Model.word) h : Prop :=
+Definition repr_gd (gd : list Values.value) (gdp : Model.iroots) h : Prop :=
   SimSwitch.repr_gd gd acc_pc fw gdp h.
 
 (** The step relation given to [slice_gen] (Refine/SimFull.v). *)
-Definition vm_step_gd (gd : list Values.value) (gdp : Model.word) (prog : list Z) :=
+Definition vm_step_gd (gd : list Values.value) (gdp : Model.iroots) (prog : list Z) :=
   SimFull.vm_step_gd prog gd acc_pc fw gdp.
 
 Lemma vm_step_full_runs_refine prog gd gdp :

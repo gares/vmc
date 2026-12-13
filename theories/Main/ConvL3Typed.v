@@ -112,7 +112,7 @@ inversion Hv as [| | | | |? ? ? lbls FVT fvs tcs Hfc Hwf HFV
   case Elb: lbls Hcs Hi => [|l0 lbls'] Hcs Hi; first by move: Hi => /=; lia.
   rw /= in Hcs.
   inversion Hcs as [|? c0 ? cs' Hc0 Hcs']; subst.
-  have [Hlen [_ Hall]] := Hfc.
+  have [Hlen [_ [Hall _]]] := Hfc.
   have [d0 Ed0] : exists d0, nth_error defs 0 = Some d0.
     case E: (nth_error defs 0) => [d1|]; first by exists d1.
     by move/nth_error_None: E; rw -Hlen /=; lia.
@@ -140,7 +140,7 @@ inversion Hv as [| | | | |? ? ? lbls FVT fvs tcs Hfc Hwf HFV
   move: Hx; rw /rrepr => Hx.
   inversion Hx as [| | |cp info env b c0 ws0 Hb Hc Hws0| | | | |]; subst.
   rw /= in Hc; subst c0.
-  have [_ [_ Hall]] := Hfc.
+  have [_ [_ [Hall _]]] := Hfc.
   have [ids [b0 [l' [st [body [st' [mx [Hdec [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] := Hall _ _ Hd.
   rw Hl in Hl'; case: Hl' => ?; subst l'.
   have [Hg Hr] := add_grabrec_entry _ _ _ _ _ _ _ _ _ Hpl.

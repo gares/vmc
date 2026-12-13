@@ -45,7 +45,7 @@ Section proof_rocq_accumulate_small.
         arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)) @ (vm_state)))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)) ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜h2 !! wptr_blk e = h !! wptr_blk e⌝ ∗
@@ -65,7 +65,7 @@ Section proof_rocq_accumulate_small.
         arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, stk, WPtr b, e, x)) @ (vm_state)))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜h2 !! wptr_blk e = h !! wptr_blk e⌝ ∗

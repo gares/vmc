@@ -56,7 +56,7 @@ Section proof_step_MAKEBLOCK.
         ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some tag⌝ ∗
         ⌜Max_young_wosize < ws⌝ ∗
         ⌜ws ≠ 0⌝ ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(1 ≤ k ≤ Z.to_nat ws)%nat⌝ ∗
@@ -83,7 +83,7 @@ Section proof_step_MAKEBLOCK.
         ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some tag⌝ ∗
         ⌜0 < ws ≤ Max_young_wosize⌝ ∗
         ⌜ws ≠ 0⌝ ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(1 ≤ k ≤ Z.to_nat ws)%nat⌝ ∗

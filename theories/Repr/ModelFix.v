@@ -9,7 +9,7 @@ From VMC.Repr Require Import Model ModelSlice ModelExt ModelY.
 Local Open Scope Z_scope.
 
 Section handlers.
-  Context (prog : list Z) (acc : Z) (gdp : word).
+  Context (prog : list Z) (acc : Z) (gdp : iroots).
   Implicit Types (pc x : Z) (stk : list word) (a e : word) (h : gmap blk block).
 
   (** ** ENVACC0..3, ENVACC, PUSHENVACC0..3, PUSHENVACC through [ptr_word] *)
@@ -60,7 +60,7 @@ End handlers.
 
 (** ** Preconditions *)
 Section pre.
-  Context (prog : list Z) (acc : Z) (gdp : word).
+  Context (prog : list Z) (acc : Z) (gdp : iroots).
   Implicit Types (pc x : Z) (stk : list word) (a e : word) (h : gmap blk block).
 
   Lemma pre_ENVACC_n_y op n pc stk a e x h σ' :
@@ -129,7 +129,7 @@ End apply.
 
 (** ** OFFSETCLOSURE1/n, PUSHOFFSETCLOSURE1/n *)
 Section pre_offset.
-  Context (prog : list Z) (acc : Z) (gdp : word).
+  Context (prog : list Z) (acc : Z) (gdp : iroots).
   Implicit Types (pc x : Z) (stk : list word) (a e : word) (h : gmap blk block).
 
   Lemma pre_OFFSETCLOSURE1 op pc stk a e x h σ' :
@@ -205,7 +205,7 @@ Lemma drop_args3 {A} (l1 : list A) y l2 l3 n :
 Proof. move=> ->. elim: l1 => [|a l1 IH] /=; [by rw drop_app_length|exact IH]. Qed.
 
 Section pre_grabrec.
-  Context (prog : list Z) (acc : Z) (gdp : word).
+  Context (prog : list Z) (acc : Z) (gdp : iroots).
 
   Lemma pre_GRABREC pc stk a e x h σ' :
     handler_y prog acc gdp GRABREC (St pc stk a e x h) σ' → c_ok prog GRABREC (St pc stk a e x h) →
@@ -245,7 +245,7 @@ End pre_grabrec.
 
 (** ** CLOSUREREC *)
 Section pre_closurerec.
-  Context (prog : list Z) (acc : Z) (gdp : word).
+  Context (prog : list Z) (acc : Z) (gdp : iroots).
 
   Lemma pre_CLOSUREREC pc stk a e x h σ' :
     handler_y prog acc gdp CLOSUREREC (St pc stk a e x h) σ' → c_ok prog CLOSUREREC (St pc stk a e x h) →
@@ -274,7 +274,7 @@ Lemma is_accu_word_collect ws h h' w : collect ws h h' → w ∈ ws → is_accu_
 Proof. case: w => //= b Hc Hw. by rw (collect_root _ _ _ _ Hc Hw). Qed.
 
 Section grabrec_c.
-  Context (prog : list Z) (acc : Z) (gdp : word).
+  Context (prog : list Z) (acc : Z) (gdp : iroots).
 
   Lemma handler_grabrec' pc stk accu env x h rp w be k bl info pc' k' :
     operand prog pc = Some rp → 0 ≤ rp ≤ x → stk !! Z.to_nat rp = Some w →
@@ -304,11 +304,11 @@ Section grabrec_c.
     stk !! n = Some w → is_accu_word h w = Some true →
     drop (n + 1 + m) stk = WRet c :: e :: WInt x' :: stk3 →
     h !! b1 = None →
-    collect (WPtr b1 :: env :: R1 ++ [gdp])
+    collect (WPtr b1 :: env :: R1 ++ ir_list gdp)
       (<[b1 := Block Closure_tag (WCode cp :: WInt 2 :: env :: take n stk)]> h) h1 →
     cp = pc + 1 → R1 = drop n stk →
     h1 !! b2 = None →
-    collect (WPtr b2 :: env :: R2 ++ [gdp]) (<[b2 := Block Atom_fix_tag fa]> h1) h2 →
+    collect (WPtr b2 :: env :: R2 ++ ir_list gdp) (<[b2 := Block Atom_fix_tag fa]> h1) h2 →
     R2 = drop (n + 1) stk → fa = take 1 (drop n stk) ++ [WPtr b1] →
     h2 !! b3 = None →
     rest = take m (drop (n + 1) stk) →
@@ -338,7 +338,7 @@ End grabrec_c.
 
 (** ** CLOSUREREC in the shape of the C (c/src/vm_fix.c) *)
 Section closurerec_c.
-  Context (prog : list Z) (acc : Z) (gdp : word).
+  Context (prog : list Z) (acc : Z) (gdp : iroots).
 
   Lemma handler_closurerec' pc stk accu env x h nf nv st bt bc h1 stk' fs pc' k p1 p2 :
     operand prog pc = Some nf → operand prog (pc + 1) = Some nv → operand prog (pc + 2) = Some st →
@@ -346,7 +346,7 @@ Section closurerec_c.
     stk' = (if bool_decide (0 < nv) then accu :: stk else stk) →
     (Z.to_nat nv ≤ length stk')%nat →
     h !! bt = None →
-    collect (WPtr bt :: env :: WPtr bt :: stk' ++ [gdp])
+    collect (WPtr bt :: env :: WPtr bt :: stk' ++ ir_list gdp)
       (<[bt := Block Abstract_tag (WCode <$> lbls_at prog p1 (Z.to_nat nf))]> h) h1 →
     h1 !! bc = None →
     fs = rec_funs (lbls_at prog p2 (Z.to_nat nf)) ++ take (Z.to_nat nv) stk' ++ [WPtr bt] →

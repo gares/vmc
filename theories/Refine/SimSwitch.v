@@ -70,7 +70,7 @@ Qed.
 (** The heap grows in a handler step, except at the collections inside the
     handlers of CLOSUREREC and GRABREC (see [handler_y_gd] below). *)
 Section sim_switch.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : word).
+  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
@@ -82,17 +82,28 @@ Section sim_switch.
   Local Abbreviation fields_from_repr := (fields_from_repr acc_pc fw).
   Local Abbreviation pc_ok := (pc_ok prog).
 
-  (** [rocq_global_data] represents the global data [gd]. *)
-  Definition repr_gd (h : gmap blk block) : Prop := repr_val h (Vblock default_tag gd) gdp.
+  (** [rocq_atom_tbl] is the atom table of vm.ml ([get_atom_rel ()],
+      vmvalues.ml:528-556): an array whose entry [k] is the atom
+      [Aid (RelKey k)] of the variable of level [k] ([rel_atom k]), of
+      some length [N]. *)
+  Definition repr_atbl (h : gmap blk block) : Prop :=
+    ∃ N, repr_val h (Vblock default_tag (map rel_atom (seq 0 N))) (ir_atoms gdp).
 
-  (** The global data survive every handler step: the handlers add fresh
-      blocks, and the collections inside the handlers of CLOSUREREC and
-      GRABREC root [rocq_global_data]. *)
-  Lemma handler_y_gd op σ σ' :
-    handler_y prog acc_pc gdp op σ σ' → repr_gd (st_heap σ) → repr_gd (st_heap σ').
+  (** [rocq_global_data] represents the global data [gd], and
+      [rocq_atom_tbl] the atom table. *)
+  Definition repr_gd (h : gmap blk block) : Prop :=
+    repr_val h (Vblock default_tag gd) (ir_gdata gdp) ∧ repr_atbl h.
+
+  (** The words of the roots [ir_list gdp] survive every handler step: the
+      handlers add fresh blocks, and the collections inside the handlers of
+      CLOSUREREC and GRABREC root [rocq_global_data] and
+      [rocq_atom_tbl]. *)
+  Lemma handler_y_root op σ σ' v r :
+    handler_y prog acc_pc gdp op σ σ' → r ∈ ir_list gdp →
+    repr_val (st_heap σ) v r → repr_val (st_heap σ') v r.
   Proof using Type.
     clear prog_acc prog_int32 gd_tailcall.
-    rw /repr_gd. move=> H Hgd; destruct H; simpl in *; try exact Hgd.
+    move=> H Hr Hgd; destruct H; simpl in *; try exact Hgd.
     all: repeat match goal with
       | |- repr_val (<[_ := _]> _) _ _ =>
           eapply repr_val_weaken; [apply: insert_subseteq; eassumption|]
@@ -105,14 +116,46 @@ Section sim_switch.
       apply: (repr_val_weaken _ Hgd); transitivity h1; [exact: save_stack_sub Hs|exact: switch_heap_sub Hf] end.
   Qed.
 
+  Lemma repr_gd_mono h h' :
+    (∀ v r, r ∈ ir_list gdp → repr_val h v r → repr_val h' v r) → repr_gd h → repr_gd h'.
+  Proof using Type.
+    move=> Hm [Hg [N Ha]]. split; first by apply: Hm Hg; apply: list_elem_of_here.
+    exists N. apply: Hm Ha. apply: list_elem_of_further. exact: list_elem_of_here.
+  Qed.
+
+  Lemma repr_gd_weaken h h' : h ⊆ h' → repr_gd h → repr_gd h'.
+  Proof using Type.
+    move=> Hs. apply: repr_gd_mono => v r _. exact: repr_val_weaken Hs.
+  Qed.
+
+  Lemma handler_y_gd op σ σ' :
+    handler_y prog acc_pc gdp op σ σ' → repr_gd (st_heap σ) → repr_gd (st_heap σ').
+  Proof using Type.
+    move=> H. apply: repr_gd_mono => v r Hr. exact: handler_y_root H Hr.
+  Qed.
+
   Lemma handler_full_gd op σ σ' :
     handler_full prog acc_pc gdp op σ σ' → repr_gd (st_heap σ) → repr_gd (st_heap σ').
   Proof using Type.
-    clear prog_acc prog_int32 gd_tailcall.
-    case=> [[H|H]|H] Hgd.
-    - exact: repr_val_weaken (handler_heap_sub _ _ _ _ H) Hgd.
-    - exact: repr_val_weaken (handler_x_heap_sub _ _ _ _ H) Hgd.
-    - exact: handler_y_gd H Hgd.
+    case=> [[H|H]|H]; last exact: handler_y_gd H.
+    all: apply: repr_gd_mono => v r _.
+    - exact: repr_val_weaken (handler_heap_sub _ _ _ _ H).
+    - exact: repr_val_weaken (handler_x_heap_sub _ _ _ _ H).
+  Qed.
+
+  (** The entry [n] of the atom table represents [rel_atom n]. *)
+  Lemma atbl_entry h n ba abl w :
+    repr_gd h → ir_atoms gdp = WPtr ba → h !! ba = Some abl → abl.(blk_fields) !! n = Some w →
+    repr_val h (rel_atom n) w.
+  Proof using Type.
+    move=> [_ [N HN]] Eat Hba Hw. rw Eat in HN.
+    inversion HN as [| |t fs b ws Hb Hfs| | | | | |]; subst.
+    rw Hba in Hb. case: Hb => Eabl; subst abl. simpl in Hw.
+    have [u Hu] : is_Some (map rel_atom (seq 0 N) !! n).
+    { apply/lookup_lt_is_Some. rw (Forall2_length _ _ _ Hfs). exact: lookup_lt_Some Hw. }
+    have := Forall2_lookup_lr _ _ _ _ _ _ Hfs Hu Hw.
+    move: Hu. rw list_lookup_fmap. case E: (seq 0 N !! n) => [k|] //= [<-].
+    move: E => /lookup_seq [-> _]. done.
   Qed.
 
   Lemma word_tag_repr h v w t t' :
@@ -195,6 +238,8 @@ Section sim_switch.
       |pc stk accu3 env3 x h size Hsize pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
       |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
       |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h n ba abl w b c e x' rest Hn Hn0 Hx0 Eat Hba Hw Hdrop Hb
+         pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
       |||||||||||||||]; try subst x.
     (* MAKESWITCHBLOCK *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
@@ -210,7 +255,7 @@ Section sim_switch.
       { apply/orb_false_iff; split; apply/Z.eqb_neq; [exact Ht6|exact Ht7]. }
       simpl_exec.
       case Eg: (nth_error gd (Z.to_nat annot)) => [a2|] //=.
-      rw /repr_gd Egd in Hgd.
+      case: Hgd => Hgd _. rw Egd in Hgd.
       have Ha2 := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hann Eg.
       case Es: M.saved_stack => [saved2|] // [<-].
       have Hsv := save_stack_repr _ _ _ _ _ _ _ _ _ Hsave Ha2 Hst
@@ -261,16 +306,20 @@ Section sim_switch.
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
       case Eg: (nth_error gd (Z.to_nat n)) => [v|] // [<-].
-      rw /repr_gd Egd in Hgd.
+      case: Hgd => Hgd _. rw Egd in Hgd.
       have Hv := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hw Eg.
       eexists; split; first done. by split.
     (* PUSHGETGLOBAL *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
       case Eg: (nth_error gd (Z.to_nat n)) => [v|] // [<-].
-      rw /repr_gd Egd in Hgd.
+      case: Hgd => Hgd _. rw Egd in Hgd.
       have Hv := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hw Eg.
       eexists; split; first done. split => //=. by constructor.
+    (* MAKEACCU (SimFix.v) *)
+    - have Hwa := atbl_entry _ _ _ _ _ Hgd Eat Hba Hw.
+      exact: (refine_makeaccu prog gd acc_pc fw _ _ _ _ _ _ _ _ _ _ _ _ _ Hn Hn0 Hx0 Hwa Hdrop Hb
+                _ _ _ _ _ _ Hpc Hst Ha He eq_refl Hstep).
     (* the fixpoint handlers (SimFix.v) *)
     - move=> *. eapply refine_closurerec; eassumption.
     - move=> *. eapply refine_grabrec; eassumption.
@@ -326,8 +375,9 @@ Section sim_switch.
   Proof.
     move=> Hr Hgd Hgc. split; first exact: gc_step_refine Hr (gc_step_full_gc_step _ _ _ Hgc).
     case: Hgc => [[R [Hroots [Hcl Eh]]] _]. rw Eh.
-    apply: GC.repr_val_restrict => // b Hb. apply: (Hroots gdp) => //.
-    apply/elem_of_app; right. by left.
+    apply: repr_gd_mono Hgd => v u Hu Hv.
+    apply: GC.repr_val_restrict => // b Hb. apply: (Hroots u) => //.
+    apply/elem_of_app; by right.
   Qed.
 
   (** ** Runs of the full machine (handlers and collections) *)

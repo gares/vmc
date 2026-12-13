@@ -173,7 +173,7 @@ Lemma lcheck_succ q d p :
   | Iapply _ | Iappterm _ _ | Ireturn _ | Iaccumulate | Istop | Iswitch _ _ | Ibranch _
   | Ipushacc _ | Ipushfields _ | Iclosure _ _ | Ipush_retaddr _ | Igrab _ | Igrabneg _
   | Iclosurerec _ _ _ _ | Imakeswitchblock _ _ _ _ | Igrabrec _
-  | Iconst _ | Ipushconst _ | Iensurestackcapacity _ => False
+  | Iconst _ | Ipushconst _ | Iensurestackcapacity _ | Imakeaccu _ => False
   | _ => True
   end -> lcheck B c q.
 Proof. move=> Hd Hp. rw /lcheck Hd. by case: d {Hd}. Qed.

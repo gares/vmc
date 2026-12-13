@@ -23,6 +23,7 @@ From VMC.Repr Require Import ModelSwitch.
 From VMC.Repr Require Import RulesPenv.
 From VMC.Repr Require Import RulesSave.
 From VMC.Repr Require Import RulesMsb.
+From VMC.Repr Require Import RulesAccu.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_ext.c]. *)
@@ -52,7 +53,7 @@ Section proof_rocq_makeswitchblock_save_small.
         ⌜0 < sz ≤ Max_young_wosize⌝ ∗
         ⌜sz ≠ 0⌝ ∗
         ⌜sz + 5 ≤ 2 ^ 31⌝ ∗
-        ⌜collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (c :: e :: (an :: w :: rest) ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat⌝ ∗
@@ -74,7 +75,7 @@ Section proof_rocq_makeswitchblock_save_small.
         ⌜0 < sz ≤ Max_young_wosize⌝ ∗
         ⌜sz ≠ 0⌝ ∗
         ⌜sz + 5 ≤ 2 ^ 31⌝ ∗
-        ⌜collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (c :: e :: (an :: w :: rest) ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat⌝ ∗
