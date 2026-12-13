@@ -32,6 +32,18 @@
       translation (Translate.v) never produces it: it comes from
       [Genlambda.simplify] (Optimize.v), which turns the beta-redexes whose
       argument cannot be substituted into [Llet].
+    - [Lfix init defs] carries, for each function of the block, its
+      recursive argument (0-based, as PCUIC's [rarg] and genlambda's
+      [rec_args]), the code of its type and the code of its body (under
+      the [#|defs|] recursive variables of the block, the last function
+      being [Lrel 0], as in PCUIC's [fix_subst] and genlambda);
+      genlambda's [Lfix] also carries the names of the functions and the
+      inductive types of their recursive arguments, which only the native
+      compiler reads ([vmbytegen.ml] ignores them), so they are dropped.
+      The bodies are, as genlambda builds them since rocq-prover/rocq
+      commit 2efdc9b62 (Rocq 9.4), abstractions over at least [rarg + 1]
+      arguments ([fix_eta], Translate.v). Cofixpoints ([Lcofix]) are not
+      in the IR yet.
     - [Lval] carries a structured constant [sconst] for genlambda's ['v]
       ([Vmlambda.lval], the hash and the OCaml value of a pre-built
       block). The constant is a tree of constant constructors ([SCint]) and
@@ -59,6 +71,17 @@ Record lam_branches_gen (lambda : Type) := mk_lam_branches {
 Arguments mk_lam_branches {lambda}.
 Arguments constant_branches {lambda}.
 Arguments nonconstant_branches {lambda}.
+
+(** A function of a block of mutual fixpoints ([Lfix]): its recursive
+    argument, the code of its type and the code of its body. *)
+Record lfixdef_gen (lambda : Type) := mk_lfixdef {
+  lf_rarg : nat;
+  lf_type : lambda;
+  lf_body : lambda }.
+Arguments mk_lfixdef {lambda}.
+Arguments lf_rarg {lambda}.
+Arguments lf_type {lambda}.
+Arguments lf_body {lambda}.
 
 (** A structured constant ([Vmvalues.structured_values] built by
     [Vmlambda.as_value]): a constant constructor or a block of tag [tag]
@@ -94,9 +117,12 @@ Inductive lambda : Type :=
     (** local definition: [body] binds the value of [def] as [Lrel 0] *)
 | Lval (c : sconst)
     (** a pre-built constant constructor value *)
+| Lfix (init : nat) (defs : list (lfixdef_gen lambda))
+    (** the function [init] of a block of mutual fixpoints *)
 .
 
 Abbreviation lam_branches := (lam_branches_gen lambda).
+Abbreviation lfixdef := (lfixdef_gen lambda).
 
 (** [Genlambda.mkLapp]: application, merging nested applications. *)
 Definition mkLapp (f : lambda) (args : list lambda) : lambda :=
@@ -145,3 +171,32 @@ Definition expand_constructor (tag nparams arity : nat) : lambda :=
 
 Lemma length_Lrels n : #|Lrels n| = n.
 Proof. by elim: n => //= n ->. Qed.
+
+(** [Genlambda.decompose_Llam] *)
+Definition decompose_Llam (l : lambda) : list aname * lambda :=
+  match l with
+  | Llam ids b => (ids, b)
+  | _ => ([], l)
+  end.
+
+(** [lam_exlift (el_liftn n (el_shft k el_id))] ([Genlambda.lam_lift k]
+    for [n = 0]): adds [k] to the variables [>= n]. Like every OCaml
+    function built on [map_lam_with_binders], it rebuilds abstractions and
+    applications with [mkLlam] and [mkLapp]. *)
+Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
+  match l with
+  | Lrel i => if n <=? i then Lrel (k + i) else Lrel i
+  | Llam ids b => mkLlam ids (lift_lam k (#|ids| + n) b)
+  | Lapp f args => mkLapp (lift_lam k n f) (map (lift_lam k n) args)
+  | Lmakeblock tag args => Lmakeblock tag (map (lift_lam k n) args)
+  | Lcase ci pt sc (mk_lam_branches cs bs) =>
+      Lcase ci (lift_lam k n pt) (lift_lam k n sc)
+        (mk_lam_branches (map (lift_lam k n) cs)
+           (map (fun '(ids, b) => (ids, lift_lam k (#|ids| + n) b)) bs))
+  | Lprod d c => Lprod (lift_lam k n d) (lift_lam k n c)
+  | Llet na d b => Llet na (lift_lam k n d) (lift_lam k (S n) b)
+  | Lfix init defs =>
+      Lfix init (map (fun '(mk_lfixdef r ty bd) =>
+                        mk_lfixdef r (lift_lam k n ty) (lift_lam k (#|defs| + n) bd)) defs)
+  | Lint _ | Lsort _ | Lind _ | Lval _ => l
+  end.

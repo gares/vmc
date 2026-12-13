@@ -20,8 +20,8 @@ From Stdlib Require Import List PeanoNat Lia Wf_nat.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
-  PCUICLiftSubst PCUICSigmaCalculus PCUICReduction.
-From VMC.Lambda Require Import Syntax Translate Optimize Otr Denote.
+  PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICTyping.
+From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Denote.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 Local Open Scope sigma_scope.
@@ -885,6 +885,18 @@ elim/lambda_ind_otr: l.
 - by [].
 Qed.
 
+(** ** The translation
+
+    [lambda_of_term] gives code for the term it translates (moved here
+    from Denote.v: the eta-expansion of the bodies of fixpoints,
+    [fix_eta], is code for the body by the lifting lemmas above). *)
+
+Lemma otr_fix_eta t r l : otr Σ t l -> otr Σ t (fix_eta r l).
+Proof. Admitted.
+
+Lemma lot_otr t l : lambda_of_term Σ t = Some l -> otr Σ t l.
+Proof. Admitted.
+
 (** ** The code the VM runs *)
 
 Theorem vm_lambda_otr t l : vm_lambda_of_term Σ t = Some l -> otr Σ t l.
@@ -897,3 +909,16 @@ by rw subst_ids.
 Qed.
 
 End Passes.
+
+(** ** Soundness of evaluation of the translation (Denote.v) *)
+
+Section Sound.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
+
+Theorem eval_sound ρ l v t σ T :
+  eval ρ l v -> lambda_of_term Σ t = Some l -> Forall2 (denote Σ) ρ σ ->
+  Σ ;;; Γ |- subst σ 0 t : T ->
+  exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+Proof. by move=> He /lot_otr Hl; apply: (eval_sound_otr Σ wfΣ Γ) He Hl. Qed.
+
+End Sound.

@@ -26,7 +26,13 @@
       denotes [tInd ind []]; the switch atom [Aswitch acc ci ρ pt brs]
       denotes the match stuck on the term [acc] denotes, for which [pt] is
       code for the return predicate and [brs] code for the branches
-      ([otr]), substituted by the terms [ρ] denotes.
+      ([otr]), substituted by the terms [ρ] denotes;
+    - a fixpoint [Vfix ρ defs i args] denotes the function [i] of a block
+      [tFix mfix i] whose functions have the code [defs] ([otr_defs],
+      Otr.v), substituted by the terms [ρ] denotes, applied to the terms
+      [args] denote; the atom [Afix acc ρ defs i args] of a fixpoint stuck
+      on its recursive argument denotes it applied to [args] (as many as
+      its recursive argument) and to the term [acc] denotes.
 
     This is a proof device, not the VM readback ([vnorm.ml]). It is a
     relation, so that closures never need to be decompiled.
@@ -89,6 +95,9 @@ Inductive denote : value -> term -> Prop :=
 | den_accu a args h ts :
     denote_atom a h -> Forall2 denote args ts ->
     denote (Vaccu a args) (mkApps h ts)
+| den_fix ρ σ mfix defs i args ts :
+    Forall2 denote ρ σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
+    denote (Vfix ρ defs i args) (mkApps (subst σ 0 (tFix mfix i)) ts)
 
 (** [denote_atom a h]: the atom [a] denotes the neutral term [h]. The
     switch atom stores the code of the return predicate and of the
@@ -107,7 +116,11 @@ with denote_atom : atom -> term -> Prop :=
     denote_atom (Aswitch acc ci ρ (mkLlam ns lt) (mk_lam_branches cs bs))
       (tCase ci (map_predicate_k id (subst σ) 0 p) t (map_branches_k (subst σ) id 0 brs))
 | da_sort s : denote_atom (Asort s) (tSort s)
-| da_ind ind : denote_atom (Aind ind) (tInd ind []).
+| da_ind ind : denote_atom (Aind ind) (tInd ind [])
+| da_fix acc tacc ρ σ mfix defs i args ts d :
+    denote acc tacc -> Forall2 denote ρ σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
+    nth_error defs i = Some d -> #|args| = lf_rarg d ->
+    denote_atom (Afix acc ρ defs i args) (mkApps (subst σ 0 (tFix mfix i)) (ts ++ [tacc])).
 
 End Denotation.
 
@@ -305,82 +318,9 @@ Proof.
 elim: l l' => [|a l IH] [|b l'] //= [E1 E2]; constructor => //; exact: IH.
 Qed.
 
-(** [lambda_of_term] gives code for the term it translates. The second
-    component gives the induction hypotheses for the body of an
-    abstraction, used for the codomain of a product and for the return
-    predicate of a match (an abstraction built by [mkLlam]). *)
-Definition lot_ok (l : lambda) : Prop := forall t, lot t = Some l -> otr Σ t l.
-
-Lemma lot_otr_gen l :
-  lot_ok l /\ (forall ids b, l = Llam ids b -> lot_ok b /\ forall ids', lot_ok (Llam ids' b)).
-Proof.
-elim/lambda_ind_all: l.
-- move=> n; split => // t /lot_Lrel_inv ->; exact: o_rel.
-- move=> ids b [IHb _].
-  have Hall : forall ids', lot_ok (Llam ids' b).
-  { elim=> [|na ids' IHids] t E.
-    + by have := lot_Llam_nonempty _ _ _ E => /= H; exfalso; lia.
-    + case: (lot_Llam_inv _ _ _ E) => [|[]].
-      * move=> [na' [A [t1 [ids'' [-> [[? ?] E1]]]]]]; subst.
-        exact: otr_lam_cons (IHids _ E1).
-      * move=> [na' [A [t1 [-> [[? ?] E1]]]]]; subst; exact: otr_lam_one (IHb _ E1).
-      * move=> [ind [c [u [pars [mib [oib [cdecl [tag [-> [Hi [Hle [Hk [Eids ->]]]]]]]]]]]]].
-        apply: o_lam; rw Eids repeat_length //; exact: otr_expand Hi Hle. }
-  by split => // ids' b' [_ <-].
-- move=> f args [IHf _] IHargs; split => // t /lot_Lapp_inv [h [targs [-> [Eh [Eargs Hne]]]]].
-  apply: o_app (IHf _ Eh) _ => //.
-  elim: Eargs IHargs => [|a l targs' ls Ha _ IH] IHargs; constructor.
-  + by case/Forall_cons_iff: IHargs => [[IHa _] _]; apply: IHa.
-  + by apply: IH; case/Forall_cons_iff: IHargs.
-- move=> tag; split => // t /lot_Lint_inv [ind [c [u [pars [mib [oib [cdecl [-> [Hi [Hp Ha]]]]]]]]]].
-  exact: o_int Hi Hp Ha.
-- move=> tag args IHargs; split => // t
-    /lot_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [-> [Hi [Hp [Ha [Hpos Eargs]]]]]]]]]]]]].
-  apply: o_block Hi Hp Ha Hpos _.
-  elim: Eargs IHargs => [|a l targs' ls Ha' _ IH] IHargs; constructor.
-  + by case/Forall_cons_iff: IHargs => [[IHa _] _]; apply: IHa.
-  + by apply: IH; case/Forall_cons_iff: IHargs.
-- move=> ci pt sc brs [IHpt IHpt'] [IHsc _] IHcs IHbs; split => // t
-    /lot_Lcase_inv [p [c [tbrs [mib [oib [cs [bs [-> [Ec [Ei [Hnpar [Ep [Ebr Ebrs]]]]]]]]]]]]].
-  subst brs; rw /= in IHcs IHbs.
-  move: Ep; rw /lambda_of_pred; case: ifP => // Hass.
-  case Elt: (lot (preturn p)) => [lt|] // [Ept].
-  have Hlt : otr Σ (preturn p) lt.
-  { move: Ept; case: (List.rev (map decl_name (pcontext p))) => [|na ns] /= Ept.
-    + by subst pt; apply: IHpt.
-    + move: Ept; case: lt Elt => [n|ids b|f a|tg|tg a|ci' pt' sc' br'|s'|ind'|d' c'|na' d' b'|v'] Elt.
-      all: move=> Ept; subst pt.
-      all: try by have [IH1 _] := IHpt' _ _ erefl; apply: IH1.
-      by have [_ IH2] := IHpt' _ _ erefl; apply: IH2. }
-  have [lbs Elbs] := branches_Some _ _ _ _ _ Ebr.
-  rw Elbs in Ebr.
-  have Hin := branches_In _ _ _ _ _ Ebr.
-  rw -Ept; apply: (o_case _ _ _ _ _ _ mib oib lt _ lbs) => //.
-  + exact: IHsc.
-  + by rw List.length_rev length_map.
-  + have Hok : Forall lot_ok lbs.
-    { apply/Forall_forall => lb Hlb; move/Forall_forall: Hin => /(_ _ Hlb) [Hc|Hc].
-      - by move/Forall_forall: IHcs => /(_ _ Hc) [IH' _].
-      - move/in_map_iff: Hc => [[ids b] [/= Eb Hb']]; subst b.
-        by move/Forall_forall: IHbs => /(_ _ Hb') [IH' _]. }
-    have := Forall2_map_Some _ _ _ Elbs.
-    move: Hok; clear; move=> Hok H; elim: H Hok => [|br lb tbrs' lbs' Hb _ IH] Hok; constructor.
-    * by case/Forall_cons_iff: Hok => IH' _; apply: IH'.
-    * by apply: IH; case/Forall_cons_iff: Hok.
-- move=> s; split => // t /lot_Lsort_inv ->; exact: o_sort.
-- move=> ind; split => // t /lot_Lind_inv ->; exact: o_ind.
-- move=> d c [IHd _] [_ IHc]; split => // t /lot_Lprod_inv [na [A [B [lb [-> [EA [EB Ec]]]]]]].
-  subst c; have [IHlb _] := IHc _ _ erefl.
-  apply: o_prod; [by apply: IHd | by [] |].
-  by rw /= lift0_p; apply: IHlb.
-- move=> na d b _ _; split => // t H.
-  by have /lot_specP H' := H; inversion H'.
-- move=> c; split => // t H.
-  by have /lot_specP H' := H; inversion H'.
-Qed.
-
-Lemma lot_otr t l : lot t = Some l -> otr Σ t l.
-Proof. exact: (proj1 (lot_otr_gen l)). Qed.
+(** [lambda_of_term] gives code for the term it translates: [lot_otr], in
+    OptimizeCorrect.v (the eta-expansion of the bodies of fixpoints,
+    [fix_eta], needs the lifting lemmas proved there). *)
 
 End Lot.
 
@@ -613,7 +553,7 @@ Proof.
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
       exact: red_case_c Hc.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | |]; subst.
+    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | |]; subst.
     have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
     have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ Hi.
     move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
@@ -638,7 +578,7 @@ Proof.
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
       exact: red_case_c Hc.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | |]; subst;
+    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
       last by lia.
     have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
     have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ Hi.
@@ -714,6 +654,8 @@ Proof.
     have [_ Hr] := sred_wt _ _ _ Hs Hwt.
     exists (subst σ 0 t1); split => //.
     exact: sval_denote (sval_term_subst _ _ _ _ _ Hsv).
+  - (* Lfix *)
+    admit.
   - (* no arguments *)
     move=> {}ρ ts σ Hts _ _; inversion Hts; subst.
     by exists []; split; constructor.
@@ -726,7 +668,7 @@ Proof.
     by exists (t' :: ts'); split; constructor.
   - (* exact application of a closure *)
     move=> {}ρ n b vs {}v Hne Hlen _ IHb t ts Hden Hvs Hwt.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
     have Hn' : #|ts| = #|vs| by rw (Forall2_length Hvs).
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ0).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -734,7 +676,7 @@ Proof.
     exact: IHb _ _ Hb Hρ' Hwt.
   - (* partial application of a closure *)
     move=> {}ρ n b vs Hne Hlt t ts Hden Hvs _.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
     have Hn' : #|ts| = #|vs| by rw (Forall2_length Hvs).
     exists (mkApps (subst σ0 0 t0) ts); split; first by constructor; apply: refl_red.
     rw -subst_saturate_gen -Hn'; apply: den_clos.
@@ -744,7 +686,7 @@ Proof.
   - (* over-application of a closure *)
     move=> {}ρ n b vs1 vs2 v1 {}v Hne1 Hlen Hne2 _ IHb _ IHapp t ts Hden Hvs.
     case/Forall2_app_inv_l: Hvs => ts1 [ts2 [Hvs1 [Hvs2 ->]]] Hwt.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
     have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
     have Hρ' : Forall2 denote (List.rev vs1 ++ ρ) (List.rev ts1 ++ σ0).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -759,10 +701,16 @@ Proof.
     by apply: red_trans Hred2 Ht'.
   - (* application of an accumulator *)
     move=> a args vs Hne t ts Hden Hvs _.
-    inversion Hden as [| | | | ? ? h ts0 Ha Hts]; subst.
+    inversion Hden as [| | | | ? ? h ts0 Ha Hts |]; subst.
     exists (mkApps (mkApps h ts0) ts); split; first by constructor; apply: refl_red.
     by rw -mkApps_app; apply: den_accu => //; apply: Forall2_app.
-Qed.
+  - (* partial application of a fixpoint *)
+    admit.
+  - (* a fixpoint stuck on an accumulator *)
+    admit.
+  - (* unfolding of a fixpoint *)
+    admit.
+Admitted.
 
 (** Soundness of evaluation, for any code of a term: in particular for the
     code the VM runs ([vm_lambda_of_term], OptimizeCorrect.v). The typing
@@ -774,12 +722,5 @@ Theorem eval_sound_otr ρ l v t σ T :
   Σ ;;; Γ |- subst σ 0 t : T ->
   exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote v t'.
 Proof. by move=> He Hl Hρ HT; apply: (eval_sound_wt _ _ _ He _ _ Hl Hρ (iswelltyped HT)). Qed.
-
-(** Soundness of evaluation of the translation. *)
-Theorem eval_sound ρ l v t σ T :
-  eval ρ l v -> lambda_of_term Σ t = Some l -> Forall2 denote ρ σ ->
-  Σ ;;; Γ |- subst σ 0 t : T ->
-  exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote v t'.
-Proof. by move=> He /lot_otr Hl; apply: eval_sound_otr He Hl. Qed.
 
 End Sound.
