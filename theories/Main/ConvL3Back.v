@@ -49,7 +49,7 @@ Qed.
 
 Lemma back_apply3 (R : rside) h f vf k m h1 r :
   side_ok ge D R -> rreads ge R h f vf -> rgd ge R h ->
-  apply_fresh3 D (rs_side ge R) h f k m h1 r -> 0 < m -> ~ wrong_apply vf (fresh k m) ->
+  apply_fresh3 D (rs_side ge R) h f k m h1 r -> 0 < m -> ~ wrong_apply noslot vf (fresh k m) ->
   (forall ρ defs i args, vf <> Vfix ρ defs i args) ->
   exists w, apply_ok vf (fresh k m) w.
 Proof.
@@ -84,7 +84,7 @@ Lemma back_type3 (R : rside) h zw sw3 acc ci ρ pt brs xacc xz h1 r :
   side_ok ge D R ->
   rs_arel ge R (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> rgd ge R h ->
-  type_of_switch3 (rs_side ge R) h sw3 h1 r -> ~ wrong ρ pt ->
+  type_of_switch3 (rs_side ge R) h sw3 h1 r -> ~ wrong noslot ρ pt ->
   exists vt, eval_ok ρ pt vt.
 Proof.
 move=> Hok Har Hz Hrs Hgd [σ1 [Hrun [Hfin Eh]]] Hnw; subst h1.

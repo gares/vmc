@@ -106,7 +106,7 @@ Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 (** Each side of a comparison does not go wrong. *)
 Lemma vm_inv_not_wrong Γ t1 t2 l1 l2 :
   R Γ t1 t2 -> vm_lambda_of_term Σ t1 = Some l1 -> vm_lambda_of_term Σ t2 = Some l2 ->
-  ~ wrong (rel_env #|Γ|) l1 /\ ~ wrong (rel_env #|Γ|) l2.
+  ~ wrong noslot (rel_env #|Γ|) l1 /\ ~ wrong noslot (rel_env #|Γ|) l2.
 Proof.
 move=> HR12 Ht1 Ht2.
 have [[Γ1 [Hlb1 [T1 HT1]]] [Γ2 [Hlb2 [T2 HT2]]]] := inv_wt _ _ HR _ _ _ HR12.

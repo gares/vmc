@@ -57,7 +57,7 @@ Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak :
     related to [f] and [vs] reaches a state where it cannot continue, and
     the application of [f] to [vs] does not go wrong, then it evaluates. *)
 Theorem apply_back f vs wf ws stop rest s' :
-  vrel f wf -> Forall2 vrel vs ws -> vs <> [] -> ~ wrong_apply f vs ->
+  vrel f wf -> Forall2 vrel vs ws -> vs <> [] -> ~ wrong_apply noslot f vs ->
   star c gd (apply_state stop wf ws rest) s' -> SimBack.final c gd s' ->
   exists v, apply_ok f vs v.
 Proof.
@@ -82,7 +82,7 @@ Qed.
     environment of the match, then it evaluates. *)
 Theorem type_back acc ci ρ pt brs wacc z sw rest s' :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
-  vswitch_of z = Some sw -> ~ wrong ρ pt ->
+  vswitch_of z = Some sw -> ~ wrong noslot ρ pt ->
   star c gd (type_state sw rest) s' -> SimBack.final c gd s' ->
   exists vt, eval_ok ρ pt vt.
 Proof.
