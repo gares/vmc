@@ -602,7 +602,10 @@ void step_PUSHENVACCMANY(struct vm_state *s);
    if-else after "We save the stack"), in a function of its own (code
    unchanged), so that the rest of the handler is verified once. The stack
    is [annot; matched accumulator; stk...]; the saved words are
-   take sz (drop (saved_ofs f1) stk). */
+   take sz (drop (saved_ofs f1) stk). The result word, the layout and the
+   heap are first given by a case on sz = 0 (as in step_MAKEBLOCK), so that
+   the automation instantiates them; the field list [saved] is determined
+   by the copy loops (RulesSave.v). */
 [[rc::parameters("L : vmlay", "pc0 : Z", "an : word", "w : word", "rest : {list word}", "c : word",
                  "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "sz : Z")]]
 [[rc::args("p @ &own<{(L, pc0, an :: w :: rest, c, e, x)} @ vm_state>", "sz @ int<u64>")]]
@@ -613,8 +616,13 @@ void step_PUSHENVACCMANY(struct vm_state *s);
                "{(2 ≤ stack_free L (an :: w :: rest))%nat}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
-[[rc::exists("L2 : vmlay", "sv : word", "H1 : {gmap blk block}", "saved : {list word}")]]
-[[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc0, an :: w :: rest, sv, e, x)} @ vm_state",
+[[rc::exists("L2 : vmlay", "sv : word", "H1 : {gmap blk block}", "saved : {list word}",
+              "A : {gmap blk loc}", "bs : blk", "h1 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]",
+              "{sv = if bool_decide (sz = 0) then WAtom 0 else WPtr bs}",
+              "{L2 = if bool_decide (sz = 0) then L else vmlay_set_addr L A}",
+              "{H1 = if bool_decide (sz = 0) then h else <[bs := Block Default_tag saved]> h1}",
+              "own p : {(L2, pc0, an :: w :: rest, sv, e, x)} @ vm_state",
               "[vm_mem L2 (St pc0 (an :: w :: rest) sv e x H1)]",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
@@ -624,7 +632,8 @@ void step_PUSHENVACCMANY(struct vm_state *s);
                   (saved_ofs f1 + Z.to_nat sz ≤ length rest)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) rest) ∧\
                   ∃ bs h1, sv = WPtr bs ∧ collect (c :: e :: an :: w :: rest ++ [vl_gdp L]) h h1 ∧ h1 !! bs = None ∧\
                     H1 = <[bs := Block Default_tag saved]> h1}")]]
-[[rc::trust_me]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_mb_side.",
+              "all: try by vm_sv_side.")]]
 void rocq_makeswitchblock_save(struct vm_state *s, mlsize_t sz);
 
 /* The cofix cases of MAKESWITCHBLOCK (rocq_interp.c:1232-1263), outside
