@@ -15,6 +15,11 @@
 #                  (one translation unit), every step function inlined
 #   hybrid-nosync  hybrid-inline, the interpreter's registers kept in the
 #                  struct vm_state itself (no copy in/out per opcode)
+#   hybrid-regs    hybrid-nosync, but pc, sp, accu local register variables
+#                  pinned to upstream's registers (r15, r14, r13 on x86-64),
+#                  copied to/from the struct around each verified step
+#   hybrid-regs-env   hybrid-regs, rocq_env pinned too (r12)
+#   hybrid-regs-pcsp  hybrid-regs, only pc and sp pinned
 #   (performance experiments, tools/vmbuild/gen_hybrid.py)
 #
 # Environment: VMBUILD (work directory, default <main checkout>/../vmc-build),
@@ -32,8 +37,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 main="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 variant="${1:-hybrid}"
 case "$variant" in
-  hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync) ;;
-  *) echo "usage: $0 [hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync]" >&2; exit 1 ;;
+  hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp) ;;
+  *) echo "usage: $0 [hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp]" >&2; exit 1 ;;
 esac
 VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build}"
 JOBS="${JOBS:-$(( $(nproc) / 2 ))}"
@@ -49,7 +54,7 @@ echo "== copying $main/rocq to $src"
 rsync -a --delete --exclude=.git --exclude=/_build "$main/rocq/" "$src/"
 # A new variant starts from another variant's _build (dune rebuilds what differs).
 if [ ! -d "$src/_build" ]; then
-  for v in hybrid switch; do
+  for v in hybrid-nosync hybrid switch; do
     if [ -d "$VMBUILD/rocq-$v/_build" ]; then
       echo "== seeding $src/_build from rocq-$v"; cp -a "$VMBUILD/rocq-$v/_build" "$src/_build"; break
     fi
