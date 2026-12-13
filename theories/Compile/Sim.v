@@ -181,6 +181,153 @@ Scheme eval_ok_mut := Induction for eval_ok Sort Prop
   with eval_args_ok_mut := Induction for eval_args_ok Sort Prop
   with apply_ok_mut := Induction for apply_ok Sort Prop.
 
+(** ** Evaluation that inspects no function slot
+
+    [Vm.reduce_fix] runs the bodies of a block of fixpoints in a copy of
+    the block whose code pointers are [MAKEACCU (k + j)] fragments
+    ([mk_fix_body], vmvalues.ml:558-569): the function [j] is the fresh
+    variable [k + j] of the comparison, an accumulator when applied. The
+    VM never matches on it nor tests it as a recursive argument (SWITCH
+    would read the jump table with an [Infix_tag], GRABREC's [Is_accu]
+    its tag): the bodies are well typed and the functions have product
+    types. [eval_sl S] is [eval_ok] where these two inspections are
+    excluded on the bare variables [Arel n] of levels [sl n] (the
+    function slots), the VM's reliance on typing made an explicit
+    premise. [eval_ok] is [eval_sl] without slots ([eval_ok_sl]). *)
+Definition slot (sl : nat -> Prop) (v : L.value) : Prop :=
+  exists n, v = L.Vaccu (L.Arel n) [] /\ sl n.
+
+Definition noslot : nat -> Prop := fun _ => False.
+
+Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
+| sl_rel ρ n v :
+    nth_error ρ n = Some v ->
+    eval_sl sl ρ (Lrel n) v
+| sl_lam ρ ids b :
+    eval_sl sl ρ (Llam ids b) (L.Vclos ρ #|ids| b)
+| sl_app ρ f args vf vs v :
+    eval_args_sl sl ρ args vs ->
+    eval_sl sl ρ f vf ->
+    apply_sl sl vf vs v ->
+    eval_sl sl ρ (Lapp f args) v
+| sl_int ρ tag :
+    eval_sl sl ρ (Lint tag) (L.Vint tag)
+| sl_makeblock ρ tag args vs :
+    eval_args_sl sl ρ args vs ->
+    eval_sl sl ρ (Lmakeblock tag args) (L.Vblock tag vs)
+| sl_case_int ρ ci pt sc brs tag b v :
+    eval_sl sl ρ sc (L.Vint tag) ->
+    nth_error (constant_branches brs) tag = Some b ->
+    eval_sl sl ρ b v ->
+    eval_sl sl ρ (Lcase ci pt sc brs) v
+| sl_case_block ρ ci pt sc brs tag vs ids b v :
+    eval_sl sl ρ sc (L.Vblock tag vs) -> 0 < tag ->
+    nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
+    #|ids| = #|vs| ->
+    eval_sl sl (List.rev vs ++ ρ) b v ->
+    eval_sl sl ρ (Lcase ci pt sc brs) v
+| sl_case_accu ρ ci pt sc brs a args :
+    eval_sl sl ρ sc (L.Vaccu a args) -> ~ slot sl (L.Vaccu a args) ->
+    eval_sl sl ρ (Lcase ci pt sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) [])
+| sl_sort ρ s :
+    eval_sl sl ρ (Lsort s) (L.Vaccu (L.Asort s) [])
+| sl_inductive ρ ind :
+    eval_sl sl ρ (Lind ind) (L.Vaccu (L.Aind ind) [])
+| sl_prod ρ dom codom vd vc :
+    eval_sl sl ρ dom vd -> eval_sl sl ρ codom vc ->
+    eval_sl sl ρ (Lprod dom codom) (L.Vblock 0 [vd; vc])
+| sl_let ρ na d b vd v :
+    eval_sl sl ρ d vd -> eval_sl sl (vd :: ρ) b v ->
+    eval_sl sl ρ (Llet na d b) v
+| sl_val ρ c :
+    eval_sl sl ρ (Lval c) (L.value_of_sconst c)
+| sl_fix ρ init defs :
+    eval_sl sl ρ (Lfix init defs) (L.Vfix ρ defs init [])
+
+with eval_args_sl (sl : nat -> Prop) : L.env -> list lambda -> list L.value -> Prop :=
+| sl_args_nil ρ : eval_args_sl sl ρ [] []
+| sl_args_cons ρ l ls v vs :
+    eval_sl sl ρ l v -> eval_args_sl sl ρ ls vs -> eval_args_sl sl ρ (l :: ls) (v :: vs)
+
+with apply_sl (sl : nat -> Prop) : L.value -> list L.value -> L.value -> Prop :=
+| sl_apply_exact ρ n b vs v :
+    vs <> [] -> #|vs| = n ->
+    eval_sl sl (List.rev vs ++ ρ) b v ->
+    apply_sl sl (L.Vclos ρ n b) vs v
+| sl_apply_partial ρ n b vs :
+    vs <> [] -> #|vs| < n ->
+    apply_sl sl (L.Vclos ρ n b) vs (L.Vclos (List.rev vs ++ ρ) (n - #|vs|) b)
+| sl_apply_over ρ n b vs1 vs2 v1 v :
+    vs1 <> [] -> #|vs1| = n -> vs2 <> [] ->
+    eval_sl sl (List.rev vs1 ++ ρ) b v1 ->
+    apply_sl sl v1 vs2 v ->
+    apply_sl sl (L.Vclos ρ n b) (vs1 ++ vs2) v
+| sl_apply_accu a args vs :
+    vs <> [] ->
+    apply_sl sl (L.Vaccu a args) vs (L.Vaccu a (args ++ vs))
+| sl_apply_fix_partial ρ defs i args vs d :
+    vs <> [] -> nth_error defs i = Some d ->
+    #|args ++ vs| <= lf_rarg d ->
+    apply_sl sl (L.Vfix ρ defs i args) vs (L.Vfix ρ defs i (args ++ vs))
+| sl_apply_fix_accu ρ defs i args vs d a aargs :
+    vs <> [] -> nth_error defs i = Some d ->
+    nth_error (args ++ vs) (lf_rarg d) = Some (L.Vaccu a aargs) -> ~ slot sl (L.Vaccu a aargs) ->
+    apply_sl sl (L.Vfix ρ defs i args) vs
+      (L.Vaccu (L.Afix (L.Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
+               (skipn (S (lf_rarg d)) (args ++ vs)))
+| sl_apply_fix_exact ρ defs i args vs d ids b vr v :
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
+    #|args ++ vs| = #|ids| ->
+    eval_sl sl (List.rev (args ++ vs) ++ L.fix_env ρ defs) b v ->
+    apply_sl sl (L.Vfix ρ defs i args) vs v
+| sl_apply_fix_grab ρ defs i args vs d ids b vr :
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
+    #|args ++ vs| < #|ids| ->
+    apply_sl sl (L.Vfix ρ defs i args) vs
+      (L.Vclos (List.rev (args ++ vs) ++ L.fix_env ρ defs) (#|ids| - #|args ++ vs|) b)
+| sl_apply_fix_over ρ defs i args vs vs1 vs2 d ids b vr v1 v :
+    vs <> [] -> nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
+    args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
+    eval_sl sl (List.rev vs1 ++ L.fix_env ρ defs) b v1 ->
+    apply_sl sl v1 vs2 v ->
+    apply_sl sl (L.Vfix ρ defs i args) vs v.
+
+Scheme eval_sl_mut := Induction for eval_sl Sort Prop
+  with eval_args_sl_mut := Induction for eval_args_sl Sort Prop
+  with apply_sl_mut := Induction for apply_sl Sort Prop.
+
+Lemma eval_ok_sl :
+  (forall ρ t v, eval_ok ρ t v -> eval_sl noslot ρ t v) /\
+  (forall ρ ts vs, eval_args_ok ρ ts vs -> eval_args_sl noslot ρ ts vs) /\
+  (forall f vs v, apply_ok f vs v -> apply_sl noslot f vs v).
+Proof.
+have Hn : forall v, ~ slot noslot v by move=> v [n [_ []]].
+split; [|split].
+- apply: (eval_ok_mut (fun ρ t v _ => eval_sl noslot ρ t v) (fun ρ ts vs _ => eval_args_sl noslot ρ ts vs)
+                      (fun f vs v _ => apply_sl noslot f vs v)); by econstructor; eauto.
+- apply: (eval_args_ok_mut (fun ρ t v _ => eval_sl noslot ρ t v) (fun ρ ts vs _ => eval_args_sl noslot ρ ts vs)
+                      (fun f vs v _ => apply_sl noslot f vs v)); by econstructor; eauto.
+- apply: (apply_ok_mut (fun ρ t v _ => eval_sl noslot ρ t v) (fun ρ ts vs _ => eval_args_sl noslot ρ ts vs)
+                      (fun f vs v _ => apply_sl noslot f vs v)); by econstructor; eauto.
+Qed.
+
+Lemma eval_sl_ok sl :
+  (forall ρ t v, eval_sl sl ρ t v -> eval_ok ρ t v) /\
+  (forall ρ ts vs, eval_args_sl sl ρ ts vs -> eval_args_ok ρ ts vs) /\
+  (forall f vs v, apply_sl sl f vs v -> apply_ok f vs v).
+Proof.
+split; [|split].
+- apply: (eval_sl_mut sl (fun ρ t v _ => eval_ok ρ t v) (fun ρ ts vs _ => eval_args_ok ρ ts vs)
+                      (fun f vs v _ => apply_ok f vs v)); by econstructor; eauto.
+- apply: (eval_args_sl_mut sl (fun ρ t v _ => eval_ok ρ t v) (fun ρ ts vs _ => eval_args_ok ρ ts vs)
+                      (fun f vs v _ => apply_ok f vs v)); by econstructor; eauto.
+- apply: (apply_sl_mut sl (fun ρ t v _ => eval_ok ρ t v) (fun ρ ts vs _ => eval_args_ok ρ ts vs)
+                      (fun f vs v _ => apply_ok f vs v)); by econstructor; eauto.
+Qed.
+
 Lemma eval_ok_eval :
   (forall ρ t v, eval_ok ρ t v -> L.eval ρ t v) /\
   (forall ρ ts vs, eval_args_ok ρ ts vs -> L.eval_args ρ ts vs) /\
@@ -312,6 +459,10 @@ Qed.
 
 Section Rel.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
+(** The levels of the function slots of the copies of blocks of fixpoints
+    that the values may hold ([vr_slot], [vr_fix_body]); [noslot] for
+    the runs of compiled programs. *)
+Variable (sl : nat -> Prop).
 
 #[local] Abbreviation placed := (placed ge c gd lpos).
 
@@ -411,6 +562,20 @@ Definition fix_code (defs : list lfixdef) (lbls : list label) (tcs : list codept
 Definition fixv (lbls : list label) (fvs : list value) (tcs : list codeptr) (i : nat) : value :=
   Vinfix (map Cpos (map lpos lbls)) (fvs ++ [Vcodes tcs]) i.
 
+(** The function slots of [Vm.reduce_fix]'s copy of a block of [n]
+    fixpoints: the code pointer [j] of the copy is a [MAKEACCU (k + j)]
+    fragment ([relaccu_code], vmvalues.ml:545-556, [rocq_makeaccu],
+    rocq_fix_code.c:68-77), and [k + j] is a slot level. *)
+Definition slots_code (k n : nat) (cps : list codeptr) : Prop :=
+  #|cps| = n /\ forall j, j < n -> exists p q,
+    nth_error cps j = Some (Cpos p) /\ decode c (Cpos p) = Some (Imakeaccu (k + j), q) /\ sl (k + j).
+
+(** The environment of the bodies in L1 ([Conv.fix_bodies]): the
+    functions are the fresh variables [k + n - 1, ..., k], as
+    [L.fix_env] has the functions of the block. *)
+Definition slot_env (k n : nat) : L.env :=
+  List.rev (map (fun j => L.Vaccu (L.Arel (k + j)) []) (seq 0 n)).
+
 Inductive vrel : L.value -> value -> Prop :=
 | vr_int t : vrel (L.Vint t) (Vint (Z.of_nat t))
 | vr_block t vs ws :
@@ -459,10 +624,31 @@ Inductive vrel : L.value -> value -> Prop :=
     n + #|vs| = #|ids| -> 0 < n -> vs <> [] -> Forall2 vrel vs ws ->
     vrel (L.Vclos (List.rev vs ++ L.fix_env ρ defs) n b)
          (Vclos (Cpos (lpos l + 2)) closure_info (fixv lbls fvs tcs (#|defs| - 1) :: ws))
+(** A function slot of a copy of a block ([mk_fix_body]): the function
+    [j] of the copy, whose code is [MAKEACCU n], is the fresh variable
+    [n]. *)
+| vr_slot n cps env j p q :
+    sl n -> nth_error cps j = Some (Cpos p) -> decode c (Cpos p) = Some (Imakeaccu n, q) ->
+    vrel (L.Vaccu (L.Arel n) []) (Vinfix cps env j)
+(** The body of the function [i] of a block of fixpoints in [mk_fix_body]'s
+    copy (the closure [[code_i + 2 | 2 | last function of the copy]],
+    vmvalues.ml:564-568), possibly applied to [vs] by GRAB: the RESTART
+    after the GRABREC, whose environment is the last function of the
+    copy; its functions are the slots [k .. k + #|defs| - 1]. *)
+| vr_fix_body ρ defs i lbls FVT fvs tcs d ids b l n vs ws k cps :
+    fix_code defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+    nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) -> nth_error lbls i = Some l ->
+    n + #|vs| = #|ids| -> 0 < n -> Forall2 vrel vs ws -> slots_code k #|defs| cps ->
+    vrel (L.Vclos (List.rev vs ++ slot_env k #|defs| ++ ρ) n b)
+         (Vclos (Cpos (lpos l + 2)) closure_info (Vinfix cps (fvs ++ [Vcodes tcs]) (#|defs| - 1) :: ws))
 with arel : L.atom -> value -> Prop :=
 | ar_rel n k : ak k = n -> arel (L.Arel n) (atom_id k)
 | ar_sort s : arel (L.Asort s) (atom_sort (ge_sort_key ge s))
 | ar_ind ind : arel (L.Aind ind) (atom_ind (ge_ind_key ge ind))
+(** The atom [Aid (RelKey n)] of the atom table, read by MAKEACCU. *)
+| ar_relkey n : arel (L.Arel n) (rel_atom n)
 (** A stuck match: its scrutinee [acc], and the environment [ρ] of the
     match in the saved stack [saved] (stack variables) and environment
     [envv] (free variables), as MAKESWITCHBLOCK leaves them
@@ -995,6 +1181,42 @@ have -> : (Z.of_nat i + - Z.of_nat k <? Z.of_nat #|lbls|)%Z = true by apply/Z.lt
 by rw /= (_ : Z.to_nat (Z.of_nat i + - Z.of_nat k) = i - k); first lia.
 Qed.
 
+(** The same for any block of mutually recursive closures (the copy of
+    [mk_fix_body], whose code pointers are MAKEACCU fragments). *)
+Lemma vinfix_field_env cps env q :
+  0 < #|cps| -> field (Vinfix cps env (#|cps| - 1)) (2 + q) = nth_error env q.
+Proof.
+move=> Hn; rw /field /rec_field.
+have -> : (3 * (#|cps| - 1) + (2 + q) <? 3 * #|cps| - 1) = false by apply/Nat.ltb_ge; lia.
+by rw (_ : 3 * (#|cps| - 1) + (2 + q) - (3 * #|cps| - 1) = q); first lia.
+Qed.
+
+Lemma vinfix_offset cps env i k :
+  i < #|cps| -> k <= i ->
+  offset_closure (Vinfix cps env i) (closure_ofs k) = Some (Vinfix cps env (i - k)).
+Proof.
+move=> Hi Hk; rw /offset_closure /closure_ofs.
+case: (Z.eqb_spec (-3 * Z.of_nat k) 0) => Hk0.
+  by rw (_ : k = 0); [lia|rw Nat.sub_0_r].
+have E3 : (-3 * Z.of_nat k = - Z.of_nat k * 3)%Z by lia.
+rw E3 Z_div_mult_full // Z_mod_mult /=.
+have -> : (0 <=? Z.of_nat i + - Z.of_nat k)%Z = true by apply/Z.leb_le; lia.
+have -> : (Z.of_nat i + - Z.of_nat k <? Z.of_nat #|cps|)%Z = true by apply/Z.ltb_lt; lia.
+by rw /= (_ : Z.to_nat (Z.of_nat i + - Z.of_nat k) = i - k); first lia.
+Qed.
+
+Lemma slot_env_length k n : #|slot_env k n| = n.
+Proof. by rw /slot_env List.length_rev length_map length_seq. Qed.
+
+Lemma slot_env_nth k n j :
+  j < n -> nth_error (slot_env k n) j = Some (L.Vaccu (L.Arel (k + (n - 1 - j))) []).
+Proof.
+move=> Hj; rw /slot_env List.nth_error_rev length_map length_seq.
+have -> : (j <? n) = true by apply/Nat.ltb_lt.
+rw nth_error_map nth_error_seq; case: Nat.ltb_spec => H /=; last lia.
+by do 4 f_equal; lia.
+Qed.
+
 (** GRABREC moves the environment to the last function of the block. *)
 Lemma fixv_grabrec lbls fvs tcs i :
   i < #|lbls| ->
@@ -1041,9 +1263,10 @@ Qed.
 Lemma vrel_code_val v w : vrel v w -> is_fun v -> exists cp, code_val w = Some cp.
 Proof.
 case=> //=; try by eexists.
-move=> ρ defs i lbls FVT fvs tcs Hfc Hwf _ _.
-have [d [l [_ Hl]]] := fix_code_lbl _ _ _ _ _ Hfc (wf_fix_init _ _ _ Hwf).
-by exists (Cpos (lpos l)); apply: fixv_code_val.
+- move=> ρ defs i lbls FVT fvs tcs Hfc Hwf _ _.
+  have [d [l [_ Hl]]] := fix_code_lbl _ _ _ _ _ Hfc (wf_fix_init _ _ _ Hwf).
+  by exists (Cpos (lpos l)); apply: fixv_code_val.
+- by move=> n cps env j p q _ Hj _ _; exists (Cpos p).
 Qed.
 
 Lemma norm_entry v w a args ra e x rest :
@@ -1082,6 +1305,14 @@ move=> Hv Hf Ha; case: Hv Hf => //.
   rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos l - 1)) // Hd1; cbv beta iota.
   eexists; apply: SR_restart Hd1.
 - move=> ρ defs i lbls FVT fvs tcs d ids b l n vs ws Hfc Hwf _ Hd Hb Hl Hn Hn0 Hvs _ _.
+  have [ids' [b' [l' [Hb' [Hl' [_ [Hd2 _]]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd _ Hwf.
+  rw Hl in Hl'; case: Hl' => El; subst l'.
+  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos l + 2)) // Hd2; cbv beta iota.
+  eexists; apply: SR_restart Hd2.
+- move=> n cps env j p q _ Hj Hd _.
+  exists (entry a (Vinfix cps env j) args (frame ra e x ++ rest)).
+  by rw /norm /entry /= Hj Hd.
+- move=> ρ defs i lbls FVT fvs tcs d ids b l n vs ws k cps Hfc Hwf _ Hd Hb Hl Hn Hn0 _ _ _.
   have [ids' [b' [l' [Hb' [Hl' [_ [Hd2 _]]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd _ Hwf.
   rw Hl in Hl'; case: Hl' => El; subst l'.
   rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos l + 2)) // Hd2; cbv beta iota.
@@ -1613,6 +1844,42 @@ split; last split.
     by rw nth_error_app1; [exact: nth_error_Some_length Hw0|exact: Hw0].
 Qed.
 
+(** [fix_body] for the copy of [mk_fix_body]: the same code, the slots
+    [k ..] as the functions of the block. *)
+Lemma fix_body_slots ρ defs i lbls FVT fvs tcs d ids b l k cps :
+  fix_code defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) -> fv_rel ρ fvs FVT ->
+  nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) -> nth_error lbls i = Some l ->
+  slots_code k #|defs| cps ->
+  body_at #|ids| (map Koffsetclosure (seq 0 #|defs|)) b (lpos l + 3) FVT /\
+  wf_lam (#|ids| + #|slot_env k #|defs| ++ ρ|) b /\
+  env_at (slot_env k #|defs| ++ ρ) (map Koffsetclosure (seq 0 #|defs|))
+    (Vinfix cps (fvs ++ [Vcodes tcs]) (#|defs| - 1)) FVT.
+Proof.
+move=> Hfc Hwf HFV Hd Hb Hl [Hcl Hsl].
+have [Hba [Hwb _]] := fix_body ρ defs i lbls FVT fvs tcs d ids b l Hfc Hwf HFV Hd Hb Hl.
+have Hfc' := Hfc; move: Hfc' => [Hlen [Hj1 _]].
+have Hi := wf_fix_init _ _ _ Hwf.
+have Hn : 0 < #|defs| by lia.
+split; last split.
+- exact: Hba.
+- by rw length_app slot_env_length -fix_env_length.
+- split.
+  + move=> j; rw length_map length_seq => Hj.
+    split; first by rw nth_error_map nth_error_seq; case: Nat.ltb_spec => //; lia.
+    have [p [q [Hp [Hdp Hs]]]] := Hsl (#|defs| - 1 - j) ltac:(lia).
+    exists (L.Vaccu (L.Arel (k + (#|defs| - 1 - j))) []), (Vinfix cps (fvs ++ [Vcodes tcs]) (#|defs| - 1 - j)).
+    split; first by rw nth_error_app1 ?slot_env_length // slot_env_nth.
+    split; first by apply: vinfix_offset; [rw Hcl|]; lia.
+    exact: vr_slot Hs Hp Hdp.
+  + move=> q0 j Hq; have Hj := Hj1 _ _ Hq; split => //.
+    have [v0 [w0 [Hv0 [Hw0 Hvw]]]] := HFV q0 j Hq.
+    exists v0, w0; split.
+      rw length_map length_seq nth_error_app2 slot_env_length; first lia.
+      by rw (_ : #|defs| + j - 1 - #|defs| = j - 1); first lia.
+    split => //; rw (_ : #|defs| = #|cps|) // vinfix_field_env; first lia.
+    by rw nth_error_app1; [exact: nth_error_Some_length Hw0|exact: Hw0].
+Qed.
+
 (** Entering a closure: its code pointer is the start of the body (a
     closure of [Llam]), or the RESTART of a partial application of a
     closure, or the RESTART after GRABREC (a fixpoint unfolded on too few
@@ -1636,7 +1903,9 @@ case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs Hfc Hwf HFV|
                ρ0 n' b' vs0 lbl FVT fvs ws0 Hfc Hwf Hn0 Hvs0 HFV Hf0|a' args wa ws' _ _|
                ρ' defs i lbls FVT fvs tcs _ _ _|ρ' defs i args lbls FVT fvs tcs ws' d l _ _ _ _ _ _ _ _|
                ρf defs i lbls FVT fvs tcs d ids b' l n' vs0 ws0 Hfc Hwf HFV Hd Hb Hl Hlen Hn0 Hvs0
-                 Hf0] //.
+                 Hf0|n0 cps0 env0 j0 p0 q0 _ _ _|
+               ρf defs i lbls FVT fvs tcs d ids b' l n' vs0 ws0 k cps Hfc Hwf HFV Hd Hb Hl Hlen Hn0
+                 Hf0 Hsl] //.
 - move=> [-> -> ->] Hnorm.
   have [Hba Hj] := fun_code_body_at _ _ _ _ _ Hfc Hwf.
   have Hn : 0 < n'.
@@ -1685,6 +1954,24 @@ case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs Hfc Hwf HFV|
     move=> vs' ws' Hf' Hne' Hlt'.
     rw (_ : (lpos l + 3 - 1 = lpos l + 2)%Z); first lia.
     apply: (vr_fix_grab _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc Hwf HFV Hd Hb Hl) => //; lia.
+  rw /at_fun /entry /= !map_app -!app_assoc !length_app.
+  by congr mkState; lia.
+- move=> [Eρ En Eb] Hnorm; subst b'.
+  have [Hba [Hwb Henv]] := fix_body_slots ρf defs i lbls FVT fvs tcs d ids b l k cps Hfc Hwf HFV Hd Hb Hl Hsl.
+  have [ids' [b'' [l' [Hb' [Hl' [_ [Hd2 _]]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd _ Hwf.
+  rw Hl in Hl'; case: Hl' => E3; subst l'.
+  move: Hnorm; rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos l + 2)) // Hd2 => Hnorm.
+  have Hs := step_rel_det _ _ _ _ _ Hnorm (SR_restart _ _ _ _ _ _ _ _ _ _ _ Hd2).
+  case: Hs => -> {Hnorm}.
+  exists #|ids|, (map Koffsetclosure (seq 0 #|defs|)), (lpos l + 3)%Z, FVT,
+    (Vinfix cps (fvs ++ [Vcodes tcs]) (#|defs| - 1)), (slot_env k #|defs| ++ ρf), vs0, ws0.
+  do 4 (split => //); split; first by rw -Eρ.
+  split; first lia.
+  split; first lia.
+  split.
+    move=> vs' ws' Hf' Hne' Hlt'.
+    rw (_ : (lpos l + 3 - 1 = lpos l + 2)%Z); first lia.
+    apply: (vr_fix_body _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc Hwf HFV Hd Hb Hl) => //; lia.
   rw /at_fun /entry /= !map_app -!app_assoc !length_app.
   by congr mkState; lia.
 Qed.
@@ -1741,7 +2028,9 @@ case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs _ _ _|
                ρ0 n' b' vs0 lbl FVT fvs ws0 _ _ _ _ _ _|a' args' wa ws' _ _|
                ρ' defs' i' lbls FVT fvs tcs Hfc Hwf HFV|
                ρ' defs' i' args' lbls FVT fvs tcs ws0 d l Hfc Hwf HFV Hd Hl Hne Hr Hf0|
-               ρf defs' i' lbls FVT fvs tcs d ids b' l n' vs0 ws0 _ _ _ _ _ _ _ _ _ _] //.
+               ρf defs' i' lbls FVT fvs tcs d ids b' l n' vs0 ws0 _ _ _ _ _ _ _ _ _ _
+               |n0 cps0 env0 j0 p0 q0 _ _ _
+               |ρs defss iis lblss FVTs fvss tcss ds idss bs ls ns vss wss ks cpss _ _ _ _ _ _ _ _ _ _] //.
 - move=> [-> -> -> ->] Hnorm.
   have [d [l [Hd Hl]]] := fix_code_lbl _ _ _ _ _ Hfc (wf_fix_init _ _ _ Hwf).
   have [ids [b [l' [_ [Hl' [Hd0 _]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd _ Hwf.
@@ -1842,8 +2131,12 @@ case=> //= t vs ws Ht _ _; rw /is_accu /= /closure_tag.
 by case: Z.eqb_spec => //; rw /last_non_constant_constructor_tag in Ht; lia.
 Qed.
 
-Lemma vrel_accu_is_accu a args w : vrel (L.Vaccu a args) w -> is_accu w = true.
-Proof. by move=> H; inversion H. Qed.
+Lemma vrel_accu_is_accu a args w :
+  vrel (L.Vaccu a args) w -> ~ slot sl (L.Vaccu a args) -> is_accu w = true.
+Proof.
+move=> H Hns; inversion H as [| | | |? ? ? ? _ _| | | |n0 ? ? ? ? ? Hs _ _|]; subst => //.
+by case: Hns; exists n0.
+Qed.
 
 (** Unfolding the function [i] of a block on a constructor: GRABREC
     enters the body with the last function of the block as
@@ -2711,10 +3004,10 @@ by apply: star_trans Hs2 (star_trans _ _ _ _ _ Hjump Hs3).
 Qed.
 
 Lemma sim_case_accu ρ ci pt sc brs a args :
-  P_eval ρ sc (L.Vaccu a args) ->
+  P_eval ρ sc (L.Vaccu a args) -> ~ slot sl (L.Vaccu a args) ->
   P_eval ρ (Lcase ci pt sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) []).
 Proof.
-move=> IHsc r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr.
+move=> IHsc Hns r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
   [Hlc [Hlb [H0 [Hcb [Hbb [Htyp [Htail Hrtbl]]]]]]]]]]]]]]]]]]]]]] :=
   case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
@@ -2730,7 +3023,9 @@ have := IHsc r sz code_sw code st_a st' FV tt s R Hwsc Ec Oka Hpre Hfuns Hcenv H
   (npops0 _ _ Hpsw) (tail_ret_none _ _ Hrd).
 move/(Post_none _ _ _ _ Hrd Hpsw) => -[w [s1 [Hs1 [Hvw Hm1]]]].
 have [wa [ws [Har [Hf Ew]]]] : exists wa ws, arel a wa /\ Forall2 vrel args ws /\
-    w = accu_of wa ws by inversion Hvw; do 2 eexists; eauto.
+    w = accu_of wa ws.
+  inversion Hvw as [| | | |? ? ? ? Har0 Hf0| | | |n0 ? ? ? ? ? Hs _ _|]; subst; first by do 2 eexists; eauto.
+  by case: Hns; exists n0.
 subst w.
 have [Rb [Hs2 [Hplsw Hmd]]] := reach_switch _ tt _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hshape Hm1.
 have Hacc : r_accu Rb = accu_of wa ws by case: Hmd.
@@ -2921,11 +3216,35 @@ Lemma sim_apply_accu a args vs :
   vs <> [] -> P_apply (L.Vaccu a args) vs (L.Vaccu a (args ++ vs)).
 Proof.
 move=> Hne wf ws extras ra e x rest a1 s Hvf Hf Hfx Hnorm.
-have [wa [ws0 [Har [Hf0 Ewf]]]] : exists wa ws0, arel a wa /\ Forall2 vrel args ws0 /\
-    wf = accu_of wa ws0 by inversion Hvf; do 2 eexists; eauto.
-subst wf.
 have Hwne : ws <> [] by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil;
   exact: Forall2_length Hf.
+have Hcase :
+    (exists wa ws0, arel a wa /\ Forall2 vrel args ws0 /\ wf = accu_of wa ws0) \/
+    (exists n cps env j p q, a = L.Arel n /\ args = [] /\ wf = Vinfix cps env j /\
+       nth_error cps j = Some (Cpos p) /\ decode c (Cpos p) = Some (Imakeaccu n, q)).
+{ inversion Hvf as [| | | |? ? ? ? Har Hf0| | | |n0 cps0 env0 j0 p0 q0 _ Hj Hdp|]; subst.
+  - by left; do 2 eexists; eauto.
+  - by right; do 6 eexists; eauto. }
+case: Hcase => [[wa [ws0 [Har [Hf0 Ewf]]]]|[n [cps [env [j [p [q [En [Ea [Ewf [Hj Hdp]]]]]]]]]]];
+  last first.
+{ (* a function slot of [mk_fix_body]'s copy: MAKEACCU *)
+  subst a args wf.
+  have Es : s = entry a1 (Vinfix cps env j) (ws ++ extras) (frame ra e x ++ rest).
+    by move: Hnorm; rw /norm /entry /= Hj Hdp.
+  subst s.
+  have Hl : S (#|ws ++ extras| - 1) = #|ws ++ extras|.
+    by rw length_app; case: (ws) Hwne => //= *; lia.
+  exists (accu_of (rel_atom n) ws), (mkState ra rest (accu_of (rel_atom n) (ws ++ extras)) e x).
+  split.
+  { apply: star_one; rw /entry /= Hj.
+    apply: SR_makeaccu; first exact: Hdp.
+    - by rw Hl pop_vals_map.
+    - exact: pop_frame_frame. }
+  split; first by apply: vr_accu; [exact: ar_relkey|].
+  case: extras {Hfx Hnorm Hl} => [|y ys]; first by rw /done_ret app_nil_r.
+  exists a1; rw /accu_of (_ : rel_atom n :: ws ++ y :: ys = (rel_atom n :: ws) ++ y :: ys) //.
+  exact: accu_entry. }
+subst wf.
 have Es := norm_det _ _ _ Hnorm (accu_entry a1 (wa :: ws0) (ws ++ extras) ra e x rest
   ltac:(by case: (ws) Hwne)).
 subst s.
@@ -2994,12 +3313,12 @@ Qed.
 
 Lemma sim_apply_fix_accu ρ defs i args vs d a aargs :
   vs <> [] -> nth_error defs i = Some d ->
-  nth_error (args ++ vs) (lf_rarg d) = Some (L.Vaccu a aargs) ->
+  nth_error (args ++ vs) (lf_rarg d) = Some (L.Vaccu a aargs) -> ~ slot sl (L.Vaccu a aargs) ->
   P_apply (L.Vfix ρ defs i args) vs
     (L.Vaccu (L.Afix (L.Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
              (skipn (S (lf_rarg d)) (args ++ vs))).
 Proof.
-move=> Hne Hd Hnth wf ws extras ra e x rest a1 s Hvf Hf Hfx Hnorm.
+move=> Hne Hd Hnth Hns wf ws extras ra e x rest a1 s Hvf Hf Hfx Hnorm.
 have Hwne : ws <> [] by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil; exact: Forall2_length Hf.
 have [lbls [FVT [fvs [tcs [ws0 [d' [l [Hfc [Hwf [HFV [Hf0 [Hd' [Hl Es]]]]]]]]]]]]] :=
   fix_entry _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm.
@@ -3008,7 +3327,7 @@ have [ids [b [l' [_ [Hl' [Hd0 _]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd _ Hwf.
 rw Hl in Hl'; case: Hl' => E3; subst l'.
 have Hall := Forall2_app Hf0 Hf.
 have [wacc [Hw Hvacc]] := Forall2_nth_error_Some _ _ Hall Hnth.
-have Hacc := vrel_accu_is_accu _ _ _ Hvacc.
+have Hacc := vrel_accu_is_accu _ _ _ Hvacc Hns.
 have Hrl : lf_rarg d < #|ws0 ++ ws| := nth_error_Some_length Hw.
 have Hrl' : lf_rarg d < #|args ++ vs| := nth_error_Some_length Hnth.
 have Hw' : nth_error ((ws0 ++ ws) ++ extras) (lf_rarg d) = Some wacc.
@@ -3350,16 +3669,18 @@ Qed.
 
 (** ** The simulation *)
 
-Theorem sim :
-  (forall ρ t v, eval_ok ρ t v -> P_eval ρ t v) /\
-  (forall ρ ts vs, eval_args_ok ρ ts vs -> P_args ρ ts vs) /\
-  (forall f vs v, apply_ok f vs v -> P_apply f vs v).
+(** The simulation, for evaluations that inspect no slot ([eval_sl sl];
+    [sim] below for [eval_ok] without slots). *)
+Theorem sim_sl :
+  (forall ρ t v, eval_sl sl ρ t v -> P_eval ρ t v) /\
+  (forall ρ ts vs, eval_args_sl sl ρ ts vs -> P_args ρ ts vs) /\
+  (forall f vs v, apply_sl sl f vs v -> P_apply f vs v).
 Proof.
-have H := eval_ok_mut (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+have H := eval_sl_mut sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
   (fun f vs v _ => P_apply f vs v).
-have H1 := eval_args_ok_mut (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+have H1 := eval_args_sl_mut sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
   (fun f vs v _ => P_apply f vs v).
-have H2 := apply_ok_mut (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+have H2 := apply_sl_mut sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
   (fun f vs v _ => P_apply f vs v).
 split; [|split]; [apply: H|apply: H1|apply: H2].
 all: intros; first
@@ -3378,3 +3699,13 @@ all: intros; first
 Qed.
 
 End Rel.
+
+(** The simulation for [eval_ok], with no slot. *)
+Theorem sim ge c gd lpos ak :
+  (forall ρ t v, eval_ok ρ t v -> P_eval ge c gd lpos ak noslot ρ t v) /\
+  (forall ρ ts vs, eval_args_ok ρ ts vs -> P_args ge c gd lpos ak noslot ρ ts vs) /\
+  (forall f vs v, apply_ok f vs v -> P_apply ge c gd lpos ak noslot f vs v).
+Proof.
+have [H1 [H2 H3]] := sim_sl ge c gd lpos ak noslot.
+split; [|split] => *; [apply: H1|apply: H2|apply: H3]; by apply eval_ok_sl.
+Qed.
