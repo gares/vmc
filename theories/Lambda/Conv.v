@@ -74,9 +74,9 @@
     - {b [branch_arg] after the upstream fix.} [branch_arg] mirrors
       [Vmvalues.branch_arg] after rocq-prover/rocq PR #22811 (issue #22760;
       in Rocq 9.4): Rocq 9.3.0 gives the arguments of constructors with
-      extended tags (≥ 246 non-constant constructors) levels off by one; the
+      extended tags (≥ 245 non-constant constructors) levels off by one; the
       trusted-base assumption that the OCaml conversion agrees with this
-      model therefore needs that fix (or inductive types with fewer than 246
+      model therefore needs that fix (or inductive types with fewer than 245
       non-constant constructors).
     - {b Out of the fragment} (M2): fixpoints, cofixpoints and projections
       ([Vfix], [Vcofix], [Zfix], [Zproj], [conv_fix], [conv_cofix]),
@@ -194,10 +194,10 @@ Fixpoint fresh (k n : nat) : list value :=
 (** [Vmvalues.branch_arg]: constructor [tag] of arity [a] applied to fresh
     variables. This mirrors [Vmvalues.branch_arg] after the upstream fix
     rocq-prover/rocq PR #22811 (issue #22760; in Rocq 9.4): Rocq 9.3.0 gives
-    the arguments of constructors with extended tags (≥ 246 non-constant
+    the arguments of constructors with extended tags (≥ 245 non-constant
     constructors) levels off by one; the trusted-base assumption that the
     OCaml conversion agrees with this model therefore needs that fix (or
-    inductive types with fewer than 246 non-constant constructors). *)
+    inductive types with fewer than 245 non-constant constructors). *)
 Definition branch_arg (k tag a : nat) : value :=
   if a =? 0 then Vint tag else Vblock tag (fresh k a).
 
