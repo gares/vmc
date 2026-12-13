@@ -1,23 +1,18 @@
 (** * The precondition of the C dispatch loop, from L2 safety
 
-    [Repr/Loop.v] states the hypothesis [vm_safe] of the verified loop
-    [rocq_interprete_slice] on runs of [vm_step]: every reachable L3 state
-    leaves three free stack words and is [final] or makes a handler step of
-    an opcode of [loop_ops], within [c_ok]. Compiled programs contain
-    MAKESWITCHBLOCK, BRANCH, PUSHENVACCMANY, ENSURESTACKCAPACITY, GETGLOBAL
-    and PUSHGETGLOBAL, which
-    only the full machine [vm_step_full] executes, so for them the loop
-    hypothesis must be stated on [vm_step_full]: [vm_safe_full] below is
-    [vm_safe_def] with [vm_step_full], [handler_full] and [loop_ops_full]
-    ([loop_ops] plus the opcodes of [handler_x] and [handler_y] the loop
-    does not dispatch yet). Loop.v and the C loop are not changed here.
+    [Repr/Loop.v] states the hypothesis [vm_safe_full] of the verified loop
+    [rocq_interprete_slice] on runs of the full machine [vm_step_full]:
+    every reachable L3 state leaves six free stack words and is [final] or
+    makes a handler step ([handler_full]) of an opcode of [loop_ops] (every
+    opcode of [handler], [handler_x] and [handler_y]), within [c_ok].
 
     [vm_safe_full_of_l2]: if an L3 state [σ0] represents a safe L2 state
     [s0] (and [rocq_global_data] is loaded, [repr_gd]), then
     [vm_safe_full] holds, provided every L2 state reachable from [s0]
     satisfies [l2_ok]: the conditions that L2 safety does not give
     (Refine/Progress.v):
-    - stack capacity: [length sp + 3 ≤ cap]. L2 has an unbounded stack;
+    - stack capacity: [length sp + 6 ≤ cap] (six: MAKESWITCHBLOCK pushes
+      four words and allocates, using two more for [Setup_for_gc]). L2 has an unbounded stack;
       the C code keeps the capacity with ENSURESTACKCAPACITY and the
       [check_stack] of APPLY/APPTERM/... ([realloc_rocq_stack]), which
       the fixed [cap] of the L3 layout does not model (M2, "Stack
@@ -25,7 +20,7 @@
     - [l2_extra]: [rocq_extra_args] is at most [tagged_max];
     - [l2_instr] at the instruction executed (static properties of the
       compiled code, e.g. PUSHACCMANY [first + size ≤ 2^31], and the GRAB,
-      SWITCH and RESTART conditions on the state, e.g. the RESTART
+      SWITCH, RESTART and MAKESWITCHBLOCK conditions on the state, e.g. the RESTART
       environment has at most [2^31] fields; see Progress.v). *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
@@ -36,31 +31,20 @@ From VMC.Repr Require Loop.
 From VMC.Refine Require Import Repr Sim SimExt SimSwitch Progress.
 Local Open Scope Z_scope.
 
-(** The opcodes with an L3 handler: those of the loop, then the other
-    opcodes of [handler_x] and [handler_y]. *)
-Definition loop_ops_full : list opcode :=
-  Loop.loop_ops ++ [PUSHACCMANY; APPTERM; RESTART; PUSHFIELDS;
-                    MAKESWITCHBLOCK; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY;
-                    GETGLOBAL; PUSHGETGLOBAL].
+(** The loop's hypothesis on the full machine ([Loop.vm_safe_full]): the
+    opcodes of the loop ([Loop.loop_ops]) are those with an L3 handler. *)
+Abbreviation vm_safe_full := Loop.vm_safe_full.
 
-(** [Loop.vm_safe_def] for the full machine. *)
-Definition vm_safe_full (prog : list Z) (acc : Z) (gdp : word) (cap : nat) (σ0 : state) : Prop :=
-  ∀ σ, rtc (vm_step_full prog acc gdp) σ0 σ →
-    (length σ.(st_stack) + 3 ≤ cap)%nat ∧
-    (final prog σ σ.(st_accu) ∨
-     ∃ op σ', op ∈ loop_ops_full ∧ operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) ∧
-              handler_full prog acc gdp op (Loop.fetched σ) σ' ∧ c_ok prog op (Loop.fetched σ)).
-
-Lemma handler_full_op prog acc gdp op σ σ' : handler_full prog acc gdp op σ σ' → op ∈ loop_ops_full.
+Lemma handler_full_op prog acc gdp op σ σ' : handler_full prog acc gdp op σ σ' → op ∈ Loop.loop_ops.
 Proof.
-  rw /loop_ops_full /Loop.loop_ops. case=> [[H|H]|H]; inversion H; subst;
+  rw /Loop.loop_ops. case=> [[H|H]|H]; inversion H; subst;
     repeat match goal with Hm : (_, _) ∈ _ |- _ => mem_inv Hm end;
     repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
 Qed.
 
 (** The conditions on reachable L2 states that L2 safety does not give. *)
 Definition l2_ok (prog : list Z) (cap : nat) (s : M.state) : Prop :=
-  (length (M.st_sp s) + 3 ≤ cap)%nat ∧ l2_extra s ∧
+  (length (M.st_sp s) + 6 ≤ cap)%nat ∧ l2_extra s ∧
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_instr prog op p s.
 
@@ -76,7 +60,7 @@ Section safe.
     (∀ s, M.star prog gd s0 s → l2_ok prog cap s) →
     vm_safe_full prog acc_pc gdp cap σ0.
   Proof.
-    move=> Hr Hgd Hsafe Hok σ Hrun.
+    rw Loop.vm_safe_full_unseal. move=> Hr Hgd Hsafe Hok σ Hrun.
     case: (vm_star_full_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _
              Hr Hgd Hrun Hsafe) => s [Hs [Hrs Hgds]].
     case: (Hok _ Hs) => Hcap [Hx Hl].
