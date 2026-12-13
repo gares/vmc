@@ -98,3 +98,27 @@ PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
 - `scripts/rocq-timing.sh` on every changed file (helpers): no WARNING (> 2 s).
 - Memory: Sim.v peaks at ~1.1 GB; a `rw ?(_ : eq)` after a multi-goal `apply:` once ran away
   to 42 GB (fixed): build under a memory cap.
+
+## Conversion of fixpoints: soundness (branch `fix-conv-sound`)
+- Conv.v, term level: frame `F_fix f args` (the recursive argument of the fixpoint `f` after
+  `args`; `fill_frame` is `mkApps f (args ++ [t])`, `zip_fix` rewrites it as `F_app` frames),
+  `hole_rec` (the hole of an `F_fix` frame is the recursive argument: a sort there is ill
+  typed, `wf_fixpoint_spine`, so `wt_zip_sort` still holds), `stack_den`'s `sd_fix` (from
+  `da_fix`, with `#|args| = lf_rarg d`), `stack_ok` on `Zfix` (`ok k (Vfix ...)`).
+- `vm_inv`: `spine_conv` has `sc_fix m1 m2 i` (types pairwise `=η`, `tFix m1 i =η tFix m2 i`:
+  what the VM has checked once `conv_fix` succeeds); `frame_rel` is `True` on frames of
+  different kinds (never compared: `compare_stack`) and on `F_fix`; new field
+  `inv_fix Γ m1 m2 i1 i2 ts1 ts2 o1 o2 : R Γ (zip (tFix m1 i1) (map F_app ts1 ++ o1)) (zip
+  (tFix m2 i2) (map F_app ts2 ++ o2)) -> fix_rel R Γ m1 m2`, with `fix_rel`: (same length ->)
+  types related, and once they are `=η`, equal binder relevances and bodies related in
+  `Γ ,,, fix_context m1`. The arguments of an applied or stuck fixpoint come from `inv_frame`
+  below the `sc_fix` head (`args_sound`).
+- Proof: `sound_fix` (statement for `conv_fix`), `fix_sound` (types by `eval_den` + `P_val`;
+  bodies by `fix_body_den`, arity > 0 from `can_peel`; `convSpecη_Fix` after
+  `conv_rename_defs`), `fix_app_sound` (`cw_fix`), `stack_fix_sound` (`cs_fix`),
+  `whd_accu_den` for `Afix`. `conv_val_sound`, `conv_term_sound` unchanged.
+- VmInv.v: `R_vm_fix` (`inversion_Fix`, `ctx_eta_fix`, `convSpecη_lift0`, `em_relevance`):
+  no new hypothesis; `R_vm_vm_inv` unchanged. `eta_meta`'s `em_frame_app`/`em_frame_case`
+  now take both frames of the same kind (weaker: no `exists f2 = ...`); `em_frame_app_of_inv`,
+  `em_frame_case_head`, `em_frame_case_of_inv` adapted; `spine_types` has the `sc_fix` case.
+  Main/ConvM theorems unchanged; `Print Assumptions` unchanged (MetaRocq's base).

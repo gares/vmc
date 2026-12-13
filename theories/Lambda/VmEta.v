@@ -118,10 +118,9 @@ Qed.
 
 (** ** [em_frame_case] *)
 
-Lemma em_frame_case_of_inv (Hcase : case_bodies_meta) Γ c1 c2 ci1 p1 brs1 f2 o1 o2 :
-  R_vm Σ Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
+Lemma em_frame_case_of_inv (Hcase : case_bodies_meta) Γ c1 c2 ci1 p1 brs1 ci2 p2 brs2 o1 o2 :
+  R_vm Σ Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (F_case ci2 p2 brs2 :: o2)) -> #|o1| = #|o2| ->
   spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 ->
-  exists ci2 p2 brs2, f2 = F_case ci2 p2 brs2 /\
   Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
   ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
   (is_assumption_context (pcontext p1) ->
@@ -133,9 +132,9 @@ Lemma em_frame_case_of_inv (Hcase : case_bodies_meta) Γ c1 c2 ci1 p1 brs1 f2 o1
               R_vm Σ (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)).
 Proof.
   move=> HR Ho Hs Hc.
-  have [ci2 [p2 [brs2 [Ef [_ [_ [Hpars Hpctx]]]]]]] :=
-    em_frame_case_head Σ wfΣ Hinv _ _ _ _ _ _ _ _ _ HR Hs.
-  subst f2; exists ci2, p2, brs2; split => //; split => //; split => //.
+  have [_ [_ [Hpars Hpctx]]] :=
+    em_frame_case_head Σ wfΣ Hinv _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+  split => //; split => //.
   by move=> Ha Hb; exact: Hcase _ _ _ _ _ _ _ _ _ _ _ HR Ho Hs Hc Ha Hb.
 Qed.
 
