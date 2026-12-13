@@ -11,17 +11,21 @@
      translated to the model's IR (theories/Lambda/Syntax.v: 0-based
      indices), compiled by [Bytegen.compile] and [Emit.to_memory].
    Both word streams are disassembled (opcode names and arities from
-   c/src/rocq_instruct.h and c/src/rocq_arity.h), label offsets are resolved
-   to instruction indices and relocation slots replaced by their contents;
-   the code of match return types is removed on both sides (the model
-   compiles a placeholder, PLAN.md); then the two listings are compared.
+   c/src/rocq_instruct.h and c/src/rocq_arity.h), label offsets (including
+   the return-type label of MAKESWITCHBLOCK) are resolved to instruction
+   indices and relocation slots replaced by their contents; then the two
+   listings are compared. The code of match return types is compared as
+   the rest (the model compiles it as vmbytegen.ml does).
 
    Classification of each test:
    - [EXACT]       same words and same relocations, nothing normalised;
    - [OK]          same listing after the documented normalisations (listed);
    - [EXPECTED]    the listings differ, by a documented deviation of the model
-                   (Lval: the model has no pre-built constant blocks);
-   - [SKIP]        the lambda term is outside the model's IR;
+                   (Lval: the model has no pre-built constant blocks;
+                   checked by [lval_only_diff]);
+   - [SKIP]        the lambda term is outside the model's IR (with the
+                   deviation it corresponds to, e.g. Llet of a beta-redex,
+                   universe-polymorphic inductive types);
    - [DIFF]        an unexplained difference: a bug in the model, or an
                    undocumented deviation. *)
 
@@ -103,50 +107,20 @@ let disassemble (words : int array) (slot : int -> string) : instr list =
   in
   go 0 []
 
-(* The code reachable from the return-type entries: removed on both sides. *)
-let typ_region (code : instr list) : (int, unit) Hashtbl.t =
-  let at = Hashtbl.create 97 and prev = Hashtbl.create 97 in
-  let rec index pr = function
-    | [] -> ()
-    | i :: l -> Hashtbl.replace at i.pos i; Option.iter (fun p -> Hashtbl.replace prev i.pos p) pr;
-      index (Some i) l in
-  index None code;
-  let next = Hashtbl.create 97 in
-  let rec nx = function i :: (j :: _ as l) -> Hashtbl.replace next i.pos j.pos; nx l | _ -> () in
-  nx code;
-  let seen = Hashtbl.create 97 in
-  let rec visit p =
-    if not (Hashtbl.mem seen p) then
-      match Hashtbl.find_opt at p with
-      | None -> ()
-      | Some i ->
-        Hashtbl.replace seen p ();
-        (* a closure entry after GRAB is preceded by its RESTART *)
-        (match i.name, Hashtbl.find_opt prev p with
-         | "GRAB", Some j when j.name = "RESTART" -> visit j.pos
-         | _ -> ());
-        List.iter (function Lab q | Typ q -> visit q | _ -> ()) i.ops;
-        let stops = ["STOP"; "RETURN"; "APPTERM"; "APPTERM1"; "APPTERM2"; "APPTERM3";
-                     "SWITCH"; "BRANCH"; "RESTART"] in
-        if not (List.mem i.name stops) then Option.iter visit (Hashtbl.find_opt next p)
-  in
-  List.iter (fun i -> List.iter (function Typ q -> visit q | _ -> ()) i.ops) code;
-  seen
-
-(* The normalised listing: return-type code removed, labels as instruction
-   indices. *)
+(* The normalised listing: labels (including MAKESWITCHBLOCK's return-type
+   label) as instruction indices, relocation slots as their contents. *)
 let listing (code : instr list) : string list =
-  let typ = typ_region code in
-  let kept = List.filter (fun i -> not (Hashtbl.mem typ i.pos)) code in
   let idx = Hashtbl.create 97 in
-  List.iteri (fun k i -> Hashtbl.replace idx i.pos k) kept;
+  List.iteri (fun k i -> Hashtbl.replace idx i.pos k) code;
+  let lab q = match Hashtbl.find_opt idx q with
+    | Some k -> "@" ^ string_of_int k
+    | None -> "@?" ^ string_of_int q in
   let op = function
     | Int n -> string_of_int n
-    | Lab q -> (match Hashtbl.find_opt idx q with Some k -> "@" ^ string_of_int k
-                                               | None -> "@?" ^ string_of_int q)
-    | Typ _ -> "<typ>"
+    | Lab q -> lab q
+    | Typ q -> "typ" ^ lab q
     | Slot s -> "[" ^ s ^ "]" in
-  List.map (fun i -> String.concat " " (i.name :: List.map op i.ops)) kept
+  List.map (fun i -> String.concat " " (i.name :: List.map op i.ops)) code
 
 let raw_listing (code : instr list) : string list =
   let op = function
@@ -154,8 +128,6 @@ let raw_listing (code : instr list) : string list =
     | Typ q -> "typ@" ^ string_of_int q | Slot s -> "[" ^ s ^ "]" in
   List.map (fun i -> Printf.sprintf "%3d: %s" i.pos
                        (String.concat " " (i.name :: List.map op i.ops))) code
-
-let has_typ code = List.exists (fun i -> List.exists (function Typ _ -> true | _ -> false) i.ops) code
 
 (* ------------------------------------------------------------------------ *)
 (* Real side: Rocq's compiler *)
@@ -166,7 +138,7 @@ let has_typ code = List.exists (fun i -> List.exists (function Typ _ -> true | _
    the C interpreter. Same constructor order and arities; payloads that are
    not inspected are [Obj.t]. Checked by [check_layout]. *)
 type nonsubst_reloc =
-  | SReloc_Const_sort of Obj.t
+  | SReloc_Const_sort of Sorts.t
   | SReloc_Const_evar of Obj.t
   | SReloc_Const_b0 of int
   | SReloc_Const_univ_instance of Obj.t
@@ -242,6 +214,8 @@ let rec sv_string (v : Obj.t) =
       (String.concat "," (List.init (Obj.size v) (fun i -> sv_string (Obj.field v i))))
   else "<opaque>"
 
+let sort_string s = Pp.string_of_ppcmds (Sorts.raw_pr s)
+
 let real_reloc_string env tp_reloc = function
   | SReloc_Const_ind ind -> "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive env ind)
   | SReloc_getglobal c -> "global " ^ Constant.to_string c
@@ -250,7 +224,7 @@ let real_reloc_string env tp_reloc = function
     | SReloc_Const_b0 t -> "b0 " ^ string_of_int t
     | SReloc_annot a -> annot_string (Array.to_list a.Vmvalues.rtbl) a.tailcall a.max_stack_size
     | SReloc_Const_val v -> "val " ^ sv_string (Obj.repr v)
-    | SReloc_Const_sort _ -> "sort"
+    | SReloc_Const_sort s -> "sort " ^ sort_string s
     | SReloc_Const_evar _ -> "evar"
     | SReloc_Const_univ_instance _ -> "univ_instance"
     | SReloc_Const_uint _ -> "uint"
@@ -298,29 +272,86 @@ exception Outside of string
 
 let anon : M.aname = { M.binder_name = M.NAnon; M.binder_relevance = M.Relevant }
 
-(* The inductive types met, numbered; the model's [ge_rtbl] reads their
-   relocation tables from genlambda's case annotations. *)
-type ctx = { mutable inds : (inductive * (int * int) array) list }
+(* The inductive types and sorts met. An inductive type is translated to
+   the model's [inductive] numbered by order of appearance (the model only
+   compares inductives for equality, in [ge_rtbl] and in the relocation
+   table); its relocation table ([ge_rtbl]) is the one of its declaration
+   ([mind_reloc_tbl], which genlambda also stores in [Lcase]). A sort is
+   translated to PCUIC's [sort] (below); both are printed back, in the
+   relocations, as the real ones. The foreign keys [ge_sort_key] and
+   [ge_ind_key] (the names of the OCaml payloads of the global data, which
+   only [Emit.globals] reads) are the same numbering. *)
+type ctx = {
+  env : Environ.env;
+  mutable inds : inductive list;
+  mutable sorts : (Sorts.t * M.Sort.t) list;
+}
 
-let ind_index ctx ind rtbl =
+let ind_index ctx ind =
   let rec find k = function
-    | [] -> ctx.inds <- ctx.inds @ [ind, rtbl]; k
-    | (i, _) :: l -> if Ind.CanOrd.equal i ind then k else find (k + 1) l in
+    | [] -> ctx.inds <- ctx.inds @ [ind]; k
+    | i :: l -> if Ind.CanOrd.equal i ind then k else find (k + 1) l in
   find 0 ctx.inds
 
+let model_ind ctx ind : M.inductive =
+  { M.inductive_mind = (M.MPfile [], M.String.EmptyString);
+    M.inductive_ind = nat_of_int (ind_index ctx ind) }
+
+let rtbl_of ctx ind =
+  let mib = Environ.lookup_mind (fst ind) ctx.env in
+  mib.Declarations.mind_packets.(snd ind).Declarations.mind_reloc_tbl
+
+(* MetaRocq's byte strings: [Byte.byte] is extracted as a variant with 256
+   constant constructors, in order, i.e. the immediates 0..255. *)
+let bytestring (s : string) : M.String.t =
+  let rec go i = if i >= String.length s then M.String.EmptyString
+    else M.String.String ((Obj.magic (Char.code s.[i]) : M.byte), go (i + 1)) in
+  go 0
+
+(* Sorts as MetaRocq quotes them: [Set] is [Type] of the level [lzero], a
+   universe is the set of its level expressions (a sorted list, kept
+   canonical with [LevelExprSet.Raw.add]); named levels by their name. *)
+let model_level (l : Univ.Level.t) : M.Level.t =
+  if Univ.Level.is_set l then M.Level.Coq_lzero
+  else match Univ.Level.var_index l with
+    | Some n -> M.Level.Coq_lvar (nat_of_int n)
+    | None -> M.Level.Coq_level (bytestring (Univ.Level.to_string l))
+
+let model_universe (u : Univ.Universe.t) : M.Universe.t =
+  List.fold_left (fun acc (l, k) -> M.LevelExprSet.Raw.add (model_level l, nat_of_int k) acc)
+    [] (Univ.Universe.repr u)
+
+let model_sort ctx (s : Sorts.t) : M.Sort.t =
+  let ms = match s with
+    | Sorts.SProp -> M.Sort.Coq_sSProp
+    | Sorts.Prop -> M.Sort.Coq_sProp
+    | Sorts.Set -> M.Sort.Coq_sType (model_universe Univ.Universe.type0)
+    | Sorts.Type u -> M.Sort.Coq_sType (model_universe u)
+    | Sorts.GSort _ | Sorts.VSort _ -> raise (Outside "Lsort of a sort with a quality variable") in
+  if not (List.exists (fun (s', _) -> Sorts.equal s s') ctx.sorts) then
+    ctx.sorts <- ctx.sorts @ [s, ms];
+  ms
+
+(* The constructor application that a pre-built constant block represents
+   ([Vmlambda.as_value]): a constructor with tag [t >= 245] is a block of
+   tag 245 whose field 0 is [t - 245] (as [Vmbytegen.nest_block]). *)
 let rec of_sv (v : Obj.t) : M.lambda =
   if Obj.is_int v then M.Lint (nat_of_int (Obj.obj v))
   else if Obj.tag v < Obj.no_scan_tag then
-    M.Lmakeblock (nat_of_int (Obj.tag v), List.init (Obj.size v) (fun i -> of_sv (Obj.field v i)))
+    let fields = List.init (Obj.size v) (fun i -> Obj.field v i) in
+    let tag, args =
+      match Obj.tag v, fields with
+      | t, f0 :: args when t = Obj.last_non_constant_constructor_tag && Obj.is_int f0 ->
+        t + (Obj.obj f0 : int), args
+      | t, _ when t = Obj.last_non_constant_constructor_tag -> raise (Outside "Lval of an ill-formed nested block")
+      | t, args -> t, args in
+    M.Lmakeblock (nat_of_int tag, List.map of_sv args)
   else raise (Outside "Lval of a non-block value")
 
 (* [lval] is set when an [Lval] node was translated to [Lint]/[Lmakeblock];
-   [typ_fv] when the return type of a match mentions variables bound outside
-   it (the real compiler compiles it with the free-variable environment of
-   the enclosing function, vmbytegen.ml:717, so these variables may enter the
-   closure environment; the model's placeholder mentions none). *)
-let rec to_model ctx lval typ_fv (l : Vmlambda.lambda) : M.lambda =
-  let tm = to_model ctx lval typ_fv in
+   [in_typ] is true inside the return type of a match. *)
+let rec to_model ctx lval in_typ (l : Vmlambda.lambda) : M.lambda =
+  let tm = to_model ctx lval in_typ in
   let tms a = List.map tm (Array.to_list a) in
   match Genlambda.node l with
   | Genlambda.Lrel (_, n) -> M.Lrel (nat_of_int (n - 1))
@@ -330,22 +361,30 @@ let rec to_model ctx lval typ_fv (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Lmakeblock (_, tag, args) -> M.Lmakeblock (nat_of_int tag, tms args)
   | Genlambda.Lval v -> lval := true; of_sv (Obj.repr (Vmlambda.get_lval v))
   | Genlambda.Lcase ((ci, rtbl, _), typ, a, brs) ->
-    if not (Int.Set.is_empty (Genlambda.free_rels typ)) then typ_fv := true;
-    let k = ind_index ctx ci.Constr.ci_ind rtbl in
-    let ind = { M.inductive_mind = (M.MPfile [], M.String.EmptyString);
-                M.inductive_ind = nat_of_int k } in
-    let ci' = { M.ci_ind = ind; M.ci_npar = nat_of_int ci.Constr.ci_npar;
+    let ind = ci.Constr.ci_ind in
+    if rtbl <> rtbl_of ctx ind then raise (Outside "case annotation with a foreign relocation table");
+    let ci' = { M.ci_ind = model_ind ctx ind; M.ci_npar = nat_of_int ci.Constr.ci_npar;
                 M.ci_relevance = M.Relevant } in
+    let pt = to_model ctx lval true typ in
     let brs' = {
       M.constant_branches = tms brs.Genlambda.constant_branches;
       M.nonconstant_branches =
         List.map (fun (ids, b) -> List.map (fun _ -> anon) (Array.to_list ids), tm b)
           (Array.to_list brs.Genlambda.nonconstant_branches) } in
-    M.Lcase (ci', tm a, brs')
+    M.Lcase (ci', pt, tm a, brs')
+  | Genlambda.Lsort s -> M.Lsort (model_sort ctx s)
+  | Genlambda.Lind (ind, u) ->
+    if not (UVars.Instance.is_empty u) then
+      raise (Outside "Lind with a universe instance (universe-polymorphic inductive type: \
+                      rejected by Translate.v, PLAN.md)");
+    M.Lind (model_ind ctx ind)
+  | Genlambda.Lprod (dom, codom) -> M.Lprod (tm dom, tm codom)
+  | Genlambda.Llet _ when in_typ ->
+    raise (Outside "Llet in a match return type (a let-in or a beta-redex that \
+                    Genlambda.optimize keeps)")
+  | Genlambda.Llet _ -> raise (Outside "Llet")
   | Genlambda.Lvar _ -> raise (Outside "Lvar")
   | Genlambda.Levar _ -> raise (Outside "Levar")
-  | Genlambda.Lprod _ -> raise (Outside "Lprod")
-  | Genlambda.Llet _ -> raise (Outside "Llet")
   | Genlambda.Lconst _ -> raise (Outside "Lconst")
   | Genlambda.Lproj _ -> raise (Outside "Lproj")
   | Genlambda.Lprim _ -> raise (Outside "Lprim")
@@ -355,13 +394,19 @@ let rec to_model ctx lval typ_fv (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Luint _ -> raise (Outside "Luint")
   | Genlambda.Lfloat _ -> raise (Outside "Lfloat")
   | Genlambda.Lstring _ -> raise (Outside "Lstring")
-  | Genlambda.Lsort _ -> raise (Outside "Lsort")
-  | Genlambda.Lind _ -> raise (Outside "Lind")
 
 let model_compile ctx (lam : M.lambda) : compiled =
-  let ge (ind : M.inductive) : M.reloc_table =
-    let _, rtbl = List.nth ctx.inds (int_of_nat ind.M.inductive_ind) in
-    List.map (fun (t, a) -> nat_of_int t, nat_of_int a) (Array.to_list rtbl) in
+  let index_of eq x l =
+    let rec go k = function
+      | [] -> raise (Disasm "model: unknown foreign constant")
+      | y :: l -> if eq x y then k else go (k + 1) l in
+    go 0 l in
+  let ind_of (ind : M.inductive) = List.nth ctx.inds (int_of_nat ind.M.inductive_ind) in
+  let ge = {
+    M.ge_rtbl = (fun ind ->
+        List.map (fun (t, a) -> nat_of_int t, nat_of_int a) (Array.to_list (rtbl_of ctx (ind_of ind))));
+    M.ge_sort_key = (fun s -> nat_of_int (index_of (fun s (_, s') -> s = s') s ctx.sorts));
+    M.ge_ind_key = (fun ind -> ind.M.inductive_ind) } in
   let cp = M.compile ge lam in
   let code, relocs = M.to_memory cp.M.cp_segments in
   let words = Array.of_list (List.map int_of_z code) in
@@ -369,7 +414,11 @@ let model_compile ctx (lam : M.lambda) : compiled =
     | M.Reloc_annot a ->
       annot_string (List.map (fun (t, a) -> int_of_nat t, int_of_nat a) a.M.rtbl)
         a.M.tailcall (int_of_nat a.M.max_stack_size)
-    | M.Reloc_const t -> "b0 " ^ string_of_int (int_of_nat t) in
+    | M.Reloc_const (M.Const_b0 t) -> "b0 " ^ string_of_int (int_of_nat t)
+    | M.Reloc_const (M.Const_sort s) ->
+      "sort " ^ sort_string (fst (List.nth ctx.sorts (int_of_nat (ge.M.ge_sort_key s))))
+    | M.Reloc_const (M.Const_ind ind) ->
+      "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive ctx.env (ind_of ind)) in
   let relocs = Array.of_list (List.map reloc_string relocs) in
   let slot p =
     let id = words.(p) in
@@ -406,6 +455,85 @@ let side_by_side a b =
       let i = lo + k in
       Printf.sprintf "%s %3d  %-40s | %s" (if get a i = get b i then " " else "*") i (get a i) (get b i))
 
+(* [Lval] check: the real code may differ from the model's only where it
+   loads a pre-built constant block ([GETGLOBAL]/[PUSHGETGLOBAL] of a [val]
+   relocation) and the model builds the same block ([CONST*], [PUSH*],
+   [MAKEBLOCK*]). The listings are aligned (longest common subsequence,
+   label operands ignored); every unaligned hunk must have the same effect
+   on the accumulator and the stack in both codes (symbolic execution of
+   the hunk), and the label operands of the aligned instructions must
+   correspond under the alignment. Returns the reason of a failure. *)
+let lval_only_diff (r : instr list) (m : instr list) : string option =
+  let ra = Array.of_list r and ma = Array.of_list m in
+  let key i = String.concat " " (i.name :: List.map (function
+      | Int n -> string_of_int n | Lab _ -> "@" | Typ _ -> "typ@" | Slot s -> "[" ^ s ^ "]") i.ops) in
+  let rk = Array.map key ra and mk = Array.map key ma in
+  let nr = Array.length ra and nm = Array.length ma in
+  let lcs = Array.make_matrix (nr + 1) (nm + 1) 0 in
+  for i = nr - 1 downto 0 do
+    for j = nm - 1 downto 0 do
+      lcs.(i).(j) <- if rk.(i) = mk.(j) then lcs.(i + 1).(j + 1) + 1
+        else max lcs.(i + 1).(j) lcs.(i).(j + 1)
+    done
+  done;
+  (* the alignment, as aligned pairs and hunks (real part, model part) *)
+  let rec walk i j hr hm acc =
+    let flush acc = if hr = [] && hm = [] then acc else `Hunk (List.rev hr, List.rev hm) :: acc in
+    if i < nr && j < nm && rk.(i) = mk.(j) then walk (i + 1) (j + 1) [] [] (`Pair (i, j) :: flush acc)
+    else if i < nr && (j >= nm || lcs.(i + 1).(j) >= lcs.(i).(j + 1)) then walk (i + 1) j (i :: hr) hm acc
+    else if j < nm then walk i (j + 1) hr (j :: hm) acc
+    else List.rev (flush acc) in
+  let al = walk 0 0 [] [] [] in
+  (* symbolic execution of a hunk: values are printed as [sv_string] *)
+  let exec code =
+    let accu = ref "?accu" and stack = ref [] and under = ref 0 in
+    let pop () = match !stack with
+      | v :: l -> stack := l; v
+      | [] -> incr under; "?" ^ string_of_int !under in
+    let push () = stack := !accu :: !stack in
+    let const = function
+      | Slot s when String.length s > 4 && String.sub s 0 4 = "val " -> String.sub s 4 (String.length s - 4)
+      | Slot s when String.length s > 3 && String.sub s 0 3 = "b0 " -> String.sub s 3 (String.length s - 3)
+      | Int n -> string_of_int n
+      | _ -> raise Exit in
+    let block n tag =
+      let f0 = !accu in
+      let fs = List.init (n - 1) (fun _ -> pop ()) in
+      accu := Printf.sprintf "%d{%s}" tag (String.concat "," (f0 :: fs)) in
+    try
+      List.iter (fun i -> match i.name, i.ops with
+          | "PUSH", [] -> push ()
+          | ("CONST0" | "CONST1" | "CONST2" | "CONST3"), [] -> accu := String.make 1 i.name.[5]
+          | ("PUSHCONST0" | "PUSHCONST1" | "PUSHCONST2" | "PUSHCONST3"), [] ->
+            push (); accu := String.make 1 i.name.[9]
+          | ("CONSTINT" | "GETGLOBAL"), [o] -> accu := const o
+          | ("PUSHCONSTINT" | "PUSHGETGLOBAL"), [o] -> push (); accu := const o
+          | "MAKEBLOCK", [Int n; Int tag] -> block n tag
+          | ("MAKEBLOCK1" | "MAKEBLOCK2" | "MAKEBLOCK3" | "MAKEBLOCK4"), [Int tag] ->
+            block (Char.code i.name.[9] - Char.code '0') tag
+          | _ -> raise Exit) code;
+      Some (!accu, !stack, !under)
+    with Exit -> None in
+  let pos_map = Hashtbl.create 97 in
+  let hunk_ok = List.for_all (function
+      | `Pair (i, j) -> Hashtbl.replace pos_map ra.(i).pos ma.(j).pos; true
+      | `Hunk (hr, hm) ->
+        let rc = List.map (fun i -> ra.(i)) hr and mc = List.map (fun j -> ma.(j)) hm in
+        (match hm with j :: _ -> List.iter (fun i -> Hashtbl.replace pos_map ra.(i).pos ma.(j).pos) hr
+                     | [] -> ());
+        List.exists (fun i -> List.exists (function
+            | Slot s -> String.length s > 4 && String.sub s 0 4 = "val " | _ -> false) i.ops) rc
+        && (match exec rc, exec mc with Some a, Some b -> a = b | _ -> false)) al in
+  if not hunk_ok then Some "a difference other than a pre-built constant block"
+  else
+    let labels_ok = List.for_all (function
+        | `Pair (i, j) ->
+          List.for_all2 (fun a b -> match a, b with
+              | (Lab q | Typ q), (Lab q' | Typ q') -> Hashtbl.find_opt pos_map q = Some q'
+              | _ -> true) ra.(i).ops ma.(j).ops
+        | `Hunk _ -> true) al in
+    if labels_ok then None else Some "labels do not correspond"
+
 let check name nopen (c : Constr.t) =
   let env = Global.env () in
   let ctx_rel, body = Term.decompose_lambda_n_decls nopen c in
@@ -413,8 +541,8 @@ let check name nopen (c : Constr.t) =
   let verdict, details =
     try
       let lam = Vmlambda.lambda_of_constr env (Genlambda.empty_evars env) body in
-      let ctx = { inds = [] } and lval = ref false and typ_fv = ref false in
-      match to_model ctx lval typ_fv lam with
+      let ctx = { env; inds = []; sorts = [] } and lval = ref false in
+      match to_model ctx lval false lam with
       | exception Outside what -> Skip ("outside the model's IR: " ^ what), Pp.mt ()
       | mlam ->
         let real = real_compile env body in
@@ -429,7 +557,7 @@ let check name nopen (c : Constr.t) =
         let rl = listing rcode and ml = listing mcode in
         let raw_eq = real.words = model.words
                      && List.map real.slot (slot_ops rcode) = List.map model.slot (slot_ops mcode) in
-        let norms = if has_typ rcode then ["return-type code of matches removed (model: placeholder)"] else [] in
+        let norms = ["labels and relocation identifiers compared symbolically"] in
         let fv_ok = real.fv = model.fv in
         let rfv = real.fv and mfv = model.fv in
         let detail =
@@ -441,11 +569,13 @@ let check name nopen (c : Constr.t) =
                     ++ prlist_with_sep spc int rfv ++ str ", model " ++ prlist_with_sep spc int mfv)) in
         if raw_eq && fv_ok then Exact, Pp.mt ()
         else if rl = ml && fv_ok then Ok norms, Pp.mt ()
-        else if !lval && List.exists (fun l -> CString.string_contains ~where:l ~what:"[val ") rl then
-          Expected ["Lval: the model compiles pre-built constant blocks as MAKEBLOCK (theories/Lambda/Syntax.v)"], detail
-        else if !typ_fv then
-          Expected ["a match return type mentions outer variables, which the real compiler may add to the closure environment; the model compiles a placeholder (M2)"], detail
-        else Diff (if fv_ok then "different code" else "different free variables"), detail
+        else if not fv_ok then Diff "different free variables", detail
+        else if !lval then
+          match lval_only_diff rcode mcode with
+          | None -> Expected ["Lval: the model builds pre-built constant blocks with MAKEBLOCK \
+                               (theories/Lambda/Syntax.v); no other difference"], detail
+          | Some why -> Diff ("different code (with Lval): " ^ why), detail
+        else Diff "different code", detail
     with
     | Disasm msg -> Diff ("disassembly failed: " ^ msg), Pp.mt ()
     | e when CErrors.noncritical e ->
