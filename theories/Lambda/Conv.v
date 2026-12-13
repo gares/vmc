@@ -1677,3 +1677,66 @@ Proof.
   - by move=> k; constructor.
   - by move=> k v1 v2 vs1 vs2 _ IH1 _ IH2; constructor.
 Qed.
+
+(** [conv_val_sound]: if [conv_val k v1 v2] (the VM's test succeeds at
+    depth [k]), [v1] and [v2] denote [t1] and [t2] at depth [k], and [t1],
+    [t2] are compared as the VM may compare them ([R], see [vm_inv]), then
+    [t1 =η t2]. [ok] is a scoping invariant of the values (the code of
+    closures and matches is scoped by their environments, free variables
+    are levels below [k]), which evaluation of well-typed terms establishes. *)
+Theorem conv_val_sound k v1 v2 Ξ t1 t2 :
+  conv_val Σ k v1 v2 -> #|Ξ| = k -> ok k v1 -> ok k v2 ->
+  den k v1 t1 -> den k v2 t2 -> R Ξ t1 t2 -> ∥ Σ ;;; Ξ |- t1 =η t2 ∥.
+Proof.
+  move=> H HΞ Ho1 Ho2 Hd1 Hd2 HR12.
+  apply: ((proj1 conv_sound_all _ _ _ H).2 0 Ξ v1 v2) => //; rw ?Nat.add_0_r //; by left.
+Qed.
+
+(** ** The term-level statement *)
+
+(** The environment of the free variables of a context of length [k]:
+    the [i]-th variable (de Bruijn index [i]) is the accumulator of the
+    level [k - 1 - i], as [Vmsymtable.slot_for_fv] builds it
+    ([val_of_rel (nb_rel env - i)], with 1-based [i]). *)
+Definition rel_env (k : nat) : env := List.rev (fresh 0 k).
+
+Lemma closedn_open (Γ : context) (t : term) : is_open_term Γ t -> closedn #|Γ| t.
+Proof. by rw closedP_on_free_vars (on_free_vars_ext _ _ _ (closedP_shiftnP _)). Qed.
+
+Lemma eval_term Γ t l v :
+  lot t = Some l -> eval (rel_env #|Γ|) l v -> wt_in Γ t -> is_open_term Γ t ->
+  exists t', ∥ red Σ Γ t t' ∥ /\ den #|Γ| v t' /\ ok #|Γ| v.
+Proof.
+  move=> El He Hwt Ho.
+  have Hc := closedn_open _ _ Ho.
+  have Ht : subst (List.rev (rels #|Γ|)) 0 t = t.
+    by have := subst_ids_lift #|Γ| 0 t; rw /= (lift_closed _ _ _ Hc).
+  have Hρ : Forall2 (den #|Γ|) (rel_env #|Γ|) (List.rev (rels #|Γ|)).
+    by apply: Forall2_rev; exact: (den_fresh 0 #|Γ|).
+  have := eval_den Γ #|Γ| _ _ _ t _ He El Hρ _ _ _.
+  rw Ht; apply => //.
+  - by rw /rel_env forallb_rev; apply: ok_fresh.
+  - by rw /rel_env List.length_rev length_fresh; exact: lot_closed Hc El.
+Qed.
+
+(** The L1 core of the main theorem: two translated terms [t1], [t2],
+    evaluated in the environment of the free variables of [Γ], give values
+    that the conversion test accepts; if [t1] and [t2] are compared as the
+    VM may compare them ([R Γ t1 t2]), then [t1 =η t2]. *)
+Theorem conv_term_sound Γ t1 t2 l1 l2 v1 v2 :
+  lot t1 = Some l1 -> lot t2 = Some l2 ->
+  eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
+  R Γ t1 t2 -> conv_val Σ #|Γ| v1 v2 ->
+  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+Proof.
+  move=> El1 El2 He1 He2 HR12 Hconv.
+  have [HΓ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
+  have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
+  have [t1' [Hr1 [Hd1 Hov1]]] := eval_term Γ t1 l1 v1 El1 He1 Hw1 Ho1.
+  have [t2' [Hr2 [Hd2 Hov2]]] := eval_term Γ t2 l2 v2 El2 He2 Hw2 Ho2.
+  apply: (conv_red_both _ _ _ t1' t2' HΓ Ho1 Ho2 Hr1 Hr2).
+  apply: (conv_val_sound #|Γ| v1 v2) => //.
+  exact: inv_red _ _ HR _ _ _ _ _ HR12 Hr1 Hr2.
+Qed.
+
+End Sound.
