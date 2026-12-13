@@ -20,6 +20,16 @@ Set Warnings "-spurious-ssr-injection".
 
 (** ** Side conditions on terms *)
 
+(** A pre-built constant: immediate constant tags, block tags in
+    [1, 245) (no nested blocks), non-empty blocks. *)
+Fixpoint wf_sconst (c : sconst) : bool :=
+  match c with
+  | SCint tag => is_immed tag
+  | SCblock tag args =>
+      (1 <=? tag) && (tag <? last_non_constant_constructor_tag) &&
+      (0 <? #|args|) && forallb wf_sconst args
+  end.
+
 Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   match t with
   | Lrel i => i <? n
@@ -38,6 +48,8 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
       wf_lam n pt
   | Lsort _ | Lind _ => true
   | Lprod d c => wf_lam n d && wf_lam n c
+  | Llet _ d b => wf_lam n d && wf_lam (S n) b
+  | Lval c => wf_sconst c
   end.
 
 (** ** Induction on terms *)
@@ -53,10 +65,12 @@ Lemma lambda_ind' (P : lambda -> Prop) :
   (forall s, P (Lsort s)) ->
   (forall ind, P (Lind ind)) ->
   (forall d c, P d -> P c -> P (Lprod d c)) ->
+  (forall na d b, P d -> P b -> P (Llet na d b)) ->
+  (forall c, P (Lval c)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -77,6 +91,8 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c].
 - exact: Hsort.
 - exact: Hind.
 - exact: Hprod (IH d) (IH c).
+- exact: Hlet (IH d) (IH b).
+- exact: Hval.
 Qed.
 
 (** ** The compiler state *)

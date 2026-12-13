@@ -88,6 +88,11 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
 | ok_prod ρ dom codom vd vc :
     eval_ok ρ dom vd -> eval_ok ρ codom vc ->
     eval_ok ρ (Lprod dom codom) (L.Vblock 0 [vd; vc])
+| ok_let ρ na d b vd v :
+    eval_ok ρ d vd -> eval_ok (vd :: ρ) b v ->
+    eval_ok ρ (Llet na d b) v
+| ok_val ρ c :
+    eval_ok ρ (Lval c) (L.value_of_sconst c)
 
 with eval_args_ok : L.env -> list lambda -> list L.value -> Prop :=
 | ok_args_nil ρ : eval_args_ok ρ [] []

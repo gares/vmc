@@ -38,7 +38,8 @@
       sort or an inductive type is the accumulator OCaml's linker builds
       ([Vmvalues.obj_of_str_const]), whose atom holds the OCaml sort or
       inductive as a foreign value named by the compilation environment
-      ([ge_sort_key], [ge_ind_key], Bytegen.v). *)
+      ([ge_sort_key], [ge_ind_key], Bytegen.v). The global data of a
+      pre-built value ([Lval]) is the block it stands for. *)
 
 From Stdlib Require Import List ZArith Arith Bool.
 From MetaRocq.Utils Require Import utils.
@@ -275,7 +276,8 @@ Definition to_memory (segments : list bytecodes) : list Z * list reloc_info :=
     [max_stack_size]; [Const_b0 t] is [Val_int t]; [Const_sort s] and
     [Const_ind ind] are accumulators of atoms [Asort s], [Aind ind] and no
     argument ([Vmvalues.obj_of_atom]), whose OCaml payload is named by the
-    compilation environment [ge]. *)
+    compilation environment [ge]; [Const_val c] is the pre-built block
+    ([value_of_sconst]). *)
 Definition value_of_reloc_table (t : reloc_table) : value :=
   Vblock 0 (map (fun '(tag, ar) => Vblock 0 [Vint (Z.of_nat tag); Vint (Z.of_nat ar)]) t).
 
@@ -284,11 +286,27 @@ Definition value_of_annot (a : annot_switch) : value :=
             Vint (if tailcall a then 1 else 0);
             Vint (Z.of_nat (max_stack_size a))].
 
+(** The block [Vmlambda.as_value] builds for a structured constant: as
+    [val_of_block], with tags above [last_non_constant_constructor_tag]
+    nested as [code_makeblock] nests them (tag 245, the extra tag as
+    field 0). *)
+Fixpoint value_of_sconst (c : sconst) : value :=
+  match c with
+  | SCint t => Vint (Z.of_nat t)
+  | SCblock t args =>
+      if (t <? last_non_constant_constructor_tag)%nat then
+        Vblock (Z.of_nat t) (map value_of_sconst args)
+      else
+        Vblock (Z.of_nat last_non_constant_constructor_tag)
+          (Vint (Z.of_nat (t - last_non_constant_constructor_tag)) :: map value_of_sconst args)
+  end.
+
 Definition value_of_const (ge : glob_env) (c : structured_constant) : value :=
   match c with
   | Const_b0 t => Vint (Z.of_nat t)
   | Const_sort s => accu_of (atom_sort (ge_sort_key ge s)) []
   | Const_ind ind => accu_of (atom_ind (ge_ind_key ge ind)) []
+  | Const_val v => value_of_sconst v
   end.
 
 Definition value_of_reloc (ge : glob_env) (r : reloc_info) : value :=

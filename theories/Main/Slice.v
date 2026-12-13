@@ -300,7 +300,10 @@ Qed.
 Lemma globals_tailcall relocs i a k :
   nth_error (globals ge relocs) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof.
-rw /globals nth_error_map. by case: nth_error => [[ann|[t|s|ind]]|] //= [<-].
+rw /globals nth_error_map.
+case: nth_error => [[ann|[t|s|ind|v]]|] //= [<-] //.
+case: v => [t|tag args] //=; case: Nat.ltb => //=.
+by case: args.
 Qed.
 
 Lemma compile_program_tailcall lam i a k :

@@ -831,17 +831,14 @@ case: i Hi => //.
     * (* Kpush; Kpop *) exfalso; case: Es => _ E; lencontra.
     * (* PUSHCONST, PUSHGETGLOBAL *)
       case: Es => Eits /app_eq_r EW; subst its W2.
-      case: cst Hits Hex Hacc => [k|s0|ind] Hits Hex Hacc.
+      case: cst Hits Hex Hacc => [k|s0|ind|v] Hits Hex Hacc.
       -- have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
          rw /= Hk in Hex; case: Hex => <-.
          have Hd := decode_pushconst_win k q Hk Hits.
          by apply: star_one; to_state; apply: SR_pushconst Hd.
-      -- rw /= in Hex; case: Hex => <-.
-         have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
-         by apply: star_one; to_state; apply: SR_pushgetglobal Hd Hgd.
-      -- rw /= in Hex; case: Hex => <-.
-         have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
-         by apply: star_one; to_state; apply: SR_pushgetglobal Hd Hgd.
+      all: rw /= in Hex; case: Hex => <-.
+      all: have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
+      all: by apply: star_one; to_state; apply: SR_pushgetglobal Hd Hgd.
 - (* Kpop *)
   move=> n _.
   case: W1 Hstr => [|i2 W2] Hstr.
@@ -855,18 +852,15 @@ case: i Hi => //.
     all: match goal with H : (_, _ :: _ ++ ?r) = (_, ?r) |- _ =>
            have := f_equal (fun p => length (snd p)) H; rw /= length_app; lia end.
 - (* Kconst *)
-  case=> [k|s0|ind] _ [<-] /app_eq_r -> Hits Hex _.
+  case=> [k|s0|ind|v] _ [<-] /app_eq_r -> Hits Hex _.
   + have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
     rw /= Hk in Hex; case: Hex => <-.
     have [Hd _] := decode_instr (Kconst (Const_b0 k)) _ q [] erefl (Hk : instr_ok (Kconst (Const_b0 k)))
                      ltac:(by rw app_nil_r).
     by apply: star_one; to_state; apply: SR_const Hd.
-  + rw /= in Hex; case: Hex => <-.
-    have [id [Hgd Hd]] := decode_getglobal _ q Hits.
-    by apply: star_one; to_state; apply: SR_getglobal Hd Hgd.
-  + rw /= in Hex; case: Hex => <-.
-    have [id [Hgd Hd]] := decode_getglobal _ q Hits.
-    by apply: star_one; to_state; apply: SR_getglobal Hd Hgd.
+  all: rw /= in Hex; case: Hex => <-.
+  all: have [id [Hgd Hd]] := decode_getglobal _ q Hits.
+  all: by apply: star_one; to_state; apply: SR_getglobal Hd Hgd.
 Qed.
 
 End Decode.
