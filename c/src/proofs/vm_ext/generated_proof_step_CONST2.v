@@ -18,6 +18,9 @@ From VMC.Repr Require Import RulesExt.
 From VMC.Repr Require Import ModelExt2.
 From VMC.Repr Require Import RulesExt2.
 From VMC.Repr Require Import ModelSwitch.
+From VMC.Repr Require Import RulesPenv.
+From VMC.Repr Require Import RulesSave.
+From VMC.Repr Require Import RulesMsb.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_ext.c]. *)
