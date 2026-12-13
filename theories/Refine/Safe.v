@@ -6,7 +6,9 @@
     state leaves six free stack words and is [final] or makes a handler
     step ([handler_full]) of an opcode of [loop_ops] (every opcode of
     [handler], [handler_x] and [handler_y]), within [c_ok], after which six
-    words are still free (before the stack check of APPLY(n)/APPTERM(n)).
+    words are still free (before the stack check of APPLY(n)/APPTERM(n))
+    and the [pc] is in the bytecode; only the runs whose ghost capacity
+    stays below [Types.stack_max] count (the stack array fits in memory).
 
     [vm_safe_full_of_l2]: if an L3 state [σ0] represents a safe L2 state
     [s0] (and [rocq_global_data] is loaded, [repr_gd]), then
@@ -18,9 +20,12 @@
       entry of [rocq_interprete]): the capacity conditions follow from
       [StackCheck.stack_cap_run], since L3 ghost runs are matched by L2
       ghost runs ([cap_run_refine]);
+    - every L2 state reachable from [s0] at a code position has its
+      pending arguments on the stack ([l2_pending]: Machine/Pending.v), so
+      that [rocq_extra_args] is below the ghost capacity, hence at most
+      [tagged_max] ([l2_extra]);
     - every L2 state reachable from [s0] satisfies [l2_ok]: the conditions
       that L2 safety does not give (Refine/Progress.v):
-      - [l2_extra]: [rocq_extra_args] is at most [tagged_max];
       - [pam_ok]: PUSHACCMANY copies values (Machine/StackCheck.v);
       - [l2_instr] at the instruction executed (static properties of the
         compiled code, e.g. PUSHACCMANY [first + size ≤ 2^31], and the
@@ -32,7 +37,7 @@ From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values Capacity StackCheck.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model ModelExt.
-From VMC.Repr Require Loop.
+From VMC.Repr Require Types Loop.
 From VMC.Refine Require Import Repr Sim SimExt SimSwitch Progress Boundary.
 From VMC.Machine Require CodeBound Dyn.
 Local Open Scope Z_scope.
@@ -50,9 +55,20 @@ Qed.
 
 (** The conditions on reachable L2 states that L2 safety does not give. *)
 Definition l2_ok (prog : list Z) (s : M.state) : Prop :=
-  l2_extra s ∧ pam_ok prog s ∧
+  pam_ok prog s ∧
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_instr prog op p s.
+
+(** The pending arguments are on the stack (at the code positions; at
+    [accumulate], ACCUMULATE needs no bound): with the capacity bound
+    [stack_max] of the loop's runs, [rocq_extra_args] fits in a tagged
+    integer ([l2_extra]). Machine/Pending.v proves it for code accepted by
+    its static check. *)
+Definition l2_pending (s : M.state) : Prop :=
+  ∀ q, M.st_pc s = Cpos q → (M.st_extra s ≤ length (M.st_sp s))%nat.
+
+Lemma stack_max_tagged : Types.stack_max < tagged_max.
+Proof. rw /Types.stack_max /tagged_max. by vm_compute. Qed.
 
 Section safe.
   Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
@@ -112,13 +128,14 @@ Section safe.
     repr_state acc_pc fw σ0 s0 → repr_gd gd acc_pc fw gdp (st_heap σ0) → safe prog gd s0 →
     stack_ok prog gd = true → inv (need_table prog) s0 cap →
     (∀ s, M.star prog gd s0 s → l2_ok prog s) →
+    (∀ s, M.star prog gd s0 s → l2_pending s) →
     vm_safe_full prog acc_pc gdp cap σ0.
   Proof.
-    rw Loop.vm_safe_full_unseal. move=> Hr Hgd Hsafe Hstk Hinit Hok σ c Hrun.
+    rw Loop.vm_safe_full_unseal. move=> Hr Hgd Hsafe Hstk Hinit Hok Hpend σ c Hrun Hb.
     case: (cap_run_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe) => /= s [Hcs [Hrs Hgds]].
     have Hs := cstar_star _ _ _ _ _ _ Hcs.
-    have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (proj2 (Hok t Ht))) Hcs.
-    case: (Hok _ Hs) => Hx [_ Hl].
+    have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (Hok t Ht)) Hcs.
+    case: (Hok _ Hs) => _ Hl. have Hpd := Hpend _ Hs.
     have [o /M.step_sound Ho] := Hsafe _ Hs.
     have Hlen := Forall2_length _ _ _ (rs_stack _ _ _ _ Hrs).
     split; first by clear -Hcap Hlen; move: Hcap; rw /margin; lia.
@@ -133,17 +150,34 @@ Section safe.
       have Hi : i ≠ M.Irestart.
       { move=> Ei. apply: Hne. exact: (proj2 (decode_repr _ _ _ _ _ 0 0 0 (rs_pc _ _ _ _ Hrs) Hop Hd) Ei). }
       have := Hpost _ _ _ Hd Hex Hi. rw (Forall2_length _ _ _ (rs_stack _ _ _ _ Hr'')) /margin. lia. }
+    (* the pc after the handler: the next L2 state is safe *)
+    have Hpcn : ∀ op, operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) →
+        ∀ σ'', handler_full prog acc_pc gdp op (Loop.fetched σ) σ'' →
+        0 ≤ st_pc σ'' ∧ (Z.to_nat (st_pc σ'') < length prog)%nat.
+    { move=> op Hop σ'' Hh.
+      have Hsf : step_full prog acc_pc gdp σ σ'' := ex_intro _ op (conj Hop Hh).
+      case: (step_full_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hrs Hgds Hsf Ho)
+        => s'' [Eo [Hr'' _]]. subst o.
+      have Hs'' := M.star_trans _ _ _ _ _ Hs (M.star_step _ _ _ _ _ (M.step_complete _ _ _ _ Ho)
+                                                 (M.star_refl _ _ _)).
+      case: (Hsafe _ Hs'') => o'' /M.step_sound. rw /M.step.
+      have := rs_pc _ _ _ _ Hr''. case: (M.st_pc s'') => [q|] /= -> Hd.
+      - move: Hd. rw /M.decode /M.fetch. case: Z.ltb_spec => Hq //=.
+        case E: nth_error => [w|] //= _. split; first lia. apply/nth_error_Some. by rw E.
+      - case: (operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
     have := progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall gd_noinfix _ _ _ Hrs Hgds Hl Ho.
     case: o Ho => s' Ho /=; last by left.
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split; first exact: handler_full_op Hh.
     split; first exact Hop. split; first exact Hh.
-    split; last exact: Hnext Hop.
-    clear Hnext.
-    case: σ Hrs Hop Hh {Hrun Hgds Hcap Hpost Hlen} => pc stk a e x h Hrs Hop Hh.
-    case: s Hs Hl Hx Ho Hrs Hcs {Hok} => pc2 sp accu env extra Hs Hl Hx Ho [/= Hpc Hst Ha He Ex] _. subst x.
-    case: pc2 Hpc Hs Hl Hx Ho => [p|] /= Hpc Hs Hl Hx Ho; subst pc.
-    - have Hnext : ∃ o', M.step prog gd s' = Some o'.
+    split; last (split; [exact: Hnext Hop | exact: Hpcn Hop]).
+    clear Hnext Hpcn.
+    case: σ Hrs Hop Hh {Hrun Hgds Hpost Hlen} => pc stk a e x h Hrs Hop Hh.
+    case: s Hs Hl Hpd Ho Hrs Hcs Hcap {Hok Hpend} => pc2 sp accu env extra Hs Hl Hpd Ho [/= Hpc Hst Ha He Ex] _ Hcap. subst x.
+    case: pc2 Hpc Hs Hl Hpd Ho => [p|] /= Hpc Hs Hl Hpd Ho; subst pc.
+    - have Hx : l2_extra (M.mkState (Cpos p) sp accu env extra).
+      { have := Hpd _ eq_refl. have := stack_max_tagged. rw /l2_extra /=. move: Hcap Hb. rw /margin /=. lia. }
+      have Hnext : ∃ o', M.step prog gd s' = Some o'.
       { have Hs' := M.star_trans _ _ _ _ _ Hs (M.star_step _ _ _ _ _ (M.step_complete _ _ _ _ Ho)
                                                   (M.star_refl _ _ _)).
         case: (Hsafe _ Hs') => o' /M.step_sound Ho'. by exists o'. }
@@ -161,10 +195,10 @@ End safe.
     the local check of Machine/CodeBound.v ([lcheck]; for compiled
     programs, Compile/Static.v), the static conditions of [l2_instr]
     hold (Refine/Boundary.v) and [l2_ok] reduces to its dynamic part
-    [l2_dyn_ok]: [rocq_extra_args] in range, PUSHACCMANY copying values,
-    and the conditions [l2_dyn] on the state. *)
+    [l2_dyn_ok]: PUSHACCMANY copying values, and the conditions [l2_dyn]
+    on the state. *)
 Definition l2_dyn_ok (prog : list Z) (s : M.state) : Prop :=
-  l2_extra s ∧ pam_ok prog s ∧
+  pam_ok prog s ∧
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_dyn prog op p s.
 
@@ -177,7 +211,7 @@ Lemma l2_ok_of_bound (B : Z → bool) prog gd s0 :
   ∀ s, M.star prog gd s0 s → l2_ok prog s.
 Proof.
 move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst.
-case: (Hdyn s Hst) => Hx [Hpam Hd]. split=> //. split=> // op p Hpc Hop.
+case: (Hdyn s Hst) => Hpam Hd. split=> // op p Hpc Hop.
 have Hb := CodeBound.binv_star B prog gd Hc Hgd _ _ Hb0 Hst.
 have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
 apply: (l2_instr_bound prog gd B Hc Hr Hs op p s Hpc Hp Hop _ (Hd _ _ Hpc Hop)).
@@ -185,16 +219,13 @@ case: (Hsafe s Hst) => o Ho. exists o. exact: M.step_sound.
 Qed.
 
 (** [l2_dyn_ok] from [Dyn.dyn] (which the simulation gives on the runs of
-    compiled code) and [l2_extra]: [rocq_extra_args] counts pending
-    arguments, which are on the stack; that it fits in a tagged integer is
-    a resource bound that L2's unbounded stack does not give. *)
+    compiled code). *)
 Lemma l2_dyn_ok_of_dyn prog gd s0 :
   prog_small prog → safe prog gd s0 →
-  (∀ s, M.star prog gd s0 s → l2_extra s) →
   (∀ s, M.star prog gd s0 s → Dyn.dyn prog s) →
   ∀ s, M.star prog gd s0 s → l2_dyn_ok prog s.
 Proof.
-move=> Hs Hsafe Hx Hd s Hst. split; first exact: Hx. split; first exact: Dyn.dyn_pam (Hd _ Hst).
+move=> Hs Hsafe Hd s Hst. split; first exact: Dyn.dyn_pam (Hd _ Hst).
 move=> op p Hpc Hop. apply: (l2_dyn_bound prog gd Hs op p s Hpc Hop _ (Hd _ Hst)).
 case: (Hsafe s Hst) => o Ho. exists o. exact: M.step_sound.
 Qed.

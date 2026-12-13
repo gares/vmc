@@ -96,8 +96,11 @@
       256 free words, as after the [CHECK_STACK(0)] of [rocq_interprete]'s
       entry), the bound [Boundary.prog_small] on the code words,
       [StaticSyn.wf_branches], loaded values with no code pointer into
-      the program ([CodeBound.nocode]), and [rocq_extra_args] in range on
-      the reachable L2 states ([Progress.l2_extra]); the static
+      the program ([CodeBound.nocode]), the static check that the pending
+      arguments are on the stack ([Pending.depth_ok], decidable) and a
+      loaded [rocq_extra_args] at most the loaded stack size (which, with
+      the capacity bound [Types.stack_max] of the loop's runs, keeps
+      [rocq_extra_args] in range: [Progress.l2_extra]); the static
       conditions hold at the instruction boundaries of compiled code
       (Compile/Static.v), the other dynamic ones on the run of compiled
       code ([compile_program_dyn], Machine/Dyn.v; PLAN.md, "Discharge
@@ -141,7 +144,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOn
   PCUICTyping.
 From VMC.Spec Require Import ConvEta.
 From VMC.Machine Require Import Values Machine.
-From VMC.Machine Require StackCheck CodeBound.
+From VMC.Machine Require StackCheck CodeBound Pending Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect
   ConvLift Conv.
@@ -339,8 +342,8 @@ by subst s3 w; exists (st_accu s2).
 Qed.
 
 (** The precondition of the C loop ([vm_safe_full], Repr/Loop.v) for one
-    side, up to the stack check and [rocq_extra_args] in range on the reachable L2 states
-    ([Progress.l2_extra]): the static part of [Safe.l2_ok] holds at the instruction
+    side, up to the stack checks ([StackCheck.stack_ok], [Pending.depth_ok]) and
+    hypotheses on the loaded state: the static part of [Safe.l2_ok] holds at the instruction
     boundaries of compiled code, given [Boundary.prog_small], [StaticSyn.wf_branches] and
     loaded values with no code pointer into the program ([CodeBound.nocode]), its other
     dynamic conditions on the run of compiled code ([compile_program_dyn]): the loop can be
@@ -360,8 +363,8 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x))
-    (Hextra : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s ->
-             VMC.Refine.Progress.l2_extra s) :
+    (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
+    (Hx0 : (x <= length sp)%nat) :
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
@@ -370,14 +373,19 @@ have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
 have [Hsafe _] := compile_program_safe ge lam ak _ v sp a envv x Hwf Hok Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
   move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
+have Hdyn := compile_program_dyn ge lam ak _ v sp a envv x Hwf Hok Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'
-  (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hextra (compile_program_dyn ge lam ak _ v sp a envv x Hwf Hok Hfv)).
+  (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
+have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s -> Safe.l2_pending s.
+  move=> s Hs q Hq.
+  apply: (Pending.pending_run _ _ _ _ Hdepth (Pending.dinv_init _ _ _ Hdepth Hnocode erefl Hx0) _ Hs q Hq).
+  move=> t1 Ht1. exact: Dyn.dyn_pam (Hdyn t1 Ht1).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge lam) (compile_program_noinfix ge lam) cap σ0 _ Hload Hgd Hsafe'
-          Hstk Hinit Hl2).
+          Hstk Hinit Hl2 Hpend).
 Qed.
 
 (** ** The main theorem *)

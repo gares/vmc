@@ -61,6 +61,7 @@ Section proof_step_RESTART.
         (vl_code L1 ◁ₗ array code_ly (vl_prog L1 `at_type` int i32)) ∗
         (vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h e) ++ stk) (Z.to_nat k) (length bl.(blk_fields) - 3 - Z.to_nat k))) ∗
         ⌜(length stk + length bl.(blk_fields) - 3 + 256 ≤ vl_cap L1)%nat⌝ ∗
+        ⌜Z.of_nat (vl_cap L1) < stack_max⌝ ∗
         (heap_own L1 h)
     ]> $
       ∅

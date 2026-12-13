@@ -376,7 +376,8 @@ void step_RESTART(struct vm_state *s) {
                           "{vl_code L1 = vl_code L}", "{vl_gdp L1 = vl_gdp L}",
                           "[vl_code L1 ◁ₗ array code_ly (vl_prog L1 `at_type` int i32)]",
                           "[vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h e) ++ stk) (Z.to_nat k) (length bl.(blk_fields) - 3 - Z.to_nat k))]",
-                          "{(length stk + length bl.(blk_fields) - 3 + 256 ≤ vl_cap L1)%nat}", "[heap_own L1 h]")]]
+                          "{(length stk + length bl.(blk_fields) - 3 + 256 ≤ vl_cap L1)%nat}", "{Z.of_nat (vl_cap L1) < stack_max}",
+                          "[heap_own L1 h]")]]
         for (i = 0; i < num_args; i++) sp[i] = Field(rocq_env, i + 3);
         rocq_env = Field(rocq_env, 2);
         rocq_extra_args += num_args;

@@ -6,10 +6,15 @@
     [Safe.vm_safe_full], the hypothesis of the dispatch loop for the full
     machine (Refine/Safe.v), provided the code passes the static stack
     check ([StackCheck.stack_ok]), the loaded state satisfies its
-    invariant with the initial capacity [cap] ([StackCheck.inv]), and
-    [rocq_extra_args] fits in a tagged integer on the states of the L2
-    run ([Progress.l2_extra], a resource bound: it counts arguments on the
-    stack). The other dynamic conditions ([Safe.l2_dyn_ok]: PUSHACCMANY
+    invariant with the initial capacity [cap] ([StackCheck.inv]), the
+    code passes the static check of Machine/Pending.v ([Pending.depth_ok],
+    decidable: the pending arguments are on the stack), and the loaded
+    [rocq_extra_args] counts words of the loaded stack ([x ≤ length sp]).
+    Then [rocq_extra_args] is at most the stack size on the reachable L2
+    states ([Pending.pending_run]), hence below [Types.stack_max], which
+    bounds the ghost capacity of the loop's runs (the stack array fits in
+    memory), and so fits in a tagged integer ([Progress.l2_extra]). The
+    other dynamic conditions ([Safe.l2_dyn_ok]: PUSHACCMANY
     copying values, [Boundary.l2_dyn] of [l2_instr]) hold on the run of
     compiled code ([compile_program_dyn_typed], Machine/Dyn.v,
     [Safe.l2_dyn_ok_of_dyn]). The static conditions of [l2_instr]
@@ -26,7 +31,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICTyping.
 From VMC.Machine Require Import Values Machine.
-From VMC.Machine Require StackCheck CodeBound.
+From VMC.Machine Require StackCheck CodeBound Pending Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
 From VMC.Compile Require StaticSyn Static.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
@@ -56,22 +61,27 @@ Theorem vm_safe_full_compiled gdp cap t σ T lam ρ v sp a envv x σ0
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x))
-    (Hextra : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s ->
-             VMC.Refine.Progress.l2_extra s) :
+    (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
+    (Hx0 : (x <= length sp)%nat) :
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak
   t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
+have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'
-  (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hextra (compile_program_dyn_typed Σ wfΣ Γ ge ak t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hfv)).
+  (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
+have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s -> Safe.l2_pending s.
+  move=> s Hs q Hq.
+  apply: (Pending.pending_run _ _ _ _ Hdepth (Pending.dinv_init _ _ _ Hdepth Hnocode erefl Hx0) _ Hs q Hq).
+  move=> t1 Ht1. exact: Dyn.dyn_pam (Hdyn t1 Ht1).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge lam) (compile_program_noinfix ge lam) cap σ0 _ Hload Hgd Hsafe'
-          Hstk Hinit Hl2).
+          Hstk Hinit Hl2 Hpend).
 Qed.
 
 End SliceSafe.
