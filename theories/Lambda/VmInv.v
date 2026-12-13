@@ -101,8 +101,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
   PCUICRedTypeIrrelevance PCUICClosedTyp PCUICInversion PCUICConversion PCUICSR
   PCUICValidity PCUICWeakeningTyp.
-From VMC.Spec Require Import ConvEta.
-From VMC.Lambda Require Import Translate Denote Conv.
+From VMC.Spec Require Import ConvEta EtaInv.
+From VMC.Lambda Require Import Syntax Otr Translate Denote Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -111,29 +111,13 @@ Set Default Goal Selector "!".
 Section RVm.
 Context {cf : checker_flags} (Σ : global_env_ext).
 
-(** ** Contexts up to eta *)
+(** ** Contexts up to eta ([EtaInv.ctx_eta]) *)
 
-Definition ctx_eta_decl (Δ Δ' : context) (d d' : context_decl) : Type :=
-  (decl_body d = decl_body d') × (Σ ;;; Δ |- decl_type d =η decl_type d').
-
-Definition ctx_eta (Γ Γ' : context) : Prop := ∥ All2_fold ctx_eta_decl Γ Γ' ∥.
-
-Lemma ctx_eta_refl Γ : ctx_eta Γ Γ.
-Proof.
-  constructor; elim: Γ => [|d Γ IH]; constructor => //.
-  by split => //; exact: convSpecη_refl.
-Qed.
-
-Lemma ctx_eta_cons Γ Γ' d d' :
-  ctx_eta Γ Γ' -> decl_body d = decl_body d' -> Σ ;;; Γ |- decl_type d =η decl_type d' ->
-  ctx_eta (Γ ,, d) (Γ' ,, d').
-Proof. by move=> [H] Eb Ht; constructor; constructor. Qed.
-
-Lemma ctx_eta_pres Γ Γ' : ctx_eta Γ Γ' -> ∥ All2_fold (fun _ _ => pres_let_bodies) Γ Γ' ∥.
-Proof.
-  move=> [H]; constructor; elim: H => [|d d' Γ0 Γ0' _ IH [Eb _]]; constructor => //.
-  by rw /pres_let_bodies Eb; case: (decl_body d').
-Qed.
+Local Abbreviation ctx_eta := (ctx_eta Σ).
+Local Abbreviation ctx_eta_refl := (ctx_eta_refl Σ).
+Local Abbreviation ctx_eta_cons := (ctx_eta_cons Σ).
+Local Abbreviation ctx_eta_pres := (ctx_eta_pres Σ).
+Local Abbreviation ctx_eta_length := (ctx_eta_length Σ).
 
 Lemma ctx_eta_lb Γ Γ' : ctx_eta Γ Γ' -> ctx_lb Γ' Γ.
 Proof.
@@ -141,8 +125,6 @@ Proof.
   by rw /pres_let_bodies -Eb; case: (decl_body d).
 Qed.
 
-Lemma ctx_eta_length Γ Γ' : ctx_eta Γ Γ' -> #|Γ'| = #|Γ|.
-Proof. by move=> [H]; rw (All2_fold_length H). Qed.
 
 (** ** The relation *)
 
@@ -371,6 +353,71 @@ Record eta_meta : Prop := {
      ci1 = ci2 /\
      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
                R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2) }.
+
+(** ** [inv_eta] fails for [R_vm]: closures denote too many terms
+
+    [clos_term t] ([Conv.clos_term]) only says that [t] is denoted by a
+    closure value, and [Denote.den_clos] (like [Otr.o_lam]) relates a
+    closure of code [b] to any [t] whose application to fresh variables
+    has code [b], without typing: [tRel n] is denoted by the closure of
+    code [Lapp (Lrel (S n)) [Lrel 0]] ([clos_term_rel]). So [inv_eta]
+    applies to a variable [x : SProp], and its conclusion, which [R_vm]
+    can only meet by typing [x y], is false ([R_vm_not_vm_inv]); hence
+    [eta_meta] (field [em_fun]) is false for every [Σ]
+    ([eta_meta_false]), and so is the conjunction of the hypotheses of
+    [R_vm_vm_inv]. This is not about eta: the fix is on the side of the
+    denotation of closures (only abstractions and partially applied
+    constructors, up to reduction, which is what evaluating well-typed
+    code produces), see [clos_prod] below. *)
+
+Lemma clos_term_rel n : clos_term Σ (tRel n).
+Proof.
+  exists [], 1, (Lapp (Lrel (S n)) [Lrel 0]).
+  have := den_clos Σ [] [] (tRel n) 1 (Lapp (Lrel (S n)) [Lrel 0]) (Forall2_nil _) ltac:(lia).
+  rw subst_empty; apply.
+  apply: (o_app Σ (tRel (S n)) [tRel 0]) => //; first exact: o_rel.
+  by constructor; [exact: o_rel | constructor].
+Qed.
+
+Section NotVmInv.
+Context (wfΣ : wf Σ).
+
+Let Γ0 := [vass (mkBindAnn nAnon Relevant) (tSort sSProp)].
+
+(** A variable whose type is a sort has no product type. *)
+Lemma rel_sort_not_prod Γ n d s na A B :
+  nth_error Γ n = Some d -> decl_type d = tSort s ->
+  Σ ;;; Γ |- tRel n : tProd na A B -> False.
+Proof.
+  move=> Hn Hd /(inversion_Rel Σ wfΣ) [d' [_ [Hn' Hc]]].
+  move: Hn'; rw Hn => -[?]; subst d'.
+  move: Hc; rw Hd /= => Hc.
+  exact: ws_cumul_pb_Sort_Prod_inv _ Hc.
+Qed.
+
+Lemma ty_rel0 : Σ ;;; Γ0 |- tRel 0 : tSort sSProp.
+Proof. by have := @type_Rel cf Σ Γ0 0 _ wf_Γ0 erefl. Qed.
+
+Theorem R_vm_not_vm_inv : ~ vm_inv Σ R_vm.
+Proof.
+  move=> H.
+  have HR : R_vm Γ0 (tRel 0) (tRel 0) := R_vm_types Γ0 _ _ _ _ ty_rel0 ty_rel0.
+  have [na [A [Γ2 [T1 [T2 [_ [[H1] _]]]]]]] := inv_eta _ _ H _ _ _ HR (or_introl (clos_term_rel 0)).
+  move: H1; rw /= => /(inversion_App Σ wfΣ) [na' [A' [B' [Hf _]]]].
+  exact: rel_sort_not_prod (Γ0 ,, vass na A) 1 _ sSProp na' A' B' erefl erefl Hf.
+Qed.
+
+Theorem eta_meta_false : ~ eta_meta.
+Proof.
+  move=> Heta.
+  have [na1 [A1 [B1 [_ [_ [_ [[Hp] _]]]]]]] :=
+    em_fun Heta Γ0 Γ0 (tRel 0) (tRel 0) _ _ (ctx_eta_refl Γ0) ty_rel0 ty_rel0
+      (or_intror (ex_intro _ sSProp (ex_intro _ sSProp (conj erefl erefl))))
+      (or_introl (clos_term_rel 0)).
+  exact: rel_sort_not_prod Γ0 0 _ sSProp _ _ _ erefl erefl Hp.
+Qed.
+
+End NotVmInv.
 
 Section Discharge.
 Context (wfΣ : wf Σ) (Hmono : mono_inds) (Heta : eta_meta).
