@@ -201,7 +201,8 @@ Definition sw_typed (K : nat) (ci : case_info) (ρ : env) (pt : lambda) (brs : l
 (** Every closure in the value is [clos_typed], every stuck match is
     [sw_typed] and stuck on an accumulator. Fixpoints have no
     requirement: the L3 model never reads them (Refine/Repr.v has no
-    representation of [Vinfix] yet). *)
+    representation of [Vinfix] yet); the accumulator a stuck fixpoint is
+    stuck on is ready, since [whd_accu] goes through it. *)
 Inductive vready (K : nat) : value -> Prop :=
 | rd_clos ρ n b : clos_typed K ρ n b -> vready K (Vclos ρ n b)
 | rd_int tag : vready K (Vint tag)
@@ -216,6 +217,6 @@ with aready (K : nat) : atom -> Prop :=
 | ard_switch a args ci ρ pt brs :
     vready K (Vaccu a args) -> sw_typed K ci ρ pt brs ->
     aready K (Aswitch (Vaccu a args) ci ρ pt brs)
-| ard_fix acc ρ defs i args : aready K (Afix acc ρ defs i args).
+| ard_fix acc ρ defs i args : vready K acc -> aready K (Afix acc ρ defs i args).
 
 End Ready.
