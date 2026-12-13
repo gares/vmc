@@ -25,7 +25,9 @@
     original conclusion, that L1 evaluates. [SimBack.eval_ok_not_wrong]:
     [Hsafe1] follows from [eval_ok] (so from [Hterm] and typing, by
     [SimTyped.eval_ok_of_typed]), so these theorems generalise the
-    originals. *)
+    originals. [Hsafe1] also follows from typing alone
+    ([Progress.vm_not_wrong]): Main/HaltingTyped.v states these theorems
+    without it. *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.

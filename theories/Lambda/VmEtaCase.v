@@ -4,7 +4,10 @@
     return-type and branch part of [VmInv.em_frame_case]) holds under
     [wf Σ], [VmInv.mono_inds Σ] and [EtaInv.eta_inv Σ]; hence
     [eta_meta_of_inv'] derives [VmInv.eta_meta] from [eta_inv] and
-    [VmEta.clos_prod] alone.
+    [VmEta.clos_prod] alone, and, [clos_prod] being proved
+    ([VmEta.clos_prod_of_wf]), [eta_meta_of_inv''] from [eta_inv] alone;
+    then [R_vm_vm_inv_of_inv]: [R_vm] is an invariant of the conversion
+    test ([VmInv.vm_inv]) under [wf Σ], [mono_inds Σ] and [eta_inv Σ].
 
     Below two matches with spine-convertible scrutinees, [VmEtaSpine]
     gives the same inductive type, eta-convertible parameters and binder
@@ -333,5 +336,18 @@ Qed.
 (** [eta_meta] from [eta_inv] and [clos_prod] alone. *)
 Corollary eta_meta_of_inv' : clos_prod Σ -> eta_meta Σ.
 Proof. by move=> Hclos; exact: eta_meta_of_inv Σ wfΣ Hinv Hclos case_bodies_meta_of_inv. Qed.
+
+(** [eta_meta] from [eta_inv] alone: [clos_prod] holds
+    ([VmEta.clos_prod_of_wf]). *)
+Corollary eta_meta_of_inv'' : eta_meta Σ.
+Proof. exact: eta_meta_of_inv' (clos_prod_of_wf Σ wfΣ). Qed.
+
+(** Hence [R_vm] is an invariant of the conversion test ([vm_inv]) under the
+    standard eta metatheory ([eta_inv]) and monomorphic inductive types:
+    the hypotheses of the typed main theorem are no longer contradictory
+    (before closures were restricted to functions, [vm_inv Σ R_vm] was
+    false for every [Σ]). *)
+Corollary R_vm_vm_inv_of_inv : vm_inv Σ (R_vm Σ).
+Proof. exact: R_vm_vm_inv Σ wfΣ Hmono eta_meta_of_inv''. Qed.
 
 End CaseBodies.

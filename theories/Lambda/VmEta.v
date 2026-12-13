@@ -9,10 +9,12 @@
       types), all corollaries of Church–Rosser with eta postponement for
       domain-erased terms (see EtaInv.v);
     - [clos_prod]: a term denoted by a closure, if well typed, has a type
-      that reduces to a product. This is not about eta, and it is {b false}
-      for the current denotation of closures ([VmInv.clos_term_rel]: any
-      term is denoted by the closure of the code of its eta-expansion); it
-      isolates what a corrected denotation must provide;
+      that reduces to a product. This is not about eta: it holds because a
+      closure denotes only functions ([Otr.lam_like]: abstractions and
+      constructors missing arguments, up to reduction), whose types reduce
+      to products ([ClosProd.lambda_type_prod],
+      [ClosProd.ctor_partial_type_prod]); proved here
+      ([clos_prod_of_wf]);
     - [case_bodies_meta]: the part of [em_frame_case] about the return
       types and the branches of two matches (typing of the bodies, in the
       contexts instantiated with eta-convertible parameters); it needs no
@@ -36,7 +38,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
   PCUICInversion PCUICConversion PCUICSR PCUICValidity.
 From VMC.Spec Require Import ConvEta EtaInv.
-From VMC.Lambda Require Import Translate Denote Conv VmInv VmEtaCtor VmEtaSpine.
+From VMC.Lambda Require Import Translate Otr Denote Conv VmInv VmEtaCtor VmEtaSpine ClosProd.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -66,7 +68,32 @@ Definition case_bodies_meta : Prop :=
      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
                R_vm Σ (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2).
 
-Context (wfΣ : wf Σ) (Hinv : eta_inv Σ).
+Context (wfΣ : wf Σ).
+
+(** ** [clos_prod] *)
+
+(** A well-typed function of at least one argument has a type that reduces
+    to a product. *)
+Lemma lam_like_type_prod Γ n t T :
+  lam_like Σ (S n) t -> Σ ;;; Γ |- t : T -> exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
+Proof.
+  move=> /lam_like_shape [[na [A [b Hs]]]|[ind [c [u [args [mib [oib [cdecl [tag [Hs [Hi Hlt]]]]]]]]]]] HT.
+  - have [Hr] := sred_red Σ Γ [] _ _ Hs; rw !subst_empty in Hr.
+    exact: lambda_type_prod wfΣ _ _ _ _ _ (subject_reduction _ _ _ _ _ wfΣ HT Hr).
+  - have [Hr] := sred_red Σ Γ [] _ _ Hs; rw !subst_empty in Hr.
+    exact: ctor_partial_type_prod wfΣ _ _ _ _ _ _ _ _ _ _ Hi Hlt
+      (subject_reduction _ _ _ _ _ wfΣ HT Hr).
+Qed.
+
+Theorem clos_prod_of_wf : clos_prod.
+Proof.
+  move=> Γ t T [ρ [n [b Hd]]] HT.
+  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | |]; subst.
+  case: n Hn HL Hd => [|n] Hn HL Hd; first lia.
+  exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ HL) HT.
+Qed.
+
+Context (Hinv : eta_inv Σ).
 
 (** ** [em_relevance] *)
 

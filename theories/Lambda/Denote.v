@@ -3,12 +3,15 @@
     [denote Σ v t] ("[v] denotes [t]", written [v ≈ t] in PLAN.md) relates a
     value of the accumulator semantics to a PCUIC term:
     - a closure of arity [n] and code [b] denotes, with its environment
-      substituted, any term [t] such that [t] applied to [n] fresh variables
-      has code [b] ([otr], Otr.v): a λ-abstraction (with merged binders,
-      possibly after beta-reductions done by the optimiser), or a
-      constructor still waiting for parameters or arguments (whose code is
-      the eta-expansion built by [expand_constructor], possibly with some
-      arguments already substituted by [Genlambda.simplify]);
+      substituted, a function [t] of at least [n] arguments ([lam_like],
+      Otr.v) such that [t] applied to [n] fresh variables has code [b]
+      ([otr], Otr.v): a λ-abstraction (with merged binders, possibly after
+      beta-reductions done by the optimiser), or a constructor still
+      waiting for parameters or arguments (whose code is the
+      eta-expansion built by [expand_constructor], possibly with some
+      arguments already substituted by [Genlambda.simplify]), up to
+      reduction. Hence a well-typed term denoted by a closure has a
+      product type ([VmEta.clos_prod]);
     - a block (or an integer) denotes a constructor of any inductive type
       with that tag, applied to its arguments, with arbitrary parameters
       reinserted (which inductive type is fixed by typing, not by the
@@ -17,8 +20,8 @@
     - a product block [Vblock 0 [vd; Vclos ρ n b]] denotes [tProd na A B]
       when [vd] denotes [A] and the closure of the codomain is code for [B]
       under its binder: [B] is [subst σ 1 B0] with [ρ] denoting [σ] and
-      [B0] applied to the other [n - 1] binders of the closure having code
-      [b] (as [o_prod]); the codomain is given by its body, so that its
+      [B0], a function of [n - 1] arguments, applied to the other [n - 1]
+      binders of the closure having code [b] (as [o_prod]); the codomain is given by its body, so that its
       evaluation under a fresh variable is evaluation of [B];
     - an accumulator [Vaccu a args] denotes a neutral term: the term its
       atom denotes, applied to the terms its arguments denote. The atom
@@ -70,14 +73,16 @@ Import ListNotations.
 Section Denotation.
 Context (Σ : global_env).
 
-(** A closure of arity [n] and code [b] denotes [t] when [t] applied to [n]
-    fresh variables has code [b] (Otr.v): [t] may be an abstraction (with
-    any number of binders, merged or not, possibly after reductions) or a
-    constructor waiting for parameters or arguments (whose code is its
-    eta-expansion). *)
+(** A closure of arity [n] and code [b] denotes [t] when [t] is a
+    function of at least [n] arguments ([lam_like], Otr.v) and [t] applied
+    to [n] fresh variables has code [b] (Otr.v): [t] is an abstraction
+    (with any number of binders, merged or not, possibly after reductions)
+    or a constructor waiting for parameters or arguments (whose code is
+    its eta-expansion), up to reduction; not, e.g., a variable (whose
+    eta-expansion has code too). *)
 Inductive denote : value -> term -> Prop :=
 | den_clos ρ σ t n b :
-    Forall2 denote ρ σ -> 0 < n -> otr Σ (mkApps (lift0 n t) (rels n)) b ->
+    Forall2 denote ρ σ -> 0 < n -> lam_like Σ n t -> otr Σ (mkApps (lift0 n t) (rels n)) b ->
     denote (Vclos ρ n b) (subst σ 0 t)
 | den_int ind c u pars mib oib cdecl tag :
     ctor_info Σ ind c mib oib cdecl tag ->
@@ -89,7 +94,7 @@ Inductive denote : value -> term -> Prop :=
     Forall2 denote vs ts ->
     denote (Vblock tag vs) (mkApps (tConstruct ind c u) (pars ++ ts))
 | den_prod vd A ρ σ n b na B0 :
-    denote vd A -> Forall2 denote ρ σ -> 0 < n ->
+    denote vd A -> Forall2 denote ρ σ -> 0 < n -> lam_like Σ (n - 1) B0 ->
     otr Σ (mkApps (lift0 (n - 1) B0) (rels (n - 1))) b ->
     denote (Vblock 0 [vd; Vclos ρ n b]) (tProd na A (subst σ 1 B0))
 | den_accu a args h ts :
@@ -529,7 +534,7 @@ Lemma fix_unfold_red ρ defs i args vs d ids b vr t ts :
   nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
   exists σ' t0 ts',
     ∥ Σ ;;; Γ |- mkApps t ts ⇝* mkApps (subst σ' 0 t0) ts' ∥ /\
-    Forall2 denote (fix_env ρ defs) σ' /\
+    Forall2 denote (fix_env ρ defs) σ' /\ lam_like Σ #|ids| t0 /\
     otr (mkApps (lift0 #|ids| t0) (rels #|ids|)) b /\ Forall2 denote (args ++ vs) ts'.
 Proof.
 move=> Hden Hvs Hd Hbody Hnth Hctor.
@@ -546,7 +551,8 @@ have Hunf : unfold_fix mfix' i = Some (rarg dd, subst (fix_subst mfix' ++ σ0) 0
   by rw Nat.add_0_r.
 exists (fix_subst mfix' ++ σ0), (dbody dd), (ts0 ++ ts); split.
   by rw -mkApps_app; constructor; apply: red1_red; apply: red_fix Hunf Hcons.
-by split => //; apply: fix_env_denote.
+split; first exact: fix_env_denote.
+by split => //; apply: otr_decompose_like Hbd Hbody.
 Qed.
 
 (** The key lemma, for well-typed terms: evaluation of code for a term is
@@ -573,9 +579,9 @@ Proof.
     exists t'; split => //; apply: red_sq_trans Hr _; constructor.
     by rw /= Nat.sub_0_r Ht' lift0_p; apply: refl_red.
   - (* Llam *)
-    move=> {}ρ ids b t σ /otr_Llam_inv [Hn E] Hρ _; exists (subst σ 0 t); split.
-      by constructor; apply: refl_red.
-    exact: den_clos Hρ Hn E.
+    move=> {}ρ ids b t σ Ht Hρ _; have [Hn E] := otr_Llam_inv _ _ _ _ Ht.
+    exists (subst σ 0 t); split; first by constructor; apply: refl_red.
+    exact: den_clos Hρ Hn (otr_Llam_like _ _ _ _ Ht) E.
   - (* Lapp *)
     move=> {}ρ f args vf vs {}v _ IHargs _ IHf _ IHapp t σ
       /otr_Lapp_inv [h [targs [Hs [_ [Eh Eargs]]]]] Hρ Hwt0.
@@ -687,13 +693,13 @@ Proof.
     by apply: (den_accu _ _ [] _ []) => //; apply: da_ind.
   - (* Lprod: the codomain is a closure, the domain is evaluated *)
     move=> {}ρ dom codom vd vc _ IHd Hc _ t σ
-      /otr_Lprod_inv_body [na [A [B [ids [b [Hs [EA [Ec [Hn Hb]]]]]]]]] Hρ Hwt0; subst codom.
+      /otr_Lprod_inv_body [na [A [B [ids [b [Hs [EA [Ec [Hn [HB Hb]]]]]]]]]] Hρ Hwt0; subst codom.
     have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
     inversion Hc; subst.
     have [A' [[HA] HdA]] := IHd _ _ EA Hρ (welltyped_prod_dom _ wfΣ _ _ _ _ Hwt).
     exists (tProd na A' (subst σ 1 B)); split.
       by apply: red_sq_trans Hr0 _; constructor; rw /=; apply: red_prod_l.
-    exact: den_prod HdA Hρ Hn Hb.
+    exact: den_prod HdA Hρ Hn HB Hb.
   - (* Llet: the definition is evaluated, then the body *)
     move=> {}ρ na d b vd {}v _ IHd _ IHb t σ
       /otr_Llet_inv [h [pre [a [post [Hs [Ea Eb]]]]]] Hρ Hwt0.
@@ -739,7 +745,7 @@ Proof.
     by exists (t' :: ts'); split; constructor.
   - (* exact application of a closure *)
     move=> {}ρ n b vs {}v Hne Hlen _ IHb t ts Hden Hvs Hwt.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
     have Hn' : #|ts| = #|vs| by rw (Forall2_length Hvs).
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ0).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -747,17 +753,18 @@ Proof.
     exact: IHb _ _ Hb Hρ' Hwt.
   - (* partial application of a closure *)
     move=> {}ρ n b vs Hne Hlt t ts Hden Hvs _.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
     have Hn' : #|ts| = #|vs| by rw (Forall2_length Hvs).
     exists (mkApps (subst σ0 0 t0) ts); split; first by constructor; apply: refl_red.
     rw -subst_saturate_gen -Hn'; apply: den_clos.
     + by apply: Forall2_app => //; apply: Forall2_rev.
     + lia.
+    + exact: lam_like_rels.
     + by rw mkApps_lift_rels //; lia.
   - (* over-application of a closure *)
     move=> {}ρ n b vs1 vs2 v1 {}v Hne1 Hlen Hne2 _ IHb _ IHapp t ts Hden Hvs.
     case/Forall2_app_inv_l: Hvs => ts1 [ts2 [Hvs1 [Hvs2 ->]]] Hwt.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
     have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
     have Hρ' : Forall2 denote (List.rev vs1 ++ ρ) (List.rev ts1 ++ σ0).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -796,7 +803,7 @@ Proof.
     by apply: firstn_length_le; have := nth_error_Some_length Hnth; lia.
   - (* unfolding of a fixpoint, with exactly as many arguments as its body *)
     move=> {}ρ defs i args vs d ids b vr {}v Hne Hd Hbody Hnth Hctor Hlen _ IHb t ts Hden Hvs Hwt.
-    have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
+    have [σ' [t0 [ts' [Hr [Hσ' [Hl0 [Hb Hall]]]]]]] :=
       fix_unfold_red _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
     have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
     have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall).
@@ -808,18 +815,19 @@ Proof.
     by rw -subst_saturate_gen Hn'.
   - (* unfolding of a fixpoint, with fewer arguments than its body *)
     move=> {}ρ defs i args vs d ids b vr Hne Hd Hbody Hnth Hctor Hlt t ts Hden Hvs _.
-    have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
+    have [σ' [t0 [ts' [Hr [Hσ' [Hl0 [Hb Hall]]]]]]] :=
       fix_unfold_red _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
     have Hn' : #|ts'| = #|args ++ vs| by rw (Forall2_length Hall).
     exists (mkApps (subst σ' 0 t0) ts'); split => //.
     rw -subst_saturate_gen -Hn'; apply: den_clos.
     + by apply: Forall2_app => //; apply: Forall2_rev.
     + lia.
+    + exact: lam_like_rels.
     + by rw mkApps_lift_rels //; lia.
   - (* unfolding of a fixpoint, with more arguments than its body *)
     move=> {}ρ defs i args vs vs1 vs2 d ids b vr v1 {}v Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2
       _ IHb _ IHapp t ts Hden Hvs Hwt.
-    have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
+    have [σ' [t0 [ts' [Hr [Hσ' [Hl0 [Hb Hall]]]]]]] :=
       fix_unfold_red _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
     have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
     move: Hall; rw Heq => /Forall2_app_inv_l [ts1 [ts2 [Hvs1 [Hvs2 Ets]]]]; subst ts'.

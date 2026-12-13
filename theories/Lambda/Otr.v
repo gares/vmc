@@ -10,10 +10,13 @@
     [otr]-related pair, so it holds for the code the VM runs.
 
     The rules mirror the translation, generalised where the passes need it:
-    - an abstraction [Llam ids b] is code for any [t] such that [t] applied
-      to [#|ids|] fresh variables has code [b] ([o_lam]): this covers
+    - an abstraction [Llam ids b] is code for a function [t] of at least
+      [#|ids|] arguments ([lam_like]: abstractions and constructors still
+      waiting for arguments, up to reduction) such that [t] applied to
+      [#|ids|] fresh variables has code [b] ([o_lam]): this covers
       abstractions (merged or not, after beta-reductions inside) and
-      eta-expanded constructors, partially applied or not;
+      eta-expanded constructors, partially applied or not, and nothing
+      else (in particular not the eta-expansion of a variable);
     - [Llet na d b] is code for an application [mkApps h (pre ++ a :: post)]
       when [d] is code for [a] and [b] is code for the application with [a]
       replaced by a fresh variable ([o_let]);
@@ -21,7 +24,8 @@
       ([sval_term]);
     - the codomain [Llam ids b] of [Lprod] is code for the body [B] of the
       product under its binder ([o_prod]: [B] applied to the other
-      [#|ids| - 1] fresh variables has code [b]), not only for an
+      [#|ids| - 1] fresh variables has code [b], [B] being a function of
+      [#|ids| - 1] arguments), not only for an
       abstraction over [B]: the conversion test evaluates the codomain under
       a fresh variable, and needs that evaluation to be one of [B] (Conv.v);
     - [Lfix i defs] is code for a block of fixpoints [tFix mfix i] whose
@@ -38,6 +42,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
 From VMC.Lambda Require Import Syntax Translate.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
+Local Open Scope sigma_scope.
 
 (** [rels n] = [[tRel (n-1); ...; tRel 0]]. *)
 Fixpoint rels (n : nat) : list term :=
@@ -51,6 +56,99 @@ Proof. by elim: n => //= n ->. Qed.
 
 Lemma rels_add p q : rels (p + q) = map (lift0 q) (rels p) ++ rels q.
 Proof. by elim: p => //= p ->; rw Nat.add_comm. Qed.
+
+(** ** Instantiation of fresh variables *)
+
+Lemma lift0_inst n t : lift0 n t = inst (↑^n) t.
+Proof. by rw lift0_rename rename_inst; apply: inst_ext; apply: ren_shiftk. Qed.
+
+Lemma lift1_inst_shift t : lift0 1 t = inst ↑ t.
+Proof. by rw lift0_inst; apply: inst_ext => i. Qed.
+
+Lemma liftn_inst n σ t : lift0 n (inst σ t) = inst (⇑^n σ) (lift0 n t).
+Proof.
+rw !lift0_inst !inst_assoc; apply: inst_ext => i.
+by rw (shiftn_Upn n σ i).
+Qed.
+
+Lemma lift1_inst σ t : lift0 1 (inst σ t) = inst (⇑ σ) (lift0 1 t).
+Proof. by rw liftn_inst; apply: inst_ext; apply: Upn_1. Qed.
+
+Lemma Upn_lt n σ i : i < n -> (⇑^n σ) i = tRel i.
+Proof. by move=> H; rw -(@up_Upn n σ i) /up; case: Nat.leb_spec => //; lia. Qed.
+
+Lemma Upn_ids n : ⇑^n ids =1 ids.
+Proof.
+move=> i; rw -(@up_Upn n ids i) /up; case: Nat.leb_spec => H //=.
+by rw /ids; f_equal; lia.
+Qed.
+
+Lemma inst_Upn_ids n t : inst (⇑^n ids) t = t.
+Proof. by rw (inst_ext _ _ (Upn_ids n)) subst_ids. Qed.
+
+Lemma Upn_shift j i : (⇑^j ↑) i = tRel (if j <=? i then S i else i).
+Proof.
+rw -(@up_Upn j ↑ i) /up; case: Nat.leb_spec => H //=.
+cbn; f_equal; lia.
+Qed.
+
+Lemma Upn_shiftk j k i : (⇑^j (↑^k)) i = tRel (if j <=? i then k + i else i).
+Proof.
+rw -(@up_Upn j (↑^k) i) /up; case: Nat.leb_spec => H //=.
+cbn; f_equal; lia.
+Qed.
+
+Lemma inst_rels n σ : map (inst (⇑^n σ)) (rels n) = rels n.
+Proof.
+suff H : forall k, k <= n -> map (inst (⇑^n σ)) (rels k) = rels k by apply: H.
+elim=> [|k IH] Hk //=.
+rw IH; first lia.
+by rw Upn_lt //; lia.
+Qed.
+
+Lemma mkApps_lift_inst n σ t :
+  mkApps (lift0 n (inst σ t)) (rels n) = inst (⇑^n σ) (mkApps (lift0 n t) (rels n)).
+Proof. by rw inst_mkApps inst_rels liftn_inst. Qed.
+
+Lemma inst_rels_consn l σ : map (inst (List.rev l ⋅n σ)) (rels #|l|) = l.
+Proof.
+elim: l σ => //= x l IH σ.
+have E t : inst ((List.rev l ++ [x]) ⋅n σ) t = inst (List.rev l ⋅n (x ⋅ σ)) t.
+  apply: inst_ext => i; rw (subst_consn_app i) /subst_consn.
+  case: (nth_error _ _) => //; case: (_ - _) => [|k] //=.
+  by case: k => [|k] /=.
+have -> : map (inst ((List.rev l ++ [x]) ⋅n σ)) (rels #|l|) = l.
+  rw -[RHS](IH (x ⋅ σ)); apply: map_ext => t; exact: E.
+rw (subst_consn_app #|l|) subst_consn_ge List.length_rev // Nat.sub_diag.
+by rw /subst_consn.
+Qed.
+
+Lemma inst_lift0_consn l σ t : inst (List.rev l ⋅n σ) (lift0 #|l| t) = inst σ t.
+Proof.
+rw lift0_inst inst_assoc; apply: inst_ext.
+by apply: subst_consn_shiftn; rw List.length_rev.
+Qed.
+
+(** Instantiating the [#|l|] first of [#|l| + j] fresh variables by [l]. *)
+Lemma inst_saturate j l σ t :
+  inst (⇑^j (List.rev l ⋅n σ)) (mkApps (lift0 (#|l| + j) t) (rels (#|l| + j))) =
+  mkApps (lift0 j (inst σ t)) (map (lift0 j) l ++ rels j).
+Proof.
+rw inst_mkApps rels_add map_app map_map inst_rels.
+rw (Nat.add_comm #|l| j) -(simpl_lift t #|l| 0 j 0); try lia.
+rw -liftn_inst inst_lift0_consn; congr mkApps; congr app.
+have -> : map (lift0 j) l = map (lift0 j) (map (inst (List.rev l ⋅n σ)) (rels #|l|)).
+  by rw inst_rels_consn.
+rw map_map; apply: map_ext => x.
+by rw -liftn_inst.
+Qed.
+
+Lemma inst_saturate0 l σ t :
+  inst (List.rev l ⋅n σ) (mkApps (lift0 #|l| t) (rels #|l|)) = mkApps (inst σ t) l.
+Proof.
+have := inst_saturate 0 l σ t; rw Nat.add_0_r lift0_id map_lift0 app_nil_r => <-.
+by apply: inst_ext => i; rw (Upn_0 _ i).
+Qed.
 
 (** ** Substitutive reduction *)
 
@@ -127,11 +225,37 @@ Inductive sval_term : term -> sconst -> Prop :=
     #|args| = cstr_arity cdecl -> 0 < #|args| -> Forall2 sval_term args cs ->
     sval_term (mkApps (tConstruct ind c u) (pars ++ args)) (SCblock tag cs).
 
+(** [lam_like n t]: [t] is a function of at least [n] arguments, up to
+    substitutive reduction: [n] abstractions, possibly ending (or
+    replaced, from some point on) by a constructor still waiting for at
+    least the remaining arguments; a function of [n] arguments whose
+    application to [n] fresh variables is a function of [m] arguments is
+    a function of [n + m] arguments ([ll_app]: the optimiser merges the
+    binders of an abstraction with those of its body, [mkLlam], when the
+    body only reduces to an abstraction). This is what evaluating the code of a
+    well-typed term produces as a closure of arity [n]: an abstraction
+    (with merged binders, possibly after beta-reductions by the
+    optimiser) or an eta-expanded constructor, partially applied or not.
+    It is what makes a closure denote a term of product type
+    ([VmEta.clos_prod]): without it, the closure of
+    [Lapp (Lrel (S n)) [Lrel 0]] (the eta-expansion of a variable) would
+    be code for the variable [tRel n] itself, of any type. *)
+Inductive lam_like : nat -> term -> Prop :=
+| ll_zero t : lam_like 0 t
+| ll_red n t t1 : sred Σ t t1 -> lam_like n t1 -> lam_like n t
+| ll_lam n na A b : lam_like n b -> lam_like (S n) (tLambda na A b)
+| ll_ctor n ind c u args mib oib cdecl tag :
+    ctor_info Σ ind c mib oib cdecl tag -> n + #|args| <= ind_npars mib + cstr_arity cdecl ->
+    lam_like n (mkApps (tConstruct ind c u) args)
+| ll_app n m t :
+    lam_like n t -> lam_like m (mkApps (lift0 n t) (rels n)) -> lam_like (n + m) t.
+
 Inductive otr : term -> lambda -> Prop :=
 | o_red t t1 l : sred Σ t t1 -> otr t1 l -> otr t l
 | o_rel n : otr (tRel n) (Lrel n)
 | o_lam t ids b :
-    0 < #|ids| -> otr (mkApps (lift0 #|ids| t) (rels #|ids|)) b -> otr t (Llam ids b)
+    0 < #|ids| -> lam_like #|ids| t -> otr (mkApps (lift0 #|ids| t) (rels #|ids|)) b ->
+    otr t (Llam ids b)
 | o_app h args lf las :
     args <> [] -> otr h lf -> Forall2 otr args las -> otr (mkApps h args) (Lapp lf las)
 | o_int ind c u pars mib oib cdecl tag :
@@ -151,7 +275,8 @@ Inductive otr : term -> lambda -> Prop :=
 | o_sort s : otr (tSort s) (Lsort s)
 | o_ind ind : otr (tInd ind []) (Lind ind)
 | o_prod na A B ld ids b :
-    otr A ld -> 0 < #|ids| -> otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b ->
+    otr A ld -> 0 < #|ids| -> lam_like (#|ids| - 1) B ->
+    otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b ->
     otr (tProd na A B) (Lprod ld (Llam ids b))
 | o_let h pre a post na d b :
     otr a d ->
@@ -185,6 +310,13 @@ move=> H; remember (Llam ids b) as l eqn:E; induction H; try discriminate.
 - by case: E => <- <-.
 Qed.
 
+Lemma otr_Llam_like t ids b : otr t (Llam ids b) -> lam_like #|ids| t.
+Proof.
+move=> H; remember (Llam ids b) as l eqn:E; induction H; try discriminate.
+- exact: ll_red H (IHotr E).
+- by case: E => <- _.
+Qed.
+
 (** The body of an abstraction, or the term itself ([decompose_Llam]). *)
 Lemma otr_decompose_inv t l ids b : otr t l -> decompose_Llam l = (ids, b) ->
   otr (mkApps (lift0 #|ids| t) (rels #|ids|)) b.
@@ -192,6 +324,14 @@ Proof.
 case: l => /=; try by move=> *; match goal with E : (_, _) = (_, _) |- _ => case: E => <- <- end;
   rw lift0_id.
 move=> ids' b' /otr_Llam_inv [_ H] [<- <-]; exact: H.
+Qed.
+
+Lemma otr_decompose_like t l ids b : otr t l -> decompose_Llam l = (ids, b) ->
+  lam_like #|ids| t.
+Proof.
+case: l => /=; try by move=> *; match goal with E : (_, _) = (_, _) |- _ => case: E => <- _ end;
+  exact: ll_zero.
+by move=> ids' b' /otr_Llam_like H [<- _].
 Qed.
 
 Lemma otr_Lapp_inv t f ls : otr t (Lapp f ls) ->
@@ -265,7 +405,8 @@ Qed.
 
 Lemma otr_Lprod_inv_body t ld lc : otr t (Lprod ld lc) ->
   exists na A B ids b, sred Σ t (tProd na A B) /\ otr A ld /\ lc = Llam ids b /\
-    0 < #|ids| /\ otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b.
+    0 < #|ids| /\ lam_like (#|ids| - 1) B /\
+    otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b.
 Proof.
 move=> H; remember (Lprod ld lc) as l eqn:E; induction H; try discriminate.
 - have [na [A [B [ids [b [Hr Hrest]]]]]] := IHotr E.
@@ -318,18 +459,114 @@ have -> : mkApps (lift0 (S n) (tLambda na A t)) (rels (S n)) =
 rw -(subst10_lift_rel n t); apply: sred_mkApps_f; exact: sred_beta.
 Qed.
 
+(** ** Functions of [n] arguments *)
+
+(** The general form: a function of [n] arguments, instantiated and
+    applied to [k] arguments, is a function of [n - k]. *)
+Lemma lam_like_inst_mkApps n t : lam_like n t ->
+  forall σ args, lam_like (n - #|args|) (mkApps (inst σ t) args).
+Proof.
+elim=> {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u args0 mib oib cdecl tag Hi Hn
+              |n m t _ IH1 _ IH2] σ args.
+- exact: ll_zero.
+- exact: ll_red (sred_mkApps_f _ _ _ _ (sred_inst _ σ _ _ Hs)) (IH σ args).
+- have Eu : inst (up 1 σ) b = inst (⇑ σ) b.
+    by apply: inst_ext => i; rw (up_Upn i) (Upn_1 σ i).
+  case: args => [|a args] /=.
+    by rw Nat.sub_0_r Eu; apply: ll_lam; have := IH (⇑ σ) []; rw /= Nat.sub_0_r.
+  apply: ll_red (sred_mkApps_f _ _ _ args (sred_beta _ _ _ _ _)) _.
+  have -> : subst10 a (inst (up 1 σ) b) = inst (a ⋅ σ) b.
+    rw Eu /subst1 subst_inst inst_assoc; apply: inst_ext => -[|i].
+      by rw /subst_compose /= ?Upn_0 /=; sigma.
+    by rw /subst_compose /= ?Upn_0 /=; sigma; rw /subst_compose inst_assoc; sigma.
+  exact: IH.
+- rw inst_mkApps -mkApps_app /=; case: (Nat.leb_spec #|args| n) => H.
+  + by apply: ll_ctor Hi _; rw length_app length_map; lia.
+  + have -> : n - #|args| = 0 by lia. exact: ll_zero.
+- case: (Nat.leb_spec #|args| n) => H.
+  + have -> : n + m - #|args| = (n - #|args|) + m by lia.
+    apply: ll_app; first exact: IH1.
+    set k := n - #|args|; have En : n = #|args| + k by rw /k; lia.
+    have := IH2 (⇑^k (List.rev args ⋅n σ)) [].
+    rw /= Nat.sub_0_r En inst_saturate.
+    by rw lift_mkApps -mkApps_app.
+  + have [a1 [a2 [E Ha1]]] : exists a1 a2, args = a1 ++ a2 /\ #|a1| = n.
+      by exists (firstn n args), (skipn n args); rw firstn_skipn firstn_length_le //; lia.
+    subst args n; have := IH2 (List.rev a1 ⋅n σ) a2.
+    rw inst_saturate0 -mkApps_app length_app.
+    by rw (_ : #|a1| + m - (#|a1| + #|a2|) = m - #|a2|) //; lia.
+Qed.
+
+Lemma lam_like_inst σ n t : lam_like n t -> lam_like n (inst σ t).
+Proof. by move=> H; have := lam_like_inst_mkApps _ _ H σ []; rw /= Nat.sub_0_r. Qed.
+
+Lemma lam_like_lift n k j t : lam_like n t -> lam_like n (lift j k t).
+Proof. by rw lift_rename rename_inst; apply: lam_like_inst. Qed.
+
+Lemma lam_like_subst s k n t : lam_like n t -> lam_like n (subst s k t).
+Proof. by rw subst_inst; apply: lam_like_inst. Qed.
+
+Lemma lam_like_mkApps n t args : lam_like n t -> lam_like (n - #|args|) (mkApps t args).
+Proof. by move=> H; have := lam_like_inst_mkApps _ _ H ids args; rw subst_ids. Qed.
+
+Lemma lam_like_app n t a : lam_like n t -> lam_like (n - 1) (tApp t a).
+Proof. by move=> H; exact: (lam_like_mkApps _ _ [a] H). Qed.
+
+Lemma lam_like_le m n t : m <= n -> lam_like n t -> lam_like m t.
+Proof.
+move=> Hm H; elim: H m Hm => {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u args mib oib cdecl tag Hi Hn
+                                   |n m' t H1 IH1 H2 IH2] m Hm.
+- have -> : m = 0 by lia. exact: ll_zero.
+- exact: ll_red Hs (IH _ Hm).
+- case: m Hm => [|m] Hm; first exact: ll_zero.
+  by apply: ll_lam; apply: IH; lia.
+- by apply: ll_ctor Hi _; lia.
+- case: (Nat.leb_spec m n) => H; first exact: IH1.
+  have -> : m = n + (m - n) by lia.
+  by apply: ll_app H1 _; apply: IH2; lia.
+Qed.
+
+(** Applied to [k] fresh variables, a function of [n] arguments is a
+    function of [n - k]. *)
+Lemma lam_like_rels n k t : lam_like n t -> lam_like (n - k) (mkApps (lift0 k t) (rels k)).
+Proof.
+move=> H; have := lam_like_mkApps _ _ (rels k) (lam_like_lift _ 0 k _ H).
+by rw length_rels.
+Qed.
+
+(** The shape of a function of at least one argument: an abstraction or a
+    constructor missing arguments, up to reduction. *)
+Lemma lam_like_shape n t : lam_like (S n) t ->
+  (exists na A b, sred Σ t (tLambda na A b)) \/
+  (exists ind c u args mib oib cdecl tag, sred Σ t (mkApps (tConstruct ind c u) args) /\
+     ctor_info Σ ind c mib oib cdecl tag /\ #|args| < ind_npars mib + cstr_arity cdecl).
+Proof.
+move=> H; remember (S n) as m eqn:E; elim: H n E => {m t}
+  [t|m t t1 Hs _ IH|m na A b _ _|m ind c u args mib oib cdecl tag Hi Hm|k m t _ IH1 _ IH2] n E //.
+- case: (IH n E) => [[na [A [b Hr]]]|[ind [c [u [args [mib [oib [cdecl [tag [Hr Hrest]]]]]]]]]].
+  + by left; exists na, A, b; exact: sred_trans Hs Hr.
+  + by right; exists ind, c, u, args, mib, oib, cdecl, tag; split => //; exact: sred_trans Hs Hr.
+- by left; exists na, A, b; exact: sred_refl.
+- right; exists ind, c, u, args, mib, oib, cdecl, tag; split; first exact: sred_refl.
+  by split => //; lia.
+- case: k E IH1 IH2 => [|k] E IH1 IH2; last exact: IH1 k erefl.
+  by have := IH2 n E; rw /= lift0_id.
+Qed.
+
 (** An abstraction over a term with code [Llam ids b] has code
     [Llam (na' :: ids) b]; over a term with code [b], code [Llam [na'] b]. *)
 Lemma otr_lam_cons na na' A t ids b :
   otr t (Llam ids b) -> otr (tLambda na A t) (Llam (na' :: ids) b).
 Proof.
-move=> /otr_Llam_inv [Hn H]; apply: o_lam => /=; first lia.
-exact: o_red (sred_lam_rels _ _ _ _) H.
+move=> Ht; have [Hn H] := otr_Llam_inv _ _ _ Ht; apply: o_lam => /=; first lia.
+- by apply: ll_lam; apply: otr_Llam_like Ht.
+- exact: o_red (sred_lam_rels _ _ _ _) H.
 Qed.
 
 Lemma otr_lam_one na na' A t b : otr t b -> otr (tLambda na A t) (Llam [na'] b).
 Proof.
-move=> H; apply: o_lam => //=; apply: o_red (sred_lam_rels _ _ _ 0) _.
+move=> H; apply: o_lam => //=; first by apply: ll_lam; apply: ll_zero.
+apply: o_red (sred_lam_rels _ _ _ 0) _.
 by rw /= lift0_id.
 Qed.
 
@@ -338,11 +575,11 @@ Lemma otr_Lprod_inv t ld lc : otr t (Lprod ld lc) ->
   exists na A B ids b, sred Σ t (tProd na A B) /\ otr A ld /\ lc = Llam ids b /\
     otr (tLambda na A B) (Llam ids b).
 Proof.
-move/otr_Lprod_inv_body => [na [A [B [ids [b [Hr [HA [Ec [Hn Hb]]]]]]]]].
+move/otr_Lprod_inv_body => [na [A [B [ids [b [Hr [HA [Ec [Hn [HB Hb]]]]]]]]]].
 exists na, A, B, ids, b; do 3 split => //.
 have E : #|ids| = S (#|ids| - 1) by lia.
-apply: o_lam Hn _.
-rw E; exact: o_red (sred_lam_rels na A B (#|ids| - 1)) Hb.
+apply: o_lam Hn _ _; rw E; first exact: ll_lam.
+exact: o_red (sred_lam_rels na A B (#|ids| - 1)) Hb.
 Qed.
 
 End Otr.
