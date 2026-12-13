@@ -233,13 +233,13 @@ inversion Hv; subst.
 - (* vr_fix_partial *) by exfalso; apply: Hnofix.
 - (* vr_fix_grab: GRAB in a fixpoint body, the closure of the RESTART at
      [lbl + 2] *)
-  match goal with H : fix_code _ _ _ _ _ _ _ |- _ => rename H into Hfc end.
+  match goal with H : fix_code _ _ _ _ _ _ _ _ |- _ => rename H into Hfc end.
   match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
   match goal with H : vs <> [] |- _ => rename H into Hvs end.
   match goal with
   | Hd : nth_error _ _ = Some ?d, Hl : nth_error _ _ = Some ?l, Hdec : decompose_Llam _ = (?ids, _) |- _ =>
       have [ids' [b' [l' [st [body [st' [mx [Hd' [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] :=
-        (proj2 (proj2 Hfc)) _ _ Hd;
+        (proj1 (proj2 (proj2 Hfc))) _ _ Hd;
       rw Hdec in Hd'; case: Hd' => ? ?; subst ids' b';
       rw Hl in Hl'; case: Hl' => ?; subst l'
   end.
