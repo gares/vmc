@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Generate the sources of a Rocq 9.3.0 build whose VM runs the verified C.
 
-Usage: gen_hybrid.py --mode {hybrid,switch} --upstream BYTERUN --verified CSRC
+Usage: gen_hybrid.py --mode MODE --upstream BYTERUN --verified CSRC
                      --refinedc-h REFINEDC_H --out BYTERUN_OUT
+                     [--root-dune ROOT_DUNE_IN ROOT_DUNE_OUT]
+
+MODE is one of hybrid, switch, hybrid-lto, hybrid-inline, hybrid-nosync.
 
 BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
 (c/src), BYTERUN_OUT the kernel/byterun of the copied Rocq tree to write
@@ -30,8 +33,40 @@ BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
 Mode switch is the control: upstream's interpreter with switch dispatch and
 nothing else changed, to separate the cost of the dispatch from the cost of
 the sync.
+
+The other modes are performance experiments on top of hybrid, with the
+same verified sources (compiled unchanged) and the same glue semantics:
+
+  hybrid-lto     as hybrid, the C files of kernel/byterun compiled with
+                 -flto -ffat-lto-objects and the executables linked with
+                 -flto (an env stanza in Rocq's root dune file, written
+                 from ROOT_DUNE_IN to ROOT_DUNE_OUT), so that GCC can inline
+                 the step functions of vm_slice.c / vm_ext.c into
+                 rocq_interprete at link time.
+  hybrid-inline  one translation unit: rocq_interp.c #includes vm_slice.c
+                 and vm_ext.c (the macros they define are saved and
+                 restored around the #include with push_macro/pop_macro,
+                 so upstream's code keeps OCaml's). Every function they
+                 define, and the trusted functions, is first declared
+                 static inline always_inline (a later declaration without
+                 storage class keeps internal linkage, C11 6.2.2p5), so the
+                 definitions are those of c/src, unchanged; dispatch_* and
+                 rocq_interprete_slice are declared static, unused, dropped.
+                 The sync is unchanged.
+  hybrid-nosync  as hybrid-inline, and the interpreter's registers pc, sp,
+                 accu, rocq_env, rocq_extra_args are the fields of the
+                 struct vm_state (macros) instead of locals copied in and
+                 out around each verified step. The struct's global_data
+                 is not a GC root (upstream's CAMLparam rocq_global_data
+                 is): it is set from rocq_global_data before each verified
+                 step and never copied back; the verified handlers read it
+                 only before any allocation (GETGLOBAL, PUSHGETGLOBAL,
+                 MAKESWITCHBLOCK before rocq_makeswitchblock_save). With
+                 every function inlined the struct's address does not
+                 escape, so GCC can keep its fields in registers.
 """
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -173,6 +208,25 @@ def gen_fix_code(fix_c):
     return after_line(fix_c, '#include "rocq_fix_code.h"', NO_THREADED)
 
 
+def function_definitions(sources):
+    """[(ret, name, params)] of the top-level function definitions of the
+    verified .c files (unindented `ret name(params) {`)."""
+    defs = []
+    for src in sources:
+        for m in re.finditer(r"^(void|value) (\w+)\(([^()]*)\) \{", src, re.M):
+            defs.append((m.group(1), m.group(2), m.group(3)))
+    return defs
+
+
+def defined_macros(sources):
+    names = []
+    for src in sources:
+        for m in re.finditer(r"^\s*#\s*define\s+(\w+)", src, re.M):
+            if m.group(1) not in names and not m.group(1).endswith("_H"):
+                names.append(m.group(1))
+    return names
+
+
 def check_stack_block(interp):
     """The text of upstream's check_stack block, without its label and the
     final Next."""
@@ -182,26 +236,89 @@ def check_stack_block(interp):
     return m.group(1)
 
 
-def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None):
+VMC_INLINE = "static inline __attribute__((always_inline))"
+
+
+def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
+               inline=None):
+    """inline: None (hybrid), or (defs, macros, digest) for the single
+    translation unit of modes hybrid-inline and hybrid-nosync."""
     text = after_line(interp, '#include "rocq_values.h"', NO_THREADED)
     if mode == "switch":
         return text, []
+    nosync = mode == "hybrid-nosync"
     names, reg_lines = regs
     cs = check_stack_block(interp)
-    trusted = [
-        "",
-        "/* ==== VMC hybrid (tools/vmbuild/gen_hybrid.py) ====",
-        "   The machine state of the verified handlers (c/src/vm_state.h, RefinedC",
-        "   annotations removed; same declaration otherwise), the verified step",
-        "   functions (c/src/vm_slice.c, c/src/vm_ext.c, compiled unchanged in",
-        "   their own translation units), and the trusted functions they call,",
-        "   implemented here with upstream's own macros. */",
-        "",
-        struct,
-        "",
-        "_Static_assert(sizeof(struct vm_state) == 6 * sizeof(value), \"struct vm_state layout\");",
-        "",
-    ] + [protos[f] for f in sorted(protos)] + [
+    if inline is None:
+        head = [
+            "",
+            "/* ==== VMC hybrid (tools/vmbuild/gen_hybrid.py) ====",
+            "   The machine state of the verified handlers (c/src/vm_state.h, RefinedC",
+            "   annotations removed; same declaration otherwise), the verified step",
+            "   functions (c/src/vm_slice.c, c/src/vm_ext.c, compiled unchanged in",
+            "   their own translation units), and the trusted functions they call,",
+            "   implemented here with upstream's own macros. */",
+            "",
+            struct,
+            "",
+            "_Static_assert(sizeof(struct vm_state) == 6 * sizeof(value), \"struct vm_state layout\");",
+            "",
+        ] + [protos[f] for f in sorted(protos)]
+        tstatic = ""
+    else:
+        defs, macros, digest = inline
+        head = [
+            "",
+            "/* ==== VMC %s (tools/vmbuild/gen_hybrid.py) ====" % mode,
+            "   The verified handlers (c/src/vm_slice.c, c/src/vm_ext.c, sha256 of",
+            "   the verified files: %s)" % digest,
+            "   are #included below, in this translation unit, unchanged. Their",
+            "   functions and the trusted functions are first declared static inline",
+            "   always_inline, so that they are inlined into rocq_interprete as",
+            "   upstream's handlers are; the verified loop (dispatch_*,",
+            "   rocq_interprete_slice) is declared static and, unused, dropped. The",
+            "   macros of the verified headers are saved before and restored after",
+            "   the #include: upstream's code keeps OCaml's definitions. */",
+            "",
+            "struct vm_state;",
+            "%s value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);" % VMC_INLINE,
+            "%s void rocq_check_stack(struct vm_state *s);" % VMC_INLINE,
+            "%s void rocq_ensure_stack(struct vm_state *s, int size);" % VMC_INLINE,
+        ]
+        for ret, name, params in defs:
+            st = "static" if name.startswith("dispatch") or name == "rocq_interprete_slice" else VMC_INLINE
+            head.append("%s %s %s(%s);" % (st, ret, name, params))
+        head += ['#pragma push_macro("%s")' % m for m in macros]
+        head += ["#undef %s" % m for m in macros]
+        head += ['#include "vm_slice.c"', '#include "vm_ext.c"']
+        head += ["#undef %s" % m for m in macros]
+        head += ['#pragma pop_macro("%s")' % m for m in macros]
+        head += [
+            "",
+            "_Static_assert(sizeof(struct vm_state) == 6 * sizeof(value), \"struct vm_state layout\");",
+        ]
+        tstatic = VMC_INLINE + " "
+    if nosync:
+        sync = [
+            "/* hybrid-nosync: the registers are the struct's fields (macros in",
+            "   rocq_interprete); its global_data, not a GC root, is set from the root",
+            "   rocq_global_data before each verified step. */",
+            "#define VMC_SYNC_IN do { vmc_st.global_data = rocq_global_data; } while (0)",
+            "#define VMC_SYNC_OUT do { } while (0)",
+        ]
+    else:
+        sync = [
+            "/* Register locals -> struct before a verified step, struct -> locals",
+            "   after it. rocq_global_data is not changed by the handlers; its copy",
+            "   in the struct is a GC root as the local is (CAMLparam2). */",
+            "#define VMC_SYNC_IN do { vmc_st.pc = pc; vmc_st.sp = sp; vmc_st.accu = accu; \\",
+            "    vmc_st.env = rocq_env; vmc_st.extra_args = rocq_extra_args; \\",
+            "    vmc_st.global_data = rocq_global_data; } while (0)",
+            "#define VMC_SYNC_OUT do { pc = vmc_st.pc; sp = vmc_st.sp; accu = vmc_st.accu; \\",
+            "    rocq_env = vmc_st.env; rocq_extra_args = vmc_st.extra_args; \\",
+            "    rocq_global_data = vmc_st.global_data; } while (0)",
+        ]
+    trusted = head + [
         "",
         "/* The register macros of c/src/vm_state.h: inside the trusted functions",
         "   below, upstream's macros (Setup_for_gc, Restore_after_gc, CHECK_STACK,",
@@ -211,7 +328,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None):
         "/* Rocq_alloc_small(result, wosize, tag) of rocq_interp.c:118-129, i.e.",
         "   OCaml's Alloc_small with Setup_for_gc/Restore_after_gc around the",
         "   minor collection. */",
-        "value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag) {",
+        tstatic + "value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag) {",
         "  value vmc_result;",
         "  Rocq_alloc_small(vmc_result, wosize, tag);",
         "  return vmc_result;",
@@ -219,26 +336,16 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None):
         "",
         "/* The check_stack block of rocq_interprete (text copied from upstream;",
         "   its Next is the return). */",
-        "void rocq_check_stack(struct vm_state *s) {",
+        tstatic + "void rocq_check_stack(struct vm_state *s) {",
         cs,
         "}",
         "",
         "/* CHECK_STACK(size) (rocq_interp.c:103-109). */",
-        "void rocq_ensure_stack(struct vm_state *s, int size) {",
+        tstatic + "void rocq_ensure_stack(struct vm_state *s, int size) {",
         "  CHECK_STACK(size);",
         "}",
         "",
-    ] + ["#undef %s" % n for n in names] + [
-        "",
-        "/* Register locals -> struct before a verified step, struct -> locals",
-        "   after it. rocq_global_data is not changed by the handlers; its copy",
-        "   in the struct is a GC root as the local is (CAMLparam2). */",
-        "#define VMC_SYNC_IN do { vmc_st.pc = pc; vmc_st.sp = sp; vmc_st.accu = accu; \\",
-        "    vmc_st.env = rocq_env; vmc_st.extra_args = rocq_extra_args; \\",
-        "    vmc_st.global_data = rocq_global_data; } while (0)",
-        "#define VMC_SYNC_OUT do { pc = vmc_st.pc; sp = vmc_st.sp; accu = vmc_st.accu; \\",
-        "    rocq_env = vmc_st.env; rocq_extra_args = vmc_st.extra_args; \\",
-        "    rocq_global_data = vmc_st.global_data; } while (0)",
+    ] + ["#undef %s" % n for n in names] + [""] + sync + [
         "/* ==== end VMC hybrid ==== */",
         "",
     ]
@@ -250,13 +357,33 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None):
     decl_anchor = "  opcode_t curr_instr;\n#endif\n"
     if decl_anchor not in text:
         die("declaration anchor not found")
-    text = text.replace(decl_anchor, decl_anchor + (
-        "  /* VMC hybrid: the machine state handed to the verified step functions;\n"
-        "     its global_data is registered as a local root, as rocq_global_data. */\n"
-        "  struct vm_state vmc_st;\n"
-        "  value *vmc_gd_root = &vmc_st.global_data;\n"
-        "  vmc_st.global_data = rocq_global_data;\n"
-        "  CAMLxparamN(vmc_gd_root, 1);\n"), 1)
+    if nosync:
+        regs_decl = ("#ifdef PC_REG\n  register code_t pc PC_REG;\n  register value * sp SP_REG;\n"
+                     "  register value accu ACCU_REG;\n#else\n  register code_t pc;\n"
+                     "  register value * sp;\n  register value accu;\n#endif\n")
+        if text.count(regs_decl) != 1:
+            die("register declarations not found")
+        text = text.replace(regs_decl, (
+            "  /* VMC hybrid-nosync: the registers are the fields of the struct\n"
+            "     handed to the verified step functions (no copy in and out); its\n"
+            "     global_data is set from rocq_global_data before each step. */\n"
+            "  struct vm_state vmc_st;\n"
+            "#define pc (vmc_st.pc)\n#define sp (vmc_st.sp)\n#define accu (vmc_st.accu)\n"
+            "#define rocq_env (vmc_st.env)\n#define rocq_extra_args (vmc_st.extra_args)\n"
+            "  rocq_env = vmc_arg_env;\n  rocq_extra_args = vmc_arg_extra_args;\n"
+            "  vmc_st.global_data = rocq_global_data;\n"), 1)
+        sig = "value rocq_env, long rocq_extra_args)\n{"
+        if text.count(sig) != 1:
+            die("signature of rocq_interprete not found")
+        text = text.replace(sig, "value vmc_arg_env, long vmc_arg_extra_args)\n{", 1)
+    else:
+        text = text.replace(decl_anchor, decl_anchor + (
+            "  /* VMC hybrid: the machine state handed to the verified step functions;\n"
+            "     its global_data is registered as a local root, as rocq_global_data. */\n"
+            "  struct vm_state vmc_st;\n"
+            "  value *vmc_gd_root = &vmc_st.global_data;\n"
+            "  vmc_st.global_data = rocq_global_data;\n"
+            "  CAMLxparamN(vmc_gd_root, 1);\n"), 1)
 
     out, pos, done = [], 0, []
     for m in re.finditer(r"Instruct\((\w+)\)\s*\{", text):
@@ -295,14 +422,31 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None):
     missing = sorted(set(table) - set(done))
     if missing:
         die("verified opcodes without an upstream handler: %s" % missing)
-    return "".join(out), done
+    text = "".join(out)
+    if nosync:
+        m = re.search(r"\nvalue rocq_interprete\n\(code_t rocq_pc[^)]*\)\n\{", text)
+        if not m:
+            die("rocq_interprete not found")
+        end = match_brace(text, m.end() - 1) + 1
+        text = (text[:end] + "\n#undef pc\n#undef sp\n#undef accu\n#undef rocq_env\n"
+                "#undef rocq_extra_args\n" + text[end:])
+    return text, done
 
 
-def gen_dune(dune):
+LTO_CFLAGS = "-flto=auto -ffat-lto-objects"
+
+
+def gen_dune(dune, mode):
     stanza = ("  (names rocq_fix_code rocq_float64 rocq_memory rocq_values rocq_interp)\n"
               "  (flags :standard (:include %{project_root}/config/dune.c_flags)))")
     if stanza not in dune:
         die("foreign_stubs stanza of kernel/byterun/dune not found")
+    if mode in ("hybrid-inline", "hybrid-nosync"):
+        # rocq_interp.c includes the verified files: their RefinedC
+        # annotations (-Wno-attributes) and <refinedc.h> (-I .).
+        return dune.replace(stanza, stanza[:-2] + (
+            "\n  ; VMC %s: rocq_interp.c #includes vm_slice.c, vm_ext.c\n"
+            "  -Wno-attributes -I .))" % mode), 1)
     extra = ("\n ; VMC hybrid: the verified handlers (c/src), compiled unchanged; GCC\n"
              " ; ignores their RefinedC annotations (C2x attributes), hence\n"
              " ; -Wno-attributes; -I . for <refinedc.h> (dune compiles in this\n"
@@ -313,12 +457,31 @@ def gen_dune(dune):
              "  (names vm_slice vm_ext)\n"
              "  (flags :standard (:include %{project_root}/config/dune.c_flags) -Wno-attributes\n"
              "   -I .))")
-    return dune.replace(stanza, stanza + extra, 1)
+    dune = dune.replace(stanza, stanza + extra, 1)
+    if mode == "hybrid-lto":
+        flags = "(:include %{project_root}/config/dune.c_flags)"
+        if dune.count(flags) != 2:
+            die("flags of the foreign_stubs stanzas not found")
+        dune = dune.replace(flags, flags + " " + LTO_CFLAGS)
+    return dune
+
+
+def gen_root_dune(dune):
+    """hybrid-lto: the executables (which link kernel/byterun's stubs) are
+    linked with -flto, in the release profile used by -p."""
+    rel = "(ocamlopt_flags :standard -O3 -unbox-closures))\n"
+    if dune.count(rel) < 1:
+        die("release env of the root dune file not found")
+    return dune.replace(rel, rel[:-2] + (
+        "\n          ; VMC hybrid-lto: link-time optimisation of the C stubs\n"
+        "          (link_flags (:standard -ccopt -flto=auto)))\n"), 1)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["hybrid", "switch"], required=True)
+    ap.add_argument("--mode", required=True,
+                    choices=["hybrid", "switch", "hybrid-lto", "hybrid-inline", "hybrid-nosync"])
+    ap.add_argument("--root-dune", nargs=2, metavar=("IN", "OUT"))
     ap.add_argument("--upstream", required=True)
     ap.add_argument("--verified", required=True)
     ap.add_argument("--refinedc-h", required=True)
@@ -349,16 +512,29 @@ def main():
     for op, calls in table.items():
         if calls[0] not in protos:
             die("no definition of %s" % calls[0])
-    text, done = gen_interp(interp, "hybrid", table, protos, vm_state_struct(state_h),
-                            register_macros(state_h))
+    inline = None
+    if a.mode in ("hybrid-inline", "hybrid-nosync"):
+        h = hashlib.sha256()
+        for f in VERIFIED_FILES:
+            h.update(rd(a.verified, f).encode())
+        verified_texts = [rd(a.verified, f) for f in VERIFIED_FILES]
+        inline = (function_definitions([slice_c, ext_c]), defined_macros(verified_texts),
+                  h.hexdigest())
+    text, done = gen_interp(interp, a.mode, table, protos, vm_state_struct(state_h),
+                            register_macros(state_h), inline)
     wr("rocq_interp.c", text)
-    wr("dune", gen_dune(dune))
+    wr("dune", gen_dune(dune, a.mode))
+    if a.mode == "hybrid-lto":
+        if not a.root_dune:
+            die("mode hybrid-lto needs --root-dune")
+        root = open(a.root_dune[0]).read()
+        open(a.root_dune[1], "w").write(gen_root_dune(root))
     for f in VERIFIED_FILES:
         shutil.copyfile(os.path.join(a.verified, f), os.path.join(a.out, f))
     shutil.copyfile(a.refinedc_h, os.path.join(a.out, "refinedc.h"))
     cs = sorted(op for op in done if "rocq_check_stack" in table[op])
-    print("gen_hybrid: %d opcodes run the verified step functions: %s"
-          % (len(done), " ".join(sorted(done))))
+    print("gen_hybrid (%s): %d opcodes run the verified step functions: %s"
+          % (a.mode, len(done), " ".join(sorted(done))))
     print("gen_hybrid: followed by rocq_check_stack: %s" % " ".join(cs))
 
 
