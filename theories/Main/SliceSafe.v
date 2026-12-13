@@ -52,7 +52,7 @@ Proof.
 have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak
   t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hfv.
 apply: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc Hprog_int32
-          (compile_program_tailcall ge lam) cap σ0 _ Hload Hgd _ Hstk Hinit Hl2).
+          (compile_program_tailcall ge lam) (compile_program_noinfix ge lam) cap σ0 _ Hload Hgd _ Hstk Hinit Hl2).
 move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
 Qed.
 

@@ -468,6 +468,8 @@ Section rules.
     - iDestruct "Hv" as "[$ Hv]". unfold intptr; simpl_type.
       iDestruct "Hv" as (aid ? ? ?) "?". iExists aid. iFrame. iPureIntro. split_and!; congruence.
     - iDestruct "Hv" as "[$ %]". iPureIntro. congruence.
+    - iDestruct "Hv" as "[$ Hv]". unfold intptr; simpl_type.
+      iDestruct "Hv" as (aid ? ? ?) "?". iExists aid. iFrame. iPureIntro. split_and!; congruence.
   Qed.
   Definition type_cast_vmword_id_inst := [instance type_cast_vmword_id].
   Global Existing Instance type_cast_vmword_id_inst | 5.

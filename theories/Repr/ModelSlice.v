@@ -102,9 +102,17 @@ Definition env_fields (h : gmap blk block) (w : word) : list word :=
   from_option blk_fields [] (h !! wptr_blk w).
 
 (** A collection keeps the blocks of the roots. *)
+Lemma collect_root_word ws h h2 w b : collect ws h h2 → w ∈ ws → word_blk w = Some b → h2 !! b = h !! b.
+Proof.
+  move=> [R [HR [_ ->]]] Hw Hb. have ? := HR w b Hw Hb.
+  case E: (h !! b) => [bl|].
+  - apply map_lookup_filter_Some. split; [done|]. done.
+  - apply map_lookup_filter_None. by left.
+Qed.
+
 Lemma collect_root ws h h2 b : collect ws h h2 → WPtr b ∈ ws → h2 !! b = h !! b.
 Proof.
-  move=> [R [HR [_ ->]]] Hb. have ? := HR b Hb.
+  move=> [R [HR [_ ->]]] Hb. have ? := HR (WPtr b) b Hb eq_refl.
   case E: (h !! b) => [bl|].
   - apply map_lookup_filter_Some. split; [done|]. done.
   - apply map_lookup_filter_None. by left.

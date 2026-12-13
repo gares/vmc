@@ -138,9 +138,17 @@ Section sim.
     closure_code σ w = Some c → repr_val (st_heap σ) v w → M.code_val v = Some cp →
     repr_cp cp c.
   Proof.
-    move=> + Hv. rw /closure_code.
-    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc]; subst => //=.
-    by rw Hb => -[<-] [<-].
+    move=> + Hv.
+    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc|cps env i b cs ws Hb Hcs Hws Hi|];
+      subst => //=.
+    - rw /closure_code Hb. by move=> [<-] [<-].
+    - move=> /closure_code_inv [b' [k [bl [/ptr_word_inj [<- <-] [_ [Hb' Hf]]]]]] Hcp.
+      rw Hb in Hb'. case: Hb' => ?; subst bl. rw nth_error_lookup in Hcp.
+      have Hl : (i < length cs)%nat by rw -(Forall2_length _ _ _ Hcs); exact: lookup_lt_Some Hcp.
+      move: Hf => /=. rw (_ : Z.to_nat (3 * Z.of_nat i) = (3 * i)%nat); first lia.
+      rw rec_funs_code //. move=> [<-].
+      case: (lookup_lt_is_Some_2 cs i Hl) => c' Hc'. rw (list_lookup_total_correct _ _ _ Hc').
+      exact: (Forall2_lookup_lr _ _ _ _ _ _ Hcs Hcp Hc').
   Qed.
 
   Lemma nth_val_repr h sp stk n w v :
@@ -357,7 +365,7 @@ Section sim.
       rw -Z.add_assoc in Hofs.
       move: Hstep; dec Hf. rw fetch_operand Hsz; simpl_exec.
       rw (sizes_mod _ _ Hsz Hsz0).
-      inversion Ha as [| |t fs' b' ws Hb' Hfs|cp info env' b' c' ws Hb' Hc' Hfs|k Ek|cp b' c' Hb' Hc'|cp c' Hc'];
+      inversion Ha as [| |t fs' b' ws Hb' Hfs|cp info env' b' c' ws Hb' Hc' Hfs|k Ek|cp b' c' Hb' Hc'|cp c' Hc'|? ? ? ? ? ? ? ? ? ?|? ? ? ? ?];
         subst; simpl_exec => //.
       + move: Hb; rw Hb' => -[? _]; subst. rw -block_index_idx in Hofs.
         case: (_ && _) => //. rw fetch_operand Hofs; simpl_exec => -[<-].
@@ -391,7 +399,7 @@ Section sim.
         cbn beta iota. by rw opcode_of_word_number. }
       have E1 : Z.to_nat (Z.of_nat extra + 1) = S extra by lia.
       rw E1 in Hdrop *.
-      inversion He as [| |? ? ? ? ? ?|cp info env' b' c0 ws Hb' Hc0 Hfs| |? ? ? ? ?|? ? ?];
+      inversion He as [| |? ? ? ? ? ?|cp info env' b' c0 ws Hb' Hc0 Hfs| |? ? ? ? ?|? ? ?|? ? ? ? ? ? ? ? ? ?|? ? ? ? ?];
         subst; move: Hstep; rw /M.step; cbn [M.st_pc]; rw Hdec; simpl_exec => //.
       move: Hbe; rw Hb' => -[<-] /=.
       have Hsub : h ⊆ <[b := Block Closure_tag (WCode c0 :: WInt info ::

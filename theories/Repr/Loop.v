@@ -26,7 +26,9 @@ Definition loop_ops : list opcode :=
    RETURN; RESTART; GRAB; CLOSURE; MAKEBLOCK; MAKEBLOCK1; MAKEBLOCK2; MAKEBLOCK3; MAKEBLOCK4;
    SWITCH; PUSHFIELDS; GETFIELD0; GETFIELD1; GETFIELD; CONST0; CONST1; CONST2; CONST3;
    PUSHCONST0; PUSHCONST1; PUSHCONST2; PUSHCONST3; PUSHCONSTINT; CONSTINT; ACCUMULATE;
-   MAKESWITCHBLOCK; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY; GETGLOBAL; PUSHGETGLOBAL].
+   MAKESWITCHBLOCK; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY; GETGLOBAL; PUSHGETGLOBAL;
+   CLOSUREREC; GRABREC; OFFSETCLOSURE0; OFFSETCLOSURE1; OFFSETCLOSURE;
+   PUSHOFFSETCLOSURE0; PUSHOFFSETCLOSURE1; PUSHOFFSETCLOSURE].
 
 (** The run of the full machine with a ghost stack capacity
     (Machine/Capacity.v): a handler step of [op] from [σ] (at the opcode)
@@ -256,7 +258,7 @@ Section loop.
   Lemma collect_sub ws ws' h h' :
     collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
   Proof.
-    move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> b Hb. apply: HR. by apply: Hsub.
+    move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw. apply: HR. by apply: Hsub.
   Qed.
 
   (** A collection after the step (the signal check of [check_stack]). *)
@@ -371,12 +373,12 @@ Section loop.
     move=> Hs Hr Hpc Hop.
     case: (safe_step_y _ _ _ _ _ _ _ PUSHENVACCMANY ltac:(by do 2 apply list_elem_of_further; left) Hs Hr Hpc Hop)
       => σ' [Hh [_ [Hc _]]].
-    inversion Hh; subst.
+    inversion Hh; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end;
     do 2 match goal with H : operand _ _ = Some _ |- _ =>
-      case: (operand_inv _ _ _ H) => _ ?; clear H end.
+      case: (operand_inv _ _ _ H) => _ ?; clear H end;
     repeat match goal with H : prog !! ?i = Some _ |- context [prog !!! ?i] =>
-      rw (list_lookup_total_correct _ _ _ H) end.
-    move: Hc => /=. rw length_app length_take length_drop /=. lia.
+      rw (list_lookup_total_correct _ _ _ H) end;
+    move: Hc => /=; rw length_app length_take length_drop /=; lia.
   Qed.
 
   (** The capacity after ENSURESTACKCAPACITY. *)
@@ -397,7 +399,7 @@ Ltac pre_inv0 :=
   | H : (_, _) ∈ _ |- _ => mem_inv H
   | H : operand _ _ = Some _ |- _ => apply operand_inv in H; destruct H
   | H : closure_code _ _ = Some _ |- _ =>
-      apply closure_code_inv in H; destruct H as (? & ? & ? & ? & ?); subst
+      apply closure_code_inv in H; destruct H as (? & ? & ? & ? & ? & ? & ?); subst
   end; simpl in *.
 
 (** Use [c_ok]'s condition on the first operand. *)
@@ -456,16 +458,16 @@ Section pre_slice.
 
   Lemma pre_APPLY pc stk a e x h σ' :
     handler prog APPLY (St pc stk a e x h) σ' → c_ok prog APPLY (St pc stk a e x h) →
-    ∃ n b tg c fs, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 < n ∧
-      a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)).
+    ∃ n b k bl c, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 < n ∧
+      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c).
   Proof.
     move=> Hh Hc. pre_inv0. use_cok Hc => ?. do 5 eexists; split_and!; try done.
   Qed.
 
   Lemma pre_APPLY1 pc stk a e x h σ' :
     handler prog APPLY1 (St pc stk a e x h) σ' → c_ok prog APPLY1 (St pc stk a e x h) →
-    ∃ w1 stk' b tg c fs, stk = w1 :: stk' ∧ a = WPtr b ∧
-      h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+    ∃ w1 stk' b k bl c, stk = w1 :: stk' ∧ a = ptr_word b k ∧ 0 ≤ k ∧
+      h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv0. destruct stk as [|w1 stk]; [simpl in *; lia|].
     do 6 eexists; split_and!; try done; apply Hc.
@@ -473,8 +475,8 @@ Section pre_slice.
 
   Lemma pre_APPLY2 pc stk a e x h σ' :
     handler prog APPLY2 (St pc stk a e x h) σ' → c_ok prog APPLY2 (St pc stk a e x h) →
-    ∃ w1 w2 stk' b tg c fs, stk = w1 :: w2 :: stk' ∧ a = WPtr b ∧
-      h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+    ∃ w1 w2 stk' b k bl c, stk = w1 :: w2 :: stk' ∧ a = ptr_word b k ∧ 0 ≤ k ∧
+      h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 stk]]; [simpl in *; lia..|].
     do 7 eexists; split_and!; try done; apply Hc.
@@ -482,8 +484,8 @@ Section pre_slice.
 
   Lemma pre_APPLY3 pc stk a e x h σ' :
     handler prog APPLY3 (St pc stk a e x h) σ' → c_ok prog APPLY3 (St pc stk a e x h) →
-    ∃ w1 w2 w3 stk' b tg c fs, stk = w1 :: w2 :: w3 :: stk' ∧ a = WPtr b ∧
-      h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+    ∃ w1 w2 w3 stk' b k bl c, stk = w1 :: w2 :: w3 :: stk' ∧ a = ptr_word b k ∧ 0 ≤ k ∧
+      h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 [|w3 stk]]]; [simpl in *; lia..|].
     do 8 eexists; split_and!; try done; apply Hc.
@@ -491,8 +493,8 @@ Section pre_slice.
 
   Lemma pre_APPLY4 pc stk a e x h σ' :
     handler prog APPLY4 (St pc stk a e x h) σ' → c_ok prog APPLY4 (St pc stk a e x h) →
-    ∃ w1 w2 w3 w4 stk' b tg c fs, stk = w1 :: w2 :: w3 :: w4 :: stk' ∧ a = WPtr b ∧
-      h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+    ∃ w1 w2 w3 w4 stk' b k bl c, stk = w1 :: w2 :: w3 :: w4 :: stk' ∧ a = ptr_word b k ∧ 0 ≤ k ∧
+      h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ 0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 [|w3 [|w4 stk]]]]; [simpl in *; lia..|].
     do 9 eexists; split_and!; try done; apply Hc.
@@ -501,7 +503,8 @@ Section pre_slice.
   Lemma pre_RETURN pc stk a e x h σ' :
     handler prog RETURN (St pc stk a e x h) σ' →
     ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat ∧
-      (0 < x → ∃ b tg c fs, a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs))) ∧
+      (0 < x → ∃ b k bl c, a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧
+         bl.(blk_fields) !! Z.to_nat k = Some (WCode c)) ∧
       (x ≤ 0 → ∃ c e' x' rest, drop (Z.to_nat n) stk = WRet c :: e' :: WInt x' :: rest).
   Proof.
     move=> Hh. pre_inv0.

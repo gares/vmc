@@ -23,9 +23,23 @@ Inductive word :=
 | WPtr (b : blk)   (** pointer to the first field of heap block [b] *)
 | WAtom (t : Z)    (** [Atom(t)]: the statically allocated 0-sized block of tag [t] *)
 | WCode (c : Z)    (** code pointer ([Code_val] of a closure): index into [prog] *)
-| WRet (c : Z).    (** return address [StoreRA(pc)]: index into [prog] *)
+| WRet (c : Z)     (** return address [StoreRA(pc)]: index into [prog] *)
+| WInfix (b : blk) (k : Z).
+    (** interior pointer to field [k ≠ 0] of heap block [b]: a pointer to a
+        function of a block of mutually recursive closures built by
+        CLOSUREREC (OCaml's [Infix_tag] pointers, rocq_interp.c:846-875);
+        see [ptr_word] *)
 
 Global Instance word_inhabited : Inhabited word := populate (WInt 0).
+
+(** A pointer to field [k] of block [b]: [WPtr b] for [k = 0], an interior
+    pointer otherwise. The result of the pointer arithmetic of CLOSUREREC,
+    GRABREC and OFFSETCLOSURE, so that the same address has one word. *)
+Definition ptr_word (b : blk) (k : Z) : word := if bool_decide (k = 0) then WPtr b else WInfix b k.
+
+(** The block a word points into. *)
+Definition word_blk (w : word) : option blk :=
+  match w with WPtr b | WInfix b _ => Some b | _ => None end.
 
 (** A heap block: its tag and its fields; [wosize] is the number of fields. *)
 Record block := Block { blk_tag : Z; blk_fields : list word }.
@@ -70,8 +84,40 @@ Definition closure_code (σ : state) (w : word) : option Z :=
       | Some (Block _ (WCode c :: _)) => Some c
       | _ => None
       end
+  | WInfix b k =>
+      (* a function of a block of mutually recursive closures: its code
+         pointer is the field the pointer points to *)
+      match σ.(st_heap) !! b with
+      | Some bl => if bool_decide (0 < k) then
+                     match bl.(blk_fields) !! Z.to_nat k with Some (WCode c) => Some c | _ => None end
+                   else None
+      | _ => None
+      end
   | _ => None
   end.
+
+(** [Code_val(w)]: field [k] of the block [b] that [w] points into. *)
+Lemma closure_code_inv σ w c :
+  closure_code σ w = Some c → ∃ b k bl, w = ptr_word b k ∧ 0 ≤ k ∧ σ.(st_heap) !! b = Some bl ∧
+    bl.(blk_fields) !! Z.to_nat k = Some (WCode c).
+Proof.
+  rw /closure_code. case: w => // b.
+  - case E: (st_heap σ !! b) => [[tg fs0]|] //.
+    case: fs0 E => [|w fs] E //. case: w E => // c' E [<-].
+    by exists b, 0, (Block tg (WCode c' :: fs)).
+  - move=> k. case E: (st_heap σ !! b) => [bl|] //. case_bool_decide as Hk => //.
+    case Ef: (blk_fields bl !! Z.to_nat k) => [[]|] // [<-].
+    exists b, k, bl. rw /ptr_word bool_decide_false; [lia|]. split_and! => //. lia.
+Qed.
+
+Lemma closure_code_ptr_word σ b k bl c :
+  0 ≤ k → σ.(st_heap) !! b = Some bl → bl.(blk_fields) !! Z.to_nat k = Some (WCode c) →
+  closure_code σ (ptr_word b k) = Some c.
+Proof.
+  move=> Hk Hb Hf. rw /ptr_word /closure_code. case_bool_decide as E.
+  - subst k. rw Hb. case: bl Hb Hf => tg [|w fs] //= _ [->]. done.
+  - rw Hb bool_decide_true; [lia|]. by rw Hf.
+Qed.
 
 Inductive handler (prog : list Z) : opcode → state → state → Prop :=
 (* accu = sp[n] *)
@@ -310,14 +356,16 @@ Definition step_all (prog : list Z) (σ σ' : state) : Prop :=
 
     An allocation, and the signal check of [check_stack], may run the
     collector: the heap is then restricted to a set of blocks [R] that
-    contains the blocks of the roots and is closed under the fields. Words
+    contains the blocks of the roots and is closed under the fields
+    (pointers and interior pointers alike: the collector moves a block of
+    mutually recursive closures as a whole). Words
     are logical, so no renaming is involved (moving is in the address map of
     [Repr/Types.v]). [Repr/GC.v] uses the same restriction. *)
 Definition roots_in (R : gset blk) (ws : list word) : Prop :=
-  ∀ b, WPtr b ∈ ws → b ∈ R.
+  ∀ w b, w ∈ ws → word_blk w = Some b → b ∈ R.
 
 Definition heap_closed (h : gmap blk block) (R : gset blk) : Prop :=
-  ∀ b bl b', b ∈ R → h !! b = Some bl → WPtr b' ∈ bl.(blk_fields) → b' ∈ R.
+  ∀ b bl w b', b ∈ R → h !! b = Some bl → w ∈ bl.(blk_fields) → word_blk w = Some b' → b' ∈ R.
 
 (** [h'] is what is left of [h] after a collection with roots [ws]. *)
 Definition collect (ws : list word) (h h' : gmap blk block) : Prop :=
@@ -335,6 +383,91 @@ Definition gc_step (σ σ' : state) : Prop :=
 (** A step of the interpreter: a handler or a collection. *)
 Definition vm_step (prog : list Z) (σ σ' : state) : Prop :=
   step_all prog σ σ' ∨ gc_step σ σ'.
+
+(** ** Fixpoints (CLOSUREREC, GRABREC, OFFSETCLOSURE0..n and the environment
+      accesses through interior pointers)
+
+    The block built by CLOSUREREC for [n] mutually recursive functions
+    (rocq_interp.c:846-875, vmbytegen.ml:46-57) has [3n + nvars] fields:
+    [C0 | info0 | infix_hdr 1 | C1 | info1 | ... | infix_hdr (n-1) | Cn-1 |
+     info(n-1) | fv0 .. fv(nvars-1) | type vector]: field [3j] is the code
+    pointer of function [j], field [3j + 1] its info word
+    [Val_int((n - j) * 3 - 1)] (the offset from its code pointer to the free
+    variables, plus 2), field [3j - 1] ([j > 0]) the [Infix_tag] header
+    [Make_header(3j, Infix_tag, 0)], whose wosize [3j] is the offset of
+    function [j] in the block. A pointer to function [j] is [ptr_word b (3j)].
+    The header is an odd number, i.e. a tagged integer [WInt]. *)
+Definition Infix_tag : Z := 249.
+Definition Atom_fix_tag : Z := 4.
+
+(** [Make_header(3j, Infix_tag, 0) = 3j * 1024 + 249 = 2 * infix_hdr j + 1]. *)
+Definition infix_hdr (j : Z) : Z := 1536 * j + 124.
+
+(** Field [a] of the functions part of the block, for the code pointers [cs]. *)
+Definition rec_word (n : Z) (cs : list Z) (a : nat) : word :=
+  match (a mod 3)%nat with
+  | 0%nat => WCode (cs !!! (a / 3)%nat)
+  | 1%nat => WInt ((n - Z.of_nat (a / 3)) * 3 - 1)
+  | _ => WInt (infix_hdr (Z.of_nat (a / 3) + 1))
+  end.
+
+(** The [3n - 1] fields of the functions of the block. *)
+Definition rec_funs (cs : list Z) : list word :=
+  rec_word (Z.of_nat (length cs)) cs <$> seq 0 (3 * length cs - 1).
+
+(** The label tables of CLOSUREREC: [pc + pc[j]] for the table at [p]. *)
+Definition lbl_at (prog : list Z) (p : Z) (j : nat) : Z := p + prog !!! Z.to_nat (p + Z.of_nat j).
+Definition lbls_at (prog : list Z) (p : Z) (n : nat) : list Z := lbl_at prog p <$> seq 0 n.
+
+(** [Is_accu(w)] of GRABREC (rocq_interp.c:222: [Is_block(w) &&
+    Tag_val(w) == Closure_tag]) on the words it is used on: an integer is
+    not a block; a pointer is an accumulator if its block has
+    [Closure_tag]. Static atoms and interior pointers are not covered (the
+    recursive argument of a fixpoint is a value of an inductive type: an
+    integer, a block, or an accumulator). *)
+Definition is_accu_word (h : gmap blk block) (w : word) : option bool :=
+  match w with
+  | WInt _ => Some false
+  | WPtr b => (λ bl, bool_decide (bl.(blk_tag) = Closure_tag)) <$> h !! b
+  | _ => None
+  end.
+
+Lemma ptr_word_inj b k b' k' : ptr_word b k = ptr_word b' k' → b = b' ∧ k = k'.
+Proof. rw /ptr_word. by do 2 case_bool_decide => //; [move=> [->]|move=> [-> ->]]; subst. Qed.
+
+Lemma word_blk_ptr_word b k : word_blk (ptr_word b k) = Some b.
+Proof. rw /ptr_word. by case_bool_decide. Qed.
+
+Lemma length_rec_funs cs : length (rec_funs cs) = (3 * length cs - 1)%nat.
+Proof. by rw /rec_funs length_fmap length_seq. Qed.
+
+Lemma rec_funs_lookup cs a :
+  (a < 3 * length cs - 1)%nat → rec_funs cs !! a = Some (rec_word (Z.of_nat (length cs)) cs a).
+Proof. move=> Ha. rw /rec_funs list_lookup_fmap lookup_seq_lt //. Qed.
+
+(** The code pointer of function [j]. *)
+Lemma rec_funs_code cs ws j :
+  (j < length cs)%nat → (rec_funs cs ++ ws) !! (3 * j)%nat = Some (WCode (cs !!! j)).
+Proof.
+  move=> Hj. have Hl : (3 * j < length (rec_funs cs))%nat by rw length_rec_funs; lia.
+  rw lookup_app_l // rec_funs_lookup; [lia|]. rw /rec_word.
+  have -> : ((3 * j) mod 3 = 0)%nat by rw Nat.mul_comm Nat.Div0.mod_mul.
+  by rw Nat.mul_comm Nat.div_mul.
+Qed.
+
+(** The info word of function [j]. *)
+Lemma rec_funs_info cs ws j :
+  (j < length cs)%nat →
+  (rec_funs cs ++ ws) !! (3 * j + 1)%nat = Some (WInt ((Z.of_nat (length cs) - Z.of_nat j) * 3 - 1)).
+Proof.
+  move=> Hj. have Hl : (3 * j + 1 < length (rec_funs cs))%nat by rw length_rec_funs; lia.
+  rw lookup_app_l // rec_funs_lookup; [lia|]. rw /rec_word.
+  have -> : ((3 * j + 1) mod 3 = 1)%nat.
+  { rw Nat.add_comm Nat.mul_comm Nat.Div0.mod_add. done. }
+  have -> : ((3 * j + 1) / 3 = j)%nat.
+  { rw Nat.add_comm Nat.mul_comm Nat.div_add //. }
+  done.
+Qed.
 
 (** ** Conditions of the C code beyond the handler relation
 
@@ -396,6 +529,21 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
       (∀ bm tm fm atom, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block tm fm) →
          fm !! 2%nat = Some atom →
          ∃ b t fs, atom = WPtr b ∧ σ.(st_heap) !! b = Some (Block t fs) ∧ 0 ≤ t < 256)
+  (* handlers of the fixpoints (handler_y) *)
+  (* [int] locals: [nfuncs * 3 + nvars] (and the info words and offsets
+     below it); the labels [pc + pc[i]] point into the bytecode *)
+  | CLOSUREREC => ∀ nf nv st, operand prog pc = Some nf → operand prog (pc + 1) = Some nv →
+      operand prog (pc + 2) = Some st →
+      nf * 3 + nv < 2 ^ 31 ∧
+      ∀ j, (j < Z.to_nat nf)%nat →
+        0 ≤ lbl_at prog (pc + 3) j ≤ len ∧ 0 ≤ lbl_at prog (pc + 3 + nf) j ≤ len
+  (* [rocq_extra_args] in a [long]; the code pointer [pc - 3] of the partial
+     application and the RESTART skipped by [pc++] are in the bytecode; the
+     [int] [rec_pos + 3] *)
+  | GRABREC => 2 ≤ pc ∧ pc + 2 ≤ len ∧ 0 ≤ x ≤ tagged_max ∧
+      (∀ rp, operand prog pc = Some rp → rp + 3 < 2 ^ 31)
+  (* the [int] [*pc * 3] *)
+  | OFFSETCLOSURE | PUSHOFFSETCLOSURE => ∀ n, operand prog pc = Some n → - 2 ^ 31 < 3 * n < 2 ^ 31
   | _ => True
   end.
 
@@ -618,7 +766,136 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state �
     operand prog pc = Some n → 0 ≤ n →
     gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp PUSHGETGLOBAL (St pc stk accu env x h)
-      (St (pc + 1) (accu :: stk) w env x h).
+      (St (pc + 1) (accu :: stk) w env x h)
+(* CLOSUREREC nfuncs nvars start typlbls lbls (rocq_interp.c:846-875, with
+   the large-block allocation of rocq-prover/rocq PR #22793): if nvars > 0
+   accu is pushed; the type vector [Abstract_tag | pc + pc[i] ...] is
+   allocated and pushed; the block of the functions is allocated, its last
+   field is the popped type vector, then the functions (see [rec_funs]) and
+   the nvars popped free variables; accu points to the function [start].
+   The two allocations may each run a collection: the first one's roots are
+   those of the state, so it is a collection before the handler
+   ([gc_step_full]); the second one's roots are the type vector (in accu and
+   on the stack), env, the stack and [rocq_global_data], but no longer the
+   original accu when nvars = 0: a collection [collect] inside the handler. *)
+| hy_closurerec pc stk accu env x h nf nv st bt bc h1 :
+    operand prog pc = Some nf → operand prog (pc + 1) = Some nv → operand prog (pc + 2) = Some st →
+    0 < nf → 0 ≤ nv → 0 ≤ st < nf → (Z.to_nat (pc + 3 + 2 * nf) ≤ length prog)%nat →
+    let stk' := if bool_decide (0 < nv) then accu :: stk else stk in
+    (Z.to_nat nv ≤ length stk')%nat →
+    let ts := lbls_at prog (pc + 3) (Z.to_nat nf) in
+    let cs := lbls_at prog (pc + 3 + nf) (Z.to_nat nf) in
+    h !! bt = None →
+    collect (WPtr bt :: env :: WPtr bt :: stk' ++ [gdp]) (<[bt := Block Abstract_tag (WCode <$> ts)]> h) h1 →
+    h1 !! bc = None →
+    handler_y prog acc gdp CLOSUREREC (St pc stk accu env x h)
+      (St (pc + 3 + 2 * nf) (drop (Z.to_nat nv) stk') (ptr_word bc (3 * st)) env x
+         (<[bc := Block Closure_tag (rec_funs cs ++ take (Z.to_nat nv) stk' ++ [WPtr bt])]> h1))
+(* GRABREC rec_pos (rocq_interp.c:766-826, with PR #22793), the recursive
+   argument [sp[rec_pos]] is present and not an accumulator: skip the next
+   RESTART and point env to the last function of its block,
+   [rocq_env += Int_val(Field(rocq_env, 1)) - 2] words. The info word is
+   an [int] (the C converts it with [Int_val] and computes [info - 2]). *)
+| hy_grabrec pc stk accu env x h rp w be k bl info :
+    operand prog pc = Some rp → 0 ≤ rp ≤ x →
+    stk !! Z.to_nat rp = Some w → is_accu_word h w = Some false →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl →
+    bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) → - 2 ^ 31 + 2 ≤ info < 2 ^ 31 →
+    0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields)) →
+    handler_y prog acc gdp GRABREC (St pc stk accu env x h)
+      (St (pc + 2) stk accu (ptr_word be (k + info - 2)) x h)
+(* GRABREC, partial application (extra_args < rec_pos): as GRAB, the
+   closure [pc - 3 | 2 | env | arg1 .. arg(1+extra)] of the preceding
+   RESTART, then return. *)
+| hy_grabrec_partial pc stk accu env x h rp b c e x' rest :
+    operand prog pc = Some rp → x < rp → 0 ≤ x →
+    drop (Z.to_nat (1 + x)) stk = WRet c :: e :: WInt x' :: rest →
+    h !! b = None →
+    handler_y prog acc gdp GRABREC (St pc stk accu env x h)
+      (St c rest (WPtr b) e x'
+          (<[b := Block Closure_tag (WCode (pc - 2) :: WInt 2 :: env :: take (Z.to_nat (1 + x)) stk)]> h))
+(* GRABREC, the recursive argument is an accumulator: the closure
+   [pc | 2 | env | arg1 .. arg(rec_pos)] of the next RESTART, the atom
+   [ATOM_FIX_TAG | recarg | closure], the accumulator
+   [accumulate | 2 | atom | the extra_args - rec_pos remaining arguments],
+   then return. The first allocation's collection is one before the
+   handler; the second and third allocations' roots no longer include the
+   original accu and the popped arguments: collections inside the handler. *)
+| hy_grabrec_accu pc stk accu env x h rp w args rest c e x' stk3 b1 b2 b3 h1 h2 :
+    operand prog pc = Some rp → 0 ≤ rp ≤ x →
+    stk = args ++ w :: rest ++ WRet c :: e :: WInt x' :: stk3 →
+    length args = Z.to_nat rp → length rest = Z.to_nat (x - rp) →
+    is_accu_word h w = Some true →
+    h !! b1 = None →
+    collect (WPtr b1 :: env :: (w :: rest ++ WRet c :: e :: WInt x' :: stk3) ++ [gdp])
+      (<[b1 := Block Closure_tag (WCode (pc + 1) :: WInt 2 :: env :: args)]> h) h1 →
+    h1 !! b2 = None →
+    collect (WPtr b2 :: env :: (rest ++ WRet c :: e :: WInt x' :: stk3) ++ [gdp])
+      (<[b2 := Block Atom_fix_tag [w; WPtr b1]]> h1) h2 →
+    h2 !! b3 = None →
+    handler_y prog acc gdp GRABREC (St pc stk accu env x h)
+      (St c stk3 (WPtr b3) e x'
+          (<[b3 := Block Closure_tag (WCode acc :: WInt 2 :: WPtr b2 :: rest)]> h2))
+(* OFFSETCLOSURE0 (rocq_interp.c:944-947): accu = rocq_env *)
+| hy_offsetclosure0 pc stk accu env x h :
+    handler_y prog acc gdp OFFSETCLOSURE0 (St pc stk accu env x h) (St pc stk env env x h)
+(* PUSHOFFSETCLOSURE0 (rocq_interp.c:940-943): *--sp = accu; accu = rocq_env *)
+| hy_pushoffsetclosure0 pc stk accu env x h :
+    handler_y prog acc gdp PUSHOFFSETCLOSURE0 (St pc stk accu env x h)
+      (St pc (accu :: stk) env env x h)
+(* OFFSETCLOSURE1 (rocq_interp.c:952-955): accu = rocq_env - 3 words, the
+   previous function of the block *)
+| hy_offsetclosure1 pc stk accu env x h be k bl :
+    env = ptr_word be k → h !! be = Some bl → 0 ≤ k - 3 → k < Z.of_nat (length bl.(blk_fields)) →
+    handler_y prog acc gdp OFFSETCLOSURE1 (St pc stk accu env x h)
+      (St pc stk (ptr_word be (k - 3)) env x h)
+| hy_pushoffsetclosure1 pc stk accu env x h be k bl :
+    env = ptr_word be k → h !! be = Some bl → 0 ≤ k - 3 → k < Z.of_nat (length bl.(blk_fields)) →
+    handler_y prog acc gdp PUSHOFFSETCLOSURE1 (St pc stk accu env x h)
+      (St pc (accu :: stk) (ptr_word be (k - 3)) env x h)
+(* OFFSETCLOSURE n (rocq_interp.c:934-938): accu = rocq_env - 3n words *)
+| hy_offsetclosure pc stk accu env x h n be k bl :
+    operand prog pc = Some n →
+    env = ptr_word be k → h !! be = Some bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
+    0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)) →
+    handler_y prog acc gdp OFFSETCLOSURE (St pc stk accu env x h)
+      (St (pc + 1) stk (ptr_word be (k - 3 * n)) env x h)
+| hy_pushoffsetclosure pc stk accu env x h n be k bl :
+    operand prog pc = Some n →
+    env = ptr_word be k → h !! be = Some bl → 0 ≤ k < Z.of_nat (length bl.(blk_fields)) →
+    0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)) →
+    handler_y prog acc gdp PUSHOFFSETCLOSURE (St pc stk accu env x h)
+      (St (pc + 1) (accu :: stk) (ptr_word be (k - 3 * n)) env x h)
+(* The environment accesses of [handler_x] (ENVACC0..3, ENVACC, PUSHENVACC0..3, PUSHENVACC) and of
+   PUSHENVACCMANY above, with env a pointer to field [k] of its block (an
+   interior pointer in the body of a function of a mutually recursive
+   block, after GRABREC; [k = 0] repeats the cases above):
+   [Field(rocq_env, i)] is field [k + i] of the block. *)
+| hy_envacc_n_ptr op n pc stk accu env x h be k bl w :
+    (op, n) ∈ [(ENVACC0, 0%nat); (ENVACC1, 1%nat); (ENVACC2, 2%nat); (ENVACC3, 3%nat)] →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
+    handler_y prog acc gdp op (St pc stk accu env x h) (St pc stk w env x h)
+| hy_envacc_ptr pc stk accu env x h n be k bl w :
+    operand prog pc = Some n → 0 ≤ n →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
+    handler_y prog acc gdp ENVACC (St pc stk accu env x h) (St (pc + 1) stk w env x h)
+| hy_pushenvacc_n_ptr op n pc stk accu env x h be k bl w :
+    (op, n) ∈ [(PUSHENVACC0, 0%nat); (PUSHENVACC1, 1%nat); (PUSHENVACC2, 2%nat); (PUSHENVACC3, 3%nat)] →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
+    handler_y prog acc gdp op (St pc stk accu env x h) (St pc (accu :: stk) w env x h)
+| hy_pushenvacc_ptr pc stk accu env x h n be k bl w :
+    operand prog pc = Some n → 0 ≤ n →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
+    handler_y prog acc gdp PUSHENVACC (St pc stk accu env x h) (St (pc + 1) (accu :: stk) w env x h)
+| hy_pushenvaccmany_ptr pc stk accu env x h first size be k bl w :
+    operand prog pc = Some first → operand prog (pc + 1) = Some size →
+    0 ≤ first → 1 ≤ size →
+    env = ptr_word be k → 0 ≤ k → h !! be = Some bl →
+    bl.(blk_fields) !! Z.to_nat (k + first + 2) = Some w →
+    (Z.to_nat (k + first + 2 + size) ≤ length bl.(blk_fields))%nat →
+    handler_y prog acc gdp PUSHENVACCMANY (St pc stk accu env x h)
+      (St (pc + 2) (take (Z.to_nat size - 1) (drop (Z.to_nat (k + first + 3)) bl.(blk_fields)) ++
+                    accu :: stk) w env x h).
 
 Definition handler_full (prog : list Z) (acc : Z) (gdp : word) (op : opcode) (σ σ' : state)
     : Prop :=
@@ -640,7 +917,7 @@ Definition vm_step_full (prog : list Z) (acc : Z) (gdp : word) (σ σ' : state) 
 
 Lemma gc_step_full_gc_step gdp σ σ' : gc_step_full gdp σ σ' → gc_step σ σ'.
 Proof.
-  move=> [[R [Hr [Hc Eh]]] Eσ]. split=> //. exists R. split=> // b Hb.
+  move=> [[R [Hr [Hc Eh]]] Eσ]. split=> //. exists R. split=> // w b Hw.
   apply: Hr. by apply/elem_of_app; left.
 Qed.
 

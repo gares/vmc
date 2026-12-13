@@ -356,7 +356,7 @@ have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ _ Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
 have [Hsafe _] := compile_program_safe ge lam ak _ v sp a envv x Hwf Hok Hfv.
 apply: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc Hprog_int32
-          (compile_program_tailcall ge lam) cap σ0 _ Hload Hgd _ Hstk Hinit Hl2).
+          (compile_program_tailcall ge lam) (compile_program_noinfix ge lam) cap σ0 _ Hload Hgd _ Hstk Hinit Hl2).
 move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
 Qed.
 

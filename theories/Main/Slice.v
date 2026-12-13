@@ -324,6 +324,20 @@ Lemma compile_program_tailcall lam i a k :
   nth_error (pg_globals (compile_program ge lam)) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof. rw /compile_program. case: to_memory => code relocs /=. exact: globals_tailcall. Qed.
 
+(** No global datum is a pointer into a block of mutually recursive
+    closures ([Progress.gd_noinfix]). *)
+Lemma globals_noinfix relocs i a :
+  nth_error (globals ge relocs) i = Some a -> forall cps env j, a <> Vinfix cps env j.
+Proof.
+rw /globals nth_error_map.
+case: nth_error => [[ann|[t|s|ind|v]]|] //= [<-] //= cps env j.
+case: v => [t|tag args] //=; case: Nat.ltb => //=.
+Qed.
+
+Lemma compile_program_noinfix lam i a :
+  nth_error (pg_globals (compile_program ge lam)) i = Some a -> forall cps env j, a <> Vinfix cps env j.
+Proof. rw /compile_program. case: to_memory => code relocs /=. exact: globals_noinfix. Qed.
+
 (** [rocq_global_data] represents [gd] (SimSwitch.v). *)
 Definition repr_gd (gd : list Values.value) (gdp : Model.word) h : Prop :=
   SimSwitch.repr_gd gd acc_pc fw gdp h.

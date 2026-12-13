@@ -79,7 +79,9 @@ Section types.
       integers with provenance, i.e. as written by [(value)p]; return
       addresses ([WRet], [StoreRA(p)] = [(value)p + 1]) are plain integers,
       whose provenance [LoadRA] restores with [copy_alloc_id] (see
-      c/DISCREPANCIES.md, category [caesium]). Both point into the bytecode. *)
+      c/DISCREPANCIES.md, category [caesium]). Both point into the bytecode.
+      An interior pointer [WInfix b k] is the address of field [k] of the
+      block [b], with the provenance of the block. *)
   Definition word_val (L : vmlay) (w : word) (v : val) : iProp Σ :=
     match w with
     | WInt n => ⌜val_to_Z v i64 = Some (2 * n + 1)%Z⌝
@@ -88,6 +90,7 @@ Section types.
     | WCode c => ⌜0 ≤ c ≤ length L.(vl_prog)⌝ ∗ v ◁ᵥ (L.(vl_code) offset{code_ly}ₗ c) @ intptr i64
     | WRet c => ⌜0 ≤ c ≤ length L.(vl_prog)⌝ ∗
                 ⌜val_to_Z v i64 = Some ((L.(vl_code) offset{code_ly}ₗ c).2 + 1)%Z⌝
+    | WInfix b k => ⌜b ∈ dom L.(vl_addr)⌝ ∗ v ◁ᵥ (addr_of L b offset{value_ly}ₗ k) @ intptr i64
     end%I.
 
   Global Instance word_val_persistent L w v : Persistent (word_val L w v).
@@ -103,6 +106,8 @@ Section types.
     - iIntros "(_&H)"; iDestruct (intptr_wand_int with "H") as "H".
       unfold int; simpl_type; iDestruct "H" as %?; eauto.
     - iIntros "(_&%)"; iPureIntro; eauto.
+    - iIntros "(_&H)"; iDestruct (intptr_wand_int with "H") as "H".
+      unfold int; simpl_type; iDestruct "H" as %?; eauto.
   Qed.
 
   Program Definition vmword_type (L : vmlay) (w : word) : type := {|

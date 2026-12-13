@@ -19,6 +19,7 @@ Ltac pre_inv_y :=
   | H : handler_y _ _ _ _ _ _ |- _ => inversion H; subst; clear H
   end;
   repeat match goal with
+  | H : (_, _) ∈ _ |- _ => mem_inv H
   | H : operand _ _ = Some _ |- _ => apply operand_inv in H; destruct H
   end; simpl in *.
 
@@ -83,29 +84,33 @@ Section y.
   Lemma pre_PUSHENVACCMANY pc stk a e x h σ' :
     handler_y prog acc gdp PUSHENVACCMANY (St pc stk a e x h) σ' →
     c_ok prog PUSHENVACCMANY (St pc stk a e x h) →
-    ∃ first size be bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some first ∧
+    ∃ first size be k bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some first ∧
       prog !! Z.to_nat (pc + 1) = Some size ∧ 0 ≤ first ∧ 1 ≤ size ∧ first + size + 2 ≤ 2 ^ 31 ∧
-      e = WPtr be ∧ h !! be = Some bl ∧ (Z.to_nat (first + 2 + size) ≤ length bl.(blk_fields))%nat.
+      e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧
+      (Z.to_nat (k + first + 2 + size) ≤ length bl.(blk_fields))%nat.
   Proof.
-    move=> Hh Hc. rw /c_ok /= in Hc. inversion Hh; subst.
+    move=> Hh Hc. rw /c_ok /= in Hc. inversion Hh; subst;
+      repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end;
     match goal with H1 : operand _ _ = Some ?f, H2 : operand _ (_ + 1) = Some ?z |- _ =>
       have ? := Hc _ _ H1 H2; case: (operand_inv _ _ _ H1) => ? ?; case: (operand_inv _ _ _ H2) => ? ? end.
-    do 4 eexists; split_and!; first [done|eassumption|lia].
+    - exists first, size, be, 0, bl; split_and!; first [done|eassumption|lia].
+    - do 5 eexists; split_and!; first [done|eassumption|lia].
   Qed.
 
   (** The stack after the step. *)
   Definition penv_stk (first size : Z) (fs : list word) (a : word) (stk : list word) : list word :=
     take (Z.to_nat size - 1) (drop (Z.to_nat (first + 3)) fs) ++ a :: stk.
 
-  Lemma handler_pushenvaccmany pc stk a e x h first size be bl w :
+  (** For env a pointer to field [k] of its block: the fields from [k]. *)
+  Lemma handler_pushenvaccmany pc stk a e x h first size be k bl w :
     0 ≤ pc → prog !! Z.to_nat pc = Some first → prog !! Z.to_nat (pc + 1) = Some size →
-    0 ≤ first → 1 ≤ size → e = WPtr be → h !! be = Some bl →
-    bl.(blk_fields) !! Z.to_nat (first + 2) = Some w →
-    (Z.to_nat (first + 2 + size) ≤ length bl.(blk_fields))%nat →
+    0 ≤ first → 1 ≤ size → e = ptr_word be k → 0 ≤ k → h !! be = Some bl →
+    bl.(blk_fields) !! Z.to_nat (k + first + 2) = Some w →
+    (Z.to_nat (k + first + 2 + size) ≤ length bl.(blk_fields))%nat →
     handler_y prog acc gdp PUSHENVACCMANY (St pc stk a e x h)
-      (St (pc + 2) (penv_stk first size bl.(blk_fields) a stk) w e x h).
+      (St (pc + 2) (penv_stk (k + first) size bl.(blk_fields) a stk) w e x h).
   Proof.
-    move=> ? ? ? ? ? ? ? ? ?. apply: hy_pushenvaccmany; try eassumption.
+    move=> ? ? ? ? ? ? ? ? ? ?. apply: hy_pushenvaccmany_ptr; try eassumption.
     - by apply: operand_lookup.
     - apply: operand_lookup; [lia|done].
   Qed.
@@ -125,7 +130,8 @@ Section y.
       (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
          (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat).
   Proof.
-    move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hc1 Hc2. inversion Hh; subst.
+    move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hc1 Hc2. inversion Hh; subst;
+      repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
     match goal with
     | H1 : operand _ _ = Some ?to, H2 : operand _ (_ + 1) = Some ?so, H4 : operand _ (_ + 3) = Some ?z,
       H3 : operand _ (_ + 2) = Some ?an |- _ =>

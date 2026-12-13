@@ -58,6 +58,7 @@ Section safe.
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
+  Hypothesis gd_noinfix : ∀ i a, nth_error gd i = Some a → ∀ cps env j, a ≠ Vinfix cps env j.
 
   (** The L2 instruction of an L3 handler step: the same ghost capacity,
       and RESTART only for RESTART. *)
@@ -131,7 +132,7 @@ Section safe.
       have Hi : i ≠ M.Irestart.
       { move=> Ei. apply: Hne. exact: (proj2 (decode_repr _ _ _ _ _ 0 0 0 (rs_pc _ _ _ _ Hrs) Hop Hd) Ei). }
       have := Hpost _ _ _ Hd Hex Hi. rw (Forall2_length _ _ _ (rs_stack _ _ _ _ Hr'')) /margin. lia. }
-    have := progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hrs Hgds Hl Ho.
+    have := progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall gd_noinfix _ _ _ Hrs Hgds Hl Ho.
     case: o Ho => s' Ho /=; last by left.
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split; first exact: handler_full_op Hh.

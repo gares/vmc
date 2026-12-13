@@ -28,9 +28,9 @@ Section sim_full.
     repr_gd (st_heap σ) → vm_step_full prog acc_pc gdp σ σ' → repr_gd (st_heap σ').
   Proof.
     move=> Hgd [[op [_ Hh]]|Hgc].
-    - exact: repr_val_weaken (handler_full_heap_sub _ _ _ _ _ _ Hh) Hgd.
+    - exact: (handler_full_gd prog gd acc_pc fw gdp _ _ _ Hh Hgd).
     - case: Hgc => [[R [Hroots [Hcl Eh]]] _]. rw Eh.
-      apply: GC.repr_val_restrict => // b Hb. apply: Hroots. rw -Hb.
+      apply: GC.repr_val_restrict => // b Hb. apply: (Hroots gdp) => //.
       apply/elem_of_app; right. by left.
   Qed.
 

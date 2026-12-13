@@ -187,7 +187,7 @@ End code_le.
 Lemma collect_roots_sub ws ws' h h' :
   collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
 Proof.
-  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> b Hb. apply: HR. by apply: Hsub.
+  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw. apply: HR. by apply: Hsub.
 Qed.
 
 (** Entering a copy loop: the fields written so far. *)
