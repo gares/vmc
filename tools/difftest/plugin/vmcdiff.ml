@@ -427,7 +427,7 @@ let model_compile ctx (lam : M.lambda) : compiled =
   let words = Array.of_list (List.map int_of_z code) in
   let reloc_string = function
     | M.Reloc_annot a ->
-      annot_string (List.map (fun (t, a) -> int_of_nat t, int_of_nat a) a.M.rtbl)
+      annot_string (List.map (fun (t, a) -> int_of_nat t, int_of_nat a) a.M.rtbl0) (* the field [rtbl]; [Conv.rtbl] took the name *)
         a.M.tailcall (int_of_nat a.M.max_stack_size)
     | M.Reloc_const (M.Const_b0 t) -> "b0 " ^ string_of_int (int_of_nat t)
     | M.Reloc_const (M.Const_sort s) ->

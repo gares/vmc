@@ -2,7 +2,7 @@
 (library
  (name vmc_difftest_plugin)
  (public_name vmc.difftest-plugin)
- (modules vmc_model vmcdiff g_vmcdiff)
+ (modules vmc_model vmcdiff convdiff g_vmcdiff)
  (flags (:standard -w -9-27-32-33-39))
  (libraries rocq-runtime.vernac))
 
