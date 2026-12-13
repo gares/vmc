@@ -50,18 +50,20 @@ Qed.
 Lemma back_apply3 (R : rside) h f vf k m h1 r :
   side_ok ge D R -> rreads ge R h f vf -> rgd ge R h ->
   apply_fresh3 D (rs_side ge R) h f k m h1 r -> 0 < m -> ~ wrong_apply vf (fresh k m) ->
+  (forall ρ defs i args, vf <> Vfix ρ defs i args) ->
   exists w, apply_ok vf (fresh k m) w.
 Proof.
-move=> Hok [x [Hx Hvx]] Hgd Haf Hm Hnw.
+move=> Hok [x [Hx Hvx]] Hgd Haf Hm Hnw Hnf.
 destruct Haf as [h0 ws c sz h1 r Hsub Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
 have [cp Ecp] := vrel_code_val _ _ _ _ _ _ _ Hvx (not_wrong_fun _ _ Hnw).
 have [xs [Hxs Hvs]] := fresh_repr ge D _ _ _ _ Hok Hfr.
 have Exs := Forall2_length Hxs.
-case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx; last by inversion Hx0.
+case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx;
+  last by inversion Hvx; subst; exfalso; apply: Hnf.
 move=> [Ecp]; subst cp0.
-inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | |]; subst.
+inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | | | |]; subst.
 move: Hcl; rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[Ec _]; subst c0.
 have Hload : Repr.repr_state (rs_acc R) (rs_fw R)
     (apply_st (rs_side ge R) c (Model.WPtr b) ws h0)
