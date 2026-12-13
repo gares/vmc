@@ -152,7 +152,7 @@ let raw_listing (code : instr list) : string list =
 (* Real side: Rocq's compiler *)
 
 (* Mirrors of the private types of rocq/kernel/vmemitcodes.ml (Rocq 9.3.0,
-   lines 86-97, 119-124, 240-249): [Vmemitcodes.to_patch] and [patches] are
+   unchanged in 9.3.1, lines 86-97, 119-124, 240-249): [Vmemitcodes.to_patch] and [patches] are
    abstract, and the code is only otherwise available after loading it into
    the C interpreter. Same constructor order and arities; payloads that are
    not inspected are [Obj.t]. Checked by [check_layout]. *)

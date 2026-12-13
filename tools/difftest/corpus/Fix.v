@@ -1,6 +1,6 @@
 (** Differential test, corpus 5: fixpoints ([Lfix]).
 
-    Rocq 9.3.0's compiler (vmbytegen.ml:641-669): the code of the types
+    Rocq 9.3.0's compiler, unchanged in 9.3.1 (vmbytegen.ml:641-669): the code of the types
     (each ended by STOP), then the bodies, each behind [add_grabrec] (a
     GRABREC on the recursive argument, then a GRAB of the remaining
     arguments), then the free variables shared by the types and the bodies
@@ -145,7 +145,7 @@ VMCDiff "in_fix_type" (fix d (k : nat) : TT k := match k as k0 return TT k0 with
     cover them:
     - recursive argument 1, one leading lambda ([let_between*]): GRABREC 1 on
       a body of arity 1; the port's code is Rocq's (EXACT);
-    - no leading lambda ([let_before*]): Rocq 9.3.0 emits [GRAB -1] (counting
+    - no leading lambda ([let_before*]): Rocq 9.3.0/9.3.1 emits [GRAB -1] (counting
       the first argument as an extra argument of the returned closure), the
       port [GRAB 0] (OK with that normalisation, see vmcdiff.ml). *)
 Definition let_between : nat -> nat -> nat.

@@ -2,12 +2,12 @@
 # Recreates the VMC working environment from scratch (idempotent):
 #   1. source trees next to the switch: rocq/ (for kernel/byterun), refinedc/, metarocq/
 #   2. reference papers in papers/
-#   3. the local opam switch ./_opam with Rocq 9.3, Iris, stdpp, RefinedC,
+#   3. the local opam switch ./_opam with Rocq 9.3.0, Iris, stdpp, RefinedC,
 #      MetaRocq and the rocq-mcp-evolve MCP server
 # Every external dependency is pinned to an exact commit (see below).
 #
 # Usage: scripts/setup.sh [sources|papers|switch|all|vmbuild]   (default: all)
-#   vmbuild (optional, not part of all): a Rocq 9.3.0 whose VM runs the
+#   vmbuild (optional, not part of all): a Rocq (rocq/ as checked out) whose VM runs the
 #   verified C handlers, built into ../vmc-build by scripts/vmbuild.sh
 set -euo pipefail
 
@@ -15,8 +15,12 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"
 
 # --- pinned versions -------------------------------------------------------
-ROCQ_TAG=V9.3.0
-ROCQ_CORE=9.3.0
+# The target is Rocq 9.3.1. Until the V9.3.1 tag exists, 9.3.1 is the backport
+# PR rocq-prover/rocq#23012 (branch 9.3.1-backports of gares/coq), at this commit.
+ROCQ_REPO=https://github.com/gares/coq.git
+ROCQ_REF=9.3.1-backports
+ROCQ_COMMIT=4ae830a3f263495474eb814e658f680bce553f47     # PR #23012, 2026-12-13
+ROCQ_CORE=9.3.0          # opam switch: still 9.3.0, until rebuilt at ROCQ_COMMIT (PLAN.md)
 REFINEDC_URL=https://gitlab.mpi-sws.org/iris/refinedc.git
 REFINEDC_COMMIT=e52b77f616f905c20db2757d09afcaaacbda832b     # master, 2026-12-04
 METAROCQ_URL=https://github.com/MetaRocq/metarocq.git
@@ -29,16 +33,17 @@ DUNE_VERSION=3.23.1                                         # see the pin in swi
 OCAML_COMPILER="ocaml-variants.4.14.2+options,ocaml-option-flambda"  # RefinedC's CI compiler
 REPOS="default,rocq-released=https://rocq-prover.org/opam/released,iris-dev=git+https://gitlab.mpi-sws.org/iris/opam.git"
 
-checkout() {  # checkout <dir> <url> <commit-or-tag>
-  local dir=$1 url=$2 rev=$3
+checkout() {  # checkout <dir> <url> <commit-or-tag> [<branch holding it>]
+  local dir=$1 url=$2 rev=$3 ref=${4:-}
   if [ ! -d "$dir/.git" ]; then git clone -q "$url" "$dir"; fi
-  git -C "$dir" fetch -q --tags origin "$rev" 2>/dev/null || git -C "$dir" fetch -q --tags origin
+  git -C "$dir" remote set-url origin "$url"   # an existing clone follows a changed pin
+  git -C "$dir" fetch -q --tags origin "$rev" 2>/dev/null || git -C "$dir" fetch -q --tags origin ${ref:+"$ref"}
   git -C "$dir" -c advice.detachedHead=false checkout -q "$rev"
   echo "$dir @ $(git -C "$dir" log -1 --format='%h %ci')"
 }
 
 sources() {
-  checkout rocq     https://github.com/rocq-prover/rocq.git "$ROCQ_TAG"
+  checkout rocq     "$ROCQ_REPO" "$ROCQ_COMMIT" "$ROCQ_REF"
   checkout refinedc "$REFINEDC_URL" "$REFINEDC_COMMIT"
   checkout metarocq "$METAROCQ_URL" "$METAROCQ_COMMIT"
 }

@@ -29,8 +29,8 @@
                    inductive type with an extended constructor tag (>= 245,
                    [Obj.last_non_constant_constructor_tag]) with arguments
                    occurs: Rocq 9.3.0's [Vmvalues.branch_arg] bug
-                   (rocq-prover/rocq#22760, fixed by PR #22811, which the
-                   model mirrors);
+                   (rocq-prover/rocq#22760, fixed by PR #22811, in Rocq
+                   9.3.1, which the model mirrors);
    - [SKIP]        a term is outside the fragment (fix/cofix/proj,
                    constants, primitive values, let-in, universe
                    polymorphism, ...), with the reason;
