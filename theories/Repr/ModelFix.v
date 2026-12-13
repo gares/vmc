@@ -335,3 +335,33 @@ Section grabrec_c.
     - rw length_take. lia.
   Qed.
 End grabrec_c.
+
+(** ** CLOSUREREC in the shape of the C (c/src/vm_fix.c) *)
+Section closurerec_c.
+  Context (prog : list Z) (acc : Z) (gdp : word).
+
+  Lemma handler_closurerec' pc stk accu env x h nf nv st bt bc h1 stk' fs pc' k p1 p2 :
+    operand prog pc = Some nf → operand prog (pc + 1) = Some nv → operand prog (pc + 2) = Some st →
+    0 < nf → 0 ≤ nv → 0 ≤ st < nf → (Z.to_nat (pc + 3 + 2 * nf) ≤ length prog)%nat →
+    stk' = (if bool_decide (0 < nv) then accu :: stk else stk) →
+    (Z.to_nat nv ≤ length stk')%nat →
+    h !! bt = None →
+    collect (WPtr bt :: env :: WPtr bt :: stk' ++ [gdp])
+      (<[bt := Block Abstract_tag (WCode <$> lbls_at prog p1 (Z.to_nat nf))]> h) h1 →
+    h1 !! bc = None →
+    fs = rec_funs (lbls_at prog p2 (Z.to_nat nf)) ++ take (Z.to_nat nv) stk' ++ [WPtr bt] →
+    p1 = pc + 3 → p2 = pc + 3 + nf →
+    pc' = pc + 3 + 2 * nf → k = 3 * st →
+    handler_y prog acc gdp CLOSUREREC (St pc stk accu env x h)
+      (St pc' (drop (Z.to_nat nv) stk') (ptr_word bc k) env x (<[bc := Block Closure_tag fs]> h1)).
+  Proof. move=> ? ? ? ? ? ? ? -> ? ? Hc ? -> E1 -> -> ->. subst p1. by apply: hy_closurerec. Qed.
+End closurerec_c.
+
+Lemma length_lbls_at prog p n : length (lbls_at prog p n) = n.
+Proof. by rw /lbls_at length_fmap length_seq. Qed.
+
+Lemma lbls_at_lookup prog p n k : (k < n)%nat → lbls_at prog p n !! k = Some (lbl_at prog p k).
+Proof. move=> Hk. by rw /lbls_at list_lookup_fmap lookup_seq_lt. Qed.
+
+Lemma lbls_at_lookup_total prog p n k : (k < n)%nat → lbls_at prog p n !!! k = lbl_at prog p k.
+Proof. move=> Hk. by rw list_lookup_total_alt lbls_at_lookup. Qed.

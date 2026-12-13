@@ -14,6 +14,7 @@
 #include "vm_state.h"
 
 //@rc::import ModelFix from VMC.Repr
+//@rc::import RulesFix from VMC.Repr
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
@@ -259,6 +260,63 @@ void rocq_grabrec_accumulator(struct vm_state *s, int rec_pos);
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_grabrec_side.")]]
 void step_GRABREC(struct vm_state *s);
 
+/* CLOSUREREC's type vector (rocq_interp.c:881-888), in a function of its
+   own (code unchanged): the Abstract_tag block of the code pointers
+   pc + pc[i] of the type labels (pc0 is the pc at the first label). */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "ps : loc", "nf : Z")]]
+[[rc::args("ps @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "nf @ int<i32>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr ps]", "{0 < nf}", "{0 ≤ pc0}",
+               "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+               "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "bt : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr ps]", "own ps : {(vmlay_set_addr L A, pc0, stk, WPtr bt, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x\
+                  (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))]> h2))]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! bt = None}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+void rocq_closurerec_types(struct vm_state *s, int nfuncs);
+
+/* CLOSUREREC's block (rocq_interp.c:891-897), in a function of its own
+   (code unchanged): allocation, last field (the type vector, popped). */
+[[rc::parameters("L : vmlay", "pc0 : Z", "w : word", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "ps : loc", "nf : Z", "nv : Z")]]
+[[rc::args("ps @ &own<{(L, pc0, w :: stk, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>")]]
+[[rc::requires("[vm_mem L (St pc0 (w :: stk) a e x h)]", "[vm_state_ptr ps]", "{0 < nf}", "{0 ≤ nv}",
+               "{nf * 3 + nv < 2 ^ 31}", "{(2 ≤ stack_free L (w :: stk))%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr ps]", "own ps : {(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
+              "{collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly\
+                  (crec_tys (vmlay_set_addr L A) (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) 0 stk 0 (Z.to_nat nv) w)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars);
+
+/* CLOSUREREC's block of closures (rocq_interp.c:891-912), in a function of
+   its own (code unchanged): the block (rocq_closurerec_alloc), the fields
+   of the functions, the free variables (popped), pc past the body labels
+   (pc0 is the pc at the first one), accu the function [start]. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "w : word", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "ps : loc", "nf : Z", "nv : Z", "st : Z")]]
+[[rc::args("ps @ &own<{(L, pc0, w :: stk, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>", "st @ int<i32>")]]
+[[rc::requires("[vm_mem L (St pc0 (w :: stk) a e x h)]", "[vm_state_ptr ps]", "{0 < nf}", "{0 ≤ nv}",
+               "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat nv ≤ length stk)%nat}", "{0 ≤ pc0}",
+               "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+               "{(2 ≤ stack_free L (w :: stk))%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr ps]",
+              "own ps : {(vmlay_set_addr L A, pc0 + nf, drop (Z.to_nat nv) stk, ptr_word bc (st * 3), e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St (pc0 + nf) (drop (Z.to_nat nv) stk) (ptr_word bc (st * 3)) e x\
+                  (<[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) ++\
+                     take (Z.to_nat nv) stk ++ [w])]> h2))]",
+              "{collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2}", "{h2 !! bc = None}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start);
+
 /* CLOSUREREC (rocq_interp.c:872-914): Model.hy_closurerec. The first
    allocation's collection is before the handler, the second one inside
    it. */
@@ -281,7 +339,7 @@ void step_GRABREC(struct vm_state *s);
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}",
               "{∃ h1, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h1) ∧\
                   ∀ acc, handler_y (vl_prog L) acc (vl_gdp L) CLOSUREREC (St pc0 stk a e x h1) (St pc2 stk2 a2 e x h2)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void step_CLOSUREREC(struct vm_state *s);
 
 #endif /* VM_FIX_H */

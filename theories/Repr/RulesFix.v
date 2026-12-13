@@ -296,3 +296,319 @@ Ltac vm_ret_eq :=
       assert (Hr : drop (n + 3) s = r) by (rw -drop_drop Hd; done);
       rw Hd; rw ?Hr; first [reflexivity | repeat f_equal; lia]
   end.
+
+(** ** CLOSUREREC: steps of the blocks being filled *)
+Section tys_le_more.
+  Context `{!typeG Σ}.
+
+  Lemma tys_le_trans l1 l2 l3 : tys_le l1 l2 → tys_le l2 l3 → tys_le l1 l3.
+  Proof.
+    move=> [E1 H1] [E2 H2]. split; [lia|]. move=> i t1 t3 Ht1 Ht3 l.
+    have [t2 Ht2] : is_Some (l2 !! i).
+    { apply lookup_lt_is_Some_2. rw -E1. exact: lookup_lt_Some. }
+    iIntros "H". iApply (H2 _ _ _ Ht2 Ht3). by iApply (H1 _ _ _ Ht1 Ht2).
+  Qed.
+
+  Lemma tys_le_insert_mono l1 l2 i t1 t2 :
+    tys_le l1 l2 → (∀ l', (l' ◁ₗ t1 ⊢ l' ◁ₗ t2)) → tys_le (<[i := t1]> l1) (<[i := t2]> l2).
+  Proof.
+    move=> [E H] Ht. split; first by rw !length_insert.
+    move=> j u1 u2. destruct (decide (i = j)) as [->|Hne].
+    - destruct (decide (j < length l1)%nat).
+      + rw !list_lookup_insert_eq //; last lia. move=> [<-] [<-]. exact Ht.
+      + rw !list_insert_ge; [|lia|lia]. exact: H.
+    - rw !list_lookup_insert_ne //. exact: H.
+  Qed.
+
+  (** One field of the functions of a CLOSUREREC block, written with a
+      type that entails its word. *)
+  Lemma crec_tys_fun_le L cs k fvs j nv last X i t w :
+    i = k → (k < 3 * length cs - 1)%nat → rec_funs cs !! k = Some w →
+    (∀ l, (l ◁ₗ t ⊢ l ◁ₗ w @ vmword L)) →
+    tys_le X (crec_tys L cs k fvs j nv last) →
+    tys_le (<[i := t]> X) (crec_tys L cs (S k) fvs j nv last).
+  Proof.
+    move=> Ei Hk Hw Ht HX. rw -(crec_tys_fun L cs k fvs j nv last i w) //.
+    exact: tys_le_insert_mono.
+  Qed.
+
+  (** The block after the allocation and the store of its last field. *)
+  Lemma crec_tys_init L cs fvs nv last N i :
+    N = (3 * length cs - 1 + nv + 1)%nat → i = (N - 1)%nat →
+    tys_le (<[i := (last @ vmword L)%I]> (replicate N (uninit value_ly))) (crec_tys L cs 0 fvs 0 nv last).
+  Proof.
+    move=> -> ->. apply: tys_le_eq. rw /crec_tys.
+    set a := (3 * length cs - 1)%nat.
+    have E : replicate (a + nv + 1) (uninit value_ly) = replicate a (uninit value_ly) ++ replicate nv (uninit value_ly) ++ [uninit value_ly].
+    { change [uninit value_ly] with (replicate 1 (uninit value_ly)). rw -!replicate_add. f_equal. lia. }
+    have Ei : (a + nv + 1 - 1 = length (replicate a (uninit value_ly)) + (length (replicate nv (uninit value_ly)) + 0))%nat.
+    { rw !length_replicate. lia. }
+    rw E Ei !take_0 Nat.sub_0_r /=.
+    rw insert_app_r insert_app_r /= Nat.sub_0_r. done.
+  Qed.
+End tys_le_more.
+
+Section crec_more.
+  Context `{!typeG Σ}.
+
+  (** A copy loop step whose written type entails the word. *)
+  Lemma tys_le_blk_step L pre ws k m j t w :
+    j = (length pre + k)%nat → ws !! k = Some w → (∀ l, (l ◁ₗ t ⊢ l ◁ₗ w @ vmword L)) →
+    tys_le (<[j := t]> (blk_tys L pre (take k ws) (S m))) (blk_tys L pre (take (k + 1) ws) m).
+  Proof.
+    move=> Ej Hw Ht. rw -(blk_tys_copy L pre ws k m w j Hw Ej).
+    apply: tys_le_insert_mono; [apply: tys_le_refl|exact Ht].
+  Qed.
+
+  (** The block of CLOSUREREC, full. *)
+  Lemma crec_tys_full L cs k fvs j nv last :
+    k = (3 * length cs - 1)%nat → j = nv → (nv ≤ length fvs)%nat →
+    crec_tys L cs k fvs j nv last = ((rec_funs cs ++ take nv fvs ++ [last]) `at_type` vmword L)%I.
+  Proof.
+    move=> -> -> Hnv. rw /crec_tys !Nat.sub_diag /=.
+    rw take_ge ?length_rec_funs //. by rw !fmap_app.
+  Qed.
+
+  Lemma subsume_array_crec_full A M l L cs k fvs j nv last (L2 : A → vmlay) fs T :
+    (∃ x, ⌜crec_tys L cs k fvs j nv last = ((fs x) `at_type` vmword (L2 x))%I⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ array value_ly (crec_tys L cs k fvs j nv last)) M
+        (λ x, l ◁ₗ array value_ly ((fs x) `at_type` vmword (L2 x))%I) T.
+  Proof. iIntros "(%x & %E & HT) Hl !>". iExists x. iFrame "HT". by rw -E. Qed.
+  Definition subsume_array_crec_full_inst := [instance subsume_array_crec_full].
+  Global Existing Instance subsume_array_crec_full_inst | 0.
+
+  (** A field written through [caml_initialize]: its location's type back
+      into the array, then the subsumption into [crec_tys]. *)
+  Lemma subsume_array_insert_place_crec A M l (i : nat) l' tys (L2 : A → vmlay) cs k fvs j nv last T :
+    find_in_context (FindLoc l') (λ '(β, ty), ⌜β = Own⌝ ∗
+      subsume (l ◁ₗ array value_ly (<[i := ty]> tys)) M
+        (λ x, l ◁ₗ array value_ly (crec_tys (L2 x) (cs x) (k x) (fvs x) (j x) (nv x) (last x))) T)
+    ⊢ subsume (l ◁ₗ array value_ly (<[i := place l']> tys)) M
+        (λ x, l ◁ₗ array value_ly (crec_tys (L2 x) (cs x) (k x) (fvs x) (j x) (nv x) (last x))) T.
+  Proof.
+    iDestruct 1 as ([β ty]) "[Hl [-> HT]]". iIntros "Harr". iApply "HT".
+    rw !/(ty_own (array _ _))/= !length_insert. iDestruct "Harr" as "(%Hly & #Hb & Hall)".
+    iSplit; [done|]. iSplit; [done|].
+    destruct (decide (i < length tys)%nat) as [Hi|Hi].
+    - iDestruct (big_sepL_insert_acc _ _ i (place l') with "Hall") as "[Hp Hc]".
+      { by rw list_lookup_insert_eq. }
+      rw /ty_own /=. iDestruct "Hp" as %->.
+      iDestruct ("Hc" $! ty with "Hl") as "Hall". by rw list_insert_insert_eq.
+    - rw !list_insert_ge; [done|lia|lia].
+  Qed.
+  Definition subsume_array_insert_place_crec_inst := [instance subsume_array_insert_place_crec].
+  Global Existing Instance subsume_array_insert_place_crec_inst | 0.
+End crec_more.
+
+(** Labels stay folded: the specifications state [lbls_at]. *)
+Global Arguments lbls_at : simpl never.
+Global Arguments lbl_at : simpl never.
+
+Section crec_lookup.
+  Context `{!typeG Σ}.
+
+  Lemma crec_tys_lookup_fun_uninit L cs k fvs j nv last i :
+    (k ≤ i < 3 * length cs - 1)%nat → crec_tys L cs k fvs j nv last !! i = Some (uninit value_ly).
+  Proof.
+    move=> Hi. rw /crec_tys lookup_app_r ?length_fmap ?length_take ?length_rec_funs; last lia.
+    rw lookup_app_l ?length_replicate; last lia. apply: lookup_replicate_2. lia.
+  Qed.
+
+  Lemma crec_tys_lookup_fv_uninit L cs k fvs j nv last i :
+    (k ≤ 3 * length cs - 1)%nat → (j ≤ length fvs)%nat →
+    (3 * length cs - 1 + j ≤ i < 3 * length cs - 1 + nv)%nat →
+    crec_tys L cs k fvs j nv last !! i = Some (uninit value_ly).
+  Proof.
+    move=> Hk Hj Hi. rw /crec_tys lookup_app_r ?length_fmap ?length_take ?length_rec_funs; last lia.
+    rw lookup_app_r ?length_replicate; last lia.
+    rw lookup_app_r ?length_fmap ?length_take; last lia.
+    rw lookup_app_l ?length_replicate; last lia. apply: lookup_replicate_2. lia.
+  Qed.
+End crec_lookup.
+
+Ltac vm_crec_lookup_solve :=
+  rw ?length_app ?length_fmap ?length_take ?length_fmap ?length_seq ?length_lbls_at ?length_replicate /=; unfold stack_free in *; lia.
+#[export] Hint Rewrite @crec_tys_lookup_fun_uninit using vm_crec_lookup_solve : lithium_rewrite.
+#[export] Hint Rewrite @crec_tys_lookup_fv_uninit using vm_crec_lookup_solve : lithium_rewrite.
+#[export] Hint Rewrite length_lbls_at : lithium_rewrite.
+
+(** [vm_blk_solve] (RulesSlice.v) also knows the length of label tables. *)
+Ltac vm_blk_solve ::=
+  rw ?length_app ?length_fmap ?length_take ?length_fmap ?length_seq ?length_lbls_at ?length_replicate /=; unfold stack_free in *; lia.
+
+Section elem.
+  Context `{!typeG Σ}.
+
+  (** The array whose field [i] was taken out at [l] (by [&Field(v, i)] or
+      an argument [&own] of a function). *)
+  Definition FindArrPlace (l : loc) :=
+    {| fic_A := loc * nat * list type; fic_Prop '(base, i, tys) := (base ◁ₗ array value_ly (<[i := place l]> tys))%I; |}.
+  Lemma find_in_context_arr_place l T :
+    find_in_context (FindArrPlace l) T :- pattern: base i tys, base ◁ₗ array value_ly (<[i := place l]> tys);
+    return T (base, i, tys).
+  Proof. iDestruct 1 as (base i tys) "[Hl HT]". iExists (base, i, tys). iFrame. Qed.
+  Definition find_in_context_arr_place_inst := [instance find_in_context_arr_place with FICSyntactic].
+  Global Existing Instance find_in_context_arr_place_inst | 1.
+
+  (** [p + n] for a pointer [p] to a field taken out of its array: the
+      field goes back into the array, and the result is an [array_ptr]. *)
+  Lemma type_bin_op_offset_elem l ty it v n T :
+    find_in_context (FindArrPlace l) (λ '(base, i, tys),
+      ⌜l = base offset{value_ly}ₗ i⌝ ∗ ⌜(i < length tys)%nat⌝ ∗ ⌜0 ≤ i + n ≤ length tys⌝ ∗
+      (base ◁ₗ array value_ly (<[i := ty]> tys) -∗
+       T (val_of_loc (base offset{value_ly}ₗ (i + n)))
+         ((base offset{value_ly}ₗ (i + n)) @ &own (array_ptr value_ly base (i + n) (length tys)))))
+    ⊢ typed_bin_op v (v ◁ᵥ n @ int it) l (l ◁ₗ ty) (PtrOffsetOp value_ly) (IntOp it) PtrOp T.
+  Proof.
+    iIntros "HT Hv Hl". iDestruct "HT" as ([[base i] tys]) "[Harr [%El [%Hi [%Hn HT]]]]". subst l.
+    iDestruct (array_put_type with "Hl Harr") as "Harr". rw list_insert_insert_eq.
+    iEval (rw !/(ty_own (array _ _))/=) in "Harr". iDestruct "Harr" as "(%Hly & #Hb & Hall)".
+    iApply (type_bin_op_offset_array_ptr (base offset{value_ly}ₗ i) Own value_ly it v n i (length tys) base
+              with "[HT Hall] Hv []").
+    - iSplit; [iPureIntro; by apply: layout_wf_mod|]. iSplit; [iPureIntro; lia|]. iIntros "_". iApply "HT".
+      iEval (rw !/(ty_own (array _ _))/=). rw ?length_insert. by iFrame "∗#%".
+    - rw !/(ty_own (array_ptr _ _ _ _))/=. iSplit; [done|]. iSplit.
+      { iPureIntro. exact: value_ly_has_layout_offset. }
+      iSplit; [iPureIntro; lia|]. rw ?length_insert. done.
+  Qed.
+  Definition type_bin_op_offset_elem_inst := [instance type_bin_op_offset_elem].
+  Global Existing Instance type_bin_op_offset_elem_inst | 90.
+End elem.
+
+(** ** Side conditions of CLOSUREREC *)
+Lemma crec_tys_fv' `{!typeG Σ} L cs k fvs j nv last i w :
+  k = (3 * length cs - 1)%nat → i = (3 * length cs - 1 + j)%nat → (j < nv)%nat → fvs !! j = Some w →
+  <[i := (w @ vmword L)%I]> (crec_tys L cs k fvs j nv last) = crec_tys L cs k fvs (S j) nv last.
+Proof. move=> ->. exact: crec_tys_fv. Qed.
+
+Lemma lbl_at_val prog p k idx y :
+  prog !! idx = Some y → 0 ≤ p → idx = (Z.to_nat p + k)%nat → lbl_at prog p k = p + y.
+Proof.
+  move=> Hy Hp Ei. rw /lbl_at. have -> : Z.to_nat (p + Z.of_nat k) = idx by lia.
+  by rw list_lookup_total_alt Hy.
+Qed.
+
+Ltac vm_lens := rw ?length_app ?length_drop ?length_fmap ?length_take ?length_fmap ?length_seq ?length_lbls_at ?length_replicate /=.
+
+(** [0 ≤ p + y ≤ length prog] for the label [p + pc[j]] read at [idx]. *)
+Ltac vm_lbl_bound :=
+  match goal with
+  | H : ∀ j : nat, (j < ?n)%nat → 0 ≤ lbl_at ?prog ?p j ≤ _, Hy : ?prog !! ?idx = Some ?y |- _ =>
+      have := H (idx - Z.to_nat p)%nat ltac:(lia);
+      rw (lbl_at_val prog p (idx - Z.to_nat p)%nat idx y Hy ltac:(lia) ltac:(lia)); lia
+  end.
+
+(** The code pointer [(value)(pc + pc[k])] as the word [WCode (lbl_at prog pc k)]. *)
+Ltac vm_code_le :=
+  move=> ?; apply: intptr_code_le;
+  [ simpl; f_equal; symmetry; (eapply lbl_at_val; [eassumption|lia|lia])
+  | simpl; first [vm_lbl_bound | (match goal with Hb : ∀ j : nat, _ → 0 ≤ lbl_at _ _ j ≤ _ |- _ => eapply Hb; lia end)] ].
+
+Ltac vm_lbls_lookup :=
+  first [ (rw list_lookup_fmap lbls_at_lookup; [reflexivity|lia])
+        | (rw !list_lookup_fmap lookup_seq_lt; [reflexivity|lia]) ].
+
+(** A step of the copy loop of the type vector. *)
+Ltac vm_crec_types_step :=
+  rw ?fmap_take;
+  match goal with
+  | |- tys_le (<[?j := ?t]> (blk_tys ?L ?pre (take ?k ?ws) ?m1)) (blk_tys ?L ?pre (take ?k' ?ws) ?m2) =>
+      let E1 := fresh "E" in let E2 := fresh "E" in
+      assert (E1 : m1 = S m2) by (vm_lens; lia); rw E1;
+      (tryif constr_eq k' (k + 1)%nat then idtac
+       else (let E2 := fresh "E" in assert (E2 : k' = (k + 1)%nat) by lia; rw E2));
+      apply: tys_le_blk_step; [simpl; lia | vm_lbls_lookup | vm_code_le]
+  end.
+
+Ltac vm_lookup_arith_fix :=
+  match goal with H : ?l !! ?i = Some _ |- ?l !! ?j = Some _ =>
+    let E := fresh "E" in assert (E : j = i) by lia; rw E; exact H end.
+
+Ltac vm_shiftl :=
+  repeat match goal with |- context [Z.shiftl ?a ?n] => rw (Z.shiftl_mul_pow2 a n ltac:(lia)) end.
+
+(** The word [rec_word n cs a] of field [a] of the functions, entailed by
+    the type written there by the C. *)
+Ltac vm_rec_word :=
+  rw /rec_word;
+  match goal with |- context [(?a mod 3)%nat] =>
+    let q := fresh "q" in let Eq := fresh "Eq" in let E := fresh "E" in
+    remember (a / 3)%nat as q eqn:Eq;
+    first [ assert (E : (a mod 3 = 0)%nat) by lia
+          | assert (E : (a mod 3 = 1)%nat) by lia
+          | assert (E : (a mod 3 = 2)%nat) by lia ];
+    rw E; simpl
+  end;
+  first [ (move=> ?; apply: int_vmword_le; vm_shiftl; rw ?length_lbls_at; unfold infix_hdr; lia)
+        | (rewrite lbls_at_lookup_total; [vm_code_le | lia]) ].
+
+(** The fields of the functions written since the loop invariant. *)
+Ltac vm_crec_chain :=
+  match goal with
+  | |- tys_le (crec_tys ?L ?cs ?K1 ?f ?j1 ?nv ?l) (crec_tys ?L ?cs ?K2 ?f ?j2 ?nv ?l) =>
+      apply: tys_le_eq; f_equal; lia
+  | |- tys_le (<[?i := ?t]> ?X) (crec_tys ?L ?cs ?K ?f ?j ?nv ?l) =>
+      let E := fresh "E" in
+      assert (E : K = S (K - 1)) by (vm_lens; lia); rewrite E; clear E;
+      eapply crec_tys_fun_le;
+      [ lia | vm_lens; lia | apply: rec_funs_lookup; vm_lens; lia | vm_rec_word | vm_crec_chain ]
+  end.
+
+(** The stacks of the callees of CLOSUREREC after its pushes. *)
+Global Instance simpl_and_push_cons_stack (c : nat) (stk ws : list word) :
+  SimplAndUnsafe ((c - S (length stk) - 1)%nat = (c - S (length ws))%nat) (∃ w, ws = w :: stk).
+Proof. split => -[w ->] /=. lia. Qed.
+Global Instance simpl_and_push_same_stack (c : nat) (stk ws : list word) :
+  SimplAndUnsafe ((c - length stk - 1)%nat = (c - S (length ws))%nat) (ws = stk).
+Proof. split => -> /=. lia. Qed.
+
+(** The label bounds of a callee from those of [step_CLOSUREREC]. *)
+Ltac vm_lbl_from_step :=
+  match goal with
+  | H : ∀ j : nat, _ → (0 ≤ lbl_at ?prog ?p1 j ≤ _) ∧ (0 ≤ lbl_at ?prog ?p2 j ≤ _)
+    |- context [lbl_at ?prog ?q ?jj] =>
+      let Hj := fresh "Hj" in let E := fresh "E" in
+      have Hj := H jj ltac:(lia);
+      first [ assert (E : q = p1) by lia | assert (E : q = p2) by lia ]; rw E; lia
+  end.
+
+Ltac vm_crec_prem :=
+  first [ reflexivity | eassumption
+        | (apply: operand_lookup; [lia | first [eassumption | vm_lookup_arith_fix]])
+        | (rw bool_decide_true; [reflexivity|lia]) | (rw bool_decide_false; [reflexivity|lia])
+        | (vm_lens; lia)
+        | (repeat f_equal; lia) ].
+
+(** The postcondition of [step_CLOSUREREC]. *)
+Ltac vm_crec_post :=
+  vm_refine_all; repeat case_bool_decide; try (exfalso; lia);
+  eexists; split;
+  [ apply: rtc_once; split; [simpl|reflexivity];
+    match goal with H : collect _ _ _ |- _ =>
+      apply: (collect_roots_sub _ _ _ _ H); move=> ?; set_solver end
+  | move=> ?; eapply handler_closurerec'; vm_crec_prem ].
+
+Ltac vm_crec_side :=
+  vm_compares;
+  first [ (apply: tys_le_eq; rw /blk_tys /=; reflexivity)
+        | vm_crec_post
+        | vm_lbl_from_step
+        | (apply: crec_tys_full; vm_lens; lia)
+        | (match goal with |- stack_le _ (stack_tys ?L (drop ?j ?s)) (stack_tys ?L (drop (?j + 1) ?s)) =>
+             rw -drop_drop; apply: stack_tys_drop_le; vm_lens; lia end)
+        | (apply: tys_le_eq; vm_acc_norm;
+           match goal with |- <[_ := _]> (crec_tys _ _ _ _ ?j0 _ _) = crec_tys _ _ _ _ ?j' _ _ =>
+             let E := fresh "E" in assert (E : j' = S j0) by lia; rw E end;
+           apply: crec_tys_fv'; [vm_lens; lia | vm_lens; lia | lia | first [eassumption | vm_lookup_arith_fix]])
+        | vm_crec_chain
+        | (f_equal; lia)
+        | (match goal with |- stack_le _ (stack_tys ?L (drop ?j ?s)) (stack_tys ?L (drop ?k ?s)) =>
+             let E := fresh "E" in assert (E : j = k) by lia; rw E; split; [done | move=> *; by left] end)
+        | (f_equal; try reflexivity; lia)
+        | (vm_shiftl; vm_arith)
+        | vm_lbl_bound
+        | (vm_lens; lia)
+        | (rw /lbls_at; f_equal; f_equal; rw take_ge; [done | vm_lens; lia])
+        | (f_equal; rw take_ge; [done | vm_lens; lia])
+        | (apply: crec_tys_init; vm_lens; lia)
+        | vm_crec_types_step ].

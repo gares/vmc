@@ -253,3 +253,142 @@ void step_GRABREC(struct vm_state *s) {
           }
         }
 }
+
+void rocq_closurerec_types(struct vm_state *s, int nfuncs) {
+        int i;
+        if (nfuncs <= Max_young_wosize) {
+          /* ORIG: Rocq_alloc_small(accu, nfuncs, Abstract_tag); */
+          accu = rocq_alloc_small(s, nfuncs, Abstract_tag);
+        } else {
+          accu = caml_alloc_shr(nfuncs, Abstract_tag);
+        }
+        [[rc::exists("A : {gmap blk loc}", "bt : blk", "h2 : {gmap blk block}", "k : nat")]]
+        [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                       "s : ps @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr bt, e, x)} @ vm_state>")]]
+        [[rc::constraints("[vm_state_ptr ps]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x h2)]",
+                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! bt = None}", "{bt ∈ dom A}",
+                          "{(k ≤ Z.to_nat nf)%nat}", "{0 < nf}", "{0 ≤ pc0}",
+                          "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
+                          "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) bt) nf Abstract_tag]",
+                          "[addr_of (vmlay_set_addr L A) bt ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) []\
+                              (take k (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))) (Z.to_nat nf - k))]")]]
+        for(i = 0; i < nfuncs; i++) {
+          Field(accu,i) = (value)(pc+pc[i]);
+        }
+}
+
+void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars) {
+        if (nfuncs * 3 + nvars <= Max_young_wosize) {
+          /* ORIG: Rocq_alloc_small(accu, nfuncs * 3 + nvars, Closure_tag); */
+          accu = rocq_alloc_small(s, nfuncs * 3 + nvars, Closure_tag);
+          /* ORIG: Field(accu, nfuncs * 3 + nvars - 1) = *sp++; */
+          Field(accu, nfuncs * 3 + nvars - 1) = *sp;
+          sp++;
+        } else {
+          accu = caml_alloc_shr(nfuncs * 3 + nvars, Closure_tag);
+          /* ORIG: caml_initialize(&Field(accu, nfuncs * 3 + nvars - 1), *sp++); */
+          caml_initialize(&Field(accu, nfuncs * 3 + nvars - 1), *sp);
+          sp++;
+        }
+}
+
+void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start) {
+        int i;
+        value * p;
+        /* ORIG: if (nfuncs * 3 + nvars <= Max_young_wosize) { ... } else { ... } */
+        rocq_closurerec_alloc(s, nfuncs, nvars);
+        p = (value *) &Field(accu, 0);
+        /* ORIG: *p++ = (value) (pc + pc[0]); */
+        *p = (value) (pc + pc[0]);
+        p++;
+        /* ORIG: *p++ = Val_int(nfuncs * 3 - 1); */
+        *p = Val_int(nfuncs * 3 - 1);
+        p++;
+        [[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "k : nat")]]
+        [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                       "s : ps @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state>",
+                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * Z.of_nat k - 1)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * Z.of_nat k - 1}, {Z.to_nat (nf * 3 + nv)}>>")]]
+        [[rc::constraints("[vm_state_ptr ps]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
+                          "{collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
+                          "{0 < nf}", "{0 ≤ nv}", "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}",
+                          "{(Z.to_nat nv ≤ length stk)%nat}", "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
+                          "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
+                          "{(1 ≤ k ≤ Z.to_nat nf)%nat}",
+                          "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
+                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * k - 1) stk 0 (Z.to_nat nv) w)]")]]
+        for (i = 1; i < nfuncs; i++) {
+          /* ORIG: *p++ = Make_header(i * 3, Infix_tag, 0); */ /* color irrelevant. */
+          *p = Make_header(i * 3, Infix_tag, 0);
+          p++;
+          /* ORIG: *p++ = (value) (pc + pc[i]); */
+          *p = (value) (pc + pc[i]);
+          p++;
+          /* ORIG: *p++ = Val_int((nfuncs - i) * 3 - 1); */
+          *p = Val_int((nfuncs - i) * 3 - 1);
+          p++;
+        }
+        if (nfuncs * 3 + nvars <= Max_young_wosize) {
+          [[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "j : nat")]]
+          [[rc::inv_vars("i : {Z.of_nat j} @ int<i32>",
+                       "s : ps @ &own<{(vmlay_set_addr L A, pc0, drop j stk, WPtr bc, e, x)} @ vm_state>",
+                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1 + Z.of_nat j}, {Z.to_nat (nf * 3 + nv)}>>")]]
+          [[rc::constraints("[vm_state_ptr ps]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)]",
+                          "{collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
+                          "{0 < nf}", "{0 ≤ nv}", "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}",
+                          "{(Z.to_nat nv ≤ length stk)%nat}", "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
+                          "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
+                          "{(j ≤ Z.to_nat nv)%nat}",
+                          "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
+                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk j (Z.to_nat nv) w)]")]]
+          /* ORIG: for (i = 0; i < nvars; i++) *p++ = *sp++; */
+          for (i = 0; i < nvars; i++) { *p = *sp; p++; sp++; }
+        } else {
+          [[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "j : nat")]]
+          [[rc::inv_vars("i : {Z.of_nat j} @ int<i32>",
+                       "s : ps @ &own<{(vmlay_set_addr L A, pc0, drop j stk, WPtr bc, e, x)} @ vm_state>",
+                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1 + Z.of_nat j}, {Z.to_nat (nf * 3 + nv)}>>")]]
+          [[rc::constraints("[vm_state_ptr ps]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)]",
+                          "{collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
+                          "{0 < nf}", "{0 ≤ nv}", "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}",
+                          "{(Z.to_nat nv ≤ length stk)%nat}", "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
+                          "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+                          "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
+                          "{(j ≤ Z.to_nat nv)%nat}",
+                          "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
+                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk j (Z.to_nat nv) w)]")]]
+          /* ORIG: for (i = 0; i < nvars; i++) caml_initialize(p++, *sp++); */
+          for (i = 0; i < nvars; i++) { caml_initialize(p, *sp); p++; sp++; }
+        }
+        pc += nfuncs;
+        /* ORIG: accu = accu + start * 3 * sizeof(value); */
+        accu = (value) ((value *) accu + start * 3);
+}
+
+void step_CLOSUREREC(struct vm_state *s) {
+        /* ORIG: int nfuncs = *pc++; */
+        int nfuncs = *pc;
+        pc++;
+        /* ORIG: int nvars = *pc++; */
+        int nvars = *pc;
+        pc++;
+        /* ORIG: int start = *pc++; */
+        int start = *pc;
+        pc++;
+        int i;
+        value * p;
+        print_instr("CLOSUREREC");
+        /* ORIG: if (nvars > 0) *--sp = accu; */
+        if (nvars > 0) { sp = sp - 1; *sp = accu; }
+        /* construction du vecteur de type */
+        /* ORIG: if (nfuncs <= Max_young_wosize) { ... } else { ... } for(i = 0; i < nfuncs; i++) { ... } */
+        rocq_closurerec_types(s, nfuncs);
+        pc += nfuncs;
+        /* ORIG: *--sp=accu; */
+        sp = sp - 1;
+        *sp = accu;
+        /* ORIG: if (nfuncs * 3 + nvars <= Max_young_wosize) { ... } else { ... } p = (value *) &Field(accu, 0); ... accu = accu + start * 3 * sizeof(value); */
+        rocq_closurerec_block(s, nfuncs, nvars, start);
+}
