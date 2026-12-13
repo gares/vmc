@@ -64,14 +64,12 @@
     ([eval_ok_not_wrong]), so the theorems with it generalise the ones with
     [eval_ok].
 
-    Typing alone does not give it with the relations of Otr.v/Denote.v:
-    [otr] relates an abstraction [Llam ids b] to any term whose application
-    to fresh variables has code [b] (rule [o_lam]), for instance the
-    variable [tRel 0 : nat] to [Llam [y] (Lapp (Lrel 1) [Lrel 0])], so a
-    well-typed match on [tRel 0] has [otr]-code that matches on a closure.
-    Progress holds for the code the VM actually compiles
-    ([vm_lambda_of_term]), but showing it needs a typed invariant on L1
-    values that [denote] does not provide. *)
+    Typing gives it for code of well-typed terms (Compile/Progress.v,
+    [not_wrong_typed], [vm_not_wrong]): a closure denotes only a function
+    ([Otr.lam_like]), whose type is a product, so it is never matched nor
+    passed as a recursive argument; a fixpoint value has at most as many
+    arguments as its recursive argument ([Progress.fixok]). The [_halting]
+    theorems without [~ wrong] are in Main/HaltingTyped.v. *)
 
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.

@@ -111,16 +111,18 @@
     [VmEta.case_bodies_meta] (typing of match bodies, no new eta
     metatheory).
 
-    ** [eta_meta] is false ([eta_meta_false], [R_vm_not_vm_inv])
+    ** Closures denote functions
 
-    [clos_term] holds of every variable (the closure of code
-    [Lapp (Lrel 1) [Lrel 0]] denotes [tRel 0], [clos_term_rel]), so
-    [inv_eta]/[em_fun] would give a product type to [x : SProp]. The
-    hypotheses of [R_vm_vm_inv], hence of [Main.vm_conv_sound_typed], are
-    contradictory for every [Σ] until the denotation of closures
-    ([Denote.den_clos], [Otr.o_lam]) is restricted to abstractions and
-    partially applied constructors up to reduction (what evaluating
-    well-typed code produces); this is not an eta issue. *)
+    [em_fun] (and [inv_eta]) apply when one side is denoted by a closure
+    ([clos_term]). A closure denotes only a function ([Otr.lam_like]:
+    an abstraction or a constructor missing arguments, up to reduction),
+    so a well-typed term denoted by a closure has a product type
+    ([VmEta.clos_prod_of_wf]). (Before this restriction, the closure of
+    code [Lapp (Lrel 1) [Lrel 0]] denoted the variable [tRel 0], so
+    [em_fun] would have given a product type to [x : SProp]: [eta_meta]
+    and [vm_inv Σ R_vm] were false for every [Σ].) [vm_inv Σ R_vm] now
+    follows from [wf Σ], [mono_inds Σ] and [eta_inv Σ]
+    ([VmEtaCase.R_vm_vm_inv_of_inv]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
@@ -334,8 +336,7 @@ Definition types_rel (Γ : context) (T1 T2 : term) : Prop :=
     and inductive types up to eta, uniqueness of types up to eta for rigid
     terms). MetaRocq has no such metatheory; they are hypotheses, one per
     use, derived in VmEta.v from [EtaInv.eta_inv] and two non-eta facts.
-    {b [em_fun] is false} as stated ([eta_meta_false] below): [clos_term]
-    is too weak. *)
+    [em_fun] relies on closures denoting functions ([VmEta.clos_prod]). *)
 Record eta_meta : Prop := {
   (** eta-convertible types have sorts of the same relevance *)
   em_relevance Γ Γ2 A1 A2 s1 s2 :
@@ -384,71 +385,6 @@ Record eta_meta : Prop := {
       ci1 = ci2 /\
       Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
                 R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)) }.
-
-(** ** [inv_eta] fails for [R_vm]: closures denote too many terms
-
-    [clos_term t] ([Conv.clos_term]) only says that [t] is denoted by a
-    closure value, and [Denote.den_clos] (like [Otr.o_lam]) relates a
-    closure of code [b] to any [t] whose application to fresh variables
-    has code [b], without typing: [tRel n] is denoted by the closure of
-    code [Lapp (Lrel (S n)) [Lrel 0]] ([clos_term_rel]). So [inv_eta]
-    applies to a variable [x : SProp], and its conclusion, which [R_vm]
-    can only meet by typing [x y], is false ([R_vm_not_vm_inv]); hence
-    [eta_meta] (field [em_fun]) is false for every [Σ]
-    ([eta_meta_false]), and so is the conjunction of the hypotheses of
-    [R_vm_vm_inv]. This is not about eta: the fix is on the side of the
-    denotation of closures (only abstractions and partially applied
-    constructors, up to reduction, which is what evaluating well-typed
-    code produces), see [clos_prod] below. *)
-
-Lemma clos_term_rel n : clos_term Σ (tRel n).
-Proof.
-  exists [], 1, (Lapp (Lrel (S n)) [Lrel 0]).
-  have := den_clos Σ [] [] (tRel n) 1 (Lapp (Lrel (S n)) [Lrel 0]) (Forall2_nil _) ltac:(lia).
-  rw subst_empty; apply.
-  apply: (o_app Σ (tRel (S n)) [tRel 0]) => //; first exact: o_rel.
-  by constructor; [exact: o_rel | constructor].
-Qed.
-
-Section NotVmInv.
-Context (wfΣ : wf Σ).
-
-Let Γ0 := [vass (mkBindAnn nAnon Relevant) (tSort sSProp)].
-
-(** A variable whose type is a sort has no product type. *)
-Lemma rel_sort_not_prod Γ n d s na A B :
-  nth_error Γ n = Some d -> decl_type d = tSort s ->
-  Σ ;;; Γ |- tRel n : tProd na A B -> False.
-Proof.
-  move=> Hn Hd /(inversion_Rel Σ wfΣ) [d' [_ [Hn' Hc]]].
-  move: Hn'; rw Hn => -[?]; subst d'.
-  move: Hc; rw Hd /= => Hc.
-  exact: ws_cumul_pb_Sort_Prod_inv _ Hc.
-Qed.
-
-Lemma ty_rel0 : Σ ;;; Γ0 |- tRel 0 : tSort sSProp.
-Proof. by have := @type_Rel cf Σ Γ0 0 _ wf_Γ0 erefl. Qed.
-
-Theorem R_vm_not_vm_inv : ~ vm_inv Σ R_vm.
-Proof.
-  move=> H.
-  have HR : R_vm Γ0 (tRel 0) (tRel 0) := R_vm_types Γ0 _ _ _ _ ty_rel0 ty_rel0.
-  have [na [A [Γ2 [T1 [T2 [_ [[H1] _]]]]]]] := inv_eta _ _ H _ _ _ HR (or_introl (clos_term_rel 0)).
-  move: H1; rw /= => /(inversion_App Σ wfΣ) [na' [A' [B' [Hf _]]]].
-  exact: rel_sort_not_prod (Γ0 ,, vass na A) 1 _ sSProp na' A' B' erefl erefl Hf.
-Qed.
-
-Theorem eta_meta_false : ~ eta_meta.
-Proof.
-  move=> Heta.
-  have [na1 [A1 [B1 [_ [_ [_ [[Hp] _]]]]]]] :=
-    em_fun Heta Γ0 Γ0 (tRel 0) (tRel 0) _ _ (ctx_eta_refl Γ0) ty_rel0 ty_rel0
-      (or_intror (ex_intro _ sSProp (ex_intro _ sSProp (conj erefl erefl))))
-      (or_introl (clos_term_rel 0)).
-  exact: rel_sort_not_prod Γ0 0 _ sSProp _ _ _ erefl erefl Hp.
-Qed.
-
-End NotVmInv.
 
 Section Discharge.
 Context (wfΣ : wf Σ) (Hmono : mono_inds) (Heta : eta_meta).

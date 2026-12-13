@@ -1055,7 +1055,7 @@ apply: eval_apply_mut.
   exact: ear_args_cons (IHl _ _ Et0 Hρ Hwt0) (IHls _ _ Hts0 Hρ Hwts0).
 - (* exact application of a closure *)
   move=> ρ n b vs v Hne Hlen _ IHb t ts Hden Hvs Hwt.
-  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
+  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
   have Hn' : #|ts| = #|vs| by rw (Forall2_length Hvs).
   have Hρ' : Forall2 (denote Σ) (List.rev vs ++ ρ) (List.rev ts ++ σ0).
     by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1067,7 +1067,7 @@ apply: eval_apply_mut.
 - (* over-application of a closure *)
   move=> ρ n b vs1 vs2 v1 v Hne1 Hlen Hne2 Hb1 IHb Happ IHapp t ts Hden Hvs.
   case/Forall2_app_inv_l: Hvs => ts1 [ts2 [Hvs1 [Hvs2 ->]]] Hwt.
-  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
+  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
   have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
   have Hρ' : Forall2 (denote Σ) (List.rev vs1 ++ ρ) (List.rev ts1 ++ σ0).
     by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1447,9 +1447,10 @@ elim/lambda_ind_otr: l.
 - by move=> so k σ t _ _; apply: otr_Lsort_inst.
 - by move=> ind k σ t _ _; apply: otr_Lind_inst.
 - move=> d c IHd IHc IHb k σ t Hσ /= /andP [Hd Hc]
-    /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn HB]]]]]]]]]; subst c.
+    /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn [HBl HB]]]]]]]]]]; subst c.
   apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=.
   apply: o_prod => //; first exact: IHd k σ A Hσ Hd HA.
+    exact: lam_like_inst.
   have := IHb _ _ erefl (#|ns| + k) _ _ (idk_up _ _ _ Hσ) ltac:(by rw Nat.add_comm) HB.
   have E : inst (⇑^#|ns| σ) (mkApps (lift0 (#|ns| - 1) B) (rels (#|ns| - 1))) =
            mkApps (lift0 (#|ns| - 1) (inst (up 1 σ) B)) (rels (#|ns| - 1)).
@@ -1566,11 +1567,12 @@ suff [H1 H2] : (forall v, lift_ok v /\ match v with Vclos ρ _ _ => Forall lift_
   by split => // v; case: (H1 v).
 apply: value_atom_ind.
 - move=> ρ m b /Forall_lift_ok HP; split => // t Hd.
-  inversion Hd as [? σ s ? ? Hρ Hm Hb| | | | |]; subst.
+  inversion Hd as [? σ s ? ? Hρ Hm Hl Hb| | | | |]; subst.
   move=> /= /andP [Hcρ Hcb].
   have Hlen := Forall2_length Hρ.
   rw distr_lift_subst Nat.add_0_r; apply: den_clos => //.
     exact: Forall2_denote_lift.
+    exact: lam_like_lift.
   have Hcb' : closedL (m + #|σ|) b by rw -Hlen.
   have := otr_lift Σ n (m + #|σ|) _ _ Hcb' Hb.
   rw lift_mkApps map_lift_rels; first lia.
@@ -1579,7 +1581,7 @@ apply: value_atom_ind.
   rw lift_mkApps /=; apply: den_int; eauto; by rw length_map.
 - move=> tag vs HP; split => // t Hd.
   inversion Hd as [| |ind c u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
-                  |vd A ρ σ m b na B0 HdA Hρ Hm Hb| |]; subst => /= Hc.
+                  |vd A ρ σ m b na B0 HdA Hρ Hm HB0 Hb| |]; subst => /= Hc.
   + rw lift_mkApps map_app /=; apply: den_block; eauto; rw ?length_map //.
     exact: Forall2_denote_lift (Forall_lift_ok _ HP) Hvs Hc.
   + inversion HP as [|? ? [HPd _] HP']; subst; inversion HP' as [|? ? [_ HPρ] _]; subst.
@@ -1588,6 +1590,7 @@ apply: value_atom_ind.
     have := distr_lift_subst_rec B0 σ n 1 0; rw !Nat.add_0_r => ->.
     apply: den_prod => //; first exact: HPd.
       exact: Forall2_denote_lift.
+      exact: lam_like_lift.
     have Hcb' : closedL (m + #|σ|) b by rw -Hlen.
     have := otr_lift Σ n (m + #|σ|) _ _ Hcb' Hb.
     rw lift_mkApps map_lift_rels; first lia.
@@ -1802,7 +1805,7 @@ elim/lambda_ind_otr: l.
     rw IH // (Hx _ _ Hb) //; by rw -H0 Nat.add_comm.
 - by [].
 - by [].
-- move=> d c IHd IHc IHb k t /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn HB]]]]]]]]] Ht.
+- move=> d c IHd IHc IHb k t /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn [_ HB]]]]]]]]]] Ht.
   subst c; move: (sred_closedn _ _ _ Hr Ht) => /= /andP [HcA HcB].
   rw (IHd _ _ HA HcA) /=.
   apply: (IHb _ _ erefl _ _ HB).
