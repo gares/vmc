@@ -1287,6 +1287,147 @@ Proof.
   by rw -!zip_apps -!zip_app.
 Qed.
 
+(** ** Matches *)
+
+Lemma eval_under Ξ' k j ρ σ b t w :
+  #|Ξ'| = k + j -> Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL (j + #|ρ|) b ->
+  lot t = Some b -> eval (List.rev (fresh k j) ++ ρ) b w -> wt_in Ξ' (subst σ j t) ->
+  exists c, ∥ red Σ Ξ' (subst σ j t) c ∥ /\ den (k + j) w c /\ ok (k + j) w.
+Proof.
+  move=> HΞ Hρ Hoρ Hb Et He Hwt.
+  have Hlen := Forall2_length Hρ.
+  have Es : lot (lift j (j + #|σ|) t) = Some b.
+    by rw lot_lift Et /=; congr Some; apply: liftL_closed Hb _; lia.
+  have Esub := subst_peel σ j 0 t; rw /= in Esub.
+  have Hρ' : Forall2 (den (k + j)) (List.rev (fresh k j) ++ ρ) (List.rev (rels j) ++ map (lift0 j) σ).
+    apply: Forall2_app; first exact: Forall2_rev (den_fresh k j).
+    exact: den_lift_all.
+  have Hoρ' : forallb (ok (k + j)) (List.rev (fresh k j) ++ ρ).
+    rw forallb_app forallb_rev ok_fresh //.
+    by apply: forallb_ok_mono Hoρ; lia.
+  have := eval_den Ξ' (k + j) _ _ _ (lift j (j + #|σ|) t) _ He Es Hρ' Hoρ' _ _.
+  rw Esub; apply => //.
+  by rw length_app List.length_rev length_fresh.
+Qed.
+
+Lemma pred_side Ξ k ρ σ p pt vt Δ :
+  #|Ξ| = k -> #|Δ| = #|pcontext p| -> Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL #|ρ| pt ->
+  lambda_of_pred p (lot (preturn p)) = Some pt -> eval ρ pt vt ->
+  wt_in (Ξ ,,, Δ) (subst σ #|pcontext p| (preturn p)) ->
+  ok k vt /\
+  ((#|pcontext p| = 0 /\ exists c, ∥ red Σ (Ξ ,,, Δ) (subst σ 0 (preturn p)) c ∥ /\ den k vt c) \/
+   (exists n b, vt = Vclos ρ n b /\ 0 < #|pcontext p| <= n /\
+     forall v', apply vt (fresh k #|pcontext p|) v' ->
+       exists c, ∥ red Σ (Ξ ,,, Δ) (subst σ #|pcontext p| (preturn p)) c ∥ /\
+         den (k + #|pcontext p|) v' c /\ ok (k + #|pcontext p|) v')).
+Proof.
+  move=> HΞ HΔ Hρ Hoρ Hcl Hp He Hwt.
+  move: Hp; rw /lambda_of_pred; case: is_assumption_context => //.
+  case Elt: (lot (preturn p)) => [lt|] // [Ept].
+  have Hnl : #|List.rev (map decl_name (pcontext p))| = #|pcontext p| by rw List.length_rev length_map.
+  move: Ept Hnl; set names := List.rev (map decl_name (pcontext p)) => Ept Hnl.
+  case: (Nat.eq_dec #|pcontext p| 0) => Hj.
+  - have En : names = [] by apply/length_zero_iff_nil; rw Hnl.
+    rw En /= in Ept; subst pt.
+    have [c [Hr [Hd Hok]]] := eval_den (Ξ ,,, Δ) k ρ lt vt (preturn p) σ He Elt Hρ Hoρ Hcl ltac:(by rw -Hj).
+    by split => //; left; split => //; exists c.
+  - have [ids [b [Ept' [Hle Hcases]]]] : exists ids b, pt = Llam ids b /\ #|pcontext p| <= #|ids| /\
+        ((#|ids| = #|pcontext p| /\ lot (preturn p) = Some b) \/
+         (exists ids', #|pcontext p| < #|ids| /\ lot (preturn p) = Some (Llam ids' b) /\
+                       #|ids'| = #|ids| - #|pcontext p|)).
+    { move: Ept; case: names Hnl => [|na names'] Hnl; first by simpl in Hnl; lia.
+      case: lt Elt => [n|ids' b'|f args|tag|tag args|ci pt' sc brs|s|ind|d c] Elt /= <-;
+        try by do 2 eexists; split; [reflexivity | split; [rw -Hnl; lia | left; split => //]].
+      exists (na :: names' ++ ids'), b'; split => //.
+      have := lot_Llam_nonempty _ _ _ _ Elt.
+      rw /= length_app -Hnl /= => Hne; split; first lia.
+      by right; exists ids'; split; [lia | split => //; lia]. }
+    clear Ept; subst pt.
+    move: HΞ; inversion He; subst => HΞ.
+    have Hok : ok k (Vclos ρ #|ids| b).
+      move: Hoρ Hcl; rw ok_split /ok /= => /andP [Hc Hl] Hcl.
+      by rw Hc Hl /= andbT Nat.add_comm.
+    split => //; right; exists #|ids|, b; split => //; split; first lia.
+    move=> v' Ha.
+    have Hcl' : closedL (#|ids| + #|ρ|) b by move: Hcl => /=; rw Nat.add_comm.
+    case: Hcases => [[E1 E2]|[ids' [Hlt [E2 Hids']]]].
+    + apply: (peel_body Ξ Δ k #|pcontext p| ρ σ #|ids| b (preturn p) [] v' HΞ HΔ _ Hρ Hoρ Hcl' _ Ha) => //.
+      * lia.
+      * by left.
+    + apply: (peel_body Ξ Δ k #|pcontext p| ρ σ #|ids| b (preturn p) ids' v' HΞ HΔ _ Hρ Hoρ Hcl' _ Ha) => //.
+      * lia.
+      * by right.
+Qed.
+
+Lemma lambda_of_branches_ctx ctors tbrs lbs cs bs :
+  lambda_of_branches ctors tbrs lbs = Some (cs, bs) ->
+  Forall2 (fun cd br => #|bcontext br| = cstr_arity cd /\ is_assumption_context (bcontext br)) ctors tbrs.
+Proof.
+  elim: ctors tbrs lbs cs bs => [|cd ctors IH] [|br brs] [|[lb|] lbs] cs bs //=.
+  case: ifP => // /andP [Hass /Nat.eqb_spec Hlen].
+  case E: (lambda_of_branches ctors brs lbs) => [[cs' bs']|] // _.
+  by constructor; [split | exact: IH E].
+Qed.
+
+Lemma branch_side Ξ' k ρ σ ctors tbrs cs bs c cdecl br w :
+  lambda_of_branches ctors tbrs (map (fun br => lot (bbody br)) tbrs) = Some (cs, bs) ->
+  nth_error ctors c = Some cdecl -> nth_error tbrs c = Some br ->
+  run_switch ρ (mk_lam_branches cs bs)
+    (branch_arg k (ctor_tag (map cstr_arity ctors) c) (cstr_arity cdecl)) w ->
+  Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closed_brs #|ρ| (mk_lam_branches cs bs) ->
+  #|Ξ'| = k + cstr_arity cdecl ->
+  wt_in Ξ' (subst σ (cstr_arity cdecl) (bbody br)) ->
+  exists t', ∥ red Σ Ξ' (subst σ (cstr_arity cdecl) (bbody br)) t' ∥ /\
+    den (k + cstr_arity cdecl) w t' /\ ok (k + cstr_arity cdecl) w.
+Proof.
+  move=> Hb Hc Hbr Hrs Hρ Hoρ /andP [Hclc Hclb] HΞ Hwt.
+  case: (Nat.eq_dec (cstr_arity cdecl) 0) => Ha.
+  - have [br' [lb [Hbr' [Hlb [Hcs _]]]]] := branches_const _ _ _ _ _ _ _ Hb Hc Ha.
+    move: Hbr'; rw Hbr => -[?]; subst br'.
+    move: Hlb; rw nth_error_map Hbr /= => -[Elb].
+    move: Hrs; rw /branch_arg Ha /= => Hrs.
+    inversion Hrs as [tag b0 ? Hnth He|]; subst.
+    move: Hnth; rw /= Hcs => -[?]; subst b0.
+    move: HΞ Hwt; rw Ha Nat.add_0_r => HΞ Hwt.
+    apply: (eval_den Ξ' k ρ lb w (bbody br) σ He Elb Hρ Hoρ _ Hwt).
+    have Hall := forallb_All _ _ Hclc.
+    exact: (All_nth_error _ _ _ _ _ Hall Hcs).
+  - have [br' [lb [Hbr' [Hlb [Hbs [Hass Hlen]]]]]] := branches_block _ _ _ _ _ _ _ Hb Hc Ha.
+    move: Hbr'; rw Hbr => -[?]; subst br'.
+    move: Hlb; rw nth_error_map Hbr /= => -[Elb].
+    move: Hrs; rw /branch_arg (proj2 (Nat.eqb_neq _ _) Ha) => Hrs.
+    inversion Hrs as [|tag vs ids b0 ? Htag Hnth He]; subst.
+    move: Hnth; rw /= Hbs => -[? ?]; subst ids b0.
+    apply: (eval_under Ξ' k _ ρ σ lb (bbody br) w HΞ Hρ Hoρ _ Elb He Hwt).
+    have Hall := forallb_All _ _ Hclb.
+    move: (All_nth_error _ _ _ _ _ Hall Hbs) => /=.
+    by rw List.length_rev length_map Hlen Nat.add_comm.
+Qed.
+
+Definition set_pctx (p : predicate term) (pctx : context) : predicate term :=
+  {| pparams := pparams p; puinst := puinst p; pcontext := pctx; preturn := preturn p |}.
+
+Definition set_bctx (br : branch term) (bctx : context) : branch term :=
+  {| bcontext := bctx; bbody := bbody br |}.
+
+Lemma test_context_k_upto (f : nat -> term -> bool) n (Γ Δ : context) :
+  eq_context_upto_names Γ Δ -> test_context_k f n Γ = test_context_k f n Δ.
+Proof.
+  elim=> //= d d' Γ' Δ' Hd HΓ ->.
+  by rw (All2_length HΓ); case: Hd.
+Qed.
+
+Lemma open_case_upto (Ξ : context) ci (p : predicate term) c (brs : list (branch term)) (pctx : context) (bctxs : list context) :
+  is_open_term Ξ (tCase ci p c brs) -> eq_context_upto_names (pcontext p) pctx ->
+  All2 (fun br b => eq_context_upto_names (bcontext br) b) brs bctxs ->
+  is_open_term Ξ (tCase ci (set_pctx p pctx) c (map2 set_bctx brs bctxs)).
+Proof.
+  move=> /= /and5P [Hpars Hret Hctx Hc Hbrs] Hp Hb.
+  rw /= Hpars -(All2_length Hp) Hret -(test_context_k_upto _ _ _ _ Hp) Hctx Hc /=.
+  elim: Hb Hbrs => //= br b brs' bctxs' Hbr _ IH /andP [/andP [H1 H2] H3].
+  by rw -(test_context_k_upto _ _ _ _ Hbr) H1 -(All2_length Hbr) H2 IH.
+Qed.
+
 (** The frame of a stuck match. *)
 Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 p1 pt1 tbrs1 mib1 oib1 cs1 bs1
     ci2 ρ2 σ2 p2 pt2 tbrs2 mib2 oib2 cs2 bs2 vt1 vt2 :
