@@ -111,7 +111,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
   PCUICReduction PCUICTyping.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
-From VMC.Lambda Require Import Syntax Translate Eval Denote.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
 From VMC.Machine Require Opcodes.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
@@ -166,7 +166,7 @@ Definition prog_int32 (prog : list Z) : Prop :=
 (** ** The slice theorem, for any L3 step relation whose runs refine L2 *)
 Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
     t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
@@ -192,7 +192,8 @@ have [s3 [Hs3 [Hh3 Hr3]]] := Hrefine _ _ _ _ Hload Hrun Hfinal Hsafe'.
 have E : s2 = s3.
   exact: star_from_halt (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
 subst s3.
-have [t' [Hred Hden]] := eval_sound Σ wfΣ Γ ρ lam v t σ T Hterm Htrans Hsubst Htyped.
+have [t' [Hred Hden]] :=
+  eval_sound_otr Σ wfΣ Γ ρ lam v t σ T Hterm (vm_lambda_otr _ _ _ Htrans) Hsubst Htyped.
 subst w; exists s2, (st_accu s2), t'.
 by do 6 (split; first by []).
 Qed.
@@ -209,7 +210,7 @@ Qed.
 (** The M1 slice theorem, for runs of [vm_step], i.e. the postcondition of
     [rocq_interprete_slice] (c/src/vm_slice.c). *)
 Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
@@ -249,7 +250,7 @@ by move=> /Forall_forall /(_ _ Hin) /=; lia.
 Qed.
 
 Corollary slice_closed t T lam v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Htyped : Σ ;;; Γ |- t : T)
     (Hwf_lam : wf_lam 0 lam)
     (Hterm : eval [] lam v)
@@ -333,7 +334,7 @@ Qed.
     hypotheses of [slice_theorem]: [Hgd], the global data are loaded at
     [gdp] in the initial heap. *)
 Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
@@ -359,7 +360,7 @@ exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv
 Qed.
 
 Corollary slice_closed_full gdp t T lam v sp a envv x σ0 σ1 r
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Htyped : Σ ;;; Γ |- t : T)
     (Hwf_lam : wf_lam 0 lam)
     (Hterm : eval [] lam v)
