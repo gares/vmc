@@ -33,3 +33,10 @@ Proof. by vm_compute. Qed.
 
 Example wide_ok : forallb ok [wide 300; Lapp (wide 300) [int 1]; wide 240; wide 242] = true.
 Proof. by vm_compute. Qed.
+
+(** Fixpoints (Tests.v, section 19): CLOSUREREC, GRABREC (each of its
+    three cases is run by one of these programs), OFFSETCLOSURE. *)
+Example fix_ok :
+  forallb ok [t19; t19_partial; Lapp add [nat_l 2]; t19_accu; Lapp add [nat_l 2; blk 1 [Lrel 0]];
+              Lapp (evenodd 0) [nat_l 2]; Lapp (evenodd 1) [nat_l 3]; evenodd 0] = true.
+Proof. by vm_compute. Qed.

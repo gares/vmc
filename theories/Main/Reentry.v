@@ -93,10 +93,11 @@ Definition crazy_val : value := Vint 0.
 (** The frame [rocq_push_ra ra] pushes (rocq_interp.c:2050-2058). *)
 Definition ra_frame (ra : Z) : stack := frame (Cpos ra) val_unit 0.
 
-(** [Vmvalues.fun_code]: [Code_val] of a closure; an accumulator is a
-    closure whose code is [accumulate]. *)
+(** [Vmvalues.fun_code]: [Code_val] of a closure (a pointer inside a block
+    of mutually recursive closures included); an accumulator is a closure
+    whose code is [accumulate]. *)
 Definition fun_code_of (vf : value) : codeptr :=
-  if vf is Vclos cp _ _ then cp else Caccumulate.
+  if code_val vf is Some cp then cp else Caccumulate.
 
 (** [Vm.apply_varray vf args] / [Vm.apply_arguments vf args]
     (vm.ml:46-67), [args <> []]. *)
