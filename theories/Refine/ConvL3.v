@@ -1,0 +1,526 @@
+(** * L3: the VM conversion test ([vconv.ml]) on memory words
+
+    Rocq's [Vconv.conv_val] (rocq/kernel/vconv.ml) compares two OCaml
+    values: heap words, read with [Vmvalues.whd_val] (vmvalues.ml:361-385),
+    and re-enters the bytecode interpreter ([Vm.apply_varray],
+    [Vm.type_of_switch], [Vm.apply_switch], vm.ml:57-122) to apply
+    closures to fresh variables and to run the code of stuck matches.
+    This file models that comparison on L3 words (Repr/Model.v): the
+    readings are relations on a heap, the re-entries are L3 states built
+    from words, run by the C loop's step relation ([vm_step_full]) to
+    [final]. It is independent of L1 and L2; [Refine/ConvL3Sound.v] proves
+    that it refines [ConvM.conv_val_m] (hence [Conv.conv_val]) on the L1
+    values the words represent.
+
+    ** Values are words in the heap they were read from
+
+    A compared value is a word [w] together with the heap [h] it lives in:
+    sub-words read from it are read in the same [h], and the result of a
+    re-entry is the word returned by the run together with the final heap
+    of that run. In the real VM there is one heap, which runs allocate
+    into and the OCaml collector shrinks; but the blocks reachable from a
+    word are never written after their initialisation (no handler writes
+    to an existing block, [SimSwitch.handler_full_heap_sub]) and the OCaml
+    collector keeps every value the OCaml code still holds (the pending
+    arguments of [conv_val] are OCaml roots), so the graph reachable from
+    a pending word is the same in the heap it was read from and in the
+    current one. Each re-entry runs from the heap of the value it applies
+    (or of the match it runs), extended by the blocks vm.ml allocates
+    for it (fresh variables, the argument of a branch). The two sides
+    have their own heaps and code: they are two separate runs of the
+    compiler and of the machine (as in the main theorem, Main/Main.v).
+
+    ** The parameters
+
+    - A side ([side]): its bytecode [sd_prog], the position [sd_acc] of the
+      static [accumulate] code (L3 has a single code space: as for
+      [Slice.prog_acc], the hypothesis of the refinement is that it holds
+      ACCUMULATE), the pointer [sd_gdp] to [rocq_global_data], and the
+      positions of vm.ml's code fragments [stop] ([sd_stop]) and
+      [popstop_code n] ([sd_popstop n]; [None] when the side has no such
+      fragment), which the real VM allocates outside the program
+      ([Reentry.stop_at], [Reentry.popstop_at]).
+    - The OCaml payloads ([odec]): the VM never inspects the payload of an
+      atom ([Aid key], [Aind ind], [Asort s]); [vconv.ml] does. [dec_rel],
+      [dec_ind], [dec_sort] read the payload word of an atom of tag 0, 1,
+      2 as the [RelKey n] of a variable, as an inductive type and as a
+      sort ([None] for what is outside the fragment: constants, section
+      variables, evars).
+    - [sort_conv]: [sort_cmp_universes CONV] on two sorts (the kernel's
+      universe state and its [check]/[fail] callbacks), instantiated with
+      [compare_sort Σ Conv] as in Lambda/Conv.v.
+
+    ** The model, case by case (vconv.ml)
+
+    - [whd_val3] is [whd_val]: an integer is [W3const]; a block of tag 0
+      and two fields a product [W3prod]; a closure whose code is
+      ACCUMULATE ([rocq_is_accumulate_code], rocq_values.c:38-44) an
+      accumulator, decomposed by [whd_accu3] ([whd_accu],
+      vmvalues.ml:296-345) into its head atom and its stack of zippers
+      [Z3app] (the arguments of an accumulator, fields 3..) and
+      [Z3switch] (the [vswitch] record of a switch atom, tag 5); another
+      closure of kind [VCfun] ([rocq_kind_of_closure],
+      rocq_values.c:27-36) a function [W3fun]; any other block a
+      [W3block].
+    - [conv3]/[conv_whd3]: the cases of [conv_whd] (vconv.ml:76-123), in
+      the same order: products (domains, then codomains with
+      [conv_fun3]); two functions; two integers (equal); two blocks (same
+      tag, same size, fields left to right, [conv_args3]); two
+      accumulators ([conv_atom3]); eta when exactly one side is a function
+      ([apply_whd3]: both sides applied to the fresh variable [k], compared
+      at [k + 1]; [apply_whd] asserts false on the other kinds: no rule).
+    - [conv_fun3] is [conv_fun] with [decompose_vfun2] (vm.ml:77-83): the
+      arity of both closures ([closure_arity3], [rocq_closure_arity],
+      rocq_values.c:48-60), [assert (0 < arity)], both applied to [arity]
+      fresh variables ([apply_varray]).
+    - [conv_atom3] is [conv_atom] (vconv.ml:126-171): inductive types
+      (same inductive, same stack shape [compare_stack3], stacks
+      [conv_stack3]), variables ([Aid (RelKey n)], same level), sorts
+      ([sort_conv], stacks ignored).
+    - [conv_stack3] is [conv_stack] (vconv.ml:173-196): arguments
+      ([conv_arguments], vconv.ml:224-235: same number, pairwise); two
+      stuck matches: [check_switch] (the [rtbl] of the two annotations,
+      OCaml's structural equality on the decoded tables), the return types
+      ([type_of_switch3]), then each branch ([branch_of_switch],
+      vm.ml:124-130: [branch_arg3] then [apply_switch3]) at [k + arity].
+    - The re-entry states, built as vm.ml builds them (Main/Reentry.v for
+      their L2 counterparts): [apply_st] ([apply_varray vf args]: the
+      frame [push_ra stop] = [StoreRA(stop); Val_unit; Val_long(0)]
+      (rocq_interp.c:2100-2108), the arguments on top, first argument
+      topmost ([rocq_push_vstack], rocq_interp.c:2127-2138), then
+      [interprete (fun_code vf) vf vf (n - 1)]); [type_st]
+      ([type_of_switch]: [push_vstack sw_stk], [interprete sw_type_code
+      crazy_val sw_env 0], [crazy_val = Val_int 0]); [branch_st]
+      ([apply_switch]: [push_ra stop] then [sw_stk] for a tail switch,
+      [sw_stk] then [push_ra (popstop_code #|sw_stk|)] otherwise; then
+      [interprete sw_code arg sw_env 0]). The VM stack below is empty:
+      vconv.ml calls the interpreter from OCaml, never from inside a run.
+      [run3] runs the C loop ([vm_step_full], collections included) to
+      [final] (STOP).
+    - Fresh variables ([rel_accu], [Vmvalues.val_of_rel k],
+      vmvalues.ml:456-463, built by [obj_of_atom], vmvalues.ml:402-408):
+      the accumulator [Closure_tag | accumulate | Val_int 2 | atom] whose
+      atom is [Aid (RelKey k)], a block of tag 0 holding the payload.
+      [val_of_rel] memoises them in a table, so they may be blocks that
+      already exist: a re-entry runs from any heap that extends the
+      value's heap ([h ⊆ h0]) and holds the fresh variables it passes.
+    - [branch_arg3] is [Vmvalues.branch_arg] (vmvalues.ml:621-633, Rocq
+      9.3.1, with the fix of rocq-prover/rocq PR #22811): [Val_int tag]
+      for a constant constructor, a new block of fresh variables
+      [k .. k + arity - 1] otherwise (of tag [tag], or of tag 245 with the
+      extra tag as field 0 for extended tags).
+
+    ** Deviations from vconv.ml (all on inputs outside the fragment, or
+    consistent renamings)
+
+    - {b Physical equality} ([v1 == v2] in [conv_val], [conv_fun],
+      [conv_arguments]): not modelled, as in Lambda/Conv.v (the two
+      sides are separate heaps here).
+    - {b Order of the fresh variables}: [decompose_vfun2] passes
+      [k + m - 1, ..., k] in application order ([mkrel_vstack]); the model
+      passes [k, ..., k + m - 1], the order of Lambda/Conv.v (a
+      consistent renaming: both sides receive the same variables, levels
+      are only compared for equality).
+    - {b Eta on an accumulator}: [apply_whd] on [Vaccu (a, stk)] is
+      [apply_stack (val_of_atom a) stk v] (vm.ml:132-184), which rebuilds
+      the accumulator from its atom (re-running the code of each stuck
+      match on it) before applying it; the model applies the accumulator
+      word itself ([apply_varray]), as Main/ConvM.v's [machine_apply]
+      does. Both give an accumulator with the same atom and the
+      arguments followed by [v] (ACCUMULATE copies the fields and appends
+      the arguments; re-running a match's code on an accumulator rebuilds
+      an equal switch atom), in different blocks.
+    - {b Products}: [whd_val] reads every block of tag 0 and size other
+      than 1 as a product and [dom]/[codom] read its fields 0 and 1; the
+      model reads only blocks of size 2 (the only tag-0 blocks of the
+      fragment: MAKEBLOCK of a product; constructors have tags from 1).
+      [conv_fun] is applied to the codomain without [whd_val]; the model
+      requires it to be a [VCfun] closure (in the fragment the codomain
+      is the closure CLOSURE builds for the codomain's abstraction).
+    - {b Universes}: [Conv] only; sorts by [sort_conv]; the universe
+      polymorphic branches of [conv_atom] (an inductive type or constant
+      with a non-empty universe context) and a sort atom applied to a
+      universe instance ([whd_accu]'s [Zapp] case on [type_atom_tag]) are
+      not modelled (no rule).
+    - {b Out of the fragment} (no rule): fixpoints and cofixpoints
+      ([VCfix], [VCfix_partial], [VCaccu] closures, [fix_app], cofix
+      atoms), projections, primitive integers, floats, strings and
+      arrays (a block of tag 0 and size 1 is [Varray]). *)
+
+From Stdlib Require Import ssreflect.
+From Stdlib Require Import List ZArith.
+From stdpp Require Import base list gmap relations.
+From MetaRocq.Common Require Import Kernames Universes.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model.
+Local Open Scope Z_scope.
+
+Abbreviation heap := (gmap blk block).
+
+(** ** Parameters *)
+
+(** One side of the comparison: its code, the static [accumulate] code,
+    [rocq_global_data], and vm.ml's [stop] and [popstop_code n]. *)
+Record side := mk_side {
+  sd_prog : list Z;
+  sd_acc : Z;
+  sd_gdp : word;
+  sd_stop : Z;
+  sd_popstop : nat → option Z }.
+
+(** How [vconv.ml] reads the OCaml payloads of the atoms. *)
+Record odec := mk_odec {
+  dec_rel : word → option nat;
+  dec_ind : word → option inductive;
+  dec_sort : word → option sort }.
+
+(** ** Code and closures *)
+
+(** [Is_instruction(c, op)]. *)
+Definition is_op (prog : list Z) (c : Z) (op : opcode) : bool :=
+  bool_decide (operand prog c = Some (Z.of_nat (opcode_number op))).
+
+(** [rocq_is_accumulate_code] (rocq_values.c:38-44). *)
+Definition is_accumulate (prog : list Z) (c : Z) : bool := is_op prog c ACCUMULATE.
+
+(** [Vmvalues.vm_closure_kind] and [rocq_kind_of_closure]
+    (rocq_values.c:27-36). *)
+Inductive closure_kind := VCfun | VCfix | VCfix_partial | VCaccu.
+
+Definition kind_of_closure (prog : list Z) (c : Z) : closure_kind :=
+  if is_op prog c GRAB then VCfun
+  else
+    let is_app := is_op prog c RESTART in
+    let c' := if is_app then c + 1 else c in
+    if is_op prog c' GRABREC then (if is_app then VCfix_partial else VCfix)
+    else if is_op prog c' MAKEACCU then VCaccu
+    else VCfun.
+
+(** [rocq_closure_arity] (rocq_values.c:48-60) of a closure whose code is
+    [c] and whose block has [wosize] fields; [None] is [caml_failwith]. *)
+Definition closure_arity (prog : list Z) (c : Z) (wosize : nat) : option Z :=
+  if is_op prog c RESTART then
+    if is_op prog (c + 1) GRAB then
+      match operand prog (c + 2) with
+      | Some n => Some (4 + n - Z.of_nat wosize)
+      | None => None
+      end
+    else if (wosize =? 3)%nat then Some 1 else None
+  else if is_op prog c GRAB then
+    match operand prog (c + 1) with
+    | Some n => Some (1 + n)
+    | None => None
+    end
+  else Some 1.
+
+(** [Code_val] of a closure, and its number of fields. *)
+Definition closure_of (h : heap) (w : word) : option (Z * nat) :=
+  match w with
+  | WPtr b =>
+      match h !! b with
+      | Some (Block t (WCode c :: fs)) => if bool_decide (t = Closure_tag) then Some (c, S (length fs)) else None
+      | _ => None
+      end
+  | _ => None
+  end.
+
+Definition closure_arity3 (S : side) (h : heap) (w : word) : option Z :=
+  match closure_of h w with
+  | Some (c, sz) => closure_arity (sd_prog S) c sz
+  | None => None
+  end.
+
+(** ** Weak head normal forms ([Vmvalues.whd_val], [whd_accu]) *)
+
+(** The atoms of the fragment, with their payload word. *)
+Inductive atom3 :=
+| A3id (p : word)      (** [Aid key], tag 0 *)
+| A3ind (p : word)     (** [Aind ind], tag 1 *)
+| A3sort (p : word).   (** [Asort s], tag 2 *)
+
+(** Zippers: the arguments of an accumulator (its fields from 3), and the
+    [vswitch] record of a switch atom. *)
+Inductive zip3 :=
+| Z3app (args : list word)
+| Z3switch (sw : word).
+
+Inductive whd3 :=
+| W3prod (dom codom : word)
+| W3fun (f : word)
+| W3const (n : Z)
+| W3block (tag : Z) (fs : list word)
+| W3accu (w : word) (a : atom3) (stk : list zip3).
+
+Definition push_args (args : list word) (stk : list zip3) : list zip3 :=
+  match args with [] => stk | _ :: _ => Z3app args :: stk end.
+
+(** OCaml tags [whd_val] reads as an ordinary block ([Vblock]): not 0 (a
+    product or an array), not [Closure_tag] / [Infix_tag] (closures),
+    [String_tag], [Double_tag], [Custom_tag] (primitive values). *)
+Definition plain_tag (t : Z) : Prop :=
+  t ≠ 0 ∧ t ≠ Closure_tag ∧ t ≠ 249 ∧ t ≠ 252 ∧ t ≠ 253 ∧ t ≠ 255.
+
+(** [whd_accu a stk] (vmvalues.ml:296-345) on the accumulator word [a]:
+    its atom (field 2) and the stack, innermost zipper first. *)
+Inductive whd_accu3 (h : heap) : word → list zip3 → atom3 → list zip3 → Prop :=
+| wa_id b f0 f1 ba args stk p :
+    h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
+    h !! ba = Some (Block 0 [p]) →
+    whd_accu3 h (WPtr b) stk (A3id p) (push_args args stk)
+| wa_ind b f0 f1 ba args stk p :
+    h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
+    h !! ba = Some (Block 1 [p]) →
+    whd_accu3 h (WPtr b) stk (A3ind p) (push_args args stk)
+| wa_sort b f0 f1 ba args stk p :
+    h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
+    h !! ba = Some (Block 2 [p]) → push_args args stk = [] →
+    whd_accu3 h (WPtr b) stk (A3sort p) []
+| wa_switch b f0 f1 ba args stk a' z a0 stk' :
+    h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
+    h !! ba = Some (Block 5 [a'; z]) →
+    whd_accu3 h a' (Z3switch z :: push_args args stk) a0 stk' →
+    whd_accu3 h (WPtr b) stk a0 stk'.
+
+(** [whd_val] (vmvalues.ml:361-385). *)
+Inductive whd_val3 (S : side) (h : heap) : word → whd3 → Prop :=
+| wv_int n : whd_val3 S h (WInt n) (W3const n)
+| wv_atom t : plain_tag t → whd_val3 S h (WAtom t) (W3block t [])
+| wv_prod b d c : h !! b = Some (Block 0 [d; c]) → whd_val3 S h (WPtr b) (W3prod d c)
+| wv_block b t fs :
+    h !! b = Some (Block t fs) → plain_tag t → whd_val3 S h (WPtr b) (W3block t fs)
+| wv_fun b c fs :
+    h !! b = Some (Block Closure_tag (WCode c :: fs)) →
+    is_accumulate (sd_prog S) c = false → kind_of_closure (sd_prog S) c = VCfun →
+    whd_val3 S h (WPtr b) (W3fun (WPtr b))
+| wv_accu b c fs a stk :
+    h !! b = Some (Block Closure_tag (WCode c :: fs)) →
+    is_accumulate (sd_prog S) c = true → whd_accu3 h (WPtr b) [] a stk →
+    whd_val3 S h (WPtr b) (W3accu (WPtr b) a stk).
+
+Definition is_fun3 (d : whd3) : bool := if d is W3fun _ then true else false.
+
+(** [Vmvalues.compare_zipper]/[compare_stack] (vconv.ml:39-52). *)
+Definition compare_zip3 (z1 z2 : zip3) : bool :=
+  match z1, z2 with
+  | Z3app a1, Z3app a2 => (length a1 =? length a2)%nat
+  | Z3switch _, Z3switch _ => true
+  | _, _ => false
+  end.
+
+Fixpoint compare_stack3 (s1 s2 : list zip3) : bool :=
+  match s1, s2 with
+  | [], [] => true
+  | z1 :: s1, z2 :: s2 => compare_zip3 z1 z2 && compare_stack3 s1 s2
+  | _, _ => false
+  end.
+
+(** ** Switch records and annotations *)
+
+(** The fields of a block, or of a static atom ([Wosize] 0). *)
+Inductive block_fields (h : heap) : word → list word → Prop :=
+| bf_atom t : block_fields h (WAtom t) []
+| bf_block b t fs : h !! b = Some (Block t fs) → block_fields h (WPtr b) fs.
+
+(** A bytecode wrapper ([tcode]: [Abstract_tag | code]). *)
+Definition code_wrapper (h : heap) (w : word) (c : Z) : Prop :=
+  ∃ b, w = WPtr b ∧ h !! b = Some (Block Abstract_tag [WCode c]).
+
+(** [Vmvalues.vswitch] (vmvalues.ml:195-201), the zipper of a switch atom
+    as MAKESWITCHBLOCK builds it. *)
+Record vswitch3 := mk_vswitch3 {
+  s3_type_code : Z;
+  s3_code : Z;
+  s3_annot : word;
+  s3_stk : list word;
+  s3_env : word }.
+
+Inductive read_switch (h : heap) : word → vswitch3 → Prop :=
+| rsw bz wt wc tc c an sv env stk :
+    h !! bz = Some (Block 0 [wt; wc; an; sv; env]) →
+    code_wrapper h wt tc → code_wrapper h wc c → block_fields h sv stk →
+    read_switch h (WPtr bz) (mk_vswitch3 tc c an stk env).
+
+(** The [rtbl] of an annotation ([annot_switch] record: [rtbl], [tailcall],
+    [max_stack_size]): an array of pairs [(tag, arity)]. *)
+Inductive read_pairs (h : heap) : list word → list (Z * Z) → Prop :=
+| rp_nil : read_pairs h [] []
+| rp_cons bp t a ws ps :
+    h !! bp = Some (Block 0 [WInt t; WInt a]) → read_pairs h ws ps →
+    read_pairs h (WPtr bp :: ws) ((t, a) :: ps).
+
+(** [sw_annot.rtbl] and [sw_annot.tailcall] (an OCaml [bool]). *)
+Inductive read_annot (h : heap) : word → list (Z * Z) → bool → Prop :=
+| ran ba wr tcw mss ws rt tc :
+    h !! ba = Some (Block 0 [wr; tcw; mss]) → block_fields h wr ws → read_pairs h ws rt →
+    tcw = WInt (if tc then 1 else 0) →
+    read_annot h (WPtr ba) rt tc.
+
+(** ** Fresh variables and re-entry states *)
+
+Section Reentry.
+Context (D : odec) (Sd : side).
+
+(** [val_of_rel n]: [Closure_tag | accumulate | Val_int 2 | Aid (RelKey n)]. *)
+Definition rel_accu (h : heap) (n : nat) (w : word) : Prop :=
+  ∃ b ba p, w = WPtr b ∧
+    h !! b = Some (Block Closure_tag [WCode (sd_acc Sd); WInt 2; WPtr ba]) ∧
+    h !! ba = Some (Block 0 [p]) ∧ dec_rel D p = Some n.
+
+(** [ws] are the fresh variables of levels [k], [k + 1], ... *)
+Fixpoint fresh_ok (h : heap) (k : nat) (ws : list word) : Prop :=
+  match ws with
+  | [] => True
+  | w :: ws => rel_accu h k w ∧ fresh_ok h (S k) ws
+  end.
+
+(** The frame [push_ra ra] pushes. *)
+Definition ra_words (ra : Z) : list word := [WRet ra; WInt 0; WInt 0].
+
+(** [apply_varray vf args] (vm.ml:57-67): [c] is [fun_code vf]. *)
+Definition apply_st (c : Z) (vf : word) (args : list word) (h : heap) : state :=
+  St c (args ++ ra_words (sd_stop Sd)) vf vf (Z.of_nat (length args) - 1) h.
+
+(** [type_of_switch sw] (vm.ml:109-113). *)
+Definition type_st (sw : vswitch3) (h : heap) : state :=
+  St (s3_type_code sw) (s3_stk sw) (WInt 0) (s3_env sw) 0 h.
+
+(** [apply_switch sw arg] (vm.ml:115-122), for a tail switch [tc] or with
+    [popstop_code #|sw_stk|] at [ps]. *)
+Definition branch_st (sw : vswitch3) (tc : bool) (ps : Z) (arg : word) (h : heap) : state :=
+  if tc then St (s3_code sw) (s3_stk sw ++ ra_words (sd_stop Sd)) arg (s3_env sw) 0 h
+  else St (s3_code sw) (ra_words ps ++ s3_stk sw) arg (s3_env sw) 0 h.
+
+(** [interprete] from [σ0] returns [r]; [h1] is the heap at STOP. *)
+Definition run3 (σ0 : state) (h1 : heap) (r : word) : Prop :=
+  ∃ σ1, rtc (vm_step_full (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
+    final (sd_prog Sd) σ1 r ∧ st_heap σ1 = h1.
+
+(** [vf] applied to the [m > 0] fresh variables [k .. k + m - 1]. *)
+Inductive apply_fresh3 (h : heap) (vf : word) (k m : nat) : heap → word → Prop :=
+| af h0 ws c sz h1 r :
+    h ⊆ h0 → fresh_ok h0 k ws → length ws = m → (0 < m)%nat →
+    closure_of h0 vf = Some (c, sz) → run3 (apply_st c vf ws h0) h1 r →
+    apply_fresh3 h vf k m h1 r.
+
+(** [apply_whd k whd] (vm.ml:162-184) on a function or an accumulator
+    (see the deviation on accumulators above). *)
+Inductive apply_whd3 (h : heap) (k : nat) : whd3 → heap → word → Prop :=
+| aw_fun f h1 r : apply_fresh3 h f k 1 h1 r → apply_whd3 h k (W3fun f) h1 r
+| aw_accu w a stk h1 r : apply_fresh3 h w k 1 h1 r → apply_whd3 h k (W3accu w a stk) h1 r.
+
+Definition type_of_switch3 (h : heap) (sw : vswitch3) (h1 : heap) (r : word) : Prop :=
+  run3 (type_st sw h) h1 r.
+
+(** [branch_arg k (tag, arity)] (vmvalues.ml:621-633), allocated in a
+    heap extending [h]. *)
+Inductive branch_arg3 (h : heap) (k : nat) (tag ar : Z) : heap → word → Prop :=
+| ba_const : ar = 0 → branch_arg3 h k tag ar h (WInt tag)
+| ba_block h0 ws b :
+    0 < ar → tag < 245 → h ⊆ h0 → fresh_ok h0 k ws → length ws = Z.to_nat ar → h0 !! b = None →
+    branch_arg3 h k tag ar (<[b := Block tag ws]> h0) (WPtr b)
+| ba_ext h0 ws b :
+    0 < ar → 245 ≤ tag → h ⊆ h0 → fresh_ok h0 k ws → length ws = Z.to_nat ar → h0 !! b = None →
+    branch_arg3 h k tag ar (<[b := Block 245 (WInt (tag - 245) :: ws)]> h0) (WPtr b).
+
+Inductive apply_switch3 (h : heap) (sw : vswitch3) (tc : bool) (arg : word) : heap → word → Prop :=
+| as_tail h1 r : tc = true → run3 (branch_st sw true 0 arg h) h1 r → apply_switch3 h sw tc arg h1 r
+| as_pop ps h1 r :
+    tc = false → sd_popstop Sd (length (s3_stk sw)) = Some ps →
+    run3 (branch_st sw false ps arg h) h1 r → apply_switch3 h sw tc arg h1 r.
+
+End Reentry.
+
+(** ** The comparison *)
+
+Section Conv3.
+Context (sort_conv : sort → sort → Prop) (D : odec) (S1 S2 : side).
+
+Inductive conv3 : nat → heap → word → heap → word → Prop :=
+| c3_whd k h1 w1 h2 w2 d1 d2 :
+    whd_val3 S1 h1 w1 d1 → whd_val3 S2 h2 w2 d2 → conv_whd3 k h1 d1 h2 d2 →
+    conv3 k h1 w1 h2 w2
+
+with conv_whd3 : nat → heap → whd3 → heap → whd3 → Prop :=
+| cw3_prod k h1 d1 c1 h2 d2 c2 :
+    conv3 k h1 d1 h2 d2 → conv_fun3 k h1 c1 h2 c2 →
+    conv_whd3 k h1 (W3prod d1 c1) h2 (W3prod d2 c2)
+| cw3_fun k h1 f1 h2 f2 :
+    conv_fun3 k h1 f1 h2 f2 → conv_whd3 k h1 (W3fun f1) h2 (W3fun f2)
+| cw3_const k h1 h2 n :
+    conv_whd3 k h1 (W3const n) h2 (W3const n)
+| cw3_block k h1 h2 tag fs1 fs2 :
+    conv_args3 k h1 fs1 h2 fs2 → conv_whd3 k h1 (W3block tag fs1) h2 (W3block tag fs2)
+| cw3_accu k h1 w1 a1 s1 h2 w2 a2 s2 :
+    conv_atom3 k h1 a1 s1 h2 a2 s2 → conv_whd3 k h1 (W3accu w1 a1 s1) h2 (W3accu w2 a2 s2)
+| cw3_eta k h1 d1 h2 d2 h1' r1 h2' r2 :
+    xorb (is_fun3 d1) (is_fun3 d2) →
+    apply_whd3 D S1 h1 k d1 h1' r1 → apply_whd3 D S2 h2 k d2 h2' r2 →
+    conv3 (S k) h1' r1 h2' r2 → conv_whd3 k h1 d1 h2 d2
+
+(** [conv_fun] with [decompose_vfun2]. *)
+with conv_fun3 : nat → heap → word → heap → word → Prop :=
+| cf3 k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 :
+    whd_val3 S1 h1 f1 (W3fun f1) → whd_val3 S2 h2 f2 (W3fun f2) →
+    closure_arity3 S1 h1 f1 = Some a1 → closure_arity3 S2 h2 f2 = Some a2 →
+    0 < Z.min a1 a2 →
+    apply_fresh3 D S1 h1 f1 k (Z.to_nat (Z.min a1 a2)) h1' r1 →
+    apply_fresh3 D S2 h2 f2 k (Z.to_nat (Z.min a1 a2)) h2' r2 →
+    conv3 (k + Z.to_nat (Z.min a1 a2)) h1' r1 h2' r2 →
+    conv_fun3 k h1 f1 h2 f2
+
+with conv_atom3 : nat → heap → atom3 → list zip3 → heap → atom3 → list zip3 → Prop :=
+| ca3_ind k h1 p1 s1 h2 p2 s2 ind :
+    dec_ind D p1 = Some ind → dec_ind D p2 = Some ind →
+    compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
+    conv_atom3 k h1 (A3ind p1) s1 h2 (A3ind p2) s2
+| ca3_rel k h1 p1 s1 h2 p2 s2 n :
+    dec_rel D p1 = Some n → dec_rel D p2 = Some n →
+    compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
+    conv_atom3 k h1 (A3id p1) s1 h2 (A3id p2) s2
+| ca3_sort k h1 p1 s1 h2 p2 s2 so1 so2 :
+    dec_sort D p1 = Some so1 → dec_sort D p2 = Some so2 → sort_conv so1 so2 →
+    conv_atom3 k h1 (A3sort p1) s1 h2 (A3sort p2) s2
+
+with conv_stack3 : nat → heap → list zip3 → heap → list zip3 → Prop :=
+| cs3_nil k h1 h2 : conv_stack3 k h1 [] h2 []
+| cs3_app k h1 a1 s1 h2 a2 s2 :
+    conv_args3 k h1 a1 h2 a2 → conv_stack3 k h1 s1 h2 s2 →
+    conv_stack3 k h1 (Z3app a1 :: s1) h2 (Z3app a2 :: s2)
+| cs3_switch k h1 z1 s1 h2 z2 s2 sw1 sw2 rt1 rt2 tc1 tc2 h1' vt1 h2' vt2 :
+    read_switch h1 z1 sw1 → read_switch h2 z2 sw2 →
+    read_annot h1 (s3_annot sw1) rt1 tc1 → read_annot h2 (s3_annot sw2) rt2 tc2 →
+    rt1 = rt2 →
+    type_of_switch3 S1 h1 sw1 h1' vt1 → type_of_switch3 S2 h2 sw2 h2' vt2 →
+    conv3 k h1' vt1 h2' vt2 →
+    conv_branches3 k h1 sw1 tc1 h2 sw2 tc2 rt1 →
+    conv_stack3 k h1 s1 h2 s2 →
+    conv_stack3 k h1 (Z3switch z1 :: s1) h2 (Z3switch z2 :: s2)
+
+(** [branch_of_switch k sw] on both sides, compared constructor by
+    constructor at [k + arity]. *)
+with conv_branches3 : nat → heap → vswitch3 → bool → heap → vswitch3 → bool →
+                      list (Z * Z) → Prop :=
+| cb3_nil k h1 sw1 tc1 h2 sw2 tc2 : conv_branches3 k h1 sw1 tc1 h2 sw2 tc2 []
+| cb3_cons k h1 sw1 tc1 h2 sw2 tc2 tag ar rt h1a a1 h1' r1 h2a a2 h2' r2 :
+    branch_arg3 D S1 h1 k tag ar h1a a1 → branch_arg3 D S2 h2 k tag ar h2a a2 →
+    apply_switch3 S1 h1a sw1 tc1 a1 h1' r1 → apply_switch3 S2 h2a sw2 tc2 a2 h2' r2 →
+    conv3 (k + Z.to_nat ar) h1' r1 h2' r2 →
+    conv_branches3 k h1 sw1 tc1 h2 sw2 tc2 rt →
+    conv_branches3 k h1 sw1 tc1 h2 sw2 tc2 ((tag, ar) :: rt)
+
+(** [conv_arguments] and the fields of two blocks: same number, pairwise. *)
+with conv_args3 : nat → heap → list word → heap → list word → Prop :=
+| ca3_nil k h1 h2 : conv_args3 k h1 [] h2 []
+| ca3_cons k h1 w1 ws1 h2 w2 ws2 :
+    conv3 k h1 w1 h2 w2 → conv_args3 k h1 ws1 h2 ws2 →
+    conv_args3 k h1 (w1 :: ws1) h2 (w2 :: ws2).
+
+Scheme conv3_mut := Induction for conv3 Sort Prop
+  with conv_whd3_mut := Induction for conv_whd3 Sort Prop
+  with conv_fun3_mut := Induction for conv_fun3 Sort Prop
+  with conv_atom3_mut := Induction for conv_atom3 Sort Prop
+  with conv_stack3_mut := Induction for conv_stack3 Sort Prop
+  with conv_branches3_mut := Induction for conv_branches3 Sort Prop
+  with conv_args3_mut := Induction for conv_args3 Sort Prop.
+
+End Conv3.
