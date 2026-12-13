@@ -409,11 +409,13 @@ Definition frame_rel (R : context -> term -> term -> Prop) (Γ : context) (f1 f2
     puinst p1 = puinst p2 /\
     Forall2 (conv_sq Γ) (pparams p1) (pparams p2) /\
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
-    R (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
-    (conv_sq (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
-     ci1 = ci2 /\
-     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
-               R (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)
+    (is_assumption_context (pcontext p1) ->
+     forallb (fun br => is_assumption_context (bcontext br)) brs1 ->
+     R (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
+     (conv_sq (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
+      ci1 = ci2 /\
+      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+                R (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2))
   | _, _ => False
   end.
 
@@ -1567,7 +1569,8 @@ Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 p1 ns1 lt1 tbrs1 mib1 oib1 l
     ci2 ρ2 σ2 p2 ns2 lt2 tbrs2 mib2 oib2 lbs2 cs2 bs2 vt1 vt2 :
   #|Ξ| = k ->
   Forall2 (den k) ρ1 σ1 -> lookup_inductive Σ (ci_ind ci1) = Some (mib1, oib1) ->
-  ci_npar ci1 = ind_npars mib1 -> otr Σ (preturn p1) lt1 -> #|ns1| = #|pcontext p1| ->
+  ci_npar ci1 = ind_npars mib1 -> is_assumption_context (pcontext p1) ->
+  otr Σ (preturn p1) lt1 -> #|ns1| = #|pcontext p1| ->
   Forall2 (fun br lb => otr Σ (bbody br) lb) tbrs1 lbs1 ->
   lambda_of_branches (ind_ctors oib1) tbrs1 (map Some lbs1) = Some (cs1, bs1) ->
   Forall2 (den k) ρ2 σ2 -> lookup_inductive Σ (ci_ind ci2) = Some (mib2, oib2) ->
@@ -1586,14 +1589,24 @@ Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 p1 ns1 lt1 tbrs1 mib1 oib1 l
   spine_conv Ξ (tCase ci1 (map_predicate_k id (subst σ1) 0 p1) c1 (map_branches_k (subst σ1) id 0 tbrs1))
             (tCase ci2 (map_predicate_k id (subst σ2) 0 p2) c2 (map_branches_k (subst σ2) id 0 tbrs2)).
 Proof.
-  move=> HΞ Hρ1 Hi1 Hn1 Hlt1 Hns1 Hlbs1 Hb1 Hρ2 Hi2 Hn2 Hlt2 Hns2 Hlbs2 Hb2
+  move=> HΞ Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1 Hρ2 Hi2 Hn2 Hlt2 Hns2 Hlbs2 Hb2
     Hoρ1 Hpt1 Hbr1 Hoρ2 Hpt2 Hbr2 He1 He2 [Hcp Hst] HPb Hrg Hc Ho HR12.
   set p1' := map_predicate_k id (subst σ1) 0 p1 in HR12 *.
   set p2' := map_predicate_k id (subst σ2) 0 p2 in HR12 *.
   set brs1' := map_branches_k (subst σ1) id 0 tbrs1 in HR12 *.
   set brs2' := map_branches_k (subst σ2) id 0 tbrs2 in HR12 *.
-  have [Eu [Hpars [[Hpctx] [HRret HRbrs]]]] :=
+  have [Eu [Hpars [[Hpctx] Hbodies]]] :=
     inv_frame _ _ HR Ξ c1 c2 (F_case ci1 p1' brs1') (F_case ci2 p2' brs2') o1 o2 HR12 Ho Hrg Hc.
+  have [HRret HRbrs] : R (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2') /\
+    (conv_sq (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2') ->
+     ci1 = ci2 /\
+     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+               R (Ξ ,,, inst_case_branch_context p1' br1) (bbody br1) (bbody br2)) brs1' brs2').
+  { apply: Hbodies; first exact: Hpa1.
+    rw /brs1' forallb_map /=.
+    apply: Forall_forallb; last by move=> br; exact: id.
+    apply: (Forall2_Forall_right (lambda_of_branches_ctx _ _ _ _ _ Hb1)).
+    by move=> cd br []. }
   have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
   have Ho1 : is_open_term Ξ (tCase ci1 p1' c1 brs1') := open_zip_inner _ _ o1 Hs1.
   have Ho2 : is_open_term Ξ (tCase ci2 p2' c2 brs2') := open_zip_inner _ _ o2 Hs2.
@@ -1715,12 +1728,12 @@ Lemma stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
   sound_stack k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2).
 Proof.
   move=> He1 He2 HPt HPb Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 Ho1 Ho2 Hrg Hc Ho HR12.
-  inversion H1 as [| |? ? σ1 p1 tbrs1 mib1 oib1 lt1 ns1 lbs1 cs1 bs1 ? st1' Hρ1 Hi1 Hn1 _ Hlt1 Hns1 Hlbs1 Hb1 Hst1]; subst.
+  inversion H1 as [| |? ? σ1 p1 tbrs1 mib1 oib1 lt1 ns1 lbs1 cs1 bs1 ? st1' Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1 Hst1]; subst.
   inversion H2 as [| |? ? σ2 p2 tbrs2 mib2 oib2 lt2 ns2 lbs2 cs2 bs2 ? st2' Hρ2 Hi2 Hn2 _ Hlt2 Hns2 Hlbs2 Hb2 Hst2]; subst.
   move: Ho1 Ho2 => /= /andP [/andP [/andP [Hoρ1 Hpt1] Hbr1] Hos1] /andP [/andP [/andP [Hoρ2 Hpt2] Hbr2] Hos2].
   have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
   have Hcase := case_frame_sound Ξ _ c1 c2 (st1' ++ o1) (st2' ++ o2) ci1 ρ1 σ1 p1 ns1 lt1 tbrs1 mib1 oib1 lbs1 cs1 bs1
-    ci2 ρ2 σ2 p2 ns2 lt2 tbrs2 mib2 oib2 lbs2 cs2 bs2 vt1 vt2 erefl Hρ1 Hi1 Hn1 Hlt1 Hns1 Hlbs1 Hb1
+    ci2 ρ2 σ2 p2 ns2 lt2 tbrs2 mib2 oib2 lbs2 cs2 bs2 vt1 vt2 erefl Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1
     Hρ2 Hi2 Hn2 Hlt2 Hns2 Hlbs2 Hb2
     Hoρ1 Hpt1 Hbr1 Hoρ2 Hpt2 Hbr2 He1 He2 HPt HPb Hrg Hc ltac:(by rw !length_app Hl Ho) HR12.
   case: Hcase => Hcase Hrt.

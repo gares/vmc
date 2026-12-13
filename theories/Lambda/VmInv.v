@@ -348,11 +348,13 @@ Record eta_meta : Prop := {
     exists ci2 p2 brs2, f2 = F_case ci2 p2 brs2 /\
     Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
-    R_vm (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
-    (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
-     ci1 = ci2 /\
-     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
-               R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2) }.
+    (is_assumption_context (pcontext p1) ->
+     forallb (fun br => is_assumption_context (bcontext br)) brs1 ->
+     R_vm (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
+     (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
+      ci1 = ci2 /\
+      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+                R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)) }.
 
 (** ** [inv_eta] fails for [R_vm]: closures denote too many terms
 
@@ -532,7 +534,7 @@ Lemma R_vm_frame Γ c1 c2 f1 f2 o1 o2 :
 Proof.
   move=> HR Ho Hr Hc; case: f1 HR => [a1|ci1 p1 brs1] HR.
   - by have [a2 [-> Ha]] := em_frame_app Heta _ _ _ _ _ _ _ HR Ho Hr Hc.
-  - have [ci2 [p2 [brs2 [Ef [Hpars [Hpctx [Hret Hbrs]]]]]]] :=
+  - have [ci2 [p2 [brs2 [Ef [Hpars [Hpctx Hbod]]]]]] :=
       em_frame_case Heta _ _ _ _ _ _ _ _ _ HR Ho Hr Hc.
     subst f2; rw /=; split => //.
     have [Γ2 [T1 [T2 [_ [[H1] [[H2] _]]]]]] := HR.
