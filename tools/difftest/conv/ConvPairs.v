@@ -130,9 +130,8 @@ VMCConv "illtyped_param" (fun x : list nat => match x with nil => 0 | _ => 1 end
   with (fun x : list bool => match x with nil => 0 | _ => 1 end).
 VMCConv "illtyped_domain" (fun x : nat => O) with (fun x : bool => O).
 
-(** * Outside the fragment *)
+(** * Outside the fragment (fixpoints: tools/difftest/conv/FixPairs.v) *)
 VMCConv "skip_const" (Nat.add 1 1) with 2.
-VMCConv "skip_fix" (fix f (n : nat) : nat := n) with (fun n : nat => n).
 VMCConv "skip_let" (let x := 1 in x) with 1.
 
 (** * Extended constructor tags (rocq-prover/rocq#22760)

@@ -78,23 +78,32 @@
       trusted-base assumption that the OCaml conversion agrees with this
       model therefore needs that fix (or inductive types with fewer than 245
       non-constant constructors).
-    - {b Fixpoints are not compared.} L1 has fixpoints ([Vfix], and the
-      atom [Afix] of a fixpoint stuck on its recursive argument, Eval.v),
-      but their comparison is not ported yet: [vconv.ml] compares two
-      [Vfix] (unapplied, or applied to the same number of arguments, then
-      compared with [conv_arguments]) with [conv_fix], which checks
-      [check_fix] (same recursive arguments and same function of the
-      block), then the types of the functions and their bodies, the
-      bodies run under fresh variables for the functions of the block
-      ([mk_fix_body]); and [Vmvalues.whd_accu] decomposes an accumulator
-      of a stuck fixpoint ([ATOM_FIX_TAG]) into the head of its recursive
-      argument and a [Zfix] zipper, compared in [conv_stack] with
-      [conv_fix] and the arguments. Here [conv_whd] has no rule for two
-      [Vfix] values, [whd_accu] keeps an [Afix] atom as the head and
-      [conv_atom] has no rule for it, so fixpoints are never convertible
-      (sound, incomplete). The eta rule applies, as in [vconv.ml], when
-      the other side is a closure: the fixpoint is applied to the fresh
-      variable ([apply_whd] runs its code).
+    - {b Fixpoints, Rocq 9.3.1.} [conv_whd] compares two fixpoints
+      ([cw_fix]: unapplied, or applied to the same number of arguments,
+      the VM's [Vfix (f, None)] / [Vfix (f, Some args)]; one unapplied
+      against one applied is [NotConvertible]) with [conv_fix], then the
+      arguments; [whd_accu] decomposes a fixpoint stuck on an accumulator
+      ([Afix], the [ATOM_FIX_TAG] block) into the head of its recursive
+      argument and a [Zfix] zipper (the function and the arguments before
+      the recursive one), compared by [compare_stack] (same number of
+      arguments) and [conv_stack] ([cs_fix]: [conv_fix], then the
+      arguments). [conv_fix] ([cfix]) is [check_fix] (same function [i],
+      same number of functions, same recursive arguments) and
+      [reduce_fix]: the types run in the environment of the block
+      ([eval]), the bodies closed over fresh variables for the functions
+      ([fix_bodies], [mk_fix_body]: the function [j] is the level
+      [k + j]), types compared at depth [k], bodies as closures
+      ([conv_fun]) at depth [k + #|defs|]. The re-entries of conversion
+      into a fixpoint's code ([apply_whd] on [Vfix], [apply_stack] on
+      [Zfix]) use 9.3.1's [fix_self] (rocq-prover/rocq#22652; 9.3.0's
+      [fix_env] enters a mutual block at its last function): the fixpoint
+      itself as environment, what [apply] (Eval.v) and Sim.v's [entry]
+      model. A body without a leading lambda ([GRAB -1]) gives a body
+      closure of arity 0, which [decompose_vfun2] rejects by an assertion
+      (an anomaly of Rocq 9.3.x, kernel/vm.ml:79, found by the
+      differential test; 9.4 eta-expands the bodies): no derivation
+      ([cf_fun] needs a non-empty application). Physical equality of the
+      two fixpoints ([f1 == f2]) is not modelled, as above.
     - {b Out of the fragment} (M2): cofixpoints and projections
       ([Vcofix], [Zproj], [conv_cofix]), constants and section variables
       ([Aid ConstKey/VarKey/EvarKey]), primitive integers, floats, strings
@@ -151,6 +160,13 @@
       [conv_val #|Γ| v1 v2] imply [∥ Σ ;;; Γ |- t1 =η t2 ∥]; also for any
       code ([conv_term_sound_otr]) and for the unoptimised translation
       ([conv_term_sound_lot]).
+    Fixpoints: [vm_inv]'s [inv_fix] relates the types of two blocks
+    compared by the VM and, once the types are convertible, their binder
+    relevances and bodies (in [Γ ,,, fix_context]); [spine_conv]'s
+    [sc_fix] makes the arguments of two convertible fixpoints (applied, or
+    stuck on their recursive argument, frame [F_fix]) comparable; two
+    blocks are closed by [convSpecη_Fix] after renaming their binders by a
+    [cumul_Fix] step.
     The proof is by induction on conversion derivations; the re-entries
     are related to PCUIC reduction by [eval_sound_otr] (Denote.v), applied to
     renamed values ([ConvLift.reindex]); going under a binder lifts the

@@ -8,9 +8,10 @@
     - [eval_fun], [eval_args_fun], [apply_fun]: the big-step evaluation of
       Eval.v ([eval], [eval_args], [apply]) as a function with fuel;
     - [run_switch_fun]: [Conv.run_switch] ([Vm.apply_switch]);
-    - [conv_val_fun], [conv_whd_fun], [conv_fun_fun], [conv_atom_fun],
-      [conv_stack_fun], [conv_branches_fun], [conv_args_fun]: the decision
-      procedure of [Vconv.conv_val], [conv_whd], [conv_fun], [conv_atom],
+    - [conv_val_fun], [conv_whd_fun], [conv_fun_fun], [conv_fix_fun],
+      [conv_atom_fun], [conv_stack_fun], [conv_branches_fun],
+      [conv_args_fun]: the decision procedure of [Vconv.conv_val],
+      [conv_whd], [conv_fun], [conv_fix], [conv_atom],
       [conv_stack], the loop over [branch_of_switch] in [conv_stack], and
       [conv_arguments], case by case and in the order of [vconv.ml] (the
       first failing comparison decides, as [raise NotConvertible] does).
@@ -18,16 +19,16 @@
     The results are [Some true] (convertible), [Some false] (the VM raises
     [NotConvertible]) and [None]: out of fuel, or a case where the VM fails
     (an [assert false], e.g. [apply_whd] on a constructor or a product in
-    the eta case, a closure of arity 0 in [decompose_vfun2]), where the
+    the eta case, a closure of arity 0 in [decompose_vfun2], e.g. the body
+    of a fixpoint without a leading lambda in [conv_fix]), or where the
     evaluation of the model is stuck (a match on a closure or a product, a
-    fixpoint unfolding on a closure or a product), or where the VM's
-    answer depends on the comparison of fixpoints ([conv_fix]), which is
-    not ported (Conv.v): two fixpoint values, or an accumulator whose head
-    is a fixpoint stuck on its recursive argument (the [Afix] atom).
-    Fixpoints are evaluated as by [apply] ([GRABREC]); a fixpoint against
-    a closure is compared by eta, as in [vconv.ml]; a fixpoint against a
-    constructor, a product or an accumulator gives [Some false], as the
-    VM's [NotConvertible].
+    fixpoint unfolding on a closure or a product).
+    Fixpoints are evaluated as by [apply] ([GRABREC]); two fixpoints are
+    compared by [conv_fix_fun] ([Vconv.conv_fix]: [check_fix_fun], the
+    types, the bodies over fresh variables, then the arguments), also in a
+    stack ([Zfix]); a fixpoint against a closure is compared by eta, as in
+    [vconv.ml]; a fixpoint against a constructor, a product or an
+    accumulator gives [Some false], as the VM's [NotConvertible].
     The fuel bounds the depth of the recursion (every call decrements it).
 
     Sorts are compared by a boolean parameter [sort_eqb] standing for

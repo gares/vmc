@@ -1,9 +1,12 @@
 # Handoff: fixpoints (M2 box "fix/cofix", Rocq layers L1, compiler, L2)
 
-Branch `fix-cofix`. Status: fixpoints DONE in L1, compiler and L2, through the L1→L2
-simulation, the converse simulation, the stack check and the main theorems (statements
-unchanged, `Print Assumptions` unchanged, no `Admitted`). NOT done: cofixpoints (all layers),
-conversion of fixpoints (vconv's `conv_fix`), L3/L4 (Model.v handlers, refinement, C).
+Branches `fix-cofix`, then `fix-grab` (signed GRAB, conversion of fixpoints). Status:
+fixpoints DONE in L1, compiler and L2, through the L1→L2 simulation, the converse
+simulation, the stack check and the main theorems (statements unchanged, `Print Assumptions`
+unchanged, no `Admitted`), including bodies with a let-in before or between their lambdas
+(`GRAB -1`); conversion of fixpoints (vconv's `conv_fix`, `Zfix`) ported and proved sound.
+NOT done: cofixpoints (all layers), machine-backed re-entries of `conv_fix` (ConvM: needs
+MAKEACCU in L2), L3/L4 (Model.v handlers, refinement, C).
 PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
 
 ## Upstream versions
