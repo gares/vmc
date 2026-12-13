@@ -76,6 +76,21 @@ Definition l2_instr (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :
      computes [Wosize_val(env) - 3] in an [int]. *)
   | RESTART => ∀ cp info fvs, M.st_env s = Vclos cp info fvs →
       Z.of_nat (length fvs) + 2 ≤ 2 ^ 31
+  (* [first] is an index in the current closure's environment, [size] a
+     number of its free variables; the C computes [first + 2 + i] in an
+     [int]. *)
+  | PUSHENVACCMANY => ∀ first size, operand prog pc = Some first → operand prog (pc + 1) = Some size →
+      first + size + 2 ≤ 2 ^ 31
+  (* The labels of the return-type and switch code are in the code; [sz] is
+     a stack depth (the C copies with [int] indices [i + 5]); the atom of
+     the matched accumulator is not a static atom (the C reads its tag in
+     the heap block) and its tag is below 256 (a header byte). *)
+  | MAKESWITCHBLOCK =>
+      (∀ tofs sofs sz, operand prog pc = Some tofs → operand prog (pc + 1) = Some sofs →
+         operand prog (pc + 3) = Some sz →
+         0 ≤ pc + tofs ≤ len ∧ 0 ≤ pc + 1 + sofs ≤ len ∧ sz + 5 ≤ 2 ^ 31) ∧
+      (∀ atom, field (M.st_accu s) 2 = Some atom →
+         (∀ t, atom ≠ Vblock t []) ∧ ∀ t, tag_of atom = Some t → 0 ≤ t < 256)
   | _ => True
   end.
 
@@ -513,7 +528,7 @@ Section progress.
     - (* PUSHENVACC2 *) done.
     - (* PUSHENVACC3 *) done.
     - (* PUSHENVACC *) exact Hl.
-    - (* PUSHENVACCMANY *) done.
+    - (* PUSHENVACCMANY *) exact Hl.
     - (* PUSH_RETADDR *) split; [split; [lia|exact Hx]|exact Hl].
     - (* APPLY *) move=> n Hn; move: Hstep; dec Hf; simpl_exec; case: (Z.leb_spec 0 n) => Hn0; [rw (fetch_count_of _ _ _ Hn Hn0); case E: (Z.to_nat n) => [|k] // _; lia | by rw (fetch_count_neg _ _ _ Hn Hn0)].
     - (* APPLY1 *) split; [lia|exact Hx].
@@ -594,7 +609,21 @@ Section progress.
     - (* PUSHCONST3 *) done.
     - (* PUSHCONSTINT *) exact Hl.
     - (* ACCUMULATE *) done.
-    - (* MAKESWITCHBLOCK *) done.
+    - (* MAKESWITCHBLOCK *)
+      case: Hl => Hs Hat. split; first exact Hs.
+      move=> bm tm fm atw Ea Hbm Hatw. move: Hstep; dec Hf; simpl_exec.
+      case: M.fetch => [?|] //; case: M.fetch => [?|] //; case: M.fetch_count => [?|] //;
+        case: M.fetch_count => [?|] //.
+      case Eat: field => [atom|] //; case Et: tag_of => [t|] // _.
+      case: (field_inv _ _ _ _ _ Ha Eat) => bm' [bl [atw' [Ea' [Hbm' [Hatw' Hr]]]]].
+      subst a. case: Ea' => ?; subst bm'. rw Hbm in Hbm'. case: Hbm' => ?; subst bl.
+      rw /= Hatw in Hatw'. case: Hatw' => ?; subst atw'.
+      case: (Hat _ Eat) => Hna Htg. have Ht := Htg _ Et.
+      inversion Hr as [n0|t'|t' fs' b' ws Hb' Hfs|cp info env' b' c ws Hb' Hc Hfs|k|cp b' c Hb' Hc|cp c Hc];
+        subst.
+      all: move: Et Ht => /=; try discriminate; move=> -[?] ?; subst.
+      all: first [ by case: (Hna _ eq_refl)
+                 | by eexists _, _, _; split_and!; [reflexivity|eassumption|cbv [Closure_tag abstract_tag]; lia..] ].
     - (* MAKEACCU *) done.
     - (* SUBSTINSTANCE *) done.
     - (* BRANCH *) done.

@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -21,21 +22,22 @@ Section proof_dispatch_7.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [dispatch_7]. *)
-  Lemma type_dispatch_7 (global_rocq_bad_opcode global_step_CONST0 global_step_CONST1 global_step_GETFIELD global_step_GETFIELD0 global_step_GETFIELD1 global_step_MAKEBLOCK4 global_step_PUSHFIELDS global_step_SWITCH : loc)  :
+  Lemma type_dispatch_7 (global_rocq_bad_opcode global_step_CONST0 global_step_CONST1 global_step_ENSURESTACKCAPACITY global_step_GETFIELD global_step_GETFIELD0 global_step_GETFIELD1 global_step_MAKEBLOCK4 global_step_PUSHFIELDS global_step_SWITCH : loc)  :
     global_rocq_bad_opcode ◁ᵥ global_rocq_bad_opcode @ function_ptr type_of_rocq_bad_opcode -∗
     global_step_CONST0 ◁ᵥ global_step_CONST0 @ function_ptr type_of_step_CONST0 -∗
     global_step_CONST1 ◁ᵥ global_step_CONST1 @ function_ptr type_of_step_CONST1 -∗
+    global_step_ENSURESTACKCAPACITY ◁ᵥ global_step_ENSURESTACKCAPACITY @ function_ptr type_of_step_ENSURESTACKCAPACITY -∗
     global_step_GETFIELD ◁ᵥ global_step_GETFIELD @ function_ptr type_of_step_GETFIELD -∗
     global_step_GETFIELD0 ◁ᵥ global_step_GETFIELD0 @ function_ptr type_of_step_GETFIELD0 -∗
     global_step_GETFIELD1 ◁ᵥ global_step_GETFIELD1 @ function_ptr type_of_step_GETFIELD1 -∗
     global_step_MAKEBLOCK4 ◁ᵥ global_step_MAKEBLOCK4 @ function_ptr type_of_step_MAKEBLOCK4 -∗
     global_step_PUSHFIELDS ◁ᵥ global_step_PUSHFIELDS @ function_ptr type_of_step_PUSHFIELDS -∗
     global_step_SWITCH ◁ᵥ global_step_SWITCH @ function_ptr type_of_step_SWITCH -∗
-    typed_function (impl_dispatch_7 global_rocq_bad_opcode global_step_CONST0 global_step_CONST1 global_step_GETFIELD global_step_GETFIELD0 global_step_GETFIELD1 global_step_MAKEBLOCK4 global_step_PUSHFIELDS global_step_SWITCH) (type_of_dispatch_7 ).
+    typed_function (impl_dispatch_7 global_rocq_bad_opcode global_step_CONST0 global_step_CONST1 global_step_ENSURESTACKCAPACITY global_step_GETFIELD global_step_GETFIELD0 global_step_GETFIELD1 global_step_MAKEBLOCK4 global_step_PUSHFIELDS global_step_SWITCH) (type_of_dispatch_7 ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "dispatch_7" ([[[[[[[[[[[prog0 cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
-    prepare_parameters (prog0 cap0 s0 L pc1 stk a e x h p n).
+    start_function "dispatch_7" ([[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
+    prepare_parameters (prog0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (

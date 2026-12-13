@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -27,8 +28,8 @@ Section proof_rocq_interprete_slice.
     typed_function (impl_rocq_interprete_slice global_dispatch global_step_STOP) (type_of_rocq_interprete_slice ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "rocq_interprete_slice" ([[[[[[[L0 pc0] stk0] a0] e0] x0] h0] p]) => arg_s local_curr_instr.
-    prepare_parameters (L0 pc0 stk0 a0 e0 x0 h0 p).
+    start_function "rocq_interprete_slice" ([[[[[[[[L0 pc0] stk0] a0] e0] x0] h0] p] acc0]) => arg_s local_curr_instr.
+    prepare_parameters (L0 pc0 stk0 a0 e0 x0 h0 p acc0).
     split_blocks ((
       <[ "#1" :=
         ∃ L : vmlay,
@@ -44,11 +45,14 @@ Section proof_rocq_interprete_slice.
         (vm_state_ptr p) ∗
         (global_with_type "rocq_sp" Own (uninit (void*))) ∗
         (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L0) (0) (256)))) ∗
-        (vm_run (vl_prog L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0)) ∗
+        (global_with_type "accumulate" Own (&shr (array_ptr (code_ly) (vl_code L0) (acc0) (length (vl_prog L0))))) ∗
+        (vm_run (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0)) ∗
         ⌜vl_prog L = vl_prog L0⌝ ∗
         ⌜vl_atoms L = vl_atoms L0⌝ ∗
         ⌜(vl_cap L0 ≤ vl_cap L)%nat⌝ ∗
-        ⌜rtc (vm_step (vl_prog L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)⌝
+        ⌜vl_gdp L = vl_gdp L0⌝ ∗
+        ⌜vl_code L = vl_code L0⌝ ∗
+        ⌜rtc (vm_step_full (vl_prog L0) acc0 (vl_gdp L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)⌝
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

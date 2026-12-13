@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -28,8 +29,8 @@ Section proof_dispatch_a.
     typed_function (impl_dispatch_a global_dispatch_1 global_dispatch_2 global_dispatch_3) (type_of_dispatch_a ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "dispatch_a" ([[[[[[[[[[[prog0 cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
-    prepare_parameters (prog0 cap0 s0 L pc1 stk a e x h p n).
+    start_function "dispatch_a" ([[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
+    prepare_parameters (prog0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (

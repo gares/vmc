@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -43,7 +44,7 @@ Section proof_step_ACCUMULATE.
         local_sz ◁ₗ ((Z.of_nat (length (env_fields h e)) + x + 1) @ (int (u64))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)) ∗
-        ⌜collect (a :: e :: stk) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜h2 !! wptr_blk e = h !! wptr_blk e⌝ ∗
@@ -63,7 +64,7 @@ Section proof_step_ACCUMULATE.
         local_sz ◁ₗ ((Z.of_nat (length (env_fields h e)) + x + 1) @ (int (u64))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
-        ⌜collect (a :: e :: stk) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜h2 !! wptr_blk e = h !! wptr_blk e⌝ ∗
@@ -82,7 +83,7 @@ Section proof_step_ACCUMULATE.
         local_sz ◁ₗ ((Z.of_nat (length (env_fields h e)) + x + 1) @ (int (u64))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)) ∗
-        ⌜collect (a :: e :: stk) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜h2 !! wptr_blk e = h !! wptr_blk e⌝ ∗
@@ -102,7 +103,7 @@ Section proof_step_ACCUMULATE.
         local_sz ◁ₗ ((Z.of_nat (length (env_fields h e)) + x + 1) @ (int (u64))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
-        ⌜collect (a :: e :: stk) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜h2 !! wptr_blk e = h !! wptr_blk e⌝ ∗

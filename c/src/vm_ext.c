@@ -6,6 +6,10 @@
 //@rc::import RulesExt from VMC.Repr (for proofs only)
 //@rc::import ModelExt2 from VMC.Repr (for proofs only)
 //@rc::import RulesExt2 from VMC.Repr (for proofs only)
+//@rc::import ModelSwitch from VMC.Repr (for proofs only)
+//@rc::import RulesPenv from VMC.Repr (for proofs only)
+//@rc::import RulesSave from VMC.Repr (for proofs only)
+//@rc::import RulesMsb from VMC.Repr (for proofs only)
 
 void step_CONST0(struct vm_state *s) {
         print_instr("CONST0");
@@ -391,4 +395,222 @@ void step_PUSHFIELDS(struct vm_state *s) {
                           "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) (Z.to_nat k) (Z.to_nat n - Z.to_nat k))]",
                           "{(length stk + Z.to_nat n ≤ vl_cap L)%nat}", "[heap_own L h]")]]
         for(i=0;i<size;i++)sp[i] = Field(accu,i);
+}
+
+/* ---- The handlers of handler_y ---- */
+
+void step_PUSHGETGLOBAL(struct vm_state *s) {
+        print_instr("PUSH");
+        /* ORIG: *--sp = accu; */
+        sp = sp - 1;
+        *sp = accu;
+        /* Fallthrough (GETGLOBAL) */
+        print_instr("GETGLOBAL");
+        print_int(*pc);
+        accu = Field(rocq_global_data, *pc);
+        pc++;
+}
+
+void step_GETGLOBAL(struct vm_state *s) {
+        print_instr("GETGLOBAL");
+        print_int(*pc);
+        accu = Field(rocq_global_data, *pc);
+        pc++;
+}
+
+void step_BRANCH(struct vm_state *s) {
+        /* unconditional branching */
+        print_instr("BRANCH");
+        pc += *pc;
+        /* pc = (code_t)(pc+*pc); */
+}
+
+void step_ENSURESTACKCAPACITY(struct vm_state *s) {
+        print_instr("ENSURESTACKCAPACITY");
+        /* ORIG: int size = *pc++; */
+        int size = *pc;
+        pc++;
+        /* CHECK_STACK may trigger here a useless allocation because of the
+        threshold, but check_stack: often does it anyway, so we prefer to
+        factorize the code. */
+        /* ORIG: CHECK_STACK(size); */
+        rocq_ensure_stack(s, size);
+}
+
+void step_PUSHENVACCMANY(struct vm_state *s) {
+        /* ORIG: int first = *pc++; */
+        int first = *pc;
+        pc++;
+        /* ORIG: int size = *pc++; */
+        int size = *pc;
+        pc++;
+        int i;
+        print_instr("PUSHENVACCMANY");
+        first += 2;
+        /* ORIG: sp -= size; */
+        sp = sp - size;
+        [[rc::exists("f : Z", "sz : Z", "k : Z", "be : blk", "bl : block")]]
+        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk, a, e, x)} @ vm_state>",
+                       "first : {f + 2} @ int<i32>", "size : {sz} @ int<i32>", "i : {k} @ int<i32>")]]
+        [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some f}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sz}",
+                          "{0 ≤ f}", "{1 ≤ sz}", "{f + sz + 2 ≤ 2 ^ 31}", "{1 ≤ k ≤ sz}",
+                          "{e = WPtr be}", "{h !! be = Some bl}", "{(Z.to_nat (f + 2 + sz) ≤ length bl.(blk_fields))%nat}",
+                          "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (penv_stk f sz (env_fields h e) a stk) (Z.to_nat k - 1) (Z.to_nat sz - Z.to_nat k + 1))]",
+                          "{(length stk + Z.to_nat sz ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+        for (i = 1; i < size; ++i) sp[i - 1] = Field(rocq_env, first + i);
+        sp[size - 1] = accu;
+        accu = Field(rocq_env, first);
+}
+
+void rocq_makeswitchblock_save(struct vm_state *s, mlsize_t sz) {
+            int i;
+            if (sz == 0) accu = Atom(0);
+            else if (sz <= Max_young_wosize) {
+              /* ORIG: Rocq_alloc_small(accu, sz, Default_tag); */
+              accu = rocq_alloc_small(s, sz, Default_tag);
+              if (Is_tailrec_switch(*sp)) {
+                [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+                [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                               "s : p @ &own<{(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)} @ vm_state>",
+                               "sz : sz @ int<u64>")]]
+                [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)]",
+                                  "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                                  "{0 < sz ≤ Max_young_wosize}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
+                                  "{collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                                  "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat}",
+                                  "{(k ≤ Z.to_nat sz)%nat}",
+                                  "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
+                                  "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k))]")]]
+                for (i = 0; i < sz; i++) Field(accu, i) = sp[i+2];
+              }else{
+                [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+                [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                               "s : p @ &own<{(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)} @ vm_state>",
+                               "sz : sz @ int<u64>")]]
+                [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)]",
+                                  "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                                  "{0 < sz ≤ Max_young_wosize}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
+                                  "{collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                                  "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat}",
+                                  "{(k ≤ Z.to_nat sz)%nat}",
+                                  "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
+                                  "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k))]")]]
+                for (i = 0; i < sz; i++) Field(accu, i) = sp[i+5];
+              }
+            } else {
+              accu = caml_alloc_shr(sz, Default_tag);
+              if (Is_tailrec_switch(*sp)) {
+                [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+                [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                               "s : p @ &own<{(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)} @ vm_state>",
+                               "sz : sz @ int<u64>")]]
+                [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)]",
+                                  "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                                  "{Max_young_wosize < sz}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
+                                  "{collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                                  "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat}",
+                                  "{(k ≤ Z.to_nat sz)%nat}",
+                                  "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
+                                  "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k))]")]]
+                for (i = 0; i < sz; i++) caml_initialize(&Field(accu, i), sp[i+2]);
+              }else{
+                [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
+                [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
+                               "s : p @ &own<{(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr b, e, x)} @ vm_state>",
+                               "sz : sz @ int<u64>")]]
+                [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr b) e x h2)]",
+                                  "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+                                  "{Max_young_wosize < sz}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
+                                  "{collect (c :: e :: (an :: w :: rest) ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                                  "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat}",
+                                  "{(k ≤ Z.to_nat sz)%nat}",
+                                  "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
+                                  "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k))]")]]
+                for (i = 0; i < sz; i++) caml_initialize(&Field(accu, i), sp[i+5]);
+              }
+            }
+}
+
+void step_MAKESWITCHBLOCK(struct vm_state *s) {
+        print_instr("MAKESWITCHBLOCK");
+        /* ORIG: *--sp = accu; */ // Save matched block on stack
+        sp = sp - 1;
+        *sp = accu;
+        accu = Field(accu, 2); // Save atom to accu register
+        switch (Tag_val(accu)) {
+        case ATOM_COFIX_TAG: // We are forcing a cofix
+        case ATOM_COFIXEVALUATED_TAG:
+          /* ORIG: case ATOM_COFIX_TAG: ... case ATOM_COFIXEVALUATED_TAG: { ... Next; } */
+          rocq_makeswitchblock_cofix(s);
+          break;
+        default:
+          {
+            mlsize_t sz;
+            /* ORIG: int i, annot; */
+            int annot;
+            code_t typlbl,swlbl;
+            value block;
+            print_instr("MAKESWITCHBLOCK");
+
+            typlbl = (code_t)pc + *pc;
+            pc++;
+            swlbl = (code_t)pc + *pc;
+            pc++;
+            /* ORIG: annot = *pc++; */
+            annot = *pc;
+            pc++;
+            /* ORIG: sz = *pc++; */
+            sz = *pc;
+            pc++;
+            /* ORIG: *--sp=Field(rocq_global_data, annot); */
+            sp = sp - 1;
+            *sp = Field(rocq_global_data, annot);
+            /* We save the stack */
+            /* ORIG: if (sz == 0) accu = Atom(0); else if (sz <= Max_young_wosize) { ... } else { ... } */
+            rocq_makeswitchblock_save(s, sz);
+            /* ORIG: *--sp = accu; */
+            sp = sp - 1;
+            *sp = accu;
+            /* Create bytecode wrappers */
+            /* ORIG: Rocq_alloc_small(accu, 1, Abstract_tag); */
+            accu = rocq_alloc_small(s, 1, Abstract_tag);
+            /* ORIG: Code_val(accu) = typlbl; */
+            Field(accu, 0) = (value)typlbl;
+            /* ORIG: *--sp = accu; */
+            sp = sp - 1;
+            *sp = accu;
+            /* ORIG: Rocq_alloc_small(accu, 1, Abstract_tag); */
+            accu = rocq_alloc_small(s, 1, Abstract_tag);
+            /* ORIG: Code_val(accu) = swlbl; */
+            Field(accu, 0) = (value)swlbl;
+            /* We create the switch zipper */
+            /* ORIG: Rocq_alloc_small(block, 5, Default_tag); */
+            block = rocq_alloc_small(s, 5, Default_tag);
+            Field(block, 0) = sp[0];
+            Field(block, 1) = accu;
+            Field(block, 2) = sp[2];
+            Field(block, 3) = sp[1];
+            Field(block, 4) = rocq_env;
+            sp += 3;
+            accu = block;
+            /* We create the atom */
+            /* ORIG: Rocq_alloc_small(block, 2, ATOM_SWITCH_TAG); */
+            block = rocq_alloc_small(s, 2, ATOM_SWITCH_TAG);
+            /* ORIG: Field(block, 0) = *sp++; */
+            Field(block, 0) = *sp;
+            sp++;
+            Field(block, 1) = accu;
+            accu = block;
+            /* We create the accumulator */
+            /* ORIG: Rocq_alloc_small(block, 3, Closure_tag); */
+            block = rocq_alloc_small(s, 3, Closure_tag);
+            /* ORIG: Code_val(block) = accumulate; */
+            Field(block, 0) = (value)accumulate;
+            Field(block, 1) = Val_int(2);
+            Field(block, 2) = accu;
+            accu = block;
+          }
+        }
+        /* (Next) */
 }

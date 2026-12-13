@@ -1,20 +1,22 @@
 (** * The dispatch loop of the verified interpreter (c/src/vm_slice.c,
-    [rocq_interprete_slice]): its hypothesis on the L3 run, the
-    preconditions of the slice handlers derived from [Model.handler], and the
-    lemmas that extend a run by one handler step or a collection. *)
+    [rocq_interprete_slice]): its hypothesis on the L3 run of the full
+    machine ([vm_step_full], Model.v), the preconditions of the slice
+    handlers derived from [Model.handler], and the lemmas that extend a run
+    by one handler step or a collection. *)
 From refinedc.typing Require Import typing.
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model ModelExt ModelExt2 ModelSlice ModelClosure Types Rules.
+From VMC.Repr Require Import Model ModelExt ModelExt2 ModelSlice ModelClosure ModelY Types Rules.
 Local Open Scope Z_scope.
 
 (** The state seen by a handler: [pc] past the opcode. *)
 Definition fetched (σ : state) : state :=
   St (σ.(st_pc) + 1) σ.(st_stack) σ.(st_accu) σ.(st_env) σ.(st_extra) σ.(st_heap).
 
-(** The opcodes dispatched by the loop to a C handler; the others go to the
-    [default] case, which is unreachable by [vm_safe]. *)
+(** The opcodes dispatched by the loop to a C handler: those of [handler],
+    [handler_x] and [handler_y]; the others go to the [default] case, which
+    is unreachable by [vm_safe_full]. *)
 Definition loop_ops : list opcode :=
   [ACC0; ACC1; ACC2; ACC3; ACC4; ACC5; ACC6; ACC7; ACC; PUSH;
    PUSHACC1; PUSHACC2; PUSHACC3; PUSHACC4; PUSHACC5; PUSHACC6; PUSHACC7; PUSHACC; PUSHACCMANY;
@@ -23,45 +25,52 @@ Definition loop_ops : list opcode :=
    PUSH_RETADDR; APPLY; APPLY1; APPLY2; APPLY3; APPLY4; APPTERM; APPTERM1; APPTERM2; APPTERM3;
    RETURN; RESTART; GRAB; CLOSURE; MAKEBLOCK; MAKEBLOCK1; MAKEBLOCK2; MAKEBLOCK3; MAKEBLOCK4;
    SWITCH; PUSHFIELDS; GETFIELD0; GETFIELD1; GETFIELD; CONST0; CONST1; CONST2; CONST3;
-   PUSHCONST0; PUSHCONST1; PUSHCONST2; PUSHCONST3; PUSHCONSTINT; CONSTINT; ACCUMULATE].
+   PUSHCONST0; PUSHCONST1; PUSHCONST2; PUSHCONST3; PUSHCONSTINT; CONSTINT; ACCUMULATE;
+   MAKESWITCHBLOCK; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY; GETGLOBAL; PUSHGETGLOBAL].
 
-(** Hypothesis of the loop on the run from [σ0] (to be discharged by the
-    layers above, cf. [Refine/Sim.v]): every reachable state leaves three
-    free stack words (stack capacity, PLAN.md decision 3) and is either final
-    or makes a handler step of the loop, within the conditions [c_ok] of the
-    C code. *)
-Definition vm_safe_def (prog : list Z) (cap : nat) (σ0 : state) : Prop :=
-  ∀ σ, rtc (vm_step prog) σ0 σ →
-    (length σ.(st_stack) + 3 ≤ cap)%nat ∧
+(** Hypothesis of the loop on the run of the full machine from [σ0] (to be
+    discharged by the layers above: [Refine/Safe.v], [vm_safe_full_of_l2]),
+    with [acc] the static [accumulate] code and [gdp] the word
+    [rocq_global_data]: every reachable state leaves six free stack words
+    (stack capacity, PLAN.md decision 3: MAKESWITCHBLOCK pushes four words
+    and its allocations use two more for [Setup_for_gc]) and is either
+    final or makes a handler step of the loop, within the conditions [c_ok]
+    of the C code. *)
+Definition vm_safe_full_def (prog : list Z) (acc : Z) (gdp : word) (cap : nat) (σ0 : state) : Prop :=
+  ∀ σ, rtc (vm_step_full prog acc gdp) σ0 σ →
+    (length σ.(st_stack) + 6 ≤ cap)%nat ∧
     (final prog σ σ.(st_accu) ∨
      ∃ op σ', op ∈ loop_ops ∧ operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) ∧
-              handler_all prog op (fetched σ) σ' ∧ c_ok prog op (fetched σ)).
+              handler_full prog acc gdp op (fetched σ) σ' ∧ c_ok prog op (fetched σ)).
 (* Sealed, so that the generic side-condition solvers do not explore it. *)
-Definition vm_safe_aux : seal (@vm_safe_def). Proof. by eexists. Qed.
-Definition vm_safe := vm_safe_aux.(unseal).
-Lemma vm_safe_unseal : @vm_safe = @vm_safe_def.
-Proof. exact: vm_safe_aux.(seal_eq). Qed.
+Definition vm_safe_full_aux : seal (@vm_safe_full_def). Proof. by eexists. Qed.
+Definition vm_safe_full := vm_safe_full_aux.(unseal).
+Lemma vm_safe_full_unseal : @vm_safe_full = @vm_safe_full_def.
+Proof. exact: vm_safe_full_aux.(seal_eq). Qed.
 
 (** The hypothesis of the loop as an assertion, so that the dispatch
     functions find the initial state and the bytecode by unification. *)
 Section run.
   Context `{!typeG Σ}.
-  Definition vm_run (prog : list Z) (cap : nat) (σ0 : state) : iProp Σ := ⌜vm_safe prog cap σ0⌝.
+  Definition vm_run (prog : list Z) (acc : Z) (gdp : word) (cap : nat) (σ0 : state) : iProp Σ :=
+    ⌜vm_safe_full prog acc gdp cap σ0⌝.
 
   (* A [fic_A] of its own, so that the search is not confused with the
      searches for other assertions (e.g. [heap_own]). *)
-  Definition FindVmRun := {| fic_A := list Z * nat * state; fic_Prop '(p, c, s) := vm_run p c s; |}.
-  Global Instance related_to_vm_run A (prog : A → list Z) cap s :
-    RelatedTo (λ x : A, vm_run (prog x) (cap x) (s x)) := {| rt_fic := FindVmRun |}.
+  Definition FindVmRun := {| fic_A := list Z * Z * word * nat * state;
+                             fic_Prop '(p, a, g, c, s) := vm_run p a g c s; |}.
+  Global Instance related_to_vm_run A (prog : A → list Z) acc gdp cap s :
+    RelatedTo (λ x : A, vm_run (prog x) (acc x) (gdp x) (cap x) (s x)) := {| rt_fic := FindVmRun |}.
   Lemma find_in_context_vm_run T :
-    find_in_context FindVmRun T :- pattern: prog cap s, vm_run prog cap s; return T (prog, cap, s).
-  Proof. iDestruct 1 as (prog cap s) "[Hb HT]". iExists (prog, cap, s). iFrame. Qed.
+    find_in_context FindVmRun T :- pattern: prog acc gdp cap s, vm_run prog acc gdp cap s;
+      return T (prog, acc, gdp, cap, s).
+  Proof. iDestruct 1 as (prog acc gdp cap s) "[Hb HT]". iExists (prog, acc, gdp, cap, s). iFrame. Qed.
   Definition find_in_context_vm_run_inst := [instance find_in_context_vm_run with FICSyntactic].
   Global Existing Instance find_in_context_vm_run_inst | 1.
-  Lemma subsume_vm_run A M p1 c1 s1 (p2 : A → list Z) c2 s2 T :
-    (∃ x, ⌜p1 = p2 x⌝ ∗ ⌜c1 = c2 x⌝ ∗ ⌜s1 = s2 x⌝ ∗ T x)
-    ⊢ subsume (vm_run p1 c1 s1) M (λ x, vm_run (p2 x) (c2 x) (s2 x)) T.
-  Proof. iIntros "(% & -> & -> & -> & ?) ? !>". iExists _. iFrame. Qed.
+  Lemma subsume_vm_run A M p1 a1 g1 c1 s1 (p2 : A → list Z) a2 g2 c2 s2 T :
+    (∃ x, ⌜p1 = p2 x⌝ ∗ ⌜a1 = a2 x⌝ ∗ ⌜g1 = g2 x⌝ ∗ ⌜c1 = c2 x⌝ ∗ ⌜s1 = s2 x⌝ ∗ T x)
+    ⊢ subsume (vm_run p1 a1 g1 c1 s1) M (λ x, vm_run (p2 x) (a2 x) (g2 x) (c2 x) (s2 x)) T.
+  Proof. iIntros "(% & -> & -> & -> & -> & -> & ?) ? !>". iExists _. iFrame. Qed.
   Definition subsume_vm_run_inst := [instance subsume_vm_run].
   Global Existing Instance subsume_vm_run_inst.
 
@@ -84,9 +93,6 @@ Section run.
 End run.
 Global Typeclasses Opaque vm_run.
 
-(** [False], as the precondition of the [default] case: an empty inductive,
-    so that the generic side-condition solvers leave it to [vm_loop_pre]. *)
-Inductive vm_unreachable : Prop := .
 
 (** The opcode numbers of [loop_ops]. *)
 Definition loop_numbers : list Z := (λ o, Z.of_nat (opcode_number o)) <$> loop_ops.
@@ -97,7 +103,7 @@ Lemma loop_numbers_eq :
 Proof. by vm_compute. Qed.
 
 (** The largest number of [loop_ops]. *)
-Definition loop_max : Z := 79.
+Definition loop_max : Z := 83.
 Lemma loop_numbers_range : Forall (λ m, 0 ≤ m ≤ loop_max) loop_numbers.
 Proof. apply (bool_decide_unpack _). by vm_compute. Qed.
 
@@ -122,29 +128,30 @@ Proof.
 Qed.
 
 Section loop.
-  Context (prog : list Z) (cap : nat) (σ0 : state).
+  Context (prog : list Z) (acc : Z) (gdp : word) (cap : nat) (σ0 : state).
 
   Lemma safe_cap pc stk a e x h :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) → (length stk + 3 ≤ cap)%nat.
-  Proof. rw vm_safe_unseal => Hs Hr. by case: (Hs _ Hr). Qed.
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
+    (length stk + 6 ≤ cap)%nat.
+  Proof. rw vm_safe_full_unseal => Hs Hr. by case: (Hs _ Hr). Qed.
 
   (** A reachable state has an opcode at [pc]. *)
   Lemma safe_pc pc stk a e x h :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc ∧ (Z.to_nat pc < length prog)%nat.
   Proof.
-    rw vm_safe_unseal => Hs Hr. have [n Hn] : ∃ n, operand prog pc = Some n.
+    rw vm_safe_full_unseal => Hs Hr. have [n Hn] : ∃ n, operand prog pc = Some n.
     { case: (Hs _ Hr) => _ [[/= Hf _] |[op' [σ' [_ [/= Ho _]]]]]; eauto. }
     case: (operand_inv _ _ _ Hn) => ? Hl. split; [done|]. exact: lookup_lt_Some Hl.
   Qed.
 
   (** The opcode at [pc] is [op]: the handler of [op] can run. *)
   Lemma safe_step pc stk a e x h op :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) → op ≠ STOP →
-    ∃ σ', handler_all prog op (St (pc + 1) stk a e x h) σ' ∧ c_ok prog op (St (pc + 1) stk a e x h).
+    ∃ σ', handler_full prog acc gdp op (St (pc + 1) stk a e x h) σ' ∧ c_ok prog op (St (pc + 1) stk a e x h).
   Proof.
-    rw vm_safe_unseal => Hs Hr Hpc Hop Hne. have Hop' := operand_lookup prog _ _ Hpc Hop.
+    rw vm_safe_full_unseal => Hs Hr Hpc Hop Hne. have Hop' := operand_lookup prog _ _ Hpc Hop.
     case: (Hs _ Hr) => _ [[/= Hf _] |[op' [σ' [_ [/= Ho [Hh Hc]]]]]].
     - rw Hop' in Hf. case: Hf => /Nat2Z.inj Heq. exfalso. apply: Hne. exact: opcode_number_inj.
     - rw Hop' in Ho. case: Ho => /Nat2Z.inj Heq. rw (opcode_number_inj _ _ Heq). by exists σ'.
@@ -152,19 +159,19 @@ Section loop.
 
   (** The opcode at [pc] is not one of the loop: unreachable. *)
   Lemma safe_default pc stk a e x h n :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some n →
     n ≠ Z.of_nat (opcode_number STOP) →
     (∀ op, op ∈ loop_ops → n ≠ Z.of_nat (opcode_number op)) → False.
   Proof.
-    rw vm_safe_unseal => Hs Hr Hpc Hn Hstop Hops. have Hn' := operand_lookup prog _ _ Hpc Hn.
+    rw vm_safe_full_unseal => Hs Hr Hpc Hn Hstop Hops. have Hn' := operand_lookup prog _ _ Hpc Hn.
     case: (Hs _ Hr) => _ [[/= Hf _] |[op' [σ' [Hin [/= Ho _]]]]].
     - rw Hn' in Hf. case: Hf => ?. by apply: Hstop.
     - rw Hn' in Ho. case: Ho => ?. by apply: (Hops op').
   Qed.
 
   Lemma safe_default' pc stk a e x h n :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     prog !! Z.to_nat pc = Some n → n ≠ Z.of_nat (opcode_number STOP) → n ∉ loop_numbers → False.
   Proof.
     move=> Hs Hr Hn Hstop Hl. have [Hpc _] := safe_pc _ _ _ _ _ _ Hs Hr.
@@ -176,7 +183,8 @@ Section loop.
   Definition with_pc (p : Z) (σ : state) : state :=
     St p σ.(st_stack) σ.(st_accu) σ.(st_env) σ.(st_extra) σ.(st_heap).
 
-  Lemma gc_rtc_pc p σ1 σ2 : rtc gc_step σ1 σ2 → rtc (vm_step prog) (with_pc p σ1) (with_pc p σ2).
+  Lemma gc_rtc_pc p σ1 σ2 :
+    rtc (gc_step_full gdp) σ1 σ2 → rtc (vm_step_full prog acc gdp) (with_pc p σ1) (with_pc p σ2).
   Proof.
     elim=> [σ|σa σb σc [Hc Heq] _ IH]; [done|].
     apply: rtc_l; [|exact: IH]. right. split; [exact Hc|].
@@ -184,11 +192,11 @@ Section loop.
   Qed.
 
   Lemma reach_step pc stk a e x h h1 op σ' :
-    rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) →
-    rtc gc_step (St (pc + 1) stk a e x h) (St (pc + 1) stk a e x h1) →
-    handler_all prog op (St (pc + 1) stk a e x h1) σ' →
-    rtc (vm_step prog) σ0 σ'.
+    rtc (gc_step_full gdp) (St (pc + 1) stk a e x h) (St (pc + 1) stk a e x h1) →
+    handler_full prog acc gdp op (St (pc + 1) stk a e x h1) σ' →
+    rtc (vm_step_full prog acc gdp) σ0 σ'.
   Proof.
     move=> Hr Hpc Hop Hgc Hh. have Hop' := operand_lookup prog _ _ Hpc Hop.
     apply: rtc_trans; [exact: Hr|].
@@ -196,49 +204,88 @@ Section loop.
     apply: rtc_once. left. by exists op.
   Qed.
 
+  (** Roots given in another order or with repetitions. *)
+  Lemma collect_sub ws ws' h h' :
+    collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
+  Proof.
+    move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> b Hb. apply: HR. by apply: Hsub.
+  Qed.
+
   (** A collection after the step (the signal check of [check_stack]). *)
   Lemma reach_collect pc stk a e x h h2 :
-    rtc (vm_step prog) σ0 (St pc stk a e x h) → collect (a :: e :: stk) h h2 →
-    rtc (vm_step prog) σ0 (St pc stk a e x h2).
+    rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) → collect (a :: e :: stk ++ [gdp]) h h2 →
+    rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h2).
   Proof. move=> Hr Hc. apply: rtc_r; [exact: Hr|]. right. by split. Qed.
 
-  (** The state after a handler step is reachable: it leaves three free
+  (** The state after a handler step is reachable: it leaves six free
       stack words (the capacity precondition of the handlers that push a
       number of words read from the bytecode or the heap). *)
   Lemma safe_next pc stk a e x h op σ' :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) →
-    handler_all prog op (St (pc + 1) stk a e x h) σ' → (length σ'.(st_stack) + 3 ≤ cap)%nat.
+    handler_full prog acc gdp op (St (pc + 1) stk a e x h) σ' → (length σ'.(st_stack) + 6 ≤ cap)%nat.
   Proof.
-    move=> Hs Hr Hpc Hop Hh. have Hr' : rtc (vm_step prog) σ0 σ'.
+    move=> Hs Hr Hpc Hop Hh. have Hr' : rtc (vm_step_full prog acc gdp) σ0 σ'.
     { apply: reach_step; [exact: Hr|exact: Hpc|exact: Hop|exact: rtc_refl|exact: Hh]. }
     case: σ' Hr' {Hh} => ????? ? Hr'. exact: safe_cap Hs Hr'.
+  Qed.
+
+  (** ... and its [pc] is in the bytecode (BRANCH). *)
+  Lemma safe_next_pc pc stk a e x h op σ' :
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
+    0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) →
+    handler_full prog acc gdp op (St (pc + 1) stk a e x h) σ' →
+    0 ≤ σ'.(st_pc) ∧ (Z.to_nat σ'.(st_pc) < length prog)%nat.
+  Proof.
+    move=> Hs Hr Hpc Hop Hh. have Hr' : rtc (vm_step_full prog acc gdp) σ0 σ'.
+    { apply: reach_step; [exact: Hr|exact: Hpc|exact: Hop|exact: rtc_refl|exact: Hh]. }
+    case: σ' Hr' {Hh} => ????? ? Hr'. exact: safe_pc Hs Hr'.
   Qed.
 
   (** The handler step of [op] from a reachable state, as [handler_x]. *)
   Lemma safe_step_x pc stk a e x h op :
     op = PUSHFIELDS ∨ op = RESTART ∨ op = PUSHACCMANY →
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) →
-    ∃ σ', handler_x prog op (St (pc + 1) stk a e x h) σ' ∧ (length σ'.(st_stack) + 3 ≤ cap)%nat.
+    ∃ σ', handler_x prog op (St (pc + 1) stk a e x h) σ' ∧ (length σ'.(st_stack) + 6 ≤ cap)%nat.
   Proof.
     move=> Hin Hs Hr Hpc Hop. have Hne : op ≠ STOP by case: Hin => [->|[->|->]].
     case: (safe_step _ _ _ _ _ _ op Hs Hr Hpc Hop Hne) => σ' [Hh _].
     have Hc := safe_next _ _ _ _ _ _ _ _ Hs Hr Hpc Hop Hh.
-    case: Hh => Hh; [exfalso|by exists σ'].
+    destruct Hh as [[Hh | Hh] | Hh]; [exfalso|by exists σ'|exfalso];
     case: Hin => [?|[?|?]]; subst; inversion Hh; subst;
+      repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
+  Qed.
+
+  (** The handler step of [op] from a reachable state, as [handler_y], with
+      [c_ok], the capacity after the step, and the [pc] after the step in
+      the bytecode. *)
+  Lemma safe_step_y pc stk a e x h op :
+    op ∈ [MAKESWITCHBLOCK; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY; GETGLOBAL; PUSHGETGLOBAL] →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
+    0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) →
+    ∃ σ', handler_y prog acc gdp op (St (pc + 1) stk a e x h) σ' ∧ c_ok prog op (St (pc + 1) stk a e x h) ∧
+      (length σ'.(st_stack) + 6 ≤ cap)%nat ∧ 0 ≤ σ'.(st_pc) ∧ (Z.to_nat σ'.(st_pc) < length prog)%nat.
+  Proof.
+    move=> Hin Hs Hr Hpc Hop. have Hne : op ≠ STOP by move=> ?; subst; mem_inv Hin.
+    case: (safe_step _ _ _ _ _ _ op Hs Hr Hpc Hop Hne) => σ' [Hh Hc].
+    have Hcap := safe_next _ _ _ _ _ _ _ _ Hs Hr Hpc Hop Hh.
+    have Hpc' := safe_next_pc _ _ _ _ _ _ _ _ Hs Hr Hpc Hop Hh.
+    destruct Hh as [[Hh | Hh] | Hh]; [exfalso|exfalso|by exists σ'];
+    mem_inv Hin; inversion Hh; subst;
       repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
   Qed.
 
   (** The capacity preconditions of PUSHFIELDS, RESTART and PUSHACCMANY
       (c/src/vm_ext.h), for the state before the fetch. *)
   Lemma safe_cap_PUSHFIELDS pc stk a e x h :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number PUSHFIELDS)) →
     (length (take (Z.to_nat (prog !!! Z.to_nat (pc + 1))) (env_fields h a) ++ stk) + 3 ≤ cap)%nat.
   Proof.
     move=> Hs Hr Hpc Hop.
     case: (safe_step_x _ _ _ _ _ _ PUSHFIELDS ltac:(by left) Hs Hr Hpc Hop) => σ' [Hh Hc].
+    have {}Hc : (length σ'.(st_stack) + 3 ≤ cap)%nat by lia.
     inversion Hh; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
     match goal with H : operand _ _ = Some _ |- _ => case: (operand_inv _ _ _ H) => _ Hn end.
     rw (list_lookup_total_correct _ _ _ Hn) /env_fields /=.
@@ -246,18 +293,19 @@ Section loop.
   Qed.
 
   Lemma safe_cap_RESTART pc stk a e x h :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number RESTART)) →
     (length (drop 3 (env_fields h e) ++ stk) + 3 ≤ cap)%nat.
   Proof.
     move=> Hs Hr Hpc Hop.
     case: (safe_step_x _ _ _ _ _ _ RESTART ltac:(by right; left) Hs Hr Hpc Hop) => σ' [Hh Hc].
+    have {}Hc : (length σ'.(st_stack) + 3 ≤ cap)%nat by lia.
     inversion Hh; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
     rw /env_fields /=. match goal with H : h !! _ = Some _ |- _ => rw H end. exact Hc.
   Qed.
 
   Lemma safe_cap_PUSHACCMANY pc stk a e x h :
-    vm_safe prog cap σ0 → rtc (vm_step prog) σ0 (St pc stk a e x h) →
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number PUSHACCMANY)) →
     (length (take (Z.to_nat (prog !!! Z.to_nat (pc + 1 + 1)) - 1)
                (drop (Z.to_nat (prog !!! Z.to_nat (pc + 1) + 1 - prog !!! Z.to_nat (pc + 1 + 1))) stk)
@@ -265,12 +313,29 @@ Section loop.
   Proof.
     move=> Hs Hr Hpc Hop.
     case: (safe_step_x _ _ _ _ _ _ PUSHACCMANY ltac:(by right; right) Hs Hr Hpc Hop) => σ' [Hh Hc].
+    have {}Hc : (length σ'.(st_stack) + 3 ≤ cap)%nat by lia.
     inversion Hh; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
     do 2 match goal with H : operand _ _ = Some _ |- _ =>
       case: (operand_inv _ _ _ H) => _ ?; clear H end.
     repeat match goal with H : prog !! ?i = Some _ |- context [prog !!! ?i] =>
       rw (list_lookup_total_correct _ _ _ H) end.
     exact Hc.
+  Qed.
+
+  Lemma safe_cap_PUSHENVACCMANY pc stk a e x h :
+    vm_safe_full prog acc gdp cap σ0 → rtc (vm_step_full prog acc gdp) σ0 (St pc stk a e x h) →
+    0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number PUSHENVACCMANY)) →
+    (length stk + Z.to_nat (prog !!! Z.to_nat (pc + 1 + 1)) + 6 ≤ cap)%nat.
+  Proof.
+    move=> Hs Hr Hpc Hop.
+    case: (safe_step_y _ _ _ _ _ _ PUSHENVACCMANY ltac:(by do 2 apply list_elem_of_further; left) Hs Hr Hpc Hop)
+      => σ' [Hh [_ [Hc _]]].
+    inversion Hh; subst.
+    do 2 match goal with H : operand _ _ = Some _ |- _ =>
+      case: (operand_inv _ _ _ H) => _ ?; clear H end.
+    repeat match goal with H : prog !! ?i = Some _ |- context [prog !!! ?i] =>
+      rw (list_lookup_total_correct _ _ _ H) end.
+    move: Hc => /=. rw length_app length_take length_drop /=. lia.
   Qed.
 End loop.
 
@@ -413,6 +478,10 @@ Ltac vm_prog_eq :=
       lazymatch type of H' with vl_prog L = _ => fail | _ => rw H in H' end
   | H : vl_prog ?L = vl_prog ?L0 |- context [vl_prog ?L] => rw H
   | H : vl_atoms ?L = vl_atoms ?L0 |- context [vl_atoms ?L] => rw H
+  | H : vl_gdp ?L = ?g, H' : context [vl_gdp ?L] |- _ =>
+      lazymatch type of H' with vl_gdp L = _ => fail | _ => rw H in H' end
+  | H : vl_gdp ?L = ?g |- context [vl_gdp ?L] => rw H
+  | H : ∃ _, rtc _ _ _ ∧ _ |- _ => destruct H as (? & ? & ?)
   end.
 
 (** The precondition lemma of a handler with an operand-free table of its
@@ -431,6 +500,9 @@ Ltac vm_pre_lemma op :=
   | APPTERM3 => constr:(pre_APPTERM3) | GRAB => constr:(pre_GRAB) | CLOSURE => constr:(pre_CLOSURE)
   | SWITCH => constr:(pre_SWITCH) | PUSHFIELDS => constr:(pre_PUSHFIELDS)
   | RESTART => constr:(pre_RESTART) | PUSHACCMANY => constr:(pre_PUSHACCMANY)
+  | GETGLOBAL => constr:(pre_GETGLOBAL) | PUSHGETGLOBAL => constr:(pre_PUSHGETGLOBAL)
+  | ENSURESTACKCAPACITY => constr:(pre_ENSURESTACKCAPACITY)
+  | PUSHENVACCMANY => constr:(pre_PUSHENVACCMANY) | MAKESWITCHBLOCK => constr:(pre_MAKESWITCHBLOCK)
   end.
 
 (** The precondition of the handler of [op] from its step [Hh] and [c_ok]. *)
@@ -448,12 +520,12 @@ Ltac vm_absurd Hh :=
   solve [inversion Hh; subst;
          repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end].
 
-(** Preconditions of the handler called in a case: from [vm_safe]. The
+(** Preconditions of the handler called in a case: from [vm_safe_full]. The
     kind of side condition is read off its shape. *)
 Ltac vm_loop_pre :=
   vm_prog_eq;
   match goal with
-  | Hs : vm_safe ?prog ?cap ?σ0, Hr : rtc (vm_step ?prog) ?σ0 (St ?pc ?stk ?a ?e ?x ?h) |- ?G =>
+  | Hs : vm_safe_full ?prog ?acc ?gdp ?cap ?σ0, Hr : rtc (vm_step_full ?prog ?acc ?gdp) ?σ0 (St ?pc ?stk ?a ?e ?x ?h) |- ?G =>
     lazymatch G with
     | rtc _ _ _ => fail
     | final _ _ _ => fail
@@ -462,13 +534,13 @@ Ltac vm_loop_pre :=
         simpl; lia
     | (_ ≤ stack_free _ _)%nat =>
         (* capacity *)
-        have := safe_cap _ _ _ _ _ _ _ _ _ Hs Hr; rw /stack_free; lia
+        have := safe_cap _ _ _ _ _ _ _ _ _ _ _ Hs Hr; rw /stack_free; lia
     | vm_unreachable =>
         (* the default case: [n] is none of the loop's numbers *)
         exfalso;
         match goal with
         | Hl : prog !! Z.to_nat pc = Some ?n |- _ =>
-            apply: (safe_default' _ _ _ _ _ _ _ _ _ n Hs Hr Hl); [simpl; lia|];
+            apply: (safe_default' _ _ _ _ _ _ _ _ _ _ _ n Hs Hr Hl); [simpl; lia|];
             first
               [ apply: not_loop_number_big; rw /loop_max; lia
               | let hi := lazymatch goal with H : context [n ≤ ?hi] |- _ => hi end in
@@ -482,59 +554,79 @@ Ltac vm_loop_pre :=
     | context [vl_cap _] =>
         first
           [ (* capacity, after unfolding *)
-            have := safe_cap _ _ _ _ _ _ _ _ _ Hs Hr; rw ?/stack_free; lia
+            have := safe_cap _ _ _ _ _ _ _ _ _ _ _ Hs Hr; rw ?/stack_free; lia
           | (* capacity after the step (PUSHFIELDS, RESTART, PUSHACCMANY) *)
             match goal with
             | Hl : prog !! Z.to_nat pc = Some ?k |- _ =>
                 let op := vm_loop_op k in
                 let Hpc := fresh "Hpc" in
-                destruct (safe_pc _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
+                destruct (safe_pc _ _ _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
                 lazymatch op with
-                | PUSHFIELDS => have := safe_cap_PUSHFIELDS _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl
-                | RESTART => have := safe_cap_RESTART _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl
-                | PUSHACCMANY => have := safe_cap_PUSHACCMANY _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl
+                | PUSHFIELDS => have := safe_cap_PUSHFIELDS _ _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl
+                | RESTART => have := safe_cap_RESTART _ _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl
+                | PUSHACCMANY => have := safe_cap_PUSHACCMANY _ _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl
+                | PUSHENVACCMANY => have := safe_cap_PUSHENVACCMANY _ _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl
                 end;
                 (* as the side-condition solvers normalize the goal *)
                 rw ?length_app ?length_take ?length_drop ?length_cons => ?; lia
             end ]
     | _ =>
         first
-          [ (* the precondition of the handler *)
+          [ (* the location and length of the bytecode (the global [accumulate]) *)
+            assumption
+          | (* the precondition of the handler *)
             match goal with
             | Hl : prog !! Z.to_nat pc = Some ?k |- _ =>
                 let op := vm_loop_op k in
                 let Hh := fresh "Hh" in let Hc := fresh "Hc" in let Hpc := fresh "Hpc" in
-                destruct (safe_pc _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
-                destruct (safe_step _ _ _ _ _ _ _ _ _ op Hs Hr Hpc Hl ltac:(discriminate)) as [? [Hh Hc]];
-                unfold handler_all in Hh; destruct Hh as [Hh|Hh];
-                first [vm_pre_solve op Hh Hc | vm_absurd Hh]
+                destruct (safe_pc _ _ _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
+                destruct (safe_step _ _ _ _ _ _ _ _ _ _ _ op Hs Hr Hpc Hl ltac:(discriminate)) as [? [Hh Hc]];
+                destruct Hh as [[Hh | Hh] | Hh];
+                first [ vm_pre_solve op Hh Hc | vm_absurd Hh
+                      | lazymatch op with
+                        | BRANCH =>
+                            (* the target of the jump: the pc of a reachable state *)
+                            let Hn := fresh "Hn" in
+                            have Hn := safe_next_pc _ _ _ _ _ _ _ _ _ _ _ BRANCH _ Hs Hr Hpc Hl (or_intror Hh);
+                            solve [eapply pre_BRANCH; [exact Hh | exact (proj1 Hn) | exact (proj2 Hn)]]
+                        end ]
             end
           | (* pc in the bytecode *)
-            have [? ?] := safe_pc _ _ _ _ _ _ _ _ _ Hs Hr; lia
+            have [? ?] := safe_pc _ _ _ _ _ _ _ _ _ _ _ Hs Hr; lia
           | (* capacity, after unfolding *)
-            have := safe_cap _ _ _ _ _ _ _ _ _ Hs Hr; rw ?/stack_free; lia ]
+            have := safe_cap _ _ _ _ _ _ _ _ _ _ _ Hs Hr; rw ?/stack_free; lia ]
     end
   end.
 
 (** [0 ≤ pc] for the current state. *)
 Ltac vm_pc_nonneg :=
   match goal with
-  | Hs : vm_safe _ _ _, Hr : rtc _ _ _ |- _ => have [? _] := safe_pc _ _ _ _ _ _ _ _ _ Hs Hr; simpl; lia
+  | Hs : vm_safe_full _ _ _ _ _, Hr : rtc _ _ _ |- _ => have [? _] := safe_pc _ _ _ _ _ _ _ _ _ _ _ Hs Hr; simpl; lia
   end.
 
 (** The loop invariant after a case. *)
 Ltac vm_reach_step :=
   match goal with
   | H : handler _ ?op _ _ |- _ =>
-      eapply (reach_step _ _ _ _ _ _ _ _ _ op);
+      eapply (reach_step _ _ _ _ _ _ _ _ _ _ _ op);
         [eassumption | vm_pc_nonneg | eassumption
         | first [eassumption | (apply: rtc_once; eassumption) | apply: rtc_refl]
-        | left; exact H ]
+        | left; left; exact H ]
   | H : handler_x _ ?op _ _ |- _ =>
-      eapply (reach_step _ _ _ _ _ _ _ _ _ op);
+      eapply (reach_step _ _ _ _ _ _ _ _ _ _ _ op);
+        [eassumption | vm_pc_nonneg | eassumption
+        | first [eassumption | (apply: rtc_once; eassumption) | apply: rtc_refl]
+        | left; right; exact H ]
+  | H : handler_y _ _ _ ?op _ _ |- _ =>
+      eapply (reach_step _ _ _ _ _ _ _ _ _ _ _ op);
         [eassumption | vm_pc_nonneg | eassumption
         | first [eassumption | (apply: rtc_once; eassumption) | apply: rtc_refl]
         | right; exact H ]
+  | H : ∀ _ : Z, handler_y _ _ _ ?op _ _ |- _ =>
+      eapply (reach_step _ _ _ _ _ _ _ _ _ _ _ op);
+        [eassumption | vm_pc_nonneg | eassumption
+        | first [eassumption | (apply: rtc_once; eassumption) | apply: rtc_refl]
+        | right; exact (H _) ]
   end.
 Ltac vm_loop_post :=
   vm_prog_eq;
@@ -545,7 +637,11 @@ Ltac vm_loop_post :=
           end
         | simpl in *;
           first [ done | lia
-                | eapply reach_collect; [vm_reach_step | eassumption]
+                | eapply reach_collect;
+                    [vm_reach_step
+                    | first [ eassumption
+                            | (* the roots, up to the association of [++] *)
+                              eapply collect_sub; [eassumption | set_solver] ] ]
                 | vm_reach_step ] ].
 
 (** The precondition of the [default] case is solved before the generic

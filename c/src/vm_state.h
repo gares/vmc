@@ -17,15 +17,19 @@
 #define print_int(i)
 #define print_lint(i)
 
-/* The machine registers of rocq_interprete (rocq_interp.c:293-303). */
+/* The machine registers of rocq_interprete (rocq_interp.c:293-303), and
+   its argument rocq_global_data (rocq_interp.c:288), a GC root (CAMLparam2,
+   rocq_interp.c:291): its word is vl_gdp L, fixed for a run. */
 struct [[rc::refined_by("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                         "x : Z")]]
-       [[rc::constraints("{code_wf L}")]]
+       [[rc::constraints("{code_wf L}", "{vm_aligned L}")]]
 vm_state {
   [[rc::field("a @ vmword<L>")]]
   value accu;
   [[rc::field("e @ vmword<L>")]]
   value env;
+  [[rc::field("{vl_gdp L} @ vmword<L>")]]
+  value global_data;
   [[rc::field("x @ int<i64>")]]
   long extra_args;
   [[rc::field("&own<array_ptr<{code_ly}, {vl_code L}, pc0, {length (vl_prog L)}>>")]]
@@ -39,6 +43,7 @@ vm_state {
 #define accu (s->accu)
 #define rocq_env (s->env)
 #define rocq_extra_args (s->extra_args)
+#define rocq_global_data (s->global_data)
 
 /* Trusted specification of the allocation in the minor heap, replacing the
    macro Rocq_alloc_small(result, wosize, tag) (rocq_interp.c:118-129):
@@ -48,7 +53,10 @@ vm_state {
    Non-moving model with a GC-agnostic interface: the registers, the stack
    and the heap are restated under a new address map A, about which the
    caller learns nothing else; the heap h2 is what the collector keeps of h
-   (Model.collect: the blocks reachable from a set containing the roots). A value held in a C local across the call is
+   (Model.collect: the blocks reachable from a set containing the roots:
+   accu, env, the VM stack and rocq_global_data, a CAMLparam root, as in
+   Model.gc_step_full). The new layout is aligned (vm_aligned, a constraint
+   of the struct): OCaml's blocks are word-aligned. A value held in a C local across the call is
    therefore unusable afterwards (vmword<L> and vmword<L'> are unrelated):
    this is the rooting discipline. The new block is uninitialised; its
    header is set. The two stack words used by Setup_for_gc must be free. */
@@ -61,7 +69,7 @@ vm_state {
 [[rc::returns("{WPtr b} @ vmword<{vmlay_set_addr L A}>")]]
 [[rc::ensures("own p : {(vmlay_set_addr L A, pc0, stk, a, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
-              "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) n t]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))]")]]
 value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
@@ -84,7 +92,7 @@ value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
 [[rc::returns("{WPtr b} @ vmword<{vmlay_set_addr L A}>")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, stk, a, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
-              "{collect (a :: e :: stk) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) n t]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))]")]]
 value caml_alloc_shr(mlsize_t wosize, tag_t tag);
@@ -99,8 +107,9 @@ void caml_initialize(value *fp, value val);
 /* The check_stack block of rocq_interprete (rocq_interp.c:589-627, OCaml
    4.14 branch): CHECK_STACK(0), which may reallocate the VM stack, then
    caml_process_pending_actions_exn between Setup_for_gc/Restore_after_gc.
-   Trusted: the logical state is unchanged up to a collection, its layout
-   (stack and block addresses) may change; the stack does not shrink. An OCaml exception raised by a signal handler
+   Trusted: the logical state is unchanged up to a collection (whose roots
+   include rocq_global_data), its layout (stack and block addresses) may
+   change; the stack does not shrink, the bytecode does not move. An OCaml exception raised by a signal handler
    (Handle_potential_exception) is not modelled. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
@@ -108,11 +117,39 @@ void caml_initialize(value *fp, value val);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
 [[rc::exists("L2 : vmlay", "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc0, stk, a, e, x)} @ vm_state",
-              "[vm_mem L2 (St pc0 stk a e x h2)]", "{collect (a :: e :: stk) h h2}",
-              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}")]]
+              "[vm_mem L2 (St pc0 stk a e x h2)]", "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}")]]
 void rocq_check_stack(struct vm_state *s);
+
+/* CHECK_STACK(size) of ENSURESTACKCAPACITY (rocq_interp.c:103-109, 651):
+   if fewer than size words (plus the threshold) are free below sp, the VM
+   stack is reallocated (realloc_rocq_stack: a new array, the words copied,
+   rocq_sp and sp moved), which allocates nothing on the OCaml heap.
+   Trusted: the logical state, heap included, is unchanged; the layout
+   (stack address and capacity) may change, the stack does not shrink. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
+[[rc::exists("L2 : vmlay")]]
+[[rc::ensures("own p : {(L2, pc0, stk, a, e, x)} @ vm_state",
+              "[vm_mem L2 (St pc0 stk a e x h)]",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}")]]
+void rocq_ensure_stack(struct vm_state *s, int size);
 
 /* rocq_memory.h:40 */
 extern value * rocq_sp;
+
+/* rocq_fix_code.h:22: the code of the accumulators */
+extern code_t accumulate;
+
+/* rocq_values.h:19-31 */
+#define Default_tag 0
+#define ATOM_SWITCH_TAG 5
+#define ATOM_COFIX_TAG 6
+#define ATOM_COFIXEVALUATED_TAG 7
+#define Is_tailrec_switch(v) (Field(v,1) == Val_true)
 
 #endif /* VM_STATE_H */
