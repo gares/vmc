@@ -271,10 +271,6 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None):
         g = ["{ /* VMC hybrid: the verified handler (%s) */" % ", ".join(c + "()" for c in calls)]
         for lb in labels:
             g.append("      %s:" % lb)
-        if op == "RESTART":
-            # step_RESTART leaves upstream's CHECK_STACK(num_args) to its
-            # precondition (c/DISCREPANCIES.md row 119): run it first.
-            g.append("        { int vmc_num_args = Wosize_val(rocq_env) - 3; CHECK_STACK(vmc_num_args); }")
         g.append("        VMC_SYNC_IN;")
         if op == "STOP":
             g.append("        { value vmc_res = step_STOP(&vmc_st); CAMLreturn(vmc_res); }")

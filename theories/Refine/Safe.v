@@ -1,30 +1,35 @@
 (** * The precondition of the C dispatch loop, from L2 safety
 
     [Repr/Loop.v] states the hypothesis [vm_safe_full] of the verified loop
-    [rocq_interprete_slice] on runs of the full machine [vm_step_full]:
-    every reachable L3 state leaves six free stack words and is [final] or
-    makes a handler step ([handler_full]) of an opcode of [loop_ops] (every
-    opcode of [handler], [handler_x] and [handler_y]), within [c_ok].
+    [rocq_interprete_slice] on runs of the full machine with a ghost stack
+    capacity ([cap_step]: the stack checks raise it): every reachable L3
+    state leaves six free stack words and is [final] or makes a handler
+    step ([handler_full]) of an opcode of [loop_ops] (every opcode of
+    [handler], [handler_x] and [handler_y]), within [c_ok], after which six
+    words are still free (before the stack check of APPLY(n)/APPTERM(n)).
 
     [vm_safe_full_of_l2]: if an L3 state [σ0] represents a safe L2 state
     [s0] (and [rocq_global_data] is loaded, [repr_gd]), then
-    [vm_safe_full] holds, provided every L2 state reachable from [s0]
-    satisfies [l2_ok]: the conditions that L2 safety does not give
-    (Refine/Progress.v):
-    - stack capacity: [length sp + 6 ≤ cap] (six: MAKESWITCHBLOCK pushes
-      four words and allocates, using two more for [Setup_for_gc]). L2 has an unbounded stack;
-      the C code keeps the capacity with ENSURESTACKCAPACITY and the
-      [check_stack] of APPLY/APPTERM/... ([realloc_rocq_stack]), which
-      the fixed [cap] of the L3 layout does not model (M2, "Stack
-      capacity");
-    - [l2_extra]: [rocq_extra_args] is at most [tagged_max];
-    - [l2_instr] at the instruction executed (static properties of the
-      compiled code, e.g. PUSHACCMANY [first + size ≤ 2^31], and the
-      SWITCH, RESTART and MAKESWITCHBLOCK conditions on the state, e.g. the RESTART
-      environment has at most [2^31] fields; see Progress.v). *)
+    [vm_safe_full] holds with initial capacity [cap], provided
+    - the bytecode passes the static stack check
+      ([StackCheck.stack_ok], Machine/StackCheck.v) and [s0] with [cap]
+      satisfies its invariant ([StackCheck.inv]; e.g. [inv_init]: [s0] at
+      position 0 with 256 free words, as after the [CHECK_STACK(0)] at the
+      entry of [rocq_interprete]): the capacity conditions follow from
+      [StackCheck.stack_cap_run], since L3 ghost runs are matched by L2
+      ghost runs ([cap_run_refine]);
+    - every L2 state reachable from [s0] satisfies [l2_ok]: the conditions
+      that L2 safety does not give (Refine/Progress.v):
+      - [l2_extra]: [rocq_extra_args] is at most [tagged_max];
+      - [pam_ok]: PUSHACCMANY copies values (Machine/StackCheck.v);
+      - [l2_instr] at the instruction executed (static properties of the
+        compiled code, e.g. PUSHACCMANY [first + size ≤ 2^31], and the
+        SWITCH, RESTART and MAKESWITCHBLOCK conditions on the state, e.g.
+        the RESTART environment has at most [2^31] fields; see
+        Progress.v). *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
-From VMC.Machine Require Import Opcodes Values.
+From VMC.Machine Require Import Opcodes Values Capacity StackCheck.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model ModelExt.
 From VMC.Repr Require Loop.
@@ -43,8 +48,8 @@ Proof.
 Qed.
 
 (** The conditions on reachable L2 states that L2 safety does not give. *)
-Definition l2_ok (prog : list Z) (cap : nat) (s : M.state) : Prop :=
-  (length (M.st_sp s) + 6 ≤ cap)%nat ∧ l2_extra s ∧
+Definition l2_ok (prog : list Z) (s : M.state) : Prop :=
+  l2_extra s ∧ pam_ok prog s ∧
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
     l2_instr prog op p s.
 
@@ -54,25 +59,87 @@ Section safe.
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
 
+  (** The L2 instruction of an L3 handler step: the same ghost capacity,
+      and RESTART only for RESTART. *)
+  Lemma decode_repr σ s op i p n n' c :
+    repr_cp acc_pc (M.st_pc s) (st_pc σ) →
+    operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) →
+    M.decode prog (M.st_pc s) = Some (i, p) →
+    instr_bump i n n' c = check_bump op (default 0 (operand prog (st_pc σ + 1))) n n' c ∧
+    (i = M.Irestart → op = RESTART).
+  Proof.
+    case: (M.st_pc s) => [q|] /= -> Hop Hd.
+    - rw -fetch_operand in Hop. rw -fetch_operand.
+      have [-> ?] := decode_check_bump _ _ _ _ _ n n' c Hop Hd. by split.
+    - case: Hd => <- _. move: Hop. rw prog_acc => -[/Nat2Z.inj E].
+      have <- : ACCUMULATE = op by apply: Loop.opcode_number_inj.
+      by split.
+  Qed.
+
+  (** Runs of the L3 machine with the ghost capacity are matched by L2
+      runs with the ghost capacity. *)
+  Lemma cap_run_refine x y s :
+    rtc (Loop.cap_step prog acc_pc gdp) x y →
+    repr_state acc_pc fw x.1 s → repr_gd gd acc_pc fw gdp (st_heap x.1) → safe prog gd s →
+    ∃ s', cstar prog gd s x.2 s' y.2 ∧ repr_state acc_pc fw y.1 s' ∧ repr_gd gd acc_pc fw gdp (st_heap y.1).
+  Proof.
+    move=> Hrtc. elim: Hrtc s => {x y} [[σ c]|x y z Hxy _ IH] s Hr Hgd Hsafe.
+    - exists s. split; [exact: cstar_refl|done].
+    - case: Hxy IH Hr Hgd => [σ σ' op c Hop Hh|σ σ' c Hgc] IH /= Hr Hgd.
+      + have Hsf : step_full prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
+        case: (step_full_refine_rel prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _
+                 Hr Hgd Hsf (Hsafe s (M.star_refl _ _ _))) => s2 [Hs2 [Hr2 Hgd2]].
+        have Hsafe2 : safe prog gd s2.
+        { move=> t Ht. apply: Hsafe. exact: M.star_step Hs2 Ht. }
+        case: (IH s2 Hr2 Hgd2 Hsafe2) => s3 [Hcs [Hr3 Hgd3]].
+        exists s3. split=> //. apply: (cstar_step _ _ _ _ s2) => //; first exact: M.step_sound.
+        have E : l2_bump prog s s2 c =
+                 check_bump op (default 0 (operand prog (st_pc σ + 1))) (length (st_stack σ))
+                   (length (st_stack σ')) c.
+        { have Hst := M.step_sound _ _ _ _ Hs2. move: Hst. rw /M.step /l2_bump.
+          case Hd: M.decode => [[i p]|] // _.
+          rw (Forall2_length _ _ _ (rs_stack _ _ _ _ Hr)) (Forall2_length _ _ _ (rs_stack _ _ _ _ Hr2)).
+          exact: (proj1 (decode_repr _ _ _ _ _ _ _ _ (rs_pc _ _ _ _ Hr) Hop Hd)). }
+        by rw E.
+      + case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd Hgc) => Hr2 Hgd2.
+        exact: IH Hr2 Hgd2 Hsafe.
+  Qed.
+
   (** L2 → L3 progress, for whole runs: the precondition of the loop. *)
   Theorem vm_safe_full_of_l2 cap σ0 s0 :
     repr_state acc_pc fw σ0 s0 → repr_gd gd acc_pc fw gdp (st_heap σ0) → safe prog gd s0 →
-    (∀ s, M.star prog gd s0 s → l2_ok prog cap s) →
+    stack_ok prog gd = true → inv (need_table prog) s0 cap →
+    (∀ s, M.star prog gd s0 s → l2_ok prog s) →
     vm_safe_full prog acc_pc gdp cap σ0.
   Proof.
-    rw Loop.vm_safe_full_unseal. move=> Hr Hgd Hsafe Hok σ Hrun.
-    case: (vm_star_full_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _
-             Hr Hgd Hrun Hsafe) => s [Hs [Hrs Hgds]].
-    case: (Hok _ Hs) => Hcap [Hx Hl].
+    rw Loop.vm_safe_full_unseal. move=> Hr Hgd Hsafe Hstk Hinit Hok σ c Hrun.
+    case: (cap_run_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe) => /= s [Hcs [Hrs Hgds]].
+    have Hs := cstar_star _ _ _ _ _ _ Hcs.
+    have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (proj2 (Hok t Ht))) Hcs.
+    case: (Hok _ Hs) => Hx [_ Hl].
     have [o /M.step_sound Ho] := Hsafe _ Hs.
-    split; first by have := Forall2_length _ _ _ (rs_stack _ _ _ _ Hrs); lia.
+    have Hlen := Forall2_length _ _ _ (rs_stack _ _ _ _ Hrs).
+    split; first by clear -Hcap Hlen; move: Hcap; rw /margin; lia.
+    (* the capacity after the handler *)
+    have Hnext : ∀ op, operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) → op ≠ RESTART →
+        ∀ σ'', handler_full prog acc_pc gdp op (Loop.fetched σ) σ'' → (length σ''.(st_stack) + 6 ≤ c)%nat.
+    { move=> op Hop Hne σ'' Hh.
+      have Hsf : step_full prog acc_pc gdp σ σ'' := ex_intro _ op (conj Hop Hh).
+      case: (step_full_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hrs Hgds Hsf Ho)
+        => s'' [Eo [Hr'' _]]. subst o.
+      move: Ho. rw /M.step. case Hd: M.decode => [[i p]|] // Hex.
+      have Hi : i ≠ M.Irestart.
+      { move=> Ei. apply: Hne. exact: (proj2 (decode_repr _ _ _ _ _ 0 0 0 (rs_pc _ _ _ _ Hrs) Hop Hd) Ei). }
+      have := Hpost _ _ _ Hd Hex Hi. rw (Forall2_length _ _ _ (rs_stack _ _ _ _ Hr'')) /margin. lia. }
     have := progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hrs Hgds Hl Ho.
     case: o Ho => s' Ho /=; last by left.
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split; first exact: handler_full_op Hh.
     split; first exact Hop. split; first exact Hh.
-    case: σ Hrs Hop Hh {Hrun Hgds} => pc stk a e x h Hrs Hop Hh.
-    case: s Hs Hl Hx Ho Hrs {Hok Hcap} => pc2 sp accu env extra Hs Hl Hx Ho [/= Hpc Hst Ha He Ex]. subst x.
+    split; last exact: Hnext Hop.
+    clear Hnext.
+    case: σ Hrs Hop Hh {Hrun Hgds Hcap Hpost Hlen} => pc stk a e x h Hrs Hop Hh.
+    case: s Hs Hl Hx Ho Hrs Hcs {Hok} => pc2 sp accu env extra Hs Hl Hx Ho [/= Hpc Hst Ha He Ex] _. subst x.
     case: pc2 Hpc Hs Hl Hx Ho => [p|] /= Hpc Hs Hl Hx Ho; subst pc.
     - have Hnext : ∃ o', M.step prog gd s' = Some o'.
       { have Hs' := M.star_trans _ _ _ _ _ Hs (M.star_step _ _ _ _ _ (M.step_complete _ _ _ _ Ho)

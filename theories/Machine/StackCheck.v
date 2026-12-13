@@ -800,3 +800,31 @@ rw /stack_ok => /andP [_ He0] Ha He Hvs Hc. constructor=> //=.
 - by rw -(app_nil_r (map SVal vs)) items_ok_vals Hvs.
 Qed.
 End run.
+
+(** ** The ghost capacity by opcode (as in the L3 run, Repr/Loop.v) *)
+
+Lemma opcode_of_word_number' op : opcode_of_word (Z.of_nat (opcode_number op)) = Some op.
+Proof.
+rw /opcode_of_word. have -> : (Z.of_nat (opcode_number op) <? 0) = false by apply Z.ltb_ge; lia.
+by rw Nat2Z.id opcode_of_number_number.
+Qed.
+
+Lemma decode_check_bump c p op i p' n n' cap :
+  fetch c p = Some (Z.of_nat (opcode_number op)) -> decode c (Cpos p) = Some (i, p') ->
+  instr_bump i n n' cap = check_bump op (if fetch c (p + 1) is Some sz then sz else 0) n n' cap /\
+  (i = Irestart -> op = RESTART).
+Proof.
+move=> Hf. rw /decode Hf opcode_of_word_number'.
+destruct op; cbn iota beta zeta;
+  repeat match goal with
+         | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
+         | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
+         end;
+  move=> H; try discriminate H; injection H as <- <-; split=> //.
+Qed.
+
+Lemma cstar_star c gd s n s' n' : cstar c gd s n s' n' -> star c gd s s'.
+Proof.
+elim=> [s1 n1|s1 n1 s2 s3 n3 Hst _ IH]; first exact: star_refl.
+apply: star_step IH. exact: step_complete.
+Qed.

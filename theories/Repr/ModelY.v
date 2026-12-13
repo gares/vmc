@@ -67,8 +67,12 @@ Section y.
   (** ** ENSURESTACKCAPACITY *)
   Lemma pre_ENSURESTACKCAPACITY pc stk a e x h σ' :
     handler_y prog acc gdp ENSURESTACKCAPACITY (St pc stk a e x h) σ' →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n.
-  Proof. move=> Hh. pre_inv_y. by eexists. Qed.
+    c_ok prog ENSURESTACKCAPACITY (St pc stk a e x h) →
+    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n.
+  Proof.
+    move=> Hh Hc. pre_inv_y. eexists; split_and!; try done.
+    apply: Hc. exact: operand_lookup.
+  Qed.
 
   Lemma handler_ensurestackcapacity pc stk a e x h n :
     0 ≤ pc → prog !! Z.to_nat pc = Some n →

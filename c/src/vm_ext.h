@@ -502,11 +502,13 @@ void step_APPTERM(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ be bl, e = WPtr be ∧ h !! be = Some bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧\
-                  Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 ∧ 0 ≤ x ≤ tagged_max}",
-               "{(length (drop 3 (env_fields h e) ++ stk) + 3 ≤ vl_cap L)%nat}")]]
-[[rc::exists("e2 : word", "x2 : Z")]]
-[[rc::ensures("own p : {(L, pc0, drop 3 (env_fields h e) ++ stk, a, e2, x2)} @ vm_state",
-              "[vm_mem L (St pc0 (drop 3 (env_fields h e) ++ stk) a e2 x2 h)]",
+                  Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 ∧ 0 ≤ x ≤ tagged_max}")]]
+[[rc::exists("L2 : vmlay", "e2 : word", "x2 : Z")]]
+[[rc::ensures("own p : {(L2, pc0, drop 3 (env_fields h e) ++ stk, a, e2, x2)} @ vm_state",
+              "[vm_mem L2 (St pc0 (drop 3 (env_fields h e) ++ stk) a e2 x2 h)]",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{(length (drop 3 (env_fields h e) ++ stk) + 256 ≤ vl_cap L2)%nat}",
               "{handler_x (vl_prog L) RESTART (St pc0 stk a e x h) (St pc0 (drop 3 (env_fields h e) ++ stk) a e2 x2 h)}")]]
 [[rc::tactics("all: try by vg_solve.")]]
 void step_RESTART(struct vm_state *s);
@@ -573,11 +575,12 @@ void step_BRANCH(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n}")]]
-[[rc::exists("L2 : vmlay")]]
+               "{∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n}")]]
+[[rc::exists("L2 : vmlay", "sz : Z")]]
 [[rc::ensures("own p : {(L2, pc0 + 1, stk, a, e, x)} @ vm_state", "[vm_mem L2 (St (pc0 + 1) stk a e x h)]",
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{vl_prog L !! Z.to_nat pc0 = Some sz}", "{(length stk + Z.to_nat sz + 256 ≤ vl_cap L2)%nat}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENSURESTACKCAPACITY (St pc0 stk a e x h) (St (pc0 + 1) stk a e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_ensurestackcapacity; first [eassumption|done|lia].")]]

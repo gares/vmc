@@ -230,9 +230,9 @@ opcode numbers); each opcode the verified dispatch loop handles
 `step_<OP>` on a `struct vm_state` copied from the register locals before
 and back after, followed by `rocq_check_stack` where the verified dispatch
 calls it (APPLY*, APPTERM*); the labels `apply1..3` (targets of the
-primitives' `CheckPrimArgs`) stay at the start of their cases; RESTART first
-runs upstream's `CHECK_STACK(num_args)`, which `step_RESTART` leaves to its
-precondition (`c/DISCREPANCIES.md` row 119); upstream's handler is kept
+primitives' `CheckPrimArgs`) stay at the start of their cases (`step_RESTART`
+runs `CHECK_STACK(num_args)` itself, as `rocq_ensure_stack`,
+`c/DISCREPANCIES.md` row 119); upstream's handler is kept
 under `#if 0` after each replaced case. The struct's `global_data` is
 registered as a local GC root, as `rocq_global_data` is. The trusted
 functions are implemented in `rocq_interp.c` with upstream's own macros

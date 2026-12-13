@@ -45,3 +45,6 @@ Definition check_bump (op : opcode) (size : Z) (n n' c : nat) : nat :=
 
 Lemma check_bump_ge op size n n' c : c <= check_bump op size n n' c.
 Proof. destruct op; simpl; lia. Qed.
+
+Lemma check_bump_mono op size n n' c c' : c <= c' -> check_bump op size n n' c <= check_bump op size n n' c'.
+Proof. destruct op; simpl; lia. Qed.
