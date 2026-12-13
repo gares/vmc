@@ -606,9 +606,113 @@ Proof. move=> H; exact: (eval_det_all.2.2 _ _ _ H). Qed.
 
 (** ** Lifting a denotation *)
 
+Lemma map_lift_rels n k r : r <= k -> map (lift n k) (rels r) = rels r.
+Proof.
+elim: r => //= r IH H; rw (IH ltac:(lia)).
+by case: Nat.leb_spec => //; lia.
+Qed.
+
+Lemma closedL_expand_body K tag a : 0 < a -> closedL K (expand_body tag a) -> a <= K.
+Proof.
+case: a => [|a] //= H0; first lia.
+case/andP => /Nat.ltb_spec0 H _; lia.
+Qed.
+
+Lemma map_liftL_closed n k l : forallb (closedL k) l -> map (liftL n k) l = l.
+Proof. by elim: l => //= x l IH /andP [H /IH ->]; rw (liftL_closed _ k). Qed.
+
+Lemma liftL_brs_closed n k bs :
+  forallb (fun '(ids, b) => closedL (k + #|ids|) b) bs -> liftL_brs n k bs = bs.
+Proof.
+elim: bs => //= -[ids b] bs IH /andP [H /IH] /=.
+rw /liftL_brs => ->; by rw (liftL_closed _ (k + #|ids|)).
+Qed.
+
+Section DenoteLift.
+Context (Σ : global_env) (n : nat).
+Local Abbreviation r := (ren_val (Nat.add n)).
+
+Lemma Forall2_denote_lift (l : list value) ts :
+  Forall (fun v => forall t, denote Σ v t -> codeok v -> denote Σ (r v) (lift0 n t)) l ->
+  Forall2 (denote Σ) l ts -> forallb codeok l ->
+  Forall2 (denote Σ) (map r l) (map (lift0 n) ts).
+Proof.
+move=> HP H2; elim: H2 HP => //= v t l' ts' Hd _ IH HP /andP [Hc Hl].
+inversion HP; subst; constructor; auto.
+Qed.
+
+Lemma lift_subst_pred σ p :
+  map_predicate_k id (lift n) 0 (map_predicate_k id (subst σ) 0 p) =
+  map_predicate_k id (subst (map (lift0 n) σ)) 0 (map_predicate_k id (lift n) #|σ| p).
+Proof.
+case: p => [pars u ctx ret]; rw /map_predicate_k /=; f_equal.
+- rw !map_map; apply: map_ext => x; by rw distr_lift_subst Nat.add_0_r.
+- rw !Nat.add_0_r; have := distr_lift_subst_rec ret σ n #|ctx| 0.
+  by rw !Nat.add_0_r.
+Qed.
+
+Lemma lift_subst_brs σ (brs : list (branch term)) :
+  map_branches_k (lift n) id 0 (map_branches_k (subst σ) id 0 brs) =
+  map_branches_k (subst (map (lift0 n) σ)) id 0 (map_branches_k (lift n) id #|σ| brs).
+Proof.
+rw !map_map; apply: map_ext => -[ctx b]; rw /map_branch_k /=; f_equal.
+rw !Nat.add_0_r; have := distr_lift_subst_rec b σ n #|ctx| 0.
+by rw !Nat.add_0_r.
+Qed.
+
+Lemma denote_lift_all :
+  (forall v t, denote Σ v t -> codeok v -> denote Σ (r v) (lift0 n t)) /\
+  (forall a h, denote_atom Σ a h -> atom_codeok a ->
+     denote_atom Σ (ren_atom (Nat.add n) a) (lift0 n h)).
+Proof.
+apply: value_atom_ind.
+- move=> ρ m b HP t Hd; inversion Hd as [? σ s ? ? Hρ Hcs| | | |]; subst.
+  move=> /= /andP [Hcρ Hb].
+  have Hlen := Forall2_length Hρ.
+  rw distr_lift_subst Nat.add_0_r; apply: den_clos.
+    exact: Forall2_denote_lift.
+  case: Hcs Hb Hlen.
+  + move=> s' ids b' E Hb Hlen; apply: cs_lot.
+    rw lot_lift E /= (liftL_closed _ (#|ids| + #|ρ|)) //; lia.
+  + move=> ind c u pars r' m' mib oib cdecl tag Hi Hp Hr Hm Ha Hb Hlen.
+    have Hle := closedL_expand_body _ _ (cstr_arity cdecl) ltac:(lia) Hb.
+    rw lift_mkApps map_app (map_lift_rels _ #|σ| r' ltac:(lia)).
+    apply: cs_ctor; eauto; by rw length_map.
+  + move=> na A B b' E Hb Hlen /=; apply: cs_prod.
+    rw lot_lift E /= (liftL_closed _ (1 + #|ρ|)) //; lia.
+- move=> tag t Hd; inversion Hd; subst => _ /=.
+  rw lift_mkApps /=; apply: den_int; eauto; by rw length_map.
+- move=> tag vs HP t Hd; inversion Hd as [| |ind c u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs|vd A vc na A' B HdA HdB|]; subst => /= Hc.
+  + rw lift_mkApps map_app /=; apply: den_block; eauto; rw ?length_map //.
+    exact: Forall2_denote_lift.
+  + inversion HP as [|? ? HPd HP']; subst; inversion HP' as [|? ? HPc _]; subst.
+    move: Hc => /andP [Hcd /andP [Hcc _]].
+    apply: (den_prod _ _ _ _ na (lift0 n A')); first exact: HPd.
+    exact: (HPc _ HdB Hcc).
+- move=> a vs Ha HP t Hd; inversion Hd as [| | | |? ? h ts Hda Hvs]; subst => /= /andP [Hca Hcv].
+  rw lift_mkApps; apply: den_accu; first exact: Ha.
+  exact: Forall2_denote_lift.
+- move=> i h Hd; inversion Hd; subst => _ /=; exact: da_rel.
+- move=> acc ci ρ pt brs Hacc HP h Hd; inversion Hd as [|acc' t ? ? σ p ? tbrs mib oib cs bs Hdacc Hρ Hi Hnp Ep Eb| |]; subst.
+  rw /= /closed_brs /= => /andP [/andP [/andP [Hcacc Hcρ] Hpt] /andP [Hcs Hbs]].
+  have Hlen := Forall2_length Hρ.
+  rw lift_subst_pred lift_subst_brs.
+  apply: da_switch; eauto.
+  + exact: Forall2_denote_lift.
+  + have := lambda_of_pred_lift n #|σ| p (lambda_of_term Σ (preturn p)).
+    rw Ep -lot_lift /= (liftL_closed _ #|ρ|) //; lia.
+  + rw (lambda_of_branches_lift Σ n #|σ|).
+      by apply/Forall_forall => br _ k; exact: lot_lift.
+    rw Eb /= map_liftL_closed -?Hlen // liftL_brs_closed -?Hlen //.
+- move=> s h Hd; inversion Hd; subst => _ /=; exact: da_sort.
+- move=> ind h Hd; inversion Hd; subst => _ /=; exact: da_ind.
+Qed.
+
+End DenoteLift.
+
 Lemma denote_lift Σ n w t :
   denote Σ w t -> codeok w -> denote Σ (ren_val (Nat.add n) w) (lift0 n t).
-Proof. Admitted.
+Proof. exact: (denote_lift_all Σ n).1. Qed.
 
 (** ** Levels and indices *)
 
@@ -621,13 +725,51 @@ Definition reindex (k : nat) (v : value) : value := ren_val (fun l => k - S l) v
 Definition den (Σ : global_env) (k : nat) (v : value) (t : term) : Prop :=
   denote Σ (reindex k v) t.
 
+Lemma ren_comp_all f g :
+  (forall v, ren_val f (ren_val g v) = ren_val (f \o g) v) /\
+  (forall a, ren_atom f (ren_atom g a) = ren_atom (f \o g) a).
+Proof.
+have Hl (l : list value) : Forall (fun v => ren_val f (ren_val g v) = ren_val (f \o g) v) l ->
+    map (ren_val f) (map (ren_val g) l) = map (ren_val (f \o g)) l.
+  by rw map_map => H; apply: map_ext_Forall.
+apply: value_atom_ind => //=.
+- by move=> ρ m b /Hl ->.
+- by move=> tag vs /Hl ->.
+- by move=> a vs -> /Hl ->.
+- by move=> acc ci ρ pt brs -> /Hl ->.
+Qed.
+
+Lemma ren_ext_lt_all k f g : (forall l, l < k -> f l = g l) ->
+  (forall v, levels_lt k v -> ren_val f v = ren_val g v) /\
+  (forall a, atom_levels_lt k a -> ren_atom f a = ren_atom g a).
+Proof.
+move=> Hfg.
+have Hl (l : list value) : Forall (fun v => levels_lt k v -> ren_val f v = ren_val g v) l ->
+    forallb (levels_lt k) l -> map (ren_val f) l = map (ren_val g) l.
+  by elim=> //= x l' Hx _ IH /andP [/Hx -> /IH ->].
+apply: value_atom_ind => //=.
+- by move=> ρ m b /Hl H /H ->.
+- by move=> tag vs /Hl H /H ->.
+- by move=> a vs Ha /Hl H /andP [/Ha -> /H ->].
+- by move=> l /Nat.ltb_spec0 /Hfg ->.
+- by move=> acc ci ρ pt brs Hacc /Hl H /andP [/Hacc -> /H ->].
+Qed.
+
 Lemma reindex_add k n v :
   levels_lt k v -> reindex (k + n) v = ren_val (Nat.add n) (reindex k v).
-Proof. Admitted.
+Proof.
+move=> Hv; rw /reindex (ren_comp_all _ _).1.
+have [H _] := ren_ext_lt_all k (fun l => k + n - S l) (Nat.add n \o (fun l => k - S l))
+  ltac:(move=> l Hl /=; lia).
+exact: H Hv.
+Qed.
 
 Lemma den_lift Σ k n v t :
   den Σ k v t -> codeok v -> levels_lt k v -> den Σ (k + n) v (lift0 n t).
-Proof. Admitted.
+Proof.
+rw /den => Hd Hc Hl; rw reindex_add //; apply: denote_lift => //.
+by rw /reindex codeok_ren.
+Qed.
 
 Lemma eval_reindex k ρ l v :
   eval ρ l v -> eval (map (reindex k) ρ) l (reindex k v).
