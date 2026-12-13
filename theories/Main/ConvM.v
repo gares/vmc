@@ -27,16 +27,18 @@
       backed by machine runs ([apply_reentry_l3], [type_reentry_l3],
       [branch_reentry_l3]).
 
-    What [conv_val_m] does not model: the comparison of two fixpoints
-    ([Conv.conv_fix], rules [cw_fix] and [cs_fix]) has no counterpart in
-    [conv_val_with], so [conv_val_m] never compares fixpoints (it is a
-    sub-relation of [conv_val], which is all [conv_m_conv] needs): its
-    re-entries are not backed by machine runs yet, since the bodies
-    [Vm.reduce_fix] builds ([mk_fix_body]) are closures over a copy of the
-    block whose code pointers are [MAKEACCU] fragments (the functions as
-    fresh variables), an instruction L2 does not model (PLAN.md, strong
-    reduction), and the type codes run in the block's environment, a
-    re-entry state not modelled in Reentry.v. The re-entry of eta on a
+    Fixpoints ([Conv.conv_fix], rules [cw_fix] and [cs_fix]):
+    [conv_val_with] has them ([cww_fix], [csw_fix], [conv_fix_with]),
+    with a fourth re-entry premise [T] for the types, which
+    [Vm.reduce_fix] runs in the environment of the last function of the
+    block ([machine_fixtype], ReentryFix.v); the bodies
+    ([Conv.fix_bodies]) are closures compared through [A]: in the VM
+    ([mk_fix_body]) they are closures over a copy of the block whose code
+    pointers are [MAKEACCU] fragments, the functions being the fresh
+    variables of the comparison ([fix_body_vrel]: the VM's closure
+    represents [fix_bodies]' with the function slots of [Sim.vr_slot]);
+    [machine_apply] covers their runs for any slots, under the typing
+    assumption that the run inspects none ([apply_sl]). The re-entry of eta on a
     fixpoint ([apply_whd] on [Vfix]) is [apply_state] as for closures
     (9.3.1's [fix_self] is the fixpoint itself, Sim.v's [entry]). Also,
     the comparison itself is still the
@@ -55,7 +57,7 @@ From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
-From VMC.Main Require Import Slice Reentry ReentrySwitch Main.
+From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix Main.
 From VMC.Lambda Require Import Syntax Translate Optimize Eval Conv VmInv.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -67,6 +69,9 @@ Section With.
 Context {cf : checker_flags} (Σ : global_env_ext).
 Variables (A : value -> list value -> value -> Prop) (E : env -> lambda -> value -> Prop)
   (B : env -> lam_branches -> value -> value -> Prop).
+(** The types of a block of fixpoints, run in its environment
+    ([Vm.reduce_fix]). *)
+Variable (T : env -> lambda -> value -> Prop).
 
 Inductive conv_val_with : nat -> value -> value -> Prop :=
 | cvw_whd k v1 v2 :
@@ -93,6 +98,9 @@ with conv_whd_with : nat -> value -> value -> Prop :=
     A v1 [fresh_var k] w1 -> A v2 [fresh_var k] w2 ->
     conv_val_with (S k) w1 w2 ->
     conv_whd_with k v1 v2
+| cww_fix k ρ1 defs1 i args1 ρ2 defs2 args2 :
+    conv_fix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
+    conv_whd_with k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
 
 with conv_fun_with : nat -> value -> value -> Prop :=
 | cfw_fun k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
@@ -123,6 +131,10 @@ with conv_stack_with : nat -> list zipper -> list zipper -> Prop :=
     conv_branches_with k ρ1 brs1 ρ2 brs2 (rtbl Σ ci1) ->
     conv_stack_with k stk1 stk2 ->
     conv_stack_with k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2)
+| csw_fix k ρ1 defs1 i args1 stk1 ρ2 defs2 args2 stk2 :
+    conv_fix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
+    conv_stack_with k stk1 stk2 ->
+    conv_stack_with k (Zfix ρ1 defs1 i args1 :: stk1) (Zfix ρ2 defs2 i args2 :: stk2)
 
 with conv_branches_with : nat -> env -> lam_branches -> env -> lam_branches ->
                           list (nat * nat) -> Prop :=
@@ -138,7 +150,19 @@ with conv_args_with : nat -> list value -> list value -> Prop :=
 | cargsw_nil k : conv_args_with k [] []
 | cargsw_cons k v1 v2 vs1 vs2 :
     conv_val_with k v1 v2 -> conv_args_with k vs1 vs2 ->
-    conv_args_with k (v1 :: vs1) (v2 :: vs2).
+    conv_args_with k (v1 :: vs1) (v2 :: vs2)
+
+(** [Conv.conv_fix]: the types by [T], the bodies ([fix_bodies]: closures
+    over the slots [k ..]) compared as closures, i.e. applied to fresh
+    variables by [A] ([cww_fun]). *)
+with conv_fix_with : nat -> env -> list lfixdef -> env -> list lfixdef -> Prop :=
+| cfixw k ρ1 defs1 ρ2 defs2 vts1 vts2 :
+    map lf_rarg defs1 = map lf_rarg defs2 ->
+    Forall2 (fun d vt => T ρ1 (lf_type d) vt) defs1 vts1 ->
+    Forall2 (fun d vt => T ρ2 (lf_type d) vt) defs2 vts2 ->
+    conv_args_with k vts1 vts2 ->
+    conv_args_with (k + #|defs1|) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
+    conv_fix_with k ρ1 defs1 ρ2 defs2.
 
 Scheme conv_val_with_mut := Induction for conv_val_with Sort Prop
   with conv_whd_with_mut := Induction for conv_whd_with Sort Prop
@@ -146,7 +170,8 @@ Scheme conv_val_with_mut := Induction for conv_val_with Sort Prop
   with conv_atom_with_mut := Induction for conv_atom_with Sort Prop
   with conv_stack_with_mut := Induction for conv_stack_with Sort Prop
   with conv_branches_with_mut := Induction for conv_branches_with Sort Prop
-  with conv_args_with_mut := Induction for conv_args_with Sort Prop.
+  with conv_args_with_mut := Induction for conv_args_with Sort Prop
+  with conv_fix_with_mut := Induction for conv_fix_with Sort Prop.
 
 End With.
 
@@ -154,31 +179,37 @@ Section Mono.
 Context {cf : checker_flags} (Σ : global_env_ext).
 
 (** Weakening the re-entry premises. *)
-Lemma conv_with_mono A E B A' E' B' k v1 v2 :
+Lemma conv_with_mono A E B T A' E' B' T' k v1 v2 :
   (forall f vs v, A f vs v -> A' f vs v) -> (forall ρ t v, E ρ t v -> E' ρ t v) ->
-  (forall ρ brs a v, B ρ brs a v -> B' ρ brs a v) ->
-  conv_val_with Σ A E B k v1 v2 -> conv_val_with Σ A' E' B' k v1 v2.
+  (forall ρ brs a v, B ρ brs a v -> B' ρ brs a v) -> (forall ρ t v, T ρ t v -> T' ρ t v) ->
+  conv_val_with Σ A E B T k v1 v2 -> conv_val_with Σ A' E' B' T' k v1 v2.
 Proof.
-move=> HA HE HB.
-apply: (conv_val_with_mut Σ A E B (fun k v1 v2 _ => conv_val_with Σ A' E' B' k v1 v2)
-  (fun k v1 v2 _ => conv_whd_with Σ A' E' B' k v1 v2)
-  (fun k v1 v2 _ => conv_fun_with Σ A' E' B' k v1 v2)
-  (fun k h1 s1 h2 s2 _ => conv_atom_with Σ A' E' B' k h1 s1 h2 s2)
-  (fun k s1 s2 _ => conv_stack_with Σ A' E' B' k s1 s2)
-  (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches_with Σ A' E' B' k ρ1 b1 ρ2 b2 rt)
-  (fun k vs1 vs2 _ => conv_args_with Σ A' E' B' k vs1 vs2)).
-all: by intros; econstructor; eauto.
+move=> HA HE HB HT.
+apply: (conv_val_with_mut Σ A E B T (fun k v1 v2 _ => conv_val_with Σ A' E' B' T' k v1 v2)
+  (fun k v1 v2 _ => conv_whd_with Σ A' E' B' T' k v1 v2)
+  (fun k v1 v2 _ => conv_fun_with Σ A' E' B' T' k v1 v2)
+  (fun k h1 s1 h2 s2 _ => conv_atom_with Σ A' E' B' T' k h1 s1 h2 s2)
+  (fun k s1 s2 _ => conv_stack_with Σ A' E' B' T' k s1 s2)
+  (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches_with Σ A' E' B' T' k ρ1 b1 ρ2 b2 rt)
+  (fun k vs1 vs2 _ => conv_args_with Σ A' E' B' T' k vs1 vs2)
+  (fun k ρ1 d1 ρ2 d2 _ => conv_fix_with Σ A' E' B' T' k ρ1 d1 ρ2 d2)).
+all: try by intros; econstructor; eauto.
+move=> k0 ρ1 defs1 ρ2 defs2 vts1 vts2 Hr Ht1 Ht2 _ IH1 _ IH2.
+apply: (cfixw _ _ _ _ _ _ _ _ _ _ vts1 vts2) => //.
+- by elim: Ht1 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HT.
+- by elim: Ht2 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HT.
 Qed.
 
-(** [conv_val] is [conv_val_with apply eval run_switch]. *)
+(** [conv_val] is [conv_val_with apply eval run_switch eval]. *)
 Lemma conv_with_conv k v1 v2 :
-  conv_val_with Σ apply eval run_switch k v1 v2 -> conv_val Σ k v1 v2.
+  conv_val_with Σ apply eval run_switch eval k v1 v2 -> conv_val Σ k v1 v2.
 Proof.
-apply: (conv_val_with_mut Σ apply eval run_switch (fun k v1 v2 _ => conv_val Σ k v1 v2)
+apply: (conv_val_with_mut Σ apply eval run_switch eval (fun k v1 v2 _ => conv_val Σ k v1 v2)
   (fun k v1 v2 _ => conv_whd Σ k v1 v2) (fun k v1 v2 _ => conv_fun Σ k v1 v2)
   (fun k h1 s1 h2 s2 _ => conv_atom Σ k h1 s1 h2 s2) (fun k s1 s2 _ => conv_stack Σ k s1 s2)
   (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches Σ k ρ1 b1 ρ2 b2 rt)
-  (fun k vs1 vs2 _ => conv_args Σ k vs1 vs2)).
+  (fun k vs1 vs2 _ => conv_args Σ k vs1 vs2)
+  (fun k ρ1 d1 ρ2 d2 _ => conv_fix Σ k ρ1 d1 ρ2 d2)).
 all: by intros; econstructor; eauto.
 Qed.
 
@@ -191,11 +222,16 @@ Variable (ge : glob_env).
 
 (** Every C run of [apply_varray wf ws] ([apply_state]), for L2 values
     related to [f] and [vs] in any compiled program, returns a word that
-    reads as [v]. *)
+    reads as [v]. The values may hold function slots [sl] (the closures
+    of [Vm.reduce_fix]'s bodies, [Sim.vr_fix_body], over the copy of the
+    block whose functions are [MAKEACCU] fragments, [Sim.vr_slot]), which
+    the application does not inspect ([apply_sl]: the VM relies on typing
+    for it). *)
 Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
-  forall ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r,
+  forall sl ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r,
     let P := compile_program ge lam in
-    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot in
+    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl in
+    apply_sl sl f vs v ->
     vrelP f wf -> Forall2 vrelP vs ws -> stop_at (pg_code P) stop ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw σ0 (apply_state stop wf ws rest) ->
@@ -242,9 +278,77 @@ Definition machine_branch (ρ : env) (brs : lam_branches) (a v : value) : Prop :
 
 Lemma machine_apply_of_ok f vs v : apply_ok f vs v -> machine_apply f vs v.
 Proof.
-move=> Happ ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r P vrelP Hf Hvs Hstop Hacc H32 Hload Hgd
-  Hrun Hfin.
-exact: apply_reentry_l3 Happ Hf Hvs Hstop Hacc H32 Hload Hgd Hrun Hfin.
+move=> _ sl ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r P vrelP Happ Hf Hvs Hstop Hacc H32 Hload
+  Hgd Hrun Hfin.
+exact: apply_reentry_sl_l3 Happ Hf Hvs Hstop Hacc H32 Hload Hgd Hrun Hfin.
+Qed.
+
+(** The fresh variables [k ..] are [Sim.slot_env]'s slots, in reverse. *)
+Lemma fresh_map k n : fresh k n = map (fun j => Vaccu (Arel (k + j)) []) (seq 0 n).
+Proof.
+elim: n k => [|n IH] k //=. rw IH -seq_shift map_map Nat.add_0_r /fresh_var.
+congr cons. apply: map_ext => j. by rw Nat.add_succ_r.
+Qed.
+
+Lemma slot_env_fresh k n : slot_env k n = List.rev (fresh k n).
+Proof. by rw /slot_env fresh_map. Qed.
+
+(** The bodies of [Vm.reduce_fix] ([mk_fix_body], vmvalues.ml:558-569):
+    in a compiled program, the closure [[code_j + 2 | 2 | last function of
+    the copy]] over the copy of a block whose code pointers are the
+    [MAKEACCU (k + j)] fragments [cps] ([slots_code], the slots [k ..])
+    represents the body [j] of [Conv.fix_bodies k ρ defs], which the
+    comparison applies to fresh variables ([machine_apply]). *)
+Lemma fix_body_vrel lam ak sl ρ defs i lbls FVT fvs tcs j d ids b l k cps
+    (P := compile_program ge lam)
+    (vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl) :
+  fix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT ->
+  wf_lam #|ρ| (Lfix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w) ->
+  nth_error defs j = Some d -> decompose_Llam (lf_body d) = (ids, b) -> nth_error lbls j = Some l ->
+  0 < #|ids| -> slots_code (pg_code P) sl k #|defs| cps ->
+  nth_error (fix_bodies k ρ defs) j = Some (fix_body_val (List.rev (fresh k #|defs|) ++ ρ) d) /\
+  vrelP (fix_body_val (List.rev (fresh k #|defs|) ++ ρ) d)
+    (Values.Vclos (Values.Cpos (prog_lpos ge lam l + 2)) Values.closure_info
+       [Values.Vinfix cps (fvs ++ [Values.Vcodes tcs]) (#|defs| - 1)]).
+Proof.
+move=> Hfc Hwf HFV Hd Hb Hl Hn Hsl; split; first by rw /fix_bodies nth_error_map Hd.
+rw /fix_body_val Hb -slot_env_fresh.
+have Hj : j < #|defs| by apply/nth_error_Some; rw Hd.
+apply: (vr_fix_body _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc
+  (wf_fix_other _ _ _ _ Hwf Hj) HFV Hd Hb Hl _ Hn (Forall2_nil _) Hsl).
+by rw Nat.add_0_r.
+Qed.
+
+(** Every C run of the type of the function [j] of a block of fixpoints
+    ([Vm.reduce_fix], [fixtype_state]: the type code in the environment of
+    the last function of the block), for a block related to the block
+    [defs] closed by [ρ] in any compiled program, returns a word that reads
+    as [v]. *)
+Definition machine_fixtype (ρ : env) (t : lambda) (v : value) : Prop :=
+  forall sl ak acc_pc fw lam gdp defs i lbls tcs FVT fvs j d tc rest σ0 σ1 r,
+    let P := compile_program ge lam in
+    let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl in
+    eval_sl sl ρ t v ->
+    fix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT ->
+    wf_lam #|ρ| (Lfix i defs) ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w) ->
+    nth_error defs j = Some d -> t = lf_type d -> nth_error tcs j = Some tc ->
+    prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
+    Repr.repr_state acc_pc fw σ0
+      (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest) ->
+    repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
+    relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
+    Model.final (pg_code P) σ1 r ->
+    exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+
+Lemma machine_fixtype_of_ok ρ t v : eval_ok ρ t v -> machine_fixtype ρ t v.
+Proof.
+move=> _ sl ak acc_pc fw lam gdp defs i lbls tcs FVT fvs j d tc rest σ0 σ1 r P vrelP Hev Hfc Hwf
+  HFV Hd Et Htc Hacc H32 Hload Hgd Hrun Hfin; subst t.
+exact: fixtype_reentry_l3 Hfc Hwf HFV Hd Htc Hev Hacc H32 Hload Hgd Hrun Hfin.
 Qed.
 
 Lemma machine_type_of_ok ρ pt v : eval_ok ρ pt v -> machine_type ρ pt v.
@@ -272,20 +376,22 @@ Context {cf : checker_flags} (Σ : global_env_ext).
 
 (** The comparison whose re-entries the VM can carry out ([_ok]). *)
 Definition conv_val_ok : nat -> value -> value -> Prop :=
-  conv_val_with Σ apply_ok eval_ok run_switch_ok.
+  conv_val_with Σ apply_ok eval_ok run_switch_ok eval_ok.
 
 (** The comparison whose re-entries are backed by C runs. *)
 Definition conv_val_m : nat -> value -> value -> Prop :=
   conv_val_with Σ (fun f vs v => apply_ok f vs v /\ machine_apply f vs v)
     (fun ρ t v => eval_ok ρ t v /\ machine_type ρ t v)
-    (fun ρ brs a v => run_switch_ok ρ brs a v /\ machine_branch ρ brs a v).
+    (fun ρ brs a v => run_switch_ok ρ brs a v /\ machine_branch ρ brs a v)
+    (fun ρ t v => eval_ok ρ t v /\ machine_fixtype ρ t v).
 
 Theorem conv_m_conv k v1 v2 : conv_val_m k v1 v2 -> conv_val Σ k v1 v2.
 Proof.
-move=> H; apply: conv_with_conv; apply: (conv_with_mono _ _ _ _ _ _ _ _ _ _ _ _ _ H).
+move=> H; apply: conv_with_conv; apply: (conv_with_mono _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ H).
 - by move=> f vs v [/(eval_ok_eval.2.2)].
 - by move=> ρ t v [/(eval_ok_eval.1)].
 - by move=> ρ brs a v [/run_switch_of_ok].
+- by move=> ρ t v [/(eval_ok_eval.1)].
 Qed.
 
 Theorem conv_ok_m k v1 v2 : conv_val_ok k v1 v2 -> conv_val_m k v1 v2.
@@ -294,6 +400,7 @@ apply: conv_with_mono.
 - by move=> f vs v H; split; last exact: machine_apply_of_ok.
 - by move=> ρ t v H; split; last exact: machine_type_of_ok.
 - by move=> ρ brs a v H; split; last exact: machine_branch_of_ok.
+- by move=> ρ t v H; split; last exact: machine_fixtype_of_ok.
 Qed.
 
 End Machine.

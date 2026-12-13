@@ -378,6 +378,7 @@ Qed.
 #[local] Abbreviation Em := (fun ρ t v => eval_ok ρ t v /\ machine_type ge ρ t v).
 #[local] Abbreviation Bm :=
   (fun ρ brs a v => run_switch_ok ρ brs a v /\ machine_branch ge ρ brs a v).
+#[local] Abbreviation Tm := (fun ρ t v => eval_ok ρ t v /\ machine_fixtype ge ρ t v).
 
 Variables (R1 R2 : rside).
 Hypotheses (HR1 : side_ok ge D R1) (HR2 : side_ok ge D R2)
@@ -396,36 +397,36 @@ Proof.
 apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   (fun k h1 w1 h2 w2 _ => forall v1 v2, rreads ge R1 h1 w1 v1 -> rreads ge R2 h2 w2 v2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 -> vready Σ k v1 -> vready Σ k v2 ->
-     conv_val_with Σ Am Em Bm k v1 v2)
+     conv_val_with Σ Am Em Bm Tm k v1 v2)
   (fun k h1 d1 h2 d2 _ => forall v1 v2, whd_reads ge R1 h1 d1 v1 -> whd_reads ge R2 h2 d2 v2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 -> vready Σ k v1 -> vready Σ k v2 ->
-     conv_whd_with Σ Am Em Bm k v1 v2)
+     conv_whd_with Σ Am Em Bm Tm k v1 v2)
   (fun k h1 f1 h2 f2 _ => forall v1 v2, rreads ge R1 h1 f1 v1 -> rreads ge R2 h2 f2 v2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 -> vready Σ k v1 -> vready Σ k v2 ->
-     conv_fun_with Σ Am Em Bm k v1 v2)
+     conv_fun_with Σ Am Em Bm Tm k v1 v2)
   (fun k h1 a1 s1 h2 a2 s2 _ => forall la1 ls1 la2 ls2,
      atom_reads ge R1 a1 la1 -> Forall2 (zip_reads ge R1 h1) s1 ls1 ->
      atom_reads ge R2 a2 la2 -> Forall2 (zip_reads ge R2 h2) s2 ls2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 ->
      Forall (zip_vready Σ k) ls1 -> Forall (zip_vready Σ k) ls2 ->
-     conv_atom_with Σ Am Em Bm k la1 ls1 la2 ls2)
+     conv_atom_with Σ Am Em Bm Tm k la1 ls1 la2 ls2)
   (fun k h1 s1 h2 s2 _ => forall ls1 ls2,
      Forall2 (zip_reads ge R1 h1) s1 ls1 -> Forall2 (zip_reads ge R2 h2) s2 ls2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 ->
      Forall (zip_vready Σ k) ls1 -> Forall (zip_vready Σ k) ls2 ->
-     conv_stack_with Σ Am Em Bm k ls1 ls2)
+     conv_stack_with Σ Am Em Bm Tm k ls1 ls2)
   (fun k h1 sw1 tc1 h2 sw2 tc2 rt _ => forall lrt ci1 ρ1 pt1 brs1 zw1 rt1 ci2 ρ2 pt2 brs2 zw2 rt2,
      rt = rtbl_z lrt -> incl lrt (Conv.rtbl Σ ci1) -> Conv.rtbl Σ ci1 = Conv.rtbl Σ ci2 ->
      sw_reads R1 h1 ci1 ρ1 pt1 brs1 zw1 sw1 rt1 tc1 ->
      sw_reads R2 h2 ci2 ρ2 pt2 brs2 zw2 sw2 rt2 tc2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 ->
      sw_typed Σ k ci1 ρ1 pt1 brs1 -> sw_typed Σ k ci2 ρ2 pt2 brs2 ->
-     conv_branches_with Σ Am Em Bm k ρ1 brs1 ρ2 brs2 lrt)
+     conv_branches_with Σ Am Em Bm Tm k ρ1 brs1 ρ2 brs2 lrt)
   (fun k h1 ws1 h2 ws2 _ => forall vs1 vs2,
      Forall2 (rreads ge R1 h1) ws1 vs1 -> Forall2 (rreads ge R2 h2) ws2 vs2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 ->
      (forall v, In v vs1 -> vready Σ k v) -> (forall v, In v vs2 -> vready Σ k v) ->
-     conv_args_with Σ Am Em Bm k vs1 vs2)).
+     conv_args_with Σ Am Em Bm Tm k vs1 vs2)).
 - (* c3_whd *)
   move=> k h1 w1 h2 w2 d1 d2 Hd1 Hd2 _ IH v1 v2 Hr1 Hr2 Hg1 Hg2 Hy1 Hy2.
   apply: cvw_whd; apply: IH => //.
@@ -460,7 +461,7 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   have [w1 [HA1 [Hr1 [Hg1' [Hy1' E1]]]]] := eta_side_r R1 h1 k d1 h1' r1 v1 HR1 Hg1 Hy1 Hd1 Ha1.
   have [w2 [HA2 [Hr2 [Hg2' [Hy2' E2]]]]] := eta_side_r R2 h2 k d2 h2' r2 v2 HR2 Hg2 Hy2 Hd2 Ha2.
   have Hx' : xorb (is_clos v1) (is_clos v2) by move: Hx; rw E1 E2.
-  exact: (cww_eta _ _ _ _ _ _ _ w1 w2 Hx' HA1 HA2 (IH _ _ Hr1 Hr2 Hg1' Hg2' Hy1' Hy2')).
+  exact: (cww_eta _ _ _ _ _ _ _ _ w1 w2 Hx' HA1 HA2 (IH _ _ Hr1 Hr2 Hg1' Hg2' Hy1' Hy2')).
 - (* cf3 *)
   move=> k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH v1 v2 Hr1 Hr2 Hg1 Hg2
     Hy1 Hy2.
@@ -475,7 +476,7 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
     Hg1 Hy1 Hr1 ltac:(lia) ltac:(lia) Hap1.
   have [w2 [HA2 [Hr2' [Hg2' Hy2']]]] := fun_side_r R2 h2 k f2 ρ2 n2 b2 (Nat.min n1 n2) h2' r2 HR2
     Hg2 Hy2 Hr2 ltac:(lia) ltac:(lia) Hap2.
-  apply: (cfw_fun _ _ _ _ _ _ _ _ _ _ _ w1 w2) HA1 HA2 _.
+  apply: (cfw_fun _ _ _ _ _ _ _ _ _ _ _ _ w1 w2) HA1 HA2 _.
   exact: IH.
 - (* ca3_ind *)
   move=> k h1 p1 s1 h2 p2 s2 ind Hp1 Hp2 Hc _ IH la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
@@ -524,7 +525,7 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   have [vt2' Hev2] := back_type3 ge D R2 _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Hg2 Ht2 Hnw2.
   have [Hrt1 Hgt1] := reentry_type ge D R1 _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1 Hsw1 Hg1 Ht1 Hev1.
   have [Hrt2 Hgt2] := reentry_type ge D R2 _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Hg2 Ht2 Hev2.
-  apply: (csw_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ vt1' vt2') => //.
+  apply: (csw_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ vt1' vt2') => //.
   + by split => //; apply: machine_type_of_ok.
   + by split => //; apply: machine_type_of_ok.
   + apply: IHt => //; apply: vready_of_typed.
@@ -559,7 +560,7 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
     Hsw1 Han1 Hg1 Htag1 Hb1 Has1 Hw1.
   have [Hr2 Hg2'] := reentry_branch ge D R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2
     Hsw2 Han2 Hg2 Htag2 Hb2 Has2 Hw2.
-  apply: (cbw_cons _ _ _ _ _ _ _ _ _ _ _ _ w1 w2).
+  apply: (cbw_cons _ _ _ _ _ _ _ _ _ _ _ _ _ w1 w2).
   + by split => //; apply: machine_branch_of_ok.
   + by split => //; apply: machine_branch_of_ok.
   + rw Nat2Z.id in IHc; apply: IHc => //; apply: vready_of_typed; left;
