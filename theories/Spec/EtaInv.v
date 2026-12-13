@@ -74,7 +74,7 @@ From VMC.Spec Require Import ConvEta.
 
 Set Default Goal Selector "!".
 
-Section EtaInv.
+Section Hyps.
 Context {cf : checker_flags} (Σ : global_env_ext).
 
 (** ** Contexts up to eta
@@ -147,4 +147,4 @@ Record eta_inv : Prop := {
     Σ ;;; Γ |- T1 =η T2 -> red Σ Γ T1 h1 -> red Σ Γ2 T2 h2 ->
     type_head h1 -> type_head h2 -> eta_heads Γ h1 h2 }.
 
-End EtaInv.
+End Hyps.

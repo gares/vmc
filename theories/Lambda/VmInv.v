@@ -92,7 +92,24 @@
     [fun y : B => y] and to [fun x : A => x]); a proof would go through
     domain-erased terms. Uniqueness of types up to eta also needs the
     rigidity of the terms: under cumulativity [fun x : Type@{i} => f x] and
-    [f : Type@{j} -> C] have types with different domains. *)
+    [f : Type@{j} -> C] have types with different domains.
+
+    VmEta.v derives [eta_meta] ([VmEta.eta_meta_of_inv]) from three
+    standard inversion properties of eta-conversion ([EtaInv.eta_inv]),
+    plus [VmEta.clos_prod] (closures denote functions) and
+    [VmEta.case_bodies_meta] (typing of match bodies, no new eta
+    metatheory).
+
+    ** [eta_meta] is false ([eta_meta_false], [R_vm_not_vm_inv])
+
+    [clos_term] holds of every variable (the closure of code
+    [Lapp (Lrel 1) [Lrel 0]] denotes [tRel 0], [clos_term_rel]), so
+    [inv_eta]/[em_fun] would give a product type to [x : SProp]. The
+    hypotheses of [R_vm_vm_inv], hence of [Main.vm_conv_sound_typed], are
+    contradictory for every [Σ] until the denotation of closures
+    ([Denote.den_clos], [Otr.o_lam]) is restricted to abstractions and
+    partially applied constructors up to reduction (what evaluating
+    well-typed code produces); this is not an eta issue. *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
@@ -305,7 +322,9 @@ Definition types_rel (Γ : context) (T1 T2 : term) : Prop :=
     well-typed terms have the same head shape, injectivity of products
     and inductive types up to eta, uniqueness of types up to eta for rigid
     terms). MetaRocq has no such metatheory; they are hypotheses, one per
-    use. *)
+    use, derived in VmEta.v from [EtaInv.eta_inv] and two non-eta facts.
+    {b [em_fun] is false} as stated ([eta_meta_false] below): [clos_term]
+    is too weak. *)
 Record eta_meta : Prop := {
   (** eta-convertible types have sorts of the same relevance *)
   em_relevance Γ Γ2 A1 A2 s1 s2 :
