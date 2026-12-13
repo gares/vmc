@@ -30,6 +30,18 @@ Fixpoint wf_sconst (c : sconst) : bool :=
       (0 <? #|args|) && forallb wf_sconst args
   end.
 
+Definition is_lrel (t : lambda) : bool := if t is Lrel _ then true else false.
+
+(** The side conditions of the simulation (Sim.v). For a local definition
+    [Llet na d b], the definition [d] must not be a variable: the code of a
+    variable is ACC (or ENVACC), which the emitter fuses with the PUSH of
+    the let and the first ACC of the body into PUSHACC or PUSHACCMANY
+    windows that read stack slots the window itself has not written yet.
+    For instance [Llet x (Lint 0) (Llet x (Lrel 0) (Llet x (Lrel 0)
+    (Lrel 0)))] emits CONST0; PUSHACCMANY 0 3, on which the machine is
+    stuck (and the C code reads uninitialised slots). This is a hypothesis
+    of the simulation, not an invariant of the optimiser (Optimize.v can
+    turn a definition into a variable). *)
 Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   match t with
   | Lrel i => i <? n
@@ -48,7 +60,7 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
       wf_lam n pt
   | Lsort _ | Lind _ => true
   | Lprod d c => wf_lam n d && wf_lam n c
-  | Llet _ d b => wf_lam n d && wf_lam (S n) b
+  | Llet _ d b => ~~ is_lrel d && wf_lam n d && wf_lam (S n) b
   | Lval c => wf_sconst c
   end.
 
@@ -1007,7 +1019,7 @@ elim/lambda_ind': t r sz cont B.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|c1]; first exact: IHd.
   exact: IHc.
-- move=> na d b IHd IHb r sz cont B /= /andP [Hd Hb].
+- move=> na d b IHd IHb r sz cont B /= /andP [/andP [_ Hd] Hb].
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|cb]; first exact: (IHb (push_local sz r)).
   exact: IHd.
@@ -1100,7 +1112,7 @@ elim/lambda_ind': t n r sz cont st code st'.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_ind ind)), cont.
 - move=> d c _ IHc n r sz cont st code st' /= /andP [_ Hc] H; binv H; binv H.
   exact: IHc _ _ _ _ _ _ _ Hc H.
-- move=> na d b IHd _ n r sz cont st code st' /= /andP [Hd _] H; binv H; binv H.
+- move=> na d b IHd _ n r sz cont st code st' /= /andP [/andP [_ Hd] _] H; binv H; binv H.
   exact: IHd _ _ _ _ _ _ _ Hd H.
 - move=> c n r sz cont st code st' _ /=; rw /compile_structured_constant => H.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_val c)), cont.
