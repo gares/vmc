@@ -107,7 +107,7 @@ Proof.
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
       exact: red_case_c Hc.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | |]; subst.
+    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | |]; subst.
     have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
     have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
     move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
@@ -134,7 +134,7 @@ Proof.
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
       exact: red_case_c Hc.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | |]; subst;
+    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
       last by lia.
     have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
     have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
@@ -216,6 +216,10 @@ Proof.
     move=> {}ρ c t σ E Hρ Hwt.
     split; first exact: ok_val.
     exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_val _ _) _ _ E Hρ Hwt).
+  - (* Lfix *)
+    move=> {}ρ init defs t σ E Hρ Hwt.
+    split; first exact: ok_fix.
+    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_fix _ _ _) _ _ E Hρ Hwt).
   - (* no arguments *)
     move=> {}ρ ts σ Hts _ _; inversion Hts; subst.
     by split; [exact: ok_args_nil | exists []; split; constructor].
@@ -229,7 +233,7 @@ Proof.
     by exists (t' :: ts'); split; constructor.
   - (* exact application of a closure *)
     move=> {}ρ n b vs {}v Hne Hlen _ IHb t ts Hden Hvs Hwt.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
     have Hn' : #|ts| = #|vs| by rw (Forall2_length Hvs).
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ0).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -238,7 +242,7 @@ Proof.
     by split; first exact: ok_apply_exact.
   - (* partial application of a closure *)
     move=> {}ρ n b vs Hne Hlt t ts Hden Hvs _.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
     have Hn' : #|ts| = #|vs| by rw (Forall2_length Hvs).
     split; first exact: ok_apply_partial.
     exists (mkApps (subst σ0 0 t0) ts); split; first by constructor; apply: refl_red.
@@ -249,7 +253,7 @@ Proof.
   - (* over-application of a closure *)
     move=> {}ρ n b vs1 vs2 v1 {}v Hne1 Hlen Hne2 _ IHb _ IHapp t ts Hden Hvs.
     case/Forall2_app_inv_l: Hvs => ts1 [ts2 [Hvs1 [Hvs2 ->]]] Hwt.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
     have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
     have Hρ' : Forall2 denote (List.rev vs1 ++ ρ) (List.rev ts1 ++ σ0).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -265,10 +269,75 @@ Proof.
     by apply: red_trans Hred2 Ht'.
   - (* application of an accumulator *)
     move=> a args vs Hne t ts Hden Hvs _.
-    inversion Hden as [| | | | ? ? h ts0 Ha Hts]; subst.
+    inversion Hden as [| | | | ? ? h ts0 Ha Hts |]; subst.
     split; first exact: ok_apply_accu.
     exists (mkApps (mkApps h ts0) ts); split; first by constructor; apply: refl_red.
     by rw -mkApps_app; apply: den_accu => //; apply: Forall2_app.
+  - (* partial application of a fixpoint *)
+    move=> {}ρ defs i args vs d Hne Hd Hle t ts Hden Hvs _.
+    split; first exact: ok_apply_fix_partial Hne Hd Hle.
+    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+    exists (mkApps (mkApps (subst σ0 0 (tFix mfix i)) ts0) ts).
+    split; first by constructor; apply: refl_red.
+    by rw -mkApps_app; apply: den_fix => //; apply: Forall2_app.
+  - (* a fixpoint stuck on an accumulator *)
+    move=> {}ρ defs i args vs d a aargs Hne Hd Hnth t ts Hden Hvs _.
+    split; first exact: ok_apply_fix_accu Hne Hd Hnth.
+    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+    have Hall := Forall2_app Hargs Hvs.
+    have [tacc [Htacc Hdacc]] := Forall2_nth_error_Some _ _ Hall Hnth.
+    exists (mkApps (mkApps (subst σ0 0 (tFix mfix i)) (firstn (lf_rarg d) (ts0 ++ ts) ++ [tacc]))
+              (skipn (S (lf_rarg d)) (ts0 ++ ts))).
+    split.
+      rw -!mkApps_app -app_assoc /= (firstn_skipn_middle _ _ Htacc).
+      by constructor; apply: refl_red.
+    apply: den_accu; last exact: Forall2_skipn.
+    apply: da_fix Hdacc Hρ Hdefs (Forall2_firstn _ _ _ _ Hall) Hd _.
+    by apply: firstn_length_le; have := nth_error_Some_length Hnth; lia.
+  - (* unfolding of a fixpoint, with exactly as many arguments as its body *)
+    move=> {}ρ defs i args vs d ids b vr {}v Hne Hd Hbody Hnth Hctor Hlen _ IHb t ts Hden Hvs Hwt.
+    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+      fix_unfold_red Σ Γ _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
+    have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
+    have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall).
+    have Hρ' : Forall2 denote (List.rev (args ++ vs) ++ fix_env ρ defs) (List.rev ts' ++ σ').
+      by apply: Forall2_app => //; apply: Forall2_rev.
+    rw -subst_saturate_gen Hn' in Hwt'.
+    have [Okb [t' [Ht' Hd']]] := IHb _ _ Hb Hρ' Hwt'.
+    split; first exact: ok_apply_fix_exact Hne Hd Hbody Hnth Hctor Hlen Okb.
+    exists t'; split => //; apply: (red_sq_trans _ _ _ _ _ Hr).
+    by rw -subst_saturate_gen Hn'.
+  - (* unfolding of a fixpoint, with fewer arguments than its body *)
+    move=> {}ρ defs i args vs d ids b vr Hne Hd Hbody Hnth Hctor Hlt t ts Hden Hvs _.
+    split; first exact: ok_apply_fix_grab Hne Hd Hbody Hnth Hctor Hlt.
+    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+      fix_unfold_red Σ Γ _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
+    have Hn' : #|ts'| = #|args ++ vs| by rw (Forall2_length Hall).
+    exists (mkApps (subst σ' 0 t0) ts'); split => //.
+    rw -subst_saturate_gen -Hn'; apply: den_clos.
+    + by apply: Forall2_app => //; apply: Forall2_rev.
+    + lia.
+    + by rw mkApps_lift_rels //; lia.
+  - (* unfolding of a fixpoint, with more arguments than its body *)
+    move=> {}ρ defs i args vs vs1 vs2 d ids b vr v1 {}v Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2
+      _ IHb _ IHapp t ts Hden Hvs Hwt.
+    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+      fix_unfold_red Σ Γ _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
+    have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
+    move: Hall; rw Heq => /Forall2_app_inv_l [ts1 [ts2 [Hvs1 [Hvs2 Ets]]]]; subst ts'.
+    have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
+    have Hρ' : Forall2 denote (List.rev vs1 ++ fix_env ρ defs) (List.rev ts1 ++ σ').
+      by apply: Forall2_app => //; apply: Forall2_rev.
+    rw mkApps_app in Hwt'.
+    have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ _ _ Hwt'.
+    rw -subst_saturate_gen Hn' Hlen1 in Hwt1.
+    have [Okb [t1 [[Ht1] Hd1]]] := IHb _ _ Hb Hρ' Hwt1.
+    rw -Hlen1 -Hn' subst_saturate_gen in Ht1.
+    have Hred2 := red_mkApps_f _ _ ts2 Ht1.
+    have [Okapp [t' [[Ht'] Hd']]] := IHapp _ _ Hd1 Hvs2 (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)).
+    split; first exact: ok_apply_fix_over Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2 Okb Okapp.
+    exists t'; split => //; apply: (red_sq_trans _ _ _ _ _ Hr); rw mkApps_app; constructor.
+    exact: red_trans Hred2 Ht'.
 Qed.
 
 (** The block-arity premise of [eval_ok] holds on the translation of a

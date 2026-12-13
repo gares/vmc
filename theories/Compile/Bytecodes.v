@@ -5,9 +5,8 @@
     (theories/Lambda/Syntax.v), plus the switch annotation
     [Vmvalues.annot_switch] (rocq/kernel/vmvalues.mli:50-53).
 
-    Not copied, because the slice never emits them: [Koffsetclosure],
-    [Kgrabrec], [Kclosurerec], [Kclosurecofix] (fix/cofix, M2),
-    [Kgetglobal], [Ksubstinstance] (constants, universes), [Ksetfield],
+    Not copied, because the slice never emits them: [Kclosurecofix]
+    (cofixpoints), [Kgetglobal], [Ksubstinstance] (constants, universes), [Ksetfield],
     [Kproj], [Kbranch] (only emitted for primitives), [Kprim], [Kcamlprim].
     [Ksequence] is not an instruction here: the compiled program is kept as
     the list of its code segments (main code, then the function codes), see
@@ -62,7 +61,11 @@ Inductive instruction :=
 | Kjump
 | Krestart
 | Kgrab (n : nat)                         (* number of arguments *)
+| Koffsetclosure (n : nat)               (* accu = rocq_env - 3n words *)
 | Kclosure (l : label) (nfv : nat)        (* label, number of free variables *)
+| Kgrabrec (n : nat)                      (* rec arg *)
+| Kclosurerec (nfv init : nat) (lbl_types lbl_bodies : list label)
+                                          (* nb fv, init, lbls types, lbls bodies *)
 | Kconst (c : structured_constant)
 | Kmakeblock (size : nat) (tag : nat)     (* allocate an ocaml block. Index 0 is accu,
                                              all others are popped from the top of the stack *)

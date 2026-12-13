@@ -178,6 +178,7 @@ apply: eval_ok_all => /=.
 - move=> *; econstructor; eauto.
 - move=> *; econstructor; eauto.
 - by move=> ρ c; rw ren_sconst; constructor.
+- by move=> *; apply: ok_fix.
 - move=> *; econstructor.
 - move=> *; econstructor; eauto.
 - move=> ρ n b vs v Hne Hlen _ IH; apply: ok_apply_exact.
@@ -195,6 +196,37 @@ apply: eval_ok_all => /=.
   + by rw -map_rev_app.
   + exact: IH2.
 - move=> a args vs Hne; rw map_app; apply: ok_apply_accu; by case: vs Hne.
+- move=> ρ defs i args vs d Hne Hd Hle; rw map_app; apply: ok_apply_fix_partial Hd _.
+  + by case: vs Hne {Hle}.
+  + by rw -map_app length_map.
+- move=> ρ defs i args vs d a aargs Hne Hd Hnth.
+  rw -firstn_map -skipn_map map_app.
+  apply: (ok_apply_fix_accu _ _ _ _ _ d) Hd _; first by case: (vs) Hne.
+  by rw -map_app nth_error_map Hnth.
+- move=> ρ defs i args vs d ids b vr v Hne Hd Hb Hnth Hc Hlen _ IH.
+  apply: (ok_apply_fix_exact _ _ _ _ _ d ids b (ren_val f vr)) Hd Hb _ _ _ _.
+  + by case: (vs) Hne.
+  + by rw -map_app nth_error_map Hnth.
+  + by case: vr Hc {Hnth}.
+  + by rw -map_app length_map.
+  + by rw -map_app -map_ren_fix_env -map_rev_app.
+- move=> ρ defs i args vs d ids b vr Hne Hd Hb Hnth Hc Hlt.
+  rw map_rev_app map_ren_fix_env.
+  have := ok_apply_fix_grab (map (ren_val f) ρ) defs i (map (ren_val f) args) (map (ren_val f) vs)
+    d ids b (ren_val f vr); rw -!map_app length_map; apply => //.
+  + by case: (vs) Hne.
+  + by rw nth_error_map Hnth.
+  + by case: vr Hc {Hnth}.
+- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v Hne Hd Hb Hnth Hc E Hlen Hne2 _ IH1 _ IH2.
+  apply: (ok_apply_fix_over _ _ _ _ _ (map (ren_val f) vs1) (map (ren_val f) vs2) d ids b
+            (ren_val f vr) (ren_val f v1)) Hd Hb _ _ _ _ _ _ IH2.
+  + by case: (vs) Hne.
+  + by rw -map_app nth_error_map Hnth.
+  + by case: vr Hc {Hnth}.
+  + by rw -!map_app E.
+  + by rw length_map.
+  + by case: (vs2) Hne2.
+  + by rw -map_ren_fix_env -map_rev_app.
 Qed.
 
 Lemma ren_val_id_all :
@@ -207,7 +239,9 @@ apply: value_atom_ind => //=.
 - by move=> ρ m b /Hl ->.
 - by move=> tag vs /Hl ->.
 - by move=> a vs -> /Hl ->.
+- by move=> ρ defs i args /Hl -> /Hl ->.
 - by move=> acc ci ρ pt brs -> /Hl ->.
+- by move=> acc ρ defs i args -> /Hl -> /Hl ->.
 Qed.
 
 (** [reindex k] is an involution on values whose levels are below [k]. *)

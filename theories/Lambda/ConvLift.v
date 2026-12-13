@@ -48,6 +48,9 @@ Fixpoint liftL (n k : nat) (l : lambda) : lambda :=
   | Lprod d c => Lprod (liftL n k d) (liftL n k c)
   | Llet na d b => Llet na (liftL n k d) (liftL n (S k) b)
   | Lval c => Lval c
+  | Lfix init defs =>
+    Lfix init (map (fun '(mk_lfixdef r ty bd) =>
+                      mk_lfixdef r (liftL n k ty) (liftL n (k + #|defs|) bd)) defs)
   end.
 
 Fixpoint closedL (k : nat) (l : lambda) : bool :=
@@ -64,11 +67,23 @@ Fixpoint closedL (k : nat) (l : lambda) : bool :=
   | Lprod d c => closedL k d && closedL k c
   | Llet _ d b => closedL k d && closedL (S k) b
   | Lval _ => true
+  | Lfix _ defs =>
+    forallb (fun '(mk_lfixdef _ ty bd) => closedL k ty && closedL (k + #|defs|) bd) defs
   end.
 
 Definition closed_brs (k : nat) (brs : lam_branches) : bool :=
   forallb (closedL k) (constant_branches brs) &&
   forallb (fun '(ids, b) => closedL (k + #|ids|) b) (nonconstant_branches brs).
+
+(** The functions of a block of fixpoints are scoped by [k]: their types
+    by [k], their bodies by [k] and the [#|defs|] recursive variables. *)
+Definition closed_defs (k : nat) (defs : list lfixdef) : bool :=
+  forallb (fun '(mk_lfixdef _ ty bd) => closedL k ty && closedL (k + #|defs|) bd) defs.
+
+Lemma closed_defs_nth k defs i d :
+  closed_defs k defs -> nth_error defs i = Some d ->
+  closedL k (lf_type d) /\ closedL (k + #|defs|) (lf_body d).
+Proof. by move=> H E; move: (nth_error_forallb E H); case: d {E} => r ty bd /= /andP. Qed.
 
 (** Induction on lambda code, with the nested lists ([Otr.lambda_ind_all]). *)
 Abbreviation lambda_ind' := lambda_ind_all.
@@ -107,6 +122,10 @@ elim/lambda_ind': l k k' => /=.
 - move=> d c IHd IHc k k' /andP [Hd Hc] Hk; by rw (IHd k k') // (IHc k k').
 - move=> na d b IHd IHb k k' /andP [Hd Hb] Hk; rw (IHd k k') // (IHb (S k) (S k')) //; lia.
 - by [].
+- move=> init defs IH k k' Hc Hk; f_equal.
+  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Hc).
+  apply: (Forall_impl IH) => -[r ty bd] /= [Hty Hbd] /andP [H1 H2].
+  rw (Hty k k') // (Hbd (k + #|defs|) (k' + #|defs|)) //; lia.
 Qed.
 
 Lemma forallb_Forall2 {A} (P Q : A -> Prop) (b : A -> bool) l :
@@ -136,6 +155,9 @@ elim/lambda_ind': l k => /=.
 - by move=> d c IHd IHc k [/IHd -> /IHc ->].
 - by move=> na d b IHd IHb k [/IHd -> /IHb ->].
 - by [].
+- move=> init defs IH k [/Forall_map_id Hd].
+  apply: (forallb_Forall2 _ _ _ _ IH Hd) => -[r ty bd] /= [H1 H2] [E1 E2].
+  by rw (H1 _ E1) (H2 _ E2).
 Qed.
 
 Lemma liftL_mkLlam n k ids l :
@@ -225,6 +247,60 @@ case: Nat.eqb_spec => Ha /=.
 by rw /= List.length_rev length_map Nat.add_comm.
 Qed.
 
+(** Lifting commutes with genlambda's lifting [lift_lam]. *)
+Lemma liftL_lift_lam n m b : forall j K, j <= K ->
+  liftL n (K + m) (lift_lam m j b) = lift_lam m j (liftL n K b).
+Proof.
+elim/lambda_ind': b => /=.
+- move=> i j K HK; case: Nat.leb_spec => Hj /=; case: Nat.ltb_spec => Hi /=.
+  all: case: Nat.ltb_spec => Hi' /=; try lia.
+  all: try (case: Nat.leb_spec => Hj' /=; try lia).
+  all: f_equal; lia.
+- move=> ids b IH j K HK; rw liftL_mkLlam.
+  by rw (_ : K + m + #|ids| = K + #|ids| + m); [lia | rw IH; [lia | rw Nat.add_comm]].
+- move=> f args IHf IHa j K HK; rw liftL_mkLapp IHf // map_map map_map; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
+- by [].
+- move=> tag args IHa j K HK; rw map_map map_map; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
+- move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs j K HK /=.
+  rw IHpt // IHsc // !map_map; f_equal; f_equal.
+  + by apply: map_ext_Forall; apply: (Forall_impl IHcs) => x Hx; apply: Hx.
+  + apply: map_ext_Forall; apply: (Forall_impl IHbs) => -[ids b] /= Hx.
+    rw (_ : K + m + #|ids| = K + #|ids| + m); first lia.
+    by rw Hx; [lia | rw Nat.add_comm].
+- by [].
+- by [].
+- by move=> d c IHd IHc j K HK; rw IHd // IHc.
+- by move=> na d b IHd IHb j K HK; rw IHd // (IHb (S j) (S K)) //; lia.
+- by [].
+- move=> init defs IH j K HK; rw !map_map !length_map; f_equal.
+  apply: map_ext_Forall; apply: (Forall_impl IH) => -[r ty bd] /= [Ht Hb].
+  rw Ht // (_ : K + m + #|defs| = K + #|defs| + m); first lia.
+  by rw Hb; [lia | rw Nat.add_comm].
+Qed.
+
+Lemma map_liftL_Lrels n K m : m <= K -> map (liftL n K) (Lrels m) = Lrels m.
+Proof.
+elim: m => //= m IH H; rw IH; first lia.
+by case: Nat.ltb_spec => //; lia.
+Qed.
+
+Lemma decompose_Llam_liftL n k l :
+  decompose_Llam (liftL n k l) =
+  let '(ids, b) := decompose_Llam l in (ids, liftL n (k + #|ids|) b).
+Proof. by case: l => //= *; rw Nat.add_0_r. Qed.
+
+
+
+Lemma lambda_of_fixdefs_length Σ mfix defs :
+  lambda_of_fixdefs Σ mfix = Some defs -> #|defs| = #|mfix|.
+Proof.
+elim: mfix defs => [|d mfix IH] defs /=; first by case=> <-.
+case: (lambda_of_term Σ (dtype d)) => // lt; case: (lambda_of_term Σ (dbody d)) => // lb.
+by case E: (lambda_of_fixdefs Σ mfix) => [lds|] // [<-] /=; rw (IH _ E).
+Qed.
+
 Section LotLift.
 Context (Σ : global_env).
 Local Abbreviation lot := (lambda_of_term Σ).
@@ -295,6 +371,21 @@ all: try (by intros; split => [k|k la]; [|apply: spine_default_lift]).
     case: (lambda_of_pred p _) => [pt|] //=.
     by case: (lambda_of_branches _ _ _) => [[cs bs]|].
   by split => // k la; apply: spine_default_lift.
+- move=> mfix i IH.
+  have Hd m k : lambda_of_fixdefs Σ (map (map_def (lift n k) (lift n (m + k))) mfix) =
+      option_map (map (fun '(mk_lfixdef r ty bd) => mk_lfixdef r (liftL n k ty) (liftL n (k + m) bd)))
+        (lambda_of_fixdefs Σ mfix).
+    elim: IH => [|d mfix' [[IHt _] [IHb _]] _ IHm] //=.
+    rw IHt IHb IHm; case: (lot (dtype d)) => [lt|] //=; case: (lot (dbody d)) => [lb|] //=.
+    case: (lambda_of_fixdefs Σ mfix') => [lds|] //=.
+    by rw (Nat.add_comm m k).
+  have E k : lot (lift n k (tFix mfix i)) = option_map (liftL n k) (lot (tFix mfix i)).
+    change (lift n k (tFix mfix i)) with
+      (tFix (map (map_def (lift n k) (lift n (#|mfix| + k))) mfix) i).
+    rw !lot_tFix Hd.
+    case E: (lambda_of_fixdefs Σ mfix) => [defs|] //=.
+    by rw (lambda_of_fixdefs_length _ _ _ E).
+  by split => // k la; apply: spine_default_lift.
 Qed.
 
 Lemma lot_lift_aux n k t :
@@ -322,6 +413,7 @@ Fixpoint ren_val (f : nat -> nat) (v : value) : value :=
   | Vint tag => Vint tag
   | Vblock tag vs => Vblock tag (map (ren_val f) vs)
   | Vaccu a vs => Vaccu (ren_atom f a) (map (ren_val f) vs)
+  | Vfix ρ defs i args => Vfix (map (ren_val f) ρ) defs i (map (ren_val f) args)
   end
 with ren_atom (f : nat -> nat) (a : atom) : atom :=
   match a with
@@ -329,6 +421,8 @@ with ren_atom (f : nat -> nat) (a : atom) : atom :=
   | Aswitch acc ci ρ pt brs => Aswitch (ren_val f acc) ci (map (ren_val f) ρ) pt brs
   | Asort s => Asort s
   | Aind ind => Aind ind
+  | Afix acc ρ defs i args =>
+    Afix (ren_val f acc) (map (ren_val f) ρ) defs i (map (ren_val f) args)
   end.
 
 (** Induction on values, with the nested lists. *)
@@ -339,10 +433,13 @@ Hypotheses
   (Hint : forall tag, P (Vint tag))
   (Hblock : forall tag vs, Forall P vs -> P (Vblock tag vs))
   (Haccu : forall a vs, Q a -> Forall P vs -> P (Vaccu a vs))
+  (Hfix : forall ρ defs i args, Forall P ρ -> Forall P args -> P (Vfix ρ defs i args))
   (Hrel : forall n, Q (Arel n))
   (Hswitch : forall acc ci ρ pt brs, P acc -> Forall P ρ -> Q (Aswitch acc ci ρ pt brs))
   (Hsort : forall s, Q (Asort s))
-  (Hind : forall ind, Q (Aind ind)).
+  (Hind : forall ind, Q (Aind ind))
+  (Hafix : forall acc ρ defs i args, P acc -> Forall P ρ -> Forall P args ->
+     Q (Afix acc ρ defs i args)).
 
 Fixpoint value_ind' (v : value) : P v :=
   let fix lst (l : list value) : Forall P l :=
@@ -352,6 +449,7 @@ Fixpoint value_ind' (v : value) : P v :=
   | Vint tag => Hint tag
   | Vblock tag vs => Hblock tag vs (lst vs)
   | Vaccu a vs => Haccu a vs (atom_ind' a) (lst vs)
+  | Vfix ρ defs i args => Hfix ρ defs i args (lst ρ) (lst args)
   end
 with atom_ind' (a : atom) : Q a :=
   let fix lst (l : list value) : Forall P l :=
@@ -361,6 +459,7 @@ with atom_ind' (a : atom) : Q a :=
   | Aswitch acc ci ρ pt brs => Hswitch acc ci ρ pt brs (value_ind' acc) (lst ρ)
   | Asort s => Hsort s
   | Aind ind => Hind ind
+  | Afix acc ρ defs i args => Hafix acc ρ defs i args (value_ind' acc) (lst ρ) (lst args)
   end.
 
 Lemma value_atom_ind : (forall v, P v) /\ (forall a, Q a).
@@ -377,6 +476,13 @@ Lemma ren_sconst f c : ren_val f (value_of_sconst c) = value_of_sconst c.
 Proof.
 elim/sconst_ind_all: c => //= tag args IH; f_equal.
 by rw map_map; apply: map_ext_Forall.
+Qed.
+
+Lemma map_ren_fix_env f ρ defs :
+  map (ren_val f) (fix_env ρ defs) = fix_env (map (ren_val f) ρ) defs.
+Proof.
+rw /fix_env map_app; f_equal.
+by elim: #|defs| => //= m ->.
 Qed.
 
 Lemma eval_ren_all f :
@@ -399,6 +505,7 @@ apply: eval_apply_mut => /=.
 - move=> *; econstructor; eauto.
 - move=> *; econstructor; eauto.
 - by move=> ρ c; rw ren_sconst; constructor.
+- by move=> *; apply: eval_fix.
 - move=> *; econstructor.
 - move=> *; econstructor; eauto.
 - move=> ρ n b vs v Hne Hlen _ IH; apply: apply_exact.
@@ -416,6 +523,37 @@ apply: eval_apply_mut => /=.
   + by rw -map_rev_app.
   + exact: IH2.
 - move=> a args vs Hne; rw map_app; apply: apply_accu; by case: vs Hne.
+- move=> ρ defs i args vs d Hne Hd Hle; rw map_app; apply: apply_fix_partial Hd _.
+  + by case: vs Hne {Hle}.
+  + by rw -map_app length_map.
+- move=> ρ defs i args vs d a aargs Hne Hd Hnth.
+  rw -firstn_map -skipn_map map_app.
+  apply: (apply_fix_accu _ _ _ _ _ d) Hd _; first by case: (vs) Hne.
+  by rw -map_app nth_error_map Hnth.
+- move=> ρ defs i args vs d ids b vr v Hne Hd Hb Hnth Hc Hlen _ IH.
+  apply: (apply_fix_exact _ _ _ _ _ d ids b (ren_val f vr)) Hd Hb _ _ _ _.
+  + by case: (vs) Hne.
+  + by rw -map_app nth_error_map Hnth.
+  + by case: vr Hc {Hnth}.
+  + by rw -map_app length_map.
+  + by rw -map_app -map_ren_fix_env -map_rev_app.
+- move=> ρ defs i args vs d ids b vr Hne Hd Hb Hnth Hc Hlt.
+  rw map_rev_app map_ren_fix_env.
+  have := apply_fix_grab (map (ren_val f) ρ) defs i (map (ren_val f) args) (map (ren_val f) vs)
+    d ids b (ren_val f vr); rw -!map_app length_map; apply => //.
+  + by case: (vs) Hne.
+  + by rw nth_error_map Hnth.
+  + by case: vr Hc {Hnth}.
+- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v Hne Hd Hb Hnth Hc E Hlen Hne2 _ IH1 _ IH2.
+  apply: (apply_fix_over _ _ _ _ _ (map (ren_val f) vs1) (map (ren_val f) vs2) d ids b
+            (ren_val f vr) (ren_val f v1)) Hd Hb _ _ _ _ _ _ IH2.
+  + by case: (vs) Hne.
+  + by rw -map_app nth_error_map Hnth.
+  + by case: vr Hc {Hnth}.
+  + by rw -!map_app E.
+  + by rw length_map.
+  + by case: (vs2) Hne2.
+  + by rw -map_ren_fix_env -map_rev_app.
 Qed.
 
 Lemma eval_ren f ρ l v :
@@ -434,11 +572,14 @@ Fixpoint codeok (v : value) : bool :=
   | Vint _ => true
   | Vblock _ vs => forallb codeok vs
   | Vaccu a vs => atom_codeok a && forallb codeok vs
+  | Vfix ρ defs _ args => forallb codeok ρ && closed_defs #|ρ| defs && forallb codeok args
   end
 with atom_codeok (a : atom) : bool :=
   match a with
   | Aswitch acc _ ρ pt brs =>
     codeok acc && forallb codeok ρ && closedL #|ρ| pt && closed_brs #|ρ| brs
+  | Afix acc ρ defs _ args =>
+    codeok acc && forallb codeok ρ && closed_defs #|ρ| defs && forallb codeok args
   | Arel _ | Asort _ | Aind _ => true
   end.
 
@@ -458,7 +599,9 @@ apply: value_atom_ind => //=.
 - by move=> ρ n b H; rw forallb_map_eq // length_map.
 - by move=> tag vs H; rw forallb_map_eq.
 - by move=> a vs -> H; rw forallb_map_eq.
+- by move=> ρ defs i args H1 H2; rw !forallb_map_eq // length_map.
 - by move=> acc ci ρ pt brs -> H; rw forallb_map_eq // length_map.
+- by move=> acc ρ defs i args -> H1 H2; rw !forallb_map_eq // length_map.
 Qed.
 
 Lemma codeok_ren f v : codeok (ren_val f v) = codeok v.
@@ -473,7 +616,8 @@ Proof. exact: (codeok_ren_all f).1. Qed.
     happens on well-typed terms (the block of a constructor has as many
     fields as its branch binds). [eval_ar] is [eval] where the match on a
     block also checks that the numbers agree ([#|vs| = #|ids|]); it is a
-    sub-relation of [eval] ([eval_ar_eval]) and preserves [codeok]. *)
+    sub-relation of [eval] ([eval_ar_eval]) and preserves [codeok]. Its
+    rules for fixpoints are those of [eval]. *)
 Inductive eval_ar : env -> lambda -> value -> Prop :=
 | ear_rel ρ n v :
     nth_error ρ n = Some v ->
@@ -516,6 +660,8 @@ Inductive eval_ar : env -> lambda -> value -> Prop :=
     eval_ar ρ (Llet na d b) v
 | ear_val ρ c :
     eval_ar ρ (Lval c) (value_of_sconst c)
+| ear_fix ρ init defs :
+    eval_ar ρ (Lfix init defs) (Vfix ρ defs init [])
 with eval_args_ar : env -> list lambda -> list value -> Prop :=
 | ear_args_nil ρ : eval_args_ar ρ [] []
 | ear_args_cons ρ l ls v vs :
@@ -535,7 +681,36 @@ with apply_ar : value -> list value -> value -> Prop :=
     apply_ar (Vclos ρ n b) (vs1 ++ vs2) v
 | aar_accu a args vs :
     vs <> [] ->
-    apply_ar (Vaccu a args) vs (Vaccu a (args ++ vs)).
+    apply_ar (Vaccu a args) vs (Vaccu a (args ++ vs))
+| aar_fix_partial ρ defs i args vs d :
+    vs <> [] -> nth_error defs i = Some d ->
+    #|args ++ vs| <= lf_rarg d ->
+    apply_ar (Vfix ρ defs i args) vs (Vfix ρ defs i (args ++ vs))
+| aar_fix_accu ρ defs i args vs d a aargs :
+    vs <> [] -> nth_error defs i = Some d ->
+    nth_error (args ++ vs) (lf_rarg d) = Some (Vaccu a aargs) ->
+    apply_ar (Vfix ρ defs i args) vs
+      (Vaccu (Afix (Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
+             (skipn (S (lf_rarg d)) (args ++ vs)))
+| aar_fix_exact ρ defs i args vs d ids b vr v :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
+    #|args ++ vs| = #|ids| ->
+    eval_ar (List.rev (args ++ vs) ++ fix_env ρ defs) b v ->
+    apply_ar (Vfix ρ defs i args) vs v
+| aar_fix_grab ρ defs i args vs d ids b vr :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
+    #|args ++ vs| < #|ids| ->
+    apply_ar (Vfix ρ defs i args) vs
+      (Vclos (List.rev (args ++ vs) ++ fix_env ρ defs) (#|ids| - #|args ++ vs|) b)
+| aar_fix_over ρ defs i args vs vs1 vs2 d ids b vr v1 v :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
+    args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
+    eval_ar (List.rev vs1 ++ fix_env ρ defs) b v1 ->
+    apply_ar v1 vs2 v ->
+    apply_ar (Vfix ρ defs i args) vs v.
 
 Scheme eval_ar_mut := Induction for eval_ar Sort Prop
   with eval_args_ar_mut := Induction for eval_args_ar Sort Prop
@@ -549,7 +724,9 @@ Lemma eval_ar_eval_all :
 Proof.
 apply: eval_ar_apply_mut; intros;
   solve [econstructor; eauto | eapply eval_case_int; eauto | eapply eval_case_block; eauto
-        | eapply eval_case_accu; eauto | eapply apply_partial; eauto | eapply apply_over; eauto].
+        | eapply eval_case_accu; eauto | eapply apply_partial; eauto | eapply apply_over; eauto
+        | eapply apply_fix_partial; eauto | eapply apply_fix_accu; eauto
+        | eapply apply_fix_exact; eauto | eapply apply_fix_grab; eauto | eapply apply_fix_over; eauto].
 Qed.
 
 Lemma eval_ar_eval ρ l v : eval_ar ρ l v -> eval ρ l v.
@@ -567,6 +744,35 @@ Lemma codeok_sconst c : codeok (value_of_sconst c).
 Proof.
 elim/sconst_ind_all: c => //= tag args IH.
 by rw forallb_map; apply: (forallb_Forall2 _ _ _ _ IH IH) => x H _.
+Qed.
+
+Lemma forallb_firstn {A} (p : A -> bool) n l : forallb p l -> forallb p (firstn n l).
+Proof. by elim: l n => [|x l IH] [|n] //= /andP [-> H]; apply: IH. Qed.
+
+Lemma forallb_skipn {A} (p : A -> bool) n l : forallb p l -> forallb p (skipn n l).
+Proof. by elim: l n => [|x l IH] [|n] //= /andP [_ H]; apply: IH. Qed.
+
+Lemma length_fix_vals ρ defs n : #|fix_vals ρ defs n| = n.
+Proof. by elim: n => //= n ->. Qed.
+
+Lemma length_fix_env ρ defs : #|fix_env ρ defs| = #|defs| + #|ρ|.
+Proof. by rw /fix_env length_app length_fix_vals. Qed.
+
+Lemma forallb_fix_vals (p : value -> bool) ρ defs n :
+  (forall j, p (Vfix ρ defs j [])) -> forallb p (fix_vals ρ defs n).
+Proof. by move=> H; elim: n => //= n ->; rw H. Qed.
+
+(** The code of a function of a block of fixpoints, unfolded, is scoped by
+    the environment of the bodies. *)
+Lemma codeok_fix_clos ρ defs i args d ids b :
+  codeok (Vfix ρ defs i args) -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+  codeok (Vclos (fix_env ρ defs) #|ids| b).
+Proof.
+move=> /= /andP [/andP [Hρ Hd] _] Hnth Hb.
+have [_] := closed_defs_nth _ _ _ _ Hd Hnth; rw Hb /= => Hc.
+rw /fix_env forallb_app Hρ andbT length_app length_fix_vals; apply/andP; split.
+- by apply: forallb_fix_vals => j /=; rw Hρ Hd.
+- by move: Hc; rw (_ : #|ρ| + #|defs| + #|ids| = #|ids| + (#|defs| + #|ρ|)) //; lia.
 Qed.
 
 Lemma eval_codeok_all :
@@ -594,6 +800,7 @@ apply: eval_ar_apply_mut => //=.
 - move=> ρ na d b vd v _ IHd _ IHb H /andP [Hd Hb].
   by apply: IHb => //=; rw (IHd H Hd) H.
 - by move=> ρ c _ _; apply: codeok_sconst.
+- by move=> ρ init defs -> Hc; rw andbT.
 - by move=> ρ l ls v vs _ IHl _ IHls H /andP [Hl Hls]; rw (IHl H Hl) (IHls H Hls).
 - move=> ρ n b vs v _ Hlen _ IH /andP [H Hb] Hvs; apply: IH.
     by rw forallb_app forallb_rev Hvs H.
@@ -605,6 +812,29 @@ apply: eval_ar_apply_mut => //=.
   apply: IH2 => //; apply: IH1; first by rw forallb_app forallb_rev H1 H.
   by rw length_app List.length_rev Hlen.
 - by move=> a args vs _ /andP [-> H1] H2; rw forallb_app H1 H2.
+- by move=> ρ defs i args vs d _ _ _ /andP [-> H1] H2; rw forallb_app H1 H2.
+- move=> ρ defs i args vs d a aargs _ _ Hnth /andP [/andP [Hρ Hd] H1] H2.
+  have Hall : forallb codeok (args ++ vs) by rw forallb_app H1 H2.
+  have /= /andP [-> ->] := nth_error_forallb Hnth Hall.
+  by rw /= Hρ Hd forallb_firstn ?forallb_skipn.
+- move=> ρ defs i args vs d ids b vr v _ Hnth Hb _ _ Hlen _ IH Hf H2.
+  have /andP [Hfe _] := codeok_fix_clos _ _ _ _ _ _ _ Hf Hnth Hb.
+  have Hall : forallb codeok (args ++ vs) by move: Hf => /andP [_ H1]; rw forallb_app H1 H2.
+  have /andP [_ Hcb] := codeok_fix_clos _ _ _ _ _ _ _ Hf Hnth Hb.
+  apply: IH; first by rw forallb_app forallb_rev Hall Hfe.
+  by rw length_app List.length_rev Hlen.
+- move=> ρ defs i args vs d ids b vr _ Hnth Hb _ _ Hlt Hf H2.
+  have /andP [Hfe Hcb] := codeok_fix_clos _ _ _ _ _ _ _ Hf Hnth Hb.
+  have Hall : forallb codeok (args ++ vs) by move: Hf => /andP [_ H1]; rw forallb_app H1 H2.
+  rw /= forallb_app forallb_rev Hall Hfe /= (length_app (List.rev _)) List.length_rev.
+  by rw (_ : #|ids| - #|args ++ vs| + (#|args ++ vs| + #|fix_env ρ defs|) =
+             #|ids| + #|fix_env ρ defs|); first lia.
+- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v _ Hnth Hb _ _ E Hlen _ _ IH1 _ IH2 Hf H2.
+  have /andP [Hfe Hcb] := codeok_fix_clos _ _ _ _ _ _ _ Hf Hnth Hb.
+  have Hall : forallb codeok (args ++ vs) by move: Hf => /andP [_ H1]; rw forallb_app H1 H2.
+  move: Hall; rw E forallb_app => /andP [H1 H2'].
+  apply: IH2 => //; apply: IH1; first by rw forallb_app forallb_rev H1 Hfe.
+  by rw length_app List.length_rev Hlen.
 Qed.
 
 Lemma eval_codeok ρ l v :
@@ -642,6 +872,37 @@ inversion Hwt as [|? ? Hwt0 Hwts0]; subst.
 have [t' [Ht' Hd]] := eval_sound_wt Σ wfΣ Γ _ _ _ Hl _ _ Et0 Hρ Hwt0.
 have [ts' [Hts' Hds]] := IH _ _ Hts0 Hρ Hwts0.
 by exists (t' :: ts'); split; constructor.
+Qed.
+
+(** Unfolding a fixpoint applied to arguments on a constructor: the
+    closure of its body, in the environment of the bodies, denotes the
+    unfolded body (PCUIC's [red_fix]), applied to the arguments. *)
+Lemma fix_unfold_den ρ defs i args vs d ids b vr t ts :
+  nth_error defs i = Some d -> lf_body d = Llam ids b ->
+  nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
+  denote Σ (Vfix ρ defs i args) t -> Forall2 (denote Σ) vs ts -> wt (mkApps t ts) ->
+  exists T us, denote Σ (Vclos (fix_env ρ defs) #|ids| b) T /\
+    Forall2 (denote Σ) (args ++ vs) us /\ wt (mkApps T us).
+Proof.
+move=> Hd Hbody Hnth Hctor Hden Hvs Hwt.
+inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
+move: Hbd; rw Hbody => /otr_Llam_inv [Hn Hb].
+have Hall := Forall2_app Hargs Hvs.
+have [tr [Htr Hdr]] := Forall2_nth_error_Some _ _ Hall Hnth.
+have Hcons : is_constructor (rarg dd) (ts0 ++ ts).
+  by rw /is_constructor Hrarg Htr; apply: denote_isConstruct_app Hdr Hctor.
+set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix.
+have Hunf : unfold_fix mfix' i = Some (rarg dd, subst (fix_subst mfix' ++ σ0) 0 (dbody dd)).
+  rw /unfold_fix nth_error_map Hdd /= subst_app_simpl fix_subst_length length_map /=.
+  by rw Nat.add_0_r.
+have Hstep : Σ ;;; Γ |- mkApps (tFix mfix' i) (ts0 ++ ts) ⇝
+               mkApps (subst (fix_subst mfix' ++ σ0) 0 (dbody dd)) (ts0 ++ ts).
+  exact: red_fix Hunf Hcons.
+exists (subst (fix_subst mfix' ++ σ0) 0 (dbody dd)), (ts0 ++ ts); split.
+  exact: den_clos _ _ _ _ _ _ (fix_env_denote _ _ _ _ _ Hρ Hdefs) Hn Hb.
+split => //; move: Hwt; rw -mkApps_app => Hwt.
+exact: welltyped_red _ wfΣ _ _ _ Hwt (sq (red1_red _ _ _ _ Hstep)).
 Qed.
 
 Lemma eval_wt_ar_all :
@@ -692,7 +953,7 @@ apply: eval_apply_mut.
                 tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
     exact: red_case_c Hc.
   have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | |]; subst.
+  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | |]; subst.
   have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
   move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
@@ -717,7 +978,7 @@ apply: eval_apply_mut.
                 tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
     exact: red_case_c Hc.
   have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | |]; subst;
+  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
     last by lia.
   have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
@@ -777,6 +1038,8 @@ apply: eval_apply_mut.
   exact: ear_let (IHd _ _ Ea Hρ Hwa) (IHb _ _ Eb (Forall2_cons _ _ Hda Hρ) Hwb).
 - (* Lval *)
   move=> *; exact: ear_val.
+- (* Lfix *)
+  move=> *; exact: ear_fix.
 - (* no arguments *)
   move=> *; exact: ear_args_nil.
 - (* arguments *)
@@ -786,7 +1049,7 @@ apply: eval_apply_mut.
   exact: ear_args_cons (IHl _ _ Et0 Hρ Hwt0) (IHls _ _ Hts0 Hρ Hwts0).
 - (* exact application of a closure *)
   move=> ρ n b vs v Hne Hlen _ IHb t ts Hden Hvs Hwt.
-  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | |]; subst.
+  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
   have Hn' : #|ts| = #|vs| by rw (Forall2_length Hvs).
   have Hρ' : Forall2 (denote Σ) (List.rev vs ++ ρ) (List.rev ts ++ σ0).
     by apply: Forall2_app => //; apply: Forall2_rev.
@@ -798,7 +1061,7 @@ apply: eval_apply_mut.
 - (* over-application of a closure *)
   move=> ρ n b vs1 vs2 v1 v Hne1 Hlen Hne2 Hb1 IHb Happ IHapp t ts Hden Hvs.
   case/Forall2_app_inv_l: Hvs => ts1 [ts2 [Hvs1 [Hvs2 ->]]] Hwt.
-  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | |]; subst.
+  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
   have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
   have Hρ' : Forall2 (denote Σ) (List.rev vs1 ++ ρ) (List.rev ts1 ++ σ0).
     by apply: Forall2_app => //; apply: Forall2_rev.
@@ -812,6 +1075,40 @@ apply: eval_apply_mut.
   exact: (IHapp _ _ Hd1 Hvs2 (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred2))).
 - (* application of an accumulator *)
   move=> a args vs Hne *; exact: aar_accu.
+- (* partial application of a fixpoint *)
+  move=> ρ defs i args vs d Hne Hd Hle *; exact: aar_fix_partial Hne Hd Hle.
+- (* a fixpoint stuck on an accumulator *)
+  move=> ρ defs i args vs d a aargs Hne Hd Hnth *; exact: aar_fix_accu Hne Hd Hnth.
+- (* unfolding of a fixpoint, exact application *)
+  move=> ρ defs i args vs d ids b vr v Hne Hd Hbody Hnth Hctor Hlen _ IHb t ts Hden Hvs Hwt.
+  have [T [us [HdT [Hus HwT]]]] := fix_unfold_den _ _ _ _ _ _ _ _ _ _ _ Hd Hbody Hnth Hctor Hden Hvs Hwt.
+  inversion HdT as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
+  have Hn' : #|us| = #|ids| by rw -(Forall2_length Hus).
+  have Hρ' : Forall2 (denote Σ) (List.rev (args ++ vs) ++ fix_env ρ defs) (List.rev us ++ σ0).
+    by apply: Forall2_app => //; apply: Forall2_rev.
+  rw -subst_saturate_gen Hn' in HwT.
+  apply: aar_fix_exact Hne Hd Hbody Hnth Hctor Hlen _.
+  exact: IHb _ _ Hb Hρ' HwT.
+- (* unfolding of a fixpoint, partial application *)
+  move=> ρ defs i args vs d ids b vr Hne Hd Hbody Hnth Hctor Hlt *.
+  exact: aar_fix_grab Hne Hd Hbody Hnth Hctor Hlt.
+- (* unfolding of a fixpoint, over-application *)
+  move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v Hne Hd Hbody Hnth Hctor E Hlen Hne2 Hb1 IHb Happ IHapp
+    t ts Hden Hvs Hwt.
+  have [T [us [HdT [Hus HwT]]]] := fix_unfold_den _ _ _ _ _ _ _ _ _ _ _ Hd Hbody Hnth Hctor Hden Hvs Hwt.
+  move: Hus; rw E => /Forall2_app_inv_l [ts1 [ts2 [Hvs1 [Hvs2 Eus]]]]; subst us.
+  inversion HdT as [? σ0 t0 ? ? Hρ Hn Hb | | | | |]; subst.
+  have Hn' : #|ts1| = #|ids| by rw -(Forall2_length Hvs1).
+  have Hρ' : Forall2 (denote Σ) (List.rev vs1 ++ fix_env ρ defs) (List.rev ts1 ++ σ0).
+    by apply: Forall2_app => //; apply: Forall2_rev.
+  move: HwT; rw mkApps_app => HwT.
+  have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ _ _ HwT.
+  rw -subst_saturate_gen Hn' in Hwt1.
+  have [t1 [[Ht1] Hd1]] := eval_sound_wt Σ wfΣ Γ _ _ _ Hb1 _ _ Hb Hρ' Hwt1.
+  rw -Hn' subst_saturate_gen in Ht1.
+  have Hred2 := red_mkApps_f _ _ ts2 Ht1.
+  apply: aar_fix_over Hne Hd Hbody Hnth Hctor E Hlen Hne2 _ _; first exact: (IHb _ _ Hb Hρ' Hwt1).
+  exact: (IHapp _ _ Hd1 Hvs2 (welltyped_red _ wfΣ _ _ _ HwT (sq Hred2))).
 Qed.
 
 Lemma eval_wt_ar ρ l v t σ :
@@ -832,12 +1129,15 @@ Fixpoint levels_lt (k : nat) (v : value) : bool :=
   | Vint _ => true
   | Vblock _ vs => forallb (levels_lt k) vs
   | Vaccu a vs => atom_levels_lt k a && forallb (levels_lt k) vs
+  | Vfix ρ _ _ args => forallb (levels_lt k) ρ && forallb (levels_lt k) args
   end
 with atom_levels_lt (k : nat) (a : atom) : bool :=
   match a with
   | Arel l => l <? k
   | Aswitch acc _ ρ _ _ => levels_lt k acc && forallb (levels_lt k) ρ
   | Asort _ | Aind _ => true
+  | Afix acc ρ _ _ args =>
+    levels_lt k acc && forallb (levels_lt k) ρ && forallb (levels_lt k) args
   end.
 
 Lemma levels_lt_mono_all k k' : k <= k' ->
@@ -848,8 +1148,12 @@ move=> Hk; apply: value_atom_ind => //=.
 - by move=> ρ n b; apply: forallb_impl_Forall.
 - by move=> tag vs; apply: forallb_impl_Forall.
 - by move=> a vs Ha H /andP [/Ha -> /(forallb_impl_Forall _ _ _ H)].
+- move=> ρ defs i args H1 H2 /andP [/(forallb_impl_Forall _ _ _ H1) ->].
+  exact: forallb_impl_Forall.
 - move=> n /Nat.ltb_spec0 H; apply/Nat.ltb_spec0; lia.
 - by move=> acc ci ρ pt brs Hacc H /andP [/Hacc -> /(forallb_impl_Forall _ _ _ H)].
+- move=> acc ρ defs i args Hacc H1 H2 /andP [/andP [/Hacc -> /(forallb_impl_Forall _ _ _ H1) ->]].
+  exact: forallb_impl_Forall.
 Qed.
 
 Lemma levels_lt_mono k k' v : k <= k' -> levels_lt k v -> levels_lt k' v.
@@ -860,6 +1164,10 @@ Proof.
 elim/sconst_ind_all: c => //= tag args IH.
 by rw forallb_map; apply: (forallb_Forall2 _ _ _ _ IH IH) => x H _.
 Qed.
+
+Lemma levels_fix_env k ρ defs :
+  forallb (levels_lt k) ρ -> forallb (levels_lt k) (fix_env ρ defs).
+Proof. by move=> Hρ; rw /fix_env forallb_app Hρ andbT; apply: forallb_fix_vals => j /=; rw Hρ. Qed.
 
 Lemma eval_levels_all k :
   (forall ρ l v, eval ρ l v -> forallb (levels_lt k) ρ -> levels_lt k v) /\
@@ -875,12 +1183,26 @@ apply: eval_apply_mut => //=.
 - by move=> ρ dom codom vd vc _ IHd _ IHc H; rw (IHd H) (IHc H).
 - by move=> ρ na d b vd v _ IHd _ IHb H; apply: IHb; rw /= (IHd H) H.
 - by move=> ρ c _; apply: levels_sconst.
+- by move=> ρ init defs ->.
 - by move=> ρ l ls v vs _ IHl _ IHls H; rw (IHl H) (IHls H).
 - move=> ρ n b vs v _ _ _ IH H1 H2; apply: IH; by rw forallb_app forallb_rev H1 H2.
 - move=> ρ n b vs _ _ H1 H2; by rw forallb_app forallb_rev H1 H2.
 - move=> ρ n b vs1 vs2 v1 v _ _ _ _ IH1 _ IH2 H1; rw forallb_app => /andP [H2 H3].
   apply: IH2 => //; apply: IH1; by rw forallb_app forallb_rev H1 H2.
 - by move=> a args vs _ /andP [-> H1] H2; rw forallb_app H1 H2.
+- by move=> ρ defs i args vs d _ _ _ /andP [-> H1] H2; rw forallb_app H1 H2.
+- move=> ρ defs i args vs d a aargs _ _ Hnth /andP [Hρ H1] H2.
+  have Hall : forallb (levels_lt k) (args ++ vs) by rw forallb_app H1 H2.
+  have /= /andP [-> ->] := nth_error_forallb Hnth Hall.
+  by rw Hρ forallb_firstn ?forallb_skipn.
+- move=> ρ defs i args vs d ids b vr v _ _ _ _ _ _ _ IH /andP [Hρ H1] H2; apply: IH.
+  by rw forallb_app forallb_rev forallb_app H1 H2 levels_fix_env.
+- move=> ρ defs i args vs d ids b vr _ _ _ _ _ _ /andP [Hρ H1] H2.
+  by rw /= forallb_app forallb_rev forallb_app H1 H2 levels_fix_env.
+- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v _ _ _ _ _ E _ _ _ IH1 _ IH2 /andP [Hρ H1] H2.
+  have : forallb (levels_lt k) (args ++ vs) by rw forallb_app H1 H2.
+  rw E forallb_app => /andP [H3 H4].
+  by apply: IH2 => //; apply: IH1; rw forallb_app forallb_rev H3 levels_fix_env.
 Qed.
 
 Lemma eval_levels k ρ l v :
@@ -917,6 +1239,31 @@ inversion 1; subst; [left | right; left | right; right]; first by [].
 by exists vs1, vs2, v1.
 Qed.
 
+Lemma apply_fix_inv ρ defs i args vs v : apply (Vfix ρ defs i args) vs v ->
+  exists d, nth_error defs i = Some d /\
+  ((#|args ++ vs| <= lf_rarg d /\ v = Vfix ρ defs i (args ++ vs)) \/
+   (exists a aargs, nth_error (args ++ vs) (lf_rarg d) = Some (Vaccu a aargs) /\
+      v = Vaccu (Afix (Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
+                (skipn (S (lf_rarg d)) (args ++ vs))) \/
+   (exists ids b vr, lf_body d = Llam ids b /\ nth_error (args ++ vs) (lf_rarg d) = Some vr /\
+      is_ctor_value vr /\
+      ((#|args ++ vs| = #|ids| /\ eval (List.rev (args ++ vs) ++ fix_env ρ defs) b v) \/
+       (#|args ++ vs| < #|ids| /\
+          v = Vclos (List.rev (args ++ vs) ++ fix_env ρ defs) (#|ids| - #|args ++ vs|) b) \/
+       (exists vs1 vs2 v1, args ++ vs = vs1 ++ vs2 /\ #|vs1| = #|ids| /\ vs2 <> [] /\
+          eval (List.rev vs1 ++ fix_env ρ defs) b v1 /\ apply v1 vs2 v)))).
+Proof.
+inversion 1; subst; eexists; (split; first by eassumption).
+- by left; split.
+- by right; left; do 2 eexists; split; [eassumption | reflexivity].
+- right; right; do 3 eexists; do 3 (split; first by eassumption).
+  by left; split.
+- right; right; do 3 eexists; do 3 (split; first by eassumption).
+  by right; left; split.
+- right; right; do 3 eexists; do 3 (split; first by eassumption).
+  right; right; do 3 eexists; do 4 (split; first by eassumption); eassumption.
+Qed.
+
 Lemma eval_det_all :
   (forall ρ l v, eval ρ l v -> forall v', eval ρ l v' -> v = v') /\
   (forall ρ ls vs, eval_args ρ ls vs -> forall vs', eval_args ρ ls vs' -> vs = vs') /\
@@ -938,6 +1285,47 @@ all: try by intros; match goal with H : _ |- _ => inversion H; subst end;
   + move: H; rw length_app; lia.
   + have [E1 E2] := app_inj_length_l _ _ _ _ E ltac:(by rw H1).
     subst; have E3 := IH1 _ H3; subst; exact: IH2.
+- move=> ρ defs i args vs d _ Hd Hle v' /apply_fix_inv [d' [Hd' H]].
+  move: Hd'; rw Hd => -[?]; subst d'.
+  case: H => [[_ ->] //|[[a [aargs [Hn _]]]|[ids [b [vr [_ [Hn _]]]]]]].
+  all: by have := nth_error_Some_length Hn; lia.
+- move=> ρ defs i args vs d a aargs _ Hd Hnth v' /apply_fix_inv [d' [Hd' H]].
+  move: Hd'; rw Hd => -[?]; subst d'.
+  case: H => [[Hle _]|[[a' [aargs' [Hn ->]]]|[ids [b [vr [_ [Hn [Hc _]]]]]]]].
+  + by have := nth_error_Some_length Hnth; lia.
+  + by move: Hn; rw Hnth => -[-> ->].
+  + by move: Hn Hc; rw Hnth => -[<-].
+- move=> ρ defs i args vs d ids b vr v _ Hd Hb Hnth Hc Hlen _ IH v' /apply_fix_inv [d' [Hd' H]].
+  move: Hd'; rw Hd => -[?]; subst d'.
+  case: H => [[Hle _]|[[a' [aargs' [Hn _]]]|[ids' [b' [vr' [Hb' [_ [_ H]]]]]]]].
+  + by have := nth_error_Some_length Hnth; lia.
+  + by move: Hn Hc; rw Hnth => -[->].
+  + move: Hb'; rw Hb => -[? ?]; subst ids' b'.
+    case: H => [[_ H]|[[H _]|[vs1 [vs2 [v1 [E [H1 [H2 _]]]]]]]].
+    * exact: IH.
+    * lia.
+    * move: Hlen; rw E length_app H1; case: (vs2) H2 => //= *; lia.
+- move=> ρ defs i args vs d ids b vr _ Hd Hb Hnth Hc Hlt v' /apply_fix_inv [d' [Hd' H]].
+  move: Hd'; rw Hd => -[?]; subst d'.
+  case: H => [[Hle _]|[[a' [aargs' [Hn _]]]|[ids' [b' [vr' [Hb' [_ [_ H]]]]]]]].
+  + by have := nth_error_Some_length Hnth; lia.
+  + by move: Hn Hc; rw Hnth => -[->].
+  + move: Hb'; rw Hb => -[? ?]; subst ids' b'.
+    case: H => [[H _]|[[_ ->] //|[vs1 [vs2 [v1 [E [H1 _]]]]]]].
+    * lia.
+    * move: Hlt; rw E length_app H1; lia.
+- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v _ Hd Hb Hnth Hc E Hlen Hne2 _ IH1 _ IH2 v'
+    /apply_fix_inv [d' [Hd' H]].
+  move: Hd'; rw Hd => -[?]; subst d'.
+  case: H => [[Hle _]|[[a' [aargs' [Hn _]]]|[ids' [b' [vr' [Hb' [_ [_ H]]]]]]]].
+  + by have := nth_error_Some_length Hnth; lia.
+  + by move: Hn Hc; rw Hnth => -[->].
+  + move: Hb'; rw Hb => -[? ?]; subst ids' b'.
+    case: H => [[H _]|[[H _]|[vs1' [vs2' [v1' [E' [H1 [_ [H3 H4]]]]]]]]].
+    * move: H; rw E length_app Hlen; case: (vs2) Hne2 {IH2 E} => //= *; lia.
+    * move: H; rw E length_app; lia.
+    * rw E in E'; have [E1 E2] := app_inj_length_l _ _ _ _ E' ltac:(by rw Hlen H1).
+      subst; have E3 := IH1 _ H3; subst; exact: IH2.
 Qed.
 
 Lemma eval_det ρ l v v' : eval ρ l v -> eval ρ l v' -> v = v'.
@@ -1005,6 +1393,18 @@ Qed.
 Section OtrClosed.
 Context (Σ : global_env).
 
+Lemma otr_Lfix_inst_id σ t i defs :
+  otr Σ t (Lfix i defs) ->
+  Forall (fun d => (forall T, otr Σ T (lf_type d) -> otr Σ (inst σ T) (lf_type d)) /\
+                   (forall T, otr Σ T (lf_body d) -> otr Σ (inst (⇑^#|defs| σ) T) (lf_body d))) defs ->
+  otr Σ (inst σ t) (Lfix i defs).
+Proof.
+move=> H Hg; have := otr_Lfix_inst Σ σ t i defs id id H Hg.
+have E : map (fun '(mk_lfixdef r ty bd) => mk_lfixdef r (id ty) (id bd)) defs = defs.
+  by elim: (defs) => //= -[r ty bd] l ->.
+by rw E.
+Qed.
+
 (** Code scoped by [k] is code for the instance of its term by any
     substitution that is the identity below [k]. *)
 Lemma otr_inst_closed l : forall k σ t, idk k σ -> closedL k l -> otr Σ t l -> otr Σ (inst σ t) l.
@@ -1056,12 +1456,32 @@ elim/lambda_ind_otr: l.
   apply: (Hlet []); first exact: IHd k σ a Hσ Hd Ha.
   by rw /= -inst_Upn1; apply: (IHb (1 + k) _ u (idk_up 1 _ _ Hσ)) Hu.
 - by move=> c k σ t _ _; apply: otr_Lval_inst.
+- move=> init defs IH k σ t Hσ /= Hc H.
+  apply: otr_Lfix_inst_id H _.
+  apply: (forallb_Forall_and _ _ _ _ IH Hc) => -[r ty bd] /= [Ht Hb] /andP [Hct Hcb].
+  split => T HT; first exact: Ht k σ T Hσ Hct HT.
+  apply: (Hb (#|defs| + k) _ T (idk_up _ _ _ Hσ)) HT.
+  by rw Nat.add_comm.
 Qed.
 
 Lemma otr_lift j k t l : closedL k l -> otr Σ t l -> otr Σ (lift j k t) l.
 Proof.
 move=> Hc H; rw lift_rename rename_inst.
 exact: otr_inst_closed (idk_lift j k) Hc H.
+Qed.
+
+(** The code of the functions of a block of fixpoints, scoped by [k] (and
+    [m] recursive variables for the bodies), is code for the lifted block. *)
+Lemma otr_defs_lift j k m mfix defs :
+  otr_defs Σ mfix defs ->
+  forallb (fun '(mk_lfixdef _ ty bd) => closedL k ty && closedL (k + m) bd) defs ->
+  otr_defs Σ (map (map_def (lift j k) (lift j (m + k))) mfix) defs.
+Proof.
+rw /otr_defs; elim=> {mfix defs} [|d [r ty bd] mfix defs /= [Er [Ht Hb]] _ IH] /=.
+  by constructor.
+move=> /andP [/andP [Hct Hcb] Hcs]; constructor; last exact: IH.
+split => //; split; first exact: otr_lift.
+by apply: otr_lift Hb; rw Nat.add_comm.
 Qed.
 
 End OtrClosed.
@@ -1140,7 +1560,7 @@ suff [H1 H2] : (forall v, lift_ok v /\ match v with Vclos ρ _ _ => Forall lift_
   by split => // v; case: (H1 v).
 apply: value_atom_ind.
 - move=> ρ m b /Forall_lift_ok HP; split => // t Hd.
-  inversion Hd as [? σ s ? ? Hρ Hm Hb| | | |]; subst.
+  inversion Hd as [? σ s ? ? Hρ Hm Hb| | | | |]; subst.
   move=> /= /andP [Hcρ Hcb].
   have Hlen := Forall2_length Hρ.
   rw distr_lift_subst Nat.add_0_r; apply: den_clos => //.
@@ -1153,7 +1573,7 @@ apply: value_atom_ind.
   rw lift_mkApps /=; apply: den_int; eauto; by rw length_map.
 - move=> tag vs HP; split => // t Hd.
   inversion Hd as [| |ind c u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
-                  |vd A ρ σ m b na B0 HdA Hρ Hm Hb|]; subst => /= Hc.
+                  |vd A ρ σ m b na B0 HdA Hρ Hm Hb| |]; subst => /= Hc.
   + rw lift_mkApps map_app /=; apply: den_block; eauto; rw ?length_map //.
     exact: Forall2_denote_lift (Forall_lift_ok _ HP) Hvs Hc.
   + inversion HP as [|? ? [HPd _] HP']; subst; inversion HP' as [|? ? [_ HPρ] _]; subst.
@@ -1168,12 +1588,24 @@ apply: value_atom_ind.
     rw (permute_lift B0 n (1 + #|σ|) (m - 1) 0 (Nat.le_0_l _)).
     by rw (_ : 1 + #|σ| + (m - 1) = m + #|σ|) //; lia.
 - move=> a vs Ha HP; split => // t Hd.
-  inversion Hd as [| | | |? ? h ts Hda Hvs]; subst => /= /andP [Hca Hcv].
+  inversion Hd as [| | | |? ? h ts Hda Hvs|]; subst => /= /andP [Hca Hcv].
   rw lift_mkApps; apply: den_accu; first exact: Ha.
   exact: Forall2_denote_lift (Forall_lift_ok _ HP) Hvs Hcv.
+- move=> ρ defs i args /Forall_lift_ok Hρ /Forall_lift_ok Hargs; split => // t Hd.
+  inversion Hd as [| | | | | ? σ mfix ? ? ? ts Hdρ Hdefs Hdargs]; subst.
+  move=> Hc; have /= /andP [/andP [Hcρ Hcd] Hca] := Hc.
+  have Hlen := Forall2_length Hdρ; have Hld := Forall2_length Hdefs.
+  have -> : tFix (map (map_def (subst0 σ) (subst σ (#|mfix| + 0))) mfix) i = subst σ 0 (tFix mfix i)
+    by [].
+  rw lift_mkApps distr_lift_subst Nat.add_0_r /=.
+  apply: den_fix.
+  + exact: Forall2_denote_lift Hρ Hdρ Hcρ.
+  + have : closed_defs #|σ| defs by rw -Hlen.
+    by rw /closed_defs -Hld; apply: otr_defs_lift.
+  + exact: Forall2_denote_lift Hargs Hdargs Hca.
 - move=> i h Hd; inversion Hd; subst => _ /=; exact: da_rel.
 - move=> acc ci ρ pt brs [Hacc _] /Forall_lift_ok HP h Hd.
-  inversion Hd as [|acc' t ? ? σ p tbrs mib oib lt ns lbs cs bs Hdacc Hρ Hi Hnp Hass Hlt Hns Hlbs Eb| |]; subst.
+  inversion Hd as [|acc' t ? ? σ p tbrs mib oib lt ns lbs cs bs Hdacc Hρ Hi Hnp Hass Hlt Hns Hlbs Eb| | |]; subst.
   rw /= /closed_brs /= => /andP [/andP [/andP [Hcacc Hcρ] Hpt] /andP [Hcs Hbs]].
   have Hlen := Forall2_length Hρ.
   rw lift_subst_pred lift_subst_brs.
@@ -1189,6 +1621,20 @@ apply: value_atom_ind.
   + by rw lob_map_ctx.
 - move=> s h Hd; inversion Hd; subst => _ /=; exact: da_sort.
 - move=> ind h Hd; inversion Hd; subst => _ /=; exact: da_ind.
+- move=> acc ρ defs i args [Hacc _] /Forall_lift_ok Hρ /Forall_lift_ok Hargs h Hd.
+  inversion Hd as [| | | |? tacc ? σ mfix ? ? ? ts d Hdacc Hdρ Hdefs Hdargs Hnth Hlen']; subst.
+  move=> Hc; have /= /andP [/andP [/andP [Hcacc Hcρ] Hcd] Hca] := Hc.
+  have Hlen := Forall2_length Hdρ; have Hld := Forall2_length Hdefs.
+  have -> : tFix (map (map_def (subst0 σ) (subst σ (#|mfix| + 0))) mfix) i = subst σ 0 (tFix mfix i)
+    by [].
+  rw lift_mkApps map_app distr_lift_subst Nat.add_0_r /=.
+  apply: da_fix Hnth _.
+  + exact: Hacc.
+  + exact: Forall2_denote_lift Hρ Hdρ Hcρ.
+  + have : closed_defs #|σ| defs by rw -Hlen.
+    by rw /closed_defs -Hld; apply: otr_defs_lift.
+  + exact: Forall2_denote_lift Hargs Hdargs Hca.
+  + by rw length_map.
 Qed.
 
 End DenoteLift.
@@ -1219,7 +1665,9 @@ apply: value_atom_ind => //=.
 - by move=> ρ m b /Hl ->.
 - by move=> tag vs /Hl ->.
 - by move=> a vs -> /Hl ->.
+- by move=> ρ defs i args /Hl -> /Hl ->.
 - by move=> acc ci ρ pt brs -> /Hl ->.
+- by move=> acc ρ defs i args -> /Hl -> /Hl ->.
 Qed.
 
 Lemma ren_ext_lt_all k f g : (forall l, l < k -> f l = g l) ->
@@ -1234,8 +1682,10 @@ apply: value_atom_ind => //=.
 - by move=> ρ m b /Hl H /H ->.
 - by move=> tag vs /Hl H /H ->.
 - by move=> a vs Ha /Hl H /andP [/Ha -> /H ->].
+- by move=> ρ defs i args /Hl H1 /Hl H2 /andP [/H1 -> /H2 ->].
 - by move=> l /Nat.ltb_spec0 /Hfg ->.
 - by move=> acc ci ρ pt brs Hacc /Hl H /andP [/Hacc -> /H ->].
+- by move=> acc ρ defs i args Hacc /Hl H1 /Hl H2 /andP [/andP [/Hacc -> /H1 ->] /H2 ->].
 Qed.
 
 Lemma reindex_add k n v :
@@ -1363,6 +1813,15 @@ elim/lambda_ind_otr: l.
     by rw forallb_map; apply: forallb_impl_Forall Hpost; apply/Forall_forall => x _; apply: Hl1.
   by rw (Hl1 _ Hh) Hpre' Hpost'.
 - by [].
+- move=> init defs IH k t /otr_Lfix_inv [mfix [Hr Hd]] Ht /=.
+  move: (sred_closedn _ _ _ Hr Ht) => /= Hc.
+  rw (Forall2_length Hd) in Hc; move: #|defs| Hc => m.
+  rw /otr_defs in Hd.
+  elim: Hd IH => //= d [r ty bd] mfix' defs' /= [_ [Hty Hbd]] _ IHd
+    /Forall_cons_iff [/= [IHt IHb] IHs] /andP [Htd Hcs].
+  move: Htd; rw /test_def => /andP [Hct Hcb].
+  have Hcb' : closedn (k + m) (dbody d) by rw Nat.add_comm.
+  by rw (IHt _ _ Hty Hct) (IHb _ _ Hbd Hcb') /=; apply: IHd.
 Qed.
 
 End OtrClosedn.

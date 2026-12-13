@@ -24,6 +24,10 @@
       [#|ids| - 1] fresh variables has code [b]), not only for an
       abstraction over [B]: the conversion test evaluates the codomain under
       a fresh variable, and needs that evaluation to be one of [B] (Conv.v);
+    - [Lfix i defs] is code for a block of fixpoints [tFix mfix i] whose
+      functions have the recursive arguments of [defs] and whose types and
+      bodies have the code of [defs] ([o_fix]); a body is code under the
+      recursive variables of the block;
     - binder names and binder types are irrelevant. *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -152,7 +156,16 @@ Inductive otr : term -> lambda -> Prop :=
 | o_let h pre a post na d b :
     otr a d ->
     otr (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) b ->
-    otr (mkApps h (pre ++ a :: post)) (Llet na d b).
+    otr (mkApps h (pre ++ a :: post)) (Llet na d b)
+| o_fix mfix i defs :
+    Forall2 (fun d ld => rarg d = lf_rarg ld /\ otr (dtype d) (lf_type ld) /\
+                         otr (dbody d) (lf_body ld)) mfix defs ->
+    otr (tFix mfix i) (Lfix i defs).
+
+(** The functions of a block of fixpoints have the code [defs]. *)
+Definition otr_defs (mfix : mfixpoint term) (defs : list lfixdef) : Prop :=
+  Forall2 (fun d ld => rarg d = lf_rarg ld /\ otr (dtype d) (lf_type ld) /\
+                       otr (dbody d) (lf_body ld)) mfix defs.
 
 (** ** Inversion, by the shape of the code *)
 
@@ -261,6 +274,14 @@ move=> H; remember (Llet na d b) as l eqn:E; induction H; try discriminate.
 - case: E => _ <- <-; exists h, pre, a, post; split => //; exact: sred_refl.
 Qed.
 
+Lemma otr_Lfix_inv t i defs : otr t (Lfix i defs) ->
+  exists mfix, sred Σ t (tFix mfix i) /\ otr_defs mfix defs.
+Proof.
+move=> H; remember (Lfix i defs) as l eqn:E; induction H; try discriminate.
+- have [mfix [Hr Hd]] := IHotr E; exists mfix; split => //; exact: sred_trans H Hr.
+- by case: E => <- <-; exists mfix; split => //; exact: sred_refl.
+Qed.
+
 (** ** Abstractions *)
 
 Lemma mkApps_lift_rels t k n :
@@ -342,10 +363,11 @@ Lemma lambda_ind_all (P : lambda -> Prop) :
   (forall d c, P d -> P c -> P (Lprod d c)) ->
   (forall na d b, P d -> P b -> P (Llet na d b)) ->
   (forall c, P (Lval c)) ->
+  (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -368,6 +390,12 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c].
 - exact: Hprod (IH d) (IH c).
 - exact: Hlet (IH d) (IH b).
 - exact: Hval.
+- apply: Hfix.
+  exact: ((fix F (l : list lfixdef) : Forall (fun d => P (lf_type d) /\ P (lf_body d)) l :=
+             match l with
+             | [] => Forall_nil _
+             | a :: l => Forall_cons _ (conj (IH (lf_type a)) (IH (lf_body a))) (F l)
+             end) defs).
 Qed.
 
 (** ** Pre-built values *)

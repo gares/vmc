@@ -34,12 +34,20 @@
     and whose fields are [atom; arg1; ...; argn]
     (vmvalues.ml:229-237: [At_[accumulate | envofs=2 | accu | arg1 ... argn]]).
 
+    - a block of mutually recursive closures built by CLOSUREREC
+      (rocq_interp.c:846-875, vmbytegen.ml:46-57),
+      [[clos_t|C0|info0|infix_t|C1|info1| ... |infix_t|Cn-1|infon-1=2|fv0|...|fvm-1|type]],
+      pointed to at its function [i] (the field holding [Ci], after the
+      [Infix_tag] header for [i > 0]), is [Vinfix cps env i]: [cps] are the
+      code pointers [C0 .. Cn-1], [env] the fields after the last function
+      ([fv0 .. fvm-1] and the type vector). Field [k] of the pointer is the
+      field [3i + k] of the block ([field]); its tag is [Closure_tag] for
+      [i = 0], [Infix_tag] otherwise. [Vclos] is the case of a block with a
+      single code pointer, pointed to at its start;
+    - the type vector of CLOSUREREC, an [Abstract_tag] block whose fields
+      are raw code pointers, is [Vcodes cps].
+
     Room left for later milestones (not defined here):
-    - M2: mutually recursive closures ([CLOSUREREC], vmbytegen.ml:46-57) are
-      pointers into the middle of one closure block, after an [Infix_tag]
-      header. They will need a constructor carrying the whole block and the
-      offset of the function (e.g. [Vfix blk i]); [Vclos] covers only the
-      case of a pointer to the start of a block.
     - M2: the atoms with tags 3-7 ([ATOM_PROJ_TAG] .. [ATOM_COFIXEVALUATED_TAG],
       rocq_values.h:24-28) are [Vblock]s whose fields are VM values. The
       switch atom built by MAKESWITCHBLOCK is
@@ -78,12 +86,15 @@ Inductive value : Type :=
 | Vclos (cp : codeptr) (info : Z) (env : list value)
 | Vcode (cp : codeptr)
 | Vretaddr (cp : codeptr)
-| Vforeign (k : nat).
+| Vforeign (k : nat)
+| Vinfix (cps : list codeptr) (env : list value) (i : nat)
+| Vcodes (cps : list codeptr).
 
 (** ** Tags (rocq_values.h, OCaml's mlvalues.h) *)
 
 Definition default_tag : Z := 0.     (* rocq_values.h:19 *)
 Definition closure_tag : Z := 247.
+Definition infix_tag : Z := 249.
 Definition abstract_tag : Z := 251.  (* OCaml's mlvalues.h *)
 
 (** Largest tag of an OCaml non-constant constructor
@@ -112,6 +123,16 @@ Definition closure_info : Z := 2.
 
 (** ** Fields and tags *)
 
+(** The field [a] of a block of mutually recursive closures with [n]
+    functions (see [Vinfix]): code pointers and [Infix_tag] headers are not
+    values; the info word of the function [j] is
+    [Val_int((n - j) * 3 - 1)] (the offset from its code pointer to the
+    environment, rocq_interp.c:861-866). *)
+Definition rec_field (n : nat) (env : list value) (a : nat) : option value :=
+  if (a <? 3 * n - 1)%nat then
+    if (a mod 3 =? 1)%nat then Some (Vint (Z.of_nat ((n - a / 3) * 3 - 1)%nat)) else None
+  else nth_error env (a - (3 * n - 1))%nat.
+
 (** [Field(v, i)]. Field 0 of a closure is its raw code pointer, which is
     not a value; field 0 of a [Vcode] is a raw code pointer too. *)
 Definition field (v : value) (i : nat) : option value :=
@@ -123,6 +144,7 @@ Definition field (v : value) (i : nat) : option value :=
       | S O => Some (Vint info)
       | S (S i) => nth_error fs i
       end
+  | Vinfix cps env j => rec_field (length cps) env (3 * j + i)%nat
   | _ => None
   end.
 
@@ -132,6 +154,8 @@ Definition tag_of (v : value) : option Z :=
   | Vblock t _ => Some t
   | Vclos _ _ _ => Some closure_tag
   | Vcode _ => Some abstract_tag
+  | Vinfix _ _ j => Some (if (j =? 0)%nat then closure_tag else infix_tag)
+  | Vcodes _ => Some abstract_tag
   | _ => None
   end.
 

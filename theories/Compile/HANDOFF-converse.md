@@ -51,3 +51,26 @@ from typing as in `SimTyped.eval_ok_of_wt`.
   `_halting` theorems: the same axioms as `slice_theorem_full` / `vm_conv_sound` (MetaRocq base).
 - Not done: `side_pre` (the loop's precondition) still needs `Hterm`: it is about calling the
   loop, before any run exists.
+
+## Fixpoints (branch `fix-cofix`)
+- `wrong`: a match on a `Vfix` has no branch (`no_branch`, as on a closure). New `wrong_apply`
+  rules following `ok_apply_fix_*`: `wap_fix_nodef` (`nth_error defs i = None`), `wap_fix_rarg`
+  (the recursive argument `nth_error (args ++ vs) (lf_rarg d)` exists and is `no_unfold`: neither
+  `is_ctor_value` nor an accumulator; the VM unfolds on it, L1 is stuck: the documented
+  deviation), `wap_fix_nolam` (constructor recursive argument, body not an `Llam`),
+  `wap_fix_exact`, `wap_fix_over_body`, `wap_fix_over` (the unfolded body, or the application of
+  its value to the remaining arguments, goes wrong; as `wap_exact`/`wap_over_body`/`wap_over`).
+  `wap_fix_nodef`/`wap_fix_nolam` never fire on `wf_lam` code; `back` uses `wf_lam` instead.
+- `eval_ok_det`, `eval_ok_not_wrong`: new cases for `ok_fix` and `ok_apply_fix_*`, closed by the
+  tactics `unify_eqs` (identify `d`, the body, the recursive argument), `split_same` (two splits
+  of `args ++ vs` at `#|ids|`) and `fix_contra`.
+- `back`: `Lfix` evaluates at once (`ok_fix`); `back_apply_fix` replays `sim_apply_fix_*`:
+  `vrel_fix_inv` gives `wf_lam` and `#|args| <= lf_rarg d`; partial / accumulator / unfold, then
+  `fix_unfold_entry` and, by the number of arguments against `#|ids|`: grab, exact (body at the
+  same `n` via `body_pre`), over (body, then `call_body` and the induction on the number of
+  arguments: the rest is shorter than `vs` since `#|args| <= lf_rarg d < #|ids|`).
+- `body_pre` is generalised like `call_body` (`body_at`/`env_at`, `fenv N pr`), so it serves
+  closures (`clos_entry`) and unfolded fixpoints alike.
+- Statements of `back`, `eval_ok_det`, `eval_ok_not_wrong`, `compile_program_terminates` and of
+  Halting.v's theorems are unchanged (their meaning follows the extended `wrong`); Halting.v
+  needed no change.

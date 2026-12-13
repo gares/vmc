@@ -37,6 +37,17 @@
       the closure in [accu] without a check, so RETURN n needs
       [entry_max - n] words (it pops [n]) when [rocq_extra_args] is not
       zero; when it is zero, RETURN pops a frame.
+    - Fixpoints (none of their handlers checks the stack,
+      rocq_interp.c:766-952): CLOSUREREC pops its free variables like
+      CLOSURE (its transient words, [accu] and the type vector, are within
+      [margin]) and the labels of its bodies are entries; OFFSETCLOSURE is
+      straight-line, PUSHOFFSETCLOSURE pushes one word. GRABREC [n]
+      continues at [p' + 1] (skipping the RESTART at [p']) with the same
+      stack and [rocq_extra_args]; with too few arguments it returns like
+      GRAB, with a closure of the RESTART at [p' - 3] (an entry; not
+      checked for [n = 0], when this case cannot happen); with an
+      accumulator as recursive argument it returns like ACCUMULATE, with a
+      closure of the RESTART at [p'] (an entry).
 
     [need_table] computes a table by backward sweeps over the code (a
     position's needs from those of its successors, mostly after it in the
@@ -47,9 +58,13 @@
 
     Closures applied by APPLY(n), APPTERM(n) and RETURN are entries: every
     closure value in the state (registers, stack, global data, fields,
-    recursively) has an entry or [accumulate] as code ([v_ok]). The
-    closures the machine builds are CLOSURE's (label checked), GRAB's
-    (the RESTART before it, checked) and accumulators.
+    recursively) has an entry or [accumulate] as code ([v_ok]); every code
+    pointer of a block of mutually recursive closures ([Vinfix]) is an
+    entry, since OFFSETCLOSURE and GRABREC move the pointer to any of them.
+    The closures the machine builds are CLOSURE's and CLOSUREREC's (labels
+    checked), GRAB's and GRABREC's (the RESTART before or after it,
+    checked) and accumulators. The type vector of CLOSUREREC ([Vcodes]) is
+    never applied: its code pointers need not be entries.
 
     ** A dynamic condition
 
@@ -131,6 +146,13 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
       | Iswitch nc nb => switch_ok c T p' nc nb r
       | Iensurestackcapacity n => (0 <=? n) && need_le T p' (n + Z.of_nat entry_max)
       | Ibranch lbl => succ_le T lbl 0 r
+      | Iclosurerec nvars _ _ lbls => succ_le T p' (- Z.of_nat (nvars - 1)) r && forallb (entry_ok T) lbls
+      | Igrabrec n =>
+          succ_le T (p' + 1) 0 r &&
+          (if n is O then true else entry_ok T (p' - 3)) &&
+          entry_ok T p'
+      | Ioffsetclosure _ => succ_le T p' 0 r
+      | Ipushoffsetclosure _ => succ_le T p' 1 r
       end
     end
   end.
@@ -191,6 +213,21 @@ Section sweep.
       | Iensurestackcapacity n =>
           if (0 <=? n) && le_m p' (n + Z.of_nat entry_max) then Some (0, 0)%nat else None
       | Ibranch lbl => sl lbl 0
+      | Iclosurerec nvars _ _ lbls =>
+          if forallb (fun l => le_m l (Z.of_nat entry_max)) lbls then sl p' (- Z.of_nat (nvars - 1)) else None
+      | Igrabrec n =>
+          (* the closure built when arguments are missing points to the
+             RESTART before the GRABREC, an entry when the GRABREC is one,
+             i.e. when [p' + 1] is one; the closure built for an
+             accumulator points to the RESTART at [p'] *)
+          if (if n is O then true
+              else (if fetch c (p' - 3) is Some w then w =? Z.of_nat (opcode_number RESTART) else false)
+                   && le_m (p' + 1) (Z.of_nat entry_max))
+             && le_m p' (Z.of_nat entry_max)
+          then sl (p' + 1) 0
+          else None
+      | Ioffsetclosure _ => sl p' 0
+      | Ipushoffsetclosure _ => sl p' 1
       end
     end.
 End sweep.
@@ -238,6 +275,7 @@ Section values.
     match v with
     | Vblock _ fs => forallb v_ok fs
     | Vclos cp _ fs => code_ok cp && forallb v_ok fs
+    | Vinfix cps fs _ => forallb code_ok cps && forallb v_ok fs
     | _ => true
     end.
 
@@ -394,10 +432,19 @@ Qed.
 
 Lemma field_ok v n w : v_ok T v -> field v n = Some w -> v_ok T w.
 Proof.
-case: v => //= [t fs|cp info fs] H.
+case: v => //= [t fs|cp info fs|cps fs j] H.
 - move=> E. exact: (proj1 (forallb_forall _ _) H _ (nth_error_In _ _ E)).
 - case: n => [|[|n]] //= => [[<-]//|E]. move: H => /andP [_ /forallb_forall H].
   exact: (H _ (nth_error_In _ _ E)).
+- rw /rec_field. case: ifP => _; first by case: ifP => // _ [<-].
+  move: H => /andP [_ /forallb_forall H] E. exact: (H _ (nth_error_In _ _ E)).
+Qed.
+
+(** OFFSETCLOSURE and GRABREC move a pointer inside its block. *)
+Lemma offset_closure_ok v ofs w : v_ok T v -> offset_closure v ofs = Some w -> v_ok T w.
+Proof.
+rw /offset_closure. case: ifP => _; first by case: v => //= > H [<-].
+case: v => //= cps fs i H. case: ifP => // _ [<-]. done.
 Qed.
 
 Lemma fields_from_ok v k n vs : v_ok T v -> fields_from v k n = Some vs -> forallb (v_ok T) vs.
@@ -426,7 +473,7 @@ Lemma pop_frame_inv sp ra e x sp' :
   pop_frame sp = Some (ra, e, x, sp') ->
   sp = SRetAddr ra :: SVal e :: SVal (Vint (Z.of_nat x)) :: sp'.
 Proof.
-case: sp => [|[v|ra'] [|[e'|?] [|[[x'| | | | |]|?] sp]]] //=.
+case: sp => [|[v|ra'] [|[e'|?] [|[[x'| | | | | | |]|?] sp]]] //=.
 case: Z.ltb_spec => // Hx [<- <- <- <-]. by rw Z2Nat.id.
 Qed.
 
@@ -434,7 +481,10 @@ Lemma ret_ok_cap ra h x c : ret_ok T ra h x c -> (h + margin <= c)%nat.
 Proof. rw /ret_ok. case: ra => [q [r [_ Hc]]|]; lia. Qed.
 
 Lemma code_val_ok v cp : v_ok T v -> code_val v = Some cp -> code_ok T cp.
-Proof. case: v => //= cp' info fs /andP [H _] [<-]. done. Qed.
+Proof.
+case: v => //= [cp' info fs /andP [H _] [<-] //|cps fs i /andP [/forallb_forall H _] E].
+exact: (H _ (nth_error_In _ _ E)).
+Qed.
 
 Lemma fields_from_length v k n vs : fields_from v k n = Some vs -> length vs = n.
 Proof.
@@ -528,7 +578,7 @@ have Hfin : forall idx, 0 <= idx < nc + nb ->
     exists idx ofs, 0 <= idx < nc + nb /\ fetch c (p + idx) = Some ofs /\
       s' = mkState (Cpos (p + ofs)) sp accu env extra.
 { move=> idx Hi. case Eo: fetch => [ofs|] // [<-]. by exists idx, ofs. }
-case: accu Hfin => [n|t fs|cp i fs|cp|cp|k] Hfin //=.
+case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps] Hfin //=.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /Z.ltb_lt H. apply: Hfin. lia.
@@ -734,6 +784,46 @@ case: i Hd Hex Hok Hplain => /=.
   by rw Ha Ha' He (saved_stack_ok _ _ _ _ _ Hs E4).
 (* Ibranch *)
 - move=> lbl Hd [<-] Hok Hp. apply: Hp => //. constructor=> //=. apply: succ_le_ret Hok _ Hc. lia.
+(* Iclosurerec *)
+- move=> nv start tl lbls Hd. case: ifP => // _.
+  case E: pop_vals => [[fvs sp2]|] // [<-] /andP [Hok Hlbl] Hp. apply: Hp => //.
+  have [Esp Hl] := pop_vals_inv _ _ _ _ E.
+  have Hs1 : forallb (item_ok T) (if nv is O then sp else SVal accu :: sp) by case: (nv) => //=; rw Ha Hs.
+  have Hfr1 : frames_ok T (if nv is O then sp else SVal accu :: sp) cap by case: (nv).
+  have Hl1 : length (if nv is O then sp else SVal accu :: sp) = (length sp + (if nv is O then 0 else 1))%nat
+    by case: (nv) => /=; lia.
+  move: Hs1 Hfr1 Hl1. rw Esp frames_ok_vals items_ok_vals => /andP [Hfvs Hs2] Hfr2 Hl1.
+  constructor=> //=.
+  + apply: succ_le_ret Hok _ Hc. move: Hl1. zify_len. case: (nv) Hl => [|k] Hl /=; lia.
+  + apply/andP; split; first by elim: (lbls) Hlbl => //= l ls IH /andP [-> /IH].
+    by rw forallb_app Hfvs.
+(* Igrabrec *)
+- move=> n Hd. clear Hsw. case: (Nat.leb_spec n extra) => Hn.
+  + case E1: nth_val => [v|] //. have Hv : v_ok T v := nth_val_ok _ _ _ _ Hs E1. case: is_accu.
+    * case E2: pop_vals => [[args sp1]|] //. case E3: pop_vals => [[w sp2]|] //.
+      case E4: pop_vals => [[rest sp3]|] //. case E5: pop_frame => [[[[ra e] x] sp4]|] // [<-].
+      move=> /andP [_ Hok3] Hp. apply: Hp => //.
+      case: (pop_vals_inv _ _ _ _ E2) => Esp _. case: (pop_vals_inv _ _ _ _ E3) => Esp1 _.
+      case: (pop_vals_inv _ _ _ _ E4) => Esp2 _. subst sp sp1 sp2.
+      move: Hfr Hs. rw !frames_ok_vals !items_ok_vals => Hfr /andP [Hargs /andP [_ /andP [Hrest Hs]]].
+      case: (pop_frame_ok _ _ _ _ _ _ _ E5 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
+      constructor=> //=. by rw Hv Hok3 He Hargs Hrest.
+    * case E2: field => [info|] //. case: info E2 => // ofs E2. case E3: offset_closure => [env'|] // [<-].
+      move=> /andP [/andP [Hok _] _] Hp. apply: Hp => //.
+      constructor=> //=; [apply: succ_le_ret Hok _ Hc; lia | exact: offset_closure_ok He E3].
+  + case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
+    move=> /andP [/andP [_ Hok2] _] Hp. apply: Hp => //.
+    have {}Hok2 : entry_ok T (p - 3) by case: n Hd Hn Hok2 => [|n] _ Hn; [lia|].
+    case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+    move: Hfr Hs. rw frames_ok_vals items_ok_vals => Hfr /andP [Hargs Hs].
+    case: (pop_frame_ok _ _ _ _ _ _ _ E2 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
+    constructor=> //=. by rw Hok2 He Hargs.
+(* Ioffsetclosure *)
+- move=> n Hd. case E: offset_closure => [v|] // [<-] Hok Hp. apply: Hp => //.
+  constructor=> //=; [apply: succ_le_ret Hok _ Hc; lia | exact: offset_closure_ok He E].
+(* Ipushoffsetclosure *)
+- move=> n Hd. case E: offset_closure => [v|] // [<-] Hok Hp. apply: Hp => //.
+  constructor=> //=; [apply: succ_le_ret Hok _ Hc; lia | exact: offset_closure_ok He E | by rw Ha Hs].
 (* Istop *)
 - done.
 Qed.
@@ -818,6 +908,7 @@ move=> Hf. rw /decode Hf opcode_of_word_number'.
 destruct op; cbn iota beta zeta;
   repeat match goal with
          | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
+         | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          end;
   move=> H; try discriminate H; injection H as <- <-; split=> //.

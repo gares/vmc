@@ -513,7 +513,8 @@ Example makeswitchblock_no_annot :
   run 100 code_sw_nontail [] (init acc0 [Vint 100; Vint 101]) = None.
 Proof. by vm_compute. Qed.
 
-(** ** 11. Opcodes outside the slice are undefined *)
+(** ** 11. OFFSETCLOSURE needs [rocq_env] to point into a block of
+    closures (see section 13) *)
 
 Example offsetclosure_undefined :
   step [op OFFSETCLOSURE0; op STOP] [] (init (Vint 0) [Vint 1]) = None.
@@ -551,4 +552,156 @@ Proof. by split; vm_compute. Qed.
 (** A slot outside the global data is an out-of-bounds read. *)
 Example getglobal_out_of_bounds :
   step [op GETGLOBAL; 2; op STOP] [sort_v; ind_v] (init (Vint 0) []) = None.
+Proof. by vm_compute. Qed.
+
+(** ** 13. Fixpoints: CLOSUREREC (rocq_interp.c:846-875), GRABREC
+    (rocq_interp.c:766-826), OFFSETCLOSURE and PUSHOFFSETCLOSURE
+    (rocq_interp.c:930-952), laid out as [vmbytegen.ml] does ([add_grabrec]:
+    [GRABREC r; RESTART] at the label of a unary function, [RESTART; GRABREC
+    r; RESTART; GRAB (n-1)] otherwise). Natural numbers are [0] and blocks
+    [1_[n]]; a match is a SWITCH with block entry 0 for accumulators. *)
+
+Definition nO : value := Vint 0.
+Definition nS (v : value) : value := Vblock 1 [v].
+
+(** Mutual recursion: [even O = z], [even (S n) = odd n], [odd O = 0],
+    [odd (S n) = even n], with [z] (the initial [accu]) the free variable
+    of the block. GRABREC points [rocq_env] to the last function (odd),
+    from which OFFSETCLOSURE0 is odd and OFFSETCLOSURE1 is even; the free
+    variable is ENVACC0 there. *)
+Definition code_evenodd : code :=
+  [ op CLOSUREREC; 2; 1; 0  (* 0: 2 functions, 1 free variable, start 0 *)
+  ; 6; 6                    (* 4: types, from 4: 10, 10        *)
+  ; 5; 22                   (* 6: bodies, from 6: 11, 28       *)
+  ; op APPLY1               (* 8                               *)
+  ; op STOP                 (* 9                               *)
+  ; op STOP                 (* 10: code of the types           *)
+  ; op GRABREC; 0           (* 11: even                        *)
+  ; op RESTART              (* 13                              *)
+  ; op ACC0                 (* 14                              *)
+  ; op SWITCH; 2 + 256 * 1  (* 15                              *)
+  ; 3; 10; 6                (* 17: O -> 20, accu -> 27, S -> 23 *)
+  ; op ENVACC0              (* 20: z                           *)
+  ; op RETURN; 1            (* 21                              *)
+  ; op GETFIELD0            (* 23                              *)
+  ; op PUSHOFFSETCLOSURE0   (* 24: push n; accu = odd          *)
+  ; op APPTERM1; 2          (* 25                              *)
+  ; op STOP                 (* 27                              *)
+  ; op GRABREC; 0           (* 28: odd                         *)
+  ; op RESTART              (* 30                              *)
+  ; op ACC0                 (* 31                              *)
+  ; op SWITCH; 2 + 256 * 1  (* 32                              *)
+  ; 3; 11; 6                (* 34: O -> 37, accu -> 45, S -> 40 *)
+  ; op CONST0               (* 37                              *)
+  ; op RETURN; 1            (* 38                              *)
+  ; op GETFIELD0            (* 40                              *)
+  ; op PUSH                 (* 41                              *)
+  ; op OFFSETCLOSURE1       (* 42: even                        *)
+  ; op APPTERM1; 2          (* 43                              *)
+  ; op STOP ].              (* 45                              *)
+
+Definition evenodd (env : list value) (i : nat) : value :=
+  Vinfix [Cpos 11; Cpos 28] (env ++ [Vcodes [Cpos 10; Cpos 10]]) i.
+
+(** CLOSUREREC: [accu] points to function [start] of the block. *)
+Example closurerec :
+  run 1 code_evenodd [] (init (Vint 42) [nS (nS nO)])
+  = Some (Continue (mkState (Cpos 8) [SVal (nS (nS nO))] (evenodd [Vint 42] 0) (Vint 0) 0)).
+Proof. by vm_compute. Qed.
+
+(** GRABREC on a constructor: [rocq_env] moves to the last function and
+    the next RESTART is skipped. *)
+Example grabrec_env :
+  run 3 code_evenodd [] (init (Vint 42) [nS (nS nO)])
+  = Some (Continue (mkState (Cpos 14)
+                      (SVal (nS (nS nO)) :: frame (Cpos 9) (Vint 0) 0)
+                      (evenodd [Vint 42] 0) (evenodd [Vint 42] 1) 0)).
+Proof. by vm_compute. Qed.
+
+Example even_2 :
+  run 100 code_evenodd [] (init (Vint 42) [nS (nS nO)]) = halted 9 [] (Vint 42).
+Proof. by vm_compute. Qed.
+
+Example even_3 :
+  run 100 code_evenodd [] (init (Vint 42) [nS (nS (nS nO))]) = halted 9 [] (Vint 0).
+Proof. by vm_compute. Qed.
+
+(** A binary function, recursive on its second argument:
+    [f x O = x], [f x (S n) = f x n], applied to [x] then to [n]. *)
+Definition code_rec2 : code :=
+  [ op CLOSUREREC; 1; 0; 0  (* 0                               *)
+  ; 5                       (* 4: type, 4+5 = 9                *)
+  ; 6                       (* 5: body, 5+6 = 11               *)
+  ; op APPLY1               (* 6: f x                          *)
+  ; op APPLY1               (* 7: (f x) n                      *)
+  ; op STOP                 (* 8                               *)
+  ; op STOP                 (* 9: code of the type             *)
+  ; op RESTART              (* 10                              *)
+  ; op GRABREC; 1           (* 11: f                           *)
+  ; op RESTART              (* 13                              *)
+  ; op GRAB; 1              (* 14                              *)
+  ; op ACC1                 (* 16: n                           *)
+  ; op SWITCH; 2 + 256 * 1  (* 17                              *)
+  ; 3; 13; 6                (* 19: O -> 22, accu -> 32, S -> 25 *)
+  ; op ACC0                 (* 22: x                           *)
+  ; op RETURN; 2            (* 23                              *)
+  ; op GETFIELD0            (* 25                              *)
+  ; op PUSH                 (* 26                              *)
+  ; op ACC1                 (* 27: x                           *)
+  ; op PUSH                 (* 28                              *)
+  ; op OFFSETCLOSURE0       (* 29: f                           *)
+  ; op APPTERM2; 4          (* 30                              *)
+  ; op STOP ].              (* 32                              *)
+
+Definition fix_f : value := Vinfix [Cpos 11] [Vcodes [Cpos 9]] 0.
+
+(** GRABREC with fewer arguments than the recursive one: the closure of
+    the partial application, whose code is the RESTART before GRABREC. *)
+Example grabrec_partial :
+  run 3 code_rec2 [] (init (Vint 0) [Vint 5; nS (nS nO)])
+  = Some (Continue (mkState (Cpos 7) [SVal (nS (nS nO))]
+                      (Vclos (Cpos 10) closure_info [fix_f; Vint 5]) (Vint 0) 0)).
+Proof. by vm_compute. Qed.
+
+(** ... completed by the second application (RESTART, then GRABREC on
+    a constructor, then GRAB). *)
+Example grabrec_complete :
+  run 100 code_rec2 [] (init (Vint 0) [Vint 5; nS (nS nO)]) = halted 8 [] (Vint 5).
+Proof. by vm_compute. Qed.
+
+(** GRABREC on an accumulator: the accumulator of the fixpoint atom
+    [4_[arg | closure of f applied to the arguments before it]], whose
+    code is the RESTART after GRABREC; also after one recursive call. *)
+Example grabrec_accu :
+  run 100 code_rec2 [] (init (Vint 0) [Vint 5; acc0])
+  = halted 8 [] (accu_of (Vblock atom_fix_tag
+                            [acc0; Vclos (Cpos 13) closure_info [fix_f; Vint 5]]) []).
+Proof. by vm_compute. Qed.
+
+Example grabrec_accu_rec :
+  run 100 code_rec2 [] (init (Vint 0) [Vint 5; nS acc0])
+  = halted 8 [] (accu_of (Vblock atom_fix_tag
+                            [acc0; Vclos (Cpos 13) closure_info [fix_f; Vint 5]]) []).
+Proof. by vm_compute. Qed.
+
+(** OFFSETCLOSURE n and PUSHOFFSETCLOSURE n from the function [i] of a
+    block of three: function [i - n], if in the block. *)
+Definition fix3 (i : nat) : value :=
+  Vinfix [Cpos 7; Cpos 8; Cpos 9] [Vint 1; Vcodes [Cpos 6; Cpos 6; Cpos 6]] i.
+
+Definition at_fix3 (i : nat) : state := mkState (Cpos 0) [] (Vint 0) (fix3 i) 0.
+
+Example offsetclosure :
+  step [op OFFSETCLOSURE; 2; op STOP] [] (at_fix3 2)
+  = Some (Continue (mkState (Cpos 2) [] (fix3 0) (fix3 2) 0))
+  /\ step [op OFFSETCLOSURE0; op STOP] [] (at_fix3 1)
+  = Some (Continue (mkState (Cpos 1) [] (fix3 1) (fix3 1) 0))
+  /\ step [op PUSHOFFSETCLOSURE; 2; op STOP] [] (at_fix3 2)
+  = Some (Continue (mkState (Cpos 2) [SVal (Vint 0)] (fix3 0) (fix3 2) 0))
+  /\ step [op PUSHOFFSETCLOSURE1; op STOP] [] (at_fix3 2)
+  = Some (Continue (mkState (Cpos 1) [SVal (Vint 0)] (fix3 1) (fix3 2) 0)).
+Proof. by vm_compute. Qed.
+
+Example offsetclosure_out_of_block :
+  step [op OFFSETCLOSURE; 3; op STOP] [] (at_fix3 2) = None.
 Proof. by vm_compute. Qed.

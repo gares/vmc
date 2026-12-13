@@ -60,6 +60,7 @@ Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak :
 #[local] Abbreviation vrel := (vrel ge c gd lpos ak).
 #[local] Abbreviation arel := (arel ge c gd lpos ak).
 #[local] Abbreviation env_rel := (env_rel ge c gd lpos ak).
+#[local] Abbreviation rec_rel := (rec_rel ge c gd lpos ak).
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation matchk := (matchk ge c gd lpos).
 #[local] Abbreviation star := (star c gd).
@@ -74,8 +75,9 @@ Lemma arel_switch acc ci ρ pt brs wacc z sw :
     (forall i, i < nb_stack r -> exists pos v w,
        nth_error (in_stack r) i = Some pos /\ nth_error ρ i = Some v /\
        nth_error (sw_stk sw) (sz - pos) = Some w /\ vrel v w) /\
+    rec_rel ρ r (sw_env sw) /\
     (forall q j, nth_error FV q = Some (FVrel j) -> exists v w,
-       nth_error ρ (nb_stack r + j - 1) = Some v /\ field (sw_env sw) (2 + q) = Some w /\
+       nth_error ρ (nb_stack r + #|pos_rec r| + j - 1) = Some v /\ field (sw_env sw) (2 + q) = Some w /\
        vrel v w) /\
     placed p (emit_code (Kswitch lc lb :: rest)) /\
     #|lc| = #|constant_branches brs| /\ #|lb| = S #|nonconstant_branches brs| /\
@@ -83,8 +85,8 @@ Lemma arel_switch acc ci ρ pt brs wacc z sw :
     switch_code ge c gd lpos #|ρ| ci pt brs typ (sw_annot sw) r sz FV lc lb rest.
 Proof.
 move=> H Hz.
-inversion H as [| | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hfv Hpl Hlc Hlb
-  Hsz Hsc]; subst.
+inversion H as [| | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+  Hlb Hsz Hsc|]; subst.
 by move: Hz => [<-]; exists typ, p, r, #|saved|, FV, lc, lb, rest; do 2 (split => //).
 Qed.
 
@@ -94,18 +96,20 @@ Lemma env_rel_saved ρ r sz FV saved envv rest accu x :
   (forall i, i < nb_stack r -> exists pos v w,
      nth_error (in_stack r) i = Some pos /\ nth_error ρ i = Some v /\
      nth_error saved (sz - pos) = Some w /\ vrel v w) ->
+  rec_rel ρ r envv ->
   (forall q j, nth_error FV q = Some (FVrel j) -> exists v w,
-     nth_error ρ (nb_stack r + j - 1) = Some v /\ field envv (2 + q) = Some w /\ vrel v w) ->
+     nth_error ρ (nb_stack r + #|pos_rec r| + j - 1) = Some v /\ field envv (2 + q) = Some w /\
+     vrel v w) ->
   env_rel ρ r sz FV (mkRegs (map SVal saved ++ rest) accu envv x).
 Proof.
-move=> [_ [_ Hc]] Hsz Hj Hst Hfv; split; first by rw /= length_app length_map; lia.
+move=> [_ [_ Hc]] Hsz Hj Hst Hrec Hfv; split; first by rw /= length_app length_map; lia.
 split.
 - move=> i Hi; have [pos [v [w [Hp [Hv [Hw Hvw]]]]]] := Hst i Hi.
   have [Hp1 Hp2] := Hc _ _ Hp.
   exists pos, v, w; do 2 (split => //); split => //.
   have Hlt : sz - pos < #|map SVal saved| by rw length_map; lia.
   by rw /nth_val /= (nth_error_app1 _ _ Hlt) nth_error_map Hw.
-- by move=> q j Hq; split; [exact: Hj Hq|exact: Hfv].
+- by split => // q j Hq; split; [exact: Hj Hq|exact: Hfv].
 Qed.
 
 Lemma tailrec_annot an : is_tailrec_switch (value_of_annot an) = Some (tailcall an).
@@ -125,14 +129,14 @@ Theorem type_reentry acc ci ρ pt brs wacc z sw v rest :
     vrel v (st_accu s').
 Proof.
 move=> Har Hz Hev.
-have [typ [p [r [sz [FV [lc [lb [rest' [Etc [_ [Hst [Hfv [_ [_ [_ [Hsz Hsc]]]]]]]]]]]]]]]] :=
+have [typ [p [r [sz [FV [lc [lb [rest' [Etc [_ [Hst [Hrec [Hfv [_ [_ [_ [Hsz Hsc]]]]]]]]]]]]]]]]] :=
   arel_switch _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [_ [_ [Htyp _]]]]]]]]]] := Hsc.
 have [st1 [tcode [st2 [mx [Ok1 [[Hpre Hfuns] [Ecomp Hpl]]]]]]] := Htyp.
 move: Hwf => /andP [_ Hwpt].
 set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0.
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
-have Henv : env_rel ρ r sz FV R := env_rel_saved _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hfv.
+have Henv : env_rel ρ r sz FV R := env_rel_saved _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
 have := (proj1 (sim ge c gd lpos ak)) _ _ _ Hev r sz [Kpop sz; Kstop] tcode st1 st2 FV 0 s1 R
   Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv ltac:(rw /=; lia) (tail_ret_none [Kpop sz; Kstop] sz erefl).
 rw /Post /= => -[sp [_ [w [s' [Hs' [Hvw Hm']]]]]].
@@ -196,7 +200,7 @@ Theorem branch_reentry acc ci ρ pt brs wacc z sw tc stop popstop a v warg rest 
     step_rel c gd s' (Halt s') /\ vrel v (st_accu s').
 Proof.
 move=> Har Hz Htc Hstop Hps Hrun Ha.
-have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]] :=
+have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hrec [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]]] :=
   arel_switch _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb Hbb]]]]]]]]]]] := Hsc.
 move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] Hwcb] Hwnb] _].
@@ -206,7 +210,7 @@ have [Hd [Htcs [Htbs _]]] := decode_switch ge c gd lpos lc lb _ _ ltac:(rw Hlb; 
   ltac:(rw Hlc; exact: Hnc) (switch_placed ge c gd lpos _ _ _ _ Hpl).
 (* the registers the branch starts with, and where it ends *)
 set saved := sw_stk sw.
-have Henv0 := env_rel_saved _ _ _ _ _ (sw_env sw) rest warg 0 Hcenv Hsz Hj Hst Hfv.
+have Henv0 := env_rel_saved _ _ _ _ _ (sw_env sw) rest warg 0 Hcenv Hsz Hj Hst Hrec Hfv.
 have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
     branch_state stop popstop sw tc warg rest = at_pc (sw_code sw) Rb /\
     r_accu Rb = warg /\ r_extra Rb = 0 /\ cenv_ok r szb 0 /\ env_rel ρ r szb FV Rb /\
@@ -217,7 +221,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
 { case: Hmode => [[Ht [-> ->]]|[Ht [-> ->]]]; rw Ht in Etc; subst tc.
   - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0).
     split => //; do 2 (split => //); split => //.
-    split; first exact: (env_rel_saved _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hfv).
+    split; first exact: (env_rel_saved _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
     split; first by left.
     move=> v0 s0 R L ct E1 E2; rw -Hsz; apply: branch_end_tail E2 Hstop.
     exact: E1.

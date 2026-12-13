@@ -2,8 +2,9 @@
 
     [lambda_of_term Σ t] follows [Genlambda.Make.lambda_of_constr]
     (rocq/kernel/genlambda.ml) on the fragment: [tRel], [tLambda], [tApp],
-    [tConstruct], [tCase] (with its return predicate), [tSort], [tInd]
-    and [tProd]. It returns [None] outside the fragment.
+    [tConstruct], [tCase] (with its return predicate), [tSort], [tInd],
+    [tProd] and [tFix]. It returns [None] outside the fragment (in
+    particular on [tCoFix]).
 
     Known gaps and deviations (M1):
     - The IR produced here is genlambda's before its pre-built values
@@ -33,7 +34,13 @@
     - An over-applied constructor (more arguments than parameters plus
       arity) is rejected; genlambda builds an over-full block. Such a term is
       ill-typed.
-    - Universe instances of constructors are ignored, as in genlambda. *)
+    - Universe instances of constructors are ignored, as in genlambda.
+    - [tFix]: the types and bodies are translated, as genlambda does in
+      Rocq 9.3.0 and 9.3.1. The conditional eta-expansion of the bodies of
+      rocq-prover/rocq PR #22661 (commit 2efdc9b62, Rocq 9.4) is not
+      mirrored: the target is Rocq 9.3.1. The inductive types of the
+      recursive arguments, which genlambda computes by weak-head
+      normalising the types ([get_fix_struct]), are dropped (Syntax.v). *)
 
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
@@ -201,6 +208,19 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
     | Some ld, Some lc => Some (Lprod ld (Llam [na] lc))
     | _, _ => None
     end
+  | tFix mfix i =>
+    match (fix go (ds : list (def term)) : option (list lfixdef) :=
+             match ds with
+             | [] => Some []
+             | d :: ds =>
+               match lambda_of_term (dtype d), lambda_of_term (dbody d), go ds with
+               | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt lb :: lds)
+               | _, _, _ => None
+               end
+             end) mfix with
+    | Some defs => Some (Lfix i defs)
+    | None => None
+    end
   | _ => None
   end.
 
@@ -227,6 +247,36 @@ Fixpoint lambda_of_spine (f : term) (largs : list (option lambda)) : option lamb
 Lemma lot_tApp f a : lot (tApp f a) = lambda_of_spine f [lot a].
 Proof.
   rw /=; move: [lot a]; elim: f => //= g IHg b _ l; exact: IHg.
+Qed.
+
+(** The translation of the functions of a block of fixpoints. *)
+Fixpoint lambda_of_fixdefs (ds : list (def term)) : option (list lfixdef) :=
+  match ds with
+  | [] => Some []
+  | d :: ds =>
+    match lot (dtype d), lot (dbody d), lambda_of_fixdefs ds with
+    | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt lb :: lds)
+    | _, _, _ => None
+    end
+  end.
+
+Lemma lot_tFix mfix i :
+  lot (tFix mfix i) =
+  match lambda_of_fixdefs mfix with
+  | Some defs => Some (Lfix i defs)
+  | None => None
+  end.
+Proof.
+  rw /=; suff -> : (fix go (ds : list (def term)) : option (list lfixdef) :=
+      match ds with
+      | [] => Some []
+      | d :: ds =>
+        match lot (dtype d), lot (dbody d), go ds with
+        | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt lb :: lds)
+        | _, _, _ => None
+        end
+      end) mfix = lambda_of_fixdefs mfix by [].
+  by elim: mfix => //= d ds ->.
 Qed.
 
 Lemma lot_tCase ci p c brs :
@@ -360,7 +410,10 @@ Inductive lot_spec : term -> lambda -> Prop :=
 | ls_ind ind : lot_spec (tInd ind []) (Lind ind)
 | ls_prod na A B ld lc :
     lot A = Some ld -> lot B = Some lc ->
-    lot_spec (tProd na A B) (Lprod ld (Llam [na] lc)).
+    lot_spec (tProd na A B) (Lprod ld (Llam [na] lc))
+| ls_fix mfix i defs :
+    lambda_of_fixdefs Σ mfix = Some defs ->
+    lot_spec (tFix mfix i) (Lfix i defs).
 
 Lemma lookup_constructor_inductive ind c mib oib cdecl :
   lookup_constructor Σ ind c = Some (mib, oib, cdecl) ->
@@ -431,6 +484,9 @@ Proof.
       case Ep: (lambda_of_pred _ _) => [pt|] //.
       case Eb: (lambda_of_branches _ _ _) => [[cs bs]|] // [<-].
       exact: (ls_case _ _ _ _ _ _ mib oib).
+    + move=> mfix i _; rw lot_tFix.
+      case E: (lambda_of_fixdefs _ _) => [defs|] // [<-].
+      exact: ls_fix.
   - case Hc: (isConstruct h).
     + case: h Hh Hc => // ind c u _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.

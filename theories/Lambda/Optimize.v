@@ -88,28 +88,14 @@ Fixpoint lval_pass (l : lambda) : lambda :=
         (mk_lam_branches (map lval_pass cs) (map (fun '(ids, b) => (ids, lval_pass b)) bs))
   | Lprod d c => Lprod (lval_pass d) (lval_pass c)
   | Llet na d b => Llet na (lval_pass d) (lval_pass b)
+  | Lfix init defs =>
+      Lfix init (map (fun '(mk_lfixdef r ty bd) => mk_lfixdef r (lval_pass ty) (lval_pass bd)) defs)
   | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end.
 
 (** ** Lifting and substitution *)
 
-(** [lam_exlift (el_liftn n (el_shft k el_id))]: adds [k] to the variables
-    [>= n]. Like every OCaml function built on [map_lam_with_binders], it
-    rebuilds abstractions and applications with [mkLlam] and [mkLapp]. *)
-Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
-  match l with
-  | Lrel i => if n <=? i then Lrel (k + i) else Lrel i
-  | Llam ids b => mkLlam ids (lift_lam k (#|ids| + n) b)
-  | Lapp f args => mkLapp (lift_lam k n f) (map (lift_lam k n) args)
-  | Lmakeblock tag args => Lmakeblock tag (map (lift_lam k n) args)
-  | Lcase ci pt sc (mk_lam_branches cs bs) =>
-      Lcase ci (lift_lam k n pt) (lift_lam k n sc)
-        (mk_lam_branches (map (lift_lam k n) cs)
-           (map (fun '(ids, b) => (ids, lift_lam k (#|ids| + n) b)) bs))
-  | Lprod d c => Lprod (lift_lam k n d) (lift_lam k n c)
-  | Llet na d b => Llet na (lift_lam k n d) (lift_lam k (S n) b)
-  | Lint _ | Lsort _ | Lind _ | Lval _ => l
-  end.
+(** [lift_lam] ([Genlambda.lam_lift]) is in Syntax.v. *)
 
 Definition sub := nat -> lambda.
 
@@ -139,6 +125,9 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
            (map (fun '(ids, b) => (ids, csubst (sliftn #|ids| s) b)) bs))
   | Lprod d c => Lprod (csubst s d) (csubst s c)
   | Llet na d b => Llet na (csubst s d) (csubst (slift s) b)
+  | Lfix init defs =>
+      Lfix init (map (fun '(mk_lfixdef r ty bd) =>
+                        mk_lfixdef r (csubst s ty) (csubst (sliftn #|defs| s) bd)) defs)
   | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end.
 
@@ -181,6 +170,9 @@ Fixpoint simplify (F : nat) (s : sub) (l : lambda) {struct F} : lambda :=
         (mk_lam_branches (map (simplify F s) cs)
            (map (fun '(ids, b) => (ids, simplify F (sliftn #|ids| s) b)) bs))
   | Lprod d c => Lprod (simplify F s d) (simplify F s c)
+  | Lfix init defs =>
+      Lfix init (map (fun '(mk_lfixdef r ty bd) =>
+                        mk_lfixdef r (simplify F s ty) (simplify F (sliftn #|defs| s) bd)) defs)
   | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end
   end
@@ -237,6 +229,8 @@ Fixpoint lsize (l : lambda) : nat :=
          + list_sum (map (fun '(_, b) => S (lsize b)) bs))
   | Lprod d c => S (lsize d + lsize c)
   | Llet _ d b => S (lsize d + lsize b)
+  | Lfix _ defs =>
+      S (list_sum (map (fun '(mk_lfixdef _ ty bd) => S (lsize ty) + S (lsize bd)) defs))
   end.
 
 Definition vm_fuel (l : lambda) : nat := 4 * lsize l + 4.
@@ -288,6 +282,22 @@ Fixpoint occurrence (k : nat) (kind : bool) (l : lambda) : option bool :=
         end
       | None => None
       end
+  | Lfix _ defs =>
+      (* the types as arguments, the bodies with [kind = false] *)
+      match fold_left (fun r '(mk_lfixdef _ ty _) =>
+                         match r with Some kind => occurrence k kind ty | None => None end)
+              defs (Some kind) with
+      | Some kind =>
+          match fold_left (fun r '(mk_lfixdef _ _ bd) =>
+                             match r with
+                             | Some kd => occurrence (#|defs| + k) kd bd
+                             | None => None
+                             end) defs (Some false) with
+          | Some _ => Some kind
+          | None => None
+          end
+      | None => None
+      end
   end.
 
 (** [Genlambda.occur_once] *)
@@ -297,7 +307,7 @@ Definition occur_once (l : lambda) : bool :=
 (** [Genlambda.is_value] (not [Vmlambda.is_value]) *)
 Definition is_value (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ => true
+  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ => true
   | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ => false
   end.
 
@@ -319,6 +329,9 @@ Fixpoint remove_let (s : sub) (l : lambda) : lambda :=
         (mk_lam_branches (map (remove_let s) cs)
            (map (fun '(ids, b) => (ids, remove_let (sliftn #|ids| s) b)) bs))
   | Lprod d c => Lprod (remove_let s d) (remove_let s c)
+  | Lfix init defs =>
+      Lfix init (map (fun '(mk_lfixdef r ty bd) =>
+                        mk_lfixdef r (remove_let s ty) (remove_let (sliftn #|defs| s) bd)) defs)
   | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end.
 

@@ -27,7 +27,9 @@
     GETFIELD, ENSURESTACKCAPACITY, CONST0..CONST3, CONSTINT,
     PUSHCONST0..PUSHCONST3, PUSHCONSTINT, GETGLOBAL, PUSHGETGLOBAL,
     ACCUMULATE, MAKESWITCHBLOCK (but not its cofix cases, M2), BRANCH,
-    STOP.
+    STOP; and, for fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0,
+    OFFSETCLOSURE1, OFFSETCLOSURE, PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
+    PUSHOFFSETCLOSURE.
 
     Not modelled, on purpose:
     - stack capacity ([CHECK_STACK], rocq_interp.c:103-109, the
@@ -120,9 +122,41 @@ Definition pop_frame (sp : stack) : option (codeptr * value * nat * stack) :=
     to 0 (rocq_interp.c:1051-1052). *)
 Definition block_index (tag : Z) : Z := if tag =? closure_tag then 0 else tag.
 
-(** [Code_val(v)], defined on closures only. *)
+(** [Code_val(v)], defined on closures only (a pointer into a block of
+    mutually recursive closures included). *)
 Definition code_val (v : value) : option codeptr :=
-  match v with Vclos cp _ _ => Some cp | _ => None end.
+  match v with
+  | Vclos cp _ _ => Some cp
+  | Vinfix cps _ i => nth_error cps i
+  | _ => None
+  end.
+
+(** [v + ofs * sizeof(value)] for a pointer [v] to a closure: OFFSETCLOSURE
+    and GRABREC move such pointers inside a block of mutually recursive
+    closures by multiples of 3 words (one function); a zero offset leaves
+    any closure pointer unchanged. Other offsets would not point to a
+    function. *)
+Definition offset_closure (v : value) (ofs : Z) : option value :=
+  if ofs =? 0 then
+    match v with Vclos _ _ _ | Vinfix _ _ _ => Some v | _ => None end
+  else
+    match v with
+    | Vinfix cps env i =>
+        let j := Z.of_nat i + ofs / 3 in
+        if (ofs mod 3 =? 0) && (0 <=? j) && (j <? Z.of_nat (length cps))
+        then Some (Vinfix cps env (Z.to_nat j)) else None
+    | _ => None
+    end.
+
+(** The offset of OFFSETCLOSURE n, in words: [-3n]. *)
+Definition closure_ofs (n : nat) : Z := - 3 * Z.of_nat n.
+Arguments closure_ofs : simpl never.
+
+(** [Is_accu(v)] of GRABREC (rocq_interp.c:222): a block of tag
+    [Closure_tag] (an accumulator, as the comment there says, in the
+    places where it is used). *)
+Definition is_accu (v : value) : bool :=
+  if tag_of v is Some t then t =? closure_tag else false.
 
 (** [Field(v, k) .. Field(v, k+n-1)]. *)
 Fixpoint fields_from (v : value) (k n : nat) : option (list value) :=
@@ -234,7 +268,24 @@ Inductive instr : Type :=
 | Imakeswitchblock (typlbl swlbl : Z) (annot sz : nat)
                                  (* MAKESWITCHBLOCK typlbl swlbl annot sz *)
 | Ibranch (lbl : Z)              (* BRANCH lbl *)
+| Iclosurerec (nvars start : nat) (typlbls lbls : list Z)
+                                 (* CLOSUREREC nfuncs nvars start typlbls lbls *)
+| Igrabrec (rec_pos : nat)       (* GRABREC rec_pos *)
+| Ioffsetclosure (n : nat)       (* OFFSETCLOSURE0, OFFSETCLOSURE1, OFFSETCLOSURE n *)
+| Ipushoffsetclosure (n : nat)   (* PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
+                                    PUSHOFFSETCLOSURE n *)
 | Istop.                         (* STOP *)
+
+(** The [n] label operands at [p], each relative to the first one
+    ([pc + pc[i]] with [pc] at the first operand, rocq_interp.c:856-870). *)
+Fixpoint fetch_labels (c : code) (org : Z) (i n : nat) : option (list Z) :=
+  match n with
+  | O => Some []
+  | S n =>
+      let* ofs := fetch c (org + Z.of_nat i) in
+      let* ls := fetch_labels c org (S i) n in
+      Some ((org + ofs) :: ls)
+  end.
 
 (** [decode c pc] returns the instruction at [pc] and the value of the C
     variable [pc] once the handler has read its operands (for SWITCH: the
@@ -357,6 +408,24 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
     | BRANCH =>
         (* [pc += *pc]: relative to the operand word *)
         let* ofs := fetch c p in Some (Ibranch (p + ofs), p + 1)
+    | CLOSUREREC =>
+        (* [nfuncs], [nvars], [start], then the [nfuncs] labels of the
+           types relative to the first of them, then the [nfuncs] labels of
+           the bodies relative to the first of them (rocq_interp.c:846-875,
+           vmemitcodes.ml:492-498) *)
+        let* nfuncs := fetch_count c p in
+        let* nvars := fetch_count c (p + 1) in
+        let* start := fetch_count c (p + 2) in
+        let* typlbls := fetch_labels c (p + 3) 0 nfuncs in
+        let* lbls := fetch_labels c (p + 3 + Z.of_nat nfuncs) 0 nfuncs in
+        Some (Iclosurerec nvars start typlbls lbls, p + 3 + 2 * Z.of_nat nfuncs)
+    | GRABREC => let* n := fetch_count c p in Some (Igrabrec n, p + 1)
+    | OFFSETCLOSURE0 => Some (Ioffsetclosure 0, p)
+    | OFFSETCLOSURE1 => Some (Ioffsetclosure 1, p)
+    | OFFSETCLOSURE => let* n := fetch_count c p in Some (Ioffsetclosure n, p + 1)
+    | PUSHOFFSETCLOSURE0 => Some (Ipushoffsetclosure 0, p)
+    | PUSHOFFSETCLOSURE1 => Some (Ipushoffsetclosure 1, p)
+    | PUSHOFFSETCLOSURE => let* n := fetch_count c p in Some (Ipushoffsetclosure n, p + 1)
     | STOP => Some (Istop, p)
     | _ => None
     end
@@ -531,6 +600,11 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
                code, but the C code would use block entry 251 *)
             if abstract_tag <? nblock then Some (nconst + abstract_tag) else None
         | Vretaddr _ | Vforeign _ => None
+        | Vinfix _ _ _ | Vcodes _ =>
+            (* blocks of mutually recursive closures and type vectors are
+               never matched by compiled code; not modelled (the C code
+               would use block entry 0, [Infix_tag] or [Abstract_tag]) *)
+            None
         end in
       let* ofs := fetch c (p + idx) in
       Some (Continue (mkState (Cpos (p + ofs)) sp accu env extra))
@@ -598,6 +672,67 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
   | Ibranch lbl =>
       (* BRANCH (rocq_interp.c:1365-1371) *)
       Some (Continue (mkState (Cpos lbl) sp accu env extra))
+  | Iclosurerec nvars start typlbls lbls =>
+      (* CLOSUREREC (rocq_interp.c:846-875): the free variables are [accu]
+         and the [nvars - 1] words on top of the stack; the type vector
+         ([Abstract_tag] block of the type codes) is the last field of the
+         block; [accu] points to the function [start]. The C code builds the
+         [Infix_tag] headers for [i] from 1 to [nfuncs - 1] and offsets
+         [accu] by [3 * start] words: [start] must be a function of the
+         block. *)
+      if (start <? length lbls)%nat then
+        let sp := if nvars is O then sp else SVal accu :: sp in
+        let* (fvs, sp) := pop_vals nvars sp in
+        Some (Continue (mkState (Cpos p) sp
+                          (Vinfix (map Cpos lbls) (fvs ++ [Vcodes (map Cpos typlbls)]) start)
+                          env extra))
+      else None
+  | Igrabrec rec_pos =>
+      (* GRABREC (rocq_interp.c:766-826, with the large-block allocation of
+         rocq-prover/rocq PR #22793 for the accumulator, which has no
+         abstract effect) *)
+      if (rec_pos <=? extra)%nat then
+        let* v := nth_val sp rec_pos in
+        if is_accu v then
+          (* the recursive argument is an accumulator: the closure of the
+             function applied to the [rec_pos] first arguments, whose code
+             is the next RESTART, the fixpoint atom [[recarg | closure]] and
+             the accumulator of the remaining arguments; then return *)
+          let* (args, sp) := pop_vals rec_pos sp in
+          let* (_, sp) := pop_vals 1 sp in
+          let* (rest, sp) := pop_vals (extra - rec_pos) sp in
+          let* (ra, e, x, sp) := pop_frame sp in
+          let fixapp := Vclos (Cpos p) closure_info (env :: args) in
+          Some (Continue (mkState ra sp
+                            (accu_of (Vblock atom_fix_tag [v; fixapp]) rest) e x))
+        else
+          (* skip the next RESTART and point [rocq_env] to the last
+             function of the block, whose environment holds the free
+             variables: [rocq_env += Int_val(Field(rocq_env, 1)) - 2] *)
+          let* info := field env 1 in
+          match info with
+          | Vint ofs =>
+              let* env' := offset_closure env (ofs - 2) in
+              Some (Continue (mkState (Cpos (p + 1)) sp accu env' extra))
+          | _ => None
+          end
+      else
+        (* partial application: the closure
+           [pc - 3 | 2 | env | arg1 .. arg(1+extra)], whose code is the
+           RESTART preceding the GRABREC (vmbytegen.ml, [add_grabrec]) *)
+        let* (args, sp) := pop_vals (S extra) sp in
+        let* (ra, e, x, sp) := pop_frame sp in
+        Some (Continue (mkState ra sp (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x))
+  | Ioffsetclosure n =>
+      (* OFFSETCLOSURE0/1, OFFSETCLOSURE (rocq_interp.c:930-952):
+         [accu = rocq_env - 3n words] *)
+      let* v := offset_closure env (closure_ofs n) in
+      Some (Continue (mkState (Cpos p) sp v env extra))
+  | Ipushoffsetclosure n =>
+      (* PUSHOFFSETCLOSURE0/1, PUSHOFFSETCLOSURE, falling through to
+         OFFSETCLOSURE *)
+      let* v := offset_closure env (closure_ofs n) in
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
   | Istop =>
       (* STOP (rocq_interp.c:2034-2038) *)
       Some (Halt s)
@@ -817,6 +952,53 @@ Inductive step_rel : state -> outcome -> Prop :=
     decode c pc = Some (Ibranch lbl, p) ->
     step_rel (mkState pc sp accu env extra)
       (Continue (mkState (Cpos lbl) sp accu env extra))
+| SR_closurerec pc sp accu env extra nvars start typlbls lbls p fvs sp' :
+    decode c pc = Some (Iclosurerec nvars start typlbls lbls, p) ->
+    (start < length lbls)%nat ->
+    pop_vals nvars (if nvars is O then sp else SVal accu :: sp) = Some (fvs, sp') ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp'
+                   (Vinfix (map Cpos lbls) (fvs ++ [Vcodes (map Cpos typlbls)]) start)
+                   env extra))
+| SR_grabrec pc sp accu env extra n p v ofs env' :
+    decode c pc = Some (Igrabrec n, p) ->
+    (n <= extra)%nat ->
+    nth_val sp n = Some v ->
+    is_accu v = false ->
+    field env 1 = Some (Vint ofs) ->
+    offset_closure env (ofs - 2) = Some env' ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos (p + 1)) sp accu env' extra))
+| SR_grabrec_accu pc sp accu env extra n p v args sp1 w sp2 rest sp3 ra e x sp4 :
+    decode c pc = Some (Igrabrec n, p) ->
+    (n <= extra)%nat ->
+    nth_val sp n = Some v ->
+    is_accu v = true ->
+    pop_vals n sp = Some (args, sp1) ->
+    pop_vals 1 sp1 = Some (w, sp2) ->
+    pop_vals (extra - n) sp2 = Some (rest, sp3) ->
+    pop_frame sp3 = Some (ra, e, x, sp4) ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState ra sp4
+                   (accu_of (Vblock atom_fix_tag [v; Vclos (Cpos p) closure_info (env :: args)])
+                      rest) e x))
+| SR_grabrec_partial pc sp accu env extra n p args sp' ra e x sp'' :
+    decode c pc = Some (Igrabrec n, p) ->
+    (extra < n)%nat ->
+    pop_vals (S extra) sp = Some (args, sp') ->
+    pop_frame sp' = Some (ra, e, x, sp'') ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState ra sp'' (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x))
+| SR_offsetclosure pc sp accu env extra n p v :
+    decode c pc = Some (Ioffsetclosure n, p) ->
+    offset_closure env (closure_ofs n) = Some v ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp v env extra))
+| SR_pushoffsetclosure pc sp accu env extra n p v :
+    decode c pc = Some (Ipushoffsetclosure n, p) ->
+    offset_closure env (closure_ofs n) = Some v ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
 | SR_stop s p :
     decode c (st_pc s) = Some (Istop, p) ->
     step_rel s (Halt s).
@@ -844,6 +1026,8 @@ Local Ltac bool_to_prop :=
   | H : (_ || _) = false |- _ => apply orb_false_iff in H; destruct H
   | H : (_ <=? _)%nat = true |- _ => apply Nat.leb_le in H
   | H : (_ <=? _)%nat = false |- _ => apply Nat.leb_gt in H
+  | H : (_ <? _)%nat = true |- _ => apply Nat.ltb_lt in H
+  | H : (_ <? _)%nat = false |- _ => apply Nat.ltb_ge in H
   | H : (_ <=? _)%Z = true |- _ => apply Z.leb_le in H
   | H : (_ <=? _)%Z = false |- _ => apply Z.leb_gt in H
   | H : (_ <? _)%Z = true |- _ => apply Z.ltb_lt in H
@@ -888,6 +1072,12 @@ Local Ltac solve_rule :=
   | solve [eapply SR_accumulate; eauto; lia]
   | solve [eapply SR_makeswitchblock; eauto; lia]
   | solve [eapply SR_branch; eauto; lia]
+  | solve [eapply SR_closurerec; eauto; lia]
+  | solve [eapply SR_grabrec; eauto; lia]
+  | solve [eapply SR_grabrec_accu; eauto; lia]
+  | solve [eapply SR_grabrec_partial; eauto; lia]
+  | solve [eapply SR_offsetclosure; eauto; lia]
+  | solve [eapply SR_pushoffsetclosure; eauto; lia]
   | solve [eapply SR_stop; eauto; lia] ].
 
 Lemma step_complete c gd s o : step c gd s = Some o -> step_rel c gd s o.

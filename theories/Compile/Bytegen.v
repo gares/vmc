@@ -2,7 +2,7 @@
 
     A port of rocq/kernel/vmbytegen.ml on the lambda IR
     ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase], [Lsort],
-    [Lind], [Lprod], [Llet], [Lval], theories/Lambda/Syntax.v). Each definition names the OCaml function it
+    [Lind], [Lprod], [Llet], [Lval], [Lfix], theories/Lambda/Syntax.v). Each definition names the OCaml function it
     mirrors; the code follows the OCaml one statement by statement.
 
     ** Side effects
@@ -49,7 +49,17 @@
       universe instance, [env.uinstance = Global]). The mask of [compile]
       (unused arguments) is not computed.
     - The function codes are returned as a list of code segments instead of
-      [Ksequence] instructions (see Emit.v). *)
+      [Ksequence] instructions (see Emit.v).
+    - [Lfix]: as in Rocq 9.3.0/9.3.1 ([add_grabrec] included, with its
+      special case of an arity-0 body, which emits [Kgrab (-1)] and which
+      the side conditions of the simulation, [wf_lam], exclude: a body is
+      an abstraction over more arguments than its recursive argument, as on
+      well-guarded terms; there the code is also that of Rocq 9.4, whose
+      genlambda eta-expands the bodies, PR #22661). The free-variable
+      table [rfv] shared by the types and the bodies of the block is the
+      state's [cs_fv] during their compilation; each type and each body
+      gets its own maximal stack size, as the fresh [ref]s of
+      [comp_env_fix_type] and [comp_env_fix]. *)
 
 From Stdlib Require Import List ZArith Arith.
 From MetaRocq.Utils Require Import utils.
@@ -101,13 +111,15 @@ Definition find_at (fv : fv_elem) (e : vm_env) : option nat := find_rev fv (fv_r
 
 (** [Vmbytegen.comp_env], without the mutable fields [in_env] and
     [max_stack_size], which live in the compiler state, and without
-    [toplevel_univs] and [pos_rec] (always [false] and empty in the slice).
-    [in_stack] is OCaml's [Range.t] as a list: the [i]-th element is the
-    stack position of de Bruijn variable [i+1]. *)
+    [toplevel_univs] (always [false]). [in_stack] is OCaml's [Range.t] as a
+    list: the [i]-th element is the stack position of de Bruijn variable
+    [i+1]. [pos_rec] gives the instructions that access the functions of
+    a block of mutual fixpoints in their bodies. *)
 Record comp_env := mk_comp_env {
   arity : nat;
   nb_stack : nat;
   in_stack : list nat;
+  pos_rec : list instruction;
   offset : nat }.
 
 (** ** The compiler state *)
@@ -181,28 +193,38 @@ Fixpoint add_param (n sz : nat) (l : list nat) : list nat :=
   end.
 
 (** [Vmbytegen.empty_comp_env] *)
-Definition empty_comp_env : comp_env := mk_comp_env 0 0 [] 0.
+Definition empty_comp_env : comp_env := mk_comp_env 0 0 [] [] 0.
 
 (** [Vmbytegen.comp_env_fun] *)
 Definition comp_env_fun (ar : nat) : comp_env :=
-  mk_comp_env ar ar (add_param ar 0 []) 0.
+  mk_comp_env ar ar (add_param ar 0 []) [] 0.
+
+(** [Vmbytegen.comp_env_fix_type] *)
+Definition comp_env_fix_type : comp_env := mk_comp_env 0 0 [] [] 0.
+
+(** [Vmbytegen.comp_env_fix]: in the body of a function of the block, the
+    function [ndef - 1 - i] of the block is reached by [Koffsetclosure i]
+    from the last one. *)
+Definition comp_env_fix (ndef ar : nat) : comp_env :=
+  mk_comp_env ar ar (add_param ar 0 []) (map Koffsetclosure (seq 0 ndef)) 0.
 
 (** [Vmbytegen.push_local]: a new variable on the stack at position
     [sz + 1]. *)
 Definition push_local (sz : nat) (r : comp_env) : comp_env :=
-  mk_comp_env (arity r) (S (nb_stack r)) (S sz :: in_stack r) (offset r).
+  mk_comp_env (arity r) (S (nb_stack r)) (S sz :: in_stack r) (pos_rec r) (offset r).
 
 (** [Vmbytegen.push_param] *)
 Definition push_param (n sz : nat) (r : comp_env) : comp_env :=
-  mk_comp_env (arity r) (nb_stack r + n) (add_param n sz (in_stack r)) (offset r).
+  mk_comp_env (arity r) (nb_stack r + n) (add_param n sz (in_stack r)) (pos_rec r) (offset r).
 
 (** ** Compilation of variables *)
 
-(** [Vmbytegen.pos_rel] ([pos_rec] is empty in the slice). *)
+(** [Vmbytegen.pos_rel] *)
 Definition pos_rel (i : nat) (r : comp_env) (sz : nat) : M instruction :=
   if i <=? nb_stack r then ret (Kacc (sz - nth (i - 1) (in_stack r) 0))
+  else if i - nb_stack r <=? #|pos_rec r| then ret (nth (i - nb_stack r - 1) (pos_rec r) Kstop)
   else
-    let db := FVrel (i - nb_stack r) in
+    let db := FVrel (i - nb_stack r - #|pos_rec r|) in
     env <- get_fv ;;
     match find_at db env with
     | Some p => ret (Kenvacc (offset r + p))
@@ -278,6 +300,13 @@ Fixpoint add_pop (n : nat) (cont : bytecodes) : bytecodes :=
 Definition add_grab (ar : nat) (lbl : label) (cont : bytecodes) : bytecodes :=
   if ar =? 1 then Klabel lbl :: cont
   else Krestart :: Klabel lbl :: Kgrab (ar - 1) :: cont.
+
+(** [Vmbytegen.add_grabrec] (Rocq 9.3.0/9.3.1). With [arity = 0] OCaml
+    emits [Kgrab (-1)] ("arity 0 is possible", vmbytegen.ml:437-442); the
+    port computes [0 - 1 = 0] in [nat], a case [wf_lam] excludes. *)
+Definition add_grabrec (rec_arg ar : nat) (lbl : label) (cont : bytecodes) : bytecodes :=
+  if (ar =? 1) && (rec_arg <? ar) then Klabel lbl :: Kgrabrec 0 :: Krestart :: cont
+  else Krestart :: Klabel lbl :: Kgrabrec rec_arg :: Krestart :: Kgrab (ar - 1) :: cont.
 
 (** ** Constructors *)
 
@@ -521,6 +550,51 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
         | Return _ => c
         end in
       compile_lam cenv a sz code_sw
+
+  | Lfix init defs =>
+      let ndef := #|defs| in
+      (* the shared table of free variables [rfv] *)
+      fv0 <- get_fv ;; max0 <- get_max ;;
+      set_fv empty_fv ;;;
+      (* Compiling types *)
+      lbl_types <-
+        (fix loop (ds : list lfixdef) : M (list label) :=
+           match ds with
+           | [] => ret []
+           | (mk_lfixdef _ ty _) :: ds =>
+               set_max 0 ;;;
+               fcode <- compile_lam comp_env_fix_type ty 0 [Kstop] ;;
+               mx <- get_max ;;
+               let fcode := ensure_stack_capacity mx fcode in
+               '(lbl, fcode) <- label_code fcode ;;
+               push_fun fcode ;;;
+               lbls <- loop ds ;;
+               ret (lbl :: lbls)
+           end) defs ;;
+      (* Compiling bodies *)
+      lbl_bodies <-
+        (fix loop (ds : list lfixdef) : M (list label) :=
+           match ds with
+           | [] => ret []
+           | (mk_lfixdef r _ bd) :: ds =>
+               (* [let params, body = decompose_Llam bd]: the match keeps
+                  the recursive call on a subterm *)
+               let ar := #|fst (decompose_Llam bd)| in
+               set_max 0 ;;;
+               cont1 <- (match bd with
+                         | Llam _ body => compile_lam (comp_env_fix ndef ar) body ar [Kreturn ar]
+                         | _ => compile_lam (comp_env_fix ndef ar) bd ar [Kreturn ar]
+                         end) ;;
+               mx <- get_max ;;
+               let cont1 := ensure_stack_capacity mx cont1 in
+               lbl <- new_label ;;
+               push_fun (add_grabrec r ar lbl cont1) ;;;
+               lbls <- loop ds ;;
+               ret (lbl :: lbls)
+           end) defs ;;
+      fv <- get_fv ;; set_fv fv0 ;;; set_max max0 ;;;
+      compile_fv cenv (fv_rev fv) sz
+        (Kclosurerec (size fv) init lbl_types lbl_bodies :: cont)
   end.
 
 End CompileLam.

@@ -37,9 +37,46 @@
       [Const_sort], [Const_ind] of [Vmvalues.obj_of_str_const]), a sort or
       an inductive type evaluates to an accumulator with this atom and no
       argument.
-    The other atoms of the VM (fixpoint, projection and cofixpoint atoms,
-    [Aid] for constants and section variables) come with the constructs
-    that create them (M2).
+    - [Afix acc ρ defs i args]: a fixpoint stuck on its recursive argument
+      [acc], an accumulator (the [ATOM_FIX_TAG] block [[acc | fix_app]]
+      built by GRABREC, rocq_interp.c:791-801, where [fix_app] is the
+      closure of the function [i] of the block applied to the arguments
+      [args] before the recursive one: [Zfix] in vmvalues.ml). Applying it
+      appends to the accumulator, as for every atom.
+    The other atoms of the VM (projection and cofixpoint atoms, [Aid] for
+    constants and section variables) come with the constructs that create
+    them.
+
+    Mutual fixpoints ([Lfix init defs]) evaluate to [Vfix ρ defs init []]:
+    the function [init] of the block [defs], closed by [ρ]; [Vfix ρ defs i
+    args] is the function [i] applied to [args], fewer than its recursive
+    argument needs. It mirrors the VM's mutual closure (CLOSUREREC,
+    rocq_interp.c:846-875: one block holding the code of every function,
+    pointed to at the function [i]) and its partial applications (the
+    closure GRABREC builds when too few arguments are given,
+    rocq_interp.c:770-783; [VCfix_partial] in vmvalues.ml). Applying the
+    function [i] to arguments [all = args ++ vs], with recursive argument
+    [r = lf_rarg d] (GRABREC r, rocq_interp.c:766-826):
+    - with at most [r] arguments, the result is [Vfix ρ defs i all]
+      (partial application);
+    - when the argument [r] is an accumulator, the result is the
+      accumulator of the atom [Afix] stuck on it, applied to the arguments
+      after it;
+    - when the argument [r] is a constructor ([is_ctor_value]: an integer
+      or a block of non-zero tag), the body [Llam ids b] of the function
+      [i] is entered with [all] as a closure of arity [#|ids|] is (GRABREC
+      then falls through to GRAB [#|ids| - 1]): [b] is evaluated in the
+      environment [fix_env ρ defs] of the block (the [#|defs|] functions
+      of the block, the last one first, PCUIC's [fix_subst]; the VM
+      reaches them by OFFSETCLOSURE, followed by [ρ]) extended with the
+      arguments ([apply_fix_exact]); with too few arguments the result is
+      the closure GRAB builds ([apply_fix_grab]); with too many, the
+      result of the body is applied to the remaining ones
+      ([apply_fix_over]).
+    Deviation: the VM unfolds the fixpoint on any recursive argument that
+    is not an accumulator (GRABREC tests [Is_accu]); a closure or a
+    product there is ill-typed, and the model is stuck, as for a match on
+    a closure.
 
     Deviations from the VM, both unavoidable at this level: closures hold
     lambda code instead of bytecode, and a match on a closure, on a product
@@ -68,13 +105,38 @@ Inductive value : Type :=
 | Vint (tag : nat)
 | Vblock (tag : nat) (args : list value)
 | Vaccu (a : atom) (args : list value)
+| Vfix (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value)
 with atom : Type :=
 | Arel (n : nat)
 | Aswitch (acc : value) (ci : case_info) (ρ : list value) (pt : lambda) (brs : lam_branches)
 | Asort (s : sort)
-| Aind (ind : inductive).
+| Aind (ind : inductive)
+| Afix (acc : value) (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value).
 
 Abbreviation env := (list value).
+
+(** The functions of a block of mutual fixpoints: [fix_vals ρ defs n] is
+    [[Vfix ρ defs (n-1) []; ...; Vfix ρ defs 0 []]], PCUIC's [fix_subst]
+    (the last function is the variable 0 of the bodies). *)
+Fixpoint fix_vals (ρ : env) (defs : list lfixdef) (n : nat) : env :=
+  match n with
+  | 0 => []
+  | S n => Vfix ρ defs n [] :: fix_vals ρ defs n
+  end.
+
+(** The environment of the bodies of a block of mutual fixpoints. *)
+Definition fix_env (ρ : env) (defs : list lfixdef) : env :=
+  fix_vals ρ defs #|defs| ++ ρ.
+
+(** A value on which a fixpoint unfolds: a constant constructor or a
+    block of non-zero tag (a constructor with arguments, not a
+    product). *)
+Definition is_ctor_value (v : value) : bool :=
+  match v with
+  | Vint _ => true
+  | Vblock tag _ => 0 <? tag
+  | _ => false
+  end.
 
 (** The value of a structured constant: the integer or the block it stands
     for. *)
@@ -125,6 +187,8 @@ Inductive eval : env -> lambda -> value -> Prop :=
     eval ρ (Llet na d b) v
 | eval_val ρ c :
     eval ρ (Lval c) (value_of_sconst c)
+| eval_fix ρ init defs :
+    eval ρ (Lfix init defs) (Vfix ρ defs init [])
 
 with eval_args : env -> list lambda -> list value -> Prop :=
 | eval_args_nil ρ : eval_args ρ [] []
@@ -148,7 +212,36 @@ with apply : value -> list value -> value -> Prop :=
     apply (Vclos ρ n b) (vs1 ++ vs2) v
 | apply_accu a args vs :
     vs <> [] ->
-    apply (Vaccu a args) vs (Vaccu a (args ++ vs)).
+    apply (Vaccu a args) vs (Vaccu a (args ++ vs))
+| apply_fix_partial ρ defs i args vs d :
+    vs <> [] -> nth_error defs i = Some d ->
+    #|args ++ vs| <= lf_rarg d ->
+    apply (Vfix ρ defs i args) vs (Vfix ρ defs i (args ++ vs))
+| apply_fix_accu ρ defs i args vs d a aargs :
+    vs <> [] -> nth_error defs i = Some d ->
+    nth_error (args ++ vs) (lf_rarg d) = Some (Vaccu a aargs) ->
+    apply (Vfix ρ defs i args) vs
+      (Vaccu (Afix (Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
+             (skipn (S (lf_rarg d)) (args ++ vs)))
+| apply_fix_exact ρ defs i args vs d ids b vr v :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
+    #|args ++ vs| = #|ids| ->
+    eval (List.rev (args ++ vs) ++ fix_env ρ defs) b v ->
+    apply (Vfix ρ defs i args) vs v
+| apply_fix_grab ρ defs i args vs d ids b vr :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
+    #|args ++ vs| < #|ids| ->
+    apply (Vfix ρ defs i args) vs
+      (Vclos (List.rev (args ++ vs) ++ fix_env ρ defs) (#|ids| - #|args ++ vs|) b)
+| apply_fix_over ρ defs i args vs vs1 vs2 d ids b vr v1 v :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
+    args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
+    eval (List.rev vs1 ++ fix_env ρ defs) b v1 ->
+    apply v1 vs2 v ->
+    apply (Vfix ρ defs i args) vs v.
 
 Scheme eval_mut := Induction for eval Sort Prop
   with eval_args_mut := Induction for eval_args Sort Prop
