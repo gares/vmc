@@ -125,3 +125,20 @@ PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
   now take both frames of the same kind (weaker: no `exists f2 = ...`); `em_frame_app_of_inv`,
   `em_frame_case_head`, `em_frame_case_of_inv` adapted; `spine_types` has the `sc_fix` case.
   Main/ConvM theorems unchanged; `Print Assumptions` unchanged (MetaRocq's base).
+
+## Conversion of fixpoints: port and difftest (branch `fix-grab`)
+- Conv.v Port: `Zfix ρ defs i args` zipper (`whd_accu` decomposes `Afix`), `cw_fix`,
+  `cs_fix`, mutual `conv_fix` (`cfix`: same `map lf_rarg`, same `i` via the rules, types
+  `eval`ed in `ρ` and compared at `k`, `fix_bodies k ρ defs` compared at `k + #|defs|`).
+  `fix_body_val` takes `decompose_Llam`: an arity-0 body (GRAB -1) is a closure of arity 0,
+  no derivation (Rocq: anomaly, below).
+- ConvFun.v: `conv_fix_fun`, `check_fix_fun`, `eval_types_fun`, Vfix/Zfix cases in the
+  order of vconv.ml; `conv_fun_sound_all` has a `conv_fix` clause.
+- ConvM.v: unchanged relation (no fixpoint rule in `conv_val_with`); documented gap: the
+  `mk_fix_body` bodies run MAKEACCU code (not in L2), the types run in the block environment.
+- Finding: Rocq 9.3.x anomaly `Assertion failed` (kernel/vm.ml:79, `decompose_vfun2`) when
+  VM-converting two different fixpoints whose bodies start with a let-in (arity 0);
+  reproducer: tools/difftest/conv/FixPairs.v `fix_let_before` (KNOWN). MetaRocq's
+  `wf_fixpoint` (`isLambda`) rejects such bodies, the kernel accepts them.
+- convdiff: FixPairs 24 pairs (23 AGREE, 1 KNOWN), ConvPairs 85 (80 AGREE, 3 KNOWN #22760,
+  2 SKIP), 0 DISAGREE. difftest: Fix.v 44 EXACT; whole corpus 174 terms, 0 DIFF.
