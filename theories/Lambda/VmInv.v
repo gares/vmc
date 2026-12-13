@@ -34,7 +34,7 @@
     ** The corrections to [vm_inv]
 
     As first stated, [vm_inv] held for no relation containing the same-type
-    pairs; three fields were weakened in Conv.v, each to the order in which
+    pairs; its fields were weakened in Conv.v, each to the order in which
     the VM compares the parts:
     - [inv_prod] gave [eq_binder_annot] before the domains are compared:
       [P -> P] ([P : SProp], irrelevant binder) and [Prop -> P] (relevant
@@ -49,8 +49,22 @@
     - [inv_frame] applied to any terms [c1 =η c2]: [(fun x : nat => 0) 0]
       and [(fun x : bool => 0) true] have type [nat], the heads are
       convertible by eta, the arguments have types [nat] and [bool]; now
-      only for rigid terms ([Conv.rigid]: a variable, sort, inductive type or
-      constructor under frames), which are the only ones the VM decomposes.
+      only for terms with the same rigid head (a variable, sort, inductive
+      type or constructor) under pairwise convertible frames
+      ([Conv.spine_conv]), which is what the VM has checked when it
+      decomposes two stacks. Rigid heads under convertible terms do not
+      suffice (the first version): [match true with true => fun x : nat => 0 | ..]
+      and the same with [bool] are convertible (iota, eta), and so are
+      [f true] and [f false] for a let-bound
+      [f := fun (b : bool) (y : if b then nat else bool) => 0]
+      (delta, beta, eta); applied to [0] and [true] they have type [nat].
+    - [frame_rel] required the same [case_info] before the return types are
+      compared: with [z : sEmpty] (an empty inductive type in [SProp]) and
+      [x : bool], [match (match x return sEmpty with _ => z) return nat with end]
+      and [match (match x return bool with _ => true) return nat with _ => 0]
+      have type [nat], the inner matches have return types in [SProp] and
+      [Set], hence different [ci_relevance] (fixed by typing,
+      [isSortRel]); now under the convertibility of the return types.
 
     ** What is proved, and from what
 
@@ -339,7 +353,7 @@ Record eta_meta : Prop := {
       terms) *)
   em_frame_app Γ c1 c2 a1 f2 o1 o2 :
     R_vm Γ (zip c1 (F_app a1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
-    rigid c1 -> rigid c2 -> conv_sq Σ Γ c1 c2 ->
+    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 ->
     exists a2, f2 = F_app a2 /\ R_vm Γ a1 a2;
   (** below a match, eta-convertible rigid scrutinees have the same
       inductive type with eta-convertible parameters, so the annotations,
@@ -348,12 +362,13 @@ Record eta_meta : Prop := {
       convertible *)
   em_frame_case Γ c1 c2 ci1 p1 brs1 f2 o1 o2 :
     R_vm Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
-    rigid c1 -> rigid c2 -> conv_sq Σ Γ c1 c2 ->
+    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 ->
     exists ci2 p2 brs2, f2 = F_case ci2 p2 brs2 /\
-    ci1 = ci2 /\ Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
+    Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
     R_vm (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
     (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
+     ci1 = ci2 /\
      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
                R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2) }.
 
@@ -466,13 +481,13 @@ Qed.
 (** [inv_frame] *)
 Lemma R_vm_frame Γ c1 c2 f1 f2 o1 o2 :
   R_vm Γ (zip c1 (f1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
-  rigid c1 -> rigid c2 -> conv_sq Σ Γ c1 c2 -> frame_rel Σ R_vm Γ f1 f2.
+  spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> frame_rel Σ R_vm Γ f1 f2.
 Proof.
-  move=> HR Ho Hr1 Hr2 Hc; case: f1 HR => [a1|ci1 p1 brs1] HR.
-  - by have [a2 [-> Ha]] := em_frame_app Heta _ _ _ _ _ _ _ HR Ho Hr1 Hr2 Hc.
-  - have [ci2 [p2 [brs2 [Ef [Eci [Hpars [Hpctx [Hret Hbrs]]]]]]]] :=
-      em_frame_case Heta _ _ _ _ _ _ _ _ _ HR Ho Hr1 Hr2 Hc.
-    subst f2; rw /=; split => //; split => //.
+  move=> HR Ho Hr Hc; case: f1 HR => [a1|ci1 p1 brs1] HR.
+  - by have [a2 [-> Ha]] := em_frame_app Heta _ _ _ _ _ _ _ HR Ho Hr Hc.
+  - have [ci2 [p2 [brs2 [Ef [Hpars [Hpctx [Hret Hbrs]]]]]]] :=
+      em_frame_case Heta _ _ _ _ _ _ _ _ _ HR Ho Hr Hc.
+    subst f2; rw /=; split => //.
     have [Γ2 [T1 [T2 [_ [[H1] [[H2] _]]]]]] := HR.
     by rw (case_instance _ _ _ _ _ _ _ H1) (case_instance _ _ _ _ _ _ _ H2).
 Qed.
