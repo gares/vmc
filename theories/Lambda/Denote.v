@@ -519,6 +519,36 @@ move=> H; elim: H n => [|x y l1 l2 Hxy _ IH] [|n] //=.
 - exact: IH.
 Qed.
 
+(** Unfolding a fixpoint applied to a constructor in its recursive
+    argument ([red_fix]): the term it denotes reduces to the body of the
+    function, substituted by the terms the environment [fix_env ρ defs] of
+    the block denotes, applied to the arguments. *)
+Lemma fix_unfold_red ρ defs i args vs d ids b vr t ts :
+  denote (Vfix ρ defs i args) t -> Forall2 denote vs ts ->
+  nth_error defs i = Some d -> lf_body d = Llam ids b ->
+  nth_error (args ++ vs) (lf_rarg d) = Some vr -> is_ctor_value vr ->
+  exists σ' t0 ts',
+    ∥ Σ ;;; Γ |- mkApps t ts ⇝* mkApps (subst σ' 0 t0) ts' ∥ /\
+    Forall2 denote (fix_env ρ defs) σ' /\ 0 < #|ids| /\
+    otr (mkApps (lift0 #|ids| t0) (rels #|ids|)) b /\ Forall2 denote (args ++ vs) ts'.
+Proof.
+move=> Hden Hvs Hd Hbody Hnth Hctor.
+inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
+move: Hbd; rw Hbody => /otr_Llam_inv [Hn Hb].
+have Hall := Forall2_app Hargs Hvs.
+have [tr [Htr Hdr]] := Forall2_nth_error_Some _ _ Hall Hnth.
+have Hcons : is_constructor (rarg dd) (ts0 ++ ts).
+  by rw /is_constructor Hrarg Htr; apply: denote_isConstruct_app Hdr Hctor.
+set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix.
+have Hunf : unfold_fix mfix' i = Some (rarg dd, subst (fix_subst mfix' ++ σ0) 0 (dbody dd)).
+  rw /unfold_fix nth_error_map Hdd /= subst_app_simpl fix_subst_length length_map /=.
+  by rw Nat.add_0_r.
+exists (fix_subst mfix' ++ σ0), (dbody dd), (ts0 ++ ts); split.
+  by rw -mkApps_app; constructor; apply: red1_red; apply: red_fix Hunf Hcons.
+by split => //; apply: fix_env_denote.
+Qed.
+
 (** The key lemma, for well-typed terms: evaluation of code for a term is
     sound with respect to PCUIC reduction, up to denotation. *)
 Lemma eval_sound_wt ρ l v :
@@ -764,27 +794,47 @@ Proof.
     apply: den_accu; last exact: Forall2_skipn.
     apply: da_fix Hdacc Hρ Hdefs (Forall2_firstn _ _ _ _ Hall) Hd _.
     by apply: firstn_length_le; have := nth_error_Some_length Hnth; lia.
-  - (* unfolding of a fixpoint *)
-    move=> {}ρ defs i args vs d ids b vr {}v Hne Hd Hbody Hnth Hctor _ IH t ts Hden Hvs Hwt.
-    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
-    have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
-    move: Hbd; rw Hbody => /otr_Llam_inv [Hn Hb].
-    have Hall := Forall2_app Hargs Hvs.
-    have [tr [Htr Hdr]] := Forall2_nth_error_Some _ _ Hall Hnth.
-    have Hcons : is_constructor (rarg dd) (ts0 ++ ts).
-      by rw /is_constructor Hrarg Htr; apply: denote_isConstruct_app Hdr Hctor.
-    set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix.
-    have Hunf : unfold_fix mfix' i = Some (rarg dd, subst (fix_subst mfix' ++ σ0) 0 (dbody dd)).
-      rw /unfold_fix nth_error_map Hdd /= subst_app_simpl fix_subst_length length_map /=.
-      by rw Nat.add_0_r.
-    have Hstep : Σ ;;; Γ |- mkApps (tFix mfix' i) (ts0 ++ ts) ⇝
-                   mkApps (subst (fix_subst mfix' ++ σ0) 0 (dbody dd)) (ts0 ++ ts).
-      exact: red_fix Hunf Hcons.
-    have Hden' := den_clos _ _ _ _ _ _ (fix_env_denote _ _ _ _ _ Hρ Hdefs) Hn Hb.
-    move: Hwt; rw -mkApps_app => Hwt.
-    have [t' [[Ht'] Hdv]] := IH _ _ Hden' Hall (welltyped_red _ wfΣ _ _ _ Hwt (sq (red1_red _ _ _ _ Hstep))).
-    exists t'; split => //; constructor.
-    exact: red_step Hstep Ht'.
+  - (* unfolding of a fixpoint, with exactly as many arguments as its body *)
+    move=> {}ρ defs i args vs d ids b vr {}v Hne Hd Hbody Hnth Hctor Hlen _ IHb t ts Hden Hvs Hwt.
+    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+      fix_unfold_red _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
+    have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
+    have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall).
+    have Hρ' : Forall2 denote (List.rev (args ++ vs) ++ fix_env ρ defs) (List.rev ts' ++ σ').
+      by apply: Forall2_app => //; apply: Forall2_rev.
+    rw -subst_saturate_gen Hn' in Hwt'.
+    have [t' [Ht' Hd']] := IHb _ _ Hb Hρ' Hwt'.
+    exists t'; split => //; apply: red_sq_trans Hr _.
+    by rw -subst_saturate_gen Hn'.
+  - (* unfolding of a fixpoint, with fewer arguments than its body *)
+    move=> {}ρ defs i args vs d ids b vr Hne Hd Hbody Hnth Hctor Hlt t ts Hden Hvs _.
+    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+      fix_unfold_red _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
+    have Hn' : #|ts'| = #|args ++ vs| by rw (Forall2_length Hall).
+    exists (mkApps (subst σ' 0 t0) ts'); split => //.
+    rw -subst_saturate_gen -Hn'; apply: den_clos.
+    + by apply: Forall2_app => //; apply: Forall2_rev.
+    + lia.
+    + by rw mkApps_lift_rels //; lia.
+  - (* unfolding of a fixpoint, with more arguments than its body *)
+    move=> {}ρ defs i args vs vs1 vs2 d ids b vr v1 {}v Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2
+      _ IHb _ IHapp t ts Hden Hvs Hwt.
+    have [σ' [t0 [ts' [Hr [Hσ' [Hn [Hb Hall]]]]]]] :=
+      fix_unfold_red _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
+    have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
+    move: Hall; rw Heq => /Forall2_app_inv_l [ts1 [ts2 [Hvs1 [Hvs2 Ets]]]]; subst ts'.
+    have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
+    have Hρ' : Forall2 denote (List.rev vs1 ++ fix_env ρ defs) (List.rev ts1 ++ σ').
+      by apply: Forall2_app => //; apply: Forall2_rev.
+    rw mkApps_app in Hwt'.
+    have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ _ _ Hwt'.
+    rw -subst_saturate_gen Hn' Hlen1 in Hwt1.
+    have [t1 [[Ht1] Hd1]] := IHb _ _ Hb Hρ' Hwt1.
+    rw -Hlen1 -Hn' subst_saturate_gen in Ht1.
+    have Hred2 := red_mkApps_f _ _ ts2 Ht1.
+    have [t' [[Ht'] Hd']] := IHapp _ _ Hd1 Hvs2 (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)).
+    exists t'; split => //; apply: red_sq_trans Hr _; rw mkApps_app; constructor.
+    exact: red_trans Hred2 Ht'.
 Qed.
 
 (** Soundness of evaluation, for any code of a term: in particular for the
