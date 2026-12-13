@@ -12,8 +12,8 @@
 
     - [ei_relevance]: eta-convertible types have sorts of the same
       relevance;
-    - [ei_prod]: a type eta-convertible to a type that reduces to a product
-      reduces to a product;
+    - [ei_prod]: of two eta-convertible types, one reduces to a product
+      if and only if the other does;
     - [ei_heads]: injectivity and discrimination of type heads up to eta:
       two eta-convertible types that reduce to products have eta-convertible
       domains and codomains; that reduce to applied inductive types, the
@@ -133,12 +133,13 @@ Record eta_inv : Prop := {
   ei_relevance Γ Γ2 A1 A2 s1 s2 :
     ctx_eta Γ Γ2 -> Σ ;;; Γ |- A1 : tSort s1 -> Σ ;;; Γ2 |- A2 : tSort s2 ->
     Σ ;;; Γ |- A1 =η A2 -> relevance_of_sort s1 = relevance_of_sort s2;
-  (** a type eta-convertible to a type that reduces to a product reduces
-      to a product *)
-  ei_prod Γ Γ2 T1 T2 s1 s2 na1 A1 B1 :
+  (** of two eta-convertible types, one reduces to a product if and only
+      if the other does *)
+  ei_prod Γ Γ2 T1 T2 s1 s2 :
     ctx_eta Γ Γ2 -> Σ ;;; Γ |- T1 : tSort s1 -> Σ ;;; Γ2 |- T2 : tSort s2 ->
-    Σ ;;; Γ |- T1 =η T2 -> red Σ Γ T1 (tProd na1 A1 B1) ->
-    exists na2 A2 B2, ∥ red Σ Γ2 T2 (tProd na2 A2 B2) ∥;
+    Σ ;;; Γ |- T1 =η T2 ->
+    (exists na1 A1 B1, ∥ red Σ Γ T1 (tProd na1 A1 B1) ∥) <->
+    (exists na2 A2 B2, ∥ red Σ Γ2 T2 (tProd na2 A2 B2) ∥);
   (** injectivity and discrimination of products and applied inductive
       types up to eta *)
   ei_heads Γ Γ2 T1 T2 s1 s2 h1 h2 :
