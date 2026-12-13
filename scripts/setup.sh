@@ -8,7 +8,7 @@
 #
 # Usage: scripts/setup.sh [sources|papers|switch|all|vmbuild]   (default: all)
 #   vmbuild (optional, not part of all): a Rocq (rocq/ as checked out) whose VM runs the
-#   verified C handlers, built into ../vmc-build by scripts/vmbuild.sh
+#   verified C handlers, built into ../vmc-build-931 by scripts/vmbuild.sh
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

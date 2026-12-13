@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs the VM part of the test-suite of rocq/ (Rocq 9.3.1) on the switch's stock Rocq and
-# on the builds of scripts/vmbuild.sh, and compares them
+# Runs the VM part of the test-suite of rocq/ (Rocq 9.3.1) on stock Rocq
+# ($VMBUILD/prefix-stock if built, else the switch's) and on the builds of
+# scripts/vmbuild.sh, and compares them
 # (tools/vmbuild/vmtest.py); then the PUSHACCMANY reproducer
 # tools/difftest/upstream/pushaccmany.v on each.
 #
@@ -10,11 +11,13 @@
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 main="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)/.." && pwd)"
-VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build}"
+VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build-931}"
 set="${1:-vm}"; shift || true
 [ $# -gt 0 ] || set -- hybrid
 eval "$(opam env --switch="$main" --set-switch)"
-rocqs=(stock=stock)
+# stock: upstream's Rocq at the rocq/ pin (scripts/vmbuild.sh stock) when
+# built, else the switch's Rocq (which may be another version).
+if [ -x "$VMBUILD/prefix-stock/bin/rocq" ]; then rocqs=(stock="$VMBUILD/prefix-stock"); else rocqs=(stock=stock); fi
 for v in "$@"; do
   [ -x "$VMBUILD/prefix-$v/bin/rocq" ] || { echo "no $VMBUILD/prefix-$v: run scripts/vmbuild.sh $v" >&2; exit 1; }
   rocqs+=("$v=$VMBUILD/prefix-$v")

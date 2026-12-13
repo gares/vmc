@@ -1,20 +1,23 @@
 # conv3diff results (2026-12-13)
 
-Two Rocq builds were tested, both made by `scripts/vmbuild.sh` with unthreaded
-bytecode:
+Three Rocq builds were tested, all made by `scripts/vmbuild.sh` with
+unthreaded bytecode:
 
 - **switch, 9.3.1.** Upstream's interpreter, with switch dispatch, at the pin
-  `4ae830a` (9.3.1). It was built into a separate directory:
-  `VMBUILD=../vmc-build-931 scripts/vmbuild.sh switch`, then
-  `VMBUILD=../vmc-build-931 scripts/conv3diff.sh -r switch`.
-- **hybrid, older sources.** The existing `../vmc-build/prefix-hybrid`, with
-  the verified C handlers. It was built before the re-pin, so its OCaml side
-  (`vmvalues.ml`, `vm.ml`) is 9.3.0's. Run with
-  `scripts/conv3diff.sh -r hybrid`.
+  `4ae830a` (9.3.1), in `../vmc-build-931` (now `VMBUILD`'s default):
+  `scripts/vmbuild.sh switch`, then `scripts/conv3diff.sh -r switch`.
+- **hybrid, 9.3.1.** The verified C handlers (all 80 opcodes of the verified
+  dispatch, the fixpoint opcodes of `c/src/vm_fix.c` included) in upstream's
+  interpreter at the same pin, OCaml side 9.3.1's: `scripts/vmbuild.sh hybrid`,
+  then `scripts/conv3diff.sh -r hybrid`.
+- **hybrid, 9.3.0 (superseded).** The older `../vmc-build/prefix-hybrid`,
+  built before the re-pin: its OCaml side (`vmvalues.ml`, `vm.ml`) is
+  9.3.0's, and it ran upstream's fixpoint handlers. Kept below for the
+  comparison: it is where the 3 KNOWN pairs show.
 
-The hybrid could not be rebuilt at 9.3.1: `tools/vmbuild/gen_hybrid.py` stops
-with "no definition of step_GRABREC". The step functions of the fixpoint
-opcodes are now in `c/src/vm_fix.c`, a file the generator does not know.
+**Verdict: 0 DIFF and 0 KNOWN on both 9.3.1 builds**, with the same counts
+and the same values cross-checked: the verified C plus 9.3.1's OCaml side
+agrees with `conv3` wherever `conv3` has a rule.
 
 ## switch, 9.3.1
 
@@ -64,7 +67,22 @@ cross-checked against Rocq's readers, with no difference:
 | integers | 714 |
 | fixpoints met and not read | 41 |
 
-## hybrid (verified C handlers; 9.3.0 OCaml side)
+## hybrid, 9.3.1 (verified C handlers)
+
+Identical to switch, 9.3.1: the same verdicts on every pair and the same
+reader counts.
+
+| Corpus | Pairs | AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked |
+|---|---|---|---|---|---|---|---|
+| `conv/ConvPairs.v` | 85 | 85 (54 / 31; 3 flagged) | 0 | 0 | 0 | **0** | 11881 |
+| `conv/FixPairs.v` | 24 | 2 (2 / 0) | 0 | 22 | 0 | **0** | 96 |
+| `conv3/Conv3Pairs.v` | 60 | 59 (40 / 19; 1 flagged) | 0 | 0 | 1 | **0** | 918 |
+
+The fixpoint values of `FixPairs.v` are now built and applied by the
+verified `step_CLOSUREREC`, `step_GRABREC` and `step_OFFSETCLOSURE*`; their
+22 pairs remain GAP because `conv3` has no fixpoint rule.
+
+## hybrid, 9.3.0 (superseded: verified C handlers but upstream's fixpoint handlers; 9.3.0 OCaml side)
 
 | Corpus | Pairs | AGREE | KNOWN | GAP | OUTSIDE | DIFF |
 |---|---|---|---|---|---|---|
@@ -84,7 +102,7 @@ level, while the real interpreter runs the branch code that the model chose.
 ## Mutation check
 
 Each mutation below was applied to the extracted checker, which was then
-rebuilt and run on the hybrid. Each one is caught:
+rebuilt and run on the hybrid (the 9.3.0 one). Each one is caught:
 
 | Mutation | DIFF in ConvPairs / Conv3Pairs |
 |---|---|
@@ -95,6 +113,6 @@ rebuilt and run on the hybrid. Each one is caught:
 
 ## DIFFs
 
-None on either build. There is no finding against `conv3`, and none against
+None on any build. There is no finding against `conv3`, and none against
 upstream beyond the known ones: #22760 (9.3.0 only) and the vm.ml:79 anomaly
 (9.3.0 and 9.3.1).

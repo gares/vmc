@@ -240,45 +240,44 @@ Setup:
   `$VMBUILD/prefix-VARIANT/lib`, in `$VMBUILD/conv3diff-VARIANT/`.
   `OCAMLFIND_IGNORE_DUPS_IN` silences findlib's warning about the switch's
   `rocq-runtime`, which the prefix shadows on purpose.
-- To test 9.3.1 without touching a shared `../vmc-build`, use a separate
-  build directory:
-  ```bash
-  VMBUILD=../vmc-build-931 scripts/vmbuild.sh switch
-  VMBUILD=../vmc-build-931 scripts/conv3diff.sh -r switch
-  ```
-  Seed it with `cp -a ../vmc-build/rocq-hybrid ../vmc-build-931/` first
-  for an incremental build.
-- Builds made before the re-pin to 9.3.1 have 9.3.0's OCaml side. On them
-  the rocq-prover/rocq#22760 pairs are `KNOWN`.
-- At the time of writing `scripts/vmbuild.sh hybrid` fails at 9.3.1:
-  `gen_hybrid.py` does not know `c/src/vm_fix.c` ("no definition of
-  step_GRABREC").
+- `VMBUILD` defaults to `../vmc-build-931` (the builds at the 9.3.1 pin,
+  as for `vmbuild.sh`). The builds in `../vmc-build` were made before the
+  re-pin and have 9.3.0's OCaml side: run on them
+  (`VMBUILD=../vmc-build scripts/conv3diff.sh`), the rocq-prover/rocq#22760
+  pairs are `KNOWN`.
 
 ### Rocq built with the verified interpreter (`scripts/vmbuild.sh`)
 
 A Rocq built from `rocq/` (9.3.1 since the re-pin) whose VM runs the
 verified C handlers, built outside the repository and without touching the
-switch (it uses the switch's OCaml and libraries; `stock` below is the
-switch's Rocq, 9.3.0 until the switch is rebuilt); optional, not part of `scripts/setup.sh all`
+switch (it uses the switch's OCaml and libraries); optional, not part of `scripts/setup.sh all`
 (`scripts/setup.sh vmbuild` runs it). Needs `rsync` and `python3`.
+
+Build directories (`VMBUILD`): `../vmc-build-931`, next to the main
+checkout, is the default and holds the builds at the 9.3.1 pin of `rocq/`;
+`../vmc-build` holds older builds, made with 9.3.0's sources before the
+re-pin (kept for comparison, no script points at it any more). `stock` is
+upstream's Rocq built by `scripts/vmbuild.sh stock` at the same pin
+(`$VMBUILD/prefix-stock`); `vmtest.sh` and `vmbench.sh` fall back to the
+switch's Rocq (9.3.0 until the switch is rebuilt) when it is not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/vmbuild.sh [hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` are `c/src`'s, and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`) |
-| `scripts/vmtest.sh [vm\|all] [VARIANT...]` | The test-suite files of `rocq/` (9.3.1) on the switch's Rocq (`stock`) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each. Results in `$VMBUILD/test/` |
+| `scripts/vmbuild.sh [stock\|hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py) (`stock`: upstream's, unchanged), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` are `c/src`'s, and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build-931` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`) |
+| `scripts/vmtest.sh [vm\|all] [VARIANT...]` | The test-suite files of `rocq/` (9.3.1) on stock Rocq (`$VMBUILD/prefix-stock`, else the switch's) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each. Results in `$VMBUILD/test/` |
 | `scripts/vmbench.sh [VARIANT...]` | Median of 5 runs (`RUNS`) of the `Time Eval vm_compute` of each [tools/vmbuild/bench/](tools/vmbuild/bench/) file, stock vs builds, same flags ([tools/vmbuild/vmbench.py](tools/vmbuild/vmbench.py)); checks the results are equal |
 
 To use a build by hand, findlib must find its plugins and worker binary
 (`rocq` execs `rocqworker` from the findlib package `rocq-runtime`):
 ```bash
 eval $(opam env --switch=. --set-switch)
-OCAMLPATH=../vmc-build/prefix-hybrid/lib ../vmc-build/prefix-hybrid/bin/rocq c file.v
+OCAMLPATH=../vmc-build-931/prefix-hybrid/lib ../vmc-build-931/prefix-hybrid/bin/rocq c file.v
 ```
 
 Variants. **`hybrid`**: upstream's `rocq_interp.c` with `THREADED_CODE`
 undefined (switch dispatch; also in `rocq_fix_code.c`, so the bytecode keeps
 opcode numbers); each opcode the verified dispatch loop handles
-(`c/src/vm_slice.c`, `dispatch_*` and STOP: 72 opcodes) runs the verified
+(`c/src/vm_slice.c`, `dispatch_*` and STOP: 80 opcodes, the fixpoint opcodes of `vm_fix.c` included) runs the verified
 `step_<OP>` on a `struct vm_state` copied from the register locals before
 and back after, followed by `rocq_check_stack` where the verified dispatch
 calls it (APPLY*, APPTERM*); the labels `apply1..3` (targets of the
@@ -294,7 +293,7 @@ under the register macros of `vm_state.h`: `rocq_alloc_small` is
 `rocq_ensure_stack` is `CHECK_STACK(size)`; `caml_alloc_shr` and
 `caml_initialize` are OCaml's; `rocq_bad_opcode`, `copy_alloc_id` (RefinedC's
 `refinedc.h`, the identity) and `rocq_makeswitchblock_cofix` are the C
-compiler's side of the verified sources. `vm_slice.c`, `vm_ext.c` and their
+compiler's side of the verified sources. `vm_slice.c`, `vm_ext.c`, `vm_fix.c` and their
 headers are compiled unchanged, in their own translation units, with their
 own `vm_runtime.h` (an extra `foreign_stubs` stanza, `-Wno-attributes` for
 the RefinedC annotations); the other opcodes, primitives included, are
@@ -306,7 +305,7 @@ Performance experiments, on the same verified sources as `hybrid`:
 `-flto=auto -ffat-lto-objects` and the executables linked with
 `-ccopt -flto=auto` (a `link_flags` field added to the release env of
 Rocq's root `dune`). **`hybrid-inline`**: one translation unit:
-`rocq_interp.c` `#include`s `vm_slice.c` and `vm_ext.c`, after declaring
+`rocq_interp.c` `#include`s `vm_slice.c`, `vm_ext.c` and `vm_fix.c`, after declaring
 their functions and the trusted functions `static inline
 __attribute__((always_inline))` (the definitions are `c/src`'s, unchanged)
 and saving the macros of the verified headers (`#pragma push_macro`,
@@ -325,16 +324,20 @@ To check what got inlined, disassemble `rocq_interprete` in the build's
 `lib/rocq-runtime/rocqworker` (`bin/rocq` is a shim without the VM):
 `objdump -d --disassemble=rocq_interprete $VMBUILD/prefix-<variant>/lib/rocq-runtime/rocqworker | grep -E 'call.*<(step_|rocq_)'`.
 
-Current results (measured with Rocq 9.3.0 sources and switch, before the
-re-pin to 9.3.1; details in PLAN.md, F findings): VM set 160/160 and all
-2350 files pass on stock, `switch` and `hybrid`, with identical outputs
-except load paths and Ltac profiler timings; `pushaccmany.v` proves `False`
-on stock and `switch` and is rejected by `hybrid` (correct `vm_compute`
-results); the benchmark's `hybrid` takes 1.5-2.8 times stock's time
-(`switch`: 1.04-1.30). The experiments pass the VM set and reject
-`pushaccmany.v` too; `hybrid-lto` takes 1.3-2.0 times stock's time,
-`hybrid-inline` 1.2-1.7, `hybrid-nosync` 1.03-1.47 (0.94-1.13 times
-`switch`'s), `hybrid-regs` 1.03-1.28 (0.96-1.03 times `switch`'s).
+Current results, at the 9.3.1 pin (`../vmc-build-931`; details in PLAN.md,
+finding "vmbuild at 9.3.1", and [c/PERF.md](c/PERF.md)): VM set 169/169 on
+`stock`, `switch`, `hybrid` and `hybrid-regs`, and all 2376 files pass on
+`stock`, `hybrid` and `hybrid-regs`, with identical outputs except Ltac
+profiler timings and one warning wrapped at a different path length;
+`pushaccmany.v` is rejected by all, with the correct `vm_compute` results
+(9.3.1 has the fix); the benchmark's `hybrid` takes 1.5-3.3 times stock's
+time, `hybrid-regs` 1.06-1.27 (0.99-1.04 times `switch`'s), `switch`
+1.02-1.26. At 9.3.0 (`../vmc-build`, before the fixpoint handlers were
+verified), `pushaccmany.v` proved `False` on stock and `switch`; the
+experiments passed the VM set and rejected `pushaccmany.v`; `hybrid-lto`
+took 1.3-2.0 times stock's time, `hybrid-inline` 1.2-1.7, `hybrid-nosync`
+1.03-1.47 (0.94-1.13 times `switch`'s), `hybrid-regs` 1.03-1.28 (0.96-1.03
+times `switch`'s).
 
 ### Source trees and papers
 
