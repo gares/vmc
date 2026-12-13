@@ -22,7 +22,8 @@
     ACC0..ACC7, ACC, PUSH, PUSHACC1..PUSHACC7, PUSHACC, PUSHACCMANY, POP,
     ENVACC0..ENVACC3, ENVACC, PUSHENVACC0..PUSHENVACC3, PUSHENVACC,
     PUSHENVACCMANY, PUSH_RETADDR, APPLY, APPLY1..APPLY4, APPTERM,
-    APPTERM1..APPTERM3, RETURN, RESTART, GRAB, CLOSURE, MAKEBLOCK,
+    APPTERM1..APPTERM3, RETURN, RESTART, GRAB (with a signed operand: GRAB
+    -1 for fixpoint bodies without a leading lambda), CLOSURE, MAKEBLOCK,
     MAKEBLOCK1..MAKEBLOCK4, SWITCH, PUSHFIELDS, GETFIELD0, GETFIELD1,
     GETFIELD, ENSURESTACKCAPACITY, CONST0..CONST3, CONSTINT,
     PUSHCONST0..PUSHCONST3, PUSHCONSTINT, GETGLOBAL, PUSHGETGLOBAL,
@@ -253,7 +254,9 @@ Inductive instr : Type :=
                                     APPTERM1..APPTERM3 slotsize *)
 | Ireturn (n : nat)              (* RETURN n *)
 | Irestart                       (* RESTART *)
-| Igrab (n : nat)                (* GRAB n *)
+| Igrab (n : nat)                (* GRAB n, n >= 0 *)
+| Igrabneg (n : nat)             (* GRAB -n, n > 0 (a fixpoint body without a
+                                    leading lambda: GRAB -1) *)
 | Iclosure (nvars : nat) (lbl : Z) (* CLOSURE nvars lbl *)
 | Imakeblock (size : nat) (tag : Z)(* MAKEBLOCK size tag, MAKEBLOCK1..4 tag *)
 | Iswitch (nconst nblock : Z)    (* SWITCH sizes; the jump table follows *)
@@ -275,6 +278,10 @@ Inductive instr : Type :=
 | Ipushoffsetclosure (n : nat)   (* PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
                                     PUSHOFFSETCLOSURE n *)
 | Istop.                         (* STOP *)
+
+(** GRAB with the signed operand [w] ([int required = *pc++]). *)
+Definition grab_instr (w : Z) : instr :=
+  if w <? 0 then Igrabneg (Z.to_nat (- w)) else Igrab (Z.to_nat w).
 
 (** The [n] label operands at [p], each relative to the first one
     ([pc + pc[i]] with [pc] at the first operand, rocq_interp.c:856-870). *)
@@ -354,7 +361,9 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
     | APPTERM3 => let* sz := fetch_count c p in Some (Iappterm 3 sz, p + 1)
     | RETURN => let* n := fetch_count c p in Some (Ireturn n, p + 1)
     | RESTART => Some (Irestart, p)
-    | GRAB => let* n := fetch_count c p in Some (Igrab n, p + 1)
+    | GRAB =>
+        (* [int required = *pc++]: a signed operand *)
+        let* w := fetch c p in Some (grab_instr w, p + 1)
     | CLOSURE =>
         let* nvars := fetch_count c p in
         (* [Code_val(accu) = pc + *pc]: relative to the label word *)
@@ -562,6 +571,13 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
         let* (ra, e, x, sp) := pop_frame sp in
         Some (Continue (mkState ra sp
                           (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x))
+  | Igrabneg n =>
+      (* GRAB with a negative operand [-n]: [rocq_extra_args >= required]
+         always holds and [rocq_extra_args -= required] adds [n]. Rocq
+         emits [GRAB -1] for a fixpoint body without a leading lambda
+         ([add_grabrec] with arity 0): the arguments all become extra
+         arguments, applied to the value of the body by its RETURN 0. *)
+      Some (Continue (mkState (Cpos p) sp accu env (extra + n)))
   | Iclosure nvars lbl =>
       (* CLOSURE (rocq_interp.c:828-844): the free variables are [accu] and
          the [nvars - 1] words on top of the stack. *)
@@ -859,6 +875,10 @@ Inductive step_rel : state -> outcome -> Prop :=
     step_rel (mkState pc sp accu env extra)
       (Continue (mkState ra sp'' (Vclos (Cpos (p - 3)) closure_info (env :: args))
                    e x))
+| SR_grabneg pc sp accu env extra n p :
+    decode c pc = Some (Igrabneg n, p) ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp accu env (extra + n)))
 | SR_closure pc sp accu env extra nvars lbl p fvs sp' :
     decode c pc = Some (Iclosure nvars lbl, p) ->
     pop_vals nvars (if nvars is O then sp else SVal accu :: sp) = Some (fvs, sp') ->
@@ -1055,6 +1075,7 @@ Local Ltac solve_rule :=
   | solve [eapply SR_restart; eauto; lia]
   | solve [eapply SR_grab; eauto; lia]
   | solve [eapply SR_grab_partial; eauto; lia]
+  | solve [eapply SR_grabneg; eauto; lia]
   | solve [eapply SR_closure; eauto; lia]
   | solve [eapply SR_makeblock0; eauto; lia]
   | solve [eapply SR_makeblock; eauto; lia]

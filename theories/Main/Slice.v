@@ -60,8 +60,8 @@
       discharged later from the well-formedness of the inductive
       declarations in [Σ] and the translation. (Rocq 9.3.0's PUSHACCMANY
       also required that no [Llet] has a variable as its definition; the
-      verified C has the upstream fix, rocq-prover/rocq PR #22931, see
-      c/DISCREPANCIES.md.)
+      target, Rocq 9.3.1, and so the verified C, have the upstream fix,
+      rocq-prover/rocq PR #22931, see c/DISCREPANCIES.md row 137.)
     - [Hterm : eval ρ lam v] (L1 termination): the simulation is forward
       (L1 evaluation ⇒ L2 run), so the L1 value must exist. Discharged
       later either by the converse simulation (an L2 run to STOP comes from

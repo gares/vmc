@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Rocq 9.3.0's test-suite files on several Rocq installations and
+"""Run the test-suite files of rocq/ (Rocq 9.3.1) on several Rocq installations and
 compare them (scripts/vmtest.sh is the entry point).
 
 Usage: vmtest.py --testsuite DIR --work DIR [--set vm|all] [-j N]

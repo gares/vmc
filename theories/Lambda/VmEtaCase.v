@@ -1,0 +1,337 @@
+(** * [case_bodies_meta] from [eta_inv] (PLAN.md, M3)
+
+    [case_bodies_meta_of_inv]: the hypothesis [VmEta.case_bodies_meta] (the
+    return-type and branch part of [VmInv.em_frame_case]) holds under
+    [wf Σ], [VmInv.mono_inds Σ] and [EtaInv.eta_inv Σ]; hence
+    [eta_meta_of_inv'] derives [VmInv.eta_meta] from [eta_inv] and
+    [VmEta.clos_prod] alone.
+
+    Below two matches with spine-convertible scrutinees, [VmEtaSpine]
+    gives the same inductive type, eta-convertible parameters and binder
+    contexts equal up to names; [mono_inds] gives the same (empty)
+    universe instance ([VmInv.case_instance]). Then:
+    - {b Return types.} Both are typed by sorts, in
+      [Γ ,,, inst_case_predicate_context p1] and in
+      [Γ2 ,,, inst_case_predicate_context p2]; these contexts are related
+      by [ctx_eta] ([ctx_eta_inst_case]): the binder context has no let-in
+      (the hypothesis [is_assumption_context] of [frame_rel]) and its types
+      are instantiated with eta-convertible parameters below [k] binders
+      ([conv_subst_k]).
+    - {b Annotations.} Once the return types are convertible, [ei_relevance]
+      gives the relevance of their sorts, which typing fixes as
+      [ci_relevance] ([isSortRel]); [ci_ind] and [ci_npar] are equal.
+    - {b Branches.} Each body is typed by [case_branch_type] in the
+      instantiated branch context ([ctx_eta_inst_case] again); the two
+      branch types are eta-convertible ([conv_branch_type]): lifted
+      predicates ([VmEtaSpine.conv_ptm], weakening), indices of the
+      constructor instantiated with the two parameter lists
+      ([conv_subst_k], their scoping from the declaration:
+      [open_branch_indices]), and the constructor applied to the lifted
+      parameters and the same arguments.
+
+    [conv_subst_k] is the beta trick of [VmEtaSpine.conv_subst_args]
+    ([subst0 (rev s) N] for eta-convertible [s]) after weakening the
+    substituted terms by [k] and renaming the [k] inner variables of the
+    term above the substituted ones ([subst_k_perm]). *)
+
+From Stdlib Require Import List PeanoNat Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames Universes.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
+  PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
+  PCUICWellScopedCumulativity PCUICSigmaCalculus PCUICClosed PCUICClosedTyp PCUICInversion
+  PCUICConversion PCUICSR PCUICValidity PCUICCasesContexts PCUICOnFreeVarsConv PCUICGlobalEnv
+  PCUICWeakeningEnvTyp.
+From VMC.Spec Require Import ConvEta ConvEtaWeak EtaInv.
+From VMC.Lambda Require Import Translate Conv VmInv VmEtaCtor VmEtaSpine VmEta.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+Set Default Goal Selector "!".
+
+(** ** Substitution below binders as a substitution at depth 0 *)
+
+(** The renaming that moves [k] inner variables above [n] outer ones. *)
+Definition perm_ren (k n : nat) (i : nat) : nat :=
+  if i <? k then n + i else if i <? k + n then i - k else i.
+
+Lemma subst_k_perm s k t :
+  subst s k t = subst0 (map (lift0 k) s) (rename (perm_ren k #|s|) t).
+Proof.
+rw subst_inst_aux subst0_inst rename_inst rename_inst_assoc.
+apply: inst_ext => i; rw /subst_compose /ren /perm_ren /up /subst_fn /=.
+case: (Nat.ltb_spec i k) => Hik.
+- have -> : (k <=? i) = false by apply/Nat.leb_spec0; lia.
+  rw subst_consn_ge; first by rw length_map; lia.
+  by rw length_map /ids; f_equal; lia.
+- have -> : (k <=? i) = true by apply/Nat.leb_spec0; lia.
+  case: (Nat.ltb_spec i (k + #|s|)) => Hin.
+  + rw subst_consn_lt; first by rw length_map; lia.
+    rw /subst_fn nth_error_map.
+    have [x Hx] : exists x, nth_error s (i - k) = Some x.
+    { by case E: nth_error => [x|]; [exists x|move/nth_error_None: E; lia]. }
+    by rw Hx /= lift0_rename.
+  + rw subst_consn_ge; first by rw length_map; lia.
+    have -> : nth_error s (i - k) = None by apply/nth_error_None; lia.
+    by rw length_map /ids /=; f_equal; lia.
+Qed.
+
+Section CaseBodies.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+
+Local Abbreviation conv_sq := (conv_sq Σ).
+
+Lemma open_ext n m P t :
+  on_free_vars (shiftnP n (shiftnP m P)) t = on_free_vars (shiftnP (n + m) P) t.
+Proof. exact: on_free_vars_ext (shiftnP_add _ _ _). Qed.
+
+(** ** Substitution of eta-convertible terms below binders
+
+    [subst s1 k X =η subst s2 k X] in [Γ ,,, Δ] ([#|Δ| = k]), by the beta
+    trick of [VmEtaSpine.conv_subst_args] on [X] with its [k] inner variables
+    renamed above the substituted ones ([subst_k_perm]). *)
+Lemma conv_subst_k Γ Δ k s1 s2 X :
+  #|Δ| = k -> is_closed_context (Γ ,,, Δ) -> Forall2 (conv_sq Γ) s1 s2 ->
+  forallb (is_open_term Γ) s1 -> forallb (is_open_term Γ) s2 ->
+  on_free_vars (shiftnP (k + #|s1| + #|Γ|) xpred0) X ->
+  conv_sq (Γ ,,, Δ) (subst s1 k X) (subst s2 k X).
+Proof.
+move=> Ek HΔ H12 Ho1 Ho2 HX.
+have Hl : #|s2| = #|s1| by elim: H12 => //= ? ? ? ? _ _ ->.
+rw (subst_k_perm s1) (subst_k_perm s2) Hl.
+rw -[map (lift0 k) s1]List.rev_involutive -[map (lift0 k) s2]List.rev_involutive.
+have Hlift : forall t, is_open_term Γ t -> is_open_term (Γ ,,, Δ) (lift0 k t).
+{ move=> t Ht; have := is_open_term_lift Γ [] Δ t; rw /= Ek; exact. }
+apply: (conv_subst_args Σ wfΣ) => //.
+- apply: Forall2_rev; elim: H12 Ho1 Ho2 => [|a1 a2 l1 l2 [Ha] _ IH] //= /andP [Ha1 Hl1] /andP [Ha2 Hl2].
+  constructor; last exact: IH.
+  by constructor; rw -Ek; apply: convSpecη_lift0.
+- rw forallb_rev forallb_map; apply: forallb_impl Ho1 => t _; exact: Hlift.
+- rw forallb_rev forallb_map; apply: forallb_impl Ho2 => t _; exact: Hlift.
+- rw on_free_vars_rename; apply: on_free_vars_impl HX => i.
+  rw /= /shiftnP /perm_ren !length_app List.length_rev length_map dummy_ctx_length Ek.
+  repeat case: (Nat.ltb_spec _ _) => //=; lia.
+Qed.
+
+(** ** Instantiated binder contexts up to eta *)
+
+Lemma inst_case_context_cons pars u d ctx :
+  inst_case_context pars u (d :: ctx) =
+  inst_case_context pars u ctx ,, subst_decl (List.rev pars) #|ctx| (subst_instance u d).
+Proof. by rw /inst_case_context subst_context_snoc; len; rw Nat.add_0_r. Qed.
+
+(** Binder contexts without let-ins, equal up to names, instantiated with
+    eta-convertible parameters (and the same universe instance). *)
+Lemma ctx_eta_inst_case Γ Γ2 pars1 pars2 u ctx1 ctx2 :
+  is_closed_context (Γ ,,, inst_case_context pars1 u ctx1) ->
+  ctx_eta Σ Γ Γ2 -> Forall2 (conv_sq Γ) pars1 pars2 ->
+  forallb (is_open_term Γ) pars1 -> forallb (is_open_term Γ) pars2 ->
+  eq_context_upto_names ctx1 ctx2 -> Translate.is_assumption_context ctx1 ->
+  on_free_vars_ctx (closedP #|pars1| xpredT) ctx1 ->
+  ctx_eta Σ (Γ ,,, inst_case_context pars1 u ctx1) (Γ2 ,,, inst_case_context pars2 u ctx2).
+Proof.
+move=> + Hc Hp Ho1 Ho2 He; elim: He => [|d1 d2 c1 c2 Hd He IH] // HΓ.
+rw !inst_case_context_cons -(All2_length He).
+move: HΓ; rw inst_case_context_cons on_free_vars_ctx_snoc => /andP [HΓ _].
+case: Hd => [na na' T Ena|na na' b T Ena] //= Ha.
+rw on_free_vars_ctx_snoc => /andP [Hc1 HT].
+have HT' : on_free_vars (shiftnP (#|c1| + #|List.rev pars1| + #|Γ|) xpred0) (subst_instance u T).
+{ move: HT; rw /on_free_vars_decl /test_decl /= on_free_vars_subst_instance List.length_rev => HT.
+  apply: on_free_vars_impl HT => i; rw /shiftnP /closedP.
+  by repeat case: (Nat.ltb_spec _ _) => //=; lia. }
+have [H] := conv_subst_k Γ (inst_case_context pars1 u c1) #|c1| (List.rev pars1) (List.rev pars2)
+  (subst_instance u T) (inst_case_context_length _ _ _) HΓ (Forall2_rev _ _ _ _ _ Hp)
+  ltac:(by rw forallb_rev) ltac:(by rw forallb_rev) HT'.
+by apply: ctx_eta_cons; [exact: IH | done | exact: H].
+Qed.
+
+(** ** Scoping of the indices of a branch type *)
+
+Lemma ofv_subst_k p k s t :
+  forallb (on_free_vars p) s -> on_free_vars (shiftnP (k + #|s|) p) t ->
+  on_free_vars (shiftnP k p) (subst s k t).
+Proof.
+move=> Hs Ht; apply: on_free_vars_impl (on_free_vars_subst_gen _ p _ k _ Hs Ht) => i.
+rw /substP /shiftnP /strengthenP /=.
+case: (Nat.ltb_spec i k) => //= Hk.
+have -> : i + #|s| - (k + #|s|) = i - k by lia.
+by case: (Nat.ltb_spec _ _) => /= [|_]; [lia | case: (p (i - k))].
+Qed.
+
+(** The indices of the type of the branch for [cdecl], before the parameters
+    are substituted: their free variables are the [#|cstr_args cdecl|]
+    arguments and the parameters. *)
+Lemma open_branch_indices P ind i mdecl idecl cdecl u :
+  declared_constructor Σ (ind, i) mdecl idecl cdecl ->
+  forallb (on_free_vars (shiftnP (#|cstr_args cdecl| + context_assumptions (ind_params mdecl)) P))
+    (map (expand_lets_k (subst_instance u (ind_params mdecl)) #|cstr_args cdecl|)
+      (map (subst (inds (inductive_mind ind) u (ind_bodies mdecl)) (#|ind_params mdecl| + #|cstr_args cdecl|))
+        (map (subst_instance u) (cstr_indices cdecl)))).
+Proof.
+move=> decli.
+have := declared_constructor_closed_indices (wfΣ := wfΣ) decli.
+rw !forallb_map => H; apply: forallb_impl H => x _ Hx.
+rw /expand_lets_k -open_ext -(context_assumptions_subst_instance u).
+apply: ofv_subst_k.
+- apply: foron_free_vars_extended_subst.
+  rw on_free_vars_ctx_subst_instance.
+  apply: closed_ctx_on_free_vars; apply: declared_inductive_closed_params.
+  exact: decli.1.
+- rw extended_subst_length open_ext subst_instance_length (Nat.add_comm _ (context_assumptions _)).
+  apply: on_free_vars_lift_impl.
+  rw Nat.add_comm; apply: ofv_subst_k.
+  + apply: forallb_impl closed_inds => t _ Ht; exact: closed_on_free_vars.
+  + rw on_free_vars_subst_instance; apply: closedn_on_free_vars.
+    by apply: (closed_upwards _ Hx); len; lia.
+Qed.
+
+(** ** Branch types *)
+
+Lemma conv_lift0 Γ Δ t u :
+  is_closed_context (Γ ,,, Δ) -> is_open_term Γ t -> is_open_term Γ u ->
+  conv_sq Γ t u -> conv_sq (Γ ,,, Δ) (lift0 #|Δ| t) (lift0 #|Δ| u).
+Proof. by move=> HΔ Ht Hu [H]; constructor; apply: convSpecη_lift0. Qed.
+
+Lemma Forall2_conv_lift0 Γ Δ l1 l2 :
+  is_closed_context (Γ ,,, Δ) -> forallb (is_open_term Γ) l1 -> forallb (is_open_term Γ) l2 ->
+  Forall2 (conv_sq Γ) l1 l2 -> Forall2 (conv_sq (Γ ,,, Δ)) (map (lift0 #|Δ|) l1) (map (lift0 #|Δ|) l2).
+Proof.
+move=> HΔ + + H; elim: H => [|a1 a2 l1' l2' Ha _ IH] //= /andP [Ha1 Hl1] /andP [Ha2 Hl2].
+by constructor; [exact: conv_lift0 | exact: IH].
+Qed.
+
+Lemma Forall2_conv_refl Γ l : Forall2 (conv_sq Γ) l l.
+Proof. by elim: l => [|a l IH]; constructor => //; exact: conv_refl. Qed.
+
+(** The types of the branches for the same constructor of two matches with
+    eta-convertible parameters and predicates. *)
+Lemma conv_branch_type Γ Δ ind mdecl idecl pars1 pars2 u bctx1 bctx2 ptm1 ptm2 i cdecl :
+  declared_constructor Σ (ind, i) mdecl idecl cdecl ->
+  #|pars1| = context_assumptions (ind_params mdecl) ->
+  #|Δ| = #|cstr_args cdecl| -> is_closed_context (Γ ,,, Δ) ->
+  Forall2 (conv_sq Γ) pars1 pars2 ->
+  forallb (is_open_term Γ) pars1 -> forallb (is_open_term Γ) pars2 ->
+  is_open_term Γ ptm1 -> is_open_term Γ ptm2 -> conv_sq Γ ptm1 ptm2 ->
+  is_open_term (Γ ,,, Δ) (case_branch_type_gen ind mdecl idecl pars1 u bctx1 ptm1 i cdecl).2 ->
+  is_open_term (Γ ,,, Δ) (case_branch_type_gen ind mdecl idecl pars2 u bctx2 ptm2 i cdecl).2 ->
+  conv_sq (Γ ,,, Δ) (case_branch_type_gen ind mdecl idecl pars1 u bctx1 ptm1 i cdecl).2
+                    (case_branch_type_gen ind mdecl idecl pars2 u bctx2 ptm2 i cdecl).2.
+Proof.
+move=> decli Hn Hm HΔ Hp Ho1 Ho2 Ht1 Ht2 Ht Hb1 Hb2.
+have Hl : #|pars2| = #|pars1| by elim: Hp => //= ? ? ? ? _ _ ->.
+move: Hb1 Hb2; rw /case_branch_type_gen /= -Hm.
+set Xs := map (expand_lets_k _ _) _.
+move=> Hb1 Hb2; apply: mkApps_conv => //.
+{ exact: conv_lift0. }
+move: Hb1 Hb2; rw !on_free_vars_mkApps !forallb_app /= !andbT => /andP [_ /andP [_ Hc1]] /andP [_ /andP [_ Hc2]].
+apply: Forall2_app; last first.
+{ constructor => //; apply: mkApps_conv => //; first exact: conv_refl.
+  apply: Forall2_app; last exact: Forall2_conv_refl.
+  exact: Forall2_conv_lift0. }
+(* the indices *)
+have HXs : forallb (on_free_vars (shiftnP (#|Δ| + #|List.rev pars1| + #|Γ|) xpred0)) Xs.
+{ have := open_branch_indices (shiftnP #|Γ| xpred0) ind i mdecl idecl cdecl u decli.
+  rw List.length_rev Hn -Hm => H; apply: forallb_impl H => x _; by rw open_ext. }
+elim: Xs HXs => [|X Xs' IH] //= /andP [HX HXs'].
+constructor; last exact: IH.
+apply: conv_subst_k => //; rw ?forallb_rev //.
+exact: Forall2_rev.
+Qed.
+
+(** ** [case_bodies_meta] *)
+
+Lemma All2i_zip {A B C} (R1 : nat -> A -> B -> Type) (R2 : nat -> A -> C -> Type)
+    (Q : B -> Type) (P : B -> C -> Prop) n l a b :
+  All2i R1 n l a -> All2i R2 n l b -> All Q a ->
+  (forall i x y z, R1 i x y -> R2 i x z -> Q y -> P y z) -> Forall2 P a b.
+Proof.
+move=> H1; elim: H1 b => [n0|n0 x y l' a' Hxy _ IH] b H2 HQ HP.
+- by inversion H2; constructor.
+- inversion H2 as [|? ? z ? b' Hxz H2']; subst; inversion HQ as [|? ? Hy HQ']; subst.
+  by constructor; [exact: HP _ _ _ _ Hxy b' Hy | exact: IH Hxz HQ' HP].
+Qed.
+
+Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
+
+Theorem case_bodies_meta_of_inv : case_bodies_meta Σ.
+Proof.
+move=> Γ c1 c2 [ind np1 r1] p1 brs1 [ind' np2 r2] p2 brs2 o1 o2 HR _ Hs _ Ha Hb.
+have [Eind [Enp [Hpars [Hpctx]]]] :=
+  em_frame_case_head Σ wfΣ Hinv _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+move: Eind Enp => /= Eind Enp; subst ind' np2.
+have [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] := HR.
+have Eu : puinst p1 = puinst p2.
+{ by rw (case_instance Σ wfΣ Hmono _ _ _ _ _ _ _ H1) (case_instance Σ wfΣ Hmono _ _ _ _ _ _ _ H2). }
+have Hl := ctx_eta_length Σ _ _ Hc.
+have [T1' H1'] := typing_zip_inner Σ wfΣ _ (tCase {| ci_ind := ind; ci_npar := np1; ci_relevance := r1 |} p1 c1 brs1) o1 _ H1.
+have [T2' H2'] := typing_zip_inner Σ wfΣ _ (tCase {| ci_ind := ind; ci_npar := np1; ci_relevance := r2 |} p2 c2 brs2) o2 _ H2.
+have HΓ := wf_local_closed_context (wfΣ := wfΣ) (typing_wf_local H1').
+have Ho1 := subject_is_open_term (wfΣ := wfΣ) H1'.
+have Ho2 := open_len _ _ _ Hl (subject_is_open_term (wfΣ := wfΣ) H2').
+have [Hp1 Hx1 Hr1 _] := open_case_parts _ _ _ _ _ Ho1.
+have [Hp2 Hx2 Hr2 _] := open_case_parts _ _ _ _ _ Ho2.
+move: Ho1 => /= /and5P [_ _ _ _ Hbo1].
+have [mdecl [idecl [isd1 [ind1 [D1 _]]]]] := inversion_Case Σ wfΣ H1'.
+have [mdecl2 [idecl2 [isd2 [ind2 [D2 _]]]]] := inversion_Case Σ wfΣ H2'.
+have [? ?] := declared_inductive_inj (declared_inductive_to_gen (wfΣ := wfΣ) isd1)
+  (declared_inductive_to_gen (wfΣ := wfΣ) isd2).
+subst mdecl2 idecl2.
+destruct D1 as [ps1 _ pctx1 wfp1 _ wfpctx1 cpc1 pret1 _ rel1 _ _ _ ptm1 _ brsty1].
+destruct D2 as [ps2 _ pctx2 wfp2 _ wfpctx2 cpc2 pret2 _ rel2 _ _ _ ptm2 _ brsty2].
+have Ec1 := inst_case_predicate_context_eq cpc1.
+have Ec2 := inst_case_predicate_context_eq cpc2.
+move: wfpctx1 pret1 brsty1; rw /ptm1 /pctx1 Ec1 => wfpctx1 pret1 brsty1.
+move: wfpctx2 pret2 brsty2; rw /ptm2 /pctx2 Ec2 => wfpctx2 pret2 brsty2.
+have Hn1 : #|pparams p1| = context_assumptions (ind_params mdecl).
+{ rw (wf_predicate_length_pars wfp1).
+  case: isd1 => Hm _; exact: declared_minductive_ind_npars Hm. }
+(* the return types *)
+have Hpe : ctx_eta Σ (Γ ,,, inst_case_predicate_context p1) (Γ2 ,,, inst_case_predicate_context p2).
+{ rw /inst_case_predicate_context -Eu; apply: ctx_eta_inst_case => //.
+  exact: wf_local_closed_context wfpctx1. }
+split.
+{ exists (Γ2 ,,, inst_case_predicate_context p2), (tSort ps1), (tSort ps2).
+  by split => //; split; [constructor | split; [constructor | right; exists ps1, ps2]]. }
+move=> [Hret].
+(* the annotations *)
+have Er : r1 = r2.
+{ move: rel1 rel2 => /= <- <-; exact: ei_relevance _ Hinv _ _ _ _ _ _ Hpe pret1 pret2 Hret. }
+subst r2; split => //.
+(* the branches *)
+have Hptm := conv_ptm Σ wfΣ Γ p1 p2 HΓ Hp1 Hp2 Hx1 Hx2 Hr1 Hr2 Eu Hpars Hpctx (sq Hret).
+have Hpo1 := open_inst_ptm Γ p1 _ Hp1 Hx1 Hr1.
+have Hpo2 := open_inst_ptm Γ p2 _ Hp2 Hx2 Hr2.
+have HQ : All (fun br => Translate.is_assumption_context (bcontext br) ×
+    test_context_k (fun k => on_free_vars (closedP k xpredT)) #|pparams p1| (bcontext br)) brs1.
+{ apply: All_mix; first exact: forallb_All Hb.
+  apply: forallb_All; apply: forallb_impl Hbo1 => br _ /andP [] //. }
+apply: (All2i_zip _ _ _ _ _ _ _ _ (All2i_nth_hyp _ _ _ brsty1) brsty2 HQ).
+move=> i cdecl br1 br2 [Hnth [He1 [wfl1 [Hty1 Hs1]]]] [He2 [wfl2 [Hty2 Hs2]]] [Ha1 Hc1].
+have decli : declared_constructor Σ (ind, i) mdecl idecl cdecl by split.
+have He : eq_context_upto_names (bcontext br1) (bcontext br2).
+{ by etransitivity; [exact: He1 | symmetry; exact: He2]. }
+split; first by constructor.
+move: wfl1 Hty1 Hs1; rw case_branch_type_fst (inst_case_branch_context_eq He1) => wfl1 Hty1 Hs1.
+move: wfl2 Hty2 Hs2; rw case_branch_type_fst (inst_case_branch_context_eq He2) => wfl2 Hty2 Hs2.
+have Hm : #|inst_case_branch_context p1 br1| = #|cstr_args cdecl|.
+{ by rw inst_case_branch_context_length (All2_length He1) cstr_branch_context_length. }
+have HΔ := wf_local_closed_context (wfΣ := wfΣ) wfl1.
+exists (Γ2 ,,, inst_case_branch_context p2 br2); do 2 eexists.
+split.
+{ rw /inst_case_branch_context -Eu; apply: ctx_eta_inst_case => //.
+  by rw -test_context_k_closed_on_free_vars_ctx. }
+split; first by constructor; exact: Hty1.
+split; first by constructor; exact: Hty2.
+left; rw /case_branch_type -Eu.
+apply: (conv_branch_type _ _ _ _ _ _ _ _ _ _ _ _ _ _ decli Hn1 Hm HΔ Hpars Hp1 Hp2 Hpo1 Hpo2 Hptm).
+- exact: subject_is_open_term Hs1.
+- move: (subject_is_open_term (wfΣ := wfΣ) Hs2); rw /case_branch_type -Eu.
+  apply: open_len.
+  by rw !length_app !inst_case_branch_context_length Hl (All2_length He).
+Qed.
+
+(** [eta_meta] from [eta_inv] and [clos_prod] alone. *)
+Corollary eta_meta_of_inv' : clos_prod Σ -> eta_meta Σ.
+Proof. by move=> Hclos; exact: eta_meta_of_inv Σ wfΣ Hinv Hclos case_bodies_meta_of_inv. Qed.
+
+End CaseBodies.

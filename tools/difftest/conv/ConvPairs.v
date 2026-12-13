@@ -130,9 +130,8 @@ VMCConv "illtyped_param" (fun x : list nat => match x with nil => 0 | _ => 1 end
   with (fun x : list bool => match x with nil => 0 | _ => 1 end).
 VMCConv "illtyped_domain" (fun x : nat => O) with (fun x : bool => O).
 
-(** * Outside the fragment *)
+(** * Outside the fragment (fixpoints: tools/difftest/conv/FixPairs.v) *)
 VMCConv "skip_const" (Nat.add 1 1) with 2.
-VMCConv "skip_fix" (fix f (n : nat) : nat := n) with (fun n : nat => n).
 VMCConv "skip_let" (let x := 1 in x) with 1.
 
 (** * Extended constructor tags (rocq-prover/rocq#22760)
@@ -142,7 +141,7 @@ VMCConv "skip_let" (let x := 1 in x) with 1.
     is the extra tag. Rocq 9.3.0's [Vmvalues.branch_arg] gives the
     arguments of such a constructor, in [branch_of_switch], the levels
     [k+1 .. k+arity] instead of [k .. k+arity-1]; the model mirrors the
-    fixed [branch_arg] (PR #22811). A branch whose value, at depth
+    fixed [branch_arg] (PR #22811, in Rocq 9.3.1). A branch whose value, at depth
     [k+arity], compares an argument with the next fresh variable shows the
     difference: Rocq 9.3.0's [Vconv] accepts the pair [big_ext_bug], which
     is not convertible. *)

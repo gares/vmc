@@ -60,7 +60,7 @@ The main theorem as stated in PLAN.md ("t, u well-typed") must say "of the same 
   term is closed); `eval_wt_ar` and `denote_lift` on `otr`.
 - Conv.v: `conv_term_sound` on `vm_lambda_of_term` (`conv_term_sound_otr`, `conv_term_sound_lot`).
 - `branch_arg` mirrors `Vmvalues.branch_arg` after rocq-prover/rocq PR #22811 (issue #22760,
-  Rocq 9.4); Rocq 9.3.0 is off by one for constructors with extended tags (≥ 245 non-constant
+  Rocq 9.3.1 and 9.4); Rocq 9.3.0 is off by one for constructors with extended tags (≥ 245 non-constant
   constructors).
 
 ## Open

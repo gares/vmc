@@ -19,7 +19,8 @@ Checks (PLAN.md, workstream F, "Rewrite check"):
 
 Rows of category `upstream-fix` (a later upstream bug fix applied on purpose,
 the only rewrites that change behaviour) are checked in the same way, their
-ORIG quoting the 9.3.0 code, and are listed in the report.
+ORIG quoting the pinned upstream code, and are listed in the report (none
+since the pin moved to Rocq 9.3.1, which contains the fixes).
 
 Exit status 0 when everything passes (drift warnings allowed), 1 otherwise.
 
@@ -459,8 +460,8 @@ def main():
                              % (tag, fname, lo, min(ds)))
 
     # rows of category `upstream-fix`: deliberate behaviour changes (a later
-    # upstream bug fix applied to the 9.3.0 code); their ORIG still quotes
-    # 9.3.0 and is checked as above
+    # upstream bug fix applied to the pinned code); their ORIG quotes the
+    # pinned code and is checked as above
     fixes = [r.num for r in rows if "upstream-fix" in r.category]
     if fixes:
         rep.info("deliberate behaviour changes (upstream-fix rows): %s"

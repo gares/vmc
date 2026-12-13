@@ -143,6 +143,7 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
           need_le T p' (Z.of_nat r.1) &&
           (if n is O then (if need T p' is Some (_, z') then (z' <=? r.2)%nat else false) else true) &&
           entry_ok T (p' - 3)
+      | Igrabneg _ => need_le T p' (Z.of_nat (Nat.min r.1 r.2))
       | Iswitch nc nb => switch_ok c T p' nc nb r
       | Iensurestackcapacity n => (0 <=? n) && need_le T p' (n + Z.of_nat entry_max)
       | Ibranch lbl => succ_le T lbl 0 r
@@ -209,6 +210,9 @@ Section sweep.
              && le_m p' (Z.of_nat entry_max)
           then (if Tq p' is Some (n', z') then Some (Nat.max n' z', if n is O then z' else 0%nat) else None)
           else None
+      | Igrabneg _ =>
+          (* [rocq_extra_args] grows: [p'] is reached with extra arguments *)
+          if Tq p' is Some (n', z') then Some (Nat.max n' z', Nat.max n' z') else None
       | Iswitch nc nb => sw_need p' nc nb
       | Iensurestackcapacity n =>
           if (0 <=? n) && le_m p' (n + Z.of_nat entry_max) then Some (0, 0)%nat else None
@@ -722,6 +726,10 @@ case: i Hd Hex Hok Hplain => /=.
     move: Hfr Hs. rw frames_ok_vals items_ok_vals => Hfr /andP [Hargs Hs].
     case: (pop_frame_ok _ _ _ _ _ _ _ E2 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
     constructor=> //=. by rw Hok3 He Hargs.
+(* Igrabneg *)
+- move=> n Hd [<-] Hok Hp. apply: Hp => //. constructor=> //=.
+  apply: (need_le_ret _ _ _ _ _ _ Hok). move: Hc. rw /margin.
+  case: (extra) => /= [|x]; lia.
 (* Iclosure *)
 - move=> nv lbl Hd. case E: pop_vals => [[fvs sp2]|] // [<-] /andP [Hok Hlbl] Hp. apply: Hp => //.
   have [Esp Hl] := pop_vals_inv _ _ _ _ E.
@@ -910,6 +918,7 @@ destruct op; cbn iota beta zeta;
          | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
          | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
+         | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
          end;
   move=> H; try discriminate H; injection H as <- <-; split=> //.
 Qed.

@@ -315,11 +315,12 @@ Section sim.
          (constructor; [exact: RInt|done]) ]).
     (* GRAB, enough arguments *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
-      move: Hstep; dec Hf.
-      case: (Z.leb_spec 0 req) => Hr0; last by rw (fetch_count_neg _ _ _ Hreq).
-      rw (fetch_count_of _ _ _ Hreq Hr0); simpl_exec.
-      have -> : (Z.to_nat req <=? extra)%nat = true by apply Nat.leb_le; lia.
-      case=> <-. eexists; split; first done; split => //=. lia.
+      move: Hstep; dec Hf. rw fetch_operand Hreq /M.grab_instr.
+      case: (Z.ltb_spec req 0) => Hr0; simpl_exec.
+      + (* GRAB with a negative operand (GRAB -1): [rocq_extra_args] grows *)
+        case=> <-. eexists; split; first done; split => //=. lia.
+      + have -> : (Z.to_nat req <=? extra)%nat = true by apply Nat.leb_le; lia.
+        case=> <-. eexists; split; first done; split => //=. lia.
     (* GRAB, too few arguments *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       have Hr0 : 0 ≤ req by lia.
@@ -328,7 +329,9 @@ Section sim.
       have Hsub : h ⊆ <[b := Block Closure_tag (WCode (pc - 2) :: WInt 2 :: env3 ::
                                                 take (S extra) stk)]> h
         by exact: insert_subseteq.
-      move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hreq Hr0); simpl_exec.
+      move: Hstep; dec Hf. rw fetch_operand Hreq /M.grab_instr.
+      have -> : (req <? 0) = false by apply Z.ltb_ge.
+      simpl_exec.
       have -> : (Z.to_nat req <=? extra)%nat = false by apply Nat.leb_gt; lia.
       case Ep: M.pop_vals => [[args sp1]|] //.
       case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] // [<-].

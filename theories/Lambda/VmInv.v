@@ -34,7 +34,7 @@
     ** The corrections to [vm_inv]
 
     As first stated, [vm_inv] held for no relation containing the same-type
-    pairs; three fields were weakened in Conv.v, each to the order in which
+    pairs; its fields were weakened in Conv.v, each to the order in which
     the VM compares the parts:
     - [inv_prod] gave [eq_binder_annot] before the domains are compared:
       [P -> P] ([P : SProp], irrelevant binder) and [Prop -> P] (relevant
@@ -49,8 +49,22 @@
     - [inv_frame] applied to any terms [c1 =η c2]: [(fun x : nat => 0) 0]
       and [(fun x : bool => 0) true] have type [nat], the heads are
       convertible by eta, the arguments have types [nat] and [bool]; now
-      only for rigid terms ([Conv.rigid]: a variable, sort, inductive type or
-      constructor under frames), which are the only ones the VM decomposes.
+      only for terms with the same rigid head (a variable, sort, inductive
+      type or constructor) under pairwise convertible frames
+      ([Conv.spine_conv]), which is what the VM has checked when it
+      decomposes two stacks. Rigid heads under convertible terms do not
+      suffice (the first version): [match true with true => fun x : nat => 0 | ..]
+      and the same with [bool] are convertible (iota, eta), and so are
+      [f true] and [f false] for a let-bound
+      [f := fun (b : bool) (y : if b then nat else bool) => 0]
+      (delta, beta, eta); applied to [0] and [true] they have type [nat].
+    - [frame_rel] required the same [case_info] before the return types are
+      compared: with [z : sEmpty] (an empty inductive type in [SProp]) and
+      [x : bool], [match (match x return sEmpty with _ => z) return nat with end]
+      and [match (match x return bool with _ => true) return nat with _ => 0]
+      have type [nat], the inner matches have return types in [SProp] and
+      [Set], hence different [ci_relevance] (fixed by typing,
+      [isSortRel]); now under the convertibility of the return types.
 
     ** What is proved, and from what
 
@@ -69,6 +83,17 @@
       [inversion_Construct], [mono_inds]).
     - [inv_frame] ([R_vm_frame]): from [em_frame_app], [em_frame_case]; the
       universe instance of a match is [[]] ([inversion_Case], [mono_inds]).
+      Frames of different kinds are never compared (the VM's
+      [compare_stack]): [frame_rel] is trivial on them, and [em_frame_app],
+      [em_frame_case] are stated on two frames of the same kind.
+    - [inv_fix] ([R_vm_fix], fixpoints): [inversion_Fix] on both sides:
+      the types of the functions are types (the "both types" case of
+      [R_vm]); once they are eta-convertible, the relevances of the
+      binders agree ([em_relevance], each type being typed at the
+      relevance of its binder, [isTypeRel]) and the bodies are typed in
+      the contexts of the functions at the lifted types; these contexts
+      are eta-convertible ([ctx_eta_fix], weakening of [=η],
+      [convSpecη_lift0]). No new hypothesis.
 
     ** The eta facts ([eta_meta])
 
@@ -78,7 +103,24 @@
     [fun y : B => y] and to [fun x : A => x]); a proof would go through
     domain-erased terms. Uniqueness of types up to eta also needs the
     rigidity of the terms: under cumulativity [fun x : Type@{i} => f x] and
-    [f : Type@{j} -> C] have types with different domains. *)
+    [f : Type@{j} -> C] have types with different domains.
+
+    VmEta.v derives [eta_meta] ([VmEta.eta_meta_of_inv]) from three
+    standard inversion properties of eta-conversion ([EtaInv.eta_inv]),
+    plus [VmEta.clos_prod] (closures denote functions) and
+    [VmEta.case_bodies_meta] (typing of match bodies, no new eta
+    metatheory).
+
+    ** [eta_meta] is false ([eta_meta_false], [R_vm_not_vm_inv])
+
+    [clos_term] holds of every variable (the closure of code
+    [Lapp (Lrel 1) [Lrel 0]] denotes [tRel 0], [clos_term_rel]), so
+    [inv_eta]/[em_fun] would give a product type to [x : SProp]. The
+    hypotheses of [R_vm_vm_inv], hence of [Main.vm_conv_sound_typed], are
+    contradictory for every [Σ] until the denotation of closures
+    ([Denote.den_clos], [Otr.o_lam]) is restricted to abstractions and
+    partially applied constructors up to reduction (what evaluating
+    well-typed code produces); this is not an eta issue. *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
@@ -87,8 +129,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
   PCUICRedTypeIrrelevance PCUICClosedTyp PCUICInversion PCUICConversion PCUICSR
   PCUICValidity PCUICWeakeningTyp.
-From VMC.Spec Require Import ConvEta.
-From VMC.Lambda Require Import Translate Denote Conv.
+From VMC.Spec Require Import ConvEta ConvEtaWeak EtaInv.
+From VMC.Lambda Require Import Syntax Otr Translate Denote Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -97,29 +139,13 @@ Set Default Goal Selector "!".
 Section RVm.
 Context {cf : checker_flags} (Σ : global_env_ext).
 
-(** ** Contexts up to eta *)
+(** ** Contexts up to eta ([EtaInv.ctx_eta]) *)
 
-Definition ctx_eta_decl (Δ Δ' : context) (d d' : context_decl) : Type :=
-  (decl_body d = decl_body d') × (Σ ;;; Δ |- decl_type d =η decl_type d').
-
-Definition ctx_eta (Γ Γ' : context) : Prop := ∥ All2_fold ctx_eta_decl Γ Γ' ∥.
-
-Lemma ctx_eta_refl Γ : ctx_eta Γ Γ.
-Proof.
-  constructor; elim: Γ => [|d Γ IH]; constructor => //.
-  by split => //; exact: convSpecη_refl.
-Qed.
-
-Lemma ctx_eta_cons Γ Γ' d d' :
-  ctx_eta Γ Γ' -> decl_body d = decl_body d' -> Σ ;;; Γ |- decl_type d =η decl_type d' ->
-  ctx_eta (Γ ,, d) (Γ' ,, d').
-Proof. by move=> [H] Eb Ht; constructor; constructor. Qed.
-
-Lemma ctx_eta_pres Γ Γ' : ctx_eta Γ Γ' -> ∥ All2_fold (fun _ _ => pres_let_bodies) Γ Γ' ∥.
-Proof.
-  move=> [H]; constructor; elim: H => [|d d' Γ0 Γ0' _ IH [Eb _]]; constructor => //.
-  by rw /pres_let_bodies Eb; case: (decl_body d').
-Qed.
+Local Abbreviation ctx_eta := (ctx_eta Σ).
+Local Abbreviation ctx_eta_refl := (ctx_eta_refl Σ).
+Local Abbreviation ctx_eta_cons := (ctx_eta_cons Σ).
+Local Abbreviation ctx_eta_pres := (ctx_eta_pres Σ).
+Local Abbreviation ctx_eta_length := (ctx_eta_length Σ).
 
 Lemma ctx_eta_lb Γ Γ' : ctx_eta Γ Γ' -> ctx_lb Γ' Γ.
 Proof.
@@ -127,8 +153,6 @@ Proof.
   by rw /pres_let_bodies -Eb; case: (decl_body d).
 Qed.
 
-Lemma ctx_eta_length Γ Γ' : ctx_eta Γ Γ' -> #|Γ'| = #|Γ|.
-Proof. by move=> [H]; rw (All2_fold_length H). Qed.
 
 (** ** The relation *)
 
@@ -309,7 +333,9 @@ Definition types_rel (Γ : context) (T1 T2 : term) : Prop :=
     well-typed terms have the same head shape, injectivity of products
     and inductive types up to eta, uniqueness of types up to eta for rigid
     terms). MetaRocq has no such metatheory; they are hypotheses, one per
-    use. *)
+    use, derived in VmEta.v from [EtaInv.eta_inv] and two non-eta facts.
+    {b [em_fun] is false} as stated ([eta_meta_false] below): [clos_term]
+    is too weak. *)
 Record eta_meta : Prop := {
   (** eta-convertible types have sorts of the same relevance *)
   em_relevance Γ Γ2 A1 A2 s1 s2 :
@@ -336,26 +362,93 @@ Record eta_meta : Prop := {
     i1 = i2 /\ Forall2 (conv_sq Σ Γ) pars1 pars2;
   (** below an application, eta-convertible rigid terms have
       eta-convertible domains (uniqueness of types up to eta for rigid
-      terms) *)
-  em_frame_app Γ c1 c2 a1 f2 o1 o2 :
-    R_vm Γ (zip c1 (F_app a1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
-    rigid c1 -> rigid c2 -> conv_sq Σ Γ c1 c2 ->
-    exists a2, f2 = F_app a2 /\ R_vm Γ a1 a2;
+      terms); the frames of both sides have the same kind (the VM's
+      [compare_stack]) *)
+  em_frame_app Γ c1 c2 a1 a2 o1 o2 :
+    R_vm Γ (zip c1 (F_app a1 :: o1)) (zip c2 (F_app a2 :: o2)) -> #|o1| = #|o2| ->
+    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> R_vm Γ a1 a2;
   (** below a match, eta-convertible rigid scrutinees have the same
       inductive type with eta-convertible parameters, so the annotations,
       binder contexts and (eta-convertible instantiated contexts) return
       types are comparable, and the branches once the return types are
       convertible *)
-  em_frame_case Γ c1 c2 ci1 p1 brs1 f2 o1 o2 :
-    R_vm Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
-    rigid c1 -> rigid c2 -> conv_sq Σ Γ c1 c2 ->
-    exists ci2 p2 brs2, f2 = F_case ci2 p2 brs2 /\
-    ci1 = ci2 /\ Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
+  em_frame_case Γ c1 c2 ci1 p1 brs1 ci2 p2 brs2 o1 o2 :
+    R_vm Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (F_case ci2 p2 brs2 :: o2)) -> #|o1| = #|o2| ->
+    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 ->
+    Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
-    R_vm (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
-    (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
-     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
-               R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2) }.
+    (is_assumption_context (pcontext p1) ->
+     forallb (fun br => is_assumption_context (bcontext br)) brs1 ->
+     R_vm (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
+     (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
+      ci1 = ci2 /\
+      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+                R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)) }.
+
+(** ** [inv_eta] fails for [R_vm]: closures denote too many terms
+
+    [clos_term t] ([Conv.clos_term]) only says that [t] is denoted by a
+    closure value, and [Denote.den_clos] (like [Otr.o_lam]) relates a
+    closure of code [b] to any [t] whose application to fresh variables
+    has code [b], without typing: [tRel n] is denoted by the closure of
+    code [Lapp (Lrel (S n)) [Lrel 0]] ([clos_term_rel]). So [inv_eta]
+    applies to a variable [x : SProp], and its conclusion, which [R_vm]
+    can only meet by typing [x y], is false ([R_vm_not_vm_inv]); hence
+    [eta_meta] (field [em_fun]) is false for every [Σ]
+    ([eta_meta_false]), and so is the conjunction of the hypotheses of
+    [R_vm_vm_inv]. This is not about eta: the fix is on the side of the
+    denotation of closures (only abstractions and partially applied
+    constructors, up to reduction, which is what evaluating well-typed
+    code produces), see [clos_prod] below. *)
+
+Lemma clos_term_rel n : clos_term Σ (tRel n).
+Proof.
+  exists [], 1, (Lapp (Lrel (S n)) [Lrel 0]).
+  have := den_clos Σ [] [] (tRel n) 1 (Lapp (Lrel (S n)) [Lrel 0]) (Forall2_nil _) ltac:(lia).
+  rw subst_empty; apply.
+  apply: (o_app Σ (tRel (S n)) [tRel 0]) => //; first exact: o_rel.
+  by constructor; [exact: o_rel | constructor].
+Qed.
+
+Section NotVmInv.
+Context (wfΣ : wf Σ).
+
+Let Γ0 := [vass (mkBindAnn nAnon Relevant) (tSort sSProp)].
+
+(** A variable whose type is a sort has no product type. *)
+Lemma rel_sort_not_prod Γ n d s na A B :
+  nth_error Γ n = Some d -> decl_type d = tSort s ->
+  Σ ;;; Γ |- tRel n : tProd na A B -> False.
+Proof.
+  move=> Hn Hd /(inversion_Rel Σ wfΣ) [d' [_ [Hn' Hc]]].
+  move: Hn'; rw Hn => -[?]; subst d'.
+  move: Hc; rw Hd /= => Hc.
+  exact: ws_cumul_pb_Sort_Prod_inv _ Hc.
+Qed.
+
+Lemma ty_rel0 : Σ ;;; Γ0 |- tRel 0 : tSort sSProp.
+Proof. by have := @type_Rel cf Σ Γ0 0 _ wf_Γ0 erefl. Qed.
+
+Theorem R_vm_not_vm_inv : ~ vm_inv Σ R_vm.
+Proof.
+  move=> H.
+  have HR : R_vm Γ0 (tRel 0) (tRel 0) := R_vm_types Γ0 _ _ _ _ ty_rel0 ty_rel0.
+  have [na [A [Γ2 [T1 [T2 [_ [[H1] _]]]]]]] := inv_eta _ _ H _ _ _ HR (or_introl (clos_term_rel 0)).
+  move: H1; rw /= => /(inversion_App Σ wfΣ) [na' [A' [B' [Hf _]]]].
+  exact: rel_sort_not_prod (Γ0 ,, vass na A) 1 _ sSProp na' A' B' erefl erefl Hf.
+Qed.
+
+Theorem eta_meta_false : ~ eta_meta.
+Proof.
+  move=> Heta.
+  have [na1 [A1 [B1 [_ [_ [_ [[Hp] _]]]]]]] :=
+    em_fun Heta Γ0 Γ0 (tRel 0) (tRel 0) _ _ (ctx_eta_refl Γ0) ty_rel0 ty_rel0
+      (or_intror (ex_intro _ sSProp (ex_intro _ sSProp (conj erefl erefl))))
+      (or_introl (clos_term_rel 0)).
+  exact: rel_sort_not_prod Γ0 0 _ sSProp _ _ _ erefl erefl Hp.
+Qed.
+
+End NotVmInv.
 
 Section Discharge.
 Context (wfΣ : wf Σ) (Hmono : mono_inds) (Heta : eta_meta).
@@ -449,10 +542,12 @@ Qed.
 Lemma typing_zip_inner Δ t st T : Σ ;;; Δ |- zip t st : T -> ∑ T', Σ ;;; Δ |- t : T'.
 Proof.
   elim: st t T => [|f st IH] t T /=; first by move=> H; exists T.
-  move=> /IH [T' H]; case: f H => [a|ci p brs] /= H.
+  move=> /IH [T' H]; case: f H => [a|ci p brs|f ts] /= H.
   - by have [na [A [B [Ht _]]]] := inversion_App Σ wfΣ H; exists (tProd na A B).
   - have [mdecl [idecl [_ [indices [[ps ? ? _ _ _ _ _ _ _ _ Hc] _]]]]] := inversion_Case Σ wfΣ H.
     by eexists; exact: Hc.
+  - move: H; rw mkApps_app => /= H.
+    by have [na [A [B [_ [Ht _]]]]] := inversion_App Σ wfΣ H; exists A.
 Qed.
 
 Lemma case_instance Δ ci p c brs st T :
@@ -466,15 +561,106 @@ Qed.
 (** [inv_frame] *)
 Lemma R_vm_frame Γ c1 c2 f1 f2 o1 o2 :
   R_vm Γ (zip c1 (f1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
-  rigid c1 -> rigid c2 -> conv_sq Σ Γ c1 c2 -> frame_rel Σ R_vm Γ f1 f2.
+  spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> frame_rel Σ R_vm Γ f1 f2.
 Proof.
-  move=> HR Ho Hr1 Hr2 Hc; case: f1 HR => [a1|ci1 p1 brs1] HR.
-  - by have [a2 [-> Ha]] := em_frame_app Heta _ _ _ _ _ _ _ HR Ho Hr1 Hr2 Hc.
-  - have [ci2 [p2 [brs2 [Ef [Eci [Hpars [Hpctx [Hret Hbrs]]]]]]]] :=
-      em_frame_case Heta _ _ _ _ _ _ _ _ _ HR Ho Hr1 Hr2 Hc.
-    subst f2; rw /=; split => //; split => //.
+  move=> HR Ho Hr Hc.
+  case: f1 HR => [a1|ci1 p1 brs1|f1 ts1] HR; case: f2 HR => [a2|ci2 p2 brs2|f2 ts2] HR //=.
+  - exact: em_frame_app Heta _ _ _ _ _ _ _ HR Ho Hr Hc.
+  - have [Hpars [Hpctx Hbod]] := em_frame_case Heta _ _ _ _ _ _ _ _ _ _ _ HR Ho Hr Hc.
+    split => //.
     have [Γ2 [T1 [T2 [_ [[H1] [[H2] _]]]]]] := HR.
     by rw (case_instance _ _ _ _ _ _ _ H1) (case_instance _ _ _ _ _ _ _ H2).
+Qed.
+
+(** ** [inv_fix] *)
+
+Local Abbreviation fdecl := (fun (i : nat) (d : def term) => vass (dname d) (lift i 0 (dtype d))).
+
+Lemma app_context_snoc_rev (Γ Δ : context) (x : context_decl) (l : context) :
+  Γ ,,, Δ ,,, (List.rev l ++ [x]) = Γ ,,, (x :: Δ) ,,, List.rev l.
+Proof. by rw /app_context -!app_assoc. Qed.
+
+(** The contexts of the bodies of two blocks whose types are
+    eta-convertible are eta-convertible. *)
+Lemma ctx_eta_fix_gen Γ Γ2 m1 m2 :
+  forall Δ1 Δ2, ctx_eta (Γ ,,, Δ1) (Γ2 ,,, Δ2) ->
+  is_closed_context (Γ ,,, Δ1 ,,, List.rev (mapi_rec fdecl m1 #|Δ1|)) ->
+  Forall2 (fun d1 d2 => is_open_term Γ (dtype d1) /\ is_open_term Γ (dtype d2) /\
+                        conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2 ->
+  ctx_eta (Γ ,,, Δ1 ,,, List.rev (mapi_rec fdecl m1 #|Δ1|)) (Γ2 ,,, Δ2 ,,, List.rev (mapi_rec fdecl m2 #|Δ1|)).
+Proof.
+  elim: m1 m2 => [|d1 m1 IH] [|d2 m2] Δ1 Δ2 Hc Hcl H; inversion H as [|? ? ? ? [Ho1 [Ho2 [Hcv]]] H']; subst.
+  { exact: Hc. }
+  have E : forall d m k, List.rev (mapi_rec fdecl (d :: m) k) = List.rev (mapi_rec fdecl m (S k)) ++ [fdecl k d]
+    by [].
+  move: Hcl; rw E app_context_snoc_rev => Hcl; rw !E !app_context_snoc_rev.
+  have H1 : is_closed_context ((Γ ,,, Δ1) ,, fdecl #|Δ1| d1)
+    by move: Hcl; rw on_free_vars_ctx_app => /andP [].
+  have [HΓΔ _] := on_free_vars_ctx_snoc_impl H1.
+  apply: (IH m2 (fdecl #|Δ1| d1 :: Δ1) (fdecl #|Δ1| d2 :: Δ2)) => //.
+  apply: ctx_eta_cons => //=.
+  exact: (convSpecη_lift0 Σ Γ Δ1 _ _ HΓΔ Ho1 Ho2 Hcv).
+Qed.
+
+Lemma ctx_eta_fix Γ Γ2 m1 m2 :
+  ctx_eta Γ Γ2 -> is_closed_context (Γ ,,, fix_context m1) ->
+  Forall2 (fun d1 d2 => is_open_term Γ (dtype d1) /\ is_open_term Γ (dtype d2) /\
+                        conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2 ->
+  ctx_eta (Γ ,,, fix_context m1) (Γ2 ,,, fix_context m2).
+Proof. move=> Hc Hcl H; exact: (ctx_eta_fix_gen Γ Γ2 m1 m2 [] [] Hc Hcl H). Qed.
+
+(** [inv_fix]: the types of the functions of a block are types, its
+    bodies are typed in the context of the functions at the types of the
+    functions; the relevance of the binders from [em_relevance]. *)
+Lemma R_vm_fix Γ m1 m2 i1 i2 ts1 ts2 o1 o2 :
+  R_vm Γ (zip (tFix m1 i1) (map F_app ts1 ++ o1)) (zip (tFix m2 i2) (map F_app ts2 ++ o2)) ->
+  fix_rel Σ R_vm Γ m1 m2.
+Proof.
+  move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] Hlen.
+  have [U1 HF1] := typing_zip_inner _ _ _ _ H1.
+  have [U2 HF2] := typing_zip_inner _ _ _ _ H2.
+  have [d1 [_ [_ [Hty1 [Hbd1 _]]]]] := inversion_Fix Σ wfΣ HF1.
+  have [d2 [_ [_ [Hty2 [Hbd2 _]]]]] := inversion_Fix Σ wfΣ HF2.
+  have Hlc := ctx_eta_length _ _ Hc.
+  have typ1 : forall j x, nth_error m1 j = Some x ->
+      ∑ s, (Σ ;;; Γ |- dtype x : tSort s) × relevance_of_sort s = binder_relevance (dname x).
+  { move=> j x Ex; move: (All_nth_error _ _ _ _ _ Hty1 Ex) => /= -[_ [s [Hs [_ Hr]]]].
+    by exists s; split. }
+  have typ2 : forall j x, nth_error m2 j = Some x ->
+      ∑ s, (Σ ;;; Γ2 |- dtype x : tSort s) × relevance_of_sort s = binder_relevance (dname x).
+  { move=> j x Ex; move: (All_nth_error _ _ _ _ _ Hty2 Ex) => /= -[_ [s [Hs [_ Hr]]]].
+    by exists s; split. }
+  split.
+  { apply: Forall2_of_nth => // j x y Ex Ey.
+    have [s1 [Hs1 _]] := typ1 _ _ Ex.
+    have [s2 [Hs2 _]] := typ2 _ _ Ey.
+    exists Γ2, (tSort s1), (tSort s2); split => //.
+    by split; [|split]; [constructor..|right; exists s1, s2]. }
+  move=> Htypes.
+  have Hopen : Forall2 (fun d1 d2 => is_open_term Γ (dtype d1) /\ is_open_term Γ (dtype d2) /\
+                           conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2.
+  { apply: (Forall2_nth_impl _ _ _ _ Htypes) => j x y Ex Ey Hxy.
+    have [s1 [Hs1 _]] := typ1 _ _ Ex.
+    have [s2 [Hs2 _]] := typ2 _ _ Ey.
+    split; first exact: (subject_is_open_term (wfΣ := wfΣ) Hs1).
+    split => //; have := subject_is_open_term (wfΣ := wfΣ) Hs2; by rw Hlc. }
+  apply: Forall2_of_nth => // j x y Ex Ey.
+  have [s1 [Hs1 Hr1]] := typ1 _ _ Ex.
+  have [s2 [Hs2 Hr2]] := typ2 _ _ Ey.
+  have [Hcv] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
+  split.
+  { rw /eq_binder_annot -Hr1 -Hr2.
+    exact: em_relevance Heta _ _ _ _ _ _ Hc Hs1 Hs2 (sq Hcv). }
+  have := All_nth_error _ _ _ _ _ Hbd1 Ex => /= -[Hb1 _].
+  have := All_nth_error _ _ _ _ _ Hbd2 Ey => /= -[Hb2 _].
+  have Hcl := wf_local_closed_context (wfΣ := wfΣ) (typing_wf_local Hb1).
+  have [Ho1 [Ho2 _]] := Forall2_at _ _ _ _ _ _ Hopen Ex Ey.
+  exists (Γ2 ,,, fix_context m2), (lift0 #|fix_context m1| (dtype x)), (lift0 #|fix_context m2| (dtype y)).
+  split; first exact: ctx_eta_fix.
+  split; first by constructor.
+  split; first by constructor.
+  left; rw !fix_context_length -Hlen -(fix_context_length m1).
+  constructor; exact: (convSpecη_lift0 Σ Γ (fix_context m1) _ _ Hcl Ho1 Ho2 Hcv).
 Qed.
 
 (** [R_vm] satisfies [vm_inv]. *)
@@ -490,6 +676,7 @@ Proof.
     exact: R_vm_prod_annot wfΣ _ _ _ _ _ _ _ (em_relevance Heta) HR HA.
   - exact: R_vm_ctor.
   - exact: R_vm_frame.
+  - exact: R_vm_fix.
 Qed.
 
 End Discharge.

@@ -259,7 +259,7 @@ void rocq_grabrec_accumulator(struct vm_state *s, int rec_pos);
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_grabrec_side.")]]
 void step_GRABREC(struct vm_state *s);
 
-/* CLOSUREREC (rocq_interp.c:877-914): Model.hy_closurerec. The first
+/* CLOSUREREC (rocq_interp.c:872-914): Model.hy_closurerec. The first
    allocation's collection is before the handler, the second one inside
    it. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",

@@ -1,0 +1,154 @@
+(** * [eta_meta] from the eta inversion hypotheses (PLAN.md, M3)
+
+    [VmInv.eta_meta] collects the facts about [R_vm] that need the
+    metatheory of conversion with eta. This file derives them from
+
+    - [EtaInv.eta_inv Σ]: three standard inversion properties of
+      eta-conversion for well-typed types (relevance, product shape,
+      injectivity and discrimination of products and applied inductive
+      types), all corollaries of Church–Rosser with eta postponement for
+      domain-erased terms (see EtaInv.v);
+    - [clos_prod]: a term denoted by a closure, if well typed, has a type
+      that reduces to a product. This is not about eta, and it is {b false}
+      for the current denotation of closures ([VmInv.clos_term_rel]: any
+      term is denoted by the closure of the code of its eta-expansion); it
+      isolates what a corrected denotation must provide;
+    - [case_bodies_meta]: the part of [em_frame_case] about the return
+      types and the branches of two matches (typing of the bodies, in the
+      contexts instantiated with eta-convertible parameters); it needs no
+      new eta metatheory, only a substitution lemma for eta-conversion
+      under binders and the typing of branches; proved in VmEtaCase.v
+      ([VmEtaCase.case_bodies_meta_of_inv], assuming [VmInv.mono_inds]).
+
+    Proved here or in VmEtaCtor.v and VmEtaSpine.v from [eta_inv] and
+    MetaRocq's metatheory: [em_relevance], [em_fun] (given [clos_prod]),
+    [em_ctor] ([VmEtaCtor.em_ctor_of_inv]), [em_frame_app]
+    ([VmEtaSpine.em_frame_app_of_inv], through [VmEtaSpine.spine_types]:
+    spine-convertible terms have eta-convertible types), and the head part
+    of [em_frame_case] ([VmEtaSpine.em_frame_case_head]: same inductive
+    type, eta-convertible parameters, binder contexts equal up to names).
+    The result is [eta_meta_of_inv]. *)
+
+From Stdlib Require Import List PeanoNat Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames Universes.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
+  PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
+  PCUICInversion PCUICConversion PCUICSR PCUICValidity.
+From VMC.Spec Require Import ConvEta EtaInv.
+From VMC.Lambda Require Import Translate Denote Conv VmInv VmEtaCtor VmEtaSpine.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+Set Default Goal Selector "!".
+
+Section Derive.
+Context {cf : checker_flags} (Σ : global_env_ext).
+
+(** ** The remaining hypotheses *)
+
+(** Closures denote functions. *)
+Definition clos_prod : Prop :=
+  forall Γ t T, clos_term Σ t -> Σ ;;; Γ |- t : T ->
+    exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
+
+(** The bodies of two matches below spine-convertible scrutinees: the
+    second part of [em_frame_case]. *)
+Definition case_bodies_meta : Prop :=
+  forall Γ c1 c2 ci1 p1 brs1 ci2 p2 brs2 o1 o2,
+    R_vm Σ Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (F_case ci2 p2 brs2 :: o2)) ->
+    #|o1| = #|o2| -> spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 ->
+    is_assumption_context (pcontext p1) ->
+    forallb (fun br => is_assumption_context (bcontext br)) brs1 ->
+    R_vm Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
+    (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
+     ci1 = ci2 /\
+     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+               R_vm Σ (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2).
+
+Context (wfΣ : wf Σ) (Hinv : eta_inv Σ).
+
+(** ** [em_relevance] *)
+
+Lemma em_relevance_of_inv Γ Γ2 A1 A2 s1 s2 :
+  ctx_eta Σ Γ Γ2 -> Σ ;;; Γ |- A1 : tSort s1 -> Σ ;;; Γ2 |- A2 : tSort s2 ->
+  conv_sq Σ Γ A1 A2 -> relevance_of_sort s1 = relevance_of_sort s2.
+Proof. by move=> Hc H1 H2 [H]; exact: ei_relevance _ Hinv _ _ _ _ _ _ Hc H1 H2 H. Qed.
+
+(** ** [em_fun] *)
+
+Lemma red_sort Γ s t : red Σ Γ (tSort s) t -> t = tSort s.
+Proof.
+  move=> H; move Es: (tSort s) H => u H.
+  elim: H Es => [x y Hxy Ex|x Ex|x y z _ IH1 _ IH2 Ex] //.
+  - subst x; inversion Hxy.
+    by destruct args using rev_ind; [discriminate|rw mkApps_app in H; discriminate].
+  - by move: (IH1 Ex) => Ey; subst y; apply: IH2.
+Qed.
+
+Lemma type_sort_of Δ T t : Σ ;;; Δ |- t : T -> exists s, ∥ Σ ;;; Δ |- T : tSort s ∥.
+Proof. by move=> /(validity (wfΣ := wfΣ)) [_ [s [Hs _]]]; exists s. Qed.
+
+Lemma em_fun_of_inv (Hclos : clos_prod) Γ Γ2 t1 t2 T1 T2 :
+  ctx_eta Σ Γ Γ2 -> Σ ;;; Γ |- t1 : T1 -> Σ ;;; Γ2 |- t2 : T2 -> types_rel Σ Γ T1 T2 ->
+  clos_term Σ t1 \/ clos_term Σ t2 ->
+  exists na1 A1 B1 na2 A2 B2,
+    ∥ Σ ;;; Γ |- t1 : tProd na1 A1 B1 ∥ /\ ∥ Σ ;;; Γ2 |- t2 : tProd na2 A2 B2 ∥ /\
+    conv_sq Σ Γ A1 A2 /\ conv_sq Σ (Γ ,, vass na1 A1) B1 B2.
+Proof.
+  move=> Hc H1 H2 HT Hcl.
+  have Hp : (exists na A B, ∥ red Σ Γ T1 (tProd na A B) ∥) \/
+            (exists na A B, ∥ red Σ Γ2 T2 (tProd na A B) ∥).
+  { by case: Hcl => [Hc1|Hc2]; [left; exact: Hclos _ _ _ Hc1 H1|right; exact: Hclos _ _ _ Hc2 H2]. }
+  case: HT => [[HT]|[s1 [s2 [E1 E2]]]]; last first.
+  { subst T1 T2; exfalso.
+    by case: Hp => [[na [A [B [/red_sort]]]]|[na [A [B [/red_sort]]]]]. }
+  have [s1 [Hs1]] := type_sort_of _ _ _ H1.
+  have [s2 [Hs2]] := type_sort_of _ _ _ H2.
+  have Hiff := ei_prod _ Hinv _ _ _ _ _ _ Hc Hs1 Hs2 HT.
+  have [[na1 [A1 [B1 [Hr1]]]] [na2 [A2 [B2 [Hr2]]]]] :
+    (exists na A B, ∥ red Σ Γ T1 (tProd na A B) ∥) /\
+    (exists na A B, ∥ red Σ Γ2 T2 (tProd na A B) ∥).
+  { by case: Hp => H; split => //; [exact: (proj1 Hiff) | exact: (proj2 Hiff)]. }
+  have := ei_heads _ Hinv _ _ _ _ _ _ _ _ Hc Hs1 Hs2 HT Hr1 Hr2 (th_prod _ _ _) (th_prod _ _ _).
+  move=> /eta_heads_prod [na2' [A2' [B2' [[E1 E2 E3] [HA HB]]]]]; subst na2' A2' B2'.
+  exists na1, A1, B1, na2, A2, B2; split; last split => //.
+  - by constructor; exact: type_reduction H1 Hr1.
+  - by constructor; exact: type_reduction H2 Hr2.
+Qed.
+
+(** ** [em_frame_case] *)
+
+Lemma em_frame_case_of_inv (Hcase : case_bodies_meta) Γ c1 c2 ci1 p1 brs1 ci2 p2 brs2 o1 o2 :
+  R_vm Σ Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (F_case ci2 p2 brs2 :: o2)) -> #|o1| = #|o2| ->
+  spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 ->
+  Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
+  ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
+  (is_assumption_context (pcontext p1) ->
+   forallb (fun br => is_assumption_context (bcontext br)) brs1 ->
+   R_vm Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
+   (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
+    ci1 = ci2 /\
+    Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+              R_vm Σ (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)).
+Proof.
+  move=> HR Ho Hs Hc.
+  have [_ [_ [Hpars Hpctx]]] :=
+    em_frame_case_head Σ wfΣ Hinv _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+  split => //; split => //.
+  by move=> Ha Hb; exact: Hcase _ _ _ _ _ _ _ _ _ _ _ HR Ho Hs Hc Ha Hb.
+Qed.
+
+(** ** [eta_meta] *)
+
+Theorem eta_meta_of_inv : clos_prod -> case_bodies_meta -> eta_meta Σ.
+Proof.
+  move=> Hclos Hcase; split.
+  - exact: em_relevance_of_inv.
+  - exact: em_fun_of_inv.
+  - exact: em_ctor_of_inv.
+  - exact: em_frame_app_of_inv.
+  - exact: em_frame_case_of_inv.
+Qed.
+
+End Derive.

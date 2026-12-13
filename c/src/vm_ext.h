@@ -1,4 +1,4 @@
-/* Further handlers of rocq/kernel/byterun/rocq_interp.c (Rocq V9.3.0),
+/* Further handlers of rocq/kernel/byterun/rocq_interp.c (Rocq 9.3.1),
    needed by compiled terms: ENVACC*, PUSHENVACC*, POP, PUSHFIELDS,
    GETFIELD*, CONST*, PUSHCONST*, CONSTINT, PUSHCONSTINT, APPTERM*,
    PUSH_RETADDR, RESTART, PUSHACC*. One function step_<OP> each, defined in
@@ -603,7 +603,7 @@ void step_ENSURESTACKCAPACITY(struct vm_state *s);
 void step_PUSHENVACCMANY(struct vm_state *s);
 
 /* The two allocating branches of the stack saving of MAKESWITCHBLOCK
-   (rocq_interp.c:1281-1294, below), each in a function of its own (code
+   (rocq_interp.c:1331-1344, below), each in a function of its own (code
    unchanged), so that each is verified separately: the saved block, with
    its fields copied from the stack, not yet in the heap. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "an : word", "w : word", "rest : {list word}", "c : word",
@@ -649,7 +649,7 @@ void rocq_makeswitchblock_save_small(struct vm_state *s, mlsize_t sz);
               "all: try by vm_sv_side.")]]
 void rocq_makeswitchblock_save_shr(struct vm_state *s, mlsize_t sz);
 
-/* The stack-saving part of MAKESWITCHBLOCK (rocq_interp.c:1279-1295, the
+/* The stack-saving part of MAKESWITCHBLOCK (rocq_interp.c:1329-1345, the
    if-else after "We save the stack"), in a function of its own (code
    unchanged; its two allocating branches in functions of their own,
    above), so that the rest of the handler is verified once. The stack
@@ -688,7 +688,7 @@ void rocq_makeswitchblock_save_shr(struct vm_state *s, mlsize_t sz);
               "all: try by vm_sv_side.")]]
 void rocq_makeswitchblock_save(struct vm_state *s, mlsize_t sz);
 
-/* The cofix cases of MAKESWITCHBLOCK (rocq_interp.c:1232-1263), outside
+/* The cofix cases of MAKESWITCHBLOCK (rocq_interp.c:1282-1313), outside
    the verified fragment (M2): RefinedC sees a declaration with
    precondition False (the handler's precondition excludes the cofix
    tags); the C compiler sees the upstream code of the two cases, the
@@ -740,7 +740,7 @@ static inline void rocq_makeswitchblock_cofix(struct vm_state *s) {
 }
 #endif
 
-/* The bytecode wrappers of MAKESWITCHBLOCK (rocq_interp.c:1296-1302: the
+/* The bytecode wrappers of MAKESWITCHBLOCK (rocq_interp.c:1346-1352: the
    saved stack pushed, the wrappers of typlbl and swlbl allocated, the first
    one pushed), in a function of its own (code unchanged), so that the
    handler is verified in parts (rocq_makeswitchblock_save and
@@ -765,7 +765,7 @@ static inline void rocq_makeswitchblock_cofix(struct vm_state *s) {
 void rocq_makeswitchblock_wrappers(struct vm_state *s, code_t typlbl, code_t swlbl);
 
 /* The zipper, the atom and the accumulator of MAKESWITCHBLOCK
-   (rocq_interp.c:1303-1322), in a function of its own (code unchanged), as
+   (rocq_interp.c:1353-1372), in a function of its own (code unchanged), as
    rocq_makeswitchblock_wrappers. The stack is [wrapper of typlbl; saved
    stack; annotation; matched accumulator; stk...], accu the wrapper of
    swlbl. */

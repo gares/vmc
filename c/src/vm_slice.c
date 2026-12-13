@@ -1,5 +1,5 @@
 /* Verification-friendly slice of rocq/kernel/byterun/rocq_interp.c (Rocq
-   V9.3.0): the handlers of ACC, ACCn, PUSH, MAKEBLOCK*, APPLY*, GRAB, RETURN,
+   9.3.1): the handlers of ACC, ACCn, PUSH, MAKEBLOCK*, APPLY*, GRAB, RETURN,
    CLOSURE, SWITCH, ACCUMULATE and STOP, one function step_<OP> each.
 
    The bodies are copied from rocq_interp.c. The machine registers, which are
@@ -555,8 +555,8 @@ void step_RETURN(struct vm_state *s) {
         }
 }
 
-/* The closure of a partial application in GRAB (rocq_interp.c:752-755 with
-   the upstream fix, c/DISCREPANCIES.md row 138), in a function of its own
+/* The closure of a partial application in GRAB (rocq_interp.c:752-760,
+   c/DISCREPANCIES.md row 140), in a function of its own
    (code unchanged), so that the rest of the handler is verified once rather
    than once per branch: the block of the closure, with its fields 2 (the
    environment) and 3.. (the num_args arguments, from the stack) written;
@@ -647,8 +647,7 @@ void step_GRAB(struct vm_state *s) {
         } else {
           mlsize_t num_args, i;
           num_args = 1 + rocq_extra_args; /* arg1 + extra args */
-          /* ORIG: Rocq_alloc_small(accu, num_args + 3, Closure_tag); Field(accu, 1) = Val_int(2); Field(accu, 2) = rocq_env; for (i = 0; i < num_args; i++) Field(accu, i + 3) = sp[i]; */
-          /* Upstream fix: rocq-prover/rocq PR #22793 (in Rocq 9.4): 9.3.0 used Alloc_small above Max_young_wosize; the allocation is in rocq_grab_closure. */
+          /* ORIG: if (num_args + 3 <= Max_young_wosize) { ... } else { ... } */
           rocq_grab_closure(s, num_args);
           Field(accu, 1) = Val_int(2);
           /* ORIG: Code_val(accu) = pc - 3; */ /* Point to the preceding RESTART instr. */
@@ -661,8 +660,8 @@ void step_GRAB(struct vm_state *s) {
         }
 }
 
-/* The closure of CLOSURE (rocq_interp.c:834-841 with the upstream fix,
-   c/DISCREPANCIES.md row 139), in a function of its own (code unchanged),
+/* The closure of CLOSURE (rocq_interp.c:852-864, c/DISCREPANCIES.md
+   row 141), in a function of its own (code unchanged),
    so that the rest of the handler is verified once rather than once per
    branch: the block of the closure, with its fields 2.. (the nvars free
    variables, from the stack) written; fields 0 and 1 are written by the
@@ -749,8 +748,7 @@ void step_CLOSURE(struct vm_state *s) {
         print_int(nvars);
         /* ORIG: if (nvars > 0) *--sp = accu; */
         if (nvars > 0) { sp = sp - 1; *sp = accu; }
-        /* ORIG: Rocq_alloc_small(accu, 2 + nvars, Closure_tag); Field(accu, 1) = Val_int(2); Code_val(accu) = pc + *pc; pc++; for (i = 0; i < nvars; i++) { print_lint(sp[i]); Field(accu, i + 2) = sp[i]; } */
-        /* Upstream fix: rocq-prover/rocq PR #22793 (in Rocq 9.4): 9.3.0 used Alloc_small above Max_young_wosize; the allocation is in rocq_closure_alloc. */
+        /* ORIG: if (2 + nvars <= Max_young_wosize) { ... } else { ... } */
         rocq_closure_alloc(s, nvars);
         Field(accu, 1) = Val_int(2);
         /* ORIG: Code_val(accu) = pc + *pc; */
@@ -794,7 +792,7 @@ void step_SWITCH(struct vm_state *s) {
         }
 }
 
-/* The two branches of the closure of ACCUMULATE (rocq_interp.c:1208-1219:
+/* The two branches of the closure of ACCUMULATE (rocq_interp.c:1258-1269:
    the fields of the environment, then the arguments, popped from the
    stack), each in a function of its own (code unchanged), so that the rest
    of the handler is verified once rather than once per branch, and each
@@ -901,7 +899,7 @@ void rocq_accumulate_shr(struct vm_state *s, mlsize_t size, mlsize_t sz) {
         }
 }
 
-/* The closure of ACCUMULATE (rocq_interp.c:1207-1219), in a function of its
+/* The closure of ACCUMULATE (rocq_interp.c:1257-1269), in a function of its
    own (code unchanged; each branch in a function of its own, above), so
    that the rest of the handler is verified once. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
@@ -1476,7 +1474,7 @@ void dispatch(struct vm_state *s, opcode_t op) {
     }
 }
 
-/* The dispatch loop of rocq_interprete (rocq_interp.c:329-345, 2038-2046,
+/* The dispatch loop of rocq_interprete (rocq_interp.c:329-345, 2088-2096,
    switch dispatch): fetch the opcode at pc, run its handler. The handlers
    outside loop_ops (theories/Repr/Loop.v) are not dispatched: their
    opcodes go to the default case, unreachable by vm_safe_full.

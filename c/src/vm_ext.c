@@ -312,8 +312,6 @@ void step_PUSHACCMANY(struct vm_state *s) {
         print_instr("PUSHACCMANY");
         /* ORIG: sp -= size; */
         sp = sp - size;
-        /* ORIG: for (i = 1; i < size; ++i) sp[i - 1] = sp[first + i]; sp[size - 1] = accu; */
-        /* Upstream fix: rocq-prover/rocq PR #22931 (issue #22930), in Rocq 9.2.1/9.3.1/9.4: the 9.3.0 loop copied upwards and read unwritten slots when first < size - 1. */
         sp[size - 1] = accu;
         [[rc::exists("f : Z", "sz : Z", "k : Z")]]
         [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk, a, e, x)} @ vm_state>",

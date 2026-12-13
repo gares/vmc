@@ -27,7 +27,19 @@
       backed by machine runs ([apply_reentry_l3], [type_reentry_l3],
       [branch_reentry_l3]).
 
-    What [conv_val_m] does not model: the comparison itself is still the
+    What [conv_val_m] does not model: the comparison of two fixpoints
+    ([Conv.conv_fix], rules [cw_fix] and [cs_fix]) has no counterpart in
+    [conv_val_with], so [conv_val_m] never compares fixpoints (it is a
+    sub-relation of [conv_val], which is all [conv_m_conv] needs): its
+    re-entries are not backed by machine runs yet, since the bodies
+    [Vm.reduce_fix] builds ([mk_fix_body]) are closures over a copy of the
+    block whose code pointers are [MAKEACCU] fragments (the functions as
+    fresh variables), an instruction L2 does not model (PLAN.md, strong
+    reduction), and the type codes run in the block's environment, a
+    re-entry state not modelled in Reentry.v. The re-entry of eta on a
+    fixpoint ([apply_whd] on [Vfix]) is [apply_state] as for closures
+    (9.3.1's [fix_self] is the fixpoint itself, Sim.v's [entry]). Also,
+    the comparison itself is still the
     L1 relation on L1 values (part 1 of the gap, PLAN.md: an L3 model of
     [vconv.ml] on words refining it), and the machine states of the
     re-entries are related to the values compared only through
