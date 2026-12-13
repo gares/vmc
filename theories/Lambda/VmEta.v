@@ -17,7 +17,8 @@
       types and the branches of two matches (typing of the bodies, in the
       contexts instantiated with eta-convertible parameters); it needs no
       new eta metatheory, only a substitution lemma for eta-conversion
-      under binders and the typing of branches (not done).
+      under binders and the typing of branches; proved in VmEtaCase.v
+      ([VmEtaCase.case_bodies_meta_of_inv], assuming [VmInv.mono_inds]).
 
     Proved here or in VmEtaCtor.v and VmEtaSpine.v from [eta_inv] and
     MetaRocq's metatheory: [em_relevance], [em_fun] (given [clos_prod]),

@@ -35,14 +35,17 @@ Branch `eta-meta` (worktree `.claude/worktrees/eta-meta`). Box left open.
   by a sort in its own context (`ctx_eta`, moved there from VmInv.v). All are corollaries of
   Church–Rosser + eta postponement on domain-erased terms (see the file header for references).
 - `VmEta.clos_prod` (false today, see finding 1).
-- `VmEta.case_bodies_meta`: return types/branches part of `em_frame_case`. No new eta
-  metatheory. Missing: `Σ ;;; Γ ,,, Δ1 |- subst s1 k T =η subst s2 k T` (beta trick plus a
-  renaming, 150–250 lines), branch types (150–250 lines), `ci1 = ci2` from `ei_relevance`.
+- `VmEta.case_bodies_meta`: return types/branches part of `em_frame_case`. **Proved** (branch
+  `case-bodies`): `VmEtaCase.case_bodies_meta_of_inv` from `wf Σ`, `mono_inds Σ`, `eta_inv Σ`
+  (`conv_subst_k`: substitution of eta-convertible terms below `k` binders, beta trick plus the
+  renaming `subst_k_perm`; `ctx_eta_inst_case`; `conv_branch_type`; `ci1 = ci2` from
+  `ei_relevance`). `VmEtaCase.eta_meta_of_inv' : clos_prod Σ -> eta_meta Σ`.
 - Proved: `em_relevance`, `em_fun` (VmEta.v), `em_ctor` (VmEtaCtor.v), `em_frame_app` and
   `em_frame_case_head` (VmEtaSpine.v, through `spine_types`), `convSpecη_lift0`
   (Spec/ConvEtaWeak.v, weakening via lifted stacks).
 - `Main.vm_conv_sound_typed_inv`: `vm_conv_sound_typed` under `mono_inds`, `eta_inv`,
-  `clos_prod`, `case_bodies_meta` (old theorem kept).
+  `clos_prod`, `case_bodies_meta` (old theorem kept); `Main.vm_conv_sound_typed_inv'`: the same
+  without `case_bodies_meta`.
 
 ## Checks
 Full `dune build --root . theories`; `scripts/rocq-timing.sh` on Conv.v, VmInv.v, VmEta.v,
@@ -54,5 +57,5 @@ restated.
 
 ## Next
 1. Fix the denotation of closures (finding 1) so that `clos_prod` is provable.
-2. Prove `case_bodies_meta`.
+2. ~~Prove `case_bodies_meta`~~ (done, `VmEtaCase.v`).
 3. `eta_inv`: needs confluence of beta-eta for erased PCUIC terms (large).
