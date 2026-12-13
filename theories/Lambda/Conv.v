@@ -837,3 +837,128 @@ Proof.
   subst v1' v2'.
   exact: (claim (m - j) j Ξ t1 t2).
 Qed.
+
+(** ** Products, constructors, arguments *)
+
+Lemma peel_nonclos k j v v' : peel k j v v' -> ~~ is_clos v -> j = 0 /\ v' = v.
+Proof. by case=> // [[ρ [n [b [-> _]]]]]. Qed.
+
+Lemma apply_fresh_le k j m ρ n b w :
+  apply (Vclos ρ n b) (fresh k m) w -> 0 < j <= m -> m <= n ->
+  exists v', apply (Vclos ρ n b) (fresh k j) v'.
+Proof.
+  move=> Ha Hj Hm; case: (Nat.lt_ge_cases j n) => H.
+  - eexists; apply: apply_partial; last by rw length_fresh.
+    by case: (j) Hj => //= *; lia.
+  - have Ej : j = m by lia.
+    by subst; exists w.
+Qed.
+
+Lemma peel_exists k j ρ1 n1 b1 ρ2 n2 b2 :
+  can_peel k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2) -> 0 < j <= Nat.min n1 n2 ->
+  exists v1' v2', apply (Vclos ρ1 n1 b1) (fresh k j) v1' /\ apply (Vclos ρ2 n2 b2) (fresh k j) v2'.
+Proof.
+  move=> /(_ _ _ _ _ _ _ erefl erefl) [w1 [w2 [Ha1 Ha2]]] Hj.
+  have [v1' H1] := apply_fresh_le _ _ _ _ _ _ _ Ha1 Hj ltac:(lia).
+  have [v2' H2] := apply_fresh_le _ _ _ _ _ _ _ Ha2 Hj ltac:(lia).
+  by exists v1', v2'.
+Qed.
+
+Lemma ctor_tag_pos ind c mib oib cdecl tag :
+  ctor_info Σ ind c mib oib cdecl tag -> cstr_arity cdecl <> 0 -> 0 < tag.
+Proof.
+  move=> /(ctor_info_inductive Σ) [_ [Hn ->]] Ha.
+  by rw /ctor_tag (nth_map_arity _ _ _ Hn); case: Nat.eqb_spec => //; lia.
+Qed.
+
+Lemma den_lambda_clos k v na A B : den k v (tLambda na A B) -> exists ρ n b, v = Vclos ρ n b.
+Proof.
+  case: v => [ρ n b|tag|tag vs|a vs] /=; rw /den /reindex /= => H; first by exists ρ, n, b.
+  all: inversion H; subst.
+  all: try by match goal with E : mkApps _ _ = tLambda _ _ _ |- _ =>
+               move: E => /mkApps_construct_not_lambda end.
+  match goal with Ha : denote_atom _ _ ?h, E : mkApps ?h _ = tLambda _ _ _ |- _ =>
+    move: E => /mkApps_nisApp /(_ erefl) [Eh _]; subst; inversion Ha end.
+Qed.
+
+Lemma open_zip_inner (Ξ : context) (c : term) (st : list frame) : is_open_term Ξ (zip c st) -> is_open_term Ξ c.
+Proof.
+  elim: st c => //= [[a|ci p brs]] st IH c /IH /=.
+  - by case/andP.
+  - by move=> /and5P [].
+Qed.
+
+Lemma Forall2_conv_All2 Ξ l1 l2 : Forall2 (conv_sq Ξ) l1 l2 -> ∥ All2 (convSpecη Σ Ξ) l1 l2 ∥.
+Proof. by elim=> [|x y l l' [Hxy] _ [IH]]; constructor; constructor. Qed.
+
+Lemma mkApps_conv Ξ h1 h2 l1 l2 :
+  is_closed_context Ξ -> is_open_term Ξ (mkApps h1 l1) -> is_open_term Ξ (mkApps h2 l2) ->
+  conv_sq Ξ h1 h2 -> Forall2 (conv_sq Ξ) l1 l2 -> conv_sq Ξ (mkApps h1 l1) (mkApps h2 l2).
+Proof.
+  move=> HΞ + + + Hl; elim: Hl h1 h2 => //= x y l l' [Hxy] _ IH h1 h2 Ho1 Ho2 [Hh].
+  apply: IH => //.
+  have Ho1' : is_open_term Ξ (tApp h1 x).
+    by apply: (open_zip_inner _ _ (map F_app l)); rw zip_apps.
+  have Ho2' : is_open_term Ξ (tApp h2 y).
+    by apply: (open_zip_inner _ _ (map F_app l')); rw zip_apps.
+  by constructor; apply: convSpecη_App.
+Qed.
+
+(** The arguments of an application, left to right. *)
+Lemma args_sound Ξ k vs1 vs2 ts1 ts2 c1 c2 o1 o2 :
+  Forall2 (P_val k) vs1 vs2 -> #|Ξ| = k ->
+  Forall2 (den k) vs1 ts1 -> Forall2 (den k) vs2 ts2 ->
+  forallb (ok k) vs1 -> forallb (ok k) vs2 ->
+  conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
+  R Ξ (zip c1 (map F_app ts1 ++ o1)) (zip c2 (map F_app ts2 ++ o2)) ->
+  conv_sq Ξ (mkApps c1 ts1) (mkApps c2 ts2).
+Proof.
+  move=> HP HΞ; elim: HP ts1 ts2 c1 c2 => [|v1 v2 vs1' vs2' [_ Hs] HP' IH] ts1 ts2 c1 c2 Hd1 Hd2.
+  - by inversion Hd1; inversion Hd2.
+  - inversion Hd1 as [|? t1 ? ts1' Ht1 Hts1]; inversion Hd2 as [|? t2 ? ts2' Ht2 Hts2]; subst.
+    move=> /= /andP [Ho1 Hos1] /andP [Ho2 Hos2] Hc Ho HR12.
+    have Hlen : #|map F_app ts1' ++ o1| = #|map F_app ts2' ++ o2|.
+      by rw !length_app !length_map -(Forall2_length Hts1) -(Forall2_length Hts2)
+           (Forall2_length HP') Ho.
+    have HRa := inv_frame _ _ HR Ξ c1 c2 (F_app t1) (F_app t2) _ _ HR12 Hlen Hc; rw /= in HRa.
+    have Hta : conv_sq Ξ t1 t2.
+      apply: (Hs 0 Ξ v1 v2) => //; rw ?Nat.add_0_r //; by left.
+    apply: (IH ts1' ts2' (tApp c1 t1) (tApp c2 t2)) => //.
+    have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+    rw zip_app in Hs1; rw zip_app in Hs2.
+    have := open_zip_inner _ _ _ Hs1; rw /= zip_apps /= => Hs1'.
+    have := open_zip_inner _ _ _ Hs2; rw /= zip_apps /= => Hs2'.
+    have Ho1' : is_open_term Ξ (tApp c1 t1).
+      by apply: (open_zip_inner _ _ (map F_app ts1')); rw zip_apps.
+    have Ho2' : is_open_term Ξ (tApp c2 t2).
+      by apply: (open_zip_inner _ _ (map F_app ts2')); rw zip_apps.
+    case: Hc => Hc; case: Hta => Hta.
+    by constructor; apply: convSpecη_App.
+Qed.
+
+Lemma ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
+  Forall2 (P_val k) vs1 vs2 -> #|Ξ| = k ->
+  ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
+  #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
+  cstr_arity cd1 = #|vs1| -> cstr_arity cd2 = #|vs2| ->
+  Forall2 (den k) vs1 ts1 -> Forall2 (den k) vs2 ts2 ->
+  forallb (ok k) vs1 -> forallb (ok k) vs2 ->
+  R Ξ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)) ->
+  conv_sq Ξ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)).
+Proof.
+  move=> HP HΞ Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hd1 Hd2 Ho1 Ho2 HR12.
+  have Hl1 := Forall2_length Hd1; have Hl2 := Forall2_length Hd2.
+  have Hl := Forall2_length HP.
+  have [E1 [E2 [E3 Hpars]]] := inv_ctor _ _ HR _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR12 Hi1 Hi2 Hp1 Hp2
+    ltac:(by rw Ha1 Hl1) ltac:(by rw Ha2 Hl2) ltac:(by rw -Hl1 -Hl2).
+  subst i2 c2 u2.
+  have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+  rw !mkApps_app in Hs1 Hs2 HR12 *.
+  have Ho1' : is_open_term Ξ (mkApps (tConstruct i1 c1 u1) pars1).
+    by apply: (open_zip_inner _ _ (map F_app ts1)); rw zip_apps.
+  have Ho2' : is_open_term Ξ (mkApps (tConstruct i1 c1 u1) pars2).
+    by apply: (open_zip_inner _ _ (map F_app ts2)); rw zip_apps.
+  apply: (args_sound Ξ k vs1 vs2 ts1 ts2 _ _ [] []) => //.
+  - exact: mkApps_conv (conv_refl _ _) Hpars.
+  - by rw !app_nil_r !zip_apps.
+Qed.
