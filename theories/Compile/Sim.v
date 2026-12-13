@@ -108,6 +108,8 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
     eval_ok ρ (Llet na d b) v
 | ok_val ρ c :
     eval_ok ρ (Lval c) (L.value_of_sconst c)
+| ok_fix ρ init defs :
+    eval_ok ρ (Lfix init defs) (L.Vfix ρ defs init [])
 
 with eval_args_ok : L.env -> list lambda -> list L.value -> Prop :=
 | ok_args_nil ρ : eval_args_ok ρ [] []
@@ -129,7 +131,36 @@ with apply_ok : L.value -> list L.value -> L.value -> Prop :=
     apply_ok (L.Vclos ρ n b) (vs1 ++ vs2) v
 | ok_apply_accu a args vs :
     vs <> [] ->
-    apply_ok (L.Vaccu a args) vs (L.Vaccu a (args ++ vs)).
+    apply_ok (L.Vaccu a args) vs (L.Vaccu a (args ++ vs))
+| ok_apply_fix_partial ρ defs i args vs d :
+    vs <> [] -> nth_error defs i = Some d ->
+    #|args ++ vs| <= lf_rarg d ->
+    apply_ok (L.Vfix ρ defs i args) vs (L.Vfix ρ defs i (args ++ vs))
+| ok_apply_fix_accu ρ defs i args vs d a aargs :
+    vs <> [] -> nth_error defs i = Some d ->
+    nth_error (args ++ vs) (lf_rarg d) = Some (L.Vaccu a aargs) ->
+    apply_ok (L.Vfix ρ defs i args) vs
+      (L.Vaccu (L.Afix (L.Vaccu a aargs) ρ defs i (firstn (lf_rarg d) (args ++ vs)))
+               (skipn (S (lf_rarg d)) (args ++ vs)))
+| ok_apply_fix_exact ρ defs i args vs d ids b vr v :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
+    #|args ++ vs| = #|ids| ->
+    eval_ok (List.rev (args ++ vs) ++ L.fix_env ρ defs) b v ->
+    apply_ok (L.Vfix ρ defs i args) vs v
+| ok_apply_fix_grab ρ defs i args vs d ids b vr :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
+    #|args ++ vs| < #|ids| ->
+    apply_ok (L.Vfix ρ defs i args) vs
+      (L.Vclos (List.rev (args ++ vs) ++ L.fix_env ρ defs) (#|ids| - #|args ++ vs|) b)
+| ok_apply_fix_over ρ defs i args vs vs1 vs2 d ids b vr v1 v :
+    vs <> [] -> nth_error defs i = Some d -> lf_body d = Llam ids b ->
+    nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
+    args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
+    eval_ok (List.rev vs1 ++ L.fix_env ρ defs) b v1 ->
+    apply_ok v1 vs2 v ->
+    apply_ok (L.Vfix ρ defs i args) vs v.
 
 Scheme eval_ok_mut := Induction for eval_ok Sort Prop
   with eval_args_ok_mut := Induction for eval_args_ok Sort Prop
@@ -330,6 +361,29 @@ Definition switch_code (n : nat) (ci : case_info) (pt : lambda) (brs : lam_branc
            (add_pop #|ids| (branch :: ct)) st1 = (aux, st2) /\
          rest = A ++ Klabel l :: Kpushfields #|ids| :: aux).
 
+(** The code of a block of mutual fixpoints [defs] whose bodies are at
+    the labels [lbls] (one per function), with the free-variable table
+    [FVT] they share: the body [Llam ids b] of the function [j] is
+    compiled as a function of arity [#|ids|] in
+    [comp_env_fix #|defs| #|ids|], from a state whose table is a prefix of
+    [FVT], and placed with its [add_grabrec] header at the [j]-th label
+    ([compile_lam_fix_spec]). *)
+Definition fix_code (defs : list lfixdef) (lbls : list label) (FVT : list fv_elem) : Prop :=
+  #|lbls| = #|defs| /\ (forall q j, nth_error FVT q = Some (FVrel j) -> 1 <= j) /\
+  forall j d, nth_error defs j = Some d ->
+    exists ids b l st body st' mx,
+      lf_body d = Llam ids b /\ nth_error lbls j = Some l /\ fv_ok st /\
+      compile_lam ge (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|] st = (body, st') /\
+      prefix (rev (fv_rev (cs_fv st'))) FVT /\
+      (forall seg, In seg (cs_funs st') -> Placed seg) /\
+      Placed (add_grabrec (lf_rarg d) #|ids| l (ensure_stack_capacity mx body)).
+
+(** The block of mutually recursive closures CLOSUREREC builds, pointed to
+    at its function [i]: the code pointers of the bodies, then the free
+    variables [fvs] and the type vector [tcs]. *)
+Definition fixv (lbls : list label) (fvs : list value) (tcs : list codeptr) (i : nat) : value :=
+  Vinfix (map Cpos (map lpos lbls)) (fvs ++ [Vcodes tcs]) i.
+
 Inductive vrel : L.value -> value -> Prop :=
 | vr_int t : vrel (L.Vint t) (Vint (Z.of_nat t))
 | vr_block t vs ws :
@@ -350,6 +404,34 @@ Inductive vrel : L.value -> value -> Prop :=
                 (Vclos (Cpos (lpos lbl)) closure_info fvs :: ws))
 | vr_accu a args wa ws :
     arel a wa -> Forall2 vrel args ws -> vrel (L.Vaccu a args) (accu_of wa ws)
+(** The function [i] of a block of mutual fixpoints (CLOSUREREC). *)
+| vr_fix ρ defs i lbls FVT fvs tcs :
+    fix_code defs lbls FVT -> wf_lam #|ρ| (Lfix i defs) ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+    vrel (L.Vfix ρ defs i []) (fixv lbls fvs tcs i)
+(** Its partial application to fewer arguments than its recursive
+    argument needs: the closure GRABREC builds, whose code is the RESTART
+    before the label of the function. *)
+| vr_fix_partial ρ defs i args lbls FVT fvs tcs ws d l :
+    fix_code defs lbls FVT -> wf_lam #|ρ| (Lfix i defs) ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+    nth_error defs i = Some d -> nth_error lbls i = Some l ->
+    args <> [] -> #|args| <= lf_rarg d -> Forall2 vrel args ws ->
+    vrel (L.Vfix ρ defs i args)
+         (Vclos (Cpos (lpos l - 1)) closure_info (fixv lbls fvs tcs i :: ws))
+(** The body of the function [i] unfolded on too few arguments: the
+    closure GRAB builds after GRABREC, whose code is the RESTART after the
+    GRABREC, and whose environment is the last function of the block. *)
+| vr_fix_grab ρ defs i lbls FVT fvs tcs d ids b l n vs ws :
+    fix_code defs lbls FVT -> wf_lam #|ρ| (Lfix i defs) ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+    nth_error defs i = Some d -> lf_body d = Llam ids b -> nth_error lbls i = Some l ->
+    n + #|vs| = #|ids| -> 0 < n -> vs <> [] -> Forall2 vrel vs ws ->
+    vrel (L.Vclos (List.rev vs ++ L.fix_env ρ defs) n b)
+         (Vclos (Cpos (lpos l + 2)) closure_info (fixv lbls fvs tcs (#|defs| - 1) :: ws))
 with arel : L.atom -> value -> Prop :=
 | ar_rel n k : ak k = n -> arel (L.Arel n) (atom_id k)
 | ar_sort s : arel (L.Asort s) (atom_sort (ge_sort_key ge s))
@@ -368,26 +450,59 @@ with arel : L.atom -> value -> Prop :=
     (forall i, i < nb_stack r -> exists pos v w,
        nth_error (in_stack r) i = Some pos /\ nth_error ρ i = Some v /\
        nth_error saved (sz - pos) = Some w /\ vrel v w) ->
+    (forall j, j < #|pos_rec r| -> nth_error (pos_rec r) j = Some (Koffsetclosure j) /\
+       exists v w, nth_error ρ (nb_stack r + j) = Some v /\
+         offset_closure envv (closure_ofs j) = Some w /\ vrel v w) ->
     (forall q j, nth_error FV q = Some (FVrel j) -> exists v w,
-       nth_error ρ (nb_stack r + j - 1) = Some v /\ field envv (2 + q) = Some w /\ vrel v w) ->
+       nth_error ρ (nb_stack r + #|pos_rec r| + j - 1) = Some v /\ field envv (2 + q) = Some w /\
+       vrel v w) ->
     placed sw (emit_code (Kswitch lc lb :: rest)) ->
     #|lc| = #|constant_branches brs| -> #|lb| = S #|nonconstant_branches brs| ->
     #|saved| = sz -> switch_code #|ρ| ci pt brs typ annot r sz FV lc lb rest ->
     arel (L.Aswitch acc ci ρ pt brs)
          (Vblock atom_switch_tag
             [wacc; Vblock default_tag [Vcode (Cpos typ); Vcode (Cpos sw); annot;
-                                       Vblock default_tag saved; envv]]).
+                                       Vblock default_tag saved; envv]])
+(** A fixpoint stuck on its recursive argument [acc], an accumulator: the
+    [ATOM_FIX_TAG] block GRABREC builds, whose closure is the function [i]
+    applied to the arguments before the recursive one, with the RESTART
+    after the GRABREC as code. *)
+| ar_fix acc wacc ρ defs i args lbls FVT fvs tcs d l ws :
+    vrel acc wacc -> fix_code defs lbls FVT -> wf_lam #|ρ| (Lfix i defs) ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+    nth_error defs i = Some d -> nth_error lbls i = Some l ->
+    #|args| = lf_rarg d -> Forall2 vrel args ws ->
+    arel (L.Afix acc ρ defs i args)
+         (Vblock atom_fix_tag
+            [wacc; Vclos (Cpos (lpos l + 2)) closure_info (fixv lbls fvs tcs i :: ws)]).
 
-(** Environments: stack variable [i] is [sp[sz - in_stack[i]]], free
+(** The functions of a block of fixpoints in the body of one of them:
+    the [j]-th one is reached by [Koffsetclosure j] from the environment,
+    the last function of the block ([comp_env_fix]). *)
+Definition rec_rel (ρ : L.env) (r : comp_env) (envv : value) : Prop :=
+  forall j, j < #|pos_rec r| -> nth_error (pos_rec r) j = Some (Koffsetclosure j) /\
+    exists v w, nth_error ρ (nb_stack r + j) = Some v /\
+      offset_closure envv (closure_ofs j) = Some w /\ vrel v w.
+
+(** Environments: stack variable [i] is [sp[sz - in_stack[i]]], the
+    functions of the enclosing block of fixpoints follow ([rec_rel]), free
     variable at table position [q] is environment field [2 + q]. *)
 Definition env_rel (ρ : L.env) (r : comp_env) (sz : nat) (FV : list fv_elem) (R : regs) : Prop :=
   sz <= #|r_sp R| /\
   (forall i, i < nb_stack r -> exists pos v w,
      nth_error (in_stack r) i = Some pos /\ nth_error ρ i = Some v /\
      nth_val (r_sp R) (sz - pos) = Some w /\ vrel v w) /\
+  rec_rel ρ r (r_env R) /\
   (forall q j, nth_error FV q = Some (FVrel j) -> 1 <= j /\ exists v w,
-     nth_error ρ (nb_stack r + j - 1) = Some v /\ field (r_env R) (2 + q) = Some w /\ vrel v w).
+     nth_error ρ (nb_stack r + #|pos_rec r| + j - 1) = Some v /\
+     field (r_env R) (2 + q) = Some w /\ vrel v w).
 
+
+(** The free variables [fvs] of a closure whose table is [FVT]. *)
+Definition fv_rel (ρ0 : L.env) (fvs : list value) (FVT : list fv_elem) : Prop :=
+  forall q j, nth_error FVT q = Some (FVrel j) ->
+    exists v w, nth_error ρ0 (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w.
 
 (** ** Returning and applying *)
 
@@ -400,11 +515,11 @@ Definition env_rel (ρ : L.env) (r : comp_env) (sz : nat) (FV : list fv_elem) (R
     entry of a partial application (or of an accumulator) to the
     remaining ones. *)
 Definition entry (a w : value) (args : list value) (stk : stack) : state :=
-  mkState (if w is Vclos cp _ _ then cp else Caccumulate) (map SVal args ++ stk) a w
+  mkState (if code_val w is Some cp then cp else Caccumulate) (map SVal args ++ stk) a w
           (#|args| - 1).
 
 Definition is_fun (v : L.value) : Prop :=
-  match v with L.Vclos _ _ _ | L.Vaccu _ _ => True | _ => False end.
+  match v with L.Vclos _ _ _ | L.Vaccu _ _ | L.Vfix _ _ _ _ => True | _ => False end.
 
 Definition stack_shape (k : nat) (R : regs) (extras : list value) (ra : codeptr) (e : value)
     (x : nat) (rest : stack) : Prop :=
@@ -506,17 +621,17 @@ Qed.
 Lemma ret_step pc n p sp accu env extras ra e x rest :
   decode c pc = Some (Ireturn n, p) ->
   drop n sp = Some (map SVal extras ++ frame ra e x ++ rest) ->
-  (extras <> [] -> exists cp i fs, accu = Vclos cp i fs) ->
+  (extras <> [] -> exists cp, code_val accu = Some cp) ->
   step_rel c gd (mkState pc sp accu env #|extras|) (Continue (raw_ret accu extras ra e x rest)).
 Proof.
 move=> Hd Hdr Hf; case: extras Hdr Hf => [|w ws] Hdr Hf.
 - by apply: SR_return Hd Hdr (pop_frame_frame _ _ _ _).
-- have [cp [i [fs ->]]] := Hf ltac:(discriminate).
-  rw /raw_ret /entry /= Nat.sub_0_r.
+- have [cp Hcp] := Hf ltac:(discriminate).
+  rw /raw_ret /entry /= Nat.sub_0_r Hcp.
   by apply: SR_return_apply Hd Hdr _.
 Qed.
 
-Definition clos_val (v : value) : Prop := exists cp i fs, v = Vclos cp i fs.
+Definition clos_val (v : value) : Prop := exists cp, code_val v = Some cp.
 
 Lemma ret_exec cont s R k extras ra e x rest :
   matchk cont s R -> ret_drop cont = Some k -> stack_shape k R extras ra e x rest ->
@@ -577,6 +692,26 @@ change (match pop_vals #|vs| (map SVal (vs ++ vs2) ++ sp) with
 by rw IH.
 Qed.
 
+(** The code at [q] is not RESTART or ACCUMULATE: [norm] does not move. *)
+Definition plain (q : Z) : Prop :=
+  match decode c (Cpos q) with Some (Irestart, _) | Some (Iaccumulate, _) => False | _ => True end.
+
+Lemma norm_plain s s' q : st_pc s = Cpos q -> plain q -> norm s s' -> s' = s.
+Proof.
+move=> Hpc; rw /norm /plain Hpc; case: (decode c (Cpos q)) => [[i p]|] //.
+by case: i.
+Qed.
+
+Lemma norm_plain_refl s q : st_pc s = Cpos q -> plain q -> norm s s.
+Proof.
+move=> Hpc; rw /norm /plain Hpc; case: (decode c (Cpos q)) => [[i p]|] //.
+by case: i.
+Qed.
+
+Lemma plain_decode q d p : decode c (Cpos q) = Some (d, p) -> d <> Irestart -> d <> Iaccumulate ->
+  plain q.
+Proof. by rw /plain => ->; case: d. Qed.
+
 (** The layout of a function's code segment. *)
 Lemma add_grab_layout n lbl X q :
   placed q (emit_code (add_grab n lbl X)) ->
@@ -603,6 +738,61 @@ have Eq2 : (lpos lbl + isize (emit_instr (Kgrab (n - 1))) = lpos lbl + 2)%Z.
 by rw Eq2 in Hd2 Hpl3.
 Qed.
 
+(** One control instruction, and one label, at the start of placed code. *)
+Lemma placed_ctrl i k q d :
+  placed q (emit_code (i :: k)) -> ctrl i -> dinstr lpos i = Some d -> instr_ok i ->
+  decode c (Cpos q) = Some (d, (q + isize (emit_instr i))%Z) /\
+  placed (q + isize (emit_instr i)) (emit_code k).
+Proof.
+move=> Hpl Hc Hd Hok; move: Hpl; rw emit_code_step step1_ctrl // => Hpl.
+exact: decode_instr Hd Hok Hpl.
+Qed.
+
+Lemma placed_lbl l k q : placed q (emit_code (Klabel l :: k)) -> lpos l = q /\ placed q (emit_code k).
+Proof. by rw emit_code_step. Qed.
+
+(** The layout of the code segment of a function of a block of
+    fixpoints ([add_grabrec]): GRABREC at the label, the RESTART after it
+    at [lpos lbl + 2], the body proper at [lpos lbl + 3] (after GRAB when
+    the arity is not 1); for an arity other than 1, a RESTART before the
+    label. *)
+Lemma add_grabrec_layout r N lbl X q :
+  placed q (emit_code (add_grabrec r N lbl X)) -> r < N ->
+  decode c (Cpos (lpos lbl)) = Some (Igrabrec r, (lpos lbl + 2)%Z) /\
+  decode c (Cpos (lpos lbl + 2)) = Some (Irestart, (lpos lbl + 3)%Z) /\
+  (N = 1 -> placed (lpos lbl + 3) (emit_code X)) /\
+  (N <> 1 -> decode c (Cpos (lpos lbl - 1)) = Some (Irestart, lpos lbl) /\
+             decode c (Cpos (lpos lbl + 3)) = Some (Igrab (N - 1), (lpos lbl + 5)%Z) /\
+             placed (lpos lbl + 5) (emit_code X)).
+Proof.
+rw /add_grabrec => Hpl Hr.
+have S1 : isize (emit_instr Krestart) = 1%Z by [].
+have S2 : forall n, isize (emit_instr (Kgrabrec n)) = 2%Z by [].
+have S3 : forall n, isize (emit_instr (Kgrab n)) = 2%Z by [].
+case: (Nat.eq_dec N 1) => [EN|EN].
+- subst N; have Er : r = 0 by lia.
+  subst r; have E : (1 =? 1) && (0 <? 1) = true by [].
+  move: Hpl; rw E => /placed_lbl [El Hpl]; subst q.
+  have [Hd1 Hpl1] := placed_ctrl _ _ _ _ Hpl erefl erefl erefl.
+  rw S2 in Hd1 Hpl1.
+  have [Hd2 Hpl2] := placed_ctrl _ _ _ _ Hpl1 erefl erefl erefl.
+  rw S1 (_ : (lpos lbl + 2 + 1 = lpos lbl + 3)%Z) in Hd2 Hpl2; first lia.
+  by do 2 (split => //); split => // _.
+- have E : (N =? 1) && (r <? N) = false by apply/andP => -[/Nat.eqb_eq].
+  rw E in Hpl.
+  have [Hd0 Hpl0] := placed_ctrl _ _ _ _ Hpl erefl erefl erefl.
+  move: Hpl0 => /placed_lbl [El Hpl0].
+  rw S1 in El Hd0 Hpl0; rw -El in Hd0 Hpl0.
+  have Eq : q = (lpos lbl - 1)%Z by lia.
+  have [Hd1 Hpl1] := placed_ctrl _ _ _ _ Hpl0 erefl erefl erefl.
+  rw S2 in Hd1 Hpl1.
+  have [Hd2 Hpl2] := placed_ctrl _ _ _ _ Hpl1 erefl erefl erefl.
+  rw S1 (_ : (lpos lbl + 2 + 1 = lpos lbl + 3)%Z) in Hd2 Hpl2; first lia.
+  have [Hd3 Hpl3] := placed_ctrl _ _ _ _ Hpl2 erefl erefl erefl.
+  rw S3 (_ : (lpos lbl + 3 + 2 = lpos lbl + 5)%Z) in Hd3 Hpl3; first lia.
+  rw -Eq; do 2 (split => //); split => // _.
+Qed.
+
 (** A state at the code of [ensure_stack_capacity mx body] reaches the
     body. *)
 Lemma ens_step q mx body R :
@@ -617,9 +807,16 @@ eexists; split; first by apply: star_one; apply: SR_ensurestackcapacity Hd.
 exact: matchk_at.
 Qed.
 
-Lemma entry_decode i k q :
-  entry_instr i -> placed q (emit_code (i :: k)) ->
-  exists d p, decode c (Cpos q) = Some (d, p) /\ d <> Irestart /\ d <> Iaccumulate.
+(** CLOSUREREC decodes to [Iclosurerec] (or not at all). *)
+Lemma plain_closurerec q : fetch c q = Some (op CLOSUREREC) -> plain q.
+Proof.
+move=> Hf; rw /plain /decode Hf opcode_of_word_op /=.
+case: (fetch_count c _) => [n1|] //=; case: (fetch_count c _) => [n2|] //=.
+case: (fetch_count c _) => [n3|] //=; case: (fetch_labels c _ _ _) => [l1|] //=.
+by case: (fetch_labels c _ _ _) => [l2|].
+Qed.
+
+Lemma entry_decode i k q : entry_instr i -> placed q (emit_code (i :: k)) -> plain q.
 Proof.
 move=> Hi; rw emit_code_step.
 have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
@@ -631,8 +828,12 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
 - (* a constant in the global data: GETGLOBAL *)
   subst i; case: cs Hcs {Hi} => // [s0|ind|v] _ /placed_app [Hpl _].
   all: have [id [_ Hd]] := decode_getglobal ge c gd lpos _ _ Hpl.
-  all: by do 2 eexists; split; first exact: Hd.
-- have [d Hd] : exists d, dinstr lpos i = Some d /\ instr_ok i /\
+  all: exact: plain_decode Hd _ _.
+- case Ecr: (if i is Kclosurerec _ _ _ _ then true else false).
+    case: i Hi Hnc Ecr => // nfv init lt lb _ _ _.
+    rw step1_ctrl // => /placed_app [Hpl _].
+    by apply: plain_closurerec; move: Hpl; cbn [emit_instr app placed] => -[].
+  have [d Hd] : exists d, dinstr lpos i = Some d /\ instr_ok i /\
       (step1 (i :: k)).1 = emit_instr i /\ d <> Irestart /\ d <> Iaccumulate.
     destruct i; try (by []); try (eexists; by repeat split).
     case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
@@ -641,13 +842,12 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       |by case: (Hnc _ erefl) => ? [=]].
   move: Hd => [Hd [Hok [E [N1 N2]]]]; rw E => Hpl.
   have [Hd' _] := decode_instr ge c gd lpos i d q _ Hd Hok Hpl.
-  by exists d, (q + isize (emit_instr i))%Z; split => //; split.
+  exact: plain_decode Hd' N1 N2.
 Qed.
 
 (** The code at a closure's code pointer is never RESTART or ACCUMULATE. *)
 Lemma fun_entry_decode n b lbl FVT m :
-  fun_code n b lbl FVT -> wf_lam (n + m) b ->
-  exists d p, decode c (Cpos (lpos lbl)) = Some (d, p) /\ d <> Irestart /\ d <> Iaccumulate.
+  fun_code n b lbl FVT -> wf_lam (n + m) b -> plain (lpos lbl).
 Proof.
 move=> [st [body [st' [mx [_ [Hc [_ [[q Hpl] _]]]]]]]] Hwf.
 have [H1 H2] := add_grab_layout _ _ _ _ Hpl.
@@ -655,11 +855,161 @@ case: (Nat.eq_dec n 1) => [En|Hn].
 - have {}Hpl := H1 En; move: Hpl; rw /ensure_stack_capacity; case: Nat.ltb => Hpl.
   + move: Hpl; rw emit_code_step step1_ctrl // => Hpl.
     have [Hd _] := decode_instr ge c gd lpos (Kensurestackcapacity _) _ _ _ erefl erefl Hpl.
-    by do 2 eexists; split; first exact: Hd.
-  + have [i [k [Eb Hi]]] := compile_lam_head ge _ _ _ _ _ _ _ _ Hwf Hc.
+    exact: plain_decode Hd _ _.
+  + have [i [k [Eb Hi]]] := compile_lam_head ge _ (comp_env_fun n) _ _ _ _ _ _ isT Hwf Hc.
     by rw Eb in Hpl; apply: entry_decode Hi Hpl.
 - have [_ [Hd _]] := H2 Hn.
-  by do 2 eexists; split; first exact: Hd.
+  exact: plain_decode Hd _ _.
+Qed.
+
+(** ** Blocks of mutually recursive closures *)
+
+Lemma fix_vals_length ρ defs n : #|L.fix_vals ρ defs n| = n.
+Proof. by elim: n => //= n ->. Qed.
+
+Lemma fix_vals_nth ρ defs n j :
+  j < n -> nth_error (L.fix_vals ρ defs n) j = Some (L.Vfix ρ defs (n - 1 - j) []).
+Proof.
+elim: n j => [|n IH] j Hj; first lia.
+case: j Hj => [|j] Hj /=; first by do 2 f_equal; lia.
+by rw IH; [lia|do 2 f_equal; lia].
+Qed.
+
+Lemma fix_env_length ρ defs : #|L.fix_env ρ defs| = #|defs| + #|ρ|.
+Proof. by rw /L.fix_env length_app fix_vals_length. Qed.
+
+Lemma fix_env_nth_rec ρ defs j :
+  j < #|defs| -> nth_error (L.fix_env ρ defs) j = Some (L.Vfix ρ defs (#|defs| - 1 - j) []).
+Proof.
+move=> Hj; rw /L.fix_env nth_error_app1 ?fix_vals_length //.
+exact: fix_vals_nth.
+Qed.
+
+Lemma fix_env_nth_fv ρ defs j :
+  nth_error (L.fix_env ρ defs) (#|defs| + j) = nth_error ρ j.
+Proof.
+rw /L.fix_env nth_error_app2 fix_vals_length; first lia.
+by rw (_ : #|defs| + j - #|defs| = j); first lia.
+Qed.
+
+Lemma wf_fix_init n i defs : wf_lam n (Lfix i defs) -> i < #|defs|.
+Proof. by move=> /= /andP [/Nat.ltb_lt]. Qed.
+
+Lemma wf_fix_other n i j defs : wf_lam n (Lfix i defs) -> j < #|defs| -> wf_lam n (Lfix j defs).
+Proof. by move=> /= /andP [_ H] /Nat.ltb_lt ->. Qed.
+
+Lemma wf_fix_def n i defs j d :
+  wf_lam n (Lfix i defs) -> nth_error defs j = Some d ->
+  exists ids b, lf_body d = Llam ids b /\ lf_rarg d < #|ids| /\
+    wf_lam (#|ids| + (#|defs| + n)) b.
+Proof.
+move=> Hwf Hd; move: Hwf => /= /andP [_ /forallb_forall H].
+have := H _ (nth_error_In _ _ Hd).
+case: d {Hd H} => r ty bd /= /andP [_]; case: bd => // ids b /andP [/Nat.ltb_lt Hr Hb].
+by exists ids, b.
+Qed.
+
+Lemma nth_val_map l stk n : n < #|l| -> nth_val (map SVal l ++ stk) n = nth_error l n.
+Proof.
+move=> Hn; rw /nth_val nth_error_app1 ?length_map // nth_error_map.
+by case: (nth_error l n).
+Qed.
+
+Lemma fixv_code_val lbls fvs tcs i l :
+  nth_error lbls i = Some l -> code_val (fixv lbls fvs tcs i) = Some (Cpos (lpos l)).
+Proof. by move=> Hl; rw /fixv /code_val !nth_error_map Hl. Qed.
+
+(** Field 1 of a function of the block: the offset from its code pointer
+    to the environment of the block. *)
+Lemma fixv_info lbls fvs tcs i :
+  i < #|lbls| -> field (fixv lbls fvs tcs i) 1 = Some (Vint (Z.of_nat ((#|lbls| - i) * 3 - 1))).
+Proof.
+move=> Hi; rw /fixv /field /rec_field !length_map.
+have -> : (3 * i + 1 <? 3 * #|lbls| - 1) = true by apply/Nat.ltb_lt; lia.
+have Em : (3 * i + 1) mod 3 = 1.
+  by rw (_ : 3 * i + 1 = 1 + i * 3); [lia|rw Nat.Div0.mod_add].
+have Ed : (3 * i + 1) / 3 = i.
+  by rw (_ : 3 * i + 1 = 1 + i * 3); [lia|rw Nat.div_add].
+by rw Em Ed.
+Qed.
+
+(** The fields of the environment of the block, from the last function. *)
+Lemma fixv_field_env lbls fvs tcs q :
+  0 < #|lbls| -> field (fixv lbls fvs tcs (#|lbls| - 1)) (2 + q) = nth_error (fvs ++ [Vcodes tcs]) q.
+Proof.
+move=> Hn; rw /fixv /field /rec_field !length_map.
+have -> : (3 * (#|lbls| - 1) + (2 + q) <? 3 * #|lbls| - 1) = false by apply/Nat.ltb_ge; lia.
+by rw (_ : 3 * (#|lbls| - 1) + (2 + q) - (3 * #|lbls| - 1) = q); first lia.
+Qed.
+
+(** OFFSETCLOSURE [k] from the function [i] of the block: the function
+    [i - k]. *)
+Lemma fixv_offset lbls fvs tcs i k :
+  i < #|lbls| -> k <= i ->
+  offset_closure (fixv lbls fvs tcs i) (closure_ofs k) = Some (fixv lbls fvs tcs (i - k)).
+Proof.
+move=> Hi Hk; rw /offset_closure /closure_ofs.
+case: (Z.eqb_spec (-3 * Z.of_nat k) 0) => Hk0.
+  by rw (_ : k = 0); [lia|rw Nat.sub_0_r].
+rw /fixv !length_map.
+have E3 : (-3 * Z.of_nat k = - Z.of_nat k * 3)%Z by lia.
+rw E3 Z_div_mult_full // Z_mod_mult /=.
+have -> : (0 <=? Z.of_nat i + - Z.of_nat k)%Z = true by apply/Z.leb_le; lia.
+have -> : (Z.of_nat i + - Z.of_nat k <? Z.of_nat #|lbls|)%Z = true by apply/Z.ltb_lt; lia.
+by rw /= (_ : Z.to_nat (Z.of_nat i + - Z.of_nat k) = i - k); first lia.
+Qed.
+
+(** GRABREC moves the environment to the last function of the block. *)
+Lemma fixv_grabrec lbls fvs tcs i :
+  i < #|lbls| ->
+  offset_closure (fixv lbls fvs tcs i) (Z.of_nat ((#|lbls| - i) * 3 - 1) - 2) =
+  Some (fixv lbls fvs tcs (#|lbls| - 1)).
+Proof.
+move=> Hi; rw /offset_closure.
+case: (Z.eqb_spec (Z.of_nat ((#|lbls| - i) * 3 - 1) - 2) 0) => H0.
+  by rw (_ : #|lbls| - 1 = i); first lia.
+rw /fixv !length_map.
+have E3 : (Z.of_nat ((#|lbls| - i) * 3 - 1) - 2 = Z.of_nat (#|lbls| - 1 - i) * 3)%Z by lia.
+rw E3 Z_div_mult_full // Z_mod_mult /=.
+have -> : (0 <=? Z.of_nat i + Z.of_nat (#|lbls| - 1 - i))%Z = true by apply/Z.leb_le; lia.
+have -> : (Z.of_nat i + Z.of_nat (#|lbls| - 1 - i) <? Z.of_nat #|lbls|)%Z = true.
+  by apply/Z.ltb_lt; lia.
+by rw /= (_ : Z.to_nat (Z.of_nat i + Z.of_nat (#|lbls| - 1 - i)) = #|lbls| - 1); first lia.
+Qed.
+
+(** The layout of the code of the function [i] of a block. *)
+Lemma fix_layout defs lbls FVT i d :
+  fix_code defs lbls FVT -> nth_error defs i = Some d -> forall ρn, wf_lam ρn (Lfix i defs) ->
+  exists ids b l, lf_body d = Llam ids b /\ nth_error lbls i = Some l /\ lf_rarg d < #|ids| /\
+    decode c (Cpos (lpos l)) = Some (Igrabrec (lf_rarg d), (lpos l + 2)%Z) /\
+    decode c (Cpos (lpos l + 2)) = Some (Irestart, (lpos l + 3)%Z) /\
+    (#|ids| <> 1 -> decode c (Cpos (lpos l - 1)) = Some (Irestart, lpos l)).
+Proof.
+move=> [_ [_ Hall]] Hd ρn Hwf.
+have [ids [b [l [st [body [st' [mx [Eb [Hl [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] := Hall _ _ Hd.
+have [ids' [b' [Eb' [Hr _]]]] := wf_fix_def _ _ _ _ _ Hwf Hd.
+rw Eb in Eb'; case: Eb' => E1 E2; subst ids' b'.
+have [H1 [H2 [_ H4]]] := add_grabrec_layout _ _ _ _ _ Hpl Hr.
+exists ids, b, l; do 5 (split => //).
+by move=> /H4 [].
+Qed.
+
+Lemma fix_code_lbl defs lbls FVT i :
+  fix_code defs lbls FVT -> i < #|defs| ->
+  exists d l, nth_error defs i = Some d /\ nth_error lbls i = Some l.
+Proof.
+move=> [Hlen _] Hi.
+case Ed: (nth_error defs i) => [d|]; last by move/nth_error_None: Ed; lia.
+case El: (nth_error lbls i) => [l|]; last by move/nth_error_None: El; lia.
+by exists d, l.
+Qed.
+
+Lemma vrel_code_val v w : vrel v w -> is_fun v -> exists cp, code_val w = Some cp.
+Proof.
+case=> //=; try by eexists.
+move=> ρ defs i lbls FVT fvs tcs Hfc Hwf _ _.
+have [d [l [_ Hl]]] := fix_code_lbl _ _ _ _ Hfc (wf_fix_init _ _ _ Hwf).
+by exists (Cpos (lpos l)); apply: fixv_code_val.
 Qed.
 
 Lemma norm_entry v w a args ra e x rest :
@@ -668,10 +1018,8 @@ Lemma norm_entry v w a args ra e x rest :
 Proof.
 move=> Hv Hf Ha; case: Hv Hf => //.
 - move=> ρ n b lbl FVT fvs Hfc Hwf _ _.
-  have [d [p [Hd [N1 N2]]]] := fun_entry_decode _ _ _ _ _ Hfc Hwf.
   exists (entry a (Vclos (Cpos (lpos lbl)) closure_info fvs) args (frame ra e x ++ rest)).
-  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl)) // Hd.
-  by case: d Hd N1 N2.
+  by apply: (norm_plain_refl _ _ _ (fun_entry_decode _ _ _ _ _ Hfc Hwf)).
 - move=> ρ n b vs lbl FVT fvs ws [st [body [st' [mx [_ [_ [_ [[q Hpl] [_ Hn]]]]]]]]]
     Hwf Hn0 Hvs _ _ _.
   have [_ H2] := add_grab_layout _ _ _ _ Hpl.
@@ -685,6 +1033,25 @@ move=> Hv Hf Ha; case: Hv Hf => //.
   + done.
   + by rw (_ : S (#|args| - 1) = #|args|) ?pop_vals_map //; case: (args) Ha => //= *; lia.
   + exact: pop_frame_frame.
+- move=> ρ defs i lbls FVT fvs tcs Hfc Hwf _ _.
+  have [d [l [Hd Hl]]] := fix_code_lbl _ _ _ _ Hfc (wf_fix_init _ _ _ Hwf).
+  have [ids [b [l' [_ [Hl' [_ [Hd0 _]]]]]]] := fix_layout _ _ _ _ _ Hfc Hd _ Hwf.
+  rw Hl in Hl'; case: Hl' => El; subst l'.
+  exists (entry a (fixv lbls fvs tcs i) args (frame ra e x ++ rest)).
+  apply: (norm_plain_refl _ _ _ (plain_decode _ _ _ Hd0 _ _)) => //.
+  by rw /entry (fixv_code_val _ _ _ _ _ Hl).
+- move=> ρ defs i args0 lbls FVT fvs tcs ws d l Hfc Hwf _ Hd Hl Hne Hr _ _.
+  have [ids [b [l' [_ [Hl' [Hrl [_ [_ H4]]]]]]]] := fix_layout _ _ _ _ _ Hfc Hd _ Hwf.
+  rw Hl in Hl'; case: Hl' => El; subst l'.
+  have [Hd1] : decode c (Cpos (lpos l - 1)) = Some (Irestart, lpos l) /\ True.
+    by split => //; apply: H4; case: (args0) Hne Hr => //= *; lia.
+  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos l - 1)) // Hd1; cbv beta iota.
+  eexists; apply: SR_restart Hd1.
+- move=> ρ defs i lbls FVT fvs tcs d ids b l n vs ws Hfc Hwf _ Hd Hb Hl Hn Hn0 Hvs _ _.
+  have [ids' [b' [l' [Hb' [Hl' [_ [_ [Hd2 _]]]]]]]] := fix_layout _ _ _ _ _ Hfc Hd _ Hwf.
+  rw Hl in Hl'; case: Hl' => El; subst l'.
+  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos l + 2)) // Hd2; cbv beta iota.
+  eexists; apply: SR_restart Hd2.
 Qed.
 
 Lemma set_accu_id R : set_accu R (r_accu R) = R.
@@ -714,7 +1081,7 @@ Proof.
 move=> Hm Hv Hnp; rw /Post; case Hk: (ret_drop cont) => [k|].
 - move=> extras ra e x rest Hf Hsh.
   have Hcl : extras <> [] -> clos_val (r_accu R).
-    move=> /Hf Hfun; case: Hv Hfun => // *; by do 3 eexists.
+    by move=> /Hf Hfun; exact: vrel_code_val Hv Hfun.
   have Hs := ret_exec _ _ _ _ _ _ _ _ _ Hm Hk Hsh Hcl.
   case: extras Hf Hsh Hcl Hs => [|a0 l] Hf Hsh Hcl Hs.
   + by exists (r_accu R), (raw_ret (r_accu R) [] ra e x rest).
@@ -793,9 +1160,10 @@ Lemma env_rel_push ρ r sz FV R R' L tt :
   cenv_ok r sz tt -> r_sp R' = L ++ r_sp R -> r_env R' = r_env R ->
   env_rel ρ r sz FV R -> env_rel ρ r (sz + #|L|) FV R'.
 Proof.
-move=> [_ [_ Hc]] E1 E2 [H1 [H2 H3]]; rw /env_rel E1 E2; split.
+move=> [_ [_ Hc]] E1 E2 [H1 [H2 [H3 H4]]]; rw /env_rel E1 E2; split.
   by rw length_app; lia.
-split => // i Hi.
+split; last by split.
+move=> i Hi.
 have [pos [v [w [Hp [Hv [Hw Hvw]]]]]] := H2 i Hi.
 exists pos, v, w; do 2 (split => //); split => //.
 have Hpos := Hc _ _ Hp.
@@ -810,18 +1178,27 @@ Lemma var_ok i r sz st k st1 FV tt ρ R :
   exists v w, nth_error ρ (i - 1) = Some v /\ vrel v w /\
     sexec1 k R = Some (set_accu R w) /\ straight k.
 Proof.
-move=> Hk Hi Hok [FV' EFV] [Ho [Hl Hc]] [Hsz [Hst Hfv]].
-move: Hk; rw /pos_rel; case: (Nat.leb_spec i (nb_stack r)) => Hle.
+move=> Hk Hi Hok [FV' EFV] [Ho [Hl Hc]] [Hsz [Hst [Hrec Hfv]]].
+move: Hk; rw /pos_rel; case: (Nat.leb_spec i (nb_stack r)) => Hle;
+  last case: (Nat.leb_spec (i - nb_stack r) #|pos_rec r|) => Hle2.
 - move=> [<- _].
   have [pos [v [w [Hp [Hv [Hw Hvw]]]]]] := Hst (i - 1) ltac:(lia).
   have Hpos := Hc _ _ Hp.
   exists v, w; split => //; split => //.
   by rw (nth_error_nth _ _ _ Hp) /= Hw.
-- have Hgen : forall p, nth_error FV p = Some (FVrel (i - nb_stack r)) -> k = Kenvacc p ->
+- (* a function of the enclosing block of fixpoints: OFFSETCLOSURE *)
+  move=> [<- _].
+  have [Ej [v [w [Hv [Hw Hvw]]]]] := Hrec (i - nb_stack r - 1) ltac:(lia).
+  exists v, w; rw (nth_error_nth _ _ _ Ej) (_ : i - 1 = nb_stack r + (i - nb_stack r - 1));
+    first lia.
+  by rw /= Hw.
+- have Hgen : forall p, nth_error FV p = Some (FVrel (i - nb_stack r - #|pos_rec r|)) ->
+    k = Kenvacc p ->
     exists (v : L.value) (w : value), nth_error ρ (i - 1) = Some v /\ vrel v w /\
       sexec1 k R = Some (set_accu R w) /\ straight k.
     move=> p Hp ->; have [_ [v [w [Hv [Hw Hvw]]]]] := Hfv _ _ Hp.
-    exists v, w; rw (_ : i - 1 = nb_stack r + (i - nb_stack r) - 1); first lia.
+    exists v, w; rw (_ : i - 1 = nb_stack r + #|pos_rec r| + (i - nb_stack r - #|pos_rec r|) - 1);
+      first lia.
     by rw /= Hw.
   rw rev_eq in EFV.
   rw /bind /get_fv /=; case Ef: find_at => [p|] /=.
@@ -832,6 +1209,15 @@ move: Hk; rw /pos_rel; case: (Nat.leb_spec i (nb_stack r)) => Hle.
     rw EFV /= nth_error_app1; first by rw length_app /=; move: Hok; rw /fv_ok List.length_rev; lia.
     rw nth_error_app2; move: Hok; rw /fv_ok ?List.length_rev => ->; first lia.
     by rw Nat.sub_diag.
+Qed.
+
+(** [rec_ok] (SimCompile.v) follows from [env_rel]. *)
+Lemma env_rel_rec_ok ρ r sz FV R : env_rel ρ r sz FV R -> rec_ok r.
+Proof.
+move=> [_ [_ [Hrec _]]]; apply/forallb_forall => k Hk.
+have [j Hj] := In_nth_error _ _ Hk.
+have [Ej _] := Hrec j (nth_error_Some_length Hj).
+by move: Hj; rw Ej => -[<-].
 Qed.
 
 (** ** Unfolding the compiler, one construct at a time *)
@@ -976,57 +1362,90 @@ Lemma length_add_param n sz l : #|add_param n sz l| = n + #|l|.
 Proof. by rw add_param_eq length_app length_map length_seq. Qed.
 
 
-Lemma fun_enter N b lbl FVT fvs args stk a :
-  fun_code N b lbl FVT -> N <= #|args| ->
+(** The compilation environment of a function body of arity [N]:
+    [comp_env_fun N] for [pr = []], [comp_env_fix] for the bodies of a
+    block of fixpoints. *)
+Definition fenv (N : nat) (pr : list instruction) : comp_env :=
+  mk_comp_env N N (add_param N 0 []) pr 0.
+
+(** The code of a function body [b] of arity [N] compiled in [fenv N pr],
+    entered at [p]: unless [N = 1], GRAB [N - 1] at [p], with a RESTART
+    before it; then the body. The free-variable table [FVT] extends the
+    final table of the body. *)
+Definition body_at (N : nat) (pr : list instruction) (b : lambda) (p : Z) (FVT : list fv_elem)
+    : Prop :=
+  exists st body st' mx,
+    fv_ok st /\ compile_lam ge (fenv N pr) b N [Kreturn N] st = (body, st') /\
+    prefix (rev (fv_rev (cs_fv st'))) FVT /\ (forall seg, In seg (cs_funs st') -> Placed seg) /\
+    0 < N /\
+    (N = 1 -> placed p (emit_code (ensure_stack_capacity mx body))) /\
+    (N <> 1 -> decode c (Cpos (p - 1)) = Some (Irestart, p) /\
+               decode c (Cpos p) = Some (Igrab (N - 1), (p + 2)%Z) /\
+               placed (p + 2) (emit_code (ensure_stack_capacity mx body))).
+
+(** The environment value [envv] of a function body whose environment
+    (without the arguments) is [ρ0]: the functions of the block ([pr])
+    and the free variables of the table [FVT]. *)
+Definition env_at (ρ0 : L.env) (pr : list instruction) (envv : value) (FVT : list fv_elem) : Prop :=
+  (forall j, j < #|pr| -> nth_error pr j = Some (Koffsetclosure j) /\ exists v w,
+     nth_error ρ0 j = Some v /\ offset_closure envv (closure_ofs j) = Some w /\ vrel v w) /\
+  (forall q j, nth_error FVT q = Some (FVrel j) -> 1 <= j /\ exists v w,
+     nth_error ρ0 (#|pr| + j - 1) = Some v /\ field envv (2 + q) = Some w /\ vrel v w).
+
+(** The state at the entry of a function body (after RESTART for a
+    partial application, after GRABREC for a fixpoint) with all the
+    arguments. *)
+Definition at_fun (p : Z) (envv : value) (args : list value) (stk : stack) (a : value) : state :=
+  mkState (Cpos p) (map SVal args ++ stk) a envv (#|args| - 1).
+
+Lemma fun_enter N pr b p FVT envv args stk a :
+  body_at N pr b p FVT -> N <= #|args| ->
   exists st body st' s',
-    cs_fv st = empty_fv /\ compile_lam ge (comp_env_fun N) b N [Kreturn N] st = (body, st') /\
-    FVT = rev (fv_rev (cs_fv st')) /\ (forall seg, In seg (cs_funs st') -> Placed seg) /\
-    star (mkState (Cpos (lpos lbl)) (map SVal args ++ stk) a
-            (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|args| - 1)) s' /\
-    matchk body s' (mkRegs (map SVal args ++ stk) a (Vclos (Cpos (lpos lbl)) closure_info fvs)
-                        (#|args| - N)).
+    fv_ok st /\ compile_lam ge (fenv N pr) b N [Kreturn N] st = (body, st') /\
+    prefix (rev (fv_rev (cs_fv st'))) FVT /\ (forall seg, In seg (cs_funs st') -> Placed seg) /\
+    star (at_fun p envv args stk a) s' /\
+    matchk body s' (mkRegs (map SVal args ++ stk) a envv (#|args| - N)).
 Proof.
-move=> [st [body [st' [mx [E0 [Eb [EF [[q Hpl] [Hfuns Hn]]]]]]]]] HN.
+move=> [st [body [st' [mx [Hok [Eb [Hpre [Hfuns [Hn [H1 H2]]]]]]]]]] HN.
 exists st, body, st'.
-have [H1 H2] := add_grab_layout _ _ _ _ Hpl.
 case: (Nat.eq_dec N 1) => [EN|EN].
 - subst N.
   have [s' [Hs Hm]] := ens_step _ _ _
-    (mkRegs (map SVal args ++ stk) a (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|args| - 1))
-    (H1 erefl).
+    (mkRegs (map SVal args ++ stk) a envv (#|args| - 1)) (H1 erefl).
   by exists s'.
 - have [_ [Hd Hpl2]] := H2 EN.
-  set R := mkRegs (map SVal args ++ stk) a (Vclos (Cpos (lpos lbl)) closure_info fvs)
-                  (#|args| - N).
+  set R := mkRegs (map SVal args ++ stk) a envv (#|args| - N).
   have [s' [Hs Hm]] := ens_step _ _ _ R Hpl2.
   exists s'; do 4 (split => //); split => //.
   apply: (star_step _ _ _ _ _ _ Hs).
-  rw /R /at_pc /= (_ : #|args| - N = #|args| - 1 - (N - 1)); first lia.
+  rw /R /at_fun /at_pc /= (_ : #|args| - N = #|args| - 1 - (N - 1)); first lia.
   by apply: SR_grab Hd _; lia.
 Qed.
 
-Lemma call_body N b lbl FVT fvs ρ0 vsall wsall extras ra e x rest a v :
+Lemma cenv_ok_fenv N pr : cenv_ok (fenv N pr) N 0.
+Proof.
+split => //; split; first by rw /= length_add_param /= Nat.add_0_r.
+move=> i pos /=; rw nth_add_param; case: Nat.ltb_spec => Hi; last by rw nth_error_nil.
+by move=> [<-]; lia.
+Qed.
+
+Lemma call_body N pr b p FVT envv ρ0 vsall wsall extras ra e x rest a v :
   P_eval (List.rev vsall ++ ρ0) b v ->
-  fun_code N b lbl FVT -> wf_lam (N + #|ρ0|) b ->
-  (forall q j, nth_error FVT q = Some (FVrel j) ->
-     exists v w, nth_error ρ0 (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  body_at N pr b p FVT -> wf_lam (N + #|ρ0|) b -> env_at ρ0 pr envv FVT ->
   Forall2 vrel vsall wsall -> #|wsall| = N -> (extras <> [] -> is_fun v) ->
-  exists w s', star (mkState (Cpos (lpos lbl)) (map SVal (wsall ++ extras) ++ frame ra e x ++ rest)
-                       a (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|wsall ++ extras| - 1)) s' /\
+  exists w s', star (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a) s' /\
     vrel v w /\ done_ret w extras ra e x rest s'.
 Proof.
-move=> IH Hfc Hwf HFV Hf HN Hfx.
-have [st [body [st' [s' [E0 [Eb [EF [Hfuns [Hs Hm]]]]]]]]] :=
-  fun_enter _ _ _ _ fvs (wsall ++ extras) (frame ra e x ++ rest) a Hfc
+move=> IH Hba Hwf [Hpr HFV] Hf HN Hfx.
+have [st [body [st' [s' [Hok [Eb [Hpre [Hfuns [Hs Hm]]]]]]]]] :=
+  fun_enter _ _ _ _ _ envv (wsall ++ extras) (frame ra e x ++ rest) a Hba
     ltac:(rw length_app; lia).
 have Hlv : #|vsall| = N by rw (Forall2_length Hf).
-have Hscope := compile_lam_scope ge (comp_env_fun N) b N [Kreturn N] st body st' #|ρ0| Hwf Eb
-  ltac:(by rw E0).
-have Henv : env_rel (List.rev vsall ++ ρ0) (comp_env_fun N) N FVT
-    (mkRegs (map SVal (wsall ++ extras) ++ frame ra e x ++ rest) a
-            (Vclos (Cpos (lpos lbl)) closure_info fvs) (#|wsall ++ extras| - N)).
+have Henv : env_rel (List.rev vsall ++ ρ0) (fenv N pr) N FVT
+    (mkRegs (map SVal (wsall ++ extras) ++ frame ra e x ++ rest) a envv
+            (#|wsall ++ extras| - N)).
 { split; first by rw /= length_app length_map length_app; lia.
-  split.
+  split; [|split].
   - move=> i Hi; rw /= in Hi.
     have [v0 Hv0] : exists v0, nth_error vsall (N - 1 - i) = Some v0.
       case E: (nth_error vsall (N - 1 - i)) => [v0|]; first by exists v0.
@@ -1043,23 +1462,17 @@ have Henv : env_rel (List.rev vsall ++ ρ0) (comp_env_fun N) N FVT
     rw (_ : N - S i = N - 1 - i); first lia.
     have Hi2 : N - 1 - i < #|map SVal wsall| by rw length_map; lia.
     by rw /= map_app -app_assoc /nth_val (nth_error_app1 _ _ Hi2) nth_error_map Hw0.
-  - move=> q j Hq.
-    have Hj : 1 <= j.
-      have Hin : In (FVrel j) (fv_rev (cs_fv st')).
-        by apply/in_rev; rw -rev_eq -EF; apply: nth_error_In Hq.
-      by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
-    have [v0 [w0 [Hv0 [Hw0 Hvw]]]] := HFV q j Hq.
+  - move=> j Hj; have [Ej [v0 [w0 [Hv0 [Hw0 Hvw]]]]] := Hpr j Hj.
     split => //; exists v0, w0; split; last by split.
     rw /= nth_error_app2 List.length_rev; first lia.
-    by rw (_ : N + j - 1 - #|vsall| = j - 1); first lia. }
-have Hcenv : cenv_ok (comp_env_fun N) N 0.
-  split => //; split; first by rw /= length_add_param /= Nat.add_0_r.
-  move=> i pos /=; rw nth_add_param; case: Nat.ltb_spec => Hi; last by rw nth_error_nil.
-  by move=> [<-]; lia.
-have := IH (comp_env_fun N) N [Kreturn N] body st st' FVT 0 s' _
-  ltac:(by rw length_app List.length_rev Hlv) Eb ltac:(by rw /fv_ok E0)
-  ltac:(by exists []; rw EF app_nil_r) Hfuns Hcenv Hm Henv ltac:(exact: npops0)
-  ltac:(by move=> k [<-]).
+    by rw (_ : N + j - #|vsall| = j); first lia.
+  - move=> q j Hq; have [Hj [v0 [w0 [Hv0 [Hw0 Hvw]]]]] := HFV q j Hq.
+    split => //; exists v0, w0; split; last by split.
+    rw /= nth_error_app2 List.length_rev; first lia.
+    by rw (_ : N + #|pr| + j - 1 - #|vsall| = #|pr| + j - 1); first lia. }
+have := IH (fenv N pr) N [Kreturn N] body st st' FVT 0 s' _
+  ltac:(by rw length_app List.length_rev Hlv) Eb Hok Hpre Hfuns (cenv_ok_fenv N pr) Hm Henv
+  ltac:(exact: npops0) ltac:(by move=> k [<-]).
 rw /Post /= => H.
 have [w [s'' [Hs' [Hvw Hd]]]] := H extras ra e x rest Hfx
   ltac:(exists (map SVal wsall); rw /= map_app -app_assoc length_map length_app; split => //; lia).
@@ -1067,17 +1480,6 @@ by exists w, s''; split => //; apply: star_trans Hs Hs'.
 Qed.
 
 (** ** Applying closures and accumulators *)
-
-Definition fv_rel (ρ0 : L.env) (fvs : list value) (FVT : list fv_elem) : Prop :=
-  forall q j, nth_error FVT q = Some (FVrel j) ->
-    exists v w, nth_error ρ0 (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w.
-
-(** The state at a function's code pointer with all the arguments, after
-    RESTART for a partial application. *)
-Definition at_fun (lbl : label) (fvs : list value) (args : list value) (stk : stack) (a : value)
-    : state :=
-  mkState (Cpos (lpos lbl)) (map SVal args ++ stk) a (Vclos (Cpos (lpos lbl)) closure_info fvs)
-          (#|args| - 1).
 
 Lemma norm_det s0 s s' : norm s0 s -> norm s0 s' -> s = s'.
 Proof.
@@ -1097,27 +1499,113 @@ apply: SR_accumulate => //; last exact: pop_frame_frame.
 by rw (_ : S (#|args| - 1) = #|args|) ?pop_vals_map //; case: (args) Ha => //= *; lia.
 Qed.
 
+(** The code of a closure ([fun_code]) as a function body entered at its
+    label. *)
+Lemma fun_code_body_at N b lbl FVT m :
+  fun_code N b lbl FVT -> wf_lam (N + m) b ->
+  body_at N [] b (lpos lbl) FVT /\ forall q j, nth_error FVT q = Some (FVrel j) -> 1 <= j.
+Proof.
+move=> [st [body [st' [mx [E0 [Eb [EF [[q Hpl] [Hfuns Hn]]]]]]]]] Hwf.
+have [H1 H2] := add_grab_layout _ _ _ _ Hpl.
+split.
+- exists st, body, st', mx; split; first by rw /fv_ok E0.
+  split; first exact: Eb.
+  split; first by exists []; rw EF app_nil_r.
+  by do 4 (split => //).
+- move=> q0 j Hq.
+  have Hscope := compile_lam_scope ge (comp_env_fun N) b N [Kreturn N] st body st' m Hwf Eb
+    ltac:(by rw E0).
+  have Hin : In (FVrel j) (fv_rev (cs_fv st')).
+    by apply/in_rev; rw -rev_eq -EF; apply: nth_error_In Hq.
+  by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+Qed.
+
+(** The body of the function [i] of a block of fixpoints, entered at
+    [lpos l + 3] after GRABREC with the last function of the block as
+    environment. *)
+Lemma fix_body ρ defs i lbls FVT fvs tcs d ids b l :
+  fix_code defs lbls FVT -> wf_lam #|ρ| (Lfix i defs) -> fv_rel ρ fvs FVT ->
+  nth_error defs i = Some d -> lf_body d = Llam ids b -> nth_error lbls i = Some l ->
+  body_at #|ids| (map Koffsetclosure (seq 0 #|defs|)) b (lpos l + 3) FVT /\
+  wf_lam (#|ids| + #|L.fix_env ρ defs|) b /\
+  env_at (L.fix_env ρ defs) (map Koffsetclosure (seq 0 #|defs|))
+    (fixv lbls fvs tcs (#|defs| - 1)) FVT /\
+  lf_rarg d < #|ids|.
+Proof.
+move=> Hfc Hwf HFV Hd Hb Hl.
+have Hfc' := Hfc; move: Hfc' => [Hlen [Hj1 Hall]].
+have [ids' [b' [l' [st [body [st' [mx [Eb [Hl' [Hok [Ec [Hpre [Hfuns [q Hpl]]]]]]]]]]]]]] :=
+  Hall _ _ Hd.
+rw Hb in Eb; case: Eb => E1 E2; subst ids' b'.
+rw Hl in Hl'; case: Hl' => E3; subst l'.
+have [ids' [b' [Eb' [Hr Hwb]]]] := wf_fix_def _ _ _ _ _ Hwf Hd.
+rw Hb in Eb'; case: Eb' => E1 E2; subst ids' b'.
+have [Hd0 [Hd2 [H1 H2]]] := add_grabrec_layout _ _ _ _ _ Hpl Hr.
+have Hi := wf_fix_init _ _ _ Hwf.
+have Hn : 0 < #|defs| by lia.
+split; last split; last split; last done.
+- exists st, body, st', mx; do 4 (split => //); split; first lia.
+  split => // HN; have [Hd1 [Hd3 Hpl3]] := H2 HN.
+  rw (_ : (lpos l + 3 - 1 = lpos l + 2)%Z); first lia.
+  by rw (_ : (lpos l + 3 + 2 = lpos l + 5)%Z); first lia.
+- by rw fix_env_length.
+- split.
+  + move=> j; rw length_map length_seq => Hj.
+    split; first by rw nth_error_map nth_error_seq; case: Nat.ltb_spec => //; lia.
+    exists (L.Vfix ρ defs (#|defs| - 1 - j) []), (fixv lbls fvs tcs (#|defs| - 1 - j)).
+    split; first exact: fix_env_nth_rec.
+    split; first by rw -Hlen; apply: fixv_offset; lia.
+    apply: vr_fix Hfc _ HFV.
+    by apply: wf_fix_other Hwf _; lia.
+  + move=> q0 j Hq; have Hj := Hj1 _ _ Hq; split => //.
+    have [v0 [w0 [Hv0 [Hw0 Hvw]]]] := HFV q0 j Hq.
+    exists v0, w0; split.
+      rw length_map length_seq (_ : #|defs| + j - 1 = #|defs| + (j - 1)); first lia.
+      by rw fix_env_nth_fv.
+    split => //; rw -Hlen fixv_field_env; first lia.
+    by rw nth_error_app1; [exact: nth_error_Some_length Hw0|exact: Hw0].
+Qed.
+
+(** Entering a closure: its code pointer is the start of the body (a
+    closure of [Llam]), or the RESTART of a partial application of a
+    closure, or the RESTART after GRABREC (a fixpoint unfolded on too few
+    arguments); the state reached is the entry of the body with all the
+    arguments. *)
 Lemma clos_entry ρ n b wf vs ws extras stk a s :
   vrel (L.Vclos ρ n b) wf -> Forall2 vrel vs ws -> ws <> [] ->
   norm (entry a wf (ws ++ extras) stk) s ->
-  exists N lbl FVT fvs ρ0 vs0 ws0,
-    fun_code N b lbl FVT /\ wf_lam (N + #|ρ0|) b /\ fv_rel ρ0 fvs FVT /\
+  exists N pr p FVT envv ρ0 vs0 ws0,
+    body_at N pr b p FVT /\ wf_lam (N + #|ρ0|) b /\ env_at ρ0 pr envv FVT /\
     Forall2 vrel vs0 ws0 /\ ρ = List.rev vs0 ++ ρ0 /\ N = n + #|vs0| /\ 0 < n /\
-    s = at_fun lbl fvs ((ws0 ++ ws) ++ extras) stk a.
+    (forall vs' ws', Forall2 vrel vs' ws' -> vs' <> [] -> #|vs'| < N ->
+       vrel (L.Vclos (List.rev vs' ++ ρ0) (N - #|vs'|) b)
+            (Vclos (Cpos (p - 1)) closure_info (envv :: ws'))) /\
+    s = at_fun p envv ((ws0 ++ ws) ++ extras) stk a.
 Proof.
 move=> Hvf Hf Hwne Hnorm.
 have Hlw : 1 <= #|ws| by case: (ws) Hwne => //= *; lia.
 move: Hvf Hnorm; move E: (L.Vclos ρ n b) => v0 Hvf.
 case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs Hfc Hwf HFV|
-               ρ0 n' b' vs0 lbl FVT fvs ws0 Hfc Hwf Hn0 Hvs0 HFV Hf0|a' args wa ws' _ _] //.
+               ρ0 n' b' vs0 lbl FVT fvs ws0 Hfc Hwf Hn0 Hvs0 HFV Hf0|a' args wa ws' _ _|
+               ρ' defs i lbls FVT fvs tcs _ _ _|ρ' defs i args lbls FVT fvs tcs ws' d l _ _ _ _ _ _ _ _|
+               ρf defs i lbls FVT fvs tcs d ids b' l n' vs0 ws0 Hfc Hwf HFV Hd Hb Hl Hlen Hn0 Hvs0
+                 Hf0] //.
 - move=> [-> -> ->] Hnorm.
-  have Hn : 0 < n' by case: Hfc => [? [? [? [? [_ [_ [_ [_ [_ ?]]]]]]]]].
-  have [d [p [Hd [N1 N2]]]] := fun_entry_decode _ _ _ _ _ Hfc Hwf.
+  have [Hba Hj] := fun_code_body_at _ _ _ _ _ Hfc Hwf.
+  have Hn : 0 < n'.
+    by case: Hfc => [? [? [? [? [_ [_ [_ [_ [_ ?]]]]]]]]].
   have Hs : s = entry a (Vclos (Cpos (lpos lbl)) closure_info fvs) (ws ++ extras) stk.
-    move: Hnorm; rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl)) // Hd.
-    by case: d {Hd} N1 N2.
-  by exists n', lbl, FVT, fvs, ρ', [], []; do 5 (split => //).
+    by apply: (norm_plain _ _ (lpos lbl) _ (fun_entry_decode _ _ _ _ _ Hfc Hwf) Hnorm).
+  exists n', [], (lpos lbl), FVT, (Vclos (Cpos (lpos lbl)) closure_info fvs), ρ', [], [].
+  do 2 (split => //).
+  split; first by split => [j /= Hj0|q j Hq]; [lia|split; [exact: Hj q j Hq|exact: HFV q j Hq]].
+  do 4 (split => //); split.
+    move=> vs' ws' Hf' Hne' Hlt'.
+    have E : n' - #|vs'| + #|vs'| = n' by lia.
+    by apply: (vr_partial _ _ _ _ _ FVT); [rw E|rw E|lia|done|exact: HFV|done].
+  by rw Hs.
 - move=> [Eρ -> ->] Hnorm.
+  have [Hba Hj] := fun_code_body_at _ _ _ _ _ Hfc Hwf.
   have [st [body [st' [mx [_ [_ [_ [[q Hpl] _]]]]]]]] := Hfc.
   have [_ H2] := add_grab_layout _ _ _ _ Hpl.
   have Hlv : 1 <= #|vs0| by case: (vs0) Hvs0 => //= *; lia.
@@ -1125,43 +1613,228 @@ case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs Hfc Hwf HFV|
   move: Hnorm; rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl - 1)) // Hd => Hnorm.
   have Hs := step_rel_det _ _ _ _ _ Hnorm (SR_restart _ _ _ _ _ _ _ _ _ _ _ Hd).
   case: Hs => -> {Hnorm}.
-  exists (n' + #|vs0|), lbl, FVT, fvs, ρ0, vs0, ws0; do 7 (split => //).
+  exists (n' + #|vs0|), [], (lpos lbl), FVT, (Vclos (Cpos (lpos lbl)) closure_info fvs), ρ0, vs0,
+    ws0; do 2 (split => //).
+  split; first by split => [j /= Hj0|q0 j Hq]; [lia|split; [exact: Hj q0 j Hq|exact: HFV q0 j Hq]].
+  do 4 (split => //); split.
+    move=> vs' ws' Hf' Hne' Hlt'.
+    have E : n' + #|vs0| - #|vs'| + #|vs'| = n' + #|vs0| by lia.
+    by apply: (vr_partial _ _ _ _ _ FVT); [rw E|rw E|lia|done|exact: HFV|done].
+  rw /at_fun /entry /= !map_app -!app_assoc !length_app.
+  by congr mkState; lia.
+- move=> [Eρ En Eb] Hnorm; subst b'.
+  have [Hba [Hwb [Henv Hr]]] := fix_body _ _ _ _ _ _ _ _ _ _ Hfc Hwf HFV Hd Hb Hl.
+  have [ids' [b'' [l' [Hb' [Hl' [_ [_ [Hd2 _]]]]]]]] := fix_layout _ _ _ _ _ Hfc Hd _ Hwf.
+  rw Hl in Hl'; case: Hl' => E3; subst l'.
+  move: Hnorm; rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos l + 2)) // Hd2 => Hnorm.
+  have Hs := step_rel_det _ _ _ _ _ Hnorm (SR_restart _ _ _ _ _ _ _ _ _ _ _ Hd2).
+  case: Hs => -> {Hnorm}.
+  exists #|ids|, (map Koffsetclosure (seq 0 #|defs|)), (lpos l + 3)%Z, FVT,
+    (fixv lbls fvs tcs (#|defs| - 1)), (L.fix_env ρf defs), vs0, ws0.
+  do 4 (split => //); split; first by rw -Eρ.
+  split; first lia.
+  split; first lia.
+  split.
+    move=> vs' ws' Hf' Hne' Hlt'.
+    rw (_ : (lpos l + 3 - 1 = lpos l + 2)%Z); first lia.
+    apply: (vr_fix_grab _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc Hwf HFV Hd Hb Hl) => //; lia.
   rw /at_fun /entry /= !map_app -!app_assoc !length_app.
   by congr mkState; lia.
 Qed.
 
-Lemma partial_ret N b lbl FVT fvs ρ0 vsall wsall extras ra e x rest a :
-  fun_code N b lbl FVT -> wf_lam (N + #|ρ0|) b -> fv_rel ρ0 fvs FVT ->
-  Forall2 vrel vsall wsall -> vsall <> [] -> #|vsall| < N ->
-  exists w s', star (at_fun lbl fvs (wsall ++ extras) (frame ra e x ++ rest) a) s' /\
-    vrel (L.Vclos (List.rev vsall ++ ρ0) (N - #|vsall|) b) w /\
-    done_ret w extras ra e x rest s'.
+(** A partial application: GRAB builds the closure whose code is the
+    RESTART before the GRAB, or, with further arguments, the closure is
+    entered at once. *)
+Lemma partial_ret N pr b p FVT envv vsall wsall extras ra e x rest a vres :
+  body_at N pr b p FVT -> Forall2 vrel vsall wsall -> vsall <> [] -> #|vsall| < N ->
+  vrel vres (Vclos (Cpos (p - 1)) closure_info (envv :: wsall)) ->
+  exists w s', star (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a) s' /\
+    vrel vres w /\ done_ret w extras ra e x rest s'.
 Proof.
-move=> Hfc Hwf HFV Hf Hne Hlt.
+move=> [st [body [st' [mx [_ [_ [_ [_ [Hn [_ H2]]]]]]]]]] Hf Hne Hlt Hvw.
 have Hlw : #|wsall| = #|vsall| by rw (Forall2_length Hf).
 have Hl1 : 1 <= #|vsall| by case: (vsall) Hne => //= *; lia.
-set wfull := Vclos (Cpos (lpos lbl)) closure_info fvs.
-set w := Vclos (Cpos (lpos lbl - 1)) closure_info (wfull :: wsall).
-have E : N - #|vsall| + #|vsall| = N by lia.
-have Hvw : vrel (L.Vclos (List.rev vsall ++ ρ0) (N - #|vsall|) b) w.
-  by apply: (vr_partial _ _ _ _ _ FVT); [rw E|rw E|lia|done|exact: HFV|done].
-have [st [body [st' [mx [_ [_ [_ [[q Hpl] _]]]]]]]] := Hfc.
-have [_ H2] := add_grab_layout _ _ _ _ Hpl.
 have [Hd1 [Hd2 _]] := H2 ltac:(lia).
+set w := Vclos (Cpos (p - 1)) closure_info (envv :: wsall).
 case: extras => [|y ys].
 - exists w, (mkState ra rest w e x); split; last by split.
   apply: star_one; rw /at_fun app_nil_r /w.
-  rw (_ : (lpos lbl - 1 = lpos lbl + 2 - 3)%Z); first lia.
+  rw (_ : (p - 1 = p + 2 - 3)%Z); first lia.
   apply: SR_grab_partial Hd2 _ _ (pop_frame_frame _ _ _ _); first lia.
   rw (_ : S (#|wsall| - 1) = #|wsall|); first lia.
   exact: pop_vals_map.
-- exists w, (at_fun lbl fvs (wsall ++ y :: ys) (frame ra e x ++ rest) a).
+- exists w, (at_fun p envv (wsall ++ y :: ys) (frame ra e x ++ rest) a).
   split; first exact: star_refl.
   split => //; exists a.
-  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos lbl - 1)) // Hd1.
+  rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (p - 1)) // Hd1.
   rw /at_fun /entry /w map_app -app_assoc
      (_ : #|wsall ++ y :: ys| - 1 = #|y :: ys| - 1 + #|wsall|); first by rw length_app /=; lia.
   exact: SR_restart Hd1.
+Qed.
+
+(** ** Applying fixpoints *)
+
+(** Entering the function [i] of a block (or its partial application):
+    the state reached is at its GRABREC with all the arguments. *)
+Lemma fix_entry ρ defs i args wf vs ws extras stk a s :
+  vrel (L.Vfix ρ defs i args) wf -> Forall2 vrel vs ws -> ws <> [] ->
+  norm (entry a wf (ws ++ extras) stk) s ->
+  exists lbls FVT fvs tcs ws0 d l,
+    fix_code defs lbls FVT /\ wf_lam #|ρ| (Lfix i defs) /\ fv_rel ρ fvs FVT /\
+    Forall2 vrel args ws0 /\ nth_error defs i = Some d /\ nth_error lbls i = Some l /\
+    s = at_fun (lpos l) (fixv lbls fvs tcs i) ((ws0 ++ ws) ++ extras) stk a.
+Proof.
+move=> Hvf Hf Hwne Hnorm.
+move: Hvf Hnorm; move E: (L.Vfix ρ defs i args) => v0 Hvf.
+case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs _ _ _|
+               ρ0 n' b' vs0 lbl FVT fvs ws0 _ _ _ _ _ _|a' args' wa ws' _ _|
+               ρ' defs' i' lbls FVT fvs tcs Hfc Hwf HFV|
+               ρ' defs' i' args' lbls FVT fvs tcs ws0 d l Hfc Hwf HFV Hd Hl Hne Hr Hf0|
+               ρf defs' i' lbls FVT fvs tcs d ids b' l n' vs0 ws0 _ _ _ _ _ _ _ _ _ _] //.
+- move=> [-> -> -> <-] Hnorm.
+  have [d [l [Hd Hl]]] := fix_code_lbl _ _ _ _ Hfc (wf_fix_init _ _ _ Hwf).
+  have [ids [b [l' [_ [Hl' [_ [Hd0 _]]]]]]] := fix_layout _ _ _ _ _ Hfc Hd _ Hwf.
+  rw Hl in Hl'; case: Hl' => E3; subst l'.
+  have Hs : s = entry a (fixv lbls fvs tcs i) (ws ++ extras) stk.
+    apply: (norm_plain _ _ (lpos l) _ (plain_decode _ _ _ Hd0 ltac:(done) ltac:(done)) Hnorm).
+    by rw /entry (fixv_code_val _ _ _ _ _ Hl).
+  exists lbls, FVT, fvs, tcs, [], d, l; do 6 (split => //).
+  by rw Hs /at_fun /entry (fixv_code_val _ _ _ _ _ Hl).
+- move=> [-> -> -> ->] Hnorm.
+  have [ids [b [l' [_ [Hl' [Hrl [_ [_ H4]]]]]]]] := fix_layout _ _ _ _ _ Hfc Hd _ Hwf.
+  rw Hl in Hl'; case: Hl' => E3; subst l'.
+  have Hd1 : decode c (Cpos (lpos l - 1)) = Some (Irestart, lpos l).
+    by apply: H4; case: (args') Hne Hr => //= *; lia.
+  move: Hnorm; rw /norm (_ : st_pc (entry _ _ _ _) = Cpos (lpos l - 1)) // Hd1 => Hnorm.
+  have Hs := step_rel_det _ _ _ _ _ Hnorm (SR_restart _ _ _ _ _ _ _ _ _ _ _ Hd1).
+  case: Hs => -> {Hnorm}.
+  exists lbls, FVT, fvs, tcs, ws0, d, l; do 6 (split => //).
+  rw /at_fun /entry /= !map_app -!app_assoc !length_app.
+  have Hlw : 1 <= #|ws| by case: (ws) Hwne => //= *; lia.
+  by congr mkState; lia.
+Qed.
+
+(** GRABREC, the recursive argument being a constructor: the body is
+    entered with the last function of the block as environment. *)
+Lemma grabrec_unfold lbls fvs tcs i l r allx stk a w :
+  decode c (Cpos (lpos l)) = Some (Igrabrec r, (lpos l + 2)%Z) -> i < #|lbls| ->
+  nth_error allx r = Some w -> is_accu w = false ->
+  step_rel c gd (at_fun (lpos l) (fixv lbls fvs tcs i) allx stk a)
+    (Continue (at_fun (lpos l + 3) (fixv lbls fvs tcs (#|lbls| - 1)) allx stk a)).
+Proof.
+move=> Hd Hi Hw Hacc.
+have Hr := nth_error_Some_length Hw.
+rw /at_fun (_ : (lpos l + 3 = lpos l + 2 + 1)%Z); first lia.
+apply: SR_grabrec Hd _ _ Hacc (fixv_info _ _ _ _ Hi) (fixv_grabrec _ _ _ _ Hi); first lia.
+by rw nth_val_map.
+Qed.
+
+Lemma split_nth {A} (l : list A) n x : nth_error l n = Some x -> l = firstn n l ++ x :: skipn (S n) l.
+Proof.
+elim: l n => [|y l IH] [|n] //=; first by case=> ->.
+by move=> /IH {1}->.
+Qed.
+
+Lemma Forall2_firstn_sim {A B} (R : A -> B -> Prop) n l l' :
+  Forall2 R l l' -> Forall2 R (firstn n l) (firstn n l').
+Proof.
+move=> H; elim: H n => [|x y l0 l0' Hxy _ IH] [|n] //=; first by constructor.
+by constructor; [exact: Hxy|exact: IH].
+Qed.
+
+(** GRABREC, the recursive argument being an accumulator: the fixpoint
+    atom, applied to the arguments after it, is returned. *)
+Lemma grabrec_accu env l r allx ra e x rest a w :
+  decode c (Cpos (lpos l)) = Some (Igrabrec r, (lpos l + 2)%Z) ->
+  nth_error allx r = Some w -> is_accu w = true ->
+  step_rel c gd (at_fun (lpos l) env allx (frame ra e x ++ rest) a)
+    (Continue (mkState ra rest
+       (accu_of (Vblock atom_fix_tag [w; Vclos (Cpos (lpos l + 2)) closure_info
+                                              (env :: firstn r allx)])
+                (skipn (S r) allx)) e x)).
+Proof.
+move=> Hd Hw Hacc.
+have Hr := nth_error_Some_length Hw.
+have Hsplit := split_nth _ _ _ Hw.
+have Hlf : #|firstn r allx| = r by rw firstn_length_le; lia.
+have Hls : #|skipn (S r) allx| = #|allx| - 1 - r by rw length_skipn; lia.
+set A := firstn r allx in Hsplit Hlf *; set B := skipn (S r) allx in Hsplit Hls *.
+rw /at_fun {1}Hsplit.
+eapply SR_grabrec_accu.
+- exact: Hd.
+- lia.
+- by rw -Hsplit nth_val_map.
+- exact: Hacc.
+- by rw -Hlf; exact: pop_vals_app.
+- exact: (pop_vals_app [w] B _).
+- by rw -Hls; exact: pop_vals_map.
+- exact: pop_frame_frame.
+Qed.
+
+(** GRABREC with at most as many arguments as the recursive one needs:
+    the closure whose code is the RESTART before the label. *)
+Lemma grabrec_partial env l r allx ra e x rest a :
+  decode c (Cpos (lpos l)) = Some (Igrabrec r, (lpos l + 2)%Z) -> allx <> [] -> #|allx| <= r ->
+  step_rel c gd (at_fun (lpos l) env allx (frame ra e x ++ rest) a)
+    (Continue (mkState ra rest (Vclos (Cpos (lpos l - 1)) closure_info (env :: allx)) e x)).
+Proof.
+move=> Hd Hne Hr.
+have H1 : 1 <= #|allx| by case: (allx) Hne => //= *; lia.
+rw /at_fun (_ : (lpos l - 1 = lpos l + 2 - 3)%Z); first lia.
+apply: SR_grabrec_partial Hd _ _ (pop_frame_frame _ _ _ _); first lia.
+rw (_ : S (#|allx| - 1) = #|allx|); first lia.
+exact: pop_vals_map.
+Qed.
+
+Lemma vrel_ctor v w : vrel v w -> L.is_ctor_value v -> is_accu w = false.
+Proof.
+case=> //= [t|t vs ws Ht _] _; rw /is_accu //=.
+by rw /closure_tag; case: Z.eqb_spec => //; rw /last_non_constant_constructor_tag in Ht; lia.
+Qed.
+
+Lemma vrel_accu_is_accu a args w : vrel (L.Vaccu a args) w -> is_accu w = true.
+Proof. by move=> H; inversion H. Qed.
+
+(** Unfolding the function [i] of a block on a constructor: GRABREC
+    enters the body with the last function of the block as
+    environment. *)
+Lemma fix_unfold_entry ρ defs i args vs d ids b vr wf ws extras ra e x rest a s :
+  vrel (L.Vfix ρ defs i args) wf -> Forall2 vrel vs ws -> ws <> [] ->
+  norm (entry a wf (ws ++ extras) (frame ra e x ++ rest)) s ->
+  nth_error defs i = Some d -> lf_body d = Llam ids b ->
+  nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
+  exists pr p envv FVT wsall,
+    star s (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a) /\
+    Forall2 vrel (args ++ vs) wsall /\
+    body_at #|ids| pr b p FVT /\ wf_lam (#|ids| + #|L.fix_env ρ defs|) b /\
+    env_at (L.fix_env ρ defs) pr envv FVT /\
+    (forall vs' ws', Forall2 vrel vs' ws' -> vs' <> [] -> #|vs'| < #|ids| ->
+       vrel (L.Vclos (List.rev vs' ++ L.fix_env ρ defs) (#|ids| - #|vs'|) b)
+            (Vclos (Cpos (p - 1)) closure_info (envv :: ws'))).
+Proof.
+move=> Hvf Hf Hwne Hnorm Hd Hb Hnth Hctor.
+have [lbls [FVT [fvs [tcs [ws0 [d' [l [Hfc [Hwf [HFV [Hf0 [Hd' [Hl Es]]]]]]]]]]]]] :=
+  fix_entry _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm.
+rw Hd in Hd'; case: Hd' => E; subst d' s.
+have [Hba [Hwb [Henv Hr]]] := fix_body _ _ _ _ _ _ _ _ _ _ Hfc Hwf HFV Hd Hb Hl.
+have [ids' [b' [l' [Hb' [Hl' [_ [Hd0 _]]]]]]] := fix_layout _ _ _ _ _ Hfc Hd _ Hwf.
+rw Hl in Hl'; case: Hl' => E3; subst l'.
+have Hfall := Forall2_app Hf0 Hf.
+have [w [Hw Hvw]] := Forall2_nth_error_Some _ _ Hfall Hnth.
+have Hacc := vrel_ctor _ _ Hvw Hctor.
+have Hw' : nth_error ((ws0 ++ ws) ++ extras) (lf_rarg d) = Some w.
+  by rw nth_error_app1; [exact: nth_error_Some_length Hw|exact: Hw].
+have [Hlen _] := Hfc.
+have Hi : i < #|lbls| by rw Hlen; exact: wf_fix_init Hwf.
+exists (map Koffsetclosure (seq 0 #|defs|)), (lpos l + 3)%Z, (fixv lbls fvs tcs (#|defs| - 1)),
+  FVT, (ws0 ++ ws).
+split.
+  apply: star_one; rw -Hlen.
+  exact: grabrec_unfold Hd0 Hi Hw' Hacc.
+do 4 (split => //).
+move=> vs' ws' Hf' Hne' Hlt'.
+rw (_ : (lpos l + 3 - 1 = lpos l + 2)%Z); first lia.
+apply: (vr_fix_grab _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc Hwf HFV Hd Hb Hl) => //; lia.
 Qed.
 
 (** ** Matches *)
