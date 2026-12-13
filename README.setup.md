@@ -324,16 +324,20 @@ To check what got inlined, disassemble `rocq_interprete` in the build's
 `lib/rocq-runtime/rocqworker` (`bin/rocq` is a shim without the VM):
 `objdump -d --disassemble=rocq_interprete $VMBUILD/prefix-<variant>/lib/rocq-runtime/rocqworker | grep -E 'call.*<(step_|rocq_)'`.
 
-Current results (measured with Rocq 9.3.0 sources and switch, before the
-re-pin to 9.3.1; details in PLAN.md, F findings): VM set 160/160 and all
-2350 files pass on stock, `switch` and `hybrid`, with identical outputs
-except load paths and Ltac profiler timings; `pushaccmany.v` proves `False`
-on stock and `switch` and is rejected by `hybrid` (correct `vm_compute`
-results); the benchmark's `hybrid` takes 1.5-2.8 times stock's time
-(`switch`: 1.04-1.30). The experiments pass the VM set and reject
-`pushaccmany.v` too; `hybrid-lto` takes 1.3-2.0 times stock's time,
-`hybrid-inline` 1.2-1.7, `hybrid-nosync` 1.03-1.47 (0.94-1.13 times
-`switch`'s), `hybrid-regs` 1.03-1.28 (0.96-1.03 times `switch`'s).
+Current results, at the 9.3.1 pin (`../vmc-build-931`; details in PLAN.md,
+finding "vmbuild at 9.3.1", and [c/PERF.md](c/PERF.md)): VM set 169/169 on
+`stock`, `switch`, `hybrid` and `hybrid-regs`, and all 2376 files pass on
+`stock`, `hybrid` and `hybrid-regs`, with identical outputs except Ltac
+profiler timings and one warning wrapped at a different path length;
+`pushaccmany.v` is rejected by all, with the correct `vm_compute` results
+(9.3.1 has the fix); the benchmark's `hybrid` takes 1.5-3.3 times stock's
+time, `hybrid-regs` 1.06-1.27 (0.99-1.04 times `switch`'s), `switch`
+1.02-1.26. At 9.3.0 (`../vmc-build`, before the fixpoint handlers were
+verified), `pushaccmany.v` proved `False` on stock and `switch`; the
+experiments passed the VM set and rejected `pushaccmany.v`; `hybrid-lto`
+took 1.3-2.0 times stock's time, `hybrid-inline` 1.2-1.7, `hybrid-nosync`
+1.03-1.47 (0.94-1.13 times `switch`'s), `hybrid-regs` 1.03-1.28 (0.96-1.03
+times `switch`'s).
 
 ### Source trees and papers
 
