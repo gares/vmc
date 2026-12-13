@@ -582,3 +582,113 @@ Proof. by vm_compute. Qed.
 
 Example t18_run : result (compile_program ge t18) [] = Some (Vblock 1 [Vint 0; Vint 0; Vint 0]).
 Proof. by vm_compute. Qed.
+
+(** ** 19. Fixpoints (vmbytegen.ml, [Lfix]; Rocq 9.4's [add_grabrec]):
+    natural numbers are [ind0]'s constant constructor [0] and its
+    constructor [1] (tag 1, one argument). The types of the block and its
+    bodies share one table of free variables; each body is a function code
+    with the [add_grabrec] header, and accesses the functions of the block
+    by OFFSETCLOSURE (the function [n - 1 - k] for de Bruijn index
+    [#|ids| + k]). *)
+
+Fixpoint nat_l (n : nat) : lambda := match n with O => int 0 | S n => blk 1 [nat_l n] end.
+Fixpoint nat_v (n : nat) : value := match n with O => Vint 0 | S n => Vblock 1 [nat_v n] end.
+
+(** [add m n], recursive on [n] (argument 1): [add m O = m],
+    [add m (S p) = S (add m p)]. In the body, [n] is [Lrel 0], [m] is
+    [Lrel 1], [add] is [Lrel 2]. *)
+Definition add_body : lambda :=
+  Lcase ci0 pt0 (Lrel 0)
+    (mk_lam_branches [Lrel 1] [([x], blk 1 [Lapp (Lrel 3) [Lrel 2; Lrel 0]]); ([x; x], Lrel 3)]).
+Definition add : lambda := Lfix 0 [mk_lfixdef 1 (Lind ind0) (Llam [x; x] add_body)].
+
+Definition t19 := Lapp add [nat_l 2; nat_l 3].
+
+Example t19_wf : SimCompile.wf_lam 0 t19 = true.
+Proof. by vm_compute. Qed.
+
+Example t19_instructions :
+  compile ge t19 =
+  mk_compiled []
+    [[Kconst (Const_b0 0); Kmakeblock 1 1; Kmakeblock 1 1; Kmakeblock 1 1; Kpush;
+      Kconst (Const_b0 0); Kmakeblock 1 1; Kmakeblock 1 1; Kpush;
+      Kclosurerec 0 0 [0] [8]; Kshort_apply 2; Kstop];
+     [Krestart; Klabel 8; Kgrabrec 1; Krestart; Kgrab 1;
+      Kacc 1; Klabel 3; Kswitch [4] [7; 6; 5]; Klabel 7;
+      Kmakeswitchblock 2 3 (mk_annot_switch rtbl0 true 3) 2; Kreturn 2;
+      Klabel 6; Kpushfields 1; Kacc 0; Kpush; Kacc 2; Kpush; Koffsetclosure 0;
+      Kshort_apply 2; Kmakeblock 1 1; Kreturn 3;
+      Klabel 5; Kpushfields 2; Kacc 2; Kreturn 4;
+      Klabel 4; Kacc 0; Kreturn 2];
+     [Klabel 2; Kclosure 1 0; Kpop 2; Kstop];
+     [Klabel 1; Kconst (Const_ind ind0); Kreturn 1];
+     [Klabel 0; Kconst (Const_ind ind0); Kstop]]%nat.
+Proof. by vm_compute. Qed.
+
+Example t19_run : result (compile_program ge t19) [] = Some (nat_v 5).
+Proof. by vm_compute. Qed.
+
+(** Partial application (GRABREC with too few arguments): the closure of
+    the RESTART before GRABREC, applied later. *)
+Definition t19_partial := Llet x (Lapp add [nat_l 2]) (Lapp (Lrel 0) [nat_l 3]).
+
+Example t19_partial_wf : SimCompile.wf_lam 0 t19_partial = true.
+Proof. by vm_compute. Qed.
+
+Example t19_partial_run : result (compile_program ge t19_partial) [] = Some (nat_v 5).
+Proof. by vm_compute. Qed.
+
+Example t19_partial_value :
+  result (compile_program ge (Lapp add [nat_l 2])) []
+  = Some (Vclos (Cpos 14) closure_info [Vinfix [Cpos 15] [Vcodes [Cpos 61]] 0; nat_v 2]).
+Proof. by vm_compute. Qed.
+
+(** An accumulator as recursive argument (a free variable): the
+    accumulator of the fixpoint atom; also after a recursive call. *)
+Definition t19_accu := Lapp add [nat_l 2; Lrel 0].
+
+Example t19_accu_wf : SimCompile.wf_lam 1 t19_accu = true.
+Proof. by vm_compute. Qed.
+
+Example t19_accu_run :
+  result (compile_program ge t19_accu) [acc 0]
+  = Some (accu_of (Vblock atom_fix_tag
+                     [acc 0; Vclos (Cpos 18) closure_info
+                               [Vinfix [Cpos 16] [Vcodes [Cpos 62]] 0; nat_v 2]]) []).
+Proof. by vm_compute. Qed.
+
+Example t19_accu_rec_run :
+  result (compile_program ge (Lapp add [nat_l 2; blk 1 [Lrel 0]])) [acc 0]
+  = Some (Vblock 1 [accu_of (Vblock atom_fix_tag
+                               [acc 0; Vclos (Cpos 20) closure_info
+                                         [Vinfix [Cpos 18] [Vcodes [Cpos 64]] 0; nat_v 2]]) []]).
+Proof. by vm_compute. Qed.
+
+(** Mutual recursion with a free variable [z] of the block (the toplevel
+    free variable 0): [even O = z], [even (S p) = odd p], [odd O = 0],
+    [odd (S p) = even p]. In the bodies (one argument), [odd] is
+    [Lrel 1] (OFFSETCLOSURE 0), [even] is [Lrel 2] (OFFSETCLOSURE 1),
+    [z] is [Lrel 3] (the block's free variable, ENVACC 0). *)
+Definition even_b : lambda :=
+  Llam [x] (Lcase ci0 pt0 (Lrel 0)
+              (mk_lam_branches [Lrel 3] [([x], Lapp (Lrel 2) [Lrel 0]); ([x; x], int 0)])).
+Definition odd_b : lambda :=
+  Llam [x] (Lcase ci0 pt0 (Lrel 0)
+              (mk_lam_branches [int 0] [([x], Lapp (Lrel 3) [Lrel 0]); ([x; x], int 0)])).
+Definition evenodd (i : nat) : lambda :=
+  Lfix i [mk_lfixdef 0 (Lind ind0) even_b; mk_lfixdef 0 (Lsort sProp) odd_b].
+
+Example t19_evenodd_wf : SimCompile.wf_lam 1 (evenodd 0) && SimCompile.wf_lam 1 (evenodd 1).
+Proof. by vm_compute. Qed.
+
+Example t19_even_2 :
+  result (compile_program ge (Lapp (evenodd 0) [nat_l 2])) [Vint 42] = Some (Vint 42).
+Proof. by vm_compute. Qed.
+
+Example t19_even_3 :
+  result (compile_program ge (Lapp (evenodd 0) [nat_l 3])) [Vint 42] = Some (Vint 0).
+Proof. by vm_compute. Qed.
+
+Example t19_odd_3 :
+  result (compile_program ge (Lapp (evenodd 1) [nat_l 3])) [Vint 42] = Some (Vint 42).
+Proof. by vm_compute. Qed.

@@ -148,8 +148,9 @@ with apply_fun (n : nat) (f : value) (vs : list value) {struct n} : option value
       | Vaccu a args => Some (Vaccu a (args ++ vs))
       | Vfix ρ defs i args =>
         (* [GRABREC]: too few arguments, stuck on an accumulator, or
-           unfolding on a constructor ([apply_fix_partial],
-           [apply_fix_accu], [apply_fix]) *)
+           unfolding on a constructor, falling through to [GRAB] on the
+           body ([apply_fix_partial], [apply_fix_accu], [apply_fix_exact],
+           [apply_fix_grab], [apply_fix_over]) *)
         match nth_error defs i with
         | Some d =>
           if #|args ++ vs| <=? lf_rarg d then Some (Vfix ρ defs i (args ++ vs))
@@ -161,7 +162,16 @@ with apply_fun (n : nat) (f : value) (vs : list value) {struct n} : option value
             | Some vr =>
               if is_ctor_value vr then
                 match lf_body d with
-                | Llam ids b => apply_fun n (Vclos (fix_env ρ defs) #|ids| b) (args ++ vs)
+                | Llam ids b =>
+                  let all := args ++ vs in
+                  if #|all| =? #|ids| then eval_fun n (List.rev all ++ fix_env ρ defs) b
+                  else if #|all| <? #|ids| then
+                    Some (Vclos (List.rev all ++ fix_env ρ defs) (#|ids| - #|all|) b)
+                  else
+                    match eval_fun n (List.rev (firstn #|ids| all) ++ fix_env ρ defs) b with
+                    | Some v1 => apply_fun n v1 (skipn #|ids| all)
+                    | None => None
+                    end
                 | _ => None
                 end
               else None
@@ -252,9 +262,28 @@ Proof.
         exact: apply_fix_partial Hne Ed Hle.
       case En: (nth_error (args ++ vs) (lf_rarg d)) => [vr|] //.
       have Hfix ids b : is_ctor_value vr -> lf_body d = Llam ids b ->
-          apply_fun n (Vclos (fix_env ρ defs) #|ids| b) (args ++ vs) = Some v ->
+          (let all := args ++ vs in
+           if #|all| =? #|ids| then eval_fun n (List.rev all ++ fix_env ρ defs) b
+           else if #|all| <? #|ids| then
+             Some (Vclos (List.rev all ++ fix_env ρ defs) (#|ids| - #|all|) b)
+           else
+             match eval_fun n (List.rev (firstn #|ids| all) ++ fix_env ρ defs) b with
+             | Some v1 => apply_fun n v1 (skipn #|ids| all)
+             | None => None
+             end) = Some v ->
           apply (Vfix ρ defs i args) vs v.
-        by move=> Hc Hb /IHp Hp; apply: apply_fix Hne Ed Hb En Hc Hp.
+        move=> Hc Hb /=.
+        case: (Nat.eqb_spec #|args ++ vs| #|ids|) => [Hk /IHe H|Hk].
+          exact: apply_fix_exact Hne Ed Hb En Hc Hk H.
+        case: (Nat.ltb_spec #|args ++ vs| #|ids|) => [Hlt [<-]|Hge].
+          exact: apply_fix_grab Hne Ed Hb En Hc Hlt.
+        case Eb: (eval_fun _ _ _) => [v1|] // /IHp Hp.
+        have E1 : args ++ vs = firstn #|ids| (args ++ vs) ++ skipn #|ids| (args ++ vs).
+          by rw firstn_skipn.
+        have E2 : #|firstn #|ids| (args ++ vs)| = #|ids| by rw length_firstn; lia.
+        have E3 : skipn #|ids| (args ++ vs) <> [].
+          by move=> E; have := length_skipn #|ids| (args ++ vs); rw E /=; lia.
+        exact: apply_fix_over Hne Ed Hb En Hc E1 E2 E3 (IHe _ _ _ Eb) Hp.
       case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?] En Hfix //=.
       * by case Eb: (lf_body d) => [|ids b||||||||||] //; apply: Hfix Eb.
       * case: (Nat.ltb_spec 0 tag) => //= Ht.

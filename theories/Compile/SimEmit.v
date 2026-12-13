@@ -12,7 +12,8 @@
       code that follows it; [emit_code_step] unfolds [emit_code] by one
       window (fuel independence);
     - [sexec]: the effect on the registers of straight-line symbolic
-      instructions ([Kpush], [Kacc], [Kenvacc], [Kconst], [Kpop]);
+      instructions ([Kpush], [Kacc], [Kenvacc], [Koffsetclosure], [Kconst],
+      [Kpop]; [Kpush; Koffsetclosure n] is PUSHOFFSETCLOSURE n);
     - [matchk k s R]: the machine state [s] sits at the start of a window
       whose symbolic code is [pre ++ k], with [pre] a proper prefix of that
       window; running [pre] symbolically from [s] gives the registers [R]
@@ -24,7 +25,8 @@
     Lemmas: [advance] (one straight-line symbolic instruction),
     [matchk_ctrl] (a control instruction is a window of its own),
     [matchk_label] and [placed_label] (labels), and the decoding lemmas of
-    the control instructions. *)
+    the control instructions ([decode_instr], [decode_switch],
+    [decode_closurerec], ...). *)
 
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
@@ -98,6 +100,9 @@ Definition step1 (insns : bytecodes) : list item * bytecodes :=
       else
         ((if n <=? 3 then [Word (op PUSHENVACC0 + Z.of_nat n)]
           else [Word (op PUSHENVACC); Zn n]), c)
+  | Kpush :: Koffsetclosure ofs :: c =>
+      ((if ofs <=? 1 then [Word (op PUSHOFFSETCLOSURE0 + Z.of_nat ofs)]
+        else [Word (op PUSHOFFSETCLOSURE); Zn ofs]), c)
   | Kpush :: Kconst cst :: c =>
       ((match cst with
         | Const_b0 i =>
@@ -205,6 +210,7 @@ destruct i; simpl; try one uconstr:([_]).
     * right; right; by exists (Kpush :: Kenvacc n :: concat (map (fun i => [Kpush; Kenvacc (n - i)])
                                                    (seq 1 (nb - 1)))); rw {1}E.
     * one uconstr:([Kpush; Kenvacc n]).
+  + one uconstr:([Kpush; Koffsetclosure n]).
   + one uconstr:([Kpush; Kconst c]).
 - destruct l as [|i l]; simpl; try one uconstr:([Kpop n]).
   destruct i; simpl; try one uconstr:([Kpop n]).
@@ -276,6 +282,7 @@ Definition sexec1 (ge : glob_env) (i : instruction) (R : regs) : option regs :=
   | Kpush => Some (set_sp R (SVal (r_accu R) :: r_sp R))
   | Kacc n => option_map (set_accu R) (nth_val (r_sp R) n)
   | Kenvacc n => option_map (set_accu R) (field (r_env R) (2 + n))
+  | Koffsetclosure n => option_map (set_accu R) (offset_closure (r_env R) (closure_ofs n))
   | Kconst (Const_b0 k) => if is_immed k then Some (set_accu R (Vint (Z.of_nat k))) else None
   | Kconst cst => Some (set_accu R (value_of_const ge cst))
   | Kpop n => option_map (set_sp R) (drop n (r_sp R))
@@ -293,7 +300,10 @@ Lemma sexec_app ge l1 l2 R :
 Proof. elim: l1 R => [|i l1 IH] R //=; by case: sexec1. Qed.
 
 Definition straight (i : instruction) : bool :=
-  match i with Kpush | Kacc _ | Kenvacc _ | Kconst _ | Kpop _ => true | _ => false end.
+  match i with
+  | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kpop _ => true
+  | _ => false
+  end.
 
 (** Equality of registers, up to [accu] when it is dead. *)
 Definition regs_eq (dead : bool) (R0 R : regs) : Prop :=
@@ -367,7 +377,9 @@ Definition dinstr (i : instruction) : option instr :=
   | Kjump => Some (Ireturn 0)
   | Krestart => Some Irestart
   | Kgrab n => Some (Igrab n)
+  | Koffsetclosure n => Some (Ioffsetclosure n)
   | Kclosure l n => Some (Iclosure n (lpos l))
+  | Kgrabrec n => Some (Igrabrec n)
   | Kconst (Const_b0 k) => Some (Iconst (Z.of_nat k))
   | Kconst _ => None
   | Kmakeblock n t => Some (Imakeblock n (Z.of_nat t))
@@ -375,7 +387,7 @@ Definition dinstr (i : instruction) : option instr :=
   | Kfield n => Some (Igetfield n)
   | Kensurestackcapacity n => Some (Iensurestackcapacity (Z.of_nat n))
   | Kstop => Some Istop
-  | Kswitch _ _ | Kmakeswitchblock _ _ _ _ | Klabel _ => None
+  | Kswitch _ _ | Kmakeswitchblock _ _ _ _ | Kclosurerec _ _ _ _ | Klabel _ => None
   end.
 
 (** The operand conditions the emitter assumes ([assert]s of
@@ -451,7 +463,10 @@ all: try (move=> *; discriminate).
 - (* Kjump *) by move=> [<-] _ Hi; fin.
 - (* Krestart *) by move=> [<-] _ Hi; fin.
 - (* Kgrab *) by move=> n [<-] _ Hi; fin.
+- (* Koffsetclosure *) move=> n [<-] _; case: (Nat.leb_spec n 1) => Hn Hi; last by fin.
+  by do 2 (case: n Hn Hi => [|n] Hn Hi; first by fin); lia.
 - (* Kclosure *) by move=> l n [<-] _ Hi; fin.
+- (* Kgrabrec *) by move=> n [<-] _ Hi; fin.
 - (* Kconst *) case=> // k [<-] Hk; rw Hk => Hi.
   case: (Nat.leb_spec k 3) Hi => Hk3 Hi; last by fin.
   by do 4 (case: k Hk Hk3 Hi => [|k] Hk Hk3 Hi; first by fin); lia.
@@ -514,6 +529,58 @@ move=> Hb Hc /placed_app [Hi Hr]; split; last split; last split => //.
   have -> : (q + (1 + (1 + 0)) + Z.of_nat #|tc| + Z.of_nat i =
              q + 2 + Z.of_nat (#|tc| + i))%Z by lia.
   move=> ->; congr Some; lia.
+Qed.
+
+(** A table of labels relative to its start [org], read by
+    [fetch_labels]. *)
+Lemma fetch_labels_table org tbl k n :
+  n = #|tbl| ->
+  (forall i l, nth_error tbl i = Some l ->
+     fetch c (org + Z.of_nat (k + i)) = Some (lpos l - org)%Z) ->
+  fetch_labels c org k n = Some (map lpos tbl).
+Proof.
+move=> ->; elim: tbl k => [|l tbl IH] k H //=.
+have H0 := H 0 l erefl; rw Nat.add_0_r in H0; rw H0 /=.
+rw IH; last by congr Some; congr cons; lia.
+move=> i l' Hi; rw (_ : S k + i = k + S i); first lia.
+exact: H (S i) l' Hi.
+Qed.
+
+(** CLOSUREREC: the labels of the types and of the bodies are each read
+    relative to the start of their table. *)
+Lemma decode_closurerec nfv init lt lb q rest :
+  #|lt| = #|lb| ->
+  placed q (emit_instr (Kclosurerec nfv init lt lb) ++ rest) ->
+  decode c (Cpos q) = Some (Iclosurerec nfv init (map lpos lt) (map lpos lb),
+                            (q + isize (emit_instr (Kclosurerec nfv init lt lb)))%Z) /\
+  placed (q + isize (emit_instr (Kclosurerec nfv init lt lb)))%Z rest.
+Proof.
+move=> Hl /placed_app [Hi Hr]; split => //.
+have Hsz : isize (emit_instr (Kclosurerec nfv init lt lb)) = (4 + 2 * Z.of_nat #|lb|)%Z.
+  rw /emit_instr isize_app isize_app /out_table /mapi !isize_table Hl.
+  cbn [isize item_size Zn]; lia.
+move: Hi; cbn [emit_instr] => /placed_app [[H0 [H1 [H2 [H3 _]]]]].
+cbn [isize item_size Zn] => /placed_app [Ht Hb].
+move: Hb; rw isize_table => Hb.
+have Et := placed_table _ _ _ _ Ht; have Eb := placed_table _ _ _ _ Hb.
+rw Hsz /decode H0; cbv beta iota zeta; rw opcode_of_word_op; cbv beta iota zeta.
+rw (fetch_count_nat _ _ H1); cbv beta iota zeta.
+rw (fetch_count_nat _ _ H2); cbv beta iota zeta.
+rw (_ : (q + 1 + 2 = q + 1 + 1 + 1)%Z); first lia.
+rw (fetch_count_nat _ _ H3); cbv beta iota zeta.
+have -> : fetch_labels c (q + 1 + 3) 0 #|lb| = Some (map lpos lt).
+  apply: fetch_labels_table; first by rw Hl.
+  move=> i l Hil.
+  rw (_ : (q + 1 + 3 + Z.of_nat (0 + i) = q + (1 + (1 + (1 + (1 + 0)))) + Z.of_nat i)%Z);
+    first lia.
+  by rw (Et _ _ Hil); congr Some; lia.
+cbv beta iota zeta.
+have -> : fetch_labels c (q + 1 + 3 + Z.of_nat #|lb|) 0 #|lb| = Some (map lpos lb).
+  apply: fetch_labels_table => // i l Hil.
+  rw (_ : (q + 1 + 3 + Z.of_nat #|lb| + Z.of_nat (0 + i) =
+           q + (1 + (1 + (1 + (1 + 0)))) + Z.of_nat #|lt| + Z.of_nat i)%Z); first lia.
+  by rw (Eb _ _ Hil); congr Some; lia.
+by congr (Some (_, _)); lia.
 Qed.
 
 Lemma isize_switch tc tb :
@@ -675,6 +742,15 @@ move=> Hk its; rw /its {its} Hk; case: (Nat.leb_spec k 3) => Hk3 Hi; last by fin
 by do 4 (case: k Hk3 Hi => [|k] Hk3 Hi; first by fin); lia.
 Qed.
 
+Lemma decode_pushoffsetclosure_win n q :
+  let its := if n <=? 1 then [Word (op PUSHOFFSETCLOSURE0 + Z.of_nat n)]
+             else [Word (op PUSHOFFSETCLOSURE); Zn n] in
+  placed q its -> decode c (Cpos q) = Some (Ipushoffsetclosure n, (q + isize its)%Z).
+Proof.
+move=> its; rw /its {its}; case: (Nat.leb_spec n 1) => Hn Hi; last by fin.
+by do 2 (case: n Hn Hi => [|n] Hn Hi; first by fin); lia.
+Qed.
+
 (** GETGLOBAL and PUSHGETGLOBAL read the global data slot of their
     relocation. *)
 Lemma decode_getglobal r q :
@@ -744,7 +820,7 @@ case: i Hi => //.
     all: have [Hd _] := decode_instr Kpush _ q [] erefl erefl ltac:(by rw app_nil_r).
     all: by apply: star_one; to_state; apply: SR_push Hd.
   + move: Hstr => /andP [Hi2 Hstr].
-    case: i2 Hi2 => // [n|n||n|cst] _ Es Hits Hex; rw /= in Es.
+    case: i2 Hi2 => // [n|n||n|n|cst] _ Es Hits Hex; rw /= in Es.
     * (* PUSHACC, PUSHACCMANY *)
       have := push_acc_chain_suffix n (W2 ++ rest) 1.
       case E: (push_acc_chain n (W2 ++ rest) 1) Es => [nb c'] Es [Hnb HX].
@@ -792,6 +868,13 @@ case: i Hi => //.
          by apply: star_one; to_state; apply: SR_pushenvacc Hd Hv.
     * (* Kpush; Kpush *) exfalso; case: Es => _ E; lencontra.
     * (* Kpush; Kpop *) exfalso; case: Es => _ E; lencontra.
+    * (* PUSHOFFSETCLOSURE *)
+      case: Es => Eits /app_eq_r EW; subst its W2.
+      rw /= in Hex.
+      case Hv: (offset_closure (r_env R) (closure_ofs n)) Hex => [v|] Hex //.
+      rw /= in Hex; case: Hex => <-.
+      have Hd := decode_pushoffsetclosure_win n q Hits.
+      by apply: star_one; to_state; apply: SR_pushoffsetclosure Hd Hv.
     * (* PUSHCONST, PUSHGETGLOBAL *)
       case: Es => Eits /app_eq_r EW; subst its W2.
       case: cst Hits Hex => [k|s0|ind|v] Hits Hex.
@@ -814,6 +897,11 @@ case: i Hi => //.
   + case: i2 Hstr => //= *; exfalso.
     all: match goal with H : (_, _ :: _ ++ ?r) = (_, ?r) |- _ =>
            have := f_equal (fun p => length (snd p)) H; rw /= length_app; lia end.
+- (* Koffsetclosure *)
+  move=> n _ [<-] /app_eq_r -> Hits; rw /=.
+  case Hv: offset_closure => [v|] //= [<-].
+  have [Hd _] := decode_instr (Koffsetclosure n) _ q [] erefl erefl ltac:(by rw app_nil_r).
+  by apply: star_one; to_state; apply: SR_offsetclosure Hd Hv.
 - (* Kconst *)
   case=> [k|s0|ind|v] _ [<-] /app_eq_r -> Hits Hex.
   { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
@@ -835,7 +923,7 @@ End Decode.
 
 (** Instructions that can follow the first one in a fused window. *)
 Definition fusable (i : instruction) : bool :=
-  match i with Kpush | Kacc _ | Kenvacc _ | Kconst _ => true | _ => false end.
+  match i with Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ => true | _ => false end.
 
 Lemma fusable_rep_acc n j : forallb fusable (concat (repeat [Kpush; Kacc n] j)).
 Proof. by elim: j. Qed.
@@ -871,6 +959,7 @@ case: i Hpf => /=; try by move=> *; one' uconstr:([_]); right.
       split; first by rw {1}E. split => //.
       right; exact: fusable_rep_envacc.
     * by one' [Kpush; Kenvacc n]; right.
+  + by move=> n _; one' [Kpush; Koffsetclosure n]; right.
   + by move=> cst _; one' [Kpush; Kconst cst]; right.
 - move=> n; case: l => [|i l] Hpf; first by one' [Kpop n]; right.
   case: i Hpf; try by move=> *; one' uconstr:([Kpop n]); right.
@@ -942,6 +1031,7 @@ case: i => //.
 - by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
 - by move=> /regs_eq_false ->.
 - by move=> n /regs_eq_false ->.
+- by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
 - by case=> [k'|s'|i'|v'] /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
 Qed.
 
@@ -980,7 +1070,7 @@ Qed.
 (** Instructions that are a window of their own, emitted by [emit_instr]. *)
 Definition ctrl (i : instruction) : bool :=
   match i with
-  | Klabel _ | Kpush | Kacc _ | Kenvacc _ | Kconst _ | Kpop _ | Kjump
+  | Klabel _ | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kpop _ | Kjump
   | Kpushfields 1 => false
   | _ => true
   end.
@@ -1058,7 +1148,7 @@ Lemma accu_dead_window k :
   is_accu_dead k -> exists k1, k = k1 ++ (step1 (Kpush :: k)).2 /\ k1 <> [].
 Proof.
 destruct k as [|i0 c0]; first done.
-destruct i0 as [| n | n | | | | | | | | | | | | cst | | | | | | |]; try done; move=> _;
+destruct i0 as [| n | n | | | | | | | | | | | n | | | | cst | | | | | | |]; try done; move=> _;
   simpl.
 - have := push_acc_chain_suffix n c0 1.
   case: (push_acc_chain n c0 1) => nb c' [_ E]; case: (_ || _) => /=.
@@ -1069,6 +1159,7 @@ destruct i0 as [| n | n | | | | | | | | | | | | cst | | | | | | |]; try done; mo
   + by exists (Kenvacc n :: concat (map (fun i => [Kpush; Kenvacc (n - i)])
                                        (seq 1 (nb - 1)))); rw {1}E.
   + by exists [Kenvacc n].
+- by exists [Koffsetclosure n].
 - by exists [Kconst cst].
 Qed.
 
