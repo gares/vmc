@@ -93,9 +93,6 @@ Section run.
 End run.
 Global Typeclasses Opaque vm_run.
 
-(** [False], as the precondition of the [default] case: an empty inductive,
-    so that the generic side-condition solvers leave it to [vm_loop_pre]. *)
-Inductive vm_unreachable : Prop := .
 
 (** The opcode numbers of [loop_ops]. *)
 Definition loop_numbers : list Z := (λ o, Z.of_nat (opcode_number o)) <$> loop_ops.
@@ -205,6 +202,13 @@ Section loop.
     apply: rtc_trans; [exact: Hr|].
     apply: rtc_trans; [exact: (gc_rtc_pc pc _ _ Hgc)|].
     apply: rtc_once. left. by exists op.
+  Qed.
+
+  (** Roots given in another order or with repetitions. *)
+  Lemma collect_sub ws ws' h h' :
+    collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
+  Proof.
+    move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> b Hb. apply: HR. by apply: Hsub.
   Qed.
 
   (** A collection after the step (the signal check of [check_stack]). *)
@@ -568,7 +572,9 @@ Ltac vm_loop_pre :=
             end ]
     | _ =>
         first
-          [ (* the precondition of the handler *)
+          [ (* the location and length of the bytecode (the global [accumulate]) *)
+            assumption
+          | (* the precondition of the handler *)
             match goal with
             | Hl : prog !! Z.to_nat pc = Some ?k |- _ =>
                 let op := vm_loop_op k in
@@ -582,7 +588,7 @@ Ltac vm_loop_pre :=
                             (* the target of the jump: the pc of a reachable state *)
                             let Hn := fresh "Hn" in
                             have Hn := safe_next_pc _ _ _ _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl (or_intror Hh);
-                            solve [eapply pre_BRANCH; [exact Hh | apply Hn | apply Hn]]
+                            solve [eapply pre_BRANCH; [exact Hh | exact (proj1 Hn) | exact (proj2 Hn)]]
                         end ]
             end
           | (* pc in the bytecode *)
@@ -631,7 +637,11 @@ Ltac vm_loop_post :=
           end
         | simpl in *;
           first [ done | lia
-                | eapply reach_collect; [vm_reach_step | eassumption]
+                | eapply reach_collect;
+                    [vm_reach_step
+                    | first [ eassumption
+                            | (* the roots, up to the association of [++] *)
+                              eapply collect_sub; [eassumption | set_solver] ] ]
                 | vm_reach_step ] ].
 
 (** The precondition of the [default] case is solved before the generic

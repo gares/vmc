@@ -48,6 +48,9 @@ typedef opcode_t * code_t;
 #define Code_val(val) (((code_t *) (val)) [0])     /* Also an l-value. */
 
 #define Closure_tag 247
+#define Abstract_tag 251
+
+#define Val_true Val_int(1)
 
 #define Val_hp(hp) ((value) (((header_t *) (hp)) + 1))
 /* ORIG: CAMLextern header_t *caml_atom_table; */

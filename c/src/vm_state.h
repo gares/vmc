@@ -142,4 +142,14 @@ void rocq_ensure_stack(struct vm_state *s, int size);
 /* rocq_memory.h:40 */
 extern value * rocq_sp;
 
+/* rocq_fix_code.h:22: the code of the accumulators */
+extern code_t accumulate;
+
+/* rocq_values.h:19-31 */
+#define Default_tag 0
+#define ATOM_SWITCH_TAG 5
+#define ATOM_COFIX_TAG 6
+#define ATOM_COFIXEVALUATED_TAG 7
+#define Is_tailrec_switch(v) (Field(v,1) == Val_true)
+
 #endif /* VM_STATE_H */

@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -21,7 +22,7 @@ Section proof_dispatch_4.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [dispatch_4]. *)
-  Lemma type_dispatch_4 (global_rocq_bad_opcode global_rocq_check_stack global_step_APPLY global_step_ENVACC global_step_PUSHENVACC global_step_PUSHENVACC0 global_step_PUSHENVACC1 global_step_PUSHENVACC2 global_step_PUSHENVACC3 global_step_PUSH_RETADDR : loc)  :
+  Lemma type_dispatch_4 (global_rocq_bad_opcode global_rocq_check_stack global_step_APPLY global_step_ENVACC global_step_PUSHENVACC global_step_PUSHENVACC0 global_step_PUSHENVACC1 global_step_PUSHENVACC2 global_step_PUSHENVACC3 global_step_PUSHENVACCMANY global_step_PUSH_RETADDR : loc)  :
     global_rocq_bad_opcode ◁ᵥ global_rocq_bad_opcode @ function_ptr type_of_rocq_bad_opcode -∗
     global_rocq_check_stack ◁ᵥ global_rocq_check_stack @ function_ptr type_of_rocq_check_stack -∗
     global_step_APPLY ◁ᵥ global_step_APPLY @ function_ptr type_of_step_APPLY -∗
@@ -31,12 +32,13 @@ Section proof_dispatch_4.
     global_step_PUSHENVACC1 ◁ᵥ global_step_PUSHENVACC1 @ function_ptr type_of_step_PUSHENVACC1 -∗
     global_step_PUSHENVACC2 ◁ᵥ global_step_PUSHENVACC2 @ function_ptr type_of_step_PUSHENVACC2 -∗
     global_step_PUSHENVACC3 ◁ᵥ global_step_PUSHENVACC3 @ function_ptr type_of_step_PUSHENVACC3 -∗
+    global_step_PUSHENVACCMANY ◁ᵥ global_step_PUSHENVACCMANY @ function_ptr type_of_step_PUSHENVACCMANY -∗
     global_step_PUSH_RETADDR ◁ᵥ global_step_PUSH_RETADDR @ function_ptr type_of_step_PUSH_RETADDR -∗
-    typed_function (impl_dispatch_4 global_rocq_bad_opcode global_rocq_check_stack global_step_APPLY global_step_ENVACC global_step_PUSHENVACC global_step_PUSHENVACC0 global_step_PUSHENVACC1 global_step_PUSHENVACC2 global_step_PUSHENVACC3 global_step_PUSH_RETADDR) (type_of_dispatch_4 ).
+    typed_function (impl_dispatch_4 global_rocq_bad_opcode global_rocq_check_stack global_step_APPLY global_step_ENVACC global_step_PUSHENVACC global_step_PUSHENVACC0 global_step_PUSHENVACC1 global_step_PUSHENVACC2 global_step_PUSHENVACC3 global_step_PUSHENVACCMANY global_step_PUSH_RETADDR) (type_of_dispatch_4 ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "dispatch_4" ([[[[[[[[[[[prog0 cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
-    prepare_parameters (prog0 cap0 s0 L pc1 stk a e x h p n).
+    start_function "dispatch_4" ([[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
+    prepare_parameters (prog0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (

@@ -9,6 +9,11 @@ From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model ModelSlice ModelExt.
 Local Open Scope Z_scope.
 
+(** [False], as the precondition of the [default] case of the dispatch
+    loop and of unreachable cases: an empty inductive, so that the generic
+    side-condition solvers leave it to the tactics of the loop. *)
+Inductive vm_unreachable : Prop := .
+
 Ltac pre_inv_y :=
   match goal with
   | H : handler_y _ _ _ _ _ _ |- _ => inversion H; subst; clear H
