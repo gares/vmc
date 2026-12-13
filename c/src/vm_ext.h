@@ -719,7 +719,6 @@ static inline void rocq_makeswitchblock_cofix(struct vm_state *s) {
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{∃ h0, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h0) ∧\
                   handler_y (vl_prog L) acc (vl_gdp L) MAKESWITCHBLOCK (St pc0 stk a e x h0) (St (pc0 + 4) stk (WPtr bc) e x H)}")]]
-[[rc::trust_me]]
 void step_MAKESWITCHBLOCK(struct vm_state *s);
 
 #endif /* VM_EXT_H */
