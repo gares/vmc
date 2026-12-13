@@ -146,6 +146,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] Differential testing (F), first version: `scripts/difftest.sh`, extracted compiler model vs Rocq's `Vmbytegen` on a 45-term corpus (0 unexplained differences)
 - [x] Differential testing (F): return types, sorts, inductive types and products compared exactly (92-term corpus, 0 unexplained differences)
 - [ ] Differential testing (F): `Llet`/`Lval` in `to_model` once they are in the model; `Lconst` (global constants) when the model supports them
+- [ ] Differential test of the conversion test: compare the Rocq model of `conv_val` (incl. `branch_arg`) with Rocq's `Vconv` on a corpus; include upstream issue #22760 (extended tags, fixed by PR #22811) as a known 9.3.0 discrepancy
 - [ ] VM test-suite and benchmark on a Rocq built with the verified interpreter (hybrid `rocq_interp.c`, local Rocq build scripted in setup.sh)
 
 **Later milestones**
@@ -205,6 +206,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 
 - The OCaml-side compiler, conversion and readback agree with their Rocq models. This is checked by testing in F, not proved.
 - The specifications of the OCaml runtime: allocation, GC (the collector model in `theories/Repr/GC.v`) and callbacks; foreign values are kept alive by the OCaml side. The trusted C-level specs are in `c/src/vm_state.h`; an OCaml exception raised by a signal handler during the VM's signal check is not modelled.
+- Upstream fixes after the pinned Rocq 9.3.0 that the development relies on: PR rocq-prover/rocq#22931 (PUSHACCMANY, issue #22930; applied to the verified C copy, `upstream-fix` row of `c/DISCREPANCIES.md`; in 9.2.1/9.3.1/9.4) and PR rocq-prover/rocq#22811 (`Vmvalues.branch_arg` for extended constructor tags, issue #22760; OCaml side, in 9.4): the trusted assumption that the OCaml conversion agrees with its Rocq model holds for 9.3.0 only on inductive types with fewer than 246 non-constant constructors, and in general with that fix.
 - Computed-goto dispatch equals switch dispatch.
 - Implementation-defined C behaviour as in GCC/Clang: two's-complement integer conversions (e.g. `Val_long`).
 - The OCaml runtime is OCaml 4.14 (this switch); OCaml 5's allocation path is not covered.
