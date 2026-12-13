@@ -97,7 +97,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
-  PCUICRedTypeIrrelevance PCUICInduction PCUICClosedTyp.
+  PCUICRedTypeIrrelevance PCUICInduction PCUICClosedTyp PCUICInversion PCUICConversion.
 From VMC.Spec Require Import ConvEta.
 From VMC.Lambda Require Import Syntax Translate Eval Denote ConvLift.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -1180,4 +1180,86 @@ Proof.
     + by rw /= Hsok1 ok_split Hcρ Hlρ Hcpt Hcbrs.
   - by move=> s args; apply: simple.
   - by move=> ind args; apply: simple.
+Qed.
+
+(** A sort is never applied nor matched in a well-typed term. *)
+Lemma wt_zip_inner Γ c st : welltyped Σ Γ (zip c st) -> welltyped Σ Γ c.
+Proof.
+  elim: st c => //= [[a|ci p brs]] st IH c /IH.
+  - by move/(welltyped_mkApps_inv Σ wfΣ Γ c [a]) => [].
+  - exact: welltyped_case_scrut Σ wfΣ Γ ci p c brs.
+Qed.
+
+Lemma wt_zip_sort Γ s st : welltyped Σ Γ (zip (tSort s) st) -> st = [].
+Proof.
+  case: st => // f st /= /wt_zip_inner [T HT]; exfalso.
+  case: f HT => [a|ci p brs] /= HT.
+  - have [na [A [B [Hf _]]]] := inversion_App _ wfΣ HT.
+    have [_ [_ Hc]] := inversion_Sort _ wfΣ Hf.
+    exact: ws_cumul_pb_Sort_Prod_inv _ Hc.
+  - have [mdecl [idecl [isdecl [indices [d _]]]]] := inversion_Case _ wfΣ HT.
+    case: d => *.
+    match goal with H : _ ;;; _ |- tSort _ : mkApps (tInd _ _) _ |- _ =>
+      have [_ [_ Hc]] := inversion_Sort _ wfΣ H end.
+    have [s' [Hr _]] := ws_cumul_pb_Sort_l_inv _ Hc.
+    have [args' [E _ _]] := invert_red_mkApps_tInd _ _ Hr.
+    by move: E => /esym /mkApps_nisApp /(_ erefl) [].
+Qed.
+
+(** ** The statements for atoms, stacks and branches *)
+
+Definition sound_atom (k : nat) (a1 : atom) (stk1 : list zipper) (a2 : atom) (stk2 : list zipper) : Prop :=
+  forall Ξ h1 h2 st1 st2, #|Ξ| = k ->
+  atom_den k a1 h1 -> atom_den k a2 h2 ->
+  stack_den k stk1 st1 -> stack_den k stk2 st2 -> stack_ok k stk1 -> stack_ok k stk2 ->
+  R Ξ (zip h1 st1) (zip h2 st2) -> conv_sq Ξ (zip h1 st1) (zip h2 st2).
+
+Definition sound_stack (k : nat) (stk1 stk2 : list zipper) : Prop :=
+  forall Ξ c1 c2 st1 st2 o1 o2, #|Ξ| = k ->
+  stack_den k stk1 st1 -> stack_den k stk2 st2 -> stack_ok k stk1 -> stack_ok k stk2 ->
+  conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
+  R Ξ (zip c1 (st1 ++ o1)) (zip c2 (st2 ++ o2)) -> conv_sq Ξ (zip c1 st1) (zip c2 st2).
+
+Definition sound_branches (k : nat) (ρ1 : env) (brs1 : lam_branches) (ρ2 : env) (brs2 : lam_branches)
+    (rt : list (nat * nat)) : Prop :=
+  forall i tag a, nth_error rt i = Some (tag, a) ->
+  exists w1 w2, run_switch ρ1 brs1 (branch_arg k tag a) w1 /\
+    run_switch ρ2 brs2 (branch_arg k tag a) w2 /\ P_val (k + a) w1 w2.
+
+Lemma conv_args_len k vs1 vs2 : conv_args Σ k vs1 vs2 -> #|vs1| = #|vs2|.
+Proof. by elim=> //= *; congr S. Qed.
+
+Lemma conv_stack_len k stk1 stk2 st1 st2 :
+  conv_stack Σ k stk1 stk2 -> stack_den k stk1 st1 -> stack_den k stk2 st2 -> #|st1| = #|st2|.
+Proof.
+  move=> H; elim: H st1 st2 => {k stk1 stk2}.
+  - by move=> k st1 st2 H1 H2; inversion H1; inversion H2.
+  - move=> k args1 stk1 args2 stk2 Ha _ IH st1 st2 H1 H2.
+    inversion H1 as [|? ts1 ? st1' Hts1 Hst1|]; inversion H2 as [|? ts2 ? st2' Hts2 Hst2|]; subst.
+    rw !length_app !length_map -(Forall2_length Hts1) -(Forall2_length Hts2) (conv_args_len _ _ _ Ha).
+    by rw (IH _ _ Hst1 Hst2).
+  - move=> k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 _ _ _ _ _ _ IH st1 st2 H1 H2.
+    inversion H1 as [| |? ? σ1 p1 ? tbrs1 ? ? ? ? ? st1' _ _ _ _ _ Hst1];
+    inversion H2 as [| |? ? σ2 p2 ? tbrs2 ? ? ? ? ? st2' _ _ _ _ _ Hst2]; subst.
+    by rw /= (IH _ _ Hst1 Hst2).
+Qed.
+
+Lemma atom_sound_eq k a stk1 stk2 :
+  (forall h, atom_den k a h -> forall h', atom_den k a h' -> h = h') ->
+  sound_stack k stk1 stk2 -> sound_atom k a stk1 a stk2.
+Proof.
+  move=> Heq Hs Ξ h1 h2 st1 st2 HΞ Ha1 Ha2 Hst1 Hst2 Ho1 Ho2 HR12.
+  rw -(Heq _ Ha1 _ Ha2) in HR12 *.
+  apply: (Hs Ξ h1 h1 st1 st2 [] []) => //; first exact: conv_refl.
+  by rw !app_nil_r.
+Qed.
+
+Lemma sort_sound k s1 s2 stk1 stk2 :
+  compare_sort Σ Conv s1 s2 -> sound_atom k (Asort s1) stk1 (Asort s2) stk2.
+Proof.
+  move=> Hs Ξ h1 h2 st1 st2 HΞ Ha1 Ha2 Hst1 Hst2 Ho1 Ho2 HR12.
+  inversion Ha1; inversion Ha2; subst.
+  have [[Γ1 [_ Hw1]] [Γ2 [_ Hw2]]] := inv_wt _ _ HR _ _ _ HR12.
+  rw (wt_zip_sort _ _ _ Hw1) (wt_zip_sort _ _ _ Hw2) /=.
+  by constructor; apply: convη_spec; apply: cumul_Sort.
 Qed.
