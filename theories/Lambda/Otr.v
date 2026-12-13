@@ -1,0 +1,370 @@
+(** * L1: the code of a term, up to reduction
+
+    [otr Σ t l] ("[l] is code for [t]") relates a PCUIC term to a lambda
+    term: [l] computes what [t] computes, up to substitutive reduction of
+    [t] ([sred]: reduction that holds under every substitution). It covers
+    the translation [lambda_of_term] (Translate.v, [lot_otr]) and is
+    preserved by the passes the VM compiler runs after it (Optimize.v,
+    OptimizeCorrect.v), which beta-reduce, introduce [Llet] and pre-build
+    constant blocks ([Lval]). [eval_sound] (Denote.v) holds for every
+    [otr]-related pair, so it holds for the code the VM runs.
+
+    The rules mirror the translation, generalised where the passes need it:
+    - an abstraction [Llam ids b] is code for any [t] such that [t] applied
+      to [#|ids|] fresh variables has code [b] ([o_lam]): this covers
+      abstractions (merged or not, after beta-reductions inside) and
+      eta-expanded constructors, partially applied or not;
+    - [Llet na d b] is code for an application [mkApps h (pre ++ a :: post)]
+      when [d] is code for [a] and [b] is code for the application with [a]
+      replaced by a fresh variable ([o_let]);
+    - [Lval c] is code for any constructor tree whose tags are those of [c]
+      ([sval_term]);
+    - binder names and binder types are irrelevant. *)
+
+From Stdlib Require Import List PeanoNat Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
+  PCUICLiftSubst PCUICSigmaCalculus PCUICReduction.
+From VMC.Lambda Require Import Syntax Translate.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** [rels n] = [[tRel (n-1); ...; tRel 0]]. *)
+Fixpoint rels (n : nat) : list term :=
+  match n with
+  | 0 => []
+  | S n => tRel n :: rels n
+  end.
+
+Lemma length_rels n : #|rels n| = n.
+Proof. by elim: n => //= n ->. Qed.
+
+Lemma rels_add p q : rels (p + q) = map (lift0 q) (rels p) ++ rels q.
+Proof. by elim: p => //= p ->; rw Nat.add_comm. Qed.
+
+(** ** Substitutive reduction *)
+
+Section Sred.
+Context (Σ : global_env).
+
+Definition sred (t u : term) : Prop :=
+  forall Γ τ, ∥ Σ ;;; Γ |- inst τ t ⇝* inst τ u ∥.
+
+Lemma sred_refl t : sred t t.
+Proof. by move=> Γ τ; constructor; apply: refl_red. Qed.
+
+Lemma sred_trans t u v : sred t u -> sred u v -> sred t v.
+Proof.
+move=> H1 H2 Γ τ; have [r1] := H1 Γ τ; have [r2] := H2 Γ τ.
+by constructor; apply: red_trans r1 r2.
+Qed.
+
+Lemma sred_inst σ t u : sred t u -> sred (inst σ t) (inst σ u).
+Proof. by move=> H Γ τ; rw !inst_assoc; apply: H. Qed.
+
+Lemma sred_lift n k t u : sred t u -> sred (lift n k t) (lift n k u).
+Proof. by rw !lift_rename !rename_inst; apply: sred_inst. Qed.
+
+Lemma sred_subst s k t u : sred t u -> sred (subst s k t) (subst s k u).
+Proof. by rw !subst_inst; apply: sred_inst. Qed.
+
+Lemma sred_red Γ σ t u : sred t u -> ∥ Σ ;;; Γ |- subst σ 0 t ⇝* subst σ 0 u ∥.
+Proof. by rw !subst0_inst; apply. Qed.
+
+Lemma sred_mkApps_f h h' args : sred h h' -> sred (mkApps h args) (mkApps h' args).
+Proof.
+move=> H Γ τ; rw !inst_mkApps; have [r] := H Γ τ.
+by constructor; apply: red_mkApps_f.
+Qed.
+
+Lemma sred_mkApps h h' args args' :
+  sred h h' -> Forall2 sred args args' -> sred (mkApps h args) (mkApps h' args').
+Proof.
+move=> H Ha Γ τ; rw !inst_mkApps; have [r] := H Γ τ.
+have [ra] : ∥ All2 (red Σ Γ) (map (inst τ) args) (map (inst τ) args') ∥.
+  elim: Ha => [|a a' l l' Haa _ [IH]]; first by constructor; constructor.
+  by have [r'] := Haa Γ τ; constructor; constructor.
+by constructor; apply: red_mkApps.
+Qed.
+
+Lemma Forall2_sred_refl l : Forall2 sred l l.
+Proof. by elim: l => // a l IH; constructor => //; apply: sred_refl. Qed.
+
+Lemma sred_beta na A B a : sred (tApp (tLambda na A B) a) (subst10 a B).
+Proof.
+move=> Γ τ /=; constructor; apply: red1_red.
+have -> : inst τ (subst10 a B) = subst10 (inst τ a) (inst (up 1 τ) B).
+  rw /subst1 !subst_inst; sigma; apply: inst_ext => -[|i] /=; sigma.
+  all: cbv [subst_compose Up subst_cons shift]; simpl; sigma; try reflexivity.
+exact: red_beta.
+Qed.
+
+End Sred.
+
+(** ** The relation *)
+
+Section Otr.
+Context (Σ : global_env).
+
+(** [sval_term t c]: [t] is a tree of constructors (with arbitrary
+    parameters) whose tags are those of the structured constant [c]. *)
+Inductive sval_term : term -> sconst -> Prop :=
+| sv_int ind c u pars mib oib cdecl tag :
+    ctor_info Σ ind c mib oib cdecl tag -> #|pars| = ind_npars mib -> cstr_arity cdecl = 0 ->
+    sval_term (mkApps (tConstruct ind c u) pars) (SCint tag)
+| sv_block ind c u pars args cs mib oib cdecl tag :
+    ctor_info Σ ind c mib oib cdecl tag -> #|pars| = ind_npars mib ->
+    #|args| = cstr_arity cdecl -> 0 < #|args| -> Forall2 sval_term args cs ->
+    sval_term (mkApps (tConstruct ind c u) (pars ++ args)) (SCblock tag cs).
+
+Inductive otr : term -> lambda -> Prop :=
+| o_red t t1 l : sred Σ t t1 -> otr t1 l -> otr t l
+| o_rel n : otr (tRel n) (Lrel n)
+| o_lam t ids b :
+    0 < #|ids| -> otr (mkApps (lift0 #|ids| t) (rels #|ids|)) b -> otr t (Llam ids b)
+| o_app h args lf las :
+    args <> [] -> otr h lf -> Forall2 otr args las -> otr (mkApps h args) (Lapp lf las)
+| o_int ind c u pars mib oib cdecl tag :
+    ctor_info Σ ind c mib oib cdecl tag -> #|pars| = ind_npars mib -> cstr_arity cdecl = 0 ->
+    otr (mkApps (tConstruct ind c u) pars) (Lint tag)
+| o_block ind c u pars args mib oib cdecl tag las :
+    ctor_info Σ ind c mib oib cdecl tag -> #|pars| = ind_npars mib ->
+    #|args| = cstr_arity cdecl -> 0 < #|args| -> Forall2 otr args las ->
+    otr (mkApps (tConstruct ind c u) (pars ++ args)) (Lmakeblock tag las)
+| o_val t c : sval_term t c -> otr t (Lval c)
+| o_case ci p c brs lc mib oib lt ns lbs cs bs :
+    otr c lc -> lookup_inductive Σ (ci_ind ci) = Some (mib, oib) -> ci_npar ci = ind_npars mib ->
+    is_assumption_context (pcontext p) -> otr (preturn p) lt -> #|ns| = #|pcontext p| ->
+    Forall2 (fun br lb => otr (bbody br) lb) brs lbs ->
+    lambda_of_branches (ind_ctors oib) brs (map Some lbs) = Some (cs, bs) ->
+    otr (tCase ci p c brs) (Lcase ci (mkLlam ns lt) lc (mk_lam_branches cs bs))
+| o_sort s : otr (tSort s) (Lsort s)
+| o_ind ind : otr (tInd ind []) (Lind ind)
+| o_prod na A B ld ids b :
+    otr A ld -> otr (tLambda na A B) (Llam ids b) -> otr (tProd na A B) (Lprod ld (Llam ids b))
+| o_let h pre a post na d b :
+    otr a d ->
+    otr (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) b ->
+    otr (mkApps h (pre ++ a :: post)) (Llet na d b).
+
+(** ** Inversion, by the shape of the code *)
+
+Lemma otr_Lrel_inv t n : otr t (Lrel n) -> sred Σ t (tRel n).
+Proof.
+move=> H; remember (Lrel n) as l eqn:E; induction H; try discriminate.
+- exact: sred_trans H (IHotr E).
+- by case: E => ->; apply: sred_refl.
+Qed.
+
+Lemma otr_Llam_inv t ids b : otr t (Llam ids b) ->
+  0 < #|ids| /\ otr (mkApps (lift0 #|ids| t) (rels #|ids|)) b.
+Proof.
+move=> H; remember (Llam ids b) as l eqn:E; induction H; try discriminate.
+- have [Hn H'] := IHotr E; split => //.
+  by apply: o_red H'; apply: sred_mkApps_f; apply: sred_lift.
+- by case: E => <- <-.
+Qed.
+
+Lemma otr_Lapp_inv t f ls : otr t (Lapp f ls) ->
+  exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls.
+Proof.
+move=> H; remember (Lapp f ls) as l eqn:E; induction H; try discriminate.
+- have [h [args [Hr Hrest]]] := IHotr E.
+  by exists h, args; split => //; apply: sred_trans H Hr.
+- case: E => <- <-; exists h, args; split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Lint_inv t tag : otr t (Lint tag) ->
+  exists ind c u pars mib oib cdecl, sred Σ t (mkApps (tConstruct ind c u) pars) /\
+    ctor_info Σ ind c mib oib cdecl tag /\ #|pars| = ind_npars mib /\ cstr_arity cdecl = 0.
+Proof.
+move=> H; remember (Lint tag) as l eqn:E; induction H; try discriminate.
+- have [ind [c [u [pars [mib [oib [cdecl [Hr Hrest]]]]]]]] := IHotr E.
+  by exists ind, c, u, pars, mib, oib, cdecl; split => //; apply: sred_trans H Hr.
+- case: E => <-; exists ind, c, u, pars, mib, oib, cdecl; split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Lmakeblock_inv t tag ls : otr t (Lmakeblock tag ls) ->
+  exists ind c u pars args mib oib cdecl,
+    sred Σ t (mkApps (tConstruct ind c u) (pars ++ args)) /\
+    ctor_info Σ ind c mib oib cdecl tag /\ #|pars| = ind_npars mib /\
+    #|args| = cstr_arity cdecl /\ 0 < #|args| /\ Forall2 otr args ls.
+Proof.
+move=> H; remember (Lmakeblock tag ls) as l eqn:E; induction H; try discriminate.
+- have [ind [c [u [pars [args [mib [oib [cdecl [Hr Hrest]]]]]]]]] := IHotr E.
+  by exists ind, c, u, pars, args, mib, oib, cdecl; split => //; apply: sred_trans H Hr.
+- case: E => <- <-; exists ind, c, u, pars, args, mib, oib, cdecl.
+  by split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Lval_inv t c : otr t (Lval c) -> exists t1, sred Σ t t1 /\ sval_term t1 c.
+Proof.
+move=> H; remember (Lval c) as l eqn:E; induction H; try discriminate.
+- have [t2 [Hr Hs]] := IHotr E; exists t2; split => //; exact: sred_trans H Hr.
+- by case: E => <-; exists t; split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Lcase_inv t ci pt lc lbrs : otr t (Lcase ci pt lc lbrs) ->
+  exists p c brs mib oib lt ns lbs cs bs,
+    sred Σ t (tCase ci p c brs) /\ otr c lc /\
+    lookup_inductive Σ (ci_ind ci) = Some (mib, oib) /\ ci_npar ci = ind_npars mib /\
+    is_assumption_context (pcontext p) /\ otr (preturn p) lt /\ #|ns| = #|pcontext p| /\
+    pt = mkLlam ns lt /\ Forall2 (fun br lb => otr (bbody br) lb) brs lbs /\
+    lambda_of_branches (ind_ctors oib) brs (map Some lbs) = Some (cs, bs) /\
+    lbrs = mk_lam_branches cs bs.
+Proof.
+move=> H; remember (Lcase ci pt lc lbrs) as l eqn:E; induction H; try discriminate.
+- have [p [c [brs [mib [oib [lt [ns [lbs [cs [bs [Hr Hrest]]]]]]]]]]] := IHotr E.
+  exists p, c, brs, mib, oib, lt, ns, lbs, cs, bs; split => //; exact: sred_trans H Hr.
+- case: E => <- <- <- <-; exists p, c, brs, mib, oib, lt, ns, lbs, cs, bs.
+  by split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Lsort_inv t s : otr t (Lsort s) -> sred Σ t (tSort s).
+Proof.
+move=> H; remember (Lsort s) as l eqn:E; induction H; try discriminate.
+- exact: sred_trans H (IHotr E).
+- by case: E => ->; apply: sred_refl.
+Qed.
+
+Lemma otr_Lind_inv t ind : otr t (Lind ind) -> sred Σ t (tInd ind []).
+Proof.
+move=> H; remember (Lind ind) as l eqn:E; induction H; try discriminate.
+- exact: sred_trans H (IHotr E).
+- by case: E => ->; apply: sred_refl.
+Qed.
+
+Lemma otr_Lprod_inv t ld lc : otr t (Lprod ld lc) ->
+  exists na A B ids b, sred Σ t (tProd na A B) /\ otr A ld /\ lc = Llam ids b /\
+    otr (tLambda na A B) (Llam ids b).
+Proof.
+move=> H; remember (Lprod ld lc) as l eqn:E; induction H; try discriminate.
+- have [na [A [B [ids [b [Hr Hrest]]]]]] := IHotr E.
+  by exists na, A, B, ids, b; split => //; apply: sred_trans H Hr.
+- case: E => <- <-; exists na, A, B, ids, b; split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Llet_inv t na d b : otr t (Llet na d b) ->
+  exists h pre a post, sred Σ t (mkApps h (pre ++ a :: post)) /\ otr a d /\
+    otr (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) b.
+Proof.
+move=> H; remember (Llet na d b) as l eqn:E; induction H; try discriminate.
+- have [h [pre [a [post [Hr Hrest]]]]] := IHotr E.
+  by exists h, pre, a, post; split => //; apply: sred_trans H Hr.
+- case: E => _ <- <-; exists h, pre, a, post; split => //; exact: sred_refl.
+Qed.
+
+(** ** Abstractions *)
+
+Lemma mkApps_lift_rels t k n :
+  k <= n ->
+  mkApps (lift0 (n - k) (mkApps (lift0 k t) (rels k))) (rels (n - k)) =
+  mkApps (lift0 n t) (rels n).
+Proof.
+move=> Hk; rw lift_mkApps -mkApps_app (simpl_lift t k 0 (n - k) 0); try lia.
+have -> : rels n = map (lift0 (n - k)) (rels k) ++ rels (n - k) by rw -rels_add; f_equal; lia.
+by have -> : n - k + k = n by lia.
+Qed.
+
+Lemma subst10_lift_rel n t : subst10 (tRel n) (lift (S n) 1 t) = lift0 n t.
+Proof.
+rw /subst1 subst_inst lift_rename rename_inst; sigma; apply: inst_ext => -[|i] //=.
+all: cbv [subst_compose Up subst_cons shift shiftk ids]; simpl.
+all: rw ?Nat.add_0_r ?Nat.add_succ_r; try reflexivity.
+Qed.
+
+Lemma sred_lam_rels na A t n :
+  sred Σ (mkApps (lift0 (S n) (tLambda na A t)) (rels (S n))) (mkApps (lift0 n t) (rels n)).
+Proof.
+have -> : mkApps (lift0 (S n) (tLambda na A t)) (rels (S n)) =
+  mkApps (tApp (tLambda na (lift0 (S n) A) (lift (S n) 1 t)) (tRel n)) (rels n) by [].
+rw -(subst10_lift_rel n t); apply: sred_mkApps_f; exact: sred_beta.
+Qed.
+
+(** An abstraction over a term with code [Llam ids b] has code
+    [Llam (na' :: ids) b]; over a term with code [b], code [Llam [na'] b]. *)
+Lemma otr_lam_cons na na' A t ids b :
+  otr t (Llam ids b) -> otr (tLambda na A t) (Llam (na' :: ids) b).
+Proof.
+move=> /otr_Llam_inv [Hn H]; apply: o_lam => /=; first lia.
+exact: o_red (sred_lam_rels _ _ _ _) H.
+Qed.
+
+Lemma otr_lam_one na na' A t b : otr t b -> otr (tLambda na A t) (Llam [na'] b).
+Proof.
+move=> H; apply: o_lam => //=; apply: o_red (sred_lam_rels _ _ _ 0) _.
+by rw /= lift0_id.
+Qed.
+
+End Otr.
+
+(** ** Induction principles for nested types *)
+
+Lemma sconst_ind_all (P : sconst -> Prop) :
+  (forall t, P (SCint t)) -> (forall t args, Forall P args -> P (SCblock t args)) ->
+  forall c, P c.
+Proof.
+move=> Hi Hb; fix IH 1 => -[t|t args]; first exact: Hi.
+apply: Hb.
+exact: ((fix F l : Forall P l :=
+           match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+Qed.
+
+Lemma lambda_ind_all (P : lambda -> Prop) :
+  (forall n, P (Lrel n)) ->
+  (forall ids b, P b -> P (Llam ids b)) ->
+  (forall f args, P f -> Forall P args -> P (Lapp f args)) ->
+  (forall tag, P (Lint tag)) ->
+  (forall tag args, Forall P args -> P (Lmakeblock tag args)) ->
+  (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
+     Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
+  (forall s, P (Lsort s)) ->
+  (forall ind, P (Lind ind)) ->
+  (forall d c, P d -> P c -> P (Lprod d c)) ->
+  (forall na d b, P d -> P b -> P (Llet na d b)) ->
+  (forall c, P (Lval c)) ->
+  forall t, P t.
+Proof.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c].
+- exact: Hrel.
+- exact: Hlam (IH b).
+- apply: Happ (IH f) _.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- exact: Hint.
+- apply: Hmb.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- apply: Hcase (IH pt) (IH sc) _ _.
+  + exact: ((fix F l : Forall P l :=
+               match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) cs).
+  + exact: ((fix F (l : list (list aname * lambda)) : Forall (fun p => P p.2) l :=
+               match l with
+               | [] => Forall_nil _
+               | a :: l => Forall_cons _ (IH a.2) (F l)
+               end) bs).
+- exact: Hsort.
+- exact: Hind.
+- exact: Hprod (IH d) (IH c).
+- exact: Hlet (IH d) (IH b).
+- exact: Hval.
+Qed.
+
+(** ** Pre-built values *)
+
+Section Sval.
+Context (Σ : global_env).
+
+Lemma sval_term_subst t c σ k : sval_term Σ t c -> sval_term Σ (subst σ k t) c.
+Proof.
+elim/sconst_ind_all: c t => [tag|tag cs IH] t H; inversion H; subst.
+- rw subst_mkApps /=; apply: sv_int; eauto; by rw length_map.
+- rw subst_mkApps map_app /=; apply: sv_block; eauto; rw ?length_map //.
+  match goal with H : Forall2 _ _ _ |- _ => elim: H IH => [|a c0 l l' Ha _ IHl] IH end.
+  + constructor.
+  + by case/Forall_cons_iff: IH => IHa IH; constructor; [apply: IHa|apply: IHl].
+Qed.
+
+End Sval.

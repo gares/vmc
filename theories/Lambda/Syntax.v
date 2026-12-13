@@ -4,7 +4,8 @@
     needed so far: variables, n-ary abstraction, n-ary application,
     constructors (constant constructors as immediate integers, non-constant
     ones as blocks), match on constructors (with the code of its return
-    type), sorts, inductive types and products.
+    type), sorts, inductive types, products, local definitions and
+    pre-built constant values.
 
     Differences with genlambda, all deliberate:
     - de Bruijn indices are 0-based, as in PCUIC's [tRel] (genlambda's [Lrel]
@@ -27,10 +28,20 @@
       translated (Translate.v), for which [vmbytegen.ml] emits the closed
       constant [Const_ind] (the universe-polymorphic case passes the
       instance as an argument, not modelled).
-    - [Lval] (pre-built constant blocks, [Vmlambda.as_value]) is not modelled:
-      a fully applied constructor whose arguments are all values is kept as
-      [Lmakeblock]. This is an optimisation of the VM (sharing of constant
-      blocks) and is observationally the same block. *)
+    - [Llet] carries an [aname] for genlambda's [Name.t binder_annot]; the
+      translation (Translate.v) never produces it: it comes from
+      [Genlambda.simplify] (Optimize.v), which turns the beta-redexes whose
+      argument cannot be substituted into [Llet].
+    - [Lval] carries a structured constant [sconst] for genlambda's ['v]
+      ([Vmlambda.lval], the hash and the OCaml value of a pre-built
+      block). The constant is a tree of constant constructors ([SCint]) and
+      blocks ([SCblock]) with logical tags, as [Lint] and [Lmakeblock]: for
+      a tag above [last_non_constant_constructor_tag] [Vmlambda.as_value]
+      nests the block (tag 245, the extra tag as field 0), which the port
+      does when it encodes the constant as an L2 value ([Emit.value_of_sconst]),
+      as the compiler does for [Lmakeblock] ([code_makeblock]). The hash
+      (used by [Vmlambda]'s hash-consing of equal blocks) is not modelled:
+      sharing is not observable on immutable blocks. *)
 
 From Stdlib Require Import List.
 From MetaRocq.Utils Require Import utils.
@@ -48,6 +59,13 @@ Record lam_branches_gen (lambda : Type) := mk_lam_branches {
 Arguments mk_lam_branches {lambda}.
 Arguments constant_branches {lambda}.
 Arguments nonconstant_branches {lambda}.
+
+(** A structured constant ([Vmvalues.structured_values] built by
+    [Vmlambda.as_value]): a constant constructor or a block of tag [tag]
+    (from 1) whose fields are structured constants. *)
+Inductive sconst : Type :=
+| SCint (tag : nat)
+| SCblock (tag : nat) (args : list sconst).
 
 Inductive lambda : Type :=
 | Lrel (n : nat)
@@ -72,6 +90,10 @@ Inductive lambda : Type :=
 | Lprod (dom codom : lambda)
     (** a product; as in genlambda, [codom] is the abstraction
         [Llam [na] B] of the codomain [B] (built without merging) *)
+| Llet (na : aname) (def body : lambda)
+    (** local definition: [body] binds the value of [def] as [Lrel 0] *)
+| Lval (c : sconst)
+    (** a pre-built constant constructor value *)
 .
 
 Abbreviation lam_branches := (lam_branches_gen lambda).

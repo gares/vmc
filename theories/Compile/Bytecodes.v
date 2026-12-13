@@ -13,11 +13,12 @@
     the list of its code segments (main code, then the function codes), see
     Bytegen.v. Structured constants are [Const_b0] (constant
     constructors), [Const_sort] and [Const_ind] (closed sorts and
-    inductive types). *)
+    inductive types) and [Const_val] (pre-built blocks). *)
 
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
+From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -37,11 +38,13 @@ Record annot_switch := mk_annot_switch {
   max_stack_size : nat }.
 
 (** [Vmvalues.structured_constant], restricted to [Const_b0] (the tag of a
-    constant constructor), [Const_sort] and [Const_ind]. *)
+    constant constructor), [Const_sort], [Const_ind] and [Const_val] (a
+    pre-built constant block, [Lval]). *)
 Inductive structured_constant :=
 | Const_b0 (tag : nat)
 | Const_sort (s : sort)
-| Const_ind (ind : inductive).
+| Const_ind (ind : inductive)
+| Const_val (c : sconst).
 
 (** [Vmbytecodes.instruction], restricted to the slice. The comments are
     those of vmbytecodes.mli. *)
@@ -79,12 +82,29 @@ Definition eqb_reloc_table (t1 t2 : reloc_table) : bool :=
   forallb2 (fun '(a1, b1) '(a2, b2) => (a1 =? a2) && (b1 =? b2)) t1 t2
   && (#|t1| =? #|t2|).
 
+(** [Vmvalues.eq_structured_values] on structured constants: structural
+    equality. *)
+Fixpoint eqb_sconst (c1 c2 : sconst) : bool :=
+  match c1, c2 with
+  | SCint t1, SCint t2 => t1 =? t2
+  | SCblock t1 a1, SCblock t2 a2 =>
+      (t1 =? t2) &&
+      (fix eqs (a1 a2 : list sconst) : bool :=
+         match a1, a2 with
+         | [], [] => true
+         | c1 :: a1, c2 :: a2 => eqb_sconst c1 c2 && eqs a1 a2
+         | _, _ => false
+         end) a1 a2
+  | _, _ => false
+  end.
+
 (** [Vmvalues.eq_structured_constant] on the constants of the port. *)
 Definition eqb_structured_constant (c1 c2 : structured_constant) : bool :=
   match c1, c2 with
   | Const_b0 t1, Const_b0 t2 => t1 =? t2
   | Const_sort s1, Const_sort s2 => eqb s1 s2
   | Const_ind i1, Const_ind i2 => eqb i1 i2
+  | Const_val v1, Const_val v2 => eqb_sconst v1 v2
   | _, _ => false
   end.
 

@@ -16,7 +16,7 @@ From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICTyping.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
-From VMC.Lambda Require Import Syntax Translate Eval Denote.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr Safe.
 From VMC.Main Require Import Slice.
@@ -28,7 +28,7 @@ Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context)
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 
 Theorem vm_safe_full_compiled gdp cap t σ T lam ρ v sp a envv x σ0
-    (Htrans : lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)

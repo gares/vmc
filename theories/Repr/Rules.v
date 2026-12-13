@@ -617,57 +617,18 @@ Ltac vm_stack_solve := unfold stack_free in *; simpl in *; lia.
 
 Lemma nat_add_sub_cancel_l (n m : nat) : (n + m - n = m)%nat.
 Proof. lia. Qed.
-Lemma nat_add_sub_cancel_l2 (n : nat) : (n + 1 + 1 - n = 2)%nat.
-Proof. lia. Qed.
-Lemma nat_add_sub_cancel_l3 (n : nat) : (n + 1 + 1 + 1 - n = 3)%nat.
-Proof. lia. Qed.
 #[export] Hint Rewrite Z.add_0_r nat_add_sub_cancel_l : lithium_rewrite.
-#[export] Hint Rewrite nat_add_sub_cancel_l2 nat_add_sub_cancel_l3 : lithium_rewrite.
 #[export] Hint Rewrite Z2Nat.inj_add using can_solve : lithium_rewrite.
 Lemma stack_free_eq L ws : stack_free L ws = (vl_cap L - length ws)%nat.
 Proof. done. Qed.
 #[export] Hint Rewrite stack_free_eq : lithium_rewrite.
 Lemma Z2Nat_1 : Z.to_nat 1 = 1%nat. Proof. done. Qed.
-Lemma nat_sub_push (c l : nat) : (l < c)%nat → (c - l - 1 - (c - S l))%nat = 0%nat.
-Proof. lia. Qed.
 Lemma Z2Nat_2 : Z.to_nat 2 = 2%nat. Proof. done. Qed.
 Lemma Z2Nat_3 : Z.to_nat 3 = 3%nat. Proof. done. Qed.
 Lemma Z2Nat_4 : Z.to_nat 4 = 4%nat. Proof. done. Qed.
 #[export] Hint Rewrite Z2Nat_1 Z2Nat_2 Z2Nat_3 Z2Nat_4 : lithium_rewrite.
-#[export] Hint Rewrite nat_sub_push using can_solve : lithium_rewrite.
-(** [sp - 3] then [sp[k]], as in [APPLYk]: the same slot as [sp[k - 3]]. *)
-Lemma Z_sub3_add4 (z : Z) : z - 3 + 4 = z + 1. Proof. lia. Qed.
-Lemma Z_sub3_add5 (z : Z) : z - 3 + 5 = z + 2. Proof. lia. Qed.
-Lemma Z_sub3_add6 (z : Z) : z - 3 + 6 = z + 3. Proof. lia. Qed.
-#[export] Hint Rewrite Z_sub3_add4 Z_sub3_add5 Z_sub3_add6 : lithium_rewrite.
-(** Offsets into the stack after pushing: [free - k + j - free'] with
-    [free' = free - k]. *)
-Lemma nat_idx0 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k - (c - m) = 0)%nat.
-Proof. lia. Qed.
-Lemma nat_idx1 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 - (c - m) = 1)%nat.
-Proof. lia. Qed.
-Lemma nat_idx2 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 - (c - m) = 2)%nat.
-Proof. lia. Qed.
-Lemma nat_idx3 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 + 1 - (c - m) = 3)%nat.
-Proof. lia. Qed.
-Lemma nat_idx4 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 + 1 + 1 - (c - m) = 4)%nat.
-Proof. lia. Qed.
-Lemma nat_idx5 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 + 1 + 1 + 1 - (c - m) = 5)%nat.
-Proof. lia. Qed.
-Lemma nat_idx6 (c l k m : nat) : m = (l + k)%nat → (m ≤ c)%nat → (c - l - k + 1 + 1 + 1 + 1 + 1 + 1 - (c - m) = 6)%nat.
-Proof. lia. Qed.
-Lemma nat_idx3p1 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 1 - (c - m) = 4)%nat.
-Proof. lia. Qed.
-Lemma nat_idx3p2 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 2 - (c - m) = 5)%nat.
-Proof. lia. Qed.
-Lemma nat_idx3p3 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 3 - (c - m) = 6)%nat.
-Proof. lia. Qed.
-#[export] Hint Rewrite nat_idx0 nat_idx1 nat_idx2 nat_idx3 nat_idx4 nat_idx5 nat_idx6 using lia : lithium_rewrite.
-Lemma nat_idx3q2 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 1 + 1 - (c - m) = 5)%nat.
-Proof. lia. Qed.
-Lemma nat_idx3q3 (c l m : nat) : m = (l + 3)%nat → (m ≤ c)%nat → (c - l + 1 + 1 + 1 - (c - m) = 6)%nat.
-Proof. lia. Qed.
-#[export] Hint Rewrite nat_idx3p1 nat_idx3p2 nat_idx3p3 nat_idx3q2 nat_idx3q3 using lia : lithium_rewrite.
+(* The index arithmetic of stack accesses at constant offsets is done by the
+   rules of [RulesStack.v], without rewrite hints. *)
 
 (** Membership in the small opcode tables of [Model.handler]. *)
 Ltac vm_in := repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
@@ -735,6 +696,10 @@ Ltac vm_lookup :=
   | H : ?l !! ?i = Some ?a |- ?l !! ?j = Some ?a =>
       first [exact H | let E := fresh "E" in
                        assert (E : j = i) by (unfold stack_free in *; lia); rw E; exact H]
+  | |- ?l !! ?j = Some (?l !!! ?i) =>
+      let E := fresh "E" in
+      assert (E : j = i) by (unfold stack_free in *; lia); try rw E;
+      apply: list_lookup_lookup_total_lt; unfold stack_free in *; simpl in *; lia
   end.
 
 (** [vm_refine]: specialise the hypotheses [P → Q] whose premise holds by
@@ -760,7 +725,7 @@ Ltac vm_refine_step :=
             | assert (E : j = (m + 1)%nat) by (unfold stack_free in *; lia)
             | assert (E : j = (m + 2)%nat) by (unfold stack_free in *; lia)
             | assert (E : j = (m + 3)%nat) by (unfold stack_free in *; lia) ];
-      rw E -lookup_drop Hd /= in H; clear E; injection H as <-
+      first [rw E -lookup_drop Hd /= in H | rw -lookup_drop Hd /= in H]; clear E; injection H as <-
   end.
 Ltac vm_refine := progress (repeat (vm_refine_step; vm_refine_destruct)).
 Global Hint Extern 10 (LiEntails _ _ (li_tactic vm_refine _)) =>

@@ -1,0 +1,46 @@
+From refinedc.typing Require Import typing.
+From vmc.c.src.vm_slice Require Import generated_code.
+From vmc.c.src.vm_slice Require Import generated_spec.
+From caesium Require Import builtins_specs.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelSlice.
+From VMC.Repr Require Import StatePtr.
+From VMC.Repr Require Import ModelClosure.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import Loop.
+From VMC.Repr Require Import Rules.
+From VMC.Repr Require Import RulesSlice.
+From VMC.Repr Require Import RulesClosure.
+From VMC.Repr Require Import RulesStack.
+Set Default Proof Using "Type".
+
+(* Generated from [c/src/vm_slice.c]. *)
+Section proof_dispatch.
+  Context `{!typeG Σ} `{!globalG Σ}.
+
+  (* Typing proof for [dispatch]. *)
+  Lemma type_dispatch (global_dispatch_a global_dispatch_b global_dispatch_c : loc)  :
+    global_dispatch_a ◁ᵥ global_dispatch_a @ function_ptr type_of_dispatch_a -∗
+    global_dispatch_b ◁ᵥ global_dispatch_b @ function_ptr type_of_dispatch_b -∗
+    global_dispatch_c ◁ᵥ global_dispatch_c @ function_ptr type_of_dispatch_c -∗
+    typed_function (impl_dispatch global_dispatch_a global_dispatch_b global_dispatch_c) (type_of_dispatch ).
+  Proof.
+    Local Open Scope printing_sugar.
+    start_function "dispatch" ([[[[[[[[[[[prog0 cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
+    prepare_parameters (prog0 cap0 s0 L pc1 stk a e x h p n).
+    split_blocks ((
+      ∅
+    )%I : gmap label (iProp Σ)) (
+      @nil Prop
+    ).
+    - repeat liRStep; liShow.
+      all: print_typesystem_goal "dispatch" "#0".
+    Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_loop_pre.
+    all: try by vm_loop_post.
+    all: print_sidecondition_goal "dispatch".
+    Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "dispatch".
+  Qed.
+End proof_dispatch.

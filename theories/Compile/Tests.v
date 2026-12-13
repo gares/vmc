@@ -10,7 +10,7 @@
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
-From VMC.Lambda Require Import Syntax.
+From VMC.Lambda Require Import Syntax Optimize.
 From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 From Stdlib Require Import ssreflect.
@@ -503,4 +503,62 @@ Example t14_run_accu :
                    [acc 0; Vblock 0 [Vcode (Cpos 33); Vcode (Cpos 8);
                                      annot_v true 2; Vblock 0 [acc 0];
                                      Vclos (Cpos 7) closure_info [acc 0]]]) []).
+Proof. by vm_compute. Qed.
+
+(** ** 15. A local definition: [let y := (fun x => x) 2 in C1 y y].
+    The body is compiled first, in [push_local 0], with continuation
+    [add_pop 1 [Kstop]]; the definition's code ends with the push. *)
+
+Definition t15 := Llet x (Lapp (Llam [x] (Lrel 0)) [int 2]) (blk 1 [Lrel 0; Lrel 0]).
+
+Example t15_instructions :
+  compile ge t15 =
+  mk_compiled []
+    [[Kconst (Const_b0 2); Kpush; Kclosure 0 0; Kshort_apply 1; Kpush;
+      Kacc 0; Kpush; Kacc 1; Kmakeblock 2 1; Kpop 1; Kstop];
+     [Klabel 0; Kacc 0; Kreturn 1]]%nat.
+Proof. by vm_compute. Qed.
+
+Example t15_run : result (compile_program ge t15) [] = Some (Vblock 1 [Vint 2; Vint 2]).
+Proof. by vm_compute. Qed.
+
+(** ** 16. A pre-built value [C1 3 4]: GETGLOBAL of its block. *)
+
+Definition t16 := Lval (SCblock 1 [SCint 3; SCint 4]).
+
+Example t16_code :
+  compile_program ge t16 =
+  mk_program [] [op GETGLOBAL; 0; op STOP] [Vblock 1 [Vint 3; Vint 4]].
+Proof. by vm_compute. Qed.
+
+Example t16_run : result (compile_program ge t16) [] = Some (Vblock 1 [Vint 3; Vint 4]).
+Proof. by vm_compute. Qed.
+
+(** ** 17. The optimisation passes ([vm_lambda], Optimize.v) *)
+
+(** [(fun x => x) (C1 3 4)]: the block is pre-built, then substituted. *)
+Example t17_vm : vm_lambda t1 = t16.
+Proof. by vm_compute. Qed.
+
+(** An argument that cannot be substituted becomes a [let]... *)
+Example t17_let :
+  vm_lambda (Lapp (Llam [x; x] (Lrel 1)) [Lapp (Lrel 0) [Lrel 0]]) =
+  Llet x (Lapp (Lrel 0) [Lrel 0]) (Llam [x] (Lrel 1)).
+Proof. by vm_compute. Qed.
+
+(** ... which [remove_let] removes when its body is the variable. *)
+Example t17_remove_let :
+  vm_lambda (Lapp (Llam [x] (Lrel 0)) [Lapp (Lrel 0) [Lrel 0]]) = Lapp (Lrel 0) [Lrel 0].
+Proof. by vm_compute. Qed.
+
+(** A partially applied eta-expanded constructor under an abstraction:
+    the variable is substituted and the abstractions are merged. *)
+Example t17_merge :
+  vm_lambda (Llam [x] (Lapp (Llam [x; x] (blk 1 [Lrel 1; Lrel 0])) [Lrel 0])) =
+  Llam [x; x] (blk 1 [Lrel 1; Lrel 0]).
+Proof. by vm_compute. Qed.
+
+(** A [let] whose definition can be substituted is reduced. *)
+Example t17_subst_let :
+  vm_lambda (Llet x (Lrel 3) (Lapp (Lrel 0) [Lrel 0])) = Lapp (Lrel 3) [Lrel 3].
 Proof. by vm_compute. Qed.

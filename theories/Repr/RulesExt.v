@@ -1,6 +1,6 @@
 (** * Lithium rules and tactics for c/src/vm_ext.c *)
 From refinedc.typing Require Import typing.
-From VMC.Repr Require Import Model ModelExt Types Rules.
+From VMC.Repr Require Import Model ModelExt Types Rules RulesStack.
 Set Default Proof Using "Type".
 Local Open Scope Z_scope.
 
@@ -69,7 +69,6 @@ Lemma nat_pidx7' (c l : nat) : (l < c)%nat →
 Proof. lia. Qed.
 #[export] Hint Rewrite nat_pidx7' using lia : lithium_rewrite.
 
-Global Instance word_inhabited : Inhabited word := populate (WInt 0).
 Lemma lookup_total_at_type `{!typeG Σ} L (l : list word) (i : nat) :
   (i < length l)%nat → ((l `at_type` vmword L)%I : list type) !!! i = ((l !!! i) @ vmword L)%I.
 Proof.
