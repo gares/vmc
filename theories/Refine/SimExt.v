@@ -86,6 +86,20 @@ Section sim_ext.
     rw (drop_S _ _ _ Hw) /=. constructor; [done|exact: IH Er].
   Qed.
 
+  (** The loop of PUSHACCMANY in L2 and L3. *)
+  Lemma pushaccmany_fill_repr h f k sp stk sp' :
+    Forall2 (repr_item h) sp stk → M.pushaccmany_fill f k sp = Some sp' →
+    Forall2 (repr_item h) sp' (pushaccmany_fill f k stk).
+  Proof.
+    move=> Hs. elim: k sp' => [|k IH] sp' /=; first by case=> <-.
+    case E: M.pushaccmany_fill => [sp1|] //=. case Ei: nth_error => [it|] // [<-].
+    have H1 := IH _ E. move: Ei; rw nth_error_lookup => Ei.
+    have [w Hw] : is_Some (pushaccmany_fill f k stk !! f).
+    { apply: lookup_lt_is_Some_2. rw -(Forall2_length _ _ _ H1). exact: lookup_lt_Some Ei. }
+    rw (list_lookup_total_correct _ _ _ Hw). constructor; last done.
+    exact: Forall2_lookup_lr H1 Ei Hw.
+  Qed.
+
   Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
     cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
@@ -96,8 +110,8 @@ Section sim_ext.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count
-          M.code_val M.block_index field M.fields_from Nat.leb Nat.ltb Z.leb Z.ltb
-          Z.shiftr Z.land Z.modulo Z.pow].
+          M.code_val M.block_index field M.fields_from M.pushaccmany_fill Nat.leb Nat.ltb
+          Z.leb Z.ltb Z.shiftr Z.land Z.modulo Z.pow].
 
   Theorem handler_x_refine op σ0 σ' : handler_x prog op σ0 σ' →
     ∀ pc2 sp accu env extra o,
@@ -112,7 +126,7 @@ Section sim_ext.
     case=> {op σ0 σ'}
       [op n pc stk accu3 env3 x h w Hmem Hw
       |pc stk accu3 env3 x h n w Hn Hn0 Hw
-      |pc stk accu3 env3 x h first size w Hfirst Hsize Hsz Hlen stk' Hw
+      |pc stk accu3 env3 x h first size w Hfirst Hsize Hf0 Hsz Hlen Hw
       |pc stk accu3 env3 x h n Hn Hn0 Hlen
       |op n pc stk accu3 env3 x h be bl w Hmem -> Hbe Hw
       |pc stk accu3 env3 x h n be bl w Hn Hn0 -> Hbe Hw
@@ -150,20 +164,12 @@ Section sim_ext.
       rw (fetch_count_of _ _ _ Hsize); last lia.
       simpl_exec.
       have -> : (1 <=? Z.to_nat size)%nat = true by apply Nat.leb_le; lia.
-      have -> : (Z.to_nat size <=? Z.to_nat first + 1)%nat = true by apply Nat.leb_le; lia.
       simpl_exec.
-      case Ev: M.nth_val => [v|] //. case Em: M.slice => [moved|] // [<-].
-      case: (slice_inv _ _ _ _ Em) => Emoved Hlm.
-      have Ed : Z.to_nat (first + 1 - size) = (Z.to_nat first + 1 - Z.to_nat size)%nat by lia.
-      have Hst' : Forall2 (repr_item h) (moved ++ SVal accu :: sp) stk'.
-      { rw /stk' Emoved Ed. apply: Forall2_app; last by constructor.
-        apply: Forall2_take. exact: Forall2_drop. }
-      have Ev' : M.nth_val (moved ++ SVal accu :: sp) (Z.to_nat first) = Some v.
-      { have -> : Z.to_nat first = (length moved + (Z.to_nat first + 1 - Z.to_nat size))%nat
-          by rw Hlm; lia.
-        by rw nth_val_app_r. }
+      case Ef: M.pushaccmany_fill => [sp'|] //. case Ev: M.nth_val => [v|] // [<-].
+      have Hst' : Forall2 (repr_item h) (SVal accu :: sp) (accu3 :: stk) by constructor.
+      have {}Hst' := pushaccmany_fill_repr _ _ _ _ _ _ Hst' Ef.
       eexists; split; first done.
-      split => //=. exact: nth_val_repr Hst' Hw Ev'.
+      rw /pushaccmany_stk in Hw *. split => //=. exact: nth_val_repr Hst' Hw Ev.
     (* POP *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.

@@ -529,7 +529,7 @@ elim/lambda_ind': t n r sz cont st code st'.
   apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
   apply: CL_comp (IHd _ _ _ _ _ _ _ Hd E0) _.
   exact: (CL_app [Kmakeblock 2 0] _ _ erefl).
-- move=> na d b IHd IHb n r sz cont st code st' /= /andP [/andP [_ Hd] Hb] H; binv H; binv H.
+- move=> na d b IHd IHb n r sz cont st code st' /= /andP [Hd Hb] H; binv H; binv H.
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   apply: CL_comp (IHd _ _ _ _ _ _ _ Hd H) _.
   apply: CL_comp (CL_app [Kpush] _ _ erefl) _.

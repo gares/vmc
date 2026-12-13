@@ -30,10 +30,10 @@ no sentence over 2 s (`scripts/rocq-timing.sh`). Summary in PLAN.md (Findings, "
   `globals_tailcall` for pre-built blocks). Tests.v: tests 15-17.
 
 ## Open
-- The `wf_lam` condition "an `Llet`'s definition is not a variable" is a hypothesis the
-  optimiser does not guarantee (`remove_let` can produce such a let); the real VM may miscompile
-  three nested ones (PUSHACCMANY reading unwritten slots). To be checked against Rocq with the
-  differential test.
+- (Resolved, branch `pam-fix`.) The `wf_lam` condition "an `Llet`'s definition is not a
+  variable" is gone: it excluded a real Rocq 9.3.0 bug (PUSHACCMANY reading unwritten slots,
+  rocq-prover/rocq#22930); the verified C has the upstream fix (#22931, `c/DISCREPANCIES.md`
+  row 137) and the simulation covers such lets.
 - `simplify` with fuel `vm_fuel l` is believed to compute OCaml's result (fuel bounds the
   recursion depth); not proved. The differential test does not cover the passes yet.
 - L4: C proofs of GETGLOBAL/PUSHGETGLOBAL (unchanged from case-type).

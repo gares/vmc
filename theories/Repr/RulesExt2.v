@@ -109,6 +109,44 @@ Section gap.
     - repeat case: decide => //; intros; try lia; rw ?list_lookup_insert_ne //; lia.
   Qed.
 
+  Lemma stack_gap_insert_last L ws j n idx w :
+    (stack_free L ws ≤ Z.to_nat idx)%nat → (Z.to_nat idx - stack_free L ws = j + n - 1)%nat →
+    (0 < n)%nat → (j + n ≤ length ws)%nat →
+    <[Z.to_nat idx := (w @ vmword L)%I]> (stack_gap_tys L ws j n) =
+      stack_gap_tys L (<[(Z.to_nat idx - stack_free L ws)%nat := w]> ws) j (n - 1).
+  Proof.
+    move=> ? Hp ? ?. have HF : stack_free L (<[(Z.to_nat idx - stack_free L ws)%nat := w]> ws) = stack_free L ws.
+    { by rw /stack_free length_insert. }
+    apply: list_eq => i. rw list_lookup_insert (stack_gap_lookup L ws) //.
+    rw (stack_gap_lookup L (<[_ := w]> ws)); last by rw length_insert; lia.
+    rw HF length_stack_gap_tys //.
+    case: decide => [ [<- ?] | Hne].
+    - rw decide_False; last lia. rw decide_True; last lia. rw list_lookup_insert_eq //. lia.
+    - repeat case: decide => //; intros; try lia; rw ?list_lookup_insert_ne //; lia.
+  Qed.
+
+  (** The free slot just above the top of the stack, at a symbolic offset
+      (PUSHACCMANY's [sp[size - 1] = accu] after [sp -= size]). *)
+  Lemma stack_tys_lookup_top L ws idx :
+    0 ≤ idx → (Z.to_nat idx + 1 = stack_free L ws)%nat →
+    0 ≤ idx ∧ stack_tys L ws !! Z.to_nat idx = Some (uninit value_ly).
+  Proof.
+    move=> ? ?. split; [done|]. rw /stack_tys lookup_app_l ?length_replicate; [|lia].
+    apply: lookup_replicate_2. lia.
+  Qed.
+
+  Lemma stack_tys_insert_top L ws idx w :
+    (Z.to_nat idx + 1 = stack_free L ws)%nat →
+    <[Z.to_nat idx := (w @ vmword L)%I]> (stack_tys L ws) = stack_tys L (w :: ws).
+  Proof.
+    move=> H. rw /stack_tys.
+    have Em : stack_free L ws = S (stack_free L ws - 1) by lia.
+    have HF : stack_free L (w :: ws) = (stack_free L ws - 1)%nat by move: H; rw /stack_free /=; lia.
+    have Ei : Z.to_nat idx = (stack_free L ws - 1)%nat by lia.
+    rw HF Ei. move: (stack_free L ws - 1)%nat Em => m ->.
+    by rw replicate_S_end -app_assoc insert_app_r_alt length_replicate // Nat.sub_diag /=.
+  Qed.
+
   Lemma stack_gap_full L ws j : (j ≤ length ws)%nat → stack_gap_tys L ws j 0 = stack_tys L ws.
   Proof. move=> ?. by rw /stack_gap_tys /stack_tys /= Nat.add_0_r -fmap_app take_drop. Qed.
 
@@ -207,8 +245,34 @@ Global Hint Extern 5 (LiEntails _ _ (li_tactic (stack_put (stack_gap_tys ?L ?ws 
             (stack_gap_tys L (<[(Z.to_nat idx - stack_free L ws)%nat := w]> ws) (S j) (n - 1)));
           [ apply: stack_gap_insert_first; vg_lia_goal | shelve ]
         | eapply (stack_put_tac _ _ _ idx _
+            (stack_gap_tys L (<[(Z.to_nat idx - stack_free L ws)%nat := w]> ws) j (n - 1)));
+          [ apply: stack_gap_insert_last; vg_lia_goal | shelve ]
+        | eapply (stack_put_tac _ _ _ idx _
             (stack_gap_tys L (<[(Z.to_nat idx - stack_free L ws)%nat := w]> ws) j n));
           [ apply: stack_gap_insert_word; vg_lia_goal | shelve ] ] : li_entails.
+
+(** Reads and writes of the free slot just above the top of a [stack_tys] at
+    an offset that the views of [RulesStack.v] do not parse. *)
+Ltac vg_no_view tys idx :=
+  tryif first [ let r := vs_locate tys idx in idtac | let r := vs_slocate tys idx in idtac ]
+  then fail else idtac.
+
+Ltac vg_put_top :=
+  lazymatch goal with
+  | |- LiEntails _ _ (li_tactic (stack_put (stack_tys ?L ?ws) ?idx (with_refinement (vmword ?L) ?w)) _) =>
+      vg_no_view (stack_tys L ws) idx;
+      eapply (stack_put_tac _ _ _ idx _ (stack_tys L (w :: ws)));
+      [ apply: stack_tys_insert_top; vg_lia | shelve ]
+  end.
+
+Global Hint Extern 5 (LiEntails _ _ (li_tactic (stack_lookup ?wr (stack_tys ?L ?ws) ?idx) _)) =>
+  vg_no_view (stack_tys L ws) idx;
+  eapply (stack_lookup_some _ _ wr _ idx (uninit value_ly));
+  [ apply: stack_tys_lookup_top; vg_lia | shelve ] : li_entails.
+Global Hint Extern 5 (LiEntails _ _ (li_tactic (stack_put (stack_tys _ _) _ _) _)) =>
+  vg_put_top : li_entails.
+Global Hint Extern 5 (LiEntails _ _ (li_tactic (stack_put_read (stack_tys _ _) _ _ _) _)) =>
+  eapply stack_put_read_tac; vg_put_top : li_entails.
 
 (** ** List lemmas for the side conditions *)
 
@@ -270,53 +334,24 @@ Proof.
 Qed.
 
 (** PUSHACCMANY *)
-Lemma pushaccmany_stk_lookup_lt first size a stk i :
-  (1 ≤ size ≤ first + 1) → (Z.to_nat first ≤ length stk)%nat → (i < Z.to_nat size - 1)%nat →
-  pushaccmany_stk first size a stk !! i = stk !! (Z.to_nat (first + 1 - size) + i)%nat.
-Proof.
-  move=> ? ? ?. rw /pushaccmany_stk lookup_app_l ?length_take ?length_drop; [|lia].
-  by rw lookup_take_lt // lookup_drop.
-Qed.
-
-Lemma pushaccmany_stk_lookup_ge first size a stk i :
-  (1 ≤ size ≤ first + 1) → (Z.to_nat first ≤ length stk)%nat → (Z.to_nat size ≤ i)%nat →
-  pushaccmany_stk first size a stk !! i = stk !! (i - Z.to_nat size)%nat.
-Proof.
-  move=> ? ? ?. rw /pushaccmany_stk lookup_app_r ?length_take ?length_drop; [|lia].
-  have -> : (i - (Z.to_nat size - 1) `min` (length stk - Z.to_nat (first + 1 - size)))%nat =
-            S (i - Z.to_nat size) by lia.
-  done.
-Qed.
-
-Lemma length_pushaccmany_stk first size a stk :
-  (1 ≤ size ≤ first + 1) → (Z.to_nat first ≤ length stk)%nat →
-  length (pushaccmany_stk first size a stk) = (Z.to_nat size + length stk)%nat.
-Proof. move=> ? ?. rw /pushaccmany_stk length_app length_take length_drop /=. lia. Qed.
 #[export] Hint Rewrite length_pushaccmany_stk using lia : vg_len.
 
-(** The loop step [sp[i - 1] = sp[first + i]]. *)
+(** The loop step [sp[i - 1] = sp[first + i]] (downwards, [p = i - 1]). *)
 Lemma pushaccmany_stk_step first size a stk p q :
-  (1 ≤ size ≤ first + 1) → (Z.to_nat first ≤ length stk)%nat →
-  (p < Z.to_nat size - 1)%nat → q = (Z.to_nat first + 1 + p)%nat →
+  0 ≤ first → (Z.to_nat first ≤ length stk)%nat →
+  (p < Z.to_nat size - 1)%nat → q = (p + Z.to_nat first + 1)%nat →
   <[p := pushaccmany_stk first size a stk !!! q]> (pushaccmany_stk first size a stk) =
     pushaccmany_stk first size a stk.
 Proof.
   move=> ? ? ? ->. apply: list_insert_id.
-  rw pushaccmany_stk_lookup_lt // list_lookup_total_alt pushaccmany_stk_lookup_ge; [|lia|lia|lia].
-  have -> : (Z.to_nat first + 1 + p - Z.to_nat size)%nat = (Z.to_nat (first + 1 - size) + p)%nat by lia.
-  have [w Hw] : is_Some (stk !! (Z.to_nat (first + 1 - size) + p)%nat) by apply lookup_lt_is_Some_2; lia.
-  by rw Hw.
+  rw pushaccmany_stk_lookup_lt //. apply: list_lookup_lookup_total_lt.
+  rw length_pushaccmany_stk; lia.
 Qed.
 
-(** The last push [sp[size - 1] = accu]. *)
-Lemma pushaccmany_stk_accu first size a stk p :
-  (1 ≤ size ≤ first + 1) → (Z.to_nat first ≤ length stk)%nat → p = (Z.to_nat size - 1)%nat →
-  <[p := a]> (pushaccmany_stk first size a stk) = pushaccmany_stk first size a stk.
-Proof.
-  move=> ? ? ->. apply: list_insert_id. rw /pushaccmany_stk lookup_app_r ?length_take ?length_drop; [|lia].
-  have -> : (Z.to_nat size - 1 - (Z.to_nat size - 1) `min` (length stk - Z.to_nat (first + 1 - size)))%nat = 0%nat by lia.
-  done.
-Qed.
+(** Entering the loop, after [sp[size - 1] = accu]. *)
+Lemma drop_pushaccmany_stk_eq first size a stk n ws :
+  n = (Z.to_nat size - 1)%nat → ws = a :: stk → drop n (pushaccmany_stk first size a stk) = ws.
+Proof. move=> -> ->. exact: drop_pushaccmany_stk. Qed.
 
 (** PUSHFIELDS and RESTART: the [k]-th copied field. *)
 Lemma insert_take_app {A} (l stk : list A) N p w :
@@ -352,9 +387,12 @@ Ltac vg_tys :=
   | |- tys_le (stack_tys _ _) (stack_gap_tys _ (slide_ws ?stk ?d ?m ?K) _ _) =>
       apply: tys_le_eq; rw stack_gap_full; [|lia]; f_equal;
       (have -> : K = m by lia); rw slide_ws_init; [done|lia]
+  | |- tys_le (stack_tys _ _) (stack_gap_tys _ (pushaccmany_stk _ _ _ _) _ _) =>
+      apply: tys_le_eq; apply: stack_tys_gap_entry;
+      [ apply: drop_pushaccmany_stk_eq; [vg_lia|done] | vg_lia | vg_lia ]
   | |- tys_le (stack_tys _ _) (stack_gap_tys _ _ ?J _) =>
       apply: tys_le_eq; try (have -> : J = 0%nat by lia);
-      apply: stack_tys_gap_entry; rw ?/pushaccmany_stk; vg_lookups; vm_env_rw;
+      apply: stack_tys_gap_entry; vg_lookups; vm_env_rw;
       first [ apply: drop_app_len; vg_lia | apply: drop_app_cons_len; vg_lia | vg_lia ]
   (* loop step *)
   | |- tys_le (stack_gap_tys _ _ _ _) (stack_gap_tys _ _ _ _) =>
@@ -366,7 +404,7 @@ Ltac vg_tys :=
       apply: tys_le_stack_pop; vg_lia
   | |- tys_le (stack_gap_tys _ _ _ ?N) (stack_tys _ _) =>
       apply: tys_le_eq; (have -> : N = 0%nat by vg_lia); rw stack_gap_full; [|vg_lia]; f_equal;
-      vg_lookups; first [ done | rw pushaccmany_stk_accu; [done|lia|lia|vg_lia] ]
+      vg_lookups; done
   end.
 
 Ltac vg_handler :=
@@ -377,8 +415,8 @@ Ltac vg_handler :=
   | |- handler_x _ RESTART _ _ =>
       apply: hx_restart_env; [eassumption|vg_lia|vm_lookup|vm_env_rw; lia]
   | |- handler_x _ PUSHACCMANY _ _ =>
-      apply: hx_pushaccmany_lookup; [lia|eassumption|vm_lookup|lia|lia|];
-      rw pushaccmany_stk_accu; [|lia|lia|vg_lia]; apply: lookup_total_eq_Some; vg_lia
+      apply: hx_pushaccmany_lookup; [lia|eassumption|vm_lookup|lia|lia|lia|];
+      apply: lookup_total_eq_Some; vg_lia
   end.
 
 Ltac vg_solve :=

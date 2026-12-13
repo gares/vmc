@@ -472,13 +472,13 @@ void step_APPTERM3(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ first size, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some first ∧\
-                  vl_prog L !! Z.to_nat (pc0 + 1) = Some size ∧ 1 ≤ size ≤ first + 1 ∧\
+                  vl_prog L !! Z.to_nat (pc0 + 1) = Some size ∧ 0 ≤ first ∧ 1 ≤ size ∧\
                   (Z.to_nat first ≤ length stk)%nat ∧ first + size ≤ 2 ^ 31}",
-               "{(length (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) + 3 ≤ vl_cap L)%nat}")]]
+               "{(length (pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk) + 3 ≤ vl_cap L)%nat}")]]
 [[rc::exists("w : word")]]
-[[rc::ensures("own p : {(L, pc0 + 2, take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk, w, e, x)} @ vm_state",
-              "[vm_mem L (St (pc0 + 2) (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) w e x h)]",
-              "{handler_x (vl_prog L) PUSHACCMANY (St pc0 stk a e x h) (St (pc0 + 2) (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) w e x h)}")]]
+[[rc::ensures("own p : {(L, pc0 + 2, pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk, w, e, x)} @ vm_state",
+              "[vm_mem L (St (pc0 + 2) (pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk) w e x h)]",
+              "{handler_x (vl_prog L) PUSHACCMANY (St pc0 stk a e x h) (St (pc0 + 2) (pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk) w e x h)}")]]
 [[rc::tactics("all: try by vg_solve.")]]
 void step_PUSHACCMANY(struct vm_state *s);
 

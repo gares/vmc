@@ -46,12 +46,13 @@ Section proof_step_PUSHACCMANY.
         ⌜0 ≤ pc0⌝ ∗
         ⌜vl_prog L !! Z.to_nat pc0 = Some f⌝ ∗
         ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some sz⌝ ∗
-        ⌜1 ≤ sz ≤ f + 1⌝ ∗
+        ⌜0 ≤ f⌝ ∗
+        ⌜1 ≤ sz⌝ ∗
         ⌜(Z.to_nat f ≤ length stk)%nat⌝ ∗
         ⌜f + sz ≤ 2 ^ 31⌝ ∗
-        ⌜1 ≤ k ≤ sz⌝ ∗
+        ⌜0 ≤ k ≤ sz - 1⌝ ∗
         (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
-        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) (Z.to_nat k - 1) (Z.to_nat sz - Z.to_nat k + 1))) ∗
+        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) 0 (Z.to_nat k))) ∗
         ⌜(length stk + Z.to_nat sz ≤ vl_cap L)%nat⌝ ∗
         (heap_own L h)
     ]> $

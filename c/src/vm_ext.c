@@ -312,16 +312,18 @@ void step_PUSHACCMANY(struct vm_state *s) {
         print_instr("PUSHACCMANY");
         /* ORIG: sp -= size; */
         sp = sp - size;
+        /* ORIG: for (i = 1; i < size; ++i) sp[i - 1] = sp[first + i]; sp[size - 1] = accu; */
+        /* Upstream fix: rocq-prover/rocq PR #22931 (issue #22930), in Rocq 9.2.1/9.3.1/9.4: the 9.3.0 loop copied upwards and read unwritten slots when first < size - 1. */
+        sp[size - 1] = accu;
         [[rc::exists("f : Z", "sz : Z", "k : Z")]]
         [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk, a, e, x)} @ vm_state>",
                        "first : {f} @ int<i32>", "size : {sz} @ int<i32>", "i : {k} @ int<i32>")]]
         [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some f}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sz}",
-                          "{1 ≤ sz ≤ f + 1}", "{(Z.to_nat f ≤ length stk)%nat}", "{f + sz ≤ 2 ^ 31}", "{1 ≤ k ≤ sz}",
+                          "{0 ≤ f}", "{1 ≤ sz}", "{(Z.to_nat f ≤ length stk)%nat}", "{f + sz ≤ 2 ^ 31}", "{0 ≤ k ≤ sz - 1}",
                           "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
-                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) (Z.to_nat k - 1) (Z.to_nat sz - Z.to_nat k + 1))]",
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) 0 (Z.to_nat k))]",
                           "{(length stk + Z.to_nat sz ≤ vl_cap L)%nat}", "[heap_own L h]")]]
-        for (i = 1; i < size; ++i) sp[i - 1] = sp[first + i];
-        sp[size - 1] = accu;
+        for (i = size - 1; i > 0; --i) sp[i - 1] = sp[first + i];
         accu = sp[first];
 }
 
