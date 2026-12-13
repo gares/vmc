@@ -134,7 +134,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] Stack capacity: `ENSURESTACKCAPACITY`, `check_stack`, `realloc_rocq_stack`
 - [x] `convSpecη`: generic one-hole-context congruence rule (replaces per-constructor congruences)
 - [x] L1: compile the return type of matches (`Lcase` type code, with `Lsort`, `Lind`, `Lprod`), needed by `conv_val`; new L2 opcodes GETGLOBAL/PUSHGETGLOBAL with L3 handlers and refinement
-- [ ] L1: `Llet` and `Lval` (genlambda's `optimize` turns some β-redexes into `Llet` and closed constructor applications into pre-built `Lval` constants, compiled with GETGLOBAL); without them the model is neither tested nor proved on the code the VM actually compiles for such terms
+- [x] L1: `Llet` and `Lval`, and the whole of genlambda's `optimize` (`Lambda/Optimize.v`, proved correct w.r.t. PCUIC in `OptimizeCorrect.v`); main theorems stated on `vm_lambda_of_term`, the code the VM runs
+- [ ] Settle whether a `let` whose definition is a variable can reach the compiler (then PUSHACCMANY would read unwritten slots: upstream bug, or drop the `wf_lam` hypothesis)
 - [ ] `conv_val`/`conv_whd` soundness with respect to `convSpecη`
 
 **M3, integration**
