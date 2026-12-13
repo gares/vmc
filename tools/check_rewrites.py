@@ -160,7 +160,7 @@ class Upstream:
                 # fallthrough: a "Fallthrough" comment since the last Next/goto
                 seg = "\n".join(self.lines[start:j])
                 last = seg.split("Instruct(")[-1]
-                if "Fallthrough" in last:
+                if "fallthrough" in last.lower():
                     j += 1
                     continue
                 end = j - 1

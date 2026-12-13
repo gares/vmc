@@ -10,11 +10,13 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
+From VMC.Repr Require Import RulesFix.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_slice.c]. *)
@@ -38,7 +40,7 @@ Section proof_step_APPLY1.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
     all: try by vm_arith.
-    all: try by apply: (handler_apply_k _ _ [_]); [vm_in|..].
+    all: try by apply: (handler_apply_k_ptr _ _ [_]); [vm_in|..].
     all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [_] [_; _; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].
     all: print_sidecondition_goal "step_APPLY1".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_APPLY1".

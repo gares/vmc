@@ -61,10 +61,15 @@ Notation code_wf L :=
     change the layout): the bytecode is an array of 32-bit words, the atom
     table an array of headers, and every block (its first field) is
     word-aligned, as OCaml allocates them. Used to tell a pointer from the
-    tagged integer [Val_true] (MAKESWITCHBLOCK's [Is_tailrec_switch]). *)
+    tagged integer [Val_true] (MAKESWITCHBLOCK's [Is_tailrec_switch]).
+    Moreover every block starts below [2^62] (user-space addresses of the
+    64-bit platforms are below [2^48]), so that, with its size below [2^54]
+    words (the wosize of its header), every pointer into a block is an
+    [intnat] (the interior pointers of RulesFix.v). *)
 Definition vm_aligned (L : vmlay) : Prop :=
   (vl_code L).2 `mod` 4 = 0 ∧ (vl_atoms L).2 `mod` 8 = 0 ∧
-  map_Forall (λ _ l, l.2 `mod` 8 = 0) (vl_addr L).
+  map_Forall (λ _ l, l.2 `mod` 8 = 0) (vl_addr L) ∧
+  map_Forall (λ _ l, l.2 ≤ 2 ^ 62) (vl_addr L).
 
 (** Number of free words below [sp]. A definition (not unfolded by [simpl]),
     so that Lithium can instantiate the stack of a [vm_state] by unification. *)

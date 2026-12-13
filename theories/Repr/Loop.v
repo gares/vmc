@@ -7,7 +7,7 @@ From refinedc.typing Require Import typing.
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Capacity.
-From VMC.Repr Require Import Model ModelExt ModelExt2 ModelSlice ModelClosure ModelY Types Rules.
+From VMC.Repr Require Import Model ModelExt ModelExt2 ModelSlice ModelClosure ModelY ModelFix Types Rules.
 Local Open Scope Z_scope.
 
 (** The state seen by a handler: [pc] past the opcode. *)
@@ -554,6 +554,7 @@ Ltac vm_pre_lemma op :=
   | GETGLOBAL => constr:(pre_GETGLOBAL) | PUSHGETGLOBAL => constr:(pre_PUSHGETGLOBAL)
   | ENSURESTACKCAPACITY => constr:(pre_ENSURESTACKCAPACITY)
   | PUSHENVACCMANY => constr:(pre_PUSHENVACCMANY) | MAKESWITCHBLOCK => constr:(pre_MAKESWITCHBLOCK)
+  | GRABREC => constr:(pre_GRABREC) | CLOSUREREC => constr:(pre_CLOSUREREC)
   end.
 
 (** The precondition of the handler of [op] from its step [Hh] and [c_ok]. *)
@@ -564,7 +565,14 @@ Ltac vm_pre_solve op Hh Hc :=
         | solve [ eapply (pre_ENVACC_n _ op); [vm_in | exact Hh] ]
         | solve [ eapply (pre_GETFIELD_n _ op); [vm_in | exact Hh] ]
         | solve [ eapply pre_ENVACC; [by left | exact Hh | exact Hc] ]
-        | solve [ eapply pre_ENVACC; [by right | exact Hh | exact Hc] ] ].
+        | solve [ eapply pre_ENVACC; [by right | exact Hh | exact Hc] ]
+        | solve [ eapply (pre_ENVACC_n_y _ _ _ op); [vm_in | exact Hh] ]
+        | solve [ eapply pre_ENVACC_y; [by left | exact Hh | exact Hc] ]
+        | solve [ eapply pre_ENVACC_y; [by right | exact Hh | exact Hc] ]
+        | solve [ eapply pre_OFFSETCLOSURE1; [by left | exact Hh] ]
+        | solve [ eapply pre_OFFSETCLOSURE1; [by right | exact Hh] ]
+        | solve [ eapply pre_OFFSETCLOSURE; [by left | exact Hh | exact Hc] ]
+        | solve [ eapply pre_OFFSETCLOSURE; [by right | exact Hh | exact Hc] ] ].
 
 (** A handler relation for another opcode. *)
 Ltac vm_absurd Hh :=

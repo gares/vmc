@@ -10,10 +10,12 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
+From VMC.Repr Require Import RulesFix.
 From VMC.Repr Require Import RulesExt.
 From VMC.Repr Require Import ModelExt2.
 From VMC.Repr Require Import RulesExt2.
@@ -44,7 +46,7 @@ Section proof_step_PUSHENVACC2.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
     all: try by vm_side.
-    all: try by apply: hx_pushenvacc_n; [vm_in|done|eassumption|vm_lookup].
+    all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
     all: try by vmx_stack_push.
     all: print_sidecondition_goal "step_PUSHENVACC2".

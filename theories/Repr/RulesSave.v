@@ -20,7 +20,7 @@ Section tailrec.
   Lemma word_val_eq_3 L w v z :
     vm_aligned L → val_to_Z v i64 = Some z → word_val L w v ⊢ ⌜z = 3 ↔ w = WInt 1⌝.
   Proof.
-    move=> [Hc [Ha Hm]] Hz. case: w => [n|b|t|c|c|b k] /=.
+    move=> [Hc [Ha [Hm _]]] Hz. case: w => [n|b|t|c|c|b k] /=.
     - iIntros "%Hv". iPureIntro. rw Hz in Hv. case: Hv => ->.
       split => [?|[->]] //. f_equal. lia.
     - iIntros "[%Hb Hv]". iDestruct (intptr_wand_int with "Hv") as "Hv".

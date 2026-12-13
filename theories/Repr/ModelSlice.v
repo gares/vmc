@@ -99,7 +99,15 @@ Qed.
     (as the loop invariants of the C code state them). *)
 Definition wptr_blk (w : word) : blk := match w with WPtr b => b | _ => 1%positive end.
 Definition env_fields (h : gmap blk block) (w : word) : list word :=
-  from_option blk_fields [] (h !! wptr_blk w).
+  match w with
+  | WInfix b k => drop (Z.to_nat k) (from_option blk_fields [] (h !! b))
+  | _ => from_option blk_fields [] (h !! wptr_blk w)
+  end.
+
+(** The fields from field [k] on, for a pointer to field [k]. *)
+Lemma env_fields_ptr_word h b k bl :
+  h !! b = Some bl → env_fields h (ptr_word b k) = drop (Z.to_nat k) bl.(blk_fields).
+Proof. move=> Hb. rw /ptr_word. case_bool_decide as E; rw /env_fields /= Hb //. subst k. by rw drop_0. Qed.
 
 (** A collection keeps the blocks of the roots. *)
 Lemma collect_root_word ws h h2 w b : collect ws h h2 → w ∈ ws → word_blk w = Some b → h2 !! b = h !! b.

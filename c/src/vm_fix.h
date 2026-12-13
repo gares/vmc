@@ -1,0 +1,287 @@
+/* The fixpoint handlers of rocq/kernel/byterun/rocq_interp.c (Rocq 9.3.1):
+   CLOSUREREC, GRABREC, OFFSETCLOSURE0/1/n and PUSHOFFSETCLOSURE0/1/n. One
+   function step_<OP> each, defined in vm_fix.c; the specifications are
+   here so that the dispatch loop (vm_slice.c) and the definitions share
+   them.
+
+   Specifications refine Model.handler_y (theories/Repr/Model.v); the pure
+   precondition of each follows from handler_y and Model.c_ok
+   (theories/Repr/ModelFix.v, lemmas pre_<OP>). A pointer to a function of a
+   block of mutually recursive closures is the word ptr_word b k (field k of
+   block b); the C computes it with pointer arithmetic on (value * ). */
+#ifndef VM_FIX_H
+#define VM_FIX_H
+#include "vm_state.h"
+
+//@rc::import ModelFix from VMC.Repr
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
+[[rc::ensures("own p : {(L, pc0, stk, e, e, x)} @ vm_state", "[vm_mem L (St pc0 stk e e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE0 (St pc0 stk a e x h) (St pc0 stk e e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by (try move=> ?); apply: hy_offsetclosure0.")]]
+void step_OFFSETCLOSURE0(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(1 ≤ stack_free L stk)%nat}")]]
+[[rc::ensures("own p : {(L, pc0, a :: stk, e, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) e e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE0 (St pc0 stk a e x h) (St pc0 (a :: stk) e e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by (try move=> ?); apply: hy_pushoffsetclosure0.",
+              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
+void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields))}")]]
+[[rc::exists("w : word")]]
+[[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by (try move=> ?); apply: hy_offsetclosure1; [done|eassumption|lia|lia].")]]
+void step_OFFSETCLOSURE1(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields))}",
+               "{(1 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("w : word")]]
+[[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].",
+              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
+void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n be k bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧\
+                  e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧\
+                  0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))}")]]
+[[rc::exists("w : word")]]
+[[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_offset_handler.")]]
+void step_OFFSETCLOSURE(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n be k bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧\
+                  e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧\
+                  0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))}",
+               "{(1 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("w : word")]]
+[[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_offset_handler.",
+              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
+void step_PUSHOFFSETCLOSURE(struct vm_state *s);
+
+/* GRABREC's partial application (rocq_interp.c:781-798), in a function of
+   its own (code unchanged): the closure [pc - 3 | 2 | env | arg1 ..
+   arg(1+extra)] of the preceding RESTART (the allocation and copy as GRAB's,
+   rocq_grab_closure in vm_slice.c), then the return. pc0 is the pc after
+   the operand. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{0 ≤ x ≤ tagged_max}",
+               "{3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))}",
+               "{∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest}",
+               "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "pc2 : Z", "e2 : word", "x2 : Z")]]
+[[rc::ensures("[vm_state_ptr p]",
+              "own p : {(vmlay_set_addr L A, pc2, drop (Z.to_nat (1 + x) + 3) stk, WPtr b, e2, x2)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (1 + x) + 3) stk) (WPtr b) e2 x2\
+                  (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h2))]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}",
+              "{drop (Z.to_nat (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (1 + x) + 3) stk}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
+              "all: try by vm_blk_entry.", "all: try by vm_blk_full.", "all: try by vm_blk_exit.",
+              "all: try by vm_loc_eq.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
+void rocq_grabrec_partial(struct vm_state *s);
+
+/* Is_accu(v) of GRABREC (rocq_interp.c:220-222), in a function of its own
+   (the macro unchanged), so that the case on the word v is made once: the
+   recursive argument is a tagged integer or a block of the heap
+   (grabrec_arg, theories/Repr/ModelFix.v). */
+[[rc::parameters("L : vmlay", "h : {gmap blk block}", "w : word")]]
+[[rc::args("w @ vmword<L>")]]
+[[rc::requires("[heap_own L h]", "{grabrec_arg h w}")]]
+[[rc::returns("{bool_decide (is_accu_word h w = Some true)} @ boolean<i32>")]]
+[[rc::ensures("[heap_own L h]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_accu_side.")]]
+int rocq_is_accu(value v);
+
+/* GRABREC's closure of the fixpoint applied to its rec_pos first arguments
+   (rocq_interp.c:804-814), in a function of its own (code unchanged): the
+   block, its field 2 (env) and its fields 3.. (the rec_pos arguments,
+   popped), then fields 0 and 1. pc0 is the pc after the operand (the next
+   RESTART). */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "n : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{Z.of_nat n} @ int<i32>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{Z.of_nat n + 3 < 2 ^ 31}",
+               "{(n ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop n stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop n stk) (WPtr b) e x\
+                  (<[b := Block Closure_tag (WCode pc0 :: WInt 2 :: e :: take n stk)]> h2))]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+              "all: try by vm_blk_step2.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
+              "all: try by vm_blk_entry.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.")]]
+void rocq_grabrec_closure(struct vm_state *s, int rec_pos);
+
+/* GRABREC's atom (rocq_interp.c:816-819), in a function of its own (code
+   unchanged, with its own local block): [ATOM_FIX_TAG | top of the stack
+   (popped) | accu]. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{∃ w1 stk', stk = w1 :: stk'}",
+               "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop 1 stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop 1 stk) (WPtr b) e x\
+                  (<[b := Block Atom_fix_tag (take 1 stk ++ [a])]> h2))]",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by split.",
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_pop _ [_]); [simpl; lia|vm_pop_ix].")]]
+void rocq_grabrec_atom(struct vm_state *s);
+
+/* GRABREC's accumulator (rocq_interp.c:823-842), in a function of its own
+   (code unchanged, with its own locals i and block): the block, its field 2
+   (accu, the atom) and its fields 3.. (the sz - 3 remaining arguments,
+   popped), fields 0 (accumulate) and 1, accu, then the return. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "sz : Z", "acc : Z", "c0 : loc", "n0 : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "sz @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{3 ≤ sz}", "{(Z.to_nat (sz - 3) ≤ length stk)%nat}",
+               "{∃ c e' x' rest, drop (Z.to_nat (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest}",
+               "{(2 ≤ stack_free L stk)%nat}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
+               "{n0 = length (vl_prog L)}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "pc2 : Z", "e2 : word", "x2 : Z")]]
+[[rc::ensures("[vm_state_ptr p]",
+              "own p : {(vmlay_set_addr L A, pc2, drop (Z.to_nat (sz - 3) + 3) stk, WPtr b, e2, x2)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (sz - 3) + 3) stk) (WPtr b) e2 x2\
+                  (<[b := Block Closure_tag (WCode acc :: WInt 2 :: a :: take (Z.to_nat (sz - 3)) stk)]> h2))]",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
+              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}",
+              "{drop (Z.to_nat (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (sz - 3) + 3) stk}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+              "all: try by vm_blk_step3.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
+              "all: try by vm_blk_entry.", "all: try by vm_blk_entry_sz.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.",
+              "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
+void rocq_grabrec_accu(struct vm_state *s, mlsize_t sz);
+
+/* GRABREC's first case (rocq_interp.c:776-777), in a function of its own
+   (code unchanged): skip the next RESTART and point rocq_env at the last
+   function of its block. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{0 ≤ pc0}", "{pc0 + 1 ≤ Z.of_nat (length (vl_prog L))}",
+               "{∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧\
+                  bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧\
+                  0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields))}")]]
+[[rc::exists("e2 : word")]]
+[[rc::ensures("own p : {(L, pc0 + 1, stk, a, e2, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk a e2 x h)]",
+              "{∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧\
+                  bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧\
+                  0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields)) ∧ e2 = ptr_word be (k + info - 2)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vm_grabrec_pre.",
+              "all: try by vm_grabrec_env_post.")]]
+void rocq_grabrec_env(struct vm_state *s);
+
+/* GRABREC's third case (rocq_interp.c:800-842), in a function of its own
+   (code unchanged): the closure of the fixpoint applied to its rec_pos first
+   arguments, the atom, the accumulator, the return. pc0 is the pc after the
+   operand. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "rp : Z", "acc : Z", "c0 : loc", "n0 : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "rp @ int<i32>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{1 ≤ pc0}", "{vl_prog L !! Z.to_nat (pc0 - 1) = Some rp}", "{0 ≤ rp ≤ x}", "{rp + 3 < 2 ^ 31}",
+               "{0 ≤ x ≤ tagged_max}", "{∃ w, stk !! Z.to_nat rp = Some w ∧ is_accu_word h w = Some true}",
+               "{∃ c e' x' stk3, drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: stk3}",
+               "{(2 ≤ stack_free L stk)%nat}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
+               "{n0 = length (vl_prog L)}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
+              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}",
+              "{∃ h1, rtc (gc_step_full (vl_gdp L)) (St (pc0 - 1) stk a e x h) (St (pc0 - 1) stk a e x h1) ∧\
+                  handler_y (vl_prog L) acc (vl_gdp L) GRABREC (St (pc0 - 1) stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_grabrec_side.")]]
+void rocq_grabrec_accumulator(struct vm_state *s, int rec_pos);
+
+/* GRABREC: the three cases of Model.handler_y. The first allocation's
+   collection is before the handler (as for GRAB); the next ones are inside
+   the handler (hy_grabrec_accu). acc is the code of accumulate. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ rp, 2 ≤ pc0 ∧ pc0 + 2 ≤ Z.of_nat (length (vl_prog L)) ∧ vl_prog L !! Z.to_nat pc0 = Some rp ∧\
+                  rp + 3 < 2 ^ 31 ∧ 0 ≤ x ≤ tagged_max ∧ grabrec_pre h stk e x rp}",
+               "{(2 ≤ stack_free L stk)%nat}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
+               "{n0 = length (vl_prog L)}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
+             "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state",
+              "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}",
+              "{∃ h1, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h1) ∧\
+                  handler_y (vl_prog L) acc (vl_gdp L) GRABREC (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_grabrec_side.")]]
+void step_GRABREC(struct vm_state *s);
+
+/* CLOSUREREC (rocq_interp.c:877-914): Model.hy_closurerec. The first
+   allocation's collection is before the handler, the second one inside
+   it. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ nf nv st, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some nf ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some nv ∧\
+                  vl_prog L !! Z.to_nat (pc0 + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf * 3 + nv < 2 ^ 31 ∧\
+                  (Z.to_nat (pc0 + 3 + 2 * nf) ≤ length (vl_prog L))%nat ∧\
+                  (Z.to_nat nv ≤ length (if bool_decide (0 < nv)%Z then a :: stk else stk))%nat ∧\
+                  ∀ j, (j < Z.to_nat nf)%nat →\
+                    0 ≤ lbl_at (vl_prog L) (pc0 + 3) j ≤ Z.of_nat (length (vl_prog L)) ∧\
+                    0 ≤ lbl_at (vl_prog L) (pc0 + 3 + nf) j ≤ Z.of_nat (length (vl_prog L))}",
+               "{(4 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc2, stk2, a2, e, x)} @ vm_state",
+              "[vm_mem L2 (St pc2 stk2 a2 e x h2)]",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}",
+              "{∃ h1, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h1) ∧\
+                  ∀ acc, handler_y (vl_prog L) acc (vl_gdp L) CLOSUREREC (St pc0 stk a e x h1) (St pc2 stk2 a2 e x h2)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.")]]
+void step_CLOSUREREC(struct vm_state *s);
+
+#endif /* VM_FIX_H */

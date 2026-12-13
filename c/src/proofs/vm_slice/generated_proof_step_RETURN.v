@@ -10,11 +10,13 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
+From VMC.Repr Require Import RulesFix.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_slice.c]. *)
@@ -39,7 +41,8 @@ Section proof_step_RETURN.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
     all: try by vm_side.
-    all: try by vm_refine_all; apply: handler_return_extra; first [eassumption | lia].
+    all: try by vm_refine_all; apply: handler_return_extra_ptr; first [eassumption | lia].
+    all: try by vm_ptr_bound.
     all: try by vm_refine_all; rw -drop_drop; match goal with H : drop _ _ = _ |- _ => rw H end;                 apply: handler_return; first [eassumption | lia].
     all: try by vm_ret_stack.
     all: print_sidecondition_goal "step_RETURN".

@@ -410,7 +410,8 @@ Ltac vg_tys :=
 Ltac vg_handler :=
   vg_lookups;
   lazymatch goal with
-  | |- handler_x _ APPTERM _ _ => apply: hx_appterm_lookup; [lia|eassumption|vm_lookup|lia|lia|eassumption|lia]
+  | |- handler_x _ APPTERM _ _ =>
+      apply: hx_appterm_lookup; [lia|eassumption|vm_lookup|lia|lia|lia|eassumption|eassumption|lia]
   | |- handler_x _ PUSHFIELDS _ _ => apply: hx_pushfields_lookup; [lia|eassumption|lia|eassumption|lia]
   | |- handler_x _ RESTART _ _ =>
       apply: hx_restart_env; [eassumption|vg_lia|vm_lookup|vm_env_rw; lia]

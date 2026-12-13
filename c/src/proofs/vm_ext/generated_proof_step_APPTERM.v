@@ -10,10 +10,12 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
+From VMC.Repr Require Import RulesFix.
 From VMC.Repr Require Import RulesExt.
 From VMC.Repr Require Import ModelExt2.
 From VMC.Repr Require Import RulesExt2.
@@ -40,9 +42,9 @@ Section proof_step_APPTERM.
         ∃ sl : Z,
         ∃ k : Z,
         ∃ b : blk,
-        ∃ tg : Z,
+        ∃ j : Z,
+        ∃ bl : block,
         ∃ c : Z,
-        ∃ fs : list word,
         arg_s ◁ₗ (p @ (&own (((L, pc0 + 1, stk, a, e, x)) @ (vm_state)))) ∗
         local_nargs ◁ₗ ((na) @ (int (i32))) ∗
         local_slotsize ◁ₗ ((sl) @ (int (i32))) ∗
@@ -54,8 +56,10 @@ Section proof_step_APPTERM.
         ⌜0 ≤ na ≤ sl⌝ ∗
         ⌜(Z.to_nat sl ≤ length stk)%nat⌝ ∗
         ⌜-1 ≤ k < na⌝ ∗
-        ⌜a = WPtr b⌝ ∗
-        ⌜h !! b = Some (Block tg (WCode c :: fs))⌝ ∗
+        ⌜a = ptr_word b j⌝ ∗
+        ⌜0 ≤ j⌝ ∗
+        ⌜h !! b = Some bl⌝ ∗
+        ⌜bl.(blk_fields) !! Z.to_nat j = Some (WCode c)⌝ ∗
         ⌜0 ≤ x ≤ tagged_max⌝ ∗
         (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
         (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (slide_ws stk (Z.to_nat (sl - na)) (Z.to_nat na) (Z.to_nat (k + 1))) 0 0)) ∗

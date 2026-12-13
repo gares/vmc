@@ -10,10 +10,12 @@ From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
+From VMC.Repr Require Import RulesFix.
 From VMC.Repr Require Import RulesExt.
 From VMC.Repr Require Import ModelExt2.
 From VMC.Repr Require Import RulesExt2.
@@ -40,6 +42,7 @@ Section proof_step_PUSHENVACCMANY.
         ∃ sz : Z,
         ∃ k : Z,
         ∃ be : blk,
+        ∃ j : Z,
         ∃ bl : block,
         arg_s ◁ₗ (p @ (&own (((L, pc0 + 2, penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk, a, e, x)) @ (vm_state)))) ∗
         local_first ◁ₗ ((f + 2) @ (int (i32))) ∗
@@ -52,9 +55,10 @@ Section proof_step_PUSHENVACCMANY.
         ⌜1 ≤ sz⌝ ∗
         ⌜f + sz + 2 ≤ 2 ^ 31⌝ ∗
         ⌜1 ≤ k ≤ sz⌝ ∗
-        ⌜e = WPtr be⌝ ∗
+        ⌜e = ptr_word be j⌝ ∗
+        ⌜0 ≤ j⌝ ∗
         ⌜h !! be = Some bl⌝ ∗
-        ⌜(Z.to_nat (f + 2 + sz) ≤ length bl.(blk_fields))%nat⌝ ∗
+        ⌜(Z.to_nat (j + f + 2 + sz) ≤ length bl.(blk_fields))%nat⌝ ∗
         (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
         (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (penv_stk f sz (env_fields h e) a stk) (Z.to_nat k - 1) (Z.to_nat sz - Z.to_nat k + 1))) ∗
         ⌜(length stk + Z.to_nat sz ≤ vl_cap L)%nat⌝ ∗
