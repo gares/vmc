@@ -587,7 +587,7 @@ Ltac vm_loop_pre :=
                         | BRANCH =>
                             (* the target of the jump: the pc of a reachable state *)
                             let Hn := fresh "Hn" in
-                            have Hn := safe_next_pc _ _ _ _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl (or_intror Hh);
+                            have Hn := safe_next_pc _ _ _ _ _ _ _ _ _ _ _ BRANCH _ Hs Hr Hpc Hl (or_intror Hh);
                             solve [eapply pre_BRANCH; [exact Hh | exact (proj1 Hn) | exact (proj2 Hn)]]
                         end ]
             end
