@@ -17,10 +17,10 @@
     [fixtype_reentry_l3]: the same for the runs of the C loop, as
     [ReentrySwitch.type_reentry_l3].
 
-    The bodies ([mk_fix_body], vmvalues.ml:558-569) are not covered: they
-    are closures over a copy of the block whose code pointers are
-    [MAKEACCU] fragments, which [Sim.vrel] does not relate (PLAN.md,
-    findings). *)
+    The bodies ([mk_fix_body], vmvalues.ml:558-569) are closures over a
+    copy of the block whose code pointers are [MAKEACCU] fragments: their
+    runs are [Reentry.apply_reentry_sl] on [Sim.vr_fix_body]
+    ([ConvM.fix_body_vrel]). *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
