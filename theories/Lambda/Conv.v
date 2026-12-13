@@ -71,6 +71,13 @@
       instances do not occur in L1 values (only monomorphic inductive
       types are translated), so the polymorphic branches of [conv_atom]
       ([convert_instances], [conv_arguments ~from:1]) are left out.
+    - {b [branch_arg] after the upstream fix.} [branch_arg] mirrors
+      [Vmvalues.branch_arg] after rocq-prover/rocq PR #22811 (issue #22760;
+      in Rocq 9.4): Rocq 9.3.0 gives the arguments of constructors with
+      extended tags (≥ 246 non-constant constructors) levels off by one; the
+      trusted-base assumption that the OCaml conversion agrees with this
+      model therefore needs that fix (or inductive types with fewer than 246
+      non-constant constructors).
     - {b Out of the fragment} (M2): fixpoints, cofixpoints and projections
       ([Vfix], [Vcofix], [Zfix], [Zproj], [conv_fix], [conv_cofix]),
       constants and section variables ([Aid ConstKey/VarKey/EvarKey]),
@@ -110,12 +117,15 @@
     - [conv_val_sound]: [conv_val k v1 v2], [v1], [v2] denote [t1], [t2] at
       depth [k] ([den], levels as in the VM), the values are well scoped
       ([ok]) and [R Ξ t1 t2] with [#|Ξ| = k] imply [∥ Σ ;;; Ξ |- t1 =η t2 ∥];
-    - [conv_term_sound]: for translated terms [t1], [t2] evaluated in the
-      environment of the free variables of [Γ] ([rel_env], as
-      [Vmsymtable.slot_for_fv]), [R Γ t1 t2] and [conv_val #|Γ| v1 v2]
-      imply [∥ Σ ;;; Γ |- t1 =η t2 ∥].
+    - [conv_term_sound]: for the code the VM compares
+      ([vm_lambda_of_term], with the optimisation passes) of [t1], [t2],
+      evaluated in the environment of the free variables of [Γ]
+      ([rel_env], as [Vmsymtable.slot_for_fv]), [R Γ t1 t2] and
+      [conv_val #|Γ| v1 v2] imply [∥ Σ ;;; Γ |- t1 =η t2 ∥]; also for any
+      code ([conv_term_sound_otr]) and for the unoptimised translation
+      ([conv_term_sound_lot]).
     The proof is by induction on conversion derivations; the re-entries
-    are related to PCUIC reduction by [eval_sound] (Denote.v), applied to
+    are related to PCUIC reduction by [eval_sound_otr] (Denote.v), applied to
     renamed values ([ConvLift.reindex]); going under a binder lifts the
     denotations ([ConvLift.den_lift]); a function comparison is closed by
     eta and the one-position congruence under the binder; products and

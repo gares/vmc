@@ -48,6 +48,21 @@ The main theorem as stated in PLAN.md ("t, u well-typed") must say "of the same 
   universe instances (polymorphic branches of `conv_atom` left out).
 - Fix/cofix/proj, constants, primitive values: absent (non-convertible).
 
+## After the `Llet`/`Lval` merge
+- `Otr.o_prod` and `Denote.den_prod` give a product's codomain by its body code (the codomain
+  closure `Vclos ρ n b` with `otr (mkApps (lift0 (n-1) B0) (rels (n-1))) b`); `otr_Lprod_inv`
+  (abstraction form) is derived, `otr_Lprod_inv_body` is new; the `Lprod` cases of `lot_otr`,
+  `otr_Lprod_inst` (now with the body), `csubst_otr_gen`, `simplify_S_otr`, `remove_let_otr`,
+  `lval_pass_otr`, `eval_sound_wt` and `SimTyped.eval_ok_of_wt` follow; `lambda_ind_otr` gives an
+  induction hypothesis for the codomain body. Downstream statements unchanged.
+- ConvLift.v: `Llet`/`Lval` cases everywhere; `otr_inst_closed`/`otr_lift` (code scoped by `k`
+  is code for any instance that is the identity below `k`); `otr_closedn` (code for a closed
+  term is closed); `eval_wt_ar` and `denote_lift` on `otr`.
+- Conv.v: `conv_term_sound` on `vm_lambda_of_term` (`conv_term_sound_otr`, `conv_term_sound_lot`).
+- `branch_arg` mirrors `Vmvalues.branch_arg` after rocq-prover/rocq PR #22811 (issue #22760,
+  Rocq 9.4); Rocq 9.3.0 is off by one for constructors with extended tags (≥ 246 non-constant
+  constructors).
+
 ## Open
 - An instance of `vm_inv` (M3), or a typed variant of the main theorem.
 - L1–L2: relate `conv_val` to the OCaml `vconv.ml` run on L2/L3 values (and justify the

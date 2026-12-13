@@ -19,6 +19,11 @@
       replaced by a fresh variable ([o_let]);
     - [Lval c] is code for any constructor tree whose tags are those of [c]
       ([sval_term]);
+    - the codomain [Llam ids b] of [Lprod] is code for the body [B] of the
+      product under its binder ([o_prod]: [B] applied to the other
+      [#|ids| - 1] fresh variables has code [b]), not only for an
+      abstraction over [B]: the conversion test evaluates the codomain under
+      a fresh variable, and needs that evaluation to be one of [B] (Conv.v);
     - binder names and binder types are irrelevant. *)
 
 From Stdlib Require Import List PeanoNat Lia.
