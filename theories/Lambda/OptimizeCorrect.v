@@ -207,20 +207,20 @@ suff H : forall l, P l /\ forall ns b, l = Llam ns b -> P b by move=> l; case: (
 have Hf : forall l, Forall (fun l => P l /\ forall ns b, l = Llam ns b -> P b) l -> Forall P l.
   by move=> l H; apply: (Forall_impl H (fun _ => proj1)).
 elim/lambda_ind_all.
-- by move=> n; split => // ? ? [].
+- by move=> n; split => // ? ? E.
 - by move=> ns b [IHb _]; split => [|? ? [_ <-]] //; apply: Hlam.
-- by move=> f args [IHf _] /Hf IH; split => [|? ? []] //; apply: Happ.
-- by move=> tag; split => // ? ? [].
-- by move=> tag args /Hf IH; split => [|? ? []] //; apply: Hmb.
-- move=> ci pt sc brs [IHpt IHpt'] [IHsc _] /Hf IHc IHb; split => [|? ? []] //.
+- by move=> f args [IHf _] /Hf IH; split => [|? ? E] //; apply: Happ.
+- by move=> tag; split => // ? ? E.
+- by move=> tag args /Hf IH; split => [|? ? E] //; apply: Hmb.
+- move=> ci pt sc brs [IHpt IHpt'] [IHsc _] /Hf IHc IHb; split => [|? ? E] //.
   apply: Hcase => //.
   + by move=> ns lt E; subst pt; apply: mkLlam_P Hlam _ _ IHpt IHpt'.
   + by apply: (Forall_impl IHb (fun _ => proj1)).
-- by move=> s; split => // ? ? [].
-- by move=> ind; split => // ? ? [].
-- by move=> d c [IHd _] [IHc _]; split => [|? ? []] //; apply: Hprod.
-- by move=> na d b [IHd _] [IHb _]; split => [|? ? []] //; apply: Hlet.
-- by move=> c; split => // ? ? [].
+- by move=> s; split => // ? ? E.
+- by move=> ind; split => // ? ? E.
+- by move=> d c [IHd _] [IHc _]; split => [|? ? E] //; apply: Hprod.
+- by move=> na d b [IHd _] [IHb _]; split => [|? ? E] //; apply: Hlet.
+- by move=> c; split => // ? ? E.
 Qed.
 
 Lemma map_ext_F {A B} (f g : A -> B) l : Forall (fun x => f x = g x) l -> map f l = map g l.
@@ -557,5 +557,317 @@ Proof. by move=> H i; rw /sshift /subst_compose -lift1_inst_shift; apply: lift1_
 
 Lemma csubst_otr s σ t l : compat s σ -> otr Σ t l -> otr Σ (inst σ t) (csubst s l).
 Proof. by move/compat_csg; apply: csubst_otr_gen. Qed.
+
+(** ** [simplify] *)
+
+(** A pending argument [(sa, a)] of [simplify_app] stands for the term
+    [inst σa A0] when [a] is code for [A0] and [sa] is compatible with
+    [σa]. *)
+Definition argrel (A : term) (sa : sub * lambda) : Prop :=
+  exists σa A0, A = inst σa A0 /\ otr Σ A0 sa.2 /\ compat sa.1 σa.
+
+Lemma argrel_map s σ targs args :
+  Forall2 (otr Σ) targs args -> compat s σ -> Forall2 argrel (map (inst σ) targs) (map (pair s) args).
+Proof.
+move=> H Hs; elim: H => [|A a targs' args' HA _ IH] /=; constructor => //.
+by exists σ, A.
+Qed.
+
+Lemma argrel_shift As args :
+  Forall2 argrel As args -> Forall2 argrel (map (lift0 1) As) (shift_args args).
+Proof.
+elim=> [|A [sa a] As' args' [σa [A0 [-> [HA Hc]]]] _ IH] /=; constructor => //.
+exists (σa ∘s ↑), A0; split; first by rw lift1_inst_shift inst_assoc.
+by split => //; apply: compat_sshift.
+Qed.
+
+Lemma argrel_otr (g : sub -> lambda -> lambda) As args :
+  Forall2 argrel As args ->
+  (forall sa σa A0 a, compat sa σa -> otr Σ A0 a -> otr Σ (inst σa A0) (g sa a)) ->
+  Forall2 (otr Σ) As (map (fun '(s, a) => g s a) args).
+Proof.
+elim=> [|A [sa a] As' args' [σa [A0 [-> [Ha Hc]]]] _ IH] Hg /=; constructor.
+- exact: Hg Hc Ha.
+- exact: IH Hg.
+Qed.
+
+(** The function of [reduce_lapp]: [Llam lids body], or [body] when all
+    the binders have been consumed. *)
+Definition lstate (lids : list aname) (body : lambda) : lambda :=
+  match lids with [] => body | _ => Llam lids body end.
+
+Lemma lstate_Llam t ns b : otr Σ t (Llam ns b) -> otr Σ t (lstate ns b).
+Proof.
+case: ns => [|na ns] H //; have [Hn _] := otr_Llam_inv _ _ _ _ H.
+by move: Hn => /=; lia.
+Qed.
+
+Lemma lstate_step t id lids body :
+  otr Σ t (lstate (id :: lids) body) -> otr Σ (tApp (lift0 1 t) (tRel 0)) (lstate lids body).
+Proof.
+move=> /= /otr_Llam_inv [_ H]; case: lids H => [|id' lids] H //=.
+apply: o_lam; first by rw /=; lia.
+have E : mkApps (lift0 (S #|lids|) (tApp (lift0 1 t) (tRel 0))) (rels (S #|lids|)) =
+  mkApps (lift0 (S (S #|lids|)) t) (rels (S (S #|lids|))).
+  exact: (mkApps_lift_rels t 1 (S (S #|lids|)) ltac:(lia)).
+exact: (eq_rect_r (fun x => otr Σ x body) H E).
+Qed.
+
+Definition simp_ok (F : nat) : Prop :=
+  (forall s σ t l, compat s σ -> otr Σ t l -> otr Σ (inst σ t) (simplify F s l)) /\
+  (forall sf σ t f args As, compat sf σ -> otr Σ t f -> Forall2 argrel As args ->
+     otr Σ (mkApps (inst σ t) As) (simplify_app F sf f args)) /\
+  (forall sf σ t lids body args As, compat sf σ -> otr Σ t (lstate lids body) ->
+     Forall2 argrel As args -> otr Σ (mkApps (inst σ t) As) (reduce_lapp F sf lids body args)).
+
+Lemma simp_ok_0 : simp_ok 0.
+Proof.
+have Ha : forall As args, Forall2 argrel As args ->
+    Forall2 (otr Σ) As (map (fun '(s, a) => csubst s a) args).
+  by move=> As args HA; apply: argrel_otr HA _ => sa σa A0 a; apply: csubst_otr.
+split; [|split].
+- by move=> s σ t l; apply: csubst_otr.
+- move=> sf σ t f args As Hs H HA /=.
+  by apply: otr_mkLapp; [apply: csubst_otr Hs H | apply: Ha].
+- move=> sf σ t lids body args As Hs H HA /=.
+  apply: otr_mkLapp; last exact: Ha.
+  by apply: csubst_otr Hs _; case: lids H => [|id lids] H //; apply: otr_mkLlam.
+Qed.
+
+Section Step.
+Context (F : nat) (IH : simp_ok F) (IHp : simp_ok (Nat.pred F)).
+
+Lemma simplify_S_otr s σ t l :
+  compat s σ -> otr Σ t l -> otr Σ (inst σ t) (simplify (S F) s l).
+Proof.
+case: IH => [IH1 [IH2 _]]; case: IHp => [IHp1 _].
+move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|c] H /=.
+- exact: otr_Lrel_inst H (Hs n).
+- apply: otr_mkLlam; apply: otr_Llam_inst H _ => T HT.
+  by apply: IH1 HT; apply: compat_sliftn.
+- move/otr_Lapp_inv: H => [h [targs [Hr [Hne [Hh Ha]]]]].
+  apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps.
+  exact: IH2 _ _ _ _ _ _ Hs Hh (argrel_map _ _ _ _ Ha Hs).
+- exact: otr_Lint_inst H.
+- apply: otr_Lmakeblock_inst H _.
+  by apply/Forall_forall => a _ T HT; apply: IH1 Hs HT.
+- apply: (otr_Lcase_inst _ _ _ _ _ _ _ _ _ (fun n => simplify F (sliftn n s)) H).
+  + move=> [|na ns] lt T -> HT.
+    * exists (simplify F s lt); split => //.
+      by rw inst_Upn0; apply: IH1 Hs HT.
+    * case: (Llam_dec lt) => [[ns2 [b2 Elt]]|Hnl].
+      -- subst lt.
+        have -> : mkLlam (na :: ns) (Llam ns2 b2) = Llam ((na :: ns) ++ ns2) b2 by [].
+        rw simplify_Llam mkLlam_app; eexists; split; first reflexivity.
+        apply: otr_mkLlam; apply: otr_Llam_inst HT _ => T' HT'.
+        have E : #|(na :: ns) ++ ns2| = #|ns2| + #|na :: ns| by rw length_app; lia.
+        rw E inst_Upn_Upn; apply: IHp1 HT'.
+        exact: compat_sliftn.
+      -- rw mkLlam_nonlam // simplify_Llam.
+        exists (simplify (Nat.pred F) (sliftn #|na :: ns| s) lt); split => //.
+        by apply: IHp1 HT; apply: compat_sliftn.
+  + by move=> T HT; apply: IH1 Hs HT.
+  + by apply/Forall_forall => lb _ T HT; apply: IH1 Hs HT.
+  + by apply/Forall_forall => q _ T HT; apply: IH1 HT; apply: compat_sliftn.
+- exact: otr_Lsort_inst H.
+- exact: otr_Lind_inst H.
+- apply: otr_Lprod_inst H _ _ _.
+  + by move=> T HT; apply: IH1 Hs HT.
+  + by move=> T HT; apply: IH1 Hs HT.
+  + by move=> ns b -> Hn; rw simplify_Llam; apply: mkLlam_Llam.
+- have [a [u [Ha [Hu [Hr Hlet]]]]] := otr_Llet_dec σ _ _ _ _ H.
+  case: (can_subst _).
+  + have Hd := IH1 _ _ _ _ Hs Ha.
+    apply: o_red (Hr []) _; exact: IH1 _ _ _ _ (compat_scons _ _ _ _ Hd Hs) Hu.
+  + apply: (Hlet []); first by apply: IH1 Hs Ha.
+    by apply: IH1 Hu; apply: compat_slift.
+- exact: otr_Lval_inst H.
+Qed.
+
+Lemma simplify_app_S_otr sf σ t f args As :
+  compat sf σ -> otr Σ t f -> Forall2 argrel As args ->
+  otr Σ (mkApps (inst σ t) As) (simplify_app (S F) sf f args).
+Proof.
+case: IH => [IH1 [IH2 IH3]] Hs H HA.
+have Hargs : Forall2 (otr Σ) As (map (fun '(s, a) => simplify F s a) args).
+  by apply: argrel_otr HA _ => sa σa A0 a; apply: IH1.
+have Hdef : forall f, otr Σ t f ->
+    otr Σ (mkApps (inst σ t) As) (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
+  by move=> f' Hf; apply: otr_mkLapp Hargs; apply: IH1 Hs Hf.
+case: f H => [n|ns b|f0 args0|tag|tag a0|ci pt sc brs|so|ind|d c|na d b|c] H /=;
+  try exact: Hdef H.
+- have Hn : otr Σ (inst σ t) (sf n) := otr_Lrel_inst _ _ _ _ H (Hs n).
+  case E: (sf n) => [m|ns b|f' a'|tg|tg a'|ci pt sc brs|so|ind|d c|na d b|c]; rw E in Hn;
+    try exact: otr_mkLapp Hn Hargs.
+  have := IH3 sid ids (inst σ t) ns b args As compat_id (lstate_Llam _ _ _ Hn) HA.
+  by rw subst_ids.
+- exact: IH3 Hs (lstate_Llam _ _ _ H) HA.
+- move/otr_Lapp_inv: H => [h [targs [Hr [Hne [Hh Ha]]]]].
+  apply: o_red (sred_mkApps_f _ _ _ As (sred_inst _ σ _ _ Hr)) _.
+  rw inst_mkApps -mkApps_app.
+  exact: IH2 _ _ _ _ _ _ Hs Hh (Forall2_app (argrel_map _ _ _ _ Ha Hs) HA).
+- have [a [u [Ha [Hu [Hr Hlet]]]]] := otr_Llet_dec σ _ _ _ _ H.
+  case: (can_subst _).
+  + have Hd := IH1 _ _ _ _ Hs Ha.
+    apply: o_red (Hr As) _; exact: IH2 _ _ _ _ _ _ (compat_scons _ _ _ _ Hd Hs) Hu HA.
+  + apply: Hlet; first by apply: IH1 Hs Ha.
+    by apply: IH2 Hu (argrel_shift _ _ HA); apply: compat_slift.
+Qed.
+
+Lemma reduce_lapp_S_otr sf σ t lids body args As :
+  compat sf σ -> otr Σ t (lstate lids body) -> Forall2 argrel As args ->
+  otr Σ (mkApps (inst σ t) As) (reduce_lapp (S F) sf lids body args).
+Proof.
+case: IH => [IH1 [IH2 IH3]] Hs H HA.
+case: lids H => [|id lids] H.
+- case: args HA => [|p args'] HA /=.
+  + have -> : As = [] by inversion HA.
+    exact: IH1 _ _ _ _ Hs H.
+  + exact: IH2 _ _ _ _ _ _ Hs H HA.
+- case: args HA => [|[sa a] args'] HA /=.
+  + have -> : As = [] by inversion HA.
+    by apply: otr_Llam_inst H _ => T HT; apply: IH1 HT; apply: compat_sliftn.
+  + have [A [As' [-> [[σa [A0 [EA [Ha Hc]]]] HA']]]] :
+      exists A As', As = A :: As' /\ argrel A (sa, a) /\ Forall2 argrel As' args'.
+      by inversion HA; eauto.
+    have Ha' : otr Σ A (simplify F sa a) by rw EA; apply: IH1 Hc Ha.
+    have Hst := lstate_step _ _ _ _ H.
+    case: (can_subst _).
+    * rw app_cons_inst.
+      exact: IH3 _ _ _ _ _ _ _ (compat_scons _ _ _ _ Ha' Hs) Hst HA'.
+    * apply: (o_let _ (inst σ t) [] A As'); first exact: Ha'.
+      rw /= -app_up_inst.
+      exact: IH3 _ _ _ _ _ _ _ (compat_slift _ _ Hs) Hst (argrel_shift _ _ HA').
+Qed.
+
+End Step.
+
+Lemma simp_ok_all F : simp_ok F.
+Proof.
+apply: (lt_wf_ind F simp_ok) => -[|F'] IH; first exact: simp_ok_0.
+have IHF := IH F' (Nat.lt_succ_diag_r F').
+have IHp := IH (Nat.pred F') ltac:(lia).
+split; [|split].
+- by move=> *; apply: simplify_S_otr.
+- by move=> *; apply: simplify_app_S_otr.
+- by move=> *; apply: reduce_lapp_S_otr.
+Qed.
+
+Theorem simplify_otr F s σ t l :
+  compat s σ -> otr Σ t l -> otr Σ (inst σ t) (simplify F s l).
+Proof. exact: (proj1 (simp_ok_all F)). Qed.
+
+(** ** [remove_let] *)
+
+Theorem remove_let_otr l : forall s σ t,
+  compat s σ -> otr Σ t l -> otr Σ (inst σ t) (remove_let s l).
+Proof.
+elim/lambda_ind_otr: l.
+- by move=> n s σ t Hs H; apply: otr_Lrel_inst H _.
+- move=> ns b IH s σ t Hs H; apply: otr_mkLlam; apply: otr_Llam_inst H _ => T HT.
+  by apply: IH HT; apply: compat_sliftn.
+- move=> f args IHf IHa s σ t Hs H; apply: otr_Lapp_inst H _ _.
+  + by move=> T HT; apply: IHf.
+  + by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
+- by move=> tag s σ t _; apply: otr_Lint_inst.
+- move=> tag args IHa s σ t Hs H; apply: otr_Lmakeblock_inst H _.
+  by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
+- move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs s σ t Hs H.
+  apply: (otr_Lcase_inst _ _ _ _ _ _ _ _ _ (fun n => remove_let (sliftn n s)) H).
+  + move=> ns lt T Ept HT; exists (remove_let (sliftn #|ns| s) lt); split.
+    * by rw Ept (op_mkLlam remove_let remove_let_Llam).
+    * by apply: (IHpt _ _ Ept) HT; apply: compat_sliftn.
+  + by move=> T HT; apply: IHsc.
+  + by apply: (Forall_impl IHcs) => a Ha T HT; apply: Ha.
+  + by apply: (Forall_impl IHbs) => a Ha T HT; apply: Ha HT; apply: compat_sliftn.
+- by move=> so s σ t _; apply: otr_Lsort_inst.
+- by move=> ind s σ t _; apply: otr_Lind_inst.
+- move=> d c IHd IHc s σ t Hs H; apply: otr_Lprod_inst H _ _ _.
+  + by move=> T HT; apply: IHd.
+  + by move=> T HT; apply: IHc.
+  + by move=> ns b -> Hn /=; apply: mkLlam_Llam.
+- move=> na d b IHd IHb s σ t Hs H.
+  have [a [u [Ha [Hu [Hr Hlet]]]]] := otr_Llet_dec σ _ _ _ _ H.
+  rw /=; case: (_ && _).
+  + have Hd := IHd _ _ _ Hs Ha.
+    apply: o_red (Hr []) _; exact: IHb _ _ _ (compat_scons _ _ _ _ Hd Hs) Hu.
+  + apply: (Hlet []); first by apply: IHd.
+    by apply: IHb Hu; apply: compat_slift.
+- by move=> c s σ t _; apply: otr_Lval_inst.
+Qed.
+
+(** ** [lval_pass] *)
+
+Lemma values_sval targs las cs :
+  Forall2 (otr Σ) targs las -> opt_list (map get_value las) = Some cs ->
+  exists targs1, Forall2 (sred Σ) targs targs1 /\ Forall2 (sval_term Σ) targs1 cs.
+Proof.
+move=> H; elim: H cs => [|A la targs' las' HA _ IH] cs /=.
+  by case=> <-; exists []; split; constructor.
+case Ev: (get_value la) => [v|] //.
+case Eo: (opt_list (map get_value las')) => [vs|] // [<-].
+have [targs1 [Hr Hs]] := IH _ Eo.
+have [A1 [HrA HsA]] : exists A1, sred Σ A A1 /\ sval_term Σ A1 v.
+{ case: la Ev HA => //= [tag|c] [<-].
+  - move/otr_Lint_inv => [ind [c [u [pars [mib [oib [cdecl [Hr' [Hi [Hp Ha]]]]]]]]]].
+    by eexists; split; [exact: Hr' | apply: sv_int Hi Hp Ha].
+  - by move/otr_Lval_inv. }
+by exists (A1 :: targs1); split; constructor.
+Qed.
+
+Theorem lval_pass_otr l : forall t, otr Σ t l -> otr Σ t (lval_pass l).
+Proof.
+elim/lambda_ind_otr: l.
+- by [].
+- move=> ns b IH t /otr_Llam_inv [Hn H] /=.
+  by apply: o_lam Hn _; apply: IH.
+- move=> f args IHf IHa t /otr_Lapp_inv [h [targs [Hr [Hne [Hh Ha]]]]] /=.
+  apply: o_red Hr _; apply: o_app Hne (IHf _ Hh) _.
+  rw -(map_id targs); apply: Forall2_map2 Ha _.
+  by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
+- by [].
+- move=> tag args IHa t
+    /otr_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [Hr [Hi [Hp [Hl [Hpos Ha]]]]]]]]]]]]] /=.
+  have Ha' : Forall2 (otr Σ) targs (map lval_pass args).
+    rw -(map_id targs); apply: Forall2_map2 Ha _.
+    by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
+  apply: o_red Hr _; rw /as_value.
+  case Eo: (opt_list (map get_value (map lval_pass args))) => [cs|].
+  + have [targs1 [Hr1 Hs1]] := values_sval _ _ _ Ha' Eo.
+    apply: o_red (sred_mkApps _ _ _ (pars ++ targs) (pars ++ targs1) (sred_refl _ _) _) _.
+      by apply: Forall2_app => //; apply: Forall2_sred_refl.
+    apply: o_val; apply: sv_block Hi Hp _ _ Hs1.
+    * by rw -(Forall2_length Hr1).
+    * by rw -(Forall2_length Hr1).
+  + exact: o_block Hi Hp Hl Hpos Ha'.
+- move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs t H.
+  have := otr_Lcase_inst ids t ci pt sc cs bs (lval_pass pt) (lval_pass sc) (fun _ => lval_pass) H.
+  rw subst_ids; apply.
+  + move=> ns lt T Ept HT; exists (lval_pass lt); split.
+    * by rw Ept lval_pass_mkLlam.
+    * by rw inst_Upn_ids; apply: (IHpt _ _ Ept).
+  + by move=> T HT; rw subst_ids; apply: IHsc.
+  + by apply: (Forall_impl IHcs) => a Ha T HT; rw subst_ids; apply: Ha.
+  + by apply: (Forall_impl IHbs) => a Ha T HT; rw inst_Upn_ids; apply: Ha.
+- by [].
+- by [].
+- move=> d c IHd IHc t /otr_Lprod_inv [na [A [B [ns [b [Hr [HA [Ec HL]]]]]]]].
+  subst c; apply: o_red Hr _ => /=; apply: o_prod; first exact: IHd.
+  exact: (IHc _ HL).
+- move=> na d b IHd IHb t /otr_Llet_inv [h [pre [a [post [Hr [Ha Hb]]]]]] /=.
+  by apply: o_red Hr _; apply: o_let; [apply: IHd | apply: IHb].
+- by [].
+Qed.
+
+(** ** The code the VM runs *)
+
+Theorem vm_lambda_otr t l : vm_lambda_of_term Σ t = Some l -> otr Σ t l.
+Proof.
+rw /vm_lambda_of_term; case E: (lambda_of_term Σ t) => [l0|] //= [<-].
+have H := lval_pass_otr _ _ (lot_otr Σ t l0 E).
+have := simplify_otr (vm_fuel (lval_pass l0)) _ _ _ _ compat_id H.
+rw subst_ids => /(remove_let_otr _ _ _ _ compat_id).
+by rw subst_ids.
+Qed.
 
 End Passes.
