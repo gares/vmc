@@ -11,6 +11,7 @@
 //@rc::import ModelClosure from VMC.Repr
 //@rc::import RulesClosure from VMC.Repr (for proofs only)
 //@rc::import RulesStack from VMC.Repr (for proofs only)
+//@rc::import RulesFix from VMC.Repr (for proofs only)
 
 /* rocq_interp.c:91-99 (_ROCQ_DEBUG_ undefined) */
 #define print_instr(s)
@@ -165,9 +166,15 @@ extern code_t accumulate;
 
 /* rocq_values.h:19-31 */
 #define Default_tag 0
+#define ATOM_FIX_TAG 4
 #define ATOM_SWITCH_TAG 5
 #define ATOM_COFIX_TAG 6
 #define ATOM_COFIXEVALUATED_TAG 7
 #define Is_tailrec_switch(v) (Field(v,1) == Val_true)
+
+/* rocq_interp.c:220-222 */
+/* We should also check "Code_val(v) == accumulate" to be sure,
+   but Is_accu is only used in places where closures cannot occur. */
+#define Is_accu(v) (Is_block(v) && Tag_val(v) == Closure_tag)
 
 #endif /* VM_STATE_H */

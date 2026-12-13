@@ -187,7 +187,7 @@ End code_le.
 Lemma collect_roots_sub ws ws' h h' :
   collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
 Proof.
-  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> b Hb. apply: HR. by apply: Hsub.
+  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw. apply: HR. by apply: Hsub.
 Qed.
 
 (** Entering a copy loop: the fields written so far. *)
@@ -280,6 +280,9 @@ Qed.
 (** [env_fields h (WPtr b)] is the field list of the block of [b]. *)
 Ltac vm_env_rw :=
   repeat match goal with
+  | H : ?h !! ?b = Some _ |- context [env_fields ?h (ptr_word ?b ?k)] => rw (env_fields_ptr_word _ _ _ _ H)
+  | H : ?h !! ?b = Some _, H' : context [env_fields ?h (ptr_word ?b ?k)] |- _ =>
+      rw (env_fields_ptr_word _ _ _ _ H) in H'
   | H : ?h !! ?b = Some _ |- context [env_fields ?h (WPtr ?b)] => rw /env_fields /= H /=
   | H : ?h !! ?b = Some _, H' : context [env_fields ?h (WPtr ?b)] |- _ => rw /env_fields /= H /= in H'
   end.

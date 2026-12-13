@@ -336,13 +336,14 @@ void step_APPTERM(struct vm_state *s) {
         /* Slide the nargs bottom words of the current frame to the top
            of the frame, and discard the remainder of the frame */
         newsp = sp + slotsize - nargs;
-        [[rc::exists("na : Z", "sl : Z", "k : Z", "b : blk", "tg : Z", "c : Z", "fs : {list word}")]]
+        [[rc::exists("na : Z", "sl : Z", "k : Z", "b : blk", "j : Z", "bl : block", "c : Z")]]
         [[rc::inv_vars("s : p @ &own<{(L, pc0 + 1, stk, a, e, x)} @ vm_state>",
                        "nargs : {na} @ int<i32>", "slotsize : {sl} @ int<i32>", "i : {k} @ int<i32>",
                        "newsp : &own<array_ptr<{value_ly}, {vl_stk L}, {Z.of_nat (stack_free L stk) + sl - na}, {vl_cap L}>>")]]
         [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some na}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sl}",
                           "{0 ≤ na ≤ sl}", "{(Z.to_nat sl ≤ length stk)%nat}", "{-1 ≤ k < na}",
-                          "{a = WPtr b}", "{h !! b = Some (Block tg (WCode c :: fs))}", "{0 ≤ x ≤ tagged_max}",
+                          "{a = ptr_word b j}", "{0 ≤ j}", "{h !! b = Some bl}",
+                          "{bl.(blk_fields) !! Z.to_nat j = Some (WCode c)}", "{0 ≤ x ≤ tagged_max}",
                           "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
                           "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (slide_ws stk (Z.to_nat (sl - na)) (Z.to_nat na) (Z.to_nat (k + 1))) 0 0)]",
                           "{(length stk ≤ vl_cap L)%nat}", "[heap_own L h]")]]
@@ -451,12 +452,13 @@ void step_PUSHENVACCMANY(struct vm_state *s) {
         first += 2;
         /* ORIG: sp -= size; */
         sp = sp - size;
-        [[rc::exists("f : Z", "sz : Z", "k : Z", "be : blk", "bl : block")]]
+        [[rc::exists("f : Z", "sz : Z", "k : Z", "be : blk", "j : Z", "bl : block")]]
         [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk, a, e, x)} @ vm_state>",
                        "first : {f + 2} @ int<i32>", "size : {sz} @ int<i32>", "i : {k} @ int<i32>")]]
         [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some f}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sz}",
                           "{0 ≤ f}", "{1 ≤ sz}", "{f + sz + 2 ≤ 2 ^ 31}", "{1 ≤ k ≤ sz}",
-                          "{e = WPtr be}", "{h !! be = Some bl}", "{(Z.to_nat (f + 2 + sz) ≤ length bl.(blk_fields))%nat}",
+                          "{e = ptr_word be j}", "{0 ≤ j}", "{h !! be = Some bl}",
+                          "{(Z.to_nat (j + f + 2 + sz) ≤ length bl.(blk_fields))%nat}",
                           "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
                           "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (penv_stk f sz (env_fields h e) a stk) (Z.to_nat k - 1) (Z.to_nat sz - Z.to_nat k + 1))]",
                           "{(length stk + Z.to_nat sz ≤ vl_cap L)%nat}", "[heap_own L h]")]]

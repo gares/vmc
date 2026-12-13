@@ -48,6 +48,7 @@ typedef opcode_t * code_t;
 #define Code_val(val) (((code_t *) (val)) [0])     /* Also an l-value. */
 
 #define Closure_tag 247
+#define Infix_tag 249
 #define Abstract_tag 251
 
 #define Val_true Val_int(1)
@@ -59,5 +60,13 @@ extern header_t *caml_atom_table;
 
 /* caml/config.h */
 #define Max_young_wosize 256
+
+/* caml/gc.h */
+#define Make_header(wosize, tag, color)                                       \
+      (/*CAMLassert ((wosize) <= Max_wosize),*/                               \
+       ((header_t) (((header_t) (wosize) << 10)                               \
+                    + (color)                                                 \
+                    + (tag_t) (tag)))                                         \
+      )
 
 #endif /* VM_RUNTIME_H */

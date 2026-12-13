@@ -99,12 +99,31 @@ Qed.
     (as the loop invariants of the C code state them). *)
 Definition wptr_blk (w : word) : blk := match w with WPtr b => b | _ => 1%positive end.
 Definition env_fields (h : gmap blk block) (w : word) : list word :=
-  from_option blk_fields [] (h !! wptr_blk w).
+  match w with
+  | WInfix b k => drop (Z.to_nat k) (from_option blk_fields [] (h !! b))
+  | _ => from_option blk_fields [] (h !! wptr_blk w)
+  end.
+(** Not unfolded by [simpl]: the loop invariants and specifications state
+    [env_fields h (WPtr b)], which [vm_env_rw] (RulesSlice.v) rewrites. *)
+Arguments env_fields : simpl never.
+
+(** The fields from field [k] on, for a pointer to field [k]. *)
+Lemma env_fields_ptr_word h b k bl :
+  h !! b = Some bl → env_fields h (ptr_word b k) = drop (Z.to_nat k) bl.(blk_fields).
+Proof. move=> Hb. rw /ptr_word. case_bool_decide as E; rw /env_fields /= Hb //. subst k. by rw drop_0. Qed.
 
 (** A collection keeps the blocks of the roots. *)
+Lemma collect_root_word ws h h2 w b : collect ws h h2 → w ∈ ws → word_blk w = Some b → h2 !! b = h !! b.
+Proof.
+  move=> [R [HR [_ ->]]] Hw Hb. have ? := HR w b Hw Hb.
+  case E: (h !! b) => [bl|].
+  - apply map_lookup_filter_Some. split; [done|]. done.
+  - apply map_lookup_filter_None. by left.
+Qed.
+
 Lemma collect_root ws h h2 b : collect ws h h2 → WPtr b ∈ ws → h2 !! b = h !! b.
 Proof.
-  move=> [R [HR [_ ->]]] Hb. have ? := HR b Hb.
+  move=> [R [HR [_ ->]]] Hb. have ? := HR (WPtr b) b Hb eq_refl.
   case E: (h !! b) => [bl|].
   - apply map_lookup_filter_Some. split; [done|]. done.
   - apply map_lookup_filter_None. by left.

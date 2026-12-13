@@ -468,6 +468,8 @@ Section rules.
     - iDestruct "Hv" as "[$ Hv]". unfold intptr; simpl_type.
       iDestruct "Hv" as (aid ? ? ?) "?". iExists aid. iFrame. iPureIntro. split_and!; congruence.
     - iDestruct "Hv" as "[$ %]". iPureIntro. congruence.
+    - iDestruct "Hv" as "[$ Hv]". unfold intptr; simpl_type.
+      iDestruct "Hv" as (aid ? ? ?) "?". iExists aid. iFrame. iPureIntro. split_and!; congruence.
   Qed.
   Definition type_cast_vmword_id_inst := [instance type_cast_vmword_id].
   Global Existing Instance type_cast_vmword_id_inst | 5.
@@ -718,12 +720,23 @@ Ltac vm_refine_destruct :=
   | H : ∃ _, _ |- _ => destruct H
   | H : _ ∧ _ |- _ => destruct H
   end; try subst.
+(** The same pointer into a block ([Model.ptr_word]) twice. *)
+Ltac vm_ptr_inj :=
+  repeat match goal with
+  | H : ptr_word ?b ?k = ptr_word ?b' ?k' |- _ =>
+      apply ptr_word_inj in H; destruct H; subst
+  end;
+  repeat match goal with
+  | H1 : ?h !! ?b = Some ?x, H2 : ?h !! ?b = Some ?y |- _ =>
+      tryif constr_eq x y then fail else (rw H1 in H2; injection H2 as H2; subst)
+  end.
+
 Ltac vm_refine_step :=
   match goal with
   | H : ?P → _ |- _ =>
       lazymatch type of P with Prop => idtac end;
       let HP := fresh "HP" in
-      assert P as HP by (unfold stack_free in *; lia);
+      assert P as HP by (first [assumption | unfold stack_free in *; lia]);
       specialize (H HP); clear HP
   | H : ?l !! ?j = Some ?w, Hd : drop ?m ?l = _ |- _ =>
       is_var w;
@@ -736,6 +749,9 @@ Ltac vm_refine_step :=
   | H : vl_gdp ?L = WPtr ?b |- context [vl_gdp ?L] =>
       (* [rocq_global_data] (the struct field typed [vl_gdp L]) is a pointer *)
       rw H
+  | H : ptr_word ?b ?k = ptr_word ?b' ?k' |- _ =>
+      (* the same pointer into a block (Model.ptr_word) *)
+      apply ptr_word_inj in H; destruct H
   end.
 Ltac vm_refine := progress (repeat (vm_refine_step; vm_refine_destruct)).
 Global Hint Extern 10 (LiEntails _ _ (li_tactic vm_refine _)) =>
