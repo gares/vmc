@@ -1,0 +1,49 @@
+From refinedc.typing Require Import typing.
+From vmc.c.src.vm_ext Require Import generated_code.
+From vmc.c.src.vm_ext Require Import generated_spec.
+From caesium Require Import builtins_specs.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelSlice.
+From VMC.Repr Require Import StatePtr.
+From VMC.Repr Require Import ModelClosure.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
+From VMC.Repr Require Import Rules.
+From VMC.Repr Require Import RulesSlice.
+From VMC.Repr Require Import RulesClosure.
+From VMC.Repr Require Import RulesStack.
+From VMC.Repr Require Import RulesExt.
+From VMC.Repr Require Import ModelExt2.
+From VMC.Repr Require Import RulesExt2.
+From VMC.Repr Require Import ModelSwitch.
+From VMC.Repr Require Import RulesPenv.
+From VMC.Repr Require Import RulesSave.
+From VMC.Repr Require Import RulesMsb.
+Set Default Proof Using "Type".
+
+(* Generated from [c/src/vm_ext.c]. *)
+Section proof_rocq_makeswitchblock_wrappers.
+  Context `{!typeG Σ} `{!globalG Σ}.
+
+  (* Typing proof for [rocq_makeswitchblock_wrappers]. *)
+  Lemma type_rocq_makeswitchblock_wrappers (global_rocq_alloc_small : loc)  :
+    global_rocq_alloc_small ◁ᵥ global_rocq_alloc_small @ function_ptr type_of_rocq_alloc_small -∗
+    typed_function (impl_rocq_makeswitchblock_wrappers global_rocq_alloc_small) (type_of_rocq_makeswitchblock_wrappers ).
+  Proof.
+    Local Open Scope printing_sugar.
+    start_function "rocq_makeswitchblock_wrappers" ([[[[[[[[[L pc0] stk] sv] e] x] h] p] ct] cs]) => arg_s arg_typlbl arg_swlbl.
+    prepare_parameters (L pc0 stk sv e x h p ct cs).
+    split_blocks ((
+      ∅
+    )%I : gmap label (iProp Σ)) (
+      @nil Prop
+    ).
+    - repeat liRStep; liShow.
+      all: print_typesystem_goal "rocq_makeswitchblock_wrappers" "#0".
+    Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: print_sidecondition_goal "rocq_makeswitchblock_wrappers".
+    Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "rocq_makeswitchblock_wrappers".
+  Qed.
+End proof_rocq_makeswitchblock_wrappers.

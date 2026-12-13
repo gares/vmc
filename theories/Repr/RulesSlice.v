@@ -5,15 +5,7 @@ From VMC.Repr Require Import Model Types Rules ModelSlice.
 Set Default Proof Using "Type".
 Local Open Scope Z_scope.
 
-(** ** Partially initialised blocks
-
-    The field types of a fresh block while a loop fills it: a prefix [pre],
-    the words [ws] already copied, and [n] uninitialised fields. Opaque, so
-    that loop invariants match it syntactically. *)
-Definition blk_tys `{!typeG Σ} (L : vmlay) (pre : list type) (ws : list word) (n : nat) : list type :=
-  pre ++ (ws `at_type` vmword L)%I ++ replicate n (uninit value_ly).
-Global Typeclasses Opaque blk_tys.
-Arguments blk_tys : simpl never.
+(** ** Partially initialised blocks ([blk_tys], Types.v) *)
 
 (** Type lists related pointwise by entailment. *)
 Definition tys_le `{!typeG Σ} (l1 l2 : list type) : Prop :=
@@ -126,6 +118,16 @@ Ltac vm_blk_step :=
   end.
 
 
+
+(** Leaving a copy loop extracted into a function of its own: the block of
+    its postcondition is full. *)
+Ltac vm_blk_full :=
+  vm_compares; apply: tys_le_eq;
+  match goal with
+  | |- blk_tys ?L ?pre (take ?k ?s) ?m = blk_tys ?L ?pre (take ?n ?s) 0%nat =>
+      let E1 := fresh "E" in let E2 := fresh "E" in
+      assert (E1 : k = n) by lia; assert (E2 : m = 0%nat) by lia; rw E2 E1; reflexivity
+  end.
 
 (** A heap given by a case on a decided condition: take the branch. *)
 Section heap_if.
@@ -323,6 +325,13 @@ Ltac vm_blk_step2 :=
       assert (E2 : m1 = S m2) by (unfold stack_free in *; lia); rw E1 E2;
       apply: blk_tys_copy; [vm_lookup|rw /= ?length_fmap; lia]
   end.
+
+(** Leaving the pop loop extracted into [rocq_accumulate_fill]: the stack
+    of its postcondition. *)
+Ltac vm_acc_drop := vm_acc_norm; f_equal; lia.
+
+(** A full block, as the field list of the postcondition. *)
+Ltac vm_blk_full_at := rw /blk_tys ?fmap_app /= ?app_nil_r; reflexivity.
 
 (** Leaving a copy loop: the block is full. *)
 Ltac vm_acc_exit :=

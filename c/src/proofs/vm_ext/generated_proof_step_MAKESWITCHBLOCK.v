@@ -28,12 +28,12 @@ Section proof_step_MAKESWITCHBLOCK.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [step_MAKESWITCHBLOCK]. *)
-  Lemma type_step_MAKESWITCHBLOCK (global_accumulate global_rocq_alloc_small global_rocq_makeswitchblock_cofix global_rocq_makeswitchblock_save : loc)  :
-    global_locs !! "accumulate" = Some global_accumulate →
-    global_rocq_alloc_small ◁ᵥ global_rocq_alloc_small @ function_ptr type_of_rocq_alloc_small -∗
+  Lemma type_step_MAKESWITCHBLOCK (global_rocq_makeswitchblock_accu global_rocq_makeswitchblock_cofix global_rocq_makeswitchblock_save global_rocq_makeswitchblock_wrappers : loc)  :
+    global_rocq_makeswitchblock_accu ◁ᵥ global_rocq_makeswitchblock_accu @ function_ptr type_of_rocq_makeswitchblock_accu -∗
     global_rocq_makeswitchblock_cofix ◁ᵥ global_rocq_makeswitchblock_cofix @ function_ptr type_of_rocq_makeswitchblock_cofix -∗
     global_rocq_makeswitchblock_save ◁ᵥ global_rocq_makeswitchblock_save @ function_ptr type_of_rocq_makeswitchblock_save -∗
-    typed_function (impl_step_MAKESWITCHBLOCK global_accumulate global_rocq_alloc_small global_rocq_makeswitchblock_cofix global_rocq_makeswitchblock_save) (type_of_step_MAKESWITCHBLOCK ).
+    global_rocq_makeswitchblock_wrappers ◁ᵥ global_rocq_makeswitchblock_wrappers @ function_ptr type_of_rocq_makeswitchblock_wrappers -∗
+    typed_function (impl_step_MAKESWITCHBLOCK global_rocq_makeswitchblock_accu global_rocq_makeswitchblock_cofix global_rocq_makeswitchblock_save global_rocq_makeswitchblock_wrappers) (type_of_step_MAKESWITCHBLOCK ).
   Proof.
     Local Open Scope printing_sugar.
     start_function "step_MAKESWITCHBLOCK" ([[[[[[[[[[L pc0] stk] a] e] x] h] p] acc] c0] n0]) => arg_s local_annot local_sz local_block local_typlbl local_swlbl.
