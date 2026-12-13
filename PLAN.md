@@ -114,7 +114,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] L2: compiler port (`theories/Compile/`: `compile_lam`, `emit` with all peephole rules, `to_memory`, `compile_program`), 20 tests (C)
 - [x] L1 → L2 simulation proof (non-tail, tail and apply lemmas; corollary for `compile_program`); also yields L2 safety for compiled well-typed terms
 - [x] L3 handlers and L3 → L2 refinement for MAKESWITCHBLOCK (non-cofix), BRANCH, PUSHENVACCMANY, ENSURESTACKCAPACITY (`handler_y`, `vm_step_full`; `theories/Refine/SimSwitch.v`); the L2↔L3 relation covers `Vcode`/`Vretaddr`
-- [ ] L4: C handlers for MAKESWITCHBLOCK, BRANCH, PUSHENVACCMANY, ENSURESTACKCAPACITY, APPTERM, PUSHFIELDS, RESTART, PUSHACCMANY (needs the allocation specs to root `rocq_global_data`)
+- [ ] L4: C handlers for MAKESWITCHBLOCK, BRANCH, PUSHENVACCMANY, ENSURESTACKCAPACITY, GETGLOBAL, PUSHGETGLOBAL (needs the allocation specs to root `rocq_global_data`); APPTERM, PUSHFIELDS, RESTART, PUSHACCMANY done on the C lead's branch
 - [x] M1 closure in Rocq: slice theorem for `vm_step_full` (`slice_theorem_full`); `gd_tailcall` for `compile_program`
 - [x] L3: memory-level model (`theories/Repr/`), value layout, RefinedC types, allocation spec under a changing address map, rooting discipline (D)
 - [x] L3: GC glue lemma (`theories/Repr/GC.v`); L2 ↔ L3 representation relation and refinement of the slice handlers defined in L3 (`theories/Refine/`)
@@ -133,7 +133,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] Remaining stack, environment, application and block handlers
 - [ ] Stack capacity: `ENSURESTACKCAPACITY`, `check_stack`, `realloc_rocq_stack`
 - [x] `convSpecη`: generic one-hole-context congruence rule (replaces per-constructor congruences)
-- [ ] L1: compile the return type of matches (`Lcase` type code, with `Lsort`, `Lind`, `Lprod`), needed by `conv_val`
+- [x] L1: compile the return type of matches (`Lcase` type code, with `Lsort`, `Lind`, `Lprod`), needed by `conv_val`; new L2 opcodes GETGLOBAL/PUSHGETGLOBAL with L3 handlers and refinement
 - [ ] L1: `Llet` and `Lval` (genlambda's `optimize` turns some β-redexes into `Llet` and closed constructor applications into pre-built `Lval` constants, compiled with GETGLOBAL); without them the model is neither tested nor proved on the code the VM actually compiles for such terms
 - [ ] `conv_val`/`conv_whd` soundness with respect to `convSpecη`
 
@@ -142,7 +142,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] `Print Assumptions` shows only the trusted base
 - [x] Rewrite check (F): `scripts/check-rewrites.sh`, every `ORIG:` against upstream and `c/DISCREPANCIES.md` (in `scripts/check.sh`)
 - [x] Differential testing (F), first version: `scripts/difftest.sh`, extracted compiler model vs Rocq's `Vmbytegen` on a 45-term corpus (0 unexplained differences)
-- [ ] Differential testing (F): extend `to_model` and remove the return-type normalisation once match return types are merged; grow the corpus
+- [ ] Differential testing (F): extend `to_model` to the new `Lcase` (return types), `Lsort`, `Lind`, `Lprod` and remove the return-type normalisation (the plugin does not compile against the current model); grow the corpus
 - [ ] VM test-suite and benchmark on a Rocq built with the verified interpreter (hybrid `rocq_interp.c`, local Rocq build scripted in setup.sh)
 
 **Later milestones**
