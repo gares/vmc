@@ -107,29 +107,41 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 |---|---|
 | `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program` to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
 | `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the driver `vmcdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables) and `VMCDiffSummary.` (fails if any test is `DIFF`) |
-| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the M1 fragment) |
+| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types) |
 
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
 runs) and reads the code words before relocation (`Vmemitcodes.to_patch` is
 abstract: the plugin reads it through a mirror of its private record type,
 Rocq 9.3.0 `vmemitcodes.ml:86-249`, with a layout check). The model side
 translates the lambda term that Rocq compiled (`Vmlambda.lambda_of_constr`,
-after `Genlambda.optimize`) to the model's IR (0-based indices; the
-relocation table of a match is taken from genlambda's case annotation, since
-the model has no definition of it) and runs the extracted compiler. Both
-word streams are disassembled with the opcode names and arities of
-`c/src/rocq_instruct.h` and `c/src/rocq_arity.h`; labels become instruction
-indices, relocation slots their contents, and the code reachable only from
-a `MAKESWITCHBLOCK` return-type label is removed (the model compiles a
-placeholder there). Verdicts: `EXACT` (same words, same relocations), `OK`
-(same listing after the normalisations it lists), `EXPECTED` (a documented
-model deviation: genlambda's pre-built constant blocks `Lval`, which the
-model builds with `MAKEBLOCK`; or a match return type mentioning outer
-variables, which the real compiler may add to the closure environment),
-`SKIP` (genlambda produced a node outside the model's IR, e.g. `Llet` for a
-β-redex, `Lconst`), `DIFF` (unexplained). `-v` prints the raw and normalised
-listings of both sides. In a git worktree the script uses the main
-checkout's `_opam/`.
+after `Genlambda.optimize`) to the model's IR (0-based indices; match return
+types, `Lsort`, `Lind` with an empty universe instance, `Lprod`) and runs
+the extracted compiler. The model's `glob_env` is built from the term: the
+relocation table of an inductive type (`ge_rtbl`) is the one of its
+declaration (`mind_reloc_tbl`, as genlambda's case annotation); inductive
+types are numbered by order of appearance and sorts are translated as
+MetaRocq quotes them, and the foreign keys `ge_sort_key`/`ge_ind_key` are
+these numberings; `Const_sort`/`Const_ind` relocations are printed back as
+the Rocq sort or inductive on both sides. Both word streams are
+disassembled with the opcode names and arities of `c/src/rocq_instruct.h`
+and `c/src/rocq_arity.h`; labels (including the return-type label of
+`MAKESWITCHBLOCK`) become instruction indices, relocation slots their
+contents; the code of return types is compared like the rest. Verdicts:
+`EXACT` (same words, same relocations), `OK` (same listing after the
+normalisations it lists), `EXPECTED` (a documented model deviation:
+genlambda's pre-built constant blocks `Lval`, which the model builds with
+`MAKEBLOCK`; checked: the listings are aligned, each unaligned hunk must
+be a `GETGLOBAL`/`PUSHGETGLOBAL` of a constant block on the real side and
+code building the same block on the model side, by symbolic execution, and
+the labels must correspond), `SKIP` (genlambda produced a node outside
+the model's IR, with the deviation it corresponds to: `Llet` for a β-redex
+or a let-in that `Genlambda.optimize` keeps (the let-ins of a match
+predicate context are dead, so always removed); `Lind` of a
+universe-polymorphic inductive type; `Lconst`), `DIFF` (unexplained). `-v` prints the raw and
+normalised listings of both sides. In a git worktree the script uses the
+main checkout's `_opam/`. Current corpus: 92 terms, 75 `EXACT`, 10
+`EXPECTED` (`Lval`), 7 `SKIP` (4 `Llet`, 2 `Lconst`, 1 universe-polymorphic
+`Lind`), 0 `DIFF`.
 
 ### Source trees and papers
 

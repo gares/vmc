@@ -1,6 +1,7 @@
 (** Differential test, corpus 2: terms from Rocq's test-suite
-    (rocq/test-suite/, Rocq V9.3.0) that fall in the M1 fragment (λ,
-    application, constructors, match; no fix, cofix, primitives, let).
+    (rocq/test-suite/, Rocq V9.3.0) that fall in the fragment of the model
+    (λ, application, constructors, match with its return type, sorts,
+    inductive types, products; no constants, fix, cofix, primitives, let).
     Parameters and section variables of the original files become binders
     stripped by [VMCDiffOpen], i.e. free variables of the compiled term;
     definitions are unfolded into the compiled term. *)
@@ -301,7 +302,9 @@ VMCDiff "Case2" (match 0 as n return (n = n) with
                  | m => refl_equal m
                  end).
 
-(** success/Case5.v, with the parameter [discr_l] as a free variable. *)
+(** success/Case5.v, with the parameter [discr_l] as a free variable;
+    [Case5_unfolded]: the same with the constant [not] (in the return
+    type) unfolded and the resulting β-redexes reduced. *)
 VMCDiffOpen 1 "Case5" (fun (discr_l : forall n : nat, S n <> 0) =>
   fun n : nat =>
    match n return (n = 0 \/ n <> 0) with
@@ -309,6 +312,13 @@ VMCDiffOpen 1 "Case5" (fun (discr_l : forall n : nat, S n <> 0) =>
    | S O => or_intror (1 = 0) (discr_l 0)
    | S (S x) => or_intror (S (S x) = 0) (discr_l (S x))
    end).
+VMCDiffOpen 1 "Case5_unfolded" ltac:(let v := eval cbv beta delta [not] in (fun (discr_l : forall n : nat, S n <> 0) =>
+  fun n : nat =>
+   match n return (n = 0 \/ n <> 0) with
+   | O => or_introl (0 <> 0) (refl_equal 0)
+   | S O => or_intror (1 = 0) (discr_l 0)
+   | S (S x) => or_intror (S (S x) = 0) (discr_l (S x))
+   end) in exact v).
 
 (** success/Case7.v, with the parameter [inv_Empty] as a free variable. *)
 Module Case7.
@@ -325,6 +335,13 @@ VMCDiffOpen 1 "Case7" (fun (inv_Empty : forall (A : Set) (a : A) (x : List A), ~
    | Nil _ => or_introl (~ Empty A (Nil A)) (intro_Empty A)
    | Cons _ a y as b => or_intror (Empty A b) (inv_Empty A a y)
    end).
+VMCDiffOpen 1 "Case7_unfolded" ltac:(let v := eval cbv beta delta [not] in
+  (fun (inv_Empty : forall (A : Set) (a : A) (x : List A), ~ Empty A (Cons A a x)) =>
+  fun (A : Set) (l : List A) =>
+   match l return (Empty A l \/ ~ Empty A l) with
+   | Nil _ => or_introl (~ Empty A (Nil A)) (intro_Empty A)
+   | Cons _ a y as b => or_intror (Empty A b) (inv_Empty A a y)
+   end) in exact v).
 End Case7.
 
 (** success/Case11.v, with the section variables as free variables. *)
@@ -369,5 +386,64 @@ VMCDiff "list_head" (fun (A : Type) (d : A) (l : list A) => match l with nil => 
 VMCDiff "swap" (fun (A B : Type) (p : A * B) => let (a, b) := p in (b, a)).
 VMCDiff "pred" (fun n : nat => match n with 0 => 0 | S m => m end).
 VMCDiff "S_S" (fun n : nat => S (S n)).
+
+(** success/Case3.v: matches returning propositions, with the parameter
+    [iguales] as a free variable. *)
+Module Case3.
+Inductive Le : nat -> nat -> Set :=
+  | LeO : forall n : nat, Le 0 n
+  | LeS : forall n m : nat, Le n m -> Le (S n) (S m).
+VMCDiffOpen 1 "Case3.a" (fun iguales : forall (n m : nat) (h : Le n m), Prop =>
+  match LeO 0 as h in (Le n m) return Prop with
+  | LeO O => True
+  | LeS (S x) (S y) H => iguales (S x) (S y) H
+  | _ => False
+  end).
+VMCDiffOpen 1 "Case3.b" (fun iguales : forall (n m : nat) (h : Le n m), Prop =>
+  match LeO 0 as h in (Le n m) return Prop with
+  | LeO O => True
+  | LeS (S x) O H => iguales (S x) 0 H
+  | _ => False
+  end).
+VMCDiffOpen 1 "Case3.c" (fun iguales : forall (n m : nat) (h : Le n m), Prop =>
+  fun n m (h : Le n m) =>
+  match h in (Le n m) return Prop with
+  | LeO O => True
+  | LeS (S x) (S y) H => iguales (S x) (S y) H
+  | _ => False
+  end).
+End Case3.
+
+(** success/Case15.v: multiple pattern matching with a dependent return
+    type. *)
+VMCDiff "Case15" (fun x (y : Prop) z =>
+   match x, y, z return (x = x \/ z = z) with
+   | O, y, z' => or_introl (z' = z') (refl_equal 0)
+   | _, y, O => or_intror _ (refl_equal 0)
+   | x, y, _ => or_introl _ (refl_equal x)
+   end).
+
+(** success/CasesDep.v: forward dependencies, nested dependencies. *)
+VMCDiff "CasesDep.forward" (fun (P : nat -> Prop) Q (A : P 0 -> Q) (B : forall n : nat, P (S n) -> Q)
+     x =>
+   match x return Q with
+   | exist _ O H => A H
+   | exist _ (S n) H => B n H
+   end).
+VMCDiff "CasesDep.nested" (fun x:{x|x=0}*nat+nat => match x with
+      | inl ((exist _ 0 eq_refl),0) => None
+      | _ => Some 0
+      end).
+VMCDiff "CasesDep.nested2" (fun x:{_:{x|x=0}|True}+nat => match x return option nat with
+      | inl (exist _ (exist _ 0 eq_refl) I) => None
+      | _ => Some 0
+      end).
+
+(** success/case_let_param.v: let-ins in the parameters and the
+    constructor of an inductive type (genlambda's [Llet]). *)
+Module CaseLetParam.
+Inductive foo (x := tt) := Foo : forall (y := x), foo.
+VMCDiff "case_let_param.get" (fun t : foo => match t with Foo _ y => y end).
+End CaseLetParam.
 
 VMCDiffSummary.
