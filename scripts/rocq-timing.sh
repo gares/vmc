@@ -4,7 +4,7 @@
 # (default 2). RefinedC's generated proofs (c/src/proofs/**) run the automation
 # over a whole C function in one sentence, so for them the threshold is
 # $RC_WARN_SECS (default 10), plus a WARNING when the whole file (one C
-# function) takes more than $RC_FILE_SECS seconds (default 30).
+# function) takes more than $RC_FILE_SECS seconds (default 120).
 # Every command is stopped after $TIMEOUT_SECS seconds (default 180).
 #
 # Usage: scripts/rocq-timing.sh FILE.v...   (paths relative to the repository root)
@@ -18,7 +18,7 @@ main_repo="$(cd "$(git -C "$repo" rev-parse --git-common-dir)/.." && pwd)"
 export OPAMSWITCH="$main_repo"
 WARN_SECS="${WARN_SECS:-2}"
 RC_WARN_SECS="${RC_WARN_SECS:-10}"
-RC_FILE_SECS="${RC_FILE_SECS:-30}"
+RC_FILE_SECS="${RC_FILE_SECS:-120}"
 TIMEOUT_SECS="${TIMEOUT_SECS:-180}"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 

@@ -213,6 +213,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 
 - **L1 termination from the machine's (`theories/Compile/SimBack.v`, `theories/Main/Halting.v`).** Backward through the forward simulation using L2 determinism: `fin n s` (the L2 run from `s` stops within `n` steps), motives = preconditions of `P_eval`/`P_args`/`P_apply` plus `fin n s`; `back n`, `compile_program_terminates` (an L2 run of the compiled program that reaches a final state, `wf_lam`, `~ wrong ρ lam` give `eval_ok ρ lam v`), all closed. `vm_run_full_final`: an L3 run to `final` gives a finite L2 run without L2 safety. `_halting` versions of the slice and main theorems replace `Hterm` by `~ wrong` (the big-step "goes wrong" judgement, weaker than `Hterm` plus typing: `eval_ok_not_wrong`). `~ wrong` is not derived from typing: `otr`'s `o_lam` lets a lambda be code for any eta-expandable term (e.g. `tRel 0`), so a well-typed match on a variable may have code that matches on a closure; progress for `vm_lambda_of_term` code needs a typed invariant on L1 values.
 
+- **RefinedC per-file time threshold raised to 2 minutes (user decision).** Files up to 2 minutes are acceptable; optimising slower RefinedC proofs is deferred (warnings remain at 10 s per step and 2 minutes per file; hard stop 3 minutes).
+
 ## Working conventions
 
 - **Progress reports every 10 minutes** while work is running: what was done, what is in progress, and any blockers.

@@ -91,7 +91,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | `scripts/check-rewrites.sh` | Rewrite check ([tools/check_rewrites.py](tools/check_rewrites.py)): every `/* ORIG: … */` comment in `c/src/` matches upstream (`rocq/kernel/byterun`, OCaml's headers in `_opam/lib/ocaml/caml`) up to whitespace and comments, inside the upstream handler of its `step_<OP>`, and is covered by a `c/DISCREPANCIES.md` row whose quoted original contains it and whose `file:line(s)` holds it (±5 lines, `--window N`; drift is printed as `WARNING`); every quoted original of a row occurs upstream at its recorded lines. Exits 1 on any `ERROR`. In a git worktree it reads `rocq/` and `_opam/` from the main checkout |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
 | `refinedc check c/src/FILE.c` | Verify one C file |
-| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 30 s for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
+| `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 2 minutes for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
 | `scripts/difftest.sh` | Differential test of the compiler model against Rocq's bytecode compiler (below) |
 | `scripts/convdiff.sh` | Differential test of the conversion test model against Rocq's `Vconv` (below) |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |

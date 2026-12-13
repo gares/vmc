@@ -76,7 +76,7 @@ where Cerberus/Caesium rejects a construct or treats it as undefined behaviour
   - hand-written Rocq (`theories/`): any step over **2 seconds**;
   - RefinedC's generated proofs (`c/src/proofs/**`), which run the automation
     over a whole C function in one step: any step over **10 seconds**, or a
-    whole function (one `generated_proof_*.v` file) over **30 seconds**.
+    whole function (one `generated_proof_*.v` file) over **2 minutes** (user decision: files up to 2 minutes are acceptable; optimising slower proofs is deferred, not a blocker).
 
   Any command is **stopped after 3 minutes**, everywhere; a step that hits this
   limit must be reworked (split the C function, add Lithium rules, simplify
