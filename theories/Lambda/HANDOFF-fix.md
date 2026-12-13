@@ -1,0 +1,89 @@
+# Handoff: fixpoints (M2 box "fix/cofix", Rocq layers L1, compiler, L2)
+
+Branch `fix-cofix`. Status: fixpoints DONE in L1, compiler and L2, through the L1→L2
+simulation, the converse simulation, the stack check and the main theorems (statements
+unchanged, `Print Assumptions` unchanged, no `Admitted`). NOT done: cofixpoints (all layers),
+conversion of fixpoints (vconv's `conv_fix`), L3/L4 (Model.v handlers, refinement, C).
+PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
+
+## Upstream versions
+- genlambda: 9.3.0/9.3.1 translation of `Fix` (bodies NOT eta-expanded; master's #22661 /
+  commit 2efdc9b62 is 9.4 only and is not mirrored).
+- vmbytegen: 9.3.0/9.3.1 `add_grabrec` (`if arity = 1 && rec_arg < arity then … else …`),
+  identical to 9.4's on the code `wf_lam` admits.
+- vm.ml: the fixpoint re-entries of conversion (`apply_whd`, `apply_stack` on `Vfix`/`Zfix`)
+  use `fix_self` in 9.3.1 (#22652; 9.3.0's `fix_env` entered a mutual block at its last
+  function, a proof of False). Not modelled yet (fixpoints are not compared); model them with
+  `fix_self` when conversion of fixpoints is ported. #22869 (`mk_cofix_body`) is for cofix.
+- C: #22793 (large blocks in GRABREC/CLOSUREREC/CLOSURECOFIX) is 9.4; applied to the C side by
+  user decision (beyond 9.3.1). L2 ignores allocation paths.
+
+## Constructs and semantics
+- Syntax.v: `lfixdef` (`lf_rarg`, `lf_type`, `lf_body`), `Lfix init defs`; `lift_lam` and
+  `decompose_Llam` moved here.
+- Eval.v: `Vfix ρ defs i args`, `Afix acc ρ defs i args`, `fix_vals`, `fix_env`,
+  `is_ctor_value`; rules `eval_fix`, `apply_fix_partial`, `apply_fix_accu`,
+  `apply_fix_exact`, `apply_fix_grab`, `apply_fix_over` (GRABREC then GRAB, inlined: no
+  intermediate closure, so that the simulation follows the machine).
+- Deviation: L1 unfolds only on `is_ctor_value` (VM: any non-`Is_accu`); `SimBack.wrong` has
+  `wap_fix_rarg` for the stuck case.
+- Translate.v: `tFix` via `lambda_of_fixdefs` (`lot_tFix`, `ls_fix`). Otr.v: `o_fix`,
+  `otr_defs`, `otr_Lfix_inv`. Denote.v: `den_fix`, `da_fix`, `fix_unfold_red`,
+  `eval_sound_wt` with the fixpoint cases. OptimizeCorrect.v: passes with `Lfix`; `lot_otr`
+  (by induction on the size of the term) and `eval_sound` moved here (`lift_otr`).
+- Conv.v/ConvLift.v/ConvFun.v: lifting, renaming, arities, determinism with fixpoints;
+  `conv_val` has no rule for `Vfix`/`Afix` (never convertible); `eval_fun`/`apply_fun`
+  mirror the rules; `conv_*_fun` give `None` on two fixpoints (`Some false` against an
+  integer/block/accumulator, as vconv raises `NotConvertible`); a fixpoint against a closure
+  goes through eta (`apply_whd`).
+
+## Compiler and L2
+- Bytecodes.v: `Koffsetclosure`, `Kgrabrec`, `Kclosurerec`. Bytegen.v: `comp_env.pos_rec`,
+  `comp_env_fix_type`, `comp_env_fix`, `add_grabrec`, `Lfix` case. Emit.v: CLOSUREREC (label
+  tables relative to their first word), GRABREC, (PUSH)OFFSETCLOSURE*.
+- `wf_lam` (SimCompile.v): `init < #|defs|`, every body `Llam ids b` with `rarg < #|ids|`.
+  Excludes 9.3.0 bodies with a let-in before/between the lambdas (difftest `let_before*`:
+  Rocq emits `GRAB -1`, the port's `nat` gives `GRAB 0`; `let_between*`: same code, excluded).
+- Values.v: `Vinfix cps env i`, `Vcodes`, `infix_tag`, `rec_field`. Machine.v:
+  `offset_closure`, `closure_ofs`, `is_accu`, `fetch_labels`, `Iclosurerec`, `Igrabrec`,
+  `Ioffsetclosure`, `Ipushoffsetclosure` (`SR_closurerec`, `SR_grabrec`, `SR_grabrec_accu`,
+  `SR_grabrec_partial`, `SR_offsetclosure`, `SR_pushoffsetclosure`); `code_val` of `Vinfix`.
+- Static: `compile_lam_fix(_inv,_spec)`, `fix_type_loop_spec`, `fix_body_loop_spec`,
+  `rec_ok`, `decode_closurerec`. Sim.v: `vr_fix`, `vr_fix_partial`, `vr_fix_grab`, `ar_fix`,
+  `rec_rel`, `body_at`/`env_at`/`fenv`, `fix_entry`, `fix_unfold_entry`, `grabrec_*`,
+  `sim_fix`, `sim_apply_fix_*`. Statement changes of Sim.v's helpers are listed in the commit
+  history (8722e62) and PLAN.md; `sim`, `P_*`, `Post`, `norm`, `done_ret` unchanged.
+- StackCheck.v: `need_ok`/`need_at` cases, `v_ok` on `Vinfix` (every code pointer an entry),
+  `offset_closure_ok`; StackTests `fix_ok`. SimBack.v/Halting.v, Main/*.v re-proved.
+- Tests: Machine/Tests.v §13, Compile/Tests.v §19, difftest corpus `Fix.v` (37 EXACT, 2 OK).
+
+## What L3/L4 need (later job)
+- Model.v: a representation of interior pointers: `repr_val` for `Vinfix cps env i` (a
+  pointer to field `3i` of one `Closure_tag` block of size `3n + #|env|`, with `Infix_tag`
+  headers `Make_header(3i, Infix_tag, _)` at fields `3i - 1`, code pointers at `3i`, info
+  words `Val_int((n - i) * 3 - 1)` at `3i + 1`), `Vcodes` (Abstract_tag block of raw code
+  pointers), `field`/`Tag_val` on interior pointers (`Infix_offset_val`), and the GC glue
+  (GC.v) for interior pointers (the collector moves the whole block).
+- L3 handlers: CLOSUREREC (two allocations: type vector, block; `nfuncs * 3 + nvars` words;
+  with #22793: `caml_alloc_shr` + `caml_initialize` above `Max_young_wosize`), GRABREC (three
+  cases; partial closure `num_args + 3` words, the fixpoint closure `rec_pos + 3`, the atom
+  (2 words, `ATOM_FIX_TAG`), the accumulator `3 + extra - rec_pos` words, already split
+  small/shr upstream), OFFSETCLOSURE0/1/n and PUSHOFFSETCLOSURE0/1/n (pointer arithmetic
+  inside the block: `rocq_env - 3n words`), refinement in Refine/ (`handler_*_refine`), and
+  remove the `False` cases of `l2_instr` (Refine/Progress.v), adding the C-only `c_ok`
+  conditions (e.g. `nfuncs * 3 + nvars < 2^31`, `start < nfuncs`, labels in the code).
+- C (RefinedC): `step_CLOSUREREC`, `step_GRABREC`, `step_OFFSETCLOSURE*` with #22793 rows in
+  `c/DISCREPANCIES.md` (`upstream-fix`, beyond 9.3.1), interior-pointer arithmetic (Caesium
+  pointer offsets inside one allocation; `Infix_offset_val`), the `Make_header` write.
+- Cofix (all layers): CLOSURECOFIX builds a cyclic structure (accumulators pointing to
+  closures pointing back to them) and forcing (MAKESWITCHBLOCK's `ATOM_COFIX_TAG` case,
+  `cont_cofix` with SETFIELD) mutates the accumulator in place (memoisation). L2's values are
+  finite trees without sharing: modelling cofix needs either a heap in L2 or a knot
+  representation (block + index, as `Vinfix`) with the forced value as an explicit state
+  (a user decision on the L2 model). L1 can model cofix as lazily forced accumulators.
+
+## Checks (at the commit of this note)
+- `dune build --root . theories` under `ulimit -v 16000000`: OK; no `Admitted`.
+- `scripts/rocq-timing.sh` on every changed file (helpers): no WARNING (> 2 s).
+- Memory: Sim.v peaks at ~1.1 GB; a `rw ?(_ : eq)` after a multi-goal `apply:` once ran away
+  to 42 GB (fixed): build under a memory cap.
