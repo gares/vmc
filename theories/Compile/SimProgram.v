@@ -282,7 +282,7 @@ case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st
 move=> /placed_app [Hp0 Hpf] HFV.
 have Hfuns := placed_segments _ _ _ _ _ _ Hpf.
 set R := mkRegs sp a envv x.
-have [s1 [Hs1 Hm1]] := ens_step ge code (globals ge relocs) prog_lpos _ _ _ 0 R Hp0.
+have [s1 [Hs1 Hm1]] := ens_step ge code (globals ge relocs) prog_lpos _ _ _ R Hp0.
 have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl
   ltac:(by []).
 have Henv : env_rel ge code (globals ge relocs) prog_lpos ak ρ empty_comp_env 0
@@ -296,8 +296,7 @@ have := (proj1 (sim ge code (globals ge relocs) prog_lpos ak)) _ _ _ Hev empty_c
   code0 init_cstate st _ 0 s1 R Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
   ltac:(by split => //; split => // i pos; rw nth_error_nil) Hm1 Henv (le_n 0).
 rw /Post /= => -[w [s2 [Hs2 [Hvw Hm2]]]].
-have {}Hm2 := matchkp_matchk _ _ _ _ _ _ 0 _ _ (pend_le lam 0) Hm2.
-have [q [Eq [Hd _]]] := matchk_dec ge code (globals ge relocs) prog_lpos _ _ _ _ _ Istop Hm2 erefl
+have [q [Eq [Hd _]]] := matchk_dec ge code (globals ge relocs) prog_lpos _ _ _ _ Istop Hm2 erefl
   erefl erefl.
 exists w, s2; split; first by apply: star_trans Hs1 Hs2.
 split => //; split; first by rw Eq.

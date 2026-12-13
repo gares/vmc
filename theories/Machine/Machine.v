@@ -134,6 +134,30 @@ Fixpoint fields_from (v : value) (k n : nat) : option (list value) :=
       Some (x :: xs)
   end.
 
+(** The loop of PUSHACCMANY, from the stack [sp] after
+    [sp[size - 1] = accu]: each of its [k] iterations writes the slot just
+    below the ones already written, i.e. pushes the word [first] slots
+    below it ([sp[i - 1] = sp[first + i]]). *)
+Fixpoint pushaccmany_fill (first k : nat) (sp : stack) : option stack :=
+  match k with
+  | O => Some sp
+  | S k =>
+      let* sp' := pushaccmany_fill first k sp in
+      let* it := nth_error sp' first in
+      Some (it :: sp')
+  end.
+
+(** [first] is a slot of the stack the loop starts from, if it is a slot
+    of the stack it ends with. *)
+Lemma pushaccmany_fill_bound first k sp sp' :
+  pushaccmany_fill first k sp = Some sp' -> nth_error sp' first <> None ->
+  (first < length sp)%nat.
+Proof.
+elim: k sp' => [|k IH] sp' /=; first by case=> <- /nth_error_Some.
+case E: pushaccmany_fill => [sp1|] //; case Ei: nth_error => [it|] // [<-] _.
+by apply: (IH _ E); rw Ei.
+Qed.
+
 (** A stack word copied into a heap block (MAKESWITCHBLOCK). *)
 Definition item_value (it : stack_item) : value :=
   match it with SVal v => v | SRetAddr cp => Vretaddr cp end.
@@ -361,18 +385,16 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       let* v := nth_val sp n in
       Some (Continue (mkState (Cpos p) sp v env extra))
   | Ipushaccmany first size =>
-      (* PUSHACCMANY (rocq_interp.c:421-431): the effect of [size] times
-         [PUSH; ACC first]. After [sp -= size], the loop copies
-         [sp[first + i]], i.e. the old [sp[first + 1 - size + (i - 1)]], to
-         [sp[i - 1]] for [i = 1 .. size - 1]; then [sp[size - 1] = accu] and
-         [accu = sp[first]], which is the old accu when [first = size - 1].
-         When [first <= size - 2] the first read is a freshly reserved, not
-         yet written, slot, and [size = 0] writes [sp[-1]]: both make the
-         step undefined. *)
-      if (1 <=? size)%nat && (size <=? first + 1)%nat then
-        let* v := nth_val (SVal accu :: sp) (first + 1 - size) in
-        let* moved := slice sp (first + 1 - size) (size - 1) in
-        Some (Continue (mkState (Cpos p) (moved ++ SVal accu :: sp) v env extra))
+      (* PUSHACCMANY (rocq_interp.c:421-431, with the upstream fix
+         rocq-prover/rocq PR #22931, see c/DISCREPANCIES.md): [sp -= size;
+         sp[size - 1] = accu;] then [sp[i - 1] = sp[first + i]] for
+         [i = size - 1] down to [1] ([pushaccmany_fill]), and
+         [accu = sp[first]]: the effect of [size] times [PUSH; ACC first].
+         [size = 0] writes [sp[-1]], which makes the step undefined. *)
+      if (1 <=? size)%nat then
+        let* sp' := pushaccmany_fill first (size - 1) (SVal accu :: sp) in
+        let* v := nth_val sp' first in
+        Some (Continue (mkState (Cpos p) sp' v env extra))
       else None
   | Ipop n =>
       (* POP (rocq_interp.c:433-437): [sp += n] *)
@@ -619,13 +641,13 @@ Inductive step_rel : state -> outcome -> Prop :=
     nth_val (SVal accu :: sp) n = Some v ->
     step_rel (mkState pc sp accu env extra)
       (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
-| SR_pushaccmany pc sp accu env extra first size p v moved :
+| SR_pushaccmany pc sp accu env extra first size p sp' v :
     decode c pc = Some (Ipushaccmany first size, p) ->
-    (1 <= size <= first + 1)%nat ->
-    nth_val (SVal accu :: sp) (first + 1 - size) = Some v ->
-    slice sp (first + 1 - size) (size - 1) = Some moved ->
+    (1 <= size)%nat ->
+    pushaccmany_fill first (size - 1) (SVal accu :: sp) = Some sp' ->
+    nth_val sp' first = Some v ->
     step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (moved ++ SVal accu :: sp) v env extra))
+      (Continue (mkState (Cpos p) sp' v env extra))
 | SR_pop pc sp accu env extra n p sp' :
     decode c pc = Some (Ipop n, p) ->
     drop n sp = Some sp' ->
@@ -926,7 +948,7 @@ Qed.
       MAKESWITCHBLOCK) point to instruction starts inside the code, count
       operands are non-negative, [APPLY n] has [n >= 1] (n > 4 in
       practice), [APPTERM nargs slotsize] has [1 <= nargs <= slotsize],
-      [PUSHACCMANY first size] has [1 <= size <= first + 1],
+      [PUSHACCMANY first size] has [size >= 1],
       [PUSHENVACCMANY first size] has [size >= 1], MAKEBLOCK tags are at
       most [max_block_tag], and every SWITCH table has [nconst] + [nblock]
       entries.

@@ -25,6 +25,8 @@ Inductive word :=
 | WCode (c : Z)    (** code pointer ([Code_val] of a closure): index into [prog] *)
 | WRet (c : Z).    (** return address [StoreRA(pc)]: index into [prog] *)
 
+Global Instance word_inhabited : Inhabited word := populate (WInt 0).
+
 (** A heap block: its tag and its fields; [wosize] is the number of fields. *)
 Record block := Block { blk_tag : Z; blk_fields : list word }.
 
@@ -182,6 +184,22 @@ Definition step (prog : list Z) (σ σ' : state) : Prop :=
 Definition final (prog : list Z) (σ : state) (r : word) : Prop :=
   operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number STOP)) ∧ r = σ.(st_accu).
 
+(** The stack after [PUSHACCMANY first size] (with the upstream fix, see
+    the handler below): [ws] is [accu :: stk], the stack after
+    [sp[size - 1] = accu]; each of the [k = size - 1] iterations of the loop
+    [for (i = size - 1; i > 0; --i) sp[i - 1] = sp[first + i]] writes the
+    slot just below the ones already written, i.e. pushes the word [first]
+    slots below it. *)
+Fixpoint pushaccmany_fill (first k : nat) (ws : list word) : list word :=
+  match k with
+  | O => ws
+  | S k => let ws' := pushaccmany_fill first k ws in ws' !!! first :: ws'
+  end.
+
+Definition pushaccmany_stk (first size : Z) (a : word) (stk : list word) : list word :=
+  pushaccmany_fill (Z.to_nat first) (Z.to_nat size - 1) (a :: stk).
+Global Arguments pushaccmany_stk : simpl never.
+
 (** ** Further handlers, needed by the compiler (appended to the slice).
 
     A separate inductive, so that [handler] and the proofs about it stay as
@@ -196,15 +214,17 @@ Inductive handler_x (prog : list Z) : opcode → state → state → Prop :=
 | hx_pushacc pc stk accu env x h n w :
     operand prog pc = Some n → 0 ≤ n → (accu :: stk) !! Z.to_nat n = Some w →
     handler_x prog PUSHACC (St pc stk accu env x h) (St (pc + 1) (accu :: stk) w env x h)
-(* PUSHACCMANY first size: the size-1 words from sp[first+1-size] and accu are
-   pushed, then accu = sp[first]; defined only when no slot is read before
-   it is written (see PLAN.md, findings). *)
+(* PUSHACCMANY first size, with the upstream fix (rocq-prover/rocq PR #22931,
+   c/DISCREPANCIES.md): sp -= size; sp[size-1] = accu; then sp[i-1] =
+   sp[first+i] for i = size-1 down to 1 ([pushaccmany_stk]); accu =
+   sp[first]. Every slot read is written before, or is a slot of the old
+   stack. *)
 | hx_pushaccmany pc stk accu env x h first size w :
     operand prog pc = Some first → operand prog (pc + 1) = Some size →
-    1 ≤ size ≤ first + 1 → (Z.to_nat first ≤ length stk)%nat →
-    let stk' := take (Z.to_nat size - 1) (drop (Z.to_nat (first + 1 - size)) stk) ++ accu :: stk in
-    stk' !! Z.to_nat first = Some w →
-    handler_x prog PUSHACCMANY (St pc stk accu env x h) (St (pc + 2) stk' w env x h)
+    0 ≤ first → 1 ≤ size → (Z.to_nat first ≤ length stk)%nat →
+    pushaccmany_stk first size accu stk !! Z.to_nat first = Some w →
+    handler_x prog PUSHACCMANY (St pc stk accu env x h)
+      (St (pc + 2) (pushaccmany_stk first size accu stk) w env x h)
 (* sp += n *)
 | hx_pop pc stk accu env x h n :
     operand prog pc = Some n → 0 ≤ n → (Z.to_nat n ≤ length stk)%nat →

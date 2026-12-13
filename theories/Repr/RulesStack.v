@@ -27,7 +27,6 @@ Definition stack_view `{!typeG Σ} (L : vmlay) (ws0 : list word) (k : nat) (ts :
   replicate (stack_free L ws0 - k) (uninit value_ly) ++ ts ++ (ws `at_type` vmword L)%I.
 Arguments stack_view : simpl never.
 
-Global Instance word_inhabited : Inhabited word := populate (WInt 0).
 
 (** A slot type that can be weakened to another one. *)
 Definition slot_le `{!typeG Σ} (t1 t2 : type) : Prop := ∀ l, (l ◁ₗ t1 ⊢ l ◁ₗ t2).

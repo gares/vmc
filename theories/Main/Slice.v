@@ -56,11 +56,12 @@
       (in particular primitive-freeness).
     - [Hwf_lam : wf_lam #|ρ| lam] (Compile/SimCompile.v): the compiler's own side
       conditions (immediate constant tags, fewer than 245 non-constant
-      constructors, scoping, no [Llet] whose definition is a variable). A
-      hypothesis of every compiler theorem; discharged later from the
-      well-formedness of the inductive declarations in [Σ] and the
-      translation, except the [Llet] condition, which the optimiser does
-      not guarantee (see [wf_lam]).
+      constructors, scoping). A hypothesis of every compiler theorem;
+      discharged later from the well-formedness of the inductive
+      declarations in [Σ] and the translation. (Rocq 9.3.0's PUSHACCMANY
+      also required that no [Llet] has a variable as its definition; the
+      verified C has the upstream fix, rocq-prover/rocq PR #22931, see
+      c/DISCREPANCIES.md.)
     - [Hterm : eval ρ lam v] (L1 termination): the simulation is forward
       (L1 evaluation ⇒ L2 run), so the L1 value must exist. Discharged
       later either by the converse simulation (an L2 run to STOP comes from

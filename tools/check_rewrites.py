@@ -17,6 +17,10 @@ Checks (PLAN.md, workstream F, "Rewrite check"):
     the upstream file(s) of its row, near the recorded lines; every recorded
     single line holds an occurrence of one of the row's quoted originals.
 
+Rows of category `upstream-fix` (a later upstream bug fix applied on purpose,
+the only rewrites that change behaviour) are checked in the same way, their
+ORIG quoting the 9.3.0 code, and are listed in the report.
+
 Exit status 0 when everything passes (drift warnings allowed), 1 otherwise.
 
 Usage: check_rewrites.py [--window N] [--verbose]
@@ -175,6 +179,7 @@ class Row:
     lineno: int  # line in DISCREPANCIES.md
     location: str
     original: str
+    category: str = ""
     files: list = field(default_factory=list)  # [(name, [(lo, hi)])]
     spans: list = field(default_factory=list)
 
@@ -227,7 +232,7 @@ def parse_discrepancies(path):
         cells = split_row(l)
         if len(cells) < 6 or not re.match(r"^\d+$", cells[0]):
             continue
-        r = Row(cells[0], i, cells[1], cells[2])
+        r = Row(cells[0], i, cells[1], cells[2], cells[4])
         r.files = parse_location(cells[1])
         r.spans = [s for s in re.findall(r"`([^`]*)`", cells[2])]
         rows.append(r)
@@ -452,6 +457,14 @@ def main():
                 elif min(ds) > 0:
                     rep.warn("%s: recorded line %s:%d: nearest quoted original at distance %d"
                              % (tag, fname, lo, min(ds)))
+
+    # rows of category `upstream-fix`: deliberate behaviour changes (a later
+    # upstream bug fix applied to the 9.3.0 code); their ORIG still quotes
+    # 9.3.0 and is checked as above
+    fixes = [r.num for r in rows if "upstream-fix" in r.category]
+    if fixes:
+        rep.info("deliberate behaviour changes (upstream-fix rows): %s"
+                 % ", ".join("#" + n for n in fixes))
 
     uncovered = [r.num for r in rows if r.num not in covered_rows]
     rep.info("rows without an ORIG comment (attribute-only, runtime-model or extraction rows): %s"

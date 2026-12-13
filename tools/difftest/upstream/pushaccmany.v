@@ -1,5 +1,11 @@
 (** Upstream bug in Rocq 9.3.0's bytecode VM: [PUSHACCMANY] reads stack
     slots it has not written yet (found by the VMC proof, confirmed here).
+    Upstream issue rocq-prover/rocq#22930, fixed by PR rocq-prover/rocq#22931
+    (in Rocq 9.2.1, 9.3.1 and 9.4): [sp[size-1] = accu] first, then the loop
+    copies downwards. The verified C copy (c/src/vm_ext.c, [step_PUSHACCMANY])
+    has this fix (c/DISCREPANCIES.md, row 137, category [upstream-fix]), and
+    the proofs no longer exclude the [Llet]s below; this file still fails
+    (proves [False]) on the installed Rocq 9.3.0, which does not.
 
     Compile with plain Rocq (no plugin needed):
       opam exec --switch=. -- rocq c tools/difftest/upstream/pushaccmany.v
@@ -26,8 +32,8 @@
       from slots below the old top of stack that nothing has written (stale
       values of earlier computations), and [accu] becomes [sp[0]].
       The intended meaning (repeated [push; acc first]) would duplicate
-      [accu] three times. The rule should require [n >= nb - 1] (or the
-      interpreter should copy downwards).
+      [accu] three times. The upstream fix makes the interpreter copy
+      downwards.
 
     Optimised lambda ([Set Debug "vmlambda"]) of [t] below:
       let x := <match ...> in let y := x##1 in let w := y##1 in

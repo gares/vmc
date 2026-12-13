@@ -13,6 +13,7 @@ From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Lambda Require Import Syntax Optimize.
 From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
+From VMC.Compile Require SimCompile.
 From Stdlib Require Import ssreflect.
 Import ListNotations.
 
@@ -561,4 +562,23 @@ Proof. by vm_compute. Qed.
 (** A [let] whose definition can be substituted is reduced. *)
 Example t17_subst_let :
   vm_lambda (Llet x (Lrel 3) (Lapp (Lrel 0) [Lrel 0])) = Lapp (Lrel 3) [Lrel 3].
+Proof. by vm_compute. Qed.
+
+(** ** 18. Lets whose definition is a variable (Rocq 9.3.0's PUSHACCMANY
+    bug, rocq-prover/rocq#22930): the code starts with CONST0;
+    PUSHACCMANY 0 3, which the machine (with the upstream fix of PUSHACCMANY, PR #22931)
+    runs as three times PUSH; ACC 0. [wf_lam] no longer excludes it. *)
+
+Definition t18 := Llet x (int 0) (Llet x (Lrel 0) (Llet x (Lrel 0) (blk 1 [Lrel 2; Lrel 1; Lrel 0]))).
+
+Example t18_wf : SimCompile.wf_lam 0 t18 = true.
+Proof. by vm_compute. Qed.
+
+Example t18_code :
+  compile_program ge t18 =
+  mk_program []
+    [op CONST0; op PUSHACCMANY; 0; 3; op PUSHACC2; op PUSHACC4; op MAKEBLOCK3; 1; op POP; 3; op STOP] [].
+Proof. by vm_compute. Qed.
+
+Example t18_run : result (compile_program ge t18) [] = Some (Vblock 1 [Vint 0; Vint 0; Vint 0]).
 Proof. by vm_compute. Qed.

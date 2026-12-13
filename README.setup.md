@@ -108,7 +108,7 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 | `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program` and `Optimize.optimize` to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
 | `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the driver `vmcdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables) and `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser) |
 | `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, and the terms where `remove_let` yields a let of a variable) |
-| `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, not in 9.3.0) |
+| `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, 9.3.1 and 9.4, not in 9.3.0); the verified C copy has the fix (`c/DISCREPANCIES.md`, row 137) |
 
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
 runs) and reads the code words before relocation (`Vmemitcodes.to_patch` is
@@ -145,9 +145,10 @@ compares the extracted `Optimize.optimize` of it with the translation of
 `Genlambda.optimize`'s output: `optimize: same` (`same (identity)` when the
 pass changes nothing), `SKIP` (the unoptimised term is outside the IR) or
 `DIFF` (counted as a failure). Finally the plugin reports as `HAZARD` an
-`Llet` whose definition is a variable in the optimised term (excluded by the
-proofs' `wf_lam`) and a real `PUSHACCMANY n nb` with `n <= nb - 2`, which
-Rocq 9.3.0's interpreter executes wrongly (`tools/difftest/upstream/pushaccmany.v`).
+`Llet` whose definition is a variable in the optimised term and a real
+`PUSHACCMANY n nb` with `n <= nb - 2`, which Rocq 9.3.0's interpreter executes
+wrongly (`tools/difftest/upstream/pushaccmany.v`); the verified C copy has the
+upstream fix (rocq-prover/rocq#22931), so the proofs cover these terms.
 `-v` prints the raw and normalised listings of both sides. In a git worktree
 the script uses the main checkout's `_opam/` (run the build with
 `--root` the worktree, as the script does). Current corpus: 130 terms in
