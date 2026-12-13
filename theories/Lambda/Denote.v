@@ -437,6 +437,44 @@ elim/sconst_ind_all: c t => [tag|tag cs IH] t H; inversion H; subst.
   + by case/Forall_cons_iff: IH => IHa IH; constructor; [apply: IHa|apply: IHl].
 Qed.
 
+(** ** Fixpoints *)
+
+(** The first [n] elements of related lists are related. *)
+Lemma Forall2_firstn {A B} (R : A -> B -> Prop) n l l' :
+  Forall2 R l l' -> Forall2 R (firstn n l) (firstn n l').
+Proof.
+move=> H; elim: H n => [|x y l1 l2 Hxy _ IH] [|n] /=; constructor => //; exact: IH.
+Qed.
+
+Lemma isConstruct_app_ctor ind c u l : isConstruct_app (mkApps (tConstruct ind c u) l).
+Proof. by rw /isConstruct_app decompose_app_mkApps. Qed.
+
+(** The term a constructor value denotes is a constructor application. *)
+Lemma denote_isConstruct_app Σ v t : denote Σ v t -> is_ctor_value v -> isConstruct_app t.
+Proof. by case=> //= *; apply: isConstruct_app_ctor. Qed.
+
+(** The functions of a block of fixpoints denote the functions of the
+    substituted block. *)
+Lemma fix_vals_denote Σ ρ σ mfix defs n :
+  Forall2 (denote Σ) ρ σ -> otr_defs Σ mfix defs ->
+  Forall2 (denote Σ) (fix_vals ρ defs n)
+    (fix_subst_aux (tFix (map (map_def (subst σ 0) (subst σ (#|mfix| + 0))) mfix)) n).
+Proof.
+move=> Hρ Hd; elim: n => [|n IH] /=; constructor => //.
+exact: (den_fix _ _ _ _ _ n [] [] Hρ Hd (Forall2_nil _)).
+Qed.
+
+(** The environment of the bodies of a block of fixpoints denotes the
+    substitution PCUIC's [unfold_fix] applies to them. *)
+Lemma fix_env_denote Σ ρ σ mfix defs :
+  Forall2 (denote Σ) ρ σ -> otr_defs Σ mfix defs ->
+  Forall2 (denote Σ) (fix_env ρ defs)
+    (fix_subst (map (map_def (subst σ 0) (subst σ (#|mfix| + 0))) mfix) ++ σ).
+Proof.
+move=> Hρ Hd; rw /fix_env /fix_subst length_map -(Forall2_length Hd).
+by apply: Forall2_app => //; apply: fix_vals_denote.
+Qed.
+
 (** ** Soundness of evaluation *)
 
 Section Sound.
@@ -655,7 +693,10 @@ Proof.
     exists (subst σ 0 t1); split => //.
     exact: sval_denote (sval_term_subst _ _ _ _ _ Hsv).
   - (* Lfix *)
-    admit.
+    move=> {}ρ init defs t σ /otr_Lfix_inv [mfix [Hs Hd]] Hρ Hwt.
+    have [_ Hr] := sred_wt _ _ _ Hs Hwt.
+    exists (subst σ 0 (tFix mfix init)); split => //.
+    exact: (den_fix _ _ _ _ _ _ [] [] Hρ Hd (Forall2_nil _)).
   - (* no arguments *)
     move=> {}ρ ts σ Hts _ _; inversion Hts; subst.
     by exists []; split; constructor.
@@ -705,12 +746,46 @@ Proof.
     exists (mkApps (mkApps h ts0) ts); split; first by constructor; apply: refl_red.
     by rw -mkApps_app; apply: den_accu => //; apply: Forall2_app.
   - (* partial application of a fixpoint *)
-    admit.
+    move=> {}ρ defs i args vs d Hne Hd Hle t ts Hden Hvs _.
+    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+    exists (mkApps (mkApps (subst σ0 0 (tFix mfix i)) ts0) ts).
+    split; first by constructor; apply: refl_red.
+    by rw -mkApps_app; apply: den_fix => //; apply: Forall2_app.
   - (* a fixpoint stuck on an accumulator *)
-    admit.
+    move=> {}ρ defs i args vs d a aargs Hne Hd Hnth t ts Hden Hvs _.
+    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+    have Hall := Forall2_app Hargs Hvs.
+    have [tacc [Htacc Hdacc]] := Forall2_nth_error_Some _ _ Hall Hnth.
+    exists (mkApps (mkApps (subst σ0 0 (tFix mfix i)) (firstn (lf_rarg d) (ts0 ++ ts) ++ [tacc]))
+              (skipn (S (lf_rarg d)) (ts0 ++ ts))).
+    split.
+      rw -!mkApps_app -app_assoc /= (firstn_skipn_middle _ _ Htacc).
+      by constructor; apply: refl_red.
+    apply: den_accu; last exact: Forall2_skipn.
+    apply: da_fix Hdacc Hρ Hdefs (Forall2_firstn _ _ _ _ Hall) Hd _.
+    by apply: firstn_length_le; have := nth_error_Some_length Hnth; lia.
   - (* unfolding of a fixpoint *)
-    admit.
-Admitted.
+    move=> {}ρ defs i args vs d ids b vr {}v Hne Hd Hbody Hnth Hctor _ IH t ts Hden Hvs Hwt.
+    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+    have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
+    move: Hbd; rw Hbody => /otr_Llam_inv [Hn Hb].
+    have Hall := Forall2_app Hargs Hvs.
+    have [tr [Htr Hdr]] := Forall2_nth_error_Some _ _ Hall Hnth.
+    have Hcons : is_constructor (rarg dd) (ts0 ++ ts).
+      by rw /is_constructor Hrarg Htr; apply: denote_isConstruct_app Hdr Hctor.
+    set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix.
+    have Hunf : unfold_fix mfix' i = Some (rarg dd, subst (fix_subst mfix' ++ σ0) 0 (dbody dd)).
+      rw /unfold_fix nth_error_map Hdd /= subst_app_simpl fix_subst_length length_map /=.
+      by rw Nat.add_0_r.
+    have Hstep : Σ ;;; Γ |- mkApps (tFix mfix' i) (ts0 ++ ts) ⇝
+                   mkApps (subst (fix_subst mfix' ++ σ0) 0 (dbody dd)) (ts0 ++ ts).
+      exact: red_fix Hunf Hcons.
+    have Hden' := den_clos _ _ _ _ _ _ (fix_env_denote _ _ _ _ _ Hρ Hdefs) Hn Hb.
+    move: Hwt; rw -mkApps_app => Hwt.
+    have [t' [[Ht'] Hdv]] := IH _ _ Hden' Hall (welltyped_red _ wfΣ _ _ _ Hwt (sq (red1_red _ _ _ _ Hstep))).
+    exists t'; split => //; constructor.
+    exact: red_step Hstep Ht'.
+Qed.
 
 (** Soundness of evaluation, for any code of a term: in particular for the
     code the VM runs ([vm_lambda_of_term], OptimizeCorrect.v). The typing
