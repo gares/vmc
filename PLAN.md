@@ -155,6 +155,15 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [ ] VM test-suite and benchmark on a Rocq built with the verified interpreter (hybrid `rocq_interp.c`, local Rocq build scripted in setup.sh)
 
 **Later milestones**
+- [ ] Before M4: speed up the RefinedC proofs (deferred by user decision; files up to 2 minutes are acceptable until then). Cost model: `liRStep` decides inline side conditions only with `done` and shelves the rest; `normalize_hook` = `autorewrite with lithium_rewrite`, whose conditional hints (`using lia` / `using can_solve`) run a solver at every match; rules with `CanSolve` premises run the full `solve_goal` to pick a rule; `solve_goal` = normalize, `reduce_closed_Z`, `enrich_context`, blind `case_bool_decide`/`case_decide`/`case_match`, then `refined_solver lia` (backtracks over every `∨`) on the whole symbolic context; shelved goals then go through our `sidecond_hook` and every `rc::tactics` line in turn, each failure costing a failed `lia`. Ideas, by expected gain:
+  - coarser Lithium rules that settle a whole update with one pure side condition (as the whole-array stack rules did for APPLY1–4): block field writes/copies in loops (GRAB, CLOSURE, ACCUMULATE, MAKEBLOCK), multi-word pushes (MAKESWITCHBLOCK), header reads;
+  - fewer conditional `lithium_rewrite` hints: replace `using lia` hints by unconditional normal forms or by rules, so normalisation stops calling `lia` per subterm;
+  - avoid `CanSolve`-gated rule choices on hot paths, or give them a cheap dedicated solver instead of `solve_goal`;
+  - keep the context small for `lia`: seal large definitions (`vm_mem`, `collect`, `blk_tys`, `vmlay_set_addr`) so `simpl`/`case_match` do not unfold them, clear or hide unrelated hypotheses in `sidecond_hook`, and state postconditions without `if bool_decide` (one spec per branch, or a relation) to avoid blind case splits;
+  - target `rc::tactics` per goal shape (match on the goal and dispatch) instead of `all: try by …` lists, so goals are not fed to tactics that fail slowly;
+  - extract C helper functions to shrink each proof's context (as `rocq_makeswitchblock_save`; MAKESWITCHBLOCK's part after the save call is a candidate), with `ORIG:` and `DISCREPANCIES.md` rows;
+  - reduce `Qed` time: `abstract` large side-condition proofs, or `Opaque`/sealing so the kernel re-check does not unfold;
+  - profile before changing (`Set Ltac Profiling`, `scripts/rocq-timing.sh`): the APPLY1 profile was ~45% autorewrite, ~44% `solve_goal`.
 - [ ] M4, primitive int63: primitive-operation reduction in L0, `CHECK*INT63` handlers with the `CheckPrimArgs` fallback (64-bit native uint63 only)
 - [ ] M5, primitive floats: `CHECK*FLOAT` and `rocq_float64.c`, with trusted external specifications against SpecFloat (Caesium has no floats)
 - [ ] M6, `vm_compute` (last): readback (`vnorm.ml`) and the theorem that `vm_compute` returns a term convertible to its input
