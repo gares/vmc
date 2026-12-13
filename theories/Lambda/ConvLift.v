@@ -24,7 +24,7 @@
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduction PCUICLiftSubst.
 From VMC.Lambda Require Import Syntax Translate Eval Denote.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -164,13 +164,181 @@ elim/lambda_ind': l k => /=.
 - by move=> d c IHd IHc k [/IHd -> /IHc ->].
 Qed.
 
+Lemma liftL_mkLlam n k ids l :
+  liftL n k (mkLlam ids l) = mkLlam ids (liftL n (k + #|ids|) l).
+Proof.
+case: ids => [|id ids] /=; first by rw Nat.add_0_r.
+case: l => //= ids' b'; do 2 f_equal; rw length_app /=; lia.
+Qed.
+
+Lemma liftL_mkLapp n k f args :
+  liftL n k (mkLapp f args) = mkLapp (liftL n k f) (map (liftL n k) args).
+Proof. case: args => [|a args] //=; case: f => //= f' args'; by rw map_app. Qed.
+
+Lemma closedL_mkLlam k ids b : closedL (k + #|ids|) b -> closedL k (mkLlam ids b).
+Proof.
+case: ids => [|id ids] /=; first by rw Nat.add_0_r.
+case: b => //= ids' b'; rw length_app /=.
+by rw (_ : k + S (#|ids| + #|ids'|) = k + S #|ids| + #|ids'|); first lia.
+Qed.
+
+Lemma closedL_Lrels K a : a <= K -> forallb (closedL K) (Lrels a).
+Proof. elim: a => //= a IH H; apply/andP; split; [apply/Nat.ltb_spec0; lia | apply: IH; lia]. Qed.
+
+Lemma closedL_expand_constructor tag np a : closedL 0 (expand_constructor tag np a).
+Proof.
+apply: closedL_mkLlam; rw /= repeat_length.
+case: a => [|a] //=; apply/andP; split; [apply/Nat.ltb_spec0; lia|].
+apply: closedL_Lrels; lia.
+Qed.
+
+Lemma liftL_expand_constructor n k tag np a :
+  liftL n k (expand_constructor tag np a) = expand_constructor tag np a.
+Proof. apply: (liftL_closed _ 0) => //; [exact: closedL_expand_constructor | lia]. Qed.
+
+Lemma opt_list_map_option_map {A B} (f : A -> B) l :
+  opt_list (map (option_map f) l) = option_map (map f) (opt_list l).
+Proof.
+elim: l => [|[a|] l IH] //=; rw IH; by case: (opt_list l).
+Qed.
+
+Lemma makeblock_lift n k tag np a args :
+  makeblock tag np a (map (liftL n k) args) = option_map (liftL n k) (makeblock tag np a args).
+Proof.
+rw /makeblock length_map; case: ifP => _ /=.
+  by rw liftL_mkLapp liftL_expand_constructor.
+case: ifP => _ //=; by case: a.
+Qed.
+
+Lemma lambda_of_construct_lift Σ n k ind c largs :
+  lambda_of_construct Σ ind c (map (option_map (liftL n k)) largs) =
+  option_map (liftL n k) (lambda_of_construct Σ ind c largs).
+Proof.
+rw /lambda_of_construct; case: (lookup_constructor Σ ind c) => [[[mib oib] cdecl]|] //.
+rw length_map; case: ifP => _.
+  rw -map_skipn opt_list_map_option_map.
+  case: (opt_list _) => [args|] //=; exact: makeblock_lift.
+exact: (makeblock_lift _ _ _ _ _ []).
+Qed.
+
+Lemma lambda_of_pred_lift n k p lt :
+  lambda_of_pred (map_predicate_k id (lift n) k p) (option_map (liftL n (#|pcontext p| + k)) lt) =
+  option_map (liftL n k) (lambda_of_pred p lt).
+Proof.
+rw /lambda_of_pred /=; case: ifP => _ //; case: lt => [lt|] //=.
+by rw liftL_mkLlam List.length_rev length_map Nat.add_comm.
+Qed.
+
+Definition liftL_brs n k (bs : list (list aname * lambda)) :=
+  map (fun '(ids, b) => (ids, liftL n (k + #|ids|) b)) bs.
+
+Lemma lambda_of_branches_lift Σ n k ctors brs :
+  Forall (fun br => forall k, lambda_of_term Σ (lift n k (bbody br)) =
+                              option_map (liftL n k) (lambda_of_term Σ (bbody br))) brs ->
+  lambda_of_branches ctors (map_branches_k (lift n) id k brs)
+    (map (fun br => lambda_of_term Σ (bbody br)) (map_branches_k (lift n) id k brs)) =
+  option_map (fun '(cs, bs) => (map (liftL n k) cs, liftL_brs n k bs))
+    (lambda_of_branches ctors brs (map (fun br => lambda_of_term Σ (bbody br)) brs)).
+Proof.
+elim: brs ctors => [|br brs IH] [|cd ctors] //= HF; inversion HF as [|? ? Hbr Hbrs]; subst.
+rw (Hbr (#|bcontext br| + k)).
+case: (lambda_of_term Σ (bbody br)) => [lb|] //=.
+case: ifP => // /andP [_ /Nat.eqb_spec Hlen].
+rw (IH ctors Hbrs).
+case: (lambda_of_branches ctors brs _) => [[cs bs]|] //=.
+case: Nat.eqb_spec => Ha /=.
+  by rw Hlen Ha.
+by rw /= List.length_rev length_map Nat.add_comm.
+Qed.
+
+Section LotLift.
+Context (Σ : global_env).
+Local Abbreviation lot := (lambda_of_term Σ).
+
+Lemma spine_default h la :
+  ~~ isApp h -> ~~ isConstruct h ->
+  lambda_of_spine Σ h la =
+  match lot h, opt_list la with
+  | Some lf, Some las => Some (Lapp lf las)
+  | _, _ => None
+  end.
+Proof. by case: h. Qed.
+
+Lemma spine_default_lift n k h la :
+  ~~ isApp h -> ~~ isConstruct h ->
+  lot (lift n k h) = option_map (liftL n k) (lot h) ->
+  lambda_of_spine Σ (lift n k h) (map (option_map (liftL n k)) la) =
+  option_map (liftL n k) (lambda_of_spine Σ h la).
+Proof.
+move=> Ha Hc E.
+rw (spine_default h) // spine_default ?E ?opt_list_map_option_map; try by case: h Ha Hc E.
+case: (lot h) => [lf|] //=; by case: (opt_list la).
+Qed.
+
+(** The translation commutes with lifting. *)
+Lemma lot_lift_spine n t :
+  (forall k, lot (lift n k t) = option_map (liftL n k) (lot t)) *
+  (forall k la, lambda_of_spine Σ (lift n k t) (map (option_map (liftL n k)) la) =
+               option_map (liftL n k) (lambda_of_spine Σ t la)).
+Proof.
+elim/term_forall_list_ind: t.
+all: try (by intros; split => [k|k la]; [|apply: spine_default_lift]).
+- move=> i; have E k : lot (lift n k (tRel i)) = option_map (liftL n k) (lot (tRel i)).
+    rw /=; case: Nat.leb_spec; case: Nat.ltb_spec => //= *; f_equal; f_equal; lia.
+  by split => // k la; apply: spine_default_lift.
+- move=> na A [IHA _] B [IHB _].
+  have E k : lot (lift n k (tProd na A B)) = option_map (liftL n k) (lot (tProd na A B)).
+    rw /= IHA IHB; case: (lot A) => [ld|] //=; case: (lot B) => [lc|] //=.
+    by rw Nat.add_1_r.
+  by split => // k la; apply: spine_default_lift.
+- move=> na A _ b [IHb _].
+  have E k : lot (lift n k (tLambda na A b)) = option_map (liftL n k) (lot (tLambda na A b)).
+    rw /= IHb; case: (lot b) => [lb|] //=.
+    by move: (liftL_mkLlam n k [na] lb) => /= ->; rw Nat.add_1_r.
+  by split => // k la; apply: spine_default_lift.
+- move=> f a [_ IHf] [IHa _].
+  split => [k|k la].
+  + rw (lot_tApp _ (lift n k f)) lot_tApp IHa.
+    exact: (IHf k [lot a]).
+  + by rw /= IHa -(IHf k (lot a :: la)).
+- move=> ind u; have E k : lot (lift n k (tInd ind u)) = option_map (liftL n k) (lot (tInd ind u)).
+    by case: u.
+  by split => // k la; apply: spine_default_lift.
+- move=> ind c u; split => [k|k la] /=.
+  + exact: (lambda_of_construct_lift _ _ _ _ _ []).
+  + exact: lambda_of_construct_lift.
+- move=> ci p [_ [_ [IHret _]]] c [IHc _] brs IHbrs.
+  have E k : lot (lift n k (tCase ci p c brs)) = option_map (liftL n k) (lot (tCase ci p c brs)).
+    change (lift n k (tCase ci p c brs)) with
+      (tCase ci (map_predicate_k id (lift n) k p) (lift n k c) (map_branches_k (lift n) id k brs)).
+    rw !lot_tCase IHc.
+    case: (lot c) => [lc|] //=.
+    rw /lambda_of_case; case: (lookup_inductive Σ (ci_ind ci)) => [[mib oib]|] //=.
+    case: ifP => // _.
+    rw [preturn _]/= IHret lambda_of_pred_lift.
+    rw (lambda_of_branches_lift _ _ _ _ brs).
+      apply: All_Forall; apply: (All_impl IHbrs) => br [_ [Hb _]]; exact: Hb.
+    case: (lambda_of_pred p _) => [pt|] //=.
+    by case: (lambda_of_branches _ _ _) => [[cs bs]|].
+  by split => // k la; apply: spine_default_lift.
+Qed.
+
+Lemma lot_lift_aux n k t :
+  lot (lift n k t) = option_map (liftL n k) (lot t).
+Proof. exact: (lot_lift_spine n t).1. Qed.
+
+End LotLift.
+
 (** The translation commutes with lifting. *)
 Lemma lot_lift Σ n k t :
   lambda_of_term Σ (lift n k t) = option_map (liftL n k) (lambda_of_term Σ t).
-Proof. Admitted.
+Proof. exact: lot_lift_aux. Qed.
 
 Lemma lot_closed Σ k t l : closedn k t -> lambda_of_term Σ t = Some l -> closedL k l.
-Proof. Admitted.
+Proof.
+move=> Hc E; apply: closedL_liftL1.
+have := lot_lift Σ 1 k t; rw lift_closed // E /= => -[] //.
+Qed.
 
 (** ** Renaming the free-variable atoms of a value *)
 
