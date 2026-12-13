@@ -1,0 +1,386 @@
+(** * Instruction boundaries of L2 runs
+
+    The conditions of the C handlers on the code they run (Refine/Progress.v,
+    [l2_instr]) hold at the instructions of compiled code, not at arbitrary
+    code positions: a reachable [pc] must be the start of an instruction the
+    compiler emitted. This file gives the generic argument, for a set [B] of
+    code positions ("boundaries", in Compile/Static.v the starts of the
+    emitted instructions):
+
+    - [lcheck B c q]: the instruction decoded at [q] sends control only to
+      positions of [B] (its successor, its labels, the entries of the closures
+      it builds: GRAB's and GRABREC's RESTART, 3 words back), and its operands
+      have the signs the C code needs (PUSHACC and PUSHFIELDS at least 1,
+      constants and ENSURESTACKCAPACITY non-negative, the SWITCH [sizes] word
+      non-negative; GRAB and GRABREC not at position 0);
+    - [binv B s]: [pc], every return address of the stack and the code
+      pointer of every closure (in [accu], [env], the stack, and their fields,
+      recursively; for a block of mutually recursive closures, every one of
+      its functions) is in [B] or the static [accumulate] code;
+    - [binv_star]: if every position of [B] passes [lcheck], the global data
+      satisfies the value part of [binv], and the initial state satisfies
+      [binv], every reachable state does.
+
+    The code pointers of [Vcode] (the labels saved by MAKESWITCHBLOCK),
+    [Vcodes] (the type vector of CLOSUREREC) and [Vretaddr] (return
+    addresses saved by MAKESWITCHBLOCK) are not constrained: no L2
+    instruction jumps to them. *)
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+From Stdlib Require Import ZArith List Lia.
+From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+Import ListNotations.
+
+Open Scope Z_scope.
+
+Section bound.
+Context (B : Z -> bool).
+
+Definition cp_ok (cp : codeptr) : bool :=
+  match cp with Cpos q => B q | Caccumulate => true end.
+
+Fixpoint vb (v : value) : bool :=
+  match v with
+  | Vblock _ fs => forallb vb fs
+  | Vclos cp _ fs => cp_ok cp && forallb vb fs
+  | Vinfix cps fs _ => forallb cp_ok cps && forallb vb fs
+  | _ => true
+  end.
+
+Definition ib (it : stack_item) : bool :=
+  match it with SVal v => vb v | SRetAddr cp => cp_ok cp end.
+
+Record binv (s : state) : Prop := {
+  bi_pc : cp_ok (st_pc s);
+  bi_accu : vb (st_accu s);
+  bi_env : vb (st_env s);
+  bi_stack : forallb ib (st_sp s) }.
+
+(** The local check of the instruction at [q]. *)
+Definition lcheck (c : code) (q : Z) : Prop :=
+  match decode c (Cpos q) with
+  | None => True
+  | Some (i, p') =>
+    match i with
+    | Iapply _ | Iappterm _ _ | Ireturn _ | Iaccumulate | Istop => True
+    | Ipushacc n | Ipushfields n => (1 <= n)%nat /\ B p'
+    | Iclosure _ lbl => B p' /\ B lbl
+    | Ipush_retaddr ra => B p' /\ B ra
+    | Igrab _ => 1 <= q /\ B p' /\ B (p' - 3)
+    | Igrabneg _ => 1 <= q /\ B p'
+    | Iswitch nc nb =>
+        0 <= nc /\ 0 <= nb /\ (forall w, fetch c (q + 1) = Some w -> 0 <= w) /\
+        forall j ofs, 0 <= j < nc + nb -> fetch c (p' + j) = Some ofs -> B (p' + ofs)
+    | Ibranch lbl => B lbl
+    | Iclosurerec _ _ tl lbls => B p' /\ forallb B tl /\ forallb B lbls
+    | Imakeswitchblock tl sl _ _ => B p' /\ B tl /\ B sl
+    | Igrabrec n => 1 <= q /\ B p' /\ B (p' + 1) /\ (n <> 0%nat -> B (p' - 3))
+    | Iconst n | Ipushconst n | Iensurestackcapacity n => 0 <= n /\ B p'
+    | _ => B p'
+    end
+  end.
+
+(** ** Values *)
+
+Lemma ibs_vals vs sp : forallb ib (map SVal vs ++ sp) = forallb vb vs && forallb ib sp.
+Proof. elim: vs => //= v vs ->. by rw andbA. Qed.
+
+Lemma ibs_skipn n sp : forallb ib sp -> forallb ib (skipn n sp).
+Proof. elim: n sp => [|n IH] [|it sp] //= /andP [_ H]. exact: IH. Qed.
+
+Lemma nth_val_vb sp n v : forallb ib sp -> nth_val sp n = Some v -> vb v.
+Proof.
+rw /nth_val => /forallb_forall H. case E: nth_error => [[w|]|] // [<-].
+exact: (H _ (nth_error_In _ _ E)).
+Qed.
+
+Lemma field_vb v n w : vb v -> field v n = Some w -> vb w.
+Proof.
+case: v => //= [t fs|cp info fs|cps fs j] H.
+- move=> E. exact: (proj1 (forallb_forall _ _) H _ (nth_error_In _ _ E)).
+- case: n => [|[|n]] //= => [[<-]//|E]. move: H => /andP [_ /forallb_forall H].
+  exact: (H _ (nth_error_In _ _ E)).
+- rw /rec_field. case: ifP => _; first by case: ifP => // _ [<-].
+  move: H => /andP [_ /forallb_forall H] E. exact: (H _ (nth_error_In _ _ E)).
+Qed.
+
+Lemma offset_closure_vb v ofs w : vb v -> offset_closure v ofs = Some w -> vb w.
+Proof.
+rw /offset_closure. case: ifP => _; first by case: v => //= > H [<-].
+case: v => //= cps fs i H. case: ifP => // _ [<-]. done.
+Qed.
+
+Lemma fields_from_vb v k n vs : vb v -> fields_from v k n = Some vs -> forallb vb vs.
+Proof.
+move=> Hv. elim: n k vs => [|n IH] k vs /=; first by case=> <-.
+case E: field => [w|] //. case E': fields_from => [ws|] // [<-] /=.
+rw (field_vb _ _ _ Hv E). exact: IH E'.
+Qed.
+
+Lemma code_val_vb v cp : vb v -> code_val v = Some cp -> cp_ok cp.
+Proof.
+case: v => //= [cp' info fs /andP [H _] [<-] //|cps fs i /andP [/forallb_forall H _] E].
+exact: (H _ (nth_error_In _ _ E)).
+Qed.
+
+Lemma slice_vb sp k n ws : forallb ib sp -> slice sp k n = Some ws -> forallb vb (map item_value ws).
+Proof.
+rw /slice => /(ibs_skipn k) H. case: Nat.eqb => // [[<-]].
+move: (skipn k sp) H => l. elim: n l => [|n IH] [|it l] //= /andP [Hi Hl].
+rw (IH _ Hl) andbT. by case: it Hi.
+Qed.
+
+Lemma saved_stack_vb a sp sz v : forallb ib sp -> saved_stack a sp sz = Some v -> vb v.
+Proof.
+move=> Hs. case: sz => [|sz] /=; first by case=> <-.
+case: is_tailrec_switch => [b|] //. case E: slice => [ws|] // [<-] /=. exact: slice_vb E.
+Qed.
+
+Lemma pop_frame_vb sp ra e x sp' :
+  pop_frame sp = Some (ra, e, x, sp') -> forallb ib sp ->
+  cp_ok ra /\ vb e /\ forallb ib sp'.
+Proof. move=> /pop_frame_inv -> /= /andP [Hra /andP [He Hs]]. done. Qed.
+
+(** The two counts of a decoded SWITCH are non-negative. *)
+Lemma decode_switch_nonneg c q nc nb p :
+  decode c (Cpos q) = Some (Iswitch nc nb, p) -> 0 <= nc /\ 0 <= nb.
+Proof.
+rw /decode. case: fetch => [w|] //=. case: opcode_of_word => [o|] //=.
+destruct o; cbn iota beta zeta;
+  repeat match goal with
+         | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
+         | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
+         | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
+         | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         end;
+  move=> H; try discriminate H; case: H => <- <- _.
+have Hm : 0 <= z mod 2 ^ 32 by apply: (proj1 (Z.mod_pos_bound _ _ _)); lia.
+split; [exact/Z.shiftr_nonneg | apply/Z.land_nonneg; by left].
+Qed.
+
+(** ** One step *)
+
+Section step.
+Context (c : code) (gd : list value).
+Hypothesis Hc : forall q, B q -> lcheck c q.
+Hypothesis Hgd : forallb vb gd.
+
+Lemma binv_accumulate pc p0 sp accu env extra s' :
+  binv (mkState pc sp accu env extra) ->
+  exec c gd Iaccumulate p0 (mkState pc sp accu env extra) = Some (Continue s') -> binv s'.
+Proof.
+case=> /= _ Ha He Hs. case: env He => //= cp info fs /andP [Hcp Hfs].
+case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
+case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+move: Hs. rw ibs_vals => /andP [Hargs Hs].
+case: (pop_frame_vb _ _ _ _ _ E2 Hs) => Hra [Hve Hs2].
+constructor=> //=. by rw Hcp forallb_app Hfs Hargs.
+Qed.
+
+Lemma gd_vb n v : nth_error gd n = Some v -> vb v.
+Proof. move=> E. exact: (proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E)). Qed.
+
+Lemma binv_step s s' : binv s -> step c gd s = Some (Continue s') -> binv s'.
+Proof.
+case: s => pc sp accu env extra Hinv. rw /step. cbn [st_pc].
+case Hd: decode => [[i p]|] // Hex.
+case: (Hinv) => /= Hpc Ha He Hs.
+case: pc Hinv Hd Hex Hpc => [q|] Hinv Hd Hex Hpc; last first.
+{ move: Hd => /= [Ei Ep]; subst i p. exact: binv_accumulate Hinv Hex. }
+have := Hc _ Hpc. rw /lcheck Hd => Hok. clear Hinv.
+case: i Hd Hex Hok => /=.
+(* Iacc *)
+- move=> n Hd. case E: nth_val => [v|] // [<-] Hok.
+  constructor=> //=. exact: nth_val_vb Hs E.
+(* Ipush *)
+- move=> Hd [<-] Hok. constructor=> //=. by rw Ha Hs.
+(* Ipushacc *)
+- move=> n Hd. case E: nth_val => [v|] // [<-] [_ Hok].
+  have Hs' : forallb ib (SVal accu :: sp) by rw /= Ha Hs.
+  constructor=> //=. exact: nth_val_vb Hs' E.
+(* Ipushaccmany *)
+- move=> first [|size] Hd //.
+  case E1: pushaccmany_fill => [sp'|] //. case E2: nth_val => [v|] // [<-] Hok.
+  have Hs1 : forallb ib (SVal accu :: sp) by rw /= Ha Hs.
+  have HP : Forall (fun it => ib it) (firstn (S first) (SVal accu :: sp)).
+  { apply/Forall_forall => it Hin. apply: (proj1 (forallb_forall _ _) Hs1).
+    rw -(firstn_skipn (S first) (SVal accu :: sp)). apply: in_or_app. by left. }
+  case: (fill_inv _ _ _ _ _ E1 HP) => nw [Esp' [_ Hnw]]. subst sp'.
+  have Hs' : forallb ib (nw ++ SVal accu :: sp).
+  { rw forallb_app Hs1 andbT. by apply/forallb_forall => it /(proj1 (Forall_forall _ _) Hnw). }
+  constructor=> //=. exact: nth_val_vb Hs' E2.
+(* Ipop *)
+- move=> n Hd. case E: drop => [sp1|] // [<-] Hok.
+  case: (drop_inv _ _ _ E) => -> _. constructor=> //=. exact: ibs_skipn.
+(* Ienvacc *)
+- move=> n Hd. case E: field => [v|] // [<-] Hok. constructor=> //=. exact: field_vb He E.
+(* Ipushenvacc *)
+- move=> n Hd. case E: field => [v|] // [<-] Hok.
+  constructor=> //=; [exact: field_vb He E|by rw Ha Hs].
+(* Ipushenvaccmany *)
+- move=> first [|size] Hd //.
+  case E1: field => [v|] //. case E2: fields_from => [vs|] // [<-] Hok.
+  constructor=> //=; first exact: field_vb He E1.
+  by rw ibs_vals (fields_from_vb _ _ _ _ He E2) /= Ha Hs.
+(* Ipush_retaddr *)
+- move=> ra Hd [<-] [Hok1 Hok2]. constructor=> //=. by rw Hok2 He Hs.
+(* Iapply *)
+- move=> [|n] Hd //. case E: code_val => [cp|] // [<-] _.
+  constructor=> //=. exact: code_val_vb Ha E.
+(* Iapply_short *)
+- move=> n Hd. case E1: pop_vals => [[args sp1]|] //. case E: code_val => [cp|] // [<-] Hok.
+  case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+  move: Hs. rw ibs_vals => /andP [Hargs Hs].
+  constructor=> //=; first exact: code_val_vb Ha E.
+  by rw ibs_vals Hargs /= Hok He Hs.
+(* Iappterm *)
+- move=> [|n] slot Hd //. case: (Nat.leb_spec (S n) slot) => // Hn.
+  case E1: pop_vals => [[args sp1]|] //. case E2: drop => [sp2|] //. case E: code_val => [cp|] // [<-] _.
+  case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp. case: (drop_inv _ _ _ E2) => -> _.
+  move: Hs. rw ibs_vals => /andP [Hargs Hs].
+  constructor=> //=; first exact: code_val_vb Ha E.
+  by rw ibs_vals Hargs (ibs_skipn _ _ Hs).
+(* Ireturn *)
+- move=> n Hd. case E1: drop => [sp1|] //. case: (drop_inv _ _ _ E1) => Esp1 _. subst sp1.
+  have Hs1 := ibs_skipn n _ Hs. case: extra => [|e].
+  + case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-] _.
+    case: (pop_frame_vb _ _ _ _ _ E2 Hs1) => Hra [Hve Hs2]. by constructor.
+  + case E: code_val => [cp|] // [<-] _. constructor=> //=. exact: code_val_vb Ha E.
+(* Irestart *)
+- move=> Hd. case: env He => //= cp info [|e args] He //= [<-] Hok.
+  move: He => /andP [_ /andP [He Hargs]].
+  constructor=> //=. by rw ibs_vals Hs andbT.
+(* Igrab *)
+- move=> n Hd. case: (Nat.leb_spec n extra) => Hn.
+  + case=> <- [_ [Hok _]]. by constructor.
+  + case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
+    move=> [_ [_ Hok3]].
+    case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+    move: Hs. rw ibs_vals => /andP [Hargs Hs].
+    case: (pop_frame_vb _ _ _ _ _ E2 Hs) => Hra [Hve Hs2].
+    constructor=> //=. by rw Hok3 He Hargs.
+(* Igrabneg *)
+- move=> n Hd [<-] [_ Hok]. by constructor.
+(* Iclosure *)
+- move=> nv lbl Hd. case E: pop_vals => [[fvs sp2]|] // [<-] [Hok Hlbl].
+  have [Esp _] := pop_vals_inv _ _ _ _ E.
+  have Hs1 : forallb ib (if nv is O then sp else SVal accu :: sp) by case: (nv) => //=; rw Ha Hs.
+  move: Hs1. rw Esp ibs_vals => /andP [Hfvs Hs2].
+  constructor=> //=. by rw Hlbl Hfvs.
+(* Imakeblock *)
+- move=> [|k] tag Hd; case: andb => //.
+  + case=> <- Hok. by constructor.
+  + case E: pop_vals => [[fs sp1]|] // [<-] Hok.
+    case: (pop_vals_inv _ _ _ _ E) => Esp _. subst sp.
+    move: Hs. rw ibs_vals => /andP [Hfs Hs].
+    constructor=> //=. by rw Ha Hfs.
+(* Iswitch *)
+- move=> nc nb Hd Hx [Hnc [Hnb [_ Hok]]].
+  case: (exec_switch c gd nc nb p (mkState (Cpos q) sp accu env extra) s' Hnc Hnb Hx) => idx [ofs [Hi [Eo ->]]].
+  constructor=> //=. exact: Hok Hi Eo.
+(* Ipushfields *)
+- move=> n Hd. case E: fields_from => [vs|] // [<-] [_ Hok].
+  constructor=> //=. by rw ibs_vals (fields_from_vb _ _ _ _ Ha E) Hs.
+(* Igetfield *)
+- move=> n Hd. case E: field => [v|] // [<-] Hok. constructor=> //=. exact: field_vb Ha E.
+(* Iensurestackcapacity *)
+- move=> sz Hd [<-] [_ Hok]. by constructor.
+(* Iconst *)
+- move=> n Hd [<-] [_ Hok]. by constructor.
+(* Ipushconst *)
+- move=> n Hd [<-] [_ Hok]. constructor=> //=. by rw Ha Hs.
+(* Igetglobal *)
+- move=> n Hd. case E: nth_error => [v|] // [<-] Hok. constructor=> //=. exact: gd_vb E.
+(* Ipushgetglobal *)
+- move=> n Hd. case E: nth_error => [v|] // [<-] Hok.
+  constructor=> //=; [exact: gd_vb E|by rw Ha Hs].
+(* Iaccumulate *)
+- move=> Hd Hx _.
+  have Hi : binv (mkState (Cpos q) sp accu env extra) by split.
+  exact: binv_accumulate Hi Hx.
+(* Imakeswitchblock *)
+- move=> typlbl swlbl annot sz Hd. case E1: field => [atom|] //. case E2: tag_of => [t|] //.
+  case: orb => //. case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] [Hok _].
+  constructor=> //=. by rw Ha (gd_vb _ _ E3) He (saved_stack_vb _ _ _ _ Hs E4).
+(* Ibranch *)
+- move=> lbl Hd [<-] Hok. by constructor.
+(* Iclosurerec *)
+- move=> nv start tl lbls Hd. case: ifP => // _.
+  case E: pop_vals => [[fvs sp2]|] // [<-] [Hok [_ Hlbl]].
+  have [Esp _] := pop_vals_inv _ _ _ _ E.
+  have Hs1 : forallb ib (if nv is O then sp else SVal accu :: sp) by case: (nv) => //=; rw Ha Hs.
+  move: Hs1. rw Esp ibs_vals => /andP [Hfvs Hs2].
+  constructor=> //=. apply/andP; split; first by elim: (lbls) Hlbl => //= l ls IH /andP [-> /IH].
+  by rw forallb_app Hfvs.
+(* Igrabrec *)
+- move=> n Hd. case: (Nat.leb_spec n extra) => Hn.
+  + case E1: nth_val => [v|] //. have Hv : vb v := nth_val_vb _ _ _ Hs E1. case: is_accu.
+    * case E2: pop_vals => [[args sp1]|] //. case E3: pop_vals => [[w sp2]|] //.
+      case E4: pop_vals => [[rest sp3]|] //. case E5: pop_frame => [[[[ra e] x] sp4]|] // [<-].
+      move=> [_ [Hok _]].
+      case: (pop_vals_inv _ _ _ _ E2) => Esp _. case: (pop_vals_inv _ _ _ _ E3) => Esp1 _.
+      case: (pop_vals_inv _ _ _ _ E4) => Esp2 _. subst sp sp1 sp2.
+      move: Hs. rw !ibs_vals => /andP [Hargs /andP [_ /andP [Hrest Hs]]].
+      case: (pop_frame_vb _ _ _ _ _ E5 Hs) => Hra [Hve Hs2].
+      constructor=> //=. by rw Hv Hok He Hargs Hrest.
+    * case E2: field => [info|] //. case: info E2 => // ofs E2. case E3: offset_closure => [env'|] // [<-].
+      move=> [_ [_ [Hok _]]].
+      constructor=> //=. exact: offset_closure_vb He E3.
+  + case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
+    move=> [_ [_ [_ Hok]]].
+    have {}Hok : B (p - 3) by apply: Hok; lia.
+    case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+    move: Hs. rw ibs_vals => /andP [Hargs Hs].
+    case: (pop_frame_vb _ _ _ _ _ E2 Hs) => Hra [Hve Hs2].
+    constructor=> //=. by rw Hok He Hargs.
+(* Ioffsetclosure *)
+- move=> n Hd. case E: offset_closure => [v|] // [<-] Hok.
+  constructor=> //=. exact: offset_closure_vb He E.
+(* Ipushoffsetclosure *)
+- move=> n Hd. case E: offset_closure => [v|] // [<-] Hok.
+  constructor=> //=; [exact: offset_closure_vb He E|by rw Ha Hs].
+(* Istop *)
+- done.
+Qed.
+
+Lemma binv_star s s' : binv s -> star c gd s s' -> binv s'.
+Proof.
+move=> Hs H. elim: H Hs => [s0|s0 s1 s2 Hst _ IH] Hs //.
+apply: IH. apply: binv_step Hs _. exact: step_sound.
+Qed.
+End step.
+End bound.
+
+(** ** Initial states
+
+    A state whose values hold no code pointer but [accumulate] (no
+    closure into the code, no return address into the code), started at
+    a position of [B], satisfies [binv B]. *)
+Definition nocode (s : state) : Prop :=
+  vb (fun _ => false) (st_accu s) /\ vb (fun _ => false) (st_env s) /\
+  forallb (ib (fun _ => false)) (st_sp s).
+
+Lemma vbs_mono (B : Z -> bool) fs :
+  list_all value (fun v => vb (fun _ => false) v -> vb B v) fs ->
+  forallb (vb (fun _ => false)) fs -> forallb (vb B) fs.
+Proof.
+elim: fs => [|v fs IHf] Hall Hf //=. inversion Hall as [|? Hv ? Hr]; subst.
+move: Hf => /= /andP [H1 H2]. by rw (Hv H1) (IHf Hr H2).
+Qed.
+
+Lemma vb_mono (B : Z -> bool) v : vb (fun _ => false) v -> vb B v.
+Proof.
+elim/value_ind: v => //=.
+- move=> t fs IH. exact: vbs_mono.
+- move=> [q|] info fs IH //= H. exact: vbs_mono.
+- move=> cps fs IH i /andP [Hc H]. apply/andP. split; last exact: vbs_mono.
+  elim: cps Hc => [|[q|] cps IHc] /=; [by move=> *|by []|by move=> /IHc ->].
+Qed.
+
+Lemma binv_nocode (B : Z -> bool) s q : nocode s -> st_pc s = Cpos q -> B q -> binv B s.
+Proof.
+case: s => pc sp accu env extra [/= Ha [He Hs]] -> Hq. constructor=> //=.
+- exact: vb_mono.
+- exact: vb_mono.
+- elim: sp Hs => [|[v|[q'|]] sp IH] /=; [by move=> *| |by []|by move=> /IH ->].
+  move=> /andP [H1 /IH ->]. by rw (vb_mono B v H1).
+Qed.

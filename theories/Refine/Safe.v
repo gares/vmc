@@ -33,7 +33,8 @@ From VMC.Machine Require Import Opcodes Values Capacity StackCheck.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model ModelExt.
 From VMC.Repr Require Loop.
-From VMC.Refine Require Import Repr Sim SimExt SimSwitch Progress.
+From VMC.Refine Require Import Repr Sim SimExt SimSwitch Progress Boundary.
+From VMC.Machine Require CodeBound.
 Local Open Scope Z_scope.
 
 (** The loop's hypothesis on the full machine ([Loop.vm_safe_full]): the
@@ -153,3 +154,32 @@ Section safe.
       subst op. by rw /c_ok.
   Qed.
 End safe.
+
+(** ** [l2_ok] at the instruction boundaries of the code
+
+    If the reachable states run instructions at positions [B] that pass
+    the local check of Machine/CodeBound.v ([lcheck]; for compiled
+    programs, Compile/Static.v), the static conditions of [l2_instr]
+    hold (Refine/Boundary.v) and [l2_ok] reduces to its dynamic part
+    [l2_dyn_ok]: [rocq_extra_args] in range, PUSHACCMANY copying values,
+    and the conditions [l2_dyn] on the state. *)
+Definition l2_dyn_ok (prog : list Z) (s : M.state) : Prop :=
+  l2_extra s ∧ pam_ok prog s ∧
+  ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
+    l2_dyn prog op p s.
+
+Lemma l2_ok_of_bound (B : Z → bool) prog gd s0 :
+  (∀ q, B q = true → CodeBound.lcheck B prog q) →
+  (∀ q, B q = true → 0 ≤ q ≤ Z.of_nat (length prog)) →
+  prog_small prog → forallb (CodeBound.vb B) gd = true → CodeBound.binv B s0 →
+  safe prog gd s0 →
+  (∀ s, M.star prog gd s0 s → l2_dyn_ok prog s) →
+  ∀ s, M.star prog gd s0 s → l2_ok prog s.
+Proof.
+move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst.
+case: (Hdyn s Hst) => Hx [Hpam Hd]. split=> //. split=> // op p Hpc Hop.
+have Hb := CodeBound.binv_star B prog gd Hc Hgd _ _ Hb0 Hst.
+have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
+apply: (l2_instr_bound prog gd B Hc Hr Hs op p s Hpc Hp Hop _ (Hd _ _ Hpc Hop)).
+case: (Hsafe s Hst) => o Ho. exists o. exact: M.step_sound.
+Qed.
