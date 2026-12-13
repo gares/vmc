@@ -105,9 +105,10 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 
 | Path | What it is |
 |---|---|
-| `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program` to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
-| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the driver `vmcdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables) and `VMCDiffSummary.` (fails if any test is `DIFF`) |
-| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types) |
+| `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program` and `Optimize.optimize` to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
+| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the driver `vmcdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables) and `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser) |
+| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, and the terms where `remove_let` yields a let of a variable) |
+| `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, not in 9.3.0) |
 
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
 runs) and reads the code words before relocation (`Vmemitcodes.to_patch` is
@@ -115,33 +116,45 @@ abstract: the plugin reads it through a mirror of its private record type,
 Rocq 9.3.0 `vmemitcodes.ml:86-249`, with a layout check). The model side
 translates the lambda term that Rocq compiled (`Vmlambda.lambda_of_constr`,
 after `Genlambda.optimize`) to the model's IR (0-based indices; match return
-types, `Lsort`, `Lind` with an empty universe instance, `Lprod`) and runs
+types, `Lsort`, `Lind` with an empty universe instance, `Lprod`, `Llet`,
+and `Lval` as the structured constant `sconst` of its pre-built block, read
+back from the OCaml value with tags of 245 and more un-nested) and runs
 the extracted compiler. The model's `glob_env` is built from the term: the
 relocation table of an inductive type (`ge_rtbl`) is the one of its
 declaration (`mind_reloc_tbl`, as genlambda's case annotation); inductive
 types are numbered by order of appearance and sorts are translated as
 MetaRocq quotes them, and the foreign keys `ge_sort_key`/`ge_ind_key` are
 these numberings; `Const_sort`/`Const_ind` relocations are printed back as
-the Rocq sort or inductive on both sides. Both word streams are
-disassembled with the opcode names and arities of `c/src/rocq_instruct.h`
-and `c/src/rocq_arity.h`; labels (including the return-type label of
-`MAKESWITCHBLOCK`) become instruction indices, relocation slots their
-contents; the code of return types is compared like the rest. Verdicts:
-`EXACT` (same words, same relocations), `OK` (same listing after the
-normalisations it lists), `EXPECTED` (a documented model deviation:
-genlambda's pre-built constant blocks `Lval`, which the model builds with
-`MAKEBLOCK`; checked: the listings are aligned, each unaligned hunk must
-be a `GETGLOBAL`/`PUSHGETGLOBAL` of a constant block on the real side and
-code building the same block on the model side, by symbolic execution, and
-the labels must correspond), `SKIP` (genlambda produced a node outside
-the model's IR, with the deviation it corresponds to: `Llet` for a β-redex
-or a let-in that `Genlambda.optimize` keeps (the let-ins of a match
-predicate context are dead, so always removed); `Lind` of a
-universe-polymorphic inductive type; `Lconst`), `DIFF` (unexplained). `-v` prints the raw and
-normalised listings of both sides. In a git worktree the script uses the
-main checkout's `_opam/`. Current corpus: 92 terms, 75 `EXACT`, 10
-`EXPECTED` (`Lval`), 7 `SKIP` (4 `Llet`, 2 `Lconst`, 1 universe-polymorphic
-`Lind`), 0 `DIFF`.
+the Rocq sort or inductive on both sides, `Const_val` as the block. Both
+word streams are disassembled with the opcode names and arities of
+`c/src/rocq_instruct.h` and `c/src/rocq_arity.h`; labels (including the
+return-type label of `MAKESWITCHBLOCK`) become instruction indices,
+relocation slots their contents; the code of return types is compared like
+the rest. Verdicts: `EXACT` (same words, same relocations), `OK` (same
+listing after the normalisations it lists), `SKIP` (genlambda produced a
+node outside the model's IR, with the deviation it corresponds to: `Lind`
+of a universe-polymorphic inductive type; `Lconst`), `DIFF` (unexplained).
+
+Each term is also a test of the optimiser port (`theories/Lambda/Optimize.v`):
+the plugin takes genlambda's lambda term before `Genlambda.optimize`
+(`Vmlambda.Lambda` is not exported, so the plugin instantiates
+`Genlambda.Make` exactly as `vmlambda.ml:73-82` does, with the exported
+`Vmlambda.as_value`; it checks that `Genlambda.optimize` of that term is
+`Vmlambda.lambda_of_constr`'s result), translates it to the model's IR and
+compares the extracted `Optimize.optimize` of it with the translation of
+`Genlambda.optimize`'s output: `optimize: same` (`same (identity)` when the
+pass changes nothing), `SKIP` (the unoptimised term is outside the IR) or
+`DIFF` (counted as a failure). Finally the plugin reports as `HAZARD` an
+`Llet` whose definition is a variable in the optimised term (excluded by the
+proofs' `wf_lam`) and a real `PUSHACCMANY n nb` with `n <= nb - 2`, which
+Rocq 9.3.0's interpreter executes wrongly (`tools/difftest/upstream/pushaccmany.v`).
+`-v` prints the raw and normalised listings of both sides. In a git worktree
+the script uses the main checkout's `_opam/` (run the build with
+`--root` the worktree, as the script does). Current corpus: 130 terms in
+four files, 127 `EXACT`, 3 `SKIP` (2 `Lconst`, 1 universe-polymorphic
+`Lind`), 0 `DIFF`; optimiser: 127 same (35 changed by the pass), 3 `SKIP`,
+0 `DIFF`; 9 terms with a `HAZARD` (all in `Lets.v`, 7 with an unsafe
+`PUSHACCMANY`).
 
 ### Source trees and papers
 
