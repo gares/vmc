@@ -10,7 +10,7 @@ PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
 - genlambda: 9.3.0/9.3.1 translation of `Fix` (bodies NOT eta-expanded; master's #22661 /
   commit 2efdc9b62 is 9.4 only and is not mirrored).
 - vmbytegen: 9.3.0/9.3.1 `add_grabrec` (`if arity = 1 && rec_arg < arity then … else …`),
-  identical to 9.4's on the code `wf_lam` admits.
+  including `GRAB -1` for an arity-0 body (branch `fix-grab`: `Kgrab` has a `Z` operand).
 - vm.ml: the fixpoint re-entries of conversion (`apply_whd`, `apply_stack` on `Vfix`/`Zfix`)
   use `fix_self` in 9.3.1 (#22652; 9.3.0's `fix_env` entered a mutual block at its last
   function, a proof of False). Not modelled yet (fixpoints are not compared); model them with
@@ -24,7 +24,9 @@ PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
 - Eval.v: `Vfix ρ defs i args`, `Afix acc ρ defs i args`, `fix_vals`, `fix_env`,
   `is_ctor_value`; rules `eval_fix`, `apply_fix_partial`, `apply_fix_accu`,
   `apply_fix_exact`, `apply_fix_grab`, `apply_fix_over` (GRABREC then GRAB, inlined: no
-  intermediate closure, so that the simulation follows the machine).
+  intermediate closure, so that the simulation follows the machine). The body is taken as
+  `decompose_Llam (lf_body d) = (ids, b)`: a body with a let-in before its first lambda has
+  `ids = []` and is always over-applied (its value applied to all the arguments).
 - Deviation: L1 unfolds only on `is_ctor_value` (VM: any non-`Is_accu`); `SimBack.wrong` has
   `wap_fix_rarg` for the stuck case.
 - Translate.v: `tFix` via `lambda_of_fixdefs` (`lot_tFix`, `ls_fix`). Otr.v: `o_fix`,
@@ -41,9 +43,18 @@ PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
 - Bytecodes.v: `Koffsetclosure`, `Kgrabrec`, `Kclosurerec`. Bytegen.v: `comp_env.pos_rec`,
   `comp_env_fix_type`, `comp_env_fix`, `add_grabrec`, `Lfix` case. Emit.v: CLOSUREREC (label
   tables relative to their first word), GRABREC, (PUSH)OFFSETCLOSURE*.
-- `wf_lam` (SimCompile.v): `init < #|defs|`, every body `Llam ids b` with `rarg < #|ids|`.
-  Excludes 9.3.0 bodies with a let-in before/between the lambdas (difftest `let_before*`:
-  Rocq emits `GRAB -1`, the port's `nat` gives `GRAB 0`; `let_between*`: same code, excluded).
+- `wf_lam` (SimCompile.v): `init < #|defs|`, types and bodies well scoped; any body shape
+  (branch `fix-grab`: bodies with a let-in before or between the lambdas, `GRAB -1` /
+  `GRAB 0` after GRABREC, are covered; `wf_lam_decompose`).
+- Signed GRAB (branch `fix-grab`): `Kgrab (n : Z)`, emitted as the word `n`; L2's decode reads
+  it signed (`grab_instr`): `Igrab n` (unchanged) for `n >= 0`, NEW constructor `Igrabneg n`
+  for the operand `-n` (`SR_grabneg`: `rocq_extra_args + n`, as rocq_interp.c's GRAB with
+  `required < 0`); L3's `h_grab_enough` already covers it (Refine/Sim.v, Progress.v adapted).
+  Sim.v: `body_at` is a disjunction (arity 1 without GRAB, or RESTART; GRAB
+  `grab_instr (N - 1)`), `fun_enter`/`call_body`/`body_pre` take `args <> []`,
+  `fix_unfold_entry` gives the GRABREC step (`step_rel`), `fix_layout` no longer gives
+  `rarg < #|ids|`; SimBack: `wap_fix_nolam` removed, `back_apply`/`back_apply_fix` take the
+  lower level (an over-applied fixpoint's rest may be all its arguments).
 - Values.v: `Vinfix cps env i`, `Vcodes`, `infix_tag`, `rec_field`. Machine.v:
   `offset_closure`, `closure_ofs`, `is_accu`, `fetch_labels`, `Iclosurerec`, `Igrabrec`,
   `Ioffsetclosure`, `Ipushoffsetclosure` (`SR_closurerec`, `SR_grabrec`, `SR_grabrec_accu`,
@@ -55,7 +66,7 @@ PLAN.md box left open. Target: Rocq 9.3.1 (backport PR rocq-prover/rocq#23012).
   history (8722e62) and PLAN.md; `sim`, `P_*`, `Post`, `norm`, `done_ret` unchanged.
 - StackCheck.v: `need_ok`/`need_at` cases, `v_ok` on `Vinfix` (every code pointer an entry),
   `offset_closure_ok`; StackTests `fix_ok`. SimBack.v/Halting.v, Main/*.v re-proved.
-- Tests: Machine/Tests.v §13, Compile/Tests.v §19, difftest corpus `Fix.v` (37 EXACT, 2 OK).
+- Tests: Machine/Tests.v §13, Compile/Tests.v §19-20, difftest corpus `Fix.v` (44 EXACT).
 
 ## What L3/L4 need (later job)
 - Model.v: a representation of interior pointers: `repr_val` for `Vinfix cps env i` (a

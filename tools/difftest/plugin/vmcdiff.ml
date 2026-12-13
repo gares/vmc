@@ -26,9 +26,6 @@
    - [EXACT]       same words and same relocations, nothing normalised;
    - [OK]          same listing after the documented normalisations (listed):
                    labels and relocation identifiers compared symbolically;
-                   for a fixpoint body without a leading lambda, Rocq
-                   9.3.0's [GRAB -1] read as the port's [GRAB 0]
-                   ([grab_arity0_norm], a case outside [wf_lam]);
    - [SKIP]        the lambda term is outside the model's IR (with the
                    deviation it corresponds to, e.g. universe-polymorphic
                    inductive types, constants);
@@ -575,33 +572,6 @@ let rec let_of_var (l : M.lambda) : bool =
   | M.Lprod (d, c) -> let_of_var d || let_of_var c
   | M.Lfix (_, defs) -> List.exists (fun d -> let_of_var d.M.lf_type || let_of_var d.M.lf_body) defs
 
-(* A fixpoint body without a leading abstraction (a let-in before the
-   first lambda, which the [fix] tactic can build and [remove_let] keeps):
-   Rocq 9.3.0's [add_grabrec] emits [Kgrab (arity - 1)] = [GRAB -1]
-   ("arity 0 is possible", vmbytegen.ml:436-441), which counts the first
-   argument as an extra argument of the closure the body returns; the port
-   (Bytegen.v, [add_grabrec]) computes [0 - 1 = 0] in [nat], a case excluded
-   by [wf_lam] (Compile/SimCompile.v). *)
-let rec fix_arity0 (l : M.lambda) : bool =
-  let any = List.exists fix_arity0 in
-  match l with
-  | M.Lfix (_, defs) ->
-    List.exists (fun d -> (match d.M.lf_body with M.Llam _ -> false | _ -> true)
-                          || fix_arity0 d.M.lf_type || fix_arity0 d.M.lf_body) defs
-  | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ -> false
-  | M.Llam (_, b) -> fix_arity0 b
-  | M.Lapp (f, a) -> fix_arity0 f || any a
-  | M.Lmakeblock (_, a) -> any a
-  | M.Lcase (_, pt, sc, brs) ->
-    fix_arity0 pt || fix_arity0 sc || any brs.M.constant_branches
-    || List.exists (fun (_, b) -> fix_arity0 b) brs.M.nonconstant_branches
-  | M.Lprod (d, c) -> fix_arity0 d || fix_arity0 c
-  | M.Llet (_, d, b) -> fix_arity0 d || fix_arity0 b
-
-let grab_arity0_norm =
-  "GRAB -1 of Rocq 9.3.0 for a fixpoint body without a leading lambda read as the port's GRAB 0 \
-   (Bytegen.add_grabrec computes 0 - 1 in nat; the port's code is wrong there, the case is excluded by wf_lam)"
-
 let unsafe_pushaccmany (code : instr list) : string list =
   List.filter_map (fun i -> match i.name, i.ops with
       | "PUSHACCMANY", [Int n; Int nb] when n <= nb - 2 ->
@@ -622,7 +592,6 @@ let check name nopen (c : Constr.t) =
       match to_model ctx lam with
       | exception Outside what -> Skip ("outside the model's IR: " ^ what), Pp.mt ()
       | ml ->
-        let ml0 = ml in
         mlam := Some ml;
         let real = real_compile env body in
         let model = model_compile ctx ml in
@@ -649,11 +618,8 @@ let check name nopen (c : Constr.t) =
               ++ (if fv_ok then mt () else
                     fnl () ++ str "  free variables: real "
                     ++ prlist_with_sep spc int rfv ++ str ", model " ++ prlist_with_sep spc int mfv)) in
-        let rl_grab = if fix_arity0 ml0 then
-            List.map (fun i -> if i = "GRAB -1" then "GRAB 0" else i) rl else rl in
         if raw_eq && fv_ok then Exact, Pp.mt ()
         else if rl = ml && fv_ok then Ok norms, Pp.mt ()
-        else if rl_grab = ml && fv_ok then Ok (norms @ [grab_arity0_norm]), Pp.mt ()
         else if not fv_ok then Diff "different free variables", detail
         else Diff "different code", detail
     with

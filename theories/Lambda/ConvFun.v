@@ -161,19 +161,16 @@ with apply_fun (n : nat) (f : value) (vs : list value) {struct n} : option value
                       (skipn (S (lf_rarg d)) (args ++ vs)))
             | Some vr =>
               if is_ctor_value vr then
-                match lf_body d with
-                | Llam ids b =>
-                  let all := args ++ vs in
-                  if #|all| =? #|ids| then eval_fun n (List.rev all ++ fix_env ρ defs) b
-                  else if #|all| <? #|ids| then
-                    Some (Vclos (List.rev all ++ fix_env ρ defs) (#|ids| - #|all|) b)
-                  else
-                    match eval_fun n (List.rev (firstn #|ids| all) ++ fix_env ρ defs) b with
-                    | Some v1 => apply_fun n v1 (skipn #|ids| all)
-                    | None => None
-                    end
-                | _ => None
-                end
+                let '(ids, b) := decompose_Llam (lf_body d) in
+                let all := args ++ vs in
+                if #|all| =? #|ids| then eval_fun n (List.rev all ++ fix_env ρ defs) b
+                else if #|all| <? #|ids| then
+                  Some (Vclos (List.rev all ++ fix_env ρ defs) (#|ids| - #|all|) b)
+                else
+                  match eval_fun n (List.rev (firstn #|ids| all) ++ fix_env ρ defs) b with
+                  | Some v1 => apply_fun n v1 (skipn #|ids| all)
+                  | None => None
+                  end
               else None
             | None => None
             end
@@ -261,7 +258,7 @@ Proof.
       case: (Nat.leb_spec #|args ++ vs| (lf_rarg d)) => [Hle [<-]|Hgt].
         exact: apply_fix_partial Hne Ed Hle.
       case En: (nth_error (args ++ vs) (lf_rarg d)) => [vr|] //.
-      have Hfix ids b : is_ctor_value vr -> lf_body d = Llam ids b ->
+      have Hfix ids b : is_ctor_value vr -> decompose_Llam (lf_body d) = (ids, b) ->
           (let all := args ++ vs in
            if #|all| =? #|ids| then eval_fun n (List.rev all ++ fix_env ρ defs) b
            else if #|all| <? #|ids| then
@@ -285,9 +282,9 @@ Proof.
           by move=> E; have := length_skipn #|ids| (args ++ vs); rw E /=; lia.
         exact: apply_fix_over Hne Ed Hb En Hc E1 E2 E3 (IHe _ _ _ Eb) Hp.
       case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?] En Hfix //=.
-      * by case Eb: (lf_body d) => [|ids b||||||||||] //; apply: Hfix Eb.
+      * by case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb.
       * case: (Nat.ltb_spec 0 tag) => //= Ht.
-        case Eb: (lf_body d) => [|ids b||||||||||] //; apply: Hfix Eb => /=.
+        case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb => /=.
         exact/Nat.ltb_spec0.
       * by case=> <-; apply: apply_fix_accu Hne Ed En.
 Qed.

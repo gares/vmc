@@ -60,7 +60,8 @@ Inductive instruction :=
 | Kreturn (n : nat)                       (* slot size *)
 | Kjump
 | Krestart
-| Kgrab (n : nat)                         (* number of arguments *)
+| Kgrab (n : Z)                           (* number of arguments; -1 for a fixpoint
+                                             body without a leading lambda *)
 | Koffsetclosure (n : nat)               (* accu = rocq_env - 3n words *)
 | Kclosure (l : label) (nfv : nat)        (* label, number of free variables *)
 | Kgrabrec (n : nat)                      (* rec arg *)
