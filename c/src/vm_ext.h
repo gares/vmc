@@ -529,14 +529,15 @@ void step_PUSHFIELDS(struct vm_state *s);
 
 /* ---- The handlers of handler_y (theories/Repr/Model.v); preconditions
    from theories/Repr/ModelY.v. Their postconditions hold for every value
-   acc of the code accumulate, which only MAKESWITCHBLOCK reads. ---- */
+   acc of the code accumulate, which only MAKESWITCHBLOCK and MAKEACCU
+   read. ---- */
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
-                  vl_gdp L = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}")]]
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) GETGLOBAL (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
@@ -549,7 +550,7 @@ void step_GETGLOBAL(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
-                  vl_gdp L = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}",
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}",
                "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
@@ -619,7 +620,7 @@ void step_PUSHENVACCMANY(struct vm_state *s);
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr bs, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr bs) e x h1)]",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
-              "{collect (c :: e :: an :: w :: rest ++ [vl_gdp L]) h h1}", "{h1 !! bs = None}", "{bs ∈ dom A}",
+              "{collect (c :: e :: an :: w :: rest ++ ir_list (vl_gdp L)) h h1}", "{h1 !! bs = None}", "{bs ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) bs) sz Default_tag]",
               "[addr_of (vmlay_set_addr L A) bs ◁ₗ array value_ly (saved `at_type` vmword (vmlay_set_addr L A))]",
               "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
@@ -640,7 +641,7 @@ void rocq_makeswitchblock_save_small(struct vm_state *s, mlsize_t sz);
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, an :: w :: rest, WPtr bs, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 (an :: w :: rest) (WPtr bs) e x h1)]",
               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
-              "{collect (c :: e :: an :: w :: rest ++ [vl_gdp L]) h h1}", "{h1 !! bs = None}", "{bs ∈ dom A}",
+              "{collect (c :: e :: an :: w :: rest ++ ir_list (vl_gdp L)) h h1}", "{h1 !! bs = None}", "{bs ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) bs) sz Default_tag]",
               "[addr_of (vmlay_set_addr L A) bs ◁ₗ array value_ly (saved `at_type` vmword (vmlay_set_addr L A))]",
               "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
@@ -682,7 +683,7 @@ void rocq_makeswitchblock_save_shr(struct vm_state *s, mlsize_t sz);
               "{sz = 0 → sv = WAtom 0 ∧ H1 = h}",
               "{0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
                   (saved_ofs f1 + Z.to_nat sz ≤ length rest)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) rest) ∧\
-                  ∃ bs h1, sv = WPtr bs ∧ collect (c :: e :: an :: w :: rest ++ [vl_gdp L]) h h1 ∧ h1 !! bs = None ∧\
+                  ∃ bs h1, sv = WPtr bs ∧ collect (c :: e :: an :: w :: rest ++ ir_list (vl_gdp L)) h h1 ∧ h1 !! bs = None ∧\
                     H1 = <[bs := Block Default_tag saved]> h1}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_mb_side.",
               "all: try by vm_sv_side.")]]
@@ -759,8 +760,8 @@ static inline void rocq_makeswitchblock_cofix(struct vm_state *s) {
               "[vm_mem L2 (St pc0 (WPtr bt :: sv :: stk) (WPtr bw) e x (<[bw := Block Abstract_tag [WCode cs]]> h3))]",
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
-              "{∃ h2, collect (sv :: e :: sv :: stk ++ [vl_gdp L]) h h2 ∧ h2 !! bt = None ∧\
-                  collect (WPtr bt :: e :: WPtr bt :: sv :: stk ++ [vl_gdp L]) (<[bt := Block Abstract_tag [WCode ct]]> h2) h3}",
+              "{∃ h2, collect (sv :: e :: sv :: stk ++ ir_list (vl_gdp L)) h h2 ∧ h2 !! bt = None ∧\
+                  collect (WPtr bt :: e :: WPtr bt :: sv :: stk ++ ir_list (vl_gdp L)) (<[bt := Block Abstract_tag [WCode ct]]> h2) h3}",
               "{h3 !! bw = None}")]]
 void rocq_makeswitchblock_wrappers(struct vm_state *s, code_t typlbl, code_t swlbl);
 
@@ -783,10 +784,10 @@ void rocq_makeswitchblock_wrappers(struct vm_state *s, code_t typlbl, code_t swl
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
-              "{∃ h4 bz h5, collect (aw :: e :: t :: sv :: an :: w :: stk ++ [vl_gdp L]) h h4 ∧ h4 !! bz = None ∧\
-                  collect (WPtr bz :: e :: w :: stk ++ [vl_gdp L]) (<[bz := Block Default_tag [t; aw; an; sv; e]]> h4) h5 ∧\
+              "{∃ h4 bz h5, collect (aw :: e :: t :: sv :: an :: w :: stk ++ ir_list (vl_gdp L)) h h4 ∧ h4 !! bz = None ∧\
+                  collect (WPtr bz :: e :: w :: stk ++ ir_list (vl_gdp L)) (<[bz := Block Default_tag [t; aw; an; sv; e]]> h4) h5 ∧\
                   h5 !! ba = None ∧\
-                  collect (WPtr ba :: e :: stk ++ [vl_gdp L]) (<[ba := Block Atom_switch_tag [w; WPtr bz]]> h5) h6}",
+                  collect (WPtr ba :: e :: stk ++ ir_list (vl_gdp L)) (<[ba := Block Atom_switch_tag [w; WPtr bz]]> h5) h6}",
               "{h6 !! bc = None}")]]
 void rocq_makeswitchblock_accu(struct vm_state *s);
 
@@ -804,7 +805,7 @@ void rocq_makeswitchblock_accu(struct vm_state *s);
                   0 ≤ pc0 + tofs ≤ Z.of_nat (length (vl_prog L)) ∧ 0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧\
                   a = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ fm !! 2%nat = Some (WPtr bat) ∧\
                   h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧ t ≠ Atom_cofix_tag ∧ t ≠ Atom_cofixevaluated_tag ∧\
-                  vl_gdp L = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧\
+                  ir_gdata (vl_gdp L) = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧\
                   (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
                      (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat)}",
                "{(6 ≤ stack_free L stk)%nat}",
@@ -822,5 +823,102 @@ void rocq_makeswitchblock_accu(struct vm_state *s);
               "{∃ h0, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h0) ∧\
                   handler_y (vl_prog L) acc (vl_gdp L) MAKESWITCHBLOCK (St pc0 stk a e x h0) (St (pc0 + 4) stk (WPtr bc) e x H)}")]]
 void step_MAKESWITCHBLOCK(struct vm_state *s);
+
+/* ---- MAKEACCU (rocq_interp.c:1380-1402) ---- */
+
+/* The two branches of MAKEACCU (rocq_interp.c:1384-1394: the allocation,
+   the atom Field(rocq_atom_tbl, *pc) in field 2, then the arguments,
+   popped from the stack), each in a function of its own (code unchanged),
+   as for ACCUMULATE: the block, with fields 0 and 1 not yet written, not
+   yet in the heap. Field 2 is read after the allocation, from the block of
+   the atom table that its collection keeps (a CAMLparam root). */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{x + 4} @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ n ba abl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ (Z.to_nat n < length abl.(blk_fields))%nat}",
+               "{0 ≤ x}", "{(Z.to_nat (x + 1) ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}", "{x + 4 ≤ Max_young_wosize}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) b) (x + 4) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                  [uninit value_ly; uninit value_ly; makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 @ vmword (vmlay_set_addr L A)]\
+                  (take (Z.to_nat (x + 1)) stk) 0)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+              "all: try by vm_blk_step3.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
+              "all: try by vm_ma_side.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.")]]
+void rocq_makeaccu_small(struct vm_state *s, mlsize_t sz);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{x + 4} @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ n ba abl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ (Z.to_nat n < length abl.(blk_fields))%nat}",
+               "{0 ≤ x}", "{(Z.to_nat (x + 1) ≤ length stk)%nat}", "{Max_young_wosize < x + 4}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) b) (x + 4) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                  [uninit value_ly; uninit value_ly; makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 @ vmword (vmlay_set_addr L A)]\
+                  (take (Z.to_nat (x + 1)) stk) 0)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+              "all: try by vm_blk_step3.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
+              "all: try by vm_ma_side.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.")]]
+void rocq_makeaccu_shr(struct vm_state *s, mlsize_t sz);
+
+/* The if-else of MAKEACCU (rocq_interp.c:1384-1394), in a function of its
+   own (code unchanged; each branch in a function of its own, above), so
+   that the rest of the handler is verified once. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "{x + 4} @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ n ba abl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ (Z.to_nat n < length abl.(blk_fields))%nat}",
+               "{0 ≤ x}", "{(Z.to_nat (x + 1) ≤ length stk)%nat}", "{(2 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "[block_hdr (addr_of (vmlay_set_addr L A) b) (x + 4) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
+                  [uninit value_ly; uninit value_ly; makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 @ vmword (vmlay_set_addr L A)]\
+                  (take (Z.to_nat (x + 1)) stk) 0)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.")]]
+void rocq_makeaccu_fill(struct vm_state *s, mlsize_t sz);
+
+/* MAKEACCU: the accumulator [accumulate | Val_int(2) | atom | arguments],
+   then the return. The allocation's collection is one collection before
+   the L3 step (Model.hy_makeaccu), as for ACCUMULATE. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ n ba abl c e' x' rest, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+                  ir_atoms (vl_gdp L) = WPtr ba ∧ h !! ba = Some abl ∧ (Z.to_nat n < length abl.(blk_fields))%nat ∧\
+                  0 ≤ x ≤ tagged_max ∧ drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest}",
+               "{(2 ≤ stack_free L stk)%nat}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
+               "{n0 = length (vl_prog L)}")]]
+[[rc::exists("A : {gmap blk loc}", "b : blk", "pc2 : Z", "e2 : word", "x2 : Z", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc2, drop (Z.to_nat (x + 1) + 3) stk, WPtr b, e2, x2)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (x + 1) + 3) stk) (WPtr b) e2 x2\
+                  (<[b := Block Closure_tag (WCode acc :: WInt 2 :: makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 :: take (Z.to_nat (x + 1)) stk)]> h2))]",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
+              "{vl_prog (vmlay_set_addr L A) = vl_prog L}", "{(vl_cap L ≤ vl_cap (vmlay_set_addr L A))%nat}",
+              "{rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h2)}",
+              "{handler_y (vl_prog L) acc (vl_gdp L) MAKEACCU (St pc0 stk a e x h2)\
+                  (St pc2 (drop (Z.to_nat (x + 1) + 3) stk) (WPtr b) e2 x2\
+                     (<[b := Block Closure_tag (WCode acc :: WInt 2 :: makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 :: take (Z.to_nat (x + 1)) stk)]> h2))}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+              "all: try by vm_ma_side.", "all: try by vm_blk_full_at.", "all: try by vm_blk_exit.",
+              "all: try by vm_acc_exit.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
+void step_MAKEACCU(struct vm_state *s);
 
 #endif /* VM_EXT_H */

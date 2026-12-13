@@ -317,7 +317,7 @@ void step_MAKEBLOCK(struct vm_state *s) {
                          "wosize : ws @ int<u64>", "tag : tag @ int<u32>")]]
           [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                             "{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
-                            "{0 < ws ≤ Max_young_wosize}", "{ws ≠ 0}", "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{0 < ws ≤ Max_young_wosize}", "{ws ≠ 0}", "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{(1 ≤ k ≤ Z.to_nat ws)%nat}", "{(Z.to_nat ws - 1 ≤ length stk)%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) ws tag]",
                             "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
@@ -335,7 +335,7 @@ void step_MAKEBLOCK(struct vm_state *s) {
                          "wosize : ws @ int<u64>", "tag : tag @ int<u32>")]]
           [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)]", "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                             "{vl_prog L !! Z.to_nat pc0 = Some ws}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some tag}",
-                            "{Max_young_wosize < ws}", "{ws ≠ 0}", "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{Max_young_wosize < ws}", "{ws ≠ 0}", "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{(1 ≤ k ≤ Z.to_nat ws)%nat}", "{(Z.to_nat ws - 1 ≤ length stk)%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) ws tag]",
                             "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
@@ -569,7 +569,7 @@ void step_RETURN(struct vm_state *s) {
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
                   (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;\
@@ -586,7 +586,7 @@ void rocq_grab_closure(struct vm_state *s, mlsize_t num_args) {
             [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
                            "i : {Z.of_nat k} @ int<u64>")]]
             [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]", "{0 ≤ x ≤ tagged_max}",
-                              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                               "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
                               "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
                               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
@@ -600,7 +600,7 @@ void rocq_grab_closure(struct vm_state *s, mlsize_t num_args) {
             [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
                            "i : {Z.of_nat k} @ int<u64>")]]
             [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]", "{0 ≤ x ≤ tagged_max}",
-                              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                               "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
                               "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
                               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
@@ -674,7 +674,7 @@ void step_GRAB(struct vm_state *s) {
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
                   (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take (Z.to_nat nv) stk) 0)]")]]
@@ -690,7 +690,7 @@ void rocq_closure_alloc(struct vm_state *s, int nvars) {
                          "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>")]]
           [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
                             "{0 ≤ nv}", "{2 + nv < 2 ^ 31}",
-                            "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{(k ≤ Z.to_nat nv)%nat}", "{(Z.to_nat nv ≤ length stk)%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
                             "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
@@ -706,7 +706,7 @@ void rocq_closure_alloc(struct vm_state *s, int nvars) {
                          "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>")]]
           [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
                             "{0 ≤ nv}", "{2 + nv < 2 ^ 31}",
-                            "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                            "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                             "{(k ≤ Z.to_nat nv)%nat}", "{(Z.to_nat nv ≤ length stk)%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag]",
                             "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
@@ -808,7 +808,7 @@ void step_SWITCH(struct vm_state *s) {
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "{h2 !! wptr_blk e = h !! wptr_blk e}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
@@ -823,7 +823,7 @@ void rocq_accumulate_small(struct vm_state *s, mlsize_t size, mlsize_t sz) {
         [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
                        "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>")]]
         [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
-                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                           "{h2 !! wptr_blk e = h !! wptr_blk e}", "{(k ≤ length (env_fields h e))%nat}",
                           "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
                           "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (env_fields h e))\
@@ -834,7 +834,7 @@ void rocq_accumulate_small(struct vm_state *s, mlsize_t size, mlsize_t sz) {
         [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
                        "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)} @ vm_state>")]]
         [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
-                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                           "{h2 !! wptr_blk e = h !! wptr_blk e}",
                           "{(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat}",
                           "{(Z.to_nat (x + 1) ≤ length stk)%nat}",
@@ -859,7 +859,7 @@ void rocq_accumulate_small(struct vm_state *s, mlsize_t size, mlsize_t sz) {
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "{h2 !! wptr_blk e = h !! wptr_blk e}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
@@ -873,7 +873,7 @@ void rocq_accumulate_shr(struct vm_state *s, mlsize_t size, mlsize_t sz) {
         [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
                        "s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>")]]
         [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]",
-                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                           "{h2 !! wptr_blk e = h !! wptr_blk e}", "{(k ≤ length (env_fields h e))%nat}",
                           "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
                           "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (env_fields h e))\
@@ -884,7 +884,7 @@ void rocq_accumulate_shr(struct vm_state *s, mlsize_t size, mlsize_t sz) {
         [[rc::inv_vars("i : {Z.of_nat k} @ int<u64>",
                        "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - length (env_fields h e)) stk, WPtr b, e, x)} @ vm_state>")]]
         [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - length (env_fields h e)) stk) (WPtr b) e x h2)]",
-                          "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+                          "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
                           "{h2 !! wptr_blk e = h !! wptr_blk e}",
                           "{(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat}",
                           "{(Z.to_nat (x + 1) ≤ length stk)%nat}",
@@ -912,7 +912,7 @@ void rocq_accumulate_shr(struct vm_state *s, mlsize_t size, mlsize_t sz) {
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop (Z.to_nat (x + 1)) stk, WPtr b, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat (x + 1)) stk) (WPtr b) e x h2)]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "{h2 !! wptr_blk e = h !! wptr_blk e}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
@@ -991,7 +991,7 @@ static inline void rocq_bad_opcode(void) {
 #endif
 
 /* Dispatch of the opcodes ACC0..ACC7 (numbers up to 7). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1022,7 +1022,7 @@ void dispatch_1(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes ACC..PUSHACC6 (numbers up to 15). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1053,7 +1053,7 @@ void dispatch_2(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes PUSHACC7..ENVACC3 (numbers up to 23). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1084,7 +1084,7 @@ void dispatch_3(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes ENVACC..APPLY (numbers up to 32). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1120,7 +1120,7 @@ void dispatch_4(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes APPLY1..APPTERM3 (numbers up to 40). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1183,7 +1183,7 @@ void dispatch_5(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes RETURN..CLOSURECOFIX (numbers up to 47). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1217,7 +1217,7 @@ void dispatch_6(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes OFFSETCLOSURE0..MAKEBLOCK3 (numbers up to 59). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1257,7 +1257,7 @@ void dispatch_6b(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes MAKEBLOCK4..CONST1 (numbers up to 70). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1289,7 +1289,7 @@ void dispatch_7(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes CONST2..PUSHCONSTINT (numbers up to 78). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1320,7 +1320,7 @@ void dispatch_8(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch of the opcodes ACCUMULATE..BRANCH (numbers up to 83). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1343,6 +1343,7 @@ void dispatch_9(struct vm_state *s, opcode_t op) {
     switch (op) {
       case ACCUMULATE: step_ACCUMULATE(s); break;
       case MAKESWITCHBLOCK: step_MAKESWITCHBLOCK(s); break;
+      case MAKEACCU: step_MAKEACCU(s); break;
       case BRANCH: step_BRANCH(s); break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
@@ -1351,7 +1352,7 @@ void dispatch_9(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch to dispatch_1..dispatch_3 (opcode numbers n ≤ 23). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1379,7 +1380,7 @@ void dispatch_a(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch to dispatch_4..dispatch_6 (opcode numbers 23 < n ∧ n ≤ 59). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1411,7 +1412,7 @@ void dispatch_b(struct vm_state *s, opcode_t op) {
 }
 
 /* Dispatch to dispatch_7..dispatch_9 (opcode numbers 59 < n). */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
@@ -1445,7 +1446,7 @@ void dispatch_c(struct vm_state *s, opcode_t op) {
 
 /* Dispatch of the opcodes of loop_ops (theories/Repr/Loop.v) other than STOP, by
    ranges of opcode numbers: a tree of calls, with at most three calls per function. */
-[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : word", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
+[[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
                  "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",

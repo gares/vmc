@@ -172,7 +172,7 @@ Variables (ge : glob_env) (D : odec).
 (** ** The global data *)
 
 Lemma rgd_weaken (R : rside) h h' : stdpp.base.subseteq h h' -> rgd ge R h -> rgd ge R h'.
-Proof. exact: Repr.repr_val_weaken. Qed.
+Proof. exact: SimSwitch.repr_gd_weaken. Qed.
 
 Lemma rgd_rtc (R : rside) σ0 σ1 :
   rgd ge R (Model.st_heap σ0) ->

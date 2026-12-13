@@ -62,6 +62,7 @@ Definition lcheck (c : code) (q : Z) : Prop :=
   | Some (i, p') =>
     match i with
     | Iapply _ | Iappterm _ _ | Ireturn _ | Iaccumulate | Istop => True
+    | Imakeaccu _ => False   (* never emitted by the compiler: only in vm.ml's [mk_fix_body] fragments *)
     | Ipushacc n | Ipushfields n => (1 <= n)%nat /\ B p'
     | Iclosure _ lbl => B p' /\ B lbl
     | Ipush_retaddr ra => B p' /\ B ra
@@ -303,6 +304,8 @@ case: i Hd Hex Hok => /=.
   constructor=> //=. by rw Ha (gd_vb _ _ E3) He (saved_stack_vb _ _ _ _ Hs E4).
 (* Ibranch *)
 - move=> lbl Hd [<-] Hok. by constructor.
+(* Imakeaccu: excluded by [lcheck] *)
+- by move=> n Hd _ [].
 (* Iclosurerec *)
 - move=> nv start tl lbls Hd. case: ifP => // _.
   case E: pop_vals => [[fvs sp2]|] // [<-] [Hok [_ Hlbl]].

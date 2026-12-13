@@ -111,7 +111,7 @@ Record rside := mk_rside {
   rs_ak : nat -> nat;
   rs_acc : Z;
   rs_fw : nat -> Model.word;
-  rs_gdp : Model.word;
+  rs_gdp : Model.iroots;
   rs_stop : Z;
   rs_popstop : nat -> option Z }.
 

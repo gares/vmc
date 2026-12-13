@@ -46,7 +46,7 @@ Section proof_rocq_grabrec_closure.
         arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, drop k stk, WPtr b, e, x)) @ (vm_state)))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop k stk) (WPtr b) e x h2)) ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(k ≤ n)%nat⌝ ∗
@@ -64,7 +64,7 @@ Section proof_rocq_grabrec_closure.
         arg_s ◁ₗ (p @ (&own (((vmlay_set_addr L A, pc0, drop k stk, WPtr b, e, x)) @ (vm_state)))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop k stk) (WPtr b) e x h2)) ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(k ≤ n)%nat⌝ ∗

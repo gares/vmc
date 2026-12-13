@@ -746,8 +746,11 @@ Ltac vm_refine_step :=
             | assert (E : j = (m + 2)%nat) by (unfold stack_free in *; lia)
             | assert (E : j = (m + 3)%nat) by (unfold stack_free in *; lia) ];
       first [rw E -lookup_drop Hd /= in H | rw -lookup_drop Hd /= in H]; clear E; injection H as <-
-  | H : vl_gdp ?L = WPtr ?b |- context [vl_gdp ?L] =>
-      (* [rocq_global_data] (the struct field typed [vl_gdp L]) is a pointer *)
+  | H : ir_gdata (vl_gdp ?L) = WPtr ?b |- context [ir_gdata (vl_gdp ?L)] =>
+      (* [rocq_global_data] (the struct field typed [ir_gdata (vl_gdp L)]) is a pointer *)
+      rw H
+  | H : ir_atoms (vl_gdp ?L) = WPtr ?b |- context [ir_atoms (vl_gdp ?L)] =>
+      (* [rocq_atom_tbl] (the struct field typed [ir_atoms (vl_gdp L)]) is a pointer *)
       rw H
   | H : ptr_word ?b ?k = ptr_word ?b' ?k' |- _ =>
       (* the same pointer into a block (Model.ptr_word) *)

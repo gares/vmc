@@ -1,10 +1,11 @@
 (** * Runs of the full L3 machine from a state loading the global data
 
     [SimSwitch.vm_run_full_refine] assumes [repr_gd] on the heap of the
-    initial state: the word [gdp] of [rocq_global_data] points to a block
-    representing the L2 global data [gd]. This file shows that [repr_gd]
+    initial state: the word [ir_gdata gdp] of [rocq_global_data] points to
+    a block representing the L2 global data [gd], and [ir_atoms gdp]
+    ([rocq_atom_tbl]) to the atom table. This file shows that [repr_gd]
     is an invariant of [vm_step_full] on its own (handlers only add blocks,
-    collections root [gdp]), so that a run of [vm_step_full] from a state
+    collections root [ir_list gdp]), so that a run of [vm_step_full] from a state
     satisfying it is a run of [vm_step_gd], the steps of [vm_step_full]
     from states satisfying [repr_gd]. [vm_step_gd] is the step relation the
     slice theorem (Main/Slice.v) is instantiated with: its refinement lemma
@@ -19,7 +20,7 @@ From VMC.Refine Require Import Repr Sim SimExt SimSwitch.
 Local Open Scope Z_scope.
 
 Section sim_full.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : word).
+  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
 
   Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
 
@@ -30,8 +31,9 @@ Section sim_full.
     move=> Hgd [[op [_ Hh]]|Hgc].
     - exact: (handler_full_gd prog gd acc_pc fw gdp _ _ _ Hh Hgd).
     - case: Hgc => [[R [Hroots [Hcl Eh]]] _]. rw Eh.
-      apply: GC.repr_val_restrict => // b Hb. apply: (Hroots gdp) => //.
-      apply/elem_of_app; right. by left.
+      apply: (repr_gd_mono gd acc_pc fw gdp) Hgd => v u Hu Hv.
+      apply: GC.repr_val_restrict => // b Hb. apply: (Hroots u) => //.
+      apply/elem_of_app; by right.
   Qed.
 
   (** A step of [vm_step_full] from a state whose heap loads [gd] at [gdp]. *)

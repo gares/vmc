@@ -52,9 +52,10 @@ Lemma roots_in_inter R1 R2 ws : roots_in R1 ws → roots_in R2 ws → roots_in (
 Proof. move=> H1 H2 w b Hw Hb. apply elem_of_intersection. split; [exact: H1 Hw Hb | exact: H2 Hw Hb]. Qed.
 
 Lemma roots_in_main R a e stk g :
-  wIn R a → wIn R e → roots_in R stk → wIn R g → roots_in R (a :: e :: stk ++ [g]).
+  wIn R a → wIn R e → roots_in R stk → wIn R (ir_gdata g) → wIn R (ir_atoms g) →
+  roots_in R (a :: e :: stk ++ ir_list g).
 Proof.
-  move=> Ha He Hk Hg. rw !roots_in_cons roots_in_app roots_in_cons.
+  move=> Ha He Hk Hg Ht. rw /ir_list !roots_in_cons roots_in_app !roots_in_cons.
   do !split=> //. by move=> w b /elem_of_nil.
 Qed.
 
@@ -215,26 +216,26 @@ Lemma makeswitch_step prog acc g pc stk a e x h tofs sofs annot sz bm tm fm atom
   0 ≤ annot → 0 ≤ sz →
   a = WPtr bm → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some atom →
   word_tag h atom = Some t → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
-  g = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
+  ir_gdata g = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
   (* the saved stack *)
   (sz = 0 → sv = WAtom 0 ∧ H1 = h) →
   (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
      (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) stk) ∧
-     ∃ bs h1, sv = WPtr bs ∧ collect (atom :: e :: an :: a :: stk ++ [g]) h h1 ∧ h1 !! bs = None ∧
+     ∃ bs h1, sv = WPtr bs ∧ collect (atom :: e :: an :: a :: stk ++ ir_list g) h h1 ∧ h1 !! bs = None ∧
               H1 = <[bs := Block Default_tag saved]> h1) →
   (* the wrapper of typlbl *)
-  collect (sv :: e :: sv :: an :: a :: stk ++ [g]) H1 h2 → h2 !! bt = None →
+  collect (sv :: e :: sv :: an :: a :: stk ++ ir_list g) H1 h2 → h2 !! bt = None →
   (* the wrapper of swlbl *)
-  collect (WPtr bt :: e :: WPtr bt :: sv :: an :: a :: stk ++ [g])
+  collect (WPtr bt :: e :: WPtr bt :: sv :: an :: a :: stk ++ ir_list g)
     (<[bt := Block Abstract_tag [WCode (pc + tofs)]]> h2) h3 → h3 !! bw = None →
   (* the zipper *)
-  collect (WPtr bw :: e :: WPtr bt :: sv :: an :: a :: stk ++ [g])
+  collect (WPtr bw :: e :: WPtr bt :: sv :: an :: a :: stk ++ ir_list g)
     (<[bw := Block Abstract_tag [WCode (pc + 1 + sofs)]]> h3) h4 → h4 !! bz = None →
   (* the atom *)
-  collect (WPtr bz :: e :: a :: stk ++ [g])
+  collect (WPtr bz :: e :: a :: stk ++ ir_list g)
     (<[bz := Block Default_tag [WPtr bt; WPtr bw; an; sv; e]]> h4) h5 → h5 !! bat = None →
   (* the accumulator *)
-  collect (WPtr bat :: e :: stk ++ [g])
+  collect (WPtr bat :: e :: stk ++ ir_list g)
     (<[bat := Block Atom_switch_tag [a; WPtr bz]]> h5) h6 → h6 !! bc = None →
   ∃ h0, rtc (gc_step_full g) (St pc stk a e x h) (St pc stk a e x h0) ∧
     handler_y prog acc g MAKESWITCHBLOCK (St pc stk a e x h0)
@@ -248,16 +249,16 @@ Proof.
   case: HC4 => R4 [HR4 [Hc4 E4]].
   case: HC5 => R5 [HR5 [Hc5 E5]].
   case: HC6 => R6 [HR6 [Hc6 E6]].
-  rw !roots_in_cons roots_in_app roots_in_cons in HR2.
-  rw !roots_in_cons roots_in_app roots_in_cons in HR3.
-  rw !roots_in_cons roots_in_app roots_in_cons in HR4.
-  rw !roots_in_cons roots_in_app roots_in_cons in HR5.
-  rw !roots_in_cons roots_in_app roots_in_cons in HR6.
-  case: HR2 => Ws2 [We2 [_ [_ [Wa2 [Wk2 [Wg2 _]]]]]].
-  case: HR3 => Wbt3 [We3 [_ [Ws3 [_ [Wa3 [Wk3 [Wg3 _]]]]]]].
-  case: HR4 => Wbw4 [We4 [Wbt4 [Ws4 [_ [Wa4 [Wk4 [Wg4 _]]]]]]].
-  case: HR5 => Wbz5 [We5 [Wa5 [Wk5 [Wg5 _]]]].
-  case: HR6 => Wbat6 [We6 [Wk6 [Wg6 _]]].
+  rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR2.
+  rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR3.
+  rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR4.
+  rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR5.
+  rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR6.
+  case: HR2 => Ws2 [We2 [_ [_ [Wa2 [Wk2 [Wg2 [Wt2 _]]]]]]].
+  case: HR3 => Wbt3 [We3 [_ [Ws3 [_ [Wa3 [Wk3 [Wg3 [Wt3 _]]]]]]]].
+  case: HR4 => Wbw4 [We4 [Wbt4 [Ws4 [_ [Wa4 [Wk4 [Wg4 [Wt4 _]]]]]]]].
+  case: HR5 => Wbz5 [We5 [Wa5 [Wk5 [Wg5 [Wt5 _]]]]].
+  case: HR6 => Wbat6 [We6 [Wk6 [Wg6 [Wt6 _]]]].
   (* the new blocks are kept by the later collections *)
   have bt3 : bt ∈ R3 := Wbt3 bt eq_refl.
   have bw4 : bw ∈ R4 := Wbw4 bw eq_refl.
@@ -304,7 +305,7 @@ Proof.
     case: (Hsz0 Hz) => Esv EH1. subst sz sv H1.
     have I6 := key R2 [] (Inv_start _ _ _ Hc2 E2) (List.Forall_nil _).
     set RR := ((R2 ∩ R3 ∩ R4 ∩ R5 ∩ R6) : gset blk).
-    have HrS : roots_in RR (a :: e :: stk ++ [g]).
+    have HrS : roots_in RR (a :: e :: stk ++ ir_list g).
     { rw /RR. repeat apply roots_in_inter; by apply roots_in_main. }
     have Hcol := Inv_collect _ _ _ _ _ I6 HrS.
     case: I6 => [E6' [HclS [Hfr Hnd]]].
@@ -313,7 +314,7 @@ Proof.
     have bmS : bm ∈ RR by apply: (HrS (WPtr bm)); [rw -Ea; elem|done].
     have bgS : bg ∈ RR.
     { apply: (HrS (WPtr bg)); [|done].
-      rw -Eg; do 2 apply list_elem_of_further; apply elem_of_app; right; elem. }
+      rw -Eg /ir_list; do 2 apply list_elem_of_further; apply elem_of_app; right; elem. }
     have [Hbm0 Hat0] := transfer _ _ _ _ _ _ HclS bmS Hbm Hatom.
     have Htag0 : word_tag (filter (λ kv, kv.1 ∈ RR) h) atom = Some t by rw Hat0.
     have Hbg0 : filter (λ kv, kv.1 ∈ RR) h !! bg = Some gbl by rw kept.
@@ -330,14 +331,14 @@ Proof.
   - (* the saved stack *)
     case: (Hszp Hz) => ba [abl [f1 [Ean [Hba [Hf1 [Hlen [Esaved [bs [h1 [Esv [HC1 [Hbs EH1]]]]]]]]]]]].
     case: HC1 => R1 [HR1 [Hc1 E1]].
-    rw !roots_in_cons roots_in_app roots_in_cons in HR1.
-    case: HR1 => _ [We1 [_ [Wa1 [Wk1 [Wg1 _]]]]].
+    rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR1.
+    case: HR1 => _ [We1 [_ [Wa1 [Wk1 [Wg1 [Wt1 _]]]]]].
     subst H1 saved.
     have bs2 : bs ∈ R2 := Ws2 bs ltac:(by rw Esv).
     have I2 := Inv_step _ _ _ _ _ _ _ _ (Inv_start _ _ _ Hc1 E1) Hbs Hc2 E2 bs2 (List.Forall_nil _).
     have I6 := key _ _ I2 (Fcons (λ b, sv = WPtr b) _ _ Esv (List.Forall_nil _)).
     set RR := ((R1 ∩ R2 ∩ R3 ∩ R4 ∩ R5 ∩ R6) : gset blk).
-    have HrS : roots_in RR (a :: e :: stk ++ [g]).
+    have HrS : roots_in RR (a :: e :: stk ++ ir_list g).
     { rw /RR. repeat apply roots_in_inter; by apply roots_in_main. }
     have Hcol := Inv_collect _ _ _ _ _ I6 HrS.
     case: I6 => [E6' [HclS [Hfr Hnd]]].
@@ -346,7 +347,7 @@ Proof.
     have bmS : bm ∈ RR by apply: (HrS (WPtr bm)); [rw -Ea; elem|done].
     have bgS : bg ∈ RR.
     { apply: (HrS (WPtr bg)); [|done].
-      rw -Eg; do 2 apply list_elem_of_further; apply elem_of_app; right; elem. }
+      rw -Eg /ir_list; do 2 apply list_elem_of_further; apply elem_of_app; right; elem. }
     have [Hbm0 Hat0] := transfer _ _ _ _ _ _ HclS bmS Hbm Hatom.
     have Htag0 : word_tag (filter (λ kv, kv.1 ∈ RR) h) atom = Some t by rw Hat0.
     have Hbg0 : filter (λ kv, kv.1 ∈ RR) h !! bg = Some gbl by rw kept.

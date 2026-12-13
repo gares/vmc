@@ -48,7 +48,7 @@ Section proof_rocq_closure_alloc.
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
         ⌜0 ≤ nv⌝ ∗
         ⌜2 + nv < 2 ^ 31⌝ ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(k ≤ Z.to_nat nv)%nat⌝ ∗
@@ -68,7 +68,7 @@ Section proof_rocq_closure_alloc.
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
         ⌜0 ≤ nv⌝ ∗
         ⌜2 + nv < 2 ^ 31⌝ ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(k ≤ Z.to_nat nv)%nat⌝ ∗

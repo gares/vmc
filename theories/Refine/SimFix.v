@@ -161,7 +161,7 @@ End kept.
 (** ** The refinement of one handler step *)
 
 Section sim_fix.
-  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : word).
+  Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
 
@@ -421,6 +421,38 @@ Section sim_fix.
     + exact: repr_val_weaken Hsub He2.
   Qed.
 
+  (** ** MAKEACCU: the word read from the atom table represents the atom
+      of the variable of level [n] ([rel_atom n], which is what L2 reads,
+      SimSwitch.v's [repr_atbl]). *)
+  Lemma refine_makeaccu pc stk accu3 env3 x h n w b c e x' rest :
+    operand prog pc = Some n → 0 ≤ n → 0 ≤ x →
+    repr_val h (rel_atom (Z.to_nat n)) w →
+    drop (Z.to_nat (x + 1)) stk = WRet c :: e :: WInt x' :: rest →
+    h !! b = None →
+    refines MAKEACCU (St pc stk accu3 env3 x h)
+      (St c rest (WPtr b) e x'
+         (<[b := Block Closure_tag (WCode acc_pc :: WInt 2 :: w :: take (Z.to_nat (x + 1)) stk)]> h)).
+  Proof.
+    move=> Hn Hn0 Hx0 Hw Hdrop Hb pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep. subst x.
+    start Hpc Hstep Hf.
+    have E1 : Z.to_nat (Z.of_nat extra + 1) = S extra by lia.
+    rw E1 in Hdrop *.
+    have Hsub : h ⊆ <[b := Block Closure_tag (WCode acc_pc :: WInt 2 :: w :: take (S extra) stk)]> h
+      by exact: insert_subseteq.
+    move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
+    case Ep: M.pop_vals => [[args sp1]|] //.
+    case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] // [<-].
+    case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+    case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (pop_frame_inv _ _ _ _ _ Ef).
+    move=> Hargs /(repr_frame acc_pc fw) [Hra [He2 [-> Hsp2]]].
+    eexists; split; first done; split => //=.
+    + exact: repr_stack_weaken Hsub Hsp2.
+    + apply: RClos; first exact: lookup_insert_eq.
+      * done.
+      * constructor; [exact: repr_val_weaken Hsub Hw|exact: repr_vals_weaken Hsub Hargs].
+    + exact: repr_val_weaken Hsub He2.
+  Qed.
+
   Ltac elem := repeat (apply list_elem_of_here || apply list_elem_of_further).
 
   (** Words of a list of roots. *)
@@ -432,10 +464,10 @@ Section sim_fix.
     length args = Z.to_nat rp → length rest = Z.to_nat (x - rp) →
     is_accu_word h w = Some true →
     h !! b1 = None →
-    collect (WPtr b1 :: env3 :: (w :: rest ++ WRet c :: e :: WInt x' :: stk3) ++ [gdp])
+    collect (WPtr b1 :: env3 :: (w :: rest ++ WRet c :: e :: WInt x' :: stk3) ++ ir_list gdp)
       (<[b1 := Block Closure_tag (WCode (pc + 1) :: WInt 2 :: env3 :: args)]> h) h1 →
     h1 !! b2 = None →
-    collect (WPtr b2 :: env3 :: (rest ++ WRet c :: e :: WInt x' :: stk3) ++ [gdp])
+    collect (WPtr b2 :: env3 :: (rest ++ WRet c :: e :: WInt x' :: stk3) ++ ir_list gdp)
       (<[b2 := Block Atom_fix_tag [w; WPtr b1]]> h1) h2 →
     h2 !! b3 = None →
     refines GRABREC (St pc stk accu3 env3 x h)
@@ -467,8 +499,8 @@ Section sim_fix.
     set B1 := Block Closure_tag (WCode (pc + 1) :: WInt 2 :: env3 :: args).
     set B2 := Block Atom_fix_tag [w; WPtr b1].
     set B3 := Block Closure_tag (WCode acc_pc :: WInt 2 :: WPtr b2 :: rest).
-    set R1 := (WPtr b1 :: env3 :: (w :: rest ++ WRet c :: e :: WInt x' :: stk3) ++ [gdp]).
-    set R2 := (WPtr b2 :: env3 :: (rest ++ WRet c :: e :: WInt x' :: stk3) ++ [gdp]).
+    set R1 := (WPtr b1 :: env3 :: (w :: rest ++ WRet c :: e :: WInt x' :: stk3) ++ ir_list gdp).
+    set R2 := (WPtr b2 :: env3 :: (rest ++ WRet c :: e :: WInt x' :: stk3) ++ ir_list gdp).
     have Hs3 : h2 ⊆ <[b3 := B3]> h2 by exact: insert_subseteq.
     (* transport through the two collections *)
     have T : ∀ v0 u, u ∈ R1 → u ∈ R2 → repr_val h v0 u → repr_val (<[b3 := B3]> h2) v0 u.
@@ -500,7 +532,7 @@ Section sim_fix.
     have N2 : b3 ≠ b2 by apply: Hne3; rw Hh2b2; eexists.
     have N1 : b3 ≠ b1 by apply: Hne3; rw Hh2b1; eexists.
     eexists; split; first done. split => //=.
-    - apply: Ts; last exact Hsp4. move=> u Hu; rw /R1 /R2; split; set_solver.
+    - apply: Ts; last exact Hsp4. move=> u Hu; rw /R1 /R2 /ir_list; clear -Hu; split; set_solver.
     - apply: RClos; first exact: lookup_insert_eq.
       + rw /=. done.
       + constructor.
@@ -521,8 +553,8 @@ Section sim_fix.
           apply: (repr_vals_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb1 HC1).
           { move=> u Hu. apply: (kept_field _ _ (WPtr b1) b1 B1) => //. rw /B1 /=. by elem. }
           exact Hargs.
-        * apply: Tv; last exact Hrest. move=> u Hu. rw /R1 /R2. split; set_solver.
-    - apply: T He2; rw /R1 /R2; set_solver.
+        * apply: Tv; last exact Hrest. move=> u Hu. rw /R1 /R2 /ir_list. clear -Hu. split; set_solver.
+    - apply: T He2; rw /R1 /R2 /ir_list; clear; set_solver.
   Qed.
 
   (** ** CLOSUREREC *)
@@ -531,7 +563,7 @@ Section sim_fix.
     0 < nf → 0 ≤ nv → 0 ≤ st < nf →
     (Z.to_nat nv ≤ length (if bool_decide (0 < nv)%Z then accu3 :: stk else stk))%nat →
     h !! bt = None →
-    collect (WPtr bt :: env3 :: WPtr bt :: (if bool_decide (0 < nv)%Z then accu3 :: stk else stk) ++ [gdp])
+    collect (WPtr bt :: env3 :: WPtr bt :: (if bool_decide (0 < nv)%Z then accu3 :: stk else stk) ++ ir_list gdp)
       (<[bt := Block Abstract_tag (WCode <$> lbls_at prog (pc + 3) (Z.to_nat nf))]> h) h1 →
     h1 !! bc = None →
     refines CLOSUREREC (St pc stk accu3 env3 x h)
@@ -561,7 +593,7 @@ Section sim_fix.
     rw Esp in Hst'. case: (repr_stack_app _ _ _ _ Hst'); rw Hl => Hfs Hsp'.
     set BT := Block Abstract_tag (WCode <$> lbls_at prog (pc + 3) (Z.to_nat nf)).
     set BC := Block Closure_tag _.
-    set RR := WPtr bt :: env3 :: WPtr bt :: stk' ++ [gdp].
+    set RR := WPtr bt :: env3 :: WPtr bt :: stk' ++ ir_list gdp.
     have Hs : h1 ⊆ <[bc := BC]> h1 by exact: insert_subseteq.
     have Hkst : ∀ u, u ∈ stk' → kept_by RR (<[bt := BT]> h) u.
     { move=> u Hu. apply: kept_root. rw /RR. set_solver. }

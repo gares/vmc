@@ -174,5 +174,7 @@ case: op {Hop Hf}; rw /l2_instr /l2_dyn; cbn beta iota zeta; try (by move=> _ _ 
   split; last by split.
   move=> tofs' sofs' sz' H1 H2 H4. rw (fetch_op _ _ _ E1 H1) (fetch_op _ _ _ E2 H2).
   have := rangeB _ Ht. have := rangeB _ Hsw. have := small_op _ _ H4. lia.
+- (* MAKEACCU: excluded by [lcheck], never emitted by the compiler *)
+  by case: M.fetch_count => // ? [<- _] [].
 Qed.
 End bound.

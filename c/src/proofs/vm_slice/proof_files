@@ -35,6 +35,9 @@ generated_proof_rocq_grabrec_env.v
 generated_proof_rocq_grabrec_partial.v
 generated_proof_rocq_interprete_slice.v
 generated_proof_rocq_is_accu.v
+generated_proof_rocq_makeaccu_fill.v
+generated_proof_rocq_makeaccu_shr.v
+generated_proof_rocq_makeaccu_small.v
 generated_proof_rocq_makeswitchblock_accu.v
 generated_proof_rocq_makeswitchblock_cofix.v
 generated_proof_rocq_makeswitchblock_save.v
@@ -80,6 +83,7 @@ generated_proof_step_GETFIELD1.v
 generated_proof_step_GETGLOBAL.v
 generated_proof_step_GRAB.v
 generated_proof_step_GRABREC.v
+generated_proof_step_MAKEACCU.v
 generated_proof_step_MAKEBLOCK.v
 generated_proof_step_MAKEBLOCK1.v
 generated_proof_step_MAKEBLOCK2.v

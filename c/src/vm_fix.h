@@ -108,7 +108,7 @@ void step_PUSHOFFSETCLOSURE(struct vm_state *s);
               "own p : {(vmlay_set_addr L A, pc2, drop (Z.to_nat (1 + x) + 3) stk, WPtr b, e2, x2)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (1 + x) + 3) stk) (WPtr b) e2 x2\
                   (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h2))]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
               "{drop (Z.to_nat (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (1 + x) + 3) stk}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
               "all: try by vm_blk_entry.", "all: try by vm_blk_full.", "all: try by vm_blk_exit.",
@@ -141,7 +141,7 @@ int rocq_is_accu(value v);
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop n stk, WPtr b, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 (drop n stk) (WPtr b) e x\
                   (<[b := Block Closure_tag (WCode pc0 :: WInt 2 :: e :: take n stk)]> h2))]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}")]]
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
               "all: try by vm_blk_step2.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
               "all: try by vm_blk_entry.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.")]]
@@ -159,7 +159,7 @@ void rocq_grabrec_closure(struct vm_state *s, int rec_pos);
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, drop 1 stk, WPtr b, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 (drop 1 stk) (WPtr b) e x\
                   (<[b := Block Atom_fix_tag (take 1 stk ++ [a])]> h2))]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}")]]
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by split.",
               "all: try by apply: subequiv_stack_le; apply: (stack_tys_pop _ [_]); [simpl; lia|vm_pop_ix].")]]
 void rocq_grabrec_atom(struct vm_state *s);
@@ -183,7 +183,7 @@ void rocq_grabrec_atom(struct vm_state *s);
               "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (sz - 3) + 3) stk) (WPtr b) e2 x2\
                   (<[b := Block Closure_tag (WCode acc :: WInt 2 :: a :: take (Z.to_nat (sz - 3)) stk)]> h2))]",
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! b = None}",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
               "{drop (Z.to_nat (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (sz - 3) + 3) stk}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
               "all: try by vm_blk_step3.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
@@ -274,7 +274,7 @@ void step_GRABREC(struct vm_state *s);
 [[rc::ensures("[vm_state_ptr ps]", "own ps : {(vmlay_set_addr L A, pc0, stk, WPtr bt, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x\
                   (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))]> h2))]",
-              "{collect (a :: e :: stk ++ [vl_gdp L]) h h2}", "{h2 !! bt = None}")]]
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bt = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_types(struct vm_state *s, int nfuncs);
 
@@ -288,7 +288,7 @@ void rocq_closurerec_types(struct vm_state *s, int nfuncs);
 [[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr ps]", "own ps : {(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
-              "{collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
+              "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly\
                   (crec_tys (vmlay_set_addr L A) (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) 0 stk 0 (Z.to_nat nv) w)]")]]
@@ -313,7 +313,7 @@ void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars);
               "[vm_mem (vmlay_set_addr L A) (St (pc0 + nf) (drop (Z.to_nat nv) stk) (ptr_word bc (st * 3)) e x\
                   (<[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) ++\
                      take (Z.to_nat nv) stk ++ [w])]> h2))]",
-              "{collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2}", "{h2 !! bc = None}")]]
+              "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start);
 

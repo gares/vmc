@@ -349,21 +349,21 @@ Lemma msb_final prog acc g g' pc stk e x h bm tm fm bat t afs bg gbl tofs sofs a
   0 ≤ annot → 0 ≤ sz →
   h !! bm = Some (Block tm fm) → fm !! 2%nat = Some (WPtr bat) →
   h !! bat = Some (Block t afs) → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
-  g = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
+  ir_gdata g = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some an →
   (sz = 0 → sv = WAtom 0 ∧ H1 = h) →
   (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
      (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) stk) ∧
-     ∃ bs h1, sv = WPtr bs ∧ collect (WPtr bat :: e :: an :: WPtr bm :: stk ++ [g]) h h1 ∧ h1 !! bs = None ∧
+     ∃ bs h1, sv = WPtr bs ∧ collect (WPtr bat :: e :: an :: WPtr bm :: stk ++ ir_list g) h h1 ∧ h1 !! bs = None ∧
               H1 = <[bs := Block Default_tag saved]> h1) →
   g' = g →
-  collect (sv :: e :: sv :: an :: WPtr bm :: stk ++ [g']) H1 h2 → h2 !! bt = None →
-  collect (WPtr bt :: e :: WPtr bt :: sv :: an :: WPtr bm :: stk ++ [g'])
+  collect (sv :: e :: sv :: an :: WPtr bm :: stk ++ ir_list g') H1 h2 → h2 !! bt = None →
+  collect (WPtr bt :: e :: WPtr bt :: sv :: an :: WPtr bm :: stk ++ ir_list g')
     (<[bt := Block 251 [WCode (pc + tofs)]]> h2) h3 → h3 !! bw = None →
-  collect (WPtr bw :: e :: WPtr bt :: sv :: an :: WPtr bm :: stk ++ [g'])
+  collect (WPtr bw :: e :: WPtr bt :: sv :: an :: WPtr bm :: stk ++ ir_list g')
     (<[bw := Block 251 [WCode (pc + 1 + sofs)]]> h3) h4 → h4 !! bz = None →
-  collect (WPtr bz :: e :: WPtr bm :: stk ++ [g'])
+  collect (WPtr bz :: e :: WPtr bm :: stk ++ ir_list g')
     (<[bz := Block 0 [WPtr bt; WPtr bw; an; sv; e]]> h4) h5 → h5 !! ba = None →
-  collect (WPtr ba :: e :: stk ++ [g']) (<[ba := Block 5 [WPtr bm; WPtr bz]]> h5) h6 → h6 !! bc = None →
+  collect (WPtr ba :: e :: stk ++ ir_list g') (<[ba := Block 5 [WPtr bm; WPtr bz]]> h5) h6 → h6 !! bc = None →
   ∃ h0, rtc (gc_step_full g) (St pc stk (WPtr bm) e x h) (St pc stk (WPtr bm) e x h0) ∧
     handler_y prog acc g MAKESWITCHBLOCK (St pc stk (WPtr bm) e x h0)
       (St (pc + 4) stk (WPtr bc) e x (<[bc := Block 247 [WCode acc; WInt 2; WPtr ba]]> h6)).
