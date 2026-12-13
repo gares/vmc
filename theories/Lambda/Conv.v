@@ -78,12 +78,28 @@
       trusted-base assumption that the OCaml conversion agrees with this
       model therefore needs that fix (or inductive types with fewer than 245
       non-constant constructors).
-    - {b Out of the fragment} (M2): fixpoints, cofixpoints and projections
-      ([Vfix], [Vcofix], [Zfix], [Zproj], [conv_fix], [conv_cofix]),
-      constants and section variables ([Aid ConstKey/VarKey/EvarKey]),
-      primitive integers, floats, strings and arrays. There are no such
-      values in L1, so these cases are absent (values of those kinds would
-      be non-convertible).
+    - {b Fixpoints are not compared.} L1 has fixpoints ([Vfix], and the
+      atom [Afix] of a fixpoint stuck on its recursive argument, Eval.v),
+      but their comparison is not ported yet: [vconv.ml] compares two
+      [Vfix] (unapplied, or applied to the same number of arguments, then
+      compared with [conv_arguments]) with [conv_fix], which checks
+      [check_fix] (same recursive arguments and same function of the
+      block), then the types of the functions and their bodies, the
+      bodies run under fresh variables for the functions of the block
+      ([mk_fix_body]); and [Vmvalues.whd_accu] decomposes an accumulator
+      of a stuck fixpoint ([ATOM_FIX_TAG]) into the head of its recursive
+      argument and a [Zfix] zipper, compared in [conv_stack] with
+      [conv_fix] and the arguments. Here [conv_whd] has no rule for two
+      [Vfix] values, [whd_accu] keeps an [Afix] atom as the head and
+      [conv_atom] has no rule for it, so fixpoints are never convertible
+      (sound, incomplete). The eta rule applies, as in [vconv.ml], when
+      the other side is a closure: the fixpoint is applied to the fresh
+      variable ([apply_whd] runs its code).
+    - {b Out of the fragment} (M2): cofixpoints and projections
+      ([Vcofix], [Zproj], [conv_cofix]), constants and section variables
+      ([Aid ConstKey/VarKey/EvarKey]), primitive integers, floats, strings
+      and arrays. There are no such values in L1, so these cases are absent
+      (values of those kinds would be non-convertible).
 
     ** Soundness
 
@@ -1038,8 +1054,8 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ * => _ _ _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ.
-  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 | | |]; subst.
-  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 | | |]; subst.
+  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 | | | |]; subst.
+  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 | | | |]; subst.
   move=> HΞ.
   have := ctor_sound Ξ k i1 c1 u1 pars1 [] i2 c2 u2 pars2 [] [] [] _ _ _ _ _ _ tag
     (Forall2_nil _) HΞ Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 (Forall2_nil _) (Forall2_nil _) erefl erefl.
@@ -1054,9 +1070,9 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ.
-  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 |]; subst;
+  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | |]; subst;
     last by lia.
-  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 |]; subst;
+  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | |]; subst;
     last by lia.
   move=> HΞ; rw length_map in Ha1; rw length_map in Ha2.
   apply: (ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag
@@ -1072,11 +1088,11 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block /= !andbT => /andP [Hod1 Hoc1] /andP [Hod2 Hoc2] _ _ Hd1 Hd2 HR12.
   (* the codomains are closures *)
-  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 => [ρ1 n1 b1|?|? ?|? ?] Hpc Hsc Hoc1 Hd1;
+  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 => [ρ1 n1 b1|?|? ?|? ?|? ? ? ?] Hpc Hsc Hoc1 Hd1;
     rw /den /reindex /= in Hd1; inversion Hd1; subst;
     try by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
       move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end.
-  case: vc2 Hpc Hsc Hoc2 Hd2 => [ρ2 n2 b2|?|? ?|? ?] Hpc Hsc Hoc2 Hd2;
+  case: vc2 Hpc Hsc Hoc2 Hd2 => [ρ2 n2 b2|?|? ?|? ?|? ? ? ?] Hpc Hsc Hoc2 Hd2;
     rw /den /reindex /= in Hd2; inversion Hd2; subst;
     try by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
       move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end.
@@ -1200,7 +1216,7 @@ Lemma whd_pre k a args t stk st :
     stack_den k (push_args args stk) (map F_app ts ++ st) /\ stack_ok k (push_args args stk).
 Proof.
   rw /den /reindex /= => Hd /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]] Hst Hsok.
-  inversion Hd as [| | | |a0 ? h0 ts Ha Hts]; subst.
+  inversion Hd as [| | | |a0 ? h0 ts Ha Hts|]; subst.
   have Hts' : Forall2 (den k) args ts by apply Forall2_den_reindex.
   exists h0, ts; split => //; split => //.
   case: args Hts' {Hd Hts} Hcargs Hlargs => [|x xs] Hts' Hcargs Hlargs.
@@ -1225,16 +1241,16 @@ Proof.
     by rw zip_app zip_apps. }
   apply: (proj2 (value_atom_ind
     (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
-    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _)) => //.
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _)) => //.
   - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
   - by move=> n args; apply: simple.
   - move=> acc ci ρ pt brs IHacc _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'] eqn:Eacc; try by apply: simple.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb | |]; subst.
+    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb | | |]; subst.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcpt] Hcbrs] _]
                              /andP [/andP [Hlacc Hlρ] _]].
     have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
@@ -1246,6 +1262,7 @@ Proof.
     + by rw /= Hsok1 ok_split Hcρ Hlρ Hcpt Hcbrs.
   - by move=> s args; apply: simple.
   - by move=> ind args; apply: simple.
+  - by move=> acc ρ defs i fargs _ _ _ args; apply: simple.
 Qed.
 
 (** A sort is never applied nor matched in a well-typed term. *)
