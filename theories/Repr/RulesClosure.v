@@ -90,13 +90,17 @@ Ltac vm_closure_handler2 :=
   | rw Z2Nat.inj_add; [|lia|lia]; rw (_ : Z.to_nat 1 = 1%nat) //; eassumption
   | lia | eassumption | eassumption ].
 
-(** Leaving the copy loop: every field is written. *)
+(** Leaving the copy loop: every field is written (the header fields are
+    written after the loop, so the prefix is unfolded). *)
 Ltac vm_closure_exit :=
   vm_compares;
   match goal with
   | |- blk_tys _ _ (take ?k ?S) (?n - ?k) = _ =>
       let E := fresh "E" in
       assert (E : k = n) by lia; rw E Nat.sub_diag /blk_tys app_nil_r; reflexivity
+  | |- _ ++ replicate (?n - ?k) _ = _ =>
+      let E := fresh "E" in
+      assert (E : k = n) by lia; rw E Nat.sub_diag /= app_nil_r; reflexivity
   end.
 
 (** A total lookup in a concrete list at an index equal, up to arithmetic,

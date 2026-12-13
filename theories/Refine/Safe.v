@@ -19,7 +19,7 @@
       capacity");
     - [l2_extra]: [rocq_extra_args] is at most [tagged_max];
     - [l2_instr] at the instruction executed (static properties of the
-      compiled code, e.g. PUSHACCMANY [first + size ≤ 2^31], and the GRAB,
+      compiled code, e.g. PUSHACCMANY [first + size ≤ 2^31], and the
       SWITCH, RESTART and MAKESWITCHBLOCK conditions on the state, e.g. the RESTART
       environment has at most [2^31] fields; see Progress.v). *)
 From Stdlib Require Import ssreflect.

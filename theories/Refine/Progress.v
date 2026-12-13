@@ -26,17 +26,16 @@
     (the SWITCH target is an instruction); the others are not, and are
     hypotheses on the L2 state ([l2_instr], [l2_extra]):
     - static properties of the compiled code at the instruction executed:
-      the SWITCH [sizes] operand is non-negative; CLOSURE has at most
-      [Max_young_wosize - 2] free variables and its label is in the code;
+      the SWITCH [sizes] operand is non-negative; CLOSURE has fewer than
+      [2^31 - 2] free variables (the C computes [2 + nvars] in an [int])
+      and its label is in the code;
       the label of PUSH_RETADDR is in the code; GRAB is not at position 0
       (it follows RESTART); CONSTINT/PUSHCONSTINT operands are
       non-negative; ENVACC/PUSHENVACC operands are below [2^31 - 2]; PUSHACC
       operands are at least 1; PUSHFIELDS operands are at least 1;
       PUSHACCMANY [first + size ≤ 2^31];
     - dynamic properties of the L2 state: [rocq_extra_args] is at most
-      [tagged_max] ([l2_extra]); at GRAB, [extra + 4 ≤ Max_young_wosize]
-      (the C allocates the closure of a partial application with
-      [Alloc_small]); SWITCH is never applied to an atom ([Vblock t []],
+      [tagged_max] ([l2_extra]); SWITCH is never applied to an atom ([Vblock t []],
       i.e. the static [Atom(t)]: the verified C handler reads the tag of a
       heap block); at RESTART, the environment closure has at most
       [2^31 - 2] free variables, i.e. [Wosize_val(env) ≤ 2^31]. The L1–L2 simulation is where these are expected to be
@@ -60,9 +59,9 @@ Definition l2_instr (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :
   | SWITCH => (∀ sizes, operand prog pc = Some sizes → 0 ≤ sizes) ∧
       (∀ t, M.st_accu s ≠ Vblock t [])
   | PUSHFIELDS => ∀ n, operand prog pc = Some n → 1 ≤ n
-  | GRAB => 2 ≤ pc ∧ Z.of_nat (M.st_extra s) + 4 ≤ Max_young_wosize
+  | GRAB => 2 ≤ pc
   | CLOSURE => ∀ nvars ofs, operand prog pc = Some nvars → operand prog (pc + 1) = Some ofs →
-      2 + nvars ≤ Max_young_wosize ∧ 0 ≤ pc + 1 + ofs ≤ len
+      2 + nvars < 2 ^ 31 ∧ 0 ≤ pc + 1 + ofs ≤ len
   | PUSH_RETADDR => ∀ ofs, operand prog pc = Some ofs → 0 ≤ pc + ofs ≤ len
   | CONSTINT | PUSHCONSTINT => ∀ n, operand prog pc = Some n → 0 ≤ n
   | ENVACC | PUSHENVACC => ∀ n, operand prog pc = Some n → 2 + n < 2 ^ 31
@@ -72,8 +71,8 @@ Definition l2_instr (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :
   | PUSHACCMANY => ∀ first size, operand prog pc = Some first → operand prog (pc + 1) = Some size →
       first + size ≤ 2 ^ 31
   (* The environment is the closure of a partial application built by GRAB
-     with [Alloc_small], so has at most [Max_young_wosize] fields; the C
-     computes [Wosize_val(env) - 3] in an [int]. *)
+     (one field per argument, plus three); the C computes
+     [Wosize_val(env) - 3] in an [int]. *)
   | RESTART => ∀ cp info fvs, M.st_env s = Vclos cp info fvs →
       Z.of_nat (length fvs) + 2 ≤ 2 ^ 31
   (* [first] is an index in the current closure's environment, [size] a
@@ -547,7 +546,7 @@ Section progress.
       inversion He as [| | |? ? ? b' c ws Hb' Hc Hfs| | |]; subst.
       move: Ee Hb => [<-]; rw Hb' => -[<-] /=.
       have := Forall2_length _ _ _ Hfs. have := Hl _ _ _ eq_refl. move=> /= ? ?. lia.
-    - (* GRAB *) exact Hl.
+    - (* GRAB *) split; [exact Hl|split; [lia|exact Hx]].
     - (* GRABREC *) done.
     - (* CLOSURE *) exact Hl.
     - (* CLOSUREREC *) done.

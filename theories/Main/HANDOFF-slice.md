@@ -58,8 +58,9 @@ identification of the two L2 runs are discharged inside the proof.
   cannot hold for programs reaching the four `handler_y` opcodes.
 - What is not derived from L2 safety (`l2_ok`, Refine/Progress.v and
   Refine/Safe.v): stack capacity; `extra ≤ tagged_max`; GRAB at position
-  ≥ 1 and `extra + 4 ≤ Max_young_wosize`; CLOSURE `2 + nvars ≤
-  Max_young_wosize` and label in the code; PUSH_RETADDR label in the code;
+  ≥ 1; CLOSURE `2 + nvars < 2^31` (GRAB and CLOSURE allocate large
+  blocks with `caml_alloc_shr` since the upstream fix of PR #22793) and
+  label in the code; PUSH_RETADDR label in the code;
   SWITCH `sizes ≥ 0` and accu not an atom; PUSHFIELDS `n ≥ 1`;
   CONSTINT/PUSHCONSTINT `n ≥ 0`; ENVACC/PUSHENVACC `2 + n < 2^31`; PUSHACC
   `n ≥ 1`.
