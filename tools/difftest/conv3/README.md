@@ -94,6 +94,21 @@ The rejected designs:
   `tailcall` frame and the argument order: on the 9.3.0 OCaml side it
   agreed with the buggy `branch_arg`.
 
+## Running
+
+```bash
+scripts/vmbuild.sh switch            # or hybrid; once (README.setup.md)
+scripts/conv3diff.sh -r switch       # -r hybrid (default), several -r allowed; -v: full logs
+scripts/conv3diff.sh -r switch tools/difftest/conv3/Conv3Pairs.v   # some files only
+```
+
+The script needs a `$VMBUILD/prefix-VARIANT`. `VMBUILD` defaults to
+`../vmc-build`, as for `vmbuild.sh`. It builds the extraction with the
+switch's Rocq. It builds the plugin with `ocamlfind` against the prefix's
+`rocq-runtime`, outside dune, in `$VMBUILD/conv3diff-VARIANT/`; a plugin built
+against another Rocq would not load. It then compiles copies of the corpus
+files with the prefix's `rocq`. A run takes a few seconds.
+
 ## Verdicts
 
 | Verdict | Meaning |

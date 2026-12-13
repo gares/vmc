@@ -104,6 +104,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | `scripts/cost-report.sh` | Cost report: tokens, USD and proof-checking CPU per layer, and per instruction for L4 (see "Cost report" below) |
 | `scripts/difftest.sh` | Differential test of the compiler model against Rocq's bytecode compiler (below) |
 | `scripts/convdiff.sh` | Differential test of the conversion test model against Rocq's `Vconv` (below) |
+| `scripts/conv3diff.sh` | Differential test of the L3 conversion model (`conv3`) on the words of real VM values against `Vconv`, inside a `scripts/vmbuild.sh` Rocq (below) |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
 
 ### Differential test of the compiler model (`tools/difftest/`)
@@ -215,6 +216,43 @@ indices), `DISAGREE` (unexplained; counted as a failure). Current corpus
 28 not convertible; 3 flagged: ill-typed pairs that the VM and the model
 both accept and the standard conversion rejects), 3 `KNOWN`, 3 `SKIP`,
 0 `DISAGREE`.
+
+### Word-level differential test of the conversion test (`scripts/conv3diff.sh`)
+
+`scripts/conv3diff.sh [-v] [-r VARIANT]... [corpus.v ...]` compares `Vconv`
+with `conv3` (`theories/Refine/ConvL3.v`) on the heap words of real VM
+values. It runs `ConvL3Check.cv`, the executable checker of
+`theories/Test/ConvL3Check.v`, which is proved sound with respect to
+`conv3`. The checker is extracted by `tools/difftest/conv3/` and runs inside
+a Rocq built by `scripts/vmbuild.sh` (below), whose live heap it reads and
+whose interpreter it re-enters. The design, the verdicts and the corpus are
+described in [tools/difftest/conv3/README.md](tools/difftest/conv3/README.md),
+and the results in
+[tools/difftest/conv3/RESULTS.md](tools/difftest/conv3/RESULTS.md).
+
+Setup:
+- Build a variant first: `scripts/vmbuild.sh switch` or `hybrid`. A build
+  with threaded bytecode (the switch's own Rocq) cannot be used: the model
+  reads opcode numbers.
+- The default corpus is `tools/difftest/conv/*.v` and
+  `tools/difftest/conv3/*Pairs.v`, with the default variant `hybrid`.
+- The plugin is compiled with `ocamlfind` against
+  `$VMBUILD/prefix-VARIANT/lib`, in `$VMBUILD/conv3diff-VARIANT/`.
+  `OCAMLFIND_IGNORE_DUPS_IN` silences findlib's warning about the switch's
+  `rocq-runtime`, which the prefix shadows on purpose.
+- To test 9.3.1 without touching a shared `../vmc-build`, use a separate
+  build directory:
+  ```bash
+  VMBUILD=../vmc-build-931 scripts/vmbuild.sh switch
+  VMBUILD=../vmc-build-931 scripts/conv3diff.sh -r switch
+  ```
+  Seed it with `cp -a ../vmc-build/rocq-hybrid ../vmc-build-931/` first
+  for an incremental build.
+- Builds made before the re-pin to 9.3.1 have 9.3.0's OCaml side. On them
+  the rocq-prover/rocq#22760 pairs are `KNOWN`.
+- At the time of writing `scripts/vmbuild.sh hybrid` fails at 9.3.1:
+  `gen_hybrid.py` does not know `c/src/vm_fix.c` ("no definition of
+  step_GRABREC").
 
 ### Rocq built with the verified interpreter (`scripts/vmbuild.sh`)
 
