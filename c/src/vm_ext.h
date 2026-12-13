@@ -7,7 +7,8 @@
 
    Specifications refine Model.handler_x (theories/Repr/Model.v); the pure
    precondition of each follows from handler_x and Model.c_ok
-   (theories/Repr/ModelExt.v, lemmas pre_<OP>). */
+   (theories/Repr/ModelExt.v and, for APPTERM, PUSHFIELDS, RESTART and
+   PUSHACCMANY, theories/Repr/ModelExt2.v, lemmas pre_<OP>). */
 #ifndef VM_EXT_H
 #define VM_EXT_H
 #include "vm_state.h"
@@ -464,5 +465,62 @@ void step_APPTERM2(struct vm_state *s);
               "all: try by apply: (hx_appterm_k_lookup _ _ 3%nat); [vm_in|..]; first [eassumption|simpl in *; lia].",
               "all: try by vmx_appterm_stack 3%nat.")]]
 void step_APPTERM3(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ first size, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some first ∧\
+                  vl_prog L !! Z.to_nat (pc0 + 1) = Some size ∧ 1 ≤ size ≤ first + 1 ∧\
+                  (Z.to_nat first ≤ length stk)%nat ∧ first + size ≤ 2 ^ 31}",
+               "{(length (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) + 3 ≤ vl_cap L)%nat}")]]
+[[rc::exists("w : word")]]
+[[rc::ensures("own p : {(L, pc0 + 2, take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk, w, e, x)} @ vm_state",
+              "[vm_mem L (St (pc0 + 2) (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) w e x h)]",
+              "{handler_x (vl_prog L) PUSHACCMANY (St pc0 stk a e x h) (St (pc0 + 2) (take (Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) - 1) (drop (Z.to_nat (vl_prog L !!! Z.to_nat pc0 + 1 - vl_prog L !!! Z.to_nat (pc0 + 1))) stk) ++ a :: stk) w e x h)}")]]
+[[rc::tactics("all: try by vg_solve.")]]
+void step_PUSHACCMANY(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ nargs slot b tg c fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some nargs ∧\
+                  vl_prog L !! Z.to_nat (pc0 + 1) = Some slot ∧ 0 ≤ nargs ≤ slot ∧ (Z.to_nat slot ≤ length stk)%nat ∧\
+                  a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max}")]]
+[[rc::exists("nargs : Z", "slot : Z", "pc2 : Z")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some nargs}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some slot}",
+              "own p : {(L, pc2, take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk, a, a, x + nargs - 1)} @ vm_state",
+              "[vm_mem L (St pc2 (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) a a (x + nargs - 1) h)]",
+              "{handler_x (vl_prog L) APPTERM (St pc0 stk a e x h) (St pc2 (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) a a (x + nargs - 1) h)}")]]
+[[rc::tactics("all: try by vg_solve.")]]
+void step_APPTERM(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ be bl, e = WPtr be ∧ h !! be = Some bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧\
+                  Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 ∧ 0 ≤ x ≤ tagged_max}",
+               "{(length (drop 3 (env_fields h e) ++ stk) + 3 ≤ vl_cap L)%nat}")]]
+[[rc::exists("e2 : word", "x2 : Z")]]
+[[rc::ensures("own p : {(L, pc0, drop 3 (env_fields h e) ++ stk, a, e2, x2)} @ vm_state",
+              "[vm_mem L (St pc0 (drop 3 (env_fields h e) ++ stk) a e2 x2 h)]",
+              "{handler_x (vl_prog L) RESTART (St pc0 stk a e x h) (St pc0 (drop 3 (env_fields h e) ++ stk) a e2 x2 h)}")]]
+[[rc::tactics("all: try by vg_solve.")]]
+void step_RESTART(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+                  a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n ≤ length bl.(blk_fields))%nat}",
+               "{(length (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) + 3 ≤ vl_cap L)%nat}")]]
+[[rc::ensures("own p : {(L, pc0 + 1, take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk, a, e, x)} @ vm_state",
+              "[vm_mem L (St (pc0 + 1) (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) a e x h)]",
+              "{handler_x (vl_prog L) PUSHFIELDS (St pc0 stk a e x h) (St (pc0 + 1) (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) a e x h)}")]]
+[[rc::tactics("all: try by vg_solve.")]]
+void step_PUSHFIELDS(struct vm_state *s);
 
 #endif /* VM_EXT_H */

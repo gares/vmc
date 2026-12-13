@@ -4,6 +4,8 @@
 #include "vm_ext.h"
 
 //@rc::import RulesExt from VMC.Repr (for proofs only)
+//@rc::import ModelExt2 from VMC.Repr (for proofs only)
+//@rc::import RulesExt2 from VMC.Repr (for proofs only)
 
 void step_CONST0(struct vm_state *s) {
         print_instr("CONST0");
@@ -293,4 +295,100 @@ void step_APPTERM3(struct vm_state *s) {
         rocq_extra_args += 2;
         /* ORIG: goto check_stack; */
         /* (done by the dispatch loop after this function returns) */
+}
+
+void step_PUSHACCMANY(struct vm_state *s) {
+        /* ORIG: int first = *pc++; */
+        int first = *pc;
+        pc++;
+        /* ORIG: int size = *pc++; */
+        int size = *pc;
+        pc++;
+        int i;
+        print_instr("PUSHACCMANY");
+        /* ORIG: sp -= size; */
+        sp = sp - size;
+        [[rc::exists("f : Z", "sz : Z", "k : Z")]]
+        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk, a, e, x)} @ vm_state>",
+                       "first : {f} @ int<i32>", "size : {sz} @ int<i32>", "i : {k} @ int<i32>")]]
+        [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some f}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sz}",
+                          "{1 ≤ sz ≤ f + 1}", "{(Z.to_nat f ≤ length stk)%nat}", "{f + sz ≤ 2 ^ 31}", "{1 ≤ k ≤ sz}",
+                          "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) (Z.to_nat k - 1) (Z.to_nat sz - Z.to_nat k + 1))]",
+                          "{(length stk + Z.to_nat sz ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+        for (i = 1; i < size; ++i) sp[i - 1] = sp[first + i];
+        sp[size - 1] = accu;
+        accu = sp[first];
+}
+
+void step_APPTERM(struct vm_state *s) {
+        /* ORIG: int nargs = *pc++; */
+        int nargs = *pc;
+        pc++;
+        int slotsize = *pc;
+        value * newsp;
+        int i;
+        print_instr("APPTERM");
+        /* Slide the nargs bottom words of the current frame to the top
+           of the frame, and discard the remainder of the frame */
+        newsp = sp + slotsize - nargs;
+        [[rc::exists("na : Z", "sl : Z", "k : Z", "b : blk", "tg : Z", "c : Z", "fs : {list word}")]]
+        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 1, stk, a, e, x)} @ vm_state>",
+                       "nargs : {na} @ int<i32>", "slotsize : {sl} @ int<i32>", "i : {k} @ int<i32>",
+                       "newsp : &own<array_ptr<{value_ly}, {vl_stk L}, {Z.of_nat (stack_free L stk) + sl - na}, {vl_cap L}>>")]]
+        [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some na}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sl}",
+                          "{0 ≤ na ≤ sl}", "{(Z.to_nat sl ≤ length stk)%nat}", "{-1 ≤ k < na}",
+                          "{a = WPtr b}", "{h !! b = Some (Block tg (WCode c :: fs))}", "{0 ≤ x ≤ tagged_max}",
+                          "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (slide_ws stk (Z.to_nat (sl - na)) (Z.to_nat na) (Z.to_nat (k + 1))) 0 0)]",
+                          "{(length stk ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+        for (i = nargs - 1; i >= 0; i--) newsp[i] = sp[i];
+        sp = newsp;
+        /* ORIG: pc = Code_val(accu); */
+        pc = (code_t) Field(accu, 0);
+        rocq_env = accu;
+        rocq_extra_args += nargs - 1;
+        /* ORIG: goto check_stack; */
+        /* (done by the dispatch loop after this function returns) */
+}
+
+void step_RESTART(struct vm_state *s) {
+        int num_args = Wosize_val(rocq_env) - 3;
+        int i;
+        print_instr("RESTART");
+        /* ORIG: CHECK_STACK(num_args); */
+        /* (the stack capacity is a precondition) */
+        /* ORIG: sp -= num_args; */
+        sp = sp - num_args;
+        [[rc::exists("k : Z", "be : blk", "bl : block")]]
+        [[rc::inv_vars("s : p @ &own<{(L, pc0, drop 3 (env_fields h e) ++ stk, a, e, x)} @ vm_state>",
+                       "num_args : {Z.of_nat (length (env_fields h e)) - 3} @ int<i32>", "i : {k} @ int<i32>")]]
+        [[rc::constraints("{e = WPtr be}", "{h !! be = Some bl}", "{(3 ≤ length bl.(blk_fields))%nat}",
+                          "{Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31}", "{0 ≤ x ≤ tagged_max}",
+                          "{0 ≤ k ≤ Z.of_nat (length bl.(blk_fields)) - 3}",
+                          "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (drop 3 (env_fields h e) ++ stk) (Z.to_nat k) (length bl.(blk_fields) - 3 - Z.to_nat k))]",
+                          "{(length stk + length bl.(blk_fields) - 3 ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+        for (i = 0; i < num_args; i++) sp[i] = Field(rocq_env, i + 3);
+        rocq_env = Field(rocq_env, 2);
+        rocq_extra_args += num_args;
+}
+
+void step_PUSHFIELDS(struct vm_state *s) {
+        int i;
+        /* ORIG: int size = *pc++; */
+        int size = *pc;
+        pc++;
+        print_instr("PUSHFIELDS");
+        /* ORIG: sp -= size; */
+        sp = sp - size;
+        [[rc::exists("n : Z", "k : Z", "b : blk", "bl : block")]]
+        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 1, take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk, a, e, x)} @ vm_state>",
+                       "size : {n} @ int<i32>", "i : {k} @ int<i32>")]]
+        [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some n}", "{0 ≤ k ≤ n}",
+                          "{a = WPtr b}", "{h !! b = Some bl}", "{(Z.to_nat n ≤ length bl.(blk_fields))%nat}",
+                          "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) (Z.to_nat k) (Z.to_nat n - Z.to_nat k))]",
+                          "{(length stk + Z.to_nat n ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+        for(i=0;i<size;i++)sp[i] = Field(accu,i);
 }

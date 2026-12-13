@@ -346,6 +346,13 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
   | APPTERM | APPTERM1 | APPTERM2 | APPTERM3 => 0 ≤ x ≤ tagged_max
   | ENVACC | PUSHENVACC => ∀ n, operand prog pc = Some n → 2 + n < 2 ^ 31
   | PUSHACC => ∀ n, operand prog pc = Some n → 1 ≤ n
+  (* [int] locals: [num_args = Wosize_val(env) - 3] and [i + 3], resp.
+     [first + i]; [rocq_extra_args += num_args] *)
+  | RESTART => 0 ≤ x ≤ tagged_max ∧
+      ∀ be bl, σ.(st_env) = WPtr be → σ.(st_heap) !! be = Some bl →
+        Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31
+  | PUSHACCMANY => ∀ first size, operand prog pc = Some first → operand prog (pc + 1) = Some size →
+      first + size ≤ 2 ^ 31
   | _ => True
   end.
 

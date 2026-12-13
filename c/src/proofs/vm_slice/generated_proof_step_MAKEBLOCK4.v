@@ -13,6 +13,7 @@ From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
+From VMC.Repr Require Import RulesStack.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_slice.c]. *)

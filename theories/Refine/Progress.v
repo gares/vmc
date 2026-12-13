@@ -32,12 +32,14 @@
       (it follows RESTART); CONSTINT/PUSHCONSTINT operands are
       non-negative; ENVACC/PUSHENVACC operands are below [2^31 - 2]; PUSHACC
       operands are at least 1; PUSHFIELDS operands are at least 1;
+      PUSHACCMANY [first + size ≤ 2^31];
     - dynamic properties of the L2 state: [rocq_extra_args] is at most
       [tagged_max] ([l2_extra]); at GRAB, [extra + 4 ≤ Max_young_wosize]
       (the C allocates the closure of a partial application with
       [Alloc_small]); SWITCH is never applied to an atom ([Vblock t []],
       i.e. the static [Atom(t)]: the verified C handler reads the tag of a
-      heap block). The L1–L2 simulation is where these are expected to be
+      heap block); at RESTART, the environment closure has at most
+      [2^31 - 2] free variables, i.e. [Wosize_val(env) ≤ 2^31]. The L1–L2 simulation is where these are expected to be
       discharged. *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
@@ -65,6 +67,15 @@ Definition l2_instr (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :
   | CONSTINT | PUSHCONSTINT => ∀ n, operand prog pc = Some n → 0 ≤ n
   | ENVACC | PUSHENVACC => ∀ n, operand prog pc = Some n → 2 + n < 2 ^ 31
   | PUSHACC => ∀ n, operand prog pc = Some n → 1 ≤ n
+  (* [first] and [size] are offsets in the current stack segment, far below
+     [2^30]; the C computes [first + i] in an [int]. *)
+  | PUSHACCMANY => ∀ first size, operand prog pc = Some first → operand prog (pc + 1) = Some size →
+      first + size ≤ 2 ^ 31
+  (* The environment is the closure of a partial application built by GRAB
+     with [Alloc_small], so has at most [Max_young_wosize] fields; the C
+     computes [Wosize_val(env) - 3] in an [int]. *)
+  | RESTART => ∀ cp info fvs, M.st_env s = Vclos cp info fvs →
+      Z.of_nat (length fvs) + 2 ≤ 2 ^ 31
   | _ => True
   end.
 
@@ -490,7 +501,7 @@ Section progress.
     - (* PUSHACC6 *) done.
     - (* PUSHACC7 *) done.
     - (* PUSHACC *) exact Hl.
-    - (* PUSHACCMANY *) done.
+    - (* PUSHACCMANY *) exact Hl.
     - (* POP *) done.
     - (* ENVACC0 *) done.
     - (* ENVACC1 *) done.
@@ -514,7 +525,13 @@ Section progress.
     - (* APPTERM2 *) split; [lia|exact Hx].
     - (* APPTERM3 *) split; [lia|exact Hx].
     - (* RETURN *) done.
-    - (* RESTART *) done.
+    - (* RESTART *)
+      split; first by split; [lia|exact Hx].
+      move=> be bl Ee Hb. move: Hstep; dec Hf; simpl_exec.
+      case: env He Hl Hx => // cp info [|e0 args] He Hl _ // _.
+      inversion He as [| | |? ? ? b' c ws Hb' Hc Hfs| | |]; subst.
+      move: Ee Hb => [<-]; rw Hb' => -[<-] /=.
+      have := Forall2_length _ _ _ Hfs. have := Hl _ _ _ eq_refl. move=> /= ? ?. lia.
     - (* GRAB *) exact Hl.
     - (* GRABREC *) done.
     - (* CLOSURE *) exact Hl.

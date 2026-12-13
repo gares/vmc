@@ -1,0 +1,46 @@
+From refinedc.typing Require Import typing.
+From vmc.c.src.vm_slice Require Import generated_code.
+From vmc.c.src.vm_slice Require Import generated_spec.
+From caesium Require Import builtins_specs.
+From VMC.Machine Require Import Opcodes.
+From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Types.
+From VMC.Repr Require Import ModelSlice.
+From VMC.Repr Require Import StatePtr.
+From VMC.Repr Require Import ModelClosure.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import Loop.
+From VMC.Repr Require Import Rules.
+From VMC.Repr Require Import RulesSlice.
+From VMC.Repr Require Import RulesClosure.
+From VMC.Repr Require Import RulesStack.
+Set Default Proof Using "Type".
+
+(* Generated from [c/src/vm_slice.c]. *)
+Section proof_dispatch_b.
+  Context `{!typeG Σ} `{!globalG Σ}.
+
+  (* Typing proof for [dispatch_b]. *)
+  Lemma type_dispatch_b (global_dispatch_4 global_dispatch_5 global_dispatch_6 : loc)  :
+    global_dispatch_4 ◁ᵥ global_dispatch_4 @ function_ptr type_of_dispatch_4 -∗
+    global_dispatch_5 ◁ᵥ global_dispatch_5 @ function_ptr type_of_dispatch_5 -∗
+    global_dispatch_6 ◁ᵥ global_dispatch_6 @ function_ptr type_of_dispatch_6 -∗
+    typed_function (impl_dispatch_b global_dispatch_4 global_dispatch_5 global_dispatch_6) (type_of_dispatch_b ).
+  Proof.
+    Local Open Scope printing_sugar.
+    start_function "dispatch_b" ([[[[[[[[[[[prog0 cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
+    prepare_parameters (prog0 cap0 s0 L pc1 stk a e x h p n).
+    split_blocks ((
+      ∅
+    )%I : gmap label (iProp Σ)) (
+      @nil Prop
+    ).
+    - repeat liRStep; liShow.
+      all: print_typesystem_goal "dispatch_b" "#0".
+    Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_loop_pre.
+    all: try by vm_loop_post.
+    all: print_sidecondition_goal "dispatch_b".
+    Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "dispatch_b".
+  Qed.
+End proof_dispatch_b.

@@ -13,6 +13,7 @@ From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
+From VMC.Repr Require Import RulesStack.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_slice.c]. *)
@@ -35,7 +36,7 @@ Section proof_step_ACC.
       all: print_typesystem_goal "step_ACC" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
-    all: try by apply: handler_acc.
+    all: try by apply: handler_acc => //; vm_lookup.
     all: print_sidecondition_goal "step_ACC".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_ACC".
   Qed.
