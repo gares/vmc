@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -44,7 +45,7 @@ Section proof_step_CLOSURE.
         ⌜S = if bool_decide (nv > 0)%Z then a :: stk else stk⌝ ∗
         ⌜vl_prog L !! Z.to_nat pc0 = Some nv⌝ ∗
         ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some ofs⌝ ∗
-        ⌜collect (a :: e :: S) h h2⌝ ∗
+        ⌜collect (a :: e :: S ++ [vl_gdp L]) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(k ≤ Z.to_nat nv)%nat⌝ ∗

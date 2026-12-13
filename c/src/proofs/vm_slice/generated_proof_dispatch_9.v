@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import Loop.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
@@ -21,14 +22,16 @@ Section proof_dispatch_9.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [dispatch_9]. *)
-  Lemma type_dispatch_9 (global_rocq_bad_opcode global_step_ACCUMULATE : loc)  :
+  Lemma type_dispatch_9 (global_rocq_bad_opcode global_step_ACCUMULATE global_step_BRANCH global_step_MAKESWITCHBLOCK : loc)  :
     global_rocq_bad_opcode ◁ᵥ global_rocq_bad_opcode @ function_ptr type_of_rocq_bad_opcode -∗
     global_step_ACCUMULATE ◁ᵥ global_step_ACCUMULATE @ function_ptr type_of_step_ACCUMULATE -∗
-    typed_function (impl_dispatch_9 global_rocq_bad_opcode global_step_ACCUMULATE) (type_of_dispatch_9 ).
+    global_step_BRANCH ◁ᵥ global_step_BRANCH @ function_ptr type_of_step_BRANCH -∗
+    global_step_MAKESWITCHBLOCK ◁ᵥ global_step_MAKESWITCHBLOCK @ function_ptr type_of_step_MAKESWITCHBLOCK -∗
+    typed_function (impl_dispatch_9 global_rocq_bad_opcode global_step_ACCUMULATE global_step_BRANCH global_step_MAKESWITCHBLOCK) (type_of_dispatch_9 ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "dispatch_9" ([[[[[[[[[[[prog0 cap0] s0] L] pc1] stk] a] e] x] h] p] n]) => arg_s arg_op.
-    prepare_parameters (prog0 cap0 s0 L pc1 stk a e x h p n).
+    start_function "dispatch_9" ([[[[[[[[[[[[[[[prog0 acc0] gdp0] cap0] s0] L] pc1] stk] a] e] x] h] p] n] c0] n0]) => arg_s arg_op.
+    prepare_parameters (prog0 acc0 gdp0 cap0 s0 L pc1 stk a e x h p n c0 n0).
     split_blocks ((
       ∅
     )%I : gmap label (iProp Σ)) (

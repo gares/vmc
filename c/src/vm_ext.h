@@ -14,6 +14,7 @@
 #include "vm_state.h"
 
 //@rc::import ModelExt from VMC.Repr
+//@rc::import ModelY from VMC.Repr
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
@@ -522,5 +523,202 @@ void step_RESTART(struct vm_state *s);
               "{handler_x (vl_prog L) PUSHFIELDS (St pc0 stk a e x h) (St (pc0 + 1) (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) a e x h)}")]]
 [[rc::tactics("all: try by vg_solve.")]]
 void step_PUSHFIELDS(struct vm_state *s);
+
+/* ---- The handlers of handler_y (theories/Repr/Model.v); preconditions
+   from theories/Repr/ModelY.v. Their postconditions hold for every value
+   acc of the code accumulate, which only MAKESWITCHBLOCK reads. ---- */
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+                  vl_gdp L = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}")]]
+[[rc::exists("w : word")]]
+[[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) GETGLOBAL (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by (try move=> ?); apply: handler_getglobal; first [eassumption|done|lia|vm_lookup].")]]
+void step_GETGLOBAL(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+                  vl_gdp L = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}",
+               "{(1 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("w : word")]]
+[[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHGETGLOBAL (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by (try move=> ?); apply: handler_pushgetglobal; first [eassumption|done|lia|vm_lookup].",
+              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
+void step_PUSHGETGLOBAL(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ ofs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some ofs ∧ 0 ≤ pc0 + ofs ≤ Z.of_nat (length (vl_prog L))}")]]
+[[rc::exists("ofs : Z")]]
+[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some ofs}",
+              "own p : {(L, pc0 + ofs, stk, a, e, x)} @ vm_state", "[vm_mem L (St (pc0 + ofs) stk a e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) BRANCH (St pc0 stk a e x h) (St (pc0 + ofs) stk a e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by (try move=> ?); apply: handler_branch; first [eassumption|done|lia].")]]
+void step_BRANCH(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n}")]]
+[[rc::exists("L2 : vmlay")]]
+[[rc::ensures("own p : {(L2, pc0 + 1, stk, a, e, x)} @ vm_state", "[vm_mem L2 (St (pc0 + 1) stk a e x h)]",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENSURESTACKCAPACITY (St pc0 stk a e x h) (St (pc0 + 1) stk a e x h)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by (try move=> ?); apply: handler_ensurestackcapacity; first [eassumption|done|lia].")]]
+void step_ENSURESTACKCAPACITY(struct vm_state *s);
+
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ first size be bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some first ∧\
+                  vl_prog L !! Z.to_nat (pc0 + 1) = Some size ∧ 0 ≤ first ∧ 1 ≤ size ∧ first + size + 2 ≤ 2 ^ 31 ∧\
+                  e = WPtr be ∧ h !! be = Some bl ∧ (Z.to_nat (first + 2 + size) ≤ length bl.(blk_fields))%nat}",
+               "{(length stk + Z.to_nat (vl_prog L !!! Z.to_nat (pc0 + 1)) + 3 ≤ vl_cap L)%nat}")]]
+[[rc::exists("w : word")]]
+[[rc::ensures("own p : {(L, pc0 + 2, penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk, w, e, x)} @ vm_state",
+              "[vm_mem L (St (pc0 + 2) (penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk) w e x h)]",
+              "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACCMANY (St pc0 stk a e x h) (St (pc0 + 2) (penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk) w e x h)}")]]
+[[rc::tactics("all: try by pe_solve.")]]
+void step_PUSHENVACCMANY(struct vm_state *s);
+
+/* The stack-saving part of MAKESWITCHBLOCK (rocq_interp.c:1279-1295, the
+   if-else after "We save the stack"), in a function of its own (code
+   unchanged), so that the rest of the handler is verified once. The stack
+   is [annot; matched accumulator; stk...]; the saved words are
+   take sz (drop (saved_ofs f1) stk). The result word, the layout and the
+   heap are first given by a case on sz = 0 (as in step_MAKEBLOCK), so that
+   the automation instantiates them; the field list [saved] is determined
+   by the copy loops (RulesSave.v). */
+[[rc::parameters("L : vmlay", "pc0 : Z", "an : word", "w : word", "rest : {list word}", "c : word",
+                 "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "sz : Z")]]
+[[rc::args("p @ &own<{(L, pc0, an :: w :: rest, c, e, x)} @ vm_state>", "sz @ int<u64>")]]
+[[rc::requires("[vm_mem L (St pc0 (an :: w :: rest) c e x h)]", "[vm_state_ptr p]",
+               "{sz + 5 ≤ 2 ^ 31}",
+               "{0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
+                  (saved_ofs f1 + Z.to_nat sz ≤ length rest)%nat}",
+               "{(2 ≤ stack_free L (an :: w :: rest))%nat}",
+               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+               "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}")]]
+[[rc::exists("L2 : vmlay", "sv : word", "H1 : {gmap blk block}", "saved : {list word}",
+              "A : {gmap blk loc}", "bs : blk", "h1 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]",
+              "{sv = if bool_decide (sz = 0) then WAtom 0 else WPtr bs}",
+              "{L2 = if bool_decide (sz = 0) then L else vmlay_set_addr L A}",
+              "{H1 = if bool_decide (sz = 0) then h else <[bs := Block Default_tag saved]> h1}",
+              "own p : {(L2, pc0, an :: w :: rest, sv, e, x)} @ vm_state",
+              "[vm_mem L2 (St pc0 (an :: w :: rest) sv e x H1)]",
+              "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{sz = 0 → sv = WAtom 0 ∧ H1 = h}",
+              "{0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
+                  (saved_ofs f1 + Z.to_nat sz ≤ length rest)%nat ∧ saved = take (Z.to_nat sz) (drop (saved_ofs f1) rest) ∧\
+                  ∃ bs h1, sv = WPtr bs ∧ collect (c :: e :: an :: w :: rest ++ [vl_gdp L]) h h1 ∧ h1 !! bs = None ∧\
+                    H1 = <[bs := Block Default_tag saved]> h1}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_mb_side.",
+              "all: try by vm_sv_side.")]]
+void rocq_makeswitchblock_save(struct vm_state *s, mlsize_t sz);
+
+/* The cofix cases of MAKESWITCHBLOCK (rocq_interp.c:1232-1263), outside
+   the verified fragment (M2): RefinedC sees a declaration with
+   precondition False (the handler's precondition excludes the cofix
+   tags); the C compiler sees the upstream code of the two cases, the
+   switch on the tag repeated, CHECK_STACK(n) as rocq_ensure_stack(s, n)
+   and goto check_stack as a call to rocq_check_stack(s). */
+#if defined(__cerb__)
+[[rc::requires("{vm_unreachable}")]]
+[[rc::ensures("{False}")]]
+void rocq_makeswitchblock_cofix(struct vm_state *s);
+#else
+static inline void rocq_makeswitchblock_cofix(struct vm_state *s) {
+        switch (Tag_val(accu)) {
+        case ATOM_COFIX_TAG: // We are forcing a cofix
+          {
+            mlsize_t i, nargs;
+            print_instr("COFIX_TAG");
+            sp-=2;
+            pc++;
+            // Push the return address
+            sp[0] = StoreRA(pc + *pc);
+            sp[1] = rocq_env;
+            rocq_env = Field(accu,0); // Pointer to suspension
+            accu = sp[2]; // Save accumulator to accu register
+            sp[2] = Val_long(rocq_extra_args); // Push number of args for return
+            nargs = Wosize_val(accu) - 3; // Number of args = size of accumulator - 2 (accumulator closure) - 1 (atom)
+            // Push arguments to stack
+            /* ORIG: CHECK_STACK(nargs+1); */
+            rocq_ensure_stack(s, nargs+1);
+            sp -= nargs;
+            for (i = 0; i < nargs; i++) sp[i] = Field(accu, i + 3);
+            *--sp = accu; // Leftmost argument is the pointer to the suspension
+            print_lint(nargs);
+            rocq_extra_args = nargs;
+            pc = Code_val(rocq_env); // Trigger evaluation
+            /* ORIG: goto check_stack; */
+            rocq_check_stack(s);
+            return;
+          }
+        case ATOM_COFIXEVALUATED_TAG:
+          {
+            print_instr("COFIX_EVAL_TAG");
+            accu = Field(accu,1);
+            pc++;
+            pc = pc + *pc;
+            sp++;
+            return;
+          }
+        }
+}
+#endif
+
+/* MAKESWITCHBLOCK, default case (the atom of the accumulator is not a
+   cofix); its collections are one collection before the L3 step
+   (theories/Repr/ModelSwitch.v, makeswitch_step). */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ tofs sofs annot sz bm tm fm bat t afs bg gbl an,\
+                  0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tofs ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs ∧\
+                  vl_prog L !! Z.to_nat (pc0 + 2) = Some annot ∧ vl_prog L !! Z.to_nat (pc0 + 3) = Some sz ∧\
+                  0 ≤ annot ∧ 0 ≤ sz ∧ sz + 5 ≤ 2 ^ 31 ∧\
+                  0 ≤ pc0 + tofs ≤ Z.of_nat (length (vl_prog L)) ∧ 0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧\
+                  a = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ fm !! 2%nat = Some (WPtr bat) ∧\
+                  h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧ t ≠ Atom_cofix_tag ∧ t ≠ Atom_cofixevaluated_tag ∧\
+                  vl_gdp L = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧\
+                  (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
+                     (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat)}",
+               "{(6 ≤ stack_free L stk)%nat}",
+               "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+               "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
+               "{n0 = length (vl_prog L)}")]]
+[[rc::exists("L2 : vmlay", "bc : blk", "H : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc0 + 4, stk, WPtr bc, e, x)} @ vm_state",
+              "[vm_mem L2 (St (pc0 + 4) stk (WPtr bc) e x H)]",
+              "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{∃ h0, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h0) ∧\
+                  handler_y (vl_prog L) acc (vl_gdp L) MAKESWITCHBLOCK (St pc0 stk a e x h0) (St (pc0 + 4) stk (WPtr bc) e x H)}")]]
+void step_MAKESWITCHBLOCK(struct vm_state *s);
 
 #endif /* VM_EXT_H */

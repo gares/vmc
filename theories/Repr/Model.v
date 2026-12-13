@@ -353,6 +353,22 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
         Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31
   | PUSHACCMANY => ∀ first size, operand prog pc = Some first → operand prog (pc + 1) = Some size →
       first + size ≤ 2 ^ 31
+  (* handlers of handler_y (vm_ext.c) *)
+  (* [int] locals: [first += 2] and [first + i] *)
+  | PUSHENVACCMANY => ∀ first size, operand prog pc = Some first → operand prog (pc + 1) = Some size →
+      first + size + 2 ≤ 2 ^ 31
+  (* the labels [typlbl = pc + *pc] and [swlbl] point into the bytecode;
+     the [int] index [i + 5] of the stack copy; the atom of the
+     accumulator is a heap block, not a static [Atom(t)] (the C reads its
+     tag with [Tag_val], which for an atom would read the atom table), with
+     a tag below 256 (the byte read by [Tag_val]) *)
+  | MAKESWITCHBLOCK =>
+      (∀ tofs sofs sz, operand prog pc = Some tofs → operand prog (pc + 1) = Some sofs →
+         operand prog (pc + 3) = Some sz →
+         0 ≤ pc + tofs ≤ len ∧ 0 ≤ pc + 1 + sofs ≤ len ∧ sz + 5 ≤ 2 ^ 31) ∧
+      (∀ bm tm fm atom, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block tm fm) →
+         fm !! 2%nat = Some atom →
+         ∃ b t fs, atom = WPtr b ∧ σ.(st_heap) !! b = Some (Block t fs) ∧ 0 ≤ t < 256)
   | _ => True
   end.
 
