@@ -341,7 +341,9 @@ Definition vm_step (prog : list Z) (σ σ' : state) : Prop :=
     What the C handler needs besides the premises of [handler]/[handler_x]:
     the absence of undefined behaviour in Caesium (overflows, out-of-range
     conversions and pointer arithmetic) and the limits of the OCaml runtime
-    ([Alloc_small] only for small blocks, tags below 256). Stated for the
+    (tags below 256; every handler that allocates checks the size against
+    [Max_young_wosize] itself, GRAB and CLOSURE since rocq-prover/rocq PR
+    #22793, c/DISCREPANCIES.md rows 138-139). Stated for the
     state after the opcode fetch ([st_pc] at the first operand). *)
 Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
   let pc := σ.(st_pc) in
@@ -353,9 +355,11 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
   | MAKEBLOCK => ∀ tag, operand prog (pc + 1) = Some tag → 0 ≤ tag < 256
   | APPLY => ∀ n, operand prog pc = Some n → 0 < n
   | APPLY1 | APPLY2 | APPLY3 | APPLY4 => 0 ≤ x ≤ tagged_max
-  | GRAB => 2 ≤ pc ∧ x + 4 ≤ Max_young_wosize
+  (* [rocq_extra_args -= required] in a [long] *)
+  | GRAB => 2 ≤ pc ∧ 0 ≤ x ≤ tagged_max
+  (* [int] local: [2 + nvars] *)
   | CLOSURE => ∀ nvars ofs, operand prog pc = Some nvars → operand prog (pc + 1) = Some ofs →
-      2 + nvars ≤ Max_young_wosize ∧ 0 ≤ pc + 1 + ofs ≤ len
+      2 + nvars < 2 ^ 31 ∧ 0 ≤ pc + 1 + ofs ≤ len
   | SWITCH => (∀ sizes, operand prog pc = Some sizes → 0 ≤ sizes) ∧
       (∀ t, σ.(st_accu) ≠ WAtom t) ∧
       (∀ b tag fs, σ.(st_accu) = WPtr b → σ.(st_heap) !! b = Some (Block tag fs) → 0 ≤ tag < 256) ∧

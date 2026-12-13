@@ -32,8 +32,8 @@ State (branch `l3-switch`, on top of `refine-l3l2`):
   per opcode in `progress_pos`, the static `accumulate` code in
   `progress_acc`) and `progress_c_ok` (`c_ok` holds). Hypotheses on the L2
   state: `l2_instr` (SWITCH `sizes ≥ 0` and accu not an atom; PUSHFIELDS
-  `n ≥ 1`; GRAB at position ≥ 1 and `extra + 4 ≤ Max_young_wosize`;
-  CLOSURE free variables and label; PUSH_RETADDR label; CONSTINT and
+  `n ≥ 1`; GRAB at position ≥ 1;
+  CLOSURE `2 + nvars < 2^31` and label; PUSH_RETADDR label; CONSTINT and
   PUSHCONSTINT `≥ 0`; ENVACC/PUSHENVACC `2 + n < 2^31`; PUSHACC `n ≥ 1`) and
   `l2_extra` (`extra ≤ tagged_max`). Only SWITCH `sizes ≥ 0` and PUSHFIELDS
   `n ≥ 1` are needed for the handler step (L3 is more partial than L2
