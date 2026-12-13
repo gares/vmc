@@ -460,8 +460,27 @@ with atom_codeok (a : atom) : bool :=
   | Arel _ | Asort _ | Aind _ => true
   end.
 
+Lemma forallb_map_eq {A} (p : A -> bool) (h : A -> A) l :
+  Forall (fun x => p (h x) = p x) l -> forallb p (map h l) = forallb p l.
+Proof. by elim=> //= x l' -> _ ->. Qed.
+
+Lemma forallb_impl_Forall {A} (p q : A -> bool) l :
+  Forall (fun x => p x -> q x) l -> forallb p l -> forallb q l.
+Proof. by elim=> //= x l' Hx _ IH /andP [/Hx -> /IH]. Qed.
+
+Lemma codeok_ren_all f :
+  (forall v, codeok (ren_val f v) = codeok v) /\
+  (forall a, atom_codeok (ren_atom f a) = atom_codeok a).
+Proof.
+apply: value_atom_ind => //=.
+- by move=> ρ n b H; rw forallb_map_eq // length_map.
+- by move=> tag vs H; rw forallb_map_eq.
+- by move=> a vs -> H; rw forallb_map_eq.
+- by move=> acc ci ρ pt brs -> H; rw forallb_map_eq // length_map.
+Qed.
+
 Lemma codeok_ren f v : codeok (ren_val f v) = codeok v.
-Proof. Admitted.
+Proof. exact: (codeok_ren_all f).1. Qed.
 
 Lemma eval_codeok ρ l v :
   eval ρ l v -> forallb codeok ρ -> closedL #|ρ| l -> codeok v.
@@ -487,24 +506,103 @@ with atom_levels_lt (k : nat) (a : atom) : bool :=
   | Asort _ | Aind _ => true
   end.
 
+Lemma levels_lt_mono_all k k' : k <= k' ->
+  (forall v, levels_lt k v -> levels_lt k' v) /\
+  (forall a, atom_levels_lt k a -> atom_levels_lt k' a).
+Proof.
+move=> Hk; apply: value_atom_ind => //=.
+- by move=> ρ n b; apply: forallb_impl_Forall.
+- by move=> tag vs; apply: forallb_impl_Forall.
+- by move=> a vs Ha H /andP [/Ha -> /(forallb_impl_Forall _ _ _ H)].
+- move=> n /Nat.ltb_spec0 H; apply/Nat.ltb_spec0; lia.
+- by move=> acc ci ρ pt brs Hacc H /andP [/Hacc -> /(forallb_impl_Forall _ _ _ H)].
+Qed.
+
 Lemma levels_lt_mono k k' v : k <= k' -> levels_lt k v -> levels_lt k' v.
-Proof. Admitted.
+Proof. by move=> Hk; apply: (levels_lt_mono_all k k' Hk).1. Qed.
+
+Lemma eval_levels_all k :
+  (forall ρ l v, eval ρ l v -> forallb (levels_lt k) ρ -> levels_lt k v) /\
+  (forall ρ ls vs, eval_args ρ ls vs -> forallb (levels_lt k) ρ -> forallb (levels_lt k) vs) /\
+  (forall g vs v, apply g vs v -> levels_lt k g -> forallb (levels_lt k) vs -> levels_lt k v).
+Proof.
+apply: eval_apply_mut => //=.
+- move=> ρ n v E H; exact: nth_error_forallb E H.
+- move=> ρ f args vf vs v _ IHa _ IHf _ IHap H; exact: IHap (IHf H) (IHa H).
+- move=> ρ ci pt sc brs tag vs ids b v _ IHsc _ _ _ IHb H.
+  by apply: IHb; rw forallb_app forallb_rev (IHsc H) H.
+- by move=> ρ ci pt sc brs a args _ IHsc H; rw (IHsc H) H.
+- by move=> ρ dom codom vd vc _ IHd _ IHc H; rw (IHd H) (IHc H).
+- by move=> ρ l ls v vs _ IHl _ IHls H; rw (IHl H) (IHls H).
+- move=> ρ n b vs v _ _ _ IH H1 H2; apply: IH; by rw forallb_app forallb_rev H1 H2.
+- move=> ρ n b vs _ _ H1 H2; by rw forallb_app forallb_rev H1 H2.
+- move=> ρ n b vs1 vs2 v1 v _ _ _ _ IH1 _ IH2 H1; rw forallb_app => /andP [H2 H3].
+  apply: IH2 => //; apply: IH1; by rw forallb_app forallb_rev H1 H2.
+- by move=> a args vs _ /andP [-> H1] H2; rw forallb_app H1 H2.
+Qed.
 
 Lemma eval_levels k ρ l v :
   eval ρ l v -> forallb (levels_lt k) ρ -> levels_lt k v.
-Proof. Admitted.
+Proof. exact: (eval_levels_all k).1. Qed.
 
 Lemma apply_levels k g vs v :
   apply g vs v -> levels_lt k g -> forallb (levels_lt k) vs -> levels_lt k v.
-Proof. Admitted.
+Proof. exact: (eval_levels_all k).2.2. Qed.
 
 (** ** Determinism of evaluation *)
 
+Ltac det_step :=
+  match goal with
+  | H1 : ?x = Some ?a, H2 : ?x = Some ?b |- _ =>
+      rw H1 in H2; injection H2; clear H2; intros; subst
+  | IH : forall v', eval ?ρ ?l v' -> _ = v', H : eval ?ρ ?l _ |- _ =>
+      let E := fresh in have E := IH _ H; clear H; try discriminate E;
+      try (injection E; clear E; intros); subst
+  | IH : forall vs', eval_args ?ρ ?l vs' -> _ = vs', H : eval_args ?ρ ?l _ |- _ =>
+      let E := fresh in have E := IH _ H; clear H; subst
+  | IH : forall v', apply ?g ?vs v' -> _ = v', H : apply ?g ?vs _ |- _ =>
+      let E := fresh in have E := IH _ H; clear H; subst
+  end.
+
+Lemma apply_clos_inv ρ n b vs v : apply (Vclos ρ n b) vs v ->
+  (vs <> [] /\ #|vs| = n /\ eval (List.rev vs ++ ρ) b v) \/
+  (vs <> [] /\ #|vs| < n /\ v = Vclos (List.rev vs ++ ρ) (n - #|vs|) b) \/
+  (exists vs1 vs2 v1, vs = vs1 ++ vs2 /\ vs1 <> [] /\ #|vs1| = n /\ vs2 <> [] /\
+     eval (List.rev vs1 ++ ρ) b v1 /\ apply v1 vs2 v).
+Proof.
+inversion 1; subst; [left | right; left | right; right]; first by [].
+  by [].
+by exists vs1, vs2, v1.
+Qed.
+
+Lemma eval_det_all :
+  (forall ρ l v, eval ρ l v -> forall v', eval ρ l v' -> v = v') /\
+  (forall ρ ls vs, eval_args ρ ls vs -> forall vs', eval_args ρ ls vs' -> vs = vs') /\
+  (forall g vs v, apply g vs v -> forall v', apply g vs v' -> v = v').
+Proof.
+apply: eval_apply_mut.
+all: try by intros; match goal with H : _ |- _ => inversion H; subst end;
+       repeat det_step; congruence.
+- move=> ρ n b vs v Hne Hlen _ IH v' /apply_clos_inv [[_ [_ H]]|[[_ [H _]]|[vs1 [vs2 [v1 [E [_ [H1 [H2 _]]]]]]]]].
+  + exact: IH.
+  + lia.
+  + move: Hlen; rw E length_app -H1; case: (vs2) H2 => //= *; lia.
+- move=> ρ n b vs Hne Hlt v' /apply_clos_inv [[_ [H _]]|[[_ [_ ->]] //|[vs1 [vs2 [v1 [E [_ [H1 _]]]]]]]].
+  + lia.
+  + move: Hlt; rw E length_app; lia.
+- move=> ρ n b vs1 vs2 v1 v Hne1 Hlen Hne2 _ IH1 _ IH2 v'
+    /apply_clos_inv [[_ [H _]]|[[_ [H _]]|[vs1' [vs2' [v1' [E [_ [H1 [H2 [H3 H4]]]]]]]]]].
+  + move: H; rw length_app; case: (vs2) Hne2 {IH2} => //= *; lia.
+  + move: H; rw length_app; lia.
+  + have [E1 E2] := app_inj_length_l _ _ _ _ E ltac:(by rw H1).
+    subst; have E3 := IH1 _ H3; subst; exact: IH2.
+Qed.
+
 Lemma eval_det ρ l v v' : eval ρ l v -> eval ρ l v' -> v = v'.
-Proof. Admitted.
+Proof. move=> H; exact: (eval_det_all.1 _ _ _ H). Qed.
 
 Lemma apply_det g vs v v' : apply g vs v -> apply g vs v' -> v = v'.
-Proof. Admitted.
+Proof. move=> H; exact: (eval_det_all.2.2 _ _ _ H). Qed.
 
 (** ** Lifting a denotation *)
 
