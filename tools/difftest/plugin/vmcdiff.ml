@@ -9,7 +9,12 @@
    - model side: the lambda term that the real side compiled
      ([Vmlambda.lambda_of_constr], i.e. after [Genlambda.optimize]),
      translated to the model's IR (theories/Lambda/Syntax.v: 0-based
-     indices), compiled by [Bytegen.compile] and [Emit.to_memory].
+     indices), compiled by [Bytegen.compile] and [Emit.to_memory];
+   - optimiser: the lambda term before [Genlambda.optimize] (genlambda's
+     translation, [Genlambda.Make] instantiated as [Vmlambda] does),
+     translated to the model's IR and optimised by the extracted
+     [Optimize.optimize], is compared with the translation of
+     [Genlambda.optimize]'s output.
    Both word streams are disassembled (opcode names and arities from
    c/src/rocq_instruct.h and c/src/rocq_arity.h), label offsets (including
    the return-type label of MAKESWITCHBLOCK) are resolved to instruction
@@ -20,14 +25,15 @@
    Classification of each test:
    - [EXACT]       same words and same relocations, nothing normalised;
    - [OK]          same listing after the documented normalisations (listed);
-   - [EXPECTED]    the listings differ, by a documented deviation of the model
-                   (Lval: the model has no pre-built constant blocks;
-                   checked by [lval_only_diff]);
    - [SKIP]        the lambda term is outside the model's IR (with the
-                   deviation it corresponds to, e.g. Llet of a beta-redex,
-                   universe-polymorphic inductive types);
+                   deviation it corresponds to, e.g. universe-polymorphic
+                   inductive types, constants);
    - [DIFF]        an unexplained difference: a bug in the model, or an
-                   undocumented deviation. *)
+                   undocumented deviation;
+   and, for the optimiser, [optimize: same] (or [same (identity)] when the
+   pass leaves the term unchanged), [optimize: SKIP] (the term
+   before optimisation is outside the model's IR) or [optimize: DIFF] (a
+   difference, counted as a failure). *)
 
 open Names
 
@@ -332,11 +338,12 @@ let model_sort ctx (s : Sorts.t) : M.Sort.t =
     ctx.sorts <- ctx.sorts @ [s, ms];
   ms
 
-(* The constructor application that a pre-built constant block represents
-   ([Vmlambda.as_value]): a constructor with tag [t >= 245] is a block of
-   tag 245 whose field 0 is [t - 245] (as [Vmbytegen.nest_block]). *)
-let rec of_sv (v : Obj.t) : M.lambda =
-  if Obj.is_int v then M.Lint (nat_of_int (Obj.obj v))
+(* The structured constant of a pre-built block ([Vmlambda.as_value]), with
+   logical tags (Syntax.v's [sconst]): a constructor with tag [t >= 245] is
+   a block of tag 245 whose field 0 is [t - 245] (as [Vmbytegen.nest_block]),
+   un-nested here. *)
+let rec sconst_of (v : Obj.t) : M.sconst =
+  if Obj.is_int v then M.SCint (nat_of_int (Obj.obj v))
   else if Obj.tag v < Obj.no_scan_tag then
     let fields = List.init (Obj.size v) (fun i -> Obj.field v i) in
     let tag, args =
@@ -345,13 +352,24 @@ let rec of_sv (v : Obj.t) : M.lambda =
         t + (Obj.obj f0 : int), args
       | t, _ when t = Obj.last_non_constant_constructor_tag -> raise (Outside "Lval of an ill-formed nested block")
       | t, args -> t, args in
-    M.Lmakeblock (nat_of_int tag, List.map of_sv args)
-  else raise (Outside "Lval of a non-block value")
+    M.SCblock (nat_of_int tag, List.map sconst_of args)
+  else raise (Outside "Lval of a non-block value (primitive integer, float or string)")
 
-(* [lval] is set when an [Lval] node was translated to [Lint]/[Lmakeblock];
-   [in_typ] is true inside the return type of a match. *)
-let rec to_model ctx lval in_typ (l : Vmlambda.lambda) : M.lambda =
-  let tm = to_model ctx lval in_typ in
+(* The value [Vmlambda.as_value] builds for a structured constant (nested
+   for tags >= 245), printed as [sv_string] prints the real one. *)
+let rec sconst_string = function
+  | M.SCint n -> string_of_int (int_of_nat n)
+  | M.SCblock (t, args) ->
+    let t = int_of_nat t in
+    let fields = List.map sconst_string args in
+    let t, fields =
+      if t < Obj.last_non_constant_constructor_tag then t, fields
+      else Obj.last_non_constant_constructor_tag,
+           string_of_int (t - Obj.last_non_constant_constructor_tag) :: fields in
+    Printf.sprintf "%d{%s}" t (String.concat "," fields)
+
+let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
+  let tm = to_model ctx in
   let tms a = List.map tm (Array.to_list a) in
   match Genlambda.node l with
   | Genlambda.Lrel (_, n) -> M.Lrel (nat_of_int (n - 1))
@@ -359,13 +377,13 @@ let rec to_model ctx lval in_typ (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Lapp (f, args) -> M.Lapp (tm f, tms args)
   | Genlambda.Lint tag -> M.Lint (nat_of_int tag)
   | Genlambda.Lmakeblock (_, tag, args) -> M.Lmakeblock (nat_of_int tag, tms args)
-  | Genlambda.Lval v -> lval := true; of_sv (Obj.repr (Vmlambda.get_lval v))
+  | Genlambda.Lval v -> M.Lval (sconst_of (Obj.repr (Vmlambda.get_lval v)))
   | Genlambda.Lcase ((ci, rtbl, _), typ, a, brs) ->
     let ind = ci.Constr.ci_ind in
     if rtbl <> rtbl_of ctx ind then raise (Outside "case annotation with a foreign relocation table");
     let ci' = { M.ci_ind = model_ind ctx ind; M.ci_npar = nat_of_int ci.Constr.ci_npar;
                 M.ci_relevance = M.Relevant } in
-    let pt = to_model ctx lval true typ in
+    let pt = tm typ in
     let brs' = {
       M.constant_branches = tms brs.Genlambda.constant_branches;
       M.nonconstant_branches =
@@ -379,10 +397,7 @@ let rec to_model ctx lval in_typ (l : Vmlambda.lambda) : M.lambda =
                       rejected by Translate.v, PLAN.md)");
     M.Lind (model_ind ctx ind)
   | Genlambda.Lprod (dom, codom) -> M.Lprod (tm dom, tm codom)
-  | Genlambda.Llet _ when in_typ ->
-    raise (Outside "Llet in a match return type (a let-in or a beta-redex that \
-                    Genlambda.optimize keeps)")
-  | Genlambda.Llet _ -> raise (Outside "Llet")
+  | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
   | Genlambda.Lvar _ -> raise (Outside "Lvar")
   | Genlambda.Levar _ -> raise (Outside "Levar")
   | Genlambda.Lconst _ -> raise (Outside "Lconst")
@@ -418,7 +433,8 @@ let model_compile ctx (lam : M.lambda) : compiled =
     | M.Reloc_const (M.Const_sort s) ->
       "sort " ^ sort_string (fst (List.nth ctx.sorts (int_of_nat (ge.M.ge_sort_key s))))
     | M.Reloc_const (M.Const_ind ind) ->
-      "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive ctx.env (ind_of ind)) in
+      "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive ctx.env (ind_of ind))
+    | M.Reloc_const (M.Const_val c) -> "val " ^ sconst_string c in
   let relocs = Array.of_list (List.map reloc_string relocs) in
   let slot p =
     let id = words.(p) in
@@ -430,9 +446,12 @@ let model_compile ctx (lam : M.lambda) : compiled =
 (* ------------------------------------------------------------------------ *)
 (* Tests *)
 
-type verdict = Exact | Ok of string list | Expected of string list | Skip of string | Diff of string
+type verdict = Exact | Ok of string list | Skip of string | Diff of string
 
-let results : (string * verdict) list ref = ref []
+(* The optimiser comparison *)
+type overdict = OSame of bool (* the pass changed the term *) | OSkip of string | ODiff of string
+
+let results : (string * verdict * overdict) list ref = ref []
 
 let slot_ops code =
   List.concat_map (fun i ->
@@ -455,100 +474,108 @@ let side_by_side a b =
       let i = lo + k in
       Printf.sprintf "%s %3d  %-40s | %s" (if get a i = get b i then " " else "*") i (get a i) (get b i))
 
-(* [Lval] check: the real code may differ from the model's only where it
-   loads a pre-built constant block ([GETGLOBAL]/[PUSHGETGLOBAL] of a [val]
-   relocation) and the model builds the same block ([CONST*], [PUSH*],
-   [MAKEBLOCK*]). The listings are aligned (longest common subsequence,
-   label operands ignored); every unaligned hunk must have the same effect
-   on the accumulator and the stack in both codes (symbolic execution of
-   the hunk), and the label operands of the aligned instructions must
-   correspond under the alignment. Returns the reason of a failure. *)
-let lval_only_diff (r : instr list) (m : instr list) : string option =
-  let ra = Array.of_list r and ma = Array.of_list m in
-  let key i = String.concat " " (i.name :: List.map (function
-      | Int n -> string_of_int n | Lab _ -> "@" | Typ _ -> "typ@" | Slot s -> "[" ^ s ^ "]") i.ops) in
-  let rk = Array.map key ra and mk = Array.map key ma in
-  let nr = Array.length ra and nm = Array.length ma in
-  let lcs = Array.make_matrix (nr + 1) (nm + 1) 0 in
-  for i = nr - 1 downto 0 do
-    for j = nm - 1 downto 0 do
-      lcs.(i).(j) <- if rk.(i) = mk.(j) then lcs.(i + 1).(j + 1) + 1
-        else max lcs.(i + 1).(j) lcs.(i).(j + 1)
-    done
-  done;
-  (* the alignment, as aligned pairs and hunks (real part, model part) *)
-  let rec walk i j hr hm acc =
-    let flush acc = if hr = [] && hm = [] then acc else `Hunk (List.rev hr, List.rev hm) :: acc in
-    if i < nr && j < nm && rk.(i) = mk.(j) then walk (i + 1) (j + 1) [] [] (`Pair (i, j) :: flush acc)
-    else if i < nr && (j >= nm || lcs.(i + 1).(j) >= lcs.(i).(j + 1)) then walk (i + 1) j (i :: hr) hm acc
-    else if j < nm then walk i (j + 1) hr (j :: hm) acc
-    else List.rev (flush acc) in
-  let al = walk 0 0 [] [] [] in
-  (* symbolic execution of a hunk: values are printed as [sv_string] *)
-  let exec code =
-    let accu = ref "?accu" and stack = ref [] and under = ref 0 in
-    let pop () = match !stack with
-      | v :: l -> stack := l; v
-      | [] -> incr under; "?" ^ string_of_int !under in
-    let push () = stack := !accu :: !stack in
-    let const = function
-      | Slot s when String.length s > 4 && String.sub s 0 4 = "val " -> String.sub s 4 (String.length s - 4)
-      | Slot s when String.length s > 3 && String.sub s 0 3 = "b0 " -> String.sub s 3 (String.length s - 3)
-      | Int n -> string_of_int n
-      | _ -> raise Exit in
-    let block n tag =
-      let f0 = !accu in
-      let fs = List.init (n - 1) (fun _ -> pop ()) in
-      accu := Printf.sprintf "%d{%s}" tag (String.concat "," (f0 :: fs)) in
-    try
-      List.iter (fun i -> match i.name, i.ops with
-          | "PUSH", [] -> push ()
-          | ("CONST0" | "CONST1" | "CONST2" | "CONST3"), [] -> accu := String.make 1 i.name.[5]
-          | ("PUSHCONST0" | "PUSHCONST1" | "PUSHCONST2" | "PUSHCONST3"), [] ->
-            push (); accu := String.make 1 i.name.[9]
-          | ("CONSTINT" | "GETGLOBAL"), [o] -> accu := const o
-          | ("PUSHCONSTINT" | "PUSHGETGLOBAL"), [o] -> push (); accu := const o
-          | "MAKEBLOCK", [Int n; Int tag] -> block n tag
-          | ("MAKEBLOCK1" | "MAKEBLOCK2" | "MAKEBLOCK3" | "MAKEBLOCK4"), [Int tag] ->
-            block (Char.code i.name.[9] - Char.code '0') tag
-          | _ -> raise Exit) code;
-      Some (!accu, !stack, !under)
-    with Exit -> None in
-  let pos_map = Hashtbl.create 97 in
-  let hunk_ok = List.for_all (function
-      | `Pair (i, j) -> Hashtbl.replace pos_map ra.(i).pos ma.(j).pos; true
-      | `Hunk (hr, hm) ->
-        let rc = List.map (fun i -> ra.(i)) hr and mc = List.map (fun j -> ma.(j)) hm in
-        (match hm with j :: _ -> List.iter (fun i -> Hashtbl.replace pos_map ra.(i).pos ma.(j).pos) hr
-                     | [] -> ());
-        List.exists (fun i -> List.exists (function
-            | Slot s -> String.length s > 4 && String.sub s 0 4 = "val " | _ -> false) i.ops) rc
-        && (match exec rc, exec mc with Some a, Some b -> a = b | _ -> false)) al in
-  if not hunk_ok then Some "a difference other than a pre-built constant block"
-  else
-    let labels_ok = List.for_all (function
-        | `Pair (i, j) ->
-          List.for_all2 (fun a b -> match a, b with
-              | (Lab q | Typ q), (Lab q' | Typ q') -> Hashtbl.find_opt pos_map q = Some q'
-              | _ -> true) ra.(i).ops ma.(j).ops
-        | `Hunk _ -> true) al in
-    if labels_ok then None else Some "labels do not correspond"
+(* Genlambda's translation before [Genlambda.optimize]: [Vmlambda.Lambda]
+   is not exported, so [Genlambda.Make] is instantiated here exactly as
+   vmlambda.ml (lines 73-82) does, with the exported [Vmlambda.as_value]
+   (which carries the hash-consing table of pre-built blocks). Then
+   [Vmlambda.lambda_of_constr env sigma c] is
+   [Genlambda.optimize (Raw.lambda_of_constr env sigma c)] (vmlambda.ml:92-96);
+   [check] verifies it on each term. *)
+module Raw = Genlambda.Make (struct
+    type value = Vmlambda.lval
+    let as_value = Vmlambda.as_value
+    let check_inductive (_, i) mb =
+      let { Declarations.mind_typename = name; mind_nb_args; mind_nb_constant; _ } =
+        mb.Declarations.mind_packets.(i) in
+      Vmerrors.check_compilable_ind ~name ~mind_nb_args ~mind_nb_constant
+  end)
+
+(* A printer for the model's IR (0-based indices), for the details. *)
+let rec pp_mlam (l : M.lambda) : string =
+  let args l = String.concat " " (List.map pp_mlam l) in
+  match l with
+  | M.Lrel n -> "#" ^ string_of_int (int_of_nat n)
+  | M.Llam (ids, b) -> Printf.sprintf "(fun^%d => %s)" (List.length ids) (pp_mlam b)
+  | M.Lapp (f, a) -> Printf.sprintf "(%s %s)" (pp_mlam f) (args a)
+  | M.Lint t -> "int:" ^ string_of_int (int_of_nat t)
+  | M.Lmakeblock (t, a) -> Printf.sprintf "(makeblock %d %s)" (int_of_nat t) (args a)
+  | M.Lcase (_, pt, sc, brs) ->
+    Printf.sprintf "(case <%s> %s of %s | %s)" (pp_mlam pt) (pp_mlam sc)
+      (String.concat " | " (List.map pp_mlam brs.M.constant_branches))
+      (String.concat " | " (List.map (fun (ids, b) ->
+           Printf.sprintf "\\%d. %s" (List.length ids) (pp_mlam b)) brs.M.nonconstant_branches))
+  | M.Lsort _ -> "sort"
+  | M.Lind i -> "ind" ^ string_of_int (int_of_nat i.M.inductive_ind)
+  | M.Lprod (d, c) -> Printf.sprintf "(prod %s %s)" (pp_mlam d) (pp_mlam c)
+  | M.Llet (_, d, b) -> Printf.sprintf "(let %s in %s)" (pp_mlam d) (pp_mlam b)
+  | M.Lval c -> "val:" ^ sconst_string c
+
+(* The optimiser: the extracted [Optimize.optimize] on the term before
+   optimisation, against [Genlambda.optimize]. *)
+let check_optimize env ctx body (opt : M.lambda option) : overdict * Pp.t =
+  let sigma = Genlambda.empty_evars env in
+  match to_model ctx (Raw.lambda_of_constr env sigma body) with
+  | exception Outside what -> OSkip ("before optimisation, outside the model's IR: " ^ what), Pp.mt ()
+  | raw ->
+    let ropt = to_model ctx (Genlambda.optimize (Raw.lambda_of_constr env sigma body)) in
+    if opt <> None && opt <> Some ropt then
+      ODiff "Genlambda.optimize on Raw differs from Vmlambda.lambda_of_constr", Pp.mt ()
+    else
+      let mopt = M.optimize raw in
+      if mopt = ropt then OSame (raw <> ropt), Pp.mt ()
+      else ODiff "Optimize.optimize differs from Genlambda.optimize",
+           Pp.(str "  before:   " ++ str (pp_mlam raw) ++ fnl ()
+               ++ str "  real:     " ++ str (pp_mlam ropt) ++ fnl ()
+               ++ str "  model:    " ++ str (pp_mlam mopt))
+
+(* Hazards of the code the VM runs (PLAN.md, findings on [Llet]): an [Llet]
+   whose definition is a variable (excluded by the proofs' [wf_lam]), and a
+   [PUSHACCMANY n nb] with [n <= nb - 2], which reads stack slots it has not
+   written yet (rocq_interp.c:421-431: [sp[i-1] = sp[first+i]] after
+   [sp -= size]; the peephole rule of vmemitcodes.ml:562-575 assumes the
+   repeated [Kacc n] reads below the pushed values). *)
+let rec let_of_var (l : M.lambda) : bool =
+  let any = List.exists let_of_var in
+  match l with
+  | M.Llet (_, M.Lrel _, _) -> true
+  | M.Llet (_, d, b) -> let_of_var d || let_of_var b
+  | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ -> false
+  | M.Llam (_, b) -> let_of_var b
+  | M.Lapp (f, a) -> let_of_var f || any a
+  | M.Lmakeblock (_, a) -> any a
+  | M.Lcase (_, pt, sc, brs) ->
+    let_of_var pt || let_of_var sc || any brs.M.constant_branches
+    || List.exists (fun (_, b) -> let_of_var b) brs.M.nonconstant_branches
+  | M.Lprod (d, c) -> let_of_var d || let_of_var c
+
+let unsafe_pushaccmany (code : instr list) : string list =
+  List.filter_map (fun i -> match i.name, i.ops with
+      | "PUSHACCMANY", [Int n; Int nb] when n <= nb - 2 ->
+        Some (Printf.sprintf "PUSHACCMANY %d %d at word %d" n nb i.pos)
+      | _ -> None) code
+
+let hazards : (string * string) list ref = ref []
 
 let check name nopen (c : Constr.t) =
   let env = Global.env () in
   let ctx_rel, body = Term.decompose_lambda_n_decls nopen c in
   let env = Environ.push_rel_context ctx_rel env in
+  let ctx = { env; inds = []; sorts = [] } in
+  let mlam = ref None in
   let verdict, details =
     try
       let lam = Vmlambda.lambda_of_constr env (Genlambda.empty_evars env) body in
-      let ctx = { env; inds = []; sorts = [] } and lval = ref false in
-      match to_model ctx lval false lam with
+      match to_model ctx lam with
       | exception Outside what -> Skip ("outside the model's IR: " ^ what), Pp.mt ()
-      | mlam ->
+      | ml ->
+        mlam := Some ml;
         let real = real_compile env body in
-        let model = model_compile ctx mlam in
+        let model = model_compile ctx ml in
         let rcode = disassemble real.words real.slot in
         let mcode = disassemble model.words model.slot in
+        if let_of_var ml then hazards := (name, "let of a variable") :: !hazards;
+        List.iter (fun h -> hazards := (name, h ^ " (reads unwritten stack slots)") :: !hazards)
+          (unsafe_pushaccmany rcode);
         (* the disassembler finds exactly the compiler's relocation slots *)
         (match real.slot_positions with
          | Some pos when List.sort compare pos <> List.sort compare (slot_ops rcode) ->
@@ -570,26 +597,34 @@ let check name nopen (c : Constr.t) =
         if raw_eq && fv_ok then Exact, Pp.mt ()
         else if rl = ml && fv_ok then Ok norms, Pp.mt ()
         else if not fv_ok then Diff "different free variables", detail
-        else if !lval then
-          match lval_only_diff rcode mcode with
-          | None -> Expected ["Lval: the model builds pre-built constant blocks with MAKEBLOCK \
-                               (theories/Lambda/Syntax.v); no other difference"], detail
-          | Some why -> Diff ("different code (with Lval): " ^ why), detail
         else Diff "different code", detail
     with
     | Disasm msg -> Diff ("disassembly failed: " ^ msg), Pp.mt ()
     | e when CErrors.noncritical e ->
       Diff ("exception: " ^ Pp.string_of_ppcmds (CErrors.print e)), Pp.mt ()
   in
-  results := (name, verdict) :: !results;
+  let overdict, odetails =
+    try check_optimize env ctx body !mlam
+    with e when CErrors.noncritical e ->
+      ODiff ("exception: " ^ Pp.string_of_ppcmds (CErrors.print e)), Pp.mt () in
+  results := (name, verdict, overdict) :: !results;
   let open Pp in
   let head = match verdict with
     | Exact -> str "EXACT"
     | Ok n -> str "OK (" ++ prlist_with_sep (fun () -> str "; ") str n ++ str ")"
-    | Expected n -> str "EXPECTED (" ++ prlist_with_sep (fun () -> str "; ") str n ++ str ")"
     | Skip s -> str "SKIP (" ++ str s ++ str ")"
     | Diff s -> str "DIFF (" ++ str s ++ str ")" in
-  Feedback.msg_notice (str "[vmcdiff] " ++ str name ++ str ": " ++ head
+  let ohead = match overdict with
+    | OSame true -> str "optimize: same"
+    | OSame false -> str "optimize: same (identity)"
+    | OSkip s -> str "optimize: SKIP (" ++ str s ++ str ")"
+    | ODiff s -> str "optimize: DIFF (" ++ str s ++ str ")" in
+  let details = if ismt odetails then details
+    else if ismt details then odetails else details ++ fnl () ++ odetails in
+  let hz = List.filter_map (fun (n, h) -> if n = name then Some h else None) (List.rev !hazards) in
+  Feedback.msg_notice (str "[vmcdiff] " ++ str name ++ str ": " ++ head ++ str "; " ++ ohead
+                       ++ (if hz = [] then mt () else
+                             str "; HAZARD: " ++ prlist_with_sep (fun () -> str ", ") str hz)
                        ++ (if ismt details then mt () else fnl () ++ details))
 
 let run name nopen c =
@@ -603,17 +638,23 @@ let run name nopen c =
 
 let summary () =
   let l = List.rev !results in
-  let count f = List.length (List.filter (fun (_, v) -> f v) l) in
+  let count f = List.length (List.filter (fun (_, v, _) -> f v) l) in
+  let ocount f = List.length (List.filter (fun (_, _, o) -> f o) l) in
   let ex = count (function Exact -> true | _ -> false)
   and ok = count (function Ok _ -> true | _ -> false)
-  and expd = count (function Expected _ -> true | _ -> false)
   and sk = count (function Skip _ -> true | _ -> false)
   and df = count (function Diff _ -> true | _ -> false) in
+  let osame = ocount (function OSame _ -> true | _ -> false)
+  and ochg = ocount (function OSame true -> true | _ -> false)
+  and osk = ocount (function OSkip _ -> true | _ -> false)
+  and odf = ocount (function ODiff _ -> true | _ -> false) in
   let open Pp in
   Feedback.msg_notice
-    (str (Printf.sprintf "[vmcdiff] SUMMARY: %d tests: %d exact, %d ok after normalisation, %d expected differences, %d skipped, %d unexplained differences"
-            (List.length l) ex ok expd sk df));
-  if df > 0 then
-    CErrors.user_err (str "[vmcdiff] unexplained differences: "
+    (str (Printf.sprintf "[vmcdiff] SUMMARY: %d tests: %d exact, %d ok after normalisation, %d skipped, %d unexplained differences; optimize: %d same (%d changed by the pass), %d skipped, %d differences; %d tests with hazards"
+            (List.length l) ex ok sk df osame ochg osk odf
+            (List.length (List.sort_uniq compare (List.map fst !hazards)))));
+  if df > 0 || odf > 0 then
+    CErrors.user_err (str "[vmcdiff] differences: "
                       ++ prlist_with_sep (fun () -> str ", ") str
-                        (List.filter_map (fun (n, v) -> match v with Diff _ -> Some n | _ -> None) l))
+                        (List.filter_map (fun (n, v, o) -> match v, o with
+                             | Diff _, _ | _, ODiff _ -> Some n | _ -> None) l))
