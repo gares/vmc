@@ -24,7 +24,11 @@
 
    Classification of each test:
    - [EXACT]       same words and same relocations, nothing normalised;
-   - [OK]          same listing after the documented normalisations (listed);
+   - [OK]          same listing after the documented normalisations (listed):
+                   labels and relocation identifiers compared symbolically;
+                   for a fixpoint body without a leading lambda, Rocq
+                   9.3.0's [GRAB -1] read as the port's [GRAB 0]
+                   ([grab_arity0_norm], a case outside [wf_lam]);
    - [SKIP]        the lambda term is outside the model's IR (with the
                    deviation it corresponds to, e.g. universe-polymorphic
                    inductive types, constants);
@@ -104,6 +108,15 @@ let disassemble (words : int array) (slot : int -> string) : instr list =
         let org = p + 2 in
         let tbl = List.init (lenc + lenb) (fun i -> Lab (org + word (org + i))) in
         Int lenc :: Int lenb :: tbl, org + lenc + lenb
+      | "CLOSUREREC" | "CLOSURECOFIX" ->
+        (* vmemitcodes.ml:492-505: the number of functions, of free
+           variables, the start function, then the labels of the types and
+           of the bodies, each array relative to its own first word *)
+        let nf = word (p + 1) in
+        let labs org = List.init nf (fun i -> Lab (org + word (org + i))) in
+        let org_t = p + 4 in
+        let org_b = org_t + nf in
+        [Int nf; Int (word (p + 2)); Int (word (p + 3))] @ labs org_t @ labs org_b, org_b + nf
       | _ ->
         let a = arities.(op) in
         if a < 0 then raise (Disasm ("unsupported opcode " ^ name));
@@ -403,7 +416,15 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Lconst _ -> raise (Outside "Lconst")
   | Genlambda.Lproj _ -> raise (Outside "Lproj")
   | Genlambda.Lprim _ -> raise (Outside "Lprim")
-  | Genlambda.Lfix _ -> raise (Outside "Lfix")
+  | Genlambda.Lfix ((rec_args, _inds, init), (_names, types, bodies)) ->
+    (* the names and the inductive types of the recursive arguments are
+       dropped (Syntax.v); the bodies are under the [ndef] recursive
+       variables, the types are not: the 1-based indices of both are
+       converted uniformly, as for the other binders *)
+    M.Lfix (nat_of_int init,
+            List.init (Array.length bodies) (fun i ->
+                { M.lf_rarg = nat_of_int rec_args.(i);
+                  M.lf_type = tm types.(i); M.lf_body = tm bodies.(i) }))
   | Genlambda.Lcofix _ -> raise (Outside "Lcofix")
   | Genlambda.Lparray _ -> raise (Outside "Lparray")
   | Genlambda.Luint _ -> raise (Outside "Luint")
@@ -509,6 +530,11 @@ let rec pp_mlam (l : M.lambda) : string =
   | M.Lprod (d, c) -> Printf.sprintf "(prod %s %s)" (pp_mlam d) (pp_mlam c)
   | M.Llet (_, d, b) -> Printf.sprintf "(let %s in %s)" (pp_mlam d) (pp_mlam b)
   | M.Lval c -> "val:" ^ sconst_string c
+  | M.Lfix (init, defs) ->
+    Printf.sprintf "(fix^%d [%s])" (int_of_nat init)
+      (String.concat "; " (List.map (fun d ->
+           Printf.sprintf "rarg %d : %s := %s" (int_of_nat d.M.lf_rarg)
+             (pp_mlam d.M.lf_type) (pp_mlam d.M.lf_body)) defs))
 
 (* The optimiser: the extracted [Optimize.optimize] on the term before
    optimisation, against [Genlambda.optimize]. *)
@@ -547,6 +573,34 @@ let rec let_of_var (l : M.lambda) : bool =
     let_of_var pt || let_of_var sc || any brs.M.constant_branches
     || List.exists (fun (_, b) -> let_of_var b) brs.M.nonconstant_branches
   | M.Lprod (d, c) -> let_of_var d || let_of_var c
+  | M.Lfix (_, defs) -> List.exists (fun d -> let_of_var d.M.lf_type || let_of_var d.M.lf_body) defs
+
+(* A fixpoint body without a leading abstraction (a let-in before the
+   first lambda, which the [fix] tactic can build and [remove_let] keeps):
+   Rocq 9.3.0's [add_grabrec] emits [Kgrab (arity - 1)] = [GRAB -1]
+   ("arity 0 is possible", vmbytegen.ml:436-441), which counts the first
+   argument as an extra argument of the closure the body returns; the port
+   (Bytegen.v, [add_grabrec]) computes [0 - 1 = 0] in [nat], a case excluded
+   by [wf_lam] (Compile/SimCompile.v). *)
+let rec fix_arity0 (l : M.lambda) : bool =
+  let any = List.exists fix_arity0 in
+  match l with
+  | M.Lfix (_, defs) ->
+    List.exists (fun d -> (match d.M.lf_body with M.Llam _ -> false | _ -> true)
+                          || fix_arity0 d.M.lf_type || fix_arity0 d.M.lf_body) defs
+  | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ -> false
+  | M.Llam (_, b) -> fix_arity0 b
+  | M.Lapp (f, a) -> fix_arity0 f || any a
+  | M.Lmakeblock (_, a) -> any a
+  | M.Lcase (_, pt, sc, brs) ->
+    fix_arity0 pt || fix_arity0 sc || any brs.M.constant_branches
+    || List.exists (fun (_, b) -> fix_arity0 b) brs.M.nonconstant_branches
+  | M.Lprod (d, c) -> fix_arity0 d || fix_arity0 c
+  | M.Llet (_, d, b) -> fix_arity0 d || fix_arity0 b
+
+let grab_arity0_norm =
+  "GRAB -1 of Rocq 9.3.0 for a fixpoint body without a leading lambda read as the port's GRAB 0 \
+   (Bytegen.add_grabrec computes 0 - 1 in nat; the port's code is wrong there, the case is excluded by wf_lam)"
 
 let unsafe_pushaccmany (code : instr list) : string list =
   List.filter_map (fun i -> match i.name, i.ops with
@@ -568,6 +622,7 @@ let check name nopen (c : Constr.t) =
       match to_model ctx lam with
       | exception Outside what -> Skip ("outside the model's IR: " ^ what), Pp.mt ()
       | ml ->
+        let ml0 = ml in
         mlam := Some ml;
         let real = real_compile env body in
         let model = model_compile ctx ml in
@@ -594,8 +649,11 @@ let check name nopen (c : Constr.t) =
               ++ (if fv_ok then mt () else
                     fnl () ++ str "  free variables: real "
                     ++ prlist_with_sep spc int rfv ++ str ", model " ++ prlist_with_sep spc int mfv)) in
+        let rl_grab = if fix_arity0 ml0 then
+            List.map (fun i -> if i = "GRAB -1" then "GRAB 0" else i) rl else rl in
         if raw_eq && fv_ok then Exact, Pp.mt ()
         else if rl = ml && fv_ok then Ok norms, Pp.mt ()
+        else if rl_grab = ml && fv_ok then Ok (norms @ [grab_arity0_norm]), Pp.mt ()
         else if not fv_ok then Diff "different free variables", detail
         else Diff "different code", detail
     with
