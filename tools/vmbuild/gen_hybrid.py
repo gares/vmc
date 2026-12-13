@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Generate the sources of a Rocq 9.3.0 build whose VM runs the verified C.
+
+Usage: gen_hybrid.py --mode {hybrid,switch} --upstream BYTERUN --verified CSRC
+                     --refinedc-h REFINEDC_H --out BYTERUN_OUT
+
+BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
+(c/src), BYTERUN_OUT the kernel/byterun of the copied Rocq tree to write
+(it may be BYTERUN's copy itself). Files written:
+
+  rocq_interp.c   upstream's, with THREADED_CODE off (switch dispatch); in
+                  mode hybrid also: every opcode the verified dispatch loop
+                  (vm_slice.c, rocq_interprete_slice and dispatch_*) handles
+                  runs the verified step_<OP> on a struct vm_state synced
+                  from/to the register locals, with the calls the verified
+                  dispatch makes after it (rocq_check_stack for the opcodes
+                  whose upstream handler ends in goto check_stack); the
+                  trusted functions of c/src/vm_state.h are implemented
+                  with upstream's macros (Rocq_alloc_small, CHECK_STACK,
+                  the check_stack block).
+  rocq_fix_code.c upstream's, with THREADED_CODE off (the opcodes in the
+                  bytecode stay opcode numbers, as the switch expects).
+  dune            (hybrid) upstream's, plus a foreign_stubs stanza compiling
+                  the verified files.
+  vm_slice.c vm_ext.c vm_ext.h vm_state.h vm_runtime.h refinedc.h
+                  (hybrid) copied unchanged (rocq_instruct.h and
+                  rocq_arity.h are not copied: dune generates them, and the
+                  build script checks they equal c/src's).
+
+Mode switch is the control: upstream's interpreter with switch dispatch and
+nothing else changed, to separate the cost of the dispatch from the cost of
+the sync.
+"""
+import argparse
+import os
+import re
+import shutil
+import sys
+
+VERIFIED_FILES = ["vm_slice.c", "vm_ext.c", "vm_ext.h", "vm_state.h", "vm_runtime.h"]
+
+
+def die(msg):
+    print("gen_hybrid: error: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def match_brace(text, i):
+    """Index of the '}' matching the '{' at text[i] (C comments, strings
+    and character literals skipped)."""
+    assert text[i] == "{"
+    depth, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = j + 2
+            continue
+        if text.startswith("//", i):
+            i = text.find("\n", i)
+            continue
+        if c in "\"'":
+            j = i + 1
+            while text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            i = j + 1
+            continue
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    die("unbalanced braces")
+
+
+def strip_rc_attributes(text):
+    """Remove the RefinedC annotations [[rc::...]] (C2x attributes)."""
+    out, i = [], 0
+    while True:
+        j = text.find("[[rc::", i)
+        if j < 0:
+            out.append(text[i:])
+            return "".join(out)
+        out.append(text[i:j])
+        k, depth = j, 0
+        while True:
+            c = text[k]
+            if c == '"':
+                k += 1
+                while text[k] != '"':
+                    k += 2 if text[k] == "\\" else 1
+            elif c == "[":
+                depth += 1
+            elif c == "]":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        i = k + 1
+
+
+def verified_dispatch(slice_c):
+    """The verified loop's dispatch: {OP: [calls]} from the dispatch_*
+    functions of vm_slice.c (case OP: call(s); ... break;), plus STOP from
+    rocq_interprete_slice."""
+    table = {}
+    for m in re.finditer(r"\nvoid (dispatch_\w+)\(struct vm_state \*s, opcode_t op\) \{", slice_c):
+        body = slice_c[m.end() - 1: match_brace(slice_c, m.end() - 1) + 1]
+        if "switch (op)" not in body:
+            continue
+        for cm in re.finditer(r"case (\w+):(.*?)break;", body, re.S):
+            op, stmts = cm.group(1), cm.group(2)
+            code = re.sub(r"/\*.*?\*/", "", stmts, flags=re.S)
+            calls = re.findall(r"(\w+)\(s\);", code)
+            if not calls or calls[0] != "step_" + op:
+                die("unexpected dispatch of %s: %r" % (op, code))
+            if any(c not in ("step_" + op, "rocq_check_stack") for c in calls) or len(calls) > 2:
+                die("unexpected calls for %s: %r" % (op, calls))
+            if op in table:
+                die("opcode %s dispatched twice" % op)
+            table[op] = calls
+    if "if (curr_instr == STOP) return step_STOP(s);" not in slice_c:
+        die("STOP case of rocq_interprete_slice not found")
+    table["STOP"] = ["step_STOP"]
+    return table
+
+
+def step_prototypes(sources):
+    protos = {}
+    for src in sources:
+        for m in re.finditer(r"^(void|value) (step_\w+)\(struct vm_state \*s\) \{", src, re.M):
+            protos[m.group(2)] = "%s %s(struct vm_state *s);" % (m.group(1), m.group(2))
+    return protos
+
+
+def vm_state_struct(state_h):
+    m = re.search(r"\nstruct \[\[rc::refined_by.*?\nvm_state \{.*?\n\};", state_h, re.S)
+    if not m:
+        die("struct vm_state not found in vm_state.h")
+    s = strip_rc_attributes(m.group(0).strip())
+    s = re.sub(r"\n\s*\n", "\n", s)
+    s = re.sub(r"struct\s+vm_state", "struct vm_state", s)
+    return s
+
+
+def register_macros(state_h):
+    names = ["pc", "sp", "accu", "rocq_env", "rocq_extra_args", "rocq_global_data"]
+    lines = []
+    for n in names:
+        m = re.search(r"^#define %s \(s->\w+\)$" % n, state_h, re.M)
+        if not m:
+            die("register macro %s not found in vm_state.h" % n)
+        lines.append(m.group(0))
+    return names, lines
+
+
+def after_line(text, anchor, insert):
+    i = text.find(anchor)
+    if i < 0:
+        die("anchor %r not found" % anchor)
+    j = text.index("\n", i) + 1
+    return text[:j] + insert + text[j:]
+
+
+NO_THREADED = ("\n/* VMC: switch dispatch (THREADED_CODE off, as the verified copy;\n"
+               "   tools/vmbuild/gen_hybrid.py). caml/config.h defines it. */\n"
+               "#undef THREADED_CODE\n\n")
+
+
+def gen_fix_code(fix_c):
+    return after_line(fix_c, '#include "rocq_fix_code.h"', NO_THREADED)
+
+
+def check_stack_block(interp):
+    """The text of upstream's check_stack block, without its label and the
+    final Next."""
+    m = re.search(r"\n    check_stack:\n(.*?)\n      Next;\n", interp, re.S)
+    if not m:
+        die("check_stack block not found")
+    return m.group(1)
+
+
+def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None):
+    text = after_line(interp, '#include "rocq_values.h"', NO_THREADED)
+    if mode == "switch":
+        return text, []
+    names, reg_lines = regs
+    cs = check_stack_block(interp)
+    trusted = [
+        "",
+        "/* ==== VMC hybrid (tools/vmbuild/gen_hybrid.py) ====",
+        "   The machine state of the verified handlers (c/src/vm_state.h, RefinedC",
+        "   annotations removed; same declaration otherwise), the verified step",
+        "   functions (c/src/vm_slice.c, c/src/vm_ext.c, compiled unchanged in",
+        "   their own translation units), and the trusted functions they call,",
+        "   implemented here with upstream's own macros. */",
+        "",
+        struct,
+        "",
+        "_Static_assert(sizeof(struct vm_state) == 6 * sizeof(value), \"struct vm_state layout\");",
+        "",
+    ] + [protos[f] for f in sorted(protos)] + [
+        "",
+        "/* The register macros of c/src/vm_state.h: inside the trusted functions",
+        "   below, upstream's macros (Setup_for_gc, Restore_after_gc, CHECK_STACK,",
+        "   Handle_potential_exception) act on the struct. */",
+    ] + reg_lines + [
+        "",
+        "/* Rocq_alloc_small(result, wosize, tag) of rocq_interp.c:118-129, i.e.",
+        "   OCaml's Alloc_small with Setup_for_gc/Restore_after_gc around the",
+        "   minor collection. */",
+        "value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag) {",
+        "  value vmc_result;",
+        "  Rocq_alloc_small(vmc_result, wosize, tag);",
+        "  return vmc_result;",
+        "}",
+        "",
+        "/* The check_stack block of rocq_interprete (text copied from upstream;",
+        "   its Next is the return). */",
+        "void rocq_check_stack(struct vm_state *s) {",
+        cs,
+        "}",
+        "",
+        "/* CHECK_STACK(size) (rocq_interp.c:103-109). */",
+        "void rocq_ensure_stack(struct vm_state *s, int size) {",
+        "  CHECK_STACK(size);",
+        "}",
+        "",
+    ] + ["#undef %s" % n for n in names] + [
+        "",
+        "/* Register locals -> struct before a verified step, struct -> locals",
+        "   after it. rocq_global_data is not changed by the handlers; its copy",
+        "   in the struct is a GC root as the local is (CAMLparam2). */",
+        "#define VMC_SYNC_IN do { vmc_st.pc = pc; vmc_st.sp = sp; vmc_st.accu = accu; \\",
+        "    vmc_st.env = rocq_env; vmc_st.extra_args = rocq_extra_args; \\",
+        "    vmc_st.global_data = rocq_global_data; } while (0)",
+        "#define VMC_SYNC_OUT do { pc = vmc_st.pc; sp = vmc_st.sp; accu = vmc_st.accu; \\",
+        "    rocq_env = vmc_st.env; rocq_extra_args = vmc_st.extra_args; \\",
+        "    rocq_global_data = vmc_st.global_data; } while (0)",
+        "/* ==== end VMC hybrid ==== */",
+        "",
+    ]
+    anchor = "/* The interpreter itself */"
+    if anchor not in text:
+        die("interpreter anchor not found")
+    text = text.replace(anchor, "\n".join(trusted) + "\n" + anchor, 1)
+
+    decl_anchor = "  opcode_t curr_instr;\n#endif\n"
+    if decl_anchor not in text:
+        die("declaration anchor not found")
+    text = text.replace(decl_anchor, decl_anchor + (
+        "  /* VMC hybrid: the machine state handed to the verified step functions;\n"
+        "     its global_data is registered as a local root, as rocq_global_data. */\n"
+        "  struct vm_state vmc_st;\n"
+        "  value *vmc_gd_root = &vmc_st.global_data;\n"
+        "  vmc_st.global_data = rocq_global_data;\n"
+        "  CAMLxparamN(vmc_gd_root, 1);\n"), 1)
+
+    out, pos, done = [], 0, []
+    for m in re.finditer(r"Instruct\((\w+)\)\s*\{", text):
+        op = m.group(1)
+        if m.start() < pos or op not in table:
+            continue
+        ob = m.end() - 1
+        cb = match_brace(text, ob)
+        body = text[ob:cb + 1]
+        labels = [l for l in re.findall(r"^\s*(\w+):\s*$", body, re.M) if l != "default"]
+        calls = table[op]
+        g = ["{ /* VMC hybrid: the verified handler (%s) */" % ", ".join(c + "()" for c in calls)]
+        for lb in labels:
+            g.append("      %s:" % lb)
+        if op == "RESTART":
+            # step_RESTART leaves upstream's CHECK_STACK(num_args) to its
+            # precondition (c/DISCREPANCIES.md row 119): run it first.
+            g.append("        { int vmc_num_args = Wosize_val(rocq_env) - 3; CHECK_STACK(vmc_num_args); }")
+        g.append("        VMC_SYNC_IN;")
+        if op == "STOP":
+            g.append("        { value vmc_res = step_STOP(&vmc_st); CAMLreturn(vmc_res); }")
+        else:
+            for c in calls:
+                g.append("        %s(&vmc_st);" % c)
+            g.append("        VMC_SYNC_OUT;")
+            g.append("        Next;")
+        g.append("      }")
+        out.append(text[pos:ob])
+        out.append("\n".join(g))
+        out.append("\n#if 0 /* VMC hybrid: upstream's handler */\n      Instruct(%s)" % op)
+        out.append(body)
+        out.append("\n#endif")
+        pos = cb + 1
+        done.append(op)
+    out.append(text[pos:])
+    missing = sorted(set(table) - set(done))
+    if missing:
+        die("verified opcodes without an upstream handler: %s" % missing)
+    return "".join(out), done
+
+
+def gen_dune(dune):
+    stanza = ("  (names rocq_fix_code rocq_float64 rocq_memory rocq_values rocq_interp)\n"
+              "  (flags :standard (:include %{project_root}/config/dune.c_flags)))")
+    if stanza not in dune:
+        die("foreign_stubs stanza of kernel/byterun/dune not found")
+    extra = ("\n ; VMC hybrid: the verified handlers (c/src), compiled unchanged; GCC\n"
+             " ; ignores their RefinedC annotations (C2x attributes), hence\n"
+             " ; -Wno-attributes; -I . for <refinedc.h> (dune compiles in this\n"
+             " ; directory; (include_dirs .) would make the stubs depend on the\n"
+             " ; library built from them).\n"
+             " (foreign_stubs\n"
+             "  (language c)\n"
+             "  (names vm_slice vm_ext)\n"
+             "  (flags :standard (:include %{project_root}/config/dune.c_flags) -Wno-attributes\n"
+             "   -I .))")
+    return dune.replace(stanza, stanza + extra, 1)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=["hybrid", "switch"], required=True)
+    ap.add_argument("--upstream", required=True)
+    ap.add_argument("--verified", required=True)
+    ap.add_argument("--refinedc-h", required=True)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+
+    rd = lambda d, f: open(os.path.join(d, f)).read()
+    interp = rd(a.upstream, "rocq_interp.c")
+    fix_c = rd(a.upstream, "rocq_fix_code.c")
+    dune = rd(a.upstream, "dune")
+    if "THREADED_CODE" not in interp or "VMC" in interp:
+        die("%s/rocq_interp.c is not upstream's" % a.upstream)
+
+    os.makedirs(a.out, exist_ok=True)
+    wr = lambda f, s: open(os.path.join(a.out, f), "w").write(s)
+    wr("rocq_fix_code.c", gen_fix_code(fix_c))
+    if a.mode == "switch":
+        wr("rocq_interp.c", gen_interp(interp, "switch")[0])
+        wr("dune", dune)
+        print("gen_hybrid: switch dispatch, upstream handlers")
+        return
+
+    slice_c = rd(a.verified, "vm_slice.c")
+    ext_c = rd(a.verified, "vm_ext.c")
+    state_h = rd(a.verified, "vm_state.h")
+    table = verified_dispatch(slice_c)
+    protos = step_prototypes([slice_c, ext_c])
+    for op, calls in table.items():
+        if calls[0] not in protos:
+            die("no definition of %s" % calls[0])
+    text, done = gen_interp(interp, "hybrid", table, protos, vm_state_struct(state_h),
+                            register_macros(state_h))
+    wr("rocq_interp.c", text)
+    wr("dune", gen_dune(dune))
+    for f in VERIFIED_FILES:
+        shutil.copyfile(os.path.join(a.verified, f), os.path.join(a.out, f))
+    shutil.copyfile(a.refinedc_h, os.path.join(a.out, "refinedc.h"))
+    cs = sorted(op for op in done if "rocq_check_stack" in table[op])
+    print("gen_hybrid: %d opcodes run the verified step functions: %s"
+          % (len(done), " ".join(sorted(done))))
+    print("gen_hybrid: followed by rocq_check_stack: %s" % " ".join(cs))
+
+
+if __name__ == "__main__":
+    main()

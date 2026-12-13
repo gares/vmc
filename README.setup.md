@@ -203,6 +203,59 @@ indices), `DISAGREE` (unexplained; counted as a failure). Current corpus
 both accept and the standard conversion rejects), 3 `KNOWN`, 3 `SKIP`,
 0 `DISAGREE`.
 
+### Rocq built with the verified interpreter (`scripts/vmbuild.sh`)
+
+A Rocq 9.3.0 whose VM runs the verified C handlers, built outside the
+repository and without touching the switch (it uses the switch's OCaml and
+libraries); optional, not part of `scripts/setup.sh all`
+(`scripts/setup.sh vmbuild` runs it). Needs `rsync` and `python3`.
+
+| Command | What it does |
+|---|---|
+| `scripts/vmbuild.sh [hybrid\|switch]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` are `c/src`'s, and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build). Run heavy builds one at a time (other agents: under the shared `flock`) |
+| `scripts/vmtest.sh [vm\|all] [VARIANT...]` | Rocq 9.3.0's test-suite files on the switch's Rocq (`stock`) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each. Results in `$VMBUILD/test/` |
+| `scripts/vmbench.sh [VARIANT...]` | Median of 5 runs (`RUNS`) of the `Time Eval vm_compute` of each [tools/vmbuild/bench/](tools/vmbuild/bench/) file, stock vs builds, same flags ([tools/vmbuild/vmbench.py](tools/vmbuild/vmbench.py)); checks the results are equal |
+
+To use a build by hand, findlib must find its plugins and worker binary
+(`rocq` execs `rocqworker` from the findlib package `rocq-runtime`):
+```bash
+eval $(opam env --switch=. --set-switch)
+OCAMLPATH=../vmc-build/prefix-hybrid/lib ../vmc-build/prefix-hybrid/bin/rocq c file.v
+```
+
+Variants. **`hybrid`**: upstream's `rocq_interp.c` with `THREADED_CODE`
+undefined (switch dispatch; also in `rocq_fix_code.c`, so the bytecode keeps
+opcode numbers); each opcode the verified dispatch loop handles
+(`c/src/vm_slice.c`, `dispatch_*` and STOP: 72 opcodes) runs the verified
+`step_<OP>` on a `struct vm_state` copied from the register locals before
+and back after, followed by `rocq_check_stack` where the verified dispatch
+calls it (APPLY*, APPTERM*); the labels `apply1..3` (targets of the
+primitives' `CheckPrimArgs`) stay at the start of their cases; RESTART first
+runs upstream's `CHECK_STACK(num_args)`, which `step_RESTART` leaves to its
+precondition (`c/DISCREPANCIES.md` row 119); upstream's handler is kept
+under `#if 0` after each replaced case. The struct's `global_data` is
+registered as a local GC root, as `rocq_global_data` is. The trusted
+functions are implemented in `rocq_interp.c` with upstream's own macros
+under the register macros of `vm_state.h`: `rocq_alloc_small` is
+`Rocq_alloc_small` (OCaml's `Alloc_small` with `Setup_for_gc`/`Restore_after_gc`),
+`rocq_check_stack` is the text of upstream's `check_stack` block,
+`rocq_ensure_stack` is `CHECK_STACK(size)`; `caml_alloc_shr` and
+`caml_initialize` are OCaml's; `rocq_bad_opcode`, `copy_alloc_id` (RefinedC's
+`refinedc.h`, the identity) and `rocq_makeswitchblock_cofix` are the C
+compiler's side of the verified sources. `vm_slice.c`, `vm_ext.c` and their
+headers are compiled unchanged, in their own translation units, with their
+own `vm_runtime.h` (an extra `foreign_stubs` stanza, `-Wno-attributes` for
+the RefinedC annotations); the other opcodes, primitives included, are
+upstream's code. **`switch`**: the control, upstream's interpreter with
+switch dispatch and nothing else changed.
+
+Current results (details in PLAN.md, F findings): VM set 160/160 and all
+2350 files pass on stock, `switch` and `hybrid`, with identical outputs
+except load paths and Ltac profiler timings; `pushaccmany.v` proves `False`
+on stock and `switch` and is rejected by `hybrid` (correct `vm_compute`
+results); the benchmark's `hybrid` takes 1.6-2.9 times stock's time
+(`switch`: 1.03-1.32).
+
 ### Source trees and papers
 
 | Path | Contents |
