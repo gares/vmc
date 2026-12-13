@@ -135,7 +135,8 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] `convSpecη`: generic one-hole-context congruence rule (replaces per-constructor congruences)
 - [x] L1: compile the return type of matches (`Lcase` type code, with `Lsort`, `Lind`, `Lprod`), needed by `conv_val`; new L2 opcodes GETGLOBAL/PUSHGETGLOBAL with L3 handlers and refinement
 - [x] L1: `Llet` and `Lval`, and the whole of genlambda's `optimize` (`Lambda/Optimize.v`, proved correct w.r.t. PCUIC in `OptimizeCorrect.v`); main theorems stated on `vm_lambda_of_term`, the code the VM runs
-- [ ] Settle whether a `let` whose definition is a variable can reach the compiler (then PUSHACCMANY would read unwritten slots: upstream bug, or drop the `wf_lam` hypothesis)
+- [x] Settle whether a `let` whose definition is a variable can reach the compiler: yes; it is a soundness bug of Rocq 9.3.0's PUSHACCMANY (rocq-prover/rocq#22930, fixed by #22931 for 9.2.1, not in 9.3.0); reproducer `tools/difftest/upstream/pushaccmany.v` proves `False`
+- [ ] Decide (user): keep `wf_lam`'s no-variable-let hypothesis (faithful to 9.3.0), or apply the upstream fix to the verified C copy (or move the pin to a fixed Rocq) and drop it
 - [ ] `conv_val`/`conv_whd` soundness with respect to `convSpecη`
 
 **M3, integration**
