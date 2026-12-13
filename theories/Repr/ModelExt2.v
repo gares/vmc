@@ -61,15 +61,15 @@ End pushaccmany.
 Section handlers.
   Context (prog : list Z).
 
-  Lemma hx_appterm_lookup pc stk b e x x' h nargs slot tg c fs :
+  Lemma hx_appterm_lookup pc stk b j e x x' h nargs slot bl c :
     0 ≤ pc → prog !! Z.to_nat pc = Some nargs → prog !! Z.to_nat (pc + 1) = Some slot →
     0 ≤ nargs ≤ slot → (Z.to_nat slot ≤ length stk)%nat →
-    h !! b = Some (Block tg (WCode c :: fs)) → x' = x + nargs - 1 →
-    handler_x prog APPTERM (St pc stk (WPtr b) e x h)
-      (St c (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) (WPtr b) (WPtr b) x' h).
+    0 ≤ j → h !! b = Some bl → bl.(blk_fields) !! Z.to_nat j = Some (WCode c) → x' = x + nargs - 1 →
+    handler_x prog APPTERM (St pc stk (ptr_word b j) e x h)
+      (St c (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) (ptr_word b j) (ptr_word b j) x' h).
   Proof.
-    move=> ? ? ? ? ? Hb ->. apply: hx_appterm => //; try (apply operand_lookup => //; lia).
-    by rw /closure_code /= Hb.
+    move=> ? ? ? ? ? ? Hb Hf ->. apply: hx_appterm => //; try (apply operand_lookup => //; lia).
+    by apply: (closure_code_ptr_word (St pc stk (ptr_word b j) e x h) b j bl c).
   Qed.
 
   Lemma hx_pushfields_lookup pc stk b e x h n bl :
@@ -109,9 +109,10 @@ Section pre_lemmas.
 
   Lemma pre_APPTERM pc stk a e x h σ' :
     handler_x prog APPTERM (St pc stk a e x h) σ' → c_ok prog APPTERM (St pc stk a e x h) →
-    ∃ nargs slot b tg c fs, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some nargs ∧
+    ∃ nargs slot b k bl c, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some nargs ∧
       prog !! Z.to_nat (pc + 1) = Some slot ∧ 0 ≤ nargs ≤ slot ∧ (Z.to_nat slot ≤ length stk)%nat ∧
-      a = WPtr b ∧ h !! b = Some (Block tg (WCode c :: fs)) ∧ 0 ≤ x ≤ tagged_max.
+      a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
+      0 ≤ x ≤ tagged_max.
   Proof. move=> Hh Hc. pre_inv. do 6 eexists; split_and!; try done; lia. Qed.
 
   Lemma pre_PUSHFIELDS pc stk a e x h σ' :

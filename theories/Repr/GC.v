@@ -54,7 +54,7 @@ Definition roots (σ : state) (lw : list word) : list word :=
 (** No dangling pointer: the roots and the fields of the heap point into the
     heap. *)
 Definition ptrs_in (h : gmap blk block) (ws : list word) : Prop :=
-  ∀ b, WPtr b ∈ ws → is_Some (h !! b).
+  ∀ w b, w ∈ ws → word_blk w = Some b → is_Some (h !! b).
 
 Definition wf_ptrs (σ : state) (lw : list word) : Prop :=
   ptrs_in (st_heap σ) (roots σ lw) ∧
@@ -62,7 +62,7 @@ Definition wf_ptrs (σ : state) (lw : list word) : Prop :=
 
 (** [R] contains every block that a block of [R] points to. *)
 Definition closed (h : gmap blk block) (R : gset blk) : Prop :=
-  ∀ b bl b', b ∈ R → h !! b = Some bl → WPtr b' ∈ blk_fields bl → b' ∈ R.
+  ∀ b bl w b', b ∈ R → h !! b = Some bl → w ∈ blk_fields bl → word_blk w = Some b' → b' ∈ R.
 
 (** The heap restricted to the blocks of [R]. *)
 Definition restrict (R : gset blk) (σ : state) : state :=
@@ -91,38 +91,45 @@ Section restrict.
   (** Removing blocks outside a closed set [R] keeps the values whose root
       word points into [R]. *)
   Lemma repr_val_restrict h R v w :
-    closed h R → (∀ b, w = WPtr b → b ∈ R) →
+    closed h R → (∀ b, word_blk w = Some b → b ∈ R) →
     repr_val h v w → repr_val (filter (λ kv, kv.1 ∈ R) h) v w.
   Proof.
     move=> HR Hw H. move: H Hw.
-    elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH|cp info env b c ws Hb Hc _ IH|k|cp b c Hb Hc|cp c Hc] Hw.
+    elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH|cp info env b c ws Hb Hc _ IH|k Hk|cp b c Hb Hc|cp c Hc
+                          |cps env i b cs ws Hb Hc _ IH Hi|cps b cs Hb Hc] Hw.
     - by constructor.
     - by constructor.
     - have HbR : b ∈ R by exact: Hw.
       apply: RBlock; first by apply/restrict_lookup.
-      apply: (Forall2_mem_impl _ (λ w, ∀ b, w = WPtr b → b ∈ R)); first exact: IH.
-      move=> w' Hw' b' ?; subst w'. exact: HR HbR Hb Hw'.
+      apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
+      move=> w' Hw' b' ?. exact: HR HbR Hb Hw' _.
     - have HbR : b ∈ R by exact: Hw.
       apply: RClos => //; first by apply/restrict_lookup.
-      apply: (Forall2_mem_impl _ (λ w, ∀ b, w = WPtr b → b ∈ R)); first exact: IH.
-      move=> w' Hw' b' ?; subst w'. apply: (HR _ _ _ HbR Hb). by right; right.
-    - by constructor.
+      apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
+      move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. by right; right.
+    - constructor. move: Hk Hw. case: (fw k) => //= b [bl [Hb Ht]] Hw.
+      exists bl. split=> //. apply/restrict_lookup. split=> //. exact: Hw.
     - apply: RCode => //. apply/restrict_lookup. split=> //. exact: Hw.
     - by constructor.
+    - have HbR : b ∈ R by apply: Hw; rw /ptr_word; case_bool_decide.
+      apply: RInfix => //; first by apply/restrict_lookup.
+      apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
+      move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. apply/elem_of_app. by right.
+    - apply: RCodes => //. apply/restrict_lookup. split=> //. exact: Hw.
   Qed.
 
   Lemma repr_state_restrict σ s lw R :
-    closed (st_heap σ) R → (∀ b, WPtr b ∈ roots σ lw → b ∈ R) →
+    closed (st_heap σ) R → (∀ w b, w ∈ roots σ lw → word_blk w = Some b → b ∈ R) →
     repr_state acc_pc fw σ s → repr_state acc_pc fw (restrict R σ) s.
   Proof.
     move=> HR Hroots [Hpc Hst Ha He Hx]. split=> //=.
-    - apply: (Forall2_mem_impl _ (λ w, ∀ b, w = WPtr b → b ∈ R)).
+    - apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)).
       + apply: Forall2_impl; first exact: Hst.
         case=> [v|cp] w /= Hi Hw; last done.
         exact: repr_val_restrict.
-      + move=> w Hw b ?; subst w. apply: Hroots. by right; right; apply/elem_of_app; left.
-    - apply: repr_val_restrict => // b Hb. apply: Hroots. rw /roots -Hb. by left.
-    - apply: repr_val_restrict => // b Hb. apply: Hroots. rw /roots -Hb. by right; left.
+      + move=> w Hw b ?. apply: (Hroots w) => //. by right; right; apply/elem_of_app; left.
+    - apply: repr_val_restrict => // b Hb. apply: (Hroots (st_accu σ)) => //. rw /roots. by left.
+    - apply: repr_val_restrict => // b Hb. apply: (Hroots (st_env σ)) => //. rw /roots. by right; left.
   Qed.
 End restrict.
 
@@ -132,7 +139,12 @@ Section concrete.
   Context {Addr : Type} `{Countable Addr}.
 
   Inductive cword :=
-  | CInt (n : Z) | CPtr (a : Addr) | CAtom (t : Z) | CCode (c : Z) | CRet (c : Z).
+  | CInt (n : Z) | CPtr (a : Addr) | CAtom (t : Z) | CCode (c : Z) | CRet (c : Z)
+  | CInfix (a : Addr) (k : Z).
+
+  (** The block (address) a concrete word points into. *)
+  Definition cword_addr (w : cword) : option Addr :=
+    match w with CPtr a | CInfix a _ => Some a | _ => None end.
 
   Record cblock := CBlock { cb_tag : Z; cb_fields : list cword }.
 
@@ -152,7 +164,7 @@ Section concrete.
   Definition conc_word (μ : blk → Addr) (w : word) : cword :=
     match w with
     | WInt n => CInt n | WPtr b => CPtr (μ b) | WAtom t => CAtom t
-    | WCode c => CCode c | WRet c => CRet c
+    | WCode c => CCode c | WRet c => CRet c | WInfix b k => CInfix (μ b) k
     end.
 
   Definition conc_block (μ : blk → Addr) (bl : block) : cblock :=
@@ -172,17 +184,20 @@ Section concrete.
 
   (** Forwarding of pointers by the collector. *)
   Definition fwd (f : Addr → Addr) (w : cword) : cword :=
-    match w with CPtr a => CPtr (f a) | w => w end.
+    match w with CPtr a => CPtr (f a) | CInfix a k => CInfix (f a) k | w => w end.
 
   Definition fwd_block (f : Addr → Addr) (cb : cblock) : cblock :=
     CBlock (cb_tag cb) (fwd f <$> cb_fields cb).
 
   (** The trusted model of a moving collection, with registered roots [rs]
-      that become [rs']. *)
+      that become [rs']. An interior pointer keeps its block alive and is
+      forwarded with it (OCaml's [Infix_tag] pointers: the collector moves
+      the whole block and keeps the offset). *)
   Definition gc (C : cstate) (rs : list cword) (C' : cstate) (rs' : list cword) : Prop :=
     ∃ (live : gset Addr) (f : Addr → Addr),
-      (∀ a, CPtr a ∈ croots C rs → a ∈ live) ∧
-      (∀ a cb a', a ∈ live → c_heap C !! a = Some cb → CPtr a' ∈ cb_fields cb → a' ∈ live) ∧
+      (∀ w a, w ∈ croots C rs → cword_addr w = Some a → a ∈ live) ∧
+      (∀ a cb w a', a ∈ live → c_heap C !! a = Some cb → w ∈ cb_fields cb → cword_addr w = Some a' →
+         a' ∈ live) ∧
       (∀ a1 a2, a1 ∈ live → a2 ∈ live → f a1 = f a2 → a1 = a2) ∧
       (∀ a cb, a ∈ live → c_heap C !! a = Some cb → c_heap C' !! f a = Some (fwd_block f cb)) ∧
       (∀ a' cb', c_heap C' !! a' = Some cb' →
@@ -203,14 +218,18 @@ Section concrete.
     case=> _ Hst Ha He _ _ _ _. by rw /croots /roots Hst Ha He fmap_cons fmap_cons fmap_app.
   Qed.
 
-  Lemma ptr_conc μ b (ws : list word) : WPtr b ∈ ws → CPtr (μ b) ∈ conc_word μ <$> ws.
-  Proof. move=> Hb. by apply: (list_elem_of_fmap_2 (conc_word μ)) Hb. Qed.
+  Lemma ptr_conc μ w b (ws : list word) :
+    w ∈ ws → word_blk w = Some b → conc_word μ w ∈ conc_word μ <$> ws ∧ cword_addr (conc_word μ w) = Some (μ b).
+  Proof.
+    move=> Hw Hb. split; first by apply: (list_elem_of_fmap_2 (conc_word μ)) Hw.
+    by case: w Hw Hb => //= [b'|b' k] _ [->].
+  Qed.
 
   (** ** The glue lemma *)
   Theorem gc_glue μ σ C lw C' rs' :
     conc μ σ C → wf_ptrs σ lw → gc C (conc_word μ <$> lw) C' rs' →
     ∃ (f : Addr → Addr) (R : gset blk),
-      closed (st_heap σ) R ∧ (∀ b, WPtr b ∈ roots σ lw → b ∈ R) ∧
+      closed (st_heap σ) R ∧ (∀ w b, w ∈ roots σ lw → word_blk w = Some b → b ∈ R) ∧
       conc (f ∘ μ) (restrict R σ) C' ∧ rs' = conc_word (f ∘ μ) <$> lw.
   Proof.
     move=> HC [Hroots Hfields] [live [f [Hlroots [Hlclosed [Hfinj [Hmove [Hnew
@@ -219,12 +238,13 @@ Section concrete.
     have HR b : b ∈ R ↔ is_Some (st_heap σ !! b) ∧ μ b ∈ live.
     { rw /R elem_of_filter elem_of_dom. tauto. }
     exists f, R. split; [|split; [|split]].
-    - move=> b bl b' /HR [_ Hlive] Hb Hb'. apply/HR. split.
-      + exact: Hfields Hb _ Hb'.
-      + apply: (Hlclosed _ _ _ Hlive (conc_heap_1 _ _ _ HC _ _ Hb)) => /=.
-        exact: ptr_conc.
-    - move=> b Hb. apply/HR. split; first exact: Hroots.
-      apply: Hlroots. rw (croots_conc _ _ _ _ HC). exact: ptr_conc.
+    - move=> b bl w b' /HR [_ Hlive] Hb Hw Hb'. apply/HR. split.
+      + exact: Hfields Hb _ _ Hw Hb'.
+      + have [Hc1 Hc2] := ptr_conc μ _ _ _ Hw Hb'.
+        exact: (Hlclosed _ _ _ _ Hlive (conc_heap_1 _ _ _ HC _ _ Hb) Hc1 Hc2).
+    - move=> w b Hw Hb. apply/HR. split; first exact: Hroots Hw Hb.
+      have [Hc1 Hc2] := ptr_conc μ _ _ _ Hw Hb.
+      apply: Hlroots Hc2. by rw (croots_conc _ _ _ _ HC).
     - case: HC => HCpc HCst HCa HCe HCx HCh1 HCh2 HCinj. split=> /=.
       + by rw Hpc.
       + by rw Hst HCst fwd_conc_list.
@@ -245,15 +265,15 @@ Section concrete.
 
   (** The collected state is well formed again, so collections compose. *)
   Lemma wf_ptrs_restrict σ lw R :
-    closed (st_heap σ) R → (∀ b, WPtr b ∈ roots σ lw → b ∈ R) → wf_ptrs σ lw →
+    closed (st_heap σ) R → (∀ w b, w ∈ roots σ lw → word_blk w = Some b → b ∈ R) → wf_ptrs σ lw →
     wf_ptrs (restrict R σ) lw.
   Proof.
     move=> HR Hroots [Hr Hf]. split.
-    - move=> b Hb. case: (Hr _ Hb) => bl Hbl. exists bl. apply/restrict_lookup.
-      split=> //. exact: Hroots.
-    - move=> b bl /restrict_lookup [Hb HbR] b' Hb'.
-      case: (Hf _ _ Hb _ Hb') => bl' Hbl'. exists bl'. apply/restrict_lookup.
-      split=> //. exact: HR HbR Hb Hb'.
+    - move=> w b Hw Hb. case: (Hr _ _ Hw Hb) => bl Hbl. exists bl. apply/restrict_lookup.
+      split=> //. exact: Hroots Hw Hb.
+    - move=> b bl /restrict_lookup [Hb HbR] w b' Hw Hb'.
+      case: (Hf _ _ Hb _ _ Hw Hb') => bl' Hbl'. exists bl'. apply/restrict_lookup.
+      split=> //. exact: HR HbR Hb Hw Hb'.
   Qed.
 
   (** With the representation relation: after a collection, the memory is
@@ -277,7 +297,7 @@ Section concrete.
     split; first exact: wf_ptrs_restrict.
     do 5 (split; first done). split; first exact: restrict_subseteq.
     split; first exact: repr_state_restrict Hroots Hr.
-    move=> v w Hw. apply: repr_val_restrict => // b ?; subst w. apply: Hroots.
+    move=> v w Hw. apply: repr_val_restrict => // b ?. apply: (Hroots w) => //.
     by right; right; apply/elem_of_app; right.
   Qed.
 
@@ -287,20 +307,20 @@ Section concrete.
     conc μ1 σ C → conc μ2 σ C ∧ conc_word μ1 <$> lw = conc_word μ2 <$> lw.
   Proof.
     move=> [Hr Hf] Hμ [Hpc Hst Ha He Hx Hh1 Hh2 Hinj].
-    have Hw ws : ptrs_in (st_heap σ) ws → conc_word μ1 <$> ws = conc_word μ2 <$> ws.
-    { move=> Hws. apply: list_fmap_ext => i w Hi. case: w Hi => //= b Hi.
-      rw Hμ //. apply: Hws. exact: list_elem_of_lookup_2 Hi. }
-    have Hw1 w : (∀ b, w = WPtr b → is_Some (st_heap σ !! b)) →
+    have Hw1 w : (∀ b, word_blk w = Some b → is_Some (st_heap σ !! b)) →
                  conc_word μ1 w = conc_word μ2 w.
-    { case: w => //= b Hb. rw Hμ //. exact: Hb. }
+    { case: w => //= b; [|move=> k]; move=> Hb; rw Hμ //; exact: Hb. }
+    have Hw ws : ptrs_in (st_heap σ) ws → conc_word μ1 <$> ws = conc_word μ2 <$> ws.
+    { move=> Hws. apply: list_fmap_ext => i w Hi. apply: Hw1 => b Hb.
+      apply: (Hws w) => //. exact: list_elem_of_lookup_2 Hi. }
     have Hroot ws : (∀ w, w ∈ ws → w ∈ roots σ lw) → ptrs_in (st_heap σ) ws.
-    { move=> Hin b Hb. apply: Hr. exact: Hin. }
+    { move=> Hin w b Hw0 Hb. apply: (Hr w) => //. exact: Hin. }
     split; last first.
     { apply: Hw. apply: Hroot => w Hw'. by right; right; apply/elem_of_app; right. }
     split=> //.
     - rw Hst. apply: Hw. apply: Hroot => w Hw'. by right; right; apply/elem_of_app; left.
-    - rw Ha. apply: Hw1 => b Hb. apply: Hr. rw /roots -Hb. by left.
-    - rw He. apply: Hw1 => b Hb. apply: Hr. rw /roots -Hb. by right; left.
+    - rw Ha. apply: Hw1 => b Hb. apply: (Hr (st_accu σ)) => //. rw /roots. by left.
+    - rw He. apply: Hw1 => b Hb. apply: (Hr (st_env σ)) => //. rw /roots. by right; left.
     - move=> b bl Hb. rw -Hμ; last by exists bl.
       rw (Hh1 _ _ Hb) /conc_block (Hw _ (Hf _ _ Hb)) //.
     - move=> a cb /Hh2 [b [<- Hb]]. exists b. split=> //. by rw Hμ.

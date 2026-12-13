@@ -60,13 +60,8 @@ Section sim_ext.
     repr_val h v (WPtr b) → h !! b = Some bl → field v n = Some u →
     ∃ w, blk_fields bl !! n = Some w ∧ repr_val h u w.
   Proof.
-    move=> Hv Hb.
-    inversion Hv as [| |t fs b' ws Hb' Hfs|cp info env b' c ws Hb' Hc Hfs| |? ? ? ? ?|? ? ?];
-      subst => //=; move: Hb; rw Hb' => -[<-] /=.
-    - rw nth_error_lookup => Hu. exact: Forall2_lookup_l Hfs Hu.
-    - case: n => [|[|n]] //=.
-      + move=> [<-]. eexists; split; first done. by constructor.
-      + rw nth_error_lookup => Hu. exact: Forall2_lookup_l Hfs Hu.
+    move=> Hv Hb Hu. have Hv' : repr_val h v (ptr_word b 0) by rw /ptr_word bool_decide_true.
+    exact: (field_repr_ptr _ _ _ _ _ _ _ _ _ Hv' ltac:(lia) Hb Hu).
   Qed.
 
   Lemma field_repr' h v b bl n u w :
@@ -248,7 +243,8 @@ Section sim_ext.
     (* RESTART *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf; simpl_exec.
-      inversion He as [| |? ? ? ? ? ?|cp info env' b' c' ws Hb' Hc' Hfs| |? ? ? ? ?|? ? ?];
+      inversion He as [| |? ? ? ? ? ?|cp info env' b' c' ws Hb' Hc' Hfs| |? ? ? ? ?|? ? ?
+                      |? ? ? ? ? ? ? ? ? ?|? ? ? ? ?];
         subst => //=.
       move: Hbe; rw Hb' => -[? ? ? ?]; subst.
       inversion Hfs as [|e2 e3 args2 args3 He2 Hargs]; subst.
@@ -322,7 +318,7 @@ Section sim_ext.
   Proof.
     move=> Hr [[R [Hroots [Hcl Eh]]] Eσ].
     have Hr' : repr_state (GC.restrict R σ) s.
-    { apply: (GC.repr_state_restrict acc_pc fw σ s [] R Hcl _ Hr) => b.
+    { apply: (GC.repr_state_restrict acc_pc fw σ s [] R Hcl _ Hr) => w b.
       rw /GC.roots app_nil_r. exact: Hroots. }
     by rw Eσ Eh.
   Qed.

@@ -37,7 +37,7 @@ From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require GC.
-From VMC.Refine Require Import Repr Sim SimExt.
+From VMC.Refine Require Import Repr Sim SimExt SimFix.
 Local Open Scope Z_scope.
 
 (** ** Heaps only grow in a handler step *)
@@ -67,21 +67,8 @@ Proof.
   do 5 (apply: insert_fresh_sub; last done). reflexivity.
 Qed.
 
-Lemma handler_y_heap_sub prog acc gdp op σ σ' :
-  handler_y prog acc gdp op σ σ' → st_heap σ ⊆ st_heap σ'.
-Proof.
-  case=> /=; try (move=> *; reflexivity).
-  move=> pc stk accu env x h tofs sofs annot sz bm tm fm atom t bg gbl a sv h1
-    bt bw bz ba bc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hs _ Hf.
-  transitivity h1; [exact: save_stack_sub Hs|exact: switch_heap_sub Hf].
-Qed.
-
-Lemma handler_full_heap_sub prog acc gdp op σ σ' :
-  handler_full prog acc gdp op σ σ' → st_heap σ ⊆ st_heap σ'.
-Proof.
-  case=> [[H|H]|H]; [exact: handler_heap_sub H|exact: handler_x_heap_sub H|exact: handler_y_heap_sub H].
-Qed.
-
+(** The heap grows in a handler step, except at the collections inside the
+    handlers of CLOSUREREC and GRABREC (see [handler_y_gd] below). *)
 Section sim_switch.
   Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : word).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
@@ -98,12 +85,45 @@ Section sim_switch.
   (** [rocq_global_data] represents the global data [gd]. *)
   Definition repr_gd (h : gmap blk block) : Prop := repr_val h (Vblock default_tag gd) gdp.
 
+  (** The global data survive every handler step: the handlers add fresh
+      blocks, and the collections inside the handlers of CLOSUREREC and
+      GRABREC root [rocq_global_data]. *)
+  Lemma handler_y_gd op σ σ' :
+    handler_y prog acc_pc gdp op σ σ' → repr_gd (st_heap σ) → repr_gd (st_heap σ').
+  Proof using Type.
+    clear prog_acc prog_int32 gd_tailcall.
+    rw /repr_gd. move=> H Hgd; destruct H; simpl in *; try exact Hgd.
+    all: repeat match goal with
+      | |- repr_val (<[_ := _]> _) _ _ =>
+          eapply repr_val_weaken; [apply: insert_subseteq; eassumption|]
+      | Hc : collect _ (<[_ := _]> ?h0) ?h1' |- repr_val ?h1' _ _ =>
+          apply: (repr_val_ins_kept acc_pc fw _ _ _ _ _ _ _ _ Hc);
+            [eassumption|apply: kept_root; set_solver|]
+      end; try exact Hgd.
+    (* MAKESWITCHBLOCK *)
+    match goal with Hs : save_stack _ _ _ _ _ ?h1, Hf : Forall _ _ |- _ =>
+      apply: (repr_val_weaken _ Hgd); transitivity h1; [exact: save_stack_sub Hs|exact: switch_heap_sub Hf] end.
+  Qed.
+
+  Lemma handler_full_gd op σ σ' :
+    handler_full prog acc_pc gdp op σ σ' → repr_gd (st_heap σ) → repr_gd (st_heap σ').
+  Proof using Type.
+    clear prog_acc prog_int32 gd_tailcall.
+    case=> [[H|H]|H] Hgd.
+    - exact: repr_val_weaken (handler_heap_sub _ _ _ _ H) Hgd.
+    - exact: repr_val_weaken (handler_x_heap_sub _ _ _ _ H) Hgd.
+    - exact: handler_y_gd H Hgd.
+  Qed.
+
   Lemma word_tag_repr h v w t t' :
     repr_val h v w → word_tag h w = Some t → tag_of v = Some t' → t = t'.
   Proof.
-    case=> [n|t0|tg fs b ws Hb _|cp info env b c ws Hb _ _|k|cp b c Hb _|cp c _] /=;
+    case=> [n|t0|tg fs b ws Hb _|cp info env b c ws Hb _ _|k Hk|cp b c Hb _|cp c _
+           |cps env i b cs ws Hb _ _ _|cps b cs Hb _] /=;
       rw ?Hb /=; try congruence.
-    by move=> [<-] [<-].
+    - by move=> [<-] [<-].
+    - rw /ptr_word. case_bool_decide => /=; rw ?Hb /=; try congruence.
+      move=> [<-] [<-]. have -> : i = 0%nat by lia. done.
   Qed.
 
   Lemma repr_items_vals h sp ws :
@@ -118,7 +138,10 @@ Section sim_switch.
   Lemma saved_ofs_repr h u f1 :
     repr_val h u f1 → (∀ k, u ≠ Vforeign k) →
     saved_ofs f1 = if (if u is Vint n then n =? 1 else false) then 0%nat else 3%nat.
-  Proof. case=> //= k Hk. by case: (Hk k). Qed.
+  Proof.
+    case=> //= [k _ Hk|cps env i b cs ws _ _ _ _]; first by case: (Hk k).
+    rw /ptr_word. by case_bool_decide.
+  Qed.
 
   Lemma save_stack_repr h a stk n sv h1 a2 sp saved2 :
     save_stack h a stk n sv h1 → repr_val h a2 a → Forall2 (repr_item h) sp stk →
@@ -166,13 +189,13 @@ Section sim_switch.
   Proof.
     case=> {op σ0 σ'}
       [pc stk accu3 env3 x h tofs sofs annot sz bm tm fm atom t bg gbl a sv h1 bt bw bz ba bc
-         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh
-      |pc stk accu3 env3 x h ofs Hofs
-      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen
-      |pc stk accu3 env3 x h size Hsize
-      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw
-      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw]
-      pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep; subst x.
+         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h ofs Hofs pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h size Hsize pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |||||||||||||||]; try subst x.
     (* MAKESWITCHBLOCK *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf.
@@ -248,6 +271,22 @@ Section sim_switch.
       rw /repr_gd Egd in Hgd.
       have Hv := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hw Eg.
       eexists; split; first done. split => //=. by constructor.
+    (* the fixpoint handlers (SimFix.v) *)
+    - move=> *. eapply refine_closurerec; eassumption.
+    - move=> *. eapply refine_grabrec; eassumption.
+    - move=> *. eapply refine_grabrec_partial; eassumption.
+    - move=> *. eapply refine_grabrec_accu; eassumption.
+    - move=> *. eapply refine_offsetclosure0; eassumption.
+    - move=> *. eapply refine_pushoffsetclosure0; eassumption.
+    - move=> *. eapply refine_offsetclosure1; eassumption.
+    - move=> *. eapply refine_pushoffsetclosure1; eassumption.
+    - move=> *. eapply refine_offsetclosure; eassumption.
+    - move=> *. eapply refine_pushoffsetclosure; eassumption.
+    - move=> *. eapply refine_envacc_n_ptr; eassumption.
+    - move=> *. eapply refine_envacc_ptr; eassumption.
+    - move=> *. eapply refine_pushenvacc_n_ptr; eassumption.
+    - move=> *. eapply refine_pushenvacc_ptr; eassumption.
+    - move=> *. eapply refine_pushenvaccmany_ptr; eassumption.
   Qed.
 
   (** ** One step of the full machine *)
@@ -258,7 +297,7 @@ Section sim_switch.
     ∃ s', o = M.Continue s' ∧ repr_state σ' s' ∧ repr_gd (st_heap σ').
   Proof.
     move=> Hr Hgd [op [Hop Hh]] Hstep.
-    have Hgd' : repr_gd (st_heap σ') := repr_val_weaken (handler_full_heap_sub _ _ _ _ _ _ Hh) Hgd.
+    have Hgd' : repr_gd (st_heap σ') := handler_full_gd _ _ _ Hh Hgd.
     case: Hh => [Hh|Hh].
     - case: (step_all_refine prog gd acc_pc fw prog_acc prog_int32 σ σ' s o Hr
                (ex_intro _ op (conj Hop Hh)) Hstep) => s' [? ?].
@@ -287,7 +326,7 @@ Section sim_switch.
   Proof.
     move=> Hr Hgd Hgc. split; first exact: gc_step_refine Hr (gc_step_full_gc_step _ _ _ Hgc).
     case: Hgc => [[R [Hroots [Hcl Eh]]] _]. rw Eh.
-    apply: GC.repr_val_restrict => // b Hb. apply: Hroots. rw -Hb.
+    apply: GC.repr_val_restrict => // b Hb. apply: (Hroots gdp) => //.
     apply/elem_of_app; right. by left.
   Qed.
 

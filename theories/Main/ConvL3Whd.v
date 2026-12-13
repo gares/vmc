@@ -61,7 +61,7 @@ Lemma rrepr_clos (R : rside) h p info env w :
   rrepr R h (Values.Vclos (Values.Cpos p) info env) w ->
   closure_of h w = Some (p, 2 + length env).
 Proof.
-move=> H; inversion H as [| | |cp info' env' b c ws Hb Hc Hws| | |]; subst.
+move=> H; inversion H as [| | |cp info' env' b c ws Hb Hc Hws| | | | |]; subst.
 rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 //=.
 move: Hc => /= ->. by have -> := Forall2_length Hws.
 Qed.
@@ -72,7 +72,7 @@ Lemma clos_arity_reads (R : rside) h f ρ n b a :
 Proof.
 move=> Hok [x [Hx Hv]].
 have [p [info [env Ex]]] := vrel_clos_shape R ρ n b x Hv. subst x.
-have [ρ' [n' [b' [[_ <- _] [Hn [_ [_ Har]]]]]]] := vrel_clos_pos ge R h _ p info env f Hv Hx.
+have [ρ' [n' [b' [[_ <- _] [Hn [_ [_ Har]]]]]]] := vrel_clos_pos ge R h _ p info env f Hv Hx ltac:(by move=> ????).
 rw /closure_arity3 (rrepr_clos R h p info env f Hx) /= /rs_side /= Har.
 by move=> [<-].
 Qed.
@@ -107,7 +107,7 @@ Lemma accu_fields (R : rside) h x b la args f0 f1 ba args3 :
 Proof.
 rw /rs_vrel => Hx Hv Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | |]; subst.
 move: Hx; rw /rrepr /Values.accu_of => Hx.
-inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | |]; subst.
+inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | |]; subst.
 move: Hb'; rw Hb => -[*]; subst.
 inversion Hws as [|? ? ? ? Hwa Hrest]; subst.
 exists wa; split => //; split => //. exact: reads_of Hargs Hrest.
@@ -181,9 +181,9 @@ Proof.
 move=> Hok [x [Hx Hv]] Hr Hw.
 case: v Hv Hr => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hr.
 - have [p [info [env Ex]]] := vrel_clos_shape R ρ n b x Hv. subst x.
-  have [ρ' [n' [b' [Ev [Hn [Hacc [Hk _]]]]]]] := vrel_clos_pos ge R h _ p info env w Hv Hx.
+  have [ρ' [n' [b' [Ev [Hn [Hacc [Hk _]]]]]]] := vrel_clos_pos ge R h _ p info env w Hv Hx ltac:(by move=> ????).
   move: (Hx); rw /rrepr => Hx'.
-  inversion Hx' as [| | |cp info' env' b0 c ws Hb Hc Hws| | |]; subst.
+  inversion Hx' as [| | |cp info' env' b0 c ws Hb Hc Hws| | | | |]; subst.
   move: Hc => /= ?; subst c. rw /Model.Closure_tag in Hb.
   inversion Hw as [n0|t0 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa];
     subst; rw Hb in Hb1; case: Hb1 => *; subst; try done.
@@ -197,7 +197,7 @@ case: v Hv Hr => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hr.
 - move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   inversion Hv as [|t' vs' ws Ht Hvs| | | | | |]; subst.
   rw /last_non_constant_constructor_tag in Ht.
-  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws| | | |]; subst.
+  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws| | | | | |]; subst.
   + inversion Hvs; subst. inversion Hw as [|t1 Hpt| | | |]; subst.
     exists []. rw Nat2Z.id. split => //. split => //. case: Hpt => ? _. lia.
   + have Hrd := reads_of R h _ _ _ Hvs Hws.
@@ -213,7 +213,7 @@ case: v Hv Hr => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hr.
 - have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   inversion Hv as [| | | |a' args' wa ws Ha Hargs| | |]; subst.
   move: Hx; rw /Values.accu_of => Hx.
-  inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws| | |]; subst.
+  inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws| | | | |]; subst.
   move: Hc => /= ?; subst c. rw /Model.Closure_tag in Hb.
   inversion Hw as [n0|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa];
     subst; rw Hb in Hb1; case: Hb1 => *; subst; try done.
