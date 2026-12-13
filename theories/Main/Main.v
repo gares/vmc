@@ -94,9 +94,13 @@
       ([StackCheck.stack_ok], decidable), the stack-capacity invariant of
       the loaded state ([StackCheck.inv], e.g. by [StackCheck.inv_init]:
       256 free words, as after the [CHECK_STACK(0)] of [rocq_interprete]'s
-      entry), and [Safe.l2_ok] ([rocq_extra_args] in range, PUSHACCMANY
-      copying values, static facts of compiled code and dynamic bounds;
-      PLAN.md, "Discharge [l2_ok]").
+      entry), the bound [Boundary.prog_small] on the code words,
+      [StaticSyn.wf_branches], loaded values with no code pointer into
+      the program ([CodeBound.nocode]), and the dynamic part
+      [Safe.l2_dyn_ok] of [Safe.l2_ok] ([rocq_extra_args] in range,
+      PUSHACCMANY copying values, the dynamic conditions [l2_dyn]); the
+      static conditions hold at the instruction boundaries of compiled
+      code (Compile/Static.v; PLAN.md, "Discharge [l2_ok]").
     - [Hconv]: the conversion test accepts the results (see the gap).
 
     The atom-key maps [aki] (of [vrel]), the foreign-word maps [fwi] and
@@ -136,12 +140,13 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOn
   PCUICTyping.
 From VMC.Spec Require Import ConvEta.
 From VMC.Machine Require Import Values Machine.
-From VMC.Machine Require StackCheck.
+From VMC.Machine Require StackCheck CodeBound.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect
   ConvLift Conv.
 From VMC.Repr Require Model.
-From VMC.Refine Require Repr Safe.
+From VMC.Refine Require Repr Safe Boundary.
+From VMC.Compile Require StaticSyn Static.
 From VMC.Refine Require Sim SimFull.
 From VMC.Main Require Import Slice.
 From VMC.Spec Require Import EtaInv.
@@ -333,8 +338,11 @@ by subst s3 w; exists (st_accu s2).
 Qed.
 
 (** The precondition of the C loop ([vm_safe_full], Repr/Loop.v) for one
-    side, up to the stack check and [Safe.l2_ok] on the reachable L2 states: the loop can be
-    called on the loaded program. *)
+    side, up to the stack check and the dynamic part [Safe.l2_dyn_ok] of [Safe.l2_ok] on the
+    reachable L2 states (its static part holds at the instruction boundaries of compiled
+    code, given [Boundary.prog_small], [StaticSyn.wf_branches] and loaded values with no code
+    pointer into the program, [CodeBound.nocode]): the loop can be called on the loaded
+    program. *)
 Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
     (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
     (Htrans : vm_lambda_of_term Σ t = Some lam)
@@ -343,22 +351,30 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
     (P := compile_program ge lam)
     (Hfv : fv_loaded ge ak lam (rel_env #|Γ|) envv)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
-    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hwfb : StaticSyn.wf_branches lam)
+    (Hsmall : Boundary.prog_small (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x) cap)
-    (Hl2 : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s ->
-             Safe.l2_ok (pg_code P) s) :
+    (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x))
+    (Hdyn : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s ->
+             Safe.l2_dyn_ok (pg_code P) s) :
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
 have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ _ Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
 have [Hsafe _] := compile_program_safe ge lam ak _ v sp a envv x Hwf Hok Hfv.
-apply: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc Hprog_int32
-          (compile_program_tailcall ge lam) (compile_program_noinfix ge lam) cap σ0 _ Hload Hgd _ Hstk Hinit Hl2).
-move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
+have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
+  move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
+have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
+  (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb) (Static.bset_range ge lam) Hsmall
+  (Static.globals_vb ge lam _)
+  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
+exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
+          (compile_program_tailcall ge lam) (compile_program_noinfix ge lam) cap σ0 _ Hload Hgd Hsafe'
+          Hstk Hinit Hl2).
 Qed.
 
 (** ** The main theorem *)

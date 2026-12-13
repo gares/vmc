@@ -1,0 +1,502 @@
+(** * Static shape of the symbolic code of compiled programs
+
+    The instruction-boundary analysis of compiled code (Compile/Static.v)
+    needs a few facts about the symbolic instructions [compile] emits,
+    beyond the ones the simulation uses:
+
+    - [kok]: the operand conditions of the emitter ([Kshort_apply] with
+      1 to 4 arguments, [Kappterm] with at least one, switch tables that
+      fit their encoding, CLOSUREREC with as many type labels as body
+      labels), PUSHFIELDS with at least one field, and none of the
+      function-header instructions [Krestart], [Kgrab], [Kgrabrec];
+    - [hdr_ok]: these header instructions only occur at the head of a
+      function code, in the layouts of [add_grab] and [add_grabrec]:
+      RESTART; label; GRAB, label; GRABREC 0; RESTART, or
+      RESTART; label; GRABREC; RESTART; GRAB.
+
+    [compile_segments_ok]: the main code of a program is made of [kok]
+    instructions, and each function code is a header followed by [kok]
+    instructions.
+
+    PUSHFIELDS [n] is emitted for the non-constant branches of a match,
+    with [n] their number of binders. [wf_lam] does not require it to be
+    positive; [wf_branches] does (a non-constant constructor has at least
+    one argument: [Translate.lambda_of_branches] puts the constructors of
+    arity 0 in the constant branches). *)
+
+From Stdlib Require Import List ZArith Arith Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import BasicAst Kernames.
+From VMC.Lambda Require Import Syntax.
+From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+Open Scope nat_scope.
+
+(** Non-constant branches bind at least one variable. *)
+Fixpoint wf_branches (t : lambda) : bool :=
+  match t with
+  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ => true
+  | Llam _ b => wf_branches b
+  | Lapp f args => wf_branches f && forallb wf_branches args
+  | Lmakeblock _ args => forallb wf_branches args
+  | Lcase _ pt sc brs =>
+      wf_branches pt && wf_branches sc &&
+      forallb wf_branches (constant_branches brs) &&
+      forallb (fun '(ids, b) => (0 <? #|ids|) && wf_branches b) (nonconstant_branches brs)
+  | Lprod d c => wf_branches d && wf_branches c
+  | Llet _ d b => wf_branches d && wf_branches b
+  | Lfix _ defs => forallb (fun d => wf_branches (lf_type d) && wf_branches (lf_body d)) defs
+  end.
+
+(** The instructions of compiled code outside function headers. *)
+Definition kok (i : instruction) : bool :=
+  match i with
+  | Krestart | Kgrab _ | Kgrabrec _ => false
+  | Kshort_apply n => (1 <=? n) && (n <=? 4)
+  | Kappterm n _ => 1 <=? n
+  | Kpushfields n => 1 <=? n
+  | Kswitch tc tb => (#|tb| <? 256) && (Z.of_nat #|tc| <? 2 ^ 24)%Z
+  | Kclosurerec _ _ lt lb => #|lt| =? #|lb|
+  | _ => true
+  end.
+
+(** The headers of function codes ([add_grab], [add_grabrec]; [add_grab]
+    with arity 1 has the empty header, its label being part of the body). *)
+Definition hdr_ok (h : bytecodes) : Prop :=
+  h = [] \/
+  (exists l n, h = [Krestart; Klabel l; Kgrab n]) \/
+  (exists l, h = [Klabel l; Kgrabrec 0; Krestart]) \/
+  (exists l r n, h = [Krestart; Klabel l; Kgrabrec r; Krestart; Kgrab n]).
+
+Definition seg_ok (seg : bytecodes) : Prop :=
+  exists h b, seg = h ++ b /\ hdr_ok h /\ Forall (fun i => kok i) b.
+
+(** ** Proof of [compile_segments_ok] *)
+
+Local Abbreviation KO l := (Forall (fun i => kok i) l).
+Local Abbreviation FS st := (Forall seg_ok (cs_funs st)).
+
+(** [m] keeps the function codes [seg_ok] and its result satisfies [R]. *)
+Definition hk {A} (m : M A) (R : A -> Prop) : Prop :=
+  forall st a st', m st = (a, st') -> FS st -> FS st' /\ R a.
+
+(** [m] does not change the function codes. *)
+Definition kf {A} (m : M A) : Prop :=
+  forall st a st', m st = (a, st') -> cs_funs st' = cs_funs st.
+
+Arguments hk {A} m R : simpl never.
+Arguments kf {A} m : simpl never.
+
+Lemma hk_bind {A B} (m : M A) (f : A -> M B) R1 R2 :
+  hk m R1 -> (forall a, R1 a -> hk (f a) R2) -> hk (bind m f) R2.
+Proof.
+move=> Hm Hf st b st' /(bind_inv m f) [a [st1 [E1 E2]]] H.
+have [H1 Ra] := Hm _ _ _ E1 H; exact: Hf _ Ra _ _ _ E2 H1.
+Qed.
+
+Lemma hk_ret {A} (a : A) (R : A -> Prop) : R a -> hk (ret a) R.
+Proof. by move=> Ha st a' st' [<- <-]. Qed.
+
+Lemma hk_bind_ret {A B} (a : A) (f : A -> M B) R : hk (f a) R -> hk (bind (ret a) f) R.
+Proof. done. Qed.
+
+Lemma hk_kfR {A} (m : M A) (R : A -> Prop) :
+  kf m -> (forall st a st', m st = (a, st') -> R a) -> hk m R.
+Proof. by move=> Hk HR st a st' E H; split; [rw (Hk _ _ _ E)|exact: HR E]. Qed.
+
+Lemma hk_kf {A} (m : M A) : kf m -> hk m (fun _ => True).
+Proof. by move=> Hk; apply: hk_kfR. Qed.
+
+Lemma kf_bind {A B} (m : M A) (f : A -> M B) :
+  kf m -> (forall a, kf (f a)) -> kf (bind m f).
+Proof.
+move=> Hm Hf st b st' /(bind_inv m f) [a [st1 [E1 E2]]].
+by rw (Hf _ _ _ _ E2) (Hm _ _ _ E1).
+Qed.
+
+Lemma kf_ret {A} (a : A) : kf (ret a). Proof. by move=> st a' st' [_ <-]. Qed.
+Lemma kf_set_max_stack_size n : kf (set_max_stack_size n).
+Proof. by move=> st [] st' /set_max_stack_size_st [_ []]. Qed.
+Lemma kf_get_max : kf get_max. Proof. by move=> st a st' [_ <-]. Qed.
+Lemma kf_set_max n : kf (set_max n). Proof. by move=> st a st' [_ <-]. Qed.
+Lemma kf_get_fv : kf get_fv. Proof. by move=> st a st' [_ <-]. Qed.
+Lemma kf_set_fv e : kf (set_fv e). Proof. by move=> st a st' [_ <-]. Qed.
+Lemma kf_new_label : kf new_label. Proof. by move=> st a st' [_ <-]. Qed.
+
+Local Ltac kf_tac :=
+  repeat first
+    [ progress cbv beta iota zeta
+    | apply: kf_bind; [|move=> ?]
+    | match goal with |- kf (match ?x with _ => _ end) => destruct x end
+    | exact: kf_ret | exact: kf_set_max_stack_size | exact: kf_get_max | exact: kf_get_fv
+    | exact: kf_set_fv | exact: kf_set_max | exact: kf_new_label ].
+
+Lemma kf_label_code c : kf (label_code c).
+Proof. by rw /label_code; case: c => [|i c]; [|case: i => *]; kf_tac. Qed.
+
+Lemma kf_make_branch_2 lbl n cont c : kf (make_branch_2 lbl n cont c).
+Proof. by elim: c lbl n => [|i c IH] lbl n /=; [|case: i => *]; kf_tac. Qed.
+
+Lemma kf_make_branch cont : kf (make_branch cont).
+Proof.
+rw /make_branch; case: cont => [|i c]; [|case: i => *]; try exact: kf_make_branch_2.
+exact: kf_ret.
+Qed.
+
+Lemma kf_pos_rel i r sz : kf (pos_rel i r sz).
+Proof. by rw /pos_rel; kf_tac. Qed.
+
+(** Instruction lists made of [kok] instructions. *)
+Lemma KO_dd c : KO c -> KO (dd c).
+Proof. by have [Y E] := dd_suffix c; rw {1}E => /Forall_app []. Qed.
+
+Lemma KO_add_pop n c : KO c -> KO (add_pop n c).
+Proof.
+elim: c n => [|i c IH] n /=; first by case: (n =? 0) => // _; constructor.
+move=> H; have /Forall_cons_iff [Hi Hc] := H.
+case: i Hi H => * /=; first [exact: IH | by constructor | by case: (n =? 0) => //; constructor].
+Qed.
+
+Lemma KO_esc mx c : KO c -> KO (ensure_stack_capacity mx c).
+Proof. by rw /ensure_stack_capacity; case: Nat.ltb => // H; constructor. Qed.
+
+Lemma seg_ok_KO c : KO c -> seg_ok c.
+Proof. by move=> H; exists [], c; split => //; split => //; left. Qed.
+
+Lemma seg_ok_add_grab ar lbl body : KO body -> seg_ok (add_grab ar lbl body).
+Proof.
+rw /add_grab; case: (ar =? 1) => H.
+  by apply: seg_ok_KO; constructor.
+exists [Krestart; Klabel lbl; Kgrab (Z.of_nat ar - 1)], body; split => //; split => //.
+by right; left; do 2 eexists.
+Qed.
+
+Lemma seg_ok_add_grabrec r ar lbl body : KO body -> seg_ok (add_grabrec r ar lbl body).
+Proof.
+rw /add_grabrec; case: (_ && _) => H.
+  exists [Klabel lbl; Kgrabrec 0; Krestart], body; split => //; split => //.
+  by right; right; left; eexists.
+exists [Krestart; Klabel lbl; Kgrabrec r; Krestart; Kgrab (Z.of_nat ar - 1)], body.
+by split => //; split => //; right; right; right; do 3 eexists.
+Qed.
+
+(** The elementary computations. *)
+Lemma hk_push_fun c : seg_ok c -> hk (push_fun c) (fun _ => True).
+Proof. by move=> Hc st a st' [_ <-] H; split => //=; constructor. Qed.
+
+Lemma hk_label_code c : KO c -> hk (label_code c) (fun p => KO p.2).
+Proof.
+move=> Hc; apply: hk_kfR; first exact: kf_label_code.
+by move=> st [l code] st' /label_code_sfx [->|[-> _]] //=; constructor.
+Qed.
+
+Lemma hk_make_branch cont : KO cont -> hk (make_branch cont) (fun p => KO p.2).
+Proof.
+move=> Hc; apply: hk_kfR; first exact: kf_make_branch.
+move=> st [br c1] st' /make_branch_spec [[k [_ [-> _]]]|[l [c' [_ [-> [E|->]]]]]] //=.
+  by rw E.
+by constructor.
+Qed.
+
+Lemma hk_alloc_labels n : hk (alloc_labels n) (fun l => #|l| = n).
+Proof.
+elim: n => [|n IH] /=; first exact: hk_ret.
+eapply hk_bind; first exact: hk_kf kf_new_label. move=> l _.
+eapply hk_bind; first exact: IH. move=> ls Hls.
+by apply: hk_ret; rw /= Hls.
+Qed.
+
+Lemma hk_pos_rel i r sz : KO (pos_rec r) -> hk (pos_rel i r sz) (fun k => kok k).
+Proof.
+move=> Hr; apply: hk_kfR; first exact: kf_pos_rel.
+move=> st k st'; rw /pos_rel; case: Nat.leb; first by move=> [<- _].
+case: Nat.leb.
+  move=> [<- _].
+  case: (nth_in_or_default (i - nb_stack r - 1) (pos_rec r) Kstop) => [Hin|->] //.
+  by move/Forall_forall: Hr; apply.
+by rw /bind /get_fv /=; case: find_at => [p|] [<- _].
+Qed.
+
+Lemma hk_compile_fv r l sz cont :
+  KO (pos_rec r) -> KO cont -> hk (compile_fv r l sz cont) (fun c => KO c).
+Proof.
+move=> Hr; elim: l sz cont => [|[i] [|fv l] IH] sz cont Hc /=.
+- exact: hk_ret.
+- eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  rw /compile_fv_elem; eapply hk_bind; first exact: hk_pos_rel. move=> k Hk.
+  by apply: hk_ret; constructor.
+- eapply hk_bind; first exact: IH. move=> c Hc'.
+  rw /compile_fv_elem; eapply hk_bind; first exact: hk_pos_rel. move=> k Hk.
+  by apply: hk_ret; constructor => //; constructor.
+Qed.
+
+Lemma hk_args_loop comp base i args c :
+  (forall a d c, In a args -> KO c -> hk (comp a d c) (fun c => KO c)) ->
+  KO c -> hk (args_loop comp base i args c) (fun c => KO c).
+Proof.
+elim: args i c => [|a args IH] i c H Hc /=; first exact: hk_ret.
+eapply hk_bind.
+  by apply: H; [left|case: (i =? 0) => //; constructor].
+by move=> c' Hc'; apply: IH => // a' d c'' Ha; apply: H; right.
+Qed.
+
+Lemma hk_comp_args (comp : lambda -> nat -> bytecodes -> M bytecodes) args sz c :
+  (forall a d c, In a args -> KO c -> hk (comp a d c) (fun c => KO c)) ->
+  KO c -> hk (comp_args comp args sz c) (fun c => KO c).
+Proof. by move=> H Hc st x st'; rw comp_args_loop; apply: hk_args_loop. Qed.
+
+Lemma hk_code_makeblock a b t c : KO c -> hk (code_makeblock a b t c) (fun c => KO c).
+Proof.
+move=> Hc; rw /code_makeblock; case: Nat.ltb; first by apply: hk_ret; constructor.
+eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+by apply: hk_ret; rw /nest_block; repeat constructor.
+Qed.
+
+Lemma hk_in_new_function {A} (m : M A) R :
+  hk m R -> hk (in_new_function m) (fun p => R p.1.1).
+Proof.
+move=> Hm st x st'; rw /in_new_function /bind /get_fv /get_max /set_fv /set_max /=.
+case Em: (m _) => [a st2] [<- <-] H.
+exact: Hm _ _ _ Em H.
+Qed.
+
+Lemma KO_cons i l : kok i -> KO l -> KO (i :: l).
+Proof. by move=> H1 H2; constructor. Qed.
+
+Lemma KO1 i : kok i -> KO [i].
+Proof. by move=> H; constructor. Qed.
+
+Lemma KO_fix ndef ar : KO (pos_rec (comp_env_fix ndef ar)).
+Proof. by apply/Forall_map/Forall_forall. Qed.
+
+Lemma wf_branches_decompose t : wf_branches t -> wf_branches (snd (decompose_Llam t)).
+Proof. by case: t. Qed.
+
+Section Kok.
+Variable env : glob_env.
+
+Lemma hk_const_loop r sz_b branch c bs :
+  (forall b, In b bs -> forall cont, KO cont -> hk (compile_lam env r b sz_b cont) (fun c => KO c)) ->
+  kok branch -> KO c ->
+  hk (const_loop env r sz_b branch c bs) (fun p => #|p.1| = #|bs| /\ KO p.2).
+Proof.
+move=> H Hbr Hc; elim: bs H => [|b bs IH] H /=; first exact: hk_ret.
+eapply hk_bind; first by apply: IH => b' Hb'; apply: H; right.
+move=> [lbls c'] /= [Hl Hc'].
+eapply hk_bind; first by apply: H; [left|constructor].
+move=> aux Haux.
+eapply hk_bind; first exact: hk_label_code.
+by move=> [lb cb] /= Hcb; apply: hk_ret; rw /= Hl.
+Qed.
+
+Lemma hk_block_loop r sz_b branch le lb c i bs :
+  (forall ids b, In (ids, b) bs -> 0 < #|ids| /\ forall cont, KO cont ->
+     hk (compile_lam env (push_param #|ids| sz_b r) b (sz_b + #|ids|) cont) (fun c => KO c)) ->
+  kok branch -> KO c ->
+  hk (block_loop env r sz_b branch le lb c i bs) (fun p => #|p.1| = #|lb| /\ KO p.2).
+Proof.
+move=> H Hbr Hc; elim: bs i H => [|[ids b] bs IH] i H /=; first exact: hk_ret.
+have [Hids Hb] := H ids b (or_introl erefl).
+eapply hk_bind; first by apply: IH => ids' b' Hb'; apply: H; right.
+move=> [lbls c'] [Hl Hc']; simpl in Hl, Hc'; cbv beta iota.
+eapply hk_bind; first exact: (Hb _ (KO_add_pop #|ids| (branch :: c') (KO_cons _ _ Hbr Hc'))).
+move=> cb Hcb.
+eapply hk_bind with (R1 := fun c => KO c).
+  case: Nat.ltb; (eapply hk_bind; [exact: hk_kf (kf_set_max_stack_size _)|move=> _ _]).
+    by apply: hk_ret; constructor => //; apply/Nat.leb_le; lia.
+  by apply: hk_ret; repeat constructor => //; apply/Nat.leb_le; lia.
+move=> cb' Hcb'.
+eapply hk_bind with (R1 := fun p => KO p.2).
+  case: Nat.ltb; first exact: hk_label_code.
+  by apply: hk_ret; constructor.
+move=> [lb' cb''] /= Hcb''.
+by apply: hk_ret; split => //=; case: Nat.ltb => //; rw length_set_nth.
+Qed.
+
+Lemma hk_fix_type_loop defs :
+  (forall d, In d defs -> hk (compile_lam env comp_env_fix_type (lf_type d) 0 [Kstop]) (fun c => KO c)) ->
+  hk (fix_type_loop env defs) (fun l => #|l| = #|defs|).
+Proof.
+elim: defs => [|[rk ty bd] defs IH] H /=; first exact: hk_ret.
+eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
+eapply hk_bind; first exact: (H (mk_lfixdef rk ty bd) (or_introl erefl)). move=> fc Hfc.
+eapply hk_bind; first exact: hk_kf kf_get_max. move=> mx _.
+eapply hk_bind; first by apply: hk_label_code; apply: KO_esc. move=> [lbl fc'] /= Hfc'.
+eapply hk_bind; first by apply: hk_push_fun; apply: seg_ok_KO. move=> _ _.
+eapply hk_bind; first by apply: IH => d Hd; apply: H; right. move=> lbls Hl.
+by apply: hk_ret; rw /= Hl.
+Qed.
+
+Lemma hk_fix_body_loop ndef defs :
+  (forall d, In d defs -> forall ar,
+     hk (compile_lam env (comp_env_fix ndef ar) (snd (decompose_Llam (lf_body d))) ar [Kreturn ar])
+        (fun c => KO c)) ->
+  hk (fix_body_loop env ndef defs) (fun l => #|l| = #|defs|).
+Proof.
+elim: defs => [|[rk ty bd] defs IH] H /=; first exact: hk_ret.
+rw fix_body_match.
+eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
+eapply hk_bind; first exact: (H (mk_lfixdef rk ty bd) (or_introl erefl)). move=> c1 Hc1.
+eapply hk_bind; first exact: hk_kf kf_get_max. move=> mx _.
+eapply hk_bind; first exact: hk_kf kf_new_label. move=> lbl _.
+eapply hk_bind; first by apply: hk_push_fun; apply: seg_ok_add_grabrec; apply: KO_esc. move=> _ _.
+eapply hk_bind; first by apply: IH => d Hd; apply: H; right. move=> lbls Hl.
+by apply: hk_ret; rw /= Hl.
+Qed.
+
+Lemma compile_lam_kok r t sz cont n :
+  KO (pos_rec r) -> wf_lam n t -> wf_branches t -> KO cont ->
+  hk (compile_lam env r t sz cont) (fun c => KO c).
+Proof.
+elim/lambda_ind': t r sz cont n.
+- move=> m r sz cont n Hr _ _ Hc /=.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_pos_rel. move=> k Hk.
+  by apply: hk_ret; constructor.
+- move=> ids b IH r sz cont n Hr /= /andP [_ Hwf] Bb Hc.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf kf_new_label. move=> lbl _.
+  eapply hk_bind.
+    apply: hk_in_new_function.
+    exact: (IH (comp_env_fun #|ids|) #|ids| [Kreturn #|ids|] _ (Forall_nil _) Hwf Bb (KO1 (Kreturn #|ids|) erefl)).
+  move=> [[cf fv] mx] Hcf; simpl in Hcf; cbv beta iota.
+  eapply hk_bind; first exact: (hk_push_fun _ (seg_ok_add_grab _ _ _ (KO_esc mx _ Hcf))). move=> _ _.
+  by apply: hk_compile_fv => //; constructor.
+- move=> f args IHf /Forall_forall IHargs r sz cont n Hr /=.
+  move=> /andP [/andP [_ Hf] /forallb_forall Hargs] /andP [Bf /forallb_forall Bargs] Hc.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  have Ha : forall a d c, In a args -> KO c -> hk (compile_lam env r a d c) (fun c => KO c).
+    by move=> a d c Ha Hc'; exact: (IHargs a Ha r d c n Hr (Hargs a Ha) (Bargs a Ha) Hc').
+  rw /comp_app; cbv beta zeta; case: (Nat.eqb_spec #|args| 0) => Hn.
+    exact: (IHf r sz cont n Hr Hf Bf Hc).
+  case: is_tailcall => [k|].
+    eapply hk_bind.
+      apply: (IHf r _ _ n Hr Hf Bf); constructor; [apply/Nat.leb_le; lia|exact: KO_dd].
+    by move=> c Hc'; apply: hk_comp_args => //; constructor.
+  case: (Nat.leb_spec #|args| 4) => H4.
+    eapply hk_bind.
+      by apply: (IHf r _ _ n Hr Hf Bf); constructor => //; apply/andP; split; apply/Nat.leb_le; lia.
+    by move=> c Hc'; apply: hk_comp_args => //; constructor.
+  eapply hk_bind; first exact: hk_label_code. move=> [lbl c1] Hc1; simpl in Hc1; cbv beta iota.
+  eapply hk_bind; first by apply: (IHf r _ _ n Hr Hf Bf); constructor.
+  move=> c Hc'.
+  eapply hk_bind; first by apply: hk_comp_args => //; constructor.
+  by move=> c2 Hc2; apply: hk_ret; constructor.
+- move=> tag r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: hk_ret; constructor.
+- move=> tag args /Forall_forall IHargs r sz cont n Hr /=.
+  move=> /andP [_ /forallb_forall Hargs] /forallb_forall Bargs Hc.
+  have Ha : forall a d c, In a args -> KO c -> hk (compile_lam env r a d c) (fun c => KO c).
+    by move=> a d c Ha Hc'; exact: (IHargs a Ha r d c n Hr (Hargs a Ha) (Bargs a Ha) Hc').
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_code_makeblock. move=> c Hc'.
+  case: Nat.eqb; first exact: hk_ret.
+  exact: hk_comp_args.
+- move=> ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb r sz cont n Hr Hwf Bwf Hc.
+  rw compile_lam_case; simpl in Hwf, Bwf.
+  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc Hz] Hnnc] /forallb_forall Hcb] /forallb_forall Hnb] Hpt].
+  move: Bwf => /andP [/andP [/andP [Bpt Bsc] /forallb_forall Bcb] /forallb_forall Bnb].
+  have Hcl : forall sz b, In b (constant_branches brs) -> forall cont, KO cont ->
+      hk (compile_lam env r b sz cont) (fun c => KO c).
+    by move=> sz' b Hb cont' Hc'; exact: (IHc b Hb r sz' cont' n Hr (Hcb b Hb) (Bcb b Hb) Hc').
+  have Hbl : forall sz ids b, In (ids, b) (nonconstant_branches brs) -> 0 < #|ids| /\
+      forall cont, KO cont ->
+      hk (compile_lam env (push_param #|ids| sz r) b (sz + #|ids|) cont) (fun c => KO c).
+    move=> sz' ids b Hb; have /andP [/Nat.ltb_lt H0 Bb] := Bnb _ Hb; split => // cont' Hc'.
+    exact: (IHb _ Hb (push_param #|ids| sz' r) (sz' + #|ids|) cont' (#|ids| + n) Hr (Hnb _ Hb) Bb Hc').
+  have Ene : (S #|nonconstant_branches brs| - last_non_constant_constructor_tag =? 0) = true.
+    by apply/Nat.eqb_eq; move/Nat.ltb_lt: Hnnc; rw /last_non_constant_constructor_tag; lia.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _; cbv beta zeta.
+  eapply hk_bind; first exact: hk_make_branch Hc. move=> [br c0] Hc0; simpl in Hc0; cbv beta iota.
+  eapply hk_bind; first exact: hk_kf kf_get_max. move=> max0 _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
+  eapply hk_bind.
+    exact: (IHpt r sz [Kpop sz; Kstop] n Hr Hpt Bpt (KO_cons (Kpop sz) _ erefl (KO1 Kstop erefl))).
+  move=> fc Hfc.
+  eapply hk_bind; first exact: hk_kf kf_get_max. move=> mr _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
+  eapply hk_bind; first exact: (hk_label_code _ (KO_esc mr _ Hfc)).
+  move=> [lbl_typ fc'] Hfc'; simpl in Hfc'; cbv beta iota.
+  eapply hk_bind; first exact: (hk_push_fun _ (seg_ok_KO _ Hfc')). move=> _ _.
+  eapply hk_bind; first exact: hk_kf kf_new_label. move=> lbl_sw _.
+  case: br Hc0 => [k|l] Hc0; cbv beta iota.
+  all: eapply hk_bind; first exact: hk_alloc_labels.
+  all: move=> le Hle; rw Ene; cbv iota; apply: hk_bind_ret; cbv beta iota.
+  all: eapply hk_bind; first (apply: hk_const_loop; [exact: (Hcl _)|done|exact: KO_dd]).
+  all: move=> [lc c1] [Hlc Hc1]; simpl in Hlc, Hc1; cbv beta iota.
+  all: eapply hk_bind; first (apply: hk_block_loop; [exact: (Hbl _)|done|exact: Hc1]).
+  all: move=> [lbb c2] [Hlbb Hc2]; simpl in Hlbb, Hc2; cbv beta iota.
+  all: eapply hk_bind; first exact: hk_kf kf_get_max.
+  all: move=> m _.
+  all: eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _).
+  all: move=> _ _.
+  all: eapply hk_bind; first (apply: hk_label_code; constructor => //; constructor => //).
+  all: move=> [lacc ca] Hca; simpl in Hca; cbv beta iota.
+  all: apply: (IHsc r sz _ n Hr Hsc Bsc); repeat constructor; try exact: Hca.
+  all: rw /kok; cbv beta iota; rw length_set_nth Hlbb repeat_length Hlc Hz andbT.
+  all: apply/Nat.ltb_lt; rw /last_non_constant_constructor_tag; lia.
+- move=> s r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: hk_ret; constructor.
+- move=> ind r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: hk_ret; constructor.
+- move=> d c IHd IHc r sz cont n Hr /= /andP [Hd Hc'] /andP [Bd Bc] Hk.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first by apply: (IHd r _ _ n Hr Hd Bd); constructor.
+  by move=> c1 Hc1; apply: (IHc r _ _ n Hr Hc' Bc); constructor.
+- move=> na d b IHd IHb r sz cont n Hr /= /andP [Hd Hb] /andP [Bd Bb] Hk.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind.
+    exact: (IHb (push_local sz r) (S sz) (add_pop 1 cont) (S n) Hr Hb Bb (KO_add_pop 1 cont Hk)).
+  by move=> c1 Hc1; apply: (IHd r _ _ n Hr Hd Bd); constructor.
+- move=> c r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: hk_ret; constructor.
+- move=> init defs /Forall_forall IH r sz cont n Hr Hwf Bwf Hc.
+  rw compile_lam_fix; simpl in Hwf, Bwf.
+  move: Hwf Bwf => /andP [_ /forallb_forall Hdefs] /forallb_forall Bdefs.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _; cbv beta zeta.
+  eapply hk_bind; first exact: hk_kf kf_get_fv. move=> fv0 _.
+  eapply hk_bind; first exact: hk_kf kf_get_max. move=> max0 _.
+  eapply hk_bind; first exact: hk_kf (kf_set_fv _). move=> _ _.
+  eapply hk_bind.
+    apply: hk_fix_type_loop => d Hd.
+    have [IHt _] := IH d Hd; have /andP [Ht _] := Hdefs d Hd; have /andP [Bt _] := Bdefs d Hd.
+    exact: (IHt comp_env_fix_type 0 [Kstop] n (Forall_nil _) Ht Bt (KO1 Kstop erefl)).
+  move=> lts Hlts.
+  eapply hk_bind.
+    apply: hk_fix_body_loop => d Hd ar.
+    have [_ [_ IHb]] := IH d Hd; have /andP [_ Hb] := Hdefs d Hd; have /andP [_ Bb] := Bdefs d Hd.
+    have Hwb : wf_lam (#|(decompose_Llam (lf_body d)).1| + (#|defs| + n)) (decompose_Llam (lf_body d)).2.
+      by case Ebd: (decompose_Llam (lf_body d)) => [ids b] /=; exact: wf_lam_decompose Hb Ebd.
+    exact: (IHb (comp_env_fix #|defs| ar) ar [Kreturn ar] _ (KO_fix _ _) Hwb (wf_branches_decompose _ Bb) (KO1 (Kreturn ar) erefl)).
+  move=> lbs Hlbs.
+  eapply hk_bind; first exact: hk_kf kf_get_fv. move=> fv _.
+  eapply hk_bind; first exact: hk_kf (kf_set_fv _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
+  apply: hk_compile_fv => //; constructor => //.
+  by rw /kok Hlts Hlbs Nat.eqb_refl.
+Qed.
+
+End Kok.
+
+Theorem compile_segments_ok ge lam n :
+  wf_lam n lam -> wf_branches lam ->
+  exists main funs, cp_segments (compile ge lam) = main :: funs /\
+    Forall (fun i => kok i) main /\ Forall seg_ok funs.
+Proof.
+move=> Hwf Hb; rw /compile.
+case E: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [cont st] /=.
+have [Hfs Hc] := compile_lam_kok ge empty_comp_env lam 0 [Kstop] n (Forall_nil _) Hwf Hb
+  (KO1 Kstop erefl) _ _ _ E (Forall_nil _).
+exists (ensure_stack_capacity (cs_max st) cont), (cs_funs st).
+by split => //; split => //; apply: KO_esc.
+Qed.
