@@ -6,7 +6,9 @@
 # Usage: scripts/vmbuild.sh [VARIANT]        (default: hybrid)
 #   hybrid  upstream's rocq_interp.c with switch dispatch, every opcode of the
 #           verified dispatch loop running the verified step_<OP> of
-#           c/src/vm_slice.c / vm_ext.c (tools/vmbuild/gen_hybrid.py)
+#           c/src/vm_slice.c / vm_ext.c / vm_fix.c (tools/vmbuild/gen_hybrid.py)
+#   stock   upstream's sources unchanged (threaded code), built the same way:
+#           the reference at the rocq/ pin, whatever the switch's Rocq is
 #   switch  control build: upstream's interpreter with switch dispatch only
 #           (THREADED_CODE off), to separate dispatch cost from sync cost
 #   hybrid-lto     hybrid, the VM's C files compiled and the executables
@@ -22,7 +24,8 @@
 #   hybrid-regs-pcsp  hybrid-regs, only pc and sp pinned
 #   (performance experiments, tools/vmbuild/gen_hybrid.py)
 #
-# Environment: VMBUILD (work directory, default <main checkout>/../vmc-build),
+# Environment: VMBUILD (work directory, default <main checkout>/../vmc-build-931:
+# the builds at the 9.3.1 pin; ../vmc-build holds the older ones, 9.3.0),
 # JOBS (default: half the CPUs).
 # Result: $VMBUILD/rocq-<variant> (copied sources and _build),
 #         $VMBUILD/prefix-<variant> (installed Rocq), and
@@ -37,10 +40,10 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 main="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 variant="${1:-hybrid}"
 case "$variant" in
-  hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp) ;;
-  *) echo "usage: $0 [hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp]" >&2; exit 1 ;;
+  stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp) ;;
+  *) echo "usage: $0 [stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp]" >&2; exit 1 ;;
 esac
-VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build}"
+VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build-931}"
 JOBS="${JOBS:-$(( $(nproc) / 2 ))}"
 src="$VMBUILD/rocq-$variant"
 prefix="$VMBUILD/prefix-$variant"
@@ -61,11 +64,15 @@ if [ ! -d "$src/_build" ]; then
   done
 fi
 
-echo "== generating kernel/byterun ($variant)"
-python3 "$repo/tools/vmbuild/gen_hybrid.py" --mode "$variant" \
-  --upstream "$main/rocq/kernel/byterun" --verified "$repo/c/src" \
-  --refinedc-h "$main/_opam/lib/refinedc/include/refinedc.h" \
-  --out "$src/kernel/byterun" --root-dune "$main/rocq/dune" "$src/dune"
+if [ "$variant" = stock ]; then
+  echo "== kernel/byterun: upstream's, unchanged (stock)"
+else
+  echo "== generating kernel/byterun ($variant)"
+  python3 "$repo/tools/vmbuild/gen_hybrid.py" --mode "$variant" \
+    --upstream "$main/rocq/kernel/byterun" --verified "$repo/c/src" \
+    --refinedc-h "$main/_opam/lib/refinedc/include/refinedc.h" \
+    --out "$src/kernel/byterun" --root-dune "$main/rocq/dune" "$src/dune"
+fi
 
 cd "$src"
 {
@@ -92,7 +99,7 @@ cflags="$(run ocamlfind ocamlc -config | sed -n 's/^ocamlc_cflags: //p') $(run o
 cc="$(run ocamlfind ocamlc -config | sed -n 's/^c_compiler: //p')"
 ocamlinc="$(run ocamlfind ocamlc -where)"
 files="rocq_interp.c rocq_fix_code.c"
-case "$variant" in hybrid|hybrid-lto) files="$files vm_slice.c vm_ext.c" ;; esac
+case "$variant" in hybrid|hybrid-lto) files="$files vm_slice.c vm_ext.c vm_fix.c" ;; esac
 {
   echo "C compiler: $($cc --version | head -1); flags: $cflags -Wall -Wextra -Wno-attributes"
   for f in $files; do

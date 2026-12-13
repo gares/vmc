@@ -26,8 +26,8 @@ BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
                   bytecode stay opcode numbers, as the switch expects).
   dune            (hybrid) upstream's, plus a foreign_stubs stanza compiling
                   the verified files.
-  vm_slice.c vm_ext.c vm_ext.h vm_state.h vm_runtime.h refinedc.h
-                  (hybrid) copied unchanged (rocq_instruct.h and
+  vm_slice.c vm_ext.c vm_ext.h vm_fix.c vm_fix.h vm_state.h vm_runtime.h
+  refinedc.h      (hybrid) copied unchanged (rocq_instruct.h and
                   rocq_arity.h are not copied: dune generates them, and the
                   build script checks they equal c/src's).
 
@@ -42,10 +42,10 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  -flto -ffat-lto-objects and the executables linked with
                  -flto (an env stanza in Rocq's root dune file, written
                  from ROOT_DUNE_IN to ROOT_DUNE_OUT), so that GCC can inline
-                 the step functions of vm_slice.c / vm_ext.c into
+                 the step functions of vm_slice.c / vm_ext.c / vm_fix.c into
                  rocq_interprete at link time.
-  hybrid-inline  one translation unit: rocq_interp.c #includes vm_slice.c
-                 and vm_ext.c (the macros they define are saved and
+  hybrid-inline  one translation unit: rocq_interp.c #includes vm_slice.c,
+                 vm_ext.c and vm_fix.c (the macros they define are saved and
                  restored around the #include with push_macro/pop_macro,
                  so upstream's code keeps OCaml's). Every function they
                  define, and the trusted functions, is first declared
@@ -82,7 +82,10 @@ import re
 import shutil
 import sys
 
-VERIFIED_FILES = ["vm_slice.c", "vm_ext.c", "vm_ext.h", "vm_state.h", "vm_runtime.h"]
+# The verified files (c/src) the builds compile; VERIFIED_C are the .c files,
+# in the order of their #include (hybrid-inline and after).
+VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c"]
+VERIFIED_FILES = VERIFIED_C + ["vm_ext.h", "vm_fix.h", "vm_state.h", "vm_runtime.h"]
 
 
 def die(msg):
@@ -223,7 +226,7 @@ def function_definitions(sources):
     verified .c files (unindented `ret name(params) {`)."""
     defs = []
     for src in sources:
-        for m in re.finditer(r"^(void|value) (\w+)\(([^()]*)\) \{", src, re.M):
+        for m in re.finditer(r"^(void|value|int) (\w+)\(([^()]*)\) \{", src, re.M):
             defs.append((m.group(1), m.group(2), m.group(3)))
     return defs
 
@@ -286,7 +289,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "/* ==== VMC hybrid (tools/vmbuild/gen_hybrid.py) ====",
             "   The machine state of the verified handlers (c/src/vm_state.h, RefinedC",
             "   annotations removed; same declaration otherwise), the verified step",
-            "   functions (c/src/vm_slice.c, c/src/vm_ext.c, compiled unchanged in",
+            "   functions (c/src/vm_slice.c, vm_ext.c, vm_fix.c, compiled unchanged in",
             "   their own translation units), and the trusted functions they call,",
             "   implemented here with upstream's own macros. */",
             "",
@@ -301,7 +304,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         head = [
             "",
             "/* ==== VMC %s (tools/vmbuild/gen_hybrid.py) ====" % mode,
-            "   The verified handlers (c/src/vm_slice.c, c/src/vm_ext.c, sha256 of",
+            "   The verified handlers (c/src/vm_slice.c, vm_ext.c, vm_fix.c, sha256 of",
             "   the verified files: %s)" % digest,
             "   are #included below, in this translation unit, unchanged. Their",
             "   functions and the trusted functions are first declared static inline",
@@ -321,7 +324,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             head.append("%s %s %s(%s);" % (st, ret, name, params))
         head += ['#pragma push_macro("%s")' % m for m in macros]
         head += ["#undef %s" % m for m in macros]
-        head += ['#include "vm_slice.c"', '#include "vm_ext.c"']
+        head += ['#include "%s"' % f for f in VERIFIED_C]
         head += ["#undef %s" % m for m in macros]
         head += ['#pragma pop_macro("%s")' % m for m in macros]
         head += [
@@ -500,7 +503,7 @@ def gen_dune(dune, mode):
         # rocq_interp.c includes the verified files: their RefinedC
         # annotations (-Wno-attributes) and <refinedc.h> (-I .).
         return dune.replace(stanza, stanza[:-2] + (
-            "\n  ; VMC %s: rocq_interp.c #includes vm_slice.c, vm_ext.c\n"
+            "\n  ; VMC %s: rocq_interp.c #includes vm_slice.c, vm_ext.c, vm_fix.c\n"
             "  -Wno-attributes -I .))" % mode), 1)
     extra = ("\n ; VMC hybrid: the verified handlers (c/src), compiled unchanged; GCC\n"
              " ; ignores their RefinedC annotations (C2x attributes), hence\n"
@@ -509,7 +512,7 @@ def gen_dune(dune, mode):
              " ; library built from them).\n"
              " (foreign_stubs\n"
              "  (language c)\n"
-             "  (names vm_slice vm_ext)\n"
+             "  (names vm_slice vm_ext vm_fix)\n"
              "  (flags :standard (:include %{project_root}/config/dune.c_flags) -Wno-attributes\n"
              "   -I .))")
     dune = dune.replace(stanza, stanza + extra, 1)
@@ -559,11 +562,11 @@ def main():
         print("gen_hybrid: switch dispatch, upstream handlers")
         return
 
-    slice_c = rd(a.verified, "vm_slice.c")
-    ext_c = rd(a.verified, "vm_ext.c")
+    sources = [rd(a.verified, f) for f in VERIFIED_C]
+    slice_c = sources[0]
     state_h = rd(a.verified, "vm_state.h")
     table = verified_dispatch(slice_c)
-    protos = step_prototypes([slice_c, ext_c])
+    protos = step_prototypes(sources)
     for op, calls in table.items():
         if calls[0] not in protos:
             die("no definition of %s" % calls[0])
@@ -573,7 +576,7 @@ def main():
         for f in VERIFIED_FILES:
             h.update(rd(a.verified, f).encode())
         verified_texts = [rd(a.verified, f) for f in VERIFIED_FILES]
-        inline = (function_definitions([slice_c, ext_c]), defined_macros(verified_texts),
+        inline = (function_definitions(sources), defined_macros(verified_texts),
                   h.hexdigest())
     text, done = gen_interp(interp, a.mode, table, protos, vm_state_struct(state_h),
                             register_macros(state_h), inline)

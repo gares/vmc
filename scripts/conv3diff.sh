@@ -19,7 +19,7 @@
 #               handlers; switch: upstream's interpreter); several -r run
 #               the corpus on each
 #   -v          the whole output of each file
-# Environment: VMBUILD (default <main checkout>/../vmc-build, as vmbuild.sh).
+# Environment: VMBUILD (default <main checkout>/../vmc-build-931, as vmbuild.sh).
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # In a git worktree the git-ignored opam switch (_opam/) lives in the main checkout.
@@ -28,7 +28,7 @@ if [ -d "$repo/_opam" ]; then switch="$repo"; else switch="$main"; fi
 export OPAMSWITCH="$switch"
 # The vmbuild prefix shadows the switch's rocq-runtime on purpose (OCAMLPATH).
 export OCAMLFIND_IGNORE_DUPS_IN="$switch/_opam/lib"
-VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build}"
+VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build-931}"
 verbose=0; variants=()
 while [ $# -gt 0 ]; do
   case "$1" in

@@ -103,7 +103,7 @@ scripts/conv3diff.sh -r switch tools/difftest/conv3/Conv3Pairs.v   # some files 
 ```
 
 The script needs a `$VMBUILD/prefix-VARIANT`. `VMBUILD` defaults to
-`../vmc-build`, as for `vmbuild.sh`. It builds the extraction with the
+`../vmc-build-931` (the builds at the 9.3.1 pin), as for `vmbuild.sh`. It builds the extraction with the
 switch's Rocq. It builds the plugin with `ocamlfind` against the prefix's
 `rocq-runtime`, outside dune, in `$VMBUILD/conv3diff-VARIANT/`; a plugin built
 against another Rocq would not load. It then compiles copies of the corpus
