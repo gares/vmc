@@ -28,7 +28,7 @@
     GETFIELD, ENSURESTACKCAPACITY, CONST0..CONST3, CONSTINT,
     PUSHCONST0..PUSHCONST3, PUSHCONSTINT, GETGLOBAL, PUSHGETGLOBAL,
     ACCUMULATE, MAKESWITCHBLOCK (but not its cofix cases, M2), BRANCH,
-    STOP; and, for fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0,
+    MAKEACCU, STOP; and, for fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0,
     OFFSETCLOSURE1, OFFSETCLOSURE, PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
     PUSHOFFSETCLOSURE.
 
@@ -271,6 +271,7 @@ Inductive instr : Type :=
 | Imakeswitchblock (typlbl swlbl : Z) (annot sz : nat)
                                  (* MAKESWITCHBLOCK typlbl swlbl annot sz *)
 | Ibranch (lbl : Z)              (* BRANCH lbl *)
+| Imakeaccu (n : nat)            (* MAKEACCU n *)
 | Iclosurerec (nvars start : nat) (typlbls lbls : list Z)
                                  (* CLOSUREREC nfuncs nvars start typlbls lbls *)
 | Igrabrec (rec_pos : nat)       (* GRABREC rec_pos *)
@@ -417,6 +418,10 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
     | BRANCH =>
         (* [pc += *pc]: relative to the operand word *)
         let* ofs := fetch c p in Some (Ibranch (p + ofs), p + 1)
+    | MAKEACCU =>
+        (* [Field(rocq_atom_tbl, *pc)]: the operand is read, [pc] is not
+           advanced (the handler returns) *)
+        let* n := fetch_count c p in Some (Imakeaccu n, p)
     | CLOSUREREC =>
         (* [nfuncs], [nvars], [start], then the [nfuncs] labels of the
            types relative to the first of them, then the [nfuncs] labels of
@@ -688,6 +693,20 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
   | Ibranch lbl =>
       (* BRANCH (rocq_interp.c:1365-1371) *)
       Some (Continue (mkState (Cpos lbl) sp accu env extra))
+  | Imakeaccu n =>
+      (* MAKEACCU (rocq_interp.c:1380-1402): the accumulator
+         [accumulate | 2 | Field(rocq_atom_tbl, n) | arg1 .. arg(1+extra)]
+         of the atom [n] of the atom table, i.e. the variable of level [n]
+         ([rel_atom n]: vm.ml always passes [get_atom_rel ()]), applied to
+         the [1 + extra] arguments on the stack; then return. The code
+         [MAKEACCU n] is built by [rocq_makeaccu] (rocq_fix_code.c:68-77)
+         for [relaccu_code n] (vmvalues.ml:545-556), the code pointers of
+         the functions of a fixpoint whose bodies the conversion compares
+         ([mk_fix_body], vmvalues.ml:558-569). A negative operand would
+         read outside the table. *)
+      let* (args, sp) := pop_vals (S extra) sp in
+      let* (ra, e, x, sp) := pop_frame sp in
+      Some (Continue (mkState ra sp (accu_of (rel_atom n) args) e x))
   | Iclosurerec nvars start typlbls lbls =>
       (* CLOSUREREC (rocq_interp.c:846-875): the free variables are [accu]
          and the [nvars - 1] words on top of the stack; the type vector
@@ -972,6 +991,12 @@ Inductive step_rel : state -> outcome -> Prop :=
     decode c pc = Some (Ibranch lbl, p) ->
     step_rel (mkState pc sp accu env extra)
       (Continue (mkState (Cpos lbl) sp accu env extra))
+| SR_makeaccu pc sp accu env extra n p args sp' ra e x sp'' :
+    decode c pc = Some (Imakeaccu n, p) ->
+    pop_vals (S extra) sp = Some (args, sp') ->
+    pop_frame sp' = Some (ra, e, x, sp'') ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState ra sp'' (accu_of (rel_atom n) args) e x))
 | SR_closurerec pc sp accu env extra nvars start typlbls lbls p fvs sp' :
     decode c pc = Some (Iclosurerec nvars start typlbls lbls, p) ->
     (start < length lbls)%nat ->
@@ -1093,6 +1118,7 @@ Local Ltac solve_rule :=
   | solve [eapply SR_accumulate; eauto; lia]
   | solve [eapply SR_makeswitchblock; eauto; lia]
   | solve [eapply SR_branch; eauto; lia]
+  | solve [eapply SR_makeaccu; eauto; lia]
   | solve [eapply SR_closurerec; eauto; lia]
   | solve [eapply SR_grabrec; eauto; lia]
   | solve [eapply SR_grabrec_accu; eauto; lia]

@@ -1,6 +1,6 @@
 (** * The preconditions of the C handlers of [handler_y] (c/src/vm_ext.c:
     GETGLOBAL, PUSHGETGLOBAL, BRANCH, ENSURESTACKCAPACITY, PUSHENVACCMANY,
-    MAKESWITCHBLOCK), derived from the L3 handler relation ([Repr/Model.v])
+    MAKESWITCHBLOCK, MAKEACCU), derived from the L3 handler relation ([Repr/Model.v])
     and [c_ok], and the handler steps in the shape of their C
     postconditions. *)
 From Stdlib Require Import ssreflect.
@@ -24,30 +24,30 @@ Ltac pre_inv_y :=
   end; simpl in *.
 
 Section y.
-  Context (prog : list Z) (acc : Z) (gdp : word).
+  Context (prog : list Z) (acc : Z) (gdp : iroots).
   Implicit Types (pc x : Z) (stk : list word) (a e : word) (h : gmap blk block).
 
   (** ** GETGLOBAL, PUSHGETGLOBAL *)
   Lemma pre_GETGLOBAL pc stk a e x h σ' :
     handler_y prog acc gdp GETGLOBAL (St pc stk a e x h) σ' →
     ∃ n b bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
-      gdp = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
+      ir_gdata gdp = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
   Proof. move=> Hh. pre_inv_y. do 3 eexists; split_and!; try done; by apply: lookup_lt_Some. Qed.
 
   Lemma pre_PUSHGETGLOBAL pc stk a e x h σ' :
     handler_y prog acc gdp PUSHGETGLOBAL (St pc stk a e x h) σ' →
     ∃ n b bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
-      gdp = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
+      ir_gdata gdp = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
   Proof. move=> Hh. pre_inv_y. do 3 eexists; split_and!; try done; by apply: lookup_lt_Some. Qed.
 
   Lemma handler_getglobal pc stk a e x h n b bl w :
-    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → gdp = WPtr b → h !! b = Some bl →
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr b → h !! b = Some bl →
     bl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp GETGLOBAL (St pc stk a e x h) (St (pc + 1) stk w e x h).
   Proof. move=> ? ? ? ? ? ?. apply: hy_getglobal; try eassumption. by apply: operand_lookup. Qed.
 
   Lemma handler_pushgetglobal pc stk a e x h n b bl w :
-    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → gdp = WPtr b → h !! b = Some bl →
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr b → h !! b = Some bl →
     bl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp PUSHGETGLOBAL (St pc stk a e x h) (St (pc + 1) (a :: stk) w e x h).
   Proof. move=> ? ? ? ? ? ?. apply: hy_pushgetglobal; try eassumption. by apply: operand_lookup. Qed.
@@ -126,7 +126,7 @@ Section y.
       0 ≤ pc + tofs ≤ Z.of_nat (length prog) ∧ 0 ≤ pc + 1 + sofs ≤ Z.of_nat (length prog) ∧
       a = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ fm !! 2%nat = Some (WPtr bat) ∧
       h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧ t ≠ Atom_cofix_tag ∧ t ≠ Atom_cofixevaluated_tag ∧
-      gdp = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧
+      ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧
       (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
          (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat).
   Proof.
@@ -148,4 +148,58 @@ Section y.
     move=> Hsz. match goal with H : save_stack _ _ _ _ _ _ |- _ => inversion H; subst end; [lia|].
     do 3 eexists. split_and!; try eassumption; try done; lia.
   Qed.
+
+  (** ** MAKEACCU *)
+  Lemma pre_MAKEACCU pc stk a e x h σ' :
+    handler_y prog acc gdp MAKEACCU (St pc stk a e x h) σ' →
+    c_ok prog MAKEACCU (St pc stk a e x h) →
+    ∃ n ba abl c e' x' rest, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+      ir_atoms gdp = WPtr ba ∧ h !! ba = Some abl ∧ (Z.to_nat n < length abl.(blk_fields))%nat ∧
+      0 ≤ x ≤ tagged_max ∧ drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest.
+  Proof.
+    move=> Hh Hc. rw /c_ok /= in Hc. pre_inv_y.
+    do 7 eexists; split_and!; try eassumption; try lia. exact: lookup_lt_Some.
+  Qed.
+
+  (** The atom the C stores in field 2, [Field(rocq_atom_tbl, *pc)], as a
+      function of the heap [h] before the allocation (a root keeps its
+      block, [collect_root]). *)
+  Definition makeaccu_atom (h : gmap blk block) (pc : Z) : word :=
+    env_fields h (ir_atoms gdp) !!! Z.to_nat (prog !!! Z.to_nat pc).
+
+  Lemma makeaccu_atom_eq h pc n ba abl :
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → ir_atoms gdp = WPtr ba → h !! ba = Some abl →
+    makeaccu_atom h pc = abl.(blk_fields) !!! Z.to_nat n.
+  Proof.
+    move=> _ Hn Hat Hba. rw /makeaccu_atom Hat /env_fields /= Hba /=.
+    by rw (list_lookup_total_correct _ _ _ Hn).
+  Qed.
+
+  (** The step, in the shape of the C postcondition: [h2] the heap after
+      the allocation's collection, whose roots are those of the state and
+      the [CAMLparam] roots. *)
+  Lemma handler_makeaccu2 pc stk a e x h h2 n ba abl b c e' x' rest m :
+    m = Z.to_nat (x + 1) → 0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n →
+    ir_atoms gdp = WPtr ba → h !! ba = Some abl → (Z.to_nat n < length abl.(blk_fields))%nat →
+    0 ≤ x → drop m stk = WRet c :: e' :: WInt x' :: rest →
+    collect (a :: e :: stk ++ ir_list gdp) h h2 → h2 !! b = None →
+    handler_y prog acc gdp MAKEACCU (St pc stk a e x h2)
+      (St c (drop (m + 3) stk) (WPtr b) e' x'
+         (<[b := Block Closure_tag (WCode acc :: WInt 2 :: makeaccu_atom h pc :: take m stk)]> h2)).
+  Proof.
+    move=> -> Hpc Hn Hn0 Hat Hba Hlen Hx Hd Hc Hb.
+    have Hba2 : h2 !! ba = Some abl.
+    { rw (collect_root _ _ _ _ Hc); [|exact Hba].
+      rw -Hat /ir_list. do 2 apply list_elem_of_further. apply elem_of_app; right.
+      apply list_elem_of_further. exact: list_elem_of_here. }
+    rw (makeaccu_atom_eq h pc n ba abl Hpc Hn Hat Hba) -drop_drop Hd /=.
+    apply: (hy_makeaccu _ _ _ pc stk a e x h2 n ba abl);
+      first [eassumption | exact: operand_lookup | exact: list_lookup_lookup_total_lt].
+  Qed.
+
+  Lemma gc_makeaccu pc stk a e x h h2 :
+    collect (a :: e :: stk ++ ir_list gdp) h h2 →
+    rtc (gc_step_full gdp) (St pc stk a e x h) (St pc stk a e x h2).
+  Proof. move=> Hc. apply: rtc_once. by split. Qed.
 End y.
+Arguments makeaccu_atom : simpl never.

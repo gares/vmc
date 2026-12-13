@@ -73,10 +73,10 @@ Lemma decode_entry_free c q d p :
   Machine.decode c (Values.Cpos q) = Some (d, p) ->
   d <> Machine.Irestart -> d <> Machine.Iaccumulate ->
   (forall n, d <> Machine.Igrab n) -> (forall n, d <> Machine.Igrabneg n) ->
-  (forall n, d <> Machine.Igrabrec n) ->
+  (forall n, d <> Machine.Igrabrec n) -> (forall n, d <> Machine.Imakeaccu n) ->
   entry_free c q.
 Proof.
-move=> Hd H1 H2 H3 H4 H5; rw /entry_free; do !split.
+move=> Hd H1 H2 H3 H4 H5 H6; rw /entry_free; do !split.
 all: case E: is_op => //; move: E => /is_op_fetch Hf.
 all: move: Hd; rw /Machine.decode Hf SimEmit.opcode_of_word_op; cbv beta iota zeta.
 - by move=> [] E; case: H1.
@@ -84,7 +84,7 @@ all: move: Hd; rw /Machine.decode Hf SimEmit.opcode_of_word_op; cbv beta iota ze
   by case: Z.ltb => E; [case: (H4 (Z.to_nat (- w)))|case: (H3 (Z.to_nat w))].
 - by case: Machine.fetch_count => // n [] E _; case: (H5 n).
 - by move=> [] E; case: H2.
-- done.
+- by case: Machine.fetch_count => // n [] E _; case: (H6 n).
 Qed.
 
 (** ** The first instruction of a function *)
@@ -105,7 +105,7 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
     [right => cs [<-]; by exists t|left; by eexists|left; by eexists|left; by eexists].
 - subst i; case: cs Hcs {Hi} => // [s0|ind|v] _ /SimEmit.placed_app [Hpl _].
   all: have [id [_ Hd]] := SimEmit.decode_getglobal ge c gd lpos _ _ Hpl.
-  all: exact: decode_entry_free Hd _ _ _ _ _.
+  all: exact: decode_entry_free Hd _ _ _ _ _ _.
 - case Ecr: (if i is Kclosurerec _ _ _ _ then true else false).
     case: i Hi Hnc Ecr => // nfv init lt lb _ _ _.
     rw SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
@@ -114,16 +114,17 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
   have [d Hd] : exists d, SimEmit.dinstr lpos i = Some d /\ SimEmit.instr_ok i /\
       (SimEmit.step1 (i :: k)).1 = emit_instr i /\ d <> Machine.Irestart /\
       d <> Machine.Iaccumulate /\ (forall n, d <> Machine.Igrab n) /\
-      (forall n, d <> Machine.Igrabneg n) /\ (forall n, d <> Machine.Igrabrec n).
+      (forall n, d <> Machine.Igrabneg n) /\ (forall n, d <> Machine.Igrabrec n) /\
+      (forall n, d <> Machine.Imakeaccu n).
     destruct i; try (by []); try (eexists; by repeat split).
     case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec].
-  move: Hd => [Hd [Hok [E [N1 [N2 [N3 [N4 N5]]]]]]]; rw E => Hpl.
+  move: Hd => [Hd [Hok [E [N1 [N2 [N3 [N4 [N5 N6]]]]]]]]; rw E => Hpl.
   have [Hd' _] := SimEmit.decode_instr ge c gd lpos i d q _ Hd Hok Hpl.
-  exact: decode_entry_free Hd' N1 N2 N3 N4 N5.
+  exact: decode_entry_free Hd' N1 N2 N3 N4 N5 N6.
 Qed.
 
 (** The words of [add_grab] for an arity other than 1: RESTART before the

@@ -26,7 +26,7 @@ Definition loop_ops : list opcode :=
    RETURN; RESTART; GRAB; CLOSURE; MAKEBLOCK; MAKEBLOCK1; MAKEBLOCK2; MAKEBLOCK3; MAKEBLOCK4;
    SWITCH; PUSHFIELDS; GETFIELD0; GETFIELD1; GETFIELD; CONST0; CONST1; CONST2; CONST3;
    PUSHCONST0; PUSHCONST1; PUSHCONST2; PUSHCONST3; PUSHCONSTINT; CONSTINT; ACCUMULATE;
-   MAKESWITCHBLOCK; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY; GETGLOBAL; PUSHGETGLOBAL;
+   MAKESWITCHBLOCK; MAKEACCU; BRANCH; PUSHENVACCMANY; ENSURESTACKCAPACITY; GETGLOBAL; PUSHGETGLOBAL;
    CLOSUREREC; GRABREC; OFFSETCLOSURE0; OFFSETCLOSURE1; OFFSETCLOSURE;
    PUSHOFFSETCLOSURE0; PUSHOFFSETCLOSURE1; PUSHOFFSETCLOSURE].
 
@@ -35,7 +35,7 @@ Definition loop_ops : list opcode :=
     raises the capacity [c] by [check_bump] (the stack checks after APPLY(n)
     and APPTERM(n), at the start of RESTART, and of ENSURESTACKCAPACITY,
     whose operand is at [pc + 1]); collections keep it. *)
-Inductive cap_step (prog : list Z) (acc : Z) (gdp : word) : state * nat → state * nat → Prop :=
+Inductive cap_step (prog : list Z) (acc : Z) (gdp : iroots) : state * nat → state * nat → Prop :=
 | cap_handler σ σ' op c :
     operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) →
     handler_full prog acc gdp op (fetched σ) σ' →
@@ -47,20 +47,21 @@ Inductive cap_step (prog : list Z) (acc : Z) (gdp : word) : state * nat → stat
 (** [σ] is reached from [σ0], with initial capacity [cap0], with a ghost
     capacity at most [m] (the loop: the capacity [vl_cap L] of the current
     layout). *)
-Definition reach (prog : list Z) (acc : Z) (gdp : word) (cap0 : nat) (σ0 σ : state) (m : nat) : Prop :=
+Definition reach (prog : list Z) (acc : Z) (gdp : iroots) (cap0 : nat) (σ0 σ : state) (m : nat) : Prop :=
   ∃ c, (c ≤ m)%nat ∧ rtc (cap_step prog acc gdp) (σ0, cap0) (σ, c).
 
 (** Hypothesis of the loop on the run of the full machine from [σ0] with
     initial capacity [cap] (to be discharged by the layers above:
     [Refine/Safe.v], [vm_safe_full_of_l2]), with [acc] the static
-    [accumulate] code and [gdp] the word [rocq_global_data]: every reachable
-    state leaves six free stack words below its ghost capacity (MAKESWITCHBLOCK
+    [accumulate] code and [gdp] the words [rocq_global_data] and
+    [rocq_atom_tbl]: every reachable state leaves six free stack words
+    below its ghost capacity (MAKESWITCHBLOCK
     pushes four words and its allocations use two more for [Setup_for_gc])
     and is either final or makes a handler step of the loop, within the
     conditions [c_ok] of the C code; the states after the handler (before
     the stack check of APPLY(n) and APPTERM(n)) leave six free words too,
     except after RESTART, whose check comes before its pushes. *)
-Definition vm_safe_full_def (prog : list Z) (acc : Z) (gdp : word) (cap : nat) (σ0 : state) : Prop :=
+Definition vm_safe_full_def (prog : list Z) (acc : Z) (gdp : iroots) (cap : nat) (σ0 : state) : Prop :=
   ∀ σ c, rtc (cap_step prog acc gdp) (σ0, cap) (σ, c) →
     (length σ.(st_stack) + 6 ≤ c)%nat ∧
     (final prog σ σ.(st_accu) ∨
@@ -78,12 +79,12 @@ Proof. exact: vm_safe_full_aux.(seal_eq). Qed.
     functions find the initial state and the bytecode by unification. *)
 Section run.
   Context `{!typeG Σ}.
-  Definition vm_run (prog : list Z) (acc : Z) (gdp : word) (cap : nat) (σ0 : state) : iProp Σ :=
+  Definition vm_run (prog : list Z) (acc : Z) (gdp : iroots) (cap : nat) (σ0 : state) : iProp Σ :=
     ⌜vm_safe_full prog acc gdp cap σ0⌝.
 
   (* A [fic_A] of its own, so that the search is not confused with the
      searches for other assertions (e.g. [heap_own]). *)
-  Definition FindVmRun := {| fic_A := list Z * Z * word * nat * state;
+  Definition FindVmRun := {| fic_A := list Z * Z * iroots * nat * state;
                              fic_Prop '(p, a, g, c, s) := vm_run p a g c s; |}.
   Global Instance related_to_vm_run A (prog : A → list Z) acc gdp cap s :
     RelatedTo (λ x : A, vm_run (prog x) (acc x) (gdp x) (cap x) (s x)) := {| rt_fic := FindVmRun |}.
@@ -154,7 +155,7 @@ Proof.
 Qed.
 
 Section loop.
-  Context (prog : list Z) (acc : Z) (gdp : word) (cap : nat) (σ0 : state).
+  Context (prog : list Z) (acc : Z) (gdp : iroots) (cap : nat) (σ0 : state).
 
   Lemma reach_refl : reach prog acc gdp cap σ0 σ0 cap.
   Proof. exists cap. split; [lia|exact: rtc_refl]. Qed.
@@ -263,7 +264,7 @@ Section loop.
 
   (** A collection after the step (the signal check of [check_stack]). *)
   Lemma reach_collect pc stk a e x h h2 m :
-    reach prog acc gdp cap σ0 (St pc stk a e x h) m → collect (a :: e :: stk ++ [gdp]) h h2 →
+    reach prog acc gdp cap σ0 (St pc stk a e x h) m → collect (a :: e :: stk ++ ir_list gdp) h h2 →
     reach prog acc gdp cap σ0 (St pc stk a e x h2) m.
   Proof. move=> [c [Hc Hr]] Hcl. exists c. split=> //. apply: rtc_r; [exact: Hr|]. apply: cap_gc. by split. Qed.
 
@@ -554,6 +555,7 @@ Ltac vm_pre_lemma op :=
   | GETGLOBAL => constr:(pre_GETGLOBAL) | PUSHGETGLOBAL => constr:(pre_PUSHGETGLOBAL)
   | ENSURESTACKCAPACITY => constr:(pre_ENSURESTACKCAPACITY)
   | PUSHENVACCMANY => constr:(pre_PUSHENVACCMANY) | MAKESWITCHBLOCK => constr:(pre_MAKESWITCHBLOCK)
+  | MAKEACCU => constr:(pre_MAKEACCU)
   | GRABREC => constr:(pre_GRABREC) | CLOSUREREC => constr:(pre_CLOSUREREC)
   end.
 

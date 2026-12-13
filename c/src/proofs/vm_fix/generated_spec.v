@@ -26,7 +26,8 @@ Section spec.
     constrained (struct struct_vm_state [@{type}
       (a @ (vmword (L))) ;
       (e @ (vmword (L))) ;
-      ((vl_gdp L) @ (vmword (L))) ;
+      ((ir_gdata (vl_gdp L)) @ (vmword (L))) ;
+      ((ir_atoms (vl_gdp L)) @ (vmword (L))) ;
       (x @ (int (i64))) ;
       (&own (array_ptr (code_ly) (vl_code L) (pc0) (length (vl_prog L)))) ;
       (&own (stkptr (L) (stk)))
@@ -55,7 +56,8 @@ Section spec.
       constrained (struct struct_vm_state [@{type}
         (a @ (vmword (L))) ;
         (e @ (vmword (L))) ;
-        ((vl_gdp L) @ (vmword (L))) ;
+        ((ir_gdata (vl_gdp L)) @ (vmword (L))) ;
+        ((ir_atoms (vl_gdp L)) @ (vmword (L))) ;
         (x @ (int (i64))) ;
         (&own (array_ptr (code_ly) (vl_code L) (pc0) (length (vl_prog L)))) ;
         (&own (stkptr (L) (stk)))
@@ -88,12 +90,12 @@ Section spec.
   (* Specifications for function [rocq_alloc_small]. *)
   Definition type_of_rocq_alloc_small  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p, n, t) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z * Z; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))), (n @ (int (u64))), (t @ (int (u32))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜0 < n ≤ Max_young_wosize⌝ ∗ ⌜0 ≤ t < 256⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
-      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), ((WPtr b) @ (vmword (vmlay_set_addr L A))); (p ◁ₗ (((vmlay_set_addr L A, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜b ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) b) n t) ∗ (addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))).
+      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), ((WPtr b) @ (vmword (vmlay_set_addr L A))); (p ◁ₗ (((vmlay_set_addr L A, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜b ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) b) n t) ∗ (addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))).
 
   (* Specifications for function [caml_alloc_shr]. *)
   Definition type_of_caml_alloc_shr  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p, n, t) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z * Z; (n @ (int (u64))), (t @ (int (u32))); (vm_state_ptr p) ∗ (p ◁ₗ (((L, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L (St pc0 stk a e x h)) ∗ ⌜0 < n⌝ ∗ ⌜0 ≤ t < 256⌝)
-      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), ((WPtr b) @ (vmword (vmlay_set_addr L A))); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜b ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) b) n t) ∗ (addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))).
+      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), ((WPtr b) @ (vmword (vmlay_set_addr L A))); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜b ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) b) n t) ∗ (addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))).
 
   (* Specifications for function [caml_initialize]. *)
   Definition type_of_caml_initialize  :=
@@ -103,7 +105,7 @@ Section spec.
   (* Specifications for function [rocq_check_stack]. *)
   Definition type_of_rocq_check_stack  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)))
-      → ∃ (L2, h2) : vmlay * (gmap blk block), (void); (p ◁ₗ (((L2, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L2 (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗ ⌜vl_prog L2 = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L2)%nat⌝ ∗ ⌜vl_atoms L2 = vl_atoms L⌝ ∗ ⌜vl_code L2 = vl_code L⌝ ∗ ⌜vl_gdp L2 = vl_gdp L⌝ ∗ ⌜(length stk + 256 ≤ vl_cap L2)%nat⌝.
+      → ∃ (L2, h2) : vmlay * (gmap blk block), (void); (p ◁ₗ (((L2, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L2 (St pc0 stk a e x h2)) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜vl_prog L2 = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L2)%nat⌝ ∗ ⌜vl_atoms L2 = vl_atoms L⌝ ∗ ⌜vl_code L2 = vl_code L⌝ ∗ ⌜vl_gdp L2 = vl_gdp L⌝ ∗ ⌜(length stk + 256 ≤ vl_cap L2)%nat⌝.
 
   (* Specifications for function [rocq_ensure_stack]. *)
   Definition type_of_rocq_ensure_stack  :=
@@ -143,7 +145,7 @@ Section spec.
   (* Specifications for function [rocq_grabrec_partial]. *)
   Definition type_of_rocq_grabrec_partial  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ (vm_state_ptr p) ∗ ⌜0 ≤ x ≤ tagged_max⌝ ∗ ⌜3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))⌝ ∗ ⌜∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
-      → ∃ (A, b, h2, pc2, e2, x2) : (gmap blk loc) * blk * (gmap blk block) * Z * word * Z, (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc2, drop (Z.to_nat (1 + x) + 3) stk, WPtr b, e2, x2)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (1 + x) + 3) stk) (WPtr b) e2 x2                  (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h2))) ∗ ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜drop (Z.to_nat (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (1 + x) + 3) stk⌝.
+      → ∃ (A, b, h2, pc2, e2, x2) : (gmap blk loc) * blk * (gmap blk block) * Z * word * Z, (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc2, drop (Z.to_nat (1 + x) + 3) stk, WPtr b, e2, x2)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (1 + x) + 3) stk) (WPtr b) e2 x2                  (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h2))) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜drop (Z.to_nat (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (1 + x) + 3) stk⌝.
 
   (* Specifications for function [rocq_is_accu]. *)
   Definition type_of_rocq_is_accu  :=
@@ -153,17 +155,17 @@ Section spec.
   (* Specifications for function [rocq_grabrec_closure]. *)
   Definition type_of_rocq_grabrec_closure  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p, n) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * nat; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))), ((Z.of_nat n) @ (int (i32))); (vm_mem L (St pc0 stk a e x h)) ∗ (vm_state_ptr p) ∗ ⌜Z.of_nat n + 3 < 2 ^ 31⌝ ∗ ⌜(n ≤ length stk)%nat⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
-      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc0, drop n stk, WPtr b, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 (drop n stk) (WPtr b) e x                  (<[b := Block Closure_tag (WCode pc0 :: WInt 2 :: e :: take n stk)]> h2))) ∗ ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! b = None⌝.
+      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc0, drop n stk, WPtr b, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 (drop n stk) (WPtr b) e x                  (<[b := Block Closure_tag (WCode pc0 :: WInt 2 :: e :: take n stk)]> h2))) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! b = None⌝.
 
   (* Specifications for function [rocq_grabrec_atom]. *)
   Definition type_of_rocq_grabrec_atom  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ (vm_state_ptr p) ∗ ⌜∃ w1 stk', stk = w1 :: stk'⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
-      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc0, drop 1 stk, WPtr b, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 (drop 1 stk) (WPtr b) e x                  (<[b := Block Atom_fix_tag (take 1 stk ++ [a])]> h2))) ∗ ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! b = None⌝.
+      → ∃ (A, b, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc0, drop 1 stk, WPtr b, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 (drop 1 stk) (WPtr b) e x                  (<[b := Block Atom_fix_tag (take 1 stk ++ [a])]> h2))) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! b = None⌝.
 
   (* Specifications for function [rocq_grabrec_accu]. *)
   Definition type_of_rocq_grabrec_accu  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p, sz, acc, c0, n0) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z * Z * loc * nat; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))), (sz @ (int (u64))); (vm_mem L (St pc0 stk a e x h)) ∗ (vm_state_ptr p) ∗ ⌜3 ≤ sz⌝ ∗ ⌜(Z.to_nat (sz - 3) ≤ length stk)%nat⌝ ∗ ⌜∃ c e' x' rest, drop (Z.to_nat (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝ ∗ (global_with_type "accumulate" Own (&shr (array_ptr (code_ly) (c0) (acc) (n0)))) ∗ ⌜c0 = vl_code L⌝ ∗ ⌜n0 = length (vl_prog L)⌝)
-      → ∃ (A, b, h2, pc2, e2, x2) : (gmap blk loc) * blk * (gmap blk block) * Z * word * Z, (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc2, drop (Z.to_nat (sz - 3) + 3) stk, WPtr b, e2, x2)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (sz - 3) + 3) stk) (WPtr b) e2 x2                  (<[b := Block Closure_tag (WCode acc :: WInt 2 :: a :: take (Z.to_nat (sz - 3)) stk)]> h2))) ∗ (global_with_type "accumulate" Own (&shr (array_ptr (code_ly) (c0) (acc) (n0)))) ∗ ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜drop (Z.to_nat (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (sz - 3) + 3) stk⌝.
+      → ∃ (A, b, h2, pc2, e2, x2) : (gmap blk loc) * blk * (gmap blk block) * Z * word * Z, (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc2, drop (Z.to_nat (sz - 3) + 3) stk, WPtr b, e2, x2)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (sz - 3) + 3) stk) (WPtr b) e2 x2                  (<[b := Block Closure_tag (WCode acc :: WInt 2 :: a :: take (Z.to_nat (sz - 3)) stk)]> h2))) ∗ (global_with_type "accumulate" Own (&shr (array_ptr (code_ly) (c0) (acc) (n0)))) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜drop (Z.to_nat (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (sz - 3) + 3) stk⌝.
 
   (* Specifications for function [rocq_grabrec_env]. *)
   Definition type_of_rocq_grabrec_env  :=
@@ -183,17 +185,17 @@ Section spec.
   (* Specifications for function [rocq_closurerec_types]. *)
   Definition type_of_rocq_closurerec_types  :=
     fn(∀ (L, pc0, stk, a, e, x, h, ps, nf) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z; (ps @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))), (nf @ (int (i32))); (vm_mem L (St pc0 stk a e x h)) ∗ (vm_state_ptr ps) ∗ ⌜0 < nf⌝ ∗ ⌜0 ≤ pc0⌝ ∗ ⌜(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat⌝ ∗ ⌜∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
-      → ∃ (A, bt, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr ps) ∗ (ps ◁ₗ (((vmlay_set_addr L A, pc0, stk, WPtr bt, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x                  (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))]> h2))) ∗ ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! bt = None⌝.
+      → ∃ (A, bt, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr ps) ∗ (ps ◁ₗ (((vmlay_set_addr L A, pc0, stk, WPtr bt, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x                  (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))]> h2))) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! bt = None⌝.
 
   (* Specifications for function [rocq_closurerec_alloc]. *)
   Definition type_of_rocq_closurerec_alloc  :=
     fn(∀ (L, pc0, w, stk, a, e, x, h, ps, nf, nv) : vmlay * Z * word * (list word) * word * word * Z * (gmap blk block) * loc * Z * Z; (ps @ (&own (((L, pc0, w :: stk, a, e, x)) @ (vm_state)))), (nf @ (int (i32))), (nv @ (int (i32))); (vm_mem L (St pc0 (w :: stk) a e x h)) ∗ (vm_state_ptr ps) ∗ ⌜0 < nf⌝ ∗ ⌜0 ≤ nv⌝ ∗ ⌜nf * 3 + nv < 2 ^ 31⌝ ∗ ⌜(2 ≤ stack_free L (w :: stk))%nat⌝)
-      → ∃ (A, bc, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr ps) ∗ (ps ◁ₗ (((vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)) ∗ ⌜collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! bc = None⌝ ∗ ⌜bc ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag) ∗ (addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly                  (crec_tys (vmlay_set_addr L A) (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) 0 stk 0 (Z.to_nat nv) w)).
+      → ∃ (A, bc, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr ps) ∗ (ps ◁ₗ (((vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)) ∗ ⌜collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! bc = None⌝ ∗ ⌜bc ∈ dom A⌝ ∗ (block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag) ∗ (addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly                  (crec_tys (vmlay_set_addr L A) (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) 0 stk 0 (Z.to_nat nv) w)).
 
   (* Specifications for function [rocq_closurerec_block]. *)
   Definition type_of_rocq_closurerec_block  :=
     fn(∀ (L, pc0, w, stk, a, e, x, h, ps, nf, nv, st) : vmlay * Z * word * (list word) * word * word * Z * (gmap blk block) * loc * Z * Z * Z; (ps @ (&own (((L, pc0, w :: stk, a, e, x)) @ (vm_state)))), (nf @ (int (i32))), (nv @ (int (i32))), (st @ (int (i32))); (vm_mem L (St pc0 (w :: stk) a e x h)) ∗ (vm_state_ptr ps) ∗ ⌜0 < nf⌝ ∗ ⌜0 ≤ nv⌝ ∗ ⌜0 ≤ st < nf⌝ ∗ ⌜nf * 3 + nv < 2 ^ 31⌝ ∗ ⌜(Z.to_nat nv ≤ length stk)%nat⌝ ∗ ⌜0 ≤ pc0⌝ ∗ ⌜(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat⌝ ∗ ⌜∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))⌝ ∗ ⌜(2 ≤ stack_free L (w :: stk))%nat⌝)
-      → ∃ (A, bc, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr ps) ∗ (ps ◁ₗ (((vmlay_set_addr L A, pc0 + nf, drop (Z.to_nat nv) stk, ptr_word bc (st * 3), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + nf) (drop (Z.to_nat nv) stk) (ptr_word bc (st * 3)) e x                  (<[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) ++                     take (Z.to_nat nv) stk ++ [w])]> h2))) ∗ ⌜collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2⌝ ∗ ⌜h2 !! bc = None⌝.
+      → ∃ (A, bc, h2) : (gmap blk loc) * blk * (gmap blk block), (void); (vm_state_ptr ps) ∗ (ps ◁ₗ (((vmlay_set_addr L A, pc0 + nf, drop (Z.to_nat nv) stk, ptr_word bc (st * 3), e, x)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St (pc0 + nf) (drop (Z.to_nat nv) stk) (ptr_word bc (st * 3)) e x                  (<[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) ++                     take (Z.to_nat nv) stk ++ [w])]> h2))) ∗ ⌜collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! bc = None⌝.
 
   (* Specifications for function [step_CLOSUREREC]. *)
   Definition type_of_step_CLOSUREREC  :=

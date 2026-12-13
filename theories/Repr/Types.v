@@ -33,9 +33,10 @@ Record vmlay := VmLay {
   vl_addr : gmap blk loc;    (** address of the first field of each block *)
   vl_stk : loc;              (** [rocq_stack_low] *)
   vl_cap : nat;              (** stack capacity in words *)
-  vl_gdp : word;             (** [rocq_global_data]: the word of the global data, fixed for a
-                                 run (like [vl_prog]); a GC root (CAMLparam2), so its block,
-                                 if any, moves with the collections *)
+  vl_gdp : iroots;           (** [rocq_global_data] and [rocq_atom_tbl]: the words of the
+                                 global data and of the atom table, fixed for a run (like
+                                 [vl_prog]); GC roots (CAMLparam2), so their blocks, if any,
+                                 move with the collections *)
 }.
 
 (** Same placement of everything except the address map. *)

@@ -547,6 +547,8 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
          σ.(st_heap) !! b = Some (Block tag fs) → 0 ≤ tag < 256)
   (* the [int] [*pc * 3] *)
   | OFFSETCLOSURE | PUSHOFFSETCLOSURE => ∀ n, operand prog pc = Some n → - 2 ^ 31 < 3 * n < 2 ^ 31
+  (* [sz = rocq_extra_args + 4] in an [mlsize_t] *)
+  | MAKEACCU => 0 ≤ x ≤ tagged_max
   | _ => True
   end.
 
@@ -649,13 +651,17 @@ End lemmas.
     [gc_step_full] and [vm_step_full] cover all three.
 
     MAKESWITCHBLOCK reads two things the L3 state does not hold (GETGLOBAL
-    and PUSHGETGLOBAL read the first):
-    - [gdp], the word [rocq_global_data] (the argument of [rocq_interprete],
-      rocq_interp.c:288, rooted by [CAMLparam2], rocq_interp.c:291): a
-      pointer to the block of the global data, read with
-      [Field(rocq_global_data, annot)] (rocq_interp.c:1278). Being a
-      [CAMLparam] root, it is a root of the collections of the full machine
-      ([gc_step_full]);
+    and PUSHGETGLOBAL read the first, MAKEACCU the second root of [gdp]):
+    - [gdp], the two arguments of [rocq_interprete] rooted by
+      [CAMLparam2(rocq_atom_tbl, rocq_global_data)] (rocq_interp.c:288-291),
+      an [iroots]: [ir_gdata gdp], the word [rocq_global_data], a pointer
+      to the block of the global data, read with
+      [Field(rocq_global_data, annot)] (rocq_interp.c:1278); and
+      [ir_atoms gdp], the word [rocq_atom_tbl], a pointer to the atom table
+      (the OCaml array [get_atom_rel ()], vmvalues.ml:528-556), read by
+      MAKEACCU with [Field(rocq_atom_tbl, *pc)] (rocq_interp.c:1386). Being
+      [CAMLparam] roots, both are roots of the collections of the full
+      machine ([gc_step_full]) and of those inside the handlers;
     - [acc], the code pointer [accumulate] (rocq_fix_code.c:55-56), stored in
       the accumulator it builds (rocq_interp.c:1316: [Code_val(block) =
       accumulate]); L3 words have no separate kind for it (see [acc_pc] in
@@ -700,7 +706,14 @@ Inductive save_stack (h : gmap blk block) (a : word) (stk : list word) :
     save_stack h a stk sz (WPtr bs)
       (<[bs := Block Default_tag (take sz (drop (saved_ofs f1) stk))]> h).
 
-Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state → state → Prop :=
+(** The [CAMLparam] roots of [rocq_interprete] that the handlers read:
+    [rocq_global_data] and [rocq_atom_tbl], fixed for a run. *)
+Record iroots := IRoots { ir_gdata : word; ir_atoms : word }.
+
+(** The roots they add to those of a state. *)
+Definition ir_list (g : iroots) : list word := [ir_gdata g; ir_atoms g].
+
+Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state → state → Prop :=
 (* MAKESWITCHBLOCK typlbl swlbl annot sz, default case (rocq_interp.c:1264-1323):
    accu is an accumulator whose atom [Field(accu, 2)] is neither a cofix nor
    an evaluated cofix (those cases, rocq_interp.c:1232-1263, are M2). The C
@@ -722,7 +735,7 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state �
     0 ≤ annot → 0 ≤ sz →
     accu = WPtr bm → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some atom →
     word_tag h atom = Some t → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
-    gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some a →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat annot = Some a →
     save_stack h a stk (Z.to_nat sz) sv h1 →
     NoDup [bt; bw; bz; ba; bc] → Forall (λ b, h1 !! b = None) [bt; bw; bz; ba; bc] →
     handler_y prog acc gdp MAKESWITCHBLOCK (St pc stk accu env x h)
@@ -762,14 +775,29 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state �
    (the C does not check it; the compiler emits relocation indices). *)
 | hy_getglobal pc stk accu env x h n bg gbl w :
     operand prog pc = Some n → 0 ≤ n →
-    gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp GETGLOBAL (St pc stk accu env x h) (St (pc + 1) stk w env x h)
 (* PUSHGETGLOBAL n (rocq_interp.c:956-960): *--sp = accu, then GETGLOBAL. *)
 | hy_pushgetglobal pc stk accu env x h n bg gbl w :
     operand prog pc = Some n → 0 ≤ n →
-    gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
+    ir_gdata gdp = WPtr bg → h !! bg = Some gbl → gbl.(blk_fields) !! Z.to_nat n = Some w →
     handler_y prog acc gdp PUSHGETGLOBAL (St pc stk accu env x h)
       (St (pc + 1) (accu :: stk) w env x h)
+(* MAKEACCU n (rocq_interp.c:1380-1402): the accumulator
+   [accumulate | Val_int(2) | Field(rocq_atom_tbl, n) | the 1 + extra_args
+   arguments popped from the stack], then return. The allocation's
+   collection is a collection before the handler ([gc_step_full]), as for
+   ACCUMULATE; it roots [rocq_atom_tbl], which the C reads after the
+   allocation. A negative [n] is excluded (the C does not check it; vm.ml
+   builds [MAKEACCU n] for indices of the table, [relaccu_code]). *)
+| hy_makeaccu pc stk accu env x h n ba abl w b c e x' rest :
+    operand prog pc = Some n → 0 ≤ n → 0 ≤ x →
+    ir_atoms gdp = WPtr ba → h !! ba = Some abl → abl.(blk_fields) !! Z.to_nat n = Some w →
+    drop (Z.to_nat (x + 1)) stk = WRet c :: e :: WInt x' :: rest →
+    h !! b = None →
+    handler_y prog acc gdp MAKEACCU (St pc stk accu env x h)
+      (St c rest (WPtr b) e x'
+         (<[b := Block Closure_tag (WCode acc :: WInt 2 :: w :: take (Z.to_nat (x + 1)) stk)]> h))
 (* CLOSUREREC nfuncs nvars start typlbls lbls (rocq_interp.c:846-875, with
    the large-block allocation of rocq-prover/rocq PR #22793): if nvars > 0
    accu is pushed; the type vector [Abstract_tag | pc + pc[i] ...] is
@@ -789,7 +817,7 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state �
     let ts := lbls_at prog (pc + 3) (Z.to_nat nf) in
     let cs := lbls_at prog (pc + 3 + nf) (Z.to_nat nf) in
     h !! bt = None →
-    collect (WPtr bt :: env :: WPtr bt :: stk' ++ [gdp]) (<[bt := Block Abstract_tag (WCode <$> ts)]> h) h1 →
+    collect (WPtr bt :: env :: WPtr bt :: stk' ++ ir_list gdp) (<[bt := Block Abstract_tag (WCode <$> ts)]> h) h1 →
     h1 !! bc = None →
     handler_y prog acc gdp CLOSUREREC (St pc stk accu env x h)
       (St (pc + 3 + 2 * nf) (drop (Z.to_nat nv) stk') (ptr_word bc (3 * st)) env x
@@ -830,10 +858,10 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state �
     length args = Z.to_nat rp → length rest = Z.to_nat (x - rp) →
     is_accu_word h w = Some true →
     h !! b1 = None →
-    collect (WPtr b1 :: env :: (w :: rest ++ WRet c :: e :: WInt x' :: stk3) ++ [gdp])
+    collect (WPtr b1 :: env :: (w :: rest ++ WRet c :: e :: WInt x' :: stk3) ++ ir_list gdp)
       (<[b1 := Block Closure_tag (WCode (pc + 1) :: WInt 2 :: env :: args)]> h) h1 →
     h1 !! b2 = None →
-    collect (WPtr b2 :: env :: (rest ++ WRet c :: e :: WInt x' :: stk3) ++ [gdp])
+    collect (WPtr b2 :: env :: (rest ++ WRet c :: e :: WInt x' :: stk3) ++ ir_list gdp)
       (<[b2 := Block Atom_fix_tag [w; WPtr b1]]> h1) h2 →
     h2 !! b3 = None →
     handler_y prog acc gdp GRABREC (St pc stk accu env x h)
@@ -900,22 +928,23 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : word) : opcode → state �
       (St (pc + 2) (take (Z.to_nat size - 1) (drop (Z.to_nat (k + first + 3)) bl.(blk_fields)) ++
                     accu :: stk) w env x h).
 
-Definition handler_full (prog : list Z) (acc : Z) (gdp : word) (op : opcode) (σ σ' : state)
+Definition handler_full (prog : list Z) (acc : Z) (gdp : iroots) (op : opcode) (σ σ' : state)
     : Prop :=
   handler_all prog op σ σ' ∨ handler_y prog acc gdp op σ σ'.
 
-Definition step_full (prog : list Z) (acc : Z) (gdp : word) (σ σ' : state) : Prop :=
+Definition step_full (prog : list Z) (acc : Z) (gdp : iroots) (σ σ' : state) : Prop :=
   ∃ op, operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) ∧
         handler_full prog acc gdp op (St (σ.(st_pc) + 1) σ.(st_stack) σ.(st_accu) σ.(st_env)
                                         σ.(st_extra) σ.(st_heap)) σ'.
 
-(** A collection of the full machine: [rocq_global_data] is a root as well
-    (rocq_interp.c:291), so the annotations MAKESWITCHBLOCK reads survive.
+(** A collection of the full machine: [rocq_global_data] and
+    [rocq_atom_tbl] are roots as well (rocq_interp.c:291), so the
+    annotations MAKESWITCHBLOCK reads and the atoms MAKEACCU reads survive.
     Every [gc_step_full] is a [gc_step] ([gc_step_full_gc_step]). *)
-Definition gc_step_full (gdp : word) (σ σ' : state) : Prop :=
-  collect (st_roots σ ++ [gdp]) σ.(st_heap) σ'.(st_heap) ∧ σ' = with_heap σ σ'.(st_heap).
+Definition gc_step_full (gdp : iroots) (σ σ' : state) : Prop :=
+  collect (st_roots σ ++ ir_list gdp) σ.(st_heap) σ'.(st_heap) ∧ σ' = with_heap σ σ'.(st_heap).
 
-Definition vm_step_full (prog : list Z) (acc : Z) (gdp : word) (σ σ' : state) : Prop :=
+Definition vm_step_full (prog : list Z) (acc : Z) (gdp : iroots) (σ σ' : state) : Prop :=
   step_full prog acc gdp σ σ' ∨ gc_step_full gdp σ σ'.
 
 Lemma gc_step_full_gc_step gdp σ σ' : gc_step_full gdp σ σ' → gc_step σ σ'.

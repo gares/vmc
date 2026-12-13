@@ -45,7 +45,7 @@ Section proof_rocq_closurerec_types.
         arg_s ◁ₗ (ps @ (&own (((vmlay_set_addr L A, pc0, stk, WPtr bt, e, x)) @ (vm_state)))) ∗
         (vm_state_ptr ps) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x h2)) ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! bt = None⌝ ∗
         ⌜bt ∈ dom A⌝ ∗
         ⌜(k ≤ Z.to_nat nf)%nat⌝ ∗

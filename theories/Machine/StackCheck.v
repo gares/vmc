@@ -135,7 +135,7 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
       | Imakeblock n _ => succ_le T p' (- Z.of_nat (n - 1)) r
       | Iclosure n lbl => succ_le T p' (- Z.of_nat (n - 1)) r && entry_ok T lbl
       | Ipush_retaddr ra => succ_le0 T p' 3 r && succ_le T ra 0 r
-      | Iapply _ | Iappterm _ _ | Iaccumulate | Istop => true
+      | Iapply _ | Iappterm _ _ | Iaccumulate | Imakeaccu _ | Istop => true
       | Iapply_short n => (3 <=? r.1)%nat && (3 <=? r.2)%nat && succ_le T p' (- Z.of_nat n) r
       | Ireturn n => Z.of_nat entry_max <=? Z.of_nat r.1 + Z.of_nat n
       | Irestart => entry_ok T p'
@@ -199,7 +199,7 @@ Section sweep.
       | Imakeblock n _ => sl p' (- Z.of_nat (n - 1))
       | Iclosure n lbl => if le_m lbl (Z.of_nat entry_max) then sl p' (- Z.of_nat (n - 1)) else None
       | Ipush_retaddr ra => omax (sl0 p' 3) (sl ra 0)
-      | Iapply _ | Iappterm _ _ | Iaccumulate | Istop => Some (0, 0)%nat
+      | Iapply _ | Iappterm _ _ | Iaccumulate | Imakeaccu _ | Istop => Some (0, 0)%nat
       | Iapply_short n => omax (Some (3, 3)%nat) (sl p' (- Z.of_nat n))
       | Ireturn n => Some (Z.to_nat (Z.of_nat entry_max - Z.of_nat n), 0%nat)
       | Irestart => if le_m p' (Z.of_nat entry_max) then Some (0, 0)%nat else None
@@ -792,6 +792,13 @@ case: i Hd Hex Hok Hplain => /=.
   by rw Ha Ha' He (saved_stack_ok _ _ _ _ _ Hs E4).
 (* Ibranch *)
 - move=> lbl Hd [<-] Hok Hp. apply: Hp => //. constructor=> //=. apply: succ_le_ret Hok _ Hc. lia.
+(* Imakeaccu *)
+- move=> n Hd. case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
+  move=> _ Hp. apply: Hp => //.
+  case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+  move: Hfr Hs. rw frames_ok_vals items_ok_vals => Hfr /andP [Hargs Hs].
+  case: (pop_frame_ok _ _ _ _ _ _ _ E2 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
+  constructor=> //=.
 (* Iclosurerec *)
 - move=> nv start tl lbls Hd. case: ifP => // _.
   case E: pop_vals => [[fvs sp2]|] // [<-] /andP [Hok Hlbl] Hp. apply: Hp => //.

@@ -35,7 +35,7 @@
     - A side ([side]): its bytecode [sd_prog], the position [sd_acc] of the
       static [accumulate] code (L3 has a single code space: as for
       [Slice.prog_acc], the hypothesis of the refinement is that it holds
-      ACCUMULATE), the pointer [sd_gdp] to [rocq_global_data], and the
+      ACCUMULATE), the roots [sd_gdp] ([rocq_global_data], [rocq_atom_tbl]), and the
       positions of vm.ml's code fragments [stop] ([sd_stop]) and
       [popstop_code n] ([sd_popstop n]; [None] when the side has no such
       fragment), which the real VM allocates outside the program
@@ -160,11 +160,11 @@ Abbreviation heap := (gmap blk block).
 (** ** Parameters *)
 
 (** One side of the comparison: its code, the static [accumulate] code,
-    [rocq_global_data], and vm.ml's [stop] and [popstop_code n]. *)
+    [rocq_global_data] and [rocq_atom_tbl], and vm.ml's [stop] and [popstop_code n]. *)
 Record side := mk_side {
   sd_prog : list Z;
   sd_acc : Z;
-  sd_gdp : word;
+  sd_gdp : iroots;
   sd_stop : Z;
   sd_popstop : nat → option Z }.
 

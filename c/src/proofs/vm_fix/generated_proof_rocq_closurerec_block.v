@@ -48,7 +48,7 @@ Section proof_rocq_closurerec_block.
         local_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * nf - 1 + Z.of_nat j) (Z.to_nat (nf * 3 + nv))))) ∗
         (vm_state_ptr ps) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)) ∗
-        ⌜collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! bc = None⌝ ∗
         ⌜bc ∈ dom A⌝ ∗
         ⌜0 < nf⌝ ∗
@@ -76,7 +76,7 @@ Section proof_rocq_closurerec_block.
         local_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * nf - 1 + Z.of_nat j) (Z.to_nat (nf * 3 + nv))))) ∗
         (vm_state_ptr ps) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)) ∗
-        ⌜collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! bc = None⌝ ∗
         ⌜bc ∈ dom A⌝ ∗
         ⌜0 < nf⌝ ∗
@@ -104,7 +104,7 @@ Section proof_rocq_closurerec_block.
         local_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * Z.of_nat k - 1)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * Z.of_nat k - 1) (Z.to_nat (nf * 3 + nv))))) ∗
         (vm_state_ptr ps) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)) ∗
-        ⌜collect (a :: e :: (w :: stk) ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! bc = None⌝ ∗
         ⌜bc ∈ dom A⌝ ∗
         ⌜0 < nf⌝ ∗

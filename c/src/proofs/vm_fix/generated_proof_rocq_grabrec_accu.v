@@ -49,7 +49,7 @@ Section proof_rocq_grabrec_accu.
         local_block ◁ₗ ((WPtr b) @ (vmword (vmlay_set_addr L A))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop (j - 3) stk) a e x h2)) ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(3 ≤ j)%nat⌝ ∗
@@ -77,7 +77,7 @@ Section proof_rocq_grabrec_accu.
         local_block ◁ₗ ((WPtr b) @ (vmword (vmlay_set_addr L A))) ∗
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop (j - 3) stk) a e x h2)) ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(3 ≤ j)%nat⌝ ∗

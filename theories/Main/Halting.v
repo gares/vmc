@@ -50,7 +50,7 @@ Import ListNotations.
 
 Section Final.
 Context (prog : list Z) (gd : list Values.value) (acc_pc : Z) (fw : nat -> Model.word)
-  (gdp : Model.word).
+  (gdp : Model.iroots).
 Hypothesis Hacc : prog_acc acc_pc prog.
 Hypothesis H32 : prog_int32 prog.
 Hypothesis Htc : forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k).

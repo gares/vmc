@@ -165,6 +165,17 @@ Definition tag_of (v : value) : option Z :=
     OCaml variants, i.e. blocks of tag 0, 1, 2 with one field holding the
     OCaml payload, which the VM never inspects. *)
 Definition atom_id (k : nat) : value := Vblock atom_id_tag [Vforeign k].
+
+(** The atom of the variable of level [n], [Aid (RelKey n)], as it lies in
+    the atom table [rocq_atom_tbl] that vm.ml passes to every run of the
+    interpreter ([Vmsymtable.vm_interp]: [get_atom_rel ()], whose entry [n]
+    is [Aid (RelKey n)], vmvalues.ml:528-556) and that MAKEACCU reads
+    (rocq_interp.c:1386). Its payload is not opaque to the model: [RelKey n]
+    is the third constructor of [id_key] (vmvalues.ml:248-252), a block of
+    tag 2 holding the immediate [n]. *)
+Definition relkey_tag : Z := 2.
+Definition rel_atom (n : nat) : value :=
+  Vblock atom_id_tag [Vblock relkey_tag [Vint (Z.of_nat n)]].
 Definition atom_ind (k : nat) : value := Vblock atom_inductive_tag [Vforeign k].
 Definition atom_sort (k : nat) : value := Vblock atom_type_tag [Vforeign k].
 

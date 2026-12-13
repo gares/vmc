@@ -33,7 +33,9 @@ Ltac vm_refine_step ::=
             | assert (E : j = (m + 2)%nat) by (unfold stack_free in *; lia)
             | assert (E : j = (m + 3)%nat) by (unfold stack_free in *; lia) ];
       first [rw E -lookup_drop Hd /= in H | rw -lookup_drop Hd /= in H]; clear E; injection H as <-
-  | H : vl_gdp ?L = WPtr ?b |- context [vl_gdp ?L] =>
+  | H : ir_gdata (vl_gdp ?L) = WPtr ?b |- context [ir_gdata (vl_gdp ?L)] =>
+      rw H
+  | H : ir_atoms (vl_gdp ?L) = WPtr ?b |- context [ir_atoms (vl_gdp ?L)] =>
       rw H
   | H : ptr_word ?b ?k = ptr_word ?b' ?k' |- _ =>
       apply ptr_word_inj in H; destruct H

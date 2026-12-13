@@ -50,7 +50,7 @@ Section proof_rocq_grabrec_partial.
         ⌜0 ≤ x ≤ tagged_max⌝ ∗
         ⌜3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))⌝ ∗
         ⌜∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(k ≤ Z.to_nat (1 + x))%nat⌝ ∗
@@ -71,7 +71,7 @@ Section proof_rocq_grabrec_partial.
         ⌜0 ≤ x ≤ tagged_max⌝ ∗
         ⌜3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))⌝ ∗
         ⌜∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
-        ⌜collect (a :: e :: stk ++ [vl_gdp L]) h h2⌝ ∗
+        ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(k ≤ Z.to_nat (1 + x))%nat⌝ ∗

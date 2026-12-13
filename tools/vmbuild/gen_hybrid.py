@@ -62,7 +62,10 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  is): it is set from rocq_global_data before each verified
                  step and never copied back; the verified handlers read it
                  only before any allocation (GETGLOBAL, PUSHGETGLOBAL,
-                 MAKESWITCHBLOCK before rocq_makeswitchblock_save). With
+                 MAKESWITCHBLOCK before rocq_makeswitchblock_save). Its
+                 atom_tbl, set from rocq_atom_tbl in the same way, is a
+                 local root (CAMLxparam1): MAKEACCU reads it after its
+                 allocation. With
                  every function inlined the struct's address does not
                  escape, so GCC can keep its fields in registers.
   hybrid-regs    as hybrid-nosync, but pc, sp, accu are local register
@@ -292,7 +295,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "",
             struct,
             "",
-            "_Static_assert(sizeof(struct vm_state) == 6 * sizeof(value), \"struct vm_state layout\");",
+            "_Static_assert(sizeof(struct vm_state) == 7 * sizeof(value), \"struct vm_state layout\");",
             "",
         ] + [protos[f] for f in sorted(protos)]
         tstatic = ""
@@ -326,7 +329,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         head += ['#pragma pop_macro("%s")' % m for m in macros]
         head += [
             "",
-            "_Static_assert(sizeof(struct vm_state) == 6 * sizeof(value), \"struct vm_state layout\");",
+            "_Static_assert(sizeof(struct vm_state) == 7 * sizeof(value), \"struct vm_state layout\");",
         ]
         tstatic = VMC_INLINE + " "
     if locals_:
@@ -334,9 +337,10 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "/* %s: the registers %s are local register" % (mode, ", ".join(locals_)),
             "   variables, copied into the struct before each verified step and",
             "   back after it; the other registers are the struct's fields (macros",
-            "   in rocq_interprete); its global_data, not a GC root, is set from the",
-            "   root rocq_global_data before each verified step. */",
-            "#define VMC_SYNC_IN do { %s vmc_st.global_data = rocq_global_data; } while (0)"
+            "   in rocq_interprete); its global_data (not a GC root) and atom_tbl (a",
+            "   local root: MAKEACCU reads it after its allocation) are set from",
+            "   rocq_global_data and rocq_atom_tbl before each verified step. */",
+            "#define VMC_SYNC_IN do { %s vmc_st.global_data = rocq_global_data; vmc_st.atom_tbl = rocq_atom_tbl; } while (0)"
             % " ".join("vmc_st.%s = %s;" % (REG_FIELDS[r], r) for r in locals_),
             "#define VMC_SYNC_OUT do { %s } while (0)"
             % " ".join("%s = vmc_st.%s;" % (r, REG_FIELDS[r]) for r in locals_),
@@ -346,19 +350,20 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
     elif nosync:
         sync = [
             "/* hybrid-nosync: the registers are the struct's fields (macros in",
-            "   rocq_interprete); its global_data, not a GC root, is set from the root",
-            "   rocq_global_data before each verified step. */",
-            "#define VMC_SYNC_IN do { vmc_st.global_data = rocq_global_data; } while (0)",
+            "   rocq_interprete); its global_data (not a GC root) and atom_tbl (a local",
+            "   root: MAKEACCU reads it after its allocation) are set from",
+            "   rocq_global_data and rocq_atom_tbl before each verified step. */",
+            "#define VMC_SYNC_IN do { vmc_st.global_data = rocq_global_data; vmc_st.atom_tbl = rocq_atom_tbl; } while (0)",
             "#define VMC_SYNC_OUT do { } while (0)",
         ]
     else:
         sync = [
             "/* Register locals -> struct before a verified step, struct -> locals",
-            "   after it. rocq_global_data is not changed by the handlers; its copy",
-            "   in the struct is a GC root as the local is (CAMLparam2). */",
+            "   after it. rocq_global_data and rocq_atom_tbl are not changed by the handlers; their",
+            "   copies in the struct are set before each step (CAMLparam2 roots). */",
             "#define VMC_SYNC_IN do { vmc_st.pc = pc; vmc_st.sp = sp; vmc_st.accu = accu; \\",
             "    vmc_st.env = rocq_env; vmc_st.extra_args = rocq_extra_args; \\",
-            "    vmc_st.global_data = rocq_global_data; } while (0)",
+            "    vmc_st.global_data = rocq_global_data; vmc_st.atom_tbl = rocq_atom_tbl; } while (0)",
             "#define VMC_SYNC_OUT do { pc = vmc_st.pc; sp = vmc_st.sp; accu = vmc_st.accu; \\",
             "    rocq_env = vmc_st.env; rocq_extra_args = vmc_st.extra_args; \\",
             "    rocq_global_data = vmc_st.global_data; } while (0)",
@@ -430,7 +435,8 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             comment + "  struct vm_state vmc_st;\n" + decls
             + "".join("#define %s (vmc_st.%s)\n" % (r, REG_FIELDS[r]) for r in fields)
             + "  rocq_env = vmc_arg_env;\n  rocq_extra_args = vmc_arg_extra_args;\n"
-            "  vmc_st.global_data = rocq_global_data;\n"), 1)
+            "  vmc_st.global_data = rocq_global_data;\n  vmc_st.atom_tbl = rocq_atom_tbl;\n"
+            "  CAMLxparam1(vmc_st.atom_tbl);\n"), 1)
         sig = "value rocq_env, long rocq_extra_args)\n{"
         if text.count(sig) != 1:
             die("signature of rocq_interprete not found")
@@ -438,11 +444,12 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
     else:
         text = text.replace(decl_anchor, decl_anchor + (
             "  /* VMC hybrid: the machine state handed to the verified step functions;\n"
-            "     its global_data is registered as a local root, as rocq_global_data. */\n"
+            "     its global_data and atom_tbl are registered as local roots, as\n"
+            "     rocq_global_data and rocq_atom_tbl. */\n"
             "  struct vm_state vmc_st;\n"
-            "  value *vmc_gd_root = &vmc_st.global_data;\n"
             "  vmc_st.global_data = rocq_global_data;\n"
-            "  CAMLxparamN(vmc_gd_root, 1);\n"), 1)
+            "  vmc_st.atom_tbl = rocq_atom_tbl;\n"
+            "  CAMLxparam2(vmc_st.global_data, vmc_st.atom_tbl);\n"), 1)
 
     out, pos, done = [], 0, []
     for m in re.finditer(r"Instruct\((\w+)\)\s*\{", text):
