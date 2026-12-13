@@ -68,9 +68,10 @@ have Hdef : forall i l, ~~ (match i with Kpush | Kpop _ | Kpushfields _ => true 
     step1 (i :: l) = (emit_instr i, l) by case.
 case Hi: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end).
 - case: i Hi => // [_|n _|n _].
-  + case: l => [|i l] //; case: i => // [n|n|cst] /=.
+  + case: l => [|i l] //; case: i => // [n|n|n|cst] /=.
     * by case: push_acc_chain => nb c'; repeat (case: ifP => _ /=).
     * by case: push_envacc_chain => nb c'; repeat (case: ifP => _ /=).
+    * by repeat (case: ifP => _ /=).
     * by case: cst => * /=; repeat (case: ifP => _ /=).
   + by case: l => [|[] l].
   + by case: n => [|[|n]] //=; case: is_accu_dead.
@@ -289,6 +290,7 @@ have Henv : env_rel ge code (globals ge relocs) prog_lpos ak ρ empty_comp_env 0
     (List.rev (fv_rev (cs_fv st))) R.
   split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.
+  split; first by rw /rec_rel /= => j Hj; lia.
   move=> q j Hq; split; last exact: HFV.
   have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
   by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
