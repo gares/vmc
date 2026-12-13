@@ -294,7 +294,8 @@ have Henv : env_rel ge code (globals ge relocs) prog_lpos ak ρ empty_comp_env 0
   by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
 have := (proj1 (sim ge code (globals ge relocs) prog_lpos ak)) _ _ _ Hev empty_comp_env 0 [Kstop]
   code0 init_cstate st _ 0 s1 R Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
-  ltac:(by split => //; split => // i pos; rw nth_error_nil) Hm1 Henv (le_n 0).
+  ltac:(by split => //; split => // i pos; rw nth_error_nil) Hm1 Henv (le_n 0)
+  (tail_ret_none [Kstop] 0 erefl).
 rw /Post /= => -[w [s2 [Hs2 [Hvw Hm2]]]].
 have [q [Eq [Hd _]]] := matchk_dec ge code (globals ge relocs) prog_lpos _ _ _ _ Istop Hm2 erefl
   erefl erefl.
