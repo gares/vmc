@@ -128,7 +128,11 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] Loop.v: the loop's precondition/invariant is `vm_safe_full` (`vm_step_full`, rooting `rocq_global_data`), discharged by `vm_safe_full_of_l2`
 
 **M2, core fragment** (all handlers except the primitive ones)
-- [ ] fix/cofix: `CLOSUREREC`, `CLOSURECOFIX`, `OFFSETCLOSURE*`, `GRABREC` (with the large-block fix of rocq-prover/rocq PR #22793, as GRAB and CLOSURE: `caml_alloc_shr` + `caml_initialize` above `Max_young_wosize`; `upstream-fix` rows in `c/DISCREPANCIES.md`)
+- [ ] fix/cofix: `CLOSUREREC`, `CLOSURECOFIX`, `OFFSETCLOSURE*`, `GRABREC` (with the large-block fix of rocq-prover/rocq PR #22793). Done: fixpoints in L1, the compiler (difftest: 39 fixpoint terms, 0 differences), L2, the L1→L2 simulation, the converse simulation, the stack check and the main theorems (`theories/Lambda/HANDOFF-fix.md`). Open:
+  - signed GRAB operand (user decision): the compiler model emits `GRAB -1` as Rocq does for fixpoint bodies without a leading lambda; drop that restriction from `wf_lam`;
+  - conversion of two fixpoints (`conv_val` has no rule yet: sound, incomplete), with 9.3.1's `fix_self` re-entry (#22652);
+  - L3 and C: interior (`Infix_tag`) pointers, the type-vector block, GC glue, handlers CLOSUREREC/GRABREC/OFFSETCLOSURE* and their refinement (then drop the `False` cases of `l2_instr`), RefinedC proofs with `upstream-fix` rows for #22793;
+  - cofixpoints (user decision): a store of mutable cells in L2, used only for cofixpoint bodies that forcing updates in place; the L2↔L3 relation maps cells to the heap blocks the C mutates (#22869 for `mk_cofix_body`).
 - [ ] Strong reduction: `MAKESWITCHBLOCK`, `MAKEACCU`, `BRANCH`, `PROJ` (cofix forcing)
 - [ ] Remaining stack, environment, application and block handlers
 - [x] Stack capacity: ghost capacity raised by the stack checks (`Machine/Capacity.v`, `Repr/Loop.v`), static check `stack_ok` sound for L2 runs (`Machine/StackCheck.v`), `CHECK_STACK`/`realloc_rocq_stack` modelled and proved in `Repr/StackRealloc.v` (the C stays trusted, see trusted base); open: `stack_ok` for every compiler output, and the new fixpoint opcodes
