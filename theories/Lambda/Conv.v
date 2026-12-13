@@ -259,6 +259,8 @@ Scheme conv_val_mut := Induction for conv_val Sort Prop
   with conv_stack_mut := Induction for conv_stack Sort Prop
   with conv_branches_mut := Induction for conv_branches Sort Prop
   with conv_args_mut := Induction for conv_args Sort Prop.
+Combined Scheme conv_mut from conv_val_mut, conv_whd_mut, conv_fun_mut, conv_atom_mut,
+  conv_stack_mut, conv_branches_mut, conv_args_mut.
 
 End Port.
 
@@ -1262,4 +1264,112 @@ Proof.
   have [[Γ1 [_ Hw1]] [Γ2 [_ Hw2]]] := inv_wt _ _ HR _ _ _ HR12.
   rw (wt_zip_sort _ _ _ Hw1) (wt_zip_sort _ _ _ Hw2) /=.
   by constructor; apply: convη_spec; apply: cumul_Sort.
+Qed.
+
+Lemma stack_nil_sound k : sound_stack k [] [].
+Proof.
+  move=> Ξ c1 c2 st1 st2 o1 o2 _ H1 H2 _ _ Hc _ _.
+  by inversion H1; inversion H2.
+Qed.
+
+Lemma stack_app_sound k args1 stk1 args2 stk2 :
+  Forall2 (P_val k) args1 args2 -> conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
+  sound_stack k (Zapp args1 :: stk1) (Zapp args2 :: stk2).
+Proof.
+  move=> HP Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 /= /andP [Hoa1 Hos1] /andP [Hoa2 Hos2] Hc Ho HR12.
+  inversion H1 as [|? ts1 ? st1' Hts1 Hst1|]; inversion H2 as [|? ts2 ? st2' Hts2 Hst2|]; subst.
+  have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
+  rw -!app_assoc in HR12.
+  have Happ := args_sound Ξ _ args1 args2 ts1 ts2 c1 c2 (st1' ++ o1) (st2' ++ o2) HP erefl Hts1 Hts2
+    Hoa1 Hoa2 Hc ltac:(by rw !length_app Hl Ho) HR12.
+  rw !zip_app !zip_apps.
+  apply: (IH Ξ (mkApps c1 ts1) (mkApps c2 ts2) st1' st2' o1 o2) => //.
+  by rw -!zip_apps -!zip_app.
+Qed.
+
+(** The frame of a stuck match. *)
+Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 p1 pt1 tbrs1 mib1 oib1 cs1 bs1
+    ci2 ρ2 σ2 p2 pt2 tbrs2 mib2 oib2 cs2 bs2 vt1 vt2 :
+  #|Ξ| = k ->
+  Forall2 (den k) ρ1 σ1 -> lookup_inductive Σ (ci_ind ci1) = Some (mib1, oib1) ->
+  ci_npar ci1 = ind_npars mib1 -> lambda_of_pred p1 (lot (preturn p1)) = Some pt1 ->
+  lambda_of_branches (ind_ctors oib1) tbrs1 (map (fun br => lot (bbody br)) tbrs1) = Some (cs1, bs1) ->
+  Forall2 (den k) ρ2 σ2 -> lookup_inductive Σ (ci_ind ci2) = Some (mib2, oib2) ->
+  ci_npar ci2 = ind_npars mib2 -> lambda_of_pred p2 (lot (preturn p2)) = Some pt2 ->
+  lambda_of_branches (ind_ctors oib2) tbrs2 (map (fun br => lot (bbody br)) tbrs2) = Some (cs2, bs2) ->
+  forallb (ok k) ρ1 -> closedL #|ρ1| pt1 -> closed_brs #|ρ1| (mk_lam_branches cs1 bs1) ->
+  forallb (ok k) ρ2 -> closedL #|ρ2| pt2 -> closed_brs #|ρ2| (mk_lam_branches cs2 bs2) ->
+  eval ρ1 pt1 vt1 -> eval ρ2 pt2 vt2 -> P_val k vt1 vt2 ->
+  sound_branches k ρ1 (mk_lam_branches cs1 bs1) ρ2 (mk_lam_branches cs2 bs2) (rtbl Σ ci1) ->
+  conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
+  R Ξ (zip c1 (F_case ci1 (map_predicate_k id (subst σ1) 0 p1) (map_branches_k (subst σ1) id 0 tbrs1) :: o1))
+      (zip c2 (F_case ci2 (map_predicate_k id (subst σ2) 0 p2) (map_branches_k (subst σ2) id 0 tbrs2) :: o2)) ->
+  conv_sq Ξ (tCase ci1 (map_predicate_k id (subst σ1) 0 p1) c1 (map_branches_k (subst σ1) id 0 tbrs1))
+            (tCase ci2 (map_predicate_k id (subst σ2) 0 p2) c2 (map_branches_k (subst σ2) id 0 tbrs2)).
+Proof.
+Admitted.
+
+Lemma stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
+  eval ρ1 pt1 vt1 -> eval ρ2 pt2 vt2 -> P_val k vt1 vt2 ->
+  sound_branches k ρ1 brs1 ρ2 brs2 (rtbl Σ ci1) ->
+  conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
+  sound_stack k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2).
+Proof.
+  move=> He1 He2 HPt HPb Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 Ho1 Ho2 Hc Ho HR12.
+  inversion H1 as [| |? ? σ1 p1 ? tbrs1 mib1 oib1 cs1 bs1 ? st1' Hρ1 Hi1 Hn1 Hp1 Hb1 Hst1]; subst.
+  inversion H2 as [| |? ? σ2 p2 ? tbrs2 mib2 oib2 cs2 bs2 ? st2' Hρ2 Hi2 Hn2 Hp2 Hb2 Hst2]; subst.
+  move: Ho1 Ho2 => /= /andP [/andP [/andP [Hoρ1 Hpt1] Hbr1] Hos1] /andP [/andP [/andP [Hoρ2 Hpt2] Hbr2] Hos2].
+  have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
+  have Hcase := case_frame_sound Ξ _ c1 c2 (st1' ++ o1) (st2' ++ o2) ci1 ρ1 σ1 p1 pt1 tbrs1 mib1 oib1 cs1 bs1
+    ci2 ρ2 σ2 p2 pt2 tbrs2 mib2 oib2 cs2 bs2 vt1 vt2 erefl Hρ1 Hi1 Hn1 Hp1 Hb1 Hρ2 Hi2 Hn2 Hp2 Hb2
+    Hoρ1 Hpt1 Hbr1 Hoρ2 Hpt2 Hbr2 He1 He2 HPt HPb Hc ltac:(by rw !length_app Hl Ho) HR12.
+  rw /=.
+  by apply: (IH Ξ _ _ st1' st2' o1 o2).
+Qed.
+
+(** ** Soundness of the conversion test *)
+
+Theorem conv_sound_all :
+  (forall k v1 v2, conv_val Σ k v1 v2 -> P_val k v1 v2) /\
+  (forall k v1 v2, conv_whd Σ k v1 v2 -> P_val k v1 v2) /\
+  (forall k v1 v2, conv_fun Σ k v1 v2 -> P_val k v1 v2) /\
+  (forall k a1 stk1 a2 stk2, conv_atom Σ k a1 stk1 a2 stk2 -> sound_atom k a1 stk1 a2 stk2) /\
+  (forall k stk1 stk2, conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2) /\
+  (forall k ρ1 brs1 ρ2 brs2 rt, conv_branches Σ k ρ1 brs1 ρ2 brs2 rt ->
+     sound_branches k ρ1 brs1 ρ2 brs2 rt) /\
+  (forall k vs1 vs2, conv_args Σ k vs1 vs2 -> Forall2 (P_val k) vs1 vs2).
+Proof.
+  apply: conv_mut.
+  - by move=> k v1 v2 _.
+  - by move=> k vd1 vc1 vd2 vc2 _ IHd _ IHc; exact: prod_sound.
+  - by move=> k ρ1 n1 b1 ρ2 n2 b2 _.
+  - by move=> k tag; exact: const_sound.
+  - by move=> k tag vs1 vs2 Htag _ IH; exact: block_sound.
+  - move=> k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 _ IH; split; first exact: can_peel_nonclos.
+    move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
+    case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
+    rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
+    have [th1 [st1 [Ha1 [Hst1 [Hos1 Ez1]]]]] := whd_accu_den k a1 args1 [] _ _ _ [] E1 Hd1 Ho1 (sd_nil _) erefl.
+    have [th2 [st2 [Ha2 [Hst2 [Hos2 Ez2]]]]] := whd_accu_den k a2 args2 [] _ _ _ [] E2 Hd2 Ho2 (sd_nil _) erefl.
+    rw /= in Ez1 Ez2; rw Ez1 Ez2 in HR12 *.
+    exact: IH.
+  - by move=> k v1 v2 w1 w2 Hx Ha1 Ha2 _ IH; exact: eta_whd_sound IH.
+  - move=> k ρ1 n1 b1 ρ2 n2 b2 w1 w2 Ha1 Ha2 _ [_ IH]; split.
+      by move=> ? ? ? ? ? ? [? ? ?] [? ? ?]; subst; exists w1, w2.
+    exact: fun_sound IH.
+  - move=> k ind stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
+    by move=> h H h' H'; inversion H; inversion H'.
+  - move=> k l stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
+    by move=> h H h' H'; inversion H; inversion H'.
+  - by move=> k s1 s2 stk1 stk2 Hs; exact: sort_sound.
+  - by move=> k; exact: stack_nil_sound.
+  - by move=> k args1 stk1 args2 stk2 _ IHa Hcs IHs; exact: stack_app_sound.
+  - move=> k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 _ He1 He2 _ IHt _ IHb Hcs IHs.
+    exact: (stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 He1 He2 IHt IHb Hcs IHs).
+  - by move=> k ρ1 brs1 ρ2 brs2 [|i] tag a.
+  - move=> k ρ1 brs1 ρ2 brs2 tag a rt w1 w2 Hr1 Hr2 _ IHw _ IHrt [|i] tag' a' /=.
+    + by move=> [<- <-]; exists w1, w2.
+    + exact: IHrt.
+  - by move=> k; constructor.
+  - by move=> k v1 v2 vs1 vs2 _ IH1 _ IH2; constructor.
 Qed.
