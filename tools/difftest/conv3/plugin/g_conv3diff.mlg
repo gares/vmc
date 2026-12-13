@@ -1,0 +1,14 @@
+(* Commands of the word-level conversion difftest (tools/difftest/conv3/):
+   the same syntax as the commands of convdiff (tools/difftest/plugin/), so
+   that convdiff's corpus runs unchanged. *)
+
+DECLARE PLUGIN "vmc-conv3.plugin"
+
+{
+open Stdarg
+}
+
+VERNAC COMMAND EXTEND VMCConv3 CLASSIFIED AS QUERY
+| [ "VMCConv" string(name) constr(c1) "with" constr(c2) ] -> { Conv3diff.run name c1 c2 }
+| [ "VMCConvSummary" ] -> { Conv3diff.summary () }
+END
