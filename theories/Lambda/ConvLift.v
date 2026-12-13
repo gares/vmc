@@ -357,13 +357,92 @@ with ren_atom (f : nat -> nat) (a : atom) : atom :=
   | Aind ind => Aind ind
   end.
 
+(** Induction on values, with the nested lists. *)
+Section ValueInd.
+Variables (P : value -> Prop) (Q : atom -> Prop).
+Hypotheses
+  (Hclos : forall ρ n b, Forall P ρ -> P (Vclos ρ n b))
+  (Hint : forall tag, P (Vint tag))
+  (Hblock : forall tag vs, Forall P vs -> P (Vblock tag vs))
+  (Haccu : forall a vs, Q a -> Forall P vs -> P (Vaccu a vs))
+  (Hrel : forall n, Q (Arel n))
+  (Hswitch : forall acc ci ρ pt brs, P acc -> Forall P ρ -> Q (Aswitch acc ci ρ pt brs))
+  (Hsort : forall s, Q (Asort s))
+  (Hind : forall ind, Q (Aind ind)).
+
+Fixpoint value_ind' (v : value) : P v :=
+  let fix lst (l : list value) : Forall P l :=
+    match l with [] => Forall_nil _ | v :: l => Forall_cons _ (value_ind' v) (lst l) end in
+  match v with
+  | Vclos ρ n b => Hclos ρ n b (lst ρ)
+  | Vint tag => Hint tag
+  | Vblock tag vs => Hblock tag vs (lst vs)
+  | Vaccu a vs => Haccu a vs (atom_ind' a) (lst vs)
+  end
+with atom_ind' (a : atom) : Q a :=
+  let fix lst (l : list value) : Forall P l :=
+    match l with [] => Forall_nil _ | v :: l => Forall_cons _ (value_ind' v) (lst l) end in
+  match a with
+  | Arel n => Hrel n
+  | Aswitch acc ci ρ pt brs => Hswitch acc ci ρ pt brs (value_ind' acc) (lst ρ)
+  | Asort s => Hsort s
+  | Aind ind => Hind ind
+  end.
+
+Lemma value_atom_ind : (forall v, P v) /\ (forall a, Q a).
+Proof. exact: (conj value_ind' atom_ind'). Qed.
+End ValueInd.
+
+Combined Scheme eval_apply_mut from eval_mut, eval_args_mut, apply_mut.
+
+Lemma map_rev_app (f : value -> value) vs ρ :
+  map f (List.rev vs ++ ρ) = List.rev (map f vs) ++ map f ρ.
+Proof. by rw map_app map_rev. Qed.
+
+Lemma eval_ren_all f :
+  (forall ρ l v, eval ρ l v -> eval (map (ren_val f) ρ) l (ren_val f v)) /\
+  (forall ρ ls vs, eval_args ρ ls vs -> eval_args (map (ren_val f) ρ) ls (map (ren_val f) vs)) /\
+  (forall g vs v, apply g vs v -> apply (ren_val f g) (map (ren_val f) vs) (ren_val f v)).
+Proof.
+apply: eval_apply_mut => /=.
+- move=> ρ n v E; constructor; by rw nth_error_map E.
+- move=> ρ ids b; exact: eval_lam.
+- move=> *; econstructor; eauto.
+- move=> *; econstructor.
+- move=> *; econstructor; eauto.
+- move=> *; econstructor; eauto.
+- move=> ρ ci pt sc brs tag vs ids b v _ IHsc Htag Hnth _ IHb.
+  apply: eval_case_block IHsc Htag Hnth _; by rw -map_rev_app.
+- move=> ρ ci pt sc brs a args _ IHsc; exact: eval_case_accu IHsc.
+- move=> *; econstructor.
+- move=> *; econstructor.
+- move=> *; econstructor; eauto.
+- move=> *; econstructor.
+- move=> *; econstructor; eauto.
+- move=> ρ n b vs v Hne Hlen _ IH; apply: apply_exact.
+  + by case: vs Hne {Hlen IH}.
+  + by rw length_map.
+  + by rw -map_rev_app.
+- move=> ρ n b vs Hne Hlt; rw map_rev_app.
+  have := apply_partial (map (ren_val f) ρ) n b (map (ren_val f) vs); rw length_map; apply => //.
+  by case: vs Hne {Hlt}.
+- move=> ρ n b vs1 vs2 v1 v Hne1 Hlen Hne2 _ IH1 _ IH2; rw map_app.
+  apply: (apply_over _ _ _ _ _ (ren_val f v1)).
+  + by case: vs1 Hne1 {Hlen IH1}.
+  + by rw length_map.
+  + by case: vs2 Hne2 {IH2}.
+  + by rw -map_rev_app.
+  + exact: IH2.
+- move=> a args vs Hne; rw map_app; apply: apply_accu; by case: vs Hne.
+Qed.
+
 Lemma eval_ren f ρ l v :
   eval ρ l v -> eval (map (ren_val f) ρ) l (ren_val f v).
-Proof. Admitted.
+Proof. exact: (eval_ren_all f).1. Qed.
 
 Lemma apply_ren f g vs v :
   apply g vs v -> apply (ren_val f g) (map (ren_val f) vs) (ren_val f v).
-Proof. Admitted.
+Proof. exact: (eval_ren_all f).2.2. Qed.
 
 (** ** Scoping of the code inside values *)
 
