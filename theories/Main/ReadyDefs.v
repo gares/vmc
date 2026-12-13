@@ -53,7 +53,9 @@ Fixpoint swok (v : value) : bool :=
   | Vint _ => true
   | Vblock _ vs => forallb swok vs
   | Vaccu a vs => atom_swok a && forallb swok vs
-  | Vfix ρ _ _ args => forallb swok ρ && forallb swok args
+  | Vfix ρ defs i args =>
+    forallb swok ρ && forallb swok args &&
+    (if nth_error defs i is Some d then #|args| <=? lf_rarg d else true)
   end
 with atom_swok (a : atom) : bool :=
   match a with
@@ -62,6 +64,28 @@ with atom_swok (a : atom) : bool :=
   | Afix acc ρ _ _ args => swok acc && forallb swok ρ && forallb swok args
   | Arel _ | Asort _ | Aind _ => true
   end.
+
+(** [swok] also bounds the arguments of fixpoints, everywhere (also
+    inside accumulators): it implies [Progress.fixok]. *)
+Lemma swok_fixok_all :
+  (forall v, swok v -> fixok v) /\ (forall a, atom_swok a -> True).
+Proof.
+apply: value_atom_ind => //=.
+- move=> ρ n b /Forall_forall H /forallb_forall H1.
+  by apply/forallb_forall => x Hx; apply: H => //; apply: H1.
+- move=> tag vs /Forall_forall H /forallb_forall H1.
+  by apply/forallb_forall => x Hx; apply: H => //; apply: H1.
+- move=> ρ defs i args /Forall_forall Hρ /Forall_forall Ha /andP [/andP [/forallb_forall H1 /forallb_forall H2] ->].
+  rw andbT; apply/andP; split; apply/forallb_forall => x Hx.
+  + by apply: Hρ => //; apply: H1.
+  + by apply: Ha => //; apply: H2.
+Qed.
+
+Lemma swok_fixok v : swok v -> fixok v.
+Proof. exact: swok_fixok_all.1. Qed.
+
+Lemma forallb_swok_fixok vs : forallb swok vs -> forallb fixok vs.
+Proof. by move=> /forallb_forall H; apply/forallb_forall => x /H; apply: swok_fixok. Qed.
 
 Lemma swok_fresh k n : forallb swok (fresh k n).
 Proof. by elim: n k => //= n IH k; rw IH. Qed.
@@ -73,7 +97,7 @@ by rw forallb_map; apply: (forallb_Forall2 _ _ _ _ IH IH) => x H _.
 Qed.
 
 Lemma swok_fix_vals ρ defs n : forallb swok ρ -> forallb swok (fix_vals ρ defs n).
-Proof. by move=> H; elim: n => //= n ->; rw H. Qed.
+Proof. by move=> H; elim: n => //= n ->; rw H /=; case: nth_error. Qed.
 
 Lemma swok_fix_env ρ defs : forallb swok ρ -> forallb swok (fix_env ρ defs).
 Proof. by move=> H; rw /fix_env forallb_app H andbT; apply: swok_fix_vals. Qed.
@@ -98,25 +122,26 @@ apply: eval_ok_all_mut => //=.
 - by move=> ρ dom codom vd vc _ IHd _ IHc H; rw IHd // IHc.
 - by move=> ρ na d b vd v _ IHd _ IHb H; apply: IHb => /=; rw H IHd.
 - by move=> ρ c _; apply: swok_sconst.
-- by move=> ρ init defs ->.
+- by move=> ρ init defs -> /=; case: nth_error.
 - by move=> ρ l ls v vs _ IHl _ IHls H; rw IHl // IHls.
 - by move=> ρ n b vs v _ _ _ IHb H1 H2; apply: IHb; rw forallb_rev_app H1 H2.
 - by move=> ρ n b vs _ _ H1 H2; rw forallb_rev_app H1 H2.
 - move=> ρ n b vs1 vs2 v1 v _ _ _ _ IHb _ IHp H1; rw forallb_app => /andP [H2 H3].
   by apply: IHp H3; apply: IHb; rw forallb_rev_app H1 H2.
 - by move=> a args vs _ /andP [H1 H2] H3; rw H1 forallb_app H2 H3.
-- by move=> ρ defs i args vs d _ _ _ /andP [H1 H2] H3; rw H1 forallb_app H2 H3.
-- move=> ρ defs i args vs d a aargs _ _ Ha /andP [H1 H2] H3.
+- move=> ρ defs i args vs d _ Hd Hle /andP [/andP [H1 H2] _] H3.
+  by rw H1 forallb_app H2 H3 Hd /=; apply/Nat.leb_le.
+- move=> ρ defs i args vs d a aargs _ _ Ha /andP [/andP [H1 H2] _] H3.
   have H4 : forallb swok (args ++ vs) by rw forallb_app H2 H3.
   have /= -> := nth_error_forallb Ha H4.
   rw H1 andbT.
   by rw forallb_firstn_l // forallb_skipn_l.
-- move=> ρ defs i args vs d ids b vr v _ _ _ _ _ _ _ IHb /andP [H1 H2] H3.
+- move=> ρ defs i args vs d ids b vr v _ _ _ _ _ _ _ IHb /andP [/andP [H1 H2] _] H3.
   by apply: IHb; rw forallb_rev_app forallb_app H2 H3 swok_fix_env.
-- move=> ρ defs i args vs d ids b vr _ _ _ _ _ _ /andP [H1 H2] H3.
+- move=> ρ defs i args vs d ids b vr _ _ _ _ _ _ /andP [/andP [H1 H2] _] H3.
   by rw forallb_rev_app forallb_app H2 H3 swok_fix_env.
 - move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v _ _ _ _ _ E _ _ _ IHb _ IHp
-    /andP [H1 H2] H3.
+    /andP [/andP [H1 H2] _] H3.
   have : forallb swok (vs1 ++ vs2) by rw -E forallb_app H2 H3.
   rw forallb_app => /andP [H4 H5]; apply: IHp H5; apply: IHb.
   by rw forallb_rev_app H4 swok_fix_env.
