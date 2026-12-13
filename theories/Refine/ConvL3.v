@@ -453,7 +453,7 @@ with conv_whd3 : nat → heap → whd3 → heap → whd3 → Prop :=
 | cw3_accu k h1 w1 a1 s1 h2 w2 a2 s2 :
     conv_atom3 k h1 a1 s1 h2 a2 s2 → conv_whd3 k h1 (W3accu w1 a1 s1) h2 (W3accu w2 a2 s2)
 | cw3_eta k h1 d1 h2 d2 h1' r1 h2' r2 :
-    xorb (is_fun3 d1) (is_fun3 d2) →
+    xorb (is_fun3 d1) (is_fun3 d2) = true →
     apply_whd3 D S1 h1 k d1 h1' r1 → apply_whd3 D S2 h2 k d2 h2' r2 →
     conv3 (S k) h1' r1 h2' r2 → conv_whd3 k h1 d1 h2 d2
 
