@@ -129,13 +129,12 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
 - [x] Loop.v: the loop's precondition/invariant is `vm_safe_full` (`vm_step_full`, rooting `rocq_global_data`), discharged by `vm_safe_full_of_l2`
 
 **M2, core fragment** (all handlers except the primitive ones)
-- [ ] fix/cofix: `CLOSUREREC`, `CLOSURECOFIX`, `OFFSETCLOSURE*`, `GRABREC` (with the large-block fix of rocq-prover/rocq PR #22793, part of 9.3.1). Done: fixpoints in L1, the compiler (difftest: 44 fixpoint terms, all EXACT), L2, the L1→L2 simulation, the converse simulation, the stack check and the main theorems (`theories/Lambda/HANDOFF-fix.md`). Open:
+- [ ] Fixpoints: `CLOSUREREC`, `OFFSETCLOSURE*`, `GRABREC` (cofixpoints moved to M4, user decision) (with the large-block fix of rocq-prover/rocq PR #22793, part of 9.3.1). Done: fixpoints in L1, the compiler (difftest: 44 fixpoint terms, all EXACT), L2, the L1→L2 simulation, the converse simulation, the stack check and the main theorems (`theories/Lambda/HANDOFF-fix.md`). Open:
   - done (branch `fix-grab`): signed GRAB operand (user decision): the compiler model emits `GRAB -1` as Rocq does for fixpoint bodies without a leading lambda, L2 decodes it (`Igrabneg`), `wf_lam` no longer restricts the bodies;
   - done (branch `fix-grab`): conversion of two fixpoints (`conv_fix`, `Zfix`), with 9.3.1's `fix_self` re-entry (#22652), proved sound; open: machine-backed re-entries of `conv_fix` in ConvM (`mk_fix_body` runs MAKEACCU code, not in L2);
   - L3 and C: interior (`Infix_tag`) pointers, the type-vector block, GC glue, handlers CLOSUREREC/GRABREC/OFFSETCLOSURE* and their refinement (then drop the `False` cases of `l2_instr`), RefinedC proofs of 9.3.1's code, the large-block branches of #22793 included;
-  - cofixpoints (user decision): a store of mutable cells in L2, used only for cofixpoint bodies that forcing updates in place; the L2↔L3 relation maps cells to the heap blocks the C mutates (#22869 for `mk_cofix_body`).
-- [ ] Strong reduction: `MAKESWITCHBLOCK`, `MAKEACCU`, `BRANCH`, `PROJ` (cofix forcing)
-- [ ] Remaining stack, environment, application and block handlers
+- [ ] Strong reduction: `MAKESWITCHBLOCK`, `MAKEACCU`, `BRANCH` done for the non-cofix cases; `MAKEACCU` (needed by the machine-backed fixpoint re-entries of the conversion), `PROJ` for primitive projections (its cofix-forcing part moved to M4)
+- [ ] Remaining stack, environment, application and block handlers (`SETFIELD`, used only to update a forced cofixpoint, moved to M4)
 - [x] Stack capacity: ghost capacity raised by the stack checks (`Machine/Capacity.v`, `Repr/Loop.v`), static check `stack_ok` sound for L2 runs (`Machine/StackCheck.v`), `CHECK_STACK`/`realloc_rocq_stack` modelled and proved in `Repr/StackRealloc.v` (the C stays trusted, see trusted base); open: `stack_ok` for every compiler output, and the new fixpoint opcodes
 - [x] `convSpecη`: generic one-hole-context congruence rule (replaces per-constructor congruences)
 - [x] L1: compile the return type of matches (`Lcase` type code, with `Lsort`, `Lind`, `Lprod`), needed by `conv_val`; new L2 opcodes GETGLOBAL/PUSHGETGLOBAL with L3 handlers and refinement
@@ -174,6 +173,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
   - extract C helper functions to shrink each proof's context (as `rocq_makeswitchblock_save`; MAKESWITCHBLOCK's part after the save call is a candidate), with `ORIG:` and `DISCREPANCIES.md` rows;
   - reduce `Qed` time: `abstract` large side-condition proofs, or `Opaque`/sealing so the kernel re-check does not unfold;
   - profile before changing (`Set Ltac Profiling`, `scripts/rocq-timing.sh`): the APPLY1 profile was ~45% autorewrite, ~44% `solve_goal`.
+- [ ] M4, cofixpoints (moved from M2, user decision): `CLOSURECOFIX`, `MAKESWITCHBLOCK`'s cofix cases, `PROJ`/`SETFIELD` cofix forcing and memoisation, cofixpoint conversion; design decided with the user: a store of mutable cells in L2, used only for cofixpoint bodies that forcing updates in place, the L2↔L3 relation mapping cells to the heap blocks the C mutates (#22869 for `mk_cofix_body`, part of 9.3.1); L1/L3/C/conversion as for fixpoints
 - [ ] M4, primitive int63: primitive-operation reduction in L0, `CHECK*INT63` handlers with the `CheckPrimArgs` fallback (64-bit native uint63 only)
 - [ ] M5, primitive floats: `CHECK*FLOAT` and `rocq_float64.c`, with trusted external specifications against SpecFloat (Caesium has no floats)
 - [ ] M6, `vm_compute` (last): readback (`vnorm.ml`) and the theorem that `vm_compute` returns a term convertible to its input
