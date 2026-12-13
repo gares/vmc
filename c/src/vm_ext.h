@@ -595,7 +595,7 @@ void step_ENSURESTACKCAPACITY(struct vm_state *s);
 [[rc::ensures("own p : {(L, pc0 + 2, penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk, w, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 2) (penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk) w e x h)]",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACCMANY (St pc0 stk a e x h) (St (pc0 + 2) (penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk) w e x h)}")]]
-[[rc::trust_me]]
+[[rc::tactics("all: try by pe_solve.")]]
 void step_PUSHENVACCMANY(struct vm_state *s);
 
 /* The stack-saving part of MAKESWITCHBLOCK (rocq_interp.c:1279-1295, the
