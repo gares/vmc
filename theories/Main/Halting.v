@@ -1,0 +1,311 @@
+(** * The slice and main theorems without the L1 termination hypothesis
+
+    [Slice.slice_theorem_full], [Main.vm_conv_sound] and
+    [ConvM.vm_conv_sound_m] assume that the L1 code evaluates ([Hterm]:
+    [eval ρ lam v]), because the L1 → L2 simulation goes forward. Their
+    [_halting] versions here replace it by what the C run itself shows:
+    the loop returned, so L2 stops, so L1 terminates
+    ([SimBack.compile_program_terminates]), provided L1 does not go wrong
+    ([~ wrong ρ lam], L1 progress: the VM's typing assumption, see the
+    header of Compile/SimBack.v).
+
+    Composition, per side:
+    - L3 → L2 without L2 safety ([vm_run_full_final]): an L3 run of
+      [vm_step_full] from a state representing an L2 state [s] that reaches
+      [final] is matched by an L2 run from [s] that reaches a state where L2
+      cannot continue (STOP, or a stuck state). This is the induction of
+      [SimSwitch.vm_star_full_refine], which assumes L2 safety to take a
+      step at every state; here a state where L2 has no step ends the run.
+    - L2 → L1 ([compile_program_terminates]): the L2 run of the program is
+      finite, so the term evaluates ([eval_ok], hence [eval]).
+    - Then the theorem with [Hterm].
+
+    The theorems are stated with the same hypotheses as the originals, with
+    [Hterm] replaced by [Hsafe1 : ~ wrong ρ lam], and conclude, besides the
+    original conclusion, that L1 evaluates. [SimBack.eval_ok_not_wrong]:
+    [Hsafe1] follows from [eval_ok] (so from [Hterm] and typing, by
+    [SimTyped.eval_ok_of_typed]), so these theorems generalise the
+    originals. *)
+
+From Stdlib Require Import List PeanoNat ZArith Lia.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICReduction
+  PCUICTyping.
+From VMC.Spec Require Import ConvEta.
+From VMC.Machine Require Import Values Machine.
+From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimBack.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize Conv.
+From VMC.Repr Require Model.
+From VMC.Refine Require Repr.
+From VMC.Refine Require Sim SimSwitch.
+From VMC.Main Require Import Slice Main ConvM.
+From stdpp Require relations.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+Import ListNotations.
+
+(** ** L3 runs to [final] give finite L2 runs *)
+
+Section Final.
+Context (prog : list Z) (gd : list Values.value) (acc_pc : Z) (fw : nat -> Model.word)
+  (gdp : Model.word).
+Hypothesis Hacc : prog_acc acc_pc prog.
+Hypothesis H32 : prog_int32 prog.
+Hypothesis Htc : forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k).
+
+Lemma vm_run_full_final σ σ' s r :
+  Repr.repr_state acc_pc fw σ s -> SimSwitch.repr_gd gd acc_pc fw gdp (Model.st_heap σ) ->
+  relations.rtc (Model.vm_step_full prog acc_pc gdp) σ σ' -> Model.final prog σ' r ->
+  exists s', star prog gd s s' /\ final prog gd s'.
+Proof.
+move=> Hr Hgd Hrun; elim: Hrun s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] s Hr Hgd Hfin.
+- have [Hh _] := VMC.Refine.Sim.final_refine prog gd acc_pc fw Hacc _ _ _ Hr Hfin.
+  by exists s; split; [apply: star_refl|apply: final_halt].
+- case Es: (step prog gd s) => [o|]; last first.
+    by exists s; split; [apply: star_refl|apply: final_stuck].
+  have [s2 [Hs2 [Hr2 Hgd2]]] := SimSwitch.step_full_refine_rel prog gd acc_pc fw gdp Hacc H32 Htc
+    _ _ _ Hr Hgd H12 (ex_intro _ o (step_complete _ _ _ _ Es)).
+  have [s' [Hs' Hf']] := IH s2 Hr2 Hgd2 Hfin.
+  by exists s'; split => //; apply: star_step Hs2 Hs'.
+- have [Hr2 Hgd2] := SimSwitch.gc_step_full_refine gd acc_pc fw gdp
+    _ _ _ Hr Hgd H12.
+  exact: IH s Hr2 Hgd2 Hfin.
+Qed.
+
+End Final.
+
+(** ** One side: the C run gives the L1 evaluation *)
+
+Section Side.
+Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+
+Lemma side_eval_ok gdp lam ρ sp a envv x σ0 σ1 r
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hsafe1 : ~ wrong ρ lam)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak lam ρ envv)
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
+    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists v, eval_ok ρ lam v.
+Proof.
+have [s' [Hs' Hf']] := vm_run_full_final (pg_code P) (pg_globals P) acc_pc fw gdp Hprog_acc
+  Hprog_int32 (compile_program_tailcall ge lam) _ _ _ _ Hload Hgd Hrun Hfinal.
+exact: compile_program_terminates ge lam ak ρ sp a envv x s' Hwf_lam Hsafe1 Hfv Hs' Hf'.
+Qed.
+
+Lemma side_eval gdp lam ρ sp a envv x σ0 σ1 r
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hsafe1 : ~ wrong ρ lam)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak lam ρ envv)
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
+    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists v, eval ρ lam v.
+Proof.
+have [v Hok] := side_eval_ok gdp lam ρ sp a envv x σ0 σ1 r Hwf_lam Hsafe1 Hfv Hprog_acc
+  Hprog_int32 Hload Hgd Hrun Hfinal.
+by exists v; apply: (proj1 eval_ok_eval).
+Qed.
+
+End Side.
+
+(** ** The slice theorem *)
+
+Section SliceHalting.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
+Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+
+(** [slice_theorem_full] with L1 progress ([Hsafe1]) in place of L1
+    termination: the C run that returned shows that the term evaluates. *)
+Theorem slice_theorem_full_halting gdp t σ T lam ρ sp a envv x σ0 σ1 r
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Hsubst : Forall2 (denote Σ) ρ σ)
+    (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
+    (Hwf_lam : wf_lam #|ρ| lam)
+    (Hsafe1 : ~ wrong ρ lam)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak lam ρ envv)
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
+    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists v s' w t',
+    eval ρ lam v /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
+    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+Proof.
+have [v He] := side_eval ge ak acc_pc fw gdp lam ρ sp a envv x σ0 σ1 r Hwf_lam Hsafe1 Hfv
+  Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
+have [s' [w [t' H]]] := slice_theorem_full Σ wfΣ Γ ge ak acc_pc fw gdp t σ T lam ρ v sp a envv x
+  σ0 σ1 r Htrans Hsubst Htyped Hwf_lam He Hfv Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
+by exists v, s', w, t'.
+Qed.
+
+Corollary slice_closed_full_halting gdp t T lam sp a envv x σ0 σ1 r
+    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Htyped : Σ ;;; Γ |- t : T)
+    (Hwf_lam : wf_lam 0 lam)
+    (Hsafe1 : ~ wrong [] lam)
+    (P := compile_program ge lam)
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
+    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists v s' w t',
+    eval [] lam v /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
+    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
+Proof.
+have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
+have := slice_theorem_full_halting gdp t [] T lam [] sp a envv x σ0 σ1 r Htrans (Forall2_nil _)
+  Htyped' Hwf_lam Hsafe1 (fv_loaded_closed ge ak lam envv Hwf_lam) Hprog_acc Hprog_int32 Hload
+  Hgd Hrun Hfinal.
+by rw subst_empty.
+Qed.
+
+End SliceHalting.
+
+(** ** The main theorems *)
+
+Section VMConvHalting.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Variable (ge : glob_env).
+Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
+
+(** [vm_conv_sound] with L1 progress ([Hsafe1], [Hsafe2]) in place of L1
+    termination ([Hterm1], [Hterm2]). *)
+Theorem vm_conv_sound_halting Γ t1 t2 l1 l2
+    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (HR12 : R Γ t1 t2)
+    (Htrans1 : vm_lambda_of_term Σ t1 = Some l1)
+    (Htrans2 : vm_lambda_of_term Σ t2 = Some l2)
+    (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
+    (* L1 progress *)
+    (Hsafe1 : ~ wrong (rel_env #|Γ|) l1)
+    (Hsafe2 : ~ wrong (rel_env #|Γ|) l2)
+    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
+    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
+    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
+    (Hconv : forall v1 v2, eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
+       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
+       conv_val Σ #|Γ| v1 v2) :
+  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+Proof.
+have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
+have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
+exact: (vm_conv_sound Σ wfΣ ge R HR Γ t1 t2 l1 l2
+  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+  HR12 Htrans1 Htrans2 Hwf1 Hwf2
+  (side_eval ge ak1 acc1 fw1 gdp1 l1 _ sp1 a1 envv1 x1 σ01 σ11 r1 Hwf1' Hsafe1 Hfv1 Hprog_acc1
+     Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1)
+  (side_eval ge ak2 acc2 fw2 gdp2 l2 _ sp2 a2 envv2 x2 σ02 σ12 r2 Hwf2' Hsafe2 Hfv2 Hprog_acc2
+     Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2)
+  Hfv1 Hfv2 Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
+  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
+Qed.
+
+Corollary vm_conv_sound_closed_halting t1 t2 l1 l2
+    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (HR12 : R [] t1 t2)
+    (Htrans1 : vm_lambda_of_term Σ t1 = Some l1)
+    (Htrans2 : vm_lambda_of_term Σ t2 = Some l2)
+    (Hwf1 : wf_lam 0 l1) (Hwf2 : wf_lam 0 l2)
+    (Hsafe1 : ~ wrong [] l1)
+    (Hsafe2 : ~ wrong [] l2)
+    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
+    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
+    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
+    (Hconv : forall v1 v2, eval [] l1 v1 -> eval [] l2 v2 ->
+       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
+       conv_val Σ 0 v1 v2) :
+  ∥ Σ ;;; [] |- t1 =η t2 ∥.
+Proof.
+exact: (vm_conv_sound_halting [] t1 t2 l1 l2
+  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+  HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2
+  (fv_loaded_closed ge ak1 l1 envv1 Hwf1) (fv_loaded_closed ge ak2 l2 envv2 Hwf2)
+  Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
+  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
+Qed.
+
+(** [vm_conv_sound_m] (re-entries backed by machine runs) with L1 progress
+    in place of L1 termination. *)
+Theorem vm_conv_sound_m_halting Γ t1 t2 l1 l2
+    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (HR12 : R Γ t1 t2)
+    (Htrans1 : vm_lambda_of_term Σ t1 = Some l1)
+    (Htrans2 : vm_lambda_of_term Σ t2 = Some l2)
+    (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
+    (Hsafe1 : ~ wrong (rel_env #|Γ|) l1)
+    (Hsafe2 : ~ wrong (rel_env #|Γ|) l2)
+    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
+    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
+    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
+    (Hconv : forall v1 v2, eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
+       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
+       conv_val_m ge Σ #|Γ| v1 v2) :
+  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+Proof.
+have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
+have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
+exact: (vm_conv_sound_m Σ wfΣ ge R HR Γ t1 t2 l1 l2
+  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+  HR12 Htrans1 Htrans2 Hwf1 Hwf2
+  (side_eval ge ak1 acc1 fw1 gdp1 l1 _ sp1 a1 envv1 x1 σ01 σ11 r1 Hwf1' Hsafe1 Hfv1 Hprog_acc1
+     Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1)
+  (side_eval ge ak2 acc2 fw2 gdp2 l2 _ sp2 a2 envv2 x2 σ02 σ12 r2 Hwf2' Hsafe2 Hfv2 Hprog_acc2
+     Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2)
+  Hfv1 Hfv2 Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
+  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
+Qed.
+
+End VMConvHalting.
