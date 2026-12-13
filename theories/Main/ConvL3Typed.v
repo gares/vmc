@@ -10,8 +10,8 @@
     stuck matches); the results are typed again, hence [vready].
 
     The fragment the model reads, which [conv_ready] also asserted, is
-    obtained as follows: no fixpoint value is ever read from a word (L3
-    has no representation of [Vinfix] yet, [rreads_fix]); stuck matches
+    obtained as follows: no fixpoint value is ever read as a head normal
+    form (its word is a GRABREC closure, [whd_val3_nofix]); stuck matches
     are stuck on accumulators ([vready], from [swok], which evaluation
     keeps); the non-constant constructors of a matched inductive type
     have tags below [last_non_constant_constructor_tag] ([wf_lam] of the
