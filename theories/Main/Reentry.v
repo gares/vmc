@@ -138,9 +138,8 @@ Definition branch_state (stop : Z) (popstop : nat -> Z) (sw : vswitch) (tc : boo
 Lemma halt_safe c gd s0 s' :
   star c gd s0 s' -> step_rel c gd s' (Halt s') -> VMC.Refine.Sim.safe c gd s0.
 Proof.
-move=> Hs Hh s1 Hs1; have := star_halt_det _ _ _ _ _ Hs1 Hs Hh.
-case=> [s2|s2 s3 s4 Hst _]; first by exists (Halt s2).
-by exists (Continue s3).
+move=> Hs Hh s1 Hs1; have H := star_halt_det _ _ _ _ _ Hs1 Hs Hh.
+inversion H; subst; [by exists (Halt s')|by eexists; eassumption].
 Qed.
 
 Section L3.
@@ -159,7 +158,7 @@ Lemma l3_of_l2_halt vstep prog gd s0 s' σ0 σ1 r :
 Proof.
 move=> Href Hs Hh Hload Hrun Hfin.
 have [s3 [Hs3 [Hh3 Hr3]]] := Href _ _ _ _ Hload Hrun Hfin (halt_safe _ _ _ _ Hs Hh).
-by have <- := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs3 Hs Hh) Hh3.
+by have -> := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs3 Hs Hh) Hh3.
 Qed.
 
 (** The same for the full L3 machine [vm_step_full] (the C loop's
@@ -183,7 +182,7 @@ End L3.
 (** ** Applying a closure: [apply_varray] / [apply_arguments] *)
 
 Lemma apply_ok_ne f vs v : apply_ok f vs v -> vs <> [].
-Proof. by case=> // ρ n b vs1 vs2 v1 v' Hne *; case: vs1 Hne. Qed.
+Proof. by case=> // ρ n b vs1 vs2 v1 v' Hne _ _ _ _ E; apply: Hne; case: vs1 E. Qed.
 
 Section Apply.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
@@ -215,8 +214,8 @@ have [w [s' [Hs [Hvw Hd]]]] := (proj2 (proj2 (sim ge c gd lpos ak))) _ _ _ Happ 
   (Cpos stop) val_unit 0 rest wf s Hf Hvs (fun H => False_ind _ (H erefl)) Hn.
 rw /done_ret in Hd; subst s'.
 exists (mkState (Cpos stop) rest w val_unit 0); split.
-  rw apply_state_entry; exact: star_trans (norm_star _ _ _ _ _ _ _ Hn) Hs.
-by split; first exact: SR_stop Hq.
+  rw apply_state_entry; exact: star_trans (norm_star _ _ _ _ Hn) Hs.
+by split; first by apply: SR_stop; exact: Hq.
 Qed.
 
 End Apply.
