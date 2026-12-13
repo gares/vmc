@@ -18,6 +18,9 @@ From VMC.Repr Require Import RulesExt.
 From VMC.Repr Require Import ModelExt2.
 From VMC.Repr Require Import RulesExt2.
 From VMC.Repr Require Import ModelSwitch.
+From VMC.Repr Require Import RulesPenv.
+From VMC.Repr Require Import RulesSave.
+From VMC.Repr Require Import RulesMsb.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_ext.c]. *)
@@ -41,7 +44,7 @@ Section proof_step_GETGLOBAL.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
     all: try by vm_side.
-    all: try by move=> ?; apply: handler_getglobal; first [eassumption|done|lia|vm_lookup].
+    all: try by (try move=> ?); apply: handler_getglobal; first [eassumption|done|lia|vm_lookup].
     all: print_sidecondition_goal "step_GETGLOBAL".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_GETGLOBAL".
   Qed.
