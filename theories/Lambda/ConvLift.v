@@ -25,7 +25,7 @@ From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduction PCUICLiftSubst
-  PCUICReduction PCUICTyping PCUICSigmaCalculus.
+  PCUICReduction PCUICTyping PCUICSigmaCalculus PCUICOnFreeVars PCUICClosed PCUICClosedTyp.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -1261,3 +1261,108 @@ Proof. exact: eval_ren. Qed.
 Lemma apply_reindex k g vs v :
   apply g vs v -> apply (reindex k g) (map (reindex k) vs) (reindex k v).
 Proof. exact: apply_ren. Qed.
+
+(** ** Code for a closed term is closed *)
+
+Lemma lob_Forall (Q : branch term -> lambda -> Prop) ctors brs lbs cs bs :
+  lambda_of_branches ctors brs (map Some lbs) = Some (cs, bs) -> Forall2 Q brs lbs ->
+  Forall (fun lb => exists br, Q br lb /\ #|bcontext br| = 0) cs /\
+  Forall (fun p => exists br, Q br p.2 /\ #|bcontext br| = #|p.1|) bs.
+Proof.
+move=> E HQ; elim: HQ ctors cs bs E => [|br lb brs' lbs' Hbr _ IH] [|cd ctors] cs bs //=.
+- by case=> <- <-.
+- case: ifP => // /andP [_ /Nat.eqb_spec Hlen].
+  case E: (lambda_of_branches ctors brs' (map Some lbs')) => [[cs' bs']|] //.
+  have [IHc IHb] := IH _ _ _ E.
+  case: Nat.eqb_spec => Ha [<- <-].
+  + by split => //; constructor => //; exists br; split => //; lia.
+  + split => //; constructor => //; exists br; split => //=.
+    by rw List.length_rev length_map.
+Qed.
+
+Section OtrClosedn.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+
+Lemma sred_closedn k t t1 : sred Σ t t1 -> closedn k t -> closedn k t1.
+Proof.
+move=> H Ht; have [Hr] := H [] ids; rw !subst_ids in Hr.
+rw closedP_on_free_vars in Ht; rw closedP_on_free_vars.
+exact: (@PCUICClosedTyp.red_on_free_vars _ _ _ _ _ _ wfΣ Hr Ht erefl).
+Qed.
+
+Lemma closedn_body k n B :
+  0 < n -> closedn (S k) B -> closedn (k + n) (mkApps (lift0 (n - 1) B) (rels (n - 1))).
+Proof.
+move=> Hn HB; rw closedn_mkApps; apply/andP; split.
+- have := closedn_lift (n - 1) (S k) 0 B HB.
+  by rw (_ : S k + (n - 1) = k + n); first lia.
+- have : forall r, r <= k + n -> forallb (closedn (k + n)) (rels r).
+    by elim=> //= r IH Hr; rw IH; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
+  by apply; lia.
+Qed.
+
+(** Code for a term closed under [k] is closed under [k]. *)
+Lemma otr_closedn l : forall k t, otr Σ t l -> closedn k t -> closedL k l.
+Proof.
+elim/lambda_ind_otr: l.
+- move=> n k t /otr_Lrel_inv Hr Ht.
+  by have := sred_closedn _ _ _ Hr Ht.
+- move=> ns b IH k t /otr_Llam_inv [Hn H] Ht /=.
+  apply: IH H _; rw closedn_mkApps; apply/andP; split.
+  + by have := closedn_lift #|ns| k 0 t Ht.
+  + have : forall r, r <= k + #|ns| -> forallb (closedn (k + #|ns|)) (rels r).
+      by elim=> //= r IHr Hr; rw IHr; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
+    by apply; lia.
+- move=> f args IHf IHa k t /otr_Lapp_inv [h [targs [Hr [_ [Hh Ha]]]]] Ht /=.
+  move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps => /andP [Hch Hcargs].
+  rw (IHf _ _ Hh Hch) /=.
+  elim: Ha IHa Hcargs => //= x y l l' Hxy _ IH /Forall_cons_iff [Hy IHl] /andP [Hx Hl].
+  by rw (Hy _ _ Hxy Hx) (IH IHl Hl).
+- by [].
+- move=> tag args IHa k t
+    /otr_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [Hr [_ [_ [_ [_ Ha]]]]]]]]]]]]] Ht /=.
+  move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps forallb_app => /andP [_ /andP [_ Hcargs]].
+  elim: Ha IHa Hcargs => //= x y l l' Hxy _ IH /Forall_cons_iff [Hy IHl] /andP [Hx Hl].
+  by rw (Hy _ _ Hxy Hx) (IH IHl Hl).
+- move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs k t
+    /otr_Lcase_inv [p [c [brs [mib [oib [lt [ns [lbs [cs' [bs'
+      [Hr [Hc [_ [_ [_ [Hlt [Hns [Ept [Hlbs [Eb Ebrs]]]]]]]]]]]]]]]]]]]] Ht.
+  case: Ebrs => ? ?; subst cs' bs'.
+  move: (sred_closedn _ _ _ Hr Ht) => /= /andP [/andP [Hp Hcc] Hbrs].
+  move: Hp; rw /test_predicate_k => /andP [_ Hret].
+  rw (IHsc _ _ Hc Hcc) andbT.
+  have Hpt : closedL k pt.
+    rw Ept; apply: closedL_mkLlam; apply: (IHpt _ _ Ept (k + #|ns|) _ Hlt).
+    by rw Hns Nat.add_comm.
+  rw Hpt /=.
+  have HQ : Forall2 (fun br lb => otr Σ (bbody br) lb /\ closedn (#|bcontext br| + k) (bbody br)) brs lbs.
+    elim: Hlbs Hbrs {Eb} => //= br lb brs' lbs' Hb _ IH /andP [/andP [_ Hcb] Hrest].
+    by constructor; [split | apply: IH].
+  have [Hcs Hbs] := lob_Forall _ _ _ _ _ _ Eb HQ.
+  apply/andP; split.
+  + elim: Hcs IHcs => //= x l [br [[Hb Hcb] H0]] _ IH /Forall_cons_iff [Hx IHl].
+    rw IH // (Hx _ _ Hb) //; by rw H0 in Hcb.
+  + elim: Hbs IHbs => //= -[ids x] l [br [[Hb Hcb] H0]] _ IH /Forall_cons_iff [Hx IHl] /=.
+    rw IH // (Hx _ _ Hb) //; by rw -H0 Nat.add_comm.
+- by [].
+- by [].
+- move=> d c IHd IHc IHb k t /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn HB]]]]]]]]] Ht.
+  subst c; move: (sred_closedn _ _ _ Hr Ht) => /= /andP [HcA HcB].
+  rw (IHd _ _ HA HcA) /=.
+  apply: (IHb _ _ erefl _ _ HB).
+  exact: closedn_body.
+- move=> na d b IHd IHb k t /otr_Llet_inv [h [pre [a [post [Hr [Ha Hb]]]]]] Ht /=.
+  move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps forallb_app /= => /andP [Hh /andP [Hpre /andP [Hca Hpost]]].
+  rw (IHd _ _ Ha Hca) /=.
+  apply: IHb Hb _; rw closedn_mkApps forallb_app /=.
+  have Hl1 x : closedn k x -> closedn (S k) (lift0 1 x).
+    by move=> Hx; have := closedn_lift 1 k 0 x Hx; rw Nat.add_1_r.
+  have Hpre' : forallb (closedn (S k)) (map (lift0 1) pre).
+    by rw forallb_map; apply: forallb_impl_Forall Hpre; apply/Forall_forall => x _; apply: Hl1.
+  have Hpost' : forallb (closedn (S k)) (map (lift0 1) post).
+    by rw forallb_map; apply: forallb_impl_Forall Hpost; apply/Forall_forall => x _; apply: Hl1.
+  by rw (Hl1 _ Hh) Hpre' Hpost'.
+- by [].
+Qed.
+
+End OtrClosedn.
