@@ -16,7 +16,8 @@ the target, so the results hold for 9.3.1 (PLAN.md, "Target: Rocq 9.3.1").
 | `Lets.v` | 63 | 63 | 0 | **0** | 63 (26) | 0 | 9 |
 | `Fix.v` | 44 | 44 | 0 | **0** | 44 (4) | 0 | 0 |
 | `Consts.v` | 28 | 17 | 11 | **0** | 17 (11) | 11 | 0 |
-| **Total** | **227** | **213** | **14** | **0** | 213 (54) | 14 | 9 |
+| `Proj.v` | 16 | 16 | 0 | **0** | 16 (0) | 0 | 0 |
+| **Total** | **243** | **229** | **14** | **0** | 229 (54) | 14 | 9 |
 
 ## SKIP
 
@@ -29,6 +30,11 @@ the target, so the results hold for 9.3.1 (PLAN.md, "Target: Rocq 9.3.1").
 
 ## What the new terms cover
 
+- **`Proj.v`, 16 terms, all EXACT (primitive projections):** projections of
+  constructors (a block, then PROJ), of variables and of the free variables
+  of open terms (accumulators: the `ATOM_PROJ_TAG` atom at run time), nested
+  projections, projections as arguments, in tail position, of matches, in
+  lets and in a fixpoint body.
 - **`Lets.v`, 25 new terms, all EXACT:**
   - lets whose definition is a closure, a match, a fixpoint, a type or a
     sort;
