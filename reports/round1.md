@@ -67,10 +67,14 @@
   - hard stop: 3 min per command;
   - memory: a 20 GB cap on every Rocq run, added after a runaway `rw` took one worker to 42 GB and the kernel's OOM killer took the session down.
   - Heavy runs take turns through one `flock` lock.
-- **Full build:** about 10 min wall-clock and about 63 CPU-min on 8 cores (111 Rocq files, 59k lines, plus 126 RefinedC proof files).
-- **RefinedC:** 947 CPU-s after the speed-up, down from 1289 s (−23% against a corrected baseline). The main gains came from cheaper rewriting and from extracting shared C helpers (return-frame pop, CLOSUREREC).
-  - Every file is under 2 min; the largest takes 32 s.
-  - One step is over 10 s: MAKESWITCHBLOCK, 16 s. Further optimisation is on hold, to be done together with the user.
+- **Checking all proofs, one file at a time:** 22.6 CPU-min (`logs/proof-timing/2026-12-14.tsv`, 243 files, all ok).
+  - RefinedC (L4) accounts for 17 min of it; the hand-written theories for about 5.5 min.
+  - A full parallel `dune build` takes about 10 min wall-clock on 8 cores.
+  - Size: 111 Rocq files, 59k lines.
+- **RefinedC speed-up:** down from 1289 s to 947 s of CPU (−23% against a corrected baseline). The main gains came from cheaper rewriting and from extracting shared C helpers (return-frame pop, CLOSUREREC).
+  - Every file is under 2 min.
+  - Steps over 10 s: MAKESWITCHBLOCK, 16 s. Further optimisation is on hold, to be done together with the user.
+- **Timing noise:** APPTERM showed one-off outliers twice: a 53 s step in the full run, against 4.4 s when rerun alone, and 90 s in the speed-up's baseline. PUSHENVACCMANY behaved similarly (13.7 s against 9.3 s). Single runs of the RefinedC proofs are noisy, so judge thresholds on reruns.
 - **Interactive proving:** subagents use the rocq MCP server with the same 180 s step limit.
 
 ## Cost (development, 2026-12-12 07:40 → 2026-12-14 11:30, about 52 h wall-clock)
@@ -84,7 +88,22 @@
 | Output | 644 commits, 111 Rocq files (59k lines), 4.7k lines of verified C |
 
 - Cost is dominated by cache reads of long subagent contexts. Of the output tokens, 89% are written by subagents doing proofs.
-- The per-layer and per-opcode breakdown (tokens and proof CPU) comes from `scripts/cost-report.sh`. Its input, a full `proof-timing` run, is in progress; the result goes to `reports/cost-2026-12-14.md`.
+- **Per layer** (`reports/cost-2026-12-14.md`, from `scripts/cost-report.sh`). The split of tokens over layers is a heuristic based on the files each agent edited.
+
+  | Layer | USD (est.) | Share | Proof CPU |
+  |---|---|---|---|
+  | L0 spec | 12 | 0.6% | 9 s |
+  | L1 λ-IR and conversion | 357 | 17.5% | 1.1 min |
+  | L2 machine and compiler | 388 | 19.0% | 1.3 min |
+  | L3 memory model | 383 | 18.8% | 57 s |
+  | L2–L3 refinement | 112 | 5.5% | 33 s |
+  | L4 verified C | 206 | 10.1% | 17.0 min |
+  | Integration (main theorems) | 270 | 13.2% | 1.5 min |
+  | Tooling and difftests | 98 | 4.8% | – |
+  | Coordination | 185 | 9.1% | – |
+  | Unattributed | 30 | 1.5% | – |
+
+- **Per instruction:** the L4 cost per opcode is in `reports/cost-2026-12-14-opcodes.tsv`. APPTERM is the most expensive opcode, at about 25 USD and 68 M tokens.
 
 ## Next
 
