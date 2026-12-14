@@ -29,6 +29,10 @@
     spine-convertible terms have eta-convertible types), and the head part
     of [em_frame_case] ([VmEtaSpine.em_frame_case_head]: same inductive
     type, eta-convertible parameters, binder contexts equal up to names).
+    [em_frame_proj] ([VmEtaSpine.em_frame_proj_of_inv]: same record type,
+    hence the same projection for the same index) needs, as the
+    projections of [spine_types], monomorphic inductive types
+    ([VmInv.mono_inds]).
     The result is [eta_meta_of_inv]. *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -94,6 +98,9 @@ Proof.
 Qed.
 
 Context (Hinv : eta_inv Σ).
+(** monomorphic inductive types, for [em_frame_proj] and the spines with
+    projections ([VmEtaSpine.spine_types]) *)
+Context (Hmono : mono_inds Σ).
 
 (** ** [em_relevance] *)
 
@@ -161,7 +168,7 @@ Lemma em_frame_case_of_inv (Hcase : case_bodies_meta) Γ c1 c2 ci1 p1 brs1 ci2 p
 Proof.
   move=> HR Ho Hs Hc.
   have [_ [_ [Hpars Hpctx]]] :=
-    em_frame_case_head Σ wfΣ Hinv _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+    em_frame_case_head Σ wfΣ Hinv Hmono _ _ _ _ _ _ _ _ _ _ _ HR Hs.
   split => //; split => //.
   by move=> Ha Hb; exact: Hcase _ _ _ _ _ _ _ _ _ _ _ HR Ho Hs Hc Ha Hb.
 Qed.
@@ -176,6 +183,7 @@ Proof.
   - exact: em_ctor_of_inv.
   - exact: em_frame_app_of_inv.
   - exact: em_frame_case_of_inv.
+  - exact: em_frame_proj_of_inv.
 Qed.
 
 End Derive.
