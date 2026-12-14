@@ -111,6 +111,16 @@ Definition no_branch (brs : lam_branches) (v : L.value) : Prop :=
   | L.Vaccu _ _ => False
   end.
 
+(** No rule of [eval_ok] applies to the projection of index [n] of [v]:
+    not a block, or a block without the field (L1 is stuck; the VM reads
+    any non-accumulator's field). *)
+Definition no_field (n : nat) (v : L.value) : Prop :=
+  match v with
+  | L.Vblock _ vs => nth_error vs n = None
+  | L.Vaccu _ _ => False
+  | _ => True
+  end.
+
 (** A recursive argument on which a fixpoint neither unfolds nor
     accumulates: neither a constructor nor an accumulator (a closure, a
     fixpoint or a product). The VM unfolds the fixpoint on it (GRABREC
@@ -149,6 +159,9 @@ Inductive wrong (sl : nat -> Prop) : L.env -> lambda -> Prop :=
 | w_prod_codom ρ dom codom : wrong sl ρ codom -> wrong sl ρ (Lprod dom codom)
 | w_let_def ρ na d b : wrong sl ρ d -> wrong sl ρ (Llet na d b)
 | w_let_body ρ na d b vd : eval_ok ρ d vd -> wrong sl (vd :: ρ) b -> wrong sl ρ (Llet na d b)
+| w_proj_arg ρ p c : wrong sl ρ c -> wrong sl ρ (Lproj p c)
+| w_proj_nofield ρ p c v : eval_ok ρ c v -> no_field (proj_arg p) v -> wrong sl ρ (Lproj p c)
+| w_proj_slot ρ p c v : eval_ok ρ c v -> slot sl v -> wrong sl ρ (Lproj p c)
 
 with wrong_args (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
 | wa_head ρ l ls : wrong sl ρ l -> wrong_args sl ρ (l :: ls)
@@ -199,7 +212,8 @@ Arguments w_rel {sl}. Arguments w_app_args {sl}. Arguments w_app_f {sl}. Argumen
 Arguments w_makeblock {sl}. Arguments w_case_scrut {sl}. Arguments w_case_nomatch {sl}.
 Arguments w_case_slot {sl}. Arguments w_case_int {sl}. Arguments w_case_block {sl}.
 Arguments w_prod_dom {sl}. Arguments w_prod_codom {sl}. Arguments w_let_def {sl}.
-Arguments w_let_body {sl}. Arguments wa_head {sl}. Arguments wa_tail {sl}.
+Arguments w_let_body {sl}. Arguments w_proj_arg {sl}. Arguments w_proj_nofield {sl}.
+Arguments w_proj_slot {sl}. Arguments wa_head {sl}. Arguments wa_tail {sl}.
 Arguments wap_notfun {sl}. Arguments wap_exact {sl}. Arguments wap_over_body {sl}.
 Arguments wap_over {sl}. Arguments wap_fix_nodef {sl}. Arguments wap_fix_rarg {sl}.
 Arguments wap_fix_slot {sl}. Arguments wap_fix_exact {sl}. Arguments wap_fix_over_body {sl}.
@@ -299,6 +313,12 @@ apply: eval_ok_all_mut.
   have E := IHd _ ltac:(eassumption); subst; exact: IHb.
 - by move=> ρ c0 v' H; inversion H.
 - by move=> ρ init defs v' H; inversion H.
+- move=> ρ p c tag vs v _ IHc Hn v' H; inversion H; subst;
+    have E := IHc _ ltac:(eassumption); try discriminate E.
+  by case: E => ? ?; subst; congruence.
+- move=> ρ p c a args _ IHc v' H; inversion H; subst;
+    have E := IHc _ ltac:(eassumption); try discriminate E.
+  by case: E => ? ?; subst.
 - by move=> ρ vs' H; inversion H.
 - move=> ρ l ls v vs _ IHl _ IHls vs' H; inversion H; subst.
   by rw (IHl _ ltac:(eassumption)) (IHls _ ltac:(eassumption)).
@@ -370,6 +390,12 @@ apply: eval_sl_all_mut.
   by have E := Hde _ _ _ (Ho _ _ _ Hd) _ ltac:(eassumption); subst.
 - by move=> ρ c0 H; inversion H.
 - by move=> ρ init defs H; inversion H.
+- move=> ρ p c tag vs v Hs IHs Hn H; inversion H; subst => //;
+    have E := Hde _ _ _ (Ho _ _ _ Hs) _ ltac:(eassumption); subst.
+  + by match goal with Hn' : no_field _ _ |- _ => move: Hn'; rw /no_field Hn end.
+  + by case: (Hsb tag vs).
+- move=> ρ p c a args Hs IHs Hns H; inversion H; subst => //;
+    have E := Hde _ _ _ (Ho _ _ _ Hs) _ ltac:(eassumption); subst => //.
 - by move=> ρ H; inversion H.
 - by move=> ρ l ls v vs _ IHl _ IHls H; inversion H; subst.
 - move=> ρ n b vs v Hne Hn _ IHb H; inversion H; subst; first [done|lia|len_contra].
@@ -685,6 +711,32 @@ have [v Hv] := IHb (vd :: ρ) (fun H => Hnw (w_let_body _ _ _ _ _ (ok_of_sl _ _ 
   (funs_le _ _ Le3 Hfuns) (cenv_ok_local _ _ _ Hcenv) Hm2' Henv2 Hnp2 Htr2 Hsh2
   (fin_star _ _ _ _ _ Hfin (star_trans _ _ _ _ _ Hs1 Hs2)).
 by exists v; apply: sl_let Hd Hv.
+Qed.
+
+(** *** Projections *)
+
+(** The argument evaluates; L1 then reads its field, or builds the
+    projection atom: it does not go wrong, so the value has the field. *)
+Lemma back_proj n ρ p cx :
+  (forall ρ, B_eval n ρ cx) -> B_eval n ρ (Lproj p cx).
+Proof.
+move=> IHc Hnw r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr
+  Hsh Hfin.
+move: Hwf => /= Hwc.
+apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+have [v Hv] := IHc ρ (fun H => Hnw (w_proj_arg _ _ _ H)) r sz (Kproj (proj_arg p) :: cont) code
+  st1 st' FV tt s R Hwc Hc Hok1 Hpre Hfuns Hcenv Hm Henv ltac:(exact: npops0)
+  (tail_ret_none (Kproj (proj_arg p) :: cont) sz erefl) (shape_none (Kproj (proj_arg p) :: cont) R erefl)
+  Hfin.
+have Hokv := ok_of_sl _ _ _ Hv.
+have Hnf : ~ no_field (proj_arg p) v by move=> H; apply: Hnw; exact: w_proj_nofield _ _ _ _ Hokv H.
+case: v Hv Hokv Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args] Hv Hokv Hnf; try by case: Hnf.
+- case E: (nth_error vs (proj_arg p)) => [v|]; last by case: Hnf.
+  by exists v; apply: sl_proj Hv E.
+- have Hns : ~ slot sl (L.Vaccu a args).
+    by move=> Hs; apply: Hnw; exact: w_proj_slot _ _ _ _ Hokv Hs.
+  by eexists; apply: sl_proj_accu Hv Hns.
 Qed.
 
 (** *** Matches *)
@@ -1242,7 +1294,7 @@ Lemma back_eval n :
 Proof.
 move=> Hb.
 elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
-  |ci pt sc brs _ IHsc IHc IHb|s0|ind|d cd IHd IHcd|na d b IHd IHb|sc|init defs _] ρ.
+  |ci pt sc brs _ IHsc IHc IHb|s0|ind|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx] ρ.
 - move=> Hnw r sz cont code st st' FV tt s R /Nat.ltb_lt Hk *.
   have [v Hv] : exists v, nth_error ρ k = Some v.
     by case E: (nth_error ρ k) => [v|]; [exists v|move/nth_error_None: E; lia].
@@ -1281,6 +1333,7 @@ elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
 - by move=> *; eexists; apply: sl_val.
 - (* a block of fixpoints: CLOSUREREC *)
   by move=> *; eexists; apply: sl_fix.
+- exact: back_proj.
 Qed.
 
 Lemma back_level n :
