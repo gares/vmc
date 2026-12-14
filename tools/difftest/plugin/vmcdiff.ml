@@ -301,6 +301,7 @@ type ctx = {
   env : Environ.env;
   mutable inds : inductive list;
   mutable sorts : (Sorts.t * M.Sort.t) list;
+  mutable consts : Constant.t list;
 }
 
 let ind_index ctx ind =
@@ -323,6 +324,22 @@ let bytestring (s : string) : M.String.t =
   let rec go i = if i >= String.length s then M.String.EmptyString
     else M.String.String ((Obj.magic (Char.code s.[i]) : M.byte), go (i + 1)) in
   go 0
+
+let rec string_of_bytestring = function
+  | M.String.EmptyString -> ""
+  | M.String.String (b, s) -> String.make 1 (Char.chr (Obj.magic b : int)) ^ string_of_bytestring s
+
+(* Global constants are numbered by order of appearance too: the model
+   only compares their names for equality (the sharing of relocations, the
+   [ConstKey] atoms); the name is the number, as a byte string. *)
+let const_index ctx c =
+  let rec find k = function
+    | [] -> ctx.consts <- ctx.consts @ [c]; k
+    | c' :: l -> if Constant.CanOrd.equal c c' then k else find (k + 1) l in
+  find 0 ctx.consts
+
+let model_const ctx c : M.kername =
+  (M.MPfile [], bytestring (string_of_int (const_index ctx c)))
 
 (* Sorts as MetaRocq quotes them: [Set] is [Type] of the level [lzero], a
    universe is the set of its level expressions (a sorted list, kept
@@ -410,12 +427,15 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
   | Genlambda.Lvar _ -> raise (Outside "Lvar")
   | Genlambda.Levar _ -> raise (Outside "Levar")
-  | Genlambda.Lconst _ ->
-    (* global constants: no [tConst] in Translate.v, no [Lconst] in L1, no
-       [Kgetglobal]/[Reloc_getglobal] in the compiler model (PLAN.md);
+  | Genlambda.Lconst (kn, u) ->
+    (* a global constant, after genlambda's [get_alias] (its unused
+       arguments are already the dummy [Lint 0] in the application); the
+       universe-polymorphic case ([Ksubstinstance]) is outside the model;
        constants marked [Register Inline] are unfolded by genlambda and
        never reach this case *)
-    raise (Outside "Lconst (global constant, not in the model)")
+    if not (UVars.Instance.is_empty u) then
+      raise (Outside "Lconst with a universe instance (universe-polymorphic constant)");
+    M.Lconst (model_const ctx kn)
   | Genlambda.Lproj (p, c) ->
     (* the projection's inductive type, number of parameters and index
        (PCUIC's [projection], Syntax.v); the compiler reads the index *)
@@ -449,7 +469,11 @@ let model_compile ctx (lam : M.lambda) : compiled =
     M.ge_rtbl = (fun ind ->
         List.map (fun (t, a) -> nat_of_int t, nat_of_int a) (Array.to_list (rtbl_of ctx (ind_of ind))));
     M.ge_sort_key = (fun s -> nat_of_int (index_of (fun s (_, s') -> s = s') s ctx.sorts));
-    M.ge_ind_key = (fun ind -> ind.M.inductive_ind) } in
+    M.ge_ind_key = (fun ind -> ind.M.inductive_ind);
+    (* the payload name of a [ConstKey] atom and the linked value of a
+       slot: read by [Emit.globals] only, not by the code *)
+    M.ge_const_key = (fun _ -> M.O);
+    M.ge_const_val = (fun _ -> M.Vint0 M.Z0) } in
   let cp = M.compile ge lam in
   let code, relocs = M.to_memory cp.M.cp_segments in
   let words = Array.of_list (List.map int_of_z code) in
@@ -462,7 +486,10 @@ let model_compile ctx (lam : M.lambda) : compiled =
       "sort " ^ sort_string (fst (List.nth ctx.sorts (int_of_nat (ge.M.ge_sort_key s))))
     | M.Reloc_const (M.Const_ind ind) ->
       "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive ctx.env (ind_of ind))
-    | M.Reloc_const (M.Const_val c) -> "val " ^ sconst_string c in
+    | M.Reloc_const (M.Const_val c) -> "val " ^ sconst_string c
+    | M.Reloc_getglobal (_, kn) ->
+      let k = int_of_string (string_of_bytestring kn) in
+      "global " ^ Constant.to_string (List.nth ctx.consts k) in
   let relocs = Array.of_list (List.map reloc_string relocs) in
   let slot p =
     let id = words.(p) in
@@ -543,6 +570,7 @@ let rec pp_mlam (l : M.lambda) : string =
            Printf.sprintf "rarg %d : %s := %s" (int_of_nat d.M.lf_rarg)
              (pp_mlam d.M.lf_type) (pp_mlam d.M.lf_body)) defs))
   | M.Lproj (p, c) -> Printf.sprintf "(proj %d %s)" (int_of_nat p.M.proj_arg) (pp_mlam c)
+  | M.Lconst (_, kn) -> "const:" ^ string_of_bytestring kn
 
 (* The optimiser: the extracted [Optimize.optimize] on the term before
    optimisation, against [Genlambda.optimize]. *)
@@ -576,7 +604,7 @@ let rec let_of_var (l : M.lambda) : bool =
   match l with
   | M.Llet (_, M.Lrel _, _) -> true
   | M.Llet (_, d, b) -> let_of_var d || let_of_var b
-  | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ -> false
+  | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ | M.Lconst _ -> false
   | M.Llam (_, b) -> let_of_var b
   | M.Lapp (f, a) -> let_of_var f || any a
   | M.Lmakeblock (_, a) -> any a
@@ -599,7 +627,7 @@ let check name nopen (c : Constr.t) =
   let env = Global.env () in
   let ctx_rel, body = Term.decompose_lambda_n_decls nopen c in
   let env = Environ.push_rel_context ctx_rel env in
-  let ctx = { env; inds = []; sorts = [] } in
+  let ctx = { env; inds = []; sorts = []; consts = [] } in
   let mlam = ref None in
   let verdict, details =
     try

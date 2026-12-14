@@ -60,6 +60,8 @@ let nat_of_int n = nat_of_int_acc M.O n
 type qctx = {
   vctx : Vmcdiff.ctx;                                  (* sorts, for [model_sort] *)
   mutable minds : (Names.MutInd.t * M.kername) list;   (* inductive blocks met *)
+  mutable qconsts : (Names.Constant.t * M.kername * M.term0 option) list;
+    (* constants met, oldest first: a body names only older constants *)
 }
 
 let kername_of (mind : Names.MutInd.t) : M.kername =
@@ -97,8 +99,30 @@ let model_env q : M.PCUICEnvironment.global_env_ext =
           List.map nat_of_int (Array.to_list p.Declarations.mind_consnrealargs))
           mib.Declarations.mind_packets) in
       ((kn, nat_of_int mib.Declarations.mind_nparams), bodies)) q.minds)
+    (List.rev_map (fun (_, kn, b) -> (kn, b)) q.qconsts)
 
-let rec quote q (c : Constr.t) : M.term0 =
+(* A constant is named by its kernel name; its body (if transparent and
+   monomorphic) is quoted when the constant is first met, so that the
+   constants it names come before it. Polymorphic, primitive and symbol
+   constants are outside the model. *)
+let rec register_const q (c : Names.Constant.t) : M.kername =
+  match List.find_opt (fun (c', _, _) -> Names.Constant.CanOrd.equal c c') q.qconsts with
+  | Some (_, kn, _) -> kn
+  | None ->
+    let cb = Environ.lookup_constant c q.vctx.env in
+    let open Declarations in
+    if Declareops.constant_is_polymorphic cb then
+      raise (Outside "universe-polymorphic constant");
+    let body = match cb.const_body with
+      | Def b -> Some (quote q b)
+      | Undef _ | OpaqueDef _ -> None
+      | Primitive _ -> raise (Outside "primitive constant")
+      | Symbol _ -> raise (Outside "symbol") in
+    let kn = (M.MPfile [], bytestring (Names.Constant.to_string c)) in
+    q.qconsts <- q.qconsts @ [c, kn, body];
+    kn
+
+and quote q (c : Constr.t) : M.term0 =
   let open Constr in
   match kind c with
   | Rel n -> M.TRel (nat_of_int (n - 1))
@@ -120,7 +144,9 @@ let rec quote q (c : Constr.t) : M.term0 =
       (List.map (fun (bnas, b) -> anons bnas, quote q b) (Array.to_list brs))
   | LetIn _ -> raise (Outside "let-in (tLetIn is not translated, Translate.v)")
   | Cast _ -> raise (Outside "cast")
-  | Const _ -> raise (Outside "constant")
+  | Const (c, u) ->
+    if not (UVars.Instance.is_empty u) then raise (Outside "constant with a universe instance");
+    M.TConst (register_const q c, [])
   | Var _ -> raise (Outside "section variable")
   | Evar _ | Meta _ -> raise (Outside "existential variable")
   | Proj (p, _, c) ->
@@ -161,7 +187,7 @@ let real_side env t1 t2 : answer =
 let model_side q t1 t2 : answer * M.lambda * M.lambda =
   let p1 = quote q t1 and p2 = quote q t2 in
   let sigma = model_env q in
-  let lam p = match M.vm_lambda_of_term (fst sigma) p with
+  let lam p = match M.vm_code_of_term (fst sigma) p with
     | Some l -> l
     | None -> raise (Outside "vm_lambda_of_term rejects it (Translate.v)") in
   let l1 = lam p1 and l2 = lam p2 in
@@ -241,7 +267,7 @@ type verdict =
 let results : (string * verdict) list ref = ref []
 
 let check name env sigma t1 t2 =
-  let q = { vctx = { env; inds = []; sorts = [] }; minds = [] } in
+  let q = { vctx = { env; inds = []; sorts = []; consts = [] }; minds = []; qconsts = [] } in
   let details = ref Pp.(mt ()) in
   let verdict =
     try

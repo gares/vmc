@@ -47,8 +47,17 @@ Section Back.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 (** The function slots the values may hold ([Sim.vr_slot]). *)
 Variable (sl : nat -> Prop).
+(** The compiled bodies of the constants, and the linking hypothesis. *)
+Variable (G : ctable).
+Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
 
 #[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
+#[local] Abbreviation wrong := (wrong G).
+#[local] Abbreviation wrong_apply := (wrong_apply G).
+#[local] Abbreviation apply_sl := (apply_sl G).
+#[local] Abbreviation eval_sl := (eval_sl G).
+#[local] Abbreviation switch_safe := (switch_safe G).
+#[local] Abbreviation run_switch_sl := (run_switch_sl G).
 #[local] Abbreviation arel := (arel ge c gd lpos ak sl).
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation matchk := (matchk ge c gd lpos).
@@ -71,7 +80,7 @@ have Hwne : ws ++ [] <> [].
 have [s Hnorm] := norm_entry ge c gd lpos ak sl f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest Hf
   (not_wrong_fun _ _ Hnw) Hwne.
 move: Hn; rw apply_state_entry => Hn.
-have Hb := (proj2 (proj2 (back_sl ge c gd lpos ak sl n))) f vs Hnw Hne.
+have Hb := (proj2 (proj2 (back_sl ge c gd lpos ak sl G Hcs n))) f vs Hnw Hne.
 exact: (Hb wf ws [] (Cpos stop) val_unit 0 rest wf s Hf Hvs Hnorm
   (fin_star _ _ _ _ _ Hn (norm_star _ _ _ _ Hnorm))).
 Qed.
@@ -100,7 +109,7 @@ have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
 have Henv : env_rel ge c gd lpos ak sl ρ r sz FV R :=
   env_rel_saved ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
 move: Hn; rw /type_state Etc => Hn.
-exact: (proj1 (back_sl ge c gd lpos ak sl n)) ρ pt Hnw r sz [Kpop sz; Kstop] tcode st1 st2 FV 0 s1 R
+exact: (proj1 (back_sl ge c gd lpos ak sl G Hcs n)) ρ pt Hnw r sz [Kpop sz; Kstop] tcode st1 st2 FV 0 s1 R
   Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv ltac:(rw /=; lia)
   (tail_ret_none [Kpop sz; Kstop] sz erefl) (shape_none [Kpop sz; Kstop] R erefl)
   (fin_star _ _ _ _ _ Hn Hs1).
@@ -183,7 +192,7 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=
   have Hwb : wf_lam #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
   have Hsh := Hend Rb [] ct erefl Hxb.
   rw Ha0 in Hsh.
-  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl n)) ρ b Hnwb r szb (branch :: ct) aux st1 st2 FV 0
+  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G Hcs n)) ρ b Hnwb r szb (branch :: ct) aux st1 st2 FV 0
     _ Rb Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(rw Hnp; lia) (Htr ct) Hsh
     (fin_star _ _ _ _ _ Hn Hjump).
   by exists v; apply: rss_int Hb Hv.
@@ -225,7 +234,7 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=
     by case: Hbr => -> /=; [lia|case: (_ =? 0) => /=; lia].
   have Hsh := Hend (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb.
   rw length_map -Hlen in Hsh.
-  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl n)) (List.rev vs ++ ρ) b Hnwb
+  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G Hcs n)) (List.rev vs ++ ρ) b Hnwb
     (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ Hwb Hcomp Ok1 Hpre Hfuns
     (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3 Henv' Hnp' Htr' Hsh
     (fin_star _ _ _ _ _ Hn (star_trans _ _ _ _ _ Hjump Hs3)).

@@ -6,7 +6,7 @@
     [Vmvalues.annot_switch] (rocq/kernel/vmvalues.mli:50-53).
 
     Not copied, because the slice never emits them: [Kclosurecofix]
-    (cofixpoints), [Kgetglobal], [Ksubstinstance] (constants, universes), [Ksetfield],
+    (cofixpoints), [Ksubstinstance] (universes), [Ksetfield],
     [Kbranch] (only emitted for primitives), [Kprim], [Kcamlprim].
     [Ksequence] is not an instruction here: the compiled program is kept as
     the list of its code segments (main code, then the function codes), see
@@ -76,7 +76,8 @@ Inductive instruction :=
 | Kfield (n : nat)                        (* accu = accu[n] *)
 | Kstop
 | Kensurestackcapacity (n : nat)
-| Kproj (n : nat)                         (* index of the projected field *).
+| Kproj (n : nat)                         (* index of the projected field *)
+| Kgetglobal (kn : kername)               (* accu = the global data of constant kn *).
 
 Abbreviation bytecodes := (list instruction).
 

@@ -29,6 +29,17 @@
     - The code of [Lprod dom codom] is the code of
       [Lmakeblock 0 [dom; codom]] ([compile_lam_prod]); [Lsort] and [Lind]
       load a global constant (GETGLOBAL, or PUSHGETGLOBAL after a push).
+    - Global constants: [eval_ok] and [eval_sl] read the table [G] of the
+      compiled bodies of the constants, as [eval] (Eval.v). [Lconst kn]
+      is GETGLOBAL (PUSHGETGLOBAL after a push) of the global data slot
+      of [kn], [ge_const_val ge kn]; the linking hypothesis
+      [const_slots] (a hypothesis of [sim_sl] and [sim]) says what the
+      linker puts there: a value related by [vrel] to the L1 value of the
+      body of a defined constant (determinism of [eval_ok],
+      [eval_ok_det], makes it the value of [Lconst kn]), the accumulator
+      of the atom [Aid (ConstKey kn)] ([ar_const]) for the others. The
+      body of a constant is evaluated by [eval_ok] in [eval_sl]
+      ([sl_const]): it is closed, so no slot occurs in its evaluation.
     - [Lval] loads its pre-built block from the global data; [Llet d b]
       runs [d], pushes its value and runs [b] with one more stack variable,
       whose continuation pops it ([add_pop], merged with the leading pops
@@ -90,7 +101,12 @@ Module L := VMC.Lambda.Eval.
 
     [eval] (Eval.v) with the extra premise [#|ids| = #|vs|] in the rule of
     a match on a block. The VM relies on it (PUSHFIELDS pushes [#|ids|]
-    fields); on well-typed terms it is a consequence of typing. *)
+    fields); on well-typed terms it is a consequence of typing. As
+    [eval], it is parameterised by the table [G] of the compiled bodies
+    of the global constants. *)
+Section EvalOk.
+Context (G : ctable).
+
 Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
 | ok_rel ρ n v :
     nth_error ρ n = Some v ->
@@ -141,6 +157,12 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
 | ok_proj_accu ρ p c a args :
     eval_ok ρ c (L.Vaccu a args) ->
     eval_ok ρ (Lproj p c) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a args)) [])
+| ok_const ρ kn mask b v :
+    G kn = Some (BCdefined mask b) -> eval_ok [] b v ->
+    eval_ok ρ (Lconst kn) v
+| ok_const_accu ρ kn :
+    G kn = Some BCconstant ->
+    eval_ok ρ (Lconst kn) (L.Vaccu (L.Aconst kn) [])
 
 with eval_args_ok : L.env -> list lambda -> list L.value -> Prop :=
 | ok_args_nil ρ : eval_args_ok ρ [] []
@@ -197,6 +219,19 @@ Scheme eval_ok_mut := Induction for eval_ok Sort Prop
   with eval_args_ok_mut := Induction for eval_args_ok Sort Prop
   with apply_ok_mut := Induction for apply_ok Sort Prop.
 
+End EvalOk.
+
+Arguments ok_rel {G}. Arguments ok_lam {G}. Arguments ok_app {G}. Arguments ok_int {G}.
+Arguments ok_makeblock {G}. Arguments ok_case_int {G}. Arguments ok_case_block {G}.
+Arguments ok_case_accu {G}. Arguments ok_sort {G}. Arguments ok_inductive {G}.
+Arguments ok_prod {G}. Arguments ok_let {G}. Arguments ok_val {G}. Arguments ok_fix {G}.
+Arguments ok_proj {G}. Arguments ok_proj_accu {G}. Arguments ok_const {G}.
+Arguments ok_const_accu {G}. Arguments ok_args_nil {G}. Arguments ok_args_cons {G}.
+Arguments ok_apply_exact {G}. Arguments ok_apply_partial {G}. Arguments ok_apply_over {G}.
+Arguments ok_apply_accu {G}. Arguments ok_apply_fix_partial {G}. Arguments ok_apply_fix_accu {G}.
+Arguments ok_apply_fix_exact {G}. Arguments ok_apply_fix_grab {G}. Arguments ok_apply_fix_over {G}.
+Arguments eval_ok_mut {G}. Arguments eval_args_ok_mut {G}. Arguments apply_ok_mut {G}.
+
 (** ** Evaluation that inspects no function slot
 
     [Vm.reduce_fix] runs the bodies of a block of fixpoints in a copy of
@@ -209,11 +244,18 @@ Scheme eval_ok_mut := Induction for eval_ok Sort Prop
     types. [eval_sl S] is [eval_ok] where these two inspections are
     excluded on the bare variables [Arel n] of levels [sl n] (the
     function slots), the VM's reliance on typing made an explicit
-    premise. [eval_ok] is [eval_sl] without slots ([eval_ok_sl]). *)
+    premise. [eval_ok] is [eval_sl] without slots ([eval_ok_sl]).
+
+    The body of a defined constant is evaluated by [eval_ok]
+    ([sl_const]): it is closed and run in the empty environment, where
+    no slot (a fresh variable of the comparison) can occur. *)
 Definition slot (sl : nat -> Prop) (v : L.value) : Prop :=
   exists n, v = L.Vaccu (L.Arel n) [] /\ sl n.
 
 Definition noslot : nat -> Prop := fun _ => False.
+
+Section EvalSl.
+Context (G : ctable).
 
 Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
 | sl_rel ρ n v :
@@ -265,6 +307,12 @@ Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
 | sl_proj_accu ρ p c a args :
     eval_sl sl ρ c (L.Vaccu a args) -> ~ slot sl (L.Vaccu a args) ->
     eval_sl sl ρ (Lproj p c) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a args)) [])
+| sl_const ρ kn mask b v :
+    G kn = Some (BCdefined mask b) -> eval_ok G [] b v ->
+    eval_sl sl ρ (Lconst kn) v
+| sl_const_accu ρ kn :
+    G kn = Some BCconstant ->
+    eval_sl sl ρ (Lconst kn) (L.Vaccu (L.Aconst kn) [])
 
 with eval_args_sl (sl : nat -> Prop) : L.env -> list lambda -> list L.value -> Prop :=
 | sl_args_nil ρ : eval_args_sl sl ρ [] []
@@ -321,6 +369,29 @@ Scheme eval_sl_mut := Induction for eval_sl Sort Prop
   with eval_args_sl_mut := Induction for eval_args_sl Sort Prop
   with apply_sl_mut := Induction for apply_sl Sort Prop.
 
+End EvalSl.
+
+Arguments sl_rel {G}. Arguments sl_lam {G}. Arguments sl_app {G}. Arguments sl_int {G}.
+Arguments sl_makeblock {G}. Arguments sl_case_int {G}. Arguments sl_case_block {G}.
+Arguments sl_case_accu {G}. Arguments sl_sort {G}. Arguments sl_inductive {G}.
+Arguments sl_prod {G}. Arguments sl_let {G}. Arguments sl_val {G}. Arguments sl_fix {G}.
+Arguments sl_proj {G}. Arguments sl_proj_accu {G}. Arguments sl_const {G}.
+Arguments sl_const_accu {G}. Arguments sl_args_nil {G}. Arguments sl_args_cons {G}.
+Arguments sl_apply_exact {G}. Arguments sl_apply_partial {G}. Arguments sl_apply_over {G}.
+Arguments sl_apply_accu {G}. Arguments sl_apply_fix_partial {G}. Arguments sl_apply_fix_accu {G}.
+Arguments sl_apply_fix_exact {G}. Arguments sl_apply_fix_grab {G}. Arguments sl_apply_fix_over {G}.
+Arguments eval_sl_mut {G}. Arguments eval_args_sl_mut {G}. Arguments apply_sl_mut {G}.
+
+Section EvalOkSl.
+Context (G : ctable).
+
+#[local] Abbreviation eval_ok := (eval_ok G).
+#[local] Abbreviation eval_args_ok := (eval_args_ok G).
+#[local] Abbreviation apply_ok := (apply_ok G).
+#[local] Abbreviation eval_sl := (eval_sl G).
+#[local] Abbreviation eval_args_sl := (eval_args_sl G).
+#[local] Abbreviation apply_sl := (apply_sl G).
+
 Lemma eval_ok_sl :
   (forall ρ t v, eval_ok ρ t v -> eval_sl noslot ρ t v) /\
   (forall ρ ts vs, eval_args_ok ρ ts vs -> eval_args_sl noslot ρ ts vs) /\
@@ -351,18 +422,141 @@ split; [|split].
 Qed.
 
 Lemma eval_ok_eval :
-  (forall ρ t v, eval_ok ρ t v -> L.eval ρ t v) /\
-  (forall ρ ts vs, eval_args_ok ρ ts vs -> L.eval_args ρ ts vs) /\
-  (forall f vs v, apply_ok f vs v -> L.apply f vs v).
+  (forall ρ t v, eval_ok ρ t v -> L.eval G ρ t v) /\
+  (forall ρ ts vs, eval_args_ok ρ ts vs -> L.eval_args G ρ ts vs) /\
+  (forall f vs v, apply_ok f vs v -> L.apply G f vs v).
 Proof.
 split; [|split].
-- apply: (eval_ok_mut (fun ρ t v _ => L.eval ρ t v) (fun ρ ts vs _ => L.eval_args ρ ts vs)
-                      (fun f vs v _ => L.apply f vs v)); by econstructor; eauto.
-- apply: (eval_args_ok_mut (fun ρ t v _ => L.eval ρ t v) (fun ρ ts vs _ => L.eval_args ρ ts vs)
-                      (fun f vs v _ => L.apply f vs v)); by econstructor; eauto.
-- apply: (apply_ok_mut (fun ρ t v _ => L.eval ρ t v) (fun ρ ts vs _ => L.eval_args ρ ts vs)
-                      (fun f vs v _ => L.apply f vs v)); by econstructor; eauto.
+- apply: (eval_ok_mut (fun ρ t v _ => L.eval G ρ t v) (fun ρ ts vs _ => L.eval_args G ρ ts vs)
+                      (fun f vs v _ => L.apply G f vs v)); by econstructor; eauto.
+- apply: (eval_args_ok_mut (fun ρ t v _ => L.eval G ρ t v) (fun ρ ts vs _ => L.eval_args G ρ ts vs)
+                      (fun f vs v _ => L.apply G f vs v)); by econstructor; eauto.
+- apply: (apply_ok_mut (fun ρ t v _ => L.eval G ρ t v) (fun ρ ts vs _ => L.eval_args G ρ ts vs)
+                      (fun f vs v _ => L.apply G f vs v)); by econstructor; eauto.
 Qed.
+
+End EvalOkSl.
+
+(** ** Determinism of [eval_ok] *)
+
+Lemma app_split_len {A} (l1 l2 l1' l2' : list A) :
+  l1 ++ l2 = l1' ++ l2' -> #|l1| = #|l1'| -> l1 = l1' /\ l2 = l2'.
+Proof.
+elim: l1 l1' => [|x l1 IH] [|x' l1'] //= E [Hl].
+by case: E => -> /IH /(_ Hl) [-> ->].
+Qed.
+
+
+(** Contradictions on the lengths of non-empty argument lists. *)
+Ltac len_contra :=
+  repeat match goal with Hv : ?l <> [] |- _ =>
+    is_var l; destruct l; [by case: Hv|clear Hv] end;
+  repeat match goal with H : context [#|_ ++ _|] |- _ => rw length_app in H end;
+  simpl in *; lia.
+
+(** Identify the function of the block, its body and its recursive
+    argument given by two rules for the same fixpoint. *)
+Ltac unify_eqs :=
+  repeat match goal with
+  | H1 : ?x = Some ?a, H2 : ?x = Some ?b |- _ =>
+      assert_fails (constr_eq a b); rw H1 in H2; injection H2; clear H2; intros; subst
+  | H1 : ?x = (?i1, ?b1), H2 : ?x = (?i2, ?b2) |- _ =>
+      assert_fails (constr_eq (i1, b1) (i2, b2)); rw H1 in H2; injection H2;
+      clear H2; intros; subst
+  end.
+
+(** Two splits of the same list at the same length. *)
+Ltac split_same :=
+  match goal with E1 : ?l = ?a1 ++ ?b1, E2 : ?l = ?a2 ++ ?b2 |- _ =>
+    assert_fails (constr_eq a1 a2); rw E1 in E2;
+    let F1 := fresh in let F2 := fresh in
+    have [F1 F2] := app_split_len _ _ _ _ E2 ltac:(congruence); subst
+  end.
+
+(** The rules for fixpoints that cannot both apply. *)
+Ltac fix_contra :=
+  first
+  [ done
+  | congruence
+  | match goal with Hn : nth_error _ _ = Some _ |- _ => have := nth_error_Some_length Hn; lia end
+  | match goal with H : is_true (L.is_ctor_value (L.Vaccu _ _)) |- _ => by inversion H end
+  | lia
+  | len_contra
+  | match goal with E : _ ++ _ = _ ++ _ |- _ =>
+      have := f_equal (@length _) E; rw !length_app => ?; len_contra end ].
+
+Combined Scheme eval_ok_all_mut from eval_ok_mut, eval_args_ok_mut, apply_ok_mut.
+
+Section Det.
+Context (G : ctable).
+
+#[local] Abbreviation eval_ok := (eval_ok G).
+#[local] Abbreviation eval_args_ok := (eval_args_ok G).
+#[local] Abbreviation apply_ok := (apply_ok G).
+
+(** [eval_ok] is deterministic. *)
+Lemma eval_ok_det :
+  (forall ρ t v, eval_ok ρ t v -> forall v', eval_ok ρ t v' -> v = v') /\
+  (forall ρ ts vs, eval_args_ok ρ ts vs -> forall vs', eval_args_ok ρ ts vs' -> vs = vs') /\
+  (forall f vs v, apply_ok f vs v -> forall v', apply_ok f vs v' -> v = v').
+Proof.
+apply: eval_ok_all_mut.
+- by move=> ρ n v E v' H; inversion H; congruence.
+- by move=> ρ ids b v' H; inversion H.
+- move=> ρ f args vf vs v _ IHa _ IHf _ IHp v' H; inversion H; subst.
+  have E1 := IHa _ ltac:(eassumption); have E2 := IHf _ ltac:(eassumption); subst.
+  exact: IHp.
+- by move=> ρ tag v' H; inversion H.
+- by move=> ρ tag args vs _ IHa v' H; inversion H; subst; rw (IHa _ ltac:(eassumption)).
+- move=> ρ ci pt sc brs tag b v _ IHs Hb _ IHb v' H; inversion H; subst;
+    have E := IHs _ ltac:(eassumption); try discriminate E.
+  case: E => ?; subst; apply: IHb; congruence.
+- move=> ρ ci pt sc brs tag vs ids b v _ IHs Ht Hb _ _ IHb v' H; inversion H; subst;
+    have E := IHs _ ltac:(eassumption); try discriminate E.
+  case: E => ? ?; subst; apply: IHb; congruence.
+- move=> ρ ci pt sc brs a args _ IHs v' H; inversion H; subst;
+    have E := IHs _ ltac:(eassumption); try discriminate E.
+  by case: E => ? ?; subst.
+- by move=> ρ s0 v' H; inversion H.
+- by move=> ρ ind v' H; inversion H.
+- move=> ρ d cd vd vc _ IHd _ IHc v' H; inversion H; subst.
+  by rw (IHd _ ltac:(eassumption)) (IHc _ ltac:(eassumption)).
+- move=> ρ na d b vd v _ IHd _ IHb v' H; inversion H; subst.
+  have E := IHd _ ltac:(eassumption); subst; exact: IHb.
+- by move=> ρ c0 v' H; inversion H.
+- by move=> ρ init defs v' H; inversion H.
+- move=> ρ p c tag vs v _ IHc Hn v' H; inversion H; subst;
+    have E := IHc _ ltac:(eassumption); try discriminate E.
+  by case: E => ? ?; subst; congruence.
+- move=> ρ p c a args _ IHc v' H; inversion H; subst;
+    have E := IHc _ ltac:(eassumption); try discriminate E.
+  by case: E => ? ?; subst.
+- move=> ρ kn m b v Hg _ IHb v' H; inversion H; subst; unify_eqs; first [exact: IHb|congruence].
+- by move=> ρ kn Hg v' H; inversion H; subst; unify_eqs; congruence.
+- by move=> ρ vs' H; inversion H.
+- move=> ρ l ls v vs _ IHl _ IHls vs' H; inversion H; subst.
+  by rw (IHl _ ltac:(eassumption)) (IHls _ ltac:(eassumption)).
+- move=> ρ n b vs v Hne Hn _ IHb v' H; inversion H; subst; first [exact: IHb|lia|len_contra].
+- move=> ρ n b vs Hne Hn v' H; inversion H; subst; first [done|lia|len_contra].
+- move=> ρ n b vs1 vs2 v1 v Hne1 Hn Hne2 _ IHb _ IHa v' H; inversion H; subst;
+    try solve [lia|len_contra].
+  match goal with E : _ ++ _ = _ ++ _ |- _ =>
+    have [E1 E2] := app_split_len _ _ _ _ E ltac:(congruence) end; subst.
+  have E := IHb _ ltac:(eassumption); subst; exact: IHa.
+- by move=> a args vs Hne v' H; inversion H.
+- by move=> ρ defs i args vs d Hne Hd Hle v' H; inversion H; subst; unify_eqs; fix_contra.
+- by move=> ρ defs i args vs d a aargs Hne Hd Hn v' H; inversion H; subst; unify_eqs; fix_contra.
+- move=> ρ defs i args vs d ids b vr v Hne Hd Hb Hn Hc Hl _ IHb v' H; inversion H; subst; unify_eqs;
+    first [exact: IHb|fix_contra].
+- by move=> ρ defs i args vs d ids b vr Hne Hd Hb Hn Hc Hl v' H; inversion H; subst; unify_eqs;
+    fix_contra.
+- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v Hne Hd Hb Hn Hc E Hl1 Hne2 _ IHb _ IHa v' H;
+    inversion H; subst; unify_eqs; try solve [fix_contra].
+  split_same; have E1 := IHb _ ltac:(eassumption); subst; exact: IHa.
+Qed.
+
+End Det.
+
 
 
 (** ** Value and environment relations *)
@@ -506,8 +700,16 @@ Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak :
     that the values may hold ([vr_slot], [vr_fix_body]); [noslot] for
     the runs of compiled programs. *)
 Variable (sl : nat -> Prop).
+(** The compiled bodies of the global constants ([eval_ok]). *)
+Variable (G : ctable).
 
 #[local] Abbreviation placed := (placed ge c gd lpos).
+#[local] Abbreviation eval_ok := (eval_ok G).
+#[local] Abbreviation eval_args_ok := (eval_args_ok G).
+#[local] Abbreviation apply_ok := (apply_ok G).
+#[local] Abbreviation eval_sl := (eval_sl G).
+#[local] Abbreviation eval_args_sl := (eval_args_sl G).
+#[local] Abbreviation apply_sl := (apply_sl G).
 
 Definition Placed (seg : bytecodes) : Prop := exists q, placed q (emit_code seg).
 
@@ -694,6 +896,9 @@ with arel : L.atom -> value -> Prop :=
 | ar_rel n k : ak k = n -> arel (L.Arel n) (atom_id k)
 | ar_sort s : arel (L.Asort s) (atom_sort (ge_sort_key ge s))
 | ar_ind ind : arel (L.Aind ind) (atom_ind (ge_ind_key ge ind))
+(** A global constant without compiled body: the atom [Aid (ConstKey kn)]
+    of [Vmvalues.val_of_constant kn]. *)
+| ar_const kn : arel (L.Aconst kn) (atom_id (ge_const_key ge kn))
 (** The atom [Aid (RelKey n)] of the atom table, read by MAKEACCU when a
     slot [n] is applied. *)
 | ar_relkey n : sl n -> arel (L.Arel n) (rel_atom n)
@@ -741,6 +946,19 @@ with arel : L.atom -> value -> Prop :=
     PROJ ([sim_proj_accu]). *)
 | ar_proj n acc wacc :
     vrel acc wacc -> arel (L.Aproj n acc) (proj_atom n wacc).
+
+(** The linking hypothesis (the loader): the global data slot of a
+    constant [kn], [ge_const_val ge kn], holds what
+    [Vmsymtable.slot_for_getglobal] puts there. For a defined constant
+    ([BCdefined]), the value of its compiled body run in the empty
+    environment ([eval_to_patch]); the simulation, run on that code (which
+    the linker places outside the code of the term, see SimProgram.v),
+    relates it to the L1 value of the body. For a constant without body
+    ([BCconstant]), [Vmvalues.val_of_constant kn], the accumulator of the
+    atom [Aid (ConstKey kn)]. *)
+Definition const_slots : Prop := forall kn,
+  (forall m b, G kn = Some (BCdefined m b) -> exists v, eval_ok [] b v /\ vrel v (ge_const_val ge kn)) /\
+  (G kn = Some BCconstant -> ge_const_val ge kn = accu_of (atom_id (ge_const_key ge kn)) []).
 
 (** The functions of a block of fixpoints in the body of one of them:
     the [j]-th one is reached by [Koffsetclosure j] from the environment,
@@ -1095,10 +1313,15 @@ Qed.
 Lemma entry_decode i k q : entry_instr i -> placed q (emit_code (i :: k)) -> plain q.
 Proof.
 move=> Hi; rw emit_code_step.
+case Eg: (if i is Kgetglobal _ then true else false).
+  (* a global constant: GETGLOBAL *)
+  case: i Hi Eg => // kn _ _ /placed_app [Hpl _].
+  have [id [_ Hd]] := decode_getglobal ge c gd lpos _ _ Hpl.
+  exact: plain_decode Hd _ _.
 have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       match cs with Const_b0 _ => False | _ => True end) \/
     (forall cs, i = Kconst cs -> exists t, cs = Const_b0 t).
-  case: i {Hi} => //; try by (right => ? ?; discriminate).
+  clear Eg; case: i {Hi} => //; try by (right => ? ?; discriminate).
   case=> [t|s0|ind|v];
     [right => cs [<-]; by exists t|left; by eexists|left; by eexists|left; by eexists].
 - (* a constant in the global data: GETGLOBAL *)
@@ -1106,12 +1329,12 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
   all: have [id [_ Hd]] := decode_getglobal ge c gd lpos _ _ Hpl.
   all: exact: plain_decode Hd _ _.
 - case Ecr: (if i is Kclosurerec _ _ _ _ then true else false).
-    case: i Hi Hnc Ecr => // nfv init lt lb _ _ _.
+    case: i Hi Hnc Ecr Eg => // nfv init lt lb _ _ _ _.
     rw step1_ctrl // => /placed_app [Hpl _].
     by apply: plain_closurerec; move: Hpl; cbn [emit_instr app placed] => -[].
   have [d Hd] : exists d, dinstr lpos i = Some d /\ instr_ok i /\
       (step1 (i :: k)).1 = emit_instr i /\ d <> Irestart /\ d <> Iaccumulate.
-    destruct i; try (by []); try (eexists; by repeat split).
+    destruct i; try (by []); try (by discriminate Eg); try (eexists; by repeat split).
     case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
       |by case: (Hnc _ erefl) => ? [=]|by case: (Hnc _ erefl) => ? [=]
@@ -3711,6 +3934,39 @@ apply: Post_pre Hs _; apply: finish Hm' _ (npops_sp _ _ _ _ _ _ Henv Hnp).
 by apply: vr_accu; [exact: ar_ind|constructor].
 Qed.
 
+(** ** Global constants
+
+    GETGLOBAL (PUSHGETGLOBAL after a push) loads the global data slot of
+    the constant, which holds its value by the linking hypothesis
+    [const_slots]: for a defined constant, the value of its body, which
+    is the value of [Lconst kn] by determinism of [eval_ok]. *)
+
+Lemma sim_getglobal ρ kn v :
+  vrel v (ge_const_val ge kn) -> P_eval ρ (Lconst kn) v.
+Proof.
+move=> Hvw r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp _.
+apply bind_inv in Hc as [[] [st1 [_ Hc]]].
+move: Hc => [Ec _]; subst code.
+have [s' [Hs Hm']] := advance _ _ _ _ _ _ _ _ _ Hm erefl
+  (erefl : sexec1 (Kgetglobal kn) R = Some (set_accu R (ge_const_val ge kn))).
+by apply: Post_pre Hs _; apply: finish Hm' _ (npops_sp _ _ _ _ _ _ Henv Hnp).
+Qed.
+
+Lemma sim_const ρ kn m b v :
+  const_slots -> G kn = Some (BCdefined m b) -> eval_ok [] b v -> P_eval ρ (Lconst kn) v.
+Proof.
+move=> Hcs Hg Hb; have [v' [Hv' Hvw]] := (Hcs kn).1 _ _ Hg.
+have E := (eval_ok_det G).1 _ _ _ Hb _ Hv'; subst v'.
+exact: sim_getglobal.
+Qed.
+
+Lemma sim_const_accu ρ kn :
+  const_slots -> G kn = Some BCconstant -> P_eval ρ (Lconst kn) (L.Vaccu (L.Aconst kn) []).
+Proof.
+move=> Hcs Hg; apply: sim_getglobal; rw ((Hcs kn).2 Hg).
+by apply: vr_accu; [exact: ar_const|constructor].
+Qed.
+
 (** ** Projections *)
 
 Lemma vrel_block_inv t vs w :
@@ -4016,21 +4272,23 @@ Qed.
 (** The simulation, for evaluations that inspect no slot ([eval_sl sl];
     [sim] below for [eval_ok] without slots). *)
 Theorem sim_sl :
+  const_slots ->
   (forall ρ t v, eval_sl sl ρ t v -> P_eval ρ t v) /\
   (forall ρ ts vs, eval_args_sl sl ρ ts vs -> P_args ρ ts vs) /\
   (forall f vs v, apply_sl sl f vs v -> P_apply f vs v).
 Proof.
-have H := eval_sl_mut sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+move=> Hcs.
+have H := eval_sl_mut (G:=G) sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
   (fun f vs v _ => P_apply f vs v).
-have H1 := eval_args_sl_mut sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+have H1 := eval_args_sl_mut (G:=G) sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
   (fun f vs v _ => P_apply f vs v).
-have H2 := apply_sl_mut sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
+have H2 := apply_sl_mut (G:=G) sl (fun ρ t v _ => P_eval ρ t v) (fun ρ ts vs _ => P_args ρ ts vs)
   (fun f vs v _ => P_apply f vs v).
 split; [|split]; [apply: H|apply: H1|apply: H2].
 all: intros; repeat match goal with
-  | E : eval_sl _ _ _ _ |- _ => move: (proj1 (eval_sl_ok sl) _ _ _ E) => ?; clear E
-  | E : eval_args_sl _ _ _ _ |- _ => move: (proj1 (proj2 (eval_sl_ok sl)) _ _ _ E) => ?; clear E
-  | E : apply_sl _ _ _ _ |- _ => move: (proj2 (proj2 (eval_sl_ok sl)) _ _ _ E) => ?; clear E
+  | E : eval_sl _ _ _ _ |- _ => move: (proj1 (eval_sl_ok G sl) _ _ _ E) => ?; clear E
+  | E : eval_args_sl _ _ _ _ |- _ => move: (proj1 (proj2 (eval_sl_ok G sl)) _ _ _ E) => ?; clear E
+  | E : apply_sl _ _ _ _ |- _ => move: (proj2 (proj2 (eval_sl_ok G sl)) _ _ _ E) => ?; clear E
   end; first
   [ by eapply sim_rel; eauto | by eapply sim_lam; eauto | by eapply sim_app; eauto
   | by eapply sim_int; eauto | by eapply sim_makeblock; eauto | by eapply sim_case_int; eauto
@@ -4044,7 +4302,8 @@ all: intros; repeat match goal with
   | by eapply sim_proj; eauto | by eapply sim_proj_accu; eauto
   | by eapply sim_apply_fix_partial; eauto | by eapply sim_apply_fix_accu; eauto
   | by eapply sim_apply_fix_exact; eauto | by eapply sim_apply_fix_grab; eauto
-  | by eapply sim_apply_fix_over; eauto ].
+  | by eapply sim_apply_fix_over; eauto
+  | by eapply sim_const; eauto | by eapply sim_const_accu; eauto ].
 Qed.
 
 End Rel.
@@ -4054,11 +4313,12 @@ Lemma slots_code_noslot c k n cps : slots_code c noslot k n cps -> n = 0.
 Proof. case=> _ H. case: n H => // n H. by have [p [q [_ [_ []]]]] := H 0 ltac:(lia). Qed.
 
 (** The simulation for [eval_ok], with no slot. *)
-Theorem sim ge c gd lpos ak :
-  (forall ρ t v, eval_ok ρ t v -> P_eval ge c gd lpos ak noslot ρ t v) /\
-  (forall ρ ts vs, eval_args_ok ρ ts vs -> P_args ge c gd lpos ak noslot ρ ts vs) /\
-  (forall f vs v, apply_ok f vs v -> P_apply ge c gd lpos ak noslot f vs v).
+Theorem sim ge c gd lpos ak G :
+  const_slots ge c gd lpos ak noslot G ->
+  (forall ρ t v, eval_ok G ρ t v -> P_eval ge c gd lpos ak noslot ρ t v) /\
+  (forall ρ ts vs, eval_args_ok G ρ ts vs -> P_args ge c gd lpos ak noslot ρ ts vs) /\
+  (forall f vs v, apply_ok G f vs v -> P_apply ge c gd lpos ak noslot f vs v).
 Proof.
-have [H1 [H2 H3]] := sim_sl ge c gd lpos ak noslot.
-split; [|split] => *; [apply: H1|apply: H2|apply: H3]; by apply eval_ok_sl.
+move=> Hcs; have [H1 [H2 H3]] := sim_sl ge c gd lpos ak noslot G Hcs.
+split; [|split] => *; [apply: H1|apply: H2|apply: H3]; by apply (eval_ok_sl G).
 Qed.

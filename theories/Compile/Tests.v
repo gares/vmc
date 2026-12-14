@@ -25,8 +25,10 @@ Definition ind0 : inductive := {| inductive_mind := (MPfile [], "t"); inductive_
 Definition ci0 : case_info := {| ci_ind := ind0; ci_npar := 0; ci_relevance := Relevant |}.
 Definition rtbl0 : reloc_table := [(0, 0); (1, 1); (2, 2)]%nat.
 (** The foreign names of sorts and inductive types: [ind0] is named 1,
-    every sort 0. *)
-Definition ge : glob_env := mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat).
+    every sort 0; every constant is named 2 and linked as the integer 7
+    (section 21). *)
+Definition ge : glob_env :=
+  mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat) (fun _ => Vint 7).
 Definition x := anonR.
 Definition int (n : nat) : lambda := Lint n.
 Definition blk (tag : nat) (args : list lambda) : lambda := Lmakeblock tag args.
@@ -744,4 +746,32 @@ Proof. by vm_compute. Qed.
 
 Example t20_between_run :
   result (compile_program ge (Lapp addb [nat_l 2; nat_l 3])) [] = Some (nat_v 6).
+Proof. by vm_compute. Qed.
+
+(** ** 21. Global constants (vmbytegen.ml:846-871): [C1 c d c], [c] and
+    [d] constants. GETGLOBAL, PUSHGETGLOBAL after a push; one relocation
+    (one global data slot) per constant ([Reloc_getglobal], shared). *)
+
+Definition kc : kername := (MPfile [], "c").
+Definition kd : kername := (MPfile [], "d").
+Definition t21 := blk 1 [Lconst kc; Lconst kd; Lconst kc].
+
+Example t21_instructions :
+  compile ge t21 =
+  mk_compiled []
+    [[Kgetglobal kc; Kpush; Kgetglobal kd; Kpush; Kgetglobal kc; Kmakeblock 3 1; Kstop]].
+Proof. by vm_compute. Qed.
+
+Example t21_code :
+  compile_program ge t21 =
+  mk_program []
+    [ op GETGLOBAL; 0       (* 0: c, slot 0                    *)
+    ; op PUSHGETGLOBAL; 1   (* 2: Kpush; Kgetglobal d, slot 1  *)
+    ; op PUSHGETGLOBAL; 0   (* 4: Kpush; Kgetglobal c, slot 0  *)
+    ; op MAKEBLOCK3; 1      (* 6                               *)
+    ; op STOP ]             (* 8                               *)
+    [Vint 7; Vint 7].
+Proof. by vm_compute. Qed.
+
+Example t21_run : result (compile_program ge t21) [] = Some (Vblock 1 [Vint 7; Vint 7; Vint 7]).
 Proof. by vm_compute. Qed.

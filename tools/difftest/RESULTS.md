@@ -12,22 +12,33 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 | Corpus | Terms | EXACT | SKIP | DIFF | optimize: same (changed) | optimize: SKIP | HAZARD |
 |---|---|---|---|---|---|---|---|
 | `Tests.v` | 24 | 24 | 0 | **0** | 24 (7) | 0 | 0 |
-| `TestSuite.v` | 31 | 29 | 2 | **0** | 29 (4) | 2 | 0 |
+| `TestSuite.v` | 31 | 31 | 0 | **0** | 31 (4) | 0 | 0 |
 | `Types.v` | 37 | 36 | 1 | **0** | 36 (2) | 1 | 0 |
 | `Lets.v` | 63 | 63 | 0 | **0** | 63 (26) | 0 | 9 |
 | `Fix.v` | 44 | 44 | 0 | **0** | 44 (4) | 0 | 0 |
-| `Consts.v` | 28 | 17 | 11 | **0** | 17 (11) | 11 | 0 |
+| `Consts.v` | 28 | 28 | 0 | **0** | 28 (11) | 0 | 0 |
 | `Proj.v` | 16 | 16 | 0 | **0** | 16 (0) | 0 | 0 |
-| **Total** | **243** | **229** | **14** | **0** | 229 (54) | 14 | 9 |
+| **Total** | **243** | **242** | **1** | **0** | 242 (54) | 1 | 9 |
 
 ## SKIP
 
-- **`Lconst`, 13 terms:** the 11 global constants of `Consts.v`, and `Case5`
-  and `Case7` of `TestSuite.v` (the constant `not` in the return type). The
-  model has no global constants. PLAN.md, finding "Difftest: lets, shared
-  values, constants", lists what it would need.
 - **`Lind` with a universe instance, 1 term:** `ind_poly` of `Types.v`.
   `Translate.v` rejects universe-polymorphic inductive types.
+
+## Global constants (`Lconst`)
+
+The model has global constants (PLAN.md, F `Lconst`): `Lconst kn` in the
+IR, `Kgetglobal kn` in the compiler, emitted as GETGLOBAL/PUSHGETGLOBAL
+with a `Reloc_getglobal kn` relocation shared per constant. `to_model`
+maps genlambda's `Lconst (kn, u)` (empty instance) to `Lconst`, numbering
+the constants by order of appearance; the relocations are printed back as
+the real ones (`global <name>`). The 13 former SKIPs are EXACT: the 11
+`Lconst` terms of `Consts.v` (definitions, an axiom, an opaque proof, a
+stdlib function, constants applied to none, some or all of their
+arguments, `const_mask`: an argument erased by the mask of `BCdefined`,
+the dummy `Lint 0` taken from genlambda's IR, and a constant under a let)
+and `Case5`/`Case7` of `TestSuite.v` (the constant `not` in the return
+type).
 
 ## What the new terms cover
 
@@ -47,10 +58,10 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
     (also through a let, across closures, and as sub-values), sorts,
     inductive types and switch annotations.
 - **`Consts.v`, 28 terms:**
-  - 11 SKIP (`Lconst`): definitions, an axiom, an opaque proof, a stdlib
-    function, constants applied to none, some or all of their arguments, an
-    argument erased by the mask of `BCdefined` (`const_mask`), and a
-    constant under a let. They become tests when the model has `Lconst`.
+  - 11 `Lconst` terms, EXACT since the model has `Lconst` (above):
+    definitions, an axiom, an opaque proof, a stdlib function, constants
+    applied to none, some or all of their arguments, an argument erased by
+    the mask of `BCdefined` (`const_mask`), and a constant under a let.
   - 17 EXACT: constants marked `Register Inline`, which genlambda unfolds
     (`const_inline_code`). They cover values, partial, full and
     over-applications, bodies with matches, lets, fixpoints and types, and
@@ -68,10 +79,22 @@ the switch's Rocq 9.3.1 (2026-12-14). **Verdict: 0 DISAGREE.**
 
 | Corpus | Pairs | AGREE (conv., not conv.; flagged) | KNOWN | SKIP | DISAGREE |
 |---|---|---|---|---|---|
-| `ConvPairs.v` | 85 | 83 (52, 31; 3) | 0 | 2 | **0** |
+| `ConvPairs.v` | 85 | 84 (53, 31; 3) | 0 | 1 | **0** |
 | `FixPairs.v` | 24 | 23 (16, 7; 0) | 1 | 0 | **0** |
 | `ProjPairs.v` | 11 | 11 (7, 4; 1) | 0 | 0 | **0** |
-| **Total** | **120** | **117** | **1** | **2** | **0** |
+| `ConstPairs.v` | 16 | 16 (11, 5; 0) | 0 | 0 | **0** |
+| **Total** | **136** | **134** | **1** | **1** | **0** |
+
+- Global constants: the plugin quotes the constants a term names (with
+  their bodies, in declaration order) into the PCUIC environment, and the
+  model translates with the table `Ctable.ccode` of their compiled bodies.
+  `ConstPairs.v` (16 pairs: defined constants against their values,
+  applications, a higher-order use, an alias, axioms and opaque constants
+  compared by name and stack, an erased argument, eta on an axiom; and
+  different axioms, different arguments, axioms or opaque constants
+  against values) all AGREE; `skip_const` of `ConvPairs.v` (`Nat.add 1 1`
+  against `2`), formerly SKIP, AGREEs (convertible). The remaining SKIP is
+  `skip_let` (`tLetIn`).
 
 - The 3 `KNOWN` pairs of `ConvPairs.v` at 9.3.0 (`big_ext_bug`,
   `big_ext_bug_245`, `big_small_tag`: 9.3.0's `Vmvalues.branch_arg` on

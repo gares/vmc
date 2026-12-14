@@ -18,13 +18,20 @@
       refinement ([prog_acc], [prog_int32]), vm.ml's code fragments
       ([stop_at], [popstop_at], as in Main/Reentry.v), the OCaml payloads
       of atoms read as the L1 atoms the foreign words stand for
-      ([so_rel_key], [so_rel_fw], [so_ind], [so_sort]), the decoder reads
+      ([so_rel_key], [so_rel_fw], [so_ind], [so_sort]; the payload of a
+      constant's atom, OCaml's [ConstKey kn], never decodes as a
+      [RelKey], [so_const_norel]), the decoder reads
       OCaml's [RelKey n] (a block of tag 2 holding the immediate [n],
       vmvalues.ml:96-99: the payloads of the atom table that MAKEACCU
       reads) as [n] ([so_rel_blk]), and no foreign word is a code
       pointer ([so_fw_code]: OCaml values never are; it bounds the number
       of functions of a block of fixpoints by the code pointers among its
-      fields). (The reloc table
+      fields), and the linking of the global constants: the loaded
+      global data of each constant the program names is related to its
+      L1 value under the table [G] ([so_const_slots], [Sim.const_slots]),
+      and the global data of the constants of [ge] are not fixpoint
+      values ([so_const_gd], [Slice.const_gd_ok]; the same for both
+      sides, it is a field for convenience). (The reloc table
       of every switch annotation is the one of its inductive type in
       [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_rtbl].)
     - [conv_ready Σ k v]: the L1 value [v] is a value of the fragment the
@@ -57,8 +64,8 @@ From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
-From VMC.Main Require Import Slice Reentry ReentrySwitch.
-From VMC.Lambda Require Import Syntax Eval Conv.
+From VMC.Main Require Import Slice VrelMono Reentry ReentrySwitch.
+From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -79,6 +86,9 @@ End Aux.
 
 Section Ready.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
+Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
+Local Abbreviation run_switch_ok := (run_switch_ok (ccode Σ)).
 
 CoInductive conv_ready : nat -> value -> Prop :=
 | cr_int k n : conv_ready k (Vint n)
@@ -98,6 +108,8 @@ with atom_ready : nat -> atom -> Prop :=
 | ar_rel k n : atom_ready k (Arel n)
 | ar_sort k s : atom_ready k (Asort s)
 | ar_ind k ind : atom_ready k (Aind ind)
+(** a constant without compiled body: nothing is re-entered *)
+| ar_const k kn : atom_ready k (Aconst kn)
 | ar_switch k a args ci ρ pt brs :
     conv_ready k (Vaccu a args) ->
     (exists vt, eval_ok ρ pt vt) ->
@@ -147,6 +159,8 @@ Record rside := mk_rside {
 
 Section Side.
 Variables (ge : glob_env) (D : odec).
+(** The table of compiled constant bodies ([ccode Σ] in the main theorems). *)
+Variable (G : ctable).
 
 Definition rs_P (R : rside) : program := compile_program ge (rs_lam R).
 Definition rs_prog (R : rside) : list Z := pg_code (rs_P R).
@@ -184,7 +198,19 @@ Record side_ok (R : rside) : Prop := {
     dec_rel D h (Model.WPtr bk) = Some n -> z = Z.of_nat n;
   so_fw_code : forall key c, rs_fw R key <> Model.WCode c;
   so_ind : forall ind i, dec_ind D (rs_fw R (ge_ind_key ge ind)) = Some i -> i = ind;
-  so_sort : forall s s', dec_sort D (rs_fw R (ge_sort_key ge s)) = Some s' -> s' = s }.
+  so_sort : forall s s', dec_sort D (rs_fw R (ge_sort_key ge s)) = Some s' -> s' = s;
+  so_const_norel : forall h kn n, dec_rel D h (rs_fw R (ge_const_key ge kn)) <> Some n;
+  so_const_slots :
+    const_slots ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G;
+  so_const_gd : const_gd_ok ge }.
+
+(** The linking of the constants holds for any function slots. *)
+Lemma so_const_slots_sl (R : rside) sl : side_ok R ->
+  const_slots ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl G.
+Proof.
+move=> Hok; apply: (const_slots_mono _ _ _ _ _ noslot sl (fun n (H : noslot n) => False_ind _ H)).
+exact: so_const_slots Hok.
+Qed.
 
 (** ** Readings of head normal forms *)
 
@@ -197,6 +223,7 @@ Definition atom_reads (R : rside) (h : heap) (a3 : atom3) (a : atom) : Prop :=
   | A3rel z, Arel n => z = Z.of_nat n
   | A3ind p, Aind ind => p = rs_fw R (ge_ind_key ge ind)
   | A3sort p, Asort s => p = rs_fw R (ge_sort_key ge s)
+  | A3id p, Aconst kn => p = rs_fw R (ge_const_key ge kn)
   | _, _ => False
   end.
 

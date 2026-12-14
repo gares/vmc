@@ -78,6 +78,7 @@ Proof.
   + by move=> n k Hk; apply: ar_rel.
   + by move=> s; apply: ar_sort.
   + by move=> ind; apply: ar_ind.
+  + by move=> kn; apply: ar_const.
   + by move=> n Hn; apply: ar_relkey; apply: Hsl.
   + move=> acc ci ρ pt brs wacc typ sw annot saved envv r sz FV lc lb rest Hacc Hsz Hst Hrec Hfv
       Hpl Hlc Hlb Hsz' Hsc.
@@ -99,6 +100,13 @@ Proof.
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
   + move=> n acc wacc Hacc; exact: ar_proj (vrel_mono _ _ Hacc).
+Qed.
+
+(** The linking hypothesis ([Sim.const_slots]) is monotone too. *)
+Lemma const_slots_mono G : const_slots ge c gd lpos ak sl G -> const_slots ge c gd lpos ak sl' G.
+Proof.
+move=> H kn; have [H1 H2] := H kn; split => // m b Hg.
+by have [v [Hv Hw]] := H1 m b Hg; exists v; split => //; apply: vrel_mono.
 Qed.
 
 End Mono.

@@ -36,6 +36,8 @@
       [args] denote; the atom [Afix acc ρ defs i args] of a fixpoint stuck
       on its recursive argument denotes it applied to [args] (as many as
       its recursive argument) and to the term [acc] denotes;
+    - the atom [Aconst kn] of a constant without compiled body denotes
+      [tConst kn []];
     - the atom [Aproj n acc] of a projection stuck on an accumulator
       denotes [tProj p t] for every projection [p] of index [n], [t]
       being denoted by [acc]: as in the VM, the atom records only the
@@ -70,7 +72,7 @@ From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICTyping PCUICInversion
   PCUICSR PCUICInductiveInversion PCUICConversion PCUICGlobalEnv PCUICWeakeningEnvTyp.
-From VMC.Lambda Require Import Syntax Translate Eval Otr.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -131,7 +133,8 @@ with denote_atom : atom -> term -> Prop :=
     nth_error defs i = Some d -> #|args| = lf_rarg d ->
     denote_atom (Afix acc ρ defs i args) (mkApps (subst σ 0 (tFix mfix i)) (ts ++ [tacc]))
 | da_proj acc t p :
-    denote acc t -> denote_atom (Aproj (proj_arg p) acc) (tProj p t).
+    denote acc t -> denote_atom (Aproj (proj_arg p) acc) (tProj p t)
+| da_const kn : denote_atom (Aconst kn) (tConst kn []).
 
 End Denotation.
 
@@ -170,8 +173,8 @@ Qed.
 (** ** Computing translations *)
 
 Section Lot.
-Context (Σ : global_env).
-Local Abbreviation lot := (lambda_of_term Σ).
+Context (Σ : global_env) (CT : ctable).
+Local Abbreviation lot := (lambda_of_term Σ CT).
 
 Lemma map_lot_rels n : map lot (rels n) = map Some (Lrels n).
 Proof. by elim: n => //= n ->. Qed.
@@ -209,75 +212,6 @@ Proof.
     by case: (Nat.ltb_spec 0 (ind_npars mib - #|args|)) => //= H; apply/Nat.ltb_spec0; lia.
   by rw /= expand_constructor_eq.
 Qed.
-
-Lemma lot_Llam_nonempty t ids b : lot t = Some (Llam ids b) -> 0 < #|ids|.
-Proof.
-  move/lot_specP => H; inversion H; subst => //=; try lia.
-  by rw repeat_length.
-Qed.
-
-
-(** ** Inversion of the translation, by result *)
-
-Lemma lot_Llam_inv t ids b : lot t = Some (Llam ids b) ->
-  (exists na A t1 ids', t = tLambda na A t1 /\ ids = na :: ids' /\ lot t1 = Some (Llam ids' b)) \/
-  (exists na A t1, t = tLambda na A t1 /\ ids = [na] /\ lot t1 = Some b) \/
-  (exists ind c u pars mib oib cdecl tag,
-     t = mkApps (tConstruct ind c u) pars /\ ctor_info Σ ind c mib oib cdecl tag /\
-     #|pars| <= ind_npars mib /\ 0 < ind_npars mib - #|pars| + cstr_arity cdecl /\
-     ids = repeat anonR (ind_npars mib - #|pars| + cstr_arity cdecl) /\
-     b = expand_body tag (cstr_arity cdecl)).
-Proof.
-  move/lot_specP => H; inversion H; subst.
-  - by left; do 4 eexists.
-  - by right; left; do 3 eexists.
-  - by right; right; exists ind, c, u, pars, mib, oib, cdecl, tag.
-Qed.
-
-Lemma lot_Lrel_inv t n : lot t = Some (Lrel n) -> t = tRel n.
-Proof. by move/lot_specP => H; inversion H. Qed.
-
-Lemma lot_Lapp_inv t f ls : lot t = Some (Lapp f ls) ->
-  exists h args, t = mkApps h args /\ lot h = Some f /\
-    Forall2 (fun a l => lot a = Some l) args ls /\ args <> [].
-Proof.
-  move/lot_specP => H; inversion H; subst; first by exists h, args.
-  exists (mkApps (tConstruct ind c u) pars), args; split; first by rw mkApps_app.
-  split; first by rw (lot_ctor_params ind c u mib oib cdecl tag pars H2) ?H3 ?Nat.sub_diag //; lia.
-  split => // E; subst args.
-  match goal with H : 0 < #|[]| < _ |- _ => by move: H => /= ; lia end.
-Qed.
-
-Lemma lot_Lint_inv t tag : lot t = Some (Lint tag) ->
-  exists ind c u pars mib oib cdecl, t = mkApps (tConstruct ind c u) pars /\
-    ctor_info Σ ind c mib oib cdecl tag /\ #|pars| = ind_npars mib /\ cstr_arity cdecl = 0.
-Proof. by move/lot_specP => H; inversion H; subst; do 7 eexists; eauto. Qed.
-
-Lemma lot_Lmakeblock_inv t tag ls : lot t = Some (Lmakeblock tag ls) ->
-  exists ind c u pars args mib oib cdecl, t = mkApps (tConstruct ind c u) (pars ++ args) /\
-    ctor_info Σ ind c mib oib cdecl tag /\ #|pars| = ind_npars mib /\
-    #|args| = cstr_arity cdecl /\ 0 < #|args| /\ Forall2 (fun a l => lot a = Some l) args ls.
-Proof. by move/lot_specP => H; inversion H; subst; exists ind, c, u, pars, args, mib, oib, cdecl. Qed.
-
-Lemma lot_Lcase_inv t ci pt lc lbrs : lot t = Some (Lcase ci pt lc lbrs) ->
-  exists p c brs mib oib cs bs, t = tCase ci p c brs /\ lot c = Some lc /\
-    lookup_inductive Σ (ci_ind ci) = Some (mib, oib) /\ ci_npar ci = ind_npars mib /\
-    lambda_of_pred p (lot (preturn p)) = Some pt /\
-    lambda_of_branches (ind_ctors oib) brs (map (fun br => lot (bbody br)) brs) = Some (cs, bs) /\
-    lbrs = mk_lam_branches cs bs.
-Proof. by move/lot_specP => H; inversion H; subst; exists p, c, brs, mib, oib, cs, bs. Qed.
-
-Lemma lot_Lsort_inv t s : lot t = Some (Lsort s) -> t = tSort s.
-Proof. by move/lot_specP => H; inversion H. Qed.
-
-Lemma lot_Lind_inv t ind : lot t = Some (Lind ind) -> t = tInd ind [].
-Proof. by move/lot_specP => H; inversion H. Qed.
-
-Lemma lot_Lprod_inv t ld lc : lot t = Some (Lprod ld lc) ->
-  exists na A B lb, t = tProd na A B /\ lot A = Some ld /\ lot B = Some lb /\ lc = Llam [na] lb.
-Proof. by move/lot_specP => H; inversion H; subst; exists na, A, B, lc0. Qed.
-
-(** ** The translation is code for the term ([otr], Otr.v) *)
 
 Lemma Forall2_otr_rels n : Forall2 (otr Σ) (rels n) (Lrels n).
 Proof. by elim: n => //= n IH; constructor => //; apply: o_rel. Qed.
@@ -533,11 +467,24 @@ Qed.
 
 (** ** Soundness of evaluation *)
 
+(** The compiled bodies of the table [ccode Σ] (Ctable.v) are code for
+    the bodies of their constants, which are invariant under the empty
+    universe instance ([ccode_soundness], OptimizeCorrect.v, for
+    well-formed [Σ] whose constants have no unused parameter). *)
+Definition ccode_sound (Σ : global_env) : Prop :=
+  forall kn m lb, ccode Σ kn = Some (BCdefined m lb) ->
+    exists decl b, declared_constant Σ kn decl /\ cst_body decl = Some b /\
+      subst_instance [] b = b /\ otr Σ b lb.
+
 Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
+Context (Hcc : ccode_sound Σ).
 Local Abbreviation denote := (denote Σ).
 Local Abbreviation otr := (otr Σ).
 Local Abbreviation wt := (welltyped Σ Γ).
+Local Abbreviation eval := (eval (ccode Σ)).
+Local Abbreviation eval_args := (eval_args (ccode Σ)).
+Local Abbreviation apply := (apply (ccode Σ)).
 
 Lemma Forall2_red_All2 ts ts' :
   Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝* t' ∥) ts ts' -> ∥ All2 (red Σ Γ) ts ts' ∥.
@@ -807,6 +754,22 @@ Proof.
     exists (tProj p tc); split.
       by apply: red_sq_trans Hr0 _; constructor; apply: red_proj_c.
     by apply: (den_accu _ _ [] _ []) => //; apply: da_proj.
+  - (* Lconst, defined: delta, then the evaluation of the body *)
+    move=> {}ρ kn mask b {}v Hkn _ IHb t σ /otr_Lconst_inv Hs _ Hwt0.
+    have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
+    have [decl [body [Hdecl [Hbody [Hu Hb]]]]] := Hcc _ _ _ Hkn.
+    have Hδ : Σ ;;; Γ |- tConst kn [] ⇝* body.
+      have Hd : red1 Σ Γ (tConst kn []) (subst_instance [] body) by exact: (@red_delta _ _ _ _ _ Hdecl [] Hbody).
+      by apply: red1_red; move: Hd; rw Hu.
+    have Hwb : wt (subst [] 0 body).
+      by rw subst_empty; apply: welltyped_red _ wfΣ _ _ _ Hwt (sq Hδ).
+    have [t' [[Ht'] Hd]] := IHb _ _ Hb (Forall2_nil _) Hwb.
+    exists t'; split => //; apply: red_sq_trans Hr0 _; constructor.
+    by apply: red_trans Hδ _; rw subst_empty in Ht'.
+  - (* Lconst, without compiled body: the constant atom *)
+    move=> {}ρ kn _ t σ /otr_Lconst_inv Hs _ Hwt; exists (tConst kn []); split.
+      by have [_ Hr] := sred_wt _ _ _ Hs Hwt.
+    by apply: (den_accu _ _ [] _ []) => //; apply: da_const.
   - (* no arguments *)
     move=> {}ρ ts σ Hts _ _; inversion Hts; subst.
     by exists []; split; constructor.

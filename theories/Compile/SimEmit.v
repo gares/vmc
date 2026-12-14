@@ -13,7 +13,8 @@
       window (fuel independence);
     - [sexec]: the effect on the registers of straight-line symbolic
       instructions ([Kpush], [Kacc], [Kenvacc], [Koffsetclosure], [Kconst],
-      [Kpop]; [Kpush; Koffsetclosure n] is PUSHOFFSETCLOSURE n);
+      [Kgetglobal], [Kpop]; [Kpush; Koffsetclosure n] is PUSHOFFSETCLOSURE n,
+      [Kpush; Kgetglobal kn] is PUSHGETGLOBAL);
     - [matchk k s R]: the machine state [s] sits at the start of a window
       whose symbolic code is [pre ++ k], with [pre] a proper prefix of that
       window; running [pre] symbolically from [s] gives the registers [R]
@@ -104,6 +105,8 @@ Definition step1 (insns : bytecodes) : list item * bytecodes :=
   | Kpush :: Koffsetclosure ofs :: c =>
       ((if ofs <=? 1 then [Word (op PUSHOFFSETCLOSURE0 + Z.of_nat ofs)]
         else [Word (op PUSHOFFSETCLOSURE); Zn ofs]), c)
+  | Kpush :: Kgetglobal kn :: c =>
+      ([Word (op PUSHGETGLOBAL); Slot (Reloc_getglobal kn)], c)
   | Kpush :: Kconst cst :: c =>
       ((match cst with
         | Const_b0 i =>
@@ -213,6 +216,7 @@ destruct i; simpl; try one uconstr:([_]).
     * one uconstr:([Kpush; Kenvacc n]).
   + one uconstr:([Kpush; Koffsetclosure n]).
   + one uconstr:([Kpush; Kconst c]).
+  + one uconstr:([Kpush; Kgetglobal _]).
 - destruct l as [|i l]; simpl; try one uconstr:([Kpop n]).
   destruct i; simpl; try one uconstr:([Kpop n]).
   one uconstr:([Kpop n; Kjump]).
@@ -286,6 +290,7 @@ Definition sexec1 (ge : glob_env) (i : instruction) (R : regs) : option regs :=
   | Koffsetclosure n => option_map (set_accu R) (offset_closure (r_env R) (closure_ofs n))
   | Kconst (Const_b0 k) => if is_immed k then Some (set_accu R (Vint (Z.of_nat k))) else None
   | Kconst cst => Some (set_accu R (value_of_const ge cst))
+  | Kgetglobal kn => Some (set_accu R (ge_const_val ge kn))
   | Kpop n => option_map (set_sp R) (drop n (r_sp R))
   | _ => None
   end.
@@ -302,7 +307,7 @@ Proof. elim: l1 R => [|i l1 IH] R //=; by case: sexec1. Qed.
 
 Definition straight (i : instruction) : bool :=
   match i with
-  | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kpop _ => true
+  | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kgetglobal _ | Kpop _ => true
   | _ => false
   end.
 
@@ -383,6 +388,7 @@ Definition dinstr (i : instruction) : option instr :=
   | Kgrabrec n => Some (Igrabrec n)
   | Kconst (Const_b0 k) => Some (Iconst (Z.of_nat k))
   | Kconst _ => None
+  | Kgetglobal _ => None
   | Kmakeblock n t => Some (Imakeblock n (Z.of_nat t))
   | Kpushfields n => Some (Ipushfields n)
   | Kfield n => Some (Igetfield n)
@@ -851,7 +857,7 @@ case: i Hi => //.
     all: have [Hd _] := decode_instr Kpush _ q [] erefl erefl ltac:(by rw app_nil_r).
     all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_push Hd.
   + move: Hstr => /andP [Hi2 Hstr].
-    case: i2 Hi2 => // [n|n||n|n|cst] _ Es Hits Hex; rw /= in Es.
+    case: i2 Hi2 => // [n|n||n|n|cst|kn] _ Es Hits Hex; rw /= in Es.
     * (* PUSHACC, PUSHACCMANY *)
       have := push_acc_chain_suffix n (W2 ++ rest) 1.
       case E: (push_acc_chain n (W2 ++ rest) 1) Es => [nb c'] Es [Hnb HX].
@@ -921,6 +927,11 @@ case: i Hi => //.
       all: rw /= in Hex; case: Hex => <-.
       all: have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
       all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushgetglobal Hd Hgd.
+    * (* PUSHGETGLOBAL of a constant *)
+      case: Es => Eits /app_eq_r EW; subst its W2.
+      rw /= in Hex; case: Hex => <-.
+      have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
+      by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushgetglobal Hd Hgd.
 - (* Kpop *)
   move=> n _.
   case: W1 Hstr => [|i2 W2] Hstr.
@@ -948,6 +959,11 @@ case: i Hi => //.
   all: rw /= in Hex; case: Hex => <-.
   all: have [id [Hgd Hd]] := decode_getglobal _ q Hits.
   all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_getglobal Hd Hgd.
+- (* Kgetglobal *)
+  move=> kn _ [<-] /app_eq_r -> Hits Hex.
+  rw /= in Hex; case: Hex => <-.
+  have [id [Hgd Hd]] := decode_getglobal _ q Hits.
+  by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_getglobal Hd Hgd.
 Qed.
 
 End Decode.
@@ -959,7 +975,10 @@ End Decode.
 
 (** Instructions that can follow the first one in a fused window. *)
 Definition fusable (i : instruction) : bool :=
-  match i with Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ => true | _ => false end.
+  match i with
+  | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kgetglobal _ => true
+  | _ => false
+  end.
 
 Lemma fusable_rep_acc n j : forallb fusable (concat (repeat [Kpush; Kacc n] j)).
 Proof. by elim: j. Qed.
@@ -997,6 +1016,7 @@ case: i Hpf => /=; try by move=> *; one' uconstr:([_]); right.
     * by one' [Kpush; Kenvacc n]; right.
   + by move=> n _; one' [Kpush; Koffsetclosure n]; right.
   + by move=> cst _; one' [Kpush; Kconst cst]; right.
+  + by move=> kn _; one' [Kpush; Kgetglobal kn]; right.
 - move=> n; case: l => [|i l] Hpf; first by one' [Kpop n]; right.
   case: i Hpf; try by move=> *; one' uconstr:([Kpop n]); right.
   by move=> _; one' [Kpop n; Kjump]; left; exists n.
@@ -1069,6 +1089,7 @@ case: i => //.
 - by move=> n /regs_eq_false ->.
 - by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
 - by case=> [k'|s'|i'|v'] /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
+- by move=> kn /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
 Qed.
 
 Lemma sexec_one i R : sexec [i] R = sexec1 i R.
@@ -1106,8 +1127,8 @@ Qed.
 (** Instructions that are a window of their own, emitted by [emit_instr]. *)
 Definition ctrl (i : instruction) : bool :=
   match i with
-  | Klabel _ | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kpop _ | Kjump
-  | Kpushfields 1 => false
+  | Klabel _ | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kgetglobal _ | Kpop _
+  | Kjump | Kpushfields 1 => false
   | _ => true
   end.
 
@@ -1184,7 +1205,7 @@ Lemma accu_dead_window k :
   is_accu_dead k -> exists k1, k = k1 ++ (step1 (Kpush :: k)).2 /\ k1 <> [].
 Proof.
 destruct k as [|i0 c0]; first done.
-destruct i0 as [| n | n | | | | | | | | | | | n | | | | cst | | | | | | | |]; try done; move=> _;
+destruct i0 as [| n | n | | | | | | | | | | | n | | | | cst | | | | | | | | | kn]; try done; move=> _;
   simpl.
 - have := push_acc_chain_suffix n c0 1.
   case: (push_acc_chain n c0 1) => nb c' [_ E]; case: (_ || _) => /=.
@@ -1197,6 +1218,7 @@ destruct i0 as [| n | n | | | | | | | | | | | n | | | | cst | | | | | | | |]; tr
   + by exists [Kenvacc n].
 - by exists [Koffsetclosure n].
 - by exists [Kconst cst].
+- by exists [Kgetglobal kn].
 Qed.
 
 Lemma matchk_pushfields n k s R fs :

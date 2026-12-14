@@ -6,7 +6,9 @@
     test against Rocq's [Vconv] (tools/difftest/, [scripts/convdiff.sh]):
 
     - [eval_fun], [eval_args_fun], [apply_fun]: the big-step evaluation of
-      Eval.v ([eval], [eval_args], [apply]) as a function with fuel;
+      Eval.v ([eval], [eval_args], [apply]) as a function with fuel, in a
+      table [G] of compiled bodies of constants (a parameter: the caller
+      may compute [Ctable.ccode Σ] once);
     - [run_switch_fun]: [Conv.run_switch] ([Vm.apply_switch]);
     - [conv_val_fun], [conv_whd_fun], [conv_fun_fun], [conv_fix_fun],
       [conv_atom_fun], [conv_stack_fun], [conv_branches_fun],
@@ -40,9 +42,10 @@
     only [Conv], fragment) are inherited.
 
     Main results:
-    - [eval_fun_sound]: [eval_fun n ρ l = Some v -> eval ρ l v] (and the
+    - [eval_fun_sound]: [eval_fun G n ρ l = Some v -> eval G ρ l v] (and the
       same for [eval_args_fun], [apply_fun]);
-    - [conv_val_fun_sound]: if [sort_eqb] implies [compare_sort Σ Conv],
+    - [conv_val_fun_sound]: if [sort_eqb] implies [compare_sort Σ Conv]
+      and [G] is [ccode Σ],
       then [conv_val_fun n k v1 v2 = Some true -> conv_val Σ k v1 v2]: the
       function tested against [Vconv] is a (sound, fuel-bounded) decision
       procedure for the relation of the soundness theorem
@@ -58,11 +61,17 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
 From VMC.Spec Require Import ConvEta.
-From VMC.Lambda Require Import Syntax Eval Optimize Conv.
+From VMC.Lambda Require Import Syntax Eval Optimize Ctable Denote OptimizeCorrect Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 (** ** Evaluation with fuel *)
+
+Section EvalFun.
+Context (G : ctable).
+Local Abbreviation eval := (eval G).
+Local Abbreviation eval_args := (eval_args G).
+Local Abbreviation apply := (apply G).
 
 Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
   match n with
@@ -117,6 +126,12 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       match eval_fun n ρ c with
       | Some (Vblock _ vs) => nth_error vs (proj_arg p)
       | Some (Vaccu a args) => Some (Vaccu (Aproj (proj_arg p) (Vaccu a args)) [])
+      | _ => None
+      end
+    | Lconst kn =>
+      match G kn with
+      | Some (BCdefined _ b) => eval_fun n [] b
+      | Some BCconstant => Some (Vaccu (Aconst kn) [])
       | _ => None
       end
     end
@@ -212,7 +227,7 @@ Lemma eval_fun_sound_all n :
 Proof.
   elim: n => [|n [IHe [IHa IHp]]]; first by (split; [|split]) => ? ? ? /=.
   split; [|split].
-  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c] v /=.
+  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c|kn] v /=.
     + by move=> H; constructor.
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] //.
@@ -240,6 +255,9 @@ Proof.
     + case Ec: (eval_fun n ρ c) => [[? ? ?|?|tag vs|a args|? ? ? ?]|] //.
       * by move=> H; apply: eval_proj (IHe _ _ _ Ec) H.
       * by case=> <-; apply: eval_proj_accu; apply: IHe.
+    + case Eg: (G kn) => [[m b|kn'|]|] //.
+      * by move/IHe => H; apply: eval_const Eg H.
+      * by case=> <-; apply: eval_const_accu.
   - move=> ρ [|l ls] vs /=; first by case=> <-; constructor.
     case El: (eval_fun n ρ l) => [v|] //.
     case Els: (eval_args_fun n ρ ls) => [vs'|] // [<-].
@@ -306,7 +324,7 @@ Lemma apply_fun_sound n f vs v : apply_fun n f vs = Some v -> apply f vs v.
 Proof. exact: (proj2 (proj2 (eval_fun_sound_all n))). Qed.
 
 Lemma run_switch_fun_sound n ρ brs v w :
-  run_switch_fun n ρ brs v = Some w -> run_switch ρ brs v w.
+  run_switch_fun n ρ brs v = Some w -> run_switch G ρ brs v w.
 Proof.
   case: v => [ρ' k b'|tag|tag vs|a args|? ? ? ?] //=.
   - case Eb: (nth_error _ tag) => [b|] // Hb.
@@ -337,6 +355,8 @@ Proof.
   by constructor; [exact: eval_fun_sound E1 | exact: IH].
 Qed.
 
+End EvalFun.
+
 (** [Vmvalues.check_fix]: the same function of blocks with the same
     number of functions and the same recursive arguments. *)
 Definition check_fix_fun (i1 i2 : nat) (defs1 defs2 : list lfixdef) : bool :=
@@ -354,7 +374,11 @@ Definition pair_eq_dec : forall x y : nat * nat, {x = y} + {x <> y}.
 Proof. decide equality; exact: Nat.eq_dec. Defined.
 
 Section Fun.
-Context {cf : checker_flags} (Σ : global_env_ext) (sort_eqb : sort -> sort -> bool).
+Context {cf : checker_flags} (Σ : global_env_ext) (G : ctable) (sort_eqb : sort -> sort -> bool).
+Local Abbreviation eval_fun := (eval_fun G).
+Local Abbreviation apply_fun := (apply_fun G).
+Local Abbreviation eval_types_fun := (eval_types_fun G).
+Local Abbreviation run_switch_fun := (run_switch_fun G).
 
 (** [Vmvalues.check_switch]: same reloc table. *)
 Definition check_switch_fun (ci1 ci2 : case_info) : bool :=
@@ -453,6 +477,9 @@ with conv_atom_fun (n : nat) (k : nat) (a1 : atom) (stk1 : list zipper)
       if (l1 =? l2) && compare_stack stk1 stk2 then conv_stack_fun n k stk1 stk2
       else Some false
     | Asort s1, Asort s2 => Some (sort_eqb s1 s2)
+    | Aconst c1, Aconst c2 =>
+      if (c1 == c2) && compare_stack stk1 stk2 then conv_stack_fun n k stk1 stk2
+      else Some false
     | Aswitch _ _ _ _ _, _ | _, Aswitch _ _ _ _ _ => None
     | Afix _ _ _ _ _, _ | _, Afix _ _ _ _ _ =>
       (* not a head: [whd_accu] decomposes a fixpoint stuck on an
@@ -529,6 +556,23 @@ with conv_args_fun (n : nat) (k : nat) (vs1 vs2 : list value) {struct n} : optio
 (** ** Soundness *)
 
 Hypothesis sort_eqb_sound : forall s1 s2, sort_eqb s1 s2 -> compare_sort Σ Conv s1 s2.
+(** The table is the one of [Σ] ([Ctable.ccode]). *)
+Hypothesis HG : G = ccode Σ.
+
+Lemma eval_fun_sound' n ρ l v : eval_fun n ρ l = Some v -> Eval.eval (ccode Σ) ρ l v.
+Proof. by rw -HG; exact: eval_fun_sound. Qed.
+
+Lemma apply_fun_sound' n f vs v : apply_fun n f vs = Some v -> Eval.apply (ccode Σ) f vs v.
+Proof. by rw -HG; exact: apply_fun_sound. Qed.
+
+Lemma run_switch_fun_sound' n ρ brs v w :
+  run_switch_fun n ρ brs v = Some w -> run_switch (ccode Σ) ρ brs v w.
+Proof. by rw -HG; exact: run_switch_fun_sound. Qed.
+
+Lemma eval_types_fun_sound' n ρ defs vts :
+  eval_types_fun n ρ defs = Some vts ->
+  Forall2 (fun d vt => Eval.eval (ccode Σ) ρ (lf_type d) vt) defs vts.
+Proof. by rw -HG; exact: eval_types_fun_sound. Qed.
 
 Lemma seq_true (x y : option bool) : (x &&& y) = Some true -> x = Some true /\ y = Some true.
 Proof. by case: x => [[]|]. Qed.
@@ -564,8 +608,8 @@ Proof.
     { move=> Hx.
       case E1: (apply_fun n v1 _) => [w1|] //.
       case E2: (apply_fun n v2 _) => [w2|] // H.
-      by apply: (cw_eta _ _ _ _ w1 w2) => //; [exact: apply_fun_sound E1|
-                                              exact: apply_fun_sound E2|exact: IHv]. }
+      by apply: (cw_eta _ _ _ _ w1 w2) => //; [exact: apply_fun_sound' E1|
+                                              exact: apply_fun_sound' E2|exact: IHv]. }
     case: v1 Heta => [ρ1 n1 b1|t1|t1 vs1|a1 args1|ρ1 d1 i1 fa1];
       case: v2 => [ρ2 n2 b2|t2|t2 vs2|a2 args2|ρ2 d2 i2 fa2] //= Heta; try exact: (Heta isT).
     + by move/IHf => H; constructor.
@@ -587,23 +631,26 @@ Proof.
     case E1: (apply_fun n _ _) => [w1|] //.
     case E2: (apply_fun n _ _) => [w2|] // H.
     by apply: (cf_fun _ _ _ _ _ _ _ _ w1 w2);
-      [exact: apply_fun_sound E1|exact: apply_fun_sound E2|exact: IHv].
+      [exact: apply_fun_sound' E1|exact: apply_fun_sound' E2|exact: IHv].
   - (* conv_fix *)
     move=> k ρ1 d1 ρ2 d2 Hr /=.
     case E1: (eval_types_fun n ρ1 d1) => [vts1|] //.
     case E2: (eval_types_fun n ρ2 d2) => [vts2|] //.
     case/seq_true => /IHargs H1 /IHargs H2.
-    exact: (cfix _ _ _ _ _ _ vts1 vts2 Hr (eval_types_fun_sound _ _ _ _ E1)
-              (eval_types_fun_sound _ _ _ _ E2) H1 H2).
+    exact: (cfix _ _ _ _ _ _ vts1 vts2 Hr (eval_types_fun_sound' _ _ _ _ E1)
+              (eval_types_fun_sound' _ _ _ _ E2) H1 H2).
   - (* conv_atom *)
     move=> k a1 s1 a2 s2 /=.
-    case: a1 => [l1|acc1 ci1 ρ1 pt1 brs1|so1|i1|? ? ? ? ?|? ?];
-      case: a2 => [l2|acc2 ci2 ρ2 pt2 brs2|so2|i2|? ? ? ? ?|? ?] //=.
+    case: a1 => [l1|acc1 ci1 ρ1 pt1 brs1|so1|i1|? ? ? ? ?|? ?|c1];
+      case: a2 => [l2|acc2 ci2 ρ2 pt2 brs2|so2|i2|? ? ? ? ?|? ?|c2] //=.
     + case: (Nat.eqb_spec l1 l2) => //= <-.
       case Hc: (compare_stack s1 s2) => //= /IHs H.
       by constructor; rw ?Hc.
     + by move=> [] /sort_eqb_sound H; constructor.
     + case: (eqb_spec i1 i2) => //= <-.
+      case Hc: (compare_stack s1 s2) => //= /IHs H.
+      by constructor; rw ?Hc.
+    + case: (eqb_spec c1 c2) => //= <-.
       case Hc: (compare_stack s1 s2) => //= /IHs H.
       by constructor; rw ?Hc.
   - (* conv_stack *)
@@ -620,8 +667,8 @@ Proof.
       case E1: (eval_fun n ρ1 pt1) => [vt1|] //.
       case E2: (eval_fun n ρ2 pt2) => [vt2|] //.
       case/seq_true => /seq_true [/IHv Ht /IHb Hb] /IHs Hs.
-      have Hv1 := eval_fun_sound _ _ _ _ E1.
-      have Hv2 := eval_fun_sound _ _ _ _ E2.
+      have Hv1 := eval_fun_sound' _ _ _ _ E1.
+      have Hv2 := eval_fun_sound' _ _ _ _ E2.
       by econstructor; eauto.
     + by case: (Nat.eqb_spec n1 n2) => // <- /IHs H; constructor.
   - (* conv_branches *)
@@ -629,8 +676,8 @@ Proof.
     case E1: (run_switch_fun n ρ1 b1 _) => [w1|] //.
     case E2: (run_switch_fun n ρ2 b2 _) => [w2|] //.
     case/seq_true => /IHv H1 /IHb H2.
-    have Hr1 := run_switch_fun_sound _ _ _ _ _ E1.
-    have Hr2 := run_switch_fun_sound _ _ _ _ _ E2.
+    have Hr1 := run_switch_fun_sound' _ _ _ _ _ E1.
+    have Hr2 := run_switch_fun_sound' _ _ _ _ _ E2.
     by econstructor; eauto.
   - (* conv_args *)
     move=> k vs1 vs2 /=.
@@ -651,39 +698,41 @@ End Fun.
     environment and compared at depth 0, as [Vconv.vm_conv_gen] does with
     [nb_rel env = 0]. [None]: the model gives no verdict (out of fuel or
     stuck). *)
-Definition conv_closed_fun {cf : checker_flags} (Σ : global_env_ext)
+Definition conv_closed_fun {cf : checker_flags} (Σ : global_env_ext) (G : ctable)
     (sort_eqb : sort -> sort -> bool) (fuel : nat) (l1 l2 : lambda) : option bool :=
-  match eval_fun fuel [] l1, eval_fun fuel [] l2 with
-  | Some v1, Some v2 => conv_val_fun Σ sort_eqb fuel 0 v1 v2
+  match eval_fun G fuel [] l1, eval_fun G fuel [] l2 with
+  | Some v1, Some v2 => conv_val_fun Σ G sort_eqb fuel 0 v1 v2
   | _, _ => None
   end.
 
 Corollary conv_closed_fun_sound {cf : checker_flags} (Σ : global_env_ext)
     (sort_eqb : sort -> sort -> bool) fuel l1 l2 :
   (forall s1 s2, sort_eqb s1 s2 -> compare_sort Σ Conv s1 s2) ->
-  conv_closed_fun Σ sort_eqb fuel l1 l2 = Some true ->
-  exists v1 v2, eval (rel_env 0) l1 v1 /\ eval (rel_env 0) l2 v2 /\ conv_val Σ 0 v1 v2.
+  conv_closed_fun Σ (ccode Σ) sort_eqb fuel l1 l2 = Some true ->
+  exists v1 v2, eval (ccode Σ) (rel_env 0) l1 v1 /\ eval (ccode Σ) (rel_env 0) l2 v2 /\
+    conv_val Σ 0 v1 v2.
 Proof.
   move=> Hs; rw /conv_closed_fun.
-  case E1: (eval_fun fuel [] l1) => [v1|] //.
-  case E2: (eval_fun fuel [] l2) => [v2|] // H.
+  case E1: (eval_fun _ fuel [] l1) => [v1|] //.
+  case E2: (eval_fun _ fuel [] l2) => [v2|] // H.
   exists v1, v2; split; [|split].
   - exact: eval_fun_sound E1.
   - exact: eval_fun_sound E2.
-  - exact: conv_val_fun_sound H.
+  - exact: conv_val_fun_sound Σ (ccode Σ) sort_eqb Hs erefl _ _ _ _ H.
 Qed.
 
 (** Hence, with [Conv.conv_term_sound]: a [Some true] of the executable
     test on the code of two closed terms that the VM may compare
     ([vm_inv]) implies their [=η]-convertibility. *)
 Corollary conv_term_fun_sound {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ)
-    (R : context -> term -> term -> Prop) (HR : vm_inv Σ R) (sort_eqb : sort -> sort -> bool)
-    fuel t1 t2 l1 l2 :
+    (R : context -> term -> term -> Prop) (HR : vm_inv Σ R)
+    (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hnm : no_masks (ccode Σ))
+    (sort_eqb : sort -> sort -> bool) fuel t1 t2 l1 l2 :
   (forall s1 s2, sort_eqb s1 s2 -> compare_sort Σ Conv s1 s2) ->
-  vm_lambda_of_term Σ t1 = Some l1 -> vm_lambda_of_term Σ t2 = Some l2 ->
-  R [] t1 t2 -> conv_closed_fun Σ sort_eqb fuel l1 l2 = Some true ->
+  vm_lambda_of_term Σ (ccode Σ) t1 = Some l1 -> vm_lambda_of_term Σ (ccode Σ) t2 = Some l2 ->
+  R [] t1 t2 -> conv_closed_fun Σ (ccode Σ) sort_eqb fuel l1 l2 = Some true ->
   ∥ Σ ;;; [] |- t1 =η t2 ∥.
 Proof.
   move=> Hs E1 E2 HR12 /(conv_closed_fun_sound _ _ _ _ _ Hs) [v1 [v2 [H1 [H2 H]]]].
-  exact: (conv_term_sound Σ wfΣ R HR [] t1 t2 l1 l2 v1 v2).
+  exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hnm [] t1 t2 l1 l2 v1 v2).
 Qed.

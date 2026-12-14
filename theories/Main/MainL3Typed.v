@@ -15,8 +15,13 @@
     Remaining hypotheses besides typing and the loading of the two
     programs: [side_ok] on each side (vm.ml's [stop] / [popstop_code]
     fragments, the OCaml decoding of atoms (with [so_rel_blk]: [RelKey n]
-    is read as [n]) and [so_fw_code] (foreign words are not code
-    pointers), [prog_acc], [prog_int32]), [Hrtbl] (the loader's reloc
+    is read as [n]; [so_const_norel]: a constant's payload, OCaml's
+    [ConstKey kn], is not read as a [RelKey]) and [so_fw_code] (foreign
+    words are not code pointers), [prog_acc], [prog_int32], the linking of
+    the global constants [so_const_slots] ([Sim.const_slots] at [noslot])
+    and [so_const_gd] ([Slice.const_gd_ok ge]: the global data of the
+    constants are not fixpoint values)), [Hnm] (section: the table
+    [ccode Σ] of compiled constant bodies has no masks), [Hrtbl] (the loader's reloc
     tables are [Σ]'s), [wf_lam] (the compiler's side conditions) and
     [Hconv3] (the L3 test accepts the two words). The L3 test covers
     fixpoints ([conv_fix3]). *)
@@ -35,29 +40,32 @@ From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch Main ConvM HaltingTyped ConvL3Read
   ConvL3Reentry ReadyDefs ReadyClos ReadySwitch ConvL3Typed.
 From VMC.Lambda Require Import Syntax Translate Optimize OptimizeCorrect Eval ConvLift Conv VmInv
-  VmEtaCase.
+  VmEtaCase Ctable CtableSound.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Section VMConvL3Typed.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context (Hnm : no_masks (ccode Σ)).
 Variables (ge : glob_env) (D : odec).
 Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
 
 (** The value of a well-typed term is ready. *)
 Lemma vready_top Γ t T l v :
-  Σ ;;; Γ |- t : T -> vm_lambda_of_term Σ t = Some l -> eval (rel_env #|Γ|) l v ->
+  Σ ;;; Γ |- t : T -> vm_lambda_of_term Σ (ccode Σ) t = Some l -> eval (ccode Σ) (rel_env #|Γ|) l v ->
   vready Σ noslot #|Γ| v.
 Proof.
-move=> HT /vm_lambda_otr El He.
+move=> HT Htrans He.
+have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ Hnm) Hnm _ _ Htrans.
 have Hwt : wt_in Σ Γ t by apply: wt_in_of; exists T.
 have Ho : is_open_term Γ t := subject_is_open_term (wfΣ := wfΣ) HT.
-have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ Γ t l v El He Hwt Ho.
-have Hok' := eval_ok_rel_env Σ wfΣ Γ t l v El He Hwt Ho.
-have Hs : swok v.
-  apply: (eval_ok_swok.1 _ _ _ Hok').
-  by rw /rel_env forallb_rev swok_fresh.
+have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ Hnm) Γ t l v El He Hwt Ho.
+have Hok' := eval_ok_rel_env Σ wfΣ Hnm Γ t l v El He Hwt Ho.
+have Hs : swok (ccode Σ) v.
+  apply: ((eval_ok_swok _ (ccode_consts Σ wfΣ)).1 _ _ _ Hok').
+    by rw /rel_env forallb_rev swok_fresh.
+  exact: vm_lambda_consts _ _ _ _ Htrans.
 apply: (typed_vready Σ wfΣ) => //; last exact: swok_fixok.
 exists Γ, t'; split => //; split => //; split; last by move=> m [].
 by exists T; exact: subject_reduction wfΣ HT Hr.
@@ -70,12 +78,12 @@ Theorem vm_conv_sound_l3_typed' Γ t1 t2 T1 T2 l1 l2
     (R1 := mk_rside l1 ak1 acc1 fw1 gdp1 stop1 popstop1)
     (R2 := mk_rside l2 ak2 acc2 fw2 gdp2 stop2 popstop2)
     (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
-    (Htrans1 : vm_lambda_of_term Σ t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ t2 = Some l2)
+    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
+    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
     (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
     (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
-    (Hside1 : side_ok ge D R1) (Hside2 : side_ok ge D R2)
+    (Hside1 : side_ok ge D (ccode Σ) R1) (Hside2 : side_ok ge D (ccode Σ) R2)
     (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
     (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1))
     (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2))
@@ -91,15 +99,16 @@ Theorem vm_conv_sound_l3_typed' Γ t1 t2 T1 T2 l1 l2
 Proof.
 have Hg1 : rgd ge R1 (Model.st_heap σ11) := rgd_rtc ge R1 _ _ Hgd1 Hrun1.
 have Hg2 : rgd ge R2 (Model.st_heap σ12) := rgd_rtc ge R2 _ _ Hgd2 Hrun2.
-exact: (vm_conv_sound_m_halting_typed Σ wfΣ ge (R_vm Σ) (R_vm_vm_inv_of_inv Σ wfΣ Hmono Hinv)
+exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hnm ge (so_const_gd _ _ _ _ Hside1) (R_vm Σ) (R_vm_vm_inv_of_inv Σ wfΣ Hmono Hinv)
   Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2
-  (so_acc ge D R1 Hside1) (so_acc ge D R2 Hside2)
-  (so_int32 ge D R1 Hside1) (so_int32 ge D R2 Hside2) Hload1 Hload2 Hgd1 Hgd2
+  (so_const_slots ge D _ R1 Hside1) (so_const_slots ge D _ R2 Hside2)
+  (so_acc ge D _ R1 Hside1) (so_acc ge D _ R2 Hside2)
+  (so_int32 ge D _ R1 Hside1) (so_int32 ge D _ R2 Hside2) Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2
   (fun v1 v2 He1 He2 Hr1 Hr2 =>
-     conv3_refines_typed Σ wfΣ ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ v1 v2 Hconv3 Hr1 Hr2
+     conv3_refines_typed Σ wfΣ Hnm ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ v1 v2 Hconv3 Hr1 Hr2
        Hg1 Hg2 (vready_top Γ t1 T1 l1 v1 Hty1 Htrans1 He1)
        (vready_top Γ t2 T2 l2 v2 Hty2 Htrans2 He2))).
 Qed.

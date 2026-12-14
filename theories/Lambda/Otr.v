@@ -34,6 +34,14 @@
       recursive variables of the block;
     - [Lproj p lc] is code for [tProj p c] when [lc] is code for [c]
       ([o_proj]);
+    - [Lconst kn] is code for [tConst kn []] ([o_const]): what it stands
+      for is in the table [ccode Σ] of the compiled bodies of [Σ]
+      (Ctable.v), which evaluation reads (Eval.v); aliases are code for
+      the constant they name by delta reduction ([o_red]);
+    - genlambda's erasure of the unused arguments of a constant (the
+      dummy [Lint 0], Translate.v) is not covered: the dummy is code for
+      no argument. [lot_otr] (OptimizeCorrect.v) assumes the constants of
+      [Σ] have no unused parameter ([no_masks], see PLAN.md);
     - binder names and binder types are irrelevant. *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -289,7 +297,8 @@ Inductive otr : term -> lambda -> Prop :=
                          otr (dbody d) (lf_body ld)) mfix defs ->
     otr (tFix mfix i) (Lfix i defs)
 | o_proj p c lc :
-    otr c lc -> otr (tProj p c) (Lproj p lc).
+    otr c lc -> otr (tProj p c) (Lproj p lc)
+| o_const kn : otr (tConst kn []) (Lconst kn).
 
 (** The functions of a block of fixpoints have the code [defs]. *)
 Definition otr_defs (mfix : mfixpoint term) (defs : list lfixdef) : Prop :=
@@ -345,6 +354,13 @@ move=> H; remember (Lapp f ls) as l eqn:E; induction H; try discriminate.
 - have [h [args [Hr Hrest]]] := IHotr E.
   by exists h, args; split => //; apply: sred_trans H Hr.
 - case: E => <- <-; exists h, args; split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Lconst_inv t kn : otr t (Lconst kn) -> sred Σ t (tConst kn []).
+Proof.
+move=> H; remember (Lconst kn) as l eqn:E; induction H; try discriminate.
+- exact: sred_trans H (IHotr E).
+- by case: E => ->; apply: sred_refl.
 Qed.
 
 Lemma otr_Lint_inv t tag : otr t (Lint tag) ->
@@ -623,10 +639,11 @@ Lemma lambda_ind_all (P : lambda -> Prop) :
   (forall c, P (Lval c)) ->
   (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
   (forall p c, P c -> P (Lproj p c)) ->
+  (forall kn, P (Lconst kn)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hconst.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|kn].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -656,6 +673,7 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|in
              | a :: l => Forall_cons _ (conj (IH (lf_type a)) (IH (lf_body a))) (F l)
              end) defs).
 - exact: Hproj (IH c).
+- exact: Hconst.
 Qed.
 
 (** ** Pre-built values *)
