@@ -25,6 +25,27 @@ with `conv3` wherever `conv3` has a rule. Since `conv3` has the fixpoint rules
 `FixPairs.v` that were GAP are 21 AGREE and 1 KNOWN (`fix_let_before`, the
 vm.ml:79 anomaly of `Vconv`).
 
+## Global constants, hybrid 9.3.1 (2026-12-14)
+
+`scripts/conv3diff.sh` (default variant `hybrid`, `../vmc-build-931`) with
+the constant pairs of `conv/ConstPairs.v` (PLAN.md, finding "Global
+constants"):
+
+| Corpus | Pairs | AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked |
+|---|---|---|---|---|---|---|---|
+| `conv/ConstPairs.v` | 16 | 9 (6 / 3) | 0 | 0 | 7 | **0** | 96 |
+| `conv/ConvPairs.v` | 85 | 85 (54 / 31; 3 flagged) | 0 | 0 | 0 | **0** | 11881 |
+| `conv/FixPairs.v` | 24 | 23 (16 / 7) | 1 | 0 | 0 | **0** | 805 |
+| `conv/ProjPairs.v` | 11 | 11 (7 / 4; 1 flagged) | 0 | 0 | 0 | **0** | 90 |
+| `conv3/Conv3Pairs.v` | 60 | 59 (40 / 19; 1 flagged) | 0 | 0 | 1 | **0** | 918 |
+
+The defined constants are values in the global data (closures, integers,
+blocks) and AGREE; the 7 OUTSIDE pairs compare axioms or opaque constants,
+whose accumulators carry the atom `Aid (ConstKey kn)`: `conv3` has no
+`ConstKey` case (the word-level test never accepts two constant atoms;
+sound, incomplete, `Refine/ConvL3.v`), so the checker stops on the payload.
+The other corpora are unchanged.
+
 ## hybrid with PROJ, 9.3.1 (2026-12-14)
 
 The hybrid rebuilt by `scripts/vmbuild.sh hybrid` with the verified PROJ
