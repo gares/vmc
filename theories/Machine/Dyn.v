@@ -18,6 +18,9 @@
       may be followed by the body itself when its arity is 1);
     - MAKESWITCHBLOCK: the atom of the accumulator is a non-empty block
       with a tag below 256, and [accu] is not a [Vinfix];
+    - PROJ: as MAKESWITCHBLOCK when [accu] is an accumulator ([is_accu]),
+      [accu] is not a [Vinfix] (as GETFIELD), and its tag is below 256 (the
+      C's [Is_accu] reads the header byte, the tag modulo 256);
     - GRABREC: [rocq_env] points to the function [j] of a block of [n]
       mutually recursive closures, [n] being a word of the code (its info
       word is then [3 (n - j) - 1], which [prog_small] bounds), and its
@@ -57,6 +60,12 @@ Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
          (forall t, atom <> Vblock t []) /\ (forall cps e j, atom <> Vinfix cps e j) /\
          forall t, tag_of atom = Some t -> 0 <= t < 256) /\
       (forall cps e j, st_accu s <> Vinfix cps e j)
+  | Iproj _ =>
+      (is_accu (st_accu s) -> forall atom, field (st_accu s) 2 = Some atom ->
+         (forall t, atom <> Vblock t []) /\ (forall cps e j, atom <> Vinfix cps e j) /\
+         forall t, tag_of atom = Some t -> 0 <= t < 256) /\
+      (forall cps e j, st_accu s <> Vinfix cps e j) /\
+      (forall t, tag_of (st_accu s) = Some t -> 0 <= t < 256)
   | Igrabrec rp =>
       (exists cps e j q, st_env s = Vinfix cps e j /\ (j < length cps)%nat /\
          fetch c q = Some (Z.of_nat (length cps))) /\
@@ -71,7 +80,7 @@ Definition dyn (c : code) (s : state) : Prop :=
 Definition danger (i : instr) : bool :=
   match i with
   | Ipushaccmany _ _ | Iswitch _ _ | Ipushfields _ | Igetfield _ | Irestart
-  | Imakeswitchblock _ _ _ _ | Igrabrec _ => true
+  | Imakeswitchblock _ _ _ _ | Iproj _ | Igrabrec _ => true
   | _ => false
   end.
 

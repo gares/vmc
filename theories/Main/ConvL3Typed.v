@@ -116,6 +116,7 @@ Definition zip_vready (k : nat) (z : zipper) : Prop :=
   | Zapp vs => forall v, In v vs -> vready Σ sl k v
   | Zswitch ci ρ pt brs => sw_typed Σ sl k ci ρ pt brs
   | Zfix ρ defs i args => fix_typed Σ sl k ρ defs i args /\ forall v, In v args -> vready Σ sl k v
+  | Zproj _ => True
   end.
 
 Lemma vready_accu_inv k a args :
@@ -132,6 +133,10 @@ Lemma aready_fix_inv k a args0 ρ defs i args : aready Σ sl k (Afix (Vaccu a ar
   forall v, In v args -> vready Σ sl k v.
 Proof. by move=> H; inversion H. Qed.
 
+Lemma aready_proj_inv k a args n : aready Σ sl k (Aproj n (Vaccu a args)) ->
+  vready Σ sl k (Vaccu a args) /\ ~ slot sl (Vaccu a args).
+Proof. by move=> H; inversion H. Qed.
+
 Lemma accu_vready_gen k : forall a args stk,
   vready Σ sl k (Vaccu a args) -> Forall (zip_vready k) stk ->
   Forall (zip_vready k) (whd_accu a args stk).2.
@@ -140,12 +145,15 @@ fix IH 1 => a args stk Hr Hs.
 have [Ha Hargs] := vready_accu_inv _ _ _ Hr.
 have Hs' : Forall (zip_vready k) (match args with [] => stk | _ :: _ => Zapp args :: stk end).
   by case: (args) Hargs => [|v args'] Hargs //; constructor.
-clear Hr Hargs; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs] Ha Hs' /=; try by [].
+clear Hr Hargs; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc] Ha Hs' /=; try by [].
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
   have [Hr' [_ Hsw]] := aready_switch_inv _ _ _ _ _ _ _ Ha.
   by apply: IH => //; constructor.
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
   have [Hr' [_ [Hft Hfa]]] := aready_fix_inv _ _ _ _ _ _ _ Ha.
+  by apply: IH => //; constructor.
+- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
+  have [Hr' _] := aready_proj_inv _ _ _ _ Ha.
   by apply: IH => //; constructor.
 Qed.
 
@@ -166,6 +174,7 @@ move=> H; apply: (aready_mut _ Σ sl k (fun v _ => forall a args, v = Vaccu a ar
 - by move=> a0 args _ IH _ _ a' args' [<- _].
 - by move=> a0 args ci ρ pt brs _ IH Hns _; split => //; exact: IH _ _ erefl.
 - by move=> a0 args0 ρ defs i args _ IH Hns _ _ _; split => //; exact: IH _ _ erefl.
+- by move=> a0 args n _ IH Hns; split => //; exact: IH _ _ erefl.
 Qed.
 
 (** [ConvL3Fix.whd_val3_reads_gen] with [vready]. *)
@@ -206,7 +215,7 @@ Lemma arel_switch_nc (R : rside) sl acc ci ρ pt brs x :
   #|nonconstant_branches brs| < last_non_constant_constructor_tag.
 Proof.
 move=> H; inversion H as [| | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc|]; subst.
+  Hlb Hsz Hsc| |]; subst.
 have [sc [an [branch [szb [Hwf _]]]]] := Hsc.
 by move: Hwf => /andP [/andP [/andP [/andP [/andP [_ _] /Nat.ltb_lt Hnb] _] _] _].
 Qed.
@@ -435,8 +444,8 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   exact: (IH sl).
 - (* ca3_rel *)
   move=> k h1 p1 s1 h2 p2 s2 n Hp1 Hp2 Hc _ IH sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
-  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?] Ha1; try by case: Hp1 Ha1 => [? ? _|?] [].
-  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?] Ha2; try by case: Hp2 Ha2 => [? ? _|?] [].
+  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?] Ha1; try by case: Hp1 Ha1 => [? ? _|?] [].
+  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?|? ?] Ha2; try by case: Hp2 Ha2 => [? ? _|?] [].
   have E1 := atom_reads_rel ge D R1 _ _ _ _ HR1 Ha1 Hp1.
   have E2 := atom_reads_rel ge D R2 _ _ _ _ HR2 Ha2 Hp2; subst l1 l2.
   apply: caw_rel; first exact: compare_stack_reads Hc Hz1 Hz2.
@@ -489,14 +498,22 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   move=> k h1 f1 a1 s1 h2 f2 a2 s2 _ IHfix _ IHargs _ IHs sl ls1 ls2 H1 H2 Hg1 Hg2 Hy1 Hy2.
   inversion H1 as [|? l1 ? ls1' Hz1 H1']; subst; clear H1.
   inversion H2 as [|? l2 ? ls2' Hz2 H2']; subst; clear H2.
-  case: l1 Hz1 Hy1 => [?|ρ1 defs1 i1 args1|? ? ? ?] /= Hz1 Hy1; try by case: Hz1.
-  case: l2 Hz2 Hy2 => [?|ρ2 defs2 i2 args2|? ? ? ?] /= Hz2 Hy2; try by case: Hz2.
+  case: l1 Hz1 Hy1 => [?|ρ1 defs1 i1 args1|? ? ? ?|?] /= Hz1 Hy1; try by case: Hz1.
+  case: l2 Hz2 Hy2 => [?|ρ2 defs2 i2 args2|? ? ? ?|?] /= Hz2 Hy2; try by case: Hz2.
   move: Hz1 Hz2 Hy1 Hy2 => [Hf1 Ha1] [Hf2 Ha2] /Forall_cons_iff [[Hft1 Hya1] Hy1]
     /Forall_cons_iff [[Hft2 Hya2] Hy2].
   have [Ei Hcf] := IHfix sl ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hf1 Hf2 Hg1 Hg2 Hft1 Hft2.
   subst i2; apply: csw_fix Hcf _ _.
   + exact: (IHargs sl _ _ Ha1 Ha2 Hg1 Hg2 Hya1 Hya2).
   + exact: (IHs sl _ _ H1' H2' Hg1 Hg2 Hy1 Hy2).
+- (* cs3_proj: the same index *)
+  move=> k h1 n s1 h2 s2 _ IHs sl ls1 ls2 H1 H2 Hg1 Hg2 Hy1 Hy2.
+  inversion H1 as [|? l1 ? ls1' Hz1 H1']; subst; clear H1.
+  inversion H2 as [|? l2 ? ls2' Hz2 H2']; subst; clear H2.
+  case: l1 Hz1 Hy1 => // m1 /= E1 /Forall_cons_iff [_ Hy1].
+  case: l2 Hz2 Hy2 => // m2 /= E2 /Forall_cons_iff [_ Hy2].
+  have Em : m1 = m2 by lia.
+  by subst; apply: csw_proj; apply: (IHs sl).
 - (* cb3_nil *)
   move=> k h1 sw1 tc1 h2 sw2 tc2 sl [|[? ?] ?] // *; apply: cbw_nil.
 - (* cb3_cons *)

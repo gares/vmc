@@ -170,6 +170,7 @@ extern code_t accumulate;
 
 /* rocq_values.h:19-31 */
 #define Default_tag 0
+#define ATOM_PROJ_TAG 3
 #define ATOM_FIX_TAG 4
 #define ATOM_SWITCH_TAG 5
 #define ATOM_COFIX_TAG 6
@@ -180,5 +181,18 @@ extern code_t accumulate;
 /* We should also check "Code_val(v) == accumulate" to be sure,
    but Is_accu is only used in places where closures cannot occur. */
 #define Is_accu(v) (Is_block(v) && Tag_val(v) == Closure_tag)
+
+/* Is_accu(v) of GRABREC and PROJ (rocq_interp.c:220-222), in a function of
+   its own (the macro unchanged; defined in vm_fix.c), so that the case on
+   the word v is made once: the recursive argument of GRABREC, and the
+   accumulator of PROJ, are a tagged integer or a block of the heap
+   (grabrec_arg, theories/Repr/ModelFix.v). */
+[[rc::parameters("L : vmlay", "h : {gmap blk block}", "w : word")]]
+[[rc::args("w @ vmword<L>")]]
+[[rc::requires("[heap_own L h]", "{grabrec_arg h w}")]]
+[[rc::returns("{bool_decide (is_accu_word h w = Some true)} @ boolean<i32>")]]
+[[rc::ensures("[heap_own L h]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_accu_side.")]]
+int rocq_is_accu(value v);
 
 #endif /* VM_STATE_H */

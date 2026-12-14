@@ -32,6 +32,8 @@
       functions have the recursive arguments of [defs] and whose types and
       bodies have the code of [defs] ([o_fix]); a body is code under the
       recursive variables of the block;
+    - [Lproj p lc] is code for [tProj p c] when [lc] is code for [c]
+      ([o_proj]);
     - binder names and binder types are irrelevant. *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -285,7 +287,9 @@ Inductive otr : term -> lambda -> Prop :=
 | o_fix mfix i defs :
     Forall2 (fun d ld => rarg d = lf_rarg ld /\ otr (dtype d) (lf_type ld) /\
                          otr (dbody d) (lf_body ld)) mfix defs ->
-    otr (tFix mfix i) (Lfix i defs).
+    otr (tFix mfix i) (Lfix i defs)
+| o_proj p c lc :
+    otr c lc -> otr (tProj p c) (Lproj p lc).
 
 (** The functions of a block of fixpoints have the code [defs]. *)
 Definition otr_defs (mfix : mfixpoint term) (defs : list lfixdef) : Prop :=
@@ -430,6 +434,14 @@ Proof.
 move=> H; remember (Lfix i defs) as l eqn:E; induction H; try discriminate.
 - have [mfix [Hr Hd]] := IHotr E; exists mfix; split => //; exact: sred_trans H Hr.
 - by case: E => <- <-; exists mfix; split => //; exact: sred_refl.
+Qed.
+
+Lemma otr_Lproj_inv t p lc : otr t (Lproj p lc) ->
+  exists c, sred Σ t (tProj p c) /\ otr c lc.
+Proof.
+move=> H; remember (Lproj p lc) as l eqn:E; induction H; try discriminate.
+- have [c [Hr Hc]] := IHotr E; exists c; split => //; exact: sred_trans H Hr.
+- by case: E => <- <-; exists c; split => //; exact: sred_refl.
 Qed.
 
 (** ** Abstractions *)
@@ -610,10 +622,11 @@ Lemma lambda_ind_all (P : lambda -> Prop) :
   (forall na d b, P d -> P b -> P (Llet na d b)) ->
   (forall c, P (Lval c)) ->
   (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
+  (forall p c, P c -> P (Lproj p c)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -642,6 +655,7 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|in
              | [] => Forall_nil _
              | a :: l => Forall_cons _ (conj (IH (lf_type a)) (IH (lf_body a))) (F l)
              end) defs).
+- exact: Hproj (IH c).
 Qed.
 
 (** ** Pre-built values *)

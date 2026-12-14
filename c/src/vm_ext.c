@@ -11,6 +11,7 @@
 //@rc::import RulesSave from VMC.Repr (for proofs only)
 //@rc::import RulesMsb from VMC.Repr (for proofs only)
 //@rc::import RulesAccu from VMC.Repr (for proofs only)
+//@rc::import RulesProj from VMC.Repr (for proofs only)
 
 void step_CONST0(struct vm_state *s) {
         print_instr("CONST0");
@@ -709,4 +710,57 @@ void step_MAKEACCU(struct vm_state *s) {
         rocq_env = sp[1];
         rocq_extra_args = Long_val(sp[2]);
         sp += 3;
+}
+
+void rocq_proj_default(struct vm_state *s) {
+        value block;
+        /* ORIG: int index = *pc++; */
+        int index = *pc;
+        pc++;
+        /* Create atom */
+        /* ORIG: Rocq_alloc_small(accu, 2, ATOM_PROJ_TAG); */
+        accu = rocq_alloc_small(s, 2, ATOM_PROJ_TAG);
+        Field(accu, 0) = Val_int(index);
+        /* ORIG: Field(accu, 1) = *sp++; */
+        Field(accu, 1) = *sp;
+        sp++;
+        /* Create accumulator */
+        /* ORIG: Rocq_alloc_small(block, 3, Closure_tag); */
+        block = rocq_alloc_small(s, 3, Closure_tag);
+        /* ORIG: Code_val(block) = accumulate; */
+        Field(block, 0) = (value)accumulate;
+        Field(block, 1) = Val_int(2);
+        Field(block, 2) = accu;
+        accu = block;
+}
+
+void rocq_proj_accu(struct vm_state *s) {
+        /* ORIG: *--sp = accu; */ // Save matched block on stack
+        sp = sp - 1;
+        *sp = accu;
+        accu = Field(accu, 2); // Save atom to accu register
+        switch (Tag_val(accu)) {
+        case ATOM_COFIX_TAG: // We are forcing a cofix
+        case ATOM_COFIXEVALUATED_TAG:
+          /* ORIG: case ATOM_COFIX_TAG: ... goto check_stack; } case ATOM_COFIXEVALUATED_TAG: { ... goto do_proj; } */
+          rocq_proj_cofix(s);
+          break;
+        default:
+          /* ORIG: { value block; int index = *pc++; ... accu = block; } */
+          rocq_proj_default(s);
+        }
+}
+
+void step_PROJ(struct vm_state *s) {
+        /* ORIG: do_proj: print_instr("PROJ"); */
+        print_instr("PROJ");
+        /* ORIG: if (Is_accu (accu)) { */
+        if (rocq_is_accu(accu)) {
+          /* ORIG: *--sp = accu; ... switch (Tag_val(accu)) { ... } */
+          rocq_proj_accu(s);
+        } else {
+          accu = Field(accu, *pc);
+          pc++;
+        }
+        /* (Next) */
 }

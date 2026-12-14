@@ -135,6 +135,12 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
     eval_ok ρ (Lval c) (L.value_of_sconst c)
 | ok_fix ρ init defs :
     eval_ok ρ (Lfix init defs) (L.Vfix ρ defs init [])
+| ok_proj ρ p c tag vs v :
+    eval_ok ρ c (L.Vblock tag vs) -> nth_error vs (proj_arg p) = Some v ->
+    eval_ok ρ (Lproj p c) v
+| ok_proj_accu ρ p c a args :
+    eval_ok ρ c (L.Vaccu a args) ->
+    eval_ok ρ (Lproj p c) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a args)) [])
 
 with eval_args_ok : L.env -> list lambda -> list L.value -> Prop :=
 | ok_args_nil ρ : eval_args_ok ρ [] []
@@ -253,6 +259,12 @@ Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
     eval_sl sl ρ (Lval c) (L.value_of_sconst c)
 | sl_fix ρ init defs :
     eval_sl sl ρ (Lfix init defs) (L.Vfix ρ defs init [])
+| sl_proj ρ p c tag vs v :
+    eval_sl sl ρ c (L.Vblock tag vs) -> nth_error vs (proj_arg p) = Some v ->
+    eval_sl sl ρ (Lproj p c) v
+| sl_proj_accu ρ p c a args :
+    eval_sl sl ρ c (L.Vaccu a args) -> ~ slot sl (L.Vaccu a args) ->
+    eval_sl sl ρ (Lproj p c) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a args)) [])
 
 with eval_args_sl (sl : nat -> Prop) : L.env -> list lambda -> list L.value -> Prop :=
 | sl_args_nil ρ : eval_args_sl sl ρ [] []
@@ -724,7 +736,11 @@ with arel : L.atom -> value -> Prop :=
     #|args| = lf_rarg d -> Forall2 vrel args ws ->
     arel (L.Afix acc ρ defs i args)
          (Vblock atom_fix_tag
-            [wacc; Vclos (Cpos (lpos l + 2)) closure_info (fixv lbls fvs tcs i :: ws)]).
+            [wacc; Vclos (Cpos (lpos l + 2)) closure_info (fixv lbls fvs tcs i :: ws)])
+(** A projection stuck on an accumulator: the [ATOM_PROJ_TAG] block of
+    PROJ ([sim_proj_accu]). *)
+| ar_proj n acc wacc :
+    vrel acc wacc -> arel (L.Aproj n acc) (proj_atom n wacc).
 
 (** The functions of a block of fixpoints in the body of one of them:
     the [j]-th one is reached by [Koffsetclosure j] from the environment,
@@ -1465,9 +1481,9 @@ Lemma arel_atom_ok a wa : arel a wa ->
   (forall t, wa <> Vblock t []) /\ (forall cps e j, wa <> Vinfix cps e j) /\
   forall t, tag_of wa = Some t -> (0 <= t < 256)%Z.
 Proof.
-case=> *; rw ?/atom_id ?/atom_sort ?/atom_ind; (split; [by []|split; [by []|]]);
+case=> *; rw ?/atom_id ?/atom_sort ?/atom_ind ?/proj_atom; (split; [by []|split; [by []|]]);
   move=> t /= [<-]; rw ?/atom_id_tag ?/atom_type_tag ?/atom_inductive_tag ?/atom_switch_tag
-    ?/atom_fix_tag; lia.
+    ?/atom_fix_tag ?/atom_proj_tag; lia.
 Qed.
 
 (** The recursive argument of a fixpoint, a constructor or an
@@ -3270,7 +3286,7 @@ have [t [Htag [Ht6 Ht7]]] : exists t, tag_of wa = Some t /\ t <> atom_cofix_tag 
     t <> atom_cofixevaluated_tag.
   by case: Har => *; eexists; split; first [reflexivity|
     cbv [atom_cofix_tag atom_cofixevaluated_tag atom_id_tag atom_switch_tag atom_type_tag
-         atom_inductive_tag atom_fix_tag]; split; lia].
+         atom_inductive_tag atom_fix_tag atom_proj_tag proj_atom]; split; lia].
 set wsw := switch_accu (accu_of wa ws) (lpos typ) (lpos lsw) (value_of_annot annot)
              (Vblock default_tag saved) (r_env Rb).
 have Hmsb : star (at_pc (Cpos (lpos lacc)) Rb) (at_pc (Cpos (q + 5)) (set_accu Rb wsw)).
@@ -3695,6 +3711,93 @@ apply: Post_pre Hs _; apply: finish Hm' _ (npops_sp _ _ _ _ _ _ Henv Hnp).
 by apply: vr_accu; [exact: ar_ind|constructor].
 Qed.
 
+(** ** Projections *)
+
+Lemma vrel_block_inv t vs w :
+  vrel (L.Vblock t vs) w ->
+  exists ws, w = Vblock (Z.of_nat t) ws /\ t < last_non_constant_constructor_tag /\ Forall2 vrel vs ws.
+Proof. by inversion 1; subst; eexists. Qed.
+
+Lemma vrel_accu_inv a args w :
+  vrel (L.Vaccu a args) w -> ~ slot sl (L.Vaccu a args) ->
+  exists wa ws, arel a wa /\ Forall2 vrel args ws /\ w = accu_of wa ws.
+Proof.
+move=> Hvw Hns.
+inversion Hvw as [| | | |? ? ? ? Har0 Hf0| | | |n0 ? ? ? ? ? Hs _ _|]; subst; first by do 2 eexists; eauto.
+by case: Hns; exists n0.
+Qed.
+
+(** The code of [Lproj p c]: the code of [c], then PROJ [proj_arg p]
+    ([Kproj], a window of its own). *)
+Lemma proj_entry ρ p cx w0 r sz cont code st st' FV tt s R :
+  P_eval ρ cx w0 ->
+  wf_lam #|ρ| (Lproj p cx) -> compile_lam ge r (Lproj p cx) sz cont st = (code, st') -> fv_ok st ->
+  prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
+  cenv_ok r sz tt -> matchk code s R -> env_rel ρ r sz FV R ->
+  exists w q, star s (at_pc (Cpos q) (set_accu R w)) /\ vrel w0 w /\
+    decode c (Cpos q) = Some (Iproj (proj_arg p), (q + isize (emit_instr (Kproj (proj_arg p))))%Z) /\
+    placed (q + isize (emit_instr (Kproj (proj_arg p)))) (emit_code cont).
+Proof.
+move=> IHc Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+move: Hc => /= Hc; apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+have Hrd : ret_drop (Kproj (proj_arg p) :: cont) = None by [].
+have Hpsw : ~~ pop_head (Kproj (proj_arg p) :: cont) by [].
+have := IHc r sz (Kproj (proj_arg p) :: cont) code st1 st' FV tt s R Hwf Hc Hok1 Hpre Hfuns Hcenv Hm
+  Henv (npops0 _ _ Hpsw) (tail_ret_none _ _ Hrd).
+move/(Post_none _ _ _ _ Hrd Hpsw) => -[w [s1 [Hs1 [Hvw Hm1]]]].
+have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl erefl.
+by subst s1; exists w, q.
+Qed.
+
+Lemma sim_proj ρ p cx tag vs v :
+  P_eval ρ cx (L.Vblock tag vs) -> nth_error vs (proj_arg p) = Some v ->
+  P_eval ρ (Lproj p cx) v.
+Proof.
+move=> IHc Hn r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp _.
+have [w [q [Hs1 [Hvw [Hd Hpl]]]]] :=
+  proj_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ IHc Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+have [ws [Ew [Ht Hf]]] := vrel_block_inv _ _ _ Hvw; subst w.
+have [wv [Hwv Hvwv]] := Forall2_nth_error_Some _ _ Hf Hn.
+rw /last_non_constant_constructor_tag in Ht.
+have Hna : is_accu (Vblock (Z.of_nat tag) ws) = false.
+  by rw /is_accu /= /closure_tag; apply/Z.eqb_neq; lia.
+apply: (Post_pre _ _ _ (at_pc (Cpos (q + isize (emit_instr (Kproj (proj_arg p))))) (set_accu R wv))
+          R wv).
+- apply: (star_trans _ _ _ _ _ Hs1); apply: star_one.
+  + by apply: SR_proj Hd Hna _; rw /=.
+  + eapply dyn_at; first exact: Hd.
+    rw /dyn_instr /=; split; first by rw Hna.
+    by split => // t' [<-]; lia.
+- apply: finish; [exact: matchk_at|exact: Hvwv|exact: (npops_sp _ _ _ _ _ _ Henv Hnp)].
+Qed.
+
+Lemma sim_proj_accu ρ p cx a args :
+  P_eval ρ cx (L.Vaccu a args) -> ~ slot sl (L.Vaccu a args) ->
+  P_eval ρ (Lproj p cx) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a args)) []).
+Proof.
+move=> IHc Hns r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp _.
+have [w [q [Hs1 [Hvw [Hd Hpl]]]]] :=
+  proj_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ IHc Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv.
+have [wa [ws [Har [Hf Ew]]]] := vrel_accu_inv _ _ _ Hvw Hns.
+subst w.
+have [t [Htag [Ht6 Ht7]]] : exists t, tag_of wa = Some t /\ t <> atom_cofix_tag /\
+    t <> atom_cofixevaluated_tag.
+  by case: Har => *; eexists; split; first [reflexivity|
+    cbv [atom_cofix_tag atom_cofixevaluated_tag atom_id_tag atom_switch_tag atom_type_tag
+         atom_inductive_tag atom_fix_tag atom_proj_tag proj_atom]; split; lia].
+set wp := accu_of (proj_atom (proj_arg p) (accu_of wa ws)) [].
+apply: (Post_pre _ _ _ (at_pc (Cpos (q + isize (emit_instr (Kproj (proj_arg p))))) (set_accu R wp))
+          R wp).
+- apply: (star_trans _ _ _ _ _ Hs1); apply: star_one.
+  + rw /at_pc /wp /=; apply: (SR_proj_accu _ _ _ _ _ _ _ _ _ wa t); by eauto.
+  + eapply dyn_at; first exact: Hd.
+    rw /dyn_instr /=; split; first by move=> _ atom [<-]; exact: arel_atom_ok Har.
+    by split => // t' [<-]; rw /closure_tag; lia.
+- apply: finish; [exact: matchk_at| |exact: (npops_sp _ _ _ _ _ _ Henv Hnp)].
+  by apply: vr_accu; [apply: ar_proj; exact: Hvw|constructor].
+Qed.
+
 (** ** Local definitions *)
 
 Lemma cenv_ok_local r sz tt : cenv_ok r sz tt -> cenv_ok (push_local sz r) (S sz) 0.
@@ -3938,6 +4041,7 @@ all: intros; repeat match goal with
   | by eapply sim_apply_exact; eauto | by eapply sim_apply_partial; eauto
   | by eapply sim_apply_over; eauto | by eapply sim_apply_accu; eauto
   | by eapply sim_fix; eauto
+  | by eapply sim_proj; eauto | by eapply sim_proj_accu; eauto
   | by eapply sim_apply_fix_partial; eauto | by eapply sim_apply_fix_accu; eauto
   | by eapply sim_apply_fix_exact; eauto | by eapply sim_apply_fix_grab; eauto
   | by eapply sim_apply_fix_over; eauto ].

@@ -113,6 +113,12 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       end
     | Lval c => Some (value_of_sconst c)
     | Lfix init defs => Some (Vfix ρ defs init [])
+    | Lproj p c =>
+      match eval_fun n ρ c with
+      | Some (Vblock _ vs) => nth_error vs (proj_arg p)
+      | Some (Vaccu a args) => Some (Vaccu (Aproj (proj_arg p) (Vaccu a args)) [])
+      | _ => None
+      end
     end
   end
 
@@ -206,7 +212,7 @@ Lemma eval_fun_sound_all n :
 Proof.
   elim: n => [|n [IHe [IHa IHp]]]; first by (split; [|split]) => ? ? ? /=.
   split; [|split].
-  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs] v /=.
+  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c] v /=.
     + by move=> H; constructor.
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] //.
@@ -231,6 +237,9 @@ Proof.
       by econstructor; eauto.
     + by case=> <-; constructor.
     + by case=> <-; constructor.
+    + case Ec: (eval_fun n ρ c) => [[? ? ?|?|tag vs|a args|? ? ? ?]|] //.
+      * by move=> H; apply: eval_proj (IHe _ _ _ Ec) H.
+      * by case=> <-; apply: eval_proj_accu; apply: IHe.
   - move=> ρ [|l ls] vs /=; first by case=> <-; constructor.
     case El: (eval_fun n ρ l) => [v|] //.
     case Els: (eval_args_fun n ρ ls) => [vs'|] // [<-].
@@ -449,6 +458,10 @@ with conv_atom_fun (n : nat) (k : nat) (a1 : atom) (stk1 : list zipper)
       (* not a head: [whd_accu] decomposes a fixpoint stuck on an
          accumulator ([Zfix]) *)
       None
+    | Aproj _ _, _ | _, Aproj _ _ =>
+      (* not a head: [whd_accu] decomposes a projection stuck on an
+         accumulator ([Zproj]) *)
+      None
     | _, _ => Some false
     end
   end
@@ -476,6 +489,8 @@ with conv_stack_fun (n : nat) (k : nat) (stk1 stk2 : list zipper) {struct n} : o
         | _, _ => None
         end
       else Some false
+    | Zproj n1 :: stk1, Zproj n2 :: stk2 =>
+      if n1 =? n2 then conv_stack_fun n k stk1 stk2 else Some false
     | _, _ => Some false
     end
   end
@@ -582,8 +597,8 @@ Proof.
               (eval_types_fun_sound _ _ _ _ E2) H1 H2).
   - (* conv_atom *)
     move=> k a1 s1 a2 s2 /=.
-    case: a1 => [l1|acc1 ci1 ρ1 pt1 brs1|so1|i1|? ? ? ? ?];
-      case: a2 => [l2|acc2 ci2 ρ2 pt2 brs2|so2|i2|? ? ? ? ?] //=.
+    case: a1 => [l1|acc1 ci1 ρ1 pt1 brs1|so1|i1|? ? ? ? ?|? ?];
+      case: a2 => [l2|acc2 ci2 ρ2 pt2 brs2|so2|i2|? ? ? ? ?|? ?] //=.
     + case: (Nat.eqb_spec l1 l2) => //= <-.
       case Hc: (compare_stack s1 s2) => //= /IHs H.
       by constructor; rw ?Hc.
@@ -592,8 +607,8 @@ Proof.
       case Hc: (compare_stack s1 s2) => //= /IHs H.
       by constructor; rw ?Hc.
   - (* conv_stack *)
-    move=> k [|[args1|ρ1 d1 i1 a1|ci1 ρ1 pt1 brs1] s1]
-             [|[args2|ρ2 d2 i2 a2|ci2 ρ2 pt2 brs2] s2] //=.
+    move=> k [|[args1|ρ1 d1 i1 a1|ci1 ρ1 pt1 brs1|n1] s1]
+             [|[args2|ρ2 d2 i2 a2|ci2 ρ2 pt2 brs2|n2] s2] //=.
     + by move=> _; constructor.
     + by case/seq_true => /IHargs H1 /IHs H2; constructor.
     + case Hc: (check_fix_fun i1 i2 d1 d2) => //.
@@ -608,6 +623,7 @@ Proof.
       have Hv1 := eval_fun_sound _ _ _ _ E1.
       have Hv2 := eval_fun_sound _ _ _ _ E2.
       by econstructor; eauto.
+    + by case: (Nat.eqb_spec n1 n2) => // <- /IHs H; constructor.
   - (* conv_branches *)
     move=> k ρ1 b1 ρ2 b2 [|[tag a] rt] /=; first by move=> _; constructor.
     case E1: (run_switch_fun n ρ1 b1 _) => [w1|] //.

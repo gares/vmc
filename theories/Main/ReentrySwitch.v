@@ -113,7 +113,7 @@ Lemma arel_switch acc ci ρ pt brs wacc z sw :
 Proof.
 move=> H Hz.
 inversion H as [| | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc|]; subst.
+  Hlb Hsz Hsc| |]; subst.
 by move: Hz => [<-]; exists typ, p, r, #|saved|, FV, lc, lb, rest; do 2 (split => //).
 Qed.
 

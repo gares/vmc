@@ -45,6 +45,12 @@ Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
          (∀ t, atom ≠ Vblock t []) ∧ (∀ cps env i, atom ≠ Vinfix cps env i) ∧
          ∀ t, tag_of atom = Some t → 0 ≤ t < 256) ∧
       (∀ cps env i, M.st_accu s ≠ Vinfix cps env i)
+  | PROJ =>
+      (M.is_accu (M.st_accu s) = true → ∀ atom, field (M.st_accu s) 2 = Some atom →
+         (∀ t, atom ≠ Vblock t []) ∧ (∀ cps env i, atom ≠ Vinfix cps env i) ∧
+         ∀ t, tag_of atom = Some t → 0 ≤ t < 256) ∧
+      (∀ cps env i, M.st_accu s ≠ Vinfix cps env i) ∧
+      (∀ t, tag_of (M.st_accu s) = Some t → 0 ≤ t < 256)
   | GRABREC =>
       (∀ ofs, field (M.st_env s) 1 = Some (Vint ofs) → - 2 ^ 31 + 2 ≤ ofs < 2 ^ 31) ∧
       (∀ rp v, operand prog pc = Some rp → 0 ≤ rp → rp ≤ Z.of_nat (M.st_extra s) →

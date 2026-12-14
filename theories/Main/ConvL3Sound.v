@@ -68,7 +68,7 @@ apply: value_atom_ind.
 - by [].
 - move=> acc ci ρ pt brs IHacc _ k args Hr.
   inversion Hr as [| | |? ? ? Ha _ _]; subst.
-  inversion Ha as [| | |k0 a'' args'' ci0 ρ0 pt0 brs0 Hr' _ _ _ _ _]; subst.
+  inversion Ha as [| | |k0 a'' args'' ci0 ρ0 pt0 brs0 Hr' _ _ _ _ _|]; subst.
   split; first by move=> [? [_ []]].
   exact: IHacc _ _ _ erefl Hr'.
 - by [].
@@ -76,6 +76,11 @@ apply: value_atom_ind.
 - move=> acc ρ defs i fargs _ _ _ k args Hr.
   inversion Hr as [| | |? ? ? Ha _ _]; subst.
   by inversion Ha.
+- move=> n acc IHacc k args Hr.
+  inversion Hr as [| | |? ? ? Ha _ _]; subst.
+  inversion Ha as [| | | |k0 a'' args'' n0 Hr']; subst.
+  split; first by move=> [? [_ []]].
+  exact: IHacc _ _ _ erefl Hr'.
 Qed.
 
 Lemma ready_scrut k a args : conv_ready Σ k (Vaccu a args) -> scrut_ok noslot a.
@@ -141,8 +146,9 @@ Lemma compare_zip_reads (R1 R2 : rside) sl h1 h2 z1 z2 l1 l2 :
   compare_zip3 z1 z2 = true -> zip_reads ge R1 sl h1 z1 l1 -> zip_reads ge R2 sl h2 z2 l2 ->
   compare_zipper l1 l2 = true.
 Proof.
-case: z1 => [a1|s1|f1 a1]; case: z2 => [a2|s2|f2 a2] //=; case: l1 => [vs1|? ? ? ?|? ? ? vs1];
-  case: l2 => [vs2|? ? ? ?|? ? ? vs2] //=; try by move=> _ [].
+case: z1 => [a1|s1|f1 a1|n1]; case: z2 => [a2|s2|f2 a2|n2] //=;
+  case: l1 => [vs1|? ? ? ?|? ? ? vs1|m1];
+  case: l2 => [vs2|? ? ? ?|? ? ? vs2|m2] //=; try by move=> _ [].
 - move=> /Nat.eqb_eq E H1 H2; apply/Nat.eqb_eq.
   by rw -(Forall2_length H1) -(Forall2_length H2).
 - move=> /Nat.eqb_eq E [_ H1] [_ H2]; apply/Nat.eqb_eq.
@@ -287,8 +293,8 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   exact: IH.
 - (* ca3_rel *)
   move=> k h1 p1 s1 h2 p2 s2 n Hp1 Hp2 Hc _ IH la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
-  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?] Ha1; try by case: Hp1 Ha1 => [? ? _|?] [].
-  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?] Ha2; try by case: Hp2 Ha2 => [? ? _|?] [].
+  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?] Ha1; try by case: Hp1 Ha1 => [? ? _|?] [].
+  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?|? ?] Ha2; try by case: Hp2 Ha2 => [? ? _|?] [].
   have E1 := atom_reads_rel ge D R1 _ _ _ _ HR1 Ha1 Hp1.
   have E2 := atom_reads_rel ge D R2 _ _ _ _ HR2 Ha2 Hp2; subst l1 l2.
   apply: caw_rel; first exact: compare_stack_reads Hc Hz1 Hz2.
@@ -336,8 +342,16 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
 - (* cs3_fix: no fixpoint is ready *)
   move=> k h1 f1 a1 s1 h2 f2 a2 s2 _ _ _ _ _ _ ls1 ls2 H1 H2 Hg1 Hg2 Hy1 Hy2.
   inversion H1 as [|? l1 ? ls1' Hz1 H1']; subst; clear H1.
-  case: l1 Hz1 Hy1 => [?|? ? ? ?|? ? ? ?] /= Hz1 Hy1; try by case: Hz1.
+  case: l1 Hz1 Hy1 => [?|? ? ? ?|? ? ? ?|?] /= Hz1 Hy1; try by case: Hz1.
   by move/Forall_cons_iff: Hy1 => [[] _].
+- (* cs3_proj: the same index *)
+  move=> k h1 n s1 h2 s2 _ IHs ls1 ls2 H1 H2 Hg1 Hg2 Hy1 Hy2.
+  inversion H1 as [|? l1 ? ls1' Hz1 H1']; subst; clear H1.
+  inversion H2 as [|? l2 ? ls2' Hz2 H2']; subst; clear H2.
+  case: l1 Hz1 Hy1 => // m1 /= E1 /Forall_cons_iff [_ Hy1].
+  case: l2 Hz2 Hy2 => // m2 /= E2 /Forall_cons_iff [_ Hy2].
+  have Em : m1 = m2 by lia.
+  by subst; apply: csw_proj; apply: IHs.
 - (* cb3_nil *)
   move=> k h1 sw1 tc1 h2 sw2 tc2 [|[? ?] ?] // *; apply: cbw_nil.
 - (* cb3_cons *)

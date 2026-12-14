@@ -105,8 +105,17 @@
       found by the differential test; 9.4 eta-expands the bodies): no derivation
       ([cf_fun] needs a non-empty application). Physical equality of the
       two fixpoints ([f1 == f2]) is not modelled, as above.
-    - {b Out of the fragment} (M2): cofixpoints and projections
-      ([Vcofix], [Zproj], [conv_cofix]), constants and section variables
+    - {b Projections.} [whd_accu] decomposes a projection stuck on an
+      accumulator ([Aproj], the [ATOM_PROJ_TAG] block) into the head of the
+      accumulator and a [Zproj n] zipper, which records only the index [n]
+      of the field, as the VM's; [compare_stack] accepts two [Zproj] and
+      [conv_stack] compares their indices ([cs_proj]). That the same
+      index is the same projection (of the same record type) is what the
+      VM relies on: [vm_inv]'s [frame_rel] on [F_proj] frames, discharged
+      for the "same type" instance by [VmInv.em_frame_proj]. There is no
+      eta for records, neither in the VM's test nor in [convSpecη].
+    - {b Out of the fragment} (M4): cofixpoints ([Vcofix], [conv_cofix]),
+      constants and section variables
       ([Aid ConstKey/VarKey/EvarKey]), primitive integers, floats, strings
       and arrays. There are no such values in L1, so these cases are absent
       (values of those kinds would be non-convertible).
@@ -196,7 +205,8 @@ Import ListNotations.
 Inductive zipper : Type :=
 | Zapp (args : list value)
 | Zfix (ρ : env) (defs : list lfixdef) (i : nat) (args : list value)
-| Zswitch (ci : case_info) (ρ : env) (pt : lambda) (brs : lam_branches).
+| Zswitch (ci : case_info) (ρ : env) (pt : lambda) (brs : lam_branches)
+| Zproj (n : nat).
 
 (** [whd_accu a args stk]: the accumulator [Vaccu a args] under the stack
     [stk] (innermost zipper first), decomposed into its head atom and its
@@ -206,6 +216,7 @@ Fixpoint whd_accu (a : atom) (args : list value) (stk : list zipper) : atom * li
   match a with
   | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: stk)
   | Afix (Vaccu a' args') ρ defs i fargs => whd_accu a' args' (Zfix ρ defs i fargs :: stk)
+  | Aproj n (Vaccu a' args') => whd_accu a' args' (Zproj n :: stk)
   | _ => (a, stk)
   end.
 
@@ -213,7 +224,7 @@ Definition compare_zipper (z1 z2 : zipper) : bool :=
   match z1, z2 with
   | Zapp args1, Zapp args2 => #|args1| =? #|args2|
   | Zfix _ _ _ args1, Zfix _ _ _ args2 => #|args1| =? #|args2|
-  | Zswitch _ _ _ _, Zswitch _ _ _ _ => true
+  | Zswitch _ _ _ _, Zswitch _ _ _ _ | Zproj _, Zproj _ => true
   | _, _ => false
   end.
 
@@ -367,6 +378,10 @@ with conv_stack : nat -> list zipper -> list zipper -> Prop :=
     conv_branches k ρ1 brs1 ρ2 brs2 (rtbl ci1) ->
     conv_stack k stk1 stk2 ->
     conv_stack k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2)
+(** [Vconv.conv_stack]'s [Zproj]: the same index of projection *)
+| cs_proj k n stk1 stk2 :
+    conv_stack k stk1 stk2 ->
+    conv_stack k (Zproj n :: stk1) (Zproj n :: stk2)
 
 with conv_branches : nat -> env -> lam_branches -> env -> lam_branches ->
                      list (nat * nat) -> Prop :=
@@ -407,13 +422,15 @@ End Port.
 Inductive frame : Type :=
 | F_app (a : term)
 | F_case (ci : case_info) (p : predicate term) (brs : list (branch term))
-| F_fix (f : term) (args : list term).
+| F_fix (f : term) (args : list term)
+| F_proj (p : projection).
 
 Definition fill_frame (f : frame) (t : term) : term :=
   match f with
   | F_app a => tApp t a
   | F_case ci p brs => tCase ci p t brs
   | F_fix f args => mkApps f (args ++ [t])
+  | F_proj p => tProj p t
   end.
 
 Fixpoint zip (t : term) (st : list frame) : term :=
@@ -506,7 +523,11 @@ Inductive spine_conv (Γ : context) : term -> term -> Prop :=
 | sc_fix m1 m2 i :
     Forall2 (fun d1 d2 => conv_sq Γ (dtype d1) (dtype d2)) m1 m2 ->
     conv_sq Γ (tFix m1 i) (tFix m2 i) ->
-    spine_conv Γ (tFix m1 i) (tFix m2 i).
+    spine_conv Γ (tFix m1 i) (tFix m2 i)
+(** the same projection ([Zproj], once [frame_rel] has given the same
+    projection for the same index) *)
+| sc_proj p c1 c2 :
+    spine_conv Γ c1 c2 -> spine_conv Γ (tProj p c1) (tProj p c2).
 
 Definition frame_rel (R : context -> term -> term -> Prop) (Γ : context) (f1 f2 : frame) : Prop :=
   match f1, f2 with
@@ -522,6 +543,9 @@ Definition frame_rel (R : context -> term -> term -> Prop) (Γ : context) (f1 f2
       ci1 = ci2 /\
       Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
                 R (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2))
+  (* the VM compares projections by index ([Zproj]): the same index is
+     the same projection, of the same record type *)
+  | F_proj p1, F_proj p2 => proj_arg p1 = proj_arg p2 -> p1 = p2
   (* fixpoint frames are related through [inv_fix] and [zip_fix]; frames
      of different kinds are never compared ([compare_stack]) *)
   | _, _ => True
@@ -1092,10 +1116,11 @@ Qed.
 
 Lemma open_zip_inner (Ξ : context) (c : term) (st : list frame) : is_open_term Ξ (zip c st) -> is_open_term Ξ c.
 Proof.
-  elim: st c => //= [[a|ci p brs|f ts]] st IH c /IH /=.
+  elim: st c => //= [[a|ci p brs|f ts|p]] st IH c /IH /=.
   - by case/andP.
   - by move=> /and5P [].
   - by rw on_free_vars_mkApps forallb_app /= => /andP [_ /andP [_ /andP []]].
+  - done.
 Qed.
 
 Lemma Forall2_conv_All2 Ξ l1 l2 : Forall2 (conv_sq Ξ) l1 l2 -> ∥ All2 (convSpecη Σ Ξ) l1 l2 ∥.
@@ -1326,7 +1351,10 @@ Inductive stack_den (k : nat) : list zipper -> list frame -> Prop :=
     Forall2 (den k) ρ σ -> otr_defs Σ mfix defs -> Forall2 (den k) args ts ->
     nth_error defs i = Some d -> #|args| = lf_rarg d ->
     stack_den k stk st ->
-    stack_den k (Zfix ρ defs i args :: stk) (F_fix (subst σ 0 (tFix mfix i)) ts :: st).
+    stack_den k (Zfix ρ defs i args :: stk) (F_fix (subst σ 0 (tFix mfix i)) ts :: st)
+| sd_proj p stk st :
+    stack_den k stk st ->
+    stack_den k (Zproj (proj_arg p) :: stk) (F_proj p :: st).
 
 Lemma stack_den_hole k stk st : stack_den k stk st -> hole_rec st.
 Proof.
@@ -1345,6 +1373,7 @@ Fixpoint stack_ok (k : nat) (stk : list zipper) : bool :=
   | Zfix ρ defs i args :: stk => ok k (Vfix ρ defs i args) && stack_ok k stk
   | Zswitch _ ρ pt brs :: stk =>
     forallb (ok k) ρ && closedL #|ρ| pt && closed_brs #|ρ| brs && stack_ok k stk
+  | Zproj _ :: stk => stack_ok k stk
   end.
 
 Definition whd_stmt k a args : Prop :=
@@ -1360,9 +1389,10 @@ Lemma whd_accu_eq a args stk :
   match a with
   | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: push_args args stk)
   | Afix (Vaccu a' args') ρ defs i fargs => whd_accu a' args' (Zfix ρ defs i fargs :: push_args args stk)
+  | Aproj n (Vaccu a' args') => whd_accu a' args' (Zproj n :: push_args args stk)
   | _ => (a, push_args args stk)
   end.
-Proof. by case: a => //= [[]|[]]. Qed.
+Proof. by case: a => //= [[]|[]|? []]. Qed.
 
 Lemma whd_pre k a args t stk st :
   den k (Vaccu a args) t -> ok k (Vaccu a args) -> stack_den k stk st -> stack_ok k stk ->
@@ -1384,21 +1414,25 @@ Lemma whd_accu_den k : forall a args, whd_stmt k a args.
 Proof.
   have simple a args : (forall a' args' ci ρ pt brs, a <> Aswitch (Vaccu a' args') ci ρ pt brs) ->
       (forall a' args' ρ defs i fargs, a <> Afix (Vaccu a' args') ρ defs i fargs) ->
+      (forall a' args' n, a <> Aproj n (Vaccu a' args')) ->
       whd_stmt k a args.
-  { move=> Hna Hnf stk h stk' t st Ew Hd Hok Hst Hsok.
+  { move=> Hna Hnf Hnp stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq.
     have -> : match a with
               | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: push_args args stk)
               | Afix (Vaccu a' args') ρ defs i fargs => whd_accu a' args' (Zfix ρ defs i fargs :: push_args args stk)
+              | Aproj n (Vaccu a' args') => whd_accu a' args' (Zproj n :: push_args args stk)
               | _ => (a, push_args args stk) end = (a, push_args args stk).
-      case: a Hna Hnf {Ha Hd Hok} => // [[]|[]] //= *;
-        by exfalso; match goal with H : forall _ _ _ _ _ _, _ <> _ |- _ => eapply H; reflexivity end.
+      case: a Hna Hnf Hnp {Ha Hd Hok} => // [[]|[]|? []] //= *;
+        by exfalso; match goal with
+          | H : forall _ _ _ _ _ _, _ <> _ |- _ => eapply H; reflexivity
+          | H : forall _ _ _, _ <> _ |- _ => eapply H; reflexivity end.
     move=> [<- <-]; exists h0, (map F_app ts ++ st); do 3 split => //.
     by rw zip_app zip_apps. }
   apply: (proj2 (value_atom_ind
     (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
-    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _)) => //.
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _)) => //.
   - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
   - by move=> n args; apply: simple.
   - move=> acc ci ρ pt brs IHacc _ args.
@@ -1407,7 +1441,7 @@ Proof.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb | | |]; subst.
+    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb | | | |]; subst.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcpt] Hcbrs] _]
                              /andP [/andP [Hlacc Hlρ] _]].
     have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
@@ -1426,7 +1460,7 @@ Proof.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [| | | |? tacc ? σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl]; subst.
+    inversion Ha as [| | | |? tacc ? σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl|]; subst.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcd] Hcf] _]
                              /andP [/andP [/andP [Hlacc Hlρ] Hlf] _]].
     have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
@@ -1438,21 +1472,36 @@ Proof.
     + apply: (sd_fix _ _ _ _ _ _ d) => //.
       by move: Hl; rw length_map.
     + by rw /= Hsok1 /ok /= Hcρ Hcd Hcf Hlρ Hlf.
+  - (* a projection stuck on an accumulator: the [Zproj] zipper *)
+    move=> n acc IHacc args.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
+    move=> stk h stk' t st Ew Hd Hok Hst Hsok.
+    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
+    move: Ew; rw whd_accu_eq => Ew.
+    move: Ha; rw /atom_den /= => Ha.
+    inversion Ha as [| | | | |? tacc p Hacc]; subst.
+    move: Hok; rw /ok /= => /andP [/andP [Hcacc _] /andP [Hlacc _]].
+    have := IHacc a' args' erefl _ h stk' tacc (F_proj p :: map F_app ts ++ st)
+      Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+    rw -zip_apps -zip_app; apply.
+    + by constructor.
+    + by rw /= Hsok1.
 Qed.
 
 (** A sort is never applied nor matched in a well-typed term. *)
 Lemma wt_zip_inner Γ c st : welltyped Σ Γ (zip c st) -> welltyped Σ Γ c.
 Proof.
-  elim: st c => //= [[a|ci p brs|f ts]] st IH c /IH.
+  elim: st c => //= [[a|ci p brs|f ts|p]] st IH c /IH.
   - by move/(welltyped_mkApps_inv Σ wfΣ Γ c [a]) => [].
   - exact: welltyped_case_scrut Σ wfΣ Γ ci p c brs.
   - by rw /= mkApps_app => /(welltyped_mkApps_inv Σ wfΣ Γ _ [c]) [_ /Forall_cons_iff []].
+  - exact: welltyped_proj_scrut Σ wfΣ Γ p c.
 Qed.
 
 Lemma wt_zip_sort Γ s st : hole_rec st -> welltyped Σ Γ (zip (tSort s) st) -> st = [].
 Proof.
   case: st => // f st /= Hh /wt_zip_inner [T HT]; exfalso.
-  case: f Hh HT => [a|ci p brs|f ts] /= Hh HT.
+  case: f Hh HT => [a|ci p brs|f ts|p] /= Hh HT.
   - have [na [A [B [Hf _]]]] := inversion_App _ wfΣ HT.
     have [_ [_ Hc]] := inversion_Sort _ wfΣ Hf.
     exact: ws_cumul_pb_Sort_Prod_inv _ Hc.
@@ -1476,6 +1525,12 @@ Proof.
     have [_ [_ Hc]] := inversion_Sort _ wfΣ Hs.
     have [s' [Hr' _]] := ws_cumul_pb_Sort_l_inv _ Hc.
     have [args' [E _ _]] := invert_red_mkApps_tInd _ _ Hr'.
+    by move: E => /esym /mkApps_nisApp /(_ erefl) [].
+  - (* the argument of a projection has an inductive type *)
+    have [u [mdecl [idecl [cdecl [pdecl [args [_ [Hs _]]]]]]]] := inversion_Proj _ wfΣ HT.
+    have [_ [_ Hc]] := inversion_Sort _ wfΣ Hs.
+    have [s' [Hr _]] := ws_cumul_pb_Sort_l_inv _ Hc.
+    have [args' [E _ _]] := invert_red_mkApps_tInd _ _ Hr.
     by move: E => /esym /mkApps_nisApp /(_ erefl) [].
 Qed.
 
@@ -1508,16 +1563,19 @@ Proof.
   move=> H; elim: H st1 st2 => {k stk1 stk2}.
   - by move=> k st1 st2 H1 H2; inversion H1; inversion H2.
   - move=> k args1 stk1 args2 stk2 Ha _ IH st1 st2 H1 H2.
-    inversion H1 as [|? ts1 ? st1' Hts1 Hst1| |]; inversion H2 as [|? ts2 ? st2' Hts2 Hst2| |]; subst.
+    inversion H1 as [|? ts1 ? st1' Hts1 Hst1| | |]; inversion H2 as [|? ts2 ? st2' Hts2 Hst2| | |]; subst.
     rw !length_app !length_map -(Forall2_length Hts1) -(Forall2_length Hts2) (conv_args_len _ _ _ Ha).
     by rw (IH _ _ Hst1 Hst2).
   - move=> k ρ1 defs1 i args1 stk1 ρ2 defs2 args2 stk2 _ _ _ IH st1 st2 H1 H2.
-    inversion H1 as [| | |? ? ? ? ? ? ? ? ? st1' _ _ _ _ _ Hst1];
-    inversion H2 as [| | |? ? ? ? ? ? ? ? ? st2' _ _ _ _ _ Hst2]; subst.
+    inversion H1 as [| | |? ? ? ? ? ? ? ? ? st1' _ _ _ _ _ Hst1|];
+    inversion H2 as [| | |? ? ? ? ? ? ? ? ? st2' _ _ _ _ _ Hst2|]; subst.
     by rw /= (IH _ _ Hst1 Hst2).
   - move=> k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 _ _ _ _ _ _ IH st1 st2 H1 H2.
-    inversion H1 as [| |? ? σ1 p1 tbrs1 ? ? ? ? ? ? ? ? st1' _ _ _ _ _ _ _ _ Hst1|];
-    inversion H2 as [| |? ? σ2 p2 tbrs2 ? ? ? ? ? ? ? ? st2' _ _ _ _ _ _ _ _ Hst2|]; subst.
+    inversion H1 as [| |? ? σ1 p1 tbrs1 ? ? ? ? ? ? ? ? st1' _ _ _ _ _ _ _ _ Hst1| |];
+    inversion H2 as [| |? ? σ2 p2 tbrs2 ? ? ? ? ? ? ? ? st2' _ _ _ _ _ _ _ _ Hst2| |]; subst.
+    by rw /= (IH _ _ Hst1 Hst2).
+  - move=> k n stk1 stk2 _ IH st1 st2 H1 H2.
+    inversion H1 as [| | | |? ? st1' Hst1]; inversion H2 as [| | | |? ? st2' Hst2]; subst.
     by rw /= (IH _ _ Hst1 Hst2).
 Qed.
 
@@ -1554,7 +1612,7 @@ Lemma stack_app_sound k args1 stk1 args2 stk2 :
   sound_stack k (Zapp args1 :: stk1) (Zapp args2 :: stk2).
 Proof.
   move=> HP Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 /= /andP [Hoa1 Hos1] /andP [Hoa2 Hos2] Hrg Hc Ho HR12.
-  inversion H1 as [|? ts1 ? st1' Hts1 Hst1| |]; inversion H2 as [|? ts2 ? st2' Hts2 Hst2| |]; subst.
+  inversion H1 as [|? ts1 ? st1' Hts1 Hst1| | |]; inversion H2 as [|? ts2 ? st2' Hts2 Hst2| | |]; subst.
   have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
   rw -!app_assoc in HR12.
   have Happ := args_sound Ξ _ args1 args2 ts1 ts2 c1 c2 (st1' ++ o1) (st2' ++ o2) HP erefl Hts1 Hts2
@@ -1563,6 +1621,26 @@ Proof.
   rw !zip_app !zip_apps.
   apply: (IH Ξ (mkApps c1 ts1) (mkApps c2 ts2) st1' st2' o1 o2) => //.
   by rw -!zip_apps -!zip_app.
+Qed.
+
+(** ** Projections *)
+
+(** Two projections of the same index ([cs_proj]): [inv_frame] gives the
+    same projection, of convertible arguments. *)
+Lemma stack_proj_sound k n stk1 stk2 :
+  conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
+  sound_stack k (Zproj n :: stk1) (Zproj n :: stk2).
+Proof.
+  move=> Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 /= Hos1 Hos2 Hrg Hc Ho HR12.
+  inversion H1 as [| | | |p1 ? st1' Hst1 E1]; inversion H2 as [| | | |p2 ? st2' Hst2 E2]; subst.
+  have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
+  have Hfr := inv_frame _ _ HR Ξ c1 c2 (F_proj p1) (F_proj p2) (st1' ++ o1) (st2' ++ o2)
+    HR12 ltac:(by rw !length_app Hl Ho) Hrg Hc.
+  have Ep : p1 = p2 by apply: Hfr; congruence.
+  subst p2.
+  apply: (IH Ξ (tProj p1 c1) (tProj p1 c2) st1' st2' o1 o2) => //.
+  - by constructor.
+  - by case: Hc => Hc; constructor; apply: convSpecη_Proj.
 Qed.
 
 (** ** Matches *)
@@ -1919,8 +1997,8 @@ Lemma stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
   sound_stack k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2).
 Proof.
   move=> He1 He2 HPt HPb Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 Ho1 Ho2 Hrg Hc Ho HR12.
-  inversion H1 as [| |? ? σ1 p1 tbrs1 mib1 oib1 lt1 ns1 lbs1 cs1 bs1 ? st1' Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1 Hst1|]; subst.
-  inversion H2 as [| |? ? σ2 p2 tbrs2 mib2 oib2 lt2 ns2 lbs2 cs2 bs2 ? st2' Hρ2 Hi2 Hn2 _ Hlt2 Hns2 Hlbs2 Hb2 Hst2|]; subst.
+  inversion H1 as [| |? ? σ1 p1 tbrs1 mib1 oib1 lt1 ns1 lbs1 cs1 bs1 ? st1' Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1 Hst1| |]; subst.
+  inversion H2 as [| |? ? σ2 p2 tbrs2 mib2 oib2 lt2 ns2 lbs2 cs2 bs2 ? st2' Hρ2 Hi2 Hn2 _ Hlt2 Hns2 Hlbs2 Hb2 Hst2| |]; subst.
   move: Ho1 Ho2 => /= /andP [/andP [/andP [Hoρ1 Hpt1] Hbr1] Hos1] /andP [/andP [/andP [Hoρ2 Hpt2] Hbr2] Hos2].
   have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
   have Hcase := case_frame_sound Ξ _ c1 c2 (st1' ++ o1) (st2' ++ o2) ci1 ρ1 σ1 p1 ns1 lt1 tbrs1 mib1 oib1 lbs1 cs1 bs1
@@ -2225,8 +2303,8 @@ Lemma stack_fix_sound k ρ1 defs1 i args1 stk1 ρ2 defs2 args2 stk2 :
   sound_stack k (Zfix ρ1 defs1 i args1 :: stk1) (Zfix ρ2 defs2 i args2 :: stk2).
 Proof.
   move=> Hsf HP Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 Ho1 Ho2 Hrg Hc Ho HR12.
-  inversion H1 as [| | |? σ1 mfix1 ? ? d1 ? ts1 ? st1' Hρ1 Hdf1 Hts1 Hi1 Hl1 Hst1]; subst.
-  inversion H2 as [| | |? σ2 mfix2 ? ? d2 ? ts2 ? st2' Hρ2 Hdf2 Hts2 Hi2 Hl2 Hst2]; subst.
+  inversion H1 as [| | |? σ1 mfix1 ? ? d1 ? ts1 ? st1' Hρ1 Hdf1 Hts1 Hi1 Hl1 Hst1|]; subst.
+  inversion H2 as [| | |? σ2 mfix2 ? ? d2 ? ts2 ? st2' Hρ2 Hdf2 Hts2 Hi2 Hl2 Hst2|]; subst.
   move: Ho1 Ho2; rw /= !ok_Vfix => /andP [/andP [/andP [Hoρ1 Hc1] Hoa1] Hos1]
                                   /andP [/andP [/andP [Hoρ2 Hc2] Hoa2] Hos2].
   have Hl := conv_stack_len _ _ _ _ _ Hcs Hst1 Hst2.
@@ -2306,6 +2384,7 @@ Proof.
     exact: stack_fix_sound IHf IHa Hcs IHs.
   - move=> k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 _ He1 He2 _ IHt _ IHb Hcs IHs.
     exact: (stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 He1 He2 IHt IHb Hcs IHs).
+  - by move=> k n stk1 stk2 Hcs IHs; exact: stack_proj_sound.
   - by move=> k ρ1 brs1 ρ2 brs2 [|i] tag a.
   - move=> k ρ1 brs1 ρ2 brs2 tag a rt w1 w2 Hr1 Hr2 _ IHw _ IHrt [|i] tag' a' /=.
     + by move=> [<- <-]; exists w1, w2.

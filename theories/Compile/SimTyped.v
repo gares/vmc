@@ -221,6 +221,20 @@ Proof.
     move=> {}ρ init defs t σ E Hρ Hwt.
     split; first exact: ok_fix.
     exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_fix _ _ _) _ _ E Hρ Hwt).
+  - (* Lproj on a block *)
+    move=> {}ρ p c tag vs {}v Hc IHc Hn t σ E Hρ Hwt.
+    have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
+    have [Hwt' _] := sred_wt _ wfΣ _ _ _ _ Hs Hwt.
+    have [Okc _] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt').
+    split; first exact: ok_proj Okc Hn.
+    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_proj _ _ _ _ _ _ Hc Hn) _ _ E Hρ Hwt).
+  - (* Lproj on an accumulator *)
+    move=> {}ρ p c a args Hc IHc t σ E Hρ Hwt.
+    have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
+    have [Hwt' _] := sred_wt _ wfΣ _ _ _ _ Hs Hwt.
+    have [Okc _] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt').
+    split; first exact: ok_proj_accu Okc.
+    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_proj_accu _ _ _ _ _ Hc) _ _ E Hρ Hwt).
   - (* no arguments *)
     move=> {}ρ ts σ Hts _ _; inversion Hts; subst.
     by split; [exact: ok_args_nil | exists []; split; constructor].

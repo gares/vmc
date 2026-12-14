@@ -48,6 +48,7 @@ Fixpoint wf_branches (t : lambda) : bool :=
   | Lprod d c => wf_branches d && wf_branches c
   | Llet _ d b => wf_branches d && wf_branches b
   | Lfix _ defs => forallb (fun d => wf_branches (lf_type d) && wf_branches (lf_body d)) defs
+  | Lproj _ c => wf_branches c
   end.
 
 (** The instructions of compiled code outside function headers. *)
@@ -484,6 +485,9 @@ elim/lambda_ind': t r sz cont n.
   eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
   apply: hk_compile_fv => //; constructor => //.
   by rw /kok Hlts Hlbs Nat.eqb_refl.
+- move=> p c IHc r sz cont n Hr /= Hc' Bc Hk.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: (IHc r _ _ n Hr Hc' Bc); constructor.
 Qed.
 
 End Kok.

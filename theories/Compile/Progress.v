@@ -81,7 +81,7 @@ Fixpoint fixok (v : value) : bool :=
 Lemma fixok_ren g v : fixok (ren_val g v) = fixok v.
 Proof.
 move: v; apply: (proj1 (value_atom_ind (fun v => fixok (ren_val g v) = fixok v)
-  (fun _ => True) _ _ _ _ _ _ _ _ _ _)) => //=.
+  (fun _ => True) _ _ _ _ _ _ _ _ _ _ _)) => //=.
 - by move=> ρ n b H; rw forallb_map_eq.
 - by move=> tag vs H; rw forallb_map_eq.
 - by move=> ρ defs i args H1 H2; rw !forallb_map_eq // length_map.
@@ -120,6 +120,7 @@ apply: eval_ok_all_mut => //=.
 - by move=> ρ na d b vd v _ IHd _ IHb H; apply: IHb => /=; rw H IHd.
 - by move=> ρ c _; apply: fixok_sconst.
 - by move=> ρ init defs ->; case: nth_error.
+- move=> ρ p c tag vs v _ IHc Hn H; exact: nth_error_forallb Hn (IHc H).
 - by move=> ρ l ls v vs _ IHl _ IHls H; rw IHl // IHls.
 - by move=> ρ n b vs v _ _ _ IHb H1 H2; apply: IHb; rw forallb_rev_app H1 H2.
 - by move=> ρ n b vs _ _ H1 H2; rw forallb_rev_app H1 H2.
@@ -174,6 +175,7 @@ apply: value_atom_ind => //=.
 - by move=> ρ defs i args /Hl -> /Hl ->.
 - by move=> acc ci ρ pt brs -> /Hl ->.
 - by move=> acc ρ defs i args -> /Hl -> /Hl ->.
+- by move=> n acc ->.
 Qed.
 
 Lemma map_ren_val_id ρ : map (ren_val id) ρ = ρ.
@@ -339,6 +341,31 @@ have Hc' : is_ctor_value (Rv vr) by rw is_ctor_value_ren.
 have [σ' [t0 [ts' [Hr [Hσ' [_ [Hb' Hall]]]]]]] :=
   fix_unfold_red Σ Γ _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hb Hnth' Hc'.
 by exists σ', t0, ts'; rw map_ren_fix_env map_app.
+Qed.
+
+(** A well-typed projection of a value has its field: the value is a
+    block of the record's constructor ([welltyped_proj_ctor]), or an
+    accumulator; a closure, a product or a fixpoint has no record type. *)
+Lemma proj_nofield_false p tc v :
+  wt (tProj p tc) -> denote (Rv v) tc -> fixok v -> no_field (proj_arg p) v -> False.
+Proof.
+move=> Hwt Hd Hf Hnf.
+have [u [iargs [Hsc]]] : exists u iargs, ∥ Σ ;;; Γ |- tc : mkApps (tInd (proj_ind p) u) iargs ∥.
+{ move: (Hwt) => [T /(inversion_Proj _ wfΣ) [u [mdecl [idecl [cdecl [pdecl [args [_ [Hc _]]]]]]]]].
+  by exists u, args; constructor. }
+have Hni : no_unfold v -> False.
+  by move=> Hu; refine (not_ind_value (Rv v) tc _ _ _ Hd _ _ Hsc); [rw fixok_ren|case: (v) Hu].
+case: v Hd Hf Hnf Hni => [ρ n b|tag|tag vs|a vs|ρ defs i args] Hd Hf Hnf Hni //;
+  try by apply: Hni.
+- move: Hd => /= Hd.
+  inversion Hd as [| ind c u' pars mib oib cdecl ? Hi Hp Ha | | | |]; subst.
+  have [_ [_ [_ Hlt]]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwt Hi.1; lia.
+- case: (Nat.eqb_spec tag 0) => [E|Htag0]; first by subst; apply: Hni.
+  move: Hd => /= Hd.
+  inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
+    last by lia.
+  have [_ [_ [_ Hlt]]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwt Hi.1.
+  move: Hnf => /= /nth_error_None; move: Ha; rw length_map; lia.
 Qed.
 
 (** A bare slot denotes its (renamed) variable. *)
@@ -542,6 +569,27 @@ apply: wrong_all_mut.
   have Hwb := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
   rw -E in Hwb.
   by apply: IH _ _ Eb (Forall2_cons _ _ Hda Hρ) Hwb Hcb _ _ => /=; rw ?Hcv ?Hfv.
+- (* the argument of a projection *)
+  move=> ρ p c _ IH t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0 /= Hcc Hc Hf.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  exact: IH _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt) Hcc Hc Hf.
+- (* a projection without its field *)
+  move=> ρ p c v Hv Hnf t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0 /= Hcc Hc Hf.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc [[Hr] Hd]] [_ Hfv]] :=
+    ok_facts _ _ _ _ _ Hv Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt) Hc Hcc Hf.
+  have Hred : Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝* tProj p tc by apply: red_proj_c.
+  exact: proj_nofield_false (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred)) Hd Hfv Hnf.
+- (* a projection of a bare slot: the argument has an applied inductive type *)
+  move=> ρ p c v Hv Hslv t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0 /= Hcc Hc Hf.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc [[Hr] Hd]] _] :=
+    ok_facts _ _ _ _ _ Hv Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt) Hc Hcc Hf.
+  have Hred : Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝* tProj p tc by apply: red_proj_c.
+  have [T /(inversion_Proj _ wfΣ) [u [mdecl [idecl [cdecl [pdecl [args [_ [Htc _]]]]]]]]] :=
+    welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  have [n [Hn E]] := slot_denote _ _ _ Hslv Hd; subst tc.
+  exact: Hsl n _ _ _ Hn Htc.
 - (* the head of a list of arguments *)
   move=> ρ l ls _ IH ts σ Hts Hρ Hwts /= /andP [Hl _] Hc Hf.
   inversion Hts as [| t0 ? ts0 ? Et0 Hts0]; subst.
@@ -845,6 +893,7 @@ elim/lambda_ind': l => /=.
   apply: forallb_impl_Forall H; apply: (Forall_impl IH) => -[r ty bd] /= [Hty Hbd]
     /andP [H1 H2].
   by rw Hty // Nat.add_comm Hbd.
+- by move=> p c IHc n Hc; apply: IHc.
 Qed.
 
 Lemma fixok_fresh k n : forallb fixok (fresh k n).

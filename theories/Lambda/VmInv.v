@@ -384,7 +384,12 @@ Record eta_meta : Prop := {
      (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
       ci1 = ci2 /\
       Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
-                R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)) }.
+                R_vm (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2));
+  (** below a projection, eta-convertible rigid arguments have the same
+      record type, so two projections of the same index are the same *)
+  em_frame_proj Γ c1 c2 p1 p2 o1 o2 :
+    R_vm Γ (zip c1 (F_proj p1 :: o1)) (zip c2 (F_proj p2 :: o2)) -> #|o1| = #|o2| ->
+    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> proj_arg p1 = proj_arg p2 -> p1 = p2 }.
 
 Section Discharge.
 Context (wfΣ : wf Σ) (Hmono : mono_inds) (Heta : eta_meta).
@@ -478,12 +483,14 @@ Qed.
 Lemma typing_zip_inner Δ t st T : Σ ;;; Δ |- zip t st : T -> ∑ T', Σ ;;; Δ |- t : T'.
 Proof.
   elim: st t T => [|f st IH] t T /=; first by move=> H; exists T.
-  move=> /IH [T' H]; case: f H => [a|ci p brs|f ts] /= H.
+  move=> /IH [T' H]; case: f H => [a|ci p brs|f ts|p] /= H.
   - by have [na [A [B [Ht _]]]] := inversion_App Σ wfΣ H; exists (tProd na A B).
   - have [mdecl [idecl [_ [indices [[ps ? ? _ _ _ _ _ _ _ _ Hc] _]]]]] := inversion_Case Σ wfΣ H.
     by eexists; exact: Hc.
   - move: H; rw mkApps_app => /= H.
     by have [na [A [B [_ [Ht _]]]]] := inversion_App Σ wfΣ H; exists A.
+  - have [u [mdecl [idecl [cdecl [pdecl [args [_ [Hc _]]]]]]]] := inversion_Proj Σ wfΣ H.
+    by eexists; exact: Hc.
 Qed.
 
 Lemma case_instance Δ ci p c brs st T :
@@ -500,12 +507,13 @@ Lemma R_vm_frame Γ c1 c2 f1 f2 o1 o2 :
   spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> frame_rel Σ R_vm Γ f1 f2.
 Proof.
   move=> HR Ho Hr Hc.
-  case: f1 HR => [a1|ci1 p1 brs1|f1 ts1] HR; case: f2 HR => [a2|ci2 p2 brs2|f2 ts2] HR //=.
+  case: f1 HR => [a1|ci1 p1 brs1|f1 ts1|p1] HR; case: f2 HR => [a2|ci2 p2 brs2|f2 ts2|p2] HR //=.
   - exact: em_frame_app Heta _ _ _ _ _ _ _ HR Ho Hr Hc.
   - have [Hpars [Hpctx Hbod]] := em_frame_case Heta _ _ _ _ _ _ _ _ _ _ _ HR Ho Hr Hc.
     split => //.
     have [Γ2 [T1 [T2 [_ [[H1] [[H2] _]]]]]] := HR.
     by rw (case_instance _ _ _ _ _ _ _ H1) (case_instance _ _ _ _ _ _ _ H2).
+  - exact: em_frame_proj Heta _ _ _ _ _ _ _ HR Ho Hr Hc.
 Qed.
 
 (** ** [inv_fix] *)

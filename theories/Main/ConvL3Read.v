@@ -107,7 +107,11 @@ with atom_ready : nat -> atom -> Prop :=
        exists w, run_switch_ok ρ brs (branch_arg k tag ar) w) ->
     (forall tag ar w, In (tag, ar) (Conv.rtbl Σ ci) ->
        run_switch_ok ρ brs (branch_arg k tag ar) w -> conv_ready (k + ar) w) ->
-    atom_ready k (Aswitch (Vaccu a args) ci ρ pt brs).
+    atom_ready k (Aswitch (Vaccu a args) ci ρ pt brs)
+(** a projection stuck on a ready accumulator: [Zproj] holds an index
+    only, nothing is re-entered *)
+| ar_proj k a args n :
+    conv_ready k (Vaccu a args) -> atom_ready k (Aproj n (Vaccu a args)).
 
 (** The clauses of [ar_switch] on a zipper. *)
 Definition switch_ready (k : nat) (ci : case_info) (ρ : env) (pt : lambda) (brs : lam_branches)
@@ -125,6 +129,7 @@ Definition zip_ready (k : nat) (z : zipper) : Prop :=
   | Zapp vs => forall v, In v vs -> conv_ready k v
   | Zswitch ci ρ pt brs => switch_ready k ci ρ pt brs
   | Zfix _ _ _ _ => False
+  | Zproj _ => True
   end.
 
 End Ready.
@@ -211,6 +216,7 @@ Definition zip_reads (R : rside) (sl : nat -> Prop) (h : heap) (z3 : zip3) (z : 
   | Z3app ws, Zapp vs => Forall2 (rreads R sl h) ws vs
   | Z3fix f ws, Zfix ρ defs i vs =>
       rreads R sl h f (Vfix ρ defs i []) /\ Forall2 (rreads R sl h) ws vs
+  | Z3proj n3, Zproj n => n3 = Z.of_nat n
   | Z3switch zw, Zswitch ci ρ pt brs =>
       exists acc xacc xz, rs_arel R sl (Aswitch acc ci ρ pt brs)
                             (Values.Vblock Values.atom_switch_tag [xacc; xz]) /\

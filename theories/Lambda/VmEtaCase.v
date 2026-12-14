@@ -260,7 +260,7 @@ Theorem case_bodies_meta_of_inv : case_bodies_meta Σ.
 Proof.
 move=> Γ c1 c2 [ind np1 r1] p1 brs1 [ind' np2 r2] p2 brs2 o1 o2 HR _ Hs _ Ha Hb.
 have [Eind [Enp [Hpars [Hpctx]]]] :=
-  em_frame_case_head Σ wfΣ Hinv _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+  em_frame_case_head Σ wfΣ Hinv Hmono _ _ _ _ _ _ _ _ _ _ _ HR Hs.
 move: Eind Enp => /= Eind Enp; subst ind' np2.
 have [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] := HR.
 have Eu : puinst p1 = puinst p2.
@@ -335,7 +335,7 @@ Qed.
 
 (** [eta_meta] from [eta_inv] and [clos_prod] alone. *)
 Corollary eta_meta_of_inv' : clos_prod Σ -> eta_meta Σ.
-Proof. by move=> Hclos; exact: eta_meta_of_inv Σ wfΣ Hinv Hclos case_bodies_meta_of_inv. Qed.
+Proof. by move=> Hclos; exact: eta_meta_of_inv Σ wfΣ Hinv Hmono Hclos case_bodies_meta_of_inv. Qed.
 
 (** [eta_meta] from [eta_inv] alone: [clos_prod] holds
     ([VmEta.clos_prod_of_wf]). *)

@@ -475,15 +475,17 @@ End Fix.
     represents an L1 value reads as that value ([whd_reads]), with the
     readings of fixpoints ([W3fix], [Z3fix]) and of the functions of
     [mk_fix_body]'s copies ([A3rel]). The only readiness needed is that
-    the scrutinees of the stuck matches and fixpoints of an accumulator
-    are accumulators, not bare slots ([scrut_ok]): [whd_accu3] goes through
-    them. *)
+    the scrutinees of the stuck matches, fixpoints and projections of an
+    accumulator are accumulators, not bare slots ([scrut_ok]): [whd_accu3]
+    goes through them. *)
 
 Fixpoint scrut_ok (sl : nat -> Prop) (a : atom) {struct a} : Prop :=
   match a with
   | Aswitch acc _ _ _ _ =>
       ~ slot sl acc /\ (match acc with Vaccu a' _ => scrut_ok sl a' | _ => False end)
   | Afix acc _ _ _ _ =>
+      ~ slot sl acc /\ (match acc with Vaccu a' _ => scrut_ok sl a' | _ => False end)
+  | Aproj _ acc =>
       ~ slot sl acc /\ (match acc with Vaccu a' _ => scrut_ok sl a' | _ => False end)
   | Arel _ => True
   | Asort _ => True
@@ -557,12 +559,13 @@ Lemma whd_accu3_reads_gen (R : rside) sl h w stk3 a3 stk3' :
 Proof.
 elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
        |b f0 f1 ba args3 s3 p Hb Hba Hnil|b f0 f1 ba args3 s3 a' z a0 s3' Hb Hba _ IH
-       |b f0 f1 ba args3 s3 a' bf fc fi f fargs a0 s3' Hb Hba Hbf _ IH]
+       |b f0 f1 ba args3 s3 a' bf fc fi f fargs a0 s3' Hb Hba Hbf _ IH
+       |b f0 f1 ba args3 s3 np a' a0 s3' Hb Hba _ IH]
   la args x stk Hx Hv Hni Hsc Hs;
   have [wa [Ha [Hwa Hargs]]] := accu_fields ge R sl h x b la args f0 f1 ba args3 Hx Hv Hni Hb;
   have := atom_shape_of ge R sl h la wa ba _ _ Ha Hwa Hba;
   have Hp := push_reads ge R sl h args3 args s3 stk Hargs Hs;
-  case: la Hsc Ha {Hv} => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs'] Hsc Ha //= [Ht Hsh] //.
+  case: la Hsc Ha {Hv} => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs'|n' acc] Hsc Ha //= [Ht Hsh] //.
 - case: Hsh => [[key [[->] Hk]]|[bk [[->] Hbk]]];
     (split; [by [left; exists key|right; exists bk] | exact: Hp]).
 - case: Hsh => ->. by split => //; exact: Hp.
@@ -577,6 +580,14 @@ elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
 - move: Hsh => [wacc [a1 [bf' [c0 [inf [wf [fa [Efs [Hacc [Hwacc [Hbf' [Hwf Hfa]]]]]]]]]]]].
   case: Efs => ? ?; subst a1 bf'.
   move: Hbf; rw Hbf' => H; injection H => *; subst.
+  move: Hsc => /= [Hns Hsc'].
+  destruct acc as [| | |a'' args''|]; try by case: Hsc'.
+  apply: (IH a'' args'' wacc) => //.
+  + exact: vrel_accu_not_infix ge R sl _ _ _ Hacc Hns.
+  + by constructor.
+- (* a projection stuck on an accumulator: the [Z3proj] zipper *)
+  move: Hsh => [wacc [a1 [Efs [Hacc Hwacc]]]].
+  case: Efs => En ?; subst a1 np.
   move: Hsc => /= [Hns Hsc'].
   destruct acc as [| | |a'' args''|]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.

@@ -33,7 +33,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
   PCUICWellScopedCumulativity PCUICRedTypeIrrelevance PCUICClosedTyp PCUICInversion
   PCUICConversion PCUICSR PCUICValidity PCUICSpine PCUICInductiveInversion
-  PCUICContextConversion PCUICGlobalEnv PCUICWeakeningEnvTyp PCUICAlpha PCUICSigmaCalculus PCUICPosition PCUICCasesContexts.
+  PCUICContextConversion PCUICGlobalEnv PCUICWeakeningEnvTyp PCUICAlpha PCUICSigmaCalculus PCUICPosition PCUICCasesContexts
+  PCUICInductives PCUICClosed.
 From VMC.Spec Require Import ConvEta ConvEtaWeak EtaInv.
 From VMC.Lambda Require Import Translate Denote Conv VmInv VmEtaCtor.
 From Equations.Prop Require Import DepElim.
@@ -237,6 +238,9 @@ move=> HΓ + + H; elim: H => {c1 c2}.
     rw Eb; exact: cumul_Refl.
 - (* fixpoints: convertible by hypothesis *)
   by move=> m1 m2 i _ Hc _ _.
+- (* projections *)
+  move=> p c1 c2 _ IH /= Hc1 Hc2.
+  have [Hc] := IH Hc1 Hc2; constructor; exact: convSpecη_Proj.
 Qed.
 
 (** [inversion_Case], keeping the typing at the type the rule gives. *)
@@ -384,6 +388,9 @@ apply: (conv_trans Σ Γ _ (it_mkLambda_or_LetIn (inst_case_predicate_context p1
 Qed.
 
 Context (Hinv : eta_inv Σ).
+(** Monomorphic inductive types: the instances of the record types of two
+    projections ([sc_proj]) agree. *)
+Context (Hmono : mono_inds Σ).
 
 (** Two eta-convertible types of terms typed in [Γ] and [Γ2] reducing to
     type heads: [ei_heads]. *)
@@ -539,6 +546,54 @@ elim: Hsc T1 T2 => {c1 c2}.
   split; first by constructor.
   split; first by constructor.
   exact: (Forall2_at _ _ _ _ _ _ Htys Hn1 Hn2).
+- (* projections: the types of the projections of eta-convertible
+     arguments of eta-convertible applied record types *)
+  move=> p c1 c2 Hsc IH T1 T2 H1 H2.
+  have HΓ := wf_local_closed_context (wfΣ := wfΣ) (typing_wf_local H1).
+  have [u1 [mdecl [idecl [cdecl [pdecl [args1 [Hd1 [Hc1 [Hn1 Hcum1]]]]]]]]] := inversion_Proj Σ wfΣ H1.
+  have [u2 [mdecl2 [idecl2 [cdecl2 [pdecl2 [args2 [Hd2 [Hc2 [Hn2 Hcum2]]]]]]]]] := inversion_Proj Σ wfΣ H2.
+  have [? [? [? ?]]] := declared_projection_inj (declared_projection_to_gen (wfΣ := wfΣ) Hd1)
+    (declared_projection_to_gen (wfΣ := wfΣ) Hd2).
+  subst mdecl2 idecl2 cdecl2 pdecl2.
+  have Hu : forall Δ c u args, Σ ;;; Δ |- c : mkApps (tInd (proj_ind p) u) args -> u = [].
+  { move=> Δ c u args Hc'.
+    have HT := validity (wfΣ := wfΣ) Hc'.
+    have [_ [_ [_ _ _ _ Hci]]] := isType_mkApps_Ind_inv wfΣ Hd1.1.1 (typing_wf_local Hc') HT.
+    exact: mono_instance Σ Hmono _ _ _ _ Hd1.1.1 Hci. }
+  have E1 := Hu _ _ _ _ Hc1; have E2 := Hu _ _ _ _ Hc2; subst u1 u2.
+  exists (subst0 (c1 :: List.rev args1) (proj_type pdecl)@[[]]),
+         (subst0 (c2 :: List.rev args2) (proj_type pdecl)@[[]]).
+  split; first by constructor; exact: type_Proj Hd1 Hc1 Hn1.
+  split; first by constructor; exact: type_Proj Hd1 Hc2 Hn2.
+  do 2 (split; first by constructor).
+  (* the arguments of the record types *)
+  have [U1 [U2 [[HU1] [[HU2] [[HC1] [[HC2] HU]]]]]] := IH _ _ Hc1 Hc2.
+  have [ui1 [l1 [Hr1 _ Hl1]]] := ws_cumul_pb_Ind_r_inv (wfΣ := wfΣ) HC1.
+  have [ui2 [l2 [Hr2 _ Hl2]]] := ws_cumul_pb_Ind_r_inv (wfΣ := wfΣ) HC2.
+  have [ui2' [l2' [E Hl12]]] := eta_heads_ind _ _ _ _ _
+    (heads_of _ _ _ _ _ _ _ _ Hc HU1 HU2 HU Hr1 Hr2 (th_ind _ _ _) (th_ind _ _ _)).
+  move: E => /mkApps_eq_inj [//|//|_ El]; subst l2'.
+  have Hargs : Forall2 (conv_sq Γ) args1 args2.
+  { apply: (chain_params Σ wfΣ Γ _ l1 l2).
+    + apply: All2_sym; apply: (All2_impl Hl1) => x y; exact: ws_cumul_pb_sym.
+    + exact: Hl12.
+    + apply: All2_sym; apply: (All2_impl Hl2) => x y H'.
+      apply: ws_cumul_pb_sym; exact: ws_cumul_pb_pres_let_bodies Hlb HΓ H'. }
+  have Hco1 := subject_is_open_term (wfΣ := wfΣ) Hc1.
+  have Hco2 := open_len _ _ _ Hl (subject_is_open_term (wfΣ := wfΣ) Hc2).
+  have Hto1 := type_is_open_term (wfΣ := wfΣ) Hc1.
+  have Hto2 := open_len _ _ _ Hl (type_is_open_term (wfΣ := wfΣ) Hc2).
+  move: Hto1 Hto2; rw !on_free_vars_mkApps /= => Hao1 Hao2.
+  have := conv_subst_args Γ (args1 ++ [c1]) (args2 ++ [c2]) (proj_type pdecl)@[[]] HΓ.
+  rw !List.rev_app_distr /=; apply.
+  + by apply: Forall2_app => //; constructor => //; exact: spine_conv_conv.
+  + by rw forallb_app Hao1 /= Hco1.
+  + by rw forallb_app Hao2 /= Hco2.
+  + rw length_app /= Nat.add_1_r Hn1.
+    have Hcl := declared_projection_closed (wfΣ := wfΣ) Hd1.
+    rw -is_open_term_closed /app_context length_app dummy_ctx_length.
+    apply: (@closed_upwards (S (ind_npars mdecl))); first by rw closedn_subst_instance.
+    lia.
 Qed.
 
 (** [A ≡ A1 =η A2 ≡ A'], the last conversion in [Γ2]. *)
@@ -629,11 +684,42 @@ have [mdecl [idecl [isd1 [ind1 [[ps1 Enp1 ? wfp1 ? ? cpc1 ? ? ? ? scrut1 ? ? ? ?
     apply: ws_cumul_pb_sym; exact: ws_cumul_pb_pres_let_bodies Hlb HΓ H'.
 Qed.
 
+(** ** [em_frame_proj]
+
+    Below two projections, spine-convertible arguments have types that
+    reduce to applications of the same record type ([spine_types],
+    [ei_heads]); a projection of that record type is determined by its
+    index, as its number of parameters is the record type's. *)
+Lemma em_frame_proj_of_inv Γ c1 c2 p1 p2 o1 o2 :
+  R_vm Σ Γ (zip c1 (F_proj p1 :: o1)) (zip c2 (F_proj p2 :: o2)) -> #|o1| = #|o2| ->
+  spine_conv Σ Γ c1 c2 -> conv_sq Γ c1 c2 -> proj_arg p1 = proj_arg p2 -> p1 = p2.
+Proof.
+move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] _ Hsc _ Ea.
+have [T1' H1'] := typing_zip_inner Σ wfΣ _ (tProj p1 c1) o1 _ H1.
+have [T2' H2'] := typing_zip_inner Σ wfΣ _ (tProj p2 c2) o2 _ H2.
+have [u1 [mdecl1 [idecl1 [cdecl1 [pdecl1 [args1 [Hd1 [Hc1 _]]]]]]]] := inversion_Proj Σ wfΣ H1'.
+have [u2 [mdecl2 [idecl2 [cdecl2 [pdecl2 [args2 [Hd2 [Hc2 _]]]]]]]] := inversion_Proj Σ wfΣ H2'.
+have [U1 [U2 [[HU1] [[HU2] [[HC1] [[HC2] HU]]]]]] := spine_types _ _ _ _ _ _ Hc Hsc Hc1 Hc2.
+have [ui1 [l1 [Hr1 _ _]]] := ws_cumul_pb_Ind_r_inv (wfΣ := wfΣ) HC1.
+have [ui2 [l2 [Hr2 _ _]]] := ws_cumul_pb_Ind_r_inv (wfΣ := wfΣ) HC2.
+have [u2' [l2' [E _]]] := eta_heads_ind _ _ _ _ _
+  (heads_of _ _ _ _ _ _ _ _ Hc HU1 HU2 HU Hr1 Hr2 (th_ind _ _ _) (th_ind _ _ _)).
+move: E => /mkApps_eq_inj [//|//|[Ei _] _].
+have Hi2 : declared_inductive Σ (proj_ind p1) mdecl2 idecl2 by rw -Ei; exact: Hd2.1.1.
+have [Em _] := declared_inductive_inj (declared_inductive_to_gen (wfΣ := wfΣ) Hd1.1.1)
+  (declared_inductive_to_gen (wfΣ := wfΣ) Hi2).
+subst mdecl2.
+have En1 := Hd1.2.2; have En2 := Hd2.2.2.
+move: Ei Ea En1 En2; clear; case: p1 p2 => [i1 n1 a1] [i2 n2 a2] /= -> -> -> ->.
+done.
+Qed.
+
 End Spine.
 
 (** [em_frame_app_of_inv] fills the field [em_frame_app] of [eta_meta]. *)
-Goal forall {cf : checker_flags} (Σ : global_env_ext), wf Σ -> eta_inv Σ -> True.
+Goal forall {cf : checker_flags} (Σ : global_env_ext), wf Σ -> eta_inv Σ -> mono_inds Σ -> True.
 Proof.
-move=> cf Σ wfΣ Hinv.
-by have _ := fun r f c fc => Build_eta_meta Σ r f c (em_frame_app_of_inv Σ wfΣ Hinv) fc.
+move=> cf Σ wfΣ Hinv Hmono.
+by have _ := fun r f c fc => Build_eta_meta Σ r f c (em_frame_app_of_inv Σ wfΣ Hinv Hmono) fc
+  (em_frame_proj_of_inv Σ wfΣ Hinv Hmono).
 Qed.

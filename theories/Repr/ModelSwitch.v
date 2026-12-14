@@ -366,3 +366,56 @@ Proof.
     + apply: ss_block => //. lia.
     + apply: fresh_ins => //. rw !Forall_cons. by do !split.
 Qed.
+
+(** The C sequence of PROJ on an accumulator (rocq_interp.c:1154-1196,
+    default case), from the state [St pc stk a e x h] (after the opcode
+    fetch): [a] is pushed and [accu] is its atom [Field(a, 2)] at the first
+    allocation (the atom [ATOM_PROJ_TAG | Val_int(n) | a], [a] popped into
+    it); the second allocation (the accumulator) has the new atom in
+    [accu]. The two collections amount to one collection before the
+    handler, as for MAKESWITCHBLOCK. *)
+Lemma proj_step prog acc g pc stk a e x h n bm fm atom t h1 h2 ba bc :
+  operand prog pc = Some n → 0 ≤ n →
+  a = WPtr bm → h !! bm = Some (Block Closure_tag fm) → fm !! 2%nat = Some atom →
+  word_tag h atom = Some t → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
+  (* the atom *)
+  collect (atom :: e :: a :: stk ++ ir_list g) h h1 → h1 !! ba = None →
+  (* the accumulator *)
+  collect (WPtr ba :: e :: stk ++ ir_list g) (<[ba := Block Atom_proj_tag [WInt n; a]]> h1) h2 →
+  h2 !! bc = None →
+  ∃ h0, rtc (gc_step_full g) (St pc stk a e x h) (St pc stk a e x h0) ∧
+    handler_y prog acc g PROJ (St pc stk a e x h0)
+      (St (pc + 1) stk (WPtr bc) e x
+         (<[bc := Block Closure_tag [WCode acc; WInt 2; WPtr ba]]> h2)).
+Proof.
+  move=> Hop Hn Ea Hbm Hatom Htag Hnc Hnce HC1 Hba HC2 Hbc.
+  case: HC1 => R1 [HR1 [Hc1 E1]].
+  case: HC2 => R2 [HR2 [Hc2 E2]].
+  rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR1.
+  rw /ir_list !roots_in_cons roots_in_app !roots_in_cons in HR2.
+  case: HR1 => _ [We1 [Wa1 [Wk1 [Wg1 [Wt1 _]]]]].
+  case: HR2 => Wba2 [We2 [Wk2 [Wg2 [Wt2 _]]]].
+  have ba2 : ba ∈ R2 := Wba2 ba eq_refl.
+  have Hat2 : <[ba := Block Atom_proj_tag [WInt n; a]]> h1 !! ba =
+              Some (Block Atom_proj_tag [WInt n; a]) by rw lookup_insert_eq.
+  have Wa2 : wIn R2 a := closed_field _ _ _ _ a Hc2 ba2 Hat2 ltac:(elem).
+  have I2 := Inv_step _ _ _ _ _ _ _ _ (Inv_start _ _ _ Hc1 E1) Hba Hc2 E2 ba2 (List.Forall_nil _).
+  set RR := ((R1 ∩ R2) : gset blk).
+  have HrS : roots_in RR (a :: e :: stk ++ ir_list g).
+  { rw /RR. apply roots_in_inter; by apply roots_in_main. }
+  have Hcol := Inv_collect _ _ _ _ _ I2 HrS.
+  case: I2 => [E2' [HclS [Hfr _]]].
+  exists (filter (λ kv, kv.1 ∈ RR) h). split.
+  { apply rtc_once. split; [exact: Hcol | done]. }
+  have bmS : bm ∈ RR by apply: (HrS (WPtr bm)); [rw -Ea; elem|done].
+  have [Hbm0 Hat0] := transfer _ _ _ _ _ _ HclS bmS Hbm Hatom.
+  have Htag0 : word_tag (filter (λ kv, kv.1 ∈ RR) h) atom = Some t by rw Hat0.
+  have Hfr' : Forall (λ n, filter (λ kv, kv.1 ∈ RR) h !! n = None) [ba] := Hfr.
+  have Hbc' := Hbc. rw E2' in Hbc'.
+  case: (ins_lookup_None _ _ _ Hbc') => fc nc0.
+  have nc : bc ∉ [ba] := nc0.
+  move: Hfr'. rw Forall_cons => - [fa _].
+  rw E2' ins_cons ins_nil.
+  apply: hy_proj_accu; try eassumption.
+  move=> E. subst bc. apply: nc. elem.
+Qed.

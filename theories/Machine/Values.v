@@ -179,6 +179,13 @@ Definition rel_atom (n : nat) : value :=
 Definition atom_ind (k : nat) : value := Vblock atom_inductive_tag [Vforeign k].
 Definition atom_sort (k : nat) : value := Vblock atom_type_tag [Vforeign k].
 
+(** The atom of a projection blocked on the accumulator [acc], built by
+    PROJ (rocq_interp.c:1186-1190): [ATOM_PROJ_TAG | Val_int(n) | acc],
+    [n] the index of the projection (vmvalues.ml: [proj_tag],
+    [atom_of_proj], read back as the zipper [Zproj n]). *)
+Definition proj_atom (n : nat) (acc : value) : value :=
+  Vblock atom_proj_tag [Vint (Z.of_nat n); acc].
+
 (** An accumulator: atom [a] applied to [args]. *)
 Definition accu_of (a : value) (args : list value) : value :=
   Vclos Caccumulate closure_info (a :: args).

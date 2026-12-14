@@ -921,4 +921,132 @@ void rocq_makeaccu_fill(struct vm_state *s, mlsize_t sz);
               "all: try by vm_acc_exit.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
 void step_MAKEACCU(struct vm_state *s);
 
+/* ---- PROJ (rocq_interp.c:1151-1205) ---- */
+
+/* The default case of PROJ on an accumulator (rocq_interp.c:1184-1198: the
+   atom [ATOM_PROJ_TAG | Val_int(index) | matched accumulator] and the
+   accumulator [accumulate | Val_int(2) | atom]), in a function of its own
+   (code unchanged), as rocq_makeswitchblock_accu. The stack is [matched
+   accumulator; stk...], accu its atom. Each allocation's collection is
+   stated as in theories/Repr/ModelSwitch.v (proj_step). */
+[[rc::parameters("L : vmlay", "pc0 : Z", "w : word", "stk : {list word}", "aw : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "acc : Z", "c0 : loc", "n0 : nat")]]
+[[rc::args("p @ &own<{(L, pc0, w :: stk, aw, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 (w :: stk) aw e x h)]", "[vm_state_ptr p]",
+               "{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some n}", "{0 ≤ n}",
+               "{(2 ≤ stack_free L (w :: stk))%nat}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}", "{n0 = length (vl_prog L)}")]]
+[[rc::exists("L2 : vmlay", "ba : blk", "bc : blk", "h2 : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc0 + 1, stk, WPtr bc, e, x)} @ vm_state",
+              "[vm_mem L2 (St (pc0 + 1) stk (WPtr bc) e x (<[bc := Block Closure_tag [WCode acc; WInt 2; WPtr ba]]> h2))]",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{∃ h1, collect (aw :: e :: w :: stk ++ ir_list (vl_gdp L)) h h1 ∧ h1 !! ba = None ∧\
+                  collect (WPtr ba :: e :: stk ++ ir_list (vl_gdp L)) (<[ba := Block Atom_proj_tag [WInt n; w]]> h1) h2}",
+              "{h2 !! bc = None}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.")]]
+void rocq_proj_default(struct vm_state *s);
+
+/* PROJ on an accumulator (rocq_interp.c:1155-1199: accu pushed, its atom
+   read, the case on the tag of the atom), in a function of its own (code
+   unchanged; the cofix cases in rocq_proj_cofix, the default case in
+   rocq_proj_default), so that step_PROJ makes only the case on Is_accu.
+   Its collections are one collection before the L3 step
+   (theories/Repr/ModelSwitch.v, proj_step). */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ n bm fm bat t afs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+                  a = WPtr bm ∧ h !! bm = Some (Block Closure_tag fm) ∧ fm !! 2%nat = Some (WPtr bat) ∧\
+                  h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧ t ≠ Atom_cofix_tag ∧ t ≠ Atom_cofixevaluated_tag}",
+               "{(3 ≤ stack_free L stk)%nat}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}", "{n0 = length (vl_prog L)}")]]
+[[rc::exists("L2 : vmlay", "bc : blk", "H : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc0 + 1, stk, WPtr bc, e, x)} @ vm_state",
+              "[vm_mem L2 (St (pc0 + 1) stk (WPtr bc) e x H)]",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{∃ h0, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h0) ∧\
+                  handler_y (vl_prog L) acc (vl_gdp L) PROJ (St pc0 stk a e x h0) (St (pc0 + 1) stk (WPtr bc) e x H)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by proj_final_tac.")]]
+void rocq_proj_accu(struct vm_state *s);
+
+/* PROJ: the case on Is_accu(accu) (rocq_interp.c:1154, here rocq_is_accu
+   of vm_fix.c); not an accumulator: accu = Field(accu, *pc). The two cases
+   of Model.handler_y (hy_proj, hy_proj_accu); proj_pre (ModelY.v) gives
+   what each needs. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
+               "{∃ n b tg fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧ a = WPtr b ∧\
+                  h !! b = Some (Block tg fs) ∧ 0 ≤ tg < 256 ∧ proj_pre h tg fs n}",
+               "{(3 ≤ stack_free L stk)%nat}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}", "{n0 = length (vl_prog L)}")]]
+[[rc::exists("L2 : vmlay", "w : word", "H : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc0 + 1, stk, w, e, x)} @ vm_state",
+              "[vm_mem L2 (St (pc0 + 1) stk w e x H)]",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
+              "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
+              "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
+              "{∃ h0, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h0) ∧\
+                  handler_y (vl_prog L) acc (vl_gdp L) PROJ (St pc0 stk a e x h0) (St (pc0 + 1) stk w e x H)}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_accu_side.",
+              "all: try by vm_proj_side.")]]
+void step_PROJ(struct vm_state *s);
+
+/* The cofix cases of PROJ (rocq_interp.c:1158-1183), outside the verified
+   fragment (M4), as rocq_makeswitchblock_cofix: RefinedC sees a
+   declaration with precondition False (the precondition of rocq_proj_accu
+   excludes the cofix tags); the C compiler sees the upstream code of the
+   two cases, the switch on the tag repeated, CHECK_STACK(n) as
+   rocq_ensure_stack(s, n), goto check_stack as a call to
+   rocq_check_stack(s), and goto do_proj as pc = pc - 1 followed by the end
+   of the handler: the dispatch loop then runs PROJ again (the label
+   do_proj starts the handler). */
+#if defined(__cerb__)
+[[rc::requires("{vm_unreachable}")]]
+[[rc::ensures("{False}")]]
+void rocq_proj_cofix(struct vm_state *s);
+#else
+static inline void rocq_proj_cofix(struct vm_state *s) {
+          switch (Tag_val(accu)) {
+          case ATOM_COFIX_TAG: // We are forcing a cofix
+            {
+              mlsize_t i, nargs;
+              sp -= 2;
+              // Push the current instruction as the return address
+              sp[0] = StoreRA(pc - 1);
+              sp[1] = rocq_env;
+              rocq_env = Field(accu, 0); // Pointer to suspension
+              accu = sp[2]; // Save accumulator to accu register
+              sp[2] = Val_long(rocq_extra_args); // Push number of args for return
+              nargs = Wosize_val(accu) - 3; // Number of args = size of accumulator - 2 (accumulator closure) - 1 (atom)
+              // Push arguments to stack
+              /* ORIG: CHECK_STACK(nargs + 1); */
+              rocq_ensure_stack(s, nargs + 1);
+              sp -= nargs;
+              for (i = 0; i < nargs; ++i) sp[i] = Field(accu, i + 3);
+              *--sp = accu; // Last argument is the pointer to the suspension
+              rocq_extra_args = nargs;
+              pc = Code_val(rocq_env); // Trigger evaluation
+              /* ORIG: goto check_stack; */
+              rocq_check_stack(s);
+              return;
+            }
+          case ATOM_COFIXEVALUATED_TAG:
+            {
+              accu = Field(accu, 1);
+              ++sp;
+              /* ORIG: goto do_proj; */
+              pc = pc - 1;
+              return;
+            }
+          }
+}
+#endif
+
 #endif /* VM_EXT_H */
