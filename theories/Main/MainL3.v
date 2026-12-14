@@ -15,7 +15,8 @@
       Main/Reentry.v's re-entry lemmas); the OCaml payloads of the atoms
       ([odec]) read as the atoms the foreign words stand for, and the
       payload of a constant's atom does not decode as a variable
-      ([so_const_norel]); [prog_acc] and [prog_int32], as before; the
+      ([so_const_norel]) and decodes as that constant ([so_const],
+      [so_const_key], [so_const_blk]); [prog_acc] and [prog_int32], as before; the
       linking of the global constants ([so_const_slots], the [Hcs] of
       [Main.vm_conv_sound]) and [Slice.const_gd_ok ge] ([so_const_gd],
       the [Hgdc] of the other main theorems);

@@ -20,7 +20,12 @@
       of atoms read as the L1 atoms the foreign words stand for
       ([so_rel_key], [so_rel_fw], [so_ind], [so_sort]; the payload of a
       constant's atom, OCaml's [ConstKey kn], never decodes as a
-      [RelKey], [so_const_norel]), the decoder reads
+      [RelKey], [so_const_norel], and decodes as [kn], [so_const]; a
+      payload that decodes as a constant [kn] is the payload of the key
+      of [kn], [so_const_key], and OCaml's [RelKey n] of the atom table
+      does not decode as a constant, [so_const_blk]: a payload is one
+      [id_key], vmvalues.ml:248-252, whose tag tells [ConstKey] (0) from
+      [RelKey] (2)), the decoder reads
       OCaml's [RelKey n] (a block of tag 2 holding the immediate [n],
       vmvalues.ml:96-99: the payloads of the atom table that MAKEACCU
       reads) as [n] ([so_rel_blk]), and no foreign word is a code
@@ -200,6 +205,10 @@ Record side_ok (R : rside) : Prop := {
   so_ind : forall ind i, dec_ind D (rs_fw R (ge_ind_key ge ind)) = Some i -> i = ind;
   so_sort : forall s s', dec_sort D (rs_fw R (ge_sort_key ge s)) = Some s' -> s' = s;
   so_const_norel : forall h kn n, dec_rel D h (rs_fw R (ge_const_key ge kn)) <> Some n;
+  so_const : forall h kn c, dec_const D h (rs_fw R (ge_const_key ge kn)) = Some c -> c = kn;
+  so_const_key : forall h key c, dec_const D h (rs_fw R key) = Some c -> key = ge_const_key ge c;
+  so_const_blk : forall h bk z, base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt z]) ->
+    dec_const D h (Model.WPtr bk) = None;
   so_const_slots :
     const_slots ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G;
   so_const_gd : const_gd_ok ge }.
@@ -217,7 +226,7 @@ Qed.
 Definition atom_reads (R : rside) (h : heap) (a3 : atom3) (a : atom) : Prop :=
   match a3, a with
   | A3id p, Arel n =>
-      (exists key, p = rs_fw R key /\ rs_ak R key = n) \/
+      (exists key, p = rs_fw R key /\ rs_ak R key = n /\ forall kn, key <> ge_const_key ge kn) \/
       exists bk, p = Model.WPtr bk /\
         base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt (Z.of_nat n)])
   | A3rel z, Arel n => z = Z.of_nat n
@@ -232,10 +241,21 @@ Lemma atom_reads_rel (R : rside) h a l n :
   side_ok R -> atom_reads R h a (Arel l) -> id_level3 D h a n -> l = n.
 Proof.
 move=> Hok + Hl; case: Hl => [p n' Hp|n'] /=.
-- move=> [[key [Ep Ek]]|[bk [Ep Hbk]]]; subst p.
+- move=> [[key [Ep [Ek _]]]|[bk [Ep Hbk]]]; subst p.
   + by rw -Ek; exact: so_rel_key _ Hok _ _ _ Hp.
   + by have := so_rel_blk _ Hok _ _ _ _ Hbk Hp; lia.
 - by move/Nat2Z.inj.
+Qed.
+
+(** A payload that decodes as a constant reads as that constant. *)
+Lemma atom_reads_const (R : rside) h p a c :
+  side_ok R -> atom_reads R h (A3id p) a -> dec_const D h p = Some c -> a = Aconst c.
+Proof.
+move=> Hok; case: a => //= [n|kn].
+- move=> [[key [-> [_ Hk]]]|[bk [-> Hbk]]] Hd.
+  + by case: (Hk c); exact: so_const_key _ Hok _ _ _ Hd.
+  + by rw (so_const_blk _ Hok _ _ _ Hbk) in Hd.
+- by move=> -> /(so_const _ Hok) ->.
 Qed.
 
 Definition zip_reads (R : rside) (sl : nat -> Prop) (h : heap) (z3 : zip3) (z : zipper) : Prop :=

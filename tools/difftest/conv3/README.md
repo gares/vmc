@@ -137,7 +137,7 @@ files with the prefix's `rocq`. A run takes a few seconds.
 | `AGREE` | Same answer. Flagged if the standard conversion differs. |
 | `KNOWN` | Two cases. (1) `Vconv` says convertible, while `conv3` and the standard conversion say not convertible, on a stuck match over extended tags, and the Rocq under test has 9.3.0's `branch_arg` (rocq-prover/rocq#22760; probed at load time). (2) `Vconv` raises vm.ml:79's anomaly and the checker stops on the arity. |
 | `GAP` | The checker stops on a cofixpoint, which `conv3` does not read. Fixpoints are read and compared (`conv_fix3`), so they are no longer GAP. |
-| `OUTSIDE` | An atom payload outside the fragment, such as an axiom (`ConstKey`). |
+| `OUTSIDE` | An atom payload outside the fragment: a section variable (`VarKey`), an evar (`EvarKey`), a universe-polymorphic constant. Axioms and opaque constants (`ConstKey` of a monomorphic constant) are compared by name (`ca3_const`), so they are no longer OUTSIDE. |
 | `SKIP` | The bytecode compiler rejects the term. |
 | `DIFF` | Anything else, or a reader difference. The run fails. |
 
@@ -147,7 +147,9 @@ files with the prefix's `rocq`. A run takes a few seconds.
   (24: `check_fix`, types and bodies, partial applications, `Zfix`
   zippers, eta against a closure, mutual and nested fixpoints), run
   unchanged: the script swaps the `Declare ML Module` line.
-- `Conv3Pairs.v` (60), aimed at the word-level readers:
+- convdiff's `ConstPairs.v` (16: defined constants, axioms, opaque
+  constants, applied or not) and `ProjPairs.v` (11), run unchanged.
+- `Conv3Pairs.v` (61), aimed at the word-level readers:
   - closures: partial applications built by GRAB (code `RESTART; GRAB`),
     closures with an environment, different arities, a global closure
     shared by both sides, blocks holding closures, eta against applied
@@ -158,7 +160,8 @@ files with the prefix's `rocq`. A run takes a few seconds.
     stack, nested switch atoms, matches on applied variables, branches with
     arguments, matches returning functions, an ill-typed pair with equal
     relocation tables;
-  - an axiom and a transparent constant.
+  - an axiom, an axiom against a variable (a `ConstKey` against a
+    `RelKey`), and a transparent constant.
 
 The summary of each file lists the readers it exercised, counted over the
 values cross-checked.

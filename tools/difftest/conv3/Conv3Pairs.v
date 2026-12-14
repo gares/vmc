@@ -97,8 +97,11 @@ VMCConv "sort_prop_set" Prop with Set.
 VMCConv "prod_dep" (forall n : nat, vec bool n) with (forall m : nat, vec bool ((fun k => k) m)).
 VMCConv "prod_neq" (forall n : nat, vec bool n) with (forall m : nat, vec bool (S m)).
 VMCConv "prod_sort" (Set -> Set) with (Set -> Set).
-(** An axiom: an [Aid (ConstKey _)] atom, outside [conv3]'s fragment. *)
+(** An axiom: an [Aid (ConstKey _)] atom, compared by name ([ca3_const]). *)
 VMCConv "axiom" ax with ax.
+(** A constant against a variable: [equiv_id_key] on a [ConstKey] and a
+    [RelKey], not convertible. *)
+VMCConv "axiom_variable" (fun n : nat => ax) with (fun n : nat => n).
 (** A transparent constant: its value. *)
 VMCConv "constant" two with 2.
 

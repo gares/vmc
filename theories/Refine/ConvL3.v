@@ -42,13 +42,16 @@
       ([Reentry.stop_at], [Reentry.popstop_at]).
     - The OCaml payloads ([odec]): the VM never inspects the payload of an
       atom ([Aid key], [Aind ind], [Asort s]); [vconv.ml] does. [dec_rel],
-      [dec_ind], [dec_sort] read the payload word of an atom of tag 0, 1,
-      2 as the [RelKey n] of a variable, as an inductive type and as a
-      sort ([None] for what is outside the fragment: constants, section
-      variables, evars). [dec_rel] reads in the heap of the word: the
-      payload [RelKey n] is an OCaml block (tag 2, the immediate [n]),
-      which the payloads of the atom table [get_atom_rel ()] that MAKEACCU
-      reads are too (Values.rel_atom).
+      [dec_const], [dec_ind], [dec_sort] read the payload word of an atom
+      of tag 0 as the [RelKey n] of a variable or as the [ConstKey kn] of
+      a global constant (OCaml's [id_key], vmvalues.ml:248-252: blocks of
+      tag 2 and 0), the payload of an atom of tag 1 as an inductive type
+      and of tag 2 as a sort ([None] for what is outside the fragment:
+      section variables, evars, universe-polymorphic constants). [dec_rel]
+      and [dec_const] read in the heap of the word: the payload [RelKey n]
+      is an OCaml block (tag 2, the immediate [n]), which the payloads of
+      the atom table [get_atom_rel ()] that MAKEACCU reads are too
+      (Values.rel_atom).
     - [sort_conv]: [sort_cmp_universes CONV] on two sorts (the kernel's
       universe state and its [check]/[fail] callbacks), instantiated with
       [compare_sort Σ Conv] as in Lambda/Conv.v.
@@ -104,9 +107,14 @@
       fresh variables ([apply_varray]).
     - [conv_atom3] is [conv_atom] (vconv.ml:126-171): inductive types
       (same inductive, same stack shape [compare_stack3], stacks
-      [conv_stack3]), variables ([Aid (RelKey n)], same level: the decoded
-      payload or the operand of a [VCaccu] closure, [id_level3]), sorts
-      ([sort_conv], stacks ignored).
+      [conv_stack3]); two [Aid] atoms, compared by [equiv_id_key]
+      (vconv.ml:54-59) on their decoded keys: variables ([Aid (RelKey n)],
+      same level: the decoded payload or the operand of a [VCaccu]
+      closure, [id_level3]) and global constants ([Aid (ConstKey kn)],
+      the same decoded constant, [ca3_const]: vconv's [QConstant.equal]
+      compares canonical names, which is what the decoder returns), each
+      then the same stack shape and the stacks; sorts ([sort_conv],
+      stacks ignored).
     - [conv_stack3] is [conv_stack] (vconv.ml:173-196): arguments
       ([conv_arguments], vconv.ml:224-235: same number, pairwise); two
       stuck matches: [check_switch] (the [rtbl] of the two annotations,
@@ -183,18 +191,12 @@
       with a non-empty universe context) and a sort atom applied to a
       universe instance ([whd_accu]'s [Zapp] case on [type_atom_tag]) are
       not modelled (no rule).
-    - {b Global constants: out of the model} (no rule): [conv_atom]'s
-      case of two atoms [Aid (ConstKey kn1)], [Aid (ConstKey kn2)]
-      (vconv.ml: [Names.Constant.CanOrd.equal] of the two constants, then
-      the stacks) is not modelled: [odec] decodes no [ConstKey] payload,
-      and a constant atom (a constant without compiled body,
-      [Lambda.Eval.Aconst], read as its foreign key by
-      Main/ConvL3Read.v's [atom_reads]) only reaches [conv_atom3] through
-      [ca3_rel], which needs the payload to decode as a [RelKey]
-      ([id_level3]); Main/ConvL3Read.v's [side_ok] states that it never
-      does ([so_const_norel]). So the word-level test never accepts two
-      constant atoms: sound, incomplete (Lambda/Conv.v's [ca_const] has
-      no L3 counterpart).
+    - {b Global constants}: only monomorphic ones (the [is_constant]
+      branch of [conv_atom]'s [Aid] case: the stacks); a
+      universe-polymorphic constant is outside the fragment, its payload
+      is not decoded (see {b Universes}). The decoded keys of the two
+      atoms are compared for equality ([equiv_id_key]); a [RelKey]
+      against a [ConstKey] has no rule (vconv: [NotConvertible]).
     - {b Out of the fragment} (no rule): cofixpoints (cofix atoms),
       primitive integers, floats, strings and arrays (a
       block of tag 0 and size 1 is [Varray]); a partial application
@@ -225,6 +227,7 @@ Record side := mk_side {
 (** How [vconv.ml] reads the OCaml payloads of the atoms. *)
 Record odec := mk_odec {
   dec_rel : heap → word → option nat;
+  dec_const : heap → word → option kername;
   dec_ind : word → option inductive;
   dec_sort : word → option sort }.
 
@@ -680,6 +683,12 @@ with conv_atom3 : nat → heap → atom3 → list zip3 → heap → atom3 → li
     id_level3 D h1 a1 n → id_level3 D h2 a2 n →
     compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
     conv_atom3 k h1 a1 s1 h2 a2 s2
+(** Two global constants ([Aid (ConstKey kn)], vconv.ml:153-156): the same
+    constant, the same stack shape, then the stacks. *)
+| ca3_const k h1 p1 s1 h2 p2 s2 kn :
+    dec_const D h1 p1 = Some kn → dec_const D h2 p2 = Some kn →
+    compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
+    conv_atom3 k h1 (A3id p1) s1 h2 (A3id p2) s2
 | ca3_sort k h1 p1 s1 h2 p2 s2 so1 so2 :
     dec_sort D p1 = Some so1 → dec_sort D p2 = Some so2 → sort_conv so1 so2 →
     conv_atom3 k h1 (A3sort p1) s1 h2 (A3sort p2) s2

@@ -134,7 +134,8 @@ Qed.
 (** What the block of an atom holds. *)
 Definition atom_shape (R : rside) sl (h : heap) (la : atom) (T : Z) (fs : list Model.word) : Prop :=
   match la with
-  | Arel n => T = 0%Z /\ ((exists key, fs = [rs_fw R key] /\ rs_ak R key = n) \/
+  | Arel n => T = 0%Z /\ ((exists key, fs = [rs_fw R key] /\ rs_ak R key = n /\
+        forall kn, key <> ge_const_key ge kn) \/
       exists bk, fs = [Model.WPtr bk] /\
         base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt (Z.of_nat n)]))
   | Asort s => T = 2%Z /\ fs = [rs_fw R (ge_sort_key ge s)]

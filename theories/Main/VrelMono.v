@@ -75,7 +75,7 @@ Proof.
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
 - case: H.
-  + by move=> n k Hk; apply: ar_rel.
+  + by move=> n k Hk Hc; apply: ar_rel.
   + by move=> s; apply: ar_sort.
   + by move=> ind; apply: ar_ind.
   + by move=> kn; apply: ar_const.
