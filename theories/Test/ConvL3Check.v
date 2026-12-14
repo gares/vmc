@@ -145,7 +145,8 @@ Definition plain_tagb (t : Z) : bool :=
   negb (t =? 0) && negb (t =? Closure_tag) && negb (t =? 249) && negb (t =? 252)
   && negb (t =? 253) && negb (t =? 255).
 
-(** [whd_accu3]; [n] is fuel (one unit per switch or fixpoint atom). *)
+(** [whd_accu3]; [n] is fuel (one unit per switch, fixpoint or projection
+    atom). *)
 Fixpoint whd_accu_c (n : nat) (h : H) (w : word) (stk : list zip3) : option (atom3 * list zip3) :=
   match n with
   | O => None
@@ -165,6 +166,11 @@ Fixpoint whd_accu_c (n : nat) (h : H) (w : word) (stk : list zip3) : option (ato
                       match fa, push_args args stk with
                       | [p], [] => Some (A3sort p, [])
                       | _, _ => None
+                      end
+                    else if ta =? 3 then
+                      match fa with
+                      | [WInt m; a'] => whd_accu_c n h a' (Z3proj m :: push_args args stk)
+                      | _ => None
                       end
                     else if ta =? 4 then
                       match fa with
@@ -682,6 +688,8 @@ with cstack (n k : nat) (h1 : H) (s1 : list zip3) (h2 : H) (s2 : list zip3) {str
           end
       | Z3fix f1 a1 :: s1, Z3fix f2 a2 :: s2 =>
           vseq (cfix n k h1 f1 h2 f2) (λ _, vseq (cargs n k h1 a1 h2 a2) (λ _, cstack n k h1 s1 h2 s2))
+      | Z3proj m1 :: s1, Z3proj m2 :: s2 =>
+          if m1 =? m2 then cstack n k h1 s1 h2 s2 else VNot
       | _, _ => VNot
       end
   end
@@ -828,6 +836,9 @@ Proof.
   { case: fa Hba => [|p [|??]] Hba //= [<- <-]. exact: wa_ind. }
   case: (Z.eqb_spec ta 2) Hba => [->|N2] Hba.
   { case: fa Hba => [|p [|??]] Hba //=. case Hp: (push_args args stk) => //=. move=> [<- <-]. exact: wa_sort. }
+  case: (Z.eqb_spec ta 3) Hba => [->|N3] Hba.
+  { case: fa Hba => [|wm [|a' [|??]]] Hba //; case: wm Hba => // m Hba H.
+    apply: wa_proj; [exact: Hb|exact: Hba|exact: IH]. }
   case: (Z.eqb_spec ta 4) Hba => [->|N4] Hba.
   { case: fa Hba => [|a' [|wf [|??]]] Hba //; case: wf Hba => // bf Hba.
     case Hbf: (h !! bf) => [[tf ffs]|] //.
@@ -1214,7 +1225,7 @@ Proof.
       exact: ca3_sort D1 D2 Hs.
   - (* cstack *)
     move=> k h1 s1 h2 s2 /=.
-    case: s1 => [|[a1|z1|f1 a1] s1]; case: s2 => [|[a2|z2|f2 a2] s2] //=.
+    case: s1 => [|[a1|z1|f1 a1|m1] s1]; case: s2 => [|[a2|z2|f2 a2|m2] s2] //=.
     + move=> _. exact: cs3_nil.
     + move=> /vseq_conv /= [/IHg Ha /IHs Hs]. exact: cs3_app.
     + case R1: (read_switch_c _ h1 z1) => [sw1|] //=.
@@ -1232,6 +1243,7 @@ Proof.
                          |exact: (ok_type _ _ O2_ok _ _ _ _ T2)
                          |exact: Hvt|exact: Hb|exact: Hs].
     + move=> /vseq_conv /= [/IHx Hx] /vseq_conv /= [/IHg Hg /IHs Hs]. exact: cs3_fix.
+    + case: (Z.eqb_spec m1 m2) => // <- /IHs Hs. exact: cs3_proj.
   - (* cbranches *)
     move=> k h1 sw1 tc1 h2 sw2 tc2 rt /=.
     case: rt => [|[tag ar] rt] /=.
