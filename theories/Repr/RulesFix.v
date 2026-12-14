@@ -562,6 +562,18 @@ Global Instance simpl_and_push_same_stack (c : nat) (stk ws : list word) :
   SimplAndUnsafe ((c - length stk - 1)%nat = (c - S (length ws))%nat) (ws = stk).
 Proof. split => -> /=. lia. Qed.
 
+(** The stack of [rocq_pop_frame] (vm_state.h) after [sp += n] (GRAB,
+    GRABREC): the stack [ws] whose free slots end at the new [sp] is
+    [drop n stk]. *)
+Global Instance simpl_and_drop_stack (c n : nat) (stk ws : list word) :
+  SimplAndUnsafe ((c - length ws)%nat = (c - length stk + n)%nat)
+    (ws = drop n stk ∧ (n ≤ length stk)%nat ∧ (length stk ≤ c)%nat).
+Proof. split => -[-> [? ?]]. rw length_drop. lia. Qed.
+Global Instance simpl_and_drop_stack2 (c n1 n2 : nat) (stk ws : list word) :
+  SimplAndUnsafe ((c - length ws)%nat = (c - length stk + n1 + n2)%nat)
+    (ws = drop (n1 + n2) stk ∧ (n1 + n2 ≤ length stk)%nat ∧ (length stk ≤ c)%nat).
+Proof. split => -[-> [? ?]]. rw length_drop. lia. Qed.
+
 (** The label bounds of a callee from those of [step_CLOSUREREC]. *)
 Ltac vm_lbl_from_step :=
   match goal with

@@ -706,10 +706,8 @@ void step_MAKEACCU(struct vm_state *s) {
         /* ORIG: Code_val(accu) = accumulate; */
         Field(accu, 0) = (value)accumulate;
         Field(accu, 1) = Val_int(2);
-        pc = LoadRA(sp[0]);
-        rocq_env = sp[1];
-        rocq_extra_args = Long_val(sp[2]);
-        sp += 3;
+        /* ORIG: pc = LoadRA(sp[0]); rocq_env = sp[1]; rocq_extra_args = Long_val(sp[2]); sp += 3; */
+        rocq_pop_frame(s);
 }
 
 void rocq_proj_default(struct vm_state *s) {

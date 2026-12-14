@@ -809,3 +809,15 @@ Ltac vm_norm :=
   vm_refine_all; vm_drop_lengths; vm_lookups; repeat case_bool_decide.
 Ltac vm_side := vm_norm; vm_arith.
 Ltac vm_ret_stack := vm_norm; apply: stack_tys_drop_le; vm_arith.
+
+(** The precondition of [rocq_pop_frame] (vm_state.h): the return frame on
+    top of the stack, from a hypothesis [drop n s = WRet c :: e :: WInt x ::
+    r] of the handler at an index equal up to arithmetic. *)
+Ltac vm_frame_pre :=
+  vm_refine_all;
+  match goal with
+  | H : drop ?n ?s = WRet ?c :: ?e :: WInt ?x :: ?r |- ∃ _ _ _ _, drop ?n' ?s = _ =>
+      let E := fresh "E" in
+      (tryif constr_eq n n' then idtac else (assert (E : n' = n) by (unfold stack_free in *; lia); rw E));
+      exists c, e, x, r; exact H
+  end.

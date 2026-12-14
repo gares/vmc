@@ -110,7 +110,7 @@ void step_PUSHOFFSETCLOSURE(struct vm_state *s);
                   (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h2))]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
               "{drop (Z.to_nat (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (1 + x) + 3) stk}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_blk_step.",
               "all: try by vm_blk_entry.", "all: try by vm_blk_full.", "all: try by vm_blk_exit.",
               "all: try by vm_loc_eq.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
 void rocq_grabrec_partial(struct vm_state *s);
@@ -173,7 +173,7 @@ void rocq_grabrec_atom(struct vm_state *s);
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
               "{drop (Z.to_nat (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (sz - 3) + 3) stk}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_acc_side.",
               "all: try by vm_blk_step3.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
               "all: try by vm_blk_entry.", "all: try by vm_blk_entry_sz.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.",
               "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]

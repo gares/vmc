@@ -32,11 +32,11 @@ Section proof_step_MAKEACCU.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [step_MAKEACCU]. *)
-  Lemma type_step_MAKEACCU (global_accumulate global_copy_alloc_id global_rocq_makeaccu_fill : loc)  :
+  Lemma type_step_MAKEACCU (global_accumulate global_rocq_makeaccu_fill global_rocq_pop_frame : loc)  :
     global_locs !! "accumulate" = Some global_accumulate →
-    global_copy_alloc_id ◁ᵥ global_copy_alloc_id @ inline_function_ptr impl_copy_alloc_id -∗
     global_rocq_makeaccu_fill ◁ᵥ global_rocq_makeaccu_fill @ function_ptr type_of_rocq_makeaccu_fill -∗
-    typed_function (impl_step_MAKEACCU global_accumulate global_copy_alloc_id global_rocq_makeaccu_fill) (type_of_step_MAKEACCU ).
+    global_rocq_pop_frame ◁ᵥ global_rocq_pop_frame @ function_ptr type_of_rocq_pop_frame -∗
+    typed_function (impl_step_MAKEACCU global_accumulate global_rocq_makeaccu_fill global_rocq_pop_frame) (type_of_step_MAKEACCU ).
   Proof.
     Local Open Scope printing_sugar.
     start_function "step_MAKEACCU" ([[[[[[[[[[L pc0] stk] a] e] x] h] p] acc] c0] n0]) => arg_s local_i local_sz.

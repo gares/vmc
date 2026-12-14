@@ -99,10 +99,8 @@ void rocq_grabrec_partial(struct vm_state *s) {
           Field(accu, 0) = (value)(pc - 3);
           Field(accu, 1) = Val_int(2);
           sp += num_args;
-          pc = LoadRA(sp[0]);
-          rocq_env = sp[1];
-          rocq_extra_args = Long_val(sp[2]);
-          sp += 3;
+          /* ORIG: pc = LoadRA(sp[0]); rocq_env = sp[1]; rocq_extra_args = Long_val(sp[2]); sp += 3; */
+          rocq_pop_frame(s);
 }
 
 int rocq_is_accu(value v) {
@@ -204,10 +202,8 @@ void rocq_grabrec_accu(struct vm_state *s, mlsize_t sz) {
             Field(block, 0) = (value)accumulate;
             Field(block, 1) = Val_int(2);
             accu = block;
-            pc = LoadRA(sp[0]);
-            rocq_env = sp[1];
-            rocq_extra_args = Long_val(sp[2]);
-            sp += 3;
+            /* ORIG: pc = LoadRA(sp[0]); rocq_env = sp[1]; rocq_extra_args = Long_val(sp[2]); sp += 3; */
+            rocq_pop_frame(s);
 }
 
 void rocq_grabrec_env(struct vm_state *s) {
