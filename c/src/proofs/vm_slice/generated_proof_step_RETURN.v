@@ -26,9 +26,9 @@ Section proof_step_RETURN.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [step_RETURN]. *)
-  Lemma type_step_RETURN (global_copy_alloc_id : loc)  :
-    global_copy_alloc_id ◁ᵥ global_copy_alloc_id @ inline_function_ptr impl_copy_alloc_id -∗
-    typed_function (impl_step_RETURN global_copy_alloc_id) (type_of_step_RETURN ).
+  Lemma type_step_RETURN (global_rocq_pop_frame : loc)  :
+    global_rocq_pop_frame ◁ᵥ global_rocq_pop_frame @ function_ptr type_of_rocq_pop_frame -∗
+    typed_function (impl_step_RETURN global_rocq_pop_frame) (type_of_step_RETURN ).
   Proof.
     Local Open Scope printing_sugar.
     start_function "step_RETURN" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s.

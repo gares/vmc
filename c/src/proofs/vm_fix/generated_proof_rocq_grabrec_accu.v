@@ -26,13 +26,13 @@ Section proof_rocq_grabrec_accu.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [rocq_grabrec_accu]. *)
-  Lemma type_rocq_grabrec_accu (global_accumulate global_caml_alloc_shr global_caml_initialize global_copy_alloc_id global_rocq_alloc_small : loc)  :
+  Lemma type_rocq_grabrec_accu (global_accumulate global_caml_alloc_shr global_caml_initialize global_rocq_alloc_small global_rocq_pop_frame : loc)  :
     global_locs !! "accumulate" = Some global_accumulate →
     global_caml_alloc_shr ◁ᵥ global_caml_alloc_shr @ function_ptr type_of_caml_alloc_shr -∗
     global_caml_initialize ◁ᵥ global_caml_initialize @ function_ptr type_of_caml_initialize -∗
-    global_copy_alloc_id ◁ᵥ global_copy_alloc_id @ inline_function_ptr impl_copy_alloc_id -∗
     global_rocq_alloc_small ◁ᵥ global_rocq_alloc_small @ function_ptr type_of_rocq_alloc_small -∗
-    typed_function (impl_rocq_grabrec_accu global_accumulate global_caml_alloc_shr global_caml_initialize global_copy_alloc_id global_rocq_alloc_small) (type_of_rocq_grabrec_accu ).
+    global_rocq_pop_frame ◁ᵥ global_rocq_pop_frame @ function_ptr type_of_rocq_pop_frame -∗
+    typed_function (impl_rocq_grabrec_accu global_accumulate global_caml_alloc_shr global_caml_initialize global_rocq_alloc_small global_rocq_pop_frame) (type_of_rocq_grabrec_accu ).
   Proof.
     Local Open Scope printing_sugar.
     start_function "rocq_grabrec_accu" ([[[[[[[[[[[L pc0] stk] a] e] x] h] p] sz] acc] c0] n0]) => arg_s arg_sz local_i local_block.
@@ -106,6 +106,7 @@ Section proof_rocq_grabrec_accu.
       all: print_typesystem_goal "rocq_grabrec_accu" "#3".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
+    all: try by vm_frame_pre.
     all: try by vm_side2.
     all: try by vm_acc_side.
     all: try by vm_blk_step3.

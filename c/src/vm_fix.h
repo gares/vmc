@@ -110,7 +110,7 @@ void step_PUSHOFFSETCLOSURE(struct vm_state *s);
                   (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h2))]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
               "{drop (Z.to_nat (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (1 + x) + 3) stk}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_blk_step.",
               "all: try by vm_blk_entry.", "all: try by vm_blk_full.", "all: try by vm_blk_exit.",
               "all: try by vm_loc_eq.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
 void rocq_grabrec_partial(struct vm_state *s);
@@ -173,7 +173,7 @@ void rocq_grabrec_atom(struct vm_state *s);
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
               "{drop (Z.to_nat (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (sz - 3) + 3) stk}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_acc_side.",
               "all: try by vm_blk_step3.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
               "all: try by vm_blk_entry.", "all: try by vm_blk_entry_sz.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.",
               "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
@@ -283,6 +283,55 @@ void rocq_closurerec_types(struct vm_state *s, int nfuncs);
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars);
 
+/* CLOSUREREC's functions (rocq_interp.c:899-905), in a function of its own
+   (code unchanged; c/DISCREPANCIES.md row 189): the fields of the nfuncs
+   functions of the block, p pointing to field 0; returns p, pointing to
+   the first free variable (nvars, the number of free variables, gives the
+   length of the block to the specification). Its own function, so that the rest of
+   rocq_closurerec_block is verified once rather than once per iteration
+   path. */
+[[rc::parameters("L : vmlay", "A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "pc0 : Z", "w : word",
+                 "stk : {list word}", "e : word", "x : Z", "ps : loc", "nf : Z", "nv : Z", "o : Z")]]
+[[rc::args("ps @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>",
+           "{addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ o} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, o, {Z.to_nat (nf * 3 + nv)}>>")]]
+[[rc::requires("[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
+               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
+                   (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) 0 stk 0 (Z.to_nat nv) w)]",
+               "{o = 0}", "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}",
+               "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+               "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]")]]
+[[rc::returns("{addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1}, {Z.to_nat (nf * 3 + nv)}>>")]]
+[[rc::ensures("own ps : {(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
+              "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
+              "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
+                  (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk 0 (Z.to_nat nv) w)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+value *rocq_closurerec_funs(struct vm_state *s, int nfuncs, int nvars, value *p);
+
+/* CLOSUREREC's free variables (rocq_interp.c:906-910), in a function of
+   its own (code unchanged; c/DISCREPANCIES.md row 188): the copy of the
+   nvars free variables (popped) into the fields after the functions, p
+   pointing to the first one. Its own function, so that the rest of
+   rocq_closurerec_block is verified once rather than once per loop. */
+[[rc::parameters("L : vmlay", "A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "pc0 : Z", "w : word",
+                 "stk : {list word}", "e : word", "x : Z", "ps : loc", "o : Z", "n : nat", "nf : Z", "nv : Z")]]
+[[rc::args("ps @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state>",
+           "{addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ o} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, o, n>>",
+           "nf @ int<i32>", "nv @ int<i32>")]]
+[[rc::requires("{o = 3 * nf - 1}", "{n = Z.to_nat (nf * 3 + nv)}",
+               "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]", "{0 < nf}", "{0 ≤ nv}",
+               "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat nv ≤ length stk)%nat}",
+               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
+                   (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk 0 (Z.to_nat nv) w)]")]]
+[[rc::ensures("own ps : {(vmlay_set_addr L A, pc0, drop (Z.to_nat nv) stk, WPtr bc, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat nv) stk) (WPtr bc) e x h2)]",
+              "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
+                  (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk (Z.to_nat nv) (Z.to_nat nv) w)]")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+void rocq_closurerec_fvs(struct vm_state *s, value *p, int nfuncs, int nvars);
+
 /* CLOSUREREC's block of closures (rocq_interp.c:891-912), in a function of
    its own (code unchanged): the block (rocq_closurerec_alloc), the fields
    of the functions, the free variables (popped), pc past the body labels
@@ -304,6 +353,35 @@ void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars);
               "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start);
+
+/* CLOSUREREC after the push of accu (rocq_interp.c:881-912: the type
+   vector, its push, the block of closures), in a function of its own (code
+   unchanged; c/DISCREPANCIES.md row 190), so that the handler, which
+   pushes accu or not, verifies these two calls once. pc0 is the pc at the
+   first type label. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "nf : Z", "nv : Z", "st : Z")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>", "st @ int<i32>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{0 ≤ pc0}", "{0 < nf}", "{0 ≤ nv}",
+               "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat (pc0 + 2 * nf) ≤ length (vl_prog L))%nat}",
+               "{(Z.to_nat nv ≤ length stk)%nat}",
+               "{∀ j, (j < Z.to_nat nf)%nat →\
+                   0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L)) ∧\
+                   0 ≤ lbl_at (vl_prog L) (pc0 + nf) j ≤ Z.of_nat (length (vl_prog L))}",
+               "{(3 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "bt : blk", "A2 : {gmap blk loc}", "bc : blk",
+             "h3 : {gmap blk block}", "H : {gmap blk block}")]]
+[[rc::ensures("[vm_state_ptr p]",
+              "own p : {(vmlay_set_addr (vmlay_set_addr L A) A2, pc0 + nf + nf, drop (Z.to_nat nv) stk, ptr_word bc (st * 3), e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr (vmlay_set_addr L A) A2) (St (pc0 + nf + nf) (drop (Z.to_nat nv) stk) (ptr_word bc (st * 3)) e x H)]",
+              "{H = <[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) (pc0 + nf) (Z.to_nat nf)) ++\
+                     take (Z.to_nat nv) stk ++ [WPtr bt])]> h3}",
+              "{∃ h2, collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2 ∧ h2 !! bt = None ∧\
+                  collect (WPtr bt :: e :: (WPtr bt :: stk) ++ ir_list (vl_gdp L))\
+                    (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))]> h2) h3}",
+              "{h3 !! bc = None}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by msb_collects.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+void rocq_closurerec_rest(struct vm_state *s, int nfuncs, int nvars, int start);
 
 /* CLOSUREREC (rocq_interp.c:872-914): Model.hy_closurerec. The first
    allocation's collection is before the handler, the second one inside

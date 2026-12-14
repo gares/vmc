@@ -234,11 +234,12 @@ def gen_fix_code(fix_c):
 
 def function_definitions(sources):
     """[(ret, name, params)] of the top-level function definitions of the
-    verified .c files (unindented `ret name(params) {`)."""
+    verified .c files (unindented `ret name(params) {`; `ret` may be a
+    pointer, as `value *rocq_closurerec_funs(...)`)."""
     defs = []
     for src in sources:
-        for m in re.finditer(r"^(void|value|int) (\w+)\(([^()]*)\) \{", src, re.M):
-            defs.append((m.group(1), m.group(2), m.group(3)))
+        for m in re.finditer(r"^(void|value|int)( \*| )(\w+)\(([^()]*)\) \{", src, re.M):
+            defs.append((m.group(1) + m.group(2).rstrip(), m.group(3), m.group(4)))
     return defs
 
 

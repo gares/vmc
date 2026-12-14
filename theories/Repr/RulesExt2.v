@@ -301,6 +301,19 @@ Lemma length_slide_ws stk d m k :
 Proof. move=> ? ?. rw /slide_ws !length_app !length_take length_drop length_drop. lia. Qed.
 #[export] Hint Rewrite length_slide_ws using lia : vg_len.
 
+(** The index of a total lookup in the gap view of APPTERM's loop
+    ([slide_ws] at the loop variable, or the [min] of the length of its
+    [take] once that is normalised) is not a constant: the hints
+    [lookup_total_idx0..2] (RulesExt.v), whose [lia] takes about a second on
+    the loop's context, are not tried there. *)
+Ltac vmx_idx_lia ::=
+  match goal with
+  | |- ?n = ?n => fail 1
+  | |- context [slide_ws _ _ _ _] => fail 1
+  | |- context [Nat.min _ _] => fail 1
+  | |- _ => unfold stack_free in *; lia
+  end.
+
 Lemma slide_ws_init stk d m : (d + m ≤ length stk)%nat → slide_ws stk d m m = stk.
 Proof. move=> ?. by rw /slide_ws Nat.sub_diag /= take_drop. Qed.
 

@@ -75,9 +75,9 @@ End blk.
 
 Ltac vm_blk_solve :=
   rw ?length_take ?length_fmap ?length_replicate ?length_app /=; unfold stack_free in *; lia.
-#[export] Hint Rewrite @length_blk_tys : lithium_rewrite.
-#[export] Hint Rewrite @blk_tys_lookup_uninit using vm_blk_solve : lithium_rewrite.
-#[export] Hint Rewrite @blk_tys_lookup_pre using vm_blk_solve : lithium_rewrite.
+#[export] Hint Rewrite @length_blk_tys : lithium_rewrite vmh_length_blk_tys.
+#[export] Hint Rewrite @blk_tys_lookup_uninit using vm_blk_solve : lithium_rewrite vmh_blk_tys_lookup_uninit.
+#[export] Hint Rewrite @blk_tys_lookup_pre using vm_blk_solve : lithium_rewrite vmh_blk_tys_lookup_pre.
 
 (** [vm_refine] after turning [Z.compare] hypotheses (as Lithium leaves
     [¬ (x >= y)]) into inequalities that [lia] reads. *)
@@ -215,7 +215,7 @@ Proof.
   have ? := Z.mod_pos_bound c 4. have ? := Z.mod_pos_bound t 256.
   symmetry. apply Z.div_unique with ((c `mod` 4) * 256 + t `mod` 256); lia.
 Qed.
-#[export] Hint Rewrite header_val_wosize : lithium_rewrite.
+#[export] Hint Rewrite header_val_wosize : lithium_rewrite vmh_header_val_wosize.
 
 Lemma hdr_loc_eq l : (l offset{it_layout u64}ₗ -1) = (l offset{value_ly}ₗ -1).
 Proof. done. Qed.

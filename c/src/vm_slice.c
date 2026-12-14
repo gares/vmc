@@ -512,6 +512,15 @@ void step_APPLY4(struct vm_state *s) {
         /* (done by the dispatch loop after this function returns) */
 }
 
+/* The return frame pop (vm_state.h, c/DISCREPANCIES.md row 187): the
+   code of the handlers, unchanged. */
+void rocq_pop_frame(struct vm_state *s) {
+        pc = LoadRA(sp[0]);
+        rocq_env = sp[1];
+        rocq_extra_args = Long_val(sp[2]);
+        sp += 3;
+}
+
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -548,10 +557,8 @@ void step_RETURN(struct vm_state *s) {
           rocq_env = accu;
         } else {
           print_instr("extra args = 0");
-          pc = LoadRA(sp[0]);
-          rocq_env = sp[1];
-          rocq_extra_args = Long_val(sp[2]);
-          sp += 3;
+          /* ORIG: pc = LoadRA(sp[0]); rocq_env = sp[1]; rocq_extra_args = Long_val(sp[2]); sp += 3; */
+          rocq_pop_frame(s);
         }
 }
 
@@ -631,7 +638,7 @@ void rocq_grab_closure(struct vm_state *s, mlsize_t num_args) {
                   (St pc2 (if bool_decide (x < req) then drop (Z.to_nat (1 + x) + 3) stk else stk) (if bool_decide (x < req) then WPtr b else a) e2 x2\
                      (if bool_decide (x < req) then\
                         <[b := Block Closure_tag (WCode (pc0 - 2) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h1 else h1))}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_compares; vm_ret_stack.",
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_compares; vm_ret_stack.",
               "all: try by vm_loc_eq.", "all: try by vm_blk_exit.", "all: try by vm_gc.",
               "all: try by vm_compares; vm_refine_all; apply: handler_grab_partial'; try eassumption; lia.",
               "all: try by vm_compares; vm_refine_all; apply: handler_grab_partial_S; try eassumption; lia.",
@@ -653,10 +660,8 @@ void step_GRAB(struct vm_state *s) {
           /* ORIG: Code_val(accu) = pc - 3; */ /* Point to the preceding RESTART instr. */
           Field(accu, 0) = (value)(pc - 3);
           sp += num_args;
-          pc = LoadRA(sp[0]);
-          rocq_env = sp[1];
-          rocq_extra_args = Long_val(sp[2]);
-          sp += 3;
+          /* ORIG: pc = LoadRA(sp[0]); rocq_env = sp[1]; rocq_extra_args = Long_val(sp[2]); sp += 3; */
+          rocq_pop_frame(s);
         }
 }
 
@@ -953,10 +958,8 @@ void step_ACCUMULATE(struct vm_state *s) {
         sz = size + rocq_extra_args + 1;
         /* ORIG: if (sz <= Max_young_wosize) { ... } else { ... } */
         rocq_accumulate_fill(s, size, sz);
-        pc = LoadRA(sp[0]);
-        rocq_env = sp[1];
-        rocq_extra_args = Long_val(sp[2]);
-        sp += 3;
+        /* ORIG: pc = LoadRA(sp[0]); rocq_env = sp[1]; rocq_extra_args = Long_val(sp[2]); sp += 3; */
+        rocq_pop_frame(s);
 }
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",

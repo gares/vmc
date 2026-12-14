@@ -1,6 +1,8 @@
 (** * Lithium rules for the VM types of [Repr/Types.v] *)
 From refinedc.typing Require Import typing.
 From VMC.Repr Require Import Model Types.
+(* The faster normalisation's hint databases ([vmh_*]) and tactics. *)
+From VMC.Repr Require Export RcFast.
 Set Default Proof Using "Type".
 Local Open Scope Z_scope.
 
@@ -619,25 +621,30 @@ Ltac vm_stack_solve := unfold stack_free in *; simpl in *; lia.
 
 Lemma nat_add_sub_cancel_l (n m : nat) : (n + m - n = m)%nat.
 Proof. lia. Qed.
-#[export] Hint Rewrite Z.add_0_r nat_add_sub_cancel_l : lithium_rewrite.
-#[export] Hint Rewrite Z2Nat.inj_add using can_solve : lithium_rewrite.
+#[export] Hint Rewrite Z.add_0_r : lithium_rewrite vmh_Z_add_0_r.
+#[export] Hint Rewrite nat_add_sub_cancel_l : lithium_rewrite vmh_nat_add_sub_cancel_l.
+#[export] Hint Rewrite Z2Nat.inj_add using can_solve : lithium_rewrite vmh_Z2Nat_inj_add.
 Lemma stack_free_eq L ws : stack_free L ws = (vl_cap L - length ws)%nat.
 Proof. done. Qed.
-#[export] Hint Rewrite stack_free_eq : lithium_rewrite.
+#[export] Hint Rewrite stack_free_eq : lithium_rewrite vmh_stack_free_eq.
 Lemma Z2Nat_1 : Z.to_nat 1 = 1%nat. Proof. done. Qed.
 Lemma Z2Nat_2 : Z.to_nat 2 = 2%nat. Proof. done. Qed.
 Lemma Z2Nat_3 : Z.to_nat 3 = 3%nat. Proof. done. Qed.
 Lemma Z2Nat_4 : Z.to_nat 4 = 4%nat. Proof. done. Qed.
-#[export] Hint Rewrite Z2Nat_1 Z2Nat_2 Z2Nat_3 Z2Nat_4 : lithium_rewrite.
+#[export] Hint Rewrite Z2Nat_1 : lithium_rewrite vmh_Z2Nat_1.
+#[export] Hint Rewrite Z2Nat_2 : lithium_rewrite vmh_Z2Nat_2.
+#[export] Hint Rewrite Z2Nat_3 : lithium_rewrite vmh_Z2Nat_3.
+#[export] Hint Rewrite Z2Nat_4 : lithium_rewrite vmh_Z2Nat_4.
 (* The index arithmetic of stack accesses at constant offsets is done by the
    rules of [RulesStack.v], without rewrite hints. *)
 
-(** Lithium's rewrite-based normalisation ([normalize_autorewrite] of
-    refinedc.typing), with the evar of the result instantiated by the plain
-    [exact] instead of ssreflect's [exact:], which costs about 5 ms per call
-    on the large contexts of the handlers (a few thousand calls per proof;
-    e.g. 15% of GRAB's proof). Same rewrite database, same result. *)
-Ltac lithium.hooks.normalize_hook ::= autorewrite with lithium_rewrite; exact eq_refl.
+(** Lithium's rewrite-based normalisation ([normalize_hook]) is redefined
+    in [RcFast.v]: the hints of [lithium_rewrite] one by one, skipping those
+    whose head symbol does not occur, and the evar of the result
+    instantiated by the plain [exact] instead of ssreflect's [exact:], which
+    costs about 5 ms per call on the large contexts of the handlers. Every
+    [Hint Rewrite] of [Repr/] names, besides [lithium_rewrite], the [vmh_*]
+    database of its own lemma. *)
 
 (** Membership in the small opcode tables of [Model.handler]. *)
 Ltac vm_in := repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
@@ -687,7 +694,8 @@ Proof.
   move=> ?. rw !Z.lnot_eq_pred_opp Z.shiftr_div_pow2; [lia|]. change (2 ^ 1) with 2.
   have := Z_div_mod_eq_full (- (2 * n + 1) - 1) 2. have := Z.mod_pos_bound (- (2 * n + 1) - 1) 2. lia.
 Qed.
-#[export] Hint Rewrite long_val_pos long_val_neg using vm_lia : lithium_rewrite.
+#[export] Hint Rewrite long_val_pos using vm_lia : lithium_rewrite vmh_long_val_pos.
+#[export] Hint Rewrite long_val_neg using vm_lia : lithium_rewrite vmh_long_val_neg.
 
 Create Rewrite HintDb vm_arith.
 #[export] Hint Rewrite Z_shiftl_1 code_ly_size value_ly_size Z.lnot_eq_pred_opp : vm_arith.
@@ -801,3 +809,15 @@ Ltac vm_norm :=
   vm_refine_all; vm_drop_lengths; vm_lookups; repeat case_bool_decide.
 Ltac vm_side := vm_norm; vm_arith.
 Ltac vm_ret_stack := vm_norm; apply: stack_tys_drop_le; vm_arith.
+
+(** The precondition of [rocq_pop_frame] (vm_state.h): the return frame on
+    top of the stack, from a hypothesis [drop n s = WRet c :: e :: WInt x ::
+    r] of the handler at an index equal up to arithmetic. *)
+Ltac vm_frame_pre :=
+  vm_refine_all;
+  match goal with
+  | H : drop ?n ?s = WRet ?c :: ?e :: WInt ?x :: ?r |- ∃ _ _ _ _, drop ?n' ?s = _ =>
+      let E := fresh "E" in
+      (tryif constr_eq n n' then idtac else (assert (E : n' = n) by (unfold stack_free in *; lia); rw E));
+      exists c, e, x, r; exact H
+  end.

@@ -26,10 +26,9 @@ Section proof_step_CLOSUREREC.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [step_CLOSUREREC]. *)
-  Lemma type_step_CLOSUREREC (global_rocq_closurerec_block global_rocq_closurerec_types : loc)  :
-    global_rocq_closurerec_block ◁ᵥ global_rocq_closurerec_block @ function_ptr type_of_rocq_closurerec_block -∗
-    global_rocq_closurerec_types ◁ᵥ global_rocq_closurerec_types @ function_ptr type_of_rocq_closurerec_types -∗
-    typed_function (impl_step_CLOSUREREC global_rocq_closurerec_block global_rocq_closurerec_types) (type_of_step_CLOSUREREC ).
+  Lemma type_step_CLOSUREREC (global_rocq_closurerec_rest : loc)  :
+    global_rocq_closurerec_rest ◁ᵥ global_rocq_closurerec_rest @ function_ptr type_of_rocq_closurerec_rest -∗
+    typed_function (impl_step_CLOSUREREC global_rocq_closurerec_rest) (type_of_step_CLOSUREREC ).
   Proof.
     Local Open Scope printing_sugar.
     start_function "step_CLOSUREREC" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s local_i local_nfuncs local_start local_nvars local_p.
