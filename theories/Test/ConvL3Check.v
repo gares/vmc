@@ -100,6 +100,24 @@ Definition closure_of_c (h : H) (w : word) : option (Z * nat) :=
   | _ => None
   end.
 
+Definition code_of_c (h : H) (w : word) : option Z :=
+  match w with
+  | WPtr b =>
+      match look h b with
+      | Some (Block t (WCode c :: _)) => if bool_decide (t = Closure_tag) then Some c else None
+      | _ => None
+      end
+  | WInfix b k =>
+      match look h b with
+      | Some (Block t fs) =>
+          if bool_decide (t = Closure_tag ∧ 0 < k) then
+            match fs !! Z.to_nat k with Some (WCode c) => Some c | _ => None end
+          else None
+      | None => None
+      end
+  | _ => None
+  end.
+
 Definition closure_arity3_c (code : Z → option Z) (h : H) (w : word) : option Z :=
   match closure_of_c h w with
   | Some (c, sz) => closure_arity_c code c sz
@@ -284,7 +302,7 @@ Arguments sideops : clear implicits.
 
 Section Check.
 Context {H I Srt : Type} (look : H → blk → option block).
-Context (dec_rel : word → option nat) (dec_ind : word → option I) (ind_eqb : I → I → bool)
+Context (dec_rel : H → word → option nat) (dec_ind : word → option I) (ind_eqb : I → I → bool)
   (dec_sort : word → option Srt) (sort_convb : Srt → Srt → bool).
 Context (O1 O2 : sideops H).
 
@@ -294,8 +312,8 @@ Definition rt_eqb (rt1 rt2 : list (Z * Z)) : bool := bool_decide (rt1 = rt2).
 Definition apply_fresh_c (O : sideops H) (h : H) (vf : word) (k m : nat) : option (H * word) :=
   match so_fresh O h k m with
   | Some (h0, ws) =>
-      match closure_of_c look h0 vf with
-      | Some (c, _) => so_apply O h0 c vf ws
+      match code_of_c look h0 vf with
+      | Some c => so_apply O h0 c vf ws
       | None => None
       end
   | None => None
@@ -400,7 +418,7 @@ with catom (n k : nat) (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : ato
           | _, _ => VStuck SDec
           end
       | A3id p1, A3id p2 =>
-          match dec_rel p1, dec_rel p2 with
+          match dec_rel h1 p1, dec_rel h2 p2 with
           | Some r1, Some r2 =>
               if (r1 =? r2)%nat && compare_stack3 s1 s2 then cstack n k h1 s1 h2 s2 else VNot
           | _, _ => VStuck SDec
@@ -627,7 +645,7 @@ Lemma apply_fresh_c_sound S (O : sideops heap) h vf k m h' r :
 Proof.
   move=> HO Hm. rw /apply_fresh_c.
   case Hf: (so_fresh O h k m) => [[h0 ws]|] //.
-  case Hc: (closure_of_c _ h0 vf) => [[c sz]|] // Ha.
+  case Hc: (code_of_c _ h0 vf) => [c|] // Ha.
   have [Hsub [Hfr Hl]] := ok_fresh _ _ HO _ _ _ _ _ Hf.
   apply: af; [exact: Hsub|exact: Hfr|exact: Hl|exact: Hm|exact: Hc
              |exact: (ok_apply _ _ HO _ _ _ _ _ _ Ha)].
@@ -744,7 +762,7 @@ Proof.
   - (* catom *)
     move=> k h1 a1 s1 h2 a2 s2 /=.
     case: a1 => p1; case: a2 => p2 //=.
-    + case D1: (dec_rel D p1) => [r1|] //=; case D2: (dec_rel D p2) => [r2|] //=.
+    + case D1: (dec_rel D h1 p1) => [r1|] //=; case D2: (dec_rel D h2 p2) => [r2|] //=.
       case: ifP => // /andP [/Nat.eqb_spec Er Hcs] /IHs H. subst r2.
       exact: ca3_rel D1 D2 Hcs H.
     + case D1: (dec_ind D p1) => [i1|] //=; case D2: (dec_ind D p2) => [i2|] //=.

@@ -50,6 +50,19 @@ From VMC.Lambda Require Import Syntax Eval Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
+Section Aux.
+Import stdpp.base stdpp.list.
+
+(** [l !!! i] of an element found by [nth_error]. *)
+Lemma lookup_total_nth (cs : list Z) i c :
+  nth_error cs i = Some c -> stdpp.base.lookup_total i cs = c.
+Proof.
+move=> H; apply: list_lookup_total_correct; move: H.
+by elim: cs i => [|x cs IH] [|i] //=; exact: IH.
+Qed.
+
+End Aux.
+
 (** ** L1 readiness of a value for the comparison *)
 
 Section Ready.
@@ -124,17 +137,20 @@ Definition rs_prog (R : rside) : list Z := pg_code (rs_P R).
 Definition rs_side (R : rside) : side :=
   mk_side (rs_prog R) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R).
 
-Definition rs_vrel (R : rside) : value -> Values.value -> Prop :=
-  Sim.vrel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot.
-Definition rs_arel (R : rside) : atom -> Values.value -> Prop :=
-  Sim.arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot.
+(** The L1–L2 relation of the side, with the function slots [sl] of the
+    copies of blocks of fixpoints that the comparison has made
+    ([Sim.vr_slot], [Sim.vr_fix_body]; [noslot] at the top). *)
+Definition rs_vrel (R : rside) (sl : nat -> Prop) : value -> Values.value -> Prop :=
+  Sim.vrel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
+Definition rs_arel (R : rside) (sl : nat -> Prop) : atom -> Values.value -> Prop :=
+  Sim.arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
 
 Definition rrepr (R : rside) (h : heap) : Values.value -> Model.word -> Prop :=
   Repr.repr_val (rs_acc R) (rs_fw R) h.
 
 (** [w] in [h] reads as the L1 value [v]. *)
-Definition rreads (R : rside) (h : heap) (w : Model.word) (v : value) : Prop :=
-  exists x, rrepr R h x w /\ rs_vrel R v x.
+Definition rreads (R : rside) (sl : nat -> Prop) (h : heap) (w : Model.word) (v : value) : Prop :=
+  exists x, rrepr R h x w /\ rs_vrel R sl v x.
 
 (** [h] loads the global data of the program at [rs_gdp]. *)
 Definition rgd (R : rside) (h : heap) : Prop :=
@@ -145,42 +161,57 @@ Record side_ok (R : rside) : Prop := {
   so_int32 : prog_int32 (rs_prog R);
   so_stop : stop_at (rs_prog R) (rs_stop R);
   so_popstop : forall n p, rs_popstop R n = Some p -> popstop_at (rs_prog R) n p;
-  so_rel_key : forall key n, dec_rel D (rs_fw R key) = Some n -> rs_ak R key = n;
-  so_rel_fw : forall p n, dec_rel D p = Some n -> exists key, p = rs_fw R key /\ rs_ak R key = n;
+  so_rel_key : forall h key n, dec_rel D h (rs_fw R key) = Some n -> rs_ak R key = n;
+  so_rel_fw : forall h p n, dec_rel D h p = Some n -> exists key, p = rs_fw R key /\ rs_ak R key = n;
+  so_rel_blk : forall h bk z n, base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt z]) ->
+    dec_rel D h (Model.WPtr bk) = Some n -> z = Z.of_nat n;
   so_ind : forall ind i, dec_ind D (rs_fw R (ge_ind_key ge ind)) = Some i -> i = ind;
   so_sort : forall s s', dec_sort D (rs_fw R (ge_sort_key ge s)) = Some s' -> s' = s }.
 
 (** ** Readings of head normal forms *)
 
-Definition atom_reads (R : rside) (a3 : atom3) (a : atom) : Prop :=
+Definition atom_reads (R : rside) (h : heap) (a3 : atom3) (a : atom) : Prop :=
   match a3, a with
-  | A3id p, Arel n => exists key, p = rs_fw R key /\ rs_ak R key = n
+  | A3id p, Arel n =>
+      (exists key, p = rs_fw R key /\ rs_ak R key = n) \/
+      exists bk, p = Model.WPtr bk /\
+        base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt (Z.of_nat n)])
   | A3ind p, Aind ind => p = rs_fw R (ge_ind_key ge ind)
   | A3sort p, Asort s => p = rs_fw R (ge_sort_key ge s)
   | _, _ => False
   end.
 
-Definition zip_reads (R : rside) (h : heap) (z3 : zip3) (z : zipper) : Prop :=
+(** The level a variable atom reads as is the one [vconv.ml] decodes. *)
+Lemma atom_reads_rel (R : rside) h p l n :
+  side_ok R -> atom_reads R h (A3id p) (Arel l) -> dec_rel D h p = Some n -> l = n.
+Proof.
+move=> Hok [[key [-> Ek]]|[bk [-> Hbk]]] Hp.
+- by rw -Ek; exact: so_rel_key _ Hok _ _ _ Hp.
+- by have := so_rel_blk _ Hok _ _ _ _ Hbk Hp; lia.
+Qed.
+
+Definition zip_reads (R : rside) (sl : nat -> Prop) (h : heap) (z3 : zip3) (z : zipper) : Prop :=
   match z3, z with
-  | Z3app ws, Zapp vs => Forall2 (rreads R h) ws vs
+  | Z3app ws, Zapp vs => Forall2 (rreads R sl h) ws vs
   | Z3switch zw, Zswitch ci ρ pt brs =>
-      exists acc xacc xz, rs_arel R (Aswitch acc ci ρ pt brs)
+      exists acc xacc xz, rs_arel R sl (Aswitch acc ci ρ pt brs)
                             (Values.Vblock Values.atom_switch_tag [xacc; xz]) /\
         rrepr R h xz zw
   | _, _ => False
   end.
 
-Definition whd_reads (R : rside) (h : heap) (d : whd3) (v : value) : Prop :=
+Definition whd_reads (R : rside) (sl : nat -> Prop) (h : heap) (d : whd3) (v : value) : Prop :=
   match d with
   | W3const n => v = Vint (Z.to_nat n) /\ (0 <= n)%Z
-  | W3prod dw cw => exists vd vc, v = Vblock 0 [vd; vc] /\ rreads R h dw vd /\ rreads R h cw vc
+  | W3prod dw cw =>
+      exists vd vc, v = Vblock 0 [vd; vc] /\ rreads R sl h dw vd /\ rreads R sl h cw vc
   | W3block t fs =>
-      exists vs, v = Vblock (Z.to_nat t) vs /\ (0 < t)%Z /\ Forall2 (rreads R h) fs vs
-  | W3fun f => rreads R h f v /\ exists ρ n b, v = Vclos ρ n b
+      exists vs, v = Vblock (Z.to_nat t) vs /\ (0 < t)%Z /\ Forall2 (rreads R sl h) fs vs
+  | W3fun f => rreads R sl h f v /\ exists ρ n b, v = Vclos ρ n b
   | W3accu w a stk =>
-      rreads R h w v /\ exists la args lh lstk, v = Vaccu la args /\
-        whd_accu la args [] = (lh, lstk) /\ atom_reads R a lh /\
-        Forall2 (zip_reads R h) stk lstk
+      rreads R sl h w v /\ exists la args lh lstk, v = Vaccu la args /\
+        whd_accu la args [] = (lh, lstk) /\ atom_reads R h a lh /\
+        Forall2 (zip_reads R sl h) stk lstk
   end.
 
 (** The table of a switch annotation as [read_annot] decodes it. *)

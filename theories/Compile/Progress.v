@@ -761,18 +761,30 @@ have Hc2 := ws_cumul_pb_trans (wfΣ := wfΣ) _ _ _ Hc Hc'.
 exact: (invert_cumul_prod_ind (wfΣ := wfΣ) Hc2).
 Qed.
 
+(** Weakening: [Γ''] inserted below the variables of [Γ'], [x] not one
+    of them. *)
+Lemma prod_decl_weaken {cf : checker_flags} (Σ : global_env_ext) Γ Γ' Γ'' x : wf Σ ->
+  wf_local Σ (Γ ,,, Γ'' ,,, lift_context #|Γ''| 0 Γ') -> #|Γ'| <= x ->
+  prod_decl Σ (Γ ,,, Γ') x -> prod_decl Σ (Γ ,,, Γ'' ,,, lift_context #|Γ''| 0 Γ') (#|Γ''| + x).
+Proof.
+move=> wfΣ Hwf Hx [decl [na [A [B [Hd [Hc]]]]]].
+have Hcl : is_closed_context (Γ ,,, Γ'').
+  exact: wf_local_closed_context (wf_local_app_l _ _ _ Hwf).
+have Hw := weakening_ws_cumul_pb (wfΣ := wfΣ) (Γ'' := Γ'') Hc Hcl.
+exists decl, na, (lift #|Γ''| #|Γ'| A), (lift #|Γ''| (S #|Γ'|) B); split.
+- have E : nth_error (Γ ,,, Γ'' ,,, lift_context #|Γ''| 0 Γ') (#|Γ''| + x) =
+           nth_error Γ (x - #|Γ'|).
+    rw nth_error_app_context_ge; rw ?lift_context_length; try lia.
+    rw nth_error_app_context_ge; try lia.
+    by have -> : #|Γ''| + x - #|Γ'| - #|Γ''| = x - #|Γ'| by lia.
+  by rw E -nth_error_app_context_ge.
+- constructor; move: Hw; rw /= simpl_lift; try lia.
+  by rw -Nat.add_succ_r.
+Qed.
+
 Lemma prod_decl_app {cf : checker_flags} (Σ : global_env_ext) Γ Δ x :
   wf Σ -> wf_local Σ (Γ ,,, Δ) -> prod_decl Σ Γ x -> prod_decl Σ (Γ ,,, Δ) (#|Δ| + x).
-Proof.
-move=> wfΣ HΓΔ [decl [na [A [B [Hd [Hc]]]]]].
-have Hw := weakening_ws_cumul_pb (wfΣ := wfΣ) (Γ' := []) (Γ'' := Δ) Hc
-  (wf_local_closed_context HΓΔ).
-exists decl, na, (lift #|Δ| 0 A), (lift #|Δ| 1 B); split.
-- have E : #|Δ| + x - #|Δ| = x by lia.
-  rw nth_error_app_context_ge; rw ?E //; lia.
-- constructor; move: Hw; rw /= simpl_lift; try lia.
-  by rw -Nat.add_succ_r => /(_ wfΣ).
-Qed.
+Proof. by move=> wfΣ HΓΔ; apply: (prod_decl_weaken Σ Γ [] Δ x wfΣ HΓΔ (Nat.le_0_l x)). Qed.
 
 Lemma fix_slots_prod {cf : checker_flags} (Σ : global_env_ext) Γ mfix i T j :
   wf Σ -> Σ ;;; Γ |- tFix mfix i : T -> j < #|mfix| ->

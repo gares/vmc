@@ -45,7 +45,7 @@ Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
 (** The value of a well-typed term is ready. *)
 Lemma vready_top Γ t T l v :
   Σ ;;; Γ |- t : T -> vm_lambda_of_term Σ t = Some l -> eval (rel_env #|Γ|) l v ->
-  vready Σ #|Γ| v.
+  vready Σ noslot #|Γ| v.
 Proof.
 move=> HT /vm_lambda_otr El He.
 have Hwt : wt_in Σ Γ t by apply: wt_in_of; exists T.
@@ -56,7 +56,7 @@ have Hs : swok v.
   apply: (eval_ok_swok.1 _ _ _ Hok').
   by rw /rel_env forallb_rev swok_fresh.
 apply: (typed_vready Σ wfΣ) => //; last exact: swok_fixok.
-exists Γ, t'; split => //; split => //.
+exists Γ, t'; split => //; split => //; split; last by move=> m [].
 by exists T; exact: subject_reduction wfΣ HT Hr.
 Qed.
 

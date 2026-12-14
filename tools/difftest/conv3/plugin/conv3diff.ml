@@ -182,7 +182,7 @@ let code (c : M.z) : M.z option =
 (* ------------------------------------------------------------------------ *)
 (* Payload decoders *)
 
-let dec_rel (p : M.word) : M.nat option =
+let dec_rel (_h : unit) (p : M.word) : M.nat option =
   match obj_of_word p with
   | o when Obj.is_block o && Obj.tag o = 2 && Obj.size o = 1 && Obj.is_int (Obj.field o 0) ->
     (match (Obj.obj o : Vmvalues.id_key) with

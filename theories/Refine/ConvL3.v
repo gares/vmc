@@ -170,7 +170,7 @@ Record side := mk_side {
 
 (** How [vconv.ml] reads the OCaml payloads of the atoms. *)
 Record odec := mk_odec {
-  dec_rel : word → option nat;
+  dec_rel : heap → word → option nat;
   dec_ind : word → option inductive;
   dec_sort : word → option sort }.
 
@@ -220,6 +220,27 @@ Definition closure_of (h : heap) (w : word) : option (Z * nat) :=
       match h !! b with
       | Some (Block t (WCode c :: fs)) => if bool_decide (t = Closure_tag) then Some (c, S (length fs)) else None
       | _ => None
+      end
+  | _ => None
+  end.
+
+(** [Code_val] of a closure or of a function of a block of mutually
+    recursive closures ([fun_code], [fix_code]: the field the pointer
+    points to, [Model.closure_code]). *)
+Definition code_of (h : heap) (w : word) : option Z :=
+  match w with
+  | WPtr b =>
+      match h !! b with
+      | Some (Block t (WCode c :: _)) => if bool_decide (t = Closure_tag) then Some c else None
+      | _ => None
+      end
+  | WInfix b k =>
+      match h !! b with
+      | Some (Block t fs) =>
+          if bool_decide (t = Closure_tag ∧ 0 < k) then
+            match fs !! Z.to_nat k with Some (WCode c) => Some c | _ => None end
+          else None
+      | None => None
       end
   | _ => None
   end.
@@ -375,7 +396,7 @@ Definition rel_payload_ok (h : heap) (p : word) : Prop :=
 Definition rel_accu (h : heap) (n : nat) (w : word) : Prop :=
   ∃ b ba p, w = WPtr b ∧
     h !! b = Some (Block Closure_tag [WCode (sd_acc Sd); WInt 2; WPtr ba]) ∧
-    h !! ba = Some (Block 0 [p]) ∧ dec_rel D p = Some n ∧ rel_payload_ok h p.
+    h !! ba = Some (Block 0 [p]) ∧ dec_rel D h p = Some n ∧ rel_payload_ok h p.
 
 (** [ws] are the fresh variables of levels [k], [k + 1], ... *)
 Fixpoint fresh_ok (h : heap) (k : nat) (ws : list word) : Prop :=
@@ -408,9 +429,9 @@ Definition run3 (σ0 : state) (h1 : heap) (r : word) : Prop :=
 
 (** [vf] applied to the [m > 0] fresh variables [k .. k + m - 1]. *)
 Inductive apply_fresh3 (h : heap) (vf : word) (k m : nat) : heap → word → Prop :=
-| af h0 ws c sz h1 r :
+| af h0 ws c h1 r :
     h ⊆ h0 → fresh_ok h0 k ws → length ws = m → (0 < m)%nat →
-    closure_of h0 vf = Some (c, sz) → run3 (apply_st c vf ws h0) h1 r →
+    code_of h0 vf = Some c → run3 (apply_st c vf ws h0) h1 r →
     apply_fresh3 h vf k m h1 r.
 
 (** [apply_whd k whd] (vm.ml:162-184) on a function or an accumulator
@@ -485,7 +506,7 @@ with conv_atom3 : nat → heap → atom3 → list zip3 → heap → atom3 → li
     compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
     conv_atom3 k h1 (A3ind p1) s1 h2 (A3ind p2) s2
 | ca3_rel k h1 p1 s1 h2 p2 s2 n :
-    dec_rel D p1 = Some n → dec_rel D p2 = Some n →
+    dec_rel D h1 p1 = Some n → dec_rel D h2 p2 = Some n →
     compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
     conv_atom3 k h1 (A3id p1) s1 h2 (A3id p2) s2
 | ca3_sort k h1 p1 s1 h2 p2 s2 so1 so2 :
