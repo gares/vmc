@@ -697,4 +697,57 @@ have [X [fs [-> [Ff [ND _]]]]] := compile_lam_labels _ empty_comp_env _ _ _ _ _ 
 by rw deflabels_esc deflabels_app Ff /= !app_nil_r.
 Qed.
 
+(** ** The code image (Bytegen.image_segments) *)
+
+(** The labels of a compilation from the label [lbl] are distinct and in
+    [[lbl, lbl')], [lbl'] the label counter after it. *)
+Lemma compile_at_labels n lbl lam :
+  wf_lam n lam ->
+  lbl <= (compile_at env lbl lam).2 /\ NoDup (concat (map deflabels (compile_at env lbl lam).1)) /\
+  Forall (fun l => lbl <= l < (compile_at env lbl lam).2)
+    (concat (map deflabels (compile_at env lbl lam).1)).
+Proof.
+move=> Hwf; rw /compile_at.
+case E: (compile_lam env empty_comp_env lam 0 [Kstop] (mk_cstate empty_fv 0 [] lbl)) => [code st] /=.
+have [fs0 [L0 [_ [_ [Hle _]]]]] := compile_lam_CL _ empty_comp_env _ _ _ _ _ _ erefl Hwf E.
+have [X [fs [-> [Ff [ND FA]]]]] := compile_lam_labels _ empty_comp_env _ _ _ _ _ _ erefl Hwf E.
+by rw deflabels_esc deflabels_app Ff /= !app_nil_r.
+Qed.
+
+(** The labels of the linked bodies, from the label [lbl], are distinct and
+    at least [lbl]. *)
+Lemma link_labels lbl bs :
+  Forall (fun kb => wf_lam 0 kb.2) bs ->
+  NoDup (concat (map deflabels (link_segments env lbl bs))) /\
+  Forall (fun l => lbl <= l) (concat (map deflabels (link_segments env lbl bs))).
+Proof.
+elim: bs lbl => [|[kn b] bs IH] lbl /=; first by split; constructor.
+move=> /Forall_cons_iff [/= Hb Hbs].
+have [Hle [ND FA]] := compile_at_labels 0 lbl b Hb.
+case E: compile_at Hle ND FA => [segs lbl'] /= Hle ND FA.
+have [ND' FA'] := IH lbl' Hbs.
+rw map_app concat_app; split.
+- apply: NoDup_app => // x Hx1 Hx2.
+  move: FA => /Forall_forall /(_ x Hx1); move: FA' => /Forall_forall /(_ x Hx2); lia.
+- apply/Forall_forall => x Hx; case: (in_app_or _ _ _ Hx) => {}Hx.
+  + by move: FA => /Forall_forall /(_ x Hx); lia.
+  + by move: FA' => /Forall_forall /(_ x Hx); lia.
+Qed.
+
+(** The labels of the code image are distinct (the bodies of [ge_link]
+    well scoped). *)
+Theorem image_labels n lam :
+  wf_lam n lam -> Forall (fun kb => wf_lam 0 kb.2) (ge_link env) ->
+  NoDup (concat (map deflabels (image_segments env lam))).
+Proof.
+move=> Hwf Hl; rw /image_segments map_app concat_app.
+have [ND FA] := link_labels (next_label env lam) _ Hl.
+have Ht := compile_at_labels n 0 lam Hwf.
+have E : compile_at env 0 lam = (cp_segments (compile env lam), next_label env lam).
+  by rw /compile_at /compile /next_label /init_cstate; case: compile_lam.
+rw E /= in Ht; case: Ht => _ [NDt FAt].
+apply: NoDup_app => // x Hx1 Hx2.
+move: FAt => /Forall_forall /(_ x Hx1); move: FA => /Forall_forall /(_ x Hx2); lia.
+Qed.
+
 End Labels.

@@ -415,13 +415,21 @@ Fixpoint compile_fv (cenv : comp_env) (l : list fv_elem) (sz : nat)
     [ge_const_val kn] is the value the linker puts in the global data slot
     of [kn] ([Vmsymtable.slot_for_getglobal]): the linking model. What it
     must be (the value of the compiled body, or that accumulator) is a
-    hypothesis of the simulation ([const_slots], Sim.v). *)
+    hypothesis of the simulation ([const_slots], Sim.v).
+
+    [ge_link] lists the constants whose compiled bodies ([BCdefined]) the
+    linker loads, with their code: [slot_for_getglobal] runs the code of
+    such a body ([eval_to_patch]), so a value of the global data (e.g. a
+    closure) may point into it. The code image of a program
+    ([Emit.compile_program]) is the program's code followed by the code
+    of these bodies ([image_segments]). *)
 Record glob_env := mk_glob_env {
   ge_rtbl : inductive -> reloc_table;
   ge_sort_key : sort -> nat;
   ge_ind_key : inductive -> nat;
   ge_const_key : kername -> nat;
-  ge_const_val : kername -> Values.value }.
+  ge_const_val : kername -> Values.value;
+  ge_link : list (kername * lambda) }.
 
 (** ** Matches *)
 
@@ -646,3 +654,35 @@ Definition compile (env : glob_env) (lam : lambda) : compiled :=
   let '(cont, st) := compile_lam env empty_comp_env lam 0 [Kstop] init_cstate in
   let cont := ensure_stack_capacity (cs_max st) cont in
   mk_compiled (List.rev (fv_rev (cs_fv st))) (cont :: cs_funs st).
+
+(** ** The code image: the program and the bodies of the linked constants
+
+    Rocq's linker ([Vmsymtable.slot_for_getglobal], vmsymtable.ml:273-297)
+    fills the global data slot of a defined constant with the value of its
+    compiled body: [eval_to_patch] patches the body's code (compiled by
+    [Vmbytegen.compile] when the constant was declared,
+    [compile_constant_body]) and runs it in a code segment of its own. The
+    model has one code memory: the segments of the bodies of [ge_link env]
+    follow those of the program ([image_segments]), each body compiled as
+    [compile] compiles a term. Deviation (labels only): the label counter
+    of a body starts where the previous compilation stopped
+    ([compile_at]), so that the labels of the image are distinct; OCaml
+    numbers the labels of each compilation from 0, and labels are not in
+    the emitted words. *)
+Definition compile_at (env : glob_env) (lbl : label) (lam : lambda) : list bytecodes * label :=
+  let '(cont, st) := compile_lam env empty_comp_env lam 0 [Kstop] (mk_cstate empty_fv 0 [] lbl) in
+  (ensure_stack_capacity (cs_max st) cont :: cs_funs st, cs_lbl st).
+
+Fixpoint link_segments (env : glob_env) (lbl : label) (bs : list (kername * lambda))
+    : list bytecodes :=
+  match bs with
+  | [] => []
+  | (_, b) :: bs => let '(segs, lbl') := compile_at env lbl b in segs ++ link_segments env lbl' bs
+  end.
+
+(** The label counter after the compilation of the program. *)
+Definition next_label (env : glob_env) (lam : lambda) : label :=
+  cs_lbl (compile_lam env empty_comp_env lam 0 [Kstop] init_cstate).2.
+
+Definition image_segments (env : glob_env) (lam : lambda) : list bytecodes :=
+  cp_segments (compile env lam) ++ link_segments env (next_label env lam) (ge_link env).

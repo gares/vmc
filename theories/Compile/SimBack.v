@@ -1412,7 +1412,7 @@ rw /compile_program.
 case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hg Hl Hcs HFV Hs Hf.
 have [n Hfin] := fin_of_star _ _ _ _ Hs Hf.
 have {}Hpl := Hpl _ _ erefl Hc Hg Hl.
-move: Hpl HFV; rw /prog_items /compile.
+move: Hpl HFV; rw /term_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.
 have Hfuns := placed_segments _ _ _ _ _ _ Hpf.

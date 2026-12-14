@@ -507,3 +507,31 @@ have [Hfs Hc] := compile_lam_kok ge empty_comp_env lam 0 [Kstop] n (Forall_nil _
 exists (ensure_stack_capacity (cs_max st) cont), (cs_funs st).
 by split => //; split => //; apply: KO_esc.
 Qed.
+
+(** The bodies of the code image (Bytegen.image_segments): each is the
+    main code of a compilation ([kok]) followed by its function codes. *)
+Lemma compile_at_segments_ok ge lbl lam n :
+  wf_lam n lam -> wf_branches lam ->
+  exists main funs, (compile_at ge lbl lam).1 = main :: funs /\
+    Forall (fun i => kok i) main /\ Forall seg_ok funs.
+Proof.
+move=> Hwf Hb; rw /compile_at.
+case E: (compile_lam ge empty_comp_env lam 0 [Kstop] (mk_cstate empty_fv 0 [] lbl)) => [cont st] /=.
+have [Hfs Hc] := compile_lam_kok ge empty_comp_env lam 0 [Kstop] n (Forall_nil _) Hwf Hb
+  (KO1 Kstop erefl) _ _ _ E (Forall_nil _).
+exists (ensure_stack_capacity (cs_max st) cont), (cs_funs st).
+by split => //; split => //; apply: KO_esc.
+Qed.
+
+Lemma link_segments_ok ge lbl bs :
+  Forall (fun kb => wf_lam 0 kb.2 /\ wf_branches kb.2) bs ->
+  Forall (fun s => seg_ok s \/ Forall (fun i => kok i) s) (link_segments ge lbl bs).
+Proof.
+elim: bs lbl => [|[kn b] bs IH] lbl /=; first by constructor.
+move=> /Forall_cons_iff [/= [Hw Hb] Hbs].
+have [main [funs [E [Hm Hf]]]] := compile_at_segments_ok ge lbl b 0 Hw Hb.
+case Ec: compile_at E => [segs lbl'] /= ->.
+apply: app_Forall; last exact: IH.
+constructor; first by right.
+by apply/Forall_forall => s Hs; left; move: Hf => /Forall_forall; apply.
+Qed.

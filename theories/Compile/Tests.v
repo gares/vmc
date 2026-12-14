@@ -28,7 +28,7 @@ Definition rtbl0 : reloc_table := [(0, 0); (1, 1); (2, 2)]%nat.
     every sort 0; every constant is named 2 and linked as the integer 7
     (section 21). *)
 Definition ge : glob_env :=
-  mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat) (fun _ => Vint 7).
+  mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat) (fun _ => Vint 7) [].
 Definition x := anonR.
 Definition int (n : nat) : lambda := Lint n.
 Definition blk (tag : nat) (args : list lambda) : lambda := Lmakeblock tag args.

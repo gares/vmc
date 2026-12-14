@@ -473,7 +473,9 @@ let model_compile ctx (lam : M.lambda) : compiled =
     (* the payload name of a [ConstKey] atom and the linked value of a
        slot: read by [Emit.globals] only, not by the code *)
     M.ge_const_key = (fun _ -> M.O);
-    M.ge_const_val = (fun _ -> M.Vint0 M.Z0) } in
+    M.ge_const_val = (fun _ -> M.Vint0 M.Z0);
+    (* the bodies the model links after the term: not compared here *)
+    M.ge_link = [] } in
   let cp = M.compile ge lam in
   let code, relocs = M.to_memory cp.M.cp_segments in
   let words = Array.of_list (List.map int_of_z code) in
