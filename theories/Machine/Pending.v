@@ -84,7 +84,7 @@ Definition dle (D : dtable) (qb : Z * Z) : bool :=
 Definition dsuccs (c : code) (i : instr) (p' d : Z) : list (Z * Z) :=
   match i with
   | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _ | Imakeswitchblock _ _ _ _
-  | Iensurestackcapacity _ | Ioffsetclosure _ | Irestart => [(p', d)]
+  | Iproj _ | Iensurestackcapacity _ | Ioffsetclosure _ | Irestart => [(p', d)]
   | Ipush | Ipushacc _ | Ipushenvacc _ | Ipushconst _ | Ipushgetglobal _ | Ipushoffsetclosure _ =>
       [(p', d + 1)]
   | Ipushaccmany _ n | Ipushenvaccmany _ n | Ipushfields n => [(p', d + Z.of_nat n)]
@@ -500,6 +500,14 @@ case: i Hd Hex Hside Hok => /=.
 - move=> n Hd. case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-] _ _.
   case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
   apply: (dinv_ret _ _ _ _ _ _ _ Hfr Hs E2) => /= ->. done.
+(* Iproj *)
+- move=> n Hd. case: ifP => _.
+  + case E1: field => [atom|] //. case E2: tag_of => [t|] //.
+    case: orb => // -[<-] _ /andP [Hok _].
+    constructor=> //=; first by apply: dle_at Hok _; lia.
+    by rw Ha.
+  + case E: field => [v|] // [<-] _ /andP [Hok _].
+    constructor=> //=; [apply: dle_at Hok _; lia | exact: field_vb Ha E].
 (* Iclosurerec *)
 - move=> nv start tl lbls Hd. case: ifP => // _.
   case E: pop_vals => [[fvs sp2]|] // [<-] _ /andP [Hok Hlbl].
