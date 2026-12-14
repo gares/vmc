@@ -39,7 +39,7 @@ Definition slots_fix (sl : nat -> Prop) (K n : nat) : nat -> Prop :=
 
 Section Fix.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-(** The table of compiled bodies of [Σ] has no masks (Lambda/CtableSound.v). *)
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ).
 (** The function slots ([ReadyDefs.slots_ok]). *)
 Variable (sl : nat -> Prop).

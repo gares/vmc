@@ -193,7 +193,7 @@ End Whd.
 
 Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-(** The table of compiled bodies of [Σ] has no masks (Lambda/CtableSound.v). *)
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ).
 Variables (ge : glob_env) (D : odec).
 

@@ -71,11 +71,14 @@
       the fragment (no primitives, ...). Constants are translated against
       the table [ccode Σ] of compiled constant bodies (Lambda/Ctable.v),
       and L1 evaluates them with that table ([eval (ccode Σ)]).
-    - [Hmk] (section, [no_masks (ccode Σ)]): no compiled constant body has
-      a mask of unused parameters. From it and [wf Σ] come the soundness of
-      the table ([CtableSound.ccode_soundness]: each body is code for the
-      body of its constant) and [ccode_alias_ok]; [ccode_consts] needs
-      only [wf Σ].
+    - [Hmk] (section, [Denote.masks_ok Σ]): genlambda erases the unused
+      parameters of a constant (the dummy [Lint 0] in their place,
+      [Otr.o_mask]); the erasure is sound ([Denote.eval_sound_wt]) when
+      the dummy has a denotation, a constant constructor of tag 0 of an
+      inductive type of [Σ], or when no compiled body has a mask. [wf Σ]
+      alone gives the soundness of the table
+      ([CtableSound.ccode_soundness]: each body is code for the body of its
+      constant), [ccode_alias_ok] and [ccode_consts].
     - [Hgdc] (section, [Slice.const_gd_ok ge]): the global data of the
       constants are not foreign words in field 1 and not [Vinfix] values,
       as [gd_tailcall] / [gd_noinfix] of Refine/Sim.v require (a constant
@@ -307,7 +310,7 @@ Qed.
 
 Section VMConv.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-(** The table of compiled bodies of [Σ] has no masks (Lambda/CtableSound.v). *)
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 (** The global data of the constants ([Slice.const_gd_ok]). *)

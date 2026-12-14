@@ -19,8 +19,9 @@
       linking of the global constants ([so_const_slots], the [Hcs] of
       [Main.vm_conv_sound]) and [Slice.const_gd_ok ge] ([so_const_gd],
       the [Hgdc] of the other main theorems);
-    - [Hmk] (section): the table [ccode Σ] of compiled constant bodies
-      has no masks (as in Main.v);
+    - [Hmk] (section, [masks_ok Σ], as in Main.v): no compiled constant
+      body has a mask of unused parameters, or [Σ] has a constant
+      constructor of tag 0 (the denotation of genlambda's dummy argument);
     - [Hrtbl]: [ge]'s reloc tables are those of [Σ]'s inductive types;
     - [Hready1], [Hready2] ([conv_ready]): the values of the two terms are
       in the fragment the model reads (no fixpoint value; inductive types

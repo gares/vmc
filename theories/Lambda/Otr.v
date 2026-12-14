@@ -39,9 +39,10 @@
       (Ctable.v), which evaluation reads (Eval.v); aliases are code for
       the constant they name by delta reduction ([o_red]);
     - genlambda's erasure of the unused arguments of a constant (the
-      dummy [Lint 0], Translate.v) is not covered: the dummy is code for
-      no argument. [lot_otr] (OptimizeCorrect.v) assumes the constants of
-      [Σ] have no unused parameter ([no_masks], see PLAN.md);
+      dummy [Lint 0], Translate.v): an application of a constant whose
+      compiled body ([ccode Σ]) has a mask may have the dummy at an erased
+      position, which is code for no term ([o_mask], [margs]); the body
+      never reads it (Denote.v, [eval_sound_wt]);
     - binder names and binder types are irrelevant. *)
 
 From Stdlib Require Import List PeanoNat Lia.

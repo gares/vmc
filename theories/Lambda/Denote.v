@@ -695,6 +695,15 @@ End Junk.
 Definition masks_ok (Σ : global_env) : Prop :=
   (forall k m lb, ccode Σ k = Some (BCdefined m lb) -> m = []) \/ exists d, denote Σ (Vint 0) d.
 
+(** A constant constructor of tag 0 (e.g. [true], [O], [I] of the
+    prelude) is a denotation of the dummy. *)
+Lemma masks_ok_ctor Σ ind c mib oib cdecl :
+  ctor_info Σ ind c mib oib cdecl 0 -> cstr_arity cdecl = 0 -> masks_ok Σ.
+Proof.
+move=> Hi Ha; right; exists (mkApps (tConstruct ind c []) (repeat (tRel 0) (ind_npars mib))).
+by apply: den_int Hi _ Ha; rw repeat_length.
+Qed.
+
 Lemma masks_ok_dummy Σ m kn lb (D : nat -> bool) :
   masks_ok Σ -> ccode Σ kn = Some (BCdefined m lb) -> (forall i, D i -> mask_keep m i = false) ->
   exists d, forall i, D i -> denote Σ (Vint 0) d.

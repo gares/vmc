@@ -166,7 +166,7 @@ Definition const_gd_ok (ge : glob_env) : Prop :=
 
 Section Slice.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
-(** No constant of [Σ] has an unused parameter (OptimizeCorrect.v). *)
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ).
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Hypothesis (Hgdc : const_gd_ok ge).

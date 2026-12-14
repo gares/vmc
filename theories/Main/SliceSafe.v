@@ -28,8 +28,9 @@
     [Slice.compile_program_tailcall] (given [Slice.const_gd_ok] on the
     global data of the constants, [Hgdc]).
 
-    Hypotheses on the global constants: [Hmk] (the table [ccode Σ] has no
-    masks), [Hcs] (the loaded global data of every constant the program
+    Hypotheses on the global constants: [Hmk] ([masks_ok Σ]: no compiled
+    body has a mask of unused parameters, or [Σ] has a constant constructor
+    of tag 0, Denote.v), [Hcs] (the loaded global data of every constant the program
     names is related to its L1 value, [Sim.const_slots], on the linked
     code image [P], see Slice.v), [Hvb] (the code pointers of the global
     data of the constants point to instruction boundaries of the image,

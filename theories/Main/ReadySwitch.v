@@ -88,7 +88,7 @@ Proof. by []. Qed.
 
 Section Switch.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-(** No constant of [Σ] has an unused parameter (OptimizeCorrect.v). *)
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ).
 (** The function slots ([ReadyDefs.slots_ok]). *)
 Variable (sl : nat -> Prop).

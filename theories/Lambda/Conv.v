@@ -696,8 +696,9 @@ Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 (** The table of compiled bodies of [Σ]: its bodies are code for the
     bodies of their constants ([ccode_sound]), its aliases unfold to the
-    constants they name and it erases no argument ([alias_ok],
-    [no_masks], OptimizeCorrect.v; for the translation only). *)
+    constants they name ([alias_ok], OptimizeCorrect.v), and the dummy
+    argument of genlambda's erasure of unused parameters has a denotation
+    ([masks_ok], Denote.v). *)
 Context (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok Σ).
 Local Abbreviation lot := (lambda_of_term Σ (ccode Σ)).
 Local Abbreviation eval := (eval (ccode Σ)).
