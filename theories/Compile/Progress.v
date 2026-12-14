@@ -341,18 +341,31 @@ have [σ' [t0 [ts' [Hr [Hσ' [_ [Hb' Hall]]]]]]] :=
 by exists σ', t0, ts'; rw map_ren_fix_env map_app.
 Qed.
 
+(** A bare slot denotes its (renamed) variable. *)
+Lemma slot_denote sl v a : slot sl v -> denote (Rv v) a -> exists n, sl n /\ a = tRel (g n).
+Proof.
+move=> [n [-> Hn]] /= Hd; exists n; split => //.
+inversion Hd; subst.
+match goal with H : Forall2 _ [] _ |- _ => inversion H; subst end.
+match goal with H : denote_atom _ _ _ |- _ => inversion H; subst end.
+done.
+Qed.
+
 (** The main induction. The motives follow [eval_sound_wt]; besides
     typing, they carry the scoping of the code ([closedL], [codeok]) and
-    the invariant [fixok]. *)
-Lemma not_wrong_all :
-  (forall ρ l, wrong noslot ρ l ->
+    the invariant [fixok]. The slot variables [sl] never have an applied
+    inductive type ([Hsl]): a match never inspects one, nor does a
+    fixpoint as recursive argument. *)
+Lemma not_wrong_all_sl (sl : nat -> Prop)
+  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |- tRel (g n) : mkApps (tInd ind u) iargs -> False) :
+  (forall ρ l, wrong sl ρ l ->
      forall t σ, otr t l -> Forall2 denote (map Rv ρ) σ -> wt (subst σ 0 t) ->
      closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> False) /\
-  (forall ρ ls, wrong_args noslot ρ ls ->
+  (forall ρ ls, wrong_args sl ρ ls ->
      forall ts σ, Forall2 otr ts ls -> Forall2 denote (map Rv ρ) σ ->
      Forall wt (map (subst σ 0) ts) ->
      forallb (closedL #|ρ|) ls -> forallb codeok ρ -> forallb fixok ρ -> False) /\
-  (forall f vs, wrong_apply noslot f vs ->
+  (forall f vs, wrong_apply sl f vs ->
      forall t ts, denote (Rv f) t -> Forall2 denote (map Rv vs) ts -> wt (mkApps t ts) ->
      vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
 Proof.
@@ -415,8 +428,20 @@ apply: wrong_all_mut.
                 tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
     exact: red_case_c Hcr.
   exact: case_nomatch_false Ei Ebr (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred)) Hdc Hfv Hnb.
-- (* a match on a bare slot: none without slots *)
-  by move=> ρ ci pt sc brs v _ /noslot_not.
+- (* a match on a bare slot: the scrutinee has an applied inductive type *)
+  move=> ρ ci pt sc brs v Hsv Hslv t σ
+    /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
+      [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0
+    /= /andP [/andP [/andP [_ Hsc] _] _] Hc Hf.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc [[Hcr] Hdc]] _] :=
+    ok_facts _ _ _ _ _ Hsv Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt) Hc Hsc Hf.
+  have Hred : Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝*
+                tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
+    exact: red_case_c Hcr.
+  have [u [iargs [Htc]]] := case_scrut_ind _ _ _ _ (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred)).
+  have [n [Hn E]] := slot_denote _ _ _ Hslv Hdc; subst tc.
+  exact: Hsl n _ _ _ Hn Htc.
 - (* the branch of a constant constructor *)
   move=> ρ ci pt sc brs tag b Hsv Hnth _ IHb t σ
     /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
@@ -616,8 +641,23 @@ apply: wrong_all_mut.
   apply: (not_ind_value (Rv vr) a ind u iargs Hda _ _ Hty).
   + rw fixok_ren; apply: (nth_error_forallb Hnth); by rw forallb_app Hfargs Hfvs.
   + by case: (vr) Hnu.
-- (* a bare slot as recursive argument: none without slots *)
-  by move=> ρ defs i args vs d vr _ _ /noslot_not.
+- (* a bare slot as recursive argument: it has an applied inductive type *)
+  move=> ρ defs i args vs d vr Hd Hnth Hslv t ts Hden Hvs [T HT] _ _ _ _ _.
+  move: Hden => /= Hden.
+  inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+  have [dd [Hdd [Hrarg _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
+  have Hall : Forall2 denote (map Rv (args ++ vs)) (ts0 ++ ts).
+    by rw map_app; apply: Forall2_app.
+  have Hnth' : nth_error (map Rv (args ++ vs)) (lf_rarg d) = Some (Rv vr) by rw nth_error_map Hnth.
+  have [a [Ha Hda]] := Forall2_nth_error_Some _ _ Hall Hnth'.
+  move: HT; rw -mkApps_app /= => HT.
+  have Hn' : nth_error (map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix) i =
+             Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd) by rw nth_error_map Hdd.
+  have Ha' : nth_error (ts0 ++ ts) (rarg (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd)) = Some a.
+    by rw /= Hrarg.
+  have [ind [u [iargs [Hty _]]]] := fix_rarg_ind Σ wfΣ Γ _ _ _ _ _ _ Hn' Ha' HT.
+  have [n [Hn E]] := slot_denote _ _ _ Hslv Hda; subst a.
+  exact: Hsl n _ _ _ Hn Hty.
 - (* unfolding a fixpoint, with exactly as many arguments as its body *)
   move=> ρ defs i args vs d ids b vr Hd Hbody Hnth Hctor Hlen _ IH t ts Hden Hvs Hwt _ Hcf Hcvs
     /= /andP [/andP [Hfρ Hfargs] _] Hfvs.
@@ -684,7 +724,84 @@ apply: wrong_all_mut.
   exact: IH _ _ Hd1 Hvs2 (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)) Hne2 Hcv Hcv2 Hfv Hfv2.
 Qed.
 
+(** Without slots. *)
+Lemma not_wrong_all :
+  (forall ρ l, wrong noslot ρ l ->
+     forall t σ, otr t l -> Forall2 denote (map Rv ρ) σ -> wt (subst σ 0 t) ->
+     closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> False) /\
+  (forall ρ ls, wrong_args noslot ρ ls ->
+     forall ts σ, Forall2 otr ts ls -> Forall2 denote (map Rv ρ) σ ->
+     Forall wt (map (subst σ 0) ts) ->
+     forallb (closedL #|ρ|) ls -> forallb codeok ρ -> forallb fixok ρ -> False) /\
+  (forall f vs, wrong_apply noslot f vs ->
+     forall t ts, denote (Rv f) t -> Forall2 denote (map Rv vs) ts -> wt (mkApps t ts) ->
+     vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
+Proof. exact: not_wrong_all_sl noslot (fun n _ _ _ (H : noslot n) _ => H). Qed.
+
 End NotWrong.
+
+(** ** Slots of a block of fixpoints
+
+    The slots of [Vm.reduce_fix]'s copy of a block of fixpoints are the
+    functions of the block. Their types are products (every body of a
+    fixpoint is an abstraction, [wf_fixpoint]), never applied inductive
+    types: this discharges the hypothesis of [not_wrong_all_sl]. *)
+
+(** The variable [x] of [Γ] has a type that a product is a subtype of. *)
+Definition prod_decl {cf : checker_flags} (Σ : global_env_ext) (Γ : context) (x : nat) : Prop :=
+  exists decl na A B, nth_error Γ x = Some decl /\
+    ∥ Σ ;;; Γ ⊢ tProd na A B ≤ lift0 (S x) (decl_type decl) ∥.
+
+Lemma prod_decl_not_ind {cf : checker_flags} (Σ : global_env_ext) Γ x ind u iargs :
+  wf Σ -> prod_decl Σ Γ x -> Σ ;;; Γ |- tRel x : mkApps (tInd ind u) iargs -> False.
+Proof.
+move=> wfΣ [decl [na [A [B [Hd [Hc]]]]]] /(inversion_Rel _ wfΣ) [decl' [_ [Hd' Hc']]].
+move: Hd'; rw Hd => -[E]; subst decl'.
+have Hc2 := ws_cumul_pb_trans (wfΣ := wfΣ) _ _ _ Hc Hc'.
+exact: (invert_cumul_prod_ind (wfΣ := wfΣ) Hc2).
+Qed.
+
+Lemma prod_decl_app {cf : checker_flags} (Σ : global_env_ext) Γ Δ x :
+  wf Σ -> wf_local Σ (Γ ,,, Δ) -> prod_decl Σ Γ x -> prod_decl Σ (Γ ,,, Δ) (#|Δ| + x).
+Proof.
+move=> wfΣ HΓΔ [decl [na [A [B [Hd [Hc]]]]]].
+have Hw := weakening_ws_cumul_pb (wfΣ := wfΣ) (Γ' := []) (Γ'' := Δ) Hc
+  (wf_local_closed_context HΓΔ).
+exists decl, na, (lift #|Δ| 0 A), (lift #|Δ| 1 B); split.
+- have E : #|Δ| + x - #|Δ| = x by lia.
+  rw nth_error_app_context_ge; rw ?E //; lia.
+- constructor; move: Hw; rw /= simpl_lift; try lia.
+  by rw -Nat.add_succ_r => /(_ wfΣ).
+Qed.
+
+Lemma fix_slots_prod {cf : checker_flags} (Σ : global_env_ext) Γ mfix i T j :
+  wf Σ -> Σ ;;; Γ |- tFix mfix i : T -> j < #|mfix| ->
+  prod_decl Σ (Γ ,,, fix_context mfix) j.
+Proof.
+move=> wfΣ /(inversion_Fix _ wfΣ) [decl [_ [_ [_ [Hbodies [Hwf _]]]]]] Hj.
+have [d Hd] : exists d, nth_error mfix (#|mfix| - S j) = Some d.
+  case E: nth_error => [d|]; first by exists d.
+  by move/nth_error_None: E; lia.
+have Hlam : isLambda (dbody d).
+  move: Hwf; rw /wf_fixpoint /wf_fixpoint_gen => /andP [/forallb_All Hl _].
+  exact: All_nth_error _ _ _ _ _ Hl Hd.
+have Hb : Σ ;;; Γ ,,, fix_context mfix |- dbody d : lift0 #|fix_context mfix| (dtype d).
+  exact: (All_nth_error _ _ _ _ _ Hbodies Hd).1.
+move: Hlam Hb; case: (dbody d) => // na A b _ /(inversion_Lambda _ wfΣ) [B [_ [_ Hc]]].
+exists (vass (dname d) (lift0 (#|mfix| - S j) (dtype d))), na, A, B; split.
+- rw nth_error_app_context_lt ?fix_context_length // /fix_context nth_error_rev_inv;
+    first by rw mapi_length.
+  by rw mapi_length nth_error_mapi Hd.
+- constructor; rw /= simpl_lift; [lia|lia|].
+  by move: Hc; rw fix_context_length; have -> : S j + (#|mfix| - S j) = #|mfix| by lia.
+Qed.
+
+(** The hypothesis of [not_wrong_all_sl] for the renaming of levels into
+    the variables of [Ξ]. *)
+Lemma slots_Hsl {cf : checker_flags} (Σ : global_env_ext) Ξ (sl : nat -> Prop) :
+  wf Σ -> (forall m, sl m -> m < #|Ξ| /\ prod_decl Σ Ξ (#|Ξ| - S m)) ->
+  forall n ind u iargs, sl n -> Σ ;;; Ξ |- tRel (#|Ξ| - S n) : mkApps (tInd ind u) iargs -> False.
+Proof. by move=> wfΣ H n ind u iargs /H [_ Hp]; apply: prod_decl_not_ind. Qed.
 
 (** ** Main theorems *)
 
@@ -728,14 +845,33 @@ Section Main.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 
 (** L1 progress, for an environment whose values, renamed by [g], denote
-    the substitution [σ]. *)
+    the substitution [σ], with slots [sl] whose variables do not have an
+    applied inductive type (e.g. [slots_Hsl]). *)
+Theorem not_wrong_ren_sl sl g Γ ρ l t σ T :
+  (forall n ind u iargs, sl n -> Σ ;;; Γ |- tRel (g n) : mkApps (tInd ind u) iargs -> False) ->
+  otr Σ t l -> Forall2 (denote Σ) (map (ren_val g) ρ) σ -> Σ ;;; Γ |- subst σ 0 t : T ->
+  closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> ~ wrong sl ρ l.
+Proof.
+move=> Hsl Ht Hρ HT Hc Hco Hf Hw.
+exact: (not_wrong_all_sl Σ wfΣ Γ g sl Hsl).1 _ _ Hw _ _ Ht Hρ (iswelltyped HT) Hc Hco Hf.
+Qed.
+
+(** The same for the application of values. *)
+Theorem not_wrong_apply_ren_sl sl g Γ f vs t ts :
+  (forall n ind u iargs, sl n -> Σ ;;; Γ |- tRel (g n) : mkApps (tInd ind u) iargs -> False) ->
+  denote Σ (ren_val g f) t -> Forall2 (denote Σ) (map (ren_val g) vs) ts ->
+  welltyped Σ Γ (mkApps t ts) -> vs <> [] -> codeok f -> forallb codeok vs -> fixok f ->
+  forallb fixok vs -> ~ wrong_apply sl f vs.
+Proof.
+move=> Hsl Hf Hvs Hwt Hne Hcf Hcvs Hff Hfvs Hw.
+exact: (not_wrong_all_sl Σ wfΣ Γ g sl Hsl).2.2 _ _ Hw _ _ Hf Hvs Hwt Hne Hcf Hcvs Hff Hfvs.
+Qed.
+
+(** Without slots. *)
 Theorem not_wrong_ren g Γ ρ l t σ T :
   otr Σ t l -> Forall2 (denote Σ) (map (ren_val g) ρ) σ -> Σ ;;; Γ |- subst σ 0 t : T ->
   closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> ~ wrong noslot ρ l.
-Proof.
-move=> Ht Hρ HT Hc Hco Hf Hw.
-exact: (not_wrong_all Σ wfΣ Γ g).1 _ _ Hw _ _ Ht Hρ (iswelltyped HT) Hc Hco Hf.
-Qed.
+Proof. exact: not_wrong_ren_sl (fun n _ _ _ (H : noslot n) _ => H). Qed.
 
 (** L1 progress: code for a well-typed term does not go wrong. *)
 Theorem not_wrong_typed Γ ρ l t σ T :
