@@ -105,8 +105,17 @@
       found by the differential test; 9.4 eta-expands the bodies): no derivation
       ([cf_fun] needs a non-empty application). Physical equality of the
       two fixpoints ([f1 == f2]) is not modelled, as above.
-    - {b Out of the fragment} (M2): cofixpoints and projections
-      ([Vcofix], [Zproj], [conv_cofix]), constants and section variables
+    - {b Projections.} [whd_accu] decomposes a projection stuck on an
+      accumulator ([Aproj], the [ATOM_PROJ_TAG] block) into the head of the
+      accumulator and a [Zproj n] zipper, which records only the index [n]
+      of the field, as the VM's; [compare_stack] accepts two [Zproj] and
+      [conv_stack] compares their indices ([cs_proj]). That the same
+      index is the same projection (of the same record type) is what the
+      VM relies on: [vm_inv]'s [frame_rel] on [F_proj] frames, discharged
+      for the "same type" instance by [VmInv.em_frame_proj]. There is no
+      eta for records, neither in the VM's test nor in [convSpecη].
+    - {b Out of the fragment} (M4): cofixpoints ([Vcofix], [conv_cofix]),
+      constants and section variables
       ([Aid ConstKey/VarKey/EvarKey]), primitive integers, floats, strings
       and arrays. There are no such values in L1, so these cases are absent
       (values of those kinds would be non-convertible).

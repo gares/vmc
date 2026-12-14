@@ -189,6 +189,8 @@ apply: eval_ok_all => /=.
 - move=> *; econstructor; eauto.
 - by move=> ρ c; rw ren_sconst; constructor.
 - by move=> *; apply: ok_fix.
+- move=> ρ p c tag vs v _ IH Hn; apply: ok_proj IH _; by rw nth_error_map Hn.
+- move=> ρ p c a args _ IH; exact: ok_proj_accu IH.
 - move=> *; econstructor.
 - move=> *; econstructor; eauto.
 - move=> ρ n b vs v Hne Hlen _ IH; apply: ok_apply_exact.
@@ -252,6 +254,7 @@ apply: value_atom_ind => //=.
 - by move=> ρ defs i args /Hl -> /Hl ->.
 - by move=> acc ci ρ pt brs -> /Hl ->.
 - by move=> acc ρ defs i args -> /Hl -> /Hl ->.
+- by move=> n acc ->.
 Qed.
 
 (** [reindex k] is an involution on values whose levels are below [k]. *)
@@ -629,7 +632,7 @@ Theorem vm_conv_sound_typed_inv Γ t1 t2 T1 T2 l1 l2
        conv_val Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound_typed Σ wfΣ ge Hmono (eta_meta_of_inv Σ wfΣ Hinv Hclos Hcase)
+exact: (vm_conv_sound_typed Σ wfΣ ge Hmono (eta_meta_of_inv Σ wfΣ Hinv Hmono Hclos Hcase)
   Γ t1 t2 T1 T2 l1 l2 ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   Hty1 Hty2 HT Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2

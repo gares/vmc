@@ -416,7 +416,12 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
        constants marked [Register Inline] are unfolded by genlambda and
        never reach this case *)
     raise (Outside "Lconst (global constant, not in the model)")
-  | Genlambda.Lproj _ -> raise (Outside "Lproj")
+  | Genlambda.Lproj (p, c) ->
+    (* the projection's inductive type, number of parameters and index
+       (PCUIC's [projection], Syntax.v); the compiler reads the index *)
+    M.Lproj ({ M.proj_ind = model_ind ctx (Names.Projection.Repr.inductive p);
+               M.proj_npars = nat_of_int (Names.Projection.Repr.npars p);
+               M.proj_arg = nat_of_int (Names.Projection.Repr.arg p) }, tm c)
   | Genlambda.Lprim _ -> raise (Outside "Lprim")
   | Genlambda.Lfix ((rec_args, _inds, init), (_names, types, bodies)) ->
     (* the names and the inductive types of the recursive arguments are
@@ -537,6 +542,7 @@ let rec pp_mlam (l : M.lambda) : string =
       (String.concat "; " (List.map (fun d ->
            Printf.sprintf "rarg %d : %s := %s" (int_of_nat d.M.lf_rarg)
              (pp_mlam d.M.lf_type) (pp_mlam d.M.lf_body)) defs))
+  | M.Lproj (p, c) -> Printf.sprintf "(proj %d %s)" (int_of_nat p.M.proj_arg) (pp_mlam c)
 
 (* The optimiser: the extracted [Optimize.optimize] on the term before
    optimisation, against [Genlambda.optimize]. *)
@@ -579,6 +585,7 @@ let rec let_of_var (l : M.lambda) : bool =
     || List.exists (fun (_, b) -> let_of_var b) brs.M.nonconstant_branches
   | M.Lprod (d, c) -> let_of_var d || let_of_var c
   | M.Lfix (_, defs) -> List.exists (fun d -> let_of_var d.M.lf_type || let_of_var d.M.lf_body) defs
+  | M.Lproj (_, c) -> let_of_var c
 
 let unsafe_pushaccmany (code : instr list) : string list =
   List.filter_map (fun i -> match i.name, i.ops with
