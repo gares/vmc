@@ -261,11 +261,11 @@ Qed.
 
 Section Clos.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-(** The table of compiled bodies of [Σ] has no masks (Lambda/CtableSound.v). *)
-Context (Hnm : no_masks (ccode Σ)).
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
+Context (Hmk : masks_ok Σ).
 (** The function slots ([ReadyDefs.slots_ok]). *)
 Variable (sl : nat -> Prop).
-Let Hcc := ccode_soundness Σ wfΣ Hnm.
+Let Hcc := ccode_soundness Σ wfΣ.
 Let Hccons := ccode_consts Σ wfΣ.
 Local Abbreviation fixok := (fixok (ccode Σ)).
 Local Abbreviation swok := (swok (ccode Σ)).
@@ -584,13 +584,13 @@ have Hbe : closedL #|List.rev (fresh K n) ++ ρ| b.
   by rw length_app List.length_rev length_fresh.
 split.
 - move/wrong_apply_clos; rw length_fresh => -[|[Em Hwr]]; first lia.
-  subst m; apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons sl (fun l => K + n - S l) Ξ _ _ t σ T _ Ht _
+  subst m; apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons Hmk sl (fun l => K + n - S l) Ξ _ _ t σ T _ Ht _
     HT Hbe Hkb Hce Hfe Hwr).
   * exact: slots_Hsl_K Σ wfΣ sl Ξ (K + n) HΞ HslΞ.
   * exact: (Forall2_den_reindex Σ (K + n) _ σ).1.
 - move=> w /apply_ok_clos; rw length_fresh => -[[Em He]|[[Hlt ->]|]]; last lia.
   + subst m.
-    have [t' [Hr [Hd Ho]]] := eval_den Σ wfΣ Hcc Ξ (K + n) _ _ _ _ _ ((eval_ok_eval (ccode Σ)).1 _ _ _ He)
+    have [t' [Hr [Hd Ho]]] := eval_den Σ wfΣ Hcc Hmk Ξ (K + n) _ _ _ _ _ ((eval_ok_eval (ccode Σ)).1 _ _ _ He)
       Ht Hσ Hoe Hbe (wt_in_of Σ _ _ (iswelltyped HT)).
     apply: typed_vready => //.
     * exists Ξ, t'; do 3 (split => //); exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped HT) Hr.

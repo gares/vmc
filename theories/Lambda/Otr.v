@@ -39,9 +39,10 @@
       (Ctable.v), which evaluation reads (Eval.v); aliases are code for
       the constant they name by delta reduction ([o_red]);
     - genlambda's erasure of the unused arguments of a constant (the
-      dummy [Lint 0], Translate.v) is not covered: the dummy is code for
-      no argument. [lot_otr] (OptimizeCorrect.v) assumes the constants of
-      [Σ] have no unused parameter ([no_masks], see PLAN.md);
+      dummy [Lint 0], Translate.v): an application of a constant whose
+      compiled body ([ccode Σ]) has a mask may have the dummy at an erased
+      position, which is code for no term ([o_mask], [margs]); the body
+      never reads it (Denote.v, [eval_sound_wt]);
     - binder names and binder types are irrelevant. *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -49,7 +50,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction.
-From VMC.Lambda Require Import Syntax Translate.
+From VMC.Lambda Require Import Syntax Translate Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 Local Open Scope sigma_scope.
@@ -298,7 +299,25 @@ Inductive otr : term -> lambda -> Prop :=
     otr (tFix mfix i) (Lfix i defs)
 | o_proj p c lc :
     otr c lc -> otr (tProj p c) (Lproj p lc)
-| o_const kn : otr (tConst kn []) (Lconst kn).
+| o_const kn : otr (tConst kn []) (Lconst kn)
+(** genlambda's erasure of unused parameters ([Translate.mask_args]): an
+    application of a constant [kn] (an alias of [kn'], [o_red]) whose
+    compiled body has the mask [m] ([ccode Σ], Ctable.v); an argument at a
+    position the mask erases may be the dummy [Lint 0] instead of code for
+    the argument ([margs]). *)
+| o_mask kn kn' m lb args las :
+    sred Σ (tConst kn []) (tConst kn' []) -> ccode Σ kn' = Some (BCdefined m lb) ->
+    args <> [] -> #|args| = #|las| ->
+    (forall i a l, nth_error args i = Some a -> nth_error las i = Some l ->
+       otr a l \/ (mask_keep m i = false /\ l = Lint 0)) ->
+    otr (mkApps (tConst kn []) args) (Lapp (Lconst kn') las).
+
+(** The arguments of a masked application: code for the argument, or the
+    dummy at an erased position. *)
+Definition margs (m : list bool) (args : list term) (las : list lambda) : Prop :=
+  #|args| = #|las| /\
+  forall i a l, nth_error args i = Some a -> nth_error las i = Some l ->
+    otr a l \/ (mask_keep m i = false /\ l = Lint 0).
 
 (** The functions of a block of fixpoints have the code [defs]. *)
 Definition otr_defs (mfix : mfixpoint term) (defs : list lfixdef) : Prop :=
@@ -347,13 +366,54 @@ case: l => /=; try by move=> *; match goal with E : (_, _) = (_, _) |- _ => case
 by move=> ids' b' /otr_Llam_like H [<- _].
 Qed.
 
-Lemma otr_Lapp_inv t f ls : otr t (Lapp f ls) ->
-  exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls.
+Lemma otr_Lapp_inv_gen t f ls : otr t (Lapp f ls) ->
+  (exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls) \/
+  (exists kn kn' m lb args, sred Σ t (mkApps (tConst kn []) args) /\ f = Lconst kn' /\
+     sred Σ (tConst kn []) (tConst kn' []) /\ ccode Σ kn' = Some (BCdefined m lb) /\
+     args <> [] /\ margs m args ls).
 Proof.
 move=> H; remember (Lapp f ls) as l eqn:E; induction H; try discriminate.
-- have [h [args [Hr Hrest]]] := IHotr E.
-  by exists h, args; split => //; apply: sred_trans H Hr.
-- case: E => <- <-; exists h, args; split => //; exact: sred_refl.
+- case: (IHotr E) => [[h [args [Hr Hrest]]]|[kn [kn' [m [lb [args [Hr Hrest]]]]]]].
+  + by left; exists h, args; split => //; apply: sred_trans H Hr.
+  + by right; exists kn, kn', m, lb, args; split => //; apply: sred_trans H Hr.
+- case: E => <- <-; left; exists h, args; split => //; exact: sred_refl.
+- case: E => <- <-; right; exists kn, kn', m, lb, args; split; first exact: sred_refl.
+  by do 4 (split => //).
+Qed.
+
+Lemma Forall2_of_nth {A B} (R : A -> B -> Prop) l1 l2 :
+  #|l1| = #|l2| -> (forall i a b, nth_error l1 i = Some a -> nth_error l2 i = Some b -> R a b) ->
+  Forall2 R l1 l2.
+Proof.
+elim: l1 l2 => [|a l1 IH] [|b l2] //= [Hlen] H; constructor; first exact: (H 0).
+by apply: IH => // i; exact: (H (S i)).
+Qed.
+
+(** A masked application with no dummy argument is an application. *)
+Lemma margs_Forall2 m args las :
+  margs m args las -> (forall i l, nth_error las i = Some l -> mask_keep m i = false -> l <> Lint 0) ->
+  Forall2 otr args las.
+Proof.
+move=> [Hlen H] Hnd; apply: Forall2_of_nth Hlen _ => i a l Ha Hl.
+by case: (H i a l Ha Hl) => // -[Hm El]; case: (Hnd i l Hl Hm).
+Qed.
+
+(** Without masks ([m = []]), an application. *)
+Lemma margs_nil args las : margs [] args las -> Forall2 otr args las.
+Proof.
+move=> H; apply: margs_Forall2 H _ => i l _.
+by have -> : mask_keep [] i = true by case: i.
+Qed.
+
+Lemma otr_Lapp_inv_nomask t f ls :
+  otr t (Lapp f ls) ->
+  (forall kn' m lb, f = Lconst kn' -> ccode Σ kn' = Some (BCdefined m lb) -> m = []) ->
+  exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls.
+Proof.
+move=> /otr_Lapp_inv_gen [//|[kn [kn' [m [lb [args [Hr [Ef [Hs [Ec [Hne Hm]]]]]]]]]]] Hnm.
+have Em := Hnm _ _ _ Ef Ec; subst m f.
+exists (tConst kn []), args; split => //; split => //; split; first exact: o_red Hs (o_const _).
+exact: margs_nil.
 Qed.
 
 Lemma otr_Lconst_inv t kn : otr t (Lconst kn) -> sred Σ t (tConst kn []).

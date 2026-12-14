@@ -22,7 +22,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICRe
 From VMC.Spec Require Import ConvEta.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimBack Progress.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect
+From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect
   ConvLift Conv Ctable CtableSound.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
@@ -36,11 +36,11 @@ Import ListNotations.
 
 Section SliceHaltingTyped.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Hypothesis (Hgdc : const_gd_ok ge).
-Let Hcc := ccode_soundness Σ wfΣ Hnm.
-Let Halias := ccode_alias_ok Σ wfΣ Hnm.
+Let Hcc := ccode_soundness Σ wfΣ.
+Let Halias := ccode_alias_ok Σ wfΣ.
 Let Hccons := ccode_consts Σ wfΣ.
 
 (** [slice_theorem_full_halting] without [Hsafe1]: the values of [ρ] have
@@ -69,9 +69,9 @@ Theorem slice_theorem_full_halting_typed gdp t σ T lam ρ sp a envv x σ0 σ1 r
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
-have Hsafe1 := not_wrong_typed Σ wfΣ Hcc Hccons Γ ρ lam t σ T (vm_lambda_otr _ _ Halias Hnm _ _ Htrans)
+have Hsafe1 := not_wrong_typed Σ wfΣ Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans)
   Hsubst Htyped (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ _ _ _ Htrans) Hcode Hfix.
-exact: slice_theorem_full_halting Σ wfΣ Γ Hnm ge ak acc_pc fw Hgdc gdp t σ T lam ρ sp a envv x σ0
+exact: slice_theorem_full_halting Σ wfΣ Γ Hmk ge ak acc_pc fw Hgdc gdp t σ T lam ρ sp a envv x σ0
   σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
 Qed.
 
@@ -96,9 +96,9 @@ Corollary slice_closed_full_halting_typed gdp t T lam sp a envv x σ0 σ1 r
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
-have Hsafe1 := vm_not_wrong_nil Σ wfΣ Hcc Hccons Halias Hnm Γ t T lam Htrans Htyped
+have Hsafe1 := vm_not_wrong_nil Σ wfΣ Hcc Hccons Halias Hmk Γ t T lam Htrans Htyped
   (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ _ _ _ Htrans).
-exact: slice_closed_full_halting Σ wfΣ Γ Hnm ge ak acc_pc fw Hgdc gdp t T lam sp a envv x σ0 σ1 r
+exact: slice_closed_full_halting Σ wfΣ Γ Hmk ge ak acc_pc fw Hgdc gdp t T lam sp a envv x σ0 σ1 r
   Htrans Htyped Hwf_lam Hsafe1 Hprog_acc Hprog_int32 Hcs Hload Hgd Hrun Hfinal.
 Qed.
 
@@ -108,11 +108,11 @@ End SliceHaltingTyped.
 
 Section VMConvHaltingTyped.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
-Let Hcc := ccode_soundness Σ wfΣ Hnm.
-Let Halias := ccode_alias_ok Σ wfΣ Hnm.
+Let Hcc := ccode_soundness Σ wfΣ.
+Let Halias := ccode_alias_ok Σ wfΣ.
 Let Hccons := ccode_consts Σ wfΣ.
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
@@ -125,9 +125,9 @@ move=> HR12 Ht1 Ht2.
 have [[Γ1 [Hlb1 [T1 HT1]]] [Γ2 [Hlb2 [T2 HT2]]]] := inv_wt _ _ HR _ _ _ HR12.
 split.
 - rw -(ctx_lb_length _ _ Hlb1).
-  exact: vm_not_wrong Σ wfΣ Hcc Hccons Halias Hnm Γ1 _ _ _ Ht1 HT1 (vm_lambda_consts _ _ _ _ Ht1).
+  exact: vm_not_wrong Σ wfΣ Hcc Hccons Halias Hmk Γ1 _ _ _ Ht1 HT1 (vm_lambda_consts _ _ _ _ Ht1).
 - rw -(ctx_lb_length _ _ Hlb2).
-  exact: vm_not_wrong Σ wfΣ Hcc Hccons Halias Hnm Γ2 _ _ _ Ht2 HT2 (vm_lambda_consts _ _ _ _ Ht2).
+  exact: vm_not_wrong Σ wfΣ Hcc Hccons Halias Hmk Γ2 _ _ _ Ht2 HT2 (vm_lambda_consts _ _ _ _ Ht2).
 Qed.
 
 (** [vm_conv_sound_halting] without [Hsafe1] and [Hsafe2]. *)
@@ -159,7 +159,7 @@ Theorem vm_conv_sound_halting_typed Γ t1 t2 l1 l2
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
 have [Hsafe1 Hsafe2] := vm_inv_not_wrong _ _ _ _ _ HR12 Htrans1 Htrans2.
-exact: (vm_conv_sound_halting Σ wfΣ Hnm ge Hgdc R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound_halting Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2 Hfv1 Hfv2 Hcs1 Hcs2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
@@ -192,7 +192,7 @@ Corollary vm_conv_sound_closed_halting_typed t1 t2 l1 l2
   ∥ Σ ;;; [] |- t1 =η t2 ∥.
 Proof.
 have [Hsafe1 Hsafe2] := vm_inv_not_wrong _ _ _ _ _ HR12 Htrans1 Htrans2.
-exact: (vm_conv_sound_closed_halting Σ wfΣ Hnm ge Hgdc R HR t1 t2 l1 l2
+exact: (vm_conv_sound_closed_halting Σ wfΣ Hmk ge Hgdc R HR t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2 Hcs1 Hcs2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
@@ -227,7 +227,7 @@ Theorem vm_conv_sound_m_halting_typed Γ t1 t2 l1 l2
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
 have [Hsafe1 Hsafe2] := vm_inv_not_wrong _ _ _ _ _ HR12 Htrans1 Htrans2.
-exact: (vm_conv_sound_m_halting Σ wfΣ Hnm ge Hgdc R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m_halting Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2 Hfv1 Hfv2 Hcs1 Hcs2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).

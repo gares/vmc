@@ -343,12 +343,17 @@ Definition value_of_reloc (ge : glob_env) (r : reloc_info) : value :=
 Definition globals (ge : glob_env) (relocs : list reloc_info) : list value :=
   map (value_of_reloc ge) relocs.
 
-(** ** The whole compiler
+(** ** The whole compiler, and the linked code image
 
-    [compile_program env lam] is the code of [lam] ([Vmbytegen.compile]
-    followed by [to_memory]), the global data it needs, and its free
-    variables: the code starts at position 0 and expects in [rocq_env] a
-    closure whose fields from 2 on hold the values of [cp_fv], in order. *)
+    [compile_program env lam] is the code image of [lam]: the code of [lam]
+    ([Vmbytegen.compile] followed by [to_memory]) at position 0, followed
+    by the code of the bodies of the constants the linker loads
+    ([ge_link env], [Bytegen.image_segments]), with one relocation table
+    for the whole image (the global data, shared as [Vmsymtable]'s global
+    table shares equal relocations); its free variables are the term's.
+    The code of [lam] starts at position 0 and expects in [rocq_env] a
+    closure whose fields from 2 on hold the values of [cp_fv], in order.
+    With [ge_link env = []] it is the code of [lam] alone. *)
 Record program := mk_program {
   pg_fv : list fv_elem;
   pg_code : list Z;
@@ -356,5 +361,5 @@ Record program := mk_program {
 
 Definition compile_program (env : glob_env) (lam : lambda) : program :=
   let cp := compile env lam in
-  let '(code, relocs) := to_memory (cp_segments cp) in
+  let '(code, relocs) := to_memory (image_segments env lam) in
   mk_program (cp_fv cp) code (globals env relocs).

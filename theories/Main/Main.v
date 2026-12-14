@@ -71,21 +71,30 @@
       the fragment (no primitives, ...). Constants are translated against
       the table [ccode Σ] of compiled constant bodies (Lambda/Ctable.v),
       and L1 evaluates them with that table ([eval (ccode Σ)]).
-    - [Hnm] (section, [no_masks (ccode Σ)]): no compiled constant body has
-      a mask of unused parameters. From it and [wf Σ] come the soundness of
-      the table ([CtableSound.ccode_soundness]: each body is code for the
-      body of its constant) and [ccode_alias_ok]; [ccode_consts] needs
-      only [wf Σ].
+    - [Hmk] (section, [Denote.masks_ok Σ]): genlambda erases the unused
+      parameters of a constant (the dummy [Lint 0] in their place,
+      [Otr.o_mask]); the erasure is sound ([Denote.eval_sound_wt]) when
+      the dummy has a denotation, a constant constructor of tag 0 of an
+      inductive type of [Σ], or when no compiled body has a mask. [wf Σ]
+      alone gives the soundness of the table
+      ([CtableSound.ccode_soundness]: each body is code for the body of its
+      constant), [ccode_alias_ok] and [ccode_consts].
     - [Hgdc] (section, [Slice.const_gd_ok ge]): the global data of the
       constants are not foreign words in field 1 and not [Vinfix] values,
       as [gd_tailcall] / [gd_noinfix] of Refine/Sim.v require (a constant
       whose value is a fixpoint is out of the L3 model).
     - [Hcs1], [Hcs2] ([Sim.const_slots] at [noslot]): the global data that
       the loader puts in the slot of each constant the program names are
-      related ([vrel]) to the constant's L1 value: Vmbytegen's linking,
-      to be discharged with the model of the loader.
-    - [Hvb] ([side_pre] only): the global data of the constants hold no
-      code pointer into the program, the premise of [Static.globals_vb].
+      related ([vrel]) to the constant's L1 value: [Vmsymtable]'s linking
+      (a loader hypothesis). [Pi] is the linked code image (Slice.v): the
+      program's code followed by the code of the bodies of the linked
+      constants ([ge_link ge]), so the slot of a constant may hold a
+      closure into the code of its body.
+    - [Hvb] ([side_pre] only): the code pointers of the global data of the
+      constants are instruction boundaries of the image, the premise of
+      [Static.globals_vb]; [Hlk] ([side_pre] only, [Static.link_wf]): the
+      linked bodies satisfy the compiler's side conditions, so that the
+      static checks cover their code ([side_pre_nolink]: no linked body).
     - [Hwf1], [Hwf2] ([wf_lam #|Γ| li]): the compiler's side conditions
       (immediate constant tags, fewer than 245 non-constant constructors,
       scoping); to be derived from the well-formedness of the inductive
@@ -163,7 +172,7 @@ From VMC.Spec Require Import ConvEta.
 From VMC.Machine Require Import Values Machine.
 From VMC.Machine Require StackCheck CodeBound Pending Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect
+From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect
   ConvLift Conv Ctable CtableSound.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr Safe Boundary.
@@ -301,13 +310,13 @@ Qed.
 
 Section VMConv.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-(** The table of compiled bodies of [Σ] has no masks (Lambda/CtableSound.v). *)
-Context (Hnm : no_masks (ccode Σ)).
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 (** The global data of the constants ([Slice.const_gd_ok]). *)
 Hypothesis (Hgdc : const_gd_ok ge).
-Let Hcc := ccode_soundness Σ wfΣ Hnm.
-Let Halias := ccode_alias_ok Σ wfΣ Hnm.
+Let Hcc := ccode_soundness Σ wfΣ.
+Let Halias := ccode_alias_ok Σ wfΣ.
 
 (** ** One side *)
 
@@ -325,7 +334,7 @@ have Ht : subst (List.rev (rels #|Γ|)) 0 t = t.
 have Hρ : Forall2 (denote Σ) (map (reindex #|Γ|) (rel_env #|Γ|)) (List.rev (rels #|Γ|)).
   apply/Forall2_den_reindex; apply: Forall2_rev; exact: (den_fresh _ 0 #|Γ|).
 have HT' : Σ ;;; Γ' |- subst (List.rev (rels #|Γ|)) 0 t : T by rw Ht.
-have Hok := eval_ok_of_typed Σ wfΣ Γ' Hcc _ _ _ _ _ _ (eval_reindex #|Γ| _ _ _ He) El Hρ HT'.
+have Hok := eval_ok_of_typed Σ wfΣ Γ' Hcc Hmk _ _ _ _ _ _ (eval_reindex #|Γ| _ _ _ He) El Hρ HT'.
 have Hlρ := levels_rel_env #|Γ|.
 have := (eval_ok_ren_all (ccode Σ) (fun l => #|Γ| - S l)).1 _ _ _ Hok.
 rw -/(reindex #|Γ| _) (reindex_invol _ _ (eval_levels _ _ _ _ He Hlρ)).
@@ -389,6 +398,7 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
     (Hvb : forall kn, CodeBound.vb (Static.bset ge lam) (ge_const_val ge kn))
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hwfb : StaticSyn.wf_branches lam)
+    (Hlk : Static.link_wf ge)
     (Hsmall : Boundary.prog_small (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
@@ -400,14 +410,14 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
-have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias Hnm _ _ Htrans) He Hwt Ho.
+have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
 have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) _ v sp a envv x Hwf Hok Hcs Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
   move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
 have Hdyn := compile_program_dyn ge lam ak (ccode Σ) _ v sp a envv x Hwf Hok Hcs Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
-  (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb) (Static.bset_range ge lam) Hsmall
+  (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
@@ -418,6 +428,34 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend).
+Qed.
+
+(** The statement before the linking of constant bodies: with no linked
+    body ([ge_link ge = []]) the code image is the program's code alone. *)
+Corollary side_pre_nolink (Hnl : ge_link ge = []) Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
+    (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
+    (Hwf_lam : wf_lam #|Γ| lam)
+    (Hterm : exists v, eval (ccode Σ) (rel_env #|Γ|) lam v)
+    (P := compile_program ge lam)
+    (Hfv : fv_loaded ge ak lam (rel_env #|Γ|) envv)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
+    (Hvb : forall kn, CodeBound.vb (Static.bset ge lam) (ge_const_val ge kn))
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hwfb : StaticSyn.wf_branches lam)
+    (Hsmall : Boundary.prog_small (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
+    (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
+    (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x) cap)
+    (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x))
+    (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
+    (Hx0 : (x <= length sp)%nat) :
+  Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
+Proof.
+have Hlk : Static.link_wf ge by rw /Static.link_wf Hnl.
+exact: side_pre Hwt Ho Htrans Hwf_lam Hterm Hfv Hcs Hvb Hprog_acc Hwfb Hlk Hsmall Hload Hgd Hstk
+  Hinit Hnocode Hdepth Hx0.
 Qed.
 
 (** ** The main theorem *)
@@ -463,15 +501,15 @@ Proof.
 have [_ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
 have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
 have [v1 He1] := Hterm1; have [v2 He2] := Hterm2.
-have Hok1 := eval_ok_rel_env Γ t1 l1 v1 (vm_lambda_otr _ _ Halias Hnm _ _ Htrans1) He1 Hw1 Ho1.
-have Hok2 := eval_ok_rel_env Γ t2 l2 v2 (vm_lambda_otr _ _ Halias Hnm _ _ Htrans2) He2 Hw2 Ho2.
+have Hok1 := eval_ok_rel_env Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans1) He1 Hw1 Ho1.
+have Hok2 := eval_ok_rel_env Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans2) He2 Hw2 Ho2.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
 have Hr1 := side_reads ak1 acc1 fw1 gdp1 l1 _ v1 sp1 a1 envv1 x1 σ01 σ11 r1 Hwf1' Hok1 Hfv1 Hcs1
   Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1.
 have Hr2 := side_reads ak2 acc2 fw2 gdp2 l2 _ v2 sp2 a2 envv2 x2 σ02 σ12 r2 Hwf2' Hok2 Hfv2 Hcs2
   Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2.
-exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hnm Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
+exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
   (Hconv _ _ He1 He2 Hr1 Hr2)).
 Qed.
 
@@ -531,7 +569,7 @@ End VMConv.
       not provide; see [VmInv.eta_meta]. *)
 Section Typed.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (Hmono : mono_inds Σ) (Heta : eta_meta Σ).
@@ -572,7 +610,7 @@ Theorem vm_conv_sound_typed Γ t1 t2 T1 T2 l1 l2
        conv_val Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound Σ wfΣ Hnm ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) Γ t1 t2 l1 l2
+exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
@@ -606,7 +644,7 @@ Corollary vm_conv_sound_typed_closed t1 t2 T1 T2 l1 l2
        conv_val Σ 0 v1 v2) :
   ∥ Σ ;;; [] |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound_closed Σ wfΣ Hnm ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) t1 t2 l1 l2
+exact: (vm_conv_sound_closed Σ wfΣ Hmk ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   (R_vm_same_type Σ [] t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hcs1 Hcs2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
@@ -633,7 +671,7 @@ End Typed.
       VmEtaCase.v, see [vm_conv_sound_typed_inv'] below. *)
 Section TypedInv.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ) (Hclos : clos_prod Σ)
@@ -675,7 +713,7 @@ Theorem vm_conv_sound_typed_inv Γ t1 t2 T1 T2 l1 l2
        conv_val Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound_typed Σ wfΣ Hnm ge Hgdc Hmono (eta_meta_of_inv Σ wfΣ Hinv Hmono Hclos Hcase)
+exact: (vm_conv_sound_typed Σ wfΣ Hmk ge Hgdc Hmono (eta_meta_of_inv Σ wfΣ Hinv Hmono Hclos Hcase)
   Γ t1 t2 T1 T2 l1 l2 ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   Hty1 Hty2 HT Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
@@ -691,7 +729,7 @@ End TypedInv.
     [eta_inv Σ]). *)
 Section TypedInv'.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ) (Hclos : clos_prod Σ).
@@ -732,7 +770,7 @@ Theorem vm_conv_sound_typed_inv' Γ t1 t2 T1 T2 l1 l2
        conv_val Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound_typed Σ wfΣ Hnm ge Hgdc Hmono (eta_meta_of_inv' Σ wfΣ Hmono Hinv Hclos)
+exact: (vm_conv_sound_typed Σ wfΣ Hmk ge Hgdc Hmono (eta_meta_of_inv' Σ wfΣ Hmono Hinv Hclos)
   Γ t1 t2 T1 T2 l1 l2 ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   Hty1 Hty2 HT Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
@@ -755,7 +793,7 @@ End TypedInv'.
     closures [vm_inv Σ R_vm] was false for every [Σ]. *)
 Section TypedInv''.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
@@ -796,7 +834,7 @@ Theorem vm_conv_sound_typed_inv'' Γ t1 t2 T1 T2 l1 l2
        conv_val Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound_typed Σ wfΣ Hnm ge Hgdc Hmono (eta_meta_of_inv'' Σ wfΣ Hmono Hinv)
+exact: (vm_conv_sound_typed Σ wfΣ Hmk ge Hgdc Hmono (eta_meta_of_inv'' Σ wfΣ Hmono Hinv)
   Γ t1 t2 T1 T2 l1 l2 ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   Hty1 Hty2 HT Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2

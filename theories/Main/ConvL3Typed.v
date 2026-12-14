@@ -47,7 +47,7 @@ From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvM ConvL3Read ConvL3Code ConvL3Whd
   ConvL3Reentry ConvL3Sound ReadyDefs ReadyClos ReadySwitch ConvL3Back ReadyFix ConvL3Fix.
-From VMC.Lambda Require Import Syntax Eval ConvLift Conv OptimizeCorrect Ctable CtableSound.
+From VMC.Lambda   Require Import Syntax Eval ConvLift Conv Denote OtrInst OptimizeCorrect Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -193,8 +193,8 @@ End Whd.
 
 Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-(** The table of compiled bodies of [Σ] has no masks (Lambda/CtableSound.v). *)
-Context (Hnm : no_masks (ccode Σ)).
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
+Context (Hmk : masks_ok Σ).
 Variables (ge : glob_env) (D : odec).
 
 #[local] Abbreviation apply_ok := (apply_ok (ccode Σ)).
@@ -245,7 +245,7 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R sl h f v /\
 { case: Ha Hd => [f h1 r1 Haf|w0 a stk h1 r1 Haf|w0 f0 o h1 r1 Haf] /=.
   - move=> [Hr [ρ [n [b Ev]]]]; subst v; exists f; do 3 (split => //).
     inversion Hy as [ρ' n' b' Hc| | | |]; subst.
-    have [Hnw Hres] := clos_reentry Σ wfΣ Hnm sl k ρ n b 1 Hc ltac:(lia) ltac:(case: Hc; lia).
+    have [Hnw Hres] := clos_reentry Σ wfΣ Hmk sl k ρ n b 1 Hc ltac:(lia) ltac:(case: Hc; lia).
     have [w Hw] := back_apply3 ge D (ccode Σ) R sl h f _ k 1 h1 r1 Hok Hr Hg Haf ltac:(lia) Hnw.
     exists w; split => //; rw -Nat.add_1_r; apply: Hres.
     exact: (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw.
@@ -259,7 +259,7 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R sl h f v /\
     move=> [Hr [ρ [defs [i [args [Ev _]]]]]]; rw Ev in Hy Hr *; exists w0.
     do 3 (split => //).
     inversion Hy as [| | | |? ? ? ? Hft _]; subst.
-    have [Hnw Hres] := fix_eta_reentry Σ wfΣ Hnm sl k ρ defs i args Hft.
+    have [Hnw Hres] := fix_eta_reentry Σ wfΣ Hmk sl k ρ defs i args Hft.
     have [w Hw] := back_apply3 ge D (ccode Σ) R sl h w0 _ k 1 h1 r1 Hok Hr Hg Haf ltac:(lia) Hnw.
     exists w; split => //; apply: Hres.
     exact: (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw. }
@@ -280,7 +280,7 @@ Lemma fun_side_r (R : rside) sl h k f ρ n b m h' r :
 Proof.
 move=> Hok Hg Hy Hf Hm Hmn Haf.
 inversion Hy as [ρ' n' b' Hc| | | |]; subst.
-have [Hnw Hres] := clos_reentry Σ wfΣ Hnm sl k ρ n b m Hc Hm Hmn.
+have [Hnw Hres] := clos_reentry Σ wfΣ Hmk sl k ρ n b m Hc Hm Hmn.
 have [w Hw] := back_apply3 ge D (ccode Σ) R sl h f _ k m h' r Hok Hf Hg Haf Hm Hnw.
 have [Hr' Hg'] := reentry_apply ge D (ccode Σ) R sl h f _ k m h' r w Hok Hf Hg Haf Hw.
 have Hw' := (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw.
@@ -492,8 +492,8 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   have Er2 := read_annot_rtbl ge D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Han2.
   rw Hrtbl in Er1; rw Hrtbl in Er2.
   have Ec : Conv.rtbl Σ ci1 = Conv.rtbl Σ ci2 by apply: rtbl_z_inj; rw -Er1 -Er2.
-  have [Hnw1 Hvt1] := sw_type_reentry Σ wfΣ Hnm sl k ci1 ρ1 pt1 brs1 Hs1.
-  have [Hnw2 Hvt2] := sw_type_reentry Σ wfΣ Hnm sl k ci2 ρ2 pt2 brs2 Hs2.
+  have [Hnw1 Hvt1] := sw_type_reentry Σ wfΣ Hmk sl k ci1 ρ1 pt1 brs1 Hs1.
+  have [Hnw2 Hvt2] := sw_type_reentry Σ wfΣ Hmk sl k ci2 ρ2 pt2 brs2 Hs2.
   have [vt1' Hev1] := back_type3 ge D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1 Hsw1 Hg1 Ht1 Hnw1.
   have [vt2' Hev2] := back_type3 ge D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Hg2 Ht2 Hnw2.
   have [Hrt1 Hgt1] := reentry_type ge D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1 Hsw1 Hg1 Ht1 Hev1.
@@ -540,8 +540,8 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   have [lt [la [lrt' [E [Et [Ea Ert]]]]]] := rtbl_z_cons _ _ _ _ Elrt; subst lrt tag ar.
   have Hin1 : In (lt, la) (Conv.rtbl Σ ci1) by apply: Hin; left.
   have Hin2 : In (lt, la) (Conv.rtbl Σ ci2) by rw -Ec.
-  have [Hsafe1 [Htb1 Hres1]] := sw_branch_reentry Σ wfΣ Hnm sl k ci1 ρ1 pt1 brs1 lt la Hs1 Hin1.
-  have [Hsafe2 [Htb2 Hres2]] := sw_branch_reentry Σ wfΣ Hnm sl k ci2 ρ2 pt2 brs2 lt la Hs2 Hin2.
+  have [Hsafe1 [Htb1 Hres1]] := sw_branch_reentry Σ wfΣ Hmk sl k ci1 ρ1 pt1 brs1 lt la Hs1 Hin1.
+  have [Hsafe2 [Htb2 Hres2]] := sw_branch_reentry Σ wfΣ Hmk sl k ci2 ρ2 pt2 brs2 lt la Hs2 Hin2.
   have Htag1 : 0 < la -> lt < last_non_constant_constructor_tag.
     by move=> /Htb1 H; have := arel_switch_nc R1 _ _ _ _ _ _ _ Har1; lia.
   have Htag2 : 0 < la -> lt < last_non_constant_constructor_tag.
@@ -618,7 +618,7 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
     apply: Forall2_build2; first by rw -(Forall2_length Hty) Hl.
     move=> j d hr Ed Ehr.
     have [tc [Etc Hrun]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hty.
-    have [Hnw Hvr] := fix_type_reentry Σ wfΣ Hnm sl0 k ρ defs i0 args j d Hft Ed.
+    have [Hnw Hvr] := fix_type_reentry Σ wfΣ Hmk sl0 k ρ defs i0 args j d Hft Ed.
     have [vt [Hev [Hrd Hgd]]] := fix_type_run ge D (ccode Σ) R sl0 h f ρ defs i0 b i fs cs tcs inf j d tc
       hr.1 hr.2 (so_fw_code _ _ _ _ HR) HR Hr Hg Hrf Ed Etc Hrun Hnw.
     have Hev' := (eval_sl_ok (ccode Σ) sl0).1 _ _ _ Hev.

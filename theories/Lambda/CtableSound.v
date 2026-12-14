@@ -5,8 +5,7 @@
       constant it names ([alias_ok], OptimizeCorrect.v);
     - [ccode_soundness]: the code of a compiled body is code ([otr]) for the
       body of its constant, which the empty universe instance leaves
-      unchanged ([ccode_sound], Denote.v), provided no constant of [Σ] has an
-      unused parameter ([no_masks]);
+      unchanged ([ccode_sound], Denote.v);
     - [ccode_consts]: a compiled body names only constants that evaluate
       ([consts_ok], Ctable.v), as does the code the VM runs for any term
       ([vm_lambda_consts]: [get_alias] returns such names, and the
@@ -22,7 +21,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes Environment EnvironmentTyping.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICReflect PCUICReduction PCUICTyping
   PCUICSize PCUICUnivSubst.
-From VMC.Lambda Require Import Syntax Translate Optimize Ctable Otr Denote OptimizeCorrect.
+From VMC.Lambda  Require Import Syntax Translate Optimize Ctable Otr Denote OtrInst OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -106,7 +105,7 @@ by case: d {Hf Hn} => [cb'|mib] /=; case: (eqb_spec k kn) => [/Hk []|_].
 Qed.
 
 Section Sound.
-Context {cf : checker_flags} (Σ : global_env) (wfΣ : wf Σ) (Hnm : no_masks (ccode Σ)).
+Context {cf : checker_flags} (Σ : global_env) (wfΣ : wf Σ).
 
 Let Hfresh := wf_fresh_decls Σ wfΣ.
 
@@ -133,7 +132,6 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
     have := fresh_decls_app _ _ Hf => Hf'; inversion Hf' as [|? ? ? _ Hfr]; subst.
     exact: lookup_global_fresh Hl Hfr.
   by case: d {Hdecl Hf Edecl} => [cb|mib] /=; case: (eqb_spec k kn) => [/Hk []|_].
-have Hnm' : no_masks (ccode_decls Σ rest) by move=> k m lb /Hsub /Hnm.
 split.
 - move=> k k'; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
     case: (eqb_spec k kn) => [->|_]; try exact: IHa; last by case.
@@ -159,7 +157,7 @@ split.
   case Hcl: (closedu 0 b); last by case.
   case Ev: vm_lambda_of_term => [lb'|]; last by case.
   move=> [_ <-]; exists cb, b; do 2 split => //; split; first exact: closedu_subst_instance.
-  exact: (vm_lambda_otr _ _ IHa Hnm' _ _ Ev).
+  exact: (vm_lambda_otr _ _ IHa (fun k m lb H => Hsub _ _ H) _ _ Ev).
 Qed.
 
 Theorem ccode_alias_ok : alias_ok Σ (ccode Σ).

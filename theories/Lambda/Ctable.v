@@ -122,3 +122,55 @@ Fixpoint consts_ok (G : ctable) (l : lambda) : bool :=
 Definition consts_defs (G : ctable) (defs : list lfixdef) : bool :=
   forallb (fun '(mk_lfixdef _ ty bd) => consts_ok G ty && consts_ok G bd) defs.
 
+
+(** The mask of a compiled body is the one [body_mask] computes from its
+    code. *)
+Lemma ccode_decls_mask Σ decls k m lb :
+  ccode_decls Σ decls k = Some (BCdefined m lb) -> m = body_mask lb.
+Proof.
+elim: decls => [|[kn [cb|mib]] decls IH] //=; case: (eqb k kn) => //.
+move=> [E]; move: E; rw /compile_constant_body.
+case: (cst_universes cb) => [|?]; last by [].
+case: (cst_body cb) => [b|]; last by [].
+case: (alias_target b) => [?|] //; case: closedu => //.
+by case: vm_lambda_of_term => [lb'|] // [<- <-].
+Qed.
+
+Lemma ccode_mask Σ k m lb : ccode Σ k = Some (BCdefined m lb) -> m = body_mask lb.
+Proof. exact: ccode_decls_mask. Qed.
+
+(** [Vmbytegen.skip_suffix] keeps the positions that are not [true]. *)
+Lemma nth_skip_suffix l i : nth i (skip_suffix l) true = nth i l true.
+Proof.
+rw /skip_suffix.
+suff : match skip_suffix_aux l with
+       | None => forall i, nth i l true = true
+       | Some l' => forall i, nth i l' true = nth i l true
+       end.
+  by case: skip_suffix_aux => [l'|] H; rw H //; case: i.
+clear i; elim: l => [|b l IH] /=; first by case.
+case E: (skip_suffix_aux l) IH => [l'|] /= IH.
+- by move=> -[|j] //=.
+- case: b => /= -[|j] //=.
+  by rw IH; case: j.
+Qed.
+
+Lemma nth_map_seq (f : nat -> bool) s n i :
+  nth i (map f (seq s n)) true = if i <? n then f (s + i) else true.
+Proof.
+elim: n s i => [|n IH] s [|i] //=; first by rw Nat.add_0_r.
+by rw IH Nat.add_succ_r.
+Qed.
+
+(** An erased parameter of a compiled body does not occur in it. *)
+Lemma body_mask_dead lb i :
+  mask_keep (body_mask lb) i = false ->
+  exists ids b, lb = Llam ids b /\ i < #|ids| /\ occurs (#|ids| - 1 - i) b = false.
+Proof.
+case: lb; try by rw /mask_keep /body_mask /=; case: i.
+move=> ids b; rw /mask_keep /body_mask /= nth_skip_suffix nth_map_seq => H.
+exists ids, b; split; first by [].
+move: H; case: (Nat.ltb_spec i #|ids|) => Hi H; last by [].
+split; first by [].
+by rw (_ : #|ids| - 1 - i = #|ids| - (0 + i) - 1); first lia.
+Qed.

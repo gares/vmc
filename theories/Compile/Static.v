@@ -479,9 +479,9 @@ have : (0 <= item_size it)%Z by case: it => * /=; lia.
 rw [isize _]/=. lia.
 Qed.
 
-(** The function codes. *)
+(** The function codes, and the main codes of the linked bodies. *)
 Lemma segs_lcheck segs qs rest :
-  Forall seg_ok segs -> (1 <= qs)%Z ->
+  Forall (fun s => seg_ok s \/ Forall (fun i => kok i) s) segs -> (1 <= qs)%Z ->
   placed qs (concat (map emit_code segs) ++ rest) ->
   (forall q, In q (starts qs (concat (map wins_code segs))) -> B q) ->
   forall q, In q (starts qs (concat (map wins_code segs))) ->
@@ -502,8 +502,13 @@ elim: segs qs => [|seg segs IH] qs Hok Hqs Hp Hst q /=.
   move/in_starts_app. rw Ew. case=> Hq; last exact: H2.
   have Hst1 : forall q, In q (starts qs (wins_code seg)) -> B q.
   { move=> q' Hq'. apply: Hst. apply/in_starts_app. by left. }
-  case: (seg_lcheck seg qs _ Hseg Hqs Hp Hst1 q Hq) => [->|H]; last by right.
-  apply: H2. exact: starts_head.
+  case: Hseg => [Hseg|Hk].
+  + case: (seg_lcheck seg qs _ Hseg Hqs Hp Hst1 q Hq) => [->|H]; last by right.
+    apply: H2. exact: starts_head.
+  + have Hp' : placed qs (concat (wins_code seg) ++ concat (map emit_code segs) ++ rest).
+      by rw -emit_code_wins.
+    case: (wins_lcheck (wins_code seg) qs _ (kok_wins seg Hk) Hp' Hst1 q Hq) => [->|H]; last by right.
+    apply: H2. rw -Ew. exact: starts_head.
 Qed.
 End Win.
 
@@ -602,9 +607,10 @@ Proof. elim: segs => [|seg segs IH] //=. by rw concat_app IH emit_code_wins. Qed
 Section Program.
 Variables (ge : glob_env) (lam : lambda).
 
-Definition prog_wins : list (list item) := concat (map wins_code (cp_segments (compile ge lam))).
+Definition prog_wins : list (list item) := concat (map wins_code (image_segments ge lam)).
 
-(** The instruction boundaries of the program: the starts of its windows,
+(** The instruction boundaries of the code image (the program and the
+    linked bodies, [Bytegen.image_segments]): the starts of its windows,
     and its end. *)
 Definition bset (q : Z) : bool := existsb (Z.eqb q) (starts 0 prog_wins).
 
@@ -639,24 +645,27 @@ Qed.
 Lemma bset_range q : bset q -> (0 <= q <= Z.of_nat (length (pg_code (compile_program ge lam))))%Z.
 Proof. move/bset_spec/starts_range. by rw code_length prog_items_wins. Qed.
 
-Theorem compiled_lcheck n : wf_lam n lam -> wf_branches lam ->
+(** The bodies of the linked constants satisfy the compiler's side
+    conditions, as the program does. *)
+Definition link_wf : Prop := Forall (fun kb => wf_lam 0 kb.2 /\ wf_branches kb.2) (ge_link ge).
+
+Theorem compiled_lcheck n : wf_lam n lam -> wf_branches lam -> link_wf ->
   forall q, bset q -> lcheck bset (pg_code (compile_program ge lam)) q.
 Proof.
-move=> Hwf Hwb q Hq.
+move=> Hwf Hwb Hlk q Hq.
 have Hlen := code_length. have Hlpos := bset_lpos.
 move: Hlen Hq. rw /compile_program.
 case Em: to_memory => [code relocs] /= Hlen /bset_spec Hq.
-have Hpl := program_placed ge lam id n code relocs Hwf Em.
+have Hpl := image_placed ge lam id n code relocs Hwf
+  ltac:(by apply/Forall_forall => kb /(proj1 (Forall_forall _ _) Hlk) []) Em.
 have Hend : lcheck bset code (isize (prog_items ge lam)).
 { rw /lcheck /decode /fetch. case: Z.ltb_spec => _ //. rw -Hlen Nat2Z.id.
   by rw (proj2 (nth_error_None _ _) (le_n _)). }
 have Hst : forall q, In q (starts 0 prog_wins) -> bset q by move=> q' /bset_spec.
 have [main [funs [Es [Hmain Hfuns]]]] := compile_segments_ok ge lam n Hwf Hwb.
-move: Hpl Hq Hst Hend. rw /prog_items /prog_wins Es. cbn [map concat].
-move=> Hpl Hq Hst Hend.
 (* the main code is not empty *)
 have Hm1 : (1 <= isize (emit_code main))%Z.
-{ move: Es. rw /compile. case Ec: compile_lam => [cont st] /= [Em1 _].
+{ move: (Es). rw /compile. case Ec: compile_lam => [cont st] /= [Em1 _].
   have [i [k [Ecode Hi]]] := compile_lam_head ge n empty_comp_env lam 0 [Kstop] init_cstate cont st erefl Hwf Ec.
   have [j [k' [Ej Hj]]] : exists j k', main = j :: k' /\ forall x, j <> Klabel x.
   { rw -Em1 Ecode /ensure_stack_capacity. case: Nat.ltb.
@@ -664,6 +673,14 @@ have Hm1 : (1 <= isize (emit_code main))%Z.
     - exists i, k. split=> // x Ex. by rw Ex in Hi. }
   rw Ej emit_code_step isize_app. have := step1_size j k' Hj.
   have := isize_nonneg (emit_code (step1 (j :: k')).2). lia. }
+move: Hpl Hq Hst Hend. rw /prog_items /prog_wins /image_segments Es. cbn [map concat app].
+have {}Hfuns : Forall (fun s => seg_ok s \/ Forall (fun i => kok i) s)
+    (funs ++ link_segments ge (next_label ge lam) (ge_link ge)).
+  apply: app_Forall; last exact: (link_segments_ok _ _ _ Hlk).
+  by apply/Forall_forall => s Hs; left; move: Hfuns => /Forall_forall; apply.
+move: Hfuns; clear Es; generalize (funs ++ link_segments ge (next_label ge lam) (ge_link ge)).
+clear funs => funs Hfuns.
+move=> Hpl Hq Hst Hend.
 move: (Hpl) => /placed_app [Hpm Hpf].
 have Hfuns' := segs_lcheck ge code (globals ge relocs) (prog_lpos ge lam) bset Hlpos funs
   (isize (emit_code main)) [] Hfuns Hm1.

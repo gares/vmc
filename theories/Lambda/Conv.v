@@ -202,7 +202,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICRedTypeIrrelevance PCUICInduction PCUICClosedTyp PCUICInversion PCUICConversion
   PCUICSpine PCUICClassification PCUICValidity.
 From VMC.Spec Require Import ConvEta.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OptimizeCorrect ConvLift.
+From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect ConvLift.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -696,9 +696,10 @@ Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 (** The table of compiled bodies of [Σ]: its bodies are code for the
     bodies of their constants ([ccode_sound]), its aliases unfold to the
-    constants they name and it erases no argument ([alias_ok],
-    [no_masks], OptimizeCorrect.v; for the translation only). *)
-Context (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hnm : no_masks (ccode Σ)).
+    constants they name ([alias_ok], OptimizeCorrect.v), and the dummy
+    argument of genlambda's erasure of unused parameters has a denotation
+    ([masks_ok], Denote.v). *)
+Context (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok Σ).
 Local Abbreviation lot := (lambda_of_term Σ (ccode Σ)).
 Local Abbreviation eval := (eval (ccode Σ)).
 Local Abbreviation eval_args := (eval_args (ccode Σ)).
@@ -737,12 +738,12 @@ Lemma eval_den Γ k ρ l v s σ :
 Proof.
   move=> He El /Forall2_den_reindex Hρ Hok Hcl [Γ' [Hlb [T HT]]].
   have He' := eval_reindex k _ _ _ He.
-  have [t' [Hr Hd]] := eval_sound_otr Σ wfΣ Γ' Hcc _ _ _ _ _ _ He' El Hρ HT.
+  have [t' [Hr Hd]] := eval_sound_otr Σ wfΣ Γ' Hcc Hmk _ _ _ _ _ _ He' El Hρ HT.
   exists t'; split; first exact: ctx_lb_red Hlb Hr.
   split => //.
   move: Hok; rw ok_split => /andP [Hc Hl].
   rw /ok (eval_levels k _ _ _ He Hl) andbT -(codeok_ren (fun l => k - S l)).
-  apply: (eval_codeok _ _ _ (ccode_closed Σ wfΣ Hcc) (eval_wt_ar Σ wfΣ Γ' Hcc _ _ _ _ _ He' El Hρ (iswelltyped HT))).
+  apply: (eval_codeok _ _ _ (ccode_closed Σ wfΣ Hcc) (eval_wt_ar Σ wfΣ Γ' Hcc Hmk _ _ _ _ _ He' El Hρ (iswelltyped HT))).
   - rw forallb_map; apply: forallb_impl_Forall Hc.
     by apply/Forall_forall => x _; rw /reindex codeok_ren.
   - by rw length_map.
@@ -2493,7 +2494,7 @@ Theorem conv_term_sound Γ t1 t2 l1 l2 v1 v2 :
   R Γ t1 t2 -> conv_val Σ #|Γ| v1 v2 ->
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-by move=> /(vm_lambda_otr _ _ Halias Hnm) E1 /(vm_lambda_otr _ _ Halias Hnm) E2;
+by move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) E1 /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) E2;
   apply: conv_term_sound_otr.
 Qed.
 
@@ -2504,7 +2505,7 @@ Corollary conv_term_sound_lot Γ t1 t2 l1 l2 v1 v2 :
   R Γ t1 t2 -> conv_val Σ #|Γ| v1 v2 ->
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-by move=> /(lot_otr _ _ Halias Hnm) E1 /(lot_otr _ _ Halias Hnm) E2; apply: conv_term_sound_otr.
+by move=> /(lot_otr _ _ Halias (fun _ _ _ H => H)) E1 /(lot_otr _ _ Halias (fun _ _ _ H => H)) E2; apply: conv_term_sound_otr.
 Qed.
 
 End Sound.

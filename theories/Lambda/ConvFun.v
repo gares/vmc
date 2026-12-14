@@ -61,7 +61,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
 From VMC.Spec Require Import ConvEta.
-From VMC.Lambda Require Import Syntax Eval Optimize Ctable Denote OptimizeCorrect Conv.
+From VMC.Lambda  Require Import Syntax Eval Optimize Ctable Denote OtrInst OptimizeCorrect Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -726,7 +726,7 @@ Qed.
     ([vm_inv]) implies their [=η]-convertibility. *)
 Corollary conv_term_fun_sound {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ)
     (R : context -> term -> term -> Prop) (HR : vm_inv Σ R)
-    (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hnm : no_masks (ccode Σ))
+    (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok Σ)
     (sort_eqb : sort -> sort -> bool) fuel t1 t2 l1 l2 :
   (forall s1 s2, sort_eqb s1 s2 -> compare_sort Σ Conv s1 s2) ->
   vm_lambda_of_term Σ (ccode Σ) t1 = Some l1 -> vm_lambda_of_term Σ (ccode Σ) t2 = Some l2 ->
@@ -734,5 +734,5 @@ Corollary conv_term_fun_sound {cf : checker_flags} (Σ : global_env_ext) (wfΣ :
   ∥ Σ ;;; [] |- t1 =η t2 ∥.
 Proof.
   move=> Hs E1 E2 HR12 /(conv_closed_fun_sound _ _ _ _ _ Hs) [v1 [v2 [H1 [H2 H]]]].
-  exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hnm [] t1 t2 l1 l2 v1 v2).
+  exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk [] t1 t2 l1 l2 v1 v2).
 Qed.

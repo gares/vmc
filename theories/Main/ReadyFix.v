@@ -39,11 +39,11 @@ Definition slots_fix (sl : nat -> Prop) (K n : nat) : nat -> Prop :=
 
 Section Fix.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-(** The table of compiled bodies of [Σ] has no masks (Lambda/CtableSound.v). *)
-Context (Hnm : no_masks (ccode Σ)).
+(** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
+Context (Hmk : masks_ok Σ).
 (** The function slots ([ReadyDefs.slots_ok]). *)
 Variable (sl : nat -> Prop).
-Let Hcc := ccode_soundness Σ wfΣ Hnm.
+Let Hcc := ccode_soundness Σ wfΣ.
 Let Hccons := ccode_consts Σ wfΣ.
 Local Abbreviation fixok := (fixok (ccode Σ)).
 Local Abbreviation swok := (swok (ccode Σ)).
@@ -97,12 +97,12 @@ have Hkty : consts_ok (ccode Σ) (lf_type d).
   by move: (nth_error_forallb Hj (fix_typed_consts _ _ _ _ _ Hft)); case: d {Hj Hot Hcl} => r ty bd
     /= /andP [].
 split.
-- apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons sl (fun l => K - S l) Ξ ρ (lf_type d) (dtype dd) σ _ _
+- apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons Hmk sl (fun l => K - S l) Ξ ρ (lf_type d) (dtype dd) σ _ _
     Hot _ Hs Hcl Hkty Hco Hfρ).
     exact: slots_Hsl_K Σ wfΣ sl Ξ K HK Hsl.
   exact/Forall2_den_reindex.
 - move=> vt He.
-  have [t' [Hr [Hd Hok]]] := eval_den Σ wfΣ Hcc Ξ K ρ _ vt _ σ ((eval_ok_eval (ccode Σ)).1 _ _ _ He) Hot Hρ Hoρ Hcl
+  have [t' [Hr [Hd Hok]]] := eval_den Σ wfΣ Hcc Hmk Ξ K ρ _ vt _ σ ((eval_ok_eval (ccode Σ)).1 _ _ _ He) Hot Hρ Hoρ Hcl
     (wt_in_of _ _ _ (iswelltyped Hs)).
   apply: typed_vready => //.
   + exists Ξ, t'; do 2 (split => //); split => //.
@@ -174,12 +174,12 @@ have Hdv : Forall2 (den Σ (S K)) [fresh_var K] [tRel 0].
   by have := den_fresh Σ K 1; rw Nat.add_1_r.
 have Hff : fixok (Vfix ρ defs i args) := swok_fixok _ _ Hsf.
 split.
-- apply: (not_wrong_apply_ren_sl Σ wfΣ Hcc Hccons sl (fun l => S K - S l) Ξ' _ _ _ [tRel 0] _ Hdf'
+- apply: (not_wrong_apply_ren_sl Σ wfΣ Hcc Hccons Hmk sl (fun l => S K - S l) Ξ' _ _ _ [tRel 0] _ Hdf'
     ((Forall2_den_reindex Σ _ _ _).1 Hdv) (iswelltyped Happ)) => //.
   exact: slots_Hsl_K Σ wfΣ sl Ξ' (S K) HΞ' Hsl'.
 - move=> w Hw.
   have Hovs : forallb (ok (S K)) [fresh_var K] by have := ok_fresh (S K) K 1 ltac:(lia).
-  have [t' [Hr' [Hd' Hok']]] := apply_den Σ wfΣ Hcc Ξ' (S K) _ _ w _ [tRel 0]
+  have [t' [Hr' [Hd' Hok']]] := apply_den Σ wfΣ Hcc Hmk Ξ' (S K) _ _ w _ [tRel 0]
     ((eval_ok_eval (ccode Σ)).2.2 _ _ _ Hw) Hdf' Hdv (ok_mono K (S K) _ ltac:(lia) Hof) Hovs
     (wt_in_of _ _ _ (iswelltyped Happ)).
   apply: typed_vready => //.

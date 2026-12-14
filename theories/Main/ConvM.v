@@ -58,7 +58,7 @@ From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix Main.
-From VMC.Lambda Require Import Syntax Translate Optimize OptimizeCorrect Eval Conv VmInv Ctable.
+From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst OptimizeCorrect Eval Conv VmInv Ctable.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -434,7 +434,7 @@ End Machine.
     [Main.vm_conv_sound] with [Hconv] stated on [conv_val_m]. *)
 Section VMConvM.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
@@ -468,7 +468,7 @@ Theorem vm_conv_sound_m Γ t1 t2 l1 l2
        conv_val_m ge Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound Σ wfΣ Hnm ge Hgdc R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2
@@ -481,7 +481,7 @@ End VMConvM.
     as [Main.vm_conv_sound_typed]). *)
 Section VMConvMTyped.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (Hmono : mono_inds Σ) (Heta : eta_meta Σ).
@@ -515,7 +515,7 @@ Theorem vm_conv_sound_m_typed Γ t1 t2 T1 T2 l1 l2
        conv_val_m ge Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound_m Σ wfΣ Hnm ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m Σ wfΣ Hmk ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2

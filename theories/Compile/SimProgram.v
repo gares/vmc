@@ -21,15 +21,20 @@
     bodies of the constants, and the theorems assume the linking
     hypothesis [const_slots] (Sim.v) on the global data. The value of a
     defined constant is a value of its own code (e.g. a closure pointing
-    into it), which the linker places outside the code of the term. The
-    theorems with suffix [_ext] therefore run the program inside any code
-    [c] and global data [gd] that extend the program's
-    ([prefix (pg_code P) c], [prefix (pg_globals P) gd]: the linked
-    image, the code segments of the constants placed after the term's),
-    with any label positions [lpos] that agree with the program's on its
-    labels ([prog_labels]): the code of the constants may then be related
-    with its own labels (numbered apart from the program's). The theorems
-    without suffix are the special case of the program alone. *)
+    into it), which the linker places outside the code of the term.
+    [compile_program] (Emit.v) is therefore the linked code image: the
+    program's code at position 0, then the code of the bodies of the
+    linked constants ([ge_link ge], Bytegen.image_segments), with one
+    global data table; [prog_lpos] resolves the labels of the whole image.
+    The program's own items ([term_items]) are placed in it with no
+    assumption on the linked bodies ([program_placed]: a label of the
+    program is resolved by its first definition), the whole image when the
+    bodies satisfy [wf_lam] ([image_placed], [SimLabels.image_labels]).
+    The theorems with suffix [_ext] run the program inside any code [c]
+    and global data [gd] that extend the image's ([prefix (pg_code P) c],
+    [prefix (pg_globals P) gd]), with any label positions [lpos] that
+    agree with the image's on its labels ([prog_labels]). The theorems
+    without suffix are the special case of the image itself. *)
 
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
@@ -221,6 +226,58 @@ case: it => [w|l back|l|r] /=.
   by rw nth_error_map HR2 nth_error_app1 ?Hid //; apply: nth_error_Some_length Hid.
 Qed.
 
+(** Assembling a concatenation. *)
+Lemma assemble_app lbls pos a b relocs :
+  assemble lbls pos (a ++ b) relocs =
+  let '(ws1, r1) := assemble lbls pos a relocs in
+  let '(ws2, r2) := assemble lbls (pos + isize a) b r1 in (ws1 ++ ws2, r2).
+Proof.
+elim: a pos relocs => [|it a IH] pos relocs /=.
+  by rw Z.add_0_r; case: assemble.
+have E1 : (pos + (1 + isize a) = pos + 1 + isize a)%Z by lia.
+have E0 : (pos + (0 + isize a) = pos + isize a)%Z by lia.
+case: it => [w|l bk|l|r]; cbn [assemble item_size]; rw ?E1 ?E0 ?IH.
+- case: (assemble lbls (pos + 1) a relocs) => ws1 r1.
+  by case: (assemble lbls (pos + 1 + isize a) b r1).
+- case: (assemble lbls (pos + 1) a relocs) => ws1 r1.
+  by case: (assemble lbls (pos + 1 + isize a) b r1).
+- by [].
+- case: enter => id r0. rw IH. case: (assemble lbls (pos + 1) a r0) => ws1 r1.
+  by case: (assemble lbls (pos + 1 + isize a) b r1).
+Qed.
+
+(** [assemble] only adds relocations. *)
+Lemma assemble_relocs lbls pos its relocs ws relocs' :
+  assemble lbls pos its relocs = (ws, relocs') -> exists R, relocs' = relocs ++ R.
+Proof.
+elim: its pos relocs ws relocs' => [|it its IH] pos relocs ws relocs' /=.
+  by case=> _ <-; exists []; rw app_nil_r.
+case: it => [w|l bk|l|r]; cbn [assemble].
+- by case E: assemble => [ws0 r0] [_ <-]; exact: IH E.
+- by case E: assemble => [ws0 r0] [_ <-]; exact: IH E.
+- exact: IH.
+- case Ee: enter => [id r1]; case E: assemble => [ws0 r0] [_ <-].
+  have [[R1 HR1] _] := enter_spec _ _ _ _ Ee.
+  have [R2 ->] := IH _ _ _ _ E. by exists (R1 ++ R2); rw HR1 app_assoc.
+Qed.
+
+Lemma label_positions_app q a b :
+  label_positions q (a ++ b) = label_positions q a ++ label_positions (q + isize a) b.
+Proof.
+elim: a q => [|it a IH] q /=; first by rw Z.add_0_r.
+have E1 : (q + (1 + isize a) = q + 1 + isize a)%Z by lia.
+have E0 : (q + (0 + isize a) = q + isize a)%Z by lia.
+by case: it => [w|l bk|l|r]; cbn [item_size]; rw ?E1 ?E0 IH.
+Qed.
+
+Lemma assoc_label_app_in l A B :
+  In l (map fst A) -> assoc_label l (A ++ B) = assoc_label l A.
+Proof.
+elim: A => [|[l' p] A IH] //= [El|Hin].
+- by subst l'; rw Nat.eqb_refl.
+- by case: Nat.eqb => //; exact: IH.
+Qed.
+
 (** The segments of a program, placed one after the other. *)
 Lemma placed_segments ge c gd lpos q segs :
   placed ge c gd lpos q (concat (map emit_code segs)) ->
@@ -285,6 +342,9 @@ Qed.
 
 (** ** The whole program *)
 
+Lemma prefix_refl {A} (l : list A) : prefix l l.
+Proof. by exists []; rw app_nil_r. Qed.
+
 Lemma star_halt_det c gd s s1 s' :
   star c gd s s1 -> star c gd s s' -> step_rel c gd s' (Halt s') -> star c gd s1 s'.
 Proof.
@@ -309,39 +369,83 @@ Variables (ge : glob_env) (lam : lambda) (ak : nat -> nat).
 (** The compiled bodies of the global constants. *)
 Variable (G : ctable).
 
-(** The emitted items of the program and its label positions. *)
-Definition prog_items : list item := concat (map emit_code (cp_segments (compile ge lam))).
+(** The emitted items of the code image ([Emit.compile_program]: the
+    program, then the linked bodies [ge_link ge]) and its label positions;
+    the items of the program alone, a prefix. *)
+Definition prog_items : list item := concat (map emit_code (image_segments ge lam)).
 Definition prog_lpos (l : label) : Z := assoc_label l (label_positions 0 prog_items).
+Definition term_items : list item := concat (map emit_code (cp_segments (compile ge lam))).
+Definition link_items : list item :=
+  concat (map emit_code (link_segments ge (next_label ge lam) (ge_link ge))).
 
-(** The labels of the program. *)
+Lemma prog_items_app : prog_items = term_items ++ link_items.
+Proof. by rw /prog_items /image_segments map_app concat_app. Qed.
+
+(** The labels of the code image. *)
 Definition prog_labels : list label := ilabels prog_items.
 
+(** The items of the program are placed in the code image, with the label
+    positions of the image: a label of the program is resolved by its
+    first definition, in the program. *)
 Lemma program_placed n code relocs :
-  wf_lam n lam -> to_memory (cp_segments (compile ge lam)) = (code, relocs) ->
-  placed ge code (globals ge relocs) prog_lpos 0 prog_items.
+  wf_lam n lam -> to_memory (image_segments ge lam) = (code, relocs) ->
+  placed ge code (globals ge relocs) prog_lpos 0 term_items.
 Proof.
 move=> Hwf E.
+have Hnd : NoDup (map fst (label_positions 0 term_items)).
+  rw label_positions_fst /term_items ldefs_concat map_map.
+  have -> : forall s, map (fun l => ldefs (emit_code l)) s = map deflabels s.
+    by elim=> //= s0 s IH; rw IH emit_ldefs.
+  exact: compile_labels Hwf.
+move: E; rw /to_memory -/prog_items.
+have -> : assemble (label_positions 0 prog_items) 0 prog_items [] =
+  assemble (label_positions 0 prog_items) 0 (term_items ++ link_items) [] by rw -prog_items_app.
+rw assemble_app.
+case E1: assemble => [ws1 r1]; case E2: assemble => [ws2 r2] [<- <-].
+have [R ->] := assemble_relocs _ _ _ _ _ _ E2.
+apply: (placed_prefix _ ws1 _ (globals ge (r1 ++ R)) _ _ _ _ (ex_intro _ ws2 erefl)
+  (prefix_refl _)).
+have Hl : forall l p, In (l, p) (label_positions 0 term_items) ->
+    assoc_label l (label_positions 0 prog_items) = p.
+{ move=> l p Hin; rw prog_items_app label_positions_app assoc_label_app_in.
+  + by apply/in_map_iff; exists (l, p).
+  + exact: assoc_label_In Hnd Hin. }
+have [Hp _] := assemble_placed ge ws1 (r1 ++ R) (label_positions 0 prog_items) term_items 0 []
+  ws1 r1 E1 ltac:(by move=> k; rw /fetch Z.add_0_l; case: Z.ltb_spec; [lia|rw Nat2Z.id])
+  ltac:(by exists R) Hl.
+exact: Hp.
+Qed.
+
+(** The whole code image is placed, when the linked bodies are well
+    scoped (their labels are then distinct from the program's). *)
+Lemma image_placed n code relocs :
+  wf_lam n lam -> Forall (fun kb => wf_lam 0 kb.2) (ge_link ge) ->
+  to_memory (image_segments ge lam) = (code, relocs) ->
+  placed ge code (globals ge relocs) prog_lpos 0 prog_items.
+Proof.
+move=> Hwf Hl E.
 have Hnd : NoDup (map fst (label_positions 0 prog_items)).
   rw label_positions_fst /prog_items ldefs_concat map_map.
   have -> : forall s, map (fun l => ldefs (emit_code l)) s = map deflabels s.
     by elim=> //= s0 s IH; rw IH emit_ldefs.
-  exact: compile_labels Hwf.
+  exact: image_labels Hwf Hl.
 have [Hp _] := assemble_placed ge code relocs (label_positions 0 prog_items) prog_items 0 [] code
   relocs E ltac:(by move=> k; rw /fetch Z.add_0_l; case: Z.ltb_spec; [lia|rw Nat2Z.id])
   ltac:(by exists []; rw app_nil_r) (fun l p => assoc_label_In _ l p Hnd).
 exact: Hp.
 Qed.
 
-(** The program in a code and global data extending its own, with label
-    positions agreeing with its own on its labels. *)
+(** The program in a code and global data extending the code image, with
+    label positions agreeing with the image's on its labels. *)
 Lemma program_placed_ext n code relocs c gd lpos :
-  wf_lam n lam -> to_memory (cp_segments (compile ge lam)) = (code, relocs) ->
+  wf_lam n lam -> to_memory (image_segments ge lam) = (code, relocs) ->
   prefix code c -> prefix (globals ge relocs) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
-  placed ge c gd lpos 0 prog_items.
+  placed ge c gd lpos 0 term_items.
 Proof.
 move=> Hwf E Hc Hg Hl.
-apply: (placed_lpos _ _ _ prog_lpos) => [l Hin|]; first by rw Hl.
+apply: (placed_lpos _ _ _ prog_lpos) => [l Hin|].
+  by rw Hl // /prog_labels prog_items_app ilabels_app; apply: in_or_app; left.
 exact: placed_prefix Hc Hg (program_placed _ _ _ Hwf E).
 Qed.
 
@@ -368,7 +472,7 @@ have Hpl := program_placed_ext _ _ _ c gd lpos Hwf.
 rw /compile_program.
 case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hg Hl Hcs HFV.
 have {}Hpl := Hpl _ _ erefl Hc Hg Hl.
-move: Hpl HFV; rw /prog_items /compile.
+move: Hpl HFV; rw /term_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.
 have Hfuns := placed_segments _ _ _ _ _ _ Hpf.
@@ -394,8 +498,6 @@ split => //; split; first by rw Eq.
 by apply: SR_stop; rw Eq; exact: Hd.
 Qed.
 
-Lemma prefix_refl {A} (l : list A) : prefix l l.
-Proof. by exists []; rw app_nil_r. Qed.
 
 (** The program alone. *)
 Theorem compile_program_run ρ v sp a envv x :
