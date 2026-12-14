@@ -151,6 +151,7 @@ Definition emit_instr (i : instruction) : list item :=
       if (n <=? 1)%nat then [Word (op GETFIELD0 + Z.of_nat n)]
       else [Word (op GETFIELD); Zn n]
   | Kensurestackcapacity size => [Word (op ENSURESTACKCAPACITY); Zn size]
+  | Kproj n => [Word (op PROJ); Zn n]
   | Kstop => [Word (op STOP)]
   end.
 

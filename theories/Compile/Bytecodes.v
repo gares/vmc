@@ -7,7 +7,7 @@
 
     Not copied, because the slice never emits them: [Kclosurecofix]
     (cofixpoints), [Kgetglobal], [Ksubstinstance] (constants, universes), [Ksetfield],
-    [Kproj], [Kbranch] (only emitted for primitives), [Kprim], [Kcamlprim].
+    [Kbranch] (only emitted for primitives), [Kprim], [Kcamlprim].
     [Ksequence] is not an instruction here: the compiled program is kept as
     the list of its code segments (main code, then the function codes), see
     Bytegen.v. Structured constants are [Const_b0] (constant
@@ -75,7 +75,8 @@ Inductive instruction :=
 | Kpushfields (n : nat)
 | Kfield (n : nat)                        (* accu = accu[n] *)
 | Kstop
-| Kensurestackcapacity (n : nat).
+| Kensurestackcapacity (n : nat)
+| Kproj (n : nat)                         (* index of the projected field *).
 
 Abbreviation bytecodes := (list instruction).
 

@@ -2,7 +2,8 @@
 
     A port of rocq/kernel/vmbytegen.ml on the lambda IR
     ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase], [Lsort],
-    [Lind], [Lprod], [Llet], [Lval], [Lfix], theories/Lambda/Syntax.v). Each definition names the OCaml function it
+    [Lind], [Lprod], [Llet], [Lval], [Lfix], [Lproj], theories/Lambda/Syntax.v). Each
+    definition names the OCaml function it
     mirrors; the code follows the OCaml one statement by statement.
 
     ** Side effects
@@ -439,6 +440,9 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
   | Lprod dom codom =>
       cont1 <- compile_lam cenv dom (S sz) (Kmakeblock 2 0 :: cont) ;;
       compile_lam cenv codom sz (Kpush :: cont1)
+
+  | Lproj p arg =>
+      compile_lam cenv arg sz (Kproj (proj_arg p) :: cont)
 
   | Llam ids body =>
       let ar := #|ids| in
