@@ -428,9 +428,9 @@ End crec_lookup.
 
 Ltac vm_crec_lookup_solve :=
   rw ?length_app ?length_fmap ?length_take ?length_fmap ?length_seq ?length_lbls_at ?length_replicate /=; unfold stack_free in *; lia.
-#[export] Hint Rewrite @crec_tys_lookup_fun_uninit using vm_crec_lookup_solve : lithium_rewrite.
-#[export] Hint Rewrite @crec_tys_lookup_fv_uninit using vm_crec_lookup_solve : lithium_rewrite.
-#[export] Hint Rewrite length_lbls_at : lithium_rewrite.
+#[export] Hint Rewrite @crec_tys_lookup_fun_uninit using vm_crec_lookup_solve : lithium_rewrite vmh_crec_tys_lookup_fun_uninit.
+#[export] Hint Rewrite @crec_tys_lookup_fv_uninit using vm_crec_lookup_solve : lithium_rewrite vmh_crec_tys_lookup_fv_uninit.
+#[export] Hint Rewrite length_lbls_at : lithium_rewrite vmh_length_lbls_at.
 
 (** [vm_blk_solve] (RulesSlice.v) also knows the length of label tables. *)
 Ltac vm_blk_solve ::=

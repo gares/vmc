@@ -156,7 +156,7 @@ Proof.
   rw (Z.land_ones _ 1) //. change (Z.ones 1) with 1. change (2 ^ 1) with 2.
   have -> : 2 * n + 1 = 1 + n * 2 by lia. rw Z_mod_plus_full. done.
 Qed.
-#[export] Hint Rewrite Z_land_odd : lithium_rewrite.
+#[export] Hint Rewrite Z_land_odd : lithium_rewrite vmh_Z_land_odd.
 
 (** The low byte of a little-endian 64-bit integer. *)
 Lemma val_to_Z_low_byte (b : mbyte) (w : val) N :
