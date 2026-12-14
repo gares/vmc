@@ -430,6 +430,17 @@ Prerequisites: Claude Code, `jq`, and Docker.
    ```bash
    ./otel/archive.sh && git add telemetry/
    ```
+   Claude Code's session transcripts (`~/.claude/projects/<project>/`, with the
+   subagents' transcripts) hold what the telemetry lacks: every tool input and
+   result, and the thinking share of the output tokens. Claude Code deletes
+   them after `cleanupPeriodDays` (30 by default), and the cost report needs
+   them. [otel/archive-transcripts.sh](otel/archive-transcripts.sh) copies them
+   gzipped into `transcripts/`, replacing the account email with `<email>`; it
+   rewrites only the files that changed. Run it at the end of a session or round
+   (not at every commit, since the live transcript changes on every turn):
+   ```bash
+   ./otel/archive-transcripts.sh && git add transcripts/
+   ```
 3. **VS Code extension only:** the extension does not apply the `env` block of
    [.claude/settings.json](.claude/settings.json), so telemetry has to be
    enabled in the VS Code user settings. (The hooks work without this step, and
