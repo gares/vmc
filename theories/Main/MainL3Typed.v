@@ -57,10 +57,10 @@ Lemma vready_top Γ t T l v :
   vready Σ noslot #|Γ| v.
 Proof.
 move=> HT Htrans He.
-have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ) Hmk _ _ Htrans.
+have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ) (fun _ _ _ H => H) _ _ Htrans.
 have Hwt : wt_in Σ Γ t by apply: wt_in_of; exists T.
 have Ho : is_open_term Γ t := subject_is_open_term (wfΣ := wfΣ) HT.
-have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ) Γ t l v El He Hwt Ho.
+have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ) Hmk Γ t l v El He Hwt Ho.
 have Hok' := eval_ok_rel_env Σ wfΣ Hmk Γ t l v El He Hwt Ho.
 have Hs : swok (ccode Σ) v.
   apply: ((eval_ok_swok _ (ccode_consts Σ wfΣ)).1 _ _ _ Hok').

@@ -69,7 +69,7 @@ Theorem slice_theorem_full_halting_typed gdp t σ T lam ρ sp a envv x σ0 σ1 r
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
-have Hsafe1 := not_wrong_typed Σ wfΣ Hcc Hccons Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans)
+have Hsafe1 := not_wrong_typed Σ wfΣ Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans)
   Hsubst Htyped (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ _ _ _ Htrans) Hcode Hfix.
 exact: slice_theorem_full_halting Σ wfΣ Γ Hmk ge ak acc_pc fw Hgdc gdp t σ T lam ρ sp a envv x σ0
   σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.

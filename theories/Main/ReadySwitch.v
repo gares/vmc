@@ -33,7 +33,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICCasesContexts PCUICWeakeningTyp
   PCUICRedTypeIrrelevance.
 From VMC.Compile Require Import Sim SimBack Progress.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote ConvLift Conv Canonical
+From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote OtrInst ConvLift Conv Canonical
   OptimizeCorrect VmEta CtableSound.
 From VMC.Main Require Import ReentrySwitch ReadyDefs.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -203,13 +203,13 @@ case: (Nat.eq_dec #|pcontext p| 0) => Hj.
   subst ns pt; rw /= in Hpt *.
   move: Hret; rw Hj => Hret.
   split.
-  + apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons sl (fun l => K - S l) (Ξ ,,, Δ) ρ lt (preturn p) σ _ _
+  + apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons Hmk sl (fun l => K - S l) (Ξ ,,, Δ) ρ lt (preturn p) σ _ _
       Hlt _ Hret Hpt Hkpt Hco Hfρ).
       by apply: slots_Hsl_K HslΔ; rw app_context_length HΔ Hj HΞ.
     exact/Forall2_den_reindex.
   + move=> vt He; left.
     have He' := (eval_ok_eval (ccode Σ)).1 _ _ _ He.
-    have [t' [Hr [Hd Hok]]] := eval_den Σ wfΣ Hcc (Ξ ,,, Δ) K ρ lt vt (preturn p) σ He' Hlt Hρ Hoρ Hpt
+    have [t' [Hr [Hd Hok]]] := eval_den Σ wfΣ Hcc Hmk (Ξ ,,, Δ) K ρ lt vt (preturn p) σ He' Hlt Hρ Hoρ Hpt
       (wt_in_of _ _ _ (iswelltyped Hret)).
     split; last split => //; last split.
     * exists (Ξ ,,, Δ), t'; split; first by rw app_context_length HΔ Hj HΞ.
@@ -270,7 +270,7 @@ subst pt brs; rw /=.
 split; last split; last first.
 - move=> w Hrs.
   have Hrs' := run_switch_ok_run _ _ _ _ _ Hrs.
-  have [t' [Hr [Hd Hok]]] := branch_side Σ wfΣ Hcc Ξ' K ρ σ _ _ _ _ _ c' cdecl br w Hlob Hlbs Ec Hbr
+  have [t' [Hr [Hd Hok]]] := branch_side Σ wfΣ Hcc Hmk Ξ' K ρ σ _ _ _ _ _ c' cdecl br w Hlob Hlbs Ec Hbr
     Hrs' Hρ Hoρ Hbrs ltac:(by rw HΞ') ltac:(exact: wt_in_of _ _ _ (iswelltyped HT)).
   split; last split => //; last split.
   + exists Ξ', t'; split; first by rw HΞ'.
@@ -290,7 +290,7 @@ split; last split; last first.
     have Hcl : closedL #|ρ| lb := All_nth_error _ _ _ _ _ (forallb_All _ _ Hclc) Hcs.
     have Hk : consts_ok (ccode Σ) lb := nth_error_forallb Hcs Hkc.
     move: HT; rw Ha => HT.
-    apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons sl (fun l => K - S l) Ξ' ρ lb (bbody br) σ T _ Elb _ HT
+    apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons Hmk sl (fun l => K - S l) Ξ' ρ lb (bbody br) σ T _ Elb _ HT
       Hcl Hk Hco Hfρ).
       by apply: slots_Hsl_K HslΞ'; rw HΞ' Ha Nat.add_0_r.
     exact/Forall2_den_reindex.
@@ -310,7 +310,7 @@ split; last split; last first.
         (lift (cstr_arity cdecl) ((cstr_arity cdecl) + #|σ|) (bbody br)) : T.
       by have := subst_peel σ (cstr_arity cdecl) 0 (bbody br); rw /= => ->.
     have Hk : consts_ok (ccode Σ) lb := nth_error_forallb Hbs Hkb.
-    apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons sl (fun l => (K + (cstr_arity cdecl)) - S l) Ξ' _ lb
+    apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons Hmk sl (fun l => (K + (cstr_arity cdecl)) - S l) Ξ' _ lb
       _ _ T _ _ _ HT'); first exact: slots_Hsl_K HslΞ'.
     * by apply: otr_lift Elb; rw -(Forall2_length Hρ).
     * exact/Forall2_den_reindex/env_under.
