@@ -183,7 +183,7 @@ Lemma emit_instr_lcheck i q rest :
   B (q + isize (emit_instr i)) -> lcheck B c q.
 Proof.
 move=> Hk Hl Hp HB.
-case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n];
+case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n];
   move=> Hk Hl Hp HB; try discriminate Hk.
 all: try by case: (Hl x).
 all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- _ =>
@@ -253,7 +253,7 @@ have Hemit : forall J, kok J -> (forall x, J <> Klabel x) ->
     placed q (emit_instr J ++ rest) -> B (q + isize (emit_instr J)) -> lcheck B c q.
 { move=> J HJ HJl Hp HB. exact: emit_instr_lcheck HJ HJl Hp HB. }
 case Hc: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end); last first.
-{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?||?] Hi;
+{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?||?|?] Hi;
     try by left; exists x.
   all: try discriminate Hi.
   all: move=> Hp HB; right; refine (Hemit _ Hi _ Hp HB); move=> x0 E; discriminate E. }
@@ -261,7 +261,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
 - (* Kpush *)
   case: l Hl => [|i l] Hl.
   { move=> Hp HB. right. exact: (Hemit Kpush). }
-  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n] Hl;
+  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n] Hl;
     try by move=> Hp HB; right; exact: (Hemit Kpush).
   + (* Kacc *)
     rw /=. case: push_acc_chain => nb c'. case: (_ || _) => Hp HB; right.
@@ -290,7 +290,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
       exact: (lcheck_of_decode _ _ _ Hd).
 - (* Kpop *)
   case: l Hl => [|i l] Hl; first by move=> Hp HB; right; exact: (Hemit (Kpop n)).
-  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'||n'] Hl;
+  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'||n'|n'] Hl;
     try by move=> Hp HB; right; exact: (Hemit (Kpop n)).
   move=> Hp HB; right. exact: (Hemit (Kreturn n)).
 - (* Kpushfields *)
