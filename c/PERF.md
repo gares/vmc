@@ -11,17 +11,18 @@ measured earlier, at 9.3.0 and with 72 verified handlers; they are kept, marked
 **In short:** compiled into the interpreter as one unit, with the machine
 registers kept in CPU registers as upstream does, the verified handlers run at
 the speed of upstream's own handlers under the same `switch` dispatch:
-0.99–1.04× at 9.3.1 (0.96–1.03× at 9.3.0).
+0.97–1.01× at 9.3.1 with 81 verified handlers (0.96–1.03× at 9.3.0).
 What remains against stock Rocq is the dispatch technique. Stock uses threaded
-code (computed `goto`), and the verified code cannot. That costs 2–26%,
+code (computed `goto`), and the verified code cannot. That costs 3–26%,
 depending on the workload.
 
 ## What is verified
 
 - **The handlers.** `vm_slice.c`, `vm_ext.c` and `vm_fix.c` hold one function
-  per instruction (`step_<OP>`), 80 in all (72 at 9.3.0, before the fixpoint
-  instructions of `vm_fix.c`). Each works on a `struct vm_state`
-  holding the registers `pc`, `sp`, `accu`, `env`, `extra` and the global data.
+  per instruction (`step_<OP>`), 81 in all (72 at 9.3.0, before the fixpoint
+  instructions of `vm_fix.c`; 80 before MAKEACCU). Each works on a
+  `struct vm_state` holding the registers `pc`, `sp`, `accu`, `env`, `extra`,
+  the global data and the atom table.
   RefinedC proves each one implements one step of the L3 model. None is
   trusted (`rc::trust_me`).
 - **The dispatch loop.** `rocq_interprete_slice` is verified too. It dispatches
@@ -53,7 +54,12 @@ compilation change.
   the test-suite (169 files, outputs identical), and `stock`, `hybrid` and
   `hybrid-regs` the full test-suite (2376 files; the only output differences
   are Ltac profiler timings and a warning that wraps differently with the
-  test directory's path).
+  test directory's path). Re-run after MAKEACCU was verified (81 handlers):
+  `hybrid` and `hybrid-regs` 169/169, `hybrid-regs` 2376/2376, the same 4
+  output differences. The verified MAKEACCU runs only in the conversion's
+  fixpoint re-entries: 8 times on a small `vm_compute` of two fixpoints, 40
+  times in `tools/difftest/conv/FixPairs.v` (gdb breakpoints on
+  `step_MAKEACCU` in `hybrid`, on its inlined line in `hybrid-regs`).
 - All of them reject `tools/difftest/upstream/pushaccmany.v` with the correct
   `vm_compute` results; 9.3.1 has the PUSHACCMANY fix. At 9.3.0 stock and
   `switch` accepted it (proving `False`) and every verified variant rejected it.
@@ -62,8 +68,9 @@ compilation change.
 
 **Benchmark:** `scripts/vmbench.sh` times `vm_compute` on six workloads in
 `tools/vmbuild/bench/`. Each number is the median of 7 interleaved runs, on 8
-cores (load about 2 for the 9.3.0 runs; 6–7 falling to 1.4 during the 9.3.1
-run, whose runs vary by a few percent at most). Build products live outside
+cores (load about 2 for the 9.3.0 runs; 6–7 falling to 1.4 during the first
+9.3.1 run, 1.5–3 during the MAKEACCU run; runs vary by a few percent at
+most). The machine is an i7-1165G7 (Tiger Lake). Build products live outside
 the repository: `../vmc-build-931/` (9.3.1, `VMBUILD`'s default) and
 `../vmc-build/` (9.3.0).
 
@@ -75,13 +82,28 @@ the repository: `../vmc-build-931/` (9.3.1, `VMBUILD`'s default) and
 | `hybrid-lto` | `hybrid` with link-time optimisation (`-flto`): 60 of 72 handlers inlined (9.3.0) |
 | `hybrid-inline` | The verified files `#include`d into the interpreter: every handler inlined, but the struct stays in memory (its address is a GC root) |
 | `hybrid-nosync` | Inlined, and the interpreter's registers *are* the struct's fields: no copy per instruction |
-| `hybrid-regs` | `hybrid-nosync` with `pc`, `sp`, `accu` pinned to `r15`/`r14`/`r13` as upstream does, copied to the struct only around inlined handlers (the copies compile to register moves or vanish) |
+| `hybrid-regs` | `hybrid-nosync` with `pc`, `sp`, `accu` pinned to `r15`/`r14`/`r13` as upstream does, copied to the struct only around inlined handlers (the copies compile to register moves or vanish). Since MAKEACCU: MAKEACCU runs on a second, rooted struct; the cofix path is inlined; `-falign-jumps=32` |
 
 ## Results
 
 Seconds. Ratios are against `switch`, which uses the same dispatch.
 
-At 9.3.1 (80 verified handlers):
+At 9.3.1, 81 verified handlers (MAKEACCU included; 2026-12-14):
+
+| Workload | stock | switch | hybrid | hybrid-regs | hybrid-regs vs stock | switch vs stock |
+|---|---|---|---|---|---|---|
+| binary | 1.03 | 1.18 | 2.88 (2.45×) | 1.17 (1.00×) | 1.14× | 1.14× |
+| church | 0.95 | 1.16 | 2.99 (2.58×) | 1.13 (0.97×) | 1.19× | 1.22× |
+| int63 | 0.46 | 0.58 | 1.60 (2.75×) | 0.57 (0.97×) | 1.23× | 1.26× |
+| list_sort | 1.69 | 2.01 | 4.93 (2.46×) | 2.00 (1.00×) | 1.19× | 1.19× |
+| nat_fib | 0.91 | 1.02 | 2.44 (2.38×) | 1.03 (1.00×) | 1.12× | 1.12× |
+| open_terms | 0.74 | 0.77 | 1.16 (1.51×) | 0.77 (1.01×) | 1.04× | 1.03× |
+
+The same run also timed the earlier `hybrid-regs` (80 handlers, built
+before MAKEACCU): 0.98–1.02× `switch`; the new one is 0.96–1.03× its time.
+Against the first 9.3.1 run below, every variant is within about 5%.
+
+At 9.3.1, 80 verified handlers (first run):
 
 | Workload | stock | switch | hybrid | hybrid-regs | hybrid-regs vs stock | switch vs stock |
 |---|---|---|---|---|---|---|
@@ -99,7 +121,56 @@ Against 9.3.0, `stock`, `switch` and `hybrid-regs` are unchanged within about
 benchmark is a recursive fixpoint, so `GRABREC` and `OFFSETCLOSURE*` run on
 each recursive call. In `hybrid-regs` these handlers are inlined like the
 others: no call to any `step_` function or `vm_fix.c` helper is left in
-`rocq_interprete`, only `rocq_makeswitchblock_cofix`.
+`rocq_interprete`, only `rocq_makeswitchblock_cofix` (inlined too since the
+MAKEACCU rebuild, below).
+
+### Rooting, the cofix path and the dispatch alignment (9.3.1, 81 handlers)
+
+In `hybrid-nosync`/`hybrid-regs` the struct's `global_data` and `atom_tbl`
+are not GC roots. MAKEACCU reads `atom_tbl` after allocating, so it needs a
+rooted copy. Three ways were built and timed in the run above (seconds, and
+ratio to the unaligned default `rst`):
+
+| Workload | `rootall` | `rst, nocofix` | `rst` (unaligned) | `rst`, `-falign-jumps=32` (default) | `rst`, `-falign-jumps=64` |
+|---|---|---|---|---|---|
+| binary | 1.33 (1.12×) | 1.17 (0.99×) | 1.19 | 1.17 (0.99×) | 1.16 (0.98×) |
+| church | 1.49 (1.16×) | 1.26 (0.98×) | 1.29 | 1.13 (0.87×) | 1.14 (0.88×) |
+| int63 | 0.69 (1.00×) | 0.69 (0.99×) | 0.69 | 0.57 (0.82×) | 0.57 (0.82×) |
+| list_sort | 2.05 (1.04×) | 1.97 (1.00×) | 1.97 | 2.00 (1.01×) | 1.96 (0.99×) |
+| nat_fib | 1.12 (1.08×) | 1.04 (1.00×) | 1.03 | 1.03 (0.99×) | 1.03 (0.99×) |
+| open_terms | 0.83 (1.11×) | 0.75 (1.01×) | 0.75 | 0.77 (1.03×) | 0.75 (0.99×) |
+
+- **`rootall`**: the struct's own `atom_tbl` registered as a local root
+  (what the generator first did; as written, `CAMLxparam1(vmc_st.atom_tbl)`,
+  it did not even compile). The struct's address escapes, so GCC keeps it in
+  memory: `rocq_interprete` grows from 5091 to 7291 instructions, from 595
+  to 1456 stack accesses (613 stores into the struct). It costs 0–16%.
+- **`rst`** (kept): MAKEACCU, the only handler that reads one of the two
+  fields after a call that may collect, runs on a second struct whose two
+  fields are roots, copied from and back to the first around the step. The
+  first struct is scalar-replaced, and the stores of `global_data` and
+  `atom_tbl` before each step are dead and removed: none is left (82,
+  vector stores of the pair, in the same code with neither struct rooted
+  and the cofix path out of line; 80 in the build before MAKEACCU).
+  Setting the fields only before the handlers that read them was tried
+  too: once the stores are dead, it yields the same code up to scheduling,
+  so the generator keeps setting them before every step, which does not
+  depend on a hand-kept list.
+- **`nocofix`**: `rocq_makeswitchblock_cofix` left out of line. Inlining it
+  (the default now) removes the last call out of `rocq_interprete` and 50
+  instructions, and changes nothing measurable (0.98–1.01×).
+- **Alignment.** The unaligned `rst` build was 12% (`church`) and 18%
+  (`int63`) slower than `switch`, the earlier `hybrid-regs` not. `perf stat`
+  on `int63.v`: the same branches and branch misses, 8% *fewer*
+  instructions, but 6.8 G cycles of `idq_uops_not_delivered.core` against
+  0.9 G: a front-end stall. The dispatch head (opcode load, bound check,
+  table jump: 34 bytes, the target of every handler's `Next`) sat at
+  0x…630, across a 64-byte line, its `ja` across a 32-byte boundary; in the
+  earlier build it sat at 0x…800. With `-falign-jumps=32` (or 64) on
+  `rocq_interp.c` the stall is gone (0.5 G) and `hybrid-regs` runs at
+  0.97–1.01× `switch`. The layout effect is machine- and build-dependent;
+  the flag only adds padding that is never executed (jump-only targets;
+  5101 instructions instead of 5091). `switch` itself is not built with it.
 
 At 9.3.0 (72 verified handlers; the fixpoint instructions ran upstream's code),
 first run, inlining:
@@ -134,7 +205,8 @@ matters. Pinning `env` as well is not a consistent improvement.
 | Out-of-line calls to the handlers | About 30–47% of `hybrid`'s time | Inlining: LTO, or one translation unit |
 | Copying the registers into and out of the struct | Most of the rest | Make the struct the interpreter's state (`nosync`) |
 | Registers not pinned | 10–14% on `church` and `int63` | Pin `pc`/`sp`/`accu` (`regs`) |
-| `switch` instead of threaded code | 2–26% at 9.3.1, 3–31% at 9.3.0 (stock against switch) | Out of reach, see below |
+| Alignment of the dispatch head | 12–18% on `church`/`int63` in one build (front-end stall) | `-falign-jumps=32` |
+| `switch` instead of threaded code | 3–26% at 9.3.1, 3–31% at 9.3.0 (stock against switch) | Out of reach, see below |
 
 **The verified code's structure costs nothing measurable once it is
 inlined.** That structure is one function per instruction working through a
@@ -144,13 +216,13 @@ state struct.
 
 | Part | Status | Performance at stake |
 |---|---|---|
-| Handler code (`step_<OP>`) | **Verified** | None: `hybrid-regs` runs at 0.99–1.04× `switch` (9.3.1; 0.96–1.03× at 9.3.0) |
+| Handler code (`step_<OP>`) | **Verified** | None: `hybrid-regs` runs at 0.97–1.01× `switch` (9.3.1, 81 handlers; 0.96–1.03× at 9.3.0) |
 | Inlining, LTO, register allocation | Compiler work on the verified C, so it falls under the trusted C compiler; it needs no proof change | 2× (`hybrid` against `hybrid-regs`) |
-| The generated glue in the fast builds: register↔struct copies, and the `global_data` handling (in `nosync`/`regs` the struct's copy is not a GC root; safe because handlers read it before allocating, by code inspection) | **Could be verified.** Either prove the glue, or make the verified loop itself the production interpreter so there is no glue | None, it compiles away |
+| The generated glue in the fast builds: register↔struct copies, and the rooting of `global_data`/`atom_tbl` (in `nosync`/`regs` the struct's copies are not GC roots: trusted invariant, PLAN.md's trusted base: a handler on this struct reads them only before its first call that may collect, checked by hand for GETGLOBAL, PUSHGETGLOBAL, MAKESWITCHBLOCK; the generator finds the other readers, today MAKEACCU, and runs them on a rooted struct) | **Could be verified.** Either prove the glue, or make the verified loop itself the production interpreter so there is no glue | None, it compiles away (rooting the main struct instead would cost 0–16%) |
 | The verified dispatch loop (range tree) used as the real interpreter | **Could be measured and adopted.** Not measured yet: the builds above run upstream's `switch` loop calling the verified handlers | Unknown; probably close to `switch` once inlined |
 | Fixpoints | **Verified** (`vm_fix.c`); run by the 9.3.1 builds | None: included in the 9.3.1 `hybrid-regs` row |
 | Cofixpoints, primitive integers and floats | **To be verified** (M4, M5); they run upstream's code today | None expected: the same per-handler pattern |
-| Threaded code (computed `goto`, labels as values) | **Out of reach.** Caesium and RefinedC have no labels-as-values. The equivalence "threaded dispatch = `switch` dispatch" is a trusted assumption | 2–26% at 9.3.1 (stock against `switch`) |
+| Threaded code (computed `goto`, labels as values) | **Out of reach.** Caesium and RefinedC have no labels-as-values. The equivalence "threaded dispatch = `switch` dispatch" is a trusted assumption | 3–26% at 9.3.1 (stock against `switch`) |
 | Register pinning (`register … asm("%r15")`) | **Out of reach, and harmless:** Caesium has no register variables. It lives only in the glue, and has no semantic content | Included in the `regs` row |
 | Floating-point handlers | **Out of reach of the C proof:** Caesium has no floats. Planned as trusted specs against SpecFloat (M5) | Not measured |
 
@@ -167,6 +239,8 @@ scripts/vmbuild.sh switch            # and: hybrid, hybrid-lto, hybrid-inline,
 scripts/vmbuild.sh hybrid-regs       #      hybrid-nosync, hybrid-regs(-env,-pcsp)
 scripts/vmtest.sh vm switch hybrid hybrid-regs
 RUNS=7 scripts/vmbench.sh switch hybrid hybrid-regs
+# experiments: build hybrid-regs with VMC_GLUE=rootall|nocofix or
+# VMC_CFLAGS=..., then rename $VMBUILD/prefix-hybrid-regs to keep it
 ```
 
 Each build takes 1–5 minutes from another variant's `_build`; run them one at
@@ -175,4 +249,4 @@ a time (under the shared `flock`).
 See README.setup.md ("Rocq built with the verified interpreter") and the
 PLAN.md findings "Rocq built with the verified interpreter", "LTO and inlining
 of the verified interpreter", "Pinned registers in the verified
-interpreter" (9.3.0) and "vmbuild at 9.3.1".
+interpreter" (9.3.0), "vmbuild at 9.3.1" and "vmbuild with MAKEACCU".

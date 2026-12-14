@@ -1,4 +1,4 @@
-# conv3diff results (2026-12-14)
+# conv3diff results (2026-12-13; MAKEACCU rebuild and fixpoint rules 2026-12-14)
 
 Three Rocq builds were tested, all made by `scripts/vmbuild.sh` with
 unthreaded bytecode:
@@ -7,7 +7,9 @@ unthreaded bytecode:
   `4ae830a` (9.3.1), in `../vmc-build-931` (now `VMBUILD`'s default):
   `scripts/vmbuild.sh switch`, then `scripts/conv3diff.sh -r switch`.
 - **hybrid, 9.3.1.** The verified C handlers (all 80 opcodes of the verified
-  dispatch, the fixpoint opcodes of `c/src/vm_fix.c` included) in upstream's
+  dispatch, the fixpoint opcodes of `c/src/vm_fix.c` included; 81 with
+  MAKEACCU since the rebuild of 2026-12-14, below, which also ran
+  `hybrid-regs`) in upstream's
   interpreter at the same pin, OCaml side 9.3.1's: `scripts/vmbuild.sh hybrid`,
   then `scripts/conv3diff.sh -r hybrid`.
 - **hybrid, 9.3.0 (superseded).** The older `../vmc-build/prefix-hybrid`,
@@ -107,6 +109,22 @@ The fixpoint values of `FixPairs.v` are built and applied by the verified
 `step_CLOSUREREC`, `step_GRABREC` and `step_OFFSETCLOSURE*`. The types of
 the blocks, the bodies of `mk_fix_body` and the `MAKEACCU` closures of the
 copies are run by the verified handlers too.
+
+## hybrid and hybrid-regs, 9.3.1, with the verified MAKEACCU (2026-12-14, before the fixpoint rules)
+
+Rebuilt after MAKEACCU was verified: 81 opcodes run the verified handlers,
+`step_MAKEACCU` included (`scripts/vmbuild.sh hybrid`, `hybrid-regs`, then
+`scripts/conv3diff.sh -r hybrid -r hybrid-regs`). Both builds gave exactly
+the table of that time (22 GAP for the fixpoints, before `conv3` had its
+fixpoint rules): the same verdicts on every pair, **0 DIFF, 0 KNOWN**, and the
+same reader counts.
+
+MAKEACCU runs only in the conversion's fixpoint re-entries (`relaccu_code`,
+`vmvalues.ml`). Counted with a gdb breakpoint on `step_MAKEACCU` in the
+`hybrid` build (where it is a real function): 40 runs while compiling
+`FixPairs.v`, none for `ConvPairs.v` and `Conv3Pairs.v`. So the 24 pairs of
+`FixPairs.v` exercise the verified MAKEACCU; their 22 GAP were the missing
+fixpoint rule of `conv3`, since added (tables above).
 
 ## hybrid, 9.3.0 (superseded: verified C handlers but upstream's fixpoint handlers; 9.3.0 OCaml side)
 

@@ -96,6 +96,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | Command | What it does |
 |---|---|
 | `scripts/check.sh` | (Under a 20 GB memory cap, `MEM_LIMIT_KB` overrides.) Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/assumptions.sh [-v]` | `Print Assumptions` audit of the main theorems (`slice_theorem_full`, `vm_safe_full_compiled`, `side_pre`, `vm_conv_sound*`, `vm_conv_sound_l3*`) on the current dune build: every axiom must be MetaRocq's base (`guard_checking`, `guard_checking_correct`, `functional_extensionality_dep`) or an axiom of Rocq's primitive types (`Prim*`, `Uint63Axioms`, `FloatAxioms`); exits 1 and lists any other. `-v` prints every axiom. Run by `scripts/check.sh` |
 | `scripts/check-rewrites.sh` | Rewrite check ([tools/check_rewrites.py](tools/check_rewrites.py)): every `/* ORIG: … */` comment in `c/src/` matches upstream (`rocq/kernel/byterun`, OCaml's headers in `_opam/lib/ocaml/caml`) up to whitespace and comments, inside the upstream handler of its `step_<OP>`, and is covered by a `c/DISCREPANCIES.md` row whose quoted original contains it and whose `file:line(s)` holds it (±5 lines, `--window N`; drift is printed as `WARNING`); every quoted original of a row occurs upstream at its recorded lines. Exits 1 on any `ERROR`. In a git worktree it reads `rocq/` and `_opam/` from the main checkout |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
 | `refinedc check c/src/FILE.c` | Verify one C file |
@@ -263,7 +264,7 @@ switch's Rocq (9.3.0 until the switch is rebuilt) when it is not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/vmbuild.sh [stock\|hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py) (`stock`: upstream's, unchanged), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` are `c/src`'s, and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build-931` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`) |
+| `scripts/vmbuild.sh [stock\|hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py) (`stock`: upstream's, unchanged), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` and the verified files it compiled (`vm_*.c`, `vm_*.h` in `_build`) are `c/src`'s, and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build-931` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`) |
 | `scripts/vmtest.sh [vm\|all] [VARIANT...]` | The test-suite files of `rocq/` (9.3.1) on stock Rocq (`$VMBUILD/prefix-stock`, else the switch's) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each. Results in `$VMBUILD/test/` |
 | `scripts/vmbench.sh [VARIANT...]` | Median of 5 runs (`RUNS`) of the `Time Eval vm_compute` of each [tools/vmbuild/bench/](tools/vmbuild/bench/) file, stock vs builds, same flags ([tools/vmbuild/vmbench.py](tools/vmbuild/vmbench.py)); checks the results are equal |
 
@@ -277,15 +278,16 @@ OCAMLPATH=../vmc-build-931/prefix-hybrid/lib ../vmc-build-931/prefix-hybrid/bin/
 Variants. **`hybrid`**: upstream's `rocq_interp.c` with `THREADED_CODE`
 undefined (switch dispatch; also in `rocq_fix_code.c`, so the bytecode keeps
 opcode numbers); each opcode the verified dispatch loop handles
-(`c/src/vm_slice.c`, `dispatch_*` and STOP: 80 opcodes, the fixpoint opcodes of `vm_fix.c` included) runs the verified
+(`c/src/vm_slice.c`, `dispatch_*` and STOP: 81 opcodes, the fixpoint opcodes of `vm_fix.c` and MAKEACCU included) runs the verified
 `step_<OP>` on a `struct vm_state` copied from the register locals before
 and back after, followed by `rocq_check_stack` where the verified dispatch
 calls it (APPLY*, APPTERM*); the labels `apply1..3` (targets of the
 primitives' `CheckPrimArgs`) stay at the start of their cases (`step_RESTART`
 runs `CHECK_STACK(num_args)` itself, as `rocq_ensure_stack`,
 `c/DISCREPANCIES.md` row 119); upstream's handler is kept
-under `#if 0` after each replaced case. The struct's `global_data` is
-registered as a local GC root, as `rocq_global_data` is. The trusted
+under `#if 0` after each replaced case. The struct's `global_data` and
+`atom_tbl` are registered as local GC roots, as `rocq_global_data` and
+`rocq_atom_tbl` are. The trusted
 functions are implemented in `rocq_interp.c` with upstream's own macros
 under the register macros of `vm_state.h`: `rocq_alloc_small` is
 `Rocq_alloc_small` (OCaml's `Alloc_small` with `Setup_for_gc`/`Restore_after_gc`),
@@ -312,8 +314,25 @@ and saving the macros of the verified headers (`#pragma push_macro`,
 restored after the `#include`); `rocq_interp.c` is compiled with
 `-Wno-attributes -I .`. **`hybrid-nosync`**: `hybrid-inline` with the
 interpreter's registers defined as the fields of the `struct vm_state`
-(no copy per opcode); the struct's `global_data` is not a GC root, it is
-set from upstream's root `rocq_global_data` before each verified step.
+(no copy per opcode); the struct's `global_data` and `atom_tbl` are not GC
+roots, they are set from upstream's roots `rocq_global_data` and
+`rocq_atom_tbl` before each verified step, which is sound for the handlers
+that read them before any call that may collect (GETGLOBAL, PUSHGETGLOBAL,
+MAKESWITCHBLOCK, checked by hand); the generator finds every other handler
+reading one of them (through its helpers; today MAKEACCU, which reads
+`atom_tbl` after allocating) and runs it on a second struct whose two
+fields are roots. `rocq_makeswitchblock_cofix` is inlined too, so the
+first struct's address never escapes. The modes that `#include` the
+verified files declare them as `extra_deps` of the stubs (dune does not see
+an `#include`d `.c`: without it `_build` kept the copies of the first build
+and a rebuild compiled stale verified code) and compile `rocq_interp.c`
+with `-falign-jumps=32` (the alignment of the dispatch head decided a
+front-end stall costing 12-18 % on `church`/`int63`, PLAN.md finding "vmbuild
+with MAKEACCU"). Experiments of the generator, by environment variable:
+`VMC_GLUE=rootall` (no second struct: the first struct's `atom_tbl`
+registered as a root), `VMC_GLUE=nocofix` (`rocq_makeswitchblock_cofix`
+left out of line), `VMC_CFLAGS` (extra C flags in these modes); rename the
+resulting prefix to keep it next to the default build.
 **`hybrid-regs`**: `hybrid-nosync` with `pc`, `sp`, `accu` local register
 variables pinned to upstream's registers (`PC_REG`, `SP_REG`, `ACCU_REG`
 of `rocq_interp.c`: `r15`, `r14`, `r13` on x86-64; `hybrid-nosync` loses
@@ -325,14 +344,15 @@ To check what got inlined, disassemble `rocq_interprete` in the build's
 `objdump -d --disassemble=rocq_interprete $VMBUILD/prefix-<variant>/lib/rocq-runtime/rocqworker | grep -E 'call.*<(step_|rocq_)'`.
 
 Current results, at the 9.3.1 pin (`../vmc-build-931`; details in PLAN.md,
-finding "vmbuild at 9.3.1", and [c/PERF.md](c/PERF.md)): VM set 169/169 on
+findings "vmbuild at 9.3.1" and "vmbuild with MAKEACCU", and
+[c/PERF.md](c/PERF.md); 81 verified opcodes since MAKEACCU): VM set 169/169 on
 `stock`, `switch`, `hybrid` and `hybrid-regs`, and all 2376 files pass on
 `stock`, `hybrid` and `hybrid-regs`, with identical outputs except Ltac
 profiler timings and one warning wrapped at a different path length;
 `pushaccmany.v` is rejected by all, with the correct `vm_compute` results
-(9.3.1 has the fix); the benchmark's `hybrid` takes 1.5-3.3 times stock's
-time, `hybrid-regs` 1.06-1.27 (0.99-1.04 times `switch`'s), `switch`
-1.02-1.26. At 9.3.0 (`../vmc-build`, before the fixpoint handlers were
+(9.3.1 has the fix); the benchmark's `hybrid` takes 1.6-3.5 times stock's
+time, `hybrid-regs` 1.04-1.23 (0.97-1.01 times `switch`'s), `switch`
+1.03-1.26. At 9.3.0 (`../vmc-build`, before the fixpoint handlers were
 verified), `pushaccmany.v` proved `False` on stock and `switch`; the
 experiments passed the VM set and rejected `pushaccmany.v`; `hybrid-lto`
 took 1.3-2.0 times stock's time, `hybrid-inline` 1.2-1.7, `hybrid-nosync`
