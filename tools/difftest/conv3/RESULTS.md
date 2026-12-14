@@ -25,6 +25,26 @@ with `conv3` wherever `conv3` has a rule. Since `conv3` has the fixpoint rules
 `FixPairs.v` that were GAP are 21 AGREE and 1 KNOWN (`fix_let_before`, the
 vm.ml:79 anomaly of `Vconv`).
 
+## hybrid with PROJ, 9.3.1 (2026-12-14)
+
+The hybrid rebuilt by `scripts/vmbuild.sh hybrid` with the verified PROJ
+handler (82 opcodes of the verified dispatch), in a separate
+`VMBUILD=../vmc-build-proj`, then `scripts/conv3diff.sh -r hybrid`: `conv3`
+has the projection rules (`wa_proj`, `Z3proj`, `cs3_proj`).
+
+| Corpus | Pairs | AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked |
+|---|---|---|---|---|---|---|---|
+| `conv/ConvPairs.v` | 85 | 85 (54 / 31; 3 flagged) | 0 | 0 | 0 | **0** | 11881 |
+| `conv/FixPairs.v` | 24 | 23 (16 / 7) | 1 | 0 | 0 | **0** | 805 |
+| `conv/ProjPairs.v` | 11 | 11 (7 / 4; 1 flagged) | 0 | 0 | 0 | **0** | 90 |
+| `conv3/Conv3Pairs.v` | 60 | 59 (40 / 19; 1 flagged) | 0 | 0 | 1 | **0** | 918 |
+
+`ProjPairs.v` exercises the reader "accumulator: stuck projection" 31 times;
+its flagged pair is `proj_record_eta` (a record against the constructor of
+its projections: no eta for records in `Vconv`, so not convertible, where the
+standard conversion has eta). `scripts/convdiff.sh` agrees on the same 11
+pairs (primitive records are no longer SKIP there).
+
 ## switch, 9.3.1
 
 | Corpus | Pairs | AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked |
