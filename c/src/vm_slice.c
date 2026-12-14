@@ -1258,18 +1258,20 @@ void dispatch_6b(struct vm_state *s, opcode_t op) {
 
 /* Dispatch of the opcodes MAKEBLOCK4..CONST1 (numbers up to 70). */
 [[rc::parameters("prog0 : {list Z}", "acc0 : Z", "gdp0 : iroots", "cap0 : nat", "s0 : state", "L : vmlay", "pc1 : Z", "stk : {list word}",
-                 "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z")]]
+                 "a : word", "e : word", "x : Z", "h : {gmap blk block}", "p : loc", "n : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc1 + 1, stk, a, e, x)} @ vm_state>", "n @ int<i32>")]]
 [[rc::requires("[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_mem L (St (pc1 + 1) stk a e x h)]", "[vm_state_ptr p]",
                "{vm_safe_full prog0 acc0 gdp0 cap0 s0}", "{vl_prog L = prog0}", "{vl_gdp L = gdp0}", 
                "{reach prog0 acc0 gdp0 cap0 s0 (St pc1 stk a e x h) (vl_cap L)}",
-               "{prog0 !! Z.to_nat pc1 = Some n}", "{59 < n ∧ n ≤ 70}")]]
+               "{prog0 !! Z.to_nat pc1 = Some n}", "{59 < n ∧ n ≤ 70}",
+               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc0}, n0>>", "{c0 = vl_code L}", "{n0 = length prog0}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "a2 : word", "e2 : word", "x2 : Z",
              "h2 : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, stk2, a2, e2, x2)} @ vm_state", "[vm_mem L2 (St pc2 stk2 a2 e2 x2 h2)]",
               "[vm_run prog0 acc0 gdp0 cap0 s0]", "[vm_state_ptr p]", "{vl_prog L2 = prog0}", "{vl_gdp L2 = gdp0}", "{vl_code L2 = vl_code L}",
               "{vl_atoms L2 = vl_atoms L}",
-              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}")]]
+              "{reach prog0 acc0 gdp0 cap0 s0 (St pc2 stk2 a2 e2 x2 h2) (vl_cap L2)}",
+              "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc0}, n0>>")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 void dispatch_7(struct vm_state *s, opcode_t op) {
     switch (op) {
@@ -1279,6 +1281,7 @@ void dispatch_7(struct vm_state *s, opcode_t op) {
       case GETFIELD0: step_GETFIELD0(s); break;
       case GETFIELD1: step_GETFIELD1(s); break;
       case GETFIELD: step_GETFIELD(s); break;
+      case PROJ: step_PROJ(s); break;
       case ENSURESTACKCAPACITY: step_ENSURESTACKCAPACITY(s); break;
       case CONST0: step_CONST0(s); break;
       case CONST1: step_CONST1(s); break;

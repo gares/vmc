@@ -112,6 +112,11 @@ Section spec.
     fn(∀ (L, pc0, stk, a, e, x, h, p, n) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc * Z; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))), (n @ (int (i32))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜0 ≤ n⌝)
       → ∃ L2 : vmlay, (void); (p ◁ₗ (((L2, pc0, stk, a, e, x)) @ (vm_state))) ∗ (vm_mem L2 (St pc0 stk a e x h)) ∗ ⌜vl_prog L2 = vl_prog L⌝ ∗ ⌜(vl_cap L ≤ vl_cap L2)%nat⌝ ∗ ⌜vl_atoms L2 = vl_atoms L⌝ ∗ ⌜vl_code L2 = vl_code L⌝ ∗ ⌜vl_gdp L2 = vl_gdp L⌝ ∗ ⌜(length stk + Z.to_nat n + 256 ≤ vl_cap L2)%nat⌝.
 
+  (* Specifications for function [rocq_is_accu]. *)
+  Definition type_of_rocq_is_accu  :=
+    fn(∀ (L, h, w) : vmlay * (gmap blk block) * word; (w @ (vmword (L))); (heap_own L h) ∗ ⌜grabrec_arg h w⌝)
+      → ∃ () : (), ((bool_decide (is_accu_word h w = Some true)) @ (boolean (i32))); (heap_own L h).
+
   (* Specifications for function [step_OFFSETCLOSURE0]. *)
   Definition type_of_step_OFFSETCLOSURE0  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)))
@@ -146,11 +151,6 @@ Section spec.
   Definition type_of_rocq_grabrec_partial  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ (vm_state_ptr p) ∗ ⌜0 ≤ x ≤ tagged_max⌝ ∗ ⌜3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))⌝ ∗ ⌜∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗ ⌜(2 ≤ stack_free L stk)%nat⌝)
       → ∃ (A, b, h2, pc2, e2, x2) : (gmap blk loc) * blk * (gmap blk block) * Z * word * Z, (void); (vm_state_ptr p) ∗ (p ◁ₗ (((vmlay_set_addr L A, pc2, drop (Z.to_nat (1 + x) + 3) stk, WPtr b, e2, x2)) @ (vm_state))) ∗ (vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (1 + x) + 3) stk) (WPtr b) e2 x2                  (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h2))) ∗ ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗ ⌜h2 !! b = None⌝ ∗ ⌜drop (Z.to_nat (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (1 + x) + 3) stk⌝.
-
-  (* Specifications for function [rocq_is_accu]. *)
-  Definition type_of_rocq_is_accu  :=
-    fn(∀ (L, h, w) : vmlay * (gmap blk block) * word; (w @ (vmword (L))); (heap_own L h) ∗ ⌜grabrec_arg h w⌝)
-      → ∃ () : (), ((bool_decide (is_accu_word h w = Some true)) @ (boolean (i32))); (heap_own L h).
 
   (* Specifications for function [rocq_grabrec_closure]. *)
   Definition type_of_rocq_grabrec_closure  :=

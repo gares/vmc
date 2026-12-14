@@ -24,6 +24,7 @@ From VMC.Repr Require Import RulesPenv.
 From VMC.Repr Require Import RulesSave.
 From VMC.Repr Require Import RulesMsb.
 From VMC.Repr Require Import RulesAccu.
+From VMC.Repr Require Import RulesProj.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_ext.c]. *)

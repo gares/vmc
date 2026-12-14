@@ -190,6 +190,7 @@ Ltac vm_word_of t :=
   lazymatch t with
   | with_refinement (vmword _) ?w => w
   | with_refinement (intptr _) (offset_loc (vl_code _) code_ly ?c) => constr:(WCode c)
+  | with_refinement (int _) (Z.shiftl ?m 1 + 1)%Z => constr:(WInt m)
   | with_refinement (int _) ?n =>
       let m := eval vm_compute in ((n - 1) `div` 2)%Z in constr:(WInt m)
   end.
@@ -208,7 +209,8 @@ Ltac vm_field_le :=
   move=> ?;
   first [ reflexivity
         | apply: intptr_code_le; [reflexivity|vm_code_bound]
-        | apply: int_vmword_le; vm_compute; reflexivity ].
+        | apply: int_vmword_le; vm_compute; reflexivity
+        | apply: int_vmword_le; rw Z_shiftl_1; lia ].
 Ltac vm_tys_le :=
   first [ apply: tys_le_refl
         | apply: tys_le_cons; [vm_field_le|vm_tys_le] ].

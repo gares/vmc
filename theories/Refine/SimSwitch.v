@@ -111,6 +111,13 @@ Section sim_switch.
           apply: (repr_val_ins_kept acc_pc fw _ _ _ _ _ _ _ _ Hc);
             [eassumption|apply: kept_root; set_solver|]
       end; try exact Hgd.
+    (* PROJ on an accumulator: two fresh blocks *)
+    all: try (match goal with
+      | Nab : ?ba ≠ ?bc, Ha : ?h !! ?ba = None, Hc : ?h !! ?bc = None
+        |- repr_val (<[?bc := ?B2]> (<[?ba := ?B1]> ?h)) _ _ =>
+          apply: (repr_val_weaken _ Hgd); transitivity (<[ba := B1]> h);
+            [exact: insert_subseteq|apply: insert_subseteq; by rw lookup_insert_ne]
+      end).
     (* MAKESWITCHBLOCK *)
     match goal with Hs : save_stack _ _ _ _ _ ?h1, Hf : Forall _ _ |- _ =>
       apply: (repr_val_weaken _ Hgd); transitivity h1; [exact: save_stack_sub Hs|exact: switch_heap_sub Hf] end.
@@ -156,6 +163,25 @@ Section sim_switch.
     have := Forall2_lookup_lr _ _ _ _ _ _ Hfs Hu Hw.
     move: Hu. rw list_lookup_fmap. case E: (seq 0 N !! n) => [k|] //= [<-].
     move: E => /lookup_seq [-> _]. done.
+  Qed.
+
+  (** [Is_accu] at both levels: L2's [is_accu] on a value represented by a
+      pointer to a block is the comparison of its tag with [Closure_tag]. *)
+  Lemma is_accu_block h v b bl :
+    repr_val h v (WPtr b) → h !! b = Some bl → M.is_accu v = (bl.(blk_tag) =? Closure_tag).
+  Proof using Type.
+    move=> Hv Hb. inversion Hv as [|t|t fs b' ws Hb' _|cp info env b' c ws Hb' _ _|k Hk|cp b' c Hb' _|
+                                   |cps env i b' cs ws Hb' _ _ _|cps b' cs Hb' _]; subst;
+      try (rw Hb' in Hb; case: Hb => <-); rw /M.is_accu.
+    - done.
+    - done.
+    - match goal with E : _ = WPtr _ |- _ => rw E in Hk end.
+      move: Hk => /= [bl' []]. rw Hb => -[<-] Ht. symmetry. by apply/Z.eqb_neq.
+    - done.
+    - match goal with E : ptr_word _ _ = WPtr _ |- _ => move: E end.
+      rw /ptr_word. case_bool_decide => // -[?]. subst.
+      rw Hb' in Hb. case: Hb => <-. have -> : i = 0%nat by lia. done.
+    - done.
   Qed.
 
   Lemma word_tag_repr h v w t t' :
@@ -211,7 +237,7 @@ Section sim_switch.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count
-          M.code_val M.block_index field tag_of M.fields_from M.saved_stack
+          M.code_val M.block_index field tag_of M.fields_from M.saved_stack M.is_accu proj_atom
           Nat.leb Nat.ltb Z.leb Z.ltb Z.eqb Z.shiftr Z.land Z.modulo Z.pow].
 
   (** The lookup of the block inserted [n] levels below the top. *)
@@ -239,6 +265,9 @@ Section sim_switch.
       |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
       |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
       |pc stk accu3 env3 x h n ba abl w b c e x' rest Hn Hn0 Hx0 Eat Hba Hw Hdrop Hb
+         pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Htg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h n bm fm atom t ba bc Hn Hn0 -> Hbm Hatom Ht Ht6 Ht7 Nab Hba Hbc
          pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
       |||||||||||||||]; try subst x.
     (* MAKESWITCHBLOCK *)
@@ -320,6 +349,43 @@ Section sim_switch.
     - have Hwa := atbl_entry _ _ _ _ _ Hgd Eat Hba Hw.
       exact: (refine_makeaccu prog gd acc_pc fw _ _ _ _ _ _ _ _ _ _ _ _ _ Hn Hn0 Hx0 Hwa Hdrop Hb
                 _ _ _ _ _ _ Hpc Hst Ha He eq_refl Hstep).
+    (* PROJ, not on an accumulator *)
+    - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
+      move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
+      rw (is_accu_block _ _ _ _ Ha Hb). have -> : (blk_tag bl =? Closure_tag) = false by apply/Z.eqb_neq.
+      case Ef: (field accu (Z.to_nat n)) => [v|] // [<-].
+      have Hv := field_repr' _ _ _ _ _ _ _ Ha Hb Hw Ef.
+      eexists; split; first done. by split.
+    (* PROJ, on an accumulator: [proj_atom] is the atom block *)
+    - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
+      move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
+      rw (is_accu_block _ _ _ _ Ha Hbm) /=.
+      case Ef: (field accu 2) => [atom2|] //=.
+      have Hat := field_repr' _ _ _ _ _ _ _ Ha Hbm Hatom Ef.
+      case Et: (tag_of atom2) => [t2|] //=.
+      have Et2 := word_tag_repr _ _ _ _ _ Hat Ht Et. subst t2.
+      have -> : ((t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag))%bool = false.
+      { apply/orb_false_iff; split; apply/Z.eqb_neq; [exact Ht6|exact Ht7]. }
+      move=> [<-].
+      have Hbc' : <[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h !! bc = None.
+      { rw lookup_insert_ne //. }
+      have Hs1 : h ⊆ <[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h by exact: insert_subseteq.
+      have Hs2 : <[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h ⊆
+                 <[bc := Block Closure_tag [WCode acc_pc; WInt 2; WPtr ba]]>
+                   (<[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h) by exact: insert_subseteq.
+      have Hsub : h ⊆ <[bc := Block Closure_tag [WCode acc_pc; WInt 2; WPtr ba]]>
+                        (<[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h).
+      { transitivity (<[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h); [exact Hs1|exact Hs2]. }
+      eexists; split; first done; split => //=.
+      + exact: repr_stack_weaken Hsub Hst.
+      + apply: RClos; [exact: lookup_insert_eq|done|].
+        constructor; last done.
+        rw /proj_atom. apply: RBlock.
+        * rw lookup_insert_ne; last by move=> E; apply: Nab; rw E.
+          rw lookup_insert_eq. reflexivity.
+        * rw Z2Nat.id //. constructor; first exact: RInt.
+          constructor; [exact: repr_val_weaken Hsub Ha|done].
+      + exact: repr_val_weaken Hsub He.
     (* the fixpoint handlers (SimFix.v) *)
     - move=> *. eapply refine_closurerec; eassumption.
     - move=> *. eapply refine_grabrec; eassumption.

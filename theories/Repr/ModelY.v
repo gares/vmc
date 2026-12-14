@@ -1,6 +1,6 @@
 (** * The preconditions of the C handlers of [handler_y] (c/src/vm_ext.c:
     GETGLOBAL, PUSHGETGLOBAL, BRANCH, ENSURESTACKCAPACITY, PUSHENVACCMANY,
-    MAKESWITCHBLOCK, MAKEACCU), derived from the L3 handler relation ([Repr/Model.v])
+    MAKESWITCHBLOCK, MAKEACCU, PROJ), derived from the L3 handler relation ([Repr/Model.v])
     and [c_ok], and the handler steps in the shape of their C
     postconditions. *)
 From Stdlib Require Import ssreflect.
@@ -201,5 +201,47 @@ Section y.
     collect (a :: e :: stk ++ ir_list gdp) h h2 →
     rtc (gc_step_full gdp) (St pc stk a e x h) (St pc stk a e x h2).
   Proof. move=> Hc. apply: rtc_once. by split. Qed.
+  (** ** PROJ *)
+  (** What the two cases of PROJ need of the block [Block tg fs] of [accu],
+      by case on [Is_accu]: the field read, or the atom of the accumulator
+      (a heap block, not a cofix). *)
+  Definition proj_pre (h : gmap blk block) (tg : Z) (fs : list word) (n : Z) : Prop :=
+    (tg ≠ Closure_tag → (Z.to_nat n < length fs)%nat) ∧
+    (tg = Closure_tag → ∃ bat t afs, fs !! 2%nat = Some (WPtr bat) ∧ h !! bat = Some (Block t afs) ∧
+       0 ≤ t < 256 ∧ t ≠ Atom_cofix_tag ∧ t ≠ Atom_cofixevaluated_tag).
+
+  Lemma pre_PROJ pc stk a e x h σ' :
+    handler_y prog acc gdp PROJ (St pc stk a e x h) σ' →
+    c_ok prog PROJ (St pc stk a e x h) →
+    ∃ n b tg fs, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ a = WPtr b ∧
+      h !! b = Some (Block tg fs) ∧ 0 ≤ tg < 256 ∧ proj_pre h tg fs n.
+  Proof.
+    move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hc1 Hc2. inversion Hh; subst;
+      repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
+    - match goal with H : operand _ _ = Some _ |- _ => case: (operand_inv _ _ _ H) => ? ? end.
+      match goal with H : _ !! ?b = Some ?bl, H' : blk_tag ?bl ≠ _ |- _ =>
+        have Htg := Hc1 _ _ eq_refl H; destruct bl as [tg fs]; exists n, b, tg, fs end.
+      simpl in *. split_and!; try done; try lia.
+      split; first by move=> _; exact: lookup_lt_Some.
+      by move=> ?.
+    - match goal with H : operand _ _ = Some _ |- _ => case: (operand_inv _ _ _ H) => ? ? end.
+      match goal with H : _ !! ?bm = Some (Block Closure_tag ?fm) |- _ => exists n, bm, Closure_tag, fm end.
+      split_and!; try done; try lia; try (rw /Closure_tag; lia).
+      split=> // _.
+        case: (Hc2 _ _ _ eq_refl ltac:(eassumption) ltac:(eassumption)) => bat [t' [afs [Eat [Hbat Ht']]]].
+        subst. match goal with H : word_tag _ _ = Some _ |- _ => move: H; rw /= Hbat => -[?]; subst end.
+        exists bat, t, afs. repeat split; (assumption || lia).
+  Qed.
+
+  (** The case of a non-accumulator, in the shape of the C postcondition. *)
+  Lemma handler_proj pc stk e x h n b tg fs w :
+    0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → h !! b = Some (Block tg fs) → tg ≠ Closure_tag →
+    fs !! Z.to_nat n = Some w →
+    ∃ h0, rtc (gc_step_full gdp) (St pc stk (WPtr b) e x h) (St pc stk (WPtr b) e x h0) ∧
+      handler_y prog acc gdp PROJ (St pc stk (WPtr b) e x h0) (St (pc + 1) stk w e x h).
+  Proof.
+    move=> ? ? ? ? ? ?. exists h. split; first exact: rtc_refl.
+    apply: hy_proj; try eassumption. all: first [exact: operand_lookup|done].
+  Qed.
 End y.
 Arguments makeaccu_atom : simpl never.
