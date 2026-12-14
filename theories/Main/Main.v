@@ -82,10 +82,16 @@
       whose value is a fixpoint is out of the L3 model).
     - [Hcs1], [Hcs2] ([Sim.const_slots] at [noslot]): the global data that
       the loader puts in the slot of each constant the program names are
-      related ([vrel]) to the constant's L1 value: Vmbytegen's linking,
-      to be discharged with the model of the loader.
-    - [Hvb] ([side_pre] only): the global data of the constants hold no
-      code pointer into the program, the premise of [Static.globals_vb].
+      related ([vrel]) to the constant's L1 value: [Vmsymtable]'s linking
+      (a loader hypothesis). [Pi] is the linked code image (Slice.v): the
+      program's code followed by the code of the bodies of the linked
+      constants ([ge_link ge]), so the slot of a constant may hold a
+      closure into the code of its body.
+    - [Hvb] ([side_pre] only): the code pointers of the global data of the
+      constants are instruction boundaries of the image, the premise of
+      [Static.globals_vb]; [Hlk] ([side_pre] only, [Static.link_wf]): the
+      linked bodies satisfy the compiler's side conditions, so that the
+      static checks cover their code ([side_pre_nolink]: no linked body).
     - [Hwf1], [Hwf2] ([wf_lam #|Γ| li]): the compiler's side conditions
       (immediate constant tags, fewer than 245 non-constant constructors,
       scoping); to be derived from the well-formedness of the inductive

@@ -30,7 +30,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduction PCUICLiftSubst
   PCUICReduction PCUICTyping PCUICSigmaCalculus PCUICOnFreeVars PCUICClosed PCUICClosedTyp.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OptimizeCorrect.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -1546,18 +1546,6 @@ Qed.
 Section OtrClosed.
 Context (Σ : global_env).
 
-Lemma otr_Lfix_inst_id σ t i defs :
-  otr Σ t (Lfix i defs) ->
-  Forall (fun d => (forall T, otr Σ T (lf_type d) -> otr Σ (inst σ T) (lf_type d)) /\
-                   (forall T, otr Σ T (lf_body d) -> otr Σ (inst (⇑^#|defs| σ) T) (lf_body d))) defs ->
-  otr Σ (inst σ t) (Lfix i defs).
-Proof.
-move=> H Hg; have := otr_Lfix_inst Σ σ t i defs id id H Hg.
-have E : map (fun '(mk_lfixdef r ty bd) => mk_lfixdef r (id ty) (id bd)) defs = defs.
-  by elim: (defs) => //= -[r ty bd] l ->.
-by rw E.
-Qed.
-
 (** Code scoped by [k] is code for the instance of its term by any
     substitution that is the identity below [k]. *)
 Lemma otr_inst_closed l : forall k σ t, idk k σ -> closedL k l -> otr Σ t l -> otr Σ (inst σ t) l.
@@ -1583,7 +1571,7 @@ elim/lambda_ind_otr: l.
            Lcase ci pt sc (mk_lam_branches (map ((fun _ x => x) 0) cs)
              (map (fun '(ids, b) => (ids, (fun _ x => x) #|ids| b)) bs)).
     rw map_id; do 3 f_equal; rw -{1}(map_id bs); apply: map_ext => -[ids b] //.
-  rw E; apply: (otr_Lcase_inst _ _ _ _ _ _ _ _ _ _ (fun _ x => x) H).
+  rw E; apply: (otr_Lcase_inst _ _ _ _ _ _ _ _ _ (fun _ x => x) H).
   + move=> ns lt T Ept HT; exists lt; split => //.
     apply: (IHpt _ _ Ept (#|ns| + k) _ T (idk_up _ _ _ Hσ)) HT.
     by rw Nat.add_comm; apply: closedL_mkLlam_inv; rw -Ept.
@@ -1606,7 +1594,7 @@ elim/lambda_ind_otr: l.
     by rw (_ : #|ns| - 1 + 1 = #|ns|) //; lia.
   by rw E.
 - move=> na d b IHd IHb k σ t Hσ /= /andP [Hd Hb] H.
-  have [a [u [Ha [Hu [_ Hlet]]]]] := otr_Llet_dec Σ σ _ _ _ _ H.
+  have [a [u [Ha [Hu [_ Hlet]]]]] := otr_Llet_dec σ _ _ _ _ H.
   apply: (Hlet []); first exact: IHd k σ a Hσ Hd Ha.
   by rw /= -inst_Upn1; apply: (IHb (1 + k) _ u (idk_up 1 _ _ Hσ)) Hu.
 - by move=> c k σ t _ _; apply: otr_Lval_inst.
@@ -1617,7 +1605,7 @@ elim/lambda_ind_otr: l.
   apply: (Hb (#|defs| + k) _ T (idk_up _ _ _ Hσ)) HT.
   by rw Nat.add_comm.
 - move=> p c IHc k σ t Hσ /= Hc H.
-  exact: (otr_Lproj_inst Σ σ t p c id H (fun T HT => IHc k σ T Hσ Hc HT)).
+  exact: (otr_Lproj_inst σ t p c id H (fun T HT => IHc k σ T Hσ Hc HT)).
 - by move=> kn k σ t _ _; apply: otr_Lconst_inst.
 Qed.
 

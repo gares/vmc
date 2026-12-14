@@ -21,15 +21,20 @@
     bodies of the constants, and the theorems assume the linking
     hypothesis [const_slots] (Sim.v) on the global data. The value of a
     defined constant is a value of its own code (e.g. a closure pointing
-    into it), which the linker places outside the code of the term. The
-    theorems with suffix [_ext] therefore run the program inside any code
-    [c] and global data [gd] that extend the program's
-    ([prefix (pg_code P) c], [prefix (pg_globals P) gd]: the linked
-    image, the code segments of the constants placed after the term's),
-    with any label positions [lpos] that agree with the program's on its
-    labels ([prog_labels]): the code of the constants may then be related
-    with its own labels (numbered apart from the program's). The theorems
-    without suffix are the special case of the program alone. *)
+    into it), which the linker places outside the code of the term.
+    [compile_program] (Emit.v) is therefore the linked code image: the
+    program's code at position 0, then the code of the bodies of the
+    linked constants ([ge_link ge], Bytegen.image_segments), with one
+    global data table; [prog_lpos] resolves the labels of the whole image.
+    The program's own items ([term_items]) are placed in it with no
+    assumption on the linked bodies ([program_placed]: a label of the
+    program is resolved by its first definition), the whole image when the
+    bodies satisfy [wf_lam] ([image_placed], [SimLabels.image_labels]).
+    The theorems with suffix [_ext] run the program inside any code [c]
+    and global data [gd] that extend the image's ([prefix (pg_code P) c],
+    [prefix (pg_globals P) gd]), with any label positions [lpos] that
+    agree with the image's on its labels ([prog_labels]). The theorems
+    without suffix are the special case of the image itself. *)
 
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.

@@ -30,9 +30,15 @@
 
     Hypotheses on the global constants: [Hnm] (the table [ccode Σ] has no
     masks), [Hcs] (the loaded global data of every constant the program
-    names is related to its L1 value, [Sim.const_slots]), [Hvb] (the
-    global data of the constants have no code pointer into the program,
-    the premise of [Static.globals_vb]). *)
+    names is related to its L1 value, [Sim.const_slots], on the linked
+    code image [P], see Slice.v), [Hvb] (the code pointers of the global
+    data of the constants point to instruction boundaries of the image,
+    the premise of [Static.globals_vb]: closures into the code of the
+    linked bodies satisfy it), [Hlk] ([Static.link_wf]: the linked bodies
+    satisfy the compiler's side conditions, as [Hwf_lam] and [Hwfb] for
+    the program, so that the static checks of Compile/Static.v cover
+    their code). [vm_safe_full_compiled_nolink] is the statement with no
+    linked body. *)
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
