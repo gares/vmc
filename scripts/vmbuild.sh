@@ -92,6 +92,12 @@ cd "$src"
 gen=_build/default/kernel/byterun
 cmp "$gen/rocq_instruct.h" "$repo/c/src/rocq_instruct.h"
 cmp "$gen/rocq_arity.h" "$repo/c/src/rocq_arity.h"
+# The verified files the build compiled are c/src's (not stale _build copies).
+case "$variant" in stock|switch) ;; *)
+  for f in vm_slice.c vm_ext.c vm_fix.c vm_ext.h vm_fix.h vm_state.h vm_runtime.h; do
+    cmp "$gen/$f" "$repo/c/src/$f"
+  done ;;
+esac
 
 # Warnings of the VM's C files with Rocq's flags plus -Wextra (the build
 # itself uses -Wall -Wno-unused, config/dune.c_flags).

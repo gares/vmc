@@ -1,4 +1,4 @@
-# conv3diff results (2026-12-13)
+# conv3diff results (2026-12-13; MAKEACCU rebuild 2026-12-14)
 
 Three Rocq builds were tested, all made by `scripts/vmbuild.sh` with
 unthreaded bytecode:
@@ -7,7 +7,9 @@ unthreaded bytecode:
   `4ae830a` (9.3.1), in `../vmc-build-931` (now `VMBUILD`'s default):
   `scripts/vmbuild.sh switch`, then `scripts/conv3diff.sh -r switch`.
 - **hybrid, 9.3.1.** The verified C handlers (all 80 opcodes of the verified
-  dispatch, the fixpoint opcodes of `c/src/vm_fix.c` included) in upstream's
+  dispatch, the fixpoint opcodes of `c/src/vm_fix.c` included; 81 with
+  MAKEACCU since the rebuild of 2026-12-14, below, which also ran
+  `hybrid-regs`) in upstream's
   interpreter at the same pin, OCaml side 9.3.1's: `scripts/vmbuild.sh hybrid`,
   then `scripts/conv3diff.sh -r hybrid`.
 - **hybrid, 9.3.0 (superseded).** The older `../vmc-build/prefix-hybrid`,
@@ -81,6 +83,21 @@ reader counts.
 The fixpoint values of `FixPairs.v` are now built and applied by the
 verified `step_CLOSUREREC`, `step_GRABREC` and `step_OFFSETCLOSURE*`; their
 22 pairs remain GAP because `conv3` has no fixpoint rule.
+
+## hybrid and hybrid-regs, 9.3.1, with the verified MAKEACCU (2026-12-14)
+
+Rebuilt after MAKEACCU was verified: 81 opcodes run the verified handlers,
+`step_MAKEACCU` included (`scripts/vmbuild.sh hybrid`, `hybrid-regs`, then
+`scripts/conv3diff.sh -r hybrid -r hybrid-regs`). Both builds give exactly
+the table above: the same verdicts on every pair, **0 DIFF, 0 KNOWN**, and the
+same reader counts.
+
+MAKEACCU runs only in the conversion's fixpoint re-entries (`relaccu_code`,
+`vmvalues.ml`). Counted with a gdb breakpoint on `step_MAKEACCU` in the
+`hybrid` build (where it is a real function): 40 runs while compiling
+`FixPairs.v`, none for `ConvPairs.v` and `Conv3Pairs.v`. So the 24 pairs of
+`FixPairs.v` now exercise the verified MAKEACCU; their 22 GAP are still the
+missing fixpoint rule of `conv3`.
 
 ## hybrid, 9.3.0 (superseded: verified C handlers but upstream's fixpoint handlers; 9.3.0 OCaml side)
 
