@@ -43,9 +43,20 @@
       closure of the function [i] of the block applied to the arguments
       [args] before the recursive one: [Zfix] in vmvalues.ml). Applying it
       appends to the accumulator, as for every atom.
-    The other atoms of the VM (projection and cofixpoint atoms, [Aid] for
-    constants and section variables) come with the constructs that create
-    them.
+    - [Aproj n acc]: the projection of index [n] stuck on the accumulator
+      [acc], the [ATOM_PROJ_TAG] block [[Val_int(n) | acc]] built by PROJ
+      (rocq_interp.c:1183-1196; [Zproj n] in vmvalues.ml). As in the VM it
+      records only the index of the field, not the record type.
+    The other atoms of the VM (cofixpoint atoms, [Aid] for constants and
+    section variables) come with the constructs that create them.
+
+    A primitive projection [Lproj p c] (PROJ [proj_arg p],
+    rocq_interp.c:1151-1205) reads the field [proj_arg p] of the block
+    [c] evaluates to (the VM reads it from any value that is not an
+    accumulator: the tag is not checked); on an accumulator it gives the
+    accumulator of the atom [Aproj (proj_arg p) acc], with no argument.
+    The VM's cofixpoint cases (forcing a cofixpoint stuck on a projection)
+    come with cofixpoints (M4).
 
     Mutual fixpoints ([Lfix init defs]) evaluate to [Vfix ρ defs init []]:
     the function [init] of the block [defs], closed by [ρ]; [Vfix ρ defs i
@@ -119,7 +130,8 @@ with atom : Type :=
 | Aswitch (acc : value) (ci : case_info) (ρ : list value) (pt : lambda) (brs : lam_branches)
 | Asort (s : sort)
 | Aind (ind : inductive)
-| Afix (acc : value) (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value).
+| Afix (acc : value) (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value)
+| Aproj (n : nat) (acc : value).
 
 Abbreviation env := (list value).
 
@@ -197,6 +209,12 @@ Inductive eval : env -> lambda -> value -> Prop :=
     eval ρ (Lval c) (value_of_sconst c)
 | eval_fix ρ init defs :
     eval ρ (Lfix init defs) (Vfix ρ defs init [])
+| eval_proj ρ p c tag vs v :
+    eval ρ c (Vblock tag vs) -> nth_error vs (proj_arg p) = Some v ->
+    eval ρ (Lproj p c) v
+| eval_proj_accu ρ p c a args :
+    eval ρ c (Vaccu a args) ->
+    eval ρ (Lproj p c) (Vaccu (Aproj (proj_arg p) (Vaccu a args)) [])
 
 with eval_args : env -> list lambda -> list value -> Prop :=
 | eval_args_nil ρ : eval_args ρ [] []

@@ -4,8 +4,8 @@
     needed so far: variables, n-ary abstraction, n-ary application,
     constructors (constant constructors as immediate integers, non-constant
     ones as blocks), match on constructors (with the code of its return
-    type), sorts, inductive types, products, local definitions and
-    pre-built constant values.
+    type), sorts, inductive types, products, local definitions,
+    pre-built constant values, fixpoints and primitive projections.
 
     Differences with genlambda, all deliberate:
     - de Bruijn indices are 0-based, as in PCUIC's [tRel] (genlambda's [Lrel]
@@ -43,6 +43,12 @@
       The bodies are genlambda's of Rocq 9.3.0/9.3.1, not eta-expanded
       (the eta-expansion of rocq-prover/rocq PR #22661 is in 9.4 only).
       Cofixpoints ([Lcofix]) are not in the IR yet.
+    - [Lproj p c] carries PCUIC's [projection] (the record's inductive
+      type, its number of parameters and the index of the field) for
+      genlambda's [Projection.Repr.t]; as in [vmbytegen.ml]
+      ([Kproj (Projection.Repr.arg p)]), only the index [proj_arg p] is
+      used by the compiler and the evaluation, the rest relates the code
+      to PCUIC's [tProj].
     - [Lval] carries a structured constant [sconst] for genlambda's ['v]
       ([Vmlambda.lval], the hash and the OCaml value of a pre-built
       block). The constant is a tree of constant constructors ([SCint]) and
@@ -118,6 +124,8 @@ Inductive lambda : Type :=
     (** a pre-built constant constructor value *)
 | Lfix (init : nat) (defs : list (lfixdef_gen lambda))
     (** the function [init] of a block of mutual fixpoints *)
+| Lproj (p : projection) (c : lambda)
+    (** the primitive projection [p] of [c] *)
 .
 
 Abbreviation lam_branches := (lam_branches_gen lambda).
@@ -197,5 +205,6 @@ Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
   | Lfix init defs =>
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (lift_lam k n ty) (lift_lam k (#|defs| + n) bd)) defs)
+  | Lproj p c => Lproj p (lift_lam k n c)
   | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end.

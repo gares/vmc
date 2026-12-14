@@ -3,7 +3,7 @@
     [lambda_of_term Σ t] follows [Genlambda.Make.lambda_of_constr]
     (rocq/kernel/genlambda.ml) on the fragment: [tRel], [tLambda], [tApp],
     [tConstruct], [tCase] (with its return predicate), [tSort], [tInd],
-    [tProd] and [tFix]. It returns [None] outside the fragment (in
+    [tProd], [tFix] and [tProj] (genlambda's [Lproj (Projection.repr p, c)]). It returns [None] outside the fragment (in
     particular on [tCoFix]).
 
     Known gaps and deviations (M1):
@@ -221,6 +221,11 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
     | Some defs => Some (Lfix i defs)
     | None => None
     end
+  | tProj p c =>
+    match lambda_of_term c with
+    | Some lc => Some (Lproj p lc)
+    | None => None
+    end
   | _ => None
   end.
 
@@ -413,7 +418,10 @@ Inductive lot_spec : term -> lambda -> Prop :=
     lot_spec (tProd na A B) (Lprod ld (Llam [na] lc))
 | ls_fix mfix i defs :
     lambda_of_fixdefs Σ mfix = Some defs ->
-    lot_spec (tFix mfix i) (Lfix i defs).
+    lot_spec (tFix mfix i) (Lfix i defs)
+| ls_proj p c lc :
+    lot c = Some lc ->
+    lot_spec (tProj p c) (Lproj p lc).
 
 Lemma lookup_constructor_inductive ind c mib oib cdecl :
   lookup_constructor Σ ind c = Some (mib, oib, cdecl) ->
@@ -484,6 +492,8 @@ Proof.
       case Ep: (lambda_of_pred _ _) => [pt|] //.
       case Eb: (lambda_of_branches _ _ _) => [[cs bs]|] // [<-].
       exact: (ls_case _ _ _ _ _ _ mib oib).
+    + move=> p c _ /=; case E: (lot c) => [lc|] // [<-].
+      exact: ls_proj.
     + move=> mfix i _; rw lot_tFix.
       case E: (lambda_of_fixdefs _ _) => [defs|] // [<-].
       exact: ls_fix.

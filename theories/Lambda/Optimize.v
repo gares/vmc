@@ -90,6 +90,7 @@ Fixpoint lval_pass (l : lambda) : lambda :=
   | Llet na d b => Llet na (lval_pass d) (lval_pass b)
   | Lfix init defs =>
       Lfix init (map (fun '(mk_lfixdef r ty bd) => mk_lfixdef r (lval_pass ty) (lval_pass bd)) defs)
+  | Lproj p c => Lproj p (lval_pass c)
   | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end.
 
@@ -128,6 +129,7 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
   | Lfix init defs =>
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (csubst s ty) (csubst (sliftn #|defs| s) bd)) defs)
+  | Lproj p c => Lproj p (csubst s c)
   | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end.
 
@@ -173,6 +175,7 @@ Fixpoint simplify (F : nat) (s : sub) (l : lambda) {struct F} : lambda :=
   | Lfix init defs =>
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (simplify F s ty) (simplify F (sliftn #|defs| s) bd)) defs)
+  | Lproj p c => Lproj p (simplify F s c)
   | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end
   end
@@ -231,6 +234,7 @@ Fixpoint lsize (l : lambda) : nat :=
   | Llet _ d b => S (lsize d + lsize b)
   | Lfix _ defs =>
       S (list_sum (map (fun '(mk_lfixdef _ ty bd) => S (lsize ty) + S (lsize bd)) defs))
+  | Lproj _ c => S (lsize c)
   end.
 
 Definition vm_fuel (l : lambda) : nat := 4 * lsize l + 4.
@@ -298,6 +302,7 @@ Fixpoint occurrence (k : nat) (kind : bool) (l : lambda) : option bool :=
           end
       | None => None
       end
+  | Lproj _ c => occurrence k kind c
   end.
 
 (** [Genlambda.occur_once] *)
@@ -308,7 +313,7 @@ Definition occur_once (l : lambda) : bool :=
 Definition is_value (l : lambda) : bool :=
   match l with
   | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ => true
-  | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ => false
+  | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ | Lproj _ _ => false
   end.
 
 (** [Genlambda.remove_let]: removes a [let] whose variable occurs at most
@@ -332,6 +337,7 @@ Fixpoint remove_let (s : sub) (l : lambda) : lambda :=
   | Lfix init defs =>
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (remove_let s ty) (remove_let (sliftn #|defs| s) bd)) defs)
+  | Lproj p c => Lproj p (remove_let s c)
   | Lint _ | Lsort _ | Lind _ | Lval _ => l
   end.
 
