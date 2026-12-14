@@ -135,6 +135,9 @@ with conv_stack_with : nat -> list zipper -> list zipper -> Prop :=
     conv_fix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
     conv_stack_with k stk1 stk2 ->
     conv_stack_with k (Zfix ρ1 defs1 i args1 :: stk1) (Zfix ρ2 defs2 i args2 :: stk2)
+| csw_proj k n stk1 stk2 :
+    conv_stack_with k stk1 stk2 ->
+    conv_stack_with k (Zproj n :: stk1) (Zproj n :: stk2)
 
 with conv_branches_with : nat -> env -> lam_branches -> env -> lam_branches ->
                           list (nat * nat) -> Prop :=
