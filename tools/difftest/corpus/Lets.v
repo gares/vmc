@@ -1,7 +1,9 @@
 (** Differential test, corpus 4: local definitions ([Llet]), pre-built
     constant blocks ([Lval]) and the passes of [Genlambda.optimize]
     ([simplify], [remove_let]), whose port (theories/Lambda/Optimize.v) the
-    plugin compares with OCaml's on every term of the corpus.
+    plugin compares with OCaml's on every term of the corpus; shared
+    relocations (equal values, sorts, inductive types, annotations).
+    Constants are in Consts.v.
 
     The last group are the terms for which [remove_let] produces an [Llet]
     whose definition is a variable: their code contains a
@@ -60,6 +62,53 @@ VMCDiffOpen 1 "let_in_branch" (fun b : bool =>
   match b with true => let x := 0 in (x, x) | false => (1, 1) end).
 VMCDiffOpen 1 "let_in_return_type" (fun b : bool =>
   match b return (let n := 0 in n = n) with true => eq_refl | false => eq_refl end).
+
+(** More lets: definitions that are closures, matches, fixpoints, types
+    and sorts; lets in fixpoint bodies and in branches; deep indices. *)
+VMCDiffOpen 1 "let_closure" (fun y : nat => let f := fun z : nat => (z, y) in (f 0, f 1)).
+VMCDiffOpen 1 "let_closure_once" (fun y : nat => let f := fun z : nat => (z, y) in f 0).
+VMCDiffOpen 1 "let_match" (fun b : bool =>
+  let x := match b with true => 0 | false => 1 end in (x, x)).
+VMCDiffOpen 1 "let_match_once" (fun b : bool =>
+  let x := match b with true => 0 | false => 1 end in S x).
+VMCDiff "let_fix" (let f := fix f (n : nat) : nat := match n with 0 => 0 | S k => f k end in
+  (f 0, f 1)).
+VMCDiff "let_in_fix" (fix f (n : nat) : nat * nat :=
+  let m := S n in match n with 0 => (m, m) | S k => f k end).
+VMCDiff "let_type" (let T := nat in fun x : T => (x, x)).
+VMCDiff "let_sort" (let s := Set in s -> s).
+VMCDiffOpen 3 "let_deep" (fun a b c : nat =>
+  let x := S a in let y := S b in let z := S c in (z, y, x, a, b, c)).
+VMCDiffOpen 1 "let_chain" (fun a : nat =>
+  let x := S a in let y := S x in let z := S y in let w := S z in (w, w)).
+VMCDiffOpen 1 "let_chain_unused" (fun a : nat =>
+  let x := S a in let y := S a in let z := S a in (z, x)).
+VMCDiffOpen 2 "let_both_branches" (fun (b : bool) (n : nat) =>
+  match b with true => let x := S n in (x, x) | false => let y := S (S n) in (y, n) end).
+VMCDiffOpen 1 "let_scrutinee" (fun n : nat =>
+  match (let x := S n in (x, x)) with (a, b) => (b, a) end).
+VMCDiffOpen 1 "let_app_head" (fun n : nat =>
+  (let g := S n in fun h : nat -> nat => h g) S).
+VMCDiffOpen 2 "let_over" (fun (n : nat) (g : nat -> nat -> nat) =>
+  let x := S n in g x x).
+
+(** Shared values: equal pre-built blocks, sorts, inductive types and
+    switch annotations share one relocation (vmemitcodes.ml's
+    [RelocTable]), in the same closure or in different ones. *)
+VMCDiffOpen 1 "share_val" (fun y : nat => ((1, true), y, (1, true))).
+VMCDiffOpen 1 "share_val_let" (fun y : nat => let x := (1, 2) in (x, y, x)).
+VMCDiffOpen 1 "share_val_closure" (fun y : nat => (fun z : nat => (z, (1, 2)), (1, 2), y)).
+VMCDiffOpen 1 "share_val_sub" (fun y : nat => ((1, 2), y, (3, (1, 2)))).
+VMCDiffOpen 1 "share_val_distinct" (fun y : nat => ((1, 2), y, (2, 1))).
+VMCDiffOpen 1 "share_val_list" (fun y : nat => (cons 1 (cons 2 nil), y, cons 2 nil)).
+VMCDiffOpen 1 "share_val_branches" (fun b : bool =>
+  match b with true => (Some 1, 0) | false => (Some 1, 1) end).
+VMCDiff "share_sort_ind" (Set -> nat -> Set -> nat).
+VMCDiffOpen 1 "share_annot" (fun b : bool =>
+  (match b with true => 0 | false => 1 end, match b with true => 0 | false => 1 end)).
+VMCDiffOpen 1 "share_annot_closure" (fun b : bool =>
+  (fun c : bool => match c with true => 0 | false => 1 end,
+   match b with true => 0 | false => 1 end)).
 
 (** [remove_let] turning a definition into a variable:
     [let y := (let z := e in x) in ...] becomes [let y := x in ...]. *)
