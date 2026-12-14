@@ -441,7 +441,7 @@ Qed.
 Lemma welltyped_proj_ctor p ind c u args mib oib cdecl :
   welltyped Σ Γ (tProj p (mkApps (tConstruct ind c u) args)) ->
   lookup_constructor Σ ind c = Some (mib, oib, cdecl) ->
-  ind = proj_ind p /\ c = 0 /\ ind_npars mib = proj_npars p.
+  ind = proj_ind p /\ c = 0 /\ ind_npars mib = proj_npars p /\ proj_arg p < cstr_arity cdecl.
 Proof.
   move=> [T /(inversion_Proj _ wfΣ) [u' [mdecl [idecl [cdecl' [pdecl [args' [Hdp [Hc _]]]]]]]]] Hl.
   have [mdecl1 [idecl1 [cdecl1 [_ [[[[[Heq _] _] _] _] _]]]]] := Construct_Ind_ind_eq' wfΣ Hc.
@@ -449,11 +449,15 @@ Proof.
   have Hdc : declared_constructor Σ (proj_ind p, c) mib oib cdecl.
     apply: declared_constructor_from_gen.
     exact: (PCUICAst.lookup_constructor_declared_gen (id := (proj_ind p, c)) Hl).
-  have [[_ Hctors] _] := on_declared_projection (wfΣ := wfΣ) Hdp.
+  have [[_ Hctors] [[[_ _] Harg] _]] := on_declared_projection (wfΣ := wfΣ) Hdp.
   have [Hm Hi] := declared_inductive_inj (declared_inductive_to_gen (wfΣ := wfΣ) Hdp.1.1)
     (declared_inductive_to_gen (wfΣ := wfΣ) Hdc.1); subst mib oib.
-  split => //; split; last exact: Hdp.2.2.
-  move: Hdc.2; rw Hctors; clear; case: c => [|[|c]] //=.
+  have [Ec Ecd] : c = 0 /\ cdecl = cdecl'.
+    by move: Hdc.2; rw Hctors; clear; case: c => [|[|c]] //= [->].
+  subst c cdecl'.
+  have [[_ _] [cs [_ onc]]] := on_declared_constructor (wfΣ := wfΣ) Hdc.
+  split => //; split => //; split; first exact: Hdp.2.2.
+  by rw -(cstr_args_length onc).
 Qed.
 
 (** A product has no record type. *)
@@ -788,7 +792,7 @@ Proof.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
     inversion Hdc as [| | ind c' u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
                      | vd A ρ' σ' n b na B0 | |]; subst.
-    + have [Hind [Hc0 Hnp]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwc Hi.1; subst.
+    + have [Hind [Hc0 [Hnp _]]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwc Hi.1; subst.
       have [targ [Htarg Hd]] := Forall2_nth_error_Some _ _ Hvs Hnth.
       exists targ; split => //.
       apply: red_sq_trans Hr0 _; constructor; apply: red_trans Hred _.
