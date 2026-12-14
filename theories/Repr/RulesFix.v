@@ -32,6 +32,17 @@ Section rules.
     l `has_layout_loc` value_ly → (l offset{value_ly}ₗ k) `has_layout_loc` value_ly.
   Proof. move=> ?. apply: has_layout_loc_offset_loc => //. by exists 1%nat. Qed.
 
+  (** A field of a block of the heap is aligned ([vm_aligned]): the pointer
+      [&Field(v, 0)] handed to [rocq_closurerec_funs]. *)
+  Lemma addr_of_has_layout L b k :
+    vm_aligned L → b ∈ dom (vl_addr L) → (addr_of L b offset{value_ly}ₗ k) `has_layout_loc` value_ly.
+  Proof.
+    move=> [_ [_ [Hal _]]] /elem_of_dom [l Hl]. apply: value_ly_has_layout_offset.
+    rw /addr_of (lookup_total_correct _ _ _ Hl) /has_layout_loc /aligned_to.
+    case: caesium_config.enforce_alignment => //.
+    have H := Hal _ _ Hl. simpl in H. apply Z.mod_divide; [done|]. exact H.
+  Qed.
+
   (** The array of a block that is not in [heap_own] (being filled). *)
   Definition FindArr (l : loc) := {| fic_A := list type; fic_Prop tys := (l ◁ₗ array value_ly tys)%I; |}.
   Lemma find_in_context_arr l T :
@@ -231,6 +242,19 @@ Section crec.
   Qed.
   Definition subsume_array_crec_tys_inst := [instance subsume_array_crec_tys].
   Global Existing Instance subsume_array_crec_tys_inst | 0.
+
+  (** A block of closures handed to a function as it is
+      ([rocq_closurerec_fvs]): the parameters of the specification, among
+      them the type of the last field, which no other argument fixes, by
+      unification. Tried before [subsume_array_crec_tys]. *)
+  Lemma subsume_array_crec_tys_same A M l L cs k fvs j nv last (L2 : A → vmlay) cs2 k2 fvs2 j2 nv2 last2 T :
+    (∃ x, ⌜last = last2 x⌝ ∗ ⌜L = L2 x⌝ ∗ ⌜cs = cs2 x⌝ ∗ ⌜fvs = fvs2 x⌝ ∗ ⌜k = k2 x⌝ ∗ ⌜j = j2 x⌝ ∗
+          ⌜nv = nv2 x⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ array value_ly (crec_tys L cs k fvs j nv last)) M
+        (λ x, l ◁ₗ array value_ly (crec_tys (L2 x) (cs2 x) (k2 x) (fvs2 x) (j2 x) (nv2 x) (last2 x))) T.
+  Proof. iIntros "(%x & -> & -> & -> & -> & -> & -> & -> & HT) Hl !>". iExists x. iFrame. Qed.
+  Definition subsume_array_crec_tys_same_inst := [instance subsume_array_crec_tys_same].
+  Global Existing Instance subsume_array_crec_tys_same_inst | 0.
 End crec.
 
 (** ** [Is_accu] of GRABREC ([rocq_is_accu]) *)
@@ -426,6 +450,24 @@ Section crec_lookup.
   Qed.
 End crec_lookup.
 
+Section crec_same_ins.
+  Context `{!typeG Σ}.
+  (** As [subsume_array_crec_tys_same], after [&Field(v, i)] took the
+      uninitialised field [i] out of the block and put it back
+      ([rocq_closurerec_funs]). *)
+  Lemma subsume_array_crec_tys_same_ins A M l L cs k fvs j nv last i (L2 : A → vmlay) cs2 k2 fvs2 j2 nv2 last2 T :
+    (∃ x, ⌜last = last2 x⌝ ∗ ⌜L = L2 x⌝ ∗ ⌜cs = cs2 x⌝ ∗ ⌜fvs = fvs2 x⌝ ∗ ⌜k = k2 x⌝ ∗ ⌜j = j2 x⌝ ∗
+          ⌜nv = nv2 x⌝ ∗ ⌜(k ≤ i < 3 * length cs - 1)%nat⌝ ∗ T x)
+    ⊢ subsume (l ◁ₗ array value_ly (<[i := uninit value_ly]> (crec_tys L cs k fvs j nv last))) M
+        (λ x, l ◁ₗ array value_ly (crec_tys (L2 x) (cs2 x) (k2 x) (fvs2 x) (j2 x) (nv2 x) (last2 x))) T.
+  Proof.
+    iIntros "(%x & -> & -> & -> & -> & -> & -> & -> & %Hi & HT) Hl !>". iExists x. iFrame "HT".
+    by rw list_insert_id; [|apply: crec_tys_lookup_fun_uninit].
+  Qed.
+  Definition subsume_array_crec_tys_same_ins_inst := [instance subsume_array_crec_tys_same_ins].
+  Global Existing Instance subsume_array_crec_tys_same_ins_inst | 0.
+End crec_same_ins.
+
 Ltac vm_crec_lookup_solve :=
   rw ?length_app ?length_fmap ?length_take ?length_fmap ?length_seq ?length_lbls_at ?length_replicate /=; unfold stack_free in *; lia.
 #[export] Hint Rewrite @crec_tys_lookup_fun_uninit using vm_crec_lookup_solve : lithium_rewrite vmh_crec_tys_lookup_fun_uninit.
@@ -581,7 +623,8 @@ Ltac vm_lbl_from_step :=
     |- context [lbl_at ?prog ?q ?jj] =>
       let Hj := fresh "Hj" in let E := fresh "E" in
       have Hj := H jj ltac:(lia);
-      first [ assert (E : q = p1) by lia | assert (E : q = p2) by lia ]; rw E; lia
+      first [ constr_eq q p1; lia | constr_eq q p2; lia
+            | assert (E : q = p1) by lia; rw E; lia | assert (E : q = p2) by lia; rw E; lia ]
   end.
 
 Ltac vm_crec_prem :=
@@ -600,9 +643,12 @@ Ltac vm_crec_post :=
       apply: (collect_roots_sub _ _ _ _ H); move=> ?; set_solver end
   | move=> ?; eapply handler_closurerec'; vm_crec_prem ].
 
+Ltac vm_addr_layout := apply: addr_of_has_layout; eassumption.
+
 Ltac vm_crec_side :=
   vm_compares;
-  first [ (apply: tys_le_eq; rw /blk_tys /=; reflexivity)
+  first [ vm_addr_layout
+        | (apply: tys_le_eq; rw /blk_tys /=; reflexivity)
         | vm_crec_post
         | vm_lbl_from_step
         | (apply: crec_tys_full; vm_lens; lia)

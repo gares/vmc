@@ -5,6 +5,9 @@ generated_proof_rocq_alloc_small.v
 generated_proof_rocq_check_stack.v
 generated_proof_rocq_closurerec_alloc.v
 generated_proof_rocq_closurerec_block.v
+generated_proof_rocq_closurerec_funs.v
+generated_proof_rocq_closurerec_fvs.v
+generated_proof_rocq_closurerec_rest.v
 generated_proof_rocq_closurerec_types.v
 generated_proof_rocq_ensure_stack.v
 generated_proof_rocq_grabrec_accu.v

@@ -289,26 +289,24 @@ void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars) {
         }
 }
 
-void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start) {
+/* CLOSUREREC's functions (vm_fix.h, c/DISCREPANCIES.md row 189): the code
+   of the handler, unchanged; p points to field 0 of the block and is
+   returned pointing to the field after the functions (nvars is only read
+   by the specification: the length of the block). */
+value *rocq_closurerec_funs(struct vm_state *s, int nfuncs, int nvars, value *p) {
         int i;
-        value * p;
-        /* ORIG: if (nfuncs * 3 + nvars <= Max_young_wosize) { ... } else { ... } */
-        rocq_closurerec_alloc(s, nfuncs, nvars);
-        p = (value *) &Field(accu, 0);
         /* ORIG: *p++ = (value) (pc + pc[0]); */
         *p = (value) (pc + pc[0]);
         p++;
         /* ORIG: *p++ = Val_int(nfuncs * 3 - 1); */
         *p = Val_int(nfuncs * 3 - 1);
         p++;
-        [[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "k : nat")]]
+        [[rc::exists("k : nat")]]
         [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
-                       "s : ps @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state>",
                        "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * Z.of_nat k - 1)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * Z.of_nat k - 1}, {Z.to_nat (nf * 3 + nv)}>>")]]
-        [[rc::constraints("[vm_state_ptr ps]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
-                          "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
-                          "{0 < nf}", "{0 ≤ nv}", "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}",
-                          "{(Z.to_nat nv ≤ length stk)%nat}", "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
+        [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
+                          "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}",
+                          "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
                           "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
                           "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
                           "{(1 ≤ k ≤ Z.to_nat nf)%nat}",
@@ -325,42 +323,66 @@ void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start)
           *p = Val_int((nfuncs - i) * 3 - 1);
           p++;
         }
+        return p;
+}
+
+/* CLOSUREREC's free variables (vm_fix.h, c/DISCREPANCIES.md row 188): the
+   code of the handler, unchanged; p points to the field after the
+   functions. */
+void rocq_closurerec_fvs(struct vm_state *s, value *p, int nfuncs, int nvars) {
+        int i;
         if (nfuncs * 3 + nvars <= Max_young_wosize) {
-          [[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "j : nat")]]
+          [[rc::exists("j : nat")]]
           [[rc::inv_vars("i : {Z.of_nat j} @ int<i32>",
                        "s : ps @ &own<{(vmlay_set_addr L A, pc0, drop j stk, WPtr bc, e, x)} @ vm_state>",
                        "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1 + Z.of_nat j}, {Z.to_nat (nf * 3 + nv)}>>")]]
-          [[rc::constraints("[vm_state_ptr ps]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)]",
-                          "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
-                          "{0 < nf}", "{0 ≤ nv}", "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}",
-                          "{(Z.to_nat nv ≤ length stk)%nat}", "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-                          "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
-                          "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
-                          "{(j ≤ Z.to_nat nv)%nat}",
+          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)]",
+                          "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat nv ≤ length stk)%nat}", "{(j ≤ Z.to_nat nv)%nat}",
                           "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
                               (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk j (Z.to_nat nv) w)]")]]
           /* ORIG: for (i = 0; i < nvars; i++) *p++ = *sp++; */
           for (i = 0; i < nvars; i++) { *p = *sp; p++; sp++; }
         } else {
-          [[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "j : nat")]]
+          [[rc::exists("j : nat")]]
           [[rc::inv_vars("i : {Z.of_nat j} @ int<i32>",
                        "s : ps @ &own<{(vmlay_set_addr L A, pc0, drop j stk, WPtr bc, e, x)} @ vm_state>",
                        "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1 + Z.of_nat j}, {Z.to_nat (nf * 3 + nv)}>>")]]
-          [[rc::constraints("[vm_state_ptr ps]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)]",
-                          "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
-                          "{0 < nf}", "{0 ≤ nv}", "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}",
-                          "{(Z.to_nat nv ≤ length stk)%nat}", "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-                          "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
-                          "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
-                          "{(j ≤ Z.to_nat nv)%nat}",
+          [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)]",
+                          "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat nv ≤ length stk)%nat}", "{(j ≤ Z.to_nat nv)%nat}",
                           "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
                               (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk j (Z.to_nat nv) w)]")]]
           /* ORIG: for (i = 0; i < nvars; i++) caml_initialize(p++, *sp++); */
           for (i = 0; i < nvars; i++) { caml_initialize(p, *sp); p++; sp++; }
         }
+}
+
+void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start) {
+        int i;
+        value * p;
+        /* ORIG: if (nfuncs * 3 + nvars <= Max_young_wosize) { ... } else { ... } */
+        rocq_closurerec_alloc(s, nfuncs, nvars);
+        p = (value *) &Field(accu, 0);
+        /* ORIG: *p++ = (value) (pc + pc[0]); *p++ = Val_int(nfuncs * 3 - 1); for (i = 1; i < nfuncs; i++) { ... } */
+        p = rocq_closurerec_funs(s, nfuncs, nvars, p);
+        /* ORIG: if (nfuncs * 3 + nvars <= Max_young_wosize) { for (i = 0; i < nvars; i++) *p++ = *sp++; } else { for (i = 0; i < nvars; i++) caml_initialize(p++, *sp++); } */
+        rocq_closurerec_fvs(s, p, nfuncs, nvars);
         pc += nfuncs;
         /* ORIG: accu = accu + start * 3 * sizeof(value); */
         accu = (value) ((value *) accu + start * 3);
+}
+
+/* CLOSUREREC after the push of accu (vm_fix.h, c/DISCREPANCIES.md row 190):
+   the code of the handler, unchanged. */
+void rocq_closurerec_rest(struct vm_state *s, int nfuncs, int nvars, int start) {
+        /* construction du vecteur de type */
+        /* ORIG: if (nfuncs <= Max_young_wosize) { ... } else { ... } for(i = 0; i < nfuncs; i++) { ... } */
+        rocq_closurerec_types(s, nfuncs);
+        pc += nfuncs;
+        /* ORIG: *--sp=accu; */
+        sp = sp - 1;
+        *sp = accu;
+        /* ORIG: if (nfuncs * 3 + nvars <= Max_young_wosize) { ... } else { ... } p = (value *) &Field(accu, 0); ... accu = accu + start * 3 * sizeof(value); */
+        rocq_closurerec_block(s, nfuncs, nvars, start);
 }
 
 void step_CLOSUREREC(struct vm_state *s) {
@@ -378,13 +400,6 @@ void step_CLOSUREREC(struct vm_state *s) {
         print_instr("CLOSUREREC");
         /* ORIG: if (nvars > 0) *--sp = accu; */
         if (nvars > 0) { sp = sp - 1; *sp = accu; }
-        /* construction du vecteur de type */
-        /* ORIG: if (nfuncs <= Max_young_wosize) { ... } else { ... } for(i = 0; i < nfuncs; i++) { ... } */
-        rocq_closurerec_types(s, nfuncs);
-        pc += nfuncs;
-        /* ORIG: *--sp=accu; */
-        sp = sp - 1;
-        *sp = accu;
-        /* ORIG: if (nfuncs * 3 + nvars <= Max_young_wosize) { ... } else { ... } p = (value *) &Field(accu, 0); ... accu = accu + start * 3 * sizeof(value); */
-        rocq_closurerec_block(s, nfuncs, nvars, start);
+        /* ORIG: if (nfuncs <= Max_young_wosize) { ... } else { ... } for(i = 0; i < nfuncs; i++) { ... } pc += nfuncs; *--sp=accu; if (nfuncs * 3 + nvars <= Max_young_wosize) { ... } else { ... } p = (value *) &Field(accu, 0); ... accu = accu + start * 3 * sizeof(value); */
+        rocq_closurerec_rest(s, nfuncs, nvars, start);
 }
