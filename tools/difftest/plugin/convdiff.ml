@@ -124,7 +124,10 @@ let rec quote q (c : Constr.t) : M.term0 =
   | Const _ -> raise (Outside "constant")
   | Var _ -> raise (Outside "section variable")
   | Evar _ | Meta _ -> raise (Outside "existential variable")
-  | Proj _ -> raise (Outside "projection")
+  | Proj (p, _, c) ->
+    M.TProj ({ M.proj_ind = model_inductive q (Names.Projection.inductive p);
+               M.proj_npars = nat_of_int (Names.Projection.npars p);
+               M.proj_arg = nat_of_int (Names.Projection.arg p) }, quote q c)
   | Fix ((rargs, i), (_, tys, bds)) ->
     M.TFix (List.init (Array.length tys) (fun j ->
         { M.dname = anon; M.dtype = quote q tys.(j); M.dbody = quote q bds.(j);

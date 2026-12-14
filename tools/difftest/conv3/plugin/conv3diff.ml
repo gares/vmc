@@ -309,6 +309,9 @@ let rec crosscheck depth (o : Obj.t) =
                 if not (same w v) then bad "fix_app argument";
                 crosscheck (depth - 1) v) ws;
             crosscheck (depth - 1) (Obj.repr f)
+          | Vmvalues.Zproj n, M.Z3proj m ->
+            feature "accumulator: stuck projection";
+            if n <> int_of_z m then bad "projection index"
           | _ -> bad "zipper") stk stk3
     | Values.Vfix (f, oargs), Some (M.W3fix (_, f3, margs)) ->
       let fo = Obj.repr f in
