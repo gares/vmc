@@ -61,7 +61,8 @@ with atom_swok (a : atom) : bool :=
   match a with
   | Aswitch acc _ ρ _ _ =>
     (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ
-  | Afix acc ρ _ _ args => swok acc && forallb swok ρ && forallb swok args
+  | Afix acc ρ _ _ args =>
+    (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ && forallb swok args
   | Arel _ | Asort _ | Aind _ => true
   end.
 
@@ -237,9 +238,9 @@ with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
 | ard_switch a args ci ρ pt brs :
     vready sl K (Vaccu a args) -> ~ slot sl (Vaccu a args) -> sw_typed sl K ci ρ pt brs ->
     aready sl K (Aswitch (Vaccu a args) ci ρ pt brs)
-| ard_fix acc ρ defs i args :
-    vready sl K acc -> ~ slot sl acc -> fix_typed sl K ρ defs i args ->
+| ard_fix a args0 ρ defs i args :
+    vready sl K (Vaccu a args0) -> ~ slot sl (Vaccu a args0) -> fix_typed sl K ρ defs i args ->
     (forall v, In v args -> vready sl K v) ->
-    aready sl K (Afix acc ρ defs i args).
+    aready sl K (Afix (Vaccu a args0) ρ defs i args).
 
 End Ready.

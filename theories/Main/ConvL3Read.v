@@ -9,13 +9,22 @@
       [rs_acc], [rs_fw] (of [Repr.repr_val]), [rocq_global_data] at
       [rs_gdp], and the code fragments of vm.ml ([rs_stop],
       [rs_popstop]); [rs_side] is the L3 [side] it runs.
-    - [rreads R h w v]: the word [w] in the heap [h] represents an L2 value
-      related to the L1 value [v] ([Main.reads] on a heap).
+    - [rreads R sl h w v]: the word [w] in the heap [h] represents an L2
+      value related to the L1 value [v] ([Main.reads] on a heap), with the
+      function slots [sl] ([Sim.vr_slot]: the functions of the copies of
+      blocks of fixpoints that [Vm.reduce_fix] makes, levels that grow
+      along the comparison of their bodies; [noslot] at the top).
     - [side_ok]: the hypotheses on a side: the code facts of the
       refinement ([prog_acc], [prog_int32]), vm.ml's code fragments
       ([stop_at], [popstop_at], as in Main/Reentry.v), the OCaml payloads
       of atoms read as the L1 atoms the foreign words stand for
-      ([so_rel_key], [so_rel_fw], [so_ind], [so_sort]). (The reloc table
+      ([so_rel_key], [so_rel_fw], [so_ind], [so_sort]), the decoder reads
+      OCaml's [RelKey n] (a block of tag 2 holding the immediate [n],
+      vmvalues.ml:96-99: the payloads of the atom table that MAKEACCU
+      reads) as [n] ([so_rel_blk]), and no foreign word is a code
+      pointer ([so_fw_code]: OCaml values never are; it bounds the number
+      of functions of a block of fixpoints by the code pointers among its
+      fields). (The reloc table
       of every switch annotation is the one of its inductive type in
       [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_rtbl].)
     - [conv_ready Σ k v]: the L1 value [v] is a value of the fragment the
@@ -32,7 +41,10 @@
       comparison, of the hypothesis [Hterm] (L1 termination) of the main
       theorem; it is coinductive since the re-entries of the results are
       re-entries again.
-    - [whd_reads], [atom_reads], [zip_reads]: the head normal forms of
+    - [whd_reads], [atom_reads], [zip_reads] (with the fixpoints [W3fix],
+      [Z3fix] and the levels [A3rel] of MAKEACCU closures; a variable atom
+      reads as a foreign key or as the structural [RelKey n] of the atom
+      table): the head normal forms of
       Refine/ConvL3.v read as the L1 values, atoms and zippers of
       Lambda/Conv.v. *)
 
@@ -165,6 +177,7 @@ Record side_ok (R : rside) : Prop := {
   so_rel_fw : forall h p n, dec_rel D h p = Some n -> exists key, p = rs_fw R key /\ rs_ak R key = n;
   so_rel_blk : forall h bk z n, base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt z]) ->
     dec_rel D h (Model.WPtr bk) = Some n -> z = Z.of_nat n;
+  so_fw_code : forall key c, rs_fw R key <> Model.WCode c;
   so_ind : forall ind i, dec_ind D (rs_fw R (ge_ind_key ge ind)) = Some i -> i = ind;
   so_sort : forall s s', dec_sort D (rs_fw R (ge_sort_key ge s)) = Some s' -> s' = s }.
 
@@ -176,23 +189,28 @@ Definition atom_reads (R : rside) (h : heap) (a3 : atom3) (a : atom) : Prop :=
       (exists key, p = rs_fw R key /\ rs_ak R key = n) \/
       exists bk, p = Model.WPtr bk /\
         base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt (Z.of_nat n)])
+  | A3rel z, Arel n => z = Z.of_nat n
   | A3ind p, Aind ind => p = rs_fw R (ge_ind_key ge ind)
   | A3sort p, Asort s => p = rs_fw R (ge_sort_key ge s)
   | _, _ => False
   end.
 
 (** The level a variable atom reads as is the one [vconv.ml] decodes. *)
-Lemma atom_reads_rel (R : rside) h p l n :
-  side_ok R -> atom_reads R h (A3id p) (Arel l) -> dec_rel D h p = Some n -> l = n.
+Lemma atom_reads_rel (R : rside) h a l n :
+  side_ok R -> atom_reads R h a (Arel l) -> id_level3 D h a n -> l = n.
 Proof.
-move=> Hok [[key [-> Ek]]|[bk [-> Hbk]]] Hp.
-- by rw -Ek; exact: so_rel_key _ Hok _ _ _ Hp.
-- by have := so_rel_blk _ Hok _ _ _ _ Hbk Hp; lia.
+move=> Hok + Hl; case: Hl => [p n' Hp|n'] /=.
+- move=> [[key [Ep Ek]]|[bk [Ep Hbk]]]; subst p.
+  + by rw -Ek; exact: so_rel_key _ Hok _ _ _ Hp.
+  + by have := so_rel_blk _ Hok _ _ _ _ Hbk Hp; lia.
+- by move/Nat2Z.inj.
 Qed.
 
 Definition zip_reads (R : rside) (sl : nat -> Prop) (h : heap) (z3 : zip3) (z : zipper) : Prop :=
   match z3, z with
   | Z3app ws, Zapp vs => Forall2 (rreads R sl h) ws vs
+  | Z3fix f ws, Zfix ρ defs i vs =>
+      rreads R sl h f (Vfix ρ defs i []) /\ Forall2 (rreads R sl h) ws vs
   | Z3switch zw, Zswitch ci ρ pt brs =>
       exists acc xacc xz, rs_arel R sl (Aswitch acc ci ρ pt brs)
                             (Values.Vblock Values.atom_switch_tag [xacc; xz]) /\
@@ -212,6 +230,10 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (h : heap) (d : whd3) (v : v
       rreads R sl h w v /\ exists la args lh lstk, v = Vaccu la args /\
         whd_accu la args [] = (lh, lstk) /\ atom_reads R h a lh /\
         Forall2 (zip_reads R sl h) stk lstk
+  | W3fix w f o =>
+      rreads R sl h w v /\ exists ρ defs i args, v = Vfix ρ defs i args /\
+        rreads R sl h f (Vfix ρ defs i []) /\
+        match o with None => args = [] | Some ws => Forall2 (rreads R sl h) ws args end
   end.
 
 (** The table of a switch annotation as [read_annot] decodes it. *)

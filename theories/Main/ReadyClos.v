@@ -468,7 +468,10 @@ apply: value_atom_ind.
 - by move=> *; exact: ard_ind.
 - move=> acc ρ defs i args IHacc _ IHargs Ξ h HK Hsl /= Hda Hwh /= Hc Hl Hs.
   move: Hc Hl Hs => /andP [/andP [/andP [Hcacc Hcρ] Hcdefs] Hcargs]
-    /andP [/andP [Hlacc Hlρ] Hlargs] /andP [/andP [Hsacc Hsρ] Hsargs].
+    /andP [/andP [Hlacc Hlρ] Hlargs] /andP [/andP [/andP [Hva Hsacc] Hsρ] Hsargs].
+  have [a0 [args0 Eacc]] : exists a0 args0, acc = Vaccu a0 args0.
+    by case: (acc) Hva => //= a0 args0 _; exists a0, args0.
+  subst acc.
   move: HK; inversion Hda as [| | | |? tacc ? σ mfix ? ? ? ts d Hdacc Hdρ Hdefs Hdargs Hnth
     Hlen']; subst => HK.
   move: Hwh; rw mkApps_app => Hwh.
@@ -479,7 +482,7 @@ apply: value_atom_ind.
   + apply: IHacc => //; last by rw /ok Hcacc Hlacc.
     by exists Ξ, tacc.
   + (* the recursive argument has an applied inductive type, a slot a product type *)
-    move=> [m [Eacc Hm]]; subst acc.
+    move=> [m [Eacc Hm]]; case: Eacc => ? ?; subst a0 args0.
     move: Hdacc; rw -HK => /= Hdacc; inversion Hdacc as [| | | |? ? h0 ts0 Hda0 Hts0|]; subst.
     inversion Hts0; subst; inversion Hda0; subst.
     move: Hwh; rw -mkApps_app => -[T HT].

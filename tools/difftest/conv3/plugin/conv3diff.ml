@@ -23,20 +23,24 @@
        compared with [Environ.QInd.equal] and
        [Conversion.sort_cmp_universes CONV] as [Vconv] does;
      - the re-entries, built by the checker as [conv3] builds them
-       ([apply_fresh3], [apply_whd3], [type_of_switch3], [branch_arg3] and
-       [apply_switch3]) from primitives: [Vmvalues.val_of_rel], a block
-       allocation, and one run of the real interpreter
-       ([Vmsymtable.vm_interp]) after vm.ml's stack set-up
-       ([rocq_push_ra], [rocq_push_vstack]) on the code, stack,
+       ([apply_fresh3], [apply_whd3], [type_of_switch3], [branch_arg3],
+       [apply_switch3], [conv_fix3]'s types and [mk_fix_body3]) from
+       primitives: [Vmvalues.val_of_rel], a block allocation (closures
+       with raw code pointers, as [rocq_set_bytecode_field] writes them),
+       a [MAKEACCU n] fragment ([Vmvalues.mkAccuCode n]), and one run of
+       the real interpreter ([Vmsymtable.vm_interp]) after vm.ml's stack
+       set-up ([rocq_push_ra], [rocq_push_vstack]) on the code, stack,
        environment and frame the checker read from words;
    - reference: the kernel's standard conversion, as a third opinion.
 
    Every value the checker reads (the two values, every re-entry result,
    recursively through product domains, block fields, accumulator
-   arguments and switch stacks) is also cross-checked: the model's readers
-   ([whd_val_c], [closure_arity3_c], [read_switch_c], [read_annot_c]) on
-   its words against Rocq's [Vmvalues.whd_val], [closure_arity] and the
-   [vswitch] record. A difference is a reader DIFF.
+   arguments, switch stacks, fixpoints and their arguments) is also
+   cross-checked: the model's readers ([whd_val_c], [closure_arity3_c],
+   [read_switch_c], [read_annot_c], [read_fix_c]) on its words against
+   Rocq's [Vmvalues.whd_val], [closure_arity], the [vswitch] record and
+   [current_fix], [fix_types], [rec_args], [fix_env]. A difference is a
+   reader DIFF.
 
    Verdicts:
    - [AGREE]    same answer (flagged if the standard conversion differs);
@@ -48,8 +52,9 @@
                 closure of arity 0: a fixpoint body without a leading
                 lambda, as convdiff's KNOWN) and the checker stops on the
                 arity ([SArity]);
-   - [GAP]      the checker stops on a fixpoint or cofixpoint, which
-                [conv3] does not read yet (open item of PLAN.md, M3);
+   - [GAP]      the checker stops on a cofixpoint, which [conv3] does
+                not read (fixpoints are read since the fixpoint rules of
+                [conv3]);
    - [OUTSIDE]  the checker stops on an atom outside the fragment
                 (a constant or a section variable: [ConstKey]/[VarKey]);
    - [SKIP]     the bytecode compiler rejects a term;
@@ -217,10 +222,9 @@ let rec pp_word = function
 
 let pp_kind (k : Vmvalues.kind) = Pp.string_of_ppcmds (Vmvalues.pr_kind k)
 
-let is_fix_kind (k : Vmvalues.kind) =
+let is_cofix_kind (k : Vmvalues.kind) =
   match k with
-  | Values.Vfix _ | Values.Vcofix _ -> true
-  | Values.Vaccu (_, stk) -> List.exists (function Vmvalues.Zfix _ -> true | _ -> false) stk
+  | Values.Vcofix _ -> true
   | _ -> false
 
 let same (w : M.word) (o : Obj.t) = obj_of_word w == o
@@ -270,11 +274,15 @@ let rec crosscheck depth (o : Obj.t) =
     | Values.Vaccu (a, stk), Some (M.W3accu (_, a3, stk3)) ->
       let ao = Obj.repr a in
       feature (match a3 with M.A3id _ -> "accumulator: variable" | M.A3ind _ -> "accumulator: inductive type"
-                             | M.A3sort _ -> "accumulator: sort");
+                             | M.A3sort _ -> "accumulator: sort"
+                             | M.A3rel _ -> "accumulator: function of a fixpoint copy (MAKEACCU)");
       let atom_ok = match a3 with
         | M.A3id p -> Obj.tag ao = 0 && same p (Obj.field ao 0)
         | M.A3ind p -> Obj.tag ao = 1 && same p (Obj.field ao 0)
-        | M.A3sort p -> Obj.tag ao = 2 && same p (Obj.field ao 0) in
+        | M.A3sort p -> Obj.tag ao = 2 && same p (Obj.field ao 0)
+        | M.A3rel n ->
+          (* [whd_val] on a [VCaccu] closure: [Aid (RelKey (int_tcode (fun_code o) 1))] *)
+          (match a with Vmvalues.Aid (Vmvalues.RelKey m) -> m = int_of_z n | _ -> false) in
       if not atom_ok then bad "atom";
       if List.length stk <> List.length stk3 then bad "accumulator stack"
       else List.iter2 (fun z z3 -> match z, z3 with
@@ -292,8 +300,32 @@ let rec crosscheck depth (o : Obj.t) =
                 sw.Vmvalues.sw_annot.Vmvalues.rtbl then feature "switch: extended tags";
             if not (same z (Obj.repr sw)) then bad "switch record";
             crosscheck_switch depth sw z
+          | Vmvalues.Zfix (f, args), M.Z3fix (f3, ws) ->
+            feature "accumulator: stuck fixpoint (fix_app)";
+            if not (same f3 (Obj.repr f)) then bad "fix_app fixpoint";
+            if Vmvalues.nargs args <> List.length ws then bad "fix_app arguments"
+            else List.iteri (fun i w ->
+                let v = Obj.repr (Vmvalues.arg args i) in
+                if not (same w v) then bad "fix_app argument";
+                crosscheck (depth - 1) v) ws;
+            crosscheck (depth - 1) (Obj.repr f)
           | _ -> bad "zipper") stk stk3
-    | _, None when is_fix_kind rk -> feature "fixpoint (not read)"   (* fixpoints: not read by conv3 (GAP) *)
+    | Values.Vfix (f, oargs), Some (M.W3fix (_, f3, margs)) ->
+      let fo = Obj.repr f in
+      if not (same f3 fo) then bad "fixpoint";
+      (match oargs, margs with
+       | None, None ->
+         feature (if Obj.tag fo = Obj.infix_tag then "fixpoint (Infix pointer)" else "fixpoint")
+       | Some args, Some ws ->
+         feature "fixpoint: partial application (VCfix_partial)";
+         if Vmvalues.nargs args <> List.length ws then bad "fixpoint arguments"
+         else List.iteri (fun i w ->
+             let v = Obj.repr (Vmvalues.arg args i) in
+             if not (same w v) then bad "fixpoint argument";
+             crosscheck (depth - 1) v) ws
+       | _ -> bad "fixpoint arguments");
+      crosscheck_fix depth f f3
+    | _, None when is_cofix_kind rk -> feature "cofixpoint (not read)"   (* not read by conv3 (GAP) *)
     | (Values.Vint64 _ | Values.Vfloat64 _ | Values.Vstring _ | Values.Varray _), None -> ()
     | _ -> bad "value"
   end
@@ -318,6 +350,37 @@ and crosscheck_switch depth (sw : Vmvalues.vswitch) (z : M.word) =
       let rt = List.map (fun (t, a) -> int_of_z t, int_of_z a) rt in
       if rt <> Array.to_list sw.sw_annot.rtbl then mismatch "switch annotation: rtbl";
       if tc <> sw.sw_annot.tailcall then mismatch "switch annotation: tailcall"
+
+(* [read_fix_c] against [current_fix], [fix_types], [rec_args] (the operand
+   of each GRABREC) and [fix_env]; then the free variables of the block. *)
+and crosscheck_fix depth (f : Vmvalues.vfix) (f3 : M.word) =
+  match M.read_fix_c look () f3 with
+  | None -> mismatch "fixpoint block: model reads nothing"
+  | Some r ->
+    let fb = Vmvalues.first_fix f in
+    if int_of_nat r.M.fb_idx <> Vmvalues.current_fix f then mismatch "fixpoint: current_fix";
+    let tys = Vmvalues.fix_types fb in
+    let tcode_index (t : Vmvalues.tcode) = code_index (Obj.raw_field (Obj.repr t) 0) in
+    if List.length r.M.fb_tcodes <> Array.length tys then mismatch "fixpoint: number of functions"
+    else List.iteri (fun i c -> if c <> tcode_index tys.(i) then mismatch "fixpoint: type code")
+        r.M.fb_tcodes;
+    let ra = Vmvalues.rec_args f in
+    if List.length r.M.fb_codes <> Array.length ra then mismatch "fixpoint: number of codes"
+    else List.iteri (fun i c ->
+        match code (z_of_int (int_of_z c + 1)) with
+        | Some z when int_of_z z = ra.(i) -> ()
+        | _ -> mismatch "fixpoint: recursive argument") r.M.fb_codes;
+    if not (same (M.fix_env_c r) (Obj.repr (Vmvalues.fix_env fb))) then mismatch "fixpoint: environment";
+    let nf = List.length r.M.fb_tcodes and fs = r.M.fb_fields in
+    let fbo = Obj.repr fb in
+    if List.length fs <> Obj.size fbo then mismatch "fixpoint: block size"
+    else List.iteri (fun i w ->
+        if i >= 3 * nf - 1 && i < Obj.size fbo - 1 then begin
+          feature "fixpoint: free variable";
+          let v = Obj.field fbo i in
+          if not (same w v) then mismatch "fixpoint: free variable";
+          crosscheck (depth - 1) v
+        end) fs
 
 let crosscheck_word (w : M.word) = budget := 20_000; crosscheck 200 (obj_of_word w)
 
@@ -368,12 +431,39 @@ let fresh () k m =
       let k = int_of_nat k in
       Some ((), List.init (int_of_nat m) (fun i -> result (Vmvalues.val_of_rel (k + i)))))
 
+(* A new block. A closure ([mk_fix_body3]'s copy of a block of fixpoints
+   and its body closures) has code pointers ([WCode]), written raw as
+   [rocq_set_bytecode_field] writes them, and info words or Infix headers
+   ([WInt] of the raw word, see [int_word]); its info word (field 1) is
+   written first, so that the collector, which scans a closure from the
+   start of environment it gives, never scans a code pointer. *)
+type field = Raw of nativeint | Val of Obj.t
+
 let alloc () t ws =
   oracle "alloc" (fun () ->
-      let vs = List.map obj_of_word ws in
-      let b = Obj.new_block (int_of_z t) (List.length vs) in
-      List.iteri (fun i v -> Obj.set_field b i v) vs;
-      Some ((), word_of_obj b))
+      let t = int_of_z t in
+      if t = Obj.closure_tag then begin
+        let fs = List.map (function
+            | M.WCode c -> Raw (Nativeint.mul 4n (Nativeint.of_int (int_of_z c)))
+            | M.WInt n -> Val (Obj.repr (int_of_z n))
+            | w -> Val (obj_of_word w)) ws in
+        let n = List.length fs in
+        if n < 2 then None
+        else begin
+          let b = Obj.new_block Obj.closure_tag n in
+          (match List.nth fs 1 with Val v when Obj.is_int v -> Obj.set_field b 1 v
+                                  | _ -> failwith "conv3diff: a closure without an info word");
+          List.iteri (fun i f -> match f with
+              | Raw r -> Obj.set_raw_field b i r
+              | Val v -> Obj.set_field b i v) fs;
+          Some ((), word_of_obj b)
+        end
+      end else begin
+        let vs = List.map obj_of_word ws in
+        let b = Obj.new_block t (List.length vs) in
+        List.iteri (fun i v -> Obj.set_field b i v) vs;
+        Some ((), word_of_obj b)
+      end)
 
 (* [apply_varray]: [push_ra stop], the arguments, then the closure's code
    with the closure as accumulator and environment. *)
@@ -408,8 +498,32 @@ let branch () (sw : M.vswitch3) tailcall arg =
       else (push_vstack stk mss; push_ra (popstop_code (Array.length stk)));
       Some ((), result (Vmsymtable.vm_interp c a env 0)))
 
+(* [reduce_fix]'s run of a type: [interprete c crazy_val (fix_env fb) 0],
+   with an empty stack. *)
+let fixtype () tc et =
+  oracle "reduce_fix (types)" (fun () ->
+      let c = tcode_of_index tc in
+      let env : Vmvalues.vm_env = Obj.obj (obj_of_word et) in
+      Some ((), result (Vmsymtable.vm_interp c Vmvalues.crazy_val env 0)))
+
+(* [relaccu_code n]: a [MAKEACCU n] fragment ([Vmvalues.mkAccuCode n], as
+   vmvalues.ml allocates them), one per level. MAKEACCU reads the atom
+   table [Vmvalues.get_atom_rel ()] at [n]: vmvalues.ml grows it in
+   [relaccu_code]; this plugin only uses levels the table covers. *)
+let accu_tbl : (int, Vmvalues.tcode) Hashtbl.t = Hashtbl.create 16
+let makeaccu n =
+  oracle "mkAccuCode" (fun () ->
+      let n = int_of_nat n in
+      if n >= Array.length (Vmvalues.get_atom_rel ()) then None
+      else begin
+        let c = match Hashtbl.find_opt accu_tbl n with
+          | Some c -> c
+          | None -> let c = Vmvalues.mkAccuCode n in Hashtbl.replace accu_tbl n c; c in
+        Some (code_index (Obj.raw_field (Obj.repr c) 0))
+      end)
+
 let ops = { M.so_code = code; M.so_fresh = fresh; M.so_alloc = alloc; M.so_apply = apply;
-            M.so_type = tysw; M.so_branch = branch }
+            M.so_type = tysw; M.so_branch = branch; M.so_fixtype = fixtype; M.so_makeaccu = makeaccu }
 
 (* ------------------------------------------------------------------------ *)
 (* The three sides *)
@@ -445,6 +559,7 @@ let string_of_stuck = function
   | M.SEta -> "eta against a value that is not a function or an accumulator"
   | M.SDec -> "atom payload outside the fragment"
   | M.SSwitch w -> "switch record or annotation not read: " ^ pp_word w
+  | M.SFix w -> "block of fixpoints not read: " ^ pp_word w
   | M.SOracle -> "re-entry failed"
 
 let string_of_verdict = function
@@ -474,9 +589,9 @@ let branch_arg_bug =
   let b = Obj.repr (Vmvalues.branch_arg 0 (Obj.last_non_constant_constructor_tag + 5, 1)) in
   Obj.field b 1 == Obj.repr (Vmvalues.val_of_rel 1)
 
-(* Is the word a fixpoint, as Rocq reads it? *)
-let reads_as_fix (w : M.word) =
-  try is_fix_kind (Vmvalues.whd_val (Obj.obj (obj_of_word w))) with _ -> false
+(* Is the word a cofixpoint, as Rocq reads it? *)
+let reads_as_cofix (w : M.word) =
+  try is_cofix_kind (Vmvalues.whd_val (Obj.obj (obj_of_word w))) with _ -> false
 
 let contains (s : string) (sub : string) : bool =
   let n = String.length s and m = String.length sub in
@@ -524,8 +639,8 @@ let check name env sigma t1 t2 =
           Known "Vconv: convertible, conv3 and the standard conversion: not convertible; \
                  the Rocq under test has Rocq 9.3.0's Vmvalues.branch_arg on extended tags \
                  (rocq-prover/rocq#22760, fixed by PR #22811 in 9.3.1, mirrored by conv3)"
-        | _, M.VStuck (M.SRead w) when reads_as_fix w ->
-          Gap ("conv3 has no rule for fixpoints; " ^ desc ())
+        | _, M.VStuck (M.SRead w) when reads_as_cofix w ->
+          Gap ("conv3 has no rule for cofixpoints; " ^ desc ())
         | _, M.VStuck M.SDec -> Outside_v (desc ())
         | _ -> Diff (desc ())
     with
@@ -578,7 +693,7 @@ let summary () =
   and df = count (function Diff _ -> true | _ -> false) in
   let open Pp in
   Feedback.msg_notice
-    (str (Printf.sprintf "[conv3diff] SUMMARY: %d pairs: %d agree (%d convertible, %d not convertible; %d flagged), %d known, %d gap (fixpoints), %d outside, %d skipped, %d DIFF; %d values cross-checked"
+    (str (Printf.sprintf "[conv3diff] SUMMARY: %d pairs: %d agree (%d convertible, %d not convertible; %d flagged), %d known, %d gap (cofixpoints), %d outside, %d skipped, %d DIFF; %d values cross-checked"
             (List.length l) (ac + an) ac an fl kn gp ou sk df !total_checked));
   Feedback.msg_notice
     (str "[conv3diff] readers exercised: "

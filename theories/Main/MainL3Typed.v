@@ -14,9 +14,12 @@
 
     Remaining hypotheses besides typing and the loading of the two
     programs: [side_ok] on each side (vm.ml's [stop] / [popstop_code]
-    fragments, the OCaml decoding of atoms, [prog_acc], [prog_int32]),
-    [Hrtbl] (the loader's reloc tables are [Σ]'s), [wf_lam] (the compiler's
-    side conditions) and [Hconv3] (the L3 test accepts the two words). *)
+    fragments, the OCaml decoding of atoms (with [so_rel_blk]: [RelKey n]
+    is read as [n]) and [so_fw_code] (foreign words are not code
+    pointers), [prog_acc], [prog_int32]), [Hrtbl] (the loader's reloc
+    tables are [Σ]'s), [wf_lam] (the compiler's side conditions) and
+    [Hconv3] (the L3 test accepts the two words). The L3 test covers
+    fixpoints ([conv_fix3]). *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
