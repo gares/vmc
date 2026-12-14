@@ -345,14 +345,14 @@ Qed.
     typing, they carry the scoping of the code ([closedL], [codeok]) and
     the invariant [fixok]. *)
 Lemma not_wrong_all :
-  (forall ρ l, wrong ρ l ->
+  (forall ρ l, wrong noslot ρ l ->
      forall t σ, otr t l -> Forall2 denote (map Rv ρ) σ -> wt (subst σ 0 t) ->
      closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> False) /\
-  (forall ρ ls, wrong_args ρ ls ->
+  (forall ρ ls, wrong_args noslot ρ ls ->
      forall ts σ, Forall2 otr ts ls -> Forall2 denote (map Rv ρ) σ ->
      Forall wt (map (subst σ 0) ts) ->
      forallb (closedL #|ρ|) ls -> forallb codeok ρ -> forallb fixok ρ -> False) /\
-  (forall f vs, wrong_apply f vs ->
+  (forall f vs, wrong_apply noslot f vs ->
      forall t ts, denote (Rv f) t -> Forall2 denote (map Rv vs) ts -> wt (mkApps t ts) ->
      vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
 Proof.
@@ -415,6 +415,8 @@ apply: wrong_all_mut.
                 tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
     exact: red_case_c Hcr.
   exact: case_nomatch_false Ei Ebr (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred)) Hdc Hfv Hnb.
+- (* a match on a bare slot: none without slots *)
+  by move=> ρ ci pt sc brs v _ /noslot_not.
 - (* the branch of a constant constructor *)
   move=> ρ ci pt sc brs tag b Hsv Hnth _ IHb t σ
     /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
@@ -614,6 +616,8 @@ apply: wrong_all_mut.
   apply: (not_ind_value (Rv vr) a ind u iargs Hda _ _ Hty).
   + rw fixok_ren; apply: (nth_error_forallb Hnth); by rw forallb_app Hfargs Hfvs.
   + by case: (vr) Hnu.
+- (* a bare slot as recursive argument: none without slots *)
+  by move=> ρ defs i args vs d vr _ _ /noslot_not.
 - (* unfolding a fixpoint, with exactly as many arguments as its body *)
   move=> ρ defs i args vs d ids b vr Hd Hbody Hnth Hctor Hlen _ IH t ts Hden Hvs Hwt _ Hcf Hcvs
     /= /andP [/andP [Hfρ Hfargs] _] Hfvs.
@@ -727,7 +731,7 @@ Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
     the substitution [σ]. *)
 Theorem not_wrong_ren g Γ ρ l t σ T :
   otr Σ t l -> Forall2 (denote Σ) (map (ren_val g) ρ) σ -> Σ ;;; Γ |- subst σ 0 t : T ->
-  closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> ~ wrong ρ l.
+  closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> ~ wrong noslot ρ l.
 Proof.
 move=> Ht Hρ HT Hc Hco Hf Hw.
 exact: (not_wrong_all Σ wfΣ Γ g).1 _ _ Hw _ _ Ht Hρ (iswelltyped HT) Hc Hco Hf.
@@ -736,13 +740,13 @@ Qed.
 (** L1 progress: code for a well-typed term does not go wrong. *)
 Theorem not_wrong_typed Γ ρ l t σ T :
   otr Σ t l -> Forall2 (denote Σ) ρ σ -> Σ ;;; Γ |- subst σ 0 t : T ->
-  closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> ~ wrong ρ l.
+  closedL #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> ~ wrong noslot ρ l.
 Proof. by move=> Ht Hρ; apply: (not_wrong_ren id) Ht _; rw map_ren_val_id. Qed.
 
 (** The code the VM runs for a well-typed term, in the environment of the
     free variables of its context ([Conv.rel_env]), does not go wrong. *)
 Theorem vm_not_wrong Γ t T lam :
-  vm_lambda_of_term Σ t = Some lam -> Σ ;;; Γ |- t : T -> ~ wrong (rel_env #|Γ|) lam.
+  vm_lambda_of_term Σ t = Some lam -> Σ ;;; Γ |- t : T -> ~ wrong noslot (rel_env #|Γ|) lam.
 Proof.
 move=> /vm_lambda_otr El HT.
 have Hc : closedn #|Γ| t := subject_closed (wfΣ := wfΣ) HT.
@@ -760,7 +764,7 @@ Qed.
 (** The same in the empty environment, for code scoped by it (for
     instance [wf_lam 0 lam], [wf_lam_closedL]). *)
 Theorem vm_not_wrong_nil Γ t T lam :
-  vm_lambda_of_term Σ t = Some lam -> Σ ;;; Γ |- t : T -> closedL 0 lam -> ~ wrong [] lam.
+  vm_lambda_of_term Σ t = Some lam -> Σ ;;; Γ |- t : T -> closedL 0 lam -> ~ wrong noslot [] lam.
 Proof.
 move=> /vm_lambda_otr El HT Hc.
 apply: (not_wrong_typed Γ [] lam t [] T El (Forall2_nil _)) => //.

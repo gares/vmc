@@ -371,9 +371,9 @@ Theorem compile_program_correct_typed t σ T lam ρ v sp a envv x :
   let P := compile_program ge lam in
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v0 w0) ->
+       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0) ->
   (exists w s', star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
-     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\ st_accu s' = w /\
+     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\ st_accu s' = w /\
      step_rel (pg_code P) (pg_globals P) s' (Halt s')) /\
   (forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
      exists o, step (pg_code P) (pg_globals P) s1 = Some o).
@@ -391,7 +391,7 @@ Theorem compile_program_dyn_typed t σ T lam ρ v sp a envv x :
   let P := compile_program ge lam in
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v0 w0) ->
+       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0) ->
   forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
     Dyn.dyn (pg_code P) s1.
 Proof.

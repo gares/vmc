@@ -49,7 +49,7 @@ Qed.
 
 Lemma back_apply3 (R : rside) h f vf k m h1 r :
   side_ok ge D R -> rreads ge R h f vf -> rgd ge R h ->
-  apply_fresh3 D (rs_side ge R) h f k m h1 r -> 0 < m -> ~ wrong_apply vf (fresh k m) ->
+  apply_fresh3 D (rs_side ge R) h f k m h1 r -> 0 < m -> ~ wrong_apply noslot vf (fresh k m) ->
   (forall ρ defs i args, vf <> Vfix ρ defs i args) ->
   exists w, apply_ok vf (fresh k m) w.
 Proof.
@@ -57,11 +57,12 @@ move=> Hok [x [Hx Hvx]] Hgd Haf Hm Hnw Hnf.
 destruct Haf as [h0 ws c sz h1 r Hsub Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
-have [cp Ecp] := vrel_code_val _ _ _ _ _ _ _ Hvx (not_wrong_fun _ _ Hnw).
+have [cp Ecp] := vrel_code_val _ _ _ _ _ noslot _ _ Hvx (not_wrong_fun _ _ Hnw).
 have [xs [Hxs Hvs]] := fresh_repr ge D _ _ _ _ Hok Hfr.
 have Exs := Forall2_length Hxs.
 case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx;
-  last by inversion Hvx; subst; exfalso; apply: Hnf.
+  last by inversion Hvx; subst;
+    first [by match goal with H : noslot _ |- _ => case: H end | exfalso; apply: Hnf].
 move=> [Ecp]; subst cp0.
 inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | | | |]; subst.
 move: Hcl; rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[Ec _]; subst c0.
@@ -83,7 +84,7 @@ Lemma back_type3 (R : rside) h zw sw3 acc ci ρ pt brs xacc xz h1 r :
   side_ok ge D R ->
   rs_arel ge R (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> rgd ge R h ->
-  type_of_switch3 (rs_side ge R) h sw3 h1 r -> ~ wrong ρ pt ->
+  type_of_switch3 (rs_side ge R) h sw3 h1 r -> ~ wrong noslot ρ pt ->
   exists vt, eval_ok ρ pt vt.
 Proof.
 move=> Hok Har Hz Hrs Hgd [σ1 [Hrun [Hfin Eh]]] Hnw; subst h1.

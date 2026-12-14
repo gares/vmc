@@ -410,7 +410,12 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
   | Genlambda.Lvar _ -> raise (Outside "Lvar")
   | Genlambda.Levar _ -> raise (Outside "Levar")
-  | Genlambda.Lconst _ -> raise (Outside "Lconst")
+  | Genlambda.Lconst _ ->
+    (* global constants: no [tConst] in Translate.v, no [Lconst] in L1, no
+       [Kgetglobal]/[Reloc_getglobal] in the compiler model (PLAN.md);
+       constants marked [Register Inline] are unfolded by genlambda and
+       never reach this case *)
+    raise (Outside "Lconst (global constant, not in the model)")
   | Genlambda.Lproj _ -> raise (Outside "Lproj")
   | Genlambda.Lprim _ -> raise (Outside "Lprim")
   | Genlambda.Lfix ((rec_args, _inds, init), (_names, types, bodies)) ->
@@ -552,11 +557,14 @@ let check_optimize env ctx body (opt : M.lambda option) : overdict * Pp.t =
                ++ str "  model:    " ++ str (pp_mlam mopt))
 
 (* Hazards of the code the VM runs (PLAN.md, findings on [Llet]): an [Llet]
-   whose definition is a variable (excluded by the proofs' [wf_lam]), and a
-   [PUSHACCMANY n nb] with [n <= nb - 2], which reads stack slots it has not
-   written yet (rocq_interp.c:421-431: [sp[i-1] = sp[first+i]] after
-   [sp -= size]; the peephole rule of vmemitcodes.ml:562-575 assumes the
-   repeated [Kacc n] reads below the pushed values). *)
+   whose definition is a variable, and a [PUSHACCMANY n nb] with
+   [n <= nb - 2], which Rocq 9.3.0's interpreter executes by reading stack
+   slots it has not written yet (rocq_interp.c:421-431 at 9.3.0:
+   [sp[i-1] = sp[first+i]] after [sp -= size]; the peephole rule of
+   vmemitcodes.ml:562-575 assumes the repeated [Kacc n] reads below the
+   pushed values). Both are harmless with the fix of rocq-prover/rocq#22931
+   (in 9.3.1 and in the verified C copy), which the proofs cover since the
+   [wf_lam] hypothesis on such lets was dropped. *)
 let rec let_of_var (l : M.lambda) : bool =
   let any = List.exists let_of_var in
   match l with

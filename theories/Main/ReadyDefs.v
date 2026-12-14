@@ -159,10 +159,10 @@ Qed.
 
 Definition switch_safe (ρ : env) (brs : lam_branches) (a : value) : Prop :=
   match a with
-  | Vint tag => exists b, nth_error (constant_branches brs) tag = Some b /\ ~ wrong ρ b
+  | Vint tag => exists b, nth_error (constant_branches brs) tag = Some b /\ ~ wrong noslot ρ b
   | Vblock tag vs =>
       0 < tag /\ exists ids b, nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) /\
-        #|ids| = #|vs| /\ ~ wrong (List.rev vs ++ ρ) b
+        #|ids| = #|vs| /\ ~ wrong noslot (List.rev vs ++ ρ) b
   | _ => False
   end.
 

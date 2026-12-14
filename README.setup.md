@@ -119,7 +119,7 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 |---|---|
 | `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program`, `Optimize.optimize` and, for `scripts/convdiff.sh`, `vm_lambda_of_term`, `ConvFun.conv_closed_fun` and builders of PCUIC environments and matches, to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
 | `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml` and `convdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` and `VMCConvSummary.` (fails if any pair is `DISAGREE`) |
-| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, and the terms where `remove_let` yields a let of a variable) |
+| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, shared relocations, and the terms where `remove_let` yields a let of a variable), `Fix.v` (fixpoints), `Consts.v` (global constants, `SKIP` until the model has `Lconst`, and constants unfolded by genlambda because of `Register Inline`) |
 | `tools/difftest/conv/` | `ConvPairs.v`: pairs for `scripts/convdiff.sh` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760) |
 | `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, 9.3.1 and 9.4, not in 9.3.0); the target, 9.3.1, and so the verified C copy, have the fix (`c/DISCREPANCIES.md`, row 137, a deviation from 9.3.0 only) |
 
@@ -166,11 +166,11 @@ so the verified C copy, have the upstream fix (rocq-prover/rocq#22931), so the
 proofs cover these terms.
 `-v` prints the raw and normalised listings of both sides. In a git worktree
 the script uses the main checkout's `_opam/` (run the build with
-`--root` the worktree, as the script does). Current corpus: 130 terms in
-four files, 127 `EXACT`, 3 `SKIP` (2 `Lconst`, 1 universe-polymorphic
-`Lind`), 0 `DIFF`; optimiser: 127 same (35 changed by the pass), 3 `SKIP`,
+`--root` the worktree, as the script does). Current corpus: 227 terms in
+six files, 213 `EXACT`, 14 `SKIP` (13 `Lconst`, 1 universe-polymorphic
+`Lind`), 0 `DIFF`; optimiser: 213 same (54 changed by the pass), 14 `SKIP`,
 0 `DIFF`; 9 terms with a `HAZARD` (all in `Lets.v`, 7 with an unsafe
-`PUSHACCMANY`).
+`PUSHACCMANY`). Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
 
 ### Differential test of the conversion test (`scripts/convdiff.sh`)
 

@@ -269,9 +269,9 @@ Theorem compile_program_run ρ v sp a envv x :
   let P := compile_program ge lam in
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
+       vrel ge (pg_code P) (pg_globals P) prog_lpos ak noslot v0 w0) ->
   exists w s', Dyn.gstar (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
-    vrel ge (pg_code P) (pg_globals P) prog_lpos ak v w /\ st_accu s' = w /\
+    vrel ge (pg_code P) (pg_globals P) prog_lpos ak noslot v w /\ st_accu s' = w /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s').
 Proof.
 move=> Hwf Hev.
@@ -287,7 +287,7 @@ set R := mkRegs sp a envv x.
 have [s1 [Hs1 Hm1]] := ens_step ge code (globals ge relocs) prog_lpos _ _ _ R Hp0.
 have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl
   ltac:(by []).
-have Henv : env_rel ge code (globals ge relocs) prog_lpos ak ρ empty_comp_env 0
+have Henv : env_rel ge code (globals ge relocs) prog_lpos ak noslot ρ empty_comp_env 0
     (List.rev (fv_rev (cs_fv st))) R.
   split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.
@@ -312,9 +312,9 @@ Theorem compile_program_correct ρ v sp a envv x :
   let P := compile_program ge lam in
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
+       vrel ge (pg_code P) (pg_globals P) prog_lpos ak noslot v0 w0) ->
   exists w s', star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
-    vrel ge (pg_code P) (pg_globals P) prog_lpos ak v w /\ st_accu s' = w /\
+    vrel ge (pg_code P) (pg_globals P) prog_lpos ak noslot v w /\ st_accu s' = w /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s').
 Proof.
 move=> Hwf Hev P HFV.
@@ -330,7 +330,7 @@ Theorem compile_program_dyn ρ v sp a envv x :
   let P := compile_program ge lam in
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
+       vrel ge (pg_code P) (pg_globals P) prog_lpos ak noslot v0 w0) ->
   forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
     Dyn.dyn (pg_code P) s1.
 Proof.
@@ -347,7 +347,7 @@ Theorem compile_program_safe ρ v sp a envv x :
   let P := compile_program ge lam in
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) prog_lpos ak v0 w0) ->
+       vrel ge (pg_code P) (pg_globals P) prog_lpos ak noslot v0 w0) ->
   (forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
      exists o, step (pg_code P) (pg_globals P) s1 = Some o) /\
   exists n s', run n (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) = Some (Halt s').

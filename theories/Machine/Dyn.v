@@ -13,7 +13,9 @@
       recursive closures ([Vinfix]);
     - RESTART: [rocq_env] has at most [w + 2] fields, [w] the operand of
       the GRAB or GRABREC after it (Refine/Boundary.v bounds it with
-      [prog_small]);
+      [prog_small]), or it holds no argument (the closure [mk_fix_body]
+      builds for a body, vmvalues.ml:564-568, whose RESTART after GRABREC
+      may be followed by the body itself when its arity is 1);
     - MAKESWITCHBLOCK: the atom of the accumulator is a non-empty block
       with a tag below 256, and [accu] is not a [Vinfix];
     - PROJ: as MAKESWITCHBLOCK when [accu] is an accumulator ([is_accu]),
@@ -52,7 +54,7 @@ Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
   | Iswitch _ _ => forall t, st_accu s <> Vblock t []
   | Ipushfields _ | Igetfield _ => forall cps e j, st_accu s <> Vinfix cps e j
   | Irestart => forall cp info fvs, st_env s = Vclos cp info fvs ->
-      exists w, fetch c (p + 1) = Some w /\ Z.of_nat (length fvs) <= w + 2
+      (length fvs <= 1)%nat \/ exists w, fetch c (p + 1) = Some w /\ Z.of_nat (length fvs) <= w + 2
   | Imakeswitchblock _ _ _ _ =>
       (forall atom, field (st_accu s) 2 = Some atom ->
          (forall t, atom <> Vblock t []) /\ (forall cps e j, atom <> Vinfix cps e j) /\

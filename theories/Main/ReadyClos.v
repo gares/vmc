@@ -464,8 +464,8 @@ Proof. by move=> Ht Ho _; exact: (typed_vready_all K).1 v Ht Ho. Qed.
 
 (** ** Applying a typed closure to fresh variables *)
 
-Lemma wrong_apply_clos ρ n b vs : wrong_apply (Vclos ρ n b) vs ->
-  n < #|vs| \/ (#|vs| = n /\ wrong (List.rev vs ++ ρ) b).
+Lemma wrong_apply_clos ρ n b vs : wrong_apply noslot (Vclos ρ n b) vs ->
+  n < #|vs| \/ (#|vs| = n /\ wrong noslot (List.rev vs ++ ρ) b).
 Proof.
 move=> H; inversion H; subst.
 all: first [ by right
@@ -487,7 +487,7 @@ Qed.
 
 Theorem clos_reentry K ρ n b m :
   clos_typed Σ K ρ n b -> 0 < m -> m <= n ->
-  ~ wrong_apply (Vclos ρ n b) (fresh K m) /\
+  ~ wrong_apply noslot (Vclos ρ n b) (fresh K m) /\
   (forall w, apply_ok (Vclos ρ n b) (fresh K m) w -> vready Σ (K + m) w).
 Proof.
 move=> Hc Hm Hmn.

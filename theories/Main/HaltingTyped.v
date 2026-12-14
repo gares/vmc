@@ -60,7 +60,7 @@ Theorem slice_theorem_full_halting_typed gdp t σ T lam ρ sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have Hsafe1 := not_wrong_typed Σ wfΣ Γ ρ lam t σ T (vm_lambda_otr _ _ _ Htrans) Hsubst Htyped
@@ -86,7 +86,7 @@ Corollary slice_closed_full_halting_typed gdp t T lam sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have Hsafe1 := vm_not_wrong_nil Σ wfΣ Γ t T lam Htrans Htyped (wf_lam_closedL _ _ Hwf_lam).
@@ -106,7 +106,7 @@ Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 (** Each side of a comparison does not go wrong. *)
 Lemma vm_inv_not_wrong Γ t1 t2 l1 l2 :
   R Γ t1 t2 -> vm_lambda_of_term Σ t1 = Some l1 -> vm_lambda_of_term Σ t2 = Some l2 ->
-  ~ wrong (rel_env #|Γ|) l1 /\ ~ wrong (rel_env #|Γ|) l2.
+  ~ wrong noslot (rel_env #|Γ|) l1 /\ ~ wrong noslot (rel_env #|Γ|) l2.
 Proof.
 move=> HR12 Ht1 Ht2.
 have [[Γ1 [Hlb1 [T1 HT1]]] [Γ2 [Hlb2 [T2 HT2]]]] := inv_wt _ _ HR _ _ _ HR12.
