@@ -306,6 +306,11 @@ case: i Hd Hex Hok => /=.
 - move=> lbl Hd [<-] Hok. by constructor.
 (* Imakeaccu: excluded by [lcheck] *)
 - by move=> n Hd _ [].
+(* Iproj *)
+- move=> n Hd. case: ifP => _.
+  + case E1: field => [atom|] //. case E2: tag_of => [t|] //.
+    case: orb => // -[<-] Hok. constructor=> //=. by rw Ha.
+  + case E: field => [v|] // [<-] Hok. constructor=> //=. exact: field_vb Ha E.
 (* Iclosurerec *)
 - move=> nv start tl lbls Hd. case: ifP => // _.
   case E: pop_vals => [[fvs sp2]|] // [<-] [Hok [_ Hlbl]].

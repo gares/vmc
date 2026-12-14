@@ -28,8 +28,9 @@
     GETFIELD, ENSURESTACKCAPACITY, CONST0..CONST3, CONSTINT,
     PUSHCONST0..PUSHCONST3, PUSHCONSTINT, GETGLOBAL, PUSHGETGLOBAL,
     ACCUMULATE, MAKESWITCHBLOCK (but not its cofix cases, M2), BRANCH,
-    MAKEACCU, STOP; and, for fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0,
-    OFFSETCLOSURE1, OFFSETCLOSURE, PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
+    MAKEACCU, PROJ (but not its cofix cases, M4), STOP; and, for
+    fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0, OFFSETCLOSURE1,
+    OFFSETCLOSURE, PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
     PUSHOFFSETCLOSURE.
 
     Not modelled, on purpose:
@@ -272,6 +273,7 @@ Inductive instr : Type :=
                                  (* MAKESWITCHBLOCK typlbl swlbl annot sz *)
 | Ibranch (lbl : Z)              (* BRANCH lbl *)
 | Imakeaccu (n : nat)            (* MAKEACCU n *)
+| Iproj (n : nat)                (* PROJ n *)
 | Iclosurerec (nvars start : nat) (typlbls lbls : list Z)
                                  (* CLOSUREREC nfuncs nvars start typlbls lbls *)
 | Igrabrec (rec_pos : nat)       (* GRABREC rec_pos *)
@@ -422,6 +424,9 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
         (* [Field(rocq_atom_tbl, *pc)]: the operand is read, [pc] is not
            advanced (the handler returns) *)
         let* n := fetch_count c p in Some (Imakeaccu n, p)
+    | PROJ =>
+        (* [Field(accu, *pc)] or [int index = *pc++]: one operand *)
+        let* n := fetch_count c p in Some (Iproj n, p + 1)
     | CLOSUREREC =>
         (* [nfuncs], [nvars], [start], then the [nfuncs] labels of the
            types relative to the first of them, then the [nfuncs] labels of
@@ -707,6 +712,25 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       let* (args, sp) := pop_vals (S extra) sp in
       let* (ra, e, x, sp) := pop_frame sp in
       Some (Continue (mkState ra sp (accu_of (rel_atom n) args) e x))
+  | Iproj n =>
+      (* PROJ n (rocq_interp.c:1151-1205), the projection of index [n] of
+         a primitive record (vmbytegen.ml: [Kproj (Projection.Repr.arg p)]).
+         On an accumulator ([Is_accu], a block of tag [Closure_tag]) whose
+         atom [Field(accu, 2)] is neither a cofix nor an evaluated cofix
+         (those cases, rocq_interp.c:1158-1182, force a cofixpoint: M4),
+         the result is the accumulator of the atom [proj_atom n accu]
+         ([ATOM_PROJ_TAG | Val_int(n) | accu], vmvalues.ml's [Zproj]),
+         with no argument: the [default] case (1183-1196), whose push and
+         pop of [accu] balance. On any other value, [accu = Field(accu, n)]
+         (1198-1201). *)
+      if is_accu accu then
+        let* atom := field accu 2 in
+        let* t := tag_of atom in
+        if (t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag) then None
+        else Some (Continue (mkState (Cpos p) sp (accu_of (proj_atom n accu) []) env extra))
+      else
+        let* v := field accu n in
+        Some (Continue (mkState (Cpos p) sp v env extra))
   | Iclosurerec nvars start typlbls lbls =>
       (* CLOSUREREC (rocq_interp.c:846-875): the free variables are [accu]
          and the [nvars - 1] words on top of the stack; the type vector
@@ -997,6 +1021,21 @@ Inductive step_rel : state -> outcome -> Prop :=
     pop_frame sp' = Some (ra, e, x, sp'') ->
     step_rel (mkState pc sp accu env extra)
       (Continue (mkState ra sp'' (accu_of (rel_atom n) args) e x))
+| SR_proj pc sp accu env extra n p v :
+    decode c pc = Some (Iproj n, p) ->
+    is_accu accu = false ->
+    field accu n = Some v ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp v env extra))
+| SR_proj_accu pc sp accu env extra n p atom t :
+    decode c pc = Some (Iproj n, p) ->
+    is_accu accu = true ->
+    field accu 2 = Some atom ->
+    tag_of atom = Some t ->
+    t <> atom_cofix_tag ->
+    t <> atom_cofixevaluated_tag ->
+    step_rel (mkState pc sp accu env extra)
+      (Continue (mkState (Cpos p) sp (accu_of (proj_atom n accu) []) env extra))
 | SR_closurerec pc sp accu env extra nvars start typlbls lbls p fvs sp' :
     decode c pc = Some (Iclosurerec nvars start typlbls lbls, p) ->
     (start < length lbls)%nat ->
@@ -1119,6 +1158,8 @@ Local Ltac solve_rule :=
   | solve [eapply SR_makeswitchblock; eauto; lia]
   | solve [eapply SR_branch; eauto; lia]
   | solve [eapply SR_makeaccu; eauto; lia]
+  | solve [eapply SR_proj; eauto; lia]
+  | solve [eapply SR_proj_accu; eauto; lia]
   | solve [eapply SR_closurerec; eauto; lia]
   | solve [eapply SR_grabrec; eauto; lia]
   | solve [eapply SR_grabrec_accu; eauto; lia]
@@ -1135,7 +1176,7 @@ by case: i Hd => * /=; destr_hyp; bool_to_prop; solve_rule.
 Qed.
 
 Local Ltac simpl_exec :=
-  cbn -[pop_vals nth_val slice drop pop_frame fetch field fields_from tag_of
+  cbn -[pop_vals nth_val slice drop pop_frame fetch field fields_from tag_of is_accu proj_atom
         saved_stack switch_accu atom_cofix_tag atom_cofixevaluated_tag
         abstract_tag Nat.leb Nat.ltb Z.leb Z.ltb Z.eqb].
 

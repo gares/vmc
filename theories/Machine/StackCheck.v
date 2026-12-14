@@ -131,7 +131,8 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
     | None => true
     | Some (i, p') =>
       match i with
-      | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _ | Imakeswitchblock _ _ _ _ =>
+      | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _ | Imakeswitchblock _ _ _ _
+      | Iproj _ =>
           succ_le T p' 0 r
       | Ipush | Ipushacc _ | Ipushenvacc _ | Ipushconst _ | Ipushgetglobal _ => succ_le T p' 1 r
       | Ipushaccmany _ n | Ipushenvaccmany _ n | Ipushfields n => succ_le T p' (Z.of_nat n) r
@@ -196,7 +197,8 @@ Section sweep.
     | None => Some (0, 0)%nat
     | Some (i, p') =>
       match i with
-      | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _ | Imakeswitchblock _ _ _ _ => sl p' 0
+      | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _ | Imakeswitchblock _ _ _ _
+      | Iproj _ => sl p' 0
       | Ipush | Ipushacc _ | Ipushenvacc _ | Ipushconst _ | Ipushgetglobal _ => sl p' 1
       | Ipushaccmany _ n | Ipushenvaccmany _ n | Ipushfields n => sl p' (Z.of_nat n)
       | Ipop n => sl p' (- Z.of_nat n)
@@ -830,6 +832,14 @@ case: i Hd Hex Hok Hplain => /=.
   move: Hfr Hs. rw frames_ok_vals items_ok_vals => Hfr /andP [Hargs Hs].
   case: (pop_frame_ok _ _ _ _ _ _ _ E2 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
   constructor=> //=.
+(* Iproj *)
+- move=> n Hd. case: ifP => _.
+  + case E1: field => [atom|] //. case E2: tag_of => [t|] //.
+    case: orb => // -[<-] Hok Hp. apply: Hp => //.
+    constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
+    by rw Ha.
+  + case E: field => [v|] // [<-] Hok Hp. apply: Hp => //.
+    constructor=> //=; [apply: succ_le_ret Hok _ Hc; lia | exact: field_ok Ha E].
 (* Iclosurerec *)
 - move=> nv start tl lbls Hd. case: ifP => // _.
   case E: pop_vals => [[fvs sp2]|] // [<-] /andP [Hok Hlbl] Hp. apply: Hp => //.
