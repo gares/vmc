@@ -222,7 +222,7 @@ case: op {Hop Hf}; rw /l2_dyn; cbn beta iota zeta; try by move=> *.
 all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|] //=);
           by move=> [<- _] H).
 - (* RESTART *)
-  move=> [<- <-] /= H cp info fvs Ee. case: (H _ _ _ Ee) => w [Hw Hle].
+  move=> [<- <-] /= H cp info fvs Ee. case: (H _ _ _ Ee) => [Hle|[w [Hw Hle]]]; first lia.
   have := small_fetch' _ _ Hw. lia.
 - (* GRABREC *)
   case E: M.fetch_count => [n|] // [<- _] /= [[cps [e [j [q [Ee [Hj Hq]]]]]] Hsh].

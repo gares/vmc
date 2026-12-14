@@ -43,10 +43,10 @@ Import VMC.Machine.Opcodes VMC.Machine.Values VMC.Machine.Machine VMC.Compile.Si
 Section Gen.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak).
-#[local] Abbreviation arel := (arel ge c gd lpos ak).
-#[local] Abbreviation env_rel := (env_rel ge c gd lpos ak).
-#[local] Abbreviation rec_rel := (rec_rel ge c gd lpos ak).
+#[local] Abbreviation vrel := (vrel ge c gd lpos ak noslot).
+#[local] Abbreviation arel := (arel ge c gd lpos ak noslot).
+#[local] Abbreviation env_rel := (env_rel ge c gd lpos ak noslot).
+#[local] Abbreviation rec_rel := (rec_rel ge c gd lpos ak noslot).
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation matchk := (matchk ge c gd lpos).
 #[local] Abbreviation star := (star c gd).
@@ -76,7 +76,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
     r_accu Rb = warg /\ r_extra Rb = 0 /\ cenv_ok r szb 0 /\ env_rel ρ r szb FV Rb /\
     (branch = Kreturn sz \/ branch = Kjump) /\
     forall v s R L ct, r_sp R = L ++ r_sp Rb -> r_extra R = 0 ->
-      Post ge c gd lpos ak (add_pop #|L| (branch :: ct)) v s R ->
+      Post ge c gd lpos ak noslot (add_pop #|L| (branch :: ct)) v s R ->
       exists s', star s s' /\ step_rel c gd s' (Halt s') /\ vrel v (st_accu s').
 { case: Hmode => [[Ht [-> ->]]|[Ht [-> ->]]]; rw Ht in Etc; subst tc.
   - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0).
@@ -87,9 +87,9 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
     exact: E1.
   - exists (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0).
     split => //; do 2 (split => //).
-    split; first exact: (cenv_ok_le lpos ak _ _ _ _ (Nat.le_0_l _) (cenv_ok_push lpos ak _ _ _ 3 Hcenv)).
+    split; first exact: (cenv_ok_le lpos ak noslot _ _ _ _ (Nat.le_0_l _) (cenv_ok_push lpos ak noslot _ _ _ 3 Hcenv)).
     split.
-      exact: (env_rel_push ge c gd lpos ak _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0)
+      exact: (env_rel_push ge c gd lpos ak noslot _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0)
         (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0)
         (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl Henv0).
     split; first by right.
@@ -142,11 +142,11 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
   have [? [_ [_ Hm2]]] := matchk_label ge c gd lpos _ _ _ _ (matchk_at ge c gd lpos _ _ Rb Hpll).
   have Hlen : #|ids| = #|ws| by rw Hids (Forall2_length Hf).
   have [s3 [Hs3 Hm3]] := matchk_pushfields ge c gd lpos _ _ _ _ ws Hm2
-    ltac:(by rw Hrb Ew Hlen fields_from_all).
+    ltac:(by rw Hrb Ew Hlen (fields_from_all lpos ak noslot)).
   have Hwb : wf_lam #|List.rev vs ++ ρ| b.
     rw length_app List.length_rev -Hids.
     by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
-  have Henv' := env_rel_param ge c gd lpos ak _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _
+  have Henv' := env_rel_param ge c gd lpos ak noslot _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _
     Ecb Heb Hf erefl erefl.
   rw -Hids in Henv'.
   have Htr' : forall k, tail_ret (add_pop #|ids| (branch :: ct)) = Some k -> k = szb + #|ids|.
@@ -155,7 +155,7 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
   have Hnp' : npops (add_pop #|ids| (branch :: ct)) <= szb + #|ids|.
     by case: Hbr => -> /=; [lia|case: (_ =? 0) => /=; lia].
   have := (proj1 (sim ge c gd lpos ak)) _ _ _ Hev (push_param #|ids| szb r) (szb + #|ids|) _ aux
-    st1 st2 FV 0 _ _ Hwb Hcomp Ok1 Hpre Hfuns (cenv_ok_param lpos ak _ _ _ Ecb) Hm3
+    st1 st2 FV 0 _ _ Hwb Hcomp Ok1 Hpre Hfuns (cenv_ok_param lpos ak noslot _ _ _ Ecb) Hm3
     Henv' Hnp' Htr'.
   rw Hlen -(length_map SVal ws) => HP.
   have [s' [Hs' Hh]] := Hend _ _ (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb HP.
@@ -213,11 +213,12 @@ move=> Hok [x [Hx Hvx]] Hgd Haf Happ Hnf.
 destruct Haf as [h0 ws c sz h1 r Hsub Hfr Hlen Hm Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
-have [cp Ecp] := vrel_code_val _ _ _ _ _ _ _ Hvx (apply_ok_fun _ _ _ Happ).
+have [cp Ecp] := vrel_code_val _ _ _ _ _ noslot _ _ Hvx (apply_ok_fun _ _ _ Happ).
 have [xs [Hxs Hvs]] := fresh_repr _ _ _ _ Hok Hfr.
 have Exs := Forall2_length Hxs.
 case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx;
-  last by inversion Hvx; subst; exfalso; apply: Hnf.
+  last by inversion Hvx; subst;
+    first [by match goal with H : noslot _ |- _ => case: H end | exfalso; apply: Hnf].
 move=> [Ecp]; subst cp0.
 inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | | | |]; subst.
 move: Hcl; rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[Ec _]; subst c0.
@@ -244,7 +245,7 @@ Lemma arel_switch_shape (R : rside) acc ci ρ pt brs xacc xz :
             Values.Vblock Values.default_tag saved; envv].
 Proof.
 move=> H.
-inversion H as [| | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+inversion H as [| | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
   Hlb Hsz Hsc|]; subst.
 have [sc [an [branch [szb [_ [_ [_ [Ean _]]]]]]]] := Hsc.
 by exists typ, p, an, saved, envv; rw Ean.
@@ -268,7 +269,7 @@ Lemma arel_switch_rtbl (R : rside) acc ci ρ pt brs xacc typ swp an saved envv :
   Bytecodes.rtbl an = ge_rtbl ge (ci_ind ci).
 Proof.
 move=> H.
-inversion H as [| | |? ? ? ? ? ? typ' p annot saved' envv' r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+inversion H as [| | | |? ? ? ? ? ? typ' p annot saved' envv' r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
   Hlb Hsz Hsc|]; subst.
 have [sc [an' [branch [szb [_ [_ [_ [Ean [_ [_ [_ [_ Hrt]]]]]]]]]]]] := Hsc.
 have E : value_of_reloc_table (Bytecodes.rtbl an) = value_of_reloc_table (Bytecodes.rtbl an').

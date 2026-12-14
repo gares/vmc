@@ -164,7 +164,7 @@ Definition fv_loaded (lam : lambda) (ρ : list Eval.value) (envv : Values.value)
   let P := compile_program ge lam in
   forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-      vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v0 w0.
+      vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0.
 
 (** The hypotheses of Refine/Sim.v on the loaded bytecode. *)
 Definition prog_acc (prog : list Z) : Prop :=
@@ -190,7 +190,7 @@ Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have [[w [s2 [Hs2 [Hvw [Ew Hh2]]]]] Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak
@@ -235,7 +235,7 @@ Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv
@@ -273,7 +273,7 @@ Corollary slice_closed t T lam v sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
@@ -378,7 +378,7 @@ Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv
@@ -402,7 +402,7 @@ Corollary slice_closed_full gdp t T lam v sp a envv x σ0 σ1 r
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w /\
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.

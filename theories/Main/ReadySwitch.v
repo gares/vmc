@@ -145,7 +145,7 @@ Qed.
 
 Theorem sw_type_reentry K ci ρ pt brs :
   sw_typed Σ K ci ρ pt brs ->
-  ~ wrong ρ pt /\
+  ~ wrong noslot ρ pt /\
   (forall vt, eval_ok ρ pt vt ->
      (typed_at Σ K vt /\ ok K vt /\ fixok vt /\ swok vt) \/
      (exists n b, vt = Vclos ρ n b /\ clos_typed Σ K ρ n b)).

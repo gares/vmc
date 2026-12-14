@@ -311,7 +311,7 @@ Definition reads (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word) (lam : 
     (σ1 : Model.state) (r : Model.word) (v : Eval.value) : Prop :=
   let P := compile_program ge lam in
   exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
-    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak v w.
+    vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w.
 
 (** [slice_gen]'s argument for [vm_step_full], from [eval_ok] (rather than
     from typing under an index-based substitution). *)

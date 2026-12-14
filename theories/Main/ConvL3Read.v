@@ -125,9 +125,9 @@ Definition rs_side (R : rside) : side :=
   mk_side (rs_prog R) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R).
 
 Definition rs_vrel (R : rside) : value -> Values.value -> Prop :=
-  Sim.vrel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R).
+  Sim.vrel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot.
 Definition rs_arel (R : rside) : atom -> Values.value -> Prop :=
-  Sim.arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R).
+  Sim.arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot.
 
 Definition rrepr (R : rside) (h : heap) : Values.value -> Model.word -> Prop :=
   Repr.repr_val (rs_acc R) (rs_fw R) h.

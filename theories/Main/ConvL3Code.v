@@ -168,7 +168,7 @@ Lemma fun_entry_free n b lbl FVT m :
   fun_code ge c gd lpos n b lbl FVT -> wf_lam (n + m) b -> n = 1 -> entry_free c (lpos lbl).
 Proof.
 move=> [st [body [st' [mx [_ [Hc [_ [[q Hpl] _]]]]]]]] Hwf En.
-have [H1 _] := add_grab_layout ge c gd lpos id _ _ _ _ Hpl.
+have [H1 _] := add_grab_layout ge c gd lpos id noslot _ _ _ _ Hpl.
 have {}Hpl := H1 En; move: Hpl; rw /ensure_stack_capacity; case: Nat.ltb => Hpl.
 - move: Hpl; rw SimEmit.emit_code_step SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
   move: Hpl; cbn [emit_instr SimEmit.placed Zn] => -[Hf _].
@@ -260,6 +260,9 @@ inversion Hv; subst.
   rw operand_fetch Ha.
   change (#|_ :: ws|) with (S #|ws|).
   by do 2 split => //; congr Some; lia.
+- (* vr_fix_body: no copy of a block without slots *)
+  exfalso. match goal with H : slots_code _ _ _ _ _, Hw : is_true (wf_lam _ (Lfix _ _)) |- _ =>
+    have := slots_code_noslot _ _ _ _ H; have := wf_fix_init _ _ _ Hw; lia end.
 Qed.
 
 End Code.

@@ -187,31 +187,35 @@ Proof. by case=> // ρ n b vs1 vs2 v1 v' Hne _ _ _ _ E; apply: Hne; case: vs1 E.
 
 Section Apply.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
+(** The function slots the values may hold ([Sim.vr_slot]). *)
+Variable (sl : nat -> Prop).
 
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak).
+#[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
 
 Lemma apply_state_entry stop vf args rest :
   apply_state stop vf args rest = entry vf vf (args ++ []) (ra_frame stop ++ rest).
 Proof. by rw app_nil_r. Qed.
 
-(** L1 → L2: if [f] applied to [vs] gives [v] in L1 ([apply_ok]: the
-    block arities of matches agree, see Compile/Sim.v), then the machine
-    started by [apply_varray wf ws] on L2 values related to [f] and [vs]
-    reaches STOP (the frame pushed by [push_ra stop]) with an accumulator
-    related to [v]. *)
-Theorem apply_reentry f vs v wf ws stop rest :
-  apply_ok f vs v -> vrel f wf -> Forall2 vrel vs ws -> stop_at c stop ->
+(** L1 → L2: if [f] applied to [vs] gives [v] in L1 without inspecting a
+    slot ([apply_sl]; [apply_ok] when there is none: the block arities of
+    matches agree, see Compile/Sim.v), then the machine started by
+    [apply_varray wf ws] on L2 values related to [f] and [vs] reaches STOP
+    (the frame pushed by [push_ra stop]) with an accumulator related to
+    [v]. *)
+Theorem apply_reentry_sl f vs v wf ws stop rest :
+  apply_sl sl f vs v -> vrel f wf -> Forall2 vrel vs ws -> stop_at c stop ->
   exists s', star c gd (apply_state stop wf ws rest) s' /\ step_rel c gd s' (Halt s') /\
     vrel v (st_accu s').
 Proof.
 move=> Happ Hf Hvs [q Hq].
-have Hne := apply_ok_ne _ _ _ Happ.
+have Hok := (proj2 (proj2 (eval_sl_ok sl))) _ _ _ Happ.
+have Hne := apply_ok_ne _ _ _ Hok.
 have Hwne : ws ++ [] <> [].
   rw app_nil_r => E; subst ws; apply: Hne; apply/length_zero_iff_nil.
   exact: Forall2_length Hvs.
-have [s Hn] := norm_entry ge c gd lpos ak f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest Hf
-  (apply_ok_fun _ _ _ Happ) Hwne.
-have [w [s' [Hs [Hvw Hd]]]] := (proj2 (proj2 (sim ge c gd lpos ak))) _ _ _ Happ wf ws []
+have [s Hn] := norm_entry ge c gd lpos ak sl f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest Hf
+  (apply_ok_fun _ _ _ Hok) Hwne.
+have [w [s' [Hs [Hvw Hd]]]] := (proj2 (proj2 (sim_sl ge c gd lpos ak sl))) _ _ _ Happ wf ws []
   (Cpos stop) val_unit 0 rest wf s Hf Hvs (fun H => False_ind _ (H erefl)) Hn.
 rw /done_ret in Hd; subst s'.
 exists (mkState (Cpos stop) rest w val_unit 0); split.
@@ -220,6 +224,13 @@ by split; first by apply: SR_stop; exact: Hq.
 Qed.
 
 End Apply.
+
+Theorem apply_reentry ge c gd lpos ak f vs v wf ws stop rest :
+  apply_ok f vs v -> vrel ge c gd lpos ak noslot f wf ->
+  Forall2 (vrel ge c gd lpos ak noslot) vs ws -> stop_at c stop ->
+  exists s', star c gd (apply_state stop wf ws rest) s' /\ step_rel c gd s' (Halt s') /\
+    vrel ge c gd lpos ak noslot v (st_accu s').
+Proof. move=> /((proj2 (proj2 eval_ok_sl)) _ _ _). exact: apply_reentry_sl. Qed.
 
 (** ** Applying a closure, at L3 *)
 
@@ -232,9 +243,29 @@ Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word
     starts the interpreter in ([Hload]), with the global data loaded
     ([Hgd]); if the C loop returns [r] ([Hrun], [Hfinal]), then [r]
     represents an L2 value related to the L1 result [v]. *)
+Theorem apply_reentry_sl_l3 sl lam gdp f vs v wf ws stop rest σ0 σ1 r
+    (P := compile_program ge lam)
+    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
+    (Happ : apply_sl sl f vs v)
+    (Hf : vrelP f wf) (Hvs : Forall2 vrelP vs ws)
+    (Hstop : stop_at (pg_code P) stop)
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw σ0 (apply_state stop wf ws rest))
+    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
+    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+Proof.
+have [s' [Hs [Hh Hv]]] := apply_reentry_sl ge _ _ _ ak sl f vs v wf ws stop rest Happ Hf Hvs Hstop.
+exists (st_accu s'); split => //.
+exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge lam) Hs Hh Hload
+  Hgd Hrun Hfinal.
+Qed.
+
 Theorem apply_reentry_l3 lam gdp f vs v wf ws stop rest σ0 σ1 r
     (P := compile_program ge lam)
-    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak)
+    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot)
     (Happ : apply_ok f vs v)
     (Hf : vrelP f wf) (Hvs : Forall2 vrelP vs ws)
     (Hstop : stop_at (pg_code P) stop)
@@ -246,10 +277,8 @@ Theorem apply_reentry_l3 lam gdp f vs v wf ws stop rest σ0 σ1 r
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
-have [s' [Hs [Hh Hv]]] := apply_reentry ge _ _ _ ak f vs v wf ws stop rest Happ Hf Hvs Hstop.
-exists (st_accu s'); split => //.
-exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge lam) Hs Hh Hload
-  Hgd Hrun Hfinal.
+exact: (apply_reentry_sl_l3 noslot lam gdp f vs v wf ws stop rest σ0 σ1 r
+  ((proj2 (proj2 eval_ok_sl)) _ _ _ Happ) Hf Hvs Hstop Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal).
 Qed.
 
 End ApplyL3.

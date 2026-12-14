@@ -105,7 +105,8 @@ Lemma accu_fields (R : rside) h x b la args f0 f1 ba args3 :
   exists wa, rs_arel ge R la wa /\ rrepr R h wa (Model.WPtr ba) /\
     Forall2 (rreads ge R h) args3 args.
 Proof.
-rw /rs_vrel => Hx Hv Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | |]; subst.
+rw /rs_vrel => Hx Hv Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | |]; subst;
+  last by match goal with H : noslot _ |- _ => case: H end.
 move: Hx; rw /rrepr /Values.accu_of => Hx.
 inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | |]; subst.
 move: Hb'; rw Hb => -[*]; subst.
@@ -137,6 +138,7 @@ move=> Ha Hr Hb; inversion Ha; subst;
   by move/rrepr_foreign: Hf => ->.
 - inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
   by move/rrepr_foreign: Hf => ->.
+- by match goal with H : noslot _ |- _ => case: H end.
 - inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil as [|? ? ? ? Hz Hnil']; subst.
   inversion Hnil'; subst. split => //. by do 4 eexists; eauto.
 - done.
@@ -195,7 +197,7 @@ case: v Hv Hr => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hr.
   inversion Hv; subst. inversion Hx; subst. inversion Hw; subst.
   rw /= Nat2Z.id. split => //. lia.
 - move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [|t' vs' ws Ht Hne Hvs| | | | | |]; subst.
+  inversion Hv as [|t' vs' ws Ht Hne Hvs| | | | | | | |]; subst.
   rw /last_non_constant_constructor_tag in Ht.
   inversion Hx as [|t0|t0 fs b0 ws' Hb Hws| | | | | |]; subst.
   + (* an atom: [vr_block] has fields *)
@@ -211,7 +213,8 @@ case: v Hv Hr => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hr.
     * unfold Model.Closure_tag in *. lia.
     * unfold Model.Closure_tag in *. lia.
 - have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | |]; subst.
+  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | | |]; subst;
+    last by match goal with H : noslot _ |- _ => case: H end.
   move: Hx; rw /Values.accu_of => Hx.
   inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws| | | | |]; subst.
   move: Hc => /= ?; subst c. rw /Model.Closure_tag in Hb.
