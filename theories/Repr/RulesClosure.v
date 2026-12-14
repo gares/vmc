@@ -127,10 +127,13 @@ Ltac vm_closure_exit :=
   end.
 
 (** A total lookup in a concrete list at an index equal, up to arithmetic,
-    to a small constant (e.g. the slot of a stack word after [sp] moved). *)
+    to a small constant (e.g. the slot of a stack word after [sp] moved).
+    The index is first bounded by 3 (one [lia] instead of four when it is
+    not a small constant; the same lookups are rewritten). *)
 Ltac vm_total_idx :=
   match goal with
   | |- context [?l !!! ?i] =>
+      assert_succeeds (assert (i ≤ 3)%nat by (unfold stack_free in *; simpl in *; lia));
       let E := fresh "E" in
       first [ assert (E : i = 0%nat) by (unfold stack_free in *; simpl in *; lia)
             | assert (E : i = 1%nat) by (unfold stack_free in *; simpl in *; lia)
