@@ -26,10 +26,10 @@ Section proof_step_GRAB.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [step_GRAB]. *)
-  Lemma type_step_GRAB (global_copy_alloc_id global_rocq_grab_closure : loc)  :
-    global_copy_alloc_id ◁ᵥ global_copy_alloc_id @ inline_function_ptr impl_copy_alloc_id -∗
+  Lemma type_step_GRAB (global_rocq_grab_closure global_rocq_pop_frame : loc)  :
     global_rocq_grab_closure ◁ᵥ global_rocq_grab_closure @ function_ptr type_of_rocq_grab_closure -∗
-    typed_function (impl_step_GRAB global_copy_alloc_id global_rocq_grab_closure) (type_of_step_GRAB ).
+    global_rocq_pop_frame ◁ᵥ global_rocq_pop_frame @ function_ptr type_of_rocq_pop_frame -∗
+    typed_function (impl_step_GRAB global_rocq_grab_closure global_rocq_pop_frame) (type_of_step_GRAB ).
   Proof.
     Local Open Scope printing_sugar.
     start_function "step_GRAB" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s local_i local_required local_num_args.
@@ -43,6 +43,7 @@ Section proof_step_GRAB.
       all: print_typesystem_goal "step_GRAB" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
+    all: try by vm_frame_pre.
     all: try by vm_side2.
     all: try by vm_compares; vm_ret_stack.
     all: try by vm_loc_eq.

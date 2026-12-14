@@ -26,12 +26,12 @@ Section proof_rocq_grabrec_partial.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [rocq_grabrec_partial]. *)
-  Lemma type_rocq_grabrec_partial (global_caml_alloc_shr global_caml_initialize global_copy_alloc_id global_rocq_alloc_small : loc)  :
+  Lemma type_rocq_grabrec_partial (global_caml_alloc_shr global_caml_initialize global_rocq_alloc_small global_rocq_pop_frame : loc)  :
     global_caml_alloc_shr ◁ᵥ global_caml_alloc_shr @ function_ptr type_of_caml_alloc_shr -∗
     global_caml_initialize ◁ᵥ global_caml_initialize @ function_ptr type_of_caml_initialize -∗
-    global_copy_alloc_id ◁ᵥ global_copy_alloc_id @ inline_function_ptr impl_copy_alloc_id -∗
     global_rocq_alloc_small ◁ᵥ global_rocq_alloc_small @ function_ptr type_of_rocq_alloc_small -∗
-    typed_function (impl_rocq_grabrec_partial global_caml_alloc_shr global_caml_initialize global_copy_alloc_id global_rocq_alloc_small) (type_of_rocq_grabrec_partial ).
+    global_rocq_pop_frame ◁ᵥ global_rocq_pop_frame @ function_ptr type_of_rocq_pop_frame -∗
+    typed_function (impl_rocq_grabrec_partial global_caml_alloc_shr global_caml_initialize global_rocq_alloc_small global_rocq_pop_frame) (type_of_rocq_grabrec_partial ).
   Proof.
     Local Open Scope printing_sugar.
     start_function "rocq_grabrec_partial" ([[[[[[[L pc0] stk] a] e] x] h] p]) => arg_s local_i local_num_args.
@@ -91,6 +91,7 @@ Section proof_rocq_grabrec_partial.
       all: print_typesystem_goal "rocq_grabrec_partial" "#3".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
+    all: try by vm_frame_pre.
     all: try by vm_side2.
     all: try by vm_blk_step.
     all: try by vm_blk_entry.

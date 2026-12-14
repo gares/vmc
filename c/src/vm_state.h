@@ -195,4 +195,25 @@ extern code_t accumulate;
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_accu_side.")]]
 int rocq_is_accu(value v);
 
+/* The return of RETURN, GRAB, GRABREC (both cases), ACCUMULATE and MAKEACCU
+   (rocq_interp.c:723-726, 764-767, 795-798, 837-840, 1271-1274, 1397-1400),
+   in a function of its own (code unchanged; defined in vm_slice.c,
+   c/DISCREPANCIES.md row 187): pop the return frame [return address | env |
+   extra args] into pc, rocq_env and rocq_extra_args. One function, so that
+   RefinedC cases on the sign of the extra args (Long_val) once, here, rather
+   than once per branch in the proof of each handler's postcondition. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
+               "[vl_stk L ◁ₗ array value_ly (stack_tys L stk)]", "{(length stk ≤ vl_cap L)%nat}",
+               "{∃ c e' x' rest, stk = WRet c :: e' :: WInt x' :: rest}")]]
+[[rc::exists("pc2 : Z", "e2 : word", "x2 : Z")]]
+[[rc::ensures("own p : {(L, pc2, drop 3 stk, a, e2, x2)} @ vm_state",
+              "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
+              "[vl_stk L ◁ₗ array value_ly (stack_tys L (drop 3 stk))]",
+              "{stk = WRet pc2 :: e2 :: WInt x2 :: drop 3 stk}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_compares; vm_ret_stack.")]]
+void rocq_pop_frame(struct vm_state *s);
+
 #endif /* VM_STATE_H */

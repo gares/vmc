@@ -100,7 +100,7 @@ Proof. constructor. unfold CanSolve in *. tauto. Qed.
     from [drop 3 rest]. *)
 Ltac vm_blk_solve_drop :=
   rw ?length_take ?length_drop ?length_fmap ?length_replicate ?length_app /=; unfold stack_free in *; lia.
-#[export] Hint Rewrite @blk_tys_lookup_uninit using vm_blk_solve_drop : lithium_rewrite.
+#[export] Hint Rewrite @blk_tys_lookup_uninit using vm_blk_solve_drop : lithium_rewrite vmh_blk_tys_lookup_uninit_drop.
 
 (** ** Closing the saved block *)
 Section close.

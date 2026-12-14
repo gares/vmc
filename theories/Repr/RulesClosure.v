@@ -127,10 +127,13 @@ Ltac vm_closure_exit :=
   end.
 
 (** A total lookup in a concrete list at an index equal, up to arithmetic,
-    to a small constant (e.g. the slot of a stack word after [sp] moved). *)
+    to a small constant (e.g. the slot of a stack word after [sp] moved).
+    The index is first bounded by 3 (one [lia] instead of four when it is
+    not a small constant; the same lookups are rewritten). *)
 Ltac vm_total_idx :=
   match goal with
   | |- context [?l !!! ?i] =>
+      assert_succeeds (assert (i ≤ 3)%nat by (unfold stack_free in *; simpl in *; lia));
       let E := fresh "E" in
       first [ assert (E : i = 0%nat) by (unfold stack_free in *; simpl in *; lia)
             | assert (E : i = 1%nat) by (unfold stack_free in *; simpl in *; lia)
@@ -156,7 +159,7 @@ Proof.
   rw (Z.land_ones _ 1) //. change (Z.ones 1) with 1. change (2 ^ 1) with 2.
   have -> : 2 * n + 1 = 1 + n * 2 by lia. rw Z_mod_plus_full. done.
 Qed.
-#[export] Hint Rewrite Z_land_odd : lithium_rewrite.
+#[export] Hint Rewrite Z_land_odd : lithium_rewrite vmh_Z_land_odd.
 
 (** The low byte of a little-endian 64-bit integer. *)
 Lemma val_to_Z_low_byte (b : mbyte) (w : val) N :
