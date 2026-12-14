@@ -581,7 +581,7 @@ elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   have Hp := push_reads ge R sl h args3 args s3 stk Hargs Hs;
   case: la Hsc Ha {Hv} => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs'|n' acc|kn] Hsc Ha //=
     [Ht Hsh] //.
-- case: Hsh => [[key [[->] Hk]]|[bk [[->] Hbk]]];
+- case: Hsh => [[key [[->] [Hk Hc]]]|[bk [[->] Hbk]]];
     (split; [by [left; exists key|right; exists bk] | exact: Hp]).
 - (* a constant: [Aid (ConstKey kn)] *)
   case: Hsh => ->. by split => //; exact: Hp.

@@ -16,10 +16,12 @@
     - the code [code] of each side, the reading of a code index ([operand
       (sd_prog S)] in the theorem; in the test: the 32-bit word at
       address [4 c] of the running Rocq's unthreaded bytecode);
-    - the payload decoders, at arbitrary types of inductive types [I] and
-      sorts [Srt] with boolean tests ([dec_ind], [ind_eqb], [dec_sort],
-      [sort_convb]; in the test: Rocq's own [inductive], [Sorts.t], the
-      kernel's equality and universe check);
+    - the payload decoders, at arbitrary types of constants [Cst],
+      inductive types [I] and sorts [Srt] with boolean tests ([dec_rel],
+      [dec_const], [const_eqb], [dec_ind], [ind_eqb], [dec_sort],
+      [sort_convb]; in the test: OCaml's [id_key] decoded by its tag,
+      Rocq's own [Constant.t], [inductive], [Sorts.t], the kernel's
+      equalities and universe check);
     - the primitives of the re-entries into the bytecode interpreter
       ([sideops]): the fresh variables [val_of_rel k .. k + m - 1], the
       allocation of a block, and one run of the interpreter from the
@@ -450,9 +452,15 @@ Record sideops {H : Type} := mk_sideops {
 }.
 Arguments sideops : clear implicits.
 
+(** The decoded key of an [Aid] atom ([id_key]): a variable or a
+    constant. *)
+Inductive key3 {Cst : Type} := K3rel (n : nat) | K3const (c : Cst).
+Arguments key3 : clear implicits.
+
 Section Check.
-Context {H I Srt : Type} (look : H → blk → option block).
-Context (dec_rel : H → word → option nat) (dec_ind : word → option I) (ind_eqb : I → I → bool)
+Context {H Cst I Srt : Type} (look : H → blk → option block).
+Context (dec_rel : H → word → option nat) (dec_const : H → word → option Cst)
+  (const_eqb : Cst → Cst → bool) (dec_ind : word → option I) (ind_eqb : I → I → bool)
   (dec_sort : word → option Srt) (sort_convb : Srt → Srt → bool).
 Context (O1 O2 : sideops H).
 
@@ -496,23 +504,34 @@ Definition eta_c (h1 : H) (d1 : whd3) (h2 : H) (d2 : whd3) (k : nat)
     else VStuck SEta
   else VNot.
 
-(** The level of a variable atom ([id_level3]). *)
-Definition id_level_c (h : H) (a : atom3) : option nat :=
+(** The key of an [Aid] atom, decoded from its payload ([RelKey n]
+    or [ConstKey kn]), or the level of a [VCaccu] closure ([id_level3],
+    [ca3_const]). *)
+Definition id_key_c (h : H) (a : atom3) : option (key3 Cst) :=
   match a with
-  | A3id p => dec_rel h p
-  | A3rel m => if 0 <=? m then Some (Z.to_nat m) else None
-  | _ => None
+  | A3id p =>
+      match dec_rel h p, dec_const h p with
+      | Some n, _ => Some (K3rel n)
+      | None, Some c => Some (K3const c)
+      | None, None => None
+      end
+  | A3rel m => if 0 <=? m then Some (K3rel (Z.to_nat m)) else None
+  | A3ind _ | A3sort _ => None
   end.
 
-Definition is_id3 (a : atom3) : bool := match a with A3id _ | A3rel _ => true | _ => false end.
-
-(** [ca3_rel] (two [Aid] atoms, vconv.ml:149-163): the same level, the same
-    stack shape, then the stacks ([e]). *)
+(** Two [Aid] atoms (vconv.ml:153-169): [equiv_id_key] on the decoded
+    keys ([ca3_rel]: the same level; [ca3_const]: the same constant), the
+    same stack shape, then the stacks ([e]); a variable against a constant
+    is [NotConvertible]. *)
 Definition cid_c (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : atom3) (s2 : list zip3)
     (e : unit → verdict) : verdict :=
-  match id_level_c h1 a1, id_level_c h2 a2 with
-  | Some r1, Some r2 => if (r1 =? r2)%nat && compare_stack3 s1 s2 then e tt else VNot
-  | _, _ => if is_id3 a1 && is_id3 a2 then VStuck SDec else VNot
+  match id_key_c h1 a1, id_key_c h2 a2 with
+  | Some (K3rel r1), Some (K3rel r2) =>
+      if (r1 =? r2)%nat && compare_stack3 s1 s2 then e tt else VNot
+  | Some (K3const c1), Some (K3const c2) =>
+      if const_eqb c1 c2 && compare_stack3 s1 s2 then e tt else VNot
+  | Some (K3rel _), Some (K3const _) | Some (K3const _), Some (K3rel _) => VNot
+  | None, _ | _, None => VStuck SDec
   end.
 
 (** The types of a block of fixpoints, each run from [h]. *)
@@ -651,12 +670,14 @@ with catom (n k : nat) (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : ato
               if ind_eqb i1 i2 && compare_stack3 s1 s2 then cstack n k h1 s1 h2 s2 else VNot
           | _, _ => VStuck SDec
           end
+      | (A3id _ | A3rel _), (A3id _ | A3rel _) => cid_c h1 a1 s1 h2 a2 s2 (λ _, cstack n k h1 s1 h2 s2)
       | A3sort p1, A3sort p2 =>
           match dec_sort p1, dec_sort p2 with
           | Some so1, Some so2 => if sort_convb so1 so2 then VConv else VNot
           | _, _ => VStuck SDec
           end
-      | _, _ => cid_c h1 a1 s1 h2 a2 s2 (λ _, cstack n k h1 s1 h2 s2)
+      | A3ind _, (A3id _ | A3rel _ | A3sort _) | (A3id _ | A3rel _), (A3ind _ | A3sort _)
+      | A3sort _, (A3id _ | A3rel _ | A3ind _) => VNot
       end
   end
 
@@ -784,7 +805,9 @@ Arguments cid_c : simpl never.
 
 Section Sound.
 Context (sort_conv : sort → sort → Prop) (D : odec) (S1 S2 : side).
+Context (const_eqb : kername → kername → bool).
 Context (ind_eqb : inductive → inductive → bool) (sort_convb : sort → sort → bool).
+Hypothesis const_eqb_sound : ∀ c1 c2, const_eqb c1 c2 = true → c1 = c2.
 Hypothesis ind_eqb_sound : ∀ i1 i2, ind_eqb i1 i2 = true → i1 = i2.
 Hypothesis sort_convb_sound : ∀ s1 s2, sort_convb s1 s2 = true → sort_conv s1 s2.
 
@@ -1103,22 +1126,35 @@ Proof.
   - exact: (apply_whd_c_sound _ _ _ _ _ _ _ O2_ok E2).
 Qed.
 
-Lemma id_level_c_sound h a r : id_level_c (dec_rel D) h a = Some r → id_level3 D h a r.
+Lemma id_key_c_rel h a r : id_key_c (dec_rel D) (dec_const D) h a = Some (K3rel r) → id_level3 D h a r.
 Proof.
   case: a => [p|p|p|m] //=.
-  - exact: il_key.
+  - case: (dec_rel D h p) (@il_key D h p) => [n|] Hk; first by case=> <-; exact: Hk.
+    by case: (dec_const D h p).
   - case: ifP => // /Z.leb_le Hm [<-]. rw -{1}(Z2Nat.id m Hm). exact: il_rel.
 Qed.
 
-Lemma cid_c_sound h1 a1 s1 h2 a2 s2 e :
-  cid_c (dec_rel D) h1 a1 s1 h2 a2 s2 e = VConv →
-  ∃ r, id_level3 D h1 a1 r ∧ id_level3 D h2 a2 r ∧ compare_stack3 s1 s2 = true ∧ e tt = VConv.
+Lemma id_key_c_const h a c :
+  id_key_c (dec_rel D) (dec_const D) h a = Some (K3const c) → ∃ p, a = A3id p ∧ dec_const D h p = Some c.
 Proof.
-  rw /cid_c.
-  case E1: (id_level_c (dec_rel D) h1 a1) => [r1|]; case E2: (id_level_c (dec_rel D) h2 a2) => [r2|];
-    try by case: (_ && _).
-  case: ifP => // /andP [/Nat.eqb_spec Er Hcs] He. subst r2.
-  exists r1. split_and!; [exact: id_level_c_sound E1|exact: id_level_c_sound E2|exact: Hcs|exact: He].
+  case: a => [p|p|p|m] //=; last by case: ifP.
+  case: (dec_rel D h p) => // ; case E: (dec_const D h p) => [c'|] // [<-].
+  by exists p.
+Qed.
+
+Lemma cid_c_sound k h1 a1 s1 h2 a2 s2 e :
+  cid_c (dec_rel D) (dec_const D) const_eqb h1 a1 s1 h2 a2 s2 e = VConv →
+  (e tt = VConv → conv_stack3 sort_conv D S1 S2 k h1 s1 h2 s2) →
+  conv_atom3 sort_conv D S1 S2 k h1 a1 s1 h2 a2 s2.
+Proof.
+  rw /cid_c => + He.
+  case E1: (id_key_c (dec_rel D) (dec_const D) h1 a1) => [[r1|c1]|];
+    case E2: (id_key_c (dec_rel D) (dec_const D) h2 a2) => [[r2|c2]|] //.
+  - case: ifP => // /andP [/Nat.eqb_spec Er Hcs] /He Hs. subst r2.
+    exact: ca3_rel (id_key_c_rel _ _ _ E1) (id_key_c_rel _ _ _ E2) Hcs Hs.
+  - case: ifP => // /andP [/const_eqb_sound Ec Hcs] /He Hs. subst c2.
+    have [p1 [-> D1]] := id_key_c_const _ _ _ E1; have [p2 [-> D2]] := id_key_c_const _ _ _ E2.
+    exact: ca3_const D1 D2 Hcs Hs.
 Qed.
 
 Lemma branch_arg_c_sound S (O : sideops heap) h k tag ar ha a :
@@ -1148,17 +1184,17 @@ Lemma rt_eqb_sound rt1 rt2 : rt_eqb rt1 rt2 = true → rt1 = rt2.
 Proof. rw /rt_eqb. by case_bool_decide. Qed.
 
 (** The checker, instantiated on [gmap] heaps and the decoders of [D]. *)
-Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
 Abbreviation CBRANCHES :=
-  (cbranches lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+  (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
 
 Theorem conv3_check_sound n :
   (∀ k h1 w1 h2 w2, CV n k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 k h1 w1 h2 w2) ∧
@@ -1216,7 +1252,7 @@ Proof.
   - (* catom *)
     move=> k h1 a1 s1 h2 a2 s2 /=.
     case: a1 => [p1|p1|p1|m1]; case: a2 => [p2|p2|p2|m2] //=;
-      try (move=> /cid_c_sound [r [L1 [L2 [Hcs /IHs Hs]]]]; exact: ca3_rel L1 L2 Hcs Hs).
+      try (move=> /cid_c_sound; apply; exact: IHs).
     + case D1: (dec_ind D p1) => [i1|] //=; case D2: (dec_ind D p2) => [i2|] //=.
       case: ifP => // /andP [/ind_eqb_sound Ei Hcs] /IHs H. subst i2.
       exact: ca3_ind D1 D2 Hcs H.

@@ -893,7 +893,11 @@ Inductive vrel : L.value -> value -> Prop :=
     vrel (L.Vclos (List.rev vs ++ slot_env k #|defs| ++ ρ) n b)
          (Vclos (Cpos (lpos l + 2)) closure_info (Vinfix cps (fvs ++ [Vcodes tcs]) (#|defs| - 1) :: ws))
 with arel : L.atom -> value -> Prop :=
-| ar_rel n k : ak k = n -> arel (L.Arel n) (atom_id k)
+(** A variable: the atom [Aid (RelKey n)] whose foreign payload is the
+    key [k] of level [ak k]. Its key is not the key of a constant (whose
+    payload is [ConstKey kn], [ar_const]): in OCaml a key has one payload,
+    a [RelKey] or a [ConstKey]. *)
+| ar_rel n k : ak k = n -> (forall kn, k <> ge_const_key ge kn) -> arel (L.Arel n) (atom_id k)
 | ar_sort s : arel (L.Asort s) (atom_sort (ge_sort_key ge s))
 | ar_ind ind : arel (L.Aind ind) (atom_ind (ge_ind_key ge ind))
 (** A global constant without compiled body: the atom [Aid (ConstKey kn)]

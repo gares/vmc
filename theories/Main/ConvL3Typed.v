@@ -466,6 +466,13 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   have E2 := atom_reads_rel ge D (ccode Σ) R2 _ _ _ _ HR2 Ha2 Hp2; subst l1 l2.
   apply: caw_rel; first exact: compare_stack_reads Hc Hz1 Hz2.
   exact: (IH sl).
+- (* ca3_const *)
+  move=> k h1 p1 s1 h2 p2 s2 kn Hp1 Hp2 Hc _ IH sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
+  (* a payload that decodes as a constant reads as that constant *)
+  have -> := atom_reads_const ge D (ccode Σ) R1 _ _ _ _ HR1 Ha1 Hp1.
+  have -> := atom_reads_const ge D (ccode Σ) R2 _ _ _ _ HR2 Ha2 Hp2.
+  apply: caw_const; first exact: compare_stack_reads Hc Hz1 Hz2.
+  exact: (IH sl).
 - (* ca3_sort *)
   move=> k h1 p1 s1 h2 p2 s2 so1 so2 Hp1 Hp2 Hs sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
   case: la1 Ha1 => // s1' /= E1; case: la2 Ha2 => // s2' /= E2; subst p1 p2.

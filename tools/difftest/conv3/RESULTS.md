@@ -1,4 +1,4 @@
-# conv3diff results (2026-12-13; MAKEACCU rebuild and fixpoint rules 2026-12-14)
+# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14)
 
 Three Rocq builds were tested, all made by `scripts/vmbuild.sh` with
 unthreaded bytecode:
@@ -25,7 +25,50 @@ with `conv3` wherever `conv3` has a rule. Since `conv3` has the fixpoint rules
 `FixPairs.v` that were GAP are 21 AGREE and 1 KNOWN (`fix_let_before`, the
 vm.ml:79 anomaly of `Vconv`).
 
-## Global constants, hybrid 9.3.1 (2026-12-14)
+## Constant atoms in `conv3`, switch and hybrid 9.3.1 (2026-12-14)
+
+`conv3` now has the `ConstKey` case of `conv_atom` (`ca3_const`: two `Aid`
+atoms whose payloads decode as the same constant, then the stacks; the
+decoder `dec_const` of `odec`), and the checker compares two `Aid` atoms by
+their decoded keys (`id_key_c`, `cid_c`: two `RelKey`s by level, two
+`ConstKey`s with `const_eqb`, a `RelKey` against a `ConstKey` not
+convertible; proved sound). The plugin decodes the `id_key` of an `Aid`
+payload by its tag (`dec_key`: `RelKey`, or `ConstKey` of a monomorphic
+constant, compared with `Environ.QConstant.equal` as `Vconv` does).
+`scripts/conv3diff.sh -r switch -r hybrid` (default `VMBUILD=../vmc-build-931`),
+the same results on both variants:
+
+| Corpus | Pairs | AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked |
+|---|---|---|---|---|---|---|---|
+| `conv/ConstPairs.v` | 16 | 16 (11 / 5) | 0 | 0 | 0 | **0** | 96 |
+| `conv/ConvPairs.v` | 85 | 85 (54 / 31; 3 flagged) | 0 | 0 | 0 | **0** | 11881 |
+| `conv/FixPairs.v` | 24 | 23 (16 / 7) | 1 | 0 | 0 | **0** | 805 |
+| `conv/ProjPairs.v` | 11 | 11 (7 / 4; 1 flagged) | 0 | 0 | 0 | **0** | 90 |
+| `conv3/Conv3Pairs.v` | 61 | 61 (41 / 20; 1 flagged) | 0 | 0 | 0 | **0** | 924 |
+
+- **The 7 OUTSIDE pairs of `ConstPairs.v` AGREE**: `const_axiom`,
+  `const_axiom_app`, `const_axiom_under`, `const_opaque` and `const_eta`
+  (convertible: the same constant, then the stacks; eta applies an axiom of
+  function type to a fresh variable), `const_axioms_diff` (two axioms:
+  `const_eqb` says no) and `const_axiom_args` (the same axiom, different
+  arguments). The axiom pair `axiom` of `Conv3Pairs.v` AGREE too.
+- **New pair** `axiom_variable` (`Conv3Pairs.v`): `fun n => ax` against
+  `fun n => n`, a `ConstKey` against a `RelKey`: not convertible on both
+  sides.
+- Readers: "accumulator: constant" (an `Aid (ConstKey _)` atom) 19 times in
+  `ConstPairs.v`, 3 in `Conv3Pairs.v`.
+- **Mutation**: `const_eqb` always true in the plugin makes
+  `const_axioms_diff` a DIFF (`Vconv`: not convertible; `conv3`:
+  convertible).
+- **Not covered**: universe-polymorphic constants. A pair `pax@{Set}`
+  against itself (`Polymorphic Axiom pax@{u} : Type@{u}`) is a reader DIFF
+  before any comparison: the accumulator's first argument is the universe
+  instance, which `whd_val` reads as a product and `whd_val_c` reads as
+  nothing. The decoder leaves such constants undecoded (the checker would
+  stop, OUTSIDE), but the cross-check of the arguments reports the reader
+  difference first; the pair is not in the corpus.
+
+## Global constants, hybrid 9.3.1 (2026-12-14; superseded by the section above)
 
 `scripts/conv3diff.sh` (default variant `hybrid`, `../vmc-build-931`) with
 the constant pairs of `conv/ConstPairs.v` (PLAN.md, finding "Global

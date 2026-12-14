@@ -65,7 +65,9 @@ exists (Values.accu_of (Values.atom_id key) [] :: xs); split; constructor => //.
 - apply: Repr.RClos Hb _ _ => //; constructor => //.
   apply: Repr.RBlock Hba _; constructor => //; apply: Repr.RForeign.
   by move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
-- by apply: Sim.vr_accu => //; apply: Sim.ar_rel.
+- apply: Sim.vr_accu => //; apply: Sim.ar_rel => // kn Ekn; subst key.
+  (* a fresh variable's payload decodes as a [RelKey]: not a constant's *)
+  exact: so_const_norel _ _ _ _ Hok _ _ _ Hp.
 Qed.
 
 (** ** Applying a closure to fresh variables *)

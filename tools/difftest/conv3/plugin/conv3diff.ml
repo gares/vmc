@@ -19,8 +19,10 @@
        pointers of closures and bytecode wrappers);
      - [code c]: the 32-bit code word at address [4 c] (Rocq's own
        [rocq_int_tcode]);
-     - the payload decoders: [RelKey n], [inductive] and [Sorts.t] values,
-       compared with [Environ.QInd.equal] and
+     - the payload decoders: the [id_key] of an [Aid] atom decoded by its
+       tag ([RelKey n], or [ConstKey kn] of a monomorphic constant),
+       [inductive] and [Sorts.t] values, compared with
+       [Environ.QConstant.equal], [Environ.QInd.equal] and
        [Conversion.sort_cmp_universes CONV] as [Vconv] does;
      - the re-entries, built by the checker as [conv3] builds them
        ([apply_fresh3], [apply_whd3], [type_of_switch3], [branch_arg3],
@@ -56,7 +58,8 @@
                 not read (fixpoints are read since the fixpoint rules of
                 [conv3]);
    - [OUTSIDE]  the checker stops on an atom outside the fragment
-                (a constant or a section variable: [ConstKey]/[VarKey]);
+                (a section variable, an evar or a universe-polymorphic
+                constant: [VarKey], [EvarKey], [ConstKey]);
    - [SKIP]     the bytecode compiler rejects a term;
    - [DIFF]     anything else, or a reader difference. *)
 
@@ -187,13 +190,29 @@ let code (c : M.z) : M.z option =
 (* ------------------------------------------------------------------------ *)
 (* Payload decoders *)
 
+(* The payload of an [Aid] atom: OCaml's [id_key] (vmvalues.ml:248-252),
+   read by its tag: [ConstKey] 0 and [VarKey] 1 hold a block ([Constant.t],
+   [Id.t]), [RelKey] 2 and [EvarKey] 3 an immediate. *)
+let dec_key (p : M.word) : Vmvalues.id_key option =
+  let o = obj_of_word p in
+  if not (Obj.is_block o) || Obj.size o <> 1 then None
+  else match Obj.tag o with
+    | 0 | 1 when Obj.is_block (Obj.field o 0) -> Some (Obj.obj o : Vmvalues.id_key)
+    | 2 | 3 when Obj.is_int (Obj.field o 0) -> Some (Obj.obj o : Vmvalues.id_key)
+    | _ -> None
+
 let dec_rel (_h : unit) (p : M.word) : M.nat option =
-  match obj_of_word p with
-  | o when Obj.is_block o && Obj.tag o = 2 && Obj.size o = 1 && Obj.is_int (Obj.field o 0) ->
-    (match (Obj.obj o : Vmvalues.id_key) with
-     | Vmvalues.RelKey n -> Some (nat_of_int n)
-     | _ -> None)
-  | _ -> None
+  match dec_key p with
+  | Some (Vmvalues.RelKey n) -> Some (nat_of_int n)
+  | Some (Vmvalues.ConstKey _ | Vmvalues.VarKey _ | Vmvalues.EvarKey _) | None -> None
+
+(* A constant: [conv_atom]'s [is_constant] branch; a universe-polymorphic
+   constant (its stack starts with a universe instance) is outside [conv3]. *)
+let dec_const env (_h : unit) (p : M.word) : Names.Constant.t option =
+  match dec_key p with
+  | Some (Vmvalues.ConstKey c) ->
+    if UVars.AbstractContext.is_constant (Environ.constant_context env c) then Some c else None
+  | Some (Vmvalues.RelKey _ | Vmvalues.VarKey _ | Vmvalues.EvarKey _) | None -> None
 
 let dec_ind (p : M.word) : Names.inductive option =
   match obj_of_word p with
@@ -273,9 +292,11 @@ let rec crosscheck depth (o : Obj.t) =
                     (match ra with Some a -> string_of_int a | None -> "failure"))
     | Values.Vaccu (a, stk), Some (M.W3accu (_, a3, stk3)) ->
       let ao = Obj.repr a in
-      feature (match a3 with M.A3id _ -> "accumulator: variable" | M.A3ind _ -> "accumulator: inductive type"
-                             | M.A3sort _ -> "accumulator: sort"
-                             | M.A3rel _ -> "accumulator: function of a fixpoint copy (MAKEACCU)");
+      feature (match a3, a with
+          | M.A3id _, Vmvalues.Aid (Vmvalues.ConstKey _) -> "accumulator: constant"
+          | M.A3id _, _ -> "accumulator: variable" | M.A3ind _, _ -> "accumulator: inductive type"
+          | M.A3sort _, _ -> "accumulator: sort"
+          | M.A3rel _, _ -> "accumulator: function of a fixpoint copy (MAKEACCU)");
       let atom_ok = match a3 with
         | M.A3id p -> Obj.tag ao = 0 && same p (Obj.field ao 0)
         | M.A3ind p -> Obj.tag ao = 1 && same p (Obj.field ao 0)
@@ -577,12 +598,14 @@ let model_side env sigma t1 t2 : M.verdict =
   let w1 = result v1 and w2 = result v2 in
   let univs = Environ.universes env in
   let ind_eqb i1 i2 = Environ.QInd.equal env i1 i2 in
+  let const_eqb c1 c2 = Environ.QConstant.equal env c1 c2 in
   let sort_convb s1 s2 =
     match fst (Conversion.sort_cmp_universes Conversion.CONV s1 s2
                  (univs, Conversion.checked_universes)) with
     | Result.Ok _ -> true
     | Result.Error _ -> false in
-  M.cv look dec_rel dec_ind ind_eqb dec_sort sort_convb ops ops nfuel M.O () w1 () w2
+  M.cv look dec_rel (dec_const env) const_eqb dec_ind ind_eqb dec_sort sort_convb ops ops nfuel M.O
+    () w1 () w2
 
 (* Does the Rocq under test have the [Vmvalues.branch_arg] of Rocq 9.3.0
    (rocq-prover/rocq#22760: the fresh variables of an extended-tag
