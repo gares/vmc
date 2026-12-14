@@ -47,48 +47,45 @@ Qed.
 
 (** ** Applying a closure to fresh variables *)
 
-Lemma back_apply3 (R : rside) h f vf k m h1 r :
-  side_ok ge D R -> rreads ge R h f vf -> rgd ge R h ->
-  apply_fresh3 D (rs_side ge R) h f k m h1 r -> 0 < m -> ~ wrong_apply noslot vf (fresh k m) ->
-  (forall ρ defs i args, vf <> Vfix ρ defs i args) ->
-  exists w, apply_ok vf (fresh k m) w.
+Lemma back_apply3 (R : rside) sl h f vf k m h1 r :
+  side_ok ge D R -> rreads ge R sl h f vf -> rgd ge R h ->
+  apply_fresh3 D (rs_side ge R) h f k m h1 r -> 0 < m -> ~ wrong_apply sl vf (fresh k m) ->
+  exists w, apply_sl sl vf (fresh k m) w.
 Proof.
-move=> Hok [x [Hx Hvx]] Hgd Haf Hm Hnw Hnf.
-destruct Haf as [h0 ws c sz h1 r Hsub Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
+move=> Hok [x [Hx Hvx]] Hgd Haf Hm Hnw.
+destruct Haf as [h0 ws c h1 r Hsub Hfr Hlen Hm' Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
-have [cp Ecp] := vrel_code_val _ _ _ _ _ noslot _ _ Hvx (not_wrong_fun _ _ Hnw).
-have [xs [Hxs Hvs]] := fresh_repr ge D _ _ _ _ Hok Hfr.
+have [xs [Hxs Hvs]] := fresh_repr ge D _ sl _ _ _ Hok Hfr.
 have Exs := Forall2_length Hxs.
-case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx;
-  last by inversion Hvx; subst;
-    first [by match goal with H : noslot _ |- _ => case: H end | exfalso; apply: Hnf].
-move=> [Ecp]; subst cp0.
-inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | | | |]; subst.
-move: Hcl; rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[Ec _]; subst c0.
+have [cp [Ecp Hcp]] := code_of_repr R h0 x f c Hx0
+  (fun t fs E => vrel_block_tag ge R sl vf t fs ltac:(by rw -E)) Hcl.
 have Hload : Repr.repr_state (rs_acc R) (rs_fw R)
-    (apply_st (rs_side ge R) c (Model.WPtr b) ws h0)
-    (apply_state (rs_stop R) (Values.Vclos cp info env) xs []).
-  split => //=; last by rw Exs; lia.
-  apply: Forall2_app; first by apply/Repr.repr_stack_vals.
-  by repeat constructor.
+    (apply_st (rs_side ge R) c f ws h0) (apply_state (rs_stop R) x xs []).
+{ constructor => /=.
+  - by rw /fun_code_of Ecp.
+  - apply: Forall2_app; first by apply/Repr.repr_stack_vals.
+    by repeat constructor.
+  - exact: Hx0.
+  - exact: Hx0.
+  - by rw Exs; lia. }
 have [s' [Hs Hf]] := run_final R _ _ _ _ Hok Hload (rgd_weaken ge R _ _ Hsub Hgd) Hrun Hfin.
 apply: (apply_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R)
-  vf (fresh k #|ws|) _ xs (rs_stop R) [] s' Hvx Hvs _ Hnw Hs Hf).
+  sl vf (fresh k #|ws|) _ xs (rs_stop R) [] s' Hvx Hvs _ Hnw Hs Hf).
 by move/(f_equal (@length _)); rw length_fresh /=; lia.
 Qed.
 
 (** ** The return type of a stuck match *)
 
-Lemma back_type3 (R : rside) h zw sw3 acc ci ρ pt brs xacc xz h1 r :
+Lemma back_type3 (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz h1 r :
   side_ok ge D R ->
-  rs_arel ge R (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
+  rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> rgd ge R h ->
-  type_of_switch3 (rs_side ge R) h sw3 h1 r -> ~ wrong noslot ρ pt ->
-  exists vt, eval_ok ρ pt vt.
+  type_of_switch3 (rs_side ge R) h sw3 h1 r -> ~ wrong sl ρ pt ->
+  exists vt, eval_sl sl ρ pt vt.
 Proof.
 move=> Hok Har Hz Hrs Hgd [σ1 [Hrun [Hfin Eh]]] Hnw; subst h1.
-have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ Har; subst xz.
+have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
 have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (type_st sw3 h)
     (type_state (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) []).
@@ -96,26 +93,26 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (type_st sw3 h)
   exact: Repr.RInt.
 have [s' [Hs Hf]] := run_final R _ _ _ _ Hok Hload Hgd Hrun Hfin.
 exact: (type_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R)
-  acc ci ρ pt brs xacc _ _ [] s' Har erefl Hnw Hs Hf).
+  sl acc ci ρ pt brs xacc _ _ [] s' Har erefl Hnw Hs Hf).
 Qed.
 
 (** ** The branches of a stuck match *)
 
-Lemma back_branch3 (R : rside) h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r :
+Lemma back_branch3 (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r :
   side_ok ge D R ->
-  rs_arel ge R (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
+  rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc -> rgd ge R h ->
   (0 < ar -> tag < last_non_constant_constructor_tag) ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   apply_switch3 (rs_side ge R) ha sw3 tc a h1 r ->
-  switch_safe ρ brs (branch_arg k tag ar) ->
-  exists w, run_switch_ok ρ brs (branch_arg k tag ar) w.
+  switch_safe sl ρ brs (branch_arg k tag ar) ->
+  exists w, run_switch_sl sl ρ brs (branch_arg k tag ar) w.
 Proof.
 move=> Hok Har Hz Hrs Hra Hgd Htag Hba Has Hsafe.
-have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ Har; subst xz.
+have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [_ Etc'] := annot_repr _ _ _ _ _ _ Hann Hra.
-have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr ge D _ _ _ _ _ _ _ Hok Htag Hba.
+have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr ge D _ sl _ _ _ _ _ _ Hok Htag Hba.
 have [ps [σ1 [Hrun3 [Hfin Eh]]]] : exists ps,
     run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r.
   inversion Has as [h1' r' Etrue Hr3|ps h1' r' Efalse Hps Hr3]; subst.
@@ -138,7 +135,7 @@ have Hgd' : rgd ge R (Model.st_heap (branch_st (rs_side ge R) sw3 tc ps a ha)).
   by rw /branch_st; case: (tc); exact: rgd_weaken Hsub Hgd.
 have [s' [Hs Hf]] := run_final R _ _ _ _ Hok Hload Hgd' Hrun3 Hfin.
 exact: (branch_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R)
-  acc ci ρ pt brs xacc _ _ tc (rs_stop R) (fun _ => ps) (branch_arg k tag ar) warg [] s'
+  sl acc ci ρ pt brs xacc _ _ tc (rs_stop R) (fun _ => ps) (branch_arg k tag ar) warg [] s'
   Har erefl Htc Hsafe Hvarg Hs Hf).
 Qed.
 

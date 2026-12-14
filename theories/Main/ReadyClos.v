@@ -256,12 +256,14 @@ Qed.
 
 Section Clos.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+(** The function slots ([ReadyDefs.slots_ok]). *)
+Variable (sl : nat -> Prop).
 
 (** ** Weakening *)
 
-Lemma clos_typed_weaken K j ρ n b : clos_typed Σ K ρ n b -> clos_typed Σ (K + j) ρ n b.
+Lemma clos_typed_weaken K j ρ n b : clos_typed Σ sl K ρ n b -> clos_typed Σ sl (K + j) ρ n b.
 Proof.
-move=> [Hn [Hoρ [Hfρ [Hsρ [Hb [Ξ [σ [t [HΞ [Hσ [Ht [T HT]]]]]]]]]]]].
+move=> [Hn [Hoρ [Hfρ [Hsρ [Hb [Ξ [σ [t [HΞ [Hσ [Ht [[T HT] Hsl]]]]]]]]]]]].
 split => //; split; first by apply: forallb_ok_mono Hoρ; lia.
 do 3 (split => //).
 have Hlen := Forall2_length Hσ.
@@ -290,7 +292,9 @@ have Hw : wf_local Σ (Γ ,,, sprop_ctx j).
 rw EΞ in HT; have := weakening_typing (wfΣ := wfΣ) (Γ'' := sprop_ctx j) Hw HT.
 rw sprop_ctx_length HΓ' distr_lift_subst map_app.
 rw (map_rev (lift j n)) map_lift_rels //.
-by move=> H; exists (lift j n T).
+move=> H; split; first by exists (lift j n T).
+have -> : n = #|lift_context j 0 Γ'| by rw lift_context_length HΓ'.
+by rw /app_context skipn_all_app; apply: slots_ok_app.
 Qed.
 
 (** ** Iterated products *)
@@ -330,12 +334,12 @@ Qed.
 
 (** ** Typed values are ready *)
 
-Lemma list_ready K Ξ vs ts : #|Ξ| = K ->
-  Forall (fun v => typed_at Σ K v -> ok K v -> swok v -> vready Σ K v) vs ->
+Lemma list_ready K Ξ vs ts : #|Ξ| = K -> slots_ok Σ sl Ξ ->
+  Forall (fun v => typed_at Σ sl K v -> ok K v -> swok v -> vready Σ sl K v) vs ->
   Forall2 (den Σ K) vs ts -> Forall (welltyped Σ Ξ) ts -> forallb (ok K) vs -> forallb swok vs ->
-  forall v, In v vs -> vready Σ K v.
+  forall v, In v vs -> vready Σ sl K v.
 Proof.
-move=> HK HP H2; elim: H2 HP => [|v t vs' ts' Hd _ IH] HP Hw Ho Hs w //=.
+move=> HK Hsl HP H2; elim: H2 HP => [|v t vs' ts' Hd _ IH] HP Hw Ho Hs w //=.
 inversion HP as [|? ? Hv HP']; subst; inversion Hw as [|? ? Ht Hw']; subst.
 move: Ho Hs => /= /andP [Hov Hovs] /andP [Hsv Hsvs] [<-|Hin].
 - by apply: Hv => //; exists Ξ, t.
@@ -361,12 +365,12 @@ inversion Hd as [| |ind c u pars vs0 ts mib oib cdecl tag0 Hi Hp Ha Hpos Hvs
 Qed.
 
 Lemma typed_vready_all K :
-  (forall v, typed_at Σ K v -> ok K v -> swok v -> vready Σ K v) /\
-  (forall a, forall Ξ h, #|Ξ| = K -> denote_atom Σ (ren_atom (fun l => K - S l) a) h ->
-     welltyped Σ Ξ h -> atom_codeok a -> atom_levels_lt K a -> atom_swok a -> aready Σ K a).
+  (forall v, typed_at Σ sl K v -> ok K v -> swok v -> vready Σ sl K v) /\
+  (forall a, forall Ξ h, #|Ξ| = K -> slots_ok Σ sl Ξ -> denote_atom Σ (ren_atom (fun l => K - S l) a) h ->
+     welltyped Σ Ξ h -> atom_codeok a -> atom_levels_lt K a -> atom_swok a -> aready Σ sl K a).
 Proof.
 apply: value_atom_ind.
-- move=> ρ n b _ [Ξ [t [HK [Hd [T HT]]]]] /andP [/= /andP [Hcρ Hcb] Hlρ] /= Hsρ.
+- move=> ρ n b _ [Ξ [t [HK [Hd [[T HT] Hsl]]]]] /andP [/= /andP [Hcρ Hcb] Hlρ] /= Hsρ.
   move: Hd; rw /den /reindex /= => Hd.
   move: HK; inversion Hd as [? σ t0 ? ? Hρ Hn HL Hb| | | | |]; subst => HK.
   apply: rd_clos.
@@ -385,14 +389,15 @@ apply: value_atom_ind.
   have E2 := commut_lift_subst_rec t0 σ n 0 0 (le_n 0); rw /= in E2.
   have E3 := subst_rels (rels n) (map (lift0 n) σ); rw length_rels in E3.
   rw lift_mkApps map_lift_rels; last lia.
-  by rw subst_mkApps E3 E1 -E2.
+  split; first by rw subst_mkApps E3 E1 -E2.
+  by rw -HΔ /app_context skipn_all_app.
 - by move=> tag *; apply: rd_int.
-- move=> tag vs IH [Ξ [t [HK [Hd Hw]]]] Ho /= Hs.
+- move=> tag vs IH [Ξ [t [HK [Hd [Hw Hsl]]]]] Ho /= Hs.
   move: Ho; rw ok_block => Ho.
   case/den_block_inv: Hd => [[f [ts [Et Hts]]]|
     [vd [A [ρ [σ [n [b [na [B0 [Evs [Et [HdA [Hρ [Hn [HB0 Hb]]]]]]]]]]]]]]].
     subst t; have [_ Hwts] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hw.
-    by apply: rd_block; exact: list_ready HK IH Hts Hwts Ho Hs.
+    by apply: rd_block; exact: list_ready HK Hsl IH Hts Hwts Ho Hs.
   subst vs t; move/Forall_cons_iff: IH => [IHvd _].
   move: Ho Hs => /= /andP [Hovd /andP [/andP [/= /andP [Hcρ Hcb] Hlρ] _]]
     /andP [Hsvd /andP [Hsρ _]].
@@ -408,7 +413,7 @@ apply: value_atom_ind.
     by move/(invert_red_sort (wfΣ := wfΣ)): Hcr.
   subst n; move: Hb; rw /= lift0_p => Hb.
   apply: rd_block => w /= [<-|[<-|[]]].
-    apply: IHvd => //; exists Ξ, A; do 2 (split => //).
+    apply: IHvd => //; exists Ξ, A; do 3 (split => //).
     exact: welltyped_prod_dom Σ wfΣ _ _ _ _ (iswelltyped HT).
   apply: rd_clos; do 2 (split => //); split; first exact: forallb_swok_fixok.
   do 2 (split => //).
@@ -416,18 +421,26 @@ apply: value_atom_ind.
   split; first by rw /= HK; lia.
   split; first exact: env_under.
   split; first by apply: otr_lift Hb; rw /= -Hlen.
-  by rw subst_peel; exists (tSort s2).
-- move=> a args IHa IH [Ξ [t [HK [Hd Hw]]]] /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]]
+  by rw subst_peel; split; first exists (tSort s2).
+- move=> a args IHa IH [Ξ [t [HK [Hd [Hw Hsl]]]]] /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]]
     /= /andP [Hsa Hsargs].
   move: Hd; rw /den /reindex /= => Hd.
   move: HK; inversion Hd as [| | | |? ? h ts Hda Hts|]; subst => HK.
   have [Hwh Hwts] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hw.
-  apply: rd_accu; first exact: IHa Ξ h HK Hda Hwh Hca Hla Hsa.
-  apply: list_ready HK IH _ Hwts _ Hsargs; first exact: (Forall2_den_reindex Σ K args ts).2.
+  apply: rd_accu; first exact: IHa Ξ h HK Hsl Hda Hwh Hca Hla Hsa.
+  apply: list_ready HK Hsl IH _ Hwts _ Hsargs; first exact: (Forall2_den_reindex Σ K args ts).2.
   by rw ok_split Hcargs Hlargs.
-- by move=> *; exact: rd_fix.
+- move=> ρ defs i args _ IH Ht Ho Hs.
+  apply: rd_fix; first by split.
+  move: Ht => [Ξ [t [HK [Hd [Hw Hsl]]]]].
+  move: Hd; rw /den /reindex /= => Hd.
+  move: HK; inversion Hd as [| | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs]; subst => HK.
+  have [_ Hwts] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hw.
+  move: Ho Hs => /andP [/= /andP [_ Hcargs] /andP [_ Hlargs]] /= /andP [/andP [_ Hsargs] _].
+  apply: list_ready HK Hsl IH _ Hwts _ Hsargs; first exact: (Forall2_den_reindex Σ K args ts).2.
+  by rw ok_split Hcargs Hlargs.
 - by move=> *; exact: ard_rel.
-- move=> acc ci ρ pt brs IHacc _ Ξ h HK /= Hda Hwh /= Hc Hl Hs.
+- move=> acc ci ρ pt brs IHacc _ Ξ h HK Hsl /= Hda Hwh /= Hc Hl Hs.
   move: Hc Hl => /andP [/andP [/andP [Hcacc Hcρ] Hpt] Hbrs] /andP [Hlacc Hlρ].
   have [a [args Eacc]] : exists a args, acc = Vaccu a args.
     by case: (acc) Hs => //= a args _; exists a, args.
@@ -435,37 +448,70 @@ apply: value_atom_ind.
   move: HK; inversion Hda as [|acc' t ? ? σ p tbrs mib oib lt ns lbs cs bs Hdacc Hρ Hi Hnp Hass
     Hlt Hns Hlbs Eb| | |]; subst => HK.
   apply: ard_switch.
-    apply: IHacc; last by [].
-      exists Ξ, t; do 2 (split => //).
+  + apply: IHacc; last by [].
+      exists Ξ, t; do 3 (split => //).
       exact: welltyped_case_scrut Σ wfΣ _ _ _ _ _ Hwh.
     by rw /ok Hcacc Hlacc.
-  split; first by rw ok_split Hcρ Hlρ.
+  + (* the scrutinee has an applied inductive type, a slot a product type *)
+    move=> [m [Em Hm]]; case: Em => ? ?; subst a args.
+    move: Hdacc; rw -HK => /= Hdacc; inversion Hdacc as [| | | |? ? h0 ts0 Hda0 Hts0|]; subst.
+    inversion Hts0; subst; inversion Hda0; subst.
+    have [u [iargs [Ht]]] := case_scrut_ind Σ wfΣ Ξ _ _ _ _ Hwh.
+    exact: slots_Hsl_K Σ wfΣ sl Ξ #|Ξ| erefl Hsl m _ _ _ Hm Ht.
+  + split; first by rw ok_split Hcρ Hlρ.
   split; first exact: forallb_swok_fixok.
   do 3 (split => //).
   exists Ξ, σ, p, tbrs, mib, oib, lt, ns, lbs, cs, bs, t.
   split => //; split; first exact: (Forall2_den_reindex Σ K ρ σ).2.
-  by do 9 (split => //).
+  by do 10 (split => //).
 - by move=> *; exact: ard_sort.
 - by move=> *; exact: ard_ind.
-- move=> acc ρ defs i args IHacc _ _ Ξ h HK /= Hda Hwh /= Hc Hl Hs.
-  move: Hc Hl Hs => /andP [/andP [/andP [Hcacc _] _] _] /andP [/andP [Hlacc _] _]
-    /andP [/andP [Hsacc _] _].
+- move=> acc ρ defs i args IHacc _ IHargs Ξ h HK Hsl /= Hda Hwh /= Hc Hl Hs.
+  move: Hc Hl Hs => /andP [/andP [/andP [Hcacc Hcρ] Hcdefs] Hcargs]
+    /andP [/andP [Hlacc Hlρ] Hlargs] /andP [/andP [/andP [Hva Hsacc] Hsρ] Hsargs].
+  have [a0 [args0 Eacc]] : exists a0 args0, acc = Vaccu a0 args0.
+    by case: (acc) Hva => //= a0 args0 _; exists a0, args0.
+  subst acc.
   move: HK; inversion Hda as [| | | |? tacc ? σ mfix ? ? ? ts d Hdacc Hdρ Hdefs Hdargs Hnth
     Hlen']; subst => HK.
-  have [_ /Forall_app [_ Hlast]] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hwh.
+  move: Hwh; rw mkApps_app => Hwh.
+  have [Hwf Hlast] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hwh.
   move/Forall_cons_iff: Hlast => [Htacc _].
-  apply: ard_fix; apply: IHacc => //; last by rw /ok Hcacc Hlacc.
-  by exists Ξ, tacc.
+  have [_ Hwts] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hwf.
+  apply: ard_fix.
+  + apply: IHacc => //; last by rw /ok Hcacc Hlacc.
+    by exists Ξ, tacc.
+  + (* the recursive argument has an applied inductive type, a slot a product type *)
+    move=> [m [Eacc Hm]]; case: Eacc => ? ?; subst a0 args0.
+    move: Hdacc; rw -HK => /= Hdacc; inversion Hdacc as [| | | |? ? h0 ts0 Hda0 Hts0|]; subst.
+    inversion Hts0; subst; inversion Hda0; subst.
+    move: Hwh; rw -mkApps_app => -[T HT].
+    have [dd [Hdd [Hrarg _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hnth Hdefs.
+    have Hn' : nth_error (map (map_def (subst σ 0) (subst σ (#|mfix| + 0))) mfix) i =
+               Some (map_def (subst σ 0) (subst σ (#|mfix| + 0)) dd) by rw nth_error_map Hdd.
+    have Ha' : nth_error (ts ++ [tRel (#|Ξ| - S m)])
+        (rarg (map_def (subst σ 0) (subst σ (#|mfix| + 0)) dd)) = Some (tRel (#|Ξ| - S m)).
+      by rw /= Hrarg -Hlen' (Forall2_length Hdargs) nth_error_app2 // Nat.sub_diag.
+    have [ind [u [iargs [Hty _]]]] := fix_rarg_ind Σ wfΣ Ξ _ _ _ _ _ _ Hn' Ha' HT.
+    exact: slots_Hsl_K Σ wfΣ sl Ξ #|Ξ| erefl Hsl m _ _ _ Hm Hty.
+  + split; last split.
+    * exists Ξ, (mkApps (subst σ 0 (tFix mfix i)) ts); split => //; split => //.
+      by rw /den /reindex /=; apply: den_fix.
+    * by rw /ok /= Hcρ Hcdefs Hcargs Hlρ Hlargs.
+    * by rw /= Hsρ Hsargs Hnth -Hlen' length_map Nat.leb_refl.
+  + apply: list_ready HK Hsl IHargs _ Hwts _ Hsargs.
+      exact: (Forall2_den_reindex Σ K args ts).2.
+    by rw ok_split Hcargs Hlargs.
 Qed.
 
 
-Theorem typed_vready K v : typed_at Σ K v -> ok K v -> fixok v -> swok v -> vready Σ K v.
+Theorem typed_vready K v : typed_at Σ sl K v -> ok K v -> fixok v -> swok v -> vready Σ sl K v.
 Proof. by move=> Ht Ho _; exact: (typed_vready_all K).1 v Ht Ho. Qed.
 
 (** ** Applying a typed closure to fresh variables *)
 
-Lemma wrong_apply_clos ρ n b vs : wrong_apply noslot (Vclos ρ n b) vs ->
-  n < #|vs| \/ (#|vs| = n /\ wrong noslot (List.rev vs ++ ρ) b).
+Lemma wrong_apply_clos ρ n b vs : wrong_apply sl (Vclos ρ n b) vs ->
+  n < #|vs| \/ (#|vs| = n /\ wrong sl (List.rev vs ++ ρ) b).
 Proof.
 move=> H; inversion H; subst.
 all: first [ by right
@@ -486,12 +532,13 @@ all: first [ by left
 Qed.
 
 Theorem clos_reentry K ρ n b m :
-  clos_typed Σ K ρ n b -> 0 < m -> m <= n ->
-  ~ wrong_apply noslot (Vclos ρ n b) (fresh K m) /\
-  (forall w, apply_ok (Vclos ρ n b) (fresh K m) w -> vready Σ (K + m) w).
+  clos_typed Σ sl K ρ n b -> 0 < m -> m <= n ->
+  ~ wrong_apply sl (Vclos ρ n b) (fresh K m) /\
+  (forall w, apply_ok (Vclos ρ n b) (fresh K m) w -> vready Σ sl (K + m) w).
 Proof.
 move=> Hc Hm Hmn.
-have [Hn [Hoρ [Hfρ [Hsρ [Hb [Ξ [σ [t [HΞ [Hσ [Ht [T HT]]]]]]]]]]]] := Hc.
+have [Hn [Hoρ [Hfρ [Hsρ [Hb [Ξ [σ [t [HΞ [Hσ [Ht [[T HT] Hsl]]]]]]]]]]]] := Hc.
+have HslΞ : slots_ok Σ sl Ξ := slots_ok_skipn Σ wfΣ sl Ξ n (typing_wf_local HT) Hsl.
 have Hoe : forallb (ok (K + n)) (List.rev (fresh K n) ++ ρ).
   rw forallb_rev_app ok_fresh /=; last lia.
   apply: forallb_ok_mono Hoρ; lia.
@@ -502,14 +549,16 @@ have Hbe : closedL #|List.rev (fresh K n) ++ ρ| b.
   by rw length_app List.length_rev length_fresh.
 split.
 - move/wrong_apply_clos; rw length_fresh => -[|[Em Hwr]]; first lia.
-  subst m; apply: (not_wrong_ren Σ wfΣ (fun l => K + n - S l) Ξ _ _ t σ T Ht _ HT Hbe Hce Hfe Hwr).
-  exact: (Forall2_den_reindex Σ (K + n) _ σ).1.
+  subst m; apply: (not_wrong_ren_sl Σ wfΣ sl (fun l => K + n - S l) Ξ _ _ t σ T _ Ht _ HT Hbe Hce
+    Hfe Hwr).
+  * exact: slots_Hsl_K Σ wfΣ sl Ξ (K + n) HΞ HslΞ.
+  * exact: (Forall2_den_reindex Σ (K + n) _ σ).1.
 - move=> w /apply_ok_clos; rw length_fresh => -[[Em He]|[[Hlt ->]|]]; last lia.
   + subst m.
     have [t' [Hr [Hd Ho]]] := eval_den Σ wfΣ Ξ (K + n) _ _ _ _ _ (eval_ok_eval.1 _ _ _ He)
       Ht Hσ Hoe Hbe (wt_in_of Σ _ _ (iswelltyped HT)).
     apply: typed_vready => //.
-    * exists Ξ, t'; do 2 (split => //); exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped HT) Hr.
+    * exists Ξ, t'; do 3 (split => //); exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped HT) Hr.
     * exact: eval_ok_fixok.1 _ _ _ He Hfe.
     * exact: eval_ok_swok.1 _ _ _ He Hse.
   + apply: rd_clos.
@@ -522,9 +571,15 @@ split.
     split.
       by rw length_app List.length_rev length_fresh (_ : n - m + (m + #|ρ|) = n + #|ρ|) //; lia.
     exists Ξ, σ, t; split; first by rw HΞ; lia.
-    split; last by split => //; exists T.
-    have -> : K + m + (n - m) = K + n by lia.
-    by rw app_assoc -List.rev_app_distr -fresh_add (_ : m + (n - m) = n) //; lia.
+    split; last split; last split; [|by []|by exists T|].
+    * have -> : K + m + (n - m) = K + n by lia.
+      by rw app_assoc -List.rev_app_distr -fresh_add (_ : m + (n - m) = n) //; lia.
+    * have Ew : wf_local Σ (skipn (n - m) Ξ).
+        apply: (wf_local_app_l Σ _ (firstn (n - m) Ξ)).
+        by rw /app_context firstn_skipn; exact: typing_wf_local HT.
+      apply: (slots_ok_skipn Σ wfΣ sl _ m Ew).
+      rw skipn_skipn; match goal with |- context [skipn ?a Ξ] => have -> : a = n by lia end.
+      exact: Hsl.
 Qed.
 
 End Clos.

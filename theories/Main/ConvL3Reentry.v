@@ -27,144 +27,6 @@ From VMC.Lambda Require Import Syntax Eval Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
-(** ** [apply_switch] without the [popstop] fragment of a tail switch
-
-    [ReentrySwitch.branch_reentry] assumes [popstop_at] for every switch,
-    but its proof uses it only for a switch not in tail position: the
-    re-entry of a tail switch pushes [stop], and vm.ml need not have a
-    [popstop_code #|sw_stk|] fragment (the L3 model, [apply_switch3],
-    asks for one only when [tc = false]). [branch_reentry_gen] is
-    [branch_reentry] with that hypothesis restricted to [tc = false]; its
-    proof is the one of [branch_reentry]. *)
-
-Module BranchGen.
-Import VMC.Machine.Opcodes VMC.Machine.Values VMC.Machine.Machine VMC.Compile.SimEmit.
-
-Section Gen.
-Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
-
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak noslot).
-#[local] Abbreviation arel := (arel ge c gd lpos ak noslot).
-#[local] Abbreviation env_rel := (env_rel ge c gd lpos ak noslot).
-#[local] Abbreviation rec_rel := (rec_rel ge c gd lpos ak noslot).
-#[local] Abbreviation placed := (placed ge c gd lpos).
-#[local] Abbreviation matchk := (matchk ge c gd lpos).
-#[local] Abbreviation star := (star c gd).
-
-Theorem branch_reentry_gen acc ci ρ pt brs wacc z sw tc stop popstop a v warg rest :
-  arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
-  vswitch_of z = Some sw -> is_tailrec_switch (sw_annot sw) = Some tc ->
-  stop_at c stop -> (tc = false -> popstop_at c #|sw_stk sw| (popstop #|sw_stk sw|)) ->
-  run_switch_ok ρ brs a v -> vrel a warg ->
-  exists s', star (branch_state stop popstop sw tc warg rest) s' /\
-    step_rel c gd s' (Halt s') /\ vrel v (st_accu s').
-Proof.
-move=> Har Hz Htc Hstop Hps Hrun Ha.
-have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hrec [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]]] :=
-  arel_switch ge c gd lpos ak _ _ _ _ _ _ _ _ Har Hz.
-have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb [Hbb _]]]]]]]]]]]] := Hsc.
-move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] Hwcb] Hwnb] _].
-rw /last_non_constant_constructor_tag in Hnb.
-have Etc : tc = tailcall an by move: Htc; rw Ean tailrec_annot => -[<-].
-have [Hd [Htcs [Htbs _]]] := decode_switch ge c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
-  ltac:(rw Hlc; exact: Hnc) (switch_placed ge c gd lpos _ _ _ _ Hpl).
-(* the registers the branch starts with, and where it ends *)
-set saved := sw_stk sw.
-have Henv0 := env_rel_saved ge c gd lpos ak _ _ _ _ _ (sw_env sw) rest warg 0 Hcenv Hsz Hj Hst Hrec Hfv.
-have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
-    branch_state stop popstop sw tc warg rest = at_pc (sw_code sw) Rb /\
-    r_accu Rb = warg /\ r_extra Rb = 0 /\ cenv_ok r szb 0 /\ env_rel ρ r szb FV Rb /\
-    (branch = Kreturn sz \/ branch = Kjump) /\
-    forall v s R L ct, r_sp R = L ++ r_sp Rb -> r_extra R = 0 ->
-      Post ge c gd lpos ak noslot (add_pop #|L| (branch :: ct)) v s R ->
-      exists s', star s s' /\ step_rel c gd s' (Halt s') /\ vrel v (st_accu s').
-{ case: Hmode => [[Ht [-> ->]]|[Ht [-> ->]]]; rw Ht in Etc; subst tc.
-  - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0).
-    split => //; do 2 (split => //); split => //.
-    split; first exact: (env_rel_saved ge c gd lpos ak _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
-    split; first by left.
-    move=> v0 s0 R L ct E1 E2; rw -Hsz; apply: (branch_end_tail ge c gd lpos ak) E2 Hstop.
-    exact: E1.
-  - exists (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0).
-    split => //; do 2 (split => //).
-    split; first exact: (cenv_ok_le lpos ak noslot _ _ _ _ (Nat.le_0_l _) (cenv_ok_push lpos ak noslot _ _ _ 3 Hcenv)).
-    split.
-      exact: (env_rel_push ge c gd lpos ak noslot _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0)
-        (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0)
-        (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl Henv0).
-    split; first by right.
-    move=> v0 s0 R L ct E1 E2; apply: (branch_end_jump ge c gd lpos ak) E2 (Hps erefl).
-    exact: E1. }
-have Htr : forall ct k, tail_ret (branch :: ct) = Some k -> k = szb.
-  move=> ct k; case: Hmode => [[_ [-> ->]]|[_ [-> _]]] //= [<-] //.
-have Hnp : forall ct, npops (branch :: ct) = 0 by case: Hbr => -> ct.
-have Ha0 : forall ct, add_pop 0 (branch :: ct) = branch :: ct by case: Hbr => -> ct.
-rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev] Ha.
-- (* a constant constructor *)
-  have Ew : warg = Vint (Z.of_nat tag) by inversion Ha.
-  have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [[Hpre Hfuns] [Hcomp [HA HX]]]]]]]]]]]] := Hcb _ _ Hb.
-  have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
-  have Hjump : star (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: star_one.
-    have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb).
-      by case: (Rb) Hrb Ew => ? ? ? ? /= -> ->.
-    have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
-    rw /at_pc /=.
-    apply: SR_switch_int Hd _ (Htcs _ _ Hl); lia.
-  have Hm2 : matchk aux (at_pc (Cpos (lpos l)) Rb) Rb.
-    by apply: (branch_at ge c gd lpos (Kswitch lc lb :: A) l X aux p Rb _ HX); rw /= -HA.
-  have Hwb : wf_lam #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
-  have := (proj1 (sim ge c gd lpos ak)) _ _ _ Hev r szb (branch :: ct) aux st1 st2 FV 0 _ Rb
-    Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(rw Hnp; lia) (Htr ct).
-  rw -(Ha0 ct) => HP.
-  have [s' [Hs' Hh]] := Hend _ _ _ [] ct erefl Hxb HP.
-  by exists s'; split => //; exact: star_trans Hjump Hs'.
-- (* a block *)
-  have [ws [Ht [Hf Ew]]] : exists ws, tag < last_non_constant_constructor_tag /\
-      Forall2 vrel vs ws /\ warg = Vblock (Z.of_nat tag) ws by inversion Ha; eexists; eauto.
-  rw /last_non_constant_constructor_tag in Ht.
-  have [l [A [ct [st1 [aux [st2 [Hl [Ok1 [[Hpre Hfuns] [Hcomp HA]]]]]]]]]] := Hbb _ _ _ Hb.
-  have Htag : S (tag - 1) = tag by lia.
-  have Htlt := nth_error_Some_length Hb.
-  rw Htag in Hl.
-  have Hjump : star (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: star_one.
-    have -> : Rb = mkRegs (r_sp Rb) (Vblock (Z.of_nat tag) ws) (r_env Rb) (r_extra Rb).
-      by case: (Rb) Hrb Ew => ? ? ? ? /= -> ->.
-    have Hbi : block_index (Z.of_nat tag) = Z.of_nat tag.
-      by rw /block_index /closure_tag; case: Z.eqb_spec => //; lia.
-    have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
-    rw /at_pc /=.
-    apply: SR_switch_block Hd _ _; first by rw Hbi Hlb; lia.
-    by rw Hbi -(Htbs _ _ Hl) Nat2Z.inj_add Z.add_assoc.
-  have Hpll : placed (lpos l) (emit_code (Klabel l :: Kpushfields #|ids| :: aux)).
-    by apply: (placed_label ge c gd lpos (Kswitch lc lb :: A) _ _ p); rw /= -HA.
-  have [? [_ [_ Hm2]]] := matchk_label ge c gd lpos _ _ _ _ (matchk_at ge c gd lpos _ _ Rb Hpll).
-  have Hlen : #|ids| = #|ws| by rw Hids (Forall2_length Hf).
-  have [s3 [Hs3 Hm3]] := matchk_pushfields ge c gd lpos _ _ _ _ ws Hm2
-    ltac:(by rw Hrb Ew Hlen (fields_from_all lpos ak noslot)).
-  have Hwb : wf_lam #|List.rev vs ++ ρ| b.
-    rw length_app List.length_rev -Hids.
-    by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
-  have Henv' := env_rel_param ge c gd lpos ak noslot _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _
-    Ecb Heb Hf erefl erefl.
-  rw -Hids in Henv'.
-  have Htr' : forall k, tail_ret (add_pop #|ids| (branch :: ct)) = Some k -> k = szb + #|ids|.
-    move=> k; rw tail_ret_add_pop; case E: (tail_ret (branch :: ct)) => [k'|] //= [<-].
-    by rw (Htr _ _ E); lia.
-  have Hnp' : npops (add_pop #|ids| (branch :: ct)) <= szb + #|ids|.
-    by case: Hbr => -> /=; [lia|case: (_ =? 0) => /=; lia].
-  have := (proj1 (sim ge c gd lpos ak)) _ _ _ Hev (push_param #|ids| szb r) (szb + #|ids|) _ aux
-    st1 st2 FV 0 _ _ Hwb Hcomp Ok1 Hpre Hfuns (cenv_ok_param lpos ak noslot _ _ _ Ecb) Hm3
-    Henv' Hnp' Htr'.
-  rw Hlen -(length_map SVal ws) => HP.
-  have [s' [Hs' Hh]] := Hend _ _ (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb HP.
-  by exists s'; split => //; apply: star_trans Hjump (star_trans _ _ _ _ _ Hs3 Hs').
-Qed.
-
-
-End Gen.
-End BranchGen.
 
 Section Reentry.
 Variables (ge : glob_env) (D : odec).
@@ -187,13 +49,13 @@ Qed.
 
 (** The fresh variable of level [n] whose payload is the foreign word of
     [key]: the L2 accumulator [accu_of (atom_id key) []]. *)
-Lemma fresh_repr (R : rside) h k ws :
+Lemma fresh_repr (R : rside) sl h k ws :
   side_ok ge D R -> fresh_ok D (rs_side ge R) h k ws ->
-  exists xs, Forall2 (rrepr R h) xs ws /\ Forall2 (rs_vrel ge R) (fresh k #|ws|) xs.
+  exists xs, Forall2 (rrepr R h) xs ws /\ Forall2 (rs_vrel ge R sl) (fresh k #|ws|) xs.
 Proof.
 move=> Hok; elim: ws k => [|w ws IH] k /=; first by exists [].
 move=> [[b [ba [p [-> [Hb [Hba [Hp Hpok]]]]]]] /IH [xs [Hxs Hvs]]].
-have [key [Ep Ek]] := so_rel_fw _ _ _ Hok _ _ Hp; subst p.
+have [key [Ep Ek]] := so_rel_fw _ _ _ Hok _ _ _ Hp; subst p.
 exists (Values.accu_of (Values.atom_id key) [] :: xs); split; constructor => //.
 - apply: Repr.RClos Hb _ _ => //; constructor => //.
   apply: Repr.RBlock Hba _; constructor => //; apply: Repr.RForeign.
@@ -203,31 +65,78 @@ Qed.
 
 (** ** Applying a closure to fresh variables *)
 
-Lemma reentry_apply (R : rside) h f vf k m h1 r w :
-  side_ok ge D R -> rreads ge R h f vf -> rgd ge R h ->
-  apply_fresh3 D (rs_side ge R) h f k m h1 r -> apply_ok vf (fresh k m) w ->
-  (forall ρ defs i args, vf <> Vfix ρ defs i args) ->
-  rreads ge R h1 r w /\ rgd ge R h1.
+(** The code [code_of] reads from a word is the code pointer of the L2
+    value it represents. *)
+Lemma code_of_repr (R : rside) h x f c :
+  rrepr R h x f -> (forall t fs, x = Values.Vblock t fs -> t <> Model.Closure_tag) ->
+  code_of h f = Some c ->
+  exists cp, Machine.code_val x = Some cp /\ Repr.repr_cp (rs_acc R) cp c.
 Proof.
-move=> Hok [x [Hx Hvx]] Hgd Haf Happ Hnf.
-destruct Haf as [h0 ws c sz h1 r Hsub Hfr Hlen Hm Hcl [σ1 [Hrun [Hfin Eh]]]].
+rw /rrepr; case=> [n|t|t fs b ws Hb Hfs|cp info env b c0 ws Hb Hc Hws|k Hk|cp b c0 Hb Hc|cp c0 Hc
+  |cps env i b cs ws Hb Hcs Hws Hi|cps b cs Hb Hcs].
+- by rw /code_of.
+- by rw /code_of.
+- move=> /(_ t fs erefl) Ht; rw /code_of Hb; case: ws Hb Hfs => [|w0 ws] Hb Hfs //.
+  case: w0 Hb Hfs => // c' Hb Hfs.
+  by rw stdpp.decidable.bool_decide_false.
+- by move=> _; rw /code_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[<-]; exists cp.
+- move=> _; rw /code_of; move: Hk; rw /Repr.fgn_ok.
+  case: (rs_fw R k) => [n0|b|t0|c1|c1|b0 k0]; cbv beta iota => //.
+  move=> [bl [Hb Ht]]; case: bl Hb Ht => t fs Hb Ht; rw Hb; case: fs Hb Ht => [|w0 fs] Hb Ht //.
+  case: w0 Hb Ht => // c1' Hb Ht.
+  by move: Ht => /= Ht; rw (stdpp.decidable.bool_decide_false _ Ht).
+- by move=> _; rw /code_of Hb.
+- by rw /code_of.
+- move=> _; have Hc : (i < length cs)%nat by rw -(Forall2_length Hcs).
+  have [cp Hcp] : exists cp, nth_error cps i = Some cp.
+    by case E: (nth_error cps i) => [cp|]; [exists cp|move/nth_error_None: E; lia].
+  have Hrc : Repr.repr_cp (rs_acc R) cp (stdpp.base.lookup_total i cs).
+    have [c1 [Hc1 Hr]] := Forall2_nth_error_Some _ _ Hcs Hcp.
+    by rw (lookup_total_nth _ _ _ Hc1).
+  have Hf := Model.rec_funs_code cs ws i Hc.
+  rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => [E0|N0]; rw /code_of.
+  + have Ei : i = 0%nat by lia.
+    subst i; move: Hf; rw Hb => /=.
+    case: (Model.rec_funs cs ++ ws) => [|w0 ws'] //= [->].
+    by first [rw stdpp.decidable.bool_decide_eq_true_2 // => -[<-]; exists cp
+             |move=> -[<-]; exists cp].
+  + rw Hb stdpp.decidable.bool_decide_eq_true_2; last lia.
+    have -> : Z.to_nat (3 * Z.of_nat i) = (3 * i)%nat by lia.
+    rw Hf => -[<-]; by exists cp.
+- by move=> _; rw /code_of Hb; case: cs Hb Hcs => [|c0 cs] Hb Hcs //=.
+Qed.
+
+(** The blocks of the L1–L2 relation are not closures. *)
+Lemma vrel_block_tag (R : rside) sl v t fs :
+  rs_vrel ge R sl v (Values.Vblock t fs) -> t <> Model.Closure_tag.
+Proof.
+move=> H; inversion H; subst.
+by move: H2; rw /Model.Closure_tag /last_non_constant_constructor_tag; lia.
+Qed.
+
+Lemma reentry_apply (R : rside) sl h f vf k m h1 r w :
+  side_ok ge D R -> rreads ge R sl h f vf -> rgd ge R h ->
+  apply_fresh3 D (rs_side ge R) h f k m h1 r -> apply_sl sl vf (fresh k m) w ->
+  rreads ge R sl h1 r w /\ rgd ge R h1.
+Proof.
+move=> Hok [x [Hx Hvx]] Hgd Haf Happ.
+destruct Haf as [h0 ws c h1 r Hsub Hfr Hlen Hm Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
 have Hx0 := Repr.repr_val_weaken Hsub Hx.
-have [cp Ecp] := vrel_code_val _ _ _ _ _ noslot _ _ Hvx (apply_ok_fun _ _ _ Happ).
-have [xs [Hxs Hvs]] := fresh_repr _ _ _ _ Hok Hfr.
+have [xs [Hxs Hvs]] := fresh_repr _ sl _ _ _ Hok Hfr.
 have Exs := Forall2_length Hxs.
-case: x Hx Hx0 Hvx Ecp => //= [cp0 info env|cps env i] _ Hx0 Hvx;
-  last by inversion Hvx; subst;
-    first [by match goal with H : noslot _ |- _ => case: H end | exfalso; apply: Hnf].
-move=> [Ecp]; subst cp0.
-inversion Hx0 as [| | |cp' info' env' b c0 ws0 Hb Hc Henv| | | | |]; subst.
-move: Hcl; rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 // => -[Ec _]; subst c0.
+have [cp [Ecp Hcp]] := code_of_repr R h0 x f c Hx0
+  (fun t fs E => vrel_block_tag R sl vf t fs ltac:(by rw -E)) Hcl.
 have Hload : Repr.repr_state (rs_acc R) (rs_fw R)
-    (apply_st (rs_side ge R) c (Model.WPtr b) ws h0) (apply_state (rs_stop R) (Values.Vclos cp info env) xs []).
-  split => //=; last by rw Exs; lia.
-  apply: Forall2_app; first by apply/Repr.repr_stack_vals.
-  by repeat constructor.
-have [w' [Hw' Hvw']] := apply_reentry_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) (rs_lam R) (rs_gdp R)
+    (apply_st (rs_side ge R) c f ws h0) (apply_state (rs_stop R) x xs []).
+{ constructor => /=.
+  - by rw /fun_code_of Ecp.
+  - apply: Forall2_app; first by apply/Repr.repr_stack_vals.
+    by repeat constructor.
+  - exact: Hx0.
+  - exact: Hx0.
+  - by rw Exs; lia. }
+have [w' [Hw' Hvw']] := apply_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) sl (rs_lam R) (rs_gdp R)
   _ _ _ _ _ _ _ _ _ _ Happ Hvx Hvs (so_stop _ _ _ Hok) (so_acc _ _ _ Hok) (so_int32 _ _ _ Hok)
   Hload (rgd_weaken _ _ _ Hsub Hgd) Hrun Hfin.
 split; first by exists w'.
@@ -237,8 +146,8 @@ Qed.
 (** ** The zipper of a stuck match *)
 
 (** The zipper MAKESWITCHBLOCK builds for a match of the program. *)
-Lemma arel_switch_shape (R : rside) acc ci ρ pt brs xacc xz :
-  rs_arel ge R (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
+Lemma arel_switch_shape (R : rside) sl acc ci ρ pt brs xacc xz :
+  rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   exists typ swp an saved envv,
     xz = Values.Vblock Values.default_tag
            [Values.Vcode (Values.Cpos typ); Values.Vcode (Values.Cpos swp); value_of_annot an;
@@ -260,8 +169,8 @@ rw /value_of_reloc_table => -[]; elim: rt1 rt2 => [|[t1 a1] rt1 IH] [|[t2 a2] rt
 by rw (Nat2Z.inj _ _ Et) (Nat2Z.inj _ _ Ea).
 Qed.
 
-Lemma arel_switch_rtbl (R : rside) acc ci ρ pt brs xacc typ swp an saved envv :
-  rs_arel ge R (Aswitch acc ci ρ pt brs)
+Lemma arel_switch_rtbl (R : rside) sl acc ci ρ pt brs xacc typ swp an saved envv :
+  rs_arel ge R sl (Aswitch acc ci ρ pt brs)
     (Values.Vblock Values.atom_switch_tag
        [xacc; Values.Vblock Values.default_tag
                 [Values.Vcode (Values.Cpos typ); Values.Vcode (Values.Cpos swp); value_of_annot an;
@@ -350,21 +259,21 @@ Qed.
 
 (** ** The return type of a stuck match *)
 
-Lemma reentry_type (R : rside) h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
+Lemma reentry_type (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
   side_ok ge D R ->
-  rs_arel ge R (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
+  rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> rgd ge R h ->
-  type_of_switch3 (rs_side ge R) h sw3 h1 r -> eval_ok ρ pt vt ->
-  rreads ge R h1 r vt /\ rgd ge R h1.
+  type_of_switch3 (rs_side ge R) h sw3 h1 r -> eval_sl sl ρ pt vt ->
+  rreads ge R sl h1 r vt /\ rgd ge R h1.
 Proof.
 move=> Hok Har Hz Hrs Hgd [σ1 [Hrun [Hfin Eh]]] Hev; subst h1.
-have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ Har; subst xz.
+have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
 have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (type_st sw3 h)
     (type_state (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) []).
   split => //=; first by rw app_nil_r; apply/Repr.repr_stack_vals.
   exact: Repr.RInt.
-have [w' [Hw' Hvw']] := type_reentry_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) (rs_lam R) (rs_gdp R)
+have [w' [Hw' Hvw']] := type_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) sl (rs_lam R) (rs_gdp R)
   _ _ _ _ _ _ _ _ _ _ _ _ _ Har erefl Hev (so_acc _ _ _ Hok) (so_int32 _ _ _ Hok)
   Hload Hgd Hrun Hfin.
 split; first by exists w'.
@@ -373,27 +282,27 @@ Qed.
 
 (** ** The reloc table of a stuck match *)
 
-Lemma read_annot_rtbl (R : rside) h zw sw3 acc ci ρ pt brs xacc xz rt tc :
+Lemma read_annot_rtbl (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc :
   side_ok ge D R ->
-  rs_arel ge R (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
+  rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc ->
   rt = rtbl_z (ge_rtbl ge (ci_ind ci)).
 Proof.
 move=> Hok Har Hz Hrs Hra.
-have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ Har; subst xz.
+have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [_ [_ [Hann _]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [-> _] := annot_repr _ _ _ _ _ _ Hann Hra.
-by rw (arel_switch_rtbl _ _ _ _ _ _ _ _ _ _ _ _ Har).
+by rw (arel_switch_rtbl _ _ _ _ _ _ _ _ _ _ _ _ _ Har).
 Qed.
 
 (** ** The branches of a stuck match *)
 
 (** The argument [branch_arg3] builds represents [branch_arg]. *)
-Lemma branch_arg_repr (R : rside) h k tag ar ha a :
+Lemma branch_arg_repr (R : rside) sl h k tag ar ha a :
   side_ok ge D R -> (0 < ar -> tag < last_non_constant_constructor_tag) ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   exists warg, stdpp.base.subseteq h ha /\ rrepr R ha warg a /\
-    rs_vrel ge R (branch_arg k tag ar) warg.
+    rs_vrel ge R sl (branch_arg k tag ar) warg.
 Proof.
 move=> Hok Htag Hba.
 rw /last_non_constant_constructor_tag in Htag.
@@ -401,7 +310,7 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
 - have -> : ar = 0 by lia.
   exists (Values.Vint (Z.of_nat tag)); split; first by reflexivity.
   by split; [exact: Repr.RInt|exact: Sim.vr_int].
-- have [xs [Hxs Hvs]] := fresh_repr _ _ _ _ Hok Hfr.
+- have [xs [Hxs Hvs]] := fresh_repr _ sl _ _ _ Hok Hfr.
   rw Hlen Nat2Z.id in Hvs.
   exists (Values.Vblock (Z.of_nat tag) xs); split.
     by transitivity h0 => //; apply: SimSwitch.insert_fresh_sub Hb; reflexivity.
@@ -416,21 +325,21 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
 - by have := Htag ltac:(lia); lia.
 Qed.
 
-Lemma reentry_branch (R : rside) h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
+Lemma reentry_branch (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
   side_ok ge D R ->
-  rs_arel ge R (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
+  rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc -> rgd ge R h ->
   (0 < ar -> tag < last_non_constant_constructor_tag) ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   apply_switch3 (rs_side ge R) ha sw3 tc a h1 r ->
-  run_switch_ok ρ brs (branch_arg k tag ar) w ->
-  rreads ge R h1 r w /\ rgd ge R h1.
+  run_switch_sl sl ρ brs (branch_arg k tag ar) w ->
+  rreads ge R sl h1 r w /\ rgd ge R h1.
 Proof.
 move=> Hok Har Hz Hrs Hra Hgd Htag Hba Has Hrun.
-have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ Har; subst xz.
+have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [_ Etc'] := annot_repr _ _ _ _ _ _ Hann Hra.
-have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr _ _ _ _ _ _ _ Hok Htag Hba.
+have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr _ sl _ _ _ _ _ _ Hok Htag Hba.
 have Esz := Forall2_length Hsv.
 have [ps [[σ1 [Hrun3 [Hfin Eh]]] Hps]] : exists ps,
     run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r /\
@@ -452,8 +361,8 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (branch_st (rs_side ge R) sw3 
     do 2 (constructor; first exact: Repr.RInt).
     by rw app_nil_r; apply/Repr.repr_stack_vals. }
 have Htc : Machine.is_tailrec_switch (value_of_annot an) = Some tc by rw Etc'; exact: tailrec_annot.
-have [s' [Hs [Hh Hv]]] := BranchGen.branch_reentry_gen ge (rs_prog ge R) (pg_globals (rs_P ge R))
-  (prog_lpos ge (rs_lam R)) (rs_ak R) acc ci ρ pt brs xacc _ _ tc (rs_stop R) (fun _ => ps)
+have [s' [Hs [Hh Hv]]] := branch_reentry_sl ge (rs_prog ge R) (pg_globals (rs_P ge R))
+  (prog_lpos ge (rs_lam R)) (rs_ak R) sl acc ci ρ pt brs xacc _ _ tc (rs_stop R) (fun _ => ps)
   (branch_arg k tag ar) w warg [] Har erefl Htc (so_stop _ _ _ Hok) Hps Hrun Hvarg.
 have Hgd' : rgd ge R (Model.st_heap (branch_st (rs_side ge R) sw3 tc ps a ha)).
   by rw /branch_st; case: (tc); exact: rgd_weaken Hsub Hgd.

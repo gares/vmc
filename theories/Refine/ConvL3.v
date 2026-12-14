@@ -45,7 +45,10 @@
       [dec_ind], [dec_sort] read the payload word of an atom of tag 0, 1,
       2 as the [RelKey n] of a variable, as an inductive type and as a
       sort ([None] for what is outside the fragment: constants, section
-      variables, evars).
+      variables, evars). [dec_rel] reads in the heap of the word: the
+      payload [RelKey n] is an OCaml block (tag 2, the immediate [n]),
+      which the payloads of the atom table [get_atom_rel ()] that MAKEACCU
+      reads are too (Values.rel_atom).
     - [sort_conv]: [sort_cmp_universes CONV] on two sorts (the kernel's
       universe state and its [check]/[fail] callbacks), instantiated with
       [compare_sort Σ Conv] as in Lambda/Conv.v.
@@ -58,31 +61,57 @@
       accumulator, decomposed by [whd_accu3] ([whd_accu],
       vmvalues.ml:296-345) into its head atom and its stack of zippers
       [Z3app] (the arguments of an accumulator, fields 3..) and
-      [Z3switch] (the [vswitch] record of a switch atom, tag 5); another
-      closure of kind [VCfun] ([rocq_kind_of_closure],
-      rocq_values.c:27-36) a function [W3fun]; any other block a
-      [W3block].
+      [Z3switch] (the [vswitch] record of a switch atom, tag 5) and
+      [Z3fix] (a fixpoint stuck on its recursive argument: the atom of tag
+      4, [fix_app_tag], whose field 1 is the closure GRABREC built: the
+      fixpoint at its field 2, the arguments from field 3); another
+      closure, pointed to by a [Closure_tag] or an [Infix_tag] pointer
+      ([code_of]), by its kind ([rocq_kind_of_closure],
+      rocq_values.c:27-36): [VCfun] a function [W3fun], [VCfix] a
+      fixpoint [W3fix w w None], [VCfix_partial] (the closure of a partial
+      application) [W3fix w f (Some args)] with [f] its field 2 and [args]
+      its fields from 3, [VCaccu] (MAKEACCU code: a function of the copy
+      [mk_fix_body] makes) the accumulator [Aid (RelKey n)] ([A3rel n],
+      [n] the operand of MAKEACCU, [int_tcode (fun_code o) 1]); any other
+      block a [W3block].
     - [conv3]/[conv_whd3]: the cases of [conv_whd] (vconv.ml:76-123), in
       the same order: products (domains, then codomains with
       [conv_fun3]); two functions; two integers (equal); two blocks (same
       tag, same size, fields left to right, [conv_args3]); two
-      accumulators ([conv_atom3]); eta when exactly one side is a function
-      ([apply_whd3]: both sides applied to the fresh variable [k], compared
-      at [k + 1]; [apply_whd] asserts false on the other kinds: no rule).
+      accumulators ([conv_atom3]); two fixpoints, unapplied, or applied to
+      as many arguments ([conv_fix3], then the arguments); eta when
+      exactly one side is a function ([apply_whd3]: both sides applied to
+      the fresh variable [k], compared at [k + 1]; [apply_whd] asserts
+      false on the other kinds: no rule).
+    - [conv_fix3] is [conv_fix] (vconv.ml:204-212) on the blocks the two
+      words point into ([read_fix]: [first_fix], [current_fix], the type
+      vector [fix_types] and its size, the info word [rocq_last_fix]
+      reads): [check_fix] (the same function, the same number of
+      functions, the same recursive arguments: the operand of the GRABREC
+      of each function), then [reduce_fix] (vm.ml:89-97): the type codes
+      run in the last function of the block with an empty stack
+      ([fixtype_st]), and [mk_fix_body] (vmvalues.ml:558-569): a copy of
+      the block whose code pointers are [MAKEACCU (k + j)] fragments
+      ([set_codes], [makeaccu_at]) and the body closures
+      [[c_j + 2 | Val_int 2 | last function of the copy]]
+      ([mk_fix_body3]); the types compared at [k] ([conv_tys3]), the bodies
+      with [conv_fun3] at [k + n] ([conv_funs3]).
     - [conv_fun3] is [conv_fun] with [decompose_vfun2] (vm.ml:77-83): the
       arity of both closures ([closure_arity3], [rocq_closure_arity],
       rocq_values.c:48-60), [assert (0 < arity)], both applied to [arity]
       fresh variables ([apply_varray]).
     - [conv_atom3] is [conv_atom] (vconv.ml:126-171): inductive types
       (same inductive, same stack shape [compare_stack3], stacks
-      [conv_stack3]), variables ([Aid (RelKey n)], same level), sorts
+      [conv_stack3]), variables ([Aid (RelKey n)], same level: the decoded
+      payload or the operand of a [VCaccu] closure, [id_level3]), sorts
       ([sort_conv], stacks ignored).
     - [conv_stack3] is [conv_stack] (vconv.ml:173-196): arguments
       ([conv_arguments], vconv.ml:224-235: same number, pairwise); two
       stuck matches: [check_switch] (the [rtbl] of the two annotations,
       OCaml's structural equality on the decoded tables), the return types
       ([type_of_switch3]), then each branch ([branch_of_switch],
-      vm.ml:124-130: [branch_arg3] then [apply_switch3]) at [k + arity].
+      vm.ml:124-130: [branch_arg3] then [apply_switch3]) at [k + arity];
+      two stuck fixpoints: [conv_fix3], then the arguments.
     - The re-entry states, built as vm.ml builds them (Main/Reentry.v for
       their L2 counterparts): [apply_st] ([apply_varray vf args]: the
       frame [push_ra stop] = [StoreRA(stop); Val_unit; Val_long(0)]
@@ -130,6 +159,14 @@
       arguments followed by [v] (ACCUMULATE copies the fields and appends
       the arguments; re-running a match's code on an accumulator rebuilds
       an equal switch atom), in different blocks.
+    - {b Eta on a partially applied fixpoint}: [apply_whd] on
+      [Vfix (f, Some args)] pushes the variable and the arguments and runs
+      the code of [f] in [fix_self f]; the model runs the partial
+      application [w] itself ([aw_fix], [apply_varray]), whose RESTART
+      pushes the same arguments: the same state after one step.
+    - {b MAKEACCU fragments}: [relaccu_code] allocates them outside the
+      program; the model takes any position of the code holding
+      [MAKEACCU n] ([makeaccu_at]), as it takes [sd_stop] for [stop].
     - {b Products}: [whd_val] reads every block of tag 0 and size other
       than 1 as a product and [dom]/[codom] read its fields 0 and 1; the
       model reads only blocks of size 2 (the only tag-0 blocks of the
@@ -142,10 +179,11 @@
       with a non-empty universe context) and a sort atom applied to a
       universe instance ([whd_accu]'s [Zapp] case on [type_atom_tag]) are
       not modelled (no rule).
-    - {b Out of the fragment} (no rule): fixpoints and cofixpoints
-      ([VCfix], [VCfix_partial], [VCaccu] closures, [fix_app], cofix
-      atoms), projections, primitive integers, floats, strings and
-      arrays (a block of tag 0 and size 1 is [Varray]). *)
+    - {b Out of the fragment} (no rule): cofixpoints (cofix atoms),
+      projections, primitive integers, floats, strings and arrays (a
+      block of tag 0 and size 1 is [Varray]); a partial application
+      pointed to by an [Infix_tag] pointer, and a [VCfun] closure pointed
+      to by one (neither is built by compiled code). *)
 
 From Stdlib Require Import ssreflect.
 From Stdlib Require Import List ZArith.
@@ -170,7 +208,7 @@ Record side := mk_side {
 
 (** How [vconv.ml] reads the OCaml payloads of the atoms. *)
 Record odec := mk_odec {
-  dec_rel : word → option nat;
+  dec_rel : heap → word → option nat;
   dec_ind : word → option inductive;
   dec_sort : word → option sort }.
 
@@ -224,6 +262,27 @@ Definition closure_of (h : heap) (w : word) : option (Z * nat) :=
   | _ => None
   end.
 
+(** [Code_val] of a closure or of a function of a block of mutually
+    recursive closures ([fun_code], [fix_code]: the field the pointer
+    points to, [Model.closure_code]). *)
+Definition code_of (h : heap) (w : word) : option Z :=
+  match w with
+  | WPtr b =>
+      match h !! b with
+      | Some (Block t (WCode c :: _)) => if bool_decide (t = Closure_tag) then Some c else None
+      | _ => None
+      end
+  | WInfix b k =>
+      match h !! b with
+      | Some (Block t fs) =>
+          if bool_decide (t = Closure_tag ∧ 0 < k) then
+            match fs !! Z.to_nat k with Some (WCode c) => Some c | _ => None end
+          else None
+      | None => None
+      end
+  | _ => None
+  end.
+
 Definition closure_arity3 (S : side) (h : heap) (w : word) : option Z :=
   match closure_of h w with
   | Some (c, sz) => closure_arity (sd_prog S) c sz
@@ -236,20 +295,24 @@ Definition closure_arity3 (S : side) (h : heap) (w : word) : option Z :=
 Inductive atom3 :=
 | A3id (p : word)      (** [Aid key], tag 0 *)
 | A3ind (p : word)     (** [Aind ind], tag 1 *)
-| A3sort (p : word).   (** [Asort s], tag 2 *)
+| A3sort (p : word)    (** [Asort s], tag 2 *)
+| A3rel (n : Z).       (** [Aid (RelKey n)] of a closure whose code is [MAKEACCU n] ([VCaccu]) *)
 
 (** Zippers: the arguments of an accumulator (its fields from 3), and the
     [vswitch] record of a switch atom. *)
 Inductive zip3 :=
 | Z3app (args : list word)
-| Z3switch (sw : word).
+| Z3switch (sw : word)
+| Z3fix (f : word) (args : list word).  (** [Zfix (f, args)]: a fixpoint stuck on its recursive argument *)
 
 Inductive whd3 :=
 | W3prod (dom codom : word)
 | W3fun (f : word)
 | W3const (n : Z)
 | W3block (tag : Z) (fs : list word)
-| W3accu (w : word) (a : atom3) (stk : list zip3).
+| W3accu (w : word) (a : atom3) (stk : list zip3)
+| W3fix (w : word) (f : word) (args : option (list word)).
+    (** [Vfix (f, None)] ([w = f]) or [Vfix (f, Some w)], [args] the fields of [w] from 3 *)
 
 Definition push_args (args : list word) (stk : list zip3) : list zip3 :=
   match args with [] => stk | _ :: _ => Z3app args :: stk end.
@@ -279,6 +342,16 @@ Inductive whd_accu3 (h : heap) : word → list zip3 → atom3 → list zip3 → 
     h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
     h !! ba = Some (Block 5 [a'; z]) →
     whd_accu3 h a' (Z3switch z :: push_args args stk) a0 stk' →
+    whd_accu3 h (WPtr b) stk a0 stk'
+(** [fix_app_tag] (vmvalues.ml:318-322): the atom [[| acc; fa |]] of a
+    fixpoint stuck on its recursive argument [acc]; [fa] is the closure
+    GRABREC built, whose field 2 is the fixpoint and whose fields from 3
+    are the arguments before the recursive one. *)
+| wa_fix b f0 f1 ba args stk a' bf fc fi f fargs a0 stk' :
+    h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
+    h !! ba = Some (Block 4 [a'; WPtr bf]) →
+    h !! bf = Some (Block Closure_tag (fc :: fi :: f :: fargs)) →
+    whd_accu3 h a' (Z3fix f fargs :: push_args args stk) a0 stk' →
     whd_accu3 h (WPtr b) stk a0 stk'.
 
 (** [whd_val] (vmvalues.ml:361-385). *)
@@ -295,7 +368,24 @@ Inductive whd_val3 (S : side) (h : heap) : word → whd3 → Prop :=
 | wv_accu b c fs a stk :
     h !! b = Some (Block Closure_tag (WCode c :: fs)) →
     is_accumulate (sd_prog S) c = true → whd_accu3 h (WPtr b) [] a stk →
-    whd_val3 S h (WPtr b) (W3accu (WPtr b) a stk).
+    whd_val3 S h (WPtr b) (W3accu (WPtr b) a stk)
+(** A function of a block of fixpoints ([VCfix]: its code is GRABREC),
+    pointed to by a [Closure_tag] or an [Infix_tag] pointer. *)
+| wv_fix w c :
+    code_of h w = Some c → kind_of_closure (sd_prog S) c = VCfix →
+    whd_val3 S h w (W3fix w w None)
+(** Its partial application ([VCfix_partial], the closure GRABREC
+    builds): the fixpoint is field 2, the arguments the fields from 3. *)
+| wv_fix_partial b c f1 f args :
+    h !! b = Some (Block Closure_tag (WCode c :: f1 :: f :: args)) →
+    kind_of_closure (sd_prog S) c = VCfix_partial →
+    whd_val3 S h (WPtr b) (W3fix (WPtr b) f (Some args))
+(** A function of [mk_fix_body]'s copy ([VCaccu]: its code is
+    [MAKEACCU n]), read as [Aid (RelKey n)] ([int_tcode (fun_code o) 1]). *)
+| wv_relaccu w c n :
+    code_of h w = Some c → kind_of_closure (sd_prog S) c = VCaccu →
+    operand (sd_prog S) (c + 1) = Some n →
+    whd_val3 S h w (W3accu w (A3rel n) []).
 
 Definition is_fun3 (d : whd3) : bool := if d is W3fun _ then true else false.
 
@@ -304,6 +394,7 @@ Definition compare_zip3 (z1 z2 : zip3) : bool :=
   match z1, z2 with
   | Z3app a1, Z3app a2 => (length a1 =? length a2)%nat
   | Z3switch _, Z3switch _ => true
+  | Z3fix _ a1, Z3fix _ a2 => (length a1 =? length a2)%nat
   | _, _ => false
   end.
 
@@ -375,7 +466,7 @@ Definition rel_payload_ok (h : heap) (p : word) : Prop :=
 Definition rel_accu (h : heap) (n : nat) (w : word) : Prop :=
   ∃ b ba p, w = WPtr b ∧
     h !! b = Some (Block Closure_tag [WCode (sd_acc Sd); WInt 2; WPtr ba]) ∧
-    h !! ba = Some (Block 0 [p]) ∧ dec_rel D p = Some n ∧ rel_payload_ok h p.
+    h !! ba = Some (Block 0 [p]) ∧ dec_rel D h p = Some n ∧ rel_payload_ok h p.
 
 (** [ws] are the fresh variables of levels [k], [k + 1], ... *)
 Fixpoint fresh_ok (h : heap) (k : nat) (ws : list word) : Prop :=
@@ -408,16 +499,23 @@ Definition run3 (σ0 : state) (h1 : heap) (r : word) : Prop :=
 
 (** [vf] applied to the [m > 0] fresh variables [k .. k + m - 1]. *)
 Inductive apply_fresh3 (h : heap) (vf : word) (k m : nat) : heap → word → Prop :=
-| af h0 ws c sz h1 r :
+| af h0 ws c h1 r :
     h ⊆ h0 → fresh_ok h0 k ws → length ws = m → (0 < m)%nat →
-    closure_of h0 vf = Some (c, sz) → run3 (apply_st c vf ws h0) h1 r →
+    code_of h0 vf = Some c → run3 (apply_st c vf ws h0) h1 r →
     apply_fresh3 h vf k m h1 r.
 
 (** [apply_whd k whd] (vm.ml:162-184) on a function or an accumulator
     (see the deviation on accumulators above). *)
 Inductive apply_whd3 (h : heap) (k : nat) : whd3 → heap → word → Prop :=
 | aw_fun f h1 r : apply_fresh3 h f k 1 h1 r → apply_whd3 h k (W3fun f) h1 r
-| aw_accu w a stk h1 r : apply_fresh3 h w k 1 h1 r → apply_whd3 h k (W3accu w a stk) h1 r.
+| aw_accu w a stk h1 r : apply_fresh3 h w k 1 h1 r → apply_whd3 h k (W3accu w a stk) h1 r
+(** On a fixpoint ([apply_whd] on [Vfix]): for [Vfix (f, None)] vm.ml
+    pushes the variable and runs [fix_code f] in [fix_self f], which is
+    [apply_varray]'s state; for [Vfix (f, Some args)] it pushes the
+    variable and the arguments and runs the code of [f], the model runs
+    the partial application itself (the RESTART before the code of [f]
+    pushes the same arguments: the same state after one step). *)
+| aw_fix w f o h1 r : apply_fresh3 h w k 1 h1 r → apply_whd3 h k (W3fix w f o) h1 r.
 
 Definition type_of_switch3 (h : heap) (sw : vswitch3) (h1 : heap) (r : word) : Prop :=
   run3 (type_st sw h) h1 r.
@@ -439,7 +537,70 @@ Inductive apply_switch3 (h : heap) (sw : vswitch3) (tc : bool) (arg : word) : he
     tc = false → sd_popstop Sd (length (s3_stk sw)) = Some ps →
     run3 (branch_st sw false ps arg h) h1 r → apply_switch3 h sw tc arg h1 r.
 
+(** ** Blocks of fixpoints ([Vm.reduce_fix], vm.ml:89-97) *)
+
+(** [Vm.reduce_fix k vf]: the types of the block ([fix_types fb]) are run
+    by [interprete c crazy_val (fix_env fb) 0], with an empty stack. *)
+Definition fixtype_st (tc : Z) (et : word) (h : heap) : state := St tc [] (WInt 0) et 0 h.
+
+(** [rocq_set_bytecode_field e (3 j) (relaccu_code (k + j))] for each
+    function [j] of [mk_fix_body]'s copy [e = Obj.dup fb]
+    (vmvalues.ml:558-563). *)
+Fixpoint set_codes (j : nat) (ps : list Z) (fs : list word) : list word :=
+  match ps with
+  | [] => fs
+  | p :: ps => set_codes (S j) ps (<[(3 * j)%nat := WCode p]> fs)
+  end.
+
+(** [relaccu_code n] (vmvalues.ml:545-556): a code fragment [MAKEACCU n]
+    ([rocq_makeaccu], rocq_fix_code.c:68-77), which vm.ml allocates
+    outside the program: the model takes any position of the code that
+    holds it. *)
+Definition makeaccu_at (p : Z) (n : nat) : Prop :=
+  is_op (sd_prog Sd) p MAKEACCU = true ∧ operand (sd_prog Sd) (p + 1) = Some (Z.of_nat n).
+
+(** [mk_fix_body k ndef fb] (vmvalues.ml:558-569) on the block of fields
+    [fs] whose functions have the code pointers [cs] and whose info word
+    is [inf]: a copy of the block (in a heap extending [h]) whose code
+    pointers are [MAKEACCU (k + j)] fragments, and for each function [j]
+    the closure [[cs_j + 2 | Val_int 2 | fix_env e]] (the RESTART after
+    GRABREC, over the last function of the copy). *)
+Inductive mk_fix_body3 (h : heap) (k : nat) (fs : list word) (cs : list Z) (inf : Z) :
+    heap → list word → Prop :=
+| mfb h0 ps b' bs :
+    h ⊆ h0 → length ps = length cs → (∀ j p, ps !! j = Some p → makeaccu_at p (k + j)) →
+    h0 !! b' = Some (Block Closure_tag (set_codes 0 ps fs)) →
+    length bs = length cs →
+    (∀ j c w, cs !! j = Some c → bs !! j = Some w → ∃ bj, w = WPtr bj ∧
+       h0 !! bj = Some (Block Closure_tag [WCode (c + 2); WInt 2; ptr_word b' (inf - 2)])) →
+    mk_fix_body3 h k fs cs inf h0 bs.
+
 End Reentry.
+
+(** [current_fix] and [first_fix] (rocq_values.c:64-71): a pointer to the
+    function [i] of the block [b] ([Infix_offset_val / 3]). *)
+Inductive fix_ptr : word → blk → nat → Prop :=
+| fp_first b : fix_ptr (WPtr b) b 0
+| fp_infix b k : 0 < k → fix_ptr (WInfix b k) b (Z.to_nat (k / 3)).
+
+(** The block of the fixpoint [f]: its fields [fs], the code pointers [cs]
+    of its functions (fields [3 j]), the code pointers [tcs] of its type
+    vector (the last field, [fix_types]: its size is the number of
+    functions), and the info word [inf] of its first function
+    ([Field(fb, 1)], which [rocq_last_fix] reads). *)
+Inductive read_fix (h : heap) (f : word) : blk → nat → list word → list Z → list Z → Z → Prop :=
+| rfix b i fs tv tcs cs inf :
+    fix_ptr f b i → h !! b = Some (Block Closure_tag fs) →
+    last fs = Some (WPtr tv) → h !! tv = Some (Block Abstract_tag (WCode <$> tcs)) →
+    fs !! 1%nat = Some (WInt inf) →
+    length cs = length tcs → (∀ j c, cs !! j = Some c → fs !! (3 * j)%nat = Some (WCode c)) →
+    read_fix h f b i fs cs tcs inf.
+
+(** The level of a variable atom: the decoded [RelKey n] of its payload, or
+    the operand of a MAKEACCU closure. *)
+Inductive id_level3 (D : odec) (h : heap) : atom3 → nat → Prop :=
+| il_key p n : dec_rel D h p = Some n → id_level3 D h (A3id p) n
+| il_rel n : id_level3 D h (A3rel (Z.of_nat n)) n.
 
 (** ** The comparison *)
 
@@ -467,6 +628,12 @@ with conv_whd3 : nat → heap → whd3 → heap → whd3 → Prop :=
     xorb (is_fun3 d1) (is_fun3 d2) = true →
     apply_whd3 D S1 h1 k d1 h1' r1 → apply_whd3 D S2 h2 k d2 h2' r2 →
     conv3 (S k) h1' r1 h2' r2 → conv_whd3 k h1 d1 h2 d2
+(** Two fixpoints, unapplied or applied to as many arguments (vconv.ml:88-92). *)
+| cw3_fix k h1 w1 f1 h2 w2 f2 :
+    conv_fix3 k h1 f1 h2 f2 → conv_whd3 k h1 (W3fix w1 f1 None) h2 (W3fix w2 f2 None)
+| cw3_fix_app k h1 w1 f1 a1 h2 w2 f2 a2 :
+    length a1 = length a2 → conv_fix3 k h1 f1 h2 f2 → conv_args3 k h1 a1 h2 a2 →
+    conv_whd3 k h1 (W3fix w1 f1 (Some a1)) h2 (W3fix w2 f2 (Some a2))
 
 (** [conv_fun] with [decompose_vfun2]. *)
 with conv_fun3 : nat → heap → word → heap → word → Prop :=
@@ -484,10 +651,10 @@ with conv_atom3 : nat → heap → atom3 → list zip3 → heap → atom3 → li
     dec_ind D p1 = Some ind → dec_ind D p2 = Some ind →
     compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
     conv_atom3 k h1 (A3ind p1) s1 h2 (A3ind p2) s2
-| ca3_rel k h1 p1 s1 h2 p2 s2 n :
-    dec_rel D p1 = Some n → dec_rel D p2 = Some n →
+| ca3_rel k h1 a1 s1 h2 a2 s2 n :
+    id_level3 D h1 a1 n → id_level3 D h2 a2 n →
     compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
-    conv_atom3 k h1 (A3id p1) s1 h2 (A3id p2) s2
+    conv_atom3 k h1 a1 s1 h2 a2 s2
 | ca3_sort k h1 p1 s1 h2 p2 s2 so1 so2 :
     dec_sort D p1 = Some so1 → dec_sort D p2 = Some so2 → sort_conv so1 so2 →
     conv_atom3 k h1 (A3sort p1) s1 h2 (A3sort p2) s2
@@ -506,6 +673,10 @@ with conv_stack3 : nat → heap → list zip3 → heap → list zip3 → Prop :=
     conv_branches3 k h1 sw1 tc1 h2 sw2 tc2 rt1 →
     conv_stack3 k h1 s1 h2 s2 →
     conv_stack3 k h1 (Z3switch z1 :: s1) h2 (Z3switch z2 :: s2)
+(** [conv_fix], then the arguments (vconv.ml:180-182). *)
+| cs3_fix k h1 f1 a1 s1 h2 f2 a2 s2 :
+    conv_fix3 k h1 f1 h2 f2 → conv_args3 k h1 a1 h2 a2 → conv_stack3 k h1 s1 h2 s2 →
+    conv_stack3 k h1 (Z3fix f1 a1 :: s1) h2 (Z3fix f2 a2 :: s2)
 
 (** [branch_of_switch k sw] on both sides, compared constructor by
     constructor at [k + arity]. *)
@@ -524,7 +695,38 @@ with conv_args3 : nat → heap → list word → heap → list word → Prop :=
 | ca3_nil k h1 h2 : conv_args3 k h1 [] h2 []
 | ca3_cons k h1 w1 ws1 h2 w2 ws2 :
     conv3 k h1 w1 h2 w2 → conv_args3 k h1 ws1 h2 ws2 →
-    conv_args3 k h1 (w1 :: ws1) h2 (w2 :: ws2).
+    conv_args3 k h1 (w1 :: ws1) h2 (w2 :: ws2)
+
+(** [conv_fix] (vconv.ml:204-212): [check_fix] (the same function, the same
+    number of functions, the same recursive arguments: the operand of the
+    GRABREC of each function, [unsafe_rec_arg]), then [reduce_fix] on both
+    sides: the types compared at [k], the bodies with [conv_fun] at
+    [k + n], whose fresh variables [k .. k + n - 1] are the functions of
+    the copies. *)
+with conv_fix3 : nat → heap → word → heap → word → Prop :=
+| cfix3 k h1 f1 h2 f2 b1 i fs1 cs1 tcs1 inf1 b2 fs2 cs2 tcs2 inf2 tys1 tys2 h1' bs1 h2' bs2 :
+    read_fix h1 f1 b1 i fs1 cs1 tcs1 inf1 → read_fix h2 f2 b2 i fs2 cs2 tcs2 inf2 →
+    length tcs1 = length tcs2 →
+    Forall2 (λ c1 c2, ∃ r, operand (sd_prog S1) (c1 + 1) = Some r ∧
+                           operand (sd_prog S2) (c2 + 1) = Some r) cs1 cs2 →
+    Forall2 (λ tc hr, run3 S1 (fixtype_st tc (ptr_word b1 (inf1 - 2)) h1) hr.1 hr.2) tcs1 tys1 →
+    Forall2 (λ tc hr, run3 S2 (fixtype_st tc (ptr_word b2 (inf2 - 2)) h2) hr.1 hr.2) tcs2 tys2 →
+    mk_fix_body3 S1 h1 k fs1 cs1 inf1 h1' bs1 → mk_fix_body3 S2 h2 k fs2 cs2 inf2 h2' bs2 →
+    conv_tys3 k tys1 tys2 → conv_funs3 (k + length tcs1) h1' bs1 h2' bs2 →
+    conv_fix3 k h1 f1 h2 f2
+
+(** The types: each result in its own heap. *)
+with conv_tys3 : nat → list (heap * word) → list (heap * word) → Prop :=
+| ct3_nil k : conv_tys3 k [] []
+| ct3_cons k h1 w1 t1 h2 w2 t2 :
+    conv3 k h1 w1 h2 w2 → conv_tys3 k t1 t2 → conv_tys3 k ((h1, w1) :: t1) ((h2, w2) :: t2)
+
+(** The bodies. *)
+with conv_funs3 : nat → heap → list word → heap → list word → Prop :=
+| cfs3_nil k h1 h2 : conv_funs3 k h1 [] h2 []
+| cfs3_cons k h1 f1 fs1 h2 f2 fs2 :
+    conv_fun3 k h1 f1 h2 f2 → conv_funs3 k h1 fs1 h2 fs2 →
+    conv_funs3 k h1 (f1 :: fs1) h2 (f2 :: fs2).
 
 Scheme conv3_mut := Induction for conv3 Sort Prop
   with conv_whd3_mut := Induction for conv_whd3 Sort Prop
@@ -532,6 +734,9 @@ Scheme conv3_mut := Induction for conv3 Sort Prop
   with conv_atom3_mut := Induction for conv_atom3 Sort Prop
   with conv_stack3_mut := Induction for conv_stack3 Sort Prop
   with conv_branches3_mut := Induction for conv_branches3 Sort Prop
-  with conv_args3_mut := Induction for conv_args3 Sort Prop.
+  with conv_args3_mut := Induction for conv_args3 Sort Prop
+  with conv_fix3_mut := Induction for conv_fix3 Sort Prop
+  with conv_tys3_mut := Induction for conv_tys3 Sort Prop
+  with conv_funs3_mut := Induction for conv_funs3 Sort Prop.
 
 End Conv3.
