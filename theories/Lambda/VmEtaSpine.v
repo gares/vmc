@@ -418,7 +418,7 @@ have [Hlb] := ctx_eta_lb Σ _ _ Hc.
 elim: Hsc T1 T2 => {c1 c2}.
 - (* rigid heads *)
   move=> h Hh T1 T2 H1 H2; have HΓ := wf_local_closed_context (wfΣ := wfΣ) (typing_wf_local H1).
-  case: h Hh H1 H2 => // [n|s|i u|i k u] _ H1 H2.
+  case: h Hh H1 H2 => // [n|s|kn u|i u|i k u] _ H1 H2.
   + have [d1 [wf1 [Hn1 Hc1]]] := inversion_Rel Σ wfΣ H1.
     have [d2 [wf2 [Hn2 Hc2]]] := inversion_Rel Σ wfΣ H2.
     exists (lift0 (S n) (decl_type d1)), (lift0 (S n) (decl_type d2)).
@@ -440,6 +440,16 @@ elim: Hsc T1 T2 => {c1 c2}.
     exists (tSort (Sort.super s)), (tSort (Sort.super s)).
     split; first by constructor; exact: type_Sort.
     split; first by constructor; exact: type_Sort.
+    by split; [|split; [|split]]; constructor => //; exact: convSpecη_refl.
+  + (* a constant: its declared type, the same on both sides *)
+    have [decl1 [wf1 [Hd1 [Hu1 Hc1]]]] := inversion_Const Σ wfΣ H1.
+    have [decl2 [wf2 [Hd2 [Hu2 Hc2]]]] := inversion_Const Σ wfΣ H2.
+    have ? := declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) Hd1)
+      (declared_constant_to_gen (wfΣ := wfΣ) Hd2).
+    subst decl2.
+    exists (subst_instance u (cst_type decl1)), (subst_instance u (cst_type decl1)).
+    split; first by constructor; apply: type_Const; eauto.
+    split; first by constructor; apply: type_Const; eauto.
     by split; [|split; [|split]]; constructor => //; exact: convSpecη_refl.
   + have [mdecl1 [idecl1 [wf1 [Hd1 [Hu1 Hc1]]]]] := inversion_Ind Σ wfΣ H1.
     have [mdecl2 [idecl2 [wf2 [Hd2 [Hu2 Hc2]]]]] := inversion_Ind Σ wfΣ H2.

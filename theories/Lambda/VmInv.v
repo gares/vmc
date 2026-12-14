@@ -49,7 +49,7 @@
     - [inv_frame] applied to any terms [c1 =η c2]: [(fun x : nat => 0) 0]
       and [(fun x : bool => 0) true] have type [nat], the heads are
       convertible by eta, the arguments have types [nat] and [bool]; now
-      only for terms with the same rigid head (a variable, sort, inductive
+      only for terms with the same rigid head (a variable, sort, constant, inductive
       type or constructor) under pairwise convertible frames
       ([Conv.spine_conv]), which is what the VM has checked when it
       decomposes two stacks. Rigid heads under convertible terms do not

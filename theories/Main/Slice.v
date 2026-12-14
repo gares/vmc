@@ -120,7 +120,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
   PCUICReduction PCUICTyping.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OptimizeCorrect
+  CtableSound.
 From VMC.Machine Require Opcodes.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
@@ -137,9 +138,23 @@ case=> [//|s0 s2 s3 Hst _] Hh.
 by have := step_rel_det _ _ _ _ _ Hst Hh.
 Qed.
 
+(** The values the linker puts in the global data slots of constants
+    ([ge_const_val]) are, like the other global data, neither blocks with
+    a foreign field 1 nor pointers into a block of mutually recursive
+    closures (Refine/'s [gd_tailcall], [gd_noinfix]). The second excludes
+    constants whose value is a fixpoint: the L3 model of the global data
+    does not represent [Infix] pointers. *)
+Definition const_gd_ok (ge : glob_env) : Prop :=
+  forall kn, (forall k, field (ge_const_val ge kn) 1 <> Some (Vforeign k)) /\
+             (forall cps env j, ge_const_val ge kn <> Vinfix cps env j).
+
 Section Slice.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
+(** No constant of [Σ] has an unused parameter (OptimizeCorrect.v). *)
+Context (Hnm : no_masks (ccode Σ)).
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+Hypothesis (Hgdc : const_gd_ok ge).
+Local Abbreviation eval := (eval (ccode Σ)).
 
 (** ** Refinement of L3 runs, for a step relation [vstep]
 
@@ -175,13 +190,14 @@ Definition prog_int32 (prog : list Z) : Prop :=
 (** ** The slice theorem, for any L3 step relation whose runs refine L2 *)
 Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
     t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
     (Hterm : eval ρ lam v)
     (P := compile_program ge lam)
     (Hfv : fv_loaded lam ρ envv)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hrefine : runs_refine vstep (pg_code P) (pg_globals P))
     (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
     (Hrun : relations.rtc (vstep (pg_code P)) σ0 σ1)
@@ -193,8 +209,10 @@ Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
+have Hcc := ccode_soundness Σ wfΣ Hnm.
+have Halias := ccode_alias_ok Σ wfΣ Hnm.
 have [[w [s2 [Hs2 [Hvw [Ew Hh2]]]]] Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak
-  t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hfv.
+  Hcc Halias Hnm t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hfv.
 have Hsafe' : Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
 have [s3 [Hs3 [Hh3 Hr3]]] := Hrefine _ _ _ _ Hload Hrun Hfinal Hsafe'.
@@ -202,7 +220,8 @@ have E : s2 = s3.
   exact: star_from_halt (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
 subst s3.
 have [t' [Hred Hden]] :=
-  eval_sound_otr Σ wfΣ Γ ρ lam v t σ T Hterm (vm_lambda_otr _ _ _ Htrans) Hsubst Htyped.
+  eval_sound_otr Σ wfΣ Γ Hcc ρ lam v t σ T Hterm (vm_lambda_otr _ _ Halias Hnm _ _ Htrans) Hsubst
+    Htyped.
 subst w; exists s2, (st_accu s2), t'.
 by do 6 (split; first by []).
 Qed.
@@ -219,13 +238,14 @@ Qed.
 (** The M1 slice theorem, for runs of [vm_step], i.e. the postcondition of
     [rocq_interprete_slice] (c/src/vm_slice.c). *)
 Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
     (Hterm : eval ρ lam v)
     (P := compile_program ge lam)
     (Hfv : fv_loaded lam ρ envv)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
@@ -238,7 +258,7 @@ Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
-exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv
+exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv Hcs
   (vm_step_runs_refine _ _ Hprog_acc Hprog_int32) Hload Hrun Hfinal.
 Qed.
 
@@ -259,13 +279,14 @@ by move=> /Forall_forall /(_ _ Hin) /=; lia.
 Qed.
 
 Corollary slice_closed t T lam v sp a envv x σ0 σ1 r
-    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Htyped : Σ ;;; Γ |- t : T)
     (Hwf_lam : wf_lam 0 lam)
     (Hterm : eval [] lam v)
     (P := compile_program ge lam)
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
     (Hrun : relations.rtc (Model.vm_step (pg_code P)) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
@@ -278,7 +299,7 @@ Corollary slice_closed t T lam v sp a envv x σ0 σ1 r
 Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
 have := slice_theorem t [] T lam [] v sp a envv x σ0 σ1 r Htrans (Forall2_nil _) Htyped'
-  Hwf_lam Hterm (fv_loaded_closed lam envv Hwf_lam) Hprog_acc Hprog_int32 Hload Hrun Hfinal.
+  Hwf_lam Hterm (fv_loaded_closed lam envv Hwf_lam) Hcs Hprog_acc Hprog_int32 Hload Hrun Hfinal.
 by rw subst_empty.
 Qed.
 
@@ -312,7 +333,7 @@ Lemma globals_tailcall relocs i a k :
   nth_error (globals ge relocs) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof.
 rw /globals nth_error_map.
-case: nth_error => [[ann|[t|s|ind|v]]|] //= [<-] //.
+case: nth_error => [[ann|[t|s|ind|v]|kn]|] //= [<-] //; last exact: (Hgdc kn).1.
 have Hv c : Some (Emit.value_of_sconst c) <> Some (Vforeign k).
   by case: c => [t|tag args] //=; case: Nat.ltb.
 case: v => [t|tag args] //=; case: Nat.ltb => /=.
@@ -330,7 +351,7 @@ Lemma globals_noinfix relocs i a :
   nth_error (globals ge relocs) i = Some a -> forall cps env j, a <> Vinfix cps env j.
 Proof.
 rw /globals nth_error_map.
-case: nth_error => [[ann|[t|s|ind|v]]|] //= [<-] //= cps env j.
+case: nth_error => [[ann|[t|s|ind|v]|kn]|] //= [<-] //= cps env j; last exact: (Hgdc kn).2.
 case: v => [t|tag args] //=; case: Nat.ltb => //=.
 Qed.
 
@@ -361,13 +382,14 @@ Qed.
     hypotheses of [slice_theorem]: [Hgd], the global data are loaded at
     [gdp] in the initial heap. *)
 Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x σ0 σ1 r
-    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
     (Hterm : eval ρ lam v)
     (P := compile_program ge lam)
     (Hfv : fv_loaded lam ρ envv)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
@@ -381,19 +403,20 @@ Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x σ0 σ1 r
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
-exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv
+exact: slice_gen Htrans Hsubst Htyped Hwf_lam Hterm Hfv Hcs
   (vm_step_full_runs_refine _ _ gdp Hprog_acc Hprog_int32 (compile_program_tailcall lam))
   Hload (SimFull.rtc_vm_step_gd _ _ _ _ _ _ _ Hgd Hrun) Hfinal.
 Qed.
 
 Corollary slice_closed_full gdp t T lam v sp a envv x σ0 σ1 r
-    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Htyped : Σ ;;; Γ |- t : T)
     (Hwf_lam : wf_lam 0 lam)
     (Hterm : eval [] lam v)
     (P := compile_program ge lam)
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
     (Hgd : repr_gd (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
@@ -407,7 +430,7 @@ Corollary slice_closed_full gdp t T lam v sp a envv x σ0 σ1 r
 Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
 have := slice_theorem_full gdp t [] T lam [] v sp a envv x σ0 σ1 r Htrans (Forall2_nil _)
-  Htyped' Hwf_lam Hterm (fv_loaded_closed lam envv Hwf_lam) Hprog_acc Hprog_int32 Hload Hgd
+  Htyped' Hwf_lam Hterm (fv_loaded_closed lam envv Hwf_lam) Hcs Hprog_acc Hprog_int32 Hload Hgd
   Hrun Hfinal.
 by rw subst_empty.
 Qed.

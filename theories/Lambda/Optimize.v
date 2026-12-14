@@ -91,7 +91,7 @@ Fixpoint lval_pass (l : lambda) : lambda :=
   | Lfix init defs =>
       Lfix init (map (fun '(mk_lfixdef r ty bd) => mk_lfixdef r (lval_pass ty) (lval_pass bd)) defs)
   | Lproj p c => Lproj p (lval_pass c)
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ => l
+  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end.
 
 (** ** Lifting and substitution *)
@@ -130,7 +130,7 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (csubst s ty) (csubst (sliftn #|defs| s) bd)) defs)
   | Lproj p c => Lproj p (csubst s c)
-  | Lint _ | Lsort _ | Lind _ | Lval _ => l
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end.
 
 (** ** [Genlambda.simplify]
@@ -144,7 +144,7 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
 (** [Genlambda.can_subst]: [Lint] is excluded in OCaml too ("TODO"). *)
 Definition can_subst (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lval _ | Lsort _ | Lind _ => true
+  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lconst _ => true
   | _ => false
   end.
 
@@ -176,7 +176,7 @@ Fixpoint simplify (F : nat) (s : sub) (l : lambda) {struct F} : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (simplify F s ty) (simplify F (sliftn #|defs| s) bd)) defs)
   | Lproj p c => Lproj p (simplify F s c)
-  | Lint _ | Lsort _ | Lind _ | Lval _ => l
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end
   end
 
@@ -223,7 +223,7 @@ with reduce_lapp (F : nat) (sf : sub) (lids : list aname) (body : lambda) (args 
     argument. *)
 Fixpoint lsize (l : lambda) : nat :=
   match l with
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ => 1
+  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => 1
   | Llam _ b => S (lsize b)
   | Lapp f args => S (lsize f + list_sum (map (fun a => S (lsize a)) args))
   | Lmakeblock _ args => S (list_sum (map (fun a => S (lsize a)) args))
@@ -249,7 +249,7 @@ Definition vm_fuel (l : lambda) : nat := 4 * lsize l + 4.
 Fixpoint occurrence (k : nat) (kind : bool) (l : lambda) : option bool :=
   match l with
   | Lrel n => if n =? k then (if kind then Some false else None) else Some kind
-  | Lint _ | Lsort _ | Lind _ | Lval _ => Some kind
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => Some kind
   | Lprod d c =>
       match occurrence k kind d with Some kind => occurrence k kind c | None => None end
   | Llam ids b =>
@@ -312,7 +312,7 @@ Definition occur_once (l : lambda) : bool :=
 (** [Genlambda.is_value] (not [Vmlambda.is_value]) *)
 Definition is_value (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ => true
+  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ | Lconst _ => true
   | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ | Lproj _ _ => false
   end.
 
@@ -338,7 +338,7 @@ Fixpoint remove_let (s : sub) (l : lambda) : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (remove_let s ty) (remove_let (sliftn #|defs| s) bd)) defs)
   | Lproj p c => Lproj p (remove_let s c)
-  | Lint _ | Lsort _ | Lind _ | Lval _ => l
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end.
 
 (** ** [Genlambda.optimize] and [Vmlambda.lambda_of_constr] *)
@@ -349,5 +349,5 @@ Definition optimize (l : lambda) : lambda :=
 Definition vm_lambda (l : lambda) : lambda := optimize (lval_pass l).
 
 (** The lambda term the VM compiles for [t]. *)
-Definition vm_lambda_of_term (Σ : global_env) (t : term) : option lambda :=
-  option_map vm_lambda (lambda_of_term Σ t).
+Definition vm_lambda_of_term (Σ : global_env) (CT : ctable) (t : term) : option lambda :=
+  option_map vm_lambda (lambda_of_term Σ CT t).

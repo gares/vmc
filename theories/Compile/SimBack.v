@@ -78,7 +78,19 @@
     ([Otr.lam_like]), whose type is a product, so it is never matched nor
     passed as a recursive argument; a fixpoint value has at most as many
     arguments as its recursive argument ([Progress.fixok]). The [_halting]
-    theorems without [~ wrong] are in Main/HaltingTyped.v. *)
+    theorems without [~ wrong] are in Main/HaltingTyped.v.
+
+    ** Global constants
+
+    [eval_ok], [eval_sl] and [wrong] read the table [G] of the compiled
+    bodies of the constants. A constant evaluates by the linking
+    hypothesis [const_slots] (Sim.v, a hypothesis of [back_sl], [back] and
+    [compile_program_terminates]): a defined constant to the value of its
+    body, which [const_slots] provides; a [BCconstant] to its
+    accumulator. L1 goes wrong on a constant that is neither
+    ([w_const]: an alias, or a constant missing from [G]). As in
+    SimProgram.v, [compile_program_terminates_ext] runs the program in a
+    code and global data extending its own. *)
 
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
@@ -136,90 +148,96 @@ Definition no_unfold (v : L.value) : Prop :=
     inspections that [eval_sl sl] excludes. With [noslot] these two cases
     are void ([slot noslot v] is [False]). The sub-evaluations are
     [eval_ok] ones (forgetting the slots, [eval_sl_ok]). *)
-Inductive wrong (sl : nat -> Prop) : L.env -> lambda -> Prop :=
-| w_rel ρ n : nth_error ρ n = None -> wrong sl ρ (Lrel n)
-| w_app_args ρ f args : wrong_args sl ρ args -> wrong sl ρ (Lapp f args)
-| w_app_f ρ f args : wrong sl ρ f -> wrong sl ρ (Lapp f args)
+Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
+| w_rel ρ n : nth_error ρ n = None -> wrong G sl ρ (Lrel n)
+| w_app_args ρ f args : wrong_args G sl ρ args -> wrong G sl ρ (Lapp f args)
+| w_app_f ρ f args : wrong G sl ρ f -> wrong G sl ρ (Lapp f args)
 | w_app ρ f args vf vs :
-    eval_args_ok ρ args vs -> eval_ok ρ f vf -> wrong_apply sl vf vs -> wrong sl ρ (Lapp f args)
-| w_makeblock ρ tag args : wrong_args sl ρ args -> wrong sl ρ (Lmakeblock tag args)
-| w_case_scrut ρ ci pt sc brs : wrong sl ρ sc -> wrong sl ρ (Lcase ci pt sc brs)
+    eval_args_ok G ρ args vs -> eval_ok G ρ f vf -> wrong_apply G sl vf vs -> wrong G sl ρ (Lapp f args)
+| w_makeblock ρ tag args : wrong_args G sl ρ args -> wrong G sl ρ (Lmakeblock tag args)
+| w_case_scrut ρ ci pt sc brs : wrong G sl ρ sc -> wrong G sl ρ (Lcase ci pt sc brs)
 | w_case_nomatch ρ ci pt sc brs v :
-    eval_ok ρ sc v -> no_branch brs v -> wrong sl ρ (Lcase ci pt sc brs)
+    eval_ok G ρ sc v -> no_branch brs v -> wrong G sl ρ (Lcase ci pt sc brs)
 | w_case_slot ρ ci pt sc brs v :
-    eval_ok ρ sc v -> slot sl v -> wrong sl ρ (Lcase ci pt sc brs)
+    eval_ok G ρ sc v -> slot sl v -> wrong G sl ρ (Lcase ci pt sc brs)
 | w_case_int ρ ci pt sc brs tag b :
-    eval_ok ρ sc (L.Vint tag) -> nth_error (constant_branches brs) tag = Some b ->
-    wrong sl ρ b -> wrong sl ρ (Lcase ci pt sc brs)
+    eval_ok G ρ sc (L.Vint tag) -> nth_error (constant_branches brs) tag = Some b ->
+    wrong G sl ρ b -> wrong G sl ρ (Lcase ci pt sc brs)
 | w_case_block ρ ci pt sc brs tag vs ids b :
-    eval_ok ρ sc (L.Vblock tag vs) -> 0 < tag ->
+    eval_ok G ρ sc (L.Vblock tag vs) -> 0 < tag ->
     nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) -> #|ids| = #|vs| ->
-    wrong sl (List.rev vs ++ ρ) b -> wrong sl ρ (Lcase ci pt sc brs)
-| w_prod_dom ρ dom codom : wrong sl ρ dom -> wrong sl ρ (Lprod dom codom)
-| w_prod_codom ρ dom codom : wrong sl ρ codom -> wrong sl ρ (Lprod dom codom)
-| w_let_def ρ na d b : wrong sl ρ d -> wrong sl ρ (Llet na d b)
-| w_let_body ρ na d b vd : eval_ok ρ d vd -> wrong sl (vd :: ρ) b -> wrong sl ρ (Llet na d b)
-| w_proj_arg ρ p c : wrong sl ρ c -> wrong sl ρ (Lproj p c)
-| w_proj_nofield ρ p c v : eval_ok ρ c v -> no_field (proj_arg p) v -> wrong sl ρ (Lproj p c)
-| w_proj_slot ρ p c v : eval_ok ρ c v -> slot sl v -> wrong sl ρ (Lproj p c)
+    wrong G sl (List.rev vs ++ ρ) b -> wrong G sl ρ (Lcase ci pt sc brs)
+| w_prod_dom ρ dom codom : wrong G sl ρ dom -> wrong G sl ρ (Lprod dom codom)
+| w_prod_codom ρ dom codom : wrong G sl ρ codom -> wrong G sl ρ (Lprod dom codom)
+| w_let_def ρ na d b : wrong G sl ρ d -> wrong G sl ρ (Llet na d b)
+| w_let_body ρ na d b vd : eval_ok G ρ d vd -> wrong G sl (vd :: ρ) b -> wrong G sl ρ (Llet na d b)
+| w_proj_arg ρ p c : wrong G sl ρ c -> wrong G sl ρ (Lproj p c)
+| w_proj_nofield ρ p c v : eval_ok G ρ c v -> no_field (proj_arg p) v -> wrong G sl ρ (Lproj p c)
+| w_proj_slot ρ p c v : eval_ok G ρ c v -> slot sl v -> wrong G sl ρ (Lproj p c)
+(** A constant that is neither defined nor an accumulator in [G] (an
+    alias, or a constant missing from the table): no rule of [eval_ok]
+    applies. *)
+| w_const ρ kn :
+    (forall m b, G kn <> Some (BCdefined m b)) -> G kn <> Some BCconstant ->
+    wrong G sl ρ (Lconst kn)
 
-with wrong_args (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
-| wa_head ρ l ls : wrong sl ρ l -> wrong_args sl ρ (l :: ls)
-| wa_tail ρ l ls : wrong_args sl ρ ls -> wrong_args sl ρ (l :: ls)
+with wrong_args (G : ctable) (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
+| wa_head ρ l ls : wrong G sl ρ l -> wrong_args G sl ρ (l :: ls)
+| wa_tail ρ l ls : wrong_args G sl ρ ls -> wrong_args G sl ρ (l :: ls)
 
-(** [wrong_apply sl f vs]: applying [f] to [vs] gets stuck. *)
-with wrong_apply (sl : nat -> Prop) : L.value -> list L.value -> Prop :=
-| wap_notfun f vs : ~ is_fun f -> wrong_apply sl f vs
+(** [wrong_apply G sl f vs]: applying [f] to [vs] gets stuck. *)
+with wrong_apply (G : ctable) (sl : nat -> Prop) : L.value -> list L.value -> Prop :=
+| wap_notfun f vs : ~ is_fun f -> wrong_apply G sl f vs
 | wap_exact ρ n b vs :
-    #|vs| = n -> wrong sl (List.rev vs ++ ρ) b -> wrong_apply sl (L.Vclos ρ n b) vs
+    #|vs| = n -> wrong G sl (List.rev vs ++ ρ) b -> wrong_apply G sl (L.Vclos ρ n b) vs
 | wap_over_body ρ n b vs1 vs2 :
-    #|vs1| = n -> vs2 <> [] -> wrong sl (List.rev vs1 ++ ρ) b ->
-    wrong_apply sl (L.Vclos ρ n b) (vs1 ++ vs2)
+    #|vs1| = n -> vs2 <> [] -> wrong G sl (List.rev vs1 ++ ρ) b ->
+    wrong_apply G sl (L.Vclos ρ n b) (vs1 ++ vs2)
 | wap_over ρ n b vs1 vs2 v1 :
-    #|vs1| = n -> vs2 <> [] -> eval_ok (List.rev vs1 ++ ρ) b v1 -> wrong_apply sl v1 vs2 ->
-    wrong_apply sl (L.Vclos ρ n b) (vs1 ++ vs2)
+    #|vs1| = n -> vs2 <> [] -> eval_ok G (List.rev vs1 ++ ρ) b v1 -> wrong_apply G sl v1 vs2 ->
+    wrong_apply G sl (L.Vclos ρ n b) (vs1 ++ vs2)
 (** Fixpoints, following [ok_apply_fix_*]: no function [i] in the block,
     a recursive argument that is neither a constructor nor an accumulator
     (once there are enough arguments), a recursive argument that is a
     bare slot, or the unfolded body goes wrong. *)
 | wap_fix_nodef ρ defs i args vs :
-    nth_error defs i = None -> wrong_apply sl (L.Vfix ρ defs i args) vs
+    nth_error defs i = None -> wrong_apply G sl (L.Vfix ρ defs i args) vs
 | wap_fix_rarg ρ defs i args vs d vr :
     nth_error defs i = Some d -> nth_error (args ++ vs) (lf_rarg d) = Some vr -> no_unfold vr ->
-    wrong_apply sl (L.Vfix ρ defs i args) vs
+    wrong_apply G sl (L.Vfix ρ defs i args) vs
 | wap_fix_slot ρ defs i args vs d vr :
     nth_error defs i = Some d -> nth_error (args ++ vs) (lf_rarg d) = Some vr -> slot sl vr ->
-    wrong_apply sl (L.Vfix ρ defs i args) vs
+    wrong_apply G sl (L.Vfix ρ defs i args) vs
 | wap_fix_exact ρ defs i args vs d ids b vr :
     nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
-    #|args ++ vs| = #|ids| -> wrong sl (List.rev (args ++ vs) ++ L.fix_env ρ defs) b ->
-    wrong_apply sl (L.Vfix ρ defs i args) vs
+    #|args ++ vs| = #|ids| -> wrong G sl (List.rev (args ++ vs) ++ L.fix_env ρ defs) b ->
+    wrong_apply G sl (L.Vfix ρ defs i args) vs
 | wap_fix_over_body ρ defs i args vs vs1 vs2 d ids b vr :
     nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
     args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
-    wrong sl (List.rev vs1 ++ L.fix_env ρ defs) b -> wrong_apply sl (L.Vfix ρ defs i args) vs
+    wrong G sl (List.rev vs1 ++ L.fix_env ρ defs) b -> wrong_apply G sl (L.Vfix ρ defs i args) vs
 | wap_fix_over ρ defs i args vs vs1 vs2 d ids b vr v1 :
     nth_error defs i = Some d -> decompose_Llam (lf_body d) = (ids, b) ->
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
     args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
-    eval_ok (List.rev vs1 ++ L.fix_env ρ defs) b v1 -> wrong_apply sl v1 vs2 ->
-    wrong_apply sl (L.Vfix ρ defs i args) vs.
+    eval_ok G (List.rev vs1 ++ L.fix_env ρ defs) b v1 -> wrong_apply G sl v1 vs2 ->
+    wrong_apply G sl (L.Vfix ρ defs i args) vs.
 
-(** The slot levels are inferred from the goal. *)
-Arguments w_rel {sl}. Arguments w_app_args {sl}. Arguments w_app_f {sl}. Arguments w_app {sl}.
-Arguments w_makeblock {sl}. Arguments w_case_scrut {sl}. Arguments w_case_nomatch {sl}.
-Arguments w_case_slot {sl}. Arguments w_case_int {sl}. Arguments w_case_block {sl}.
-Arguments w_prod_dom {sl}. Arguments w_prod_codom {sl}. Arguments w_let_def {sl}.
-Arguments w_let_body {sl}. Arguments w_proj_arg {sl}. Arguments w_proj_nofield {sl}.
-Arguments w_proj_slot {sl}. Arguments wa_head {sl}. Arguments wa_tail {sl}.
-Arguments wap_notfun {sl}. Arguments wap_exact {sl}. Arguments wap_over_body {sl}.
-Arguments wap_over {sl}. Arguments wap_fix_nodef {sl}. Arguments wap_fix_rarg {sl}.
-Arguments wap_fix_slot {sl}. Arguments wap_fix_exact {sl}. Arguments wap_fix_over_body {sl}.
-Arguments wap_fix_over {sl}.
+(** The table and the slot levels are inferred from the goal. *)
+Arguments w_rel {G sl}. Arguments w_app_args {G sl}. Arguments w_app_f {G sl}. Arguments w_app {G sl}.
+Arguments w_makeblock {G sl}. Arguments w_case_scrut {G sl}. Arguments w_case_nomatch {G sl}.
+Arguments w_case_slot {G sl}. Arguments w_case_int {G sl}. Arguments w_case_block {G sl}.
+Arguments w_prod_dom {G sl}. Arguments w_prod_codom {G sl}. Arguments w_let_def {G sl}.
+Arguments w_let_body {G sl}. Arguments w_proj_arg {G sl}. Arguments w_proj_nofield {G sl}.
+Arguments w_proj_slot {G sl}. Arguments wa_head {G sl}. Arguments wa_tail {G sl}.
+Arguments wap_notfun {G sl}. Arguments wap_exact {G sl}. Arguments wap_over_body {G sl}.
+Arguments wap_over {G sl}. Arguments wap_fix_nodef {G sl}. Arguments wap_fix_rarg {G sl}.
+Arguments wap_fix_slot {G sl}. Arguments wap_fix_exact {G sl}. Arguments wap_fix_over_body {G sl}.
+Arguments wap_fix_over {G sl}. Arguments w_const {G sl}.
 
-Lemma not_wrong_fun {sl} f vs : ~ wrong_apply sl f vs -> is_fun f.
+Lemma not_wrong_fun {G sl} f vs : ~ wrong_apply G sl f vs -> is_fun f.
 Proof. by case: f => // *; match goal with H : ~ _ |- _ => case: H; apply: wap_notfun => - [] end. Qed.
 
 (** Without slots, a match or a recursive argument never is a bare slot. *)
@@ -227,42 +245,6 @@ Lemma noslot_not v : ~ slot noslot v.
 Proof. by case=> n [_ []]. Qed.
 
 (** ** [~ wrong] is weaker than L1 termination *)
-
-Lemma app_split_len {A} (l1 l2 l1' l2' : list A) :
-  l1 ++ l2 = l1' ++ l2' -> #|l1| = #|l1'| -> l1 = l1' /\ l2 = l2'.
-Proof.
-elim: l1 l1' => [|x l1 IH] [|x' l1'] //= E [Hl].
-by case: E => -> /IH /(_ Hl) [-> ->].
-Qed.
-
-Combined Scheme eval_ok_all_mut from eval_ok_mut, eval_args_ok_mut, apply_ok_mut.
-
-(** [eval_ok] is deterministic. *)
-(** Contradictions on the lengths of non-empty argument lists. *)
-Ltac len_contra :=
-  repeat match goal with Hv : ?l <> [] |- _ =>
-    is_var l; destruct l; [by case: Hv|clear Hv] end;
-  repeat match goal with H : context [#|_ ++ _|] |- _ => rw length_app in H end;
-  simpl in *; lia.
-
-(** Identify the function of the block, its body and its recursive
-    argument given by two rules for the same fixpoint. *)
-Ltac unify_eqs :=
-  repeat match goal with
-  | H1 : ?x = Some ?a, H2 : ?x = Some ?b |- _ =>
-      assert_fails (constr_eq a b); rw H1 in H2; injection H2; clear H2; intros; subst
-  | H1 : ?x = (?i1, ?b1), H2 : ?x = (?i2, ?b2) |- _ =>
-      assert_fails (constr_eq (i1, b1) (i2, b2)); rw H1 in H2; injection H2;
-      clear H2; intros; subst
-  end.
-
-(** Two splits of the same list at the same length. *)
-Ltac split_same :=
-  match goal with E1 : ?l = ?a1 ++ ?b1, E2 : ?l = ?a2 ++ ?b2 |- _ =>
-    assert_fails (constr_eq a1 a2); rw E1 in E2;
-    let F1 := fresh in let F2 := fresh in
-    have [F1 F2] := app_split_len _ _ _ _ E2 ltac:(congruence); subst
-  end.
 
 Lemma no_unfold_ctor v : no_unfold v -> L.is_ctor_value v -> False.
 Proof. by case: v => //= t vs ->. Qed.
@@ -283,65 +265,6 @@ Ltac fix_contra :=
   | match goal with E : _ ++ _ = _ ++ _ |- _ =>
       have := f_equal (@length _) E; rw !length_app => ?; len_contra end ].
 
-Lemma eval_ok_det :
-  (forall ρ t v, eval_ok ρ t v -> forall v', eval_ok ρ t v' -> v = v') /\
-  (forall ρ ts vs, eval_args_ok ρ ts vs -> forall vs', eval_args_ok ρ ts vs' -> vs = vs') /\
-  (forall f vs v, apply_ok f vs v -> forall v', apply_ok f vs v' -> v = v').
-Proof.
-apply: eval_ok_all_mut.
-- by move=> ρ n v E v' H; inversion H; congruence.
-- by move=> ρ ids b v' H; inversion H.
-- move=> ρ f args vf vs v _ IHa _ IHf _ IHp v' H; inversion H; subst.
-  have E1 := IHa _ ltac:(eassumption); have E2 := IHf _ ltac:(eassumption); subst.
-  exact: IHp.
-- by move=> ρ tag v' H; inversion H.
-- by move=> ρ tag args vs _ IHa v' H; inversion H; subst; rw (IHa _ ltac:(eassumption)).
-- move=> ρ ci pt sc brs tag b v _ IHs Hb _ IHb v' H; inversion H; subst;
-    have E := IHs _ ltac:(eassumption); try discriminate E.
-  case: E => ?; subst; apply: IHb; congruence.
-- move=> ρ ci pt sc brs tag vs ids b v _ IHs Ht Hb _ _ IHb v' H; inversion H; subst;
-    have E := IHs _ ltac:(eassumption); try discriminate E.
-  case: E => ? ?; subst; apply: IHb; congruence.
-- move=> ρ ci pt sc brs a args _ IHs v' H; inversion H; subst;
-    have E := IHs _ ltac:(eassumption); try discriminate E.
-  by case: E => ? ?; subst.
-- by move=> ρ s0 v' H; inversion H.
-- by move=> ρ ind v' H; inversion H.
-- move=> ρ d cd vd vc _ IHd _ IHc v' H; inversion H; subst.
-  by rw (IHd _ ltac:(eassumption)) (IHc _ ltac:(eassumption)).
-- move=> ρ na d b vd v _ IHd _ IHb v' H; inversion H; subst.
-  have E := IHd _ ltac:(eassumption); subst; exact: IHb.
-- by move=> ρ c0 v' H; inversion H.
-- by move=> ρ init defs v' H; inversion H.
-- move=> ρ p c tag vs v _ IHc Hn v' H; inversion H; subst;
-    have E := IHc _ ltac:(eassumption); try discriminate E.
-  by case: E => ? ?; subst; congruence.
-- move=> ρ p c a args _ IHc v' H; inversion H; subst;
-    have E := IHc _ ltac:(eassumption); try discriminate E.
-  by case: E => ? ?; subst.
-- by move=> ρ vs' H; inversion H.
-- move=> ρ l ls v vs _ IHl _ IHls vs' H; inversion H; subst.
-  by rw (IHl _ ltac:(eassumption)) (IHls _ ltac:(eassumption)).
-- move=> ρ n b vs v Hne Hn _ IHb v' H; inversion H; subst; first [exact: IHb|lia|len_contra].
-- move=> ρ n b vs Hne Hn v' H; inversion H; subst; first [done|lia|len_contra].
-- move=> ρ n b vs1 vs2 v1 v Hne1 Hn Hne2 _ IHb _ IHa v' H; inversion H; subst;
-    try solve [lia|len_contra].
-  match goal with E : _ ++ _ = _ ++ _ |- _ =>
-    have [E1 E2] := app_split_len _ _ _ _ E ltac:(congruence) end; subst.
-  have E := IHb _ ltac:(eassumption); subst; exact: IHa.
-- by move=> a args vs Hne v' H; inversion H.
-- by move=> ρ defs i args vs d Hne Hd Hle v' H; inversion H; subst; unify_eqs; fix_contra.
-- by move=> ρ defs i args vs d a aargs Hne Hd Hn v' H; inversion H; subst; unify_eqs; fix_contra.
-- move=> ρ defs i args vs d ids b vr v Hne Hd Hb Hn Hc Hl _ IHb v' H; inversion H; subst; unify_eqs;
-    first [exact: IHb|fix_contra].
-- by move=> ρ defs i args vs d ids b vr Hne Hd Hb Hn Hc Hl v' H; inversion H; subst; unify_eqs;
-    fix_contra.
-- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v Hne Hd Hb Hn Hc E Hl1 Hne2 _ IHb _ IHa v' H;
-    inversion H; subst; unify_eqs; try solve [fix_contra].
-  split_same; have E1 := IHb _ ltac:(eassumption); subst; exact: IHa.
-Qed.
-
-
 Combined Scheme eval_sl_all_mut from eval_sl_mut, eval_args_sl_mut, apply_sl_mut.
 
 (** A bare slot is an accumulator, never a constructor. *)
@@ -350,13 +273,13 @@ Proof. by case=> n [-> _]. Qed.
 
 (** An evaluation does not go wrong: [~ wrong sl] (L1 progress) is
     implied by L1 termination without inspecting slots. *)
-Lemma eval_sl_not_wrong sl :
-  (forall ρ t v, eval_sl sl ρ t v -> ~ wrong sl ρ t) /\
-  (forall ρ ts vs, eval_args_sl sl ρ ts vs -> ~ wrong_args sl ρ ts) /\
-  (forall f vs v, apply_sl sl f vs v -> ~ wrong_apply sl f vs).
+Lemma eval_sl_not_wrong G sl :
+  (forall ρ t v, eval_sl G sl ρ t v -> ~ wrong G sl ρ t) /\
+  (forall ρ ts vs, eval_args_sl G sl ρ ts vs -> ~ wrong_args G sl ρ ts) /\
+  (forall f vs v, apply_sl G sl f vs v -> ~ wrong_apply G sl f vs).
 Proof.
-have [Hde [Hda Hdp]] := eval_ok_det.
-have [Ho [Hoa Hop]] := eval_sl_ok sl.
+have [Hde [Hda Hdp]] := eval_ok_det G.
+have [Ho [Hoa Hop]] := eval_sl_ok G sl.
 have Hsi : forall t, ~ slot sl (L.Vint t) by move=> t [n [E _]].
 have Hsb : forall t vs, ~ slot sl (L.Vblock t vs) by move=> t vs [n [E _]].
 apply: eval_sl_all_mut.
@@ -396,6 +319,10 @@ apply: eval_sl_all_mut.
   + by case: (Hsb tag vs).
 - move=> ρ p c a args Hs IHs Hns H; inversion H; subst => //;
     have E := Hde _ _ _ (Ho _ _ _ Hs) _ ltac:(eassumption); subst => //.
+- move=> ρ kn m b v Hg _ H; inversion H; subst.
+  by match goal with Hn : forall _ _, _ <> _ |- _ => exact: Hn _ _ Hg end.
+- move=> ρ kn Hg H; inversion H; subst.
+  by match goal with Hn : _ <> Some BCconstant |- _ => exact: Hn Hg end.
 - by move=> ρ H; inversion H.
 - by move=> ρ l ls v vs _ IHl _ IHls H; inversion H; subst.
 - move=> ρ n b vs v Hne Hn _ IHb H; inversion H; subst; first [done|lia|len_contra].
@@ -423,12 +350,12 @@ apply: eval_sl_all_mut.
 Qed.
 
 (** Without slots: [~ wrong noslot] is implied by L1 termination. *)
-Lemma eval_ok_not_wrong :
-  (forall ρ t v, eval_ok ρ t v -> ~ wrong noslot ρ t) /\
-  (forall ρ ts vs, eval_args_ok ρ ts vs -> ~ wrong_args noslot ρ ts) /\
-  (forall f vs v, apply_ok f vs v -> ~ wrong_apply noslot f vs).
+Lemma eval_ok_not_wrong G :
+  (forall ρ t v, eval_ok G ρ t v -> ~ wrong G noslot ρ t) /\
+  (forall ρ ts vs, eval_args_ok G ρ ts vs -> ~ wrong_args G noslot ρ ts) /\
+  (forall f vs v, apply_ok G f vs v -> ~ wrong_apply G noslot f vs).
 Proof.
-have [H1 [H2 H3]] := eval_sl_not_wrong noslot; have [O1 [O2 O3]] := eval_ok_sl.
+have [H1 [H2 H3]] := eval_sl_not_wrong G noslot; have [O1 [O2 O3]] := eval_ok_sl G.
 split; last split.
 - by move=> ρ t v /O1 /H1.
 - by move=> ρ ts vs /O2 /H2.
@@ -489,19 +416,33 @@ End Fin.
 (** ** The converse simulation, code in context *)
 
 (** Forgetting the slots. *)
-Lemma ok_of_sl {sl} ρ t v : eval_sl sl ρ t v -> eval_ok ρ t v.
-Proof. exact: (proj1 (eval_sl_ok sl)). Qed.
+Lemma ok_of_sl {G sl} ρ t v : eval_sl G sl ρ t v -> eval_ok G ρ t v.
+Proof. exact: (proj1 (eval_sl_ok G sl)). Qed.
 
-Lemma ok_of_args_sl {sl} ρ ts vs : eval_args_sl sl ρ ts vs -> eval_args_ok ρ ts vs.
-Proof. exact: (proj1 (proj2 (eval_sl_ok sl))). Qed.
+Lemma ok_of_args_sl {G sl} ρ ts vs : eval_args_sl G sl ρ ts vs -> eval_args_ok G ρ ts vs.
+Proof. exact: (proj1 (proj2 (eval_sl_ok G sl))). Qed.
 
-Lemma eval_args_sl_length {sl} ρ ls vs : eval_args_sl sl ρ ls vs -> #|ls| = #|vs|.
+Lemma eval_args_sl_length {G sl} ρ ls vs : eval_args_sl G sl ρ ls vs -> #|ls| = #|vs|.
 Proof. by move/ok_of_args_sl/eval_args_ok_length. Qed.
 
 Section Back.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 (** The slot levels (Sim.v, [Section Rel]). *)
 Variable (sl : nat -> Prop).
+(** The compiled bodies of the global constants, and the linking
+    hypothesis on their global data slots (Sim.v). *)
+Variable (G : ctable).
+Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
+
+#[local] Abbreviation eval_ok := (eval_ok G).
+#[local] Abbreviation eval_args_ok := (eval_args_ok G).
+#[local] Abbreviation apply_ok := (apply_ok G).
+#[local] Abbreviation eval_sl := (eval_sl G).
+#[local] Abbreviation eval_args_sl := (eval_args_sl G).
+#[local] Abbreviation apply_sl := (apply_sl G).
+#[local] Abbreviation wrong := (wrong G).
+#[local] Abbreviation wrong_args := (wrong_args G).
+#[local] Abbreviation wrong_apply := (wrong_apply G).
 
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation Placed := (Placed ge c gd lpos).
@@ -517,7 +458,7 @@ Variable (sl : nat -> Prop).
 #[local] Abbreviation env_at := (env_at ge c gd lpos ak sl).
 #[local] Abbreviation cenv_ok_fenv := (cenv_ok_fenv lpos ak sl).
 #[local] Abbreviation fix_unfold_entry := (fix_unfold_entry ge c gd lpos ak sl).
-#[local] Abbreviation sim := (sim_sl ge c gd lpos ak sl).
+#[local] Abbreviation sim := (sim_sl ge c gd lpos ak sl G Hcs).
 #[local] Abbreviation compile_lam_makeblock := (compile_lam_makeblock ge).
 #[local] Abbreviation compile_lam_app := (compile_lam_app ge).
 #[local] Abbreviation compile_lam_prod := (compile_lam_prod ge lpos ak sl).
@@ -528,7 +469,7 @@ Variable (sl : nat -> Prop).
 #[local] Abbreviation branch_at := (branch_at ge c gd lpos).
 #[local] Abbreviation reach_switch := (reach_switch ge c gd lpos).
 #[local] Abbreviation branch_env := (branch_env ge c gd lpos ak sl).
-#[local] Abbreviation app_prefix := (app_prefix ge c gd lpos ak sl).
+#[local] Abbreviation app_prefix := (app_prefix ge c gd lpos ak sl G).
 #[local] Abbreviation clos_entry := (clos_entry ge c gd lpos ak sl).
 #[local] Abbreviation fun_enter := (fun_enter ge c gd lpos ak sl).
 #[local] Abbreviation call_body := (call_body ge c gd lpos ak sl).
@@ -1294,7 +1235,7 @@ Lemma back_eval n :
 Proof.
 move=> Hb.
 elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
-  |ci pt sc brs _ IHsc IHc IHb|s0|ind|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx] ρ.
+  |ci pt sc brs _ IHsc IHc IHb|s0|ind|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx|kn] ρ.
 - move=> Hnw r sz cont code st st' FV tt s R /Nat.ltb_lt Hk *.
   have [v Hv] : exists v, nth_error ρ k = Some v.
     by case E: (nth_error ρ k) => [v|]; [exists v|move/nth_error_None: E; lia].
@@ -1334,6 +1275,15 @@ elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
 - (* a block of fixpoints: CLOSUREREC *)
   by move=> *; eexists; apply: sl_fix.
 - exact: back_proj.
+- (* a constant: its global data slot (GETGLOBAL); a defined constant
+     evaluates by the linking hypothesis *)
+  move=> Hnw *.
+  case Eg: (G kn) => [[m b|kn'|]|].
+  + have [v [Hv _]] := (Hcs kn).1 _ _ Eg.
+    by exists v; apply: sl_const Eg Hv.
+  + by exfalso; apply: Hnw; apply: w_const => [m b|]; rw Eg.
+  + by eexists; apply: sl_const_accu.
+  + by exfalso; apply: Hnw; apply: w_const => [m b|]; rw Eg.
 Qed.
 
 Lemma back_level n :
@@ -1362,6 +1312,15 @@ End Back.
 
 Section Back0.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
+Variable (G : ctable).
+Hypothesis (Hcs : const_slots ge c gd lpos ak noslot G).
+
+#[local] Abbreviation eval_ok := (eval_ok G).
+#[local] Abbreviation eval_args_ok := (eval_args_ok G).
+#[local] Abbreviation apply_ok := (apply_ok G).
+#[local] Abbreviation wrong := (wrong G).
+#[local] Abbreviation wrong_args := (wrong_args G).
+#[local] Abbreviation wrong_apply := (wrong_apply G).
 
 #[local] Abbreviation Placed := (Placed ge c gd lpos).
 #[local] Abbreviation matchk := (matchk ge c gd lpos).
@@ -1404,8 +1363,8 @@ Theorem back n :
   (forall ρ t, B_eval_ok n ρ t) /\ (forall ρ ls, B_args_ok n ρ ls) /\
   (forall f vs, B_apply_ok n f vs).
 Proof.
-have [H1 [H2 H3]] := back_sl ge c gd lpos ak noslot n.
-have [O1 [O2 O3]] := eval_sl_ok noslot.
+have [H1 [H2 H3]] := back_sl ge c gd lpos ak noslot G Hcs n.
+have [O1 [O2 O3]] := eval_sl_ok G noslot.
 split; [|split].
 - move=> ρ t Hnw r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr Hsh
     Hfin.
@@ -1428,48 +1387,68 @@ End Back0.
 
 Section Program.
 Variables (ge : glob_env) (lam : lambda) (ak : nat -> nat).
+Variable (G : ctable).
 
 (** If the machine started on the compiled program (as in
-    [compile_program_correct]) reaches a state where it cannot continue,
-    and the evaluation of the term does not go wrong, then the term
-    evaluates. *)
-Theorem compile_program_terminates ρ sp a envv x s' :
-  wf_lam #|ρ| lam -> ~ wrong noslot ρ lam ->
+    [compile_program_correct_ext]: in a code and global data extending
+    the program's) reaches a state where it cannot continue, and the
+    evaluation of the term does not go wrong, then the term evaluates. *)
+Theorem compile_program_terminates_ext ρ sp a envv x s' c gd lpos :
+  wf_lam #|ρ| lam -> ~ wrong G noslot ρ lam ->
   let P := compile_program ge lam in
+  prefix (pg_code P) c -> prefix (pg_globals P) gd ->
+  (forall l, In l (prog_labels ge lam) -> lpos l = prog_lpos ge lam l) ->
+  const_slots ge c gd lpos ak noslot G ->
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0) ->
-  star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' ->
-  final (pg_code P) (pg_globals P) s' ->
-  exists v, eval_ok ρ lam v.
+       vrel ge c gd lpos ak noslot v0 w0) ->
+  star c gd (mkState (Cpos 0) sp a envv x) s' ->
+  final c gd s' ->
+  exists v, eval_ok G ρ lam v.
 Proof.
-move=> Hwf Hnw P HFV Hs Hf.
+move=> Hwf Hnw.
+have Hpl := program_placed_ext ge lam ak _ _ _ c gd lpos Hwf.
+rw /compile_program.
+case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hg Hl Hcs HFV Hs Hf.
 have [n Hfin] := fin_of_star _ _ _ _ Hs Hf.
-have Hpl := program_placed ge lam ak _ _ _ Hwf.
-move: Hfin HFV; rw /P /compile_program.
-case Em: to_memory Hpl => [code relocs] Hpl /= Hfin HFV.
-have {}Hpl := Hpl _ _ erefl.
+have {}Hpl := Hpl _ _ erefl Hc Hg Hl.
 move: Hpl HFV; rw /prog_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.
 have Hfuns := placed_segments _ _ _ _ _ _ Hpf.
 set R := mkRegs sp a envv x.
-have [s1 [Hs1 Hm1]] := ens_step ge code (globals ge relocs) (prog_lpos ge lam) _ _ _ R Hp0.
+have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hp0.
 have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl
   ltac:(by []).
-have Henv : env_rel ge code (globals ge relocs) (prog_lpos ge lam) ak noslot ρ empty_comp_env 0
-    (List.rev (fv_rev (cs_fv st))) R.
+have Henv : env_rel ge c gd lpos ak noslot ρ empty_comp_env 0 (List.rev (fv_rev (cs_fv st))) R.
   split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.
   split; first by rw /rec_rel /= => j Hj; lia.
   move=> q j Hq; split; last exact: HFV.
   have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
   by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
-exact: (proj1 (back ge code (globals ge relocs) (prog_lpos ge lam) ak n)) ρ lam Hnw
+exact: (proj1 (back ge c gd lpos ak G Hcs n)) ρ lam Hnw
   empty_comp_env 0 [Kstop] code0 init_cstate st _ 0 s1 R Hwf Ecl erefl
   ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
   ltac:(by split => //; split => // i pos; rw nth_error_nil) Hm1 Henv (le_n 0)
   (tail_ret_none [Kstop] 0 erefl) (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hfin Hs1).
+Qed.
+
+(** The program alone. *)
+Theorem compile_program_terminates ρ sp a envv x s' :
+  wf_lam #|ρ| lam -> ~ wrong G noslot ρ lam ->
+  let P := compile_program ge lam in
+  const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G ->
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0) ->
+  star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' ->
+  final (pg_code P) (pg_globals P) s' ->
+  exists v, eval_ok G ρ lam v.
+Proof.
+move=> Hwf Hnw P Hcs HFV Hs Hf.
+exact: compile_program_terminates_ext ρ sp a envv x s' _ _ (prog_lpos ge lam) Hwf Hnw
+  (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs HFV Hs Hf.
 Qed.
 
 End Program.

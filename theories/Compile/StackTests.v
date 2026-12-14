@@ -21,7 +21,7 @@ Definition ok (l : lambda) : bool :=
 Example tests_ok :
   forallb ok [t1; t2; t3; Lapp t3 [Lrel 0; int 5]; t4; Lapp t4 [blk 2 [int 7; int 8]]; t5; t6; t7;
               Lapp t7 [int 0; int 1; int 2; int 3; int 4]; t8; t9; t10; t12_match; t13; t14;
-              t15; t16; t18] = true.
+              t15; t16; t18; t21] = true.
 Proof. by vm_compute. Qed.
 
 (** [fun x => C1 x ... x] with [n] arguments: a block of [n] fields, whose

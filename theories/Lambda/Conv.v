@@ -33,7 +33,8 @@
       [min n1 n2] fresh variables and the results are compared.
     - [conv_atom]: inductive types are compared by name and their stacks by
       shape ([compare_stack]) and contents ([conv_stack]); variables (the
-      [RelKey] case of [Aid]) by level; sorts with [compare_sort Σ Conv],
+      [RelKey] case of [Aid]) by level; constants (the [ConstKey] case) by
+      name; sorts with [compare_sort Σ Conv],
       PCUIC's own comparison of sorts, ignoring the stacks, as
       [sort_cmp_universes] does.
     - [conv_stack] compares the zippers innermost first: arguments with
@@ -114,11 +115,19 @@
       VM relies on: [vm_inv]'s [frame_rel] on [F_proj] frames, discharged
       for the "same type" instance by [VmInv.em_frame_proj]. There is no
       eta for records, neither in the VM's test nor in [convSpecη].
+    - {b Global constants.} The evaluation reads the table [ccode Σ] of
+      the compiled bodies of the constants (Ctable.v): the re-entries are
+      [eval (ccode Σ)] and [apply (ccode Σ)]. A constant without compiled
+      body is the accumulator of the atom [Aconst kn] (the VM's
+      [Aid (ConstKey kn)]): [conv_atom] compares two such atoms by name
+      ([equiv_id_key], [QConstant.equal]) and their stacks by shape and
+      contents, as for variables ([ca_const]); a constant against another
+      kind of atom is not convertible. Only the empty universe instance
+      occurs ([convert_instances] is not modelled).
     - {b Out of the fragment} (M4): cofixpoints ([Vcofix], [conv_cofix]),
-      constants and section variables
-      ([Aid ConstKey/VarKey/EvarKey]), primitive integers, floats, strings
-      and arrays. There are no such values in L1, so these cases are absent
-      (values of those kinds would be non-convertible).
+      section variables ([Aid VarKey/EvarKey]), primitive integers,
+      floats, strings and arrays. There are no such values in L1, so these
+      cases are absent (values of those kinds would be non-convertible).
 
     ** Soundness
 
@@ -193,7 +202,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICRedTypeIrrelevance PCUICInduction PCUICClosedTyp PCUICInversion PCUICConversion
   PCUICSpine PCUICClassification PCUICValidity.
 From VMC.Spec Require Import ConvEta.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect ConvLift.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OptimizeCorrect ConvLift.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -278,19 +287,22 @@ Definition fix_bodies (k : nat) (ρ : env) (defs : list lfixdef) : list value :=
 
 (** [Vm.apply_switch]: running the code of a match on a constructor value;
     the dispatch of [eval_case_int] and [eval_case_block]. *)
-Inductive run_switch (ρ : env) (brs : lam_branches) : value -> value -> Prop :=
+Inductive run_switch (G : ctable) (ρ : env) (brs : lam_branches) : value -> value -> Prop :=
 | rs_int tag b w :
     nth_error (constant_branches brs) tag = Some b ->
-    eval ρ b w ->
-    run_switch ρ brs (Vint tag) w
+    eval G ρ b w ->
+    run_switch G ρ brs (Vint tag) w
 | rs_block tag vs ids b w :
     0 < tag ->
     nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
-    eval (List.rev vs ++ ρ) b w ->
-    run_switch ρ brs (Vblock tag vs) w.
+    eval G (List.rev vs ++ ρ) b w ->
+    run_switch G ρ brs (Vblock tag vs) w.
 
 Section Port.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Local Abbreviation eval := (eval (ccode Σ)).
+Local Abbreviation apply := (apply (ccode Σ)).
+Local Abbreviation run_switch := (run_switch (ccode Σ)).
 
 (** The reloc table of a match ([sw_annot.rtbl]): the tag and arity of each
     constructor of the matched inductive type, in declaration order. *)
@@ -360,6 +372,10 @@ with conv_atom : nat -> atom -> list zipper -> atom -> list zipper -> Prop :=
 | ca_rel k l stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack k stk1 stk2 ->
     conv_atom k (Arel l) stk1 (Arel l) stk2
+(** [Aid (ConstKey kn)]: the same constant ([equiv_id_key]) *)
+| ca_const k kn stk1 stk2 :
+    compare_stack stk1 stk2 -> conv_stack k stk1 stk2 ->
+    conv_atom k (Aconst kn) stk1 (Aconst kn) stk2
 | ca_sort k s1 s2 stk1 stk2 :
     compare_sort Σ Conv s1 s2 ->
     conv_atom k (Asort s1) stk1 (Asort s2) stk2
@@ -481,13 +497,14 @@ Definition clos_term (t : term) : Prop := exists ρ n b, denote Σ (Vclos ρ n b
 
 Definition conv_sq (Γ : context) (t u : term) : Prop := ∥ Σ ;;; Γ |- t =η u ∥.
 
-(** [c1] and [c2] have the same rigid head (a variable, a sort, an
-    inductive type or a constructor) under frames that are pairwise
+(** [c1] and [c2] have the same rigid head (a variable, a sort, a
+    constant, an inductive type or a constructor) under frames that are pairwise
     convertible: the arguments, and for matches the same annotation and
     universe instance, convertible parameters, the same binder contexts up
     to names, convertible return types and branches. This is what the VM
     has established when it decomposes two stacks (accumulators, whose head
-    atoms are variables, sorts and inductive types, and constructors), or
+    atoms are variables, sorts, constants without compiled body and
+    inductive types, and constructors), or
     the same function of two blocks of fixpoints with compared types and
     bodies ([sc_fix]: applied fixpoints, and fixpoints stuck on their
     recursive argument, whose frame [F_fix] is an application,
@@ -501,7 +518,7 @@ Definition conv_sq (Γ : context) (t u : term) : Prop := ∥ Σ ;;; Γ |- t =η 
     a let-bound variable (convertible by delta, beta and eta, applied to
     [0] and [true]). *)
 Definition rigid_head (h : term) : Prop :=
-  match h with tRel _ | tSort _ | tInd _ _ | tConstruct _ _ _ => True | _ => False end.
+  match h with tRel _ | tSort _ | tConst _ _ | tInd _ _ | tConstruct _ _ _ => True | _ => False end.
 
 Inductive spine_conv (Γ : context) : term -> term -> Prop :=
 | sc_head h : rigid_head h -> spine_conv Γ h h
@@ -677,7 +694,16 @@ Qed.
 Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
-Local Abbreviation lot := (lambda_of_term Σ).
+(** The table of compiled bodies of [Σ]: its bodies are code for the
+    bodies of their constants ([ccode_sound]), its aliases unfold to the
+    constants they name and it erases no argument ([alias_ok],
+    [no_masks], OptimizeCorrect.v; for the translation only). *)
+Context (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hnm : no_masks (ccode Σ)).
+Local Abbreviation lot := (lambda_of_term Σ (ccode Σ)).
+Local Abbreviation eval := (eval (ccode Σ)).
+Local Abbreviation eval_args := (eval_args (ccode Σ)).
+Local Abbreviation apply := (apply (ccode Σ)).
+Local Abbreviation run_switch := (run_switch (ccode Σ)).
 Local Abbreviation den := (den Σ).
 Local Abbreviation wt_in := (wt_in Σ).
 Local Abbreviation conv_sq := (conv_sq Σ).
@@ -711,12 +737,12 @@ Lemma eval_den Γ k ρ l v s σ :
 Proof.
   move=> He El /Forall2_den_reindex Hρ Hok Hcl [Γ' [Hlb [T HT]]].
   have He' := eval_reindex k _ _ _ He.
-  have [t' [Hr Hd]] := eval_sound_otr Σ wfΣ Γ' _ _ _ _ _ _ He' El Hρ HT.
+  have [t' [Hr Hd]] := eval_sound_otr Σ wfΣ Γ' Hcc _ _ _ _ _ _ He' El Hρ HT.
   exists t'; split; first exact: ctx_lb_red Hlb Hr.
   split => //.
   move: Hok; rw ok_split => /andP [Hc Hl].
   rw /ok (eval_levels k _ _ _ He Hl) andbT -(codeok_ren (fun l => k - S l)).
-  apply: (eval_codeok _ _ _ (eval_wt_ar Σ wfΣ Γ' _ _ _ _ _ He' El Hρ (iswelltyped HT))).
+  apply: (eval_codeok _ _ _ (ccode_closed Σ wfΣ Hcc) (eval_wt_ar Σ wfΣ Γ' Hcc _ _ _ _ _ He' El Hρ (iswelltyped HT))).
   - rw forallb_map; apply: forallb_impl_Forall Hc.
     by apply/Forall_forall => x _; rw /reindex codeok_ren.
   - by rw length_map.
@@ -1432,7 +1458,7 @@ Proof.
     by rw zip_app zip_apps. }
   apply: (proj2 (value_atom_ind
     (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
-    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _)) => //.
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _)) => //.
   - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
   - by move=> n args; apply: simple.
   - move=> acc ci ρ pt brs IHacc _ args.
@@ -1441,7 +1467,7 @@ Proof.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb | | | |]; subst.
+    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb | | | | |]; subst.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcpt] Hcbrs] _]
                              /andP [/andP [Hlacc Hlρ] _]].
     have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
@@ -1460,7 +1486,7 @@ Proof.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [| | | |? tacc ? σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl|]; subst.
+    inversion Ha as [| | | |? tacc ? σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl| |]; subst.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcd] Hcf] _]
                              /andP [/andP [/andP [Hlacc Hlρ] Hlf] _]].
     have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
@@ -1479,13 +1505,14 @@ Proof.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [| | | | |? tacc p Hacc]; subst.
+    inversion Ha as [| | | | |? tacc p Hacc|]; subst.
     move: Hok; rw /ok /= => /andP [/andP [Hcacc _] /andP [Hlacc _]].
     have := IHacc a' args' erefl _ h stk' tacc (F_proj p :: map F_app ts ++ st)
       Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
     rw -zip_apps -zip_app; apply.
     + by constructor.
     + by rw /= Hsok1.
+  - by move=> kn args; apply: simple.
 Qed.
 
 (** A sort is never applied nor matched in a well-typed term. *)
@@ -2377,6 +2404,9 @@ Proof.
   - move=> k l stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
     + by move=> h H h' H'; inversion H; inversion H'.
     + by move=> h H; inversion H.
+  - move=> k kn stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
+    + by move=> h H h' H'; inversion H; inversion H'.
+    + by move=> h H; inversion H.
   - by move=> k s1 s2 stk1 stk2 Hs; exact: sort_sound.
   - by move=> k; exact: stack_nil_sound.
   - by move=> k args1 stk1 args2 stk2 _ IHa Hcs IHs; exact: stack_app_sound.
@@ -2458,11 +2488,14 @@ Qed.
     accepts; if [t1] and [t2] are compared as the VM may compare them
     ([R Γ t1 t2]), then [t1 =η t2]. *)
 Theorem conv_term_sound Γ t1 t2 l1 l2 v1 v2 :
-  vm_lambda_of_term Σ t1 = Some l1 -> vm_lambda_of_term Σ t2 = Some l2 ->
+  vm_lambda_of_term Σ (ccode Σ) t1 = Some l1 -> vm_lambda_of_term Σ (ccode Σ) t2 = Some l2 ->
   eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
   R Γ t1 t2 -> conv_val Σ #|Γ| v1 v2 ->
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
-Proof. by move=> /vm_lambda_otr E1 /vm_lambda_otr E2; apply: conv_term_sound_otr. Qed.
+Proof.
+by move=> /(vm_lambda_otr _ _ Halias Hnm) E1 /(vm_lambda_otr _ _ Halias Hnm) E2;
+  apply: conv_term_sound_otr.
+Qed.
 
 (** The same for the unoptimised translation ([lambda_of_term]). *)
 Corollary conv_term_sound_lot Γ t1 t2 l1 l2 v1 v2 :
@@ -2470,6 +2503,8 @@ Corollary conv_term_sound_lot Γ t1 t2 l1 l2 v1 v2 :
   eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
   R Γ t1 t2 -> conv_val Σ #|Γ| v1 v2 ->
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
-Proof. by move=> /lot_otr E1 /lot_otr E2; apply: conv_term_sound_otr. Qed.
+Proof.
+by move=> /(lot_otr _ _ Halias Hnm) E1 /(lot_otr _ _ Halias Hnm) E2; apply: conv_term_sound_otr.
+Qed.
 
 End Sound.

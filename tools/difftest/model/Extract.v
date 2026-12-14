@@ -11,7 +11,7 @@ From Stdlib Require Import Extraction ExtrOcamlBasic List.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes Environment.
 From MetaRocq.PCUIC Require Import PCUICAst.
-From VMC.Lambda Require Import Syntax Optimize Conv ConvFun.
+From VMC.Lambda Require Import Syntax Optimize Ctable Conv ConvFun.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 Import ListNotations.
 
@@ -42,11 +42,28 @@ Definition vm_mib (npars : nat) (bodies : list (list nat)) : mutual_inductive_bo
      ind_bodies := map vm_oib bodies; ind_universes := Monomorphic_ctx;
      ind_variance := None |}.
 
-(** [pcuic_env [(kn, npars, [arities of the constructors of each body])]]. *)
-Definition pcuic_env (decls : list (kername * nat * list (list nat))) : global_env_ext :=
+(** A monomorphic constant with the body [b] ([None]: an axiom or an
+    opaque constant); the translation reads only the body and the
+    universes. *)
+Definition vm_cb (b : option term) : constant_body :=
+  {| cst_type := dummy_type; cst_body := b; cst_universes := Monomorphic_ctx;
+     cst_relevance := Relevant |}.
+
+(** [pcuic_env [(kn, npars, [arities of the constructors of each body])]
+    [(kn, body)]]: the constants are given newest first (a body names
+    only older constants), after the inductive types. *)
+Definition pcuic_env (decls : list (kername * nat * list (list nat)))
+    (consts : list (kername * option term)) : global_env_ext :=
   ({| universes := ContextSet.empty;
-      declarations := map (fun '(kn, npars, bodies) => (kn, InductiveDecl (vm_mib npars bodies))) decls;
+      declarations :=
+        map (fun '(kn, b) => (kn, ConstantDecl (vm_cb b))) consts ++
+        map (fun '(kn, npars, bodies) => (kn, InductiveDecl (vm_mib npars bodies))) decls;
       retroknowledge := Retroknowledge.empty |}, Monomorphic_ctx).
+
+(** The code the VM runs for [t], with the compiled bodies of the
+    constants of [Σ] ([Ctable.ccode]). *)
+Definition vm_code_of_term (Σ : global_env) (t : term) : option lambda :=
+  vm_lambda_of_term Σ (ccode Σ) t.
 
 Definition vm_assum (na : aname) : context_decl := vass na dummy_type.
 
@@ -63,10 +80,10 @@ Definition vm_case (ind : inductive) (npar : nat) (params : list term) (pctx : l
     flags. *)
 Definition vm_conv_closed (Σ : global_env_ext) (sort_eqb : sort -> sort -> bool)
     (fuel : nat) (l1 l2 : lambda) : option bool :=
-  @conv_closed_fun default_checker_flags Σ sort_eqb fuel l1 l2.
+  @conv_closed_fun default_checker_flags Σ (ccode Σ) sort_eqb fuel l1 l2.
 
 Extraction Language OCaml.
 
 Extraction "vmc_model.ml" Bytegen.compile Emit.to_memory Emit.compile_program
   Optimize.optimize
-  pcuic_env vm_case vm_lambda_of_term vm_conv_closed eval_fun rtbl.
+  pcuic_env vm_case vm_code_of_term vm_conv_closed eval_fun rtbl.

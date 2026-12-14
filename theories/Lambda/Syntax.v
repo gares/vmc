@@ -49,6 +49,15 @@
       ([Kproj (Projection.Repr.arg p)]), only the index [proj_arg p] is
       used by the compiler and the evaluation, the rest relates the code
       to PCUIC's [tProj].
+    - [Lconst kn] has no universe instance: only [tConst kn []] is
+      translated (Translate.v); the universe-polymorphic case of
+      [vmbytegen.ml] ([compile_get_global] with a non-empty instance,
+      [Ksubstinstance]) is not modelled. As in genlambda, the node names
+      the constant after [get_alias] (never a [BCalias] constant); what
+      the constant stands for (its compiled body, or an accumulator) is in
+      the table [ctable] of the compiled bodies of the global environment
+      ([body_code] below, the [const_body_code] of the kernel's
+      environment).
     - [Lval] carries a structured constant [sconst] for genlambda's ['v]
       ([Vmlambda.lval], the hash and the OCaml value of a pre-built
       block). The constant is a tree of constant constructors ([SCint]) and
@@ -126,6 +135,8 @@ Inductive lambda : Type :=
     (** the function [init] of a block of mutual fixpoints *)
 | Lproj (p : projection) (c : lambda)
     (** the primitive projection [p] of [c] *)
+| Lconst (kn : kername)
+    (** the global constant [kn] (empty universe instance) *)
 .
 
 Abbreviation lam_branches := (lam_branches_gen lambda).
@@ -206,5 +217,70 @@ Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (lift_lam k n ty) (lift_lam k (#|defs| + n) bd)) defs)
   | Lproj p c => Lproj p (lift_lam k n c)
-  | Lint _ | Lsort _ | Lind _ | Lval _ => l
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end.
+
+(** ** Compiled bodies of global constants
+
+    [Vmemitcodes.body_code], as the model sees it: the code of a defined
+    constant ([BCdefined]: the mask of its used parameters and the lambda
+    term its bytecode was compiled from), an alias ([BCalias], the
+    constant whose body is the constant [kn]), or an accumulator
+    ([BCconstant]: axioms, opaque constants, and constants left
+    uncompiled, [BCuncompiled], which the linker treats alike,
+    [Vmsymtable.slot_for_getglobal]). A [ctable] is the [const_body_code]
+    field of every constant of the environment. *)
+Inductive body_code :=
+| BCdefined (mask : list bool) (code : lambda)
+| BCalias (kn : kername)
+| BCconstant.
+
+Definition ctable := kername -> option body_code.
+
+(** ** Free variables and the mask of unused parameters *)
+
+(** [k] (0-based) occurs free in [l]: [k + 1] is in [Genlambda.free_rels l]. *)
+Fixpoint occurs (k : nat) (l : lambda) : bool :=
+  match l with
+  | Lrel i => i =? k
+  | Llam ids b => occurs (#|ids| + k) b
+  | Lapp f args => occurs k f || existsb (occurs k) args
+  | Lmakeblock _ args => existsb (occurs k) args
+  | Lcase _ pt sc (mk_lam_branches cs bs) =>
+      occurs k pt || occurs k sc || existsb (occurs k) cs ||
+      existsb (fun '(ids, b) => occurs (#|ids| + k) b) bs
+  | Lprod d c => occurs k d || occurs k c
+  | Llet _ d b => occurs k d || occurs (S k) b
+  | Lfix _ defs =>
+      existsb (fun d => occurs k (lf_type d) || occurs (#|defs| + k) (lf_body d)) defs
+  | Lproj _ c => occurs k c
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => false
+  end.
+
+(** [Vmbytegen.skip_suffix]: drops the trailing [true]s. *)
+Fixpoint skip_suffix_aux (l : list bool) : option (list bool) :=
+  match l with
+  | [] => None
+  | b :: l =>
+    match skip_suffix_aux l with
+    | None => if b then None else Some [b]
+    | Some l => Some (b :: l)
+    end
+  end.
+
+Definition skip_suffix (l : list bool) : list bool :=
+  match skip_suffix_aux l with None => [] | Some l => l end.
+
+(** The mask of [Vmbytegen.compile] (vmbytegen.ml:922-930): the parameter
+    [i] (0-based, outermost first) of the code [lam] of a constant body is
+    used when its variable, [arity - i - 1] (0-based) in the body under the
+    abstraction ([decompose_Llam]), occurs free there. *)
+Definition body_mask (lam : lambda) : list bool :=
+  let '(params, body) := decompose_Llam lam in
+  let arity := #|params| in
+  skip_suffix (map (fun i => occurs (arity - i - 1) body) (seq 0 arity)).
+
+(** Whether the argument [i] of an application of a constant of mask
+    [mask] is kept ([Genlambda.lambda_of_app]: positions past the mask are
+    kept). *)
+Definition mask_keep (mask : list bool) (i : nat) : bool := nth i mask true.

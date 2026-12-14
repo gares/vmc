@@ -47,9 +47,13 @@ Section Fix.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 (** The function slots the values may hold ([Sim.vr_slot]). *)
 Variable (sl : nat -> Prop).
+(** The compiled bodies of the constants, and the linking hypothesis. *)
+Variable (G : ctable).
+Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
 
 #[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
 #[local] Abbreviation star := (star c gd).
+#[local] Abbreviation eval_sl := (eval_sl G).
 
 Lemma wf_fix_type n i defs j d :
   wf_lam n (Lfix i defs) -> nth_error defs j = Some d -> wf_lam n (lf_type d).
@@ -88,7 +92,7 @@ have Henv : env_rel ge c gd lpos ak sl ρ comp_env_fix_type 0 FVT R.
   exists v0, w0; split; first by rw /=.
   split=> //. rw /R; cbn [r_env]; rw -Hlen (fixv_field_env lpos ak sl) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
-have := (proj1 (sim_sl ge c gd lpos ak sl)) _ _ _ Hev comp_env_fix_type 0 [Kstop] tcode st1 st2 FVT 0 s1 R
+have := (proj1 (sim_sl ge c gd lpos ak sl G Hcs)) _ _ _ Hev comp_env_fix_type 0 [Kstop] tcode st1 st2 FVT 0 s1 R
   (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns cenv_ok_fix_type Hm1 Henv ltac:(rw /=; lia)
   (tail_ret_none [Kstop] 0 erefl).
 rw /Post /= => -[w [s' [Hs' [Hvw Hm']]]].
@@ -103,6 +107,8 @@ End Fix.
 
 Section L3.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+Variable (G : ctable).
+Hypothesis (Hgdc : const_gd_ok ge).
 
 (** L1 → L3 for the types of a block of fixpoints: every run of the C
     loop from a state representing [fixtype_state] that reaches STOP
@@ -110,12 +116,13 @@ Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word
 Theorem fixtype_reentry_l3 sl lam gdp ρ defs i lbls tcs FVT fvs j d tc v rest σ0 σ1 r
     (P := compile_program ge lam)
     (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl G)
     (Hfc : fix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT)
     (Hwf : wf_lam #|ρ| (Lfix i defs))
     (HFV : forall q j, nth_error FVT q = Some (FVrel j) ->
        exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w)
     (Hd : nth_error defs j = Some d) (Htc : nth_error tcs j = Some tc)
-    (Hev : eval_sl sl ρ (lf_type d) v)
+    (Hev : eval_sl G sl ρ (lf_type d) v)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0
@@ -125,10 +132,10 @@ Theorem fixtype_reentry_l3 sl lam gdp ρ defs i lbls tcs FVT fvs j d tc v rest �
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
-have [s' [Hs [Hh Hv]]] := fixtype_reentry ge _ _ _ ak sl ρ defs i lbls tcs FVT fvs j d tc v rest
+have [s' [Hs [Hh Hv]]] := fixtype_reentry ge _ _ _ ak sl G Hcs ρ defs i lbls tcs FVT fvs j d tc v rest
   Hfc Hwf HFV Hd Htc Hev.
 exists (st_accu s'); split => //.
-exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge lam) Hs Hh Hload
+exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge Hgdc lam) Hs Hh Hload
   Hgd Hrun Hfinal.
 Qed.
 

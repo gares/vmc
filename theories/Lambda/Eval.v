@@ -47,8 +47,27 @@
       [acc], the [ATOM_PROJ_TAG] block [[Val_int(n) | acc]] built by PROJ
       (rocq_interp.c:1183-1196; [Zproj n] in vmvalues.ml). As in the VM it
       records only the index of the field, not the record type.
-    The other atoms of the VM (cofixpoint atoms, [Aid] for constants and
-    section variables) come with the constructs that create them.
+    - [Aconst kn]: the global constant [kn] when it has no compiled body
+      (an axiom, an opaque or an uncompiled constant): the accumulator
+      [Vmvalues.val_of_constant kn] the linker puts in the global data,
+      whose atom is [Aid (ConstKey kn)] (tag [ATOM_ID_TAG]).
+    The other atoms of the VM (cofixpoint atoms, [Aid] for section
+    variables) come with the constructs that create them.
+
+    Global constants: evaluation is parameterised by the table [G] of
+    the compiled bodies of the constants ([ctable], Syntax.v; the
+    [const_body_code] of the kernel's environment). [Lconst kn] evaluates
+    to what the linker puts in the global data slot of [kn]
+    ([Vmsymtable.slot_for_getglobal]): for a defined constant
+    ([BCdefined]) the value of its code, run in the empty environment
+    ([eval_to_patch]: constant bodies are closed); for the others
+    ([BCconstant]) the accumulator of the atom [Aconst kn]. The VM
+    computes the value once, at link time, and caches it in the slot;
+    evaluation is deterministic, so evaluating the body at each
+    occurrence gives the same value. [Lconst] never names an alias
+    ([BCalias]): genlambda resolves aliases ([get_alias]), so there is no
+    rule for them (the linker's [BCalias] case is never reached from
+    genlambda's code).
 
     A primitive projection [Lproj p c] (PROJ [proj_arg p],
     rocq_interp.c:1151-1205) reads the field [proj_arg p] of the block
@@ -131,7 +150,8 @@ with atom : Type :=
 | Asort (s : sort)
 | Aind (ind : inductive)
 | Afix (acc : value) (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value)
-| Aproj (n : nat) (acc : value).
+| Aproj (n : nat) (acc : value)
+| Aconst (kn : kername).
 
 Abbreviation env := (list value).
 
@@ -165,6 +185,9 @@ Fixpoint value_of_sconst (c : sconst) : value :=
   | SCint tag => Vint tag
   | SCblock tag args => Vblock tag (map value_of_sconst args)
   end.
+
+Section Eval.
+Context (G : ctable).
 
 Inductive eval : env -> lambda -> value -> Prop :=
 | eval_rel ρ n v :
@@ -215,6 +238,12 @@ Inductive eval : env -> lambda -> value -> Prop :=
 | eval_proj_accu ρ p c a args :
     eval ρ c (Vaccu a args) ->
     eval ρ (Lproj p c) (Vaccu (Aproj (proj_arg p) (Vaccu a args)) [])
+| eval_const ρ kn mask b v :
+    G kn = Some (BCdefined mask b) -> eval [] b v ->
+    eval ρ (Lconst kn) v
+| eval_const_accu ρ kn :
+    G kn = Some BCconstant ->
+    eval ρ (Lconst kn) (Vaccu (Aconst kn) [])
 
 with eval_args : env -> list lambda -> list value -> Prop :=
 | eval_args_nil ρ : eval_args ρ [] []
@@ -272,3 +301,17 @@ with apply : value -> list value -> value -> Prop :=
 Scheme eval_mut := Induction for eval Sort Prop
   with eval_args_mut := Induction for eval_args Sort Prop
   with apply_mut := Induction for apply Sort Prop.
+
+End Eval.
+
+Arguments eval_rel {G}. Arguments eval_lam {G}. Arguments eval_app {G}.
+Arguments eval_int {G}. Arguments eval_makeblock {G}. Arguments eval_case_int {G}.
+Arguments eval_case_block {G}. Arguments eval_case_accu {G}. Arguments eval_sort {G}.
+Arguments eval_inductive {G}. Arguments eval_prod {G}. Arguments eval_let {G}.
+Arguments eval_val {G}. Arguments eval_fix {G}. Arguments eval_proj {G}.
+Arguments eval_proj_accu {G}. Arguments eval_const {G}. Arguments eval_const_accu {G}.
+Arguments eval_args_nil {G}. Arguments eval_args_cons {G}.
+Arguments apply_exact {G}. Arguments apply_partial {G}. Arguments apply_over {G}.
+Arguments apply_accu {G}. Arguments apply_fix_partial {G}. Arguments apply_fix_accu {G}.
+Arguments apply_fix_exact {G}. Arguments apply_fix_grab {G}. Arguments apply_fix_over {G}.
+Arguments eval_mut {G}. Arguments eval_args_mut {G}. Arguments apply_mut {G}.

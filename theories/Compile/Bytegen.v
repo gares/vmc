@@ -2,7 +2,8 @@
 
     A port of rocq/kernel/vmbytegen.ml on the lambda IR
     ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase], [Lsort],
-    [Lind], [Lprod], [Llet], [Lval], [Lfix], [Lproj], theories/Lambda/Syntax.v). Each
+    [Lind], [Lprod], [Llet], [Lval], [Lfix], [Lproj], [Lconst],
+    theories/Lambda/Syntax.v). Each
     definition names the OCaml function it
     mirrors; the code follows the OCaml one statement by statement.
 
@@ -46,6 +47,16 @@
       over the branches: label numbers differ, the emitted code does not
       (every such branch starts with [Kacc 0], so [label_code] always
       creates a fresh label there).
+    - [Lconst kn] (no universe instance, Syntax.v) is compiled as
+      [Kgetglobal kn]: OCaml's [compile_constant] with no argument is
+      [comp_app] with zero arguments, i.e. [compile_get_global], which
+      with an empty instance only repeats [set_max_stack_size sz] and
+      emits [Kgetglobal kn]. An application [Lapp (Lconst kn) args] is
+      compiled by the generic [Lapp] case: OCaml's [compile_constant]
+      ([vmbytegen.ml:637]) is [comp_app] with [compile_get_global] as the
+      code of the head, which is what [compile_lam] gives on [Lconst kn]
+      (the same [set_max_stack_size] calls, the same code), so both paths
+      agree.
     - Only the [uclosed] case of [Vmbytegen.compile] is ported (no
       universe instance, [env.uinstance = Global]). The mask of [compile]
       (unused arguments) is not computed.
@@ -66,6 +77,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes.
+From VMC.Machine Require Values.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -395,11 +407,21 @@ Fixpoint compile_fv (cenv : comp_env) (l : list fv_elem) (sz : nat)
     ([Vmsymtable.slot_for_str_cst], [Vmvalues.obj_of_str_const]) puts in
     the global data: the VM never inspects them, the abstract machine
     represents them as foreign values [Vforeign k] (Values.v), and these
-    fields give their names [k] (used by [Emit.globals]). *)
+    fields give their names [k] (used by [Emit.globals]).
+
+    Global constants: [ge_const_key kn] names the OCaml value
+    [ConstKey kn] carried by the [ATOM_ID_TAG] atom of the accumulator
+    [Vmvalues.val_of_constant kn] of a constant without compiled body;
+    [ge_const_val kn] is the value the linker puts in the global data slot
+    of [kn] ([Vmsymtable.slot_for_getglobal]): the linking model. What it
+    must be (the value of the compiled body, or that accumulator) is a
+    hypothesis of the simulation ([const_slots], Sim.v). *)
 Record glob_env := mk_glob_env {
   ge_rtbl : inductive -> reloc_table;
   ge_sort_key : sort -> nat;
-  ge_ind_key : inductive -> nat }.
+  ge_ind_key : inductive -> nat;
+  ge_const_key : kername -> nat;
+  ge_const_val : kername -> Values.value }.
 
 (** ** Matches *)
 
@@ -431,6 +453,11 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
   | Lsort s => compile_structured_constant (Const_sort s) sz cont
 
   | Lval v => compile_structured_constant (Const_val v) sz cont
+
+  | Lconst kn =>
+      (* [compile_constant] with no argument, i.e. [compile_get_global]
+         with an empty instance (see the header) *)
+      ret (Kgetglobal kn :: cont)
 
   | Llet _ def body =>
       (* OCaml evaluates the argument, the code of the body, first *)

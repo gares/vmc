@@ -1,10 +1,20 @@
 (** * L1: translation from PCUIC terms to the lambda IR
 
-    [lambda_of_term Σ t] follows [Genlambda.Make.lambda_of_constr]
+    [lambda_of_term Σ CT t] follows [Genlambda.Make.lambda_of_constr]
     (rocq/kernel/genlambda.ml) on the fragment: [tRel], [tLambda], [tApp],
     [tConstruct], [tCase] (with its return predicate), [tSort], [tInd],
-    [tProd], [tFix] and [tProj] (genlambda's [Lproj (Projection.repr p, c)]). It returns [None] outside the fragment (in
-    particular on [tCoFix]).
+    [tProd], [tFix], [tProj] (genlambda's [Lproj (Projection.repr p, c)])
+    and [tConst kn []]. It returns [None] outside the fragment (in
+    particular on [tCoFix]). [CT] is the table of the compiled bodies of
+    the constants of the environment ([ctable], Syntax.v; the
+    [const_body_code] that genlambda reads with [get_alias]).
+    - A constant is translated as in [Genlambda.lambda_of_app]: its aliases
+      are followed ([get_alias]), and its arguments at the positions the
+      mask of its compiled body marks unused are replaced by the dummy
+      [Lint 0], untranslated ([mask_args]). Constants marked
+      [Register Inline] ([const_inline_code]), which genlambda unfolds,
+      do not exist in MetaRocq's environments; primitive constants are out
+      of the fragment.
 
     Known gaps and deviations (M1):
     - The IR produced here is genlambda's before its pre-built values
@@ -88,7 +98,7 @@ Definition is_assumption_context (Γ : context) : bool :=
   forallb (fun d => match decl_body d with None => true | Some _ => false end) Γ.
 
 Section Translation.
-Context (Σ : global_env).
+Context (Σ : global_env) (CT : ctable).
 
 (** [Genlambda.makeblock], without the inductive type and the [Lval]
     optimisation: [nparams] parameters are still expected, [args]
@@ -165,6 +175,48 @@ Definition lambda_of_case (ci : case_info) (p : predicate term) (brs : list (bra
   | None => None
   end.
 
+(** [Genlambda.get_alias]: follows the aliases ([BCalias]) of the table
+    of compiled bodies and returns the constant reached and the mask of
+    its used parameters ([BCdefined]; empty for [BCconstant]). The chain of
+    aliases is bounded by the number of declarations of [Σ] (an alias
+    names an earlier constant); on a longer chain the translation fails. *)
+Fixpoint get_alias (fuel : nat) (kn : kername) : option (kername * list bool) :=
+  match CT kn with
+  | Some (BCalias kn') =>
+    match fuel with
+    | 0 => None
+    | S fuel => get_alias fuel kn'
+    end
+  | Some (BCdefined mask _) => Some (kn, mask)
+  | Some BCconstant => Some (kn, [])
+  | None => None
+  end.
+
+(** The arguments of a constant after [Genlambda.lambda_of_app]'s erasure of
+    unused arguments: an argument whose position is masked is replaced by
+    the dummy [Lint 0] (without being translated). *)
+Definition mask_args (mask : list bool) (largs : list (option lambda)) : list (option lambda) :=
+  mapi (fun i a => if mask_keep mask i then a else Some (Lint 0)) largs.
+
+(** The [Const] case of [Genlambda.lambda_of_app], given the translations
+    [largs] of the arguments: [Lconst] of the constant after its aliases,
+    applied to the arguments it uses and to dummies ([mask_args]). Only the
+    empty universe instance is translated. *)
+Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option lambda))
+    : option lambda :=
+  match u with
+  | [] =>
+    match get_alias #|declarations Σ| kn with
+    | Some (kn', mask) =>
+      match opt_list (mask_args mask largs) with
+      | Some las => Some (mkLapp (Lconst kn') las)
+      | None => None
+      end
+    | None => None
+    end
+  | _ => None
+  end.
+
 (** [lambda_of_constr]. An application is traversed down its spine
     ([lambda_of_app]): a constructor head drops the parameters, any other
     head [f] gives [Lapp (lambda_of_term f) args]. Since [f] is not an
@@ -182,6 +234,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
       match f with
       | tApp g b => spine g (lambda_of_term b :: largs)
       | tConstruct ind c _ => lambda_of_construct ind c largs
+      | tConst kn u => lambda_of_const kn u largs
       | _ =>
         match lambda_of_term f, opt_list largs with
         | Some lf, Some las => Some (Lapp lf las)
@@ -190,6 +243,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
       end in
     spine f [lambda_of_term a]
   | tConstruct ind c _ => lambda_of_construct ind c []
+  | tConst kn u => lambda_of_const kn u []
   | tCase ci p c brs =>
     match lambda_of_term c with
     | Some lc =>
@@ -234,14 +288,15 @@ End Translation.
 (** ** Unfolding lemmas *)
 
 Section Unfold.
-Context (Σ : global_env).
-Local Abbreviation lot := (lambda_of_term Σ).
+Context (Σ : global_env) (CT : ctable).
+Local Abbreviation lot := (lambda_of_term Σ CT).
 
 (** The spine traversal of [lambda_of_term], as a top-level function. *)
 Fixpoint lambda_of_spine (f : term) (largs : list (option lambda)) : option lambda :=
   match f with
   | tApp g b => lambda_of_spine g (lot b :: largs)
   | tConstruct ind c _ => lambda_of_construct Σ ind c largs
+  | tConst kn u => lambda_of_const Σ CT kn u largs
   | _ =>
     match lot f, opt_list largs with
     | Some lf, Some las => Some (Lapp lf las)
@@ -323,14 +378,24 @@ Qed.
 Definition isConstruct (t : term) : bool :=
   match t with tConstruct _ _ _ => true | _ => false end.
 
+Definition isConst (t : term) : bool :=
+  match t with tConst _ _ => true | _ => false end.
+
+Lemma lot_mkApps_const kn u args :
+  lot (mkApps (tConst kn u) args) = lambda_of_const Σ CT kn u (map lot args).
+Proof.
+  case: args => [|a args] //.
+  by rw lot_mkApps_spine.
+Qed.
+
 Lemma lot_mkApps_other h args :
-  ~~ isApp h -> ~~ isConstruct h -> args <> [] ->
+  ~~ isApp h -> ~~ isConstruct h -> ~~ isConst h -> args <> [] ->
   lot (mkApps h args) =
   match lot h, opt_list (map lot args) with
   | Some lf, Some las => Some (Lapp lf las)
   | _, _ => None
   end.
-Proof. by move=> Ha Hc /lot_mkApps_spine ->; case: h Ha Hc. Qed.
+Proof. by move=> Ha Hc Hk /lot_mkApps_spine ->; case: h Ha Hc Hk. Qed.
 
 End Unfold.
 
@@ -360,8 +425,8 @@ Proof.
 Qed.
 
 Section Spec.
-Context (Σ : global_env).
-Local Abbreviation lot := (lambda_of_term Σ).
+Context (Σ : global_env) (CT : ctable).
+Local Abbreviation lot := (lambda_of_term Σ CT).
 
 (** [ctor_info Σ ind c mib oib cdecl tag]: constructor [c] of [ind] is
     declared by [mib], [oib], [cdecl] and has tag [tag]. *)
@@ -378,7 +443,7 @@ Inductive lot_spec : term -> lambda -> Prop :=
     lot t1 = Some b -> ~~ isLlam b ->
     lot_spec (tLambda na A t1) (Llam [na] b)
 | ls_app h args lf las :
-    ~~ isApp h -> ~~ isConstruct h -> args <> [] ->
+    ~~ isApp h -> ~~ isConstruct h -> ~~ isConst h -> args <> [] ->
     lot h = Some lf -> Forall2 (fun a l => lot a = Some l) args las ->
     lot_spec (mkApps h args) (Lapp lf las)
 | ls_ctor_params ind c u pars mib oib cdecl tag :
@@ -417,11 +482,15 @@ Inductive lot_spec : term -> lambda -> Prop :=
     lot A = Some ld -> lot B = Some lc ->
     lot_spec (tProd na A B) (Lprod ld (Llam [na] lc))
 | ls_fix mfix i defs :
-    lambda_of_fixdefs Σ mfix = Some defs ->
+    lambda_of_fixdefs Σ CT mfix = Some defs ->
     lot_spec (tFix mfix i) (Lfix i defs)
 | ls_proj p c lc :
     lot c = Some lc ->
-    lot_spec (tProj p c) (Lproj p lc).
+    lot_spec (tProj p c) (Lproj p lc)
+| ls_const kn args kn' mask las :
+    get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
+    opt_list (mask_args mask (map lot args)) = Some las ->
+    lot_spec (mkApps (tConst kn []) args) (mkLapp (Lconst kn') las).
 
 Lemma lookup_constructor_inductive ind c mib oib cdecl :
   lookup_constructor Σ ind c = Some (mib, oib, cdecl) ->
@@ -483,9 +552,12 @@ Proof.
     + move=> na A t1 _ /=; case E: (lot t1) => [lb|] // [<-].
       case: lb E => /=; try by move=> *; apply: ls_lam_one.
       by move=> ids b E; apply: ls_lam_merge.
+    + move=> kn [|? ?] _ //=.
+      case E: (get_alias _ _ _) => [[kn' mask]|] // [<-].
+      exact: (ls_const _ [] _ _ [] E).
     + by move=> ind [|? ?] _ //= [<-]; constructor.
     + by move=> ind c u _; exact: (lot_construct_spec _ _ _ []).
-    + move=> ci p c brs _; rw (lot_tCase _ ci p c brs).
+    + move=> ci p c brs _; rw (lot_tCase _ _ ci p c brs).
       case Ec: (lot c) => [lc|] //; rw /lambda_of_case.
       case Ei: (lookup_inductive _ _) => [[mib oib]|] //.
       case: Nat.eqb_spec => // Hn.
@@ -495,14 +567,18 @@ Proof.
     + move=> p c _ /=; case E: (lot c) => [lc|] // [<-].
       exact: ls_proj.
     + move=> mfix i _; rw lot_tFix.
-      case E: (lambda_of_fixdefs _ _) => [defs|] // [<-].
+      case E: (lambda_of_fixdefs _ _ _) => [defs|] // [<-].
       exact: ls_fix.
-  - case Hc: (isConstruct h).
-    + case: h Hh Hc => // ind c u _ _; rw lot_mkApps_construct.
+  - case Hk: (isConst h).
+      case: h Hh Hk => // kn u _ _; rw lot_mkApps_const /lambda_of_const.
+      case: u => // ; case E: (get_alias _ _ _) => [[kn' mask]|] //.
+      by case E': (opt_list _) => // [las] [<-]; exact: ls_const E E'.
+    case Hc: (isConstruct h).
+    + case: h Hh Hc Hk => // ind c u _ _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.
-    + rw lot_mkApps_other //; first by rw Hc.
+    + rw lot_mkApps_other //; first (by rw Hc); first by rw Hk.
       case Eh: (lot h) => [lf|] //; case Eo: (opt_list _) => [las|] // [<-].
-      apply: ls_app => //; first by rw Hc.
+      apply: ls_app => //; first (by rw Hc); first by rw Hk.
       exact: opt_list_map_Forall2.
 Qed.
 

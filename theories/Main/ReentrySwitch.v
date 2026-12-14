@@ -45,47 +45,55 @@ Module L := VMC.Lambda.Eval.
 
     [Conv.run_switch] with [eval_ok] (and, for a block, the arity of the
     branch is the number of fields, as in [ok_case_block]). *)
-Inductive run_switch_ok (ρ : L.env) (brs : lam_branches) : L.value -> L.value -> Prop :=
+Inductive run_switch_ok (G : ctable) (ρ : L.env) (brs : lam_branches) :
+    L.value -> L.value -> Prop :=
 | rso_int tag b v :
-    nth_error (constant_branches brs) tag = Some b -> eval_ok ρ b v ->
-    run_switch_ok ρ brs (L.Vint tag) v
+    nth_error (constant_branches brs) tag = Some b -> eval_ok G ρ b v ->
+    run_switch_ok G ρ brs (L.Vint tag) v
 | rso_block tag vs ids b v :
     0 < tag -> nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
-    #|ids| = #|vs| -> eval_ok (List.rev vs ++ ρ) b v ->
-    run_switch_ok ρ brs (L.Vblock tag vs) v.
+    #|ids| = #|vs| -> eval_ok G (List.rev vs ++ ρ) b v ->
+    run_switch_ok G ρ brs (L.Vblock tag vs) v.
 
 (** The same with [eval_sl]: the branch inspects no function slot. *)
-Inductive run_switch_sl (sl : nat -> Prop) (ρ : L.env) (brs : lam_branches) :
+Inductive run_switch_sl (G : ctable) (sl : nat -> Prop) (ρ : L.env) (brs : lam_branches) :
     L.value -> L.value -> Prop :=
 | rss_int tag b v :
-    nth_error (constant_branches brs) tag = Some b -> eval_sl sl ρ b v ->
-    run_switch_sl sl ρ brs (L.Vint tag) v
+    nth_error (constant_branches brs) tag = Some b -> eval_sl G sl ρ b v ->
+    run_switch_sl G sl ρ brs (L.Vint tag) v
 | rss_block tag vs ids b v :
     0 < tag -> nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
-    #|ids| = #|vs| -> eval_sl sl (List.rev vs ++ ρ) b v ->
-    run_switch_sl sl ρ brs (L.Vblock tag vs) v.
+    #|ids| = #|vs| -> eval_sl G sl (List.rev vs ++ ρ) b v ->
+    run_switch_sl G sl ρ brs (L.Vblock tag vs) v.
 
-Lemma run_switch_ok_sl ρ brs a v : run_switch_ok ρ brs a v -> run_switch_sl noslot ρ brs a v.
+Lemma run_switch_ok_sl G ρ brs a v :
+  run_switch_ok G ρ brs a v -> run_switch_sl G noslot ρ brs a v.
 Proof.
 case=> [tag b v' Hb He|tag vs ids b v' Ht Hb Hl He].
-- exact: rss_int Hb (eval_ok_sl.1 _ _ _ He).
-- exact: rss_block Ht Hb Hl (eval_ok_sl.1 _ _ _ He).
+- exact: rss_int Hb ((eval_ok_sl G).1 _ _ _ He).
+- exact: rss_block Ht Hb Hl ((eval_ok_sl G).1 _ _ _ He).
 Qed.
 
-Lemma run_switch_sl_ok sl ρ brs a v : run_switch_sl sl ρ brs a v -> run_switch_ok ρ brs a v.
+Lemma run_switch_sl_ok G sl ρ brs a v :
+  run_switch_sl G sl ρ brs a v -> run_switch_ok G ρ brs a v.
 Proof.
 case=> [tag b v' Hb He|tag vs ids b v' Ht Hb Hl He].
-- exact: rso_int Hb ((eval_sl_ok sl).1 _ _ _ He).
-- exact: rso_block Ht Hb Hl ((eval_sl_ok sl).1 _ _ _ He).
+- exact: rso_int Hb ((eval_sl_ok G sl).1 _ _ _ He).
+- exact: rso_block Ht Hb Hl ((eval_sl_ok G sl).1 _ _ _ He).
 Qed.
 
 Section Switch.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 (** The function slots the values may hold ([Sim.vr_slot]). *)
 Variable (sl : nat -> Prop).
+(** The compiled bodies of the constants, and the linking hypothesis. *)
+Variable (G : ctable).
+Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
 
 #[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
 #[local] Abbreviation arel := (arel ge c gd lpos ak sl).
+#[local] Abbreviation eval_sl := (eval_sl G).
+#[local] Abbreviation run_switch_sl := (run_switch_sl G).
 #[local] Abbreviation env_rel := (env_rel ge c gd lpos ak sl).
 #[local] Abbreviation rec_rel := (rec_rel ge c gd lpos ak sl).
 #[local] Abbreviation placed := (placed ge c gd lpos).
@@ -112,7 +120,7 @@ Lemma arel_switch acc ci ρ pt brs wacc z sw :
     switch_code ge c gd lpos #|ρ| ci pt brs typ (sw_annot sw) r sz FV lc lb rest.
 Proof.
 move=> H Hz.
-inversion H as [| | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+inversion H as [| | | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
   Hlb Hsz Hsc| |]; subst.
 by move: Hz => [<-]; exists typ, p, r, #|saved|, FV, lc, lb, rest; do 2 (split => //).
 Qed.
@@ -164,7 +172,7 @@ move: Hwf => /andP [_ Hwpt].
 set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0.
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
 have Henv : env_rel ρ r sz FV R := env_rel_saved _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
-have := (proj1 (sim_sl ge c gd lpos ak sl)) _ _ _ Hev r sz [Kpop sz; Kstop] tcode st1 st2 FV 0 s1 R
+have := (proj1 (sim_sl ge c gd lpos ak sl G Hcs)) _ _ _ Hev r sz [Kpop sz; Kstop] tcode st1 st2 FV 0 s1 R
   Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv ltac:(rw /=; lia) (tail_ret_none [Kpop sz; Kstop] sz erefl).
 rw /Post /= => -[sp [_ [w [s' [Hs' [Hvw Hm']]]]]].
 have [q [Es [Hd _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm' erefl erefl erefl.
@@ -282,7 +290,7 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
   have Hm2 : matchk aux (at_pc (Cpos (lpos l)) Rb) Rb.
     by apply: (branch_at ge c gd lpos (Kswitch lc lb :: A) l X aux p Rb _ HX); rw /= -HA.
   have Hwb : wf_lam #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
-  have := (proj1 (sim_sl ge c gd lpos ak sl)) _ _ _ Hev r szb (branch :: ct) aux st1 st2 FV 0 _ Rb
+  have := (proj1 (sim_sl ge c gd lpos ak sl G Hcs)) _ _ _ Hev r szb (branch :: ct) aux st1 st2 FV 0 _ Rb
     Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(rw Hnp; lia) (Htr ct).
   rw -(Ha0 ct) => HP.
   have [s' [Hs' Hh]] := Hend _ _ _ [] ct erefl Hxb HP.
@@ -322,7 +330,7 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
     by rw (Htr _ _ E); lia.
   have Hnp' : npops (add_pop #|ids| (branch :: ct)) <= szb + #|ids|.
     by case: Hbr => -> /=; [lia|case: (_ =? 0) => /=; lia].
-  have := (proj1 (sim_sl ge c gd lpos ak sl)) _ _ _ Hev (push_param #|ids| szb r) (szb + #|ids|) _ aux
+  have := (proj1 (sim_sl ge c gd lpos ak sl G Hcs)) _ _ _ Hev (push_param #|ids| szb r) (szb + #|ids|) _ aux
     st1 st2 FV 0 _ _ Hwb Hcomp Ok1 Hpre Hfuns (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3
     Henv' Hnp' Htr'.
   rw Hlen -(length_map SVal ws) => HP.
@@ -334,24 +342,27 @@ End Switch.
 
 Section Switch0.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
+Variable (G : ctable).
+Hypothesis (Hcs : const_slots ge c gd lpos ak noslot G).
 
 Theorem type_reentry acc ci ρ pt brs wacc z sw v rest :
   arel ge c gd lpos ak noslot (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
-  vswitch_of z = Some sw -> eval_ok ρ pt v ->
+  vswitch_of z = Some sw -> eval_ok G ρ pt v ->
   exists s', star c gd (type_state sw rest) s' /\ step_rel c gd s' (Halt s') /\
     vrel ge c gd lpos ak noslot v (st_accu s').
-Proof. by move=> Har Hz /eval_ok_sl.1 Hev; exact: type_reentry_sl Har Hz Hev. Qed.
+Proof. by move=> Har Hz /(eval_ok_sl G).1 Hev; exact: type_reentry_sl ge c gd lpos ak noslot G Hcs acc ci ρ pt brs wacc z sw v rest Har Hz Hev. Qed.
 
 Theorem branch_reentry acc ci ρ pt brs wacc z sw tc stop popstop a v warg rest :
   arel ge c gd lpos ak noslot (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
   vswitch_of z = Some sw -> is_tailrec_switch (sw_annot sw) = Some tc ->
   stop_at c stop -> popstop_at c #|sw_stk sw| (popstop #|sw_stk sw|) ->
-  run_switch_ok ρ brs a v -> vrel ge c gd lpos ak noslot a warg ->
+  run_switch_ok G ρ brs a v -> vrel ge c gd lpos ak noslot a warg ->
   exists s', star c gd (branch_state stop popstop sw tc warg rest) s' /\
     step_rel c gd s' (Halt s') /\ vrel ge c gd lpos ak noslot v (st_accu s').
 Proof.
 move=> Har Hz Htc Hstop Hps /run_switch_ok_sl Hrun Ha.
-exact: branch_reentry_sl Har Hz Htc Hstop (fun _ => Hps) Hrun Ha.
+exact: branch_reentry_sl ge c gd lpos ak noslot G Hcs acc ci ρ pt brs wacc z sw tc stop popstop a v
+  warg rest Har Hz Htc Hstop (fun _ => Hps) Hrun Ha.
 Qed.
 
 End Switch0.
@@ -360,6 +371,8 @@ End Switch0.
 
 Section SwitchL3.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+Variable (G : ctable).
+Hypothesis (Hgdc : const_gd_ok ge).
 
 (** L1 → L3 for [type_of_switch]: the accumulator of the stuck match
     comes from (runs of) the program compiled from [lam]; the L3 state
@@ -370,8 +383,9 @@ Theorem type_reentry_l3 lam gdp acc ci ρ pt brs wacc z sw v rest σ0 σ1 r
     (P := compile_program ge lam)
     (arelP := arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot)
     (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G)
     (Har : arelP (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]))
-    (Hz : vswitch_of z = Some sw) (Hev : eval_ok ρ pt v)
+    (Hz : vswitch_of z = Some sw) (Hev : eval_ok G ρ pt v)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0 (type_state sw rest))
@@ -380,9 +394,9 @@ Theorem type_reentry_l3 lam gdp acc ci ρ pt brs wacc z sw v rest σ0 σ1 r
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
-have [s' [Hs [Hh Hv]]] := type_reentry ge _ _ _ ak acc ci ρ pt brs wacc z sw v rest Har Hz Hev.
+have [s' [Hs [Hh Hv]]] := type_reentry ge _ _ _ ak G Hcs acc ci ρ pt brs wacc z sw v rest Har Hz Hev.
 exists (st_accu s'); split => //.
-exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge lam) Hs Hh Hload
+exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge Hgdc lam) Hs Hh Hload
   Hgd Hrun Hfinal.
 Qed.
 
@@ -392,11 +406,12 @@ Theorem branch_reentry_l3 lam gdp acc ci ρ pt brs wacc z sw tc stop popstop a v
     (P := compile_program ge lam)
     (arelP := arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot)
     (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G)
     (Har : arelP (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]))
     (Hz : vswitch_of z = Some sw) (Htc : is_tailrec_switch (sw_annot sw) = Some tc)
     (Hstop : stop_at (pg_code P) stop)
     (Hpopstop : popstop_at (pg_code P) #|sw_stk sw| (popstop #|sw_stk sw|))
-    (Hrs : run_switch_ok ρ brs a v) (Ha : vrelP a warg)
+    (Hrs : run_switch_ok G ρ brs a v) (Ha : vrelP a warg)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0 (branch_state stop popstop sw tc warg rest))
@@ -405,10 +420,10 @@ Theorem branch_reentry_l3 lam gdp acc ci ρ pt brs wacc z sw tc stop popstop a v
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
-have [s' [Hs [Hh Hv]]] := branch_reentry ge _ _ _ ak acc ci ρ pt brs wacc z sw tc stop popstop a v
+have [s' [Hs [Hh Hv]]] := branch_reentry ge _ _ _ ak G Hcs acc ci ρ pt brs wacc z sw tc stop popstop a v
   warg rest Har Hz Htc Hstop Hpopstop Hrs Ha.
 exists (st_accu s'); split => //.
-exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge lam) Hs Hh Hload
+exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge Hgdc lam) Hs Hh Hload
   Hgd Hrun Hfinal.
 Qed.
 
@@ -417,8 +432,9 @@ Theorem type_reentry_sl_l3 sl lam gdp acc ci ρ pt brs wacc z sw v rest σ0 σ1 
     (P := compile_program ge lam)
     (arelP := arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
     (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl G)
     (Har : arelP (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]))
-    (Hz : vswitch_of z = Some sw) (Hev : eval_sl sl ρ pt v)
+    (Hz : vswitch_of z = Some sw) (Hev : eval_sl G sl ρ pt v)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0 (type_state sw rest))
@@ -427,9 +443,9 @@ Theorem type_reentry_sl_l3 sl lam gdp acc ci ρ pt brs wacc z sw v rest σ0 σ1 
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
-have [s' [Hs [Hh Hv]]] := type_reentry_sl ge _ _ _ ak sl acc ci ρ pt brs wacc z sw v rest Har Hz Hev.
+have [s' [Hs [Hh Hv]]] := type_reentry_sl ge _ _ _ ak sl G Hcs acc ci ρ pt brs wacc z sw v rest Har Hz Hev.
 exists (st_accu s'); split => //.
-exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge lam) Hs Hh Hload
+exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge Hgdc lam) Hs Hh Hload
   Hgd Hrun Hfinal.
 Qed.
 
@@ -438,11 +454,12 @@ Theorem branch_reentry_sl_l3 sl lam gdp acc ci ρ pt brs wacc z sw tc stop popst
     (P := compile_program ge lam)
     (arelP := arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
     (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl G)
     (Har : arelP (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]))
     (Hz : vswitch_of z = Some sw) (Htc : is_tailrec_switch (sw_annot sw) = Some tc)
     (Hstop : stop_at (pg_code P) stop)
     (Hpopstop : tc = false -> popstop_at (pg_code P) #|sw_stk sw| (popstop #|sw_stk sw|))
-    (Hrs : run_switch_sl sl ρ brs a v) (Ha : vrelP a warg)
+    (Hrs : run_switch_sl G sl ρ brs a v) (Ha : vrelP a warg)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw σ0 (branch_state stop popstop sw tc warg rest))
@@ -451,10 +468,10 @@ Theorem branch_reentry_sl_l3 sl lam gdp acc ci ρ pt brs wacc z sw tc stop popst
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
-have [s' [Hs [Hh Hv]]] := branch_reentry_sl ge _ _ _ ak sl acc ci ρ pt brs wacc z sw tc stop popstop
+have [s' [Hs [Hh Hv]]] := branch_reentry_sl ge _ _ _ ak sl G Hcs acc ci ρ pt brs wacc z sw tc stop popstop
   a v warg rest Har Hz Htc Hstop Hpopstop Hrs Ha.
 exists (st_accu s'); split => //.
-exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge lam) Hs Hh Hload
+exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge Hgdc lam) Hs Hh Hload
   Hgd Hrun Hfinal.
 Qed.
 

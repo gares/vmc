@@ -37,7 +37,7 @@ Open Scope nat_scope.
 (** Non-constant branches bind at least one variable. *)
 Fixpoint wf_branches (t : lambda) : bool :=
   match t with
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ => true
+  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => true
   | Llam _ b => wf_branches b
   | Lapp f args => wf_branches f && forallb wf_branches args
   | Lmakeblock _ args => forallb wf_branches args
@@ -488,6 +488,9 @@ elim/lambda_ind': t r sz cont n.
 - move=> p c IHc r sz cont n Hr /= Hc' Bc Hk.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: (IHc r _ _ n Hr Hc' Bc); constructor.
+- move=> kn r sz cont n Hr _ _ Hc /=.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: hk_ret; constructor.
 Qed.
 
 End Kok.

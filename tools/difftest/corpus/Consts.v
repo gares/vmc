@@ -7,15 +7,15 @@
     which case genlambda unfolds its body ([Genlambda.lambda_of_app]) and
     [simplify] beta-reduces it with the arguments.
 
-    The model has no [Lconst] (no [tConst] in Translate.v, no
-    [Kgetglobal] in Bytecodes.v, no [Reloc_getglobal] in Emit.v; PLAN.md,
-    F findings), so the first group is reported SKIP; the inlined
-    constants of the second group are inside the model's IR and compared
-    exactly. *)
+    The model has [Lconst] (Syntax.v), [Kgetglobal] (Bytecodes.v) and
+    [Reloc_getglobal] (Emit.v), so both groups are compared exactly: the
+    first one through [Lconst] (with genlambda's erasure of unused
+    arguments, [const_mask]), the inlined constants of the second group
+    through the code of their bodies. *)
 
 Declare ML Module "vmc.difftest-plugin".
 
-(** Global constants: [Lconst], outside the model. *)
+(** Global constants: [Lconst]. *)
 Definition two : nat := 2.
 Definition mk_pair (a b : nat) : nat * nat := (a, b).
 Axiom ax_nat : nat.

@@ -666,6 +666,9 @@ elim/lambda_ind': t n r sz cont st code st'.
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   apply: CL_comp (IHc _ _ _ _ _ _ _ Hr Hc H) _.
   exact: (CL_app [Kproj _] _ _ erefl).
+- move=> kn n r sz cont st code st' _ _ /= H; binv H; move: H => [<- <-].
+  apply: CL_pre E (kfl_set_max_stack_size _) _.
+  exact: (CL_app [Kgetglobal _] _ _ erefl).
 Qed.
 
 

@@ -18,7 +18,13 @@
     inductive type ([welltyped_case_ctor]), so the branch selected by the tag
     is the branch of the block's constructor, whose context has
     [cstr_arity] binders ([branches_block]); the block has [cstr_arity]
-    fields ([den_block]). *)
+    fields ([den_block]).
+
+    Evaluation reads the table [ccode Σ] of the compiled bodies of the
+    constants of [Σ] (Ctable.v); a defined constant evaluates its body, code
+    for the declared body ([ccode_sound]), which is well typed after delta.
+    The theorems on the compiled program assume the linking hypothesis
+    [Sim.const_slots] on the global data. *)
 
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
@@ -28,12 +34,21 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
 From VMC.Machine Require Import Values Machine.
 From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytegen Emit SimCompile Sim SimProgram.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Section Typed.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
+(** The compiled bodies of the constants of [Σ] are code for their bodies
+    (Denote.v). *)
+Context (Hcc : ccode_sound Σ).
+Local Abbreviation eval := (eval (ccode Σ)).
+Local Abbreviation eval_args := (eval_args (ccode Σ)).
+Local Abbreviation apply := (apply (ccode Σ)).
+Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
+Local Abbreviation eval_args_ok := (eval_args_ok (ccode Σ)).
+Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
 Local Abbreviation otr := (otr Σ).
 Local Abbreviation denote := (denote Σ).
 Local Abbreviation wt := (welltyped Σ Γ).
@@ -57,11 +72,11 @@ Proof.
   - (* Lrel *)
     move=> {}ρ n {}v Hn t σ E Hρ Hwt.
     split; first exact: ok_rel.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_rel _ _ _ Hn) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_rel _ _ _ Hn) _ _ E Hρ Hwt).
   - (* Llam *)
     move=> {}ρ ids b t σ E Hρ Hwt.
     split; first exact: ok_lam.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_lam _ _ _) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_lam _ _ _) _ _ E Hρ Hwt).
   - (* Lapp *)
     move=> {}ρ f args vf vs {}v _ IHargs _ IHf _ IHapp t σ
       /otr_Lapp_inv [h [targs [Hs [_ [Eh Eargs]]]]] Hρ Hwt0.
@@ -80,7 +95,7 @@ Proof.
   - (* Lint *)
     move=> {}ρ tag t σ E Hρ Hwt.
     split; first exact: ok_int.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_int _ _) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_int _ _) _ _ E Hρ Hwt).
   - (* Lmakeblock *)
     move=> {}ρ tag args vs _ IHargs t σ
       /otr_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [Hs [Hi [Hp [Ha [Hpos Eargs]]]]]]]]]]]]] Hρ Hwt0.
@@ -174,11 +189,11 @@ Proof.
   - (* Lsort *)
     move=> {}ρ s0 t σ E Hρ Hwt.
     split; first exact: ok_sort.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_sort _ _) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_sort _ _) _ _ E Hρ Hwt).
   - (* Lind *)
     move=> {}ρ ind t σ E Hρ Hwt.
     split; first exact: ok_inductive.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_inductive _ _) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_inductive _ _) _ _ E Hρ Hwt).
   - (* Lprod: the codomain is a closure, the domain is evaluated *)
     move=> {}ρ dom codom vd vc _ IHd Hc _ t σ
       /otr_Lprod_inv_body [na [A [B [ids [b [Hs [EA [Ec [Hn [HB Hb]]]]]]]]]] Hρ Hwt0; subst codom.
@@ -216,25 +231,43 @@ Proof.
   - (* Lval *)
     move=> {}ρ c t σ E Hρ Hwt.
     split; first exact: ok_val.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_val _ _) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_val _ _) _ _ E Hρ Hwt).
   - (* Lfix *)
     move=> {}ρ init defs t σ E Hρ Hwt.
     split; first exact: ok_fix.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_fix _ _ _) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_fix _ _ _) _ _ E Hρ Hwt).
   - (* Lproj on a block *)
     move=> {}ρ p c tag vs {}v Hc IHc Hn t σ E Hρ Hwt.
     have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
     have [Hwt' _] := sred_wt _ wfΣ _ _ _ _ Hs Hwt.
     have [Okc _] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt').
     split; first exact: ok_proj Okc Hn.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_proj _ _ _ _ _ _ Hc Hn) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_proj _ _ _ _ _ _ Hc Hn) _ _ E Hρ Hwt).
   - (* Lproj on an accumulator *)
     move=> {}ρ p c a args Hc IHc t σ E Hρ Hwt.
     have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
     have [Hwt' _] := sred_wt _ wfΣ _ _ _ _ Hs Hwt.
     have [Okc _] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt').
     split; first exact: ok_proj_accu Okc.
-    exact: (eval_sound_wt Σ wfΣ Γ _ _ _ (eval_proj_accu _ _ _ _ _ Hc) _ _ E Hρ Hwt).
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_proj_accu _ _ _ _ _ Hc) _ _ E Hρ Hwt).
+  - (* Lconst, defined: delta, then the evaluation of the body *)
+    move=> {}ρ kn mask b {}v Hkn _ IHb t σ /otr_Lconst_inv Hs _ Hwt0.
+    have [Hwt Hr0] := sred_wt _ wfΣ _ _ _ _ Hs Hwt0.
+    have [decl [body [Hdecl [Hbody [Hu Hb]]]]] := Hcc _ _ _ Hkn.
+    have Hδ : Σ ;;; Γ |- tConst kn [] ⇝* body.
+      have Hd : red1 Σ Γ (tConst kn []) (subst_instance [] body).
+        exact: (@red_delta _ _ _ _ _ Hdecl [] Hbody).
+      by apply: red1_red; move: Hd; rw Hu.
+    have Hwb : wt (subst [] 0 body).
+      by rw subst_empty; apply: welltyped_red _ wfΣ _ _ _ Hwt (sq Hδ).
+    have [Okb [t' [[Ht'] Hd]]] := IHb _ _ Hb (Forall2_nil _) Hwb.
+    split; first exact: ok_const Hkn Okb.
+    exists t'; split => //; apply: (red_sq_trans _ _ _ _ _ Hr0); constructor.
+    by apply: red_trans Hδ _; rw subst_empty in Ht'.
+  - (* Lconst, without compiled body *)
+    move=> {}ρ kn Hkn t σ E Hρ Hwt.
+    split; first exact: ok_const_accu Hkn.
+    exact: (eval_sound_wt Σ wfΣ Γ Hcc _ _ _ (eval_const_accu _ _ Hkn) _ _ E Hρ Hwt).
   - (* no arguments *)
     move=> {}ρ ts σ Hts _ _; inversion Hts; subst.
     by split; [exact: ok_args_nil | exists []; split; constructor].
@@ -378,11 +411,14 @@ End Typed.
 Section TypedProgram.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 Variables (ge : glob_env) (ak : nat -> nat).
+(** The table of compiled bodies of [Σ] (Denote.v, OptimizeCorrect.v). *)
+Context (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hnm : no_masks (ccode Σ)).
 
 Theorem compile_program_correct_typed t σ T lam ρ v sp a envv x :
-  vm_lambda_of_term Σ t = Some lam -> eval ρ lam v -> Forall2 (denote Σ) ρ σ ->
-  Σ ;;; Γ |- subst σ 0 t : T -> wf_lam #|ρ| lam ->
+  vm_lambda_of_term Σ (ccode Σ) t = Some lam -> eval (ccode Σ) ρ lam v ->
+  Forall2 (denote Σ) ρ σ -> Σ ;;; Γ |- subst σ 0 t : T -> wf_lam #|ρ| lam ->
   let P := compile_program ge lam in
+  const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) ->
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
        vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0) ->
@@ -392,26 +428,27 @@ Theorem compile_program_correct_typed t σ T lam ρ v sp a envv x :
   (forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
      exists o, step (pg_code P) (pg_globals P) s1 = Some o).
 Proof.
-move=> Hl He Hρ HT Hwf P HFV.
-have Hok := eval_ok_of_typed Σ wfΣ Γ _ _ _ _ _ _ He (vm_lambda_otr _ _ _ Hl) Hρ HT.
-split; first exact: compile_program_correct ge lam ak ρ v sp a envv x Hwf Hok HFV.
-exact: (proj1 (compile_program_safe ge lam ak ρ v sp a envv x Hwf Hok HFV)).
+move=> Hl He Hρ HT Hwf P Hcs HFV.
+have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias Hnm _ _ Hl) Hρ HT.
+split; first exact: compile_program_correct ge lam ak (ccode Σ) ρ v sp a envv x Hwf Hok Hcs HFV.
+exact: (proj1 (compile_program_safe ge lam ak (ccode Σ) ρ v sp a envv x Hwf Hok Hcs HFV)).
 Qed.
 
 (** The dynamic conditions of the C handlers on every state of the run. *)
 Theorem compile_program_dyn_typed t σ T lam ρ v sp a envv x :
-  vm_lambda_of_term Σ t = Some lam -> eval ρ lam v -> Forall2 (denote Σ) ρ σ ->
-  Σ ;;; Γ |- subst σ 0 t : T -> wf_lam #|ρ| lam ->
+  vm_lambda_of_term Σ (ccode Σ) t = Some lam -> eval (ccode Σ) ρ lam v ->
+  Forall2 (denote Σ) ρ σ -> Σ ;;; Γ |- subst σ 0 t : T -> wf_lam #|ρ| lam ->
   let P := compile_program ge lam in
+  const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) ->
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
        vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0) ->
   forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s1 ->
     Dyn.dyn (pg_code P) s1.
 Proof.
-move=> Hl He Hρ HT Hwf P HFV.
-have Hok := eval_ok_of_typed Σ wfΣ Γ _ _ _ _ _ _ He (vm_lambda_otr _ _ _ Hl) Hρ HT.
-exact: compile_program_dyn ge lam ak ρ v sp a envv x Hwf Hok HFV.
+move=> Hl He Hρ HT Hwf P Hcs HFV.
+have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias Hnm _ _ Hl) Hρ HT.
+exact: compile_program_dyn ge lam ak (ccode Σ) ρ v sp a envv x Hwf Hok Hcs HFV.
 Qed.
 
 End TypedProgram.

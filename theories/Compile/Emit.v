@@ -39,7 +39,12 @@
       ([Vmvalues.obj_of_str_const]), whose atom holds the OCaml sort or
       inductive as a foreign value named by the compilation environment
       ([ge_sort_key], [ge_ind_key], Bytegen.v). The global data of a
-      pre-built value ([Lval]) is the block it stands for. *)
+      pre-built value ([Lval]) is the block it stands for.
+    - [Kgetglobal kn] (a global constant) emits [GETGLOBAL] (or
+      [PUSHGETGLOBAL] after [Kpush]) with the relocation
+      [Reloc_getglobal kn], shared by all occurrences of [kn] as in
+      OCaml's [RelocTable]. Its global data is [ge_const_val ge kn], the
+      linking model of Bytegen.v ([Vmsymtable.slot_for_getglobal]). *)
 
 From Stdlib Require Import List ZArith Arith Bool.
 From MetaRocq.Utils Require Import utils.
@@ -57,12 +62,14 @@ Definition op (o : opcode) : Z := Z.of_nat (opcode_number o).
 (** Relocations of the slice ([Vmemitcodes.reloc_info]). *)
 Inductive reloc_info :=
 | Reloc_annot (a : annot_switch)
-| Reloc_const (c : structured_constant).
+| Reloc_const (c : structured_constant)
+| Reloc_getglobal (kn : kername).
 
 Definition eqb_reloc_info (r1 r2 : reloc_info) : bool :=
   match r1, r2 with
   | Reloc_annot a1, Reloc_annot a2 => eqb_annot_switch a1 a2
   | Reloc_const c1, Reloc_const c2 => eqb_structured_constant c1 c2
+  | Reloc_getglobal kn1, Reloc_getglobal kn2 => eqb kn1 kn2
   | _, _ => false
   end.
 
@@ -88,7 +95,7 @@ Definition is_immed (i : nat) : bool := (Z.of_nat i <=? 2147483647).
 (** [Vmemitcodes.is_accu_dead] *)
 Definition is_accu_dead (c : bytecodes) : bool :=
   match c with
-  | (Kacc _ | Kenvacc _ | Kconst _ | Koffsetclosure _) :: _ => true
+  | (Kacc _ | Kenvacc _ | Kconst _ | Koffsetclosure _ | Kgetglobal _) :: _ => true
   | _ => false
   end.
 
@@ -152,6 +159,7 @@ Definition emit_instr (i : instruction) : list item :=
       else [Word (op GETFIELD); Zn n]
   | Kensurestackcapacity size => [Word (op ENSURESTACKCAPACITY); Zn size]
   | Kproj n => [Word (op PROJ); Zn n]
+  | Kgetglobal kn => [Word (op GETGLOBAL); Slot (Reloc_getglobal kn)]
   | Kstop => [Word (op STOP)]
   end.
 
@@ -202,6 +210,8 @@ Fixpoint emit (fuel : nat) (insns : bytecodes) : list item :=
   | Kpush :: Koffsetclosure ofs :: c =>
       (if (ofs <=? 1)%nat then [Word (op PUSHOFFSETCLOSURE0 + Z.of_nat ofs)]
        else [Word (op PUSHOFFSETCLOSURE); Zn ofs]) ++ emit fuel c
+  | Kpush :: Kgetglobal kn :: c =>
+      [Word (op PUSHGETGLOBAL); Slot (Reloc_getglobal kn)] ++ emit fuel c
   | Kpush :: Kconst cst :: c =>
       (match cst with
        | Const_b0 i =>
@@ -290,7 +300,8 @@ Definition to_memory (segments : list bytecodes) : list Z * list reloc_info :=
     [Const_ind ind] are accumulators of atoms [Asort s], [Aind ind] and no
     argument ([Vmvalues.obj_of_atom]), whose OCaml payload is named by the
     compilation environment [ge]; [Const_val c] is the pre-built block
-    ([value_of_sconst]). *)
+    ([value_of_sconst]); [Reloc_getglobal kn] is what the linker puts in
+    the slot of [kn], [ge_const_val ge kn]. *)
 Definition value_of_reloc_table (t : reloc_table) : value :=
   Vblock 0 (map (fun '(tag, ar) => Vblock 0 [Vint (Z.of_nat tag); Vint (Z.of_nat ar)]) t).
 
@@ -326,6 +337,7 @@ Definition value_of_reloc (ge : glob_env) (r : reloc_info) : value :=
   match r with
   | Reloc_annot a => value_of_annot a
   | Reloc_const c => value_of_const ge c
+  | Reloc_getglobal kn => ge_const_val ge kn
   end.
 
 Definition globals (ge : glob_env) (relocs : list reloc_info) : list value :=

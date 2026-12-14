@@ -183,7 +183,7 @@ Lemma emit_instr_lcheck i q rest :
   B (q + isize (emit_instr i)) -> lcheck B c q.
 Proof.
 move=> Hk Hl Hp HB.
-case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n];
+case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n|kn];
   move=> Hk Hl Hp HB; try discriminate Hk.
 all: try by case: (Hl x).
 all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- _ =>
@@ -227,6 +227,9 @@ all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- 
 - (* Kpushfields *)
   have [Hd _] := decode_instr ge c gd lpos (Kpushfields n) _ q rest erefl erefl Hp.
   move: Hk => /Nat.leb_le Hk. rw /lcheck Hd. by split.
+- (* Kgetglobal *)
+  move: Hp HB; cbn [emit_instr] => /placed_app [Hp _] HB.
+  have [id [_ Hd]] := decode_getglobal ge c gd lpos _ q Hp. by rw /lcheck Hd.
 Qed.
 
 Lemma lcheck_of_decode q d p :
@@ -253,7 +256,7 @@ have Hemit : forall J, kok J -> (forall x, J <> Klabel x) ->
     placed q (emit_instr J ++ rest) -> B (q + isize (emit_instr J)) -> lcheck B c q.
 { move=> J HJ HJl Hp HB. exact: emit_instr_lcheck HJ HJl Hp HB. }
 case Hc: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end); last first.
-{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?||?|?] Hi;
+{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?||?|?|?] Hi;
     try by left; exists x.
   all: try discriminate Hi.
   all: move=> Hp HB; right; refine (Hemit _ Hi _ Hp HB); move=> x0 E; discriminate E. }
@@ -261,7 +264,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
 - (* Kpush *)
   case: l Hl => [|i l] Hl.
   { move=> Hp HB. right. exact: (Hemit Kpush). }
-  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n] Hl;
+  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n|kn] Hl;
     try by move=> Hp HB; right; exact: (Hemit Kpush).
   + (* Kacc *)
     rw /=. case: push_acc_chain => nb c'. case: (_ || _) => Hp HB; right.
@@ -288,9 +291,13 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
       apply: (lcheck_of_decode _ _ _ Hd) => //=. lia.
     * have [id [_ Hd]] := decode_pushgetglobal ge c gd lpos _ q Hp.
       exact: (lcheck_of_decode _ _ _ Hd).
+  + (* Kgetglobal *)
+    move=> /placed_app [Hp _] HB; right.
+    have [id [_ Hd]] := decode_pushgetglobal ge c gd lpos _ q Hp.
+    exact: (lcheck_of_decode _ _ _ Hd).
 - (* Kpop *)
   case: l Hl => [|i l] Hl; first by move=> Hp HB; right; exact: (Hemit (Kpop n)).
-  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'||n'|n'] Hl;
+  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'||n'|n'|kn'] Hl;
     try by move=> Hp HB; right; exact: (Hemit (Kpop n)).
   move=> Hp HB; right. exact: (Hemit (Kreturn n)).
 - (* Kpushfields *)
@@ -677,7 +684,9 @@ case: (wins_lcheck ge code (globals ge relocs) (prog_lpos ge lam) bset Hlpos (wi
 apply: H2. rw Z.add_0_l -emit_code_wins. exact: starts_head.
 Qed.
 
-(** The global data holds no code pointer into the program. *)
+(** The global data holds no code pointer into the program (given that
+    the values the linker puts in the slots of the constants hold none,
+    [ge_const_val]). *)
 Lemma vb_sconst B v : vb B (value_of_sconst v).
 Proof.
 elim/sconst_ind': v => [t|t args IH] //=.
@@ -686,11 +695,12 @@ have Hargs : forallb (vb B) (map value_of_sconst args).
 by case: Nat.ltb => /=; rw Hargs.
 Qed.
 
-Lemma globals_vb B : forallb (vb B) (pg_globals (compile_program ge lam)).
+Lemma globals_vb B :
+  (forall kn, vb B (ge_const_val ge kn)) -> forallb (vb B) (pg_globals (compile_program ge lam)).
 Proof.
-rw /compile_program. case: to_memory => code relocs /=.
+move=> Hk; rw /compile_program. case: to_memory => code relocs /=.
 apply/forallb_forall => v /in_map_iff [r [<- _]].
-case: r => [a|[k|s|ind|sv]] //=; last exact: vb_sconst.
+case: r => [a|[k|s|ind|sv]|kn] //=; [|exact: vb_sconst|exact: Hk].
 rw /value_of_annot /=. rw andbT. rw /value_of_reloc_table /=.
 by elim: (rtbl a) => [|[t ar] tbl IH] //=.
 Qed.
