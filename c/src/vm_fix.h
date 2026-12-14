@@ -115,18 +115,6 @@ void step_PUSHOFFSETCLOSURE(struct vm_state *s);
               "all: try by vm_loc_eq.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
 void rocq_grabrec_partial(struct vm_state *s);
 
-/* Is_accu(v) of GRABREC (rocq_interp.c:220-222), in a function of its own
-   (the macro unchanged), so that the case on the word v is made once: the
-   recursive argument is a tagged integer or a block of the heap
-   (grabrec_arg, theories/Repr/ModelFix.v). */
-[[rc::parameters("L : vmlay", "h : {gmap blk block}", "w : word")]]
-[[rc::args("w @ vmword<L>")]]
-[[rc::requires("[heap_own L h]", "{grabrec_arg h w}")]]
-[[rc::returns("{bool_decide (is_accu_word h w = Some true)} @ boolean<i32>")]]
-[[rc::ensures("[heap_own L h]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_accu_side.")]]
-int rocq_is_accu(value v);
-
 /* GRABREC's closure of the fixpoint applied to its rec_pos first arguments
    (rocq_interp.c:804-814), in a function of its own (code unchanged): the
    block, its field 2 (env) and its fields 3.. (the rec_pos arguments,

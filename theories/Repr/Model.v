@@ -551,6 +551,15 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
   | OFFSETCLOSURE | PUSHOFFSETCLOSURE => ∀ n, operand prog pc = Some n → - 2 ^ 31 < 3 * n < 2 ^ 31
   (* [sz = rocq_extra_args + 4] in an [mlsize_t] *)
   | MAKEACCU => 0 ≤ x ≤ tagged_max
+  (* [Is_accu(accu)] reads the tag of the block [accu] points to (a header
+     byte); on an accumulator, the atom [Field(accu, 2)] is a heap block,
+     not a static [Atom(t)] (the C reads its tag with [Tag_val]), with a
+     tag below 256 (as MAKESWITCHBLOCK) *)
+  | PROJ =>
+      (∀ b bl, σ.(st_accu) = WPtr b → σ.(st_heap) !! b = Some bl → 0 ≤ bl.(blk_tag) < 256) ∧
+      (∀ bm fm atom, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block Closure_tag fm) →
+         fm !! 2%nat = Some atom →
+         ∃ b t fs, atom = WPtr b ∧ σ.(st_heap) !! b = Some (Block t fs) ∧ 0 ≤ t < 256)
   | _ => True
   end.
 
@@ -674,6 +683,7 @@ End lemmas.
 (** Tags of rocq_values.h:19-28 and of OCaml's mlvalues.h. *)
 Definition Default_tag : Z := 0.
 Definition Abstract_tag : Z := 251.
+Definition Atom_proj_tag : Z := 3.
 Definition Atom_switch_tag : Z := 5.
 Definition Atom_cofix_tag : Z := 6.
 Definition Atom_cofixevaluated_tag : Z := 7.
@@ -800,6 +810,33 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
     handler_y prog acc gdp MAKEACCU (St pc stk accu env x h)
       (St c rest (WPtr b) e x'
          (<[b := Block Closure_tag (WCode acc :: WInt 2 :: w :: take (Z.to_nat (x + 1)) stk)]> h))
+(* PROJ n (rocq_interp.c:1151-1205), on a value that is not an accumulator
+   ([Is_accu], rocq_interp.c:222: a block of tag [Closure_tag]):
+   [accu = Field(accu, n); pc++] (rocq_interp.c:1198-1201). A negative [n]
+   is excluded (the C does not check it; the compiler emits the index of
+   the projection, a field index). *)
+| hy_proj pc stk accu env x h n b bl w :
+    operand prog pc = Some n → 0 ≤ n →
+    accu = WPtr b → h !! b = Some bl → bl.(blk_tag) ≠ Closure_tag →
+    bl.(blk_fields) !! Z.to_nat n = Some w →
+    handler_y prog acc gdp PROJ (St pc stk accu env x h) (St (pc + 1) stk w env x h)
+(* PROJ n on an accumulator whose atom [Field(accu, 2)] is neither a cofix
+   nor an evaluated cofix (those cases, rocq_interp.c:1158-1182, force a
+   cofixpoint: M4), the [default] case (rocq_interp.c:1183-1196): the atom
+   [ATOM_PROJ_TAG | Val_int(n) | accu] and the accumulator
+   [Closure_tag | accumulate | Val_int(2) | atom]; the push and pop of
+   [accu] balance. As for MAKESWITCHBLOCK, the two allocations are atomic
+   (fresh, distinct blocks) and their collections are one collection before
+   the handler ([gc_step_full]; ModelSwitch.v, [proj_step]). *)
+| hy_proj_accu pc stk accu env x h n bm fm atom t ba bc :
+    operand prog pc = Some n → 0 ≤ n →
+    accu = WPtr bm → h !! bm = Some (Block Closure_tag fm) → fm !! 2%nat = Some atom →
+    word_tag h atom = Some t → t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
+    ba ≠ bc → h !! ba = None → h !! bc = None →
+    handler_y prog acc gdp PROJ (St pc stk accu env x h)
+      (St (pc + 1) stk (WPtr bc) env x
+         (<[bc := Block Closure_tag [WCode acc; WInt 2; WPtr ba]]>
+          (<[ba := Block Atom_proj_tag [WInt n; accu]]> h)))
 (* CLOSUREREC nfuncs nvars start typlbls lbls (rocq_interp.c:846-875, with
    the large-block allocation of rocq-prover/rocq PR #22793): if nvars > 0
    accu is pushed; the type vector [Abstract_tag | pc + pc[i] ...] is
