@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Print Assumptions audit of the main theorems (PLAN.md, M3: "`Print Assumptions`
+# shows only the trusted base").
+#
+# Runs `Print Assumptions` on every main theorem against the current dune build
+# (`dune build --root .` first) and checks that every axiom is in the allowed
+# set: MetaRocq's base (the guard checker and its correctness, functional
+# extensionality) and the axioms of Rocq's primitive types (int63, float,
+# string). Exits 1 and lists the offending axioms otherwise.
+#
+# Usage: scripts/assumptions.sh [-v]     (-v: also print every axiom found)
+# Environment: MEM_LIMIT_KB (default 20000000), TIMEOUT_SECS (default 180).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+switch=$(dirname "$common")            # the main checkout holds the opam switch
+build="$root/_build/default/theories"
+verbose=0; [ "${1:-}" = -v ] && verbose=1
+
+# Module : theorem, one per line.
+theorems='
+Main.Slice            slice_theorem_full
+Main.SliceSafe        vm_safe_full_compiled
+Main.Main             side_pre
+Main.Main             vm_conv_sound
+Main.Main             vm_conv_sound_typed_inv'"''"'
+Main.HaltingTyped     vm_conv_sound_m_halting_typed
+Main.MainL3           vm_conv_sound_l3
+Main.MainL3           vm_conv_sound_l3_typed
+Main.MainL3Typed      vm_conv_sound_l3_typed'"'"'
+'
+
+# Allowed axioms (extended regexps on the fully qualified name).
+allowed='^(FunctionalExtensionality\.functional_extensionality_dep|PCUICTyping\.guard_checking|PCUICGuardCondition\.guard_checking_correct|Prim(Int63|Float|String|StringAxioms|Array)\.[A-Za-z0-9_]+|Uint63Axioms\.[A-Za-z0-9_]+|FloatAxioms\.[A-Za-z0-9_]+|SpecFloat\.[A-Za-z0-9_]+)$'
+
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+{
+  echo "$theorems" | awk 'NF {print $1}' | sort -u | sed 's/^/From VMC Require /; s/$/./'
+  echo "$theorems" | awk 'NF {printf "Print Assumptions VMC.%s.%s.\n", $1, $2}'
+} > "$tmp/Audit.v"
+
+(cd "$tmp" && ulimit -v "${MEM_LIMIT_KB:-20000000}" &&
+  timeout "${TIMEOUT_SECS:-180}" opam exec --switch="$switch" -- \
+    rocq c -R "$build" VMC Audit.v) > "$tmp/out" 2>&1 || {
+  echo "assumptions: rocq failed:"; cat "$tmp/out"; exit 2; }
+
+# Axiom names: lines "Name : type" at column 0; "Closed under the global context"
+# for theorems without axioms.
+grep -E '^[A-Za-z_][A-Za-z0-9_.'"'"']* :' "$tmp/out" | sed 's/ :.*//' | sort -u > "$tmp/axioms"
+[ "$verbose" = 1 ] && { echo "Axioms used by the main theorems:"; sed 's/^/  /' "$tmp/axioms"; }
+bad=$(grep -Ev "$allowed" "$tmp/axioms" || true)
+n=$(echo "$theorems" | awk 'NF' | wc -l)
+if [ -n "$bad" ]; then
+  echo "assumptions: axioms outside the trusted base:"; echo "$bad" | sed 's/^/  /'; exit 1
+fi
+echo "assumptions: ok ($n theorems, $(wc -l < "$tmp/axioms") axioms, all in the trusted base)"

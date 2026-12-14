@@ -5,6 +5,7 @@
 #   3. dune build of theories/ (every command stopped after 180 s)
 #   4. refinedc check of every C file in c/src/
 #   5. no Admitted / admit in theories/ (reported, does not fail until M3)
+#   6. Print Assumptions of the main theorems: only the trusted base
 # Usage: scripts/check.sh
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,3 +46,6 @@ if grep -rnE '\b(Admitted|admit)\b' theories --include='*.v'; then
 else
   echo "none"
 fi
+
+step "Print Assumptions of the main theorems"
+scripts/assumptions.sh
