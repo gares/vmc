@@ -61,7 +61,8 @@ with atom_swok (a : atom) : bool :=
   match a with
   | Aswitch acc _ ρ _ _ =>
     (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ
-  | Afix acc ρ _ _ args => swok acc && forallb swok ρ && forallb swok args
+  | Afix acc ρ _ _ args =>
+    (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ && forallb swok args
   | Arel _ | Asort _ | Aind _ => true
   end.
 
@@ -157,12 +158,12 @@ Qed.
 
 (** ** Branches that make progress *)
 
-Definition switch_safe (ρ : env) (brs : lam_branches) (a : value) : Prop :=
+Definition switch_safe (sl : nat -> Prop) (ρ : env) (brs : lam_branches) (a : value) : Prop :=
   match a with
-  | Vint tag => exists b, nth_error (constant_branches brs) tag = Some b /\ ~ wrong noslot ρ b
+  | Vint tag => exists b, nth_error (constant_branches brs) tag = Some b /\ ~ wrong sl ρ b
   | Vblock tag vs =>
       0 < tag /\ exists ids b, nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) /\
-        #|ids| = #|vs| /\ ~ wrong noslot (List.rev vs ++ ρ) b
+        #|ids| = #|vs| /\ ~ wrong sl (List.rev vs ++ ρ) b
   | _ => False
   end.
 
@@ -171,21 +172,29 @@ Definition switch_safe (ρ : env) (brs : lam_branches) (a : value) : Prop :=
 Section Ready.
 Context {cf : checker_flags} (Σ : global_env_ext).
 
+(** The function slots [sl] ([Sim.vr_slot]: the functions of the copies
+    of blocks of fixpoints that [Vm.reduce_fix] makes, which the comparison
+    passes as fresh variables) are variables of [Ξ] whose type is a
+    product ([Progress.prod_decl]): a match never inspects one, nor does a
+    fixpoint as its recursive argument ([Progress.not_wrong_ren_sl]). *)
+Definition slots_ok (sl : nat -> Prop) (Ξ : context) : Prop :=
+  forall m, sl m -> m < #|Ξ| /\ prod_decl Σ Ξ (#|Ξ| - S m).
+
 (** [v] denotes at depth [K] a term well typed in a context of length [K]. *)
-Definition typed_at (K : nat) (v : value) : Prop :=
-  exists Ξ t, #|Ξ| = K /\ den Σ K v t /\ welltyped Σ Ξ t.
+Definition typed_at (sl : nat -> Prop) (K : nat) (v : value) : Prop :=
+  exists Ξ t, #|Ξ| = K /\ den Σ K v t /\ welltyped Σ Ξ t /\ slots_ok sl Ξ.
 
 (** The closure [Vclos ρ n b] applied to [n] fresh variables runs code for
     a term well typed in a context of length [K + n]. *)
-Definition clos_typed (K : nat) (ρ : env) (n : nat) (b : lambda) : Prop :=
+Definition clos_typed (sl : nat -> Prop) (K : nat) (ρ : env) (n : nat) (b : lambda) : Prop :=
   0 < n /\ forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL (n + #|ρ|) b /\
   exists Ξ σ t, #|Ξ| = K + n /\ Forall2 (den Σ (K + n)) (List.rev (fresh K n) ++ ρ) σ /\
-    otr Σ t b /\ welltyped Σ Ξ (subst σ 0 t).
+    otr Σ t b /\ welltyped Σ Ξ (subst σ 0 t) /\ slots_ok sl (skipn n Ξ).
 
 (** [ρ], [pt], [brs] are the environment, the return-type code and the
     branches of a well-typed match ([Denote.da_switch]). *)
-Definition sw_typed (K : nat) (ci : case_info) (ρ : env) (pt : lambda) (brs : lam_branches)
-    : Prop :=
+Definition sw_typed (sl : nat -> Prop) (K : nat) (ci : case_info) (ρ : env) (pt : lambda)
+    (brs : lam_branches) : Prop :=
   forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL #|ρ| pt /\
   closed_brs #|ρ| brs /\
   exists Ξ σ p tbrs mib oib lt ns lbs cs bs c,
@@ -196,27 +205,42 @@ Definition sw_typed (K : nat) (ci : case_info) (ρ : env) (pt : lambda) (brs : l
     lambda_of_branches (ind_ctors oib) tbrs (map Some lbs) = Some (cs, bs) /\
     pt = mkLlam ns lt /\ brs = mk_lam_branches cs bs /\
     welltyped Σ Ξ
-      (tCase ci (map_predicate_k id (subst σ) 0 p) c (map_branches_k (subst σ) id 0 tbrs)).
+      (tCase ci (map_predicate_k id (subst σ) 0 p) c (map_branches_k (subst σ) id 0 tbrs)) /\
+    slots_ok sl Ξ.
+
+(** A block of fixpoints, possibly applied to [args] (fewer than its
+    recursive argument needs, [swok]), that denotes a well-typed term: the
+    comparison runs its types and its bodies ([Vm.reduce_fix]), and
+    applies it to a fresh variable (eta, [Vm.apply_whd]). *)
+Definition fix_typed (sl : nat -> Prop) (K : nat) (ρ : env) (defs : list lfixdef) (i : nat)
+    (args : list value) : Prop :=
+  typed_at sl K (Vfix ρ defs i args) /\ ok K (Vfix ρ defs i args) /\ swok (Vfix ρ defs i args).
 
 (** Every closure in the value is [clos_typed], every stuck match is
-    [sw_typed] and stuck on an accumulator. Fixpoints have no
-    requirement: the L3 model never reads them (Refine/Repr.v has no
-    representation of [Vinfix] yet); the accumulator a stuck fixpoint is
-    stuck on is ready, since [whd_accu] goes through it. *)
-Inductive vready (K : nat) : value -> Prop :=
-| rd_clos ρ n b : clos_typed K ρ n b -> vready K (Vclos ρ n b)
-| rd_int tag : vready K (Vint tag)
-| rd_block tag vs : (forall v, In v vs -> vready K v) -> vready K (Vblock tag vs)
+    [sw_typed] and stuck on an accumulator, every fixpoint is
+    [fix_typed]. Only closures, matches and fixpoints are re-entered, so
+    this is all the comparison needs; unlike [typed_at] it survives the
+    application of an accumulator to a fresh variable (eta), whose type
+    need not be a product on one side alone. *)
+Inductive vready (sl : nat -> Prop) (K : nat) : value -> Prop :=
+| rd_clos ρ n b : clos_typed sl K ρ n b -> vready sl K (Vclos ρ n b)
+| rd_int tag : vready sl K (Vint tag)
+| rd_block tag vs : (forall v, In v vs -> vready sl K v) -> vready sl K (Vblock tag vs)
 | rd_accu a args :
-    aready K a -> (forall v, In v args -> vready K v) -> vready K (Vaccu a args)
-| rd_fix ρ defs i args : vready K (Vfix ρ defs i args)
-with aready (K : nat) : atom -> Prop :=
-| ard_rel n : aready K (Arel n)
-| ard_sort s : aready K (Asort s)
-| ard_ind ind : aready K (Aind ind)
+    aready sl K a -> (forall v, In v args -> vready sl K v) -> vready sl K (Vaccu a args)
+| rd_fix ρ defs i args :
+    fix_typed sl K ρ defs i args -> (forall v, In v args -> vready sl K v) ->
+    vready sl K (Vfix ρ defs i args)
+with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
+| ard_rel n : aready sl K (Arel n)
+| ard_sort s : aready sl K (Asort s)
+| ard_ind ind : aready sl K (Aind ind)
 | ard_switch a args ci ρ pt brs :
-    vready K (Vaccu a args) -> sw_typed K ci ρ pt brs ->
-    aready K (Aswitch (Vaccu a args) ci ρ pt brs)
-| ard_fix acc ρ defs i args : vready K acc -> aready K (Afix acc ρ defs i args).
+    vready sl K (Vaccu a args) -> ~ slot sl (Vaccu a args) -> sw_typed sl K ci ρ pt brs ->
+    aready sl K (Aswitch (Vaccu a args) ci ρ pt brs)
+| ard_fix a args0 ρ defs i args :
+    vready sl K (Vaccu a args0) -> ~ slot sl (Vaccu a args0) -> fix_typed sl K ρ defs i args ->
+    (forall v, In v args -> vready sl K v) ->
+    aready sl K (Afix (Vaccu a args0) ρ defs i args).
 
 End Ready.

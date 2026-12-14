@@ -47,6 +47,35 @@ move=> Hf Hne; case E: (is_op c q o') => //; move: E => /is_op_fetch.
 by rw Hf => -[] /op_inj.
 Qed.
 
+(** A word that decodes as an opcode is that opcode's number. *)
+Lemma opcode_of_word_inv w o : Machine.opcode_of_word w = Some o -> w = op o.
+Proof.
+rw /Machine.opcode_of_word /op; case: Z.ltb_spec => // Hw H.
+have E : forallb (fun k => match opcode_of_number k with
+                           | Some o => Nat.eqb (opcode_number o) k | None => true end)
+           (seq 0 opcode_count) = true by vm_compute.
+have Hlt : (Z.to_nat w < opcode_count)%nat.
+  by rw -all_opcodes_length; apply/nth_error_Some; move: H; rw /opcode_of_number => ->.
+move/forallb_forall: E => /(_ (Z.to_nat w)); rw in_seq H => /(_ ltac:(lia)) /Nat.eqb_eq ->.
+lia.
+Qed.
+
+(** The code of a function slot ([Sim.vr_slot]): MAKEACCU and its operand. *)
+Lemma decode_makeaccu c p n q :
+  Machine.decode c (Values.Cpos p) = Some (Machine.Imakeaccu n, q) ->
+  Machine.fetch c p = Some (op MAKEACCU) /\ Machine.fetch_count c (p + 1) = Some n.
+Proof.
+rw /Machine.decode; case Hf: (Machine.fetch c p) => [w|] //=.
+case Ho: (Machine.opcode_of_word w) => [o|] //=.
+move: (opcode_of_word_inv _ _ Ho) => Ew; subst w.
+destruct o => /=;
+  repeat match goal with |- context [match ?x with _ => _ end] => let E := fresh "E" in case E: x => /= end;
+  try discriminate.
+all: move=> H; inversion H; subst; try (by split).
+all: match goal with E : Machine.grab_instr _ = _ |- _ => move: E end.
+all: rw /Machine.grab_instr; case: ifP => _ E1; inversion E1.
+Qed.
+
 (** The code at [q] does not start with any of the opcodes that
     [rocq_is_accumulate_code], [rocq_kind_of_closure] and
     [rocq_closure_arity] look for. *)
@@ -162,6 +191,38 @@ split; [|split]; [move: H3|move: H4|move: H5];
   match goal with |- Machine.fetch c ?a = _ -> Machine.fetch c ?b = _ => have -> : b = a by lia end; done.
 Qed.
 
+(** The words of [add_grabrec] when GRAB follows the RESTART at [lbl + 2]. *)
+Lemma add_grabrec_words' r N lbl X q :
+  SimEmit.placed ge c gd lpos q (emit_code (add_grabrec r N lbl X)) -> ~~ ((N =? 1) && (r <? N)) ->
+  Machine.fetch c (lpos lbl + 2) = Some (op RESTART) /\
+  Machine.fetch c (lpos lbl + 3) = Some (op GRAB) /\
+  Machine.fetch c (lpos lbl + 4) = Some (Z.of_nat N - 1)%Z.
+Proof.
+move=> Hpl /negbTE Hn; move: Hpl; rw /add_grabrec Hn /=.
+move=> [_ [El [_ [_ [H3 [H4 [H5 _]]]]]]]. rw El.
+split; [|split]; [move: H3|move: H4|move: H5];
+  match goal with |- Machine.fetch c ?a = _ -> Machine.fetch c ?b = _ => have -> : b = a by lia end; done.
+Qed.
+
+(** The words of [add_grabrec] for a body of arity 1 recursive on its
+    argument: the RESTART at [lbl + 2] is followed by the body. *)
+Lemma add_grabrec_short r N lbl X q :
+  SimEmit.placed ge c gd lpos q (emit_code (add_grabrec r N lbl X)) -> (N =? 1) && (r <? N) ->
+  Machine.fetch c (lpos lbl + 2) = Some (op RESTART) /\
+  SimEmit.placed ge c gd lpos (lpos lbl + 3) (emit_code X).
+Proof.
+move=> Hpl Hn; split.
+- move: Hpl; rw /add_grabrec Hn /= => -[El [_ [_ [H3 _]]]].
+  by rw El; move: H3; have -> : (q + 2 = q + 1 + 1)%Z by lia.
+- move: Hpl; rw /add_grabrec Hn => Hpl.
+  move: Hpl => /placed_lbl [El Hpl0].
+  move: Hpl0 => /placed_ctrl Hc0; have [_ Hpl1] := Hc0 _ erefl erefl erefl.
+  move: Hpl1 => /placed_ctrl Hc1; have [_ Hpl2] := Hc1 _ erefl erefl erefl.
+  move: Hpl2; rw El.
+  by have -> : (q + SimEmit.isize (emit_instr (Kgrabrec 0)) + SimEmit.isize (emit_instr Krestart) =
+                q + 3)%Z by rw /=; lia.
+Qed.
+
 (** The code of a function of arity 1 starts with none of the opcodes of
     [entry_free] ([Sim.fun_entry_decode]). *)
 Lemma fun_entry_free n b lbl FVT m :
@@ -177,6 +238,21 @@ have {}Hpl := H1 En; move: Hpl; rw /ensure_stack_capacity; case: Nat.ltb => Hpl.
   by rw Eb in Hpl; apply: entry_instr_free Hi Hpl.
 Qed.
 
+(** The body of a function of a block of fixpoints, after its
+    [ensure_stack_capacity], starts with none of the opcodes of
+    [entry_free]. *)
+Lemma fix_body_entry_free ndef N b sz st body st' mx q m :
+  compile_lam ge (comp_env_fix ndef N) b sz [Kreturn sz] st = (body, st') -> wf_lam m b ->
+  SimEmit.placed ge c gd lpos q (emit_code (ensure_stack_capacity mx body)) -> entry_free c q.
+Proof.
+move=> Hc Hwf; rw /ensure_stack_capacity; case: Nat.ltb => Hpl.
+- move: Hpl; rw SimEmit.emit_code_step SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
+  move: Hpl; cbn [emit_instr SimEmit.placed Zn] => -[Hf _].
+  exact: fetch_entry_free Hf _ _ _ _ _.
+- have [i [k [Eb Hi]]] := compile_lam_head ge _ (comp_env_fix ndef N) _ _ _ _ _ _ (rec_ok_fix _ _) Hwf Hc.
+  by rw Eb in Hpl; apply: entry_instr_free Hi Hpl.
+Qed.
+
 End Entry.
 
 (** ** Closures related to L1 closures *)
@@ -184,8 +260,8 @@ End Entry.
 Section Code.
 Variable (ge : glob_env).
 
-Lemma vrel_clos_pos (R : rside) h v p info env w :
-  rs_vrel ge R v (Values.Vclos (Values.Cpos p) info env) ->
+Lemma vrel_clos_pos (R : rside) sl h v p info env w :
+  rs_vrel ge R sl v (Values.Vclos (Values.Cpos p) info env) ->
   rrepr R h (Values.Vclos (Values.Cpos p) info env) w ->
   (forall ρ defs i args, v <> Vfix ρ defs i args) ->
   exists ρ n b, v = Vclos ρ n b /\ 0 < n /\
@@ -260,9 +336,50 @@ inversion Hv; subst.
   rw operand_fetch Ha.
   change (#|_ :: ws|) with (S #|ws|).
   by do 2 split => //; congr Some; lia.
-- (* vr_fix_body: no copy of a block without slots *)
-  exfalso. match goal with H : slots_code _ _ _ _ _, Hw : is_true (wf_lam _ (Lfix _ _)) |- _ =>
-    have := slots_code_noslot _ _ _ _ H; have := wf_fix_init _ _ _ Hw; lia end.
+- (* vr_fix_body: the body closure of [mk_fix_body]'s copy, the RESTART at
+     [lbl + 2] *)
+  match goal with H : fix_code _ _ _ _ _ _ _ _ |- _ => rename H into Hfc end.
+  match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
+  match goal with H : is_true (wf_lam _ (Lfix _ _)) |- _ => rename H into Hwfx end.
+  match goal with
+  | Hd : nth_error _ _ = Some ?d, Hl : nth_error _ _ = Some ?l, Hdec : decompose_Llam _ = (?ids, _) |- _ =>
+      have [ids' [b' [l' [st [body [st' [mx [Hd' [Hl' [_ [Hcomp [_ [_ [q Hpl]]]]]]]]]]]]]] :=
+        (proj1 (proj2 (proj2 Hfc))) _ _ Hd;
+      rw Hdec in Hd'; case: Hd' => ? ?; subst ids' b';
+      rw Hl in Hl'; case: Hl' => ?; subst l';
+      have [ids0 [b0 [Hdec0 Hwfb]]] := wf_fix_def _ _ _ _ _ Hwfx Hd;
+      rw Hdec in Hdec0; case: Hdec0 => ? ?; subst ids0 b0
+  end.
+  have Hlen := Forall2_length Hws.
+  eexists _, n, _; split; first reflexivity. split; first lia.
+  match goal with H : (n + #|vs|)%nat = #|?ids| |- _ => rename H into HN end.
+  case Hsh: ((#|ids| =? 1) && (lf_rarg d <? #|ids|)).
+  + (* arity 1, recursive on its argument: the body follows the RESTART *)
+    have [HR HX] := add_grabrec_short _ _ _ _ _ _ _ _ _ Hpl Hsh.
+    have [HR3 [HG3 [HGR3 [HA3 HM3]]]] := fix_body_entry_free _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hcomp Hwfb HX.
+    move: Hsh => /andP [/Nat.eqb_eq E1 _].
+    have Evs : #|vs| = 0 by lia.
+    have En : n = 1 by lia.
+    have HA := is_op_fetch_false _ _ _ ACCUMULATE HR ltac:(discriminate).
+    have HG := is_op_fetch_false _ _ _ GRAB HR ltac:(discriminate).
+    have HR' : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) l + 2) RESTART = true by apply/is_op_fetch.
+    have E3 : (prog_lpos ge (rs_lam R) l + 2 + 1 = prog_lpos ge (rs_lam R) l + 3)%Z by lia.
+    rw /is_accumulate HA /kind_of_closure HG HR' E3 HGR3 HM3 /closure_arity HR' E3 HG3.
+    change (#|_ :: ws|) with (S #|ws|).
+    by rw -Hlen Evs En.
+  + have [HR [HGG Ha]] := add_grabrec_words' _ _ _ _ _ _ _ _ _ Hpl ltac:(by rw Hsh).
+    have HA := is_op_fetch_false _ _ _ ACCUMULATE HR ltac:(discriminate).
+    have HG' := is_op_fetch_false _ _ _ GRAB HR ltac:(discriminate).
+    have HR' : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) l + 2) RESTART = true by apply/is_op_fetch.
+    have HGG' : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) l + 3) GRAB = true by apply/is_op_fetch.
+    have HGR := is_op_fetch_false _ _ _ GRABREC HGG ltac:(discriminate).
+    have HM := is_op_fetch_false _ _ _ MAKEACCU HGG ltac:(discriminate).
+    have E1 : (prog_lpos ge (rs_lam R) l + 2 + 1 = prog_lpos ge (rs_lam R) l + 3)%Z by lia.
+    have E2 : (prog_lpos ge (rs_lam R) l + 2 + 2 = prog_lpos ge (rs_lam R) l + 4)%Z by lia.
+    rw /is_accumulate HA /kind_of_closure HG' HR' E1 HGR HM /closure_arity HR' E1 HGG' E2.
+    rw operand_fetch Ha.
+    change (#|_ :: ws|) with (S #|ws|).
+    by do 2 (split => //); congr Some; lia.
 Qed.
 
 End Code.

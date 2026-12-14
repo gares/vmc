@@ -21,12 +21,19 @@ runtime is to **run the model inside the Rocq under test, on its live heap**:
   - the code (`so_code`);
   - the decoders of the atom payloads;
   - the primitives of the re-entries (`sideops`): fresh variables, block
-    allocation, and one interpreter run from a given state.
+    allocation, one interpreter run from a given state (`so_apply`,
+    `so_type`, `so_branch`, and `so_fixtype` for the types of a block of
+    fixpoints, run from `fixtype_st`), and the position of a `MAKEACCU n`
+    code fragment (`so_makeaccu`).
 
   The theorem instantiates them with a `gmap` heap, `operand (sd_prog S)`,
   and primitives assumed to produce what `fresh_ok` and `run3` relate
-  (`oracles_ok`). The cost was the soundness section is about 320 lines, all steps under
-  2 s.
+  (`oracles_ok`; `ok_fixtype` for the types). `so_makeaccu` has no
+  condition: the checker reads the code at the position it returns
+  (`MAKEACCU`, then the level), which is `makeaccu_at`. The checker builds
+  `mk_fix_body3`'s copy of the block (`set_codes`) and the body closures
+  itself, with `so_alloc`. The soundness section is about 500 lines, all
+  steps under 0.3 s.
 - **Extraction.** `Extract.v` and `dune` in this directory produce
   `vmc_conv3_model.ml`, with `ExtrOcamlBasic` only.
 - **The plugin** (`plugin/conv3diff.ml`, `plugin/g_conv3diff.mlg`) is built
@@ -54,7 +61,15 @@ runtime is to **run the model inside the Rocq under test, on its live heap**:
   - **Primitives.** `Vmvalues.val_of_rel`, `Obj.new_block`, and one run of
     `Vmsymtable.vm_interp` (vm.ml's `interprete`) after vm.ml's stack set-up
     (`rocq_push_ra`, `rocq_push_vstack`, `rocq_pushpop` for `stop` and
-    `popstop_code`).
+    `popstop_code`; nothing for the types of a block of fixpoints, as in
+    `reduce_fix`). A closure the checker allocates (the copy of a block of
+    fixpoints and its body closures) gets its code pointers (`WCode`) as raw
+    words, as `rocq_set_bytecode_field` writes them in `mk_fix_body`, and
+    its info words and `Infix` headers (`WInt`) as they were read; the info
+    word is written first, so that the collector never scans a code
+    pointer. `so_makeaccu n` is a `Vmvalues.mkAccuCode n` fragment, one per
+    level (vmvalues.ml's `relaccu_code`), for the levels the atom table
+    covers.
 
   Every input of a run comes from the checker: the code index it read from
   the closure or from the switch record, the arguments, the switch's stack
@@ -71,7 +86,13 @@ runtime is to **run the model inside the Rocq under test, on its live heap**:
     fields, atom, zippers;
   - `closure_arity3_c` against `Vmvalues.closure_arity`;
   - `read_switch_c`/`read_annot_c` against the `vswitch` record: code
-    pointers, stack, environment, `rtbl`, `tailcall`.
+    pointers, stack, environment, `rtbl`, `tailcall`;
+  - fixpoints: `Vfix (f, None)` and `Vfix (f, Some args)` against `W3fix`
+    (the fixpoint, the arguments), `Vaccu (Aid (RelKey n), [])` of a
+    `VCaccu` closure against `A3rel n`, `Zfix (f, args)` against `Z3fix`;
+    and `read_fix_c` against `current_fix`, `fix_types` (number and code
+    pointers), `rec_args` (the operand of each GRABREC) and `fix_env`, then
+    the free variables of the block.
 
   Any difference is a reader `DIFF`, and no more re-entry is run for that
   pair.
@@ -115,7 +136,7 @@ files with the prefix's `rocq`. A run takes a few seconds.
 |---|---|
 | `AGREE` | Same answer. Flagged if the standard conversion differs. |
 | `KNOWN` | Two cases. (1) `Vconv` says convertible, while `conv3` and the standard conversion say not convertible, on a stuck match over extended tags, and the Rocq under test has 9.3.0's `branch_arg` (rocq-prover/rocq#22760; probed at load time). (2) `Vconv` raises vm.ml:79's anomaly and the checker stops on the arity. |
-| `GAP` | The checker stops on a fixpoint or cofixpoint, which `conv3` does not read yet (open item of the M3 box). |
+| `GAP` | The checker stops on a cofixpoint, which `conv3` does not read. Fixpoints are read and compared (`conv_fix3`), so they are no longer GAP. |
 | `OUTSIDE` | An atom payload outside the fragment, such as an axiom (`ConstKey`). |
 | `SKIP` | The bytecode compiler rejects the term. |
 | `DIFF` | Anything else, or a reader difference. The run fails. |
@@ -123,7 +144,9 @@ files with the prefix's `rocq`. A run takes a few seconds.
 ## Corpus
 
 - convdiff's `tools/difftest/conv/ConvPairs.v` (85 pairs) and `FixPairs.v`
-  (24), run unchanged: the script swaps the `Declare ML Module` line.
+  (24: `check_fix`, types and bodies, partial applications, `Zfix`
+  zippers, eta against a closure, mutual and nested fixpoints), run
+  unchanged: the script swaps the `Declare ML Module` line.
 - `Conv3Pairs.v` (60), aimed at the word-level readers:
   - closures: partial applications built by GRAB (code `RESTART; GRAB`),
     closures with an environment, different arities, a global closure

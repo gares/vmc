@@ -54,8 +54,9 @@ payloads `so_rel_key`/`so_rel_fw`/`so_ind`/`so_sort`, `prog_acc`, `prog_int32`),
 (`repr_state`, `repr_gd`), the two C runs, and `Hconv3`.
 
 ## Caveats
-- The model `conv3` has no rule for fixpoints (`whd_val3` has none for `VCfix`,
-  `VCfix_partial`): two terms whose values contain fixpoints at compared positions are never
-  accepted. Extending `conv3` (and `ConvM.conv_val_with`) to fixpoints is the open part of the
-  PLAN.md box; `vready` then needs a requirement on fixpoints (the bodies `mk_fix_body` builds).
+- (Superseded) The model `conv3` now has the fixpoint rules (`conv_fix3`, `cw3_fix`,
+  `cw3_fix_app`, `cs3_fix`): see PLAN.md, "Fixpoints in the L3 conversion model"
+  (`Main/ConvL3Fix.v`, `Main/ReadyFix.v`, readings at function slots `sl`, `vready` with
+  `fix_typed` and `slots_ok`). `whd_val3_nofix` is gone. `side_ok` has `so_rel_blk` and
+  `so_fw_code`.
 - `Hrtbl` stays a loader hypothesis.

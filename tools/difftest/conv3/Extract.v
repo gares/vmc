@@ -10,4 +10,4 @@ From VMC.Test Require Import ConvL3Check.
 Extraction Language OCaml.
 
 Extraction "vmc_conv3_model.ml" cv whd_val_c closure_arity3_c read_switch_c read_annot_c
-  kind_of_closure_c mk_sideops.
+  read_fix_c fix_env_c kind_of_closure_c mk_sideops.
