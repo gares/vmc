@@ -155,7 +155,7 @@ Lemma arel_switch_shape (R : rside) sl acc ci ρ pt brs xacc xz :
 Proof.
 move=> H.
 inversion H as [| | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc|]; subst.
+  Hlb Hsz Hsc| |]; subst.
 have [sc [an [branch [szb [_ [_ [_ [Ean _]]]]]]]] := Hsc.
 by exists typ, p, an, saved, envv; rw Ean.
 Qed.
@@ -179,7 +179,7 @@ Lemma arel_switch_rtbl (R : rside) sl acc ci ρ pt brs xacc typ swp an saved env
 Proof.
 move=> H.
 inversion H as [| | | |? ? ? ? ? ? typ' p annot saved' envv' r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc|]; subst.
+  Hlb Hsz Hsc| |]; subst.
 have [sc [an' [branch [szb [_ [_ [_ [Ean [_ [_ [_ [_ Hrt]]]]]]]]]]]] := Hsc.
 have E : value_of_reloc_table (Bytecodes.rtbl an) = value_of_reloc_table (Bytecodes.rtbl an').
   by move: Ean => /(f_equal (fun v => match v with Values.Vblock _ (x :: _) => x | _ => v end)).

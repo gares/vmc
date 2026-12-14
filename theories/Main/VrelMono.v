@@ -98,6 +98,7 @@ Proof.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
+  + move=> n acc wacc Hacc; exact: ar_proj (vrel_mono _ _ Hacc).
 Qed.
 
 End Mono.

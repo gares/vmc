@@ -580,8 +580,16 @@ apply: wrong_all_mut.
     ok_facts _ _ _ _ _ Hv Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt) Hc Hcc Hf.
   have Hred : Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝* tProj p tc by apply: red_proj_c.
   exact: proj_nofield_false (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred)) Hd Hfv Hnf.
-- (* a projection of a slot: none without slots *)
-  by move=> ρ p c v _ Hs; case: (noslot_not _ Hs).
+- (* a projection of a bare slot: the argument has an applied inductive type *)
+  move=> ρ p c v Hv Hslv t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0 /= Hcc Hc Hf.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc [[Hr] Hd]] _] :=
+    ok_facts _ _ _ _ _ Hv Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt) Hc Hcc Hf.
+  have Hred : Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝* tProj p tc by apply: red_proj_c.
+  have [T /(inversion_Proj _ wfΣ) [u [mdecl [idecl [cdecl [pdecl [args [_ [Htc _]]]]]]]]] :=
+    welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  have [n [Hn E]] := slot_denote _ _ _ Hslv Hd; subst tc.
+  exact: Hsl n _ _ _ Hn Htc.
 - (* the head of a list of arguments *)
   move=> ρ l ls _ IH ts σ Hts Hρ Hwts /= /andP [Hl _] Hc Hf.
   inversion Hts as [| t0 ? ts0 ? Et0 Hts0]; subst.

@@ -64,7 +64,9 @@
       [Z3switch] (the [vswitch] record of a switch atom, tag 5) and
       [Z3fix] (a fixpoint stuck on its recursive argument: the atom of tag
       4, [fix_app_tag], whose field 1 is the closure GRABREC built: the
-      fixpoint at its field 2, the arguments from field 3); another
+      fixpoint at its field 2, the arguments from field 3) and [Z3proj]
+      (a projection stuck on an accumulator: the atom of tag 3,
+      [proj_tag], [[Val_int n | acc]], vmvalues.ml:315-317); another
       closure, pointed to by a [Closure_tag] or an [Infix_tag] pointer
       ([code_of]), by its kind ([rocq_kind_of_closure],
       rocq_values.c:27-36): [VCfun] a function [W3fun], [VCfix] a
@@ -111,7 +113,8 @@
       OCaml's structural equality on the decoded tables), the return types
       ([type_of_switch3]), then each branch ([branch_of_switch],
       vm.ml:124-130: [branch_arg3] then [apply_switch3]) at [k + arity];
-      two stuck fixpoints: [conv_fix3], then the arguments.
+      two stuck fixpoints: [conv_fix3], then the arguments; two stuck
+      projections: the same index (vconv.ml:192-194).
     - The re-entry states, built as vm.ml builds them (Main/Reentry.v for
       their L2 counterparts): [apply_st] ([apply_varray vf args]: the
       frame [push_ra stop] = [StoreRA(stop); Val_unit; Val_long(0)]
@@ -153,7 +156,8 @@
     - {b Eta on an accumulator}: [apply_whd] on [Vaccu (a, stk)] is
       [apply_stack (val_of_atom a) stk v] (vm.ml:132-184), which rebuilds
       the accumulator from its atom (re-running the code of each stuck
-      match on it) before applying it; the model applies the accumulator
+      match on it, rebuilding the atom [[Val_int n | acc]] of each
+      projection, [val_of_proj]) before applying it; the model applies the accumulator
       word itself ([apply_varray]), as Main/ConvM.v's [machine_apply]
       does. Both give an accumulator with the same atom and the
       arguments followed by [v] (ACCUMULATE copies the fields and appends
@@ -180,7 +184,7 @@
       universe instance ([whd_accu]'s [Zapp] case on [type_atom_tag]) are
       not modelled (no rule).
     - {b Out of the fragment} (no rule): cofixpoints (cofix atoms),
-      projections, primitive integers, floats, strings and arrays (a
+      primitive integers, floats, strings and arrays (a
       block of tag 0 and size 1 is [Varray]); a partial application
       pointed to by an [Infix_tag] pointer, and a [VCfun] closure pointed
       to by one (neither is built by compiled code). *)
@@ -303,7 +307,8 @@ Inductive atom3 :=
 Inductive zip3 :=
 | Z3app (args : list word)
 | Z3switch (sw : word)
-| Z3fix (f : word) (args : list word).  (** [Zfix (f, args)]: a fixpoint stuck on its recursive argument *)
+| Z3fix (f : word) (args : list word)  (** [Zfix (f, args)]: a fixpoint stuck on its recursive argument *)
+| Z3proj (n : Z).  (** [Zproj n]: the projection of index [n] *)
 
 Inductive whd3 :=
 | W3prod (dom codom : word)
@@ -352,6 +357,13 @@ Inductive whd_accu3 (h : heap) : word → list zip3 → atom3 → list zip3 → 
     h !! ba = Some (Block 4 [a'; WPtr bf]) →
     h !! bf = Some (Block Closure_tag (fc :: fi :: f :: fargs)) →
     whd_accu3 h a' (Z3fix f fargs :: push_args args stk) a0 stk' →
+    whd_accu3 h (WPtr b) stk a0 stk'
+(** [proj_tag] (vmvalues.ml:315-317): the atom [[| Val_int n; acc |]] of a
+    projection stuck on the accumulator [acc], built by PROJ. *)
+| wa_proj b f0 f1 ba args stk n a' a0 stk' :
+    h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
+    h !! ba = Some (Block 3 [WInt n; a']) →
+    whd_accu3 h a' (Z3proj n :: push_args args stk) a0 stk' →
     whd_accu3 h (WPtr b) stk a0 stk'.
 
 (** [whd_val] (vmvalues.ml:361-385). *)
@@ -395,6 +407,7 @@ Definition compare_zip3 (z1 z2 : zip3) : bool :=
   | Z3app a1, Z3app a2 => (length a1 =? length a2)%nat
   | Z3switch _, Z3switch _ => true
   | Z3fix _ a1, Z3fix _ a2 => (length a1 =? length a2)%nat
+  | Z3proj _, Z3proj _ => true
   | _, _ => false
   end.
 
@@ -677,6 +690,10 @@ with conv_stack3 : nat → heap → list zip3 → heap → list zip3 → Prop :=
 | cs3_fix k h1 f1 a1 s1 h2 f2 a2 s2 :
     conv_fix3 k h1 f1 h2 f2 → conv_args3 k h1 a1 h2 a2 → conv_stack3 k h1 s1 h2 s2 →
     conv_stack3 k h1 (Z3fix f1 a1 :: s1) h2 (Z3fix f2 a2 :: s2)
+(** Two projections: the same index (vconv.ml:192-194). *)
+| cs3_proj k h1 n s1 h2 s2 :
+    conv_stack3 k h1 s1 h2 s2 →
+    conv_stack3 k h1 (Z3proj n :: s1) h2 (Z3proj n :: s2)
 
 (** [branch_of_switch k sw] on both sides, compared constructor by
     constructor at [k + arity]. *)

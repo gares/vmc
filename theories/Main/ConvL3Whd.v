@@ -25,7 +25,8 @@ Variables (ge : glob_env) (D : odec).
 
 (** The stack [whd_accu] builds on a ready stack is ready (by recursion
     on the atom: [ar_switch] gives the readiness of the scrutinee and the
-    clauses of [switch_ready]; there is no fixpoint atom). *)
+    clauses of [switch_ready]; there is no fixpoint atom; a projection
+    atom only adds its index). *)
 Lemma accu_ready_gen k : forall a args stk,
   conv_ready Σ k (Vaccu a args) -> Forall (zip_ready Σ k) stk ->
   Forall (zip_ready Σ k) (whd_accu a args stk).2.
@@ -35,11 +36,14 @@ have Hs' : Forall (zip_ready Σ k) (match args with [] => stk | _ :: _ => Zapp a
   case: args Hr => [|v args] Hr //. constructor => //=.
   inversion Hr; subst. assumption.
 inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hargs.
-clear Hr; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs] Ha Hs' /=; try by [].
+clear Hr; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc] Ha Hs' /=; try by [].
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
   all: inversion Ha; subst.
   apply: IH => //. constructor => //.
 - by inversion Ha.
+- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
+  all: inversion Ha; subst.
+  by apply: IH => //; constructor.
 Qed.
 
 Lemma accu_ready k a args lh lstk :
@@ -143,6 +147,8 @@ Definition atom_shape (R : rside) sl (h : heap) (la : atom) (T : Z) (fs : list M
       base.lookup bf h =
         Some (Model.Block Model.Closure_tag (Model.WCode c0 :: Model.WInt inf :: wf :: fargs)) /\
       rreads ge R sl h wf (Vfix ρ defs i []) /\ Forall2 (rreads ge R sl h) fargs args
+  | Aproj n acc => T = 3%Z /\ exists wacc a',
+      fs = [Model.WInt (Z.of_nat n); a'] /\ rs_vrel ge R sl acc wacc /\ rrepr R h wacc a'
   end.
 
 Lemma atom_shape_of (R : rside) sl h la wa ba T fs :
@@ -177,6 +183,10 @@ move=> Ha Hr Hb; inversion Ha; subst;
     match goal with Hfc : fix_code _ _ _ _ _ _ _ _, Hwl : is_true (wf_lam _ (Lfix _ _)) |- _ =>
       by apply: Sim.vr_fix Hfc Hwl _ end.
   + match goal with Ha : Forall2 _ args ws |- _ => exact: reads_of R sl h _ _ _ Ha Hfargs end.
+- (* a projection stuck on an accumulator: PROJ's [ATOM_PROJ_TAG] block *)
+  inversion Hws as [|? wn ? ? Hn Hnil]; subst. inversion Hnil as [|? a' ? ? Hacc Hnil']; subst.
+  inversion Hnil'; subst. inversion Hn; subst. split => //.
+  by exists wacc, a'.
 Qed.
 
 (** The arguments of an accumulator pushed on a stack. *)

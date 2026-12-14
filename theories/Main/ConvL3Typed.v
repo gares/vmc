@@ -206,7 +206,7 @@ Lemma arel_switch_nc (R : rside) sl acc ci ρ pt brs x :
   #|nonconstant_branches brs| < last_non_constant_constructor_tag.
 Proof.
 move=> H; inversion H as [| | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc|]; subst.
+  Hlb Hsz Hsc| |]; subst.
 have [sc [an [branch [szb [Hwf _]]]]] := Hsc.
 by move: Hwf => /andP [/andP [/andP [/andP [/andP [_ _] /Nat.ltb_lt Hnb] _] _] _].
 Qed.

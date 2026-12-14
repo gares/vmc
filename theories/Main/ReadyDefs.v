@@ -63,6 +63,7 @@ with atom_swok (a : atom) : bool :=
     (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ
   | Afix acc ρ _ _ args =>
     (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ && forallb swok args
+  | Aproj _ acc => (if acc is Vaccu _ _ then true else false) && swok acc
   | Arel _ | Asort _ | Aind _ => true
   end.
 
@@ -124,6 +125,8 @@ apply: eval_ok_all_mut => //=.
 - by move=> ρ na d b vd v _ IHd _ IHb H; apply: IHb => /=; rw H IHd.
 - by move=> ρ c _; apply: swok_sconst.
 - by move=> ρ init defs -> /=; case: nth_error.
+- move=> ρ p c tag vs v _ IHc Hn H; exact: nth_error_forallb Hn (IHc H).
+- by move=> ρ p c a args _ IHc H /=; rw andbT; apply: IHc.
 - by move=> ρ l ls v vs _ IHl _ IHls H; rw IHl // IHls.
 - by move=> ρ n b vs v _ _ _ IHb H1 H2; apply: IHb; rw forallb_rev_app H1 H2.
 - by move=> ρ n b vs _ _ H1 H2; rw forallb_rev_app H1 H2.
@@ -241,6 +244,9 @@ with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
 | ard_fix a args0 ρ defs i args :
     vready sl K (Vaccu a args0) -> ~ slot sl (Vaccu a args0) -> fix_typed sl K ρ defs i args ->
     (forall v, In v args -> vready sl K v) ->
-    aready sl K (Afix (Vaccu a args0) ρ defs i args).
+    aready sl K (Afix (Vaccu a args0) ρ defs i args)
+| ard_proj a args n :
+    vready sl K (Vaccu a args) -> ~ slot sl (Vaccu a args) ->
+    aready sl K (Aproj n (Vaccu a args)).
 
 End Ready.
