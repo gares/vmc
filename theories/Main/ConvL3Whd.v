@@ -15,7 +15,7 @@ From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read ConvL3Code.
-From VMC.Lambda Require Import Syntax Eval Conv.
+From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -36,7 +36,7 @@ have Hs' : Forall (zip_ready Σ k) (match args with [] => stk | _ :: _ => Zapp a
   case: args Hr => [|v args] Hr //. constructor => //=.
   inversion Hr; subst. assumption.
 inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hargs.
-clear Hr; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc] Ha Hs' /=; try by [].
+clear Hr; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' /=; try by [].
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
   all: inversion Ha; subst.
   apply: IH => //. constructor => //.
@@ -71,7 +71,7 @@ move: Hc => /= ->. by have -> := Forall2_length Hws.
 Qed.
 
 Lemma clos_arity_reads (R : rside) sl h f ρ n b a :
-  side_ok ge D R -> rreads ge R sl h f (Vclos ρ n b) ->
+  side_ok ge D (ccode Σ) R -> rreads ge R sl h f (Vclos ρ n b) ->
   closure_arity3 (rs_side ge R) h f = Some a -> a = Z.of_nat n /\ 0 < n.
 Proof.
 move=> Hok [x [Hx Hv]].
@@ -139,6 +139,7 @@ Definition atom_shape (R : rside) sl (h : heap) (la : atom) (T : Z) (fs : list M
         base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt (Z.of_nat n)]))
   | Asort s => T = 2%Z /\ fs = [rs_fw R (ge_sort_key ge s)]
   | Aind ind => T = 1%Z /\ fs = [rs_fw R (ge_ind_key ge ind)]
+  | Aconst kn => T = 0%Z /\ fs = [rs_fw R (ge_const_key ge kn)]
   | Aswitch acc ci ρ pt brs => T = 5%Z /\ exists wacc xz a' z, fs = [a'; z] /\
       rs_vrel ge R sl acc wacc /\ rrepr R h wacc a' /\ rrepr R h xz z /\
       rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [wacc; xz])
@@ -162,6 +163,9 @@ move=> Ha Hr Hb; inversion Ha; subst;
 - inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
   by move/rrepr_foreign: Hf => ->.
 - inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
+  by move/rrepr_foreign: Hf => ->.
+- (* [Aid (ConstKey kn)]: the payload is the foreign word of the constant's key *)
+  inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
   by move/rrepr_foreign: Hf => ->.
 - (* [Aid (RelKey n)] of the atom table: the payload is a block of tag 2 *)
   inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.

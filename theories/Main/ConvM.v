@@ -58,7 +58,7 @@ From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix Main.
-From VMC.Lambda Require Import Syntax Translate Optimize Eval Conv VmInv.
+From VMC.Lambda Require Import Syntax Translate Optimize OptimizeCorrect Eval Conv VmInv Ctable.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -116,6 +116,9 @@ with conv_atom_with : nat -> atom -> list zipper -> atom -> list zipper -> Prop 
 | caw_rel k l stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack_with k stk1 stk2 ->
     conv_atom_with k (Arel l) stk1 (Arel l) stk2
+| caw_const k kn stk1 stk2 :
+    compare_stack stk1 stk2 -> conv_stack_with k stk1 stk2 ->
+    conv_atom_with k (Aconst kn) stk1 (Aconst kn) stk2
 | caw_sort k s1 s2 stk1 stk2 :
     compare_sort Σ Conv s1 s2 ->
     conv_atom_with k (Asort s1) stk1 (Asort s2) stk2
@@ -203,11 +206,14 @@ apply: (cfixw _ _ _ _ _ _ _ _ _ _ vts1 vts2) => //.
 - by elim: Ht2 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HT.
 Qed.
 
-(** [conv_val] is [conv_val_with apply eval run_switch eval]. *)
+(** [conv_val] is [conv_val_with apply eval run_switch eval], with the
+    table [ccode Σ]. *)
 Lemma conv_with_conv k v1 v2 :
-  conv_val_with Σ apply eval run_switch eval k v1 v2 -> conv_val Σ k v1 v2.
+  conv_val_with Σ (apply (ccode Σ)) (eval (ccode Σ)) (run_switch (ccode Σ)) (eval (ccode Σ))
+    k v1 v2 -> conv_val Σ k v1 v2.
 Proof.
-apply: (conv_val_with_mut Σ apply eval run_switch eval (fun k v1 v2 _ => conv_val Σ k v1 v2)
+apply: (conv_val_with_mut Σ (apply (ccode Σ)) (eval (ccode Σ)) (run_switch (ccode Σ))
+  (eval (ccode Σ)) (fun k v1 v2 _ => conv_val Σ k v1 v2)
   (fun k v1 v2 _ => conv_whd Σ k v1 v2) (fun k v1 v2 _ => conv_fun Σ k v1 v2)
   (fun k h1 s1 h2 s2 _ => conv_atom Σ k h1 s1 h2 s2) (fun k s1 s2 _ => conv_stack Σ k s1 s2)
   (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches Σ k ρ1 b1 ρ2 b2 rt)
@@ -222,6 +228,15 @@ End Mono.
 
 Section Machine.
 Variable (ge : glob_env).
+Context {cf : checker_flags} (Σ : global_env_ext).
+(** The global data of the constants ([Slice.const_gd_ok]). *)
+Hypothesis (Hgdc : const_gd_ok ge).
+Local Abbreviation apply_sl := (apply_sl (ccode Σ)).
+Local Abbreviation eval_sl := (eval_sl (ccode Σ)).
+Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
+Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
+Local Abbreviation run_switch_ok := (run_switch_ok (ccode Σ)).
+Local Abbreviation run_switch := (run_switch (ccode Σ)).
 
 (** Every C run of [apply_varray wf ws] ([apply_state]), for L2 values
     related to [f] and [vs] in any compiled program, returns a word that
@@ -236,6 +251,7 @@ Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
     let vrelP := Sim.vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl in
     apply_sl sl f vs v ->
     vrelP f wf -> Forall2 vrelP vs ws -> stop_at (pg_code P) stop ->
+    const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw σ0 (apply_state stop wf ws rest) ->
     repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
@@ -253,6 +269,7 @@ Definition machine_type (ρ : env) (pt : lambda) (v : value) : Prop :=
     Sim.arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (Aswitch acc ci ρ pt brs)
       (Values.Vblock Values.atom_switch_tag [wacc; z]) ->
     vswitch_of z = Some sw ->
+    const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw σ0 (type_state sw rest) ->
     repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
@@ -272,6 +289,7 @@ Definition machine_branch (ρ : env) (brs : lam_branches) (a v : value) : Prop :
     vswitch_of z = Some sw -> Machine.is_tailrec_switch (sw_annot sw) = Some tc ->
     stop_at (pg_code P) stop -> popstop_at (pg_code P) #|sw_stk sw| (popstop #|sw_stk sw|) ->
     vrelP a warg ->
+    const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw σ0 (branch_state stop popstop sw tc warg rest) ->
     repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
@@ -281,9 +299,10 @@ Definition machine_branch (ρ : env) (brs : lam_branches) (a v : value) : Prop :
 
 Lemma machine_apply_of_ok f vs v : apply_ok f vs v -> machine_apply f vs v.
 Proof.
-move=> _ sl ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r P vrelP Happ Hf Hvs Hstop Hacc H32 Hload
-  Hgd Hrun Hfin.
-exact: apply_reentry_sl_l3 Happ Hf Hvs Hstop Hacc H32 Hload Hgd Hrun Hfin.
+move=> _ sl ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r P vrelP Happ Hf Hvs Hstop Hcs Hacc H32
+  Hload Hgd Hrun Hfin.
+exact: (apply_reentry_sl_l3 ge ak acc_pc fw (ccode Σ) Hgdc sl lam gdp f vs v wf ws stop rest σ0 σ1
+  r Hcs Happ Hf Hvs Hstop Hacc H32 Hload Hgd Hrun Hfin).
 Qed.
 
 (** The fresh variables [k ..] are [Sim.slot_env]'s slots, in reverse. *)
@@ -339,6 +358,7 @@ Definition machine_fixtype (ρ : env) (t : lambda) (v : value) : Prop :=
     (forall q j, nth_error FVT q = Some (FVrel j) ->
        exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w) ->
     nth_error defs j = Some d -> t = lf_type d -> nth_error tcs j = Some tc ->
+    const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw σ0
       (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest) ->
@@ -350,32 +370,33 @@ Definition machine_fixtype (ρ : env) (t : lambda) (v : value) : Prop :=
 Lemma machine_fixtype_of_ok ρ t v : eval_ok ρ t v -> machine_fixtype ρ t v.
 Proof.
 move=> _ sl ak acc_pc fw lam gdp defs i lbls tcs FVT fvs j d tc rest σ0 σ1 r P vrelP Hev Hfc Hwf
-  HFV Hd Et Htc Hacc H32 Hload Hgd Hrun Hfin; subst t.
-exact: fixtype_reentry_l3 Hfc Hwf HFV Hd Htc Hev Hacc H32 Hload Hgd Hrun Hfin.
+  HFV Hd Et Htc Hcs Hacc H32 Hload Hgd Hrun Hfin; subst t.
+exact: (fixtype_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc sl lam gdp ρ defs i lbls tcs FVT fvs j d
+  tc v rest σ0 σ1 r Hcs Hfc Hwf HFV Hd Htc Hev Hacc H32 Hload Hgd Hrun Hfin).
 Qed.
 
 Lemma machine_type_of_ok ρ pt v : eval_ok ρ pt v -> machine_type ρ pt v.
 Proof.
-move=> Hev acc ci brs ak acc_pc fw lam gdp wacc z sw rest σ0 σ1 r P vrelP Har Hz Hacc H32 Hload
-  Hgd Hrun Hfin.
-exact: type_reentry_l3 Har Hz Hev Hacc H32 Hload Hgd Hrun Hfin.
+move=> Hev acc ci brs ak acc_pc fw lam gdp wacc z sw rest σ0 σ1 r P vrelP Har Hz Hcs Hacc H32
+  Hload Hgd Hrun Hfin.
+exact: (type_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc lam gdp acc ci ρ pt brs wacc z sw v rest
+  σ0 σ1 r Hcs Har Hz Hev Hacc H32 Hload Hgd Hrun Hfin).
 Qed.
 
 Lemma machine_branch_of_ok ρ brs a v : run_switch_ok ρ brs a v -> machine_branch ρ brs a v.
 Proof.
 move=> Hrs acc ci pt ak acc_pc fw lam gdp wacc z sw tc stop popstop warg rest σ0 σ1 r P vrelP
-  Har Hz Htc Hstop Hpop Ha Hacc H32 Hload Hgd Hrun Hfin.
-exact: branch_reentry_l3 Har Hz Htc Hstop Hpop Hrs Ha Hacc H32 Hload Hgd Hrun Hfin.
+  Har Hz Htc Hstop Hpop Ha Hcs Hacc H32 Hload Hgd Hrun Hfin.
+exact: (branch_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc lam gdp acc ci ρ pt brs wacc z sw tc stop
+  popstop a v warg rest σ0 σ1 r Hcs Har Hz Htc Hstop Hpop Hrs Ha Hacc H32 Hload Hgd Hrun Hfin).
 Qed.
 
 Lemma run_switch_of_ok ρ brs a v : run_switch_ok ρ brs a v -> run_switch ρ brs a v.
 Proof.
 case=> [tag b w Hb He|tag vs ids b w Ht Hb _ He].
-- exact: rs_int Hb (eval_ok_eval.1 _ _ _ He).
-- exact: rs_block Ht Hb (eval_ok_eval.1 _ _ _ He).
+- exact: rs_int Hb ((eval_ok_eval (ccode Σ)).1 _ _ _ He).
+- exact: rs_block Ht Hb ((eval_ok_eval (ccode Σ)).1 _ _ _ He).
 Qed.
-
-Context {cf : checker_flags} (Σ : global_env_ext).
 
 (** The comparison whose re-entries the VM can carry out ([_ok]). *)
 Definition conv_val_ok : nat -> value -> value -> Prop :=
@@ -391,10 +412,10 @@ Definition conv_val_m : nat -> value -> value -> Prop :=
 Theorem conv_m_conv k v1 v2 : conv_val_m k v1 v2 -> conv_val Σ k v1 v2.
 Proof.
 move=> H; apply: conv_with_conv; apply: (conv_with_mono _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ H).
-- by move=> f vs v [/(eval_ok_eval.2.2)].
-- by move=> ρ t v [/(eval_ok_eval.1)].
+- by move=> f vs v [/((eval_ok_eval (ccode Σ)).2.2)].
+- by move=> ρ t v [/((eval_ok_eval (ccode Σ)).1)].
 - by move=> ρ brs a v [/run_switch_of_ok].
-- by move=> ρ t v [/(eval_ok_eval.1)].
+- by move=> ρ t v [/((eval_ok_eval (ccode Σ)).1)].
 Qed.
 
 Theorem conv_ok_m k v1 v2 : conv_val_ok k v1 v2 -> conv_val_m k v1 v2.
@@ -413,7 +434,9 @@ End Machine.
     [Main.vm_conv_sound] with [Hconv] stated on [conv_val_m]. *)
 Section VMConvM.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context (Hnm : no_masks (ccode Σ)).
 Variable (ge : glob_env).
+Hypothesis (Hgdc : const_gd_ok ge).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
 Theorem vm_conv_sound_m Γ t1 t2 l1 l2
@@ -421,13 +444,15 @@ Theorem vm_conv_sound_m Γ t1 t2 l1 l2
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
     (HR12 : R Γ t1 t2)
-    (Htrans1 : vm_lambda_of_term Σ t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ t2 = Some l2)
+    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
+    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hterm1 : exists v1, eval (rel_env #|Γ|) l1 v1)
-    (Hterm2 : exists v2, eval (rel_env #|Γ|) l2 v2)
+    (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
+    (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
     (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
     (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
+    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
     (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1))
@@ -438,14 +463,14 @@ Theorem vm_conv_sound_m Γ t1 t2 l1 l2
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
     (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv : forall v1 v2, eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
+    (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
        conv_val_m ge Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound Σ wfΣ ge R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound Σ wfΣ Hnm ge Hgdc R HR Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hprog_acc1 Hprog_acc2
+  HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2
   (fun v1 v2 He1 He2 Hr1 Hr2 => conv_m_conv ge Σ _ _ _ (Hconv v1 v2 He1 He2 Hr1 Hr2))).
 Qed.
@@ -456,7 +481,9 @@ End VMConvM.
     as [Main.vm_conv_sound_typed]). *)
 Section VMConvMTyped.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context (Hnm : no_masks (ccode Σ)).
 Variable (ge : glob_env).
+Hypothesis (Hgdc : const_gd_ok ge).
 Context (Hmono : mono_inds Σ) (Heta : eta_meta Σ).
 
 Theorem vm_conv_sound_m_typed Γ t1 t2 T1 T2 l1 l2
@@ -464,13 +491,15 @@ Theorem vm_conv_sound_m_typed Γ t1 t2 T1 T2 l1 l2
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
     (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
-    (Htrans1 : vm_lambda_of_term Σ t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ t2 = Some l2)
+    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
+    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hterm1 : exists v1, eval (rel_env #|Γ|) l1 v1)
-    (Hterm2 : exists v2, eval (rel_env #|Γ|) l2 v2)
+    (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
+    (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
     (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
     (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
+    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
     (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1))
@@ -481,14 +510,14 @@ Theorem vm_conv_sound_m_typed Γ t1 t2 T1 T2 l1 l2
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
     (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv : forall v1 v2, eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
+    (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
        conv_val_m ge Σ #|Γ| v1 v2) :
   ∥ Σ ;;; Γ |- t1 =η t2 ∥.
 Proof.
-exact: (vm_conv_sound_m Σ wfΣ ge (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m Σ wfΣ Hnm ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2
+  (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
 Qed.

@@ -126,17 +126,22 @@ Lemma entry_instr_free i k q :
   entry_instr i -> SimEmit.placed ge c gd lpos q (emit_code (i :: k)) -> entry_free c q.
 Proof.
 move=> Hi; rw SimEmit.emit_code_step.
+case Eg: (if i is Kgetglobal _ then true else false).
+  (* a global constant: GETGLOBAL *)
+  case: i Hi Eg => // kn _ _ /SimEmit.placed_app [Hpl _].
+  have [id [_ Hd]] := SimEmit.decode_getglobal ge c gd lpos _ _ Hpl.
+  exact: decode_entry_free Hd _ _ _ _ _ _.
 have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       match cs with Const_b0 _ => False | _ => True end) \/
     (forall cs, i = Kconst cs -> exists t, cs = Const_b0 t).
-  case: i {Hi} => //; try by (right => ? ?; discriminate).
+  clear Eg; case: i {Hi} => //; try by (right => ? ?; discriminate).
   case=> [t|s0|ind|v];
     [right => cs [<-]; by exists t|left; by eexists|left; by eexists|left; by eexists].
 - subst i; case: cs Hcs {Hi} => // [s0|ind|v] _ /SimEmit.placed_app [Hpl _].
   all: have [id [_ Hd]] := SimEmit.decode_getglobal ge c gd lpos _ _ Hpl.
   all: exact: decode_entry_free Hd _ _ _ _ _ _.
 - case Ecr: (if i is Kclosurerec _ _ _ _ then true else false).
-    case: i Hi Hnc Ecr => // nfv init lt lb _ _ _.
+    case: i Hi Hnc Ecr Eg => // nfv init lt lb _ _ _ _.
     rw SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
     move: Hpl; cbn [emit_instr app SimEmit.placed] => -[Hf _].
     exact: fetch_entry_free Hf _ _ _ _ _.
@@ -145,7 +150,7 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       d <> Machine.Iaccumulate /\ (forall n, d <> Machine.Igrab n) /\
       (forall n, d <> Machine.Igrabneg n) /\ (forall n, d <> Machine.Igrabrec n) /\
       (forall n, d <> Machine.Imakeaccu n).
-    destruct i; try (by []); try (eexists; by repeat split).
+    destruct i; try (by []); try (by discriminate Eg); try (eexists; by repeat split).
     case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec

@@ -40,7 +40,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICTyping.
 From VMC.Compile Require Import Sim SimBack Progress.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote ConvLift Conv.
 From VMC.Main Require Import ReentrySwitch.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -52,41 +52,44 @@ Import ListNotations.
     ([consts_ok], Ctable.v): the re-entries run that code, and L1 goes
     wrong on the other constants ([SimBack.w_const]). *)
 
+(** The branches of a match name only constants that evaluate. *)
+Definition consts_brs (G : ctable) (brs : lam_branches) : bool :=
+  forallb (consts_ok G) (constant_branches brs) &&
+  forallb (fun '(_, b) => consts_ok G b) (nonconstant_branches brs).
+
+Fixpoint swok (G : ctable) (v : value) : bool :=
+  match v with
+  | Vclos ρ _ b => forallb (swok G) ρ && consts_ok G b
+  | Vint _ => true
+  | Vblock _ vs => forallb (swok G) vs
+  | Vaccu a vs => atom_swok G a && forallb (swok G) vs
+  | Vfix ρ defs i args =>
+    forallb (swok G) ρ && forallb (swok G) args &&
+    (if nth_error defs i is Some d then #|args| <=? lf_rarg d else true) && consts_defs G defs
+  end
+with atom_swok (G : ctable) (a : atom) : bool :=
+  match a with
+  | Aswitch acc _ ρ pt brs =>
+    (if acc is Vaccu _ _ then true else false) && swok G acc && forallb (swok G) ρ &&
+    consts_ok G pt && consts_brs G brs
+  | Afix acc ρ defs _ args =>
+    (if acc is Vaccu _ _ then true else false) && swok G acc && forallb (swok G) ρ &&
+    forallb (swok G) args && consts_defs G defs
+  | Aproj _ acc => (if acc is Vaccu _ _ then true else false) && swok G acc
+  | Arel _ | Asort _ | Aind _ | Aconst _ => true
+  end.
+
 Section Swok.
 Context (G : ctable).
 #[local] Abbreviation consts_ok := (consts_ok G).
 #[local] Abbreviation consts_defs := (consts_defs G).
+#[local] Abbreviation consts_brs := (consts_brs G).
 #[local] Abbreviation fixok := (fixok G).
+#[local] Abbreviation swok := (swok G).
+#[local] Abbreviation atom_swok := (atom_swok G).
 #[local] Abbreviation eval_ok := (eval_ok G).
 #[local] Abbreviation eval_args_ok := (eval_args_ok G).
 #[local] Abbreviation apply_ok := (apply_ok G).
-
-(** The branches of a match name only constants that evaluate. *)
-Definition consts_brs (brs : lam_branches) : bool :=
-  forallb consts_ok (constant_branches brs) &&
-  forallb (fun '(_, b) => consts_ok b) (nonconstant_branches brs).
-
-Fixpoint swok (v : value) : bool :=
-  match v with
-  | Vclos ρ _ b => forallb swok ρ && consts_ok b
-  | Vint _ => true
-  | Vblock _ vs => forallb swok vs
-  | Vaccu a vs => atom_swok a && forallb swok vs
-  | Vfix ρ defs i args =>
-    forallb swok ρ && forallb swok args &&
-    (if nth_error defs i is Some d then #|args| <=? lf_rarg d else true) && consts_defs defs
-  end
-with atom_swok (a : atom) : bool :=
-  match a with
-  | Aswitch acc _ ρ pt brs =>
-    (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ &&
-    consts_ok pt && consts_brs brs
-  | Afix acc ρ defs _ args =>
-    (if acc is Vaccu _ _ then true else false) && swok acc && forallb swok ρ && forallb swok args &&
-    consts_defs defs
-  | Aproj _ acc => (if acc is Vaccu _ _ then true else false) && swok acc
-  | Arel _ | Asort _ | Aind _ | Aconst _ => true
-  end.
 
 (** [swok] also bounds the arguments of fixpoints, everywhere (also
     inside accumulators): it implies [Progress.fixok]. *)
@@ -133,6 +136,18 @@ Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
 Lemma forallb_skipn_l {A} (p : A -> bool) n l : forallb p l -> forallb p (skipn n l).
 Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
 
+Lemma swok_clos ρ n b : swok (Vclos ρ n b) = forallb swok ρ && consts_ok b.
+Proof. by []. Qed.
+
+Lemma swok_vfix ρ defs i args :
+  swok (Vfix ρ defs i args) =
+  forallb swok ρ && forallb swok args &&
+  (if nth_error defs i is Some d then #|args| <=? lf_rarg d else true) && consts_defs defs.
+Proof. by []. Qed.
+
+Lemma swok_accu a vs : swok (Vaccu a vs) = atom_swok a && forallb swok vs.
+Proof. by []. Qed.
+
 (** Evaluation keeps [swok], given code and compiled bodies that name only
     constants that evaluate. *)
 Lemma eval_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
@@ -156,7 +171,7 @@ apply: eval_ok_all_mut.
   apply: IHb; first by rw forallb_rev_app H Hvs.
   exact: (nth_error_forallb Hnth Hbs).
 - move=> ρ ci pt sc brs a args _ IHsc H /= /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs].
-  by rw (IHsc H Hsc) H Hpt /consts_brs Hcs Hbs.
+  by move: (IHsc H Hsc) => /= ->; rw H Hpt /consts_brs Hcs Hbs.
 - by move=> *.
 - by move=> *.
 - move=> ρ dom codom vd vc _ IHd _ IHc H /= /andP [Hd Hc].
@@ -174,28 +189,32 @@ apply: eval_ok_all_mut.
 - by move=> *.
 - move=> ρ l ls v vs _ IHl _ IHls H /= /andP [Hl Hls].
   by rw (IHl H Hl) (IHls H Hls).
-- move=> ρ n b vs v _ _ _ IHb /= /andP [H1 Hb] H2.
+- move=> ρ n b vs v _ _ _ IHb; rw swok_clos => /andP [H1 Hb] H2.
   by apply: IHb Hb; rw forallb_rev_app H1 H2.
-- by move=> ρ n b vs _ _ /= /andP [H1 Hb] H2; rw forallb_rev_app H1 H2 Hb.
-- move=> ρ n b vs1 vs2 v1 v _ _ _ _ IHb _ IHp /= /andP [H1 Hb]; rw forallb_app => /andP [H2 H3].
+- move=> ρ n b vs _ _; rw swok_clos => /andP [H1 Hb] H2.
+  by rw swok_clos forallb_rev_app H1 H2 Hb.
+- move=> ρ n b vs1 vs2 v1 v _ _ _ _ IHb _ IHp; rw swok_clos => /andP [H1 Hb].
+  rw forallb_app => /andP [H2 H3].
   apply: IHp H3; apply: IHb Hb.
   by rw forallb_rev_app H1 H2.
-- by move=> a args vs _ /andP [H1 H2] H3; rw H1 forallb_app H2 H3.
-- move=> ρ defs i args vs d _ Hd Hle /= /andP [/andP [/andP [H1 H2] _] Hcd] H3.
-  by rw H1 forallb_app H2 H3 Hd Hcd andbT /=; apply/Nat.leb_le.
-- move=> ρ defs i args vs d a aargs _ _ Ha /= /andP [/andP [/andP [H1 H2] _] Hcd] H3.
+- move=> a args vs _; rw swok_accu => /andP [H1 H2] H3.
+  by rw swok_accu H1 forallb_app H2 H3.
+- move=> ρ defs i args vs d _ Hd Hle; rw swok_vfix => /andP [/andP [/andP [H1 H2] _] Hcd] H3.
+  by rw swok_vfix H1 forallb_app H2 H3 Hd Hcd andbT /=; apply/Nat.leb_le.
+- move=> ρ defs i args vs d a aargs _ _ Ha; rw swok_vfix => /andP [/andP [/andP [H1 H2] _] Hcd] H3.
   have H4 : forallb swok (args ++ vs) by rw forallb_app H2 H3.
   have /= -> := nth_error_forallb Ha H4.
   by rw H1 Hcd (forallb_firstn_l _ _ _ H4) (forallb_skipn_l _ _ _ H4).
-- move=> ρ defs i args vs d ids b vr v _ Hd Hb _ _ _ _ IHb
-    /= /andP [/andP [/andP [H1 H2] _] Hcd] H3.
+- move=> ρ defs i args vs d ids b vr v _ Hd Hb _ _ _ _ IHb; rw swok_vfix =>
+    /andP [/andP [/andP [H1 H2] _] Hcd] H3.
   apply: IHb; last exact: consts_body _ _ _ _ _ _ Hcd Hd Hb.
   by rw forallb_rev_app forallb_app H2 H3 (swok_fix_env _ _ H1 Hcd).
-- move=> ρ defs i args vs d ids b vr _ Hd Hb _ _ _ /= /andP [/andP [/andP [H1 H2] _] Hcd] H3.
-  rw forallb_rev_app forallb_app H2 H3 (swok_fix_env _ _ H1 Hcd).
+- move=> ρ defs i args vs d ids b vr _ Hd Hb _ _ _; rw swok_vfix =>
+    /andP [/andP [/andP [H1 H2] _] Hcd] H3.
+  rw swok_clos forallb_rev_app forallb_app H2 H3 (swok_fix_env _ _ H1 Hcd).
   by rw (consts_body _ _ _ _ _ _ Hcd Hd Hb).
-- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v _ Hd Hb _ _ E _ _ _ IHb _ IHp
-    /= /andP [/andP [/andP [H1 H2] _] Hcd] H3.
+- move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v _ Hd Hb _ _ E _ _ _ IHb _ IHp; rw swok_vfix =>
+    /andP [/andP [/andP [H1 H2] _] Hcd] H3.
   have : forallb swok (vs1 ++ vs2) by rw -E forallb_app H2 H3.
   rw forallb_app => /andP [H4 H5]; apply: IHp H5.
   apply: IHb; last exact: consts_body _ _ _ _ _ _ Hcd Hd Hb.
@@ -206,7 +225,7 @@ Lemma run_switch_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> con
     ρ brs a v :
   run_switch_ok G ρ brs a v -> forallb swok ρ -> consts_brs brs -> swok a -> swok v.
 Proof.
-move=> + Hρ /andP [Hcs Hbs].
+move=> Hrs Hρ Hcb; move: Hcb; rw /ReadyDefs.consts_brs => /andP [Hcs Hbs]; move: Hrs.
 case=> [tag b v' Hb He|tag vs ids b v' _ Hb _ He] Ha.
 - exact: (eval_ok_swok HG).1 _ _ _ He Hρ (nth_error_forallb Hb Hcs).
 - apply: (eval_ok_swok HG).1 _ _ _ He _ (nth_error_forallb Hb Hbs).
@@ -231,6 +250,8 @@ Definition switch_safe (G : ctable) (sl : nat -> Prop) (ρ : env) (brs : lam_bra
 
 Section Ready.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Local Abbreviation swok := (swok (ccode Σ)).
+Local Abbreviation fixok := (fixok (ccode Σ)).
 
 (** The function slots [sl] ([Sim.vr_slot]: the functions of the copies
     of blocks of fixpoints that [Vm.reduce_fix] makes, which the comparison
@@ -248,6 +269,7 @@ Definition typed_at (sl : nat -> Prop) (K : nat) (v : value) : Prop :=
     a term well typed in a context of length [K + n]. *)
 Definition clos_typed (sl : nat -> Prop) (K : nat) (ρ : env) (n : nat) (b : lambda) : Prop :=
   0 < n /\ forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL (n + #|ρ|) b /\
+  consts_ok (ccode Σ) b /\
   exists Ξ σ t, #|Ξ| = K + n /\ Forall2 (den Σ (K + n)) (List.rev (fresh K n) ++ ρ) σ /\
     otr Σ t b /\ welltyped Σ Ξ (subst σ 0 t) /\ slots_ok sl (skipn n Ξ).
 
@@ -256,7 +278,7 @@ Definition clos_typed (sl : nat -> Prop) (K : nat) (ρ : env) (n : nat) (b : lam
 Definition sw_typed (sl : nat -> Prop) (K : nat) (ci : case_info) (ρ : env) (pt : lambda)
     (brs : lam_branches) : Prop :=
   forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL #|ρ| pt /\
-  closed_brs #|ρ| brs /\
+  closed_brs #|ρ| brs /\ consts_ok (ccode Σ) pt /\ consts_brs (ccode Σ) brs /\
   exists Ξ σ p tbrs mib oib lt ns lbs cs bs c,
     #|Ξ| = K /\ Forall2 (den Σ K) ρ σ /\
     lookup_inductive Σ (ci_ind ci) = Some (mib, oib) /\ ci_npar ci = ind_npars mib /\
@@ -304,6 +326,7 @@ with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
     aready sl K (Afix (Vaccu a args0) ρ defs i args)
 | ard_proj a args n :
     vready sl K (Vaccu a args) -> ~ slot sl (Vaccu a args) ->
-    aready sl K (Aproj n (Vaccu a args)).
+    aready sl K (Aproj n (Vaccu a args))
+| ard_const kn : aready sl K (Aconst kn).
 
 End Ready.

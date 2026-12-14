@@ -41,7 +41,7 @@ From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read ConvL3Reentry ConvL3Code ConvL3Back
   ReentryFix ReentryBack VrelMono ReadyFix ConvM ConvL3Whd.
-From VMC.Lambda Require Import Syntax Eval Conv.
+From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -110,8 +110,13 @@ Qed.
 Section FixBack.
 Variables (ge : glob_env) (c : Machine.code) (gd : list Values.value) (lpos : label -> Z) (ak : nat -> nat).
 Variable (sl : nat -> Prop).
+(** The compiled bodies of the constants, and the linking hypothesis. *)
+Variable (G : ctable).
+Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
 
 #[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
+#[local] Abbreviation wrong := (wrong G).
+#[local] Abbreviation eval_sl := (eval_sl G).
 
 (** L2 → L1: if the machine started by [Vm.reduce_fix] on the type of the
     function [j] reaches a state where it cannot continue, and the type
@@ -143,7 +148,7 @@ have Henv : env_rel ge c gd lpos ak sl ρ comp_env_fix_type 0 FVT R.
   exists v0, w0; split; first by rw /=.
   split=> //. rw /R; cbn [r_env]; rw -Hlen (fixv_field_env lpos ak sl) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
-exact: (proj1 (back_sl ge c gd lpos ak sl n)) ρ (lf_type d) Hnw comp_env_fix_type 0 [Kstop] tcode
+exact: (proj1 (back_sl ge c gd lpos ak sl G Hcs n)) ρ (lf_type d) Hnw comp_env_fix_type 0 [Kstop] tcode
   st1 st2 FVT 0 s1 R (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns cenv_ok_fix_type Hm1 Henv
   ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl) (shape_none [Kstop] R erefl)
   (fin_star _ _ _ _ _ Hn Hs1).
@@ -256,6 +261,10 @@ End Words.
 Section Fix.
 Import stdpp.base stdpp.list.
 Variables (ge : glob_env) (D : odec).
+(** The table of compiled constant bodies. *)
+Variable (G : ctable).
+#[local] Abbreviation wrong := (wrong G).
+#[local] Abbreviation eval_sl := (eval_sl G).
 
 (** F1: the block [read_fix] reads from a word related to [Vfix ρ defs i []]
     ([Sim.vr_fix]): its functions, type vector and info word, and the
@@ -369,7 +378,7 @@ Qed.
     does not go wrong. *)
 Lemma fix_type_run (R : rside) sl h f ρ defs i b i' fs cs tcs inf j d tc h1 r :
   (forall key c, rs_fw R key <> Model.WCode c) ->
-  side_ok ge D R -> rreads ge R sl h f (Vfix ρ defs i []) -> rgd ge R h ->
+  side_ok ge D G R -> rreads ge R sl h f (Vfix ρ defs i []) -> rgd ge R h ->
   read_fix h f b i' fs cs tcs inf ->
   nth_error defs j = Some d -> nth_error tcs j = Some tc ->
   run3 (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) h1 r -> ~ wrong sl ρ (lf_type d) ->
@@ -383,12 +392,14 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (fixtype_st tc (Model.ptr_word
     (fixtype_state (Values.Cpos tc)
        (fixv (prog_lpos ge (rs_lam R)) lbls fvs (map Values.Cpos tcs) (#|defs| - 1)) []).
   by split => //=; exact: Repr.RInt.
-have [s' [Hs Hf]] := run_final ge D R _ _ _ _ Hok Hload Hgd Hrun Hfin.
+have [s' [Hs Hf]] := run_final ge D G R _ _ _ _ Hok Hload Hgd Hrun Hfin.
 have [vt Hev] := fixtype_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
-  (rs_ak R) sl ρ defs i lbls _ FVT fvs j d _ [] s' Hfc Hwf HFV Hd Htc' Hnw Hs Hf.
-have [w [Hw Hvw]] := fixtype_reentry_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) sl (rs_lam R) (rs_gdp R)
-  ρ defs i lbls _ FVT fvs j d _ vt [] _ _ r Hfc Hwf HFV Hd Htc' Hev (so_acc _ _ _ Hok)
-  (so_int32 _ _ _ Hok) Hload Hgd Hrun Hfin.
+  (rs_ak R) sl G (so_const_slots_sl ge D G R sl Hok) ρ defs i lbls _ FVT fvs j d _ [] s' Hfc Hwf HFV
+  Hd Htc' Hnw Hs Hf.
+have [w [Hw Hvw]] := fixtype_reentry_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G (so_const_gd _ _ _ _ Hok)
+  sl (rs_lam R) (rs_gdp R) ρ defs i lbls _ FVT fvs j d _ vt [] _ _ r
+  (so_const_slots_sl ge D G R sl Hok) Hfc Hwf HFV Hd Htc' Hev (so_acc _ _ _ _ Hok)
+  (so_int32 _ _ _ _ Hok) Hload Hgd Hrun Hfin.
 exists vt; split => //; split; first by exists w.
 exact: (rgd_rtc ge R (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ Hgd Hrun).
 Qed.
@@ -399,7 +410,7 @@ Qed.
     of [Conv.fix_bodies k ρ defs]. *)
 Lemma fix_bodies_read (R : rside) sl h f ρ defs i b i' fs cs tcs inf k h' bs :
   (forall key c, rs_fw R key <> Model.WCode c) ->
-  side_ok ge D R -> rreads ge R sl h f (Vfix ρ defs i []) -> rgd ge R h ->
+  side_ok ge D G R -> rreads ge R sl h f (Vfix ρ defs i []) -> rgd ge R h ->
   read_fix h f b i' fs cs tcs inf ->
   mk_fix_body3 (rs_side ge R) h k fs cs inf h' bs ->
   rgd ge R h' /\ length bs = #|defs| /\
@@ -490,6 +501,7 @@ Fixpoint scrut_ok (sl : nat -> Prop) (a : atom) {struct a} : Prop :=
   | Arel _ => True
   | Asort _ => True
   | Aind _ => True
+  | Aconst _ => True
   end.
 
 (** The kinds of the codes of closures ([rocq_kind_of_closure]). *)
@@ -548,6 +560,8 @@ Proof. by rw /code_of => ->; case: stdpp.decidable.bool_decide_reflect => // ? [
 
 Section Reads.
 Variables (ge : glob_env) (D : odec).
+(** The table of compiled constant bodies. *)
+Variable (G : ctable).
 
 Lemma whd_accu3_reads_gen (R : rside) sl h w stk3 a3 stk3' :
   whd_accu3 h w stk3 a3 stk3' ->
@@ -565,9 +579,12 @@ elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   have [wa [Ha [Hwa Hargs]]] := accu_fields ge R sl h x b la args f0 f1 ba args3 Hx Hv Hni Hb;
   have := atom_shape_of ge R sl h la wa ba _ _ Ha Hwa Hba;
   have Hp := push_reads ge R sl h args3 args s3 stk Hargs Hs;
-  case: la Hsc Ha {Hv} => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs'|n' acc] Hsc Ha //= [Ht Hsh] //.
+  case: la Hsc Ha {Hv} => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs'|n' acc|kn] Hsc Ha //=
+    [Ht Hsh] //.
 - case: Hsh => [[key [[->] Hk]]|[bk [[->] Hbk]]];
     (split; [by [left; exists key|right; exists bk] | exact: Hp]).
+- (* a constant: [Aid (ConstKey kn)] *)
+  case: Hsh => ->. by split => //; exact: Hp.
 - case: Hsh => ->. by split => //; exact: Hp.
 - case: Hsh => ->. rw Hnil in Hp. by split => //; exact: Hp.
 - move: Hsh => [wacc [xz [a1 [z1 [Ez [Hacc [Hwacc [Hxz Hsw]]]]]]]].
@@ -596,12 +613,12 @@ elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
 Qed.
 
 Lemma whd_val3_reads_gen (R : rside) sl h w v d :
-  side_ok ge D R -> rreads ge R sl h w v ->
+  side_ok ge D G R -> rreads ge R sl h w v ->
   (forall la args, v = Vaccu la args -> scrut_ok sl la) ->
   whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl h d v.
 Proof.
 move=> Hok Hrd Hsc Hw; have [x [Hx Hv]] := Hrd.
-have [Kacc Aacc] := fetch_kind_acc _ _ (so_acc _ _ _ Hok).
+have [Kacc Aacc] := fetch_kind_acc _ _ (so_acc _ _ _ _ Hok).
 case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hsc Hrd.
 - (* a closure *)
   have [p [info [env Ex]]] := vrel_clos_shape ge R sl ρ n b x Hv. subst x.

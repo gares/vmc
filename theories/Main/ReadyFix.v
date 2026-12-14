@@ -25,7 +25,8 @@ From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
   PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICValidity PCUICGeneration.
 From VMC.Compile Require Import Sim SimBack Progress.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv Canonical.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv Canonical
+  OptimizeCorrect Ctable CtableSound.
 From VMC.Main Require Import ReadyDefs ReadySwitch ReadyClos.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -38,8 +39,23 @@ Definition slots_fix (sl : nat -> Prop) (K n : nat) : nat -> Prop :=
 
 Section Fix.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+(** The table of compiled bodies of [Σ] has no masks (Lambda/CtableSound.v). *)
+Context (Hnm : no_masks (ccode Σ)).
 (** The function slots ([ReadyDefs.slots_ok]). *)
 Variable (sl : nat -> Prop).
+Let Hcc := ccode_soundness Σ wfΣ Hnm.
+Let Hccons := ccode_consts Σ wfΣ.
+Local Abbreviation fixok := (fixok (ccode Σ)).
+Local Abbreviation swok := (swok (ccode Σ)).
+Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
+Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
+Local Abbreviation wrong := (wrong (ccode Σ)).
+Local Abbreviation wrong_apply := (wrong_apply (ccode Σ)).
+
+(** The code of a [fix_typed] block names only constants that evaluate. *)
+Lemma fix_typed_consts K ρ defs i args :
+  fix_typed Σ sl K ρ defs i args -> consts_defs (ccode Σ) defs.
+Proof. by move=> [_ [_]]; rw swok_vfix => /andP [_]. Qed.
 
 (** What [fix_typed] gives: the denotation and typing of the block. *)
 Lemma fix_typed_inv K ρ defs i args :
@@ -50,7 +66,7 @@ Lemma fix_typed_inv K ρ defs i args :
     slots_ok Σ sl Ξ /\ forallb (ok K) ρ /\ closed_defs #|ρ| defs /\ forallb (ok K) args /\
     forallb swok ρ /\ forallb swok args.
 Proof.
-move=> [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho /= /andP [/andP [Hsρ Hsa] _]]].
+move=> [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho]]; rw swok_vfix => /andP [/andP [/andP [Hsρ Hsa] _] _].
 move: Hd; rw /den /reindex /= => Hd.
 inversion Hd as [| | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs]; subst.
 move: Ho; rw ok_Vfix => /andP [/andP [Hoρ Hcd] Hoa].
@@ -76,20 +92,23 @@ have [_ [s [Hs _]]] := isTypeRel_isType _ _ _ _ (All_nth_error _ _ _ _ _ Hty Hn)
 rw /= in Hs.
 have [Hcl _] := closed_defs_nth _ _ _ _ Hcd Hj.
 have Hco : forallb codeok ρ by move: Hoρ; rw ok_split => /andP [].
-have Hfρ : forallb fixok ρ := forallb_swok_fixok _ Hsρ.
+have Hfρ : forallb fixok ρ := forallb_swok_fixok _ _ Hsρ.
+have Hkty : consts_ok (ccode Σ) (lf_type d).
+  by move: (nth_error_forallb Hj (fix_typed_consts _ _ _ _ _ Hft)); case: d {Hj Hot Hcl} => r ty bd
+    /= /andP [].
 split.
-- apply: (not_wrong_ren_sl Σ wfΣ sl (fun l => K - S l) Ξ ρ (lf_type d) (dtype dd) σ _ _ Hot _ Hs
-    Hcl Hco Hfρ).
+- apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons sl (fun l => K - S l) Ξ ρ (lf_type d) (dtype dd) σ _ _
+    Hot _ Hs Hcl Hkty Hco Hfρ).
     exact: slots_Hsl_K Σ wfΣ sl Ξ K HK Hsl.
   exact/Forall2_den_reindex.
 - move=> vt He.
-  have [t' [Hr [Hd Hok]]] := eval_den Σ wfΣ Ξ K ρ _ vt _ σ (eval_ok_eval.1 _ _ _ He) Hot Hρ Hoρ Hcl
+  have [t' [Hr [Hd Hok]]] := eval_den Σ wfΣ Hcc Ξ K ρ _ vt _ σ ((eval_ok_eval (ccode Σ)).1 _ _ _ He) Hot Hρ Hoρ Hcl
     (wt_in_of _ _ _ (iswelltyped Hs)).
   apply: typed_vready => //.
   + exists Ξ, t'; do 2 (split => //); split => //.
     exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped Hs) Hr.
-  + exact: eval_ok_fixok.1 _ _ _ He Hfρ.
-  + exact: eval_ok_swok.1 _ _ _ He Hsρ.
+  + exact: (eval_ok_fixok _ Hccons).1 _ _ _ He Hfρ Hkty.
+  + exact: (eval_ok_swok _ Hccons).1 _ _ _ He Hsρ Hkty.
 Qed.
 
 Theorem fix_body_ready K ρ defs i args j d ids b :
@@ -112,14 +131,16 @@ set Ξ' := Ξ ,,, fix_context (msub σ mfix) in Hb.
 have HΞ' : #|Ξ'| = K + n by rw /Ξ' app_context_length fix_context_length length_msub Hm HK; lia.
 have [_ Hclb] := closed_defs_nth _ _ _ _ Hcd Hj.
 have [Hden Hok] := fix_body_den Σ K n ρ σ _ _ ids b Hρ Hoρ Hclb Hob Hdec Hpos.
+have Hsw : swok (Vclos (List.rev (fresh K n) ++ ρ) #|ids| b).
+  rw swok_clos forallb_rev_app swok_fresh Hsρ /=.
+  exact: consts_body _ _ _ _ _ _ (fix_typed_consts _ _ _ _ _ Hft) Hj Hdec.
 apply: typed_vready => //.
 - exists Ξ', (subst σ n (dbody dd)); split => //; split => //; split; first exact: iswelltyped Hb.
   move=> m [Hsm|[Hm1 Hm2]].
   + exact: slots_ok_app Σ wfΣ sl Ξ _ (typing_wf_local Hb) Hsl m Hsm.
   + rw HΞ'; split; first lia.
     rw /Ξ'; apply: fix_slots_prod wfΣ HF _; rw length_msub Hm; lia.
-- by rw /= forallb_rev_app fixok_fresh forallb_swok_fixok.
-- by rw /= forallb_rev_app swok_fresh.
+- exact: swok_fixok.
 Qed.
 
 Theorem fix_eta_reentry K ρ defs i args :
@@ -136,7 +157,7 @@ have [decl [_ [Hi _]]] := inversion_Fix _ wfΣ HF.
 move: Hi; rw /msub nth_error_map; case Edd: (nth_error mfix i) => [dd|] //= [Edecl]; subst decl.
 have [ld [Eld [Hr _]]] := Forall2_nth_error_Some _ _ Hdefs Edd.
 have Hle : #|ts| <= rarg dd.
-  move: Hsf => /= /andP [_]; rw Eld Hr -(Forall2_length Hargs).
+  move: Hsf; rw swok_vfix => /andP [/andP [_]]; rw Eld Hr -(Forall2_length Hargs).
   by move/Nat.leb_le.
 have Hn : nth_error (msub σ mfix) i = Some (map_def (subst σ 0) (subst σ (#|mfix| + 0)) dd)
   by rw /msub nth_error_map Edd.
@@ -151,21 +172,21 @@ have Hdf' : den Σ (S K) (Vfix ρ defs i args) (lift0 1 (mkApps (tFix (msub σ m
   by have := den_lift Σ K 1 _ _ Hdf Hcf Hlf; rw Nat.add_1_r.
 have Hdv : Forall2 (den Σ (S K)) [fresh_var K] [tRel 0].
   by have := den_fresh Σ K 1; rw Nat.add_1_r.
-have Hff : fixok (Vfix ρ defs i args) := swok_fixok _ Hsf.
+have Hff : fixok (Vfix ρ defs i args) := swok_fixok _ _ Hsf.
 split.
-- apply: (not_wrong_apply_ren_sl Σ wfΣ sl (fun l => S K - S l) Ξ' _ _ _ [tRel 0] _ Hdf'
+- apply: (not_wrong_apply_ren_sl Σ wfΣ Hcc Hccons sl (fun l => S K - S l) Ξ' _ _ _ [tRel 0] _ Hdf'
     ((Forall2_den_reindex Σ _ _ _).1 Hdv) (iswelltyped Happ)) => //.
   exact: slots_Hsl_K Σ wfΣ sl Ξ' (S K) HΞ' Hsl'.
 - move=> w Hw.
   have Hovs : forallb (ok (S K)) [fresh_var K] by have := ok_fresh (S K) K 1 ltac:(lia).
-  have [t' [Hr' [Hd' Hok']]] := apply_den Σ wfΣ Ξ' (S K) _ _ w _ [tRel 0]
-    (eval_ok_eval.2.2 _ _ _ Hw) Hdf' Hdv (ok_mono K (S K) _ ltac:(lia) Hof) Hovs
+  have [t' [Hr' [Hd' Hok']]] := apply_den Σ wfΣ Hcc Ξ' (S K) _ _ w _ [tRel 0]
+    ((eval_ok_eval (ccode Σ)).2.2 _ _ _ Hw) Hdf' Hdv (ok_mono K (S K) _ ltac:(lia) Hof) Hovs
     (wt_in_of _ _ _ (iswelltyped Happ)).
   apply: typed_vready => //.
   + exists Ξ', t'; do 2 (split => //); split => //.
     exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped Happ) Hr'.
-  + exact: eval_ok_fixok.2.2 _ _ _ Hw Hff erefl.
-  + exact: eval_ok_swok.2.2 _ _ _ Hw Hsf erefl.
+  + exact: (eval_ok_fixok _ Hccons).2.2 _ _ _ Hw Hff erefl.
+  + exact: (eval_ok_swok _ Hccons).2.2 _ _ _ Hw Hsf erefl.
 Qed.
 
 End Fix.

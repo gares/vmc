@@ -25,7 +25,14 @@
     pointer into the program ([CodeBound.nocode]). L2 safety, the other
     premise of [Safe.vm_safe_full_of_l2], comes from the L1–L2 simulation
     ([compile_program_correct_typed]), and [gd_tailcall] from
-    [Slice.compile_program_tailcall]. *)
+    [Slice.compile_program_tailcall] (given [Slice.const_gd_ok] on the
+    global data of the constants, [Hgdc]).
+
+    Hypotheses on the global constants: [Hnm] (the table [ccode Σ] has no
+    masks), [Hcs] (the loaded global data of every constant the program
+    names is related to its L1 value, [Sim.const_slots]), [Hvb] (the
+    global data of the constants have no code pointer into the program,
+    the premise of [Static.globals_vb]). *)
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
@@ -34,7 +41,8 @@ From VMC.Machine Require Import Values Machine.
 From VMC.Machine Require StackCheck CodeBound Pending Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
 From VMC.Compile Require StaticSyn Static.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect.
+From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect
+  Ctable CtableSound.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr Safe Boundary.
 From VMC.Main Require Import Slice.
@@ -43,16 +51,20 @@ Import ListNotations.
 
 Section SliceSafe.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
+Context (Hnm : no_masks (ccode Σ)).
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+Hypothesis (Hgdc : const_gd_ok ge).
 
 Theorem vm_safe_full_compiled gdp cap t σ T lam ρ v sp a envv x σ0
-    (Htrans : vm_lambda_of_term Σ t = Some lam)
+    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
     (Htyped : Σ ;;; Γ |- subst σ 0 t : T)
     (Hwf_lam : wf_lam #|ρ| lam)
-    (Hterm : eval ρ lam v)
+    (Hterm : eval (ccode Σ) ρ lam v)
     (P := compile_program ge lam)
     (Hfv : fv_loaded ge ak lam ρ envv)
+    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
+    (Hvb : forall kn, CodeBound.vb (Static.bset ge lam) (ge_const_val ge kn))
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hwfb : StaticSyn.wf_branches lam)
     (Hsmall : Boundary.prog_small (pg_code P))
@@ -65,14 +77,17 @@ Theorem vm_safe_full_compiled gdp cap t σ T lam ρ v sp a envv x σ0
     (Hx0 : (x <= length sp)%nat) :
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
-have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak
-  t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hfv.
+have Hcc := ccode_soundness Σ wfΣ Hnm.
+have Halias := ccode_alias_ok Σ wfΣ Hnm.
+have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak Hcc Halias Hnm
+  t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
-have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hfv.
+have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hnm t σ T lam ρ v sp a envv x
+  Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb) (Static.bset_range ge lam) Hsmall
-  (Static.globals_vb ge lam _)
+  (Static.globals_vb ge lam _ Hvb)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s -> Safe.l2_pending s.
@@ -80,7 +95,7 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
   apply: (Pending.pending_run _ _ _ _ Hdepth (Pending.dinv_init _ _ _ Hdepth Hnocode erefl Hx0) _ Hs q Hq).
   move=> t1 Ht1. exact: Dyn.dyn_pam (Hdyn t1 Ht1).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge lam) (compile_program_noinfix ge lam) cap σ0 _ Hload Hgd Hsafe'
+          (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend).
 Qed.
 

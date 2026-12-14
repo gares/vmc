@@ -183,6 +183,18 @@
       with a non-empty universe context) and a sort atom applied to a
       universe instance ([whd_accu]'s [Zapp] case on [type_atom_tag]) are
       not modelled (no rule).
+    - {b Global constants: out of the model} (no rule): [conv_atom]'s
+      case of two atoms [Aid (ConstKey kn1)], [Aid (ConstKey kn2)]
+      (vconv.ml: [Names.Constant.CanOrd.equal] of the two constants, then
+      the stacks) is not modelled: [odec] decodes no [ConstKey] payload,
+      and a constant atom (a constant without compiled body,
+      [Lambda.Eval.Aconst], read as its foreign key by
+      Main/ConvL3Read.v's [atom_reads]) only reaches [conv_atom3] through
+      [ca3_rel], which needs the payload to decode as a [RelKey]
+      ([id_level3]); Main/ConvL3Read.v's [side_ok] states that it never
+      does ([so_const_norel]). So the word-level test never accepts two
+      constant atoms: sound, incomplete (Lambda/Conv.v's [ca_const] has
+      no L3 counterpart).
     - {b Out of the fragment} (no rule): cofixpoints (cofix atoms),
       primitive integers, floats, strings and arrays (a
       block of tag 0 and size 1 is [Varray]); a partial application

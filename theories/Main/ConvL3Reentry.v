@@ -23,13 +23,18 @@ From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read.
-From VMC.Lambda Require Import Syntax Eval Conv.
+From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 
 Section Reentry.
 Variables (ge : glob_env) (D : odec).
+(** The table of compiled constant bodies. *)
+Variable (G : ctable).
+#[local] Abbreviation apply_sl := (apply_sl G).
+#[local] Abbreviation eval_sl := (eval_sl G).
+#[local] Abbreviation run_switch_sl := (run_switch_sl G).
 
 (** ** The global data *)
 
@@ -50,12 +55,12 @@ Qed.
 (** The fresh variable of level [n] whose payload is the foreign word of
     [key]: the L2 accumulator [accu_of (atom_id key) []]. *)
 Lemma fresh_repr (R : rside) sl h k ws :
-  side_ok ge D R -> fresh_ok D (rs_side ge R) h k ws ->
+  side_ok ge D G R -> fresh_ok D (rs_side ge R) h k ws ->
   exists xs, Forall2 (rrepr R h) xs ws /\ Forall2 (rs_vrel ge R sl) (fresh k #|ws|) xs.
 Proof.
 move=> Hok; elim: ws k => [|w ws IH] k /=; first by exists [].
 move=> [[b [ba [p [-> [Hb [Hba [Hp Hpok]]]]]]] /IH [xs [Hxs Hvs]]].
-have [key [Ep Ek]] := so_rel_fw _ _ _ Hok _ _ _ Hp; subst p.
+have [key [Ep Ek]] := so_rel_fw _ _ _ _ Hok _ _ _ Hp; subst p.
 exists (Values.accu_of (Values.atom_id key) [] :: xs); split; constructor => //.
 - apply: Repr.RClos Hb _ _ => //; constructor => //.
   apply: Repr.RBlock Hba _; constructor => //; apply: Repr.RForeign.
@@ -115,7 +120,7 @@ by move: H2; rw /Model.Closure_tag /last_non_constant_constructor_tag; lia.
 Qed.
 
 Lemma reentry_apply (R : rside) sl h f vf k m h1 r w :
-  side_ok ge D R -> rreads ge R sl h f vf -> rgd ge R h ->
+  side_ok ge D G R -> rreads ge R sl h f vf -> rgd ge R h ->
   apply_fresh3 D (rs_side ge R) h f k m h1 r -> apply_sl sl vf (fresh k m) w ->
   rreads ge R sl h1 r w /\ rgd ge R h1.
 Proof.
@@ -136,8 +141,9 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R)
   - exact: Hx0.
   - exact: Hx0.
   - by rw Exs; lia. }
-have [w' [Hw' Hvw']] := apply_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) sl (rs_lam R) (rs_gdp R)
-  _ _ _ _ _ _ _ _ _ _ Happ Hvx Hvs (so_stop _ _ _ Hok) (so_acc _ _ _ Hok) (so_int32 _ _ _ Hok)
+have [w' [Hw' Hvw']] := apply_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G
+  (so_const_gd _ _ _ _ Hok) sl (rs_lam R) (rs_gdp R)
+  _ _ _ _ _ _ _ _ _ _ (so_const_slots_sl ge D G R sl Hok) Happ Hvx Hvs (so_stop _ _ _ _ Hok) (so_acc _ _ _ _ Hok) (so_int32 _ _ _ _ Hok)
   Hload (rgd_weaken _ _ _ Hsub Hgd) Hrun Hfin.
 split; first by exists w'.
 apply: (rgd_rtc _ _ _ _ Hrun); exact: rgd_weaken Hsub Hgd.
@@ -154,7 +160,7 @@ Lemma arel_switch_shape (R : rside) sl acc ci ρ pt brs xacc xz :
             Values.Vblock Values.default_tag saved; envv].
 Proof.
 move=> H.
-inversion H as [| | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+inversion H as [| | | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
   Hlb Hsz Hsc| |]; subst.
 have [sc [an [branch [szb [_ [_ [_ [Ean _]]]]]]]] := Hsc.
 by exists typ, p, an, saved, envv; rw Ean.
@@ -178,7 +184,7 @@ Lemma arel_switch_rtbl (R : rside) sl acc ci ρ pt brs xacc typ swp an saved env
   Bytecodes.rtbl an = ge_rtbl ge (ci_ind ci).
 Proof.
 move=> H.
-inversion H as [| | | |? ? ? ? ? ? typ' p annot saved' envv' r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+inversion H as [| | | | |? ? ? ? ? ? typ' p annot saved' envv' r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
   Hlb Hsz Hsc| |]; subst.
 have [sc [an' [branch [szb [_ [_ [_ [Ean [_ [_ [_ [_ Hrt]]]]]]]]]]]] := Hsc.
 have E : value_of_reloc_table (Bytecodes.rtbl an) = value_of_reloc_table (Bytecodes.rtbl an').
@@ -260,7 +266,7 @@ Qed.
 (** ** The return type of a stuck match *)
 
 Lemma reentry_type (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
-  side_ok ge D R ->
+  side_ok ge D G R ->
   rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> rgd ge R h ->
   type_of_switch3 (rs_side ge R) h sw3 h1 r -> eval_sl sl ρ pt vt ->
@@ -273,8 +279,9 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (type_st sw3 h)
     (type_state (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) []).
   split => //=; first by rw app_nil_r; apply/Repr.repr_stack_vals.
   exact: Repr.RInt.
-have [w' [Hw' Hvw']] := type_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) sl (rs_lam R) (rs_gdp R)
-  _ _ _ _ _ _ _ _ _ _ _ _ _ Har erefl Hev (so_acc _ _ _ Hok) (so_int32 _ _ _ Hok)
+have [w' [Hw' Hvw']] := type_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G
+  (so_const_gd _ _ _ _ Hok) sl (rs_lam R) (rs_gdp R)
+  _ _ _ _ _ _ _ _ _ _ _ _ _ (so_const_slots_sl ge D G R sl Hok) Har erefl Hev (so_acc _ _ _ _ Hok) (so_int32 _ _ _ _ Hok)
   Hload Hgd Hrun Hfin.
 split; first by exists w'.
 by apply: (rgd_rtc _ _ _ _ Hrun).
@@ -283,7 +290,7 @@ Qed.
 (** ** The reloc table of a stuck match *)
 
 Lemma read_annot_rtbl (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc :
-  side_ok ge D R ->
+  side_ok ge D G R ->
   rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc ->
   rt = rtbl_z (ge_rtbl ge (ci_ind ci)).
@@ -299,7 +306,7 @@ Qed.
 
 (** The argument [branch_arg3] builds represents [branch_arg]. *)
 Lemma branch_arg_repr (R : rside) sl h k tag ar ha a :
-  side_ok ge D R -> (0 < ar -> tag < last_non_constant_constructor_tag) ->
+  side_ok ge D G R -> (0 < ar -> tag < last_non_constant_constructor_tag) ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   exists warg, stdpp.base.subseteq h ha /\ rrepr R ha warg a /\
     rs_vrel ge R sl (branch_arg k tag ar) warg.
@@ -326,7 +333,7 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
 Qed.
 
 Lemma reentry_branch (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
-  side_ok ge D R ->
+  side_ok ge D G R ->
   rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc -> rgd ge R h ->
   (0 < ar -> tag < last_non_constant_constructor_tag) ->
@@ -347,7 +354,7 @@ have [ps [[σ1 [Hrun3 [Hfin Eh]]] Hps]] : exists ps,
   inversion Has as [h1' r' Etrue Hr3|ps h1' r' Efalse Hps Hr3]; subst.
     by exists 0%Z; split; [move: Hr3; rw -Etrue|move=> E; congruence].
   exists ps; split; first by move: Hr3; rw -Efalse.
-  by move=> _; rw Esz; exact: so_popstop _ _ _ Hok _ _ Hps.
+  by move=> _; rw Esz; exact: so_popstop _ _ _ _ Hok _ _ Hps.
 subst h1.
 have Hsv' := Repr.repr_vals_weaken Hsub Hsv.
 have He' := Repr.repr_val_weaken Hsub He.
@@ -362,15 +369,15 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (branch_st (rs_side ge R) sw3 
     by rw app_nil_r; apply/Repr.repr_stack_vals. }
 have Htc : Machine.is_tailrec_switch (value_of_annot an) = Some tc by rw Etc'; exact: tailrec_annot.
 have [s' [Hs [Hh Hv]]] := branch_reentry_sl ge (rs_prog ge R) (pg_globals (rs_P ge R))
-  (prog_lpos ge (rs_lam R)) (rs_ak R) sl acc ci ρ pt brs xacc _ _ tc (rs_stop R) (fun _ => ps)
-  (branch_arg k tag ar) w warg [] Har erefl Htc (so_stop _ _ _ Hok) Hps Hrun Hvarg.
+  (prog_lpos ge (rs_lam R)) (rs_ak R) sl G (so_const_slots_sl ge D G R sl Hok)
+  acc ci ρ pt brs xacc _ _ tc (rs_stop R) (fun _ => ps) (branch_arg k tag ar) w warg [] Har erefl Htc (so_stop _ _ _ _ Hok) Hps Hrun Hvarg.
 have Hgd' : rgd ge R (Model.st_heap (branch_st (rs_side ge R) sw3 tc ps a ha)).
   by rw /branch_st; case: (tc); exact: rgd_weaken Hsub Hgd.
 split.
   exists (Machine.st_accu s'); split => //.
   exact: (l3_full_of_l2_halt (rs_acc R) (rs_fw R) (rs_prog ge R) (pg_globals (rs_P ge R))
-    (rs_gdp R) _ _ (branch_st (rs_side ge R) sw3 tc ps a ha) σ1 r (so_acc _ _ _ Hok)
-    (so_int32 _ _ _ Hok) (compile_program_tailcall ge (rs_lam R)) Hs Hh Hload Hgd' Hrun3 Hfin).
+    (rs_gdp R) _ _ (branch_st (rs_side ge R) sw3 tc ps a ha) σ1 r (so_acc _ _ _ _ Hok)
+    (so_int32 _ _ _ _ Hok) (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)) Hs Hh Hload Hgd' Hrun3 Hfin).
 by apply: (rgd_rtc _ _ _ _ Hrun3).
 Qed.
 
