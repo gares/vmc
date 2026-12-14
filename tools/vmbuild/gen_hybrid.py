@@ -71,8 +71,8 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  allocation) runs on a second struct, vmc_rst, copied
                  from and back to the first, whose two fields are local
                  roots (CAMLxparamN). With every function inlined
-                 (rocq_makeswitchblock_cofix, a static inline of
-                 vm_ext.h, included) the first struct's address does not
+                 (rocq_makeswitchblock_cofix and rocq_proj_cofix, static
+                 inlines of vm_ext.h, included) the first struct's address does not
                  escape, so GCC keeps its fields in registers, and the
                  stores of global_data and atom_tbl before the handlers
                  that do not read them are dead and removed.
@@ -270,7 +270,8 @@ VMC_INLINE = "static inline __attribute__((always_inline))"
 GD_BEFORE_ALLOC = ["GETGLOBAL", "PUSHGETGLOBAL", "MAKESWITCHBLOCK"]
 # Experiments (environment variable VMC_GLUE, comma-separated): rootall
 # (field modes: no second struct, the struct's atom_tbl registered as a
-# root), nocofix (rocq_makeswitchblock_cofix not declared always_inline);
+# root), nocofix (rocq_makeswitchblock_cofix and rocq_proj_cofix not
+# declared always_inline);
 # VMC_CFLAGS: extra C flags of kernel/byterun's stubs in the modes that
 # #include the verified files (e.g. -falign-jumps=32).
 GLUE = os.environ.get("VMC_GLUE", "").split(",")
@@ -374,6 +375,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         ]
         if "nocofix" not in GLUE:
             head.append("%s void rocq_makeswitchblock_cofix(struct vm_state *s);" % VMC_INLINE)
+            head.append("%s void rocq_proj_cofix(struct vm_state *s);" % VMC_INLINE)
         for ret, name, params in defs:
             st = "static" if name.startswith("dispatch") or name == "rocq_interprete_slice" else VMC_INLINE
             head.append("%s %s %s(%s);" % (st, ret, name, params))
