@@ -30,11 +30,27 @@ scripts/setup.sh switch     # only the opam switch
 Then use the switch from the repository directory:
 ```bash
 eval $(opam env --switch=. --set-switch)
-rocq --version              # The Rocq Prover, version 9.3.0
+rocq --version              # The Rocq Prover, version 9.3.0 (sic, see below)
+opam pin list | grep rocq-core   # ... git+file://.../rocq#4ae830a3...
 ```
-The target is Rocq 9.3.1 (the sources in `rocq/`, see below); the switch
-still has `rocq-core` 9.3.0 until it is rebuilt at the 9.3.1 commit (an open
-step in PLAN.md).
+The switch's Rocq is 9.3.1, the target: `rocq-runtime`, `rocq-core`,
+`coq-core` and `coqide-server` are pinned to `rocq/` at `ROCQ_COMMIT` (see
+below). The sources at that commit still call themselves 9.3.0 (`rocq
+--version`; the version is bumped when the `V9.3.1` tag is made), and the
+pins keep the opam version 9.3.0 (`ROCQ_CORE`), because RefinedC's
+`coq-lithium` requires `coq = 9.3.0` and the `coq` metapackage requires
+`coq-core` at its own version. To tell the builds apart, use
+`opam pin list` or `tools/difftest/upstream/pushaccmany.v`, which 9.3.0
+accepts and 9.3.1 rejects (line 76).
+
+To move an existing switch built with the opam repository's `rocq-core`
+9.3.0 to the pin: rerun `scripts/setup.sh switch` (it adds the pins), then
+`opam reinstall --switch=. -j$(nproc) rocq-runtime rocq-core coq-core coqide-server`,
+which rebuilds the 30 packages that depend on Rocq (stdlib, stdpp, Iris,
+RefinedC, MetaRocq, rocq-mcp-evolve, vsrocq, ...) at their installed
+versions; about 40 minutes on 8 cores here. Back up the switch first
+(`cp -a _opam _opam.bak`; a switch is not relocatable, so restore it by
+moving it back to `_opam`).
 
 The script is idempotent: rerun it after a failure and it resumes.
 
@@ -44,7 +60,8 @@ The script is idempotent: rerun it after a failure and it resumes.
 |---|---|---|
 | OCaml | 4.14.2 + flambda | the compiler RefinedC's CI uses |
 | dune | 3.23.1 (pinned) | Cerberus needs < 3.24, rocq-mcp-evolve ≥ 3.23 |
-| Rocq (`rocq-core`, `rocq-stdlib`) | 9.3.0 (the target, 9.3.1, is in `rocq/`; the switch is not rebuilt yet) | opam |
+| Rocq (`rocq-runtime`, `rocq-core`, `coq-core`, `coqide-server`) | 9.3.1: `ROCQ_COMMIT` (`4ae830a3`), opam version 9.3.0 | pinned from `rocq/` |
+| `rocq-stdlib` | 9.2.0 | opam |
 | Iris, stdpp | development versions required by RefinedC | `iris-dev` opam repository |
 | RefinedC (`refinedc`, `coq-lithium`) | `master` @ `e52b77f6` | pinned from `refinedc/` |
 | Cerberus (`cerberus-lib`, RefinedC's C front end) | `f11e6b33` | pinned, as RefinedC's README requires |
@@ -67,9 +84,11 @@ The switch uses three opam repositories: `default` (opam.ocaml.org),
 the top of [scripts/setup.sh](scripts/setup.sh) and rerun `scripts/setup.sh switch`.
 The Rocq sources in `rocq/` are pinned separately (`ROCQ_REPO`, `ROCQ_REF`,
 `ROCQ_COMMIT`: Rocq 9.3.1, i.e. backport PR rocq-prover/rocq#23012 until the
-`V9.3.1` tag exists) from the switch's `ROCQ_CORE` (9.3.0, until the switch is
-rebuilt at that commit); `scripts/setup.sh sources` points an existing `rocq/`
-clone's `origin` at `ROCQ_REPO` and checks out `ROCQ_COMMIT`.
+`V9.3.1` tag exists); the switch's Rocq is built from that checkout
+(`ROCQ_CORE` is only the opam version its pins carry);
+`scripts/setup.sh sources` points an existing `rocq/` clone's `origin` at
+`ROCQ_REPO` and checks out `ROCQ_COMMIT`. After changing `ROCQ_COMMIT`, rerun
+`scripts/setup.sh` and reinstall the pinned Rocq packages as above.
 
 ### Rocq MCP server
 
@@ -127,7 +146,7 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
 runs) and reads the code words before relocation (`Vmemitcodes.to_patch` is
 abstract: the plugin reads it through a mirror of its private record type,
-`vmemitcodes.ml:86-249` of Rocq 9.3.0, the switch's, unchanged in 9.3.1,
+`vmemitcodes.ml:86-249` of the switch's Rocq 9.3.1, unchanged since 9.3.0,
 with a layout check). The model side
 translates the lambda term that Rocq compiled (`Vmlambda.lambda_of_constr`,
 after `Genlambda.optimize`) to the model's IR (0-based indices; match return
@@ -167,11 +186,12 @@ so the verified C copy, have the upstream fix (rocq-prover/rocq#22931), so the
 proofs cover these terms.
 `-v` prints the raw and normalised listings of both sides. In a git worktree
 the script uses the main checkout's `_opam/` (run the build with
-`--root` the worktree, as the script does). Current corpus: 227 terms in
-six files, 213 `EXACT`, 14 `SKIP` (13 `Lconst`, 1 universe-polymorphic
-`Lind`), 0 `DIFF`; optimiser: 213 same (54 changed by the pass), 14 `SKIP`,
-0 `DIFF`; 9 terms with a `HAZARD` (all in `Lets.v`, 7 with an unsafe
-`PUSHACCMANY`). Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
+`--root` the worktree, as the script does). Current corpus, on the
+switch's Rocq 9.3.1 (the same results as on 9.3.0): 243 terms in
+seven files, 229 `EXACT`, 14 `SKIP` (13 `Lconst`, 1 universe-polymorphic
+`Lind`), 0 `DIFF`; optimiser: 229 same (54 changed by the pass), 14 `SKIP`,
+0 `DIFF`; 9 terms with a `HAZARD` (all in `Lets.v`, 7 with a
+`PUSHACCMANY` that 9.3.0's interpreter executes wrongly). Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
 
 ### Differential test of the conversion test (`scripts/convdiff.sh`)
 
@@ -208,15 +228,19 @@ which the VM relies on), `KNOWN` (Vconv says convertible, the model and the
 standard conversion say not, and the pair matches over an inductive type
 with an extended constructor tag, >= 245, with arguments: Rocq 9.3.0's
 `Vmvalues.branch_arg` bug, rocq-prover/rocq#22760, fixed by PR #22811,
-which is in 9.3.1, the target, and which the model mirrors; the plugin runs
-on the switch's Rocq, 9.3.0 until the switch is rebuilt), `SKIP` (outside the fragment: constants,
+which is in 9.3.1 and which the model mirrors: it no longer occurs since
+the switch runs 9.3.1; also the `Vm.decompose_vfun2` anomaly on a fixpoint
+body without a leading lambda, in 9.3.0 and 9.3.1), `SKIP` (outside the fragment: constants,
 fix/cofix, projections, let-in, casts, primitive values, universe
 polymorphism, primitive records, let-ins in constructor arguments or
-indices), `DISAGREE` (unexplained; counted as a failure). Current corpus
-(`tools/difftest/conv/ConvPairs.v`): 86 pairs, 80 `AGREE` (52 convertible,
-28 not convertible; 3 flagged: ill-typed pairs that the VM and the model
-both accept and the standard conversion rejects), 3 `KNOWN`, 3 `SKIP`,
-0 `DISAGREE`.
+indices), `DISAGREE` (unexplained; counted as a failure). Current results
+on the switch's Rocq 9.3.1: `ConvPairs.v` 85 pairs, 83 `AGREE` (52
+convertible, 31 not convertible; 3 flagged: ill-typed pairs that the VM and
+the model both accept and the standard conversion rejects), 0 `KNOWN` (3 at
+9.3.0: the `branch_arg` bug, now `AGREE`), 2 `SKIP`; `FixPairs.v` 24 pairs,
+23 `AGREE`, 1 `KNOWN` (`fix_let_before`, the anomaly); `ProjPairs.v` 11
+pairs, 11 `AGREE`; 0 `DISAGREE` (details in
+[tools/difftest/RESULTS.md](tools/difftest/RESULTS.md)).
 
 ### Word-level differential test of the conversion test (`scripts/conv3diff.sh`)
 
@@ -260,7 +284,7 @@ checkout, is the default and holds the builds at the 9.3.1 pin of `rocq/`;
 re-pin (kept for comparison, no script points at it any more). `stock` is
 upstream's Rocq built by `scripts/vmbuild.sh stock` at the same pin
 (`$VMBUILD/prefix-stock`); `vmtest.sh` and `vmbench.sh` fall back to the
-switch's Rocq (9.3.0 until the switch is rebuilt) when it is not built.
+switch's Rocq (also 9.3.1 at the same pin, threaded code) when it is not built.
 
 | Command | What it does |
 |---|---|

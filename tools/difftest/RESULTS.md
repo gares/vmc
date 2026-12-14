@@ -2,9 +2,10 @@
 
 `scripts/difftest.sh` (all of `tools/difftest/corpus/*.v`): the extracted
 compiler model and optimiser against Rocq's `Vmbytegen`/`Vmemitcodes` and
-`Genlambda.optimize`. The Rocq is the opam switch's, 9.3.0. Its
-`vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml` are the same in 9.3.1,
-the target, so the results hold for 9.3.1 (PLAN.md, "Target: Rocq 9.3.1").
+`Genlambda.optimize`. The Rocq is the opam switch's, 9.3.1 (pinned to
+commit `4ae830a3` of `rocq/`, PLAN.md "Target: Rocq 9.3.1"). The results
+are the same as with 9.3.0, the switch's Rocq before the rebuild: the two
+versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 
 **Verdict: 0 DIFF**, for the code and for the optimiser.
 
@@ -59,3 +60,27 @@ The 9 HAZARD terms are the known `Lets.v` terms (`letvar_*`) where
 `remove_let` yields a let of a variable. 7 of them give a `PUSHACCMANY n nb`
 with `n <= nb - 2`. This is rocq-prover/rocq#22930, fixed in 9.3.1 and in the
 verified C (PLAN.md).
+
+## Conversion difftest (`scripts/convdiff.sh`)
+
+Rocq's `Vconv` against the executable conversion model (`ConvFun.v`), on
+the switch's Rocq 9.3.1 (2026-12-14). **Verdict: 0 DISAGREE.**
+
+| Corpus | Pairs | AGREE (conv., not conv.; flagged) | KNOWN | SKIP | DISAGREE |
+|---|---|---|---|---|---|
+| `ConvPairs.v` | 85 | 83 (52, 31; 3) | 0 | 2 | **0** |
+| `FixPairs.v` | 24 | 23 (16, 7; 0) | 1 | 0 | **0** |
+| `ProjPairs.v` | 11 | 11 (7, 4; 1) | 0 | 0 | **0** |
+| **Total** | **120** | **117** | **1** | **2** | **0** |
+
+- The 3 `KNOWN` pairs of `ConvPairs.v` at 9.3.0 (`big_ext_bug`,
+  `big_ext_bug_245`, `big_small_tag`: 9.3.0's `Vmvalues.branch_arg` on
+  extended constructor tags, rocq-prover/rocq#22760) now `AGREE`, not
+  convertible: 9.3.1 has the fix (PR #22811), which the model mirrors.
+- The `KNOWN` pair of `FixPairs.v`, `fix_let_before`, is the anomaly of
+  `Vm.decompose_vfun2` on a fixpoint body without a leading lambda, in 9.3.0
+  and 9.3.1 (9.4 eta-expands the bodies, PR #22661).
+- Flagged: the 3 ill-typed pairs of `ConvPairs.v` that the VM and the model
+  both accept and the standard conversion rejects, and `proj_record_eta`
+  of `ProjPairs.v` (no eta for records in `Vconv` nor in the model, where
+  the standard conversion has it).

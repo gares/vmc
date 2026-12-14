@@ -5,7 +5,7 @@ Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_fix.c]. *)
 Section code.
-  Definition file_0 : string := "/home/tassi/work-area/vmc/_opam/lib/refinedc/include/refinedc.h".
+  Definition file_0 : string := "_opam/lib/refinedc/include/refinedc.h".
   Definition file_1 : string := "c/src/vm_fix.c".
   Definition loc_2 : location_info := LocationInfo file_0 137 2 137 47.
   Definition loc_3 : location_info := LocationInfo file_0 137 9 137 46.

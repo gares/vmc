@@ -2,8 +2,8 @@
 # Recreates the VMC working environment from scratch (idempotent):
 #   1. source trees next to the switch: rocq/ (for kernel/byterun), refinedc/, metarocq/
 #   2. reference papers in papers/
-#   3. the local opam switch ./_opam with Rocq 9.3.0, Iris, stdpp, RefinedC,
-#      MetaRocq and the rocq-mcp-evolve MCP server
+#   3. the local opam switch ./_opam with Rocq 9.3.1 (rocq/ at ROCQ_COMMIT), Iris,
+#      stdpp, RefinedC, MetaRocq and the rocq-mcp-evolve MCP server
 # Every external dependency is pinned to an exact commit (see below).
 #
 # Usage: scripts/setup.sh [sources|papers|switch|all|vmbuild]   (default: all)
@@ -20,7 +20,10 @@ cd "$repo"
 ROCQ_REPO=https://github.com/gares/coq.git
 ROCQ_REF=9.3.1-backports
 ROCQ_COMMIT=4ae830a3f263495474eb814e658f680bce553f47     # PR #23012, 2026-12-13
-ROCQ_CORE=9.3.0          # opam switch: still 9.3.0, until rebuilt at ROCQ_COMMIT (PLAN.md)
+# opam version given to the pins of rocq-runtime, rocq-core, coq-core, coqide-server
+# at ROCQ_COMMIT (see switch()): 9.3.0, because the sources there still call
+# themselves 9.3.0 (rocq --version) and RefinedC's coq-lithium requires coq = 9.3.0.
+ROCQ_CORE=9.3.0
 REFINEDC_URL=https://gitlab.mpi-sws.org/iris/refinedc.git
 REFINEDC_COMMIT=e52b77f616f905c20db2757d09afcaaacbda832b     # master, 2026-12-04
 METAROCQ_URL=https://github.com/MetaRocq/metarocq.git
@@ -64,6 +67,8 @@ papers() {
 }
 
 switch() {
+  # the pins below build from the source trees
+  [ -d rocq/.git ] && [ -d refinedc/.git ] && [ -d metarocq/.git ] || sources
   if [ ! -d _opam ]; then
     opam switch create . --packages="$OCAML_COMPILER" --repos="$REPOS" --no-install -y
   fi
@@ -76,6 +81,11 @@ switch() {
   opam pin add -n "git+file://$repo/refinedc#$REFINEDC_COMMIT"   # coq-lithium, refinedc, ...
   opam pin add -n "git+file://$repo/metarocq#$METAROCQ_COMMIT"   # all rocq-metarocq-* packages
   opam pin add -n rocq-mcp-evolve "git+$EVOLVE_URL#$EVOLVE_COMMIT"
+  # Rocq 9.3.1 = rocq/ at ROCQ_COMMIT, with the opam version ROCQ_CORE (see above);
+  # the coq metapackage stays the opam repository's coq.$ROCQ_CORE.
+  for p in rocq-runtime rocq-core coq-core coqide-server; do
+    opam pin add -n --with-version="$ROCQ_CORE" "$p" "git+file://$repo/rocq#$ROCQ_COMMIT"
+  done
   opam install -j "$(nproc)" \
     "rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc rocq-metarocq rocq-mcp-evolve \
     "vsrocq-language-server.$VSROCQ_VERSION"
