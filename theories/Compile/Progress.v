@@ -67,7 +67,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICSigmaCalculus PCUICReduction PCUICTyping PCUICInversion PCUICSR PCUICConversion
   PCUICWellScopedCumulativity PCUICClosedTyp PCUICOnFreeVars.
 From VMC.Compile Require Import SimCompile Sim SimBack.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OptimizeCorrect
+From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect
   ConvLift Conv Canonical VmEta.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -349,7 +349,7 @@ Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context)
 (** The table of compiled bodies of [Σ]: its bodies are code for the
     bodies of the constants ([ccode_sound]) and name only constants that
     evaluate ([Hccons]). *)
-Context (Hcc : ccode_sound Σ)
+Context (Hcc : ccode_sound Σ) (Hmk : masks_ok Σ)
   (Hccons : forall kn m b, ccode Σ kn = Some (BCdefined m b) -> consts_ok (ccode Σ) b).
 Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
 Local Abbreviation eval_args_ok := (eval_args_ok (ccode Σ)).
@@ -373,7 +373,7 @@ Lemma ok_facts ρ l v t σ :
   (exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote (Rv v) t') /\ codeok v /\ fixok v.
 Proof.
 move=> He Ht Hρ Hwt Hc Hcl Hf.
-split; first exact: eval_sound_wt Σ wfΣ Γ Hcc _ _ _
+split; first exact: eval_sound_wt Σ wfΣ Γ Hcc Hmk _ _ _
   (eval_ren g _ _ _ ((eval_ok_eval (ccode Σ)).1 _ _ _ He)) _ _ Ht Hρ Hwt.
 split; first exact: eval_codeok _ _ _ (ccode_closed Σ wfΣ Hcc) ((eval_ok_ar_all _).1 _ _ _ He) Hc
   (closedK_closedL _ _ _ Hcl).
@@ -392,11 +392,37 @@ Lemma ok_args_facts ρ ls vs ts σ :
      Forall2 denote (map Rv vs) ts') /\ forallb codeok vs /\ forallb fixok vs.
 Proof.
 move=> He Ht Hρ Hwt Hc; rw forallb_closedK => /andP [Hcl Hk] Hf.
-split; first exact: eval_args_sound Σ wfΣ Γ Hcc _ _ _
+split; first exact: eval_args_sound Σ wfΣ Γ Hcc Hmk _ _ _
   ((eval_ren_all g).2.1 _ _ _ ((eval_ok_eval (ccode Σ)).2.1 _ _ _ He)) _ _ Ht Hρ Hwt.
 split; first exact: (eval_codeok_all (ccode_closed Σ wfΣ Hcc)).2.1 _ _ _
   ((eval_ok_ar_all _).2.1 _ _ _ He) Hc Hcl.
 exact: (eval_ok_fixok _ Hccons).2.1 _ _ _ He Hf Hk.
+Qed.
+
+(** The same for the arguments of a masked application (Denote.v). *)
+Lemma ok_margs_facts ρ ls vs ts σ m :
+  eval_args_ok ρ ls vs -> margs Σ m ts ls -> Forall2 denote (map Rv ρ) σ ->
+  Forall wt (map (subst σ 0) ts) ->
+  forallb codeok ρ -> forallb (closedK #|ρ|) ls -> forallb fixok ρ ->
+  (exists ts' D, Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝* t' ∥) (map (subst σ 0) ts) ts' /\
+     dargs Σ D (map Rv vs) ts' /\ (forall i, D i -> mask_keep m i = false)) /\
+  forallb codeok vs /\ forallb fixok vs.
+Proof.
+move=> He Ht Hρ Hwt Hc; rw forallb_closedK => /andP [Hcl Hk] Hf.
+split; first exact: (eval_sound_all Σ wfΣ Γ Hcc Hmk).2.1 _ _ _
+  ((eval_ren_all g).2.1 _ _ _ ((eval_ok_eval (ccode Σ)).2.1 _ _ _ He)) _ _ _ Ht Hρ Hwt.
+split; first exact: (eval_codeok_all (ccode_closed Σ wfΣ Hcc)).2.1 _ _ _
+  ((eval_ok_ar_all _).2.1 _ _ _ He) Hc Hcl.
+exact: (eval_ok_fixok _ Hccons).2.1 _ _ _ He Hf Hk.
+Qed.
+
+(** From the arguments of an application, with no dummy. *)
+Lemma dargs_nodead_ren (D : nat -> bool) f vs ts :
+  dargs Σ D (map Rv vs) ts -> (forall i, D i -> vdead f i) ->
+  (forall ρ n b, f <> Vclos ρ n b) -> Forall2 denote (map Rv vs) ts.
+Proof.
+move=> Hd HD Hf; apply: dargs_nodead Hd _ => i _; case ED: (D i) => //.
+by move: (HD _ ED); case: (f) Hf => // ρ n b /(_ ρ n b).
 Qed.
 
 (** An applied inductive type only reduces to applied inductive types. *)
@@ -566,45 +592,58 @@ Lemma not_wrong_all_sl (sl : nat -> Prop)
      forall t σ, otr t l -> Forall2 denote (map Rv ρ) σ -> wt (subst σ 0 t) ->
      closedK #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> False) /\
   (forall ρ ls, wrong_args sl ρ ls ->
-     forall ts σ, Forall2 otr ts ls -> Forall2 denote (map Rv ρ) σ ->
+     forall ts σ m, margs Σ m ts ls -> Forall2 denote (map Rv ρ) σ ->
      Forall wt (map (subst σ 0) ts) ->
      forallb (closedK #|ρ|) ls -> forallb codeok ρ -> forallb fixok ρ -> False) /\
   (forall f vs, wrong_apply sl f vs ->
-     forall t ts, denote (Rv f) t -> Forall2 denote (map Rv vs) ts -> wt (mkApps t ts) ->
+     forall t ts D d, denote (Rv f) t -> dargs Σ D (map Rv vs) ts -> (forall i, D i -> vdead f i) ->
+     (forall i, D i -> denote (Vint 0) d) -> wt (mkApps t ts) ->
      vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
 Proof.
 apply: wrong_all_mut.
 - (* a variable out of the environment *)
   by move=> ρ n /nth_error_None E t σ _ _ _ /= /Nat.ltb_spec0; lia.
 - (* the arguments of an application *)
-  move=> ρ f args _ IH t σ /otr_Lapp_inv [h [targs [Hs [_ [Eh Eargs]]]]] Hρ Hwt0
-    /= /andP [Hcf Hca] Hc Hf.
+  move=> ρ f args _ IH t σ Ht Hρ Hwt0 /= /andP [Hcf Hca] Hc Hf.
+  have [h [targs [m [Hs [_ [_ [Eargs _]]]]]]] := lapp_mask Σ _ _ _ Ht.
   have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
   have [Hwh Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) targs).
     by apply: welltyped_mkApps_inv; rw -subst_mkApps.
-  exact: IH _ _ Eargs Hρ Hwargs Hca Hc Hf.
+  exact: IH _ _ _ Eargs Hρ Hwargs Hca Hc Hf.
 - (* the function of an application *)
-  move=> ρ f args _ IH t σ /otr_Lapp_inv [h [targs [Hs [_ [Eh Eargs]]]]] Hρ Hwt0
-    /= /andP [Hcf Hca] Hc Hf.
+  move=> ρ f args _ IH t σ Ht Hρ Hwt0 /= /andP [Hcf Hca] Hc Hf.
+  have [h [targs [m [Hs [_ [Eh _]]]]]] := lapp_mask Σ _ _ _ Ht.
   have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
   have [Hwh Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) targs).
     by apply: welltyped_mkApps_inv; rw -subst_mkApps.
   exact: IH _ _ Eh Hρ Hwh Hcf Hc Hf.
 - (* the application of the values *)
-  move=> ρ f args vf vs Hargs Hfv _ IH t σ /otr_Lapp_inv [h [targs [Hs [Hne [Eh Eargs]]]]] Hρ Hwt0
-    /= /andP [Hcf Hca] Hc Hf.
+  move=> ρ f args vf vs Hargs Hfv _ IH t σ Ht Hρ Hwt0 /= /andP [Hcf Hca] Hc Hf.
+  have [h [targs [m [Hs [Hne [Eh [Eargs HDm]]]]]]] := lapp_mask Σ _ _ _ Ht.
   have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
   have [Hwh Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) targs).
     by apply: welltyped_mkApps_inv; rw -subst_mkApps.
-  have [[ts' [Hargs' Hvs]] [Hcvs Hfvs]] := ok_args_facts _ _ _ _ _ Hargs Eargs Hρ Hwargs Hc Hca Hf.
+  have [[ts' [D [Hargs' [Hvs HD]]]] [Hcvs Hfvs]] :=
+    ok_margs_facts _ _ _ _ _ _ Hargs Eargs Hρ Hwargs Hc Hca Hf.
   have [[tf [[Hfr] Hdf]] [Hcvf Hfvf]] := ok_facts _ _ _ _ _ Hfv Eh Hρ Hwh Hc Hcf Hf.
   have [Hargs''] := Forall2_red_All2 Σ Γ _ _ Hargs'.
   have Hred : Σ ;;; Γ |- subst σ 0 (mkApps h targs) ⇝* mkApps tf ts'.
     by rw subst_mkApps; apply: red_mkApps.
   have Hne' : vs <> [].
     move=> Evs; apply: Hne; apply/length_zero_iff_nil.
-    by rw -(length_map (subst σ 0)) (Forall2_length Hargs') -(Forall2_length Hvs) Evs.
-  exact: IH _ _ Hdf Hvs (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred)) Hne' Hcvf Hcvs Hfvf Hfvs.
+    case: Hvs => Hl _; move: (Forall2_length Hargs') Hl.
+    by rw !length_map Evs /= => -> ->.
+  have [d HD12] : exists d, (forall i, D i -> vdead vf i) /\ (forall i, D i -> denote (Vint 0) d).
+  { case: HDm => [Em|[kn' [lb [Ef Ec]]]].
+    + subst m; exists (tRel 0); split => i /HD; by rw mask_keep_nil.
+    + subst f; have Hfe := (eval_ok_eval (ccode Σ)).1 _ _ _ Hfv.
+      case: Hmk => [Hnm|[d Hd]].
+      * have Em := Hnm _ _ _ Ec; subst m.
+        by exists (tRel 0); split => i /HD; rw mask_keep_nil.
+      * exists d; split => i Hi; last exact: Hd.
+        exact: mask_vdead Hfe Ec (HD i Hi). }
+  case: HD12 => HD1 HD2.
+  exact: IH _ _ _ _ Hdf Hvs HD1 HD2 (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred)) Hne' Hcvf Hcvs Hfvf Hfvs.
 - (* the arguments of a block *)
   move=> ρ tag args _ IH t σ
     /otr_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [Hs [Hi [Hp [Ha [Hpos Eargs]]]]]]]]]]]]]
@@ -612,7 +651,7 @@ apply: wrong_all_mut.
   have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
   have Hwargs : Forall wt (map (subst σ 0) targs).
     move: Hwt; rw subst_mkApps map_app => /welltyped_mkApps_inv [_ /Forall_app []] //.
-  exact: IH _ _ Eargs Hρ Hwargs Hca Hc Hf.
+  exact: IH _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hwargs Hca Hc Hf.
 - (* the scrutinee of a match *)
   move=> ρ ci pt sc brs _ IH t σ
     /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
@@ -772,17 +811,24 @@ apply: wrong_all_mut.
   move=> ρ kn Hnd Hnc t σ _ _ _ /=; rw /const_ok => Hk _ _.
   by move: Hk; case E: (ccode Σ kn) => [[m b|kn'|]|] //= _; solve [exact: Hnd _ _ E | exact: Hnc E].
 - (* the head of a list of arguments *)
-  move=> ρ l ls _ IH ts σ Hts Hρ Hwts /= /andP [Hl _] Hc Hf.
-  inversion Hts as [| t0 ? ts0 ? Et0 Hts0]; subst.
+  move=> ρ l ls Hw IH ts σ m [Hlen Hm] Hρ Hwts /= /andP [Hl _] Hc Hf.
+  case: ts Hlen Hm Hwts => [//|t0 ts0] [Hlen] Hm Hwts.
   inversion Hwts as [| ? ? Hwt0 Hwts0]; subst.
-  exact: IH _ _ Et0 Hρ Hwt0 Hl Hc Hf.
+  case: (Hm 0 t0 l erefl erefl) => [Et0|[_ El]]; first exact: IH _ _ Et0 Hρ Hwt0 Hl Hc Hf.
+  by subst l; inversion Hw.
 - (* the tail of a list of arguments *)
-  move=> ρ l ls _ IH ts σ Hts Hρ Hwts /= /andP [_ Hls] Hc Hf.
-  inversion Hts as [| t0 ? ts0 ? Et0 Hts0]; subst.
+  move=> ρ l ls _ IH ts σ m [Hlen Hm] Hρ Hwts /= /andP [_ Hls] Hc Hf.
+  case: ts Hlen Hm Hwts => [//|t0 ts0] [Hlen] Hm Hwts.
   inversion Hwts as [| ? ? Hwt0 Hwts0]; subst.
-  exact: IH _ _ Hts0 Hρ Hwts0 Hls Hc Hf.
+  have Etl : forall i, mask_keep (tl m) i = mask_keep m (S i) by case: (m) => [|? ?] [|?].
+  have Hmt : margs Σ (tl m) ts0 ls.
+    by split => // i a l' Ha Hl'; rw Etl; exact: Hm (S i) a l' Ha Hl'.
+  exact: IH _ _ _ Hmt Hρ Hwts0 Hls Hc Hf.
 - (* applying a constructor or a product *)
-  move=> f vs Hnf t ts Hden Hvs [T HT] Hne _ _ _ _.
+  move=> f vs Hnf t ts D d Hden Hvs' HD _ [T HT] Hne _ _ _ _.
+  have Hvs : Forall2 denote (map Rv vs) ts.
+    apply: dargs_nodead_ren Hvs' HD _ => ρ n b Ef; subst f; exact: Hnf.
+  clear HD Hvs'.
   have Hts : 0 < #|ts|.
     rw -(Forall2_length Hvs) length_map; case: (vs) Hne => //= *; lia.
   case: f Hnf Hden => [ρ n b|tag|tag vs'|a vs'|ρ defs i args] Hnf /= Hden; try by case: Hnf.
@@ -798,54 +844,61 @@ apply: wrong_all_mut.
     * case: ts Hts {Hvs} HT => [|a ts] /= Hts HT; first lia.
       exact: prod_app_typed_false Σ wfΣ Γ _ _ _ _ _ _ HT.
 - (* applying a closure to exactly its arity *)
-  move=> ρ n b vs Hlen _ IH t ts Hden Hvs Hwt Hne /= /andP [Hcρ Hcb] Hcvs /andP [Hfρ Kb] Hfvs.
+  move=> ρ n b vs Hlen _ IH t ts D d Hden Hvs HD Hd Hwt Hne /= /andP [Hcρ Hcb] Hcvs /andP [Hfρ Kb] Hfvs.
   move: Hden => /= Hden.
   inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
-  have Hn' : #|ts| = #|vs| by rw -(Forall2_length Hvs) length_map.
-  have Hρ' : Forall2 denote (map Rv (List.rev vs ++ ρ)) (List.rev ts ++ σ0).
-    by rw map_rev_app; apply: Forall2_app => //; apply: Forall2_rev.
-  rw -subst_saturate_gen Hn' in Hwt.
-  apply: IH _ _ Hb Hρ' Hwt _ _ _.
+  have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs) _ _ d Hρ Hb
+    ltac:(by rw length_map) Hvs HD Hd.
+  rw -map_rev_app in Hρ'.
+  rw -EM in Hwt.
+  apply: IH _ _ HM Hρ' Hwt _ _ _.
   + by apply: closedK_intro => //; rw length_app List.length_rev.
   + by rw forallb_rev_app Hcvs.
   + by rw forallb_rev_app Hfvs.
 - (* the body of an over-applied closure *)
-  move=> ρ n b vs1 vs2 Hlen Hne2 _ IH t ts Hden; rw map_app => /Forall2_app_inv_l
-    [ts1 [ts2 [Hvs1 [Hvs2 ->]]]] Hwt Hne /= /andP [Hcρ Hcb]; rw forallb_app => /andP [Hcv1 Hcv2]
+  move=> ρ n b vs1 vs2 Hlen Hne2 _ IH t ts D d Hden; rw map_app => Hvs HD Hd.
+  have [ts1 [ts2 [Ets [Hvs1 _]]]] := dargs_app _ _ _ _ _ Hvs; subst ts => Hwt Hne
+    /= /andP [Hcρ Hcb]; rw forallb_app => /andP [Hcv1 Hcv2]
     /andP [Hfρ Kb]; rw forallb_app => /andP [Hfv1 Hfv2].
   move: Hden => /= Hden.
   inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
-  have Hn' : #|ts1| = #|vs1| by rw -(Forall2_length Hvs1) length_map.
-  have Hρ' : Forall2 denote (map Rv (List.rev vs1 ++ ρ)) (List.rev ts1 ++ σ0).
-    by rw map_rev_app; apply: Forall2_app => //; apply: Forall2_rev.
+  have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs1) _ _ d Hρ Hb
+    ltac:(by rw length_map) Hvs1 HD Hd.
+  rw -map_rev_app in Hρ'.
   move: Hwt; rw mkApps_app => Hwt.
   have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ _ _ Hwt.
-  rw -subst_saturate_gen Hn' in Hwt1.
-  apply: IH _ _ Hb Hρ' Hwt1 _ _ _.
+  rw -EM in Hwt1.
+  apply: IH _ _ HM Hρ' Hwt1 _ _ _.
   + by apply: closedK_intro => //; rw length_app List.length_rev.
   + by rw forallb_rev_app Hcv1.
   + by rw forallb_rev_app Hfv1.
 - (* the result of an over-applied closure *)
-  move=> ρ n b vs1 vs2 v1 Hlen Hne2 Hb1 _ IH t ts Hden; rw map_app => /Forall2_app_inv_l
-    [ts1 [ts2 [Hvs1 [Hvs2 ->]]]] Hwt Hne /= /andP [Hcρ Hcb]; rw forallb_app => /andP [Hcv1 Hcv2]
+  move=> ρ n b vs1 vs2 v1 Hlen Hne2 Hb1 _ IH t ts D d Hden; rw map_app => Hvs HD Hd.
+  have [ts1 [ts2 [Ets [Hvs1 Hvs2']]]] := dargs_app _ _ _ _ _ Hvs; subst ts => Hwt Hne
+    /= /andP [Hcρ Hcb]; rw forallb_app => /andP [Hcv1 Hcv2]
     /andP [Hfρ Kb]; rw forallb_app => /andP [Hfv1 Hfv2].
+  have Hvs2 : Forall2 denote (map Rv vs2) ts2.
+    apply: dargs_nodead Hvs2' _ => i _; case ED: (D (#|map Rv vs1| + i)) => //.
+    by move: (HD _ ED) => /= /andP [/Nat.ltb_spec0]; rw length_map; lia.
   move: Hden => /= Hden.
   inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
-  have Hn' : #|ts1| = #|vs1| by rw -(Forall2_length Hvs1) length_map.
-  have Hρ' : Forall2 denote (map Rv (List.rev vs1 ++ ρ)) (List.rev ts1 ++ σ0).
-    by rw map_rev_app; apply: Forall2_app => //; apply: Forall2_rev.
+  have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs1) _ _ d Hρ Hb
+    ltac:(by rw length_map) Hvs1 HD Hd.
+  rw -map_rev_app in Hρ'.
   move: Hwt; rw mkApps_app => Hwt.
   have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ _ _ Hwt.
-  rw -subst_saturate_gen Hn' in Hwt1.
-  have [[t1 [[Ht1] Hd1]] [Hcv Hfv]] := ok_facts _ _ _ _ _ Hb1 Hb Hρ' Hwt1
+  rw -EM in Hwt1.
+  have [[t1 [[Ht1] Hd1]] [Hcv Hfv]] := ok_facts _ _ _ _ _ Hb1 HM Hρ' Hwt1
     ltac:(by rw forallb_rev_app Hcv1)
     ltac:(by apply: closedK_intro => //; rw length_app List.length_rev)
     ltac:(by rw forallb_rev_app Hfv1).
-  rw -Hn' subst_saturate_gen in Ht1.
+  rw EM in Ht1.
   have Hred2 := red_mkApps_f _ _ ts2 Ht1.
-  exact: IH _ _ Hd1 Hvs2 (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred2)) Hne2 Hcv Hcv2 Hfv Hfv2.
+  exact: IH _ _ (fun _ => false) d Hd1 (dargs_Forall2 _ _ _ Hvs2)
+    (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
+    (welltyped_red _ wfΣ _ _ _ Hwt (sq Hred2)) Hne2 Hcv Hcv2 Hfv Hfv2.
 - (* a function missing from its block *)
-  move=> ρ defs i args vs Hnone t ts Hden Hvs Hwt *.
+  move=> ρ defs i args vs Hnone t ts D d0 Hden _ _ _ Hwt *.
   move: Hden => /= Hden.
   inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
   move: Hwt; rw -mkApps_app /= => /fix_wt_nth; rw nth_error_map.
@@ -853,8 +906,9 @@ apply: wrong_all_mut.
     by apply/nth_error_None; rw (Forall2_length Hdefs); apply/nth_error_None.
   done.
 - (* a recursive argument that is neither a constructor nor an accumulator *)
-  move=> ρ defs i args vs d vr Hd Hnth Hnu t ts Hden Hvs [T HT] _ _ _
+  move=> ρ defs i args vs d vr Hd Hnth Hnu t ts D d0 Hden Hvs' HD _ [T HT] _ _ _
     /= /andP [/andP [/andP [_ Hfargs] _] _] Hfvs.
+  have Hvs : Forall2 denote (map Rv vs) ts by apply: dargs_nodead_ren Hvs' HD _.
   move: Hden => /= Hden.
   inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
   have [dd [Hdd [Hrarg _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
@@ -872,7 +926,8 @@ apply: wrong_all_mut.
   + rw fixok_ren; apply: (nth_error_forallb Hnth); by rw forallb_app Hfargs Hfvs.
   + by case: (vr) Hnu.
 - (* a bare slot as recursive argument: it has an applied inductive type *)
-  move=> ρ defs i args vs d vr Hd Hnth Hslv t ts Hden Hvs [T HT] _ _ _ _ _.
+  move=> ρ defs i args vs d vr Hd Hnth Hslv t ts D d0 Hden Hvs' HD _ [T HT] _ _ _ _ _.
+  have Hvs : Forall2 denote (map Rv vs) ts by apply: dargs_nodead_ren Hvs' HD _.
   move: Hden => /= Hden.
   inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
   have [dd [Hdd [Hrarg _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
@@ -889,8 +944,9 @@ apply: wrong_all_mut.
   have [n [Hn E]] := slot_denote _ _ _ Hslv Hda; subst a.
   exact: Hsl n _ _ _ Hn Hty.
 - (* unfolding a fixpoint, with exactly as many arguments as its body *)
-  move=> ρ defs i args vs d ids b vr Hd Hbody Hnth Hctor Hlen _ IH t ts Hden Hvs Hwt _ Hcf Hcvs
+  move=> ρ defs i args vs d ids b vr Hd Hbody Hnth Hctor Hlen _ IH t ts D d0 Hden Hvs' HD _ Hwt _ Hcf Hcvs
     /= /andP [/andP [/andP [Hfρ Hfargs] _] Hcd] Hfvs.
+  have Hvs : Forall2 denote (map Rv vs) ts by apply: dargs_nodead_ren Hvs' HD _.
   have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
     fix_unfold_facts _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
   have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
@@ -905,8 +961,9 @@ apply: wrong_all_mut.
   + by rw forallb_rev_app forallb_app Hcargs Hcvs Hce.
   + by rw forallb_rev_app forallb_app Hfargs Hfvs Hfe.
 - (* the body of an over-applied fixpoint *)
-  move=> ρ defs i args vs vs1 vs2 d ids b vr Hd Hbody Hnth Hctor Heq Hlen1 Hne2 _ IH t ts Hden Hvs
-    Hwt _ Hcf Hcvs /= /andP [/andP [/andP [Hfρ Hfargs] _] Hcd] Hfvs.
+  move=> ρ defs i args vs vs1 vs2 d ids b vr Hd Hbody Hnth Hctor Heq Hlen1 Hne2 _ IH t ts D d0 Hden Hvs'
+    HD _ Hwt _ Hcf Hcvs /= /andP [/andP [/andP [Hfρ Hfargs] _] Hcd] Hfvs.
+  have Hvs : Forall2 denote (map Rv vs) ts by apply: dargs_nodead_ren Hvs' HD _.
   have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
     fix_unfold_facts _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
   have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
@@ -929,7 +986,8 @@ apply: wrong_all_mut.
   + by rw forallb_rev_app Hfv1 Hfe.
 - (* the result of an over-applied fixpoint *)
   move=> ρ defs i args vs vs1 vs2 d ids b vr v1 Hd Hbody Hnth Hctor Heq Hlen1 Hne2 Hb1 _ IH
-    t ts Hden Hvs Hwt _ Hcf Hcvs /= /andP [/andP [/andP [Hfρ Hfargs] _] Hcd] Hfvs.
+    t ts D d0 Hden Hvs' HD _ Hwt _ Hcf Hcvs /= /andP [/andP [/andP [Hfρ Hfargs] _] Hcd] Hfvs.
+  have Hvs : Forall2 denote (map Rv vs) ts by apply: dargs_nodead_ren Hvs' HD _.
   have [σ' [t0 [ts' [Hr [Hσ' [Hb Hall]]]]]] :=
     fix_unfold_facts _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hd Hbody Hnth Hctor.
   have Hwt' := welltyped_red _ wfΣ _ _ _ Hwt Hr.
@@ -951,7 +1009,9 @@ apply: wrong_all_mut.
     ltac:(by rw forallb_rev_app Hfv1 Hfe).
   rw -Hlen1 -Hn' subst_saturate_gen in Ht1.
   have Hred2 := red_mkApps_f _ _ ts2 Ht1.
-  exact: IH _ _ Hd1 Hvs2 (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)) Hne2 Hcv Hcv2 Hfv Hfv2.
+  exact: IH _ _ (fun _ => false) d0 Hd1 (dargs_Forall2 _ _ _ Hvs2)
+    (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
+    (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)) Hne2 Hcv Hcv2 Hfv Hfv2.
 Qed.
 
 (** Without slots. *)
@@ -966,7 +1026,15 @@ Lemma not_wrong_all :
   (forall f vs, wrong_apply noslot f vs ->
      forall t ts, denote (Rv f) t -> Forall2 denote (map Rv vs) ts -> wt (mkApps t ts) ->
      vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
-Proof. exact: not_wrong_all_sl noslot (fun n _ _ _ (H : noslot n) _ => H). Qed.
+Proof.
+have [H1 [H2 H3]] := not_wrong_all_sl noslot (fun n _ _ _ (H : noslot n) _ => H).
+split; first exact: H1.
+split; first by move=> ρ ls Hw ts σ Hts; exact: (H2 _ _ Hw ts σ [] (margs_of_Forall2 _ _ _ _ Hts)).
+move=> f vs Hw t ts Hf Hvs.
+exact: (H3 _ _ Hw t ts (fun _ => false) (tRel 0) Hf (dargs_Forall2 _ _ _ Hvs)
+  (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))).
+
+Qed.
 
 End NotWrong.
 
@@ -1092,7 +1160,7 @@ Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
     translation, its aliases unfold and it erases no argument. *)
 Context (Hcc : ccode_sound Σ)
   (Hccons : forall kn m b, ccode Σ kn = Some (BCdefined m b) -> consts_ok (ccode Σ) b)
-  (Halias : alias_ok Σ (ccode Σ)) (Hnm : no_masks (ccode Σ)).
+  (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok Σ).
 Local Abbreviation wrong := (wrong (ccode Σ)).
 Local Abbreviation wrong_apply := (wrong_apply (ccode Σ)).
 Local Abbreviation fixok := (fixok (ccode Σ)).
@@ -1107,7 +1175,7 @@ Theorem not_wrong_ren_sl sl g Γ ρ l t σ T :
   ~ wrong sl ρ l.
 Proof.
 move=> Hsl Ht Hρ HT Hc Hk Hco Hf Hw.
-exact: (not_wrong_all_sl Σ wfΣ Γ g Hcc Hccons sl Hsl).1 _ _ Hw _ _ Ht Hρ (iswelltyped HT)
+exact: (not_wrong_all_sl Σ wfΣ Γ g Hcc Hmk Hccons sl Hsl).1 _ _ Hw _ _ Ht Hρ (iswelltyped HT)
   (closedK_intro _ _ _ Hc Hk) Hco Hf.
 Qed.
 
@@ -1119,7 +1187,9 @@ Theorem not_wrong_apply_ren_sl sl g Γ f vs t ts :
   forallb fixok vs -> ~ wrong_apply sl f vs.
 Proof.
 move=> Hsl Hf Hvs Hwt Hne Hcf Hcvs Hff Hfvs Hw.
-exact: (not_wrong_all_sl Σ wfΣ Γ g Hcc Hccons sl Hsl).2.2 _ _ Hw _ _ Hf Hvs Hwt Hne Hcf Hcvs Hff Hfvs.
+exact: (not_wrong_all_sl Σ wfΣ Γ g Hcc Hmk Hccons sl Hsl).2.2 _ _ Hw _ _ (fun _ => false) (tRel 0) Hf
+  (dargs_Forall2 _ _ _ Hvs) (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
+  Hwt Hne Hcf Hcvs Hff Hfvs.
 Qed.
 
 (** Without slots. *)
@@ -1142,7 +1212,7 @@ Theorem vm_not_wrong Γ t T lam :
   vm_lambda_of_term Σ (ccode Σ) t = Some lam -> Σ ;;; Γ |- t : T -> consts_ok (ccode Σ) lam ->
   ~ wrong noslot (rel_env #|Γ|) lam.
 Proof.
-move=> /(vm_lambda_otr _ _ Halias Hnm) El HT Hk.
+move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) El HT Hk.
 have Hc : closedn #|Γ| t := subject_closed (wfΣ := wfΣ) HT.
 have Ht : subst (List.rev (rels #|Γ|)) 0 t = t.
   by have := subst_ids_lift #|Γ| 0 t; rw /= (lift_closed _ _ _ Hc).
@@ -1162,7 +1232,7 @@ Theorem vm_not_wrong_nil Γ t T lam :
   vm_lambda_of_term Σ (ccode Σ) t = Some lam -> Σ ;;; Γ |- t : T -> closedL 0 lam ->
   consts_ok (ccode Σ) lam -> ~ wrong noslot [] lam.
 Proof.
-move=> /(vm_lambda_otr _ _ Halias Hnm) El HT Hc Hk.
+move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) El HT Hc Hk.
 apply: (not_wrong_typed Γ [] lam t [] T El (Forall2_nil _)) => //.
 by rw subst_empty.
 Qed.

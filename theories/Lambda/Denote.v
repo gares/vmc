@@ -714,6 +714,21 @@ Qed.
 Lemma mask_keep_nil i : mask_keep [] i = true.
 Proof. by case: i. Qed.
 
+(** The code of an application: an application, or a masked application
+    of a constant. *)
+Lemma lapp_mask Σ t f args : otr Σ t (Lapp f args) ->
+  exists h targs m, sred Σ t (mkApps h targs) /\ targs <> [] /\ otr Σ h f /\ margs Σ m targs args /\
+    (m = [] \/ exists kn' lb, f = Lconst kn' /\ ccode Σ kn' = Some (BCdefined m lb)).
+Proof.
+case/otr_Lapp_inv_gen => [[h [targs [Hs [Hne [Eh Eargs]]]]]|
+  [kn [kn' [m [lb [targs [Hs [Ef [Hk [Ec [Hne Hm]]]]]]]]]]].
+- exists h, targs, []; do 4 (split => //); first exact: margs_of_Forall2.
+  by left.
+- subst f; exists (tConst kn []), targs, m; split => //; split => //.
+  split; first exact: (o_red _ _ _ _ Hk (o_const _ _)).
+  by split => //; right; exists kn', lb.
+Qed.
+
 Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 Context (Hcc : ccode_sound Σ) (Hmk : masks_ok Σ).

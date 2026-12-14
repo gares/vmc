@@ -136,7 +136,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
   PCUICReduction PCUICTyping.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OptimizeCorrect
+From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect
   CtableSound.
 From VMC.Machine Require Opcodes.
 From VMC.Repr Require Model.
@@ -167,7 +167,7 @@ Definition const_gd_ok (ge : glob_env) : Prop :=
 Section Slice.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 (** No constant of [Σ] has an unused parameter (OptimizeCorrect.v). *)
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Hypothesis (Hgdc : const_gd_ok ge).
 Local Abbreviation eval := (eval (ccode Σ)).
@@ -225,10 +225,10 @@ Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
-have Hcc := ccode_soundness Σ wfΣ Hnm.
-have Halias := ccode_alias_ok Σ wfΣ Hnm.
+have Hcc := ccode_soundness Σ wfΣ.
+have Halias := ccode_alias_ok Σ wfΣ.
 have [[w [s2 [Hs2 [Hvw [Ew Hh2]]]]] Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak
-  Hcc Halias Hnm t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hfv.
+  Hcc Halias Hmk t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hfv.
 have Hsafe' : Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
 have [s3 [Hs3 [Hh3 Hr3]]] := Hrefine _ _ _ _ Hload Hrun Hfinal Hsafe'.
@@ -236,7 +236,7 @@ have E : s2 = s3.
   exact: star_from_halt (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
 subst s3.
 have [t' [Hred Hden]] :=
-  eval_sound_otr Σ wfΣ Γ Hcc ρ lam v t σ T Hterm (vm_lambda_otr _ _ Halias Hnm _ _ Htrans) Hsubst
+  eval_sound_otr Σ wfΣ Γ Hcc Hmk ρ lam v t σ T Hterm (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst
     Htyped.
 subst w; exists s2, (st_accu s2), t'.
 by do 6 (split; first by []).

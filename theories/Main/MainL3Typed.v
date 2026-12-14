@@ -20,7 +20,7 @@
     words are not code pointers), [prog_acc], [prog_int32], the linking of
     the global constants [so_const_slots] ([Sim.const_slots] at [noslot])
     and [so_const_gd] ([Slice.const_gd_ok ge]: the global data of the
-    constants are not fixpoint values)), [Hnm] (section: the table
+    constants are not fixpoint values)), [Hmk] (section: the table
     [ccode Σ] of compiled constant bodies has no masks), [Hrtbl] (the loader's reloc
     tables are [Σ]'s), [wf_lam] (the compiler's side conditions) and
     [Hconv3] (the L3 test accepts the two words). The L3 test covers
@@ -39,7 +39,7 @@ From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch Main ConvM HaltingTyped ConvL3Read
   ConvL3Reentry ReadyDefs ReadyClos ReadySwitch ConvL3Typed.
-From VMC.Lambda Require Import Syntax Translate Optimize OptimizeCorrect Eval ConvLift Conv VmInv
+From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst OptimizeCorrect Eval ConvLift Conv VmInv
   VmEtaCase Ctable CtableSound.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -47,7 +47,7 @@ Import ListNotations.
 
 Section VMConvL3Typed.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variables (ge : glob_env) (D : odec).
 Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
 
@@ -57,11 +57,11 @@ Lemma vready_top Γ t T l v :
   vready Σ noslot #|Γ| v.
 Proof.
 move=> HT Htrans He.
-have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ Hnm) Hnm _ _ Htrans.
+have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ) Hmk _ _ Htrans.
 have Hwt : wt_in Σ Γ t by apply: wt_in_of; exists T.
 have Ho : is_open_term Γ t := subject_is_open_term (wfΣ := wfΣ) HT.
-have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ Hnm) Γ t l v El He Hwt Ho.
-have Hok' := eval_ok_rel_env Σ wfΣ Hnm Γ t l v El He Hwt Ho.
+have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ) Γ t l v El He Hwt Ho.
+have Hok' := eval_ok_rel_env Σ wfΣ Hmk Γ t l v El He Hwt Ho.
 have Hs : swok (ccode Σ) v.
   apply: ((eval_ok_swok _ (ccode_consts Σ wfΣ)).1 _ _ _ Hok').
     by rw /rel_env forallb_rev swok_fresh.
@@ -99,7 +99,7 @@ Theorem vm_conv_sound_l3_typed' Γ t1 t2 T1 T2 l1 l2
 Proof.
 have Hg1 : rgd ge R1 (Model.st_heap σ11) := rgd_rtc ge R1 _ _ Hgd1 Hrun1.
 have Hg2 : rgd ge R2 (Model.st_heap σ12) := rgd_rtc ge R2 _ _ Hgd2 Hrun2.
-exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hnm ge (so_const_gd _ _ _ _ Hside1) (R_vm Σ) (R_vm_vm_inv_of_inv Σ wfΣ Hmono Hinv)
+exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hmk ge (so_const_gd _ _ _ _ Hside1) (R_vm Σ) (R_vm_vm_inv_of_inv Σ wfΣ Hmono Hinv)
   Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2
@@ -108,7 +108,7 @@ exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hnm ge (so_const_gd _ _ _ _ Hside1
   (so_int32 ge D _ R1 Hside1) (so_int32 ge D _ R2 Hside2) Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2
   (fun v1 v2 He1 He2 Hr1 Hr2 =>
-     conv3_refines_typed Σ wfΣ Hnm ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ v1 v2 Hconv3 Hr1 Hr2
+     conv3_refines_typed Σ wfΣ Hmk ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ v1 v2 Hconv3 Hr1 Hr2
        Hg1 Hg2 (vready_top Γ t1 T1 l1 v1 Hty1 Htrans1 He1)
        (vready_top Γ t2 T2 l2 v2 Hty2 Htrans2 He2))).
 Qed.

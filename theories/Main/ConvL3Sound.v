@@ -31,7 +31,7 @@ From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvM ConvL3Read ConvL3Code ConvL3Whd
   ConvL3Reentry ConvL3Fix.
-From VMC.Lambda Require Import Syntax Eval ConvLift Conv OptimizeCorrect Ctable CtableSound.
+From VMC.Lambda  Require Import Syntax Eval ConvLift Conv OtrInst OptimizeCorrect Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 

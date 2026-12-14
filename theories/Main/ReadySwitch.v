@@ -89,11 +89,11 @@ Proof. by []. Qed.
 Section Switch.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 (** No constant of [Σ] has an unused parameter (OptimizeCorrect.v). *)
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 (** The function slots ([ReadyDefs.slots_ok]). *)
 Variable (sl : nat -> Prop).
 
-Let Hcc := ccode_soundness Σ wfΣ Hnm.
+Let Hcc := ccode_soundness Σ wfΣ.
 Let Hccons := ccode_consts Σ wfΣ.
 Local Abbreviation fixok := (fixok (ccode Σ)).
 Local Abbreviation swok := (swok (ccode Σ)).

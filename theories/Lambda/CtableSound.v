@@ -21,7 +21,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes Environment EnvironmentTyping.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICReflect PCUICReduction PCUICTyping
   PCUICSize PCUICUnivSubst.
-From VMC.Lambda Require Import Syntax Translate Optimize Ctable Otr Denote OptimizeCorrect.
+From VMC.Lambda  Require Import Syntax Translate Optimize Ctable Otr Denote OtrInst OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 

@@ -37,7 +37,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICRe
 From VMC.Spec Require Import ConvEta.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimBack.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect Conv
+From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect Conv
   Ctable.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
@@ -130,7 +130,7 @@ End Side.
 
 Section SliceHalting.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Hypothesis (Hgdc : const_gd_ok ge).
 
@@ -161,7 +161,7 @@ Theorem slice_theorem_full_halting gdp t σ T lam ρ sp a envv x σ0 σ1 r
 Proof.
 have [v He] := side_eval ge ak acc_pc fw (ccode Σ) Hgdc gdp lam ρ sp a envv x σ0 σ1 r Hwf_lam
   Hsafe1 Hfv Hcs Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
-have [s' [w [t' H]]] := slice_theorem_full Σ wfΣ Γ Hnm ge ak acc_pc fw Hgdc gdp t σ T lam ρ v sp
+have [s' [w [t' H]]] := slice_theorem_full Σ wfΣ Γ Hmk ge ak acc_pc fw Hgdc gdp t σ T lam ρ v sp
   a envv x σ0 σ1 r Htrans Hsubst Htyped Hwf_lam He Hfv Hcs Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
 by exists v, s', w, t'.
 Qed.
@@ -200,7 +200,7 @@ End SliceHalting.
 
 Section VMConvHalting.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
@@ -239,7 +239,7 @@ Theorem vm_conv_sound_halting Γ t1 t2 l1 l2
 Proof.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
-exact: (vm_conv_sound Σ wfΣ Hnm ge Hgdc R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2
   (side_eval ge ak1 acc1 fw1 (ccode Σ) Hgdc gdp1 l1 _ sp1 a1 envv1 x1 σ01 σ11 r1 Hwf1' Hsafe1 Hfv1
@@ -320,7 +320,7 @@ Theorem vm_conv_sound_m_halting Γ t1 t2 l1 l2
 Proof.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
-exact: (vm_conv_sound_m Σ wfΣ Hnm ge Hgdc R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2
   (side_eval ge ak1 acc1 fw1 (ccode Σ) Hgdc gdp1 l1 _ sp1 a1 envv1 x1 σ01 σ11 r1 Hwf1' Hsafe1 Hfv1

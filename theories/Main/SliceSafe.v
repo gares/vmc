@@ -28,7 +28,7 @@
     [Slice.compile_program_tailcall] (given [Slice.const_gd_ok] on the
     global data of the constants, [Hgdc]).
 
-    Hypotheses on the global constants: [Hnm] (the table [ccode Σ] has no
+    Hypotheses on the global constants: [Hmk] (the table [ccode Σ] has no
     masks), [Hcs] (the loaded global data of every constant the program
     names is related to its L1 value, [Sim.const_slots], on the linked
     code image [P], see Slice.v), [Hvb] (the code pointers of the global
@@ -47,7 +47,7 @@ From VMC.Machine Require Import Values Machine.
 From VMC.Machine Require StackCheck CodeBound Pending Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
 From VMC.Compile Require StaticSyn Static.
-From VMC.Lambda Require Import Syntax Translate Eval Otr Denote Optimize OptimizeCorrect
+From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect
   Ctable CtableSound.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr Safe Boundary.
@@ -57,7 +57,7 @@ Import ListNotations.
 
 Section SliceSafe.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
-Context (Hnm : no_masks (ccode Σ)).
+Context (Hmk : masks_ok Σ).
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Hypothesis (Hgdc : const_gd_ok ge).
 
@@ -84,13 +84,13 @@ Theorem vm_safe_full_compiled gdp cap t σ T lam ρ v sp a envv x σ0
     (Hx0 : (x <= length sp)%nat) :
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
-have Hcc := ccode_soundness Σ wfΣ Hnm.
-have Halias := ccode_alias_ok Σ wfΣ Hnm.
-have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak Hcc Halias Hnm
+have Hcc := ccode_soundness Σ wfΣ.
+have Halias := ccode_alias_ok Σ wfΣ.
+have [_ Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak Hcc Halias Hmk
   t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
-have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hnm t σ T lam ρ v sp a envv x
+have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hmk t σ T lam ρ v sp a envv x
   Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
