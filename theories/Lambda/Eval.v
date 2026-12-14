@@ -302,6 +302,8 @@ Scheme eval_mut := Induction for eval Sort Prop
   with eval_args_mut := Induction for eval_args Sort Prop
   with apply_mut := Induction for apply Sort Prop.
 
+Combined Scheme eval_apply_mut from eval_mut, eval_args_mut, apply_mut.
+
 End Eval.
 
 Arguments eval_rel {G}. Arguments eval_lam {G}. Arguments eval_app {G}.
@@ -315,3 +317,4 @@ Arguments apply_exact {G}. Arguments apply_partial {G}. Arguments apply_over {G}
 Arguments apply_accu {G}. Arguments apply_fix_partial {G}. Arguments apply_fix_accu {G}.
 Arguments apply_fix_exact {G}. Arguments apply_fix_grab {G}. Arguments apply_fix_over {G}.
 Arguments eval_mut {G}. Arguments eval_args_mut {G}. Arguments apply_mut {G}.
+Arguments eval_apply_mut {G}.

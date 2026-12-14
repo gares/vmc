@@ -793,22 +793,21 @@ Qed.
 
 (** The key lemma, for well-typed terms: evaluation of code for a term is
     sound with respect to PCUIC reduction, up to denotation. *)
-Lemma eval_sound_wt ρ l v :
-  eval ρ l v ->
-  forall t σ, otr t l -> Forall2 denote ρ σ -> wt (subst σ 0 t) ->
-  exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote v t'.
+Lemma eval_sound_all :
+  (forall ρ l v, eval ρ l v ->
+     forall t σ, otr t l -> Forall2 denote ρ σ -> wt (subst σ 0 t) ->
+     exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote v t') /\
+  (forall ρ ls vs, eval_args ρ ls vs ->
+     forall ts σ m, margs Σ m ts ls ->
+     Forall2 denote ρ σ -> Forall wt (map (subst σ 0) ts) ->
+     exists ts' D, Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝* t' ∥) (map (subst σ 0) ts) ts' /\
+                 dargs Σ D vs ts' /\ (forall i, D i -> mask_keep m i = false)) /\
+  (forall f vs v, apply f vs v ->
+     forall t ts D d, denote f t -> dargs Σ D vs ts ->
+     (forall i, D i -> vdead f i) -> (forall i, D i -> denote (Vint 0) d) -> wt (mkApps t ts) ->
+     exists t', ∥ Σ ;;; Γ |- mkApps t ts ⇝* t' ∥ /\ denote v t').
 Proof.
-  move: ρ l v.
-  apply: (eval_mut
-    (fun ρ l v _ => forall t σ, otr t l -> Forall2 denote ρ σ -> wt (subst σ 0 t) ->
-       exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote v t')
-    (fun ρ ls vs _ => forall ts σ m, margs Σ m ts ls ->
-       Forall2 denote ρ σ -> Forall wt (map (subst σ 0) ts) ->
-       exists ts' D, Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝* t' ∥) (map (subst σ 0) ts) ts' /\
-                   dargs Σ D vs ts' /\ (forall i, D i -> mask_keep m i = false))
-    (fun f vs v _ => forall t ts D d, denote f t -> dargs Σ D vs ts ->
-       (forall i, D i -> vdead f i) -> (forall i, D i -> denote (Vint 0) d) -> wt (mkApps t ts) ->
-       exists t', ∥ Σ ;;; Γ |- mkApps t ts ⇝* t' ∥ /\ denote v t')).
+  apply: eval_apply_mut.
   - (* Lrel *)
     move=> {}ρ n {}v Hn t σ /otr_Lrel_inv Hs Hρ Hwt.
     have [_ Hr] := sred_wt _ _ _ Hs Hwt.
@@ -1167,6 +1166,12 @@ Proof.
     exists t'; split => //; apply: red_sq_trans Hr _; rw mkApps_app; constructor.
     exact: red_trans Hred2 Ht'.
 Qed.
+
+Lemma eval_sound_wt ρ l v :
+  eval ρ l v ->
+  forall t σ, otr t l -> Forall2 denote ρ σ -> wt (subst σ 0 t) ->
+  exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote v t'.
+Proof. exact: eval_sound_all.1. Qed.
 
 (** Soundness of evaluation, for any code of a term: in particular for the
     code the VM runs ([vm_lambda_of_term], OptimizeCorrect.v). The typing
