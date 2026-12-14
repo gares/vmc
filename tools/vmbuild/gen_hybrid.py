@@ -58,16 +58,24 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  accu, rocq_env, rocq_extra_args are the fields of the
                  struct vm_state (macros) instead of locals copied in and
                  out around each verified step. The struct's global_data
-                 is not a GC root (upstream's CAMLparam rocq_global_data
-                 is): it is set from rocq_global_data before each verified
-                 step and never copied back; the verified handlers read it
-                 only before any allocation (GETGLOBAL, PUSHGETGLOBAL,
-                 MAKESWITCHBLOCK before rocq_makeswitchblock_save). Its
-                 atom_tbl, set from rocq_atom_tbl in the same way, is a
-                 local root (CAMLxparam1): MAKEACCU reads it after its
-                 allocation. With
-                 every function inlined the struct's address does not
-                 escape, so GCC can keep its fields in registers.
+                 and atom_tbl are not GC roots (upstream's CAMLparam
+                 rocq_global_data and rocq_atom_tbl are): they are set
+                 from rocq_global_data and rocq_atom_tbl before each
+                 verified step and never copied back. Sound for the
+                 handlers that read them only before their first call
+                 that may collect (GETGLOBAL, PUSHGETGLOBAL, and
+                 MAKESWITCHBLOCK before rocq_makeswitchblock_save;
+                 GD_BEFORE_ALLOC, checked by hand). Every other handler
+                 that reads one of them (root_readers, through its
+                 helpers: today MAKEACCU, which reads atom_tbl after its
+                 allocation) runs on a second struct, vmc_rst, copied
+                 from and back to the first, whose two fields are local
+                 roots (CAMLxparamN). With every function inlined
+                 (rocq_makeswitchblock_cofix, a static inline of
+                 vm_ext.h, included) the first struct's address does not
+                 escape, so GCC keeps its fields in registers, and the
+                 stores of global_data and atom_tbl before the handlers
+                 that do not read them are dead and removed.
   hybrid-regs    as hybrid-nosync, but pc, sp, accu are local register
                  variables pinned to upstream's registers (PC_REG, SP_REG,
                  ACCU_REG: r15, r14, r13 on x86-64), copied into the struct
@@ -253,6 +261,19 @@ def check_stack_block(interp):
 
 
 VMC_INLINE = "static inline __attribute__((always_inline))"
+# Field modes: the opcodes whose handler reads the struct's global_data
+# (rocq_global_data) and that were checked by hand to read it only before
+# their first call that may run a collection (rocq_alloc_small,
+# caml_alloc_shr, rocq_check_stack): they run on the unrooted struct.
+# Every other handler reading global_data or atom_tbl (found by
+# root_readers) runs on a second struct whose two fields are GC roots.
+GD_BEFORE_ALLOC = ["GETGLOBAL", "PUSHGETGLOBAL", "MAKESWITCHBLOCK"]
+# Experiments (environment variable VMC_GLUE, comma-separated): rootall
+# (field modes: no second struct, the struct's atom_tbl registered as a
+# root), nocofix (rocq_makeswitchblock_cofix not declared always_inline);
+# VMC_CFLAGS: extra C flags of kernel/byterun's stubs in the modes that
+# #include the verified files (e.g. -falign-jumps=32).
+GLUE = os.environ.get("VMC_GLUE", "").split(",")
 
 # Modes whose registers are the struct's fields, except the ones listed:
 # local register variables pinned to the registers of REG_MACROS, copied
@@ -274,10 +295,39 @@ ENV_REG_DEF = ("#if defined(PC_REG) && defined(__x86_64__)\n#define VMC_ENV_REG 
                "#else\n#define VMC_ENV_REG\n#endif\n")
 
 
+def strip_comments(text):
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    return re.sub(r"//[^\n]*", " ", text)
+
+
+def root_readers(texts, table):
+    """({OP}, {OP}): the opcodes whose handler (step_OP and the functions it
+    calls, transitively; the definitions of the verified .c files and the
+    static inline ones of the headers, compiled for the C compiler) reads
+    rocq_global_data, resp. rocq_atom_tbl (vm_state.h's macros for the
+    struct's fields global_data and atom_tbl)."""
+    bodies = {}
+    for src in texts:
+        for m in re.finditer(r"^(?:static inline )?\w+\s+\**(\w+)\([^()]*\)\s*\{", src, re.M):
+            bodies[m.group(1)] = strip_comments(src[m.end() - 1: match_brace(src, m.end() - 1) + 1])
+    def reads(f, name, seen):
+        if f in seen or f not in bodies:
+            return False
+        seen.add(f)
+        b = bodies[f]
+        return re.search(r"\b%s\b" % name, b) is not None or any(
+            reads(g, name, seen) for g in re.findall(r"\b(\w+)\s*\(", b) if g != f)
+    gd = {op for op in table if any(reads(c, "rocq_global_data", set()) for c in table[op])}
+    at = {op for op in table if any(reads(c, "rocq_atom_tbl", set()) for c in table[op])}
+    return gd, at
+
+
 def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
-               inline=None):
+               inline=None, rooted=()):
     """inline: None (hybrid), or (defs, macros, digest) for the single
-    translation unit of modes hybrid-inline, hybrid-nosync, hybrid-regs*."""
+    translation unit of modes hybrid-inline, hybrid-nosync, hybrid-regs*.
+    rooted: (field modes) the opcodes run on the struct vmc_rst whose
+    global_data and atom_tbl are GC roots."""
     text = after_line(interp, '#include "rocq_values.h"', NO_THREADED)
     if mode == "switch":
         return text, []
@@ -322,6 +372,8 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "%s void rocq_check_stack(struct vm_state *s);" % VMC_INLINE,
             "%s void rocq_ensure_stack(struct vm_state *s, int size);" % VMC_INLINE,
         ]
+        if "nocofix" not in GLUE:
+            head.append("%s void rocq_makeswitchblock_cofix(struct vm_state *s);" % VMC_INLINE)
         for ret, name, params in defs:
             st = "static" if name.startswith("dispatch") or name == "rocq_interprete_slice" else VMC_INLINE
             head.append("%s %s %s(%s);" % (st, ret, name, params))
@@ -335,16 +387,17 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "_Static_assert(sizeof(struct vm_state) == 7 * sizeof(value), \"struct vm_state layout\");",
         ]
         tstatic = VMC_INLINE + " "
+    SYNC_GD = "vmc_st.global_data = rocq_global_data; vmc_st.atom_tbl = rocq_atom_tbl;"
     if locals_:
         sync = [
             "/* %s: the registers %s are local register" % (mode, ", ".join(locals_)),
             "   variables, copied into the struct before each verified step and",
             "   back after it; the other registers are the struct's fields (macros",
-            "   in rocq_interprete); its global_data (not a GC root) and atom_tbl (a",
-            "   local root: MAKEACCU reads it after its allocation) are set from",
-            "   rocq_global_data and rocq_atom_tbl before each verified step. */",
-            "#define VMC_SYNC_IN do { %s vmc_st.global_data = rocq_global_data; vmc_st.atom_tbl = rocq_atom_tbl; } while (0)"
-            % " ".join("vmc_st.%s = %s;" % (REG_FIELDS[r], r) for r in locals_),
+            "   in rocq_interprete); its global_data and atom_tbl (not GC roots) are",
+            "   set from rocq_global_data and rocq_atom_tbl before each verified step",
+            "   (dead stores, removed, before the handlers that do not read them). */",
+            "#define VMC_SYNC_IN do { %s %s } while (0)"
+            % (" ".join("vmc_st.%s = %s;" % (REG_FIELDS[r], r) for r in locals_), SYNC_GD),
             "#define VMC_SYNC_OUT do { %s } while (0)"
             % " ".join("%s = vmc_st.%s;" % (r, REG_FIELDS[r]) for r in locals_),
         ]
@@ -353,10 +406,9 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
     elif nosync:
         sync = [
             "/* hybrid-nosync: the registers are the struct's fields (macros in",
-            "   rocq_interprete); its global_data (not a GC root) and atom_tbl (a local",
-            "   root: MAKEACCU reads it after its allocation) are set from",
-            "   rocq_global_data and rocq_atom_tbl before each verified step. */",
-            "#define VMC_SYNC_IN do { vmc_st.global_data = rocq_global_data; vmc_st.atom_tbl = rocq_atom_tbl; } while (0)",
+            "   rocq_interprete); its global_data and atom_tbl (not GC roots) are set",
+            "   from rocq_global_data and rocq_atom_tbl before each verified step. */",
+            "#define VMC_SYNC_IN do { %s } while (0)" % SYNC_GD,
             "#define VMC_SYNC_OUT do { } while (0)",
         ]
     else:
@@ -422,8 +474,9 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
                 "     variables (upstream's PC_REG, SP_REG, ACCU_REG where it pins them),\n"
                 "     copied into the struct handed to the verified step functions\n"
                 "     before each step and back after it; the other registers are the\n"
-                "     struct's fields; its global_data is set from rocq_global_data\n"
-                "     before each step. */\n" % (mode, ", ".join(locals_)))
+                "     struct's fields; its global_data and atom_tbl (not GC roots) are\n"
+                "     set from rocq_global_data and rocq_atom_tbl before each step. */\n"
+                % (mode, ", ".join(locals_)))
             decls = "".join(
                 "#ifdef %s\n  register %s %s %s;\n#else\n  register %s %s;\n#endif\n"
                 % (REG_MACROS[r], REG_TYPES[r], r, REG_MACROS[r], REG_TYPES[r], r)
@@ -432,14 +485,21 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             comment = (
                 "  /* VMC hybrid-nosync: the registers are the fields of the struct\n"
                 "     handed to the verified step functions (no copy in and out); its\n"
-                "     global_data is set from rocq_global_data before each step. */\n")
+                "     global_data and atom_tbl (not GC roots) are set from\n"
+                "     rocq_global_data and rocq_atom_tbl before each step. */\n")
             decls = ""
         text = text.replace(regs_decl, (
             comment + "  struct vm_state vmc_st;\n" + decls
             + "".join("#define %s (vmc_st.%s)\n" % (r, REG_FIELDS[r]) for r in fields)
             + "  rocq_env = vmc_arg_env;\n  rocq_extra_args = vmc_arg_extra_args;\n"
             "  vmc_st.global_data = rocq_global_data;\n  vmc_st.atom_tbl = rocq_atom_tbl;\n"
-            "  CAMLxparam1(vmc_st.atom_tbl);\n"), 1)
+            + ("  value *vmc_at_root = &vmc_st.atom_tbl;\n  CAMLxparamN(vmc_at_root, 1);\n" if "rootall" in GLUE else "")
+            + ("  /* The struct of the handlers that read global_data or atom_tbl\n"
+               "     after a call that may collect (%s): its two fields are roots. */\n"
+               % ", ".join(sorted(rooted))
+               + "  struct vm_state vmc_rst;\n  value *vmc_rgd_root = &vmc_rst.global_data, *vmc_rat_root = &vmc_rst.atom_tbl;\n"
+               "  vmc_rst.global_data = rocq_global_data;\n  vmc_rst.atom_tbl = rocq_atom_tbl;\n"
+               "  CAMLxparamN(vmc_rgd_root, 1);\n  CAMLxparamN(vmc_rat_root, 1);\n" if rooted else "")), 1)
         sig = "value rocq_env, long rocq_extra_args)\n{"
         if text.count(sig) != 1:
             die("signature of rocq_interprete not found")
@@ -450,9 +510,11 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "     its global_data and atom_tbl are registered as local roots, as\n"
             "     rocq_global_data and rocq_atom_tbl. */\n"
             "  struct vm_state vmc_st;\n"
+            "  value *vmc_gd_root = &vmc_st.global_data, *vmc_at_root = &vmc_st.atom_tbl;\n"
             "  vmc_st.global_data = rocq_global_data;\n"
             "  vmc_st.atom_tbl = rocq_atom_tbl;\n"
-            "  CAMLxparam2(vmc_st.global_data, vmc_st.atom_tbl);\n"), 1)
+            "  CAMLxparamN(vmc_gd_root, 1);\n"
+            "  CAMLxparamN(vmc_at_root, 1);\n"), 1)
 
     out, pos, done = [], 0, []
     for m in re.finditer(r"Instruct\((\w+)\)\s*\{", text):
@@ -468,11 +530,17 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         for lb in labels:
             g.append("      %s:" % lb)
         g.append("        VMC_SYNC_IN;")
+        st = "vmc_st"
+        if nosync and op in rooted:
+            g.append("        vmc_rst = vmc_st; vmc_rst.global_data = rocq_global_data; vmc_rst.atom_tbl = rocq_atom_tbl;")
+            st = "vmc_rst"
         if op == "STOP":
             g.append("        { value vmc_res = step_STOP(&vmc_st); CAMLreturn(vmc_res); }")
         else:
             for c in calls:
-                g.append("        %s(&vmc_st);" % c)
+                g.append("        %s(&%s);" % (c, st))
+            if st != "vmc_st":
+                g.append("        vmc_st = %s;" % st)
             g.append("        VMC_SYNC_OUT;")
             g.append("        Next;")
         g.append("      }")
@@ -499,6 +567,13 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
 
 
 LTO_CFLAGS = "-flto=auto -ffat-lto-objects"
+# The modes that #include the verified files: jump targets aligned on 32
+# bytes. The dispatch head (opcode load, bound check, table jump: 34 bytes)
+# is the target of every handler's Next; its placement decided, from one
+# build to the next, a front-end stall of up to 6.8 G cycles on int63.v
+# (i7-1165G7, idq_uops_not_delivered.core; same instructions, +16-20 % time
+# on church/int63). Aligned (32 or 64), the stall was gone.
+ALIGN_FLAGS = ["-falign-jumps=32"]
 
 
 def gen_dune(dune, mode):
@@ -509,9 +584,13 @@ def gen_dune(dune, mode):
     if mode == "hybrid-inline" or mode in FIELD_MODES:
         # rocq_interp.c includes the verified files: their RefinedC
         # annotations (-Wno-attributes) and <refinedc.h> (-I .).
+        # ALIGN_FLAGS: see its definition. extra_deps: dune does not see the #include of .c files; without it
+        # _build keeps the copies of the first build (stale verified code).
         return dune.replace(stanza, stanza[:-2] + (
             "\n  ; VMC %s: rocq_interp.c #includes vm_slice.c, vm_ext.c, vm_fix.c\n"
-            "  -Wno-attributes -I .))" % mode), 1)
+            "  -Wno-attributes -I .%s)\n  (extra_deps %s))"
+            % (mode, "".join(" " + f for f in ALIGN_FLAGS + os.environ.get("VMC_CFLAGS", "").split()),
+               " ".join(VERIFIED_C))), 1)
     extra = ("\n ; VMC hybrid: the verified handlers (c/src), compiled unchanged; GCC\n"
              " ; ignores their RefinedC annotations (C2x attributes), hence\n"
              " ; -Wno-attributes; -I . for <refinedc.h> (dune compiles in this\n"
@@ -585,8 +664,21 @@ def main():
         verified_texts = [rd(a.verified, f) for f in VERIFIED_FILES]
         inline = (function_definitions(sources), defined_macros(verified_texts),
                   h.hexdigest())
+    rooted = set()
+    if a.mode in FIELD_MODES:
+        gd, at = root_readers([rd(a.verified, f) for f in VERIFIED_FILES], table)
+        if not set(GD_BEFORE_ALLOC) <= gd:
+            die("GD_BEFORE_ALLOC lists opcodes that do not read global_data: %s"
+                % sorted(set(GD_BEFORE_ALLOC) - gd))
+        rooted = at | (gd - set(GD_BEFORE_ALLOC))
+        print("gen_hybrid: read global_data: %s; atom_tbl: %s; run on the rooted struct: %s"
+              % (" ".join(sorted(gd)), " ".join(sorted(at)), " ".join(sorted(rooted))))
+        if "rootall" in GLUE:
+            if gd - set(GD_BEFORE_ALLOC):
+                die("rootall: global_data read by %s" % sorted(gd - set(GD_BEFORE_ALLOC)))
+            rooted = set()
     text, done = gen_interp(interp, a.mode, table, protos, vm_state_struct(state_h),
-                            register_macros(state_h), inline)
+                            register_macros(state_h), inline, rooted)
     wr("rocq_interp.c", text)
     wr("dune", gen_dune(dune, a.mode))
     if a.mode == "hybrid-lto":
