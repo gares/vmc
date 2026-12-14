@@ -662,6 +662,10 @@ elim/lambda_ind': t n r sz cont st code st'.
   have H01 := CL_comp _ _ _ _ _ _ HB HT.
   exact: CL_funs [Kclosurerec _ _ _ _] cont _ _
     (CL_st _ _ _ _ _ _ (esym Fu0) (esym L0) Fu2 L2 H01) erefl.
+- move=> p c IHc n r sz cont st code st' Hr /= Hc H; binv H.
+  apply: CL_pre E (kfl_set_max_stack_size _) _.
+  apply: CL_comp (IHc _ _ _ _ _ _ _ Hr Hc H) _.
+  exact: (CL_app [Kproj _] _ _ erefl).
 Qed.
 
 
