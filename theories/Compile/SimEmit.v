@@ -387,6 +387,7 @@ Definition dinstr (i : instruction) : option instr :=
   | Kpushfields n => Some (Ipushfields n)
   | Kfield n => Some (Igetfield n)
   | Kensurestackcapacity n => Some (Iensurestackcapacity (Z.of_nat n))
+  | Kproj n => Some (Iproj n)
   | Kstop => Some Istop
   | Kswitch _ _ | Kmakeswitchblock _ _ _ _ | Kclosurerec _ _ _ _ | Klabel _ => None
   end.
@@ -481,6 +482,7 @@ all: try (move=> *; discriminate).
   by do 2 (case: n Hn Hi => [|n] Hn Hi; first by fin); lia.
 - (* Kstop *) by move=> [<-] _ Hi; fin.
 - (* Kensurestackcapacity *) by move=> n [<-] _ Hi; fin.
+- (* Kproj *) by move=> n [<-] _ Hi; fin.
 Qed.
 
 Lemma placed_table tbl first k q :
@@ -1182,7 +1184,7 @@ Lemma accu_dead_window k :
   is_accu_dead k -> exists k1, k = k1 ++ (step1 (Kpush :: k)).2 /\ k1 <> [].
 Proof.
 destruct k as [|i0 c0]; first done.
-destruct i0 as [| n | n | | | | | | | | | | | n | | | | cst | | | | | | |]; try done; move=> _;
+destruct i0 as [| n | n | | | | | | | | | | | n | | | | cst | | | | | | | |]; try done; move=> _;
   simpl.
 - have := push_acc_chain_suffix n c0 1.
   case: (push_acc_chain n c0 1) => nb c' [_ E]; case: (_ || _) => /=.
