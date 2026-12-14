@@ -326,7 +326,7 @@ verified files declare them as `extra_deps` of the stubs (dune does not see
 an `#include`d `.c`: without it `_build` kept the copies of the first build
 and a rebuild compiled stale verified code) and compile `rocq_interp.c`
 with `-falign-jumps=32` (the alignment of the dispatch head decided a
-front-end stall of 16-20 % on `church`/`int63`, PLAN.md finding "vmbuild
+front-end stall costing 12-18 % on `church`/`int63`, PLAN.md finding "vmbuild
 with MAKEACCU"). Experiments of the generator, by environment variable:
 `VMC_GLUE=rootall` (no second struct: the first struct's `atom_tbl`
 registered as a root), `VMC_GLUE=nocofix` (`rocq_makeswitchblock_cofix`
@@ -343,14 +343,15 @@ To check what got inlined, disassemble `rocq_interprete` in the build's
 `objdump -d --disassemble=rocq_interprete $VMBUILD/prefix-<variant>/lib/rocq-runtime/rocqworker | grep -E 'call.*<(step_|rocq_)'`.
 
 Current results, at the 9.3.1 pin (`../vmc-build-931`; details in PLAN.md,
-finding "vmbuild at 9.3.1", and [c/PERF.md](c/PERF.md)): VM set 169/169 on
+findings "vmbuild at 9.3.1" and "vmbuild with MAKEACCU", and
+[c/PERF.md](c/PERF.md); 81 verified opcodes since MAKEACCU): VM set 169/169 on
 `stock`, `switch`, `hybrid` and `hybrid-regs`, and all 2376 files pass on
 `stock`, `hybrid` and `hybrid-regs`, with identical outputs except Ltac
 profiler timings and one warning wrapped at a different path length;
 `pushaccmany.v` is rejected by all, with the correct `vm_compute` results
-(9.3.1 has the fix); the benchmark's `hybrid` takes 1.5-3.3 times stock's
-time, `hybrid-regs` 1.06-1.27 (0.99-1.04 times `switch`'s), `switch`
-1.02-1.26. At 9.3.0 (`../vmc-build`, before the fixpoint handlers were
+(9.3.1 has the fix); the benchmark's `hybrid` takes 1.6-3.5 times stock's
+time, `hybrid-regs` 1.04-1.23 (0.97-1.01 times `switch`'s), `switch`
+1.03-1.26. At 9.3.0 (`../vmc-build`, before the fixpoint handlers were
 verified), `pushaccmany.v` proved `False` on stock and `switch`; the
 experiments passed the VM set and rejected `pushaccmany.v`; `hybrid-lto`
 took 1.3-2.0 times stock's time, `hybrid-inline` 1.2-1.7, `hybrid-nosync`

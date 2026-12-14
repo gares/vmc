@@ -571,7 +571,7 @@ LTO_CFLAGS = "-flto=auto -ffat-lto-objects"
 # bytes. The dispatch head (opcode load, bound check, table jump: 34 bytes)
 # is the target of every handler's Next; its placement decided, from one
 # build to the next, a front-end stall of up to 6.8 G cycles on int63.v
-# (i7-1165G7, idq_uops_not_delivered.core; same instructions, +16-20 % time
+# (i7-1165G7, idq_uops_not_delivered.core; fewer instructions, +12-18 % time
 # on church/int63). Aligned (32 or 64), the stall was gone.
 ALIGN_FLAGS = ["-falign-jumps=32"]
 
