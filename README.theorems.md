@@ -274,9 +274,14 @@ them; the next one says how each is tested.
   - The functions the interpreter calls (`rocq_alloc_small`, `caml_alloc_shr`,
     `caml_initialize`, `rocq_check_stack`, `rocq_ensure_stack`) have trusted
     RefinedC specifications in [c/src/vm_state.h](c/src/vm_state.h).
-  - An allocation may run a collection; the trusted model of a moving
-    collector, in the style of Melocoton's logical blocks, is in
-    [Repr/GC.v](theories/Repr/GC.v). It assumes that the collector forwards
+  - An allocation may run a garbage collection, which can move blocks in
+    memory. The trusted model of this moving collector is in
+    [Repr/GC.v](theories/Repr/GC.v). It follows the approach of
+    [Melocoton](https://doi.org/10.1145/3622823) (Guéneau et al., OOPSLA
+    2023), a program logic for verifying programs that mix OCaml and C.
+    Melocoton names OCaml blocks by logical identities rather than by
+    addresses, so that a collection only changes the map from blocks to
+    addresses. The model assumes that the collector forwards
     every pointer held in a root (the VM stack, `rocq_global_data`, the
     `CAMLparam` roots) and that values held by the OCaml side stay alive.
   - A stack check leaves at least `n + 256` free words, as the C code of

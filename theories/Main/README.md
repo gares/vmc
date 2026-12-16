@@ -1,34 +1,35 @@
-# theories/Main: composition and the main theorems
+# theories/Main: putting the layers together
 
-The proofs that put the layers together: from a run of the verified C loop
-back to PCUIC, for one term and for the conversion test. The main theorems
-and how they differ are described in
-[README.theorems.md](../../README.theorems.md).
+This directory combines the results of the other directories into the main
+theorems. It goes from a run of the verified C loop back to Rocq's
+reduction, first for one term and then for the conversion test on two
+terms. [README.theorems.md](../../README.theorems.md) explains the main
+theorems and how they differ.
 
 | File | Contents |
 |---|---|
-| [Slice.v](Slice.v) | One term, from the C loop's postcondition to PCUIC (`slice_theorem_full`). |
-| [SliceSafe.v](SliceSafe.v) | The C loop's precondition for compiled well-typed terms (`vm_safe_full_compiled`). |
-| [Main.v](Main.v) | `vm_conv_sound` and its typed variants; `side_pre`. |
-| [Reentry.v](Reentry.v) | The conversion's re-entries into the machine (`vm.ml`): closure application. |
-| [ReentrySwitch.v](ReentrySwitch.v) | Re-entries into a stuck match: return type and branches. |
-| [ReentryFix.v](ReentryFix.v) | Re-entries into a block of fixpoints (`Vm.reduce_fix`). |
-| [ReentryBack.v](ReentryBack.v) | Re-entries backward: from a finite L2 run to L1. |
-| [ConvM.v](ConvM.v) | `conv_val_m`: the conversion test with its re-entries backed by machine runs; `vm_conv_sound_m`. |
-| [VrelMono.v](VrelMono.v) | The L1–L2 relation `vrel` is monotone in the function slots. |
-| [Halting.v](Halting.v) | The slice and main theorems without the L1 termination hypothesis. |
-| [HaltingTyped.v](HaltingTyped.v) | The same without the L1 progress hypothesis (from typing). |
-| [ConvL3Read.v](ConvL3Read.v) | Reading the words of the L3 conversion test as L1 values (`rside`, `conv_ready`). |
-| [ConvL3Whd.v](ConvL3Whd.v) | Head normal forms of words read as L1 values (`whd_val3`). |
-| [ConvL3Code.v](ConvL3Code.v) | The code at a closure's entry, as the L3 test reads it. |
-| [ConvL3Fix.v](ConvL3Fix.v) | Reading a block of fixpoints in the L3 test. |
-| [ConvL3Reentry.v](ConvL3Reentry.v) | The re-entries of the L3 test, read as L1 runs. |
-| [ConvL3Back.v](ConvL3Back.v) | The re-entries of the L3 test give L1 runs. |
-| [ConvL3Sound.v](ConvL3Sound.v) | `conv3` refines `conv_val_m` (`conv3_refines`). |
-| [ConvL3Typed.v](ConvL3Typed.v) | The same on typed values (`conv3_refines_typed`), without `conv_ready`. |
-| [ReadyDefs.v](ReadyDefs.v) | Values ready for the L3 test, from typing (`vready`). |
-| [ReadyClos.v](ReadyClos.v) | Re-entries into a typed closure make progress; typed values are ready. |
-| [ReadySwitch.v](ReadySwitch.v) | Re-entries into a typed stuck match make progress. |
-| [ReadyFix.v](ReadyFix.v) | Re-entries into a typed block of fixpoints make progress. |
-| [MainL3.v](MainL3.v) | The main theorems with the conversion test on words (`vm_conv_sound_l3`, `vm_conv_sound_l3_typed`). |
-| [MainL3Typed.v](MainL3Typed.v) | The main theorem without the readiness and termination hypotheses (`vm_conv_sound_l3_typed'`). |
+| [Slice.v](Slice.v) | The result for one term (`slice_theorem_full`). If the C loop returns a word, that word represents the value of the term, and the term reduces to a term that this value stands for. |
+| [SliceSafe.v](SliceSafe.v) | Proves the precondition of the C loop for compiled, well-typed terms (`vm_safe_full_compiled`). |
+| [Main.v](Main.v) | The first version of the main theorem (`vm_conv_sound`) and its variants for typed terms. Also proves `side_pre`, the precondition of the loop for each side. |
+| [Reentry.v](Reentry.v) | During conversion, the VM sometimes runs the machine again, for example to apply a function to a fresh variable. This file proves that these runs give the expected results. |
+| [ReentrySwitch.v](ReentrySwitch.v) | The same, for a match that is stuck: the machine runs the code of its return type and of its branches. |
+| [ReentryFix.v](ReentryFix.v) | The same, for a block of fixpoints: the machine runs the code of their types. |
+| [ReentryBack.v](ReentryBack.v) | The converse: if such a run of the machine stops, the corresponding evaluation of the lambda code terminates. |
+| [ConvM.v](ConvM.v) | `conv_val_m`: the conversion test, where each run of the machine is backed by a real run. Also proves `vm_conv_sound_m`, the main theorem with this test. |
+| [VrelMono.v](VrelMono.v) | A technical fact: the relation `vrel` between values is preserved when more function slots are added. |
+| [Halting.v](Halting.v) | Removes the hypothesis that the evaluation of the lambda code terminates. It follows from the fact that the C run stopped. |
+| [HaltingTyped.v](HaltingTyped.v) | Also removes the hypothesis that the lambda code does not get stuck, using typing. |
+| [ConvL3Read.v](ConvL3Read.v) | How the memory words compared by the test `conv3` are read as values of the lambda language. |
+| [ConvL3Whd.v](ConvL3Whd.v) | How the head of a word is read, as the VM's `whd_val` does. |
+| [ConvL3Code.v](ConvL3Code.v) | How the test reads the code at the start of a closure. |
+| [ConvL3Fix.v](ConvL3Fix.v) | How the test reads a block of fixpoints. |
+| [ConvL3Reentry.v](ConvL3Reentry.v) | The runs of the machine that `conv3` starts, read as evaluations of the lambda code. |
+| [ConvL3Back.v](ConvL3Back.v) | Proves that these runs give evaluations of the lambda code. |
+| [ConvL3Sound.v](ConvL3Sound.v) | Proves that `conv3` implies `conv_val_m` (`conv3_refines`). |
+| [ConvL3Typed.v](ConvL3Typed.v) | The same for values of well-typed terms, without the extra hypothesis that the values are ready (`conv3_refines_typed`). |
+| [ReadyDefs.v](ReadyDefs.v) | Defines when a value is ready for the test (`vready`): every run of the machine that the test may start can be done. |
+| [ReadyClos.v](ReadyClos.v) | Proves that applying a typed closure to a fresh variable makes progress, and that the values of typed terms are ready. |
+| [ReadySwitch.v](ReadySwitch.v) | The same for a typed match that is stuck. |
+| [ReadyFix.v](ReadyFix.v) | The same for a typed block of fixpoints. |
+| [MainL3.v](MainL3.v) | The main theorems with the test on memory words (`vm_conv_sound_l3`, `vm_conv_sound_l3_typed`). |
+| [MainL3Typed.v](MainL3Typed.v) | The final main theorem (`vm_conv_sound_l3_typed'`). It has no hypothesis about readiness or termination. |

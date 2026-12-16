@@ -1,25 +1,26 @@
-# theories/Compile: the bytecode compiler and its correctness (L1 → L2)
+# theories/Compile: the compiler and its correctness (L1 to L2)
 
-A port of the VM's compiler (`vmbytegen.ml`, `vmemitcodes.ml`) and the proof
-that running the compiled code on the machine of
-[../Machine/](../Machine/README.md) simulates L1 evaluation, plus the
-converse direction and L1 progress from typing.
-Overview of all the layers: [README.theorems.md](../../README.theorems.md).
+This directory contains a port of the VM's compiler (`vmbytegen.ml` and
+`vmemitcodes.ml` in Rocq). It proves that running the compiled code on the
+abstract machine of [../Machine/](../Machine/README.md) gives the same
+result as evaluating the lambda code. It also proves the converse for
+termination, and that the code of a well-typed term never gets stuck. For an
+overview of all the layers, see [README.theorems.md](../../README.theorems.md).
 
 | File | Contents |
 |---|---|
-| [Bytecodes.v](Bytecodes.v) | The symbolic instructions `compile_lam` emits (a copy of part of `Vmbytecodes.instruction`). |
-| [Bytegen.v](Bytegen.v) | `compile_lam`: port of `Vmbytegen.compile_lam`. |
-| [Emit.v](Emit.v) | Port of `emit_instr`, the peephole optimiser `emit`, `to_memory`, and `compile_program` (code, global data, free-variable table). |
-| [Tests.v](Tests.v) | Compiler tests against code assembled by hand from the OCaml sources, most also run on the machine. |
-| [StackTests.v](StackTests.v) | `StackCheck.stack_ok` on the compiled test programs. |
-| [SimCompile.v](SimCompile.v) | Static facts about `compile_lam`: the side conditions `wf_lam`, monotonicity of the compiler state. |
-| [SimEmit.v](SimEmit.v) | The emission layer of the proof: fused peephole instructions behave as their parts. |
-| [SimLabels.v](SimLabels.v) | Every label of the compiled code is defined exactly once. |
-| [Sim.v](Sim.v) | The L1 → L2 simulation: the relation `vrel` between L1 and L2 values, and `sim`. |
-| [SimProgram.v](SimProgram.v) | Whole-program correctness and safety (`compile_program_correct`, `compile_program_safe`), determinism of halting (`star_halt_det`). |
-| [SimTyped.v](SimTyped.v) | The block-arity premise of the simulation from typing: `compile_program_correct_typed`. |
-| [SimBack.v](SimBack.v) | The converse simulation: if L2 halts, L1 terminates (`compile_program_terminates`). |
-| [Progress.v](Progress.v) | L1 progress from typing: the code of a well-typed term does not go wrong (`vm_not_wrong`). |
-| [Static.v](Static.v) | Instruction boundaries of compiled programs (`bset`) pass `CodeBound`'s local check. |
-| [StaticSyn.v](StaticSyn.v) | Shape facts on the symbolic code that `Static.v` needs (`wf_branches`, …). |
+| [Bytecodes.v](Bytecodes.v) | The symbolic instructions that the compiler produces, copied from Rocq's `Vmbytecodes.instruction`. |
+| [Bytegen.v](Bytegen.v) | `compile_lam`, a port of Rocq's `Vmbytegen.compile_lam`. |
+| [Emit.v](Emit.v) | Turns symbolic instructions into bytecode words, as Rocq's `Vmemitcodes` does, including its peephole optimisations. `compile_program` produces the code, the global data and the table of free variables. |
+| [Tests.v](Tests.v) | Tests of the compiler. Each one compares the output with code written by hand from Rocq's sources. Most tests also run the code on the machine. |
+| [StackTests.v](StackTests.v) | Runs the stack analysis `StackCheck.stack_ok` on the test programs. |
+| [SimCompile.v](SimCompile.v) | Facts about `compile_lam` that the proof needs, such as the conditions `wf_lam` on the terms it compiles. |
+| [SimEmit.v](SimEmit.v) | The part of the proof about peephole optimisations: an instruction made by merging two instructions behaves like the two together. |
+| [SimLabels.v](SimLabels.v) | Proves that each label in the compiled code is defined exactly once. |
+| [Sim.v](Sim.v) | The main simulation proof (`sim`). It defines `vrel`, which relates a value of the lambda language to a value of the machine. |
+| [SimProgram.v](SimProgram.v) | The simulation for whole programs (`compile_program_correct`), and the proof that the machine never gets stuck on them (`compile_program_safe`). Also proves that a halted run has a unique result (`star_halt_det`). |
+| [SimTyped.v](SimTyped.v) | Removes one premise of the simulation, about the number of fields of a matched block, using typing (`compile_program_correct_typed`). |
+| [SimBack.v](SimBack.v) | The converse for termination: if the machine stops, then the evaluation of the lambda code terminates (`compile_program_terminates`). |
+| [Progress.v](Progress.v) | Proves that the code of a well-typed term never gets stuck (`vm_not_wrong`). |
+| [Static.v](Static.v) | Computes where instructions start in compiled programs, and proves that this set passes the check of `Machine/CodeBound.v`. |
+| [StaticSyn.v](StaticSyn.v) | Facts about the shape of the symbolic code, used by `Static.v` (for example `wf_branches`). |

@@ -1,19 +1,20 @@
-# theories/Machine: L2, the abstract bytecode machine
+# theories/Machine: the abstract machine (layer L2)
 
-A small-step semantics of `rocq_interprete` (`rocq/kernel/byterun/rocq_interp.c`)
-on abstract values, and static analyses of the bytecode that the C handlers'
-preconditions need. The compiler and its correctness are in
-[../Compile/](../Compile/README.md).
-Overview of all the layers: [README.theorems.md](../../README.theorems.md).
+This directory defines an abstract version of the VM's interpreter
+`rocq_interprete` (in `rocq/kernel/byterun/rocq_interp.c`). It runs the same
+bytecode, but on abstract values instead of memory words. The directory also
+contains analyses of the bytecode that the proofs about the C code need. The
+compiler and its proof are in [../Compile/](../Compile/README.md). For an
+overview of all the layers, see [README.theorems.md](../../README.theorems.md).
 
 | File | Contents |
 |---|---|
-| [Opcodes.v](Opcodes.v) | The 141 opcodes, in the order of their numbering. Generated from `kernel/genOpcodeFiles.ml` by `scripts/gen-opcodes.sh` ([tools/gen_opcodes.ml](../../tools/gen_opcodes.ml)); do not edit by hand. |
-| [Values.v](Values.v) | Abstract values (closures, accumulators, blocks, code pointers), keeping the shape of the OCaml heap words. |
-| [Machine.v](Machine.v) | The machine: the state mirrors the C registers; `step` (a function) and `step_rel` (a relation), proved equivalent; `star`. |
-| [Tests.v](Tests.v) | Hand-assembled programs, laid out as the compiler would, run on the machine. |
-| [CodeBound.v](CodeBound.v) | Instruction boundaries of L2 runs: a reachable `pc` starts an instruction. |
-| [Pending.v](Pending.v) | Static analysis: the pending arguments counted by `rocq_extra_args` are on the stack. |
-| [StackCheck.v](StackCheck.v) | Static analysis `stack_ok`: enough free stack words at every instruction, sound for L2 runs. |
-| [Capacity.v](Capacity.v) | The ghost stack capacity that the VM's stack checks raise. |
-| [Dyn.v](Dyn.v) | Dynamic conditions of L2 steps that cannot be read off the code, and the runs that meet them. |
+| [Opcodes.v](Opcodes.v) | The 141 opcodes, numbered as in Rocq. This file is generated from Rocq's `kernel/genOpcodeFiles.ml` by `scripts/gen-opcodes.sh` (see [tools/gen_opcodes.ml](../../tools/gen_opcodes.ml)). Do not edit it by hand. |
+| [Values.v](Values.v) | The abstract values: closures, accumulators, blocks and code pointers. They keep the shape of the OCaml values that the real VM uses. |
+| [Machine.v](Machine.v) | The machine itself. Its state has the same registers as the C interpreter. A step is defined both as a function (`step`) and as a relation (`step_rel`), and the two are proved equivalent. |
+| [Tests.v](Tests.v) | Small programs written by hand, laid out as the compiler would lay them out, and run on the machine. |
+| [CodeBound.v](CodeBound.v) | Proves that during a run, the program counter always points to the start of an instruction. |
+| [Pending.v](Pending.v) | An analysis of the bytecode. It shows that the extra arguments counted by the register `rocq_extra_args` are always on the stack. |
+| [StackCheck.v](StackCheck.v) | An analysis of the bytecode, `stack_ok`. It shows that enough stack space is free at every instruction. |
+| [Capacity.v](Capacity.v) | Models the size of the stack. The VM checks this size at some instructions and makes the stack larger when needed; this file follows those checks. |
+| [Dyn.v](Dyn.v) | Conditions on the steps of a run that cannot be read from the code alone, and the runs that satisfy them. |

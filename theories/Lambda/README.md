@@ -1,30 +1,33 @@
-# theories/Lambda: L1, the λ-IR with accumulators
+# theories/Lambda: the lambda language with accumulators (layer L1)
 
-The Rocq model of the VM's lambda IR (`genlambda.ml`), its weak
-call-by-value semantics with accumulators (Grégoire–Leroy 2002), the
-denotation of its values as PCUIC terms, and the VM's conversion test
-(`vconv.ml`) with its soundness with respect to `convSpecη`.
-Overview of all the layers: [README.theorems.md](../../README.theorems.md).
+The VM does not compile Rocq terms directly. It first translates them into a
+simpler lambda language (`genlambda.ml` in Rocq). This directory models that
+language in Rocq. It gives the language a semantics with accumulators, which
+stand for free variables and stuck computations, following Grégoire and
+Leroy (2002). It also defines which Rocq term a value stands for, and it
+ports the VM's conversion test (`vconv.ml`). The main result here is that
+this test is sound with respect to `convSpecη`. For an overview of all the
+layers, see [README.theorems.md](../../README.theorems.md).
 
 | File | Contents |
 |---|---|
-| [Syntax.v](Syntax.v) | The lambda IR: the subset of `Genlambda.node` the fragment needs. |
-| [Translate.v](Translate.v) | `lambda_of_term`: port of `Genlambda.lambda_of_constr` on the fragment. |
-| [Optimize.v](Optimize.v) | The passes the VM runs between translation and code generation (`Genlambda.optimize`, pre-built values); `vm_lambda_of_term` is the code the VM compiles. |
-| [OptimizeCorrect.v](OptimizeCorrect.v) | Every pass of `Optimize.v` preserves `otr`; `vm_lambda_otr`, and `eval_sound` for the optimised code. |
-| [Otr.v](Otr.v) | `otr Σ t l`: "`l` is code for `t`", up to substitutive reduction of `t`. |
-| [OtrInst.v](OtrInst.v) | `otr` under instantiation by a substitution: inversion lemmas used by the passes. |
-| [Eval.v](Eval.v) | `eval`: environment-based big-step weak call-by-value semantics with accumulators. |
-| [Denote.v](Denote.v) | `denote Σ v t` (`v ≈ t`): values as PCUIC terms; soundness of evaluation (`eval_sound_otr`). |
-| [Ctable.v](Ctable.v) | `ccode`: the compiled bodies of the global constants of an environment, as the kernel stores them. |
-| [CtableSound.v](CtableSound.v) | Soundness of `ccode` in a well-formed environment (aliases unfold to the constant they name, bodies are code for the constants). |
-| [Conv.v](Conv.v) | Port of `vconv.ml` (`conv_val`, `conv_whd`, `conv_fun`, …), with re-entries into the machine as premises; soundness: `conv_val_sound`, `conv_term_sound`. |
-| [ConvFun.v](ConvFun.v) | An executable conversion test, proved sound with respect to `conv_val`; extracted for `scripts/convdiff.sh`. |
-| [ConvLift.v](ConvLift.v) | Lifting, renaming and scoping facts used when the test goes under binders with fresh variables. |
-| [VmInv.v](VmInv.v) | `vm_inv` (what the test may assume of the terms it compares) and its "same type" instance `R_vm`; `eta_meta`, the eta facts it needs. |
-| [VmEta.v](VmEta.v) | `eta_meta` from `EtaInv.eta_inv` and the two facts `clos_prod`, `case_bodies_meta`. |
-| [VmEtaCase.v](VmEtaCase.v) | `case_bodies_meta` from `eta_inv` (return types and branches of matches). |
-| [VmEtaCtor.v](VmEtaCtor.v) | The field `em_ctor` of `eta_meta` from `eta_inv` (related constructor applications). |
-| [VmEtaSpine.v](VmEtaSpine.v) | Types of spine-convertible terms; the field `em_frame_app` of `eta_meta`. |
-| [Canonical.v](Canonical.v) | Canonical forms: the shape of the types of well-typed heads. |
-| [ClosProd.v](ClosProd.v) | The types of abstractions and of partial constructor applications reduce to products (`clos_prod`). |
+| [Syntax.v](Syntax.v) | The lambda language: the part of Rocq's `Genlambda.node` that the covered fragment needs. |
+| [Translate.v](Translate.v) | `lambda_of_term`, the translation from Rocq terms to the lambda language. It is a port of `Genlambda.lambda_of_constr`. |
+| [Optimize.v](Optimize.v) | The passes that the VM runs after the translation and before compiling, such as `Genlambda.optimize`. `vm_lambda_of_term` combines the translation and these passes: it gives the code the VM really compiles. |
+| [OptimizeCorrect.v](OptimizeCorrect.v) | Proves that each pass of `Optimize.v` keeps the code correct for the term (`vm_lambda_otr`). |
+| [Otr.v](Otr.v) | Defines `otr Σ t l`, which says that the code `l` computes what the term `t` computes, up to reduction of `t`. |
+| [OtrInst.v](OtrInst.v) | Facts about `otr` when the term is instantiated by a substitution. The proofs of the passes use them. |
+| [Eval.v](Eval.v) | `eval`, the semantics of the lambda language. It is a big-step, call-by-value semantics, and free variables are accumulators. |
+| [Denote.v](Denote.v) | Defines `denote Σ v t`, which says that the value `v` stands for the term `t`. Proves that evaluation is sound: the term reduces to a term that the value stands for (`eval_sound_otr`). |
+| [Ctable.v](Ctable.v) | `ccode`: the compiled bodies of the global constants of an environment, as Rocq's kernel stores them. |
+| [CtableSound.v](CtableSound.v) | Proves that `ccode` is correct in a well-formed environment. For example, the compiled body of a constant computes what the constant computes. |
+| [Conv.v](Conv.v) | A port of the VM's conversion test `vconv.ml` (`conv_val`, `conv_whd`, …). When the test needs to run code in the machine, this file takes the result as a premise. The soundness theorems are `conv_val_sound` and `conv_term_sound`. |
+| [ConvFun.v](ConvFun.v) | A version of the conversion test that can be executed, proved sound with respect to `conv_val`. The script `scripts/convdiff.sh` extracts it and compares it with Rocq's test. |
+| [ConvLift.v](ConvLift.v) | Facts about lifting and renaming variables. The conversion test needs them when it goes under a binder and introduces a fresh variable. |
+| [VmInv.v](VmInv.v) | Defines `vm_inv`, the properties that the conversion test may assume about the two terms it compares. Defines `R_vm`, the case used by the main theorem: the two terms have types that are convertible with eta. |
+| [VmEta.v](VmEta.v) | Proves `eta_meta`, the facts about eta that `vm_inv` needs, from the hypothesis `EtaInv.eta_inv` and two other facts, `clos_prod` and `case_bodies_meta`. |
+| [VmEtaCase.v](VmEtaCase.v) | Proves `case_bodies_meta` from `eta_inv`. It is about the return types and branches of matches. |
+| [VmEtaCtor.v](VmEtaCtor.v) | Proves the part of `eta_meta` about constructor applications (`em_ctor`) from `eta_inv`. |
+| [VmEtaSpine.v](VmEtaSpine.v) | Proves the part of `eta_meta` about applications (`em_frame_app`), using facts about the types of terms with the same head. |
+| [Canonical.v](Canonical.v) | Facts about the shape of the type of a well-typed term, depending on its head. |
+| [ClosProd.v](ClosProd.v) | Proves `clos_prod`: a function, or a constructor that still waits for arguments, has a type that reduces to a product. |
