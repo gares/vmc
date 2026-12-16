@@ -299,10 +299,16 @@ them; the next one says how each is tested.
   computed `goto` (threaded code), which RefinedC cannot read; the verified
   code uses `switch` dispatch, and the two are assumed equivalent.
 - **The C semantics and the C compiler.** RefinedC proves the code correct
-  with respect to Cerberus's and Caesium's model of C. The C compiler is
-  assumed to agree with that model, and implementation-defined behaviour is
-  assumed to be GCC's and Clang's (two's-complement integer conversions, as
-  in `Val_long`).
+  with respect to Cerberus's and Caesium's model of C. Cerberus reads the C
+  source and translates it into a simpler language, and Caesium gives that
+  language its meaning. The C compiler is assumed to agree with that model,
+  and implementation-defined behaviour is assumed to be GCC's and Clang's
+  (two's-complement integer conversions, as in `Val_long`). This is where
+  the setup differs from CompCert: CompCert's model of C is the source
+  language of a compiler that is itself proved correct, so it needs no such
+  assumption. Compiling the verified code with CompCert would not remove the
+  assumption either, because Caesium and CompCert are two different models
+  of C, and no proof relates them.
 - **The pinned Rocq.** The development targets Rocq 9.3.1 (commit `4ae830a3`
   of the 9.3.1 backports), which contains upstream fixes the proofs rely on:
   rocq-prover/rocq#22931 (PUSHACCMANY), #22793 (large blocks allocated by
