@@ -32,6 +32,9 @@ The switch is built with one job per 2 GB of available memory (at most
 `nproc`): a build job of MetaRocq, Iris or RefinedC can take about 2 GB, and
 `nproc` jobs at once ran out of memory. Override with `JOBS=n scripts/setup.sh`.
 Limit `dune build` of the project the same way (`dune build -j n`).
+If `opam update` fails (e.g. a repository server is down), the script warns
+and goes on with the repositories opam fetched last; on a first setup with
+no cached copy, the install that follows then fails instead.
 
 Then use the switch from the repository directory:
 ```bash

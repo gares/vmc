@@ -85,7 +85,10 @@ switch() {
     opam switch create . --packages="$OCAML_COMPILER" --repos="$REPOS" --no-install -y
   fi
   export OPAMSWITCH="$repo" OPAMYES=1
-  opam update
+  # A repository that cannot be fetched (e.g. gitlab.mpi-sws.org down) is not
+  # fatal: the pinned packages build from their local sources, and the others
+  # resolve against the last copy of the repositories opam has.
+  opam update || echo "setup.sh: opam update failed (exit $?); continuing with the cached repositories" >&2
   opam pin add -n cerberus-lib "git+https://github.com/rems-project/cerberus.git#$CERBERUS_COMMIT"
   # Cerberus still uses dune's (using coq ...) extension, removed in dune 3.24;
   # RefinedC needs (using rocq 0.11) and rocq-mcp-evolve dune >= 3.23.
