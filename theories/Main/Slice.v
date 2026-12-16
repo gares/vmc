@@ -1,4 +1,4 @@
-(** * The M1 slice theorem: from an L3 run (the C interpreter) to PCUIC
+(** * The slice theorem: from an L3 run (the C interpreter) to PCUIC
 
     A well-typed, primitive-free term [t] (under a substitution [σ], as in
     [eval_sound]) is translated to the lambda IR and optimised as the VM
@@ -65,8 +65,7 @@
     - [Hterm : eval ρ lam v] (L1 termination): the simulation is forward
       (L1 evaluation ⇒ L2 run), so the L1 value must exist. Discharged
       later either by the converse simulation (an L2 run to STOP comes from
-      an L1 evaluation; PLAN.md, "L1–L2 simulation will also need the
-      converse direction"), or from normalization of well-typed terms
+      an L1 evaluation; done in Compile/SimBack.v), or from normalization of well-typed terms
       (MetaRocq's normalization assumption) together with an L1 progress
       lemma (a well-typed translated term does not get stuck).
     - [Hfv : fv_loaded lam ρ envv]: the free variables of the program ([pg_fv]) are in the fields
@@ -251,7 +250,7 @@ move=> Hacc H32 σ0 σ1 s r Hr Hrun Hfin Hsafe.
 exact: (SimExt.vm_run_refine prog gd acc_pc fw Hacc H32 σ0 σ1 s r Hr Hrun Hfin Hsafe).
 Qed.
 
-(** The M1 slice theorem, for runs of [vm_step], i.e. the postcondition of
+(** The slice theorem, for runs of [vm_step], i.e. the postcondition of
     [rocq_interprete_slice] (c/src/vm_slice.c). *)
 Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
@@ -392,8 +391,8 @@ move=> Hacc H32 Htc σ0 σ1 s r.
 exact: SimFull.vm_run_gd_refine prog gd acc_pc fw gdp Hacc H32 Htc σ0 σ1 s r.
 Qed.
 
-(** The M1 slice theorem for the full L3 machine [vm_step_full]: it covers
-    every opcode the compiler emits for the M1 fragment (MAKESWITCHBLOCK,
+(** The slice theorem for the full L3 machine [vm_step_full]: it covers
+    every opcode the compiler emits for the fragment (MAKESWITCHBLOCK,
     BRANCH, PUSHENVACCMANY and ENSURESTACKCAPACITY included). Besides the
     hypotheses of [slice_theorem]: [Hgd], the global data are loaded at
     [gdp] in the initial heap. *)

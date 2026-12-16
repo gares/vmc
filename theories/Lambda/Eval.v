@@ -75,7 +75,7 @@
     accumulator: the tag is not checked); on an accumulator it gives the
     accumulator of the atom [Aproj (proj_arg p) acc], with no argument.
     The VM's cofixpoint cases (forcing a cofixpoint stuck on a projection)
-    come with cofixpoints (M4).
+    are not covered: cofixpoints are outside the fragment.
 
     Mutual fixpoints ([Lfix init defs]) evaluate to [Vfix ρ defs init []]:
     the function [init] of the block [defs], closed by [ρ]; [Vfix ρ defs i

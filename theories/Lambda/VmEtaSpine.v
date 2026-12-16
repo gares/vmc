@@ -1,4 +1,4 @@
-(** * Types of spine-convertible terms, [em_frame_app] from [eta_inv] (PLAN.md, M3)
+(** * Types of spine-convertible terms, [em_frame_app] from [eta_inv]
 
     [spine_types]: two terms with the same rigid head under pairwise
     convertible frames ([Conv.spine_conv]), typed in [Γ] and in [Γ2]

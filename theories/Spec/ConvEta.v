@@ -1,4 +1,4 @@
-(** * Declarative conversion with lambda-eta (PLAN.md, workstream A)
+(** * Declarative conversion with lambda-eta
 
     [convSpecη Σ Γ t u] is MetaRocq's declarative conversion [convSpec]
     ([PCUICCumulativitySpec], [cumulSpec0 Σ Γ Conv]) closed under the
@@ -13,7 +13,7 @@
        Σ ;;; Γ |- zipc t π =η zipc u π]      (rule [convη_ctx]).
 
     It is the target relation of the soundness theorem of VM conversion
-    (PLAN.md, "Main theorem").
+    (README.theorems.md).
 
     ** Design choices
 

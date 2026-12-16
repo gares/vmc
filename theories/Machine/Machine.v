@@ -1,4 +1,4 @@
-(** * The abstract bytecode machine (layer L2), M1 slice
+(** * The abstract bytecode machine (layer L2)
 
     A small-step semantics of [rocq_interprete] (rocq/kernel/byterun/
     rocq_interp.c) on the abstract values of Values.v. The state mirrors the
@@ -17,8 +17,8 @@
     ([exec]). The step is [None] when the C code would read outside the
     data it is given (stack underflow, a field of a non-block, a missing
     operand, an out-of-range switch index ...), i.e. on behaviours that
-    well-formed compiled code never exhibits; and on every opcode outside the
-    M1 slice:
+    well-formed compiled code never exhibits; and on every opcode outside
+    this list of the opcodes it models:
     ACC0..ACC7, ACC, PUSH, PUSHACC1..PUSHACC7, PUSHACC, PUSHACCMANY, POP,
     ENVACC0..ENVACC3, ENVACC, PUSHENVACC0..PUSHENVACC3, PUSHENVACC,
     PUSHENVACCMANY, PUSH_RETADDR, APPLY, APPLY1..APPLY4, APPTERM,
@@ -27,8 +27,8 @@
     MAKEBLOCK1..MAKEBLOCK4, SWITCH, PUSHFIELDS, GETFIELD0, GETFIELD1,
     GETFIELD, ENSURESTACKCAPACITY, CONST0..CONST3, CONSTINT,
     PUSHCONST0..PUSHCONST3, PUSHCONSTINT, GETGLOBAL, PUSHGETGLOBAL,
-    ACCUMULATE, MAKESWITCHBLOCK (but not its cofix cases, M2), BRANCH,
-    MAKEACCU, PROJ (but not its cofix cases, M4), STOP; and, for
+    ACCUMULATE, MAKESWITCHBLOCK (but not its cofix cases), BRANCH,
+    MAKEACCU, PROJ (but not its cofix cases), STOP; and, for
     fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0, OFFSETCLOSURE1,
     OFFSETCLOSURE, PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
     PUSHOFFSETCLOSURE.
@@ -36,7 +36,8 @@
     Not modelled, on purpose:
     - stack capacity ([CHECK_STACK], rocq_interp.c:103-109, the
       [check_stack] block, rocq_interp.c:611-643, and ENSURESTACKCAPACITY):
-      the abstract stack is unbounded; reallocation is workstream M2;
+      the abstract stack is unbounded; the stack capacity is modelled
+      separately (Machine/Capacity.v, Machine/StackCheck.v);
     - GC and pending signals/actions polled at [check_stack]: they do not
       change the abstract state (GC moves are handled in layer L3);
     - [Max_young_wosize] vs [caml_alloc_shr] allocation paths
@@ -683,7 +684,7 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       (* MAKESWITCHBLOCK (rocq_interp.c:1227-1326) on an accumulator [accu]
          blocked on a match: [atom = Field(accu, 2)]. The cases
          [ATOM_COFIX_TAG] and [ATOM_COFIXEVALUATED_TAG] (1232-1263, forcing
-         a cofix) are workstream M2. The [default] case (1264-1323) reads
+         a cofix) are not modelled: cofixpoints are outside the fragment. The [default] case (1264-1323) reads
          [Field(rocq_global_data, annot)], saves the stack and returns the
          accumulator [switch_accu]; its pushes and pops balance, so the
          stack is unchanged. *)
@@ -717,7 +718,7 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
          a primitive record (vmbytegen.ml: [Kproj (Projection.Repr.arg p)]).
          On an accumulator ([Is_accu], a block of tag [Closure_tag]) whose
          atom [Field(accu, 2)] is neither a cofix nor an evaluated cofix
-         (those cases, rocq_interp.c:1158-1182, force a cofixpoint: M4),
+         (those cases, rocq_interp.c:1158-1182, force a cofixpoint, outside the fragment),
          the result is the accumulator of the atom [proj_atom n accu]
          ([ATOM_PROJ_TAG | Val_int(n) | accu], vmvalues.ml's [Zproj]),
          with no argument: the [default] case (1183-1196), whose push and

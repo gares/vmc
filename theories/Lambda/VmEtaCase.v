@@ -1,4 +1,4 @@
-(** * [case_bodies_meta] from [eta_inv] (PLAN.md, M3)
+(** * [case_bodies_meta] from [eta_inv]
 
     [case_bodies_meta_of_inv]: the hypothesis [VmEta.case_bodies_meta] (the
     return-type and branch part of [VmInv.em_frame_case]) holds under

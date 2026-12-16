@@ -1,6 +1,6 @@
-(** * The main theorem (M3), first version: VM conversion is sound
+(** * The main theorem, first version: VM conversion is sound
 
-    PLAN.md's target: for a well-formed [Σ] and [t1], [t2] well typed in
+    The target: for a well-formed [Σ] and [t1], [t2] well typed in
     [Γ], if the modelled VM conversion test, run on the bytecode that the
     modelled compiler produces and executed by the verified C interpreter,
     says [t1 ≡ t2], then [Σ ;;; Γ |- t1 =η t2].
@@ -61,7 +61,7 @@
     - [wf Σ] (section), [HR : vm_inv Σ R] (section) and [HR12 : R Γ t1 t2]:
       the VM's test is only sound on terms it may compare. The intended
       instance of [R] is "[t1] and [t2] are well typed in [Γ] with
-      convertible types, or are both types", i.e. PLAN.md's "t, u well
+      convertible types, or are both types", i.e. "t, u well
       typed" plus "of the same type" (what the kernel guarantees before
       calling the VM). That this instance satisfies [vm_inv] needs the
       metatheory of PCUIC with eta (subject reduction, uniqueness of types,
@@ -129,8 +129,7 @@
       [rocq_extra_args] in range: [Progress.l2_extra]); the static
       conditions hold at the instruction boundaries of compiled code
       (Compile/Static.v), the other dynamic ones on the run of compiled
-      code ([compile_program_dyn], Machine/Dyn.v; PLAN.md, "Discharge
-      [l2_ok]").
+      code ([compile_program_dyn], Machine/Dyn.v).
     - [Hconv]: the conversion test accepts the results (see the gap).
 
     The atom-key maps [aki] (of [vrel]), the foreign-word maps [fwi] and

@@ -46,7 +46,7 @@
       fresh variables, [branch_arg], and the results are compared at depth
       [k + arity]).
 
-    ** Deviations from vconv.ml (all documented in PLAN.md)
+    ** Deviations from vconv.ml
 
     - {b Physical equality.} [conv_val], [conv_fun] and [conv_arguments]
       first test [v1 == v2] (pointer equality) and answer "convertible"
@@ -57,7 +57,7 @@
       types ([Const_sort], [Const_ind]), on which the full comparison also
       succeeds ([Arel]: equal levels; [Asort]: [compare_sort] is reflexive;
       [Aind]: equal names). Making this argument formal needs heap identity,
-      i.e. the L1–L2 relation (M3).
+      i.e. the L1–L2 relation.
     - {b Order of the fresh variables.} [decompose_vfun2] passes the fresh
       variables [k + m - 1, ..., k] in application order
       ([Vm.mkrel_vstack]); here they are [k, ..., k + m - 1] (the order of
@@ -124,7 +124,7 @@
       contents, as for variables ([ca_const]); a constant against another
       kind of atom is not convertible. Only the empty universe instance
       occurs ([convert_instances] is not modelled).
-    - {b Out of the fragment} (M4): cofixpoints ([Vcofix], [conv_cofix]),
+    - {b Out of the fragment}: cofixpoints ([Vcofix], [conv_cofix]),
       section variables ([Aid VarKey/EvarKey]), primitive integers,
       floats, strings and arrays. There are no such values in L1, so these
       cases are absent (values of those kinds would be non-convertible).

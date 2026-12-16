@@ -1,4 +1,4 @@
-(** * [eta_meta] from the eta inversion hypotheses (PLAN.md, M3)
+(** * [eta_meta] from the eta inversion hypotheses
 
     [VmInv.eta_meta] collects the facts about [R_vm] that need the
     metatheory of conversion with eta. This file derives them from

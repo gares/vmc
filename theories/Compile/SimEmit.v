@@ -1,4 +1,4 @@
-(** * Emission layer of the compiler-correctness proof (M1 slice)
+(** * Emission layer of the compiler-correctness proof
 
     The peephole optimiser [emit] (Emit.v) fuses consecutive symbolic
     instructions into one machine instruction (e.g. [Kpush; Kacc n] is

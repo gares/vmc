@@ -1,6 +1,6 @@
 (** * L1: denotation of values as PCUIC terms, and soundness of evaluation
 
-    [denote Σ v t] ("[v] denotes [t]", written [v ≈ t] in PLAN.md) relates a
+    [denote Σ v t] ("[v] denotes [t]", also written [v ≈ t]) relates a
     value of the accumulator semantics to a PCUIC term:
     - a closure of arity [n] and code [b] denotes, with its environment
       substituted, a function [t] of at least [n] arguments ([lam_like],

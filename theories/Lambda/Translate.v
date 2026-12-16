@@ -16,7 +16,7 @@
       do not exist in MetaRocq's environments; primitive constants are out
       of the fragment.
 
-    Known gaps and deviations (M1):
+    Known gaps and deviations:
     - The IR produced here is genlambda's before its pre-built values
       ([Lval], [Vmlambda.as_value] in [makeblock]) and before
       [Genlambda.optimize]: those are separate passes ([lval_pass],

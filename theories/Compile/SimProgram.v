@@ -1,4 +1,4 @@
-(** * Correctness of the whole compiler (M1 slice)
+(** * Correctness of the whole compiler
 
     [compile_program] (Emit.v) compiles a closed lambda term to word code,
     global data and a free-variable table. This file lifts the simulation of

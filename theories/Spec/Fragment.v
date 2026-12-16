@@ -1,6 +1,6 @@
-(** * The primitive-free fragment (PLAN.md, workstream A, milestone M1)
+(** * The primitive-free fragment
 
-    The theorems of milestones M1–M3 only talk about terms that contain no
+    The main theorems only talk about terms that contain no
     primitive value and no primitive constant.  This file defines that fragment
     as a boolean (hence decidable) predicate on PCUIC terms, lifts it to local
     contexts and global environments, and proves that it is stable under
@@ -409,7 +409,7 @@ Qed.
 
 End PrimFree.
 
-(** ** The fragment of milestones M1–M3
+(** ** The fragment of the main theorems
 
     The excluded constants are the primitive types registered in the
     retroknowledge of [Σ]. *)

@@ -1,4 +1,4 @@
-(** * Inversion of conversion with eta for well-typed types (PLAN.md, M3)
+(** * Inversion of conversion with eta for well-typed types
 
     MetaRocq proves, for its conversion without eta, the inversion lemmas
     that follow from confluence: a type convertible to a product reduces to

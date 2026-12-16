@@ -13,8 +13,8 @@
       enclosing function).
     - The arity of a matched block must be the number of binders of its
       branch: on well-typed terms this follows from typing; here [eval_ok]
-      is [eval] with this condition as an extra premise (deviation, see
-      PLAN.md).
+      is [eval] with this condition as an extra premise (a deviation from
+      the VM, which relies on typing here).
     - [vrel]: the value relation; [env_rel]: environments (stack variable
       [i] is [sp[sz - in_stack[i]]], free variable at table position [q] is
       environment field [2 + q]). Products are blocks of tag 0 in both

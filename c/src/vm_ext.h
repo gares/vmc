@@ -690,7 +690,7 @@ void rocq_makeswitchblock_save_shr(struct vm_state *s, mlsize_t sz);
 void rocq_makeswitchblock_save(struct vm_state *s, mlsize_t sz);
 
 /* The cofix cases of MAKESWITCHBLOCK (rocq_interp.c:1282-1313), outside
-   the verified fragment (M2): RefinedC sees a declaration with
+   the verified fragment: RefinedC sees a declaration with
    precondition False (the handler's precondition excludes the cofix
    tags); the C compiler sees the upstream code of the two cases, the
    switch on the tag repeated, CHECK_STACK(n) as rocq_ensure_stack(s, n)
@@ -999,7 +999,7 @@ void rocq_proj_accu(struct vm_state *s);
 void step_PROJ(struct vm_state *s);
 
 /* The cofix cases of PROJ (rocq_interp.c:1158-1183), outside the verified
-   fragment (M4), as rocq_makeswitchblock_cofix: RefinedC sees a
+   fragment, as rocq_makeswitchblock_cofix: RefinedC sees a
    declaration with precondition False (the precondition of rocq_proj_accu
    excludes the cofix tags); the C compiler sees the upstream code of the
    two cases, the switch on the tag repeated, CHECK_STACK(n) as

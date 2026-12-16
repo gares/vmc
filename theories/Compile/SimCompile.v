@@ -1,4 +1,4 @@
-(** * Static properties of the compiler (M1 slice)
+(** * Static properties of the compiler
 
     Facts about [compile_lam] (Bytegen.v) used by the simulation proof
     (Sim.v): side conditions on terms ([wf_lam]), monotonicity of the

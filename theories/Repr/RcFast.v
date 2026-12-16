@@ -2,8 +2,7 @@
     preparation
 
     Tactics only: nothing here changes what is proved, only how fast the
-    generated proofs of c/src/ find their proofs (PLAN.md, "speed up the
-    RefinedC proofs"). Imported by [Rules.v], hence by every generated
+    generated proofs of c/src/ find their proofs. Imported by [Rules.v], hence by every generated
     proof. *)
 From refinedc.typing Require Import typing.
 From VMC.Repr Require Import Types.

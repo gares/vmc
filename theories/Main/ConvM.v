@@ -42,8 +42,8 @@
     fixpoint ([apply_whd] on [Vfix]) is [apply_state] as for closures
     (9.3.1's [fix_self] is the fixpoint itself, Sim.v's [entry]). Also,
     the comparison itself is still the
-    L1 relation on L1 values (part 1 of the gap, PLAN.md: an L3 model of
-    [vconv.ml] on words refining it), and the machine states of the
+    L1 relation on L1 values (the L3 model of [vconv.ml] on words,
+    Refine/ConvL3.v, closes this gap), and the machine states of the
     re-entries are related to the values compared only through
     [repr_state] (the L3 loading of [apply_state] etc. from the words the
     previous runs returned is a hypothesis of [machine_*]). *)

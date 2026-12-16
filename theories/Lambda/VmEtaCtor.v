@@ -1,4 +1,4 @@
-(** * [em_ctor] from [eta_inv] (PLAN.md, M3)
+(** * [em_ctor] from [eta_inv]
 
     The field [em_ctor] of [VmInv.eta_meta], proved from the hypotheses
     [EtaInv.eta_inv] ([ei_heads]): two full applications of constructors

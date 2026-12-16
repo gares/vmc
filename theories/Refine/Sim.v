@@ -1,5 +1,5 @@
 (** * Forward simulation of the abstract machine (L2) by the memory-level
-      model (L3), M1 slice
+      model (L3), first handlers
 
     Every handler step of Model.v ([step prog]) from a state representing an
     L2 state [s] is matched by the (deterministic) L2 step from [s], provided

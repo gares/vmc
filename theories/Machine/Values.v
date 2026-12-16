@@ -47,14 +47,14 @@
     - the type vector of CLOSUREREC, an [Abstract_tag] block whose fields
       are raw code pointers, is [Vcodes cps].
 
-    Room left for later milestones (not defined here):
-    - M2: the atoms with tags 3-7 ([ATOM_PROJ_TAG] .. [ATOM_COFIXEVALUATED_TAG],
+    Room left for later extensions (not defined here):
+    - the atoms with tags 3-7 ([ATOM_PROJ_TAG] .. [ATOM_COFIXEVALUATED_TAG],
       rocq_values.h:24-28) are [Vblock]s whose fields are VM values. The
       switch atom built by MAKESWITCHBLOCK is
       [Vblock atom_switch_tag [accu; zipper]], where the zipper (a
       [vswitch] record, vmvalues.ml:196-202) is
       [Vblock default_tag [Vcode typlbl; Vcode swlbl; annot; stk; env]].
-    - M4/M5: primitive values (unboxed [uint63] on 64-bit, boxed [float64]
+    - primitive values (unboxed [uint63] on 64-bit, boxed [float64]
       with [Double_tag]) will be new constructors of [value]. *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.

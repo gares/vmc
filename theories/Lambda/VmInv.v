@@ -1,4 +1,4 @@
-(** * The "same type" instance of [vm_inv] (PLAN.md, M3)
+(** * The "same type" instance of [vm_inv]
 
     [Conv.v] proves the conversion test sound for every relation [R]
     satisfying [vm_inv Σ R]; the intended instance is "well typed with

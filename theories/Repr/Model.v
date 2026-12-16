@@ -1,4 +1,4 @@
-(** * L3: memory-level model of the Rocq VM (PLAN.md, workstream D)
+(** * L3: memory-level model of the Rocq VM
 
     This is the state that the C interpreter manipulates, described at the
     level of OCaml heap words and blocks, but with logical block identities
@@ -653,9 +653,9 @@ Section lemmas.
   Qed.
 End lemmas.
 
-(** ** The remaining handlers of the M1 slice: MAKESWITCHBLOCK, BRANCH,
+(** ** The remaining handlers of the first part: MAKESWITCHBLOCK, BRANCH,
       PUSHENVACCMANY, ENSURESTACKCAPACITY, and GETGLOBAL, PUSHGETGLOBAL
-      (the global constants of sorts and inductive types, M2)
+      (the global constants of sorts and inductive types)
 
     A third inductive [handler_y], so that [handler], [handler_x] and every
     relation built on them stay as they are; [handler_full], [step_full],
@@ -728,7 +728,7 @@ Definition ir_list (g : iroots) : list word := [ir_gdata g; ir_atoms g].
 Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state → state → Prop :=
 (* MAKESWITCHBLOCK typlbl swlbl annot sz, default case (rocq_interp.c:1264-1323):
    accu is an accumulator whose atom [Field(accu, 2)] is neither a cofix nor
-   an evaluated cofix (those cases, rocq_interp.c:1232-1263, are M2). The C
+   an evaluated cofix (those cases, rocq_interp.c:1232-1263, are outside the fragment). The C
    pushes and pops balance: the stack is unchanged. The new blocks: the
    saved stack (see [save_stack]), the wrappers of typlbl and swlbl, the
    zipper [typlbl | swlbl | annot | saved stack | env], the atom
@@ -822,7 +822,7 @@ Inductive handler_y (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
     handler_y prog acc gdp PROJ (St pc stk accu env x h) (St (pc + 1) stk w env x h)
 (* PROJ n on an accumulator whose atom [Field(accu, 2)] is neither a cofix
    nor an evaluated cofix (those cases, rocq_interp.c:1158-1182, force a
-   cofixpoint: M4), the [default] case (rocq_interp.c:1183-1196): the atom
+   cofixpoint, outside the fragment), the [default] case (rocq_interp.c:1183-1196): the atom
    [ATOM_PROJ_TAG | Val_int(n) | accu] and the accumulator
    [Closure_tag | accumulate | Val_int(2) | atom]; the push and pop of
    [accu] balance. As for MAKESWITCHBLOCK, the two allocations are atomic

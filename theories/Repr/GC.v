@@ -1,4 +1,4 @@
-(** * The GC glue lemma (PLAN.md, workstream D, GC split, item 3)
+(** * The GC glue lemma
 
     The handler proofs (Refine/Sim.v, and the RefinedC specifications of
     c/src/vm_slice.c) work with logical blocks that never move: an L3 state
