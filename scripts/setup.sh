@@ -36,6 +36,18 @@ DUNE_VERSION=3.23.1                                         # see the pin in swi
 OCAML_COMPILER="ocaml-variants.4.14.2+options,ocaml-option-flambda"  # RefinedC's CI compiler
 REPOS="default,rocq-released=https://rocq-prover.org/opam/released,iris-dev=git+https://gitlab.mpi-sws.org/iris/opam.git"
 
+# --- parallel jobs -----------------------------------------------------------
+# One build job of MetaRocq/Iris/RefinedC can take about 2 GB of RAM, and
+# nproc jobs at once exhausted memory (taking down whatever else was running).
+# Default: one job per 2 GB of available memory, at least 1, at most nproc.
+# Override with JOBS=n.
+if [ -z "${JOBS:-}" ]; then
+  avail_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+  JOBS=$(( avail_kb / (2 * 1024 * 1024) ))
+  [ "$JOBS" -ge 1 ] || JOBS=1
+  [ "$JOBS" -le "$(nproc)" ] || JOBS=$(nproc)
+fi
+
 checkout() {  # checkout <dir> <url> <commit-or-tag> [<branch holding it>]
   local dir=$1 url=$2 rev=$3 ref=${4:-}
   if [ ! -d "$dir/.git" ]; then git clone -q "$url" "$dir"; fi
@@ -86,7 +98,7 @@ switch() {
   for p in rocq-runtime rocq-core coq-core coqide-server; do
     opam pin add -n --with-version="$ROCQ_CORE" "$p" "git+file://$repo/rocq#$ROCQ_COMMIT"
   done
-  opam install -j "$(nproc)" \
+  opam install -j "$JOBS" \
     "rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc rocq-metarocq rocq-mcp-evolve \
     "vsrocq-language-server.$VSROCQ_VERSION"
   opam exec -- rocq --version

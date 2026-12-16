@@ -28,6 +28,10 @@ scripts/setup.sh sources    # only the source trees
 scripts/setup.sh papers     # only the papers
 scripts/setup.sh switch     # only the opam switch
 ```
+The switch is built with one job per 2 GB of available memory (at most
+`nproc`): a build job of MetaRocq, Iris or RefinedC can take about 2 GB, and
+`nproc` jobs at once ran out of memory. Override with `JOBS=n scripts/setup.sh`.
+Limit `dune build` of the project the same way (`dune build -j n`).
 
 Then use the switch from the repository directory:
 ```bash
@@ -47,10 +51,11 @@ accepts and 9.3.1 rejects (line 76).
 
 To move an existing switch built with the opam repository's `rocq-core`
 9.3.0 to the pin: rerun `scripts/setup.sh switch` (it adds the pins), then
-`opam reinstall --switch=. -j$(nproc) rocq-runtime rocq-core coq-core coqide-server`,
+`opam reinstall --switch=. -j<n> rocq-runtime rocq-core coq-core coqide-server`,
 which rebuilds the 30 packages that depend on Rocq (stdlib, stdpp, Iris,
 RefinedC, MetaRocq, rocq-mcp-evolve, vsrocq, ...) at their installed
-versions; about 40 minutes on 8 cores here. Back up the switch first
+versions (`<n>`: one job per 2 GB of available memory, as above); about 40
+minutes on 8 cores here. Back up the switch first
 (`cp -a _opam _opam.bak`; a switch is not relocatable, so restore it by
 moving it back to `_opam`).
 
