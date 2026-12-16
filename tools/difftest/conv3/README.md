@@ -169,3 +169,13 @@ values cross-checked.
 ## Results
 
 See `RESULTS.md`.
+
+## Files
+
+| File | Contents |
+|---|---|
+| [Conv3Pairs.v](Conv3Pairs.v) | The corpus of term pairs compared word by word (`VMCConv` commands). |
+| [Extract.v](Extract.v) | Extracts the executable checker of [theories/Test/ConvL3Check.v](../../../theories/Test/ConvL3Check.v) to OCaml (`vmc_conv3_model.ml`). |
+| [dune](dune) | The extraction stanza for `Extract.v`. |
+| [RESULTS.md](RESULTS.md) | The results of the last runs. |
+| [plugin/](plugin/) | The Rocq plugin (`conv3diff.ml`, `g_conv3diff.mlg`) that runs the model against `Vconv`; built by [scripts/conv3diff.sh](../../../scripts/conv3diff.sh) against a Rocq from `scripts/vmbuild.sh`, outside dune. |

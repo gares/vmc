@@ -99,3 +99,10 @@ where Cerberus/Caesium rejects a construct or treats it as undefined behaviour
     command after 180 s (RefinedC's generated dune files take no extra flags,
     so this script is the 3-minute guard for them).
 - Never delete parts of `_build` by hand; use `dune clean`.
+- **Every directory containing `.v` files has a `README.md`** that explains
+  what each file does, in a few lines at most per file (a table
+  `| File | Contents |`, naming the key definitions and theorems). Adding,
+  removing, renaming or changing the role of a file updates the README in
+  the same commit. Generated files (e.g. RefinedC's `generated_proof_*.v`)
+  may be described by their naming pattern instead of one by one.
+  [README.theorems.md](README.theorems.md) indexes these READMEs by layer.

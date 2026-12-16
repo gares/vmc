@@ -123,70 +123,20 @@ For conversion, two runs are composed:
 
 ## Files by layer
 
-### L0: specification extensions (`theories/Spec/`)
+Every directory of the development has a `README.md` with one line per file.
 
-| File | Contents |
+| Layer | Directory |
 |---|---|
-| [ConvEta.v](theories/Spec/ConvEta.v) | `convSpecη` (notation `Σ ;;; Γ |- t =η u`): MetaRocq's `convSpec`, closed under lambda-eta, with one generic one-hole-context congruence rule |
-| [ConvEtaWeak.v](theories/Spec/ConvEtaWeak.v) | Weakening for `convSpecη` |
-| [EtaInv.v](theories/Spec/EtaInv.v) | `eta_inv`: the three inversion properties of conversion with eta. This is a named hypothesis of the "same type" theorems |
-| [Fragment.v](theories/Spec/Fragment.v) | The primitive-free fragment (`prim_free_t`, …) |
-
-### L1: λ-IR, accumulator semantics, conversion (`theories/Lambda/`)
-
-| File | Contents |
-|---|---|
-| [Syntax.v](theories/Lambda/Syntax.v) | The lambda IR (a subset of `Genlambda.node`) |
-| [Translate.v](theories/Lambda/Translate.v) | `lambda_of_term`: port of `Genlambda.lambda_of_constr` |
-| [Optimize.v](theories/Lambda/Optimize.v), [OptimizeCorrect.v](theories/Lambda/OptimizeCorrect.v) | `vm_lambda_of_term`: `Genlambda.optimize` and the other passes, and their correctness (`vm_lambda_otr`) |
-| [Otr.v](theories/Lambda/Otr.v), [OtrInst.v](theories/Lambda/OtrInst.v) | `otr Σ t l`: "`l` is code for `t`", up to reduction |
-| [Eval.v](theories/Lambda/Eval.v) | `eval`: weak call-by-value with accumulators (Grégoire–Leroy) |
-| [Denote.v](theories/Lambda/Denote.v) | `denote` (`v ≈ t`) and evaluation soundness (`eval_sound_otr`) |
-| [Ctable.v](theories/Lambda/Ctable.v), [CtableSound.v](theories/Lambda/CtableSound.v) | The compiled bodies of global constants (`ccode`) and their soundness |
-| [Conv.v](theories/Lambda/Conv.v) | Port of `vconv.ml` (`conv_val`, `conv_whd`, …) and its soundness (`conv_val_sound`, `conv_term_sound`) |
-| [ConvFun.v](theories/Lambda/ConvFun.v) | An executable conversion test, proved sound with respect to `conv_val` (used by `scripts/convdiff.sh`) |
-| [ConvLift.v](theories/Lambda/ConvLift.v) | Lifting and scoping facts for going under binders |
-| [VmInv.v](theories/Lambda/VmInv.v) | `vm_inv` and its "same type" instance `R_vm` |
-| [VmEta.v](theories/Lambda/VmEta.v), [VmEtaCase.v](theories/Lambda/VmEtaCase.v), [VmEtaCtor.v](theories/Lambda/VmEtaCtor.v), [VmEtaSpine.v](theories/Lambda/VmEtaSpine.v) | `eta_meta`, derived from `eta_inv` |
-| [Canonical.v](theories/Lambda/Canonical.v), [ClosProd.v](theories/Lambda/ClosProd.v) | Canonical forms and "types of closures reduce to products" |
-
-### L2: abstract machine (`theories/Machine/`) and compiler (`theories/Compile/`)
-
-| File | Contents |
-|---|---|
-| [Machine/Opcodes.v](theories/Machine/Opcodes.v) | The 141 opcodes, generated from `kernel/genOpcodeFiles.ml` ([tools/gen_opcodes.ml](tools/gen_opcodes.ml)) |
-| [Machine/Values.v](theories/Machine/Values.v) | Abstract values: closures, accumulators, blocks, code pointers |
-| [Machine/Machine.v](theories/Machine/Machine.v) | The small-step machine: `step` (a function) and `step_rel` (a relation) |
-| [Machine/CodeBound.v](theories/Machine/CodeBound.v), [Pending.v](theories/Machine/Pending.v), [StackCheck.v](theories/Machine/StackCheck.v), [Capacity.v](theories/Machine/Capacity.v), [Dyn.v](theories/Machine/Dyn.v) | Static analyses of the bytecode (instruction boundaries, pending arguments, stack capacity) and the dynamic conditions of L2 runs |
-| [Compile/Bytecodes.v](theories/Compile/Bytecodes.v), [Bytegen.v](theories/Compile/Bytegen.v), [Emit.v](theories/Compile/Emit.v) | Port of `Vmbytegen.compile_lam`, `Vmemitcodes.emit` (with its peephole rules) and `compile_program` |
-| [Compile/Sim.v](theories/Compile/Sim.v) | The L1 → L2 simulation (`vrel`, `sim`) |
-| [Compile/SimProgram.v](theories/Compile/SimProgram.v), [SimTyped.v](theories/Compile/SimTyped.v) | Whole-program correctness and safety (`compile_program_correct`, `compile_program_safe`, `compile_program_correct_typed`) |
-| [Compile/SimCompile.v](theories/Compile/SimCompile.v), [SimEmit.v](theories/Compile/SimEmit.v), [SimLabels.v](theories/Compile/SimLabels.v) | Supporting lemmas: compiler side conditions (`wf_lam`), the peephole layer, labels |
-| [Compile/SimBack.v](theories/Compile/SimBack.v) | The converse simulation: L2 halts ⇒ L1 terminates (`compile_program_terminates`) |
-| [Compile/Progress.v](theories/Compile/Progress.v) | L1 progress from typing (`vm_not_wrong`) |
-| [Compile/Static.v](theories/Compile/Static.v), [StaticSyn.v](theories/Compile/StaticSyn.v) | Instruction boundaries of compiled programs |
-
-### L3: memory-level model (`theories/Repr/`)
-
-| File | Contents |
-|---|---|
-| [Model.v](theories/Repr/Model.v) | The L3 state (OCaml heap words, logical blocks), the handlers (`handler`, `handler_x`, `handler_y`), `vm_step_full` and `final` |
-| [GC.v](theories/Repr/GC.v) | The GC glue lemma (`gc_glue_vmlay`): a moving collector behaves like the non-moving model, up to renaming addresses |
-| [Types.v](theories/Repr/Types.v) | RefinedC types refining L3: the layout `vmlay`, `vmword`, `vm_mem` (the `vm_state` struct type is declared in `c/src/vm_state.h`) |
-| [Loop.v](theories/Repr/Loop.v) | The precondition `vm_safe_full` and the invariant of the dispatch loop |
-| [StackRealloc.v](theories/Repr/StackRealloc.v) | The capacity that `CHECK_STACK` and `realloc_rocq_stack` guarantee |
-| `Model*.v` | Handler lemmas in the shape of the C specifications |
-| `Rules*.v`, [RcFast.v](theories/Repr/RcFast.v) | Lithium rules and automation for the RefinedC proofs |
-
-### L3 → L2 refinement (`theories/Refine/`)
-
-| File | Contents |
-|---|---|
-| [Repr.v](theories/Refine/Repr.v) | `repr_val`, `repr_state`: an L3 state represents an L2 state |
-| [Sim.v](theories/Refine/Sim.v) | Per-handler refinement (`handler_refine`, `step_refine`) |
-| [SimExt.v](theories/Refine/SimExt.v), [SimSwitch.v](theories/Refine/SimSwitch.v), [SimFix.v](theories/Refine/SimFix.v), [SimFull.v](theories/Refine/SimFull.v) | The other handlers, collections, and whole runs (`vm_run_refine`, `vm_run_full_refine`, `vm_run_gd_refine`) |
-| [Progress.v](theories/Refine/Progress.v), [Boundary.v](theories/Refine/Boundary.v), [Safe.v](theories/Refine/Safe.v) | The converse: L2 safety ⇒ the C loop's precondition (`vm_safe_full_of_l2`) |
-| [ConvL3.v](theories/Refine/ConvL3.v) | `conv3`: `vconv.ml` on memory words, with re-entries as L3 runs |
+| L0: specification extensions | [theories/Spec/](theories/Spec/README.md) |
+| L1: λ-IR, accumulator semantics, conversion | [theories/Lambda/](theories/Lambda/README.md) |
+| L2: abstract machine | [theories/Machine/](theories/Machine/README.md) |
+| L1 → L2: compiler and its correctness | [theories/Compile/](theories/Compile/README.md) |
+| L3: memory-level model, RefinedC types and rules | [theories/Repr/](theories/Repr/README.md) |
+| L3 → L2: refinement | [theories/Refine/](theories/Refine/README.md) |
+| Composition and main theorems | [theories/Main/](theories/Main/README.md) |
+| Executable checkers for testing | [theories/Test/](theories/Test/README.md) |
+| L4: RefinedC's generated proofs | [c/src/proofs/vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md) |
+| Differential tests and benchmarks | [tools/difftest/conv/](tools/difftest/conv/README.md), [conv3/](tools/difftest/conv3/README.md), [corpus/](tools/difftest/corpus/README.md), [model/](tools/difftest/model/README.md), [upstream/](tools/difftest/upstream/README.md), [tools/vmbuild/bench/](tools/vmbuild/bench/README.md) |
 
 ### L4: the C code (`c/`)
 
@@ -198,23 +148,6 @@ For conversion, two runs are composed:
 | [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
 | `c/src/proofs/{vm_slice,vm_ext,vm_fix}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |
-
-### Composition (`theories/Main/`)
-
-| File | Contents |
-|---|---|
-| [Slice.v](theories/Main/Slice.v), [SliceSafe.v](theories/Main/SliceSafe.v) | One term, L4 to L0, and the loop's precondition |
-| [Main.v](theories/Main/Main.v) | `vm_conv_sound` and its typed variants |
-| [Reentry.v](theories/Main/Reentry.v), [ReentrySwitch.v](theories/Main/ReentrySwitch.v), [ReentryFix.v](theories/Main/ReentryFix.v), [ReentryBack.v](theories/Main/ReentryBack.v), [ConvM.v](theories/Main/ConvM.v) | The conversion's re-entries into the machine (`vm.ml`), and `conv_val_m` |
-| [Halting.v](theories/Main/Halting.v), [HaltingTyped.v](theories/Main/HaltingTyped.v) | Dropping the L1 termination and progress hypotheses |
-| [ConvL3Read.v](theories/Main/ConvL3Read.v), [ConvL3Whd.v](theories/Main/ConvL3Whd.v), [ConvL3Code.v](theories/Main/ConvL3Code.v), [ConvL3Fix.v](theories/Main/ConvL3Fix.v), [ConvL3Reentry.v](theories/Main/ConvL3Reentry.v), [ConvL3Back.v](theories/Main/ConvL3Back.v) | Reading words as L1 values, for the `conv3` refinement |
-| [ConvL3Sound.v](theories/Main/ConvL3Sound.v), [ConvL3Typed.v](theories/Main/ConvL3Typed.v) | `conv3` refines `conv_val_m` (`conv3_refines`, `conv3_refines_typed`) |
-| [ReadyDefs.v](theories/Main/ReadyDefs.v), [ReadyClos.v](theories/Main/ReadyClos.v), [ReadySwitch.v](theories/Main/ReadySwitch.v), [ReadyFix.v](theories/Main/ReadyFix.v) | Values of well-typed terms are ready for the comparison |
-| [MainL3.v](theories/Main/MainL3.v), [MainL3Typed.v](theories/Main/MainL3Typed.v) | The main theorems with the conversion test on words |
-| [VrelMono.v](theories/Main/VrelMono.v) | `vrel` is monotone in the function slots |
-
-`HANDOFF-*.md` files next to the sources are design notes from the work on
-each part.
 
 ## What is trusted, and how it is checked
 
