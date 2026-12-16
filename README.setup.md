@@ -3,7 +3,9 @@
 VMC: the Rocq VM proved Correct. The goal is to prove that the reduction
 machine implemented by `vm_compute` (the C bytecode interpreter in Rocq's
 `kernel/byterun/`) is equivalent to the reduction described by MetaRocq.
-The mechanization plan and its progress checkboxes are in [PLAN.md](PLAN.md).
+The mechanization plan and its progress checkboxes are in [PLAN.md](PLAN.md);
+a guide to the main theorems and the files of each layer is in
+[README.theorems.md](README.theorems.md).
 
 ## Development environment
 

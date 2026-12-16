@@ -934,3 +934,12 @@
 {"ts":"2026-12-14T19:25:16Z","event":"prompt","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","prompt":"explain better the token consumption, what is cached, in out... also, do the claude logs in the homedir hold more info than the telemetry we commit?"}
 {"ts":"2026-12-14T19:26:41Z","event":"usage","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","api_calls":6,"models":["claude-opus-5-5"],"input_tokens":12,"output_tokens":8332,"cache_creation_input_tokens":74122,"cache_read_input_tokens":448397}
 {"ts":"2026-12-14T19:29:39Z","event":"prompt","session_id":"913e3f57-4462-4340-ad6f-2e9ad36ef7b5","prompt":"take the logs, gzip them, and commit them next to telemetry"}
+{"ts":"2026-12-16T09:48:57Z","event":"prompt","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","prompt":"set up the project (the _opam) switch following the instructions in the background"}
+{"ts":"2026-12-16T09:49:15Z","event":"usage","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","api_calls":6,"models":["claude-opus-5-5"],"input_tokens":12,"output_tokens":1730,"cache_creation_input_tokens":23919,"cache_read_input_tokens":227542}
+{"ts":"2026-12-16T09:49:51Z","event":"prompt","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","prompt":"also do the setup for the telemetry"}
+{"ts":"2026-12-16T09:50:10Z","event":"usage","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","api_calls":6,"models":["claude-opus-5-5"],"input_tokens":14,"output_tokens":1834,"cache_creation_input_tokens":13501,"cache_read_input_tokens":290895}
+{"ts":"2026-12-16T09:51:18Z","event":"prompt","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","prompt":"can I then enable disable the collector?"}
+{"ts":"2026-12-16T09:51:23Z","event":"usage","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","api_calls":1,"models":["claude-opus-5-5"],"input_tokens":4,"output_tokens":501,"cache_creation_input_tokens":13,"cache_read_input_tokens":58245}
+{"ts":"2026-12-16T10:03:19Z","event":"prompt","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","prompt":"write a README.theorems.md that contains pointers to the mechanization: a proof schema/overview, pointers to the relevant files of each layer (see also PLAN)"}
+{"ts":"2026-12-16T10:05:34Z","event":"usage","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","api_calls":22,"models":["claude-opus-5-5"],"input_tokens":46,"output_tokens":15539,"cache_creation_input_tokens":69173,"cache_read_input_tokens":2138100}
+{"ts":"2026-12-16T10:12:09Z","event":"prompt","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","prompt":"yes, link it and commit"}
