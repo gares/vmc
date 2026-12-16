@@ -396,5 +396,5 @@ pointer, and defines casts between integers and pointers, so this code has
 a meaning there. CompCert's released memory model does not have these
 features. Research versions of it support casts between integers and
 pointers (for example Kang et al., "A formal C memory model supporting
-integer-pointer casts", PLDI 2015), but no program logic like RefinedC is
-built on them. No proof relates Caesium to CompCert C either.
+integer-pointer casts", PLDI 2015), but VST is built on the released
+model. No proof relates Caesium to CompCert C either.
