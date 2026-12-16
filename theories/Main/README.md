@@ -10,7 +10,7 @@ theorems and how they differ.
 |---|---|
 | [Slice.v](Slice.v) | The result for one term (`slice_theorem_full`). If the C loop returns a word, that word represents the value of the term, and the term reduces to a term that this value stands for. |
 | [SliceSafe.v](SliceSafe.v) | Proves the precondition of the C loop for compiled, well-typed terms (`vm_safe_full_compiled`). |
-| [Main.v](Main.v) | The first version of the main theorem (`vm_conv_sound`) and its variants for typed terms. Also proves `side_pre`, the precondition of the loop for each side. |
+| [Main.v](Main.v) | The first version of the main theorem (`vm_conv_sound`), on which the later versions build. Also proves `side_pre`, the precondition of the loop for each side. |
 | [Reentry.v](Reentry.v) | During conversion, the VM sometimes runs the machine again, for example to apply a function to a fresh variable. This file proves that these runs give the expected results. |
 | [ReentrySwitch.v](ReentrySwitch.v) | The same, for a match that is stuck: the machine runs the code of its return type and of its branches. |
 | [ReentryFix.v](ReentryFix.v) | The same, for a block of fixpoints: the machine runs the code of their types. |
@@ -31,5 +31,6 @@ theorems and how they differ.
 | [ReadyClos.v](ReadyClos.v) | Proves that applying a typed closure to a fresh variable makes progress, and that the values of typed terms are ready. |
 | [ReadySwitch.v](ReadySwitch.v) | The same for a typed match that is stuck. |
 | [ReadyFix.v](ReadyFix.v) | The same for a typed block of fixpoints. |
-| [MainL3.v](MainL3.v) | The main theorems with the test on memory words (`vm_conv_sound_l3`, `vm_conv_sound_l3_typed`). |
+| [MainL3.v](MainL3.v) | The main theorem with the test on memory words (`vm_conv_sound_l3`). |
 | [MainL3Typed.v](MainL3Typed.v) | The final main theorem (`vm_conv_sound_l3_typed'`). It has no hypothesis about readiness or termination. |
+| [Top.v](Top.v) | **The theorem to review** (`vm_conv_sound`): `vm_conv_sound_l3_typed'` restated, with the hypotheses of each side grouped in one record and each hypothesis documented. |

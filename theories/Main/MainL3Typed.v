@@ -1,9 +1,10 @@
 (** * The main theorem with the L3 conversion test, without readiness
 
-    [MainL3.vm_conv_sound_l3_typed] assumes [Hready1], [Hready2]
+    [MainL3.vm_conv_sound_l3] assumes [Hready1], [Hready2]
     ([ConvL3Read.conv_ready]: every re-entry of the comparison has an L1
     run, recursively) and L1 termination [Hterm1], [Hterm2].
-    [vm_conv_sound_l3_typed'] drops all four:
+    [vm_conv_sound_l3_typed'] drops all four, for two terms with
+    convertible types ([Top.vm_conv_sound] restates it for review):
     - the re-entries: each one is an L3 run that reached [final], so it
       gives an L1 run where L1 does not go wrong, and typing says it does
       not ([ConvL3Typed.conv3_refines_typed], from [vready], which the

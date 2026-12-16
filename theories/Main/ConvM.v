@@ -477,8 +477,7 @@ Qed.
 
 End VMConvM.
 
-(** [vm_conv_sound_m] for two terms with convertible types ([VmInv.R_vm],
-    as [Main.vm_conv_sound_typed]). *)
+(** [vm_conv_sound_m] for two terms with convertible types ([VmInv.R_vm]). *)
 Section VMConvMTyped.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ).

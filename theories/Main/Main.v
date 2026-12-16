@@ -1,5 +1,9 @@
 (** * The main theorem, first version: VM conversion is sound
 
+    A step towards [Top.vm_conv_sound], the theorem to review. Its later
+    versions (ConvM.v, HaltingTyped.v, MainL3.v, MainL3Typed.v) build on
+    [vm_conv_sound]; [side_pre] proves the precondition of the C loop.
+
     The target: for a well-formed [Σ] and [t1], [t2] well typed in
     [Γ], if the modelled VM conversion test, run on the bytecode that the
     modelled compiler produces and executed by the verified C interpreter,
@@ -53,8 +57,7 @@
     arities of matches); [eval_ok_rel_env] obtains it on the reindexed
     evaluation ([ConvLift.reindex], whose environment denotes the identity
     substitution) and renames back ([eval_ok_ren]). For [Γ = []] the two
-    coincide ([vm_conv_sound_closed] could equally use
-    [slice_closed_full]).
+    coincide.
 
     ** Hypotheses and what discharges them
 
@@ -94,7 +97,7 @@
       constants are instruction boundaries of the image, the premise of
       [Static.globals_vb]; [Hlk] ([side_pre] only, [Static.link_wf]): the
       linked bodies satisfy the compiler's side conditions, so that the
-      static checks cover their code ([side_pre_nolink]: no linked body).
+      static checks cover their code (it holds when no body is linked).
     - [Hwf1], [Hwf2] ([wf_lam #|Γ| li]): the compiler's side conditions
       (immediate constant tags, fewer than 245 non-constant constructors,
       scoping); to be derived from the well-formedness of the inductive
@@ -105,7 +108,7 @@
       normalization (a MetaRocq assumption) plus L1 progress.
     - Loading, per side: [Hfvi] ([fv_loaded]: the free variables of the
       program are the accumulators of [rel_env #|Γ|] in [envvi]; vacuous
-      for [Γ = []], see [vm_conv_sound_closed]), [Hloadi] ([repr_state]
+      for [Γ = []], [Slice.fv_loaded_closed]), [Hloadi] ([repr_state]
       of the initial L2 state), [Hgdi] (the global data at [gdpi]): what
       the caller of the interpreter sets up; to be discharged by a model
       of [Vmbytegen]'s loading and of [Vmsymtable.slot_for_fv].
@@ -429,34 +432,6 @@ exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small
           Hstk Hinit Hl2 Hpend).
 Qed.
 
-(** The statement before the linking of constant bodies: with no linked
-    body ([ge_link ge = []]) the code image is the program's code alone. *)
-Corollary side_pre_nolink (Hnl : ge_link ge = []) Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
-    (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
-    (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
-    (Hwf_lam : wf_lam #|Γ| lam)
-    (Hterm : exists v, eval (ccode Σ) (rel_env #|Γ|) lam v)
-    (P := compile_program ge lam)
-    (Hfv : fv_loaded ge ak lam (rel_env #|Γ|) envv)
-    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
-    (Hvb : forall kn, CodeBound.vb (Static.bset ge lam) (ge_const_val ge kn))
-    (Hprog_acc : prog_acc acc_pc (pg_code P))
-    (Hwfb : StaticSyn.wf_branches lam)
-    (Hsmall : Boundary.prog_small (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
-    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
-    (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
-    (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x) cap)
-    (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x))
-    (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
-    (Hx0 : (x <= length sp)%nat) :
-  Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
-Proof.
-have Hlk : Static.link_wf ge by rw /Static.link_wf Hnl.
-exact: side_pre Hwt Ho Htrans Hwf_lam Hterm Hfv Hcs Hvb Hprog_acc Hwfb Hlk Hsmall Hload Hgd Hstk
-  Hinit Hnocode Hdepth Hx0.
-Qed.
-
 (** ** The main theorem *)
 
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
@@ -512,333 +487,4 @@ exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk Γ t1 t2 l1 l2 v1 v2 Htrans1
   (Hconv _ _ He1 He2 Hr1 Hr2)).
 Qed.
 
-(** Closed terms ([Γ = []]): the free-variable hypotheses [Hfv1], [Hfv2]
-    are discharged ([fv_loaded_closed]), whatever the closure
-    environments. *)
-Corollary vm_conv_sound_closed t1 t2 l1 l2
-    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
-    (HR12 : R [] t1 t2)
-    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
-    (Hwf1 : wf_lam 0 l1) (Hwf2 : wf_lam 0 l2)
-    (Hterm1 : exists v1, eval (ccode Σ) [] l1 v1)
-    (Hterm2 : exists v2, eval (ccode Σ) [] l2 v2)
-    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
-    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
-    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
-    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
-    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
-    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv : forall v1 v2, eval (ccode Σ) [] l1 v1 -> eval (ccode Σ) [] l2 v2 ->
-       reads ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ 0 v1 v2) :
-  ∥ Σ ;;; [] |- t1 =η t2 ∥.
-Proof.
-exact: (vm_conv_sound [] t1 t2 l1 l2
-  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2
-  (fv_loaded_closed ge ak1 l1 envv1 Hwf1) (fv_loaded_closed ge ak2 l2 envv2 Hwf2) Hcs1 Hcs2
-  Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
-  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
-Qed.
-
 End VMConv.
-
-(** ** The typed instance
-
-    [vm_conv_sound] for [R := R_vm] (Lambda/VmInv.v): the kernel's calls,
-    two terms well typed in [Γ] with convertible types ([R_vm_same_type];
-    two types are covered by [R_vm_types], with [vm_conv_sound] and
-    [R_vm_vm_inv] directly). [vm_inv Σ R_vm] is [R_vm_vm_inv], under:
-    - [mono_inds Σ]: the inductive types of [Σ] are monomorphic (the
-      fragment only translates [tInd ind []]; deviation: universe-polymorphic
-      inductive types are not supported);
-    - [eta_meta Σ]: the facts about [R_vm] that need the metatheory of
-      conversion with eta (relevance of eta-convertible types, product types
-      of closures up to eta, injectivity of inductive types up to eta,
-      uniqueness of types up to eta below rigid terms), which MetaRocq does
-      not provide; see [VmInv.eta_meta]. *)
-Section Typed.
-Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
-Variable (ge : glob_env).
-Hypothesis (Hgdc : const_gd_ok ge).
-Context (Hmono : mono_inds Σ) (Heta : eta_meta Σ).
-
-Theorem vm_conv_sound_typed Γ t1 t2 T1 T2 l1 l2
-    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
-    (* two terms with convertible types *)
-    (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
-    (* the code the VM compiles, in the fragment *)
-    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
-    (* the compiler's side conditions *)
-    (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (* L1 termination *)
-    (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
-    (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
-    (* loading *)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
-    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
-    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
-    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (* the C loop's postcondition, on each side *)
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
-    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
-    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (* the conversion test accepts the values of the terms read from the results *)
-    (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
-Proof.
-exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) Γ t1 t2 l1 l2
-  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
-  Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
-  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
-Qed.
-
-Corollary vm_conv_sound_typed_closed t1 t2 T1 T2 l1 l2
-    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
-    (Hty1 : Σ ;;; [] |- t1 : T1) (Hty2 : Σ ;;; [] |- t2 : T2) (HT : Σ ;;; [] |- T1 =s T2)
-    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
-    (Hwf1 : wf_lam 0 l1) (Hwf2 : wf_lam 0 l2)
-    (Hterm1 : exists v1, eval (ccode Σ) [] l1 v1)
-    (Hterm2 : exists v2, eval (ccode Σ) [] l2 v2)
-    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
-    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
-    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
-    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
-    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
-    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv : forall v1 v2, eval (ccode Σ) [] l1 v1 -> eval (ccode Σ) [] l2 v2 ->
-       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ 0 v1 v2) :
-  ∥ Σ ;;; [] |- t1 =η t2 ∥.
-Proof.
-exact: (vm_conv_sound_closed Σ wfΣ Hmk ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) t1 t2 l1 l2
-  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  (R_vm_same_type Σ [] t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hcs1 Hcs2
-  Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
-  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
-Qed.
-
-End Typed.
-
-(** ** The typed instance, from the eta inversion hypotheses
-
-    [vm_conv_sound_typed] with [eta_meta Σ] replaced by what
-    [VmEta.eta_meta_of_inv] derives it from:
-    - [eta_inv Σ] (Spec/EtaInv.v): relevance, product shape, injectivity
-      and discrimination of products and applied inductive types, all up
-      to eta for well-typed types; standard corollaries of Church–Rosser
-      with eta postponement on domain-erased terms, not provided by
-      MetaRocq;
-    - [VmEta.clos_prod Σ]: terms denoted by closures have product types;
-      proved from [wf Σ] ([VmEta.clos_prod_of_wf]: closures denote
-      functions, [Otr.lam_like]), see [vm_conv_sound_typed_inv''] below;
-    - [VmEta.case_bodies_meta Σ]: the typing of the return types and
-      branches of two matches below spine-convertible scrutinees (no new
-      eta metatheory); proved from [mono_inds Σ] and [eta_inv Σ] in
-      VmEtaCase.v, see [vm_conv_sound_typed_inv'] below. *)
-Section TypedInv.
-Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
-Variable (ge : glob_env).
-Hypothesis (Hgdc : const_gd_ok ge).
-Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ) (Hclos : clos_prod Σ)
-  (Hcase : case_bodies_meta Σ).
-
-Theorem vm_conv_sound_typed_inv Γ t1 t2 T1 T2 l1 l2
-    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
-    (* two terms with convertible types *)
-    (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
-    (* the code the VM compiles, in the fragment *)
-    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
-    (* the compiler's side conditions *)
-    (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (* L1 termination *)
-    (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
-    (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
-    (* loading *)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
-    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
-    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
-    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (* the C loop's postcondition, on each side *)
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
-    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
-    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (* the conversion test accepts the values of the terms read from the results *)
-    (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
-Proof.
-exact: (vm_conv_sound_typed Σ wfΣ Hmk ge Hgdc Hmono (eta_meta_of_inv Σ wfΣ Hinv Hmono Hclos Hcase)
-  Γ t1 t2 T1 T2 l1 l2 ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  Hty1 Hty2 HT Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
-  Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
-  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
-Qed.
-
-End TypedInv.
-
-(** ** The typed instance without [case_bodies_meta]
-
-    [vm_conv_sound_typed_inv] with [VmEta.case_bodies_meta Σ] discharged
-    ([VmEtaCase.case_bodies_meta_of_inv], from [mono_inds Σ] and
-    [eta_inv Σ]). *)
-Section TypedInv'.
-Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
-Variable (ge : glob_env).
-Hypothesis (Hgdc : const_gd_ok ge).
-Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ) (Hclos : clos_prod Σ).
-
-Theorem vm_conv_sound_typed_inv' Γ t1 t2 T1 T2 l1 l2
-    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
-    (* two terms with convertible types *)
-    (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
-    (* the code the VM compiles, in the fragment *)
-    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
-    (* the compiler's side conditions *)
-    (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (* L1 termination *)
-    (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
-    (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
-    (* loading *)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
-    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
-    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
-    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (* the C loop's postcondition, on each side *)
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
-    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
-    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (* the conversion test accepts the values of the terms read from the results *)
-    (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
-Proof.
-exact: (vm_conv_sound_typed Σ wfΣ Hmk ge Hgdc Hmono (eta_meta_of_inv' Σ wfΣ Hmono Hinv Hclos)
-  Γ t1 t2 T1 T2 l1 l2 ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  Hty1 Hty2 HT Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
-  Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
-  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
-Qed.
-
-End TypedInv'.
-
-(** ** The typed instance from the eta metatheory alone
-
-    [vm_conv_sound_typed_inv'] with [VmEta.clos_prod Σ] discharged
-    ([VmEta.clos_prod_of_wf]): closures denote only functions
-    ([Otr.lam_like]), whose types reduce to products. The hypotheses are
-    [wf Σ], [mono_inds Σ] (monomorphic inductive types), [eta_inv Σ] (the
-    standard inversion properties of eta-conversion, Spec/EtaInv.v), the
-    typing of the two terms with convertible types, and the side conditions
-    of the VM run. They are no longer contradictory: [R_vm] is an
-    invariant of the conversion test under the same hypotheses
-    ([VmEtaCase.R_vm_vm_inv_of_inv]), where before the restriction of
-    closures [vm_inv Σ R_vm] was false for every [Σ]. *)
-Section TypedInv''.
-Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
-Variable (ge : glob_env).
-Hypothesis (Hgdc : const_gd_ok ge).
-Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
-
-Theorem vm_conv_sound_typed_inv'' Γ t1 t2 T1 T2 l1 l2
-    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
-    (* two terms with convertible types *)
-    (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
-    (* the code the VM compiles, in the fragment *)
-    (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
-    (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
-    (* the compiler's side conditions *)
-    (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (* L1 termination *)
-    (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
-    (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
-    (* loading *)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
-    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
-    (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
-    (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (* the C loop's postcondition, on each side *)
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
-    (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
-    (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (* the conversion test accepts the values of the terms read from the results *)
-    (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
-Proof.
-exact: (vm_conv_sound_typed Σ wfΣ Hmk ge Hgdc Hmono (eta_meta_of_inv'' Σ wfΣ Hmono Hinv)
-  Γ t1 t2 T1 T2 l1 l2 ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  Hty1 Hty2 HT Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
-  Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
-  Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
-Qed.
-
-End TypedInv''.
-

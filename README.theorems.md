@@ -19,9 +19,11 @@ In words:
 > t₁ and t₂. Then Σ;Γ ⊢ t₁ =η t₂ (MetaRocq's `convSpec`, extended with
 > lambda-eta).
 
-The strongest form is
-[`vm_conv_sound_l3_typed'`](theories/Main/MainL3Typed.v) in
-`theories/Main/MainL3Typed.v`. For each side `i`, it assumes:
+The theorem to review is
+[`Top.vm_conv_sound`](theories/Main/Top.v) in `theories/Main/Top.v`, which
+documents each of its hypotheses. It restates
+[`vm_conv_sound_l3_typed'`](theories/Main/MainL3Typed.v). For each side `i`,
+it assumes:
 
 - **Typing:** `Σ ;;; Γ |- ti : Ti`, and `Σ ;;; Γ |- T1 =s T2`.
 - **Translation:** `vm_lambda_of_term Σ (ccode Σ) ti = Some li`, which is the
@@ -53,10 +55,10 @@ lines above it.
 | `slice_theorem_full` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. |
 | `vm_safe_full_compiled`, `side_pre` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_full` holds for compiled well-typed terms, so the loop can be called on them. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
-| `vm_conv_sound_typed_inv''` | [Main/Main.v](theories/Main/Main.v) | `vm_inv` is instantiated with "same type", which is discharged from `EtaInv.eta_inv` and `mono_inds`. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
-| `vm_conv_sound_l3`, `vm_conv_sound_l3_typed` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
-| `vm_conv_sound_l3_typed'` | [Main/MainL3Typed.v](theories/Main/MainL3Typed.v) | The readiness and termination hypotheses of the re-entries are dropped (derived from typing). **This is the main theorem.** |
+| `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
+| `vm_conv_sound_l3_typed'` | [Main/MainL3Typed.v](theories/Main/MainL3Typed.v) | For two terms with convertible types (`vm_inv` instantiated with "same type", from `EtaInv.eta_inv` and `mono_inds`). The readiness and termination hypotheses of the re-entries are dropped (derived from typing). **This is the main theorem.** |
+| `vm_conv_sound` | [Main/Top.v](theories/Main/Top.v) | The same theorem, restated for review: the hypotheses of each side are grouped in the record `vm_ran`, and each hypothesis is documented. |
 
 ## Proof schema
 

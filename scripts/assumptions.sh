@@ -24,11 +24,10 @@ Main.Slice            slice_theorem_full
 Main.SliceSafe        vm_safe_full_compiled
 Main.Main             side_pre
 Main.Main             vm_conv_sound
-Main.Main             vm_conv_sound_typed_inv'"''"'
 Main.HaltingTyped     vm_conv_sound_m_halting_typed
 Main.MainL3           vm_conv_sound_l3
-Main.MainL3           vm_conv_sound_l3_typed
 Main.MainL3Typed      vm_conv_sound_l3_typed'"'"'
+Main.Top              vm_conv_sound
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).

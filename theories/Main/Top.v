@@ -1,0 +1,143 @@
+(** * The top theorem: VM conversion is sound
+
+    This is the theorem to review. It restates
+    [MainL3Typed.vm_conv_sound_l3_typed'] (the other theorems of Main/
+    are steps towards it), with the hypotheses of each side grouped in
+    the record [vm_ran] and each one documented.
+
+    In words: let [t1 : T1] and [t2 : T2] be well typed in [Γ] with
+    convertible types. Run the VM on each one, as Rocq's [vm_conv] does:
+    translate, compile, load, and run the verified C interpreter until it
+    returns a word. If the conversion test on the two returned words
+    answers yes, then [t1] and [t2] are convertible in MetaRocq,
+    extended with eta ([=η], Spec/ConvEta.v).
+
+    The C interpreter enters through its RefinedC specification
+    ([rocq_interprete_slice] in c/src/vm_slice.c): if it returns, its
+    postcondition gives an L3 run ([vr_run]) to a final state with the
+    result ([vr_final]). The conversion test enters through its model on
+    words ([ConvL3.conv3], the model of kernel/vconv.ml). Each time the
+    test re-enters the machine, that re-entry is an L3 run too.
+
+    ** Not part of this theorem
+
+    - Calling the C loop needs its precondition [vm_safe_full].
+      [Main.side_pre] proves it for a loaded compiled program, from
+      decidable static checks on the bytecode and L1 termination.
+    - The trusted base checked by scripts/assumptions.sh: MetaRocq's
+      guard-condition axioms, functional extensionality, and the axioms of
+      the primitive types. Beyond it, the models that this theorem takes
+      as given, each tested against Rocq in tools/: the compiler (Compile/),
+      the conversion test ([conv3]), and the loader (the hypotheses on
+      [ge], [D] and [vr_side]). *)
+
+From Stdlib Require Import List ZArith.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
+From VMC.Spec Require Import ConvEta EtaInv.
+From VMC.Machine Require Values Machine.
+From VMC.Compile Require Import Emit Bytegen SimCompile.
+From VMC.Repr Require Model.
+From VMC.Refine Require Repr.
+From VMC.Refine Require Import ConvL3.
+From VMC.Lambda Require Import Translate Optimize Denote Ctable CtableSound VmInv Conv.
+From VMC.Main Require Import Slice Main ConvL3Read MainL3Typed.
+From stdpp Require relations.
+From Stdlib Require Import ssreflect ssrfun ssrbool.
+
+Section VMConvTop.
+Context {cf : checker_flags}.
+
+(** ** One side: the VM ran on [t] and returned [r]
+
+    [R] holds the data of the side: the lambda code [rs_lam R] and the
+    loader's choices (the atom keys [rs_ak R], the foreign words
+    [rs_fw R], the position [rs_acc R] of the [accumulate] code, the
+    global data [rs_gdp R], and where vm.ml's STOP fragments are).
+    [σ0] is the C state before the call, [σ1] the state when it returns,
+    and [r] the returned word. *)
+Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t : term)
+    (R : rside) (σ0 σ1 : Model.state) (r : Model.word) : Prop := {
+  (** Translation: [t] is in the supported fragment (no primitives, no
+      cofixpoints), and [rs_lam R] is the lambda code that the VM compiles
+      for it (genlambda and its optimisation, Lambda/Translate.v).
+      Constants are translated against the table [ccode Σ] of their
+      compiled bodies. *)
+  vr_trans : vm_lambda_of_term Σ (ccode Σ) t = Some (rs_lam R);
+  (** The compiler's side conditions (Compile/SimCompile.v), a decidable
+      check: constant tags are immediate, there are fewer than 245
+      non-constant constructors, and variables are in scope. *)
+  vr_wf : wf_lam #|Γ| (rs_lam R);
+  (** Loading: [σ0] represents the initial machine state (pc 0, its
+      environment [envv]), and the free variables of the code are the
+      accumulators of the variables of [Γ], found in [envv] as
+      [Vmsymtable.slot_for_fv] puts them. *)
+  vr_load : exists sp a envv x,
+    fv_loaded ge (rs_ak R) (rs_lam R) (rel_env #|Γ|) envv /\
+    Repr.repr_state (rs_acc R) (rs_fw R) σ0 (Machine.mkState (Values.Cpos 0) sp a envv x);
+  (** Loading: the memory of [σ0] holds the global data of the program
+      (constants, constructors, ...) at [rs_gdp R]. *)
+  vr_gd : rgd ge R (Model.st_heap σ0);
+  (** The rest of the loader and of the OCaml side (ConvL3Read.side_ok):
+      - the code image holds ACCUMULATE at [rs_acc R] and vm.ml's STOP
+        and POP n; STOP fragments, and its words are int32;
+      - the decoder [D] of atom payloads reads what the loader wrote:
+        a variable's key as its level, a constant's key as the constant;
+      - the global-data slot of each constant holds the value of its
+        compiled body ([const_slots]), and that value is not a fixpoint
+        ([const_gd_ok]). *)
+  vr_side : side_ok ge D (ccode Σ) R;
+  (** The C call returned: the postcondition of [rocq_interprete_slice]
+      (c/src/vm_slice.c) is an L3 run of the verified handlers and
+      garbage collections from [σ0] to [σ1], where STOP returns [r]. *)
+  vr_run : relations.rtc (Model.vm_step_full (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
+  vr_final : Model.final (pg_code (rs_P ge R)) σ1 r }.
+
+(** ** The theorem *)
+
+Theorem vm_conv_sound (Σ : global_env_ext) (ge : glob_env) (D : odec)
+    Γ t1 t2 T1 T2 R1 R2 σ01 σ11 r1 σ02 σ12 r2
+    (** The global environment is well formed. *)
+    (HΣ : wf Σ)
+    (** Genlambda erases the unused parameters of constants, putting the
+        integer 0 in their place. Either no constant has an erased
+        parameter, or [Σ] has a constant constructor of tag 0 (such as
+        [O] or [true]) that the 0 stands for (Lambda/Denote.v). *)
+    (Hmasks : masks_ok Σ)
+    (** Inductive types are not universe polymorphic: the VM ignores
+        universe instances (Lambda/VmInv.v). *)
+    (Hmono : mono_inds Σ)
+    (** Inversion lemmas for conversion with eta (products and inductive
+        types are injective and distinct, up to eta). MetaRocq proves them
+        without eta only; they follow from Church-Rosser for beta-eta on
+        domain-erased terms (Spec/EtaInv.v). *)
+    (Heta : eta_inv Σ)
+    (** The compiler environment [ge] uses [Σ]'s constructor tables
+        (reloc tables) to compile matches. *)
+    (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
+    (** What the kernel checks before calling the VM: both terms are well
+        typed, and their types are convertible. *)
+    (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
+    (** The VM ran on each term and returned a word. *)
+    (Hran1 : vm_ran Σ ge D Γ t1 R1 σ01 σ11 r1)
+    (Hran2 : vm_ran Σ ge D Γ t2 R2 σ02 σ12 r2)
+    (** The conversion test (vconv.ml, modelled on words by
+        [ConvL3.conv3]) accepts the two returned words, in the two heaps
+        the runs ended with, at [#|Γ|] free variables. *)
+    (Hconv : conv3 (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2) #|Γ|
+               (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
+  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+Proof.
+case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
+  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [Hfv1 Hld1]]]]] Hgd1 Hs1 Hrun1 Hfin1] Hconv.
+case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
+  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [Hfv2 Hld2]]]]] Hgd2 Hs2 Hrun2 Hfin2] Hconv.
+exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks ge D Hmono Heta Γ t1 t2 T1 T2 l1 l2
+  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
+  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
+  Hty1 Hty2 HT Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hld1 Hld2 Hgd1 Hgd2
+  Hrun1 Hfin1 Hrun2 Hfin2 Hconv).
+Qed.
+
+End VMConvTop.
