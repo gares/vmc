@@ -10,6 +10,49 @@ preserve the behaviour of the upstream code. Against 9.3.0 rows 137-139 were
 of category `upstream-fix` (later upstream bug fixes applied on purpose);
 9.3.1 contains these fixes, so no row of that category remains.
 
+## How the verified C was derived
+
+The verified files are written by hand from upstream; no script generates
+them.
+
+- **Sources.** [src/vm_slice.c](src/vm_slice.c) holds the dispatch loop and
+  the handlers of the M1 slice, [src/vm_ext.c](src/vm_ext.c) the further
+  handlers and [src/vm_fix.c](src/vm_fix.c) the fixpoint handlers. Their
+  headers hold the specifications of the helper functions, and
+  [src/vm_state.h](src/vm_state.h) and [src/vm_runtime.h](src/vm_runtime.h)
+  hold the machine state and the OCaml runtime as the verified code sees it.
+- **One function per handler** (row 1). Each `Instruct(OP) { … }` case of
+  `rocq_interprete` (`rocq/kernel/byterun/rocq_interp.c`) becomes a function
+  `step_<OP>(struct vm_state *s)` with the case's body copied verbatim. The
+  registers `pc`, `sp`, `accu`, `rocq_env` and `rocq_extra_args`, which are
+  locals upstream, are fields of `struct vm_state`; the register macros of
+  `vm_state.h` (`#define pc (s->pc)`, …) make the copied body refer to them
+  unchanged. `Next` (`break`) becomes the end of the function.
+- **Dispatch loop** (row 29). The loop `rocq_interprete_slice` fetches the
+  opcode and calls `step_<OP>` through a tree of range dispatchers instead of
+  one `switch`, so that each function stays within RefinedC's time limit.
+  Opcodes outside the verified fragment go to the `default` case, which the
+  loop's precondition makes unreachable.
+- **Local rewrites.** Only where Cerberus/Caesium rejects a construct or gives
+  it no meaning (nested side effects such as `*sp++`, signed right shifts,
+  pointer casts, …), or where a handler's proof needs a helper function
+  (`extract`). Each rewrite keeps the upstream code directly next to it as
+  `/* ORIG: <upstream code> */`, and has a row in the table below, written in
+  the same commit (rules in [CLAUDE.md](../CLAUDE.md), "C code under
+  verification").
+- **The OCaml runtime** (`runtime-model`). Allocation, the stack checks and
+  the signal check are declarations with trusted specifications
+  (`vm_state.h`), not code.
+- **Specifications and proofs.** Each function carries RefinedC annotations
+  (`[[rc::…]]`) refining the L3 model of
+  [theories/Repr/Model.v](../theories/Repr/Model.v); `refinedc check`
+  generates the proofs in `src/proofs/<file>/`.
+- **Checks.** [scripts/check-rewrites.sh](../scripts/check-rewrites.sh)
+  verifies that every `ORIG:` comment matches upstream at the location given
+  here and that every rewrite has a row. `scripts/vmbuild.sh` builds Rocq
+  with the verified files compiled back into upstream's interpreter, and
+  `scripts/vmtest.sh` runs the test-suite on it (README.setup.md).
+
 ## Categories
 
 | Category | Meaning |
