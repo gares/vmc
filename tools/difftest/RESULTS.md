@@ -3,7 +3,7 @@
 `scripts/difftest.sh` (all of `tools/difftest/corpus/*.v`): the extracted
 compiler model and optimiser against Rocq's `Vmbytegen`/`Vmemitcodes` and
 `Genlambda.optimize`. The Rocq is the opam switch's, 9.3.1 (pinned to
-commit `4ae830a3` of `rocq/`, PLAN.md "Target: Rocq 9.3.1"). The results
+commit `4ae830a3` of `rocq/`). The results
 are the same as with 9.3.0, the switch's Rocq before the rebuild: the two
 versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 
@@ -27,7 +27,7 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 
 ## Global constants (`Lconst`)
 
-The model has global constants (PLAN.md, F `Lconst`): `Lconst kn` in the
+The model has global constants: `Lconst kn` in the
 IR, `Kgetglobal kn` in the compiler, emitted as GETGLOBAL/PUSHGETGLOBAL
 with a `Reloc_getglobal kn` relocation shared per constant. `to_model`
 maps genlambda's `Lconst (kn, u)` (empty instance) to `Lconst`, numbering
@@ -70,7 +70,7 @@ type).
 The 9 HAZARD terms are the known `Lets.v` terms (`letvar_*`) where
 `remove_let` yields a let of a variable. 7 of them give a `PUSHACCMANY n nb`
 with `n <= nb - 2`. This is rocq-prover/rocq#22930, fixed in 9.3.1 and in the
-verified C (PLAN.md).
+verified C.
 
 ## Conversion difftest (`scripts/convdiff.sh`)
 

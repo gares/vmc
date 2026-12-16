@@ -9,7 +9,7 @@
     {"id": "L4", "name": "L4 verified C (RefinedC)", "prefixes": ["c/"]},
     {"id": "integration", "name": "Integration: slice and main theorems", "prefixes": ["theories/Main/"]},
     {"id": "tooling", "name": "F / tooling (tools, scripts, telemetry, config)", "prefixes": ["tools/", "scripts/", "otel/", ".claude/", ".mcp.json", ".gitignore", "dune", "dune-project", "_CoqProject", "rc-project.toml", "theories/dune"]},
-    {"id": "docs", "name": "Docs only (PLAN, README, CLAUDE.md)", "prefixes": ["*.md"]}
+    {"id": "docs", "name": "Docs only (README, CLAUDE.md)", "prefixes": ["*.md"]}
   ],
   "ignore": ["logs/", "telemetry/", "reports/"],
   "opcode_layers": ["L3", "L4"],

@@ -1,4 +1,4 @@
-(* Differential test of the conversion test (PLAN.md, workstream F): Rocq's
+(* Differential test of the conversion test: Rocq's
    [Vconv] against the executable model of theories/Lambda/ConvFun.v
    (extracted to Vmc_model), on pairs of closed terms.
 

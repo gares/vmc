@@ -23,6 +23,13 @@ the environment setup is [README.setup.md](README.setup.md).
 - **Commit messages are short and say what changed, not how**
   (e.g. "Prove ACC handler").
 - **Tick the box in PLAN.md** for a finished task in the same commit as the work.
+- **PLAN.md is a work file, not part of the final product**: no other
+  documentation, comment or script refers to it. Each fact a reader needs
+  (a decision, a deviation, an assumption) is stated where it is used, or in
+  [README.theorems.md](README.theorems.md) (main theorems, trusted base),
+  [c/DISCREPANCIES.md](c/DISCREPANCIES.md) or the directory READMEs.
+  Milestone names (M1, M2, …) are PLAN.md vocabulary: do not use them
+  elsewhere either.
 - Document every setup step in README.setup.md (and `scripts/setup.sh` when it
   can be scripted): the project may move to another machine.
 - Push after every commit.

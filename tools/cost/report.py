@@ -823,7 +823,7 @@ def main():
   name when that name is unique (`.v`, `.c`, `.h`). A forked agent's transcript repeats its parent's messages:
   each API request is counted only in the shallowest transcript that contains it.
 - **Layer shares**: an agent's usage is split over layers in proportion to its write operations per layer
-  (`tools/cost/layers.json`). Top-level docs (`PLAN.md`, `README*.md`, `CLAUDE.md`) count only for an agent that
+  (`tools/cost/layers.json`). Top-level docs (`README*.md`, `CLAUDE.md`, ...) count only for an agent that
   wrote nothing else; bookkeeping (`logs/`, `telemetry/`) never counts. No writes at all: *coordination*
   (planning, review, delegation; a coordinator's work is also visible in its subagents' rows, which are
   attributed by their own edits). Writes only outside the repository: *unattributed*.

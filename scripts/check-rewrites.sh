@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rewrite check (PLAN.md, workstream F): every `/* ORIG: ... */` comment in
+# Rewrite check: every `/* ORIG: ... */` comment in
 # c/src/ matches the upstream code (rocq/kernel/byterun, OCaml's headers in
 # the switch) at the location recorded in c/DISCREPANCIES.md, every rewrite has
 # a row there, and every row's quoted original occurs upstream.

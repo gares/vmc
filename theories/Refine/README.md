@@ -9,7 +9,7 @@ Overview of all the layers: [README.theorems.md](../../README.theorems.md).
 | File | Contents |
 |---|---|
 | [Repr.v](Repr.v) | `repr_val`, `repr_state`: an L3 state represents an L2 state. |
-| [Sim.v](Sim.v) | Forward simulation for the M1 slice handlers (`handler_refine`, `step_refine`). |
+| [Sim.v](Sim.v) | Forward simulation for the first handlers verified (ACC, PUSH, APPLY, GRAB, RETURN, CLOSURE, MAKEBLOCK, SWITCH, ACCUMULATE, STOP) (`handler_refine`, `step_refine`). |
 | [SimExt.v](SimExt.v) | The handlers of `handler_x`, collections, and whole runs (`vm_run_refine`). |
 | [SimSwitch.v](SimSwitch.v) | MAKESWITCHBLOCK, BRANCH, PUSHENVACCMANY, ENSURESTACKCAPACITY, and runs of the full machine (`vm_run_full_refine`). |
 | [SimFix.v](SimFix.v) | The fixpoint handlers (CLOSUREREC, GRABREC, OFFSETCLOSURE*). |

@@ -4,7 +4,7 @@
 #   2. rewrite check: ORIG comments vs upstream and c/DISCREPANCIES.md
 #   3. dune build of theories/ (every command stopped after 180 s)
 #   4. refinedc check of every C file in c/src/
-#   5. no Admitted / admit in theories/ (reported, does not fail until M3)
+#   5. no Admitted / admit in theories/ (reported, does not fail)
 #   6. Print Assumptions of the main theorems: only the trusted base
 # Usage: scripts/check.sh
 set -euo pipefail
@@ -42,7 +42,7 @@ for f in "${c_files[@]}"; do opam exec -- refinedc check "$f"; done
 
 step "Admitted proofs"
 if grep -rnE '\b(Admitted|admit)\b' theories --include='*.v'; then
-  echo "(listed above; must be empty at M3)"
+  echo "(listed above; must be empty in finished work)"
 else
   echo "none"
 fi

@@ -1,5 +1,5 @@
-(* Word-level differential test of the conversion test (PLAN.md, workstream
-   F; README.md of this directory): Rocq's [Vconv] against the L3 model
+(* Word-level differential test of the conversion test
+   (README.md of this directory): Rocq's [Vconv] against the L3 model
    [conv3] (theories/Refine/ConvL3.v), through its executable checker
    [ConvL3Check.cv] (theories/Test/ConvL3Check.v, extracted to
    Vmc_conv3_model), run on the heap words of the real VM values.

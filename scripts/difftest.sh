@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Differential test of the compiler model against Rocq's bytecode compiler
-# (PLAN.md, workstream F): builds the extracted model and the Rocq plugin of
+# Differential test of the compiler model against Rocq's bytecode compiler.
+# It builds the extracted model and the Rocq plugin of
 # tools/difftest/, then runs the corpus files (default: tools/difftest/corpus/*.v).
 # Each test prints EXACT, OK (equal after the listed normalisations),
 # SKIP (outside the model's IR) or DIFF for the code, and the comparison of

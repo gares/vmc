@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Differential test of the conversion test (PLAN.md, workstream F): Rocq's
+# Differential test of the conversion test: Rocq's
 # Vconv against the executable model of theories/Lambda/ConvFun.v, extracted
 # with the compiler model (tools/difftest/model/). Builds the Rocq plugin of
 # tools/difftest/, then runs the corpus files (default:

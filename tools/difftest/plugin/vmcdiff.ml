@@ -421,7 +421,7 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Lind (ind, u) ->
     if not (UVars.Instance.is_empty u) then
       raise (Outside "Lind with a universe instance (universe-polymorphic inductive type: \
-                      rejected by Translate.v, PLAN.md)");
+                      rejected by Translate.v)");
     M.Lind (model_ind ctx ind)
   | Genlambda.Lprod (dom, codom) -> M.Lprod (tm dom, tm codom)
   | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
@@ -592,7 +592,7 @@ let check_optimize env ctx body (opt : M.lambda option) : overdict * Pp.t =
                ++ str "  real:     " ++ str (pp_mlam ropt) ++ fnl ()
                ++ str "  model:    " ++ str (pp_mlam mopt))
 
-(* Hazards of the code the VM runs (PLAN.md, findings on [Llet]): an [Llet]
+(* Hazards of the code the VM runs: an [Llet]
    whose definition is a variable, and a [PUSHACCMANY n nb] with
    [n <= nb - 2], which Rocq 9.3.0's interpreter executes by reading stack
    slots it has not written yet (rocq_interp.c:421-431 at 9.3.0:

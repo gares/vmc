@@ -14,7 +14,7 @@ Overview of all the layers: [README.theorems.md](../../README.theorems.md).
 | [Loop.v](Loop.v) | The dispatch loop `rocq_interprete_slice`: its precondition `vm_safe_full`, its invariant, and the handler preconditions derived from `Model.handler`. |
 | [StackRealloc.v](StackRealloc.v) | The capacity that `CHECK_STACK` and `realloc_rocq_stack` guarantee, on a model of the C code. |
 | [StatePtr.v](StatePtr.v) | A ghost marker naming the current function's `struct vm_state`, for runtime specifications that do not receive it. |
-| [ModelSlice.v](ModelSlice.v) | Preconditions of the M1 slice handlers (GRAB, CLOSURE, SWITCH, ACCUMULATE, …) in the form of the C specifications of `vm_slice.c`. |
+| [ModelSlice.v](ModelSlice.v) | Preconditions of the first handlers verified (GRAB, CLOSURE, SWITCH, ACCUMULATE, …) in the form of the C specifications of `vm_slice.c`. |
 | [ModelClosure.v](ModelClosure.v) | The precondition of the C handler of SWITCH. |
 | [ModelExt.v](ModelExt.v) | Handler lemmas for `handler_x` in the shape of the C specifications of `vm_ext.c`. |
 | [ModelExt2.v](ModelExt2.v) | The same for APPTERM, PUSHFIELDS, RESTART and PUSHACCMANY. |

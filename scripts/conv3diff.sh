@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Word-level differential test of the conversion test (PLAN.md, workstream
-# F; tools/difftest/conv3/README.md): Rocq's Vconv against the L3 model
+# Word-level differential test of the conversion test
+# (tools/difftest/conv3/README.md): Rocq's Vconv against the L3 model
 # conv3 (theories/Refine/ConvL3.v), through its executable checker
 # (theories/Test/ConvL3Check.v, extracted by tools/difftest/conv3/), run on
 # the heap words of the real VM values inside a Rocq built by

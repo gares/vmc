@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Print Assumptions audit of the main theorems (PLAN.md, M3: "`Print Assumptions`
-# shows only the trusted base").
+# Print Assumptions audit of the main theorems: `Print Assumptions` must show
+# only the trusted base.
 #
 # Runs `Print Assumptions` on every main theorem against the current dune build
 # (`dune build --root .` first) and checks that every axiom is in the allowed

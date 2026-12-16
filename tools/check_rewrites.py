@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the C rewrites of c/src/ against upstream and c/DISCREPANCIES.md.
 
-Checks (PLAN.md, workstream F, "Rewrite check"):
+Checks:
 
  1. Format: every comment mentioning ORIG is exactly `/* ORIG: <code> */`.
  2. Upstream: the code of every ORIG comment occurs in the upstream sources

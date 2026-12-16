@@ -1,18 +1,17 @@
 # VMC: a map of the mechanization
 
 This file is a reading guide to the proofs: what the main theorems say, how
-they are put together, and where each layer lives. The plan, the design
-decisions and the progress of every milestone are in [PLAN.md](PLAN.md); the
+they are put together, where each layer lives, and what is trusted. The
 environment and the scripts are in [README.setup.md](README.setup.md).
 
-Status: milestones M0–M3 are done. The theorems cover the primitive-free
-fragment: λ, application, constructors, match, fixpoints, let, global
-constants and primitive projections. Cofixpoints (M4), int63 (M4), floats (M5)
-and `vm_compute`'s readback (M6) are not covered yet.
+Scope: the theorems cover the primitive-free fragment: λ, application,
+constructors, match, fixpoints, let, global constants and primitive
+projections. Cofixpoints, primitive integers and floats, and `vm_compute`'s
+readback are not covered yet.
 
 ## The main theorem
 
-The target, stated in [PLAN.md](PLAN.md#main-theorem-target-statement):
+In words:
 
 > Let Σ be well formed, and t₁, t₂ well typed in Γ, with convertible types.
 > Suppose the VM conversion test accepts the two values computed by the
@@ -36,8 +35,7 @@ The strongest form is
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2`.
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl`, `fv_loaded`,
-  `masks_ok`, `wf_lam`, …): these are listed under the trusted base in
-  [PLAN.md](PLAN.md#trusted-base-to-be-documented-as-assumptions).
+  `masks_ok`, `wf_lam`, …): see [What is trusted](#what-is-trusted).
 
 The conclusion is `∥ Σ ;;; Γ |- t1 =η t2 ∥`. The theorem is about partial
 correctness: if the VM does not terminate, it says nothing.
@@ -63,8 +61,12 @@ lines above it.
 ## Proof schema
 
 The development has five layers, with one refinement proof between each
-adjacent pair. Every model mirrors the VM's own data layout and dispatch, and
-each deviation is documented in its file and in PLAN.md.
+adjacent pair. Every model mirrors the VM's own data layout and dispatch:
+for instance, a match dispatches on the tag alone, and an accumulator is an
+atom with one flat argument array, as `ACCUMULATE` builds it. Each deviation
+is documented in its file. What the VM relies on without
+checking it, such as well-typedness, becomes an explicit hypothesis rather
+than an extra check in the models.
 
 ```
 L0  PCUIC + convSpecη                                 theories/Spec/
@@ -78,48 +80,154 @@ L3  OCaml heap words, logical blocks                  theories/Repr/
 L4  verification copy of rocq_interp.c                c/src/
 ```
 
-For one term, [`slice_theorem_full`](theories/Main/Slice.v) composes four
-steps:
+### One term: from the C loop back to PCUIC
 
-1. **L4 → L3.** RefinedC proves the specification of
-   `rocq_interprete_slice`. If the loop returns `r`, then the L3 run
-   `rtc vm_step_full σ0 σ1` reaches a state that is `final` with result `r`.
-   The loop requires `vm_safe_full` of the initial state.
-2. **L3 → L2.** [`vm_run_refine`](theories/Refine/SimExt.v) and
-   [`vm_run_gd_refine`](theories/Refine/SimFull.v) match the L3 run with an L2
-   run to a halted state whose accumulator is represented by `r`. This rests on
-   the per-handler refinements and on the GC glue lemma.
-3. **L1 → L2.**
-   [`compile_program_correct_typed`](theories/Compile/SimTyped.v) shows that
-   the compiled program reaches STOP with an accumulator `w` such that
-   `vrel v w`, where `v` is the L1 value. L2 is deterministic
-   ([`star_halt_det`](theories/Compile/SimProgram.v)), so the two L2 runs end
-   in the same state.
-4. **L1 → L0.** [`eval_sound_otr`](theories/Lambda/Denote.v) and
-   [`vm_lambda_otr`](theories/Lambda/OptimizeCorrect.v) show that `t` reduces
-   to a `t'` that `v` denotes.
+[`slice_theorem_full`](theories/Main/Slice.v) composes four steps. It is
+stated at exactly the C loop's postcondition, so the C code is the starting
+point, and PCUIC reduction is the end.
 
-For conversion, two runs are composed:
+1. **L4 → L3: the C code implements the L3 machine.**
+   - Each opcode's handler is a C function `step_<OP>`. Its RefinedC
+     specification says: if the memory represents an L3 state `σ`, the
+     function ends with the memory representing a `σ'` such that
+     `handler prog OP σ σ'`, the L3 handler relation of
+     [Repr/Model.v](theories/Repr/Model.v).
+   - The dispatch loop `rocq_interprete_slice`
+     ([c/src/vm_slice.c](c/src/vm_slice.c)) keeps the invariant "the memory
+     represents a state reached from the initial one". When it returns `r`,
+     the run `rtc vm_step_full σ0 σ1` reaches a state `σ1` that is `final`
+     with result `r`. Between handler steps, `vm_step_full` also allows
+     collections.
+   - The loop requires `vm_safe_full` of the initial state
+     ([Repr/Loop.v](theories/Repr/Loop.v)): every reachable state is final
+     or makes a handler step of a verified opcode, with enough free stack
+     words. This is what makes the `default` case, which handles the
+     unverified opcodes, unreachable.
+   - The memory is described with logical blocks that never move, plus an
+     address map. The OCaml runtime (allocation, collections, stack checks)
+     is given by trusted specifications in
+     [c/src/vm_state.h](c/src/vm_state.h); an allocation that may collect
+     changes the address map.
 
-- **Each side** gives an L1 value read from the result word.
-- **The comparison** is refined layer by layer:
-  - [`conv3`](theories/Refine/ConvL3.v) on words refines
-    [`conv_val_m`](theories/Main/ConvM.v)
-    ([`conv3_refines_typed`](theories/Main/ConvL3Typed.v)).
-  - `conv_val_m` refines L1's [`conv_val`](theories/Lambda/Conv.v); its
-    re-entries into the machine are backed by L2/L3 runs.
-  - `conv_val` is sound with respect to `convSpecη`
-    ([`conv_term_sound`](theories/Lambda/Conv.v)).
+2. **L3 → L2: memory words represent abstract values.**
+   - [`repr_val`](theories/Refine/Repr.v) relates heap words to L2 values
+     (headers, tags, `Closure_tag`/`Infix_tag`, the accumulator layout,
+     tagged integers), and `repr_state` relates whole states.
+   - Per handler, [`handler_refine`](theories/Refine/Sim.v) shows that an L3
+     step from a state representing an L2 state `s` is matched by the L2
+     step from `s`, provided L2 is not stuck there. L2 is deliberately more
+     partial than the C code: it gets stuck where the C code does not check
+     anything (a SWITCH index out of range, ACC reading a return address),
+     and compiled code never reaches those states.
+   - Collections are handled once, by the GC glue lemma
+     [`gc_glue_vmlay`](theories/Repr/GC.v): under the rooting discipline
+     (every pointer used after a collection is in a root), a moving
+     collection yields the same logical state under a new address map, with
+     dead blocks removed, and still represents the same L2 state.
+   - Whole runs: [`vm_run_refine`](theories/Refine/SimExt.v) and
+     [`vm_run_gd_refine`](theories/Refine/SimFull.v) match the L3 run with
+     an L2 run to a halted state whose accumulator is represented by `r`.
 
-**Discharging the remaining hypotheses:**
+3. **L1 → L2: the compiler is correct.**
+   - The compiler model ([Compile/Bytegen.v](theories/Compile/Bytegen.v),
+     [Emit.v](theories/Compile/Emit.v)) ports `compile_lam` and the
+     peephole optimiser. [`sim`](theories/Compile/Sim.v) is a forward
+     simulation in the style of Leroy's ZINC/CompCert proofs: if an L1 term
+     evaluates to `v`, its compiled code runs on L2 to a state whose
+     accumulator `w` satisfies `vrel v w`.
+   - `vrel` relates L1 and L2 values: closures to code pointers with their
+     environments, stack and environment slots to variables, and the
+     atoms of accumulators to the foreign names the loader puts in the
+     global data.
+   - [`compile_program_correct_typed`](theories/Compile/SimTyped.v) lifts
+     this to whole programs (labels resolved, global data laid out) and
+     takes the one premise that typing supplies, that a matched block has
+     as many fields as its branch has binders.
+   - L2 is deterministic ([`star_halt_det`](theories/Compile/SimProgram.v)),
+     so the halted state reached in step 2 is the one reached here, and `r`
+     represents `w`.
 
-- **The C loop's precondition** comes from L2 safety:
-  [`vm_safe_full_of_l2`](theories/Refine/Safe.v), together with the static
-  analyses of compiled code (instruction boundaries, stack capacity, pending
-  arguments).
-- **L1 termination** comes from the converse simulation
-  [`compile_program_terminates`](theories/Compile/SimBack.v) and L1 progress
-  [`vm_not_wrong`](theories/Compile/Progress.v).
+4. **L1 → L0: evaluation is sound with respect to PCUIC.**
+   - [`vm_lambda_otr`](theories/Lambda/OptimizeCorrect.v): the code the VM
+     compiles, the translation followed by every optimisation pass, is
+     "code for `t`" (`otr`, [Lambda/Otr.v](theories/Lambda/Otr.v)), up to
+     reduction of `t`.
+   - [`eval_sound_otr`](theories/Lambda/Denote.v): if that code evaluates
+     to `v`, then `t` reduces in PCUIC to a term `t'` that `v` denotes.
+   - The denotation `v ≈ t'` reads values as terms: a closure denotes an
+     abstraction or a partially applied constructor, a block denotes a
+     constructor application, and an accumulator denotes a neutral term
+     (its atom applied to its arguments; a stuck match or fixpoint for the
+     corresponding atoms).
+   - `≈` is a relation, not a function, so the proof never has to decompile
+     the code inside closures.
+
+### Two terms: the conversion test
+
+The main theorems run the steps above once per side, then compare the two
+results the way `vconv.ml` does. The comparison is itself refined from
+memory words down to `convSpecη`:
+
+- **Each side** gives an L1 value `vi` read from the result word `ri`:
+  `repr_val` takes the word to an L2 value, and `vrel` relates it to `vi`.
+- **On words.** [`conv3`](theories/Refine/ConvL3.v) models `vconv.ml` on
+  L3 words. It reads values with `whd_val`, and its re-entries into the
+  interpreter (applying a closure to fresh variables, running the
+  return-type code of a stuck match, running its branches, reducing a
+  fixpoint's types) are L3 states run by `vm_step_full` to `final`, as
+  `vm.ml` runs them. It is independent of L1 and L2.
+- **From words to L1.** [`conv3_refines_typed`](theories/Main/ConvL3Typed.v)
+  shows that `conv3` refines [`conv_val_m`](theories/Main/ConvM.v), the L1
+  comparison in which every re-entry is backed by machine runs whose
+  results read as the L1 results. It needs the compared values to be
+  "ready" (every re-entry has an L1 run), which typing provides
+  ([ReadyDefs.v](theories/Main/ReadyDefs.v) and the `Ready*.v` files).
+- **At L1.** `conv_val_m` implies [`conv_val`](theories/Lambda/Conv.v), the
+  port of `vconv.ml` on L1 values, and
+  [`conv_term_sound`](theories/Lambda/Conv.v) shows `conv_val` sound with
+  respect to `convSpecη`.
+- **What the comparison may assume.** Soundness holds for any relation `R`
+  satisfying `vm_inv`: the facts the test relies on about the pairs it
+  compares. The instance used by the main theorem is "the two terms have
+  eta-convertible types" ([`R_vm`](theories/Lambda/VmInv.v)), the situation
+  in which Rocq's kernel runs the VM. Proving `vm_inv` for it needs the
+  metatheory of conversion with eta, kept as the named hypothesis
+  `eta_inv` ([Spec/EtaInv.v](theories/Spec/EtaInv.v)).
+
+### Discharging the remaining hypotheses
+
+The composition above leaves two hypotheses that the main theorem does not
+take as assumptions.
+
+- **The C loop's precondition.** It follows from L2 safety:
+  - [`vm_safe_full_of_l2`](theories/Refine/Safe.v) derives `vm_safe_full`
+    from the fact that every reachable L2 state can step, which the
+    compiler simulation gives for compiled well-typed terms.
+  - What L2 safety does not give comes from static analyses of the
+    compiled code: instruction boundaries
+    ([Machine/CodeBound.v](theories/Machine/CodeBound.v),
+    [Compile/Static.v](theories/Compile/Static.v)), the pending arguments of
+    `rocq_extra_args` ([Machine/Pending.v](theories/Machine/Pending.v)), and
+    stack capacity ([Machine/StackCheck.v](theories/Machine/StackCheck.v)).
+  - Stack capacity is a ghost value that the VM's stack checks raise
+    ([Machine/Capacity.v](theories/Machine/Capacity.v)), matching the C
+    code, which reallocates the stack
+    ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)).
+  - [`side_pre`](theories/Main/Main.v) and
+    [`vm_safe_full_compiled`](theories/Main/SliceSafe.v) state the result
+    for the programs of the main theorem.
+- **L1 termination.** The forward simulation needs an L1 evaluation to
+  start from, but the theorem only knows that the C run returned.
+  - The converse simulation
+    [`compile_program_terminates`](theories/Compile/SimBack.v) shows that if
+    the L2 run of the compiled code halts and the L1 evaluation does not go
+    wrong, then the term evaluates. It reuses the forward simulation and L2
+    determinism rather than inverting the compiler.
+  - L1 progress [`vm_not_wrong`](theories/Compile/Progress.v) shows that
+    the code of a well-typed term does not go wrong.
+  - The conversion's re-entries are discharged the same way
+    ([Main/HaltingTyped.v](theories/Main/HaltingTyped.v),
+    [Main/MainL3Typed.v](theories/Main/MainL3Typed.v)).
 
 ## Files by layer
 
@@ -142,32 +250,115 @@ Every directory of the development has a `README.md` with one line per file.
 
 | File | Contents |
 |---|---|
-| [c/src/vm_slice.c](c/src/vm_slice.c) | The dispatch loop `rocq_interprete_slice` and its specification; the M1 handlers (`step_<OP>`) |
+| [c/src/vm_slice.c](c/src/vm_slice.c) | The dispatch loop `rocq_interprete_slice` and its specification; the first handlers verified (`step_<OP>` for ACC*, PUSH, APPLY*, GRAB, RETURN, CLOSURE, MAKEBLOCK*, SWITCH, ACCUMULATE, STOP) |
 | [c/src/vm_ext.c](c/src/vm_ext.c), [vm_ext.h](c/src/vm_ext.h) | The other handlers (stack, environment, applications, blocks, MAKESWITCHBLOCK, MAKEACCU, PROJ, …) |
 | [c/src/vm_fix.c](c/src/vm_fix.c), [vm_fix.h](c/src/vm_fix.h) | Fixpoints: CLOSUREREC, GRABREC, OFFSETCLOSURE* |
 | [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
 | `c/src/proofs/{vm_slice,vm_ext,vm_fix}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |
 
-## What is trusted, and how it is checked
+## What is trusted
 
-The full list is in
-[PLAN.md, "Trusted base"](PLAN.md#trusted-base-to-be-documented-as-assumptions).
-In short, the trusted base is:
+The theorems are proved in Rocq, but they connect to the running VM through
+models and specifications that are not themselves proved. This section lists
+them; the next one says how each is tested.
 
-- the OCaml compiler and conversion code agreeing with their Rocq models;
-- the specifications of the OCaml runtime (`c/src/vm_state.h`, `Repr/GC.v`);
-- the C rewrites in `c/DISCREPANCIES.md`;
-- the C compiler and Cerberus/Caesium;
-- MetaRocq's axioms;
-- the explicit hypotheses `eta_inv`, the loader conditions and `masks_ok`.
+- **The OCaml side of the VM is modelled, not verified.** The bytecode
+  compiler (`vmbytegen.ml`, `vmemitcodes.ml`, `genlambda.ml`) and the
+  conversion test with its re-entries into the interpreter (`vconv.ml`,
+  `vm.ml`) are ported to Rocq by hand, and the theorems are about the ports.
+  They assume that the OCaml code computes what the ports compute. The ports
+  follow the OCaml code closely, function by function, to make this easy to
+  check by reading, and they are tested against the real code.
+- **The OCaml runtime is specified, not verified.**
+  - The functions the interpreter calls (`rocq_alloc_small`, `caml_alloc_shr`,
+    `caml_initialize`, `rocq_check_stack`, `rocq_ensure_stack`) have trusted
+    RefinedC specifications in [c/src/vm_state.h](c/src/vm_state.h).
+  - An allocation may run a collection; the trusted model of a moving
+    collector, in the style of Melocoton's logical blocks, is in
+    [Repr/GC.v](theories/Repr/GC.v). It assumes that the collector forwards
+    every pointer held in a root (the VM stack, `rocq_global_data`, the
+    `CAMLparam` roots) and that values held by the OCaml side stay alive.
+  - A stack check leaves at least `n + 256` free words, as the C code of
+    `realloc_rocq_stack` does ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)
+    checks this on a model of that code).
+  - Blocks and bytecode are aligned, and the global `accumulate` points to an
+    `ACCUMULATE` instruction.
+  - Not modelled: an OCaml exception raised by a signal handler during the
+    VM's signal check, and OCaml 5's allocation path (the runtime is OCaml
+    4.14).
+- **The C code is a rewritten copy of upstream.** The verified files in
+  `c/src/` equal Rocq 9.3.1's `kernel/byterun` except for the rewrites listed
+  in [c/DISCREPANCIES.md](c/DISCREPANCIES.md), each with the reason it
+  preserves behaviour. That reasoning is trusted. Upstream dispatches with
+  computed `goto` (threaded code), which RefinedC cannot read; the verified
+  code uses `switch` dispatch, and the two are assumed equivalent.
+- **The C semantics and the C compiler.** RefinedC proves the code correct
+  with respect to Cerberus's and Caesium's model of C. The C compiler is
+  assumed to agree with that model, and implementation-defined behaviour is
+  assumed to be GCC's and Clang's (two's-complement integer conversions, as
+  in `Val_long`).
+- **The pinned Rocq.** The development targets Rocq 9.3.1 (commit `4ae830a3`
+  of the 9.3.1 backports), which contains upstream fixes the proofs rely on:
+  rocq-prover/rocq#22931 (PUSHACCMANY), #22793 (large blocks allocated by
+  GRAB, GRABREC and the closure instructions) and #22811 (extended
+  constructor tags in `Vmvalues.branch_arg`).
+- **MetaRocq's axioms.** The main theorems use only MetaRocq's own axioms
+  (the guard condition and its correctness, functional extensionality) and
+  Rocq's axioms for its primitive types.
+- **Explicit hypotheses of the main theorems.** These are not axioms: they
+  are premises of the theorems, which a user of the theorems must establish.
+  - **The loader:** the compilation environment agrees with what Rocq's
+    `Vmsymtable` loads, i.e. the reloc tables of matches are those of `Σ`'s
+    inductive types (`Hrtbl`); the foreign keys of sorts, inductive types and
+    constants, and the decoding of atom payloads (`side_ok`); the free
+    variables of `Γ` (`fv_loaded`); the global data slot of each constant
+    (`const_slots`); and the code fragments `stop` and `popstop_code` of
+    `vm.ml`.
+  - **The environment:** `masks_ok Σ` (no compiled constant body has a
+    mask of unused parameters, or `Σ` has a constant constructor of tag 0),
+    `mono_inds Σ` (monomorphic inductive types), and the compiler's side
+    conditions on the compiled bodies (`wf_lam`, `link_wf`).
+  - **Eta:** `eta_inv Σ` ([Spec/EtaInv.v](theories/Spec/EtaInv.v)), three
+    standard inversion properties of conversion with eta, which follow from
+    confluence with eta postponement. MetaRocq does not prove them, and
+    they are kept as a hypothesis rather than proved here.
 
-The parts that are trusted rather than proved are checked by testing:
+The builds that run the verified handlers inside upstream's interpreter
+(`scripts/vmbuild.sh`, `tools/vmbuild/gen_hybrid.py`) are deployment, not
+part of the theorems, which are about the verified loop
+`rocq_interprete_slice`.
 
-| Script | What it checks |
-|---|---|
-| [scripts/difftest.sh](scripts/difftest.sh) | The compiler model against Rocq's `Vmbytegen` |
-| [scripts/convdiff.sh](scripts/convdiff.sh), [conv3diff.sh](scripts/conv3diff.sh) | The conversion models against `Vconv`; [Test/ConvL3Check.v](theories/Test/ConvL3Check.v) is an executable `conv3` |
-| [scripts/check-rewrites.sh](scripts/check-rewrites.sh) | Every `ORIG:` comment against upstream |
-| [scripts/vmbuild.sh](scripts/vmbuild.sh), [vmtest.sh](scripts/vmtest.sh) | Rocq built with the verified interpreter, run on the VM test suite |
-| [scripts/assumptions.sh](scripts/assumptions.sh) | The `Print Assumptions` audit of the main theorems |
+## How the trusted parts are tested
+
+What is trusted rather than proved is checked mechanically where possible:
+
+- **The compiler model.** [scripts/difftest.sh](scripts/difftest.sh)
+  extracts the Rocq compiler model and compares its bytecode, and its
+  optimiser, with Rocq's `Vmbytegen`, `Vmemitcodes` and `Genlambda.optimize`
+  on a corpus of 243 terms ([tools/difftest/corpus/](tools/difftest/corpus/README.md)).
+  Every term the model handles gives the same code
+  ([results](tools/difftest/RESULTS.md)).
+- **The conversion models.** [scripts/convdiff.sh](scripts/convdiff.sh)
+  compares an executable version of the L1 test
+  ([Lambda/ConvFun.v](theories/Lambda/ConvFun.v), proved sound with respect
+  to `conv_val`) with Rocq's `Vconv` on pairs of terms.
+  [scripts/conv3diff.sh](scripts/conv3diff.sh) does the same for the
+  word-level test `conv3`, through its executable version
+  [Test/ConvL3Check.v](theories/Test/ConvL3Check.v), against the real
+  interpreter ([results](tools/difftest/conv3/RESULTS.md)). Neither finds a
+  disagreement on Rocq 9.3.1.
+- **The C rewrites.** [scripts/check-rewrites.sh](scripts/check-rewrites.sh)
+  checks that every `/* ORIG: … */` comment matches the upstream source at
+  the location given in `c/DISCREPANCIES.md`, and that every rewrite has an
+  entry there, so the copy cannot drift silently from upstream.
+- **The verified C in a real Rocq.** [scripts/vmbuild.sh](scripts/vmbuild.sh)
+  builds Rocq with the verified handlers in place of upstream's, and
+  [scripts/vmtest.sh](scripts/vmtest.sh) runs Rocq's test-suite on it: all
+  2376 files pass, and their outputs equal upstream's except for profiler
+  timings and one warning that wraps at a different path length.
+  [scripts/vmbench.sh](scripts/vmbench.sh) measures the cost
+  ([c/PERF.md](c/PERF.md)).
+- **The axioms.** [scripts/assumptions.sh](scripts/assumptions.sh) runs
+  `Print Assumptions` on the main theorems and fails if any axiom outside
+  the list above appears. `scripts/check.sh` runs it with the rewrite check.

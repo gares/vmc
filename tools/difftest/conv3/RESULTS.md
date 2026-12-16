@@ -71,8 +71,7 @@ the same results on both variants:
 ## Global constants, hybrid 9.3.1 (2026-12-14; superseded by the section above)
 
 `scripts/conv3diff.sh` (default variant `hybrid`, `../vmc-build-931`) with
-the constant pairs of `conv/ConstPairs.v` (PLAN.md, finding "Global
-constants"):
+the constant pairs of `conv/ConstPairs.v`:
 
 | Corpus | Pairs | AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked |
 |---|---|---|---|---|---|---|---|

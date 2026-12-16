@@ -3,8 +3,7 @@
 VMC: the Rocq VM proved Correct. The goal is to prove that the reduction
 machine implemented by `vm_compute` (the C bytecode interpreter in Rocq's
 `kernel/byterun/`) is equivalent to the reduction described by MetaRocq.
-The mechanization plan and its progress checkboxes are in [PLAN.md](PLAN.md);
-a guide to the main theorems and the files of each layer is in
+A guide to the main theorems and the files of each layer is in
 [README.theorems.md](README.theorems.md).
 
 ## Development environment
@@ -361,8 +360,8 @@ verified files declare them as `extra_deps` of the stubs (dune does not see
 an `#include`d `.c`: without it `_build` kept the copies of the first build
 and a rebuild compiled stale verified code) and compile `rocq_interp.c`
 with `-falign-jumps=32` (the alignment of the dispatch head decided a
-front-end stall costing 12-18 % on `church`/`int63`, PLAN.md finding "vmbuild
-with MAKEACCU"). Experiments of the generator, by environment variable:
+front-end stall costing 12-18 % on `church`/`int63`, see
+[c/PERF.md](c/PERF.md)). Experiments of the generator, by environment variable:
 `VMC_GLUE=rootall` (no second struct: the first struct's `atom_tbl`
 registered as a root), `VMC_GLUE=nocofix` (`rocq_makeswitchblock_cofix`
 left out of line), `VMC_CFLAGS` (extra C flags in these modes); rename the
@@ -377,8 +376,7 @@ To check what got inlined, disassemble `rocq_interprete` in the build's
 `lib/rocq-runtime/rocqworker` (`bin/rocq` is a shim without the VM):
 `objdump -d --disassemble=rocq_interprete $VMBUILD/prefix-<variant>/lib/rocq-runtime/rocqworker | grep -E 'call.*<(step_|rocq_)'`.
 
-Current results, at the 9.3.1 pin (`../vmc-build-931`; details in PLAN.md,
-findings "vmbuild at 9.3.1" and "vmbuild with MAKEACCU", and
+Current results, at the 9.3.1 pin (`../vmc-build-931`; details in
 [c/PERF.md](c/PERF.md); 81 verified opcodes since MAKEACCU): VM set 169/169 on
 `stock`, `switch`, `hybrid` and `hybrid-regs`, and all 2376 files pass on
 `stock`, `hybrid` and `hybrid-regs`, with identical outputs except Ltac
@@ -517,8 +515,7 @@ token counts are exact.
 
 ### Cost report (`scripts/proof-timing.sh`, `scripts/cost-report.sh`)
 
-Meant to run once at the very end, when everything is complete (open box in
-PLAN.md, M3). Two steps:
+Meant to run once at the very end, when everything is complete. Two steps:
 
 1. **Proof-checking CPU**: `scripts/proof-timing.sh --frontend --lock LOCK`
    compiles every `.v` of `theories/` and `c/src/proofs/**` (the files in git)

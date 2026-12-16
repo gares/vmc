@@ -32,7 +32,8 @@ depending on the workload.
 - **Trusted:** the OCaml runtime calls (`rocq_alloc_small`, `caml_alloc_shr`,
   `caml_initialize`), the stack check and reallocation (`rocq_check_stack`,
   `rocq_ensure_stack`, `realloc_rocq_stack`), and the C compiler. The full
-  list is in PLAN.md's trusted base and in `DISCREPANCIES.md`.
+  list is in [README.theorems.md](../README.theorems.md#what-is-trusted)
+  and in `DISCREPANCIES.md`.
 - **Primitive operations** (int63, floats, arrays, strings), `SUBSTINSTANCE`
   and the cofixpoint instructions are not verified yet. In the builds below
   they run upstream's code. The fixpoint instructions (`CLOSUREREC`,
@@ -218,13 +219,13 @@ state struct.
 |---|---|---|
 | Handler code (`step_<OP>`) | **Verified** | None: `hybrid-regs` runs at 0.97–1.01× `switch` (9.3.1, 81 handlers; 0.96–1.03× at 9.3.0) |
 | Inlining, LTO, register allocation | Compiler work on the verified C, so it falls under the trusted C compiler; it needs no proof change | 2× (`hybrid` against `hybrid-regs`) |
-| The generated glue in the fast builds: register↔struct copies, and the rooting of `global_data`/`atom_tbl` (in `nosync`/`regs` the struct's copies are not GC roots: trusted invariant, PLAN.md's trusted base: a handler on this struct reads them only before its first call that may collect, checked by hand for GETGLOBAL, PUSHGETGLOBAL, MAKESWITCHBLOCK; the generator finds the other readers, today MAKEACCU, and runs them on a rooted struct) | **Could be verified.** Either prove the glue, or make the verified loop itself the production interpreter so there is no glue | None, it compiles away (rooting the main struct instead would cost 0–16%) |
+| The generated glue in the fast builds: register↔struct copies, and the rooting of `global_data`/`atom_tbl` (in `nosync`/`regs` the struct's copies are not GC roots: trusted invariant: a handler on this struct reads them only before its first call that may collect, checked by hand for GETGLOBAL, PUSHGETGLOBAL, MAKESWITCHBLOCK; the generator finds the other readers, today MAKEACCU, and runs them on a rooted struct) | **Could be verified.** Either prove the glue, or make the verified loop itself the production interpreter so there is no glue | None, it compiles away (rooting the main struct instead would cost 0–16%) |
 | The verified dispatch loop (range tree) used as the real interpreter | **Could be measured and adopted.** Not measured yet: the builds above run upstream's `switch` loop calling the verified handlers | Unknown; probably close to `switch` once inlined |
 | Fixpoints | **Verified** (`vm_fix.c`); run by the 9.3.1 builds | None: included in the 9.3.1 `hybrid-regs` row |
-| Cofixpoints, primitive integers and floats | **To be verified** (M4, M5); they run upstream's code today | None expected: the same per-handler pattern |
+| Cofixpoints, primitive integers and floats | **To be verified**; they run upstream's code today | None expected: the same per-handler pattern |
 | Threaded code (computed `goto`, labels as values) | **Out of reach.** Caesium and RefinedC have no labels-as-values. The equivalence "threaded dispatch = `switch` dispatch" is a trusted assumption | 3–26% at 9.3.1 (stock against `switch`) |
 | Register pinning (`register … asm("%r15")`) | **Out of reach, and harmless:** Caesium has no register variables. It lives only in the glue, and has no semantic content | Included in the `regs` row |
-| Floating-point handlers | **Out of reach of the C proof:** Caesium has no floats. Planned as trusted specs against SpecFloat (M5) | Not measured |
+| Floating-point handlers | **Out of reach of the C proof:** Caesium has no floats. Planned as trusted specs against SpecFloat | Not measured |
 
 **Conclusion:** the only measured price of using verified code is the dispatch
 technique. Recovering it would need threaded code inside the verified loop,
@@ -246,7 +247,4 @@ RUNS=7 scripts/vmbench.sh switch hybrid hybrid-regs
 Each build takes 1–5 minutes from another variant's `_build`; run them one at
 a time (under the shared `flock`).
 
-See README.setup.md ("Rocq built with the verified interpreter") and the
-PLAN.md findings "Rocq built with the verified interpreter", "LTO and inlining
-of the verified interpreter", "Pinned registers in the verified
-interpreter" (9.3.0), "vmbuild at 9.3.1" and "vmbuild with MAKEACCU".
+See README.setup.md ("Rocq built with the verified interpreter").

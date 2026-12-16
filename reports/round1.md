@@ -1,6 +1,6 @@
 # VMC, round 1: Rocq 9.3.1's VM conversion, proved against MetaRocq
 
-*2026-12-14. Milestones M0–M3 complete; M4–M6 (cofixpoints, int63, floats, `vm_compute`) not started.*
+*2026-12-14. Infrastructure, the core fragment and the main theorems complete; cofixpoints, int63, floats and `vm_compute` not started.*
 
 ## Result
 
@@ -24,7 +24,7 @@
 
 3. **Mirror the VM.** Every model keeps the VM's data layout and dispatch decisions. The VM's own assumptions, typing above all, become explicit hypotheses, never extra checks in the model.
 4. **Verify the C, model the OCaml.**
-   - The C interpreter is verified: 82 of 141 opcodes. The rest are primitive operations, cofixpoints (both M4–M5) and `SUBSTINSTANCE` (out of scope).
+   - The C interpreter is verified: 82 of 141 opcodes. The rest are primitive operations, cofixpoints (both not yet covered) and `SUBSTINSTANCE` (out of scope).
    - The OCaml compiler (`vmbytegen`) and conversion test (`vconv`) are modelled in Rocq and validated by differential testing, not proved.
 5. **Minimal, audited C rewrites.** The C is a copy of `kernel/byterun`, changed only where Cerberus/Caesium rejects a construct or treats it as undefined behaviour.
    - Each change carries an `ORIG:` comment and a row in `c/DISCREPANCIES.md` (139 rows).
@@ -32,7 +32,7 @@
 6. **GC, split in two.** Handlers are proved against a non-moving heap with explicit `gc_step_full` steps. The rooting discipline is part of the trusted runtime specification.
 7. **Switch dispatch is verified, threaded code is trusted.** The build with the verified handlers inlined runs at 0.97–1.01× upstream's switch build and 1.04–1.23× stock (threaded) Rocq. It passes the test-suite: 2376/2376 tests on the full suite, 169/169 on the VM suite.
 8. **Typing instead of normalization.** The conversion test's re-entries into the machine (applying closures to fresh variables, match branches, fixpoint bodies) are backed by machine runs, and typing guarantees they don't go wrong. No normalization or termination hypothesis is needed.
-9. **Kept as hypotheses** (named, listed in `PLAN.md`'s trusted base):
+9. **Kept as hypotheses** (named, listed in [README.theorems.md](../README.theorems.md#what-is-trusted)):
    - `eta_inv`: eta metatheory of PCUIC. A user decision; it is research-level and not VM-specific.
    - The loader facts:
      - the global-data slots of constants;
@@ -107,10 +107,10 @@
 
 ## Next
 
-- **M4:** cofixpoints (mutable cells in L2, as decided) and primitive int63.
-- **M5:** floats.
-- **M6:** `vm_compute`, with readback.
-- **Open M3-level items, all recorded in `PLAN.md`:**
+- **Cofixpoints** (mutable cells in L2, as decided) and primitive int63.
+- **Floats.**
+- **`vm_compute`**, with readback.
+- **Open items of the integration work:**
   - a linking model for constants' global data;
   - fixpoint-valued constants;
   - the MAKESWITCHBLOCK proof step.
