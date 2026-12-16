@@ -1,19 +1,28 @@
 # tools/difftest/corpus
 
-Corpus of the differential test of the compiler model against Rocq's
-bytecode compiler. [scripts/difftest.sh](../../../scripts/difftest.sh)
-compiles these files with the plugin of [../plugin](../plugin/):
-`VMCDiff "name" t` compiles the closed term `t`, `VMCDiffOpen n "name" t`
-compiles the body of `t` under its first `n` binders, and each prints EXACT,
-OK, SKIP or DIFF for the code and the comparison of the optimiser port with
-`Genlambda.optimize`. Results: [../RESULTS.md](../RESULTS.md).
+This directory holds the corpus of the differential test of the compiler
+model. The test compiles each term twice, with Rocq's bytecode compiler and
+with the model, and compares the code.
+
+The script [scripts/difftest.sh](../../../scripts/difftest.sh) compiles these
+files with the plugin of [../plugin](../plugin/). The plugin adds two
+commands:
+
+- `VMCDiff "name" t` compiles the closed term `t`.
+- `VMCDiffOpen n "name" t` compiles the body of `t` under its first `n`
+  binders.
+
+Each command prints a verdict for the code: EXACT, OK, SKIP or DIFF. It also
+prints a verdict for the optimiser: the port of the optimiser in the model is
+compared with Rocq's `Genlambda.optimize`. The results are in
+[../RESULTS.md](../RESULTS.md).
 
 | File | Contents |
 |---|---|
-| `Tests.v` | Corpus 1: well-typed analogues of the L1 examples of [theories/Compile/Tests.v](../../../theories/Compile/Tests.v) (constructors with tags 0-6, matches, applications, free variables). |
-| `TestSuite.v` | Corpus 2: terms from Rocq's test-suite (`rocq/test-suite/`) in the fragment of the model (no constants, fixpoints, primitives or lets), e.g. a type with 257 constructors with arguments (bug 4157). |
-| `Types.v` | Corpus 3: sorts, inductive types, products, and matches with non-trivial return types (dependent matches, matches returning types or sorts). |
-| `Lets.v` | Corpus 4: local definitions (`Llet`), pre-built constant blocks (`Lval`) and the passes `simplify` and `remove_let`; the last group are the lets of variables that give the PUSHACCMANY hazard (see [../upstream/pushaccmany.v](../upstream/pushaccmany.v)). |
-| `Fix.v` | Corpus 5: fixpoints (`Lfix`, compiled to GRABREC/GRAB, CLOSUREREC and (PUSH)OFFSETCLOSURE*): recursion on any argument, mutual and nested fixpoints, free variables, partial and over-application, fixpoints in matches, let-ins between the lambdas of a body. |
-| `Consts.v` | Corpus 6: global constants (`Lconst`, GETGLOBAL with a `Reloc_getglobal`, erasure of unused arguments) and constants marked `Register Inline`, unfolded by genlambda. |
-| `Proj.v` | Corpus 6: primitive projections (`Lproj`, PROJ) of constructors, variables and accumulators. |
+| `Tests.v` | Corpus 1. Well-typed versions of the L1 examples of [theories/Compile/Tests.v](../../../theories/Compile/Tests.v): constructors with tags 0 to 6, matches, applications and free variables. |
+| `TestSuite.v` | Corpus 2. Terms taken from Rocq's test-suite (`rocq/test-suite/`) that are inside the fragment of the model, that is, without constants, fixpoints, primitives or lets. One example is a type with 257 constructors that have arguments (bug 4157). |
+| `Types.v` | Corpus 3. Sorts, inductive types and products. Matches whose return type is not trivial: dependent matches, and matches that return types or sorts. |
+| `Lets.v` | Corpus 4. Local definitions (`Llet`), constant blocks built in advance (`Lval`), and the compiler passes `simplify` and `remove_let`. The last group of terms are lets of variables. They trigger the PUSHACCMANY bug; see [../upstream/pushaccmany.v](../upstream/pushaccmany.v). |
+| `Fix.v` | Corpus 5. Fixpoints (`Lfix`), which compile to GRABREC or GRAB, CLOSUREREC and (PUSH)OFFSETCLOSURE*. It covers recursion on any argument, mutual and nested fixpoints, free variables, partial application and over-application, fixpoints inside matches, and let-ins between the lambdas of a body. |
+| `Consts.v` | Corpus 6. Global constants (`Lconst`). They compile to GETGLOBAL with a `Reloc_getglobal`, and the compiler erases their unused arguments. The file also has constants marked `Register Inline`, which genlambda unfolds. |
+| `Proj.v` | Corpus 6. Primitive projections (`Lproj`, compiled to PROJ) of constructors, of variables and of accumulators. |
