@@ -308,7 +308,7 @@ them; the next one says how each is tested.
   language of a compiler that is itself proved correct, so it needs no such
   assumption. Compiling the verified code with CompCert would not remove the
   assumption either, because Caesium and CompCert are two different models
-  of C, and no proof relates them.
+  of C, and no proof relates them (see [Related work](#related-work)).
 - **The pinned Rocq.** The development targets Rocq 9.3.1 (commit `4ae830a3`
   of the 9.3.1 backports), which contains upstream fixes the proofs rely on:
   rocq-prover/rocq#22931 (PUSHACCMANY), #22793 (large blocks allocated by
@@ -373,3 +373,28 @@ What is trusted rather than proved is checked mechanically where possible:
 - **The axioms.** [scripts/assumptions.sh](scripts/assumptions.sh) runs
   `Print Assumptions` on the main theorems and fails if any axiom outside
   the list above appears. `scripts/check.sh` runs it with the rewrite check.
+
+## Related work
+
+**Why the C code is not verified against CompCert's semantics.** CompCert
+would give a stronger result: its model of C is the source language of a
+compiler that is proved correct, so the C compiler would not need to be
+trusted. This development uses RefinedC instead, for two reasons. The first
+is proof effort. The C code has about 80 handlers and many helper
+functions, and RefinedC checks most of each one automatically. The tool
+based on CompCert's semantics, VST, needs much more manual guidance (the
+RefinedC paper, Sammler et al., PLDI 2021, compares the two). The second
+reason is the memory model. Caesium's memory model started from CompCert's,
+but they now differ on the point this code depends on. In CompCert's memory
+model, a pointer is an abstract block and an offset, with no numeric
+address, so a program cannot look at the bits of a pointer. The VM does
+this all the time, because it uses OCaml's representation of values: a word
+whose lowest bit is 1 is an integer, and a word whose lowest bit is 0 is a
+pointer to a block (`Is_long` and `Is_block` test `x & 1`). Caesium gives
+pointers concrete addresses, lets integers carry the provenance of a
+pointer, and defines casts between integers and pointers, so this code has
+a meaning there. CompCert's released memory model does not have these
+features. Research versions of it support casts between integers and
+pointers (for example Kang et al., "A formal C memory model supporting
+integer-pointer casts", PLDI 2015), but no program logic like RefinedC is
+built on them. No proof relates Caesium to CompCert C either.
