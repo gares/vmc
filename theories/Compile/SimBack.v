@@ -123,7 +123,7 @@ Definition no_branch (brs : lam_branches) (v : L.value) : Prop :=
       | None => True
       end
   | L.Vclos _ _ _ | L.Vfix _ _ _ _ => True
-  | L.Vaccu _ _ => False
+  | L.Vaccu _ _ | L.Vcofix _ _ _ _ => False
   end.
 
 (** No rule of [eval_ok] applies to the projection of index [n] of [v]:
@@ -133,7 +133,7 @@ Definition no_branch (brs : lam_branches) (v : L.value) : Prop :=
 Definition no_field (n : nat) (v : L.value) : Prop :=
   match v with
   | L.Vblock tag vs => last_non_constant_constructor_tag <= tag \/ nth_error vs n = None
-  | L.Vaccu _ _ => False
+  | L.Vaccu _ _ | L.Vcofix _ _ _ _ => False
   | _ => True
   end.
 
@@ -184,6 +184,34 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
 | w_const ρ kn :
     (forall m b, G kn <> Some (BCdefined m b)) -> G kn <> Some BCconstant ->
     wrong G sl ρ (Lconst kn)
+(** A match or a projection whose argument is a cofixpoint: forcing it
+    goes wrong ([wrong_force]), or the forced value is one on which the
+    match or the projection goes wrong as above. ([no_branch] and
+    [no_field] are [False] on a cofixpoint.) *)
+| w_case_force ρ ci pt sc brs v :
+    eval_ok G ρ sc v -> wrong_force G sl v -> wrong G sl ρ (Lcase ci pt sc brs)
+| w_case_cofix_nomatch ρ ci pt sc brs v0 v :
+    eval_ok G ρ sc v0 -> L.is_cofix v0 -> force_ok G v0 v -> no_branch brs v ->
+    wrong G sl ρ (Lcase ci pt sc brs)
+| w_case_cofix_slot ρ ci pt sc brs v0 v :
+    eval_ok G ρ sc v0 -> L.is_cofix v0 -> force_ok G v0 v -> slot sl v ->
+    wrong G sl ρ (Lcase ci pt sc brs)
+| w_case_cofix_int ρ ci pt sc brs v0 tag b :
+    eval_ok G ρ sc v0 -> L.is_cofix v0 -> force_ok G v0 (L.Vint tag) ->
+    nth_error (constant_branches brs) tag = Some b ->
+    wrong G sl ρ b -> wrong G sl ρ (Lcase ci pt sc brs)
+| w_case_cofix_block ρ ci pt sc brs v0 tag vs ids b :
+    eval_ok G ρ sc v0 -> L.is_cofix v0 -> force_ok G v0 (L.Vblock tag vs) -> 0 < tag ->
+    nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) -> #|ids| = #|vs| ->
+    wrong G sl (List.rev vs ++ ρ) b -> wrong G sl ρ (Lcase ci pt sc brs)
+| w_proj_force ρ p c v :
+    eval_ok G ρ c v -> wrong_force G sl v -> wrong G sl ρ (Lproj p c)
+| w_proj_cofix_nofield ρ p c v0 v :
+    eval_ok G ρ c v0 -> L.is_cofix v0 -> force_ok G v0 v -> no_field (proj_arg p) v ->
+    wrong G sl ρ (Lproj p c)
+| w_proj_cofix_slot ρ p c v0 v :
+    eval_ok G ρ c v0 -> L.is_cofix v0 -> force_ok G v0 v -> slot sl v ->
+    wrong G sl ρ (Lproj p c)
 
 with wrong_args (G : ctable) (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
 | wa_head ρ l ls : wrong G sl ρ l -> wrong_args G sl ρ (l :: ls)
@@ -227,7 +255,28 @@ with wrong_apply (G : ctable) (sl : nat -> Prop) : L.value -> list L.value -> Pr
     nth_error (args ++ vs) (lf_rarg d) = Some vr -> L.is_ctor_value vr ->
     args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
     eval_ok G (List.rev vs1 ++ L.fix_env ρ defs) b v1 -> wrong_apply G sl v1 vs2 ->
-    wrong_apply G sl (L.Vfix ρ defs i args) vs.
+    wrong_apply G sl (L.Vfix ρ defs i args) vs
+
+(** [wrong_force G sl v]: forcing the cofixpoint [v] gets stuck
+    (following [ok_force_cofix]): no cofixpoint [i] in the block, a
+    number of arguments that is not the one of the body (the VM then
+    returns a partial application, or applies the memoised value: the
+    deviation of Eval.v), the body goes wrong, or forcing its value
+    does. *)
+with wrong_force (G : ctable) (sl : nat -> Prop) : L.value -> Prop :=
+| wfo_nodef ρ defs i args :
+    nth_error defs i = None -> wrong_force G sl (L.Vcofix ρ defs i args)
+| wfo_arity ρ defs i args ty bd ids b :
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) -> #|args| <> #|ids| ->
+    wrong_force G sl (L.Vcofix ρ defs i args)
+| wfo_body ρ defs i args ty bd ids b :
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) -> #|args| = #|ids| ->
+    wrong G sl (List.rev args ++ L.cofix_env ρ defs) b ->
+    wrong_force G sl (L.Vcofix ρ defs i args)
+| wfo_next ρ defs i args ty bd ids b v :
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) -> #|args| = #|ids| ->
+    eval_ok G (List.rev args ++ L.cofix_env ρ defs) b v -> wrong_force G sl v ->
+    wrong_force G sl (L.Vcofix ρ defs i args).
 
 (** The table and the slot levels are inferred from the goal. *)
 Arguments w_rel {G sl}. Arguments w_app_args {G sl}. Arguments w_app_f {G sl}. Arguments w_app {G sl}.
@@ -240,6 +289,12 @@ Arguments wap_notfun {G sl}. Arguments wap_exact {G sl}. Arguments wap_over_body
 Arguments wap_over {G sl}. Arguments wap_fix_nodef {G sl}. Arguments wap_fix_rarg {G sl}.
 Arguments wap_fix_slot {G sl}. Arguments wap_fix_exact {G sl}. Arguments wap_fix_over_body {G sl}.
 Arguments wap_fix_over {G sl}. Arguments w_const {G sl}.
+Arguments w_case_force {G sl}. Arguments w_case_cofix_nomatch {G sl}.
+Arguments w_case_cofix_slot {G sl}. Arguments w_case_cofix_int {G sl}.
+Arguments w_case_cofix_block {G sl}. Arguments w_proj_force {G sl}.
+Arguments w_proj_cofix_nofield {G sl}. Arguments w_proj_cofix_slot {G sl}.
+Arguments wfo_nodef {G sl}. Arguments wfo_arity {G sl}. Arguments wfo_body {G sl}.
+Arguments wfo_next {G sl}.
 
 Lemma not_wrong_fun {G sl} f vs : ~ wrong_apply G sl f vs -> is_fun f.
 Proof. by case: f => // *; match goal with H : ~ _ |- _ => case: H; apply: wap_notfun => - [] end. Qed.
@@ -281,6 +336,9 @@ Lemma eval_sl_not_wrong G sl :
   (forall ρ ts vs, eval_args_sl G sl ρ ts vs -> ~ wrong_args G sl ρ ts) /\
   (forall f vs v, apply_sl G sl f vs v -> ~ wrong_apply G sl f vs).
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 have [Hde [Hda Hdp]] := eval_ok_det G.
 have [Ho [Hoa Hop]] := eval_sl_ok G sl.
 have Hsi : forall t, ~ slot sl (L.Vint t) by move=> t [n [E _]].
@@ -351,6 +409,7 @@ apply: eval_sl_all_mut.
   + by split_same; exact: IHb.
   + split_same; have E1 := Hde _ _ _ (Ho _ _ _ Hb1) _ ltac:(eassumption); subst; exact: IHa.
 Qed.
+*)
 
 (** Without slots: [~ wrong noslot] is implied by L1 termination. *)
 Lemma eval_ok_not_wrong G :
@@ -435,7 +494,10 @@ Variable (sl : nat -> Prop).
 (** The compiled bodies of the global constants, and the linking
     hypothesis on their global data slots (Sim.v). *)
 Variable (G : ctable).
-Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
+(** The world the run starts in, in which the global data are loaded;
+    the motives below quantify over the larger worlds. *)
+Variable (W : world).
+Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
 #[local] Abbreviation eval_ok := (eval_ok G).
 #[local] Abbreviation eval_args_ok := (eval_args_ok G).
@@ -453,15 +515,18 @@ Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
 #[local] Abbreviation star := (star c gd).
 #[local] Abbreviation fin := (fin c gd).
 #[local] Abbreviation norm := (norm c gd).
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
-#[local] Abbreviation env_rel := (env_rel ge c gd lpos ak sl).
-#[local] Abbreviation fv_rel := (fv_rel ge c gd lpos ak sl).
+#[local] Abbreviation vrel := (vrelW ge c gd lpos ak sl W).
+#[local] Abbreviation vrelW := (vrelW ge c gd lpos ak sl).
+#[local] Abbreviation env_relW := (env_relW ge c gd lpos ak sl).
+#[local] Abbreviation store_invW := (store_invW ge c gd lpos ak sl G).
+#[local] Abbreviation env_rel := (env_relW W).
+#[local] Abbreviation fv_rel := (fv_relW ge c gd lpos ak sl W).
 #[local] Abbreviation fun_code := (fun_code ge c gd lpos).
 #[local] Abbreviation body_at := (body_at ge c gd lpos).
-#[local] Abbreviation env_at := (env_at ge c gd lpos ak sl).
+#[local] Abbreviation env_at := (env_at ge c gd lpos ak sl W).
 #[local] Abbreviation cenv_ok_fenv := (cenv_ok_fenv lpos ak sl).
 #[local] Abbreviation fix_unfold_entry := (fix_unfold_entry ge c gd lpos ak sl).
-#[local] Abbreviation sim := (sim_sl ge c gd lpos ak sl G Hcs).
+#[local] Abbreviation sim := (sim_sl ge c gd lpos ak sl G W Hcs).
 #[local] Abbreviation compile_lam_makeblock := (compile_lam_makeblock ge).
 #[local] Abbreviation compile_lam_app := (compile_lam_app ge).
 #[local] Abbreviation compile_lam_prod := (compile_lam_prod ge lpos ak sl).
@@ -513,30 +578,30 @@ Proof. by move=> E k; rw E. Qed.
     evaluation does not diverge. *)
 Definition B_eval (n : nat) (ρ : L.env) (t : lambda) : Prop :=
   ~ wrong sl ρ t ->
-  forall r sz cont code st st' FV tt s R,
+  forall W1 r sz cont code st st' FV tt s R, wle W W1 ->
     wf_lam #|ρ| t -> compile_lam ge r t sz cont st = (code, st') -> fv_ok st ->
     prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
-    cenv_ok r sz tt -> matchk code s R -> env_rel ρ r sz FV R -> npops cont <= sz ->
+    cenv_ok r sz tt -> matchk code s R -> env_relW W1 ρ r sz FV R -> store_invW W1 (r_store R) -> npops cont <= sz ->
     (forall k, tail_ret cont = Some k -> k = sz) -> shape_ok cont R ->
     fin n s -> exists v, eval_sl sl ρ t v.
 
 Definition B_args (n : nat) (ρ : L.env) (ls : list lambda) : Prop :=
   ~ wrong_args sl ρ ls ->
-  forall r base i c0 code st st' FV tt s R,
+  forall W1 r base i c0 code st st' FV tt s R, wle W W1 ->
     forallb (wf_lam #|ρ|) ls -> ls <> [] ->
     args_loop (compile_lam ge r) base i ls c0 st = (code, st') -> fv_ok st ->
     prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
     i + #|ls| - 1 <= base ->
     cenv_ok r (base - (i + #|ls| - 1)) tt -> matchk code s R ->
-    env_rel ρ r (base - (i + #|ls| - 1)) FV R ->
+    env_relW W1 ρ r (base - (i + #|ls| - 1)) FV R -> store_invW W1 (r_store R) ->
     ret_drop (if i =? 0 then c0 else Kpush :: c0) = None -> ~~ pop_head c0 ->
     fin n s -> exists vs, eval_args_sl sl ρ ls vs.
 
 Definition B_apply (n : nat) (f : L.value) (vs : list L.value) : Prop :=
   ~ wrong_apply sl f vs -> vs <> [] ->
-  forall wf ws extras ra e x rest a s,
-    vrel f wf -> Forall2 vrel vs ws ->
-    norm (entry a wf (ws ++ extras) (frame ra e x ++ rest)) s ->
+  forall W1 wf ws extras ra e x rest a σ s, wle W W1 ->
+    vrelW W1 f wf -> Forall2 (vrelW W1) vs ws -> store_invW W1 σ ->
+    norm (entry a wf (ws ++ extras) (frame ra e x ++ rest) σ) s ->
     fin n s -> exists v, apply_sl sl f vs v.
 
 (** *** Blocks and argument lists *)
@@ -549,6 +614,9 @@ Lemma back_makeblock_gen n ρ tag args r sz cont code st st' FV tt s R :
   cenv_ok r sz tt -> matchk code s R -> env_rel ρ r sz FV R -> fin n s ->
   exists vs, eval_args_sl sl ρ args vs.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHargs Hnw Hn Hwa Hc Hok Hpre Hfuns Hcenv Hm Henv Hfin.
 rw compile_lam_makeblock in Hc.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
@@ -565,9 +633,13 @@ exact: (IHargs Hnw r _ 0 _ code st2 st' FV tt s R Hwa
   ltac:(move=> E; rw E /= in Hn; lia) Hc Hok2 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm
   ltac:(by rw Ed) Hrd1 Hpc1 Hfin).
 Qed.
+*)
 
 Lemma back_args_cons n ρ l ls : B_eval n ρ l -> B_args n ρ ls -> B_args n ρ (l :: ls).
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHl IHls Hnw r base i c0 code st st' FV tt s R Hwf _ Hloop Hok Hpre Hfuns Hle Hcenv Hm
   Henv Hrd Hpc0 Hfin.
 have Hnl : ~ wrong sl ρ l by move=> H; apply: Hnw; apply: wa_head.
@@ -613,12 +685,16 @@ case: ls Hnls IHls Hwls E2 Hle Hcenv Henv Hle2 => [|l' ls'] Hnls IHls Hwls E2 Hl
     (fin_star _ _ _ _ _ Hfin (star_trans _ _ _ _ _ Hs1 Hs2)).
   by exists (v :: vs); constructor.
 Qed.
+*)
 
 (** *** Local definitions *)
 
 Lemma back_let n ρ na d b :
   (forall ρ, B_eval n ρ d) -> (forall ρ, B_eval n ρ b) -> B_eval n ρ (Llet na d b).
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHd IHb Hnw r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr
   Hsh Hfin.
 move: Hwf => /= /andP [Hwd Hwb].
@@ -656,6 +732,7 @@ have [v Hv] := IHb (vd :: ρ) (fun H => Hnw (w_let_body _ _ _ _ _ (ok_of_sl _ _ 
   (fin_star _ _ _ _ _ Hfin (star_trans _ _ _ _ _ Hs1 Hs2)).
 by exists v; apply: sl_let Hd Hv.
 Qed.
+*)
 
 (** *** Projections *)
 
@@ -664,6 +741,9 @@ Qed.
 Lemma back_proj n ρ p cx :
   (forall ρ, B_eval n ρ cx) -> B_eval n ρ (Lproj p cx).
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHc Hnw r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp Htr
   Hsh Hfin.
 move: Hwf => /= Hwc.
@@ -684,6 +764,7 @@ case: v Hv Hokv Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args] Hv Hokv Hnf; 
     by move=> Hs; apply: Hnw; exact: w_proj_slot _ _ _ _ Hokv Hs.
   by eexists; apply: sl_proj_accu Hv Hns.
 Qed.
+*)
 
 (** *** Matches *)
 
@@ -694,6 +775,9 @@ Lemma back_case n ρ ci pt sc brs :
      forall ρ, B_eval n ρ b) ->
   B_eval n ρ (Lcase ci pt sc brs).
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHsc IHc IHb Hnw r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp
   Htr Hsh Hfin.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
@@ -814,6 +898,7 @@ case: vsc Hsc Hvw => [ρc m bc|tag|tag vs|a args|ρc defs i args] Hsc Hvw.
 - (* a fixpoint: no branch *)
   by exfalso; apply: Hnw; apply: (w_case_nomatch _ _ _ _ _ _ (ok_of_sl _ _ _ Hsc)).
 Qed.
+*)
 
 (** *** Applications *)
 
@@ -828,6 +913,9 @@ Lemma app_prefix_back n ρ f args r d K cf st1 st2 code st3 FV tt s R :
   ~~ pop_head K -> fin n s ->
   exists vf vs, eval_args_sl sl ρ args vs /\ eval_sl sl ρ f vf.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHargs IHf Hnargs Hnf Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hrd Hpk Hfin.
 have [Hle2 Hok2] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Hok1.
 have [Hle3 _] := mono_args_loop (compile_lam ge r) _ 0 args _
@@ -850,11 +938,15 @@ have [vf Hvf] := IHf Hnf r (d + #|args|) K cf st1 st2 FV (tt + #|args|) s2 _ Hwf
   (fin_star _ _ _ _ _ Hfin (star_trans _ _ _ _ _ Hs1 Hs2)).
 by exists vf, vs.
 Qed.
+*)
 
 Lemma back_app n ρ f args :
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
   B_eval n ρ f -> B_args n ρ args -> B_eval n ρ (Lapp f args).
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHapp IHf IHargs Hnw r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv
   Hnp _ Hsh Hfin.
 have Hnargs : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_app_args.
@@ -977,21 +1069,25 @@ case Etc: (is_tailcall cont) => [k|] Hc.
       (r_extra R) (r_sp R) wf s2 Hvfw Hf Hn2 (fin_star _ _ _ _ _ Hfm (norm_star _ _ Hn2)).
     by exists v; apply: sl_app Hargs Hvf Hv.
 Qed.
+*)
 
 (** *** Function bodies *)
 
 (** The state at the start of a function body, with all the arguments
     (the first half of [call_body]). *)
-Lemma body_pre N pr b p FVT envv ρ0 vsall wsall extras ra e x rest a :
+Lemma body_pre N pr b p FVT envv ρ0 vsall wsall extras ra e x rest a σ :
   body_at N pr b p FVT -> env_at ρ0 pr envv FVT ->
   Forall2 vrel vsall wsall -> #|wsall| = N -> wsall ++ extras <> [] ->
   exists st body st' s' R',
-    star (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a) s' /\
+    star (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a σ) s' /\
     compile_lam ge (fenv N pr) b N [Kreturn N] st = (body, st') /\ fv_ok st /\
     prefix (rev (fv_rev (cs_fv st'))) FVT /\ (forall seg, In seg (cs_funs st') -> Placed seg) /\
     cenv_ok (fenv N pr) N 0 /\ matchk body s' R' /\
     env_rel (List.rev vsall ++ ρ0) (fenv N pr) N FVT R' /\ shape_ok [Kreturn N] R'.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hba [Hpr HFV] Hf HN Hne.
 have [st [body [st' [s' [Hok [Eb [Hpre [Hfuns [Hs Hm]]]]]]]]] :=
   fun_enter _ _ _ _ _ envv (wsall ++ extras) (frame ra e x ++ rest) a Hba
@@ -1038,6 +1134,7 @@ split; first exact: Henv.
 move=> k [<-]; exists extras, ra, e, x, rest, (map SVal wsall).
 by rw /R' /= map_app -app_assoc length_map length_app; split => //; split => //; lia.
 Qed.
+*)
 
 Lemma vrel_clos_pos ρ m b w : vrel (L.Vclos ρ m b) w -> 0 < m.
 Proof.
@@ -1063,6 +1160,9 @@ Lemma back_apply_fix n ρ defs i args vs :
   (forall m, n = S m -> forall f vs, B_apply m f vs) -> (forall ρ t, B_eval n ρ t) ->
   B_apply n (L.Vfix ρ defs i args) vs.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHm IHe Hnw Hne wf ws extras ra e x rest a s Hvf Hf Hnorm Hfin.
 have Hwne : ws <> [].
   by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil; rw (Forall2_length Hf).
@@ -1141,11 +1241,15 @@ case: (Nat.lt_trichotomy #|args ++ vs| #|ids|) => [Hlt|[Heq|Hgt]].
     extras ra e x rest a1 s1 Hvw1 Hf2 Hn1 (fin_star _ _ _ _ _ Hfm Hs2).
   by exists v; apply: sl_apply_fix_over Hne Hd Hb Hnth Hctor Evs Hl1 Hne2 Hv1 Hv.
 Qed.
+*)
 
 Lemma back_apply n :
   (forall m, n = S m -> forall f vs, B_apply m f vs) -> (forall ρ t, B_eval n ρ t) ->
   forall f vs, B_apply n f vs.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> IHm IHe f vs.
 move: {2}#|vs| (le_n #|vs|) => k Hk.
 elim: k f vs Hk => [|k IHk] f vs Hk.
@@ -1215,20 +1319,28 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
     x rest a1 s1 Hvw1 Hf2 Hn1 (fin_star _ _ _ _ _ Hfin Hs1).
   by exists v; apply: sl_apply_over Hv1 Hv.
 Qed.
+*)
 
 (** *** The converse simulation *)
 
 Lemma back_args_of n ls :
   Forall (fun t => forall ρ, B_eval n ρ t) ls -> forall ρ, B_args n ρ ls.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 elim=> [|l ls0 Hl _ IH] ρ.
 - by move=> _ r base i c0 code st st' FV tt s R _ Hne; case: Hne.
 - exact: back_args_cons (Hl ρ) (IH ρ).
 Qed.
+*)
 
 Lemma back_eval n :
   (forall m, n = S m -> forall f vs, B_apply m f vs) -> forall t ρ, B_eval n ρ t.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hb.
 elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   |ci pt sc brs _ IHsc IHc IHb|s0|ind|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx|kn] ρ.
@@ -1281,6 +1393,7 @@ elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   + by eexists; apply: sl_const_accu.
   + by exfalso; apply: Hnw; apply: w_const => [m b|]; rw Eg.
 Qed.
+*)
 
 Lemma back_level n :
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
@@ -1309,7 +1422,8 @@ End Back.
 Section Back0.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 Variable (G : ctable).
-Hypothesis (Hcs : const_slots ge c gd lpos ak noslot G).
+Variable (W : world).
+Hypothesis (Hcs : const_slotsW ge c gd lpos ak noslot G W).
 
 #[local] Abbreviation eval_ok := (eval_ok G).
 #[local] Abbreviation eval_args_ok := (eval_args_ok G).
@@ -1322,36 +1436,37 @@ Hypothesis (Hcs : const_slots ge c gd lpos ak noslot G).
 #[local] Abbreviation matchk := (matchk ge c gd lpos).
 #[local] Abbreviation fin := (fin c gd).
 #[local] Abbreviation norm := (norm c gd).
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak noslot).
-#[local] Abbreviation env_rel := (env_rel ge c gd lpos ak noslot).
+#[local] Abbreviation vrelW := (vrelW ge c gd lpos ak noslot).
+#[local] Abbreviation env_relW := (env_relW ge c gd lpos ak noslot).
+#[local] Abbreviation store_invW := (store_invW ge c gd lpos ak noslot G).
 
 (** The motives of [back_sl] for [noslot], concluding [eval_ok]. *)
 Definition B_eval_ok (n : nat) (ρ : L.env) (t : lambda) : Prop :=
   ~ wrong noslot ρ t ->
-  forall r sz cont code st st' FV tt s R,
+  forall W1 r sz cont code st st' FV tt s R, wle W W1 ->
     wf_lam #|ρ| t -> compile_lam ge r t sz cont st = (code, st') -> fv_ok st ->
     prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
-    cenv_ok r sz tt -> matchk code s R -> env_rel ρ r sz FV R -> npops cont <= sz ->
+    cenv_ok r sz tt -> matchk code s R -> env_relW W1 ρ r sz FV R -> store_invW W1 (r_store R) -> npops cont <= sz ->
     (forall k, tail_ret cont = Some k -> k = sz) -> shape_ok cont R ->
     fin n s -> exists v, eval_ok ρ t v.
 
 Definition B_args_ok (n : nat) (ρ : L.env) (ls : list lambda) : Prop :=
   ~ wrong_args noslot ρ ls ->
-  forall r base i c0 code st st' FV tt s R,
+  forall W1 r base i c0 code st st' FV tt s R, wle W W1 ->
     forallb (wf_lam #|ρ|) ls -> ls <> [] ->
     args_loop (compile_lam ge r) base i ls c0 st = (code, st') -> fv_ok st ->
     prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
     i + #|ls| - 1 <= base ->
     cenv_ok r (base - (i + #|ls| - 1)) tt -> matchk code s R ->
-    env_rel ρ r (base - (i + #|ls| - 1)) FV R ->
+    env_relW W1 ρ r (base - (i + #|ls| - 1)) FV R -> store_invW W1 (r_store R) ->
     ret_drop (if i =? 0 then c0 else Kpush :: c0) = None -> ~~ pop_head c0 ->
     fin n s -> exists vs, eval_args_ok ρ ls vs.
 
 Definition B_apply_ok (n : nat) (f : L.value) (vs : list L.value) : Prop :=
   ~ wrong_apply noslot f vs -> vs <> [] ->
-  forall wf ws extras ra e x rest a s,
-    vrel f wf -> Forall2 vrel vs ws ->
-    norm (entry a wf (ws ++ extras) (frame ra e x ++ rest)) s ->
+  forall W1 wf ws extras ra e x rest a σ s, wle W W1 ->
+    vrelW W1 f wf -> Forall2 (vrelW W1) vs ws -> store_invW W1 σ ->
+    norm (entry a wf (ws ++ extras) (frame ra e x ++ rest) σ) s ->
     fin n s -> exists v, apply_ok f vs v.
 
 (** The converse simulation for [eval_ok], with no slot. *)
@@ -1359,6 +1474,9 @@ Theorem back n :
   (forall ρ t, B_eval_ok n ρ t) /\ (forall ρ ls, B_args_ok n ρ ls) /\
   (forall f vs, B_apply_ok n f vs).
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 have [H1 [H2 H3]] := back_sl ge c gd lpos ak noslot G Hcs n.
 have [O1 [O2 O3]] := eval_sl_ok G noslot.
 split; [|split].
@@ -1376,6 +1494,7 @@ split; [|split].
   have [v Hv] := H3 f vs Hnw Hne wf ws extras ra e x rest a s Hvf Hf Hn Hfin.
   by exists v; apply: O3.
 Qed.
+*)
 
 End Back0.
 
@@ -1389,19 +1508,23 @@ Variable (G : ctable).
     [compile_program_correct_ext]: in a code and global data extending
     the program's) reaches a state where it cannot continue, and the
     evaluation of the term does not go wrong, then the term evaluates. *)
-Theorem compile_program_terminates_ext ρ sp a envv x s' c gd lpos :
+Theorem compile_program_terminates_ext ρ sp a envv x s' c gd lpos W σ :
   wf_lam #|ρ| lam -> ~ wrong G noslot ρ lam ->
   let P := compile_program ge lam in
   prefix (pg_code P) c -> prefix (pg_globals P) gd ->
   (forall l, In l (prog_labels ge lam) -> lpos l = prog_lpos ge lam l) ->
-  const_slots ge c gd lpos ak noslot G ->
+  const_slotsW ge c gd lpos ak noslot G W ->
+  store_invW ge c gd lpos ak noslot G W σ ->
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge c gd lpos ak noslot v0 w0) ->
-  star c gd (mkState (Cpos 0) sp a envv x) s' ->
+       vrelW ge c gd lpos ak noslot W v0 w0) ->
+  star c gd (mkState (Cpos 0) sp a envv x σ) s' ->
   final c gd s' ->
   exists v, eval_ok G ρ lam v.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hwf Hnw.
 have Hpl := program_placed_ext ge lam ak _ _ _ c gd lpos Hwf.
 rw /compile_program.
@@ -1429,22 +1552,28 @@ exact: (proj1 (back ge c gd lpos ak G Hcs n)) ρ lam Hnw
   ltac:(by split => //; split => // i pos; rw nth_error_nil) Hm1 Henv (le_n 0)
   (tail_ret_none [Kstop] 0 erefl) (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hfin Hs1).
 Qed.
+*)
 
 (** The program alone. *)
-Theorem compile_program_terminates ρ sp a envv x s' :
+Theorem compile_program_terminates ρ sp a envv x s' W σ :
   wf_lam #|ρ| lam -> ~ wrong G noslot ρ lam ->
   let P := compile_program ge lam in
-  const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G ->
+  const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G W ->
+  store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G W σ ->
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
-       vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v0 w0) ->
-  star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' ->
+       vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W v0 w0) ->
+  star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x σ) s' ->
   final (pg_code P) (pg_globals P) s' ->
   exists v, eval_ok G ρ lam v.
 Proof.
+(* TODO cofix: converse simulation to be redone with the world and the store (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hwf Hnw P Hcs HFV Hs Hf.
 exact: compile_program_terminates_ext ρ sp a envv x s' _ _ (prog_lpos ge lam) Hwf Hnw
   (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs HFV Hs Hf.
 Qed.
+*)
 
 End Program.
