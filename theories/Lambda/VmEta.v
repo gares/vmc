@@ -76,26 +76,9 @@ Context (wfΣ : wf Σ).
 
 (** ** [clos_prod] *)
 
-(** A well-typed function of at least one argument has a type that reduces
-    to a product. *)
-Lemma lam_like_type_prod Γ n t T :
-  lam_like Σ (S n) t -> Σ ;;; Γ |- t : T -> exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
-Proof.
-  move=> /lam_like_shape [[na [A [b Hs]]]|[ind [c [u [args [mib [oib [cdecl [tag [Hs [Hi Hlt]]]]]]]]]]] HT.
-  - have [Hr] := sred_red Σ Γ [] _ _ Hs; rw !subst_empty in Hr.
-    exact: lambda_type_prod wfΣ _ _ _ _ _ (subject_reduction _ _ _ _ _ wfΣ HT Hr).
-  - have [Hr] := sred_red Σ Γ [] _ _ Hs; rw !subst_empty in Hr.
-    exact: ctor_partial_type_prod wfΣ _ _ _ _ _ _ _ _ _ _ Hi Hlt
-      (subject_reduction _ _ _ _ _ wfΣ HT Hr).
-Qed.
-
+(** [VmInv.clos_term_type_prod], from [VmInv.lam_like_type_prod]. *)
 Theorem clos_prod_of_wf : clos_prod.
-Proof.
-  move=> Γ t T [ρ [n [b Hd]]] HT.
-  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | |]; subst.
-  case: n Hn HL Hd => [|n] Hn HL Hd; first lia.
-  exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ HL) HT.
-Qed.
+Proof. exact: clos_term_type_prod. Qed.
 
 Context (Hinv : eta_inv Σ).
 (** monomorphic inductive types, for [em_frame_proj] and the spines with
@@ -110,28 +93,6 @@ Lemma em_relevance_of_inv Γ Γ2 A1 A2 s1 s2 :
 Proof. by move=> Hc H1 H2 [H]; exact: ei_relevance _ Hinv _ _ _ _ _ _ Hc H1 H2 H. Qed.
 
 (** ** [em_fun] *)
-
-Lemma red_sort Γ s t : red Σ Γ (tSort s) t -> t = tSort s.
-Proof.
-  move=> H; move Es: (tSort s) H => u H.
-  elim: H Es => [x y Hxy Ex|x Ex|x y z _ IH1 _ IH2 Ex] //.
-  - subst x; inversion Hxy.
-    by destruct args using rev_ind; [discriminate|rw mkApps_app in H; discriminate].
-  - by move: (IH1 Ex) => Ey; subst y; apply: IH2.
-Qed.
-
-(** The codomain of a product compared by the VM is a type, hence none of
-    its reducts is denoted by a closure: what [Conv.cod_not_clos] needs for
-    the cumulativity of products. It holds of [R_vm] by typing alone. *)
-Lemma R_vm_prod_cod Γ na1 A1 B1 t2 c1 :
-  R_vm Σ Γ (tProd na1 A1 B1) t2 -> ∥ red Σ (Γ ,, vass na1 A1) B1 c1 ∥ -> ~ clos_term Σ c1.
-Proof.
-  move=> [Γ2 [T1 [T2 [_ [[H1] _]]]]] [Hr] Hc.
-  have [s1 [s2 [_ [HB _]]]] := inversion_Prod Σ wfΣ H1.
-  have Hc1 := subject_reduction _ _ _ _ _ wfΣ HB Hr.
-  have [na [A [B [Hp]]]] := clos_prod_of_wf _ _ _ Hc Hc1.
-  by move: (red_sort _ _ _ Hp).
-Qed.
 
 Lemma type_sort_of Δ T t : Σ ;;; Δ |- t : T -> exists s, ∥ Σ ;;; Δ |- T : tSort s ∥.
 Proof. by move=> /(validity (wfΣ := wfΣ)) [_ [s [Hs _]]]; exists s. Qed.

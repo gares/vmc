@@ -6,6 +6,9 @@
     test of tools/difftest/conv3/ (the checker is extracted and run inside
     Rocq on the words of real VM values), and proves it sound:
     [conv3_check_sound] says that [VConv] implies a [conv3] derivation.
+    As [conv3], the checker takes the conversion problem [pb] ([Conv] or
+    [Cumul]) of [vconv.ml] and passes it at the same places: [cv], [cwhd],
+    [cfun] and [catom] have it, and [sort_convb pb] compares two sorts.
 
     ** Parameters
 

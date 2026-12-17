@@ -20,6 +20,8 @@
       finite, so the term evaluates ([eval_ok], hence [eval]).
     - Then the theorem with [Hterm].
 
+    The conversion theorems take the conversion problem [pb] of the
+    originals and conclude [pbη pb] ([=η] for [Conv], [≤η] for [Cumul]).
     The theorems are stated with the same hypotheses as the originals, with
     [Hterm] replaced by [Hsafe1 : ~ wrong ρ lam], and conclude, besides the
     original conclusion, that L1 evaluates. [SimBack.eval_ok_not_wrong]:

@@ -82,7 +82,13 @@
       instances do not occur in L1 values (only monomorphic inductive
       types are translated), so the polymorphic branches of [conv_atom]
       ([convert_instances], [convert_inductives pb], the one other use of
-      [pb], and [conv_arguments ~from:1]) are left out.
+      [pb], and [conv_arguments ~from:1]) are left out. [Vconv.vm_conv]
+      first tests the two terms syntactically ([Constr.leq_constr_univs]
+      for CUMUL, [eq_constr_univs] for CONV) and answers "convertible"
+      without running the VM when the test succeeds; this pre-check is
+      not modelled, which is harmless for soundness: it only accepts terms
+      that are equal up to the universe constraints, hence related by
+      [pbη pb], and the theorems are about the answers of the VM's test.
     - {b [branch_arg] after the upstream fix.} [branch_arg] mirrors
       [Vmvalues.branch_arg] after rocq-prover/rocq PR #22811 (issue #22760;
       in Rocq 9.3.1 and 9.4): Rocq 9.3.0 gives the arguments of constructors
@@ -161,7 +167,8 @@
     on, collected in the record [vm_inv] and documented field by field:
     scoping, typing of each side (up to the types of assumptions: that is
     what evaluation needs), subject reduction, eta (both sides of a
-    function comparison have a product type), products, constructors (same
+    function comparison have a product type), products (and their
+    codomains are not functions, [inv_prod_cod]), constructors (same
     tag means same constructor, with convertible parameters), and neutral
     terms (once the parts below a frame are convertible, the frames are
     comparable; for a match: same universe instance, convertible
@@ -213,7 +220,7 @@
     (cumulativity does not cross an abstraction): its statement is
     [sound_fun], and [prod_sound], its only user for [Cumul], needs that
     the codomain of a product does not evaluate to a closure
-    ([cod_not_clos]). *)
+    ([cod_not_clos], from [vm_inv]'s [inv_prod_cod]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
@@ -638,6 +645,16 @@ Record vm_inv (R : context -> term -> term -> Prop) : Prop := {
     R Γ (tProd na1 A1 B1) (tProd na2 A2 B2) ->
     R Γ A1 A2 /\
     (conv_sq Γ A1 A2 -> eq_binder_annot na1 na2 /\ R (Γ ,, vass na1 A1) B1 B2);
+  (** the codomain of a compared product does not reduce to a function (a
+      term denoted by a closure): it is a type. [vconv.ml] passes [pb]
+      under all the binders of the two codomain closures
+      ([conv_fun env pb], [decompose_vfun2]), i.e. it compares for
+      cumulativity the bodies of the closures applied to as many fresh
+      variables as the smaller arity; cumulativity does not cross an
+      abstraction, so this is sound only because a codomain, applied to
+      its one variable, is never again a closure *)
+  inv_prod_cod Γ na1 A1 B1 t2 c1 :
+    R Γ (tProd na1 A1 B1) t2 -> ∥ red Σ (Γ ,, vass na1 A1) B1 c1 ∥ -> ~ clos_term c1;
   (** constructors with the same tag and the same number of arguments are
       the same constructor of the same inductive type, with convertible
       parameters (the VM compares tags only) *)
@@ -1212,18 +1229,13 @@ Qed.
 (** The codomain of a compared product is a type, and its reducts are not
     denoted by closures (abstractions and partially applied constructors
     have product types). *)
-(* TODO pb: new lemma, needed by [prod_sound] for [Cumul] ([sound_fun]
-   claims nothing on two closures, so [conv_fun Cumul] on the codomains
-   needs that they do not evaluate to closures). It does not follow from
-   the fields of [vm_inv]: [inv_wt] types the product in a context with
-   possibly fewer let-bodies, where the reduction to [c1] need not exist.
-   It is the statement of a field to add to [vm_inv], true of [R_vm] by
-   typing alone ([VmEta.R_vm_prod_cod], proved) *)
 Lemma cod_not_clos Ξ na1 A1 B1 t2 c1 K w1 :
   R Ξ (tProd na1 A1 B1) t2 -> ∥ red Σ (Ξ ,, vass na1 A1) B1 c1 ∥ ->
   den K w1 c1 -> is_clos w1 -> False.
 Proof.
-Admitted.
+  move=> HR12 Hr Hd Hcl.
+  exact: (inv_prod_cod _ _ HR _ _ _ _ _ _ HR12 Hr (den_is_clos _ _ _ Hd Hcl)).
+Qed.
 
 Lemma peel_nonclos k j v v' : peel k j v v' -> ~~ is_clos v -> j = 0 /\ v' = v.
 Proof. by case=> // [[ρ [n [b [-> _]]]]]. Qed.

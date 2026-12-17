@@ -20,4 +20,4 @@ test on memory words. For an overview of all the layers, see
 | [Progress.v](Progress.v) | The converse: if a memory state represents an abstract state that can step, then the memory state can make a handler step too. |
 | [Boundary.v](Boundary.v) | Conditions that the handlers need on the instruction they run. They hold at the start of every instruction of compiled code. |
 | [Safe.v](Safe.v) | Proves the precondition of the C loop, `vm_safe_full`, from the fact that the abstract machine never gets stuck (`vm_safe_full_of_l2`). |
-| [ConvL3.v](ConvL3.v) | `conv3`, a model of the VM's conversion test (`vconv.ml`) on memory words. When the test runs code in the machine, this file runs the memory-level machine. |
+| [ConvL3.v](ConvL3.v) | `conv3`, a model of the VM's conversion test (`vconv.ml`) on memory words, for a conversion problem `pb` (`Conv` or `Cumul`). When the test runs code in the machine, this file runs the memory-level machine. |

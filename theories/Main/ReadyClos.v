@@ -14,7 +14,7 @@
       ([swok]) is [vready], by induction on values. A closure denoting a
       function of [n] arguments ([lam_like]) is [clos_typed]: its source
       applied to [n] fresh variables is typed under [n] binders
-      ([lam_like_spine], by [VmEta.lam_like_type_prod]: the type of such a
+      ([lam_like_spine], by [VmInv.lam_like_type_prod]: the type of such a
       function reduces to a product). The codomain closure of a product
       has arity 1 (a function of more arguments would have a product as
       type, not a sort). A stuck match is [sw_typed] by the typing of the

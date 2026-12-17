@@ -11,7 +11,7 @@
       the context of the match; its value is [typed_at]. Otherwise it is a
       λ-abstraction of exactly [#|pcontext p|] binders: its code cannot
       merge more binders, since a function of more arguments ([lam_like],
-      [VmEta.lam_like_type_prod]) would have a type reducing to a product,
+      [VmInv.lam_like_type_prod]) would have a type reducing to a product,
       not a sort. Its value is a closure that is [clos_typed]: applied to
       fresh variables it runs code for the return type, typed in the
       context extended by the instantiated predicate context
@@ -34,7 +34,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICRedTypeIrrelevance.
 From VMC.Compile Require Import Sim SimBack Progress.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote OtrInst ConvLift Conv Canonical
-  OptimizeCorrect VmEta CtableSound.
+  OptimizeCorrect VmInv VmEta CtableSound.
 From VMC.Main Require Import ReentrySwitch ReadyDefs.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.

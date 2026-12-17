@@ -86,6 +86,10 @@
       Frames of different kinds are never compared (the VM's
       [compare_stack]): [frame_rel] is trivial on them, and [em_frame_app],
       [em_frame_case] are stated on two frames of the same kind.
+    - [inv_prod_cod] ([R_vm_cod_not_clos]): the codomain of a product is a
+      type ([inversion_Prod]), so are its reducts (subject reduction), and
+      a term denoted by a closure has a product type
+      ([clos_term_type_prod]), which is not a sort. No eta metatheory.
     - [inv_fix] ([R_vm_fix], fixpoints): [inversion_Fix] on both sides:
       the types of the functions are types (the "both types" case of
       [R_vm]); once they are eta-convertible, the relevances of the
@@ -117,7 +121,7 @@
     ([clos_term]). A closure denotes only a function ([Otr.lam_like]:
     an abstraction or a constructor missing arguments, up to reduction),
     so a well-typed term denoted by a closure has a product type
-    ([VmEta.clos_prod_of_wf]). (Before this restriction, the closure of
+    ([clos_term_type_prod], [VmEta.clos_prod_of_wf]). (Before this restriction, the closure of
     code [Lapp (Lrel 1) [Lrel 0]] denoted the variable [tRel 0], so
     [em_fun] would have given a product type to [x : SProp]: [eta_meta]
     and [vm_inv Σ R_vm] were false for every [Σ].) [vm_inv Σ R_vm] now
@@ -132,7 +136,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICRedTypeIrrelevance PCUICClosedTyp PCUICInversion PCUICConversion PCUICSR
   PCUICValidity PCUICWeakeningTyp.
 From VMC.Spec Require Import ConvEta ConvEtaWeak EtaInv.
-From VMC.Lambda Require Import Syntax Otr Translate Denote Conv.
+From VMC.Lambda Require Import Syntax Otr Translate Denote Conv ClosProd.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -241,6 +245,53 @@ Proof.
   have [_ [s2 [_ [_ HB2]]]] := typing_Prod_inv _ _ _ _ _ H2.
   exists (Γ2 ,, vass na2 A2), (tSort s1), (tSort s2); split; first exact: ctx_eta_cons.
   by split; [|split]; [constructor..|right; exists s1, s2].
+Qed.
+
+(** *** [inv_prod_cod]: the codomain of a product is not a function *)
+
+(** A well-typed function of at least one argument has a type that reduces
+    to a product. *)
+Lemma lam_like_type_prod Γ n t T :
+  lam_like Σ (S n) t -> Σ ;;; Γ |- t : T -> exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
+Proof.
+  move=> /lam_like_shape [[na [A [b Hs]]]|[ind [c [u [args [mib [oib [cdecl [tag [Hs [Hi Hlt]]]]]]]]]]] HT.
+  - have [Hr] := sred_red Σ Γ [] _ _ Hs; rw !subst_empty in Hr.
+    exact: lambda_type_prod wfΣ _ _ _ _ _ (subject_reduction _ _ _ _ _ wfΣ HT Hr).
+  - have [Hr] := sred_red Σ Γ [] _ _ Hs; rw !subst_empty in Hr.
+    exact: ctor_partial_type_prod wfΣ _ _ _ _ _ _ _ _ _ _ Hi Hlt
+      (subject_reduction _ _ _ _ _ wfΣ HT Hr).
+Qed.
+
+(** A well-typed term denoted by a closure has a type that reduces to a
+    product. *)
+Lemma clos_term_type_prod Γ t T :
+  clos_term Σ t -> Σ ;;; Γ |- t : T -> exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
+Proof.
+  move=> [ρ [n [b Hd]]] HT.
+  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | |]; subst.
+  case: n Hn HL Hd => [|n] Hn HL Hd; first lia.
+  exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ HL) HT.
+Qed.
+
+Lemma red_sort Γ s t : red Σ Γ (tSort s) t -> t = tSort s.
+Proof.
+  move=> H; move Es: (tSort s) H => u H.
+  elim: H Es => [x y Hxy Ex|x Ex|x y z _ IH1 _ IH2 Ex] //.
+  - subst x; inversion Hxy.
+    by destruct args using rev_ind; [discriminate|rw mkApps_app in H; discriminate].
+  - by move: (IH1 Ex) => Ey; subst y; apply: IH2.
+Qed.
+
+(** The codomain of a product is a type, and so are its reducts: none is
+    denoted by a closure. By typing alone (inversion, subject reduction). *)
+Lemma R_vm_cod_not_clos Γ na1 A1 B1 t2 c1 :
+  R_vm Γ (tProd na1 A1 B1) t2 -> ∥ red Σ (Γ ,, vass na1 A1) B1 c1 ∥ -> ~ clos_term Σ c1.
+Proof.
+  move=> [Γ2 [T1 [T2 [_ [[H1] _]]]]] [Hr] Hc.
+  have [s1 [s2 [_ [HB _]]]] := inversion_Prod Σ wfΣ H1.
+  have Hc1 := subject_reduction _ _ _ _ _ wfΣ HB Hr.
+  have [na [A [B [Hp]]]] := clos_term_type_prod _ _ _ Hc Hc1.
+  by move: (red_sort _ _ _ Hp).
 Qed.
 
 (** The eta-metatheory fact the binder annotations need. *)
@@ -618,6 +669,7 @@ Proof.
   - move=> Γ na1 A1 B1 na2 A2 B2 HR; split; first exact: R_vm_prod_dom wfΣ _ _ _ _ _ _ _ HR.
     move=> HA; split; last exact: R_vm_prod_cod wfΣ _ _ _ _ _ _ _ HR HA.
     exact: R_vm_prod_annot wfΣ _ _ _ _ _ _ _ (em_relevance Heta) HR HA.
+  - exact: (R_vm_cod_not_clos wfΣ).
   - exact: R_vm_ctor.
   - exact: R_vm_frame.
   - exact: R_vm_fix.

@@ -6,7 +6,12 @@
     [Vm.type_of_switch]) and [run_switch] ([cb_cons]:
     [Vm.branch_of_switch]). [conv_val_with A E B] is the same relation with
     those premises replaced by [A], [E] and [B]; [conv_val] is
-    [conv_val_with apply eval run_switch] ([conv_with_conv]).
+    [conv_val_with apply eval run_switch] ([conv_with_conv]). The
+    conversion problem [pb] ([Conv] or [Cumul]) is the first index of
+    [conv_val_with], [conv_whd_with], [conv_fun_with] and
+    [conv_atom_with], at the places where [Conv.conv_val] has it, and the
+    theorems below hold for every [pb] (their conclusion is [pbη pb],
+    Spec/CumulEta.v).
 
     [conv_val_m] instantiates them with an L1 run that the VM can carry
     out ([apply_ok], [eval_ok], [run_switch_ok]: the block arities agree)

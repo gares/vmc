@@ -12,7 +12,8 @@
     - [slice_theorem_full_halting_typed], [slice_closed_full_halting_typed];
     - [vm_conv_sound_halting_typed], [vm_conv_sound_closed_halting_typed],
       [vm_conv_sound_m_halting_typed]: each compared term is well typed in a
-      context of the length of [Γ] ([vm_inv]'s [inv_wt]). *)
+      context of the length of [Γ] ([vm_inv]'s [inv_wt]); as the originals,
+      they take a conversion problem [pb] and conclude [pbη pb]. *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
