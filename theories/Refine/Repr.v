@@ -186,6 +186,7 @@ Section repr.
     rs_env : repr_val (st_heap σ) (M.st_env s) (st_env σ);
     rs_extra : st_extra σ = Z.of_nat (M.st_extra s);
   }.
+  (* The store [M.st_store s] is not constrained: see "The store" below. *)
 
   (** The heap may grow (allocation) without changing what is represented. *)
   Lemma repr_state_weaken σ s h' :
@@ -196,6 +197,32 @@ Section repr.
     - exact: repr_stack_weaken Hst.
     - exact: repr_val_weaken Ha.
     - exact: repr_val_weaken He.
+  Qed.
+
+  (** ** The store
+
+      The cofixpoint accumulators of L2 ([Vref], the cells of the store
+      [M.st_store]) have no representation yet: no rule of [repr_val]
+      relates a [Vref], and [repr_state] does not constrain the store. A
+      represented value is thus read without the store, and the
+      refinement lemmas hold for the L2 steps that leave the store
+      unchanged (every step but CLOSURECOFIX, SETFIELD, and ACCUMULATE on
+      a cofixpoint atom). *)
+  Lemma repr_sfield h v w st i : repr_val h v w → sfield st v i = field v i.
+  Proof. by case. Qed.
+
+  Lemma repr_accu_args h cp info a args w st :
+    repr_val h (Vclos cp info (a :: args)) w → accu_args st (Vclos cp info (a :: args)) = Some args.
+  Proof. done. Qed.
+
+  (** ACCUMULATE that leaves the store unchanged builds an immutable
+      accumulator. *)
+  Lemma alloc_accu_same (st : store) cp info fs v :
+    alloc_accu st cp info fs = (v, st) → v = Vclos cp info fs.
+  Proof.
+    rw /alloc_accu. case: fs => [|a args]; first by case.
+    case: is_cofix_atom; last by case.
+    case=> _ /(f_equal (@length _)). rw length_app /=. lia.
   Qed.
 
   (** ** Blocks of mutually recursive closures *)

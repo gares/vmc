@@ -56,15 +56,16 @@ Section sim_full.
       [repr_gd], a non-empty one has it in its first step. *)
   Theorem vm_run_gd_refine σ σ' s r :
     repr_state acc_pc fw σ s → rtc vm_step_gd σ σ' → final prog σ' r → safe prog gd s →
+    store_const prog gd s →
     ∃ s', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
           repr_val acc_pc fw (st_heap σ') (M.st_accu s') r.
   Proof.
-    move=> Hr Hrun Hfin Hsafe.
+    move=> Hr Hrun Hfin Hsafe Hsto.
     case: (rtc_inv _ _ Hrun) => [E|[σ1 [[Hgd Hst] Hrest]]].
     - subst σ'. case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr Hfin) => Hh Hv.
       exists s. split; [exact: M.star_refl|by split].
     - apply: (vm_run_full_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall
-                _ _ _ _ Hr Hgd _ Hfin Hsafe).
+                _ _ _ _ Hr Hgd _ Hfin Hsafe Hsto).
       apply: rtc_l; first exact Hst.
       apply: (rtc_subrel vm_step_gd); last exact Hrest. by move=> ? ? [].
   Qed.

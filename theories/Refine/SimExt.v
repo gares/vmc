@@ -105,17 +105,17 @@ Section sim_ext.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count
-          M.code_val M.block_index field M.fields_from M.pushaccmany_fill Nat.leb Nat.ltb
+          M.code_val M.block_index field sfield M.fields_from M.pushaccmany_fill Nat.leb Nat.ltb
           Z.leb Z.ltb Z.shiftr Z.land Z.modulo Z.pow].
 
   Theorem handler_x_refine op σ0 σ' : handler_x prog op σ0 σ' →
-    ∀ pc2 sp accu env extra o,
+    ∀ pc2 sp accu env extra sto o,
     pc_ok op pc2 (st_pc σ0) →
     Forall2 (repr_item (st_heap σ0)) sp (st_stack σ0) →
     repr_val (st_heap σ0) accu (st_accu σ0) →
     repr_val (st_heap σ0) env (st_env σ0) →
     st_extra σ0 = Z.of_nat extra →
-    M.step prog gd (M.mkState pc2 sp accu env extra) = Some o →
+    M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
     ∃ s', o = M.Continue s' ∧ repr_state σ' s'.
   Proof.
     case=> {op σ0 σ'}
@@ -138,7 +138,7 @@ Section sim_ext.
       |op n pc stk accu3 env3 x h Hmem
       |pc stk accu3 env3 x h n Hn
       |pc stk accu3 env3 x h n Hn]
-      pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep; subst x.
+      pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep; subst x.
     (* PUSHACC1..PUSHACC7 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
@@ -261,11 +261,12 @@ Section sim_ext.
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
       split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
-        (case Ev: field => [v|] // [<-]; eexists; split; first done;
+        (rw (repr_sfield _ _ _ _ _ _ _ Ha); case Ev: field => [v|] // [<-]; eexists; split; first done;
          split => //=; exact: field_repr' Ha Hb Hw Ev).
     (* GETFIELD *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
+      rw (repr_sfield _ _ _ _ _ _ _ Ha).
       case Ev: field => [v|] // [<-]; eexists; split; first done.
       split => //=. exact: field_repr' Ha Hb Hw Ev.
     (* CONST0..CONST3 *)
@@ -290,22 +291,27 @@ Section sim_ext.
 
   (** ** One step, slice and further handlers *)
 
+  (** As [step_refine], for the L2 steps that leave the store unchanged. *)
   Theorem step_all_refine σ σ' s o :
     repr_state σ s → step_all prog σ σ' → M.step prog gd s = Some o →
+    (∀ s', o = M.Continue s' → M.st_store s' = M.st_store s) →
     ∃ s', o = M.Continue s' ∧ repr_state σ' s'.
   Proof.
-    case: s => pc2 sp accu env extra [/= Hpc Hst Ha He Hx] [op [Hop [Hh|Hh]]].
-    - exact: (handler_refine _ _ _ _ prog_int32 _ _ _ Hh _ _ _ _ _ _
-                (pc_ok_repr _ _ _ _ _ _ Hpc Hop)).
-    - exact: (handler_x_refine _ _ _ Hh _ _ _ _ _ _ (pc_ok_repr _ _ _ _ _ _ Hpc Hop)).
+    case: s => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx] [op [Hop [Hh|Hh]]].
+    - move=> Hstep Hsto.
+      exact: (handler_refine _ _ _ _ prog_int32 _ _ _ Hh _ _ _ _ _ _ _
+                (pc_ok_repr _ _ _ _ _ _ Hpc Hop) Hst Ha He Hx Hstep (λ _, Hsto)).
+    - move=> Hstep _; move: Hstep. exact: (handler_x_refine _ _ _ Hh _ _ _ _ _ _ _ (pc_ok_repr _ _ _ _ _ _ Hpc Hop)).
   Qed.
 
   Corollary step_all_refine_rel σ σ' s :
     repr_state σ s → step_all prog σ σ' → (∃ o, M.step_rel prog gd s o) →
+    (∀ s', M.step_rel prog gd s (M.Continue s') → M.st_store s' = M.st_store s) →
     ∃ s', M.step_rel prog gd s (M.Continue s') ∧ repr_state σ' s'.
   Proof.
-    move=> Hr Hs [o /M.step_sound Ho].
-    case: (step_all_refine _ _ _ _ Hr Hs Ho) => s' [? Hr']; subst.
+    move=> Hr Hs [o /M.step_sound Ho] Hsto.
+    case: (step_all_refine _ _ _ _ Hr Hs Ho) => [s1 E|s' [? Hr']]; subst.
+    { apply: Hsto. exact: M.step_complete. }
     exists s'. split=> //. exact: M.step_complete.
   Qed.
 
@@ -326,25 +332,28 @@ Section sim_ext.
   (** ** Runs of the interpreter (handlers and collections) *)
 
   Theorem vm_star_refine σ σ' s :
-    repr_state σ s → rtc (vm_step prog) σ σ' → safe prog gd s →
+    repr_state σ s → rtc (vm_step prog) σ σ' → safe prog gd s → store_const prog gd s →
     ∃ s', M.star prog gd s s' ∧ repr_state σ' s'.
   Proof.
-    move=> Hr Hrtc. elim: Hrtc s Hr => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] s Hr Hsafe.
+    move=> Hr Hrtc. elim: Hrtc s Hr => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] s Hr Hsafe Hsto.
     - exists s. split=> //. exact: M.star_refl.
-    - case: (step_all_refine_rel _ _ _ Hr H12 (Hsafe s (M.star_refl _ _ _))) => s2 [Hs2 Hr2].
-      case: (IH s2 Hr2) => [s' Hs'|s3 [Hs3 Hr3]].
+    - case: (step_all_refine_rel _ _ _ Hr H12 (Hsafe s (M.star_refl _ _ _))
+               (λ s', Hsto s s' (M.star_refl _ _ _))) => s2 [Hs2 Hr2].
+      case: (IH s2 Hr2) => [s' Hs'| |s3 [Hs3 Hr3]].
       + apply: Hsafe. exact: M.star_step Hs2 Hs'.
+      + move=> s' s'' Hs'. apply: Hsto. exact: M.star_step Hs2 Hs'.
       + exists s3. split=> //. exact: M.star_step Hs2 Hs3.
-    - exact: IH (gc_step_refine _ _ _ Hr H12) Hsafe.
+    - exact: IH (gc_step_refine _ _ _ Hr H12) Hsafe Hsto.
   Qed.
 
   Theorem vm_run_refine σ σ' s r :
     repr_state σ s → rtc (vm_step prog) σ σ' → final prog σ' r → safe prog gd s →
+    store_const prog gd s →
     ∃ s', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
           repr_val (st_heap σ') (M.st_accu s') r.
   Proof.
-    move=> Hr Hrtc Hfin Hsafe.
-    case: (vm_star_refine _ _ _ Hr Hrtc Hsafe) => s' [Hs' Hr'].
+    move=> Hr Hrtc Hfin Hsafe Hsto.
+    case: (vm_star_refine _ _ _ Hr Hrtc Hsafe Hsto) => s' [Hs' Hr'].
     case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr' Hfin) => Hh Hv. by exists s'.
   Qed.
 End sim_ext.

@@ -237,7 +237,7 @@ Section sim_switch.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count
-          M.code_val M.block_index field tag_of M.fields_from M.saved_stack M.is_accu proj_atom
+          M.code_val M.block_index field sfield tag_of M.fields_from M.saved_stack M.is_accu proj_atom
           Nat.leb Nat.ltb Z.leb Z.ltb Z.eqb Z.shiftr Z.land Z.modulo Z.pow].
 
   (** The lookup of the block inserted [n] levels below the top. *)
@@ -246,29 +246,29 @@ Section sim_switch.
     repeat (rw lookup_insert_eq; done) || (rw lookup_insert_ne; last set_solver).
 
   Theorem handler_y_refine op σ0 σ' : handler_y prog acc_pc gdp op σ0 σ' →
-    ∀ pc2 sp accu env extra o,
+    ∀ pc2 sp accu env extra sto o,
     pc_ok op pc2 (st_pc σ0) →
     Forall2 (repr_item (st_heap σ0)) sp (st_stack σ0) →
     repr_val (st_heap σ0) accu (st_accu σ0) →
     repr_val (st_heap σ0) env (st_env σ0) →
     st_extra σ0 = Z.of_nat extra →
     repr_gd (st_heap σ0) →
-    M.step prog gd (M.mkState pc2 sp accu env extra) = Some o →
+    M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
     ∃ s', o = M.Continue s' ∧ repr_state σ' s'.
   Proof.
     case=> {op σ0 σ'}
       [pc stk accu3 env3 x h tofs sofs annot sz bm tm fm atom t bg gbl a sv h1 bt bw bz ba bc
-         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h ofs Hofs pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h size Hsize pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h ofs Hofs pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h size Hsize pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
       |pc stk accu3 env3 x h n ba abl w b c e x' rest Hn Hn0 Hx0 Eat Hba Hw Hdrop Hb
-         pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Htg Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+         pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Htg Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
       |pc stk accu3 env3 x h n bm fm atom t ba bc Hn Hn0 -> Hbm Hatom Ht Ht6 Ht7 Nab Hba Hbc
-         pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hgd Hstep
+         pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
       |||||||||||||||]; try subst x.
     (* MAKESWITCHBLOCK *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
@@ -276,12 +276,13 @@ Section sim_switch.
       rw fetch_operand Htofs; simpl_exec. rw fetch_operand Hsofs; simpl_exec.
       rw (fetch_count_of _ _ _ Hannot Hannot0); simpl_exec.
       rw (fetch_count_of _ _ _ Hsz Hsz0); simpl_exec.
+      rw (repr_sfield _ _ _ _ _ _ _ Ha).
       case Ef: (field accu 2) => [atom2|] //=.
       have Hat := field_repr' _ _ _ _ _ _ _ Ha Hbm Hatom Ef.
       case Et: (tag_of atom2) => [t2|] //=.
       have Et2 := word_tag_repr _ _ _ _ _ Hat Ht Et. subst t2.
-      have -> : ((t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag))%bool = false.
-      { apply/orb_false_iff; split; apply/Z.eqb_neq; [exact Ht6|exact Ht7]. }
+      have -> : (t =? atom_cofix_tag) = false by apply/Z.eqb_neq.
+      have -> : (t =? atom_cofixevaluated_tag) = false by apply/Z.eqb_neq.
       simpl_exec.
       case Eg: (nth_error gd (Z.to_nat annot)) => [a2|] //=.
       case: Hgd => Hgd _. rw Egd in Hgd.
@@ -348,7 +349,7 @@ Section sim_switch.
     (* MAKEACCU (SimFix.v) *)
     - have Hwa := atbl_entry _ _ _ _ _ Hgd Eat Hba Hw.
       exact: (refine_makeaccu prog gd acc_pc fw _ _ _ _ _ _ _ _ _ _ _ _ _ Hn Hn0 Hx0 Hwa Hdrop Hb
-                _ _ _ _ _ _ Hpc Hst Ha He eq_refl Hstep).
+                _ _ _ _ _ _ _ Hpc Hst Ha He eq_refl Hstep).
     (* PROJ, not on an accumulator *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
@@ -360,12 +361,13 @@ Section sim_switch.
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
       rw (is_accu_block _ _ _ _ Ha Hbm) /=.
+      rw (repr_sfield _ _ _ _ _ _ _ Ha).
       case Ef: (field accu 2) => [atom2|] //=.
       have Hat := field_repr' _ _ _ _ _ _ _ Ha Hbm Hatom Ef.
       case Et: (tag_of atom2) => [t2|] //=.
       have Et2 := word_tag_repr _ _ _ _ _ Hat Ht Et. subst t2.
-      have -> : ((t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag))%bool = false.
-      { apply/orb_false_iff; split; apply/Z.eqb_neq; [exact Ht6|exact Ht7]. }
+      have -> : (t =? atom_cofix_tag) = false by apply/Z.eqb_neq.
+      have -> : (t =? atom_cofixevaluated_tag) = false by apply/Z.eqb_neq.
       move=> [<-].
       have Hbc' : <[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h !! bc = None.
       { rw lookup_insert_ne //. }
@@ -409,16 +411,17 @@ Section sim_switch.
   Theorem step_full_refine σ σ' s o :
     repr_state σ s → repr_gd (st_heap σ) → step_full prog acc_pc gdp σ σ' →
     M.step prog gd s = Some o →
+    (∀ s', o = M.Continue s' → M.st_store s' = M.st_store s) →
     ∃ s', o = M.Continue s' ∧ repr_state σ' s' ∧ repr_gd (st_heap σ').
   Proof.
-    move=> Hr Hgd [op [Hop Hh]] Hstep.
+    move=> Hr Hgd [op [Hop Hh]] Hstep Hsto.
     have Hgd' : repr_gd (st_heap σ') := handler_full_gd _ _ _ Hh Hgd.
     case: Hh => [Hh|Hh].
     - case: (step_all_refine prog gd acc_pc fw prog_acc prog_int32 σ σ' s o Hr
-               (ex_intro _ op (conj Hop Hh)) Hstep) => s' [? ?].
+               (ex_intro _ op (conj Hop Hh)) Hstep Hsto) => s' [? ?].
       by exists s'.
-    - case: s Hr Hstep => pc2 sp accu env extra [/= Hpc Hst Ha He Hx] Hstep.
-      case: (handler_y_refine _ _ _ Hh _ _ _ _ _ _ (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop)
+    - case: s Hr Hstep {Hsto} => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx] Hstep.
+      case: (handler_y_refine _ _ _ Hh _ _ _ _ _ _ _ (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop)
                Hst Ha He Hx Hgd Hstep) => s' [? ?].
       by exists s'.
   Qed.
@@ -426,10 +429,12 @@ Section sim_switch.
   Corollary step_full_refine_rel σ σ' s :
     repr_state σ s → repr_gd (st_heap σ) → step_full prog acc_pc gdp σ σ' →
     (∃ o, M.step_rel prog gd s o) →
+    (∀ s', M.step_rel prog gd s (M.Continue s') → M.st_store s' = M.st_store s) →
     ∃ s', M.step_rel prog gd s (M.Continue s') ∧ repr_state σ' s' ∧ repr_gd (st_heap σ').
   Proof.
-    move=> Hr Hgd Hs [o /M.step_sound Ho].
-    case: (step_full_refine _ _ _ _ Hr Hgd Hs Ho) => s' [? Hr']; subst.
+    move=> Hr Hgd Hs [o /M.step_sound Ho] Hsto.
+    case: (step_full_refine _ _ _ _ Hr Hgd Hs Ho) => [s1 E|s' [? Hr']]; subst.
+    { apply: Hsto. exact: M.step_complete. }
     exists s'. split=> //. exact: M.step_complete.
   Qed.
 
@@ -450,27 +455,30 @@ Section sim_switch.
 
   Theorem vm_star_full_refine σ σ' s :
     repr_state σ s → repr_gd (st_heap σ) → rtc (vm_step_full prog acc_pc gdp) σ σ' →
-    safe prog gd s →
+    safe prog gd s → store_const prog gd s →
     ∃ s', M.star prog gd s s' ∧ repr_state σ' s' ∧ repr_gd (st_heap σ').
   Proof.
-    move=> Hr Hgd Hrtc. elim: Hrtc s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] s Hr Hgd Hsafe.
+    move=> Hr Hgd Hrtc.
+    elim: Hrtc s Hr Hgd => {σ σ'} [σ|σ1 σ2 σ3 [H12|H12] _ IH] s Hr Hgd Hsafe Hsto.
     - exists s. split=> //. exact: M.star_refl.
-    - case: (step_full_refine_rel _ _ _ Hr Hgd H12 (Hsafe s (M.star_refl _ _ _)))
+    - case: (step_full_refine_rel _ _ _ Hr Hgd H12 (Hsafe s (M.star_refl _ _ _))
+               (λ s', Hsto s s' (M.star_refl _ _ _)))
         => s2 [Hs2 [Hr2 Hgd2]].
-      case: (IH s2 Hr2 Hgd2) => [s' Hs'|s3 [Hs3 Hr3]].
+      case: (IH s2 Hr2 Hgd2) => [s' Hs'| |s3 [Hs3 Hr3]].
       + apply: Hsafe. exact: M.star_step Hs2 Hs'.
+      + move=> s' s'' Hs'. apply: Hsto. exact: M.star_step Hs2 Hs'.
       + exists s3. split=> //. exact: M.star_step Hs2 Hs3.
-    - case: (gc_step_full_refine _ _ _ Hr Hgd H12) => Hr2 Hgd2. exact: IH Hr2 Hgd2 Hsafe.
+    - case: (gc_step_full_refine _ _ _ Hr Hgd H12) => Hr2 Hgd2. exact: IH Hr2 Hgd2 Hsafe Hsto.
   Qed.
 
   Theorem vm_run_full_refine σ σ' s r :
     repr_state σ s → repr_gd (st_heap σ) → rtc (vm_step_full prog acc_pc gdp) σ σ' →
-    final prog σ' r → safe prog gd s →
+    final prog σ' r → safe prog gd s → store_const prog gd s →
     ∃ s', M.star prog gd s s' ∧ M.step_rel prog gd s' (M.Halt s') ∧
           repr_val (st_heap σ') (M.st_accu s') r.
   Proof.
-    move=> Hr Hgd Hrtc Hfin Hsafe.
-    case: (vm_star_full_refine _ _ _ Hr Hgd Hrtc Hsafe) => s' [Hs' [Hr' _]].
+    move=> Hr Hgd Hrtc Hfin Hsafe Hsto.
+    case: (vm_star_full_refine _ _ _ Hr Hgd Hrtc Hsafe Hsto) => s' [Hs' [Hr' _]].
     case: (final_refine prog gd acc_pc fw prog_acc _ _ _ Hr' Hfin) => Hh Hv. by exists s'.
   Qed.
 End sim_switch.

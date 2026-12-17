@@ -1133,6 +1133,22 @@ destruct op; cbn iota beta zeta;
 all: by move=> Hn; have /Nat.ltb_ge -> : (n' <= n)%nat by apply: Hn; auto.
 Qed.
 
+(** Only MAKESWITCHBLOCK and PROJ force a cofixpoint. *)
+Lemma decode_force c p op i p' n n' :
+  fetch c p = Some (Z.of_nat (opcode_number op)) -> decode c (Cpos p) = Some (i, p') ->
+  is_force i n n' = true -> op = MAKESWITCHBLOCK \/ op = PROJ.
+Proof.
+move=> Hf. rw /decode Hf opcode_of_word_number'.
+destruct op; cbn iota beta zeta;
+  repeat match goal with
+         | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
+         | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
+         | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
+         | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         end;
+  move=> H; try discriminate H; injection H as <- <-; move=> //= _; auto.
+Qed.
+
 Lemma cstar_star c gd s n s' n' : cstar c gd s n s' n' -> star c gd s s'.
 Proof.
 elim=> [s1 n1|s1 n1 s2 s3 n3 Hst _ IH]; first exact: star_refl.

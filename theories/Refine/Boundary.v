@@ -227,6 +227,12 @@ case: op {Hop Hf}; rw /l2_dyn; cbn beta iota zeta; try by move=> *.
 (* SWITCH, PUSHFIELDS, GETFIELD0/1, GETFIELD, MAKESWITCHBLOCK: the same condition *)
 all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|] //=);
           by move=> [<- _] H).
+(* MAKESWITCHBLOCK, PROJ: the atom of a value with a field is read without
+   the store *)
+all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|] //=);
+          move=> [<- _] /= [H1 H2]; split=> //;
+          first [ by move=> atom /(sfield_field (M.st_store s)); exact: H1
+                | by move=> Hacc atom /(sfield_field (M.st_store s)); exact: H1 ]).
 - (* RESTART *)
   move=> [<- <-] /= H cp info fvs Ee. case: (H _ _ _ Ee) => [Hle|[w [Hw Hle]]]; first lia.
   have := small_fetch' _ _ Hw. lia.

@@ -175,13 +175,13 @@ Section sim_fix.
 
   (** The L2 step from a state represented by [σ0] is represented by [σ']. *)
   Definition refines (op : opcode) (σ0 σ' : state) : Prop :=
-    ∀ pc2 sp accu env extra o,
+    ∀ pc2 sp accu env extra sto o,
     pc_ok op pc2 (st_pc σ0) →
     Forall2 (repr_item (st_heap σ0)) sp (st_stack σ0) →
     repr_val (st_heap σ0) accu (st_accu σ0) →
     repr_val (st_heap σ0) env (st_env σ0) →
     st_extra σ0 = Z.of_nat extra →
-    M.step prog gd (M.mkState pc2 sp accu env extra) = Some o →
+    M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
     ∃ s', o = M.Continue s' ∧ repr_state σ' s'.
 
   Ltac dec Hf :=
@@ -214,7 +214,7 @@ Section sim_fix.
     env3 = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
     refines op (St pc stk accu3 env3 x h) (St pc stk w env3 x h).
   Proof.
-    move=> Hmem -> Hk Hbe Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hmem -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
     { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
     split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
@@ -227,7 +227,7 @@ Section sim_fix.
     env3 = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
     refines op (St pc stk accu3 env3 x h) (St pc (accu3 :: stk) w env3 x h).
   Proof.
-    move=> Hmem -> Hk Hbe Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hmem -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
     { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
     split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
@@ -240,7 +240,7 @@ Section sim_fix.
     env3 = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
     refines ENVACC (St pc stk accu3 env3 x h) (St (pc + 1) stk w env3 x h).
   Proof.
-    move=> Hn Hn0 -> Hk Hbe Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hn Hn0 -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
     case Ev: field => [v|] // [<-]; eexists; split; first done.
     split => //=. apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hw _ Ev); lia.
@@ -251,7 +251,7 @@ Section sim_fix.
     env3 = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
     refines PUSHENVACC (St pc stk accu3 env3 x h) (St (pc + 1) (accu3 :: stk) w env3 x h).
   Proof.
-    move=> Hn Hn0 -> Hk Hbe Hw pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hn Hn0 -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
     case Ev: field => [v|] // [<-]; eexists; split; first done.
     split => //=; [by constructor|apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hw _ Ev); lia].
@@ -278,7 +278,7 @@ Section sim_fix.
       (St (pc + 2) (take (Z.to_nat size - 1) (drop (Z.to_nat (k + first + 3)) bl.(blk_fields)) ++
                     accu3 :: stk) w env3 x h).
   Proof.
-    move=> Hfirst Hsize Hfirst0 Hsize1 -> Hk Hbe Hw Hlen pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hfirst Hsize Hfirst0 Hsize1 -> Hk Hbe Hw Hlen pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf.
     rw (fetch_count_of _ _ _ Hfirst Hfirst0); simpl_exec.
     rw (fetch_count_of _ _ _ Hsize); last lia. simpl_exec.
@@ -299,7 +299,7 @@ Section sim_fix.
   Lemma refine_offsetclosure0 pc stk accu3 env3 x h :
     refines OFFSETCLOSURE0 (St pc stk accu3 env3 x h) (St pc stk env3 env3 x h).
   Proof.
-    move=> pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
     case Ev: M.offset_closure => [v|] // [<-]. rw (offset_closure_0 _ _ Ev).
     eexists; split; first done. by split.
@@ -308,7 +308,7 @@ Section sim_fix.
   Lemma refine_pushoffsetclosure0 pc stk accu3 env3 x h :
     refines PUSHOFFSETCLOSURE0 (St pc stk accu3 env3 x h) (St pc (accu3 :: stk) env3 env3 x h).
   Proof.
-    move=> pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
     case Ev: M.offset_closure => [v|] // [<-]. rw (offset_closure_0 _ _ Ev).
     eexists; split; first done. split => //=. by constructor.
@@ -318,7 +318,7 @@ Section sim_fix.
     env3 = ptr_word be k →
     refines OFFSETCLOSURE1 (St pc stk accu3 env3 x h) (St pc stk (ptr_word be (k - 3)) env3 x h).
   Proof.
-    move=> -> pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
     case Ev: M.offset_closure => [v|] // [<-].
     eexists; split; first done. split => //=.
@@ -329,7 +329,7 @@ Section sim_fix.
     env3 = ptr_word be k →
     refines PUSHOFFSETCLOSURE1 (St pc stk accu3 env3 x h) (St pc (accu3 :: stk) (ptr_word be (k - 3)) env3 x h).
   Proof.
-    move=> -> pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
     case Ev: M.offset_closure => [v|] // [<-].
     eexists; split; first done. split => //=; first by constructor.
@@ -340,7 +340,7 @@ Section sim_fix.
     operand prog pc = Some n → env3 = ptr_word be k →
     refines OFFSETCLOSURE (St pc stk accu3 env3 x h) (St (pc + 1) stk (ptr_word be (k - 3 * n)) env3 x h).
   Proof.
-    move=> Hn -> pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hn -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf.
     case: (Z.leb_spec 0 n) => Hn0; last by rw (fetch_count_neg _ _ _ Hn).
     rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec. rw /M.closure_ofs.
@@ -355,7 +355,7 @@ Section sim_fix.
     refines PUSHOFFSETCLOSURE (St pc stk accu3 env3 x h)
       (St (pc + 1) (accu3 :: stk) (ptr_word be (k - 3 * n)) env3 x h).
   Proof.
-    move=> Hn -> pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hn -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf.
     case: (Z.leb_spec 0 n) => Hn0; last by rw (fetch_count_neg _ _ _ Hn).
     rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec. rw /M.closure_ofs.
@@ -373,7 +373,7 @@ Section sim_fix.
     bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) →
     refines GRABREC (St pc stk accu3 env3 x h) (St (pc + 2) stk accu3 (ptr_word be (k + info - 2)) x h).
   Proof.
-    move=> Hrp Hrx Hw Hacc -> Hk Hbe Hinfo pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep. subst x.
+    move=> Hrp Hrx Hw Hacc -> Hk Hbe Hinfo pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep. subst x.
     start Hpc Hstep Hf. move: Hstep; dec Hf.
     rw (fetch_count_of _ _ _ Hrp); last lia. simpl_exec.
     have -> : (Z.to_nat rp <=? extra)%nat = true by apply Nat.leb_le; lia.
@@ -398,7 +398,7 @@ Section sim_fix.
       (St c rest (WPtr b) e x'
           (<[b := Block Closure_tag (WCode (pc - 2) :: WInt 2 :: env3 :: take (Z.to_nat (1 + x)) stk)]> h)).
   Proof.
-    move=> Hrp Hrx Hx0 Hdrop Hb pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep. subst x.
+    move=> Hrp Hrx Hx0 Hdrop Hb pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep. subst x.
     start Hpc Hstep Hf.
     have Hr0 : 0 ≤ rp by lia.
     have E1 : Z.to_nat (1 + Z.of_nat extra) = S extra by lia.
@@ -433,7 +433,7 @@ Section sim_fix.
       (St c rest (WPtr b) e x'
          (<[b := Block Closure_tag (WCode acc_pc :: WInt 2 :: w :: take (Z.to_nat (x + 1)) stk)]> h)).
   Proof.
-    move=> Hn Hn0 Hx0 Hw Hdrop Hb pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep. subst x.
+    move=> Hn Hn0 Hx0 Hw Hdrop Hb pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep. subst x.
     start Hpc Hstep Hf.
     have E1 : Z.to_nat (Z.of_nat extra + 1) = S extra by lia.
     rw E1 in Hdrop *.
@@ -474,7 +474,7 @@ Section sim_fix.
       (St c stk3 (WPtr b3) e x'
           (<[b3 := Block Closure_tag (WCode acc_pc :: WInt 2 :: WPtr b2 :: rest)]> h2)).
   Proof.
-    move=> Hrp Hrx Estk Hla Hlr Hacc Hb1 HC1 Hb2 HC2 Hb3 pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hrp Hrx Estk Hla Hlr Hacc Hb1 HC1 Hb2 HC2 Hb3 pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     subst x stk. start Hpc Hstep Hf. move: Hstep; dec Hf.
     rw (fetch_count_of _ _ _ Hrp); last lia. simpl_exec.
     have -> : (Z.to_nat rp <=? extra)%nat = true by apply Nat.leb_le; lia.
@@ -573,7 +573,7 @@ Section sim_fix.
                    take (Z.to_nat nv) (if bool_decide (0 < nv)%Z then accu3 :: stk else stk) ++ [WPtr bt])]> h1)).
   Proof.
     set stk' := (if bool_decide (0 < nv)%Z then accu3 :: stk else stk).
-    move=> Hnf Hnv Hst0 Hnf0 Hnv0 Hst1 Hlen Hbt HC Hbc pc2 sp accu env extra o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hnf Hnv Hst0 Hnf0 Hnv0 Hst1 Hlen Hbt HC Hbc pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
     subst x. start Hpc Hstep Hf. move: Hstep; dec Hf.
     rw (fetch_count_of _ _ _ Hnf); last lia. simpl_exec.
     rw (fetch_count_of _ _ _ Hnv Hnv0); simpl_exec.
