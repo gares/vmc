@@ -41,8 +41,7 @@
       [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_rtbl].)
     - [conv_ready Σ k v]: the L1 value [v] is a value of the fragment the
       L3 model reads (no fixpoint; every stuck match is stuck on an
-      accumulator; the non-constant constructors of matched inductive
-      types have tags below 245, as [Sim.vr_block] requires), and every
+      accumulator), and every
       re-entry [vconv.ml] may make on it, and on the results, recursively,
       terminates in L1 with an [_ok] run (an evaluation respecting block
       arities, which the machine can carry out): the application of a
@@ -87,6 +86,14 @@ Qed.
 
 End Aux.
 
+(** The fields [whd_val] reads in the block of a constructor of tag [tag]
+    with the fields [vs]: [vs], preceded for a nested block (a tag from 245
+    on, [Emit.block_val]) by the integer [tag - 245] of its field 0. The
+    tag it reads is [Nat.min tag 245]. *)
+Definition nest_fields (tag : nat) (vs : list value) : list value :=
+  if tag <? last_non_constant_constructor_tag then vs
+  else Vint (tag - last_non_constant_constructor_tag) :: vs.
+
 (** ** L1 readiness of a value for the comparison *)
 
 Section Ready.
@@ -119,7 +126,6 @@ with atom_ready : nat -> atom -> Prop :=
     conv_ready k (Vaccu a args) ->
     (exists vt, eval_ok ρ pt vt) ->
     (forall vt, eval_ok ρ pt vt -> conv_ready k vt) ->
-    (forall tag ar, In (tag, ar) (Conv.rtbl Σ ci) -> 0 < ar -> tag < last_non_constant_constructor_tag) ->
     (forall tag ar, In (tag, ar) (Conv.rtbl Σ ci) ->
        exists w, run_switch_ok ρ brs (branch_arg k tag ar) w) ->
     (forall tag ar w, In (tag, ar) (Conv.rtbl Σ ci) ->
@@ -135,7 +141,6 @@ Definition switch_ready (k : nat) (ci : case_info) (ρ : env) (pt : lambda) (brs
     : Prop :=
   (exists vt, eval_ok ρ pt vt) /\
   (forall vt, eval_ok ρ pt vt -> conv_ready k vt) /\
-  (forall tag ar, In (tag, ar) (Conv.rtbl Σ ci) -> 0 < ar -> tag < last_non_constant_constructor_tag) /\
   (forall tag ar, In (tag, ar) (Conv.rtbl Σ ci) ->
      exists w, run_switch_ok ρ brs (branch_arg k tag ar) w) /\
   (forall tag ar w, In (tag, ar) (Conv.rtbl Σ ci) ->
@@ -277,7 +282,9 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (h : heap) (d : whd3) (v : v
   | W3prod dw cw =>
       exists vd vc, v = Vblock 0 [vd; vc] /\ rreads R sl h dw vd /\ rreads R sl h cw vc
   | W3block t fs =>
-      exists vs, v = Vblock (Z.to_nat t) vs /\ (0 < t)%Z /\ Forall2 (rreads R sl h) fs vs
+      exists tag vs, v = Vblock tag vs /\ 0 < tag /\
+        t = Z.of_nat (Nat.min tag last_non_constant_constructor_tag) /\
+        Forall2 (rreads R sl h) fs (nest_fields tag vs)
   | W3fun f => rreads R sl h f v /\ exists ρ n b, v = Vclos ρ n b
   | W3accu w a stk =>
       rreads R sl h w v /\ exists la args lh lstk, v = Vaccu la args /\

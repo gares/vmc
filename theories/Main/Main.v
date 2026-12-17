@@ -99,7 +99,7 @@
       linked bodies satisfy the compiler's side conditions, so that the
       static checks cover their code (it holds when no body is linked).
     - [Hwf1], [Hwf2] ([wf_lam #|Γ| li]): the compiler's side conditions
-      (immediate constant tags, fewer than 245 non-constant constructors,
+      (immediate constant tags, sizes that fit the operands of SWITCH,
       scoping); to be derived from the well-formedness of the inductive
       declarations of [Σ] and the translation.
     - [Hterm1], [Hterm2] (L1 termination, [exists v, eval (ccode Σ) (rel_env #|Γ|) li v]):
@@ -218,7 +218,7 @@ apply: eval_ok_all => /=.
 - move=> *; econstructor; eauto.
 - by move=> ρ c; rw ren_sconst; constructor.
 - by move=> *; apply: ok_fix.
-- move=> ρ p c tag vs v _ IH Hn; apply: ok_proj IH _; by rw nth_error_map Hn.
+- move=> ρ p c tag vs v _ IH Ht Hn; apply: ok_proj IH Ht _; by rw nth_error_map Hn.
 - move=> ρ p c a args _ IH; exact: ok_proj_accu IH.
 - move=> ρ kn m b v Hk _ IH; exact: ok_const Hk IH.
 - move=> ρ kn Hk; exact: ok_const_accu.

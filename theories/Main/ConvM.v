@@ -179,6 +179,29 @@ Scheme conv_val_with_mut := Induction for conv_val_with Sort Prop
   with conv_args_with_mut := Induction for conv_args_with Sort Prop
   with conv_fix_with_mut := Induction for conv_fix_with Sort Prop.
 
+(** Two constructor blocks compared as [whd_val] reads them
+    ([ConvL3Read.nest_fields]: the same tag up to 245, and for nested
+    blocks the tag in field 0 before the fields). *)
+Lemma conv_whd_with_nest k tag1 tag2 vs1 vs2 :
+  0 < tag1 ->
+  Nat.min tag1 last_non_constant_constructor_tag = Nat.min tag2 last_non_constant_constructor_tag ->
+  conv_args_with k
+    (if tag1 <? last_non_constant_constructor_tag then vs1
+     else Vint (tag1 - last_non_constant_constructor_tag) :: vs1)
+    (if tag2 <? last_non_constant_constructor_tag then vs2
+     else Vint (tag2 - last_non_constant_constructor_tag) :: vs2) ->
+  conv_whd_with k (Vblock tag1 vs1) (Vblock tag2 vs2).
+Proof.
+move=> H0; rw /last_non_constant_constructor_tag.
+case: (Nat.ltb_spec tag1 245) => H1; case: (Nat.ltb_spec tag2 245) => H2 Em Ha; try lia.
+- have Et : tag2 = tag1 by lia.
+  by subst tag2; apply: cww_block.
+- inversion Ha as [|? ? ? ? ? Hv Ha']; subst.
+  inversion Hv as [? ? ? Hw]; subst.
+  have Et : tag2 = tag1 by inversion Hw; subst => //; lia.
+  by subst tag2; apply: cww_block.
+Qed.
+
 End With.
 
 Section Mono.

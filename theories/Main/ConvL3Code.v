@@ -274,7 +274,7 @@ Lemma vrel_clos_pos (R : rside) sl h v p info env w :
     closure_arity (rs_prog ge R) p (2 + length env) = Some (Z.of_nat n).
 Proof.
 rw /rs_vrel /rrepr => Hv Hr Hnofix.
-inversion Hv; subst.
+inversion Hv; subst; try block_val_absurd.
 - (* vr_clos *)
   match goal with H : fun_code _ _ _ _ _ _ _ _, H' : is_true (wf_lam _ _) |- _ =>
     rename H into Hf; rename H' into Hwf end.

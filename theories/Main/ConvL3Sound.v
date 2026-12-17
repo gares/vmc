@@ -71,7 +71,7 @@ apply: value_atom_ind.
 - by [].
 - move=> acc ci ρ pt brs IHacc _ k args Hr.
   inversion Hr as [| | |? ? ? Ha _ _]; subst.
-  inversion Ha as [| | | |k0 a'' args'' ci0 ρ0 pt0 brs0 Hr' _ _ _ _ _|]; subst.
+  inversion Ha as [| | | |k0 a'' args'' ci0 ρ0 pt0 brs0 Hr' _ _ _ _|]; subst.
   split; first by move=> [? [_ []]].
   exact: IHacc _ _ _ erefl Hr'.
 - by [].
@@ -248,9 +248,14 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
 - (* cw3_const *)
   by move=> k h1 h2 n v1 v2 [-> _] [-> _] *; apply: cww_const.
 - (* cw3_block *)
-  move=> k h1 h2 tag fs1 fs2 _ IH v1 v2 [vs1 [-> [Ht Hf1]]] [vs2 [-> [_ Hf2]]] Hg1 Hg2 Hy1 Hy2.
-  apply: cww_block; first lia.
-  apply: IH => //; [exact: ready_block Hy1|exact: ready_block Hy2].
+  move=> k h1 h2 tag fs1 fs2 _ IH v1 v2 [t1 [vs1 [-> [Ht [Et1 Hf1]]]]]
+    [t2 [vs2 [-> [_ [Et2 Hf2]]]]] Hg1 Hg2 Hy1 Hy2.
+  apply: conv_whd_with_nest => //; first by apply: Nat2Z.inj; rw -Et1.
+  apply: IH => //; rw /nest_fields.
+  + case: Nat.ltb => /=; first exact: ready_block Hy1.
+    by move=> v [<-|Hv]; [exact: cr_int|exact: ready_block Hy1 v Hv].
+  + case: Nat.ltb => /=; first exact: ready_block Hy2.
+    by move=> v [<-|Hv]; [exact: cr_int|exact: ready_block Hy2 v Hv].
 - (* cw3_accu *)
   move=> k h1 w1 a1 s1 h2 w2 a2 s2 _ IH v1 v2
     [_ [la1 [args1 [lh1 [ls1 [E1 [Ew1 [Ha1 Hs1]]]]]]]]
@@ -378,12 +383,12 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   have [lt [la [lrt' [E [Et [Ea Ert]]]]]] := rtbl_z_cons _ _ _ _ Elrt; subst lrt tag ar.
   have Hin1 : In (lt, la) (Conv.rtbl Σ ci1) by apply: Hin; left.
   have Hin2 : In (lt, la) (Conv.rtbl Σ ci2) by rw -Ec.
-  have [_ [_ [Htag1 [Hex1 Hall1]]]] := Hs1; have [_ [_ [Htag2 [Hex2 Hall2]]]] := Hs2.
+  have [_ [_ [Hex1 Hall1]]] := Hs1; have [_ [_ [Hex2 Hall2]]] := Hs2.
   have [w1 Hw1] := Hex1 _ _ Hin1; have [w2 Hw2] := Hex2 _ _ Hin2.
   have [Hr1 Hg1'] := reentry_branch ge D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1
-    Hsw1 Han1 Hg1 (Htag1 _ _ Hin1) Hb1 Has1 (run_switch_ok_sl _ _ _ _ _ Hw1).
+    Hsw1 Han1 Hg1 Hb1 Has1 (run_switch_ok_sl _ _ _ _ _ Hw1).
   have [Hr2 Hg2'] := reentry_branch ge D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2
-    Hsw2 Han2 Hg2 (Htag2 _ _ Hin2) Hb2 Has2 (run_switch_ok_sl _ _ _ _ _ Hw2).
+    Hsw2 Han2 Hg2 Hb2 Has2 (run_switch_ok_sl _ _ _ _ _ Hw2).
   apply: (cbw_cons _ _ _ _ _ _ _ _ _ _ _ _ _ w1 w2).
   + by split => //; apply: (machine_branch_of_ok ge Σ (so_const_gd _ _ _ _ HR1)).
   + by split => //; apply: (machine_branch_of_ok ge Σ (so_const_gd _ _ _ _ HR1)).

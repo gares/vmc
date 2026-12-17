@@ -41,7 +41,7 @@ with arel_mono a w (H : arel ge c gd lpos ak sl a w) {struct H} : arel ge c gd l
 Proof.
 - case: H.
   + by move=> t; apply: vr_int.
-  + move=> t vs ws Ht Hne Hvs; apply: vr_block Ht Hne (F2map _ _ vrel_mono _ _ Hvs).
+  + move=> t vs ws Hne Hvs; apply: vr_block Hne (F2map _ _ vrel_mono _ _ Hvs).
   + move=> ρ n b lbl FVT fvs Hfc Hwf HFV; apply: vr_clos Hfc Hwf _.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>

@@ -319,6 +319,14 @@ Definition block_val (t : nat) (ws : list value) : value :=
   else Vblock (Z.of_nat last_non_constant_constructor_tag)
          (Vint (Z.of_nat (t - last_non_constant_constructor_tag)) :: ws).
 
+(** [block_val t ws] is a block of tag at most 245: closes a goal with a
+    hypothesis that equates it with another kind of value. *)
+Ltac block_val_absurd :=
+  match goal with
+  | H : block_val _ _ = _ |- _ => by move: H; rw /block_val; case: Nat.ltb
+  | H : _ = block_val _ _ |- _ => by move: H; rw /block_val; case: Nat.ltb
+  end.
+
 (** The block [Vmlambda.as_value] builds for a structured constant: as
     [val_of_block], with tags above [last_non_constant_constructor_tag]
     nested as [code_makeblock] nests them ([block_val]). *)

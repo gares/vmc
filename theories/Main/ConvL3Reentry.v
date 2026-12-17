@@ -118,7 +118,9 @@ Lemma vrel_block_tag (R : rside) sl v t fs :
   rs_vrel ge R sl v (Values.Vblock t fs) -> t <> Model.Closure_tag.
 Proof.
 move=> H; inversion H; subst.
-by move: H2; rw /Model.Closure_tag /last_non_constant_constructor_tag; lia.
+match goal with E : block_val _ _ = _ |- _ => move: E; rw /block_val end.
+by case: Nat.ltb_spec => Ht [<- _]; move: Ht;
+  rw /Model.Closure_tag /last_non_constant_constructor_tag; lia.
 Qed.
 
 Lemma reentry_apply (R : rside) sl h f vf k m h1 r w :
@@ -308,13 +310,12 @@ Qed.
 
 (** The argument [branch_arg3] builds represents [branch_arg]. *)
 Lemma branch_arg_repr (R : rside) sl h k tag ar ha a :
-  side_ok ge D G R -> (0 < ar -> tag < last_non_constant_constructor_tag) ->
+  side_ok ge D G R ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   exists warg, stdpp.base.subseteq h ha /\ rrepr R ha warg a /\
     rs_vrel ge R sl (branch_arg k tag ar) warg.
 Proof.
-move=> Hok Htag Hba.
-rw /last_non_constant_constructor_tag in Htag.
+move=> Hok Hba.
 inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hlen Hb]; subst.
 - have -> : ar = 0 by lia.
   exists (Values.Vint (Z.of_nat tag)); split; first by reflexivity.
@@ -330,25 +331,42 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
   have -> : branch_arg k tag ar = Vblock tag (fresh k ar).
     by rw /branch_arg; case: Nat.eqb_spec => //; lia.
   have Hfne : fresh k ar <> [] by case E: (ar) => [|ar'] //=; lia.
-  by apply: Sim.vr_block => //; apply: Htag; lia.
-- by have := Htag ltac:(lia); lia.
+  have Ebv : block_val tag xs = Values.Vblock (Z.of_nat tag) xs.
+    by rw /block_val; case: Nat.ltb_spec => //; rw /last_non_constant_constructor_tag; lia.
+  by rw -Ebv; apply: Sim.vr_block.
+- (* an extended tag: the block of tag 245 with the tag as field 0 *)
+  have [xs [Hxs Hvs]] := fresh_repr _ sl _ _ _ Hok Hfr.
+  rw Hlen Nat2Z.id in Hvs.
+  exists (Values.Vblock 245 (Values.Vint (Z.of_nat (tag - 245)) :: xs)); split.
+    by transitivity h0 => //; apply: SimSwitch.insert_fresh_sub Hb; reflexivity.
+  split.
+    apply: Repr.RBlock; first exact: stdpp.fin_maps.lookup_insert_eq.
+    have -> : (Z.of_nat tag - 245 = Z.of_nat (tag - 245))%Z by lia.
+    constructor; first exact: Repr.RInt.
+    apply: Repr.repr_vals_weaken Hxs.
+    by apply: SimSwitch.insert_fresh_sub Hb; reflexivity.
+  have -> : branch_arg k tag ar = Vblock tag (fresh k ar).
+    by rw /branch_arg; case: Nat.eqb_spec => //; lia.
+  have Hfne : fresh k ar <> [] by case E: (ar) => [|ar'] //=; lia.
+  have Ebv : block_val tag xs = Values.Vblock 245 (Values.Vint (Z.of_nat (tag - 245)) :: xs).
+    by rw /block_val; case: Nat.ltb_spec => //; rw /last_non_constant_constructor_tag; lia.
+  by rw -Ebv; apply: Sim.vr_block.
 Qed.
 
 Lemma reentry_branch (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
   side_ok ge D G R ->
   rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc -> rgd ge R h ->
-  (0 < ar -> tag < last_non_constant_constructor_tag) ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   apply_switch3 (rs_side ge R) ha sw3 tc a h1 r ->
   run_switch_sl sl ρ brs (branch_arg k tag ar) w ->
   rreads ge R sl h1 r w /\ rgd ge R h1.
 Proof.
-move=> Hok Har Hz Hrs Hra Hgd Htag Hba Has Hrun.
+move=> Hok Har Hz Hrs Hra Hgd Hba Has Hrun.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [_ Etc'] := annot_repr _ _ _ _ _ _ Hann Hra.
-have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr _ sl _ _ _ _ _ _ Hok Htag Hba.
+have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr _ sl _ _ _ _ _ _ Hok Hba.
 have Esz := Forall2_length Hsv.
 have [ps [[σ1 [Hrun3 [Hfin Eh]]] Hps]] : exists ps,
     run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r /\

@@ -110,17 +110,16 @@ Lemma back_branch3 (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag 
   side_ok ge D G R ->
   rs_arel ge R sl (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [xacc; xz]) ->
   rrepr R h xz zw -> read_switch h zw sw3 -> read_annot h (s3_annot sw3) rt tc -> rgd ge R h ->
-  (0 < ar -> tag < last_non_constant_constructor_tag) ->
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   apply_switch3 (rs_side ge R) ha sw3 tc a h1 r ->
   switch_safe sl ρ brs (branch_arg k tag ar) ->
   exists w, run_switch_sl sl ρ brs (branch_arg k tag ar) w.
 Proof.
-move=> Hok Har Hz Hrs Hra Hgd Htag Hba Has Hsafe.
+move=> Hok Har Hz Hrs Hra Hgd Hba Has Hsafe.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [_ Etc'] := annot_repr _ _ _ _ _ _ Hann Hra.
-have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr ge D G _ sl _ _ _ _ _ _ Hok Htag Hba.
+have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr ge D G _ sl _ _ _ _ _ _ Hok Hba.
 have [ps [σ1 [Hrun3 [Hfin Eh]]]] : exists ps,
     run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r.
   inversion Has as [h1' r' Etrue Hr3|ps h1' r' Efalse Hps Hr3]; subst.

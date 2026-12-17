@@ -12,10 +12,7 @@
     The fragment the model reads, which [conv_ready] also asserted, is
     obtained as follows: stuck matches and stuck fixpoints are stuck on
     accumulators that are not function slots ([vready], from [swok] and
-    typing; [aready_scrut]); the non-constant constructors of a matched
-    inductive type have tags below [last_non_constant_constructor_tag]
-    ([wf_lam] of the compiled match, recorded by [Sim.switch_code], and
-    [ReadySwitch.sw_branch_reentry]).
+    typing; [aready_scrut]).
 
     Fixpoints ([cw3_fix], [cw3_fix_app], [cs3_fix], [conv_fix3]): the
     blocks the two words point into are read as the L1 blocks
@@ -219,18 +216,6 @@ case=> [[Ht [Ho [Hf Hs]]]|[ρ [n [b [-> Hc]]]]]; last by constructor.
 exact: typed_vready Σ wfΣ sl K v Ht Ho Hf Hs.
 Qed.
 
-(** The non-constant branches of a compiled match are fewer than
-    [last_non_constant_constructor_tag] ([wf_lam]). *)
-Lemma arel_switch_nc (R : rside) sl acc ci ρ pt brs x :
-  rs_arel ge R sl (Aswitch acc ci ρ pt brs) x ->
-  #|nonconstant_branches brs| < last_non_constant_constructor_tag.
-Proof.
-move=> H; inversion H as [| | | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc| |]; subst.
-have [sc [an [branch [szb [Hwf _]]]]] := Hsc.
-by move: Hwf => /andP [/andP [/andP [/andP [/andP [_ _] /Nat.ltb_lt Hnb] _] _] _].
-Qed.
-
 (** [apply_whd3]: one fresh variable, the eta case. *)
 Lemma eta_side_r (R : rside) sl h k d h' r v :
   side_ok ge D (ccode Σ) R -> rgd ge R h -> vready Σ sl k v ->
@@ -397,9 +382,14 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
 - (* cw3_const *)
   by move=> k h1 h2 n sl v1 v2 [-> _] [-> _] *; apply: cww_const.
 - (* cw3_block *)
-  move=> k h1 h2 tag fs1 fs2 _ IH sl v1 v2 [vs1 [-> [Ht Hf1]]] [vs2 [-> [_ Hf2]]] Hg1 Hg2 Hy1 Hy2.
-  apply: cww_block; first lia.
-  apply: (IH sl) => //; [exact: vready_block Hy1|exact: vready_block Hy2].
+  move=> k h1 h2 tag fs1 fs2 _ IH sl v1 v2 [t1 [vs1 [-> [Ht [Et1 Hf1]]]]]
+    [t2 [vs2 [-> [_ [Et2 Hf2]]]]] Hg1 Hg2 Hy1 Hy2.
+  apply: conv_whd_with_nest => //; first by apply: Nat2Z.inj; rw -Et1.
+  apply: (IH sl) => //; rw /nest_fields.
+  + case: Nat.ltb => /=; first exact: vready_block Hy1.
+    by move=> v [<-|Hv]; [exact: rd_int|exact: vready_block Hy1 v Hv].
+  + case: Nat.ltb => /=; first exact: vready_block Hy2.
+    by move=> v [<-|Hv]; [exact: rd_int|exact: vready_block Hy2 v Hv].
 - (* cw3_accu *)
   move=> k h1 w1 a1 s1 h2 w2 a2 s2 _ IH sl v1 v2
     [_ [la1 [args1 [lh1 [ls1 [E1 [Ew1 [Ha1 Hs1]]]]]]]]
@@ -549,18 +539,14 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   have Hin2 : In (lt, la) (Conv.rtbl Σ ci2) by rw -Ec.
   have [Hsafe1 [Htb1 Hres1]] := sw_branch_reentry Σ wfΣ Hmk sl k ci1 ρ1 pt1 brs1 lt la Hs1 Hin1.
   have [Hsafe2 [Htb2 Hres2]] := sw_branch_reentry Σ wfΣ Hmk sl k ci2 ρ2 pt2 brs2 lt la Hs2 Hin2.
-  have Htag1 : 0 < la -> lt < last_non_constant_constructor_tag.
-    by move=> /Htb1 H; have := arel_switch_nc R1 _ _ _ _ _ _ _ Har1; lia.
-  have Htag2 : 0 < la -> lt < last_non_constant_constructor_tag.
-    by move=> /Htb2 H; have := arel_switch_nc R2 _ _ _ _ _ _ _ Har2; lia.
   have [w1 Hw1] := back_branch3 ge D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1
-    Hsw1 Han1 Hg1 Htag1 Hb1 Has1 Hsafe1.
+    Hsw1 Han1 Hg1 Hb1 Has1 Hsafe1.
   have [w2 Hw2] := back_branch3 ge D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2
-    Hsw2 Han2 Hg2 Htag2 Hb2 Has2 Hsafe2.
+    Hsw2 Han2 Hg2 Hb2 Has2 Hsafe2.
   have [Hr1 Hg1'] := reentry_branch ge D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1
-    Hsw1 Han1 Hg1 Htag1 Hb1 Has1 Hw1.
+    Hsw1 Han1 Hg1 Hb1 Has1 Hw1.
   have [Hr2 Hg2'] := reentry_branch ge D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2
-    Hsw2 Han2 Hg2 Htag2 Hb2 Has2 Hw2.
+    Hsw2 Han2 Hg2 Hb2 Has2 Hw2.
   have Hw1' := run_switch_sl_ok _ _ _ _ _ _ Hw1; have Hw2' := run_switch_sl_ok _ _ _ _ _ _ Hw2.
   apply: (cbw_cons _ _ _ _ _ _ _ _ _ _ _ _ _ w1 w2).
   + by split => //; apply: (machine_branch_of_ok ge Σ (so_const_gd _ _ _ _ HR1)).

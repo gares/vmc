@@ -644,9 +644,9 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hsc Hrd.
   rw /= Nat2Z.id. split => //. lia.
 - (* a block *)
   move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [|t' vs' ws Ht Hne Hvs| | | | | | | |]; subst.
-  rw /last_non_constant_constructor_tag in Ht.
-  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws| | | | | |]; subst.
+  have [ws [Ex [Hne Hvs]]] := Sim.vrel_block_inv _ _ _ _ _ _ _ _ _ Hv; subst x.
+  move: Hx; rw /block_val; case: Nat.ltb_spec; rw /last_non_constant_constructor_tag => Ht Hx.
+  { inversion Hx as [|t0|t0 fs b0 ws' Hb Hws| | | | | |]; subst.
   + by inversion Hvs; subst.
   + have Hrd' := reads_of ge R sl h _ _ _ Hvs Hws.
     have Htc : Z.of_nat t <> Model.Closure_tag by rw /Model.Closure_tag; lia.
@@ -657,14 +657,33 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args] Hv Hsc Hrd.
       inversion Hrd' as [|? vd ? vs1 Hd Hrd1]; subst.
       inversion Hrd1 as [|? vc ? vs2 Hc Hrd2]; subst. inversion Hrd2; subst.
       by exists vd, vc.
-    * exists vs. rw Nat2Z.id. split => //. split => //. case: Hpt => ? _. lia.
+    * exists t, vs; split => //; split; first by case: Hpt => ? _; lia.
+      split; first by rw /last_non_constant_constructor_tag Nat.min_l //; lia.
+      by rw /nest_fields /last_non_constant_constructor_tag (proj2 (Nat.ltb_lt _ _) Ht).
     * by case: Htc.
     * by case: Htc.
     * move: Hc1; rw /code_of Hb; case: (ws') => [|w0 ws1] //; case: w0 => //= c2.
       by rw (stdpp.decidable.bool_decide_false _ Htc).
     * by case: Htc.
     * move: Hc1; rw /code_of Hb; case: (ws') => [|w0 ws1] //; case: w0 => //= c2.
-      by rw (stdpp.decidable.bool_decide_false _ Htc).
+      by rw (stdpp.decidable.bool_decide_false _ Htc). }
+  (* a nested block: tag 245, the tag in field 0 *)
+  inversion Hx as [|t0|t0 fs b0 ws' Hb Hws| | | | | |]; subst.
+  inversion Hws as [|? w0 ? ws'' Hw0 Hws']; subst.
+  inversion Hw0; subst.
+  have Hrd' := reads_of ge R sl h _ _ _ Hvs Hws'.
+  inversion Hw as [nw|t1 Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1|b1 c1 fs1 a1 stk1 Hb1 Hia Hwa
+                  |w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1];
+    subst; try (by move: Hb1; rw Hb).
+  + move: Hb1; rw Hb => -[*]; subst.
+    exists t, vs; split => //; split; first lia.
+    split; first by rw /last_non_constant_constructor_tag Nat.min_r //; lia.
+    rw /nest_fields /last_non_constant_constructor_tag (proj2 (Nat.ltb_ge _ _) Ht).
+    constructor => //.
+    exists (Values.Vint (Z.of_nat (t - 245))); split; first exact: Repr.RInt.
+    exact: Sim.vr_int.
+  + by move: Hc1; rw /code_of Hb.
+  + by move: Hc1; rw /code_of Hb.
 - (* an accumulator *)
   have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | |n0 cps env j p q Hsn Hj Hdec|]; subst.

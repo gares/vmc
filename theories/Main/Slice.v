@@ -55,8 +55,8 @@
       (primitives, fixpoints, let-ins, ...), so it implies the fragment
       (in particular primitive-freeness).
     - [Hwf_lam : wf_lam #|ρ| lam] (Compile/SimCompile.v): the compiler's own side
-      conditions (immediate constant tags, fewer than 245 non-constant
-      constructors, scoping). A hypothesis of every compiler theorem;
+      conditions (immediate constant tags, sizes that fit the operands of
+      SWITCH, scoping). A hypothesis of every compiler theorem;
       discharged later from the well-formedness of the inductive
       declarations in [Σ] and the translation. (Rocq 9.3.0's PUSHACCMANY
       also required that no [Llet] has a variable as its definition; the
@@ -350,8 +350,8 @@ Proof.
 rw /globals nth_error_map.
 case: nth_error => [[ann|[t|s|ind|v]|kn]|] //= [<-] //; last exact: (Hgdc kn).1.
 have Hv c : Some (Emit.value_of_sconst c) <> Some (Vforeign k).
-  by case: c => [t|tag args] //=; case: Nat.ltb.
-case: v => [t|tag args] //=; case: Nat.ltb => /=.
+  by case: c => [t|tag args] //=; rw /Emit.block_val; case: Nat.ltb.
+case: v => [t|tag args] //=; rw /Emit.block_val; case: Nat.ltb => /=.
 - by case: args => [|c1 [|c args]] //= E; exact: Hv c E.
 - by case: args => [|c args] //= E; exact: Hv c E.
 Qed.
@@ -367,7 +367,7 @@ Lemma globals_noinfix relocs i a :
 Proof.
 rw /globals nth_error_map.
 case: nth_error => [[ann|[t|s|ind|v]|kn]|] //= [<-] //= cps env j; last exact: (Hgdc kn).2.
-case: v => [t|tag args] //=; case: Nat.ltb => //=.
+by case: v => [t|tag args] //=; rw /Emit.block_val; case: Nat.ltb.
 Qed.
 
 Lemma compile_program_noinfix lam i a :

@@ -115,7 +115,8 @@ Lemma arel_switch acc ci ρ pt brs wacc z sw :
        nth_error ρ (nb_stack r + #|pos_rec r| + j - 1) = Some v /\ field (sw_env sw) (2 + q) = Some w /\
        vrel v w) /\
     placed p (emit_code (Kswitch lc lb :: rest)) /\
-    #|lc| = #|constant_branches brs| /\ #|lb| = S #|nonconstant_branches brs| /\
+    #|lc| = #|constant_branches brs| /\
+    #|lb| = Nat.min (S #|nonconstant_branches brs|) (S last_non_constant_constructor_tag) /\
     #|sw_stk sw| = sz /\
     switch_code ge c gd lpos #|ρ| ci pt brs typ (sw_annot sw) r sz FV lc lb rest.
 Proof.
@@ -239,10 +240,10 @@ move=> Har Hz Htc Hstop Hps Hrun Ha.
 have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hrec [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]]] :=
   arel_switch _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb [Hbb _]]]]]]]]]]]] := Hsc.
-move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Nat.ltb_lt Hnb] Hwcb] Hwnb] _].
-rw /last_non_constant_constructor_tag in Hnb.
+move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb] Hwnb] _].
 have Etc : tc = tailcall an by move: Htc; rw Ean tailrec_annot => -[<-].
-have [Hd [Htcs [Htbs _]]] := decode_switch ge c gd lpos lc lb _ _ ltac:(rw Hlb; lia)
+have [Hd [Htcs [Htbs _]]] := decode_switch ge c gd lpos lc lb _ _
+  ltac:(rw Hlb /last_non_constant_constructor_tag; lia)
   ltac:(rw Hlc; exact: Hnc) (switch_placed ge c gd lpos _ _ _ _ Hpl).
 (* the registers the branch starts with, and where it ends *)
 set saved := sw_stk sw.
@@ -296,29 +297,18 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
   have [s' [Hs' Hh]] := Hend _ _ _ [] ct erefl Hxb HP.
   by exists s'; split => //; exact: star_trans Hjump Hs'.
 - (* a block *)
-  have [ws [Ht [Hf Ew]]] : exists ws, tag < last_non_constant_constructor_tag /\
-      Forall2 vrel vs ws /\ warg = Vblock (Z.of_nat tag) ws by inversion Ha; eexists; eauto.
-  rw /last_non_constant_constructor_tag in Ht.
-  have [l [A [ct [st1 [aux [st2 [Hl [Ok1 [[Hpre Hfuns] [Hcomp HA]]]]]]]]]] := Hbb _ _ _ Hb.
-  have Htag : S (tag - 1) = tag by lia.
-  have Htlt := nth_error_Some_length Hb.
-  rw Htag in Hl.
-  have Hjump : star (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: star_one.
-    have -> : Rb = mkRegs (r_sp Rb) (Vblock (Z.of_nat tag) ws) (r_env Rb) (r_extra Rb).
-      by case: (Rb) Hrb Ew => ? ? ? ? /= -> ->.
-    have Hbi : block_index (Z.of_nat tag) = Z.of_nat tag.
-      by rw /block_index /closure_tag; case: Z.eqb_spec => //; lia.
-    have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
-    rw /at_pc /=.
-    apply: SR_switch_block Hd _ _; first by rw Hbi Hlb; lia.
-    by rw Hbi -(Htbs _ _ Hl) Nat2Z.inj_add Z.add_assoc.
-  have Hpll : placed (lpos l) (emit_code (Klabel l :: Kpushfields #|ids| :: aux)).
-    by apply: (placed_label ge c gd lpos (Kswitch lc lb :: A) _ _ p); rw /= -HA.
-  have [? [_ [_ Hm2]]] := matchk_label ge c gd lpos _ _ _ _ (matchk_at ge c gd lpos _ _ Rb Hpll).
+  have [ws [Ew [Hvsne Hf]]] := vrel_block_inv _ _ _ _ _ _ _ _ _ Ha.
+  have Hwsne : ws <> [] by move=> Ew'; move: Hf; rw Ew'; inversion 1; subst; exact: Hvsne.
+  have [le [Hle [Hnest Hbb']]] := Hbb.
+  have [ct [st1 [aux [st2 [Ok1 [[Hpre Hfuns] [Hcomp Hent]]]]]]] := Hbb' _ _ _ Hb.
+  have Htag : S (tag - 1) = tag by move: Htag0; clear; lia.
+  rw Htag in Hent.
   have Hlen : #|ids| = #|ws| by rw Hids (Forall2_length Hf).
-  have [s3 [Hs3 Hm3]] := matchk_pushfields ge c gd lpos _ _ _ _ ws Hm2
-    ltac:(by rw Hrb Ew Hlen (fields_from_all lpos ak sl)).
+  have H1 : (Z.of_nat #|lc| < 2 ^ 24)%Z by rw Hlc; exact: Hnc.
+  have H2 : (Z.of_nat #|lb| < 256)%Z by rw Hlb /last_non_constant_constructor_tag; lia.
+  have H3 : (Z.of_nat #|le| < 2 ^ 24)%Z by rw Hle; exact: Hnb.
+  have [s3 [Hs3 Hm3]] := switch_block_run ge c gd lpos ak sl _ _ _ _ _ _ _ _ ws Rb Hpl H1 H2 H3
+    Hnest Hent ltac:(by rw Hrb Ew) (esym Hlen) Hwsne.
   have Hwb : wf_lam #|List.rev vs ++ ρ| b.
     rw length_app List.length_rev -Hids.
     by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
@@ -335,7 +325,7 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
     Henv' Hnp' Htr'.
   rw Hlen -(length_map SVal ws) => HP.
   have [s' [Hs' Hh]] := Hend _ _ (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb HP.
-  by exists s'; split => //; apply: star_trans Hjump (star_trans _ _ _ _ _ Hs3 Hs').
+  by exists s'; split => //; apply: star_trans (Dyn.gstar_star _ _ _ _ Hs3) Hs'.
 Qed.
 
 End Switch.

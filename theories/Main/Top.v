@@ -66,8 +66,8 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
       compiled bodies. *)
   vr_trans : vm_lambda_of_term Σ (ccode Σ) t = Some (rs_lam R);
   (** The compiler's side conditions (Compile/SimCompile.v), a decidable
-      check: constant tags are immediate, there are fewer than 245
-      non-constant constructors, and variables are in scope. *)
+      check: constant tags are immediate, the sizes of a match fit the
+      operands of SWITCH, and variables are in scope. *)
   vr_wf : wf_lam #|Γ| (rs_lam R);
   (** Loading: [σ0] represents the initial machine state (pc 0, its
       environment [envv]), and the free variables of the code are the

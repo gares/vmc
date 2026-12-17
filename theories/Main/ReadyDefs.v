@@ -182,7 +182,7 @@ apply: eval_ok_all_mut.
 - by move=> ρ c _ _; apply: swok_sconst.
 - move=> ρ init defs H Hd /=; apply/andP; split; last exact: Hd.
   by rw H; case: nth_error.
-- by move=> ρ p c tag vs v _ IHc Hn H /= Hc; exact: nth_error_forallb Hn (IHc H Hc).
+- by move=> ρ p c tag vs v _ IHc _ Hn H /= Hc; exact: nth_error_forallb Hn (IHc H Hc).
 - by move=> ρ p c a args _ IHc H /= Hc; rw andbT; exact: IHc H Hc.
 - by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG _ _ _ Hg).
 - by move=> *.

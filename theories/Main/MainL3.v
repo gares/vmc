@@ -25,8 +25,7 @@
       constructor of tag 0 (the denotation of genlambda's dummy argument);
     - [Hrtbl]: [ge]'s reloc tables are those of [Σ]'s inductive types;
     - [Hready1], [Hready2] ([conv_ready]): the values of the two terms are
-      in the fragment the model reads (no fixpoint value; inductive types
-      with fewer than 245 non-constant constructors) and every re-entry of
+      in the fragment the model reads (no fixpoint value) and every re-entry of
       the comparison terminates in L1 with an [_ok] run, recursively: the
       counterpart, for the re-entries, of [Hterm].
     [Hconv] disappears; [Hprog_acc]/[Hprog_int32] are part of [side_ok].
