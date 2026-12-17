@@ -299,6 +299,9 @@ Inductive otr : term -> lambda -> Prop :=
     otr (tFix mfix i) (Lfix i defs)
 | o_proj p c lc :
     otr c lc -> otr (tProj p c) (Lproj p lc)
+| o_cofix mfix i defs :
+    Forall2 (fun d ld => otr (dtype d) ld.1 /\ otr (dbody d) ld.2) mfix defs ->
+    otr (tCoFix mfix i) (Lcofix i defs)
 | o_const kn : otr (tConst kn []) (Lconst kn)
 (** genlambda's erasure of unused parameters ([Translate.mask_args]): an
     application of a constant [kn] (an alias of [kn'], [o_red]) whose
@@ -512,6 +515,18 @@ move=> H; remember (Lfix i defs) as l eqn:E; induction H; try discriminate.
 - by case: E => <- <-; exists mfix; split => //; exact: sred_refl.
 Qed.
 
+(** The cofixpoints of a block have the code [defs]. *)
+Definition otr_cofix_defs (mfix : mfixpoint term) (defs : list (lambda * lambda)) : Prop :=
+  Forall2 (fun d ld => otr (dtype d) ld.1 /\ otr (dbody d) ld.2) mfix defs.
+
+Lemma otr_Lcofix_inv t i defs : otr t (Lcofix i defs) ->
+  exists mfix, sred Σ t (tCoFix mfix i) /\ otr_cofix_defs mfix defs.
+Proof.
+move=> H; remember (Lcofix i defs) as l eqn:E; induction H; try discriminate.
+- have [mfix [Hr Hd]] := IHotr E; exists mfix; split => //; exact: sred_trans H Hr.
+- by case: E => <- <-; exists mfix; split => //; exact: sred_refl.
+Qed.
+
 Lemma otr_Lproj_inv t p lc : otr t (Lproj p lc) ->
   exists c, sred Σ t (tProj p c) /\ otr c lc.
 Proof.
@@ -699,11 +714,12 @@ Lemma lambda_ind_all (P : lambda -> Prop) :
   (forall c, P (Lval c)) ->
   (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
   (forall p c, P c -> P (Lproj p c)) ->
+  (forall init defs, Forall (fun d => P d.1 /\ P d.2) defs -> P (Lcofix init defs)) ->
   (forall kn, P (Lconst kn)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hconst.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|kn].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -733,6 +749,12 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|in
              | a :: l => Forall_cons _ (conj (IH (lf_type a)) (IH (lf_body a))) (F l)
              end) defs).
 - exact: Hproj (IH c).
+- apply: Hcofix.
+  exact: ((fix F (l : list (lambda * lambda)) : Forall (fun d => P d.1 /\ P d.2) l :=
+             match l with
+             | [] => Forall_nil _
+             | a :: l => Forall_cons _ (conj (IH a.1) (IH a.2)) (F l)
+             end) defs).
 - exact: Hconst.
 Qed.
 

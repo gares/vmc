@@ -115,6 +115,8 @@ Fixpoint consts_ok (G : ctable) (l : lambda) : bool :=
   | Lfix _ defs =>
     forallb (fun '(mk_lfixdef _ ty bd) => consts_ok G ty && consts_ok G bd) defs
   | Lproj _ c => consts_ok G c
+  | Lcofix _ defs =>
+    forallb (fun '(ty, bd) => consts_ok G ty && consts_ok G bd) defs
   | Lconst kn => const_ok G kn
   end.
 

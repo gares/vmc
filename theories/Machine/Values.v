@@ -47,6 +47,14 @@
     - the type vector of CLOSUREREC, an [Abstract_tag] block whose fields
       are raw code pointers, is [Vcodes cps].
 
+    - a cofixpoint accumulator, the only mutable block of the VM
+      ([[accumulate | 2 | atom | arg1 ... argn]] whose atom is
+      [[Cfx_t | fcofix]] or, once forced, [[Cfxe_t | fcofix | result]]:
+      vmbytegen.ml:66-98; CLOSURECOFIX, rocq_interp.c:916-972, and SETFIELD,
+      1143-1148), is [Vref l]: a pointer to the cell [l] of the store (see
+      "The store" below), which holds its atom and its arguments. Every
+      other value is immutable, and a tree.
+
     Room left for later extensions (not defined here):
     - the atoms with tags 3-7 ([ATOM_PROJ_TAG] .. [ATOM_COFIXEVALUATED_TAG],
       rocq_values.h:24-28) are [Vblock]s whose fields are VM values. The
@@ -88,7 +96,8 @@ Inductive value : Type :=
 | Vretaddr (cp : codeptr)
 | Vforeign (k : nat)
 | Vinfix (cps : list codeptr) (env : list value) (i : nat)
-| Vcodes (cps : list codeptr).
+| Vcodes (cps : list codeptr)
+| Vref (l : nat).
 
 (** ** Tags (rocq_values.h, OCaml's mlvalues.h) *)
 
@@ -134,7 +143,9 @@ Definition rec_field (n : nat) (env : list value) (a : nat) : option value :=
   else nth_error env (a - (3 * n - 1))%nat.
 
 (** [Field(v, i)]. Field 0 of a closure is its raw code pointer, which is
-    not a value; field 0 of a [Vcode] is a raw code pointer too. *)
+    not a value; field 0 of a [Vcode] is a raw code pointer too. The
+    fields of a cofixpoint accumulator [Vref l] are in the store: see
+    [sfield]. *)
 Definition field (v : value) (i : nat) : option value :=
   match v with
   | Vblock _ fs => nth_error fs i
@@ -156,6 +167,7 @@ Definition tag_of (v : value) : option Z :=
   | Vcode _ => Some abstract_tag
   | Vinfix _ _ j => Some (if (j =? 0)%nat then closure_tag else infix_tag)
   | Vcodes _ => Some abstract_tag
+  | Vref _ => Some closure_tag
   | _ => None
   end.
 
@@ -194,6 +206,94 @@ Definition is_accumulator (v : value) : bool :=
   match v with
   | Vclos Caccumulate _ (_ :: _) => true
   | _ => false
+  end.
+
+(** ** The store
+
+    The mutable part of the heap: one cell for each cofixpoint accumulator
+    (CLOSURECOFIX, and ACCUMULATE applied to one), holding the atom (field
+    2 of the block) and the arguments (fields 3..). A location is an index
+    in the list. The only operations are appending cells (allocation) and
+    overwriting the atom of a cell ([set_atom]: SETFIELD 2, the update of
+    a forced cofixpoint by the code [cont_cofix] of vmbytegen.ml). *)
+Record cell : Type := mkCell {
+  cell_atom : value;
+  cell_args : list value }.
+
+Definition store : Type := list cell.
+
+(** [Field(v, i)] in the store [σ]: as [field], and the fields of the
+    accumulator block of a cell ([accumulate | 2 | atom | args]). *)
+Definition sfield (σ : store) (v : value) (i : nat) : option value :=
+  match v with
+  | Vref l =>
+      match nth_error σ l with
+      | Some c =>
+          match i with
+          | O => None
+          | S O => Some (Vint closure_info)
+          | S (S i) => nth_error (cell_atom c :: cell_args c) i
+          end
+      | None => None
+      end
+  | _ => field v i
+  end.
+
+Lemma sfield_field σ v i x : field v i = Some x -> sfield σ v i = Some x.
+Proof. by case: v. Qed.
+
+(** The arguments of an accumulator: its fields from 3
+    ([Wosize_val(accu) - 3] words, rocq_interp.c:1170, 1293). *)
+Definition accu_args (σ : store) (v : value) : option (list value) :=
+  match v with
+  | Vref l => option_map cell_args (nth_error σ l)
+  | Vclos _ _ (_ :: args) => Some args
+  | _ => None
+  end.
+
+(** The words of a closure block: code pointer, info, fields from 2. *)
+Definition closure_words (σ : store) (v : value)
+    : option (codeptr * Z * list value) :=
+  match v with
+  | Vclos cp info fs => Some (cp, info, fs)
+  | Vref l =>
+      match nth_error σ l with
+      | Some c => Some (Caccumulate, closure_info, cell_atom c :: cell_args c)
+      | None => None
+      end
+  | _ => None
+  end.
+
+(** An atom of a cofixpoint ([ATOM_COFIX_TAG] or
+    [ATOM_COFIXEVALUATED_TAG]). *)
+Definition is_cofix_atom (a : value) : bool :=
+  match tag_of a with
+  | Some t => (t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag)
+  | None => false
+  end.
+
+(** The accumulator block [cp | info | fs] that ACCUMULATE allocates.
+    DEVIATION from the C code, which allocates the same kind of block in
+    every case: the model must decide whether the new block is a cell of
+    the store (it may be mutated later) or an immutable [Vclos]. It is a
+    cell exactly when its atom (the first of [fs]) is a cofixpoint atom:
+    the only accumulators that SETFIELD mutates are those. (A cell does
+    not record [cp] and [info]: they are [accumulate] and 2 whenever
+    ACCUMULATE runs on an accumulator.) *)
+Definition alloc_accu (σ : store) (cp : codeptr) (info : Z) (fs : list value)
+    : value * store :=
+  match fs with
+  | a :: args =>
+      if is_cofix_atom a then (Vref (length σ), σ ++ [mkCell a args])
+      else (Vclos cp info fs, σ)
+  | [] => (Vclos cp info fs, σ)
+  end.
+
+(** Overwrites the atom of the cell [l]. *)
+Definition set_atom (σ : store) (l : nat) (a : value) : option store :=
+  match nth_error σ l with
+  | Some c => Some (firstn l σ ++ mkCell a (cell_args c) :: skipn (S l) σ)
+  | None => None
   end.
 
 (** ** Stack items *)

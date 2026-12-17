@@ -91,6 +91,8 @@ Fixpoint lval_pass (l : lambda) : lambda :=
   | Lfix init defs =>
       Lfix init (map (fun '(mk_lfixdef r ty bd) => mk_lfixdef r (lval_pass ty) (lval_pass bd)) defs)
   | Lproj p c => Lproj p (lval_pass c)
+  | Lcofix init defs =>
+      Lcofix init (map (fun '(ty, bd) => (lval_pass ty, lval_pass bd)) defs)
   | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end.
 
@@ -130,6 +132,8 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (csubst s ty) (csubst (sliftn #|defs| s) bd)) defs)
   | Lproj p c => Lproj p (csubst s c)
+  | Lcofix init defs =>
+      Lcofix init (map (fun '(ty, bd) => (csubst s ty, csubst (sliftn #|defs| s) bd)) defs)
   | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end.
 
@@ -176,6 +180,9 @@ Fixpoint simplify (F : nat) (s : sub) (l : lambda) {struct F} : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (simplify F s ty) (simplify F (sliftn #|defs| s) bd)) defs)
   | Lproj p c => Lproj p (simplify F s c)
+  | Lcofix init defs =>
+      Lcofix init (map (fun '(ty, bd) =>
+                          (simplify F s ty, simplify F (sliftn #|defs| s) bd)) defs)
   | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end
   end
@@ -235,6 +242,8 @@ Fixpoint lsize (l : lambda) : nat :=
   | Lfix _ defs =>
       S (list_sum (map (fun '(mk_lfixdef _ ty bd) => S (lsize ty) + S (lsize bd)) defs))
   | Lproj _ c => S (lsize c)
+  | Lcofix _ defs =>
+      S (list_sum (map (fun '(ty, bd) => S (lsize ty) + S (lsize bd)) defs))
   end.
 
 Definition vm_fuel (l : lambda) : nat := 4 * lsize l + 4.
@@ -303,6 +312,22 @@ Fixpoint occurrence (k : nat) (kind : bool) (l : lambda) : option bool :=
       | None => None
       end
   | Lproj _ c => occurrence k kind c
+  | Lcofix _ defs =>
+      (* as [Lfix] *)
+      match fold_left (fun r '(ty, _) =>
+                         match r with Some kind => occurrence k kind ty | None => None end)
+              defs (Some kind) with
+      | Some kind =>
+          match fold_left (fun r '(_, bd) =>
+                             match r with
+                             | Some kd => occurrence (#|defs| + k) kd bd
+                             | None => None
+                             end) defs (Some false) with
+          | Some _ => Some kind
+          | None => None
+          end
+      | None => None
+      end
   end.
 
 (** [Genlambda.occur_once] *)
@@ -312,7 +337,7 @@ Definition occur_once (l : lambda) : bool :=
 (** [Genlambda.is_value] (not [Vmlambda.is_value]) *)
 Definition is_value (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ | Lconst _ => true
+  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ | Lcofix _ _ | Lconst _ => true
   | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ | Lproj _ _ => false
   end.
 
@@ -338,6 +363,9 @@ Fixpoint remove_let (s : sub) (l : lambda) : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (remove_let s ty) (remove_let (sliftn #|defs| s) bd)) defs)
   | Lproj p c => Lproj p (remove_let s c)
+  | Lcofix init defs =>
+      Lcofix init (map (fun '(ty, bd) =>
+                          (remove_let s ty, remove_let (sliftn #|defs| s) bd)) defs)
   | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end.
 

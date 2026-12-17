@@ -109,7 +109,7 @@ Proof. by case: F. Qed.
 Lemma lval_pass_nonlam l :
   (forall ns b, l <> Llam ns b) -> forall ns b, lval_pass l <> Llam ns b.
 Proof.
-case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|kn] H ns' b' //=.
+case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn] H ns' b' //=.
 - by case: (H ns b).
 - by case: (as_value tag (map lval_pass args)).
 Qed.
@@ -149,10 +149,11 @@ Lemma lambda_ind_otr (P : lambda -> Prop) :
   (forall c, P (Lval c)) ->
   (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
   (forall p c, P c -> P (Lproj p c)) ->
+  (forall init defs, Forall (fun d => P d.1 /\ P d.2) defs -> P (Lcofix init defs)) ->
   (forall kn, P (Lconst kn)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hconst.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst.
 suff H : forall l, P l /\ forall ns b, l = Llam ns b -> P b by move=> l; case: (H l).
 have Hf : forall l, Forall (fun l => P l /\ forall ns b, l = Llam ns b -> P b) l -> Forall P l.
   by move=> l H; apply: (Forall_impl H (fun _ => proj1)).
@@ -174,6 +175,8 @@ elim/lambda_ind_all.
 - move=> init defs IH; split => [|? ? E] //; apply: Hfix.
   by apply: (Forall_impl IH) => d [[? _] [? _]].
 - by move=> p c [IHc _]; split => [|? ? E] //; apply: Hproj.
+- move=> init defs IH; split => [|? ? E] //; apply: Hcofix.
+  by apply: (Forall_impl IH) => d [[? _] [? _]].
 - by move=> kn; split => // ? ? E.
 Qed.
 
@@ -483,6 +486,32 @@ move/otr_Lproj_inv => [tc [Hr Hc]] Hg.
 by apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=; apply: o_proj; apply: Hg.
 Qed.
 
+Lemma otr_Lcofix_inst σ t i defs (gt gb : lambda -> lambda) :
+  otr Σ t (Lcofix i defs) ->
+  Forall (fun d => (forall T, otr Σ T d.1 -> otr Σ (inst σ T) (gt d.1)) /\
+                   (forall T, otr Σ T d.2 ->
+                      otr Σ (inst (⇑^#|defs| σ) T) (gb d.2))) defs ->
+  otr Σ (inst σ t) (Lcofix i (map (fun '(ty, bd) => (gt ty, gb bd)) defs)).
+Proof.
+move/otr_Lcofix_inv => [mfix [Hr Hd]] Hg.
+have Hl : #|mfix| = #|defs| := Forall2_length Hd.
+apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=; apply: o_cofix.
+apply: Forall2_map2 Hd _; apply: (Forall_impl Hg) => -[ty bd] /= [Ht Hb] d [HT HB].
+by split; [apply: Ht | rw inst_up Hl; apply: Hb].
+Qed.
+
+Lemma otr_Lcofix_inst_id σ t i defs :
+  otr Σ t (Lcofix i defs) ->
+  Forall (fun d => (forall T, otr Σ T d.1 -> otr Σ (inst σ T) d.1) /\
+                   (forall T, otr Σ T d.2 -> otr Σ (inst (⇑^#|defs| σ) T) d.2)) defs ->
+  otr Σ (inst σ t) (Lcofix i defs).
+Proof.
+move=> H Hg; have := otr_Lcofix_inst σ t i defs id id H Hg.
+have E : map (fun '(ty, bd) => (id ty, id bd)) defs = defs.
+  by elim: (defs) => //= -[ty bd] l ->.
+by rw E.
+Qed.
+
 Lemma otr_Lfix_inst_id σ t i defs :
   otr Σ t (Lfix i defs) ->
   Forall (fun d => (forall T, otr Σ T (lf_type d) -> otr Σ (inst σ T) (lf_type d)) /\
@@ -641,6 +670,17 @@ elim/lambda_ind_otr: l.
   exact: (Hb _ _ T (idp_up _ _ _ Hσ)) Hob HT.
 - move=> p c IHc P σ t Hσ Ho H.
   exact: (otr_Lproj_inst σ t p c id H (fun T HT => IHc P σ T Hσ Ho HT)).
+- move=> init defs IH P σ t Hσ Ho H.
+  apply: otr_Lcofix_inst_id H _.
+  have Hod : Forall (fun d => occ P d.1 /\ occ (shiftP #|defs| P) d.2) defs.
+    apply/Forall_forall => -[ty bd] Hd; split => j Hj.
+      by apply: Ho; rw /=; apply/existsb_exists; exists (ty, bd); rw Hj.
+    rw /shiftP; case: (Nat.ltb_spec j #|defs|) => Hn; [by left|right].
+    apply: Ho; rw /=; apply/existsb_exists; exists (ty, bd); split => //.
+    by rw (_ : #|defs| + (j - #|defs|) = j) ?Hj ?orbT //; lia.
+  apply: (Forall_both _ _ _ _ IH Hod) => -[ty bd] /= [Ht Hb] [Hot Hob].
+  split => T HT; first exact: Ht P σ T Hσ Hot HT.
+  exact: (Hb _ _ T (idp_up _ _ _ Hσ)) Hob HT.
 - by move=> kn P σ t _ _; apply: otr_Lconst_inst.
 Qed.
 

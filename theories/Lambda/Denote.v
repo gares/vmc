@@ -36,6 +36,12 @@
       [args] denote; the atom [Afix acc ρ defs i args] of a fixpoint stuck
       on its recursive argument denotes it applied to [args] (as many as
       its recursive argument) and to the term [acc] denotes;
+    - a cofixpoint [Vcofix ρ defs i args] denotes the cofixpoint [i] of
+      a block [tCoFix mfix i] whose cofixpoints have the code [defs]
+      ([otr_cofix_defs], Otr.v), substituted by the terms [ρ] denotes,
+      applied to the terms [args] denote; forcing it under a match or a
+      projection ([force], Eval.v) is PCUIC's [red_cofix_case] or
+      [red_cofix_proj];
     - the atom [Aconst kn] of a constant without compiled body denotes
       [tConst kn []];
     - the atom [Aproj n acc] of a projection stuck on an accumulator
@@ -109,6 +115,9 @@ Inductive denote : value -> term -> Prop :=
 | den_fix ρ σ mfix defs i args ts :
     Forall2 denote ρ σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
     denote (Vfix ρ defs i args) (mkApps (subst σ 0 (tFix mfix i)) ts)
+| den_cofix ρ σ mfix defs i args ts :
+    Forall2 denote ρ σ -> otr_cofix_defs Σ mfix defs -> Forall2 denote args ts ->
+    denote (Vcofix ρ defs i args) (mkApps (subst σ 0 (tCoFix mfix i)) ts)
 
 (** [denote_atom a h]: the atom [a] denotes the neutral term [h]. The
     switch atom stores the code of the return predicate and of the
@@ -465,6 +474,28 @@ move=> Hρ Hd; rw /fix_env /fix_subst length_map -(Forall2_length Hd).
 by apply: Forall2_app => //; apply: fix_vals_denote.
 Qed.
 
+(** The cofixpoints of a block denote the cofixpoints of the substituted
+    block. *)
+Lemma cofix_vals_denote Σ ρ σ mfix defs n :
+  Forall2 (denote Σ) ρ σ -> otr_cofix_defs Σ mfix defs ->
+  Forall2 (denote Σ) (cofix_vals ρ defs n)
+    (cofix_subst_aux (tCoFix (map (map_def (subst σ 0) (subst σ (#|mfix| + 0))) mfix)) n).
+Proof.
+move=> Hρ Hd; elim: n => [|n IH] /=; constructor => //.
+exact: (den_cofix _ _ _ _ _ n [] [] Hρ Hd (Forall2_nil _)).
+Qed.
+
+(** The environment of the bodies of a block of cofixpoints denotes the
+    substitution PCUIC's [unfold_cofix] applies to them. *)
+Lemma cofix_env_denote Σ ρ σ mfix defs :
+  Forall2 (denote Σ) ρ σ -> otr_cofix_defs Σ mfix defs ->
+  Forall2 (denote Σ) (cofix_env ρ defs)
+    (cofix_subst (map (map_def (subst σ 0) (subst σ (#|mfix| + 0))) mfix) ++ σ).
+Proof.
+move=> Hρ Hd; rw /cofix_env /cofix_subst length_map -(Forall2_length Hd).
+by apply: Forall2_app => //; apply: cofix_vals_denote.
+Qed.
+
 (** ** Soundness of evaluation *)
 
 (** The compiled bodies of the table [ccode Σ] (Ctable.v) are code for
@@ -747,6 +778,7 @@ Local Abbreviation wt := (welltyped Σ Γ).
 Local Abbreviation eval := (eval (ccode Σ)).
 Local Abbreviation eval_args := (eval_args (ccode Σ)).
 Local Abbreviation apply := (apply (ccode Σ)).
+Local Abbreviation force := (force (ccode Σ)).
 
 Lemma Forall2_red_All2 ts ts' :
   Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝* t' ∥) ts ts' -> ∥ All2 (red Σ Γ) ts ts' ∥.
@@ -798,7 +830,7 @@ Lemma fix_unfold_red ρ defs i args vs d ids b vr t ts :
     otr (mkApps (lift0 #|ids| t0) (rels #|ids|)) b /\ Forall2 denote (args ++ vs) ts'.
 Proof.
 move=> Hden Hvs Hd Hbody Hnth Hctor.
-inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs|]; subst.
 have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
 have Hb := otr_decompose_inv _ _ _ _ _ Hbd Hbody.
 have Hall := Forall2_app Hargs Hvs.
@@ -829,7 +861,15 @@ Lemma eval_sound_all :
   (forall f vs v, apply f vs v ->
      forall t ts D d, denote f t -> dargs Σ D vs ts ->
      (forall i, D i -> vdead f i) -> (forall i, D i -> denote (Vint 0) d) -> wt (mkApps t ts) ->
-     exists t', ∥ Σ ;;; Γ |- mkApps t ts ⇝* t' ∥ /\ denote v t').
+     exists t', ∥ Σ ;;; Γ |- mkApps t ts ⇝* t' ∥ /\ denote v t') /\
+  (** forcing, under a match or a projection ([red_cofix_case],
+      [red_cofix_proj]) *)
+  (forall v w, force v w ->
+     forall t, denote v t ->
+     (forall ci p brs, wt (tCase ci p t brs) ->
+        exists t', ∥ Σ ;;; Γ |- tCase ci p t brs ⇝* tCase ci p t' brs ∥ /\ denote w t') /\
+     (forall p, wt (tProj p t) ->
+        exists t', ∥ Σ ;;; Γ |- tProj p t ⇝* tProj p t' ∥ /\ denote w t')).
 Proof.
   apply: eval_apply_mut.
   - (* Lrel *)
@@ -1034,6 +1074,27 @@ Proof.
     exists (tProj p tc); split.
       by apply: red_sq_trans Hr0 _; constructor; apply: red_proj_c.
     by apply: (den_accu _ _ [] _ []) => //; apply: da_proj.
+  - (* Lcofix *)
+    move=> {}ρ init defs t σ /otr_Lcofix_inv [mfix [Hs Hd]] Hρ Hwt.
+    have [_ Hr] := sred_wt _ _ _ Hs Hwt.
+    exists (subst σ 0 (tCoFix mfix init)); split => //.
+    exact: (den_cofix _ _ _ _ _ _ [] [] Hρ Hd (Forall2_nil _)).
+  - (* Lcase on a cofixpoint forced to a constant constructor *)
+    (* TODO cofix: as the case of a constant constructor, after the reduction
+       of the scrutinee given by the induction hypothesis on [force] *)
+    admit.
+  - (* Lcase on a cofixpoint forced to a block *)
+    (* TODO cofix: as the case of a block, after forcing *)
+    admit.
+  - (* Lcase on a cofixpoint forced to an accumulator *)
+    (* TODO cofix: as the case of an accumulator, after forcing *)
+    admit.
+  - (* Lproj on a cofixpoint forced to a block *)
+    (* TODO cofix: as the projection of a block, after forcing *)
+    admit.
+  - (* Lproj on a cofixpoint forced to an accumulator *)
+    (* TODO cofix: as the projection of an accumulator, after forcing *)
+    admit.
   - (* Lconst, defined: delta, then the evaluation of the body *)
     move=> {}ρ kn mask b {}v Hkn _ IHb t σ /otr_Lconst_inv Hs _ Hwt0.
     have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
@@ -1189,7 +1250,25 @@ Proof.
       (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)).
     exists t'; split => //; apply: red_sq_trans Hr _; rw mkApps_app; constructor.
     exact: red_trans Hred2 Ht'.
-Qed.
+  - (* application of a cofixpoint: accumulation *)
+    move=> {}ρ defs i args vs Hne t ts D d0 Hden /dargs_nodead Hvs HD _ _.
+    have {}Hvs : Forall2 denote vs ts.
+      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
+    inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+    exists (mkApps (mkApps (subst σ0 0 (tCoFix mfix i)) ts0) ts).
+    split; first by constructor; apply: refl_red.
+    by rw -mkApps_app; apply: den_cofix => //; apply: Forall2_app.
+  - (* forcing a value that is not a cofixpoint *)
+    move=> v _ t Hd; split => [ci p brs _|p _]; exists t; split => //;
+      by constructor; apply: refl_red.
+  - (* forcing a cofixpoint *)
+    (* TODO cofix: [red_cofix_case]/[red_cofix_proj] on the term the
+       cofixpoint denotes ([unfold_cofix], [cofix_env_denote]), beta-reduction
+       of the [#|ids|] arguments (as [fix_unfold_red] and the exact unfolding
+       of a fixpoint), the induction hypothesis on the body, then the one on
+       [force], under the congruence of [tCase]/[tProj] and subject reduction *)
+    admit.
+Admitted.
 
 Lemma eval_sound_wt ρ l v :
   eval ρ l v ->
