@@ -46,6 +46,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ConvM ConvL3Read ConvL3
   ConvL3Reentry ConvL3Sound ReadyDefs ReadyClos ReadySwitch ConvL3Back ReadyFix ConvL3Fix.
 From VMC.Lambda   Require Import Syntax Eval ConvLift Conv Denote OtrInst OptimizeCorrect Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 (** ** Readiness is kept under more fresh variables *)

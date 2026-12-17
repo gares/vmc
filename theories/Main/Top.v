@@ -52,6 +52,7 @@ From VMC.Lambda Require Import Translate Optimize Denote Ctable CtableSound VmIn
 From VMC.Main Require Import Slice Main ConvL3Read MainL3Typed.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 
 Section VMConvTop.
 Context {cf : checker_flags}.
@@ -82,7 +83,7 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
       [Vmsymtable.slot_for_fv] puts them. *)
   vr_load : exists sp a envv x,
     fv_loaded ge (rs_ak R) (rs_lam R) (rel_env #|Γ|) envv /\
-    Repr.repr_state (rs_acc R) (rs_fw R) σ0 (Machine.mkState (Values.Cpos 0) sp a envv x);
+    Repr.repr_state (rs_acc R) (rs_fw R) σ0 (Machine.mkState (Values.Cpos 0) sp a envv x []);
   (** Loading: the memory of [σ0] holds the global data of the program
       (constants, constructors, ...) at [rs_gdp R]. *)
   vr_gd : rgd ge R (Model.st_heap σ0);

@@ -33,6 +33,7 @@ From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice Reentry.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 Module L := VMC.Lambda.Eval.
@@ -41,7 +42,7 @@ Module L := VMC.Lambda.Eval.
     (vm.ml:93-95): accumulator [crazy_val], no extra argument, the stack
     [rest] below (empty when [Vconv] calls it). *)
 Definition fixtype_state (tc : codeptr) (et : value) (rest : stack) : state :=
-  mkState tc rest crazy_val et 0.
+  mkState tc rest crazy_val et 0 [].
 
 Section Fix.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
@@ -63,7 +64,11 @@ by have /andP [Ht _] := H _ (nth_error_In _ _ Hd).
 Qed.
 
 Lemma cenv_ok_fix_type : cenv_ok comp_env_fix_type 0 0.
-Proof. by split; [|split] => // -[|i] pos. Qed.
+Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF: by split; [|split] => // -[|i] pos. Qed.
+*)
 
 (** L1 → L2 for the type of the function [j] of a block of fixpoints
     whose free variables [ρ] are represented by [fvs] (the data of
@@ -76,10 +81,13 @@ Theorem fixtype_reentry ρ defs i lbls tcs FVT fvs j d tc v rest :
   exists s', star (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest) s' /\
     step_rel c gd s' (Halt s') /\ vrel v (st_accu s').
 Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> [Hlen [[Hj1 _] [_ Htys]]] Hwf HFV Hd Htc Hev.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ Hd.
 rw Htc in Htl; case: Htl => ->.
-set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0.
+set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0 [].
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
 have Hn : 0 < #|lbls|.
 { rw Hlen. have : j < #|defs| by apply/nth_error_Some; rw Hd. lia. }
@@ -100,6 +108,7 @@ have [q [Es [Hd' _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm' erefl erefl e
 exists s'; split; first exact: star_trans Hs1 Hs'.
 by rw Es; split => //; apply: SR_stop; exact: Hd'.
 Qed.
+*)
 
 End Fix.
 

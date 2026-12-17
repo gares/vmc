@@ -13,6 +13,7 @@ From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim.
 From VMC.Lambda Require Eval.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 Module L := VMC.Lambda.Eval.
@@ -74,6 +75,7 @@ Proof.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
+  + by move=> l ρ defs i args Hl; exact: vr_cofix.
 - case: H.
   + by move=> n k Hk Hc; apply: ar_rel.
   + by move=> s; apply: ar_sort.
@@ -88,8 +90,8 @@ Proof.
             ex_intro _ pos (ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (conj C (vrel_mono _ _ D))))))
         end).
     * exact (fun j Hj => match Hrec j Hj with
-        | conj A (ex_intro v0 (ex_intro w0 (conj B (conj C D)))) =>
-            conj A (ex_intro _ v0 (ex_intro _ w0 (conj B (conj C (vrel_mono _ _ D)))))
+        | ex_intro v0 (ex_intro w0 (conj B (conj C D))) =>
+            ex_intro _ v0 (ex_intro _ w0 (conj B (conj (vrel_mono _ _ C) D)))
         end).
     * exact (fun q j E => match Hfv q j E with
         | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>

@@ -47,6 +47,7 @@ From VMC.Refine Require Sim SimSwitch.
 From VMC.Main Require Import Slice Main ConvM.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 (** ** L3 runs to [final] give finite L2 runs *)
@@ -96,7 +97,7 @@ Lemma side_eval_ok gdp lam ρ sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
@@ -115,7 +116,7 @@ Lemma side_eval gdp lam ρ sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
@@ -149,13 +150,13 @@ Theorem slice_theorem_full_halting gdp t σ T lam ρ sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists v s' w t',
     eval (ccode Σ) ρ lam v /\
-    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
@@ -177,13 +178,13 @@ Corollary slice_closed_full_halting gdp t T lam sp a envv x σ0 σ1 r
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists v s' w t',
     eval (ccode Σ) [] lam v /\
-    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
@@ -226,8 +227,8 @@ Theorem vm_conv_sound_halting pb Γ t1 t2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
@@ -268,8 +269,8 @@ Corollary vm_conv_sound_closed_halting pb t1 t2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
@@ -307,8 +308,8 @@ Theorem vm_conv_sound_m_halting pb Γ t1 t2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)

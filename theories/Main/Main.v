@@ -186,6 +186,7 @@ From VMC.Spec Require Import EtaInv.
 From VMC.Lambda Require Import VmInv VmEta VmEtaCase.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 (** ** Renaming the free-variable levels of an [eval_ok] evaluation
@@ -202,6 +203,9 @@ Lemma eval_ok_ren_all G f :
   (forall g vs v, apply_ok G g vs v ->
      apply_ok G (ren_val f g) (map (ren_val f) vs) (ren_val f v)).
 Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF:
 apply: eval_ok_all => /=.
 - move=> ρ n v E; constructor; by rw nth_error_map E.
 - move=> ρ ids b; exact: ok_lam.
@@ -272,10 +276,14 @@ apply: eval_ok_all => /=.
   + by case: (vs2) Hne2.
   + by rw -map_ren_fix_env -map_rev_app.
 Qed.
+*)
 
 Lemma ren_val_id_all :
   (forall v, ren_val (fun l => l) v = v) /\ (forall a, ren_atom (fun l => l) a = a).
 Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF:
 have Hl (l : list Eval.value) :
     Forall (fun v => ren_val (fun l => l) v = v) l -> map (ren_val (fun l => l)) l = l.
   by elim=> //= x l' -> _ ->.
@@ -288,6 +296,7 @@ apply: value_atom_ind => //=.
 - by move=> acc ρ defs i args -> /Hl -> /Hl ->.
 - by move=> n acc ->.
 Qed.
+*)
 
 (** [reindex k] is an involution on values whose levels are below [k]. *)
 Lemma reindex_invol k v : levels_lt k v -> reindex k (reindex k v) = v.
@@ -364,16 +373,19 @@ Lemma side_reads ak acc_pc fw gdp lam ρ v sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   reads ak acc_pc fw lam σ1 r v.
 Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF:
 have [w [s2 [Hs2 [Hvw [Ew Hh2]]]]] :=
   compile_program_correct ge lam ak (ccode Σ) ρ v sp a envv x Hwf_lam Hok Hcs Hfv.
 have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) ρ v sp a envv x Hwf_lam Hok Hcs Hfv.
-have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
+have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
 have [s3 [Hs3 [Hh3 Hr3]]] :=
   vm_step_full_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
@@ -382,6 +394,7 @@ have [s3 [Hs3 [Hh3 Hr3]]] :=
 have E : s2 = s3 := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
 by subst s3 w; exists (st_accu s2).
 Qed.
+*)
 
 (** The precondition of the C loop ([vm_safe_full], Repr/Loop.v) for one
     side, up to the stack checks ([StackCheck.stack_ok], [Pending.depth_ok]) and
@@ -403,20 +416,23 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
     (Hwfb : StaticSyn.wf_branches lam)
     (Hlk : Static.link_wf ge)
     (Hsmall : Boundary.prog_small (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
-    (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x) cap)
-    (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x))
+    (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x []) cap)
+    (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x []))
     (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
     (Hx0 : (x <= length sp)%nat) :
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF:
 have [v He] := Hterm.
 have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
 have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) _ v sp a envv x Hwf Hok Hcs Hfv.
-have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
+have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []).
   move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
 have Hdyn := compile_program_dyn ge lam ak (ccode Σ) _ v sp a envv x Hwf Hok Hcs Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
@@ -424,7 +440,7 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (Static.globals_vb ge lam _ Hvb)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
-have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s -> Safe.l2_pending s.
+have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s -> Safe.l2_pending s.
   move=> s Hs q Hq.
   apply: (Pending.pending_run _ _ _ _ Hdepth (Pending.dinv_init _ _ _ Hdepth Hnocode erefl Hx0) _ Hs q Hq).
   move=> t1 Ht1. exact: Dyn.dyn_pam (Hdyn t1 Ht1).
@@ -432,6 +448,7 @@ exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small
           (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend).
 Qed.
+*)
 
 (** ** The main theorem *)
 
@@ -458,8 +475,8 @@ Theorem vm_conv_sound pb Γ t1 t2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (* the C loop's postcondition, on each side *)

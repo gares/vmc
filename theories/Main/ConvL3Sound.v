@@ -33,6 +33,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ConvM ConvL3Read ConvL3
   ConvL3Reentry ConvL3Fix.
 From VMC.Lambda  Require Import Syntax Eval ConvLift Conv OtrInst OptimizeCorrect Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 Section Sound.

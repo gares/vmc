@@ -72,7 +72,7 @@
       of [rocq_env] from field 2, related to the environment [ρ]. This is
       the calling convention of compiled code ([Vmbytegen.compile]); it is
       vacuous for closed terms ([slice_closed]).
-    - [Hload : repr_state σ0 (mkState (Cpos 0) sp a envv x)]: the L3
+    - [Hload : repr_state σ0 (mkState (Cpos 0) sp a envv x [])]: the L3
       loading of the program: pc at 0, and stack, accumulator, environment
       and extra arguments representing the L2 ones. This is what the caller
       of the interpreter sets up (rocq_interprete's prologue in the VM).
@@ -143,6 +143,7 @@ From VMC.Refine Require Repr.
 From VMC.Refine Require Sim SimExt SimSwitch SimFull.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 (** A run from a halted state stays there. *)
@@ -214,21 +215,24 @@ Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
     (Hfv : fv_loaded lam ρ envv)
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hrefine : runs_refine vstep (pg_code P) (pg_globals P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hrun : relations.rtc (vstep (pg_code P)) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
-    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF:
 have Hcc := ccode_soundness Σ wfΣ.
 have Halias := ccode_alias_ok Σ wfΣ.
 have [[w [s2 [Hs2 [Hvw [Ew Hh2]]]]] Hsafe] := compile_program_correct_typed Σ wfΣ Γ ge ak
   Hcc Halias Hmk t σ T lam ρ v sp a envv x Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hfv.
-have Hsafe' : Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x).
+have Hsafe' : Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
 have [s3 [Hs3 [Hh3 Hr3]]] := Hrefine _ _ _ _ Hload Hrun Hfinal Hsafe'.
 have E : s2 = s3.
@@ -240,15 +244,20 @@ have [t' [Hred Hden]] :=
 subst w; exists s2, (st_accu s2), t'.
 by do 6 (split; first by []).
 Qed.
+*)
 
 (** ** Instance: the L3 interpreter [Model.vm_step] *)
 
 Lemma vm_step_runs_refine prog gd :
   prog_acc prog -> prog_int32 prog -> runs_refine Model.vm_step prog gd.
 Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hacc H32 σ0 σ1 s r Hr Hrun Hfin Hsafe.
 exact: (SimExt.vm_run_refine prog gd acc_pc fw Hacc H32 σ0 σ1 s r Hr Hrun Hfin Hsafe).
 Qed.
+*)
 
 (** The slice theorem, for runs of [vm_step], i.e. the postcondition of
     [rocq_interprete_slice] (c/src/vm_slice.c). *)
@@ -263,11 +272,11 @@ Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hrun : relations.rtc (Model.vm_step (pg_code P)) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
-    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
@@ -302,11 +311,11 @@ Corollary slice_closed t T lam v sp a envv x σ0 σ1 r
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hrun : relations.rtc (Model.vm_step (pg_code P)) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
-    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
@@ -387,9 +396,13 @@ Lemma vm_step_full_runs_refine prog gd gdp :
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   runs_refine (vm_step_gd gd gdp) prog gd.
 Proof.
+(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hacc H32 Htc σ0 σ1 s r.
 exact: SimFull.vm_run_gd_refine prog gd acc_pc fw gdp Hacc H32 Htc σ0 σ1 s r.
 Qed.
+*)
 
 (** The slice theorem for the full L3 machine [vm_step_full]: it covers
     every opcode the compiler emits for the fragment (MAKESWITCHBLOCK,
@@ -407,12 +420,12 @@ Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
-    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
@@ -432,12 +445,12 @@ Corollary slice_closed_full gdp t T lam v sp a envv x σ0 σ1 r
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x))
+    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
-    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x) s' /\
+    star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
     Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\

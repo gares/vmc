@@ -66,6 +66,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix Main.
 From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst OptimizeCorrect Eval Conv VmInv Ctable.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 (** ** Conversion with abstract re-entries *)
@@ -483,8 +484,8 @@ Theorem vm_conv_sound_m pb Γ t1 t2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
@@ -529,8 +530,8 @@ Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2))
+    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)

@@ -43,6 +43,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read ConvL3Reentr
   ReentryFix ReentryBack VrelMono ReadyFix ConvM ConvL3Whd.
 From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 (** stdpp's [Is_true] coercion, imported in the sections below. *)
@@ -135,7 +136,7 @@ move=> [Hlen [[Hj1 _] [_ Htys]]] Hwf HFV Hd Htc Hnw Hs Hfin.
 have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ Hd.
 rw Htc in Htl; case: Htl => Etc; subst tc.
-set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0.
+set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0 [].
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
 have Hn0 : 0 < #|lbls|.
 { rw Hlen. have : j < #|defs| by apply/nth_error_Some; rw Hd. lia. }

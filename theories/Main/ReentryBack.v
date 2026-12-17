@@ -39,6 +39,7 @@ From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
 From VMC.Main Require Import Reentry ReentrySwitch ReadyDefs.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 Module L := VMC.Lambda.Eval.
@@ -104,7 +105,7 @@ have [typ [p [r [sz [FV [lc [lb [rest' [Etc [_ [Hst [Hrec [Hfv [_ [_ [_ [Hsz Hsc
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [_ [_ [Htyp _]]]]]]]]]] := Hsc.
 have [st1 [tcode [st2 [mx [Ok1 [[Hpre Hfuns] [Ecomp Hpl]]]]]]] := Htyp.
 move: Hwf => /andP [_ Hwpt].
-set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0.
+set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0 [].
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
 have Henv : env_rel ge c gd lpos ak sl ρ r sz FV R :=
   env_rel_saved ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
@@ -150,7 +151,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
     forall R L ct, r_sp R = L ++ r_sp Rb -> r_extra R = 0 ->
       shape_ok (add_pop #|L| (branch :: ct)) R.
 { case: Hmode => [[Ht [-> ->]]|[Ht [-> ->]]]; rw Ht in Etc; subst tc.
-  - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0).
+  - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0 []).
     split => //; do 2 (split => //); split => //.
     split; first exact: (env_rel_saved ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
     split; first by left.
@@ -158,12 +159,12 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
     exists [], (Cpos stop), val_unit, 0, rest, (L ++ map SVal saved).
     rw E1 /= -app_assoc; split => //; split; last by rw E2.
     by rw length_app length_map Hsz.
-  - exists (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0).
+  - exists (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0 []).
     split => //; do 2 (split => //).
     split; first exact: (cenv_ok_le lpos ak sl _ _ _ _ (Nat.le_0_l _) (cenv_ok_push lpos ak sl _ _ _ 3 Hcenv)).
     split.
-      exact: (env_rel_push ge c gd lpos ak sl _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0)
-        (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0)
+      exact: (env_rel_push ge c gd lpos ak sl _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0 [])
+        (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0 [])
         (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl Henv0).
     split; first by right.
     move=> R L ct E1 E2 k; rw ret_drop_add_pop /= => -[<-].
@@ -182,7 +183,7 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
   have Hjump : star c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
     apply: star_one.
-    have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb).
+    have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) [].
       by case: (Rb) Hrb Ew => ? ? ? ? /= -> ->.
     have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
     rw /at_pc /=.

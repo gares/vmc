@@ -29,6 +29,7 @@ From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv Ca
   OptimizeCorrect Ctable CtableSound.
 From VMC.Main Require Import ReadyDefs ReadySwitch ReadyClos.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 (** The slots of the bodies of a block of [n] functions compared at depth

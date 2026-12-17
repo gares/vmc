@@ -24,6 +24,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read ConvL3Reentr
   ReadyDefs ReentryBack.
 From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 Section Back.

@@ -43,6 +43,7 @@ From VMC.Compile Require Import Sim SimBack Progress.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote ConvLift Conv.
 From VMC.Main Require Import ReentrySwitch.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World0.
 Import ListNotations.
 
 (** ** Stuck matches are stuck on accumulators
