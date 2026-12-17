@@ -1017,3 +1017,4 @@
 {"ts":"2026-12-17T10:20:46Z","event":"prompt","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","prompt":"why no jekill? can't the site use md instead of html?"}
 {"ts":"2026-12-17T10:20:55Z","event":"usage","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","api_calls":1,"models":["claude-opus-5-5"],"input_tokens":4,"output_tokens":874,"cache_creation_input_tokens":19,"cache_read_input_tokens":133753}
 {"ts":"2026-12-17T10:24:17Z","event":"prompt","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","prompt":"keep html. Add authors: Enrico Tassi, Benjamin Grgoire; Declare Claude code usage. Also write a paragraph about the gaps (also add extraction of the compiler to bytecode as a next step)"}
+{"ts":"2026-12-17T10:24:52Z","event":"prompt","session_id":"0c26ca8b-c814-4f74-a2ed-4dd93ed601a3","prompt":"Tools: we took advantage of these wonderful tools"}
