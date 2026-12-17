@@ -15,7 +15,6 @@
     --grid: #e4e4e4;
     --link: #1f6fc6;
     --s1: #257de0;  /* stock */
-    --s2: #f47230;  /* switch */
     --s3: #00b894;  /* verified */
   }
   @media (prefers-color-scheme: dark) {
@@ -28,7 +27,6 @@
       --grid: #333333;
       --link: #6aa9f0;
       --s1: #338ced;
-      --s2: #e76624;
       --s3: #00a888;
     }
   }
@@ -159,10 +157,9 @@ code of the interpreter.
 </p>
 
 <h3>The Four Color Theorem</h3>
-<div class="hbars" role="img" aria-label="CPU time to compile the Four Color Theorem: stock VM 33.7 minutes, -DDEBUG VM 33.8 minutes, VMC 33.6 minutes.">
-  <div class="hrow"><span class="hlabel">Rocq 9.3.1 stock VM (computed <code>goto</code>)</span><span class="htrack"><span class="hbar" style="width:99.9%;background:var(--s1)"></span></span><span class="hval">33.7 min</span></div>
-  <div class="hrow"><span class="hlabel">Rocq 9.3.1 <code>-DDEBUG</code> VM (<code>switch</code>)</span><span class="htrack"><span class="hbar" style="width:100%;background:var(--s2)"></span></span><span class="hval">33.8 min</span></div>
-  <div class="hrow"><span class="hlabel">Rocq VMC (this project)</span><span class="htrack"><span class="hbar" style="width:99.5%;background:var(--s3)"></span></span><span class="hval">33.6 min</span></div>
+<div class="hbars" role="img" aria-label="CPU time to compile the Four Color Theorem: stock VM 33.7 minutes, VMC 33.6 minutes.">
+  <div class="hrow"><span class="hlabel">Rocq 9.3.1 stock VM (computed <code>goto</code>)</span><span class="htrack"><span class="hbar" style="width:100%;background:var(--s1)"></span></span><span class="hval">33.7 min</span></div>
+  <div class="hrow"><span class="hlabel">Rocq VMC (this project)</span><span class="htrack"><span class="hbar" style="width:99.7%;background:var(--s3)"></span></span><span class="hval">33.6 min</span></div>
 </div>
 <p class="muted">
   CPU time to compile the 119 files of the
@@ -179,14 +176,11 @@ code of the interpreter.
   from one thing: stock Rocq jumps from
   one instruction to the next with computed <code>goto</code> (threaded code),
   which the C semantics used by RefinedC cannot express, so the verified
-  interpreter uses a <code>switch</code>. The orange bars isolate this cost:
-  they are Rocq's own interpreter compiled with <code>-DDEBUG</code>, which
-  makes it use a <code>switch</code>, and nothing else changed.
+  interpreter uses a <code>switch</code>.
 </p>
 
 <div class="legend" aria-hidden="true">
   <span><i style="background:var(--s1)"></i>Rocq 9.3.1 stock VM (computed <code>goto</code>)</span>
-  <span><i style="background:var(--s2)"></i>Rocq 9.3.1 <code>-DDEBUG</code> VM (<code>switch</code>)</span>
   <span><i style="background:var(--s3)"></i>Rocq VMC (this project)</span>
 </div>
 <div class="chart" id="chart">
@@ -197,13 +191,13 @@ code of the interpreter.
   median of 7 runs. All measurements on this page were made on an Intel Core
   Ultra 7 255HX. The verified build runs the 81
   verified instructions; the instructions that are not verified yet
-  (primitive integers, floats, cofixpoints) run Rocq's own code in all three
+  (primitive integers, floats, cofixpoints) run Rocq's own code in both
   builds.
 </p>
 <details>
   <summary>Show the numbers as a table</summary>
   <table id="table">
-    <thead><tr><th>Workload</th><th>Stock VM</th><th>-DDEBUG VM</th><th>VMC</th><th>VMC / stock</th></tr></thead>
+    <thead><tr><th>Workload</th><th>Stock VM</th><th>VMC</th><th>VMC / stock</th></tr></thead>
     <tbody></tbody>
   </table>
 </details>
@@ -307,21 +301,20 @@ ventilation system).
 // (builds stock, switch, hybrid-regs; medians in seconds; see c/PERF.md).
 const series = [
   { key: "stock",    name: "Rocq 9.3.1 stock VM (computed goto)", color: "var(--s1)" },
-  { key: "sw",       name: "Rocq 9.3.1 -DDEBUG VM (switch)", color: "var(--s2)" },
   { key: "verified", name: "Rocq VMC (this project)", color: "var(--s3)" },
 ];
 const data = [
-  { w: "binary",     stock: 0.975, sw: 1.049, verified: 1.014 },
-  { w: "church",     stock: 0.721, sw: 0.788, verified: 0.769 },
-  { w: "list_sort",  stock: 1.559, sw: 1.660, verified: 1.654 },
-  { w: "open_terms", stock: 0.843, sw: 0.865, verified: 0.860 },
+  { w: "binary",     stock: 0.975, verified: 1.014 },
+  { w: "church",     stock: 0.721, verified: 0.769 },
+  { w: "list_sort",  stock: 1.559, verified: 1.654 },
+  { w: "open_terms", stock: 0.843, verified: 0.860 },
 ];
 
 // Table view.
 const tbody = document.querySelector("#table tbody");
 for (const d of data) {
   const tr = document.createElement("tr");
-  tr.innerHTML = `<td>${d.w}</td><td>${d.stock.toFixed(2)} s</td><td>${d.sw.toFixed(2)} s</td>` +
+  tr.innerHTML = `<td>${d.w}</td><td>${d.stock.toFixed(2)} s</td>` +
                  `<td>${d.verified.toFixed(2)} s</td><td>${(d.verified / d.stock).toFixed(2)}×</td>`;
   tbody.appendChild(tr);
 }
@@ -335,7 +328,7 @@ const NS = "http://www.w3.org/2000/svg";
 const svg = document.createElementNS(NS, "svg");
 svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
 svg.setAttribute("role", "img");
-svg.setAttribute("aria-label", "Bar chart of vm_compute times in seconds for six workloads and three builds. The table below gives the same numbers.");
+svg.setAttribute("aria-label", "Bar chart of vm_compute times in seconds for four workloads and two builds. The table below gives the same numbers.");
 const el = (tag, attrs, text) => {
   const e = document.createElementNS(NS, tag);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -350,7 +343,7 @@ for (let v = 0; v <= ymax + 1e-9; v += 0.5) {
 const tip = document.getElementById("tip");
 const chart = document.getElementById("chart");
 data.forEach((d, i) => {
-  const gx = m.l + i * gw + (gw - (3 * bw + 2 * gap)) / 2;
+  const gx = m.l + i * gw + (gw - (series.length * bw + (series.length - 1) * gap)) / 2;
   series.forEach((s, j) => {
     const v = d[s.key], x = gx + j * (bw + gap), top = y(v), base = y(0), r = 4;
     // rounded top, square base
