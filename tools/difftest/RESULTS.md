@@ -19,7 +19,8 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 | `Consts.v` | 28 | 28 | 0 | **0** | 28 (11) | 0 | 0 |
 | `Proj.v` | 16 | 16 | 0 | **0** | 16 (0) | 0 | 0 |
 | `BigTags.v` | 38 | 38 | 0 | **0** | 38 (1) | 0 | 0 |
-| **Total** | **281** | **280** | **1** | **0** | 280 (55) | 1 | 9 |
+| `CoFix.v` | 43 | 43 | 0 | **0** | 43 (0) | 0 | 0 |
+| **Total** | **324** | **323** | **1** | **0** | 323 (55) | 1 | 9 |
 
 ## SKIP
 
@@ -43,6 +44,25 @@ type).
 
 ## What the new terms cover
 
+- **`CoFix.v`, 43 terms, all EXACT (cofixpoints, `Lcofix`):** cofixpoints
+  without and with arguments, mutual blocks (each start function, blocks
+  mixing cofixpoints with and without arguments), free variables of the
+  bodies and of the types (closed and open terms), cofixpoints applied,
+  partially applied, in the branches of a match, nested, inside a fixpoint
+  and around one, cofixpoints forced by a match (of a cofixpoint, of a
+  variable, through constants), a coinductive type with primitive
+  projections (PROJ of a cofixpoint), bodies with fewer lambdas than their
+  type has products (genlambda eta-expands them with
+  `Reduction.eta_expand`, also when the missing lambdas come after a let
+  or when the body is a variable), and types that are constants unfolding
+  to products (the eta-expansion unfolds the constant; the code of the type
+  is the constant). The real code has CLOSURECOFIX, the code of the types
+  and, for each body, RESTART/GRAB `arity` and the update of the forced
+  accumulator (MAKEBLOCK 2 7, SETFIELD 2, RETURN `arity + 2`); the
+  cofixpoints of the block are ENVACC in the bodies. The plugin translates
+  the term genlambda produced, so the eta-expansion is Rocq's on both
+  sides: this test says nothing about `Translate.lambda_of_term` on
+  cofixpoints.
 - **`BigTags.v`, 38 terms, all EXACT:** an inductive type with 300
   non-constant constructors (tags 0 to 299) and 6 constant ones placed
   between them. Constant blocks built in advance (`Lval`, nested for the
