@@ -249,6 +249,11 @@ code of the interpreter.
     them. Every rewrite is listed, with the reason it does not change
     behaviour, in
     <a href="https://github.com/gares/vmc/blob/main/c/DISCREPANCIES.md">c/DISCREPANCIES.md</a>.</li>
+  <li>The loading of constants is assumed, not implemented in Rocq. When
+    Rocq first uses a global constant, it compiles and runs the constant's
+    body and stores the resulting value in the global data; our model of
+    the code emission takes the stored value as given, with the hypothesis
+    that it is the value of the body.</li>
   <li>The C compiler is trusted to agree with the C semantics used by
     RefinedC.</li>
   <li>The theorem has explicit hypotheses: that Rocq loads the compiled code
