@@ -300,6 +300,25 @@ Local Ltac zify_len := rw ?length_app ?length_map ?length_skipn ?length_cons /=.
 Lemma gd_d n v : nth_error gd n = Some v -> vb (dentry D) v.
 Proof. move=> E. exact: (proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E)). Qed.
 
+(** The values of the store. *)
+Lemma accu_args_d σ v args :
+  forallb (cb (dentry D)) σ -> vb (dentry D) v -> accu_args σ v = Some args ->
+  forallb (vb (dentry D)) args.
+Proof.
+move=> Hσ. case: v => //= [cp info [|a fs] //= /andP [_ /andP [_ H]] [<-] //|l _].
+case E: nth_error => [cl|] //= [<-].
+by have /andP [] := proj1 (forallb_forall _ _) Hσ _ (nth_error_In _ _ E).
+Qed.
+
+Lemma closure_words_d σ v cp info fs :
+  forallb (cb (dentry D)) σ -> vb (dentry D) v -> closure_words σ v = Some (cp, info, fs) ->
+  cp_ok (dentry D) cp /\ forallb (vb (dentry D)) fs.
+Proof.
+move=> Hσ. case: v => //= [cp' info' fs' /andP [H1 H2] [<- _ <-] //|l _].
+case E: nth_error => [cl|] // [<- _ <-] /=. split=> //.
+exact: (proj1 (forallb_forall _ _) Hσ _ (nth_error_In _ _ E)).
+Qed.
+
 (** The instructions that pop [rocq_extra_args + 1] arguments and a
     frame. *)
 Lemma dinv_ret args sp1 sp ra e x accu' σ :
@@ -318,10 +337,21 @@ Lemma dinv_accumulate p p0 sp accu env extra σ s' :
   dinv D (mkState p sp accu env extra σ) ->
   exec c gd Iaccumulate p0 (mkState p sp accu env extra σ) = Some (Continue s') -> dinv D s'.
 Proof.
-(* TODO cofix: expected to hold; as before with the words of [env] from
-   [closure_words] and the result of [alloc_accu] (the old [Vclos] or a
-   new cell of the same values). *)
-Admitted.
+case=> /= _ Hfr Ha He Hs Hst.
+case E0: closure_words => [[[cp info] fs]|] //.
+case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] //.
+case E3: alloc_accu => [v σ'] [<-].
+case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+move: Hfr Hs. rw dframes_vals ditems_vals => Hfr /andP [Hargs Hs].
+case: (pop_frame_d _ _ _ _ _ _ E2 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
+have [Hcp Hfs] := closure_words_d _ _ _ _ _ Hst He E0.
+have Hall : forallb (vb (dentry D)) (fs ++ args) by rw forallb_app Hfs Hargs.
+move: E3. rw /alloc_accu. case: (fs ++ args) Hall => [|a l] /=.
+- move=> _ [<- <-]. constructor=> //=. by rw Hcp.
+- move=> /andP [Ha' Hl]. case: is_cofix_atom => -[<- <-]; constructor=> //=.
+  + by rw forallb_app Hst /= /cb /= Ha' Hl.
+  + by rw Hcp Ha' Hl.
+Qed.
 
 (** MAKESWITCHBLOCK and PROJ forcing a cofixpoint. *)
 Lemma dinv_force q ra sp accu env extra σ atom f cp args :
@@ -332,9 +362,14 @@ Lemma dinv_force q ra sp accu env extra σ atom f cp args :
   dinv D (mkState cp (SVal accu :: map SVal args ++ frame (Cpos ra) env extra ++ sp)
             accu f (length args) σ).
 Proof.
-(* TODO cofix: expected to hold; [f] is a checked closure of the store
-   (or of [accu]), entered with its [length args + 1] arguments. *)
-Admitted.
+case=> /= _ Hfr Ha He Hs Hst Hra E1 Ef Ec Eargs.
+have Hf : vb (dentry D) f by exact: field_vb (sfield_vb _ _ _ _ _ Hst Ha E1) Ef.
+have Hargs := accu_args_d _ _ _ Hst Ha Eargs.
+constructor=> //=.
+- apply: entry_at Hf Ec _. zify_len. lia.
+- by rw dframes_vals /= Nat2Z.id Nat.sub_0_r.
+- by rw Ha ditems_vals Hargs /= He Hs.
+Qed.
 
 Lemma dinv_closurecofix q p d sp accu env extra σ nvars start typlbls lbls s' :
   dep D q = Some d -> d + Z.of_nat extra <= Z.of_nat (length sp) ->
@@ -344,9 +379,24 @@ Lemma dinv_closurecofix q p d sp accu env extra σ nvars start typlbls lbls s' :
     = Some (Continue s') ->
   dinv D s'.
 Proof.
-(* TODO cofix: expected to hold; as CLOSUREREC, the new cells hold
-   closures of the labels, which are entries. *)
-Admitted.
+move=> Hdq Hc /= /andP [Hok Hlbl] [/= _ Hfr Ha He Hs Hst]. case: ifP => // _.
+case E: pop_vals => [[fvs sp2]|] // [<-].
+have [Esp Hl] := pop_vals_inv _ _ _ _ E.
+have Hs1 : forallb (ditem D) (if nvars is O then sp else SVal accu :: sp) by case: (nvars) => //=; rw Ha Hs.
+have Hfr1 : dframes D (if nvars is O then sp else SVal accu :: sp) by case: (nvars).
+have Hl1 : length (if nvars is O then sp else SVal accu :: sp) = (length sp + (if nvars is O then 0 else 1))%nat
+  by case: (nvars) => /=; lia.
+move: Hs1 Hfr1 Hl1. rw Esp dframes_vals ditems_vals => /andP [Hfvs Hs2] Hfr2 Hl1.
+constructor=> //=.
++ apply: dle_at Hok _. move: Hl1. zify_len. case: (nvars) Hl => [|k] Hl /=; lia.
++ rw forallb_app Hst /=.
+  set cenv := _ ++ _.
+  have : forallb (vb (dentry D)) cenv.
+  { rw /cenv !forallb_app Hfvs /= !andbT. by elim: (seq _ _). }
+  move: cenv => cenv Hcenv.
+  elim: (lbls) Hlbl => //= l ls IH /andP [H1 /IH ->]. move: H1. rw /cb /dle /dentry /=.
+  case: dep => [d3|] // ->. by rw Hcenv.
+Qed.
 
 Lemma dinv_setfield q p d sp accu env extra σ n s' :
   dep D q = Some d -> d + Z.of_nat extra <= Z.of_nat (length sp) ->
@@ -355,9 +405,16 @@ Lemma dinv_setfield q p d sp accu env extra σ n s' :
   exec c gd (Isetfield n) p (mkState (Cpos q) sp accu env extra σ) = Some (Continue s') ->
   dinv D s'.
 Proof.
-(* TODO cofix: expected to hold; one word popped, [set_atom] writes a
-   checked value. *)
-Admitted.
+move=> Hdq Hc Hok [/= _ Hfr Ha He Hs Hst].
+case: accu Ha => // l _. case: n => [|[|[|n]]] //. case: sp Hc Hfr Hs => [|[a|ra] sp] //= Hc Hfr /andP [Hva Hs].
+case E: set_atom => [σ'|] // [<-].
+constructor=> //=; first by apply: dle_at Hok _; lia.
+move: E. rw /set_atom. case E: nth_error => [cl|] // [<-].
+have /andP [_ Hcl] := proj1 (forallb_forall _ _) Hst _ (nth_error_In _ _ E).
+move: Hst. rw -{1}(firstn_skipn l σ) !forallb_app => /andP [-> Hsk] /=.
+rw /cb /= Hva Hcl /=. move: Hsk. rw -{1}(firstn_skipn 1 (skipn l σ)) forallb_app skipn_skipn => /andP [_].
+by rw Nat.add_1_l.
+Qed.
 
 Lemma dinv_step s i p s' :
   pam_ok c s -> dinv D s ->
