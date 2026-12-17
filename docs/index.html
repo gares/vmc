@@ -35,15 +35,15 @@
     margin: 0; background: var(--surface); color: var(--text);
     font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  .stamp { position: absolute; top: 20px; right: 28px; width: 136px; color: #ff540a;
+  .stamp { position: absolute; top: 28px; right: -150px; width: 136px; color: #ff540a;
            transform: rotate(-12deg); opacity: 0.88; pointer-events: auto; }
   .stamp .bird { fill: #260085; }
   @media (prefers-color-scheme: dark) { .stamp .bird { fill: #9d85ff; } }
   .stamp svg { display: block; width: 100%; height: auto; }
   .stamp text { font: 700 11.5px/1 system-ui, sans-serif; letter-spacing: 2px; fill: currentColor; }
-  @media (max-width: 1100px) { .stamp { width: 96px; top: 10px; right: 10px; } }
+  @media (max-width: 1140px) { .stamp { width: 96px; top: 10px; right: 0; } }
   @media (max-width: 600px) { .stamp { position: static; float: right; margin: -24px -8px 0 8px; width: 84px; } }
-  main { max-width: 780px; margin: 0 auto; padding: 48px 24px 64px; }
+  main { position: relative; max-width: 780px; margin: 0 auto; padding: 48px 24px 64px; }
   h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 4px; }
   .tagline { color: var(--text-2); margin: 0 0 8px; font-size: 1.1rem; }
   .authors { margin: 0 0 32px; font-weight: 600; }
@@ -112,13 +112,13 @@
   <text><textPath href="#stamp-bot" startOffset="50%" text-anchor="middle">14 DEC 2026</textPath></text>
   <circle cx="13" cy="64" r="2" fill="currentColor"/>
   <circle cx="115" cy="64" r="2" fill="currentColor"/>
-  <path class="bird" transform="translate(39.7 42.3) scale(0.29)" d="M144.5,97.85c-7.21-5.22-15.35-7.83-24.41-7.83-11.54,0-22.11,4.81-31.72,14.42l-41.82,41.82c-10.71-7.14-19.23-16.48-25.54-28.01-6.32-11.54-9.48-23.96-9.48-37.29,0-9.06,1.65-18.19,4.94-27.4h59.94v-8.65H14.42c-3.85-5.36-6.94-11.12-9.27-17.3h71.27v-8.65H2.47C1.1,13.6.27,7.97,0,2.06l90.22.21c14.28,0,27.43,3.54,39.45,10.61,12.01,7.07,21.56,16.62,28.63,28.63,7.07,12.02,10.61,25.17,10.61,39.45,0,13.32-3.09,25.75-9.27,37.29-2.88-8.38-7.93-15.17-15.14-20.39ZM136.06,61.28c1.71-1.72,2.57-3.81,2.57-6.28s-.86-4.56-2.57-6.28c-1.72-1.72-3.81-2.58-6.28-2.58s-4.57.86-6.28,2.58c-1.72,1.72-2.58,3.81-2.58,6.28s.86,4.57,2.58,6.28c1.71,1.72,3.81,2.58,6.28,2.58s4.56-.86,6.28-2.58Z"/>
+  <path class="bird" transform="translate(37.8 41.0) scale(0.31)" d="M144.5,97.85c-7.21-5.22-15.35-7.83-24.41-7.83-11.54,0-22.11,4.81-31.72,14.42l-41.82,41.82c-10.71-7.14-19.23-16.48-25.54-28.01-6.32-11.54-9.48-23.96-9.48-37.29,0-9.06,1.65-18.19,4.94-27.4h59.94v-8.65H14.42c-3.85-5.36-6.94-11.12-9.27-17.3h71.27v-8.65H2.47C1.1,13.6.27,7.97,0,2.06l90.22.21c14.28,0,27.43,3.54,39.45,10.61,12.01,7.07,21.56,16.62,28.63,28.63,7.07,12.02,10.61,25.17,10.61,39.45,0,13.32-3.09,25.75-9.27,37.29-2.88-8.38-7.93-15.17-15.14-20.39ZM136.06,61.28c1.71-1.72,2.57-3.81,2.57-6.28s-.86-4.56-2.57-6.28c-1.72-1.72-3.81-2.58-6.28-2.58s-4.57.86-6.28,2.58c-1.72,1.72-2.58,3.81-2.58,6.28s.86,4.57,2.58,6.28c1.71,1.72,3.81,2.58,6.28,2.58s4.56-.86,6.28-2.58Z"/>
 </svg>
 </div>
 
 <h1>VMC: a verified VM for Rocq</h1>
 <p class="tagline">A machine-checked proof that Rocq's virtual machine computes correctly.</p>
-<p class="authors"><a href="https://www-sop.inria.fr/members/Enrico.Tassi/">Enrico Tassi</a> and <a href="https://www-sop.inria.fr/members/Benjamin.Gregoire/">Benjamin Grégoire</a></p>
+<p class="authors"><a href="https://www-sop.inria.fr/members/Enrico.Tassi/">Enrico Tassi</a> and <a href="https://www-sop.inria.fr/members/Benjamin.Gregoire/">Benjamin Grégoire</a> · <span style="white-space: nowrap; font-weight: normal">14 December 2026</span></p>
 
 <p>
 Rocq can evaluate terms, and check that two terms are equal (convertible),
