@@ -147,28 +147,36 @@ On this machine `switch` dispatch costs 3–9%, against 3–26% on the
 i7-1165G7, and `hybrid-regs` is as fast as `switch` or slightly faster.
 
 The Four Color Theorem (`coq-fourcolor` 1.4.3, with MathComp 2.6), measured
-by `scripts/vmbench-fourcolor.sh` with 3 runs and 8 parallel jobs: every one
-of its 119 files is compiled again on each build, against the copy installed
-in the switch. The time is CPU time (user + system), summed over the files,
-median of 3 runs:
+by `scripts/vmbench-fourcolor.sh stock hybrid-regs` with 3 runs and 8
+parallel jobs: every one of its 119 files is compiled again on each build,
+against the copy installed in the switch. The time is CPU time (user +
+system), summed over the files, median of 3 runs:
 
 | Build | All files | The 49 `job*.v` files |
 |---|---|---|
-| stock | 2024.3 s | 1721.0 s |
-| switch | 2026.8 s (1.00×) | 1723.4 s (1.00×) |
-| hybrid-regs | 2015.8 s (1.00×) | 1716.3 s (1.00×) |
+| stock | 1908.6 s | 1626.9 s |
+| hybrid-regs | 1980.5 s (1.04×) | 1698.3 s (1.04×) |
 
-The three builds differ by less than 0.5% within each run, while the runs
-themselves vary by about 8% (all runs: stock 2104.9, 2024.3, 1948.9; switch
-2101.8, 2026.8, 1954.7; hybrid-regs 2095.2, 2015.8, 1944.0). The `job*.v`
-files prove configurations reducible with `exact <: isT` (a `vm_cast`): 22 of
-the 22.5 seconds of `job499to502.v` are its `Qed`, where the kernel runs the
-VM, and 39 of 40 stack samples taken with gdb during that `Qed` are in
-`rocq_interprete` (the other one in the garbage collector). So the time is
-spent in the interpreter, yet the dispatch technique makes no measurable
-difference. A likely reason is that this computation walks large data
-structures and is limited by memory accesses rather than by dispatch; this
-has not been measured.
+All runs: stock 1898.9, 1908.6, 1938.2 (`job*.v`: 1618.8, 1626.9, 1655.8);
+hybrid-regs 1956.3, 1980.5, 1993.0 (1676.4, 1698.3, 1710.8). The slowest
+stock run is faster than the fastest hybrid-regs run. The `job*.v` files
+prove configurations reducible with `exact <: isT` (a `vm_cast`): 22 of the
+22.5 seconds of `job499to502.v` are its `Qed`, where the kernel runs the VM,
+and 39 of 40 stack samples taken with gdb during that `Qed` (on stock) are
+in `rocq_interprete` (the other one in the garbage collector).
+
+A first version of this measurement was wrong: it passed the switch's
+`-coqlib` to every build, and `rocq c` runs the `rocqworker` program found
+next to the coqlib, which contains the VM. So every build ran the switch's
+interpreter, and the three builds took the same time (about 2020 s, with
+runs varying by 8%). `tools/vmbuild/fcbench.py` now passes each build's own
+coqlib. The small-program numbers above were not affected:
+`tools/vmbuild/vmbench.py` passes no `-coqlib`.
+
+The build `audit` of `scripts/vmbuild.sh` (hybrid-regs that stops on any
+instruction that still runs upstream's code, and on the trusted cofix
+helpers) compiles all 119 files (`RUNS=1 scripts/vmbench-fourcolor.sh
+audit`): the Four Color Theorem runs only verified handlers.
 
 ### Rooting, the cofix path and the dispatch alignment (9.3.1, 81 handlers)
 
@@ -287,7 +295,8 @@ scripts/vmtest.sh vm switch hybrid hybrid-regs
 RUNS=7 scripts/vmbench.sh switch hybrid hybrid-regs
 WORKLOADS="binary church list_sort open_terms" RUNS=7 scripts/vmbench.sh switch hybrid-regs
 opam install --switch=. coq-fourcolor     # once
-RUNS=3 JOBS=8 scripts/vmbench-fourcolor.sh stock switch hybrid-regs
+RUNS=3 JOBS=8 scripts/vmbench-fourcolor.sh stock hybrid-regs
+scripts/vmbuild.sh audit && RUNS=1 JOBS=8 scripts/vmbench-fourcolor.sh audit
 # experiments: build hybrid-regs with VMC_GLUE=rootall|nocofix or
 # VMC_CFLAGS=..., then rename $VMBUILD/prefix-hybrid-regs to keep it
 ```

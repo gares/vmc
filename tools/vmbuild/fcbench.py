@@ -11,8 +11,11 @@ installed in the opam switch (--switch), so the files are independent and can
 be compiled in any order and in parallel (-j). The output goes to --work, never
 to the switch.
 
-Every installation uses the switch's Corelib, Stdlib, MathComp and Four Color
-.vo files and the switch's plugins (elpi, micromega). This is sound because the
+Every installation uses its own Corelib (-coqlib PREFIX/lib/coq) and the
+switch's Stdlib, MathComp and Four Color .vo files and plugins (elpi,
+micromega). The -coqlib matters: "rocq c" runs the rocqworker program found
+next to the coqlib, and that program contains the VM; with the switch's coqlib
+every installation would run the switch's interpreter. This is sound because the
 installations of scripts/vmbuild.sh are built from the same Rocq sources as the
 switch's Rocq and differ from it only in the C code of the VM interpreter
 (kernel/byterun), which no .vo or plugin depends on.
@@ -60,7 +63,7 @@ def compile_one(task):
     base = os.path.splitext(os.path.basename(src))[0]
     vo = os.path.join(outdir, base + ".vo")
     cmd = [os.path.join(prefix, "bin", "rocq"), "c", "-q",
-           "-coqlib", os.path.join(switch, "lib", "coq"),
+           "-coqlib", os.path.join(prefix, "lib", "coq"),
            "-w", "-all", "-top", logical, "-o", vo, src]
     p = subprocess.Popen(cmd, cwd=outdir, env=env_of(prefix, switch),
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

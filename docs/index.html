@@ -15,7 +15,6 @@
     --grid: #e4e4e4;
     --link: #1f6fc6;
     --s1: #257de0;  /* stock */
-    --s2: #f47230;  /* switch */
     --s3: #00b894;  /* verified */
   }
   @media (prefers-color-scheme: dark) {
@@ -28,7 +27,6 @@
       --grid: #333333;
       --link: #6aa9f0;
       --s1: #338ced;
-      --s2: #e76624;
       --s3: #00a888;
     }
   }
@@ -37,7 +35,15 @@
     margin: 0; background: var(--surface); color: var(--text);
     font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
-  main { max-width: 780px; margin: 0 auto; padding: 48px 24px 64px; }
+  .stamp { position: absolute; top: 20px; right: 16px; width: 120px; color: #ff540a;
+           transform: rotate(-12deg); opacity: 0.88; pointer-events: auto; }
+  .stamp .bird { fill: #260085; }
+  @media (prefers-color-scheme: dark) { .stamp .bird { fill: #9d85ff; } }
+  .stamp svg { display: block; width: 100%; height: auto; }
+  .stamp text { font: 700 11.5px/1 system-ui, sans-serif; letter-spacing: 2px; fill: currentColor; }
+  @media (max-width: 900px) { .stamp { width: 96px; top: 16px; right: 8px; } }
+  @media (max-width: 600px) { .stamp { position: static; float: right; margin: -24px -8px 0 8px; width: 84px; } }
+  main { position: relative; max-width: 780px; margin: 0 auto; padding: 48px 24px 64px; }
   h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 4px; }
   .tagline { color: var(--text-2); margin: 0 0 8px; font-size: 1.1rem; }
   .authors { margin: 0 0 32px; font-weight: 600; }
@@ -81,20 +87,38 @@
   th { color: var(--text-2); font-weight: 600; }
   h3 { font-size: 1.05rem; margin: 28px 0 8px; }
   .hbars { margin: 12px 0 4px; }
-  .hrow { display: grid; grid-template-columns: 270px 1fr 70px; align-items: center; gap: 10px; margin: 6px 0; font-size: 0.92rem; }
-  .htrack { display: block; height: 22px; }
+  .hrow { display: grid; grid-template-columns: 270px 1fr 110px; align-items: center; gap: 10px; margin: 6px 0; font-size: 0.92rem; }
+  .htrack { display: block; height: 22px; position: relative; }
+  .hrange { position: absolute; top: 4px; height: 14px; border: 2px solid var(--text, #222); border-top: none; border-bottom: none; box-sizing: border-box; }
+  .hrange::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; border-top: 2px solid var(--text, #222); }
   .hbar { display: block; height: 100%; border-radius: 0 4px 4px 0; }
   .hval { text-align: right; font-variant-numeric: tabular-nums; }
-  @media (max-width: 600px) { .hrow { grid-template-columns: 1fr 60px; } .hlabel { grid-column: 1 / -1; } }
+  @media (max-width: 600px) { .hrow { grid-template-columns: 1fr 110px; } .hlabel { grid-column: 1 / -1; } }
   footer { margin-top: 56px; color: var(--text-2); font-size: 0.9rem; }
 </style>
 </head>
 <body>
 <main>
+<div class="stamp" role="img" aria-label="Stamp: Rocq verified, 14 December 2026" title="Proofs checked by Rocq on 14 December 2026">
+<svg viewBox="0 0 128 128" aria-hidden="true">
+  <defs>
+    <path id="stamp-top" d="M18,64 A46,46 0 0 1 110,64"/>
+    <path id="stamp-bot" d="M10,64 A54,54 0 0 0 118,64"/>
+  </defs>
+  <circle cx="64" cy="64" r="61" fill="none" stroke="currentColor" stroke-width="3"/>
+  <circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="1"/>
+  <circle cx="64" cy="64" r="40" fill="none" stroke="currentColor" stroke-width="1.5"/>
+  <text><textPath href="#stamp-top" startOffset="50%" text-anchor="middle">ROCQ VERIFIED</textPath></text>
+  <text><textPath href="#stamp-bot" startOffset="50%" text-anchor="middle">14 DEC 2026</textPath></text>
+  <circle cx="13" cy="64" r="2" fill="currentColor"/>
+  <circle cx="115" cy="64" r="2" fill="currentColor"/>
+  <path class="bird" transform="translate(37.8 41.0) scale(0.31)" d="M144.5,97.85c-7.21-5.22-15.35-7.83-24.41-7.83-11.54,0-22.11,4.81-31.72,14.42l-41.82,41.82c-10.71-7.14-19.23-16.48-25.54-28.01-6.32-11.54-9.48-23.96-9.48-37.29,0-9.06,1.65-18.19,4.94-27.4h59.94v-8.65H14.42c-3.85-5.36-6.94-11.12-9.27-17.3h71.27v-8.65H2.47C1.1,13.6.27,7.97,0,2.06l90.22.21c14.28,0,27.43,3.54,39.45,10.61,12.01,7.07,21.56,16.62,28.63,28.63,7.07,12.02,10.61,25.17,10.61,39.45,0,13.32-3.09,25.75-9.27,37.29-2.88-8.38-7.93-15.17-15.14-20.39ZM136.06,61.28c1.71-1.72,2.57-3.81,2.57-6.28s-.86-4.56-2.57-6.28c-1.72-1.72-3.81-2.58-6.28-2.58s-4.57.86-6.28,2.58c-1.72,1.72-2.58,3.81-2.58,6.28s.86,4.57,2.58,6.28c1.71,1.72,3.81,2.58,6.28,2.58s4.56-.86,6.28-2.58Z"/>
+</svg>
+</div>
 
 <h1>VMC: a verified VM for Rocq</h1>
 <p class="tagline">A machine-checked proof that Rocq's virtual machine computes correctly.</p>
-<p class="authors"><a href="https://www-sop.inria.fr/members/Enrico.Tassi/">Enrico Tassi</a> and <a href="https://www-sop.inria.fr/members/Benjamin.Gregoire/">Benjamin Grégoire</a></p>
+<p class="authors"><a href="https://www-sop.inria.fr/members/Enrico.Tassi/">Enrico Tassi</a> and <a href="https://www-sop.inria.fr/members/Benjamin.Gregoire/">Benjamin Grégoire</a> · <span style="white-space: nowrap; font-weight: normal">14 December 2026</span></p>
 
 <p>
 Rocq can evaluate terms, and check that two terms are equal (convertible),
@@ -119,8 +143,7 @@ proofs of numerical inequalities by interval arithmetic of
 The primality certificates of
 <a href="https://github.com/thery/coqprime">CoqPrime</a> are checked the same
 way; <a href="https://github.com/mit-plv/fiat-crypto">fiat-crypto</a> uses them
-to prove that the numbers behind its elliptic curves, such as the one of
-Curve25519, are prime.
+to prove that the numbers behind its elliptic curves are prime.
 </p>
 <p>
 The virtual machine is much faster than the
@@ -153,24 +176,30 @@ code of the interpreter.
 
 <h2>How fast is it?</h2>
 <p class="headline">
-  The Four Color Theorem is checked in the same time with the verified
-  interpreter as with Rocq's. On small programs the verified interpreter is
-  2–7% slower.
+  The verified interpreter is 4% slower than Rocq's on the Four Color
+  Theorem, and 2–7% slower on small programs.
 </p>
 
 <h3>The Four Color Theorem</h3>
-<div class="hbars" role="img" aria-label="CPU time to compile the Four Color Theorem: stock VM 33.7 minutes, -DDEBUG VM 33.8 minutes, VMC 33.6 minutes.">
-  <div class="hrow"><span class="hlabel">Rocq 9.3.1 stock VM (computed <code>goto</code>)</span><span class="htrack"><span class="hbar" style="width:99.9%;background:var(--s1)"></span></span><span class="hval">33.7 min</span></div>
-  <div class="hrow"><span class="hlabel">Rocq 9.3.1 <code>-DDEBUG</code> VM (<code>switch</code>)</span><span class="htrack"><span class="hbar" style="width:100%;background:var(--s2)"></span></span><span class="hval">33.8 min</span></div>
-  <div class="hrow"><span class="hlabel">Rocq VMC (this project)</span><span class="htrack"><span class="hbar" style="width:99.5%;background:var(--s3)"></span></span><span class="hval">33.6 min</span></div>
+<div class="hbars" role="img" aria-label="CPU time to compile the Four Color Theorem: stock VM 31.8 minutes plus or minus 0.3, VMC 33.0 minutes plus or minus 0.3.">
+  <div class="hrow"><span class="hlabel">Rocq 9.3.1 stock VM (computed <code>goto</code>)</span><span class="htrack"><span class="hbar" style="width:88.4%;background:var(--s1)"></span><span class="hrange" style="left:87.9%;width:1.8%"></span></span><span class="hval">31.8 ± 0.3 min</span></div>
+  <div class="hrow"><span class="hlabel">Rocq VMC (this project)</span><span class="htrack"><span class="hbar" style="width:91.7%;background:var(--s3)"></span><span class="hrange" style="left:90.6%;width:1.7%"></span></span><span class="hval">33.0 ± 0.3 min</span></div>
 </div>
 <p class="muted">
   CPU time to compile the 119 files of the
   <a href="https://github.com/coq-community/fourcolor">Four Color Theorem</a>
-  (version 1.4.3), median of 3 runs; lower is better. 49 of the files check
+  (version 1.4.3), lower is better. Each bar is the median of 3 runs, the
+  number after ± is their standard deviation, and the whisker spans the
+  fastest and the slowest run. The slowest run with Rocq's interpreter is
+  faster than the fastest run with the verified one. 49 of the files check
   that configurations are reducible by running the virtual machine. They take
   85% of the time; in the file we sampled, nearly all of it is spent inside
   the interpreter.
+</p>
+<p class="muted">
+  No unverified instruction (see <a href="#gaps">Gaps</a>) is executed for
+  this proof. We checked it with a build of VMC that stops as soon as one of
+  them runs: it compiles the whole Four Color Theorem.
 </p>
 
 <h3>Small programs</h3>
@@ -179,14 +208,11 @@ code of the interpreter.
   from one thing: stock Rocq jumps from
   one instruction to the next with computed <code>goto</code> (threaded code),
   which the C semantics used by RefinedC cannot express, so the verified
-  interpreter uses a <code>switch</code>. The orange bars isolate this cost:
-  they are Rocq's own interpreter compiled with <code>-DDEBUG</code>, which
-  makes it use a <code>switch</code>, and nothing else changed.
+  interpreter uses a <code>switch</code>.
 </p>
 
 <div class="legend" aria-hidden="true">
   <span><i style="background:var(--s1)"></i>Rocq 9.3.1 stock VM (computed <code>goto</code>)</span>
-  <span><i style="background:var(--s2)"></i>Rocq 9.3.1 <code>-DDEBUG</code> VM (<code>switch</code>)</span>
   <span><i style="background:var(--s3)"></i>Rocq VMC (this project)</span>
 </div>
 <div class="chart" id="chart">
@@ -197,39 +223,45 @@ code of the interpreter.
   median of 7 runs. All measurements on this page were made on an Intel Core
   Ultra 7 255HX. The verified build runs the 81
   verified instructions; the instructions that are not verified yet
-  (primitive integers, floats, cofixpoints) run Rocq's own code in all three
+  (primitive integers, floats, cofixpoints) run Rocq's own code in both
   builds.
 </p>
 <details>
   <summary>Show the numbers as a table</summary>
   <table id="table">
-    <thead><tr><th>Workload</th><th>Stock VM</th><th>-DDEBUG VM</th><th>VMC</th><th>VMC / stock</th></tr></thead>
+    <thead><tr><th>Workload</th><th>Stock VM</th><th>VMC</th><th>VMC / stock</th></tr></thead>
     <tbody></tbody>
   </table>
 </details>
 
-<h2>Gaps</h2>
-<p>
-The bytecode compiler and the conversion test are OCaml code; we ported them to Rocq,
-closely following the OCaml, and the theorem is about the ports (running the extracted in Rocq is future work).
-
-The OCaml runtime, including the garbage collector, is described by a
-specification that we trust.
-
-The verified C is a copy of Rocq's interpreter
-with small rewrites, and Rocq's real interpreter dispatches with computed
-<code>goto</code> instead of a <code>switch</code>; we argue for each rewrite
-that it does not change behaviour, but these arguments are not proofs. The C
-compiler is trusted to agree with the C semantics used by RefinedC. Finally,
-the theorem has explicit hypotheses: that Rocq loads the compiled code and the
-global environment as our model says, and three standard properties of
-conversion with eta that MetaRocq does not prove yet. We test the trusted
-parts: the compiler port produces the same bytecode as Rocq on 243 terms, the
-conversion models agree with Rocq's on all our test pairs, and Rocq built with
-the verified interpreter passes its whole test-suite (2376 files). The
-complete list is in
-<a href="https://github.com/gares/vmc/blob/main/README.theorems.md#what-is-trusted">README.theorems.md</a>.
-</p>
+<h2 id="gaps">Gaps</h2>
+<ul class="links">
+  <li>The bytecode compiler and the conversion test are OCaml code. We ported
+    them to Rocq, closely following the OCaml, and the theorem is about the
+    ports. Running the extracted ports inside Rocq is future work.</li>
+  <li>The OCaml runtime, including the garbage collector, is described by a
+    specification that we trust.</li>
+  <li>The verified C is a copy of Rocq's interpreter with small rewrites.
+    Notably, Rocq's real interpreter dispatches with computed
+    <code>goto</code> instead of a cascade of if-then-else, and expressions
+    with nested side effects, such as <code>*sp++</code>, are split into
+    separate statements, because the C semantics used by RefinedC rejects
+    them. Every rewrite is listed, with the reason it does not change
+    behaviour, in
+    <a href="https://github.com/gares/vmc/blob/main/c/DISCREPANCIES.md">c/DISCREPANCIES.md</a>.</li>
+  <li>The loading of constants is assumed, not implemented in Rocq. When
+    Rocq first uses a global constant, it compiles and runs the constant's
+    body and stores the resulting value in the global data; our model of
+    the code emission takes the stored value as given, with the hypothesis
+    that it is the value of the body.</li>
+  <li>The C compiler is trusted to agree with the C semantics used by
+    RefinedC.</li>
+  <li>The theorem has explicit hypotheses: that Rocq loads the compiled code
+    and the global environment as our model says, and three standard
+    properties of conversion with eta that MetaRocq does not prove yet.</li>
+</ul>
+<p>The complete list is in
+<a href="https://github.com/gares/vmc/blob/main/README.theorems.md#what-is-trusted">README.theorems.md</a>.</p>
 
 <h2>Next steps</h2>
 <ul class="links">
@@ -307,21 +339,20 @@ ventilation system).
 // (builds stock, switch, hybrid-regs; medians in seconds; see c/PERF.md).
 const series = [
   { key: "stock",    name: "Rocq 9.3.1 stock VM (computed goto)", color: "var(--s1)" },
-  { key: "sw",       name: "Rocq 9.3.1 -DDEBUG VM (switch)", color: "var(--s2)" },
   { key: "verified", name: "Rocq VMC (this project)", color: "var(--s3)" },
 ];
 const data = [
-  { w: "binary",     stock: 0.975, sw: 1.049, verified: 1.014 },
-  { w: "church",     stock: 0.721, sw: 0.788, verified: 0.769 },
-  { w: "list_sort",  stock: 1.559, sw: 1.660, verified: 1.654 },
-  { w: "open_terms", stock: 0.843, sw: 0.865, verified: 0.860 },
+  { w: "binary",     stock: 0.975, verified: 1.014 },
+  { w: "church",     stock: 0.721, verified: 0.769 },
+  { w: "list_sort",  stock: 1.559, verified: 1.654 },
+  { w: "open_terms", stock: 0.843, verified: 0.860 },
 ];
 
 // Table view.
 const tbody = document.querySelector("#table tbody");
 for (const d of data) {
   const tr = document.createElement("tr");
-  tr.innerHTML = `<td>${d.w}</td><td>${d.stock.toFixed(2)} s</td><td>${d.sw.toFixed(2)} s</td>` +
+  tr.innerHTML = `<td>${d.w}</td><td>${d.stock.toFixed(2)} s</td>` +
                  `<td>${d.verified.toFixed(2)} s</td><td>${(d.verified / d.stock).toFixed(2)}×</td>`;
   tbody.appendChild(tr);
 }
@@ -335,7 +366,7 @@ const NS = "http://www.w3.org/2000/svg";
 const svg = document.createElementNS(NS, "svg");
 svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
 svg.setAttribute("role", "img");
-svg.setAttribute("aria-label", "Bar chart of vm_compute times in seconds for six workloads and three builds. The table below gives the same numbers.");
+svg.setAttribute("aria-label", "Bar chart of vm_compute times in seconds for four workloads and two builds. The table below gives the same numbers.");
 const el = (tag, attrs, text) => {
   const e = document.createElementNS(NS, tag);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -350,7 +381,7 @@ for (let v = 0; v <= ymax + 1e-9; v += 0.5) {
 const tip = document.getElementById("tip");
 const chart = document.getElementById("chart");
 data.forEach((d, i) => {
-  const gx = m.l + i * gw + (gw - (3 * bw + 2 * gap)) / 2;
+  const gx = m.l + i * gw + (gw - (series.length * bw + (series.length - 1) * gap)) / 2;
   series.forEach((s, j) => {
     const v = d[s.key], x = gx + j * (bw + gap), top = y(v), base = y(0), r = 4;
     // rounded top, square base

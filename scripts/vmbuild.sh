@@ -23,6 +23,11 @@
 #   hybrid-regs-env   hybrid-regs, rocq_env pinned too (r12)
 #   hybrid-regs-pcsp  hybrid-regs, only pc and sp pinned
 #   (performance experiments, tools/vmbuild/gen_hybrid.py)
+#   audit   hybrid-regs, but every instruction that still runs upstream's
+#           code (cofixpoints, SETFIELD, SUBSTINSTANCE, primitive integers
+#           and floats) and the trusted cofix helpers abort the process with
+#           "VMC AUDIT: unverified code executed: NAME": a file that compiles
+#           on this build ran only verified handlers
 #
 # Environment: VMBUILD (work directory, default <main checkout>/../vmc-build-931:
 # the builds at the 9.3.1 pin; ../vmc-build holds the older ones, 9.3.0),
@@ -40,8 +45,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 main="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 variant="${1:-hybrid}"
 case "$variant" in
-  stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp) ;;
-  *) echo "usage: $0 [stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp]" >&2; exit 1 ;;
+  stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp|audit) ;;
+  *) echo "usage: $0 [stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp|audit]" >&2; exit 1 ;;
 esac
 VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build-931}"
 JOBS="${JOBS:-$(( $(nproc) / 2 ))}"
@@ -57,7 +62,7 @@ echo "== copying $main/rocq to $src"
 rsync -a --delete --exclude=.git --exclude=/_build "$main/rocq/" "$src/"
 # A new variant starts from another variant's _build (dune rebuilds what differs).
 if [ ! -d "$src/_build" ]; then
-  for v in hybrid-nosync hybrid switch; do
+  for v in hybrid-regs hybrid-nosync hybrid switch; do
     if [ -d "$VMBUILD/rocq-$v/_build" ]; then
       echo "== seeding $src/_build from rocq-$v"; cp -a "$VMBUILD/rocq-$v/_build" "$src/_build"; break
     fi
@@ -92,10 +97,11 @@ cd "$src"
 gen=_build/default/kernel/byterun
 cmp "$gen/rocq_instruct.h" "$repo/c/src/rocq_instruct.h"
 cmp "$gen/rocq_arity.h" "$repo/c/src/rocq_arity.h"
-# The verified files the build compiled are c/src's (not stale _build copies).
+# The verified files the build compiled are c/src's (not stale _build copies);
+# in the audit build, apart from the lines it adds, marked /* VMC audit */.
 case "$variant" in stock|switch) ;; *)
   for f in vm_slice.c vm_ext.c vm_fix.c vm_ext.h vm_fix.h vm_state.h vm_runtime.h; do
-    cmp "$gen/$f" "$repo/c/src/$f"
+    grep -vF '/* VMC audit */' "$gen/$f" | cmp - "$repo/c/src/$f"
   done ;;
 esac
 
