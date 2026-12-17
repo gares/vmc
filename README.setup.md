@@ -142,6 +142,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | `scripts/difftest.sh` | Differential test of the compiler model against Rocq's bytecode compiler (below) |
 | `scripts/convdiff.sh` | Differential test of the conversion test model against Rocq's `Vconv` (below) |
 | `scripts/conv3diff.sh` | Differential test of the L3 conversion model (`conv3`) on the words of real VM values against `Vconv`, inside a `scripts/vmbuild.sh` Rocq (below) |
+| `scripts/gen-bigind.sh [NAME]` | Print the inductive type with 300 non-constant and 6 constant constructors that `tools/difftest/conv/BigPairs.v` and `tools/difftest/corpus/BigTags.v` hold a copy of |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
 
 ### Differential test of the compiler model (`tools/difftest/`)
@@ -155,9 +156,9 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 | Path | What it is |
 |---|---|
 | `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program`, `Optimize.optimize` and, for `scripts/convdiff.sh`, `vm_lambda_of_term`, `ConvFun.conv_closed_fun` and builders of PCUIC environments and matches, to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
-| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml` and `convdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` and `VMCConvSummary.` (fails if any pair is `DISAGREE`) |
-| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, shared relocations, and the terms where `remove_let` yields a let of a variable), `Fix.v` (fixpoints), `Consts.v` (global constants, `SKIP` until the model has `Lconst`, and constants unfolded by genlambda because of `Register Inline`) |
-| `tools/difftest/conv/` | `ConvPairs.v`: pairs for `scripts/convdiff.sh` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760) |
+| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml` and `convdiff.ml` and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` (the pair is tested for both conversion problems, CONV and CUMUL) and `VMCConvSummary.` (fails if any pair is `DISAGREE` for either problem) |
+| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, shared relocations, and the terms where `remove_let` yields a let of a variable), `Fix.v` (fixpoints), `Consts.v` (global constants, and constants unfolded by genlambda because of `Register Inline`), `Proj.v` (primitive projections), `BigTags.v` (an inductive type with 300 non-constant and 6 constant constructors: blocks, constructors and matches around the tags 244, 245, 246 and 299) |
+| `tools/difftest/conv/` | Pairs for `scripts/convdiff.sh`: `ConvPairs.v` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760), `FixPairs.v`, `ConstPairs.v`, `ProjPairs.v`, `CumulPairs.v` (cumulativity: sorts, codomains, and the positions compared for CONV) and `BigPairs.v` (constructors of tag 245 and more, with constant constructors) |
 | `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, 9.3.1 and 9.4, not in 9.3.0); the target, 9.3.1, and so the verified C copy, have the fix (`c/DISCREPANCIES.md`, row 137, a deviation from 9.3.0 only) |
 
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
@@ -204,9 +205,9 @@ proofs cover these terms.
 `-v` prints the raw and normalised listings of both sides. In a git worktree
 the script uses the main checkout's `_opam/` (run the build with
 `--root` the worktree, as the script does). Current corpus, on the
-switch's Rocq 9.3.1 (the same results as on 9.3.0): 243 terms in
-seven files, 229 `EXACT`, 14 `SKIP` (13 `Lconst`, 1 universe-polymorphic
-`Lind`), 0 `DIFF`; optimiser: 229 same (54 changed by the pass), 14 `SKIP`,
+switch's Rocq 9.3.1: 281 terms in
+eight files, 280 `EXACT`, 1 `SKIP` (a universe-polymorphic
+`Lind`), 0 `DIFF`; optimiser: 280 same (55 changed by the pass), 1 `SKIP`,
 0 `DIFF`; 9 terms with a `HAZARD` (all in `Lets.v`, 7 with a
 `PUSHACCMANY` that 9.3.0's interpreter executes wrongly). Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
 
@@ -218,8 +219,12 @@ test (`Vconv`) with the executable model of the conversion test
 `tools/difftest/conv/*.v`); it uses the same plugin and extraction as
 `scripts/difftest.sh` and needs nothing beyond the switch.
 
-For a pair `VMCConv "name" t1 with t2.` the plugin (`convdiff.ml`) runs:
-- **Vconv**: `Vconv.vm_conv_gen CONV` (the VM test without `vm_conv`'s
+A pair `VMCConv "name" t1 with t2.` is tested twice, once for each
+conversion problem `pb`: CONV (`t1` convertible with `t2`; the line
+`[convdiff] name: ...`) and CUMUL (`t1` a subtype of `t2`; the line
+`[convdiff] name [CUMUL]: ...`); `VMCConvSummary.` prints one summary line
+for each problem. For each problem the plugin (`convdiff.ml`) runs:
+- **Vconv**: `Vconv.vm_conv_gen pb` (the VM test without `vm_conv`'s
   syntactic-equality shortcut) at depth 0; both terms are compiled first, so
   that `vm_conv_gen`'s silent fallback to the standard conversion on a
   compilation failure cannot happen;
@@ -230,14 +235,21 @@ For a pair `VMCConv "name" t1 with t2.` the plugin (`convdiff.ml`) runs:
   its constructors (`Extract.pcuic_env`); then the extracted
   `vm_lambda_of_term` (translation and optimisation passes, the code
   `Conv.conv_term_sound` is about), `eval_fun` and `conv_val_fun`
-  (`conv_closed_fun`, fuel 100000). `ConvFun.conv_closed_fun_sound` proves
+  (`conv_closed_fun` for the problem `pb`, fuel 100000). `ConvFun.conv_closed_fun_sound` proves
   that a `Some true` of this function is a `Conv.conv_val` derivation, so
-  the tested function is the one the soundness theorem is about. Sorts are
-  compared with the kernel's own universe check
-  (`Conversion.sort_cmp_universes CONV`, which `Vconv` also calls); the
+  the tested function is the one the soundness theorem is about. The
+  model's parameter `sort_cmpb pb'` is the kernel's own universe check
+  (`Conversion.sort_cmp_universes pb'`, which `Vconv` also calls: equality
+  for CONV, `<=` for CUMUL), where `pb'` is the problem the model has
+  reached at that sort: the test is about where the model keeps `pb` (at
+  the top, in the codomain of a product) and where it switches to CONV
+  (a domain, the body of a function, an argument, a field of a block, the
+  return type and the branches of a stuck match), not about the universe
+  check itself; the
   plugin also checks that the model's relocation tables (`Conv.rtbl` on the
   quoted environment) are Rocq's `mind_reloc_tbl`;
-- **the standard conversion** (`Conversion.conv`), as a reference.
+- **the standard conversion** (`Conversion.conv` for CONV,
+  `Conversion.conv_leq` for CUMUL), as a reference.
 
 Verdicts: `AGREE` (Vconv and the model give the same answer; flagged when
 the standard conversion differs or the two terms do not have the same type,
@@ -251,12 +263,11 @@ body without a leading lambda, in 9.3.0 and 9.3.1), `SKIP` (outside the fragment
 fix/cofix, projections, let-in, casts, primitive values, universe
 polymorphism, primitive records, let-ins in constructor arguments or
 indices), `DISAGREE` (unexplained; counted as a failure). Current results
-on the switch's Rocq 9.3.1: `ConvPairs.v` 85 pairs, 83 `AGREE` (52
-convertible, 31 not convertible; 3 flagged: ill-typed pairs that the VM and
-the model both accept and the standard conversion rejects), 0 `KNOWN` (3 at
-9.3.0: the `branch_arg` bug, now `AGREE`), 2 `SKIP`; `FixPairs.v` 24 pairs,
-23 `AGREE`, 1 `KNOWN` (`fix_let_before`, the anomaly); `ProjPairs.v` 11
-pairs, 11 `AGREE`; 0 `DISAGREE` (details in
+on the switch's Rocq 9.3.1: 311 pairs in six files, each for both problems;
+CONV: 309 `AGREE` (133 convertible, 176 not convertible), 1 `KNOWN`
+(`fix_let_before` of `FixPairs.v`, the anomaly), 1 `SKIP` (`skip_let` of
+`ConvPairs.v`); CUMUL: 309 `AGREE` (159 convertible, 150 not convertible),
+the same `KNOWN` and `SKIP`; 0 `DISAGREE` (per-file results in
 [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md)).
 
 ### Word-level differential test of the conversion test (`scripts/conv3diff.sh`)

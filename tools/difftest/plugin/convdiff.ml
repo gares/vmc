@@ -2,8 +2,11 @@
    [Vconv] against the executable model of theories/Lambda/ConvFun.v
    (extracted to Vmc_model), on pairs of closed terms.
 
-   For a pair [t1], [t2]:
-   - real side: [Vconv.vm_conv_gen CONV] (the VM conversion test without
+   A pair [t1], [t2] is tested twice, once for each conversion problem
+   [pb]: CONV ([t1] convertible with [t2]) and CUMUL ([t1] a subtype of
+   [t2]); [pb] is threaded through the model exactly where vconv.ml has
+   it. For each problem:
+   - real side: [Vconv.vm_conv_gen pb] (the VM conversion test without
      [vm_conv]'s syntactic-equality shortcut), at depth [nb_rel env = 0]:
      both terms compiled and run by the VM, then [Vconv.conv_val] on the
      values; the terms are compiled once before, so that
@@ -14,11 +17,14 @@
      extracted [vm_lambda_of_term] (the code [conv_term_sound] is about),
      evaluated by [eval_fun] and compared by [conv_val_fun] (both in
      [conv_closed_fun], whose [Some true] implies a [conv_val] derivation:
-     [ConvFun.conv_closed_fun_sound]); sorts are compared by the kernel's
-     own universe check ([Conversion.sort_cmp_universes CONV], what [Vconv]
-     calls);
-   - reference: the kernel's standard conversion ([Conversion.conv], the
-     reduction-machine test with eta), as a third opinion.
+     [ConvFun.conv_closed_fun_sound]); the model's [sort_cmpb pb'] is the
+     kernel's own universe check ([Conversion.sort_cmp_universes pb'], what
+     [Vconv] calls: equality for CONV, [<=] for CUMUL), where [pb'] is the
+     problem the model has reached at that sort (CONV in a domain, under a
+     lambda, in an argument or in a branch, whatever [pb] is);
+   - reference: the kernel's standard conversion ([Conversion.conv] for
+     CONV, [Conversion.conv_leq] for CUMUL: the reduction-machine test with
+     eta), as a third opinion.
 
    Verdicts:
    - [AGREE]       Vconv and the model give the same answer (convertible or
@@ -172,19 +178,24 @@ let string_of_answer = function
 
 let fuel = 100_000
 
-let real_side env t1 t2 : answer =
+let string_of_pb = function Conversion.CONV -> "CONV" | Conversion.CUMUL -> "CUMUL"
+
+let model_pb = function Conversion.CONV -> M.Conv | Conversion.CUMUL -> M.Cumul
+let rocq_pb = function M.Conv -> Conversion.CONV | M.Cumul -> Conversion.CUMUL
+
+let real_side pb env t1 t2 : answer =
   let sigma = Genlambda.empty_evars env in
   (try ignore (Vmsymtable.val_of_constr env sigma t1); ignore (Vmsymtable.val_of_constr env sigma t2)
    with Not_found | Invalid_argument _ | Vmerrors.CompileError _ ->
      raise (Outside "the bytecode compiler rejects it"));
-  match Vconv.vm_conv_gen Conversion.CONV sigma env
+  match Vconv.vm_conv_gen pb sigma env
           (Environ.universes env, Conversion.checked_universes) t1 t2 with
   | Result.Ok _ -> Conv
   | Result.Error _ -> NotConv
   | exception (Sys.Break as e) -> raise e
   | exception e -> NoAnswer ("exception " ^ Printexc.to_string e)
 
-let model_side q t1 t2 : answer * M.lambda * M.lambda =
+let model_side pb q t1 t2 : answer * M.lambda * M.lambda =
   let p1 = quote q t1 and p2 = quote q t2 in
   let sigma = model_env q in
   let lam p = match M.vm_code_of_term (fst sigma) p with
@@ -194,19 +205,20 @@ let model_side q t1 t2 : answer * M.lambda * M.lambda =
   (* sorts: back to the Rocq sorts they quote, compared as [Vconv] does *)
   let rocq_sort s = fst (List.find (fun (_, s') -> s' = s) q.vctx.sorts) in
   let univs = Environ.universes q.vctx.env in
-  let sort_eqb s1 s2 =
-    match fst (Conversion.sort_cmp_universes Conversion.CONV (rocq_sort s1) (rocq_sort s2)
+  let sort_cmpb pb' s1 s2 =
+    match fst (Conversion.sort_cmp_universes (rocq_pb pb') (rocq_sort s1) (rocq_sort s2)
                  (univs, Conversion.checked_universes)) with
     | Result.Ok _ -> true
     | Result.Error _ -> false in
-  let ans = match M.vm_conv_closed sigma sort_eqb (nat_of_int fuel) l1 l2 with
+  let ans = match M.vm_conv_closed sigma sort_cmpb (model_pb pb) (nat_of_int fuel) l1 l2 with
     | Some true -> Conv
     | Some false -> NotConv
     | None -> NoAnswer "out of fuel or stuck" in
   ans, l1, l2
 
-let reference_side env t1 t2 : answer =
-  match Conversion.conv env t1 t2 with
+let reference_side pb env t1 t2 : answer =
+  match (match pb with Conversion.CONV -> Conversion.conv env t1 t2
+                     | Conversion.CUMUL -> Conversion.conv_leq env t1 t2) with
   | Result.Ok () -> Conv
   | Result.Error () -> NotConv
   | exception (Sys.Break as e) -> raise e
@@ -264,17 +276,17 @@ type verdict =
   | Skip of string
   | Disagree of string
 
-let results : (string * verdict) list ref = ref []
+let results : (Conversion.conv_pb * string * verdict) list ref = ref []
 
-let check name env sigma t1 t2 =
+let check pb name env sigma t1 t2 =
   let q = { vctx = { env; inds = []; sorts = []; consts = [] }; minds = []; qconsts = [] } in
   let details = ref Pp.(mt ()) in
   let verdict =
     try
-      let model, l1, l2 = model_side q t1 t2 in
+      let model, l1, l2 = model_side pb q t1 t2 in
       check_rtbl q;
-      let real = real_side env t1 t2 in
-      let refc = reference_side env t1 t2 in
+      let real = real_side pb env t1 t2 in
+      let refc = reference_side pb env t1 t2 in
       let flags =
         (if refc <> real then ["standard conversion: " ^ string_of_answer refc] else [])
         @ (if same_type env sigma t1 t2 then [] else ["the terms do not have the same type"]) in
@@ -307,7 +319,7 @@ let check name env sigma t1 t2 =
     | Failure msg -> Disagree msg
     | e when CErrors.noncritical e -> Disagree ("exception: " ^ Pp.string_of_ppcmds (CErrors.print e))
   in
-  results := (name, verdict) :: !results;
+  results := (pb, name, verdict) :: !results;
   let open Pp in
   let head = match verdict with
     | Agree (a, []) -> str "AGREE (" ++ str (string_of_answer a) ++ str ")"
@@ -316,6 +328,7 @@ let check name env sigma t1 t2 =
     | Known s -> str "KNOWN (" ++ str s ++ str ")"
     | Skip s -> str "SKIP (" ++ str s ++ str ")"
     | Disagree s -> str "DISAGREE (" ++ str s ++ str ")" in
+  let name = match pb with Conversion.CONV -> name | Conversion.CUMUL -> name ^ " [CUMUL]" in
   Feedback.msg_notice (str "[convdiff] " ++ str name ++ str ": " ++ head
                        ++ (if ismt !details then mt () else fnl () ++ !details))
 
@@ -336,23 +349,27 @@ let run name c1 c2 =
   let sigma = Evd.minimize_universes sigma in
   let t1 = EConstr.to_constr sigma t1 and t2 = EConstr.to_constr sigma t2 in
   let env = Environ.push_context_set ~strict:false (Evd.universe_context_set sigma) env in
-  check name env sigma t1 t2
+  check Conversion.CONV name env sigma t1 t2;
+  check Conversion.CUMUL name env sigma t1 t2
 
 let summary () =
-  let l = List.rev !results in
-  let count f = List.length (List.filter (fun (_, v) -> f v) l) in
-  let ac = count (function Agree (Conv, _) -> true | _ -> false)
-  and an = count (function Agree (NotConv, _) -> true | _ -> false)
-  and fl = count (function Agree (_, _ :: _) -> true | _ -> false)
-  and kn = count (function Known _ -> true | _ -> false)
-  and sk = count (function Skip _ -> true | _ -> false)
-  and df = count (function Disagree _ -> true | _ -> false) in
-  let open Pp in
-  Feedback.msg_notice
-    (str (Printf.sprintf "[convdiff] SUMMARY: %d pairs: %d agree (%d convertible, %d not convertible; %d flagged), %d known upstream discrepancies, %d skipped, %d unexplained disagreements"
-            (List.length l) (ac + an) ac an fl kn sk df));
-  if df > 0 then
-    CErrors.user_err (str "[convdiff] disagreements: "
-                      ++ prlist_with_sep (fun () -> str ", ") str
-                        (List.filter_map (fun (n, v) -> match v with
-                             | Disagree _ -> Some n | _ -> None) l))
+  let failed = ref [] in
+  List.iter (fun pb ->
+      let l = List.filter_map (fun (pb', n, v) -> if pb' = pb then Some (n, v) else None)
+          (List.rev !results) in
+      let count f = List.length (List.filter (fun (_, v) -> f v) l) in
+      let ac = count (function Agree (Conv, _) -> true | _ -> false)
+      and an = count (function Agree (NotConv, _) -> true | _ -> false)
+      and fl = count (function Agree (_, _ :: _) -> true | _ -> false)
+      and kn = count (function Known _ -> true | _ -> false)
+      and sk = count (function Skip _ -> true | _ -> false)
+      and df = count (function Disagree _ -> true | _ -> false) in
+      Feedback.msg_notice
+        (Pp.str (Printf.sprintf "[convdiff] SUMMARY %s: %d pairs: %d agree (%d convertible, %d not convertible; %d flagged), %d known upstream discrepancies, %d skipped, %d unexplained disagreements"
+                (string_of_pb pb) (List.length l) (ac + an) ac an fl kn sk df));
+      failed := !failed @ List.filter_map (fun (n, v) -> match v with
+          | Disagree _ -> Some (n ^ " (" ^ string_of_pb pb ^ ")") | _ -> None) l)
+    [Conversion.CONV; Conversion.CUMUL];
+  if !failed <> [] then
+    CErrors.user_err Pp.(str "[convdiff] disagreements: "
+                         ++ prlist_with_sep (fun () -> str ", ") str !failed)

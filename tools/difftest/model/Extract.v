@@ -77,10 +77,12 @@ Definition vm_case (ind : inductive) (npar : nat) (params : list term) (pctx : l
     c (map (fun '(nas, b) => {| bcontext := map vm_assum nas; bbody := b |}) brs).
 
 (** The tested function: [conv_closed_fun] with the default checker
-    flags. *)
-Definition vm_conv_closed (Σ : global_env_ext) (sort_eqb : sort -> sort -> bool)
-    (fuel : nat) (l1 l2 : lambda) : option bool :=
-  @conv_closed_fun default_checker_flags Σ (ccode Σ) sort_eqb fuel l1 l2.
+    flags, for the conversion problem [pb] ([Conv] or [Cumul], as
+    [Vconv.vm_conv_gen]'s [cv_pb]); [sort_cmpb pb] compares two sorts for
+    the problem [pb]. *)
+Definition vm_conv_closed (Σ : global_env_ext) (sort_cmpb : conv_pb -> sort -> sort -> bool)
+    (pb : conv_pb) (fuel : nat) (l1 l2 : lambda) : option bool :=
+  @conv_closed_fun default_checker_flags Σ (ccode Σ) sort_cmpb pb fuel l1 l2.
 
 Extraction Language OCaml.
 

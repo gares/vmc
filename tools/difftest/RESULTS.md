@@ -1,4 +1,4 @@
-# difftest results (2026-12-14)
+# difftest results (2026-12-17)
 
 `scripts/difftest.sh` (all of `tools/difftest/corpus/*.v`): the extracted
 compiler model and optimiser against Rocq's `Vmbytegen`/`Vmemitcodes` and
@@ -18,7 +18,8 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 | `Fix.v` | 44 | 44 | 0 | **0** | 44 (4) | 0 | 0 |
 | `Consts.v` | 28 | 28 | 0 | **0** | 28 (11) | 0 | 0 |
 | `Proj.v` | 16 | 16 | 0 | **0** | 16 (0) | 0 | 0 |
-| **Total** | **243** | **242** | **1** | **0** | 242 (54) | 1 | 9 |
+| `BigTags.v` | 38 | 38 | 0 | **0** | 38 (1) | 0 | 0 |
+| **Total** | **281** | **280** | **1** | **0** | 280 (55) | 1 | 9 |
 
 ## SKIP
 
@@ -42,6 +43,13 @@ type).
 
 ## What the new terms cover
 
+- **`BigTags.v`, 38 terms, all EXACT:** an inductive type with 300
+  non-constant constructors (tags 0 to 299) and 6 constant ones placed
+  between them. Constant blocks built in advance (`Lval`, nested for the
+  tags 245 and more), constructors applied to variables, eta-expanded and
+  partially applied constructors, matches with branches for the tags 244,
+  245, 246, 299 and for constant constructors, matches on a constructor,
+  nested patterns and open terms.
 - **`Proj.v`, 16 terms, all EXACT (primitive projections):** projections of
   constructors (a block, then PROJ), of variables and of the free variables
   of open terms (accumulators: the `ATOM_PROJ_TAG` atom at run time), nested
@@ -75,7 +83,12 @@ verified C.
 ## Conversion difftest (`scripts/convdiff.sh`)
 
 Rocq's `Vconv` against the executable conversion model (`ConvFun.v`), on
-the switch's Rocq 9.3.1 (2026-12-14). **Verdict: 0 DISAGREE.**
+the switch's Rocq 9.3.1 (2026-12-17). Every pair `t1 with t2` is tested for
+both conversion problems: CONV (`Vconv.vm_conv_gen CONV` against the model
+with `Conv`) and CUMUL (`t1 <= t2`: `Vconv.vm_conv_gen CUMUL` against the
+model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems.
+
+CONV:
 
 | Corpus | Pairs | AGREE (conv., not conv.; flagged) | KNOWN | SKIP | DISAGREE |
 |---|---|---|---|---|---|
@@ -83,7 +96,58 @@ the switch's Rocq 9.3.1 (2026-12-14). **Verdict: 0 DISAGREE.**
 | `FixPairs.v` | 24 | 23 (16, 7; 0) | 1 | 0 | **0** |
 | `ProjPairs.v` | 11 | 11 (7, 4; 1) | 0 | 0 | **0** |
 | `ConstPairs.v` | 16 | 16 (11, 5; 0) | 0 | 0 | **0** |
-| **Total** | **136** | **134** | **1** | **1** | **0** |
+| `CumulPairs.v` | 91 | 91 (6, 85; 3) | 0 | 0 | **0** |
+| `BigPairs.v` | 84 | 84 (40, 44; 0) | 0 | 0 | **0** |
+| **Total** | **311** | **309** (133, 176; 7) | **1** | **1** | **0** |
+
+CUMUL:
+
+| Corpus | Pairs | AGREE (conv., not conv.; flagged) | KNOWN | SKIP | DISAGREE |
+|---|---|---|---|---|---|
+| `ConvPairs.v` | 85 | 84 (54, 30; 3) | 0 | 1 | **0** |
+| `FixPairs.v` | 24 | 23 (16, 7; 0) | 1 | 0 | **0** |
+| `ProjPairs.v` | 11 | 11 (7, 4; 1) | 0 | 0 | **0** |
+| `ConstPairs.v` | 16 | 16 (11, 5; 0) | 0 | 0 | **0** |
+| `CumulPairs.v` | 91 | 91 (31, 60; 3) | 0 | 0 | **0** |
+| `BigPairs.v` | 84 | 84 (40, 44; 0) | 0 | 0 | **0** |
+| **Total** | **311** | **309** (159, 150; 7) | **1** | **1** | **0** |
+
+- The four older files give the same verdicts for CONV as before the
+  conversion problem was added. For CUMUL they give the same answers as
+  for CONV, except `ne_sort_set_univ` of `ConvPairs.v` (`Set` against
+  `Type@{u}`: not convertible for CONV, accepted for CUMUL).
+- `CumulPairs.v` (91 pairs). The model takes the comparison of sorts as a
+  parameter, which the plugin instantiates with the kernel's check for the
+  problem the model asks for (`Conversion.sort_cmp_universes`, what `Vconv`
+  calls). So the pairs test where the model keeps the problem and where it
+  switches to CONV:
+  - sorts at the top (also reached by β or ι): `Prop`, `Set`, `Type@{lo}`
+    against a larger sort are rejected for CONV and accepted for CUMUL;
+    the reverse pairs, unrelated universes and `SProp` are rejected for
+    both;
+  - codomains of products (simple, dependent, nested, reached by
+    reduction): as for sorts at the top;
+  - domains of products: rejected for both problems, also when the two
+    domains are sorts related by cumulativity, in either direction;
+  - a sort under a lambda, in an argument of a variable, of an inductive
+    type or of a constructor, in a branch or in the return type of a stuck
+    match: rejected for both problems.
+
+  25 pairs are rejected for CONV and accepted for CUMUL. As a check of the
+  corpus, the plugin was run with a comparison of sorts that ignores the
+  problem it is asked for: always `<=` gives 77 DISAGREE on this file,
+  always equality gives 25.
+- Flagged in `CumulPairs.v`: `cumul_lam`, `cumul_lam_rev` and
+  `cumul_return`, whose two terms do not have the same type (the types
+  differ by cumulativity only); both sides reject them.
+- `BigPairs.v` (84 pairs): an inductive type with 300 non-constant
+  constructors and 6 constant ones. A constructor against the same
+  constructor (tags 243 to 247 and 299, constant constructors, through β,
+  under a binder, eta-expanded), against another constructor or other
+  arguments (244/245, 245/246, the block `245 | 0 | 0` against
+  `245 | 1 | 0`, a constant against a block), matches stuck on a variable
+  that differ in the branch of the tag 244, 245, 246, 299 or of a constant
+  constructor, and matches that reduce on such constructors. All AGREE.
 
 - Global constants: the plugin quotes the constants a term names (with
   their bodies, in declaration order) into the PCUIC environment, and the
