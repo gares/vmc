@@ -9,8 +9,9 @@
    whose bytecode is not threaded: a code word holds the opcode number, as
    in the model.
 
-   For a pair [t1], [t2]:
-   - real side: [Vconv.vm_conv_gen CONV], as convdiff;
+   For a pair [t1], [t2] and a conversion problem [pb] (CONV: [t1] and
+   [t2] convertible; CUMUL: [t1] a subtype of [t2]):
+   - real side: [Vconv.vm_conv_gen pb];
    - model side: [Vmsymtable.val_of_constr] gives the two VM values (the
      same compilation and evaluation as [vm_conv_gen]), the checker reads
      them as words of the live OCaml heap (below), with
@@ -23,7 +24,9 @@
        tag ([RelKey n], or [ConstKey kn] of a monomorphic constant),
        [inductive] and [Sorts.t] values, compared with
        [Environ.QConstant.equal], [Environ.QInd.equal] and
-       [Conversion.sort_cmp_universes CONV] as [Vconv] does;
+       [Conversion.sort_cmp_universes pb'] as [Vconv] does, where [pb'] is
+       the problem the checker has at the two sorts ([pb] at the head and
+       through codomains of products, [Conv] everywhere else);
      - the re-entries, built by the checker as [conv3] builds them
        ([apply_fresh3], [apply_whd3], [type_of_switch3], [branch_arg3],
        [apply_switch3], [conv_fix3]'s types and [mk_fix_body3]) from
@@ -33,7 +36,8 @@
        the real interpreter ([Vmsymtable.vm_interp]) after vm.ml's stack
        set-up ([rocq_push_ra], [rocq_push_vstack]) on the code, stack,
        environment and frame the checker read from words;
-   - reference: the kernel's standard conversion, as a third opinion.
+   - reference: the kernel's standard conversion for [pb]
+     ([Conversion.conv] or [Conversion.conv_leq]), as a third opinion.
 
    Every value the checker reads (the two values, every re-entry result,
    recursively through product domains, block fields, accumulator
@@ -561,16 +565,23 @@ let string_of_answer = function
   | NotConv -> "not convertible"
   | NoAnswer s -> "no answer (" ^ s ^ ")"
 
-let real_side env sigma t1 t2 : answer =
-  match Vconv.vm_conv_gen Conversion.CONV sigma env
+(* The conversion problem of a comparison: Rocq's and the model's. *)
+type pb = Conversion.conv_pb
+let string_of_pb = function Conversion.CONV -> "CONV" | Conversion.CUMUL -> "CUMUL"
+let model_pb = function Conversion.CONV -> M.Conv | Conversion.CUMUL -> M.Cumul
+let rocq_pb = function M.Conv -> Conversion.CONV | M.Cumul -> Conversion.CUMUL
+
+let real_side pb env sigma t1 t2 : answer =
+  match Vconv.vm_conv_gen pb sigma env
           (Environ.universes env, Conversion.checked_universes) t1 t2 with
   | Result.Ok _ -> Conv
   | Result.Error _ -> NotConv
   | exception (Sys.Break as e) -> raise e
   | exception e -> NoAnswer ("exception " ^ Printexc.to_string e)
 
-let reference_side env t1 t2 : answer =
-  match Conversion.conv env t1 t2 with
+let reference_side pb env t1 t2 : answer =
+  match (match pb with Conversion.CONV -> Conversion.conv env t1 t2
+                     | Conversion.CUMUL -> Conversion.conv_leq env t1 t2) with
   | Result.Ok () -> Conv
   | Result.Error () -> NotConv
   | exception (Sys.Break as e) -> raise e
@@ -592,20 +603,26 @@ let string_of_verdict = function
   | M.VStuck s -> "stuck (" ^ string_of_stuck s ^ ")"
 
 (* The model side: the values, as [vm_conv_gen] computes them, and the
-   checker at depth [nb_rel env = 0]. *)
-let model_side env sigma t1 t2 : M.verdict =
+   checker at depth [nb_rel env = 0] with the problem [pb]. Two sorts are
+   compared as [Vconv.sort_cmp_universes] compares them, with the problem
+   the checker passes: [sort_pbs] records it for the summary. *)
+let sort_pbs : (string, int) Hashtbl.t = Hashtbl.create 4
+let model_side pb env sigma t1 t2 : M.verdict =
   let v1 = Vmsymtable.val_of_constr env sigma t1 and v2 = Vmsymtable.val_of_constr env sigma t2 in
   let w1 = result v1 and w2 = result v2 in
   let univs = Environ.universes env in
   let ind_eqb i1 i2 = Environ.QInd.equal env i1 i2 in
   let const_eqb c1 c2 = Environ.QConstant.equal env c1 c2 in
-  let sort_convb s1 s2 =
-    match fst (Conversion.sort_cmp_universes Conversion.CONV s1 s2
-                 (univs, Conversion.checked_universes)) with
-    | Result.Ok _ -> true
-    | Result.Error _ -> false in
-  M.cv look dec_rel (dec_const env) const_eqb dec_ind ind_eqb dec_sort sort_convb ops ops nfuel M.O
-    () w1 () w2
+  let sort_convb mpb s1 s2 =
+    let r = match fst (Conversion.sort_cmp_universes (rocq_pb mpb) s1 s2
+                         (univs, Conversion.checked_universes)) with
+      | Result.Ok _ -> true
+      | Result.Error _ -> false in
+    let key = Printf.sprintf "%s %s" (string_of_pb (rocq_pb mpb)) (if r then "accepted" else "rejected") in
+    Hashtbl.replace sort_pbs key (1 + (match Hashtbl.find_opt sort_pbs key with Some n -> n | None -> 0));
+    r in
+  M.cv look dec_rel (dec_const env) const_eqb dec_ind ind_eqb dec_sort sort_convb ops ops nfuel
+    (model_pb pb) M.O () w1 () w2
 
 (* Does the Rocq under test have the [Vmvalues.branch_arg] of Rocq 9.3.0
    (rocq-prover/rocq#22760: the fresh variables of an extended-tag
@@ -635,20 +652,20 @@ type verdict =
   | Skip of string
   | Diff of string
 
-let results : (string * verdict) list ref = ref []
+let results : (pb * string * verdict) list ref = ref []
 let total_checked = ref 0
 
-let check name env sigma t1 t2 =
+let check pb name env sigma t1 t2 =
   reset_heap (); mismatches := []; checked := 0; oracle_error := None; ext_switch_seen := false;
   let verdict =
     try
       (try ignore (Vmsymtable.val_of_constr env sigma t1); ignore (Vmsymtable.val_of_constr env sigma t2)
        with Not_found | Invalid_argument _ | Vmerrors.CompileError _ ->
          raise (Outside "the bytecode compiler rejects it"));
-      let real = real_side env sigma t1 t2 in
-      let model = try model_side env sigma t1 t2
+      let real = real_side pb env sigma t1 t2 in
+      let model = try model_side pb env sigma t1 t2
         with e when CErrors.noncritical e -> M.VStuck M.SOracle in
-      let refc = reference_side env t1 t2 in
+      let refc = reference_side pb env t1 t2 in
       let flags = if refc <> real then ["standard conversion: " ^ string_of_answer refc] else [] in
       let desc () = Printf.sprintf "Vconv: %s, conv3: %s, standard conversion: %s%s"
           (string_of_answer real) (string_of_verdict model) (string_of_answer refc)
@@ -676,7 +693,7 @@ let check name env sigma t1 t2 =
   in
   total_checked := !total_checked + !checked;
   reset_heap ();
-  results := (name, verdict) :: !results;
+  results := (pb, name, verdict) :: !results;
   let open Pp in
   let head = match verdict with
     | Agree (a, []) -> str "AGREE (" ++ str (string_of_answer a) ++ str ")"
@@ -687,7 +704,7 @@ let check name env sigma t1 t2 =
     | Outside_v s -> str "OUTSIDE (" ++ str s ++ str ")"
     | Skip s -> str "SKIP (" ++ str s ++ str ")"
     | Diff s -> str "DIFF (" ++ str s ++ str ")" in
-  Feedback.msg_notice (str "[conv3diff] " ++ str name ++ str ": " ++ head
+  Feedback.msg_notice (str "[conv3diff] " ++ str name ++ str " [" ++ str (string_of_pb pb) ++ str "]: " ++ head
                        ++ str (Printf.sprintf " [%d values cross-checked]" !checked))
 
 let interp env sigma c =
@@ -696,7 +713,16 @@ let interp env sigma c =
     CErrors.user_err Pp.(str "[conv3diff] the term has unresolved existential variables");
   sigma, c
 
-let run name c1 c2 =
+(* Which problems a command runs: VMC_CONV3_PB=own, the command's own
+   ([VMCConv]: CONV, [VMCCumul]: CUMUL); VMC_CONV3_PB=both (the default),
+   CONV then CUMUL for every pair, whatever the command. *)
+let both =
+  match Sys.getenv_opt "VMC_CONV3_PB" with
+  | None | Some "both" -> true
+  | Some "own" -> false
+  | Some s -> failwith ("conv3diff: VMC_CONV3_PB=" ^ s ^ " (own or both expected)")
+
+let run pb name c1 c2 =
   let env = Global.env () in
   let sigma = Evd.from_env env in
   let sigma, t1 = interp env sigma c1 in
@@ -704,10 +730,11 @@ let run name c1 c2 =
   let sigma = Evd.minimize_universes sigma in
   let t1 = EConstr.to_constr sigma t1 and t2 = EConstr.to_constr sigma t2 in
   let env = Environ.push_context_set ~strict:false (Evd.universe_context_set sigma) env in
-  check name env (Genlambda.empty_evars env) t1 t2
+  List.iter (fun pb -> check pb name env (Genlambda.empty_evars env) t1 t2)
+    (if both then [Conversion.CONV; Conversion.CUMUL] else [pb])
 
-let summary () =
-  let l = List.rev !results in
+let summary_pb pb =
+  let l = List.filter_map (fun (p, n, v) -> if p = pb then Some (n, v) else None) (List.rev !results) in
   let count f = List.length (List.filter (fun (_, v) -> f v) l) in
   let ac = count (function Agree (Conv, _) -> true | _ -> false)
   and an = count (function Agree (NotConv, _) -> true | _ -> false)
@@ -717,18 +744,23 @@ let summary () =
   and ou = count (function Outside_v _ -> true | _ -> false)
   and sk = count (function Skip _ -> true | _ -> false)
   and df = count (function Diff _ -> true | _ -> false) in
+  if l <> [] then
+    Feedback.msg_notice
+      Pp.(str (Printf.sprintf "[conv3diff] SUMMARY %s: %d pairs: %d agree (%d convertible, %d not convertible; %d flagged), %d known, %d gap (cofixpoints), %d outside, %d skipped, %d DIFF"
+                 (string_of_pb pb) (List.length l) (ac + an) ac an fl kn gp ou sk df));
+  List.filter_map (fun (n, v) -> match v with
+      | Diff _ -> Some (n ^ " [" ^ string_of_pb pb ^ "]") | _ -> None) l
+
+let summary () =
+  let diffs = summary_pb Conversion.CONV in
+  let diffs = diffs @ summary_pb Conversion.CUMUL in
   let open Pp in
-  Feedback.msg_notice
-    (str (Printf.sprintf "[conv3diff] SUMMARY: %d pairs: %d agree (%d convertible, %d not convertible; %d flagged), %d known, %d gap (cofixpoints), %d outside, %d skipped, %d DIFF; %d values cross-checked"
-            (List.length l) (ac + an) ac an fl kn gp ou sk df !total_checked));
-  Feedback.msg_notice
-    (str "[conv3diff] readers exercised: "
-     ++ prlist_with_sep (fun () -> str ", ") (fun (f, n) -> str (Printf.sprintf "%s %d" f n))
-       (List.sort compare (Hashtbl.fold (fun f n l -> (f, n) :: l) features [])));
-  Hashtbl.reset features;
+  let pr_tbl t = prlist_with_sep (fun () -> str ", ") (fun (f, n) -> str (Printf.sprintf "%s %d" f n))
+      (List.sort compare (Hashtbl.fold (fun f n l -> (f, n) :: l) t [])) in
+  Feedback.msg_notice (str (Printf.sprintf "[conv3diff] values cross-checked: %d" !total_checked));
+  Feedback.msg_notice (str "[conv3diff] readers exercised: " ++ pr_tbl features);
+  Feedback.msg_notice (str "[conv3diff] sort comparisons of the checker: " ++ pr_tbl sort_pbs);
+  Hashtbl.reset features; Hashtbl.reset sort_pbs;
   results := []; total_checked := 0;
-  if df > 0 then
-    CErrors.user_err (str "[conv3diff] differences: "
-                      ++ prlist_with_sep (fun () -> str ", ") str
-                        (List.filter_map (fun (n, v) -> match v with
-                             | Diff _ -> Some n | _ -> None) l))
+  if diffs <> [] then
+    CErrors.user_err (str "[conv3diff] differences: " ++ prlist_with_sep (fun () -> str ", ") str diffs)

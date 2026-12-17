@@ -1,4 +1,83 @@
-# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14)
+# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17)
+
+## Conversion problem (CONV and CUMUL) and constructors of large tag, hybrid and switch 9.3.1, macOS (2026-12-17)
+
+The checker `cv` takes the conversion problem `pb`, as `conv3` and
+`vconv.ml` do. The plugin compares every pair for CONV
+(`Vconv.vm_conv_gen CONV`, `cv` with `Conv`, `Conversion.conv`) and for
+CUMUL (`Vconv.vm_conv_gen CUMUL`, `cv` with `Cumul`, `Conversion.conv_leq`);
+two sorts are compared with `Conversion.sort_cmp_universes` for the problem
+the checker gives. First run on macOS (arm64, Apple clang 21): both builds
+made by `scripts/vmbuild.sh hybrid` and `scripts/vmbuild.sh switch` in a new
+`../vmc-build-931`, then `scripts/conv3diff.sh -r hybrid -r switch`. The
+two variants give the same verdict on every comparison and the same reader
+counts:
+
+| Corpus | Pairs | CONV: AGREE (conv. / not) | CUMUL: AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked (both problems) |
+|---|---|---|---|---|---|---|---|---|
+| `conv/ConstPairs.v` | 16 | 16 (11 / 5) | 16 (11 / 5) | 0 | 0 | 0 | **0** | 192 |
+| `conv/ConvPairs.v` | 85 | 85 (54 / 31; 3 flagged) | 85 (55 / 30; 3 flagged) | 0 | 0 | 0 | **0** | 23762 |
+| `conv/FixPairs.v` | 24 | 23 (16 / 7) | 23 (16 / 7) | 1 + 1 | 0 | 0 | **0** | 1610 |
+| `conv/ProjPairs.v` | 11 | 11 (7 / 4; 1 flagged) | 11 (7 / 4; 1 flagged) | 0 | 0 | 0 | **0** | 180 |
+| `conv3/BigTagPairs.v` | 79 | 79 (34 / 45) | 79 (34 / 45) | 0 | 0 | 0 | **0** | 62470 |
+| `conv3/Conv3Pairs.v` | 61 | 61 (41 / 20; 1 flagged) | 61 (42 / 19; 1 flagged) | 0 | 0 | 0 | **0** | 1848 |
+| `conv3/CumulPairs.v` | 66 | 66 (13 / 53) | 66 (30 / 36) | 0 | 0 | 0 | **0** | 838 |
+
+342 pairs, 684 comparisons: 682 AGREE, 2 KNOWN, 0 DIFF, on each variant.
+
+- **CONV is unchanged.** The five older files have the counts of the
+  section below, and the values cross-checked are twice its numbers (each
+  pair is read once for each problem). `scripts/conv3diff.sh -p own` (each
+  pair for the problem of its command only; run on hybrid) gives the older
+  table exactly for these files (96, 11881, 805, 90 and 924 values).
+- **The older pairs in CUMUL** have the verdict they have in CONV, except
+  two pairs of sorts, which CUMUL accepts: `ne_sort_set_univ` (`Set`
+  against `Type@{u}`, `ConvPairs.v`) and `sort_prop_set` (`Prop` against
+  `Set`, `Conv3Pairs.v`). The flagged pairs are the same in both problems.
+- **KNOWN**: `fix_let_before` (`FixPairs.v`), the vm.ml:79 anomaly of
+  `Vconv`, for CONV and for CUMUL.
+- **`CumulPairs.v`**: 17 pairs are rejected in CONV and accepted in CUMUL
+  (6 pairs of sorts `Prop`/`Set`/`Type@{i}`/`Type@{j}` at the head, 2
+  computed sorts, 8 products with related codomains, 1 match that reduces
+  to a sort); 13 are accepted in both and 36 rejected in both. Every pair
+  with unequal sorts in a CONV position is rejected in CUMUL by `Vconv`
+  and by the checker: the domain of a product (6 pairs, in either
+  direction of the cumulativity), under a lambda (2), in an argument (3),
+  in a field of a block (1), in a branch of a stuck match (3). The
+  standard conversion gives the same answer on all 66 pairs, for both
+  problems (no flagged pair).
+- **Sort comparisons of the checker** in `CumulPairs.v`, both problems
+  together: 103 for `Conv` (38 accepted, 65 rejected) and 37 for `Cumul`
+  (21 accepted, 16 rejected).
+- **`BigTagPairs.v`**: the 79 pairs have the same verdict for both
+  problems. Readers: 146 blocks of extended tag and 86 switches with
+  extended-tag constructors carrying arguments (both problems together).
+
+### Mutations of the conversion problem
+
+Each mutation was applied to the extracted checker
+(`vmc_conv3_model.ml`), which was rebuilt and run on the hybrid, on
+`CumulPairs.v`, `Conv3Pairs.v` and `ConvPairs.v`. Each one is caught:
+
+| Mutation of the checker | DIFF |
+|---|---|
+| domains of products compared with `pb` instead of `Conv` | 6, CUMUL: `cumul_prod_dom`, `_dom_cod`, `_dom_type`, `_dom_prod`, `_inner_dom`, `_inner_dom_cod` (`conv3`: convertible) |
+| two functions compared with `pb` instead of `Conv` | 2, CUMUL: `cumul_lambda`, `cumul_lambda_prod` |
+| codomains of products compared with `Conv` instead of `pb` | 8, CUMUL: the 8 products with related codomains (`conv3`: not convertible) |
+| two sorts compared with `sort_convb Conv` whatever `pb` | 17 in `CumulPairs.v` (the 17 pairs CUMUL accepts and CONV rejects), `sort_prop_set`, `ne_sort_set_univ`; all CUMUL |
+| branches of a match compared with `Cumul` | 3 pairs, CONV and CUMUL: `cumul_branch`, `cumul_branch_one`, `cumul_branch_prod` |
+| arguments compared with `Cumul` | 4 pairs, CONV and CUMUL: `cumul_arg_axiom`, `cumul_arg_ind`, `cumul_arg_var`, `cumul_block_field` |
+
+### Not covered
+
+- Universe-polymorphic constants and inductive types (cumulative ones
+  included): only monomorphic universes.
+- The universe constraints a comparison would add: the test uses
+  `Conversion.checked_universes`, which only checks.
+- The comparison of two sorts itself is Rocq's on both sides
+  (`Conversion.sort_cmp_universes`): the test checks where the problem is
+  passed, not how two sorts are compared.
+
 
 Three Rocq builds were tested, all made by `scripts/vmbuild.sh` with
 unthreaded bytecode:

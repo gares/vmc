@@ -1,6 +1,8 @@
-(* Commands of the word-level conversion difftest (tools/difftest/conv3/):
-   the same syntax as the commands of convdiff (tools/difftest/plugin/), so
-   that convdiff's corpus runs unchanged. *)
+(* Commands of the word-level conversion difftest (tools/difftest/conv3/).
+   [VMCConv] has the syntax of convdiff's command (tools/difftest/plugin/),
+   so that convdiff's corpus runs unchanged; it compares the pair for
+   conversion (CONV). [VMCCumul] compares it for cumulativity (CUMUL: the
+   first term a subtype of the second). *)
 
 DECLARE PLUGIN "vmc-conv3.plugin"
 
@@ -9,6 +11,7 @@ open Stdarg
 }
 
 VERNAC COMMAND EXTEND VMCConv3 CLASSIFIED AS QUERY
-| [ "VMCConv" string(name) constr(c1) "with" constr(c2) ] -> { Conv3diff.run name c1 c2 }
+| [ "VMCConv" string(name) constr(c1) "with" constr(c2) ] -> { Conv3diff.run Conversion.CONV name c1 c2 }
+| [ "VMCCumul" string(name) constr(c1) "with" constr(c2) ] -> { Conv3diff.run Conversion.CUMUL name c1 c2 }
 | [ "VMCConvSummary" ] -> { Conv3diff.summary () }
 END

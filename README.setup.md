@@ -272,7 +272,7 @@ the same `KNOWN` and `SKIP`; 0 `DISAGREE` (per-file results in
 
 ### Word-level differential test of the conversion test (`scripts/conv3diff.sh`)
 
-`scripts/conv3diff.sh [-v] [-r VARIANT]... [corpus.v ...]` compares `Vconv`
+`scripts/conv3diff.sh [-v] [-p own|both] [-r VARIANT]... [corpus.v ...]` compares `Vconv`
 with `conv3` (`theories/Refine/ConvL3.v`) on the heap words of real VM
 values. It runs `ConvL3Check.cv`, the executable checker of
 `theories/Test/ConvL3Check.v`, which is proved sound with respect to
@@ -289,6 +289,18 @@ Setup:
   reads opcode numbers.
 - The default corpus is `tools/difftest/conv/*.v` and
   `tools/difftest/conv3/*Pairs.v`, with the default variant `hybrid`.
+- Every pair is compared for the two conversion problems, CONV and CUMUL
+  (`-p own`: only for the problem of its command, `VMCConv` or
+  `VMCCumul`). `tools/difftest/conv3/BigTagPairs.v` is generated:
+  `python3 tools/difftest/conv3/gen_bigtag.py > tools/difftest/conv3/BigTagPairs.v`.
+- macOS (arm64, Apple clang 21): `vmbuild.sh` (variants `hybrid` and
+  `switch`) and `conv3diff.sh` run unchanged, with the Homebrew packages of
+  the prerequisites above (`coreutils` for `nproc`, `flock`) and Homebrew's
+  `rsync` (`brew install rsync`; the system's was not tried);
+  `vmbuild.sh hybrid` takes about 10 minutes with 8 jobs, `switch` 2
+  minutes after it. The build
+  reports itself as "version 9.3.0": that is the version string of the
+  sources at the pin.
 - The plugin is compiled with `ocamlfind` against
   `$VMBUILD/prefix-VARIANT/lib`, in `$VMBUILD/conv3diff-VARIANT/`.
   `OCAMLFIND_IGNORE_DUPS_IN` silences findlib's warning about the switch's
