@@ -7,7 +7,8 @@
     The target: for a well-formed [Σ] and [t1], [t2] well typed in
     [Γ], if the modelled VM conversion test, run on the bytecode that the
     modelled compiler produces and executed by the verified C interpreter,
-    says [t1 ≡ t2], then [Σ ;;; Γ |- t1 =η t2].
+    says [t1 ≡ t2] for the conversion problem [pb], then [pbη pb Σ Γ t1 t2]
+    ([Σ ;;; Γ |- t1 =η t2] for [Conv], [t1 ≤η t2] for [Cumul]).
 
     [vm_conv_sound] states it for the primitive-free fragment as it stands
     today. Each side [ti] is
@@ -26,12 +27,12 @@
       [Slice.slice_theorem_full];
 
     and the conversion test accepts the two results: [Hconv] says that
-    [conv_val Σ #|Γ|] (Lambda/Conv.v, the L1 model of [Vconv.conv_val])
+    [conv_val Σ pb #|Γ|] (Lambda/Conv.v, the L1 model of [Vconv.conv_val])
     holds of the L1 values of the terms that the result words represent
     ([reads]: [repr_val] from the word to an L2 value, [vrel] from the L1
     value to it). Under the relation [R] of [Conv.vm_inv] ("the VM may
     compare [t1] and [t2] in [Γ]"), the conclusion is
-    [∥ Σ ;;; Γ |- t1 =η t2 ∥].
+    [∥ pbη pb Σ Γ t1 t2 ∥].
 
     ** Composition
 
@@ -170,7 +171,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOnFreeVars
   PCUICTyping.
-From VMC.Spec Require Import ConvEta.
+From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Import Values Machine.
 From VMC.Machine Require StackCheck CodeBound Pending Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
@@ -436,7 +437,7 @@ Qed.
 
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
-Theorem vm_conv_sound Γ t1 t2 l1 l2
+Theorem vm_conv_sound pb Γ t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
@@ -469,8 +470,8 @@ Theorem vm_conv_sound Γ t1 t2 l1 l2
     (* the conversion test accepts the values of the terms read from the results *)
     (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+       conv_val Σ pb #|Γ| v1 v2) :
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 have [_ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
 have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
@@ -483,7 +484,7 @@ have Hr1 := side_reads ak1 acc1 fw1 gdp1 l1 _ v1 sp1 a1 envv1 x1 σ01 σ11 r1 Hw
   Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1.
 have Hr2 := side_reads ak2 acc2 fw2 gdp2 l2 _ v2 sp2 a2 envv2 x2 σ02 σ12 r2 Hwf2' Hok2 Hfv2 Hcs2
   Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2.
-exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
+exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk pb Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
   (Hconv _ _ He1 He2 Hr1 Hr2)).
 Qed.
 

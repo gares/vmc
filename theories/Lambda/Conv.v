@@ -34,9 +34,9 @@
     - [conv_atom]: inductive types are compared by name and their stacks by
       shape ([compare_stack]) and contents ([conv_stack]); variables (the
       [RelKey] case of [Aid]) by level; constants (the [ConstKey] case) by
-      name; sorts with [compare_sort Σ Conv],
-      PCUIC's own comparison of sorts, ignoring the stacks, as
-      [sort_cmp_universes] does.
+      name; sorts with [compare_sort Σ pb],
+      PCUIC's own comparison of sorts for the problem [pb], ignoring the
+      stacks, as [sort_cmp_universes pb] does.
     - [conv_stack] compares the zippers innermost first: arguments with
       [conv_args]; matches by [check_switch] (the tables of constructor tags
       and arities, [rtbl]), then the return types ([type_of_switch]: the
@@ -64,14 +64,25 @@
       [branch_arg]). Both sides receive the same variables and levels are
       only tested for equality, so this is a consistent renaming of the
       fresh variables.
-    - {b Universes.} Only conversion ([Conv]) is modelled: the [pb]
-      (CONV/CUMUL) argument of [vconv.ml] is dropped, sorts are compared
-      with [compare_sort Σ Conv] (= [eq_sort], checked against the
+    - {b Universes.} The conversion problem [pb] of [vconv.ml] (CONV or
+      CUMUL, MetaRocq's [conv_pb]: [Conv] or [Cumul]) is the first index
+      of [conv_val], [conv_whd], [conv_fun] and [conv_atom], and is passed
+      exactly where [vconv.ml] passes it: from [conv_val] to [conv_whd];
+      to the codomains of two products ([cw_prod], [conv_fun pb]; the
+      domains are compared for [Conv]); to [conv_atom] ([cw_accu]), which
+      uses it for sorts only ([ca_sort]); from [conv_fun] to the
+      comparison of the bodies ([cf_fun]). Everything else is [Conv]: two
+      closures ([cw_fun]), eta on the fly ([cw_eta]), the fields of
+      blocks, stacks, arguments, fixpoints, the return types and branches
+      of matches ([conv_stack], [conv_args], [conv_fix] and
+      [conv_branches] have no [pb]). Sorts are compared with
+      [compare_sort Σ pb] ([eq_sort] or [leq_sort], checked against the
       constraints of [Σ]; the kernel's universe state and its
       [check]/[fail] callbacks are abstracted by this relation). Universe
       instances do not occur in L1 values (only monomorphic inductive
       types are translated), so the polymorphic branches of [conv_atom]
-      ([convert_instances], [conv_arguments ~from:1]) are left out.
+      ([convert_instances], [convert_inductives pb], the one other use of
+      [pb], and [conv_arguments ~from:1]) are left out.
     - {b [branch_arg] after the upstream fix.} [branch_arg] mirrors
       [Vmvalues.branch_arg] after rocq-prover/rocq PR #22811 (issue #22760;
       in Rocq 9.3.1 and 9.4): Rocq 9.3.0 gives the arguments of constructors
@@ -131,7 +142,11 @@
 
     ** Soundness
 
-    [conv_val k v1 v2] does not imply [t1 =η t2] for arbitrary terms [t1],
+    The conclusion is [pbη pb] (Spec/CumulEta.v): [t1 =η t2] for [Conv],
+    [t1 ≤η t2] for [Cumul]; [=η] below is the [Conv] case, and the parts
+    of the test that are [Conv] only (arguments, stacks, fixpoints, matches)
+    conclude [=η] for both problems.
+    [conv_val pb k v1 v2] does not imply [t1 =η t2] for arbitrary terms [t1],
     [t2] that [v1], [v2] denote: the VM relies on typing. For instance
     [Vint 0] denotes both [true] and [O] (a constructor is a tag), and
     [conv_whd] accepts [Vint 0] against [Vint 0]; a stuck match does not
@@ -169,14 +184,14 @@
     ([VmInv.same_type_annot_false] and the examples in VmInv.v).
 
     Main results ([Section Sound], for [wf Σ] and [vm_inv Σ R]):
-    - [conv_val_sound]: [conv_val k v1 v2], [v1], [v2] denote [t1], [t2] at
+    - [conv_val_sound]: [conv_val pb k v1 v2], [v1], [v2] denote [t1], [t2] at
       depth [k] ([den], levels as in the VM), the values are well scoped
-      ([ok]) and [R Ξ t1 t2] with [#|Ξ| = k] imply [∥ Σ ;;; Ξ |- t1 =η t2 ∥];
+      ([ok]) and [R Ξ t1 t2] with [#|Ξ| = k] imply [∥ pbη pb Σ Ξ t1 t2 ∥];
     - [conv_term_sound]: for the code the VM compares
       ([vm_lambda_of_term], with the optimisation passes) of [t1], [t2],
       evaluated in the environment of the free variables of [Γ]
       ([rel_env], as [Vmsymtable.slot_for_fv]), [R Γ t1 t2] and
-      [conv_val #|Γ| v1 v2] imply [∥ Σ ;;; Γ |- t1 =η t2 ∥]; also for any
+      [conv_val pb #|Γ| v1 v2] imply [∥ pbη pb Σ Γ t1 t2 ∥]; also for any
       code ([conv_term_sound_otr]) and for the unoptimised translation
       ([conv_term_sound_lot]).
     Fixpoints: [vm_inv]'s [inv_fix] relates the types of two blocks
@@ -192,7 +207,13 @@
     denotations ([ConvLift.den_lift]); a function comparison is closed by
     eta and the one-position congruence under the binder; products and
     matches by [convSpecη_Prod] and [convSpecη_Case] (plus one [cumul_Case]
-    step for the binder names of the contexts). *)
+    step for the binder names of the contexts).
+    Cumulativity: [conv_fun Cumul] compares the bodies of two closures for
+    cumulativity, which is sound only when the closures are fully applied
+    (cumulativity does not cross an abstraction): its statement is
+    [sound_fun], and [prod_sound], its only user for [Cumul], needs that
+    the codomain of a product does not evaluate to a closure
+    ([cod_not_clos]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
@@ -201,7 +222,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
   PCUICRedTypeIrrelevance PCUICInduction PCUICClosedTyp PCUICInversion PCUICConversion
   PCUICSpine PCUICClassification PCUICValidity.
-From VMC.Spec Require Import ConvEta.
+From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect ConvLift.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -312,41 +333,41 @@ Definition rtbl (ci : case_info) : list (nat * nat) :=
   | None => []
   end.
 
-Inductive conv_val : nat -> value -> value -> Prop :=
-| cv_whd k v1 v2 :
-    conv_whd k v1 v2 -> conv_val k v1 v2
+Inductive conv_val : conv_pb -> nat -> value -> value -> Prop :=
+| cv_whd pb k v1 v2 :
+    conv_whd pb k v1 v2 -> conv_val pb k v1 v2
 
-with conv_whd : nat -> value -> value -> Prop :=
-| cw_prod k vd1 vc1 vd2 vc2 :
-    conv_val k vd1 vd2 -> conv_fun k vc1 vc2 ->
-    conv_whd k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2])
-| cw_fun k ρ1 n1 b1 ρ2 n2 b2 :
-    conv_fun k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2) ->
-    conv_whd k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
-| cw_const k tag :
-    conv_whd k (Vint tag) (Vint tag)
-| cw_block k tag vs1 vs2 :
+with conv_whd : conv_pb -> nat -> value -> value -> Prop :=
+| cw_prod pb k vd1 vc1 vd2 vc2 :
+    conv_val Conv k vd1 vd2 -> conv_fun pb k vc1 vc2 ->
+    conv_whd pb k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2])
+| cw_fun pb k ρ1 n1 b1 ρ2 n2 b2 :
+    conv_fun Conv k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2) ->
+    conv_whd pb k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
+| cw_const pb k tag :
+    conv_whd pb k (Vint tag) (Vint tag)
+| cw_block pb k tag vs1 vs2 :
     0 < tag -> conv_args k vs1 vs2 ->
-    conv_whd k (Vblock tag vs1) (Vblock tag vs2)
-| cw_fix k ρ1 defs1 i args1 ρ2 defs2 args2 :
+    conv_whd pb k (Vblock tag vs1) (Vblock tag vs2)
+| cw_fix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_fix k ρ1 defs1 ρ2 defs2 -> conv_args k args1 args2 ->
-    conv_whd k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
-| cw_accu k a1 args1 a2 args2 h1 stk1 h2 stk2 :
+    conv_whd pb k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
+| cw_accu pb k a1 args1 a2 args2 h1 stk1 h2 stk2 :
     whd_accu a1 args1 [] = (h1, stk1) -> whd_accu a2 args2 [] = (h2, stk2) ->
-    conv_atom k h1 stk1 h2 stk2 ->
-    conv_whd k (Vaccu a1 args1) (Vaccu a2 args2)
-| cw_eta k v1 v2 w1 w2 :
+    conv_atom pb k h1 stk1 h2 stk2 ->
+    conv_whd pb k (Vaccu a1 args1) (Vaccu a2 args2)
+| cw_eta pb k v1 v2 w1 w2 :
     xorb (is_clos v1) (is_clos v2) ->
     apply v1 [fresh_var k] w1 -> apply v2 [fresh_var k] w2 ->
-    conv_val (S k) w1 w2 ->
-    conv_whd k v1 v2
+    conv_val Conv (S k) w1 w2 ->
+    conv_whd pb k v1 v2
 
-with conv_fun : nat -> value -> value -> Prop :=
-| cf_fun k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
+with conv_fun : conv_pb -> nat -> value -> value -> Prop :=
+| cf_fun pb k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
     apply (Vclos ρ1 n1 b1) (fresh k (Nat.min n1 n2)) w1 ->
     apply (Vclos ρ2 n2 b2) (fresh k (Nat.min n1 n2)) w2 ->
-    conv_val (k + Nat.min n1 n2) w1 w2 ->
-    conv_fun k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
+    conv_val pb (k + Nat.min n1 n2) w1 w2 ->
+    conv_fun pb k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
 
 (** [Vconv.conv_fix] (the same function [i] of both blocks is given by the
     rules that use it): [check_fix] (same number of functions, same
@@ -365,20 +386,20 @@ with conv_fix : nat -> env -> list lfixdef -> env -> list lfixdef -> Prop :=
     conv_args (k + #|defs1|) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
     conv_fix k ρ1 defs1 ρ2 defs2
 
-with conv_atom : nat -> atom -> list zipper -> atom -> list zipper -> Prop :=
-| ca_ind k ind stk1 stk2 :
+with conv_atom : conv_pb -> nat -> atom -> list zipper -> atom -> list zipper -> Prop :=
+| ca_ind pb k ind stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack k stk1 stk2 ->
-    conv_atom k (Aind ind) stk1 (Aind ind) stk2
-| ca_rel k l stk1 stk2 :
+    conv_atom pb k (Aind ind) stk1 (Aind ind) stk2
+| ca_rel pb k l stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack k stk1 stk2 ->
-    conv_atom k (Arel l) stk1 (Arel l) stk2
+    conv_atom pb k (Arel l) stk1 (Arel l) stk2
 (** [Aid (ConstKey kn)]: the same constant ([equiv_id_key]) *)
-| ca_const k kn stk1 stk2 :
+| ca_const pb k kn stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack k stk1 stk2 ->
-    conv_atom k (Aconst kn) stk1 (Aconst kn) stk2
-| ca_sort k s1 s2 stk1 stk2 :
-    compare_sort Σ Conv s1 s2 ->
-    conv_atom k (Asort s1) stk1 (Asort s2) stk2
+    conv_atom pb k (Aconst kn) stk1 (Aconst kn) stk2
+| ca_sort pb k s1 s2 stk1 stk2 :
+    compare_sort Σ pb s1 s2 ->
+    conv_atom pb k (Asort s1) stk1 (Asort s2) stk2
 
 with conv_stack : nat -> list zipper -> list zipper -> Prop :=
 | cs_nil k : conv_stack k [] []
@@ -390,7 +411,7 @@ with conv_stack : nat -> list zipper -> list zipper -> Prop :=
     conv_stack k (Zfix ρ1 defs1 i args1 :: stk1) (Zfix ρ2 defs2 i args2 :: stk2)
 | cs_switch k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
     rtbl ci1 = rtbl ci2 ->
-    eval ρ1 pt1 vt1 -> eval ρ2 pt2 vt2 -> conv_val k vt1 vt2 ->
+    eval ρ1 pt1 vt1 -> eval ρ2 pt2 vt2 -> conv_val Conv k vt1 vt2 ->
     conv_branches k ρ1 brs1 ρ2 brs2 (rtbl ci1) ->
     conv_stack k stk1 stk2 ->
     conv_stack k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2)
@@ -405,14 +426,14 @@ with conv_branches : nat -> env -> lam_branches -> env -> lam_branches ->
 | cb_cons k ρ1 brs1 ρ2 brs2 tag a rt w1 w2 :
     run_switch ρ1 brs1 (branch_arg k tag a) w1 ->
     run_switch ρ2 brs2 (branch_arg k tag a) w2 ->
-    conv_val (k + a) w1 w2 ->
+    conv_val Conv (k + a) w1 w2 ->
     conv_branches k ρ1 brs1 ρ2 brs2 rt ->
     conv_branches k ρ1 brs1 ρ2 brs2 ((tag, a) :: rt)
 
 with conv_args : nat -> list value -> list value -> Prop :=
 | cargs_nil k : conv_args k [] []
 | cargs_cons k v1 v2 vs1 vs2 :
-    conv_val k v1 v2 -> conv_args k vs1 vs2 ->
+    conv_val Conv k v1 v2 -> conv_args k vs1 vs2 ->
     conv_args k (v1 :: vs1) (v2 :: vs2).
 
 Scheme conv_val_mut := Induction for conv_val Sort Prop
@@ -496,6 +517,10 @@ Definition wt_in (Γ : context) (t : term) : Prop :=
 Definition clos_term (t : term) : Prop := exists ρ n b, denote Σ (Vclos ρ n b) t.
 
 Definition conv_sq (Γ : context) (t u : term) : Prop := ∥ Σ ;;; Γ |- t =η u ∥.
+
+(** The same for a conversion problem: [=η] for [Conv], [≤η] for [Cumul]
+    ([pb_sq Conv] is [conv_sq]). *)
+Definition pb_sq (pb : conv_pb) (Γ : context) (t u : term) : Prop := ∥ pbη pb Σ Γ t u ∥.
 
 (** [c1] and [c2] have the same rigid head (a variable, a sort, a
     constant, an inductive type or a constructor) under frames that are pairwise
@@ -708,6 +733,7 @@ Local Abbreviation run_switch := (run_switch (ccode Σ)).
 Local Abbreviation den := (den Σ).
 Local Abbreviation wt_in := (wt_in Σ).
 Local Abbreviation conv_sq := (conv_sq Σ).
+Local Abbreviation pb_sq := (pb_sq Σ).
 Local Abbreviation spine_conv := (spine_conv Σ).
 
 Definition ok (k : nat) (v : value) : bool := codeok v && levels_lt k v.
@@ -986,12 +1012,26 @@ Definition peel (k j : nat) (v v' : value) : Prop :=
 (** Soundness at depth [k], after peeling [j] binders off both sides (the
     return types of matches and the codomains of products are compared
     under their binders). *)
-Definition sound_val (k : nat) (v1 v2 : value) : Prop :=
+Definition sound_val (pb : conv_pb) (k : nat) (v1 v2 : value) : Prop :=
   forall j Ξ v1' v2' t1 t2, #|Ξ| = k + j ->
   peel k j v1 v1' -> peel k j v2 v2' -> ok k v1 -> ok k v2 ->
   ok (k + j) v1' -> ok (k + j) v2' ->
   den (k + j) v1' t1 -> den (k + j) v2' t2 ->
-  R Ξ t1 t2 -> conv_sq Ξ t1 t2.
+  R Ξ t1 t2 -> pb_sq pb Ξ t1 t2.
+
+(** The statement for [conv_fun pb]: as [sound_val pb], except that for
+    [Cumul] nothing is claimed while both peeled values are still closures.
+    Cumulativity does not cross an abstraction ([cumul_Lambda] compares
+    the bodies for conversion), so [conv_fun Cumul], which compares the
+    bodies of two closures for cumulativity, is only sound once the
+    closures are fully applied; it is used on the codomains of products
+    ([cw_prod]), which are types and hence not abstractions. *)
+Definition sound_fun (pb : conv_pb) (k : nat) (v1 v2 : value) : Prop :=
+  forall j Ξ v1' v2' t1 t2, #|Ξ| = k + j ->
+  peel k j v1 v1' -> peel k j v2 v2' -> ok k v1 -> ok k v2 ->
+  ok (k + j) v1' -> ok (k + j) v2' ->
+  den (k + j) v1' t1 -> den (k + j) v2' t2 ->
+  R Ξ t1 t2 -> (pb = Cumul -> ~ (is_clos v1' /\ is_clos v2')) -> pb_sq pb Ξ t1 t2.
 
 (** Two closures can be applied to as many fresh variables as the smaller
     arity (the re-entries of [decompose_vfun2] terminate). *)
@@ -999,7 +1039,30 @@ Definition can_peel (k : nat) (v1 v2 : value) : Prop :=
   forall ρ1 n1 b1 ρ2 n2 b2, v1 = Vclos ρ1 n1 b1 -> v2 = Vclos ρ2 n2 b2 ->
   exists w1 w2, apply v1 (fresh k (Nat.min n1 n2)) w1 /\ apply v2 (fresh k (Nat.min n1 n2)) w2.
 
-Definition P_val (k : nat) (v1 v2 : value) : Prop := can_peel k v1 v2 /\ sound_val k v1 v2.
+Definition P_val (pb : conv_pb) (k : nat) (v1 v2 : value) : Prop := can_peel k v1 v2 /\ sound_val pb k v1 v2.
+Definition P_fun (pb : conv_pb) (k : nat) (v1 v2 : value) : Prop := can_peel k v1 v2 /\ sound_fun pb k v1 v2.
+
+Lemma conv_pb_sq pb Γ t u : conv_sq Γ t u -> pb_sq pb Γ t u.
+Proof. by move=> [H]; constructor; exact: convSpecη_pbη. Qed.
+
+Lemma pb_red_both pb Ξ t1 t2 c1 c2 :
+  is_closed_context Ξ -> is_open_term Ξ t1 -> is_open_term Ξ t2 ->
+  ∥ red Σ Ξ t1 c1 ∥ -> ∥ red Σ Ξ t2 c2 ∥ -> pb_sq pb Ξ c1 c2 -> pb_sq pb Ξ t1 t2.
+Proof.
+  by move=> HΞ H1 H2 [Hr1] [Hr2] [Hc]; constructor; exact: pbη_red_both Hr1 Hr2 Hc.
+Qed.
+
+Lemma P_val_conv pb k v1 v2 : P_val Conv k v1 v2 -> P_val pb k v1 v2.
+Proof.
+  move=> [Hp Hs]; split=> // j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2 Ho1 Ho2 Ho1' Ho2' Hd1 Hd2 HR12.
+  by apply: conv_pb_sq; exact: (Hs j Ξ v1' v2' t1 t2).
+Qed.
+
+Lemma P_fun_val k v1 v2 : P_fun Conv k v1 v2 -> P_val Conv k v1 v2.
+Proof.
+  move=> [Hp Hs]; split=> // j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2 Ho1 Ho2 Ho1' Ho2' Hd1 Hd2 HR12.
+  exact: (Hs j Ξ v1' v2' t1 t2).
+Qed.
 
 Lemma apply_step k j ρ n b w :
   apply (Vclos ρ n b) (fresh k (S j)) w -> j < n ->
@@ -1042,8 +1105,8 @@ Proof. by case: v => // ρ n b /den_clos_term. Qed.
 Lemma fun_sound k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
   apply (Vclos ρ1 n1 b1) (fresh k (Nat.min n1 n2)) w1 ->
   apply (Vclos ρ2 n2 b2) (fresh k (Nat.min n1 n2)) w2 ->
-  sound_val (k + Nat.min n1 n2) w1 w2 ->
-  sound_val k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2).
+  sound_val Conv (k + Nat.min n1 n2) w1 w2 ->
+  sound_val Conv k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2).
 Proof.
   set m := Nat.min n1 n2 => Ha1 Ha2 IH.
   have Hm : 0 < m.
@@ -1108,7 +1171,59 @@ Proof.
   exact: (claim (m - j) j Ξ t1 t2).
 Qed.
 
+(** [conv_fun pb]: for [Conv], [fun_sound]; for [Cumul], the claim is
+    restricted to fully applied closures ([sound_fun]), where it is the
+    comparison of the results. *)
+Lemma fun_sound_pb pb k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
+  apply (Vclos ρ1 n1 b1) (fresh k (Nat.min n1 n2)) w1 ->
+  apply (Vclos ρ2 n2 b2) (fresh k (Nat.min n1 n2)) w2 ->
+  sound_val pb (k + Nat.min n1 n2) w1 w2 ->
+  sound_fun pb k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2).
+Proof.
+  case: pb => Ha1 Ha2 IH.
+  - move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2 Ho1 Ho2 Ho1' Ho2' Hd1 Hd2 HR12 _.
+    exact: (fun_sound _ _ _ _ _ _ _ _ _ Ha1 Ha2 IH j Ξ v1' v2' t1 t2).
+  - move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2 Ho1 Ho2 Ho1' Ho2' Hd1 Hd2 HR12 /(_ erefl) Hnc.
+    set m := Nat.min n1 n2 in Ha1 Ha2 IH.
+    case: Hp1 => [[Ej E1]|[ρ [n [b [[? ? ?] [Hj1 Ha1']]]]]]; subst.
+    + case: Hp2 => [[_ E2]|[ρ' [n' [b' [_ [Hj2 _]]]]]]; last lia.
+      by case: Hnc; subst.
+    + case: Hp2 => [[Hj0 _]|[ρ' [n' [b' [[? ? ?] [Hj2 Ha2']]]]]]; subst; first lia.
+      have Hjm : j <= m by rw /m; lia.
+      case: (Nat.eq_dec j m) => Ej.
+      * subst j.
+        have E1 : v1' = w1 by exact: apply_det Ha1' Ha1.
+        have E2 : v2' = w2 by exact: apply_det Ha2' Ha2.
+        subst v1' v2'.
+        apply: (IH 0 Ξ w1 w2 t1 t2); rw ?Nat.add_0_r //; by left.
+      * exfalso; apply: Hnc; split.
+        -- case/apply_clos_inv: Ha1' => [[_ [Hl _]]|[[_ [_ ->]]|[vs1 [vs2 [v [E [_ [Hl1 [Hne _]]]]]]]]] //.
+           ++ rw length_fresh in Hl; rw /m in Hjm Ej; lia.
+           ++ move: (f_equal (@length _) E); rw length_app length_fresh Hl1.
+              by case: (vs2) Hne => //= *; lia.
+        -- case/apply_clos_inv: Ha2' => [[_ [Hl _]]|[[_ [_ ->]]|[vs1 [vs2 [v [E [_ [Hl1 [Hne _]]]]]]]]] //.
+           ++ rw length_fresh in Hl; rw /m in Hjm Ej; lia.
+           ++ move: (f_equal (@length _) E); rw length_app length_fresh Hl1.
+              by case: (vs2) Hne => //= *; lia.
+Qed.
+
 (** ** Products, constructors, arguments *)
+
+(** The codomain of a compared product is a type, and its reducts are not
+    denoted by closures (abstractions and partially applied constructors
+    have product types). *)
+(* TODO pb: new lemma, needed by [prod_sound] for [Cumul] ([sound_fun]
+   claims nothing on two closures, so [conv_fun Cumul] on the codomains
+   needs that they do not evaluate to closures). It does not follow from
+   the fields of [vm_inv]: [inv_wt] types the product in a context with
+   possibly fewer let-bodies, where the reduction to [c1] need not exist.
+   It is the statement of a field to add to [vm_inv], true of [R_vm] by
+   typing alone ([VmEta.R_vm_prod_cod], proved) *)
+Lemma cod_not_clos Ξ na1 A1 B1 t2 c1 K w1 :
+  R Ξ (tProd na1 A1 B1) t2 -> ∥ red Σ (Ξ ,, vass na1 A1) B1 c1 ∥ ->
+  den K w1 c1 -> is_clos w1 -> False.
+Proof.
+Admitted.
 
 Lemma peel_nonclos k j v v' : peel k j v v' -> ~~ is_clos v -> j = 0 /\ v' = v.
 Proof. by case=> // [[ρ [n [b [-> _]]]]]. Qed.
@@ -1168,7 +1283,7 @@ Qed.
 
 (** The arguments of an application, left to right. *)
 Lemma args_sound Ξ k vs1 vs2 ts1 ts2 c1 c2 o1 o2 :
-  Forall2 (P_val k) vs1 vs2 -> #|Ξ| = k ->
+  Forall2 (P_val Conv k) vs1 vs2 -> #|Ξ| = k ->
   Forall2 (den k) vs1 ts1 -> Forall2 (den k) vs2 ts2 ->
   forallb (ok k) vs1 -> forallb (ok k) vs2 ->
   spine_conv Ξ c1 c2 -> conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
@@ -1200,7 +1315,7 @@ Proof.
 Qed.
 
 Lemma ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
-  Forall2 (P_val k) vs1 vs2 -> #|Ξ| = k ->
+  Forall2 (P_val Conv k) vs1 vs2 -> #|Ξ| = k ->
   ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
   #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
   cstr_arity cd1 = #|vs1| -> cstr_arity cd2 = #|vs2| ->
@@ -1234,7 +1349,7 @@ Proof. by move=> H ρ1 n1 b1 ρ2 n2 b2 E; rw E in H. Qed.
 Lemma ok_block k tag vs : ok k (Vblock tag vs) = forallb (ok k) vs.
 Proof. by rw /ok /= ok_split. Qed.
 
-Lemma const_sound k tag : P_val k (Vint tag) (Vint tag).
+Lemma const_sound k tag : P_val Conv k (Vint tag) (Vint tag).
 Proof.
   split; first exact: can_peel_nonclos.
   move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
@@ -1250,7 +1365,7 @@ Proof.
 Qed.
 
 Lemma block_sound k tag vs1 vs2 :
-  0 < tag -> Forall2 (P_val k) vs1 vs2 -> P_val k (Vblock tag vs1) (Vblock tag vs2).
+  0 < tag -> Forall2 (P_val Conv k) vs1 vs2 -> P_val Conv k (Vblock tag vs1) (Vblock tag vs2).
 Proof.
   move=> Htag HP; split; first exact: can_peel_nonclos.
   move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
@@ -1267,8 +1382,8 @@ Proof.
   all: by apply Forall2_den_reindex.
 Qed.
 
-Lemma prod_sound k vd1 vc1 vd2 vc2 :
-  P_val k vd1 vd2 -> P_val k vc1 vc2 -> P_val k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2]).
+Lemma prod_sound pb k vd1 vc1 vd2 vc2 :
+  P_val Conv k vd1 vd2 -> P_fun pb k vc1 vc2 -> P_val pb k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2]).
 Proof.
   move=> [_ Hsd] [Hpc Hsc]; split; first exact: can_peel_nonclos.
   move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
@@ -1295,7 +1410,7 @@ Proof.
       rename L1 into HL1; rename L2 into HL2
   end.
   move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
-  match goal with |- conv_sq _ (tProd ?na1 ?A1 (subst ?σ1 1 ?B01)) (tProd ?na2 ?A2 (subst ?σ2 1 ?B02)) =>
+  match goal with |- pb_sq _ _ (tProd ?na1 ?A1 (subst ?σ1 1 ?B01)) (tProd ?na2 ?A2 (subst ?σ2 1 ?B02)) =>
     set BB1 := subst σ1 1 B01 in HR12 *; set BB2 := subst σ2 1 B02 in HR12 * end.
   have [HRA HRB] := inv_prod _ _ HR _ _ _ _ _ _ _ HR12.
   have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
@@ -1310,21 +1425,22 @@ Proof.
   have Hoρ1 : forallb (ok k) ρ1 by rw ok_split Hcρ1 Hlρ1.
   have Hoρ2 : forallb (ok k) ρ2 by rw ok_split Hcρ2 Hlρ2.
   have [HwB1 HwB2] := inv_wt _ _ HR _ _ _ HRB.
-  match goal with |- conv_sq _ (tProd ?na1 _ _) _ =>
+  match goal with |- pb_sq _ _ (tProd ?na1 _ _) _ =>
   have [c1 [Hr1 [Hc1 Hoc1]]] := peel_body Ξ [vass na1 _] k 1 ρ1 _ n1 b1 _ w1 HΞ erefl
     ltac:(lia) Hρ1 Hoρ1 Hcb1 Hb1 HL1 Ha1 (fun _ => HwB1);
   have [c2 [Hr2 [Hc2 Hoc2]]] := peel_body Ξ [vass na1 _] k 1 ρ2 _ n2 b2 _ w2 HΞ erefl
     ltac:(lia) Hρ2 Hoρ2 Hcb2 Hb2 HL2 Ha2 (fun _ => HwB2) end.
   have HRc := inv_red _ _ HR _ _ _ _ _ HRB Hr1 Hr2.
   have [HΞA [HsB1 HsB2]] := inv_scope _ _ HR _ _ _ HRB.
-  have Hc12 : conv_sq (Ξ ,, vass na A) c1 c2.
-    apply: (Hsc 1 _ w1 w2 c1 c2 _ _ _ _ _ Hoc1 Hoc2 Hc1 Hc2 HRc).
+  have Hc12 : pb_sq pb (Ξ ,, vass na A) c1 c2.
+    apply: (Hsc 1 _ w1 w2 c1 c2 _ _ _ _ _ Hoc1 Hoc2 Hc1 Hc2 HRc
+              (fun _ H => cod_not_clos _ _ _ _ _ _ _ _ HR12 Hr1 Hc1 (proj1 H))).
     all: try first [ by rw /= HΞ; lia
                | by right; eexists _, _, _; split; [reflexivity | split; [lia | eassumption]]
                | by rw /ok /= ?Hcρ1 ?Hcb1 ?Hlρ1 ?Hcρ2 ?Hcb2 ?Hlρ2 ].
-  have HcB := conv_red_both _ _ _ _ _ HΞA HsB1 HsB2 Hr1 Hr2 Hc12.
+  have HcB := pb_red_both _ _ _ _ _ _ HΞA HsB1 HsB2 Hr1 Hr2 Hc12.
   case: HcA => HcA; case: HcB => HcB.
-  by constructor; apply: convSpecη_Prod.
+  by constructor; apply: pbη_Prod.
 Qed.
 
 (** ** Eta on the fly *)
@@ -1332,7 +1448,7 @@ Qed.
 Lemma eta_whd_sound k v1 v2 w1 w2 :
   xorb (is_clos v1) (is_clos v2) ->
   apply v1 [fresh_var k] w1 -> apply v2 [fresh_var k] w2 ->
-  P_val (S k) w1 w2 -> P_val k v1 v2.
+  P_val Conv (S k) w1 w2 -> P_val Conv k v1 v2.
 Proof.
   move=> Hx Ha1 Ha2 [_ Hs]; split.
     by move=> ρ1 n1 b1 ρ2 n2 b2 E1 E2; subst.
@@ -1564,11 +1680,11 @@ Qed.
 
 (** ** The statements for atoms, stacks and branches *)
 
-Definition sound_atom (k : nat) (a1 : atom) (stk1 : list zipper) (a2 : atom) (stk2 : list zipper) : Prop :=
+Definition sound_atom (pb : conv_pb) (k : nat) (a1 : atom) (stk1 : list zipper) (a2 : atom) (stk2 : list zipper) : Prop :=
   forall Ξ h1 h2 st1 st2, #|Ξ| = k ->
   atom_den k a1 h1 -> atom_den k a2 h2 ->
   stack_den k stk1 st1 -> stack_den k stk2 st2 -> stack_ok k stk1 -> stack_ok k stk2 ->
-  R Ξ (zip h1 st1) (zip h2 st2) -> conv_sq Ξ (zip h1 st1) (zip h2 st2).
+  R Ξ (zip h1 st1) (zip h2 st2) -> pb_sq pb Ξ (zip h1 st1) (zip h2 st2).
 
 Definition sound_stack (k : nat) (stk1 stk2 : list zipper) : Prop :=
   forall Ξ c1 c2 st1 st2 o1 o2, #|Ξ| = k ->
@@ -1580,7 +1696,7 @@ Definition sound_branches (k : nat) (ρ1 : env) (brs1 : lam_branches) (ρ2 : env
     (rt : list (nat * nat)) : Prop :=
   forall i tag a, nth_error rt i = Some (tag, a) ->
   exists w1 w2, run_switch ρ1 brs1 (branch_arg k tag a) w1 /\
-    run_switch ρ2 brs2 (branch_arg k tag a) w2 /\ P_val (k + a) w1 w2.
+    run_switch ρ2 brs2 (branch_arg k tag a) w2 /\ P_val Conv (k + a) w1 w2.
 
 Lemma conv_args_len k vs1 vs2 : conv_args Σ k vs1 vs2 -> #|vs1| = #|vs2|.
 Proof. by elim=> //= *; congr S. Qed.
@@ -1607,26 +1723,26 @@ Proof.
     by rw /= (IH _ _ Hst1 Hst2).
 Qed.
 
-Lemma atom_sound_eq k a stk1 stk2 :
+Lemma atom_sound_eq pb k a stk1 stk2 :
   (forall h, atom_den k a h -> forall h', atom_den k a h' -> h = h') ->
   (forall h, atom_den k a h -> rigid_head h) ->
-  sound_stack k stk1 stk2 -> sound_atom k a stk1 a stk2.
+  sound_stack k stk1 stk2 -> sound_atom pb k a stk1 a stk2.
 Proof.
   move=> Heq Hrg Hs Ξ h1 h2 st1 st2 HΞ Ha1 Ha2 Hst1 Hst2 Ho1 Ho2 HR12.
   rw -(Heq _ Ha1 _ Ha2) in HR12 *.
   have Hr1 : spine_conv Ξ h1 h1 by constructor; exact: Hrg _ Ha1.
-  apply: (Hs Ξ h1 h1 st1 st2 [] []) => //; first exact: conv_refl.
+  apply: conv_pb_sq; apply: (Hs Ξ h1 h1 st1 st2 [] []) => //; first exact: conv_refl.
   by rw !app_nil_r.
 Qed.
 
-Lemma sort_sound k s1 s2 stk1 stk2 :
-  compare_sort Σ Conv s1 s2 -> sound_atom k (Asort s1) stk1 (Asort s2) stk2.
+Lemma sort_sound pb k s1 s2 stk1 stk2 :
+  compare_sort Σ pb s1 s2 -> sound_atom pb k (Asort s1) stk1 (Asort s2) stk2.
 Proof.
   move=> Hs Ξ h1 h2 st1 st2 HΞ Ha1 Ha2 Hst1 Hst2 Ho1 Ho2 HR12.
   inversion Ha1; inversion Ha2; subst.
   have [[Γ1 [_ Hw1]] [Γ2 [_ Hw2]]] := inv_wt _ _ HR _ _ _ HR12.
   rw (wt_zip_sort _ _ _ (stack_den_hole _ _ _ Hst1) Hw1) (wt_zip_sort _ _ _ (stack_den_hole _ _ _ Hst2) Hw2) /=.
-  by constructor; apply: convη_spec; apply: cumul_Sort.
+  by constructor; exact: pbη_Sort.
 Qed.
 
 Lemma stack_nil_sound k : sound_stack k [] [].
@@ -1636,7 +1752,7 @@ Proof.
 Qed.
 
 Lemma stack_app_sound k args1 stk1 args2 stk2 :
-  Forall2 (P_val k) args1 args2 -> conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
+  Forall2 (P_val Conv k) args1 args2 -> conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
   sound_stack k (Zapp args1 :: stk1) (Zapp args2 :: stk2).
 Proof.
   move=> HP Hcs IH Ξ c1 c2 st1 st2 o1 o2 HΞ H1 H2 /= /andP [Hoa1 Hos1] /andP [Hoa2 Hos2] Hrg Hc Ho HR12.
@@ -1876,7 +1992,7 @@ Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 p1 ns1 lt1 tbrs1 mib1 oib1 l
   lambda_of_branches (ind_ctors oib2) tbrs2 (map Some lbs2) = Some (cs2, bs2) ->
   forallb (ok k) ρ1 -> closedL #|ρ1| (mkLlam ns1 lt1) -> closed_brs #|ρ1| (mk_lam_branches cs1 bs1) ->
   forallb (ok k) ρ2 -> closedL #|ρ2| (mkLlam ns2 lt2) -> closed_brs #|ρ2| (mk_lam_branches cs2 bs2) ->
-  eval ρ1 (mkLlam ns1 lt1) vt1 -> eval ρ2 (mkLlam ns2 lt2) vt2 -> P_val k vt1 vt2 ->
+  eval ρ1 (mkLlam ns1 lt1) vt1 -> eval ρ2 (mkLlam ns2 lt2) vt2 -> P_val Conv k vt1 vt2 ->
   sound_branches k ρ1 (mk_lam_branches cs1 bs1) ρ2 (mk_lam_branches cs2 bs2) (rtbl Σ ci1) ->
   spine_conv Ξ c1 c2 -> conv_sq Ξ c1 c2 -> #|o1| = #|o2| ->
   R Ξ (zip c1 (F_case ci1 (map_predicate_k id (subst σ1) 0 p1) (map_branches_k (subst σ1) id 0 tbrs1) :: o1))
@@ -2019,7 +2135,7 @@ Proof.
 Qed.
 
 Lemma stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
-  eval ρ1 pt1 vt1 -> eval ρ2 pt2 vt2 -> P_val k vt1 vt2 ->
+  eval ρ1 pt1 vt1 -> eval ρ2 pt2 vt2 -> P_val Conv k vt1 vt2 ->
   sound_branches k ρ1 brs1 ρ2 brs2 (rtbl Σ ci1) ->
   conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
   sound_stack k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2).
@@ -2196,8 +2312,8 @@ Lemma fix_sound k ρ1 defs1 ρ2 defs2 vts1 vts2 :
   map lf_rarg defs1 = map lf_rarg defs2 ->
   Forall2 (fun d vt => eval ρ1 (lf_type d) vt) defs1 vts1 ->
   Forall2 (fun d vt => eval ρ2 (lf_type d) vt) defs2 vts2 ->
-  Forall2 (P_val k) vts1 vts2 ->
-  Forall2 (P_val (k + #|defs1|)) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
+  Forall2 (P_val Conv k) vts1 vts2 ->
+  Forall2 (P_val Conv (k + #|defs1|)) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
   sound_fix k ρ1 defs1 ρ2 defs2.
 Proof.
   move=> Hr Ht1 Ht2 HPt HPb Ξ σ1 σ2 mfix1 mfix2 i HΞ Hρ1 Hρ2 Hd1 Hd2 Ho1 Ho2 Hc1 Hc2 HΞc Hop1 Hop2 Hfr.
@@ -2255,7 +2371,7 @@ Proof.
     case Edc1: (decompose_Llam (lf_body ld1)) => [ids1 b1].
     case Edc2: (decompose_Llam (lf_body ld2)) => [ids2 b2].
     move: Ef1 Ef2; rw /fix_body_val Edc1 Edc2 => Ef1 Ef2.
-    have HPv : P_val (k + n) (Vclos (List.rev (fresh k n) ++ ρ1) #|ids1| b1)
+    have HPv : P_val Conv (k + n) (Vclos (List.rev (fresh k n) ++ ρ1) #|ids1| b1)
         (Vclos (List.rev (fresh k n) ++ ρ2) #|ids2| b2).
     { have [w [Ew HP]] := Forall2_nth_error_Some _ _ HPb Ef1.
       by move: Ew; rw Ef2 => -[Ew]; rw -Ew in HP. }
@@ -2301,7 +2417,7 @@ Qed.
 (** [cw_fix]: the fixpoints, then the arguments, below the fixpoint
     heads ([sc_fix]). *)
 Lemma fix_app_sound k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
-  sound_fix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val k) args1 args2 -> #|Ξ| = k ->
+  sound_fix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val Conv k) args1 args2 -> #|Ξ| = k ->
   ok k (Vfix ρ1 defs1 i args1) -> ok k (Vfix ρ2 defs2 i args2) ->
   den k (Vfix ρ1 defs1 i args1) t1 -> den k (Vfix ρ2 defs2 i args2) t2 ->
   R Ξ t1 t2 -> conv_sq Ξ t1 t2.
@@ -2326,7 +2442,7 @@ Qed.
 (** [cs_fix]: a fixpoint stuck on the recursive argument [c]: the
     fixpoints, then the arguments before [c], then [c] ([zip_fix]). *)
 Lemma stack_fix_sound k ρ1 defs1 i args1 stk1 ρ2 defs2 args2 stk2 :
-  sound_fix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val k) args1 args2 ->
+  sound_fix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val Conv k) args1 args2 ->
   conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2 ->
   sound_stack k (Zfix ρ1 defs1 i args1 :: stk1) (Zfix ρ2 defs2 i args2 :: stk2).
 Proof.
@@ -2364,28 +2480,29 @@ Qed.
 (** ** Soundness of the conversion test *)
 
 Theorem conv_sound_all :
-  (forall k v1 v2, conv_val Σ k v1 v2 -> P_val k v1 v2) /\
-  (forall k v1 v2, conv_whd Σ k v1 v2 -> P_val k v1 v2) /\
-  (forall k v1 v2, conv_fun Σ k v1 v2 -> P_val k v1 v2) /\
+  (forall pb k v1 v2, conv_val Σ pb k v1 v2 -> P_val pb k v1 v2) /\
+  (forall pb k v1 v2, conv_whd Σ pb k v1 v2 -> P_val pb k v1 v2) /\
+  (forall pb k v1 v2, conv_fun Σ pb k v1 v2 -> P_fun pb k v1 v2) /\
   (forall k ρ1 defs1 ρ2 defs2, conv_fix Σ k ρ1 defs1 ρ2 defs2 -> sound_fix k ρ1 defs1 ρ2 defs2) /\
-  (forall k a1 stk1 a2 stk2, conv_atom Σ k a1 stk1 a2 stk2 -> sound_atom k a1 stk1 a2 stk2) /\
+  (forall pb k a1 stk1 a2 stk2, conv_atom Σ pb k a1 stk1 a2 stk2 -> sound_atom pb k a1 stk1 a2 stk2) /\
   (forall k stk1 stk2, conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2) /\
   (forall k ρ1 brs1 ρ2 brs2 rt, conv_branches Σ k ρ1 brs1 ρ2 brs2 rt ->
      sound_branches k ρ1 brs1 ρ2 brs2 rt) /\
-  (forall k vs1 vs2, conv_args Σ k vs1 vs2 -> Forall2 (P_val k) vs1 vs2).
+  (forall k vs1 vs2, conv_args Σ k vs1 vs2 -> Forall2 (P_val Conv k) vs1 vs2).
 Proof.
   apply: conv_mut.
-  - by move=> k v1 v2 _.
-  - by move=> k vd1 vc1 vd2 vc2 _ IHd _ IHc; exact: prod_sound.
-  - by move=> k ρ1 n1 b1 ρ2 n2 b2 _.
-  - by move=> k tag; exact: const_sound.
-  - by move=> k tag vs1 vs2 Htag _ IH; exact: block_sound.
-  - move=> k ρ1 defs1 i args1 ρ2 defs2 args2 _ IHf _ IHa; split; first exact: can_peel_nonclos.
+  - by move=> pb k v1 v2 _.
+  - by move=> pb k vd1 vc1 vd2 vc2 _ IHd _ IHc; exact: prod_sound.
+  - by move=> pb k ρ1 n1 b1 ρ2 n2 b2 _ /P_fun_val; exact: P_val_conv.
+  - by move=> pb k tag; apply: P_val_conv; exact: const_sound.
+  - by move=> pb k tag vs1 vs2 Htag _ IH; apply: P_val_conv; exact: block_sound.
+  - move=> pb k ρ1 defs1 i args1 ρ2 defs2 args2 _ IHf _ IHa; apply: P_val_conv.
+    split; first exact: can_peel_nonclos.
     move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
     rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
     exact: fix_app_sound IHf IHa HΞ Ho1 Ho2 Hd1 Hd2 HR12.
-  - move=> k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 _ IH; split; first exact: can_peel_nonclos.
+  - move=> pb k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 _ IH; split; first exact: can_peel_nonclos.
     move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
     rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
@@ -2393,22 +2510,22 @@ Proof.
     have [th2 [st2 [Ha2 [Hst2 [Hos2 Ez2]]]]] := whd_accu_den k a2 args2 [] _ _ _ [] E2 Hd2 Ho2 (sd_nil _) erefl.
     rw /= in Ez1 Ez2; rw Ez1 Ez2 in HR12 *.
     exact: IH.
-  - by move=> k v1 v2 w1 w2 Hx Ha1 Ha2 _ IH; exact: eta_whd_sound IH.
-  - move=> k ρ1 n1 b1 ρ2 n2 b2 w1 w2 Ha1 Ha2 _ [_ IH]; split.
+  - by move=> pb k v1 v2 w1 w2 Hx Ha1 Ha2 _ IH; apply: P_val_conv; exact: eta_whd_sound IH.
+  - move=> pb k ρ1 n1 b1 ρ2 n2 b2 w1 w2 Ha1 Ha2 _ [_ IH]; split.
       by move=> ? ? ? ? ? ? [? ? ?] [? ? ?]; subst; exists w1, w2.
-    exact: fun_sound IH.
+    exact: fun_sound_pb IH.
   - move=> k ρ1 defs1 ρ2 defs2 vts1 vts2 Hr Ht1 Ht2 _ IHt _ IHb.
     exact: fix_sound Hr Ht1 Ht2 IHt IHb.
-  - move=> k ind stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
+  - move=> pb k ind stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
     + by move=> h H h' H'; inversion H; inversion H'.
     + by move=> h H; inversion H.
-  - move=> k l stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
+  - move=> pb k l stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
     + by move=> h H h' H'; inversion H; inversion H'.
     + by move=> h H; inversion H.
-  - move=> k kn stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
+  - move=> pb k kn stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
     + by move=> h H h' H'; inversion H; inversion H'.
     + by move=> h H; inversion H.
-  - by move=> k s1 s2 stk1 stk2 Hs; exact: sort_sound.
+  - by move=> pb k s1 s2 stk1 stk2 Hs; exact: sort_sound.
   - by move=> k; exact: stack_nil_sound.
   - by move=> k args1 stk1 args2 stk2 _ IHa Hcs IHs; exact: stack_app_sound.
   - move=> k ρ1 defs1 i args1 stk1 ρ2 defs2 args2 stk2 _ IHf _ IHa Hcs IHs.
@@ -2424,18 +2541,19 @@ Proof.
   - by move=> k v1 v2 vs1 vs2 _ IH1 _ IH2; constructor.
 Qed.
 
-(** [conv_val_sound]: if [conv_val k v1 v2] (the VM's test succeeds at
-    depth [k]), [v1] and [v2] denote [t1] and [t2] at depth [k], and [t1],
-    [t2] are compared as the VM may compare them ([R], see [vm_inv]), then
-    [t1 =η t2]. [ok] is a scoping invariant of the values (the code of
+(** [conv_val_sound]: if [conv_val pb k v1 v2] (the VM's test for the
+    problem [pb] succeeds at depth [k]), [v1] and [v2] denote [t1] and [t2]
+    at depth [k], and [t1], [t2] are compared as the VM may compare them
+    ([R], see [vm_inv]), then [t1 =η t2] for [Conv] and [t1 ≤η t2] for
+    [Cumul] ([pbη]). [ok] is a scoping invariant of the values (the code of
     closures and matches is scoped by their environments, free variables
     are levels below [k]), which evaluation of well-typed terms establishes. *)
-Theorem conv_val_sound k v1 v2 Ξ t1 t2 :
-  conv_val Σ k v1 v2 -> #|Ξ| = k -> ok k v1 -> ok k v2 ->
-  den k v1 t1 -> den k v2 t2 -> R Ξ t1 t2 -> ∥ Σ ;;; Ξ |- t1 =η t2 ∥.
+Theorem conv_val_sound pb k v1 v2 Ξ t1 t2 :
+  conv_val Σ pb k v1 v2 -> #|Ξ| = k -> ok k v1 -> ok k v2 ->
+  den k v1 t1 -> den k v2 t2 -> R Ξ t1 t2 -> ∥ pbη pb Σ Ξ t1 t2 ∥.
 Proof.
   move=> H HΞ Ho1 Ho2 Hd1 Hd2 HR12.
-  apply: ((proj1 conv_sound_all _ _ _ H).2 0 Ξ v1 v2) => //; rw ?Nat.add_0_r //; by left.
+  apply: ((proj1 conv_sound_all _ _ _ _ H).2 0 Ξ v1 v2) => //; rw ?Nat.add_0_r //; by left.
 Qed.
 
 (** ** The term-level statement *)
@@ -2466,19 +2584,19 @@ Proof.
 Qed.
 
 (** For any code of the terms ([otr]). *)
-Theorem conv_term_sound_otr Γ t1 t2 l1 l2 v1 v2 :
+Theorem conv_term_sound_otr pb Γ t1 t2 l1 l2 v1 v2 :
   otr Σ t1 l1 -> otr Σ t2 l2 ->
   eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
-  R Γ t1 t2 -> conv_val Σ #|Γ| v1 v2 ->
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+  R Γ t1 t2 -> conv_val Σ pb #|Γ| v1 v2 ->
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
   move=> El1 El2 He1 He2 HR12 Hconv.
   have [HΓ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
   have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
   have [t1' [Hr1 [Hd1 Hov1]]] := eval_term Γ t1 l1 v1 El1 He1 Hw1 Ho1.
   have [t2' [Hr2 [Hd2 Hov2]]] := eval_term Γ t2 l2 v2 El2 He2 Hw2 Ho2.
-  apply: (conv_red_both _ _ _ t1' t2' HΓ Ho1 Ho2 Hr1 Hr2).
-  apply: (conv_val_sound #|Γ| v1 v2) => //.
+  apply: (pb_red_both pb _ _ _ t1' t2' HΓ Ho1 Ho2 Hr1 Hr2).
+  apply: (conv_val_sound pb #|Γ| v1 v2) => //.
   exact: inv_red _ _ HR _ _ _ _ _ HR12 Hr1 Hr2.
 Qed.
 
@@ -2488,22 +2606,22 @@ Qed.
     the free variables of [Γ] give values that the conversion test
     accepts; if [t1] and [t2] are compared as the VM may compare them
     ([R Γ t1 t2]), then [t1 =η t2]. *)
-Theorem conv_term_sound Γ t1 t2 l1 l2 v1 v2 :
+Theorem conv_term_sound pb Γ t1 t2 l1 l2 v1 v2 :
   vm_lambda_of_term Σ (ccode Σ) t1 = Some l1 -> vm_lambda_of_term Σ (ccode Σ) t2 = Some l2 ->
   eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
-  R Γ t1 t2 -> conv_val Σ #|Γ| v1 v2 ->
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+  R Γ t1 t2 -> conv_val Σ pb #|Γ| v1 v2 ->
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 by move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) E1 /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) E2;
   apply: conv_term_sound_otr.
 Qed.
 
 (** The same for the unoptimised translation ([lambda_of_term]). *)
-Corollary conv_term_sound_lot Γ t1 t2 l1 l2 v1 v2 :
+Corollary conv_term_sound_lot pb Γ t1 t2 l1 l2 v1 v2 :
   lot t1 = Some l1 -> lot t2 = Some l2 ->
   eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
-  R Γ t1 t2 -> conv_val Σ #|Γ| v1 v2 ->
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+  R Γ t1 t2 -> conv_val Σ pb #|Γ| v1 v2 ->
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 by move=> /(lot_otr _ _ Halias (fun _ _ _ H => H)) E1 /(lot_otr _ _ Halias (fun _ _ _ H => H)) E2; apply: conv_term_sound_otr.
 Qed.

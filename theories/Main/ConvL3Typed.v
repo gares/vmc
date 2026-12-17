@@ -315,26 +315,26 @@ Hypotheses (HR1 : side_ok ge D (ccode Σ) R1) (HR2 : side_ok ge D (ccode Σ) R2)
      rrepr R h xz zw /\ read_switch h zw sw3 /\ read_annot h (s3_annot sw3) rt tc).
 
 Theorem conv3_refines_typed_all :
-  (forall k h1 w1 h2 w2, conv3 (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2) k h1 w1 h2 w2 ->
+  (forall pb k h1 w1 h2 w2, conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb k h1 w1 h2 w2 ->
    forall sl v1 v2, rreads ge R1 sl h1 w1 v1 -> rreads ge R2 sl h2 w2 v2 -> rgd ge R1 h1 -> rgd ge R2 h2 ->
-   vready Σ sl k v1 -> vready Σ sl k v2 -> conv_val_m ge Σ k v1 v2).
+   vready Σ sl k v1 -> vready Σ sl k v2 -> conv_val_m ge Σ pb k v1 v2).
 Proof.
-apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
-  (fun k h1 w1 h2 w2 _ => forall sl v1 v2, rreads ge R1 sl h1 w1 v1 -> rreads ge R2 sl h2 w2 v2 ->
+apply: (conv3_mut (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2)
+  (fun pb k h1 w1 h2 w2 _ => forall sl v1 v2, rreads ge R1 sl h1 w1 v1 -> rreads ge R2 sl h2 w2 v2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 -> vready Σ sl k v1 -> vready Σ sl k v2 ->
-     conv_val_with Σ Am Em Bm Tm k v1 v2)
-  (fun k h1 d1 h2 d2 _ => forall sl v1 v2, whd_reads ge R1 sl h1 d1 v1 -> whd_reads ge R2 sl h2 d2 v2 ->
+     conv_val_with Σ Am Em Bm Tm pb k v1 v2)
+  (fun pb k h1 d1 h2 d2 _ => forall sl v1 v2, whd_reads ge R1 sl h1 d1 v1 -> whd_reads ge R2 sl h2 d2 v2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 -> vready Σ sl k v1 -> vready Σ sl k v2 ->
-     conv_whd_with Σ Am Em Bm Tm k v1 v2)
-  (fun k h1 f1 h2 f2 _ => forall sl v1 v2, rreads ge R1 sl h1 f1 v1 -> rreads ge R2 sl h2 f2 v2 ->
+     conv_whd_with Σ Am Em Bm Tm pb k v1 v2)
+  (fun pb k h1 f1 h2 f2 _ => forall sl v1 v2, rreads ge R1 sl h1 f1 v1 -> rreads ge R2 sl h2 f2 v2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 -> vready Σ sl k v1 -> vready Σ sl k v2 ->
-     conv_fun_with Σ Am Em Bm Tm k v1 v2)
-  (fun k h1 a1 s1 h2 a2 s2 _ => forall sl la1 ls1 la2 ls2,
+     conv_fun_with Σ Am Em Bm Tm pb k v1 v2)
+  (fun pb k h1 a1 s1 h2 a2 s2 _ => forall sl la1 ls1 la2 ls2,
      atom_reads ge R1 h1 a1 la1 -> Forall2 (zip_reads ge R1 sl h1) s1 ls1 ->
      atom_reads ge R2 h2 a2 la2 -> Forall2 (zip_reads ge R2 sl h2) s2 ls2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 ->
      Forall (zip_vready Σ sl k) ls1 -> Forall (zip_vready Σ sl k) ls2 ->
-     conv_atom_with Σ Am Em Bm Tm k la1 ls1 la2 ls2)
+     conv_atom_with Σ Am Em Bm Tm pb k la1 ls1 la2 ls2)
   (fun k h1 s1 h2 s2 _ => forall sl ls1 ls2,
      Forall2 (zip_reads ge R1 sl h1) s1 ls1 -> Forall2 (zip_reads ge R2 sl h2) s2 ls2 ->
      rgd ge R1 h1 -> rgd ge R2 h2 ->
@@ -365,24 +365,24 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
      Forall2 (body_ok R1 sl h1 k) bs1 vs1 -> Forall2 (body_ok R2 sl h2 k) bs2 vs2 ->
      conv_args_with Σ Am Em Bm Tm k vs1 vs2)).
 - (* c3_whd *)
-  move=> k h1 w1 h2 w2 d1 d2 Hd1 Hd2 _ IH sl v1 v2 Hr1 Hr2 Hg1 Hg2 Hy1 Hy2.
+  move=> pb k h1 w1 h2 w2 d1 d2 Hd1 Hd2 _ IH sl v1 v2 Hr1 Hr2 Hg1 Hg2 Hy1 Hy2.
   apply: cvw_whd; apply: (IH sl) => //.
   + exact: whd_val3_reads_r Σ ge D sl R1 h1 w1 v1 k d1 HR1 Hr1 Hy1 Hd1.
   + exact: whd_val3_reads_r Σ ge D sl R2 h2 w2 v2 k d2 HR2 Hr2 Hy2 Hd2.
 - (* cw3_prod *)
-  move=> k h1 d1 c1 h2 d2 c2 _ IHd _ IHc sl v1 v2 [vd1 [vc1 [-> [Hd1 Hc1]]]]
+  move=> pb k h1 d1 c1 h2 d2 c2 _ IHd _ IHc sl v1 v2 [vd1 [vc1 [-> [Hd1 Hc1]]]]
     [vd2 [vc2 [-> [Hd2 Hc2]]]] Hg1 Hg2 Hy1 Hy2.
   have R1y := vready_block _ _ _ _ Hy1; have R2y := vready_block _ _ _ _ Hy2.
   apply: cww_prod.
   + by apply: (IHd sl) => //; [apply: R1y|apply: R2y]; left.
   + by apply: (IHc sl) => //; [apply: R1y|apply: R2y]; right; left.
 - (* cw3_fun *)
-  move=> k h1 f1 h2 f2 _ IH sl v1 v2 [Hr1 [ρ1 [n1 [b1 E1]]]] [Hr2 [ρ2 [n2 [b2 E2]]]] Hg1 Hg2 Hy1 Hy2.
+  move=> pb k h1 f1 h2 f2 _ IH sl v1 v2 [Hr1 [ρ1 [n1 [b1 E1]]]] [Hr2 [ρ2 [n2 [b2 E2]]]] Hg1 Hg2 Hy1 Hy2.
   subst v1 v2; apply: cww_fun; exact: (IH sl).
 - (* cw3_const *)
-  by move=> k h1 h2 n sl v1 v2 [-> _] [-> _] *; apply: cww_const.
+  by move=> pb k h1 h2 n sl v1 v2 [-> _] [-> _] *; apply: cww_const.
 - (* cw3_block *)
-  move=> k h1 h2 tag fs1 fs2 _ IH sl v1 v2 [t1 [vs1 [-> [Ht [Et1 Hf1]]]]]
+  move=> pb k h1 h2 tag fs1 fs2 _ IH sl v1 v2 [t1 [vs1 [-> [Ht [Et1 Hf1]]]]]
     [t2 [vs2 [-> [_ [Et2 Hf2]]]]] Hg1 Hg2 Hy1 Hy2.
   apply: conv_whd_with_nest => //; first by apply: Nat2Z.inj; rw -Et1.
   apply: (IH sl) => //; rw /nest_fields.
@@ -391,7 +391,7 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   + case: Nat.ltb => /=; first exact: vready_block Hy2.
     by move=> v [<-|Hv]; [exact: rd_int|exact: vready_block Hy2 v Hv].
 - (* cw3_accu *)
-  move=> k h1 w1 a1 s1 h2 w2 a2 s2 _ IH sl v1 v2
+  move=> pb k h1 w1 a1 s1 h2 w2 a2 s2 _ IH sl v1 v2
     [_ [la1 [args1 [lh1 [ls1 [E1 [Ew1 [Ha1 Hs1]]]]]]]]
     [_ [la2 [args2 [lh2 [ls2 [E2 [Ew2 [Ha2 Hs2]]]]]]]] Hg1 Hg2 Hy1 Hy2.
   subst v1 v2.
@@ -399,20 +399,20 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   apply: cww_accu Ew1 Ew2 _.
   exact: (IH sl).
 - (* cw3_eta *)
-  move=> k h1 d1 h2 d2 h1' r1 h2' r2 Hx Ha1 Ha2 _ IH sl v1 v2 Hd1 Hd2 Hg1 Hg2 Hy1 Hy2.
+  move=> pb k h1 d1 h2 d2 h1' r1 h2' r2 Hx Ha1 Ha2 _ IH sl v1 v2 Hd1 Hd2 Hg1 Hg2 Hy1 Hy2.
   have [w1 [HA1 [Hr1 [Hg1' [Hy1' E1]]]]] := eta_side_r R1 sl h1 k d1 h1' r1 v1 HR1 Hg1 Hy1 Hd1 Ha1.
   have [w2 [HA2 [Hr2 [Hg2' [Hy2' E2]]]]] := eta_side_r R2 sl h2 k d2 h2' r2 v2 HR2 Hg2 Hy2 Hd2 Ha2.
   have Hx' : xorb (is_clos v1) (is_clos v2) by move: Hx; rw E1 E2.
-  exact: (cww_eta _ _ _ _ _ _ _ _ w1 w2 Hx' HA1 HA2 (IH sl _ _ Hr1 Hr2 Hg1' Hg2' Hy1' Hy2')).
+  exact: (cww_eta _ _ _ _ _ _ _ _ _ w1 w2 Hx' HA1 HA2 (IH sl _ _ Hr1 Hr2 Hg1' Hg2' Hy1' Hy2')).
 - (* cw3_fix *)
-  move=> k h1 w1 f1 h2 w2 f2 _ IHfix sl v1 v2 [_ [ρ1 [defs1 [i1 [args1 [E1 [Hf1 Ea1]]]]]]]
+  move=> pb k h1 w1 f1 h2 w2 f2 _ IHfix sl v1 v2 [_ [ρ1 [defs1 [i1 [args1 [E1 [Hf1 Ea1]]]]]]]
     [_ [ρ2 [defs2 [i2 [args2 [E2 [Hf2 Ea2]]]]]]] Hg1 Hg2 Hy1 Hy2.
   subst v1 v2 args1 args2.
   inversion Hy1 as [| | | |? ? ? ? Hft1 _]; inversion Hy2 as [| | | |? ? ? ? Hft2 _]; subst.
   have [Ei Hcf] := IHfix sl ρ1 defs1 i1 [] ρ2 defs2 i2 [] Hf1 Hf2 Hg1 Hg2 Hft1 Hft2.
   subst i2; apply: cww_fix Hcf _; constructor.
 - (* cw3_fix_app *)
-  move=> k h1 w1 f1 a1 h2 w2 f2 a2 _ _ IHfix _ IHargs sl v1 v2
+  move=> pb k h1 w1 f1 a1 h2 w2 f2 a2 _ _ IHfix _ IHargs sl v1 v2
     [_ [ρ1 [defs1 [i1 [args1 [E1 [Hf1 Ea1]]]]]]] [_ [ρ2 [defs2 [i2 [args2 [E2 [Hf2 Ea2]]]]]]]
     Hg1 Hg2 Hy1 Hy2.
   subst v1 v2.
@@ -421,7 +421,7 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   subst i2; apply: cww_fix Hcf _.
   exact: (IHargs sl _ _ Ea1 Ea2 Hg1 Hg2 Hya1 Hya2).
 - (* cf3 *)
-  move=> k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH sl v1 v2 Hr1 Hr2 Hg1 Hg2
+  move=> pb k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH sl v1 v2 Hr1 Hr2 Hg1 Hg2
     Hy1 Hy2.
   have [_ [ρ1 [n1 [b1 E1]]]] := whd_val3_reads_r Σ ge D sl R1 h1 f1 v1 k _ HR1 Hr1 Hy1 Hw1.
   have [_ [ρ2 [n2 [b2 E2]]]] := whd_val3_reads_r Σ ge D sl R2 h2 f2 v2 k _ HR2 Hr2 Hy2 Hw2.
@@ -434,17 +434,17 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
     Hg1 Hy1 Hr1 ltac:(lia) ltac:(lia) Hap1.
   have [w2 [HA2 [Hr2' [Hg2' Hy2']]]] := fun_side_r R2 sl h2 k f2 ρ2 n2 b2 (Nat.min n1 n2) h2' r2 HR2
     Hg2 Hy2 Hr2 ltac:(lia) ltac:(lia) Hap2.
-  apply: (cfw_fun _ _ _ _ _ _ _ _ _ _ _ _ w1 w2) HA1 HA2 _.
+  apply: (cfw_fun _ _ _ _ _ _ _ _ _ _ _ _ _ w1 w2) HA1 HA2 _.
   exact: (IH sl).
 - (* ca3_ind *)
-  move=> k h1 p1 s1 h2 p2 s2 ind Hp1 Hp2 Hc _ IH sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
+  move=> pb k h1 p1 s1 h2 p2 s2 ind Hp1 Hp2 Hc _ IH sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
   case: la1 Ha1 => // ind1 /= E1; case: la2 Ha2 => // ind2 /= E2.
   subst p1 p2.
   have <- := so_ind ge D _ R1 HR1 _ _ Hp1; have <- := so_ind ge D _ R2 HR2 _ _ Hp2.
   apply: caw_ind; first exact: compare_stack_reads Hc Hz1 Hz2.
   exact: (IH sl).
 - (* ca3_rel *)
-  move=> k h1 p1 s1 h2 p2 s2 n Hp1 Hp2 Hc _ IH sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
+  move=> pb k h1 p1 s1 h2 p2 s2 n Hp1 Hp2 Hc _ IH sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
   case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn1] Ha1; try by case: Hp1 Ha1 => [? ? _|?] [].
   (* a constant's payload does not decode as a [RelKey] *)
   2: case: Hp1 Ha1 => [p0 n0 Hd /= Ep|? []];
@@ -457,14 +457,14 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
   apply: caw_rel; first exact: compare_stack_reads Hc Hz1 Hz2.
   exact: (IH sl).
 - (* ca3_const *)
-  move=> k h1 p1 s1 h2 p2 s2 kn Hp1 Hp2 Hc _ IH sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
+  move=> pb k h1 p1 s1 h2 p2 s2 kn Hp1 Hp2 Hc _ IH sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
   (* a payload that decodes as a constant reads as that constant *)
   have -> := atom_reads_const ge D (ccode Σ) R1 _ _ _ _ HR1 Ha1 Hp1.
   have -> := atom_reads_const ge D (ccode Σ) R2 _ _ _ _ HR2 Ha2 Hp2.
   apply: caw_const; first exact: compare_stack_reads Hc Hz1 Hz2.
   exact: (IH sl).
 - (* ca3_sort *)
-  move=> k h1 p1 s1 h2 p2 s2 so1 so2 Hp1 Hp2 Hs sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
+  move=> pb k h1 p1 s1 h2 p2 s2 so1 so2 Hp1 Hp2 Hs sl la1 ls1 la2 ls2 Ha1 Hz1 Ha2 Hz2 Hg1 Hg2 Hy1 Hy2.
   case: la1 Ha1 => // s1' /= E1; case: la2 Ha2 => // s2' /= E2; subst p1 p2.
   have E1 := so_sort ge D _ R1 HR1 _ _ Hp1; have E2 := so_sort ge D _ R2 HR2 _ _ Hp2; subst.
   exact: caw_sort.
@@ -666,18 +666,18 @@ apply: (conv3_mut (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2)
       forall a', closure_arity3 (rs_side ge R2) h2 f2 = Some a' -> (0 < Z.min a a')%Z.
     by inversion Hcf; subst => a Ha a' Ha'; congruence.
   case: Hb1 => [[Hr1 [Hy1 [ρ1 [n1 [b1 E1]]]]]|Hz1]; last first.
-    by inversion Hcf as [? ? ? ? ? a1 a2 ? ? ? ? _ _ Ha1 Ha2 Hm]; subst; move: Ha1; rw Hz1 => -[?]; lia.
+    by inversion Hcf as [? ? ? ? ? ? a1 a2 ? ? ? ? _ _ Ha1 Ha2 Hm]; subst; move: Ha1; rw Hz1 => -[?]; lia.
   case: Hb2 => [[Hr2 [Hy2 [ρ2 [n2 [b2 E2]]]]]|Hz2]; last first.
-    by inversion Hcf as [? ? ? ? ? a1 a2 ? ? ? ? _ _ Ha1 Ha2 Hm]; subst; move: Ha2; rw Hz2 => -[?]; lia.
+    by inversion Hcf as [? ? ? ? ? ? a1 a2 ? ? ? ? _ _ Ha1 Ha2 Hm]; subst; move: Ha2; rw Hz2 => -[?]; lia.
   subst v1 v2; apply: cargsw_cons.
   + by apply: cvw_whd; apply: cww_fun; exact: (IHcf sl _ _ Hr1 Hr2 Hg1 Hg2 Hy1 Hy2).
   + exact: (IHfs sl _ _ Hg1 Hg2 H1' H2').
 Qed.
 
-Theorem conv3_refines_typed k h1 w1 h2 w2 v1 v2 :
-  conv3 (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2) k h1 w1 h2 w2 ->
+Theorem conv3_refines_typed pb k h1 w1 h2 w2 v1 v2 :
+  conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb k h1 w1 h2 w2 ->
   rreads ge R1 noslot h1 w1 v1 -> rreads ge R2 noslot h2 w2 v2 -> rgd ge R1 h1 -> rgd ge R2 h2 ->
-  vready Σ noslot k v1 -> vready Σ noslot k v2 -> conv_val_m ge Σ k v1 v2.
-Proof. move=> H; exact: (conv3_refines_typed_all k h1 w1 h2 w2 H noslot). Qed.
+  vready Σ noslot k v1 -> vready Σ noslot k v2 -> conv_val_m ge Σ pb k v1 v2.
+Proof. move=> H; exact: (conv3_refines_typed_all pb k h1 w1 h2 w2 H noslot). Qed.
 
 End Sound.

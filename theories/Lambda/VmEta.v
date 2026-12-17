@@ -120,6 +120,19 @@ Proof.
   - by move: (IH1 Ex) => Ey; subst y; apply: IH2.
 Qed.
 
+(** The codomain of a product compared by the VM is a type, hence none of
+    its reducts is denoted by a closure: what [Conv.cod_not_clos] needs for
+    the cumulativity of products. It holds of [R_vm] by typing alone. *)
+Lemma R_vm_prod_cod Γ na1 A1 B1 t2 c1 :
+  R_vm Σ Γ (tProd na1 A1 B1) t2 -> ∥ red Σ (Γ ,, vass na1 A1) B1 c1 ∥ -> ~ clos_term Σ c1.
+Proof.
+  move=> [Γ2 [T1 [T2 [_ [[H1] _]]]]] [Hr] Hc.
+  have [s1 [s2 [_ [HB _]]]] := inversion_Prod Σ wfΣ H1.
+  have Hc1 := subject_reduction _ _ _ _ _ wfΣ HB Hr.
+  have [na [A [B [Hp]]]] := clos_prod_of_wf _ _ _ Hc Hc1.
+  by move: (red_sort _ _ _ Hp).
+Qed.
+
 Lemma type_sort_of Δ T t : Σ ;;; Δ |- t : T -> exists s, ∥ Σ ;;; Δ |- T : tSort s ∥.
 Proof. by move=> /(validity (wfΣ := wfΣ)) [_ [s [Hs _]]]; exists s. Qed.
 

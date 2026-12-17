@@ -34,7 +34,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICReduction
   PCUICTyping.
-From VMC.Spec Require Import ConvEta.
+From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimBack.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect Conv
@@ -207,7 +207,7 @@ Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
 (** [vm_conv_sound] with L1 progress ([Hsafe1], [Hsafe2]) in place of L1
     termination ([Hterm1], [Hterm2]). *)
-Theorem vm_conv_sound_halting Γ t1 t2 l1 l2
+Theorem vm_conv_sound_halting pb Γ t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
@@ -234,12 +234,12 @@ Theorem vm_conv_sound_halting Γ t1 t2 l1 l2
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+       conv_val Σ pb #|Γ| v1 v2) :
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
-exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc R HR pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2
   (side_eval ge ak1 acc1 fw1 (ccode Σ) Hgdc gdp1 l1 _ sp1 a1 envv1 x1 σ01 σ11 r1 Hwf1' Hsafe1 Hfv1
@@ -252,7 +252,7 @@ exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
   Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
 Qed.
 
-Corollary vm_conv_sound_closed_halting t1 t2 l1 l2
+Corollary vm_conv_sound_closed_halting pb t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
@@ -276,10 +276,10 @@ Corollary vm_conv_sound_closed_halting t1 t2 l1 l2
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2, eval (ccode Σ) [] l1 v1 -> eval (ccode Σ) [] l2 v2 ->
        reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val Σ 0 v1 v2) :
-  ∥ Σ ;;; [] |- t1 =η t2 ∥.
+       conv_val Σ pb 0 v1 v2) :
+  ∥ pbη pb Σ [] t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound_halting [] t1 t2 l1 l2
+exact: (vm_conv_sound_halting pb [] t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2
   (fv_loaded_closed ge ak1 l1 envv1 Hwf1) (fv_loaded_closed ge ak2 l2 envv2 Hwf2) Hcs1 Hcs2
@@ -289,7 +289,7 @@ Qed.
 
 (** [vm_conv_sound_m] (re-entries backed by machine runs) with L1 progress
     in place of L1 termination. *)
-Theorem vm_conv_sound_m_halting Γ t1 t2 l1 l2
+Theorem vm_conv_sound_m_halting pb Γ t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
@@ -315,12 +315,12 @@ Theorem vm_conv_sound_m_halting Γ t1 t2 l1 l2
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val_m ge Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+       conv_val_m ge Σ pb #|Γ| v1 v2) :
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
-exact: (vm_conv_sound_m Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m Σ wfΣ Hmk ge Hgdc R HR pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2
   (side_eval ge ak1 acc1 fw1 (ccode Σ) Hgdc gdp1 l1 _ sp1 a1 envv1 x1 σ01 σ11 r1 Hwf1' Hsafe1 Hfv1

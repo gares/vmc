@@ -1,16 +1,23 @@
 (** * The top theorem: VM conversion is sound
 
     This is the theorem to review. It restates
-    [MainL3Typed.vm_conv_sound_l3_typed'] (the other theorems of Main/
+    [MainL3Typed.vm_conv_sound_l3_types] (the other theorems of Main/
     are steps towards it), with the hypotheses of each side grouped in
     the record [vm_ran] and each one documented.
 
-    In words: let [t1 : T1] and [t2 : T2] be well typed in [Γ] with
-    convertible types. Run the VM on each one, as Rocq's [vm_conv] does:
-    translate, compile, load, and run the verified C interpreter until it
-    returns a word. If the conversion test on the two returned words
-    answers yes, then [t1] and [t2] are convertible in MetaRocq,
-    extended with eta ([=η], Spec/ConvEta.v).
+    In words: let [t1] and [t2] be two types in [Γ] (of any sorts), and
+    [pb] a conversion problem, [Conv] or [Cumul]. Run the VM on each one,
+    as Rocq's [vm_conv] does: translate, compile, load, and run the
+    verified C interpreter until it returns a word. If the conversion test
+    for [pb] on the two returned words answers yes, then [t1] and [t2] are
+    related in MetaRocq extended with eta: convertible ([=η],
+    Spec/ConvEta.v) for [Conv], [t1 ≤η t2] (cumulativity,
+    Spec/CumulEta.v) for [Cumul]. This is the kernel's call:
+    [Vconv.vm_conv CUMUL] on the inferred and the expected type of a
+    [vm_cast] (kernel/typeops.ml).
+
+    [vm_conv_sound_same_type] is the same theorem for two terms (not
+    necessarily types) whose types are convertible.
 
     The C interpreter enters through its RefinedC specification
     ([rocq_interprete_slice] in c/src/vm_slice.c): if it returns, its
@@ -35,7 +42,7 @@ From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
-From VMC.Spec Require Import ConvEta EtaInv.
+From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Emit Bytegen SimCompile.
 From VMC.Repr Require Model.
@@ -94,10 +101,10 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
   vr_run : relations.rtc (Model.vm_step_full (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
   vr_final : Model.final (pg_code (rs_P ge R)) σ1 r }.
 
-(** ** The theorem *)
+(** ** The theorem: two types, for a conversion problem [pb] *)
 
 Theorem vm_conv_sound (Σ : global_env_ext) (ge : glob_env) (D : odec)
-    Γ t1 t2 T1 T2 R1 R2 σ01 σ11 r1 σ02 σ12 r2
+    (pb : conv_pb) Γ t1 t2 s1 s2 R1 R2 σ01 σ11 r1 σ02 σ12 r2
     (** The global environment is well formed. *)
     (HΣ : wf Σ)
     (** Genlambda erases the unused parameters of constants, putting the
@@ -116,24 +123,71 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge : glob_env) (D : odec)
     (** The compiler environment [ge] uses [Σ]'s constructor tables
         (reloc tables) to compile matches. *)
     (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
-    (** What the kernel checks before calling the VM: both terms are well
-        typed, and their types are convertible. *)
-    (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
+    (** What the kernel checks before calling the VM: both terms are
+        types (their sorts need not be related). *)
+    (Hty1 : Σ ;;; Γ |- t1 : tSort s1) (Hty2 : Σ ;;; Γ |- t2 : tSort s2)
     (** The VM ran on each term and returned a word. *)
     (Hran1 : vm_ran Σ ge D Γ t1 R1 σ01 σ11 r1)
     (Hran2 : vm_ran Σ ge D Γ t2 R2 σ02 σ12 r2)
-    (** The conversion test (vconv.ml, modelled on words by
-        [ConvL3.conv3]) accepts the two returned words, in the two heaps
-        the runs ended with, at [#|Γ|] free variables. *)
-    (Hconv : conv3 (compare_sort Σ Conv) D (rs_side ge R1) (rs_side ge R2) #|Γ|
+    (** The conversion test for the problem [pb] (vconv.ml, modelled on
+        words by [ConvL3.conv3]; sorts are compared by PCUIC's
+        [compare_sort Σ pb]) accepts the two returned words, in the two
+        heaps the runs ended with, at [#|Γ|] free variables. *)
+    (Hconv : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
                (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
   [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [Hfv1 Hld1]]]]] Hgd1 Hs1 Hrun1 Hfin1] Hconv.
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
   [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [Hfv2 Hld2]]]]] Hgd2 Hs2 Hrun2 Hfin2] Hconv.
-exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks ge D Hmono Heta Γ t1 t2 T1 T2 l1 l2
+exact: (vm_conv_sound_l3_types Σ HΣ Hmasks ge D Hmono Heta pb Γ t1 t2 s1 s2 l1 l2
+  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
+  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
+  Hty1 Hty2 Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hld1 Hld2 Hgd1 Hgd2
+  Hrun1 Hfin1 Hrun2 Hfin2 Hconv).
+Qed.
+
+(** ** The same for two terms with convertible types *)
+
+Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge : glob_env) (D : odec)
+    (pb : conv_pb) Γ t1 t2 T1 T2 R1 R2 σ01 σ11 r1 σ02 σ12 r2
+    (** The global environment is well formed. *)
+    (HΣ : wf Σ)
+    (** Genlambda erases the unused parameters of constants, putting the
+        integer 0 in their place. Either no constant has an erased
+        parameter, or [Σ] has a constant constructor of tag 0 (such as
+        [O] or [true]) that the 0 stands for (Lambda/Denote.v). *)
+    (Hmasks : masks_ok Σ)
+    (** Inductive types are not universe polymorphic: the VM ignores
+        universe instances (Lambda/VmInv.v). *)
+    (Hmono : mono_inds Σ)
+    (** Inversion lemmas for conversion with eta (products and inductive
+        types are injective and distinct, up to eta). MetaRocq proves them
+        without eta only; they follow from Church-Rosser for beta-eta on
+        domain-erased terms (Spec/EtaInv.v). *)
+    (Heta : eta_inv Σ)
+    (** The compiler environment [ge] uses [Σ]'s constructor tables
+        (reloc tables) to compile matches. *)
+    (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
+    (** Both terms are well typed, and their types are convertible. *)
+    (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
+    (** The VM ran on each term and returned a word. *)
+    (Hran1 : vm_ran Σ ge D Γ t1 R1 σ01 σ11 r1)
+    (Hran2 : vm_ran Σ ge D Γ t2 R2 σ02 σ12 r2)
+    (** The conversion test for the problem [pb] (vconv.ml, modelled on
+        words by [ConvL3.conv3]; sorts are compared by PCUIC's
+        [compare_sort Σ pb]) accepts the two returned words, in the two
+        heaps the runs ended with, at [#|Γ|] free variables. *)
+    (Hconv : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
+               (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
+  ∥ pbη pb Σ Γ t1 t2 ∥.
+Proof.
+case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
+  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [Hfv1 Hld1]]]]] Hgd1 Hs1 Hrun1 Hfin1] Hconv.
+case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
+  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [Hfv2 Hld2]]]]] Hgd2 Hs2 Hrun2 Hfin2] Hconv.
+exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks ge D Hmono Heta pb Γ t1 t2 T1 T2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
   Hty1 Hty2 HT Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hld1 Hld2 Hgd1 Hgd2

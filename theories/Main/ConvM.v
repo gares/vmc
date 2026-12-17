@@ -52,7 +52,7 @@ From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
-From VMC.Spec Require Import ConvEta.
+From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Repr Require Model.
@@ -73,55 +73,55 @@ Variables (A : value -> list value -> value -> Prop) (E : env -> lambda -> value
     ([Vm.reduce_fix]). *)
 Variable (T : env -> lambda -> value -> Prop).
 
-Inductive conv_val_with : nat -> value -> value -> Prop :=
-| cvw_whd k v1 v2 :
-    conv_whd_with k v1 v2 -> conv_val_with k v1 v2
+Inductive conv_val_with : conv_pb -> nat -> value -> value -> Prop :=
+| cvw_whd pb k v1 v2 :
+    conv_whd_with pb k v1 v2 -> conv_val_with pb k v1 v2
 
-with conv_whd_with : nat -> value -> value -> Prop :=
-| cww_prod k vd1 vc1 vd2 vc2 :
-    conv_val_with k vd1 vd2 -> conv_fun_with k vc1 vc2 ->
-    conv_whd_with k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2])
-| cww_fun k ρ1 n1 b1 ρ2 n2 b2 :
-    conv_fun_with k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2) ->
-    conv_whd_with k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
-| cww_const k tag :
-    conv_whd_with k (Vint tag) (Vint tag)
-| cww_block k tag vs1 vs2 :
+with conv_whd_with : conv_pb -> nat -> value -> value -> Prop :=
+| cww_prod pb k vd1 vc1 vd2 vc2 :
+    conv_val_with Conv k vd1 vd2 -> conv_fun_with pb k vc1 vc2 ->
+    conv_whd_with pb k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2])
+| cww_fun pb k ρ1 n1 b1 ρ2 n2 b2 :
+    conv_fun_with Conv k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2) ->
+    conv_whd_with pb k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
+| cww_const pb k tag :
+    conv_whd_with pb k (Vint tag) (Vint tag)
+| cww_block pb k tag vs1 vs2 :
     0 < tag -> conv_args_with k vs1 vs2 ->
-    conv_whd_with k (Vblock tag vs1) (Vblock tag vs2)
-| cww_accu k a1 args1 a2 args2 h1 stk1 h2 stk2 :
+    conv_whd_with pb k (Vblock tag vs1) (Vblock tag vs2)
+| cww_accu pb k a1 args1 a2 args2 h1 stk1 h2 stk2 :
     whd_accu a1 args1 [] = (h1, stk1) -> whd_accu a2 args2 [] = (h2, stk2) ->
-    conv_atom_with k h1 stk1 h2 stk2 ->
-    conv_whd_with k (Vaccu a1 args1) (Vaccu a2 args2)
-| cww_eta k v1 v2 w1 w2 :
+    conv_atom_with pb k h1 stk1 h2 stk2 ->
+    conv_whd_with pb k (Vaccu a1 args1) (Vaccu a2 args2)
+| cww_eta pb k v1 v2 w1 w2 :
     xorb (is_clos v1) (is_clos v2) ->
     A v1 [fresh_var k] w1 -> A v2 [fresh_var k] w2 ->
-    conv_val_with (S k) w1 w2 ->
-    conv_whd_with k v1 v2
-| cww_fix k ρ1 defs1 i args1 ρ2 defs2 args2 :
+    conv_val_with Conv (S k) w1 w2 ->
+    conv_whd_with pb k v1 v2
+| cww_fix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_fix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
-    conv_whd_with k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
+    conv_whd_with pb k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
 
-with conv_fun_with : nat -> value -> value -> Prop :=
-| cfw_fun k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
+with conv_fun_with : conv_pb -> nat -> value -> value -> Prop :=
+| cfw_fun pb k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
     A (Vclos ρ1 n1 b1) (fresh k (Nat.min n1 n2)) w1 ->
     A (Vclos ρ2 n2 b2) (fresh k (Nat.min n1 n2)) w2 ->
-    conv_val_with (k + Nat.min n1 n2) w1 w2 ->
-    conv_fun_with k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
+    conv_val_with pb (k + Nat.min n1 n2) w1 w2 ->
+    conv_fun_with pb k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
 
-with conv_atom_with : nat -> atom -> list zipper -> atom -> list zipper -> Prop :=
-| caw_ind k ind stk1 stk2 :
+with conv_atom_with : conv_pb -> nat -> atom -> list zipper -> atom -> list zipper -> Prop :=
+| caw_ind pb k ind stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack_with k stk1 stk2 ->
-    conv_atom_with k (Aind ind) stk1 (Aind ind) stk2
-| caw_rel k l stk1 stk2 :
+    conv_atom_with pb k (Aind ind) stk1 (Aind ind) stk2
+| caw_rel pb k l stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack_with k stk1 stk2 ->
-    conv_atom_with k (Arel l) stk1 (Arel l) stk2
-| caw_const k kn stk1 stk2 :
+    conv_atom_with pb k (Arel l) stk1 (Arel l) stk2
+| caw_const pb k kn stk1 stk2 :
     compare_stack stk1 stk2 -> conv_stack_with k stk1 stk2 ->
-    conv_atom_with k (Aconst kn) stk1 (Aconst kn) stk2
-| caw_sort k s1 s2 stk1 stk2 :
-    compare_sort Σ Conv s1 s2 ->
-    conv_atom_with k (Asort s1) stk1 (Asort s2) stk2
+    conv_atom_with pb k (Aconst kn) stk1 (Aconst kn) stk2
+| caw_sort pb k s1 s2 stk1 stk2 :
+    compare_sort Σ pb s1 s2 ->
+    conv_atom_with pb k (Asort s1) stk1 (Asort s2) stk2
 
 with conv_stack_with : nat -> list zipper -> list zipper -> Prop :=
 | csw_nil k : conv_stack_with k [] []
@@ -130,7 +130,7 @@ with conv_stack_with : nat -> list zipper -> list zipper -> Prop :=
     conv_stack_with k (Zapp args1 :: stk1) (Zapp args2 :: stk2)
 | csw_switch k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
     rtbl Σ ci1 = rtbl Σ ci2 ->
-    E ρ1 pt1 vt1 -> E ρ2 pt2 vt2 -> conv_val_with k vt1 vt2 ->
+    E ρ1 pt1 vt1 -> E ρ2 pt2 vt2 -> conv_val_with Conv k vt1 vt2 ->
     conv_branches_with k ρ1 brs1 ρ2 brs2 (rtbl Σ ci1) ->
     conv_stack_with k stk1 stk2 ->
     conv_stack_with k (Zswitch ci1 ρ1 pt1 brs1 :: stk1) (Zswitch ci2 ρ2 pt2 brs2 :: stk2)
@@ -148,14 +148,14 @@ with conv_branches_with : nat -> env -> lam_branches -> env -> lam_branches ->
 | cbw_cons k ρ1 brs1 ρ2 brs2 tag a rt w1 w2 :
     B ρ1 brs1 (branch_arg k tag a) w1 ->
     B ρ2 brs2 (branch_arg k tag a) w2 ->
-    conv_val_with (k + a) w1 w2 ->
+    conv_val_with Conv (k + a) w1 w2 ->
     conv_branches_with k ρ1 brs1 ρ2 brs2 rt ->
     conv_branches_with k ρ1 brs1 ρ2 brs2 ((tag, a) :: rt)
 
 with conv_args_with : nat -> list value -> list value -> Prop :=
 | cargsw_nil k : conv_args_with k [] []
 | cargsw_cons k v1 v2 vs1 vs2 :
-    conv_val_with k v1 v2 -> conv_args_with k vs1 vs2 ->
+    conv_val_with Conv k v1 v2 -> conv_args_with k vs1 vs2 ->
     conv_args_with k (v1 :: vs1) (v2 :: vs2)
 
 (** [Conv.conv_fix]: the types by [T], the bodies ([fix_bodies]: closures
@@ -182,7 +182,7 @@ Scheme conv_val_with_mut := Induction for conv_val_with Sort Prop
 (** Two constructor blocks compared as [whd_val] reads them
     ([ConvL3Read.nest_fields]: the same tag up to 245, and for nested
     blocks the tag in field 0 before the fields). *)
-Lemma conv_whd_with_nest k tag1 tag2 vs1 vs2 :
+Lemma conv_whd_with_nest pb k tag1 tag2 vs1 vs2 :
   0 < tag1 ->
   Nat.min tag1 last_non_constant_constructor_tag = Nat.min tag2 last_non_constant_constructor_tag ->
   conv_args_with k
@@ -190,14 +190,14 @@ Lemma conv_whd_with_nest k tag1 tag2 vs1 vs2 :
      else Vint (tag1 - last_non_constant_constructor_tag) :: vs1)
     (if tag2 <? last_non_constant_constructor_tag then vs2
      else Vint (tag2 - last_non_constant_constructor_tag) :: vs2) ->
-  conv_whd_with k (Vblock tag1 vs1) (Vblock tag2 vs2).
+  conv_whd_with pb k (Vblock tag1 vs1) (Vblock tag2 vs2).
 Proof.
 move=> H0; rw /last_non_constant_constructor_tag.
 case: (Nat.ltb_spec tag1 245) => H1; case: (Nat.ltb_spec tag2 245) => H2 Em Ha; try lia.
 - have Et : tag2 = tag1 by lia.
   by subst tag2; apply: cww_block.
 - inversion Ha as [|? ? ? ? ? Hv Ha']; subst.
-  inversion Hv as [? ? ? Hw]; subst.
+  inversion Hv as [? ? ? ? Hw]; subst.
   have Et : tag2 = tag1 by inversion Hw; subst => //; lia.
   by subst tag2; apply: cww_block.
 Qed.
@@ -208,16 +208,16 @@ Section Mono.
 Context {cf : checker_flags} (Σ : global_env_ext).
 
 (** Weakening the re-entry premises. *)
-Lemma conv_with_mono A E B T A' E' B' T' k v1 v2 :
+Lemma conv_with_mono A E B T A' E' B' T' pb k v1 v2 :
   (forall f vs v, A f vs v -> A' f vs v) -> (forall ρ t v, E ρ t v -> E' ρ t v) ->
   (forall ρ brs a v, B ρ brs a v -> B' ρ brs a v) -> (forall ρ t v, T ρ t v -> T' ρ t v) ->
-  conv_val_with Σ A E B T k v1 v2 -> conv_val_with Σ A' E' B' T' k v1 v2.
+  conv_val_with Σ A E B T pb k v1 v2 -> conv_val_with Σ A' E' B' T' pb k v1 v2.
 Proof.
 move=> HA HE HB HT.
-apply: (conv_val_with_mut Σ A E B T (fun k v1 v2 _ => conv_val_with Σ A' E' B' T' k v1 v2)
-  (fun k v1 v2 _ => conv_whd_with Σ A' E' B' T' k v1 v2)
-  (fun k v1 v2 _ => conv_fun_with Σ A' E' B' T' k v1 v2)
-  (fun k h1 s1 h2 s2 _ => conv_atom_with Σ A' E' B' T' k h1 s1 h2 s2)
+apply: (conv_val_with_mut Σ A E B T (fun pb k v1 v2 _ => conv_val_with Σ A' E' B' T' pb k v1 v2)
+  (fun pb k v1 v2 _ => conv_whd_with Σ A' E' B' T' pb k v1 v2)
+  (fun pb k v1 v2 _ => conv_fun_with Σ A' E' B' T' pb k v1 v2)
+  (fun pb k h1 s1 h2 s2 _ => conv_atom_with Σ A' E' B' T' pb k h1 s1 h2 s2)
   (fun k s1 s2 _ => conv_stack_with Σ A' E' B' T' k s1 s2)
   (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches_with Σ A' E' B' T' k ρ1 b1 ρ2 b2 rt)
   (fun k vs1 vs2 _ => conv_args_with Σ A' E' B' T' k vs1 vs2)
@@ -231,14 +231,14 @@ Qed.
 
 (** [conv_val] is [conv_val_with apply eval run_switch eval], with the
     table [ccode Σ]. *)
-Lemma conv_with_conv k v1 v2 :
+Lemma conv_with_conv pb k v1 v2 :
   conv_val_with Σ (apply (ccode Σ)) (eval (ccode Σ)) (run_switch (ccode Σ)) (eval (ccode Σ))
-    k v1 v2 -> conv_val Σ k v1 v2.
+    pb k v1 v2 -> conv_val Σ pb k v1 v2.
 Proof.
 apply: (conv_val_with_mut Σ (apply (ccode Σ)) (eval (ccode Σ)) (run_switch (ccode Σ))
-  (eval (ccode Σ)) (fun k v1 v2 _ => conv_val Σ k v1 v2)
-  (fun k v1 v2 _ => conv_whd Σ k v1 v2) (fun k v1 v2 _ => conv_fun Σ k v1 v2)
-  (fun k h1 s1 h2 s2 _ => conv_atom Σ k h1 s1 h2 s2) (fun k s1 s2 _ => conv_stack Σ k s1 s2)
+  (eval (ccode Σ)) (fun pb k v1 v2 _ => conv_val Σ pb k v1 v2)
+  (fun pb k v1 v2 _ => conv_whd Σ pb k v1 v2) (fun pb k v1 v2 _ => conv_fun Σ pb k v1 v2)
+  (fun pb k h1 s1 h2 s2 _ => conv_atom Σ pb k h1 s1 h2 s2) (fun k s1 s2 _ => conv_stack Σ k s1 s2)
   (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches Σ k ρ1 b1 ρ2 b2 rt)
   (fun k vs1 vs2 _ => conv_args Σ k vs1 vs2)
   (fun k ρ1 d1 ρ2 d2 _ => conv_fix Σ k ρ1 d1 ρ2 d2)).
@@ -422,26 +422,26 @@ case=> [tag b w Hb He|tag vs ids b w Ht Hb _ He].
 Qed.
 
 (** The comparison whose re-entries the VM can carry out ([_ok]). *)
-Definition conv_val_ok : nat -> value -> value -> Prop :=
+Definition conv_val_ok : conv_pb -> nat -> value -> value -> Prop :=
   conv_val_with Σ apply_ok eval_ok run_switch_ok eval_ok.
 
 (** The comparison whose re-entries are backed by C runs. *)
-Definition conv_val_m : nat -> value -> value -> Prop :=
+Definition conv_val_m : conv_pb -> nat -> value -> value -> Prop :=
   conv_val_with Σ (fun f vs v => apply_ok f vs v /\ machine_apply f vs v)
     (fun ρ t v => eval_ok ρ t v /\ machine_type ρ t v)
     (fun ρ brs a v => run_switch_ok ρ brs a v /\ machine_branch ρ brs a v)
     (fun ρ t v => eval_ok ρ t v /\ machine_fixtype ρ t v).
 
-Theorem conv_m_conv k v1 v2 : conv_val_m k v1 v2 -> conv_val Σ k v1 v2.
+Theorem conv_m_conv pb k v1 v2 : conv_val_m pb k v1 v2 -> conv_val Σ pb k v1 v2.
 Proof.
-move=> H; apply: conv_with_conv; apply: (conv_with_mono _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ H).
+move=> H; apply: conv_with_conv; apply: (conv_with_mono _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ H).
 - by move=> f vs v [/((eval_ok_eval (ccode Σ)).2.2)].
 - by move=> ρ t v [/((eval_ok_eval (ccode Σ)).1)].
 - by move=> ρ brs a v [/run_switch_of_ok].
 - by move=> ρ t v [/((eval_ok_eval (ccode Σ)).1)].
 Qed.
 
-Theorem conv_ok_m k v1 v2 : conv_val_ok k v1 v2 -> conv_val_m k v1 v2.
+Theorem conv_ok_m pb k v1 v2 : conv_val_ok pb k v1 v2 -> conv_val_m pb k v1 v2.
 Proof.
 apply: conv_with_mono.
 - by move=> f vs v H; split; last exact: machine_apply_of_ok.
@@ -462,7 +462,7 @@ Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
-Theorem vm_conv_sound_m Γ t1 t2 l1 l2
+Theorem vm_conv_sound_m pb Γ t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
@@ -488,14 +488,14 @@ Theorem vm_conv_sound_m Γ t1 t2 l1 l2
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val_m ge Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+       conv_val_m ge Σ pb #|Γ| v1 v2) :
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc R HR Γ t1 t2 l1 l2
+exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc R HR pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2
-  (fun v1 v2 He1 He2 Hr1 Hr2 => conv_m_conv ge Σ _ _ _ (Hconv v1 v2 He1 He2 Hr1 Hr2))).
+  (fun v1 v2 He1 He2 Hr1 Hr2 => conv_m_conv ge Σ _ _ _ _ (Hconv v1 v2 He1 He2 Hr1 Hr2))).
 Qed.
 
 End VMConvM.
@@ -508,7 +508,7 @@ Variable (ge : glob_env).
 Hypothesis (Hgdc : const_gd_ok ge).
 Context (Hmono : mono_inds Σ) (Heta : eta_meta Σ).
 
-Theorem vm_conv_sound_m_typed Γ t1 t2 T1 T2 l1 l2
+Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
@@ -534,10 +534,10 @@ Theorem vm_conv_sound_m_typed Γ t1 t2 T1 T2 l1 l2
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
-       conv_val_m ge Σ #|Γ| v1 v2) :
-  ∥ Σ ;;; Γ |- t1 =η t2 ∥.
+       conv_val_m ge Σ pb #|Γ| v1 v2) :
+  ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound_m Σ wfΣ Hmk ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m Σ wfΣ Hmk ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
   (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2

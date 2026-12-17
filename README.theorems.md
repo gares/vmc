@@ -13,19 +13,26 @@ readback are not covered yet.
 
 In words:
 
-> Let Σ be well formed, and t₁, t₂ well typed in Γ, with convertible types.
-> Suppose the VM conversion test accepts the two values computed by the
-> verified C interpreter running the bytecode that the compiler produces for
-> t₁ and t₂. Then Σ;Γ ⊢ t₁ =η t₂ (MetaRocq's `convSpec`, extended with
-> lambda-eta).
+> Let Σ be well formed, t₁ and t₂ two types in Γ, and `pb` a conversion
+> problem, conversion or cumulativity. Suppose the VM conversion test for
+> `pb` accepts the two values computed by the verified C interpreter running
+> the bytecode that the compiler produces for t₁ and t₂. Then
+> Σ;Γ ⊢ t₁ =η t₂ for conversion (MetaRocq's `convSpec`, extended with
+> lambda-eta), and Σ;Γ ⊢ t₁ ≤η t₂ for cumulativity (the transitive closure
+> of `=η` and MetaRocq's `cumulSpec`).
+
+This is how the kernel calls the VM: `vm_conv CUMUL` on the inferred and the
+expected type of a cast. `Top.vm_conv_sound_same_type` is the same theorem
+for two terms with convertible types.
 
 The theorem to review is
 [`Top.vm_conv_sound`](theories/Main/Top.v) in `theories/Main/Top.v`, which
 documents each of its hypotheses. It restates
-[`vm_conv_sound_l3_typed'`](theories/Main/MainL3Typed.v). For each side `i`,
+[`vm_conv_sound_l3_types`](theories/Main/MainL3Typed.v). For each side `i`,
 it assumes:
 
-- **Typing:** `Σ ;;; Γ |- ti : Ti`, and `Σ ;;; Γ |- T1 =s T2`.
+- **Typing:** `Σ ;;; Γ |- ti : tSort si` (in `vm_conv_sound_same_type`:
+  `Σ ;;; Γ |- ti : Ti`, and `Σ ;;; Γ |- T1 =s T2`).
 - **Translation:** `vm_lambda_of_term Σ (ccode Σ) ti = Some li`, which is the
   translation and optimisation the VM performs. It is defined only on the
   fragment, so it also implies that the term is primitive-free.
@@ -35,11 +42,13 @@ it assumes:
   postcondition of the verified C loop
   [`rocq_interprete_slice`](c/src/vm_slice.c).
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
-  `r1` and `r2`.
+  `r1` and `r2` for the problem `pb`.
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl`, `fv_loaded`,
   `masks_ok`, `wf_lam`, …): see [What is trusted](#what-is-trusted).
 
-The conclusion is `∥ Σ ;;; Γ |- t1 =η t2 ∥`. The theorem is about partial
+The conclusion is `∥ pbη pb Σ Γ t1 t2 ∥`
+([Spec/CumulEta.v](theories/Spec/CumulEta.v)): `Σ ;;; Γ |- t1 =η t2` for
+`Conv`, `Σ ;;; Γ |- t1 ≤η t2` for `Cumul`. The theorem is about partial
 correctness: if the VM does not terminate, it says nothing.
 
 ### The main theorems and how they differ
@@ -57,8 +66,8 @@ lines above it.
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
-| `vm_conv_sound_l3_typed'` | [Main/MainL3Typed.v](theories/Main/MainL3Typed.v) | For two terms with convertible types (`vm_inv` instantiated with "same type", from `EtaInv.eta_inv` and `mono_inds`). The readiness and termination hypotheses of the re-entries are dropped (derived from typing). **This is the main theorem.** |
-| `vm_conv_sound` | [Main/Top.v](theories/Main/Top.v) | The same theorem, restated for review: the hypotheses of each side are grouped in the record `vm_ran`, and each hypothesis is documented. |
+| `vm_conv_sound_l3_typed'`, `vm_conv_sound_l3_types` | [Main/MainL3Typed.v](theories/Main/MainL3Typed.v) | For two terms with convertible types, and for two types (`vm_inv` instantiated with "same type", from `EtaInv.eta_inv` and `mono_inds`). The readiness and termination hypotheses of the re-entries are dropped (derived from typing). **This is the main theorem.** |
+| `vm_conv_sound`, `vm_conv_sound_same_type` | [Main/Top.v](theories/Main/Top.v) | The same theorems (two types; two terms with convertible types), restated for review: the hypotheses of each side are grouped in the record `vm_ran`, and each hypothesis is documented. |
 
 ## Proof schema
 
@@ -186,8 +195,8 @@ memory words down to `convSpecη`:
   ([ReadyDefs.v](theories/Main/ReadyDefs.v) and the `Ready*.v` files).
 - **At L1.** `conv_val_m` implies [`conv_val`](theories/Lambda/Conv.v), the
   port of `vconv.ml` on L1 values, and
-  [`conv_term_sound`](theories/Lambda/Conv.v) shows `conv_val` sound with
-  respect to `convSpecη`.
+  [`conv_term_sound`](theories/Lambda/Conv.v) shows `conv_val pb` sound with
+  respect to `pbη pb` (`convSpecη` or `cumulSpecη`).
 - **What the comparison may assume.** Soundness holds for any relation `R`
   satisfying `vm_inv`: the facts the test relies on about the pairs it
   compares. The instance used by the main theorem is "the two terms have

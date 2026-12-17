@@ -32,5 +32,5 @@ theorems and how they differ.
 | [ReadySwitch.v](ReadySwitch.v) | The same for a typed match that is stuck. |
 | [ReadyFix.v](ReadyFix.v) | The same for a typed block of fixpoints. |
 | [MainL3.v](MainL3.v) | The main theorem with the test on memory words (`vm_conv_sound_l3`). |
-| [MainL3Typed.v](MainL3Typed.v) | The final main theorem (`vm_conv_sound_l3_typed'`). It has no hypothesis about readiness or termination. |
-| [Top.v](Top.v) | **The theorem to review** (`vm_conv_sound`): `vm_conv_sound_l3_typed'` restated, with the hypotheses of each side grouped in one record and each hypothesis documented. |
+| [MainL3Typed.v](MainL3Typed.v) | The final main theorems, for a conversion problem `pb`: `vm_conv_sound_l3_rvm` (two well-typed terms related by `R_vm`), and its two instances `vm_conv_sound_l3_types` (two types) and `vm_conv_sound_l3_typed'` (two terms with convertible types). They have no hypothesis about readiness or termination. |
+| [Top.v](Top.v) | **The theorem to review** (`vm_conv_sound`): `vm_conv_sound_l3_types` restated (two types, a conversion problem `pb`, conclusion `pbη pb`), with the hypotheses of each side grouped in one record and each hypothesis documented. `vm_conv_sound_same_type` is the same for two terms with convertible types. |

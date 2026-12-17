@@ -59,7 +59,7 @@
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import List ZArith.
 From stdpp Require Import base list gmap relations.
-From MetaRocq.Common Require Import Kernames Universes.
+From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
 From VMC.Refine Require Import ConvL3.
@@ -461,7 +461,7 @@ Section Check.
 Context {H Cst I Srt : Type} (look : H → blk → option block).
 Context (dec_rel : H → word → option nat) (dec_const : H → word → option Cst)
   (const_eqb : Cst → Cst → bool) (dec_ind : word → option I) (ind_eqb : I → I → bool)
-  (dec_sort : word → option Srt) (sort_convb : Srt → Srt → bool).
+  (dec_sort : word → option Srt) (sort_convb : conv_pb → Srt → Srt → bool).
 Context (O1 O2 : sideops H).
 
 Definition rt_eqb (rt1 rt2 : list (Z * Z)) : bool := bool_decide (rt1 = rt2).
@@ -606,37 +606,37 @@ Definition branch_c (O : sideops H) (h : H) (k : nat) (sw : vswitch3) (tc : bool
   | None => None
   end.
 
-Fixpoint cv (n k : nat) (h1 : H) (w1 : word) (h2 : H) (w2 : word) {struct n} : verdict :=
+Fixpoint cv (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (w1 : word) (h2 : H) (w2 : word) {struct n} : verdict :=
   match n with
   | O => VStuck SFuel
   | S n =>
       match whd_val_c look (so_code O1) n h1 w1, whd_val_c look (so_code O2) n h2 w2 with
-      | Some d1, Some d2 => cwhd n k h1 d1 h2 d2
+      | Some d1, Some d2 => cwhd n pb k h1 d1 h2 d2
       | None, _ => VStuck (SRead w1)
       | _, None => VStuck (SRead w2)
       end
   end
 
-with cwhd (n k : nat) (h1 : H) (d1 : whd3) (h2 : H) (d2 : whd3) {struct n} : verdict :=
+with cwhd (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (d1 : whd3) (h2 : H) (d2 : whd3) {struct n} : verdict :=
   match n with
   | O => VStuck SFuel
   | S n =>
       match d1, d2 with
-      | W3prod a1 c1, W3prod a2 c2 => vseq (cv n k h1 a1 h2 a2) (λ _, cfun n k h1 c1 h2 c2)
-      | W3fun f1, W3fun f2 => cfun n k h1 f1 h2 f2
+      | W3prod a1 c1, W3prod a2 c2 => vseq (cv n Conv k h1 a1 h2 a2) (λ _, cfun n pb k h1 c1 h2 c2)
+      | W3fun f1, W3fun f2 => cfun n Conv k h1 f1 h2 f2
       | W3const i1, W3const i2 => if i1 =? i2 then VConv else VNot
       | W3block t1 fs1, W3block t2 fs2 =>
           if (t1 =? t2) && (length fs1 =? length fs2)%nat then cargs n k h1 fs1 h2 fs2 else VNot
-      | W3accu _ a1 s1, W3accu _ a2 s2 => catom n k h1 a1 s1 h2 a2 s2
+      | W3accu _ a1 s1, W3accu _ a2 s2 => catom n pb k h1 a1 s1 h2 a2 s2
       | W3fix _ f1 None, W3fix _ f2 None => cfix n k h1 f1 h2 f2
       | W3fix _ f1 (Some a1), W3fix _ f2 (Some a2) =>
           if (length a1 =? length a2)%nat then vseq (cfix n k h1 f1 h2 f2) (λ _, cargs n k h1 a1 h2 a2)
           else VNot
-      | _, _ => eta_c h1 d1 h2 d2 k (λ h1' r1 h2' r2, cv n (S k) h1' r1 h2' r2)
+      | _, _ => eta_c h1 d1 h2 d2 k (λ h1' r1 h2' r2, cv n Conv (S k) h1' r1 h2' r2)
       end
   end
 
-with cfun (n k : nat) (h1 : H) (f1 : word) (h2 : H) (f2 : word) {struct n} : verdict :=
+with cfun (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (f1 : word) (h2 : H) (f2 : word) {struct n} : verdict :=
   match n with
   | O => VStuck SFuel
   | S n =>
@@ -647,7 +647,7 @@ with cfun (n k : nat) (h1 : H) (f1 : word) (h2 : H) (f2 : word) {struct n} : ver
               if 0 <? Z.min a1 a2 then
                 let m := Z.to_nat (Z.min a1 a2) in
                 match apply_fresh_c O1 h1 f1 k m, apply_fresh_c O2 h2 f2 k m with
-                | Some (h1', r1), Some (h2', r2) => cv n (k + m) h1' r1 h2' r2
+                | Some (h1', r1), Some (h2', r2) => cv n pb (k + m) h1' r1 h2' r2
                 | _, _ => VStuck SOracle
                 end
               else VStuck SArity
@@ -658,7 +658,7 @@ with cfun (n k : nat) (h1 : H) (f1 : word) (h2 : H) (f2 : word) {struct n} : ver
       end
   end
 
-with catom (n k : nat) (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : atom3) (s2 : list zip3)
+with catom (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : atom3) (s2 : list zip3)
     {struct n} : verdict :=
   match n with
   | O => VStuck SFuel
@@ -673,7 +673,7 @@ with catom (n k : nat) (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : ato
       | (A3id _ | A3rel _), (A3id _ | A3rel _) => cid_c h1 a1 s1 h2 a2 s2 (λ _, cstack n k h1 s1 h2 s2)
       | A3sort p1, A3sort p2 =>
           match dec_sort p1, dec_sort p2 with
-          | Some so1, Some so2 => if sort_convb so1 so2 then VConv else VNot
+          | Some so1, Some so2 => if sort_convb pb so1 so2 then VConv else VNot
           | _, _ => VStuck SDec
           end
       | A3ind _, (A3id _ | A3rel _ | A3sort _) | (A3id _ | A3rel _), (A3ind _ | A3sort _)
@@ -696,7 +696,7 @@ with cstack (n k : nat) (h1 : H) (s1 : list zip3) (h2 : H) (s2 : list zip3) {str
                   if rt_eqb rt1 rt2 then
                     match so_type O1 h1 sw1, so_type O2 h2 sw2 with
                     | Some (h1', vt1), Some (h2', vt2) =>
-                        vseq (cv n k h1' vt1 h2' vt2) (λ _,
+                        vseq (cv n Conv k h1' vt1 h2' vt2) (λ _,
                         vseq (cbranches n k h1 sw1 tc1 h2 sw2 tc2 rt1) (λ _, cstack n k h1 s1 h2 s2))
                     | _, _ => VStuck SOracle
                     end
@@ -725,7 +725,7 @@ with cbranches (n k : nat) (h1 : H) (sw1 : vswitch3) (tc1 : bool) (h2 : H) (sw2 
       | (tag, ar) :: rt =>
           match branch_c O1 h1 k sw1 tc1 tag ar, branch_c O2 h2 k sw2 tc2 tag ar with
           | Some (h1', r1), Some (h2', r2) =>
-              vseq (cv n (k + Z.to_nat ar) h1' r1 h2' r2) (λ _, cbranches n k h1 sw1 tc1 h2 sw2 tc2 rt)
+              vseq (cv n Conv (k + Z.to_nat ar) h1' r1 h2' r2) (λ _, cbranches n k h1 sw1 tc1 h2 sw2 tc2 rt)
           | _, _ => VStuck SOracle
           end
       end
@@ -737,7 +737,7 @@ with cargs (n k : nat) (h1 : H) (ws1 : list word) (h2 : H) (ws2 : list word) {st
   | S n =>
       match ws1, ws2 with
       | [], [] => VConv
-      | w1 :: ws1, w2 :: ws2 => vseq (cv n k h1 w1 h2 w2) (λ _, cargs n k h1 ws1 h2 ws2)
+      | w1 :: ws1, w2 :: ws2 => vseq (cv n Conv k h1 w1 h2 w2) (λ _, cargs n k h1 ws1 h2 ws2)
       | _, _ => VNot
       end
   end
@@ -775,7 +775,7 @@ with ctys (n k : nat) (tys1 tys2 : list (H * word)) {struct n} : verdict :=
   | S n =>
       match tys1, tys2 with
       | [], [] => VConv
-      | (h1, w1) :: tys1, (h2, w2) :: tys2 => vseq (cv n k h1 w1 h2 w2) (λ _, ctys n k tys1 tys2)
+      | (h1, w1) :: tys1, (h2, w2) :: tys2 => vseq (cv n Conv k h1 w1 h2 w2) (λ _, ctys n k tys1 tys2)
       | _, _ => VNot
       end
   end
@@ -787,7 +787,7 @@ with cfuns (n k : nat) (h1 : H) (fs1 : list word) (h2 : H) (fs2 : list word) {st
   | S n =>
       match fs1, fs2 with
       | [], [] => VConv
-      | f1 :: fs1, f2 :: fs2 => vseq (cfun n k h1 f1 h2 f2) (λ _, cfuns n k h1 fs1 h2 fs2)
+      | f1 :: fs1, f2 :: fs2 => vseq (cfun n Conv k h1 f1 h2 f2) (λ _, cfuns n k h1 fs1 h2 fs2)
       | _, _ => VNot
       end
   end.
@@ -804,12 +804,12 @@ Arguments cid_c : simpl never.
     relations relate, [VConv] implies a [conv3] derivation. *)
 
 Section Sound.
-Context (sort_conv : sort → sort → Prop) (D : odec) (S1 S2 : side).
+Context (sort_conv : conv_pb → sort → sort → Prop) (D : odec) (S1 S2 : side).
 Context (const_eqb : kername → kername → bool).
-Context (ind_eqb : inductive → inductive → bool) (sort_convb : sort → sort → bool).
+Context (ind_eqb : inductive → inductive → bool) (sort_convb : conv_pb → sort → sort → bool).
 Hypothesis const_eqb_sound : ∀ c1 c2, const_eqb c1 c2 = true → c1 = c2.
 Hypothesis ind_eqb_sound : ∀ i1 i2, ind_eqb i1 i2 = true → i1 = i2.
-Hypothesis sort_convb_sound : ∀ s1 s2, sort_convb s1 s2 = true → sort_conv s1 s2.
+Hypothesis sort_convb_sound : ∀ pb s1 s2, sort_convb pb s1 s2 = true → sort_conv pb s1 s2.
 
 Definition lookup_heap (h : heap) (b : blk) : option block := h !! b.
 
@@ -1142,10 +1142,10 @@ Proof.
   by exists p.
 Qed.
 
-Lemma cid_c_sound k h1 a1 s1 h2 a2 s2 e :
+Lemma cid_c_sound pb k h1 a1 s1 h2 a2 s2 e :
   cid_c (dec_rel D) (dec_const D) const_eqb h1 a1 s1 h2 a2 s2 e = VConv →
   (e tt = VConv → conv_stack3 sort_conv D S1 S2 k h1 s1 h2 s2) →
-  conv_atom3 sort_conv D S1 S2 k h1 a1 s1 h2 a2 s2.
+  conv_atom3 sort_conv D S1 S2 pb k h1 a1 s1 h2 a2 s2.
 Proof.
   rw /cid_c => + He.
   case E1: (id_key_c (dec_rel D) (dec_const D) h1 a1) => [[r1|c1]|];
@@ -1197,11 +1197,11 @@ Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_
 Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
 
 Theorem conv3_check_sound n :
-  (∀ k h1 w1 h2 w2, CV n k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 k h1 w1 h2 w2) ∧
-  (∀ k h1 d1 h2 d2, CWHD n k h1 d1 h2 d2 = VConv → conv_whd3 sort_conv D S1 S2 k h1 d1 h2 d2) ∧
-  (∀ k h1 f1 h2 f2, CFUN n k h1 f1 h2 f2 = VConv → conv_fun3 sort_conv D S1 S2 k h1 f1 h2 f2) ∧
-  (∀ k h1 a1 s1 h2 a2 s2,
-     CATOM n k h1 a1 s1 h2 a2 s2 = VConv → conv_atom3 sort_conv D S1 S2 k h1 a1 s1 h2 a2 s2) ∧
+  (∀ pb k h1 w1 h2 w2, CV n pb k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2) ∧
+  (∀ pb k h1 d1 h2 d2, CWHD n pb k h1 d1 h2 d2 = VConv → conv_whd3 sort_conv D S1 S2 pb k h1 d1 h2 d2) ∧
+  (∀ pb k h1 f1 h2 f2, CFUN n pb k h1 f1 h2 f2 = VConv → conv_fun3 sort_conv D S1 S2 pb k h1 f1 h2 f2) ∧
+  (∀ pb k h1 a1 s1 h2 a2 s2,
+     CATOM n pb k h1 a1 s1 h2 a2 s2 = VConv → conv_atom3 sort_conv D S1 S2 pb k h1 a1 s1 h2 a2 s2) ∧
   (∀ k h1 s1 h2 s2, CSTACK n k h1 s1 h2 s2 = VConv → conv_stack3 sort_conv D S1 S2 k h1 s1 h2 s2) ∧
   (∀ k h1 sw1 tc1 h2 sw2 tc2 rt,
      CBRANCHES n k h1 sw1 tc1 h2 sw2 tc2 rt = VConv →
@@ -1216,12 +1216,12 @@ Proof.
   { by repeat split; move=> *. }
   repeat split.
   - (* cv *)
-    move=> k h1 w1 h2 w2 /=.
+    move=> pb k h1 w1 h2 w2 /=.
     case E1: (whd_val_c _ _ n h1 w1) => [d1|] //=.
     case E2: (whd_val_c _ _ n h2 w2) => [d2|] //= /IHw H.
     apply: c3_whd; [exact: whd_val_c_sound Hc1 E1|exact: whd_val_c_sound Hc2 E2|exact: H].
   - (* cwhd *)
-    move=> k h1 d1 h2 d2 /=.
+    move=> pb k h1 d1 h2 d2 /=.
     case: d1 => [a1 c1|f1|i1|t1 fs1|w1 a1 s1|w1 f1 [a1|]];
       case: d2 => [a2 c2|f2|i2|t2 fs2|w2 a2 s2|w2 f2 [a2|]] //=;
       try (move=> /eta_c_sound-/(_ erefl) [h1' [r1 [h2' [r2 [Hx [A1 [A2 /IHv H]]]]]]];
@@ -1234,7 +1234,7 @@ Proof.
     + case: ifP => // /Nat.eqb_spec Hl /vseq_conv [/IHx Hx /IHg Hg]. exact: cw3_fix_app.
     + move=> /IHx H. exact: cw3_fix.
   - (* cfun *)
-    move=> k h1 f1 h2 f2 /=.
+    move=> pb k h1 f1 h2 f2 /=.
     case E1: (whd_val_c _ _ n h1 f1) => [[?|g1|?|??|???|???]|] //=.
     case E2: (whd_val_c _ _ n h2 f2) => [[?|g2|?|??|???|???]|] //=.
     have ? := whd_val_c_fun _ _ _ _ _ _ Hc1 E1. have ? := whd_val_c_fun _ _ _ _ _ _ Hc2 E2. subst g1 g2.
@@ -1250,7 +1250,7 @@ Proof.
     apply: cf3; [exact: whd_val_c_sound Hc1 E1|exact: whd_val_c_sound Hc2 E2|exact: A1|exact: A2
                 |exact: Hm|exact: Ha1|exact: Ha2|exact: H].
   - (* catom *)
-    move=> k h1 a1 s1 h2 a2 s2 /=.
+    move=> pb k h1 a1 s1 h2 a2 s2 /=.
     case: a1 => [p1|p1|p1|m1]; case: a2 => [p2|p2|p2|m2] //=;
       try (move=> /cid_c_sound; apply; exact: IHs).
     + case D1: (dec_ind D p1) => [i1|] //=; case D2: (dec_ind D p2) => [i2|] //=.
@@ -1323,8 +1323,8 @@ Proof.
 Qed.
 
 (** The entry point: the comparison of two words. *)
-Corollary cv_sound n k h1 w1 h2 w2 :
-  CV n k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 k h1 w1 h2 w2.
+Corollary cv_sound n pb k h1 w1 h2 w2 :
+  CV n pb k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2.
 Proof. exact: (conv3_check_sound n).1. Qed.
 
 End Sound.

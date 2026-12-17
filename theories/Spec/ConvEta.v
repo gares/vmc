@@ -62,8 +62,10 @@
       term be well-scoped in [Γ] ([is_open_term Γ u]); this keeps the
       relation within the well-scoped world of [ws_cumul_pb].  Symmetry and
       the congruence rule have no side condition, again as in [cumulSpec0].
-    - Only conversion ([Conv]) is extended; cumulativity is not needed by
-      the VM, which only decides conversion. *)
+    - Only conversion ([Conv]) is extended here. The kernel runs the VM's
+      test for cumulativity too ([Vconv.vm_conv CUMUL]); the corresponding
+      relation, [cumulSpecη], is the closure of [convSpecη] and MetaRocq's
+      [cumulSpec] under transitivity ([CumulEta.v]). *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From MetaRocq.Utils Require Import utils.

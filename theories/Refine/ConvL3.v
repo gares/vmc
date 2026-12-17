@@ -52,9 +52,9 @@
       is an OCaml block (tag 2, the immediate [n]), which the payloads of
       the atom table [get_atom_rel ()] that MAKEACCU reads are too
       (Values.rel_atom).
-    - [sort_conv]: [sort_cmp_universes CONV] on two sorts (the kernel's
+    - [sort_conv pb]: [sort_cmp_universes pb] on two sorts (the kernel's
       universe state and its [check]/[fail] callbacks), instantiated with
-      [compare_sort Σ Conv] as in Lambda/Conv.v.
+      [compare_sort Σ pb] as in Lambda/Conv.v.
 
     ** The model, case by case (vconv.ml)
 
@@ -186,7 +186,11 @@
       [conv_fun] is applied to the codomain without [whd_val]; the model
       requires it to be a [VCfun] closure (in the fragment the codomain
       is the closure CLOSURE builds for the codomain's abstraction).
-    - {b Universes}: [Conv] only; sorts by [sort_conv]; the universe
+    - {b Universes}: the conversion problem [pb] (CONV or CUMUL) is the
+      first index of [conv3], [conv_whd3], [conv_fun3] and [conv_atom3],
+      passed where [vconv.ml] passes it (the codomains of products, the
+      bodies of [conv_fun], sorts); everything else is compared for
+      [Conv]; sorts by [sort_conv pb]; the universe
       polymorphic branches of [conv_atom] (an inductive type or constant
       with a non-empty universe context) and a sort atom applied to a
       universe instance ([whd_accu]'s [Zapp] case on [type_atom_tag]) are
@@ -206,7 +210,7 @@
 From Stdlib Require Import ssreflect.
 From Stdlib Require Import List ZArith.
 From stdpp Require Import base list gmap relations.
-From MetaRocq.Common Require Import Kernames Universes.
+From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
 Local Open Scope Z_scope.
@@ -633,65 +637,65 @@ Inductive id_level3 (D : odec) (h : heap) : atom3 → nat → Prop :=
 (** ** The comparison *)
 
 Section Conv3.
-Context (sort_conv : sort → sort → Prop) (D : odec) (S1 S2 : side).
+Context (sort_conv : conv_pb → sort → sort → Prop) (D : odec) (S1 S2 : side).
 
-Inductive conv3 : nat → heap → word → heap → word → Prop :=
-| c3_whd k h1 w1 h2 w2 d1 d2 :
-    whd_val3 S1 h1 w1 d1 → whd_val3 S2 h2 w2 d2 → conv_whd3 k h1 d1 h2 d2 →
-    conv3 k h1 w1 h2 w2
+Inductive conv3 : conv_pb → nat → heap → word → heap → word → Prop :=
+| c3_whd pb k h1 w1 h2 w2 d1 d2 :
+    whd_val3 S1 h1 w1 d1 → whd_val3 S2 h2 w2 d2 → conv_whd3 pb k h1 d1 h2 d2 →
+    conv3 pb k h1 w1 h2 w2
 
-with conv_whd3 : nat → heap → whd3 → heap → whd3 → Prop :=
-| cw3_prod k h1 d1 c1 h2 d2 c2 :
-    conv3 k h1 d1 h2 d2 → conv_fun3 k h1 c1 h2 c2 →
-    conv_whd3 k h1 (W3prod d1 c1) h2 (W3prod d2 c2)
-| cw3_fun k h1 f1 h2 f2 :
-    conv_fun3 k h1 f1 h2 f2 → conv_whd3 k h1 (W3fun f1) h2 (W3fun f2)
-| cw3_const k h1 h2 n :
-    conv_whd3 k h1 (W3const n) h2 (W3const n)
-| cw3_block k h1 h2 tag fs1 fs2 :
-    conv_args3 k h1 fs1 h2 fs2 → conv_whd3 k h1 (W3block tag fs1) h2 (W3block tag fs2)
-| cw3_accu k h1 w1 a1 s1 h2 w2 a2 s2 :
-    conv_atom3 k h1 a1 s1 h2 a2 s2 → conv_whd3 k h1 (W3accu w1 a1 s1) h2 (W3accu w2 a2 s2)
-| cw3_eta k h1 d1 h2 d2 h1' r1 h2' r2 :
+with conv_whd3 : conv_pb → nat → heap → whd3 → heap → whd3 → Prop :=
+| cw3_prod pb k h1 d1 c1 h2 d2 c2 :
+    conv3 Conv k h1 d1 h2 d2 → conv_fun3 pb k h1 c1 h2 c2 →
+    conv_whd3 pb k h1 (W3prod d1 c1) h2 (W3prod d2 c2)
+| cw3_fun pb k h1 f1 h2 f2 :
+    conv_fun3 Conv k h1 f1 h2 f2 → conv_whd3 pb k h1 (W3fun f1) h2 (W3fun f2)
+| cw3_const pb k h1 h2 n :
+    conv_whd3 pb k h1 (W3const n) h2 (W3const n)
+| cw3_block pb k h1 h2 tag fs1 fs2 :
+    conv_args3 k h1 fs1 h2 fs2 → conv_whd3 pb k h1 (W3block tag fs1) h2 (W3block tag fs2)
+| cw3_accu pb k h1 w1 a1 s1 h2 w2 a2 s2 :
+    conv_atom3 pb k h1 a1 s1 h2 a2 s2 → conv_whd3 pb k h1 (W3accu w1 a1 s1) h2 (W3accu w2 a2 s2)
+| cw3_eta pb k h1 d1 h2 d2 h1' r1 h2' r2 :
     xorb (is_fun3 d1) (is_fun3 d2) = true →
     apply_whd3 D S1 h1 k d1 h1' r1 → apply_whd3 D S2 h2 k d2 h2' r2 →
-    conv3 (S k) h1' r1 h2' r2 → conv_whd3 k h1 d1 h2 d2
+    conv3 Conv (S k) h1' r1 h2' r2 → conv_whd3 pb k h1 d1 h2 d2
 (** Two fixpoints, unapplied or applied to as many arguments (vconv.ml:88-92). *)
-| cw3_fix k h1 w1 f1 h2 w2 f2 :
-    conv_fix3 k h1 f1 h2 f2 → conv_whd3 k h1 (W3fix w1 f1 None) h2 (W3fix w2 f2 None)
-| cw3_fix_app k h1 w1 f1 a1 h2 w2 f2 a2 :
+| cw3_fix pb k h1 w1 f1 h2 w2 f2 :
+    conv_fix3 k h1 f1 h2 f2 → conv_whd3 pb k h1 (W3fix w1 f1 None) h2 (W3fix w2 f2 None)
+| cw3_fix_app pb k h1 w1 f1 a1 h2 w2 f2 a2 :
     length a1 = length a2 → conv_fix3 k h1 f1 h2 f2 → conv_args3 k h1 a1 h2 a2 →
-    conv_whd3 k h1 (W3fix w1 f1 (Some a1)) h2 (W3fix w2 f2 (Some a2))
+    conv_whd3 pb k h1 (W3fix w1 f1 (Some a1)) h2 (W3fix w2 f2 (Some a2))
 
 (** [conv_fun] with [decompose_vfun2]. *)
-with conv_fun3 : nat → heap → word → heap → word → Prop :=
-| cf3 k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 :
+with conv_fun3 : conv_pb → nat → heap → word → heap → word → Prop :=
+| cf3 pb k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 :
     whd_val3 S1 h1 f1 (W3fun f1) → whd_val3 S2 h2 f2 (W3fun f2) →
     closure_arity3 S1 h1 f1 = Some a1 → closure_arity3 S2 h2 f2 = Some a2 →
     0 < Z.min a1 a2 →
     apply_fresh3 D S1 h1 f1 k (Z.to_nat (Z.min a1 a2)) h1' r1 →
     apply_fresh3 D S2 h2 f2 k (Z.to_nat (Z.min a1 a2)) h2' r2 →
-    conv3 (k + Z.to_nat (Z.min a1 a2)) h1' r1 h2' r2 →
-    conv_fun3 k h1 f1 h2 f2
+    conv3 pb (k + Z.to_nat (Z.min a1 a2)) h1' r1 h2' r2 →
+    conv_fun3 pb k h1 f1 h2 f2
 
-with conv_atom3 : nat → heap → atom3 → list zip3 → heap → atom3 → list zip3 → Prop :=
-| ca3_ind k h1 p1 s1 h2 p2 s2 ind :
+with conv_atom3 : conv_pb → nat → heap → atom3 → list zip3 → heap → atom3 → list zip3 → Prop :=
+| ca3_ind pb k h1 p1 s1 h2 p2 s2 ind :
     dec_ind D p1 = Some ind → dec_ind D p2 = Some ind →
     compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
-    conv_atom3 k h1 (A3ind p1) s1 h2 (A3ind p2) s2
-| ca3_rel k h1 a1 s1 h2 a2 s2 n :
+    conv_atom3 pb k h1 (A3ind p1) s1 h2 (A3ind p2) s2
+| ca3_rel pb k h1 a1 s1 h2 a2 s2 n :
     id_level3 D h1 a1 n → id_level3 D h2 a2 n →
     compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
-    conv_atom3 k h1 a1 s1 h2 a2 s2
+    conv_atom3 pb k h1 a1 s1 h2 a2 s2
 (** Two global constants ([Aid (ConstKey kn)], vconv.ml:153-156): the same
     constant, the same stack shape, then the stacks. *)
-| ca3_const k h1 p1 s1 h2 p2 s2 kn :
+| ca3_const pb k h1 p1 s1 h2 p2 s2 kn :
     dec_const D h1 p1 = Some kn → dec_const D h2 p2 = Some kn →
     compare_stack3 s1 s2 = true → conv_stack3 k h1 s1 h2 s2 →
-    conv_atom3 k h1 (A3id p1) s1 h2 (A3id p2) s2
-| ca3_sort k h1 p1 s1 h2 p2 s2 so1 so2 :
-    dec_sort D p1 = Some so1 → dec_sort D p2 = Some so2 → sort_conv so1 so2 →
-    conv_atom3 k h1 (A3sort p1) s1 h2 (A3sort p2) s2
+    conv_atom3 pb k h1 (A3id p1) s1 h2 (A3id p2) s2
+| ca3_sort pb k h1 p1 s1 h2 p2 s2 so1 so2 :
+    dec_sort D p1 = Some so1 → dec_sort D p2 = Some so2 → sort_conv pb so1 so2 →
+    conv_atom3 pb k h1 (A3sort p1) s1 h2 (A3sort p2) s2
 
 with conv_stack3 : nat → heap → list zip3 → heap → list zip3 → Prop :=
 | cs3_nil k h1 h2 : conv_stack3 k h1 [] h2 []
@@ -703,7 +707,7 @@ with conv_stack3 : nat → heap → list zip3 → heap → list zip3 → Prop :=
     read_annot h1 (s3_annot sw1) rt1 tc1 → read_annot h2 (s3_annot sw2) rt2 tc2 →
     rt1 = rt2 →
     type_of_switch3 S1 h1 sw1 h1' vt1 → type_of_switch3 S2 h2 sw2 h2' vt2 →
-    conv3 k h1' vt1 h2' vt2 →
+    conv3 Conv k h1' vt1 h2' vt2 →
     conv_branches3 k h1 sw1 tc1 h2 sw2 tc2 rt1 →
     conv_stack3 k h1 s1 h2 s2 →
     conv_stack3 k h1 (Z3switch z1 :: s1) h2 (Z3switch z2 :: s2)
@@ -724,7 +728,7 @@ with conv_branches3 : nat → heap → vswitch3 → bool → heap → vswitch3 �
 | cb3_cons k h1 sw1 tc1 h2 sw2 tc2 tag ar rt h1a a1 h1' r1 h2a a2 h2' r2 :
     branch_arg3 D S1 h1 k tag ar h1a a1 → branch_arg3 D S2 h2 k tag ar h2a a2 →
     apply_switch3 S1 h1a sw1 tc1 a1 h1' r1 → apply_switch3 S2 h2a sw2 tc2 a2 h2' r2 →
-    conv3 (k + Z.to_nat ar) h1' r1 h2' r2 →
+    conv3 Conv (k + Z.to_nat ar) h1' r1 h2' r2 →
     conv_branches3 k h1 sw1 tc1 h2 sw2 tc2 rt →
     conv_branches3 k h1 sw1 tc1 h2 sw2 tc2 ((tag, ar) :: rt)
 
@@ -732,7 +736,7 @@ with conv_branches3 : nat → heap → vswitch3 → bool → heap → vswitch3 �
 with conv_args3 : nat → heap → list word → heap → list word → Prop :=
 | ca3_nil k h1 h2 : conv_args3 k h1 [] h2 []
 | ca3_cons k h1 w1 ws1 h2 w2 ws2 :
-    conv3 k h1 w1 h2 w2 → conv_args3 k h1 ws1 h2 ws2 →
+    conv3 Conv k h1 w1 h2 w2 → conv_args3 k h1 ws1 h2 ws2 →
     conv_args3 k h1 (w1 :: ws1) h2 (w2 :: ws2)
 
 (** [conv_fix] (vconv.ml:204-212): [check_fix] (the same function, the same
@@ -757,13 +761,13 @@ with conv_fix3 : nat → heap → word → heap → word → Prop :=
 with conv_tys3 : nat → list (heap * word) → list (heap * word) → Prop :=
 | ct3_nil k : conv_tys3 k [] []
 | ct3_cons k h1 w1 t1 h2 w2 t2 :
-    conv3 k h1 w1 h2 w2 → conv_tys3 k t1 t2 → conv_tys3 k ((h1, w1) :: t1) ((h2, w2) :: t2)
+    conv3 Conv k h1 w1 h2 w2 → conv_tys3 k t1 t2 → conv_tys3 k ((h1, w1) :: t1) ((h2, w2) :: t2)
 
 (** The bodies. *)
 with conv_funs3 : nat → heap → list word → heap → list word → Prop :=
 | cfs3_nil k h1 h2 : conv_funs3 k h1 [] h2 []
 | cfs3_cons k h1 f1 fs1 h2 f2 fs2 :
-    conv_fun3 k h1 f1 h2 f2 → conv_funs3 k h1 fs1 h2 fs2 →
+    conv_fun3 Conv k h1 f1 h2 f2 → conv_funs3 k h1 fs1 h2 fs2 →
     conv_funs3 k h1 (f1 :: fs1) h2 (f2 :: fs2).
 
 Scheme conv3_mut := Induction for conv3 Sort Prop
