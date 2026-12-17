@@ -148,9 +148,49 @@ Proof. move=> /pop_frame_inv -> /= /andP [Hra /andP [He Hs]]. done. Qed.
 
 Lemma sfield_vb σ v n w : forallb cb σ -> vb v -> sfield σ v n = Some w -> vb w.
 Proof.
-(* TODO cofix: expected to hold; as [field_vb], with [bi_store] for a
-   [Vref]. *)
-Admitted.
+move=> /forallb_forall Hσ.
+case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l] Hv; try exact: field_vb Hv.
+move=> /=. case E: nth_error => [cl|] //.
+move: (Hσ _ (nth_error_In _ _ E)) => /andP [Hat Hargs].
+case: n => [|[|n]] // => [[<-]//|E'].
+have /forallb_forall H : forallb vb (cell_atom cl :: cell_args cl) by rw /= Hat Hargs.
+exact: (H _ (nth_error_In _ _ E')).
+Qed.
+
+Lemma accu_args_vb σ v args : forallb cb σ -> vb v -> accu_args σ v = Some args -> forallb vb args.
+Proof.
+move=> /forallb_forall Hσ. case: v => //= [cp info [|a fs] // /andP [_ /andP [_ H]] [<-] //|l _].
+case E: nth_error => [cl|] //= [<-]. by move: (Hσ _ (nth_error_In _ _ E)) => /andP [].
+Qed.
+
+Lemma closure_words_vb σ v cp info fs :
+  forallb cb σ -> vb v -> closure_words σ v = Some (cp, info, fs) -> cp_ok cp /\ forallb vb fs.
+Proof.
+move=> /forallb_forall Hσ. case: v => //=.
+- move=> cp' info' fs' H [E1 _ E2]. subst cp' fs'. by move: H => /andP [].
+- move=> l _. case E: nth_error => [cl|] //= [E1 _ E2]. subst cp fs.
+  move: (Hσ _ (nth_error_In _ _ E)) => /andP [H1 H2]. by rw /= H1 H2.
+Qed.
+
+Lemma alloc_accu_vb σ cp info fs v σ' :
+  forallb cb σ -> cp_ok cp -> forallb vb fs -> alloc_accu σ cp info fs = (v, σ') ->
+  vb v /\ forallb cb σ'.
+Proof.
+move=> Hσ Hcp Hfs. rw /alloc_accu. case: fs Hfs => [|a args] /=; first by move=> _ [<- <-]; rw /= Hcp.
+move=> /andP [Ha Hargs]. case: is_cofix_atom => -[<- <-] /=; last by rw Hcp Ha Hargs.
+by rw forallb_app Hσ /= /cb /= Ha Hargs.
+Qed.
+
+Lemma skipn_nth_error (A : Type) (l : list A) n x :
+  nth_error l n = Some x -> skipn n l = x :: skipn (S n) l.
+Proof. elim: n l => [|n IH] [|y l] //=; [by case=> ->|exact: IH]. Qed.
+
+Lemma set_atom_cb σ l a σ' : forallb cb σ -> vb a -> set_atom σ l a = Some σ' -> forallb cb σ'.
+Proof.
+move=> Hσ Ha. rw /set_atom. case E: nth_error => [cl|] // [<-].
+move: Hσ. rw -{1}(firstn_skipn l σ) (skipn_nth_error _ _ _ _ E).
+rw !forallb_app /= /cb /= => /andP [-> /andP [/andP [_ ->] ->]]. by rw Ha.
+Qed.
 
 (** The two counts of a decoded SWITCH are non-negative. *)
 Lemma decode_switch_nonneg c q nc nb p :
@@ -180,10 +220,18 @@ Lemma binv_accumulate pc p0 sp accu env extra σ s' :
   binv (mkState pc sp accu env extra σ) ->
   exec c gd Iaccumulate p0 (mkState pc sp accu env extra σ) = Some (Continue s') -> binv s'.
 Proof.
-(* TODO cofix: expected to hold; the words of [env] come from
-   [closure_words] (a [Vclos] or a cell, [bi_store]); [alloc_accu] gives
-   the old [Vclos] or a new cell of the same values. *)
-Admitted.
+move=> [/= Hpc Ha He Hs Hst].
+case E0: closure_words => [[[cp info] fs]|] //.
+case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] //.
+case E3: alloc_accu => [v σ'] [<-].
+case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
+move: Hs. rw ibs_vals => /andP [Hargs Hs].
+case: (pop_frame_vb _ _ _ _ _ E2 Hs) => Hra [Hve Hs2].
+have [Hcp Hfs] := closure_words_vb _ _ _ _ _ Hst He E0.
+have Hall : forallb vb (fs ++ args) by rw forallb_app Hfs Hargs.
+have [Hv Hσ'] := alloc_accu_vb _ _ _ _ _ _ Hst Hcp Hall E3.
+by constructor.
+Qed.
 
 (** MAKESWITCHBLOCK and PROJ forcing a cofixpoint. *)
 Lemma binv_force q ra sp accu env extra σ atom f cp args :
@@ -193,9 +241,11 @@ Lemma binv_force q ra sp accu env extra σ atom f cp args :
   binv (mkState cp (SVal accu :: map SVal args ++ frame (Cpos ra) env extra ++ sp)
           accu f (length args) σ).
 Proof.
-(* TODO cofix: expected to hold; [atom], [f], [args] are values of the
-   store or of [accu]. *)
-Admitted.
+move=> [/= _ Ha He Hs Hst] Hra E1 Ef Ec Eargs.
+have Hf : vb f := field_vb _ _ _ (sfield_vb _ _ _ _ Hst Ha E1) Ef.
+constructor=> //=; first exact: code_val_vb Hf Ec.
+by rw Ha ibs_vals (accu_args_vb _ _ _ Hst Ha Eargs) /= Hra He Hs.
+Qed.
 
 Lemma binv_closurecofix q p sp accu env extra σ nvars start typlbls lbls s' :
   binv (mkState (Cpos q) sp accu env extra σ) ->
@@ -204,18 +254,27 @@ Lemma binv_closurecofix q p sp accu env extra σ nvars start typlbls lbls s' :
     = Some (Continue s') ->
   binv s'.
 Proof.
-(* TODO cofix: expected to hold; as CLOSUREREC, the new cells hold
-   closures of the labels [lbls]. *)
-Admitted.
+move=> [/= _ Ha He Hs Hst] [Hok [_ Hlbl]]. case: ifP => // _.
+case E: pop_vals => [[fvs sp2]|] // [<-].
+have [Esp _] := pop_vals_inv _ _ _ _ E.
+have Hs1 : forallb ib (if nvars is O then sp else SVal accu :: sp) by case: (nvars) => //=; rw Ha Hs.
+move: Hs1. rw Esp ibs_vals => /andP [Hfvs Hs2].
+constructor=> //=. rw forallb_app Hst /=.
+move: (seq _ _) => ls.
+have Henv : forallb vb (map Vref ls ++ fvs ++ [Vcodes (map Cpos typlbls)]).
+{ rw !forallb_app Hfvs /= andbT. by elim: ls. }
+elim: (lbls) Hlbl => //= l lbls' IH /andP [Hl /IH ->]. by rw /cb /= Hl Henv.
+Qed.
 
 Lemma binv_setfield q p sp accu env extra σ n s' :
   binv (mkState (Cpos q) sp accu env extra σ) -> B p ->
   exec c gd (Isetfield n) p (mkState (Cpos q) sp accu env extra σ) = Some (Continue s') ->
   binv s'.
 Proof.
-(* TODO cofix: expected to hold; [set_atom] writes a value of the stack
-   and keeps the other cells. *)
-Admitted.
+move=> [/= _ Ha He Hs Hst] Hp.
+case: accu Ha => // l _. case: n => [|[|[|n]]] //. case: sp Hs => [|[a|ra] sp] //= /andP [Hva Hs].
+case E: set_atom => [σ'|] // [<-]. constructor=> //=. exact: set_atom_cb Hst Hva E.
+Qed.
 
 Lemma gd_vb n v : nth_error gd n = Some v -> vb v.
 Proof. move=> E. exact: (proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E)). Qed.
