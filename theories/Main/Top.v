@@ -67,9 +67,12 @@ Context {cf : checker_flags}.
     and [r] the returned word. *)
 Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t : term)
     (R : rside) (σ0 σ1 : Model.state) (r : Model.word) : Prop := {
-  (** Translation: [t] is in the supported fragment (no primitives, no
-      cofixpoints), and [rs_lam R] is the lambda code that the VM compiles
-      for it (genlambda and its optimisation, Lambda/Translate.v).
+  (** Translation: [t] is in the supported fragment (no primitives), and
+      [rs_lam R] is the lambda code that the VM compiles for it (genlambda
+      and its optimisation, Lambda/Translate.v). The translation accepts
+      cofixpoints, but the L3 machine cannot run them yet: [vr_run] below
+      does not hold of a run that builds or forces one, and the initial
+      state of [vr_load] has an empty store (no cofixpoint cell).
       Constants are translated against the table [ccode Σ] of their
       compiled bodies. *)
   vr_trans : vm_lambda_of_term Σ (ccode Σ) t = Some (rs_lam R);

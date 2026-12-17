@@ -57,6 +57,22 @@
       runs [d], pushes its value and runs [b] with one more stack variable,
       whose continuation pops it ([add_pop], merged with the leading pops
       or the RETURN of the continuation).
+    - Cofixpoints: [L.Vcofix ρ defs i args] is related to a reference
+      [Vref l] to a cell of the machine's store ([vr_cofix]). What the
+      cell [l] denotes is given by a world [W], ghost state that only
+      grows; all the relations are indexed by it ([vrelW W], monotone:
+      [vrelW_mono]), and the store invariant [store_invW W σ] says what
+      each cell holds: arguments related to [args], and an atom that is
+      either the closure of the body (not forced yet) or that closure
+      and the memoised value, related to the L1 value of one unfolding
+      ([cofix_unfold]). L1 does not memoise: when the machine reads a
+      memoised value, L1 evaluates the body again, to the same value
+      ([eval_ok_det]). The statements of the simulation ([P_evalW],
+      [P_argsW], [P_applyW], and [P_forceW] for forcing) take a world
+      and the invariant of the current store, and give a larger world
+      and the invariant of the final store. The proofs of the cofixpoint
+      cases are admitted, and so are, since the store was added, the
+      proofs of the other cases, which are kept in comments.
     - Fixpoints: the code of [Lfix init defs] pushes the free variables
       of the block (the table its types and bodies share) and runs
       CLOSUREREC ([fix_code]: each body, [b] under the abstraction [ids]
@@ -1452,13 +1468,92 @@ move=> [l1 ->] H; rw nth_error_app1 //.
 by apply/nth_error_Some; rw H.
 Qed.
 
+(** [Forall2_impl] as a transparent fixpoint, so that the guard checker
+    sees through it in the nested recursion below. *)
+Fixpoint F2map {A B : Type} (R R' : A -> B -> Prop) (f : forall a b, R a b -> R' a b)
+    (l1 : list A) (l2 : list B) (H : Forall2 R l1 l2) {struct H} : Forall2 R' l1 l2 :=
+  match H in Forall2 _ l1 l2 return Forall2 R' l1 l2 with
+  | Forall2_nil => @Forall2_nil _ _ R'
+  | Forall2_cons x y l l' Hxy Hl => @Forall2_cons _ _ R' x y l l' (f x y Hxy) (F2map R R' f l l' Hl)
+  end.
+
 (** The relations are monotone in the world. *)
+Section WMono.
+Variables (W W' : world) (HWle : wle W W').
+
+Fixpoint vrelW_mono_fix v w (H : vrelW W v w) {struct H} : vrelW W' v w
+with arelW_mono_fix a w (H : arelW W a w) {struct H} : arelW W' a w.
+Proof.
+- case: H.
+  + by move=> t; apply: vr_int.
+  + move=> t vs ws Hne Hvs; apply: vr_block Hne (F2map _ _ vrelW_mono_fix _ _ Hvs).
+  + move=> ρ n b lbl FVT fvs Hfc Hwf HFV; apply: vr_clos Hfc Hwf _.
+    exact (fun q j E => match HFV q j E with
+      | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+          ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + move=> ρ n b vs lbl FVT fvs ws Hfc Hwf Hn Hne HFV Hvs.
+    apply: vr_partial Hfc Hwf Hn Hne _ (F2map _ _ vrelW_mono_fix _ _ Hvs).
+    exact (fun q j E => match HFV q j E with
+      | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+          ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + move=> a args wa ws Ha Hargs.
+    exact: vr_accu (arelW_mono_fix _ _ Ha) (F2map _ _ vrelW_mono_fix _ _ Hargs).
+  + move=> ρ defs i lbls FVT fvs tcs Hfc Hwf HFV; apply: vr_fix Hfc Hwf _.
+    exact (fun q j E => match HFV q j E with
+      | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+          ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + move=> ρ defs i args lbls FVT fvs tcs ws d l Hfc Hwf HFV Hd Hl Hne Hle Hws.
+    apply: vr_fix_partial Hfc Hwf _ Hd Hl Hne Hle (F2map _ _ vrelW_mono_fix _ _ Hws).
+    exact (fun q j E => match HFV q j E with
+      | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+          ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + move=> ρ defs i lbls FVT fvs tcs d ids b l n vs ws Hfc Hwf HFV Hd Hb Hl Hn Hn0 Hne Hws.
+    apply: vr_fix_grab Hfc Hwf _ Hd Hb Hl Hn Hn0 Hne (F2map _ _ vrelW_mono_fix _ _ Hws).
+    exact (fun q j E => match HFV q j E with
+      | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+          ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + move=> n cps env j p q Hn Hj Hd; exact: vr_slot Hn Hj Hd.
+  + move=> ρ defs i lbls FVT fvs tcs d ids b l n vs ws k cps Hfc Hwf HFV Hd Hb Hl Hn Hn0 Hws Hs.
+    apply: vr_fix_body Hfc Hwf _ Hd Hb Hl Hn Hn0 (F2map _ _ vrelW_mono_fix _ _ Hws)
+      Hs.
+    exact (fun q j E => match HFV q j E with
+      | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+          ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + by move=> l ρ defs i args Hl; apply: vr_cofix; exact: wle_nth HWle Hl.
+- case: H.
+  + by move=> n k Hk Hc; apply: ar_rel.
+  + by move=> s; apply: ar_sort.
+  + by move=> ind; apply: ar_ind.
+  + by move=> kn; apply: ar_const.
+  + by move=> n Hn; apply: ar_relkey.
+  + move=> acc ci ρ pt brs wacc typ sw annot saved envv r sz FV lc lb rest Hacc Hsz Hst Hrec Hfv
+      Hpl Hlc Hlb Hsz' Hsc.
+    apply: ar_switch (vrelW_mono_fix _ _ Hacc) Hsz _ _ _ Hpl Hlc Hlb Hsz' Hsc.
+    * exact (fun i Hi => match Hst i Hi with
+        | ex_intro pos (ex_intro v0 (ex_intro w0 (conj A (conj B (conj C D))))) =>
+            ex_intro _ pos (ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (conj C (vrelW_mono_fix _ _ D))))))
+        end).
+    * exact (fun j Hj => match Hrec j Hj with
+        | ex_intro v0 (ex_intro w0 (conj B (conj C D))) =>
+            ex_intro _ v0 (ex_intro _ w0 (conj B (conj (vrelW_mono_fix _ _ C) D)))
+        end).
+    * exact (fun q j E => match Hfv q j E with
+        | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+            ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + move=> acc wacc ρ defs i args lbls FVT fvs tcs d l ws Hacc Hfc Hwf HFV Hd Hl Hlen Hws.
+    apply: ar_fix (vrelW_mono_fix _ _ Hacc) Hfc Hwf _ Hd Hl Hlen (F2map _ _ vrelW_mono_fix _ _ Hws).
+    exact (fun q j E => match HFV q j E with
+      | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+          ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + move=> n acc wacc Hacc; exact: ar_proj (vrelW_mono_fix _ _ Hacc).
+Qed.
+
+End WMono.
+
 Lemma vrelW_mono_all W W' :
   wle W W' ->
   (forall v w, vrelW W v w -> vrelW W' v w) /\ (forall a w, arelW W a w -> arelW W' a w).
-Proof.
-(* TODO cofix: mutual induction on vrelW/arelW (nested Forall2: needs a hand-written induction principle); wle_nth for vr_cofix *)
-Admitted.
+Proof. by move=> Hle; split; [exact: vrelW_mono_fix|exact: arelW_mono_fix]. Qed.
 
 Lemma vrelW_mono W W' v w : wle W W' -> vrelW W v w -> vrelW W' v w.
 Proof. by move=> /vrelW_mono_all [H _]; exact: H. Qed.

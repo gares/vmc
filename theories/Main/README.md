@@ -8,6 +8,7 @@ theorems and how they differ.
 
 | File | Contents |
 |---|---|
+| [World0.v](World0.v) | The relations of `Compile/Sim.v` at the empty world, under their former names (`vrel`, `const_slots`, `entry`, ...): the L3 machine has no cofixpoints yet, so the L2 runs this directory handles have an empty store. Several proofs of the directory are admitted until they are redone on the store (marked `TODO cofix`). |
 | [Slice.v](Slice.v) | The result for one term (`slice_theorem_full`). If the C loop returns a word, that word represents the value of the term, and the term reduces to a term that this value stands for. |
 | [SliceSafe.v](SliceSafe.v) | Proves the precondition of the C loop for compiled, well-typed terms (`vm_safe_full_compiled`). |
 | [Main.v](Main.v) | The first version of the main theorem (`vm_conv_sound`), on which the later versions build. Also proves `side_pre`, the precondition of the loop for each side. |
