@@ -159,6 +159,24 @@ integers, floats and cofixpoints are not covered yet.
   </table>
 </details>
 
+<h2>Next steps</h2>
+<ul class="links">
+  <li><strong>Use the verified VM in a checker.</strong> Integrate it into
+    MetaRocq's safe checker or into the checker of Rocq4All, so that a
+    verified type checker can also use the virtual machine for conversion.</li>
+  <li><strong>Cover the whole language.</strong> Extend the proof to
+    cofixpoints and to Rocq's primitive types: integers, floats and arrays.
+    Today the instructions for these run Rocq's original code, outside the
+    proof. Floats need extra work, because the C semantics of the proof
+    (Caesium) does not model floating-point numbers yet.</li>
+  <li><strong>Target a verified compiler.</strong> Today the C compiler is
+    trusted to compile the verified C correctly. Connecting the proof to a
+    verified compiler, such as <a href="https://compcert.org">CompCert</a> or
+    <a href="https://github.com/jasmin-lang/jasmin">Jasmin</a>, would remove
+    this assumption, so that the proof covers the machine code that
+    actually runs.</li>
+</ul>
+
 <h2>Tools</h2>
 <ul class="links">
   <li><a href="https://rocq-prover.org">Rocq</a>, the proof assistant, in which every proof is written.</li>
