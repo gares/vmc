@@ -452,7 +452,11 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
             List.init (Array.length bodies) (fun i ->
                 { M.lf_rarg = nat_of_int rec_args.(i);
                   M.lf_type = tm types.(i); M.lf_body = tm bodies.(i) }))
-  | Genlambda.Lcofix _ -> raise (Outside "Lcofix")
+  | Genlambda.Lcofix (init, (_names, types, bodies)) ->
+    (* as [Lfix]: the bodies (eta-expanded by genlambda) are under the
+       [ndef] recursive variables, the types are not *)
+    M.Lcofix (nat_of_int init,
+              List.init (Array.length bodies) (fun i -> (tm types.(i), tm bodies.(i))))
   | Genlambda.Lparray _ -> raise (Outside "Lparray")
   | Genlambda.Luint _ -> raise (Outside "Luint")
   | Genlambda.Lfloat _ -> raise (Outside "Lfloat")
@@ -571,6 +575,10 @@ let rec pp_mlam (l : M.lambda) : string =
       (String.concat "; " (List.map (fun d ->
            Printf.sprintf "rarg %d : %s := %s" (int_of_nat d.M.lf_rarg)
              (pp_mlam d.M.lf_type) (pp_mlam d.M.lf_body)) defs))
+  | M.Lcofix (init, defs) ->
+    Printf.sprintf "(cofix^%d [%s])" (int_of_nat init)
+      (String.concat "; " (List.map (fun (ty, bd) ->
+           Printf.sprintf "%s := %s" (pp_mlam ty) (pp_mlam bd)) defs))
   | M.Lproj (p, c) -> Printf.sprintf "(proj %d %s)" (int_of_nat p.M.proj_arg) (pp_mlam c)
   | M.Lconst (_, kn) -> "const:" ^ string_of_bytestring kn
 
@@ -615,6 +623,7 @@ let rec let_of_var (l : M.lambda) : bool =
     || List.exists (fun (_, b) -> let_of_var b) brs.M.nonconstant_branches
   | M.Lprod (d, c) -> let_of_var d || let_of_var c
   | M.Lfix (_, defs) -> List.exists (fun d -> let_of_var d.M.lf_type || let_of_var d.M.lf_body) defs
+  | M.Lcofix (_, defs) -> List.exists (fun (ty, bd) -> let_of_var ty || let_of_var bd) defs
   | M.Lproj (_, c) -> let_of_var c
 
 let unsafe_pushaccmany (code : instr list) : string list =
@@ -663,8 +672,10 @@ let check name nopen (c : Constr.t) =
               ++ (if fv_ok then mt () else
                     fnl () ++ str "  free variables: real "
                     ++ prlist_with_sep spc int rfv ++ str ", model " ++ prlist_with_sep spc int mfv)) in
-        if raw_eq && fv_ok then Exact, Pp.mt ()
-        else if rl = ml && fv_ok then Ok norms, Pp.mt ()
+        (* VMC_DIFFTEST_LISTING: the listings of the tests that agree too *)
+        let same = if Sys.getenv_opt "VMC_DIFFTEST_LISTING" = None then Pp.mt () else detail in
+        if raw_eq && fv_ok then Exact, same
+        else if rl = ml && fv_ok then Ok norms, same
         else if not fv_ok then Diff "different free variables", detail
         else Diff "different code", detail
     with
