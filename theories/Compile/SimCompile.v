@@ -79,6 +79,9 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
       (init <? #|defs|) &&
       forallb (fun d => wf_lam n (lf_type d) && wf_lam (#|defs| + n) (lf_body d)) defs
   | Lproj _ c => wf_lam n c
+  | Lcofix init defs =>
+      (init <? #|defs|) &&
+      forallb (fun '(ty, bd) => wf_lam n ty && wf_lam (#|defs| + n) bd) defs
   | Lconst _ => true
   end.
 
@@ -110,11 +113,14 @@ Lemma lambda_ind' (P : lambda -> Prop) :
      Forall (fun d => P (lf_type d) /\ P (lf_body d) /\ P (snd (decompose_Llam (lf_body d)))) defs ->
      P (Lfix init defs)) ->
   (forall p c, P c -> P (Lproj p c)) ->
+  (forall init defs,
+     Forall (fun d => P d.1 /\ P d.2 /\ P (snd (decompose_Llam d.2))) defs ->
+     P (Lcofix init defs)) ->
   (forall kn, P (Lconst kn)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hconst.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|kn].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -155,6 +161,21 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|in
                    (F l)
              end) defs).
 - exact: Hproj (IH c).
+- apply: Hcofix.
+  exact: ((fix F (l : list (lambda * lambda)) : Forall (fun d => P d.1 /\ P d.2 /\
+                                         P (snd (decompose_Llam d.2))) l :=
+             match l with
+             | [] => Forall_nil _
+             | a :: l =>
+                 Forall_cons _
+                   (conj (IH a.1)
+                      (conj (IH a.2)
+                         (match a.2 as t return a.2 = t -> P (snd (decompose_Llam t)) with
+                          | Llam _ b => fun _ => IH b
+                          | _ => fun E => eq_rect _ P (IH a.2) _ E
+                          end erefl)))
+                   (F l)
+             end) defs).
 - exact: Hconst.
 Qed.
 
@@ -592,7 +613,7 @@ elim: defs => [|[rk ty bd] defs IH] H /=; first exact: mono_ret.
 have Hb := H (mk_lfixdef rk ty bd) (or_introl erefl); rw /= in Hb.
 apply: mono_bind => [|_]; first exact: mono_set_max.
 apply: mono_bind => [|c1].
-  by case: bd Hb {H} => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|?] Hb; exact: Hb.
+  by case: bd Hb {H} => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?] Hb; exact: Hb.
 apply: mono_bind => [|mx]; first exact: mono_get_max.
 apply: mono_bind => [|lbl]; first exact: mono_new_label.
 apply: mono_bind => [|_]; first exact: mono_push_fun.
@@ -676,8 +697,11 @@ elim/lambda_ind': t r sz cont.
 - move=> p c IHc r sz cont /=.
   apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
   exact: IHc.
+- (* TODO cofix: the Lcofix case, as the Lfix case (loops over the types
+     and the bodies, then compile_fv) *)
+  admit.
 - by move=> kn r sz cont /=; mono_tac.
-Qed.
+Admitted.
 
 End Mono.
 
@@ -987,9 +1011,11 @@ elim/lambda_ind': t r sz cont st code st'.
   exact: sfx_comp (sfx_app Y _) (sfx_cons _ _).
 - move=> p c IHc r sz cont st code st' /= H; binv H.
   exact: sfx_comp (IHc _ _ _ _ _ _ H) (sfx_cons _ _).
+- (* TODO cofix: the Lcofix case, as the Lfix case *)
+  admit.
 - move=> kn r sz cont st code st' /= H.
   by binv H; move: H => [= <- _]; exact: sfx_cons.
-Qed.
+Admitted.
 
 (** Free variables of a function body are in its scope. *)
 Definition fv_in (B : nat) (d : fv_elem) : Prop := let '(FVrel j) := d in 1 <= j <= B.
@@ -1291,10 +1317,12 @@ elim/lambda_ind': t r sz cont B.
 - move=> p c IHc r sz cont B /= Hc.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   exact: IHc.
+- (* TODO cofix: the Lcofix case, as the Lfix case *)
+  admit.
 - move=> kn r sz cont B /= _.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   by apply: pres_keep; exact: keep_ret.
-Qed.
+Admitted.
 
 Lemma compile_lam_scope r t sz cont st code st' B :
   wf_lam (nb_stack r + (#|pos_rec r| + B)) t -> compile_lam env r t sz cont st = (code, st') ->
@@ -1405,9 +1433,11 @@ move=> Hr; elim/lambda_ind': t n sz cont st code st'.
   by apply: compile_fv_head Hr _ Ec; exists (Kclosurerec (size (cs_fv s1)) init lts lbs), cont.
 - move=> p c IHc n sz cont st code st' /= Hc H; binv H.
   exact: IHc _ _ _ _ _ _ Hc H.
+- (* TODO cofix: the Lcofix case, as the Lfix case *)
+  admit.
 - move=> kn n sz cont st code st' _ /= H; binv H; move: H => [= <- _].
   by exists (Kgetglobal kn), cont.
-Qed.
+Admitted.
 
 Lemma length_set_nth {A} (l : list A) n a : #|set_nth l n a| = #|l|.
 Proof. by elim: l n => [|b l IH] [|n] //=; rw IH. Qed.
@@ -1708,7 +1738,7 @@ have [Le_a Hok_a] := mono_set_max _ _ _ _ Ea Hok.
 have Ma : cs_max sa = 0 by move: Ea => [= <-].
 have [Le_b Hok_b] : st_le sa sb /\ fv_ok sb.
   move: Eb; clear -Hok_a.
-  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|?] Eb; cbv beta iota in Eb;
+  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?] Eb; cbv beta iota in Eb;
     exact: compile_lam_mono env _ _ _ _ _ _ _ Eb Hok_a.
 move: Ec => [= Emx Esc]; subst mx sc.
 have [Le_d Hok_d] := mono_new_label _ _ _ Ed Hok_b.

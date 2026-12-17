@@ -49,6 +49,7 @@ Fixpoint wf_branches (t : lambda) : bool :=
   | Llet _ d b => wf_branches d && wf_branches b
   | Lfix _ defs => forallb (fun d => wf_branches (lf_type d) && wf_branches (lf_body d)) defs
   | Lproj _ c => wf_branches c
+  | Lcofix _ defs => forallb (fun '(ty, bd) => wf_branches ty && wf_branches bd) defs
   end.
 
 (** The instructions of compiled code outside function headers. *)
@@ -60,6 +61,7 @@ Definition kok (i : instruction) : bool :=
   | Kpushfields n => 1 <=? n
   | Kswitch tc tb => (#|tb| <? 256) && (Z.of_nat #|tc| <? 2 ^ 24)%Z
   | Kclosurerec _ _ lt lb => #|lt| =? #|lb|
+  | Kclosurecofix _ _ lt lb => #|lt| =? #|lb|
   | _ => true
   end.
 
@@ -496,10 +498,12 @@ elim/lambda_ind': t r sz cont n.
 - move=> p c IHc r sz cont n Hr /= Hc' Bc Hk.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: (IHc r _ _ n Hr Hc' Bc); constructor.
+- (* TODO cofix: the Lcofix case, as the Lfix case *)
+  admit.
 - move=> kn r sz cont n Hr _ _ Hc /=.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.
-Qed.
+Admitted.
 
 End Kok.
 
