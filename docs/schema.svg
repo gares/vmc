@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 516" width="720" height="516" role="img" aria-labelledby="t d">
+  <title id="t">VMC proof schema</title>
+  <desc id="d">Five layers, from the C interpreter at the bottom to PCUIC at the top, with one proof between each pair of adjacent layers.</desc>
+  <defs>
+    <marker id="up" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+  </defs>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; fill: #191919; }
+    .box { fill: #f5f7fb; stroke: #c9d3e3; stroke-width: 1.5; }
+    .top { fill: #e6f0fc; stroke: #257de0; }
+    .bot { fill: #fff3eb; stroke: #f47230; }
+    .lvl { font-size: 13px; font-weight: 700; fill: #666; }
+    .name { font-size: 15px; font-weight: 600; }
+    .sub { font-size: 12.5px; fill: #555; }
+    .tool { font-size: 12.5px; fill: #666; font-style: italic; }
+    .proof { font-size: 12.5px; fill: #333; }
+    .arrow { stroke: #555; stroke-width: 2; }
+  </style>
+  <rect x="0" y="0" width="720" height="516" rx="10" fill="#ffffff"/>
+
+  <!-- column header -->
+  <text x="135" y="22" text-anchor="end" class="tool" style="font-style:normal;font-weight:600">model built with</text>
+  <text x="352" y="22" class="tool" style="font-style:normal;font-weight:600">proof between the layers</text>
+
+  <!-- L0 -->
+  <rect x="150" y="34" width="190" height="62" rx="8" class="box top"/>
+  <text x="164" y="58" class="lvl">L0</text>
+  <text x="192" y="58" class="name">PCUIC</text>
+  <text x="164" y="80" class="sub">Rocq's type theory</text>
+  <text x="135" y="70" text-anchor="end" class="tool">MetaRocq</text>
+
+  <!-- L1 -->
+  <rect x="150" y="140" width="190" height="62" rx="8" class="box"/>
+  <text x="164" y="164" class="lvl">L1</text>
+  <text x="192" y="164" class="name">λ-terms</text>
+  <text x="164" y="186" class="sub">with accumulators</text>
+  <text x="135" y="176" text-anchor="end" class="tool">Rocq</text>
+
+  <!-- L2 -->
+  <rect x="150" y="246" width="190" height="62" rx="8" class="box"/>
+  <text x="164" y="270" class="lvl">L2</text>
+  <text x="192" y="270" class="name">bytecode machine</text>
+  <text x="164" y="292" class="sub">abstract values</text>
+  <text x="135" y="282" text-anchor="end" class="tool">Rocq</text>
+
+  <!-- L3 -->
+  <rect x="150" y="352" width="190" height="62" rx="8" class="box"/>
+  <text x="164" y="376" class="lvl">L3</text>
+  <text x="192" y="376" class="name">memory model</text>
+  <text x="164" y="398" class="sub">OCaml heap words</text>
+  <text x="135" y="388" text-anchor="end" class="tool">Iris, Caesium</text>
+
+  <!-- L4 -->
+  <rect x="150" y="458" width="190" height="50" rx="8" class="box bot"/>
+  <text x="164" y="481" class="lvl">L4</text>
+  <text x="192" y="481" class="name">C interpreter</text>
+  <text x="164" y="499" class="sub">Rocq's rocq_interp.c</text>
+  <text x="135" y="488" text-anchor="end" class="tool">RefinedC</text>
+
+  <!-- arrows, pointing up -->
+  <line x1="245" y1="138" x2="245" y2="100" class="arrow" marker-end="url(#up)"/>
+  <line x1="245" y1="244" x2="245" y2="206" class="arrow" marker-end="url(#up)"/>
+  <line x1="245" y1="350" x2="245" y2="312" class="arrow" marker-end="url(#up)"/>
+  <line x1="245" y1="456" x2="245" y2="418" class="arrow" marker-end="url(#up)"/>
+
+  <!-- proofs -->
+  <text x="352" y="114" class="proof">Evaluation and the conversion test</text>
+  <text x="352" y="131" class="proof">are sound with respect to PCUIC.</text>
+
+  <text x="352" y="220" class="proof">The compiler is correct: compiled code</text>
+  <text x="352" y="237" class="proof">computes the value of the term.</text>
+
+  <text x="352" y="326" class="proof">Memory words represent abstract values,</text>
+  <text x="352" y="343" class="proof">also after a moving garbage collection.</text>
+
+  <text x="352" y="432" class="proof">Each C handler implements one step of</text>
+  <text x="352" y="449" class="proof">the memory model; so does the loop.</text>
+</svg>

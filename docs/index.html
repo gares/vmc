@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VMC: a verified bytecode VM for Rocq</title>
+<meta name="description" content="A Rocq proof that the bytecode virtual machine of Rocq is correct with respect to MetaRocq's specification of Rocq's type theory.">
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #ffffff;
+    --surface-2: #f5f7fb;
+    --text: #191919;
+    --text-2: #666666;
+    --grid: #e4e4e4;
+    --link: #1f6fc6;
+    --s1: #257de0;  /* stock */
+    --s2: #f47230;  /* switch */
+    --s3: #00b894;  /* verified */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --surface: #191919;
+      --surface-2: #242424;
+      --text: #efefef;
+      --text-2: #9c9c9c;
+      --grid: #333333;
+      --link: #6aa9f0;
+      --s1: #338ced;
+      --s2: #e76624;
+      --s3: #00a888;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--surface); color: var(--text);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 780px; margin: 0 auto; padding: 48px 24px 64px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 4px; }
+  .tagline { color: var(--text-2); margin: 0 0 32px; font-size: 1.1rem; }
+  h2 { font-size: 1.3rem; margin: 48px 0 12px; }
+  a { color: var(--link); }
+  code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  figure { margin: 16px 0; }
+  figure img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--grid); }
+  figcaption { color: var(--text-2); font-size: 0.95rem; margin-top: 8px; }
+  .theorem {
+    border-left: 4px solid var(--s1); background: var(--surface-2);
+    padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 16px 0;
+  }
+  ul.links { padding-left: 20px; }
+  ul.links li { margin: 4px 0; }
+  .muted { color: var(--text-2); font-size: 0.95rem; }
+
+  /* benchmark chart */
+  .headline { font-size: 1.05rem; font-weight: 600; margin: 8px 0 4px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 12px 0 4px; font-size: 0.92rem; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .chart { position: relative; }
+  .chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+  .chart text { fill: var(--text-2); font-size: 12px; font-family: inherit; }
+  .chart .cat { fill: var(--text); font-size: 13px; }
+  .chart .gridline { stroke: var(--grid); stroke-width: 1; }
+  .chart .base { stroke: var(--text-2); stroke-width: 1; }
+  .chart .bar { pointer-events: none; }
+  .chart .hit:hover + .bar { opacity: 0.8; }
+  .tip {
+    position: absolute; pointer-events: none; background: var(--surface); color: var(--text);
+    border: 1px solid var(--grid); border-radius: 6px; padding: 6px 10px; font-size: 0.85rem;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15); white-space: nowrap; display: none;
+  }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--text-2); font-size: 0.95rem; }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 0.92rem; width: 100%; }
+  th, td { padding: 4px 10px; text-align: right; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-2); font-weight: 600; }
+  footer { margin-top: 56px; color: var(--text-2); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>VMC: a verified bytecode VM for Rocq</h1>
+<p class="tagline">A machine-checked proof that Rocq's virtual machine computes correctly.</p>
+
+<p>
+Rocq can evaluate terms and check that two terms are equal (convertible) with a
+bytecode virtual machine: this is what <code>vm_compute</code> and
+<code>vm_cast</code> use. The virtual machine is much faster than the
+kernel's own reduction, but it is a large piece of OCaml and C code that the
+kernel trusts. VMC is a proof, written in Rocq, that this trust is justified.
+It shows that when the virtual machine says that two well-typed terms are
+convertible, they really are convertible in PCUIC, MetaRocq's formal
+description of Rocq's type theory. The proof goes all the way down to the C
+code of the interpreter: we verify a copy of Rocq's own interpreter, changed
+only where the verification tools need it, and we model the OCaml parts (the
+bytecode compiler and the conversion test) in Rocq. The proof covers terms
+built from functions, applications, inductive types, matches, fixpoints,
+local definitions, global constants and primitive projections; primitive
+integers, floats and cofixpoints are not covered yet.
+</p>
+
+<h2>How the proof is built</h2>
+<figure>
+  <img src="schema.svg" width="720" height="516"
+       alt="Five layers: L4 the C interpreter (RefinedC), L3 the memory model (Iris, Caesium), L2 the bytecode machine, L1 lambda-terms with accumulators, L0 PCUIC (MetaRocq). One proof connects each layer to the one above it.">
+  <figcaption>
+    Each layer is a model of the virtual machine at a different level of
+    detail, and each arrow is a proof. Composed together, the proofs take a
+    run of the C interpreter back to Rocq's type theory.
+  </figcaption>
+</figure>
+<div class="theorem">
+  <strong>Main theorem</strong>
+  (<a href="https://github.com/gares/vmc/blob/main/theories/Main/Top.v"><code>vm_conv_sound</code></a>, in <code>theories/Main/Top.v</code>).
+  Let <em>t</em>₁ and <em>t</em>₂ be well-typed terms with convertible types.
+  If the verified C interpreter runs their compiled code, and the conversion
+  test accepts the two results, then <em>t</em>₁ and <em>t</em>₂ are
+  convertible in PCUIC (with eta).
+</div>
+
+<h2>How fast is it?</h2>
+<p class="headline">
+  The verified interpreter is as fast as Rocq's own interpreter (within 3%)
+  when both use the same dispatch. Against stock Rocq it is 4–23% slower.
+</p>
+<p class="muted">
+  The difference with stock Rocq comes from one thing: stock Rocq jumps from
+  one instruction to the next with computed <code>goto</code> (threaded code),
+  which the C semantics used by RefinedC cannot express, so the verified
+  interpreter uses a <code>switch</code>. The orange bars isolate this cost:
+  they are stock Rocq with a <code>switch</code> and nothing else changed.
+</p>
+
+<div class="legend" aria-hidden="true">
+  <span><i style="background:var(--s1)"></i>Stock Rocq 9.3.1</span>
+  <span><i style="background:var(--s2)"></i>Stock Rocq, <code>switch</code> dispatch</span>
+  <span><i style="background:var(--s3)"></i>Rocq with the verified interpreter</span>
+</div>
+<div class="chart" id="chart">
+  <div class="tip" id="tip"></div>
+</div>
+<p class="muted">
+  Time of <code>vm_compute</code> in seconds, lower is better. Each bar is the
+  median of 7 runs on an Intel i7-1165G7. The verified build runs the 81
+  verified instructions; the instructions that are not verified yet
+  (primitive integers, floats, cofixpoints) run Rocq's own code in all three
+  builds.
+</p>
+<details>
+  <summary>Show the numbers as a table</summary>
+  <table id="table">
+    <thead><tr><th>Workload</th><th>Stock</th><th>Stock, switch</th><th>Verified</th><th>Verified / stock</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</details>
+
+<h2>Tools</h2>
+<ul class="links">
+  <li><a href="https://rocq-prover.org">Rocq</a>, the proof assistant, in which every proof is written.</li>
+  <li><a href="https://github.com/MetaRocq/metarocq">MetaRocq</a>, a formalisation of Rocq's type theory (PCUIC) in Rocq. Its notion of conversion is the specification we prove against.</li>
+  <li><a href="https://iris-project.org">Iris</a>, a framework for separation logic in Rocq. The memory model and the C proofs are built on it.</li>
+  <li><a href="https://plv.mpi-sws.org/refinedc/">RefinedC</a>, a tool that verifies annotated C code, mostly automatically, using the C semantics of Caesium and the C front end of Cerberus.</li>
+</ul>
+
+<h2>Code</h2>
+<p>
+The whole development is in the repository
+<a href="https://github.com/gares/vmc">github.com/gares/vmc</a>. Good places to start:
+</p>
+<ul class="links">
+  <li><a href="https://github.com/gares/vmc/blob/main/README.theorems.md">README.theorems.md</a>: a reading guide to the proof, with the main theorems, the files of each layer and what is trusted.</li>
+  <li><a href="https://github.com/gares/vmc/blob/main/theories/Main/Top.v">theories/Main/Top.v</a>: the main theorem, with each hypothesis explained.</li>
+  <li><a href="https://github.com/gares/vmc/tree/main/theories">theories/</a>: the Rocq models and proofs, one directory per layer.</li>
+  <li><a href="https://github.com/gares/vmc/tree/main/c/src">c/src/</a>: the verified C interpreter, with its RefinedC specifications.</li>
+  <li><a href="https://github.com/gares/vmc/blob/main/c/DISCREPANCIES.md">c/DISCREPANCIES.md</a>: every difference between the verified C and Rocq's original code, and why it does not change behaviour.</li>
+  <li><a href="https://github.com/gares/vmc/blob/main/c/PERF.md">c/PERF.md</a>: the full benchmark results.</li>
+  <li><a href="https://github.com/gares/vmc/blob/main/README.setup.md">README.setup.md</a>: how to build everything.</li>
+</ul>
+
+<footer>VMC · proofs checked with Rocq 9.3.1 and MetaRocq</footer>
+</main>
+
+<script>
+// Source: c/PERF.md, Rocq 9.3.1, 81 verified handlers (stock, switch, hybrid-regs).
+// rsw and rv are the ratios to stock published there, computed from the unrounded times.
+const series = [
+  { key: "stock",    name: "Stock Rocq 9.3.1",               color: "var(--s1)" },
+  { key: "sw",       name: "Stock Rocq, switch dispatch",    color: "var(--s2)" },
+  { key: "verified", name: "Rocq with the verified interpreter", color: "var(--s3)" },
+];
+const data = [
+  { w: "binary",     stock: 1.03, sw: 1.18, verified: 1.17, rsw: 1.14, rv: 1.14 },
+  { w: "church",     stock: 0.95, sw: 1.16, verified: 1.13, rsw: 1.22, rv: 1.19 },
+  { w: "int63",      stock: 0.46, sw: 0.58, verified: 0.57, rsw: 1.26, rv: 1.23 },
+  { w: "list_sort",  stock: 1.69, sw: 2.01, verified: 2.00, rsw: 1.19, rv: 1.19 },
+  { w: "nat_fib",    stock: 0.91, sw: 1.02, verified: 1.03, rsw: 1.12, rv: 1.12 },
+  { w: "open_terms", stock: 0.74, sw: 0.77, verified: 0.77, rsw: 1.03, rv: 1.04 },
+];
+
+// Table view.
+const tbody = document.querySelector("#table tbody");
+for (const d of data) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td>${d.w}</td><td>${d.stock.toFixed(2)} s</td><td>${d.sw.toFixed(2)} s</td>` +
+                 `<td>${d.verified.toFixed(2)} s</td><td>${d.rv.toFixed(2)}×</td>`;
+  tbody.appendChild(tr);
+}
+
+// Grouped bar chart.
+const W = 720, H = 300, m = { l: 44, r: 8, t: 12, b: 34 };
+const pw = W - m.l - m.r, ph = H - m.t - m.b, ymax = 2.2;
+const y = v => m.t + ph - (v / ymax) * ph;
+const gw = pw / data.length, bw = 26, gap = 2;
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.createElementNS(NS, "svg");
+svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+svg.setAttribute("role", "img");
+svg.setAttribute("aria-label", "Bar chart of vm_compute times in seconds for six workloads and three builds. The table below gives the same numbers.");
+const el = (tag, attrs, text) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  svg.appendChild(e);
+  return e;
+};
+for (let v = 0; v <= ymax + 1e-9; v += 0.5) {
+  el("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: v === 0 ? "base" : "gridline" });
+  el("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }, v === 0 ? "0" : v.toFixed(1) + " s");
+}
+const tip = document.getElementById("tip");
+const chart = document.getElementById("chart");
+data.forEach((d, i) => {
+  const gx = m.l + i * gw + (gw - (3 * bw + 2 * gap)) / 2;
+  series.forEach((s, j) => {
+    const v = d[s.key], x = gx + j * (bw + gap), top = y(v), base = y(0), r = 4;
+    // rounded top, square base
+    const p = `M${x},${base} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${base} Z`;
+    const hit = el("rect", { x: x - gap / 2, y: m.t, width: bw + gap, height: ph, fill: "transparent", class: "hit" });
+    el("path", { d: p, fill: s.color, class: "bar" });
+    const show = ev => {
+      const rel = s.key === "stock" ? "" : ` (${(s.key === "sw" ? d.rsw : d.rv).toFixed(2)}× stock)`;
+      tip.innerHTML = `<strong>${d.w}</strong><br>${s.name}: ${v.toFixed(2)} s${rel}`;
+      tip.style.display = "block";
+      const cr = chart.getBoundingClientRect();
+      let left = ev.clientX - cr.left + 12;
+      if (left + tip.offsetWidth > cr.width) left = ev.clientX - cr.left - tip.offsetWidth - 12;
+      tip.style.left = left + "px";
+      tip.style.top = (ev.clientY - cr.top - 10) + "px";
+    };
+    hit.addEventListener("mousemove", show);
+    hit.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+  });
+  el("text", { x: m.l + i * gw + gw / 2, y: H - 10, "text-anchor": "middle", class: "cat" }, d.w);
+});
+chart.insertBefore(svg, tip);
+</script>
+</body>
+</html>
