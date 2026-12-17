@@ -5,7 +5,8 @@
     constructors (constant constructors as immediate integers, non-constant
     ones as blocks), match on constructors (with the code of its return
     type), sorts, inductive types, products, local definitions,
-    pre-built constant values, fixpoints and primitive projections.
+    pre-built constant values, fixpoints, cofixpoints and primitive
+    projections.
 
     Differences with genlambda, all deliberate:
     - de Bruijn indices are 0-based, as in PCUIC's [tRel] (genlambda's [Lrel]
@@ -42,7 +43,12 @@
       compiler reads ([vmbytegen.ml] ignores them), so they are dropped.
       The bodies are genlambda's of Rocq 9.3.0/9.3.1, not eta-expanded
       (the eta-expansion of rocq-prover/rocq PR #22661 is in 9.4 only).
-      Cofixpoints ([Lcofix]) are not in the IR yet.
+    - [Lcofix init defs] carries, for each cofixpoint of the block, the
+      code of its type and the code of its body (a pair; the body under
+      the [#|defs|] recursive variables of the block, as for [Lfix]);
+      genlambda's names are dropped. The bodies are eta-expanded by the
+      translation, as genlambda does ([Reduction.eta_expand], see
+      Translate.v).
     - [Lproj p c] carries PCUIC's [projection] (the record's inductive
       type, its number of parameters and the index of the field) for
       genlambda's [Projection.Repr.t]; as in [vmbytegen.ml]
@@ -135,6 +141,9 @@ Inductive lambda : Type :=
     (** the function [init] of a block of mutual fixpoints *)
 | Lproj (p : projection) (c : lambda)
     (** the primitive projection [p] of [c] *)
+| Lcofix (init : nat) (defs : list (lambda * lambda))
+    (** the cofixpoint [init] of a block of mutual cofixpoints: for each
+        one, the code of its type and the code of its body *)
 | Lconst (kn : kername)
     (** the global constant [kn] (empty universe instance) *)
 .
@@ -217,6 +226,9 @@ Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (lift_lam k n ty) (lift_lam k (#|defs| + n) bd)) defs)
   | Lproj p c => Lproj p (lift_lam k n c)
+  | Lcofix init defs =>
+      Lcofix init (map (fun '(ty, bd) =>
+                          (lift_lam k n ty, lift_lam k (#|defs| + n) bd)) defs)
   | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
   end.
 
@@ -254,6 +266,8 @@ Fixpoint occurs (k : nat) (l : lambda) : bool :=
   | Lfix _ defs =>
       existsb (fun d => occurs k (lf_type d) || occurs (#|defs| + k) (lf_body d)) defs
   | Lproj _ c => occurs k c
+  | Lcofix _ defs =>
+      existsb (fun '(ty, bd) => occurs k ty || occurs (#|defs| + k) bd) defs
   | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => false
   end.
 

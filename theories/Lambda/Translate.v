@@ -3,9 +3,9 @@
     [lambda_of_term Σ CT t] follows [Genlambda.Make.lambda_of_constr]
     (rocq/kernel/genlambda.ml) on the fragment: [tRel], [tLambda], [tApp],
     [tConstruct], [tCase] (with its return predicate), [tSort], [tInd],
-    [tProd], [tFix], [tProj] (genlambda's [Lproj (Projection.repr p, c)])
-    and [tConst kn []]. It returns [None] outside the fragment (in
-    particular on [tCoFix]). [CT] is the table of the compiled bodies of
+    [tProd], [tFix], [tCoFix], [tProj] (genlambda's
+    [Lproj (Projection.repr p, c)]) and [tConst kn []]. It returns [None]
+    outside the fragment. [CT] is the table of the compiled bodies of
     the constants of the environment ([ctable], Syntax.v; the
     [const_body_code] that genlambda reads with [get_alias]).
     - A constant is translated as in [Genlambda.lambda_of_app]: its aliases
@@ -50,7 +50,23 @@
       rocq-prover/rocq PR #22661 (commit 2efdc9b62, Rocq 9.4) is not
       mirrored: the target is Rocq 9.3.1. The inductive types of the
       recursive arguments, which genlambda computes by weak-head
-      normalising the types ([get_fix_struct]), are dropped (Syntax.v). *)
+      normalising the types ([get_fix_struct]), are dropped (Syntax.v).
+    - [tCoFix]: genlambda translates the types, and the bodies after
+      [Reduction.eta_expand env body (lift ndef type)], which weak-head
+      normalises the type ([whd_decompose_prod], [whd_all]) to count its
+      products, weak-head normalises the body under its abstractions
+      ([whd_decompose_lambda]) and adds the missing abstractions, so that
+      the body of a cofixpoint has as many abstractions as its type has
+      products (the code of the body, vmbytegen.ml's [Lcofix] case, relies
+      on it: it takes exactly that number of arguments). The kernel's
+      weak-head reduction is not modelled, so the port translates only the
+      cofixpoints for which this expansion is syntactically the identity:
+      each body has as many leading [tLambda] as its type has leading
+      [tProd] ([cofix_eta_ok]); the others are outside the fragment
+      ([None]). DEVIATION: on a translated cofixpoint genlambda's code
+      differs from the port's when [whd_all] changes the type (more
+      products after reduction) or the body under its abstractions (which
+      genlambda replaces by its weak-head normal form). *)
 
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
@@ -217,6 +233,18 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
   | _ => None
   end.
 
+(** The numbers of leading abstractions and of leading products of a
+    term. *)
+Fixpoint lam_arity (t : term) : nat :=
+  match t with tLambda _ _ b => S (lam_arity b) | _ => 0 end.
+Fixpoint prod_arity (t : term) : nat :=
+  match t with tProd _ _ b => S (prod_arity b) | _ => 0 end.
+
+(** [Reduction.eta_expand] is the identity on the body of this
+    cofixpoint, syntactically (see the head of the file). *)
+Definition cofix_eta_ok (d : def term) : bool :=
+  lam_arity (dbody d) =? prod_arity (dtype d).
+
 (** [lambda_of_constr]. An application is traversed down its spine
     ([lambda_of_app]): a constructor head drops the parameters, any other
     head [f] gives [Lapp (lambda_of_term f) args]. Since [f] is not an
@@ -280,6 +308,20 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
     | Some lc => Some (Lproj p lc)
     | None => None
     end
+  | tCoFix mfix i =>
+    match (fix go (ds : list (def term)) : option (list (lambda * lambda)) :=
+             match ds with
+             | [] => Some []
+             | d :: ds =>
+               match lambda_of_term (dtype d), lambda_of_term (dbody d), go ds with
+               | Some lt, Some lb, Some lds =>
+                   if cofix_eta_ok d then Some ((lt, lb) :: lds) else None
+               | _, _, _ => None
+               end
+             end) mfix with
+    | Some defs => Some (Lcofix i defs)
+    | None => None
+    end
   | _ => None
   end.
 
@@ -336,6 +378,38 @@ Proof.
         | _, _, _ => None
         end
       end) mfix = lambda_of_fixdefs mfix by [].
+  by elim: mfix => //= d ds ->.
+Qed.
+
+(** The translation of the cofixpoints of a block. *)
+Fixpoint lambda_of_cofixdefs (ds : list (def term)) : option (list (lambda * lambda)) :=
+  match ds with
+  | [] => Some []
+  | d :: ds =>
+    match lot (dtype d), lot (dbody d), lambda_of_cofixdefs ds with
+    | Some lt, Some lb, Some lds =>
+        if cofix_eta_ok d then Some ((lt, lb) :: lds) else None
+    | _, _, _ => None
+    end
+  end.
+
+Lemma lot_tCoFix mfix i :
+  lot (tCoFix mfix i) =
+  match lambda_of_cofixdefs mfix with
+  | Some defs => Some (Lcofix i defs)
+  | None => None
+  end.
+Proof.
+  rw /=; suff -> : (fix go (ds : list (def term)) : option (list (lambda * lambda)) :=
+      match ds with
+      | [] => Some []
+      | d :: ds =>
+        match lot (dtype d), lot (dbody d), go ds with
+        | Some lt, Some lb, Some lds =>
+            if cofix_eta_ok d then Some ((lt, lb) :: lds) else None
+        | _, _, _ => None
+        end
+      end) mfix = lambda_of_cofixdefs mfix by [].
   by elim: mfix => //= d ds ->.
 Qed.
 
@@ -487,6 +561,9 @@ Inductive lot_spec : term -> lambda -> Prop :=
 | ls_proj p c lc :
     lot c = Some lc ->
     lot_spec (tProj p c) (Lproj p lc)
+| ls_cofix mfix i defs :
+    lambda_of_cofixdefs Σ CT mfix = Some defs ->
+    lot_spec (tCoFix mfix i) (Lcofix i defs)
 | ls_const kn args kn' mask las :
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
     opt_list (mask_args mask (map lot args)) = Some las ->
@@ -569,6 +646,9 @@ Proof.
     + move=> mfix i _; rw lot_tFix.
       case E: (lambda_of_fixdefs _ _ _) => [defs|] // [<-].
       exact: ls_fix.
+    + move=> mfix i _; rw lot_tCoFix.
+      case E: (lambda_of_cofixdefs _ _ _) => [defs|] // [<-].
+      exact: ls_cofix.
   - case Hk: (isConst h).
       case: h Hh Hk => // kn u _ _; rw lot_mkApps_const /lambda_of_const.
       case: u => // ; case E: (get_alias _ _ _) => [[kn' mask]|] //.
