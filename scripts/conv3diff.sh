@@ -9,12 +9,17 @@
 # Builds the extraction with the switch's Rocq, then the plugin
 # (tools/difftest/conv3/plugin/) against the Rocq of $VMBUILD/prefix-VARIANT,
 # then runs the corpus files (default: convdiff's tools/difftest/conv/*.v
-# and tools/difftest/conv3/*.v) with that Rocq; the corpus's
+# and tools/difftest/conv3/*Pairs.v) with that Rocq; the corpus's
 # `Declare ML Module "vmc.difftest-plugin"` is replaced by this plugin.
-# Each pair prints AGREE, KNOWN, GAP, OUTSIDE, SKIP or DIFF; the run fails
+# Each pair is compared for a conversion problem: CONV (conversion, the
+# command VMCConv) or CUMUL (cumulativity, the command VMCCumul); by
+# default every pair is compared for both, whatever its command. Each
+# comparison prints AGREE, KNOWN, GAP, OUTSIDE, SKIP or DIFF; the run fails
 # if there is any DIFF.
 #
-# Usage: scripts/conv3diff.sh [-v] [-r VARIANT] [corpus.v ...]
+# Usage: scripts/conv3diff.sh [-v] [-p own|both] [-r VARIANT] [corpus.v ...]
+#   -p both     every pair for CONV, then for CUMUL (default)
+#   -p own      every pair for the problem of its command only
 #   -r VARIANT  the vmbuild variant to run (default: hybrid, the verified C
 #               handlers; switch: upstream's interpreter); several -r run
 #               the corpus on each
@@ -29,15 +34,18 @@ export OPAMSWITCH="$switch"
 # The vmbuild prefix shadows the switch's rocq-runtime on purpose (OCAMLPATH).
 export OCAMLFIND_IGNORE_DUPS_IN="$switch/_opam/lib"
 VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build-931}"
-verbose=0; variants=()
+verbose=0; variants=(); pb=both
 while [ $# -gt 0 ]; do
   case "$1" in
     -v) verbose=1; shift ;;
     -r) variants+=("$2"); shift 2 ;;
+    -p) pb="$2"; shift 2 ;;
     *) break ;;
   esac
 done
 [ ${#variants[@]} -gt 0 ] || variants=(hybrid)
+case "$pb" in own|both) ;; *) echo "-p $pb: own or both expected" >&2; exit 1 ;; esac
+export VMC_CONV3_PB="$pb"   # read by the plugin
 if [ $# -eq 0 ]; then set -- "$repo"/tools/difftest/conv/*.v "$repo"/tools/difftest/conv3/*Pairs.v; fi
 
 cd "$repo"

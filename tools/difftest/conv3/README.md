@@ -23,6 +23,12 @@ takes fuel. Its result is one of three values:
   `NotConvertible`;
 - `VStuck why`: no rule of `conv3` applies.
 
+Like `conv3`, the checker takes the conversion problem `pb` (MetaRocq's
+`conv_pb`: `Conv` or `Cumul`), where `vconv.ml` has it: it keeps `pb` at
+the head of the two values and through the codomains of products, and
+compares everything else with `Conv`. It gives the problem it has to the
+comparison of two sorts (`sort_convb pb`).
+
 The checker is proved sound (`conv3_check_sound`, `cv_sound`): when it
 returns `VConv`, there is a `conv3` derivation. `Print Assumptions cv_sound`
 shows that the proof uses no axioms.
@@ -75,8 +81,12 @@ plugin instantiates the checker's parameters on the running Rocq:
 - **`so_code c`.** It returns the 32-bit word at address `4c`, read with
   Rocq's own `rocq_int_tcode`.
 - **The decoders.** They decode `RelKey n`, inductive types and sorts.
-  Inductive types are compared with `Environ.QInd.equal`, and sorts with
-  `Conversion.sort_cmp_universes CONV`, as `Vconv` does.
+  Inductive types are compared with `Environ.QInd.equal`. Two sorts are
+  compared with `Conversion.sort_cmp_universes`, as `Vconv` does, for the
+  problem that the checker gives (`Conv` is `CONV`: `check_eq`; `Cumul` is
+  `CUMUL`: `check_leq`), in the universe graph of the environment. The
+  plugin counts these comparisons by problem and result, and the summary
+  prints the counts.
 - **The primitives.** They are `Vmvalues.val_of_rel`, `Obj.new_block`, and
   one run of `Vmsymtable.vm_interp`, which is `interprete` of vm.ml. Before
   the run, the plugin sets up the stack as vm.ml does: `rocq_push_ra`,
@@ -121,13 +131,27 @@ arguments of accumulators and the stacks of switches. The comparisons are:
 Any difference is a reader `DIFF`. After a reader `DIFF`, the plugin runs no
 more interpreter runs for that pair.
 
-For each pair of terms, the plugin computes three answers:
+For each pair of terms and each conversion problem `pb`, the plugin
+computes three answers:
 
-- the answer of `Vconv.vm_conv_gen CONV`;
-- the answer of the checker on `Vmsymtable.val_of_constr` of both terms.
-  This is the same compilation and evaluation that `vm_conv_gen` does. The
-  checker runs at depth 0 with fuel 100000;
-- the answer of the standard conversion, as a reference.
+- the answer of `Vconv.vm_conv_gen pb` (`Conversion.CONV` or
+  `Conversion.CUMUL`);
+- the answer of the checker, called with `pb`, on
+  `Vmsymtable.val_of_constr` of both terms. This is the same compilation
+  and evaluation that `vm_conv_gen` does. The checker runs at depth 0 with
+  fuel 100000;
+- the answer of the standard conversion for `pb` (`Conversion.conv` or
+  `Conversion.conv_leq`), as a reference.
+
+**The commands.** `VMCConv "name" t1 with t2` is a pair for conversion
+(CONV), with the syntax of convdiff's command. `VMCCumul "name" t1 with t2`
+is a pair for cumulativity (CUMUL: `t1` a subtype of `t2`); only this
+plugin has it. By default the script compares every pair for CONV and then
+for CUMUL, whatever its command (`-p both`, the environment variable
+`VMC_CONV3_PB` read by the plugin); with `-p own`, a pair is compared only
+for the problem of its command. `VMCConvSummary` prints one line of counts
+for each problem. The universes of the pairs are monomorphic: the test
+passes `Conversion.checked_universes`, which only checks constraints.
 
 Unlike convdiff, this test does not translate terms to PCUIC. So it also
 runs constants, let-ins and the pairs that convdiff skips.
@@ -148,6 +172,7 @@ Two other designs were considered and rejected:
 scripts/vmbuild.sh switch            # or hybrid; only once (see README.setup.md)
 scripts/conv3diff.sh -r switch       # -r hybrid is the default; several -r are allowed; -v prints full logs
 scripts/conv3diff.sh -r switch tools/difftest/conv3/Conv3Pairs.v   # run only some files
+scripts/conv3diff.sh -p own          # each pair for the problem of its command only (default: both)
 ```
 
 The script needs a Rocq installed in `$VMBUILD/prefix-VARIANT`. As for
@@ -175,7 +200,7 @@ A run takes a few seconds.
 
 ## Corpus
 
-The corpus has three parts:
+The corpus has five parts:
 
 - From convdiff: `tools/difftest/conv/ConvPairs.v` (85 pairs) and
   `FixPairs.v` (24 pairs). `FixPairs.v` covers `check_fix`, the types and
@@ -199,6 +224,46 @@ The corpus has three parts:
     equal relocation tables;
   - an axiom, an axiom against a variable (a `ConstKey` against a
     `RelKey`), and a transparent constant.
+- `CumulPairs.v` (66 pairs, `VMCCumul`), written for the conversion
+  problem, with monomorphic universes `i < j < m`, `i <= l` and an
+  unrelated `k`:
+  - two sorts at the head: `Prop`, `Set`, `Type@{i}`, `Type@{j}` in both
+    directions (CUMUL accepts one and rejects the other; CONV rejects
+    both), unrelated universes, equal sorts, `SProp`, and sorts that are
+    computed (a beta-redex, a constant);
+  - products whose codomains are sorts: accepted or rejected as the
+    sorts, also through nested and dependent products;
+  - products whose domains differ: rejected in CUMUL even when the domains
+    are sorts related by cumulativity, in either direction, because
+    `Vconv` compares domains in CONV;
+  - the other CONV positions, where unequal sorts are rejected in CUMUL
+    too: under a lambda, in an argument (of an axiom, of an inductive
+    type, of a variable), in a field of a block, in the branches of a
+    stuck match;
+  - a match that reduces to a sort, and pairs without sorts, for which
+    CUMUL is CONV.
+
+  17 pairs are rejected in CONV and accepted in CUMUL.
+- `BigTagPairs.v` (79 pairs), generated by `gen_bigtag.py`, on an inductive
+  type `huge` with 250 non-constant constructors `N0` .. `N249` (one or two
+  arguments) and three constant ones (`K0` first, `K1` between `N244` and
+  `N245`, `K2` last). `N245` .. `N249` have a tag that does not fit in the
+  tag of a block: they are blocks of tag 245 whose first field holds the
+  tag minus 245. The pairs are:
+  - a constructor against itself, against itself with other arguments, and
+    against another constructor, around the tags 243 to 247 and the last
+    one, 249: a small tag against an extended one, two extended tags with
+    the same number of arguments (only the first field differs) and with
+    different numbers;
+  - the constant constructors, against each other and against blocks;
+  - constructors under a binder, in a pair, and partially applied (eta);
+  - matches that reduce on a constructor of tag 243, 244, 245, 246, 249 and
+    on the constant constructors;
+  - matches stuck on a variable (253 branches), equal or different in the
+    branch of `N244`, `N245`, `N246`, `N249`, `K1`, `K2` or in the default
+    branches; branches that return functions (the shape of
+    rocq-prover/rocq#22760); a stuck match in an argument and under another
+    match.
 
 For each file, the summary lists the readers that the file exercised. The
 counts are taken over the values that were cross-checked.
@@ -212,6 +277,9 @@ See `RESULTS.md`.
 | File | Contents |
 |---|---|
 | [Conv3Pairs.v](Conv3Pairs.v) | The corpus of term pairs that are compared word by word, with `VMCConv` commands. |
+| [CumulPairs.v](CumulPairs.v) | The pairs for the conversion problem (sorts, products, the positions compared in CONV), with `VMCCumul` commands. |
+| [BigTagPairs.v](BigTagPairs.v) | The pairs on an inductive type with 253 constructors (tags 245 and more). Generated: `python3 gen_bigtag.py > BigTagPairs.v`. |
+| [gen_bigtag.py](gen_bigtag.py) | The generator of `BigTagPairs.v`. |
 | [Extract.v](Extract.v) | Extracts the executable checker of [theories/Test/ConvL3Check.v](../../../theories/Test/ConvL3Check.v) to OCaml, as `vmc_conv3_model.ml`. |
 | [dune](dune) | The extraction stanza for `Extract.v`. |
 | [RESULTS.md](RESULTS.md) | The results of the last runs. |
