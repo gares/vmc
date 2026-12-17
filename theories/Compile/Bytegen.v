@@ -70,7 +70,12 @@
       table [rfv] shared by the types and the bodies of the block is the
       state's [cs_fv] during their compilation; each type and each body
       gets its own maximal stack size, as the fresh [ref]s of
-      [comp_env_fix_type] and [comp_env_fix]. *)
+      [comp_env_fix_type] and [comp_env_fix].
+    - [Lcofix]: as vmbytegen.ml:672-702. The body of a cofixpoint is
+      compiled as a function of its parameters and, first, of the
+      accumulator being forced ([add_grab (arity + 1)], at depth
+      [arity + 1]), with the continuation [cont_cofix], which updates
+      that accumulator with the result. *)
 
 From Stdlib Require Import List ZArith Arith.
 From MetaRocq.Utils Require Import utils.
@@ -219,6 +224,40 @@ Definition comp_env_fix_type : comp_env := mk_comp_env 0 0 [] [] 0.
     from the last one. *)
 Definition comp_env_fix (ndef ar : nat) : comp_env :=
   mk_comp_env ar ar (add_param ar 0 []) (map Koffsetclosure (seq 0 ndef)) 0.
+
+(** [Vmbytegen.comp_env_cofix_type]: the environment of a cofixpoint
+    closure starts with the [ndef] accumulators of the block. *)
+Definition comp_env_cofix_type (ndef : nat) : comp_env := mk_comp_env 0 0 [] [] ndef.
+
+(** [Vmbytegen.comp_env_cofix]: in the body of a cofixpoint of the block,
+    the variable [i] of the block (the cofixpoint [ndef - 1 - i]) is the
+    field [ndef - 1 - i] of the environment
+    ([pos_rec = Array.init ndef (fun i -> Kenvacc (ndef - 1 - i))]); the
+    free variables follow ([offset = ndef]). *)
+Definition comp_env_cofix (ndef ar : nat) : comp_env :=
+  mk_comp_env ar ar (add_param ar 0 [])
+    (map (fun i => Kenvacc (ndef - 1 - i)) (seq 0 ndef)) ndef.
+
+(** [Vmvalues.cofix_evaluated_tag] *)
+Definition cofix_evaluated_tag : nat := 7.
+
+(** [Vmbytegen.cont_cofix]: the continuation of the body of a cofixpoint.
+    [accu] is the result, the stack is the forced accumulator [ai]
+    followed by the arguments; the atom [[Cfx_t | fcofix]] of [ai] is
+    replaced by [[Cfxe_t | fcofix | result]]. *)
+Definition cont_cofix (ar : nat) : bytecodes :=
+  [ Kpush;
+    Kpush;        (* stk = res::res::ai::args::ra::... *)
+    Kacc 2;
+    Kfield 2;
+    Kfield 0;
+    Kmakeblock 2 cofix_evaluated_tag;
+    Kpush;        (* stk = [Cfxe_t|fcofix|res]::res::ai::args::ra::... *)
+    Kacc 2;
+    Ksetfield 2;  (* ai = [At|accumulate|envofs|[Cfxe_t|fcofix|res]|args];
+                     stk = res::ai::args::ra::... *)
+    Kacc 0;       (* accu = res *)
+    Kreturn (ar + 2) ].
 
 (** [Vmbytegen.push_local]: a new variable on the stack at position
     [sz + 1]. *)
@@ -633,6 +672,53 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
       fv <- get_fv ;; set_fv fv0 ;;; set_max max0 ;;;
       compile_fv cenv (fv_rev fv) sz
         (Kclosurerec (size fv) init lbl_types lbl_bodies :: cont)
+
+  | Lcofix init defs =>
+      let ndef := #|defs| in
+      (* the shared table of free variables [rfv] *)
+      fv0 <- get_fv ;; max0 <- get_max ;;
+      set_fv empty_fv ;;;
+      (* Compiling types *)
+      lbl_types <-
+        (fix loop (ds : list (lambda * lambda)) : M (list label) :=
+           match ds with
+           | [] => ret []
+           | (ty, _) :: ds =>
+               set_max 0 ;;;
+               fcode <- compile_lam (comp_env_cofix_type ndef) ty 0 [Kstop] ;;
+               mx <- get_max ;;
+               let fcode := ensure_stack_capacity mx fcode in
+               '(lbl, fcode) <- label_code fcode ;;
+               push_fun fcode ;;;
+               lbls <- loop ds ;;
+               ret (lbl :: lbls)
+           end) defs ;;
+      (* Compiling bodies *)
+      lbl_bodies <-
+        (fix loop (ds : list (lambda * lambda)) : M (list label) :=
+           match ds with
+           | [] => ret []
+           | (_, bd) :: ds =>
+               let ar := #|fst (decompose_Llam bd)| in
+               set_max 0 ;;;
+               lbl <- new_label ;;
+               (* 4 stack slots are needed to update the cofix when forced *)
+               set_max_stack_size (ar + 4) ;;;
+               cont1 <- (match bd with
+                         | Llam _ body =>
+                             compile_lam (comp_env_cofix ndef ar) body (ar + 1) (cont_cofix ar)
+                         | _ => compile_lam (comp_env_cofix ndef ar) bd (ar + 1) (cont_cofix ar)
+                         end) ;;
+               mx <- get_max ;;
+               let cont1 := ensure_stack_capacity mx cont1 in
+               push_fun (add_grab (ar + 1) lbl cont1) ;;;
+               lbls <- loop ds ;;
+               ret (lbl :: lbls)
+           end) defs ;;
+      fv <- get_fv ;; set_fv fv0 ;;; set_max max0 ;;;
+      set_max_stack_size (sz + size fv + ndef + 2) ;;;
+      compile_fv cenv (fv_rev fv) sz
+        (Kclosurecofix (size fv) init lbl_types lbl_bodies :: cont)
   end.
 
 End CompileLam.

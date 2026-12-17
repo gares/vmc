@@ -134,6 +134,9 @@ Definition emit_instr (i : instruction) : list item :=
          the bodies relative to the first of them *)
       [Word (op CLOSUREREC); Zn #|lbl_bodies|; Zn nfv; Zn init]
       ++ out_table lbl_types 0 ++ out_table lbl_bodies 0
+  | Kclosurecofix nfv init lbl_types lbl_bodies =>
+      [Word (op CLOSURECOFIX); Zn #|lbl_bodies|; Zn nfv; Zn init]
+      ++ out_table lbl_types 0 ++ out_table lbl_bodies 0
   | Kconst (Const_b0 i) =>
       if is_immed i then
         if (i <=? 3)%nat then [Word (op CONST0 + Z.of_nat i)]
@@ -157,6 +160,7 @@ Definition emit_instr (i : instruction) : list item :=
   | Kfield n =>
       if (n <=? 1)%nat then [Word (op GETFIELD0 + Z.of_nat n)]
       else [Word (op GETFIELD); Zn n]
+  | Ksetfield n => [Word (op SETFIELD); Zn n]
   | Kensurestackcapacity size => [Word (op ENSURESTACKCAPACITY); Zn size]
   | Kproj n => [Word (op PROJ); Zn n]
   | Kgetglobal kn => [Word (op GETGLOBAL); Slot (Reloc_getglobal kn)]
