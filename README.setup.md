@@ -499,6 +499,17 @@ exported every 5 s, metrics every 60 s).
 If the collector is not running, Claude Code works normally; telemetry for that
 period is lost, while the hook log is unaffected.
 
+If the hook log grows but `telemetry/otel.jsonl` does not while the collector
+is running, check whether the session has the variables:
+`env | grep ENABLE_TELEMETRY` (typed as `! env | grep ENABLE_TELEMETRY` in
+Claude Code) must print `CLAUDE_CODE_ENABLE_TELEMETRY=1` (the `OTEL_*`
+variables are not shown to the commands of a session). If it prints nothing,
+the `env` block of `.claude/settings.json` was not applied: start Claude Code through
+[otel/claude.sh](otel/claude.sh), which sets them in the environment first:
+```bash
+otel/claude.sh              # or: otel/claude.sh --continue
+```
+
 ### Reading the data
 
 Totals from the hook log:
