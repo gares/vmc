@@ -6,7 +6,8 @@
     only grow), the code produced ends with the continuation ([sfx]), the
     shape of the code of a match ([const_loop], [block_loop]) and of a
     block of fixpoints ([fix_type_loop], [fix_body_loop],
-    [compile_lam_fix_spec]), the scope of the free variables and the first
+    [compile_lam_fix_spec]) or of cofixpoints ([cofix_type_loop],
+    [cofix_body_loop]), the scope of the free variables and the first
     instruction of compiled code. *)
 
 From Stdlib Require Import List ZArith Arith Lia.
@@ -522,6 +523,99 @@ refine (conj _ (conj _ (conj _ (conj Ee (conj Ef (conj _ (conj _ (conj _ H))))))
 all: by rw /= ?Fva ?Fa ?La.
 Qed.
 
+(** ** The cofixpoint case of [compile_lam], with its loops as top-level
+    functions *)
+
+(** The loop over the types of a block of [ndef] cofixpoints, as
+    [fix_type_loop], in [comp_env_cofix_type ndef]. *)
+Definition cofix_type_loop (env : glob_env) (ndef : nat) :
+    list (lambda * lambda) -> M (list label) :=
+  fix loop (ds : list (lambda * lambda)) : M (list label) :=
+           match ds with
+           | [] => ret []
+           | (ty, _) :: ds =>
+               set_max 0 ;;;
+               fcode <- compile_lam env (comp_env_cofix_type ndef) ty 0 [Kstop] ;;
+               mx <- get_max ;;
+               let fcode := ensure_stack_capacity mx fcode in
+               '(lbl, fcode) <- label_code fcode ;;
+               push_fun fcode ;;;
+               lbls <- loop ds ;;
+               ret (lbl :: lbls)
+           end.
+
+(** The loop over the bodies of a block of [ndef] cofixpoints: each body,
+    [b] under the abstraction [ids] ([decompose_Llam]), is compiled at
+    depth [#|ids| + 1] in [comp_env_cofix ndef #|ids|] with the
+    continuation [cont_cofix #|ids|], with its own maximal stack size, and
+    pushed with its [add_grab (#|ids| + 1)] header. *)
+Definition cofix_body_loop (env : glob_env) (ndef : nat) :
+    list (lambda * lambda) -> M (list label) :=
+  fix loop (ds : list (lambda * lambda)) : M (list label) :=
+           match ds with
+           | [] => ret []
+           | (_, bd) :: ds =>
+               let ar := #|fst (decompose_Llam bd)| in
+               set_max 0 ;;;
+               lbl <- new_label ;;
+               set_max_stack_size (ar + 4) ;;;
+               cont1 <- (match bd with
+                         | Llam _ body =>
+                             compile_lam env (comp_env_cofix ndef ar) body (ar + 1) (cont_cofix ar)
+                         | _ => compile_lam env (comp_env_cofix ndef ar) bd (ar + 1) (cont_cofix ar)
+                         end) ;;
+               mx <- get_max ;;
+               let cont1 := ensure_stack_capacity mx cont1 in
+               push_fun (add_grab (ar + 1) lbl cont1) ;;;
+               lbls <- loop ds ;;
+               ret (lbl :: lbls)
+           end.
+
+(** The code compiled for a body [bd] of [cofix_body_loop]. *)
+Lemma cofix_body_match env ndef ar bd :
+  match bd with
+  | Llam _ body => compile_lam env (comp_env_cofix ndef ar) body (ar + 1) (cont_cofix ar)
+  | _ => compile_lam env (comp_env_cofix ndef ar) bd (ar + 1) (cont_cofix ar)
+  end = compile_lam env (comp_env_cofix ndef ar) (snd (decompose_Llam bd)) (ar + 1) (cont_cofix ar).
+Proof. by case: bd. Qed.
+
+Lemma compile_lam_cofix env cenv init defs sz cont :
+  compile_lam env cenv (Lcofix init defs) sz cont =
+  (set_max_stack_size sz ;;;
+      let ndef := #|defs| in
+      fv0 <- get_fv ;; max0 <- get_max ;;
+      set_fv empty_fv ;;;
+      lbl_types <- cofix_type_loop env ndef defs ;;
+      lbl_bodies <- cofix_body_loop env ndef defs ;;
+      fv <- get_fv ;; set_fv fv0 ;;; set_max max0 ;;;
+      set_max_stack_size (sz + size fv + ndef + 2) ;;;
+      compile_fv cenv (fv_rev fv) sz
+        (Kclosurecofix (size fv) init lbl_types lbl_bodies :: cont)).
+Proof. reflexivity. Qed.
+
+(** Running the cofixpoint case, as [compile_lam_fix_inv]. *)
+Lemma compile_lam_cofix_inv env cenv init defs sz cont st code st' :
+  compile_lam env cenv (Lcofix init defs) sz cont st = (code, st') ->
+  exists lts lbs s0 s01 s1 s2,
+    cs_fv s0 = empty_fv /\ cs_funs s0 = cs_funs st /\ cs_lbl s0 = cs_lbl st /\
+    cofix_type_loop env #|defs| defs s0 = (lts, s01) /\
+    cofix_body_loop env #|defs| defs s01 = (lbs, s1) /\
+    cs_fv s2 = cs_fv st /\ cs_funs s2 = cs_funs s1 /\ cs_lbl s2 = cs_lbl s1 /\
+    compile_fv cenv (fv_rev (cs_fv s1)) sz
+      (Kclosurecofix (size (cs_fv s1)) init lts lbs :: cont) s2 = (code, st').
+Proof.
+rw compile_lam_cofix /bind /get_fv /get_max /set_fv /set_max.
+case Ea: (set_max_stack_size sz st) => [[] sa] /=.
+case Ee: (cofix_type_loop env #|defs| defs _) => [lts se].
+case Ef: (cofix_body_loop env #|defs| defs se) => [lbs sf] /=.
+case Eg: (set_max_stack_size _ _) => [[] sg] H.
+have [Fva [Fa La]] := set_max_stack_size_st _ _ _ Ea.
+have [Fvg [Fg Lg]] := set_max_stack_size_st _ _ _ Eg.
+do 6 eexists.
+refine (conj _ (conj _ (conj _ (conj Ee (conj Ef (conj _ (conj _ (conj _ H)))))))).
+all: by rw /= ?Fvg ?Fg ?Lg ?Fva ?Fa ?La.
+Qed.
+
 (** ** Monotonicity of the compiler state *)
 
 Arguments mono {A} m : simpl never.
@@ -621,6 +715,37 @@ apply: mono_bind => [|lbls]; last exact: mono_ret.
 by apply: IH => d Hd; apply: H; right.
 Qed.
 
+Lemma mono_cofix_type_loop ndef defs :
+  (forall d, In d defs -> forall cenv sz cont, mono (compile_lam env cenv d.1 sz cont)) ->
+  mono (cofix_type_loop env ndef defs).
+Proof.
+elim: defs => [|[ty bd] defs IH] H /=; first exact: mono_ret.
+apply: mono_bind => [|_]; first exact: mono_set_max.
+apply: mono_bind => [|fcode]; first exact: (H (ty, bd) (or_introl erefl)).
+apply: mono_bind => [|mx]; first exact: mono_get_max.
+apply: mono_bind => [|[lbl fc]]; first exact: mono_label_code.
+apply: mono_bind => [|_]; first exact: mono_push_fun.
+apply: mono_bind => [|lbls]; last exact: mono_ret.
+by apply: IH => d Hd; apply: H; right.
+Qed.
+
+Lemma mono_cofix_body_loop ndef defs :
+  (forall d, In d defs -> forall cenv sz cont,
+     mono (compile_lam env cenv (snd (decompose_Llam d.2)) sz cont)) ->
+  mono (cofix_body_loop env ndef defs).
+Proof.
+elim: defs => [|[ty bd] defs IH] H /=; first exact: mono_ret.
+have Hb := H (ty, bd) (or_introl erefl); rw /= in Hb.
+apply: mono_bind => [|_]; first exact: mono_set_max.
+apply: mono_bind => [|lbl]; first exact: mono_new_label.
+apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+apply: mono_bind => [|c1]; first by rw cofix_body_match; exact: Hb.
+apply: mono_bind => [|mx]; first exact: mono_get_max.
+apply: mono_bind => [|_]; first exact: mono_push_fun.
+apply: mono_bind => [|lbls]; last exact: mono_ret.
+by apply: IH => d Hd; apply: H; right.
+Qed.
+
 Lemma compile_lam_mono r t sz cont : mono (compile_lam env r t sz cont).
 Proof.
 elim/lambda_ind': t r sz cont.
@@ -697,11 +822,21 @@ elim/lambda_ind': t r sz cont.
 - move=> p c IHc r sz cont /=.
   apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
   exact: IHc.
-- (* TODO cofix: the Lcofix case, as the Lfix case (loops over the types
-     and the bodies, then compile_fv) *)
-  admit.
+- move=> init defs /Forall_forall IH r sz cont st x st'.
+  move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [F0 [Fu0 [L0 [Et [Eb [F2 [Fu2 [L2 Ec]]]]]]]]]]]]]] Hok.
+  have Hok0 : fv_ok s0 by rw /fv_ok F0.
+  have [Le1 Hok01] := mono_cofix_type_loop #|defs| defs
+    (fun d Hd => proj1 (IH d Hd)) _ _ _ Et Hok0.
+  have [Le2 Hok1] := mono_cofix_body_loop #|defs| defs
+    (fun d Hd => proj2 (proj2 (IH d Hd))) _ _ _ Eb Hok01.
+  have Hok2 : fv_ok s2 by rw /fv_ok F2.
+  have [Le3 Hok3] := mono_compile_fv _ _ _ _ _ _ _ Ec Hok2.
+  split => //; apply: st_le_trans Le3.
+  have [_ [[fs Efs] Ll]] := st_le_trans _ _ _ Le1 Le2.
+  split; first by exists []; rw F2.
+  by split; [exists fs; rw Fu2 Efs Fu0|lia].
 - by move=> kn r sz cont /=; mono_tac.
-Admitted.
+Qed.
 
 End Mono.
 
@@ -1011,11 +1146,13 @@ elim/lambda_ind': t r sz cont st code st'.
   exact: sfx_comp (sfx_app Y _) (sfx_cons _ _).
 - move=> p c IHc r sz cont st code st' /= H; binv H.
   exact: sfx_comp (IHc _ _ _ _ _ _ H) (sfx_cons _ _).
-- (* TODO cofix: the Lcofix case, as the Lfix case *)
-  admit.
+- move=> init defs _ r sz cont st code st'.
+  move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
+  have [Y ->] := compile_fv_sfx _ _ _ _ _ _ _ Ec.
+  exact: sfx_comp (sfx_app Y _) (sfx_cons _ _).
 - move=> kn r sz cont st code st' /= H.
   by binv H; move: H => [= <- _]; exact: sfx_cons.
-Admitted.
+Qed.
 
 (** Free variables of a function body are in its scope. *)
 Definition fv_in (B : nat) (d : fv_elem) : Prop := let '(FVrel j) := d in 1 <= j <= B.
@@ -1213,6 +1350,38 @@ apply: pres_bind => [|lbls]; last by apply: pres_keep; exact: keep_ret.
 by apply: IH => d Hd; apply: H; right.
 Qed.
 
+Lemma pres_cofix_type_loop Q ndef defs :
+  (forall d, In d defs -> pres Q (compile_lam env (comp_env_cofix_type ndef) d.1 0 [Kstop])) ->
+  pres Q (cofix_type_loop env ndef defs).
+Proof.
+elim: defs => [|[ty bd] defs IH] H /=; first by apply: pres_keep; exact: keep_ret.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max.
+apply: pres_bind => [|fcode]; first exact: (H (ty, bd) (or_introl erefl)).
+apply: pres_bind => [|mx]; first by apply: pres_keep; exact: keep_get_max.
+apply: pres_bind => [|[lbl fc]]; first by apply: pres_keep; exact: keep_label_code.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_push_fun.
+apply: pres_bind => [|lbls]; last by apply: pres_keep; exact: keep_ret.
+by apply: IH => d Hd; apply: H; right.
+Qed.
+
+Lemma pres_cofix_body_loop Q ndef defs :
+  (forall d, In d defs -> exists ids b, decompose_Llam d.2 = (ids, b) /\
+     pres Q (compile_lam env (comp_env_cofix ndef #|ids|) b (#|ids| + 1) (cont_cofix #|ids|))) ->
+  pres Q (cofix_body_loop env ndef defs).
+Proof.
+elim: defs => [|[ty bd] defs IH] H /=; first by apply: pres_keep; exact: keep_ret.
+have [ids [b [/= Ebd Hb]]] := H (ty, bd) (or_introl erefl).
+rw cofix_body_match Ebd /=.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max.
+apply: pres_bind => [|lbl]; first by apply: pres_keep; exact: keep_new_label.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+apply: pres_bind => [|c1]; first exact: Hb.
+apply: pres_bind => [|mx]; first by apply: pres_keep; exact: keep_get_max.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_push_fun.
+apply: pres_bind => [|lbls]; last by apply: pres_keep; exact: keep_ret.
+by apply: IH => d Hd; apply: H; right.
+Qed.
+
 (** The free variables of compiled code are in scope (the table is
     extended with variables in [1, B]). *)
 Lemma compile_lam_pres r t sz cont B :
@@ -1317,12 +1486,31 @@ elim/lambda_ind': t r sz cont B.
 - move=> p c IHc r sz cont B /= Hc.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   exact: IHc.
-- (* TODO cofix: the Lcofix case, as the Lfix case *)
-  admit.
+- move=> init defs /Forall_forall IH r sz cont B /= /andP [_ /forallb_forall Hdefs] st code st'.
+  move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [F0 [_ [_ [Et [Eb [F2 [_ [_ Ec]]]]]]]]]]]]]] HB.
+  set n := nb_stack r + (#|pos_rec r| + B).
+  have HT : forall d, In d defs ->
+      pres (Pfv n) (compile_lam env (comp_env_cofix_type #|defs|) d.1 0 [Kstop]).
+    move=> [ty bd] Hd; have := Hdefs _ Hd; have [/= IHt _] := IH _ Hd.
+    by move=> /andP [Ht _]; apply: IHt.
+  have HB' : forall d, In d defs -> exists ids b, decompose_Llam d.2 = (ids, b) /\
+      pres (Pfv n) (compile_lam env (comp_env_cofix #|defs| #|ids|) b (#|ids| + 1)
+                      (cont_cofix #|ids|)).
+    move=> [ty bd] Hd; have [_ [_ /= IHb]] := IH _ Hd.
+    have /= /andP [_ Hbd] := Hdefs _ Hd.
+    case Ebd: (decompose_Llam bd) IHb => [ids b] /= IHb.
+    exists ids, b; split => //; apply: IHb.
+    rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
+    by congr (wf_lam _ _ = true); rw /n; lia.
+  have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
+  have H1 := pres_cofix_type_loop (Pfv n) #|defs| defs HT _ _ _ Et H0.
+  have H2 := pres_cofix_body_loop (Pfv n) #|defs| defs HB' _ _ _ Eb H1.
+  apply: (compile_fv_pres _ _ _ _ B _ _ _ _ Ec); first exact: H2.
+  by rw F2.
 - move=> kn r sz cont B /= _.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   by apply: pres_keep; exact: keep_ret.
-Admitted.
+Qed.
 
 Lemma compile_lam_scope r t sz cont st code st' B :
   wf_lam (nb_stack r + (#|pos_rec r| + B)) t -> compile_lam env r t sz cont st = (code, st') ->
@@ -1342,12 +1530,17 @@ Definition entry_instr (i : instruction) : bool :=
 Definition head_ok (c : bytecodes) : Prop := exists i k, c = i :: k /\ entry_instr i.
 
 (** In the compilation environments of the compiler, the functions of a
-    block of fixpoints are accessed by OFFSETCLOSURE ([comp_env_fix]; no
-    function in the other environments). *)
+    block of fixpoints are accessed by OFFSETCLOSURE ([comp_env_fix]), the
+    cofixpoints of a block by ENVACC ([comp_env_cofix]); no recursive
+    variable in the other environments. *)
 Definition rec_ok (r : comp_env) : bool :=
-  forallb (fun k => if k is Koffsetclosure _ then true else false) (pos_rec r).
+  forallb (fun k => match k with Koffsetclosure _ | Kenvacc _ => true | _ => false end)
+    (pos_rec r).
 
 Lemma rec_ok_fix ndef ar : rec_ok (comp_env_fix ndef ar).
+Proof. by rw /rec_ok /= forallb_map; apply/forallb_forall. Qed.
+
+Lemma rec_ok_cofix ndef ar : rec_ok (comp_env_cofix ndef ar).
 Proof. by rw /rec_ok /= forallb_map; apply/forallb_forall. Qed.
 
 Lemma pos_rel_entry i r sz st k st' :
@@ -1433,7 +1626,15 @@ move=> Hr; elim/lambda_ind': t n sz cont st code st'.
   by apply: compile_fv_head Hr _ Ec; exists (Kclosurerec (size (cs_fv s1)) init lts lbs), cont.
 - move=> p c IHc n sz cont st code st' /= Hc H; binv H.
   exact: IHc _ _ _ _ _ _ Hc H.
-- (* TODO cofix: the Lcofix case, as the Lfix case *)
+- (* TODO cofix: the Lcofix case does not hold with this [entry_instr]: the
+     code of a cofixpoint without free variables starts with
+     [Kclosurecofix], which [entry_instr] rejects. With
+     [entry_instr (Kclosurecofix _ _ _ _) = true] the case is proved by
+       move=> init defs _ n sz cont st code st' _.
+       move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
+       by apply: compile_fv_head Hr _ Ec; exists (Kclosurecofix (size (cs_fv s1)) init lts lbs), cont.
+     but the users of [entry_instr] ([Sim.entry_decode],
+     [ConvL3Code.entry_instr_free]) then need a CLOSURECOFIX case. *)
   admit.
 - move=> kn n sz cont st code st' _ /= H; binv H; move: H => [= <- _].
   by exists (Kgetglobal kn), cont.

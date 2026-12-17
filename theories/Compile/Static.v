@@ -172,25 +172,19 @@ Lemma lcheck_succ q d p :
   match d with
   | Iapply _ | Iappterm _ _ | Ireturn _ | Iaccumulate | Istop | Iswitch _ _ | Ibranch _
   | Ipushacc _ | Ipushfields _ | Iclosure _ _ | Ipush_retaddr _ | Igrab _ | Igrabneg _
-  | Iclosurerec _ _ _ _ | Imakeswitchblock _ _ _ _ | Igrabrec _
+  | Iclosurerec _ _ _ _ | Iclosurecofix _ _ _ _ | Imakeswitchblock _ _ _ _ | Igrabrec _
   | Iconst _ | Ipushconst _ | Iensurestackcapacity _ | Imakeaccu _ => False
   | _ => True
   end -> lcheck B c q.
 Proof.
-(* TODO cofix: expected to hold: to be redone with cofixpoints and the store (old proof below) *)
-Admitted.
-(* OLD PROOF: move=> Hd Hp. rw /lcheck Hd. by case: d {Hd}. Qed.
-*)
+move=> Hd Hp. rw /lcheck Hd. by case: d {Hd}. Qed.
 
 Lemma emit_instr_lcheck i q rest :
   kok i -> (forall x, i <> Klabel x) -> placed q (emit_instr i ++ rest) ->
   B (q + isize (emit_instr i)) -> lcheck B c q.
 Proof.
-(* TODO cofix: expected to hold: to be redone with cofixpoints and the store (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> Hk Hl Hp HB.
-case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n|kn];
+case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|kn];
   move=> Hk Hl Hp HB; try discriminate Hk.
 all: try by case: (Hl x).
 all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- _ =>
@@ -199,6 +193,10 @@ all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- 
 - (* Kclosurerec *)
   have Hlen : #|lt| = #|lb| by apply/Nat.eqb_eq.
   have [Hd _] := decode_closurerec ge c gd lpos nf init lt lb q rest Hlen Hp.
+  rw /lcheck Hd. split=> //. split; apply/forallb_forall => p /in_map_iff [l [<- _]]; exact: HBl.
+- (* Kclosurecofix *)
+  have Hlen : #|lt| = #|lb| by apply/Nat.eqb_eq.
+  have [Hd _] := decode_closurecofix ge c gd lpos nf init lt lb q rest Hlen Hp.
   rw /lcheck Hd. split=> //. split; apply/forallb_forall => p /in_map_iff [l [<- _]]; exact: HBl.
 - (* Kconst *)
   case: cst Ei Hk Hl Hp HB => [k|s|ind|v] Ei Hk Hl Hp HB; last 3 first.
@@ -238,7 +236,6 @@ all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- 
   move: Hp HB; cbn [emit_instr] => /placed_app [Hp _] HB.
   have [id [_ Hd]] := decode_getglobal ge c gd lpos _ q Hp. by rw /lcheck Hd.
 Qed.
-*)
 
 Lemma lcheck_of_decode q d p :
   decode c (Cpos q) = Some (d, p) -> B p ->
@@ -257,9 +254,6 @@ Lemma step1_lcheck l q rest :
   placed q ((step1 l).1 ++ rest) -> B (q + isize (step1 l).1) ->
   (exists x, (step1 l).1 = [Ldef x]) \/ lcheck B c q.
 Proof.
-(* TODO cofix: expected to hold: to be redone with cofixpoints and the store (old proof below) *)
-Admitted.
-(* OLD PROOF:
 case: l => [//|i l] /Forall_cons_iff [Hi Hl] _.
 have Hdef : ~~ (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end) ->
     step1 (i :: l) = (emit_instr i, l) by case: i {Hi}.
@@ -267,7 +261,7 @@ have Hemit : forall J, kok J -> (forall x, J <> Klabel x) ->
     placed q (emit_instr J ++ rest) -> B (q + isize (emit_instr J)) -> lcheck B c q.
 { move=> J HJ HJl Hp HB. exact: emit_instr_lcheck HJ HJl Hp HB. }
 case Hc: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end); last first.
-{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?||?|?|?] Hi;
+{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?|?||?|?|?] Hi;
     try by left; exists x.
   all: try discriminate Hi.
   all: move=> Hp HB; right; refine (Hemit _ Hi _ Hp HB); move=> x0 E; discriminate E. }
@@ -275,7 +269,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
 - (* Kpush *)
   case: l Hl => [|i l] Hl.
   { move=> Hp HB. right. exact: (Hemit Kpush). }
-  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n|kn] Hl;
+  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|kn] Hl;
     try by move=> Hp HB; right; exact: (Hemit Kpush).
   + (* Kacc *)
     rw /=. case: push_acc_chain => nb c'. case: (_ || _) => Hp HB; right.
@@ -308,7 +302,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
     exact: (lcheck_of_decode _ _ _ Hd).
 - (* Kpop *)
   case: l Hl => [|i l] Hl; first by move=> Hp HB; right; exact: (Hemit (Kpop n)).
-  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'||n'|n'|kn'] Hl;
+  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'|n'||n'|n'|kn'] Hl;
     try by move=> Hp HB; right; exact: (Hemit (Kpop n)).
   move=> Hp HB; right. exact: (Hemit (Kreturn n)).
 - (* Kpushfields *)
@@ -316,7 +310,6 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
   rw /=.
   case: is_accu_dead => Hp HB; right; [exact: (Hemit (Kfield 0))|exact: (Hemit (Kpushfields 1))].
 Qed.
-*)
 
 (** The windows of [kok] code. *)
 Lemma wins_lcheck W q0 rest :
