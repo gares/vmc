@@ -3,7 +3,9 @@
 # ($VMBUILD/prefix-stock if built, else the switch's) and on the builds of scripts/vmbuild.sh (tools/vmbuild/vmbench.py).
 #
 # Usage: scripts/vmbench.sh [VARIANT...]   (default: switch hybrid, if built)
-# Environment: VMBUILD (as scripts/vmbuild.sh), RUNS (default 5).
+# Environment: VMBUILD (as scripts/vmbuild.sh), RUNS (default 5),
+#   WORKLOADS (names of tools/vmbuild/bench/*.v to run, without .v, separated
+#   by spaces; default all of them).
 # Run it on an otherwise idle machine.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,5 +17,11 @@ eval "$(opam env --switch="$main" --set-switch)"
 # built, else the switch's Rocq (which may be another version).
 if [ -x "$VMBUILD/prefix-stock/bin/rocq" ]; then rocqs=(stock="$VMBUILD/prefix-stock"); else rocqs=(stock=stock); fi
 for v in "$@"; do rocqs+=("$v=$VMBUILD/prefix-$v"); done
+files=()
+if [ -n "${WORKLOADS:-}" ]; then
+  for w in $WORKLOADS; do files+=("$repo/tools/vmbuild/bench/$w.v"); done
+else
+  files=("$repo"/tools/vmbuild/bench/*.v)
+fi
 python3 -I "$repo/tools/vmbuild/vmbench.py" -n "${RUNS:-5}" --work "$VMBUILD/bench" \
-  "$repo"/tools/vmbuild/bench/*.v -- "${rocqs[@]}"
+  "${files[@]}" -- "${rocqs[@]}"

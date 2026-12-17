@@ -125,6 +125,51 @@ others: no call to any `step_` function or `vm_fix.c` helper is left in
 `rocq_interprete`, only `rocq_makeswitchblock_cofix` (inlined too since the
 MAKEACCU rebuild, below).
 
+### A second machine, and the Four Color Theorem (9.3.1, 81 handlers; 2026-12-17)
+
+These measurements were made on a different machine: an Intel Core Ultra 7
+255HX (Arrow Lake), 20 cores, with the builds `stock`, `switch` and
+`hybrid-regs` made again at the 9.3.1 pin. They are the numbers of the
+project's web page (`docs/index.html`).
+
+The four workloads of the web page, median of 7 runs, seconds. `int63.v` is
+left out because it runs primitive integers, which are outside the verified
+fragment, and `nat_fib.v` is left out of the page too:
+
+| Workload | stock | switch | hybrid-regs | hybrid-regs vs stock | switch vs stock |
+|---|---|---|---|---|---|
+| binary | 0.975 | 1.049 | 1.014 | 1.04× | 1.08× |
+| church | 0.721 | 0.788 | 0.769 | 1.07× | 1.09× |
+| list_sort | 1.559 | 1.660 | 1.654 | 1.06× | 1.06× |
+| open_terms | 0.843 | 0.865 | 0.860 | 1.02× | 1.03× |
+
+On this machine `switch` dispatch costs 3–9%, against 3–26% on the
+i7-1165G7, and `hybrid-regs` is as fast as `switch` or slightly faster.
+
+The Four Color Theorem (`coq-fourcolor` 1.4.3, with MathComp 2.6), measured
+by `scripts/vmbench-fourcolor.sh` with 3 runs and 8 parallel jobs: every one
+of its 119 files is compiled again on each build, against the copy installed
+in the switch. The time is CPU time (user + system), summed over the files,
+median of 3 runs:
+
+| Build | All files | The 49 `job*.v` files |
+|---|---|---|
+| stock | 2024.3 s | 1721.0 s |
+| switch | 2026.8 s (1.00×) | 1723.4 s (1.00×) |
+| hybrid-regs | 2015.8 s (1.00×) | 1716.3 s (1.00×) |
+
+The three builds differ by less than 0.5% within each run, while the runs
+themselves vary by about 8% (all runs: stock 2104.9, 2024.3, 1948.9; switch
+2101.8, 2026.8, 1954.7; hybrid-regs 2095.2, 2015.8, 1944.0). The `job*.v`
+files prove configurations reducible with `exact <: isT` (a `vm_cast`): 22 of
+the 22.5 seconds of `job499to502.v` are its `Qed`, where the kernel runs the
+VM, and 39 of 40 stack samples taken with gdb during that `Qed` are in
+`rocq_interprete` (the other one in the garbage collector). So the time is
+spent in the interpreter, yet the dispatch technique makes no measurable
+difference. A likely reason is that this computation walks large data
+structures and is limited by memory accesses rather than by dispatch; this
+has not been measured.
+
 ### Rooting, the cofix path and the dispatch alignment (9.3.1, 81 handlers)
 
 In `hybrid-nosync`/`hybrid-regs` the struct's `global_data` and `atom_tbl`
@@ -240,6 +285,9 @@ scripts/vmbuild.sh switch            # and: hybrid, hybrid-lto, hybrid-inline,
 scripts/vmbuild.sh hybrid-regs       #      hybrid-nosync, hybrid-regs(-env,-pcsp)
 scripts/vmtest.sh vm switch hybrid hybrid-regs
 RUNS=7 scripts/vmbench.sh switch hybrid hybrid-regs
+WORKLOADS="binary church list_sort open_terms" RUNS=7 scripts/vmbench.sh switch hybrid-regs
+opam install --switch=. coq-fourcolor     # once
+RUNS=3 JOBS=8 scripts/vmbench-fourcolor.sh stock switch hybrid-regs
 # experiments: build hybrid-regs with VMC_GLUE=rootall|nocofix or
 # VMC_CFLAGS=..., then rename $VMBUILD/prefix-hybrid-regs to keep it
 ```

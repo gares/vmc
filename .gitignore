@@ -13,3 +13,4 @@
 /.claude/worktrees/
 .lia.cache
 .nia.cache
+__pycache__/
