@@ -17,10 +17,10 @@ overview of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [SimCompile.v](SimCompile.v) | Facts about `compile_lam` that the proof needs, such as the conditions `wf_lam` on the terms it compiles. |
 | [SimEmit.v](SimEmit.v) | The part of the proof about peephole optimisations: an instruction made by merging two instructions behaves like the two together. |
 | [SimLabels.v](SimLabels.v) | Proves that each label in the compiled code is defined exactly once. |
-| [Sim.v](Sim.v) | The main simulation proof (`sim`). It defines `vrel`, which relates a value of the lambda language to a value of the machine. |
+| [Sim.v](Sim.v) | The main simulation (`sim_sl`, `sim`). It defines `vrelW W`, which relates a value of the lambda language to a value of the machine in a world `W` (what each cell of the machine's store denotes: a cofixpoint), the store invariant `store_invW`, their monotonicity in the world (`vrelW_mono`, `store_invW_app`, `store_invW_set`), and the statements of the simulation: `P_evalW`, `P_argsW`, `P_applyW`, `P_forceW`. The cofixpoint cases (`sim_cofix`, `sim_force_cofix`, ...) and the proofs that predate the store are admitted, marked `TODO cofix`. |
 | [SimProgram.v](SimProgram.v) | The simulation for whole programs (`compile_program_correct`), and the proof that the machine never gets stuck on them (`compile_program_safe`). Also proves that a halted run has a unique result (`star_halt_det`). |
 | [SimTyped.v](SimTyped.v) | Removes the two premises of the simulation that the VM leaves to typing, the number of fields of a matched block and the tag (below 245) of a projected block, using typing (`compile_program_correct_typed`). |
-| [SimBack.v](SimBack.v) | The converse for termination: if the machine stops, then the evaluation of the lambda code terminates (`compile_program_terminates`). |
+| [SimBack.v](SimBack.v) | The converse for termination: if the machine stops, then the evaluation of the lambda code terminates (`compile_program_terminates`). Defines `wrong`, a stuck evaluation, with `wrong_force` for a cofixpoint whose forcing is stuck. |
 | [Progress.v](Progress.v) | Proves that the code of a well-typed term never gets stuck (`vm_not_wrong`). |
 | [Static.v](Static.v) | Computes where instructions start in compiled programs, and proves that this set passes the check of `Machine/CodeBound.v`. |
 | [StaticSyn.v](StaticSyn.v) | Facts about the shape of the symbolic code, used by `Static.v` (for example `wf_branches`). |

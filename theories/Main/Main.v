@@ -87,7 +87,7 @@
       constants are not foreign words in field 1 and not [Vinfix] values,
       as [gd_tailcall] / [gd_noinfix] of Refine/Sim.v require (a constant
       whose value is a fixpoint is out of the L3 model).
-    - [Hcs1], [Hcs2] ([Sim.const_slots] at [noslot]): the global data that
+    - [Hcs1], [Hcs2] ([const_slots] at [noslot]): the global data that
       the loader puts in the slot of each constant the program names are
       related ([vrel]) to the constant's L1 value: [Vmsymtable]'s linking
       (a loader hypothesis). [Pi] is the linked code image (Slice.v): the

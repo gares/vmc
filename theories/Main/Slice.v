@@ -100,7 +100,7 @@
     the program's code at position 0, followed by the code of the bodies
     of the constants the linker loads ([ge_link ge], Bytegen.v's
     [image_segments], as [Vmsymtable.slot_for_getglobal] runs them), with
-    one global data table. [Hcs] ([Sim.const_slots], the loader
+    one global data table. [Hcs] ([const_slots], the loader
     hypothesis: the global data slot of a defined constant holds a value
     [vrel]-related to the L1 value of its body, that of a constant without
     body its accumulator) is stated on this image, so it can hold for

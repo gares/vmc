@@ -1,6 +1,6 @@
 (** * The L1–L2 relation is monotone in the function slots
 
-    [Sim.vrel] is parameterised by the levels [sl] of the function slots
+    [vrel] is parameterised by the levels [sl] of the function slots
     ([vr_slot], [vr_fix_body], [ar_relkey]). A relation that holds with
     the slots [sl] holds with more slots: the conversion test adds the
     functions of a block of fixpoints to the slots when it compares the
@@ -104,7 +104,7 @@ Proof.
   + move=> n acc wacc Hacc; exact: ar_proj (vrel_mono _ _ Hacc).
 Qed.
 
-(** The linking hypothesis ([Sim.const_slots]) is monotone too. *)
+(** The linking hypothesis ([const_slots]) is monotone too. *)
 Lemma const_slots_mono G : const_slots ge c gd lpos ak sl G -> const_slots ge c gd lpos ak sl' G.
 Proof.
 move=> H kn; have [H1 H2] := H kn; split => // m b Hg.

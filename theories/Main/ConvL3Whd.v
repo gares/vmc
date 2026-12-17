@@ -183,7 +183,7 @@ move=> Ha Hr Hb; inversion Ha; subst;
   inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | |]; subst.
   inversion Hws1 as [|? wf ? fargs Hwf Hfargs]; subst.
   exists wacc, a', bf, c0, Values.closure_info, wf, fargs; split => //.
-  split; first by match goal with H : Sim.vrel _ _ _ _ _ _ acc wacc |- _ => exact: H end.
+  split; first by match goal with H : vrel _ _ _ _ _ _ acc wacc |- _ => exact: H end.
   do 2 (split => //); split.
   + eexists; split; first exact: Hwf.
     match goal with Hfc : fix_code _ _ _ _ _ _ _ _, Hwl : is_true (wf_lam _ (Lfix _ _)) |- _ =>

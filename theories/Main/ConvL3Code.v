@@ -3,7 +3,7 @@
     [vconv.ml] reads the code of a closure ([rocq_is_accumulate_code],
     [rocq_kind_of_closure], [rocq_closure_arity], rocq_values.c:27-60;
     Refine/ConvL3.v). For a closure of a compiled program related to an L1
-    closure ([Sim.vrel]: [vr_clos], [vr_partial]), its code is not
+    closure ([vrel]: [vr_clos], [vr_partial]), its code is not
     ACCUMULATE, its kind is [VCfun] and its arity is the L1 arity. *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.

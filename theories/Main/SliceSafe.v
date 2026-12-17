@@ -31,7 +31,7 @@
     Hypotheses on the global constants: [Hmk] ([masks_ok Σ]: no compiled
     body has a mask of unused parameters, or [Σ] has a constant constructor
     of tag 0, Denote.v), [Hcs] (the loaded global data of every constant the program
-    names is related to its L1 value, [Sim.const_slots], on the linked
+    names is related to its L1 value, [const_slots], on the linked
     code image [P], see Slice.v), [Hvb] (the code pointers of the global
     data of the constants point to instruction boundaries of the image,
     the premise of [Static.globals_vb]: closures into the code of the

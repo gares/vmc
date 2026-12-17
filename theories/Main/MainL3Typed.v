@@ -25,7 +25,7 @@
     constant only from the payload of that constant's key, and not from
     the [RelKey n] of the atom table) and [so_fw_code] (foreign
     words are not code pointers), [prog_acc], [prog_int32], the linking of
-    the global constants [so_const_slots] ([Sim.const_slots] at [noslot])
+    the global constants [so_const_slots] ([const_slots] at [noslot])
     and [so_const_gd] ([Slice.const_gd_ok ge]: the global data of the
     constants are not fixpoint values)), [Hmk] (section, [masks_ok Σ]:
     no compiled constant body has a mask, or [Σ] has a constant constructor

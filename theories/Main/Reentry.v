@@ -195,7 +195,7 @@ Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak :
 (** The function slots the values may hold ([Sim.vr_slot]). *)
 Variable (sl : nat -> Prop).
 (** The compiled bodies of the constants, and the linking hypothesis on
-    their global data slots ([Sim.const_slots]). *)
+    their global data slots ([const_slots]). *)
 Variable (G : ctable).
 Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
 

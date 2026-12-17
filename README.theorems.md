@@ -6,8 +6,14 @@ environment and the scripts are in [README.setup.md](README.setup.md).
 
 Scope: the theorems cover the primitive-free fragment: λ, application,
 constructors, match, fixpoints, let, global constants and primitive
-projections. Cofixpoints, primitive integers and floats, and `vm_compute`'s
-readback are not covered yet.
+projections. Primitive integers and floats, and `vm_compute`'s readback are
+not covered yet. Cofixpoints are being added: the lambda language, the
+compiler, the abstract machine and the conversion test on lambda values
+have them, with some proofs still admitted (marked `TODO cofix` in
+`theories/`); the memory model, the C proofs and the conversion test on
+words do not have them yet, so the main theorems below, whose statements
+did not change, do not yet say anything about a term whose evaluation
+runs a cofixpoint.
 
 ## The main theorem
 

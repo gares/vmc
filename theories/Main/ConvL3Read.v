@@ -5,7 +5,7 @@
 
     - [rside]: one side of the comparison as the refinement sees it: the
       program [compile_program ge rs_lam] the words come from, the atom-key
-      map [rs_ak] (of [Sim.vrel]), the L3 representation parameters
+      map [rs_ak] (of [vrel]), the L3 representation parameters
       [rs_acc], [rs_fw] (of [Repr.repr_val]), [rocq_global_data] at
       [rs_gdp], and the code fragments of vm.ml ([rs_stop],
       [rs_popstop]); [rs_side] is the L3 [side] it runs.
@@ -33,7 +33,7 @@
       of functions of a block of fixpoints by the code pointers among its
       fields), and the linking of the global constants: the loaded
       global data of each constant the program names is related to its
-      L1 value under the table [G] ([so_const_slots], [Sim.const_slots]),
+      L1 value under the table [G] ([so_const_slots], [const_slots]),
       and the global data of the constants of [ge] are not fixpoint
       values ([so_const_gd], [Slice.const_gd_ok]; the same for both
       sides, it is a field for convenience). (The reloc table
@@ -183,9 +183,9 @@ Definition rs_side (R : rside) : side :=
     copies of blocks of fixpoints that the comparison has made
     ([Sim.vr_slot], [Sim.vr_fix_body]; [noslot] at the top). *)
 Definition rs_vrel (R : rside) (sl : nat -> Prop) : value -> Values.value -> Prop :=
-  Sim.vrel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
+  vrel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
 Definition rs_arel (R : rside) (sl : nat -> Prop) : atom -> Values.value -> Prop :=
-  Sim.arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
+  arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
 
 Definition rrepr (R : rside) (h : heap) : Values.value -> Model.word -> Prop :=
   Repr.repr_val (rs_acc R) (rs_fw R) h.
