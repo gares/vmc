@@ -97,6 +97,26 @@
       model needs that fix, which the target, Rocq 9.3.1, has (on 9.3.0 it
       would need inductive types with fewer than 245 non-constant
       constructors).
+    - {b Cofixpoints.} [conv_whd] compares two cofixpoints ([cw_cofix]:
+      the VM's [Vcofix (cf, _, None)] / [Vcofix (cf, _, Some args)],
+      vconv.ml:87-90; both unapplied, or applied to the same number of
+      arguments) with [conv_cofix], then the arguments. [conv_cofix]
+      ([ccofix], vconv.ml:214-222) is [check_cofix] (the same cofixpoint
+      [i] of blocks with the same number of cofixpoints) and
+      [reduce_cofix] (vm.ml:99-107): the types run in the environment of
+      the block, and the bodies obtained as [Vmvalues.mk_cofix_body] does:
+      the closure of the body [j], with the cofixpoints of the block
+      replaced by the fresh variables [k .. k + n - 1], applied to ONE
+      argument, a fresh accumulator "self" (the accumulator a forcing
+      would update). The code of a body takes this accumulator and then
+      its parameters, so the result is a closure (GRAB's partial
+      application) for a body with parameters, and the value of the body
+      for a body without ([cofix_body_val]). Types are compared at depth
+      [k], bodies by [conv_val] at depth [k + n]. The memoised result of
+      a forced cofixpoint is ignored by the VM's [whd_val] (vmvalues.ml:
+      326-339), as here. Not modelled: the update of the self accumulator
+      by the code of a body ([cont_cofix], vmbytegen.ml), which nothing
+      reads (L1 has no memoisation, Eval.v).
     - {b Fixpoints, Rocq 9.3.1.} [conv_whd] compares two fixpoints
       ([cw_fix]: unapplied, or applied to the same number of arguments,
       the VM's [Vfix (f, None)] / [Vfix (f, Some args)]; one unapplied
@@ -313,6 +333,18 @@ Definition fix_body_val (ρ : env) (d : lfixdef) : value :=
 Definition fix_bodies (k : nat) (ρ : env) (defs : list lfixdef) : list value :=
   map (fix_body_val (List.rev (fresh k #|defs|) ++ ρ)) defs.
 
+(** [Vmvalues.mk_cofix_body]: the body of a cofixpoint of a block, in the
+    environment [ρ'] (the fresh variables of the cofixpoints of the block,
+    then the environment of the block), applied to its self accumulator
+    only: a closure when the body has parameters, its value otherwise. *)
+Inductive cofix_body_val (G : ctable) (ρ' : env) : lambda * lambda -> value -> Prop :=
+| cbv_fun ty bd ids b :
+    decompose_Llam bd = (ids, b) -> ids <> [] ->
+    cofix_body_val G ρ' (ty, bd) (Vclos ρ' #|ids| b)
+| cbv_val ty bd b v :
+    decompose_Llam bd = ([], b) -> eval G ρ' b v ->
+    cofix_body_val G ρ' (ty, bd) v.
+
 (** [Vm.apply_switch]: running the code of a match on a constructor value;
     the dispatch of [eval_case_int] and [eval_case_block]. *)
 Inductive run_switch (G : ctable) (ρ : env) (brs : lam_branches) : value -> value -> Prop :=
@@ -331,6 +363,7 @@ Context {cf : checker_flags} (Σ : global_env_ext).
 Local Abbreviation eval := (eval (ccode Σ)).
 Local Abbreviation apply := (apply (ccode Σ)).
 Local Abbreviation run_switch := (run_switch (ccode Σ)).
+Local Abbreviation cofix_body_val := (cofix_body_val (ccode Σ)).
 
 (** The reloc table of a match ([sw_annot.rtbl]): the tag and arity of each
     constructor of the matched inductive type, in declaration order. *)
@@ -359,6 +392,9 @@ with conv_whd : conv_pb -> nat -> value -> value -> Prop :=
 | cw_fix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_fix k ρ1 defs1 ρ2 defs2 -> conv_args k args1 args2 ->
     conv_whd pb k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
+| cw_cofix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
+    conv_cofix k ρ1 defs1 ρ2 defs2 -> conv_args k args1 args2 ->
+    conv_whd pb k (Vcofix ρ1 defs1 i args1) (Vcofix ρ2 defs2 i args2)
 | cw_accu pb k a1 args1 a2 args2 h1 stk1 h2 stk2 :
     whd_accu a1 args1 [] = (h1, stk1) -> whd_accu a2 args2 [] = (h2, stk2) ->
     conv_atom pb k h1 stk1 h2 stk2 ->
@@ -392,6 +428,23 @@ with conv_fix : nat -> env -> list lfixdef -> env -> list lfixdef -> Prop :=
     conv_args k vts1 vts2 ->
     conv_args (k + #|defs1|) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
     conv_fix k ρ1 defs1 ρ2 defs2
+
+(** [Vconv.conv_cofix] (the same cofixpoint [i] of both blocks is given
+    by [cw_cofix]): [check_cofix] (same number of cofixpoints), then
+    [reduce_cofix] on both sides (the types run in the environment of the
+    block, the bodies as [mk_cofix_body] gives them, [cofix_body_val]),
+    then the types and the bodies at depth [k + #|defs1|], both by
+    [conv_vect conv_val]. *)
+with conv_cofix : nat -> env -> list (lambda * lambda) -> env -> list (lambda * lambda) -> Prop :=
+| ccofix k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 :
+    #|defs1| = #|defs2| ->
+    Forall2 (fun d vt => eval ρ1 d.1 vt) defs1 vts1 ->
+    Forall2 (fun d vt => eval ρ2 d.1 vt) defs2 vts2 ->
+    conv_args k vts1 vts2 ->
+    Forall2 (cofix_body_val (List.rev (fresh k #|defs1|) ++ ρ1)) defs1 vbs1 ->
+    Forall2 (cofix_body_val (List.rev (fresh k #|defs2|) ++ ρ2)) defs2 vbs2 ->
+    conv_args (k + #|defs1|) vbs1 vbs2 ->
+    conv_cofix k ρ1 defs1 ρ2 defs2
 
 with conv_atom : conv_pb -> nat -> atom -> list zipper -> atom -> list zipper -> Prop :=
 | ca_ind pb k ind stk1 stk2 :
@@ -447,11 +500,13 @@ Scheme conv_val_mut := Induction for conv_val Sort Prop
   with conv_whd_mut := Induction for conv_whd Sort Prop
   with conv_fun_mut := Induction for conv_fun Sort Prop
   with conv_fix_mut := Induction for conv_fix Sort Prop
+  with conv_cofix_mut := Induction for conv_cofix Sort Prop
   with conv_atom_mut := Induction for conv_atom Sort Prop
   with conv_stack_mut := Induction for conv_stack Sort Prop
   with conv_branches_mut := Induction for conv_branches Sort Prop
   with conv_args_mut := Induction for conv_args Sort Prop.
-Combined Scheme conv_mut from conv_val_mut, conv_whd_mut, conv_fun_mut, conv_fix_mut, conv_atom_mut,
+Combined Scheme conv_mut from conv_val_mut, conv_whd_mut, conv_fun_mut, conv_fix_mut,
+  conv_cofix_mut, conv_atom_mut,
   conv_stack_mut, conv_branches_mut, conv_args_mut.
 
 End Port.
@@ -573,6 +628,13 @@ Inductive spine_conv (Γ : context) : term -> term -> Prop :=
     Forall2 (fun d1 d2 => conv_sq Γ (dtype d1) (dtype d2)) m1 m2 ->
     conv_sq Γ (tFix m1 i) (tFix m2 i) ->
     spine_conv Γ (tFix m1 i) (tFix m2 i)
+(** two blocks of cofixpoints whose types the VM has compared, and that
+    are convertible ([conv_cofix]): the head of an application of a
+    cofixpoint ([cw_cofix]) *)
+| sc_cofix m1 m2 i :
+    Forall2 (fun d1 d2 => conv_sq Γ (dtype d1) (dtype d2)) m1 m2 ->
+    conv_sq Γ (tCoFix m1 i) (tCoFix m2 i) ->
+    spine_conv Γ (tCoFix m1 i) (tCoFix m2 i)
 (** the same projection ([Zproj], once [frame_rel] has given the same
     projection for the same index) *)
 | sc_proj p c1 c2 :
@@ -682,6 +744,14 @@ Record vm_inv (R : context -> term -> term -> Prop) : Prop := {
       comparable by [inv_frame] ([sc_fix]) *)
   inv_fix Γ m1 m2 i1 i2 ts1 ts2 o1 o2 :
     R Γ (zip (tFix m1 i1) (map F_app ts1 ++ o1)) (zip (tFix m2 i2) (map F_app ts2 ++ o2)) ->
+    fix_rel R Γ m1 m2;
+  (** cofixpoints, applied or not: as for fixpoints, the types and, once
+      they are convertible, the binder relevances and the bodies are
+      comparable ([fix_rel], which does not depend on the kind of the
+      block); the arguments are then comparable by [inv_frame]
+      ([sc_cofix]) *)
+  inv_cofix Γ m1 m2 i1 i2 ts1 ts2 :
+    R Γ (mkApps (tCoFix m1 i1) ts1) (mkApps (tCoFix m2 i2) ts2) ->
     fix_rel R Γ m1 m2 }.
 
 Lemma spine_conv_mkApps Γ c1 c2 ts1 ts2 :
@@ -1368,8 +1438,8 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ * => _ _ _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ.
-  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 | | | |]; subst.
-  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 | | | |]; subst.
+  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 | | | | | ]; subst.
+  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 | | | | | ]; subst.
   move=> HΞ.
   have := ctor_sound Ξ k i1 c1 u1 pars1 [] i2 c2 u2 pars2 [] [] [] _ _ _ _ _ _ tag
     (Forall2_nil _) HΞ Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 (Forall2_nil _) (Forall2_nil _) erefl erefl.
@@ -1384,9 +1454,9 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ.
-  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | |]; subst;
+  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | | | ]; subst;
     last by lia.
-  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | |]; subst;
+  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | | | ]; subst;
     last by lia.
   move=> HΞ; rw length_map in Ha1; rw length_map in Ha2.
   apply: (ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag
@@ -1402,11 +1472,11 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block /= !andbT => /andP [Hod1 Hoc1] /andP [Hod2 Hoc2] _ _ Hd1 Hd2 HR12.
   (* the codomains are closures *)
-  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 => [ρ1 n1 b1|?|? ?|? ?|? ? ? ?] Hpc Hsc Hoc1 Hd1;
+  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 => [ρ1 n1 b1|?|? ?|? ?|? ? ? ?|? ? ? ?] Hpc Hsc Hoc1 Hd1;
     rw /den /reindex /= in Hd1; inversion Hd1; subst;
     try by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
       move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end.
-  case: vc2 Hpc Hsc Hoc2 Hd2 => [ρ2 n2 b2|?|? ?|? ?|? ? ? ?] Hpc Hsc Hoc2 Hd2;
+  case: vc2 Hpc Hsc Hoc2 Hd2 => [ρ2 n2 b2|?|? ?|? ?|? ? ? ?|? ? ? ?] Hpc Hsc Hoc2 Hd2;
     rw /den /reindex /= in Hd2; inversion Hd2; subst;
     try by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
       move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end.
@@ -1555,7 +1625,7 @@ Lemma whd_pre k a args t stk st :
     stack_den k (push_args args stk) (map F_app ts ++ st) /\ stack_ok k (push_args args stk).
 Proof.
   rw /den /reindex /= => Hd /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]] Hst Hsok.
-  inversion Hd as [| | | |a0 ? h0 ts Ha Hts|]; subst.
+  inversion Hd as [| | | |a0 ? h0 ts Ha Hts| | ]; subst.
   have Hts' : Forall2 (den k) args ts by apply Forall2_den_reindex.
   exists h0, ts; split => //; split => //.
   case: args Hts' {Hd Hts} Hcargs Hlargs => [|x xs] Hts' Hcargs Hlargs.
@@ -1587,11 +1657,11 @@ Proof.
     by rw zip_app zip_apps. }
   apply: (proj2 (value_atom_ind
     (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
-    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _)) => //.
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _ _)) => //.
   - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
   - by move=> n args; apply: simple.
   - move=> acc ci ρ pt brs IHacc _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
@@ -1610,7 +1680,7 @@ Proof.
   - by move=> ind args; apply: simple.
   - (* a fixpoint stuck on an accumulator: the [Zfix] zipper *)
     move=> acc ρ defs i fargs IHacc _ _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
@@ -1629,7 +1699,7 @@ Proof.
     + by rw /= Hsok1 /ok /= Hcρ Hcd Hcf Hlρ Hlf.
   - (* a projection stuck on an accumulator: the [Zproj] zipper *)
     move=> n acc IHacc args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
@@ -2191,6 +2261,9 @@ Definition msub (σ : list term) (mfix : mfixpoint term) : mfixpoint term :=
 Lemma subst_tFix σ mfix i : subst σ 0 (tFix mfix i) = tFix (msub σ mfix) i.
 Proof. by []. Qed.
 
+Lemma subst_tCoFix σ mfix i : subst σ 0 (tCoFix mfix i) = tCoFix (msub σ mfix) i.
+Proof. by []. Qed.
+
 Lemma length_msub σ mfix : #|msub σ mfix| = #|mfix|.
 Proof. exact: length_map. Qed.
 
@@ -2215,6 +2288,15 @@ Lemma ok_Vfix k ρ defs i args :
 Proof.
   rw /ok /= !ok_split.
   by case: (forallb codeok ρ); case: (closed_defs _ _); case: (forallb codeok args);
+    case: (forallb (levels_lt k) ρ); case: (forallb (levels_lt k) args).
+Qed.
+
+Lemma ok_Vcofix k ρ defs i args :
+  ok k (Vcofix ρ defs i args) =
+  forallb (ok k) ρ && closed_cofix_defs #|ρ| defs && forallb (ok k) args.
+Proof.
+  rw /ok /= !ok_split.
+  by case: (forallb codeok ρ); case: (closed_cofix_defs _ _); case: (forallb codeok args);
     case: (forallb (levels_lt k) ρ); case: (forallb (levels_lt k) args).
 Qed.
 
@@ -2436,8 +2518,8 @@ Lemma fix_app_sound k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
 Proof.
   move=> Hsf HP HΞ; rw !ok_Vfix => /andP [/andP [Hoρ1 Hc1] Hoa1] /andP [/andP [Hoρ2 Hc2] Hoa2] Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2.
-  inversion Hd1 as [| | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1]; subst.
-  inversion Hd2 as [| | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2]; subst.
+  inversion Hd1 as [| | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1 | ]; subst.
+  inversion Hd2 as [| | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2 | ]; subst.
   move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
   move/Forall2_den_reindex: Hts1 => Hts1; move/Forall2_den_reindex: Hts2 => Hts2.
   rw !subst_tFix in HR12 *.
@@ -2448,6 +2530,67 @@ Proof.
   have [Ht Hc] := Hsf Ξ σ1 σ2 mfix1 mfix2 i erefl Hρ1 Hρ2 Hdf1 Hdf2 Hoρ1 Hoρ2 Hc1 Hc2 HΞc
     (open_zip_inner _ _ _ Hs1) (open_zip_inner _ _ _ Hs2) Hfr.
   have Hsc : spine_conv Ξ (tFix (msub σ1 mfix1) i) (tFix (msub σ2 mfix2) i) by constructor.
+  exact: (proj1 (args_sound Ξ _ args1 args2 ts1 ts2 _ _ [] [] HP erefl Hts1 Hts2 Hoa1 Hoa2 Hsc Hc erefl HR')).
+Qed.
+
+(** The statement for [conv_cofix], as [sound_fix]: blocks of cofixpoints
+    closed by environments that denote [σ1], [σ2] and compared as the VM
+    may compare them have convertible types, and the cofixpoints [i] are
+    convertible. *)
+Definition sound_cofix (k : nat) (ρ1 : env) (defs1 : list (lambda * lambda))
+    (ρ2 : env) (defs2 : list (lambda * lambda)) : Prop :=
+  forall Ξ σ1 σ2 mfix1 mfix2 i, #|Ξ| = k ->
+  Forall2 (den k) ρ1 σ1 -> Forall2 (den k) ρ2 σ2 ->
+  otr_cofix_defs Σ mfix1 defs1 -> otr_cofix_defs Σ mfix2 defs2 ->
+  forallb (ok k) ρ1 -> forallb (ok k) ρ2 ->
+  closed_cofix_defs #|ρ1| defs1 -> closed_cofix_defs #|ρ2| defs2 ->
+  is_closed_context Ξ ->
+  is_open_term Ξ (tCoFix (msub σ1 mfix1) i) -> is_open_term Ξ (tCoFix (msub σ2 mfix2) i) ->
+  fix_rel Σ R Ξ (msub σ1 mfix1) (msub σ2 mfix2) ->
+  Forall2 (fun d1 d2 => conv_sq Ξ (dtype d1) (dtype d2)) (msub σ1 mfix1) (msub σ2 mfix2) /\
+  conv_sq Ξ (tCoFix (msub σ1 mfix1) i) (tCoFix (msub σ2 mfix2) i).
+
+(** [ccofix]: the types as in [fix_sound]; the bodies by [cofix_body_val]:
+    a body with parameters is a closure, compared under its binders
+    ([P_val] on closures), a body without is its value, which denotes a
+    reduct of the body ([eval_den]); then [convSpecη_CoFix]. *)
+Lemma cofix_sound k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 :
+  #|defs1| = #|defs2| ->
+  Forall2 (fun d vt => eval ρ1 d.1 vt) defs1 vts1 ->
+  Forall2 (fun d vt => eval ρ2 d.1 vt) defs2 vts2 ->
+  Forall2 (P_val Conv k) vts1 vts2 ->
+  Forall2 (cofix_body_val (ccode Σ) (List.rev (fresh k #|defs1|) ++ ρ1)) defs1 vbs1 ->
+  Forall2 (cofix_body_val (ccode Σ) (List.rev (fresh k #|defs2|) ++ ρ2)) defs2 vbs2 ->
+  Forall2 (P_val Conv (k + #|defs1|)) vbs1 vbs2 ->
+  sound_cofix k ρ1 defs1 ρ2 defs2.
+Proof.
+  (* TODO cofix: as [fix_sound], with [cofix_body_val] for the bodies (the
+     case [cbv_val] needs [eval_den] and [inv_red] on the body) and
+     [convSpecη_CoFix] *)
+Admitted.
+
+(** [cw_cofix]: the cofixpoints, then the arguments, below the cofixpoint
+    heads ([sc_cofix]). *)
+Lemma cofix_app_sound k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
+  sound_cofix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val Conv k) args1 args2 -> #|Ξ| = k ->
+  ok k (Vcofix ρ1 defs1 i args1) -> ok k (Vcofix ρ2 defs2 i args2) ->
+  den k (Vcofix ρ1 defs1 i args1) t1 -> den k (Vcofix ρ2 defs2 i args2) t2 ->
+  R Ξ t1 t2 -> conv_sq Ξ t1 t2.
+Proof.
+  move=> Hsf HP HΞ; rw !ok_Vcofix => /andP [/andP [Hoρ1 Hc1] Hoa1] /andP [/andP [Hoρ2 Hc2] Hoa2] Hd1 Hd2 HR12.
+  rw /den /reindex /= in Hd1 Hd2.
+  inversion Hd1 as [| | | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1]; subst.
+  inversion Hd2 as [| | | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2]; subst.
+  move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
+  move/Forall2_den_reindex: Hts1 => Hts1; move/Forall2_den_reindex: Hts2 => Hts2.
+  rw !subst_tCoFix in HR12 *.
+  have Hfr := inv_cofix _ _ HR _ _ _ _ _ _ _ HR12.
+  have HR' : R Ξ (zip (tCoFix (msub σ1 mfix1) i) (map F_app ts1 ++ []))
+                 (zip (tCoFix (msub σ2 mfix2) i) (map F_app ts2 ++ [])) by rw !app_nil_r !zip_apps.
+  have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR'.
+  have [Ht Hc] := Hsf Ξ σ1 σ2 mfix1 mfix2 i erefl Hρ1 Hρ2 Hdf1 Hdf2 Hoρ1 Hoρ2 Hc1 Hc2 HΞc
+    (open_zip_inner _ _ _ Hs1) (open_zip_inner _ _ _ Hs2) Hfr.
+  have Hsc : spine_conv Ξ (tCoFix (msub σ1 mfix1) i) (tCoFix (msub σ2 mfix2) i) by constructor.
   exact: (proj1 (args_sound Ξ _ args1 args2 ts1 ts2 _ _ [] [] HP erefl Hts1 Hts2 Hoa1 Hoa2 Hsc Hc erefl HR')).
 Qed.
 
@@ -2496,6 +2639,8 @@ Theorem conv_sound_all :
   (forall pb k v1 v2, conv_whd Σ pb k v1 v2 -> P_val pb k v1 v2) /\
   (forall pb k v1 v2, conv_fun Σ pb k v1 v2 -> P_fun pb k v1 v2) /\
   (forall k ρ1 defs1 ρ2 defs2, conv_fix Σ k ρ1 defs1 ρ2 defs2 -> sound_fix k ρ1 defs1 ρ2 defs2) /\
+  (forall k ρ1 defs1 ρ2 defs2, conv_cofix Σ k ρ1 defs1 ρ2 defs2 ->
+     sound_cofix k ρ1 defs1 ρ2 defs2) /\
   (forall pb k a1 stk1 a2 stk2, conv_atom Σ pb k a1 stk1 a2 stk2 -> sound_atom pb k a1 stk1 a2 stk2) /\
   (forall k stk1 stk2, conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2) /\
   (forall k ρ1 brs1 ρ2 brs2 rt, conv_branches Σ k ρ1 brs1 ρ2 brs2 rt ->
@@ -2514,6 +2659,12 @@ Proof.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
     rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
     exact: fix_app_sound IHf IHa HΞ Ho1 Ho2 Hd1 Hd2 HR12.
+  - move=> pb k ρ1 defs1 i args1 ρ2 defs2 args2 _ IHf _ IHa; apply: P_val_conv.
+    split; first exact: can_peel_nonclos.
+    move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
+    case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
+    rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
+    exact: cofix_app_sound IHf IHa HΞ Ho1 Ho2 Hd1 Hd2 HR12.
   - move=> pb k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 _ IH; split; first exact: can_peel_nonclos.
     move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
@@ -2528,6 +2679,8 @@ Proof.
     exact: fun_sound_pb IH.
   - move=> k ρ1 defs1 ρ2 defs2 vts1 vts2 Hr Ht1 Ht2 _ IHt _ IHb.
     exact: fix_sound Hr Ht1 Ht2 IHt IHb.
+  - move=> k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 Hl Ht1 Ht2 _ IHt Hb1 Hb2 _ IHb.
+    exact: cofix_sound Hl Ht1 Ht2 IHt Hb1 Hb2 IHb.
   - move=> pb k ind stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
     + by move=> h H h' H'; inversion H; inversion H'.
     + by move=> h H; inversion H.

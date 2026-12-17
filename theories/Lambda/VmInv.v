@@ -90,6 +90,8 @@
       type ([inversion_Prod]), so are its reducts (subject reduction), and
       a term denoted by a closure has a product type
       ([clos_term_type_prod]), which is not a sort. No eta metatheory.
+    - [inv_cofix] ([R_vm_cofix], cofixpoints): as [inv_fix] below, by
+      [inversion_CoFix].
     - [inv_fix] ([R_vm_fix], fixpoints): [inversion_Fix] on both sides:
       the types of the functions are types (the "both types" case of
       [R_vm]); once they are eta-convertible, the relevances of the
@@ -268,7 +270,7 @@ Lemma clos_term_type_prod Γ t T :
   clos_term Σ t -> Σ ;;; Γ |- t : T -> exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
 Proof.
   move=> [ρ [n [b Hd]]] HT.
-  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | |]; subst.
+  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | | | ]; subst.
   case: n Hn HL Hd => [|n] Hn HL Hd; first lia.
   exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ HL) HT.
 Qed.
@@ -658,6 +660,59 @@ Proof.
   constructor; exact: (convSpecη_lift0 Σ Γ (fix_context m1) _ _ Hcl Ho1 Ho2 Hcv).
 Qed.
 
+(** [inv_cofix]: as [R_vm_fix], by [inversion_CoFix]. *)
+Lemma R_vm_cofix Γ m1 m2 i1 i2 ts1 ts2 :
+  R_vm Γ (mkApps (tCoFix m1 i1) ts1) (mkApps (tCoFix m2 i2) ts2) ->
+  fix_rel Σ R_vm Γ m1 m2.
+Proof.
+  rw -(zip_apps _ ts1) -(zip_apps _ ts2).
+  move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] Hlen.
+  have [U1 HF1] := typing_zip_inner _ _ _ _ H1.
+  have [U2 HF2] := typing_zip_inner _ _ _ _ H2.
+  have [d1 [_ [_ [Hty1 [Hbd1 _]]]]] := inversion_CoFix Σ wfΣ HF1.
+  have [d2 [_ [_ [Hty2 [Hbd2 _]]]]] := inversion_CoFix Σ wfΣ HF2.
+  have Hlc := ctx_eta_length _ _ Hc.
+  have typ1 : forall j x, nth_error m1 j = Some x ->
+      ∑ s, (Σ ;;; Γ |- dtype x : tSort s) × relevance_of_sort s = binder_relevance (dname x).
+  { move=> j x Ex; move: (All_nth_error _ _ _ _ _ Hty1 Ex) => /= -[_ [s [Hs [_ Hr]]]].
+    by exists s; split. }
+  have typ2 : forall j x, nth_error m2 j = Some x ->
+      ∑ s, (Σ ;;; Γ2 |- dtype x : tSort s) × relevance_of_sort s = binder_relevance (dname x).
+  { move=> j x Ex; move: (All_nth_error _ _ _ _ _ Hty2 Ex) => /= -[_ [s [Hs [_ Hr]]]].
+    by exists s; split. }
+  split.
+  { apply: Forall2_of_nth => // j x y Ex Ey.
+    have [s1 [Hs1 _]] := typ1 _ _ Ex.
+    have [s2 [Hs2 _]] := typ2 _ _ Ey.
+    exists Γ2, (tSort s1), (tSort s2); split => //.
+    by split; [|split]; [constructor..|right; exists s1, s2]. }
+  move=> Htypes.
+  have Hopen : Forall2 (fun d1 d2 => is_open_term Γ (dtype d1) /\ is_open_term Γ (dtype d2) /\
+                           conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2.
+  { apply: (Forall2_nth_impl _ _ _ _ Htypes) => j x y Ex Ey Hxy.
+    have [s1 [Hs1 _]] := typ1 _ _ Ex.
+    have [s2 [Hs2 _]] := typ2 _ _ Ey.
+    split; first exact: (subject_is_open_term (wfΣ := wfΣ) Hs1).
+    split => //; have := subject_is_open_term (wfΣ := wfΣ) Hs2; by rw Hlc. }
+  apply: Forall2_of_nth => // j x y Ex Ey.
+  have [s1 [Hs1 Hr1]] := typ1 _ _ Ex.
+  have [s2 [Hs2 Hr2]] := typ2 _ _ Ey.
+  have [Hcv] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
+  split.
+  { rw /eq_binder_annot -Hr1 -Hr2.
+    exact: em_relevance Heta _ _ _ _ _ _ Hc Hs1 Hs2 (sq Hcv). }
+  have := All_nth_error _ _ _ _ _ Hbd1 Ex => /= -[Hb1 _].
+  have := All_nth_error _ _ _ _ _ Hbd2 Ey => /= -[Hb2 _].
+  have Hcl := wf_local_closed_context (wfΣ := wfΣ) (typing_wf_local Hb1).
+  have [Ho1 [Ho2 _]] := Forall2_at _ _ _ _ _ _ Hopen Ex Ey.
+  exists (Γ2 ,,, fix_context m2), (lift0 #|fix_context m1| (dtype x)), (lift0 #|fix_context m2| (dtype y)).
+  split; first exact: ctx_eta_fix.
+  split; first by constructor.
+  split; first by constructor.
+  left; rw !fix_context_length -Hlen -(fix_context_length m1).
+  constructor; exact: (convSpecη_lift0 Σ Γ (fix_context m1) _ _ Hcl Ho1 Ho2 Hcv).
+Qed.
+
 (** [R_vm] satisfies [vm_inv]. *)
 Theorem R_vm_vm_inv : vm_inv Σ R_vm.
 Proof.
@@ -673,6 +728,7 @@ Proof.
   - exact: R_vm_ctor.
   - exact: R_vm_frame.
   - exact: R_vm_fix.
+  - exact: R_vm_cofix.
 Qed.
 
 End Discharge.

@@ -945,7 +945,7 @@ Proof.
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
       exact: red_case_c Hc.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | |]; subst.
+    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | ]; subst.
     have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
     have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ Hi.
     move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
@@ -970,7 +970,7 @@ Proof.
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs).
       exact: red_case_c Hc.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
+    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | ]; subst;
       last by lia.
     have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
     have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ Hi.
@@ -1058,7 +1058,7 @@ Proof.
     have Hred : Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝* tProj p tc by apply: red_proj_c.
     have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
     inversion Hdc as [| | ind c' u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
-                     | vd A ρ' σ' n b na B0 | |]; subst.
+                     | vd A ρ' σ' n b na B0 | | | ]; subst.
     + have [Hind [Hc0 [Hnp _]]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwc Hi.1; subst.
       have [targ [Htarg Hd]] := Forall2_nth_error_Some _ _ Hvs Hnth.
       exists targ; split => //.
@@ -1139,13 +1139,13 @@ Proof.
       by move=> [<-] _; inversion He0.
   - (* exact application of a closure *)
     move=> {}ρ n b vs {}v Hne Hlen _ IHb t ts D d Hden Hvs HD Hd Hwt.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | ]; subst.
     have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk _ _ _ _ _ _ _ _ _ d Hρ Hb erefl Hvs HD Hd.
     rw -EM in Hwt *.
     exact: IHb _ _ HM Hρ' Hwt.
   - (* partial application of a closure *)
     move=> {}ρ n b vs Hne Hlt t ts D d Hden Hvs HD Hd _.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | ]; subst.
     exists (mkApps (subst σ0 0 t0) ts); split; first by constructor; apply: refl_red.
     exact: clos_partial_junk Hρ Hl Hb Hlt Hvs HD Hd.
   - (* over-application of a closure *)
@@ -1155,7 +1155,7 @@ Proof.
       apply: dargs_nodead Hvs2' _ => i _; case ED: (D (#|vs1| + i)) => //.
       by move: (HD _ ED) => /= /andP [/Nat.ltb_spec0]; lia.
     have HD1 : forall i, D i -> vdead (Vclos ρ n b) i by [].
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
+    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | ]; subst.
     have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk _ _ _ _ _ _ _ _ _ d Hρ Hb erefl Hvs1 HD1 Hd.
     move: Hwt; rw mkApps_app => Hwt.
     have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ _ _ Hwt.
@@ -1172,14 +1172,14 @@ Proof.
     move=> a args vs Hne t ts D d Hden /dargs_nodead Hvs HD _ _.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => i _; case ED: (D i) => //; move: (HD _ ED).
-    inversion Hden as [| | | | ? ? h ts0 Ha Hts |]; subst.
+    inversion Hden as [| | | | ? ? h ts0 Ha Hts | | ]; subst.
     exists (mkApps (mkApps h ts0) ts); split; first by constructor; apply: refl_red.
     by rw -mkApps_app; apply: den_accu => //; apply: Forall2_app.
   - (* partial application of a fixpoint *)
     move=> {}ρ defs i args vs d Hne Hd Hle t ts D d0 Hden /dargs_nodead Hvs HD _ _.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | ]; subst.
     exists (mkApps (mkApps (subst σ0 0 (tFix mfix i)) ts0) ts).
     split; first by constructor; apply: refl_red.
     by rw -mkApps_app; apply: den_fix => //; apply: Forall2_app.
@@ -1187,7 +1187,7 @@ Proof.
     move=> {}ρ defs i args vs d a aargs Hne Hd Hnth t ts D d0 Hden /dargs_nodead Hvs HD _ _.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | ]; subst.
     have Hall := Forall2_app Hargs Hvs.
     have [tacc [Htacc Hdacc]] := Forall2_nth_error_Some _ _ Hall Hnth.
     exists (mkApps (mkApps (subst σ0 0 (tFix mfix i)) (firstn (lf_rarg d) (ts0 ++ ts) ++ [tacc]))

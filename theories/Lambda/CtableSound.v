@@ -235,6 +235,9 @@ elim/lambda_ind_all: l => /=.
   apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb.
 - by move=> p c IH k n Hc; apply: IH.
+- move=> init defs IH k n Hd; apply: forallb_map_F.
+  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+  by rw Ht // Hb.
 - by [].
 Qed.
 
@@ -282,6 +285,9 @@ elim/lambda_ind_all: l => /=.
   apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb //; apply: sok_sliftn.
 - by move=> p c IH s Hs Hc; apply: IH.
+- move=> init defs IH s Hs Hd; apply: forallb_map_F.
+  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+  by rw Ht // Hb //; apply: sok_sliftn.
 - by [].
 Qed.
 
@@ -315,6 +321,9 @@ elim/lambda_ind_all: l => /=.
   apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb //; apply: sok_sliftn.
 - by move=> p c IH s Hs Hc; apply: IH.
+- move=> init defs IH s Hs Hd; apply: forallb_map_F.
+  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+  by rw Ht // Hb //; apply: sok_sliftn.
 - by [].
 Qed.
 
@@ -346,6 +355,9 @@ elim/lambda_ind_all: l => /=.
   apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb.
 - by move=> p c IH Hc; apply: IH.
+- move=> init defs IH Hd; apply: forallb_map_F.
+  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+  by rw Ht // Hb.
 - by [].
 Qed.
 
@@ -399,7 +411,7 @@ Qed.
 Lemma simp_cok_S F : simp_cok F -> simp_cok (S F).
 Proof.
 move=> [IH1 [IH2 IH3]]; split; [|split].
-- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|v|init defs|p c|kn] Hs
+- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|v|init defs|p c|init defs|kn] Hs
     /= Hl //.
   + by rw ok_mkLlam; apply: IH1 => //; apply: sok_sliftn.
   + by move: Hl => /andP [Hf Ha]; apply: IH2 => //; apply: aok_pair.
@@ -418,10 +430,13 @@ move=> [IH1 [IH2 IH3]]; split; [|split].
     apply: (Forall_forallb_impl _ _ _ Hl) => -[r ty bd] /= /andP [Ht Hb].
     by rw IH1 // IH1 //; apply: sok_sliftn.
   + by apply: IH1.
+  + apply: forallb_map_F.
+    apply: (Forall_forallb_impl _ _ _ Hl) => -[ty bd] /= /andP [Ht Hb].
+    by rw IH1 // IH1 //; apply: sok_sliftn.
 - move=> sf f args Hs Hf Ha.
   have Hdef : ok (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
     by rw ok_mkLapp IH1 //=; apply: ok_map_args Ha => s a; apply: IH1.
-  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind|d c|na d b|v|init defs|p c|kn]
+  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind|d c|na d b|v|init defs|p c|init defs|kn]
     Hf Hdef; try exact: Hdef.
   + rw /=; have := Hs i; case: (sf i) => //= *;
       try (rw ok_mkLapp; apply/andP; split => //; by apply: ok_map_args Ha => s a; apply: IH1).
@@ -557,6 +572,22 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     by apply: IHm Em => d' Hd'; apply: Hin; right.
   exact: H Ed.
 - by move=> p c lc Ec IHs _ /=; apply: IHs Ec; rw /=; lia.
+- move=> mfix i defs Ed IHs _ /=.
+  have H : forall mfix' defs', (forall d, In d mfix' -> In d mfix) ->
+      lambda_of_cofixdefs Σ CT mfix' = Some defs' ->
+      forallb (fun '(ty, bd) => ok ty && ok bd) defs'.
+    elim=> [|d mfix' IHm] defs' Hin /=; first by case=> <-.
+    case Et: (lambda_of_term Σ CT (dtype d)) => [lt|] //.
+    case Eb: (lambda_of_term Σ CT (dbody d)) => [lb|] //.
+    case Em: (lambda_of_cofixdefs Σ CT mfix') => [lds|] //; case: ifP => // _ [<-] /=.
+    have Hd := In_list_size (def_size size) _ _ (Hin d (or_introl erefl)).
+    have : size (dtype d) + size (dbody d) <= def_size size d by [].
+    move=> Hsz.
+    have Ht : ok lt by apply: IHs Et; rw /= /mfixpoint_size; lia.
+    have Hb : ok lb by apply: IHs Eb; rw /= /mfixpoint_size; lia.
+    rw Ht Hb /=.
+    by apply: IHm Em => d' Hd'; apply: Hin; right.
+  exact: H Ed.
 - move=> kn args kn' mask las Ea Eargs IHs _.
   rw ok_mkLapp /= (get_alias_const_ok _ _ _ _ Ea) /=.
   apply: opt_list_ok Eargs.
@@ -610,6 +641,9 @@ move=> Hsub; elim/lambda_ind_all: l => /=.
   have [Ht Hb] := proj1 (Forall_forall _ _) IH _ Hx.
   by move: (proj1 (forallb_forall _ _) Hd _ Hx) => /= /andP [/Ht -> /Hb ->].
 - by move=> p c IH /IH.
+- move=> init defs IH Hd; apply/forallb_forall => -[ty bd] Hx.
+  have [Ht Hb] := proj1 (Forall_forall _ _) IH _ Hx.
+  by move: (proj1 (forallb_forall _ _) Hd _ Hx) => /= /andP [/Ht -> /Hb ->].
 - move=> kn; rw /const_ok.
   by case E: (CT kn) => [[m b|k|]|] //= _; rw (Hsub _ _ E).
 Qed.
