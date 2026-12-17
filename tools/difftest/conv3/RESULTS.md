@@ -15,15 +15,20 @@ counts:
 
 | Corpus | Pairs | CONV: AGREE (conv. / not) | CUMUL: AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked (both problems) |
 |---|---|---|---|---|---|---|---|---|
+| `conv/BigPairs.v` | 84 | 84 (40 / 44) | 84 (40 / 44) | 0 | 0 | 0 | **0** | 40196 |
 | `conv/ConstPairs.v` | 16 | 16 (11 / 5) | 16 (11 / 5) | 0 | 0 | 0 | **0** | 192 |
 | `conv/ConvPairs.v` | 85 | 85 (54 / 31; 3 flagged) | 85 (55 / 30; 3 flagged) | 0 | 0 | 0 | **0** | 23762 |
+| `conv/CumulPairs.v` | 91 | 91 (6 / 85) | 91 (31 / 60) | 0 | 0 | 0 | **0** | 1412 |
 | `conv/FixPairs.v` | 24 | 23 (16 / 7) | 23 (16 / 7) | 1 + 1 | 0 | 0 | **0** | 1610 |
 | `conv/ProjPairs.v` | 11 | 11 (7 / 4; 1 flagged) | 11 (7 / 4; 1 flagged) | 0 | 0 | 0 | **0** | 180 |
 | `conv3/BigTagPairs.v` | 79 | 79 (34 / 45) | 79 (34 / 45) | 0 | 0 | 0 | **0** | 62470 |
 | `conv3/Conv3Pairs.v` | 61 | 61 (41 / 20; 1 flagged) | 61 (42 / 19; 1 flagged) | 0 | 0 | 0 | **0** | 1848 |
 | `conv3/CumulPairs.v` | 66 | 66 (13 / 53) | 66 (30 / 36) | 0 | 0 | 0 | **0** | 838 |
 
-342 pairs, 684 comparisons: 682 AGREE, 2 KNOWN, 0 DIFF, on each variant.
+517 pairs, 1034 comparisons: 1032 AGREE, 2 KNOWN, 0 DIFF. The two files that
+convdiff's corpus gained with this change, `conv/BigPairs.v` and
+`conv/CumulPairs.v`, were run on hybrid only; the other seven (342 pairs)
+on each variant.
 
 - **CONV is unchanged.** The five older files have the counts of the
   section below, and the values cross-checked are twice its numbers (each

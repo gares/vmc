@@ -42,11 +42,26 @@ Rocq's VM has 245 block tags for constructors (`Obj.last_non_constant_constructo
 
 - **macOS support.** macOS refuses `ulimit -v`, so `scripts/memcap.sh` enforces the 20 GB cap with a watchdog on resident memory. Setup, the collector (through colima) and `otel/claude.sh`, a launcher that enables telemetry, are documented in `README.setup.md`.
 
+## Differential tests
+
+Run after the proofs, against Rocq 9.3.1's own components; 0 unexplained differences. Every pair is now tested for both conversion problems, the model and `Vconv` receiving the same `pb`.
+
+| Test | Model vs Rocq's real component | Result |
+|---|---|---|
+| difftest | compiler vs `Vmbytegen` | 280/281 exact, 1 skipped as in round 1 |
+| convdiff | L1 conversion vs `Vconv` | 311 pairs × 2 problems: 309 agree, 1 known, 1 skipped, for each problem |
+| conv3diff | word-level conversion vs `Vconv`, on real VM heaps | 517 pairs × 2 problems: 1032 agree, 2 known |
+
+- **New pairs for cumulativity** (91 for convdiff, 66 more for conv3diff): sorts in both directions, product codomains, product domains, and sorts under a λ, in an argument or in a branch, which must be rejected even in `CUMUL`. 25 and 17 of them are rejected in `CONV` and accepted in `CUMUL`.
+- **New pairs for large tags:** inductive types with 300 and 250 non-constant constructors, around tags 243 to 247 and the last one (84 and 79 pairs), and 38 terms for the compiler.
+- **The corpus detects a misplaced `pb`:** mutating the comparison (domains or λ-bodies compared with `pb`, codomains with `Conv`, sorts always in `Conv`, branches or arguments in `Cumul`) makes pairs disagree in every case.
+- **The known difference** is the one of round 1: the assertion failure at `vm.ml:79`.
+- **Limit:** the comparison of two sorts is Rocq's `sort_cmp_universes` on both sides. The tests check where `pb` is kept or reset to `Conv`, not MetaRocq's `compare_sort`.
+- conv3diff ran on the `hybrid` build for all nine files and on the `switch` build for seven of them.
+
 ## Not done, not checked
 
-- **The differential tests of the conversion models are not adapted to `pb`.** `scripts/convdiff.sh` and `scripts/conv3diff.sh` still call the models without `pb` and were not rebuilt; they are expected not to build at this commit. They need the `pb` argument and pairs in `CUMUL`. The round 1 results (136 and 197 pairs) hold for the commit of round 1 only.
-- **Not rerun in this round:** `scripts/check.sh` (RefinedC check, rewrite audit) and `scripts/difftest.sh`. The C and the compiler model's code generation did not change.
-- **No differential test has a constructor of tag 245 or more** against Rocq's compiler in this round's corpus; this was not checked.
+- **Not rerun in this round:** `scripts/check.sh` (RefinedC check, rewrite audit). The C did not change.
 
 ## Timing
 
@@ -94,7 +109,6 @@ Source: `reports/cost-2026-12-17.md`, from `scripts/cost-report.sh` (list prices
 
 ## Next
 
-- Adapt `convdiff` and `conv3diff` to `pb`, with pairs in `CUMUL` (sorts, products) and constructors of tag 245 and more.
 - Primitive integers, arrays and floats.
 - Cofixpoints.
 - Exceptions raised by the GC and by signals.
