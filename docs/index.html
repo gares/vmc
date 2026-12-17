@@ -39,7 +39,8 @@
   }
   main { max-width: 780px; margin: 0 auto; padding: 48px 24px 64px; }
   h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 4px; }
-  .tagline { color: var(--text-2); margin: 0 0 32px; font-size: 1.1rem; }
+  .tagline { color: var(--text-2); margin: 0 0 8px; font-size: 1.1rem; }
+  .authors { margin: 0 0 32px; font-weight: 600; }
   h2 { font-size: 1.3rem; margin: 48px 0 12px; }
   a { color: var(--link); }
   code { font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
@@ -86,6 +87,7 @@
 
 <h1>VMC: a verified bytecode VM for Rocq</h1>
 <p class="tagline">A machine-checked proof that Rocq's virtual machine computes correctly.</p>
+<p class="authors">Enrico Tassi and Benjamin Grégoire</p>
 
 <p>
 Rocq can evaluate terms and check that two terms are equal (convertible) with a
@@ -122,6 +124,28 @@ integers, floats and cofixpoints are not covered yet.
   test accepts the two results, then <em>t</em>₁ and <em>t</em>₂ are
   convertible in PCUIC (with eta).
 </div>
+
+<h2>What is not proved</h2>
+<p>
+The theorem is about models and specifications that are themselves not
+proved, so it is only as good as they are. The bytecode compiler and the
+conversion test are OCaml code; we ported them to Rocq by hand, closely
+following the OCaml, and the theorem is about the ports. The OCaml runtime,
+which allocates memory and runs the garbage collector, is described by a
+specification that we trust. The verified C is a copy of Rocq's interpreter
+with small rewrites, and Rocq's real interpreter dispatches with computed
+<code>goto</code> instead of a <code>switch</code>; we argue for each rewrite
+that it does not change behaviour, but these arguments are not proofs. The C
+compiler is trusted to agree with the C semantics used by RefinedC. Finally,
+the theorem has explicit hypotheses: that Rocq loads the compiled code and the
+global environment as our model says, and three standard properties of
+conversion with eta that MetaRocq does not prove yet. We test the trusted
+parts: the compiler port produces the same bytecode as Rocq on 243 terms, the
+conversion models agree with Rocq's on all our test pairs, and Rocq built with
+the verified interpreter passes its whole test-suite (2376 files). The
+complete list is in
+<a href="https://github.com/gares/vmc/blob/main/README.theorems.md#what-is-trusted">README.theorems.md</a>.
+</p>
 
 <h2>How fast is it?</h2>
 <p class="headline">
@@ -169,6 +193,10 @@ integers, floats and cofixpoints are not covered yet.
     Today the instructions for these run Rocq's original code, outside the
     proof. Floats need extra work, because the C semantics of the proof
     (Caesium) does not model floating-point numbers yet.</li>
+  <li><strong>Run the verified compiler.</strong> Extract the Rocq model of
+    the bytecode compiler to OCaml and use it inside Rocq in place of the
+    original compiler. The compiler would then be verified rather than a
+    trusted port.</li>
   <li><strong>Target a verified compiler.</strong> Today the C compiler is
     trusted to compile the verified C correctly. Connecting the proof to a
     verified compiler, such as <a href="https://compcert.org">CompCert</a> or
@@ -200,7 +228,19 @@ The whole development is in the repository
   <li><a href="https://github.com/gares/vmc/blob/main/README.setup.md">README.setup.md</a>: how to build everything.</li>
 </ul>
 
-<footer>VMC · proofs checked with Rocq 9.3.1 and MetaRocq</footer>
+<h2>How this was made</h2>
+<p>
+The proofs, the C annotations and the test tools were developed with
+<a href="https://www.anthropic.com/claude-code">Claude Code</a>, Anthropic's AI
+coding agent, under the direction of the authors. This does not weaken the
+result: every proof is checked by Rocq, and
+<code>Print Assumptions</code> on the main theorem lists only the axioms of
+MetaRocq and Rocq. The repository records the agent's usage in
+<a href="https://github.com/gares/vmc/tree/main/logs">logs/</a> and
+<a href="https://github.com/gares/vmc/tree/main/reports">reports/</a>.
+</p>
+
+<footer>VMC · Enrico Tassi and Benjamin Grégoire · proofs checked with Rocq 9.3.1 and MetaRocq</footer>
 </main>
 
 <script>
