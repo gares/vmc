@@ -21,6 +21,13 @@ also used by RefinedC's front end), `ps2pdf` (Ghostscript) for the thesis, GNU `
 About 10 GB of disk; the full build takes on the order of an hour or more
 (MetaRocq dominates).
 
+On macOS, with Homebrew (`flock` and GNU `time`, installed as `gtime`, are
+not part of the system; `coreutils` gives `nproc` and `timeout`):
+```bash
+brew install opam gawk flock gnu-time coreutils ghostscript pkg-config gmp
+opam init --bare --no-setup    # first use of opam on the machine
+```
+
 ```bash
 scripts/setup.sh            # everything: sources, papers, switch
 scripts/setup.sh sources    # only the source trees
@@ -124,6 +131,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | Command | What it does |
 |---|---|
 | `scripts/check.sh` | (Under a 20 GB memory cap, `MEM_LIMIT_KB` overrides.) Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/memcap.sh COMMAND...` | Runs a command under the memory cap (`MEM_LIMIT_KB`, default about 20 GB per process): `ulimit -v` where the system has it (Linux), else (macOS) a watchdog that kills each process of the run whose resident memory goes over the cap and says so on stderr (`memcap: killing ...`). The scripts of this table source it; on macOS `scripts/rocq-mcp.sh` starts the MCP server through it |
 | `scripts/assumptions.sh [-v]` | `Print Assumptions` audit of the main theorems (`slice_theorem_full`, `vm_safe_full_compiled`, `side_pre`, `vm_conv_sound*`, `vm_conv_sound_l3*`) on the current dune build: every axiom must be MetaRocq's base (`guard_checking`, `guard_checking_correct`, `functional_extensionality_dep`) or an axiom of Rocq's primitive types (`Prim*`, `Uint63Axioms`, `FloatAxioms`); exits 1 and lists any other. `-v` prints every axiom. Run by `scripts/check.sh` |
 | `scripts/check-rewrites.sh` | Rewrite check ([tools/check_rewrites.py](tools/check_rewrites.py)): every `/* ORIG: … */` comment in `c/src/` matches upstream (`rocq/kernel/byterun`, OCaml's headers in `_opam/lib/ocaml/caml`) up to whitespace and comments, inside the upstream handler of its `step_<OP>`, and is covered by a `c/DISCREPANCIES.md` row whose quoted original contains it and whose `file:line(s)` holds it (±5 lines, `--window N`; drift is printed as `WARNING`); every quoted original of a row occurs upstream at its recorded lines. Exits 1 on any `ERROR`. In a git worktree it reads `rocq/` and `_opam/` from the main checkout |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
@@ -422,6 +430,17 @@ Code extension needs one extra, per-machine setting for telemetry (step 3 below)
 ### Setup on a new machine
 
 Prerequisites: Claude Code, `jq`, and Docker.
+
+On macOS, Docker Desktop is not needed: `colima` provides the Docker engine
+and Homebrew's `docker` formula the client.
+```bash
+brew install colima docker
+brew services start colima   # starts now and at every login
+docker info                  # answers once the VM is up (about a minute the first time)
+```
+The repository must be under the home directory, which is the part of the
+file system that colima shares with its VM (the collector writes into
+`telemetry/`).
 
 1. Clone the repository.
 2. Start the collector (once; Docker restarts it after reboots):

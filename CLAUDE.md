@@ -49,7 +49,12 @@ the environment setup is [README.setup.md](README.setup.md).
   `ulimit -v 20000000` (virtual memory, KB), e.g.
   `flock <lockfile> bash -c 'ulimit -v 20000000; opam exec --switch=. -- dune build --root .'`.
   `scripts/check.sh` and `scripts/rocq-timing.sh` set it themselves
-  (`MEM_LIMIT_KB` overrides). A proof that hits it fails with `Out_of_memory`
+  (`MEM_LIMIT_KB` overrides). On macOS, which refuses `ulimit -v`, use
+  `scripts/memcap.sh COMMAND...` instead (e.g.
+  `flock <lockfile> scripts/memcap.sh opam exec --switch=. -- dune build --root .`):
+  a watchdog kills any process of the run over 20 GB of resident memory
+  (`memcap: killing ...` on stderr); the scripts and the rocq MCP server use
+  it by themselves there. A proof that hits it fails with `Out_of_memory`
   and must be reworked like one that hits the time limit (a 42 GB
   `rocqworker` once triggered the kernel's OOM killer and took the whole
   session down).

@@ -42,7 +42,12 @@ REPOS="default,rocq-released=https://rocq-prover.org/opam/released,iris-dev=git+
 # Default: one job per 2 GB of available memory, at least 1, at most nproc.
 # Override with JOBS=n.
 if [ -z "${JOBS:-}" ]; then
-  avail_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+  if [ -r /proc/meminfo ]; then
+    avail_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+  else
+    # macOS: no /proc; count half of the physical memory as available.
+    avail_kb=$(( $(sysctl -n hw.memsize) / 2048 ))
+  fi
   JOBS=$(( avail_kb / (2 * 1024 * 1024) ))
   [ "$JOBS" -ge 1 ] || JOBS=1
   [ "$JOBS" -le "$(nproc)" ] || JOBS=$(nproc)

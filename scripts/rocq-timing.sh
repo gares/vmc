@@ -14,7 +14,7 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Memory cap (CLAUDE.md): a runaway proof fails with Out_of_memory instead of
 # exhausting the machine (a 42 GB rocqworker once triggered the OOM killer).
 MEM_LIMIT_KB="${MEM_LIMIT_KB:-20000000}"   # about 20 GB of virtual memory
-ulimit -v "$MEM_LIMIT_KB"
+. "$repo/scripts/memcap.sh"   # ulimit -v, or a watchdog where it is refused (macOS)
 cd "$repo"
 # The opam switch lives in the main checkout; in a git worktree (e.g. an
 # agent's under .claude/worktrees/) use the main checkout's switch.

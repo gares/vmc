@@ -33,13 +33,14 @@ Main.Top              vm_conv_sound
 # Allowed axioms (extended regexps on the fully qualified name).
 allowed='^(FunctionalExtensionality\.functional_extensionality_dep|PCUICTyping\.guard_checking|PCUICGuardCondition\.guard_checking_correct|Prim(Int63|Float|String|StringAxioms|Array)\.[A-Za-z0-9_]+|Uint63Axioms\.[A-Za-z0-9_]+|FloatAxioms\.[A-Za-z0-9_]+|SpecFloat\.[A-Za-z0-9_]+)$'
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 {
   echo "$theorems" | awk 'NF {print $1}' | sort -u | sed 's/^/From VMC Require /; s/$/./'
   echo "$theorems" | awk 'NF {printf "Print Assumptions VMC.%s.%s.\n", $1, $2}'
 } > "$tmp/Audit.v"
 
-(cd "$tmp" && ulimit -v "${MEM_LIMIT_KB:-20000000}" &&
+(cd "$tmp" && . "$here/memcap.sh" &&
   timeout "${TIMEOUT_SECS:-180}" opam exec --switch="$switch" -- \
     rocq c -R "$build" VMC Audit.v) > "$tmp/out" 2>&1 || {
   echo "assumptions: rocq failed:"; cat "$tmp/out"; exit 2; }

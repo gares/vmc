@@ -51,8 +51,10 @@ if [ -z "${VMC_PROOF_TIMING_LOCKED:-}" ]; then
 fi
 
 MEM_LIMIT_KB="${MEM_LIMIT_KB:-20000000}"   # about 20 GB of virtual memory (CLAUDE.md)
-ulimit -v "$MEM_LIMIT_KB"
+. "$repo/scripts/memcap.sh"   # ulimit -v, or a watchdog where it is refused (macOS)
 TIMEOUT_SECS="${TIMEOUT_SECS:-180}"
+# GNU time (-f): /usr/bin/time on Linux, gtime (Homebrew's gnu-time) on macOS.
+gnu_time=$(command -v gtime || echo /usr/bin/time)
 cd "$repo"
 # The opam switch lives in the main checkout (also from a git worktree).
 main_repo="$(cd "$(git -C "$repo" rev-parse --git-common-dir)/.." && pwd)"
@@ -100,7 +102,7 @@ for f in "${files[@]}"; do
   done
   [ -n "$src" ] || src="$repo/_build/default/$f"
   rm -f "$tmp/time"
-  if /usr/bin/time -f '%U %S %e %M' -o "$tmp/rus" \
+  if "$gnu_time" -f '%U %S %e %M' -o "$tmp/rus" \
        rocq c "${cmd[@]}" -set "Default Timeout=$TIMEOUT_SECS" -time-file "$tmp/time" \
        -o "$tmp/$(basename "${src%.v}").vo" "$src" > "$tmp/out" 2>&1; then
     row "$f" ok "$tmp/rus" "$tmp/time"
@@ -116,7 +118,7 @@ if [ $frontend = 1 ]; then
   cp -a c/src/proofs "$tmp/proofs.bak"; cp -a _CoqProject "$tmp/CoqProject.bak"
   for c in c/src/*.c; do
     echo "proof-timing: refinedc front end $c" >&2
-    if /usr/bin/time -f '%U %S %e %M' -o "$tmp/rus" refinedc check --no-build "$c" > "$tmp/out" 2>&1; then
+    if "$gnu_time" -f '%U %S %e %M' -o "$tmp/rus" refinedc check --no-build "$c" > "$tmp/out" 2>&1; then
       row "$c" frontend "$tmp/rus" ""
     else
       tail -5 "$tmp/out" >&2; row "$c" failed "$tmp/rus" ""; status=1
