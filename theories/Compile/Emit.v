@@ -310,19 +310,22 @@ Definition value_of_annot (a : annot_switch) : value :=
             Vint (if tailcall a then 1 else 0);
             Vint (Z.of_nat (max_stack_size a))].
 
+(** The representation of a constructor with fields: the block of tag
+    [t] below [last_non_constant_constructor_tag]; above, the block of
+    tag 245 whose field 0 is the integer [t - 245], followed by the fields
+    ([Vmbytegen.nest_block], [Vmlambda.as_value], [Vmvalues.branch_arg]). *)
+Definition block_val (t : nat) (ws : list value) : value :=
+  if (t <? last_non_constant_constructor_tag)%nat then Vblock (Z.of_nat t) ws
+  else Vblock (Z.of_nat last_non_constant_constructor_tag)
+         (Vint (Z.of_nat (t - last_non_constant_constructor_tag)) :: ws).
+
 (** The block [Vmlambda.as_value] builds for a structured constant: as
     [val_of_block], with tags above [last_non_constant_constructor_tag]
-    nested as [code_makeblock] nests them (tag 245, the extra tag as
-    field 0). *)
+    nested as [code_makeblock] nests them ([block_val]). *)
 Fixpoint value_of_sconst (c : sconst) : value :=
   match c with
   | SCint t => Vint (Z.of_nat t)
-  | SCblock t args =>
-      if (t <? last_non_constant_constructor_tag)%nat then
-        Vblock (Z.of_nat t) (map value_of_sconst args)
-      else
-        Vblock (Z.of_nat last_non_constant_constructor_tag)
-          (Vint (Z.of_nat (t - last_non_constant_constructor_tag)) :: map value_of_sconst args)
+  | SCblock t args => block_val t (map value_of_sconst args)
   end.
 
 Definition value_of_const (ge : glob_env) (c : structured_constant) : value :=

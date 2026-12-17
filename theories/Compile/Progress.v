@@ -261,7 +261,7 @@ apply: eval_ok_all_mut.
 - by move=> ρ c _ _; apply: fixok_sconst.
 - move=> ρ init defs H Hd /=; apply/andP; split; last exact: Hd.
   by rw H; case: nth_error.
-- by move=> ρ p c tag vs v _ IHc Hn H /= Hc; exact: nth_error_forallb Hn (IHc H Hc).
+- by move=> ρ p c tag vs v _ IHc _ Hn H /= Hc; exact: nth_error_forallb Hn (IHc H Hc).
 - by move=> *.
 - by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG _ _ _ Hg).
 - by move=> *.
@@ -567,8 +567,10 @@ case: v Hd Hf Hnf Hni => [ρ n b|tag|tag vs|a vs|ρ defs i args] Hd Hf Hnf Hni /
   move: Hd => /= Hd.
   inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
     last by lia.
-  have [_ [_ [_ Hlt]]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwt Hi.1.
-  move: Hnf => /= /nth_error_None; move: Ha; rw length_map; lia.
+  have [_ [Ec [_ Hlt]]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwt Hi.1.
+  have Ht : tag <= 1 by rw Hi.2 Ec /ctor_tag /=; case: Nat.eqb => /=; lia.
+  move: Hnf => /= [|/nth_error_None]; first by rw /Bytegen.last_non_constant_constructor_tag; lia.
+  move: Ha; rw length_map; lia.
 Qed.
 
 (** A bare slot denotes its (renamed) variable. *)

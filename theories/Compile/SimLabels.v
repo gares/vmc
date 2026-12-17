@@ -264,25 +264,66 @@ rw map_app concat_app.
 exact: Permutation_trans (Permutation_app_swap_app _ _ _) (Permutation_app_head _ P).
 Qed.
 
+(** [CLx E cont code st st']: as [CL], for a step whose code also defines
+    the labels [E], allocated before it (the labels of the nested switch of
+    a match, [lbl_eblocks], allocated before the branches that define
+    them). *)
+Definition CLx (E : list label) (cont code : bytecodes) (st st' : cstate) : Prop :=
+  exists fs L, cs_funs st' = fs ++ cs_funs st /\ Lab cont code fs (E ++ L) /\
+    fresh (cs_lbl st) (cs_lbl st') L.
+
+Lemma CLx_comp E2 E1 c' code s1 s2 cont s0 :
+  CLx E2 c' code s1 s2 -> CLx E1 cont c' s0 s1 -> CLx (E2 ++ E1) cont code s0 s2.
+Proof.
+move=> [fs2 [L2 [F2 [B2 R2]]]] [fs1 [L1 [F1 [B1 R1]]]].
+exists (fs2 ++ fs1), (L2 ++ L1); split; first by rw F2 F1 app_assoc.
+split; last exact: fresh_app R2 R1.
+apply: Lab_perm (Lab_comp _ _ _ _ _ _ _ B2 B1) _.
+rw -!app_assoc; apply: Permutation_app_head; exact: Permutation_app_swap_app.
+Qed.
+
+Lemma CLx_CL_l E c' code s1 s2 cont s0 :
+  CL c' code s1 s2 -> CLx E cont c' s0 s1 -> CLx E cont code s0 s2.
+Proof. exact: (CLx_comp []). Qed.
+
+Lemma CLx_CL_r E c' code s1 s2 cont s0 :
+  CLx E c' code s1 s2 -> CL cont c' s0 s1 -> CLx E cont code s0 s2.
+Proof.
+by move=> H1 H2; have := CLx_comp _ _ _ _ _ _ _ _ H1 (H2 : CLx [] _ _ _ _); rw app_nil_r.
+Qed.
+
+Lemma CLx_label l P cont s : deflabels P = [] -> CLx [l] cont (Klabel l :: P ++ cont) s s.
+Proof.
+move=> DP; exists [], []; split => //; split; last exact: fresh_nil.
+by have := Lab_app (Klabel l :: P) cont []; rw /= DP.
+Qed.
+
 (** The code of a match: [P] defines a label [lsw] allocated, with the
     function codes [fm] (the return-type code and the functions it
-    pushes), between the pieces [cont -> c1] and [c1 -> c2]. *)
-Lemma CL_mid cont c1 c2 code s0 s1 s2 s3 s4 fm P lsw :
+    pushes) and the labels [E] of the nested switch, between the pieces
+    [cont -> c1] and [c1 -> c2]; the latter defines the labels [E]. *)
+Lemma CL_mid cont c1 c2 code s0 s1 s2 s3 s4 fm P lsw E :
   CL cont c1 s0 s1 ->
   cs_funs s2 = fm ++ cs_funs s1 ->
-  fresh (cs_lbl s1) (cs_lbl s2) (lsw :: concat (map deflabels fm)) ->
-  CL c1 c2 s2 s3 -> deflabels P = [lsw] -> CL (P ++ c2) code s3 s4 ->
+  fresh (cs_lbl s1) (cs_lbl s2) (lsw :: E ++ concat (map deflabels fm)) ->
+  CLx E c1 c2 s2 s3 -> deflabels P = [lsw] -> CL (P ++ c2) code s3 s4 ->
   CL cont code s0 s4.
 Proof.
 move=> [fs1 [L1 [F1 [B1 R1]]]] Ef Rf [fs2 [L2 [F2 [B2 R2]]]] DP [fs3 [L3 [F3 [B3 R3]]]].
-exists (fs3 ++ fs2 ++ fm ++ fs1), (L3 ++ (lsw :: L2 ++ (concat (map deflabels fm) ++ L1))).
+exists (fs3 ++ fs2 ++ fm ++ fs1),
+  (L3 ++ (lsw :: (E ++ L2) ++ (concat (map deflabels fm) ++ L1))).
 split; first by rw F3 F2 Ef F1 -!app_assoc.
 split.
   have B4 : Lab c2 (P ++ c2) [] [lsw] by have := Lab_app P c2 []; rw DP.
   exact: (Lab_comp _ _ _ _ _ _ _ B3 (Lab_comp _ _ _ _ _ _ _ B4
             (Lab_comp _ _ _ _ _ _ _ B2 (Lab_fun _ _ _ _ _ B1)))).
-apply: fresh_perm (Permutation_app_head _ (Permutation_sym (Permutation_middle _ _ _))).
-exact: (fresh_app _ _ _ _ _ R3 (fresh_app _ _ _ _ _ R2 (fresh_app _ _ _ _ _ Rf R1))).
+apply: fresh_perm (fresh_app _ _ _ _ _ R3 (fresh_app _ _ _ _ _ R2 (fresh_app _ _ _ _ _ Rf R1))) _.
+apply: Permutation_app_head.
+apply: Permutation_trans (Permutation_sym (Permutation_middle _ _ _)) _.
+apply: perm_skip; rw -!app_assoc.
+change (Permutation (L2 ++ (E ++ concat (map deflabels fm)) ++ L1)
+          (E ++ L2 ++ concat (map deflabels fm) ++ L1)).
+by rw -!app_assoc; exact: Permutation_app_swap_app.
 Qed.
 
 Lemma kfl_get_max : kfl get_max.
@@ -409,31 +450,75 @@ apply: CL_comp (CL_app [branch] _ _ Hbr) _.
 by apply: IH E1 => b' Hb'; apply: H; right.
 Qed.
 
+(** The labels of the nested switch defined by the branches of tags
+    [S i], ..., [i + n]: those of the tags from 245 on. *)
+Fixpoint elabels (le : list label) (i n : nat) : list label :=
+  match n with
+  | 0 => []
+  | S n => (if S i <? last_non_constant_constructor_tag then []
+            else [nth (S i - last_non_constant_constructor_tag) le 0]) ++ elabels le (S i) n
+  end.
+
+Lemma elabels_fresh a k i n :
+  i + n < last_non_constant_constructor_tag + k ->
+  NoDup (elabels (seq a k) i n) /\
+  Forall (fun l => a + (S i - last_non_constant_constructor_tag) <= l < a + k)
+    (elabels (seq a k) i n).
+Proof.
+elim: n i => [|n IH] i Hi /=; first by split; constructor.
+have [N F] := IH (S i) ltac:(lia).
+case: Nat.ltb_spec => Ht /=.
+all: move: Hi Ht F; rw /last_non_constant_constructor_tag => Hi Ht F.
+- by split => //; apply/Forall_forall => l Hl; move: F => /Forall_forall /(_ _ Hl); lia.
+- rw seq_nth; first lia.
+  split.
+    by constructor => // Hin; move: F => /Forall_forall /(_ _ Hin); lia.
+  constructor; first lia.
+  by apply/Forall_forall => l Hl; move: F => /Forall_forall /(_ _ Hl); lia.
+Qed.
+
+Lemma alloc_labels_spec n st le st' :
+  alloc_labels n st = (le, st') ->
+  le = seq (cs_lbl st) n /\ cs_funs st' = cs_funs st /\ cs_lbl st' = cs_lbl st + n.
+Proof.
+elim: n st le st' => [|n IH] st le st' /=; first by move=> [<- <-]; rw Nat.add_0_r.
+move=> E; apply bind_inv in E as [l [s1 [E0 E]]]; move: E0 => [= El Es]; subst l s1.
+apply bind_inv in E as [ls [s2 [E1 [= <- <-]]]].
+by have [-> [-> ->]] := IH _ _ _ E1; split => //=; split => //; lia.
+Qed.
+
 Lemma block_loop_CL r sz_b branch le lb c i bs st lb' c3 st' :
   rec_ok r -> deflabels [branch] = [] ->
   (forall ids b, In (ids, b) bs -> forall r sz cont st code st', rec_ok r ->
      compile_lam env r b sz cont st = (code, st') -> CL cont code st st') ->
-  i + #|bs| < last_non_constant_constructor_tag ->
-  block_loop env r sz_b branch le lb c i bs st = ((lb', c3), st') -> CL c c3 st st'.
+  block_loop env r sz_b branch le lb c i bs st = ((lb', c3), st') ->
+  CLx (elabels le i #|bs|) c c3 st st'.
 Proof.
-move=> Hr Hbr; elim: bs i st lb' c3 st' => [|[ids b] bs IH] i st lb' c3 st' H Hi.
+move=> Hr Hbr; elim: bs i st lb' c3 st' => [|[ids b] bs IH] i st lb' c3 st' H.
   by rw /=; case=> _ <- <-; exact: CL_refl.
 move=> E; apply bind_inv in E as [[lb1 c1] [st1 [E1 E]]].
 apply bind_inv in E as [cb [st2 [E2 E]]].
 apply bind_inv in E as [cb' [st3 [E3 E]]].
 apply bind_inv in E as [[l cb''] [st4 [E4 [= _ <- <-]]]].
-have Htag : (S i <? last_non_constant_constructor_tag) = true.
-  by apply/Nat.ltb_lt; move: Hi => /=; lia.
-rw Htag in E3 E4.
-apply bind_inv in E3 as [? [st3' [E3a [= <- <-]]]].
-apply: CL_comp (label_code_CL _ _ _ _ _ E4) _.
-apply: CL_comp (CL_app [Kpushfields #|ids|] _ _ erefl) _.
-apply: CL_post E3a (kfl_set_max_stack_size _) _.
-apply: CL_comp (H _ _ (or_introl erefl) (push_param #|ids| sz_b r) _ _ _ _ _ Hr E2) _.
-apply: CL_comp (CL_add_pop _ _ _) _.
-apply: CL_comp (CL_app [branch] _ _ Hbr) _.
-apply: IH E1 => [ids' b' Hb'|]; first exact: (H ids' b' (or_intror Hb')).
-by move: Hi => /=; lia.
+have IH1 : CLx (elabels le (S i) #|bs|) c c1 st st1.
+  by apply: IH E1 => ids' b' Hb'; exact: (H ids' b' (or_intror Hb')).
+have Hb : CL c1 cb st1 st2.
+  apply: CL_comp (H _ _ (or_introl erefl) (push_param #|ids| sz_b r) _ _ _ _ _ Hr E2) _.
+  apply: CL_comp (CL_add_pop _ _ _) _.
+  exact: (CL_app [branch] _ _ Hbr).
+rw [elabels _ _ _]/=.
+case Htag: (S i <? last_non_constant_constructor_tag) E3 E4 => E3 E4.
+- apply bind_inv in E3 as [? [st3' [E3a [= <- <-]]]].
+  apply: (CLx_comp [] _ _ _ _ _ _ _ _ IH1).
+  apply: CL_comp (label_code_CL _ _ _ _ _ E4) _.
+  apply: CL_comp (CL_app [Kpushfields #|ids|] _ _ erefl) _.
+  exact: CL_post E3a (kfl_set_max_stack_size _) Hb.
+- apply bind_inv in E3 as [? [st3' [E3a [= <- <-]]]].
+  move: E4 => [= _ <- <-].
+  apply: (CLx_comp [_] _ _ _ _ _ _ _ _ IH1).
+  apply: (CLx_comp [_] [] _ _ _ _ _ _
+            (CLx_label _ [Kacc 0; Kpop 1; Kpushfields (#|ids| + 1); Kpop 1] _ _ erefl)).
+  exact: CL_post E3a (kfl_set_max_stack_size _) Hb.
 Qed.
 
 Lemma add_grabrec_app rk ar l c :
@@ -500,6 +585,108 @@ have Hc : CL [Kreturn ar] (add_grabrec rk ar l (ensure_stack_capacity mx body)) 
 by apply: CL_push_fun Hc erefl _ _; move: Ee => [= <-].
 Qed.
 
+(** The code of a match. *)
+Lemma compile_lam_case_CL r ci pt sc brs sz cont st code st' :
+  rec_ok r ->
+  (forall sz cont st code st',
+     compile_lam env r pt sz cont st = (code, st') -> CL cont code st st') ->
+  (forall sz cont st code st',
+     compile_lam env r sc sz cont st = (code, st') -> CL cont code st st') ->
+  (forall b, In b (constant_branches brs) -> forall sz cont st code st',
+     compile_lam env r b sz cont st = (code, st') -> CL cont code st st') ->
+  (forall ids b, In (ids, b) (nonconstant_branches brs) -> forall r sz cont st code st',
+     rec_ok r -> compile_lam env r b sz cont st = (code, st') -> CL cont code st st') ->
+  compile_lam env r (Lcase ci pt sc brs) sz cont st = (code, st') -> CL cont code st st'.
+Proof.
+move=> Hr IHpt IHsc Hc' Hb'; rw compile_lam_case => H.
+apply bind_inv in H as [[] [s0 [E H]]].
+apply bind_inv in H as [[br l] [s1 [E0 H]]]; cbv beta iota zeta in H.
+have A : CL cont (dd l) st s1.
+  apply: CL_pre E (kfl_set_max_stack_size _) _.
+  exact: CL_dd _ _ _ _ (make_branch_CL _ _ _ _ _ E0).
+apply bind_inv in H as [max0 [s2 [E1 H]]].
+apply bind_inv in H as [[] [s3 [E2 H]]].
+apply bind_inv in H as [tcode [s4 [E3 H]]].
+apply bind_inv in H as [mr [s5 [E4 H]]].
+apply bind_inv in H as [[] [s6 [E5 H]]].
+apply bind_inv in H as [[ltyp fcode] [s7 [E6 H]]]; cbv beta iota zeta in H.
+apply bind_inv in H as [[] [s8 [E7 H]]].
+apply bind_inv in H as [lsw [s9 [E8 H]]].
+(* the return-type code: its own labels and function codes *)
+have [fsT [LT [FT [[XT [EXT PT]] RT]]]] := IHpt _ _ _ _ _ E3.
+have [F1 L1] := kfl_get_max _ _ _ E1.
+have [F2 L2] := kfl_set_max _ _ _ _ E2.
+have [F4 L4] := kfl_get_max _ _ _ E4.
+have [F5 L5] := kfl_set_max _ _ _ _ E5.
+have [Ff6 Hl6] := label_code_st _ _ _ _ _ E6.
+have [Ef7 El7] : cs_funs s8 = fcode :: cs_funs s7 /\ cs_lbl s8 = cs_lbl s7 by move: E7 => [<-].
+have [Ex6 [Ef8 El8]] : lsw = cs_lbl s8 /\ cs_funs s9 = cs_funs s8 /\ cs_lbl s9 = S (cs_lbl s8)
+  by move: E8 => [<- <-].
+have Hfm : cs_funs s9 = (fcode :: fsT) ++ cs_funs s1 by rw Ef8 Ef7 Ff6 F5 F4 FT F2 F1.
+have Hmid : fresh (cs_lbl s1) (cs_lbl s9) (lsw :: concat (map deflabels (fcode :: fsT))).
+{ have Hd : deflabels (ensure_stack_capacity mr tcode) = deflabels XT.
+    by rw deflabels_esc EXT /= app_nil_r.
+  have RT' : fresh (cs_lbl s1) (cs_lbl s6) LT by rw L5 L4 -L1 -L2.
+  rw El8 Ex6 El7 /=; case: Hl6 => [[-> [E6l ->]]|[-> E6l]].
+    rw /= Hd E6l.
+    apply: fresh_perm (fresh_app _ _ _ _ _ (fresh_one _)
+             (fresh_app _ _ _ _ _ (fresh_one _) RT')) _.
+    by apply: perm_skip; apply: perm_skip; apply: Permutation_sym.
+  rw Hd E6l.
+  apply: fresh_perm (fresh_app _ _ _ _ _ (fresh_one _) RT') _.
+  by apply: perm_skip; apply: Permutation_sym. }
+clear E E0 E1 E2 E3 E4 E5 E6 E7 E8 Ff6 Hl6 Ef7 El7 Ef8 El8 F1 L1 F2 L2 F4 L4 F5 L5 FT EXT PT RT.
+(* the labels of the nested switch, allocated before the branches *)
+set nb := #|nonconstant_branches brs| in H.
+set nbl := Nat.min _ _ in H.
+destruct br as [kr|lr]; cbv beta iota in H.
+all: apply bind_inv in H as [le [s10 [E9 H]]].
+all: apply bind_inv in H as [[lb0 c0] [s11 [E10 H]]]; cbv beta iota zeta in H.
+all: apply bind_inv in H as [[lc c1] [s12 [E11 H]]]; cbv beta iota zeta in H.
+all: apply bind_inv in H as [[lb1 c2] [s13 [E12 H]]]; cbv beta iota zeta in H.
+all: apply bind_inv in H as [m [s14 [E13 H]]].
+all: apply bind_inv in H as [[] [s15 [E14 H]]].
+all: apply bind_inv in H as [[lacc ca] [s16 [E15 H]]]; cbv beta iota zeta in H.
+all: have [Ele [Fle Lle]] := alloc_labels_spec _ _ _ _ E9.
+all: have Hc0 : CL (dd l) c0 s10 s11
+  by (move: E10; case: Nat.eqb => [[= _ <- <-]|E10]; first exact: CL_refl);
+     apply bind_inv in E10 as [[lbn cn] [s11' [E10 [= _ <- <-]]]];
+     apply: CL_comp (label_code_CL _ _ _ _ _ E10) _;
+     exact: (CL_app [Kpush; Kfield 0; Kswitch le []] _ _ erefl).
+all: have Hmid' : fresh (cs_lbl s1) (cs_lbl s10)
+    (lsw :: elabels le 0 nb ++ concat (map deflabels (fcode :: fsT)))
+  by (have [N F] := elabels_fresh (cs_lbl s9) (S nb - last_non_constant_constructor_tag) 0 nb
+        ltac:(rw /last_non_constant_constructor_tag; lia));
+     (have Hfe : fresh (cs_lbl s9) (cs_lbl s10) (elabels le 0 nb)
+        by rw Ele Lle; split; [lia|split => //; apply/Forall_forall => x Hx;
+             move: F => /Forall_forall /(_ _ Hx); lia]);
+     apply: fresh_perm (fresh_app _ _ _ _ _ Hfe Hmid) _;
+     apply: Permutation_sym; exact: Permutation_middle.
+all: have Hfm' : cs_funs s10 = (fcode :: fsT) ++ cs_funs s1 by rw Fle Hfm.
++ apply: (CL_mid cont (dd l) ca code st s1 s10 s16 st' (fcode :: fsT)
+            [Klabel lsw; Kswitch lc (set_nth lb1 0 lacc)] lsw _ A Hfm' Hmid' _ erefl
+            (IHsc _ _ _ _ _ H)).
+  have Hafter : CL c2 ca s13 s16.
+    apply: CL_comp (label_code_CL _ _ _ _ _ E15) _.
+    apply: CL_comp (CL_app [Kmakeswitchblock _ _ _ _; Kreturn kr] _ _ erefl) _.
+    apply: CL_post E14 (kfl_set_max_stack_size _) _; apply: CL_post E13 kfl_get_max _.
+    exact: CL_refl.
+  apply: CLx_CL_l Hafter _.
+  apply: CLx_CL_r (block_loop_CL _ _ (Kreturn kr) _ _ _ _ _ _ _ _ _ Hr erefl Hb' E12) _.
+  exact: CL_comp (const_loop_CL _ _ (Kreturn kr) _ _ _ _ _ _ erefl Hc' E11) Hc0.
++ apply: (CL_mid cont (dd l) ca code st s1 s10 s16 st' (fcode :: fsT)
+            [Kpush_retaddr lr; Klabel lsw; Kswitch lc (set_nth lb1 0 lacc)] lsw _ A Hfm' Hmid' _
+            erefl (IHsc _ _ _ _ _ H)).
+  have Hafter : CL c2 ca s13 s16.
+    apply: CL_comp (label_code_CL _ _ _ _ _ E15) _.
+    apply: CL_comp (CL_app [Kmakeswitchblock _ _ _ _; Kjump] _ _ erefl) _.
+    apply: CL_post E14 (kfl_set_max_stack_size _) _; apply: CL_post E13 kfl_get_max _.
+    exact: CL_refl.
+  apply: CLx_CL_l Hafter _.
+  apply: CLx_CL_r (block_loop_CL _ _ Kjump _ _ _ _ _ _ _ _ _ Hr erefl Hb' E12) _.
+  exact: CL_comp (const_loop_CL _ _ Kjump _ _ _ _ _ _ erefl Hc' E11) Hc0.
+Qed.
+
 Lemma compile_lam_CL n r t sz cont st code st' :
   rec_ok r -> wf_lam n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st'.
 Proof.
@@ -561,64 +748,15 @@ elim/lambda_ind': t n r sz cont st code st'.
   case: (#|args| =? 0) H => H; first by move: H => [<- <-]; exact: CL_refl.
   rw comp_args_loop in H; exact: args_loop_CL _ _ _ _ _ _ _ _ Ha H.
 - move=> ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb n r sz cont st code st' Hr Hwf.
-  rw compile_lam_case => H; simpl in Hwf.
-  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc _] /Nat.ltb_lt Hlt] /forallb_forall Hc]
+  simpl in Hwf.
+  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc _] _] /forallb_forall Hc]
                              /forallb_forall Hb] Hpt].
-  have Hc' : forall b, In b (constant_branches brs) -> forall sz cont st code st',
-      compile_lam env r b sz cont st = (code, st') -> CL cont code st st'.
-    by move=> b Hb' sz' cont' t0 cd t1; apply: IHc Hb' _ _ _ _ _ _ _ Hr (Hc _ Hb').
-  have Hb' : forall ids b, In (ids, b) (nonconstant_branches brs) -> forall r sz cont st code st',
-      rec_ok r -> compile_lam env r b sz cont st = (code, st') -> CL cont code st st'.
-    by move=> ids b Hib r' sz' cont' t0 cd t1 Hr'; apply: (IHb _ Hib (#|ids| + n)) => //;
-       exact: (Hb _ Hib).
-  have Hne : S #|nonconstant_branches brs| - last_non_constant_constructor_tag = 0 by lia.
-  clear IHc IHb Hc Hb.
-  do 2 binv H; do 8 binv H.
-  have A : CL cont (dd l) st s0.
-    apply: CL_pre E (kfl_set_max_stack_size _) _.
-    exact: CL_dd _ _ _ _ (make_branch_CL _ _ _ _ _ E0).
-  (* the return-type code: its own labels and function codes *)
-  have [fsT [LT [FT [[XT [EXT PT]] RT]]]] := IHpt _ _ _ _ _ _ _ Hr Hpt E3.
-  have [F1 L1] := kfl_get_max _ _ _ E1.
-  have [F2 L2] := kfl_set_max _ _ _ _ E2.
-  have [F4 L4] := kfl_get_max _ _ _ E4.
-  have [F5 L5] := kfl_set_max _ _ _ _ E5.
-  have [Ff6 Hl6] := label_code_st _ _ _ _ _ E6.
-  have [Ef7 El7] : cs_funs s7 = l1 :: cs_funs s6 /\ cs_lbl s7 = cs_lbl s6 by move: E7 => [_ <-].
-  have [Ex6 [Ef8 El8]] : x6 = cs_lbl s7 /\ cs_funs s8 = cs_funs s7 /\ cs_lbl s8 = S (cs_lbl s7)
-    by move: E8 => [<- <-].
-  have Hfm : cs_funs s8 = (l1 :: fsT) ++ cs_funs s0 by rw Ef8 Ef7 Ff6 F5 F4 FT F2 F1.
-  have Hmid : fresh (cs_lbl s0) (cs_lbl s8) (x6 :: concat (map deflabels (l1 :: fsT))).
-    have Hd : deflabels (ensure_stack_capacity x3 x2) = deflabels XT.
-      by rw deflabels_esc EXT /= app_nil_r.
-    have RT' : fresh (cs_lbl s0) (cs_lbl s5) LT by rw L5 L4 -L1 -L2.
-    rw El8 Ex6 El7 /=; case: Hl6 => [[-> [E6l ->]]|[-> E6l]].
-      rw /= Hd E6l.
-      apply: fresh_perm (fresh_app _ _ _ _ _ (fresh_one _)
-               (fresh_app _ _ _ _ _ (fresh_one _) RT')) _.
-      by apply: perm_skip; apply: perm_skip; apply: Permutation_sym.
-    rw Hd E6l.
-    apply: fresh_perm (fresh_app _ _ _ _ _ (fresh_one _) RT') _.
-    by apply: perm_skip; apply: Permutation_sym.
-  clear E E0 E1 E2 E3 E4 E5 E6 E7 E8 Ff6 Hl6 Ef7 El7 Ef8 El8 F1 L1 F2 L2 F4 L4 F5 L5 FT EXT PT RT.
-  rw Hne in H; destruct b as [kr|lr]; cbv beta iota in H; binv H; move: E => [= _ <-] in H;
-    cbv beta iota in H; binv H; move: E => [= _ <- <-] in H; do 5 binv H.
-  + apply: (CL_mid cont (dd l) l9 code st s0 s8 s15 st' (l1 :: fsT)
-              [Klabel x6; Kswitch l4 (set_nth l6 0 l8)] x6 A Hfm Hmid _ erefl (IHsc _ _ _ _ _ _ _ Hr Hsc H)).
-    apply: CL_comp (label_code_CL _ _ _ _ _ E3) _.
-    apply: CL_comp (CL_app [Kmakeswitchblock _ _ _ _; Kreturn kr] _ _ erefl) _.
-    apply: CL_post E2 (kfl_set_max_stack_size _) _; apply: CL_post E1 kfl_get_max _.
-    apply: CL_comp (block_loop_CL _ _ (Kreturn kr) _ _ _ _ _ _ _ _ _ Hr erefl Hb' _ E0) _;
-      first by lia.
-    exact: (const_loop_CL _ _ (Kreturn kr) _ _ _ _ _ _ erefl Hc' E).
-  + apply: (CL_mid cont (dd l) l9 code st s0 s8 s15 st' (l1 :: fsT)
-              [Kpush_retaddr lr; Klabel x6; Kswitch l4 (set_nth l6 0 l8)] x6 A Hfm Hmid _ erefl (IHsc _ _ _ _ _ _ _ Hr Hsc H)).
-    apply: CL_comp (label_code_CL _ _ _ _ _ E3) _.
-    apply: CL_comp (CL_app [Kmakeswitchblock _ _ _ _; Kjump] _ _ erefl) _.
-    apply: CL_post E2 (kfl_set_max_stack_size _) _; apply: CL_post E1 kfl_get_max _.
-    apply: CL_comp (block_loop_CL _ _ Kjump _ _ _ _ _ _ _ _ _ Hr erefl Hb' _ E0) _;
-      first by lia.
-    exact: (const_loop_CL _ _ Kjump _ _ _ _ _ _ erefl Hc' E).
+  move=> H; apply: (fun a b c d => compile_lam_case_CL _ _ _ _ _ _ _ _ _ _ Hr a b c d H).
+  + by move=> sz' cont' t0 cd t1; exact: IHpt _ _ _ _ _ _ _ Hr Hpt.
+  + by move=> sz' cont' t0 cd t1; exact: IHsc _ _ _ _ _ _ _ Hr Hsc.
+  + by move=> b Hb' sz' cont' t0 cd t1; apply: IHc Hb' _ _ _ _ _ _ _ Hr (Hc _ Hb').
+  + by move=> ids b Hib r' sz' cont' t0 cd t1 Hr'; apply: (IHb _ Hib (#|ids| + n)) => //;
+      exact: (Hb _ Hib).
 - move=> s n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
   binv H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.

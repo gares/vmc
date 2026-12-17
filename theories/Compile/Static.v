@@ -709,7 +709,7 @@ Proof.
 elim/sconst_ind': v => [t|t args IH] //=.
 have Hargs : forallb (vb B) (map value_of_sconst args).
 { elim: args IH => [|a args IHa] //= /Forall_cons_iff [-> /IHa ->]. done. }
-by case: Nat.ltb => /=; rw Hargs.
+by rw /block_val; case: Nat.ltb => /=; rw Hargs.
 Qed.
 
 Lemma globals_vb B :

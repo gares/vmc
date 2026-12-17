@@ -22,14 +22,14 @@ Set Warnings "-spurious-ssr-injection".
 
 (** ** Side conditions on terms *)
 
-(** A pre-built constant: immediate constant tags, block tags in
-    [1, 245) (no nested blocks), non-empty blocks. *)
+(** A pre-built constant: immediate constant tags, non-empty blocks of
+    tag at least 1 (any tag: [Emit.block_val] nests the blocks of the tags
+    from 245 on). *)
 Fixpoint wf_sconst (c : sconst) : bool :=
   match c with
   | SCint tag => is_immed tag
   | SCblock tag args =>
-      (1 <=? tag) && (tag <? last_non_constant_constructor_tag) &&
-      (0 <? #|args|) && forallb wf_sconst args
+      (1 <=? tag) && (0 <? #|args|) && forallb wf_sconst args
   end.
 
 (** The side conditions of the simulation (Sim.v). A local definition
@@ -48,12 +48,21 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   | Lapp f args => (0 <? #|args|) && wf_lam n f && forallb (wf_lam n) args
   | Lint tag => is_immed tag
   | Lmakeblock tag args =>
-      (1 <=? tag) && (tag <? last_non_constant_constructor_tag) &&
+      (* a block of tag 245 or more is nested ([nest_block]): its code
+         loads the integer [tag - 245] as [Lint] does, [Kconst (Const_b0 _)],
+         which is an immediate operand of the instruction under the same
+         condition (for a tag below 245 the integer is 0) *)
+      (1 <=? tag) && is_immed (tag - last_non_constant_constructor_tag) &&
       (0 <? #|args|) && forallb (wf_lam n) args
   | Lcase ci pt sc brs =>
+      (* the sizes word of SWITCH has 24 bits for the number of constant
+         entries (vmemitcodes.ml:523-532): those of the match, and those
+         of the nested switch on the constructors with arguments of tag
+         245 and more, [Kswitch lbl_eblocks [||]], which has
+         [S #|nonconstant_branches brs| - 245] constant entries *)
       wf_lam n sc &&
       (Z.of_nat #|constant_branches brs| <? 2 ^ 24)%Z &&
-      (#|nonconstant_branches brs| <? last_non_constant_constructor_tag) &&
+      (Z.of_nat (S #|nonconstant_branches brs| - last_non_constant_constructor_tag) <? 2 ^ 24)%Z &&
       forallb (wf_lam n) (constant_branches brs) &&
       forallb (fun '(ids, b) => wf_lam (#|ids| + n) b) (nonconstant_branches brs) &&
       wf_lam n pt
@@ -1460,65 +1469,144 @@ split; first exact: st_le_trans _ _ _ Hle'' (st_le_trans _ _ _ Hle2 Hle3).
 by split => //; split => //; rw HZ HA -app_assoc.
 Qed.
 
+(** The entry of the branch of the constructor with arguments of tag
+    [tag], with [ar] binders, in the code [rest] after the SWITCH of a
+    match, whose table of block entries is [lb]: below 245, entry [tag]
+    of [lb], PUSHFIELDS and the code [aux] of the branch; from 245 on,
+    entry [tag - 245] of the table [le] of the nested switch, whose code
+    reloads the block (the nested switch has pushed it and loaded its
+    field 0), pushes its fields and pops the field 0
+    (vmbytegen.ml:766-771). *)
+Definition block_entry (lb le : list label) (rest : bytecodes) (tag ar : nat)
+    (aux : bytecodes) : Prop :=
+  exists l A,
+    if tag <? last_non_constant_constructor_tag then
+      nth_error lb tag = Some l /\ rest = A ++ Klabel l :: Kpushfields ar :: aux
+    else
+      nth_error le (tag - last_non_constant_constructor_tag) = Some l /\
+      rest = A ++ Klabel l :: Kacc 0 :: Kpop 1 :: Kpushfields (ar + 1) :: Kpop 1 :: aux.
+
+(** The nested switch of a match with constructors of tag 245 and more
+    (a non-empty table [le]): entry 245 of [lb] pushes the block and
+    switches on its field 0 (vmbytegen.ml:735-741). *)
+Definition nested_entry (lb le : list label) (rest : bytecodes) : Prop :=
+  le <> [] ->
+  exists l A c', nth_error lb last_non_constant_constructor_tag = Some l /\
+    rest = A ++ Klabel l :: Kpush :: Kfield 0 :: Kswitch le [] :: c'.
+
+Lemma block_entry_app lb le A rest tag ar aux :
+  block_entry lb le rest tag ar aux -> block_entry lb le (A ++ rest) tag ar aux.
+Proof.
+move=> [l [B H]]; exists l, (A ++ B); move: H.
+by case: Nat.ltb => -[Hl ->]; rw app_assoc.
+Qed.
+
+Lemma nested_entry_app lb le A rest :
+  nested_entry lb le rest -> nested_entry lb le (A ++ rest).
+Proof.
+move=> H /H [l [B [c' [Hl ->]]]]; exists l, (A ++ B), c'; split => //.
+by rw app_assoc.
+Qed.
+
+Lemma length_alloc_labels n st ls st' : alloc_labels n st = (ls, st') -> #|ls| = n.
+Proof.
+elim: n st ls st' => [|n IH] st ls st' /=; first by case=> <-.
+move=> E; apply bind_inv in E as [l [s1 [_ E]]].
+apply bind_inv in E as [ls1 [s2 [E1 [= <- _]]]].
+by rw /= (IH _ _ _ E1).
+Qed.
+
 Lemma block_loop_spec r sz_b branch le lbl_blocks c i bs st lb' c3 st'' :
   block_loop env r sz_b branch le lbl_blocks c i bs st = ((lb', c3), st'') -> fv_ok st ->
   (branch = Kjump \/ exists k, branch = Kreturn k) -> dd c = c ->
-  i + #|bs| < last_non_constant_constructor_tag ->
-  i + #|bs| < #|lbl_blocks| ->
+  i + #|bs| < last_non_constant_constructor_tag + #|le| ->
+  i + #|bs| < #|lbl_blocks| \/ last_non_constant_constructor_tag <= #|lbl_blocks| ->
   #|lb'| = #|lbl_blocks| /\ (exists A, c3 = A ++ c) /\ dd c3 = c3 /\
   nth_error lb' 0 = nth_error lbl_blocks 0 /\
+  nth_error lb' last_non_constant_constructor_tag =
+    nth_error lbl_blocks last_non_constant_constructor_tag /\
   forall t ids b, nth_error bs t = Some (ids, b) ->
-    exists l A ct st1 aux st2,
-      nth_error lb' (S (i + t)) = Some l /\ fv_ok st1 /\ st_le st st1 /\ st_le st2 st'' /\
+    exists ct st1 aux st2,
+      fv_ok st1 /\ st_le st st1 /\ st_le st2 st'' /\
       compile_lam env (push_param #|ids| sz_b r) b (sz_b + #|ids|)
         (add_pop #|ids| (branch :: ct)) st1 = (aux, st2) /\
-      c3 = A ++ Klabel l :: Kpushfields #|ids| :: aux.
+      block_entry lb' le c3 (S (i + t)) #|ids| aux.
 Proof.
 move=> E Hok Hbr Hdd.
 elim: bs i st lb' c3 st'' E Hok => [|[ids b] bs IH] i st lb' c3 st'' E Hok Hi Hn.
   move: E => /= [<- <- _]; split=> //; split; first by exists [].
-  by split=> //; split=> // -[|t] ids b' [=].
+  by split=> //; split=> //; split=> // -[|t] ids b' [=].
 apply bind_inv in E as [[lb1 c1] [s1 [E1 E]]].
 apply bind_inv in E as [cb [s2 [E2 E]]].
 apply bind_inv in E as [cb' [s3 [E3 E]]].
 apply bind_inv in E as [[l cb''] [s4 [E4 [= <- <- <-]]]].
-have Htag : (S i <? last_non_constant_constructor_tag) = true.
-  by apply/Nat.ltb_lt; move: Hi => /=; lia.
-rw Htag in E3 E4 *.
-apply bind_inv in E3 as [? [s3' [E3a [= <- <-]]]].
-apply bind_inv in E4 as [l' [s5 [E5 [= <- <- <-]]]].
 have [Hle1 Hok1] := mono_block_loop env r sz_b branch le lbl_blocks c (S i) bs
   (fun ids b _ cenv sz cont => compile_lam_mono env cenv b sz cont) _ _ _ E1 Hok.
 have [Hle2 Hok2] := compile_lam_mono env _ _ _ _ _ _ _ E2 Hok1.
-have [Hle3 Hok3] := mono_set_max_stack_size _ _ _ _ E3a Hok2.
-have [Hle4 Hok4] := mono_new_label _ _ _ E5 Hok3.
-have [Hlen [[A1 HA1] [Hdd1 [H0 Hall]]]] :=
+have [Hlen [[A1 HA1] [Hdd1 [H0 [H245 Hall]]]]] :=
   IH _ _ _ _ _ E1 Hok ltac:(move: Hi => /=; lia) ltac:(move: Hn => /=; lia).
 have [X HX] := compile_lam_sfx _ _ _ _ _ _ _ E2.
 rw (dd_add_pop _ _ _ Hbr) Hdd1 in HX.
-split; first by rw length_set_nth.
-split; first by exists (Klabel l' :: Kpushfields #|ids| :: X ++ A1); rw HX HA1 /= -app_assoc.
-split; first done.
-split; first by rw nth_error_set_nth_neq // H0.
-move=> [|t] ids0 b0 Hb0.
-  move: Hb0 => [= <- <-].
-  exists l', [], c1, s1, cb, s2.
-  split; first by rw Nat.add_0_r; apply: nth_error_set_nth_eq; rw Hlen; move: Hn => /=; lia.
-  split; first exact: Hok1.
-  split; first exact: Hle1.
-  split; first exact: st_le_trans _ _ _ Hle3 Hle4.
-  by split; first exact: E2.
-have [l1 [A [ct [s1' [aux [s2' [Hl [Hok' [Hle' [Hle'' [Hc HA]]]]]]]]]]] := Hall _ _ _ Hb0.
-exists l1, (Klabel l' :: Kpushfields #|ids| :: X ++ A), ct, s1', aux, s2'.
-split.
+case Htag: (S i <? last_non_constant_constructor_tag) E3 E4 => E3 E4.
+- move/Nat.ltb_lt: (Htag) => Hlt.
+  apply bind_inv in E3 as [? [s3' [E3a [= <- <-]]]].
+  apply bind_inv in E4 as [l' [s5 [E5 [= <- <- <-]]]].
+  have [Hle3 Hok3] := mono_set_max_stack_size _ _ _ _ E3a Hok2.
+  have [Hle4 Hok4] := mono_new_label _ _ _ E5 Hok3.
+  split; first by rw length_set_nth.
+  split; first by exists (Klabel l' :: Kpushfields #|ids| :: X ++ A1); rw HX HA1 /= -app_assoc.
+  split; first done.
+  split; first by rw nth_error_set_nth_neq // H0.
+  split; first by rw nth_error_set_nth_neq; [lia|exact: H245].
+  move=> [|t] ids0 b0 Hb0.
+    move: Hb0 => [= <- <-].
+    exists c1, s1, cb, s2.
+    split; first exact: Hok1.
+    split; first exact: Hle1.
+    split; first exact: st_le_trans _ _ _ Hle3 Hle4.
+    split; first exact: E2.
+    exists l', []; rw Nat.add_0_r Htag; split => //.
+    by apply: nth_error_set_nth_eq; rw Hlen; move: Hn => /=; lia.
+  have [ct [s1' [aux [s2' [Hok' [Hle' [Hle'' [Hc Hent]]]]]]]] := Hall _ _ _ Hb0.
+  exists ct, s1', aux, s2'.
+  split; first exact: Hok'.
+  split; first exact: Hle'.
+  split; first exact: st_le_trans _ _ _ Hle''
+    (st_le_trans _ _ _ Hle2 (st_le_trans _ _ _ Hle3 Hle4)).
+  split; first exact: Hc.
   have -> : S (i + S t) = S (S i + t) by lia.
-  by rw nth_error_set_nth_neq; [lia|exact: Hl].
-split; first exact: Hok'.
-split; first exact: Hle'.
-split; first exact: st_le_trans _ _ _ Hle''
-  (st_le_trans _ _ _ Hle2 (st_le_trans _ _ _ Hle3 Hle4)).
-split; first exact: Hc.
-by rw HX HA /= -app_assoc.
+  move: Hent => [l1 [A HA]]; exists l1, (Klabel l' :: Kpushfields #|ids| :: X ++ A).
+  rw HX; move: HA; case: Nat.ltb => -[Hl ->]; (split; last by rw /= -app_assoc).
+  + by rw nth_error_set_nth_neq; [lia|exact: Hl].
+  + exact: Hl.
+- move/Nat.ltb_ge: (Htag) => Hge.
+  apply bind_inv in E3 as [? [s3' [E3a [= <- <-]]]].
+  move: E4 => [= El <- <-].
+  have [Hle3 Hok3] := mono_set_max_stack_size _ _ _ _ E3a Hok2.
+  set pre := [Kacc 0; Kpop 1; Kpushfields (#|ids| + 1); Kpop 1].
+  set l' := nth _ le 0 in El *.
+  split; first done.
+  split; first by exists (Klabel l' :: pre ++ X ++ A1); rw HX HA1 /= -app_assoc.
+  split; first done.
+  split; first exact: H0.
+  split; first exact: H245.
+  move=> [|t] ids0 b0 Hb0.
+    move: Hb0 => [= <- <-].
+    exists c1, s1, cb, s2.
+    split; first exact: Hok1.
+    split; first exact: Hle1.
+    split; first exact: Hle3.
+    split; first exact: E2.
+    exists l', []; rw Nat.add_0_r Htag; split => //.
+    by rw /l'; apply: nth_error_nth'; move: Hi Hge; rw /last_non_constant_constructor_tag /=; lia.
+  have [ct [s1' [aux [s2' [Hok' [Hle' [Hle'' [Hc Hent]]]]]]]] := Hall _ _ _ Hb0.
+  exists ct, s1', aux, s2'.
+  split; first exact: Hok'.
+  split; first exact: Hle'.
+  split; first exact: st_le_trans _ _ _ Hle'' (st_le_trans _ _ _ Hle2 Hle3).
+  split; first exact: Hc.
+  have -> : S (i + S t) = S (S i + t) by lia.
+  rw HX; exact: (block_entry_app _ _ (Klabel l' :: pre ++ X) _ _ _ _ Hent).
 Qed.
 
 (** ** Static facts about the fixpoint case *)

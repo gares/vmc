@@ -1,10 +1,13 @@
-(** * The block-arity premise of [eval_ok] follows from typing
+(** * The premises of [eval_ok] follow from typing
 
     The compiler simulation (Sim.v) is proved for [eval_ok], which is L1
-    evaluation ([eval], Eval.v) with the extra premise [#|ids| = #|vs|] in
-    the rule of a match on a block: the selected branch binds as many
-    variables as the matched block has fields (the VM's PUSHFIELDS pushes
-    [#|ids|] fields). This file removes that deviation for well-typed terms:
+    evaluation ([eval], Eval.v) with two extra premises: [#|ids| = #|vs|]
+    in the rule of a match on a block (the selected branch binds as many
+    variables as the matched block has fields: the VM's PUSHFIELDS pushes
+    [#|ids|] fields), and a tag below 245 in the rule of a projection (the
+    VM's PROJ reads field [n] of the block, which is wrong for a nested
+    block, whose field 0 is the tag; the block of a record has tag 1,
+    [proj_tag_small]). This file removes that deviation for well-typed terms:
     [eval_ok_of_typed] shows that an evaluation of code for a well-typed
     term ([otr], Otr.v: the translation, or the code the VM runs after its
     optimisation passes) satisfies the premise. [compile_program_correct_typed]
@@ -52,6 +55,20 @@ Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
 Local Abbreviation otr := (otr Σ).
 Local Abbreviation denote := (denote Σ).
 Local Abbreviation wt := (welltyped Σ Γ).
+
+(** A block of a record type is not nested: a record has one constructor,
+    so the tag of its blocks is 1 ([welltyped_proj_ctor]). This is what
+    PROJ, which does not skip the field 0 of a nested block, relies on. *)
+Lemma proj_tag_small p tc tag vs :
+  wt (tProj p tc) -> denote (Vblock tag vs) tc -> tag < last_non_constant_constructor_tag.
+Proof.
+move=> Hwt Hd.
+inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
+  last by rw /last_non_constant_constructor_tag; lia.
+have [_ [Ec _]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwt Hi.1.
+rw Hi.2 Ec /ctor_tag /last_non_constant_constructor_tag /=.
+by case: Nat.eqb => /=; lia.
+Qed.
 
 Lemma eval_ok_of_wt ρ l v :
   eval ρ l v ->
@@ -261,8 +278,10 @@ Proof.
     move=> {}ρ p c tag vs {}v Hc IHc Hn t σ E Hρ Hwt.
     have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
     have [Hwt' _] := sred_wt _ wfΣ _ _ _ _ Hs Hwt.
-    have [Okc _] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt').
-    split; first exact: ok_proj Okc Hn.
+    have [Okc [tc [[Hr] Hd]]] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt').
+    have Hred : Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝* tProj p tc by apply: red_proj_c.
+    split; first exact: ok_proj Okc
+      (proj_tag_small _ _ _ _ (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred)) Hd) Hn.
     exact: (eval_sound_wt Σ wfΣ Γ Hcc Hmk _ _ _ (eval_proj _ _ _ _ _ _ Hc Hn) _ _ E Hρ Hwt).
   - (* Lproj on an accumulator *)
     move=> {}ρ p c a args Hc IHc t σ E Hρ Hwt.
@@ -459,7 +478,7 @@ End Typed.
     [compile_program_correct] and [compile_program_safe] (SimProgram.v)
     with [eval] and typing in place of [eval_ok]. [wf_lam] (SimCompile.v)
     remains: it collects the compiler's own side conditions (immediate
-    constant tags, fewer than 245 non-constant constructors, ...). *)
+    constant tags, sizes that fit the operands of SWITCH, ...). *)
 Section TypedProgram.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 Variables (ge : glob_env) (ak : nat -> nat).

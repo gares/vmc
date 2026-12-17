@@ -409,8 +409,6 @@ elim/lambda_ind': t r sz cont n.
       hk (compile_lam env (push_param #|ids| sz r) b (sz + #|ids|) cont) (fun c => KO c).
     move=> sz' ids b Hb; have /andP [/Nat.ltb_lt H0 Bb] := Bnb _ Hb; split => // cont' Hc'.
     exact: (IHb _ Hb (push_param #|ids| sz' r) (sz' + #|ids|) cont' (#|ids| + n) Hr (Hnb _ Hb) Bb Hc').
-  have Ene : (S #|nonconstant_branches brs| - last_non_constant_constructor_tag =? 0) = true.
-    by apply/Nat.eqb_eq; move/Nat.ltb_lt: Hnnc; rw /last_non_constant_constructor_tag; lia.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _; cbv beta zeta.
   eapply hk_bind; first exact: hk_make_branch Hc. move=> [br c0] Hc0; simpl in Hc0; cbv beta iota.
   eapply hk_bind; first exact: hk_kf kf_get_max. move=> max0 _.
@@ -426,8 +424,18 @@ elim/lambda_ind': t r sz cont n.
   eapply hk_bind; first exact: hk_kf kf_new_label. move=> lbl_sw _.
   case: br Hc0 => [k|l] Hc0; cbv beta iota.
   all: eapply hk_bind; first exact: hk_alloc_labels.
-  all: move=> le Hle; rw Ene; cbv iota; apply: hk_bind_ret; cbv beta iota.
-  all: eapply hk_bind; first (apply: hk_const_loop; [exact: (Hcl _)|done|exact: KO_dd]).
+  all: move=> le Hle.
+  all: eapply (hk_bind _ _ (fun p => #|p.1| = Nat.min (S #|nonconstant_branches brs|)
+                                        (S last_non_constant_constructor_tag) /\ KO p.2));
+    first (case: Nat.eqb;
+      [apply: hk_ret; split; [exact: repeat_length|exact: KO_dd]
+      |eapply hk_bind;
+        [apply: hk_label_code; apply: KO_cons => //; apply: KO_cons => //;
+         apply: KO_cons; [by rw /kok Hle; exact: Hnnc|exact: KO_dd]
+        |move=> [lbn cn] Hcn; apply: hk_ret; split;
+         [by rw /= length_set_nth repeat_length|exact: Hcn]]]).
+  all: move=> [lb0 c00] [Hlb0 Hc00]; simpl in Hlb0, Hc00; cbv beta iota.
+  all: eapply hk_bind; first (apply: hk_const_loop; [exact: (Hcl _)|done|exact: Hc00]).
   all: move=> [lc c1] [Hlc Hc1]; simpl in Hlc, Hc1; cbv beta iota.
   all: eapply hk_bind; first (apply: hk_block_loop; [exact: (Hbl _)|done|exact: Hc1]).
   all: move=> [lbb c2] [Hlbb Hc2]; simpl in Hlbb, Hc2; cbv beta iota.
@@ -438,7 +446,7 @@ elim/lambda_ind': t r sz cont n.
   all: eapply hk_bind; first (apply: hk_label_code; constructor => //; constructor => //).
   all: move=> [lacc ca] Hca; simpl in Hca; cbv beta iota.
   all: apply: (IHsc r sz _ n Hr Hsc Bsc); repeat constructor; try exact: Hca.
-  all: rw /kok; cbv beta iota; rw length_set_nth Hlbb repeat_length Hlc Hz andbT.
+  all: rw /kok; cbv beta iota; rw length_set_nth Hlbb Hlb0 Hlc Hz andbT.
   all: apply/Nat.ltb_lt; rw /last_non_constant_constructor_tag; lia.
 - move=> s r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
