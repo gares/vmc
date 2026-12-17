@@ -5337,15 +5337,11 @@ Theorem sim ge c gd lpos ak G W :
   (forall f vs v, apply_ok G f vs v -> P_applyW ge c gd lpos ak noslot G W f vs v) /\
   (forall v w, force_ok G v w -> P_forceW ge c gd lpos ak noslot G W v w).
 Proof.
-(* TODO cofix: proof broken by the store and the world; old proof below *)
-Admitted.
-(* OLD PROOF:
 move=> Hcs; have [H1 [H2 [H3 H4]]] := sim_sl ge c gd lpos ak noslot G W Hcs.
-have Hr : wle W W by exists []; rw app_nil_r.
+have Hr : wle W W by exact: wle_refl.
 split; [|split; [|split]].
-- by move=> ρ t v /(proj1 (eval_ok_sl G)) H; exact: H1 H _ Hr.
-- by move=> ρ ts vs /(proj1 (proj2 (eval_ok_sl G))) H; exact: H2 H _ Hr.
-- by move=> f vs v /(proj2 (proj2 (eval_ok_sl G))) H; exact: H3 H _ Hr.
-- by move=> v w /(force_ok_sl G) H; exact: H4 H _ Hr.
+- move=> ρ t v /(proj1 (eval_ok_sl G)) H; exact: (H1 _ _ _ H W Hr).
+- move=> ρ ts vs /(proj1 (proj2 (eval_ok_sl G))) H; exact: (H2 _ _ _ H W Hr).
+- move=> f vs v /(proj2 (proj2 (eval_ok_sl G))) H; exact: (H3 _ _ _ H W Hr).
+- move=> v w /(force_ok_sl G) H; exact: (H4 _ _ H W Hr).
 Qed.
-*)
