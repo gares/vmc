@@ -28,6 +28,13 @@
       the C reads [sp[rec_pos]] only then), is an integer, a non-empty
       block with a tag below 256 or a closure.
 
+    The atom of MAKESWITCHBLOCK and PROJ is read in the store when the
+    accumulator is a cofixpoint accumulator ([sfield]). The cofixpoint
+    cases of the two instructions, CLOSURECOFIX and SETFIELD need no
+    further condition: what the C handlers read there (field 0 of a
+    cofixpoint atom, field 1 of an evaluated one, field 2 of the
+    accumulator, the top of the stack) is what the L2 step requires.
+
     [gstar c gd]: runs of L2 whose every step starts from a state
     satisfying [dyn]. The
     simulation produces them (Compile/Sim.v declares the coercion
@@ -56,12 +63,12 @@ Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
   | Irestart => forall cp info fvs, st_env s = Vclos cp info fvs ->
       (length fvs <= 1)%nat \/ exists w, fetch c (p + 1) = Some w /\ Z.of_nat (length fvs) <= w + 2
   | Imakeswitchblock _ _ _ _ =>
-      (forall atom, field (st_accu s) 2 = Some atom ->
+      (forall atom, sfield (st_store s) (st_accu s) 2 = Some atom ->
          (forall t, atom <> Vblock t []) /\ (forall cps e j, atom <> Vinfix cps e j) /\
          forall t, tag_of atom = Some t -> 0 <= t < 256) /\
       (forall cps e j, st_accu s <> Vinfix cps e j)
   | Iproj _ =>
-      (is_accu (st_accu s) -> forall atom, field (st_accu s) 2 = Some atom ->
+      (is_accu (st_accu s) -> forall atom, sfield (st_store s) (st_accu s) 2 = Some atom ->
          (forall t, atom <> Vblock t []) /\ (forall cps e j, atom <> Vinfix cps e j) /\
          forall t, tag_of atom = Some t -> 0 <= t < 256) /\
       (forall cps e j, st_accu s <> Vinfix cps e j) /\

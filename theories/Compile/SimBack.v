@@ -269,7 +269,6 @@ Ltac fix_contra :=
   | match goal with E : _ ++ _ = _ ++ _ |- _ =>
       have := f_equal (@length _) E; rw !length_app => ?; len_contra end ].
 
-Combined Scheme eval_sl_all_mut from eval_sl_mut, eval_args_sl_mut, apply_sl_mut.
 
 (** A bare slot is an accumulator, never a constructor. *)
 Lemma slot_ctor sl v : slot sl v -> L.is_ctor_value v -> False.
