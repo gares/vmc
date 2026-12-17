@@ -8,6 +8,9 @@
 # Needs coq-fourcolor installed in the project's opam switch (README.setup.md):
 # the benchmark recompiles its files against that installed copy.
 # Run it on an otherwise idle machine.
+# With the variant audit (RUNS=1 scripts/vmbench-fourcolor.sh audit), it checks
+# that the proof runs only verified handlers: a file that runs an unverified
+# instruction stops, and the script fails.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 main="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)/.." && pwd)"

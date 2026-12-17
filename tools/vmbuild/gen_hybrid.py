@@ -6,7 +6,7 @@ Usage: gen_hybrid.py --mode MODE --upstream BYTERUN --verified CSRC
                      [--root-dune ROOT_DUNE_IN ROOT_DUNE_OUT]
 
 MODE is one of hybrid, switch, hybrid-lto, hybrid-inline, hybrid-nosync,
-hybrid-regs, hybrid-regs-env, hybrid-regs-pcsp.
+hybrid-regs, hybrid-regs-env, hybrid-regs-pcsp, audit.
 
 BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
 (c/src), BYTERUN_OUT the kernel/byterun of the copied Rocq tree to write
@@ -85,6 +85,17 @@ same verified sources (compiled unchanged) and the same glue semantics:
   hybrid-regs-env  hybrid-regs, and rocq_env a local pinned to r12 (x86-64;
                  x22 on AArch64) too.
   hybrid-regs-pcsp hybrid-regs with only pc and sp pinned (accu a field).
+
+Mode audit is hybrid-regs, plus a check that no code outside the verified
+handlers runs: every opcode whose case still runs upstream's handler (the
+opcodes the verified dispatch loop does not handle: cofixpoints, SETFIELD,
+SUBSTINSTANCE, primitive integers and floats) and the two trusted cofix
+helpers of vm_ext.h (rocq_makeswitchblock_cofix, rocq_proj_cofix) first call
+vmc_audit_unverified, which prints "VMC AUDIT: unverified code executed: NAME"
+on stderr and aborts. A proof that compiles on this build ran only verified
+handlers. The inserted lines end in the comment VMC_AUDIT_MARK, so that
+scripts/vmbuild.sh can compare the copied verified files with c/src without
+them.
 """
 import argparse
 import hashlib
@@ -624,16 +635,66 @@ def gen_root_dune(dune):
         "          (link_flags (:standard -ccopt -flto=auto)))\n"), 1)
 
 
+VMC_AUDIT_MARK = "/* VMC audit */"
+AUDIT_COFIX = ["rocq_makeswitchblock_cofix", "rocq_proj_cofix"]
+
+
+def audit_interp(text):
+    """Insert vmc_audit_unverified at the top of every live case that runs
+    upstream's handler (outside the #if 0 blocks that keep the replaced
+    upstream handlers), and define it after the rocq_values.h include."""
+    out, skip, names = [], False, []
+    for line in text.split("\n"):
+        out.append(line)
+        if line.startswith("#if 0 /* VMC hybrid"):
+            skip = True
+            continue
+        if skip and line.startswith("#endif"):
+            skip = False
+            continue
+        m = re.search(r"Instruct\s*\(([A-Z0-9_]+)\)\s*\{", line)
+        if not skip and m and "VMC hybrid" not in line and "#" not in line:
+            out.append('        vmc_audit_unverified("%s"); %s' % (m.group(1), VMC_AUDIT_MARK))
+            names.append(m.group(1))
+    if not names:
+        die("audit: no upstream handler found")
+    defn = "\n".join([
+        "",
+        "/* VMC audit build (tools/vmbuild/gen_hybrid.py): stop when code that is",
+        "   not verified runs. */",
+        "#include <stdio.h>",
+        "#include <stdlib.h>",
+        "static void vmc_audit_unverified(const char *what) {",
+        '  fprintf(stderr, "VMC AUDIT: unverified code executed: %s\\n", what);',
+        "  fflush(stderr);",
+        "  abort();",
+        "}",
+        ""])
+    return after_line("\n".join(out), '#include "rocq_values.h"', defn), names
+
+
+def audit_ext_h(text):
+    for f in AUDIT_COFIX:
+        head = "static inline void %s(struct vm_state *s) {" % f
+        if text.count(head) != 1:
+            die("audit: definition of %s not found in vm_ext.h" % f)
+        text = text.replace(head, head + '\n  vmc_audit_unverified("%s"); %s' % (f, VMC_AUDIT_MARK))
+    return text
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", required=True,
-                    choices=["hybrid", "switch", "hybrid-lto", "hybrid-inline"] + list(FIELD_MODES))
+                    choices=["hybrid", "switch", "hybrid-lto", "hybrid-inline", "audit"] + list(FIELD_MODES))
     ap.add_argument("--root-dune", nargs=2, metavar=("IN", "OUT"))
     ap.add_argument("--upstream", required=True)
     ap.add_argument("--verified", required=True)
     ap.add_argument("--refinedc-h", required=True)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    audit = a.mode == "audit"
+    if audit:
+        a.mode = "hybrid-regs"
 
     rd = lambda d, f: open(os.path.join(d, f)).read()
     interp = rd(a.upstream, "rocq_interp.c")
@@ -682,6 +743,8 @@ def main():
             rooted = set()
     text, done = gen_interp(interp, a.mode, table, protos, vm_state_struct(state_h),
                             register_macros(state_h), inline, rooted)
+    if audit:
+        text, unverified = audit_interp(text)
     wr("rocq_interp.c", text)
     wr("dune", gen_dune(dune, a.mode))
     if a.mode == "hybrid-lto":
@@ -692,6 +755,10 @@ def main():
     for f in VERIFIED_FILES:
         shutil.copyfile(os.path.join(a.verified, f), os.path.join(a.out, f))
     shutil.copyfile(a.refinedc_h, os.path.join(a.out, "refinedc.h"))
+    if audit:
+        wr("vm_ext.h", audit_ext_h(rd(a.verified, "vm_ext.h")))
+        print("gen_hybrid (audit): %d opcodes stop the run: %s; and %s"
+              % (len(unverified), " ".join(unverified), " ".join(AUDIT_COFIX)))
     cs = sorted(op for op in done if "rocq_check_stack" in table[op])
     print("gen_hybrid (%s): %d opcodes run the verified step functions: %s"
           % (a.mode, len(done), " ".join(sorted(done))))
