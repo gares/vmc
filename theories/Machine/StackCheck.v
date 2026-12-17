@@ -306,7 +306,11 @@ Fixpoint sweeps (c : code) (fuel : nat) (prev : table) : table :=
       if forallb (fun ab => eqb_needs ab.1 ab.2) (combine T prev) then T else sweeps c fuel T
   end.
 
-Definition need_table (c : code) : table := sweeps c 8 (repeat None (length c)).
+(** The first pass reads the needs of the targets of backward jumps as
+    [(0, 0)], the least needs, and the following passes grow them: the
+    table of a cycle (MAKESWITCHBLOCK and the SWITCH it returns to when it
+    forces a cofixpoint) is its least fixed point. *)
+Definition need_table (c : code) : table := sweeps c 8 (repeat (Some (0, 0)%nat) (length c)).
 
 (** ** Values *)
 

@@ -42,7 +42,7 @@ Definition annot_v (tailcall : bool) (mss : Z) : value :=
 (** Runs a compiled program with [rocq_env] holding [fvs]. *)
 Definition run_prog (p : program) (fvs : list value) : option outcome :=
   run 1000 (pg_code p) (pg_globals p)
-    (mkState (Cpos 0) [] (Vint 0) (Vclos (Cpos 0) closure_info fvs) 0).
+    (mkState (Cpos 0) [] (Vint 0) (Vclos (Cpos 0) closure_info fvs) 0 []).
 
 Definition result (p : program) (fvs : list value) : option value :=
   match run_prog p fvs with Some (Halt s) => Some (st_accu s) | _ => None end.
