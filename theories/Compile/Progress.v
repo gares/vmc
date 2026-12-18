@@ -32,13 +32,30 @@
       argument has a type reducing to a product
       ([Canonical.fix_partial_type_prod]);
     - a function missing from its block of fixpoints: the typing of
-      [tFix mfix i] ([inversion_Fix]).
+      [tFix mfix i] ([inversion_Fix]);
+    - a cofixpoint forced by a match or a projection ([wrong_force]) that
+      is missing from its block ([inversion_CoFix]), or that does not have
+      exactly the arguments the code of its body abstracts: the type of a
+      cofixpoint of the fragment is [n] products ending in an applied
+      inductive type ([Translate.prod_ind], kept by [Otr.otr_cofix_defs]);
+      matched or projected, it has an applied inductive type, hence
+      exactly [n] arguments ([cofix_ind_arity]); its body, of that type,
+      is a function of at most [n] arguments, so its code abstracts at
+      most [n] ([lam_like_prod_arity]), and at least as many as the value
+      has arguments ([fixok]);
+    - a recursive argument that is a cofixpoint: its applied inductive
+      types are coinductive ([cofix_ind_arity]), the type of a recursive
+      argument is inductive ([Canonical.fix_rarg_ind]).
 
-    The last but one case needs the fixpoint values ([Vfix ρ defs i
-    args]) to have at most as many arguments as their recursive argument:
-    [denote] does not record it, the invariant [fixok] does; evaluation
-    preserves it ([eval_ok_fixok]), as the VM never builds such a partial
-    application with more arguments (GRABREC, [apply_fix_partial]).
+    The case of the partially applied fixpoints needs the fixpoint values
+    ([Vfix ρ defs i args]) to have at most as many arguments as their
+    recursive argument: [denote] does not record it, the invariant [fixok]
+    does; evaluation preserves it ([eval_ok_fixok]), as the VM never builds
+    such a partial application with more arguments (GRABREC,
+    [apply_fix_partial]). Likewise [fixok] says that a cofixpoint value
+    ([Vcofix ρ defs i args]) has at most as many arguments as the code of
+    its body abstracts ([cofix_ar]): L1 accumulates no more
+    ([Eval.apply_cofix]).
 
     The environment of the main theorem is renamed: the values of [ρ],
     renamed by [ren_val g], denote [σ]. With [g] the identity this is
@@ -65,10 +82,11 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICSigmaCalculus PCUICReduction PCUICTyping PCUICInversion PCUICSR PCUICConversion
-  PCUICWellScopedCumulativity PCUICClosedTyp PCUICOnFreeVars.
+  PCUICWellScopedCumulativity PCUICClosedTyp PCUICOnFreeVars
+  PCUICValidity PCUICSpine PCUICInductiveInversion PCUICArities PCUICWeakeningTyp.
 From VMC.Compile Require Import SimCompile Sim SimBack.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect
-  ConvLift Conv Canonical VmEta.
+  ConvLift Conv Canonical VmEta VmInv ClosProd.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -128,9 +146,6 @@ Proof. by elim=> //= x l' -> _ ->. Qed.
 
 Lemma closedK_spec l : forall k, closedK k l = closedL k l && consts_ok l.
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
 elim/lambda_ind_all: l => /=.
 - by move=> n k; rw andbT.
 - by move=> ids b IH k; rw IH.
@@ -163,9 +178,16 @@ elim/lambda_ind_all: l => /=.
   move: (k + #|defs|) => m.
   by elim: defs {IH} => //= -[r ty bd] l -> /=; bcase.
 - by move=> p c IH k; rw IH.
+- move=> init defs IH k.
+  have -> : forallb (fun '(ty, bd) => closedK k ty && closedK (k + #|defs|) bd) defs =
+            forallb (fun '(ty, bd) => (closedL k ty && consts_ok ty) &&
+                       (closedL (k + #|defs|) bd && consts_ok bd)) defs.
+    apply: forallb_ext_F; apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb].
+    by rw Ht Hb.
+  move: (k + #|defs|) => m.
+  by elim: defs {IH} => //= -[ty bd] l -> /=; bcase.
 - by [].
 Qed.
-*)
 
 Lemma closedK_closedL k l : closedK k l -> closedL k l.
 Proof. by rw closedK_spec => /andP []. Qed.
@@ -179,11 +201,20 @@ Proof. by rw closedK_spec => -> ->. Qed.
 
 (** ** Partial applications of fixpoints *)
 
+(** The number of arguments the body [bd] of a cofixpoint abstracts
+    ([decompose_Llam]): the number a cofixpoint accumulates at most
+    ([Eval.apply_cofix]) and is forced with ([Eval.force_cofix]). *)
+Definition cofix_ar (bd : lambda) : nat := #|(decompose_Llam bd).1|.
+
+Lemma cofix_ar_decompose bd ids b : decompose_Llam bd = (ids, b) -> cofix_ar bd = #|ids|.
+Proof. by rw /cofix_ar => ->. Qed.
+
 (** Every partial application of a fixpoint inside a value has at most as
-    many arguments as its recursive argument. Accumulators are never taken
-    apart by L1 evaluation: their content is not constrained. The code of
-    closures and fixpoints names only constants of [G] that evaluate
-    ([consts_ok]). *)
+    many arguments as its recursive argument, and every cofixpoint at most
+    as many as its body abstracts ([cofix_ar]). Accumulators are never
+    taken apart by L1 evaluation: their content is not constrained. The
+    code of closures, fixpoints and cofixpoints names only constants of
+    [G] that evaluate ([consts_ok]). *)
 Fixpoint fixok (v : value) : bool :=
   match v with
   | Vclos ρ _ b => forallb fixok ρ && consts_ok b
@@ -195,21 +226,19 @@ Fixpoint fixok (v : value) : bool :=
       (if nth_error defs i is Some d then #|args| <=? lf_rarg d else true) && consts_defs defs
   | Vcofix ρ defs i args =>
       forallb fixok ρ && forallb fixok args &&
+      (if nth_error defs i is Some d then #|args| <=? cofix_ar d.2 else true) &&
       forallb (fun '(ty, bd) => consts_ok ty && consts_ok bd) defs
   end.
 
 Lemma fixok_ren g v : fixok (ren_val g v) = fixok v.
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move: v; apply: (proj1 (value_atom_ind (fun v => fixok (ren_val g v) = fixok v)
-  (fun _ => True) _ _ _ _ _ _ _ _ _ _ _ _)) => //=.
+  (fun _ => True) _ _ _ _ _ _ _ _ _ _ _ _ _)) => //=.
 - by move=> ρ n b H; rw forallb_map_eq.
 - by move=> tag vs H; rw forallb_map_eq.
 - by move=> ρ defs i args H1 H2; rw !forallb_map_eq // length_map.
+- by move=> ρ defs i args H1 H2; rw !forallb_map_eq // length_map.
 Qed.
-*)
 
 Lemma forallb_fixok_ren g vs : forallb fixok (map (ren_val g) vs) = forallb fixok vs.
 Proof. by rw forallb_map_eq //; apply/Forall_forall => v _; apply: fixok_ren. Qed.
@@ -223,6 +252,14 @@ Qed.
 Lemma fixok_fix_env ρ defs : forallb fixok ρ -> consts_defs defs -> forallb fixok (fix_env ρ defs).
 Proof.
 move=> H Hd; rw /fix_env forallb_app H andbT; apply: forallb_fix_vals => j /=.
+by rw H Hd andbT /=; case: nth_error.
+Qed.
+
+Lemma fixok_cofix_env ρ defs :
+  forallb fixok ρ -> forallb (fun '(ty, bd) => consts_ok ty && consts_ok bd) defs ->
+  forallb fixok (cofix_env ρ defs).
+Proof.
+move=> H Hd; rw /cofix_env forallb_app H andbT; apply: forallb_cofix_vals => j /=.
 by rw H Hd andbT /=; case: nth_error.
 Qed.
 
@@ -243,15 +280,13 @@ Proof. by rw forallb_app forallb_rev. Qed.
 
 (** Evaluation keeps [fixok], given that the compiled bodies of the
     constants name only constants that evaluate. *)
-Lemma eval_ok_fixok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
+Lemma eval_ok_fixok_all (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
   (forall ρ l v, eval_ok G ρ l v -> forallb fixok ρ -> consts_ok l -> fixok v) /\
   (forall ρ ls vs, eval_args_ok G ρ ls vs -> forallb fixok ρ -> forallb consts_ok ls ->
      forallb fixok vs) /\
-  (forall f vs v, apply_ok G f vs v -> fixok f -> forallb fixok vs -> fixok v).
+  (forall f vs v, apply_ok G f vs v -> fixok f -> forallb fixok vs -> fixok v) /\
+  (forall v w, force_ok G v w -> fixok v -> fixok w).
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
 apply: eval_ok_all_mut.
 - by move=> ρ n v E H _; exact: nth_error_forallb E H.
 - by move=> ρ ids b H /= Hb; rw H Hb.
@@ -281,6 +316,20 @@ apply: eval_ok_all_mut.
 - by move=> *.
 - by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG _ _ _ Hg).
 - by move=> *.
+- move=> ρ init defs H Hd /=; apply/andP; split; last exact: Hd.
+  by rw H; case: nth_error.
+- move=> ρ ci pt sc brs ρc defs i args tag b v _ IHsc _ IHf Hnth _ IHb H
+    /= /andP [/andP [/andP [_ Hsc] Hcs] _].
+  exact: IHb H (nth_error_forallb Hnth Hcs).
+- move=> ρ ci pt sc brs ρc defs i args tag vs ids b v _ IHsc _ IHf _ Hnth _ _ IHb H
+    /= /andP [/andP [/andP [_ Hsc] _] Hbs].
+  have /= Hvs := IHf (IHsc H Hsc).
+  apply: IHb; first by rw forallb_rev_app H Hvs.
+  exact: (nth_error_forallb Hnth Hbs).
+- by move=> *.
+- move=> ρ p c ρc defs i args tag vs v _ IHc _ IHf _ Hn H /= Hc.
+  exact: nth_error_forallb Hn (IHf (IHc H Hc)).
+- by move=> *.
 - by move=> *.
 - move=> ρ l ls v vs _ IHl _ IHls H /= /andP [Hl Hls].
   by rw (IHl H Hl) (IHls H Hls).
@@ -307,30 +356,59 @@ apply: eval_ok_all_mut.
   rw forallb_app => /andP [H4 H5]; apply: IHp H5.
   apply: IHb; last exact: consts_body _ _ _ _ _ Hcd Hd Hb.
   by rw forallb_rev_app H4 (fixok_fix_env _ _ H1 Hcd).
+- move=> ρ defs i args vs ty bd ids b Hne Hd Hb Hle /= /andP [/andP [/andP [H1 H2] _] Hcd] H3.
+  rw H1 forallb_app H2 H3 Hd Hcd andbT /= (cofix_ar_decompose _ _ _ Hb).
+  exact/Nat.leb_le.
+- by [].
+- move=> ρ defs i args ty bd ids b v w Hd Hb Hlen _ IHb _ IHf
+    /= /andP [/andP [/andP [H1 H2] _] Hcd].
+  apply: IHf; apply: IHb; first by rw forallb_rev_app H2 (fixok_cofix_env _ _ H1 Hcd).
+  have /andP [_ Hbd] := nth_error_forallb Hd Hcd.
+  exact: consts_decompose Hbd Hb.
 Qed.
-*)
+
+Lemma eval_ok_fixok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
+  (forall ρ l v, eval_ok G ρ l v -> forallb fixok ρ -> consts_ok l -> fixok v) /\
+  (forall ρ ls vs, eval_args_ok G ρ ls vs -> forallb fixok ρ -> forallb consts_ok ls ->
+     forallb fixok vs) /\
+  (forall f vs v, apply_ok G f vs v -> fixok f -> forallb fixok vs -> fixok v).
+Proof. by have [? [? [? _]]] := eval_ok_fixok_all HG. Qed.
+
+Lemma force_ok_fixok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) v w :
+  force_ok G v w -> fixok v -> fixok w.
+Proof. exact: (eval_ok_fixok_all HG).2.2.2. Qed.
 
 End Consts.
 
 (** ** [eval_ok] is [ConvLift.eval_ar] *)
 
+Lemma eval_ok_ar_all4 G :
+  (forall ρ l v, eval_ok G ρ l v -> eval_ar G ρ l v) /\
+  (forall ρ ls vs, eval_args_ok G ρ ls vs -> eval_args_ar G ρ ls vs) /\
+  (forall f vs v, apply_ok G f vs v -> apply_ar G f vs v) /\
+  (forall v w, force_ok G v w -> force_ar G v w).
+Proof.
+apply: eval_ok_all_mut; intros;
+  solve [econstructor; eauto | eapply ear_case_int; eauto
+        | eapply ear_case_block; eauto | eapply ear_case_accu; eauto
+        | eapply ear_proj; eauto
+        | eapply aar_partial; eauto | eapply aar_over; eauto
+        | eapply aar_fix_partial; eauto | eapply aar_fix_accu; eauto
+        | eapply aar_fix_exact; eauto | eapply aar_fix_grab; eauto
+        | eapply aar_fix_over; eauto
+        | eapply ear_case_cofix_int; eauto | eapply ear_case_cofix_block; eauto
+        | eapply ear_case_cofix_accu; eauto | eapply ear_proj_cofix; eauto
+        | eapply ear_proj_cofix_accu; eauto | eapply far_cofix; eauto].
+Qed.
+
 Lemma eval_ok_ar_all G :
   (forall ρ l v, eval_ok G ρ l v -> eval_ar G ρ l v) /\
   (forall ρ ls vs, eval_args_ok G ρ ls vs -> eval_args_ar G ρ ls vs) /\
   (forall f vs v, apply_ok G f vs v -> apply_ar G f vs v).
-Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
-apply: eval_ok_all_mut; intros;
-  solve [econstructor; eauto | eapply ear_case_int; eauto
-        | eapply ear_case_block; eauto | eapply ear_case_accu; eauto
-        | eapply aar_partial; eauto | eapply aar_over; eauto
-        | eapply aar_fix_partial; eauto | eapply aar_fix_accu; eauto
-        | eapply aar_fix_exact; eauto | eapply aar_fix_grab; eauto
-        | eapply aar_fix_over; eauto].
-Qed.
-*)
+Proof. by have [? [? [? _]]] := eval_ok_ar_all4 G. Qed.
+
+Lemma force_ok_ar G v w : force_ok G v w -> force_ar G v w.
+Proof. exact: (eval_ok_ar_all4 G).2.2.2. Qed.
 
 (** ** Renaming keeps the shape of values *)
 
@@ -343,9 +421,6 @@ Proof. by case: v. Qed.
 Lemma ren_val_id_all :
   (forall v, ren_val id v = v) /\ (forall a, ren_atom id a = a).
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
 have Hl (l : list value) : Forall (fun v => ren_val id v = v) l -> map (ren_val id) l = l.
   by move=> H; rw -[RHS]map_id; apply: map_ext_Forall.
 apply: value_atom_ind => //=.
@@ -353,21 +428,177 @@ apply: value_atom_ind => //=.
 - by move=> tag vs /Hl ->.
 - by move=> a vs -> /Hl ->.
 - by move=> ρ defs i args /Hl -> /Hl ->.
+- by move=> ρ defs i args /Hl -> /Hl ->.
 - by move=> acc ci ρ pt brs -> /Hl ->.
 - by move=> acc ρ defs i args -> /Hl -> /Hl ->.
 - by move=> n acc ->.
 Qed.
-*)
 
 Lemma map_ren_val_id ρ : map (ren_val id) ρ = ρ.
 Proof. by rw -[RHS]map_id; apply: map_ext => v; apply: ren_val_id_all.1. Qed.
+
+(** ** Typing of cofixpoints
+
+    The type of a cofixpoint of the fragment is a sequence of products
+    ending in an applied inductive type ([Translate.prod_ind], kept by
+    [Otr.otr_cofix_defs]). Applied to arguments, such a cofixpoint has an
+    applied inductive type only with exactly as many arguments as these
+    products, and that type is coinductive; and its body, of that type, is
+    a function of at most as many arguments ([lam_like]): the code of the
+    body abstracts at most as many arguments ([cofix_ar]). *)
+Section CofixTyping.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+
+Lemma ind_cred_prod Γ ind u iargs na A B :
+  Σ ;;; Γ ⊢ mkApps (tInd ind u) iargs ⇝ tProd na A B -> False.
+Proof.
+move=> Hcr; have [args' [E _ _]] := invert_red_mkApps_tInd (wfΣ := wfΣ) _ _ Hcr.
+by destruct args' as [|x l _] using rev_ind => //; rw mkApps_app in E.
+Qed.
+
+Lemma prod_ind_it_mkProd T : prod_ind T ->
+  exists Δ ind u args, T = it_mkProd_or_LetIn Δ (mkApps (tInd ind u) args) /\
+    context_assumptions Δ = prod_arity T.
+Proof.
+elim: T => //=.
+- move=> na A _ B IH /IH [Δ [ind [u [args [-> E]]]]].
+  exists (Δ ++ [vass na A]), ind, u, args; split; first by rw it_mkProd_or_LetIn_app.
+  by rw context_assumptions_app /= E; lia.
+- move=> f _ a _ H; have [i [u [args E]]] := is_ind_app_mkApps (tApp f a) H.
+  by exists [], i, u, args.
+- by move=> ind u _; exists [], ind, u, [].
+Qed.
+
+(** A function of [k] arguments whose type is [n] products ending in an
+    applied inductive type: [k <= n]. *)
+Lemma lam_like_prod_arity T : forall Δ k t,
+  lam_like Σ k t -> Σ ;;; Δ |- t : T -> prod_ind T -> k <= prod_arity T.
+Proof.
+have Hbase T0 Δ k t : lam_like Σ k t -> Σ ;;; Δ |- t : T0 -> is_ind_app T0 -> k <= 0.
+{ case: k => [//|k] Hl Ht /is_ind_app_mkApps [i [u [args E]]]; subst T0.
+  have [na [A [B Hr]]] := lam_like_type_prod Σ wfΣ _ _ _ _ Hl Ht.
+  have [Hcr] := typed_closed_red Σ wfΣ _ _ _ _ Ht Hr.
+  by case: (ind_cred_prod _ _ _ _ _ _ _ Hcr). }
+elim: T => //=.
+- move=> na A _ B IH Δ [|k] t Hl Ht Hp; first lia.
+  have [s [Hs]] := type_sort_of Σ wfΣ _ _ _ Ht.
+  have [s1 [s2 [_ [HB _]]]] := inversion_Prod Σ wfΣ Hs.
+  have Hwf := typing_wf_local HB.
+  have Hw : Σ ;;; Δ ,, vass na A |- lift0 1 t : tProd na (lift0 1 A) (lift 1 1 B).
+    exact: (@weakening _ Σ Δ [vass na A] t _ wfΣ Hwf Ht).
+  have Hr : Σ ;;; Δ ,, vass na A |- tRel 0 : lift0 1 A.
+    exact: (type_Rel Σ (Δ ,, vass na A) 0 (vass na A) Hwf erefl).
+  have := type_App' Hw Hr; rw /subst1 subst_rel0_lift_id => /(_ wfΣ) Ha.
+  have Hl' : lam_like Σ k (tApp (lift0 1 t) (tRel 0)).
+    by have := lam_like_rels Σ (S k) 1 t Hl; rw /= Nat.sub_0_r.
+  by have := IH _ _ _ Hl' Ha Hp; lia.
+- by move=> f _ a _ Δ k t Hl Ht Hp; exact: (Hbase (tApp f a) _ _ _ Hl Ht Hp).
+- by move=> ind u Δ k t Hl Ht _; exact: (Hbase (tInd ind u) _ _ _ Hl Ht erefl).
+Qed.
+
+(** Cofixpoints: the typing spine of the declared type, and the typing of
+    the body. *)
+Lemma cofix_spine Γ mfix i d ts T :
+  nth_error mfix i = Some d ->
+  Σ ;;; Γ |- mkApps (tCoFix mfix i) ts : T ->
+  [× wf_cofixpoint Σ mfix, isType Σ Γ (dtype d), typing_spine Σ Γ (dtype d) ts T &
+     Σ ;;; Γ ,,, fix_context mfix |- dbody d : lift0 #|fix_context mfix| (dtype d)].
+Proof.
+move=> Hn Ht.
+have [A [s' [HF [_ hsp]]]] :=
+  inversion_mkApps_direct (wfΣ := wfΣ) (validity (wfΣ := wfΣ) Ht) Ht.
+have [decl [Hg [Hn' [Hty [Hbo [Hwf Hc]]]]]] := inversion_CoFix Σ wfΣ HF.
+move: Hn'; rw Hn => -[E]; subst decl.
+have HF' : Σ ;;; Γ |- tCoFix mfix i : dtype d.
+{ by apply: type_CoFix => //; exact: typing_wf_local HF. }
+have HT := validity (wfΣ := wfΣ) HF'.
+split => //; first exact: (typing_spine_strengthen (wfΣ := wfΣ) hsp _ HT Hc).
+exact: (All_nth_error _ _ _ _ _ Hbo Hn).1.
+Qed.
+
+Lemma cofix_wt_nth Γ mfix i ts :
+  welltyped Σ Γ (mkApps (tCoFix mfix i) ts) -> nth_error mfix i <> None.
+Proof.
+move=> /(welltyped_mkApps_inv _ wfΣ) [[T /(inversion_CoFix _ wfΣ) [decl [_ [Hn _]]]] _].
+by rw Hn.
+Qed.
+
+(** A cofixpoint applied to arguments has an applied inductive type only
+    with as many arguments as its type has products, and that type is
+    coinductive. *)
+Lemma cofix_ind_arity Γ mfix i d ts ind u iargs :
+  nth_error mfix i = Some d -> prod_ind (dtype d) ->
+  Σ ;;; Γ |- mkApps (tCoFix mfix i) ts : mkApps (tInd ind u) iargs ->
+  #|ts| = prod_arity (dtype d) /\
+  check_recursivity_kind (lookup_env Σ) (inductive_mind ind) CoFinite.
+Proof.
+move=> Hn Hp Ht; have [Hwf HT hsp _] := cofix_spine _ _ _ _ _ _ Hn Ht.
+have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_it_mkProd _ Hp.
+have Hlen : #|ts| = prod_arity (dtype d).
+{ case: (lt_eq_lt_dec #|ts| (prod_arity (dtype d))) => [[Hlt|//]|Hgt].
+  - move: hsp; rw E => hsp.
+    have [na [A [B Hr]]] := typing_spine_partial_prod Σ wfΣ _ _ _ _ _ hsp ltac:(lia).
+    by case: (ind_cred_prod _ _ _ _ _ _ _ Hr).
+  - move: hsp; rw E => hsp.
+    have [sub [na [A [B Hc]]]] := typing_spine_over_prod Σ wfΣ _ _ _ _ _ hsp ltac:(lia).
+    by move: Hc; rw subst_mkApps /= => /(invert_cumul_ind_prod (wfΣ := wfΣ)). }
+split => //.
+exact: wf_cofixpoint_typing_spine Σ Γ ind u mfix i d ts iargs wfΣ (typing_wf_local Ht) Hwf Hn HT hsp.
+Qed.
+
+Lemma finite_cofinite ind :
+  check_recursivity_kind (lookup_env Σ) ind Finite ->
+  check_recursivity_kind (lookup_env Σ) ind CoFinite -> False.
+Proof.
+by rw /check_recursivity_kind; case: lookup_env => [[?|mib]|] //; case: (ind_finite mib).
+Qed.
+
+(** The code of the body of a cofixpoint abstracts [cofix_ar] arguments:
+    the body is a function of at least as many. *)
+Lemma otr_cofix_ar t bd : otr Σ t bd -> lam_like Σ (cofix_ar bd) t.
+Proof. by case: bd => *; first [apply: otr_Llam_like; eassumption | exact: ll_zero]. Qed.
+
+(** A well-typed term denoted by a cofixpoint value: the cofixpoint is in
+    its block; when the term has an applied inductive type, the code of
+    the body abstracts at most as many arguments as the value has, and the
+    type is coinductive. *)
+Lemma cofix_value_facts Γ ρ defs i args t :
+  denote Σ (Vcofix ρ defs i args) t -> welltyped Σ Γ t ->
+  exists ty bd, nth_error defs i = Some (ty, bd) /\
+    forall ind u iargs, Σ ;;; Γ |- t : mkApps (tInd ind u) iargs ->
+      cofix_ar bd <= #|args| /\
+      check_recursivity_kind (lookup_env Σ) (inductive_mind ind) CoFinite.
+Proof.
+move=> Hden Hwt.
+inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+move: Hwt => /= Hwt.
+set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix in Hwt *.
+have [dd Hdd] : exists dd, nth_error mfix i = Some dd.
+{ have := cofix_wt_nth _ _ _ _ Hwt; rw /mfix' nth_error_map.
+  by case: (nth_error mfix i) => [dd|] // _; exists dd. }
+have [[ty bd] [Hnd [Hty [Hbd /andP [Hpi _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
+exists ty, bd; split => // ind u iargs HT.
+have Hn' : nth_error mfix' i = Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd).
+  by rw nth_error_map Hdd.
+have Hpi' : prod_ind (dtype (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd)).
+  exact: prod_ind_subst.
+have [Hlen Hco] := cofix_ind_arity _ _ _ _ _ _ _ _ Hn' Hpi' HT.
+split => //.
+have [_ _ _ Hbody] := cofix_spine _ _ _ _ _ _ Hn' HT.
+have := lam_like_prod_arity _ _ _ _ (lam_like_subst _ _ _ _ _ (otr_cofix_ar _ _ Hbd)) Hbody.
+rw prod_ind_lift prod_arity_lift => /(_ Hpi').
+by rw (Forall2_length Hargs) Hlen.
+Qed.
+
+End CofixTyping.
 
 (** ** Going wrong, by induction *)
 
 Scheme wrong_mut := Induction for wrong Sort Prop
   with wrong_args_mut := Induction for wrong_args Sort Prop
-  with wrong_apply_mut := Induction for wrong_apply Sort Prop.
-Combined Scheme wrong_all_mut from wrong_mut, wrong_args_mut, wrong_apply_mut.
+  with wrong_apply_mut := Induction for wrong_apply Sort Prop
+  with wrong_force_mut := Induction for wrong_force Sort Prop.
+Combined Scheme wrong_all_mut from wrong_mut, wrong_args_mut, wrong_apply_mut, wrong_force_mut.
 
 Section NotWrong.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context) (g : nat -> nat).
@@ -379,9 +610,11 @@ Context (Hcc : ccode_sound Σ) (Hmk : masks_ok Σ)
 Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
 Local Abbreviation eval_args_ok := (eval_args_ok (ccode Σ)).
 Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
+Local Abbreviation force_ok := (force_ok (ccode Σ)).
 Local Abbreviation wrong := (wrong (ccode Σ)).
 Local Abbreviation wrong_args := (wrong_args (ccode Σ)).
 Local Abbreviation wrong_apply := (wrong_apply (ccode Σ)).
+Local Abbreviation wrong_force := (wrong_force (ccode Σ)).
 Local Abbreviation fixok := (fixok (ccode Σ)).
 Local Abbreviation consts_ok := (consts_ok (ccode Σ)).
 Local Abbreviation closedK := (closedK (ccode Σ)).
@@ -467,24 +700,23 @@ by rw Hn.
 Qed.
 
 (** A closure, a product or a partial application of a fixpoint does not
-    have an applied inductive type. *)
+    have an applied inductive type. (A cofixpoint applied to all its
+    arguments has one, a coinductive type: [not_ind_rarg].) *)
 Lemma not_ind_value v a ind u iargs :
-  denote v a -> fixok v -> no_unfold v -> Σ ;;; Γ |- a : mkApps (tInd ind u) iargs -> False.
+  denote v a -> fixok v -> no_unfold v -> is_cofix v = false ->
+  Σ ;;; Γ |- a : mkApps (tInd ind u) iargs -> False.
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
-case: v => [ρ n b|tag|tag vs|at0 vs|ρ defs i args] Hd Hf Hn Ha //.
+case: v => [ρ n b|tag|tag vs|at0 vs|ρ defs i args|ρ defs i args] Hd Hf Hn Hco Ha //.
 - have Hc : clos_term Σ a by exists ρ, n, b.
   have [na [A [B Hr]]] := clos_prod_of_wf Σ wfΣ Γ a _ Hc Ha.
   exact: ind_red_prod Ha Hr.
 - move: Hn; rw /no_unfold /= => /Nat.ltb_ge Htag.
   inversion Hd as [| | ind' c u' pars vs' ts mib oib cdecl tag' Hi Hp Ha' Hpos Hvs
-                   | vd A ρ σ n b na B0 HdA Hρ Hn' Hl Hb | |]; subst.
+                   | vd A ρ σ n b na B0 HdA Hρ Hn' Hl Hb | | |]; subst.
   + by have := ctor_tag_pos Σ _ _ _ _ _ _ Hi ltac:(lia); lia.
   + have [s1 [s2 [_ [_ Hs]]]] := inversion_Prod Σ wfΣ Ha.
     exact (invert_cumul_sort_ind (wfΣ := wfΣ) Hs).
-- inversion Hd as [| | | | | ? σ mfix ? ? ? ts Hρ Hdefs Hargs]; subst.
+- inversion Hd as [| | | | | ? σ mfix ? ? ? ts Hρ Hdefs Hargs|]; subst.
   move: Ha; rw /= => Ha.
   case Hnth: (nth_error defs i) Hf => [d|]; rw /= Hnth.
   + move=> /andP [/andP [_ /Nat.leb_le Hle] _].
@@ -500,7 +732,35 @@ case: v => [ρ n b|tag|tag vs|at0 vs|ρ defs i args] Hd Hf Hn Ha //.
       by apply/nth_error_None; rw (Forall2_length Hdefs); apply/nth_error_None.
     done.
 Qed.
-*)
+
+(** The same for the recursive argument of a fixpoint, whose type is
+    inductive ([Finite]): not a cofixpoint either, whose applied inductive
+    types are coinductive. *)
+Lemma not_ind_rarg v a ind u iargs :
+  denote v a -> fixok v -> no_unfold v -> Σ ;;; Γ |- a : mkApps (tInd ind u) iargs ->
+  check_recursivity_kind (lookup_env Σ) (inductive_mind ind) Finite -> False.
+Proof.
+move=> Hd Hf Hn Ha Hfin; case E: (is_cofix v); last exact: not_ind_value Hd Hf Hn E Ha.
+case: v E Hd {Hf Hn} => // ρ defs i args _ Hd.
+have [ty [bd [_ H]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ Hd (iswelltyped Ha).
+have [_ Hco] := H _ _ _ Ha.
+exact: finite_cofinite Hfin Hco.
+Qed.
+
+(** A cofixpoint value with an applied inductive type (a matched or a
+    projected one) has exactly the arguments the code of its body
+    abstracts: at most as many by [fixok], at least as many by typing. *)
+Lemma cofix_forced_arity ρ defs i args t ind u iargs ty bd ids b :
+  denote (Rv (Vcofix ρ defs i args)) t -> fixok (Vcofix ρ defs i args) ->
+  Σ ;;; Γ |- t : mkApps (tInd ind u) iargs ->
+  nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) -> #|args| = #|ids|.
+Proof.
+move=> Hd /= /andP [/andP [_ Hle] _] HT Hn Hb.
+have [ty' [bd' [Hn' H]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ Hd (iswelltyped HT).
+have [Hge _] := H _ _ _ HT.
+move: Hn' Hge Hle; rw Hn /= => -[_ <-]; rw length_map (cofix_ar_decompose _ _ _ Hb).
+by move=> ? /Nat.leb_le; lia.
+Qed.
 
 (** The scrutinee of a well-typed match has an applied inductive type. *)
 Lemma case_scrut_ind ci p c brs :
@@ -518,25 +778,23 @@ Lemma case_nomatch_false ci p tc brs0 tbrs mib oib cs bs lbs v :
   wt (tCase ci p tc brs0) -> denote (Rv v) tc -> fixok v ->
   no_branch (mk_lam_branches cs bs) v -> False.
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> Ei Ebr Hwc Hdc Hf Hnb.
 have [u [iargs [Hsc]]] := case_scrut_ind _ _ _ _ Hwc.
-have Hscrut w : w = v -> no_unfold w -> False.
-{ move=> -> Hu; refine (not_ind_value (Rv v) tc _ _ _ Hdc _ _ Hsc).
+have Hscrut w : w = v -> no_unfold w -> is_cofix w = false -> False.
+{ move=> -> Hu Hco; refine (not_ind_value (Rv v) tc _ _ _ Hdc _ _ _ Hsc).
   - by rw fixok_ren.
-  - by case: (v) Hu. }
-case: v Hdc Hf Hnb Hscrut => [ρ n b|tag|tag vs|a vs|ρ defs i args] /= Hdc Hf Hnb Hscrut //;
+  - by case: (v) Hu.
+  - by rw is_cofix_ren. }
+case: v Hdc Hf Hnb Hscrut => [ρ n b|tag|tag vs|a vs|ρ defs i args|ρ defs i args] /= Hdc Hf Hnb Hscrut //;
   try by apply: (Hscrut _ erefl).
-- inversion Hdc as [| ind c u' pars mib' oib' cdecl ? Hi Hp Ha | | | |]; subst.
+- inversion Hdc as [| ind c u' pars mib' oib' cdecl ? Hi Hp Ha | | | | |]; subst.
   have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
   move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
   have [br [lb [_ [_ [Hcs _]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
   by move: Hnb; rw /= Htag Hcs.
-- case: (Nat.eqb_spec tag 0) => [E|Htag0]; first by apply: (Hscrut _ erefl); rw /no_unfold /= E.
-  inversion Hdc as [| | ind c u' pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
+- case: (Nat.eqb_spec tag 0) => [E|Htag0]; first by apply: (Hscrut _ erefl) => //; rw /no_unfold /= E.
+  inversion Hdc as [| | ind c u' pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | |]; subst;
     last by lia.
   have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
@@ -546,7 +804,6 @@ case: v Hdc Hf Hnb Hscrut => [ρ n b|tag|tag vs|a vs|ρ defs i args] /= Hdc Hf H
   move: Hnb; rw /= Htag Hbs => -[|]; first lia.
   by rw List.length_rev length_map Hlen Ha length_map.
 Qed.
-*)
 
 (** The environment of the bodies of a block of fixpoints. *)
 Lemma fix_env_facts ρ defs i args d ids b :
@@ -579,36 +836,89 @@ have [σ' [t0 [ts' [Hr [Hσ' [_ [Hb' Hall]]]]]]] :=
 by exists σ', t0, ts'; rw map_ren_fix_env map_app.
 Qed.
 
+(** The environment of the body of a cofixpoint, extended with its
+    arguments. *)
+Lemma cofix_env_facts ρ defs i args ty bd ids b :
+  codeok (Vcofix ρ defs i args) -> fixok (Vcofix ρ defs i args) ->
+  nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+  [/\ forallb codeok (List.rev args ++ cofix_env ρ defs),
+      forallb fixok (List.rev args ++ cofix_env ρ defs) &
+      closedK (#|ids| + #|cofix_env ρ defs|) b].
+Proof.
+move=> Hc /= /andP [/andP [/andP [Hfρ Hfa] _] Hcd] Hnth Hb.
+have /andP [H1 H2] := codeok_cofix_clos _ _ _ _ _ _ _ _ Hc Hnth Hb.
+have Hca : forallb codeok args by move: Hc => /= /andP [_ ->].
+split.
+- by rw forallb_rev_app Hca H1.
+- by rw forallb_rev_app Hfa (fixok_cofix_env _ _ _ Hfρ Hcd).
+- apply: closedK_intro H2 _; have /andP [_ Hbd] := nth_error_forallb Hnth Hcd.
+  exact: consts_decompose _ _ _ _ Hbd Hb.
+Qed.
+
+(** What a successful forcing gives: soundness under a match and under a
+    projection ([Denote.eval_sound_all]), and the invariants of the forced
+    value. *)
+Lemma force_facts v0 v t :
+  force_ok v0 v -> denote (Rv v0) t -> codeok v0 -> fixok v0 ->
+  [/\ forall ci p brs, wt (tCase ci p t brs) ->
+        exists t', ∥ Σ ;;; Γ |- tCase ci p t brs ⇝* tCase ci p t' brs ∥ /\ denote (Rv v) t',
+      forall p, wt (tProj p t) ->
+        exists t', ∥ Σ ;;; Γ |- tProj p t ⇝* tProj p t' ∥ /\ denote (Rv v) t',
+      codeok v & fixok v].
+Proof.
+move=> Hf Hd Hc Hfx.
+have Hfr := force_ren g _ _ (force_ok_force _ _ _ Hf).
+have [H1 H2] := (eval_sound_all Σ wfΣ Γ Hcc Hmk).2.2.2 _ _ Hfr _ Hd.
+split => //.
+- exact: force_codeok _ _ (ccode_closed Σ wfΣ Hcc) (force_ok_ar _ _ _ Hf) Hc.
+- exact: force_ok_fixok _ Hccons _ _ Hf Hfx.
+Qed.
+
+Lemma case_force_facts ci p tc0 brs v0 v :
+  wt (tCase ci p tc0 brs) -> denote (Rv v0) tc0 -> codeok v0 -> fixok v0 -> force_ok v0 v ->
+  exists tc, [/\ wt (tCase ci p tc brs), denote (Rv v) tc, codeok v & fixok v].
+Proof.
+move=> Hwt Hd Hc Hf Hfo; have [H _ Hcv Hfv] := force_facts _ _ _ Hfo Hd Hc Hf.
+have [tc [Hr Hdc]] := H _ _ _ Hwt.
+by exists tc; split => //; exact: welltyped_red _ wfΣ _ _ _ Hwt Hr.
+Qed.
+
+Lemma proj_force_facts p tc0 v0 v :
+  wt (tProj p tc0) -> denote (Rv v0) tc0 -> codeok v0 -> fixok v0 -> force_ok v0 v ->
+  exists tc, [/\ wt (tProj p tc), denote (Rv v) tc, codeok v & fixok v].
+Proof.
+move=> Hwt Hd Hc Hf Hfo; have [_ H Hcv Hfv] := force_facts _ _ _ Hfo Hd Hc Hf.
+have [tc [Hr Hdc]] := H _ Hwt.
+by exists tc; split => //; exact: welltyped_red _ wfΣ _ _ _ Hwt Hr.
+Qed.
+
 (** A well-typed projection of a value has its field: the value is a
     block of the record's constructor ([welltyped_proj_ctor]), or an
     accumulator; a closure, a product or a fixpoint has no record type. *)
 Lemma proj_nofield_false p tc v :
   wt (tProj p tc) -> denote (Rv v) tc -> fixok v -> no_field (proj_arg p) v -> False.
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> Hwt Hd Hf Hnf.
 have [u [iargs [Hsc]]] : exists u iargs, ∥ Σ ;;; Γ |- tc : mkApps (tInd (proj_ind p) u) iargs ∥.
 { move: (Hwt) => [T /(inversion_Proj _ wfΣ) [u [mdecl [idecl [cdecl [pdecl [args [_ [Hc _]]]]]]]]].
   by exists u, args; constructor. }
-have Hni : no_unfold v -> False.
-  by move=> Hu; refine (not_ind_value (Rv v) tc _ _ _ Hd _ _ Hsc); [rw fixok_ren|case: (v) Hu].
-case: v Hd Hf Hnf Hni => [ρ n b|tag|tag vs|a vs|ρ defs i args] Hd Hf Hnf Hni //;
+have Hni : no_unfold v -> is_cofix v = false -> False.
+  by move=> Hu Hco; refine (not_ind_value (Rv v) tc _ _ _ Hd _ _ _ Hsc);
+    [rw fixok_ren|case: (v) Hu|rw is_cofix_ren].
+case: v Hd Hf Hnf Hni => [ρ n b|tag|tag vs|a vs|ρ defs i args|ρ defs i args] Hd Hf Hnf Hni //;
   try by apply: Hni.
 - move: Hd => /= Hd.
-  inversion Hd as [| ind c u' pars mib oib cdecl ? Hi Hp Ha | | | |]; subst.
+  inversion Hd as [| ind c u' pars mib oib cdecl ? Hi Hp Ha | | | | |]; subst.
   have [_ [_ [_ Hlt]]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwt Hi.1; lia.
 - case: (Nat.eqb_spec tag 0) => [E|Htag0]; first by subst; apply: Hni.
   move: Hd => /= Hd.
-  inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
+  inversion Hd as [| | ind c u' pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs | | | |]; subst;
     last by lia.
   have [_ [Ec [_ Hlt]]] := welltyped_proj_ctor _ wfΣ _ _ _ _ _ _ _ _ _ Hwt Hi.1.
   have Ht : tag <= 1 by rw Hi.2 Ec /ctor_tag /=; case: Nat.eqb => /=; lia.
   move: Hnf => /= [|/nth_error_None]; first by rw /Bytegen.last_non_constant_constructor_tag; lia.
   move: Ha; rw length_map; lia.
 Qed.
-*)
 
 (** A bare slot denotes its (renamed) variable. *)
 Lemma slot_denote sl v a : slot sl v -> denote (Rv v) a -> exists n, sl n /\ a = tRel (g n).
@@ -620,12 +930,59 @@ match goal with H : denote_atom _ _ _ |- _ => inversion H; subst end.
 done.
 Qed.
 
+(** Forcing a cofixpoint with as many arguments as its body abstracts,
+    under a match or a projection ([Denote.cofix_unfold], [red_cofix_case],
+    [red_cofix_proj]): the term [t0] the code of the body stands for, in the
+    environment of the body; its instance is well typed, and the match (the
+    projection) of its reducts too. *)
+Lemma cofix_force_step ρ defs i args ty bd ids b t :
+  denote (Rv (Vcofix ρ defs i args)) t ->
+  codeok (Vcofix ρ defs i args) -> fixok (Vcofix ρ defs i args) ->
+  nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) -> #|args| = #|ids| ->
+  exists t0 σ,
+    [/\ otr t0 b, Forall2 denote (map Rv (List.rev args ++ cofix_env ρ defs)) σ,
+        [/\ closedK #|List.rev args ++ cofix_env ρ defs| b,
+            forallb codeok (List.rev args ++ cofix_env ρ defs) &
+            forallb fixok (List.rev args ++ cofix_env ρ defs)],
+        (forall ci p brs, wt (tCase ci p t brs) ->
+           wt (subst σ 0 t0) /\
+           forall t1, ∥ Σ ;;; Γ |- subst σ 0 t0 ⇝* t1 ∥ -> wt (tCase ci p t1 brs)) &
+        (forall p, wt (tProj p t) ->
+           wt (subst σ 0 t0) /\
+           forall t1, ∥ Σ ;;; Γ |- subst σ 0 t0 ⇝* t1 ∥ -> wt (tProj p t1))].
+Proof.
+move=> /= Hden Hc Hf Hd Hbody Hlen.
+have [mfix' [narg [σ' [t0 [ts' [Et [Hunf [Hσ' [Hb Hall]]]]]]]]] :=
+  cofix_unfold Σ _ _ _ _ _ _ _ _ _ Hden Hd Hbody; subst t.
+have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall) length_map.
+have E : subst (List.rev ts' ++ σ') 0 (mkApps (lift0 #|ids| t0) (rels #|ids|)) =
+         mkApps (subst σ' 0 t0) ts' by rw -Hn' subst_saturate_gen.
+have [Hce Hfe Hcb] := cofix_env_facts _ _ _ _ _ _ _ _ Hc Hf Hd Hbody.
+exists (mkApps (lift0 #|ids| t0) (rels #|ids|)), (List.rev ts' ++ σ'); split => //.
+- by rw map_rev_app map_ren_cofix_env; apply: Forall2_app => //; apply: Forall2_rev.
+- by split => //; rw length_app List.length_rev Hlen.
+- move=> ci p brs Hwt.
+  have Hstep : Σ ;;; Γ |- tCase ci p (mkApps (tCoFix mfix' i) ts') brs ⇝
+                 tCase ci p (mkApps (subst σ' 0 t0) ts') brs by exact: red_cofix_case Hunf.
+  have Hwt1 := welltyped_red _ wfΣ _ _ _ Hwt (sq (red1_red _ _ _ _ Hstep)).
+  rw E; split; first exact: welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt1.
+  move=> t1 [Ht1]; apply: welltyped_red _ wfΣ _ _ _ Hwt1 (sq _); exact: red_case_c Ht1.
+- move=> p Hwt.
+  have Hstep : Σ ;;; Γ |- tProj p (mkApps (tCoFix mfix' i) ts') ⇝
+                 tProj p (mkApps (subst σ' 0 t0) ts') by exact: red_cofix_proj Hunf.
+  have Hwt1 := welltyped_red _ wfΣ _ _ _ Hwt (sq (red1_red _ _ _ _ Hstep)).
+  rw E; split; first exact: welltyped_proj_scrut _ wfΣ _ _ _ Hwt1.
+  move=> t1 [Ht1]; apply: welltyped_red _ wfΣ _ _ _ Hwt1 (sq _); exact: red_proj_c Ht1.
+Qed.
+
 (** The main induction. The motives follow [eval_sound_wt]; besides
     typing, they carry the scoping of the code ([closedL], [codeok]) and
     the invariant [fixok]. The slot variables [sl] never have an applied
     inductive type ([Hsl]): a match never inspects one, nor does a
-    fixpoint as recursive argument. *)
-Lemma not_wrong_all_sl (sl : nat -> Prop)
+    fixpoint as recursive argument. Forcing a cofixpoint does not go
+    wrong under a well-typed match or projection (as the fourth motive of
+    [Denote.eval_sound_all]). *)
+Lemma not_wrong_all_sl4 (sl : nat -> Prop)
   (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |- tRel (g n) : mkApps (tInd ind u) iargs -> False) :
   (forall ρ l, wrong sl ρ l ->
      forall t σ, otr t l -> Forall2 denote (map Rv ρ) σ -> wt (subst σ 0 t) ->
@@ -637,11 +994,11 @@ Lemma not_wrong_all_sl (sl : nat -> Prop)
   (forall f vs, wrong_apply sl f vs ->
      forall t ts D d, denote (Rv f) t -> dargs Σ D (map Rv vs) ts -> (forall i, D i -> vdead f i) ->
      (forall i, D i -> denote (Vint 0) d) -> wt (mkApps t ts) ->
-     vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
+     vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False) /\
+  (forall v, wrong_force sl v ->
+     forall t, denote (Rv v) t -> codeok v -> fixok v ->
+     (forall ci p brs, wt (tCase ci p t brs) -> False) /\ (forall p, wt (tProj p t) -> False)).
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
 apply: wrong_all_mut.
 - (* a variable out of the environment *)
   by move=> ρ n /nth_error_None E t σ _ _ _ /= /Nat.ltb_spec0; lia.
@@ -741,7 +1098,7 @@ apply: wrong_all_mut.
   have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
   have Hcb := nth_error_forallb Hnth Hcs.
   move: Hdc => /= Hdc.
-  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | |]; subst.
+  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | |]; subst.
   have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
   move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
@@ -767,7 +1124,7 @@ apply: wrong_all_mut.
   have Hwc := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
   have Hcb := nth_error_forallb Hnth Hbs'.
   move: Hdc => /= Hdc.
-  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | |]; subst;
+  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | |]; subst;
     last by lia.
   have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
   have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
@@ -852,6 +1209,141 @@ apply: wrong_all_mut.
      that do ([closedK]) *)
   move=> ρ kn Hnd Hnc t σ _ _ _ /=; rw /const_ok => Hk _ _.
   by move: Hk; case E: (ccode Σ kn) => [[m b|kn'|]|] //= _; solve [exact: Hnd _ _ E | exact: Hnc E].
+- (* forcing the scrutinee of a match goes wrong *)
+  move=> ρ ci pt sc brs v Hsv _ IH t σ
+    /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
+      [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0
+    /= /andP [/andP [/andP [_ Hsc] Hcs] Hbs'] Hc Hf; subst brs.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc0 [[Hcr] Hdc0]] [Hcv0 Hfv0]] :=
+    ok_facts _ _ _ _ _ Hsv Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt) Hc Hsc Hf.
+  have Hred : Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝*
+                tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs).
+    exact: red_case_c Hcr.
+  have Hwc0 := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  exact: (IH _ Hdc0 Hcv0 Hfv0).1 _ _ _ Hwc0.
+- (* a match without branch for its forced scrutinee *)
+  move=> ρ ci pt sc brs v0 v Hsv _ Hfo Hnb t σ
+    /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
+      [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0
+    /= /andP [/andP [/andP [_ Hsc] Hcs] Hbs'] Hc Hf; subst brs.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc0 [[Hcr] Hdc0]] [Hcv0 Hfv0]] :=
+    ok_facts _ _ _ _ _ Hsv Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt) Hc Hsc Hf.
+  have Hred : Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝*
+                tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs).
+    exact: red_case_c Hcr.
+  have Hwc0 := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  have [tc [Hwc Hdc Hcv Hfv]] := case_force_facts _ _ _ _ _ _ Hwc0 Hdc0 Hcv0 Hfv0 Hfo.
+  exact: case_nomatch_false Ei Ebr Hwc Hdc Hfv Hnb.
+- (* a match on a cofixpoint forced to a bare slot *)
+  move=> ρ ci pt sc brs v0 v Hsv _ Hfo Hslv t σ
+    /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
+      [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0
+    /= /andP [/andP [/andP [_ Hsc] Hcs] Hbs'] Hc Hf; subst brs.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc0 [[Hcr] Hdc0]] [Hcv0 Hfv0]] :=
+    ok_facts _ _ _ _ _ Hsv Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt) Hc Hsc Hf.
+  have Hred : Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝*
+                tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs).
+    exact: red_case_c Hcr.
+  have Hwc0 := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  have [tc [Hwc Hdc Hcv Hfv]] := case_force_facts _ _ _ _ _ _ Hwc0 Hdc0 Hcv0 Hfv0 Hfo.
+  have [u [iargs [Htc]]] := case_scrut_ind _ _ _ _ Hwc.
+  have [n [Hn E]] := slot_denote _ _ _ Hslv Hdc; subst tc.
+  exact: Hsl n _ _ _ Hn Htc.
+- (* the branch of a constant constructor, for a forced scrutinee *)
+  move=> ρ ci pt sc brs v0 tag b Hsv _ Hfo Hnth _ IHb t σ
+    /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
+      [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0
+    /= /andP [/andP [/andP [_ Hsc] Hcs] Hbs'] Hc Hf; subst brs.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc0 [[Hcr] Hdc0]] [Hcv0 Hfv0]] :=
+    ok_facts _ _ _ _ _ Hsv Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt) Hc Hsc Hf.
+  have Hred : Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝*
+                tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs).
+    exact: red_case_c Hcr.
+  have Hwc0 := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  have [tc [Hwc Hdc Hcv Hfv]] := case_force_facts _ _ _ _ _ _ Hwc0 Hdc0 Hcv0 Hfv0 Hfo.
+  have Hcb := nth_error_forallb Hnth Hcs.
+  move: Hdc => /= Hdc.
+  inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | |]; subst.
+  have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
+  have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
+  move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
+  have [br [lb [Hbr [Hlb [Hcs' Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
+  move: Hnth Hcb; rw /= Htag Hcs' => -[?] Hcb; subst lb.
+  move: Hlb; rw nth_error_map => Hlb.
+  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  move: Hlb; rw Hlb' => -[?]; subst lb'.
+  have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
+  rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
+  exact: IHb _ _ Eb Hρ (welltyped_red _ wfΣ _ _ _ Hwc (sq (red1_red _ _ _ _ Hiota))) Hcb Hc Hf.
+- (* the branch of a block, for a forced scrutinee *)
+  move=> ρ ci pt sc brs v0 tag vs ids b Hsv _ Hfo Htag0 Hnth Hlen _ IHb t σ
+    /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
+      [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0
+    /= /andP [/andP [/andP [_ Hsc] Hcs] Hbs'] Hc Hf; subst brs.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc0 [[Hcr] Hdc0]] [Hcv0 Hfv0]] :=
+    ok_facts _ _ _ _ _ Hsv Ec Hρ (welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt) Hc Hsc Hf.
+  have Hred : Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝*
+                tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs).
+    exact: red_case_c Hcr.
+  have Hwc0 := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  have [tc [Hwc Hdc Hcv Hfv]] := case_force_facts _ _ _ _ _ _ Hwc0 Hdc0 Hcv0 Hfv0 Hfo.
+  have Hcb := nth_error_forallb Hnth Hbs'.
+  move: Hdc => /= Hdc.
+  inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | |]; subst;
+    last by lia.
+  have Hind := welltyped_case_ctor _ wfΣ _ _ _ _ _ _ _ _ Hwc; subst ind.
+  have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
+  move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
+  have [br [lb [Hbr [Hlb [Hbs [Hass' Hlen']]]]]] :=
+    branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
+  move: Hnth Hcb; rw /= Htag Hbs => -[_ ?] Hcb; subst lb.
+  move: Hlb; rw nth_error_map => Hlb.
+  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  move: Hlb; rw Hlb' => -[?]; subst lb'.
+  have Hρ' : Forall2 denote (map Rv (List.rev vs ++ ρ)) (List.rev ts ++ σ).
+    by rw map_rev_app; apply: Forall2_app => //; apply: Forall2_rev.
+  have Hiota : Σ ;;; Γ |- tCase ci (map_predicate_k id (subst σ) 0 p)
+                 (mkApps (tConstruct (ci_ind ci) c' u) (pars ++ ts))
+                 (map_branches_k (subst σ) id 0 tbrs) ⇝ subst (List.rev ts ++ σ) 0 (bbody br).
+    apply: iota_subst => //; last by rw Hnpar.
+    by rw Hlen' Ha (Forall2_length Hvs).
+  apply: IHb _ _ Eb Hρ' (welltyped_red _ wfΣ _ _ _ Hwc (sq (red1_red _ _ _ _ Hiota))) _ _ _.
+  + by rw length_app List.length_rev -Hlen Nat.add_comm.
+  + by move: Hcv => /= Hcv; rw forallb_rev_app Hcv Hc.
+  + by move: Hfv => /= Hfv; rw forallb_rev_app Hfv Hf.
+- (* forcing the argument of a projection goes wrong *)
+  move=> ρ p c v Hv _ IH t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0 /= Hpc Hc Hf.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc1 [[Hr] Hd1]] [Hcv1 Hfv1]] :=
+    ok_facts _ _ _ _ _ Hv Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt) Hc Hpc Hf.
+  have Hred : Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝* tProj p tc1 by apply: red_proj_c.
+  have Hwc1 := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  exact: (IH _ Hd1 Hcv1 Hfv1).2 _ Hwc1.
+- (* a projection of a forced cofixpoint without its field *)
+  move=> ρ p c v0 v Hv _ Hfo Hnf t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0 /= Hpc Hc Hf.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc1 [[Hr] Hd1]] [Hcv1 Hfv1]] :=
+    ok_facts _ _ _ _ _ Hv Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt) Hc Hpc Hf.
+  have Hred : Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝* tProj p tc1 by apply: red_proj_c.
+  have Hwc1 := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  have [tc [Hwc Hd Hcv Hfv]] := proj_force_facts _ _ _ _ Hwc1 Hd1 Hcv1 Hfv1 Hfo.
+  exact: proj_nofield_false Hwc Hd Hfv Hnf.
+- (* a projection of a cofixpoint forced to a bare slot *)
+  move=> ρ p c v0 v Hv _ Hfo Hslv t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0 /= Hpc Hc Hf.
+  have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
+  have [[tc1 [[Hr] Hd1]] [Hcv1 Hfv1]] :=
+    ok_facts _ _ _ _ _ Hv Ec Hρ (welltyped_proj_scrut _ wfΣ _ _ _ Hwt) Hc Hpc Hf.
+  have Hred : Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝* tProj p tc1 by apply: red_proj_c.
+  have Hwc1 := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
+  have [tc [Hwc Hd Hcv Hfv]] := proj_force_facts _ _ _ _ Hwc1 Hd1 Hcv1 Hfv1 Hfo.
+  have [T /(inversion_Proj _ wfΣ) [u [mdecl [idecl [cdecl [pdecl [args [_ [Htc _]]]]]]]]] := Hwc.
+  have [n [Hn E]] := slot_denote _ _ _ Hslv Hd; subst tc.
+  exact: Hsl n _ _ _ Hn Htc.
 - (* the head of a list of arguments *)
   move=> ρ l ls Hw IH ts σ m [Hlen Hm] Hρ Hwts /= /andP [Hl _] Hc Hf.
   case: ts Hlen Hm Hwts => [//|t0 ts0] [Hlen] Hm Hwts.
@@ -873,13 +1365,14 @@ apply: wrong_all_mut.
   clear HD Hvs'.
   have Hts : 0 < #|ts|.
     rw -(Forall2_length Hvs) length_map; case: (vs) Hne => //= *; lia.
-  case: f Hnf Hden => [ρ n b|tag|tag vs'|a vs'|ρ defs i args] Hnf /= Hden; try by case: Hnf.
-  + inversion Hden as [| ind c u pars mib oib cdecl ? Hi Hp Ha | | | |]; subst.
+  case: f Hnf Hden => [ρ n b|tag|tag vs'|a vs'|ρ defs i args|ρ defs i args] Hnf /= Hden;
+    try by case: Hnf.
+  + inversion Hden as [| ind c u pars mib oib cdecl ? Hi Hp Ha | | | | |]; subst.
     move: HT; rw -mkApps_app => HT.
     apply: ctor_over_typed_false Σ wfΣ Γ _ _ _ _ _ _ _ _ _ Hi _ HT.
     by rw length_app Hp Ha; lia.
   + inversion Hden as [| | ind c u pars ? ts0 mib oib cdecl ? Hi Hp Ha Hpos Hvs'
-                       | vd A ρ σ n b na B0 HdA Hρ Hn Hl Hb | |]; subst.
+                       | vd A ρ σ n b na B0 HdA Hρ Hn Hl Hb | | |]; subst.
     * move: HT; rw -mkApps_app => HT.
       apply: ctor_over_typed_false Σ wfΣ Γ _ _ _ _ _ _ _ _ _ Hi _ HT.
       by rw !length_app Hp Ha -(Forall2_length Hvs') length_map; lia.
@@ -888,7 +1381,7 @@ apply: wrong_all_mut.
 - (* applying a closure to exactly its arity *)
   move=> ρ n b vs Hlen _ IH t ts D d Hden Hvs HD Hd Hwt Hne /= /andP [Hcρ Hcb] Hcvs /andP [Hfρ Kb] Hfvs.
   move: Hden => /= Hden.
-  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
+  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | |]; subst.
   have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs) _ _ d Hρ Hb
     ltac:(by rw length_map) Hvs HD Hd.
   rw -map_rev_app in Hρ'.
@@ -903,7 +1396,7 @@ apply: wrong_all_mut.
     /= /andP [Hcρ Hcb]; rw forallb_app => /andP [Hcv1 Hcv2]
     /andP [Hfρ Kb]; rw forallb_app => /andP [Hfv1 Hfv2].
   move: Hden => /= Hden.
-  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
+  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | |]; subst.
   have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs1) _ _ d Hρ Hb
     ltac:(by rw length_map) Hvs1 HD Hd.
   rw -map_rev_app in Hρ'.
@@ -923,7 +1416,7 @@ apply: wrong_all_mut.
     apply: dargs_nodead Hvs2' _ => i _; case ED: (D (#|map Rv vs1| + i)) => //.
     by move: (HD _ ED) => /= /andP [/Nat.ltb_spec0]; rw length_map; lia.
   move: Hden => /= Hden.
-  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | |]; subst.
+  inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | |]; subst.
   have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs1) _ _ d Hρ Hb
     ltac:(by rw length_map) Hvs1 HD Hd.
   rw -map_rev_app in Hρ'.
@@ -942,7 +1435,7 @@ apply: wrong_all_mut.
 - (* a function missing from its block *)
   move=> ρ defs i args vs Hnone t ts D d0 Hden _ _ _ Hwt *.
   move: Hden => /= Hden.
-  inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+  inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs|]; subst.
   move: Hwt; rw -mkApps_app /= => /fix_wt_nth; rw nth_error_map.
   have -> : nth_error mfix i = None.
     by apply/nth_error_None; rw (Forall2_length Hdefs); apply/nth_error_None.
@@ -952,7 +1445,7 @@ apply: wrong_all_mut.
     /= /andP [/andP [/andP [_ Hfargs] _] _] Hfvs.
   have Hvs : Forall2 denote (map Rv vs) ts by apply: dargs_nodead_ren Hvs' HD _.
   move: Hden => /= Hden.
-  inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+  inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs|]; subst.
   have [dd [Hdd [Hrarg _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
   have Hall : Forall2 denote (map Rv (args ++ vs)) (ts0 ++ ts).
     by rw map_app; apply: Forall2_app.
@@ -963,15 +1456,15 @@ apply: wrong_all_mut.
              Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd) by rw nth_error_map Hdd.
   have Ha' : nth_error (ts0 ++ ts) (rarg (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd)) = Some a.
     by rw /= Hrarg.
-  have [ind [u [iargs [Hty _]]]] := fix_rarg_ind Σ wfΣ Γ _ _ _ _ _ _ Hn' Ha' HT.
-  apply: (not_ind_value (Rv vr) a ind u iargs Hda _ _ Hty).
+  have [ind [u [iargs [Hty Hfin]]]] := fix_rarg_ind Σ wfΣ Γ _ _ _ _ _ _ Hn' Ha' HT.
+  apply: (not_ind_rarg (Rv vr) a ind u iargs Hda _ _ Hty Hfin).
   + rw fixok_ren; apply: (nth_error_forallb Hnth); by rw forallb_app Hfargs Hfvs.
   + by case: (vr) Hnu.
 - (* a bare slot as recursive argument: it has an applied inductive type *)
   move=> ρ defs i args vs d vr Hd Hnth Hslv t ts D d0 Hden Hvs' HD _ [T HT] _ _ _ _ _.
   have Hvs : Forall2 denote (map Rv vs) ts by apply: dargs_nodead_ren Hvs' HD _.
   move: Hden => /= Hden.
-  inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+  inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs|]; subst.
   have [dd [Hdd [Hrarg _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
   have Hall : Forall2 denote (map Rv (args ++ vs)) (ts0 ++ ts).
     by rw map_app; apply: Forall2_app.
@@ -1054,8 +1547,51 @@ apply: wrong_all_mut.
   exact: IH _ _ (fun _ => false) d0 Hd1 (dargs_Forall2 _ _ _ Hvs2)
     (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
     (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)) Hne2 Hcv Hcv2 Hfv Hfv2.
+- (* forcing: no cofixpoint [i] in the block *)
+  move=> ρ defs i args Hnone t Hden _ _.
+  have Hw : wt t -> False.
+    move=> Hwt; have [ty [bd [Hn _]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ Hden Hwt.
+    by rw Hnone in Hn.
+  split => [ci p brs Hwt|p Hwt]; apply: Hw.
+  + exact: welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt.
+  + exact: welltyped_proj_scrut _ wfΣ _ _ _ Hwt.
+- (* forcing with a number of arguments that is not the one of the body:
+     a matched or projected term has an applied inductive type *)
+  move=> ρ defs i args ty bd ids b Hn Hb Hneq t Hden _ Hf.
+  have Hw ind u iargs : Σ ;;; Γ |- t : mkApps (tInd ind u) iargs -> False.
+    by move=> HT; apply: Hneq; exact: cofix_forced_arity Hden Hf HT Hn Hb.
+  split => [ci p brs /case_scrut_ind [u [iargs [HT]]]
+           |p [T /(inversion_Proj _ wfΣ) [u [mdecl [idecl [cdecl [pdecl [iargs [_ [HT _]]]]]]]]]];
+    exact: Hw HT.
+- (* the body of a forced cofixpoint *)
+  move=> ρ defs i args ty bd ids b Hd Hbody Hlen _ IH t Hden Hc Hf.
+  have [t0 [σ [Hb Hρ' [Hcl Hce Hfe] HC HP]]] :=
+    cofix_force_step _ _ _ _ _ _ _ _ _ Hden Hc Hf Hd Hbody Hlen.
+  by split => [ci p brs /HC [Hws _]|p /HP [Hws _]]; exact: IH _ _ Hb Hρ' Hws Hcl Hce Hfe.
+- (* forcing the value of the body *)
+  move=> ρ defs i args ty bd ids b v Hd Hbody Hlen He _ IH t Hden Hc Hf.
+  have [t0 [σ [Hb Hρ' [Hcl Hce Hfe] HC HP]]] :=
+    cofix_force_step _ _ _ _ _ _ _ _ _ Hden Hc Hf Hd Hbody Hlen.
+  split => [ci p brs /HC [Hws Hnx]|p /HP [Hws Hnx]];
+    have [[t1 [Ht1 Hd1]] [Hcv Hfv]] := ok_facts _ _ _ _ _ He Hb Hρ' Hws Hce Hcl Hfe.
+  + exact: (IH _ Hd1 Hcv Hfv).1 _ _ _ (Hnx _ Ht1).
+  + exact: (IH _ Hd1 Hcv Hfv).2 _ (Hnx _ Ht1).
 Qed.
-*)
+
+Lemma not_wrong_all_sl (sl : nat -> Prop)
+  (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |- tRel (g n) : mkApps (tInd ind u) iargs -> False) :
+  (forall ρ l, wrong sl ρ l ->
+     forall t σ, otr t l -> Forall2 denote (map Rv ρ) σ -> wt (subst σ 0 t) ->
+     closedK #|ρ| l -> forallb codeok ρ -> forallb fixok ρ -> False) /\
+  (forall ρ ls, wrong_args sl ρ ls ->
+     forall ts σ m, margs Σ m ts ls -> Forall2 denote (map Rv ρ) σ ->
+     Forall wt (map (subst σ 0) ts) ->
+     forallb (closedK #|ρ|) ls -> forallb codeok ρ -> forallb fixok ρ -> False) /\
+  (forall f vs, wrong_apply sl f vs ->
+     forall t ts D d, denote (Rv f) t -> dargs Σ D (map Rv vs) ts -> (forall i, D i -> vdead f i) ->
+     (forall i, D i -> denote (Vint 0) d) -> wt (mkApps t ts) ->
+     vs <> [] -> codeok f -> forallb codeok vs -> fixok f -> forallb fixok vs -> False).
+Proof. by have [? [? [? _]]] := not_wrong_all_sl4 sl Hsl. Qed.
 
 (** Without slots. *)
 Lemma not_wrong_all :
@@ -1166,9 +1702,6 @@ Proof. by move=> H; apply: forallb_impl_Forall; apply: (Forall_impl H) => l Hl; 
 (** The side conditions of the compiler include scoping. *)
 Lemma wf_lam_closedL l : forall n, wf_lam n l -> closedL n l.
 Proof.
-(* TODO cofix: expected to hold: cofixpoint cases to be added (old proof below) *)
-Admitted.
-(* OLD PROOF:
 elim/lambda_ind': l => /=.
 - done.
 - by move=> ids b IH n /andP [_ H]; rw Nat.add_comm; apply: IH.
@@ -1190,9 +1723,12 @@ elim/lambda_ind': l => /=.
     /andP [H1 H2].
   by rw Hty // Nat.add_comm Hbd.
 - by move=> p c IHc n Hc; apply: IHc.
+- move=> init defs IH n /andP [_ H].
+  apply: forallb_impl_Forall H; apply: (Forall_impl IH) => -[ty bd] /= [Hty Hbd]
+    /andP [H1 H2].
+  by rw Hty // Nat.add_comm Hbd.
 - done.
 Qed.
-*)
 
 Lemma fixok_fresh G k n : forallb (fixok G) (fresh k n).
 Proof. by elim: n k => //= n IH k; rw IH. Qed.
