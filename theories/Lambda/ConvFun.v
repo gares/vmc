@@ -224,7 +224,14 @@ with apply_fun (n : nat) (f : value) (vs : list value) {struct n} : option value
             end
         | None => None
         end
-      | Vcofix ρ defs i args => Some (Vcofix ρ defs i (args ++ vs))
+      | Vcofix ρ defs i args =>
+        match nth_error defs i with
+        | Some (_, bd) =>
+          if #|args ++ vs| <=? #|(decompose_Llam bd).1| then
+            Some (Vcofix ρ defs i (args ++ vs))
+          else None
+        | None => None
+        end
       | _ => None
       end
   end
@@ -377,7 +384,10 @@ Proof.
         case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb => /=.
         exact/Nat.ltb_spec0.
       * by case=> <-; apply: apply_fix_accu Hne Ed En.
-    + by case=> <-; apply: apply_cofix.
+    + case Ed: (nth_error defs i) => [[ty bd]|] //.
+      case Eb: (decompose_Llam bd) => [ids b] /=.
+      case: (Nat.leb_spec #|args ++ vs| #|ids|) => // Hl [<-].
+      exact: apply_cofix Hne Ed Eb Hl.
   - move=> v w /=.
     case: v => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args];
       try by case=> <-; apply: force_done.

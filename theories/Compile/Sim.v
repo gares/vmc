@@ -276,8 +276,10 @@ with apply_ok : L.value -> list L.value -> L.value -> Prop :=
     eval_ok (List.rev vs1 ++ L.fix_env ρ defs) b v1 ->
     apply_ok v1 vs2 v ->
     apply_ok (L.Vfix ρ defs i args) vs v
-| ok_apply_cofix ρ defs i args vs :
+| ok_apply_cofix ρ defs i args vs ty bd ids b :
     vs <> [] ->
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+    #|args ++ vs| <= #|ids| ->
     apply_ok (L.Vcofix ρ defs i args) vs (L.Vcofix ρ defs i (args ++ vs))
 
 with force_ok : L.value -> L.value -> Prop :=
@@ -475,8 +477,10 @@ with apply_sl (sl : nat -> Prop) : L.value -> list L.value -> L.value -> Prop :=
     eval_sl sl (List.rev vs1 ++ L.fix_env ρ defs) b v1 ->
     apply_sl sl v1 vs2 v ->
     apply_sl sl (L.Vfix ρ defs i args) vs v
-| sl_apply_cofix ρ defs i args vs :
+| sl_apply_cofix ρ defs i args vs ty bd ids b :
     vs <> [] ->
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+    #|args ++ vs| <= #|ids| ->
     apply_sl sl (L.Vcofix ρ defs i args) vs (L.Vcofix ρ defs i (args ++ vs))
 
 with force_sl (sl : nat -> Prop) : L.value -> L.value -> Prop :=
@@ -723,7 +727,7 @@ apply: eval_ok_all_mut.
 - move=> ρ defs i args vs vs1 vs2 d ids b vr v1 v Hne Hd Hb Hn Hc E Hl1 Hne2 _ IHb _ IHa v' H;
     inversion H; subst; unify_eqs; try solve [fix_contra].
   split_same; have E1 := IHb _ ltac:(eassumption); subst; exact: IHa.
-- by move=> ρ defs i args vs Hne v' H; inversion H.
+- by move=> ρ defs i args vs ty bd ids b Hne Hd Hb Hl v' H; inversion H.
 - by move=> v Hv w' H; inversion H; subst.
 - move=> ρ defs i args ty bd ids b v w Hd Hb Hl _ IHe _ IHf w' H; inversion H; subst => //.
   unify_eqs; have E := IHe _ ltac:(eassumption); subst; exact: IHf.
@@ -5254,8 +5258,11 @@ Admitted.
     the shorter application: the invariant of the new cell then needs
     that a cofixpoint is not forced before it has all its arguments,
     which typing gives; see the note on [cofix_unfold] in the README.) *)
-Lemma sim_apply_cofix ρ defs i args vs :
-  vs <> [] -> P_applyA (L.Vcofix ρ defs i args) vs (L.Vcofix ρ defs i (args ++ vs)).
+Lemma sim_apply_cofix ρ defs i args vs ty bd ids b :
+  vs <> [] ->
+  nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+  #|args ++ vs| <= #|ids| ->
+  P_applyA (L.Vcofix ρ defs i args) vs (L.Vcofix ρ defs i (args ++ vs)).
 Proof.
 (* TODO cofix: ACCUMULATE on a cell; the copied atom must not be evaluated (or the statement needs a hypothesis: see the comment) *)
 Admitted.

@@ -110,7 +110,12 @@
       with more it applies the result to the rest but memoises the
       unapplied result). The bodies are eta-expanded by genlambda (and by
       Translate.v), so a well-typed cofixpoint that is matched or projected
-      has that number of arguments; the model is stuck on the others.
+      has that number of arguments; the model is stuck on the others;
+    - a cofixpoint accumulates at most the [#|ids|] arguments of its body
+      ([apply_cofix]): ACCUMULATE has no such bound, but typing excludes
+      the other applications (the type of a translated cofixpoint has
+      exactly [#|ids|] products, Translate.v), and the model is stuck on
+      them.
 
     Mutual fixpoints ([Lfix init defs]) evaluate to [Vfix ρ defs init []]:
     the function [init] of the block [defs], closed by [ρ]; [Vfix ρ defs i
@@ -380,8 +385,10 @@ with apply : value -> list value -> value -> Prop :=
     eval (List.rev vs1 ++ fix_env ρ defs) b v1 ->
     apply v1 vs2 v ->
     apply (Vfix ρ defs i args) vs v
-| apply_cofix ρ defs i args vs :
+| apply_cofix ρ defs i args vs ty bd ids b :
     vs <> [] ->
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+    #|args ++ vs| <= #|ids| ->
     apply (Vcofix ρ defs i args) vs (Vcofix ρ defs i (args ++ vs))
 
 (** [force v w]: forcing the value [v] gives [w], which is not a

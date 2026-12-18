@@ -1251,7 +1251,7 @@ Proof.
     exists t'; split => //; apply: red_sq_trans Hr _; rw mkApps_app; constructor.
     exact: red_trans Hred2 Ht'.
   - (* application of a cofixpoint: accumulation *)
-    move=> {}ρ defs i args vs Hne t ts D d0 Hden /dargs_nodead Hvs HD _ _.
+    move=> {}ρ defs i args vs ty0 bd0 ids0 b0 Hne _ _ _ t ts D d0 Hden /dargs_nodead Hvs HD _ _.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
     inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.

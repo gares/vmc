@@ -353,6 +353,15 @@ Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
 Lemma prod_arity_lift n k t : prod_arity (lift n k t) = prod_arity t.
 Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
 
+Lemma is_ind_app_lift n k t : is_ind_app (lift n k t) = is_ind_app t.
+Proof. by elim: t k => //= m k; case: (_ <=? _). Qed.
+
+Lemma prod_ind_lift n k t : prod_ind (lift n k t) = prod_ind t.
+Proof.
+  elim: t k => //=;
+    try solve [by move=> m k; case: (_ <=? _) | by move=> *; exact: is_ind_app_lift].
+Qed.
+
 (** The constant case of the translation commutes with lifting (the
     dummy arguments [Lint 0] of [mask_args] are closed). *)
 Lemma mask_args_lift n k mask (la : list (option lambda)) :
@@ -475,7 +484,7 @@ all: try (by intros; split => [k|k la]; [|apply: spine_default_lift]).
     elim: IH => [|d mfix' [[IHt _] [IHb _]] _ IHm] //=.
     rw IHt IHb IHm; case: (lot (dtype d)) => [lt|] //=; case: (lot (dbody d)) => [lb|] //=.
     case: (lambda_of_cofixdefs Σ CT mfix') => [lds|] //=.
-    rw /cofix_eta_ok /= lam_arity_lift prod_arity_lift; case: ifP => //= _.
+    rw /cofix_eta_ok /= lam_arity_lift prod_arity_lift prod_ind_lift; case: ifP => //= _.
     by rw (Nat.add_comm m k).
   have E k : lot (lift n k (tCoFix mfix i)) = option_map (liftL n k) (lot (tCoFix mfix i)).
     change (lift n k (tCoFix mfix i)) with
@@ -693,7 +702,9 @@ apply: eval_apply_mut => /=.
   + by rw length_map.
   + by case: (vs2) Hne2.
   + by rw -map_ren_fix_env -map_rev_app.
-- move=> ρ defs i args vs Hne; rw map_app; apply: apply_cofix; by case: vs Hne.
+- move=> ρ defs i args vs ty bd ids b Hne Hd Hb Hl; rw map_app.
+  apply: (apply_cofix _ _ _ _ _ ty bd ids b) Hd Hb _; first by case: vs Hne {Hl}.
+  by rw -map_app length_map.
 - by move=> v Hv; apply: force_done; rw is_cofix_ren.
 - move=> ρ defs i args ty bd ids b v w Hd Hb Hlen _ IH _ IHf.
   apply: (force_cofix _ _ _ _ ty bd ids b (ren_val f v)) Hd Hb _ _ IHf.
@@ -904,8 +915,10 @@ with apply_ar : value -> list value -> value -> Prop :=
     eval_ar (List.rev vs1 ++ fix_env ρ defs) b v1 ->
     apply_ar v1 vs2 v ->
     apply_ar (Vfix ρ defs i args) vs v
-| aar_cofix ρ defs i args vs :
+| aar_cofix ρ defs i args vs ty bd ids b :
     vs <> [] ->
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+    #|args ++ vs| <= #|ids| ->
     apply_ar (Vcofix ρ defs i args) vs (Vcofix ρ defs i (args ++ vs))
 with force_ar : value -> value -> Prop :=
 | far_done v :
@@ -1102,7 +1115,7 @@ move=> HG; apply: eval_ar_apply_mut => //=.
   move: Hall; rw E forallb_app => /andP [H1 H2'].
   apply: IH2 => //; apply: IH1; first by rw forallb_app forallb_rev H1 Hfe.
   by rw length_app List.length_rev Hlen.
-- by move=> ρ defs i args vs _ /andP [-> H1] H2; rw forallb_app H1 H2.
+- by move=> ρ defs i args vs ty bd ids b _ _ _ _ /andP [-> H1] H2; rw forallb_app H1 H2.
 - move=> ρ defs i args ty bd ids b v w Hnth Hb Hlen _ IH _ IHf Hf.
   have /andP [Hfe Hcb] := codeok_cofix_clos _ _ _ _ _ _ _ _ Hf Hnth Hb.
   have Hall : forallb codeok args by move: Hf => /andP [_ H1].
@@ -1492,7 +1505,7 @@ apply: eval_apply_mut.
     (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
     (welltyped_red _ wfΣ _ _ _ HwT (sq Hred2))).
 - (* application of a cofixpoint *)
-  move=> ρ defs i args vs Hne *; exact: aar_cofix.
+  move=> ρ defs i args vs ty bd ids b Hne Hd Hb Hl *; exact: aar_cofix Hne Hd Hb Hl.
 - (* forcing a value that is not a cofixpoint *)
   move=> v Hv *; exact: far_done.
 - (* forcing a cofixpoint *)
@@ -1625,7 +1638,7 @@ apply: eval_apply_mut => //=.
   have : forallb (levels_lt k) (args ++ vs) by rw forallb_app H1 H2.
   rw E forallb_app => /andP [H3 H4].
   by apply: IH2 => //; apply: IH1; rw forallb_app forallb_rev H3 levels_fix_env.
-- by move=> ρ defs i args vs _ /andP [-> H1] H2; rw forallb_app H1 H2.
+- by move=> ρ defs i args vs ty bd ids b _ _ _ _ /andP [-> H1] H2; rw forallb_app H1 H2.
 - move=> ρ defs i args ty bd ids b v w _ _ _ _ IH _ IHf /andP [Hρ H1]; apply: IHf; apply: IH.
   by rw forallb_app forallb_rev H1 levels_cofix_env.
 Qed.

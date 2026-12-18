@@ -61,12 +61,16 @@
       on it: it takes exactly that number of arguments). The kernel's
       weak-head reduction is not modelled, so the port translates only the
       cofixpoints for which this expansion is syntactically the identity:
-      each body has as many leading [tLambda] as its type has leading
-      [tProd] ([cofix_eta_ok]); the others are outside the fragment
-      ([None]). DEVIATION: on a translated cofixpoint genlambda's code
-      differs from the port's when [whd_all] changes the type (more
-      products after reduction) or the body under its abstractions (which
-      genlambda replaces by its weak-head normal form). *)
+      the type is a sequence of [tProd] ending in an applied inductive
+      type, and the body has exactly as many leading [tLambda]
+      ([cofix_eta_ok]); the others are outside the fragment ([None]).
+      On these [eta_expand] adds no abstraction: the body under its
+      abstractions has an inductive type, so its weak-head normal form is
+      not an abstraction. DEVIATION: genlambda replaces the body under its
+      abstractions by its weak-head normal form ([whd_decompose_lambda]);
+      the port keeps it as it is, so the two codes of a body differ by
+      that reduction when it is not already weak-head normal (same arity,
+      same [GRAB], same continuation). *)
 
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
@@ -242,8 +246,13 @@ Fixpoint prod_arity (t : term) : nat :=
 
 (** [Reduction.eta_expand] is the identity on the body of this
     cofixpoint, syntactically (see the head of the file). *)
+Fixpoint is_ind_app (t : term) : bool :=
+  match t with tInd _ _ => true | tApp f _ => is_ind_app f | _ => false end.
+Fixpoint prod_ind (t : term) : bool :=
+  match t with tProd _ _ b => prod_ind b | _ => is_ind_app t end.
+
 Definition cofix_eta_ok (d : def term) : bool :=
-  lam_arity (dbody d) =? prod_arity (dtype d).
+  (lam_arity (dbody d) =? prod_arity (dtype d)) && prod_ind (dtype d).
 
 (** [lambda_of_constr]. An application is traversed down its spine
     ([lambda_of_app]): a constructor head drops the parameters, any other
