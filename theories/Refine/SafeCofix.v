@@ -9,9 +9,11 @@
 
     - [progress_co], [progress_c_ok_co]: if L2 steps from [s], an L3 state
       representing [s] is [final] or makes a handler step of [handler_co],
-      within [c_ok_co]. Besides [Progress.l2_instr], the only condition
-      that L2 safety does not give is static: the [int] bound and the
-      labels of CLOSURECOFIX ([l2_instr_co]). The other premises of the
+      within [c_ok_co]. Besides [Progress.l2_instr], the conditions that
+      L2 safety does not give are [l2_instr_co]: static ones, the [int]
+      bound and the labels of CLOSURECOFIX, and a dynamic one, the [int]
+      bound on the number of arguments of a forced accumulator (to be
+      discharged, as those of [l2_instr], by the L1–L2 simulation). The other premises of the
       cofixpoint handlers come from the L2 step and the store invariant
       ([Repr.store_inv]: the block of a cell has the fields SETFIELD
       writes and MAKESWITCHBLOCK / PROJ read).
@@ -36,14 +38,20 @@ From VMC.Repr Require Types Loop LoopCofix.
 From VMC.Refine Require Import Repr Sim SimExt SimFix SimSwitch SimCofix Progress Boundary Safe.
 Local Open Scope Z_scope.
 
-(** The static conditions of the cofixpoint handlers ([c_ok_z]) that L2
-    does not check: the C computes [nfunc + nvars + 3] in an [int]; the
-    labels of the type and body tables are in the code. [p] is the
-    position of the opcode. *)
-Definition l2_instr_co (prog : list Z) (op : opcode) (p : Z) : Prop :=
+(** The conditions of the cofixpoint handlers ([c_ok_z]) that L2 does
+    not check: the C computes [nfunc + nvars + 3] in an [int]; the labels
+    of the type and body tables are in the code; forcing a cofixpoint
+    passes [nargs + 1] to [rocq_ensure_stack] as an [int]. [p] is the
+    position of the opcode, [s] the state. *)
+Definition l2_instr_co (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
   let pc := p + 1 in
   let len := Z.of_nat (length prog) in
   match op with
+  (* the accumulator of a forced cofixpoint has fewer than [2^31 - 1]
+     arguments: the C passes [nargs + 1] to its stack check as an [int] *)
+  | MAKESWITCHBLOCK | PROJ => ∀ atom args, sfield (M.st_store s) (M.st_accu s) 2 = Some atom →
+      tag_of atom = Some atom_cofix_tag → accu_args (M.st_store s) (M.st_accu s) = Some args →
+      Z.of_nat (length args) ≤ 2 ^ 31 - 2
   | CLOSURECOFIX => ∀ nf nv st, operand prog pc = Some nf → operand prog (pc + 1) = Some nv →
       operand prog (pc + 2) = Some st →
       nf + nv + 3 < 2 ^ 31 ∧
@@ -54,7 +62,7 @@ Definition l2_instr_co (prog : list Z) (op : opcode) (p : Z) : Prop :=
 
 Definition l2_co_ok (prog : list Z) (s : M.state) : Prop :=
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-    l2_instr_co prog op p.
+    l2_instr_co prog op p s.
 
 (** The opcodes of [handler_z]; the others ask nothing of the cofixpoint
     conditions. *)
@@ -131,6 +139,33 @@ Section safe_cofix.
     move: Hwa; rw /= Hatw => -[?]; subst wa.
     have [b [fs [-> Hb]]] := tag_word_inv _ _ _ _ _ Hs Hat Etg Hna Hni2.
     by exists b, t, fs.
+  Qed.
+
+  (** The atom of an accumulator whose field 2 points to a block of tag
+      [Atom_cofix_tag] has the tag [atom_cofix_tag]. *)
+  Lemma cofix_atom_tag {m} h st accu bm tm fm ba fa atom t :
+    store_inv m h st → repr_val m h accu (WPtr bm) → h !! bm = Some (Block tm fm) →
+    fm !! 2%nat = Some (WPtr ba) → h !! ba = Some (Block Atom_cofix_tag fa) →
+    sfield st accu 2 = Some atom → tag_of atom = Some t → (∀ cps env i, atom ≠ Vinfix cps env i) →
+    t = atom_cofix_tag.
+  Proof using Type.
+    move=> Hs Ha Hbm Hfm Hba Ef Etg Hni.
+    have [wa [Hwa Hat]] := sfield_repr acc_pc fw _ _ _ _ _ _ _ _ Hs Ha Hbm Ef.
+    move: Hwa; rw /= Hfm => -[?]; subst wa.
+    have := word_tag_of acc_pc fw _ _ _ _ _ Hs Hat Etg Hni. rw /= Hba /=. by case=> <-.
+  Qed.
+
+  (** The bound of [c_ok_z] on the arguments of a forced accumulator, from
+      [l2_instr_co]. *)
+  Lemma cofix_nargs_bound {m} h st accu bm bl args :
+    store_inv m h st → repr_val m h accu (WPtr bm) → h !! bm = Some bl →
+    accu_args st accu = Some args → Z.of_nat (length args) ≤ 2 ^ 31 - 2 →
+    (2 < length bl.(blk_fields))%nat →
+    Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 + 1.
+  Proof using Type.
+    move=> Hs Ha Hbm Eargs Hb H2.
+    have := Forall2_length _ _ _ (accu_args_repr acc_pc fw _ _ _ _ _ _ _ Hs Ha Hbm Eargs).
+    rw length_drop. lia.
   Qed.
 
   Local Ltac dec Hf :=
@@ -342,7 +377,7 @@ Section safe_cofix.
 
   Theorem progress_c_ok_co {m} σ s s' op :
     repr_state m σ s → operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) →
-    (∀ p, M.st_pc s = Cpos p → l2_instr prog op p s ∧ l2_instr_co prog op p) →
+    (∀ p, M.st_pc s = Cpos p → l2_instr prog op p s ∧ l2_instr_co prog op p s) →
     l2_extra s →
     M.step prog gd s = Some (M.Continue s') → (∃ o', M.step prog gd s' = Some o') →
     c_ok_co prog op (Loop.fetched σ).
@@ -357,7 +392,21 @@ Section safe_cofix.
     have Hxb : 0 ≤ Z.of_nat extra ≤ tagged_max by move: Hex; rw /l2_extra /=; lia.
     case: (op_cofix_cases prog op) => [?|[?|[?|[?|[Hn Hz]]]]]; try subst op.
     (* MAKESWITCHBLOCK *)
-    - split; last exact: Hxb.
+    - split; last split; [|exact: Hxb|]; last first.
+      { move=> bm tm fm ba fa /= Ea Hbm Hfm Hba. subst a.
+        case: Hl1 => _ [Hat _].
+        move: Hstep; dec Hop; simpl_exec.
+        case: M.fetch => [?|] //; simpl_exec. case: M.fetch => [?|] //; simpl_exec.
+        case: M.fetch_count => [?|] //; simpl_exec. case: M.fetch_count => [?|] //; simpl_exec.
+        case Ef: (sfield sto accu 2) => [atom|] //; simpl_exec.
+        case Etg: (tag_of atom) => [t|] //; simpl_exec.
+        have [_ [Hni2 _]] := Hat _ Ef.
+        have ? := cofix_atom_tag _ _ _ _ _ _ _ _ _ _ Hs Ha Hbm Hfm Hba Ef Etg Hni2. subst t.
+        rw Z.eqb_refl; simpl_exec.
+        case: (field atom 0) => [?|] //; simpl_exec. case: M.code_val => [?|] //; simpl_exec.
+        case Eargs: (accu_args sto accu) => [args|] // _.
+        apply: (cofix_nargs_bound _ _ _ _ (Block tm fm) _ Hs Ha Hbm Eargs (Hl2 _ _ Ef Etg Eargs)).
+        have := lookup_lt_Some _ _ _ Hfm. rw /=. lia. }
       case: Hl1 => Hs1 [Hat Hni]. split; first exact: Hs1.
       move=> bm tm fm atw /= Ea Hbm Hatw. subst a.
       move: Hstep; dec Hop; simpl_exec.
@@ -368,7 +417,21 @@ Section safe_cofix.
       have [Hna [Hni2 Htb]] := Hat _ Ef.
       exact: atom_c_ok Hs Ha Hbm Hatw Ef Etg Hna Hni2 (Htb _ Etg).
     (* PROJ *)
-    - split; last exact: Hxb.
+    - split; last split; [|exact: Hxb|]; last first.
+      { move=> bm fm ba fa /= Ea Hbm Hfm Hba. subst a.
+        case: Hl1 => Hat _.
+        have Eacc : M.is_accu accu = true := is_accu_block acc_pc fw _ _ _ _ _ Hs Ha Hbm.
+        move: Hstep; dec Hop; simpl_exec.
+        case: M.fetch_count => [?|] //; simpl_exec. rw Eacc; simpl_exec.
+        case Ef: (sfield sto accu 2) => [atom|] //; simpl_exec.
+        case Etg: (tag_of atom) => [t|] //; simpl_exec.
+        have [_ [Hni2 _]] := Hat Eacc _ Ef.
+        have ? := cofix_atom_tag _ _ _ _ _ _ _ _ _ _ Hs Ha Hbm Hfm Hba Ef Etg Hni2. subst t.
+        rw Z.eqb_refl; simpl_exec.
+        case: (field atom 0) => [?|] //; simpl_exec. case: M.code_val => [?|] //; simpl_exec.
+        case Eargs: (accu_args sto accu) => [args|] // _.
+        apply: (cofix_nargs_bound _ _ _ _ (Block Closure_tag fm) _ Hs Ha Hbm Eargs (Hl2 _ _ Ef Etg Eargs)).
+        have := lookup_lt_Some _ _ _ Hfm. rw /=. lia. }
       case: Hl1 => Hat [Hni Htag].
       move: Hstep; dec Hop; simpl_exec.
       case En: M.fetch_count => [n|] //; simpl_exec. move=> Hstep.

@@ -234,8 +234,19 @@ Definition c_ok_z (prog : list Z) (op : opcode) (σ : state) : Prop :=
       nf + nv + 3 < 2 ^ 31 ∧
       ∀ j, (j < Z.to_nat nf)%nat →
         0 ≤ lbl_at prog (pc + 3) j ≤ len ∧ 0 ≤ lbl_at prog (pc + 3 + nf) j ≤ len
-  (* forcing a cofixpoint pushes [Val_long(rocq_extra_args)] *)
-  | MAKESWITCHBLOCK | PROJ => 0 ≤ x ≤ tagged_max
+  (* forcing a cofixpoint pushes [Val_long(rocq_extra_args)]; its stack
+     check [CHECK_STACK(nargs + 1)], a call [rocq_ensure_stack(s, nargs + 1)]
+     in the verified C, passes [nargs + 1 = Wosize_val(accu) - 2] as an
+     [int] *)
+  | MAKESWITCHBLOCK => 0 ≤ x ≤ tagged_max ∧
+      ∀ bm tm fm ba fa, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block tm fm) →
+        fm !! 2%nat = Some (WPtr ba) → σ.(st_heap) !! ba = Some (Block Atom_cofix_tag fa) →
+        Z.of_nat (length fm) ≤ 2 ^ 31 + 1
+  (* the same, on an accumulator ([Is_accu]) *)
+  | PROJ => 0 ≤ x ≤ tagged_max ∧
+      ∀ bm fm ba fa, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block Closure_tag fm) →
+        fm !! 2%nat = Some (WPtr ba) → σ.(st_heap) !! ba = Some (Block Atom_cofix_tag fa) →
+        Z.of_nat (length fm) ≤ 2 ^ 31 + 1
   | _ => True
   end.
 
