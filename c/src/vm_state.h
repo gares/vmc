@@ -109,6 +109,8 @@ value caml_alloc_shr(mlsize_t wosize, tag_t tag);
 [[rc::ensures("own l : w @ vmword<L>")]]
 void caml_initialize(value *fp, value val);
 
+void caml_modify(value *fp, value val);
+
 /* The check_stack block of rocq_interprete (rocq_interp.c:611-643, OCaml
    4.14 branch): CHECK_STACK(0), which may reallocate the VM stack, then
    caml_process_pending_actions_exn between Setup_for_gc/Restore_after_gc.
