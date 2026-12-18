@@ -175,5 +175,5 @@ End EmCtor.
 Goal forall {cf : checker_flags} (Σ : global_env_ext), wf Σ -> eta_inv Σ -> True.
 Proof.
 move=> cf Σ wfΣ Hinv.
-by have _ := fun r f a c => Build_eta_meta Σ r f (em_ctor_of_inv Σ wfΣ Hinv) a c.
+by have _ := fun r f a c p pa => Build_eta_meta Σ r f (em_ctor_of_inv Σ wfΣ Hinv) a c p pa.
 Qed.

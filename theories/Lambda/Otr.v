@@ -300,7 +300,7 @@ Inductive otr : term -> lambda -> Prop :=
 | o_proj p c lc :
     otr c lc -> otr (tProj p c) (Lproj p lc)
 | o_cofix mfix i defs :
-    Forall2 (fun d ld => otr (dtype d) ld.1 /\ otr (dbody d) ld.2) mfix defs ->
+    Forall2 (fun d ld => otr (dtype d) ld.1 /\ otr (dbody d) ld.2 /\ cofix_rarg_ok d) mfix defs ->
     otr (tCoFix mfix i) (Lcofix i defs)
 | o_const kn : otr (tConst kn []) (Lconst kn)
 (** genlambda's erasure of unused parameters ([Translate.mask_args]): an
@@ -515,9 +515,12 @@ move=> H; remember (Lfix i defs) as l eqn:E; induction H; try discriminate.
 - by case: E => <- <-; exists mfix; split => //; exact: sred_refl.
 Qed.
 
-(** The cofixpoints of a block have the code [defs]. *)
+(** The cofixpoints of a block have the code [defs], and the [rarg]
+    MetaRocq's quoting gives them ([Translate.cofix_rarg_ok]: PCUIC's
+    conversion compares the [rarg] of cofixpoints, which the VM does not
+    have). *)
 Definition otr_cofix_defs (mfix : mfixpoint term) (defs : list (lambda * lambda)) : Prop :=
-  Forall2 (fun d ld => otr (dtype d) ld.1 /\ otr (dbody d) ld.2) mfix defs.
+  Forall2 (fun d ld => otr (dtype d) ld.1 /\ otr (dbody d) ld.2 /\ cofix_rarg_ok d) mfix defs.
 
 Lemma otr_Lcofix_inv t i defs : otr t (Lcofix i defs) ->
   exists mfix, sred Σ t (tCoFix mfix i) /\ otr_cofix_defs mfix defs.
