@@ -12,10 +12,8 @@ compiler, the abstract machine, the memory model and the conversion test
 on lambda values and on words have them, and the statements of the main
 theorems below cover them (runs of the machine with the cofixpoint
 handlers, `ModelCofix.vm_step_co`, from an initial store of cofixpoint
-cells), with some proofs still admitted (marked `TODO cofix` in
-`theories/`); the C loop does not have the cofixpoint handlers yet (its
-runs, `vm_step_full`, are runs of `vm_step_co` that never meet a
-cofixpoint opcode).
+cells). The C loop has the cofixpoint handlers: its runs are runs
+of `vm_step_co`, under the precondition `LoopCofix.vm_safe_co`.
 
 ## The main theorem
 
@@ -48,8 +46,8 @@ it assumes:
   memory-level state `σ0i`. The run `rtc (vm_step_co …) σ0i σ1i` ends in a
   state that is `final` with result word `ri`. These two facts are the
   postcondition of the verified C loop
-  [`rocq_interprete_slice`](c/src/vm_slice.c), whose runs (`vm_step_full`)
-  are runs of `vm_step_co` (`ModelCofix.rtc_vm_step_full_co`).
+  [`rocq_interprete_slice`](c/src/vm_slice.c), whose runs are runs of
+  `vm_step_co`.
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2` for the problem `pb`.
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl`, `fv_loaded`,
@@ -70,8 +68,8 @@ lines above it.
 
 | Theorem | File | What it adds |
 |---|---|---|
-| `slice_theorem_full` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. |
-| `vm_safe_full_compiled`, `side_pre` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_full` holds for compiled well-typed terms, so the loop can be called on them. |
+| `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_co`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints. |
+| `vm_safe_co_compiled`, `side_pre_co` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_co` holds for compiled well-typed terms, so the loop can be called on them. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
@@ -102,7 +100,7 @@ L4  verification copy of rocq_interp.c                c/src/
 
 ### One term: from the C loop back to PCUIC
 
-[`slice_theorem_full`](theories/Main/Slice.v) composes four steps. It is
+[`slice_theorem_co`](theories/Main/Slice.v) composes four steps. It is
 stated at exactly the C loop's postcondition, so the C code is the starting
 point, and PCUIC reduction is the end.
 
@@ -127,7 +125,8 @@ point, and PCUIC reduction is the end.
      machine without cofixpoints ([Repr/Loop.v](theories/Repr/Loop.v))
      implies it (`vm_safe_full_co`), and then the run of the loop, which its
      postcondition also gives with its ghost capacity (`reach`), is a run
-     `rtc vm_step_full σ0 σ1` of the full machine (`reach_full`).
+     `rtc vm_step_full σ0 σ1` of the full machine (`reach_full`), the run
+     of `slice_theorem_full`.
    - The memory is described with logical blocks that never move, plus an
      address map. The OCaml runtime (allocation, collections, stack checks)
      is given by trusted specifications in
@@ -225,9 +224,11 @@ The composition above leaves two hypotheses that the main theorem does not
 take as assumptions.
 
 - **The C loop's precondition.** It follows from L2 safety:
-  - [`vm_safe_full_of_l2`](theories/Refine/Safe.v) derives `vm_safe_full`
-    from the fact that every reachable L2 state can step, which the
-    compiler simulation gives for compiled well-typed terms.
+  - [`vm_safe_co_of_l2`](theories/Refine/SafeCofix.v) derives `vm_safe_co`
+    (and [`vm_safe_full_of_l2`](theories/Refine/Safe.v) `vm_safe_full`, for
+    runs that meet no cofixpoint instruction) from the fact that every
+    reachable L2 state can step, which the compiler simulation gives for
+    compiled well-typed terms.
   - What L2 safety does not give comes from static analyses of the
     compiled code: instruction boundaries
     ([Machine/CodeBound.v](theories/Machine/CodeBound.v),
@@ -238,8 +239,8 @@ take as assumptions.
     ([Machine/Capacity.v](theories/Machine/Capacity.v)), matching the C
     code, which reallocates the stack
     ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)).
-  - [`side_pre`](theories/Main/Main.v) and
-    [`vm_safe_full_compiled`](theories/Main/SliceSafe.v) state the result
+  - [`side_pre_co`](theories/Main/Main.v) and
+    [`vm_safe_co_compiled`](theories/Main/SliceSafe.v) state the result
     for the programs of the main theorem.
 - **L1 termination.** The forward simulation needs an L1 evaluation to
   start from, but the theorem only knows that the C run returned.

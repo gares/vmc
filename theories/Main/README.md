@@ -8,10 +8,10 @@ theorems and how they differ.
 
 | File | Contents |
 |---|---|
-| [World.v](World.v) | Snapshots (`snap`: a world, an L2 store and a location map, `snap0` the empty one): the statements of this directory about a run take the world, store and map of its initial state (store invariant `store_invW`, cells in the heap `Repr.store_inv`) and give those of its final state, with a world that extends the first one (`wle`); a word is read as a value in a snapshot of its heap. Several proofs are admitted until they are redone with cofixpoints (marked `TODO cofix`). |
-| [Slice.v](Slice.v) | The result for one term (`slice_theorem_co` for the machine with the cofixpoint handlers `ModelCofix.vm_step_co`, `slice_theorem_full` for the C loop without them), from any initial store in a world `W`; `snap_inv`, a snapshot that fits a heap. If the C loop returns a word, that word represents the value of the term, and the term reduces to a term that this value stands for. |
-| [SliceSafe.v](SliceSafe.v) | Proves the precondition of the C loop for compiled, well-typed terms (`vm_safe_full_compiled`). |
-| [Main.v](Main.v) | The first version of the main theorem (`vm_conv_sound`), on which the later versions build. Also proves `side_pre`, the precondition of the loop for each side. |
+| [World.v](World.v) | Snapshots (`snap`: a world, an L2 store and a location map, `snap0` the empty one): the statements of this directory about a run take the world, store and map of its initial state (store invariant `store_invW`, cells in the heap `Repr.store_inv`) and give those of its final state, with a world that extends the first one (`wle`); a word is read as a value in a snapshot of its heap. |
+| [Slice.v](Slice.v) | The result for one term (`slice_theorem_co` for the runs of the C loop, those of the machine with the cofixpoint handlers `ModelCofix.vm_step_co`; `slice_theorem_full` for the runs of the machine without them, `vm_step_full`, which are the loop's runs under `vm_safe_full`, `LoopCofix.reach_full`), from any initial store in a world `W`; `snap_inv`, a snapshot that fits a heap. If the C loop returns a word, that word represents the value of the term, and the term reduces to a term that this value stands for. |
+| [SliceSafe.v](SliceSafe.v) | Proves the precondition of the C loop for compiled, well-typed terms (`vm_safe_co_compiled`, `LoopCofix.vm_safe_co`; `vm_safe_full_compiled` for the precondition `vm_safe_full` of the machine without cofixpoints, which implies it, `LoopCofix.vm_safe_full_co`). |
+| [Main.v](Main.v) | The first version of the main theorem (`vm_conv_sound`), on which the later versions build. Also proves `side_pre_co`, the precondition `vm_safe_co` of the loop for each side (`side_pre`: `vm_safe_full`). |
 | [Reentry.v](Reentry.v) | During conversion, the VM sometimes runs the machine again, for example to apply a function to a fresh variable. This file proves that these runs give the expected results. |
 | [ReentrySwitch.v](ReentrySwitch.v) | The same, for a match that is stuck: the machine runs the code of its return type and of its branches. |
 | [ReentryFix.v](ReentryFix.v) | The same, for a block of fixpoints: the machine runs the code of their types. |
@@ -27,7 +27,7 @@ theorems and how they differ.
 | [ConvL3Reentry.v](ConvL3Reentry.v) | The runs of the machine that `conv3` starts, read as evaluations of the lambda code. |
 | [ConvL3Back.v](ConvL3Back.v) | Proves that these runs give evaluations of the lambda code. |
 | [ConvL3Sound.v](ConvL3Sound.v) | Proves that `conv3` implies `conv_val_m` (`conv3_refines`). |
-| [ConvL3Typed.v](ConvL3Typed.v) | The same for values of well-typed terms, without the extra hypothesis that the values are ready (`conv3_refines_typed`). |
+| [ConvL3Typed.v](ConvL3Typed.v) | The same for values of well-typed terms, without the extra hypothesis that the values are ready (`conv3_refines_typed`); for two blocks of cofixpoints (`ccofix3_typed`), the cofixpoint found by comparing closures is the one of the L1 values (`current_cofix_index`, from `Sim.cofix_block`) and each body run is the machine's run read in the snapshot extended with the self accumulator (`cofix_body_run`). |
 | [ReadyDefs.v](ReadyDefs.v) | Defines when a value is ready for the test (`vready`): every run of the machine that the test may start can be done. |
 | [ReadyClos.v](ReadyClos.v) | Proves that applying a typed closure to a fresh variable makes progress, and that the values of typed terms are ready. |
 | [ReadySwitch.v](ReadySwitch.v) | The same for a typed match that is stuck. |

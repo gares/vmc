@@ -118,15 +118,20 @@
     empty for a trusted function, and the RefinedC project
     ([vmc.c.src.vm_slice]) depends on this library ([VMC]), so it cannot be
     imported here. The link is therefore stated at the level of the
-    postcondition: [Hrun] and [Hfinal] are its two pure conjuncts
-    ([{rtc (vm_step_full (vl_prog L0) acc0 (vl_gdp L0)) σ0 σ1}],
+    postcondition: [Hrun] and [Hfinal] are two of its pure conjuncts
+    ([{rtc (vm_step_co (vl_prog L0) acc0 (vl_gdp L0)) σ0 σ1}],
     [{final (vl_prog L0) σ1 a}]), and the result [a] is the word [r]: the
-    loop's run is the [vm_step_full] run of [slice_theorem_full]. Calling
-    the function also needs its precondition [vm_safe_full (vl_prog L0)
-    acc0 (vl_gdp L0) (vl_cap L0) σ0] (Repr/Loop.v: L3 progress within
-    [loop_ops], stack capacity, [c_ok]); that is a hypothesis of the C
-    function, not of this theorem, discharged from L2 safety by
-    [Refine/Safe.v]'s [vm_safe_full_of_l2]. *)
+    loop's run is the [ModelCofix.vm_step_co] run of [slice_theorem_co].
+    Calling the function also needs its precondition [LoopCofix.vm_safe_co
+    (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) σ0] (Repr/LoopCofix.v: L3
+    progress within [loop_ops_co], stack capacity, [c_ok]); that is a
+    hypothesis of the C function, not of this theorem, discharged from L2
+    safety by Refine/SafeCofix.v's [vm_safe_co_of_l2]
+    (Main/SliceSafe.v's [vm_safe_co_compiled]). The precondition
+    [vm_safe_full] of the machine without cofixpoints (Repr/Loop.v)
+    implies it ([LoopCofix.vm_safe_full_co]), and the loop's run is then
+    also a run of [vm_step_full] ([LoopCofix.reach_full]), the run of
+    [slice_theorem_full]. *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
@@ -478,12 +483,15 @@ Qed.
 
     A run of [vm_step_full] is a run of [vm_step_co]
     ([ModelCofix.rtc_vm_step_full_co]): the theorems are proved for
-    [vm_step_co] ([slice_theorem_co]) and stated again for [vm_step_full]
-    ([slice_theorem_full]), the machine of the C loop
-    [rocq_interprete_slice], which has no cofixpoint handler yet. A run
-    of [vm_step_full] to [final] never builds nor forces a cofixpoint (it
-    would stop at the instruction), but it may start with a store of
-    cells and apply their accumulators.
+    [vm_step_co] ([slice_theorem_co]), the machine of the C loop
+    [rocq_interprete_slice] (its postcondition gives a run of
+    [vm_step_co]), and stated again for [vm_step_full]
+    ([slice_theorem_full]), the runs of the loop under the precondition
+    [vm_safe_full] of the machine without cofixpoints
+    ([LoopCofix.reach_full]). A run of [vm_step_full] to [final] never
+    builds nor forces a cofixpoint (it would stop at the instruction),
+    but it may start with a store of cells and apply their
+    accumulators.
 
     Their run refinements ([SimSwitch.vm_run_full_refine],
     [SimCofix.vm_run_co_refine]) have two hypotheses besides those of
@@ -558,9 +566,9 @@ exact: (vm_step_co_runs_refine prog gd gdp Hacc H32 Htc m σ0 σ1 s r Hr Hgd
   (ModelCofix.rtc_vm_step_full_co _ _ _ _ _ Hrun)).
 Qed.
 
-(** The slice theorem for the machine with cofixpoints [vm_step_co]: it
-    covers every opcode the compiler emits for the fragment, cofixpoints
-    included. Besides the hypotheses of [slice_theorem]: [Hgd], the global
+(** The slice theorem for the machine with cofixpoints [vm_step_co], the
+    postcondition of the C loop [rocq_interprete_slice]: it covers every
+    opcode the compiler emits for the fragment, cofixpoints included. Besides the hypotheses of [slice_theorem]: [Hgd], the global
     data are loaded at [gdp] in the initial heap. The conclusion gives
     the world [W'], the location map [m'] and the store (of [s']) the run
     ends with: the final heap holds the cells of the store ([Repr.rs_store]
@@ -598,8 +606,10 @@ exact: (slice_gen (repr_gd (pg_globals P) gdp) (fun prog => ModelCofix.vm_step_c
   Hload Hgd Hrun Hfinal).
 Qed.
 
-(** The same for the runs of [vm_step_full], the postcondition of the C
-    loop [rocq_interprete_slice] (c/src/vm_slice.c). *)
+(** The same for the runs of [vm_step_full], the machine without the
+    cofixpoint handlers: the runs of the C loop [rocq_interprete_slice]
+    (c/src/vm_slice.c) started under [vm_safe_full]
+    ([LoopCofix.reach_full]). *)
 Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x W sto m σ0 σ1 r
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
