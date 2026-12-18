@@ -112,14 +112,19 @@ point, and PCUIC reduction is the end.
    - The dispatch loop `rocq_interprete_slice`
      ([c/src/vm_slice.c](c/src/vm_slice.c)) keeps the invariant "the memory
      represents a state reached from the initial one". When it returns `r`,
-     the run `rtc vm_step_full σ0 σ1` reaches a state `σ1` that is `final`
-     with result `r`. Between handler steps, `vm_step_full` also allows
-     collections.
-   - The loop requires `vm_safe_full` of the initial state
-     ([Repr/Loop.v](theories/Repr/Loop.v)): every reachable state is final
-     or makes a handler step of a verified opcode, with enough free stack
-     words. This is what makes the `default` case, which handles the
-     unverified opcodes, unreachable.
+     the run `rtc vm_step_co σ0 σ1` of the machine with cofixpoints
+     ([Repr/ModelCofix.v](theories/Repr/ModelCofix.v)) reaches a state `σ1`
+     that is `final` with result `r`. Between handler steps, `vm_step_co`
+     also allows collections.
+   - The loop requires `vm_safe_co` of the initial state
+     ([Repr/LoopCofix.v](theories/Repr/LoopCofix.v)): every reachable state
+     is final or makes a handler step of a verified opcode, with enough free
+     stack words. This is what makes the `default` case, which handles the
+     unverified opcodes, unreachable. The hypothesis `vm_safe_full` of the
+     machine without cofixpoints ([Repr/Loop.v](theories/Repr/Loop.v))
+     implies it (`vm_safe_full_co`), and then the run of the loop, which its
+     postcondition also gives with its ghost capacity (`reach`), is a run
+     `rtc vm_step_full σ0 σ1` of the full machine (`reach_full`).
    - The memory is described with logical blocks that never move, plus an
      address map. The OCaml runtime (allocation, collections, stack checks)
      is given by trusted specifications in

@@ -1492,7 +1492,9 @@ void dispatch(struct vm_state *s, opcode_t op) {
    Specification: if the loop returns, the state reached from the initial
    one by the L3 steps and collections of the machine with cofixpoints
    (ModelCofix.vm_step_co) is final and the
-   result is its accumulator. Loop invariant: the struct and the memory
+   result is its accumulator. The run is also given with its ghost
+   capacity (LoopCofix.reach): from a state of vm_safe_full, it is a run
+   of the full machine (LoopCofix.reach_full). Loop invariant: the struct and the memory
    represent a state sg reached from the initial one, under a layout with the
    same bytecode, whose stack capacity is at least the ghost capacity of the
    run (LoopCofix.reach: the initial capacity, raised by the stack checks). */
@@ -1512,6 +1514,7 @@ void dispatch(struct vm_state *s, opcode_t op) {
               "[vm_state_ptr p]", "[vm_run (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0)]",
               "global rocq_sp : &own<place<lsp>>", "{vl_prog L = vl_prog L0}",
               "{rtc (vm_step_co (vl_prog L0) acc0 (vl_gdp L0)) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h)}",
+              "{reach (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) (St pc0 stk0 a0 e0 x0 h0) (St pc1 stk a e x h) (vl_cap L)}",
               "{final (vl_prog L0) (St pc1 stk a e x h) a}")]]
 [[rc::tactics("all: try by vm_loop_pre.", "all: try by vm_loop_post.")]]
 value rocq_interprete_slice(struct vm_state *s) {

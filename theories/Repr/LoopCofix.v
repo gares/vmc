@@ -798,3 +798,113 @@ Ltac vm_loop_post :=
     solvers (which are slow on it) see it. *)
 Ltac sidecond_hook ::=
   try (lazymatch goal with |- vm_unreachable => solve [vm_loop_pre] end).
+
+(** ** The loop under [vm_safe_full]
+
+    From a state of [vm_safe_full] (the hypothesis on the machine without
+    cofixpoints, [Refine/Safe.v]), the machine with cofixpoints makes the
+    same steps: the handlers of [handler_z] cannot run where those of
+    [handler_full] do (CLOSURECOFIX and SETFIELD are not in [loop_ops];
+    MAKESWITCHBLOCK and PROJ dispatch on the tag of the atom). So
+    [vm_safe_full] gives [vm_safe_co], and the runs of the loop are runs
+    of [vm_step_full]. *)
+Ltac excl_tac :=
+  simplify_eq;
+  repeat match goal with
+  | H : WPtr _ = WPtr _ |- _ => simplify_eq H
+  | H1 : ?m !! ?k = Some _, H2 : ?m !! ?k = Some _ |- _ => rw H1 in H2; simplify_eq
+  | H : word_tag _ (WPtr _) = Some _ |- _ => simpl in H
+  | H : blk_tag <$> ?m !! ?b = Some _, H2 : ?m !! ?b = Some _ |- _ => rw H2 /= in H; simplify_eq
+  end; simpl in *; try done.
+
+Lemma hz_not_full prog acc gdp op σ σ1 σ2 :
+  op ∈ loop_ops → handler_full prog acc gdp op σ σ1 → handler_z prog acc gdp op σ σ2 → False.
+Proof.
+  move=> Hin Hf Hz. inversion Hz; subst.
+  1-2: by mem_inv Hin.
+  all: case: Hf => [ [Hf | Hf] | Hf]; inversion Hf; subst;
+    repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end; excl_tac.
+Qed.
+
+Lemma c_ok_z_full prog acc gdp op σ σ1 :
+  op ∈ loop_ops → handler_full prog acc gdp op σ σ1 → c_ok prog op σ → c_ok_z prog op σ.
+Proof.
+  move=> Hin Hf Hc. destruct op; try exact I; try (by mem_inv Hin).
+  all: case: Hf => [ [Hf | Hf] | Hf];
+    try (exfalso; inversion Hf; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end; fail).
+  all: inversion Hf; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end; rw /c_ok_z /=.
+  all: first
+    [ (* PROJ *)
+      split; first (eexists; split; eassumption);
+      move=> bm' fm' ba' fa' [<-] Hbm Hfm Hba; exfalso; excl_tac
+    | (* MAKESWITCHBLOCK *)
+      case: Hc => Hc1 _; split;
+      [ move=> sofs' Hs';
+        match goal with
+        | H1 : operand _ _ = Some ?to, H2 : operand _ (_ + 1) = Some ?so, H4 : operand _ (_ + 3) = Some ?z |- _ =>
+            rw H2 in Hs'; case: Hs' => <-; by have [? [? ?]] := Hc1 _ _ _ H1 H2 H4
+        end
+      | move=> bm' tm' fm' ba' fa' [<-] Hbm Hfm Hba; exfalso; excl_tac ] ].
+Qed.
+
+Section full.
+  Context (prog : list Z) (acc : Z) (gdp : iroots) (cap : nat) (σ0 : state).
+
+  Lemma cap_co_full y :
+    vm_safe_full prog acc gdp cap σ0 → rtc (cap_step_co prog acc gdp) (σ0, cap) y →
+    Z.of_nat y.2 < stack_max → rtc (cap_step prog acc gdp) (σ0, cap) y.
+  Proof.
+    rw vm_safe_full_unseal => Hs Hr0.
+    move: y Hr0. apply: (rtc_ind_r (R := cap_step_co prog acc gdp)
+      (λ y, Z.of_nat y.2 < stack_max → rtc (cap_step prog acc gdp) (σ0, cap) y)).
+    { move=> _. exact: rtc_refl. }
+    move=> [σ c] [σ' c'] Hr Hst IH Hb.
+    have Hcc : (c ≤ c')%nat.
+    { inversion Hst; subst; [exact: check_bump_ge|lia]. }
+    have Hr' := IH ltac:(simpl in *; lia).
+    apply: rtc_r; first exact: Hr'.
+    inversion Hst as [σa σb op c0 Hop Hh|σa σb c0 Hgc]; subst; last exact: cap_gc.
+    apply: cap_handler; first exact: Hop.
+    case: (Hs _ _ Hr' ltac:(simpl in *; lia)) => _ [ [/= Hf _] | [op' [σ1 [Hin [/= Ho [Hh1 _]]]]]].
+    - exfalso. rw Hop in Hf. case: Hf => /Nat2Z.inj Heq.
+      have E : op = STOP by apply: opcode_number_inj; exact Heq.
+      subst op. move: Hh => {Hop Hst Hr' Hr IH}. case=> [ [ [H | H] | H] | H]; inversion H; subst;
+        repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
+    - rw Hop in Ho. case: Ho => /Nat2Z.inj Heq. have Eop := opcode_number_inj _ _ Heq. subst op'.
+      case: Hh => Hh; first exact: Hh.
+      exfalso. exact: hz_not_full Hin Hh1 Hh.
+  Qed.
+
+  Lemma vm_safe_full_co : vm_safe_full prog acc gdp cap σ0 → vm_safe_co prog acc gdp cap σ0.
+  Proof.
+    move=> Hs. have Hs' := Hs. move: Hs'. rw vm_safe_full_unseal vm_safe_co_unseal => Hs' σ c Hr Hb.
+    have Hr' := cap_co_full (σ, c) Hs Hr Hb.
+    case: (Hs' _ _ Hr' Hb) => Hcap [Hf | [op [σ1 [Hin [Ho [Hh [Hc [Hn Hp]]]]]]]]; split=> //; first by left.
+    right. exists op, σ1. have Hz := c_ok_z_full _ _ _ _ _ _ Hin Hh Hc.
+    have Hfull : ∀ σ'', handler_co prog acc gdp op (fetched σ) σ'' → handler_full prog acc gdp op (fetched σ) σ''.
+    { move=> σ'' [H|H] //. exfalso. exact: hz_not_full Hin Hh H. }
+    split_and!.
+    - rw /loop_ops_co. apply/elem_of_app. by left.
+    - exact: Ho.
+    - by left.
+    - by split.
+    - move=> E. subst op. by mem_inv Hin.
+    - move=> Hne σ'' H _. exact: Hn Hne _ (Hfull _ H).
+    - move=> σ'' H. exact: Hp _ (Hfull _ H).
+  Qed.
+
+  Lemma cap_rtc_full (x y : state * nat) :
+    rtc (cap_step prog acc gdp) x y → rtc (vm_step_full prog acc gdp) x.1 y.1.
+  Proof.
+    elim=> [z|z1 z2 z3 H12 _ IH]; first exact: rtc_refl.
+    apply: rtc_l; last exact: IH.
+    case: H12 => [σa σb op c2 Hop Hh|σa σb c2 Hgc]; [left; by exists op | by right].
+  Qed.
+
+  (** The run of the loop is a run of the full machine. *)
+  Lemma reach_full σ m :
+    vm_safe_full prog acc gdp cap σ0 → reach prog acc gdp cap σ0 σ m → rtc (vm_step_full prog acc gdp) σ0 σ.
+  Proof.
+    move=> Hs [c [_ [Hb Hr]]]. exact: (cap_rtc_full _ _ (cap_co_full (σ, c) Hs Hr Hb)).
+  Qed.
+End full.
