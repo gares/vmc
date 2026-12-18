@@ -64,6 +64,13 @@
       the type is a sequence of [tProd] ending in an applied inductive
       type, and the body has exactly as many leading [tLambda]
       ([cofix_eta_ok]); the others are outside the fragment ([None]).
+      PCUIC's [tCoFix] also gives each cofixpoint a [rarg], which Rocq's
+      [CoFix] does not have and which the VM cannot compare, while PCUIC's
+      conversion requires it to be the same on both sides. MetaRocq's
+      quoting sets it to the number of products of the type
+      ([Quoter.cofixpoint_arities]); only these cofixpoints are
+      translated ([cofix_rarg_ok], part of [cofix_eta_ok]), so that
+      cofixpoints with convertible types have the same [rarg].
       On these [eta_expand] adds no abstraction: the body under its
       abstractions has an inductive type, so its weak-head normal form is
       not an abstraction. DEVIATION: genlambda replaces the body under its
@@ -251,8 +258,14 @@ Fixpoint is_ind_app (t : term) : bool :=
 Fixpoint prod_ind (t : term) : bool :=
   match t with tProd _ _ b => prod_ind b | _ => is_ind_app t end.
 
+(** The type of this cofixpoint is a sequence of products ending in an
+    applied inductive type, and its [rarg] is the number of these
+    products, as MetaRocq's quoting sets it (see the head of the file). *)
+Definition cofix_rarg_ok (d : def term) : bool :=
+  prod_ind (dtype d) && (rarg d =? prod_arity (dtype d)).
+
 Definition cofix_eta_ok (d : def term) : bool :=
-  (lam_arity (dbody d) =? prod_arity (dtype d)) && prod_ind (dtype d).
+  (lam_arity (dbody d) =? prod_arity (dtype d)) && cofix_rarg_ok d.
 
 (** [lambda_of_constr]. An application is traversed down its spine
     ([lambda_of_app]): a constructor head drops the parameters, any other

@@ -484,7 +484,7 @@ all: try (by intros; split => [k|k la]; [|apply: spine_default_lift]).
     elim: IH => [|d mfix' [[IHt _] [IHb _]] _ IHm] //=.
     rw IHt IHb IHm; case: (lot (dtype d)) => [lt|] //=; case: (lot (dbody d)) => [lb|] //=.
     case: (lambda_of_cofixdefs Σ CT mfix') => [lds|] //=.
-    rw /cofix_eta_ok /= lam_arity_lift prod_arity_lift prod_ind_lift; case: ifP => //= _.
+    rw /cofix_eta_ok /cofix_rarg_ok /= lam_arity_lift prod_arity_lift prod_ind_lift; case: ifP => //= _.
     by rw (Nat.add_comm m k).
   have E k : lot (lift n k (tCoFix mfix i)) = option_map (liftL n k) (lot (tCoFix mfix i)).
     change (lift n k (tCoFix mfix i)) with
@@ -2069,11 +2069,12 @@ Lemma otr_cofix_defs_lift j k m mfix defs :
   forallb (fun '(ty, bd) => closedL k ty && closedL (k + m) bd) defs ->
   otr_cofix_defs Σ (map (map_def (lift j k) (lift j (m + k))) mfix) defs.
 Proof.
-rw /otr_cofix_defs; elim=> {mfix defs} [|d [ty bd] mfix defs /= [Ht Hb] _ IH] /=.
+rw /otr_cofix_defs; elim=> {mfix defs} [|d [ty bd] mfix defs /= [Ht [Hb Hok]] _ IH] /=.
   by constructor.
 move=> /andP [/andP [Hct Hcb] Hcs]; constructor; last exact: IH.
 split; first exact: otr_lift.
-by apply: otr_lift Hb; rw Nat.add_comm.
+split; first by apply: otr_lift Hb; rw Nat.add_comm.
+by move: Hok; rw /cofix_rarg_ok /= prod_ind_lift prod_arity_lift.
 Qed.
 
 End OtrClosed.
@@ -2457,7 +2458,7 @@ elim/lambda_ind_otr: l.
   move: (sred_closedn _ _ _ Hr Ht) => /= Hc.
   rw (Forall2_length Hd) in Hc; move: #|defs| Hc => m.
   rw /otr_cofix_defs in Hd.
-  elim: Hd IH => //= d [ty bd] mfix' defs' /= [Hty Hbd] _ IHd
+  elim: Hd IH => //= d [ty bd] mfix' defs' /= [Hty [Hbd _]] _ IHd
     /Forall_cons_iff [/= [IHt IHb] IHs] /andP [Htd Hcs].
   move: Htd; rw /test_def => /andP [Hct Hcb].
   have Hcb' : closedn (k + m) (dbody d) by rw Nat.add_comm.

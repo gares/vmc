@@ -147,6 +147,52 @@ Proof.
   by move=> Ha Hb; exact: Hcase _ _ _ _ _ _ _ _ _ _ _ HR Ho Hs Hc Ha Hb.
 Qed.
 
+(** ** [em_prod_arity]
+
+    From [ei_heads]: two eta-convertible types that are products are
+    products of eta-convertible codomains, and a product is not
+    eta-convertible to an applied inductive type. *)
+
+Lemma is_ind_app_mkApps t : is_ind_app t -> exists i u args, t = mkApps (tInd i u) args.
+Proof.
+  elim: t => //= [f IH a _ /IH [i [u [args ->]]]|i u _].
+  - by exists i, u, (args ++ [a]); rw mkApps_app.
+  - by exists i, u, [].
+Qed.
+
+Lemma is_ind_app_mkApps_tInd i u args : is_ind_app (mkApps (tInd i u) args).
+Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
+
+Lemma prod_ind_head T : prod_ind T -> type_head T.
+Proof.
+  case: T => //=; try by move=> *; constructor.
+  - by move=> f a /(is_ind_app_mkApps (tApp f a)) [i [u [args ->]]]; constructor.
+  - by move=> i u _; exact: (th_ind i u []).
+Qed.
+
+Lemma prod_ind_ind_app T : prod_ind T -> is_ind_app T -> prod_arity T = 0.
+Proof. by case: T. Qed.
+
+Lemma em_prod_arity_of_inv Γ Γ2 T1 T2 s1 s2 :
+  ctx_eta Σ Γ Γ2 -> Σ ;;; Γ |- T1 : tSort s1 -> Σ ;;; Γ2 |- T2 : tSort s2 ->
+  conv_sq Σ Γ T1 T2 -> prod_ind T1 -> prod_ind T2 -> prod_arity T1 = prod_arity T2.
+Proof.
+  move: {2}(prod_arity T1) (Nat.le_refl (prod_arity T1)) => n.
+  elim: n Γ Γ2 T1 T2 s1 s2 => [|n IH] Γ Γ2 T1 T2 s1 s2 Hn Hc H1 H2 [Hcv] Hp1 Hp2.
+  all: have Hh := ei_heads _ Hinv _ _ _ _ _ _ _ _ Hc H1 H2 Hcv (refl_red _ _ _) (refl_red _ _ _)
+         (prod_ind_head _ Hp1) (prod_ind_head _ Hp2).
+  all: inversion Hh as [na1 A1 B1 na2 A2 B2 [HA] HB|i u1 u2 args1 args2 _]; subst.
+  - by move: Hn; rw /=; lia.
+  - by rw !prod_ind_ind_app //; exact: is_ind_app_mkApps_tInd.
+  - have [_ [t1 [_ [_ HB1]]]] := typing_Prod_inv Σ wfΣ _ _ _ _ _ H1.
+    have [_ [t2 [_ [_ HB2]]]] := typing_Prod_inv Σ wfΣ _ _ _ _ _ H2.
+    rw /=; congr S.
+    apply: (IH (Γ ,, vass na1 A1) (Γ2 ,, vass na2 A2) B1 B2 t1 t2) => //.
+    + by move: Hn; rw /=; lia.
+    + exact: ctx_eta_cons.
+  - by rw !prod_ind_ind_app //; exact: is_ind_app_mkApps_tInd.
+Qed.
+
 (** ** [eta_meta] *)
 
 Theorem eta_meta_of_inv : clos_prod -> case_bodies_meta -> eta_meta Σ.
@@ -158,6 +204,7 @@ Proof.
   - exact: em_frame_app_of_inv.
   - exact: em_frame_case_of_inv.
   - exact: em_frame_proj_of_inv.
+  - exact: em_prod_arity_of_inv.
 Qed.
 
 End Derive.
