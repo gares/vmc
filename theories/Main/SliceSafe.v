@@ -62,19 +62,47 @@ Import ListNotations.
     labels of its tables are in the code, its sizes fit an [int]) hold at
     the instruction boundaries of code that passes the static check of
     Machine/CodeBound.v, as [Safe.l2_ok_of_bound] for the other
-    instructions. *)
+    instructions: [CodeBound.binv_star] puts the pc in [B],
+    [CodeBound.lcheck] at a CLOSURECOFIX puts the labels of its two
+    tables in [B], hence in the code, and [Boundary.prog_small] bounds its
+    operands. As for [Safe.l2_ok_of_bound], the run is safe (the
+    instruction decodes). *)
 Lemma l2_co_ok_of_bound (B : Z -> bool) prog gd s0 :
   (forall q, B q = true -> CodeBound.lcheck B prog q) ->
   (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
   Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
+  VMC.Refine.Sim.safe prog gd s0 ->
   forall s, star prog gd s0 s -> SafeCofix.l2_co_ok prog s.
 Proof.
-(* TODO cofix Main: blocked on theories/Refine: the lemma is the analogue of
-   [Safe.l2_ok_of_bound] / [Boundary.l2_instr_bound] for [SafeCofix.l2_instr_co] and
-   belongs next to it: [CodeBound.binv_star] puts the pc in [B], [CodeBound.lcheck] at
-   a CLOSURECOFIX gives the labels of its two tables in [B], hence in the code, and
-   [prog_small] bounds its operands. *)
-Admitted.
+move=> Hc Hr Hs Hgd Hb0 Hsafe s Hst op p Hpc Hop.
+have Hb := CodeBound.binv_star B prog gd Hc Hgd _ _ Hb0 Hst.
+have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
+case: op Hop => Hop; rw /SafeCofix.l2_instr_co //.
+have [o Ho] := Hsafe s Hst.
+move: (step_sound _ _ _ _ Ho); rw /step Hpc.
+case Hd: decode => [[i p']|] // _.
+have := Hc _ Hp; rw /CodeBound.lcheck Hd.
+have Hf : fetch prog p = Some (Z.of_nat (Opcodes.opcode_number Opcodes.CLOSURECOFIX)) by rw VMC.Refine.Sim.fetch_operand.
+move: Hd; rw /decode Hf StackCheck.opcode_of_word_number' /=.
+case E1: fetch_count => [nf|] //=. case E2: fetch_count => [nv|] //=.
+case E3: fetch_count => [st|] //=. case E4: fetch_labels => [tl|] //=.
+case E5: fetch_labels => [ls|] //= [<- _] [_ [Htl Hls]].
+move=> nf' nv' st' H1 H2 H3. have Enf := Boundary.count_op _ _ _ _ E1 H1. subst nf'.
+rw Nat2Z.id. split.
+  by have := Boundary.small_op _ Hs _ _ H1; have := Boundary.small_op _ Hs _ _ H2; lia.
+move=> j Hj.
+have [o1 [F1 L1]] := Boundary.fetch_labels_in _ _ _ _ _ E4 j Hj.
+have [o2 [F2 L2]] := Boundary.fetch_labels_in _ _ _ _ _ E5 j Hj.
+rw Nat.add_0_l in F1 F2.
+rw (Boundary.lbl_at_fetch _ _ _ _ F1) (Boundary.lbl_at_fetch _ _ _ _ F2).
+have Hb1 : B (p + 1 + 3 + o1)%Z = true.
+{ move/forallb_forall: Htl. apply. apply/stdpp.base.list_elem_of_In.
+  exact: list_basics.list.list_elem_of_lookup_2 L1. }
+have Hb2 : B (p + 1 + 3 + Z.of_nat nf + o2)%Z = true.
+{ move/forallb_forall: Hls. apply. apply/stdpp.base.list_elem_of_In.
+  exact: list_basics.list.list_elem_of_lookup_2 L2. }
+have := Hr _ Hb1. have := Hr _ Hb2. lia.
+Qed.
 
 Section SliceSafe.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
@@ -134,7 +162,7 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
 have Hco := l2_co_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
-  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)).
+  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'.
 exact: (SafeCofix.vm_safe_co_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hco Hacc).
