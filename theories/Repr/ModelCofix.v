@@ -305,8 +305,10 @@ Definition c_ok_z (prog : list Z) (op : opcode) (σ : state) : Prop :=
       ∀ bm tm fm ba fa, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block tm fm) →
         fm !! 2%nat = Some (WPtr ba) → σ.(st_heap) !! ba = Some (Block Atom_cofix_tag fa) →
         0 ≤ x ≤ tagged_max ∧ tm = Closure_tag ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1
-  (* the same, on an accumulator ([Is_accu]) *)
+  (* the same, on an accumulator ([Is_accu]); the operand of PROJ is
+     there (the C reads it in its other cases) *)
   | PROJ =>
+      (∃ n, operand prog pc = Some n ∧ 0 ≤ n) ∧
       ∀ bm fm ba fa, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block Closure_tag fm) →
         fm !! 2%nat = Some (WPtr ba) → σ.(st_heap) !! ba = Some (Block Atom_cofix_tag fa) →
         0 ≤ x ≤ tagged_max ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1

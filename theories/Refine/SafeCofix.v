@@ -441,8 +441,11 @@ Section safe_cofix.
       have [Hna [Hni2 Htb]] := Hat _ Ef.
       exact: atom_c_ok Hs Ha Hbm Hatw Ef Etg Hna Hni2 (Htb _ Etg).
     (* PROJ *)
-    - split; last first.
-      { move=> bm fm ba fa /= Ea Hbm Hfm Hba. subst a.
+    - split; [|split].
+      2: { move: Hstep; dec Hop; simpl_exec.
+        case Ef: M.fetch_count => [n|] // _. exists (Z.of_nat n). split; last lia.
+        exact: (fetch_count_inv _ _ _ Ef). }
+      2: { move=> bm fm ba fa /= Ea Hbm Hfm Hba. subst a.
         case: Hl1 => Hat _.
         have Eacc : M.is_accu accu = true := is_accu_block acc_pc fw _ _ _ _ _ Hs Ha Hbm.
         move: Hstep; dec Hop; simpl_exec.
@@ -527,7 +530,7 @@ Section safe_cofix.
     accu_ok prog gd s0 →
     LoopCofix.vm_safe_co prog acc_pc gdp cap σ0.
   Proof.
-    rw /LoopCofix.vm_safe_co. move=> Hr Hgd Hsafe Hstk Hinit Hok Hpend Hcok Hacc σ c Hrun Hb.
+    rw LoopCofix.vm_safe_co_unseal /LoopCofix.vm_safe_co_def. move=> Hr Hgd Hsafe Hstk Hinit Hok Hpend Hcok Hacc σ c Hrun Hb.
     case: (cap_run_co_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe Hacc) => /= s [ms [Hcs [Hrs Hgds]]].
     have Hs := cstar_star _ _ _ _ _ _ Hcs.
     have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (Hok t Ht)) Hcs.
