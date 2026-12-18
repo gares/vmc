@@ -101,7 +101,8 @@ have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs0.
 have Hne : fresh k #|ws| <> [].
   by move/(f_equal (@length _)); rw length_fresh /=; lia.
 have Hacc := apply_back_accu_ok ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
-  (rs_ak R) sl G (sn_W X) Hcs vf (fresh k #|ws|) x xs (rs_stop R) [] (sn_sto X) Hvx Hvs Hsto Hne Hnw.
+  (rs_ak R) sl G (sn_W X) Hcs vf (fresh k #|ws|) x xs (rs_stop R) [] (sn_sto X) Hvx Hvs Hsto Hne Hnw
+  (so_stop _ _ _ _ Hok).
 have [s' [Hs' Hf]] := run_final R X _ _ _ _ Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hs0) Hrun Hfin Hacc.
 exact: (apply_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R)
   sl G (sn_W X) Hcs vf (fresh k #|ws|) _ xs (rs_stop R) [] (sn_sto X) s' Hvx Hvs Hsto Hne Hnw Hs' Hf).
@@ -155,11 +156,14 @@ have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [_ Etc'] := annot_repr _ _ _ _ _ _ _ Hann Hra.
 have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr ge D G _ sl X _ _ _ _ _ _ Hok Hs Hba.
-have [ps [σ1 [Hrun3 [Hfin Eh]]]] : exists ps,
-    run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r.
+have Esz := Forall2_length Hsv.
+have [ps [[σ1 [Hrun3 [Hfin Eh]]] Hps]] : exists ps,
+    run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r /\
+    (tc = false -> popstop_at (rs_prog ge R) #|saved| ps).
   inversion Has as [h1' r' Etrue Hr3|ps h1' r' Efalse Hps Hr3]; subst.
-    by exists 0%Z; move: Hr3; rw -Etrue.
-  by exists ps; move: Hr3; rw -Efalse.
+    by exists 0%Z; split; [move: Hr3; rw -Etrue|move=> E; congruence].
+  exists ps; split; first by move: Hr3; rw -Efalse.
+  by move=> _; rw Esz; exact: so_popstop _ _ _ _ Hok _ _ Hps.
 subst h1.
 have Hsa := rsnap_weaken ge G _ _ _ _ _ Hsub Hs.
 have Hsv' := Repr.repr_vals_weaken Hsub Hsv.
@@ -183,7 +187,8 @@ have Hcs := rsnap_consts R sl X ha Hsa.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsa.
 have Hacc := branch_back_accu_ok ge (rs_prog ge R) (pg_globals (rs_P ge R))
   (prog_lpos ge (rs_lam R)) (rs_ak R) sl G (sn_W X) Hcs acc ci ρ pt brs xacc _ _ tc (rs_stop R)
-  (fun _ => ps) (branch_arg k tag ar) warg [] (sn_sto X) Har erefl Htc Hsafe Hvarg Hsto.
+  (fun _ => ps) (branch_arg k tag ar) warg [] (sn_sto X) Har erefl Htc Hsafe Hvarg Hsto
+  (so_stop _ _ _ _ Hok) Hps.
 have [s' [Hs' Hf]] := run_final R X _ _ _ _ Hok Hload Hgd' Hrun3 Hfin Hacc.
 exact: (branch_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R)
   sl G (sn_W X) Hcs acc ci ρ pt brs xacc _ _ tc (rs_stop R) (fun _ => ps) (branch_arg k tag ar) warg

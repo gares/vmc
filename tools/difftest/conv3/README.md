@@ -41,19 +41,31 @@ The checker takes as parameters everything that depends on the runtime:
 - the primitives used when the conversion test runs the interpreter again
   (`sideops`). These are: making fresh variables; allocating blocks; one run
   of the interpreter from a given state (`so_apply`, `so_type`, `so_branch`,
-  and `so_fixtype`, which computes the types of a block of fixpoints from the
-  state `fixtype_st`); and the position of a code fragment `MAKEACCU n`
-  (`so_makeaccu`).
+  and `so_fixtype`, which computes the types of a block of fixpoints or of
+  cofixpoints from the state `fixtype_st`); the position of a code fragment
+  `MAKEACCU n` (`so_makeaccu`); and the position of the static
+  `accumulate` code (`so_accumulate`), for the accumulator that
+  `mk_cofix_body` makes.
 
 The soundness theorem instantiates these parameters with a `gmap` heap and
 with the code `operand (sd_prog S)`. It assumes that the primitives produce
 what `fresh_ok` and `run3` relate (`oracles_ok`, and `ok_fixtype` for the
-types). `so_makeaccu` needs no assumption: the checker reads the code at the
-position it returns, and checks that it is `MAKEACCU` followed by the level,
-which is `makeaccu_at`. The checker builds the copy of a block of fixpoints
-itself, as `mk_fix_body3` does (`set_codes`), and also the closures of the
-bodies, using `so_alloc`. The soundness section is about 500 lines long, and
-every step takes less than 0.3 s.
+types), and that `so_accumulate` is `sd_acc` (`ok_accumulate`). It also
+assumes that the decoder of variables gives the same level in a heap that
+extends the one it read (`dec_rel_mono`): the fresh variables of
+`mk_cofix_body3` are made before the blocks that hold them. `so_makeaccu`
+needs no assumption: the checker reads the code at the position it
+returns, and checks that it is `MAKEACCU` followed by the level, which is
+`makeaccu_at`. The checker builds the copy of a block of fixpoints itself,
+as `mk_fix_body3` does (`set_codes`), and also the closures of the bodies,
+using `so_alloc`. For a block of cofixpoints it reads the closures of the
+bodies (`read_cofix_c`), finds the position of the compared one
+(`current_cofix_c`, an equality of words), and builds for each body what
+`mk_cofix_body3` builds: the copy of the closure with the fresh variables
+and the code of that body, a new atom of tag `cofix_tag` holding
+`Val_unit`, and its accumulator, then runs the copy on the accumulator
+(`so_apply`). The soundness section is about 650 lines long, and no step
+takes more than 2 s.
 
 **The extraction.** The files `Extract.v` and `dune` in this directory
 extract the checker to `vmc_conv3_model.ml`. They use only `ExtrOcamlBasic`.
@@ -77,7 +89,14 @@ plugin instantiates the checker's parameters on the running Rocq:
   - anything else is a `WPtr`.
 
   The index of a code word is its address divided by 4. Blocks get
-  identities in a table, and that table is a GC root.
+  identities in a table, and that table is a GC root. A closure always
+  gets the same identity (the plugin looks it up among the closures it has
+  met, by physical equality): `current_cofix_c` compares closures as
+  words, where `current_cofix` uses OCaml's physical equality. Readings
+  are cached: the only write to a block that exists is the memoisation of
+  a forced cofixpoint (its accumulator gets a new atom), and the atom of
+  either tag has the closure of the body as field 0, which is all that
+  `whd_val_c` reads of it.
 - **`so_code c`.** It returns the 32-bit word at address `4c`, read with
   Rocq's own `rocq_int_tcode`.
 - **The decoders.** They decode `RelKey n`, inductive types and sorts.
@@ -99,7 +118,8 @@ plugin instantiates the checker's parameters on the running Rocq:
   writes the info word first, so that the garbage collector never scans a
   code pointer. `so_makeaccu n` returns a fragment `Vmvalues.mkAccuCode n`.
   There is one fragment for each level that the atom table covers, as in
-  `relaccu_code` of vmvalues.ml.
+  `relaccu_code` of vmvalues.ml. `so_accumulate` is the code pointer of a
+  fresh variable (`obj_of_atom` writes `accumulate` there).
 
 Every input of an interpreter run comes from the checker. This includes the
 code index (read from the closure or from the switch record), the arguments,
@@ -126,7 +146,13 @@ arguments of accumulators and the stacks of switches. The comparisons are:
   `VCaccu` closure against `A3rel n`; and `Zfix (f, args)` against `Z3fix`.
   Then `read_fix_c` is compared with `current_fix`, `fix_types` (their
   number and their code pointers), `rec_args` (the operand of each GRABREC)
-  and `fix_env`, and finally with the free variables of the block.
+  and `fix_env`, and finally with the free variables of the block;
+- for cofixpoints: `Vcofix (cf, a, args)` against `W3cofix` (the closure
+  of the body, the accumulator and its arguments), on an atom of tag
+  `cofix_tag` or `cofix_evaluated_tag`. Then `read_cofix_c` and
+  `current_cofix_c` are compared with `cofix_types` (their number and
+  their code pointers), `current_cofix` and `cofix_env`, and finally with
+  the free variables of the closure.
 
 Any difference is a reader `DIFF`. After a reader `DIFF`, the plugin runs no
 more interpreter runs for that pair.
@@ -193,7 +219,7 @@ A run takes a few seconds.
 |---|---|
 | `AGREE` | `Vconv` and the checker give the same answer. The verdict is flagged if the standard conversion gives a different answer. |
 | `KNOWN` | One of two known cases. (1) `Vconv` says convertible, while `conv3` and the standard conversion say not convertible. This happens on a stuck match over extended tags, when the Rocq under test has the `branch_arg` of 9.3.0 (rocq-prover/rocq#22760). The plugin tests for this bug when it loads. (2) `Vconv` raises the anomaly of vm.ml line 79, and the checker stops on the arity. |
-| `GAP` | The checker stops on a cofixpoint: `conv3` has rules for cofixpoints (`conv_cofix3`), the checker `cv` not yet. Fixpoints are read and compared (`conv_fix3`), so they no longer give GAP. |
+| `GAP` | The checker stops on a cofixpoint it does not read: a word that Rocq reads as `Vcofix` and `whd_val_c` does not (a cofixpoint under a zipper, where `whd_accu` asserts false), or a block of cofixpoints that `read_cofix_c` does not read or where `current_cofix_c` does not find the compared closure (`SCofix`). No pair of the corpus gives GAP. |
 | `OUTSIDE` | An atom payload is outside the fragment: a section variable (`VarKey`), an evar (`EvarKey`) or a universe-polymorphic constant. Axioms and opaque constants (a `ConstKey` of a monomorphic constant) are compared by name (`ca3_const`), so they no longer give OUTSIDE. |
 | `SKIP` | The bytecode compiler rejects the term. |
 | `DIFF` | Anything else, or a reader difference. The run fails. |
@@ -211,10 +237,7 @@ The corpus has five parts:
   and opaque constants, applied or not), `ProjPairs.v` (11 pairs),
   `CumulPairs.v` (91 pairs), `BigPairs.v` (84 pairs) and `CoFixPairs.v`
   (53 pairs: cofixpoints compared, applied, forced by a match or a
-  primitive projection, eta, sorts). They also run unchanged. The checker
-  has no rule for cofixpoints yet, so most pairs of `CoFixPairs.v` give
-  `GAP`; only those whose cofixpoints are forced before the comparison
-  are compared.
+  primitive projection, eta, sorts). They also run unchanged.
 - `Conv3Pairs.v` (61 pairs), written for the word-level readers:
   - closures: partial applications built by GRAB (with the code
     `RESTART; GRAB`), closures with an environment, closures of different

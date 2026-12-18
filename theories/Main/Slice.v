@@ -138,7 +138,7 @@ From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram
 From VMC.Compile Require SimBack.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect
   CtableSound.
-From VMC.Machine Require Opcodes.
+From VMC.Machine Require Opcodes Dyn.
 From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Sim SimExt SimSwitch SimFull SimCofix.
@@ -175,9 +175,47 @@ Definition const_gd_ok (ge : glob_env) : Prop :=
     ([Sim.vr_accu]: the atom is not a cofixpoint atom,
     [Sim.arelW_not_cofix]) or to a cofixpoint ([Sim.vr_cofix]: a cell;
     [Sim.snapW]: never ACCUMULATE's environment, it is its result).
+    The runs of the simulation ([Dyn.gstar]) meet it: it is a case of
+    [Dyn.dyn] ([Sim.vrel_accu_env_ok]).
+
+    For a run that halts, every state of the run is a state of the
+    simulation ([accu_ok_of_halt]). Without L1 termination, from L1
+    progress ([~ SimBack.wrong]): a run to an ACCUMULATE that fails the
+    condition ([SimBack.bad]) is a finished run for the converse
+    simulation ([SimBack.final]), so L1 evaluates, and the run of the
+    simulation, which passes through the same state, meets [Dyn.dyn]
+    there ([accu_ok_of_not_bad], [not_bad_of_dyn]).
 
     The statements below ([_accu_ok]) say it for each kind of run of
     this directory, with the hypotheses of the simulation of that run. *)
+
+(** [Sim.accu_ok] from [Dyn.dyn], whose ACCUMULATE condition
+    ([Dyn.accu_env_ok]) is [Sim.accu_env_ok]. *)
+Lemma accu_ok_of_dyn c gd s0 :
+  (forall s, star c gd s0 s -> Dyn.dyn c s) -> VMC.Refine.Sim.accu_ok c gd s0.
+Proof. by move=> H s Hs p Hd; exact: (H s Hs _ _ Hd). Qed.
+
+(** A run of the simulation that halts. *)
+Lemma accu_ok_of_halt c gd s0 sf :
+  Dyn.gstar c gd s0 sf -> step_rel c gd sf (Halt sf) -> VMC.Refine.Sim.accu_ok c gd s0.
+Proof. by move=> Hs Hh; apply: accu_ok_of_dyn; exact: Dyn.gstar_halt_dyn Hs Hh. Qed.
+
+(** A run that never reaches an ACCUMULATE failing the condition
+    ([SimBack.bad]). *)
+Lemma accu_ok_of_not_bad c gd s0 :
+  (forall s, star c gd s0 s -> ~ SimBack.bad c s) -> VMC.Refine.Sim.accu_ok c gd s0.
+Proof.
+move=> H s Hs p Hd.
+case: (SimBack.accu_env_ok_dec (st_env s)) => // Hn.
+by case: (H s Hs); exists p.
+Qed.
+
+(** A state reached by a run that the simulation also reaches, and from
+    which every state meets [Dyn.dyn], is not [bad]. *)
+Lemma not_bad_of_dyn c gd s0 s :
+  (forall s', star c gd s0 s' -> Dyn.dyn c s') -> star c gd s0 s -> ~ SimBack.bad c s.
+Proof. by move=> H Hs; apply: SimBack.dyn_not_bad; exact: H. Qed.
+
 Section AccuOk.
 Variables (ge : glob_env) (lam : lambda) (ak : nat -> nat) (G : ctable).
 
@@ -193,16 +231,15 @@ Lemma compile_program_accu_ok_nw ρ sp a envv x W sto :
        vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W v0 w0) ->
   VMC.Refine.Sim.accu_ok (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
 Proof.
-(* TODO cofix Main: a property of every state of the run, like
-   [compile_program_dyn] (SimProgram.v) and [compile_program_terminates]
-   (SimBack.v, which needs only [~ wrong]): add the case
-   [Iaccumulate => accu_env_ok (st_env s)] to [Dyn.dyn_instr]
-   (Machine/Dyn.v) and prove it at the ACCUMULATE step of the simulation
-   ([Sim.norm_entry] and the application of an accumulator: [vr_accu]
-   with [arelW_not_cofix], or a cell, which is not a closure); then this
-   lemma is [compile_program_dyn] and the definition of [Sim.accu_at].
-   Blocked: Machine/ and Compile/ are not to be edited by this batch. *)
-Admitted.
+(* A run to a [bad] state is a finished run ([SimBack.final]): then L1
+   evaluates, and the run of the simulation meets [Dyn.dyn] everywhere. *)
+move=> Hwf Hnw P Hcs Hσ HFV.
+apply: accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := SimBack.compile_program_terminates ge lam ak G ρ sp a envv x s W sto Hwf Hnw Hcs Hσ
+  HFV Hs (SimBack.final_bad _ _ _ Hb).
+exact: (not_bad_of_dyn _ _ _ _
+  (compile_program_dyn ge lam ak G ρ v sp a envv x W sto Hwf Hv Hcs Hσ HFV) Hs Hb).
+Qed.
 
 Lemma compile_program_accu_ok ρ v sp a envv x W sto :
   wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
