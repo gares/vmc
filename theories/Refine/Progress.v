@@ -942,7 +942,8 @@ Section progress.
     M.step prog gd (M.mkState (Cpos p) sp accu env extra sto) = Some (M.Continue s') →
     (∃ o', M.step prog gd s' = Some o') →
     c_ok prog op (St (p + 1) stk a e (Z.of_nat extra) h).
-  Proof.
+  Proof using prog_acc prog_int32 gd_tailcall gd_noinfix gdp.
+    (* All the section hypotheses, as [progress] (the proof uses the first two only). *)
     move=> Hf Hsi Hst Ha He Hl Hnc Hx Hstep Hnext.
     case: op Hf Hl Hnc Hstep => Hf Hl Hnc Hstep;
       (match type of Hnc with l2_nocofix PROJ _ => idtac | _ => clear Hnc end); rw /c_ok; cbn beta iota zeta delta [st_pc st_extra st_accu st_heap].
