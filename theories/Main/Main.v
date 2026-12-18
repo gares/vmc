@@ -196,17 +196,15 @@ Import ListNotations.
 
 Combined Scheme eval_ok_all from eval_ok_mut, eval_args_ok_mut, apply_ok_mut.
 
-Lemma eval_ok_ren_all G f :
+Lemma eval_ok_ren_all4 G f :
   (forall ρ l v, eval_ok G ρ l v -> eval_ok G (map (ren_val f) ρ) l (ren_val f v)) /\
   (forall ρ ls vs, eval_args_ok G ρ ls vs ->
      eval_args_ok G (map (ren_val f) ρ) ls (map (ren_val f) vs)) /\
   (forall g vs v, apply_ok G g vs v ->
-     apply_ok G (ren_val f g) (map (ren_val f) vs) (ren_val f v)).
+     apply_ok G (ren_val f g) (map (ren_val f) vs) (ren_val f v)) /\
+  (forall v w, force_ok G v w -> force_ok G (ren_val f v) (ren_val f w)).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
-apply: eval_ok_all => /=.
+apply: eval_ok_all_mut => /=.
 - move=> ρ n v E; constructor; by rw nth_error_map E.
 - move=> ρ ids b; exact: ok_lam.
 - move=> *; econstructor; eauto.
@@ -227,6 +225,17 @@ apply: eval_ok_all => /=.
 - move=> ρ p c a args _ IH; exact: ok_proj_accu IH.
 - move=> ρ kn m b v Hk _ IH; exact: ok_const Hk IH.
 - move=> ρ kn Hk; exact: ok_const_accu.
+- by move=> *; apply: ok_cofix.
+- move=> ρ ci pt sc brs ρc defs i args tag b v _ IHsc _ IHf Hnth _ IHb.
+  exact: ok_case_cofix_int IHsc IHf Hnth IHb.
+- move=> ρ ci pt sc brs ρc defs i args tag vs ids b v _ IHsc _ IHf Htag Hnth Hlen _ IHb.
+  apply: ok_case_cofix_block IHsc IHf Htag Hnth _ _; first by rw length_map.
+  by rw -map_rev_app.
+- move=> ρ ci pt sc brs ρc defs i args a aargs _ IHsc _ IHf.
+  exact: ok_case_cofix_accu IHsc IHf.
+- move=> ρ p c ρc defs i args tag vs v _ IH _ IHf Ht Hn.
+  apply: ok_proj_cofix IH IHf Ht _; by rw nth_error_map Hn.
+- move=> ρ p c ρc defs i args a aargs _ IH _ IHf; exact: ok_proj_cofix_accu IH IHf.
 - move=> *; econstructor.
 - move=> *; econstructor; eauto.
 - move=> ρ n b vs v Hne Hlen _ IH; apply: ok_apply_exact.
@@ -275,15 +284,26 @@ apply: eval_ok_all => /=.
   + by rw length_map.
   + by case: (vs2) Hne2.
   + by rw -map_ren_fix_env -map_rev_app.
+- move=> ρ defs i args vs ty bd ids b Hne Hd Hb Hle; rw map_app.
+  apply: ok_apply_cofix Hd Hb _; first by case: (vs) Hne.
+  by rw -map_app length_map.
+- by move=> v Hv; apply: ok_force_done; rw is_cofix_ren.
+- move=> ρ defs i args ty bd ids b v w Hd Hb Hlen _ IH _ IHf.
+  apply: ok_force_cofix Hd Hb _ _ IHf; first by rw length_map.
+  by rw -map_ren_cofix_env -map_rev_app.
 Qed.
-*)
+
+Lemma eval_ok_ren_all G f :
+  (forall ρ l v, eval_ok G ρ l v -> eval_ok G (map (ren_val f) ρ) l (ren_val f v)) /\
+  (forall ρ ls vs, eval_args_ok G ρ ls vs ->
+     eval_args_ok G (map (ren_val f) ρ) ls (map (ren_val f) vs)) /\
+  (forall g vs v, apply_ok G g vs v ->
+     apply_ok G (ren_val f g) (map (ren_val f) vs) (ren_val f v)).
+Proof. by have [H1 [H2 [H3 _]]] := eval_ok_ren_all4 G f. Qed.
 
 Lemma ren_val_id_all :
   (forall v, ren_val (fun l => l) v = v) /\ (forall a, ren_atom (fun l => l) a = a).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 have Hl (l : list Eval.value) :
     Forall (fun v => ren_val (fun l => l) v = v) l -> map (ren_val (fun l => l)) l = l.
   by elim=> //= x l' -> _ ->.
@@ -292,11 +312,11 @@ apply: value_atom_ind => //=.
 - by move=> tag vs /Hl ->.
 - by move=> a vs -> /Hl ->.
 - by move=> ρ defs i args /Hl -> /Hl ->.
+- by move=> ρ defs i args /Hl -> /Hl ->.
 - by move=> acc ci ρ pt brs -> /Hl ->.
 - by move=> acc ρ defs i args -> /Hl -> /Hl ->.
 - by move=> n acc ->.
 Qed.
-*)
 
 (** [reindex k] is an involution on values whose levels are below [k]. *)
 Lemma reindex_invol k v : levels_lt k v -> reindex k (reindex k v) = v.

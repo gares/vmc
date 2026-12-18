@@ -26,7 +26,8 @@
       [Denote.da_switch]): its return type and its branches on
       constructors applied to fresh variables make progress.
     - [vready K v]: structurally, every closure in [v] is [clos_typed],
-      every stuck match is [sw_typed] and stuck on an accumulator. Only
+      every stuck match is [sw_typed] and stuck on an accumulator, every
+      fixpoint is [fix_typed] and every cofixpoint [cofix_typed]. Only
       closures and matches are re-entered, so this is all the comparison
       needs; unlike [typed_at] it survives the application of an
       accumulator to a fresh variable (eta), whose type need not be a
@@ -100,9 +101,6 @@ Context (G : ctable).
 Lemma swok_fixok_all :
   (forall v, swok v -> fixok v) /\ (forall a, atom_swok a -> True).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 apply: value_atom_ind => //=.
 - move=> ρ n b /Forall_forall H /andP [/forallb_forall H1 ->]; rw andbT.
   by apply/forallb_forall => x Hx; apply: H => //; apply: H1.
@@ -113,8 +111,12 @@ apply: value_atom_ind => //=.
   rw !andbT; apply/andP; split; apply/forallb_forall => x Hx.
   + by apply: Hρ => //; apply: H1.
   + by apply: Ha => //; apply: H2.
+- move=> ρ defs i args /Forall_forall Hρ /Forall_forall Ha
+    /andP [/andP [/forallb_forall H1 /forallb_forall H2] ->].
+  rw !andbT; apply/andP; split; apply/forallb_forall => x Hx.
+  + by apply: Hρ => //; apply: H1.
+  + by apply: Ha => //; apply: H2.
 Qed.
-*)
 
 Lemma swok_fixok v : swok v -> fixok v.
 Proof. exact: swok_fixok_all.1. Qed.
@@ -156,17 +158,21 @@ Proof. by []. Qed.
 Lemma swok_accu a vs : swok (Vaccu a vs) = atom_swok a && forallb swok vs.
 Proof. by []. Qed.
 
-(** Evaluation keeps [swok], given code and compiled bodies that name only
-    constants that evaluate. *)
-Lemma eval_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
+Lemma swok_cofix_env ρ defs :
+  forallb swok ρ -> forallb (fun '(ty, bd) => consts_ok ty && consts_ok bd) defs ->
+  forallb swok (cofix_env ρ defs).
+Proof.
+move=> H Hd; rw /cofix_env forallb_app H andbT.
+by elim: #|defs| => //= n ->; rw H Hd.
+Qed.
+
+Lemma eval_ok_swok_all (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
   (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> consts_ok l -> swok v) /\
   (forall ρ ls vs, eval_args_ok ρ ls vs -> forallb swok ρ -> forallb consts_ok ls ->
      forallb swok vs) /\
-  (forall f vs v, apply_ok f vs v -> swok f -> forallb swok vs -> swok v).
+  (forall f vs v, apply_ok f vs v -> swok f -> forallb swok vs -> swok v) /\
+  (forall v w, force_ok G v w -> swok v -> swok w).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 apply: eval_ok_all_mut.
 - by move=> ρ n v E H _; exact: nth_error_forallb E H.
 - by move=> ρ ids b H /= Hb; rw H Hb.
@@ -197,6 +203,21 @@ apply: eval_ok_all_mut.
 - by move=> ρ p c a args _ IHc H /= Hc; rw andbT; exact: IHc H Hc.
 - by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG _ _ _ Hg).
 - by move=> *.
+- by move=> ρ init defs H /= Hd; rw H Hd.
+- move=> ρ ci pt sc brs ρc defs i args tag b v _ IHsc _ IHf Hnth _ IHb H
+    /= /andP [/andP [/andP [_ Hsc] Hcs] _].
+  exact: IHb H (nth_error_forallb Hnth Hcs).
+- move=> ρ ci pt sc brs ρc defs i args tag vs ids b v _ IHsc _ IHf _ Hnth _ _ IHb H
+    /= /andP [/andP [/andP [_ Hsc] _] Hbs].
+  have /= Hvs := IHf (IHsc H Hsc).
+  apply: IHb; first by rw forallb_rev_app H Hvs.
+  exact: (nth_error_forallb Hnth Hbs).
+- move=> ρ ci pt sc brs ρc defs i args a aargs _ IHsc _ IHf H
+    /= /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs].
+  by move: (IHf (IHsc H Hsc)) => /= ->; rw H Hpt /consts_brs Hcs Hbs.
+- move=> ρ p c ρc defs i args tag vs v _ IHc _ IHf _ Hn H /= Hc.
+  exact: nth_error_forallb Hn (IHf (IHc H Hc)).
+- by move=> ρ p c ρc defs i args a aargs _ IHc _ IHf H /= Hc; rw andbT; exact: IHf (IHc H Hc).
 - by move=> *.
 - move=> ρ l ls v vs _ IHl _ IHls H /= /andP [Hl Hls].
   by rw (IHl H Hl) (IHls H Hls).
@@ -230,8 +251,24 @@ apply: eval_ok_all_mut.
   rw forallb_app => /andP [H4 H5]; apply: IHp H5.
   apply: IHb; last exact: consts_body _ _ _ _ _ _ Hcd Hd Hb.
   by rw forallb_rev_app H4 (swok_fix_env _ _ H1 Hcd).
+- move=> ρ defs i args vs ty bd ids b _ _ _ _ /= /andP [/andP [H1 H2] Hcd] H3.
+  by rw H1 forallb_app H2 H3 Hcd.
+- by move=> *.
+- move=> ρ defs i args ty bd ids b v w Hd Hb _ _ IHb _ IHf /= /andP [/andP [H1 H2] Hcd].
+  apply: IHf; apply: IHb.
+  + by rw forallb_rev_app H2 (swok_cofix_env _ _ H1 Hcd).
+  + have /andP [_ Hbd] := nth_error_forallb Hd Hcd.
+    exact: consts_decompose _ _ _ _ Hbd Hb.
 Qed.
-*)
+
+(** Evaluation keeps [swok], given code and compiled bodies that name only
+    constants that evaluate. *)
+Lemma eval_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
+  (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> consts_ok l -> swok v) /\
+  (forall ρ ls vs, eval_args_ok ρ ls vs -> forallb swok ρ -> forallb consts_ok ls ->
+     forallb swok vs) /\
+  (forall f vs v, apply_ok f vs v -> swok f -> forallb swok vs -> swok v).
+Proof. by have [H1 [H2 [H3 _]]] := eval_ok_swok_all HG. Qed.
 
 Lemma run_switch_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b)
     ρ brs a v :
@@ -310,9 +347,18 @@ Definition fix_typed (sl : nat -> Prop) (K : nat) (ρ : env) (defs : list lfixde
     (args : list value) : Prop :=
   typed_at sl K (Vfix ρ defs i args) /\ ok K (Vfix ρ defs i args) /\ swok (Vfix ρ defs i args).
 
+(** A block of cofixpoints, possibly applied to [args], that denotes a
+    well-typed term: as for a block of fixpoints, the comparison runs its
+    types and its bodies. *)
+Definition cofix_typed (sl : nat -> Prop) (K : nat) (ρ : env) (defs : list (lambda * lambda))
+    (i : nat) (args : list value) : Prop :=
+  typed_at sl K (Vcofix ρ defs i args) /\ ok K (Vcofix ρ defs i args) /\
+  swok (Vcofix ρ defs i args).
+
 (** Every closure in the value is [clos_typed], every stuck match is
     [sw_typed] and stuck on an accumulator, every fixpoint is
-    [fix_typed]. Only closures, matches and fixpoints are re-entered, so
+    [fix_typed], every cofixpoint is [cofix_typed]. Only closures, matches,
+    fixpoints and cofixpoints are re-entered, so
     this is all the comparison needs; unlike [typed_at] it survives the
     application of an accumulator to a fresh variable (eta), whose type
     need not be a product on one side alone. *)
@@ -325,6 +371,9 @@ Inductive vready (sl : nat -> Prop) (K : nat) : value -> Prop :=
 | rd_fix ρ defs i args :
     fix_typed sl K ρ defs i args -> (forall v, In v args -> vready sl K v) ->
     vready sl K (Vfix ρ defs i args)
+| rd_cofix ρ defs i args :
+    cofix_typed sl K ρ defs i args -> (forall v, In v args -> vready sl K v) ->
+    vready sl K (Vcofix ρ defs i args)
 with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
 | ard_rel n : aready sl K (Arel n)
 | ard_sort s : aready sl K (Asort s)

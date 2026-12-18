@@ -364,17 +364,13 @@ Lemma fix_body_vrel lam ak sl ρ defs i lbls FVT fvs tcs j d ids b l k cps
     (Values.Vclos (Values.Cpos (prog_lpos ge lam l + 2)) Values.closure_info
        [Values.Vinfix cps (fvs ++ [Values.Vcodes tcs]) (#|defs| - 1)]).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> Hfc Hwf HFV Hd Hb Hl Hn Hsl; split; first by rw /fix_bodies nth_error_map Hd.
 rw /fix_body_val Hb -slot_env_fresh.
 have Hj : j < #|defs| by apply/nth_error_Some; rw Hd.
-apply: (vr_fix_body _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc
+apply: (vr_fix_body _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc
   (wf_fix_other _ _ _ _ Hwf Hj) HFV Hd Hb Hl _ Hn (Forall2_nil _) Hsl).
 by rw Nat.add_0_r.
 Qed.
-*)
 
 (** Every C run of the type of the function [j] of a block of fixpoints
     ([Vm.reduce_fix], [fixtype_state]: the type code in the environment of
