@@ -67,19 +67,15 @@ Lemma fix_typed_inv K ρ defs i args :
     slots_ok Σ sl Ξ /\ forallb (ok K) ρ /\ closed_defs #|ρ| defs /\ forallb (ok K) args /\
     forallb swok ρ /\ forallb swok args.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho]]; rw swok_vfix => /andP [/andP [/andP [Hsρ Hsa] _] _].
 move: Hd; rw /den /reindex /= => Hd.
-inversion Hd as [| | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs]; subst.
+inversion Hd as [| | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs|]; subst.
 move: Ho; rw ok_Vfix => /andP [/andP [Hoρ Hcd] Hoa].
 exists Ξ, σ, mfix, ts.
 split => //; split; first exact: (Forall2_den_reindex Σ _ ρ σ).2.
 split => //; split; first exact: (Forall2_den_reindex Σ _ args ts).2.
 by do 8 (split => //).
 Qed.
-*)
 
 Theorem fix_type_reentry K ρ defs i args j d :
   fix_typed Σ sl K ρ defs i args -> nth_error defs j = Some d ->

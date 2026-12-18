@@ -26,7 +26,8 @@
       [Denote.da_switch]): its return type and its branches on
       constructors applied to fresh variables make progress.
     - [vready K v]: structurally, every closure in [v] is [clos_typed],
-      every stuck match is [sw_typed] and stuck on an accumulator. Only
+      every stuck match is [sw_typed] and stuck on an accumulator, every
+      fixpoint is [fix_typed] and every cofixpoint [cofix_typed]. Only
       closures and matches are re-entered, so this is all the comparison
       needs; unlike [typed_at] it survives the application of an
       accumulator to a fresh variable (eta), whose type need not be a
@@ -346,9 +347,18 @@ Definition fix_typed (sl : nat -> Prop) (K : nat) (ρ : env) (defs : list lfixde
     (args : list value) : Prop :=
   typed_at sl K (Vfix ρ defs i args) /\ ok K (Vfix ρ defs i args) /\ swok (Vfix ρ defs i args).
 
+(** A block of cofixpoints, possibly applied to [args], that denotes a
+    well-typed term: as for a block of fixpoints, the comparison runs its
+    types and its bodies. *)
+Definition cofix_typed (sl : nat -> Prop) (K : nat) (ρ : env) (defs : list (lambda * lambda))
+    (i : nat) (args : list value) : Prop :=
+  typed_at sl K (Vcofix ρ defs i args) /\ ok K (Vcofix ρ defs i args) /\
+  swok (Vcofix ρ defs i args).
+
 (** Every closure in the value is [clos_typed], every stuck match is
     [sw_typed] and stuck on an accumulator, every fixpoint is
-    [fix_typed]. Only closures, matches and fixpoints are re-entered, so
+    [fix_typed], every cofixpoint is [cofix_typed]. Only closures, matches,
+    fixpoints and cofixpoints are re-entered, so
     this is all the comparison needs; unlike [typed_at] it survives the
     application of an accumulator to a fresh variable (eta), whose type
     need not be a product on one side alone. *)
@@ -361,6 +371,9 @@ Inductive vready (sl : nat -> Prop) (K : nat) : value -> Prop :=
 | rd_fix ρ defs i args :
     fix_typed sl K ρ defs i args -> (forall v, In v args -> vready sl K v) ->
     vready sl K (Vfix ρ defs i args)
+| rd_cofix ρ defs i args :
+    cofix_typed sl K ρ defs i args -> (forall v, In v args -> vready sl K v) ->
+    vready sl K (Vcofix ρ defs i args)
 with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
 | ard_rel n : aready sl K (Arel n)
 | ard_sort s : aready sl K (Asort s)
