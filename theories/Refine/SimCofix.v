@@ -10,10 +10,12 @@
     [handler_y]:
 
     - [handler_z_refine]: one handler step. It is where the location map
-      of [repr_val] changes other than by a collection: CLOSURECOFIX maps
-      the new cells [length σ + j] to the accumulators it allocates
-      ([Repr.store_inv_alloc_cell], with the cycle through the closures
-      of the bodies), SETFIELD writes the atom of a mapped block
+      of [repr_val] changes other than by a collection: CLOSURECOFIX
+      ([refine_closurecofix]) restricts the map to the blocks its
+      collection keeps and maps the new cells [length σ + j] to the
+      accumulators it allocates (the store invariant of the new cells is
+      proved for all of them at once: the closures of the bodies point
+      back to the cells), SETFIELD writes the atom of a mapped block
       ([Repr.store_inv_set_atom]); the other blocks are untouched, so
       every represented value stays represented ([Repr.repr_val_heap]).
       ACCUMULATE on a cofixpoint accumulator is the handler of Model.v
@@ -261,7 +263,8 @@ Section sim_cofix.
       apply: Hfa. exact: list_elem_of_lookup_2 Hb. }
     have T : ∀ v w, w ∈ RR → repr_val m h v w → repr_val m' h' v w.
     { move=> v w Hw Hv. exact: T2 (T1 _ _ Hw Hv). }
-    have Hstk : ∀ w, w ∈ stk' → w ∈ RR by move=> w Hw; rw /RR; set_solver.
+    have Hstk : ∀ w, w ∈ stk' → w ∈ RR.
+    { move=> w Hw. rw /RR. do 3 apply: list_elem_of_further. apply/elem_of_app. by left. }
     (* the environment of the closures of the bodies *)
     have Henv : Forall2 (repr_val m' h')
                   (map Vref (seq (length sto) n) ++ fvs ++ [Vcodes (map Cpos ts)])
@@ -322,8 +325,9 @@ Section sim_cofix.
         * apply: Forall2_impl; first exact: Hsp'. case=> [v|cp] w //= Hv Hw. exact: T Hw Hv.
         * move=> w Hw. apply: Hstk. exact: subseteq_drop _ _ _ Hw.
       + apply: RRef. exact: Hm'_new Hba.
-      + apply: T He. rw /RR. set_solver.
-    - apply: (repr_gd_ext gd acc_pc fw gdp) Hgd => v r Hr. apply: T. rw /RR. set_solver.
+      + apply: T He. rw /RR. apply: list_elem_of_further. exact: list_elem_of_here.
+    - apply: (repr_gd_ext gd acc_pc fw gdp) Hgd => v r Hr. apply: T.
+      rw /RR. do 3 apply: list_elem_of_further. apply/elem_of_app. by right.
   Qed.
 
   (** ** One handler of [handler_z] *)
