@@ -1039,6 +1039,18 @@ Qed.
     fixpoint as recursive argument. Forcing a cofixpoint does not go
     wrong under a well-typed match or projection (as the fourth motive of
     [Denote.eval_sound_all]). *)
+(** A well-typed application of a cofixpoint value does not pass more
+    arguments than the code of its body abstracts. *)
+Lemma cofix_over_arity ρ defs i args vs ty bd ids b t ts D d :
+  nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) -> #|ids| < #|args ++ vs| ->
+  denote (Rv (Vcofix ρ defs i args)) t -> dargs Σ D (map Rv vs) ts ->
+  (forall j, D j -> vdead (Vcofix ρ defs i args) j) -> (forall j, D j -> denote (Vint 0) d) ->
+  wt (mkApps t ts) -> vs <> [] -> codeok (Vcofix ρ defs i args) -> forallb codeok vs ->
+  fixok (Vcofix ρ defs i args) -> forallb fixok vs -> False.
+Proof.
+(* TODO cofix: needs #|ids| >= prod_arity from Otr *)
+Admitted.
+
 Lemma not_wrong_all_sl4 (sl : nat -> Prop)
   (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |- tRel (g n) : mkApps (tInd ind u) iargs -> False) :
   (forall ρ l, wrong sl ρ l ->
@@ -1604,6 +1616,14 @@ apply: wrong_all_mut.
   exact: IH _ _ (fun _ => false) d0 Hd1 (dargs_Forall2 _ _ _ Hvs2)
     (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
     (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)) Hne2 Hcv Hcv2 Hfv Hfv2.
+- (* an applied cofixpoint: no cofixpoint [i] in the block *)
+  move=> ρ defs i args vs Hnone t ts D d0 Hden _ _ _ Hwt _ _ _ _ _.
+  have [Hwt0 _] := welltyped_mkApps_inv _ wfΣ _ _ _ Hwt.
+  have [ty [bd [Hn _]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ Hden Hwt0.
+  by rw Hnone in Hn.
+- (* a cofixpoint applied beyond the arity of its body *)
+  move=> ρ defs i args vs ty bd ids b Hn Hb Hlt t ts D d0 Hden Hvs HD Hd0 Hwt Hne Hc Hcvs Hf Hfvs.
+  exact: cofix_over_arity Hn Hb Hlt Hden Hvs HD Hd0 Hwt Hne Hc Hcvs Hf Hfvs.
 - (* forcing: no cofixpoint [i] in the block *)
   move=> ρ defs i args Hnone t Hden _ _.
   have Hw : wt t -> False.
