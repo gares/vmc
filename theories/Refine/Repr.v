@@ -361,6 +361,18 @@ Section repr.
   Lemma repr_ext_weaken m h h' : h ⊆ h' → repr_ext m h m h'.
   Proof. move=> Hsub v w. exact: repr_val_weaken. Qed.
 
+  Lemma repr_ext_item m h m' h' i w :
+    repr_ext m h m' h' → repr_item m h i w → repr_item m' h' i w.
+  Proof. move=> He. case: i => [v|cp] //=. exact: He. Qed.
+
+  Lemma repr_ext_vals m h m' h' vs ws :
+    repr_ext m h m' h' → Forall2 (repr_val m h) vs ws → Forall2 (repr_val m' h') vs ws.
+  Proof. move=> He H. eapply Forall2_impl; first exact H. exact: He. Qed.
+
+  Lemma repr_ext_stack m h m' h' sp ws :
+    repr_ext m h m' h' → Forall2 (repr_item m h) sp ws → Forall2 (repr_item m' h') sp ws.
+  Proof. move=> He H. eapply Forall2_impl; first exact H. move=> i w. exact: repr_ext_item. Qed.
+
   (** ** Reading and writing the cells *)
 
   Lemma nth_error_lookup_repr {A} (l : list A) n : nth_error l n = l !! n.
@@ -410,9 +422,27 @@ Section repr.
     set_atom st l a = Some st' → repr_val m h a wa →
     store_inv m (<[b := Block t (<[2%nat := wa]> fs)]> h) st'.
   Proof.
-  Admitted. (* TODO cofix L3: [si_cell] for [l] gives the shape of [fs]; the other
-     cells are unchanged in the store ([set_atom]) and in the heap ([si_inj]);
-     every value is kept by [repr_ext_set_cell]. *)
+    move=> Hs Hl Hb Hset Ha.
+    have [c [wa0 [ws [Hn [Hb' [_ Hws]]]]]] := si_cell _ _ _ Hs _ _ Hl.
+    move: Hb; rw Hb' => -[? ?]; subst t fs.
+    move: Hset; rw /set_atom Hn => -[<-].
+    have Hlt : (l < length st)%nat by apply/nth_error_Some; rw Hn.
+    have Hext := repr_ext_set_cell _ h _ _
+      (Block Closure_tag (<[2%nat := wa]> (WCode acc_pc :: WInt closure_info :: wa0 :: ws))) Hl.
+    split; first exact: si_inj Hs.
+    move=> l' b' Hl'. rw nth_error_lookup_repr -insert_take_drop //.
+    case: (decide (l' = l)) => [E|N].
+    - subst l'. move: Hl'; rw Hl => -[<-].
+      exists (mkCell a (cell_args c)), wa, ws. rw list_lookup_insert_eq // lookup_insert_eq /=.
+      split=> //. split=> //. split; first exact: Hext.
+      eapply Forall2_impl; first exact Hws. exact: Hext.
+    - have [c' [wa' [ws' [Hn' [Hb'' [Ha' Hws']]]]]] := si_cell _ _ _ Hs _ _ Hl'.
+      exists c', wa', ws'. rw list_lookup_insert_ne; first by move=> E; apply: N.
+      rw -nth_error_lookup_repr. split=> //.
+      split. { rw lookup_insert_ne // => E. subst b'. apply: N. exact: si_inj Hs _ _ _ Hl' Hl. }
+      split; first exact: Hext.
+      eapply Forall2_impl; first exact Hws'. exact: Hext.
+  Qed.
 
   (** A new cell, in a fresh block: the location [length st] is mapped to
       it. *)
@@ -423,9 +453,39 @@ Section repr.
     let h' := <[b := Block Closure_tag (WCode acc_pc :: WInt closure_info :: wa :: ws)]> h in
     store_inv m' h' (st ++ [mkCell a args]) ∧ repr_ext m h m' h' ∧ m ⊆ m'.
   Proof.
-  Admitted. (* TODO cofix L3: [m !! length st = None] by [store_inv_lt]; then
-     [repr_val_locs] and [repr_val_weaken] ([b] is fresh, hence not a cell of [m]:
-     [store_inv_fresh]). *)
+    move=> Hs Hb Ha Hws m' h'.
+    have Hnew : m !! length st = None.
+    { case E: (m !! length st) => [b0|] //. have := store_inv_lt _ _ _ _ _ Hs E. lia. }
+    have Hm : m ⊆ m' by exact: insert_subseteq.
+    have Hh : h ⊆ h' by exact: insert_subseteq.
+    have Hext : repr_ext m h m' h'.
+    { move=> v w Hv. apply: (repr_val_heap m' h); first by move=> b0 bl _ H0; exact: lookup_weaken H0 Hh.
+      apply: repr_val_locs Hv => // l b0. rw /m'.
+      case: (decide (length st = l)) => [<-|N]; first by rw lookup_insert_eq => -[<-].
+      rw lookup_insert_ne //. by move=> ->. }
+    split; last by split.
+    split.
+    - move=> l1 l2 b0. rw /m'.
+      case: (decide (length st = l1)) => [<-|N1]; case: (decide (length st = l2)) => [<-|N2] //.
+      + rw lookup_insert_eq lookup_insert_ne // => -[<-] H2.
+        by case: (store_inv_fresh _ _ _ _ Hs Hb _ H2).
+      + rw lookup_insert_eq lookup_insert_ne // => H1 [E]. subst b0.
+        by case: (store_inv_fresh _ _ _ _ Hs Hb _ H1).
+      + rw !lookup_insert_ne //. exact: si_inj Hs _ _ _.
+    - move=> l b0. rw /m'. case: (decide (length st = l)) => [<-|N].
+      + rw lookup_insert_eq => -[<-]. exists (mkCell a args), wa, ws.
+        rw nth_error_lookup_repr list_lookup_middle // /h' lookup_insert_eq /=.
+        split=> //. split=> //. split; first exact: Hext.
+        eapply Forall2_impl; first exact Hws. exact: Hext.
+      + rw lookup_insert_ne // => Hl.
+        have [c [wa' [ws' [Hn [Hb' [Ha' Hws']]]]]] := si_cell _ _ _ Hs _ _ Hl.
+        exists c, wa', ws'. split.
+        { rw nth_error_lookup_repr lookup_app_l; first by apply/nth_error_Some; rw Hn.
+          by rw -nth_error_lookup_repr. }
+        split; first exact: lookup_weaken Hb' Hh.
+        split; first exact: Hext.
+        eapply Forall2_impl; first exact Hws'. exact: Hext.
+  Qed.
 
   (** The accumulator that ACCUMULATE allocates ([alloc_accu], Values.v),
       in a fresh block [b] holding the words of the closure: when L2
@@ -443,9 +503,22 @@ Section repr.
     let h' := <[b := Block Closure_tag (WCode c :: WInt info :: ws)]> h in
     ∃ m', repr_val m' h' v (WPtr b) ∧ store_inv m' h' st' ∧ repr_ext m h m' h'.
   Proof.
-  Admitted. (* TODO cofix L3: by cases on [alloc_accu]: a cell is [store_inv_alloc_cell];
-     an immutable closure is [RClos] with [store_inv_fresh], [store_inv_weaken] and
-     [repr_ext_weaken]. *)
+    move=> Hs Hb Hc Hws Hal Href h'.
+    have Hh : h ⊆ h' by exact: insert_subseteq.
+    have Himm : ∃ m', repr_val m' h' (Vclos cp info fs) (WPtr b) ∧ store_inv m' h' st ∧
+                      repr_ext m h m' h'.
+    { exists m. split.
+      - apply: RClos; [exact: lookup_insert_eq|exact: Hc|exact: repr_vals_weaken Hh Hws|].
+        exact: store_inv_fresh Hs Hb.
+      - split; [exact: store_inv_weaken Hh Hs|exact: repr_ext_weaken]. }
+    move: Hal Href. rw /alloc_accu. case: fs Hws Himm => [|a args] Hws Himm; first by case=> <- <-.
+    case: is_cofix_atom; last by case=> <- <-.
+    case=> <- <- Href. case: (Href _ eq_refl) => ? ?; subst c info.
+    inversion Hws as [|? wa ? ws' Ha Hargs]; subst.
+    have [H1 [H2 _]] := store_inv_alloc_cell _ _ _ _ _ _ _ _ Hs Hb Ha Hargs.
+    exists (<[length st := b]> m). split; last by split.
+    apply: RRef. exact: lookup_insert_eq.
+  Qed.
 
   (** ACCUMULATE that leaves the store unchanged builds an immutable
       accumulator. *)

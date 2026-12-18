@@ -110,6 +110,8 @@ Section sim_ext.
           M.code_val M.block_index field sfield M.fields_from M.pushaccmany_fill Nat.leb Nat.ltb
           Z.leb Z.ltb Z.shiftr Z.land Z.modulo Z.pow].
 
+  Local Ltac same := eexists; split; first done; split; last done.
+
   Theorem handler_x_refine {m} op σ0 σ' : handler_x prog op σ0 σ' →
     ∀ pc2 sp accu env extra sto o,
     pc_ok op pc2 (st_pc σ0) →
@@ -121,9 +123,6 @@ Section sim_ext.
     M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
     ∃ s', o = M.Continue s' ∧ repr_state m σ' s' ∧ st_heap σ' = st_heap σ0.
   Proof.
-(* TODO cofix L3: one case per handler as in the old proof; the heap is unchanged, and so is the location map; PROJ and GETFIELD read immutable blocks ([field_repr]; a cell has no [field]) (old proof below) *)
-Admitted.
-(* OLD PROOF:
     case=> {op σ0 σ'}
       [op n pc stk accu3 env3 x h w Hmem Hw
       |pc stk accu3 env3 x h n w Hn Hn0 Hw
@@ -144,19 +143,19 @@ Admitted.
       |op n pc stk accu3 env3 x h Hmem
       |pc stk accu3 env3 x h n Hn
       |pc stk accu3 env3 x h n Hn]
-      pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep; subst x.
+      pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep; subst x.
     (* PUSHACC1..PUSHACC7 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
       have Hst' : Forall2 (repr_item m h) (SVal accu :: sp) (accu3 :: stk) by constructor.
       split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
-        (case Ev: M.nth_val => [v|] // [<-]; eexists; split; first done;
+        (case Ev: M.nth_val => [v|] // [<-]; same;
          split => //=; exact: nth_val_repr Hst' Hw Ev).
     (* PUSHACC *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       have Hst' : Forall2 (repr_item m h) (SVal accu :: sp) (accu3 :: stk) by constructor.
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      case Ev: M.nth_val => [v|] // [<-]; eexists; split; first done.
+      case Ev: M.nth_val => [v|] // [<-]; same.
       split => //=. exact: nth_val_repr Hst' Hw Ev.
     (* PUSHACCMANY *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
@@ -169,41 +168,41 @@ Admitted.
       case Ef: M.pushaccmany_fill => [sp'|] //. case Ev: M.nth_val => [v|] // [<-].
       have Hst' : Forall2 (repr_item m h) (SVal accu :: sp) (accu3 :: stk) by constructor.
       have {}Hst' := pushaccmany_fill_repr _ _ _ _ _ _ Hst' Ef.
-      eexists; split; first done.
+      same.
       rw /pushaccmany_stk in Hw *. split => //=. exact: nth_val_repr Hst' Hw Ev.
     (* POP *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
       case Ed: M.drop => [sp1|] // [<-]. case: (drop_inv _ _ _ Ed) => -> _.
-      eexists; split; first done. split => //=. exact: Forall2_drop.
+      same. split => //=. exact: Forall2_drop.
     (* ENVACC0..ENVACC3 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
       split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
-        (case Ev: field => [v|] // [<-]; eexists; split; first done;
+        (case Ev: field => [v|] // [<-]; same;
          split => //=; exact: field_repr' He Hbe Hw Ev).
     (* ENVACC *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
       rw Z2Nat.inj_add // in Hw.
-      case Ev: field => [v|] // [<-]; eexists; split; first done.
+      case Ev: field => [v|] // [<-]; same.
       split => //=. exact: field_repr' He Hbe Hw Ev.
     (* PUSHENVACC0..PUSHENVACC3 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
       split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
-        (case Ev: field => [v|] // [<-]; eexists; split; first done;
+        (case Ev: field => [v|] // [<-]; same;
          split => //=; [by constructor|exact: field_repr' He Hbe Hw Ev]).
     (* PUSHENVACC *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
       rw Z2Nat.inj_add // in Hw.
-      case Ev: field => [v|] // [<-]; eexists; split; first done.
+      case Ev: field => [v|] // [<-]; same.
       split => //=; [by constructor|exact: field_repr' He Hbe Hw Ev].
     (* PUSH_RETADDR *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hofs; simpl_exec => -[<-].
-      eexists; split; first done. split => //=.
+      same. split => //=.
       constructor; first by simpl.
       constructor; first done.
       constructor; [by constructor|done].
@@ -221,8 +220,8 @@ Admitted.
       case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
       case: (drop_inv _ _ _ Ed) => ? _; subst sp2.
       case: (repr_stack_app _ _ _ _ Hst); rw Hl => Hargs Hsp1.
-      eexists; split; first done; split => //=.
-      + exact: code_val_repr Hc Ha Ec.
+      same; split => //=.
+      + exact: (code_val_repr _ _ _ _ _ _ (Hsi : store_inv m (st_heap (St _ _ _ _ _ h)) _) Hc Ha Ec).
       + apply: Forall2_app; first exact/repr_stack_vals.
         apply: (Forall2_drop_le (n:=Z.to_nat slot) Hsp1). lia.
       + lia.
@@ -241,60 +240,60 @@ Admitted.
        case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp;
        case: (drop_inv _ _ _ Ed) => ? _; subst sp2;
        case: (repr_stack_app _ _ _ _ Hst); rw Hl => Hargs Hsp1;
-       eexists; split; first done; split => //=;
-       [ exact: code_val_repr Hc Ha Ec
+       same; split => //=;
+       [ exact: (code_val_repr _ _ _ _ _ _ (Hsi : store_inv m (st_heap (St _ _ _ _ _ h)) _) Hc Ha Ec)
        | apply: Forall2_app; first exact/repr_stack_vals;
          apply: (Forall2_drop_le (n:=Z.to_nat slot) Hsp1); lia
        | lia ]).
     (* RESTART *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf; simpl_exec.
-      inversion He as [| |? ? ? ? ? ?|cp info env' b' c' ws Hb' Hc' Hfs| |? ? ? ? ?|? ? ?
-                      |? ? ? ? ? ? ? ? ? ?|? ? ? ? ?|];
+      inversion He as [| |? ? ? ? ? ? ?|cp info env' b' c' ws Hb' Hc' Hfs Hnc| |? ? ? ? ? ?|? ? ?
+                      |? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|? ? ?];
         subst => //=.
       move: Hbe; rw Hb' => -[? ? ? ?]; subst.
       inversion Hfs as [|e2 e3 args2 args3 He2 Hargs]; subst.
-      case=> <-. eexists; split; first done; split => //=.
+      case=> <-. same; split => //=.
       + apply: Forall2_app; first exact/repr_stack_vals. done.
       + rw (Forall2_length _ _ _ Hargs). lia.
     (* PUSHFIELDS *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      case Ev: M.fields_from => [vs|] // [<-]. eexists; split; first done.
+      case Ev: M.fields_from => [vs|] // [<-]. same.
       split => //=. apply: Forall2_app; last done.
       apply/repr_stack_vals. have := fields_from_repr _ _ _ _ _ _ _ Ha Hb Ev. by rw drop_0.
     (* GETFIELD0, GETFIELD1 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
       split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
-        (rw (repr_sfield _ _ _ _ _ _ _ Ha); case Ev: field => [v|] // [<-]; eexists; split; first done;
-         split => //=; exact: field_repr' Ha Hb Hw Ev).
+        (case Ev: sfield => [v|] // [<-]; same; split => //=;
+         have [w' [Hw' Hv]] := sfield_repr _ _ _ _ _ _ _ _ _ _ Hsi Ha Hb Ev;
+         move: Hw'; rw Hw => -[?]; subst w'; exact: Hv).
     (* GETFIELD *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      rw (repr_sfield _ _ _ _ _ _ _ Ha).
-      case Ev: field => [v|] // [<-]; eexists; split; first done.
-      split => //=. exact: field_repr' Ha Hb Hw Ev.
+      case Ev: sfield => [v|] // [<-]; same.
+      split => //=. have [w' [Hw' Hv]] := sfield_repr _ _ _ _ _ _ _ _ _ _ Hsi Ha Hb Ev.
+      move: Hw'; rw Hw => -[?]; subst w'. exact: Hv.
     (* CONST0..CONST3 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
       split_mem Hmem; move: Hstep; dec Hf; simpl_exec => -[<-];
-        (eexists; split; first done; split => //=; constructor).
+        (same; split => //=; constructor).
     (* PUSHCONST0..PUSHCONST3 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
       split_mem Hmem; move: Hstep; dec Hf; simpl_exec => -[<-];
-        (eexists; split; first done; split => //=; by constructor).
+        (same; split => //=; by constructor).
     (* CONSTINT *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hn; simpl_exec => -[<-].
-      eexists; split; first done. split => //=. constructor.
+      same. split => //=. constructor.
     (* PUSHCONSTINT *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hn; simpl_exec => -[<-].
-      eexists; split; first done. split => //=; by constructor.
+      same. split => //=; by constructor.
   Qed.
-*)
 
   (** ** One step, slice and further handlers *)
 
@@ -305,7 +304,7 @@ Admitted.
   Proof.
     case: s => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] [op [Hop [Hh|Hh]]].
     - move=> Hstep Hat.
-      apply: (handler_refine prog gd acc_pc fw prog_acc prog_int32 _ _ _ Hh _ _ _ _ _ _ _
+      apply: (handler_refine prog gd acc_pc fw prog_int32 _ _ _ Hh _ _ _ _ _ _ _
                 (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop) Hst Ha He Hx Hs Hstep).
       move=> Eop. subst op.
       have [p Hd] := pc_ok_accumulate _ _ _ (pc_ok_repr _ _ prog_acc _ _ _ Hpc Hop).
