@@ -1070,13 +1070,17 @@ Definition cofix_code (defs : list (lambda * lambda)) (lbls : list label) (tcs :
 Definition cofix_clos (n l0 : nat) (fvs : list value) (tcs : list codeptr) (lb : label) : value :=
   Vclos (Cpos (lpos lb)) closure_info (map Vref (seq l0 n) ++ fvs ++ [Vcodes tcs]).
 
-(** One unfolding of a cofixpoint ([L.force_cofix], with [eval_sl]): the
-    value of its body on its arguments, which the VM memoises. *)
+(** One unfolding of a cofixpoint ([L.force_cofix]): the value of its
+    body on its arguments, which the VM memoises. It is stated with
+    [eval_ok], not [eval_sl sl]: a later forcing ([force_sl sl]) computes
+    the same value by determinism of evaluation ([cofix_unfold_det]),
+    and the store invariant is then monotone in the slots
+    (Main/VrelMono.v). *)
 Definition cofix_unfold (v r : L.value) : Prop :=
   exists ρ defs i args ty bd ids b,
     v = L.Vcofix ρ defs i args /\ nth_error defs i = Some (ty, bd) /\
     decompose_Llam bd = (ids, b) /\ #|args| = #|ids| /\
-    eval_sl sl (List.rev args ++ L.cofix_env ρ defs) b r.
+    eval_ok (List.rev args ++ L.cofix_env ρ defs) b r.
 
 (** ** Values
 
@@ -5539,7 +5543,7 @@ move=> Hd Hb Hv [ρ' [defs' [i' [args' [ty' [bd' [ids' [b' [[<- <- <- <-] [Hd' [
 rw Hd in Hd'; case: Hd' => ? ?; subst ty' bd'.
 rw Hb in Hb'; case: Hb' => ? ?; subst ids' b'.
 split => //.
-exact: (eval_ok_det G).1 _ _ _ ((eval_sl_ok G sl).1 _ _ _ Hr) _ ((eval_sl_ok G sl).1 _ _ _ Hv).
+exact: (eval_ok_det G).1 _ _ _ Hr _ ((eval_sl_ok G sl).1 _ _ _ Hv).
 Qed.
 
 Lemma wf_cofix_def n i defs j ty bd ids b :
@@ -6228,7 +6232,8 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     apply: (store_invW_set _ _ _ _ _ _ _ Hinv1 Hl1 Hcl3 _ Hset).
     exists ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 7 (split => //).
     right; exists v, wr; split => //; split => //.
-    by exists ρ, defs, i, args, ty, bd, ids, b.
+    exists ρ, defs, i, args, ty, bd, ids, b; do 4 (split => //).
+    exact: (eval_sl_ok G sl).1 _ _ _ Hev.
   (* the result is forced again *)
   have [W2 [ww [s' [HW2 [Hs' [Hvww [Hinv2 Es]]]]]]] :=
     IHf W1 (wle_trans _ _ _ HW HW1) rp (set_store (set_accu R wr) σ4) wr Hfp Hvr erefl Hinv4.

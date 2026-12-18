@@ -541,31 +541,21 @@ Proof.
 (* TODO cofix Main: open (see above). *)
 Admitted.
 
-(** A snapshot stays one at larger slots when the memoised unfoldings of
-    the cells of its world stay [eval_sl] there ([VrelMono.store_inv_mono]);
-    the rest of a snapshot does not depend on the slots. *)
+(** A snapshot stays one at larger slots: the store invariant is monotone
+    in the slots ([VrelMono.store_inv_mono]), and the rest of a snapshot
+    does not depend on them. *)
 Lemma rsnap_slots_mono (R : rside) sl sl' X h :
-  (forall m, sl m -> sl' m) ->
-  (forall v r, In v (sn_W X) -> Sim.cofix_unfold sl (ccode Σ) v r -> Sim.cofix_unfold sl' (ccode Σ) v r) ->
-  rsnap ge (ccode Σ) R sl X h -> rsnap ge (ccode Σ) R sl' X h.
+  (forall m, sl m -> sl' m) -> rsnap ge (ccode Σ) R sl X h -> rsnap ge (ccode Σ) R sl' X h.
 Proof.
-move=> Hsl Hunf [H1 H2 H3 H4]; split => //.
-exact: (VrelMono.store_inv_mono _ _ _ _ _ _ _ Hsl _ _ _ Hunf H1).
+move=> Hsl [H1 H2 H3 H4]; split => //.
+exact: (VrelMono.store_inv_mono _ _ _ _ _ _ _ Hsl _ _ _ H1).
 Qed.
 
 (** The snapshot of the heap of the copy of a block of fixpoints, at the
-    slots [slots_fix sl k n] of its functions. By [rsnap_slots_mono], what
-    is missing is that the memoised unfoldings of the cells of the world
-    ([Sim.cofix_unfold], an [eval_sl sl]) inspect none of the levels
-    [k .. k + n - 1]. Nothing gives it: the world of a snapshot is not
-    bounded in its levels (it needs an invariant that the cells of a
-    snapshot met at depth [k] have unfoldings with levels below [k], kept
-    by the re-entries and by the fresh cells of the copy). *)
+    slots [slots_fix sl k n] of its functions. *)
 Lemma rsnap_slots_fix (R : rside) sl X h k n :
   rsnap ge (ccode Σ) R sl X h -> rsnap ge (ccode Σ) R (slots_fix sl k n) X h.
-Proof.
-(* TODO cofix Main: open (see above). *)
-Admitted.
+Proof. by apply: rsnap_slots_mono => m Hm; left. Qed.
 
 (** The node [cfix3]: two blocks of fixpoints. The types are read by
     [ConvL3Fix.fix_type_run], the bodies by [ConvL3Fix.fix_bodies_read]. *)
