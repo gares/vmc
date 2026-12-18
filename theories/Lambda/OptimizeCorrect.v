@@ -21,7 +21,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICTyping PCUICSize.
-From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable OtrInst Denote.
+From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable LiftL OtrInst Denote.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 Local Open Scope sigma_scope.
@@ -140,8 +140,10 @@ elim/lambda_ind_otr: l.
   by move=> T HT; apply: IHc.
 - move=> init defs IH s σ t Hs H.
   apply: (otr_Lcofix_inst _ _ _ _ (csubst s) (csubst (sliftn #|defs| s)) H).
-  apply: (Forall_impl IH) => d [Ht Hb]; split => T HT; first by apply: Ht.
-  by apply: Hb HT; apply: csg_up.
+  apply: (Forall_impl IH) => d [Ht Hb]; split => [T HT|ns x T E HT]; first by apply: Ht.
+  exists (csubst (sliftn #|ns| (sliftn #|defs| s)) x); split.
+  + by rw E (op_mkLlam csubst csubst_Llam).
+  + by apply: (Hb _ _ E) HT; do 2 apply: csg_up.
 - by move=> kn s σ t _; apply: otr_Lconst_inst.
 Qed.
 
@@ -294,6 +296,29 @@ Proof. by case: las. Qed.
 Section Step.
 Context (F : nat) (IH : simp_ok F) (IHp : simp_ok (Nat.pred F)).
 
+(** An abstraction [mkLlam ns lt] (the return type of a match, the body
+    of a cofixpoint), given code [lt] for a term. *)
+Lemma simplify_mkLlam_otr s σ ns lt T :
+  compat s σ -> otr Σ T lt ->
+  exists lt', simplify F s (mkLlam ns lt) = mkLlam ns lt' /\ otr Σ (inst (⇑^#|ns| σ) T) lt'.
+Proof.
+case: IH => [IH1 _]; case: IHp => [IHp1 _] Hs HT.
+case: ns => [|na ns].
+- exists (simplify F s lt); split => //.
+  by rw inst_Upn0; apply: IH1 Hs HT.
+- case: (Llam_dec lt) => [[ns2 [b2 Elt]]|Hnl].
+  + subst lt.
+    have -> : mkLlam (na :: ns) (Llam ns2 b2) = Llam ((na :: ns) ++ ns2) b2 by [].
+    rw simplify_Llam mkLlam_app; eexists; split; first reflexivity.
+    apply: otr_mkLlam; apply: otr_Llam_inst HT _ => T' HT'.
+    have E : #|(na :: ns) ++ ns2| = #|ns2| + #|na :: ns| by rw length_app; lia.
+    rw E inst_Upn_Upn; apply: IHp1 HT'.
+    exact: compat_sliftn.
+  + rw mkLlam_nonlam // simplify_Llam.
+    exists (simplify (Nat.pred F) (sliftn #|na :: ns| s) lt); split => //.
+    by apply: IHp1 HT; apply: compat_sliftn.
+Qed.
+
 Lemma simplify_S_otr s σ t l :
   compat s σ -> otr Σ t l -> otr Σ (inst σ t) (simplify (S F) s l).
 Proof.
@@ -316,20 +341,7 @@ move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na
 - apply: otr_Lmakeblock_inst H _.
   by apply/Forall_forall => a _ T HT; apply: IH1 Hs HT.
 - apply: (otr_Lcase_inst _ _ _ _ _ _ _ _ _ (fun n => simplify F (sliftn n s)) H).
-  + move=> [|na ns] lt T -> HT.
-    * exists (simplify F s lt); split => //.
-      by rw inst_Upn0; apply: IH1 Hs HT.
-    * case: (Llam_dec lt) => [[ns2 [b2 Elt]]|Hnl].
-      -- subst lt.
-        have -> : mkLlam (na :: ns) (Llam ns2 b2) = Llam ((na :: ns) ++ ns2) b2 by [].
-        rw simplify_Llam mkLlam_app; eexists; split; first reflexivity.
-        apply: otr_mkLlam; apply: otr_Llam_inst HT _ => T' HT'.
-        have E : #|(na :: ns) ++ ns2| = #|ns2| + #|na :: ns| by rw length_app; lia.
-        rw E inst_Upn_Upn; apply: IHp1 HT'.
-        exact: compat_sliftn.
-      -- rw mkLlam_nonlam // simplify_Llam.
-        exists (simplify (Nat.pred F) (sliftn #|na :: ns| s) lt); split => //.
-        by apply: IHp1 HT; apply: compat_sliftn.
+  + by move=> ns lt T -> HT; exact: simplify_mkLlam_otr.
   + by move=> T HT; apply: IH1 Hs HT.
   + by apply/Forall_forall => lb _ T HT; apply: IH1 Hs HT.
   + by apply/Forall_forall => q _ T HT; apply: IH1 HT; apply: compat_sliftn.
@@ -352,8 +364,8 @@ move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na
 - apply: (otr_Lproj_inst _ _ _ _ (simplify F s) H).
   by move=> T HT; apply: IH1 Hs HT.
 - apply: (otr_Lcofix_inst _ _ _ _ (simplify F s) (simplify F (sliftn #|defs| s)) H).
-  apply/Forall_forall => d _; split => T HT; first by apply: IH1 Hs HT.
-  by apply: IH1 HT; apply: compat_sliftn.
+  apply/Forall_forall => d _; split => [T HT|ns x T -> HT]; first by apply: IH1 Hs HT.
+  by apply: simplify_mkLlam_otr HT; apply: compat_sliftn.
 - exact: otr_Lconst_inst H.
 Qed.
 
@@ -489,8 +501,10 @@ elim/lambda_ind_otr: l.
   by move=> T HT; apply: IHc.
 - move=> init defs IH s σ t Hs H.
   apply: (otr_Lcofix_inst _ _ _ _ (remove_let s) (remove_let (sliftn #|defs| s)) H).
-  apply: (Forall_impl IH) => d [Ht Hb]; split => T HT; first by apply: Ht.
-  by apply: Hb HT; apply: compat_sliftn.
+  apply: (Forall_impl IH) => d [Ht Hb]; split => [T HT|ns x T E HT]; first by apply: Ht.
+  exists (remove_let (sliftn #|ns| (sliftn #|defs| s)) x); split.
+  + by rw E (op_mkLlam remove_let remove_let_Llam).
+  + by apply: (Hb _ _ E) HT; do 2 apply: compat_sliftn.
 - by move=> kn s σ t _; apply: otr_Lconst_inst.
 Qed.
 
@@ -570,8 +584,10 @@ elim/lambda_ind_otr: l.
   by apply: o_red Hr _; apply: o_proj; apply: IHc.
 - move=> init defs IH t /otr_Lcofix_inv [mfix [Hr Hd]] /=.
   apply: o_red Hr _; apply: o_cofix; rw -(map_id mfix); apply: Forall2_map2 Hd _.
-  apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb] d [HT [HB Hok]].
-  by split; [apply: Ht | split => //; apply: Hb].
+  apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb] d [HT [[ns [x [E [Hn HB]]]] Hok]].
+  split; [by apply: Ht | split => //].
+  exists ns, (lval_pass x); split; first by rw E lval_pass_mkLlam.
+  by split => //; apply: (Hb _ _ E).
 - by [].
 Qed.
 
@@ -655,20 +671,27 @@ constructor; first by split => //; split; [apply: Ht | apply: Hb].
 by apply: IH Ed => d' Hd'; apply: H; right.
 Qed.
 
-(** The cofixpoints of a block. *)
+(** The cofixpoints of a block: the code of a body is the abstraction of
+    the code of a term to which the body applied to variables reduces
+    ([LiftL.cofix_body_view]). *)
 Lemma lambda_of_cofixdefs_otr mfix defs :
   (forall d, In d mfix ->
      (forall l, lambda_of_term Σ (dtype d) = Some l -> otr Σ (dtype d) l) /\
-     (forall l, lambda_of_term Σ (dbody d) = Some l -> otr Σ (dbody d) l)) ->
+     (forall u l, size u <= size (dbody d) + (prod_arity (dtype d) + prod_arity (dtype d)) ->
+        lambda_of_term Σ u = Some l -> otr Σ u l)) ->
   lambda_of_cofixdefs Σ CT mfix = Some defs -> otr_cofix_defs Σ mfix defs.
 Proof.
 elim: mfix defs => [|d mfix IH] defs H /=; first by case=> <-; constructor.
 case Et: (Translate.lambda_of_term Σ CT (dtype d)) => [lt|] //.
-case Eb: (Translate.lambda_of_term Σ CT (dbody d)) => [lb|] //.
-case Ed: (lambda_of_cofixdefs Σ CT mfix) => [lds|] //; case: ifP => // /andP [_ Hok] [<-].
+case Eb: (lambda_of_cofix_body Σ CT (dbody d) (dtype d)) => [lb|] //.
+case Ed: (lambda_of_cofixdefs Σ CT mfix) => [lds|] //.
+case: ifP => // /andP [/Nat.leb_le Hle Hok] [<-].
 have [Ht Hb] := H d (or_introl erefl).
-constructor; first by split; [apply: Ht | split => //; apply: Hb].
-by apply: IH Ed => d' Hd'; apply: H; right.
+have [u [ns [x [Eu [El [Hn [Hr Hs]]]]]]] := cofix_body_view _ _ _ _ _ Eb Hle.
+constructor; last by apply: IH Ed => d' Hd'; apply: H; right.
+split; first exact: Ht.
+split => //; exists ns, x; split => //; split => //.
+by rw Hn; apply: o_red Hr _; apply: Hb Hs Eu.
 Qed.
 
 (** By induction on the size of the term. *)
@@ -733,7 +756,8 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
 - move=> mfix i defs Ed IHs _; apply: o_cofix; apply: lambda_of_cofixdefs_otr Ed => d Hd.
   have := In_list_size (def_size size) _ _ Hd.
   have : size (dtype d) + size (dbody d) <= def_size size d by [].
-  by move=> ? ?; split => l' E; apply: IHs E; rw /= /mfixpoint_size; lia.
+  have := prod_arity_size (dtype d).
+  by move=> ? ? ?; split => [l' E|u l' Hu E]; apply: IHs E; rw /= /mfixpoint_size; lia.
 - move=> kn args kn' mask las Ea Eargs IHs IHargs.
   have [Hs Hm] := get_alias_sred _ _ _ _ Ea.
   have Hc : otr Σ (tConst kn []) (Lconst kn') by apply: o_red Hs (o_const _ _).

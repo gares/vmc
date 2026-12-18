@@ -52,18 +52,26 @@
       recursive arguments, which genlambda computes by weak-head
       normalising the types ([get_fix_struct]), are dropped (Syntax.v).
     - [tCoFix]: genlambda translates the types, and the bodies after
-      [Reduction.eta_expand env body (lift ndef type)], which weak-head
-      normalises the type ([whd_decompose_prod], [whd_all]) to count its
-      products, weak-head normalises the body under its abstractions
-      ([whd_decompose_lambda]) and adds the missing abstractions, so that
-      the body of a cofixpoint has as many abstractions as its type has
-      products (the code of the body, vmbytegen.ml's [Lcofix] case, relies
-      on it: it takes exactly that number of arguments). The kernel's
-      weak-head reduction is not modelled, so the port translates only the
-      cofixpoints for which this expansion is syntactically the identity:
-      the type is a sequence of [tProd] ending in an applied inductive
-      type, and the body has exactly as many leading [tLambda]
-      ([cofix_eta_ok]); the others are outside the fragment ([None]).
+      [Reduction.eta_expand env body (lift ndef type)] (genlambda.ml, the
+      [CoFix] case; reduction.ml), so that the body of a cofixpoint has as
+      many abstractions as its type has products (the code of the body,
+      vmbytegen.ml's [Lcofix] case, relies on it: it takes exactly that
+      number of arguments). With [n] products [ctxt] in the type and [k]
+      abstractions [ctxt'] over [t] in the body, [d = n - k],
+      [eta_expand] builds
+      [it_mkLambda ctxt' (it_mkLambda (the last d of ctxt) (applistc (lift d t) [Rel d; ...; Rel 1]))].
+      The port does the same, syntactically ([eta_expand_syn]; nothing
+      changes when [d = 0]), and translates the result: the abstractions
+      are merged in one [Llam] and the application goes through the
+      application case of the translation ([lambda_of_cofix_body], which
+      computes the code of the expanded term from the subterms of the
+      body, [lambda_of_term] being structural;
+      [LiftL.lambda_of_cofix_body_eq]: it is the translation of
+      [eta_expand_syn]). The type must be a sequence of [tProd] ending in
+      an applied inductive type, and the body must have at most as many
+      leading [tLambda] as the type has products ([cofix_eta_ok]; typing
+      excludes more under the first condition); the other cofixpoints
+      are outside the fragment ([None]).
       PCUIC's [tCoFix] also gives each cofixpoint a [rarg], which Rocq's
       [CoFix] does not have and which the VM cannot compare, while PCUIC's
       conversion requires it to be the same on both sides. MetaRocq's
@@ -71,13 +79,17 @@
       ([Quoter.cofixpoint_arities]); only these cofixpoints are
       translated ([cofix_rarg_ok], part of [cofix_eta_ok]), so that
       cofixpoints with convertible types have the same [rarg].
-      On these [eta_expand] adds no abstraction: the body under its
-      abstractions has an inductive type, so its weak-head normal form is
-      not an abstraction. DEVIATION: genlambda replaces the body under its
-      abstractions by its weak-head normal form ([whd_decompose_lambda]);
-      the port keeps it as it is, so the two codes of a body differ by
-      that reduction when it is not already weak-head normal (same arity,
-      same [GRAB], same continuation). *)
+      DEVIATION: [eta_expand] finds the products of the type and the
+      abstractions of the body after weak-head normalisation
+      ([whd_decompose_prod], [whd_decompose_lambda]: it also sees those
+      behind a constant or a redex, and replaces the body under its
+      abstractions by its weak-head normal form); the kernel's weak-head
+      reduction is not modelled, so the port only sees the syntactic
+      ones. Whenever the type is a sequence of syntactic products ending
+      in an applied inductive type, both find the same number of
+      products, hence the same arity, the same [GRAB] and the same
+      continuation; the two codes of a body differ by that reduction of
+      the body only. *)
 
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
@@ -251,8 +263,8 @@ Fixpoint lam_arity (t : term) : nat :=
 Fixpoint prod_arity (t : term) : nat :=
   match t with tProd _ _ b => S (prod_arity b) | _ => 0 end.
 
-(** [Reduction.eta_expand] is the identity on the body of this
-    cofixpoint, syntactically (see the head of the file). *)
+(** The type is a sequence of products ending in an applied inductive
+    type, syntactically (see the head of the file). *)
 Fixpoint is_ind_app (t : term) : bool :=
   match t with tInd _ _ => true | tApp f _ => is_ind_app f | _ => false end.
 Fixpoint prod_ind (t : term) : bool :=
@@ -264,13 +276,99 @@ Fixpoint prod_ind (t : term) : bool :=
 Definition cofix_rarg_ok (d : def term) : bool :=
   prod_ind (dtype d) && (rarg d =? prod_arity (dtype d)).
 
+(** Moreover its body has at most as many leading abstractions as its
+    type has products: [Reduction.eta_expand] adds the missing ones
+    ([eta_expand_syn]). *)
 Definition cofix_eta_ok (d : def term) : bool :=
-  (lam_arity (dbody d) =? prod_arity (dtype d)) && cofix_rarg_ok d.
+  (lam_arity (dbody d) <=? prod_arity (dtype d)) && cofix_rarg_ok d.
+
+(** ** [Reduction.eta_expand], syntactically
+
+    [rels n] = [[tRel (n-1); ...; tRel 0]]: [eta_args]. *)
+Fixpoint rels (n : nat) : list term :=
+  match n with
+  | 0 => []
+  | S n => tRel n :: rels n
+  end.
+
+(** The binder names of the leading products of [T], and the abstraction
+    of [body] over them ([it_mkLambda_or_LetIn body ctxt], [ctxt] being
+    the products of [T]). *)
+Fixpoint prod_names (T : term) : list aname :=
+  match T with tProd na _ B => na :: prod_names B | _ => [] end.
+Fixpoint prod_lams (T body : term) : term :=
+  match T with tProd na A B => tLambda na A (prod_lams B body) | _ => body end.
+
+(** [eta_prod T t]: [t], which has no abstraction left, expanded along
+    the [d] products of what is left of its type [T]:
+    [fun y1 .. yd => (lift d t) y1 .. yd]; [t] itself when [d = 0]. *)
+Definition eta_prod (T t : term) : term :=
+  match prod_arity T with
+  | 0 => t
+  | S _ as d => prod_lams T (mkApps (lift0 d t) (rels d))
+  end.
+
+(** [Reduction.eta_expand env t T], without the weak-head reductions:
+    the abstractions of [t] are kept, each one against a product of [T],
+    and what is left is expanded along the products left ([eta_prod]). *)
+Fixpoint eta_expand_syn (T t : term) : term :=
+  match t, T with
+  | tLambda na A b, tProd _ _ B => tLambda na A (eta_expand_syn B b)
+  | _, _ => eta_prod T t
+  end.
+
+(** The translation of [eta_expand_syn T t], given the translation [rec]
+    of the subterms of [t] ([lambda_of_term] is structural, and the
+    expanded term is not a subterm). [spine_eta_gen n f largs] is the
+    translation of [mkApps (lift0 n f) args], [largs] being the
+    translations of [args]: the application case of the translation
+    ([lambda_of_app]), where the code of a lifted subterm is the lifted
+    code of the subterm ([liftL]). *)
+Section CofixBody.
+Context (rec : term -> option lambda).
+
+Fixpoint spine_eta_gen (n : nat) (f : term) (largs : list (option lambda)) : option lambda :=
+  match f with
+  | tApp g b => spine_eta_gen n g (option_map (liftL n 0) (rec b) :: largs)
+  | tConstruct ind c _ => lambda_of_construct ind c largs
+  | tConst kn u => lambda_of_const kn u largs
+  | _ =>
+    match rec f, opt_list largs with
+    | Some lf, Some las => Some (Lapp (liftL n 0 lf) las)
+    | _, _ => None
+    end
+  end.
+
+(** The translation of [eta_prod T t]. *)
+Definition eta_prod_gen (T t : term) : option lambda :=
+  match prod_arity T with
+  | 0 => rec t
+  | S _ as d =>
+    match spine_eta_gen d t (map Some (Lrels d)) with
+    | Some lb => Some (mkLlam (prod_names T) lb)
+    | None => None
+    end
+  end.
+
+Fixpoint cofix_body_gen (t T : term) : option lambda :=
+  match t, T with
+  | tLambda na _ b, tProd _ _ B =>
+    match cofix_body_gen b B with
+    | Some lb => Some (mkLlam [na] lb)
+    | None => None
+    end
+  | _, _ => eta_prod_gen T t
+  end.
+
+End CofixBody.
 
 (** [lambda_of_constr]. An application is traversed down its spine
     ([lambda_of_app]): a constructor head drops the parameters, any other
     head [f] gives [Lapp (lambda_of_term f) args]. Since [f] is not an
-    application, [Lapp] is what genlambda's [mkLapp] builds here. *)
+    application, [Lapp] is what genlambda's [mkLapp] builds here. The
+    body of a cofixpoint is translated after [eta_expand_syn], along the
+    products of its type ([cofix_body_gen]; the lifted type genlambda
+    passes has the same products). *)
 Fixpoint lambda_of_term (t : term) : option lambda :=
   match t with
   | tRel n => Some (Lrel n)
@@ -335,7 +433,8 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
              match ds with
              | [] => Some []
              | d :: ds =>
-               match lambda_of_term (dtype d), lambda_of_term (dbody d), go ds with
+               match lambda_of_term (dtype d),
+                     cofix_body_gen lambda_of_term (dbody d) (dtype d), go ds with
                | Some lt, Some lb, Some lds =>
                    if cofix_eta_ok d then Some ((lt, lb) :: lds) else None
                | _, _, _ => None
@@ -403,12 +502,18 @@ Proof.
   by elim: mfix => //= d ds ->.
 Qed.
 
+(** The translation of the body of a cofixpoint ([cofix_body_gen] on
+    the translation). *)
+Definition lambda_of_spine_eta := spine_eta_gen Σ CT lot.
+Definition lambda_of_eta_prod := eta_prod_gen Σ CT lot.
+Definition lambda_of_cofix_body := cofix_body_gen Σ CT lot.
+
 (** The translation of the cofixpoints of a block. *)
 Fixpoint lambda_of_cofixdefs (ds : list (def term)) : option (list (lambda * lambda)) :=
   match ds with
   | [] => Some []
   | d :: ds =>
-    match lot (dtype d), lot (dbody d), lambda_of_cofixdefs ds with
+    match lot (dtype d), lambda_of_cofix_body (dbody d) (dtype d), lambda_of_cofixdefs ds with
     | Some lt, Some lb, Some lds =>
         if cofix_eta_ok d then Some ((lt, lb) :: lds) else None
     | _, _, _ => None
@@ -426,7 +531,7 @@ Proof.
       match ds with
       | [] => Some []
       | d :: ds =>
-        match lot (dtype d), lot (dbody d), go ds with
+        match lot (dtype d), lambda_of_cofix_body (dbody d) (dtype d), go ds with
         | Some lt, Some lb, Some lds =>
             if cofix_eta_ok d then Some ((lt, lb) :: lds) else None
         | _, _, _ => None

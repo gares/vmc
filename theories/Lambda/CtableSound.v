@@ -21,7 +21,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes Environment EnvironmentTyping.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICReflect PCUICReduction PCUICTyping
   PCUICSize PCUICUnivSubst.
-From VMC.Lambda  Require Import Syntax Translate Optimize Ctable Otr Denote OtrInst OptimizeCorrect.
+From VMC.Lambda  Require Import Syntax Translate Optimize Ctable Otr LiftL Denote OtrInst OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -578,13 +578,16 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
       forallb (fun '(ty, bd) => ok ty && ok bd) defs'.
     elim=> [|d mfix' IHm] defs' Hin /=; first by case=> <-.
     case Et: (lambda_of_term Σ CT (dtype d)) => [lt|] //.
-    case Eb: (lambda_of_term Σ CT (dbody d)) => [lb|] //.
-    case Em: (lambda_of_cofixdefs Σ CT mfix') => [lds|] //; case: ifP => // _ [<-] /=.
+    case Eb: (lambda_of_cofix_body Σ CT (dbody d) (dtype d)) => [lb|] //.
+    case Em: (lambda_of_cofixdefs Σ CT mfix') => [lds|] //.
+    case: ifP => // /andP [/Nat.leb_le Hle _] [<-] /=.
     have Hd := In_list_size (def_size size) _ _ (Hin d (or_introl erefl)).
     have : size (dtype d) + size (dbody d) <= def_size size d by [].
     move=> Hsz.
     have Ht : ok lt by apply: IHs Et; rw /= /mfixpoint_size; lia.
-    have Hb : ok lb by apply: IHs Eb; rw /= /mfixpoint_size; lia.
+    have [u [ns [x [Eu [El [_ [_ Hs]]]]]]] := cofix_body_view _ _ _ _ _ Eb Hle.
+    have Hpa := prod_arity_size (dtype d).
+    have Hb : ok lb by rw El ok_mkLlam; apply: IHs Eu; rw /= /mfixpoint_size; lia.
     rw Ht Hb /=.
     by apply: IHm Em => d' Hd'; apply: Hin; right.
   exact: H Ed.
