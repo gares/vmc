@@ -177,6 +177,61 @@ have [W' [s' [_ [Hs' [Hh _]]]]] := ReentryFix.fixtype_reentry_gs ge c gd lpos ak
 exact: not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.
 
+(** The same for the type of the cofixpoint [j] of a block of
+    cofixpoints ([Vm.reduce_cofix]), run in the environment of the
+    closure of a body of the block ([Sim.cofix_clos]): the converse of
+    [ReentryFix.cofixtype_reentry]. *)
+Theorem cofixtype_back ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc rest σ s' :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error tcs j = Some tc -> ~ wrong sl ρ ty ->
+  store_inv W σ ->
+  Machine.star c gd (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ) s' ->
+  SimBack.final c gd s' ->
+  exists v, eval_sl sl ρ ty v.
+Proof.
+move=> [Hlen [Hj1 [_ Htys]]] Hwf HFV Hd Htc Hnw Hσ Hs Hfin.
+have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
+have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ _ Hd.
+rw Htc in Htl; case: Htl => Etc; subst tc.
+set R := mkRegs rest crazy_val (cofix_clos lpos #|defs| l0 fvs tcs lb) 0 σ.
+have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
+have Henv : env_relW ge c gd lpos ak sl W ρ (comp_env_cofix_type #|defs|) 0 FVT R.
+{ split; first by rw /=; lia.
+  split; first by move=> ? /= /Nat.nlt_0_r.
+  split; first by move=> j0 /= /Nat.nlt_0_r.
+  move=> q j0 Hq; split; first exact: Hj1 Hq.
+  have [v0 [w0 [Hv0 [Hw0 Hvw0]]]] := HFV _ _ Hq.
+  exists v0, w0; split; first by rw /=.
+  split=> //. rw /R /cofix_clos; cbn [r_env Values.field offset comp_env_cofix_type Nat.add].
+  have E : #|map Values.Vref (seq l0 #|defs|)| = #|defs| by rw length_map length_seq.
+  rw nth_error_app2 E; try lia.
+  rw (_ : #|defs| + q - #|defs| = q); try lia.
+  by rw nth_error_app1 //; exact: nth_error_Some_length Hw0. }
+exact: (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) ρ ty Hnw W (comp_env_cofix_type #|defs|) 0
+  [Kstop] tcode st1 st2 FVT 0 s1 R (wle_refl W) (wf_cofix_type _ _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns
+  (cenv_ok_cofix_type _) Hm1 Henv Hσ ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl)
+  (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hn Hs1).
+Qed.
+
+Lemma cofixtype_back_accu_ok ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc rest σ :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error tcs j = Some tc -> ~ wrong sl ρ ty ->
+  store_inv W σ ->
+  VMC.Refine.Sim.accu_ok c gd (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ).
+Proof.
+move=> H1 H2 H3 H4 H5 Hnw Hσ.
+apply: accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := cofixtype_back ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc rest σ s H1 H2 H3 H4 H5 Hnw
+  Hσ Hs (SimBack.final_bad _ _ _ Hb).
+have [W' [s' [_ [Hs' [Hh _]]]]] := ReentryFix.cofixtype_reentry_gs ge c gd lpos ak sl G W Hcs ρ defs
+  i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ H1 H2 H3 H4 H5 Hv Hσ.
+exact: not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
+Qed.
+
 End FixBack.
 
 (** ** The words of a block of fixpoints *)
@@ -438,6 +493,83 @@ have [X' [w [HW [Hs1 [Hw Hvw]]]]] := fixtype_reentry_l3 ge (rs_ak R) (rs_acc R) 
   (so_const_gd _ _ _ _ Hok) sl (rs_lam R) (rs_gdp R) X ρ defs i lbls _ FVT fvs j d _ vt []
   (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ r Hs Hfc Hwf HFV Hd Htc' Hev
   (so_acc _ _ _ _ Hok) (so_int32 _ _ _ _ Hok) Hload Hrun Hfin.
+by exists vt; split => //; exists X'; split => //; split => //; exists w.
+Qed.
+
+(** The type vector of a block of cofixpoints ([read_cofix]) from the
+    closure [cf] of a body ([Sim.cofix_clos]): its code pointers are those
+    of the L2 type vector, the type of each cofixpoint at its position. *)
+Lemma read_cofix_types (R : rside) X h cf n l0 fvs tcs lb fs tcs3 cfs :
+  rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) n l0 fvs tcs lb) cf ->
+  read_cofix (rs_side ge R) h cf fs tcs3 cfs ->
+  Forall2 (Repr.repr_cp (rs_acc R)) tcs tcs3 /\
+  exists b ws, cf = Model.WPtr b /\ fs = Model.WCode (prog_lpos ge (rs_lam R) lb) ::
+      Model.WInt Values.closure_info :: ws /\
+    Forall2 (rrepr R X h) (map Values.Vref (seq l0 n) ++ fvs ++ [Values.Vcodes tcs]) ws.
+Proof.
+move=> Hx Hrc; rw /rrepr /cofix_clos in Hx.
+inversion Hx as [| | |? ? ? b c ws Hb Hc Hws Hnc| | | | | |]; subst.
+destruct Hrc as [b' fs tv tcs3 cfs Eb Hb' Hlast Htv Hlc Hcfs].
+case: Eb => ?; subst b'.
+rw Hb in Hb'; case: Hb' => Efs; subst fs.
+move: Hc => /= Hc; subst c.
+split; last by exists b, ws.
+have [ws1 [ws2 [Hws1 [Hws2 Ews]]]] := List.Forall2_app_inv_l _ _ Hws; subst ws.
+have [ws3 [ws4 [Hws3 [Hws4 Ews]]]] := List.Forall2_app_inv_l _ _ Hws2; subst ws2.
+inversion Hws4 as [|? wt ? ? Hwt Hnil]; subst; inversion Hnil; subst.
+inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _|]; subst.
+move: Hlast; rw app_assoc !app_comm_cons last_snoc => -[Etv]; subst tv.
+by rw Hbt in Htv; case: Htv => /fmap_code_inj <-.
+Qed.
+
+(** F3 for cofixpoints: a run of the type of the cofixpoint [j]
+    ([Vm.reduce_cofix], in the closure [cf] of a body of the block) that
+    reaches STOP returns a word that reads as the L1 type, if the type
+    does not go wrong ([cofixtype_back]). *)
+Lemma cofix_type_run (R : rside) sl X h cf ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs j ty bd tc
+    h1 r :
+  side_ok ge D G R -> rsnap ge G R sl X h ->
+  cofix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) defs lbls tcs FVT ->
+  wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) -> exists v w,
+     nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl (sn_W X) v w) ->
+  rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) cf ->
+  read_cofix (rs_side ge R) h cf fs tcs3 cfs ->
+  nth_error defs j = Some (ty, bd) -> nth_error tcs3 j = Some tc ->
+  run3 (rs_side ge R) (fixtype_st tc cf h) h1 r -> ~ wrong sl ρ ty ->
+  exists vt, eval_sl sl ρ ty vt /\ rpost ge G R sl X h1 r vt.
+Proof.
+move=> Hok Hs Hcc Hwf HFV Hx Hrc Hd Htc [σ1 [Hrun [Hfin Eh]]] Hnw; subst h1.
+have [Htcs _] := read_cofix_types R X h cf #|defs| l0 fvs tcs lb fs tcs3 cfs Hx Hrc.
+have Htc' : nth_error tcs j = Some (Values.Cpos tc).
+{ have [_ [_ [_ Htys]]] := Hcc.
+  have [tl [_ [_ [_ [_ [Etl _]]]]]] := Htys _ _ _ Hd.
+  have [c3 [Ec3 Hrc3]] := Forall2_nth_error_Some _ _ Htcs Etl.
+  by move: Hrc3 => /=; rw Htc in Ec3; case: Ec3 => -> ->. }
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (fixtype_st tc cf h)
+    (fixtype_state (Values.Cpos tc) (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) []
+       (sn_sto X)).
+{ constructor => /=.
+  - by [].
+  - by [].
+  - exact: Repr.RInt.
+  - exact: Hx.
+  - by [].
+  - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
+have Hcs := rsnap_consts ge G R sl X h Hs.
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
+have Hacc := cofixtype_back_accu_ok ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
+  (rs_ak R) sl G (sn_W X) Hcs ρ defs i lbls tcs FVT fvs l0 lb j ty bd _ [] (sn_sto X) Hcc Hwf HFV Hd
+  Htc' Hnw Hsto.
+have [s' [Hs' Hf]] := run_final ge D G R X _ _ _ _ Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hs) Hrun
+  Hfin Hacc.
+have [vt Hev] := cofixtype_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
+  (rs_ak R) sl G (sn_W X) Hcs ρ defs i lbls tcs FVT fvs l0 lb j ty bd _ [] (sn_sto X) s' Hcc Hwf HFV
+  Hd Htc' Hnw Hsto Hs' Hf.
+have [X' [w [HW [Hs1 [Hw Hvw]]]]] := cofixtype_reentry_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G
+  (so_const_gd _ _ _ _ Hok) sl (rs_lam R) (rs_gdp R) X ρ defs i lbls tcs FVT fvs l0 lb j ty bd _ vt []
+  (fixtype_st tc cf h) _ r Hs Hcc Hwf HFV Hd Htc' Hev (so_acc _ _ _ _ Hok) (so_int32 _ _ _ _ Hok)
+  Hload Hrun Hfin.
 by exists vt; split => //; exists X'; split => //; split => //; exists w.
 Qed.
 

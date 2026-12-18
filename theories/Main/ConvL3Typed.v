@@ -114,6 +114,167 @@ Proof. by constructor => //; constructor. Qed.
 
 End Weaken.
 
+(** ** Re-entries into a typed block of cofixpoints make progress
+
+    As ReadyFix.v for fixpoints: [Vm.reduce_cofix] runs the types of a
+    [cofix_typed] block, which do not go wrong and whose values are ready
+    ([cofix_type_reentry], [inversion_CoFix]); and the bodies as
+    [mk_cofix_body] gives them, in the environment of the fresh variables
+    [K .. K + n - 1] of the cofixpoints ([Conv.cofix_body_val]): the body
+    of a cofixpoint is code for the eta-expansion of the body of the term
+    along its type ([Otr.cofix_body_code], [OtrInst.cofix_body_code_eta]),
+    typed in the context of the block extended by [fix_context]; a body
+    without parameters does not go wrong there, and the closure or value
+    is ready at [K + n] ([cofix_body_reentry]). *)
+
+Section CofixReady.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context (Hmk : masks_ok Σ).
+Variable (sl : nat -> Prop).
+Let Hcc := ccode_soundness Σ wfΣ.
+Let Hccons := ccode_consts Σ wfΣ.
+#[local] Abbreviation fixok := (fixok (ccode Σ)).
+#[local] Abbreviation swok := (swok (ccode Σ)).
+#[local] Abbreviation eval_ok := (eval_ok (ccode Σ)).
+#[local] Abbreviation wrong := (SimBack.wrong (ccode Σ)).
+
+Lemma cofix_typed_consts K ρ defs i args :
+  cofix_typed Σ sl K ρ defs i args ->
+  forallb (fun '(ty, bd) => consts_ok (ccode Σ) ty && consts_ok (ccode Σ) bd) defs.
+Proof. by move=> [_ [_]] /= /andP [_]. Qed.
+
+(** What [cofix_typed] gives: the denotation and typing of the block. *)
+Lemma cofix_typed_inv K ρ defs i args :
+  cofix_typed Σ sl K ρ defs i args ->
+  exists Ξ σ mfix ts, #|Ξ| = K /\ Forall2 (den Σ K) ρ σ /\ Otr.otr_cofix_defs Σ mfix defs /\
+    welltyped Σ Ξ (mkApps (tCoFix (msub σ mfix) i) ts) /\
+    slots_ok Σ sl Ξ /\ forallb (ok K) ρ /\ LiftL.closed_cofix_defs #|ρ| defs /\ forallb swok ρ.
+Proof.
+move=> [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho Hsw]].
+move: Hd; rw /den /reindex /= => Hd.
+inversion Hd as [| | | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs]; subst.
+move: Ho; rw ok_Vcofix => /andP [/andP [Hoρ Hcd] _].
+move: Hsw => /= /andP [/andP [/andP [Hsρ _] _] _].
+exists Ξ, σ, mfix, ts.
+split => //; split; first exact: (Forall2_den_reindex Σ _ ρ σ).2.
+by do 6 (split => //).
+Qed.
+
+Theorem cofix_type_reentry K ρ defs i args j ty bd :
+  cofix_typed Σ sl K ρ defs i args -> nth_error defs j = Some (ty, bd) ->
+  ~ wrong sl ρ ty /\ (forall vt, eval_ok ρ ty vt -> vready Σ sl K vt).
+Proof.
+move=> Hct Hj.
+have [Ξ [σ [mfix [ts [HK [Hρ [Hdefs [HT [Hsl [Hoρ [Hcd Hsρ]]]]]]]]]]] := cofix_typed_inv _ _ _ _ _ Hct.
+have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ _ _ HT.
+have [decl [_ [_ [Hty _]]]] := PCUICInversion.inversion_CoFix _ wfΣ HF.
+have [dd [Hdd [Hot _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hj Hdefs.
+have Hn : nth_error (msub σ mfix) j = Some (map_def (subst σ 0) (subst σ (#|mfix| + 0)) dd)
+  by rw /msub nth_error_map Hdd.
+have [_ [s [Hs _]]] := isTypeRel_isType _ _ _ _ (All_nth_error _ _ _ _ _ Hty Hn).
+rw /= in Hs Hot.
+have [Hcl _] := LiftL.closed_cofix_defs_nth _ _ _ _ Hcd Hj; rw /= in Hcl.
+have Hco : forallb codeok ρ by move: Hoρ; rw ok_split => /andP [].
+have Hfρ : forallb fixok ρ := forallb_swok_fixok _ _ Hsρ.
+have Hkty : consts_ok (ccode Σ) ty.
+  by move: (nth_error_forallb Hj (cofix_typed_consts _ _ _ _ _ Hct)) => /andP [].
+split.
+- apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons Hmk sl (fun l => K - S l) Ξ ρ ty (dtype dd) σ _ _
+    Hot _ Hs Hcl Hkty Hco Hfρ).
+    exact: slots_Hsl_K Σ wfΣ sl Ξ K HK Hsl.
+  exact/Forall2_den_reindex.
+- move=> vt He.
+  have [t' [Hr [Hd Hok]]] := eval_den Σ wfΣ Hcc Hmk Ξ K ρ _ vt _ σ
+    ((eval_ok_eval (ccode Σ)).1 _ _ _ He) Hot Hρ Hoρ Hcl (wt_in_of _ _ _ (iswelltyped Hs)).
+  apply: typed_vready => //.
+  + exists Ξ, t'; do 2 (split => //); split => //.
+    exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped Hs) Hr.
+  + exact: (eval_ok_fixok _ Hccons).1 _ _ _ He Hfρ Hkty.
+  + exact: (eval_ok_swok _ Hccons).1 _ _ _ He Hsρ Hkty.
+Qed.
+
+(** The bodies: a body without parameters does not go wrong in the
+    environment of the fresh variables of the block, and the body as
+    [mk_cofix_body] gives it ([ConvM.cofix_body_ok]) is ready at
+    [K + #|defs|]. *)
+Theorem cofix_body_reentry K ρ defs i args j ty bd :
+  cofix_typed Σ sl K ρ defs i args -> nth_error defs j = Some (ty, bd) ->
+  (forall b, decompose_Llam bd = ([], b) -> ~ wrong sl (List.rev (fresh K #|defs|) ++ ρ) b) /\
+  (forall vb, cofix_body_ok Σ (List.rev (fresh K #|defs|) ++ ρ) (ty, bd) vb ->
+     vready Σ sl (K + #|defs|) vb).
+Proof.
+move=> Hct Hj.
+have [Ξ [σ [mfix [ts [HK [Hρ [Hdefs [HT [Hsl [Hoρ [Hcd Hsρ]]]]]]]]]]] := cofix_typed_inv _ _ _ _ _ Hct.
+set n := #|defs|.
+have Hm : #|mfix| = n := Forall2_length Hdefs.
+have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ _ _ HT.
+have [decl [_ [_ [_ [Hbodies _]]]]] := PCUICInversion.inversion_CoFix _ wfΣ HF.
+have [dd [Hdd [_ [Hcode Hrok]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hj Hdefs.
+rw /= in Hcode.
+have Hn : nth_error (msub σ mfix) j = Some (map_def (subst σ 0) (subst σ (#|mfix| + 0)) dd)
+  by rw /msub nth_error_map Hdd.
+have Hb := (All_nth_error _ _ _ _ _ Hbodies Hn).1.
+rw /= Nat.add_0_r fix_context_length length_msub Hm in Hb.
+set Ξ' := Ξ ,,, fix_context (msub σ mfix) in Hb.
+have HΞ' : #|Ξ'| = K + n by rw /Ξ' app_context_length fix_context_length length_msub Hm HK; lia.
+have Hwl : wf_local Σ Ξ' := typing_wf_local Hb.
+have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ sl Ξ _ Hwl Hsl.
+have [_ Hclb] := LiftL.closed_cofix_defs_nth _ _ _ _ Hcd Hj; rw /= in Hclb.
+have Hkbd : consts_ok (ccode Σ) bd.
+  by move: (nth_error_forallb Hj (cofix_typed_consts _ _ _ _ _ Hct)) => /andP [].
+have Hlen := Forall2_length Hρ.
+(* the environment of the bodies, at depth [K + n] *)
+set ρ' := List.rev (fresh K n) ++ ρ.
+set σ' := List.rev (Translate.rels n) ++ map (lift0 n) σ.
+have Hρ' : Forall2 (den Σ (K + n)) ρ' σ'.
+  apply: Forall2_app; first exact: Forall2_rev (den_fresh Σ K n).
+  exact: den_lift_all.
+have Hoρ' : forallb (ok (K + n)) ρ'.
+  rw /ρ' forallb_app forallb_rev ok_fresh //.
+  by apply: forallb_ok_mono Hoρ; lia.
+have Hsρ' : forallb swok ρ' by rw /ρ' forallb_rev_app swok_fresh Hsρ.
+split.
+- (* a body without parameters: the body of the term, at the variables of the block *)
+  move=> b Hdec.
+  have [_ Hob] := cofix_body_code_decompose _ _ _ _ Hcode Hdec.
+  rw /= lift0_id in Hob.
+  have Hcb := closedL_decompose _ _ _ _ Hclb Hdec; rw /= Nat.add_0_r in Hcb.
+  have Es : Otr.otr Σ (lift n (0 + n + #|σ|) (dbody dd)) b.
+    by apply: otr_lift Hob; rw (_ : 0 + n + #|σ| = #|ρ| + #|defs|) // /n; lia.
+  have Esub := subst_peel σ n 0 (dbody dd).
+  have Hty' : Σ ;;; Ξ' |- subst σ' 0 (lift n (0 + n + #|σ|) (dbody dd)) :
+      lift0 n (subst σ 0 (dtype dd)).
+    by rw /σ' Esub.
+  apply: (not_wrong_ren_sl Σ wfΣ Hcc Hccons Hmk sl (fun l => (K + n) - S l) Ξ' ρ' b _ σ' _ _ Es _
+    Hty').
+  + exact: slots_Hsl_K Σ wfΣ sl Ξ' (K + n) HΞ' Hsl'.
+  + exact/Forall2_den_reindex.
+  + by rw /ρ' length_app List.length_rev length_fresh; move: Hcb; rw Nat.add_comm.
+  + exact: consts_decompose Hkbd Hdec.
+  + by move: Hoρ'; rw ok_split => /andP [].
+  + exact: forallb_swok_fixok.
+- (* the closure or the value: the eta-expansion of the body along its type *)
+  move=> vb Hvb.
+  have /andP [Hpi _] := Hrok.
+  have Hot : Otr.otr Σ (Translate.eta_prod (lift0 n (dtype dd)) (dbody dd)) bd.
+    by apply: cofix_body_code_eta Hcode; rw LiftL.prod_arity_lift.
+  have Hty' : Σ ;;; Ξ' |- subst σ n (Translate.eta_prod (lift0 n (dtype dd)) (dbody dd)) :
+      lift0 n (subst σ 0 (dtype dd)).
+    by rw eta_prod_subst //; apply: VmInv.eta_prod_typing.
+  have [c [Hr [Hd Hok]]] := cofix_body_den Σ wfΣ Hcc Hmk Ξ' K n ρ σ _ (ty, bd) vb HΞ' Hρ Hoρ
+    Hclb Hot (cofix_body_of_ok Σ _ _ _ Hvb) (wt_in_of _ _ _ (iswelltyped Hty')).
+  have Hsw : swok vb.
+  { inversion Hvb as [ty' bd' ids b Hdec Hne|ty' bd' b v Hdec He]; subst.
+    + by rw swok_clos Hsρ' /=; exact: (consts_decompose _ _ _ _ Hkbd Hdec).
+    + exact: (eval_ok_swok _ Hccons).1 _ _ _ He Hsρ' (consts_decompose _ _ _ _ Hkbd Hdec). }
+  apply: typed_vready => //.
+  + exists Ξ', c; split => //; split => //; split => //.
+    exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped Hty') Hr.
+  + exact: swok_fixok.
+Qed.
+
+End CofixReady.
+
 
 (** ** The stack of an accumulator, and head normal forms *)
 
@@ -655,21 +816,42 @@ apply: (cfixw _ _ _ _ _ _ _ _ _ _ _ _ vts1 vts2 Hrarg Hvt1 Hvt2).
 - rw Hl1 in IHf; exact: (IHf _ _ _ _ _ Hs1' Hs2' Hb1 Hb2).
 Qed.
 
-(** The node [ccofix3]: two blocks of cofixpoints. Needed: the position
-    [i] of [current_cofix3] is the index of the L1 cofixpoints (the
-    closures of the bodies of a block have distinct code pointers); the
-    types run by [Vm.reduce_cofix] evaluate in L1 (a converse of
-    [ReentryFix.cofixtype_reentry], as [ConvL3Fix.fixtype_back], with
-    progress from typing, as [ReadyFix.fix_type_reentry]) and read as
-    their values ([ReentryFix.cofixtype_reentry_l3]); each body applied
-    to its fresh self accumulator ([mk_cofix_body3]) has an L1 value
-    ([ConvM.cofix_body_ok]: from typing and a converse of the machine run
-    of [ConvM.machine_cofix_body]) that the result reads as
-    ([ConvM.machine_cofix_body_of_ok]), and is ready at [k + n]. The last
-    two are blocked as [ConvM.machine_cofix_body_of_ok] is: the run of a
-    body, with the cell of its self accumulator, is outside the simulation
-    (theories/Compile/Sim.v: [Sim.cell_okW], [vrelW]), so neither direction
-    between it and L1 is available. *)
+(** The node [ccofix3]: two blocks of cofixpoints. Proved pieces: the
+    types run by [Vm.reduce_cofix] evaluate in L1 and read as their
+    values ([ConvL3Fix.cofix_type_run], with [ConvL3Fix.read_cofix_types]
+    for the type vector, and progress and readiness from typing by
+    [cofix_type_reentry]); a body without parameters run by the machine
+    from [cofix_body_state] evaluates in L1 ([ConvM.cofix_body_back],
+    [ConvM.cofix_body_back_accu_ok], progress by [cofix_body_reentry]);
+    the L1 value of a body ([ConvM.cofix_body_ok]) is ready at [k + n]
+    ([cofix_body_reentry]) and the machine computes it
+    ([ConvM.machine_cofix_body_of_ok]).
+
+    Open: the statement is not provable from the invariants as they
+    stand, which allow snapshots no run of the VM builds:
+    - the position [i] of [current_cofix3] compares words, but [Repr]
+      does not track sharing: the closure of the body [j] read from the
+      accumulator [l0 + j] need not be the word [cf], and two
+      cofixpoints of a block may share a label ([Sim.cofix_code] does not
+      make the labels of a block distinct). With [defs = [d; d]],
+      [lbls = [lb; lb]] and the L1 index [1], [cfs = [cf; cf]] satisfies
+      every hypothesis with [i = 0];
+    - [Sim.cofix_code] does not give [#|tcs| = #|defs|] (only
+      [Sim.sim_cofix] has it, and does not record it), so neither
+      [#|defs1| = #|defs2|] nor the alignment of [tys] and [bds] with the
+      cofixpoints follows;
+    - the accumulators [l0 + j] of a block each carry their own
+      [Sim.cofix_cellW] (labels, free variables, type vector), not those
+      of [cf]: the closure [be] of [mk_cofix_body3] (the code of the body
+      read from the accumulator [l0 + j], the environment of [cf]) is not
+      an instance of [Sim.cofix_body_at];
+    - [mk_cofix_body3] (Refine/ConvL3.v) does not require [be], [bat] and
+      [bs] to be fresh in [h0] (unlike [branch_arg3]), so [bs] may be a
+      cell of the snapshot, and [ConvM.machine_cofix_body] cannot be
+      matched with the L3 run.
+    The fixes belong to Compile/Sim.v ([cofix_code]: [#|tcs| = #|defs|]
+    and distinct labels; [cofix_cellW]: one block for all the
+    accumulators of a block) and Refine/ConvL3.v (freshness in [mcb]). *)
 Lemma ccofix3_typed k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2 :
   read_cofix (rs_side ge R1) h1 cf1 fs1 tcs1 cfs1 -> read_cofix (rs_side ge R2) h2 cf2 fs2 tcs2 cfs2 ->
   current_cofix3 cf1 cfs1 i -> current_cofix3 cf2 cfs2 i ->
@@ -683,7 +865,7 @@ Lemma ccofix3_typed k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1
   P_tys k tys1 tys2 -> P_tys (k + length tcs1) bds1 bds2 ->
   P_cofix k h1 cf1 h2 cf2.
 Proof.
-(* TODO cofix Main: open (see above). *)
+(* TODO cofix Main: open, the invariants are too weak (see above). *)
 Admitted.
 
 (** ** The refinement *)
