@@ -11,6 +11,11 @@ From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
+From VMC.Repr Require Import ModelCofix.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
+From VMC.Repr Require Import ModelFix.
+From VMC.Repr Require Import ModelCofix.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
@@ -25,6 +30,8 @@ From VMC.Repr Require Import RulesSave.
 From VMC.Repr Require Import RulesMsb.
 From VMC.Repr Require Import RulesAccu.
 From VMC.Repr Require Import RulesProj.
+From VMC.Repr Require Import RulesForce.
+From VMC.Repr Require Import RulesCoStep.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_ext.c]. *)
@@ -51,7 +58,7 @@ Section proof_step_PROJ.
     all: try by vm_solve.
     all: try by vm_side2.
     all: try by vm_accu_side.
-    all: try by vm_proj_side.
+    all: try by vm_proj_co_side.
     all: print_sidecondition_goal "step_PROJ".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PROJ".
   Qed.

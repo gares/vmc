@@ -36,6 +36,7 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [RulesSave.v](RulesSave.v) | Lithium rules and tactics for the part of MAKESWITCHBLOCK that saves the stack (`rocq_makeswitchblock_save`). |
 | [RulesAccu.v](RulesAccu.v) | Automation for MAKEACCU. |
 | [RulesProj.v](RulesProj.v) | Automation for PROJ. |
+| [RulesCoStep.v](RulesCoStep.v) | Automation for the case on the atom of MAKESWITCHBLOCK and PROJ (`step_MAKESWITCHBLOCK`, `rocq_proj_accu`, `step_PROJ`): `vm_tag_case` (the precondition of the case taken), `co_run_y`, `co_run_z_gc`, `co_run_z` (their postcondition `co_run`), `vm_co_side`, `vm_proj_co_side`. |
 | [RulesFix.v](RulesFix.v) | Lithium rules for pointers into the middle of a heap block, as in blocks of fixpoints. |
 | [RulesGrabrec.v](RulesGrabrec.v) | Automation for GRABREC, in `vm_fix.c`. |
 | [RulesForce.v](RulesForce.v) | Automation for forcing a cofixpoint, in `vm_force.c`: `vm_force_side` (the `handler_z` side conditions, the closure of the body and its code). |

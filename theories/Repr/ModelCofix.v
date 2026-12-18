@@ -344,3 +344,27 @@ Proof.
   move=> H Hop. inversion H; subst; cbn [st_stack]; try (by case: Hop); try (by right).
   all: left; rw /= length_app /=; lia.
 Qed.
+
+(** ** The handlers of MAKESWITCHBLOCK and PROJ with their cofixpoint cases
+
+    What the C of these handlers (c/src/vm_ext.h) guarantees, whatever
+    the case: collections, a step of [handler_co], collections (forcing
+    a cofixpoint ends with the collection of [check_stack]; the other
+    cases collect before the step). *)
+Definition co_run (prog : list Z) (acc : Z) (gdp : iroots) (op : opcode) (σ σ2 : state) : Prop :=
+  ∃ σa σb, rtc (gc_step_full gdp) σ σa ∧ handler_co prog acc gdp op σa σb ∧
+    rtc (gc_step_full gdp) σb σ2.
+
+(** What PROJ needs of the block [Block tg fs] of [accu] at [pc]
+    (operand [n]), by case on [Is_accu] and on the tag [t] of the atom of
+    an accumulator: the field read; nothing more for an atom that is not
+    a cofixpoint; for a cofixpoint, the closure of its body and the bounds
+    of [c_ok_z]; for an evaluated one, its value. *)
+Definition proj_pre_co (h : gmap blk block) (b : blk) (tg : Z) (fs : list word) (n pc x : Z) : Prop :=
+  (tg ≠ Closure_tag → (Z.to_nat n < length fs)%nat) ∧
+  (tg = Closure_tag → ∃ bat t afs, fs !! 2%nat = Some (WPtr bat) ∧ h !! bat = Some (Block t afs) ∧
+     0 ≤ t < 256 ∧
+     (t = Atom_cofix_tag → ∃ f bf k bl c, 1 ≤ pc ∧ b ≠ bat ∧ afs !! 0%nat = Some f ∧ f = ptr_word bf k ∧
+        0 ≤ k ∧ h !! bf = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
+        Z.of_nat (length fs) ≤ 2 ^ 31 + 1 ∧ 0 ≤ x ≤ tagged_max) ∧
+     (t = Atom_cofixevaluated_tag → ∃ r, 1 ≤ pc ∧ afs !! 1%nat = Some r)).
