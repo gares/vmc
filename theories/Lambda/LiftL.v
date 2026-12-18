@@ -640,6 +640,15 @@ Proof. by case: t => // *; case: T. Qed.
 Lemma eta_expand_syn_nolam t T : ~~ isLambda t -> eta_expand_syn T t = eta_prod T t.
 Proof. by case: t => // *; case: T. Qed.
 
+(** Nothing is added to a body that has as many abstractions as its type
+    has products. *)
+Lemma eta_expand_syn_id t : forall T, lam_arity t = prod_arity T -> eta_expand_syn T t = t.
+Proof.
+elim: t; try (by move=> *; rw eta_expand_syn_nolam // eta_prod_0).
+move=> na A _ b IHb T; case: T => //= na' A' B [E].
+by rw IHb.
+Qed.
+
 (** [Translate.lambda_of_cofix_body] is the translation of the expanded
     body. *)
 Lemma lambda_of_cofix_body_eq t T :
