@@ -50,6 +50,7 @@ From VMC.Lambda Require Otr LiftL ClosProd.
 From VMC.Main Require VrelMono.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
+From stdpp Require fin_maps.
 Import ListNotations.
 
 (** ** Readiness is kept under more fresh variables *)
@@ -588,7 +589,8 @@ Qed.
     closure [Sim.cofix_clos] of the body of the cofixpoint ([Sim.cell_okW],
     forced or not). [cofix_cf_reads] is what [conv_cofix3] needs of it: the
     block of cofixpoints it comes from, whose cofixpoints are the cells
-    [l0 ..] of the world. *)
+    [l0 ..] of the world, and whose cells hold the closures of its bodies
+    ([Sim.cofix_block]). *)
 Definition cofix_cf_reads (R : rside) sl X h (cf : Model.word) ρ defs i : Prop :=
   exists lbls tcs FVT fvs l0 lb,
     cofix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) defs lbls tcs FVT /\
@@ -597,7 +599,8 @@ Definition cofix_cf_reads (R : rside) sl X h (cf : Model.word) ρ defs i : Prop 
        nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl (sn_W X) v w) /\
     (forall j, j < #|defs| -> nth_error (sn_W X) (l0 + j) = Some (Vcofix ρ defs j [])) /\
     nth_error lbls i = Some lb /\
-    rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) cf.
+    rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) cf /\
+    cofix_block (prog_lpos ge (rs_lam R)) (sn_sto X) #|defs| l0 fvs tcs lbls.
 
 Definition whd_cofix_ok (R : rside) sl X h (d : whd3) (v : value) : Prop :=
   match d with
@@ -616,15 +619,311 @@ inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl|]; subst.
 inversion Hx as [| | | | | | | | |l' b' Hlb]; subst.
 have [cl0 [wa [ws [Hcl0 [Hb' [Hwat Hws]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
-have [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [_ [Hcc [Hwf [HFV [HW0 [Hlb' Hat]]]]]]]]]]]]]] :=
-  cell_cofix ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl
+have [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [_ [Hcc [Hwf [HFV [HW0 [Hlb' [Hat Hblk]]]]]]]]]]]]]]] :=
+  cell_cofix_block ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl
     (ccode Σ) (sn_W X) (sn_sto X) l ρ defs i args (si_sto _ _ _ _ _ _ _ _ _ _ Hs) Hl.
 rw Hcl in Hcl0; case: Hcl0 => ?; subst cl0.
 move: Hb'; rw Hb => -[*]; subst.
-exists lbls, tcs, FVT, fvs, l0, lb; do 5 (split => //).
+exists lbls, tcs, FVT, fvs, l0, lb; do 5 (split => //); split => //.
 case: Hat => [E|[r [w1 [E _]]]]; rw E in Hwat;
   inversion Hwat as [| |t0 fs0 b0 ws0 Hb0 Hfs0 _| | | | | | |]; subst;
   move: Hb0; rw Hba => -[_ Efs]; subst; by inversion Hfs0.
+Qed.
+
+(** ** The blocks of cofixpoints *)
+
+(** The closure of the body of a cofixpoint, as a word: its code is the
+    position of the body. *)
+Lemma rrepr_clos_code (R : rside) X h p info env b :
+  rrepr R X h (Values.Vclos (Values.Cpos p) info env) (Model.WPtr b) ->
+  exists ws, base.lookup b h = Some (Model.Block Model.Closure_tag (Model.WCode p :: ws)).
+Proof.
+move=> Hx; inversion Hx; subst.
+match goal with H : Repr.repr_cp _ _ _ |- _ => move: H => /= ? end; subst.
+by eexists; eassumption.
+Qed.
+
+(** The closures [cfs] that [read_cofix] reads from the accumulators of a
+    block ([cofix_block]: the cells [l0 ..] of the store) are the
+    closures of the bodies of the block. *)
+Lemma cofix_cfs_reads (R : rside) sl X h cw fs tcs3 cfs n l0 fvs tcs lbls c0 c1 ws j cfj :
+  rsnap ge (ccode Σ) R sl X h -> read_cofix (rs_side ge R) h cw fs tcs3 cfs ->
+  fs = Model.WCode c0 :: Model.WInt c1 :: ws ->
+  Forall2 (rrepr R X h) (map Values.Vref (seq l0 n) ++ fvs ++ [Values.Vcodes tcs]) ws ->
+  cofix_block (prog_lpos ge (rs_lam R)) (sn_sto X) n l0 fvs tcs lbls -> #|lbls| = n ->
+  base.lookup j cfs = Some cfj -> j < n ->
+  exists lbj, nth_error lbls j = Some lbj /\
+    rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) n l0 fvs tcs lbj) cfj.
+Proof.
+move=> Hs Hrc Efs Hws [_ [_ Hblk]] Hlen Hj Hjn.
+destruct Hrc as [b fs tv tcs3 cfs Eb Hb Hlast Htv Hlc Hcfs]; subst fs.
+have [a [w [o [Ha Hw]]]] := Hcfs j cfj Hj.
+rw Nat.add_comm /= in Ha.
+have [x [Hx Hxa]] : exists x, nth_error (map Values.Vref (seq l0 n) ++ fvs ++ [Values.Vcodes tcs]) j
+    = Some x /\ rrepr R X h x a.
+  rw -Repr.nth_error_lookup_repr in Ha.
+  have [x [Hx Hxa]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ha Hws.
+  by exists x.
+move: Hx; rw nth_error_app1 ?length_map ?length_seq // nth_error_map nth_error_seq.
+case: Nat.ltb_spec => // _ [Ex]; subst x.
+have [lbj Hlbj] : exists lbj, nth_error lbls j = Some lbj.
+  case E: (nth_error lbls j) => [lbj|]; first by exists lbj.
+  by move/nth_error_None: E; lia.
+exists lbj; split => //.
+have [clj [Hclj Hat]] := Hblk _ _ Hlbj.
+inversion Hw as [| | | | | | | | |b0 c f1 ba args3 t cw' fa Hb0 Hia Hba Ht]; subst.
+inversion Hxa as [| | | | | | | | |l' b' Hlb]; subst.
+have [cl0 [wa [ws0 [Hcl0 [Hb' [Hwat Hws0]]]]]] :=
+  Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
+rw Hcl0 in Hclj; case: Hclj => ?; subst cl0.
+move: Hb'; rw Hb0 => -[*]; subst.
+move: Hat; case: (Values.cell_atom clj) Hwat => //= t0 [|f0 fs0] //= Hwat [Ef]; subst f0.
+inversion Hwat as [| |? ? b1 ws1 Hb1 Hfs1 _| | | | | | |]; subst.
+move: Hb1; rw Hba => -[_ Efs]; subst.
+by inversion Hfs1.
+Qed.
+
+(** The position [i] of [current_cofix3] is the index of the cofixpoint:
+    the bodies of a block start at distinct positions. *)
+Lemma current_cofix_index (R : rside) sl X h cw fs tcs3 cfs n l0 fvs tcs lbls ws i i1 lb :
+  rsnap ge (ccode Σ) R sl X h -> read_cofix (rs_side ge R) h cw fs tcs3 cfs ->
+  fs = Model.WCode (prog_lpos ge (rs_lam R) lb) :: Model.WInt Values.closure_info :: ws ->
+  Forall2 (rrepr R X h) (map Values.Vref (seq l0 n) ++ fvs ++ [Values.Vcodes tcs]) ws ->
+  cofix_block (prog_lpos ge (rs_lam R)) (sn_sto X) n l0 fvs tcs lbls -> #|lbls| = n ->
+  nth_error lbls i1 = Some lb ->
+  current_cofix3 cw cfs i -> #|cfs| = n -> i = i1.
+Proof.
+move=> Hs Hrc Efs Hws Hblk Hlen Hlb [Hi _] Hcn.
+have Hin : i < n by rw -Hcn; move: Hi; rw -Repr.nth_error_lookup_repr => /nth_error_Some_length.
+have [lbi [Hlbi Hxi]] := cofix_cfs_reads R sl X h cw fs tcs3 cfs n l0 fvs tcs lbls _ _ ws i cw
+  Hs Hrc Efs Hws Hblk Hlen Hi Hin.
+have [b Eb] : exists b, cw = Model.WPtr b by destruct Hrc; eexists; eassumption.
+subst cw.
+have [ws' Hb] := rrepr_clos_code _ _ _ _ _ _ _ Hxi.
+inversion Hrc as [b' fs' tv tcs3' cfs' Eb Hb' Hlast Htv Hlc Hcfs]; subst.
+case: Eb => ?; subst b'.
+rw Hb in Hb'; case: Hb' => Ep _.
+have [_ [Hnd _]] := Hblk.
+apply: (proj1 (NoDup_nth_error _) Hnd); first by rw length_map; lia.
+by rw !nth_error_map Hlbi Hlb /= Ep.
+Qed.
+
+(** ** The bodies of a block of cofixpoints *)
+
+Lemma not_cell_ins (m : Repr.locmap) l b0 b :
+  Repr.not_cell m b -> b <> b0 -> Repr.not_cell (base.insert l b0 m) b.
+Proof.
+move=> Hn Hne l'; case: (Nat.eq_dec l' l) => [->|Hl].
+- by rw stdpp.fin_maps.lookup_insert_eq => -[E]; apply: Hne.
+- by rw stdpp.fin_maps.lookup_insert_ne //; congruence.
+Qed.
+
+(** [fresh_repr] for the location map of a snapshot extended with the
+    self accumulator [bs] of [mk_cofix_body3]: the blocks of the fresh
+    variables are not [bs]. *)
+Lemma fresh_repr_self (R : rside) sl X h0 k ws l bs bat :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R sl X h0 -> fresh_ok D (rs_side ge R) h0 k ws ->
+  base.lookup bs h0 = Some (Model.Block Model.Closure_tag [Model.WCode (rs_acc R); Model.WInt 2; Model.WPtr bat]) ->
+  base.lookup bat h0 = Some (Model.Block Model.Atom_cofix_tag [Model.WInt 0]) ->
+  exists xs, Forall2 (Repr.repr_val (rs_acc R) (rs_fw R) (base.insert l bs (sn_m X)) h0) xs ws /\
+    Forall2 (rs_vrel ge R sl (sn_W X)) (fresh k #|ws|) xs.
+Proof.
+move=> Hok Hs + Hbs Hbat; elim: ws k => [|w ws IH] k /=; first by exists [].
+move=> [[b [ba [p [-> [Hb [Hba [Hp Hpok]]]]]]] /IH [xs [Hxs Hvs]]].
+have [key [Ep Ek]] := so_rel_fw _ _ _ _ Hok _ _ _ Hp; subst p.
+have Hbb : b <> bs.
+  by move=> E; subst b; move: Hb; rw Hbs => -[E]; subst ba; rw Hbat in Hba.
+have Hbab : ba <> bs by move=> E; subst ba; rw Hbs in Hba.
+exists (Values.accu_of (Values.atom_id key) [] :: xs); split; constructor => //.
+- have Hnb := rel_accu_not_cell _ _ _ _ _ _ _ _ _ Hs Hb Hba.
+  have Hnba := rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hba ltac:(by []).
+  apply: Repr.RClos Hb _ _ (not_cell_ins _ _ _ _ Hnb Hbb) => //.
+  constructor => //.
+  apply: Repr.RBlock Hba _ (not_cell_ins _ _ _ _ Hnba Hbab).
+  constructor => //; apply: Repr.RForeign.
+  move: Hpok; rw /rel_payload_ok /Repr.fgn_ok.
+  case: (rs_fw R key) => //= bp [bl [Hbl Ht]]; split; first by exists bl.
+  case: bl Hbl Ht => t fs /= Hbl Ht.
+  apply: not_cell_ins (rsnap_not_cell_tag _ _ _ _ _ _ _ _ _ Hs Hbl Ht) _.
+  by move=> E; subst bp; move: Hbl; rw Hbs => -[E _]; apply: Ht.
+- apply: Sim.vr_accu => //; apply: Sim.ar_rel => // kn Ekn; subst key.
+  exact: so_const_norel _ _ _ _ Hok _ _ _ Hp.
+Qed.
+
+(** The body [j] of a block of cofixpoints that [mk_cofix_body3] runs:
+    the run is the machine's run from [ConvM.cofix_body_state], in the
+    snapshot extended with the self accumulator; the body, if it has no
+    parameters, evaluates ([ConvM.cofix_body_back]), and the result reads
+    as its value ([ConvM.machine_cofix_body_of_ok]). *)
+Lemma cofix_body_run (R : rside) sl X h cw ρ defs i lbls tcs FVT fvs l0 lb fs tcs3 cfs k j ty bd
+    lbj h1 r :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R sl X h ->
+  cofix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) defs lbls tcs FVT ->
+  wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) -> exists v w,
+     nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl (sn_W X) v w) ->
+  rrepr R X h (cofix_clos (prog_lpos ge (rs_lam R)) #|defs| l0 fvs tcs lb) cw ->
+  read_cofix (rs_side ge R) h cw fs tcs3 cfs ->
+  nth_error defs j = Some (ty, bd) -> nth_error lbls j = Some lbj ->
+  mk_cofix_body3 D (rs_side ge R) h k fs #|defs| (prog_lpos ge (rs_lam R) lbj) h1 r ->
+  (forall b, decompose_Llam bd = ([], b) ->
+     ~ SimBack.wrong (ccode Σ) sl (List.rev (fresh k #|defs|) ++ ρ) b) ->
+  exists vb, cofix_body_ok Σ (List.rev (fresh k #|defs|) ++ ρ) (ty, bd) vb /\
+    exists X', rsnap ge (ccode Σ) R sl X' h1 /\ rreads ge R sl X' h1 r vb.
+Proof.
+move=> Hok Hs Hcc Hwf HFV Hx Hrc Hd Hl Hmcb Hnw.
+have [_ [b [ws [Ecw [Efs Hws]]]]] := read_cofix_types ge R X h cw #|defs| l0 fvs tcs lb fs tcs3 cfs Hx Hrc.
+subst fs.
+case: Hmcb => h0 rels be bat bs h1' r' Hsub Hbe Hbat Hbs Hne Hfr Hlr Hbe0 Hbat0 Hbs0 Hrun.
+set n := #|defs| in Hlr Hbe0 Hws *.
+set lpos := prog_lpos ge (rs_lam R) in Hx Hbe0 Hws *.
+set σ := sn_sto X.
+set m := sn_m X.
+have Hsi : Repr.store_inv (rs_acc R) (rs_fw R) m h σ := si_cells _ _ _ _ _ _ _ _ _ _ Hs.
+(* the heap without the self accumulator *)
+set hA := base.delete bs h0.
+have HsubA : base.subseteq h hA.
+  apply/stdpp.fin_maps.map_subseteq_spec => b' x Hb'.
+  rw /hA stdpp.fin_maps.lookup_delete_ne; first exact: stdpp.fin_maps.lookup_weaken Hb' Hsub.
+  by move=> E; subst b'; rw Hbs in Hb'.
+have Hbat_bs : bat <> bs by move=> E; subst bat; rw Hbs0 in Hbat0.
+have HsiA := Repr.store_inv_weaken _ _ _ _ _ _ HsubA Hsi.
+have Hatom : Repr.repr_val (rs_acc R) (rs_fw R) m hA
+    (Values.Vblock Values.atom_cofix_tag [val_unit]) (Model.WPtr bat).
+{ apply: (Repr.RBlock _ _ _ _ _ _ _ [Model.WInt 0]).
+  - by rw /hA stdpp.fin_maps.lookup_delete_ne; [exact: Hbat0|congruence].
+  - by constructor; [exact: Repr.RInt|constructor].
+  - exact: Repr.store_inv_fresh _ _ _ _ _ _ Hsi Hbat. }
+have [Hsi0 [Hext Hmm]] := Repr.store_inv_alloc_cell (rs_acc R) (rs_fw R) m hA σ bs
+  (Values.Vblock Values.atom_cofix_tag [val_unit]) [] (Model.WPtr bat) [] HsiA
+  (stdpp.fin_maps.lookup_delete_eq _ _) Hatom (Forall2_nil _).
+have Eh0 : base.insert bs (Model.Block Model.Closure_tag
+    [Model.WCode (rs_acc R); Model.WInt Values.closure_info; Model.WPtr bat]) hA = h0.
+  exact: stdpp.fin_maps.insert_delete_id Hbs0.
+rw Eh0 in Hsi0 Hext.
+set m0 := base.insert (length σ) bs m in Hsi0 Hext Hmm.
+have Hext0 : forall v w, rrepr R X h v w -> Repr.repr_val (rs_acc R) (rs_fw R) m0 h0 v w.
+  by move=> v w H; apply: Hext; exact: Repr.repr_val_weaken HsubA H.
+(* the fresh variables *)
+have [xs [Hxs Hvs]] := fresh_repr_self R sl X h0 k rels (length σ) bs bat Hok
+  (rsnap_weaken _ _ _ _ _ _ _ Hsub Hs) Hfr Hbs0 Hbat0.
+rw Hlr in Hvs.
+(* the closure of the body: the fresh variables, then the free variables *)
+have [ws1 [ws2 [Hws1 [Hws2 Ews]]]] := Forall2_app_inv_l _ _ Hws; subst ws.
+have Hl1 : #|ws1| = n by rw -(Forall2_length Hws1) length_map length_seq.
+have Hws2' : Forall2 (Repr.repr_val (rs_acc R) (rs_fw R) m0 h0) (fvs ++ [Values.Vcodes tcs]) ws2.
+  by elim: Hws2 => [|v w vs ws' Hvw _ IH]; constructor => //; exact: Hext0.
+have Ebe : base.lookup be h0 = Some (Model.Block Model.Closure_tag
+    (Model.WCode (lpos lbj) :: Model.WInt Values.closure_info :: rels ++ ws2)).
+  by rw Hbe0 /= -Hl1 skipn_all_app.
+have Hclos : Repr.repr_val (rs_acc R) (rs_fw R) m0 h0
+    (Values.Vclos (Values.Cpos (lpos lbj)) Values.closure_info (xs ++ fvs ++ [Values.Vcodes tcs]))
+    (Model.WPtr be).
+{ apply: (Repr.RClos _ _ _ _ _ _ _ _ _ (rels ++ ws2) Ebe) => //.
+  - exact: (@Forall2_app _ _ _ xs (fvs ++ [Values.Vcodes tcs]) rels ws2 Hxs Hws2').
+  - exact: not_cell_ins _ _ _ _ (Repr.store_inv_fresh _ _ _ _ _ _ Hsi Hbe) Hne. }
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) m0
+    (apply_st (rs_side ge R) (lpos lbj) (Model.WPtr be) [Model.WPtr bs] h0)
+    (cofix_body_state lpos (rs_stop R) lbj xs fvs tcs [] σ).
+{ constructor => /=.
+  - by [].
+  - constructor.
+    + by apply: Repr.RRef; rw /m0 stdpp.fin_maps.lookup_insert_eq.
+    + by rw ?app_nil_r; repeat constructor.
+  - exact: Hclos.
+  - exact: Hclos.
+  - by [].
+  - exact: Hsi0. }
+have Hgd0 : SimSwitch.repr_gd (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_gdp R) m0 h0.
+  apply: (SimSwitch.repr_gd_ext _ _ _ _ _ _ _ (fun v w _ H => Hext v w H)).
+  exact: SimSwitch.repr_gd_weaken _ _ _ _ _ _ HsubA (si_gd _ _ _ _ _ _ _ _ _ _ Hs).
+have Hcs := rsnap_consts ge (ccode Σ) R sl X h Hs.
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
+have Hacc := cofix_body_back_accu_ok ge (rs_prog ge R) (pg_globals (rs_P ge R)) lpos (rs_ak R) sl
+  (ccode Σ) (sn_W X) Hcs ρ k defs i lbls tcs FVT fvs j ty bd lbj xs (rs_stop R) [] σ Hcc Hwf HFV Hd Hl
+  Hvs Hnw (so_stop _ _ _ _ Hok) Hsto.
+move: Hrun => [σ1 [Hrun [Hfin Eh]]]; subst h1'.
+have [s' [Hstar Hfinal]] := run_final ge D (ccode Σ) R (mk_snap (sn_W X) σ m0) _ _ _ _ Hok Hload Hgd0
+  Hrun Hfin Hacc.
+(* the value of the body *)
+have [vb [Hcbs Hcbo]] : exists vb,
+    cofix_body_sl (ccode Σ) sl (List.rev (fresh k n) ++ ρ) (ty, bd) vb /\
+    cofix_body_ok Σ (List.rev (fresh k n) ++ ρ) (ty, bd) vb.
+{ case Eb: (decompose_Llam bd) => [[|id ids] b0].
+  - have [v Hv] := cofix_body_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) lpos (rs_ak R) sl
+      (ccode Σ) (sn_W X) Hcs ρ k defs i lbls tcs FVT fvs j ty bd b0 lbj xs (rs_stop R) [] σ s' Hcc Hwf
+      HFV Hd Hl Eb Hvs (Hnw _ Eb) Hsto Hstar Hfinal.
+    exists v; split; first exact: cbs_val Eb Hv.
+    exact: cbo_val Eb ((eval_sl_ok (ccode Σ) sl).1 _ _ _ Hv).
+  - by eexists; split; [apply: cbs_fun Eb _|apply: cbo_fun Eb _]. }
+have [X' [w [_ [Hs' [Hw Hvw]]]]] := machine_cofix_body_of_ok ge Σ (so_const_gd _ _ _ _ Hok) _ _ vb Hcbo
+  sl (rs_ak R) (rs_acc R) (rs_fw R) (rs_lam R) (rs_gdp R) X m0 ρ k defs i lbls tcs FVT fvs j lbj xs
+  (rs_stop R) [] (apply_st (rs_side ge R) (lpos lbj) (Model.WPtr be) [Model.WPtr bs] h0) σ1 r'
+  (rsnap_weaken _ _ _ _ _ _ _ Hsub Hs) erefl Hcc Hwf HFV Hd Hl Hvs Hcbs
+  (so_stop _ _ _ _ Hok) (so_acc _ _ _ _ Hok) (so_int32 _ _ _ _ Hok) Hgd0 Hload Hrun Hfin.
+by exists vb; split => //; exists X'; split => //; exists w.
+Qed.
+
+Lemma code_of_clos (R : rside) X h p info env w c :
+  rrepr R X h (Values.Vclos (Values.Cpos p) info env) w -> code_of h w = Some c -> c = p.
+Proof.
+move=> Hx; inversion Hx; subst.
+match goal with H : Repr.repr_cp _ _ _ |- _ => move: H => /= ? end; subst.
+by rw /code_of; match goal with H : base.lookup _ _ = Some _ |- _ => rw H end => -[].
+Qed.
+
+(** One side of [ccofix3]: the block read by [read_cofix] is the block of
+    the cofixpoint, its current cofixpoint is the cofixpoint, and the runs
+    of the types and of the bodies read as their L1 values. *)
+Lemma cofix_side (R : rside) sl X h cw ρ defs i1 args k fs tcs3 cfs i tys bds :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R sl X h ->
+  cofix_cf_reads R sl X h cw ρ defs i1 -> cofix_typed Σ sl k ρ defs i1 args ->
+  read_cofix (rs_side ge R) h cw fs tcs3 cfs -> current_cofix3 cw cfs i ->
+  Forall2 (fun tc hr => run3 (rs_side ge R) (fixtype_st tc cw h) hr.1 hr.2) tcs3 tys ->
+  Forall2 (fun cfj hr => exists c, code_of h cfj = Some c /\
+             mk_cofix_body3 D (rs_side ge R) h k fs (length tcs3) c hr.1 hr.2) cfs bds ->
+  length tcs3 = #|defs| /\ i = i1 /\
+  (exists vts, Forall2 (fun d vt => TCm ρ d.1 vt) defs vts /\
+     Forall2 (fun hr vt => exists X', rsnap ge (ccode Σ) R sl X' hr.1 /\ rreads ge R sl X' hr.1 hr.2 vt /\
+                vready Σ sl k vt) tys vts) /\
+  (exists vbs, Forall2 (CBm (List.rev (fresh k #|defs|) ++ ρ)) defs vbs /\
+     Forall2 (fun hr vb => exists X', rsnap ge (ccode Σ) R sl X' hr.1 /\ rreads ge R sl X' hr.1 hr.2 vb /\
+                vready Σ sl (k + #|defs|) vb) bds vbs).
+Proof.
+move=> Hok Hs [lbls [tcs [FVT [fvs [l0 [lb [Hcc [Hwf [HFV [_ [Hlb [Hx Hblk]]]]]]]]]]]] Hct Hrc Hcur
+  Hty Hbd.
+have [Htcs [b [ws [Ecw [Efs Hws]]]]] := read_cofix_types ge R X h cw #|defs| l0 fvs tcs lb fs tcs3 cfs
+  Hx Hrc.
+have [Hlt _] := Hblk.
+have Hll : #|lbls| = #|defs| by case: Hcc.
+have Hl3 : length tcs3 = #|defs| by rw -(Forall2_length Htcs).
+have Hlc : length cfs = length tcs3 by case: Hrc.
+have Ei := current_cofix_index R sl X h cw fs tcs3 cfs #|defs| l0 fvs tcs lbls ws i i1 lb Hs Hrc Efs Hws
+  Hblk Hll Hlb Hcur ltac:(by rw Hlc).
+split => //; split => //; split.
+- apply: Forall2_build2; first by rw -(Forall2_length Hty).
+  move=> j [ty bd] hr Ed Ehr.
+  have [tc [Etc Hrun]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hty.
+  have [Hnw Hvr] := cofix_type_reentry Σ wfΣ Hmk sl k ρ defs i1 args j ty bd Hct Ed.
+  have [vt [Hev [X' [_ [Hs' Hrd]]]]] := cofix_type_run ge D (ccode Σ) R sl X h cw ρ defs i1 lbls tcs FVT
+    fvs l0 lb fs tcs3 cfs j ty bd tc hr.1 hr.2 Hok Hs Hcc Hwf HFV Hx Hrc Ed Etc Hrun Hnw.
+  have Hev' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev.
+  exists vt; split; first by split => //; apply: (machine_cofixtype_of_ok ge Σ (so_const_gd _ _ _ _ Hok)).
+  by exists X'; do 2 (split => //); apply: Hvr.
+- apply: Forall2_build2; first by rw -(Forall2_length Hbd) Hlc.
+  move=> j [ty bd] hr Ed Ehr.
+  have [cfj [Ecfj [c [Hc Hmcb]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hbd.
+  have Hj : j < #|defs| by apply: nth_error_Some_length Ed.
+  have [lbj [Hlbj Hxj]] := cofix_cfs_reads R sl X h cw fs tcs3 cfs #|defs| l0 fvs tcs lbls _ _ ws j cfj
+    Hs Hrc Efs Hws Hblk Hll ltac:(by rw -Repr.nth_error_lookup_repr) Hj.
+  have Ec := code_of_clos _ _ _ _ _ _ _ _ Hxj Hc; subst c.
+  rw Hl3 in Hmcb.
+  have [Hnw Hready] := cofix_body_reentry Σ wfΣ Hmk sl k ρ defs i1 args j ty bd Hct Ed.
+  have [vb [Hcbo [X' [Hs' Hrd]]]] := cofix_body_run R sl X h cw ρ defs i1 lbls tcs FVT fvs l0 lb fs tcs3
+    cfs k j ty bd lbj hr.1 hr.2 Hok Hs Hcc Hwf HFV Hx Hrc Ed Hlbj Hmcb Hnw.
+  exists vb; split.
+  + by split => //; apply: (machine_cofix_body_of_ok ge Σ (so_const_gd _ _ _ _ Hok)).
+  + by exists X'; do 2 (split => //); apply: Hready.
 Qed.
 
 Variables (R1 R2 : rside).
@@ -816,42 +1115,19 @@ apply: (cfixw _ _ _ _ _ _ _ _ _ _ _ _ vts1 vts2 Hrarg Hvt1 Hvt2).
 - rw Hl1 in IHf; exact: (IHf _ _ _ _ _ Hs1' Hs2' Hb1 Hb2).
 Qed.
 
-(** The node [ccofix3]: two blocks of cofixpoints. Proved pieces: the
-    types run by [Vm.reduce_cofix] evaluate in L1 and read as their
-    values ([ConvL3Fix.cofix_type_run], with [ConvL3Fix.read_cofix_types]
-    for the type vector, and progress and readiness from typing by
-    [cofix_type_reentry]); a body without parameters run by the machine
-    from [cofix_body_state] evaluates in L1 ([ConvM.cofix_body_back],
-    [ConvM.cofix_body_back_accu_ok], progress by [cofix_body_reentry]);
-    the L1 value of a body ([ConvM.cofix_body_ok]) is ready at [k + n]
-    ([cofix_body_reentry]) and the machine computes it
-    ([ConvM.machine_cofix_body_of_ok]).
-
-    Open: the statement is not provable from the invariants as they
-    stand, which allow snapshots no run of the VM builds:
-    - the position [i] of [current_cofix3] compares words, but [Repr]
-      does not track sharing: the closure of the body [j] read from the
-      accumulator [l0 + j] need not be the word [cf], and two
-      cofixpoints of a block may share a label ([Sim.cofix_code] does not
-      make the labels of a block distinct). With [defs = [d; d]],
-      [lbls = [lb; lb]] and the L1 index [1], [cfs = [cf; cf]] satisfies
-      every hypothesis with [i = 0];
-    - [Sim.cofix_code] does not give [#|tcs| = #|defs|] (only
-      [Sim.sim_cofix] has it, and does not record it), so neither
-      [#|defs1| = #|defs2|] nor the alignment of [tys] and [bds] with the
-      cofixpoints follows;
-    - the accumulators [l0 + j] of a block each carry their own
-      [Sim.cofix_cellW] (labels, free variables, type vector), not those
-      of [cf]: the closure [be] of [mk_cofix_body3] (the code of the body
-      read from the accumulator [l0 + j], the environment of [cf]) is not
-      an instance of [Sim.cofix_body_at];
-    - [mk_cofix_body3] (Refine/ConvL3.v) does not require [be], [bat] and
-      [bs] to be fresh in [h0] (unlike [branch_arg3]), so [bs] may be a
-      cell of the snapshot, and [ConvM.machine_cofix_body] cannot be
-      matched with the L3 run.
-    The fixes belong to Compile/Sim.v ([cofix_code]: [#|tcs| = #|defs|]
-    and distinct labels; [cofix_cellW]: one block for all the
-    accumulators of a block) and Refine/ConvL3.v (freshness in [mcb]). *)
+(** The node [ccofix3]: two blocks of cofixpoints ([cofix_side] on each
+    side). The cofixpoint [i] that [current_cofix3] finds by comparing
+    the closures of the bodies is the cofixpoint of the L1 values: the
+    closure read from the accumulator [l0 + j] of the block is the closure
+    of the body [j] ([Sim.cofix_block]), and the bodies of a block start
+    at distinct positions. The types run by [Vm.reduce_cofix] evaluate in
+    L1 and read as their values ([ConvL3Fix.cofix_type_run], progress and
+    readiness by [cofix_type_reentry]); each body run by [mk_cofix_body3]
+    is the machine's run from [ConvM.cofix_body_state] in the snapshot
+    extended with the self accumulator ([cofix_body_run]): it evaluates in
+    L1 ([ConvM.cofix_body_back]), reads as its value
+    ([ConvM.machine_cofix_body_of_ok]) and is ready at [k + n]
+    ([cofix_body_reentry]). *)
 Lemma ccofix3_typed k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2 :
   read_cofix (rs_side ge R1) h1 cf1 fs1 tcs1 cfs1 -> read_cofix (rs_side ge R2) h2 cf2 fs2 tcs2 cfs2 ->
   current_cofix3 cf1 cfs1 i -> current_cofix3 cf2 cfs2 i ->
@@ -865,8 +1141,20 @@ Lemma ccofix3_typed k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1
   P_tys k tys1 tys2 -> P_tys (k + length tcs1) bds1 bds2 ->
   P_cofix k h1 cf1 h2 cf2.
 Proof.
-(* TODO cofix Main: open, the invariants are too weak (see above). *)
-Admitted.
+move=> Hrc1 Hrc2 Hcur1 Hcur2 Hn Hty1 Hty2 Hbd1 Hbd2 IHt IHb
+  sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2 Hr1 Hr2 Hct1 Hct2.
+have [Hl1 [Ei1 [[vts1 [Hvt1 Hrd1]] [vbs1 [Hvb1 Hbr1]]]]] :=
+  cofix_side R1 sl X1 h1 cf1 ρ1 defs1 i1 args1 k fs1 tcs1 cfs1 i tys1 bds1 HR1 Hs1 Hr1 Hct1 Hrc1 Hcur1
+    Hty1 Hbd1.
+have [Hl2 [Ei2 [[vts2 [Hvt2 Hrd2]] [vbs2 [Hvb2 Hbr2]]]]] :=
+  cofix_side R2 sl X2 h2 cf2 ρ2 defs2 i2 args2 k fs2 tcs2 cfs2 i tys2 bds2 HR2 Hs2 Hr2 Hct2 Hrc2 Hcur2
+    Hty2 Hbd2.
+have Hnd : #|defs1| = #|defs2| by rw -Hl1 -Hl2.
+split; first by rw -Ei1 -Ei2.
+apply: (ccofixw _ _ _ _ _ _ _ _ _ _ _ _ vts1 vts2 vbs1 vbs2 Hnd Hvt1 Hvt2 _ Hvb1 Hvb2).
+- exact: (IHt sl _ _ Hrd1 Hrd2).
+- rw Hl1 in IHb; rw -Hnd in Hbr2; exact: (IHb sl _ _ Hbr1 Hbr2).
+Qed.
 
 (** ** The refinement *)
 
