@@ -45,6 +45,8 @@ From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvM ConvL3Read ConvL3Code ConvL3Whd
   ConvL3Reentry ConvL3Sound ReadyDefs ReadyClos ReadySwitch ConvL3Back ReadyFix ConvL3Fix.
 From VMC.Lambda   Require Import Syntax Eval ConvLift Conv Denote OtrInst OptimizeCorrect Ctable CtableSound.
+From MetaRocq.PCUIC Require PCUICAstUtils PCUICInversion PCUICSR PCUICConversion PCUICValidity.
+From VMC.Lambda Require Otr LiftL ClosProd.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
@@ -239,20 +241,80 @@ Definition cofix_partial (defs : list (lambda * lambda)) (i : nat) (args : list 
 Definition eta_ok (v : value) : Prop :=
   forall ρ defs i args, v = Vcofix ρ defs i args -> cofix_partial defs i args.
 
-(** A typed cofixpoint applied to one more argument, a fresh variable, is
-    typed one level deeper: its type is a product
-    ([Progress.cofix_spine], [prod_ind] of the type of a cofixpoint). *)
-Lemma cofix_typed_fresh sl K ρ defs i args :
-  cofix_typed Σ sl K ρ defs i args -> cofix_partial defs i args ->
-  cofix_typed Σ sl (S K) ρ defs i (args ++ [fresh_var K]).
+(** The type of a cofixpoint with fewer arguments than the abstractions of
+    its body is a product: the body of a well-typed cofixpoint abstracts
+    exactly the products of its type ([Progress.cofix_value_facts]). *)
+Lemma cofix_partial_prod Γ ρ defs i args t T :
+  denote Σ (Vcofix ρ defs i args) t -> Σ ;;; Γ |- t : T -> cofix_partial defs i args ->
+  exists na A B, ∥ PCUICReduction.red Σ Γ T (tProd na A B) ∥.
 Proof.
-(* TODO cofix Main: the analogue of [ReadyFix.fix_eta_reentry] for a cofixpoint: from
-   [cofix_typed], the term [mkApps (tCoFix (msub σ mfix) i) ts] is well typed, its type
-   reduces to a product since [#|ts| < cofix_ar] ([Progress.cofix_spine],
-   [Progress.cofix_value_facts], [prod_ind]), so [app_rel0_typed] types it applied to
-   [tRel 0] in [Ξ ,, vass na A]; [ok] and [swok] of the extended value follow from
-   those of [args] ([ok_fresh], [swok_fresh]) and [#|args| + 1 <= cofix_ar]. *)
-Admitted.
+move=> Hden HT [ty [bd [ids [b [Hd [Hb Hlt]]]]]].
+inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+move: HT; rw /=.
+set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix => HT.
+have [dd Hdd] : exists dd, nth_error mfix i = Some dd.
+{ have := cofix_wt_nth Σ wfΣ _ _ _ _ (iswelltyped HT); rw /mfix' nth_error_map.
+  by case: (nth_error mfix i) => [dd|] // _; exists dd. }
+have [[ty' bd'] [Hnd [Hty [Hbd /andP [Hpi _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
+move: Hnd; rw Hd => -[? ?]; subst ty' bd'.
+have [ns [x [Ebd [Hns Hx]]]] := Hbd.
+have Ear : cofix_ar bd = #|ns| + cofix_ar x by move: Ebd => /= ->; exact: cofix_ar_mkLlam.
+have Hn' : nth_error mfix' i = Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd).
+  by rw nth_error_map Hdd.
+have Hpi' := prod_ind_subst σ0 _ Hpi.
+have Har := prod_arity_subst σ0 _ Hpi; rw -Hns in Har.
+have [_ _ hsp Hbody] := cofix_spine Σ wfΣ _ _ _ _ _ _ Hn' HT.
+have Hl := Otr.lam_like_subst _ σ0 (#|mfix| + 0 + #|ns|) _ _ (otr_cofix_ar Σ _ _ Hx).
+have H0 : cofix_ar x = 0.
+{ apply: (lam_like_saturated_ind Σ wfΣ _ _ _ _ Hbody).
+    by rw LiftL.prod_ind_lift.
+  rw LiftL.prod_arity_lift Har /=.
+  move: Hl; rw subst_mkApps subst_rels_ge; last lia.
+  by rw -commut_lift_subst_rec; last lia. }
+have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_it_mkProd _ Hpi'.
+move: hsp; rw /= E => hsp.
+have Hlt' : #|ts0| < context_assumptions Δ.
+  by move: Hlt; rw Hca Har -(cofix_ar_decompose _ _ _ Hb) Ear H0 -(Forall2_length Hargs); lia.
+have [na [A [B Hr]]] := ClosProd.typing_spine_partial_prod Σ wfΣ _ _ _ _ _ hsp Hlt'.
+by exists na, A, B; constructor; by case: Hr.
+Qed.
+
+(** A typed cofixpoint with fewer arguments than the abstractions of its
+    body, applied to one more argument, a fresh variable, is ready one
+    level deeper (as [ReadyFix.fix_eta_reentry]). *)
+Lemma cofix_fresh_vready sl K ρ defs i args :
+  cofix_typed Σ sl K ρ defs i args -> cofix_partial defs i args ->
+  vready Σ sl (S K) (Vcofix ρ defs i (args ++ [fresh_var K])).
+Proof.
+move=> Hct Hp; have [[Ξ [t [HK [Hdt [[T HT] Hsl]]]]] [Hof Hsf]] := Hct.
+have [na [A [B [Hred]]]] : exists na A B, ∥ PCUICReduction.red Σ Ξ T (tProd na A B) ∥.
+{ move: Hdt; rw /den /reindex /= => Hdt.
+  apply: cofix_partial_prod Hdt HT _.
+  by case: Hp => [ty [bd [ids [b [Hd [Hb Hlt]]]]]]; exists ty, bd, ids, b; rw length_map. }
+have Happ := app_rel0_typed Σ wfΣ _ _ _ _ _ (PCUICSR.type_reduction (wfΣ := wfΣ) HT Hred).
+set Ξ' := Ξ ,, vass na A in Happ.
+have HΞ' : #|Ξ'| = S K by rw /Ξ' /= HK.
+have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ sl Ξ [vass na A] (typing_wf_local Happ) Hsl.
+have /andP [Hcf Hlf] := Hof.
+have Hdf' : den Σ (S K) (Vcofix ρ defs i args) (lift0 1 t).
+  by have := den_lift Σ K 1 _ _ Hdt Hcf Hlf; rw Nat.add_1_r.
+have Hdv : Forall2 (den Σ (S K)) [fresh_var K] [tRel 0].
+  by have := den_fresh Σ K 1; rw Nat.add_1_r.
+have Hff : fixok (Vcofix ρ defs i args) := swok_fixok _ _ Hsf.
+have Hw : apply_ok (Vcofix ρ defs i args) [fresh_var K] (Vcofix ρ defs i (args ++ [fresh_var K])).
+{ case: Hp => [ty [bd [ids [b [Hd [Hb Hlt]]]]]].
+  by apply: ok_apply_cofix Hd Hb _ => //; rw length_app /=; lia. }
+have Hovs : forallb (ok (S K)) [fresh_var K] by have := ok_fresh (S K) K 1 ltac:(lia).
+have [t' [Hr' [Hd' Hok']]] := apply_den Σ wfΣ (ccode_soundness Σ wfΣ) Hmk Ξ' (S K) _ _ _ _ [tRel 0]
+  ((eval_ok_eval (ccode Σ)).2.2 _ _ _ Hw) Hdf' Hdv (ok_mono K (S K) _ ltac:(lia) Hof) Hovs
+  (wt_in_of _ _ _ (iswelltyped Happ)).
+apply: typed_vready => //.
+- exists Ξ', t'; do 2 (split => //); split.
+  + exact: welltyped_red Σ wfΣ _ _ _ (iswelltyped Happ) Hr'.
+  + exact: Hsl'.
+- exact: (eval_ok_fixok _ (ccode_consts Σ wfΣ)).2.2 _ _ _ Hw Hff erefl.
+- exact: (eval_ok_swok _ (ccode_consts Σ wfΣ)).2.2 _ _ _ Hw Hsf erefl.
+Qed.
 
 (** [apply_whd3]: one fresh variable, the eta case. *)
 Lemma eta_side_r (R : rside) sl X h k d h' r v :
@@ -294,10 +356,7 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R sl X h f v /\
     have [ty [bd [ids [b [Hd [Hb Hlt]]]]]] := Hp.
     exists (Vcofix ρ defs i (args ++ [fresh_var k])); split.
     + apply: sl_apply_cofix Hd Hb _ => //; rw length_app /=; lia.
-    + apply: rd_cofix; first exact: cofix_typed_fresh.
-      move=> v; rw in_app_iff => -[Hv|[<-|//]].
-      * by rw -Nat.add_1_r; exact: vready_weaken Σ wfΣ sl _ _ _ (Hya _ Hv).
-      * exact: vready_fresh. }
+    + exact: cofix_fresh_vready. }
 have [w [Hok1 Hy']] := Hw.
 have Hp := reentry_apply ge D (ccode Σ) R sl X h f v k 1 h' r w Hok Hf Hs Haf Hok1.
 exists w; split; last by [].
