@@ -109,6 +109,19 @@ value caml_alloc_shr(mlsize_t wosize, tag_t tag);
 [[rc::ensures("own l : w @ vmword<L>")]]
 void caml_initialize(value *fp, value val);
 
+/* Trusted specification of caml_modify (rocq_interp.c:966 and 1145, the
+   writes of CLOSURECOFIX and SETFIELD): the write of a field of a block of
+   the heap, whatever it held. A plain assignment *fp = val: the
+   generational collector is not modelled (theories/Repr/ModelCofix.v).
+   In OCaml 4.14 (memory.c) caml_modify stores val and, for a field of the
+   major heap, darkens the old value during marking and records the field
+   in the remembered set if val is young; it allocates nothing in the OCaml
+   heap and runs no collection (a full remembered set only requests a minor
+   collection, which runs at a later allocation or signal check, both
+   modelled as collections), so the layout is unchanged. */
+[[rc::parameters("L : vmlay", "l : loc", "w : word")]]
+[[rc::args("l @ &own<uninit<{value_ly}>>", "w @ vmword<L>")]]
+[[rc::ensures("own l : w @ vmword<L>")]]
 void caml_modify(value *fp, value val);
 
 /* The check_stack block of rocq_interprete (rocq_interp.c:611-643, OCaml
