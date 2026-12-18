@@ -234,7 +234,9 @@ Qed.
     body: L1 can apply it to one more ([Eval.apply_cofix]). A cofixpoint
     with all its arguments has an applied inductive type, and is applied
     to a fresh variable only when it is compared with a closure, which
-    typing excludes; L1 is stuck there ([wap_cofix_arity]), the VM is not. *)
+    typing excludes; L1 is stuck there ([wap_cofix_arity]), the VM is not,
+    and the L1 relation has the rule [Conv.cw_eta_cofix] for the pair
+    ([eta_ok_or_sat]). *)
 Definition cofix_partial (defs : list (lambda * lambda)) (i : nat) (args : list value) : Prop :=
   exists ty bd ids b, nth_error defs i = Some (ty, bd) /\ decompose_Llam bd = (ids, b) /\
     #|args| < #|ids|.
@@ -509,37 +511,33 @@ Definition P_cofix (k : nat) (h1 : heap) (cf1 : Model.word) (h2 : heap) (cf2 : M
     Each is the statement of one node of the induction below, with the
     induction hypotheses of its premises. *)
 
-(** Eta on a cofixpoint that has all its arguments: L1 is stuck
-    ([wap_cofix_arity]) where the VM runs the accumulator of the cell.
-    Such a cofixpoint has an applied inductive type and is compared with a
-    closure here; typing excludes it, but the hypotheses at hand
-    ([vready] of each side) are about each side alone. The derivation
-    [conv3] of the results relates the closure applied to a fresh variable
-    (L1 has its value) to the cofixpoint applied to it (L1 has none): the
-    former is then a cofixpoint with one more argument, and the comparison
-    of the types of the two blocks (the same number of products, hence of
-    abstractions of the bodies) would give the bound. That needs the L1
-    side of the comparison of the types for a value L1 does not compute,
-    so it does not follow from the induction. What excludes the case is
-    the relation of the two compared terms ([VmInv.R_vm]: convertible
-    types; [Conv.vm_inv]'s [inv_eta] and [inv_wt] make the cofixpoint
-    applied to one more argument well typed). The top-level theorems
-    have it ([MainL3Typed.vm_conv_sound_l3_rvm]'s [HR12]), but carrying
-    it down to every node of the induction on [conv3] needs, at each
-    node, the soundness of the parts compared before ([inv_frame],
-    [inv_prod], [inv_fix] are conditional on their convertibility): the
-    argument of [Conv.conv_sound_all], node by node. *)
-Lemma eta_cofix_partial pb k h1 d1 h2 d2 h1' r1 h2' r2 sl X1 X2 v1 v2 :
-  xorb (is_fun3 d1) (is_fun3 d2) = true ->
-  apply_whd3 D (rs_side ge R1) h1 k d1 h1' r1 -> apply_whd3 D (rs_side ge R2) h2 k d2 h2' r2 ->
-  conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) Conv (S k) h1' r1 h2' r2 ->
-  conv_whd3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb k h1 d1 h2 d2 ->
-  rsnap ge (ccode Σ) R1 sl X1 h1 -> rsnap ge (ccode Σ) R2 sl X2 h2 ->
-  whd_reads ge R1 sl X1 h1 d1 v1 -> whd_reads ge R2 sl X2 h2 d2 v2 ->
-  vready Σ sl k v1 -> vready Σ sl k v2 -> eta_ok v1 /\ eta_ok v2.
+(** Eta on a cofixpoint that has all its arguments: L1's [apply] is stuck
+    ([Eval.apply_cofix]) where the VM runs the accumulator of the cell.
+    Typing excludes the pair (a closure has a product type, such a
+    cofixpoint an applied inductive type), and the L1 relation has the rule
+    [Conv.cw_eta_cofix] for it, whose soundness is vacuous; the node is
+    then split on the shape of each side. *)
+Lemma eta_ok_or_sat v : eta_ok v \/ cofix_sat v.
 Proof.
-(* TODO cofix Main: open (see above). *)
-Admitted.
+case: v => [ρ n b|tag|tag vs|a vs|ρ defs i args|ρ defs i args];
+  try by left => ? ? ? ? E; discriminate E.
+case Hn: (nth_error defs i) => [[ty bd]|].
+- case: (le_lt_dec #|(decompose_Llam bd).1| #|args|) => H.
+  + by right; exists ρ, defs, i, args; split => // ty' bd'; rw Hn => -[_ <-].
+  + left => ? ? ? ? [_ <- <- <-]; exists ty, bd, (decompose_Llam bd).1, (decompose_Llam bd).2.
+    by split => //; split => //; case: (decompose_Llam bd).
+- by right; exists ρ, defs, i, args; split => // ty' bd'; rw Hn.
+Qed.
+
+Lemma apply_whd3_is_fun (R : rside) sl X h k d h' r v :
+  whd_reads ge R sl X h d v -> apply_whd3 D (rs_side ge R) h k d h' r -> is_fun3 d = is_clos v.
+Proof.
+move=> Hd Ha; case: Ha Hd => [f h1 r1 _|w0 a stk h1 r1 _|w0 f0 o h1 r1 _|w0 cf0 o h1 r1 _] /=.
+- by move=> [_ [ρ [n [b ->]]]].
+- by move=> [_ [la [args [lh [lstk [-> _]]]]]].
+- by move=> [_ [ρ [defs [i [args [-> _]]]]]].
+- by move=> [_ [ρ [defs [i [args [-> _]]]]]].
+Qed.
 
 (** A snapshot stays one at larger slots: the store invariant is monotone
     in the slots ([VrelMono.store_inv_mono]), and the rest of a snapshot
@@ -780,8 +778,11 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2)
   exact: (IH sl X1 X2).
 - (* cw3_eta *)
   move=> pb k h1 d1 h2 d2 h1' r1 h2' r2 Hx Ha1 Ha2 Hc IH sl X1 X2 v1 v2 Hs1 Hs2 Hd1 Hd2 _ _ Hy1 Hy2.
-  have [He1 He2] := eta_cofix_partial pb k h1 d1 h2 d2 h1' r1 h2' r2 sl X1 X2 v1 v2 Hx Ha1 Ha2 Hc
-    (cw3_eta _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hx Ha1 Ha2 Hc) Hs1 Hs2 Hd1 Hd2 Hy1 Hy2.
+  have Hx0 : xorb (is_clos v1) (is_clos v2).
+    by move: (Hx); rw (apply_whd3_is_fun R1 sl X1 h1 k d1 h1' r1 v1 Hd1 Ha1)
+      (apply_whd3_is_fun R2 sl X2 h2 k d2 h2' r2 v2 Hd2 Ha2).
+  case: (eta_ok_or_sat v1) => [He1|Hs]; last by apply: cww_eta_cofix => //; left.
+  case: (eta_ok_or_sat v2) => [He2|Hs]; last by apply: cww_eta_cofix => //; right.
   have [w1 [HA1 [[X1' [_ [Hs1' Hr1]]] [Hy1' E1]]]] :=
     eta_side_r R1 sl X1 h1 k d1 h1' r1 v1 HR1 Hs1 Hy1 Hd1 He1 Ha1.
   have [w2 [HA2 [[X2' [_ [Hs2' Hr2]]] [Hy2' E2]]]] :=

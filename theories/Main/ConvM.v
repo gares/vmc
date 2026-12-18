@@ -110,6 +110,10 @@ with conv_whd_with : conv_pb -> nat -> value -> value -> Prop :=
     A v1 [fresh_var k] w1 -> A v2 [fresh_var k] w2 ->
     conv_val_with Conv (S k) w1 w2 ->
     conv_whd_with pb k v1 v2
+(** [Conv.cw_eta_cofix]: a pair typing excludes. *)
+| cww_eta_cofix pb k v1 v2 :
+    xorb (is_clos v1) (is_clos v2) -> cofix_sat v1 \/ cofix_sat v2 ->
+    conv_whd_with pb k v1 v2
 | cww_fix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_fix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
     conv_whd_with pb k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
