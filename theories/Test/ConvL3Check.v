@@ -29,24 +29,31 @@
       ([sideops]): the fresh variables [val_of_rel k .. k + m - 1], the
       allocation of a block, and one run of the interpreter from the
       state [conv3] builds ([apply_st], [type_st], [apply_switch3]'s
-      frames, [fixtype_st]), and the position of a [MAKEACCU n] code
-      fragment. In the test these are [Vmvalues.val_of_rel],
-      [Obj.new_block] (writing raw code pointers in closures, as
-      [rocq_set_bytecode_field] does), vm.ml's stack set-up plus
-      [interprete], and [Vmvalues.mkAccuCode n]; in the soundness theorem
-      they are assumed to produce what [fresh_ok] and [run3] relate
+      frames, [fixtype_st], also for the types of a block of cofixpoints),
+      the position of a [MAKEACCU n] code fragment, and the position of
+      the static [accumulate] code ([so_accumulate], the code of the
+      accumulator [mk_cofix_body] makes). In the test these are
+      [Vmvalues.val_of_rel], [Obj.new_block] (writing raw code pointers in
+      closures, as [rocq_set_bytecode_field] does), vm.ml's stack set-up
+      plus [interprete], [Vmvalues.mkAccuCode n], and the code pointer of a
+      fresh variable; in the soundness theorem they are assumed to produce
+      what [fresh_ok] and [run3] relate, and [so_accumulate] to be [sd_acc]
       ([oracles_ok]); the checker checks the [MAKEACCU n] fragment itself
-      with [so_code].
+      with [so_code]. The soundness theorem also assumes that [dec_rel]
+      decodes the same level in a heap that extends the one it read
+      ([dec_rel_mono]): [mk_cofix_body3] holds the fresh variables in the
+      heap of the copy, allocated after them.
 
     So the checker itself does what [conv3] does with words: the readings
     ([whd_val3], [whd_accu3], [closure_arity3], [read_switch],
-    [read_annot], [read_fix]), the case analysis, and the construction of
-    each re-entry ([apply_fresh3], [apply_whd3], [branch_arg3], the choice
-    of [apply_switch3]'s frame by the decoded [tailcall], the branches in
-    the order of the decoded [rtbl], [check_fix], [mk_fix_body3]'s copy
-    and body closures); only the runs of the interpreter, the fresh
-    variables, the block allocations and the [MAKEACCU] fragments are the
-    oracles'.
+    [read_annot], [read_fix], [read_cofix], [current_cofix3]), the case
+    analysis, and the construction of each re-entry ([apply_fresh3],
+    [apply_whd3], [branch_arg3], the choice of [apply_switch3]'s frame by
+    the decoded [tailcall], the branches in the order of the decoded
+    [rtbl], [check_fix], [mk_fix_body3]'s copy and body closures,
+    [mk_cofix_body3]'s copy, atom and accumulator for each body); only the
+    runs of the interpreter, the fresh variables, the block allocations and
+    the [MAKEACCU] fragments are the oracles'.
 
     ** Results
 
@@ -54,7 +61,8 @@
     where [vconv.ml] raises [NotConvertible]: different integers, tags,
     sizes, atoms, stack shapes or relocation tables), [VStuck why] (no
     rule of [conv3] applies: a word [conv3] does not read, e.g. a
-    cofixpoint; an arity [decompose_vfun2] asserts against; an atom payload
+    cofixpoint under a zipper, or a block of cofixpoints [read_cofix] does
+    not read; an arity [decompose_vfun2] asserts against; an atom payload
     outside the fragment; an oracle failure; out of fuel). As in
     [vconv.ml], the comparisons run left to right and the first one that
     is not [VConv] gives the result. *)

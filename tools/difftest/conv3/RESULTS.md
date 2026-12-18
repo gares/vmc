@@ -1,49 +1,66 @@
-# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17; cofixpoint pairs 2026-12-18)
+# conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17; cofixpoint pairs and rules 2026-12-18)
 
-## Cofixpoints, hybrid and switch 9.3.1, macOS (2026-12-18)
+## Cofixpoint rules in the checker, hybrid and switch 9.3.1, macOS (2026-12-18)
 
-The pairs of convdiff's new file `conv/CoFixPairs.v` (53 pairs, see
-`../RESULTS.md`), run with the default corpus by
-`scripts/conv3diff.sh -r hybrid -r switch` (both problems). The checker
-`cv` of `theories/Test/ConvL3Check.v` has no case for cofixpoints yet
-(`W3cofix`: it stops, `VStuck (SRead _)`, on the first cofixpoint it has
-to compare; its soundness proof is `Admitted` with a `TODO cofix L3`
-note), although `conv3` (`ConvL3.v`) has the rules (`conv_cofix3`,
-`mk_cofix_body3`). So every pair where two cofixpoints (or a cofixpoint
-and another value) are compared is a `GAP`; the pairs that `AGREE` are
-those where the cofixpoints are forced by the real interpreter (a re-entry
-of the checker or the evaluation of the term) and only their fields are
-compared. The two variants give the same verdict on every comparison and
-the same reader counts; the other nine files give exactly the counts of
-the section below.
+The checker `cv` of `theories/Test/ConvL3Check.v` now has the cofixpoint
+rules of `conv3`: `whd_val_c` reads an accumulator whose atom has tag
+`cofix_tag` or `cofix_evaluated_tag` as `W3cofix` (`wv_cofix`); two
+cofixpoints, unapplied or applied to as many arguments, are compared by
+`ccofix` (`conv_cofix3`: `read_cofix_c`, `current_cofix_c`, the types run
+by `so_fixtype`, each body built as `mk_cofix_body3` builds it and run by
+`so_apply`, then the types at `k` and the bodies at `k + n`); eta applies
+a cofixpoint (`aw_cofix`). `conv3_check_sound` is proved again (no
+`Admitted` in `theories/Test`), with one more hypothesis, `dec_rel_mono`,
+and one more oracle field, `so_accumulate` (`ok_accumulate`). The plugin
+gives a closure the same identity each time it meets it (`current_cofix`
+is a physical equality) and cross-checks cofixpoints against
+`Vmvalues.whd_val`, `current_cofix`, `cofix_types` and `cofix_env`.
+
+Command: `scripts/conv3diff.sh -r hybrid -r switch` (both problems,
+default corpus). The two variants give the same verdict on every
+comparison and the same reader counts. The other nine files give exactly
+the counts of the section below.
 
 | Corpus | Pairs | CONV: AGREE (conv. / not) | CUMUL: AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked (both problems) |
 |---|---|---|---|---|---|---|---|---|
-| `conv/CoFixPairs.v` | 53 | 11 (8 / 3) | 11 (9 / 2) | 0 | 42 + 42 | 0 | **0** | 380 |
+| `conv/CoFixPairs.v` | 53 | 53 (31 / 22) | 53 (32 / 21) | 0 | 0 | 0 | **0** | 2104 |
 
-With the other files: 570 pairs, 1140 comparisons on each variant: 1054
-AGREE, 2 KNOWN (`fix_let_before`), 84 GAP, 0 DIFF.
+With the other files: 570 pairs, 1140 comparisons on each variant: 1138
+AGREE, 2 KNOWN (`fix_let_before`), 0 GAP, 0 DIFF.
 
-- **AGREE**: forced by a match (`cofix_forced_head`, `_both`, the three
-  `cofix_forced_mutual*` pairs, each cofixpoint of a mutual block), by a
-  primitive projection (`cofix_proj_head`, `_both`), stuck on a variable
-  (`cofix_forced_var`, `cofix_proj_var`: no cofixpoint value), and a sort
-  at the head of a forced value (`cofix_sort_forced`: rejected for CONV,
-  accepted for CUMUL; `_rev`: rejected for both). Sort comparisons of the
-  checker: CONV rejected 2, CUMUL accepted 1, CUMUL rejected 1.
-- **GAP** (42 pairs, for each problem): all the other pairs. In each, `Vconv`
-  and the standard conversion give the same answer, and the answer
-  `Vconv` gives is the one of convdiff's model (`../RESULTS.md`), except
-  `cofix_const_type`, which convdiff skips (its type is a constant) and
-  `Vconv` accepts. The reader cross-check found no difference: 164
-  cofixpoint values were read by Rocq's `whd_val` and recognised by the
-  plugin as cofixpoints (`Vcofix`), which `whd_val_c` does not read.
-- **Mutation check**: the model side given the first term with the first
-  two bodies of each cofixpoint block swapped (in `conv3diff.ml`'s
-  `model_side`; Vconv and the standard conversion get the original term)
-  gives 2 DIFF for each problem, `cofix_forced_mutual` and
-  `cofix_forced_mutual_diff`, and the run fails. The checker itself cannot
-  be mutated on cofixpoints, since it has no rule for them.
+- **The 42 former GAP pairs** (for each problem) are all AGREE, and
+  `Vconv`, the checker and the standard conversion give the same answer on
+  each (no flagged pair): equal cofixpoints up to names, beta in the
+  bodies and in the types, free variables, mutual blocks, applied and
+  partially applied cofixpoints, eta against a closure, sorts in the
+  bodies, and `cofix_const_type`. `check_cofix` rejects
+  `cofix_index` and `cofix_block_size` before any run.
+- **Readers**: 160 cofixpoints read (12 of them evaluated, atom of tag
+  `cofix_evaluated_tag`), 40 applied, 24 free variables of a cofixpoint
+  closure; no reader difference. Sort comparisons of the checker on this
+  file: CONV accepted 2, CONV rejected 6, CUMUL accepted 1, CUMUL
+  rejected 1.
+- **No GAP remains**: no pair of the corpus has a cofixpoint under a
+  zipper or a block of cofixpoints that `read_cofix_c` does not read.
+- **No model bug** was found: `conv3`'s cofixpoint rules agree with
+  `Vconv` on every pair.
+- **Mutation checks** (hybrid, `CoFixPairs.v`; the checker mutated in
+  `ConvL3Check.v`, its soundness proof disabled for the run, not
+  committed): (1) the bodies of two cofixpoints not compared (`ccofix`
+  stops after the types): 9 DIFF for each problem (`cofix_body_head`,
+  `_deep`, `_arg`, `cofix_fv_diff`, `cofix_unrolled`,
+  `cofix_mutual_sibling`, `cofix_proj_tail_diff`, `cofix_eta_body_diff`,
+  `cofix_sort_body`), and the run fails; (2) `check_cofix` without the
+  test of the position: 1 DIFF for each problem (`cofix_index`), and the
+  run fails.
+
+Before these rules (same day, same command): `CoFixPairs.v` gave 11
+AGREE (8 / 3) for CONV, 11 (9 / 2) for CUMUL and 42 + 42 GAP, with 380
+values cross-checked; the pairs that agreed were those whose cofixpoints
+are forced by the real interpreter before the comparison. The model-side
+mutation of that run (the first two bodies of each cofixpoint block
+swapped in the first term) gave 2 DIFF for each problem
+(`cofix_forced_mutual`, `cofix_forced_mutual_diff`).
 
 ## Conversion problem (CONV and CUMUL) and constructors of large tag, hybrid and switch 9.3.1, macOS (2026-12-17)
 
