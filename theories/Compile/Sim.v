@@ -5180,10 +5180,7 @@ Qed.
     table of its types and bodies), then CLOSUREREC. *)
 Lemma sim_fix ρ init defs : P_evalA ρ (Lfix init defs) (L.Vfix ρ defs init []).
 Proof.
-(* TODO cofix: redo with the world and the store invariant (old proof below, for a single world and no store) *)
-Admitted.
-(* OLD PROOF:
-move=> r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hnp _.
+move=> W' HW r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp _.
 have [lts [lbs [FVf [s2 [Hlt [Hlb [Hsize [Hscope [_ [Hok2 [_ [Le2 [Hc2 Hdefs]]]]]]]]]]]]] :=
   compile_lam_fix_spec ge #|ρ| r init defs sz cont st code st' Hwf Hok Hc.
 have Hfuns2 := funs_le _ _ Le2 Hfuns.
@@ -5225,12 +5222,12 @@ case Efv: (fv_rev FVf) Hc2 Hscope Hsize Hfc_of => [|d0 l0] Hc2 Hscope Hsize Hfc_
   have Hfc := Hfc_of (Hword _ _ Hpl).
   have [Hd Hpl'] := decode_closurerec ge c gd lpos _ _ _ _ _ _ Hlts Hpl.
   subst s; set w := fixv lbs [] (map Cpos (map lpos lts)) init.
-  apply: (Post_pre _ _ _ (at_pc (Cpos (q + isize (emit_instr
-             (Kclosurerec (size FVf) init lts lbs)))) (set_accu R w)) R w).
+  apply: (finish_step W' _ _ _ (at_pc (Cpos (q + isize (emit_instr
+             (Kclosurerec (size FVf) init lts lbs)))) (set_accu R w)) R w _ (matchk_at _ _ _ _ _ _ _ Hpl')
+             _ Hinv (npops_sp _ _ _ _ _ _ Henv Hnp)).
     apply: star_one; last dyn_safe_tac.
     rw /at_pc /=; move: Hd; rw Hsize => Hd.
-    exact: (SR_closurerec _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hd Hinit erefl).
-  apply: finish; [exact: matchk_at| |exact: (npops_sp _ _ _ _ _ _ Henv Hnp)].
+    exact: (SR_closurerec _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hd Hinit erefl).
   apply: (vr_fix _ _ _ _ _ _ _ Hfc Hwf) => q0 j.
   by rw rev_eq /= nth_error_nil.
 - have Hj : Forall (fun d => let 'FVrel j := d in 1 <= j) (d0 :: l0).
@@ -5245,12 +5242,12 @@ case Efv: (fv_rev FVf) Hc2 Hscope Hsize Hfc_of => [|d0 l0] Hc2 Hscope Hsize Hfc_
   have Hlen : size FVf = #|wl :: List.rev ws|.
     by rw Hsize (Forall2_length Hf) length_app /= List.length_rev; lia.
   set w := fixv lbs (wl :: List.rev ws) (map Cpos (map lpos lts)) init.
-  apply: (Post_pre _ _ _ (at_pc (Cpos (q + isize (emit_instr
-             (Kclosurerec (size FVf) init lts lbs)))) (set_accu R w)) R w).
+  apply: (finish_step W' _ _ _ (at_pc (Cpos (q + isize (emit_instr
+             (Kclosurerec (size FVf) init lts lbs)))) (set_accu R w)) R w _ (matchk_at _ _ _ _ _ _ _ Hpl')
+             _ Hinv (npops_sp _ _ _ _ _ _ Henv Hnp)).
     apply: (star_trans _ _ _ _ _ Hs); apply: star_one; last dyn_safe_tac.
     rw /at_pc /=; move: Hd; rw Hlen => Hd.
-    exact: (SR_closurerec _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hd Hinit (pop_vals_map (wl :: List.rev ws) _)).
-  apply: finish; [exact: matchk_at| |exact: (npops_sp _ _ _ _ _ _ Henv Hnp)].
+    exact: (SR_closurerec _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hd Hinit (pop_vals_map (wl :: List.rev ws) _)).
   apply: (vr_fix _ _ _ _ _ _ _ Hfc Hwf) => q0 j.
   rw rev_eq => Hq.
   have Hf' := Forall2_rev _ _ _ _ _ Hf.
@@ -5258,7 +5255,6 @@ case Efv: (fv_rev FVf) Hc2 Hscope Hsize Hfc_of => [|d0 l0] Hc2 Hscope Hsize Hfc_
   have [w0 [Hw0 [v [Hv Hvw]]]] := Forall2_nth_error_Some _ _ Hf' Hq.
   by exists v, w0.
 Qed.
-*)
 
 (** ** The simulation *)
 
