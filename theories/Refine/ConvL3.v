@@ -707,7 +707,8 @@ Inductive mk_fix_body3 (h : heap) (k : nat) (fs : list word) (cs : list Z) (inf 
 (** One body of [mk_cofix_body apply_varray k ndef vcf]
     (vmvalues.ml:594-606), for the closure [vcf] of fields [fs] and the
     cofixpoint whose body has the code [c] ([fun_code (get_fcofix vcf i)]):
-    in a heap [h0] extending [h],
+    in a heap [h0] extending [h], with three new blocks (not blocks of
+    [h]: [Obj.dup] and [Obj.new_block] allocate):
     - [be] is the copy [e = Obj.dup vcf] whose fields [2 .. ndef + 1]
       (the accumulators of the cofixpoints of the block) are the fresh
       variables [k .. k + ndef - 1] ([val_of_rel]) and whose code pointer
@@ -720,7 +721,8 @@ Inductive mk_fix_body3 (h : heap) (k : nat) (fs : list word) (cs : list Z) (inf 
 Inductive mk_cofix_body3 (h : heap) (k : nat) (fs : list word) (ndef : nat) (c : Z) :
     heap → word → Prop :=
 | mcb h0 rels be bat bs h1 r :
-    h ⊆ h0 → fresh_ok h0 k rels → length rels = ndef →
+    h ⊆ h0 → h !! be = None → h !! bat = None → h !! bs = None → be ≠ bs →
+    fresh_ok h0 k rels → length rels = ndef →
     h0 !! be = Some (Block Closure_tag (WCode c :: take 1 (drop 1 fs) ++ rels ++ drop (2 + ndef) fs)) →
     h0 !! bat = Some (Block Atom_cofix_tag [WInt 0]) →
     h0 !! bs = Some (Block Closure_tag [WCode (sd_acc Sd); WInt 2; WPtr bat]) →

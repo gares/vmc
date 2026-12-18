@@ -477,7 +477,7 @@ have {}Hpl := Hpl _ _ erefl Hc Hg Hl.
 move: Hpl HFV; rw /term_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.
-have Hfuns := placed_segments _ _ _ _ _ _ Hpf.
+have Hfuns : Sim.Funs ge c gd lpos (cs_funs st) by exists (0 + isize (emit_code (ensure_stack_capacity (cs_max st) code0)))%Z.
 set R := mkRegs sp a envv x σ.
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hp0.
 have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl

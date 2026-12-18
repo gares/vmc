@@ -1342,6 +1342,13 @@ Proof.
   have Q03 : h0 ⊆ h3 by etrans; [exact: Q1|etrans; [exact: Q2|exact: Q3]].
   apply: (mcb _ _ _ _ _ _ _ h3 rels be bat bs).
   - etrans; [exact: Hs0|exact: Q03].
+  - exact: (lookup_weaken_None _ _ _ Hb1 Hs0).
+  - apply: (lookup_weaken_None _ _ _ Hb2). etrans; [exact: Hs0|exact: Q1].
+  - apply: (lookup_weaken_None _ _ _ Hb3). etrans; [exact: Hs0|etrans; [exact: Q1|exact: Q2]].
+  - move=> E. move: Hb3. rw -E.
+    have -> : h2 !! be = Some (Block Closure_tag (WCode c :: take 1 (drop 1 fs) ++ rels ++ drop (2 + ndef) fs)) by
+      apply: lookup_weaken Q2; rw Eh1; exact: lookup_insert_eq.
+    done.
   - exact: fresh_ok_mono Q03 Hfr.
   - exact: Hl.
   - have Q13 : h1 ⊆ h3 by etrans; [exact: Q2|exact: Q3].
