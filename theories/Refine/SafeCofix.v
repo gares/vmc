@@ -168,6 +168,18 @@ Section safe_cofix.
     rw length_drop. lia.
   Qed.
 
+  (** An accumulator with arguments is a block of tag [Closure_tag]. *)
+  Lemma accu_args_tag {m} h st v b bl args :
+    store_inv m h st → repr_val m h v (WPtr b) → h !! b = Some bl → accu_args st v = Some args →
+    bl.(blk_tag) = Closure_tag.
+  Proof using Type.
+    move=> Hs Hv Hb. inversion Hv; subst => //=.
+    - match goal with H : h !! b = Some (Block Closure_tag _) |- _ => rw Hb in H; case: H => ? end.
+      by subst bl.
+    - have [c [wa [ws [_ [Hb' _]]]]] := si_cell _ _ _ _ _ Hs _ _ ltac:(eassumption).
+      rw Hb in Hb'. case: Hb' => ?. by subst bl.
+  Qed.
+
   Local Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
     cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta.
@@ -405,6 +417,7 @@ Section safe_cofix.
         rw Z.eqb_refl; simpl_exec.
         case: (field atom 0) => [?|] //; simpl_exec. case: M.code_val => [?|] //; simpl_exec.
         case Eargs: (accu_args sto accu) => [args|] // _.
+        split; first exact: (accu_args_tag _ _ _ _ (Block tm fm) _ Hs Ha Hbm Eargs).
         apply: (cofix_nargs_bound _ _ _ _ (Block tm fm) _ Hs Ha Hbm Eargs (Hl2 _ _ Ef Etg Eargs)).
         have := lookup_lt_Some _ _ _ Hfm. rw /=. lia. }
       case: Hl1 => Hs1 [Hat Hni]. split; first exact: Hs1.

@@ -49,7 +49,7 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Opcodes Capacity.
-From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Model ModelSlice.
 Local Open Scope Z_scope.
 
 (** ** The blocks of CLOSURECOFIX *)
@@ -188,6 +188,64 @@ Proof.
   rw E. exact: hz_setfield.
 Qed.
 
+(** [Field(atom, 0)]: the closure of the body of the cofixpoint whose
+    atom [a] points to (the C reads it into [rocq_env], vm_force.c). *)
+Definition cofix_body (h : gmap blk block) (a : word) : word :=
+  match a with
+  | WPtr b => from_option (λ bl, default (WInt 0) (head bl.(blk_fields))) (WInt 0) (h !! b)
+  | _ => WInt 0
+  end.
+Arguments cofix_body : simpl never.
+
+Lemma cofix_body_eq h b t fa f : h !! b = Some (Block t fa) → fa !! 0%nat = Some f → cofix_body h (WPtr b) = f.
+Proof. rw /cofix_body => -> /=. by case: fa => [|? ?] //= [->]. Qed.
+
+Lemma closure_code_heap σ σ' w : σ.(st_heap) = σ'.(st_heap) → closure_code σ w = closure_code σ' w.
+Proof. by rw /closure_code => ->. Qed.
+
+(** The stack [stk] with the arguments of the accumulator [a] pushed.
+    Sealed, so that the stack pointer of the C keeps this form (the
+    rewriting of [length (_ ++ _)] would unfold it). *)
+Definition cofix_args_def (h : gmap blk block) (a : word) (stk : list word) : list word :=
+  drop 3 (env_fields h a) ++ stk.
+Definition cofix_args_aux : seal (@cofix_args_def). Proof. by eexists. Qed.
+Definition cofix_args := cofix_args_aux.(unseal).
+Lemma cofix_args_unseal : cofix_args = cofix_args_def.
+Proof. exact: cofix_args_aux.(seal_eq). Qed.
+
+Lemma length_cofix_args h a stk :
+  length (cofix_args h a stk) = (length (env_fields h a) - 3 + length stk)%nat.
+Proof. by rw cofix_args_unseal /cofix_args_def length_app length_drop. Qed.
+
+(** The forcing cases of [handler_z] as the C (vm_force.c) states them:
+    the arguments as [env_fields] (ModelSlice.v), the code of the body as
+    read in a state with the same heap. *)
+Lemma hz_msb_force prog acc gdp pc stk bm tm fm ba fa f c sofs e x h σ' :
+  operand prog (pc + 1) = Some sofs → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some (WPtr ba) →
+  h !! ba = Some (Block Atom_cofix_tag fa) → fa !! 0%nat = Some f →
+  closure_code σ' f = Some c → σ'.(st_heap) = h →
+  handler_z prog acc gdp MAKESWITCHBLOCK (St pc stk (WPtr bm) e x h)
+    (St c (WPtr bm :: cofix_args h (WPtr bm) (WRet (pc + 1 + sofs) :: e :: WInt x :: stk))
+       (WPtr bm) f (Z.of_nat (length (env_fields h (WPtr bm))) - 3) h).
+Proof.
+  move=> Hs Hbm Hfm Hba Hfa Hc Eh. rw cofix_args_unseal /cofix_args_def /env_fields /= Hbm /=.
+  apply: (hz_makeswitchblock_cofix _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hs eq_refl Hbm Hfm Hba Hfa).
+  rw -Hc. exact: closure_code_heap.
+Qed.
+
+Lemma hz_proj_force prog acc gdp pc stk bm fm ba fa f c e x h σ' :
+  h !! bm = Some (Block Closure_tag fm) → fm !! 2%nat = Some (WPtr ba) →
+  h !! ba = Some (Block Atom_cofix_tag fa) → fa !! 0%nat = Some f →
+  closure_code σ' f = Some c → σ'.(st_heap) = h →
+  handler_z prog acc gdp PROJ (St pc stk (WPtr bm) e x h)
+    (St c (WPtr bm :: cofix_args h (WPtr bm) (WRet (pc - 1) :: e :: WInt x :: stk))
+       (WPtr bm) f (Z.of_nat (length (env_fields h (WPtr bm))) - 3) h).
+Proof.
+  move=> Hbm Hfm Hba Hfa Hc Eh. rw cofix_args_unseal /cofix_args_def /env_fields /= Hbm /=.
+  apply: (hz_proj_cofix _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ eq_refl Hbm Hfm Hba Hfa).
+  rw -Hc. exact: closure_code_heap.
+Qed.
+
 (** ** The machine with cofixpoints *)
 
 Definition handler_co (prog : list Z) (acc : Z) (gdp : iroots) (op : opcode) (σ σ' : state)
@@ -237,11 +295,13 @@ Definition c_ok_z (prog : list Z) (op : opcode) (σ : state) : Prop :=
   (* forcing a cofixpoint pushes [Val_long(rocq_extra_args)]; its stack
      check [CHECK_STACK(nargs + 1)], a call [rocq_ensure_stack(s, nargs + 1)]
      in the verified C, passes [nargs + 1 = Wosize_val(accu) - 2] as an
-     [int] *)
+     [int]; the forced block is an accumulator (tag [Closure_tag]: the
+     verified C reads its header after the field of the atom, a block of
+     its own) *)
   | MAKESWITCHBLOCK => 0 ≤ x ≤ tagged_max ∧
       ∀ bm tm fm ba fa, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block tm fm) →
         fm !! 2%nat = Some (WPtr ba) → σ.(st_heap) !! ba = Some (Block Atom_cofix_tag fa) →
-        Z.of_nat (length fm) ≤ 2 ^ 31 + 1
+        tm = Closure_tag ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1
   (* the same, on an accumulator ([Is_accu]) *)
   | PROJ => 0 ≤ x ≤ tagged_max ∧
       ∀ bm fm ba fa, σ.(st_accu) = WPtr bm → σ.(st_heap) !! bm = Some (Block Closure_tag fm) →

@@ -260,7 +260,7 @@ Every directory of the development has a `README.md` with one line per file.
 | L3 → L2: refinement | [theories/Refine/](theories/Refine/README.md) |
 | Composition and main theorems | [theories/Main/](theories/Main/README.md) |
 | Executable checkers for testing | [theories/Test/](theories/Test/README.md) |
-| L4: RefinedC's generated proofs | [c/src/proofs/vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_cofix/](c/src/proofs/vm_cofix/README.md) |
+| L4: RefinedC's generated proofs | [c/src/proofs/vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_cofix/](c/src/proofs/vm_cofix/README.md), [vm_force/](c/src/proofs/vm_force/README.md) |
 | Differential tests and benchmarks | [tools/difftest/conv/](tools/difftest/conv/README.md), [conv3/](tools/difftest/conv3/README.md), [corpus/](tools/difftest/corpus/README.md), [model/](tools/difftest/model/README.md), [upstream/](tools/difftest/upstream/README.md), [tools/vmbuild/bench/](tools/vmbuild/bench/README.md) |
 
 ### L4: the C code (`c/`)
@@ -271,8 +271,9 @@ Every directory of the development has a `README.md` with one line per file.
 | [c/src/vm_ext.c](c/src/vm_ext.c), [vm_ext.h](c/src/vm_ext.h) | The other handlers (stack, environment, applications, blocks, MAKESWITCHBLOCK, MAKEACCU, PROJ, …) |
 | [c/src/vm_fix.c](c/src/vm_fix.c), [vm_fix.h](c/src/vm_fix.h) | Fixpoints: CLOSUREREC, GRABREC, OFFSETCLOSURE* |
 | [c/src/vm_cofix.c](c/src/vm_cofix.c), [vm_cofix.h](c/src/vm_cofix.h) | Cofixpoints: CLOSURECOFIX, SETFIELD |
+| [c/src/vm_force.c](c/src/vm_force.c), [vm_force.h](c/src/vm_force.h) | Forcing a cofixpoint: the cofixpoint cases of MAKESWITCHBLOCK and PROJ |
 | [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
-| `c/src/proofs/{vm_slice,vm_ext,vm_fix,vm_cofix}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
+| `c/src/proofs/{vm_slice,vm_ext,vm_fix,vm_cofix,vm_force}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |
 
 ## What is trusted
