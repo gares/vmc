@@ -864,7 +864,7 @@ Proof.
 move=> Hden Hd Hbody.
 inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
 have [dd [Hdd [_ [Hbd _]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
-have Hb := otr_decompose_inv _ _ _ _ _ Hbd Hbody.
+have [_ Hb] := cofix_body_code_decompose _ _ _ _ Hbd Hbody.
 set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix.
 exists mfix', (rarg dd), (cofix_subst mfix' ++ σ0), (dbody dd), ts0; split => //.
 split.
