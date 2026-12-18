@@ -72,14 +72,15 @@ Proof. by split => // -[|i] pos. Qed.
 (** L1 → L2 for the type of the function [j] of a block of fixpoints
     whose free variables [ρ] are represented by [fvs] (the data of
     [vr_fix], [vr_fix_partial], [vr_fix_grab], [ar_fix]). *)
-Theorem fixtype_reentry ρ defs i lbls tcs FVT fvs j d tc v rest σ :
+(** The run is a run of the simulation ([Dyn.gstar]). *)
+Lemma fixtype_reentry_gs ρ defs i lbls tcs FVT fvs j d tc v rest σ :
   fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
   (forall q j, nth_error FVT q = Some (FVrel j) ->
      exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
   nth_error defs j = Some d -> nth_error tcs j = Some tc -> eval_sl sl ρ (lf_type d) v ->
   store_inv W σ ->
   exists W' s', wle W W' /\
-    star (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ) s' /\
+    Dyn.gstar c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ) s' /\
     step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
     store_inv W' (st_store s').
 Proof.
@@ -106,8 +107,24 @@ have := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) com
 rw /PostW /= => -[W' [w [s' [HW [Hs' [Hvw [Hσ' Hm']]]]]]].
 have [q [Es [Hd' _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm' erefl erefl erefl.
 exists W', s'; split; first by [].
-split; first exact: star_trans Hs1 Hs'.
+split; first exact: Dyn.gstar_trans Hs1 Hs'.
 by rw Es; split; first by apply: SR_stop; exact: Hd'.
+Qed.
+
+Theorem fixtype_reentry ρ defs i lbls tcs FVT fvs j d tc v rest σ :
+  fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some d -> nth_error tcs j = Some tc -> eval_sl sl ρ (lf_type d) v ->
+  store_inv W σ ->
+  exists W' s', wle W W' /\
+    star (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ) s' /\
+    step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
+    store_inv W' (st_store s').
+Proof.
+move=> H1 H2 H3 H4 H5 H6 H7.
+have [W' [s' [HW [Hs H]]]] := fixtype_reentry_gs ρ defs i lbls tcs FVT fvs j d tc v rest σ H1 H2 H3 H4 H5 H6 H7.
+by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
 (** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
@@ -120,8 +137,11 @@ Lemma fixtype_reentry_accu_ok ρ defs i lbls tcs FVT fvs j d tc v rest σ :
   store_inv W σ ->
   VMC.Refine.Sim.accu_ok c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ).
 Proof.
-(* TODO cofix Main: as [Slice.compile_program_accu_ok], on the run of [fixtype_reentry]. *)
-Admitted.
+move=> H1 H2 H3 H4 H5 H6 H7.
+have [W' [s' [_ [Hs [Hh _]]]]] := fixtype_reentry_gs ρ defs i lbls tcs FVT fvs j d tc v rest σ
+  H1 H2 H3 H4 H5 H6 H7.
+exact: accu_ok_of_halt Hs Hh.
+Qed.
 
 (** ** The types of a block of cofixpoints ([Vm.reduce_cofix])
 
@@ -140,14 +160,15 @@ Qed.
 Lemma cenv_ok_cofix_type n : cenv_ok (comp_env_cofix_type n) 0 0.
 Proof. by split => // -[|i] pos. Qed.
 
-Theorem cofixtype_reentry ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ :
+(** The run is a run of the simulation ([Dyn.gstar]). *)
+Lemma cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ :
   cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
   (forall q j, nth_error FVT q = Some (FVrel j) ->
      exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
   nth_error defs j = Some (ty, bd) -> nth_error tcs j = Some tc -> eval_sl sl ρ ty v ->
   store_inv W σ ->
   exists W' s', wle W W' /\
-    star (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ) s' /\
+    Dyn.gstar c gd (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ) s' /\
     step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
     store_inv W' (st_store s').
 Proof.
@@ -175,8 +196,24 @@ have := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W)
 rw /PostW /= => -[W' [w [s' [HW [Hs' [Hvw [Hσ' Hm']]]]]]].
 have [q [Es [Hd' _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm' erefl erefl erefl.
 exists W', s'; split; first by [].
-split; first exact: star_trans Hs1 Hs'.
+split; first exact: Dyn.gstar_trans Hs1 Hs'.
 by rw Es; split; first by apply: SR_stop; exact: Hd'.
+Qed.
+
+Theorem cofixtype_reentry ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error tcs j = Some tc -> eval_sl sl ρ ty v ->
+  store_inv W σ ->
+  exists W' s', wle W W' /\
+    star (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ) s' /\
+    step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
+    store_inv W' (st_store s').
+Proof.
+move=> H1 H2 H3 H4 H5 H6 H7.
+have [W' [s' [HW [Hs H]]]] := cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ H1 H2 H3 H4 H5 H6 H7.
+by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
 (** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
@@ -189,8 +226,11 @@ Lemma cofixtype_reentry_accu_ok ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v re
   store_inv W σ ->
   VMC.Refine.Sim.accu_ok c gd (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ).
 Proof.
-(* TODO cofix Main: as [Slice.compile_program_accu_ok], on the run of [cofixtype_reentry]. *)
-Admitted.
+move=> H1 H2 H3 H4 H5 H6 H7.
+have [W' [s' [_ [Hs [Hh _]]]]] := cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v
+  rest σ H1 H2 H3 H4 H5 H6 H7.
+exact: accu_ok_of_halt Hs Hh.
+Qed.
 
 End Fix.
 

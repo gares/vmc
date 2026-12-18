@@ -162,10 +162,11 @@ Proof. by rw /is_tailrec_switch /=; case: (tailcall an). Qed.
     [type_of_switch] on the zipper of the accumulator of the match reaches
     STOP (the end of the return-type code) with an accumulator related to
     [v]. *)
-Theorem type_reentry_sl acc ci ρ pt brs wacc z sw v rest σ :
+(** The run is a run of the simulation ([Dyn.gstar]). *)
+Lemma type_reentry_gs acc ci ρ pt brs wacc z sw v rest σ :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
   vswitch_of z = Some sw -> eval_sl sl ρ pt v -> store_inv W σ ->
-  exists W' s', wle W W' /\ star (type_state sw rest σ) s' /\ step_rel c gd s' (Halt s') /\
+  exists W' s', wle W W' /\ Dyn.gstar c gd (type_state sw rest σ) s' /\ step_rel c gd s' (Halt s') /\
     vrelW ge c gd lpos ak sl W' v (st_accu s') /\ store_inv W' (st_store s').
 Proof.
 move=> Har Hz Hev Hσ.
@@ -183,8 +184,19 @@ have := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) r s
 rw /PostW /= => -[sp [_ [W' [w [s' [HW [Hs' [Hvw [Hσ' Hm']]]]]]]]].
 have [q [Es [Hd _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm' erefl erefl erefl.
 exists W', s'; split; first by [].
-split; first by rw /type_state Etc; exact: star_trans Hs1 Hs'.
+split; first by rw /type_state Etc; exact: Dyn.gstar_trans Hs1 Hs'.
 by rw Es; split; first by apply: SR_stop; exact: Hd.
+Qed.
+
+Theorem type_reentry_sl acc ci ρ pt brs wacc z sw v rest σ :
+  arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
+  vswitch_of z = Some sw -> eval_sl sl ρ pt v -> store_inv W σ ->
+  exists W' s', wle W W' /\ star (type_state sw rest σ) s' /\ step_rel c gd s' (Halt s') /\
+    vrelW ge c gd lpos ak sl W' v (st_accu s') /\ store_inv W' (st_store s').
+Proof.
+move=> Har Hz Hev Hσ.
+have [W' [s' [HW [Hs H]]]] := type_reentry_gs acc ci ρ pt brs wacc z sw v rest σ Har Hz Hev Hσ.
+by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
 (** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
@@ -194,8 +206,10 @@ Lemma type_reentry_accu_ok acc ci ρ pt brs wacc z sw v rest σ :
   vswitch_of z = Some sw -> eval_sl sl ρ pt v -> store_inv W σ ->
   VMC.Refine.Sim.accu_ok c gd (type_state sw rest σ).
 Proof.
-(* TODO cofix Main: as [Slice.compile_program_accu_ok], on the run of [type_reentry_sl]. *)
-Admitted.
+move=> Har Hz Hev Hσ.
+have [W' [s' [_ [Hs [Hh _]]]]] := type_reentry_gs acc ci ρ pt brs wacc z sw v rest σ Har Hz Hev Hσ.
+exact: accu_ok_of_halt Hs Hh.
+Qed.
 
 (** ** The branches: [Vm.apply_switch] *)
 
@@ -204,7 +218,7 @@ Admitted.
 Lemma branch_end_tail v s R L saved stop rest ct :
   r_sp R = L ++ map SVal saved ++ ra_frame stop ++ rest -> r_extra R = 0 -> stop_at c stop ->
   PostW ge c gd lpos ak sl G W (add_pop #|L| (Kreturn #|saved| :: ct)) v s R ->
-  exists W' s', wle W W' /\ star s s' /\ step_rel c gd s' (Halt s') /\
+  exists W' s', wle W W' /\ Dyn.gstar c gd s s' /\ step_rel c gd s' (Halt s') /\
     vrelW ge c gd lpos ak sl W' v (st_accu s') /\ store_inv W' (st_store s').
 Proof.
 move=> Esp Ex [q Hq]; rw /PostW ret_drop_add_pop /= => H.
@@ -222,7 +236,7 @@ Lemma branch_end_jump v s R L saved ps rest ct :
   r_sp R = L ++ ra_frame ps ++ map SVal saved ++ rest -> r_extra R = 0 ->
   popstop_at c #|saved| ps ->
   PostW ge c gd lpos ak sl G W (add_pop #|L| (Kjump :: ct)) v s R ->
-  exists W' s', wle W W' /\ star s s' /\ step_rel c gd s' (Halt s') /\
+  exists W' s', wle W W' /\ Dyn.gstar c gd s s' /\ step_rel c gd s' (Halt s') /\
     vrelW ge c gd lpos ak sl W' v (st_accu s') /\ store_inv W' (st_store s').
 Proof.
 move=> Esp Ex Hps; rw /PostW ret_drop_add_pop /= => H.
@@ -234,8 +248,10 @@ move: Hps; rw /popstop_at; case Hn: #|saved| => [|n].
   by rw Es1; split; first by apply: SR_stop; exact: Hq.
 - move=> [q [q' [Hd1 Hd2]]]; exists W', (mkState (Cpos q) rest w val_unit 0 (st_store s1)).
   split; first by []. split.
-    apply: (star_trans _ _ _ _ _ Hs); apply: star_one; rw Es1; apply: SR_pop Hd1 _.
-    by rw -Hn (drop_app lpos ak sl) ?length_map // -(length_map SVal) skipn_all.
+    apply: (Dyn.gstar_trans _ _ _ _ _ Hs); rw Es1; apply: Dyn.gstar_one.
+      apply: SR_pop Hd1 _.
+      by rw -Hn (drop_app lpos ak sl) ?length_map // -(length_map SVal) skipn_all.
+    by eapply Dyn.dyn_safe; [exact: Hd1|].
   by split; first by apply: SR_stop; exact: Hd2.
 Qed.
 
@@ -245,12 +261,12 @@ Qed.
     [a] reaches STOP (the frame pushed by [push_ra stop] in tail position,
     the end of [popstop_code] otherwise) with an accumulator related to
     [v]. *)
-Theorem branch_reentry_sl acc ci ρ pt brs wacc z sw tc stop popstop a v warg rest σ :
+Lemma branch_reentry_gs acc ci ρ pt brs wacc z sw tc stop popstop a v warg rest σ :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
   vswitch_of z = Some sw -> is_tailrec_switch (sw_annot sw) = Some tc ->
   stop_at c stop -> (tc = false -> popstop_at c #|sw_stk sw| (popstop #|sw_stk sw|)) ->
   run_switch_sl sl ρ brs a v -> vrel a warg -> store_inv W σ ->
-  exists W' s', wle W W' /\ star (branch_state stop popstop sw tc warg rest σ) s' /\
+  exists W' s', wle W W' /\ Dyn.gstar c gd (branch_state stop popstop sw tc warg rest σ) s' /\
     step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
     store_inv W' (st_store s').
 Proof.
@@ -273,7 +289,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
     (branch = Kreturn sz \/ branch = Kjump) /\
     forall v s R L ct, r_sp R = L ++ r_sp Rb -> r_extra R = 0 ->
       PostW ge c gd lpos ak sl G W (add_pop #|L| (branch :: ct)) v s R ->
-      exists W' s', wle W W' /\ star s s' /\ step_rel c gd s' (Halt s') /\
+      exists W' s', wle W W' /\ Dyn.gstar c gd s s' /\ step_rel c gd s' (Halt s') /\
         vrelW ge c gd lpos ak sl W' v (st_accu s') /\ store_inv W' (st_store s').
 { case: Hmode => [[Ht [-> ->]]|[Ht [-> ->]]]; rw Ht in Etc; subst tc.
   - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0 σ).
@@ -301,8 +317,8 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
   have Ew : warg = Vint (Z.of_nat tag) by inversion Ha.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [[Hpre Hfuns] [Hcomp [HA HX]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
-  have Hjump : star (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: star_one.
+  have Hjump : Dyn.gstar c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
+    apply: Dyn.gstar_one; last by eapply Dyn.dyn_at; [exact: Hd|move=> t /=; rw Hrb Ew].
     have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) σ.
       by case: (Rb) Hrb Ew Hstb => ? ? ? ? ? /= -> -> ->.
     have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
@@ -315,7 +331,7 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
     Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(by rw Hstb) ltac:(rw Hnp; lia) (Htr ct).
   rw -(Ha0 ct) => HP.
   have [W' [s' [HW [Hs' Hh]]]] := Hend _ _ _ [] ct erefl Hxb HP.
-  by exists W', s'; split => //; split => //; exact: star_trans Hjump Hs'.
+  by exists W', s'; split => //; split => //; exact: Dyn.gstar_trans Hjump Hs'.
 - (* a block *)
   have [ws [Ew [Hvsne Hf]]] := vrel_block_inv _ _ _ _ _ _ _ _ _ _ Ha.
   have Hwsne : ws <> [] by move=> Ew'; move: Hf; rw Ew'; inversion 1; subst; exact: Hvsne.
@@ -345,7 +361,22 @@ rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev]
     Henv' ltac:(by rw /= Hstb) Hnp' Htr'.
   rw Hlen -(length_map SVal ws) => HP.
   have [W' [s' [HW [Hs' Hh]]]] := Hend _ _ (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb HP.
-  by exists W', s'; split => //; split => //; apply: star_trans (Dyn.gstar_star _ _ _ _ Hs3) Hs'.
+  by exists W', s'; split => //; split => //; apply: Dyn.gstar_trans Hs3 Hs'.
+Qed.
+
+Theorem branch_reentry_sl acc ci ρ pt brs wacc z sw tc stop popstop a v warg rest σ :
+  arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
+  vswitch_of z = Some sw -> is_tailrec_switch (sw_annot sw) = Some tc ->
+  stop_at c stop -> (tc = false -> popstop_at c #|sw_stk sw| (popstop #|sw_stk sw|)) ->
+  run_switch_sl sl ρ brs a v -> vrel a warg -> store_inv W σ ->
+  exists W' s', wle W W' /\ star (branch_state stop popstop sw tc warg rest σ) s' /\
+    step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
+    store_inv W' (st_store s').
+Proof.
+move=> Har Hz Htc Hstop Hps Hrun Ha Hσ.
+have [W' [s' [HW [Hs H]]]] := branch_reentry_gs acc ci ρ pt brs wacc z sw tc stop popstop a v warg
+  rest σ Har Hz Htc Hstop Hps Hrun Ha Hσ.
+by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
 (** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
@@ -357,8 +388,11 @@ Lemma branch_reentry_accu_ok acc ci ρ pt brs wacc z sw tc stop popstop a v warg
   run_switch_sl sl ρ brs a v -> vrel a warg -> store_inv W σ ->
   VMC.Refine.Sim.accu_ok c gd (branch_state stop popstop sw tc warg rest σ).
 Proof.
-(* TODO cofix Main: as [Slice.compile_program_accu_ok], on the run of [branch_reentry_sl]. *)
-Admitted.
+move=> Har Hz Htc Hstop Hps Hrun Ha Hσ.
+have [W' [s' [_ [Hs [Hh _]]]]] := branch_reentry_gs acc ci ρ pt brs wacc z sw tc stop popstop a v
+  warg rest σ Har Hz Htc Hstop Hps Hrun Ha Hσ.
+exact: accu_ok_of_halt Hs Hh.
+Qed.
 
 End Switch.
 

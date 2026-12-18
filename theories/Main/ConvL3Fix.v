@@ -168,8 +168,14 @@ Lemma fixtype_back_accu_ok ρ defs i lbls tcs FVT fvs j d tc rest σ :
   store_inv W σ ->
   VMC.Refine.Sim.accu_ok c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ).
 Proof.
-(* TODO cofix Main: as [ReentryBack.apply_back_accu_ok], on the run of [fixtype_back]. *)
-Admitted.
+move=> H1 H2 H3 H4 H5 Hnw Hσ.
+apply: accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := fixtype_back ρ defs i lbls tcs FVT fvs j d tc rest σ s H1 H2 H3 H4 H5 Hnw Hσ Hs
+  (SimBack.final_bad _ _ _ Hb).
+have [W' [s' [_ [Hs' [Hh _]]]]] := ReentryFix.fixtype_reentry_gs ge c gd lpos ak sl G W Hcs ρ defs i
+  lbls tcs FVT fvs j d tc v rest σ H1 H2 H3 H4 H5 Hv Hσ.
+exact: not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
+Qed.
 
 End FixBack.
 
