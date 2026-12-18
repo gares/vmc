@@ -697,6 +697,8 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 #[local] Abbreviation fix_unfold_entry := (fix_unfold_entry ge c gd lpos ak sl).
 #[local] Abbreviation fun_enter := (fun_enter ge c gd lpos ak sl).
 #[local] Abbreviation call_body := (call_body ge c gd lpos ak sl G).
+#[local] Abbreviation call_cofix_body := (call_cofix_body ge c gd lpos ak sl G).
+#[local] Abbreviation cofix_body_pre := (cofix_body_pre ge c gd lpos ak sl).
 #[local] Abbreviation norm_entry := (norm_entry ge c gd lpos ak sl G).
 #[local] Abbreviation env_rel_param := (env_rel_param ge c gd lpos ak sl).
 #[local] Abbreviation env_rel_local := (env_rel_local ge c gd lpos ak sl).
@@ -1628,8 +1630,21 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
 - (* partial application *)
   by eexists; apply: sl_apply_partial.
 - (* exact application: the body *)
-  have [N [pr [p [FVT [envv [ρ0 [vs0 [ws0 [Hba [Hwf [Henv [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]]]]] :=
-    clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm.
+  case: (clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm); last first.
+    (* the body of a cofixpoint ([mk_cofix_body]) *)
+    move=> [N [lb [envv [ls [ρ0 [vs0 [ws0 [Hcb [Hf0 [Eρ [EN [Hn0 Es]]]]]]]]]]]].
+    subst s ρ.
+    have HN : #|ws0 ++ ws| = N.
+      by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf) EN; lia.
+    have [r [FVT [st [body [st' [s2 [Hs2 [Hcomp [Hok [Hpre [Hfuns [Hcenv [Hwfb [Hm Henv']]]]]]]]]]]]]] :=
+      cofix_body_pre W1 ρ0 N b lb envv ls (vs0 ++ vs) (ws0 ++ ws) extras (frame ra e x ++ rest) a σ
+        Hcb (Forall2_app Hf0 Hf) HN.
+    rw List.rev_app_distr -app_assoc in Henv' Hwfb.
+    have [v Hv] := IHe _ _ (fun H => Hnw (wap_exact _ _ _ _ Heq H)) W1 r (N + 1) (cont_cofix N)
+      body st st' FVT 1 s2 _ HW Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv' Hsi
+      (Nat.le_0_l _) ltac:(by []) (shape_none (cont_cofix N) _ erefl) (fin_star _ _ _ _ _ Hfin Hs2).
+    by exists v; apply: sl_apply_exact.
+  move=> [N [pr [p [FVT [envv [ρ0 [vs0 [ws0 [Hba [Hwf [Henv [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]]]]].
   subst s ρ.
   have HN : #|ws0 ++ ws| = N.
     by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf) EN; lia.
@@ -1656,8 +1671,32 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
   case: ws2 Hf2 Hnorm Hwne => [|w2 ws2] Hf2 Hnorm Hwne.
     by exfalso; apply: Hne2; apply/length_zero_iff_nil; rw (Forall2_length Hf2).
   rw -app_assoc in Hnorm.
-  have [N [pr [p [FVT [envv [ρ0 [vs0 [ws0 [Hba [Hwf [Henv [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]]]]] :=
-    clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf1 Hw1 Hnorm.
+  case: (clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf1 Hw1 Hnorm); last first.
+    (* the body of a cofixpoint ([mk_cofix_body]) *)
+    move=> [N [lb [envv [ls [ρ0 [vs0 [ws0 [Hcb [Hf0 [Eρ [EN [Hn0 Es]]]]]]]]]]]].
+    subst s ρ.
+    have HN : #|ws0 ++ ws1| = N.
+      by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf1) EN; lia.
+    have [r [FVT [st [body [st' [s2 [Hs2 [Hcomp [Hok [Hpre [Hfuns [Hcenv [Hwfb [Hm Henv']]]]]]]]]]]]]] :=
+      cofix_body_pre W1 ρ0 N b lb envv ls (vs0 ++ vs1) (ws0 ++ ws1) ((w2 :: ws2) ++ extras)
+        (frame ra e x ++ rest) a σ Hcb (Forall2_app Hf0 Hf1) HN.
+    rw List.rev_app_distr -app_assoc in Henv' Hwfb.
+    have [v1 Hv1] := IHe _ _ (fun H => Hnw (wap_over_body _ _ _ _ _ Hl1 Hne2 H)) W1 r (N + 1)
+      (cont_cofix N) body st st' FVT 1 s2 _ HW Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv' Hsi
+      (Nat.le_0_l _) ltac:(by []) (shape_none (cont_cofix N) _ erefl) (fin_star _ _ _ _ _ Hfin Hs2).
+    have Hnw2 : ~ wrong_apply sl v1 vs2.
+      by move=> H; apply: Hnw; apply: wap_over Hl1 Hne2 (ok_of_sl _ _ _ Hv1) H.
+    have Hfun1 := not_wrong_fun _ _ Hnw2.
+    have Hv1' : eval_sl sl (List.rev (vs0 ++ vs1) ++ ρ0) b v1 by rw List.rev_app_distr -app_assoc.
+    have [V1 [w1 [s1 [HV1 [Hs1 [Hvw1 [a1 [σ1 [Hsi1 Hn1]]]]]]]]] :=
+      call_cofix_body W1 ρ0 N b lb envv ls (vs0 ++ vs1) (ws0 ++ ws1)
+        ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1' W1 HW) Hcb
+        (Forall2_app Hf0 Hf1) HN (fun _ => Hfun1) Hsi.
+    have [v Hv] := IHk v1 vs2 ltac:(rw length_app in Hk; lia) Hnw2 Hne2 V1 w1 (w2 :: ws2) extras ra
+      e x rest a1 σ1 s1 (wle_trans _ _ _ HW HV1) Hvw1 (vrels_mono _ _ _ _ HV1 Hf2) Hsi1 Hn1
+      (fin_star _ _ _ _ _ Hfin Hs1).
+    by exists v; apply: sl_apply_over Hv1 Hv.
+  move=> [N [pr [p [FVT [envv [ρ0 [vs0 [ws0 [Hba [Hwf [Henv [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]]]]].
   subst s ρ.
   have HN : #|ws0 ++ ws1| = N.
     by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf1) EN; lia.
@@ -1856,7 +1895,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
   set σ4 := firstn l σ3 ++ mkCell blk (cell_args cl3) :: skipn (S l) σ3 in Hset Hs4.
   have Hinv4 : store_invW W2 σ4.
     apply: (store_invW_set ge c gd lpos ak sl G _ _ _ _ _ _ _ Hinv1 Hl1 Hcl3 _ Hset).
-    exists ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 7 (split => //).
+    left; exists ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 7 (split => //).
     right; exists v, wr; split => //; split => //.
     by exists ρ, defs, i, args, ty, bd, ids, b.
   (* its value is forced, at a lower level *)

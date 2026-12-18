@@ -392,6 +392,36 @@ inversion Hv; subst; try block_val_absurd.
     rw operand_fetch Ha.
     change (#|_ :: ws|) with (S #|ws|).
     by do 2 (split => //); congr Some; lia.
+- (* vr_cofix_body: the body closure of [mk_cofix_body], the RESTART
+     before the GRAB of the body *)
+  match goal with H : cofix_code _ _ _ _ _ _ _ _ |- _ => rename H into Hcc end.
+  match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
+  match goal with
+  | Hd : nth_error _ _ = Some (?ty, ?bd), Hl : nth_error _ _ = Some ?l,
+    Hdec : decompose_Llam _ = (?ids, _) |- _ =>
+      have [ids' [b' [l' [st [body [st' [mx [Hd' [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] :=
+        (proj1 (proj2 (proj2 Hcc))) _ _ _ Hd;
+      rw Hdec in Hd'; case: Hd' => ? ?; subst ids' b';
+      rw Hl in Hl'; case: Hl' => ?; subst l'
+  end.
+  have Hlen := Forall2_length Hws.
+  eexists _, n, _; split; first reflexivity. split; first lia.
+  match goal with H : (n + #|vs|)%nat = #|?ids| |- _ => rename H into HN end.
+  match goal with H : nth_error _ _ = Some ?l |- _ =>
+    match type of Hpl with context [add_grab _ l _] => rename l into lb end end.
+  have [Hrs [Hg Ha]] := add_grab_words _ _ _ _ _ _ _ _ Hpl ltac:(lia).
+  have E1 : (prog_lpos ge (rs_lam R) lb - 1 + 1 = prog_lpos ge (rs_lam R) lb)%Z by lia.
+  have E2 : (prog_lpos ge (rs_lam R) lb - 1 + 2 = prog_lpos ge (rs_lam R) lb + 1)%Z by lia.
+  have HR : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) lb - 1) RESTART = true by apply/is_op_fetch.
+  have HG : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) lb) GRAB = true by apply/is_op_fetch.
+  have HA := is_op_fetch_false _ _ _ ACCUMULATE Hrs ltac:(discriminate).
+  have HG' := is_op_fetch_false _ _ _ GRAB Hrs ltac:(discriminate).
+  have HGR := is_op_fetch_false _ _ _ GRABREC Hg ltac:(discriminate).
+  have HM := is_op_fetch_false _ _ _ MAKEACCU Hg ltac:(discriminate).
+  rw /is_accumulate HA /kind_of_closure HG' HR E1 HGR HM /closure_arity HR E1 HG E2.
+  rw operand_fetch Ha.
+  change (#|_ :: _ :: ws|) with (S (S #|ws|)).
+  by do 2 split => //; congr Some; lia.
 Qed.
 
 End Code.

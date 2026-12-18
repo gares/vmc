@@ -78,6 +78,13 @@ Proof.
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
   + by move=> l ρ defs i args Hl; exact: vr_cofix.
+  + move=> ρ defs i lbls FVT fvs tcs ty bd ids b lb n vs ws us rels ls Hcc Hwf HFV Hd Hb Hl Hn Hn0
+      Hws Hus Hrels Hls.
+    apply: vr_cofix_body Hcc Hwf _ Hd Hb Hl Hn Hn0 (F2map _ _ vrel_mono _ _ Hws) Hus
+      (F2map _ _ vrel_mono _ _ Hrels) Hls.
+    exact (fun q j E => match HFV q j E with
+      | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
+          ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
 - case: H.
   + by move=> n k Hk Hc; apply: ar_rel.
   + by move=> s; apply: ar_sort.
@@ -128,6 +135,8 @@ suff F : forall (l : world) σ', Forall2 (cell_okW ge c gd lpos ak sl G W) l σ'
     (forall v, In v l -> In v W) -> Forall2 (cell_okW ge c gd lpos ak sl' G W) l σ'.
   exact: (F _ _ H0).
 move=> l σ'; elim=> [|v cl W0 σ0 Hc _ IH] HW; constructor; last by apply: IH => v0 Hv0; apply: HW; right.
+case: Hc => [Hc|Hc]; last by right.
+left.
 move: Hc => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb
   [Ev [Hargs [Hcc [Hwf [HFV [HW0 [Hlb Hat]]]]]]]]]]]]]]]]].
 exists ρ, defs, i, args, lbls, FVT, fvs, tcs, l0, lb; split; first by [].

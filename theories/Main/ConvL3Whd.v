@@ -123,7 +123,7 @@ Lemma accu_fields (R : rside) sl X h x b la args f0 f1 ba args3 :
   exists wa, rs_arel ge R sl (sn_W X) la wa /\ rrepr R X h wa (Model.WPtr ba) /\
     Forall2 (rreads ge R sl X h) args3 args.
 Proof.
-rw /rs_vrel => Hx Hv Hni Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | |]; subst;
+rw /rs_vrel => Hx Hv Hni Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | |]; subst;
   last by case: (Hni _ _ _ erefl).
 move: Hx; rw /rrepr /Values.accu_of => Hx.
 inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | |]; subst.

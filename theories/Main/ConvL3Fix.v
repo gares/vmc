@@ -307,7 +307,7 @@ Lemma read_fix_reads (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
     Repr.not_cell (sn_m X) b.
 Proof.
 move=> Hfw [x [Hx Hv]] Hrf.
-move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |? ? ? lbls FVT ? tcs0 Hfc Hwf HFV| | | | |]; subst;
+move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |? ? ? lbls FVT ? tcs0 Hfc Hwf HFV| | | | | |]; subst;
   last by [].
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
