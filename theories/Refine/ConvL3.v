@@ -201,8 +201,49 @@
       is not decoded (see {b Universes}). The decoded keys of the two
       atoms are compared for equality ([equiv_id_key]); a [RelKey]
       against a [ConstKey] has no rule (vconv: [NotConvertible]).
-    - {b Out of the fragment} (no rule): cofixpoints (cofix atoms),
-      primitive integers, floats, strings and arrays (a
+    - {b Cofixpoints} ([Vcofix], vmvalues.ml:326-341; [conv_cofix],
+      vconv.ml:214-221; [reduce_cofix], vm.ml:99-107; [mk_cofix_body],
+      vmvalues.ml:594-606). [whd_val] reads an accumulator whose atom has
+      tag [cofix_tag] or [cofix_evaluated_tag] as
+      [Vcofix (vcf, a, args)]: [vcf] is field 0 of the atom, the closure
+      of the body of the cofixpoint, in both cases (the memoised value,
+      field 1 of an evaluated atom, is not read); [a] is the accumulator
+      itself; [args] its fields from 3 ([W3cofix]). Two cofixpoints are
+      compared by [conv_cofix3]: [check_cofix] (the same position in the
+      block, the same number of cofixpoints), the types, then the bodies
+      applied to a fresh cofixpoint accumulator, the siblings replaced by
+      fresh variables ([mk_cofix_body3]). The deviations:
+      - [current_cofix] finds the position of [vcf] among its siblings
+        with OCaml's physical equality ([get_fcofix vcf pos == vcf]): the
+        model compares the words ([current_cofix3]); this is not one of
+        the shortcuts of {b Physical equality}, the test decides the
+        result.
+      - [mk_cofix_body] makes one copy [e] of the closure and overwrites
+        its code pointer before each body is run; the model takes one
+        copy for each body ([mcb]), with the code pointer of that body:
+        the runs see the same blocks (a run does not read the code
+        pointer of its own environment), but the results of the earlier
+        bodies are not affected by the later writes (in OCaml they would
+        be only if a result were applied again to that copy, which the
+        comparison never does: it reads the results with [whd_val]).
+      - Eta on a cofixpoint ([apply_whd] on [Vcofix (_, to_up, _)],
+        vm.ml:176-179: [interprete (cofix_upd_code to_up)
+        (cofix_upd_val to_up) (cofix_upd_env to_up) 0] with the variable
+        pushed): [to_up] is the accumulator, whose code is [accumulate]:
+        this is [apply_varray] of the accumulator word ([aw_cofix]).
+      - {b Memoisation}. A re-entry that forces a cofixpoint overwrites
+        the atom of its accumulator (SETFIELD, [Cfx_t] to [Cfxe_t]), a
+        block that exists before the run. The model passes to each
+        comparison the heap its values were read from, and continues the
+        comparison of the siblings (the other fields, the rest of the
+        stack) in the heap from before the run: there the cofixpoint is
+        not evaluated yet, where the OCaml heap has the memoised value.
+        [whd_val] reads both atoms as the same [Vcofix]; a later run that
+        forces the cofixpoint again recomputes the value in the model,
+        and reads it in OCaml. That both give convertible results is part
+        of the soundness proof, not of the model.
+    - {b Out of the fragment} (no rule): a cofixpoint accumulator under
+      a zipper ([whd_accu]'s [assert false]), primitive integers, floats, strings and arrays (a
       block of tag 0 and size 1 is [Varray]); a partial application
       pointed to by an [Infix_tag] pointer, and a [VCfun] closure pointed
       to by one (neither is built by compiled code). *)
@@ -212,7 +253,7 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Model ModelCofix.
 Local Open Scope Z_scope.
 
 Abbreviation heap := (gmap blk block).
@@ -335,8 +376,17 @@ Inductive whd3 :=
 | W3const (n : Z)
 | W3block (tag : Z) (fs : list word)
 | W3accu (w : word) (a : atom3) (stk : list zip3)
-| W3fix (w : word) (f : word) (args : option (list word)).
+| W3fix (w : word) (f : word) (args : option (list word))
     (** [Vfix (f, None)] ([w = f]) or [Vfix (f, Some w)], [args] the fields of [w] from 3 *)
+| W3cofix (w : word) (cf : word) (args : option (list word)).
+    (** [Vcofix (cf, w, args)]: [w] is the accumulator, [cf] the closure of
+        the body (field 0 of its atom), [args] the fields of [w] from 3
+        ([None] when there is none) *)
+
+(** [Zapp] of the fields from 3 of an accumulator, as [whd_accu] reads
+    them for a cofixpoint: [None] for a block of size 3. *)
+Definition cofix_args (args : list word) : option (list word) :=
+  match args with [] => None | _ :: _ => Some args end.
 
 Definition push_args (args : list word) (stk : list zip3) : list zip3 :=
   match args with [] => stk | _ :: _ => Z3app args :: stk end.
@@ -416,7 +466,36 @@ Inductive whd_val3 (S : side) (h : heap) : word → whd3 → Prop :=
 | wv_relaccu w c n :
     code_of h w = Some c → kind_of_closure (sd_prog S) c = VCaccu →
     operand (sd_prog S) (c + 1) = Some n →
-    whd_val3 S h w (W3accu w (A3rel n) []).
+    whd_val3 S h w (W3accu w (A3rel n) [])
+(** The accumulator of a cofixpoint ([whd_accu], vmvalues.ml:326-341):
+    its atom has tag [cofix_tag] (6) or [cofix_evaluated_tag] (7) and
+    [cf], the closure of the body, as field 0. *)
+| wv_cofix b c f1 ba args t cf fa :
+    h !! b = Some (Block Closure_tag (WCode c :: f1 :: WPtr ba :: args)) →
+    is_accumulate (sd_prog S) c = true →
+    h !! ba = Some (Block t (cf :: fa)) → t = Atom_cofix_tag ∨ t = Atom_cofixevaluated_tag →
+    whd_val3 S h (WPtr b) (W3cofix (WPtr b) cf (cofix_args args)).
+
+(** The closure [cf] of the body of a cofixpoint ([vcofix]): its fields
+    [fs] ([code | Val_int 2 | a_0 .. a_(n-1) | free variables | types],
+    CLOSURECOFIX, rocq_interp.c:916-972), the code pointers [tcs] of its
+    type vector (the last field, [cofix_types]: its size is the number
+    [n] of cofixpoints of the block), and the closures [cfs] of the
+    bodies of the [n] cofixpoints ([get_fcofix cf j], vmvalues.ml:575-578:
+    [whd_val] of the accumulator [a_j], field [j + 2]). *)
+Inductive read_cofix (S : side) (h : heap) (cf : word) : list word → list Z → list word → Prop :=
+| rcofix b fs tv tcs cfs :
+    cf = WPtr b → h !! b = Some (Block Closure_tag fs) →
+    last fs = Some (WPtr tv) → h !! tv = Some (Block Abstract_tag (WCode <$> tcs)) →
+    length cfs = length tcs →
+    (∀ j cfj, cfs !! j = Some cfj →
+       ∃ a w o, fs !! (j + 2)%nat = Some a ∧ whd_val3 S h a (W3cofix w cfj o)) →
+    read_cofix S h cf fs tcs cfs.
+
+(** [current_cofix vcf] (vmvalues.ml:580-588): the first position whose
+    cofixpoint has the body [cf]. *)
+Definition current_cofix3 (cf : word) (cfs : list word) (i : nat) : Prop :=
+  cfs !! i = Some cf ∧ ∀ j, (j < i)%nat → cfs !! j ≠ Some cf.
 
 Definition is_fun3 (d : whd3) : bool := if d is W3fun _ then true else false.
 
@@ -524,10 +603,18 @@ Definition branch_st (sw : vswitch3) (tc : bool) (ps : Z) (arg : word) (h : heap
   if tc then St (s3_code sw) (s3_stk sw ++ ra_words (sd_stop Sd)) arg (s3_env sw) 0 h
   else St (s3_code sw) (ra_words ps ++ s3_stk sw) arg (s3_env sw) 0 h.
 
-(** [interprete] from [σ0] returns [r]; [h1] is the heap at STOP. *)
+(** [interprete] from [σ0] returns [r]; [h1] is the heap at STOP. The
+    machine is the one with cofixpoints ([vm_step_co], Repr/ModelCofix.v):
+    a re-entry may build and force cofixpoints. *)
 Definition run3 (σ0 : state) (h1 : heap) (r : word) : Prop :=
-  ∃ σ1, rtc (vm_step_full (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
+  ∃ σ1, rtc (vm_step_co (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
     final (sd_prog Sd) σ1 r ∧ st_heap σ1 = h1.
+
+(** A run of the full machine is a run. *)
+Lemma run3_full (σ0 : state) (h1 : heap) (r : word) :
+  (∃ σ1, rtc (vm_step_full (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
+     final (sd_prog Sd) σ1 r ∧ st_heap σ1 = h1) → run3 σ0 h1 r.
+Proof. move=> [σ1 [Hr H]]. exists σ1. split=> //. exact: rtc_vm_step_full_co. Qed.
 
 (** [vf] applied to the [m > 0] fresh variables [k .. k + m - 1]. *)
 Inductive apply_fresh3 (h : heap) (vf : word) (k m : nat) : heap → word → Prop :=
@@ -547,7 +634,11 @@ Inductive apply_whd3 (h : heap) (k : nat) : whd3 → heap → word → Prop :=
     variable and the arguments and runs the code of [f], the model runs
     the partial application itself (the RESTART before the code of [f]
     pushes the same arguments: the same state after one step). *)
-| aw_fix w f o h1 r : apply_fresh3 h w k 1 h1 r → apply_whd3 h k (W3fix w f o) h1 r.
+| aw_fix w f o h1 r : apply_fresh3 h w k 1 h1 r → apply_whd3 h k (W3fix w f o) h1 r
+(** On a cofixpoint ([apply_whd] on [Vcofix (_, to_up, _)], vm.ml:176-179):
+    the accumulator [to_up] is run on the variable, in itself as
+    environment: [apply_varray] of the accumulator word. *)
+| aw_cofix w cf o h1 r : apply_fresh3 h w k 1 h1 r → apply_whd3 h k (W3cofix w cf o) h1 r.
 
 Definition type_of_switch3 (h : heap) (sw : vswitch3) (h1 : heap) (r : word) : Prop :=
   run3 (type_st sw h) h1 r.
@@ -606,6 +697,35 @@ Inductive mk_fix_body3 (h : heap) (k : nat) (fs : list word) (cs : list Z) (inf 
     (∀ j c w, cs !! j = Some c → bs !! j = Some w → ∃ bj, w = WPtr bj ∧
        h0 !! bj = Some (Block Closure_tag [WCode (c + 2); WInt 2; ptr_word b' (inf - 2)])) →
     mk_fix_body3 h k fs cs inf h0 bs.
+
+(** ** Blocks of cofixpoints ([Vm.reduce_cofix], vm.ml:99-107) *)
+
+(** [Vm.reduce_cofix k vcf] runs the types of the block ([cofix_types])
+    by [interprete c crazy_val (cofix_env vcf) 0]: [fixtype_st] with the
+    closure of the body as environment. *)
+
+(** One body of [mk_cofix_body apply_varray k ndef vcf]
+    (vmvalues.ml:594-606), for the closure [vcf] of fields [fs] and the
+    cofixpoint whose body has the code [c] ([fun_code (get_fcofix vcf i)]):
+    in a heap [h0] extending [h],
+    - [be] is the copy [e = Obj.dup vcf] whose fields [2 .. ndef + 1]
+      (the accumulators of the cofixpoints of the block) are the fresh
+      variables [k .. k + ndef - 1] ([val_of_rel]) and whose code pointer
+      is [c] ([set_bytecode_field e 0 (fun_code vcfi)]);
+    - [bat] is the atom [Obj.new_block cofix_tag 1], whose field is
+      [Val_unit];
+    - [bs] is the accumulator [obj_of_atom atom]
+      ([accumulate | Val_int 2 | atom]);
+    and the body is [apply_varray e [|self|]]: run from [apply_st]. *)
+Inductive mk_cofix_body3 (h : heap) (k : nat) (fs : list word) (ndef : nat) (c : Z) :
+    heap → word → Prop :=
+| mcb h0 rels be bat bs h1 r :
+    h ⊆ h0 → fresh_ok h0 k rels → length rels = ndef →
+    h0 !! be = Some (Block Closure_tag (WCode c :: take 1 (drop 1 fs) ++ rels ++ drop (2 + ndef) fs)) →
+    h0 !! bat = Some (Block Atom_cofix_tag [WInt 0]) →
+    h0 !! bs = Some (Block Closure_tag [WCode (sd_acc Sd); WInt 2; WPtr bat]) →
+    run3 (apply_st c (WPtr be) [WPtr bs] h0) h1 r →
+    mk_cofix_body3 h k fs ndef c h1 r.
 
 End Reentry.
 
@@ -666,6 +786,14 @@ with conv_whd3 : conv_pb → nat → heap → whd3 → heap → whd3 → Prop :=
 | cw3_fix_app pb k h1 w1 f1 a1 h2 w2 f2 a2 :
     length a1 = length a2 → conv_fix3 k h1 f1 h2 f2 → conv_args3 k h1 a1 h2 a2 →
     conv_whd3 pb k h1 (W3fix w1 f1 (Some a1)) h2 (W3fix w2 f2 (Some a2))
+(** Two cofixpoints, unapplied or applied to as many arguments
+    (vconv.ml:87-90). *)
+| cw3_cofix pb k h1 w1 cf1 h2 w2 cf2 :
+    conv_cofix3 k h1 cf1 h2 cf2 →
+    conv_whd3 pb k h1 (W3cofix w1 cf1 None) h2 (W3cofix w2 cf2 None)
+| cw3_cofix_app pb k h1 w1 cf1 a1 h2 w2 cf2 a2 :
+    length a1 = length a2 → conv_cofix3 k h1 cf1 h2 cf2 → conv_args3 k h1 a1 h2 a2 →
+    conv_whd3 pb k h1 (W3cofix w1 cf1 (Some a1)) h2 (W3cofix w2 cf2 (Some a2))
 
 (** [conv_fun] with [decompose_vfun2]. *)
 with conv_fun3 : conv_pb → nat → heap → word → heap → word → Prop :=
@@ -757,6 +885,25 @@ with conv_fix3 : nat → heap → word → heap → word → Prop :=
     conv_tys3 k tys1 tys2 → conv_funs3 (k + length tcs1) h1' bs1 h2' bs2 →
     conv_fix3 k h1 f1 h2 f2
 
+(** [conv_cofix] (vconv.ml:214-221): [check_cofix] (the same position in
+    the block, the same number of cofixpoints, vmvalues.ml:590-592), then
+    [reduce_cofix] on both sides: the types compared at [k], the bodies,
+    which are values, with [conv_val] at [k + n] (each result in its own
+    heap, as the types). *)
+with conv_cofix3 : nat → heap → word → heap → word → Prop :=
+| ccofix3 k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2 :
+    read_cofix S1 h1 cf1 fs1 tcs1 cfs1 → read_cofix S2 h2 cf2 fs2 tcs2 cfs2 →
+    current_cofix3 cf1 cfs1 i → current_cofix3 cf2 cfs2 i →
+    length tcs1 = length tcs2 →
+    Forall2 (λ tc hr, run3 S1 (fixtype_st tc cf1 h1) hr.1 hr.2) tcs1 tys1 →
+    Forall2 (λ tc hr, run3 S2 (fixtype_st tc cf2 h2) hr.1 hr.2) tcs2 tys2 →
+    Forall2 (λ cfj hr, ∃ c, code_of h1 cfj = Some c ∧
+               mk_cofix_body3 D S1 h1 k fs1 (length tcs1) c hr.1 hr.2) cfs1 bds1 →
+    Forall2 (λ cfj hr, ∃ c, code_of h2 cfj = Some c ∧
+               mk_cofix_body3 D S2 h2 k fs2 (length tcs2) c hr.1 hr.2) cfs2 bds2 →
+    conv_tys3 k tys1 tys2 → conv_tys3 (k + length tcs1) bds1 bds2 →
+    conv_cofix3 k h1 cf1 h2 cf2
+
 (** The types: each result in its own heap. *)
 with conv_tys3 : nat → list (heap * word) → list (heap * word) → Prop :=
 | ct3_nil k : conv_tys3 k [] []
@@ -778,6 +925,7 @@ Scheme conv3_mut := Induction for conv3 Sort Prop
   with conv_branches3_mut := Induction for conv_branches3 Sort Prop
   with conv_args3_mut := Induction for conv_args3 Sort Prop
   with conv_fix3_mut := Induction for conv_fix3 Sort Prop
+  with conv_cofix3_mut := Induction for conv_cofix3 Sort Prop
   with conv_tys3_mut := Induction for conv_tys3 Sort Prop
   with conv_funs3_mut := Induction for conv_funs3 Sort Prop.
 

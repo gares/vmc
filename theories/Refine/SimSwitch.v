@@ -277,7 +277,7 @@ Admitted.
     M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
+(* TODO cofix L3: one case per handler as in the old proof, with the fresh blocks not cells ([store_inv_fresh]); the atom of the matched accumulator is read through the store ([sfield_repr], [accu_args_repr], [is_accu_block] and [word_tag_repr] with [store_inv]); the collections inside CLOSUREREC and GRABREC restrict the map ([GC.restrict_locs], [GC.store_inv_restrict]) as in [gc_step_full_refine]; [repr_gd] by [handler_y_gd] and [repr_gd_ext] (old proof below) *)
 Admitted.
 (* OLD PROOF:
     case=> {op σ0 σ'}

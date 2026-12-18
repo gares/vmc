@@ -396,7 +396,7 @@ Lemma vm_step_full_runs_refine prog gd gdp :
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   runs_refine (vm_step_gd gd gdp) prog gd.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+(* TODO cofix: [SimFull.vm_run_gd_refine] now takes [repr_gd] on the initial heap for the location map of the initial state and [Sim.accu_ok] (every ACCUMULATE of the run meets [Sim.accu_env_ok]), and gives the result for the location map of the final state: [runs_refine], stated here at the empty map [Repr.no_cells], holds for the runs that allocate no cell; it is to be restated with the store, the world and the location map (old proof below) *)
 Admitted.
 (* OLD PROOF:
 move=> Hacc H32 Htc σ0 σ1 s r.

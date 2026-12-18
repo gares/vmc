@@ -121,7 +121,7 @@ Section sim_ext.
     M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
     ∃ s', o = M.Continue s' ∧ repr_state m σ' s' ∧ st_heap σ' = st_heap σ0.
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
+(* TODO cofix L3: one case per handler as in the old proof; the heap is unchanged, and so is the location map; PROJ and GETFIELD read immutable blocks ([field_repr]; a cell has no [field]) (old proof below) *)
 Admitted.
 (* OLD PROOF:
     case=> {op σ0 σ'}

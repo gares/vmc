@@ -659,7 +659,7 @@ Admitted.
     | M.Continue _ => ∃ σ', handler_full prog acc_pc gdp op (St (p + 1) stk a e (Z.of_nat extra) h) σ'
     end.
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
+(* TODO cofix L3: one case per opcode as in the old proof, where the accumulator of MAKESWITCHBLOCK and PROJ and the environment of ACCUMULATE and RESTART may be cells: their blocks are read with [sfield_repr], [closure_words_repr] and [si_cell] of the new hypothesis [store_inv] (the old proof read [field] on immutable values, [no_store]) (old proof below) *)
 Admitted.
 (* OLD PROOF:
     move=> Hf Hst Ha He [Hgd _] Hl Hnc. dec Hf.

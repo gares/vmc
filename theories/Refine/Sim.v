@@ -226,7 +226,7 @@ Section sim.
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧
              repr_ext m (st_heap σ0) m' (st_heap σ').
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
+(* TODO cofix L3: one case per handler as in the old proof, with the map [m' := m] except for ACCUMULATE: the heap grows by fresh blocks, which are not cells ([store_inv_fresh] gives the [not_cell] premises of [RBlock] and [RClos], [store_inv_weaken] and [repr_state_weaken] the rest, [repr_ext_weaken] the last conjunct); the callee of APPLY and the return of a cell are read with [code_val_repr] (which now takes [store_inv]); ACCUMULATE reads its environment with [closure_words_repr] and allocates with [alloc_accu_repr] (a new cell when the atom is a cofixpoint atom, an immutable accumulator otherwise: [accu_env_ok] gives [acc_pc] and the info word 2 in the first case) (old proof below) *)
 Admitted.
 (* OLD PROOF:
     case=> {op σ0 σ'}

@@ -295,6 +295,13 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (h : heap) (d : whd3) (v : v
       rreads R sl h w v /\ exists ρ defs i args, v = Vfix ρ defs i args /\
         rreads R sl h f (Vfix ρ defs i []) /\
         match o with None => args = [] | Some ws => Forall2 (rreads R sl h) ws args end
+  (* A cofixpoint and its arguments. At the empty world and the empty
+     location map of this directory (World0.v) no word reads as a
+     cofixpoint ([rreads] has no L2 value for it): the clause states the
+     shape for the store and the world to come. *)
+  | W3cofix w cf o =>
+      rreads R sl h w v /\ exists ρ defs i args, v = Vcofix ρ defs i args /\
+        match o with None => args = [] | Some ws => Forall2 (rreads R sl h) ws args end
   end.
 
 (** The table of a switch annotation as [read_annot] decodes it. *)

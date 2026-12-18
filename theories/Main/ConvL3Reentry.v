@@ -59,7 +59,7 @@ Lemma fresh_repr (R : rside) sl h k ws :
   side_ok ge D G R -> fresh_ok D (rs_side ge R) h k ws ->
   exists xs, Forall2 (rrepr R h) xs ws /\ Forall2 (rs_vrel ge R sl) (fresh k #|ws|) xs.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
 Admitted.
 (* OLD PROOF:
 move=> Hok; elim: ws k => [|w ws IH] k /=; first by exists [].
@@ -84,7 +84,7 @@ Lemma code_of_repr (R : rside) h x f c :
   code_of h f = Some c ->
   exists cp, Machine.code_val x = Some cp /\ Repr.repr_cp (rs_acc R) cp c.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
 Admitted.
 (* OLD PROOF:
 rw /rrepr; case=> [n|t|t fs b ws Hb Hfs|cp info env b c0 ws Hb Hc Hws|k Hk|cp b c0 Hb Hc|cp c0 Hc
@@ -137,7 +137,7 @@ Lemma reentry_apply (R : rside) sl h f vf k m h1 r w :
   apply_fresh3 D (rs_side ge R) h f k m h1 r -> apply_sl sl vf (fresh k m) w ->
   rreads ge R sl h1 r w /\ rgd ge R h1.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
 Admitted.
 (* OLD PROOF:
 move=> Hok [x [Hx Hvx]] Hgd Haf Happ.
@@ -213,15 +213,11 @@ Qed.
 Lemma block_fields_repr (R : rside) h t fs w ws :
   rrepr R h (Values.Vblock t fs) w -> block_fields h w ws -> Forall2 (rrepr R h) fs ws.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
-Admitted.
-(* OLD PROOF:
-move=> Hr Hbf; inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | |]; subst.
+move=> Hr Hbf; inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | | |]; subst.
 - by inversion Hbf; subst; constructor.
 - inversion Hbf as [|b' t' fs' Hb']; subst.
   by move: Hb'; rw Hb => -[_ <-].
 Qed.
-*)
 
 (** [read_switch] reads the fields of the zipper. *)
 Lemma read_switch_repr (R : rside) h zw sw3 typ swp annot saved envv :
@@ -232,25 +228,21 @@ Lemma read_switch_repr (R : rside) h zw sw3 typ swp annot saved envv :
   s3_type_code sw3 = typ /\ s3_code sw3 = swp /\ rrepr R h annot (s3_annot sw3) /\
   Forall2 (rrepr R h) saved (s3_stk sw3) /\ rrepr R h envv (s3_env sw3).
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> Hr Hrs.
 inversion Hrs as [bz wt wc tc c an sv env stk Hbz [bt [Ewt Hbt]] [bc [Ewc Hbc]] Hsv]; subst => /=.
-inversion Hr as [| |t fs b ws Hb Hfs| | | | | |]; subst.
+inversion Hr as [| |t fs b ws Hb Hfs| | | | | | |]; subst.
 move: Hb; rw Hbz => -[Ews]; subst ws.
 inversion_clear Hfs as [|? ? ? ? Ht Hfs1].
 inversion_clear Hfs1 as [|? ? ? ? Hc Hfs2].
 inversion_clear Hfs2 as [|? ? ? ? Ha Hfs3].
 inversion_clear Hfs3 as [|? ? ? ? Hs Hfs4].
 inversion_clear Hfs4 as [|? ? ? ? He _].
-inversion Ht as [| | | | |? b1 c1 Hb1 Hc1| | |]; subst.
-inversion Hc as [| | | | |? b2 c2 Hb2 Hc2| | |]; subst.
+inversion Ht as [| | | | |? b1 c1 Hb1 Hc1| | | |]; subst.
+inversion Hc as [| | | | |? b2 c2 Hb2 Hc2| | | |]; subst.
 move: Hb1; rw Hbt => -[->]; move: Hb2; rw Hbc => -[->].
 do 4 (split => //).
 exact: block_fields_repr Hs Hsv.
 Qed.
-*)
 
 (** ** Annotations *)
 
@@ -260,33 +252,26 @@ Lemma pairs_repr (R : rside) h (t : reloc_table) ws rt :
     ws ->
   read_pairs h ws rt -> rt = rtbl_z t.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
-Admitted.
-(* OLD PROOF:
 elim: t ws rt => [|[tag ar] t IH] ws rt /= Hf Hp.
 - by inversion Hf; subst; inversion Hp.
 - inversion Hf as [|? ? w ws' Hw Hf']; subst.
   inversion Hp as [|bp t' a ws'' ps Hbp Hp']; subst.
-  inversion Hw as [| |? ? b ws1 Hb Hfs| | | | | |]; subst.
+  inversion Hw as [| |? ? b ws1 Hb Hfs| | | | | | |]; subst.
   move: Hb; rw Hbp => -[Ews]; subst ws1.
   inversion_clear Hfs as [|? ? ? ? H1 Hfs1].
   inversion_clear Hfs1 as [|? ? ? ? H2 _].
   inversion H1; inversion H2; subst.
   by rw (IH _ _ Hf' Hp').
 Qed.
-*)
 
 (** [read_annot] decodes the annotation [value_of_annot an]. *)
 Lemma annot_repr (R : rside) h an wa rt tc :
   rrepr R h (value_of_annot an) wa -> read_annot h wa rt tc ->
   rt = rtbl_z (Bytecodes.rtbl an) /\ tc = tailcall an.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> Hr Hra.
 inversion Hra as [ba wr tcw mss ws rt' tc' Hba Hwr Hws Etcw]; subst.
-inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | |]; subst.
+inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | | |]; subst.
 move: Hb; rw Hba => -[Ews]; subst ws0.
 inversion_clear Hfs as [|? ? ? ? Hrt Hfs1].
 inversion_clear Hfs1 as [|? ? ? ? Htc _].
@@ -294,7 +279,6 @@ split.
 - exact: pairs_repr (block_fields_repr _ _ _ _ _ _ Hrt Hwr) Hws.
 - by destruct tc; destruct (tailcall an); inversion Htc.
 Qed.
-*)
 
 (** ** The return type of a stuck match *)
 
@@ -305,6 +289,9 @@ Lemma reentry_type (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
   type_of_switch3 (rs_side ge R) h sw3 h1 r -> eval_sl sl ρ pt vt ->
   rreads ge R sl h1 r vt /\ rgd ge R h1.
 Proof.
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hok Har Hz Hrs Hgd [σ1 [Hrun [Hfin Eh]]] Hev; subst h1.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
@@ -319,6 +306,7 @@ have [w' [Hw' Hvw']] := type_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G
 split; first by exists w'.
 by apply: (rgd_rtc _ _ _ _ Hrun).
 Qed.
+*)
 
 (** ** The reloc table of a stuck match *)
 
@@ -344,7 +332,7 @@ Lemma branch_arg_repr (R : rside) sl h k tag ar ha a :
   exists warg, stdpp.base.subseteq h ha /\ rrepr R ha warg a /\
     rs_vrel ge R sl (branch_arg k tag ar) warg.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
 Admitted.
 (* OLD PROOF:
 move=> Hok Hba.
@@ -395,6 +383,9 @@ Lemma reentry_branch (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k ta
   run_switch_sl sl ρ brs (branch_arg k tag ar) w ->
   rreads ge R sl h1 r w /\ rgd ge R h1.
 Proof.
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hok Har Hz Hrs Hra Hgd Hba Has Hrun.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
@@ -433,5 +424,6 @@ split.
     (so_int32 _ _ _ _ Hok) (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)) Hs Hh Hload Hgd' Hrun3 Hfin).
 by apply: (rgd_rtc _ _ _ _ Hrun3).
 Qed.
+*)
 
 End Reentry.

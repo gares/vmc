@@ -61,7 +61,7 @@ Lemma back_apply3 (R : rside) sl h f vf k m h1 r :
   apply_fresh3 D (rs_side ge R) h f k m h1 r -> 0 < m -> ~ wrong_apply sl vf (fresh k m) ->
   exists w, apply_sl sl vf (fresh k m) w.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
 Admitted.
 (* OLD PROOF:
 move=> Hok [x [Hx Hvx]] Hgd Haf Hm Hnw.
@@ -97,7 +97,7 @@ Lemma back_type3 (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz h1 r :
   type_of_switch3 (rs_side ge R) h sw3 h1 r -> ~ wrong sl ρ pt ->
   exists vt, eval_sl sl ρ pt vt.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
 Admitted.
 (* OLD PROOF:
 move=> Hok Har Hz Hrs Hgd [σ1 [Hrun [Hfin Eh]]] Hnw; subst h1.
@@ -124,7 +124,7 @@ Lemma back_branch3 (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag 
   switch_safe sl ρ brs (branch_arg k tag ar) ->
   exists w, run_switch_sl sl ρ brs (branch_arg k tag ar) w.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] (old proof below) *)
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
 Admitted.
 (* OLD PROOF:
 move=> Hok Har Hz Hrs Hra Hgd Hba Has Hsafe.
