@@ -270,7 +270,7 @@ Every directory of the development has a `README.md` with one line per file.
 | [c/src/vm_slice.c](c/src/vm_slice.c) | The dispatch loop `rocq_interprete_slice` and its specification; the first handlers verified (`step_<OP>` for ACC*, PUSH, APPLY*, GRAB, RETURN, CLOSURE, MAKEBLOCK*, SWITCH, ACCUMULATE, STOP) |
 | [c/src/vm_ext.c](c/src/vm_ext.c), [vm_ext.h](c/src/vm_ext.h) | The other handlers (stack, environment, applications, blocks, MAKESWITCHBLOCK, MAKEACCU, PROJ, …) |
 | [c/src/vm_fix.c](c/src/vm_fix.c), [vm_fix.h](c/src/vm_fix.h) | Fixpoints: CLOSUREREC, GRABREC, OFFSETCLOSURE* |
-| [c/src/vm_cofix.c](c/src/vm_cofix.c), [vm_cofix.h](c/src/vm_cofix.h) | Cofixpoints: CLOSURECOFIX, SETFIELD (not verified yet) |
+| [c/src/vm_cofix.c](c/src/vm_cofix.c), [vm_cofix.h](c/src/vm_cofix.h) | Cofixpoints: CLOSURECOFIX, SETFIELD |
 | [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
 | `c/src/proofs/{vm_slice,vm_ext,vm_fix,vm_cofix}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |

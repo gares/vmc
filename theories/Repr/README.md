@@ -23,7 +23,7 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [ModelExt2.v](ModelExt2.v) | The same, for APPTERM, PUSHFIELDS, RESTART and PUSHACCMANY. |
 | [ModelY.v](ModelY.v) | The preconditions of the C handlers of `handler_y` in `vm_ext.c`. Also the precondition of the loop's `default` case, which is `False`: that case is never reached. |
 | [ModelFix.v](ModelFix.v) | The handlers for fixpoints, and pointers into the middle of a block of mutually recursive closures, in the form the specifications of `vm_fix.h` use. |
-| [ModelCofix.v](ModelCofix.v) | The handlers for cofixpoints, `handler_z`: CLOSURECOFIX, SETFIELD (a plain field write: `caml_modify` is trusted), and MAKESWITCHBLOCK and PROJ on the accumulator of a cofixpoint (forcing it, or reading its memoised value). The machine with cofixpoints `vm_step_co`, its conditions `c_ok_co` and its ghost stack capacity `cap_step_co`. |
+| [ModelCofix.v](ModelCofix.v) | The handlers for cofixpoints, `handler_z`: CLOSURECOFIX, SETFIELD (a plain field write: `caml_modify` is trusted), and MAKESWITCHBLOCK and PROJ on the accumulator of a cofixpoint (forcing it, or reading its memoised value). The machine with cofixpoints `vm_step_co`, its conditions `c_ok_co` and its ghost stack capacity `cap_step_co`. `setfield_heap`: the heap after `caml_modify`, as the C specifications state it. |
 | [ModelSwitch.v](ModelSwitch.v) | MAKESWITCHBLOCK: the garbage collections that its allocations may cause. |
 | [Rules.v](Rules.v) | Rules for Lithium, RefinedC's proof automation, about the types of `Types.v`: heap blocks and the stack. |
 | [RulesStack.v](RulesStack.v) | Lithium rules that treat the whole VM stack as one array. They make reads and writes at computed offsets fast to check. |
@@ -38,4 +38,5 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [RulesProj.v](RulesProj.v) | Automation for PROJ. |
 | [RulesFix.v](RulesFix.v) | Lithium rules for pointers into the middle of a heap block, as in blocks of fixpoints. |
 | [RulesGrabrec.v](RulesGrabrec.v) | Automation for GRABREC, in `vm_fix.c`. |
+| [RulesCofix.v](RulesCofix.v) | Lithium rules for the cofixpoint handlers of `vm_cofix.c`: putting back into the heap a block whose field `caml_modify` wrote (`subsume_heap_own_delete_setfield`). |
 | [RcFast.v](RcFast.v) | Faster versions of some RefinedC tactics. They give the same results as the originals. |

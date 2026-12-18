@@ -164,6 +164,30 @@ Inductive handler_z (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
     h !! ba = Some (Block Atom_cofixevaluated_tag fa) → fa !! 1%nat = Some r →
     handler_z prog acc gdp PROJ (St pc stk accu env x h) (St (pc - 1) stk r env x h).
 
+(** The heap after [caml_modify(&Field(a, n), w)], the write of SETFIELD
+    and CLOSURECOFIX, as a function of its arguments (the specifications of
+    the C use it): field [n] of the block of [a] becomes [w]. *)
+Definition setfield_heap (h : gmap blk block) (a : word) (n : Z) (w : word) : gmap blk block :=
+  match a with
+  | WPtr b =>
+      match h !! b with
+      | Some bl => <[b := Block bl.(blk_tag) (<[Z.to_nat n := w]> bl.(blk_fields))]> h
+      | None => h
+      end
+  | _ => h
+  end.
+
+Lemma handler_setfield prog acc gdp pc w rest a e x h n b bl :
+  operand prog pc = Some n → 0 ≤ n → a = WPtr b → h !! b = Some bl →
+  (Z.to_nat n < length bl.(blk_fields))%nat →
+  handler_z prog acc gdp SETFIELD (St pc (w :: rest) a e x h)
+    (St (pc + 1) rest a e x (setfield_heap h a n w)).
+Proof.
+  move=> Hn Hn0 Ha Hb Hl. have E : setfield_heap h a n w =
+    <[b := Block bl.(blk_tag) (<[Z.to_nat n := w]> bl.(blk_fields))]> h by rw Ha /= Hb.
+  rw E. exact: hz_setfield.
+Qed.
+
 (** ** The machine with cofixpoints *)
 
 Definition handler_co (prog : list Z) (acc : Z) (gdp : iroots) (op : opcode) (σ σ' : state)
