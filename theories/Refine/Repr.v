@@ -361,6 +361,18 @@ Section repr.
   Lemma repr_ext_weaken m h h' : h ⊆ h' → repr_ext m h m h'.
   Proof. move=> Hsub v w. exact: repr_val_weaken. Qed.
 
+  Lemma repr_ext_item m h m' h' i w :
+    repr_ext m h m' h' → repr_item m h i w → repr_item m' h' i w.
+  Proof. move=> He. case: i => [v|cp] //=. exact: He. Qed.
+
+  Lemma repr_ext_vals m h m' h' vs ws :
+    repr_ext m h m' h' → Forall2 (repr_val m h) vs ws → Forall2 (repr_val m' h') vs ws.
+  Proof. move=> He H. eapply Forall2_impl; first exact H. exact: He. Qed.
+
+  Lemma repr_ext_stack m h m' h' sp ws :
+    repr_ext m h m' h' → Forall2 (repr_item m h) sp ws → Forall2 (repr_item m' h') sp ws.
+  Proof. move=> He H. eapply Forall2_impl; first exact H. move=> i w. exact: repr_ext_item. Qed.
+
   (** ** Reading and writing the cells *)
 
   Lemma nth_error_lookup_repr {A} (l : list A) n : nth_error l n = l !! n.
