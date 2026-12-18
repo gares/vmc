@@ -114,9 +114,27 @@
       for a body without ([cofix_body_val]). Types are compared at depth
       [k], bodies by [conv_val] at depth [k + n]. The memoised result of
       a forced cofixpoint is ignored by the VM's [whd_val] (vmvalues.ml:
-      326-339), as here. Not modelled: the update of the self accumulator
-      by the code of a body ([cont_cofix], vmbytegen.ml), which nothing
-      reads (L1 has no memoisation, Eval.v).
+      326-339), as here. Checked against vconv.ml, vmvalues.ml and vm.ml
+      of Rocq 9.3.1; deviations:
+      + the update of the self accumulator by the code of a body
+        ([cont_cofix], vmbytegen.ml) is not modelled: nothing reads it
+        (L1 has no memoisation, Eval.v);
+      + the pointer-equality shortcut of [conv_cofix] ([cf1 == cf2]) is
+        not modelled, as for fixpoints;
+      + a cofixpoint compared with a closure is applied to a fresh
+        variable ([cw_eta]; [apply_whd] runs ACCUMULATE on it, with no
+        bound): the model is stuck when the cofixpoint already has the
+        arguments of its body ([apply_cofix], Eval.v), which typing
+        excludes (such a cofixpoint has an inductive type, a closure a
+        product type);
+      + PCUIC's [tCoFix] gives each cofixpoint a [rarg], which its
+        conversion compares and which the VM does not have (nor Rocq's
+        [CoFix]). The translated cofixpoints have the [rarg] of
+        MetaRocq's quoting, the number of products of their type
+        ([Translate.cofix_rarg_ok], carried by [Otr.otr_cofix_defs]), and
+        compared cofixpoints have convertible types, hence the same
+        number of products ([inv_cofix]; [VmEta.em_prod_arity_of_inv],
+        from [EtaInv.ei_heads]): [cofix_sound].
     - {b Fixpoints, Rocq 9.3.1.} [conv_whd] compares two fixpoints
       ([cw_fix]: unapplied, or applied to the same number of arguments,
       the VM's [Vfix (f, None)] / [Vfix (f, Some args)]; one unapplied
@@ -161,8 +179,8 @@
       contents, as for variables ([ca_const]); a constant against another
       kind of atom is not convertible. Only the empty universe instance
       occurs ([convert_instances] is not modelled).
-    - {b Out of the fragment}: cofixpoints ([Vcofix], [conv_cofix]),
-      section variables ([Aid VarKey/EvarKey]), primitive integers,
+    - {b Out of the fragment}: section variables
+      ([Aid VarKey/EvarKey]), primitive integers,
       floats, strings and arrays. There are no such values in L1, so these
       cases are absent (values of those kinds would be non-convertible).
 
