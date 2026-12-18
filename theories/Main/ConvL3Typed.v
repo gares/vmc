@@ -513,10 +513,15 @@ Definition P_cofix (k : nat) (h1 : heap) (cf1 : Model.word) (h2 : heap) (cf2 : M
     ([wap_cofix_arity]) where the VM runs the accumulator of the cell.
     Such a cofixpoint has an applied inductive type and is compared with a
     closure here; typing excludes it, but the hypotheses at hand
-    ([vready] of each side) are about each side alone: the argument goes
-    through the comparison of the types of the two blocks of cofixpoints
-    that the derivation [conv3] of the results makes (the same number of
-    products). *)
+    ([vready] of each side) are about each side alone. The derivation
+    [conv3] of the results relates the closure applied to a fresh variable
+    (L1 has its value) to the cofixpoint applied to it (L1 has none): the
+    former is then a cofixpoint with one more argument, and the comparison
+    of the types of the two blocks (the same number of products, hence of
+    abstractions of the bodies) would give the bound. That needs the L1
+    side of the comparison of the types for a value L1 does not compute,
+    so it does not follow from the induction; it may need a hypothesis
+    relating the types of the two compared values in the statement. *)
 Lemma eta_cofix_partial pb k h1 d1 h2 d2 h1' r1 h2' r2 sl X1 X2 v1 v2 :
   xorb (is_fun3 d1) (is_fun3 d2) = true ->
   apply_whd3 D (rs_side ge R1) h1 k d1 h1' r1 -> apply_whd3 D (rs_side ge R2) h2 k d2 h2' r2 ->
@@ -665,7 +670,11 @@ Qed.
     to its fresh self accumulator ([mk_cofix_body3]) has an L1 value
     ([ConvM.cofix_body_ok]: from typing and a converse of the machine run
     of [ConvM.machine_cofix_body]) that the result reads as
-    ([ConvM.machine_cofix_body_of_ok]), and is ready at [k + n]. *)
+    ([ConvM.machine_cofix_body_of_ok]), and is ready at [k + n]. The last
+    two are blocked as [ConvM.machine_cofix_body_of_ok] is: the run of a
+    body, with the cell of its self accumulator, is outside the simulation
+    (theories/Compile/Sim.v: [Sim.cell_okW], [vrelW]), so neither direction
+    between it and L1 is available. *)
 Lemma ccofix3_typed k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2 :
   read_cofix (rs_side ge R1) h1 cf1 fs1 tcs1 cfs1 -> read_cofix (rs_side ge R2) h2 cf2 fs2 tcs2 cfs2 ->
   current_cofix3 cf1 cfs1 i -> current_cofix3 cf2 cfs2 i ->
