@@ -188,7 +188,7 @@ Definition rs_arel (R : rside) (sl : nat -> Prop) : atom -> Values.value -> Prop
   arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
 
 Definition rrepr (R : rside) (h : heap) : Values.value -> Model.word -> Prop :=
-  Repr.repr_val (rs_acc R) (rs_fw R) h.
+  Repr.repr_val (rs_acc R) (rs_fw R) Repr.no_cells h.
 
 (** [w] in [h] reads as the L1 value [v]. *)
 Definition rreads (R : rside) (sl : nat -> Prop) (h : heap) (w : Model.word) (v : value) : Prop :=
@@ -294,6 +294,13 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (h : heap) (d : whd3) (v : v
   | W3fix w f o =>
       rreads R sl h w v /\ exists ρ defs i args, v = Vfix ρ defs i args /\
         rreads R sl h f (Vfix ρ defs i []) /\
+        match o with None => args = [] | Some ws => Forall2 (rreads R sl h) ws args end
+  (* A cofixpoint and its arguments. At the empty world and the empty
+     location map of this directory (World0.v) no word reads as a
+     cofixpoint ([rreads] has no L2 value for it): the clause states the
+     shape for the store and the world to come. *)
+  | W3cofix w cf o =>
+      rreads R sl h w v /\ exists ρ defs i args, v = Vcofix ρ defs i args /\
         match o with None => args = [] | Some ws => Forall2 (rreads R sl h) ws args end
   end.
 

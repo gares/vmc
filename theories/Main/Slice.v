@@ -181,10 +181,10 @@ Local Abbreviation eval := (eval (ccode Σ)).
 Definition runs_refine (vstep : list Z -> Model.state -> Model.state -> Prop)
     (prog : list Z) (gd : list Values.value) : Prop :=
   forall σ0 σ1 s r,
-    Repr.repr_state acc_pc fw σ0 s -> relations.rtc (vstep prog) σ0 σ1 ->
+    Repr.repr_state acc_pc fw Repr.no_cells σ0 s -> relations.rtc (vstep prog) σ0 σ1 ->
     Model.final prog σ1 r -> Sim.safe prog gd s ->
     exists s', star prog gd s s' /\ step_rel prog gd s' (Halt s') /\
-      Repr.repr_val acc_pc fw (Model.st_heap σ1) (st_accu s') r.
+      Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) (st_accu s') r.
 
 (** ** Named hypotheses *)
 
@@ -215,13 +215,13 @@ Theorem slice_gen (vstep : list Z -> Model.state -> Model.state -> Prop)
     (Hfv : fv_loaded lam ρ envv)
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hrefine : runs_refine vstep (pg_code P) (pg_globals P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (mkState (Cpos 0) sp a envv x []))
     (Hrun : relations.rtc (vstep (pg_code P)) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
-    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
@@ -272,13 +272,13 @@ Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (mkState (Cpos 0) sp a envv x []))
     (Hrun : relations.rtc (Model.vm_step (pg_code P)) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
-    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
@@ -311,13 +311,13 @@ Corollary slice_closed t T lam v sp a envv x σ0 σ1 r
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (mkState (Cpos 0) sp a envv x []))
     (Hrun : relations.rtc (Model.vm_step (pg_code P)) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
-    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
@@ -385,7 +385,7 @@ Proof. rw /compile_program. case: to_memory => code relocs /=. exact: globals_no
 
 (** [rocq_global_data] represents [gd] (SimSwitch.v). *)
 Definition repr_gd (gd : list Values.value) (gdp : Model.iroots) h : Prop :=
-  SimSwitch.repr_gd gd acc_pc fw gdp h.
+  SimSwitch.repr_gd gd acc_pc fw gdp Repr.no_cells h.
 
 (** The step relation given to [slice_gen] (Refine/SimFull.v). *)
 Definition vm_step_gd (gd : list Values.value) (gdp : Model.iroots) (prog : list Z) :=
@@ -396,7 +396,7 @@ Lemma vm_step_full_runs_refine prog gd gdp :
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   runs_refine (vm_step_gd gd gdp) prog gd.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+(* TODO cofix: [SimFull.vm_run_gd_refine] now takes [repr_gd] on the initial heap for the location map of the initial state and [Sim.accu_ok] (every ACCUMULATE of the run meets [Sim.accu_env_ok]), and gives the result for the location map of the final state: [runs_refine], stated here at the empty map [Repr.no_cells], holds for the runs that allocate no cell; it is to be restated with the store, the world and the location map (old proof below) *)
 Admitted.
 (* OLD PROOF:
 move=> Hacc H32 Htc σ0 σ1 s r.
@@ -420,14 +420,14 @@ Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
-    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.
@@ -445,14 +445,14 @@ Corollary slice_closed_full gdp t T lam v sp a envv x σ0 σ1 r
     (Hprog_acc : prog_acc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists s' w t',
     star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x []) s' /\
     step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ st_accu s' = w /\
-    Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+    Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w /\
     ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
 Proof.

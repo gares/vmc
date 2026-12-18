@@ -134,12 +134,12 @@ Theorem fixtype_reentry_l3 sl lam gdp ρ defs i lbls tcs FVT fvs j d tc v rest �
     (Hev : eval_sl G sl ρ (lf_type d) v)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0
                (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+  exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
 have [s' [Hs [Hh Hv]]] := fixtype_reentry ge _ _ _ ak sl G Hcs ρ defs i lbls tcs FVT fvs j d tc v rest
   Hfc Hwf HFV Hd Htc Hev.

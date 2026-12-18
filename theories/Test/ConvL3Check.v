@@ -1108,7 +1108,7 @@ Qed.
 Lemma apply_whd_c_sound S (O : sideops heap) h k d h' r :
   oracles_ok S O → apply_whd_c lookup_heap O h k d = Some (h', r) → apply_whd3 D S h k d h' r.
 Proof.
-  move=> HO. case: d => [??|f|?|??|w a stk|w f o] //= Ha.
+  move=> HO. case: d => [??|f|?|??|w a stk|w f o|w cf o] //= Ha.
   - apply: aw_fun. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
   - apply: aw_accu. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
   - apply: aw_fix. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
@@ -1214,6 +1214,9 @@ Theorem conv3_check_sound n :
   (∀ k tys1 tys2, CTYS n k tys1 tys2 = VConv → conv_tys3 sort_conv D S1 S2 k tys1 tys2) ∧
   (∀ k h1 fs1 h2 fs2, CFUNS n k h1 fs1 h2 fs2 = VConv → conv_funs3 sort_conv D S1 S2 k h1 fs1 h2 fs2).
 Proof.
+(* TODO cofix L3: to be redone with the cofixpoint cases of [conv_whd3] (the checker has no case for [W3cofix]: it answers [VFail] there) (old proof below) *)
+Admitted.
+(* OLD PROOF:
   have Hc1 := ok_code _ _ O1_ok. have Hc2 := ok_code _ _ O2_ok.
   elim: n => [|n [IHv [IHw [IHf [IHa [IHs [IHb [IHg [IHx [IHt IHfs]]]]]]]]]].
   { by repeat split; move=> *. }
@@ -1324,6 +1327,7 @@ Proof.
     + move=> _. exact: cfs3_nil.
     + move=> /vseq_conv /= [/IHf H1 /IHfs H2]. exact: cfs3_cons.
 Qed.
+*)
 
 (** The entry point: the comparison of two words. *)
 Corollary cv_sound n pb k h1 w1 h2 w2 :

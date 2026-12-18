@@ -100,8 +100,7 @@ Section safe.
     repr_cp acc_pc (M.st_pc s) (st_pc σ) →
     operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) →
     M.decode prog (M.st_pc s) = Some (i, p) →
-    (((op = MAKESWITCHBLOCK ∨ op = PROJ) → (n' ≤ n)%nat) →
-     instr_bump i n n' c = check_bump op (default 0 (operand prog (st_pc σ + 1))) n n' c) ∧
+    instr_bump i n n' c = check_bump op (default 0 (operand prog (st_pc σ + 1))) n n' c ∧
     (i = M.Irestart → op = RESTART) ∧
     (is_force i n n' = true → op = MAKESWITCHBLOCK ∨ op = PROJ).
   Proof.
@@ -116,54 +115,48 @@ Section safe.
 
   (** Runs of the L3 machine with the ghost capacity are matched by L2
       runs with the ghost capacity. *)
-  Lemma cap_run_refine x y s :
+  Lemma cap_run_refine {m} x y s :
     rtc (Loop.cap_step prog acc_pc gdp) x y →
-    repr_state acc_pc fw x.1 s → repr_gd gd acc_pc fw gdp (st_heap x.1) → safe prog gd s →
-    store_const prog gd s →
-    ∃ s', cstar prog gd s x.2 s' y.2 ∧ repr_state acc_pc fw y.1 s' ∧ repr_gd gd acc_pc fw gdp (st_heap y.1).
+    repr_state acc_pc fw m x.1 s → repr_gd gd acc_pc fw gdp m (st_heap x.1) → safe prog gd s →
+    accu_ok prog gd s →
+    ∃ s' m', cstar prog gd s x.2 s' y.2 ∧ repr_state acc_pc fw m' y.1 s' ∧
+             repr_gd gd acc_pc fw gdp m' (st_heap y.1).
   Proof.
-    move=> Hrtc. elim: Hrtc s => {x y} [[σ c]|x y z Hxy _ IH] s Hr Hgd Hsafe Hsto.
-    - exists s. split; [exact: cstar_refl|done].
+    move=> Hrtc. elim: Hrtc m s => {x y} [[σ c]|x y z Hxy _ IH] m s Hr Hgd Hsafe Hacc.
+    - exists s, m. split; [exact: cstar_refl|done].
     - case: Hxy IH Hr Hgd => [σ σ' op c Hop Hh|σ σ' c Hgc] IH /= Hr Hgd.
       + have Hsf : step_full prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
         case: (step_full_refine_rel prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _
-                 Hr Hgd Hsf (Hsafe s (M.star_refl _ _ _))
-                 (λ s', Hsto s s' (M.star_refl _ _ _))) => s2 [Hs2 [Hr2 Hgd2]].
-        have Hsafe2 : safe prog gd s2.
-        { move=> t Ht. apply: Hsafe. exact: M.star_step Hs2 Ht. }
-        have Hsto2 : store_const prog gd s2.
-        { move=> t t' Ht. apply: Hsto. exact: M.star_step Hs2 Ht. }
-        case: (IH s2 Hr2 Hgd2 Hsafe2 Hsto2) => s3 [Hcs [Hr3 Hgd3]].
-        exists s3. split=> //. apply: (cstar_step _ _ _ _ s2) => //; first exact: M.step_sound.
+                 Hr Hgd Hsf (Hsafe s (M.star_refl _ _ _)) (Hacc s (M.star_refl _ _ _)))
+          => s2 [m2 [Hs2 [Hr2 Hgd2]]].
+        case: (IH m2 s2 Hr2 Hgd2 (safe_step _ _ _ _ Hsafe Hs2) (accu_ok_step _ _ _ _ Hacc Hs2))
+          => s3 [m3 [Hcs [Hr3 Hgd3]]].
+        exists s3, m3. split=> //. apply: (cstar_step _ _ _ _ s2) => //; first exact: M.step_sound.
         have E : l2_bump prog s s2 c =
                  check_bump op (default 0 (operand prog (st_pc σ + 1))) (length (st_stack σ))
                    (length (st_stack σ')) c.
         { have Hst := M.step_sound _ _ _ _ Hs2. move: Hst. rw /M.step /l2_bump.
           case Hd: M.decode => [[i p]|] // _.
           rw (Forall2_length _ _ _ (rs_stack _ _ _ _ Hr)) (Forall2_length _ _ _ (rs_stack _ _ _ _ Hr2)).
-          apply: (proj1 (decode_repr _ _ _ _ _ _ _ _ (rs_pc _ _ _ _ Hr) Hop Hd)) => Hf.
-          by rw (handler_full_keep _ _ _ _ _ _ Hh Hf). }
+          exact: (proj1 (decode_repr _ _ _ _ _ _ _ _ (rs_pc _ _ _ _ Hr) Hop Hd)). }
         by rw E.
-      + case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd Hgc) => Hr2 Hgd2.
-        exact: IH Hr2 Hgd2 Hsafe Hsto.
+      + case: (gc_step_full_refine gd acc_pc fw gdp _ _ _ Hr Hgd Hgc) => m2 [_ [Hr2 Hgd2]].
+        exact: IH Hr2 Hgd2 Hsafe Hacc.
   Qed.
 
   (** L2 → L3 progress, for whole runs: the precondition of the loop. *)
-  Theorem vm_safe_full_of_l2 cap σ0 s0 :
-    repr_state acc_pc fw σ0 s0 → repr_gd gd acc_pc fw gdp (st_heap σ0) → safe prog gd s0 →
+  Theorem vm_safe_full_of_l2 {m} cap σ0 s0 :
+    repr_state acc_pc fw m σ0 s0 → repr_gd gd acc_pc fw gdp m (st_heap σ0) → safe prog gd s0 →
     stack_ok prog gd = true → inv (need_table prog) s0 cap →
     (∀ s, M.star prog gd s0 s → l2_ok prog s) →
     (∀ s, M.star prog gd s0 s → l2_pending s) →
-    store_const prog gd s0 → (∀ s, M.star prog gd s0 s → l2_nocofix_ok prog s) →
+    accu_ok prog gd s0 → (∀ s, M.star prog gd s0 s → l2_nocofix_ok prog s) →
     vm_safe_full prog acc_pc gdp cap σ0.
   Proof.
-    rw Loop.vm_safe_full_unseal. move=> Hr Hgd Hsafe Hstk Hinit Hok Hpend Hsto Hnocof σ c Hrun Hb.
-    case: (cap_run_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe Hsto) => /= s [Hcs [Hrs Hgds]].
+    rw Loop.vm_safe_full_unseal. move=> Hr Hgd Hsafe Hstk Hinit Hok Hpend Hacc Hnocof σ c Hrun Hb.
+    case: (cap_run_refine (σ0, cap) (σ, c) s0 Hrun Hr Hgd Hsafe Hacc) => /= s [ms [Hcs [Hrs Hgds]]].
     have Hs := cstar_star _ _ _ _ _ _ Hcs.
     have Hnc := Hnocof _ Hs.
-    have Hsts : ∀ o s'', M.step prog gd s = Some o → o = M.Continue s'' →
-        M.st_store s'' = M.st_store s.
-    { move=> o s'' Ho E. subst o. apply: (Hsto _ _ Hs). exact: M.step_complete. }
     have [Hcap Hpost] := stack_cap_run prog gd s0 cap s c Hstk Hinit (λ t Ht, proj1 (Hok t Ht)) Hcs.
     case: (Hok _ Hs) => _ Hl. have Hpd := Hpend _ Hs.
     have [o /M.step_sound Ho] := Hsafe _ Hs.
@@ -175,12 +168,12 @@ Section safe.
     { move=> op Hop Hne σ'' Hh.
       have Hsf : step_full prog acc_pc gdp σ σ'' := ex_intro _ op (conj Hop Hh).
       case: (step_full_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hrs Hgds Hsf Ho
-               (λ s1, Hsts _ s1 Ho))
-        => s'' [Eo [Hr'' _]]. subst o.
+               (Hacc _ Hs))
+        => s'' [m'' [Eo [Hr'' _]]]. subst o.
       move: Ho. rw /M.step. case Hd: M.decode => [[i p]|] // Hex.
       have Hi : i ≠ M.Irestart.
       { move=> Ei. apply: Hne.
-        exact: (proj1 (proj2 (decode_repr _ _ _ _ _ 0 0 0 (rs_pc _ _ _ _ Hrs) Hop Hd)) Ei). }
+        exact: (proj1 (proj2 (decode_repr _ _ _ _ _ 0%nat 0%nat 0%nat (rs_pc _ _ _ _ Hrs) Hop Hd)) Ei). }
       have Hfc : is_force i (length (M.st_sp s)) (length (M.st_sp s'')) = false.
       { case Ef: is_force => //.
         have Hf := proj2 (proj2 (decode_repr _ _ _ _ _ _ _ 0 (rs_pc _ _ _ _ Hrs) Hop Hd)) Ef.
@@ -196,8 +189,8 @@ Section safe.
     { move=> op Hop σ'' Hh.
       have Hsf : step_full prog acc_pc gdp σ σ'' := ex_intro _ op (conj Hop Hh).
       case: (step_full_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hrs Hgds Hsf Ho
-               (λ s1, Hsts _ s1 Ho))
-        => s'' [Eo [Hr'' _]]. subst o.
+               (Hacc _ Hs))
+        => s'' [m'' [Eo [Hr'' _]]]. subst o.
       have Hs'' := M.star_trans _ _ _ _ _ Hs (M.star_step _ _ _ _ _ (M.step_complete _ _ _ _ Ho)
                                                  (M.star_refl _ _ _)).
       case: (Hsafe _ Hs'') => o'' /M.step_sound. rw /M.step.
@@ -213,7 +206,7 @@ Section safe.
     split; last (split; [exact: Hnext Hop | exact: Hpcn Hop]).
     clear Hnext Hpcn.
     case: σ Hrs Hop Hh {Hrun Hgds Hpost Hlen} => pc stk a e x h Hrs Hop Hh.
-    case: s Hs Hl Hnc Hpd Ho Hrs Hcs Hcap {Hok Hpend Hsts} => pc2 sp accu env extra sto Hs Hl Hnc Hpd Ho [/= Hpc Hst Ha He Ex] _ Hcap. subst x.
+    case: s Hs Hl Hnc Hpd Ho Hrs Hcs Hcap {Hok Hpend} => pc2 sp accu env extra sto Hs Hl Hnc Hpd Ho [/= Hpc Hst Ha He Ex Hsi] _ Hcap. subst x.
     case: pc2 Hpc Hs Hl Hnc Hpd Ho => [p|] /= Hpc Hs Hl Hnc Hpd Ho; subst pc.
     - have Hx : l2_extra (M.mkState (Cpos p) sp accu env extra sto).
       { have := Hpd _ eq_refl. have := stack_max_tagged. rw /l2_extra /=. move: Hcap Hb. rw /margin /=. lia. }
@@ -221,8 +214,8 @@ Section safe.
       { have Hs' := M.star_trans _ _ _ _ _ Hs (M.star_step _ _ _ _ _ (M.step_complete _ _ _ _ Ho)
                                                   (M.star_refl _ _ _)).
         case: (Hsafe _ Hs') => o' /M.step_sound Ho'. by exists o'. }
-      exact: progress_c_ok prog gd acc_pc fw prog_acc prog_int32
-        _ _ _ _ _ _ _ _ _ _ _ _ Hop Hst Ha He (Hl _ _ eq_refl Hop) (Hnc _ _ eq_refl Hop) Hx Ho Hnext.
+      refine (progress_c_ok prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall gd_noinfix
+        _ _ _ _ _ _ _ _ _ _ _ _ Hop Hsi Hst Ha He (Hl _ _ eq_refl Hop) (Hnc _ _ eq_refl Hop) Hx Ho Hnext).
     - have Eop : op = ACCUMULATE.
       { move: Hop. rw prog_acc => -[E]. apply: opcode_number_inj. apply: Nat2Z.inj. by rw E. }
       subst op. by rw /c_ok.

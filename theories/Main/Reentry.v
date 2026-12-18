@@ -154,9 +154,9 @@ Variables (acc_pc : Z) (fw : nat -> Model.word).
 Lemma l3_of_l2_halt vstep prog gd s0 s' σ0 σ1 r :
   runs_refine acc_pc fw vstep prog gd ->
   star prog gd s0 s' -> step_rel prog gd s' (Halt s') ->
-  Repr.repr_state acc_pc fw σ0 s0 -> relations.rtc (vstep prog) σ0 σ1 ->
+  Repr.repr_state acc_pc fw Repr.no_cells σ0 s0 -> relations.rtc (vstep prog) σ0 σ1 ->
   Model.final prog σ1 r ->
-  Repr.repr_val acc_pc fw (Model.st_heap σ1) (st_accu s') r.
+  Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) (st_accu s') r.
 Proof.
 move=> Href Hs Hh Hload Hrun Hfin.
 have [s3 [Hs3 [Hh3 Hr3]]] := Href _ _ _ _ Hload Hrun Hfin (halt_safe _ _ _ _ Hs Hh).
@@ -170,9 +170,9 @@ Lemma l3_full_of_l2_halt prog gd gdp s0 s' σ0 σ1 r :
   prog_acc acc_pc prog -> prog_int32 prog ->
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   star prog gd s0 s' -> step_rel prog gd s' (Halt s') ->
-  Repr.repr_state acc_pc fw σ0 s0 -> repr_gd acc_pc fw gd gdp (Model.st_heap σ0) ->
+  Repr.repr_state acc_pc fw Repr.no_cells σ0 s0 -> repr_gd acc_pc fw gd gdp (Model.st_heap σ0) ->
   relations.rtc (Model.vm_step_full prog acc_pc gdp) σ0 σ1 -> Model.final prog σ1 r ->
-  Repr.repr_val acc_pc fw (Model.st_heap σ1) (st_accu s') r.
+  Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) (st_accu s') r.
 Proof.
 (* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
 Admitted.
@@ -272,11 +272,11 @@ Theorem apply_reentry_sl_l3 sl lam gdp f vs v wf ws stop rest σ0 σ1 r
     (Hstop : stop_at (pg_code P) stop)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (apply_state stop wf ws rest))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (apply_state stop wf ws rest))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+  exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
 have [s' [Hs [Hh Hv]]] :=
   apply_reentry_sl ge _ _ _ ak sl G Hcs f vs v wf ws stop rest Happ Hf Hvs Hstop.
@@ -294,11 +294,11 @@ Theorem apply_reentry_l3 lam gdp f vs v wf ws stop rest σ0 σ1 r
     (Hstop : stop_at (pg_code P) stop)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (apply_state stop wf ws rest))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (apply_state stop wf ws rest))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+  exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
 exact: (apply_reentry_sl_l3 noslot lam gdp f vs v wf ws stop rest σ0 σ1 r Hcs
   ((proj2 (proj2 (eval_ok_sl G))) _ _ _ Happ) Hf Hvs Hstop Hprog_acc Hprog_int32 Hload Hgd Hrun

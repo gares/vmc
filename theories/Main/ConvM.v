@@ -282,11 +282,11 @@ Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
     vrelP f wf -> Forall2 vrelP vs ws -> stop_at (pg_code P) stop ->
     const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
-    Repr.repr_state acc_pc fw σ0 (apply_state stop wf ws rest) ->
+    Repr.repr_state acc_pc fw Repr.no_cells σ0 (apply_state stop wf ws rest) ->
     repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
     relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
-    exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+    exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 
 (** Every C run of [type_of_switch] on a switch accumulator of a match
     with environment [ρ] and return-type code [pt] returns a word that
@@ -300,11 +300,11 @@ Definition machine_type (ρ : env) (pt : lambda) (v : value) : Prop :=
     vswitch_of z = Some sw ->
     const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
-    Repr.repr_state acc_pc fw σ0 (type_state sw rest) ->
+    Repr.repr_state acc_pc fw Repr.no_cells σ0 (type_state sw rest) ->
     repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
     relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
-    exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+    exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 
 (** Every C run of [apply_switch] on a switch accumulator of a match with
     environment [ρ] and branches [brs], with an argument related to [a],
@@ -320,11 +320,11 @@ Definition machine_branch (ρ : env) (brs : lam_branches) (a v : value) : Prop :
     vrelP a warg ->
     const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
-    Repr.repr_state acc_pc fw σ0 (branch_state stop popstop sw tc warg rest) ->
+    Repr.repr_state acc_pc fw Repr.no_cells σ0 (branch_state stop popstop sw tc warg rest) ->
     repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
     relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
-    exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+    exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 
 Lemma machine_apply_of_ok f vs v : apply_ok f vs v -> machine_apply f vs v.
 Proof.
@@ -389,12 +389,12 @@ Definition machine_fixtype (ρ : env) (t : lambda) (v : value) : Prop :=
     nth_error defs j = Some d -> t = lf_type d -> nth_error tcs j = Some tc ->
     const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
-    Repr.repr_state acc_pc fw σ0
+    Repr.repr_state acc_pc fw Repr.no_cells σ0
       (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest) ->
     repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
     relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
-    exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+    exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 
 Lemma machine_fixtype_of_ok ρ t v : eval_ok ρ t v -> machine_fixtype ρ t v.
 Proof.
@@ -484,8 +484,8 @@ Theorem vm_conv_sound_m pb Γ t1 t2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
+    (Hload1 : Repr.repr_state acc1 fw1 Repr.no_cells σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 Repr.no_cells σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
@@ -530,8 +530,8 @@ Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
+    (Hload1 : Repr.repr_state acc1 fw1 Repr.no_cells σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 Repr.no_cells σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)

@@ -380,7 +380,7 @@ Qed.
 Definition reads (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word) (lam : lambda)
     (σ1 : Model.state) (r : Model.word) (v : Eval.value) : Prop :=
   let P := compile_program ge lam in
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\
+  exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\
     vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot v w.
 
 (** [slice_gen]'s argument for [vm_step_full], from [eval_ok] (rather than
@@ -393,7 +393,7 @@ Lemma side_reads ak acc_pc fw gdp lam ρ v sp a envv x σ0 σ1 r
     (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ))
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
@@ -436,7 +436,7 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x σ0
     (Hwfb : StaticSyn.wf_branches lam)
     (Hlk : Static.link_wf ge)
     (Hsmall : Boundary.prog_small (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (mkState (Cpos 0) sp a envv x []))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (mkState (Cpos 0) sp a envv x []))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x []) cap)
@@ -495,8 +495,8 @@ Theorem vm_conv_sound pb Γ t1 t2 l1 l2
     (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 []))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 []))
+    (Hload1 : Repr.repr_state acc1 fw1 Repr.no_cells σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 []))
+    (Hload2 : Repr.repr_state acc2 fw2 Repr.no_cells σ02 (mkState (Cpos 0) sp2 a2 envv2 x2 []))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
     (* the C loop's postcondition, on each side *)

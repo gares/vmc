@@ -681,9 +681,10 @@ Ltac vm_pc_nonneg :=
 
 (** The capacity after a case: the stack checks (APPLY(n), APPTERM(n),
     RESTART, ENSURESTACKCAPACITY) give it from their specifications, the
-    other handlers keep it. *)
+    other handlers keep it (MAKESWITCHBLOCK and PROJ leave the stack
+    unchanged in the cases of this loop: [check_bump] tests [n <? n]). *)
 Ltac vm_bump :=
-  first [ rw /op_size /check_bump /stack_threshold /=;
+  first [ rw /op_size /check_bump /stack_threshold /=; rw ?Nat.ltb_irrefl;
           rw ?length_app ?length_cons ?length_drop ?length_take ?length_map /=; lia
         | eapply bump_ensure; [vm_pc_nonneg | eassumption | rw /stack_threshold; lia | simpl; lia] ].
 

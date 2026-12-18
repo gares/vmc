@@ -14,7 +14,11 @@
       entry of [rocq_interprete], rocq_interp.c:329);
     - [CHECK_STACK(num_args)] at the start of RESTART (rocq_interp.c:735),
       before it pushes its [num_args] words;
-    - [CHECK_STACK(size)] of ENSURESTACKCAPACITY (rocq_interp.c:651).
+    - [CHECK_STACK(size)] of ENSURESTACKCAPACITY (rocq_interp.c:651);
+    - MAKESWITCHBLOCK and PROJ forcing a cofixpoint
+      (rocq_interp.c:1158-1175, 1280-1303): [CHECK_STACK(nargs + 1)] before
+      the arguments and the accumulator are pushed, then the
+      [check_stack] block ([goto check_stack]), as APPLY.
 
     The abstract machines (L2, L3) have an unbounded stack; a run carries
     a ghost capacity [c], a lower bound on the number of words of the
@@ -34,17 +38,27 @@ Definition stack_threshold : nat := 256.
       at the start of RESTART (which leaves [256] words free once its
       [num_args] words are pushed) make [n' + 256] words available;
     - ENSURESTACKCAPACITY makes [n + size + 256] available;
+    - MAKESWITCHBLOCK and PROJ, when they force a cofixpoint, i.e. when
+      the stack has grown ([n < n']: their other cases leave it
+      unchanged), end with the check of APPLY;
     - the other handlers do not change the capacity. *)
 Definition check_bump (op : opcode) (size : Z) (n n' c : nat) : nat :=
   match op with
   | APPLY | APPLY1 | APPLY2 | APPLY3 | APPLY4
   | APPTERM | APPTERM1 | APPTERM2 | APPTERM3 | RESTART => Nat.max c (n' + stack_threshold)
   | ENSURESTACKCAPACITY => Nat.max c (n + Z.to_nat size + stack_threshold)
+  | MAKESWITCHBLOCK | PROJ => if (n <? n')%nat then Nat.max c (n' + stack_threshold) else c
   | _ => c
   end.
 
 Lemma check_bump_ge op size n n' c : c <= check_bump op size n n' c.
-Proof. destruct op; simpl; lia. Qed.
+Proof. destruct op; simpl; try lia; destruct (n <? n')%nat; lia. Qed.
 
 Lemma check_bump_mono op size n n' c c' : c <= c' -> check_bump op size n n' c <= check_bump op size n n' c'.
-Proof. destruct op; simpl; lia. Qed.
+Proof. destruct op; simpl; try lia; destruct (n <? n')%nat; lia. Qed.
+
+(** MAKESWITCHBLOCK and PROJ that leave the stack unchanged (every case
+    but forcing a cofixpoint) do not change the capacity. *)
+Lemma check_bump_keep op size n c :
+  op = MAKESWITCHBLOCK \/ op = PROJ -> check_bump op size n n c = c.
+Proof. intros [->| ->]; simpl; now rewrite Nat.ltb_irrefl. Qed.

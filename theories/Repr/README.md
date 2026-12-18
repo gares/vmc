@@ -11,9 +11,10 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | File | Contents |
 |---|---|
 | [Model.v](Model.v) | The state of the machine at this level, and one relation per handler (`handler`, `handler_x`, `handler_y`). `vm_step_full` is a step of the machine, either a handler step or a garbage collection. `final` says that the machine has stopped with a given result. |
-| [GC.v](GC.v) | The lemma about the garbage collector (`gc_glue_vmlay`). The collector moves blocks, but if every live pointer is in a root, the state after a collection is the same logical state at new addresses. The model of the collector follows Melocoton (see [What is trusted](../../README.theorems.md#what-is-trusted)). |
+| [GC.v](GC.v) | The lemma about the garbage collector (`gc_glue_vmlay`). The collector moves blocks, but if every live pointer is in a root, the state after a collection is the same logical state at new addresses. A collection drops from the location map of `Refine/Repr.v` the cells whose block is collected (`restrict_locs`). The model of the collector follows Melocoton (see [What is trusted](../../README.theorems.md#what-is-trusted)). |
 | [Types.v](Types.v) | The RefinedC types that link the C memory to this model. `vmlay` says where everything is in memory: the bytecode, the stack, and the address of each live block. `vm_mem` describes the whole memory, and `vmword` one word. |
 | [Loop.v](Loop.v) | The dispatch loop `rocq_interprete_slice`: its precondition `vm_safe_full`, its invariant, and the preconditions of the handlers. |
+| [LoopCofix.v](LoopCofix.v) | `vm_safe_co`: the hypothesis of `Loop.v` for a loop that also dispatches the cofixpoint handlers of `ModelCofix.v` (more free stack words before CLOSURECOFIX, none required after a step that forces a cofixpoint). Not used by the C proofs yet. |
 | [StackRealloc.v](StackRealloc.v) | Models the C code that makes the stack larger (`CHECK_STACK`, `realloc_rocq_stack`), and proves how much free space it leaves. |
 | [StatePtr.v](StatePtr.v) | A marker that names the `struct vm_state` of the current function. Specifications of runtime functions that do not receive the struct use it. |
 | [ModelSlice.v](ModelSlice.v) | The preconditions of the first handlers verified (GRAB, CLOSURE, SWITCH, ACCUMULATE and others), in the form the C specifications of `vm_slice.c` use. |
@@ -22,6 +23,7 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [ModelExt2.v](ModelExt2.v) | The same, for APPTERM, PUSHFIELDS, RESTART and PUSHACCMANY. |
 | [ModelY.v](ModelY.v) | The preconditions of the C handlers of `handler_y` in `vm_ext.c`. Also the precondition of the loop's `default` case, which is `False`: that case is never reached. |
 | [ModelFix.v](ModelFix.v) | The handlers for fixpoints, and pointers into the middle of a block of mutually recursive closures, in the form the specifications of `vm_fix.h` use. |
+| [ModelCofix.v](ModelCofix.v) | The handlers for cofixpoints, `handler_z`: CLOSURECOFIX, SETFIELD (a plain field write: `caml_modify` is trusted), and MAKESWITCHBLOCK and PROJ on the accumulator of a cofixpoint (forcing it, or reading its memoised value). The machine with cofixpoints `vm_step_co`, its conditions `c_ok_co` and its ghost stack capacity `cap_step_co`. |
 | [ModelSwitch.v](ModelSwitch.v) | MAKESWITCHBLOCK: the garbage collections that its allocations may cause. |
 | [Rules.v](Rules.v) | Rules for Lithium, RefinedC's proof automation, about the types of `Types.v`: heap blocks and the stack. |
 | [RulesStack.v](RulesStack.v) | Lithium rules that treat the whole VM stack as one array. They make reads and writes at computed offsets fast to check. |

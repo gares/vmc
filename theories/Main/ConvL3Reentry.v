@@ -48,7 +48,7 @@ Lemma rgd_rtc (R : rside) σ0 σ1 :
   rgd ge R (Model.st_heap σ1).
 Proof.
 move=> + H; elim: H => [σ //|σa σb σc Hab _ IH] Hgd.
-exact: IH (SimFull.repr_gd_vm_step_full _ _ _ _ _ _ _ Hgd Hab).
+exact: IH (SimFull.repr_gd_vm_step_full0 _ _ _ _ _ _ _ Hgd Hab).
 Qed.
 
 (** ** Fresh variables *)
@@ -59,6 +59,9 @@ Lemma fresh_repr (R : rside) sl h k ws :
   side_ok ge D G R -> fresh_ok D (rs_side ge R) h k ws ->
   exists xs, Forall2 (rrepr R h) xs ws /\ Forall2 (rs_vrel ge R sl) (fresh k #|ws|) xs.
 Proof.
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hok; elim: ws k => [|w ws IH] k /=; first by exists [].
 move=> [[b [ba [p [-> [Hb [Hba [Hp Hpok]]]]]]] /IH [xs [Hxs Hvs]]].
 have [key [Ep Ek]] := so_rel_fw _ _ _ _ Hok _ _ _ Hp; subst p.
@@ -70,6 +73,7 @@ exists (Values.accu_of (Values.atom_id key) [] :: xs); split; constructor => //.
   (* a fresh variable's payload decodes as a [RelKey]: not a constant's *)
   exact: so_const_norel _ _ _ _ Hok _ _ _ Hp.
 Qed.
+*)
 
 (** ** Applying a closure to fresh variables *)
 
@@ -80,6 +84,9 @@ Lemma code_of_repr (R : rside) h x f c :
   code_of h f = Some c ->
   exists cp, Machine.code_val x = Some cp /\ Repr.repr_cp (rs_acc R) cp c.
 Proof.
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+Admitted.
+(* OLD PROOF:
 rw /rrepr; case=> [n|t|t fs b ws Hb Hfs|cp info env b c0 ws Hb Hc Hws|k Hk|cp b c0 Hb Hc|cp c0 Hc
   |cps env i b cs ws Hb Hcs Hws Hi|cps b cs Hb Hcs].
 - by rw /code_of.
@@ -113,6 +120,7 @@ rw /rrepr; case=> [n|t|t fs b ws Hb Hfs|cp info env b c0 ws Hb Hc Hws|k Hk|cp b 
     rw Hf => -[<-]; by exists cp.
 - by move=> _; rw /code_of Hb; case: cs Hb Hcs => [|c0 cs] Hb Hcs //=.
 Qed.
+*)
 
 (** The blocks of the L1–L2 relation are not closures. *)
 Lemma vrel_block_tag (R : rside) sl v t fs :
@@ -129,6 +137,9 @@ Lemma reentry_apply (R : rside) sl h f vf k m h1 r w :
   apply_fresh3 D (rs_side ge R) h f k m h1 r -> apply_sl sl vf (fresh k m) w ->
   rreads ge R sl h1 r w /\ rgd ge R h1.
 Proof.
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hok [x [Hx Hvx]] Hgd Haf Happ.
 destruct Haf as [h0 ws c h1 r Hsub Hfr Hlen Hm Hcl [σ1 [Hrun [Hfin Eh]]]].
 subst h1 m.
@@ -137,7 +148,7 @@ have [xs [Hxs Hvs]] := fresh_repr _ sl _ _ _ Hok Hfr.
 have Exs := Forall2_length Hxs.
 have [cp [Ecp Hcp]] := code_of_repr R h0 x f c Hx0
   (fun t fs E => vrel_block_tag R sl vf t fs ltac:(by rw -E)) Hcl.
-have Hload : Repr.repr_state (rs_acc R) (rs_fw R)
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) Repr.no_cells
     (apply_st (rs_side ge R) c f ws h0) (apply_state (rs_stop R) x xs []).
 { constructor => /=.
   - by rw /fun_code_of Ecp.
@@ -153,6 +164,7 @@ have [w' [Hw' Hvw']] := apply_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G
 split; first by exists w'.
 apply: (rgd_rtc _ _ _ _ Hrun); exact: rgd_weaken Hsub Hgd.
 Qed.
+*)
 
 (** ** The zipper of a stuck match *)
 
@@ -201,7 +213,7 @@ Qed.
 Lemma block_fields_repr (R : rside) h t fs w ws :
   rrepr R h (Values.Vblock t fs) w -> block_fields h w ws -> Forall2 (rrepr R h) fs ws.
 Proof.
-move=> Hr Hbf; inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | |]; subst.
+move=> Hr Hbf; inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | | |]; subst.
 - by inversion Hbf; subst; constructor.
 - inversion Hbf as [|b' t' fs' Hb']; subst.
   by move: Hb'; rw Hb => -[_ <-].
@@ -218,15 +230,15 @@ Lemma read_switch_repr (R : rside) h zw sw3 typ swp annot saved envv :
 Proof.
 move=> Hr Hrs.
 inversion Hrs as [bz wt wc tc c an sv env stk Hbz [bt [Ewt Hbt]] [bc [Ewc Hbc]] Hsv]; subst => /=.
-inversion Hr as [| |t fs b ws Hb Hfs| | | | | |]; subst.
+inversion Hr as [| |t fs b ws Hb Hfs| | | | | | |]; subst.
 move: Hb; rw Hbz => -[Ews]; subst ws.
 inversion_clear Hfs as [|? ? ? ? Ht Hfs1].
 inversion_clear Hfs1 as [|? ? ? ? Hc Hfs2].
 inversion_clear Hfs2 as [|? ? ? ? Ha Hfs3].
 inversion_clear Hfs3 as [|? ? ? ? Hs Hfs4].
 inversion_clear Hfs4 as [|? ? ? ? He _].
-inversion Ht as [| | | | |? b1 c1 Hb1 Hc1| | |]; subst.
-inversion Hc as [| | | | |? b2 c2 Hb2 Hc2| | |]; subst.
+inversion Ht as [| | | | |? b1 c1 Hb1 Hc1| | | |]; subst.
+inversion Hc as [| | | | |? b2 c2 Hb2 Hc2| | | |]; subst.
 move: Hb1; rw Hbt => -[->]; move: Hb2; rw Hbc => -[->].
 do 4 (split => //).
 exact: block_fields_repr Hs Hsv.
@@ -244,7 +256,7 @@ elim: t ws rt => [|[tag ar] t IH] ws rt /= Hf Hp.
 - by inversion Hf; subst; inversion Hp.
 - inversion Hf as [|? ? w ws' Hw Hf']; subst.
   inversion Hp as [|bp t' a ws'' ps Hbp Hp']; subst.
-  inversion Hw as [| |? ? b ws1 Hb Hfs| | | | | |]; subst.
+  inversion Hw as [| |? ? b ws1 Hb Hfs| | | | | | |]; subst.
   move: Hb; rw Hbp => -[Ews]; subst ws1.
   inversion_clear Hfs as [|? ? ? ? H1 Hfs1].
   inversion_clear Hfs1 as [|? ? ? ? H2 _].
@@ -259,7 +271,7 @@ Lemma annot_repr (R : rside) h an wa rt tc :
 Proof.
 move=> Hr Hra.
 inversion Hra as [ba wr tcw mss ws rt' tc' Hba Hwr Hws Etcw]; subst.
-inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | |]; subst.
+inversion Hr as [| |? ? b ws0 Hb Hfs| | | | | | |]; subst.
 move: Hb; rw Hba => -[Ews]; subst ws0.
 inversion_clear Hfs as [|? ? ? ? Hrt Hfs1].
 inversion_clear Hfs1 as [|? ? ? ? Htc _].
@@ -277,10 +289,13 @@ Lemma reentry_type (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz h1 r vt :
   type_of_switch3 (rs_side ge R) h sw3 h1 r -> eval_sl sl ρ pt vt ->
   rreads ge R sl h1 r vt /\ rgd ge R h1.
 Proof.
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hok Har Hz Hrs Hgd [σ1 [Hrun [Hfin Eh]]] Hev; subst h1.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
-have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (type_st sw3 h)
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) Repr.no_cells (type_st sw3 h)
     (type_state (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) []).
   split => //=; first by rw app_nil_r; apply/Repr.repr_stack_vals.
   exact: Repr.RInt.
@@ -291,6 +306,7 @@ have [w' [Hw' Hvw']] := type_reentry_sl_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G
 split; first by exists w'.
 by apply: (rgd_rtc _ _ _ _ Hrun).
 Qed.
+*)
 
 (** ** The reloc table of a stuck match *)
 
@@ -316,6 +332,9 @@ Lemma branch_arg_repr (R : rside) sl h k tag ar ha a :
   exists warg, stdpp.base.subseteq h ha /\ rrepr R ha warg a /\
     rs_vrel ge R sl (branch_arg k tag ar) warg.
 Proof.
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hok Hba.
 inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hlen Hb]; subst.
 - have -> : ar = 0 by lia.
@@ -353,6 +372,7 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
     by rw /block_val; case: Nat.ltb_spec => //; rw /last_non_constant_constructor_tag; lia.
   by rw -Ebv; apply: Sim.vr_block.
 Qed.
+*)
 
 Lemma reentry_branch (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k tag ar ha a h1 r w :
   side_ok ge D G R ->
@@ -363,6 +383,9 @@ Lemma reentry_branch (R : rside) sl h zw sw3 acc ci ρ pt brs xacc xz rt tc k ta
   run_switch_sl sl ρ brs (branch_arg k tag ar) w ->
   rreads ge R sl h1 r w /\ rgd ge R h1.
 Proof.
+(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+Admitted.
+(* OLD PROOF:
 move=> Hok Har Hz Hrs Hra Hgd Hba Has Hrun.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ Hz Hrs.
@@ -379,7 +402,7 @@ have [ps [[σ1 [Hrun3 [Hfin Eh]]] Hps]] : exists ps,
 subst h1.
 have Hsv' := Repr.repr_vals_weaken Hsub Hsv.
 have He' := Repr.repr_val_weaken Hsub He.
-have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (branch_st (rs_side ge R) sw3 tc ps a ha)
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) Repr.no_cells (branch_st (rs_side ge R) sw3 tc ps a ha)
     (branch_state (rs_stop R) (fun _ => ps)
        (mk_vswitch (Values.Cpos typ) (Values.Cpos swp) (value_of_annot an) saved envv) tc warg []).
 { rw /branch_st /branch_state; case: (tc); split => //=.
@@ -401,5 +424,6 @@ split.
     (so_int32 _ _ _ _ Hok) (compile_program_tailcall ge (so_const_gd _ _ _ _ Hok) (rs_lam R)) Hs Hh Hload Hgd' Hrun3 Hfin).
 by apply: (rgd_rtc _ _ _ _ Hrun3).
 Qed.
+*)
 
 End Reentry.

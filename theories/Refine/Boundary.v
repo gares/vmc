@@ -41,12 +41,13 @@ Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
   | RESTART => ∀ cp info fvs, M.st_env s = Vclos cp info fvs →
       Z.of_nat (length fvs) + 2 ≤ 2 ^ 31
   | MAKESWITCHBLOCK =>
-      (∀ atom, field (M.st_accu s) 2 = Some atom →
+      (∀ atom, sfield (M.st_store s) (M.st_accu s) 2 = Some atom →
          (∀ t, atom ≠ Vblock t []) ∧ (∀ cps env i, atom ≠ Vinfix cps env i) ∧
          ∀ t, tag_of atom = Some t → 0 ≤ t < 256) ∧
       (∀ cps env i, M.st_accu s ≠ Vinfix cps env i)
   | PROJ =>
-      (M.is_accu (M.st_accu s) = true → ∀ atom, field (M.st_accu s) 2 = Some atom →
+      (M.is_accu (M.st_accu s) = true →
+       ∀ atom, sfield (M.st_store s) (M.st_accu s) 2 = Some atom →
          (∀ t, atom ≠ Vblock t []) ∧ (∀ cps env i, atom ≠ Vinfix cps env i) ∧
          ∀ t, tag_of atom = Some t → 0 ≤ t < 256) ∧
       (∀ cps env i, M.st_accu s ≠ Vinfix cps env i) ∧
