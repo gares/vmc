@@ -32,13 +32,30 @@
       argument has a type reducing to a product
       ([Canonical.fix_partial_type_prod]);
     - a function missing from its block of fixpoints: the typing of
-      [tFix mfix i] ([inversion_Fix]).
+      [tFix mfix i] ([inversion_Fix]);
+    - a cofixpoint forced by a match or a projection ([wrong_force]) that
+      is missing from its block ([inversion_CoFix]), or that does not have
+      exactly the arguments the code of its body abstracts: the type of a
+      cofixpoint of the fragment is [n] products ending in an applied
+      inductive type ([Translate.prod_ind], kept by [Otr.otr_cofix_defs]);
+      matched or projected, it has an applied inductive type, hence
+      exactly [n] arguments ([cofix_ind_arity]); its body, of that type,
+      is a function of at most [n] arguments, so its code abstracts at
+      most [n] ([lam_like_prod_arity]), and at least as many as the value
+      has arguments ([fixok]);
+    - a recursive argument that is a cofixpoint: its applied inductive
+      types are coinductive ([cofix_ind_arity]), the type of a recursive
+      argument is inductive ([Canonical.fix_rarg_ind]).
 
-    The last but one case needs the fixpoint values ([Vfix ρ defs i
-    args]) to have at most as many arguments as their recursive argument:
-    [denote] does not record it, the invariant [fixok] does; evaluation
-    preserves it ([eval_ok_fixok]), as the VM never builds such a partial
-    application with more arguments (GRABREC, [apply_fix_partial]).
+    The case of the partially applied fixpoints needs the fixpoint values
+    ([Vfix ρ defs i args]) to have at most as many arguments as their
+    recursive argument: [denote] does not record it, the invariant [fixok]
+    does; evaluation preserves it ([eval_ok_fixok]), as the VM never builds
+    such a partial application with more arguments (GRABREC,
+    [apply_fix_partial]). Likewise [fixok] says that a cofixpoint value
+    ([Vcofix ρ defs i args]) has at most as many arguments as the code of
+    its body abstracts ([cofix_ar]): L1 accumulates no more
+    ([Eval.apply_cofix]).
 
     The environment of the main theorem is renamed: the values of [ρ],
     renamed by [ren_val g], denote [σ]. With [g] the identity this is
