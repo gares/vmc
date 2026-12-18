@@ -67,6 +67,18 @@ Proof.
   - apply map_lookup_filter_None_2. by left.
 Qed.
 
+(** A smaller location map has fewer cells. *)
+Lemma not_cell_sub (m m' : locmap) b : m' ⊆ m → not_cell m b → not_cell m' b.
+Proof. move=> Hs Hn l Hl. apply: (Hn l). exact: lookup_weaken Hl Hs. Qed.
+
+Lemma Forall2_tr {A B} (C : B → Prop) (P Q : A → B → Prop) vs us :
+  (∀ v u, C u → P v u → Q v u) → (∀ u, u ∈ us → C u) → Forall2 P vs us → Forall2 Q vs us.
+Proof.
+  move=> F Hk Hvs. elim: Hvs Hk => [|v u vs' us' Hv _ IH] Hk; constructor.
+  - apply: F Hv. apply: Hk. exact: list_elem_of_here.
+  - apply: IH => u' Hu'. apply: Hk. exact: list_elem_of_further.
+Qed.
+
 Section kept.
   Context (acc_pc : Z) (fw : nat → word).
   Local Abbreviation repr_val := (repr_val acc_pc fw).
@@ -106,43 +118,58 @@ Section kept.
     - apply: IH => u' Hu'. apply: Hk. exact: list_elem_of_further.
   Qed.
 
+  (** A collection keeps the store invariant, for the location map
+      restricted to the cells whose block is kept, and the values of
+      the kept words. *)
+  Lemma collect_repr {m} ws H H' st :
+    collect ws H H' → store_inv acc_pc fw m H st →
+    ∃ m', m' ⊆ m ∧ store_inv acc_pc fw m' H' st ∧
+      ∀ v w, kept_by ws H w → repr_val m H v w → repr_val m' H' v w.
+  Proof.
+    move=> [R [HR [Hc ->]]] Hsi. exists (GC.restrict_locs R m).
+    split; first exact: GC.restrict_locs_subseteq.
+    split; first exact: GC.store_inv_restrict.
+    move=> v w Hk. apply: GC.repr_val_restrict => // b Hb. exact: Hk R b HR Hc Hb.
+  Qed.
+
+  Lemma repr_item_tr m h m' h' (C : word → Prop) :
+    (∀ v u, C u → repr_val m h v u → repr_val m' h' v u) →
+    ∀ i u, C u → repr_item m h i u → repr_item m' h' i u.
+  Proof. move=> F [v|cp] u Hu //=. exact: F. Qed.
+
   (** ** [Is_accu] *)
   Lemma is_accu_repr {m} h st v w b :
     store_inv acc_pc fw m h st →
     repr_val m h v w → is_accu_word h w = Some b → M.is_accu v = b.
   Proof.
-(* TODO cofix L3: the case [RRef] by [si_cell] of the new hypothesis [store_inv] (the block of a cell is an accumulator block); the other cases as in the old proof below *)
-Admitted.
-(* OLD PROOF:
-    case=> [n|t|t fs bb ws Hb _|cp info env bb c ws Hb _ _|k Hk|cp bb c Hb _|cp c _
-           |cps env i bb cs ws Hb _ _ Hi|cps bb cs Hb _] /=.
+    move=> Hsi.
+    case=> [n|t|t fs bb ws Hb _ _|cp info env bb c ws Hb _ _ _|k Hk|cp bb c Hb _ _|cp c _
+           |cps env i bb cs ws Hb _ _ Hi _|cps bb cs Hb _ _|l bb Hl] /=.
     - by case=> <-.
     - done.
     - rw Hb /= => -[<-]. rw /M.is_accu /=. case: (Z.eqb_spec t closure_tag); case_bool_decide => //.
     - rw Hb /=. by move=> [<-].
     - move: Hk. case: (fw k) => //=.
       + by move=> n _ [<-].
-      + move=> b' [bl [Hb' Ht]]. rw Hb' /= => -[<-]. by rw bool_decide_false.
+      + move=> b' [[bl [Hb' Ht]] _]. rw Hb' /= => -[<-]. by rw bool_decide_false.
     - rw Hb /=. by move=> [<-].
     - done.
     - rw /ptr_word. case_bool_decide as E => //=.
       have Ei : i = 0%nat by lia. subst i.
       rw Hb /=. by move=> [<-].
     - rw Hb /=. by move=> [<-].
+    - have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hl.
+      rw Hb /=. by move=> [<-].
   Qed.
-*)
 
   (** ** Pointers into a block of mutually recursive closures *)
   Lemma offset_closure_repr {m} h v b k d v' :
     repr_val m h v (ptr_word b k) → M.offset_closure v d = Some v' → repr_val m h v' (ptr_word b (k + d)).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
     move=> Hv. rw /M.offset_closure. case: (Z.eqb_spec d 0) => [->|Hd].
     - rw Z.add_0_r. case: v Hv => //= *; congruence.
     - remember (ptr_word b k) as pw eqn:E.
-      case: Hv E => // cps env i bb cs ws Hb Hcs Hws Hi E.
+      case: Hv E => // cps env i bb cs ws Hb Hcs Hws Hi Hnc E.
       case: (ptr_word_inj _ _ _ _ (eq_sym E)) => ??; subst.
       case: (Z.eqb_spec (d mod 3) 0) => //= Hm.
       case: (Z.leb_spec 0 (Z.of_nat i + d / 3)) => //= H0.
@@ -151,9 +178,20 @@ Admitted.
       { rw Z2Nat.id //. have := Z.div_mod d 3 ltac:(lia). lia. }
       apply: RInfix; try eassumption. lia.
   Qed.
-*)
 
   (** An allocation followed by a collection (inside a handler). *)
+  Lemma collect_ins_repr {m} h b bl ws H' st :
+    h !! b = None → collect ws (<[b := bl]> h) H' → store_inv acc_pc fw m h st →
+    ∃ m', m' ⊆ m ∧ store_inv acc_pc fw m' H' st ∧ not_cell m' b ∧
+      ∀ v w, kept_by ws (<[b := bl]> h) w → repr_val m h v w → repr_val m' H' v w.
+  Proof.
+    move=> Hb Hc Hsi. have Hsub : h ⊆ <[b := bl]> h by exact: insert_subseteq.
+    case: (collect_repr _ _ _ _ Hc (store_inv_weaken _ _ _ _ _ _ Hsub Hsi)) => m' [Hm [Hsi' Hk]].
+    exists m'. split=> //. split=> //. split.
+    - apply: not_cell_sub Hm _. exact: store_inv_fresh Hsi Hb.
+    - move=> v w Hw Hv. apply: Hk Hw _. exact: repr_val_weaken Hsub Hv.
+  Qed.
+
   Lemma repr_val_ins_kept {m} h b bl ws H' v u :
     h !! b = None → collect ws (<[b := bl]> h) H' → kept_by ws (<[b := bl]> h) u →
     repr_val m h v u → repr_val m H' v u.
@@ -226,13 +264,9 @@ Section sim_fix.
     repr_val m h v (ptr_word b k) → 0 ≤ k → h !! b = Some bl → blk_fields bl !! j = Some w →
     j = (Z.to_nat k + n)%nat → field v n = Some u → repr_val m h u w.
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
     move=> Hv Hk Hb Hw Em Hu. subst j.
-    case: (field_repr_ptr _ _ _ _ _ _ _ _ _ Hv Hk Hb Hu) => w' [Hw' ?]. congruence.
+    case: (field_repr_ptr _ _ _ _ _ _ _ _ _ _ Hv Hk Hb Hu) => w' [Hw' ?]. congruence.
   Qed.
-*)
 
   (** ** ENVACC0..3, ENVACC, PUSHENVACC0..3, PUSHENVACC, PUSHENVACCMANY *)
   Lemma refine_envacc_n_ptr {m} op n pc stk accu3 env3 x h be k bl w :
@@ -240,79 +274,59 @@ Admitted.
     env3 = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
     refines m op (St pc stk accu3 env3 x h) (St pc stk w env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hmem -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hmem -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
     { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
     split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
-      (case Ev: field => [v|] // [<-]; eexists; split; first done;
+      (case Ev: field => [v|] // [<-]; eexists _, m; split; first done; split; last done;
        split => //=; apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hw _ Ev); lia).
   Qed.
-*)
 
   Lemma refine_pushenvacc_n_ptr {m} op n pc stk accu3 env3 x h be k bl w :
     (op, n) ∈ [(PUSHENVACC0, 0%nat); (PUSHENVACC1, 1%nat); (PUSHENVACC2, 2%nat); (PUSHENVACC3, 3%nat)] →
     env3 = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! (Z.to_nat k + 2 + n)%nat = Some w →
     refines m op (St pc stk accu3 env3 x h) (St pc (accu3 :: stk) w env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hmem -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hmem -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
     { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
     split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
-      (case Ev: field => [v|] // [<-]; eexists; split; first done;
+      (case Ev: field => [v|] // [<-]; eexists _, m; split; first done; split; last done;
        split => //=; [by constructor|apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hw _ Ev); lia]).
   Qed.
-*)
 
   Lemma refine_envacc_ptr {m} pc stk accu3 env3 x h n be k bl w :
     operand prog pc = Some n → 0 ≤ n →
     env3 = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
     refines m ENVACC (St pc stk accu3 env3 x h) (St (pc + 1) stk w env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hn Hn0 -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hn Hn0 -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-    case Ev: field => [v|] // [<-]; eexists; split; first done.
+    case Ev: field => [v|] // [<-]; eexists _, m; split; first done. split; last done.
     split => //=. apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hw _ Ev); lia.
   Qed.
-*)
 
   Lemma refine_pushenvacc_ptr {m} pc stk accu3 env3 x h n be k bl w :
     operand prog pc = Some n → 0 ≤ n →
     env3 = ptr_word be k → 0 ≤ k → h !! be = Some bl → bl.(blk_fields) !! Z.to_nat (k + 2 + n) = Some w →
     refines m PUSHENVACC (St pc stk accu3 env3 x h) (St (pc + 1) (accu3 :: stk) w env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hn Hn0 -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hn Hn0 -> Hk Hbe Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-    case Ev: field => [v|] // [<-]; eexists; split; first done.
+    case Ev: field => [v|] // [<-]; eexists _, m; split; first done. split; last done.
     split => //=; [by constructor|apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hw _ Ev); lia].
   Qed.
-*)
 
   Lemma fields_from_repr_ptr {m} h v b k bl kk n vs :
     repr_val m h v (ptr_word b k) → 0 ≤ k → h !! b = Some bl → M.fields_from v kk n = Some vs →
     Forall2 (repr_val m h) vs (take n (drop (Z.to_nat k + kk) (blk_fields bl))).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
     move=> Hv Hk Hb. elim: n kk vs => [|n IH] kk vs /=; first by case=> <-.
     case Ef: field => [u|] //. case Er: M.fields_from => [us|] // [<-].
-    case: (field_repr_ptr _ _ _ _ _ _ _ _ _ Hv Hk Hb Ef) => w [Hw Huw].
+    case: (field_repr_ptr _ _ _ _ _ _ _ _ _ _ Hv Hk Hb Ef) => w [Hw Huw].
     rw (drop_S _ _ _ Hw) /=. constructor; first done.
     have E : (S (Z.to_nat k + kk) = Z.to_nat k + S kk)%nat by lia. rw E. exact: IH Er.
   Qed.
-*)
 
   Lemma refine_pushenvaccmany_ptr {m} pc stk accu3 env3 x h first size be k bl w :
     operand prog pc = Some first → operand prog (pc + 1) = Some size →
@@ -324,23 +338,19 @@ Admitted.
       (St (pc + 2) (take (Z.to_nat size - 1) (drop (Z.to_nat (k + first + 3)) bl.(blk_fields)) ++
                     accu3 :: stk) w env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hfirst Hsize Hfirst0 Hsize1 -> Hk Hbe Hw Hlen pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hfirst Hsize Hfirst0 Hsize1 -> Hk Hbe Hw Hlen pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf.
     rw (fetch_count_of _ _ _ Hfirst Hfirst0); simpl_exec.
     rw (fetch_count_of _ _ _ Hsize); last lia. simpl_exec.
     have -> : (1 <=? Z.to_nat size)%nat = true by apply Nat.leb_le; lia.
     simpl_exec.
     case Ev: field => [v|] //. case Evs: M.fields_from => [vs|] // [<-].
-    eexists; split; first done. split => //=.
+    eexists _, m; split; first done. split; last done. split => //=.
     - apply: Forall2_app; last by constructor.
       apply/repr_stack_vals. have := fields_from_repr_ptr _ _ _ _ _ _ _ _ He Hk Hbe Evs.
       have E : (Z.to_nat k + (Z.to_nat first + 3) = Z.to_nat (k + first + 3))%nat by lia. by rw E.
     - apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hw _ Ev); lia.
   Qed.
-*)
 
   (** ** OFFSETCLOSURE0/1/n, PUSHOFFSETCLOSURE0/1/n *)
   Lemma offset_closure_0 v v' : M.offset_closure v 0 = Some v' → v' = v.
@@ -349,95 +359,71 @@ Admitted.
   Lemma refine_offsetclosure0 {m} pc stk accu3 env3 x h :
     refines m OFFSETCLOSURE0 (St pc stk accu3 env3 x h) (St pc stk env3 env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
     case Ev: M.offset_closure => [v|] // [<-]. rw (offset_closure_0 _ _ Ev).
-    eexists; split; first done. by split.
+    eexists _, m; split; first done. split; last done. by split.
   Qed.
-*)
 
   Lemma refine_pushoffsetclosure0 {m} pc stk accu3 env3 x h :
     refines m PUSHOFFSETCLOSURE0 (St pc stk accu3 env3 x h) (St pc (accu3 :: stk) env3 env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
     case Ev: M.offset_closure => [v|] // [<-]. rw (offset_closure_0 _ _ Ev).
-    eexists; split; first done. split => //=. by constructor.
+    eexists _, m; split; first done. split; last done. split => //=. by constructor.
   Qed.
-*)
 
   Lemma refine_offsetclosure1 {m} pc stk accu3 env3 x h be k :
     env3 = ptr_word be k →
     refines m OFFSETCLOSURE1 (St pc stk accu3 env3 x h) (St pc stk (ptr_word be (k - 3)) env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
     case Ev: M.offset_closure => [v|] // [<-].
-    eexists; split; first done. split => //=.
+    eexists _, m; split; first done. split; last done. split => //=.
     have := offset_closure_repr _ _ _ _ _ _ _ _ He Ev. have E : k + -3 = k - 3 by lia. by rw E.
   Qed.
-*)
 
   Lemma refine_pushoffsetclosure1 {m} pc stk accu3 env3 x h be k :
     env3 = ptr_word be k →
     refines m PUSHOFFSETCLOSURE1 (St pc stk accu3 env3 x h) (St pc (accu3 :: stk) (ptr_word be (k - 3)) env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
     case Ev: M.offset_closure => [v|] // [<-].
-    eexists; split; first done. split => //=; first by constructor.
+    eexists _, m; split; first done. split; last done. split => //=; first by constructor.
     have := offset_closure_repr _ _ _ _ _ _ _ _ He Ev. have E : k + -3 = k - 3 by lia. by rw E.
   Qed.
-*)
 
   Lemma refine_offsetclosure {m} pc stk accu3 env3 x h n be k :
     operand prog pc = Some n → env3 = ptr_word be k →
     refines m OFFSETCLOSURE (St pc stk accu3 env3 x h) (St (pc + 1) stk (ptr_word be (k - 3 * n)) env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hn -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hn -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf.
     case: (Z.leb_spec 0 n) => Hn0; last by rw (fetch_count_neg _ _ _ Hn).
     rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec. rw /M.closure_ofs.
     case Ev: M.offset_closure => [v|] // [<-].
-    eexists; split; first done. split => //=.
+    eexists _, m; split; first done. split; last done. split => //=.
     have := offset_closure_repr _ _ _ _ _ _ _ _ He Ev.
     have E : k + -3 * Z.of_nat (Z.to_nat n) = k - 3 * n by lia. by rw E.
   Qed.
-*)
 
   Lemma refine_pushoffsetclosure {m} pc stk accu3 env3 x h n be k :
     operand prog pc = Some n → env3 = ptr_word be k →
     refines m PUSHOFFSETCLOSURE (St pc stk accu3 env3 x h)
       (St (pc + 1) (accu3 :: stk) (ptr_word be (k - 3 * n)) env3 x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hn -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hn -> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf.
     case: (Z.leb_spec 0 n) => Hn0; last by rw (fetch_count_neg _ _ _ Hn).
     rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec. rw /M.closure_ofs.
     case Ev: M.offset_closure => [v|] // [<-].
-    eexists; split; first done. split => //=; first by constructor.
+    eexists _, m; split; first done. split; last done. split => //=; first by constructor.
     have := offset_closure_repr _ _ _ _ _ _ _ _ He Ev.
     have E : k + -3 * Z.of_nat (Z.to_nat n) = k - 3 * n by lia. by rw E.
   Qed.
-*)
 
   (** ** GRABREC *)
   Lemma refine_grabrec {m} pc stk accu3 env3 x h rp w be k bl info :
@@ -447,26 +433,22 @@ Admitted.
     bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) →
     refines m GRABREC (St pc stk accu3 env3 x h) (St (pc + 2) stk accu3 (ptr_word be (k + info - 2)) x h).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hrp Hrx Hw Hacc -> Hk Hbe Hinfo pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep. subst x.
+    move=> Hrp Hrx Hw Hacc -> Hk Hbe Hinfo pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep. subst x.
     start Hpc Hstep Hf. move: Hstep; dec Hf.
     rw (fetch_count_of _ _ _ Hrp); last lia. simpl_exec.
     have -> : (Z.to_nat rp <=? extra)%nat = true by apply Nat.leb_le; lia.
     case Ev: M.nth_val => [v|] //.
     have Hv := nth_val_repr _ _ _ _ _ _ Hst Hw Ev.
-    rw (is_accu_repr _ _ _ _ _ _ Hv Hacc).
+    rw (is_accu_repr acc_pc fw _ _ _ _ _ Hsi Hv Hacc).
     case Ei: field => [u|] //.
     have Hu : repr_val m h u (WInt info).
     { apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hinfo _ Ei). lia. }
     case: u Ei Hu => // ofs Ei Hu. have Eo : ofs = info by inversion Hu.
     subst ofs. case Eo: M.offset_closure => [env'|] // [<-].
-    eexists; split; first done. split => //=; first lia.
+    eexists _, m; split; first done. split; last done. split => //=; first lia.
     have := offset_closure_repr _ _ _ _ _ _ _ _ He Eo.
     have E : k + (info - 2) = k + info - 2 by lia. by rw E.
   Qed.
-*)
 
   Lemma refine_grabrec_partial {m} pc stk accu3 env3 x h rp b c e x' rest :
     operand prog pc = Some rp → x < rp → 0 ≤ x →
@@ -476,10 +458,7 @@ Admitted.
       (St c rest (WPtr b) e x'
           (<[b := Block Closure_tag (WCode (pc - 2) :: WInt 2 :: env3 :: take (Z.to_nat (1 + x)) stk)]> h)).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hrp Hrx Hx0 Hdrop Hb pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep. subst x.
+    move=> Hrp Hrx Hx0 Hdrop Hb pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep. subst x.
     start Hpc Hstep Hf.
     have Hr0 : 0 ≤ rp by lia.
     have E1 : Z.to_nat (1 + Z.of_nat extra) = S extra by lia.
@@ -494,14 +473,17 @@ Admitted.
     case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
     case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (pop_frame_inv _ _ _ _ _ Ef).
     move=> Hargs /(repr_frame acc_pc fw) [Hra [He2 [-> Hsp2]]].
-    eexists; split; first done; split => //=.
+    have Hnb : not_cell m b := store_inv_fresh _ _ _ _ _ _ Hsi Hb.
+    eexists _, m; split; first done. split; last by move=> v r _; exact: repr_val_weaken Hsub.
+    split => //=.
     + exact: repr_stack_weaken Hsub Hsp2.
     + apply: RClos; first exact: lookup_insert_eq.
       * rw /=. have E : pc + 1 - 3 = pc - 2 by lia. by rw E.
       * constructor; [exact: repr_val_weaken Hsub He|exact: repr_vals_weaken Hsub Hargs].
+      * exact Hnb.
     + exact: repr_val_weaken Hsub He2.
+    + exact: store_inv_weaken Hsub Hsi.
   Qed.
-*)
 
   (** ** MAKEACCU: the word read from the atom table represents the atom
       of the variable of level [n] ([rel_atom n], which is what L2 reads,
@@ -515,10 +497,7 @@ Admitted.
       (St c rest (WPtr b) e x'
          (<[b := Block Closure_tag (WCode acc_pc :: WInt 2 :: w :: take (Z.to_nat (x + 1)) stk)]> h)).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hn Hn0 Hx0 Hw Hdrop Hb pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep. subst x.
+    move=> Hn Hn0 Hx0 Hw Hdrop Hb pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep. subst x.
     start Hpc Hstep Hf.
     have E1 : Z.to_nat (Z.of_nat extra + 1) = S extra by lia.
     rw E1 in Hdrop *.
@@ -530,14 +509,17 @@ Admitted.
     case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
     case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (pop_frame_inv _ _ _ _ _ Ef).
     move=> Hargs /(repr_frame acc_pc fw) [Hra [He2 [-> Hsp2]]].
-    eexists; split; first done; split => //=.
+    have Hnb : not_cell m b := store_inv_fresh _ _ _ _ _ _ Hsi Hb.
+    eexists _, m; split; first done. split; last by move=> v r _; exact: repr_val_weaken Hsub.
+    split => //=.
     + exact: repr_stack_weaken Hsub Hsp2.
     + apply: RClos; first exact: lookup_insert_eq.
       * done.
       * constructor; [exact: repr_val_weaken Hsub Hw|exact: repr_vals_weaken Hsub Hargs].
+      * exact Hnb.
     + exact: repr_val_weaken Hsub He2.
+    + exact: store_inv_weaken Hsub Hsi.
   Qed.
-*)
 
   Ltac elem := repeat (apply list_elem_of_here || apply list_elem_of_further).
 
@@ -560,10 +542,7 @@ Admitted.
       (St c stk3 (WPtr b3) e x'
           (<[b3 := Block Closure_tag (WCode acc_pc :: WInt 2 :: WPtr b2 :: rest)]> h2)).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    move=> Hrp Hrx Estk Hla Hlr Hacc Hb1 HC1 Hb2 HC2 Hb3 pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hrp Hrx Estk Hla Hlr Hacc Hb1 HC1 Hb2 HC2 Hb3 pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     subst x stk. start Hpc Hstep Hf. move: Hstep; dec Hf.
     rw (fetch_count_of _ _ _ Hrp); last lia. simpl_exec.
     have -> : (Z.to_nat rp <=? extra)%nat = true by apply Nat.leb_le; lia.
@@ -571,7 +550,7 @@ Admitted.
     { rw lookup_app_r; last lia. by rw Hla Nat.sub_diag. }
     case Ev: M.nth_val => [v|] //.
     have Hv := nth_val_repr _ _ _ _ _ _ Hst Hw Ev.
-    rw (is_accu_repr _ _ _ _ _ _ Hv Hacc).
+    rw (is_accu_repr acc_pc fw _ _ _ _ _ Hsi Hv Hacc).
     case Ep1: M.pop_vals => [[args2 sp1]|] //.
     case Ep2: M.pop_vals => [[ws1 sp2]|] //.
     case Ep3: M.pop_vals => [[rest2 sp3]|] //.
@@ -590,21 +569,23 @@ Admitted.
     set B3 := Block Closure_tag (WCode acc_pc :: WInt 2 :: WPtr b2 :: rest).
     set R1 := (WPtr b1 :: env3 :: (w :: rest ++ WRet c :: e :: WInt x' :: stk3) ++ ir_list gdp).
     set R2 := (WPtr b2 :: env3 :: (rest ++ WRet c :: e :: WInt x' :: stk3) ++ ir_list gdp).
+    case: (collect_ins_repr acc_pc fw _ _ _ _ _ _ Hb1 HC1 Hsi) => m1 [Hm1 [Hsi1 [Hn1 K1]]].
+    case: (collect_ins_repr acc_pc fw _ _ _ _ _ _ Hb2 HC2 Hsi1) => m2 [Hm2 [Hsi2 [Hn2 K2]]].
+    have Hn3 : not_cell m2 b3 := store_inv_fresh _ _ _ _ _ _ Hsi2 Hb3.
+    have Hn21 : not_cell m2 b1 by exact: not_cell_sub Hm2 Hn1.
     have Hs3 : h2 ⊆ <[b3 := B3]> h2 by exact: insert_subseteq.
     (* transport through the two collections *)
-    have T : ∀ v0 u, u ∈ R1 → u ∈ R2 → repr_val m h v0 u → repr_val m (<[b3 := B3]> h2) v0 u.
+    have T : ∀ v0 u, u ∈ R1 → u ∈ R2 → repr_val m h v0 u → repr_val m2 (<[b3 := B3]> h2) v0 u.
     { move=> v0 u Hu1 Hu2 H0. eapply repr_val_weaken; first exact Hs3.
-      apply: (repr_val_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb2 HC2); first exact: kept_root.
-      apply: (repr_val_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb1 HC1); first exact: kept_root. exact H0. }
+      apply: K2; first exact: kept_root. apply: K1; first exact: kept_root. exact H0. }
     have Ts : ∀ sp0 us, (∀ u, u ∈ us → u ∈ R1 ∧ u ∈ R2) → Forall2 (repr_item m h) sp0 us →
-              Forall2 (repr_item m (<[b3 := B3]> h2)) sp0 us.
-    { move=> sp0 us Hus H0. eapply repr_stack_weaken; first exact Hs3.
-      apply: (repr_stack_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb2 HC2); first by move=> u /Hus [_ ?]; exact: kept_root.
-      apply: (repr_stack_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb1 HC1); first by move=> u /Hus [? _]; exact: kept_root.
-      exact H0. }
+              Forall2 (repr_item m2 (<[b3 := B3]> h2)) sp0 us.
+    { move=> sp0 us Hus H0. apply: (Forall2_tr (λ u, u ∈ R1 ∧ u ∈ R2) _ _ _ _ _ Hus H0).
+      apply: (repr_item_tr acc_pc fw) => v0 u [? ?]. exact: T. }
     have Tv : ∀ vs us, (∀ u, u ∈ us → u ∈ R1 ∧ u ∈ R2) → Forall2 (repr_val m h) vs us →
-              Forall2 (repr_val m (<[b3 := B3]> h2)) vs us.
-    { move=> vs us Hus H0. apply/repr_stack_vals. apply: Ts Hus _. exact/repr_stack_vals. }
+              Forall2 (repr_val m2 (<[b3 := B3]> h2)) vs us.
+    { move=> vs us Hus H0. apply: (Forall2_tr (λ u, u ∈ R1 ∧ u ∈ R2) _ _ _ _ _ Hus H0) => v0 u [? ?].
+      exact: T. }
     (* the lookups of the new blocks *)
     have HB2 : <[b2 := B2]> h1 !! b2 = Some B2 by rw lookup_insert_eq.
     have Hk2 : kept_by R2 (<[b2 := B2]> h1) (WPtr b2) by apply: kept_root; elem.
@@ -620,32 +601,37 @@ Admitted.
     have Hne3 : ∀ b, is_Some (h2 !! b) → b3 ≠ b by move=> b [? ?] E; subst; congruence.
     have N2 : b3 ≠ b2 by apply: Hne3; rw Hh2b2; eexists.
     have N1 : b3 ≠ b1 by apply: Hne3; rw Hh2b1; eexists.
-    eexists; split; first done. split => //=.
+    eexists _, m2; split; first done. split; last first.
+    { move=> v0 r Hr /= H0. apply: T H0; rw /R1 /R2; clear -Hr; set_solver. }
+    split => //=.
     - apply: Ts; last exact Hsp4. move=> u Hu; rw /R1 /R2 /ir_list; clear -Hu; split; set_solver.
     - apply: RClos; first exact: lookup_insert_eq.
       + rw /=. done.
       + constructor.
         * apply: RBlock; first by rw lookup_insert_ne.
-          constructor.
-          { eapply repr_val_weaken; first exact Hs3.
-            apply: (repr_val_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb2 HC2).
-            { apply: (kept_field _ _ (WPtr b2) b2 B2) => //. rw /B2 /=. elem. }
-            apply: (repr_val_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb1 HC1); first by apply: kept_root; rw /R1; elem.
-            exact Hv. }
-          constructor; last done.
-          apply: RClos; first by rw lookup_insert_ne.
-          { done. }
-          constructor; first by apply: T He; rw /R1 /R2; elem.
-          eapply repr_vals_weaken; first exact Hs3.
-          apply: (repr_vals_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb2 HC2).
-          { move=> u Hu. apply: (kept_field _ _ (WPtr b1) b1 B1) => //. rw /B1 /=. by elem. }
-          apply: (repr_vals_ins_kept acc_pc fw _ _ _ _ _ _ _ Hb1 HC1).
-          { move=> u Hu. apply: (kept_field _ _ (WPtr b1) b1 B1) => //. rw /B1 /=. by elem. }
-          exact Hargs.
+          { constructor.
+            { eapply repr_val_weaken; first exact Hs3.
+              apply: K2.
+              { apply: (kept_field _ _ (WPtr b2) b2 B2) => //. rw /B2 /=. elem. }
+              apply: K1; first by apply: kept_root; rw /R1; elem.
+              exact Hv. }
+            constructor; last done.
+            apply: RClos; first by rw lookup_insert_ne.
+            { done. }
+            { constructor; first by apply: T He; rw /R1 /R2; elem.
+              eapply repr_vals_weaken; first exact Hs3.
+              apply: (Forall2_tr _ _ _ _ _ K2).
+              { move=> u Hu. apply: (kept_field _ _ (WPtr b1) b1 B1) => //. rw /B1 /=. by elem. }
+              apply: (Forall2_tr _ _ _ _ _ K1).
+              { move=> u Hu. apply: (kept_field _ _ (WPtr b1) b1 B1) => //. rw /B1 /=. by elem. }
+              exact Hargs. }
+            exact Hn21. }
+          exact Hn2.
         * apply: Tv; last exact Hrest. move=> u Hu. rw /R1 /R2 /ir_list. clear -Hu. split; set_solver.
+      + exact Hn3.
     - apply: T He2; rw /R1 /R2 /ir_list; clear; set_solver.
+    - exact: store_inv_weaken Hs3 Hsi2.
   Qed.
-*)
 
   (** ** CLOSUREREC *)
   Lemma refine_closurerec {m} pc stk accu3 env3 x h nf nv st bt bc h1 :
@@ -662,11 +648,8 @@ Admitted.
          (<[bc := Block Closure_tag (rec_funs (lbls_at prog (pc + 3 + nf) (Z.to_nat nf)) ++
                    take (Z.to_nat nv) (if bool_decide (0 < nv)%Z then accu3 :: stk else stk) ++ [WPtr bt])]> h1)).
   Proof.
-(* TODO cofix L3: to be redone on the location map and the store invariant (old proof below) *)
-Admitted.
-(* OLD PROOF:
     set stk' := (if bool_decide (0 < nv)%Z then accu3 :: stk else stk).
-    move=> Hnf Hnv Hst0 Hnf0 Hnv0 Hst1 Hlen Hbt HC Hbc pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hstep.
+    move=> Hnf Hnv Hst0 Hnf0 Hnv0 Hst1 Hlen Hbt HC Hbc pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     subst x. start Hpc Hstep Hf. move: Hstep; dec Hf.
     rw (fetch_count_of _ _ _ Hnf); last lia. simpl_exec.
     rw (fetch_count_of _ _ _ Hnv Hnv0); simpl_exec.
@@ -697,23 +680,29 @@ Admitted.
     have Ep' : pc + 3 + 2 * Z.of_nat (Z.to_nat nf) = pc + 3 + 2 * nf by lia.
     have Ec : pc + 3 + Z.of_nat (Z.to_nat nf) = pc + 3 + nf by lia.
     rw Ec in El.
-    eexists; split; first done. split => //=.
+    case: (collect_ins_repr acc_pc fw _ _ _ _ _ _ Hbt HC Hsi) => m1 [Hm1 [Hsi1 [Hnt K]]].
+    have Hnc : not_cell m1 bc := store_inv_fresh _ _ _ _ _ _ Hsi1 Hbc.
+    eexists _, m1; split; first done. split; last first.
+    { move=> v0 r Hr /= H0. eapply repr_val_weaken; first exact Hs.
+      apply: K H0. apply: kept_root. rw /RR. clear -Hr. set_solver. }
+    split => //=.
     - eapply repr_stack_weaken; first exact Hs.
-      apply: (repr_stack_ins_kept acc_pc fw _ _ _ _ _ _ _ Hbt HC); last exact Hsp'.
+      apply: (Forall2_tr _ _ _ _ _ (repr_item_tr acc_pc fw _ _ _ _ _ K)); last exact Hsp'.
       move=> u Hu. apply: Hkst. exact: subseteq_drop _ _ _ Hu.
     - rw -Es. apply: RInfix.
       + exact: lookup_insert_eq.
       + rw El. exact: repr_cps_lbls.
       + apply: Forall2_app.
         * eapply repr_vals_weaken; first exact Hs.
-          apply: (repr_vals_ins_kept acc_pc fw _ _ _ _ _ _ _ Hbt HC); last exact Hfs.
+          apply: (Forall2_tr _ _ _ _ _ K); last exact Hfs.
           move=> u Hu. apply: Hkst. exact: subseteq_take _ _ _ Hu.
         * constructor; last done. apply: RCodes; first by rw lookup_insert_ne.
-          rw Et. exact: repr_cps_lbls.
+          { rw Et. exact: repr_cps_lbls. }
+          exact Hnt.
       + rw length_map Ellen. lia.
+      + exact Hnc.
     - eapply repr_val_weaken; first exact Hs.
-      apply: (repr_val_ins_kept acc_pc fw _ _ _ _ _ _ _ Hbt HC); last exact He.
-      apply: kept_root. rw /RR. set_solver.
+      apply: K He. apply: kept_root. rw /RR. set_solver.
+    - exact: store_inv_weaken Hs Hsi1.
   Qed.
-*)
 End sim_fix.
