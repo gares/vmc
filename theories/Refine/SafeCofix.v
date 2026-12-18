@@ -404,8 +404,18 @@ Section safe_cofix.
     have Hxb : 0 ≤ Z.of_nat extra ≤ tagged_max by move: Hex; rw /l2_extra /=; lia.
     case: (op_cofix_cases prog op) => [?|[?|[?|[?|[Hn Hz]]]]]; try subst op.
     (* MAKESWITCHBLOCK *)
-    - split; last split; [|exact: Hxb|]; last first.
-      { move=> bm tm fm ba fa /= Ea Hbm Hfm Hba. subst a.
+    - split; [|split].
+      2: { move=> sofs /= Hsofs. case: Hl1 => Hs1 _.
+        move: Hstep; dec Hop; simpl_exec.
+        case Et: M.fetch => [tofs|] //; simpl_exec. case Es: M.fetch => [sofs'|] //; simpl_exec.
+        case: M.fetch_count => [?|] //; simpl_exec. case Esz: M.fetch_count => [sz|] // _.
+        have Ht : operand prog (p + 1) = Some tofs by rw -fetch_operand.
+        have Hs' : operand prog (p + 1 + 1) = Some sofs' by rw -fetch_operand.
+        have Hz := fetch_count_inv _ _ _ Esz.
+        rw Hsofs in Hs'. case: Hs' => ?. subst sofs'.
+        have Hz' : operand prog (p + 1 + 3) = Some (Z.of_nat sz) by rw -Hz; f_equal; lia.
+        case: (Hs1 _ _ _ Ht Hsofs Hz') => _ [? _]. lia. }
+      2: { move=> bm tm fm ba fa /= Ea Hbm Hfm Hba. subst a.
         case: Hl1 => _ [Hat _].
         move: Hstep; dec Hop; simpl_exec.
         case: M.fetch => [?|] //; simpl_exec. case: M.fetch => [?|] //; simpl_exec.
@@ -417,6 +427,7 @@ Section safe_cofix.
         rw Z.eqb_refl; simpl_exec.
         case: (field atom 0) => [?|] //; simpl_exec. case: M.code_val => [?|] //; simpl_exec.
         case Eargs: (accu_args sto accu) => [args|] // _.
+        split; first exact: Hxb.
         split; first exact: (accu_args_tag _ _ _ _ (Block tm fm) _ Hs Ha Hbm Eargs).
         apply: (cofix_nargs_bound _ _ _ _ (Block tm fm) _ Hs Ha Hbm Eargs (Hl2 _ _ Ef Etg Eargs)).
         have := lookup_lt_Some _ _ _ Hfm. rw /=. lia. }
@@ -430,7 +441,7 @@ Section safe_cofix.
       have [Hna [Hni2 Htb]] := Hat _ Ef.
       exact: atom_c_ok Hs Ha Hbm Hatw Ef Etg Hna Hni2 (Htb _ Etg).
     (* PROJ *)
-    - split; last split; [|exact: Hxb|]; last first.
+    - split; last first.
       { move=> bm fm ba fa /= Ea Hbm Hfm Hba. subst a.
         case: Hl1 => Hat _.
         have Eacc : M.is_accu accu = true := is_accu_block acc_pc fw _ _ _ _ _ Hs Ha Hbm.
@@ -443,6 +454,7 @@ Section safe_cofix.
         rw Z.eqb_refl; simpl_exec.
         case: (field atom 0) => [?|] //; simpl_exec. case: M.code_val => [?|] //; simpl_exec.
         case Eargs: (accu_args sto accu) => [args|] // _.
+        split; first exact: Hxb.
         apply: (cofix_nargs_bound _ _ _ _ (Block Closure_tag fm) _ Hs Ha Hbm Eargs (Hl2 _ _ Ef Etg Eargs)).
         have := lookup_lt_Some _ _ _ Hfm. rw /=. lia. }
       case: Hl1 => Hat [Hni Htag].
