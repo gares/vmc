@@ -5262,6 +5262,153 @@ Qed.
     [sim] below for [eval_ok] without slots). *)
 (** *** Cofixpoints *)
 
+(** *** Cofixpoint accumulators and their cells *)
+
+Lemma vrel_cofix_inv W0 ρ defs i args w :
+  vrelW W0 (L.Vcofix ρ defs i args) w ->
+  exists l, w = Vref l /\ nth_error W0 l = Some (L.Vcofix ρ defs i args).
+Proof. by inversion 1; subst; eexists. Qed.
+
+(** The cell of a cofixpoint accumulator ([cell_okW], opened). *)
+Lemma cell_cofix W0 σ l ρ defs i args :
+  store_invW W0 σ -> nth_error W0 l = Some (L.Vcofix ρ defs i args) ->
+  exists cl lbls FVT fvs tcs l0 lb,
+    nth_error σ l = Some cl /\ Forall2 (vrelW W0) args (cell_args cl) /\
+    cofix_code defs lbls tcs FVT /\ wf_lam #|ρ| (Lcofix i defs) /\ fv_relW W0 ρ fvs FVT /\
+    (forall j, j < #|defs| -> nth_error W0 (l0 + j) = Some (L.Vcofix ρ defs j [])) /\
+    nth_error lbls i = Some lb /\
+    (cell_atom cl = Vblock atom_cofix_tag [cofix_clos #|defs| l0 fvs tcs lb] \/
+     exists r w,
+       cell_atom cl = Vblock atom_cofixevaluated_tag [cofix_clos #|defs| l0 fvs tcs lb; w] /\
+       cofix_unfold (L.Vcofix ρ defs i args) r /\ vrelW W0 r w).
+Proof.
+move=> Hinv Hl; have [cl [Hcl Hok]] := store_invW_nth _ _ _ _ Hinv Hl.
+move: Hok => [ρ' [defs' [i' [args' [lbls [FVT [fvs [tcs [l0 [lb [[<- <- <- <-] H]]]]]]]]]]].
+by exists cl, lbls, FVT, fvs, tcs, l0, lb; split.
+Qed.
+
+(** The value an evaluated cell memoises is the value of the body, by
+    determinism of evaluation. *)
+Lemma cofix_unfold_det ρ defs i args ty bd ids b v r :
+  nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+  eval_sl sl (List.rev args ++ L.cofix_env ρ defs) b v ->
+  cofix_unfold (L.Vcofix ρ defs i args) r -> r = v /\ #|args| = #|ids|.
+Proof.
+move=> Hd Hb Hv [ρ' [defs' [i' [args' [ty' [bd' [ids' [b' [[<- <- <- <-] [Hd' [Hb' [Hlen Hr]]]]]]]]]]]].
+rw Hd in Hd'; case: Hd' => ? ?; subst ty' bd'.
+rw Hb in Hb'; case: Hb' => ? ?; subst ids' b'.
+split => //.
+exact: (eval_ok_det G).1 _ _ _ ((eval_sl_ok G sl).1 _ _ _ Hr) _ ((eval_sl_ok G sl).1 _ _ _ Hv).
+Qed.
+
+Lemma wf_cofix_def n i defs j ty bd ids b :
+  wf_lam n (Lcofix i defs) -> nth_error defs j = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+  wf_lam (#|ids| + (#|defs| + n)) b.
+Proof.
+move=> /= /andP [_ /forallb_forall H] Hd Eb.
+have /andP [_ Hb] := H _ (nth_error_In _ _ Hd).
+exact: wf_lam_decompose Hb Eb.
+Qed.
+
+Lemma cofix_vals_length ρ defs n : #|L.cofix_vals ρ defs n| = n.
+Proof. by elim: n => //= n ->. Qed.
+
+Lemma cofix_vals_nth ρ defs n j :
+  j < n -> nth_error (L.cofix_vals ρ defs n) j = Some (L.Vcofix ρ defs (n - 1 - j) []).
+Proof.
+elim: n j => [|n IH] [|j] Hj /=; try lia.
+- by congr (Some (L.Vcofix _ _ _ _)); lia.
+- by rw IH; [lia|congr (Some (L.Vcofix _ _ _ _)); lia].
+Qed.
+
+Lemma nth_map_seq {A} (f : nat -> A) s n j :
+  j < n -> nth_error (map f (seq s n)) j = Some (f (s + j)).
+Proof.
+elim: n s j => [|n IH] s [|j] Hj /=; try lia.
+- by rw Nat.add_0_r.
+- by rw IH; [lia|congr (Some (f _)); lia].
+Qed.
+
+(** A window of its own, decoded at its position. *)
+Lemma ctrl_dec i k q d :
+  ctrl i -> dinstr lpos i = Some d -> instr_ok i -> placed q (emit_code (i :: k)) ->
+  decode c (Cpos q) = Some (d, (q + isize (emit_instr i))%Z) /\
+  placed (q + isize (emit_instr i)) (emit_code k).
+Proof.
+move=> Hc Hd Hok; rw emit_code_step step1_ctrl //.
+exact: (decode_instr ge c gd lpos _ _ _ _ Hd Hok).
+Qed.
+
+(** The environment of the body of a cofixpoint, entered on the forced
+    accumulator [Vref l] and its arguments, with the closure of the body
+    as environment: the arguments on the stack, the accumulators of the
+    block then the free variables in the closure. *)
+Lemma cofix_body_env W0 ρ defs args lbls tcs FVT fvs l0 lb wargs l stk x σ :
+  cofix_code defs lbls tcs FVT -> fv_relW W0 ρ fvs FVT ->
+  (forall j, j < #|defs| -> nth_error W0 (l0 + j) = Some (L.Vcofix ρ defs j [])) ->
+  Forall2 (vrelW W0) args wargs ->
+  env_relW W0 (List.rev args ++ L.cofix_env ρ defs) (comp_env_cofix #|defs| #|args|) (#|args| + 1)
+    FVT (mkRegs (SVal (Vref l) :: map SVal wargs ++ stk) (Vref l)
+           (cofix_clos #|defs| l0 fvs tcs lb) x σ).
+Proof.
+move=> [_ [Hsc _]] HFV Hcyc Hf.
+have Hlw := Forall2_length Hf.
+split; first by rw /= length_app length_map; lia.
+split; [|split].
+- move=> k Hk; rw /= in Hk.
+  have [v0 Hv0] : exists v0, nth_error args (#|args| - 1 - k) = Some v0.
+    case E: (nth_error args (#|args| - 1 - k)) => [v0|]; first by exists v0.
+    by move/nth_error_None: E; lia.
+  have [w0 [Hw0 Hvw]] := Forall2_nth_error_Some _ _ Hf Hv0.
+  exists (S k), v0, w0; split.
+    by rw /= nth_add_param; case: Nat.ltb_spec => H; [rw Nat.add_0_r|lia].
+  split.
+    have Hk' : k < #|List.rev args| by rw List.length_rev.
+    rw (nth_error_app1 _ _ Hk') List.nth_error_rev; case: Nat.ltb_spec => H; last lia.
+    by rw (_ : #|args| - S k = #|args| - 1 - k); first lia.
+  split => //.
+  rw (_ : #|args| + 1 - S k = S (#|args| - 1 - k)); first lia.
+  have Hk2 : #|args| - 1 - k < #|map SVal wargs| by rw length_map; lia.
+  have -> : forall X Y n, nth_val (X :: Y) (S n) = nth_val Y n by [].
+  by rw /nth_val (nth_error_app1 _ _ Hk2) nth_error_map Hw0.
+- move=> j; rw /= length_map length_seq => Hj.
+  exists (L.Vcofix ρ defs (#|defs| - 1 - j) []), (Vref (l0 + (#|defs| - 1 - j))); split.
+    rw nth_error_app2 List.length_rev; first lia.
+    rw (_ : #|args| + j - #|args| = j); first lia.
+    by rw /L.cofix_env nth_error_app1 ?cofix_vals_length // cofix_vals_nth.
+  split; first by apply: vr_cofix; apply: Hcyc; lia.
+  right; rw /= length_map length_seq; split; first by rw nth_map_seq.
+  split => //.
+  by rw nth_error_app1 ?length_map ?length_seq ?nth_map_seq //; lia.
+- move=> q j Hq; split; first exact: Hsc Hq.
+  have Hj := Hsc _ _ Hq.
+  have [v0 [w0 [H1 [H2 H3]]]] := HFV q j Hq.
+  exists v0, w0; split.
+    rw /= length_map length_seq nth_error_app2 List.length_rev; first lia.
+    rw /L.cofix_env nth_error_app2 cofix_vals_length; first lia.
+    by rw -H1; congr (nth_error _ _); lia.
+  split => //.
+  rw /= nth_error_app2 length_map length_seq; first lia.
+  rw (_ : #|defs| + q - #|defs| = q); first lia.
+  by rw nth_error_app1 //; exact: nth_error_Some_length H2.
+Qed.
+
+(* TODO cofix: FALSE as the relations stand. ACCUMULATE on the cell takes
+   the arguments [ws] and the extra arguments at once and allocates one
+   cell; [done_retW] asks for a value related to the cofixpoint applied to
+   [vs] only, in a store from which ACCUMULATE on the extra arguments
+   gives the same state: there is no such cell. The relation of a
+   function value returned with pending extra arguments must allow the
+   virtual immutable accumulator of that intermediate application. *)
+Lemma apply_cofix_extras_needed W0 ρ defs i args vs l ws y ys ra e x rest a σ s :
+  nth_error W0 l = Some (L.Vcofix ρ defs i args) -> Forall2 (vrelW W0) vs ws -> vs <> [] ->
+  store_invW W0 σ ->
+  norm (entry a (Vref l) (ws ++ y :: ys) (frame ra e x ++ rest) σ) s ->
+  exists W' w s', wle W0 W' /\ star s s' /\ vrelW W' (L.Vcofix ρ defs i (args ++ vs)) w /\
+                  done_retW W' w (y :: ys) ra e x rest s'.
+Proof.
+Admitted.
+
 (** CLOSURECOFIX allocates the cells of the block: the world grows by
     its cofixpoints. *)
 Lemma sim_cofix ρ init defs : P_evalA ρ (Lcofix init defs) (L.Vcofix ρ defs init []).
@@ -5327,13 +5474,57 @@ Lemma sim_apply_cofix ρ defs i args vs ty bd ids b :
   #|args ++ vs| <= #|ids| ->
   P_applyA (L.Vcofix ρ defs i args) vs (L.Vcofix ρ defs i (args ++ vs)).
 Proof.
-(* TODO cofix: ACCUMULATE on a cell; the copied atom must not be evaluated (or the statement needs a hypothesis: see the comment) *)
-Admitted.
+move=> Hne Hd Hb Hlen W' HW wf ws extras ra e x rest a σ s Hvf Hf Hfx Hinv Hnorm.
+have [l [Ew Hl]] := vrel_cofix_inv _ _ _ _ _ _ Hvf; subst wf.
+case: extras Hfx Hnorm => [|y ys] Hfx Hnorm; last first.
+  exact: (apply_cofix_extras_needed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hl Hf Hne Hinv Hnorm).
+have [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [Hfa [Hcc [Hwf [HFV [Hcyc [Hlb Hat]]]]]]]]]]]]]] :=
+  cell_cofix _ _ _ _ _ _ _ Hinv Hl.
+have Hwne : ws <> [] by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil; exact: Forall2_length Hf.
+have {}Hat : cell_atom cl = Vblock atom_cofix_tag [cofix_clos #|defs| l0 fvs tcs lb].
+  case: Hat => // -[r [w [_ [[ρ' [defs' [i' [args' [ty' [bd' [ids' [b' [[<- <- <- <-] [Hd' [Hb' [Hl' _]]]]]]]]]]]] _]]]].
+  rw Hd in Hd'; case: Hd' => ? ?; subst ty' bd'.
+  rw Hb in Hb'; case: Hb' => ? ?; subst ids' b'.
+  by move: Hlen; rw length_app Hl'; case: (vs) Hne => //= *; lia.
+rw app_nil_r in Hnorm.
+set cl' := mkCell (cell_atom cl) (cell_args cl ++ ws).
+have Hn2 : norm (entry a (Vref l) ws (frame ra e x ++ rest) σ)
+                (mkState ra rest (Vref #|σ|) e x (σ ++ [cl'])).
+{ have Ea : alloc_accu σ Caccumulate closure_info ((cell_atom cl :: cell_args cl) ++ ws) =
+            (Vref #|σ|, σ ++ [cl']).
+    by rw /= (_ : is_cofix_atom (cell_atom cl) = true) //; rw Hat.
+  rw /norm /= /entry /=.
+  apply: SR_accumulate Ea.
+  + done.
+  + by rw /= Hcl.
+  + by rw (_ : S (#|ws| - 1) = #|ws|) ?pop_vals_map //; case: (ws) Hwne => //= *; lia.
+  + exact: pop_frame_frame. }
+have Es := norm_det _ _ _ Hnorm Hn2; subst s.
+set v' := L.Vcofix ρ defs i (args ++ vs).
+have Hlen' : #|W'| = #|σ| := store_invW_length _ _ Hinv.
+have HW1 : wle W' (W' ++ [v']) by exists [v'].
+exists (W' ++ [v']), (Vref #|σ|), (mkState ra rest (Vref #|σ|) e x (σ ++ [cl'])).
+split => //; split; first exact: star_refl.
+split; first by apply: vr_cofix; rw -Hlen' nth_error_app2 // Nat.sub_diag.
+split => //.
+apply: store_invW_app Hinv _; constructor; last by constructor.
+exists ρ, defs, i, (args ++ vs), lbls, FVT, fvs, tcs, l0, lb; split => //.
+split; first by apply: Forall2_app; apply: Forall2_vrelW_mono HW1 _.
+split => //; split => //; split.
+  move=> q j /HFV [v0 [w0 [H1 [H2 H3]]]]; exists v0, w0; split => //; split => //.
+  exact: vrelW_mono HW1 H3.
+split; first by move=> j /Hcyc; exact: wle_nth.
+by split => //; left.
+Qed.
 
 Lemma sim_force_done v : L.is_cofix v = false -> P_forceA v v.
 Proof.
-(* TODO cofix: no step; a value related to a non-cofixpoint leaves the forcing point as it is *)
-Admitted.
+move=> _ W' HW rp R wv Hfp Hvw Ea Hinv.
+exists W', wv, (at_pc rp R); split; first exact: wle_refl.
+split; first exact: star_refl.
+do 2 (split => //).
+by case: R Ea {Hfp Hvw Hinv} => ? ? ? ? ? /= <-.
+Qed.
 
 (** Forcing a cofixpoint: either its cell is not evaluated, the machine
     calls the body, whose continuation [cont_cofix] memoises the result
@@ -5346,8 +5537,137 @@ Lemma sim_force_cofix ρ defs i args ty bd ids b v w :
   P_evalA (List.rev args ++ L.cofix_env ρ defs) b v ->
   P_forceA v w -> P_forceA (L.Vcofix ρ defs i args) w.
 Proof.
-(* TODO cofix: the call of the body with cont_cofix, SETFIELD preserving the invariant; the evaluated case by eval_ok_det *)
-Admitted.
+move=> Hd Hb Hlen Hev IH IHf W' HW rp R wv Hfp Hvw Ea Hinv.
+have [l [Ew Hl]] := vrel_cofix_inv _ _ _ _ _ _ Hvw; rw Ew in Ea.
+have [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [Hfa [Hcc [Hwf [HFV [Hcyc [Hlb Hat]]]]]]]]]]]]]] :=
+  cell_cofix _ _ _ _ _ _ _ Hinv Hl.
+have [Hf1 Hf2] := Hfp R l cl Ea Hcl.
+case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
+- (* evaluated: the memoised result is the value of the body *)
+  have [Er _] := cofix_unfold_det _ _ _ _ _ _ _ _ _ _ Hd Hb Hev Hun; subst r.
+  have Hs1 := Hf2 _ _ Hat.
+  have [W1 [ww [s' [HW1 [Hs' [Hvww [Hinv1 Es]]]]]]] :=
+    IHf W' HW rp (set_accu R wr) wr Hfp Hvr erefl Hinv.
+  exists W1, ww, s'; split => //; split; first exact: star_trans Hs1 Hs'.
+  by split.
+- (* not evaluated: the body is called, and its continuation memoises *)
+  set clos := cofix_clos #|defs| l0 fvs tcs lb in Hat.
+  have Hs1 := Hf1 clos (Cpos (lpos lb)) Hat erefl.
+  have [_ [_ [Hbodies _]]] := Hcc.
+  have [ids' [b' [lb' [st [body [st' [mx [Hb' [Hlb' [Hok [Hcomp [Hpre [Hfuns [q Hpl]]]]]]]]]]]]]] :=
+    Hbodies _ _ _ Hd.
+  rw Hb in Hb'; case: Hb' => ? ?; subst ids' b'.
+  rw Hlb in Hlb'; case: Hlb' => ?; subst lb'.
+  have Hlw : #|cell_args cl| = #|ids| by rw -(Forall2_length Hfa).
+  set stk := frame rp (r_env R) (r_extra R) ++ r_sp R in Hs1.
+  set sp1 := SVal (Vref l) :: map SVal (cell_args cl) ++ stk in Hs1.
+  set x0 := #|cell_args cl| - #|ids|.
+  have Hx0 : x0 = 0 by rw /x0; lia.
+  set R1 := mkRegs sp1 (Vref l) clos x0 (r_store R).
+  have [s2 [Hs2 Hm2]] : exists s2,
+      star (mkState (Cpos (lpos lb)) sp1 (Vref l) clos #|cell_args cl| (r_store R)) s2 /\
+      matchk body s2 R1.
+  { have [H1 H2] := add_grab_layout _ _ _ _ Hpl.
+    case: (Nat.eq_dec (#|ids| + 1) 1) => HN.
+    + have [s2 [Hs2 Hm2]] := ens_step _ _ _ R1 (H1 HN).
+      exists s2; split => //.
+      by move: Hs2; rw /at_pc /R1 /x0 (_ : #|ids| = 0) ?Nat.sub_0_r //; lia.
+    + have [_ [Hdg Hpl2]] := H2 HN.
+      have [s2 [Hs2 Hm2]] := ens_step _ _ _ R1 Hpl2.
+      exists s2; split => //.
+      rw (_ : #|ids| + 1 = S #|ids|) ?grab_instr_pos in Hdg; first lia.
+      apply: (star_step _ _ _ _ _ _ Hs2); last by eapply dyn_safe; [exact: Hdg|].
+      by rw /at_pc /R1 /x0 /=; apply: SR_grab Hdg _; lia. }
+  have Henv1 : env_relW W' (List.rev args ++ L.cofix_env ρ defs) (comp_env_cofix #|defs| #|ids|)
+                 (#|ids| + 1) FVT R1.
+    by rw -Hlen; exact: cofix_body_env Hcc HFV Hcyc Hfa.
+  have Hcenv1 : cenv_ok (comp_env_cofix #|defs| #|ids|) (#|ids| + 1) 1.
+    split; first by rw /= length_add_param /= Nat.add_0_r.
+    move=> k pos /=; rw nth_add_param; case: Nat.ltb_spec => Hk; last by rw nth_error_nil.
+    by move=> [<-]; lia.
+  have Hwfb : wf_lam #|List.rev args ++ L.cofix_env ρ defs| b.
+    rw length_app List.length_rev /L.cofix_env length_app cofix_vals_length Hlen.
+    exact: wf_cofix_def Hwf Hd Hb.
+  have := IH W' HW (comp_env_cofix #|defs| #|ids|) (#|ids| + 1) (cont_cofix #|ids|) body st st' FVT 1
+    s2 R1 Hwfb Hcomp Hok Hpre Hfuns Hcenv1 Hm2 Henv1 Hinv (Nat.le_0_l _) ltac:(by []).
+  rw /PostW /= => -[W1 [wr [s3 [HW1 [Hs3 [Hvr [Hinv1 Hm3]]]]]]].
+  set σ3 := st_store s3 in Hinv1 Hm3.
+  (* the cell after the body *)
+  have Hl1 := wle_nth _ _ _ _ HW1 Hl.
+  have [cl3 [lbls3 [FVT3 [fvs3 [tcs3 [l03 [lb3 [Hcl3 [Hfa3 [Hcc3 [Hwf3 [HFV3 [Hcyc3 [Hlb3 Hat3]]]]]]]]]]]]]] :=
+    cell_cofix _ _ _ _ _ _ _ Hinv1 Hl1.
+  set clos3 := cofix_clos #|defs| l03 fvs3 tcs3 lb3 in Hat3.
+  have [t3 [fs3 Hat3']] : exists t fs, cell_atom cl3 = Vblock t (clos3 :: fs).
+    by case: Hat3 => [->|[r [w0 [-> _]]]]; eexists _, _.
+  (* PUSH; PUSH; ACC 2 *)
+  have [s4 [Hs4 Hm4]] := advance _ _ _ _ _ _ _ _ _ Hm3 erefl erefl.
+  have [s5 [Hs5 Hm5]] := advance _ _ _ _ _ _ _ _ _ Hm4 erefl erefl.
+  set R6 := mkRegs (SVal wr :: SVal wr :: sp1) (Vref l) clos x0 σ3.
+  have [s6 [Hs6 Hm6]] := advance _ _ _ _ _ _ _ _ _ Hm5 erefl erefl.
+  have {}Hm6 : matchk _ s6 R6 := Hm6.
+  (* GETFIELD 2: the atom of the cell *)
+  have [q6 [Es6 [Hd6 Hpl6]]] := matchk_dec _ _ _ _ _ Hm6 erefl erefl erefl.
+  set q7 := (q6 + isize (emit_instr (Kfield 2)))%Z in Hd6 Hpl6.
+  have Hst6 : star s6 (at_pc (Cpos q7) (set_accu R6 (Vblock t3 (clos3 :: fs3)))).
+    rw Es6; apply: star_one; last by eapply dyn_at; [exact: Hd6|].
+    by rw /at_pc /=; apply: SR_getfield Hd6 _; rw /= Hcl3 /= Hat3'.
+  (* GETFIELD 0: the closure of the body *)
+  have [Hd7 Hpl7] := ctrl_dec (Kfield 0) _ q7 _ erefl erefl erefl Hpl6.
+  set q8 := (q7 + isize (emit_instr (Kfield 0)))%Z in Hd7 Hpl7.
+  have Hst7 : star (at_pc (Cpos q7) (set_accu R6 (Vblock t3 (clos3 :: fs3))))
+                   (at_pc (Cpos q8) (set_accu R6 clos3)).
+    apply: star_one; last by eapply dyn_at; [exact: Hd7|].
+    by rw /at_pc /=; apply: SR_getfield Hd7 _.
+  (* MAKEBLOCK 2: the evaluated atom *)
+  have [Hd8 Hpl8] := ctrl_dec (Kmakeblock 2 cofix_evaluated_tag) _ q8 _ erefl erefl erefl Hpl7.
+  set q9 := (q8 + isize (emit_instr (Kmakeblock 2 cofix_evaluated_tag)))%Z in Hd8 Hpl8.
+  set blk := Vblock atom_cofixevaluated_tag [clos3; wr].
+  set R9 := mkRegs (SVal wr :: sp1) blk clos x0 σ3.
+  have Hst8 : star (at_pc (Cpos q8) (set_accu R6 clos3)) (at_pc (Cpos q9) R9).
+    apply: star_one; last by eapply dyn_safe; [exact: Hd8|].
+    by rw /at_pc /=; apply: SR_makeblock Hd8 _ _.
+  (* PUSH; ACC 2; SETFIELD 2 *)
+  have Hm9 := matchk_at _ _ _ _ _ _ R9 Hpl8.
+  have [s10 [Hs10 Hm10]] := advance _ _ _ _ _ _ _ _ _ Hm9 erefl erefl.
+  set R11 := mkRegs (SVal blk :: SVal wr :: sp1) (Vref l) clos x0 σ3.
+  have [s11 [Hs11 Hm11]] := advance _ _ _ _ _ _ _ _ _ Hm10 erefl erefl.
+  have {}Hm11 : matchk _ s11 R11 := Hm11.
+  have [q11 [Es11 [Hd11 Hpl11]]] := matchk_dec _ _ _ _ _ Hm11 erefl erefl erefl.
+  set q12 := (q11 + isize (emit_instr (Ksetfield 2)))%Z in Hd11 Hpl11.
+  set σ4 := firstn l σ3 ++ mkCell blk (cell_args cl3) :: skipn (S l) σ3.
+  have Hset : set_atom σ3 l blk = Some σ4 by rw /set_atom Hcl3.
+  set R12 := mkRegs (SVal wr :: sp1) (Vref l) clos x0 σ4.
+  have Hst11 : star s11 (at_pc (Cpos q12) R12).
+    rw Es11; apply: star_one; last by eapply dyn_safe; [exact: Hd11|].
+    by rw /at_pc /=; apply: SR_setfield Hd11 Hset.
+  (* ACC 0; RETURN *)
+  have Hm12 := matchk_at _ _ _ _ _ _ R12 Hpl11.
+  set R13 := mkRegs (SVal wr :: sp1) wr clos x0 σ4.
+  have [s13 [Hs13 Hm13]] := advance _ _ _ _ _ _ _ _ _ Hm12 erefl erefl.
+  have {}Hm13 : matchk _ s13 R13 := Hm13.
+  have Hret := ret_exec _ _ _ _ [] rp (r_env R) (r_extra R) (r_sp R) Hm13 erefl
+    ltac:(by exists (SVal wr :: SVal (Vref l) :: map SVal (cell_args cl)); split => //;
+             rw /= length_map Hx0; split => //; lia) ltac:(by []).
+  (* the store invariant after the update *)
+  have Hinv4 : store_invW W1 σ4.
+    apply: (store_invW_set _ _ _ _ _ _ _ Hinv1 Hl1 Hcl3 _ Hset).
+    exists ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 7 (split => //).
+    right; exists v, wr; split => //; split => //.
+    by exists ρ, defs, i, args, ty, bd, ids, b.
+  (* the result is forced again *)
+  have [W2 [ww [s' [HW2 [Hs' [Hvww [Hinv2 Es]]]]]]] :=
+    IHf W1 (wle_trans _ _ _ HW HW1) rp (set_store (set_accu R wr) σ4) wr Hfp Hvr erefl Hinv4.
+  exists W2, ww, s'; split; first exact: wle_trans HW1 HW2.
+  split; last by split.
+  apply: (star_trans _ _ _ _ _ Hs1); apply: (star_trans _ _ _ _ _ Hs2).
+  apply: (star_trans _ _ _ _ _ Hs3); apply: (star_trans _ _ _ _ _ Hs4).
+  apply: (star_trans _ _ _ _ _ Hs5); apply: (star_trans _ _ _ _ _ Hs6).
+  apply: (star_trans _ _ _ _ _ Hst6); apply: (star_trans _ _ _ _ _ Hst7).
+  apply: (star_trans _ _ _ _ _ Hst8); apply: (star_trans _ _ _ _ _ Hs10).
+  apply: (star_trans _ _ _ _ _ Hs11); apply: (star_trans _ _ _ _ _ Hst11).
+  apply: (star_trans _ _ _ _ _ Hs13); apply: (star_trans _ _ _ _ _ Hret).
+  exact: Hs'.
+Qed.
 
 (** The simulation, by induction on the evaluation. *)
 Theorem sim_sl :
