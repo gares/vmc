@@ -62,7 +62,7 @@ From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Repr.
-From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix Main.
+From VMC.Main Require Import Slice VrelMono Reentry ReentrySwitch ReentryFix Main.
 From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst OptimizeCorrect Eval Conv VmInv Ctable.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -288,6 +288,107 @@ Qed.
 
 End Mono.
 
+(** ** The bodies of a block of cofixpoints, on the machine
+
+    The state [Vmvalues.mk_cofix_body] starts the interpreter in for the
+    body [j] of a block of cofixpoints (vmvalues.ml:594-606,
+    [ConvL3.mk_cofix_body3]): the closure [e], a copy of the closure of
+    the body ([Sim.cofix_clos]) whose accumulators are the fresh variables
+    [rels] of the comparison and whose code is that of the body [j] (at
+    the label [lb]), is applied to the fresh accumulator [self]: the new
+    cell [#|σ|] of the store, of atom [[cofix_tag | Val_unit]] and without
+    arguments. *)
+Definition cofix_body_state (lpos : label -> Z) (stop : Z) (lb : label) (rels fvs : list Values.value)
+    (tcs : list Values.codeptr) (rest : Values.stack) (σ : Values.store) : Machine.state :=
+  apply_state stop
+    (Values.Vclos (Values.Cpos (lpos lb)) Values.closure_info (rels ++ fvs ++ [Values.Vcodes tcs]))
+    [Values.Vref #|σ|] rest
+    (σ ++ [Values.mkCell (Values.Vblock Values.atom_cofix_tag [val_unit]) []]).
+
+(** [Conv.cofix_body_val] with a body whose evaluation inspects no slot
+    of [sl] ([eval_sl]). *)
+Inductive cofix_body_sl (G : ctable) (sl : nat -> Prop) (ρ' : env) : lambda * lambda -> value -> Prop :=
+| cbs_fun ty bd ids b :
+    decompose_Llam bd = (ids, b) -> ids <> [] ->
+    cofix_body_sl G sl ρ' (ty, bd) (Vclos ρ' #|ids| b)
+| cbs_val ty bd b v :
+    decompose_Llam bd = ([], b) -> eval_sl G sl ρ' b v ->
+    cofix_body_sl G sl ρ' (ty, bd) v.
+
+Section CofixBody.
+Variables (ge : glob_env) (c : Machine.code) (gd : list Values.value) (lpos : label -> Z)
+  (ak : nat -> nat).
+Variable (sl : nat -> Prop).
+Variable (G : ctable).
+Variable (W : world).
+Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
+
+#[local] Abbreviation vrel := (vrelW ge c gd lpos ak sl).
+#[local] Abbreviation store_inv := (store_invW ge c gd lpos ak sl G).
+
+(** L1 → L2 for the body [j] of a block of cofixpoints as
+    [mk_cofix_body] runs it: in the world extended with the self
+    accumulator ([Sim.self_mark]), the body closure is related by
+    [Sim.vr_cofix_body]; with parameters, GRAB returns its partial
+    application to the self accumulator, otherwise the body runs and its
+    continuation memoises its value in the self accumulator. *)
+Lemma cofix_body_reentry_gs ρ k defs i lbls tcs FVT fvs j ty bd lb rels v stop rest σ :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel W v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error lbls j = Some lb ->
+  Forall2 (vrel W) (fresh k #|defs|) rels ->
+  cofix_body_sl G sl (List.rev (fresh k #|defs|) ++ ρ) (ty, bd) v -> stop_at c stop ->
+  store_inv W σ ->
+  exists W' s', wle W W' /\
+    Dyn.gstar c gd (cofix_body_state lpos stop lb rels fvs tcs rest σ) s' /\
+    Machine.step_rel c gd s' (Machine.Halt s') /\ vrel W' v (Machine.st_accu s') /\ store_inv W' (Machine.st_store s').
+Proof.
+move=> Hcc Hwf HFV Hd Hl Hrels Hcb [q Hq] Hσ.
+set ρ' := List.rev (fresh k #|defs|) ++ ρ in Hcb *.
+set ls := #|σ|.
+set W1 := W ++ [self_mark].
+set e := Values.Vclos (Values.Cpos (lpos lb)) Values.closure_info (rels ++ fvs ++ [Values.Vcodes tcs]).
+set σ1 := σ ++ [Values.mkCell (Values.Vblock Values.atom_cofix_tag [val_unit]) []].
+have HW1 : wle W W1 by exists [self_mark].
+have Hlen : #|W| = #|σ| := store_invW_length _ _ _ _ _ _ _ _ _ Hσ.
+have Hσ1 : store_inv W1 σ1.
+  apply: (store_invW_app _ _ _ _ _ _ _ _ _ _ _ Hσ); constructor => //.
+  by right; split => //; split => //; left.
+have Hls : nth_error W1 ls = Some self_mark.
+  by rw /W1 /ls nth_error_app2 Hlen ?Nat.sub_diag //; lia.
+have Hj : j < #|defs| by apply/nth_error_Some; rw Hd.
+have Hwfj : wf_lam #|ρ| (Lcofix j defs).
+  by move: Hwf => /= /andP [_ H]; apply/andP; split => //; apply/Nat.ltb_lt.
+have HFV1 : fv_relW ge c gd lpos ak sl W1 ρ fvs FVT.
+  move=> q0 j0 Hq0; have [v0 [w0 [A [B C]]]] := HFV q0 j0 Hq0.
+  by exists v0, w0; do 2 (split => //); exact: vrelW_mono HW1 C.
+have Hrels1 := Forall2_vrelW_mono _ _ _ _ _ _ _ _ _ _ HW1 Hrels.
+have Hlf : #|fresh k #|defs| | = #|defs| by rw length_fresh.
+have Hst : cofix_body_state lpos stop lb rels fvs tcs rest σ =
+    at_fun (lpos lb) e (Values.Vref ls :: [] ++ []) (Values.frame (Values.Cpos stop) val_unit 0 ++ rest) e σ1 by [].
+inversion Hcb as [ty' bd' ids b Hb Hne|ty' bd' b v' Hb Hev]; subst; clear Hcb.
+- have Hcb : cofix_body_at ge c gd lpos ak sl W1 ρ' #|ids| b lb e ls.
+    by exists ρ, defs, j, lbls, FVT, fvs, tcs, ty, bd, ids, (fresh k #|defs|), rels.
+  have Hlt : #|@nil value| < #|ids| by case: (ids) Hne => //= *; lia.
+  have [w [s' [Hs [Hvw [Es' Hσ']]]]] := partial_cofix_ret ge c gd lpos ak sl G W1 ρ' #|ids| b lb e ls
+    [] [] [] (Values.Cpos stop) val_unit 0 rest e σ1 Hcb (Forall2_nil _) Hlt Hσ1.
+  rw /= Nat.sub_0_r in Hvw.
+  exists W1, s'; split => //; split; first by rw Hst.
+  by rw Es'; split; first by apply: Machine.SR_stop; exact: Hq.
+- have Hcb : cofix_body_at ge c gd lpos ak sl W1 ρ' #|@nil aname| b lb e ls.
+    by exists ρ, defs, j, lbls, FVT, fvs, tcs, ty, bd, [], (fresh k #|defs|), rels.
+  have IH := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W1 HW1.
+  have [W2 [w [s' [HW2 [Hs [Hvw [Es' Hσ']]]]]]] := call_cofix_body ge c gd lpos ak sl G W1 ρ' 0 b lb
+    e ls [] [] [] (Values.Cpos stop) val_unit 0 rest e v σ1 IH Hcb (Forall2_nil _) erefl
+    (fun H => False_ind _ (H erefl)) Hσ1.
+  exists W2, s'; split; first exact: wle_trans HW1 HW2.
+  split; first by rw Hst.
+  by rw Es'; split; first by apply: Machine.SR_stop; exact: Hq.
+Qed.
+
+End CofixBody.
+
 (** ** Re-entries backed by machine runs *)
 
 Section Machine.
@@ -499,21 +600,6 @@ case=> [ty bd ids b Hb Hne|ty bd b w Hb He]; first exact: cbv_fun.
 exact: cbv_val Hb ((eval_ok_eval (ccode Σ)).1 _ _ _ He).
 Qed.
 
-(** The state [Vmvalues.mk_cofix_body] starts the interpreter in for the
-    body [j] of a block of cofixpoints (vmvalues.ml:594-606,
-    [ConvL3.mk_cofix_body3]): the closure [e], a copy of the closure of
-    the body ([Sim.cofix_clos]) whose accumulators are the fresh variables
-    [rels] of the comparison and whose code is that of the body [j] (at
-    the label [lb]), is applied to the fresh accumulator [self]: the new
-    cell [#|σ|] of the store, of atom [[cofix_tag | Val_unit]] and without
-    arguments. *)
-Definition cofix_body_state (lpos : label -> Z) (stop : Z) (lb : label) (rels fvs : list Values.value)
-    (tcs : list Values.codeptr) (rest : Values.stack) (σ : Values.store) : Machine.state :=
-  apply_state stop
-    (Values.Vclos (Values.Cpos (lpos lb)) Values.closure_info (rels ++ fvs ++ [Values.Vcodes tcs]))
-    [Values.Vref #|σ|] rest
-    (σ ++ [Values.mkCell (Values.Vblock Values.atom_cofix_tag [val_unit]) []]).
-
 (** Every run of the body [j] of a block of cofixpoints as
     [Vmvalues.mk_cofix_body] starts it ([cofix_body_state]), for a block
     related to the block [defs] closed by [ρ] in any compiled program and
@@ -521,8 +607,12 @@ Definition cofix_body_state (lpos : label -> Z) (stop : Z) (lb : label) (rels fv
     environment [ρ'] of the body is [List.rev (fresh k #|defs|) ++ ρ]),
     returns a word that reads as [v]: the closure of the body applied to
     its self accumulator when the body has parameters, its value
-    otherwise ([Conv.cofix_body_val]). The map [m0] of the locations is
-    that of the snapshot extended with the location of the new cell. *)
+    otherwise ([Conv.cofix_body_val], here [cofix_body_sl]: the value of
+    a body without parameters inspects no slot, as [machine_fixtype]).
+    The map [m0] of the locations is that of the snapshot extended with
+    the location of the new cell; the global data read in it as in the
+    snapshot ([repr_gd]). The world of the snapshot after the run gives
+    the self accumulator the mark [Sim.self_mark]. *)
 Definition machine_cofix_body (ρ' : env) (d : lambda * lambda) (v : value) : Prop :=
   forall sl ak acc_pc fw lam gdp X m0 ρ k defs i lbls tcs FVT fvs j lb rels stop rest σ0 σ1 r,
     let P := compile_program ge lam in
@@ -534,9 +624,10 @@ Definition machine_cofix_body (ρ' : env) (d : lambda * lambda) (v : value) : Pr
     (forall q j, nth_error FVT q = Some (FVrel j) ->
        exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w) ->
     nth_error defs j = Some d -> nth_error lbls j = Some lb ->
-    Forall2 vrelP (fresh k #|defs|) rels ->
+    Forall2 vrelP (fresh k #|defs|) rels -> cofix_body_sl (ccode Σ) sl ρ' d v ->
     stop_at (pg_code P) stop ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
+    repr_gd acc_pc fw (pg_globals P) gdp m0 (Model.st_heap σ0) ->
     Repr.repr_state acc_pc fw m0 σ0
       (cofix_body_state (prog_lpos ge lam) stop lb rels fvs tcs rest (sn_sto X)) ->
     relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
@@ -545,18 +636,23 @@ Definition machine_cofix_body (ρ' : env) (d : lambda * lambda) (v : value) : Pr
 
 Lemma machine_cofix_body_of_ok ρ' d v : cofix_body_ok ρ' d v -> machine_cofix_body ρ' d v.
 Proof.
-(* TODO cofix Main: blocked on theories/Compile (Sim.v). The run of [cofix_body_state] is
-   not covered by the simulation: (1) its store has the cell of the self accumulator,
-   [[cofix_tag | Val_unit]], which [Sim.cell_okW] does not allow (a cell holds the closure
-   [cofix_clos] of a body, and the world gives it an L1 cofixpoint), and which the
-   continuation [cont_cofix] of a body without parameters updates; (2) [vrelW] has no
-   case for the closure of a body over the fresh variables of the block applied to its
-   self accumulator (the analogue of [Sim.vr_fix_body] for [comp_env_cofix]), the value
-   of [cbo_fun]. Needed: a world entry for such cells (or a store invariant restricted
-   to the cells the world describes), that case of [vrelW], and the simulation of
-   [GRAB]/[cont_cofix] from this entry state; then this proof is that of
-   [machine_fixtype_of_ok]. *)
-Admitted.
+move=> _ sl ak acc_pc fw lam gdp X m0 ρ k defs i lbls tcs FVT fvs j lb rels stop rest σ0 σ1 r P vrelP
+  Hsnap Eρ Hcc Hwf HFV Hd Hl Hrels Hcb Hstop Hacc H32 Hgd0 Hload Hrun Hfin; subst ρ'.
+case: d Hd Hcb => ty bd Hd Hcb.
+have Hcs := const_slots_mono ge _ _ _ ak noslot sl (fun n (H : noslot n) => False_ind _ H) _ (ccode Σ)
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap).
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsnap.
+have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
+  cofix_body_reentry_gs ge _ _ _ ak sl (ccode Σ) (sn_W X) Hcs ρ k defs i lbls tcs FVT fvs j ty bd lb
+    rels v stop rest (sn_sto X) Hcc Hwf HFV Hd Hl Hrels Hcb Hstop Hsto.
+have Hok := accu_ok_of_halt _ _ _ _ Hs Hh.
+have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hacc H32
+  (compile_program_tailcall ge Hgdc lam) (Dyn.gstar_star _ _ _ _ Hs) Hh Hok Hload Hgd0 Hrun Hfin.
+exists (mk_snap W' (Machine.st_store s') m'), (Machine.st_accu s'); split; first by [].
+split; last by [].
+exact: (snap_inv_final ge ak acc_pc fw (ccode Σ) lam gdp sl (sn_W X) W' m' σ1 s' HW
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap) Hsto' Hr' Hgd').
+Qed.
 
 Lemma machine_type_of_ok ρ pt v : eval_ok ρ pt v -> machine_type ρ pt v.
 Proof.
