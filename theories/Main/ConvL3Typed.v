@@ -818,21 +818,42 @@ apply: (cfixw _ _ _ _ _ _ _ _ _ _ _ _ vts1 vts2 Hrarg Hvt1 Hvt2).
 - rw Hl1 in IHf; exact: (IHf _ _ _ _ _ Hs1' Hs2' Hb1 Hb2).
 Qed.
 
-(** The node [ccofix3]: two blocks of cofixpoints. Needed: the position
-    [i] of [current_cofix3] is the index of the L1 cofixpoints (the
-    closures of the bodies of a block have distinct code pointers); the
-    types run by [Vm.reduce_cofix] evaluate in L1 (a converse of
-    [ReentryFix.cofixtype_reentry], as [ConvL3Fix.fixtype_back], with
-    progress from typing, as [ReadyFix.fix_type_reentry]) and read as
-    their values ([ReentryFix.cofixtype_reentry_l3]); each body applied
-    to its fresh self accumulator ([mk_cofix_body3]) has an L1 value
-    ([ConvM.cofix_body_ok]: from typing and a converse of the machine run
-    of [ConvM.machine_cofix_body]) that the result reads as
-    ([ConvM.machine_cofix_body_of_ok]), and is ready at [k + n]. The last
-    two are blocked as [ConvM.machine_cofix_body_of_ok] is: the run of a
-    body, with the cell of its self accumulator, is outside the simulation
-    (theories/Compile/Sim.v: [Sim.cell_okW], [vrelW]), so neither direction
-    between it and L1 is available. *)
+(** The node [ccofix3]: two blocks of cofixpoints. Proved pieces: the
+    types run by [Vm.reduce_cofix] evaluate in L1 and read as their
+    values ([ConvL3Fix.cofix_type_run], with [ConvL3Fix.read_cofix_types]
+    for the type vector, and progress and readiness from typing by
+    [cofix_type_reentry]); a body without parameters run by the machine
+    from [cofix_body_state] evaluates in L1 ([ConvM.cofix_body_back],
+    [ConvM.cofix_body_back_accu_ok], progress by [cofix_body_reentry]);
+    the L1 value of a body ([ConvM.cofix_body_ok]) is ready at [k + n]
+    ([cofix_body_reentry]) and the machine computes it
+    ([ConvM.machine_cofix_body_of_ok]).
+
+    Open: the statement is not provable from the invariants as they
+    stand, which allow snapshots no run of the VM builds:
+    - the position [i] of [current_cofix3] compares words, but [Repr]
+      does not track sharing: the closure of the body [j] read from the
+      accumulator [l0 + j] need not be the word [cf], and two
+      cofixpoints of a block may share a label ([Sim.cofix_code] does not
+      make the labels of a block distinct). With [defs = [d; d]],
+      [lbls = [lb; lb]] and the L1 index [1], [cfs = [cf; cf]] satisfies
+      every hypothesis with [i = 0];
+    - [Sim.cofix_code] does not give [#|tcs| = #|defs|] (only
+      [Sim.sim_cofix] has it, and does not record it), so neither
+      [#|defs1| = #|defs2|] nor the alignment of [tys] and [bds] with the
+      cofixpoints follows;
+    - the accumulators [l0 + j] of a block each carry their own
+      [Sim.cofix_cellW] (labels, free variables, type vector), not those
+      of [cf]: the closure [be] of [mk_cofix_body3] (the code of the body
+      read from the accumulator [l0 + j], the environment of [cf]) is not
+      an instance of [Sim.cofix_body_at];
+    - [mk_cofix_body3] (Refine/ConvL3.v) does not require [be], [bat] and
+      [bs] to be fresh in [h0] (unlike [branch_arg3]), so [bs] may be a
+      cell of the snapshot, and [ConvM.machine_cofix_body] cannot be
+      matched with the L3 run.
+    The fixes belong to Compile/Sim.v ([cofix_code]: [#|tcs| = #|defs|]
+    and distinct labels; [cofix_cellW]: one block for all the
+    accumulators of a block) and Refine/ConvL3.v (freshness in [mcb]). *)
 Lemma ccofix3_typed k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1 bds2 :
   read_cofix (rs_side ge R1) h1 cf1 fs1 tcs1 cfs1 -> read_cofix (rs_side ge R2) h2 cf2 fs2 tcs2 cfs2 ->
   current_cofix3 cf1 cfs1 i -> current_cofix3 cf2 cfs2 i ->
@@ -846,7 +867,7 @@ Lemma ccofix3_typed k h1 cf1 h2 cf2 fs1 tcs1 cfs1 fs2 tcs2 cfs2 i tys1 tys2 bds1
   P_tys k tys1 tys2 -> P_tys (k + length tcs1) bds1 bds2 ->
   P_cofix k h1 cf1 h2 cf2.
 Proof.
-(* TODO cofix Main: open (see above). *)
+(* TODO cofix Main: open, the invariants are too weak (see above). *)
 Admitted.
 
 (** ** The refinement *)
