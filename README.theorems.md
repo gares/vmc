@@ -8,12 +8,14 @@ Scope: the theorems cover the primitive-free fragment: λ, application,
 constructors, match, fixpoints, let, global constants and primitive
 projections. Primitive integers and floats, and `vm_compute`'s readback are
 not covered yet. Cofixpoints are being added: the lambda language, the
-compiler, the abstract machine and the conversion test on lambda values
-have them, with some proofs still admitted (marked `TODO cofix` in
-`theories/`); the memory model, the C proofs and the conversion test on
-words do not have them yet, so the main theorems below, whose statements
-did not change, do not yet say anything about a term whose evaluation
-runs a cofixpoint.
+compiler, the abstract machine, the memory model and the conversion test
+on lambda values and on words have them, and the statements of the main
+theorems below cover them (runs of the machine with the cofixpoint
+handlers, `ModelCofix.vm_step_co`, from an initial store of cofixpoint
+cells), with some proofs still admitted (marked `TODO cofix` in
+`theories/`); the C loop does not have the cofixpoint handlers yet (its
+runs, `vm_step_full`, are runs of `vm_step_co` that never meet a
+cofixpoint opcode).
 
 ## The main theorem
 
@@ -43,10 +45,11 @@ it assumes:
   translation and optimisation the VM performs. It is defined only on the
   fragment, so it also implies that the term is primitive-free.
 - **Execution:** the bytecode `compile_program ge li` is loaded in a
-  memory-level state `σ0i`. The run `rtc (vm_step_full …) σ0i σ1i` ends in a
-  state that is `final` with result word `ri`. These two facts are exactly the
+  memory-level state `σ0i`. The run `rtc (vm_step_co …) σ0i σ1i` ends in a
+  state that is `final` with result word `ri`. These two facts are the
   postcondition of the verified C loop
-  [`rocq_interprete_slice`](c/src/vm_slice.c).
+  [`rocq_interprete_slice`](c/src/vm_slice.c), whose runs (`vm_step_full`)
+  are runs of `vm_step_co` (`ModelCofix.rtc_vm_step_full_co`).
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2` for the problem `pb`.
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl`, `fv_loaded`,
@@ -191,7 +194,7 @@ memory words down to `convSpecη`:
   L3 words. It reads values with `whd_val`, and its re-entries into the
   interpreter (applying a closure to fresh variables, running the
   return-type code of a stuck match, running its branches, reducing a
-  fixpoint's types) are L3 states run by `vm_step_full` to `final`, as
+  fixpoint's types) are L3 states run by `vm_step_co` to `final`, as
   `vm.ml` runs them. It is independent of L1 and L2.
 - **From words to L1.** [`conv3_refines_typed`](theories/Main/ConvL3Typed.v)
   shows that `conv3` refines [`conv_val_m`](theories/Main/ConvM.v), the L1

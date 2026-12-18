@@ -33,7 +33,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ConvM ConvL3Read ConvL3
   ConvL3Reentry ConvL3Fix.
 From VMC.Lambda  Require Import Syntax Eval ConvLift Conv OtrInst OptimizeCorrect Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 Section Sound.
@@ -63,14 +63,12 @@ Lemma ready_scrut_all :
   (forall v k a args, v = Vaccu a args -> conv_ready Σ k v -> scrut_ok noslot a) /\
   (forall a k args, conv_ready Σ k (Vaccu a args) -> scrut_ok noslot a).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 apply: value_atom_ind.
 - by move=> ρ n b _ k a args.
 - by move=> t k a args.
 - by move=> t vs _ k a args.
 - by move=> a args IHa _ k a' args' [Ea Eargs]; subst; apply: IHa.
+- by move=> ρ defs i args _ _ k a args'.
 - by move=> ρ defs i args _ _ k a args'.
 - by [].
 - move=> acc ci ρ pt brs IHacc _ k args Hr.
@@ -90,27 +88,31 @@ apply: value_atom_ind.
   exact: IHacc _ _ _ erefl Hr'.
 - by [].
 Qed.
-*)
 
 Lemma ready_scrut k a args : conv_ready Σ k (Vaccu a args) -> scrut_ok noslot a.
 Proof. exact: ready_scrut_all.2. Qed.
 
-Lemma whd_val3_reads (R : rside) h w v k d :
-  side_ok ge D (ccode Σ) R -> rreads ge R noslot h w v -> conv_ready Σ k v ->
-  whd_val3 (rs_side ge R) h w d -> whd_reads ge R noslot h d v.
+Lemma whd_val3_reads (R : rside) X h w v k d :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R noslot X h -> rreads ge R noslot X h w v ->
+  conv_ready Σ k v ->
+  whd_val3 (rs_side ge R) h w d -> whd_reads ge R noslot X h d v.
 Proof.
-move=> Hok Hr Hy Hd; apply: (whd_val3_reads_gen ge D (ccode Σ) R noslot h w v d Hok Hr _ Hd).
+move=> Hok Hs Hr Hy Hd; apply: (whd_val3_reads_gen ge D (ccode Σ) R noslot X h w v d Hok Hs Hr _ Hd).
 by move=> la args Ev; subst v; exact: ready_scrut Hy.
 Qed.
 
 (** [apply_whd3]: one fresh variable, the eta case. *)
-Lemma eta_side (R : rside) h k d h' r v :
-  side_ok ge D (ccode Σ) R -> rgd ge R h -> conv_ready Σ k v ->
-  whd_reads ge R noslot h d v -> apply_whd3 D (rs_side ge R) h k d h' r ->
-  exists w, Am v [fresh_var k] w /\ rreads ge R noslot h' r w /\ rgd ge R h' /\
+Lemma eta_side (R : rside) X h k d h' r v :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R noslot X h -> conv_ready Σ k v ->
+  whd_reads ge R noslot X h d v -> apply_whd3 D (rs_side ge R) h k d h' r ->
+  exists w, Am v [fresh_var k] w /\ rpost ge (ccode Σ) R noslot X h' r w /\
     conv_ready Σ (S k) w /\ is_fun3 d = is_clos v.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+(* TODO cofix Main: the old proof (below), with snapshots ([reentry_apply],
+   [back_apply3] now give [rpost]); the new case is eta on a cofixpoint ([aw_cofix]:
+   [apply_varray] of the accumulator of the cell), whose run forces the cofixpoint
+   (SETFIELD on the cell): it needs the L1–L2 simulation of the run of the accumulator
+   of a cell ([Sim.cofix_unfold]) as a re-entry lemma, like [Reentry.apply_reentry_sl]. *)
 Admitted.
 (* OLD PROOF:
 move=> Hok Hg Hy Hd Ha.
@@ -138,25 +140,25 @@ Qed.
 *)
 
 (** [decompose_vfun2] on one side: [m] fresh variables. *)
-Lemma fun_side (R : rside) h k f ρ n b m h' r :
-  side_ok ge D (ccode Σ) R -> rgd ge R h -> conv_ready Σ k (Vclos ρ n b) ->
-  rreads ge R noslot h f (Vclos ρ n b) -> 0 < m -> m <= n ->
+Lemma fun_side (R : rside) X h k f ρ n b m h' r :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R noslot X h -> conv_ready Σ k (Vclos ρ n b) ->
+  rreads ge R noslot X h f (Vclos ρ n b) -> 0 < m -> m <= n ->
   apply_fresh3 D (rs_side ge R) h f k m h' r ->
-  exists w, Am (Vclos ρ n b) (fresh k m) w /\ rreads ge R noslot h' r w /\ rgd ge R h' /\
+  exists w, Am (Vclos ρ n b) (fresh k m) w /\ rpost ge (ccode Σ) R noslot X h' r w /\
     conv_ready Σ (k + m) w.
 Proof.
-move=> Hok Hg Hy Hf Hm Hmn Haf.
+move=> Hok Hs Hy Hf Hm Hmn Haf.
 inversion Hy as [| |k' ρ' n' b' Hex Hall E1 E2|]; subst.
 have [w Hw] := Hex m Hm Hmn.
-have [Hr' Hg'] := reentry_apply ge D (ccode Σ) R noslot h f _ k m h' r w Hok Hf Hg Haf
+have Hp := reentry_apply ge D (ccode Σ) R noslot X h f _ k m h' r w Hok Hf Hs Haf
   ((proj2 (proj2 (eval_ok_sl (ccode Σ)))) _ _ _ Hw).
 exists w; split; first by split => //; apply: (machine_apply_of_ok ge Σ (so_const_gd _ _ _ _ Hok)).
-by do 2 (split => //); apply: Hall Hw.
+by split => //; apply: Hall Hw.
 Qed.
 
 (** The shape of two stacks, from the shape of the words. *)
-Lemma compare_zip_reads (R1 R2 : rside) sl h1 h2 z1 z2 l1 l2 :
-  compare_zip3 z1 z2 = true -> zip_reads ge R1 sl h1 z1 l1 -> zip_reads ge R2 sl h2 z2 l2 ->
+Lemma compare_zip_reads (R1 R2 : rside) sl X1 X2 h1 h2 z1 z2 l1 l2 :
+  compare_zip3 z1 z2 = true -> zip_reads ge R1 sl X1 h1 z1 l1 -> zip_reads ge R2 sl X2 h2 z2 l2 ->
   compare_zipper l1 l2 = true.
 Proof.
 case: z1 => [a1|s1|f1 a1|n1]; case: z2 => [a2|s2|f2 a2|n2] //=;
@@ -168,9 +170,9 @@ case: z1 => [a1|s1|f1 a1|n1]; case: z2 => [a2|s2|f2 a2|n2] //=;
   by rw -(Forall2_length H1) -(Forall2_length H2).
 Qed.
 
-Lemma compare_stack_reads (R1 R2 : rside) sl h1 h2 s1 s2 l1 l2 :
+Lemma compare_stack_reads (R1 R2 : rside) sl X1 X2 h1 h2 s1 s2 l1 l2 :
   compare_stack3 s1 s2 = true ->
-  Forall2 (zip_reads ge R1 sl h1) s1 l1 -> Forall2 (zip_reads ge R2 sl h2) s2 l2 ->
+  Forall2 (zip_reads ge R1 sl X1 h1) s1 l1 -> Forall2 (zip_reads ge R2 sl X2 h2) s2 l2 ->
   compare_stack l1 l2 = true.
 Proof.
 move=> + H1; elim: H1 s2 l2 => [|z1 lz1 s1' l1' Hz1 _ IH] s2 l2 Hc H2.
@@ -197,17 +199,25 @@ Variables (R1 R2 : rside).
 Hypotheses (HR1 : side_ok ge D (ccode Σ) R1) (HR2 : side_ok ge D (ccode Σ) R2)
   (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci).
 
-#[local] Abbreviation sw_reads R h ci ρ pt brs zw sw3 rt tc :=
-  (exists acc xacc xz, rs_arel ge R noslot (Aswitch acc ci ρ pt brs)
+#[local] Abbreviation sw_reads R X h ci ρ pt brs zw sw3 rt tc :=
+  (exists acc xacc xz, rs_arel ge R noslot (sn_W X) (Aswitch acc ci ρ pt brs)
        (Values.Vblock Values.atom_switch_tag [xacc; xz]) /\
-     rrepr R h xz zw /\ read_switch h zw sw3 /\ read_annot h (s3_annot sw3) rt tc).
+     rrepr R X h xz zw /\ read_switch h zw sw3 /\ read_annot h (s3_annot sw3) rt tc).
 
 Theorem conv3_refines_all :
   (forall pb k h1 w1 h2 w2, conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb k h1 w1 h2 w2 ->
-   forall v1 v2, rreads ge R1 noslot h1 w1 v1 -> rreads ge R2 noslot h2 w2 v2 -> rgd ge R1 h1 -> rgd ge R2 h2 ->
-   conv_ready Σ k v1 -> conv_ready Σ k v2 -> conv_val_m ge Σ pb k v1 v2).
+   forall X1 X2 v1 v2,
+     rsnap ge (ccode Σ) R1 noslot X1 h1 -> rsnap ge (ccode Σ) R2 noslot X2 h2 ->
+     rreads ge R1 noslot X1 h1 w1 v1 -> rreads ge R2 noslot X2 h2 w2 v2 ->
+     conv_ready Σ k v1 -> conv_ready Σ k v2 -> conv_val_m ge Σ pb k v1 v2).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+(* TODO cofix Main: the old proof (below), with a snapshot of each heap
+   ([rsnap]; each re-entry gives a new snapshot of its final heap, [rpost], and the
+   siblings stay read in the heap and snapshot from before it, as [conv3] does), and the
+   cases of [conv3] on cofixpoints ([conv_cofix3]: the types, then the bodies
+   [mk_cofix_body3]); [conv_ready] has no case for a cofixpoint, so these cases are
+   excluded by readiness here (cf. [ConvL3Typed.conv3_refines_typed_all], where
+   [vready] has [rd_cofix]). *)
 Admitted.
 (* OLD PROOF:
 apply: (conv3_mut (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2)
@@ -427,9 +437,10 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2)
 Qed.
 *)
 
-Theorem conv3_refines pb k h1 w1 h2 w2 v1 v2 :
+Theorem conv3_refines pb k h1 w1 h2 w2 X1 X2 v1 v2 :
   conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb k h1 w1 h2 w2 ->
-  rreads ge R1 noslot h1 w1 v1 -> rreads ge R2 noslot h2 w2 v2 -> rgd ge R1 h1 -> rgd ge R2 h2 ->
+  rsnap ge (ccode Σ) R1 noslot X1 h1 -> rsnap ge (ccode Σ) R2 noslot X2 h2 ->
+  rreads ge R1 noslot X1 h1 w1 v1 -> rreads ge R2 noslot X2 h2 w2 v2 ->
   conv_ready Σ k v1 -> conv_ready Σ k v2 -> conv_val_m ge Σ pb k v1 v2.
 Proof. move=> H; exact: (conv3_refines_all pb k h1 w1 h2 w2 H). Qed.
 

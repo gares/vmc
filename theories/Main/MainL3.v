@@ -30,6 +30,11 @@
       counterpart, for the re-entries, of [Hterm].
     [Hconv] disappears; [Hprog_acc]/[Hprog_int32] are part of [side_ok].
 
+    The runs are runs of the machine with the cofixpoint handlers
+    ([ModelCofix.vm_step_co]), from any initial store [stoi] of cofixpoint
+    cells in a world [Wi] ([store_invW]) at the blocks [mi]; [Hconv3]'s
+    words are read in snapshots of the final heaps ([ConvL3Read.rsnap]).
+
     [vm_conv_sound_l3]: for any [R] with [vm_inv Σ R]. MainL3Typed.v
     states it for two terms with convertible types, without [Hready1],
     [Hready2]. *)
@@ -41,7 +46,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
-From VMC.Repr Require Model.
+From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch Main ConvM ConvL3Read ConvL3Reentry
@@ -50,7 +55,7 @@ From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst Optimi
   CtableSound.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 Section VMConvL3.
@@ -60,8 +65,8 @@ Variables (ge : glob_env) (D : odec).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
 Theorem vm_conv_sound_l3 pb Γ t1 t2 l1 l2
-    ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
+    ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
     (R1 := mk_rside l1 ak1 acc1 fw1 gdp1 stop1 popstop1)
     (R2 := mk_rside l2 ak2 acc2 fw2 gdp2 stop2 popstop2)
@@ -71,17 +76,19 @@ Theorem vm_conv_sound_l3 pb Γ t1 t2 l1 l2
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
     (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
     (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
     (Hside1 : side_ok ge D (ccode Σ) R1) (Hside2 : side_ok ge D (ccode Σ) R2)
     (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
-    (Hload1 : Repr.repr_state acc1 fw1 Repr.no_cells σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
-    (Hload2 : Repr.repr_state acc2 fw2 Repr.no_cells σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
+    (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hready1 : forall v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> conv_ready Σ #|Γ| v1)
     (Hready2 : forall v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2 -> conv_ready Σ #|Γ| v2)
@@ -89,18 +96,17 @@ Theorem vm_conv_sound_l3 pb Γ t1 t2 l1 l2
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
-have Hg1 : rgd ge R1 (Model.st_heap σ11) := rgd_rtc ge R1 _ _ Hgd1 Hrun1.
-have Hg2 : rgd ge R2 (Model.st_heap σ12) := rgd_rtc ge R2 _ _ Hgd2 Hrun2.
 exact: (vm_conv_sound_m Σ wfΣ Hmk ge (so_const_gd _ _ _ _ Hside1) R HR pb Γ t1 t2 l1 l2
-  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+  ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2
-  (so_const_slots ge D _ R1 Hside1) (so_const_slots ge D _ R2 Hside2)
-  (so_acc ge D _ R1 Hside1) (so_acc ge D _ R2 Hside2)
+  (so_const_slots_sl ge D _ R1 noslot W1 Hside1) (so_const_slots_sl ge D _ R2 noslot W2 Hside2)
+  Hsto1 Hsto2 (so_acc ge D _ R1 Hside1) (so_acc ge D _ R2 Hside2)
   (so_int32 ge D _ R1 Hside1) (so_int32 ge D _ R2 Hside2) Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2
-  (fun v1 v2 He1 He2 Hr1 Hr2 =>
-     conv3_refines Σ ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ _ v1 v2 Hconv3 Hr1 Hr2 Hg1 Hg2
-       (Hready1 v1 He1) (Hready2 v2 He2))).
+  (fun v1 v2 X1 X2 He1 He2 Hr1 Hr2 =>
+     conv3_refines Σ ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ _ X1 X2 v1 v2 Hconv3
+       Hr1.1 Hr2.1 Hr1.2 Hr2.2 (Hready1 v1 He1) (Hready2 v2 He2))).
 Qed.
 
 End VMConvL3.

@@ -43,7 +43,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read ConvL3Reentr
   ReentryFix ReentryBack VrelMono ReadyFix ConvM ConvL3Whd.
 From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 (** stdpp's [Is_true] coercion, imported in the sections below. *)
@@ -111,11 +111,14 @@ Qed.
 Section FixBack.
 Variables (ge : glob_env) (c : Machine.code) (gd : list Values.value) (lpos : label -> Z) (ak : nat -> nat).
 Variable (sl : nat -> Prop).
-(** The compiled bodies of the constants, and the linking hypothesis. *)
+(** The compiled bodies of the constants, the world of the store the
+    run starts with, and the linking hypothesis in that world. *)
 Variable (G : ctable).
-Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
+Variable (W : world).
+Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
+#[local] Abbreviation vrel := (vrelW ge c gd lpos ak sl W).
+#[local] Abbreviation store_inv := (store_invW ge c gd lpos ak sl G).
 #[local] Abbreviation wrong := (wrong G).
 #[local] Abbreviation eval_sl := (eval_sl G).
 
@@ -123,27 +126,25 @@ Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
     function [j] reaches a state where it cannot continue, and the type
     does not go wrong in the environment of the block, then it
     evaluates. *)
-Theorem fixtype_back ρ defs i lbls tcs FVT fvs j d tc rest s' :
+Theorem fixtype_back ρ defs i lbls tcs FVT fvs j d tc rest σ s' :
   fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
   (forall q j, nth_error FVT q = Some (FVrel j) ->
      exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
   nth_error defs j = Some d -> nth_error tcs j = Some tc -> ~ wrong sl ρ (lf_type d) ->
-  Machine.star c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest) s' ->
+  store_inv W σ ->
+  Machine.star c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ) s' ->
   SimBack.final c gd s' ->
   exists v, eval_sl sl ρ (lf_type d) v.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
-move=> [Hlen [[Hj1 _] [_ Htys]]] Hwf HFV Hd Htc Hnw Hs Hfin.
+move=> [Hlen [[Hj1 _] [_ Htys]]] Hwf HFV Hd Htc Hnw Hσ Hs Hfin.
 have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ Hd.
 rw Htc in Htl; case: Htl => Etc; subst tc.
-set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0 [].
+set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0 σ.
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
 have Hn0 : 0 < #|lbls|.
 { rw Hlen. have : j < #|defs| by apply/nth_error_Some; rw Hd. lia. }
-have Henv : env_rel ge c gd lpos ak sl ρ comp_env_fix_type 0 FVT R.
+have Henv : env_relW ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
 { split; first by rw /=; lia.
   split; first by move=> ? /= /Nat.nlt_0_r.
   split; first by move=> j0 /= /Nat.nlt_0_r.
@@ -152,12 +153,23 @@ have Henv : env_rel ge c gd lpos ak sl ρ comp_env_fix_type 0 FVT R.
   exists v0, w0; split; first by rw /=.
   split=> //. rw /R; cbn [r_env]; rw -Hlen (fixv_field_env lpos ak sl) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
-exact: (proj1 (back_sl ge c gd lpos ak sl G Hcs n)) ρ (lf_type d) Hnw comp_env_fix_type 0 [Kstop] tcode
-  st1 st2 FVT 0 s1 R (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns cenv_ok_fix_type Hm1 Henv
-  ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl) (shape_none [Kstop] R erefl)
-  (fin_star _ _ _ _ _ Hn Hs1).
+exact: (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) ρ (lf_type d) Hnw W comp_env_fix_type 0
+  [Kstop] tcode st1 st2 FVT 0 s1 R (wle_refl W) (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns
+  cenv_ok_fix_type Hm1 Henv Hσ ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl)
+  (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hn Hs1).
 Qed.
-*)
+
+(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]. *)
+Lemma fixtype_back_accu_ok ρ defs i lbls tcs FVT fvs j d tc rest σ :
+  fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some d -> nth_error tcs j = Some tc -> ~ wrong sl ρ (lf_type d) ->
+  store_inv W σ ->
+  VMC.Refine.Sim.accu_ok c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ).
+Proof.
+(* TODO cofix Main: as [ReentryBack.apply_back_accu_ok], on the run of [fixtype_back]. *)
+Admitted.
 
 End FixBack.
 
@@ -186,8 +198,8 @@ Qed.
 
 (** A value whose foreign words are not code pointers is not represented
     by a code pointer. *)
-Lemma repr_not_code h v w c :
-  (forall key c, fw key <> Model.WCode c) -> Repr.repr_val acc fw Repr.no_cells h v w -> w <> Model.WCode c.
+Lemma repr_not_code m h v w c :
+  (forall key c, fw key <> Model.WCode c) -> Repr.repr_val acc fw m h v w -> w <> Model.WCode c.
 Proof.
 move=> Hfw H E; subst w; inversion H.
 - by apply: Hfw; eassumption.
@@ -197,8 +209,8 @@ Qed.
 Lemma fmap_code_inj (l1 l2 : list Z) : Model.WCode <$> l1 = Model.WCode <$> l2 -> l1 = l2.
 Proof. by elim: l1 l2 => [|x l1 IH] [|y l2] //= [-> /IH ->]. Qed.
 
-Lemma reprs_not_code h vs ws a c :
-  (forall key c, fw key <> Model.WCode c) -> Forall2 (Repr.repr_val acc fw Repr.no_cells h) vs ws ->
+Lemma reprs_not_code m h vs ws a c :
+  (forall key c, fw key <> Model.WCode c) -> Forall2 (Repr.repr_val acc fw m h) vs ws ->
   ws !! a <> Some (Model.WCode c).
 Proof.
 move=> Hfw Hvs Ha.
@@ -274,29 +286,27 @@ Variable (G : ctable).
 (** F1: the block [read_fix] reads from a word related to [Vfix ρ defs i []]
     ([Sim.vr_fix]): its functions, type vector and info word, and the
     data of [vr_fix]. *)
-Lemma read_fix_reads (R : rside) sl h f ρ defs i b i' fs cs tcs inf :
+Lemma read_fix_reads (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
   (forall key c, rs_fw R key <> Model.WCode c) ->
-  rreads ge R sl h f (Vfix ρ defs i []) -> read_fix h f b i' fs cs tcs inf ->
+  rreads ge R sl X h f (Vfix ρ defs i []) -> read_fix h f b i' fs cs tcs inf ->
   i' = i /\ length tcs = #|defs| /\ inf = (3 * Z.of_nat #|defs| - 1)%Z /\
   exists lbls FVT fvs ws,
     fix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) defs lbls
       (map Values.Cpos tcs) FVT /\
     wf_lam #|ρ| (Lfix i defs) /\
     (forall q j, nth_error FVT q = Some (FVrel j) -> exists v w,
-       nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl v w) /\
+       nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl (sn_W X) v w) /\
     cs = map (prog_lpos ge (rs_lam R)) lbls /\ fs = Model.rec_funs cs ++ ws /\
-    Forall2 (rrepr R h) (fvs ++ [Values.Vcodes (map Values.Cpos tcs)]) ws.
+    Forall2 (rrepr R X h) (fvs ++ [Values.Vcodes (map Values.Cpos tcs)]) ws /\
+    Repr.not_cell (sn_m X) b.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> Hfw [x [Hx Hv]] Hrf.
-move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |? ? ? lbls FVT ? tcs0 Hfc Hwf HFV| | | |]; subst;
+move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |? ? ? lbls FVT ? tcs0 Hfc Hwf HFV| | | | |]; subst;
   last by [].
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 move: Hx; rw /rrepr /fixv => Hx.
-inversion Hx as [| | | | | | |cps env i0 b0 cs0 ws Hb0 Hcps Hws Hi0|  |]; subst.
+inversion Hx as [| | | | | | |cps env i0 b0 cs0 ws Hb0 Hcps Hws Hi0 Hnc0| |]; subst.
 have Ecs0 := repr_cps_pos _ _ _ Hcps; subst cs0.
 destruct Hrf as [b1 i1 fs1 tv tcs1 cs1 inf1 Hfp Hb Hlast Htv Hinf Hlc Hcs].
 have [Eb Ei] : b1 = b0 /\ i1 = i.
@@ -308,7 +318,7 @@ rw Hb0 in Hb; case: Hb => Efs; subst fs1.
 (* the type vector *)
 have [ws1 [ws2 [Hws1 [Hws2 Ews]]]] := List.Forall2_app_inv_l _ _ Hws; subst ws.
 inversion Hws2 as [|? wt ? ? Hwt Hnil]; subst; inversion Hnil; subst.
-inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst |]; subst.
+inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _|]; subst.
 move: Hlast; rw app_assoc last_snoc => -[Etv]; subst tv.
 rw Hbt in Htv; case: Htv => /fmap_code_inj Ecst; subst cst.
 have Hlt0 : length tcs0 = length tcs1 by apply: Forall2_length Hcst.
@@ -349,31 +359,27 @@ have Ecs : cs1 = map (prog_lpos ge (rs_lam R)) lbls.
 subst cs1.
 split => //; split => //; split => //.
 exists lbls, FVT, fvs, (ws1 ++ [Model.WPtr bt]); do 4 (split => //).
-by rw -app_assoc; split.
+by rw -app_assoc; do 2 (split => //).
 Qed.
-*)
 
 (** The block of a fixpoint read by [read_fix] represents the function
     [#|defs| - 1] of the block ([fix_env], the environment of
     [Vm.reduce_fix]) at [ptr_word b (inf - 2)]. *)
-Lemma read_fix_env (R : rside) sl h f ρ defs i b i' fs cs tcs inf :
+Lemma read_fix_env (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
   (forall key c, rs_fw R key <> Model.WCode c) ->
-  rreads ge R sl h f (Vfix ρ defs i []) -> read_fix h f b i' fs cs tcs inf ->
+  rreads ge R sl X h f (Vfix ρ defs i []) -> read_fix h f b i' fs cs tcs inf ->
   exists lbls FVT fvs,
     fix_code ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) defs lbls
       (map Values.Cpos tcs) FVT /\
     wf_lam #|ρ| (Lfix i defs) /\
     (forall q j, nth_error FVT q = Some (FVrel j) -> exists v w,
-       nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl v w) /\
-    rrepr R h (fixv (prog_lpos ge (rs_lam R)) lbls fvs (map Values.Cpos tcs) (#|defs| - 1))
+       nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ rs_vrel ge R sl (sn_W X) v w) /\
+    rrepr R X h (fixv (prog_lpos ge (rs_lam R)) lbls fvs (map Values.Cpos tcs) (#|defs| - 1))
       (Model.ptr_word b (inf - 2)).
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
-Admitted.
-(* OLD PROOF:
 move=> Hfw Hrd Hrf.
-have [_ [Hntc [Einf [lbls [FVT [fvs [ws [Hfc [Hwf [HFV [Ecs [Efs Hws]]]]]]]]]]]] :=
-  read_fix_reads R sl h f ρ defs i b i' fs cs tcs inf Hfw Hrd Hrf.
+have [_ [Hntc [Einf [lbls [FVT [fvs [ws [Hfc [Hwf [HFV [Ecs [Efs [Hws Hnc]]]]]]]]]]]]] :=
+  read_fix_reads R sl X h f ρ defs i b i' fs cs tcs inf Hfw Hrd Hrf.
 exists lbls, FVT, fvs; do 3 (split => //).
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
@@ -383,61 +389,73 @@ apply: Repr.RInfix; first exact: Hb.
 - exact: repr_cps_self.
 - exact: Hws.
 - by rw !length_map; lia.
+- exact: Hnc.
 Qed.
-*)
 
 (** F3: a run of the type of the function [j] ([Vm.reduce_fix]) that
     reaches STOP returns a word that reads as the L1 type, if the type
     does not go wrong. *)
-Lemma fix_type_run (R : rside) sl h f ρ defs i b i' fs cs tcs inf j d tc h1 r :
+Lemma fix_type_run (R : rside) sl X h f ρ defs i b i' fs cs tcs inf j d tc h1 r :
   (forall key c, rs_fw R key <> Model.WCode c) ->
-  side_ok ge D G R -> rreads ge R sl h f (Vfix ρ defs i []) -> rgd ge R h ->
+  side_ok ge D G R -> rreads ge R sl X h f (Vfix ρ defs i []) -> rsnap ge G R sl X h ->
   read_fix h f b i' fs cs tcs inf ->
   nth_error defs j = Some d -> nth_error tcs j = Some tc ->
   run3 (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) h1 r -> ~ wrong sl ρ (lf_type d) ->
-  exists vt, eval_sl sl ρ (lf_type d) vt /\ rreads ge R sl h1 r vt /\ rgd ge R h1.
+  exists vt, eval_sl sl ρ (lf_type d) vt /\ rpost ge G R sl X h1 r vt.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
-Admitted.
-(* OLD PROOF:
-move=> Hfw Hok Hrd Hgd Hrf Hd Htc [σ1 [Hrun [Hfin Eh]]] Hnw; subst h1.
+move=> Hfw Hok Hrd Hs Hrf Hd Htc [σ1 [Hrun [Hfin Eh]]] Hnw; subst h1.
 have [lbls [FVT [fvs [Hfc [Hwf [HFV He]]]]]] :=
-  read_fix_env R sl h f ρ defs i b i' fs cs tcs inf Hfw Hrd Hrf.
+  read_fix_env R sl X h f ρ defs i b i' fs cs tcs inf Hfw Hrd Hrf.
 have Htc' : nth_error (map Values.Cpos tcs) j = Some (Values.Cpos tc) by rw nth_error_map Htc.
-have Hload : Repr.repr_state (rs_acc R) (rs_fw R) Repr.no_cells (fixtype_st tc (Model.ptr_word b (inf - 2)) h)
+have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X)
+    (fixtype_st tc (Model.ptr_word b (inf - 2)) h)
     (fixtype_state (Values.Cpos tc)
-       (fixv (prog_lpos ge (rs_lam R)) lbls fvs (map Values.Cpos tcs) (#|defs| - 1)) []).
-  by split => //=; exact: Repr.RInt.
-have [s' [Hs Hf]] := run_final ge D G R _ _ _ _ Hok Hload Hgd Hrun Hfin.
+       (fixv (prog_lpos ge (rs_lam R)) lbls fvs (map Values.Cpos tcs) (#|defs| - 1)) [] (sn_sto X)).
+{ constructor => /=.
+  - by [].
+  - by [].
+  - exact: Repr.RInt.
+  - exact: He.
+  - by [].
+  - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
+have Hcs := rsnap_consts ge G R sl X h Hs.
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
+have Hacc := fixtype_back_accu_ok ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
+  (rs_ak R) sl G (sn_W X) Hcs ρ defs i lbls _ FVT fvs j d _ [] (sn_sto X) Hfc Hwf HFV Hd Htc' Hnw
+  Hsto.
+have [s' [Hs' Hf]] := run_final ge D G R X _ _ _ _ Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hs) Hrun
+  Hfin Hacc.
 have [vt Hev] := fixtype_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
-  (rs_ak R) sl G (so_const_slots_sl ge D G R sl Hok) ρ defs i lbls _ FVT fvs j d _ [] s' Hfc Hwf HFV
-  Hd Htc' Hnw Hs Hf.
-have [w [Hw Hvw]] := fixtype_reentry_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G (so_const_gd _ _ _ _ Hok)
-  sl (rs_lam R) (rs_gdp R) ρ defs i lbls _ FVT fvs j d _ vt [] _ _ r
-  (so_const_slots_sl ge D G R sl Hok) Hfc Hwf HFV Hd Htc' Hev (so_acc _ _ _ _ Hok)
-  (so_int32 _ _ _ _ Hok) Hload Hgd Hrun Hfin.
-exists vt; split => //; split; first by exists w.
-exact: (rgd_rtc ge R (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ Hgd Hrun).
+  (rs_ak R) sl G (sn_W X) Hcs ρ defs i lbls _ FVT fvs j d _ [] (sn_sto X) s' Hfc Hwf HFV Hd Htc' Hnw
+  Hsto Hs' Hf.
+have [X' [w [HW [Hs1 [Hw Hvw]]]]] := fixtype_reentry_l3 ge (rs_ak R) (rs_acc R) (rs_fw R) G
+  (so_const_gd _ _ _ _ Hok) sl (rs_lam R) (rs_gdp R) X ρ defs i lbls _ FVT fvs j d _ vt []
+  (fixtype_st tc (Model.ptr_word b (inf - 2)) h) _ r Hs Hfc Hwf HFV Hd Htc' Hev
+  (so_acc _ _ _ _ Hok) (so_int32 _ _ _ _ Hok) Hload Hrun Hfin.
+by exists vt; split => //; exists X'; split => //; split => //; exists w.
 Qed.
-*)
 
 (** F4: [mk_fix_body]'s bodies: in the heap of the copy, each body of
     arity 0 has closure arity 0, and each other body reads, with the
     functions of the copy as the slots [k .. k + #|defs| - 1], as the body
     of [Conv.fix_bodies k ρ defs]. *)
-Lemma fix_bodies_read (R : rside) sl h f ρ defs i b i' fs cs tcs inf k h' bs :
+Lemma fix_bodies_read (R : rside) sl X h f ρ defs i b i' fs cs tcs inf k h' bs :
   (forall key c, rs_fw R key <> Model.WCode c) ->
-  side_ok ge D G R -> rreads ge R sl h f (Vfix ρ defs i []) -> rgd ge R h ->
+  side_ok ge D G R -> rreads ge R sl X h f (Vfix ρ defs i []) -> rsnap ge G R sl X h ->
   read_fix h f b i' fs cs tcs inf ->
   mk_fix_body3 (rs_side ge R) h k fs cs inf h' bs ->
-  rgd ge R h' /\ length bs = #|defs| /\
+  rsnap ge G R sl X h' /\ length bs = #|defs| /\
   forall j d ids b0 w, nth_error defs j = Some d -> decompose_Llam (lf_body d) = (ids, b0) ->
     nth_error bs j = Some w ->
     (#|ids| = 0 -> closure_arity3 (rs_side ge R) h' w = Some 0%Z) /\
     (0 < #|ids| ->
-       rreads ge R (slots_fix sl k #|defs|) h' w (fix_body_val (List.rev (Conv.fresh k #|defs|) ++ ρ) d)).
+       rreads ge R (slots_fix sl k #|defs|) X h' w (fix_body_val (List.rev (Conv.fresh k #|defs|) ++ ρ) d)).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+(* TODO cofix Main: the old proof (below) with the snapshot [X]; the copy [b'] and the
+   closures [bj] of [mk_fix_body3] are blocks of [h'] that are not cells ([Repr.RClos],
+   [Repr.RInfix] now need [Repr.not_cell]): their code pointers are MAKEACCU fragments
+   and RESTART, not the [accumulate] code of the cells ([Repr.store_inv]); as
+   [ConvL3Reentry.rel_accu_not_cell]. *)
 Admitted.
 (* OLD PROOF:
 move=> Hfw Hok Hrd Hgd Hrf Hmk.
@@ -584,25 +602,23 @@ Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies. *)
 Variable (G : ctable).
 
-Lemma whd_accu3_reads_gen (R : rside) sl h w stk3 a3 stk3' :
+Lemma whd_accu3_reads_gen (R : rside) sl X h w stk3 a3 stk3' :
+  rsnap ge G R sl X h ->
   whd_accu3 h w stk3 a3 stk3' ->
-  forall la args x stk, rrepr R h x w -> rs_vrel ge R sl (Vaccu la args) x ->
+  forall la args x stk, rrepr R X h x w -> rs_vrel ge R sl (sn_W X) (Vaccu la args) x ->
   (forall cps env j, x <> Values.Vinfix cps env j) -> scrut_ok sl la ->
-  Forall2 (zip_reads ge R sl h) stk3 stk ->
+  Forall2 (zip_reads ge R sl X h) stk3 stk ->
   atom_reads ge R h a3 (whd_accu la args stk).1 /\
-  Forall2 (zip_reads ge R sl h) stk3' (whd_accu la args stk).2.
+  Forall2 (zip_reads ge R sl X h) stk3' (whd_accu la args stk).2.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
-elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
+move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
        |b f0 f1 ba args3 s3 p Hb Hba Hnil|b f0 f1 ba args3 s3 a' z a0 s3' Hb Hba _ IH
        |b f0 f1 ba args3 s3 a' bf fc fi f fargs a0 s3' Hb Hba Hbf _ IH
        |b f0 f1 ba args3 s3 np a' a0 s3' Hb Hba _ IH]
   la args x stk Hx Hv Hni Hsc Hs;
-  have [wa [Ha [Hwa Hargs]]] := accu_fields ge R sl h x b la args f0 f1 ba args3 Hx Hv Hni Hb;
-  have := atom_shape_of ge R sl h la wa ba _ _ Ha Hwa Hba;
-  have Hp := push_reads ge R sl h args3 args s3 stk Hargs Hs;
+  have [wa [Ha [Hwa Hargs]]] := accu_fields ge R sl X h x b la args f0 f1 ba args3 Hx Hv Hni Hb;
+  have := atom_shape_of ge R sl X h la wa ba _ _ Ha Hwa Hba;
+  have Hp := push_reads ge R sl X h args3 args s3 stk Hargs Hs;
   case: la Hsc Ha {Hv} => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs'|n' acc|kn] Hsc Ha //=
     [Ht Hsh] //.
 - case: Hsh => [[key [[->] [Hk Hc]]]|[bk [[->] Hbk]]];
@@ -614,35 +630,40 @@ elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
 - move: Hsh => [wacc [xz [a1 [z1 [Ez [Hacc [Hwacc [Hxz Hsw]]]]]]]].
   case: Ez => ? ?; subst a1 z1.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''|]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
-  + exact: vrel_accu_not_infix ge R sl _ _ _ Hacc Hns.
+  + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + constructor => //=. by exists (Vaccu a'' args''), wacc, xz.
 - move: Hsh => [wacc [a1 [bf' [c0 [inf [wf [fa [Efs [Hacc [Hwacc [Hbf' [Hwf Hfa]]]]]]]]]]]].
   case: Efs => ? ?; subst a1 bf'.
   move: Hbf; rw Hbf' => H; injection H => *; subst.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''|]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
-  + exact: vrel_accu_not_infix ge R sl _ _ _ Hacc Hns.
+  + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + by constructor.
 - (* a projection stuck on an accumulator: the [Z3proj] zipper *)
   move: Hsh => [wacc [a1 [Efs [Hacc Hwacc]]]].
   case: Efs => En ?; subst a1 np.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''|]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
-  + exact: vrel_accu_not_infix ge R sl _ _ _ Hacc Hns.
+  + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + by constructor.
 Qed.
-*)
 
-Lemma whd_val3_reads_gen (R : rside) sl h w v d :
-  side_ok ge D G R -> rreads ge R sl h w v ->
+Lemma whd_val3_reads_gen (R : rside) sl X h w v d :
+  side_ok ge D G R -> rsnap ge G R sl X h -> rreads ge R sl X h w v ->
   (forall la args, v = Vaccu la args -> scrut_ok sl la) ->
-  whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl h d v.
+  whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d v.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+(* TODO cofix Main: the old proof (below), with the snapshot [X] ([Repr.RClos] and the
+   other block cases now carry [Repr.not_cell]; [vrelW] has the case [vr_cofix]), and the
+   new case of a cofixpoint [Vcofix ρ defs i args], related to a cell [Vref l] of the
+   store: [whd_val3] reads the block [sn_m X !! l] of the cell ([Repr.store_inv]:
+   [accumulate | Val_int 2 | atom], the atom of tag 6 or 7) as [W3cofix], and its fields
+   must read as the closure of the body and as [args] ([zip_reads]/[whd_reads] of
+   [W3cofix]); for a forced cell (tag 7) the memoised value is ignored by [whd_val]. *)
 Admitted.
 (* OLD PROOF:
 move=> Hok Hrd Hsc Hw; have [x [Hx Hv]] := Hrd.

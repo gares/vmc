@@ -22,7 +22,10 @@
     The C interpreter enters through its RefinedC specification
     ([rocq_interprete_slice] in c/src/vm_slice.c): if it returns, its
     postcondition gives an L3 run ([vr_run]) to a final state with the
-    result ([vr_final]). The conversion test enters through its model on
+    result ([vr_final]). [vr_run] is a run of the machine with the
+    cofixpoint handlers ([ModelCofix.vm_step_co]); a run of the C loop as
+    verified today, without them ([Model.vm_step_full]), is one
+    ([ModelCofix.rtc_vm_step_full_co]). The conversion test enters through its model on
     words ([ConvL3.conv3], the model of kernel/vconv.ml). Each time the
     test re-enters the machine, that re-entry is an L3 run too.
 
@@ -44,15 +47,15 @@ From MetaRocq.Common Require Import config BasicAst.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
-From VMC.Compile Require Import Emit Bytegen SimCompile.
-From VMC.Repr Require Model.
+From VMC.Compile Require Import Emit Bytegen SimCompile Sim SimProgram.
+From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Lambda Require Import Translate Optimize Denote Ctable CtableSound VmInv Conv.
 From VMC.Main Require Import Slice Main ConvL3Read MainL3Typed.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 
 Section VMConvTop.
 Context {cf : checker_flags}.
@@ -69,10 +72,7 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
     (R : rside) (σ0 σ1 : Model.state) (r : Model.word) : Prop := {
   (** Translation: [t] is in the supported fragment (no primitives), and
       [rs_lam R] is the lambda code that the VM compiles for it (genlambda
-      and its optimisation, Lambda/Translate.v). The translation accepts
-      cofixpoints, but the L3 machine cannot run them yet: [vr_run] below
-      does not hold of a run that builds or forces one, and the initial
-      state of [vr_load] has an empty store (no cofixpoint cell).
+      and its optimisation, Lambda/Translate.v), cofixpoints included.
       Constants are translated against the table [ccode Σ] of their
       compiled bodies. *)
   vr_trans : vm_lambda_of_term Σ (ccode Σ) t = Some (rs_lam R);
@@ -81,15 +81,21 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
       operands of SWITCH, and variables are in scope. *)
   vr_wf : wf_lam #|Γ| (rs_lam R);
   (** Loading: [σ0] represents the initial machine state (pc 0, its
-      environment [envv]), and the free variables of the code are the
+      environment [envv], the store [sn_sto X] of cofixpoint cells, at
+      the blocks [sn_m X]), the free variables of the code are the
       accumulators of the variables of [Γ], found in [envv] as
-      [Vmsymtable.slot_for_fv] puts them. *)
-  vr_load : exists sp a envv x,
-    fv_loaded ge (rs_ak R) (rs_lam R) (rel_env #|Γ|) envv /\
-    Repr.repr_state (rs_acc R) (rs_fw R) Repr.no_cells σ0 (Machine.mkState (Values.Cpos 0) sp a envv x []);
-  (** Loading: the memory of [σ0] holds the global data of the program
-      (constants, constructors, ...) at [rs_gdp R]. *)
-  vr_gd : rgd ge R (Model.st_heap σ0);
+      [Vmsymtable.slot_for_fv] puts them, each cell of the store is a
+      cofixpoint of the world [sn_W X] ([store_invW]), and the memory of
+      [σ0] holds the global data of the program (constants,
+      constructors, ...) at [rs_gdp R]. A fresh load has the empty
+      snapshot [snap0] (no cell). *)
+  vr_load : exists sp a envv x (X : snap),
+    fv_loaded ge (rs_ak R) (sn_W X) (rs_lam R) (rel_env #|Γ|) envv /\
+    store_invW ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot
+      (ccode Σ) (sn_W X) (sn_sto X) /\
+    Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) σ0
+      (Machine.mkState (Values.Cpos 0) sp a envv x (sn_sto X)) /\
+    rgd ge R X (Model.st_heap σ0);
   (** The rest of the loader and of the OCaml side (ConvL3Read.side_ok):
       - the code image holds ACCUMULATE at [rs_acc R] and vm.ml's STOP
         and POP n; STOP fragments, and its words are int32;
@@ -102,7 +108,7 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
   (** The C call returned: the postcondition of [rocq_interprete_slice]
       (c/src/vm_slice.c) is an L3 run of the verified handlers and
       garbage collections from [σ0] to [σ1], where STOP returns [r]. *)
-  vr_run : relations.rtc (Model.vm_step_full (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
+  vr_run : relations.rtc (ModelCofix.vm_step_co (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
   vr_final : Model.final (pg_code (rs_P ge R)) σ1 r }.
 
 (** ** The theorem: two types, for a conversion problem [pb] *)
@@ -142,13 +148,15 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge : glob_env) (D : odec)
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
-  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [Hfv1 Hld1]]]]] Hgd1 Hs1 Hrun1 Hfin1] Hconv.
+  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1]
+  Hconv.
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
-  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [Hfv2 Hld2]]]]] Hgd2 Hs2 Hrun2 Hfin2] Hconv.
+  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
+  Hconv.
 exact: (vm_conv_sound_l3_types Σ HΣ Hmasks ge D Hmono Heta pb Γ t1 t2 s1 s2 l1 l2
-  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
-  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
-  Hty1 Hty2 Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hld1 Hld2 Hgd1 Hgd2
+  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
+  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
+  Hty1 Hty2 Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2
   Hrun1 Hfin1 Hrun2 Hfin2 Hconv).
 Qed.
 
@@ -188,13 +196,15 @@ Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge : glob_env) (D : odec)
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
-  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [Hfv1 Hld1]]]]] Hgd1 Hs1 Hrun1 Hfin1] Hconv.
+  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1]
+  Hconv.
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
-  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [Hfv2 Hld2]]]]] Hgd2 Hs2 Hrun2 Hfin2] Hconv.
+  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
+  Hconv.
 exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks ge D Hmono Heta pb Γ t1 t2 T1 T2 l1 l2
-  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
-  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
-  Hty1 Hty2 HT Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hld1 Hld2 Hgd1 Hgd2
+  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
+  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
+  Hty1 Hty2 HT Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2
   Hrun1 Hfin1 Hrun2 Hfin2 Hconv).
 Qed.
 

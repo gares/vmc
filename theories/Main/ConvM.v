@@ -60,13 +60,13 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
-From VMC.Repr Require Model.
+From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ReentryFix Main.
 From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst OptimizeCorrect Eval Conv VmInv Ctable.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 (** ** Conversion with abstract re-entries *)
@@ -78,6 +78,12 @@ Variables (A : value -> list value -> value -> Prop) (E : env -> lambda -> value
 (** The types of a block of fixpoints, run in its environment
     ([Vm.reduce_fix]). *)
 Variable (T : env -> lambda -> value -> Prop).
+(** The types of a block of cofixpoints, run in its environment, and its
+    bodies as [Vmvalues.mk_cofix_body] gives them ([Conv.cofix_body_val]:
+    in the environment of the fresh variables of the block)
+    ([Vm.reduce_cofix]). *)
+Variable (TC : env -> lambda -> value -> Prop).
+Variable (CB : env -> lambda * lambda -> value -> Prop).
 
 Inductive conv_val_with : conv_pb -> nat -> value -> value -> Prop :=
 | cvw_whd pb k v1 v2 :
@@ -107,6 +113,9 @@ with conv_whd_with : conv_pb -> nat -> value -> value -> Prop :=
 | cww_fix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_fix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
     conv_whd_with pb k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
+| cww_cofix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
+    conv_cofix_with k ρ1 defs1 ρ2 defs2 -> conv_args_with k args1 args2 ->
+    conv_whd_with pb k (Vcofix ρ1 defs1 i args1) (Vcofix ρ2 defs2 i args2)
 
 with conv_fun_with : conv_pb -> nat -> value -> value -> Prop :=
 | cfw_fun pb k ρ1 n1 b1 ρ2 n2 b2 w1 w2 :
@@ -174,7 +183,20 @@ with conv_fix_with : nat -> env -> list lfixdef -> env -> list lfixdef -> Prop :
     Forall2 (fun d vt => T ρ2 (lf_type d) vt) defs2 vts2 ->
     conv_args_with k vts1 vts2 ->
     conv_args_with (k + #|defs1|) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
-    conv_fix_with k ρ1 defs1 ρ2 defs2.
+    conv_fix_with k ρ1 defs1 ρ2 defs2
+
+(** [Conv.conv_cofix]: the types by [TC], the bodies by [CB]. *)
+with conv_cofix_with : nat -> env -> list (lambda * lambda) -> env -> list (lambda * lambda) ->
+                       Prop :=
+| ccofixw k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 :
+    #|defs1| = #|defs2| ->
+    Forall2 (fun d vt => TC ρ1 d.1 vt) defs1 vts1 ->
+    Forall2 (fun d vt => TC ρ2 d.1 vt) defs2 vts2 ->
+    conv_args_with k vts1 vts2 ->
+    Forall2 (CB (List.rev (fresh k #|defs1|) ++ ρ1)) defs1 vbs1 ->
+    Forall2 (CB (List.rev (fresh k #|defs2|) ++ ρ2)) defs2 vbs2 ->
+    conv_args_with (k + #|defs1|) vbs1 vbs2 ->
+    conv_cofix_with k ρ1 defs1 ρ2 defs2.
 
 Scheme conv_val_with_mut := Induction for conv_val_with Sort Prop
   with conv_whd_with_mut := Induction for conv_whd_with Sort Prop
@@ -183,7 +205,8 @@ Scheme conv_val_with_mut := Induction for conv_val_with Sort Prop
   with conv_stack_with_mut := Induction for conv_stack_with Sort Prop
   with conv_branches_with_mut := Induction for conv_branches_with Sort Prop
   with conv_args_with_mut := Induction for conv_args_with Sort Prop
-  with conv_fix_with_mut := Induction for conv_fix_with Sort Prop.
+  with conv_fix_with_mut := Induction for conv_fix_with Sort Prop
+  with conv_cofix_with_mut := Induction for conv_cofix_with Sort Prop.
 
 (** Two constructor blocks compared as [whd_val] reads them
     ([ConvL3Read.nest_fields]: the same tag up to 245, and for nested
@@ -214,40 +237,52 @@ Section Mono.
 Context {cf : checker_flags} (Σ : global_env_ext).
 
 (** Weakening the re-entry premises. *)
-Lemma conv_with_mono A E B T A' E' B' T' pb k v1 v2 :
+Lemma conv_with_mono A E B T TC CB A' E' B' T' TC' CB' pb k v1 v2 :
   (forall f vs v, A f vs v -> A' f vs v) -> (forall ρ t v, E ρ t v -> E' ρ t v) ->
   (forall ρ brs a v, B ρ brs a v -> B' ρ brs a v) -> (forall ρ t v, T ρ t v -> T' ρ t v) ->
-  conv_val_with Σ A E B T pb k v1 v2 -> conv_val_with Σ A' E' B' T' pb k v1 v2.
+  (forall ρ t v, TC ρ t v -> TC' ρ t v) -> (forall ρ d v, CB ρ d v -> CB' ρ d v) ->
+  conv_val_with Σ A E B T TC CB pb k v1 v2 -> conv_val_with Σ A' E' B' T' TC' CB' pb k v1 v2.
 Proof.
-move=> HA HE HB HT.
-apply: (conv_val_with_mut Σ A E B T (fun pb k v1 v2 _ => conv_val_with Σ A' E' B' T' pb k v1 v2)
-  (fun pb k v1 v2 _ => conv_whd_with Σ A' E' B' T' pb k v1 v2)
-  (fun pb k v1 v2 _ => conv_fun_with Σ A' E' B' T' pb k v1 v2)
-  (fun pb k h1 s1 h2 s2 _ => conv_atom_with Σ A' E' B' T' pb k h1 s1 h2 s2)
-  (fun k s1 s2 _ => conv_stack_with Σ A' E' B' T' k s1 s2)
-  (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches_with Σ A' E' B' T' k ρ1 b1 ρ2 b2 rt)
-  (fun k vs1 vs2 _ => conv_args_with Σ A' E' B' T' k vs1 vs2)
-  (fun k ρ1 d1 ρ2 d2 _ => conv_fix_with Σ A' E' B' T' k ρ1 d1 ρ2 d2)).
+move=> HA HE HB HT HTC HCB.
+apply: (conv_val_with_mut Σ A E B T TC CB
+  (fun pb k v1 v2 _ => conv_val_with Σ A' E' B' T' TC' CB' pb k v1 v2)
+  (fun pb k v1 v2 _ => conv_whd_with Σ A' E' B' T' TC' CB' pb k v1 v2)
+  (fun pb k v1 v2 _ => conv_fun_with Σ A' E' B' T' TC' CB' pb k v1 v2)
+  (fun pb k h1 s1 h2 s2 _ => conv_atom_with Σ A' E' B' T' TC' CB' pb k h1 s1 h2 s2)
+  (fun k s1 s2 _ => conv_stack_with Σ A' E' B' T' TC' CB' k s1 s2)
+  (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches_with Σ A' E' B' T' TC' CB' k ρ1 b1 ρ2 b2 rt)
+  (fun k vs1 vs2 _ => conv_args_with Σ A' E' B' T' TC' CB' k vs1 vs2)
+  (fun k ρ1 d1 ρ2 d2 _ => conv_fix_with Σ A' E' B' T' TC' CB' k ρ1 d1 ρ2 d2)
+  (fun k ρ1 d1 ρ2 d2 _ => conv_cofix_with Σ A' E' B' T' TC' CB' k ρ1 d1 ρ2 d2)).
 all: try by intros; econstructor; eauto.
-move=> k0 ρ1 defs1 ρ2 defs2 vts1 vts2 Hr Ht1 Ht2 _ IH1 _ IH2.
-apply: (cfixw _ _ _ _ _ _ _ _ _ _ vts1 vts2) => //.
-- by elim: Ht1 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HT.
-- by elim: Ht2 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HT.
+- move=> k0 ρ1 defs1 ρ2 defs2 vts1 vts2 Hr Ht1 Ht2 _ IH1 _ IH2.
+  apply: (cfixw _ _ _ _ _ _ _ _ _ _ _ _ vts1 vts2) => //.
+  + by elim: Ht1 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HT.
+  + by elim: Ht2 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HT.
+- move=> k0 ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 Hl Ht1 Ht2 _ IH1 Hb1 Hb2 _ IH2.
+  apply: (ccofixw _ _ _ _ _ _ _ _ _ _ _ _ vts1 vts2 vbs1 vbs2) => //.
+  + by elim: Ht1 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HTC.
+  + by elim: Ht2 => [|d vt ds vts Hdv _ IH]; constructor => //; apply: HTC.
+  + by apply: List.Forall2_impl Hb1 => d w; exact: HCB.
+  + by apply: List.Forall2_impl Hb2 => d w; exact: HCB.
 Qed.
 
-(** [conv_val] is [conv_val_with apply eval run_switch eval], with the
-    table [ccode Σ]. *)
+(** [conv_val] is [conv_val_with apply eval run_switch eval eval
+    cofix_body_val], with the table [ccode Σ]. *)
 Lemma conv_with_conv pb k v1 v2 :
   conv_val_with Σ (apply (ccode Σ)) (eval (ccode Σ)) (run_switch (ccode Σ)) (eval (ccode Σ))
+    (eval (ccode Σ)) (cofix_body_val (ccode Σ))
     pb k v1 v2 -> conv_val Σ pb k v1 v2.
 Proof.
 apply: (conv_val_with_mut Σ (apply (ccode Σ)) (eval (ccode Σ)) (run_switch (ccode Σ))
-  (eval (ccode Σ)) (fun pb k v1 v2 _ => conv_val Σ pb k v1 v2)
+  (eval (ccode Σ)) (eval (ccode Σ)) (cofix_body_val (ccode Σ))
+  (fun pb k v1 v2 _ => conv_val Σ pb k v1 v2)
   (fun pb k v1 v2 _ => conv_whd Σ pb k v1 v2) (fun pb k v1 v2 _ => conv_fun Σ pb k v1 v2)
   (fun pb k h1 s1 h2 s2 _ => conv_atom Σ pb k h1 s1 h2 s2) (fun k s1 s2 _ => conv_stack Σ k s1 s2)
   (fun k ρ1 b1 ρ2 b2 rt _ => conv_branches Σ k ρ1 b1 ρ2 b2 rt)
   (fun k vs1 vs2 _ => conv_args Σ k vs1 vs2)
-  (fun k ρ1 d1 ρ2 d2 _ => conv_fix Σ k ρ1 d1 ρ2 d2)).
+  (fun k ρ1 d1 ρ2 d2 _ => conv_fix Σ k ρ1 d1 ρ2 d2)
+  (fun k ρ1 d1 ρ2 d2 _ => conv_cofix Σ k ρ1 d1 ρ2 d2)).
 all: by intros; econstructor; eauto.
 Qed.
 
@@ -267,71 +302,84 @@ Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
 Local Abbreviation run_switch_ok := (run_switch_ok (ccode Σ)).
 Local Abbreviation run_switch := (run_switch (ccode Σ)).
 
-(** Every C run of [apply_varray wf ws] ([apply_state]), for L2 values
-    related to [f] and [vs] in any compiled program, returns a word that
-    reads as [v]. The values may hold function slots [sl] (the closures
+(** The conclusion of the premises below: the word [r] the run returned
+    reads as [v] in a snapshot [X'] of the final heap [h] ([Slice.snap_inv])
+    whose world extends that of [X]. *)
+Definition machine_post (sl : nat -> Prop) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word)
+    (lam : lambda) (gdp : Model.iroots) (X : snap) (h : mheap) (r : Model.word) (v : value)
+    : Prop :=
+  let P := compile_program ge lam in
+  exists X' w, wle (sn_W X) (sn_W X') /\
+    snap_inv ge ak acc_pc fw (ccode Σ) lam gdp sl X' h /\
+    Repr.repr_val acc_pc fw (sn_m X') h w r /\
+    vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (sn_W X') v w.
+
+(** Every run of the loop for [apply_varray wf ws] ([apply_state]), for
+    L2 values related to [f] and [vs] in any compiled program and any
+    snapshot [X] of the heap the run starts with (the world of the
+    cofixpoint cells, the L2 store and the map of the locations,
+    [Slice.snap_inv]), returns a word that reads as [v] in a snapshot of
+    the final heap. The values may hold function slots [sl] (the closures
     of [Vm.reduce_fix]'s bodies, [Sim.vr_fix_body], over the copy of the
     block whose functions are [MAKEACCU] fragments, [Sim.vr_slot]), which
     the application does not inspect ([apply_sl]: the VM relies on typing
-    for it). *)
+    for it). The loop is the one with the cofixpoint handlers
+    ([ModelCofix.vm_step_co]; a run of [Model.vm_step_full] is such a
+    run, [ModelCofix.rtc_vm_step_full_co]). *)
 Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
-  forall sl ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r,
+  forall sl ak acc_pc fw lam gdp X wf ws stop rest σ0 σ1 r,
     let P := compile_program ge lam in
-    let vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl in
+    let vrelP := vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (sn_W X) in
+    snap_inv ge ak acc_pc fw (ccode Σ) lam gdp sl X (Model.st_heap σ0) ->
     apply_sl sl f vs v ->
     vrelP f wf -> Forall2 vrelP vs ws -> stop_at (pg_code P) stop ->
-    const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
-    Repr.repr_state acc_pc fw Repr.no_cells σ0 (apply_state stop wf ws rest) ->
-    repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
-    relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
+    Repr.repr_state acc_pc fw (sn_m X) σ0 (apply_state stop wf ws rest (sn_sto X)) ->
+    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
-    exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
+    machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
-(** Every C run of [type_of_switch] on a switch accumulator of a match
+(** Every run of [type_of_switch] on a switch accumulator of a match
     with environment [ρ] and return-type code [pt] returns a word that
     reads as [v]. *)
 Definition machine_type (ρ : env) (pt : lambda) (v : value) : Prop :=
-  forall acc ci brs ak acc_pc fw lam gdp wacc z sw rest σ0 σ1 r,
+  forall acc ci brs ak acc_pc fw lam gdp X wacc z sw rest σ0 σ1 r,
     let P := compile_program ge lam in
-    let vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot in
-    arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (Aswitch acc ci ρ pt brs)
-      (Values.Vblock Values.atom_switch_tag [wacc; z]) ->
+    snap_inv ge ak acc_pc fw (ccode Σ) lam gdp noslot X (Model.st_heap σ0) ->
+    arelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (sn_W X)
+      (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [wacc; z]) ->
     vswitch_of z = Some sw ->
-    const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
-    Repr.repr_state acc_pc fw Repr.no_cells σ0 (type_state sw rest) ->
-    repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
-    relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
+    Repr.repr_state acc_pc fw (sn_m X) σ0 (type_state sw rest (sn_sto X)) ->
+    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
-    exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
+    machine_post noslot ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
-(** Every C run of [apply_switch] on a switch accumulator of a match with
+(** Every run of [apply_switch] on a switch accumulator of a match with
     environment [ρ] and branches [brs], with an argument related to [a],
     returns a word that reads as [v]. *)
 Definition machine_branch (ρ : env) (brs : lam_branches) (a v : value) : Prop :=
-  forall acc ci pt ak acc_pc fw lam gdp wacc z sw tc stop popstop warg rest σ0 σ1 r,
+  forall acc ci pt ak acc_pc fw lam gdp X wacc z sw tc stop popstop warg rest σ0 σ1 r,
     let P := compile_program ge lam in
-    let vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot in
-    arel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (Aswitch acc ci ρ pt brs)
-      (Values.Vblock Values.atom_switch_tag [wacc; z]) ->
+    let vrelP := vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (sn_W X) in
+    snap_inv ge ak acc_pc fw (ccode Σ) lam gdp noslot X (Model.st_heap σ0) ->
+    arelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (sn_W X)
+      (Aswitch acc ci ρ pt brs) (Values.Vblock Values.atom_switch_tag [wacc; z]) ->
     vswitch_of z = Some sw -> Machine.is_tailrec_switch (sw_annot sw) = Some tc ->
     stop_at (pg_code P) stop -> popstop_at (pg_code P) #|sw_stk sw| (popstop #|sw_stk sw|) ->
     vrelP a warg ->
-    const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
-    Repr.repr_state acc_pc fw Repr.no_cells σ0 (branch_state stop popstop sw tc warg rest) ->
-    repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
-    relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
+    Repr.repr_state acc_pc fw (sn_m X) σ0 (branch_state stop popstop sw tc warg rest (sn_sto X)) ->
+    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
-    exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
+    machine_post noslot ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
 Lemma machine_apply_of_ok f vs v : apply_ok f vs v -> machine_apply f vs v.
 Proof.
-move=> _ sl ak acc_pc fw lam gdp wf ws stop rest σ0 σ1 r P vrelP Happ Hf Hvs Hstop Hcs Hacc H32
-  Hload Hgd Hrun Hfin.
-exact: (apply_reentry_sl_l3 ge ak acc_pc fw (ccode Σ) Hgdc sl lam gdp f vs v wf ws stop rest σ0 σ1
-  r Hcs Happ Hf Hvs Hstop Hacc H32 Hload Hgd Hrun Hfin).
+move=> _ sl ak acc_pc fw lam gdp X wf ws stop rest σ0 σ1 r P vrelP Hsnap Happ Hf Hvs Hstop Hacc H32
+  Hload Hrun Hfin.
+exact: (apply_reentry_sl_l3 ge ak acc_pc fw (ccode Σ) Hgdc sl lam gdp X f vs v wf ws stop rest σ0 σ1
+  r Hsnap Happ Hf Hvs Hstop Hacc H32 Hload Hrun Hfin).
 Qed.
 
 (** The fresh variables [k ..] are [Sim.slot_env]'s slots, in reverse. *)
@@ -350,9 +398,9 @@ Proof. by rw /slot_env fresh_map. Qed.
     [MAKEACCU (k + j)] fragments [cps] ([slots_code], the slots [k ..])
     represents the body [j] of [Conv.fix_bodies k ρ defs], which the
     comparison applies to fresh variables ([machine_apply]). *)
-Lemma fix_body_vrel lam ak sl ρ defs i lbls FVT fvs tcs j d ids b l k cps
+Lemma fix_body_vrel lam ak sl W ρ defs i lbls FVT fvs tcs j d ids b l k cps
     (P := compile_program ge lam)
-    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl) :
+    (vrelP := vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl W) :
   fix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT ->
   wf_lam #|ρ| (Lfix i defs) ->
   (forall q j, nth_error FVT q = Some (FVrel j) ->
@@ -372,52 +420,158 @@ apply: (vr_fix_body _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc
 by rw Nat.add_0_r.
 Qed.
 
-(** Every C run of the type of the function [j] of a block of fixpoints
+(** Every run of the type of the function [j] of a block of fixpoints
     ([Vm.reduce_fix], [fixtype_state]: the type code in the environment of
     the last function of the block), for a block related to the block
     [defs] closed by [ρ] in any compiled program, returns a word that reads
     as [v]. *)
 Definition machine_fixtype (ρ : env) (t : lambda) (v : value) : Prop :=
-  forall sl ak acc_pc fw lam gdp defs i lbls tcs FVT fvs j d tc rest σ0 σ1 r,
+  forall sl ak acc_pc fw lam gdp X defs i lbls tcs FVT fvs j d tc rest σ0 σ1 r,
     let P := compile_program ge lam in
-    let vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl in
+    let vrelP := vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (sn_W X) in
+    snap_inv ge ak acc_pc fw (ccode Σ) lam gdp sl X (Model.st_heap σ0) ->
     eval_sl sl ρ t v ->
     fix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT ->
     wf_lam #|ρ| (Lfix i defs) ->
     (forall q j, nth_error FVT q = Some (FVrel j) ->
        exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w) ->
     nth_error defs j = Some d -> t = lf_type d -> nth_error tcs j = Some tc ->
-    const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (ccode Σ) ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
-    Repr.repr_state acc_pc fw Repr.no_cells σ0
-      (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest) ->
-    repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0) ->
-    relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1 ->
+    Repr.repr_state acc_pc fw (sn_m X) σ0
+      (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest (sn_sto X)) ->
+    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
-    exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
+    machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
 Lemma machine_fixtype_of_ok ρ t v : eval_ok ρ t v -> machine_fixtype ρ t v.
 Proof.
-move=> _ sl ak acc_pc fw lam gdp defs i lbls tcs FVT fvs j d tc rest σ0 σ1 r P vrelP Hev Hfc Hwf
-  HFV Hd Et Htc Hcs Hacc H32 Hload Hgd Hrun Hfin; subst t.
-exact: (fixtype_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc sl lam gdp ρ defs i lbls tcs FVT fvs j d
-  tc v rest σ0 σ1 r Hcs Hfc Hwf HFV Hd Htc Hev Hacc H32 Hload Hgd Hrun Hfin).
+move=> _ sl ak acc_pc fw lam gdp X defs i lbls tcs FVT fvs j d tc rest σ0 σ1 r P vrelP Hsnap Hev Hfc
+  Hwf HFV Hd Et Htc Hacc H32 Hload Hrun Hfin; subst t.
+exact: (fixtype_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc sl lam gdp X ρ defs i lbls tcs FVT fvs j d
+  tc v rest σ0 σ1 r Hsnap Hfc Hwf HFV Hd Htc Hev Hacc H32 Hload Hrun Hfin).
 Qed.
+
+(** ** Cofixpoints ([Vm.reduce_cofix], vm.ml:99-107)
+
+    Every run of the type of the cofixpoint [j] of a block of cofixpoints
+    ([fixtype_state]: the type code in the environment of the closure of a
+    body of the block, [Sim.cofix_clos], whose accumulators are the cells
+    [l0 ..] of the store), for a block related to the block [defs] closed
+    by [ρ] in any compiled program, returns a word that reads as [v]. *)
+Definition machine_cofixtype (ρ : env) (t : lambda) (v : value) : Prop :=
+  forall sl ak acc_pc fw lam gdp X defs i lbls tcs FVT fvs l0 lb j ty bd tc rest σ0 σ1 r,
+    let P := compile_program ge lam in
+    let vrelP := vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (sn_W X) in
+    snap_inv ge ak acc_pc fw (ccode Σ) lam gdp sl X (Model.st_heap σ0) ->
+    eval_sl sl ρ t v ->
+    cofix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT ->
+    wf_lam #|ρ| (Lcofix i defs) ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w) ->
+    nth_error defs j = Some (ty, bd) -> t = ty -> nth_error tcs j = Some tc ->
+    prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
+    Repr.repr_state acc_pc fw (sn_m X) σ0
+      (fixtype_state tc (cofix_clos (prog_lpos ge lam) #|defs| l0 fvs tcs lb) rest (sn_sto X)) ->
+    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
+    Model.final (pg_code P) σ1 r ->
+    machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
+
+Lemma machine_cofixtype_of_ok ρ t v : eval_ok ρ t v -> machine_cofixtype ρ t v.
+Proof.
+move=> _ sl ak acc_pc fw lam gdp X defs i lbls tcs FVT fvs l0 lb j ty bd tc rest σ0 σ1 r P vrelP
+  Hsnap Hev Hfc Hwf HFV Hd Et Htc Hacc H32 Hload Hrun Hfin; subst t.
+exact: (cofixtype_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc sl lam gdp X ρ defs i lbls tcs FVT fvs
+  l0 lb j ty bd tc v rest σ0 σ1 r Hsnap Hfc Hwf HFV Hd Htc Hev Hacc H32 Hload Hrun Hfin).
+Qed.
+
+(** [Conv.cofix_body_val] with a body the VM can run ([eval_ok]). *)
+Inductive cofix_body_ok (ρ' : env) : lambda * lambda -> value -> Prop :=
+| cbo_fun ty bd ids b :
+    decompose_Llam bd = (ids, b) -> ids <> [] ->
+    cofix_body_ok ρ' (ty, bd) (Vclos ρ' #|ids| b)
+| cbo_val ty bd b v :
+    decompose_Llam bd = ([], b) -> eval_ok ρ' b v ->
+    cofix_body_ok ρ' (ty, bd) v.
+
+Lemma cofix_body_of_ok ρ' d v : cofix_body_ok ρ' d v -> cofix_body_val (ccode Σ) ρ' d v.
+Proof.
+case=> [ty bd ids b Hb Hne|ty bd b w Hb He]; first exact: cbv_fun.
+exact: cbv_val Hb ((eval_ok_eval (ccode Σ)).1 _ _ _ He).
+Qed.
+
+(** The state [Vmvalues.mk_cofix_body] starts the interpreter in for the
+    body [j] of a block of cofixpoints (vmvalues.ml:594-606,
+    [ConvL3.mk_cofix_body3]): the closure [e], a copy of the closure of
+    the body ([Sim.cofix_clos]) whose accumulators are the fresh variables
+    [rels] of the comparison and whose code is that of the body [j] (at
+    the label [lb]), is applied to the fresh accumulator [self]: the new
+    cell [#|σ|] of the store, of atom [[cofix_tag | Val_unit]] and without
+    arguments. *)
+Definition cofix_body_state (lpos : label -> Z) (stop : Z) (lb : label) (rels fvs : list Values.value)
+    (tcs : list Values.codeptr) (rest : Values.stack) (σ : Values.store) : Machine.state :=
+  apply_state stop
+    (Values.Vclos (Values.Cpos (lpos lb)) Values.closure_info (rels ++ fvs ++ [Values.Vcodes tcs]))
+    [Values.Vref #|σ|] rest
+    (σ ++ [Values.mkCell (Values.Vblock Values.atom_cofix_tag [val_unit]) []]).
+
+(** Every run of the body [j] of a block of cofixpoints as
+    [Vmvalues.mk_cofix_body] starts it ([cofix_body_state]), for a block
+    related to the block [defs] closed by [ρ] in any compiled program and
+    fresh variables [rels] related to those of the comparison (the
+    environment [ρ'] of the body is [List.rev (fresh k #|defs|) ++ ρ]),
+    returns a word that reads as [v]: the closure of the body applied to
+    its self accumulator when the body has parameters, its value
+    otherwise ([Conv.cofix_body_val]). The map [m0] of the locations is
+    that of the snapshot extended with the location of the new cell. *)
+Definition machine_cofix_body (ρ' : env) (d : lambda * lambda) (v : value) : Prop :=
+  forall sl ak acc_pc fw lam gdp X m0 ρ k defs i lbls tcs FVT fvs j lb rels stop rest σ0 σ1 r,
+    let P := compile_program ge lam in
+    let vrelP := vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl (sn_W X) in
+    snap_inv ge ak acc_pc fw (ccode Σ) lam gdp sl X (Model.st_heap σ0) ->
+    ρ' = List.rev (fresh k #|defs|) ++ ρ ->
+    cofix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT ->
+    wf_lam #|ρ| (Lcofix i defs) ->
+    (forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w) ->
+    nth_error defs j = Some d -> nth_error lbls j = Some lb ->
+    Forall2 vrelP (fresh k #|defs|) rels ->
+    stop_at (pg_code P) stop ->
+    prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
+    Repr.repr_state acc_pc fw m0 σ0
+      (cofix_body_state (prog_lpos ge lam) stop lb rels fvs tcs rest (sn_sto X)) ->
+    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
+    Model.final (pg_code P) σ1 r ->
+    machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
+
+Lemma machine_cofix_body_of_ok ρ' d v : cofix_body_ok ρ' d v -> machine_cofix_body ρ' d v.
+Proof.
+(* TODO cofix Main: blocked on theories/Compile (Sim.v). The run of [cofix_body_state] is
+   not covered by the simulation: (1) its store has the cell of the self accumulator,
+   [[cofix_tag | Val_unit]], which [Sim.cell_okW] does not allow (a cell holds the closure
+   [cofix_clos] of a body, and the world gives it an L1 cofixpoint), and which the
+   continuation [cont_cofix] of a body without parameters updates; (2) [vrelW] has no
+   case for the closure of a body over the fresh variables of the block applied to its
+   self accumulator (the analogue of [Sim.vr_fix_body] for [comp_env_cofix]), the value
+   of [cbo_fun]. Needed: a world entry for such cells (or a store invariant restricted
+   to the cells the world describes), that case of [vrelW], and the simulation of
+   [GRAB]/[cont_cofix] from this entry state; then this proof is that of
+   [machine_fixtype_of_ok]. *)
+Admitted.
 
 Lemma machine_type_of_ok ρ pt v : eval_ok ρ pt v -> machine_type ρ pt v.
 Proof.
-move=> Hev acc ci brs ak acc_pc fw lam gdp wacc z sw rest σ0 σ1 r P vrelP Har Hz Hcs Hacc H32
-  Hload Hgd Hrun Hfin.
-exact: (type_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc lam gdp acc ci ρ pt brs wacc z sw v rest
-  σ0 σ1 r Hcs Har Hz Hev Hacc H32 Hload Hgd Hrun Hfin).
+move=> Hev acc ci brs ak acc_pc fw lam gdp X wacc z sw rest σ0 σ1 r P Hsnap Har Hz Hacc H32
+  Hload Hrun Hfin.
+exact: (type_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc lam gdp X acc ci ρ pt brs wacc z sw v rest
+  σ0 σ1 r Hsnap Har Hz Hev Hacc H32 Hload Hrun Hfin).
 Qed.
 
 Lemma machine_branch_of_ok ρ brs a v : run_switch_ok ρ brs a v -> machine_branch ρ brs a v.
 Proof.
-move=> Hrs acc ci pt ak acc_pc fw lam gdp wacc z sw tc stop popstop warg rest σ0 σ1 r P vrelP
-  Har Hz Htc Hstop Hpop Ha Hcs Hacc H32 Hload Hgd Hrun Hfin.
-exact: (branch_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc lam gdp acc ci ρ pt brs wacc z sw tc stop
-  popstop a v warg rest σ0 σ1 r Hcs Har Hz Htc Hstop Hpop Hrs Ha Hacc H32 Hload Hgd Hrun Hfin).
+move=> Hrs acc ci pt ak acc_pc fw lam gdp X wacc z sw tc stop popstop warg rest σ0 σ1 r P vrelP
+  Hsnap Har Hz Htc Hstop Hpop Ha Hacc H32 Hload Hrun Hfin.
+exact: (branch_reentry_l3 ge ak acc_pc fw (ccode Σ) Hgdc lam gdp X acc ci ρ pt brs wacc z sw tc stop
+  popstop a v warg rest σ0 σ1 r Hsnap Har Hz Htc Hstop Hpop Hrs Ha Hacc H32 Hload Hrun Hfin).
 Qed.
 
 Lemma run_switch_of_ok ρ brs a v : run_switch_ok ρ brs a v -> run_switch ρ brs a v.
@@ -429,22 +583,27 @@ Qed.
 
 (** The comparison whose re-entries the VM can carry out ([_ok]). *)
 Definition conv_val_ok : conv_pb -> nat -> value -> value -> Prop :=
-  conv_val_with Σ apply_ok eval_ok run_switch_ok eval_ok.
+  conv_val_with Σ apply_ok eval_ok run_switch_ok eval_ok eval_ok cofix_body_ok.
 
-(** The comparison whose re-entries are backed by C runs. *)
+(** The comparison whose re-entries are backed by runs of the loop. *)
 Definition conv_val_m : conv_pb -> nat -> value -> value -> Prop :=
   conv_val_with Σ (fun f vs v => apply_ok f vs v /\ machine_apply f vs v)
     (fun ρ t v => eval_ok ρ t v /\ machine_type ρ t v)
     (fun ρ brs a v => run_switch_ok ρ brs a v /\ machine_branch ρ brs a v)
-    (fun ρ t v => eval_ok ρ t v /\ machine_fixtype ρ t v).
+    (fun ρ t v => eval_ok ρ t v /\ machine_fixtype ρ t v)
+    (fun ρ t v => eval_ok ρ t v /\ machine_cofixtype ρ t v)
+    (fun ρ d v => cofix_body_ok ρ d v /\ machine_cofix_body ρ d v).
 
 Theorem conv_m_conv pb k v1 v2 : conv_val_m pb k v1 v2 -> conv_val Σ pb k v1 v2.
 Proof.
-move=> H; apply: conv_with_conv; apply: (conv_with_mono _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ H).
+move=> H; apply: conv_with_conv.
+apply: (conv_with_mono _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ H).
 - by move=> f vs v [/((eval_ok_eval (ccode Σ)).2.2)].
 - by move=> ρ t v [/((eval_ok_eval (ccode Σ)).1)].
 - by move=> ρ brs a v [/run_switch_of_ok].
 - by move=> ρ t v [/((eval_ok_eval (ccode Σ)).1)].
+- by move=> ρ t v [/((eval_ok_eval (ccode Σ)).1)].
+- by move=> ρ d v [/cofix_body_of_ok].
 Qed.
 
 Theorem conv_ok_m pb k v1 v2 : conv_val_ok pb k v1 v2 -> conv_val_m pb k v1 v2.
@@ -454,6 +613,8 @@ apply: conv_with_mono.
 - by move=> ρ t v H; split; last exact: machine_type_of_ok.
 - by move=> ρ brs a v H; split; last exact: machine_branch_of_ok.
 - by move=> ρ t v H; split; last exact: machine_fixtype_of_ok.
+- by move=> ρ t v H; split; last exact: machine_cofixtype_of_ok.
+- by move=> ρ d v H; split; last exact: machine_cofix_body_of_ok.
 Qed.
 
 End Machine.
@@ -469,8 +630,8 @@ Hypothesis (Hgdc : const_gd_ok ge).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
 Theorem vm_conv_sound_m pb Γ t1 t2 l1 l2
-    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
     (HR12 : R Γ t1 t2)
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
@@ -478,30 +639,35 @@ Theorem vm_conv_sound_m pb Γ t1 t2 l1 l2
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
     (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
     (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
-    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
+    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
+    (Hcs1 : const_slotsW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1)
+    (Hcs2 : const_slotsW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2)
+    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 Repr.no_cells σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
-    (Hload2 : Repr.repr_state acc2 fw2 Repr.no_cells σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
+    (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
+    (Hconv : forall v1 v2 X1 X2,
+       eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
+       reads Σ ge ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
+       reads Σ ge ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
        conv_val_m ge Σ pb #|Γ| v1 v2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 exact: (vm_conv_sound Σ wfΣ Hmk ge Hgdc R HR pb Γ t1 t2 l1 l2
-  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hprog_acc1 Hprog_acc2
+  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
+  HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2
-  (fun v1 v2 He1 He2 Hr1 Hr2 => conv_m_conv ge Σ _ _ _ _ (Hconv v1 v2 He1 He2 Hr1 Hr2))).
+  (fun v1 v2 X1 X2 He1 He2 Hr1 Hr2 =>
+     conv_m_conv ge Σ _ _ _ _ (Hconv v1 v2 X1 X2 He1 He2 Hr1 Hr2))).
 Qed.
 
 End VMConvM.
@@ -515,8 +681,8 @@ Hypothesis (Hgdc : const_gd_ok ge).
 Context (Hmono : mono_inds Σ) (Heta : eta_meta Σ).
 
 Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
-    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+    ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
     (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
@@ -524,28 +690,32 @@ Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
     (Hterm1 : exists v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1)
     (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slots ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ))
-    (Hcs2 : const_slots ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ))
+    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
+    (Hcs1 : const_slotsW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1)
+    (Hcs2 : const_slotsW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2)
+    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
-    (Hload1 : Repr.repr_state acc1 fw1 Repr.no_cells σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 []))
-    (Hload2 : Repr.repr_state acc2 fw2 Repr.no_cells σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 []))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
+    (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv : forall v1 v2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads ge ak1 acc1 fw1 l1 σ11 r1 v1 -> reads ge ak2 acc2 fw2 l2 σ12 r2 v2 ->
+    (Hconv : forall v1 v2 X1 X2,
+       eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
+       reads Σ ge ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
+       reads Σ ge ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
        conv_val_m ge Σ pb #|Γ| v1 v2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 exact: (vm_conv_sound_m Σ wfΣ Hmk ge Hgdc (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) pb Γ t1 t2 l1 l2
-  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
-  (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2
+  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
+  (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
 Qed.

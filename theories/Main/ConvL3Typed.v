@@ -46,7 +46,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ConvM ConvL3Read ConvL3
   ConvL3Reentry ConvL3Sound ReadyDefs ReadyClos ReadySwitch ConvL3Back ReadyFix ConvL3Fix.
 From VMC.Lambda   Require Import Syntax Eval ConvLift Conv Denote OtrInst OptimizeCorrect Ctable CtableSound.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 (** ** Readiness is kept under more fresh variables *)
@@ -148,26 +148,22 @@ Lemma accu_vready_gen k : forall a args stk,
   vready Σ sl k (Vaccu a args) -> Forall (zip_vready k) stk ->
   Forall (zip_vready k) (whd_accu a args stk).2.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 fix IH 1 => a args stk Hr Hs.
 have [Ha Hargs] := vready_accu_inv _ _ _ Hr.
 have Hs' : Forall (zip_vready k) (match args with [] => stk | _ :: _ => Zapp args :: stk end).
   by case: (args) Hargs => [|v args'] Hargs //; constructor.
 clear Hr Hargs; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' /=;
   try by [].
-- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
+- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
   have [Hr' [_ Hsw]] := aready_switch_inv _ _ _ _ _ _ _ Ha.
   by apply: IH => //; constructor.
-- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
+- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
   have [Hr' [_ [Hft Hfa]]] := aready_fix_inv _ _ _ _ _ _ _ Ha.
   by apply: IH => //; constructor.
-- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''] Ha //=.
+- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
   have [Hr' _] := aready_proj_inv _ _ _ _ Ha.
   by apply: IH => //; constructor.
 Qed.
-*)
 
 Lemma accu_vready k a args lh lstk :
   vready Σ sl k (Vaccu a args) -> whd_accu a args [] = (lh, lstk) -> Forall (zip_vready k) lstk.
@@ -190,11 +186,12 @@ move=> H; apply: (aready_mut _ Σ sl k (fun v _ => forall a args, v = Vaccu a ar
 Qed.
 
 (** [ConvL3Fix.whd_val3_reads_gen] with [vready]. *)
-Lemma whd_val3_reads_r (R : rside) h w v k d :
-  side_ok ge D (ccode Σ) R -> rreads ge R sl h w v -> vready Σ sl k v ->
-  whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl h d v.
+Lemma whd_val3_reads_r (R : rside) X h w v k d :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R sl X h -> rreads ge R sl X h w v ->
+  vready Σ sl k v ->
+  whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d v.
 Proof.
-move=> Hok Hrd Hr Hw; apply: (whd_val3_reads_gen ge D (ccode Σ) R sl h w v d Hok Hrd _ Hw).
+move=> Hok Hs Hrd Hr Hw; apply: (whd_val3_reads_gen ge D (ccode Σ) R sl X h w v d Hok Hs Hrd _ Hw).
 by move=> la args Ev; subst v; apply: aready_scrut; exact: (vready_accu_inv _ _ _ Hr).1.
 Qed.
 
@@ -226,22 +223,19 @@ Lemma vready_of_typed sl K v :
   (typed_at Σ sl K v /\ ok K v /\ fixok v /\ swok v) \/
   (exists ρ n b, v = Vclos ρ n b /\ clos_typed Σ sl K ρ n b) -> vready Σ sl K v.
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
-Admitted.
-(* OLD PROOF:
 case=> [[Ht [Ho [Hf Hs]]]|[ρ [n [b [-> Hc]]]]]; last by constructor.
 exact: typed_vready Σ wfΣ sl K v Ht Ho Hf Hs.
 Qed.
-*)
 
 (** [apply_whd3]: one fresh variable, the eta case. *)
-Lemma eta_side_r (R : rside) sl h k d h' r v :
-  side_ok ge D (ccode Σ) R -> rgd ge R h -> vready Σ sl k v ->
-  whd_reads ge R sl h d v -> apply_whd3 D (rs_side ge R) h k d h' r ->
-  exists w, Am v [fresh_var k] w /\ rreads ge R sl h' r w /\ rgd ge R h' /\
+Lemma eta_side_r (R : rside) sl X h k d h' r v :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R sl X h -> vready Σ sl k v ->
+  whd_reads ge R sl X h d v -> apply_whd3 D (rs_side ge R) h k d h' r ->
+  exists w, Am v [fresh_var k] w /\ rpost ge (ccode Σ) R sl X h' r w /\
     vready Σ sl (S k) w /\ is_fun3 d = is_clos v.
 Proof.
-(* TODO cofix L3: to be redone at the empty location map [Repr.no_cells] and on the conversion test with cofixpoints (old proof below) *)
+(* TODO cofix Main: as [ConvL3Sound.eta_side]: the old proof (below) with snapshots,
+   and eta on a cofixpoint (the run of the accumulator of a cell). *)
 Admitted.
 (* OLD PROOF:
 move=> Hok Hg Hy Hd Ha.
@@ -278,21 +272,21 @@ Qed.
 *)
 
 (** [decompose_vfun2] on one side: [m] fresh variables. *)
-Lemma fun_side_r (R : rside) sl h k f ρ n b m h' r :
-  side_ok ge D (ccode Σ) R -> rgd ge R h -> vready Σ sl k (Vclos ρ n b) ->
-  rreads ge R sl h f (Vclos ρ n b) -> 0 < m -> m <= n ->
+Lemma fun_side_r (R : rside) sl X h k f ρ n b m h' r :
+  side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R sl X h -> vready Σ sl k (Vclos ρ n b) ->
+  rreads ge R sl X h f (Vclos ρ n b) -> 0 < m -> m <= n ->
   apply_fresh3 D (rs_side ge R) h f k m h' r ->
-  exists w, Am (Vclos ρ n b) (fresh k m) w /\ rreads ge R sl h' r w /\ rgd ge R h' /\
+  exists w, Am (Vclos ρ n b) (fresh k m) w /\ rpost ge (ccode Σ) R sl X h' r w /\
     vready Σ sl (k + m) w.
 Proof.
 move=> Hok Hg Hy Hf Hm Hmn Haf.
 inversion Hy as [ρ' n' b' Hc| | | | |]; subst.
 have [Hnw Hres] := clos_reentry Σ wfΣ Hmk sl k ρ n b m Hc Hm Hmn.
-have [w Hw] := back_apply3 ge D (ccode Σ) R sl h f _ k m h' r Hok Hf Hg Haf Hm Hnw.
-have [Hr' Hg'] := reentry_apply ge D (ccode Σ) R sl h f _ k m h' r w Hok Hf Hg Haf Hw.
+have [w Hw] := back_apply3 ge D (ccode Σ) R sl X h f _ k m h' r Hok Hf Hg Haf Hm Hnw.
+have Hp := reentry_apply ge D (ccode Σ) R sl X h f _ k m h' r w Hok Hf Hg Haf Hw.
 have Hw' := (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw.
 exists w; split; first by split => //; apply: (machine_apply_of_ok ge Σ (so_const_gd _ _ _ _ Hok)).
-by do 2 (split => //); apply: Hres.
+by split => //; apply: Hres.
 Qed.
 
 #[local] Abbreviation Em := (fun ρ t v => eval_ok ρ t v /\ machine_type ge Σ ρ t v).
@@ -302,8 +296,8 @@ Qed.
 
 (** A body of [mk_fix_body]'s copy: read as the closure of [fix_bodies],
     or of arity 0 ([decompose_vfun2] asserts against it). *)
-Definition body_ok (R : rside) sl h K w v : Prop :=
-  (rreads ge R sl h w v /\ vready Σ sl K v /\ exists ρ n b, v = Vclos ρ n b) \/
+Definition body_ok (R : rside) sl X h K w v : Prop :=
+  (rreads ge R sl X h w v /\ vready Σ sl K v /\ exists ρ n b, v = Vclos ρ n b) \/
   closure_arity3 (rs_side ge R) h w = Some 0%Z.
 
 Lemma Forall2_of_nth {A B} (P : A -> B -> Prop) l1 l2 :
@@ -331,17 +325,31 @@ Variables (R1 R2 : rside).
 Hypotheses (HR1 : side_ok ge D (ccode Σ) R1) (HR2 : side_ok ge D (ccode Σ) R2)
   (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci).
 
-#[local] Abbreviation sw_reads R sl h ci ρ pt brs zw sw3 rt tc :=
-  (exists acc xacc xz, rs_arel ge R sl (Aswitch acc ci ρ pt brs)
+#[local] Abbreviation sw_reads R sl X h ci ρ pt brs zw sw3 rt tc :=
+  (exists acc xacc xz, rs_arel ge R sl (sn_W X) (Aswitch acc ci ρ pt brs)
        (Values.Vblock Values.atom_switch_tag [xacc; xz]) /\
-     rrepr R h xz zw /\ read_switch h zw sw3 /\ read_annot h (s3_annot sw3) rt tc).
+     rrepr R X h xz zw /\ read_switch h zw sw3 /\ read_annot h (s3_annot sw3) rt tc).
 
 Theorem conv3_refines_typed_all :
   (forall pb k h1 w1 h2 w2, conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb k h1 w1 h2 w2 ->
-   forall sl v1 v2, rreads ge R1 sl h1 w1 v1 -> rreads ge R2 sl h2 w2 v2 -> rgd ge R1 h1 -> rgd ge R2 h2 ->
-   vready Σ sl k v1 -> vready Σ sl k v2 -> conv_val_m ge Σ pb k v1 v2).
+   forall sl X1 X2 v1 v2,
+     rsnap ge (ccode Σ) R1 sl X1 h1 -> rsnap ge (ccode Σ) R2 sl X2 h2 ->
+     rreads ge R1 sl X1 h1 w1 v1 -> rreads ge R2 sl X2 h2 w2 v2 ->
+     vready Σ sl k v1 -> vready Σ sl k v2 -> conv_val_m ge Σ pb k v1 v2).
 Proof.
-(* TODO cofix: expected to hold unchanged: to be redone on the store and the world (old proof below) *)
+(* TODO cofix Main: the old proof (below), with a snapshot of each heap ([rsnap];
+   each re-entry gives a new snapshot, [rpost]), and the cases of [conv3] on cofixpoints
+   ([conv_cofix3] against [ConvM]'s comparison of [Vcofix]: [check_cofix], the types
+   ([cofixtype_reentry] in [ReentryFix]) and the bodies applied to a fresh cofixpoint
+   accumulator ([mk_cofix_body3], [ConvM.machine_cofix_body_of_ok], itself blocked on
+   Compile/Sim.v), with [rd_cofix]). Memoisation: a run that forces a cofixpoint
+   overwrites its cell in place; the siblings are compared in the heap from before the
+   run, where the cell is not forced yet, which [whd_val3] reads as the same [Vcofix]
+   (Refine/ConvL3.v). Hence no relation between the snapshots before and after a run is
+   needed beyond [wle]. The slots [slots_fix sl k n] of the bodies of a block of
+   fixpoints: [rsnap] at these slots needs [VrelMono.store_inv_mono], whose hypothesis
+   is that the unfoldings of the cells ([Sim.cofix_unfold]) at [sl] are still
+   unfoldings at the new slots. *)
 Admitted.
 (* OLD PROOF:
 apply: (conv3_mut (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2)
@@ -700,9 +708,10 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2)
 Qed.
 *)
 
-Theorem conv3_refines_typed pb k h1 w1 h2 w2 v1 v2 :
+Theorem conv3_refines_typed pb k h1 w1 h2 w2 X1 X2 v1 v2 :
   conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb k h1 w1 h2 w2 ->
-  rreads ge R1 noslot h1 w1 v1 -> rreads ge R2 noslot h2 w2 v2 -> rgd ge R1 h1 -> rgd ge R2 h2 ->
+  rsnap ge (ccode Σ) R1 noslot X1 h1 -> rsnap ge (ccode Σ) R2 noslot X2 h2 ->
+  rreads ge R1 noslot X1 h1 w1 v1 -> rreads ge R2 noslot X2 h2 w2 v2 ->
   vready Σ noslot k v1 -> vready Σ noslot k v2 -> conv_val_m ge Σ pb k v1 v2.
 Proof. move=> H; exact: (conv3_refines_typed_all pb k h1 w1 h2 w2 H noslot). Qed.
 

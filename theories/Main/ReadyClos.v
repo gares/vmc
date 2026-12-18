@@ -38,7 +38,7 @@ From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv Ca
   OptimizeCorrect Ctable CtableSound.
 From VMC.Main Require Import ReadyDefs ReadySwitch.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 (** ** Lifting a denotation above [k] *)

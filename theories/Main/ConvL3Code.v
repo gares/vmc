@@ -19,7 +19,7 @@ From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read.
 From VMC.Lambda Require Import Syntax Eval Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 (** ** Opcodes read through [is_op] *)
@@ -272,9 +272,9 @@ End Entry.
 Section Code.
 Variable (ge : glob_env).
 
-Lemma vrel_clos_pos (R : rside) sl h v p info env w :
-  rs_vrel ge R sl v (Values.Vclos (Values.Cpos p) info env) ->
-  rrepr R h (Values.Vclos (Values.Cpos p) info env) w ->
+Lemma vrel_clos_pos (R : rside) sl X h v p info env w :
+  rs_vrel ge R sl (sn_W X) v (Values.Vclos (Values.Cpos p) info env) ->
+  rrepr R X h (Values.Vclos (Values.Cpos p) info env) w ->
   (forall ρ defs i args, v <> Vfix ρ defs i args) ->
   exists ρ n b, v = Vclos ρ n b /\ 0 < n /\
     is_accumulate (rs_prog ge R) p = false /\ kind_of_closure (rs_prog ge R) p = VCfun /\

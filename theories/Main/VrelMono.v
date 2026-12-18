@@ -1,6 +1,6 @@
 (** * The L1–L2 relation is monotone in the function slots
 
-    [vrel] is parameterised by the levels [sl] of the function slots
+    [vrelW] is parameterised by the levels [sl] of the function slots
     ([vr_slot], [vr_fix_body], [ar_relkey]). A relation that holds with
     the slots [sl] holds with more slots: the conversion test adds the
     functions of a block of fixpoints to the slots when it compares the
@@ -13,7 +13,7 @@ From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim.
 From VMC.Lambda Require Eval.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From VMC.Main Require Import World0.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 Module L := VMC.Lambda.Eval.
@@ -30,6 +30,8 @@ Fixpoint F2map {A B : Type} (R R' : A -> B -> Prop) (f : forall a b, R a b -> R'
 Section Mono.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 Variables (sl sl' : nat -> Prop) (Hsl : forall n, sl n -> sl' n).
+(** The world: the relation is monotone in the slots in every world. *)
+Variable (W : world).
 
 Lemma slots_code_mono k n cps : slots_code c sl k n cps -> slots_code c sl' k n cps.
 Proof.
@@ -37,8 +39,8 @@ move=> [Hl H]; split => // j Hj; have [p [q [Hp [Hd Hs]]]] := H j Hj.
 by exists p, q; do 2 (split => //); apply: Hsl.
 Qed.
 
-Fixpoint vrel_mono v w (H : vrel ge c gd lpos ak sl v w) {struct H} : vrel ge c gd lpos ak sl' v w
-with arel_mono a w (H : arel ge c gd lpos ak sl a w) {struct H} : arel ge c gd lpos ak sl' a w.
+Fixpoint vrel_mono v w (H : vrelW ge c gd lpos ak sl W v w) {struct H} : vrelW ge c gd lpos ak sl' W v w
+with arel_mono a w (H : arelW ge c gd lpos ak sl W a w) {struct H} : arelW ge c gd lpos ak sl' W a w.
 Proof.
 - case: H.
   + by move=> t; apply: vr_int.
@@ -105,10 +107,37 @@ Proof.
 Qed.
 
 (** The linking hypothesis ([const_slots]) is monotone too. *)
-Lemma const_slots_mono G : const_slots ge c gd lpos ak sl G -> const_slots ge c gd lpos ak sl' G.
+Lemma const_slots_mono G :
+  const_slotsW ge c gd lpos ak sl G W -> const_slotsW ge c gd lpos ak sl' G W.
 Proof.
 move=> H kn; have [H1 H2] := H kn; split => // m b Hg.
 by have [v [Hv Hw]] := H1 m b Hg; exists v; split => //; apply: vrel_mono.
+Qed.
+
+(** The store invariant: its relations are monotone, but the memoised
+    value of a forced cofixpoint is described by an evaluation that
+    inspects no slot ([Sim.cofix_unfold], on [eval_sl sl]), which is
+    anti-monotone in the slots. The invariant holds with more slots when
+    those evaluations inspect none of the new ones ([Hunf]). *)
+Lemma store_inv_mono G σ :
+  (forall v r, In v W -> cofix_unfold sl G v r -> cofix_unfold sl' G v r) ->
+  store_invW ge c gd lpos ak sl G W σ -> store_invW ge c gd lpos ak sl' G W σ.
+Proof.
+move=> Hunf H0.
+suff F : forall (l : world) σ', Forall2 (cell_okW ge c gd lpos ak sl G W) l σ' ->
+    (forall v, In v l -> In v W) -> Forall2 (cell_okW ge c gd lpos ak sl' G W) l σ'.
+  exact: (F _ _ H0).
+move=> l σ'; elim=> [|v cl W0 σ0 Hc _ IH] HW; constructor; last by apply: IH => v0 Hv0; apply: HW; right.
+move: Hc => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb
+  [Ev [Hargs [Hcc [Hwf [HFV [HW0 [Hlb Hat]]]]]]]]]]]]]]]]].
+exists ρ, defs, i, args, lbls, FVT, fvs, tcs, l0, lb; split; first by [].
+split; first exact: (F2map _ _ vrel_mono _ _ Hargs).
+do 2 (split; first by []).
+split; first by move=> q j /HFV [v0 [w0 [A [B C]]]]; exists v0, w0; do 2 (split=> //); exact: vrel_mono.
+do 2 (split; first by []).
+case: Hat => [Hat|[r [w [Hat [Hu Hr]]]]]; [by left|right].
+exists r, w; split; [by []|split; [|exact: vrel_mono]].
+by rw -Ev; apply: Hunf; [apply: HW; left|rw Ev].
 Qed.
 
 End Mono.
