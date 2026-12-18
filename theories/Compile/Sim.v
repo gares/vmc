@@ -1905,6 +1905,15 @@ case: (fetch_count c _) => [n3|] //=; case: (fetch_labels c _ _ _) => [l1|] //=.
 by case: (fetch_labels c _ _ _) => [l2|].
 Qed.
 
+(** CLOSURECOFIX decodes to [Iclosurecofix] (or not at all). *)
+Lemma plain_closurecofix q : fetch c q = Some (op CLOSURECOFIX) -> plain q.
+Proof.
+move=> Hf; rw /plain /decode Hf opcode_of_word_op /=.
+case: (fetch_count c _) => [n1|] //=; case: (fetch_count c _) => [n2|] //=.
+case: (fetch_count c _) => [n3|] //=; case: (fetch_labels c _ _ _) => [l1|] //=.
+by case: (fetch_labels c _ _ _) => [l2|].
+Qed.
+
 Lemma entry_decode i k q : entry_instr i -> placed q (emit_code (i :: k)) -> plain q.
 Proof.
 move=> Hi; rw emit_code_step.
@@ -1927,9 +1936,14 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
     case: i Hi Hnc Ecr Eg => // nfv init lt lb _ _ _ _.
     rw step1_ctrl // => /placed_app [Hpl _].
     by apply: plain_closurerec; move: Hpl; cbn [emit_instr app placed] => -[].
+  case Ecc: (if i is Kclosurecofix _ _ _ _ then true else false).
+    case: i Hi Hnc Ecr Ecc Eg => // nfv init lt lb _ _ _ _ _.
+    rw step1_ctrl // => /placed_app [Hpl _].
+    by apply: plain_closurecofix; move: Hpl; cbn [emit_instr app placed] => -[].
   have [d Hd] : exists d, dinstr lpos i = Some d /\ instr_ok i /\
       (step1 (i :: k)).1 = emit_instr i /\ d <> Irestart /\ d <> Iaccumulate.
-    destruct i; try (by []); try (by discriminate Eg); try (eexists; by repeat split).
+    destruct i; try (by []); try (by discriminate Eg); try (by discriminate Ecc);
+      try (eexists; by repeat split).
     case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
       |by case: (Hnc _ erefl) => ? [=]|by case: (Hnc _ erefl) => ? [=]

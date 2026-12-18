@@ -1521,7 +1521,7 @@ Proof. by move=> Hwf H HQ; exact: (compile_lam_pres r t sz cont B Hwf _ _ _ H HQ
 Definition entry_instr (i : instruction) : bool :=
   match i with
   | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kclosure _ _ | Kclosurerec _ _ _ _
-  | Kpush_retaddr _ | Kmakeblock _ _ => true
+  | Kclosurecofix _ _ _ _ | Kpush_retaddr _ | Kmakeblock _ _ => true
   | Kconst (Const_b0 k) => is_immed k
   | Kconst _ | Kgetglobal _ => true
   | _ => false
@@ -1626,19 +1626,12 @@ move=> Hr; elim/lambda_ind': t n sz cont st code st'.
   by apply: compile_fv_head Hr _ Ec; exists (Kclosurerec (size (cs_fv s1)) init lts lbs), cont.
 - move=> p c IHc n sz cont st code st' /= Hc H; binv H.
   exact: IHc _ _ _ _ _ _ Hc H.
-- (* TODO cofix: the Lcofix case does not hold with this [entry_instr]: the
-     code of a cofixpoint without free variables starts with
-     [Kclosurecofix], which [entry_instr] rejects. With
-     [entry_instr (Kclosurecofix _ _ _ _) = true] the case is proved by
-       move=> init defs _ n sz cont st code st' _.
-       move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
-       by apply: compile_fv_head Hr _ Ec; exists (Kclosurecofix (size (cs_fv s1)) init lts lbs), cont.
-     but the users of [entry_instr] ([Sim.entry_decode],
-     [ConvL3Code.entry_instr_free]) then need a CLOSURECOFIX case. *)
-  admit.
+- move=> init defs _ n sz cont st code st' _.
+  move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
+  by apply: compile_fv_head Hr _ Ec; exists (Kclosurecofix (size (cs_fv s1)) init lts lbs), cont.
 - move=> kn n sz cont st code st' _ /= H; binv H; move: H => [= <- _].
   by exists (Kgetglobal kn), cont.
-Admitted.
+Qed.
 
 Lemma length_set_nth {A} (l : list A) n a : #|set_nth l n a| = #|l|.
 Proof. by elim: l n => [|b l IH] [|n] //=; rw IH. Qed.

@@ -146,12 +146,18 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
     rw SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
     move: Hpl; cbn [emit_instr app SimEmit.placed] => -[Hf _].
     exact: fetch_entry_free Hf _ _ _ _ _.
+  case Ecc: (if i is Kclosurecofix _ _ _ _ then true else false).
+    case: i Hi Hnc Ecr Ecc Eg => // nfv init lt lb _ _ _ _ _.
+    rw SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
+    move: Hpl; cbn [emit_instr app SimEmit.placed] => -[Hf _].
+    exact: fetch_entry_free Hf _ _ _ _ _.
   have [d Hd] : exists d, SimEmit.dinstr lpos i = Some d /\ SimEmit.instr_ok i /\
       (SimEmit.step1 (i :: k)).1 = emit_instr i /\ d <> Machine.Irestart /\
       d <> Machine.Iaccumulate /\ (forall n, d <> Machine.Igrab n) /\
       (forall n, d <> Machine.Igrabneg n) /\ (forall n, d <> Machine.Igrabrec n) /\
       (forall n, d <> Machine.Imakeaccu n).
-    destruct i; try (by []); try (by discriminate Eg); try (eexists; by repeat split).
+    destruct i; try (by []); try (by discriminate Eg); try (by discriminate Ecc);
+      try (eexists; by repeat split).
     case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
