@@ -121,20 +121,18 @@ move=> H kn; have [H1 H2] := H kn; split => // m b Hg.
 by have [v [Hv Hw]] := H1 m b Hg; exists v; split => //; apply: vrel_mono.
 Qed.
 
-(** The store invariant: its relations are monotone, but the memoised
-    value of a forced cofixpoint is described by an evaluation that
-    inspects no slot ([Sim.cofix_unfold], on [eval_sl sl]), which is
-    anti-monotone in the slots. The invariant holds with more slots when
-    those evaluations inspect none of the new ones ([Hunf]). *)
+(** The store invariant is monotone too: its relations are, and the
+    memoised value of a forced cofixpoint is described by an evaluation
+    that does not depend on the slots ([Sim.cofix_unfold], on
+    [eval_ok]). *)
 Lemma store_inv_mono G σ :
-  (forall v r, In v W -> cofix_unfold sl G v r -> cofix_unfold sl' G v r) ->
   store_invW ge c gd lpos ak sl G W σ -> store_invW ge c gd lpos ak sl' G W σ.
 Proof.
-move=> Hunf H0.
+move=> H0.
 suff F : forall (l : world) σ', Forall2 (cell_okW ge c gd lpos ak sl G W) l σ' ->
-    (forall v, In v l -> In v W) -> Forall2 (cell_okW ge c gd lpos ak sl' G W) l σ'.
+    Forall2 (cell_okW ge c gd lpos ak sl' G W) l σ'.
   exact: (F _ _ H0).
-move=> l σ'; elim=> [|v cl W0 σ0 Hc _ IH] HW; constructor; last by apply: IH => v0 Hv0; apply: HW; right.
+move=> l σ'; elim=> [|v cl W0 σ0 Hc _ IH]; constructor; last exact: IH.
 case: Hc => [Hc|Hc]; last by right.
 left.
 move: Hc => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb
@@ -145,8 +143,7 @@ do 2 (split; first by []).
 split; first by move=> q j /HFV [v0 [w0 [A [B C]]]]; exists v0, w0; do 2 (split=> //); exact: vrel_mono.
 do 2 (split; first by []).
 case: Hat => [Hat|[r [w [Hat [Hu Hr]]]]]; [by left|right].
-exists r, w; split; [by []|split; [|exact: vrel_mono]].
-by rw -Ev; apply: Hunf; [apply: HW; left|rw Ev].
+by exists r, w; split; [|split; [|exact: vrel_mono]].
 Qed.
 
 End Mono.

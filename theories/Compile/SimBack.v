@@ -519,6 +519,46 @@ split; last split.
 - by move=> f vs v /O3 /H3.
 Qed.
 
+(** Conversely, an evaluation that does not go wrong at the slots [sl]
+    inspects none of them. *)
+Section OkSl.
+Context (G : ctable) (sl : nat -> Prop).
+Create HintDb wrongc.
+#[local] Hint Constructors wrong wrong_args wrong_apply wrong_force : wrongc.
+
+Ltac nw := match goal with
+  | Hn : ~ wrong _ _ _ _ |- ~ _ => let X := fresh in move=> X; apply Hn; by eauto 7 with wrongc
+  | Hn : ~ wrong_args _ _ _ _ |- ~ _ => let X := fresh in move=> X; apply Hn; by eauto 7 with wrongc
+  | Hn : ~ wrong_apply _ _ _ _ |- ~ _ => let X := fresh in move=> X; apply Hn; by eauto 7 with wrongc
+  | Hn : ~ wrong_force _ _ _ |- ~ _ => let X := fresh in move=> X; apply Hn; by eauto 7 with wrongc
+  end.
+
+Ltac fin := solve [ repeat first
+  [ eassumption | done | lia
+  | match goal with IH : ~ _ -> _ |- _ => eapply IH; nw end
+  | nw ] ].
+
+Tactic Notation "c" uconstr(x) := intros; eapply x; fin.
+
+Lemma eval_sl_of_ok_all :
+  (forall ρ t v, eval_ok G ρ t v -> ~ wrong G sl ρ t -> eval_sl G sl ρ t v) /\
+  (forall ρ ts vs, eval_args_ok G ρ ts vs -> ~ wrong_args G sl ρ ts -> eval_args_sl G sl ρ ts vs) /\
+  (forall f vs v, apply_ok G f vs v -> ~ wrong_apply G sl f vs -> apply_sl G sl f vs v) /\
+  (forall v w, force_ok G v w -> ~ wrong_force G sl v -> force_sl G sl v w).
+Proof.
+apply: eval_ok_all_mut;
+[> c sl_rel | c sl_lam | c sl_app | c sl_int | c sl_makeblock | c sl_case_int | c sl_case_block
+ | c sl_case_accu | c sl_sort | c sl_inductive | c sl_prod | c sl_let | c sl_val | c sl_fix
+ | c sl_proj | c sl_proj_accu | c sl_const | c sl_const_accu | c sl_cofix | c sl_case_cofix_int
+ | c sl_case_cofix_block | c sl_case_cofix_accu | c sl_proj_cofix | c sl_proj_cofix_accu
+ | c sl_args_nil | c sl_args_cons
+ | c sl_apply_exact | c sl_apply_partial | c sl_apply_over | c sl_apply_accu | c sl_apply_fix_partial
+ | c sl_apply_fix_accu | c sl_apply_fix_exact | c sl_apply_fix_grab | c sl_apply_fix_over
+ | c sl_apply_cofix | c sl_force_done | c sl_force_cofix ].
+Qed.
+
+End OkSl.
+
 (** ** Finite runs *)
 
 Section Fin.
@@ -1820,7 +1860,10 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
   move: Hun => [ρ' [defs' [i' [args' [ty [bd [ids [b [[<- <- <- <-] [Hd [Hb [Hlen Hr]]]]]]]]]]]].
   have Hnwr : ~ wrong_force sl r.
     move=> H; apply: Hnw.
-    exact: (wfo_next _ _ _ _ _ _ _ _ _ Hd Hb Hlen (ok_of_sl _ _ _ Hr) H).
+    exact: (wfo_next _ _ _ _ _ _ _ _ _ Hd Hb Hlen Hr H).
+  have {}Hr : eval_sl sl (List.rev args ++ L.cofix_env ρ defs) b r.
+    apply: (eval_sl_of_ok_all _ _).1 Hr _ => H; apply: Hnw.
+    exact: (wfo_body _ _ _ _ _ _ _ _ Hd Hb Hlen H).
   have [w Hw] := IHf m Em r Hnwr W1 rp (set_accu R wr) HW (conj Hfp Hfps) Hvr Hsi Hfm.
   by exists w; apply: sl_force_cofix Hd Hb Hlen Hr Hw.
 - (* not evaluated: the body is called, and its continuation memoises *)
@@ -1897,7 +1940,8 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     apply: (store_invW_set ge c gd lpos ak sl G _ _ _ _ _ _ _ Hinv1 Hl1 Hcl3 _ Hset).
     left; exists ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 7 (split => //).
     right; exists v, wr; split => //; split => //.
-    by exists ρ, defs, i, args, ty, bd, ids, b.
+    exists ρ, defs, i, args, ty, bd, ids, b; do 4 (split => //).
+    exact: ok_of_sl Hv.
   (* its value is forced, at a lower level *)
   have Hfin4 : fin m (at_pc rp (set_store (set_accu R wr) σ4)).
     exact: fin_star Hfm (Dyn.gstar_trans _ _ _ _ _ Hs3 Hs4).

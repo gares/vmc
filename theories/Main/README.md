@@ -17,7 +17,7 @@ theorems and how they differ.
 | [ReentryFix.v](ReentryFix.v) | The same, for a block of fixpoints: the machine runs the code of their types. |
 | [ReentryBack.v](ReentryBack.v) | The converse: if such a run of the machine stops, the corresponding evaluation of the lambda code terminates. |
 | [ConvM.v](ConvM.v) | `conv_val_m`: the conversion test, where each run of the machine is backed by a real run. Also proves `vm_conv_sound_m`, the main theorem with this test. |
-| [VrelMono.v](VrelMono.v) | A technical fact: the relation `vrel` between values is preserved when more function slots are added. |
+| [VrelMono.v](VrelMono.v) | A technical fact: the relation `vrel` between values, and the store invariant (`store_inv_mono`), are preserved when more function slots are added. |
 | [Halting.v](Halting.v) | Removes the hypothesis that the evaluation of the lambda code terminates. It follows from the fact that the C run stopped. |
 | [HaltingTyped.v](HaltingTyped.v) | Also removes the hypothesis that the lambda code does not get stuck, using typing. |
 | [ConvL3Read.v](ConvL3Read.v) | How the memory words compared by the test `conv3` are read as values of the lambda language. |

@@ -520,8 +520,15 @@ Definition P_cofix (k : nat) (h1 : heap) (cf1 : Model.word) (h2 : heap) (cf2 : M
     of the types of the two blocks (the same number of products, hence of
     abstractions of the bodies) would give the bound. That needs the L1
     side of the comparison of the types for a value L1 does not compute,
-    so it does not follow from the induction; it may need a hypothesis
-    relating the types of the two compared values in the statement. *)
+    so it does not follow from the induction. What excludes the case is
+    the relation of the two compared terms ([VmInv.R_vm]: convertible
+    types; [Conv.vm_inv]'s [inv_eta] and [inv_wt] make the cofixpoint
+    applied to one more argument well typed). The top-level theorems
+    have it ([MainL3Typed.vm_conv_sound_l3_rvm]'s [HR12]), but carrying
+    it down to every node of the induction on [conv3] needs, at each
+    node, the soundness of the parts compared before ([inv_frame],
+    [inv_prod], [inv_fix] are conditional on their convertibility): the
+    argument of [Conv.conv_sound_all], node by node. *)
 Lemma eta_cofix_partial pb k h1 d1 h2 d2 h1' r1 h2' r2 sl X1 X2 v1 v2 :
   xorb (is_fun3 d1) (is_fun3 d2) = true ->
   apply_whd3 D (rs_side ge R1) h1 k d1 h1' r1 -> apply_whd3 D (rs_side ge R2) h2 k d2 h2' r2 ->
@@ -534,31 +541,21 @@ Proof.
 (* TODO cofix Main: open (see above). *)
 Admitted.
 
-(** A snapshot stays one at larger slots when the memoised unfoldings of
-    the cells of its world stay [eval_sl] there ([VrelMono.store_inv_mono]);
-    the rest of a snapshot does not depend on the slots. *)
+(** A snapshot stays one at larger slots: the store invariant is monotone
+    in the slots ([VrelMono.store_inv_mono]), and the rest of a snapshot
+    does not depend on them. *)
 Lemma rsnap_slots_mono (R : rside) sl sl' X h :
-  (forall m, sl m -> sl' m) ->
-  (forall v r, In v (sn_W X) -> Sim.cofix_unfold sl (ccode Σ) v r -> Sim.cofix_unfold sl' (ccode Σ) v r) ->
-  rsnap ge (ccode Σ) R sl X h -> rsnap ge (ccode Σ) R sl' X h.
+  (forall m, sl m -> sl' m) -> rsnap ge (ccode Σ) R sl X h -> rsnap ge (ccode Σ) R sl' X h.
 Proof.
-move=> Hsl Hunf [H1 H2 H3 H4]; split => //.
-exact: (VrelMono.store_inv_mono _ _ _ _ _ _ _ Hsl _ _ _ Hunf H1).
+move=> Hsl [H1 H2 H3 H4]; split => //.
+exact: (VrelMono.store_inv_mono _ _ _ _ _ _ _ Hsl _ _ _ H1).
 Qed.
 
 (** The snapshot of the heap of the copy of a block of fixpoints, at the
-    slots [slots_fix sl k n] of its functions. By [rsnap_slots_mono], what
-    is missing is that the memoised unfoldings of the cells of the world
-    ([Sim.cofix_unfold], an [eval_sl sl]) inspect none of the levels
-    [k .. k + n - 1]. Nothing gives it: the world of a snapshot is not
-    bounded in its levels (it needs an invariant that the cells of a
-    snapshot met at depth [k] have unfoldings with levels below [k], kept
-    by the re-entries and by the fresh cells of the copy). *)
+    slots [slots_fix sl k n] of its functions. *)
 Lemma rsnap_slots_fix (R : rside) sl X h k n :
   rsnap ge (ccode Σ) R sl X h -> rsnap ge (ccode Σ) R (slots_fix sl k n) X h.
-Proof.
-(* TODO cofix Main: open (see above). *)
-Admitted.
+Proof. by apply: rsnap_slots_mono => m Hm; left. Qed.
 
 (** The node [cfix3]: two blocks of fixpoints. The types are read by
     [ConvL3Fix.fix_type_run], the bodies by [ConvL3Fix.fix_bodies_read]. *)
