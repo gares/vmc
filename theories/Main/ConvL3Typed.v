@@ -47,6 +47,7 @@ From VMC.Main Require Import Slice Reentry ReentrySwitch ConvM ConvL3Read ConvL3
 From VMC.Lambda   Require Import Syntax Eval ConvLift Conv Denote OtrInst OptimizeCorrect Ctable CtableSound.
 From MetaRocq.PCUIC Require PCUICAstUtils PCUICInversion PCUICSR PCUICConversion PCUICValidity.
 From VMC.Lambda Require Otr LiftL ClosProd.
+From VMC.Main Require VrelMono.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
@@ -528,16 +529,34 @@ Proof.
 (* TODO cofix Main: open (see above). *)
 Admitted.
 
+(** A snapshot stays one at larger slots when the memoised unfoldings of
+    the cells of its world stay [eval_sl] there ([VrelMono.store_inv_mono]);
+    the rest of a snapshot does not depend on the slots. *)
+Lemma rsnap_slots_mono (R : rside) sl sl' X h :
+  (forall m, sl m -> sl' m) ->
+  (forall v r, In v (sn_W X) -> Sim.cofix_unfold sl (ccode Σ) v r -> Sim.cofix_unfold sl' (ccode Σ) v r) ->
+  rsnap ge (ccode Σ) R sl X h -> rsnap ge (ccode Σ) R sl' X h.
+Proof.
+move=> Hsl Hunf [H1 H2 H3 H4]; split => //.
+exact: (VrelMono.store_inv_mono _ _ _ _ _ _ _ Hsl _ _ _ Hunf H1).
+Qed.
+
+(** The snapshot of the heap of the copy of a block of fixpoints, at the
+    slots [slots_fix sl k n] of its functions. By [rsnap_slots_mono], what
+    is missing is that the memoised unfoldings of the cells of the world
+    ([Sim.cofix_unfold], an [eval_sl sl]) inspect none of the levels
+    [k .. k + n - 1]. Nothing gives it: the world of a snapshot is not
+    bounded in its levels (it needs an invariant that the cells of a
+    snapshot met at depth [k] have unfoldings with levels below [k], kept
+    by the re-entries and by the fresh cells of the copy). *)
+Lemma rsnap_slots_fix (R : rside) sl X h k n :
+  rsnap ge (ccode Σ) R sl X h -> rsnap ge (ccode Σ) R (slots_fix sl k n) X h.
+Proof.
+(* TODO cofix Main: open (see above). *)
+Admitted.
+
 (** The node [cfix3]: two blocks of fixpoints. The types are read by
-    [ConvL3Fix.fix_type_run], the bodies by [ConvL3Fix.fix_bodies_read], in
-    the snapshot of the heap of the copy, at the slots [slots_fix sl k n];
-    the induction hypothesis on the bodies needs that snapshot at these
-    slots: [VrelMono.store_inv_mono], whose hypothesis is that the
-    memoised unfoldings of the cells of the world ([Sim.cofix_unfold], an
-    [eval_sl sl]) inspect none of the levels [k .. k + n - 1]. Nothing
-    gives it: the world of a snapshot is not bounded in its levels (it
-    would need an invariant that the cells of a snapshot met at depth [k]
-    denote values with levels below [k], kept by the re-entries). *)
+    [ConvL3Fix.fix_type_run], the bodies by [ConvL3Fix.fix_bodies_read]. *)
 Lemma cfix3_typed k h1 f1 h2 f2 b1 i fs1 cs1 tcs1 inf1 b2 fs2 cs2 tcs2 inf2 tys1 tys2 h1' bs1 h2' bs2 :
   read_fix h1 f1 b1 i fs1 cs1 tcs1 inf1 -> read_fix h2 f2 b2 i fs2 cs2 tcs2 inf2 ->
   length tcs1 = length tcs2 ->
@@ -552,9 +571,89 @@ Lemma cfix3_typed k h1 f1 h2 f2 b1 i fs1 cs1 tcs1 inf1 b2 fs2 cs2 tcs2 inf2 tys1
   P_tys k tys1 tys2 -> P_funs (k + length tcs1) h1' bs1 h2' bs2 ->
   P_fix k h1 f1 h2 f2.
 Proof.
-(* TODO cofix Main: open (see above); the old proof of this node, before snapshots, is in
-   git history (theories/Main/ConvL3Typed.v on main, case [cfix3]). *)
-Admitted.
+move=> Hrf1 Hrf2 Hn Hra Hty1 Hty2 Hmb1 Hmb2 IHt IHf
+  sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2 Hr1 Hr2 Hft1 Hft2.
+have Hfw1 := so_fw_code _ _ _ _ HR1; have Hfw2 := so_fw_code _ _ _ _ HR2.
+have [Ei1 [Hl1 [Einf1 [lbls1 [FVT1 [fvs1 [ws1 [Hfc1 [Hwf1 [HFV1 [Ecs1 [Efs1 [Hws1 _]]]]]]]]]]]]] :=
+  read_fix_reads ge R1 sl X1 h1 f1 ρ1 defs1 i1 b1 i fs1 cs1 tcs1 inf1 Hfw1 Hr1 Hrf1.
+have [Ei2 [Hl2 [Einf2 [lbls2 [FVT2 [fvs2 [ws2 [Hfc2 [Hwf2 [HFV2 [Ecs2 [Efs2 [Hws2 _]]]]]]]]]]]]] :=
+  read_fix_reads ge R2 sl X2 h2 f2 ρ2 defs2 i2 b2 i fs2 cs2 tcs2 inf2 Hfw2 Hr2 Hrf2.
+have Hnd : #|defs1| = #|defs2| by rw -Hl1 -Hl2.
+split; first by rw -Ei1 -Ei2.
+(* the recursive arguments *)
+have Hrarg : map lf_rarg defs1 = map lf_rarg defs2.
+{ apply: nth_error_ext => j; rw !nth_error_map.
+  case E1: (nth_error defs1 j) => [d1|]; case E2: (nth_error defs2 j) => [d2|] //=.
+  - have Hj : j < #|defs1| by apply/nth_error_Some; rw E1.
+    have [l1 El1] : exists l, nth_error lbls1 j = Some l.
+      case E: (nth_error lbls1 j) => [l|]; first by exists l.
+      by move/nth_error_None: E; have [Hll _] := Hfc1; rw Hll; lia.
+    have [l2 El2] : exists l, nth_error lbls2 j = Some l.
+      case E: (nth_error lbls2 j) => [l|]; first by exists l.
+      by move/nth_error_None: E; have [Hll _] := Hfc2; rw Hll; lia.
+    have Ec1 : nth_error cs1 j = Some (prog_lpos ge (rs_lam R1) l1) by rw Ecs1 nth_error_map El1.
+    have Ec2 : nth_error cs2 j = Some (prog_lpos ge (rs_lam R2) l2) by rw Ecs2 nth_error_map El2.
+    have [c2 [Ec2' [r [Hop1 Hop2]]]] := Forall2_nth_error_Some _ _ Hra Ec1.
+    rw Ec2 in Ec2'; case: Ec2' => ?; subst c2.
+    have := fix_rarg_operand _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc1 E1 El1 Hwf1.
+    have := fix_rarg_operand _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc2 E2 El2 Hwf2.
+    rw /rs_side /= in Hop1 Hop2; rw Hop1 Hop2 => -[E2'] [E1'].
+    by congr Some; lia.
+  - by move/nth_error_None: E2; have := nth_error_Some_length E1; lia.
+  - by move/nth_error_None: E1; have := nth_error_Some_length E2; lia. }
+(* the types *)
+have Htypes : forall R X h f ρ defs i0 args b fs cs tcs inf tys,
+    side_ok ge D (ccode Σ) R -> rreads ge R sl X h f (Vfix ρ defs i0 []) -> rsnap ge (ccode Σ) R sl X h ->
+    read_fix h f b i fs cs tcs inf -> length tcs = #|defs| ->
+    fix_typed Σ sl k ρ defs i0 args ->
+    Forall2 (fun tc hr => run3 (rs_side ge R) (fixtype_st tc (Model.ptr_word b (inf - 2)) h) hr.1 hr.2)
+      tcs tys ->
+    exists vts, Forall2 (fun d vt => Tm ρ (lf_type d) vt) defs vts /\
+      Forall2 (fun hr vt => exists X', rsnap ge (ccode Σ) R sl X' hr.1 /\ rreads ge R sl X' hr.1 hr.2 vt /\
+                 vready Σ sl k vt) tys vts.
+{ move=> R X h f ρ defs i0 args b fs cs tcs inf tys HR Hr Hs Hrf Hl Hft Hty.
+  apply: Forall2_build2; first by rw -(Forall2_length Hty) Hl.
+  move=> j d hr Ed Ehr.
+  have [tc [Etc Hrun]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hty.
+  have [Hnw Hvr] := fix_type_reentry Σ wfΣ Hmk sl k ρ defs i0 args j d Hft Ed.
+  have [vt [Hev [X' [_ [Hs' Hrd]]]]] := fix_type_run ge D (ccode Σ) R sl X h f ρ defs i0 b i fs cs tcs inf
+    j d tc hr.1 hr.2 (so_fw_code _ _ _ _ HR) HR Hr Hs Hrf Ed Etc Hrun Hnw.
+  have Hev' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev.
+  exists vt; split; first by split => //; apply: (machine_fixtype_of_ok ge Σ (so_const_gd _ _ _ _ HR)).
+  by exists X'; do 2 (split => //); apply: Hvr. }
+have [vts1 [Hvt1 Hrd1]] := Htypes R1 X1 h1 f1 ρ1 defs1 i1 args1 b1 fs1 cs1 tcs1 inf1 tys1 HR1 Hr1 Hs1
+  Hrf1 Hl1 Hft1 Hty1.
+have [vts2 [Hvt2 Hrd2]] := Htypes R2 X2 h2 f2 ρ2 defs2 i2 args2 b2 fs2 cs2 tcs2 inf2 tys2 HR2 Hr2 Hs2
+  Hrf2 Hl2 Hft2 Hty2.
+(* the bodies *)
+have Hbodies : forall R X h f ρ defs i0 args b fs cs tcs inf h' bs,
+    side_ok ge D (ccode Σ) R -> rreads ge R sl X h f (Vfix ρ defs i0 []) -> rsnap ge (ccode Σ) R sl X h ->
+    read_fix h f b i fs cs tcs inf -> fix_typed Σ sl k ρ defs i0 args ->
+    mk_fix_body3 (rs_side ge R) h k fs cs inf h' bs ->
+    rsnap ge (ccode Σ) R (slots_fix sl k #|defs|) X h' /\
+    Forall2 (body_ok R (slots_fix sl k #|defs|) X h' (k + #|defs|)) bs (fix_bodies k ρ defs).
+{ move=> R X h f ρ defs i0 args b fs cs tcs inf h' bs HR Hr Hs Hrf Hft Hmb.
+  have [Hs' [Hlb Hbd]] := fix_bodies_read ge D (ccode Σ) R sl X h f ρ defs i0 b i fs cs tcs inf k h' bs
+    (so_fw_code _ _ _ _ HR) HR Hr Hs Hrf Hmb.
+  split; first exact: rsnap_slots_fix.
+  apply: Forall2_of_nth; first by rw /fix_bodies length_map Hlb.
+  move=> j w v Ew; rw /fix_bodies nth_error_map.
+  case Ed: (nth_error defs j) => [d|] //= [<-].
+  case Edc: (decompose_Llam (lf_body d)) => [ids b0].
+  have [H0 Hpos] := Hbd j d ids b0 w Ed Edc Ew.
+  case: (Nat.eq_dec #|ids| 0) => Hz; first by right; exact: H0 Hz.
+  left; split; first exact: Hpos ltac:(lia).
+  rw /fix_body_val Edc; split; last by do 3 eexists.
+  exact: fix_body_ready Σ wfΣ sl k ρ defs i0 args j d ids b0 Hft Ed Edc ltac:(lia). }
+have [Hs1' Hb1] := Hbodies R1 X1 h1 f1 ρ1 defs1 i1 args1 b1 fs1 cs1 tcs1 inf1 h1' bs1 HR1 Hr1 Hs1 Hrf1
+  Hft1 Hmb1.
+have [Hs2' Hb2] := Hbodies R2 X2 h2 f2 ρ2 defs2 i2 args2 b2 fs2 cs2 tcs2 inf2 h2' bs2 HR2 Hr2 Hs2 Hrf2
+  Hft2 Hmb2.
+rw -Hnd in Hb2 Hs2'.
+apply: (cfixw _ _ _ _ _ _ _ _ _ _ _ _ vts1 vts2 Hrarg Hvt1 Hvt2).
+- exact: (IHt sl _ _ Hrd1 Hrd2).
+- rw Hl1 in IHf; exact: (IHf _ _ _ _ _ Hs1' Hs2' Hb1 Hb2).
+Qed.
 
 (** The node [ccofix3]: two blocks of cofixpoints. Needed: the position
     [i] of [current_cofix3] is the index of the L1 cofixpoints (the
