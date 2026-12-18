@@ -5544,12 +5544,315 @@ Lemma apply_cofix_extras_needed W0 ρ defs i args vs l ws y ys ra e x rest a σ 
 Proof.
 Admitted.
 
+(** *** The code of a block of cofixpoints *)
+
+(** The loops of the cofixpoint case of [compile_lam], as
+    [fix_type_loop_spec] and [fix_body_loop_spec]. *)
+Lemma cofix_type_loop_spec n ndef defs st lts st' :
+  cofix_type_loop ge ndef defs st = (lts, st') -> fv_ok st ->
+  (forall d, In d defs -> wf_lam n d.1) ->
+  #|lts| = #|defs| /\ st_le st st' /\ fv_ok st' /\
+  forall j d, nth_error defs j = Some d ->
+    exists l st1 tcode st2,
+      nth_error lts j = Some l /\ fv_ok st1 /\ st_le st st1 /\ st_le st2 st' /\
+      compile_lam ge (comp_env_cofix_type ndef) d.1 0 [Kstop] st1 = (tcode, st2) /\
+      In (Klabel l :: ensure_stack_capacity (cs_max st2) tcode) (cs_funs st').
+Proof.
+elim: defs st lts st' => [|[ty bd] defs IH] st lts st' /=.
+  move=> [<- <-] Hok _; split => //; split; first exact: st_le_refl.
+  by split => // -[|j] d [=].
+move=> E Hok Hwf.
+apply bind_inv in E as [[] [sa [Ea E]]].
+apply bind_inv in E as [tcode [sb [Eb E]]].
+apply bind_inv in E as [mx [sc [Ec E]]].
+apply bind_inv in E as [[l fc] [sd [Ed E]]].
+apply bind_inv in E as [[] [se [Ee E]]].
+apply bind_inv in E as [lbls [sf [Ef E]]]; move: E => [= <- <-].
+have [Le_a Hok_a] := mono_set_max _ _ _ _ Ea Hok.
+have [Le_b Hok_b] := compile_lam_mono ge _ _ _ _ _ _ _ Eb Hok_a.
+move: Ec => [= Emx Esc]; subst mx sc.
+have [Le_d Hok_d] := mono_label_code _ _ _ _ Ed Hok_b.
+have [Le_e Hok_e] := mono_push_fun _ _ _ _ Ee Hok_d.
+have Fe : cs_funs se = fc :: cs_funs sd by move: Ee => [= <-].
+have [Hlen [Le_f [Hok_f Hall]]] := IH _ _ _ Ef Hok_e (fun d Hd => Hwf d (or_intror Hd)).
+have Hfc : fc = Klabel l :: ensure_stack_capacity (cs_max sb) tcode.
+  apply: label_code_entry Ed.
+  exact: compile_lam_head ge _ (comp_env_cofix_type ndef) _ _ _ _ _ _ erefl
+    (Hwf _ (or_introl erefl)) Eb.
+split; first by rw /= Hlen.
+split; first by apply: st_le_trans Le_a (st_le_trans _ _ _ Le_b
+  (st_le_trans _ _ _ Le_d (st_le_trans _ _ _ Le_e Le_f))).
+split => // -[|j] d /= Hj.
+- move: Hj => [<-]; exists l, sa, tcode, sb.
+  split; first done. split; first exact: Hok_a. split; first exact: Le_a.
+  split; first exact: st_le_trans Le_d (st_le_trans _ _ _ Le_e Le_f).
+  split; first exact: Eb.
+  by apply: st_le_funs Le_f _; rw Fe -Hfc; left.
+- have [l1 [st1 [tc [st2 [Hl [Hok1 [Le1 [Le2 [Ec1 Hin]]]]]]]]] := Hall _ _ Hj.
+  exists l1, st1, tc, st2; split; first exact: Hl. split; first exact: Hok1.
+  split; last by [].
+  exact: st_le_trans (st_le_trans _ _ _ Le_a (st_le_trans _ _ _ Le_b
+    (st_le_trans _ _ _ Le_d Le_e))) Le1.
+Qed.
+
+Lemma cofix_body_loop_spec ndef defs st lbs st' :
+  cofix_body_loop ge ndef defs st = (lbs, st') -> fv_ok st ->
+  #|lbs| = #|defs| /\ st_le st st' /\ fv_ok st' /\
+  forall j d ids b, nth_error defs j = Some d -> decompose_Llam d.2 = (ids, b) ->
+    exists l st1 body st2,
+      nth_error lbs j = Some l /\ fv_ok st1 /\ st_le st st1 /\ st_le st2 st' /\
+      compile_lam ge (comp_env_cofix ndef #|ids|) b (#|ids| + 1) (cont_cofix #|ids|) st1
+        = (body, st2) /\
+      In (add_grab (#|ids| + 1) l (ensure_stack_capacity (cs_max st2) body)) (cs_funs st').
+Proof.
+elim: defs st lbs st' => [|[ty bd] defs IH] st lbs st' /=.
+  move=> [<- <-] Hok; split => //; split; first exact: st_le_refl.
+  by split => // -[|j] d ids b [=].
+move=> E Hok.
+apply bind_inv in E as [[] [sa [Ea E]]].
+apply bind_inv in E as [l [sb [Eb E]]].
+apply bind_inv in E as [[] [sc [Ec E]]].
+apply bind_inv in E as [body [sd [Ed E]]].
+apply bind_inv in E as [mx [se [Ee E]]].
+apply bind_inv in E as [[] [sf [Ef E]]].
+apply bind_inv in E as [lbls [sg [Eg E]]]; move: E => [= <- <-].
+have [Le_a Hok_a] := mono_set_max _ _ _ _ Ea Hok.
+have [Le_b Hok_b] := mono_new_label _ _ _ Eb Hok_a.
+have [Le_c Hok_c] := mono_set_max_stack_size _ _ _ _ Ec Hok_b.
+have [Le_d Hok_d] : st_le sc sd /\ fv_ok sd.
+  move: Ed; clear -Hok_c.
+  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?] Ed; cbv beta iota in Ed;
+    exact: compile_lam_mono ge _ _ _ _ _ _ _ Ed Hok_c.
+move: Ee => [= Emx Ese]; subst mx se.
+have [Le_f Hok_f] := mono_push_fun _ _ _ _ Ef Hok_d.
+have Ff : cs_funs sf = add_grab (#|fst (decompose_Llam bd)| + 1) l
+                         (ensure_stack_capacity (cs_max sd) body) :: cs_funs sd.
+  by move: Ef => [= <-].
+have [Hlen [Le_g [Hok_g Hall]]] := IH _ _ _ Eg Hok_f.
+split; first by rw /= Hlen.
+split; first by apply: st_le_trans Le_a (st_le_trans _ _ _ Le_b (st_le_trans _ _ _ Le_c
+  (st_le_trans _ _ _ Le_d (st_le_trans _ _ _ Le_f Le_g)))).
+split => // -[|j] d ids b /= Hj.
+- move: Hj => [<-] /= Ebd; exists l, sc, body, sd.
+  split; first done. split; first exact: Hok_c.
+  split; first exact: st_le_trans Le_a (st_le_trans _ _ _ Le_b Le_c).
+  split; first exact: st_le_trans Le_f Le_g.
+  split; first by move: Ed; rw cofix_body_match Ebd.
+  by apply: st_le_funs Le_g _; rw Ff Ebd; left.
+- move=> Hb; have [l1 [st1 [bc [st2 [Hl [Hok1 [Le1 [Le2 [Ec1 Hin]]]]]]]]] := Hall _ _ _ _ Hj Hb.
+  exists l1, st1, bc, st2; split; first exact: Hl. split; first exact: Hok1.
+  split; last by [].
+  exact: st_le_trans (st_le_trans _ _ _ Le_a (st_le_trans _ _ _ Le_b (st_le_trans _ _ _ Le_c
+    (st_le_trans _ _ _ Le_d Le_f)))) Le1.
+Qed.
+
+(** The code of a block of cofixpoints [Lcofix init defs] (well-scoped in
+    [n] variables), as [compile_lam_fix_spec]. *)
+Lemma compile_lam_cofix_spec n cenv init defs sz cont st code st' :
+  wf_lam n (Lcofix init defs) -> fv_ok st ->
+  compile_lam ge cenv (Lcofix init defs) sz cont st = (code, st') ->
+  exists lts lbs FV s2,
+    #|lts| = #|defs| /\ #|lbs| = #|defs| /\
+    size FV = #|fv_rev FV| /\ Forall (fv_in n) (fv_rev FV) /\
+    fv_ok s2 /\ st_le s2 st' /\
+    compile_fv cenv (fv_rev FV) sz (Kclosurecofix (size FV) init lts lbs :: cont) s2 = (code, st') /\
+    forall j d, nth_error defs j = Some d ->
+      (exists l st1 tcode st2,
+         nth_error lts j = Some l /\ fv_ok st1 /\
+         compile_lam ge (comp_env_cofix_type #|defs|) d.1 0 [Kstop] st1 = (tcode, st2) /\
+         (exists new, fv_rev FV = new ++ fv_rev (cs_fv st2)) /\
+         (exists fs, cs_funs s2 = fs ++ cs_funs st2) /\
+         In (Klabel l :: ensure_stack_capacity (cs_max st2) tcode) (cs_funs s2)) /\
+      (exists ids b l st1 body st2,
+         decompose_Llam d.2 = (ids, b) /\
+         nth_error lbs j = Some l /\ fv_ok st1 /\
+         compile_lam ge (comp_env_cofix #|defs| #|ids|) b (#|ids| + 1) (cont_cofix #|ids|) st1
+           = (body, st2) /\
+         (exists new, fv_rev FV = new ++ fv_rev (cs_fv st2)) /\
+         (exists fs, cs_funs s2 = fs ++ cs_funs st2) /\
+         In (add_grab (#|ids| + 1) l (ensure_stack_capacity (cs_max st2) body)) (cs_funs s2)).
+Proof.
+move=> Hwf Hok E.
+move: Hwf => /= /andP [_ /forallb_forall Hdefs].
+have [lts [lbs [s0 [s01 [s1 [s2 [F0 [Fu0 [L0 [Et [Eb [F2 [Fu2 [L2 Ec]]]]]]]]]]]]]] :=
+  compile_lam_cofix_inv _ _ _ _ _ _ _ _ _ E.
+have Hok0 : fv_ok s0 by rw /fv_ok F0.
+have Hwt : forall d, In d defs -> wf_lam n d.1.
+  by move=> [ty bd] Hd; have /= /andP [] := Hdefs _ Hd.
+have [Hlt [Le01 [Hok01 Ht]]] := cofix_type_loop_spec _ _ _ _ _ _ Et Hok0 Hwt.
+have [Hlb [Le1 [Hok1 Hb]]] := cofix_body_loop_spec _ _ _ _ _ Eb Hok01.
+have HT : forall d, In d defs ->
+    pres (Pfv n) (compile_lam ge (comp_env_cofix_type #|defs|) d.1 0 [Kstop]).
+  by move=> d Hd; apply: (compile_lam_pres ge); exact: Hwt.
+have HB : forall d, In d defs -> exists ids b, decompose_Llam d.2 = (ids, b) /\
+    pres (Pfv n) (compile_lam ge (comp_env_cofix #|defs| #|ids|) b (#|ids| + 1)
+                    (cont_cofix #|ids|)).
+  move=> [ty bd] Hd; have /= /andP [_ Hbd] := Hdefs _ Hd.
+  case Ebd: (decompose_Llam bd) => [ids b].
+  exists ids, b; split => //; apply: (compile_lam_pres ge).
+  rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
+  by congr (wf_lam _ _ = true); lia.
+have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
+have H1 := pres_cofix_body_loop ge _ _ _ HB _ _ _ Eb (pres_cofix_type_loop ge _ _ _ HT _ _ _ Et H0).
+have Hok2 : fv_ok s2 by rw /fv_ok F2.
+have [Le2' _] := mono_compile_fv _ _ _ _ _ _ _ Ec Hok2.
+have Hfs : forall st1, st_le st1 s1 -> exists fs, cs_funs s2 = fs ++ cs_funs st1.
+  by move=> st1 [_ [[fs Efs] _]]; exists fs; rw Fu2 Efs.
+exists lts, lbs, (cs_fv s1), s2.
+split; first exact: Hlt. split; first exact: Hlb. split; first exact: Hok1.
+split; first exact: H1. split; first exact: Hok2.
+split; first exact: Le2'. split; first exact: Ec.
+move=> j d Hj; split.
+- have [l [st1 [tc [st2 [Hl [Hok1' [Le_1 [Le_2 [Ec1 Hin]]]]]]]]] := Ht _ _ Hj.
+  have Le_21 := st_le_trans _ _ _ Le_2 Le1.
+  exists l, st1, tc, st2.
+  split; first exact: Hl. split; first exact: Hok1'.
+  split; first exact: Ec1. split; first exact: st_le_fv Le_21.
+  split; first exact: Hfs _ Le_21.
+  by rw Fu2; apply: st_le_funs Le1 _.
+- have [ids [b [Ebd _]]] := HB d (nth_error_In _ _ Hj).
+  have [l [st1 [bc [st2 [Hl [Hok1' [Le_1 [Le_2 [Ec1 Hin]]]]]]]]] := Hb _ _ _ _ Hj Ebd.
+  exists ids, b, l, st1, bc, st2.
+  split; first exact: Ebd. split; first exact: Hl. split; first exact: Hok1'.
+  split; first exact: Ec1. split; first exact: st_le_fv Le_2.
+  split; first exact: Hfs _ Le_2.
+  by rw Fu2.
+Qed.
+
+Lemma Forall2_nth {A B} (P : A -> B -> Prop) l1 l2 :
+  #|l1| = #|l2| ->
+  (forall j a b, nth_error l1 j = Some a -> nth_error l2 j = Some b -> P a b) ->
+  Forall2 P l1 l2.
+Proof.
+elim: l1 l2 => [|a l1 IH] [|b l2] //= [Hl] H; constructor; first exact: (H 0).
+by apply: IH => // j; exact: (H (S j)).
+Qed.
+
+(** The cells CLOSURECOFIX allocates at the end of a store of [n0] cells,
+    for the bodies at the positions [pls]. *)
+Definition cofix_cells (n0 : nat) (pls : list Z) (fvs : list value) (tcs : list codeptr) :
+    list cell :=
+  map (fun lbl => mkCell (Vblock atom_cofix_tag
+                            [Vclos (Cpos lbl) closure_info
+                               (map Vref (seq n0 #|pls|) ++ fvs ++ [Vcodes tcs])]) []) pls.
+
 (** CLOSURECOFIX allocates the cells of the block: the world grows by
-    its cofixpoints. *)
+    the cofixpoints of the block, without arguments. *)
+Lemma cofix_alloc_ok W0 σ ρ defs i0 lbls tcs FVT fvs :
+  store_invW W0 σ -> cofix_code defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i0 defs) ->
+  fv_relW W0 ρ fvs FVT ->
+  store_invW (W0 ++ map (fun j => L.Vcofix ρ defs j []) (seq 0 #|defs|))
+             (σ ++ cofix_cells #|σ| (map lpos lbls) fvs tcs).
+Proof.
+move=> Hinv Hcc Hwf HFV.
+have Hlb : #|lbls| = #|defs| by case: Hcc.
+set Wn := map _ _.
+have HW1 : wle W0 (W0 ++ Wn) by exists Wn.
+apply: (store_invW_app _ _ _ _ Hinv); apply: Forall2_nth.
+  by rw /Wn /cofix_cells !length_map length_seq.
+move=> j a b Ha Hb.
+have Hj : j < #|defs|.
+  by have := nth_error_Some_length Ha; rw /Wn length_map length_seq.
+move: Ha; rw /Wn nth_map_seq // => -[<-].
+move: Hb; rw /cofix_cells !nth_error_map.
+case Hl: (nth_error lbls j) => [lb|] //= [<-].
+exists ρ, defs, j, [], lbls, FVT, fvs, tcs, #|σ|, lb; split => //.
+split; first by constructor.
+split => //.
+split; first by move: Hwf => /= /andP [_ ->]; rw andbT; apply/Nat.ltb_lt.
+split.
+  move=> q k /HFV [v0 [w0 [H1 [H2 H3]]]]; exists v0, w0; do 2 (split => //).
+  exact: vrelW_mono HW1 H3.
+split.
+  move=> k Hk; rw -(store_invW_length _ _ Hinv) nth_error_app2; first lia.
+  by rw (_ : #|W0| + k - #|W0| = k) ?nth_map_seq //; lia.
+by split => //; left; rw /cofix_clos /= length_map Hlb.
+Qed.
+
 Lemma sim_cofix ρ init defs : P_evalA ρ (Lcofix init defs) (L.Vcofix ρ defs init []).
 Proof.
-(* TODO cofix: CLOSURECOFIX; the new cells satisfy the invariant in the world extended with the cofixpoints of the block *)
-Admitted.
+move=> W' HW r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp _.
+have [lts [lbs [FVf [s2 [Hlt [Hlb [Hsize [Hscope [Hok2 [Le2 [Hc2 Hdefs]]]]]]]]]]] :=
+  compile_lam_cofix_spec #|ρ| r init defs sz cont st code st' Hwf Hok Hc.
+have Hfuns2 := funs_le _ _ Le2 Hfuns.
+have Hcc : cofix_code defs lbs (map Cpos (map lpos lts)) (rev (fv_rev FVf)).
+{ split; first done.
+  split.
+    move=> q j Hq.
+    have Hin : In (FVrel j) (fv_rev FVf) by apply/in_rev; rw -rev_eq; exact: nth_error_In Hq.
+    by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+  split.
+  - move=> j ty bd Hd.
+    have [_ [ids [b [l [st1 [body [st2 [Eb [Hl [Ok1 [Ec [[new Enew] [[fs Efs] Hin]]]]]]]]]]]]] :=
+      Hdefs j _ Hd.
+    exists ids, b, l, st1, body, st2, (cs_max st2); do 4 (split => //).
+    split; first by exists (rev new); rw Enew !rev_eq List.rev_app_distr.
+    split; last exact: Hfuns2 _ Hin.
+    by move=> seg Hs; apply: Hfuns2; rw Efs; apply/in_or_app; right.
+  - move=> j ty bd Hd.
+    have [[l [st1 [tcode [st2 [Hl [Ok1 [Ec [[new Enew] [[fs Efs] Hin]]]]]]]]] _] := Hdefs j _ Hd.
+    exists l, st1, tcode, st2, (cs_max st2).
+    split; first by rw !nth_error_map Hl.
+    split; first done.
+    split; last split; first split.
+    + by exists (rev new); rw Enew !rev_eq List.rev_app_distr.
+    + by move=> seg Hs; apply: Hfuns2; rw Efs; apply/in_or_app; right.
+    + done.
+    + have [q Hq] := Hfuns2 _ Hin.
+      by have [-> ?] := placed_lbl _ _ _ Hq. }
+have Hinit : init < #|map lpos lbs|.
+  by rw length_map Hlb; move: Hwf => /= /andP [/Nat.ltb_lt].
+have Hlts : #|lts| = #|lbs| by rw Hlt Hlb.
+set Wn := map (fun j => L.Vcofix ρ defs j []) (seq 0 #|defs|).
+have HW1 : wle W' (W' ++ Wn) by exists Wn.
+have Hvr : vrelW (W' ++ Wn) (L.Vcofix ρ defs init []) (Vref (#|r_store R| + init)).
+  rw -(store_invW_length _ _ Hinv); apply: vr_cofix; rw nth_error_app2; first lia.
+  rw (_ : #|W'| + init - #|W'| = init); first lia.
+  by rw /Wn nth_map_seq //; move: Hinit; rw length_map Hlb.
+have Hnr := npops_sp _ _ _ _ _ _ Henv Hnp.
+case Efv: (fv_rev FVf) Hc2 Hscope Hsize Hcc => [|d0 l0] Hc2 Hscope Hsize Hcc.
+- move: Hc2 => [Ec Es]; subst code st'.
+  have [q [Eq Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm erefl.
+  have [Hd Hpl'] := decode_closurecofix ge c gd lpos _ _ _ _ _ _ Hlts Hpl.
+  subst s.
+  have HFV : fv_relW W' ρ [] (rev (@nil fv_elem)) by move=> q0 j; rw rev_eq /= nth_error_nil.
+  set σ1 := r_store R ++ cofix_cells #|r_store R| (map lpos lbs) [] (map Cpos (map lpos lts)).
+  apply: (finish_stepW W' (W' ++ Wn) _ _ _ (at_pc (Cpos (q + isize (emit_instr
+             (Kclosurecofix (size FVf) init lts lbs))))
+             (set_store (set_accu R (Vref (#|r_store R| + init))) σ1)) R _ σ1 HW1 _
+             (matchk_at _ _ _ _ _ _ _ Hpl') Hvr _ Hnr).
+  + apply: star_one; last dyn_safe_tac.
+    rw /at_pc /=; move: Hd; rw Hsize => Hd.
+    exact: (SR_closurecofix _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hd Hinit erefl).
+  + exact: cofix_alloc_ok Hinv Hcc Hwf HFV.
+- have Hj : Forall (fun d => let 'FVrel j := d in 1 <= j) (d0 :: l0).
+    apply/Forall_forall => -[j] Hin.
+    by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+  have [ws [wl [s' [Hs [Hf Hm']]]]] := compile_fv_run _ _ _ _ _ _ _ _ _ _ _ _ Hc2
+    ltac:(discriminate) Hj Hok2 Hpre Hcenv Henv Hm.
+  have [q [Eq Hpl]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm' erefl.
+  have [Hd Hpl'] := decode_closurecofix ge c gd lpos _ _ _ _ _ _ Hlts Hpl.
+  subst s'.
+  have Hlen : size FVf = #|wl :: List.rev ws|.
+    by rw Hsize (Forall2_length Hf) length_app /= List.length_rev; lia.
+  have HFV : fv_relW W' ρ (wl :: List.rev ws) (rev (d0 :: l0)).
+    move=> q0 j; rw rev_eq => Hq.
+    have Hf' := Forall2_rev _ _ _ _ _ Hf.
+    rw List.rev_app_distr in Hf'.
+    have [w0 [Hw0 [v [Hv Hvw]]]] := Forall2_nth_error_Some _ _ Hf' Hq.
+    by exists v, w0.
+  set σ1 := r_store R ++ cofix_cells #|r_store R| (map lpos lbs) (wl :: List.rev ws)
+              (map Cpos (map lpos lts)).
+  apply: (finish_stepW W' (W' ++ Wn) _ _ _ (at_pc (Cpos (q + isize (emit_instr
+             (Kclosurecofix (size FVf) init lts lbs))))
+             (set_store (set_accu R (Vref (#|r_store R| + init))) σ1)) R _ σ1 HW1 _
+             (matchk_at _ _ _ _ _ _ _ Hpl') Hvr _ Hnr).
+  + apply: (star_trans _ _ _ _ _ Hs); apply: star_one; last dyn_safe_tac.
+    rw /at_pc /=; move: Hd; rw Hlen => Hd.
+    exact: (SR_closurecofix _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hd Hinit
+              (pop_vals_map (wl :: List.rev ws) _)).
+  + exact: cofix_alloc_ok Hinv Hcc Hwf HFV.
+Qed.
 
 (** A match whose scrutinee is a cofixpoint: SWITCH sends the
     accumulator to MAKESWITCHBLOCK, which forces it and comes back to the
