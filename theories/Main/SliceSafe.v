@@ -58,26 +58,41 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
 
-(** The static conditions of CLOSURECOFIX ([SafeCofix.l2_instr_co]: the
-    labels of its tables are in the code, its sizes fit an [int]) hold at
+(** The dynamic condition of [SafeCofix.l2_instr_co] for MAKESWITCHBLOCK
+    and PROJ: an accumulator whose atom is a cofixpoint atom has at most
+    [2^31 - 2] arguments (forcing it, the C passes [nargs + 1] to
+    [rocq_ensure_stack] as an [int]). Nothing in the code bounds it; it is
+    a hypothesis on the run ([vm_safe_co_compiled]), as [Hnocofix] is for
+    [vm_safe_full_compiled]. *)
+Definition co_args_ok (s : state) : Prop :=
+  forall atom args, sfield (st_store s) (st_accu s) 2 = Some atom ->
+    tag_of atom = Some atom_cofix_tag -> accu_args (st_store s) (st_accu s) = Some args ->
+    (Z.of_nat (length args) <= 2 ^ 31 - 2)%Z.
+
+(** The conditions of the cofixpoint handlers that L2 does not check
+    ([SafeCofix.l2_instr_co]). The static ones, of CLOSURECOFIX (the
+    labels of its tables are in the code, its sizes fit an [int]), hold at
     the instruction boundaries of code that passes the static check of
     Machine/CodeBound.v, as [Safe.l2_ok_of_bound] for the other
     instructions: [CodeBound.binv_star] puts the pc in [B],
     [CodeBound.lcheck] at a CLOSURECOFIX puts the labels of its two
     tables in [B], hence in the code, and [Boundary.prog_small] bounds its
     operands. As for [Safe.l2_ok_of_bound], the run is safe (the
-    instruction decodes). *)
+    instruction decodes). The dynamic one, of MAKESWITCHBLOCK and PROJ,
+    is [co_args_ok] on the run ([Hargs]). *)
 Lemma l2_co_ok_of_bound (B : Z -> bool) prog gd s0 :
   (forall q, B q = true -> CodeBound.lcheck B prog q) ->
   (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
   Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
   VMC.Refine.Sim.safe prog gd s0 ->
+  (forall s, star prog gd s0 s -> co_args_ok s) ->
   forall s, star prog gd s0 s -> SafeCofix.l2_co_ok prog s.
 Proof.
-move=> Hc Hr Hs Hgd Hb0 Hsafe s Hst op p Hpc Hop.
+move=> Hc Hr Hs Hgd Hb0 Hsafe Hargs s Hst op p Hpc Hop.
 have Hb := CodeBound.binv_star B prog gd Hc Hgd _ _ Hb0 Hst.
 have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
-case: op Hop => Hop; rw /SafeCofix.l2_instr_co //.
+have Ha := Hargs s Hst.
+case: op Hop => Hop; rw /SafeCofix.l2_instr_co //; try exact: Ha.
 have [o Ho] := Hsafe s Hst.
 move: (step_sound _ _ _ _ Ho); rw /step Hpc.
 case Hd: decode => [[i p']|] // _.
@@ -112,7 +127,8 @@ Hypothesis (Hgdc : const_gd_ok ge).
 
 (** The hypothesis of a loop with the cofixpoint handlers
     ([LoopCofix.vm_safe_co]): no restriction on the instructions of the
-    run. The run starts with a store [sto] of cells, described by the
+    run, but a bound on the arguments of a forced cofixpoint accumulator
+    ([Hargs], [co_args_ok]). The run starts with a store [sto] of cells, described by the
     world [W] and placed in the heap by the location map [m]. *)
 Theorem vm_safe_co_compiled gdp cap t σ T lam ρ v sp a envv x W sto m σ0
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
@@ -135,7 +151,9 @@ Theorem vm_safe_co_compiled gdp cap t σ T lam ρ v sp a envv x W sto m σ0
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
     (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
-    (Hx0 : (x <= length sp)%nat) :
+    (Hx0 : (x <= length sp)%nat)
+    (Hargs : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s ->
+       co_args_ok s) :
   LoopCofix.vm_safe_co (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have Hcc := ccode_soundness Σ wfΣ.
@@ -162,7 +180,7 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
 have Hco := l2_co_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
-  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'.
+  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hargs.
 exact: (SafeCofix.vm_safe_co_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hco Hacc).
