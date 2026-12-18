@@ -11,6 +11,11 @@ From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
+From VMC.Repr Require Import ModelCofix.
+From VMC.Repr Require Import ModelExt.
+From VMC.Repr Require Import ModelY.
+From VMC.Repr Require Import ModelFix.
+From VMC.Repr Require Import ModelCofix.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
@@ -25,6 +30,8 @@ From VMC.Repr Require Import RulesSave.
 From VMC.Repr Require Import RulesMsb.
 From VMC.Repr Require Import RulesAccu.
 From VMC.Repr Require Import RulesProj.
+From VMC.Repr Require Import RulesForce.
+From VMC.Repr Require Import RulesCoStep.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_ext.c]. *)

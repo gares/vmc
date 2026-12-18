@@ -115,14 +115,19 @@ point, and PCUIC reduction is the end.
    - The dispatch loop `rocq_interprete_slice`
      ([c/src/vm_slice.c](c/src/vm_slice.c)) keeps the invariant "the memory
      represents a state reached from the initial one". When it returns `r`,
-     the run `rtc vm_step_full σ0 σ1` reaches a state `σ1` that is `final`
-     with result `r`. Between handler steps, `vm_step_full` also allows
-     collections.
-   - The loop requires `vm_safe_full` of the initial state
-     ([Repr/Loop.v](theories/Repr/Loop.v)): every reachable state is final
-     or makes a handler step of a verified opcode, with enough free stack
-     words. This is what makes the `default` case, which handles the
-     unverified opcodes, unreachable.
+     the run `rtc vm_step_co σ0 σ1` of the machine with cofixpoints
+     ([Repr/ModelCofix.v](theories/Repr/ModelCofix.v)) reaches a state `σ1`
+     that is `final` with result `r`. Between handler steps, `vm_step_co`
+     also allows collections.
+   - The loop requires `vm_safe_co` of the initial state
+     ([Repr/LoopCofix.v](theories/Repr/LoopCofix.v)): every reachable state
+     is final or makes a handler step of a verified opcode, with enough free
+     stack words. This is what makes the `default` case, which handles the
+     unverified opcodes, unreachable. The hypothesis `vm_safe_full` of the
+     machine without cofixpoints ([Repr/Loop.v](theories/Repr/Loop.v))
+     implies it (`vm_safe_full_co`), and then the run of the loop, which its
+     postcondition also gives with its ghost capacity (`reach`), is a run
+     `rtc vm_step_full σ0 σ1` of the full machine (`reach_full`).
    - The memory is described with logical blocks that never move, plus an
      address map. The OCaml runtime (allocation, collections, stack checks)
      is given by trusted specifications in
@@ -263,7 +268,7 @@ Every directory of the development has a `README.md` with one line per file.
 | L3 → L2: refinement | [theories/Refine/](theories/Refine/README.md) |
 | Composition and main theorems | [theories/Main/](theories/Main/README.md) |
 | Executable checkers for testing | [theories/Test/](theories/Test/README.md) |
-| L4: RefinedC's generated proofs | [c/src/proofs/vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md) |
+| L4: RefinedC's generated proofs | [c/src/proofs/vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_cofix/](c/src/proofs/vm_cofix/README.md), [vm_force/](c/src/proofs/vm_force/README.md) |
 | Differential tests and benchmarks | [tools/difftest/conv/](tools/difftest/conv/README.md), [conv3/](tools/difftest/conv3/README.md), [corpus/](tools/difftest/corpus/README.md), [model/](tools/difftest/model/README.md), [upstream/](tools/difftest/upstream/README.md), [tools/vmbuild/bench/](tools/vmbuild/bench/README.md) |
 
 ### L4: the C code (`c/`)
@@ -273,8 +278,10 @@ Every directory of the development has a `README.md` with one line per file.
 | [c/src/vm_slice.c](c/src/vm_slice.c) | The dispatch loop `rocq_interprete_slice` and its specification; the first handlers verified (`step_<OP>` for ACC*, PUSH, APPLY*, GRAB, RETURN, CLOSURE, MAKEBLOCK*, SWITCH, ACCUMULATE, STOP) |
 | [c/src/vm_ext.c](c/src/vm_ext.c), [vm_ext.h](c/src/vm_ext.h) | The other handlers (stack, environment, applications, blocks, MAKESWITCHBLOCK, MAKEACCU, PROJ, …) |
 | [c/src/vm_fix.c](c/src/vm_fix.c), [vm_fix.h](c/src/vm_fix.h) | Fixpoints: CLOSUREREC, GRABREC, OFFSETCLOSURE* |
+| [c/src/vm_cofix.c](c/src/vm_cofix.c), [vm_cofix.h](c/src/vm_cofix.h) | Cofixpoints: CLOSURECOFIX, SETFIELD |
+| [c/src/vm_force.c](c/src/vm_force.c), [vm_force.h](c/src/vm_force.h) | Forcing a cofixpoint: the cofixpoint cases of MAKESWITCHBLOCK and PROJ |
 | [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
-| `c/src/proofs/{vm_slice,vm_ext,vm_fix}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
+| `c/src/proofs/{vm_slice,vm_ext,vm_fix,vm_cofix,vm_force}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |
 
 ## What is trusted
@@ -292,8 +299,12 @@ them; the next one says how each is tested.
   check by reading, and they are tested against the real code.
 - **The OCaml runtime is specified, not verified.**
   - The functions the interpreter calls (`rocq_alloc_small`, `caml_alloc_shr`,
-    `caml_initialize`, `rocq_check_stack`, `rocq_ensure_stack`) have trusted
-    RefinedC specifications in [c/src/vm_state.h](c/src/vm_state.h).
+    `caml_initialize`, `caml_modify`, `rocq_check_stack`, `rocq_ensure_stack`)
+    have trusted RefinedC specifications in
+    [c/src/vm_state.h](c/src/vm_state.h). `caml_modify`, the write of a field
+    of a block (CLOSURECOFIX and SETFIELD), is specified as a plain
+    assignment: the generational collector (its remembered set) is not
+    modelled.
   - An allocation may run a garbage collection, which can move blocks in
     memory. The trusted model of this moving collector is in
     [Repr/GC.v](theories/Repr/GC.v). It follows the approach of

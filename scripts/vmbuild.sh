@@ -100,7 +100,7 @@ cmp "$gen/rocq_arity.h" "$repo/c/src/rocq_arity.h"
 # The verified files the build compiled are c/src's (not stale _build copies);
 # in the audit build, apart from the lines it adds, marked /* VMC audit */.
 case "$variant" in stock|switch) ;; *)
-  for f in vm_slice.c vm_ext.c vm_fix.c vm_ext.h vm_fix.h vm_state.h vm_runtime.h; do
+  for f in vm_slice.c vm_ext.c vm_fix.c vm_force.c vm_ext.h vm_fix.h vm_force.h vm_state.h vm_runtime.h; do
     grep -vF '/* VMC audit */' "$gen/$f" | cmp - "$repo/c/src/$f"
   done ;;
 esac
@@ -111,7 +111,7 @@ cflags="$(run ocamlfind ocamlc -config | sed -n 's/^ocamlc_cflags: //p') $(run o
 cc="$(run ocamlfind ocamlc -config | sed -n 's/^c_compiler: //p')"
 ocamlinc="$(run ocamlfind ocamlc -where)"
 files="rocq_interp.c rocq_fix_code.c"
-case "$variant" in hybrid|hybrid-lto) files="$files vm_slice.c vm_ext.c vm_fix.c" ;; esac
+case "$variant" in hybrid|hybrid-lto) files="$files vm_slice.c vm_ext.c vm_fix.c vm_force.c" ;; esac
 {
   echo "C compiler: $($cc --version | head -1); flags: $cflags -Wall -Wextra -Wno-attributes"
   for f in $files; do

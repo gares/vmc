@@ -30,7 +30,7 @@ depending on the workload.
   to prove. RefinedC has no computed `goto`, so the verified loop cannot use
   threaded code.
 - **Trusted:** the OCaml runtime calls (`rocq_alloc_small`, `caml_alloc_shr`,
-  `caml_initialize`), the stack check and reallocation (`rocq_check_stack`,
+  `caml_initialize`, `caml_modify`), the stack check and reallocation (`rocq_check_stack`,
   `rocq_ensure_stack`, `realloc_rocq_stack`), and the C compiler. The full
   list is in [README.theorems.md](../README.theorems.md#what-is-trusted)
   and in `DISCREPANCIES.md`.
