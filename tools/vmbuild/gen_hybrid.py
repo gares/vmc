@@ -26,8 +26,9 @@ BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
                   bytecode stay opcode numbers, as the switch expects).
   dune            (hybrid) upstream's, plus a foreign_stubs stanza compiling
                   the verified files.
-  vm_slice.c vm_ext.c vm_ext.h vm_fix.c vm_fix.h vm_force.c vm_force.h
-  vm_state.h vm_runtime.h
+  vm_slice.c vm_ext.c vm_ext.h vm_fix.c vm_fix.h vm_cofix.c vm_cofix.h
+  vm_force.c vm_force.h vm_state.h vm_runtime.h
+                  copied unchanged.
   refinedc.h      (hybrid) copied unchanged (rocq_instruct.h and
                   rocq_arity.h are not copied: dune generates them, and the
                   build script checks they equal c/src's).
@@ -44,10 +45,10 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  -flto (an env stanza in Rocq's root dune file, written
                  from ROOT_DUNE_IN to ROOT_DUNE_OUT), so that GCC can inline
                  the step functions of vm_slice.c / vm_ext.c / vm_fix.c /
-                 vm_force.c into
-                 rocq_interprete at link time.
+                 vm_cofix.c / vm_force.c into rocq_interprete at link time.
   hybrid-inline  one translation unit: rocq_interp.c #includes vm_slice.c,
-                 vm_ext.c, vm_fix.c and vm_force.c (the macros they define are saved and
+                 vm_ext.c, vm_fix.c, vm_cofix.c and vm_force.c (the macros
+                 they define are saved and
                  restored around the #include with push_macro/pop_macro,
                  so upstream's code keeps OCaml's). Every function they
                  define, and the trusted functions, is first declared
@@ -89,8 +90,9 @@ same verified sources (compiled unchanged) and the same glue semantics:
 
 Mode audit is hybrid-regs, plus a check that no code outside the verified
 handlers runs: every opcode whose case still runs upstream's handler (the
-opcodes the verified dispatch loop does not handle: cofixpoints, SETFIELD,
-SUBSTINSTANCE, primitive integers and floats) first call
+opcodes the verified dispatch loop does not handle: SUBSTINSTANCE,
+primitive integers and floats; cofixpoints, CLOSURECOFIX, SETFIELD and the
+cofixpoint cases of MAKESWITCHBLOCK and PROJ are verified) first call
 vmc_audit_unverified, which prints "VMC AUDIT: unverified code executed: NAME"
 on stderr and aborts. A proof that compiles on this build ran only verified
 handlers. The inserted lines end in the comment VMC_AUDIT_MARK, so that
@@ -106,8 +108,9 @@ import sys
 
 # The verified files (c/src) the builds compile; VERIFIED_C are the .c files,
 # in the order of their #include (hybrid-inline and after).
-VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c", "vm_force.c"]
-VERIFIED_FILES = VERIFIED_C + ["vm_ext.h", "vm_fix.h", "vm_force.h", "vm_state.h", "vm_runtime.h"]
+VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c", "vm_cofix.c", "vm_force.c"]
+VERIFIED_FILES = VERIFIED_C + ["vm_ext.h", "vm_fix.h", "vm_cofix.h", "vm_force.h", "vm_state.h",
+                               "vm_runtime.h"]
 
 
 def die(msg):
@@ -354,9 +357,10 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "/* ==== VMC hybrid (tools/vmbuild/gen_hybrid.py) ====",
             "   The machine state of the verified handlers (c/src/vm_state.h, RefinedC",
             "   annotations removed; same declaration otherwise), the verified step",
-            "   functions (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_force.c, compiled unchanged in",
-            "   their own translation units), and the trusted functions they call,",
-            "   implemented here with upstream's own macros. */",
+            "   functions (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c,",
+            "   compiled unchanged in their own translation units), and the trusted",
+            "   functions they call, implemented here with upstream's own macros",
+            "   (caml_alloc_shr, caml_initialize and caml_modify are OCaml's). */",
             "",
             struct,
             "",
@@ -369,8 +373,8 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         head = [
             "",
             "/* ==== VMC %s (tools/vmbuild/gen_hybrid.py) ====" % mode,
-            "   The verified handlers (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_force.c, sha256 of",
-            "   the verified files: %s)" % digest,
+            "   The verified handlers (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c,",
+            "   vm_force.c; sha256 of the verified files: %s)" % digest,
             "   are #included below, in this translation unit, unchanged. Their",
             "   functions and the trusted functions are first declared static inline",
             "   always_inline, so that they are inlined into rocq_interprete as",
@@ -597,9 +601,9 @@ def gen_dune(dune, mode):
         # ALIGN_FLAGS: see its definition. extra_deps: dune does not see the #include of .c files; without it
         # _build keeps the copies of the first build (stale verified code).
         return dune.replace(stanza, stanza[:-2] + (
-            "\n  ; VMC %s: rocq_interp.c #includes vm_slice.c, vm_ext.c, vm_fix.c, vm_force.c\n"
+            "\n  ; VMC %s: rocq_interp.c #includes %s\n"
             "  -Wno-attributes -I .%s)\n  (extra_deps %s))"
-            % (mode, "".join(" " + f for f in ALIGN_FLAGS + os.environ.get("VMC_CFLAGS", "").split()),
+            % (mode, ", ".join(VERIFIED_C), "".join(" " + f for f in ALIGN_FLAGS + os.environ.get("VMC_CFLAGS", "").split()),
                " ".join(VERIFIED_C))), 1)
     extra = ("\n ; VMC hybrid: the verified handlers (c/src), compiled unchanged; GCC\n"
              " ; ignores their RefinedC annotations (C2x attributes), hence\n"
@@ -608,9 +612,9 @@ def gen_dune(dune, mode):
              " ; library built from them).\n"
              " (foreign_stubs\n"
              "  (language c)\n"
-             "  (names vm_slice vm_ext vm_fix vm_force)\n"
+             "  (names VMC_NAMES)\n"
              "  (flags :standard (:include %{project_root}/config/dune.c_flags) -Wno-attributes\n"
-             "   -I .))")
+             "   -I .))").replace("VMC_NAMES", " ".join(f[:-2] for f in VERIFIED_C))
     dune = dune.replace(stanza, stanza + extra, 1)
     if mode == "hybrid-lto":
         flags = "(:include %{project_root}/config/dune.c_flags)"

@@ -212,7 +212,9 @@ ratio to the unaligned default `rst`):
   depend on a hand-kept list.
 - **`nocofix`**: `rocq_makeswitchblock_cofix` left out of line. Inlining it
   (the default now) removes the last call out of `rocq_interprete` and 50
-  instructions, and changes nothing measurable (0.98–1.01×).
+  instructions, and changes nothing measurable (0.98–1.01×). (Since the
+  cofixpoint cases are verified, `vm_force.c`, they are inlined like every
+  verified function and the experiment is gone.)
 - **Alignment.** The unaligned `rst` build was 12% (`church`) and 18%
   (`int63`) slower than `switch`, the earlier `hybrid-regs` not. `perf stat`
   on `int63.v`: the same branches and branch misses, 8% *fewer*
@@ -275,7 +277,8 @@ state struct.
 | The generated glue in the fast builds: register↔struct copies, and the rooting of `global_data`/`atom_tbl` (in `nosync`/`regs` the struct's copies are not GC roots: trusted invariant: a handler on this struct reads them only before its first call that may collect, checked by hand for GETGLOBAL, PUSHGETGLOBAL, MAKESWITCHBLOCK; the generator finds the other readers, today MAKEACCU, and runs them on a rooted struct) | **Could be verified.** Either prove the glue, or make the verified loop itself the production interpreter so there is no glue | None, it compiles away (rooting the main struct instead would cost 0–16%) |
 | The verified dispatch loop (range tree) used as the real interpreter | **Could be measured and adopted.** Not measured yet: the builds above run upstream's `switch` loop calling the verified handlers | Unknown; probably close to `switch` once inlined |
 | Fixpoints | **Verified** (`vm_fix.c`); run by the 9.3.1 builds | None: included in the 9.3.1 `hybrid-regs` row |
-| Cofixpoints, primitive integers and floats | **To be verified**; they run upstream's code today | None expected: the same per-handler pattern |
+| Cofixpoints | **Verified** (`vm_cofix.c`: CLOSURECOFIX, SETFIELD; `vm_force.c`: the cofixpoint cases of MAKESWITCHBLOCK and PROJ); run by the builds since 2026-12-18 | Not measured separately (none expected: the same per-handler pattern) |
+| Primitive integers and floats | **To be verified**; they run upstream's code today | None expected: the same per-handler pattern |
 | Threaded code (computed `goto`, labels as values) | **Out of reach.** Caesium and RefinedC have no labels-as-values. The equivalence "threaded dispatch = `switch` dispatch" is a trusted assumption | 3–26% at 9.3.1 (stock against `switch`) |
 | Register pinning (`register … asm("%r15")`) | **Out of reach, and harmless:** Caesium has no register variables. It lives only in the glue, and has no semantic content | Included in the `regs` row |
 | Floating-point handlers | **Out of reach of the C proof:** Caesium has no floats. Planned as trusted specs against SpecFloat | Not measured |
@@ -297,7 +300,7 @@ WORKLOADS="binary church list_sort open_terms" RUNS=7 scripts/vmbench.sh switch 
 opam install --switch=. coq-fourcolor     # once
 RUNS=3 JOBS=8 scripts/vmbench-fourcolor.sh stock hybrid-regs
 scripts/vmbuild.sh audit && RUNS=1 JOBS=8 scripts/vmbench-fourcolor.sh audit
-# experiments: build hybrid-regs with VMC_GLUE=rootall|nocofix or
+# experiments: build hybrid-regs with VMC_GLUE=rootall or
 # VMC_CFLAGS=..., then rename $VMBUILD/prefix-hybrid-regs to keep it
 ```
 
