@@ -403,11 +403,11 @@ Theorem type_reentry_l3 lam gdp acc ci ρ pt brs wacc z sw v rest σ0 σ1 r
     (Hz : vswitch_of z = Some sw) (Hev : eval_ok G ρ pt v)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (type_state sw rest))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (type_state sw rest))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+  exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
 have [s' [Hs [Hh Hv]]] := type_reentry ge _ _ _ ak G Hcs acc ci ρ pt brs wacc z sw v rest Har Hz Hev.
 exists (st_accu s'); split => //.
@@ -429,11 +429,11 @@ Theorem branch_reentry_l3 lam gdp acc ci ρ pt brs wacc z sw tc stop popstop a v
     (Hrs : run_switch_ok G ρ brs a v) (Ha : vrelP a warg)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (branch_state stop popstop sw tc warg rest))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (branch_state stop popstop sw tc warg rest))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+  exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
 have [s' [Hs [Hh Hv]]] := branch_reentry ge _ _ _ ak G Hcs acc ci ρ pt brs wacc z sw tc stop popstop a v
   warg rest Har Hz Htc Hstop Hpopstop Hrs Ha.
@@ -452,11 +452,11 @@ Theorem type_reentry_sl_l3 sl lam gdp acc ci ρ pt brs wacc z sw v rest σ0 σ1 
     (Hz : vswitch_of z = Some sw) (Hev : eval_sl G sl ρ pt v)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (type_state sw rest))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (type_state sw rest))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+  exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
 have [s' [Hs [Hh Hv]]] := type_reentry_sl ge _ _ _ ak sl G Hcs acc ci ρ pt brs wacc z sw v rest Har Hz Hev.
 exists (st_accu s'); split => //.
@@ -477,11 +477,11 @@ Theorem branch_reentry_sl_l3 sl lam gdp acc ci ρ pt brs wacc z sw tc stop popst
     (Hrs : run_switch_sl G sl ρ brs a v) (Ha : vrelP a warg)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0 (branch_state stop popstop sw tc warg rest))
+    (Hload : Repr.repr_state acc_pc fw Repr.no_cells σ0 (branch_state stop popstop sw tc warg rest))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
     (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+  exists w, Repr.repr_val acc_pc fw Repr.no_cells (Model.st_heap σ1) w r /\ vrelP v w.
 Proof.
 have [s' [Hs [Hh Hv]]] := branch_reentry_sl ge _ _ _ ak sl G Hcs acc ci ρ pt brs wacc z sw tc stop popstop
   a v warg rest Har Hz Htc Hstop Hpopstop Hrs Ha.

@@ -75,6 +75,10 @@ Definition not_cell (m : locmap) (b : blk) : Prop := ∀ l, m !! l ≠ Some b.
 Lemma not_cell_empty b : not_cell ∅ b.
 Proof. move=> l. by rw lookup_empty. Qed.
 
+(** The empty location map: the L2 store has no cell (the runs that build
+    no cofixpoint; Main/ works there, see Main/World0.v). *)
+Definition no_cells : locmap := ∅.
+
 Section repr.
   Context (acc_pc : Z) (fw : nat → word).
 
@@ -535,3 +539,10 @@ Arguments repr_vals_weaken {_ _ _ _ _ _ _}.
 Arguments repr_item_weaken {_ _ _ _ _ _ _}.
 Arguments repr_stack_weaken {_ _ _ _ _ _ _}.
 Arguments repr_state_weaken {_ _ _ _ _ _}.
+(* The location map of the projections is implicit. *)
+Arguments rs_pc _ _ {_} _ _ _.
+Arguments rs_stack _ _ {_} _ _ _.
+Arguments rs_accu _ _ {_} _ _ _.
+Arguments rs_env _ _ {_} _ _ _.
+Arguments rs_extra _ _ {_} _ _ _.
+Arguments rs_store _ _ {_} _ _ _.

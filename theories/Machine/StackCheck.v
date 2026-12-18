@@ -1224,8 +1224,7 @@ Qed.
 
 Lemma decode_check_bump c p op i p' n n' cap :
   fetch c p = Some (Z.of_nat (opcode_number op)) -> decode c (Cpos p) = Some (i, p') ->
-  (((op = MAKESWITCHBLOCK \/ op = PROJ) -> (n' <= n)%nat) ->
-   instr_bump i n n' cap = check_bump op (if fetch c (p + 1) is Some sz then sz else 0) n n' cap) /\
+  instr_bump i n n' cap = check_bump op (if fetch c (p + 1) is Some sz then sz else 0) n n' cap /\
   (i = Irestart -> op = RESTART).
 Proof.
 move=> Hf. rw /decode Hf opcode_of_word_number'.
@@ -1237,7 +1236,6 @@ destruct op; cbn iota beta zeta;
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
          end;
   move=> H; try discriminate H; injection H as <- <-; split=> //=.
-all: by move=> Hn; have /Nat.ltb_ge -> : (n' <= n)%nat by apply: Hn; auto.
 Qed.
 
 (** Only MAKESWITCHBLOCK and PROJ force a cofixpoint. *)

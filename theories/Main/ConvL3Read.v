@@ -188,7 +188,7 @@ Definition rs_arel (R : rside) (sl : nat -> Prop) : atom -> Values.value -> Prop
   arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
 
 Definition rrepr (R : rside) (h : heap) : Values.value -> Model.word -> Prop :=
-  Repr.repr_val (rs_acc R) (rs_fw R) h.
+  Repr.repr_val (rs_acc R) (rs_fw R) Repr.no_cells h.
 
 (** [w] in [h] reads as the L1 value [v]. *)
 Definition rreads (R : rside) (sl : nat -> Prop) (h : heap) (w : Model.word) (v : value) : Prop :=
