@@ -449,7 +449,7 @@ Proof.
 move=> Hs [x [Hx Hv]] Hw; case: d Hw => // w0 cf0 o Hw ρ defs i args Ev; subst v.
 inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht]; subst.
 move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl]; subst.
+inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl|]; subst.
 inversion Hx as [| | | | | | | | |l' b' Hlb]; subst.
 have [cl0 [wa [ws [Hcl0 [Hb' [Hwat Hws]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
