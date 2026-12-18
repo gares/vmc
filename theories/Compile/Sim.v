@@ -2310,6 +2310,45 @@ move=> [_ [El [_ [_ [_ [_ [H5 _]]]]]]]. rw El.
 by match type of H5 with fetch c ?a = _ => replace (q + 1 + 4)%Z with a by lia end.
 Qed.
 
+(** Entering a function value whose code is ACCUMULATE: the function is
+    an accumulator, whose atom is not a cofixpoint atom, or a cell (the
+    other closures start with other instructions). *)
+Lemma vrel_accu_env_ok v w a args stk σ p :
+  vrel v w -> decode c (st_pc (entry a w args stk σ)) = Some (Iaccumulate, p) ->
+  accu_env_ok (st_env (entry a w args stk σ)).
+Proof.
+case; cbn [entry st_pc st_env code_val].
+- by move=> t _ cp info fs.
+- by move=> t vs ws _ _ _ cp info fs; rw /block_val; case: Nat.ltb.
+- move=> ρ n b lbl FVT fvs Hfc Hwf _ Hd.
+  by move: (fun_entry_decode _ _ _ _ _ Hfc Hwf); rw /plain Hd.
+- move=> ρ n b vs lbl FVT fvs0 ws [st [body [st' [mx [_ [_ [_ [[q Hpl] [_ Hn]]]]]]]]]
+    Hwf Hn0 Hvs _ Hf Hd.
+  have Hlen : #|vs| <> 0 by case: (vs) Hvs.
+  have [_ H2] := add_grab_layout _ _ _ _ Hpl.
+  have [Hd1 _] := H2 ltac:(lia).
+  by rw Hd1 in Hd.
+- move=> a0 args0 wa ws Ha _ _ cp info fs [_ _ <-].
+  by exists wa, ws; split => //; case: Ha.
+- by move=> ρ defs i lbls FVT fvs0 tcs _ _ _ _ cp info fs; rw /fixv.
+- move=> ρ defs i args0 lbls FVT fvs0 tcs ws d l Hfc Hwf _ Hd0 Hl Hne Hr Hf Hd.
+  have [ids [b [l' [_ [Hl' [_ [_ H4]]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd0 _ Hwf.
+  rw Hl in Hl'; case: Hl' => El; subst l'.
+  have Hd1 : decode c (Cpos (lpos l - 1)) = Some (Irestart, lpos l).
+    by apply: H4; case: (args0) Hne Hr => //= *; lia.
+  by rw Hd1 in Hd.
+- move=> ρ defs i lbls FVT fvs0 tcs d ids b l n vs ws Hfc Hwf _ Hd0 Hb Hl Hn Hn0 Hvs Hf Hd.
+  have [ids0 [b0 [l' [_ [Hl' [_ [Hd2 _]]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd0 _ Hwf.
+  rw Hl in Hl'; case: Hl' => El; subst l'.
+  by rw Hd2 in Hd.
+- by move=> n0 cps env j p0 q _ _ _ _ cp info fs.
+- move=> ρ defs i lbls FVT fvs0 tcs d ids b l n vs ws k cps Hfc Hwf _ Hd0 Hb Hl Hn Hn0 Hf _ Hd.
+  have [ids0 [b0 [l' [_ [Hl' [_ [Hd2 _]]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd0 _ Hwf.
+  rw Hl in Hl'; case: Hl' => El; subst l'.
+  by rw Hd2 in Hd.
+- by move=> l ρ defs i args0 _ cp info fs.
+Qed.
+
 (** Entering a function value: the RESTART of a partial application
     meets [dyn], its environment holding fewer arguments than the GRAB or
     GRABREC after it needs. *)
@@ -2376,7 +2415,8 @@ case: i Hd; try by move=> *; subst; exact: star_refl.
     rw /= -(Forall2_length Hf) /=; move: Hn => /=; lia.
   + by move=> l ρ defs i args0 _.
 - (* ACCUMULATE *)
-  move=> Hd H. apply: star_one H _. by eapply dyn_safe; first exact: Hd.
+  move=> Hd H. apply: star_one H _. eapply dyn_at; first exact: Hd.
+  exact: vrel_accu_env_ok Hv Hd.
 Qed.
 
 (** The atoms of accumulators are blocks with fields and small tags. *)

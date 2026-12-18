@@ -34,6 +34,7 @@
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram SimBack.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
@@ -87,7 +88,7 @@ have [s Hnorm] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos sto
 move: Hn; rw apply_state_entry => Hn.
 have Hb := (proj2 (proj2 (back_sl ge c gd lpos ak sl G W Hcs n))) f vs Hnw Hne.
 exact: (Hb W wf ws [] (Cpos stop) val_unit 0 rest wf σ s (wle_refl W) (or_introl Hf) Hvs Hσ Hnorm
-  (fin_star _ _ _ _ _ Hn (norm_star _ _ _ _ Hnorm))).
+  (fin_star _ _ _ _ _ Hn (norm_gstar ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hnorm))).
 Qed.
 
 (** ** The return type: [Vm.type_of_switch] *)
@@ -187,8 +188,8 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i ar
   have Ew : warg = Vint (Z.of_nat tag) by inversion Ha.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [[Hpre Hfuns] [Hcomp [HA HX]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
-  have Hjump : star c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: star_one.
+  have Hjump : Dyn.gstar c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
+    apply: Dyn.gstar_one; last by eapply Dyn.dyn_at; [exact: Hd|move=> t /=; rw Hrb Ew].
     have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) σ.
       by case: (Rb) Hrb Ew Hstb => ? ? ? ? ? /= -> -> ->.
     have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
@@ -233,7 +234,7 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i ar
   have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) (List.rev vs ++ ρ) b Hnwb W
     (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ (wle_refl W) Hwb Hcomp Ok1 Hpre Hfuns
     (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3 Henv' ltac:(by rw /= Hstb) Hnp' Htr' Hsh
-    (fin_star _ _ _ _ _ Hn (Dyn.gstar_star _ _ _ _ Hs3)).
+    (fin_star _ _ _ _ _ Hn Hs3).
   by exists v; apply: rss_block Htag0 Hb Hids Hv.
 Qed.
 
