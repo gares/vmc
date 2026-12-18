@@ -70,6 +70,7 @@ Fixpoint swok (G : ctable) (v : value) : bool :=
     (if nth_error defs i is Some d then #|args| <=? lf_rarg d else true) && consts_defs G defs
   | Vcofix ρ defs i args =>
     forallb (swok G) ρ && forallb (swok G) args &&
+    (if nth_error defs i is Some d then #|args| <=? cofix_ar d.2 else true) &&
     forallb (fun '(ty, bd) => consts_ok G ty && consts_ok G bd) defs
   end
 with atom_swok (G : ctable) (a : atom) : bool :=
@@ -96,8 +97,9 @@ Context (G : ctable).
 #[local] Abbreviation eval_args_ok := (eval_args_ok G).
 #[local] Abbreviation apply_ok := (apply_ok G).
 
-(** [swok] also bounds the arguments of fixpoints, everywhere (also
-    inside accumulators): it implies [Progress.fixok]. *)
+(** [swok] also bounds the arguments of fixpoints and of cofixpoints
+    ([Progress.cofix_ar]), everywhere (also inside accumulators): it
+    implies [Progress.fixok]. *)
 Lemma swok_fixok_all :
   (forall v, swok v -> fixok v) /\ (forall a, atom_swok a -> True).
 Proof.
