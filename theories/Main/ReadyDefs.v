@@ -114,7 +114,7 @@ apply: value_atom_ind => //=.
   + by apply: Hρ => //; apply: H1.
   + by apply: Ha => //; apply: H2.
 - move=> ρ defs i args /Forall_forall Hρ /Forall_forall Ha
-    /andP [/andP [/forallb_forall H1 /forallb_forall H2] ->].
+    /andP [/andP [/andP [/forallb_forall H1 /forallb_forall H2] ->] ->].
   rw !andbT; apply/andP; split; apply/forallb_forall => x Hx.
   + by apply: Hρ => //; apply: H1.
   + by apply: Ha => //; apply: H2.
@@ -165,7 +165,7 @@ Lemma swok_cofix_env ρ defs :
   forallb swok (cofix_env ρ defs).
 Proof.
 move=> H Hd; rw /cofix_env forallb_app H andbT.
-by elim: #|defs| => //= n ->; rw H Hd.
+by elim: #|defs| => //= n ->; rw H Hd andbT /=; case: nth_error.
 Qed.
 
 Lemma eval_ok_swok_all (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
@@ -205,7 +205,7 @@ apply: eval_ok_all_mut.
 - by move=> ρ p c a args _ IHc H /= Hc; rw andbT; exact: IHc H Hc.
 - by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG _ _ _ Hg).
 - by move=> *.
-- by move=> ρ init defs H /= Hd; rw H Hd.
+- by move=> ρ init defs H /= Hd; rw H Hd andbT /=; case: nth_error.
 - move=> ρ ci pt sc brs ρc defs i args tag b v _ IHsc _ IHf Hnth _ IHb H
     /= /andP [/andP [/andP [_ Hsc] Hcs] _].
   exact: IHb H (nth_error_forallb Hnth Hcs).
@@ -253,10 +253,11 @@ apply: eval_ok_all_mut.
   rw forallb_app => /andP [H4 H5]; apply: IHp H5.
   apply: IHb; last exact: consts_body _ _ _ _ _ _ Hcd Hd Hb.
   by rw forallb_rev_app H4 (swok_fix_env _ _ H1 Hcd).
-- move=> ρ defs i args vs ty bd ids b _ _ _ _ /= /andP [/andP [H1 H2] Hcd] H3.
-  by rw H1 forallb_app H2 H3 Hcd.
+- move=> ρ defs i args vs ty bd ids b _ Hd Hb Hle /= /andP [/andP [/andP [H1 H2] _] Hcd] H3.
+  rw H1 forallb_app H2 H3 Hd Hcd andbT /= (cofix_ar_decompose _ _ _ Hb).
+  exact/Nat.leb_le.
 - by move=> *.
-- move=> ρ defs i args ty bd ids b v w Hd Hb _ _ IHb _ IHf /= /andP [/andP [H1 H2] Hcd].
+- move=> ρ defs i args ty bd ids b v w Hd Hb _ _ IHb _ IHf /= /andP [/andP [/andP [H1 H2] _] Hcd].
   apply: IHf; apply: IHb.
   + by rw forallb_rev_app H2 (swok_cofix_env _ _ H1 Hcd).
   + have /andP [_ Hbd] := nth_error_forallb Hd Hcd.

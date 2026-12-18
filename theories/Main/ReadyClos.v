@@ -496,7 +496,7 @@ apply: value_atom_ind.
   move: Hd; rw /den /reindex /= => Hd.
   move: HK; inversion Hd as [| | | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs]; subst => HK.
   have [_ Hwts] := welltyped_mkApps_inv Σ wfΣ _ _ _ Hw.
-  move: Ho Hs => /andP [/= /andP [_ Hcargs] /andP [_ Hlargs]] /= /andP [/andP [_ Hsargs] _].
+  move: Ho Hs => /andP [/= /andP [_ Hcargs] /andP [_ Hlargs]] /= /andP [/andP [/andP [_ Hsargs] _] _].
   apply: list_ready HK Hsl IH _ Hwts _ Hsargs; first exact: (Forall2_den_reindex Σ K args ts).2.
   by rw ok_split Hcargs Hlargs.
 - by move=> *; exact: ard_rel.
