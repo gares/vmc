@@ -158,7 +158,7 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 | `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program`, `Optimize.optimize` and, for `scripts/convdiff.sh`, `vm_lambda_of_term`, `ConvFun.conv_closed_fun` and builders of PCUIC environments and matches, to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
 | `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml`, `convdiff.ml` and `trdiff.ml` (the model's own translation of cofixpoints, below) and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` (the pair is tested for both conversion problems, CONV and CUMUL) and `VMCConvSummary.` (fails if any pair is `DISAGREE` for either problem) |
 | `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, shared relocations, and the terms where `remove_let` yields a let of a variable), `Fix.v` (fixpoints), `Consts.v` (global constants, and constants unfolded by genlambda because of `Register Inline`), `Proj.v` (primitive projections), `CoFix.v` (cofixpoints), `BigTags.v` (an inductive type with 300 non-constant and 6 constant constructors: blocks, constructors and matches around the tags 244, 245, 246 and 299) |
-| `tools/difftest/conv/` | Pairs for `scripts/convdiff.sh`: `ConvPairs.v` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760), `FixPairs.v`, `ConstPairs.v`, `ProjPairs.v`, `CumulPairs.v` (cumulativity: sorts, codomains, and the positions compared for CONV) and `BigPairs.v` (constructors of tag 245 and more, with constant constructors) |
+| `tools/difftest/conv/` | Pairs for `scripts/convdiff.sh`: `ConvPairs.v` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760), `FixPairs.v`, `ConstPairs.v`, `ProjPairs.v`, `CumulPairs.v` (cumulativity: sorts, codomains, and the positions compared for CONV) and `BigPairs.v` (constructors of tag 245 and more, with constant constructors) and `CoFixPairs.v` (cofixpoints: equal, different bodies, types, indices or blocks, applied, forced by a match or a projection, against their unfolding, eta, sorts) |
 | `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, 9.3.1 and 9.4, not in 9.3.0); the target, 9.3.1, and so the verified C copy, have the fix (`c/DISCREPANCIES.md`, row 137, a deviation from 9.3.0 only) |
 
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
@@ -246,7 +246,9 @@ for each problem. For each problem the plugin (`convdiff.ml`) runs:
   compilation failure cannot happen;
 - **the model**: both terms are quoted to PCUIC terms (binder names and the
   types of match contexts are placeholders: the translation reads only
-  lengths and let-bodies of contexts), with a PCUIC environment holding,
+  lengths and let-bodies of contexts; a cofixpoint is quoted to `tCoFix`
+  with each `rarg` the number of products of its type, as MetaRocq's
+  quoter sets it), with a PCUIC environment holding,
   for each inductive type met, its number of parameters and the arities of
   its constructors (`Extract.pcuic_env`); then the extracted
   `vm_lambda_of_term` (translation and optimisation passes, the code
@@ -275,15 +277,16 @@ with an extended constructor tag, >= 245, with arguments: Rocq 9.3.0's
 `Vmvalues.branch_arg` bug, rocq-prover/rocq#22760, fixed by PR #22811,
 which is in 9.3.1 and which the model mirrors: it no longer occurs since
 the switch runs 9.3.1; also the `Vm.decompose_vfun2` anomaly on a fixpoint
-body without a leading lambda, in 9.3.0 and 9.3.1), `SKIP` (outside the fragment: constants,
-fix/cofix, projections, let-in, casts, primitive values, universe
-polymorphism, primitive records, let-ins in constructor arguments or
-indices), `DISAGREE` (unexplained; counted as a failure). Current results
-on the switch's Rocq 9.3.1: 311 pairs in six files, each for both problems;
-CONV: 309 `AGREE` (133 convertible, 176 not convertible), 1 `KNOWN`
-(`fix_let_before` of `FixPairs.v`, the anomaly), 1 `SKIP` (`skip_let` of
-`ConvPairs.v`); CUMUL: 309 `AGREE` (159 convertible, 150 not convertible),
-the same `KNOWN` and `SKIP`; 0 `DISAGREE` (per-file results in
+body without a leading lambda, in 9.3.0 and 9.3.1), `SKIP` (outside the fragment: let-in, casts,
+primitive values, universe polymorphism, let-ins in constructor arguments
+or indices, cofixpoints outside `Translate.cofix_eta_ok`, e.g. with a type
+that is a constant), `DISAGREE` (unexplained; counted as a failure). Current results
+on the switch's Rocq 9.3.1: 364 pairs in seven files, each for both problems;
+CONV: 361 `AGREE` (163 convertible, 198 not convertible), 1 `KNOWN`
+(`fix_let_before` of `FixPairs.v`, the anomaly), 2 `SKIP` (`skip_let` of
+`ConvPairs.v`, `cofix_const_type` of `CoFixPairs.v`); CUMUL: 361 `AGREE`
+(190 convertible, 171 not convertible), the same `KNOWN` and `SKIP`s; 0
+`DISAGREE` (per-file results in
 [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md)).
 
 ### Word-level differential test of the conversion test (`scripts/conv3diff.sh`)

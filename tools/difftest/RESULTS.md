@@ -191,7 +191,7 @@ verified C.
 ## Conversion difftest (`scripts/convdiff.sh`)
 
 Rocq's `Vconv` against the executable conversion model (`ConvFun.v`), on
-the switch's Rocq 9.3.1 (2026-12-17). Every pair `t1 with t2` is tested for
+the switch's Rocq 9.3.1 (2026-12-18). Every pair `t1 with t2` is tested for
 both conversion problems: CONV (`Vconv.vm_conv_gen CONV` against the model
 with `Conv`) and CUMUL (`t1 <= t2`: `Vconv.vm_conv_gen CUMUL` against the
 model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems.
@@ -206,7 +206,8 @@ CONV:
 | `ConstPairs.v` | 16 | 16 (11, 5; 0) | 0 | 0 | **0** |
 | `CumulPairs.v` | 91 | 91 (6, 85; 3) | 0 | 0 | **0** |
 | `BigPairs.v` | 84 | 84 (40, 44; 0) | 0 | 0 | **0** |
-| **Total** | **311** | **309** (133, 176; 7) | **1** | **1** | **0** |
+| `CoFixPairs.v` | 53 | 52 (30, 22; 3) | 0 | 1 | **0** |
+| **Total** | **364** | **361** (163, 198; 10) | **1** | **2** | **0** |
 
 CUMUL:
 
@@ -218,7 +219,8 @@ CUMUL:
 | `ConstPairs.v` | 16 | 16 (11, 5; 0) | 0 | 0 | **0** |
 | `CumulPairs.v` | 91 | 91 (31, 60; 3) | 0 | 0 | **0** |
 | `BigPairs.v` | 84 | 84 (40, 44; 0) | 0 | 0 | **0** |
-| **Total** | **311** | **309** (159, 150; 7) | **1** | **1** | **0** |
+| `CoFixPairs.v` | 53 | 52 (31, 21; 3) | 0 | 1 | **0** |
+| **Total** | **364** | **361** (190, 171; 10) | **1** | **2** | **0** |
 
 - The four older files give the same verdicts for CONV as before the
   conversion problem was added. For CUMUL they give the same answers as
@@ -256,6 +258,33 @@ CUMUL:
   `245 | 1 | 0`, a constant against a block), matches stuck on a variable
   that differ in the branch of the tag 244, 245, 246, 299 or of a constant
   constructor, and matches that reduce on such constructors. All AGREE.
+
+- `CoFixPairs.v` (53 pairs): cofixpoints, quoted as `tCoFix` (each `rarg`
+  the number of products of the type, as MetaRocq's quoter sets it) and
+  translated by the model's own translation (`Translate.v`, with its
+  syntactic eta-expansion of the bodies). Equal blocks up to names, β in
+  bodies and types, free variables; different bodies (also deep, and a
+  cofixpoint against its unrolling: `conv_cofix` compares bodies and does
+  not unfold), different types (ill-typed, flagged), different indices in a
+  mutual block, blocks of different sizes, different siblings;
+  cofixpoints applied (also partially) and not forced; forced by a match
+  or a primitive projection on both sides (also each cofixpoint of a
+  mutual block, and the memoised tail of
+  `ones` against a fresh `ones`), a cofixpoint against its unfolding
+  under a match (convertible with `scons 1 ones`, not with `ones`), eta
+  against a closure, bodies with fewer abstractions than products, a body
+  that Rocq's `eta_expand` reduces (`cofix_eta_redex`: AGREE, convertible,
+  although the compiled codes differ: the model compares the bodies applied
+  to fresh variables); sorts in bodies and types of cofixpoints (rejected
+  for CUMUL too) and at the head of a forced value (`cofix_sort_forced`:
+  rejected for CONV, accepted for CUMUL). All AGREE but `cofix_const_type`,
+  SKIP: its type is a constant, outside `Translate.cofix_eta_ok`. Flagged:
+  `cofix_type_ill`, `cofix_type_ill2`, `cofix_sort_type_ill` (terms of
+  different types, rejected by all three). Mutation check: swapping the
+  first two bodies of every block of the model's term of the first side
+  gives 5 DISAGREE for each problem (`cofix_alpha_mutual`,
+  `cofix_index_same`, `cofix_mutual_args`, `cofix_forced_mutual`,
+  `cofix_forced_mutual_diff`).
 
 - Global constants: the plugin quotes the constants a term names (with
   their bodies, in declaration order) into the PCUIC environment, and the

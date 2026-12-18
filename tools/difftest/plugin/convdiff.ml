@@ -44,9 +44,10 @@
                    [simplify] turns into a let), whose body closure has
                    arity 0 (GRAB -1); Rocq 9.3.0 and 9.3.1 (9.4's genlambda
                    eta-expands the bodies, PR #22661);
-   - [SKIP]        a term is outside the fragment (cofix/proj,
-                   constants, primitive values, let-in, universe
-                   polymorphism, ...), with the reason;
+   - [SKIP]        a term is outside the fragment (primitive values,
+                   let-in, casts, universe polymorphism, a cofixpoint
+                   outside [Translate.cofix_eta_ok], ...), with the
+                   reason;
    - [DISAGREE]    anything else: an unexplained difference. *)
 
 module M = Vmc_model
