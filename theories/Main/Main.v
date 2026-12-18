@@ -431,10 +431,9 @@ Qed.
     [Boundary.prog_small], [StaticSyn.wf_branches] and loaded values with
     no code pointer into the program ([CodeBound.nocode]), its other
     dynamic conditions on the run of compiled code
-    ([compile_program_dyn]), and the bound on the arguments of a forced
-    cofixpoint accumulator is a hypothesis on the run ([Hargs],
-    [SliceSafe.co_args_ok]): the loop can be called on the loaded
-    program. *)
+    ([compile_program_dyn]), the bound on the arguments of a forced
+    cofixpoint accumulator ([SliceSafe.co_args_ok]) among them: the loop
+    can be called on the loaded program. *)
 Theorem side_pre_co Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
@@ -455,9 +454,7 @@ Theorem side_pre_co Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
     (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
-    (Hx0 : (x <= length sp)%nat)
-    (Hargs : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s ->
-       co_args_ok s) :
+    (Hx0 : (x <= length sp)%nat) :
   LoopCofix.vm_safe_co (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
@@ -480,7 +477,7 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
 have Hco := l2_co_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
-  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hargs.
+  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
 exact: (SafeCofix.vm_safe_co_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hco Hacc).

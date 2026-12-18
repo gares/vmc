@@ -816,8 +816,11 @@ rw Eq; apply: Dyn.gstar_one.
   + by rw Hat.
   + by rw Hat.
 - eapply Dyn.dyn_at; first exact: Hdm.
-  rw /Dyn.dyn_instr /= Hcl Hat; split => // atom' [<-]; split => //.
-  by split => // t0 [<-]; rw /atom_cofixevaluated_tag; lia.
+  rw /Dyn.dyn_instr /=; split; last split => //.
+  + rw Hcl Hat => atom' [<-]; split => //.
+    by split => // t0 [<-]; rw /atom_cofixevaluated_tag; lia.
+  + move=> atom args /=; rw Hcl Hat => -[<-] /= E; exfalso.
+    by rw /atom_cofix_tag /atom_cofixevaluated_tag in E; congruence.
 Qed.
 
 Lemma proj_sforce_point q n p :
@@ -832,10 +835,12 @@ exists (at_pc (Cpos q) (mkRegs sp r en ex σ)); split; last split; last exact: D
   + by rw Hat.
   + by rw Hat.
 - eapply Dyn.dyn_at; first exact: Hd.
-  rw /Dyn.dyn_instr /= Hcl Hat; split.
-    by move=> _ atom [<-]; split => //; split => // t0 [<-];
+  rw /Dyn.dyn_instr /=; split.
+    by rw Hcl Hat => _ atom [<-]; split => //; split => // t0 [<-];
       rw /atom_cofix_tag /atom_cofixevaluated_tag; lia.
-  by split => // t' [<-]; rw /closure_tag; lia.
+  split => //; split; first by move=> t' [<-]; rw /closure_tag; lia.
+  move=> atom args /=; rw Hcl Hat => -[<-] /= E; exfalso.
+  by rw /atom_cofix_tag /atom_cofixevaluated_tag in E; congruence.
 Qed.
 
 (** Forcing a value to itself, a null run: the forward simulation then
@@ -1875,7 +1880,9 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     exact: (wfo_arity _ _ _ _ _ _ _ _ Ed Eb H).
   set clos := cofix_clos lpos #|defs| l0 fvs tcs lb in Hat.
   have [Hf1 _] := Hfp R l cl Ea Hcl.
-  have Hs1 := Hf1 clos (Cpos (lpos lb)) Hat erefl.
+  have Hlw0 : #|cell_args cl| = #|ids| by rw -(Forall2_length Hfa).
+  have Hs1 := Hf1 clos (Cpos (lpos lb)) Hat erefl
+    (cofix_args_code ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ _ _ Hcc Ed Eb Hlb Hlw0).
   have [_ [_ [Hbodies _]]] := Hcc.
   have [ids' [b' [lb' [st [body [st' [mx [Hb' [Hlb' [Hok [Hcomp [Hpre [Hfuns [q Hpl]]]]]]]]]]]]]] :=
     Hbodies _ _ _ Ed.

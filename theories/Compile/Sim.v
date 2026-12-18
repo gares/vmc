@@ -1550,10 +1550,13 @@ Definition P_applyW (W : world) (f : L.value) (vs : list L.value) (v : L.value) 
     as return address, or, when the accumulator is evaluated, comes back
     to [rp] with the memoised result in [accu]. Such are the SWITCH of a
     match (through MAKESWITCHBLOCK, which returns to the SWITCH) and a
-    PROJ instruction. *)
+    PROJ instruction. The body is called on a cell whose arguments fill
+    the arity of the body: none, or as many as the operand of its GRAB
+    ([Dyn.co_args_code], which the forcing instruction requires). *)
 Definition force_point (rp : codeptr) : Prop :=
   forall R l cl, r_accu R = Vref l -> nth_error (r_store R) l = Some cl ->
     (forall f cp, cell_atom cl = Vblock atom_cofix_tag [f] -> code_val f = Some cp ->
+       (cell_args cl = [] \/ exists q, fetch c q = Some (Z.of_nat #|cell_args cl|)) ->
        star (at_pc rp R)
             (mkState cp (SVal (Vref l) :: map SVal (cell_args cl) ++
                          frame rp (r_env R) (r_extra R) ++ r_sp R)
@@ -2403,6 +2406,22 @@ exists st, body, st', mx; do 5 (split => //); split.
 split => //; rw (add_grab_word _ _ _ _ Hpl Hn); congr Some; lia.
 Qed.
 
+(** The arguments of a cofixpoint forced in L1 fill the arity of its
+    body ([L.force_cofix]): there are none, or as many as the operand of
+    the GRAB of the compiled body ([Dyn.co_args_code]). *)
+Lemma cofix_args_code defs lbls tcs FVT i ty bd ids b lb (args : list value) :
+  cofix_code defs lbls tcs FVT -> nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+  nth_error lbls i = Some lb -> #|args| = #|ids| ->
+  args = [] \/ exists q, fetch c q = Some (Z.of_nat #|args|).
+Proof.
+move=> Hcc Hd Hb Hl Hlen.
+case: ids Hb Hlen => [|id ids] Hb Hlen; first by left; case: args Hlen.
+right.
+have [_ [_ [_ [_ [_ [_ [_ [_ [_ [_ [_ Hf]]]]]]]]]]] :=
+  cofix_body_layout _ _ _ _ _ _ _ _ _ _ Hcc Hd Hb Hl ltac:(by []).
+by exists (lpos lb + 1)%Z; rw Hlen.
+Qed.
+
 Lemma vrel_code_val v w : vrel v w -> is_fun v -> exists cp, code_val w = Some cp.
 Proof.
 case=> //=; try by eexists.
@@ -2634,6 +2653,23 @@ case=> *; rw ?/atom_id ?/atom_sort ?/atom_ind ?/proj_atom; (split; [by []|split;
   move=> t /= [<-]; rw ?/atom_id_tag ?/atom_type_tag ?/atom_inductive_tag ?/atom_switch_tag
     ?/atom_fix_tag ?/atom_proj_tag; lia.
 Qed.
+
+(** The atom of an immutable accumulator is not a cofixpoint atom. *)
+Lemma arel_atom_nocofix a wa : arel a wa -> tag_of wa <> Some atom_cofix_tag.
+Proof.
+case=> *; rw ?/atom_id ?/atom_sort ?/atom_ind ?/proj_atom /= /atom_cofix_tag
+  ?/atom_id_tag ?/atom_type_tag ?/atom_inductive_tag ?/atom_switch_tag
+  ?/atom_fix_tag ?/atom_proj_tag => -[]; lia.
+Qed.
+
+(** [Dyn.co_args_code] holds vacuously on an immutable accumulator whose
+    atom is not a cofixpoint atom, and on a block (no arguments). *)
+Lemma co_args_code_accu s wa ws :
+  st_accu s = accu_of wa ws -> tag_of wa <> Some atom_cofix_tag -> co_args_code c s.
+Proof. by move=> E Ht atom args; rw E /= => -[<-] /Ht. Qed.
+
+Lemma co_args_code_block s t ws : st_accu s = Vblock t ws -> co_args_code c s.
+Proof. by move=> E atom args _ _; rw E. Qed.
 
 (** The recursive argument of a fixpoint, a constructor or an
     accumulator, as GRABREC reads it. *)
@@ -4968,25 +5004,31 @@ have Hjump : star (at_pc (Cpos (lpos lsw)) R0) (at_pc (Cpos (lpos lacc)) R0).
   apply: SR_switch_ref Hd _ _; first by case: (lb) H0 => //= *; lia.
   by have := Htb _ _ H0; rw Nat.add_0_r.
 have Hdyn : forall t fs, cell_atom cl = Vblock t fs -> fs <> [] -> (0 <= t < 256)%Z ->
+    (t = atom_cofix_tag ->
+       cell_args cl = [] \/ exists q, fetch c q = Some (Z.of_nat #|cell_args cl|)) ->
     dyn c (at_pc (Cpos q) R0).
-  move=> t fs Hat Hfs Ht; eapply dyn_at; first exact: Hdm.
-  rw /dyn_instr /= Hcl Hat; split => // atom' [<-]; split; first by move=> t0 [_ E]; case: Hfs.
-  by split => // t0 [<-].
+{ move=> t fs Hat Hfs Ht Hco; eapply dyn_at; first exact: Hdm.
+  rw /dyn_instr /=; split; last split => //.
+  - rw Hcl Hat => atom' [<-]; split; first by move=> t0 [_ E]; case: Hfs.
+    by split => // t0 [<-].
+  - move=> atom args /=; rw Hcl Hat => -[<-] [Et] [<-]; exact: Hco Et. }
 split.
-- move=> f cp Hat Hcv; apply: (star_trans _ _ _ _ _ Hjump); rw Eq; apply: star_one.
+- move=> f cp Hat Hcv Hco; apply: (star_trans _ _ _ _ _ Hjump); rw Eq; apply: star_one.
   + apply: (SR_makeswitchblock_cofix _ _ _ _ _ _ _ _ _ _ _ _ (cell_atom cl) f cp (cell_args cl)
               _ Hdm) => //.
     * by rw /= Hcl.
     * by rw Hat.
     * by rw Hat.
     * by rw /= Hcl.
-  + by apply: (Hdyn _ _ Hat) => //; rw /atom_cofix_tag.
+  + by apply: (Hdyn _ _ Hat _ _ (fun _ => Hco)) => //; rw /atom_cofix_tag.
 - move=> f r Hat; apply: (star_trans _ _ _ _ _ Hjump); rw Eq; apply: star_one.
   + apply: (SR_makeswitchblock_cofixeval _ _ _ _ _ _ _ _ _ _ _ _ (cell_atom cl) r _ Hdm) => //.
     * by rw /= Hcl.
     * by rw Hat.
     * by rw Hat.
-  + by apply: (Hdyn _ _ Hat) => //; rw /atom_cofixevaluated_tag.
+  + have Hne : atom_cofixevaluated_tag <> atom_cofix_tag
+      by rw /atom_cofixevaluated_tag /atom_cofix_tag; lia.
+    by apply: (Hdyn _ _ Hat _ _ (fun E => False_ind _ (Hne E))) => //; rw /atom_cofixevaluated_tag.
 Qed.
 
 (** The scrutinee of a match, evaluated then forced at the SWITCH. *)
@@ -5200,8 +5242,9 @@ set wsw := switch_accu (accu_of wa ws) (lpos typ) (lpos lsw) (value_of_annot ann
 have Hmsb : star (at_pc (Cpos (lpos lacc)) Rb) (at_pc (Cpos (q + 5)) (set_accu Rb wsw)).
   apply: star_one; last first.
     rw Eq; eapply dyn_at; first exact: Hdm.
-    rw /dyn_instr /= Hacc; split; last by [].
-    move=> atom [<-]; exact: arel_atom_ok Har.
+    have Hnco : tag_of wa <> Some atom_cofix_tag by exact: arel_atom_nocofix Har.
+    rw /dyn_instr /= Hacc /=; split; first by move=> atom [<-]; exact: arel_atom_ok Har.
+    split => //; by move=> atom args0 /=; rw Hacc /= => -[<-] /Hnco.
   rw Eq /at_pc /= Hacc.
   by apply: SR_makeswitchblock Hdm _ Htag Ht6 Ht7 Hgd Hsaved.
 have Hvsw : vrelW V1 (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) []) wsw.
@@ -5816,7 +5859,8 @@ apply: (star_trans _ _ _ _ _ Hs1); apply: star_one.
 + by apply: SR_proj Hd Hna _; rw /=.
 + eapply dyn_at; first exact: Hd.
   rw /dyn_instr /=; split; first by rw Hna.
-  by split => // t' [<-]; lia.
+  split => //; split; first by move=> t' [<-]; lia.
+  exact: co_args_code_block.
 Qed.
 
 Lemma proj_accu_at W0 W1 cont s R w σ1 q n a args :
@@ -5843,7 +5887,9 @@ apply: (finish_stepW W0 W1 _ _ _
   + rw /at_pc /wp /=; apply: (SR_proj_accu _ _ _ _ _ _ _ _ _ wa t); by eauto.
   + eapply dyn_at; first exact: Hd.
     rw /dyn_instr /=; split; first by move=> _ atom [<-]; exact: arel_atom_ok Har.
-    by split => // t' [<-]; rw /closure_tag; lia.
+    split => //; split; first by move=> t' [<-]; rw /closure_tag; lia.
+    have Hnco : tag_of wa <> Some atom_cofix_tag by exact: arel_atom_nocofix Har.
+    by move=> atom args0 /= [<-] /Hnco.
 - by apply: vr_accu; [apply: ar_proj; exact: Hvw|constructor].
 Qed.
 
@@ -5854,7 +5900,7 @@ Lemma proj_force_point q n p :
   decode c (Cpos q) = Some (Iproj n, p) -> (p - 2 = q)%Z -> force_point (Cpos q).
 Proof.
 move=> Hd Ep [sp ac en ex σ] l cl /= Ea Hcl; subst ac; split.
-- move=> f cp Hat Hcv; apply: star_one.
+- move=> f cp Hat Hcv Hco; apply: star_one.
   + rw /at_pc /= -{2}Ep.
     apply: (SR_proj_cofix _ _ _ _ _ _ _ _ _ (cell_atom cl) f cp (cell_args cl) _ Hd) => //.
     * by rw /= Hcl.
@@ -5862,10 +5908,11 @@ move=> Hd Ep [sp ac en ex σ] l cl /= Ea Hcl; subst ac; split.
     * by rw Hat.
     * by rw /= Hcl.
   + eapply dyn_at; first exact: Hd.
-    rw /dyn_instr /= Hcl Hat; split.
-      by move=> _ atom [<-]; split => //; split => // t0 [<-];
+    rw /dyn_instr /=; split.
+      by rw Hcl Hat => _ atom [<-]; split => //; split => // t0 [<-];
         rw /atom_cofix_tag /atom_cofixevaluated_tag; lia.
-    by split => // t' [<-]; rw /closure_tag; lia.
+    split => //; split; first by move=> t' [<-]; rw /closure_tag; lia.
+    by move=> atom args /=; rw Hcl => _ _ [<-]; exact: Hco.
 - move=> f r Hat; apply: star_one.
   + rw /at_pc /= -{2}Ep.
     apply: (SR_proj_cofixeval _ _ _ _ _ _ _ _ _ (cell_atom cl) r _ Hd) => //.
@@ -5873,10 +5920,12 @@ move=> Hd Ep [sp ac en ex σ] l cl /= Ea Hcl; subst ac; split.
     * by rw Hat.
     * by rw Hat.
   + eapply dyn_at; first exact: Hd.
-    rw /dyn_instr /= Hcl Hat; split.
-      by move=> _ atom [<-]; split => //; split => // t0 [<-];
+    rw /dyn_instr /=; split.
+      by rw Hcl Hat => _ atom [<-]; split => //; split => // t0 [<-];
         rw /atom_cofix_tag /atom_cofixevaluated_tag; lia.
-    by split => // t' [<-]; rw /closure_tag; lia.
+    split => //; split; first by move=> t' [<-]; rw /closure_tag; lia.
+    move=> atom args /=; rw Hcl Hat => -[<-] /= E; exfalso.
+    by rw /atom_cofix_tag /atom_cofixevaluated_tag in E; congruence.
 Qed.
 
 Lemma sim_proj ρ p cx tag vs v :
@@ -6886,7 +6935,8 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
   by split.
 - (* not evaluated: the body is called, and its continuation memoises *)
   set clos := cofix_clos #|defs| l0 fvs tcs lb in Hat.
-  have Hs1 := Hf1 clos (Cpos (lpos lb)) Hat erefl.
+  have Hlw0 : #|cell_args cl| = #|ids| by rw -(Forall2_length Hfa).
+  have Hs1 := Hf1 clos (Cpos (lpos lb)) Hat erefl (cofix_args_code _ _ _ _ _ _ _ _ _ _ _ Hcc Hd Hb Hlb Hlw0).
   have [_ [_ [Hbodies _]]] := Hcc.
   have [ids' [b' [lb' [st [body [st' [mx [Hb' [Hlb' [Hok [Hcomp [Hpre [Hfuns [q Hpl]]]]]]]]]]]]]] :=
     Hbodies _ _ _ Hd.

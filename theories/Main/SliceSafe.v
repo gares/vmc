@@ -61,13 +61,36 @@ Import ListNotations.
 (** The dynamic condition of [SafeCofix.l2_instr_co] for MAKESWITCHBLOCK
     and PROJ: an accumulator whose atom is a cofixpoint atom has at most
     [2^31 - 2] arguments (forcing it, the C passes [nargs + 1] to
-    [rocq_ensure_stack] as an [int]). Nothing in the code bounds it; it is
-    a hypothesis on the run ([vm_safe_co_compiled]), as [Hnocofix] is for
-    [vm_safe_full_compiled]. *)
+    [rocq_ensure_stack] as an [int]). *)
 Definition co_args_ok (s : state) : Prop :=
   forall atom args, sfield (st_store s) (st_accu s) 2 = Some atom ->
     tag_of atom = Some atom_cofix_tag -> accu_args (st_store s) (st_accu s) = Some args ->
     (Z.of_nat (length args) <= 2 ^ 31 - 2)%Z.
+
+(** It holds at a MAKESWITCHBLOCK or PROJ that steps, in a state that
+    meets [Dyn.dyn]: the arguments of the forced accumulator are none or
+    as many as a word of the code ([Dyn.co_args_code], the GRAB operand
+    of the body), which [Boundary.prog_small] bounds by [2^29]. On the
+    runs of compiled code, [Dyn.dyn] comes from the L1–L2 simulation
+    ([compile_program_dyn_typed], [SimProgram.compile_program_dyn]). *)
+Lemma co_args_of_dyn prog gd s o p op :
+  Boundary.prog_small prog -> step_rel prog gd s o -> Dyn.dyn prog s -> st_pc s = Cpos p ->
+  Machine.fetch prog p = Some (Z.of_nat (Opcodes.opcode_number op)) ->
+  op = Opcodes.MAKESWITCHBLOCK \/ op = Opcodes.PROJ -> co_args_ok s.
+Proof.
+move=> Hs Ho Hdy Hpc Hf Hops.
+move: (step_sound _ _ _ _ Ho); rw /step Hpc.
+case Hd: decode => [[i p']|] // _.
+have := Hdy i p'; rw Hpc => /(_ Hd) Hdi.
+have Hco : Dyn.co_args_code prog s.
+{ move: Hd Hdi; rw /decode Hf StackCheck.opcode_of_word_number'.
+  case: Hops => -> /=;
+  repeat (case: fetch_count => [?|] //=); repeat (case: fetch => [?|] //=);
+  move=> [<- _] /=; [move=> [_ [_ H]] | move=> [_ [_ [_ H]]]]; exact: H. }
+move=> atom args H1 H2 H3.
+case: (Hco _ _ H1 H2 H3) => [->|[q Hq]] /=; first lia.
+have := Boundary.small_fetch' _ Hs _ _ Hq. lia.
+Qed.
 
 (** The conditions of the cofixpoint handlers that L2 does not check
     ([SafeCofix.l2_instr_co]). The static ones, of CLOSURECOFIX (the
@@ -79,20 +102,23 @@ Definition co_args_ok (s : state) : Prop :=
     tables in [B], hence in the code, and [Boundary.prog_small] bounds its
     operands. As for [Safe.l2_ok_of_bound], the run is safe (the
     instruction decodes). The dynamic one, of MAKESWITCHBLOCK and PROJ,
-    is [co_args_ok] on the run ([Hargs]). *)
+    is [co_args_ok], from [Dyn.dyn] on the run ([Hdyn], [co_args_of_dyn]). *)
 Lemma l2_co_ok_of_bound (B : Z -> bool) prog gd s0 :
   (forall q, B q = true -> CodeBound.lcheck B prog q) ->
   (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
   Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
   VMC.Refine.Sim.safe prog gd s0 ->
-  (forall s, star prog gd s0 s -> co_args_ok s) ->
+  (forall s, star prog gd s0 s -> Dyn.dyn prog s) ->
   forall s, star prog gd s0 s -> SafeCofix.l2_co_ok prog s.
 Proof.
-move=> Hc Hr Hs Hgd Hb0 Hsafe Hargs s Hst op p Hpc Hop.
+move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst op p Hpc Hop.
 have Hb := CodeBound.binv_star B prog gd Hc Hgd _ _ Hb0 Hst.
 have Hp : B p = true by move: (CodeBound.bi_pc _ _ Hb); rw Hpc.
-have Ha := Hargs s Hst.
-case: op Hop => Hop; rw /SafeCofix.l2_instr_co //; try exact: Ha.
+have Ha : op = Opcodes.MAKESWITCHBLOCK \/ op = Opcodes.PROJ -> co_args_ok s.
+  have [o Ho] := Hsafe s Hst.
+  apply: (co_args_of_dyn _ _ _ _ _ _ Hs Ho (Hdyn s Hst) Hpc).
+  by rw VMC.Refine.Sim.fetch_operand.
+case: op Hop Ha => Hop Ha; rw /SafeCofix.l2_instr_co //; try (apply: Ha; by [left|right]).
 have [o Ho] := Hsafe s Hst.
 move: (step_sound _ _ _ _ Ho); rw /step Hpc.
 case Hd: decode => [[i p']|] // _.
@@ -127,9 +153,11 @@ Hypothesis (Hgdc : const_gd_ok ge).
 
 (** The hypothesis of a loop with the cofixpoint handlers
     ([LoopCofix.vm_safe_co]): no restriction on the instructions of the
-    run, but a bound on the arguments of a forced cofixpoint accumulator
-    ([Hargs], [co_args_ok]). The run starts with a store [sto] of cells, described by the
-    world [W] and placed in the heap by the location map [m]. *)
+    run; the bound on the arguments of a forced cofixpoint accumulator
+    ([co_args_ok]) holds on the run of compiled code ([Dyn.dyn],
+    [l2_co_ok_of_bound]). The run starts with a store [sto] of cells,
+    described by the world [W] and placed in the heap by the location
+    map [m]. *)
 Theorem vm_safe_co_compiled gdp cap t σ T lam ρ v sp a envv x W sto m σ0
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
@@ -151,9 +179,7 @@ Theorem vm_safe_co_compiled gdp cap t σ T lam ρ v sp a envv x W sto m σ0
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
     (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
-    (Hx0 : (x <= length sp)%nat)
-    (Hargs : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s ->
-       co_args_ok s) :
+    (Hx0 : (x <= length sp)%nat) :
   LoopCofix.vm_safe_co (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have Hcc := ccode_soundness Σ wfΣ.
@@ -180,7 +206,7 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
 have Hco := l2_co_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
-  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hargs.
+  (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
 exact: (SafeCofix.vm_safe_co_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hco Hacc).

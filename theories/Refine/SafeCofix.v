@@ -12,8 +12,13 @@
       within [c_ok_co]. Besides [Progress.l2_instr], the conditions that
       L2 safety does not give are [l2_instr_co]: static ones, the [int]
       bound and the labels of CLOSURECOFIX, and a dynamic one, the [int]
-      bound on the number of arguments of a forced accumulator (to be
-      discharged, as those of [l2_instr], by the L1–L2 simulation). The other premises of the
+      bound on the number of arguments of a forced accumulator. For
+      compiled code they are discharged as those of [l2_instr]: the
+      static ones by the code bounds of Machine/CodeBound.v, the dynamic
+      one by the L1–L2 simulation, which gives [Dyn.co_args_code] (the
+      arguments of a forced cofixpoint fill the arity of its body, the
+      operand of the GRAB of its code) on the runs of compiled code
+      (Main/SliceSafe.v, [l2_co_ok_of_bound]). The other premises of the
       cofixpoint handlers come from the L2 step and the store invariant
       ([Repr.store_inv]: the block of a cell has the fields SETFIELD
       writes and MAKESWITCHBLOCK / PROJ read).

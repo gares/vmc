@@ -17,10 +17,16 @@
       builds for a body, vmvalues.ml:564-568, whose RESTART after GRABREC
       may be followed by the body itself when its arity is 1);
     - MAKESWITCHBLOCK: the atom of the accumulator is a non-empty block
-      with a tag below 256, and [accu] is not a [Vinfix];
+      with a tag below 256, and [accu] is not a [Vinfix]; a forced
+      cofixpoint accumulator has no argument or as many as a word of the
+      code ([co_args_code]: L1 forces a cofixpoint applied to as many
+      arguments as its body has lambdas, the operand of the GRAB of the
+      compiled body; Refine/Boundary.v bounds it with [prog_small], the C
+      passes [nargs + 1] to [rocq_ensure_stack] as an [int]);
     - PROJ: as MAKESWITCHBLOCK when [accu] is an accumulator ([is_accu]),
-      [accu] is not a [Vinfix] (as GETFIELD), and its tag is below 256 (the
-      C's [Is_accu] reads the header byte, the tag modulo 256);
+      [accu] is not a [Vinfix] (as GETFIELD), its tag is below 256 (the
+      C's [Is_accu] reads the header byte, the tag modulo 256), and
+      [co_args_code] as MAKESWITCHBLOCK;
     - GRABREC: [rocq_env] points to the function [j] of a block of [n]
       mutually recursive closures, [n] being a word of the code (its info
       word is then [3 (n - j) - 1], which [prog_small] bounds), and its
@@ -65,6 +71,15 @@ Definition rec_arg_ok (v : value) : Prop :=
 Definition accu_env_ok (env : value) : Prop :=
   forall cp info fs, env = Vclos cp info fs -> exists a args, fs = a :: args /\ is_cofix_atom a = false.
 
+(** The arguments of a cofixpoint accumulator that MAKESWITCHBLOCK or
+    PROJ forces (its atom is an unevaluated cofixpoint atom): none, or as
+    many as a word of the code (the [GRAB] operand of the body, whose
+    arity they fill). *)
+Definition co_args_code (c : code) (s : state) : Prop :=
+  forall atom args, sfield (st_store s) (st_accu s) 2 = Some atom ->
+    tag_of atom = Some atom_cofix_tag -> accu_args (st_store s) (st_accu s) = Some args ->
+    args = [] \/ exists q, fetch c q = Some (Z.of_nat (length args)).
+
 Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
   match i with
   | Ipushaccmany first size =>
@@ -77,13 +92,13 @@ Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
       (forall atom, sfield (st_store s) (st_accu s) 2 = Some atom ->
          (forall t, atom <> Vblock t []) /\ (forall cps e j, atom <> Vinfix cps e j) /\
          forall t, tag_of atom = Some t -> 0 <= t < 256) /\
-      (forall cps e j, st_accu s <> Vinfix cps e j)
+      (forall cps e j, st_accu s <> Vinfix cps e j) /\ co_args_code c s
   | Iproj _ =>
       (is_accu (st_accu s) -> forall atom, sfield (st_store s) (st_accu s) 2 = Some atom ->
          (forall t, atom <> Vblock t []) /\ (forall cps e j, atom <> Vinfix cps e j) /\
          forall t, tag_of atom = Some t -> 0 <= t < 256) /\
       (forall cps e j, st_accu s <> Vinfix cps e j) /\
-      (forall t, tag_of (st_accu s) = Some t -> 0 <= t < 256)
+      (forall t, tag_of (st_accu s) = Some t -> 0 <= t < 256) /\ co_args_code c s
   | Igrabrec rp =>
       (exists cps e j q, st_env s = Vinfix cps e j /\ (j < length cps)%nat /\
          fetch c q = Some (Z.of_nat (length cps))) /\
