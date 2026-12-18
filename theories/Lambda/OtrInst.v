@@ -519,7 +519,8 @@ move/otr_Lcofix_inv => [mfix [Hr Hd]] Hg.
 have Hl : #|mfix| = #|defs| := Forall2_length Hd.
 apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=; apply: o_cofix.
 apply: Forall2_map2 Hd _; apply: (Forall_impl Hg) => -[ty bd] /= [Ht Hb] d [HT [HB Hok]].
-split; [apply: Ht | split; first by rw inst_up Hl; apply: Hb] => //.
+split; first exact: Ht.
+split; first by rw inst_up Hl; apply: Hb.
 exact: cofix_rarg_ok_inst.
 Qed.
 
