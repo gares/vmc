@@ -520,8 +520,15 @@ Definition P_cofix (k : nat) (h1 : heap) (cf1 : Model.word) (h2 : heap) (cf2 : M
     of the types of the two blocks (the same number of products, hence of
     abstractions of the bodies) would give the bound. That needs the L1
     side of the comparison of the types for a value L1 does not compute,
-    so it does not follow from the induction; it may need a hypothesis
-    relating the types of the two compared values in the statement. *)
+    so it does not follow from the induction. What excludes the case is
+    the relation of the two compared terms ([VmInv.R_vm]: convertible
+    types; [Conv.vm_inv]'s [inv_eta] and [inv_wt] make the cofixpoint
+    applied to one more argument well typed). The top-level theorems
+    have it ([MainL3Typed.vm_conv_sound_l3_rvm]'s [HR12]), but carrying
+    it down to every node of the induction on [conv3] needs, at each
+    node, the soundness of the parts compared before ([inv_frame],
+    [inv_prod], [inv_fix] are conditional on their convertibility): the
+    argument of [Conv.conv_sound_all], node by node. *)
 Lemma eta_cofix_partial pb k h1 d1 h2 d2 h1' r1 h2' r2 sl X1 X2 v1 v2 :
   xorb (is_fun3 d1) (is_fun3 d2) = true ->
   apply_whd3 D (rs_side ge R1) h1 k d1 h1' r1 -> apply_whd3 D (rs_side ge R2) h2 k d2 h2' r2 ->
