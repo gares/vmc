@@ -4663,36 +4663,6 @@ Qed.
 Lemma app_ne {A} (l1 l2 : list A) : l2 <> [] -> l1 ++ l2 <> [].
 Proof. by move=> H /app_eq_nil [_ /H]. Qed.
 
-(* TODO cofix: needed variant of [restart_ret] because [done_retW] asks the
-   store invariant, in the world of the application. *)
-Lemma restart_ret_needed W0 p envv allx extras ra e x rest a σ :
-  decode c (Cpos (p - 1)) = Some (Irestart, p) -> extras <> [] -> store_invW W0 σ ->
-  done_retW W0 (Vclos (Cpos (p - 1)) closure_info (envv :: allx)) extras ra e x rest
-    (at_fun p envv (allx ++ extras) (frame ra e x ++ rest) a σ).
-Proof.
-move=> Hd1; case: extras => [//|y ys] _ Hinv.
-exists a, σ; split => //.
-rw /norm (_ : st_pc (entry _ _ _ _ _) = Cpos (p - 1)) // Hd1.
-rw /at_fun /entry map_app -app_assoc
-   (_ : #|allx ++ y :: ys| - 1 = #|y :: ys| - 1 + #|allx|); first by rw length_app /=; lia.
-exact: SR_restart Hd1.
-Qed.
-
-(* TODO cofix: needed variant of [sim_makeblock_gen] because the arguments
-   are evaluated from a store that satisfies the invariant, in the world
-   of the evaluation. *)
-Lemma sim_makeblock_gen_needed W0 ρ tag args vs r sz cont code st st' FV tt s R :
-  eval_args_ok ρ args vs -> P_argsW W0 ρ args vs ->
-  is_immed (tag - last_non_constant_constructor_tag) -> 0 < #|args| ->
-  forallb (wf_lam #|ρ|) args ->
-  compile_lam ge r (Lmakeblock tag args) sz cont st = (code, st') -> fv_ok st ->
-  prefix (rev (fv_rev (cs_fv st'))) FV -> (forall seg, In seg (cs_funs st') -> Placed seg) ->
-  cenv_ok r sz tt -> matchk code s R -> env_relW W0 ρ r sz FV R -> store_invW W0 (r_store R) ->
-  npops cont <= sz ->
-  PostW W0 cont (L.Vblock tag vs) s R.
-Proof.
-Admitted.
-
 (** Finishing an evaluation after a run that leaves its value in [accu],
     in a larger world and another store. *)
 Lemma finish_stepW W0 W1 cont v s s' R a σ' :
@@ -4747,7 +4717,7 @@ exists W'; case: extras Hfx {Hnorm} => [|y ys] Hfx.
   split; first exact: wle_refl.
   split; first exact: star_refl.
   split => //.
-  exact: restart_ret_needed Hd1 _ Hinv.
+  exact: restart_ret Hd1 _ Hinv.
 Qed.
 
 Lemma sim_apply_fix_accu ρ defs i args vs d a aargs :
@@ -4887,7 +4857,7 @@ have Hargs : eval_args_ok ρ [dom; codom] [vd; vc].
 have IHargs : P_argsA ρ [dom; codom] [vd; vc].
   by apply: sim_args_cons IHd _ _; [apply: ok_args_cons Hc (ok_args_nil _)
     |apply: sim_args_cons IHc (ok_args_nil _) (sim_args_nil _)].
-exact: (sim_makeblock_gen_needed W' ρ 0 [dom; codom] [vd; vc] r sz cont code st st' FV tt s R Hargs
+exact: (sim_makeblock_gen W' ρ 0 [dom; codom] [vd; vc] r sz cont code st st' FV tt s R Hargs
   (IHargs W' HW) ltac:(by []) ltac:(rw /=; lia) ltac:(by rw /= Hwd Hwc)
   Hcomp Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp).
 Qed.
