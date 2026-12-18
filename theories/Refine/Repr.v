@@ -75,6 +75,10 @@ Definition not_cell (m : locmap) (b : blk) : Prop := ∀ l, m !! l ≠ Some b.
 Lemma not_cell_empty b : not_cell ∅ b.
 Proof. move=> l. by rw lookup_empty. Qed.
 
+(** A smaller location map has fewer cells. *)
+Lemma not_cell_sub (m m' : locmap) b : m' ⊆ m → not_cell m b → not_cell m' b.
+Proof. move=> Hs Hn l Hl. apply: (Hn l). exact: lookup_weaken Hl Hs. Qed.
+
 (** The empty location map: the L2 store has no cell (the runs that build
     no cofixpoint; Main/ works there, see Main/World0.v). *)
 Definition no_cells : locmap := ∅.
@@ -267,6 +271,11 @@ Section repr.
     m ⊆ m' → (∀ l b, m' !! l = Some b → m !! l = None → h !! b = None) →
     repr_item m h i w → repr_item m' h i w.
   Proof. case: i => [v|cp] //= Hm Hn. exact: repr_val_locs. Qed.
+
+  Lemma repr_item_tr m h m' h' (C : word → Prop) :
+    (∀ v u, C u → repr_val m h v u → repr_val m' h' v u) →
+    ∀ i u, C u → repr_item m h i u → repr_item m' h' i u.
+  Proof. move=> F [v|cp] u Hu //=. exact: F. Qed.
 
   Lemma repr_stack_weaken m h h' sp ws :
     h ⊆ h' → Forall2 (repr_item m h) sp ws → Forall2 (repr_item m h') sp ws.
@@ -603,6 +612,50 @@ Section repr.
     - move=> [<-]. by exists wa.
     - rw nth_error_lookup_repr => Hu.
       have [w [Hw ?]] := Forall2_lookup_l _ _ _ _ _ Hws Hu. by exists w.
+  Qed.
+
+  (** ** Inversions: a value with a field is a pointer to a block *)
+
+  Lemma field_inv {m} h v w n u :
+    repr_val m h v w → field v n = Some u → (∀ cps env i, v ≠ Vinfix cps env i) →
+    ∃ b bl wf, w = WPtr b ∧ h !! b = Some bl ∧ blk_fields bl !! n = Some wf ∧ repr_val m h u wf.
+  Proof.
+    move=> Hv Hu Hni.
+    have [b [bl [Ew Hb]]] : ∃ b bl, w = WPtr b ∧ h !! b = Some bl.
+    { inversion Hv; subst => //=; eauto.
+      - by case: n Hu.
+      - by case: (Hni cps env i). }
+    subst w.
+    have Hp : repr_val m h v (ptr_word b 0) by rw /ptr_word bool_decide_true.
+    case: (field_repr_ptr _ _ _ _ 0 _ _ _ Hp ltac:(done) Hb Hu) => wf [? ?]. by exists b, bl, wf.
+  Qed.
+
+  (** A field read through the store ([sfield]): of a block or closure, or
+      of the block of a cell. *)
+  Lemma sfield_inv {m} h st v w n u :
+    store_inv m h st → repr_val m h v w → sfield st v n = Some u →
+    (∀ cps env i, v ≠ Vinfix cps env i) →
+    ∃ b bl wf, w = WPtr b ∧ h !! b = Some bl ∧ blk_fields bl !! n = Some wf ∧ repr_val m h u wf.
+  Proof.
+    move=> Hsi Hv Hu Hni.
+    have [[l El]|Hnr] : (∃ l, v = Vref l) ∨ sfield st v n = field v n.
+    { case: (v) => *; by [left; eexists | right]. }
+    - subst v. inversion Hv as [| | | | | | | | |? b Hlb]; subst.
+      have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ Hsi _ _ Hlb.
+      have [wf [? ?]] := sfield_repr _ _ _ _ _ _ _ _ Hsi Hv Hb Hu.
+      by eexists b, _, wf.
+    - rw Hnr in Hu. exact: field_inv Hv Hu Hni.
+  Qed.
+
+  (** The environment of ACCUMULATE is a pointer to a block. *)
+  Lemma closure_words_inv {m} h st v w r :
+    store_inv m h st → repr_val m h v w → closure_words st v = Some r →
+    ∃ b bl, w = WPtr b ∧ h !! b = Some bl.
+  Proof.
+    move=> Hsi Hv. case: v Hv => //= [cp info env|l] Hv _.
+    - inversion Hv; subst. by eexists _, _.
+    - inversion Hv as [| | | | | | | | |? b Hlb]; subst.
+      have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ Hsi _ _ Hlb. by eexists _, _.
   Qed.
 
 End repr.

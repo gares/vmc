@@ -99,33 +99,6 @@ Section safe_cofix.
     all: case: Ht => <-; by eexists _, _; split; [reflexivity|eassumption].
   Qed.
 
-  Lemma tag_ptr_inv {m} h st v b t :
-    store_inv m h st → repr_val m h v (WPtr b) → tag_of v = Some t →
-    (∀ cps env i, v ≠ Vinfix cps env i) →
-    ∃ fs, h !! b = Some (Block t fs).
-  Proof using Type.
-    move=> Hs Hv Ht Hni. inversion Hv; subst; simpl in Ht; try discriminate Ht.
-    all: try (by case: (Hni _ _ _ eq_refl)).
-    all: try match goal with Hs' : store_inv ?m0 _ _, H : ?m0 !! _ = Some _ |- _ =>
-           have [? [? [? [_ [? _]]]]] := si_cell _ _ _ _ _ Hs' _ _ H end.
-    all: case: Ht => <-; by eexists; eassumption.
-  Qed.
-
-  (** A value with a field 2 (read through the store) is a pointer to a
-      block, of tag [Closure_tag] if it is an accumulator. *)
-  Lemma accu_ptr_inv {m} h st v w atom :
-    store_inv m h st → repr_val m h v w → sfield st v 2 = Some atom →
-    (∀ cps env i, v ≠ Vinfix cps env i) →
-    ∃ b t fm, w = WPtr b ∧ h !! b = Some (Block t fm) ∧ (M.is_accu v = true → t = Closure_tag).
-  Proof using Type.
-    move=> Hs Hv Hf Hni. inversion Hv; subst; simpl in Hf; try discriminate Hf.
-    all: try (by case: (Hni _ _ _ eq_refl)).
-    all: try match goal with Hs' : store_inv ?m0 _ _, H : ?m0 !! _ = Some _ |- _ =>
-           have [? [? [? [_ [? _]]]]] := si_cell _ _ _ _ _ Hs' _ _ H end.
-    all: eexists _, _, _; (split_and!; [reflexivity|eassumption|]);
-         first [done | by rw /M.is_accu /= => /Z.eqb_eq].
-  Qed.
-
   (** The atom of a cofixpoint, in the heap. *)
   Lemma cofix_atom_inv {m} h st accu a atom t :
     store_inv m h st → repr_val m h accu a → sfield st accu 2 = Some atom →
@@ -137,8 +110,9 @@ Section safe_cofix.
       Forall2 (repr_val m h) fs fa ∧ (M.is_accu accu = true → tm = Closure_tag).
   Proof using Type.
     move=> Hs Ha Hf Hni Ht Hna Hni2 Ht67.
-    have [bm [tm [fm [? [Hbm Hacc]]]]] := accu_ptr_inv _ _ _ _ _ Hs Ha Hf Hni. subst a.
-    have [wa [Hwa Hat]] := sfield_repr acc_pc fw _ _ _ _ _ _ _ _ Hs Ha Hbm Hf.
+    have [bm [[tm fm] [wa [? [Hbm [Hwa Hat]]]]]] := sfield_inv acc_pc fw _ _ _ _ _ _ Hs Ha Hf Hni. subst a.
+    have Hacc : M.is_accu accu = true → tm = Closure_tag.
+    { rw (is_accu_block acc_pc fw _ _ _ _ _ Hs Ha Hbm). by move/Z.eqb_eq. }
     have [ba [fa [? Hba]]] := tag_word_inv _ _ _ _ _ Hs Hat Ht Hna Hni2. subst wa.
     have [fs [? Hfs]] := cofix_atom_repr acc_pc fw _ _ _ _ _ _ _ Hs Hat Hba Ht67 Ht.
     exists bm, tm, fm, ba, fa, fs. by split_and!.
@@ -405,10 +379,10 @@ Section safe_cofix.
           move: Hstep. have -> : M.is_accu accu = false by rw /M.is_accu Et.
           simpl_exec. case Ev: (field accu n) => [v|] // _.
           have [t Ht] := field_tag_of _ _ _ Ev. by rw Et in Ht. }
-        have [fs Hb'] := tag_ptr_inv _ _ _ _ _ Hs Ha Ht Hni. rw Hb in Hb'. case: Hb' => ->.
+        have := word_tag_of acc_pc fw _ _ _ _ _ Hs Ha Ht Hni. rw /= Hb /= => -[->].
         exact: Htag Ht.
       + move=> bm fm atw /= Ea Hbm Hatw. subst a.
-        have Eacc : M.is_accu accu = true := is_accu_closure acc_pc fw _ _ _ _ Ha Hbm.
+        have Eacc : M.is_accu accu = true := is_accu_block acc_pc fw _ _ _ _ _ Hs Ha Hbm.
         move: Hstep. rw Eacc; simpl_exec.
         case Ef: (sfield sto accu 2) => [atom|] //; simpl_exec.
         case Etg: (tag_of atom) => [t|] // _.
@@ -421,7 +395,7 @@ Section safe_cofix.
     (* the other opcodes: [Progress.progress_c_ok] *)
     - split; last exact: Hz.
       change (c_ok prog op (St (p + 1) stk a e (Z.of_nat extra) h)).
-      exact: (progress_c_ok prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall gd_noinfix
+      exact: (progress_c_ok prog gd acc_pc fw prog_acc prog_int32
                 _ _ _ _ _ _ _ _ _ _ _ _ Hop Hs Hst Ha He Hl1 (Hn _) Hex Hstep Hnext).
   Qed.
 

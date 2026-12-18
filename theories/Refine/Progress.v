@@ -224,6 +224,10 @@ Section progress.
   Local Abbreviation repr_state := (repr_state acc_pc fw).
   Local Abbreviation repr_cp := (repr_cp acc_pc).
   Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
+  Local Abbreviation field_inv := (field_inv acc_pc fw).
+  Local Abbreviation sfield_inv := (sfield_inv acc_pc fw).
+  Local Abbreviation closure_words_inv := (closure_words_inv acc_pc fw).
+  Local Abbreviation is_accu_block := (is_accu_block acc_pc fw).
 
   Lemma nth_val_inv {m} h sp stk n v :
     Forall2 (repr_item m h) sp stk → M.nth_val sp n = Some v → ∃ w, stk !! n = Some w.
@@ -273,70 +277,6 @@ Section progress.
     - inversion Hv as [| | | | | | | | |? ? Hl]; subst.
       have [cl [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hl.
       exists acc_pc. move: Hb. by rw /closure_code /= => ->.
-  Qed.
-
-  Lemma field_inv {m} h v w n u :
-    repr_val m h v w → field v n = Some u → (∀ cps env i, v ≠ Vinfix cps env i) →
-    ∃ b bl wf, w = WPtr b ∧ h !! b = Some bl ∧ blk_fields bl !! n = Some wf ∧ repr_val m h u wf.
-  Proof.
-    move=> Hv Hu Hni.
-    have [b [bl [Ew Hb]]] : ∃ b bl, w = WPtr b ∧ h !! b = Some bl.
-    { inversion Hv; subst => //=; eauto.
-      - by case: n Hu.
-      - by case: (Hni cps env i). }
-    subst w.
-    case: (field_repr acc_pc fw _ _ _ _ _ _ Hv Hb Hu) => wf [? ?]. by exists b, bl, wf.
-  Qed.
-
-  (** A field read through the store ([sfield]): of a block or closure, or
-      of the block of a cell. *)
-  Lemma sfield_inv {m} h st v w n u :
-    store_inv acc_pc fw m h st → repr_val m h v w → sfield st v n = Some u →
-    (∀ cps env i, v ≠ Vinfix cps env i) →
-    ∃ b bl wf, w = WPtr b ∧ h !! b = Some bl ∧ blk_fields bl !! n = Some wf ∧ repr_val m h u wf.
-  Proof.
-    move=> Hsi Hv Hu Hni.
-    have [[l El]|Hnr] : (∃ l, v = Vref l) ∨ sfield st v n = field v n.
-    { case: (v) => *; by [left; eexists | right]. }
-    - subst v. inversion Hv as [| | | | | | | | |? b Hlb]; subst.
-      have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hlb.
-      have [wf [? ?]] := sfield_repr acc_pc fw _ _ _ _ _ _ _ _ Hsi Hv Hb Hu.
-      by eexists b, _, wf.
-    - rw Hnr in Hu. exact: field_inv Hv Hu Hni.
-  Qed.
-
-  (** The environment of ACCUMULATE is a pointer to a block. *)
-  Lemma closure_words_inv {m} h st v w r :
-    store_inv acc_pc fw m h st → repr_val m h v w → closure_words st v = Some r →
-    ∃ b bl, w = WPtr b ∧ h !! b = Some bl.
-  Proof.
-    move=> Hsi Hv. case: v Hv => //= [cp info env|l] Hv _.
-    - inversion Hv; subst. by eexists _, _.
-    - inversion Hv as [| | | | | | | | |? b Hlb]; subst.
-      have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hlb. by eexists _, _.
-  Qed.
-
-  (** [Is_accu] of a value represented by a pointer to a block reads the
-      tag of the block. *)
-  Lemma is_accu_blk {m} h st v b bl :
-    store_inv acc_pc fw m h st →
-    repr_val m h v (WPtr b) → h !! b = Some bl → M.is_accu v = (bl.(blk_tag) =? Closure_tag).
-  Proof.
-    move=> Hsi Hv Hb.
-    inversion Hv as [|t|t fs b' ws Hb' _ _|cp info env b' c ws Hb' _ _ _|k Hk|cp b' c Hb' _ _|
-                    |cps env i b' cs ws Hb' _ _ _ _|cps b' cs Hb' _ _|l b' Hlb]; subst;
-      try (rw Hb' in Hb; case: Hb => <-); rw /M.is_accu.
-    - done.
-    - done.
-    - match goal with E : _ = WPtr _ |- _ => rw E in Hk end.
-      move: Hk => /= [[bl' []]]. rw Hb => -[<-] Ht _. symmetry. by apply/Z.eqb_neq.
-    - done.
-    - match goal with E : ptr_word _ _ = WPtr _ |- _ => move: E end.
-      rw /ptr_word. case_bool_decide as E0 => // -[?]; subst b'.
-      move: Hb; rw Hb' => -[<-] /=. have -> : i = 0%nat by lia. done.
-    - done.
-    - have [c [wa [ws [_ [Hb' _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hlb.
-      move: Hb; rw Hb' => -[<-]. done.
   Qed.
 
   (** A field of a value represented by a pointer to field [k] of a block. *)
@@ -667,14 +607,14 @@ Section progress.
     move=> Hsi Hst Ha He [Hat [Hni _]] Ec.
     case=> [[Eacc [atom [t [Eat [Et [Ht6 Ht7]]]]]]|[Eacc [v Ev]]]; rw /= in Hat Hni.
     - case: (sfield_inv _ _ _ _ _ _ Hsi Ha Eat Hni) => b [[tg fs] [wf [Ea [Hb [Hwf Hr]]]]]. subst a.
-      have := is_accu_blk _ _ _ _ _ Hsi Ha Hb. rw Eacc /= => E; symmetry in E; move/Z.eqb_eq: E => Etg. subst tg.
+      have := is_accu_block _ _ _ _ _ Hsi Ha Hb. rw Eacc /= => E; symmetry in E; move/Z.eqb_eq: E => Etg. subst tg.
       have Htw := word_tag_of _ _ _ _ _ Hsi Hr Et (proj1 (proj2 (Hat Eacc _ Eat))).
       have [b1 [b2 [b3 [b4 [b5 [Hnd Hfr]]]]]] := fresh_blk5 h.
       move: Hnd Hfr. rw !NoDup_cons !Forall_cons !not_elem_of_cons => - [[N12 _] _] [F1 [F2 _]].
       eexists. apply: (hy_proj_accu prog acc_pc gdp _ _ _ _ _ _ (Z.of_nat k) b fs wf t b1 b2 Ec);
         try eassumption; [lia|done].
     - case: (field_inv _ _ _ _ _ Ha Ev Hni) => b [bl [w [Ea [Hb [Hw _]]]]]. subst a.
-      have := is_accu_blk _ _ _ _ _ Hsi Ha Hb. rw Eacc => E; symmetry in E; move/Z.eqb_neq: E => Etg.
+      have := is_accu_block _ _ _ _ _ Hsi Ha Hb. rw Eacc => E; symmetry in E; move/Z.eqb_neq: E => Etg.
       eexists. apply: (hy_proj prog acc_pc gdp _ _ _ _ _ _ (Z.of_nat k) b bl w Ec); [lia|done|exact Hb|exact Etg|].
       by rw Nat2Z.id.
   Qed.
@@ -942,8 +882,7 @@ Section progress.
     M.step prog gd (M.mkState (Cpos p) sp accu env extra sto) = Some (M.Continue s') →
     (∃ o', M.step prog gd s' = Some o') →
     c_ok prog op (St (p + 1) stk a e (Z.of_nat extra) h).
-  Proof using prog_acc prog_int32 gd_tailcall gd_noinfix gdp.
-    (* All the section hypotheses, as [progress] (the proof uses the first two only). *)
+  Proof.
     move=> Hf Hsi Hst Ha He Hl Hnc Hx Hstep Hnext.
     case: op Hf Hl Hnc Hstep => Hf Hl Hnc Hstep;
       (match type of Hnc with l2_nocofix PROJ _ => idtac | _ => clear Hnc end); rw /c_ok; cbn beta iota zeta delta [st_pc st_extra st_accu st_heap].
@@ -1049,11 +988,8 @@ Section progress.
         have Hpc : pc_ok prog SWITCH (Cpos p) (p + 1) by left; rw /= Z.add_simpl_r.
         have HR : ∃ s'' m', M.Continue s' = M.Continue s'' ∧ repr_state m' σ' s'' ∧
                     repr_ext acc_pc fw m h m' (st_heap σ').
-        { (* [handler_refine] depends on [prog_acc] while it is admitted *)
-          first [ exact: (handler_refine prog gd acc_pc fw prog_int32 (m:=m) _ _ _ Hh (Cpos p) sp accu env
-                            extra sto _ Hpc Hst Ha He eq_refl Hsi Hstep' ltac:(done))
-                | exact: (handler_refine prog gd acc_pc fw prog_acc prog_int32 (m:=m) _ _ _ Hh (Cpos p) sp
-                            accu env extra sto _ Hpc Hst Ha He eq_refl Hsi Hstep' ltac:(done)) ]. }
+        { exact: (handler_refine prog gd acc_pc fw prog_int32 (m:=m) _ _ _ Hh (Cpos p) sp accu env
+                    extra sto _ Hpc Hst Ha He eq_refl Hsi Hstep' ltac:(done)). }
         case: HR => s'' [m' [[<-] [Hr _]]].
         case: Hnext => o' Ho'. have := step_pc_range _ _ _ Ho' (rs_pc _ _ _ _ Hr). lia.
     - (* PUSHFIELDS *) done.
@@ -1069,7 +1005,7 @@ Section progress.
         { apply: (proj_tag_of _ k). case: Hcase => [[? _]|[? ?]]; by [left|right]. }
         have := word_tag_of _ _ _ _ _ Hsi Ha Ht Hni. rw /= Hb /= => -[->]. exact: Htag Ht.
       + move=> bm fm atw Ea Hbm Hatw. subst a.
-        have Eacc : M.is_accu accu = true by rw (is_accu_blk _ _ _ _ _ Hsi Ha Hbm).
+        have Eacc : M.is_accu accu = true by rw (is_accu_block _ _ _ _ _ Hsi Ha Hbm).
         case: Hcase => [[_ [atom [t [Eat [Et _]]]]]|[E _]]; last by rw Eacc in E.
         case: (sfield_inv _ _ _ _ _ _ Hsi Ha Eat Hni) => bm' [bl [atw' [Ea' [Hbm' [Hatw' Hr]]]]].
         case: Ea' => ?; subst bm'. rw Hbm in Hbm'. case: Hbm' => ?; subst bl.

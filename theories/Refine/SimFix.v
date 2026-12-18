@@ -67,18 +67,6 @@ Proof.
   - apply map_lookup_filter_None_2. by left.
 Qed.
 
-(** A smaller location map has fewer cells. *)
-Lemma not_cell_sub (m m' : locmap) b : m' ⊆ m → not_cell m b → not_cell m' b.
-Proof. move=> Hs Hn l Hl. apply: (Hn l). exact: lookup_weaken Hl Hs. Qed.
-
-Lemma Forall2_tr {A B} (C : B → Prop) (P Q : A → B → Prop) vs us :
-  (∀ v u, C u → P v u → Q v u) → (∀ u, u ∈ us → C u) → Forall2 P vs us → Forall2 Q vs us.
-Proof.
-  move=> F Hk Hvs. elim: Hvs Hk => [|v u vs' us' Hv _ IH] Hk; constructor.
-  - apply: F Hv. apply: Hk. exact: list_elem_of_here.
-  - apply: IH => u' Hu'. apply: Hk. exact: list_elem_of_further.
-Qed.
-
 Section kept.
   Context (acc_pc : Z) (fw : nat → word).
   Local Abbreviation repr_val := (repr_val acc_pc fw).
@@ -131,11 +119,6 @@ Section kept.
     split; first exact: GC.store_inv_restrict.
     move=> v w Hk. apply: GC.repr_val_restrict => // b Hb. exact: Hk R b HR Hc Hb.
   Qed.
-
-  Lemma repr_item_tr m h m' h' (C : word → Prop) :
-    (∀ v u, C u → repr_val m h v u → repr_val m' h' v u) →
-    ∀ i u, C u → repr_item m h i u → repr_item m' h' i u.
-  Proof. move=> F [v|cp] u Hu //=. exact: F. Qed.
 
   (** ** [Is_accu] *)
   Lemma is_accu_repr {m} h st v w b :
@@ -580,11 +563,11 @@ Section sim_fix.
       apply: K2; first exact: kept_root. apply: K1; first exact: kept_root. exact H0. }
     have Ts : ∀ sp0 us, (∀ u, u ∈ us → u ∈ R1 ∧ u ∈ R2) → Forall2 (repr_item m h) sp0 us →
               Forall2 (repr_item m2 (<[b3 := B3]> h2)) sp0 us.
-    { move=> sp0 us Hus H0. apply: (Forall2_tr (λ u, u ∈ R1 ∧ u ∈ R2) _ _ _ _ _ Hus H0).
+    { move=> sp0 us Hus H0. apply: (GC.Forall2_tr (λ u, u ∈ R1 ∧ u ∈ R2) _ _ _ _ _ Hus H0).
       apply: (repr_item_tr acc_pc fw) => v0 u [? ?]. exact: T. }
     have Tv : ∀ vs us, (∀ u, u ∈ us → u ∈ R1 ∧ u ∈ R2) → Forall2 (repr_val m h) vs us →
               Forall2 (repr_val m2 (<[b3 := B3]> h2)) vs us.
-    { move=> vs us Hus H0. apply: (Forall2_tr (λ u, u ∈ R1 ∧ u ∈ R2) _ _ _ _ _ Hus H0) => v0 u [? ?].
+    { move=> vs us Hus H0. apply: (GC.Forall2_tr (λ u, u ∈ R1 ∧ u ∈ R2) _ _ _ _ _ Hus H0) => v0 u [? ?].
       exact: T. }
     (* the lookups of the new blocks *)
     have HB2 : <[b2 := B2]> h1 !! b2 = Some B2 by rw lookup_insert_eq.
@@ -620,9 +603,9 @@ Section sim_fix.
             { done. }
             { constructor; first by apply: T He; rw /R1 /R2; elem.
               eapply repr_vals_weaken; first exact Hs3.
-              apply: (Forall2_tr _ _ _ _ _ K2).
+              apply: (GC.Forall2_tr _ _ _ _ _ K2).
               { move=> u Hu. apply: (kept_field _ _ (WPtr b1) b1 B1) => //. rw /B1 /=. by elem. }
-              apply: (Forall2_tr _ _ _ _ _ K1).
+              apply: (GC.Forall2_tr _ _ _ _ _ K1).
               { move=> u Hu. apply: (kept_field _ _ (WPtr b1) b1 B1) => //. rw /B1 /=. by elem. }
               exact Hargs. }
             exact Hn21. }
@@ -687,14 +670,14 @@ Section sim_fix.
       apply: K H0. apply: kept_root. rw /RR. clear -Hr. set_solver. }
     split => //=.
     - eapply repr_stack_weaken; first exact Hs.
-      apply: (Forall2_tr _ _ _ _ _ (repr_item_tr acc_pc fw _ _ _ _ _ K)); last exact Hsp'.
+      apply: (GC.Forall2_tr _ _ _ _ _ (repr_item_tr acc_pc fw _ _ _ _ _ K)); last exact Hsp'.
       move=> u Hu. apply: Hkst. exact: subseteq_drop _ _ _ Hu.
     - rw -Es. apply: RInfix.
       + exact: lookup_insert_eq.
       + rw El. exact: repr_cps_lbls.
       + apply: Forall2_app.
         * eapply repr_vals_weaken; first exact Hs.
-          apply: (Forall2_tr _ _ _ _ _ K); last exact Hfs.
+          apply: (GC.Forall2_tr _ _ _ _ _ K); last exact Hfs.
           move=> u Hu. apply: Hkst. exact: subseteq_take _ _ _ Hu.
         * constructor; last done. apply: RCodes; first by rw lookup_insert_ne.
           { rw Et. exact: repr_cps_lbls. }

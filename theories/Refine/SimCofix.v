@@ -72,24 +72,6 @@ Section sim_cofix.
          first [by subst; eexists; split | by exfalso; subst; case: Htn; congruence].
   Qed.
 
-  (** A value represented by a pointer to a block of tag [Closure_tag] is
-      an accumulator for [Is_accu]. *)
-  Lemma is_accu_closure {m} h v b fm :
-    repr_val m h v (WPtr b) → h !! b = Some (Block Closure_tag fm) → M.is_accu v = true.
-  Proof using Type.
-    move=> Hv Hb. inversion Hv; subst; try done.
-    all: try match goal with H : ptr_word _ (3 * Z.of_nat ?i) = WPtr _ |- _ =>
-           move: H; rw /ptr_word; case_bool_decide => // -[?]; subst;
-           have -> : i = 0%nat by lia end; try done.
-    all: try match goal with H : fw _ = WPtr _, Hk : fgn_ok _ _ _ |- _ =>
-           rw ?H /= in Hk; case: Hk => -[bl [Hbl Ht]] _;
-           match goal with Hb0 : _ !! _ = Some (Block Closure_tag _) |- _ => rw Hb0 in Hbl end;
-           case: Hbl => E; rw -E in Ht; by case: Ht end.
-    all: match goal with Hb0 : ?h0 !! ?b0 = Some _, H : ?h0 !! ?b0 = Some _ |- _ =>
-           rw Hb0 in H; case: H end.
-    all: move=> E1 E2; first [by move: E1; compute | by subst].
-  Qed.
-
   (** ** The blocks of CLOSURECOFIX *)
 
   Lemma zmap_lookup {K V} `{Countable K} (ks : list K) (vs : list V) j k v :
@@ -415,7 +397,7 @@ Section sim_cofix.
              pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep.
       subst x. case: Hpc Hstep => [[-> Hf] Hstep|[_ //]]. move: Hstep; dec Hf.
       case En: M.fetch_count => [n|] //; simpl_exec.
-      rw (is_accu_closure _ _ _ _ Ha Hbm).
+      have -> : M.is_accu accu = true := is_accu_block acc_pc fw _ _ _ _ _ Hs Ha Hbm.
       case Ef: (sfield sto accu 2) => [atom|] //; simpl_exec.
       have [w [Hw Hat]] := sfield_repr acc_pc fw _ _ _ _ _ _ _ _ Hs Ha Hbm Ef.
       move: Hw; rw /= Hfm => -[?]; subst w.
@@ -441,7 +423,7 @@ Section sim_cofix.
              pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep.
       subst x. case: Hpc Hstep => [[-> Hf] Hstep|[_ //]]. move: Hstep; dec Hf.
       case En: M.fetch_count => [n|] //; simpl_exec.
-      rw (is_accu_closure _ _ _ _ Ha Hbm).
+      have -> : M.is_accu accu = true := is_accu_block acc_pc fw _ _ _ _ _ Hs Ha Hbm.
       case Ef: (sfield sto accu 2) => [atom|] //; simpl_exec.
       have [w [Hw Hat]] := sfield_repr acc_pc fw _ _ _ _ _ _ _ _ Hs Ha Hbm Ef.
       move: Hw; rw /= Hfm => -[?]; subst w.

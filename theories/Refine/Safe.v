@@ -214,7 +214,7 @@ Section safe.
       { have Hs' := M.star_trans _ _ _ _ _ Hs (M.star_step _ _ _ _ _ (M.step_complete _ _ _ _ Ho)
                                                   (M.star_refl _ _ _)).
         case: (Hsafe _ Hs') => o' /M.step_sound Ho'. by exists o'. }
-      refine (progress_c_ok prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall gd_noinfix
+      refine (progress_c_ok prog gd acc_pc fw prog_acc prog_int32
         _ _ _ _ _ _ _ _ _ _ _ _ Hop Hsi Hst Ha He (Hl _ _ eq_refl Hop) (Hnc _ _ eq_refl Hop) Hx Ho Hnext).
     - have Eop : op = ACCUMULATE.
       { move: Hop. rw prog_acc => -[E]. apply: opcode_number_inj. apply: Nat2Z.inj. by rw E. }

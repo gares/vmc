@@ -103,6 +103,14 @@ Section restrict.
     - apply: IH => y' Hy'. apply: HC. by right.
   Qed.
 
+  (** The same, from a relation [P] that holds on the whole list. *)
+  Lemma Forall2_tr {A B} (C : B → Prop) (P Q : A → B → Prop) vs us :
+    (∀ v u, C u → P v u → Q v u) → (∀ u, u ∈ us → C u) → Forall2 P vs us → Forall2 Q vs us.
+  Proof.
+    move=> F Hk Hvs. apply: (Forall2_mem_impl _ C) Hk.
+    apply: Forall2_impl Hvs _ => v u Hv Hc. exact: F Hc Hv.
+  Qed.
+
   (** Removing blocks outside a closed set [R] keeps the values whose root
       word points into [R]. *)
   Lemma repr_val_restrict m h R v w :
