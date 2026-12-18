@@ -178,40 +178,36 @@ Section sim_switch.
     store_inv acc_pc fw m h st →
     repr_val m h v (WPtr b) → h !! b = Some bl → M.is_accu v = (bl.(blk_tag) =? Closure_tag).
   Proof.
-(* TODO cofix L3: the case [RRef] by [si_cell] of the new hypothesis [store_inv] (the block of a cell is an accumulator block); the other cases as in the old proof below *)
-Admitted.
-(* OLD PROOF:
-using Type.
-    move=> Hv Hb. inversion Hv as [|t|t fs b' ws Hb' _|cp info env b' c ws Hb' _ _|k Hk|cp b' c Hb' _|
-                                   |cps env i b' cs ws Hb' _ _ _|cps b' cs Hb' _|]; subst;
+    move=> Hsi Hv Hb.
+    inversion Hv as [|t|t fs b' ws Hb' _ _|cp info env b' c ws Hb' _ _ _|k Hk|cp b' c Hb' _ _|
+                    |cps env i b' cs ws Hb' _ _ _ _|cps b' cs Hb' _ _|l b' Hl]; subst;
       try (rw Hb' in Hb; case: Hb => <-); rw /M.is_accu.
     - done.
     - done.
     - match goal with E : _ = WPtr _ |- _ => rw E in Hk end.
-      move: Hk => /= [bl' []]. rw Hb => -[<-] Ht. symmetry. by apply/Z.eqb_neq.
+      move: Hk => /= [[bl' []]]. rw Hb => -[<-] Ht _. symmetry. by apply/Z.eqb_neq.
     - done.
     - match goal with E : ptr_word _ _ = WPtr _ |- _ => move: E end.
       rw /ptr_word. case_bool_decide => // -[?]. subst.
       rw Hb' in Hb. case: Hb => <-. have -> : i = 0%nat by lia. done.
     - done.
+    - have [c [wa [ws [_ [Hb' _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hl.
+      rw Hb' in Hb. by case: Hb => <-.
   Qed.
-*)
 
   Lemma word_tag_repr {m} h st v w t t' :
     store_inv acc_pc fw m h st →
     repr_val m h v w → word_tag h w = Some t → tag_of v = Some t' → t = t'.
   Proof.
-(* TODO cofix L3: the case [RRef] by [si_cell] of the new hypothesis [store_inv] (the block of a cell is an accumulator block); the other cases as in the old proof below *)
-Admitted.
-(* OLD PROOF:
-    case=> [n|t0|tg fs b ws Hb _|cp info env b c ws Hb _ _|k Hk|cp b c Hb _|cp c _
-           |cps env i b cs ws Hb _ _ _|cps b cs Hb _] /=;
+    move=> Hsi.
+    case=> [n|t0|tg fs b ws Hb _ _|cp info env b c ws Hb _ _ _|k Hk|cp b c Hb _ _|cp c _
+           |cps env i b cs ws Hb _ _ _ _|cps b cs Hb _ _|l b Hl] /=;
       rw ?Hb /=; try congruence.
     - by move=> [<-] [<-].
     - rw /ptr_word. case_bool_decide => /=; rw ?Hb /=; try congruence.
       move=> [<-] [<-]. have -> : i = 0%nat by lia. done.
+    - have [c [wa [ws [_ [-> _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hl. by move=> /= [<-] [<-].
   Qed.
-*)
 
   Lemma repr_items_vals {m} h sp ws :
     Forall2 (repr_item m h) sp ws → Forall2 (repr_val m h) (map M.item_value sp) ws.
@@ -265,6 +261,15 @@ Admitted.
     match goal with hf := _ |- _ => rw /hf end;
     repeat (rw lookup_insert_eq; done) || (rw lookup_insert_ne; last set_solver).
 
+  Local Ltac same :=
+    match goal with Hgd : repr_gd _ _ |- _ =>
+      eexists _, _; split; first done; split; last exact: Hgd end.
+
+  Local Ltac fix_case L :=
+    move=> *;
+    match goal with H : refines _ _ _ _ _ _ _ _ _ → _ |- _ =>
+      eapply H; [eapply L; eassumption|eassumption..] end.
+
   Theorem handler_y_refine {m} op σ0 σ' : handler_y prog acc_pc gdp op σ0 σ' →
     ∀ pc2 sp accu env extra sto o,
     pc_ok op pc2 (st_pc σ0) →
@@ -277,22 +282,34 @@ Admitted.
     M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
-(* TODO cofix L3: one case per handler as in the old proof, with the fresh blocks not cells ([store_inv_fresh]); the atom of the matched accumulator is read through the store ([sfield_repr], [accu_args_repr], [is_accu_block] and [word_tag_repr] with [store_inv]); the collections inside CLOSUREREC and GRABREC restrict the map ([GC.restrict_locs], [GC.store_inv_restrict]) as in [gc_step_full_refine]; [repr_gd] by [handler_y_gd] and [repr_gd_ext] (old proof below) *)
-Admitted.
-(* OLD PROOF:
-    case=> {op σ0 σ'}
+    move=> Hh.
+    have Hfix : refines prog gd acc_pc fw gdp m op σ0 σ' →
+      ∀ pc2 sp accu env extra sto o,
+      pc_ok op pc2 (st_pc σ0) →
+      Forall2 (repr_item m (st_heap σ0)) sp (st_stack σ0) →
+      repr_val m (st_heap σ0) accu (st_accu σ0) →
+      repr_val m (st_heap σ0) env (st_env σ0) →
+      st_extra σ0 = Z.of_nat extra →
+      repr_gd m (st_heap σ0) →
+      store_inv acc_pc fw m (st_heap σ0) sto →
+      M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
+      ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
+    { move=> Hr pc2 sp accu env extra sto o Hpc Hst Ha He Hx Hgd Hsi Hstep.
+      have [s' [m' [Eo [Hr' Hroot]]]] := Hr _ _ _ _ _ _ _ Hpc Hst Ha He Hx Hsi Hstep.
+      exists s', m'. split=> //. split=> //. exact: repr_gd_ext Hroot Hgd. }
+    case: Hh Hfix => {op σ0 σ'}
       [pc stk accu3 env3 x h tofs sofs annot sz bm tm fm atom t bg gbl a sv h1 bt bw bz ba bc
-         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h ofs Hofs pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h size Hsize pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+         Htofs Hsofs Hannot Hsz Hannot0 Hsz0 -> Hbm Hatom Ht Ht6 Ht7 Egd Hbg Hann Hsave Hnd Hfresh _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h ofs Hofs _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h first size be bl w Hfirst Hsize Hfirst0 Hsize1 -> Hbe Hw Hlen _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h size Hsize _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h n bg gbl w Hn Hn0 Egd Hbg Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
       |pc stk accu3 env3 x h n ba abl w b c e x' rest Hn Hn0 Hx0 Eat Hba Hw Hdrop Hb
-         pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
-      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Htg Hw pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+         Hfix pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
+      |pc stk accu3 env3 x h n b bl w Hn Hn0 -> Hb Htg Hw _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
       |pc stk accu3 env3 x h n bm fm atom t ba bc Hn Hn0 -> Hbm Hatom Ht Ht6 Ht7 Nab Hba Hbc
-         pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hstep
+         _ pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hsi Hstep
       |||||||||||||| |]; try subst x.
     (* MAKESWITCHBLOCK *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
@@ -300,43 +317,48 @@ Admitted.
       rw fetch_operand Htofs; simpl_exec. rw fetch_operand Hsofs; simpl_exec.
       rw (fetch_count_of _ _ _ Hannot Hannot0); simpl_exec.
       rw (fetch_count_of _ _ _ Hsz Hsz0); simpl_exec.
-      rw (repr_sfield _ _ _ _ _ _ _ Ha).
-      case Ef: (field accu 2) => [atom2|] //=.
-      have Hat := field_repr' _ _ _ _ _ _ _ Ha Hbm Hatom Ef.
+      case Ef: (sfield sto accu 2) => [atom2|] //=.
+      have [w' [Hw' Hat]] := sfield_repr _ _ _ _ _ _ _ _ _ _ Hsi Ha Hbm Ef.
+      move: Hw'; rw /= Hatom => -[?]; subst w'.
       case Et: (tag_of atom2) => [t2|] //=.
-      have Et2 := word_tag_repr _ _ _ _ _ Hat Ht Et. subst t2.
+      have Et2 := word_tag_repr _ _ _ _ _ _ Hsi Hat Ht Et. subst t2.
       have -> : (t =? atom_cofix_tag) = false by apply/Z.eqb_neq.
       have -> : (t =? atom_cofixevaluated_tag) = false by apply/Z.eqb_neq.
       simpl_exec.
       case Eg: (nth_error gd (Z.to_nat annot)) => [a2|] //=.
-      case: Hgd => Hgd _. rw Egd in Hgd.
-      have Ha2 := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hann Eg.
+      case: (Hgd) => Hgd0 _. rw Egd in Hgd0.
+      have Ha2 := field_repr' _ _ _ _ _ _ _ Hgd0 Hbg Hann Eg.
       case Es: M.saved_stack => [saved2|] // [<-].
-      have Hsv := save_stack_repr _ _ _ _ _ _ _ _ _ Hsave Ha2 Hst
+      have Hsv := save_stack_repr _ _ _ _ _ _ _ _ _ _ Hsi Hsave Ha2 Hst
                     (λ k, gd_tailcall _ _ k Eg) Es.
       have Hs1 := save_stack_sub _ _ _ _ _ _ Hsave.
       set hf := <[bc := _]> _.
       have Hs2 : h1 ⊆ hf by exact: switch_heap_sub Hfresh.
       have Hsub : h ⊆ hf by transitivity h1.
       rw !NoDup_cons in Hnd. case: Hnd => Nt [Nw [Nz [Na _]]].
-      eexists; split; first done; split => //=.
+      have Hsi1 : store_inv acc_pc fw m h1 sto by exact: store_inv_weaken Hs1 Hsi.
+      have Nc b : h1 !! b = None → not_cell m b by exact: store_inv_fresh Hsi1.
+      move: (Hfresh); rw !Forall_cons => -[Ft [Fw [Fz [Fa [Fc _]]]]].
+      eexists _, m; split; first done; split; last exact: repr_gd_weaken Hsub Hgd.
+      split => //=.
       + exact: repr_stack_weaken Hsub Hst.
-      + apply: RClos; [by lookup_at|done|].
+      + apply: RClos; [by lookup_at|done| |exact: Nc Fc].
         constructor; last done.
-        apply: RBlock; first by lookup_at.
+        apply: RBlock; [by lookup_at| |exact: Nc Fa].
         constructor; first exact: repr_val_weaken Hsub Ha.
         constructor; last done.
-        apply: RBlock; first by lookup_at.
-        constructor; first by apply: RCode; [lookup_at|].
-        constructor; first by apply: RCode; [lookup_at|].
+        apply: RBlock; [by lookup_at| |exact: Nc Fz].
+        constructor; first by apply: RCode; [lookup_at| |exact: Nc Ft].
+        constructor; first by apply: RCode; [lookup_at| |exact: Nc Fw].
         constructor; first exact: repr_val_weaken Hsub Ha2.
         constructor; first exact: repr_val_weaken Hs2 Hsv.
         constructor; [exact: repr_val_weaken Hsub He|done].
       + exact: repr_val_weaken Hsub He.
+      + exact: store_inv_weaken Hsub Hsi.
     (* BRANCH *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hofs; simpl_exec => -[<-].
-      eexists; split; first done. by split.
+      same. by split.
     (* PUSHENVACCMANY *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf.
@@ -348,48 +370,48 @@ Admitted.
       have E2 : Z.to_nat (first + 2) = (Z.to_nat first + 2)%nat by lia.
       have E3 : Z.to_nat (first + 3) = (Z.to_nat first + 3)%nat by lia.
       rw E2 in Hw. rw E3.
-      eexists; split; first done. split => //=.
+      same. split => //=.
       + apply: Forall2_app; last by constructor.
         apply/repr_stack_vals. exact: fields_from_repr He Hbe Evs.
       + exact: field_repr' He Hbe Hw Ev.
     (* ENSURESTACKCAPACITY *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hsize; simpl_exec => -[<-].
-      eexists; split; first done. by split.
+      same. by split.
     (* GETGLOBAL *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
       case Eg: (nth_error gd (Z.to_nat n)) => [v|] // [<-].
-      case: Hgd => Hgd _. rw Egd in Hgd.
-      have Hv := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hw Eg.
-      eexists; split; first done. by split.
+      case: (Hgd) => Hgd0 _. rw Egd in Hgd0.
+      have Hv := field_repr' _ _ _ _ _ _ _ Hgd0 Hbg Hw Eg.
+      same. by split.
     (* PUSHGETGLOBAL *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
       case Eg: (nth_error gd (Z.to_nat n)) => [v|] // [<-].
-      case: Hgd => Hgd _. rw Egd in Hgd.
-      have Hv := field_repr' _ _ _ _ _ _ _ Hgd Hbg Hw Eg.
-      eexists; split; first done. split => //=. by constructor.
+      case: (Hgd) => Hgd0 _. rw Egd in Hgd0.
+      have Hv := field_repr' _ _ _ _ _ _ _ Hgd0 Hbg Hw Eg.
+      same. split => //=. by constructor.
     (* MAKEACCU (SimFix.v) *)
     - have Hwa := atbl_entry _ _ _ _ _ Hgd Eat Hba Hw.
-      exact: (refine_makeaccu prog gd acc_pc fw _ _ _ _ _ _ _ _ _ _ _ _ _ Hn Hn0 Hx0 Hwa Hdrop Hb
-                _ _ _ _ _ _ _ Hpc Hst Ha He eq_refl Hstep).
+      apply: (Hfix _ _ _ _ _ _ _ _ Hpc Hst Ha He eq_refl Hgd Hsi Hstep).
+      eapply refine_makeaccu; eassumption.
     (* PROJ, not on an accumulator *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      rw (is_accu_block _ _ _ _ Ha Hb). have -> : (blk_tag bl =? Closure_tag) = false by apply/Z.eqb_neq.
+      rw (is_accu_block _ _ _ _ _ Hsi Ha Hb). have -> : (blk_tag bl =? Closure_tag) = false by apply/Z.eqb_neq.
       case Ef: (field accu (Z.to_nat n)) => [v|] // [<-].
       have Hv := field_repr' _ _ _ _ _ _ _ Ha Hb Hw Ef.
-      eexists; split; first done. by split.
+      same. by split.
     (* PROJ, on an accumulator: [proj_atom] is the atom block *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      rw (is_accu_block _ _ _ _ Ha Hbm) /=.
-      rw (repr_sfield _ _ _ _ _ _ _ Ha).
-      case Ef: (field accu 2) => [atom2|] //=.
-      have Hat := field_repr' _ _ _ _ _ _ _ Ha Hbm Hatom Ef.
+      rw (is_accu_block _ _ _ _ _ Hsi Ha Hbm) /=.
+      case Ef: (sfield sto accu 2) => [atom2|] //=.
+      have [w' [Hw' Hat]] := sfield_repr _ _ _ _ _ _ _ _ _ _ Hsi Ha Hbm Ef.
+      move: Hw'; rw /= Hatom => -[?]; subst w'.
       case Et: (tag_of atom2) => [t2|] //=.
-      have Et2 := word_tag_repr _ _ _ _ _ Hat Ht Et. subst t2.
+      have Et2 := word_tag_repr _ _ _ _ _ _ Hsi Hat Ht Et. subst t2.
       have -> : (t =? atom_cofix_tag) = false by apply/Z.eqb_neq.
       have -> : (t =? atom_cofixevaluated_tag) = false by apply/Z.eqb_neq.
       move=> [<-].
@@ -402,34 +424,37 @@ Admitted.
       have Hsub : h ⊆ <[bc := Block Closure_tag [WCode acc_pc; WInt 2; WPtr ba]]>
                         (<[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h).
       { transitivity (<[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h); [exact Hs1|exact Hs2]. }
-      eexists; split; first done; split => //=.
+      have Nca : not_cell m ba by exact: store_inv_fresh Hsi Hba.
+      have Ncc : not_cell m bc by exact: store_inv_fresh Hsi Hbc.
+      eexists _, m; split; first done; split; last exact: repr_gd_weaken Hsub Hgd.
+      split => //=.
       + exact: repr_stack_weaken Hsub Hst.
-      + apply: RClos; [exact: lookup_insert_eq|done|].
+      + apply: RClos; [exact: lookup_insert_eq|done| |exact: Ncc].
         constructor; last done.
-        rw /proj_atom. apply: RBlock.
+        rw /proj_atom. apply: RBlock; [| |exact: Nca].
         * rw lookup_insert_ne; last by move=> E; apply: Nab; rw E.
           rw lookup_insert_eq. reflexivity.
         * rw Z2Nat.id //. constructor; first exact: RInt.
           constructor; [exact: repr_val_weaken Hsub Ha|done].
       + exact: repr_val_weaken Hsub He.
+      + exact: store_inv_weaken Hsub Hsi.
     (* the fixpoint handlers (SimFix.v) *)
-    - move=> *. eapply refine_closurerec; eassumption.
-    - move=> *. eapply refine_grabrec; eassumption.
-    - move=> *. eapply refine_grabrec_partial; eassumption.
-    - move=> *. eapply refine_grabrec_accu; eassumption.
-    - move=> *. eapply refine_offsetclosure0; eassumption.
-    - move=> *. eapply refine_pushoffsetclosure0; eassumption.
-    - move=> *. eapply refine_offsetclosure1; eassumption.
-    - move=> *. eapply refine_pushoffsetclosure1; eassumption.
-    - move=> *. eapply refine_offsetclosure; eassumption.
-    - move=> *. eapply refine_pushoffsetclosure; eassumption.
-    - move=> *. eapply refine_envacc_n_ptr; eassumption.
-    - move=> *. eapply refine_envacc_ptr; eassumption.
-    - move=> *. eapply refine_pushenvacc_n_ptr; eassumption.
-    - move=> *. eapply refine_pushenvacc_ptr; eassumption.
-    - move=> *. eapply refine_pushenvaccmany_ptr; eassumption.
+    - fix_case refine_closurerec.
+    - fix_case refine_grabrec.
+    - fix_case refine_grabrec_partial.
+    - fix_case refine_grabrec_accu.
+    - fix_case refine_offsetclosure0.
+    - fix_case refine_pushoffsetclosure0.
+    - fix_case refine_offsetclosure1.
+    - fix_case refine_pushoffsetclosure1.
+    - fix_case refine_offsetclosure.
+    - fix_case refine_pushoffsetclosure.
+    - fix_case refine_envacc_n_ptr.
+    - fix_case refine_envacc_ptr.
+    - fix_case refine_pushenvacc_n_ptr.
+    - fix_case refine_pushenvacc_ptr.
+    - fix_case refine_pushenvaccmany_ptr.
   Qed.
-*)
 
   (** ** One step of the full machine *)
 

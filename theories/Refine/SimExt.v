@@ -304,7 +304,7 @@ Section sim_ext.
   Proof.
     case: s => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] [op [Hop [Hh|Hh]]].
     - move=> Hstep Hat.
-      apply: (handler_refine prog gd acc_pc fw prog_acc prog_int32 _ _ _ Hh _ _ _ _ _ _ _
+      apply: (handler_refine prog gd acc_pc fw prog_int32 _ _ _ Hh _ _ _ _ _ _ _
                 (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop) Hst Ha He Hx Hs Hstep).
       move=> Eop. subst op.
       have [p Hd] := pc_ok_accumulate _ _ _ (pc_ok_repr _ _ prog_acc _ _ _ Hpc Hop).
