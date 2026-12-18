@@ -33,16 +33,18 @@
       ([Canonical.fix_partial_type_prod]);
     - a function missing from its block of fixpoints: the typing of
       [tFix mfix i] ([inversion_Fix]);
-    - a cofixpoint forced by a match or a projection ([wrong_force]) that
-      is missing from its block ([inversion_CoFix]), or that does not have
-      exactly the arguments the code of its body abstracts: the type of a
+    - a cofixpoint missing from its block ([inversion_CoFix]), applied to
+      more arguments than the code of its body abstracts
+      ([wap_cofix_arity]), or forced by a match or a projection
+      ([wrong_force]) with another number of arguments: the type of a
       cofixpoint of the fragment is [n] products ending in an applied
-      inductive type ([Translate.prod_ind], kept by [Otr.otr_cofix_defs]);
-      matched or projected, it has an applied inductive type, hence
-      exactly [n] arguments ([cofix_ind_arity]); its body, of that type,
-      is a function of at most [n] arguments, so its code abstracts at
-      most [n] ([lam_like_prod_arity]), and at least as many as the value
-      has arguments ([fixok]);
+      inductive type ([Translate.prod_ind]) and the code of its body
+      abstracts these [n] products ([Otr.cofix_body_code]); it is applied
+      to at most [n] arguments ([cofix_app_le]); matched or projected, it
+      has an applied inductive type, hence exactly [n] arguments
+      ([cofix_ind_arity]), and its body applied to the [n] variables is
+      not a function, so its code abstracts exactly [n]
+      ([lam_like_saturated_ind], [cofix_value_facts]);
     - a recursive argument that is a cofixpoint: its applied inductive
       types are coinductive ([cofix_ind_arity]), the type of a recursive
       argument is inductive ([Canonical.fix_rarg_ind]).
@@ -52,10 +54,11 @@
     recursive argument: [denote] does not record it, the invariant [fixok]
     does; evaluation preserves it ([eval_ok_fixok]), as the VM never builds
     such a partial application with more arguments (GRABREC,
-    [apply_fix_partial]). Likewise [fixok] says that a cofixpoint value
+    [apply_fix_partial]). [fixok] also says that a cofixpoint value
     ([Vcofix ρ defs i args]) has at most as many arguments as the code of
     its body abstracts ([cofix_ar]): L1 accumulates no more
-    ([Eval.apply_cofix]).
+    ([Eval.apply_cofix]); the progress proof does not need it (typing
+    gives it where it matters).
 
     The environment of the main theorem is renamed: the values of [ρ],
     renamed by [ren_val g], denote [σ]. With [g] the identity this is
@@ -1032,13 +1035,6 @@ exists (mkApps (lift0 #|ids| t0) (rels #|ids|)), (List.rev ts' ++ σ'); split =>
   move=> t1 [Ht1]; apply: welltyped_red _ wfΣ _ _ _ Hwt1 (sq _); exact: red_proj_c Ht1.
 Qed.
 
-(** The main induction. The motives follow [eval_sound_wt]; besides
-    typing, they carry the scoping of the code ([closedL], [codeok]) and
-    the invariant [fixok]. The slot variables [sl] never have an applied
-    inductive type ([Hsl]): a match never inspects one, nor does a
-    fixpoint as recursive argument. Forcing a cofixpoint does not go
-    wrong under a well-typed match or projection (as the fourth motive of
-    [Denote.eval_sound_all]). *)
 (** A well-typed application of a cofixpoint value does not pass more
     arguments than the code of its body abstracts. *)
 Lemma cofix_over_arity ρ defs i args vs ty bd ids b t ts D d :
@@ -1048,9 +1044,19 @@ Lemma cofix_over_arity ρ defs i args vs ty bd ids b t ts D d :
   wt (mkApps t ts) -> vs <> [] -> codeok (Vcofix ρ defs i args) -> forallb codeok vs ->
   fixok (Vcofix ρ defs i args) -> forallb fixok vs -> False.
 Proof.
-(* TODO cofix: needs #|ids| >= prod_arity from Otr *)
-Admitted.
+move=> Hn Hb Hlt Hden [Hl _] _ _ Hwt _ _ _ _ _.
+have Hl' : #|vs| = #|ts| by rw -Hl length_map.
+have [ty' [bd' [ids' [b' [Hn' [Hb' Hle]]]]]] := cofix_apply_ok _ _ _ _ _ _ _ Hden Hl' Hwt.
+by move: Hn' Hb' Hle; rw Hn => -[_ <-]; rw Hb => -[<- _]; lia.
+Qed.
 
+(** The main induction. The motives follow [eval_sound_wt]; besides
+    typing, they carry the scoping of the code ([closedL], [codeok]) and
+    the invariant [fixok]. The slot variables [sl] never have an applied
+    inductive type ([Hsl]): a match never inspects one, nor does a
+    fixpoint as recursive argument. Forcing a cofixpoint does not go
+    wrong under a well-typed match or projection (as the fourth motive of
+    [Denote.eval_sound_all]). *)
 Lemma not_wrong_all_sl4 (sl : nat -> Prop)
   (Hsl : forall n ind u iargs, sl n -> Σ ;;; Γ |- tRel (g n) : mkApps (tInd ind u) iargs -> False) :
   (forall ρ l, wrong sl ρ l ->
@@ -1618,8 +1624,7 @@ apply: wrong_all_mut.
     (welltyped_red _ wfΣ _ _ _ Hwt' (sq Hred2)) Hne2 Hcv Hcv2 Hfv Hfv2.
 - (* an applied cofixpoint: no cofixpoint [i] in the block *)
   move=> ρ defs i args vs Hnone t ts D d0 Hden _ _ _ Hwt _ _ _ _ _.
-  have [Hwt0 _] := welltyped_mkApps_inv _ wfΣ _ _ _ Hwt.
-  have [ty [bd [Hn _]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ Hden Hwt0.
+  have [ty [bd [Hn _]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ _ Hden Hwt.
   by rw Hnone in Hn.
 - (* a cofixpoint applied beyond the arity of its body *)
   move=> ρ defs i args vs ty bd ids b Hn Hb Hlt t ts D d0 Hden Hvs HD Hd0 Hwt Hne Hc Hcvs Hf Hfvs.
