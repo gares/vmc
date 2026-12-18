@@ -971,7 +971,7 @@ Definition B_args (n : nat) (ρ : L.env) (ls : list lambda) : Prop :=
 Definition B_apply (n : nat) (f : L.value) (vs : list L.value) : Prop :=
   ~ wrong_apply sl f vs -> vs <> [] ->
   forall W1 wf ws extras ra e x rest a σ s, wle W W1 ->
-    frelW W1 f wf -> Forall2 (vrelW W1) vs ws -> store_invW W1 σ ->
+    frelW W1 σ f wf -> Forall2 (vrelW W1) vs ws -> store_invW W1 σ ->
     norm (entry a wf (ws ++ extras) (frame ra e x ++ rest) σ) s ->
     fin n s -> exists v, apply_sl sl f vs v.
 
@@ -1557,7 +1557,7 @@ Lemma back_apply_fix n ρ defs i args vs :
   B_apply n (L.Vfix ρ defs i args) vs.
 Proof.
 move=> IHm IHe Hnw Hne W1 wf ws extras ra e x rest a σ s HW Hvf0 Hf Hsi Hnorm Hfin.
-have Hvf := frel_vrel ge c gd lpos ak sl G _ _ _ Hvf0 erefl.
+have Hvf := frel_vrel ge c gd lpos ak sl G _ _ _ _ Hvf0 erefl.
 have Hwne : ws <> [].
   by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil; rw (Forall2_length Hf).
 have [Hwf Hargs] := vrel_fix_inv _ _ _ _ _ _ Hvf.
@@ -1630,7 +1630,7 @@ case: (Nat.lt_trichotomy #|args ++ vs| #|ids|) => [Hlt|[Heq|Hgt]].
     move=> H; apply: Hnw.
     by apply: wap_fix_over Hd Hb Hnth Hctor Evs Hl1 Hne2 (ok_of_sl _ _ _ Hv1) H.
   have Hfun1 := not_wrong_fun _ _ Hnw2.
-  have [V1 [w1 [s1 [HV1 [Hs2 [Hvw1 [a1 [σ1 [Hsi1 Hn1]]]]]]]]] :=
+  have [V1 [w1 [s1 [HV1 [Hs2 [_ [a1 [σ1 [Hsi1 [Hvw1 Hn1]]]]]]]]]] :=
     call_body W1 #|ids| pr b p FVT envv (L.fix_env ρ defs) vs1
       ws1 ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1 W1 HW) Hba Hwb Henv
       Hf1 Hlw1 (fun _ => Hfun1) (ne_app_r _ _ (ne_cons_app _ _ _)) Hsi.
@@ -1663,7 +1663,7 @@ case: f => [ρ m b|tag|tag vs0|a0 args0|ρf defs i args0|ρf defs i args0].
 all: move=> Hnw Hne W1 wf ws extras ra e x rest a σ s HW Hvf0 Hf Hsi Hnorm Hfin.
 all: try by exfalso; apply: Hnw; apply: wap_notfun => -[].
 all: try by eexists; apply: sl_apply_accu.
-have Hvf := frel_vrel ge c gd lpos ak sl G _ _ _ Hvf0 erefl.
+have Hvf := frel_vrel ge c gd lpos ak sl G _ _ _ _ Hvf0 erefl.
 have Hwne : ws <> [].
   by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil; rw (Forall2_length Hf).
 have Hm0 := vrel_clos_pos _ _ _ _ _ Hvf.
@@ -1729,7 +1729,7 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
       by move=> H; apply: Hnw; apply: wap_over Hl1 Hne2 (ok_of_sl _ _ _ Hv1) H.
     have Hfun1 := not_wrong_fun _ _ Hnw2.
     have Hv1' : eval_sl sl (List.rev (vs0 ++ vs1) ++ ρ0) b v1 by rw List.rev_app_distr -app_assoc.
-    have [V1 [w1 [s1 [HV1 [Hs1 [Hvw1 [a1 [σ1 [Hsi1 Hn1]]]]]]]]] :=
+    have [V1 [w1 [s1 [HV1 [Hs1 [_ [a1 [σ1 [Hsi1 [Hvw1 Hn1]]]]]]]]]] :=
       call_cofix_body W1 ρ0 N b lb envv ls (vs0 ++ vs1) (ws0 ++ ws1)
         ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1' W1 HW) Hcb
         (Forall2_app Hf0 Hf1) HN (fun _ => Hfun1) Hsi.
@@ -1754,7 +1754,7 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
     by move=> H; apply: Hnw; apply: wap_over Hl1 Hne2 (ok_of_sl _ _ _ Hv1) H.
   have Hfun1 := not_wrong_fun _ _ Hnw2.
   have Hv1' : eval_sl sl (List.rev (vs0 ++ vs1) ++ ρ0) b v1 by rw List.rev_app_distr -app_assoc.
-  have [V1 [w1 [s1 [HV1 [Hs1 [Hvw1 [a1 [σ1 [Hsi1 Hn1]]]]]]]]] :=
+  have [V1 [w1 [s1 [HV1 [Hs1 [_ [a1 [σ1 [Hsi1 [Hvw1 Hn1]]]]]]]]]] :=
     call_body W1 N pr b p FVT envv ρ0 (vs0 ++ vs1) (ws0 ++ ws1)
       ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1' W1 HW) Hba Hwf Henv
       (Forall2_app Hf0 Hf1) HN (fun _ => Hfun1) (ne_app_r _ _ (ne_cons_app _ _ _)) Hsi.
@@ -1928,8 +1928,9 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
   rw /PostW /= => -[W2 [wr [s3 [HW2 [Hs3 [Hvr [Hinv1 Hm3]]]]]]].
   set σ3 := st_store s3 in Hinv1 Hm3.
   have Hl1 := wle_nth _ _ _ _ HW2 Hl.
-  have [cl3 [lbls3 [FVT3 [fvs3 [tcs3 [l03 [lb3 [Hcl3 [Hfa3 [Hcc3 [Hwf3 [HFV3 [Hcyc3 [Hlb3 Hat3]]]]]]]]]]]]]] :=
-    cell_cofix ge c gd lpos ak sl G _ _ _ _ _ _ _ Hinv1 Hl1.
+  have [cl3 [lbls3 [FVT3 [fvs3 [tcs3 [l03 [lb3
+      [Hcl3 [Hfa3 [Hcc3 [Hwf3 [HFV3 [Hcyc3 [Hlb3 [Hat3 Hbl3]]]]]]]]]]]]]]] :=
+    cell_cofix_block ge c gd lpos ak sl G _ _ _ _ _ _ _ Hinv1 Hl1.
   set clos3 := cofix_clos lpos #|defs| l03 fvs3 tcs3 lb3 in Hat3.
   have [t3 [fs3 Hat3']] : exists t fs, cell_atom cl3 = Vblock t (clos3 :: fs).
     by case: Hat3 => [->|[r [w0 [-> _]]]]; eexists _, _.
@@ -1938,8 +1939,10 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
   set blk := Vblock atom_cofixevaluated_tag [clos3; wr] in Hset Hs4.
   set σ4 := firstn l σ3 ++ mkCell blk (cell_args cl3) :: skipn (S l) σ3 in Hset Hs4.
   have Hinv4 : store_invW W2 σ4.
-    apply: (store_invW_set ge c gd lpos ak sl G _ _ _ _ _ _ _ Hinv1 Hl1 Hcl3 _ Hset).
+    have Hca : atom_clos blk = atom_clos (cell_atom cl3) by rw Hat3'.
+    apply: (store_invW_set ge c gd lpos ak sl G _ _ _ _ _ _ _ Hinv1 Hl1 Hcl3 Hca _ Hset).
     left; exists ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 7 (split => //).
+    split; last by apply: cofix_block_sto Hbl3; exact: sto_le_set Hcl3 Hca Hset.
     right; exists v, wr; split => //; split => //.
     exists ρ, defs, i, args, ty, bd, ids, b; do 4 (split => //).
     exact: ok_of_sl Hv.

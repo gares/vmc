@@ -477,13 +477,6 @@ case: Hh => [->|[[l [n ->]]|[[l ->]|[l [r [n ->]]]]]]; cbn [app] => Hp Hst.
     left. rw emit_code_wins. lia.
 Qed.
 
-Lemma isize_nonneg w : (0 <= isize w)%Z.
-Proof.
-elim: w => [|it w IH]; first done.
-have : (0 <= item_size it)%Z by case: it => * /=; lia.
-rw [isize _]/=. lia.
-Qed.
-
 (** The function codes, and the main codes of the linked bodies. *)
 Lemma segs_lcheck segs qs rest :
   Forall (fun s => seg_ok s \/ Forall (fun i => kok i) s) segs -> (1 <= qs)%Z ->
@@ -576,32 +569,6 @@ case: it => [w|l b|l|rl]; cbn [isize item_size].
 - move=> /IH ->. lia.
 - case: enter => id rl'. case E: assemble => [ws' r'] [<- _].
   rw length_cons Nat2Z.inj_succ (IH _ _ _ _ E). lia.
-Qed.
-
-Lemma step1_size i k : (forall x, i <> Klabel x) -> (1 <= isize (step1 (i :: k)).1)%Z.
-Proof.
-have Hdef : ~~ (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end) ->
-    step1 (i :: k) = (emit_instr i, k) by case: i.
-case Hi: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end).
-- move=> _. case: i Hi {Hdef} => // [_|n _|n _].
-  + case: k => [|i k]; first by cbn; lia.
-    case: i => *; cbn [step1]; try (cbn; lia).
-    * case: push_acc_chain => nb c'. by repeat (case: ifP => _); cbn; lia.
-    * case: push_envacc_chain => nb c'. by repeat (case: ifP => _); cbn; lia.
-    * by repeat (case: ifP => _); cbn; lia.
-    * match goal with c : structured_constant |- _ => case: c => * end;
-        by repeat (case: ifP => _); cbn; lia.
-  + case: k => [|i k]; first by cbn; lia.
-    by case: i => *; cbn; lia.
-  + case: n => [|[|n]]; cbn [step1]; try case: (is_accu_dead k); cbn; lia.
-- move=> Hl. rw Hdef ?Hi //. case: i Hi Hl {Hdef}.
-  all: try (move=> *; cbn [fst emit_instr]; repeat (case: ifP => _); cbn; lia).
-  all: try (case=> *; cbn [fst emit_instr]; repeat (case: ifP => _); cbn; lia).
-  all: try (move=> x _ H; by case: (H x)).
-  all: move=> *; cbn [fst emit_instr]; rw !isize_app.
-  all: repeat match goal with |- context [isize (out_table ?a ?k)] =>
-         have := isize_nonneg (out_table a k); generalize (isize (out_table a k)) => ? end.
-  all: cbn [isize item_size Zn]; lia.
 Qed.
 
 Lemma concat_emit segs : concat (map emit_code segs) = concat (concat (map wins_code segs)).

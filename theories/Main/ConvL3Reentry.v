@@ -80,7 +80,7 @@ have [c [wa [ws [Hc [Hb' [Ha _]]]]]] := Hcell l b Hl.
 move: Hb'; rw Hb => -[*]; subst.
 have [v [_ Hok]] := Forall2_nth_error_r _ _ _ _ _ (si_sto _ _ _ _ _ _ _ _ _ _ Hs) Hc.
 case: Hok => [Hok|[_ [_ Hat]]].
-- move: Hok => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb [_ [_ [_ [_ [_ [_ [_ Hat]]]]]]]]]]]]]]]]].
+- move: Hok => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb [_ [_ [_ [_ [_ [_ [_ [Hat _]]]]]]]]]]]]]]]]]].
   case: Hat => [Ea|[r [w [Ea _]]]]; rw Ea in Ha; inversion Ha; subst;
     unfold Values.atom_cofix_tag, Values.atom_cofixevaluated_tag in *; congruence.
 - case: Hat => [Ea|[r Ea]]; rw Ea in Ha; inversion Ha; subst;

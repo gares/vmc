@@ -129,19 +129,20 @@ Lemma store_inv_mono G σ :
   store_invW ge c gd lpos ak sl G W σ -> store_invW ge c gd lpos ak sl' G W σ.
 Proof.
 move=> H0.
-suff F : forall (l : world) σ', Forall2 (cell_okW ge c gd lpos ak sl G W) l σ' ->
-    Forall2 (cell_okW ge c gd lpos ak sl' G W) l σ'.
+suff F : forall (l : world) σ', Forall2 (cell_okW ge c gd lpos ak sl G W σ) l σ' ->
+    Forall2 (cell_okW ge c gd lpos ak sl' G W σ) l σ'.
   exact: (F _ _ H0).
 move=> l σ'; elim=> [|v cl W0 σ0 Hc _ IH]; constructor; last exact: IH.
 case: Hc => [Hc|Hc]; last by right.
 left.
 move: Hc => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb
-  [Ev [Hargs [Hcc [Hwf [HFV [HW0 [Hlb Hat]]]]]]]]]]]]]]]]].
+  [Ev [Hargs [Hcc [Hwf [HFV [HW0 [Hlb [Hat Hbl]]]]]]]]]]]]]]]]]].
 exists ρ, defs, i, args, lbls, FVT, fvs, tcs, l0, lb; split; first by [].
 split; first exact: (F2map _ _ vrel_mono _ _ Hargs).
 do 2 (split; first by []).
 split; first by move=> q j /HFV [v0 [w0 [A [B C]]]]; exists v0, w0; do 2 (split=> //); exact: vrel_mono.
 do 2 (split; first by []).
+split; last exact: Hbl.
 case: Hat => [Hat|[r [w [Hat [Hu Hr]]]]]; [by left|right].
 by exists r, w; split; [|split; [|exact: vrel_mono]].
 Qed.
