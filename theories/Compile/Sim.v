@@ -4958,14 +4958,17 @@ have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl erefl.
 by exists W0', w, q, (st_store s1); rw -Eq.
 Qed.
 
-Lemma sim_proj ρ p cx tag vs v :
-  P_evalA ρ cx (L.Vblock tag vs) -> tag < last_non_constant_constructor_tag ->
-  nth_error vs (proj_arg p) = Some v ->
-  P_evalA ρ (Lproj p cx) v.
+(** From the PROJ instruction, with the value of the projected term in
+    [accu]: a constructor, an accumulator. *)
+Lemma proj_block_at W0 W1 cont s R w σ1 q n tag vs v :
+  wle W0 W1 -> star s (at_pc (Cpos q) (set_store (set_accu R w) σ1)) ->
+  vrelW W1 (L.Vblock tag vs) w -> store_invW W1 σ1 ->
+  decode c (Cpos q) = Some (Iproj n, (q + isize (emit_instr (Kproj n)))%Z) ->
+  placed (q + isize (emit_instr (Kproj n))) (emit_code cont) ->
+  tag < last_non_constant_constructor_tag -> nth_error vs n = Some v ->
+  npops cont <= #|r_sp R| -> PostW W0 cont v s R.
 Proof.
-move=> IHc Ht Hn W' HW r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp _.
-have [W1 [w [q [σ1 [HW1 [Hs1 [Hvw [Hinv1 [Hd Hpl]]]]]]]]] :=
-  proj_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (IHc W' HW) Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv.
+move=> HW1 Hs1 Hvw Hinv1 Hd Hpl Ht Hn Hnp.
 have [ws [Ew [_ Hf]]] := vrel_block_inv _ _ _ Hvw; subst w.
 move: Hs1; rw /block_val (_ : (tag <? last_non_constant_constructor_tag) = true);
   first exact/Nat.ltb_lt.
@@ -4974,14 +4977,86 @@ have [wv [Hwv Hvwv]] := Forall2_nth_error_Some _ _ Hf Hn.
 rw /last_non_constant_constructor_tag in Ht.
 have Hna : is_accu (Vblock (Z.of_nat tag) ws) = false.
   by rw /is_accu /= /closure_tag; apply/Z.eqb_neq; lia.
-apply: (finish_stepW W' W1 _ _ _
-          (at_pc (Cpos (q + isize (emit_instr (Kproj (proj_arg p))))) (set_store (set_accu R wv) σ1))
-          R wv σ1 HW1 _ (matchk_at _ _ _ _ _ _ _ Hpl) Hvwv Hinv1 (npops_sp _ _ _ _ _ _ Henv Hnp)).
+apply: (finish_stepW W0 W1 _ _ _
+          (at_pc (Cpos (q + isize (emit_instr (Kproj n)))) (set_store (set_accu R wv) σ1))
+          R wv σ1 HW1 _ (matchk_at _ _ _ _ _ _ _ Hpl) Hvwv Hinv1 Hnp).
 apply: (star_trans _ _ _ _ _ Hs1); apply: star_one.
 + by apply: SR_proj Hd Hna _; rw /=.
 + eapply dyn_at; first exact: Hd.
   rw /dyn_instr /=; split; first by rw Hna.
   by split => // t' [<-]; lia.
+Qed.
+
+Lemma proj_accu_at W0 W1 cont s R w σ1 q n a args :
+  wle W0 W1 -> star s (at_pc (Cpos q) (set_store (set_accu R w) σ1)) ->
+  vrelW W1 (L.Vaccu a args) w -> ~ slot sl (L.Vaccu a args) -> store_invW W1 σ1 ->
+  decode c (Cpos q) = Some (Iproj n, (q + isize (emit_instr (Kproj n)))%Z) ->
+  placed (q + isize (emit_instr (Kproj n))) (emit_code cont) ->
+  npops cont <= #|r_sp R| ->
+  PostW W0 cont (L.Vaccu (L.Aproj n (L.Vaccu a args)) []) s R.
+Proof.
+move=> HW1 Hs1 Hvw Hns Hinv1 Hd Hpl Hnp.
+have [wa [ws [Har [Hf Ew]]]] := vrel_accu_inv _ _ _ _ Hvw Hns.
+subst w.
+have [t [Htag [Ht6 Ht7]]] : exists t, tag_of wa = Some t /\ t <> atom_cofix_tag /\
+    t <> atom_cofixevaluated_tag.
+  by case: Har => *; eexists; split; first [reflexivity|
+    cbv [atom_cofix_tag atom_cofixevaluated_tag atom_id_tag atom_switch_tag atom_type_tag
+         atom_inductive_tag atom_fix_tag atom_proj_tag proj_atom]; split; lia].
+set wp := accu_of (proj_atom n (accu_of wa ws)) [].
+apply: (finish_stepW W0 W1 _ _ _
+          (at_pc (Cpos (q + isize (emit_instr (Kproj n)))) (set_store (set_accu R wp) σ1))
+          R wp σ1 HW1 _ (matchk_at _ _ _ _ _ _ _ Hpl) _ Hinv1 Hnp).
+- apply: (star_trans _ _ _ _ _ Hs1); apply: star_one.
+  + rw /at_pc /wp /=; apply: (SR_proj_accu _ _ _ _ _ _ _ _ _ wa t); by eauto.
+  + eapply dyn_at; first exact: Hd.
+    rw /dyn_instr /=; split; first by move=> _ atom [<-]; exact: arel_atom_ok Har.
+    by split => // t' [<-]; rw /closure_tag; lia.
+- by apply: vr_accu; [apply: ar_proj; exact: Hvw|constructor].
+Qed.
+
+(** A PROJ instruction is a forcing point: it calls the body of an
+    unevaluated cofixpoint with itself as return address, and is run
+    again on the result of an evaluated one. *)
+Lemma proj_force_point q n p :
+  decode c (Cpos q) = Some (Iproj n, p) -> (p - 2 = q)%Z -> force_point (Cpos q).
+Proof.
+move=> Hd Ep [sp ac en ex σ] l cl /= Ea Hcl; subst ac; split.
+- move=> f cp Hat Hcv; apply: star_one.
+  + rw /at_pc /= -{2}Ep.
+    apply: (SR_proj_cofix _ _ _ _ _ _ _ _ _ (cell_atom cl) f cp (cell_args cl) _ Hd) => //.
+    * by rw /= Hcl.
+    * by rw Hat.
+    * by rw Hat.
+    * by rw /= Hcl.
+  + eapply dyn_at; first exact: Hd.
+    rw /dyn_instr /= Hcl Hat; split.
+      by move=> _ atom [<-]; split => //; split => // t0 [<-];
+        rw /atom_cofix_tag /atom_cofixevaluated_tag; lia.
+    by split => // t' [<-]; rw /closure_tag; lia.
+- move=> f r Hat; apply: star_one.
+  + rw /at_pc /= -{2}Ep.
+    apply: (SR_proj_cofixeval _ _ _ _ _ _ _ _ _ (cell_atom cl) r _ Hd) => //.
+    * by rw /= Hcl.
+    * by rw Hat.
+    * by rw Hat.
+  + eapply dyn_at; first exact: Hd.
+    rw /dyn_instr /= Hcl Hat; split.
+      by move=> _ atom [<-]; split => //; split => // t0 [<-];
+        rw /atom_cofix_tag /atom_cofixevaluated_tag; lia.
+    by split => // t' [<-]; rw /closure_tag; lia.
+Qed.
+
+Lemma sim_proj ρ p cx tag vs v :
+  P_evalA ρ cx (L.Vblock tag vs) -> tag < last_non_constant_constructor_tag ->
+  nth_error vs (proj_arg p) = Some v ->
+  P_evalA ρ (Lproj p cx) v.
+Proof.
+move=> IHc Ht Hn W' HW r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp _.
+have [W1 [w [q [σ1 [HW1 [Hs1 [Hvw [Hinv1 [Hd Hpl]]]]]]]]] :=
+  proj_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (IHc W' HW) Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv.
+exact: (proj_block_at _ _ _ _ _ _ _ _ _ _ _ _ HW1 Hs1 Hvw Hinv1 Hd Hpl Ht Hn
+          (npops_sp _ _ _ _ _ _ Henv Hnp)).
 Qed.
 
 Lemma sim_proj_accu ρ p cx a args :
@@ -4991,23 +5066,8 @@ Proof.
 move=> IHc Hns W' HW r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp _.
 have [W1 [w [q [σ1 [HW1 [Hs1 [Hvw [Hinv1 [Hd Hpl]]]]]]]]] :=
   proj_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (IHc W' HW) Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv.
-have [wa [ws [Har [Hf Ew]]]] := vrel_accu_inv _ _ _ _ Hvw Hns.
-subst w.
-have [t [Htag [Ht6 Ht7]]] : exists t, tag_of wa = Some t /\ t <> atom_cofix_tag /\
-    t <> atom_cofixevaluated_tag.
-  by case: Har => *; eexists; split; first [reflexivity|
-    cbv [atom_cofix_tag atom_cofixevaluated_tag atom_id_tag atom_switch_tag atom_type_tag
-         atom_inductive_tag atom_fix_tag atom_proj_tag proj_atom]; split; lia].
-set wp := accu_of (proj_atom (proj_arg p) (accu_of wa ws)) [].
-apply: (finish_stepW W' W1 _ _ _
-          (at_pc (Cpos (q + isize (emit_instr (Kproj (proj_arg p))))) (set_store (set_accu R wp) σ1))
-          R wp σ1 HW1 _ (matchk_at _ _ _ _ _ _ _ Hpl) _ Hinv1 (npops_sp _ _ _ _ _ _ Henv Hnp)).
-- apply: (star_trans _ _ _ _ _ Hs1); apply: star_one.
-  + rw /at_pc /wp /=; apply: (SR_proj_accu _ _ _ _ _ _ _ _ _ wa t); by eauto.
-  + eapply dyn_at; first exact: Hd.
-    rw /dyn_instr /=; split; first by move=> _ atom [<-]; exact: arel_atom_ok Har.
-    by split => // t' [<-]; rw /closure_tag; lia.
-- by apply: vr_accu; [apply: ar_proj; exact: Hvw|constructor].
+exact: (proj_accu_at _ _ _ _ _ _ _ _ _ _ _ HW1 Hs1 Hvw Hns Hinv1 Hd Hpl
+          (npops_sp _ _ _ _ _ _ Henv Hnp)).
 Qed.
 
 (** ** Local definitions *)
@@ -5421,16 +5481,34 @@ Lemma sim_proj_cofix ρ p cx ρc defs i args tag vs v :
   tag < last_non_constant_constructor_tag -> nth_error vs (proj_arg p) = Some v ->
   P_evalA ρ (Lproj p cx) v.
 Proof.
-(* TODO cofix: as sim_proj after forcing at the PROJ *)
-Admitted.
+move=> IHc IHf Ht Hn W' HW r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv
+  Hnp _.
+have [W1 [w [q [σ1 [HW1 [Hs1 [Hvw [Hinv1 [Hd Hpl]]]]]]]]] :=
+  proj_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (IHc W' HW) Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv.
+have [W2 [ww [s' [HW2 [Hs' [Hvww [Hinv2 Es]]]]]]] :=
+  IHf W1 (wle_trans _ _ _ HW HW1) (Cpos q) (set_store (set_accu R w) σ1) w
+    (proj_force_point _ _ _ Hd ltac:(rw /=; lia)) Hvw erefl Hinv1.
+rw Es in Hs'.
+exact: (proj_block_at _ _ _ _ R ww (st_store s') _ _ _ _ _ (wle_trans _ _ _ HW1 HW2)
+          (star_trans _ _ _ _ _ Hs1 Hs') Hvww Hinv2 Hd Hpl Ht Hn (npops_sp _ _ _ _ _ _ Henv Hnp)).
+Qed.
 
 Lemma sim_proj_cofix_accu ρ p cx ρc defs i args a aargs :
   P_evalA ρ cx (L.Vcofix ρc defs i args) ->
   P_forceA (L.Vcofix ρc defs i args) (L.Vaccu a aargs) -> ~ slot sl (L.Vaccu a aargs) ->
   P_evalA ρ (Lproj p cx) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a aargs)) []).
 Proof.
-(* TODO cofix: as sim_proj_accu after forcing at the PROJ *)
-Admitted.
+move=> IHc IHf Hns W' HW r sz cont code st st' FV tt s R Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv
+  Hnp _.
+have [W1 [w [q [σ1 [HW1 [Hs1 [Hvw [Hinv1 [Hd Hpl]]]]]]]]] :=
+  proj_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (IHc W' HW) Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv.
+have [W2 [ww [s' [HW2 [Hs' [Hvww [Hinv2 Es]]]]]]] :=
+  IHf W1 (wle_trans _ _ _ HW HW1) (Cpos q) (set_store (set_accu R w) σ1) w
+    (proj_force_point _ _ _ Hd ltac:(rw /=; lia)) Hvw erefl Hinv1.
+rw Es in Hs'.
+exact: (proj_accu_at _ _ _ _ R ww (st_store s') _ _ _ _ (wle_trans _ _ _ HW1 HW2)
+          (star_trans _ _ _ _ _ Hs1 Hs') Hvww Hns Hinv2 Hd Hpl (npops_sp _ _ _ _ _ _ Henv Hnp)).
+Qed.
 
 (** Applying a cofixpoint: ACCUMULATE allocates a new cell with the
     same atom and the arguments extended. (When the atom of the cell is
