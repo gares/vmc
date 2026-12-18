@@ -58,9 +58,10 @@
                 closure of arity 0: a fixpoint body without a leading
                 lambda, as convdiff's KNOWN) and the checker stops on the
                 arity ([SArity]);
-   - [GAP]      the checker stops on a cofixpoint, which [conv3] does
-                not read (fixpoints are read since the fixpoint rules of
-                [conv3]);
+   - [GAP]      the checker stops on a cofixpoint: [conv3] has rules for
+                cofixpoints ([conv_cofix3]), the checker ([cv],
+                theories/Test/ConvL3Check.v) not yet (fixpoints are read
+                since the fixpoint rules of [conv3]);
    - [OUTSIDE]  the checker stops on an atom outside the fragment
                 (a section variable, an evar or a universe-polymorphic
                 constant: [VarKey], [EvarKey], [ConstKey]);
@@ -353,7 +354,7 @@ let rec crosscheck depth (o : Obj.t) =
              crosscheck (depth - 1) v) ws
        | _ -> bad "fixpoint arguments");
       crosscheck_fix depth f f3
-    | _, None when is_cofix_kind rk -> feature "cofixpoint (not read)"   (* not read by conv3 (GAP) *)
+    | _, None when is_cofix_kind rk -> feature "cofixpoint (not read)"   (* not read by the checker (GAP) *)
     | (Values.Vint64 _ | Values.Vfloat64 _ | Values.Vstring _ | Values.Varray _), None -> ()
     | _ -> bad "value"
   end

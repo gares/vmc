@@ -193,7 +193,7 @@ A run takes a few seconds.
 |---|---|
 | `AGREE` | `Vconv` and the checker give the same answer. The verdict is flagged if the standard conversion gives a different answer. |
 | `KNOWN` | One of two known cases. (1) `Vconv` says convertible, while `conv3` and the standard conversion say not convertible. This happens on a stuck match over extended tags, when the Rocq under test has the `branch_arg` of 9.3.0 (rocq-prover/rocq#22760). The plugin tests for this bug when it loads. (2) `Vconv` raises the anomaly of vm.ml line 79, and the checker stops on the arity. |
-| `GAP` | The checker stops on a cofixpoint, which `conv3` does not read. Fixpoints are read and compared (`conv_fix3`), so they no longer give GAP. |
+| `GAP` | The checker stops on a cofixpoint: `conv3` has rules for cofixpoints (`conv_cofix3`), the checker `cv` not yet. Fixpoints are read and compared (`conv_fix3`), so they no longer give GAP. |
 | `OUTSIDE` | An atom payload is outside the fragment: a section variable (`VarKey`), an evar (`EvarKey`) or a universe-polymorphic constant. Axioms and opaque constants (a `ConstKey` of a monomorphic constant) are compared by name (`ca3_const`), so they no longer give OUTSIDE. |
 | `SKIP` | The bytecode compiler rejects the term. |
 | `DIFF` | Anything else, or a reader difference. The run fails. |
@@ -208,8 +208,13 @@ The corpus has five parts:
   closure, and mutual and nested fixpoints. These files run unchanged: the
   script only replaces the `Declare ML Module` line.
 - Also from convdiff: `ConstPairs.v` (16 pairs: defined constants, axioms
-  and opaque constants, applied or not) and `ProjPairs.v` (11 pairs). They
-  also run unchanged.
+  and opaque constants, applied or not), `ProjPairs.v` (11 pairs),
+  `CumulPairs.v` (91 pairs), `BigPairs.v` (84 pairs) and `CoFixPairs.v`
+  (53 pairs: cofixpoints compared, applied, forced by a match or a
+  primitive projection, eta, sorts). They also run unchanged. The checker
+  has no rule for cofixpoints yet, so most pairs of `CoFixPairs.v` give
+  `GAP`; only those whose cofixpoints are forced before the comparison
+  are compared.
 - `Conv3Pairs.v` (61 pairs), written for the word-level readers:
   - closures: partial applications built by GRAB (with the code
     `RESTART; GRAB`), closures with an environment, closures of different
