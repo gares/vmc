@@ -60,6 +60,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
+From VMC.Compile Require SimBack.
 From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice VrelMono Reentry ReentrySwitch ReentryFix Main.
@@ -385,6 +386,86 @@ inversion Hcb as [ty' bd' ids b Hb Hne|ty' bd' b v' Hb Hev]; subst; clear Hcb.
   exists W2, s'; split; first exact: wle_trans HW1 HW2.
   split; first by rw Hst.
   by rw Es'; split; first by apply: Machine.SR_stop; exact: Hq.
+Qed.
+
+(** L2 → L1, the converse of [cofix_body_reentry_gs] for a body without
+    parameters: if the machine started by [mk_cofix_body] reaches a state
+    where it cannot continue ([SimBack.final]), and the body does not go
+    wrong in the environment [List.rev (fresh k #|defs|) ++ ρ], then it
+    evaluates. The run enters the body with the self accumulator as its
+    one argument ([Sim.cofix_body_pre]), then [SimBack.back_sl] follows
+    the code of the body, in the world extended with the self
+    accumulator. *)
+Lemma cofix_body_back ρ k defs i lbls tcs FVT fvs j ty bd b lb rels stop rest σ s' :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel W v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error lbls j = Some lb -> decompose_Llam bd = ([], b) ->
+  Forall2 (vrel W) (fresh k #|defs|) rels ->
+  ~ SimBack.wrong G sl (List.rev (fresh k #|defs|) ++ ρ) b ->
+  store_inv W σ ->
+  Machine.star c gd (cofix_body_state lpos stop lb rels fvs tcs rest σ) s' -> SimBack.final c gd s' ->
+  exists v, eval_sl G sl (List.rev (fresh k #|defs|) ++ ρ) b v.
+Proof.
+move=> Hcc Hwf HFV Hd Hl Hb Hrels Hnw Hσ Hs Hfin.
+have [n Hn] := SimBack.fin_of_star _ _ _ _ Hs Hfin.
+set ρ' := List.rev (fresh k #|defs|) ++ ρ in Hnw *.
+set ls := #|σ|.
+set W1 := W ++ [self_mark].
+set e := Values.Vclos (Values.Cpos (lpos lb)) Values.closure_info (rels ++ fvs ++ [Values.Vcodes tcs]).
+set σ1 := σ ++ [Values.mkCell (Values.Vblock Values.atom_cofix_tag [val_unit]) []].
+have HW1 : wle W W1 by exists [self_mark].
+have Hlen : #|W| = #|σ| := store_invW_length _ _ _ _ _ _ _ _ _ Hσ.
+have Hσ1 : store_inv W1 σ1.
+  apply: (store_invW_app _ _ _ _ _ _ _ _ _ _ _ Hσ); constructor => //.
+  by right; split => //; split => //; left.
+have Hls : nth_error W1 ls = Some self_mark.
+  by rw /W1 /ls nth_error_app2 Hlen ?Nat.sub_diag //; lia.
+have HFV1 : fv_relW ge c gd lpos ak sl W1 ρ fvs FVT.
+  move=> q0 j0 Hq0; have [v0 [w0 [A [B C]]]] := HFV q0 j0 Hq0.
+  by exists v0, w0; do 2 (split => //); exact: vrelW_mono HW1 C.
+have Hrels1 := Forall2_vrelW_mono _ _ _ _ _ _ _ _ _ _ HW1 Hrels.
+have Hj : j < #|defs| by apply/nth_error_Some; rw Hd.
+have Hwfj : wf_lam #|ρ| (Lcofix j defs).
+  by move: Hwf => /= /andP [_ H]; apply/andP; split => //; apply/Nat.ltb_lt.
+have Hcb : cofix_body_at ge c gd lpos ak sl W1 ρ' 0 b lb e ls.
+  by exists ρ, defs, j, lbls, FVT, fvs, tcs, ty, bd, [], (fresh k #|defs|), rels;
+    do 7 (split => //); split; first by rw length_fresh.
+have [r [FVT' [st [body [st' [s2 [Hs2 [Hcomp [Hok [Hpre [Hfuns [Hcenv [Hwfb [Hm Henv]]]]]]]]]]]]]] :=
+  Sim.cofix_body_pre ge c gd lpos ak sl W1 ρ' 0 b lb e ls [] [] []
+    (Values.frame (Values.Cpos stop) val_unit 0 ++ rest) e σ1 Hcb (Forall2_nil _) erefl.
+have Hst : cofix_body_state lpos stop lb rels fvs tcs rest σ =
+    at_fun (lpos lb) e (Values.Vref ls :: [] ++ []) (Values.frame (Values.Cpos stop) val_unit 0 ++ rest)
+      e σ1 by [].
+rw Hst in Hn.
+exact: (proj1 (SimBack.back_sl ge c gd lpos ak sl G W Hcs n)) ρ' b Hnw W1 r (0 + 1) (cont_cofix 0)
+  body st st' FVT' 1 s2 _ HW1 Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv Hσ1 (Nat.le_0_l _)
+  ltac:(by []) (SimBack.shape_none (cont_cofix 0) _ erefl) (SimBack.fin_star _ _ _ _ _ Hn Hs2).
+Qed.
+
+(** Every ACCUMULATE of that run meets [Sim.accu_env_ok], when the body,
+    if it has no parameters, does not go wrong. *)
+Lemma cofix_body_back_accu_ok ρ k defs i lbls tcs FVT fvs j ty bd lb rels stop rest σ :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel W v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error lbls j = Some lb ->
+  Forall2 (vrel W) (fresh k #|defs|) rels ->
+  (forall b, decompose_Llam bd = ([], b) -> ~ SimBack.wrong G sl (List.rev (fresh k #|defs|) ++ ρ) b) ->
+  stop_at c stop -> store_inv W σ ->
+  VMC.Refine.Sim.accu_ok c gd (cofix_body_state lpos stop lb rels fvs tcs rest σ).
+Proof.
+move=> Hcc Hwf HFV Hd Hl Hrels Hnw Hstop Hσ.
+apply: accu_ok_of_not_bad => s Hs Hb.
+have [v Hcb] : exists v, cofix_body_sl G sl (List.rev (fresh k #|defs|) ++ ρ) (ty, bd) v.
+{ case Eb: (decompose_Llam bd) => [[|id ids] b].
+  - have [v Hv] := cofix_body_back ρ k defs i lbls tcs FVT fvs j ty bd b lb rels stop rest σ s Hcc Hwf
+      HFV Hd Hl Eb Hrels (Hnw _ Eb) Hσ Hs (SimBack.final_bad _ _ _ Hb).
+    by exists v; apply: cbs_val Eb Hv.
+  - by eexists; apply: cbs_fun Eb _. }
+have [W' [s' [_ [Hs' [Hh _]]]]] := cofix_body_reentry_gs ρ k defs i lbls tcs FVT fvs j ty bd lb rels v
+  stop rest σ Hcc Hwf HFV Hd Hl Hrels Hcb Hstop Hσ.
+exact: not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.
 
 End CofixBody.
