@@ -742,6 +742,6 @@ End Spine.
 Goal forall {cf : checker_flags} (Σ : global_env_ext), wf Σ -> eta_inv Σ -> mono_inds Σ -> True.
 Proof.
 move=> cf Σ wfΣ Hinv Hmono.
-by have _ := fun r f c fc => Build_eta_meta Σ r f c (em_frame_app_of_inv Σ wfΣ Hinv Hmono) fc
-  (em_frame_proj_of_inv Σ wfΣ Hinv Hmono).
+by have _ := fun r f c fc pa => Build_eta_meta Σ r f c (em_frame_app_of_inv Σ wfΣ Hinv Hmono) fc
+  (em_frame_proj_of_inv Σ wfΣ Hinv Hmono) pa.
 Qed.

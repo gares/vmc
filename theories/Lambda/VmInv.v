@@ -91,7 +91,8 @@
       a term denoted by a closure has a product type
       ([clos_term_type_prod]), which is not a sort. No eta metatheory.
     - [inv_cofix] ([R_vm_cofix], cofixpoints): as [inv_fix] below, by
-      [inversion_CoFix].
+      [inversion_CoFix]; that eta-convertible types of cofixpoints of the
+      fragment have the same number of products is [em_prod_arity].
     - [inv_fix] ([R_vm_fix], fixpoints): [inversion_Fix] on both sides:
       the types of the functions are types (the "both types" case of
       [R_vm]); once they are eta-convertible, the relevances of the
@@ -442,7 +443,15 @@ Record eta_meta : Prop := {
       record type, so two projections of the same index are the same *)
   em_frame_proj Γ c1 c2 p1 p2 o1 o2 :
     R_vm Γ (zip c1 (F_proj p1 :: o1)) (zip c2 (F_proj p2 :: o2)) -> #|o1| = #|o2| ->
-    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> proj_arg p1 = proj_arg p2 -> p1 = p2 }.
+    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> proj_arg p1 = proj_arg p2 -> p1 = p2;
+  (** eta-convertible types that are sequences of products ending in an
+      applied inductive type have the same number of products (injectivity
+      of products and discrimination of products and inductive types up to
+      eta): the types of two compared cofixpoints of the fragment, whose
+      [rarg] is this number ([Translate.cofix_rarg_ok]) *)
+  em_prod_arity Γ Γ2 T1 T2 s1 s2 :
+    ctx_eta Γ Γ2 -> Σ ;;; Γ |- T1 : tSort s1 -> Σ ;;; Γ2 |- T2 : tSort s2 ->
+    conv_sq Σ Γ T1 T2 -> prod_ind T1 -> prod_ind T2 -> prod_arity T1 = prod_arity T2 }.
 
 Section Discharge.
 Context (wfΣ : wf Σ) (Hmono : mono_inds) (Heta : eta_meta).
@@ -660,13 +669,17 @@ Proof.
   constructor; exact: (convSpecη_lift0 Σ Γ (fix_context m1) _ _ Hcl Ho1 Ho2 Hcv).
 Qed.
 
-(** [inv_cofix]: as [R_vm_fix], by [inversion_CoFix]. *)
+(** [inv_cofix]: as [R_vm_fix], by [inversion_CoFix]; the numbers of
+    products of the types by [em_prod_arity]. *)
 Lemma R_vm_cofix Γ m1 m2 i1 i2 ts1 ts2 :
   R_vm Γ (mkApps (tCoFix m1 i1) ts1) (mkApps (tCoFix m2 i2) ts2) ->
-  fix_rel Σ R_vm Γ m1 m2.
+  fix_rel Σ R_vm Γ m1 m2 /\
+  (Forall2 (fun d1 d2 => conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2 ->
+   Forall2 (fun d1 d2 => prod_ind (dtype d1) -> prod_ind (dtype d2) ->
+              prod_arity (dtype d1) = prod_arity (dtype d2)) m1 m2).
 Proof.
   rw -(zip_apps _ ts1) -(zip_apps _ ts2).
-  move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] Hlen.
+  move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]].
   have [U1 HF1] := typing_zip_inner _ _ _ _ H1.
   have [U2 HF2] := typing_zip_inner _ _ _ _ H2.
   have [d1 [_ [_ [Hty1 [Hbd1 _]]]]] := inversion_CoFix Σ wfΣ HF1.
@@ -680,7 +693,12 @@ Proof.
       ∑ s, (Σ ;;; Γ2 |- dtype x : tSort s) × relevance_of_sort s = binder_relevance (dname x).
   { move=> j x Ex; move: (All_nth_error _ _ _ _ _ Hty2 Ex) => /= -[_ [s [Hs [_ Hr]]]].
     by exists s; split. }
-  split.
+  split; last first.
+  { move=> Htypes; apply: (Forall2_nth_impl _ _ _ _ Htypes) => j x y Ex Ey Hxy Hp1 Hp2.
+    have [s1 [Hs1 _]] := typ1 _ _ Ex.
+    have [s2 [Hs2 _]] := typ2 _ _ Ey.
+    exact: em_prod_arity Heta _ _ _ _ _ _ Hc Hs1 Hs2 Hxy Hp1 Hp2. }
+  move=> Hlen; split.
   { apply: Forall2_of_nth => // j x y Ex Ey.
     have [s1 [Hs1 _]] := typ1 _ _ Ex.
     have [s2 [Hs2 _]] := typ2 _ _ Ey.

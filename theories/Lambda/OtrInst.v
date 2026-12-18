@@ -486,6 +486,28 @@ move/otr_Lproj_inv => [tc [Hr Hc]] Hg.
 by apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=; apply: o_proj; apply: Hg.
 Qed.
 
+(** A type that is a sequence of products ending in an applied inductive
+    type keeps this shape, and its number of products, under
+    instantiation: so does the [rarg] condition of a cofixpoint. *)
+Lemma is_ind_app_inst σ t : is_ind_app t -> is_ind_app (inst σ t).
+Proof. by elim: t => //= t IH u _; exact: IH. Qed.
+
+Lemma prod_ind_inst σ t : prod_ind t -> prod_ind (inst σ t).
+Proof.
+elim: t σ => //=.
+- by move=> na A _ B IH σ; exact: IH.
+- by move=> t _ u _ σ; exact: is_ind_app_inst.
+Qed.
+
+Lemma prod_arity_inst σ t : prod_ind t -> prod_arity (inst σ t) = prod_arity t.
+Proof. by elim: t σ => //= na A _ B IH σ /IH ->. Qed.
+
+Lemma cofix_rarg_ok_inst σ1 σ2 d :
+  cofix_rarg_ok d -> cofix_rarg_ok (map_def (inst σ1) (inst σ2) d).
+Proof.
+by rw /cofix_rarg_ok /= => /andP [Hp Hr]; rw prod_ind_inst // prod_arity_inst.
+Qed.
+
 Lemma otr_Lcofix_inst σ t i defs (gt gb : lambda -> lambda) :
   otr Σ t (Lcofix i defs) ->
   Forall (fun d => (forall T, otr Σ T d.1 -> otr Σ (inst σ T) (gt d.1)) /\
@@ -496,8 +518,10 @@ Proof.
 move/otr_Lcofix_inv => [mfix [Hr Hd]] Hg.
 have Hl : #|mfix| = #|defs| := Forall2_length Hd.
 apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=; apply: o_cofix.
-apply: Forall2_map2 Hd _; apply: (Forall_impl Hg) => -[ty bd] /= [Ht Hb] d [HT HB].
-by split; [apply: Ht | rw inst_up Hl; apply: Hb].
+apply: Forall2_map2 Hd _; apply: (Forall_impl Hg) => -[ty bd] /= [Ht Hb] d [HT [HB Hok]].
+split; first exact: Ht.
+split; first by rw inst_up Hl; apply: Hb.
+exact: cofix_rarg_ok_inst.
 Qed.
 
 Lemma otr_Lcofix_inst_id σ t i defs :

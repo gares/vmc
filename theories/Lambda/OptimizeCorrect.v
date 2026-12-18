@@ -570,8 +570,8 @@ elim/lambda_ind_otr: l.
   by apply: o_red Hr _; apply: o_proj; apply: IHc.
 - move=> init defs IH t /otr_Lcofix_inv [mfix [Hr Hd]] /=.
   apply: o_red Hr _; apply: o_cofix; rw -(map_id mfix); apply: Forall2_map2 Hd _.
-  apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb] d [HT HB].
-  by split; [apply: Ht | apply: Hb].
+  apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb] d [HT [HB Hok]].
+  by split; [apply: Ht | split => //; apply: Hb].
 - by [].
 Qed.
 
@@ -665,9 +665,9 @@ Proof.
 elim: mfix defs => [|d mfix IH] defs H /=; first by case=> <-; constructor.
 case Et: (Translate.lambda_of_term Σ CT (dtype d)) => [lt|] //.
 case Eb: (Translate.lambda_of_term Σ CT (dbody d)) => [lb|] //.
-case Ed: (lambda_of_cofixdefs Σ CT mfix) => [lds|] //; case: ifP => // _ [<-].
+case Ed: (lambda_of_cofixdefs Σ CT mfix) => [lds|] //; case: ifP => // /andP [_ Hok] [<-].
 have [Ht Hb] := H d (or_introl erefl).
-constructor; first by split; [apply: Ht | apply: Hb].
+constructor; first by split; [apply: Ht | split => //; apply: Hb].
 by apply: IH Ed => d' Hd'; apply: H; right.
 Qed.
 
