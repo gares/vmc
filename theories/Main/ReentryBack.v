@@ -34,10 +34,12 @@
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram SimBack.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
 From VMC.Main Require Import Reentry ReentrySwitch ReadyDefs.
+From VMC.Main Require Slice.
 From VMC.Refine Require Sim.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
@@ -87,7 +89,7 @@ have [s Hnorm] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos sto
 move: Hn; rw apply_state_entry => Hn.
 have Hb := (proj2 (proj2 (back_sl ge c gd lpos ak sl G W Hcs n))) f vs Hnw Hne.
 exact: (Hb W wf ws [] (Cpos stop) val_unit 0 rest wf σ s (wle_refl W) (or_introl Hf) Hvs Hσ Hnorm
-  (fin_star _ _ _ _ _ Hn (norm_star _ _ _ _ Hnorm))).
+  (fin_star _ _ _ _ _ Hn (norm_gstar ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hnorm))).
 Qed.
 
 (** ** The return type: [Vm.type_of_switch] *)
@@ -187,8 +189,8 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i ar
   have Ew : warg = Vint (Z.of_nat tag) by inversion Ha.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [[Hpre Hfuns] [Hcomp [HA HX]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
-  have Hjump : star c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: star_one.
+  have Hjump : Dyn.gstar c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
+    apply: Dyn.gstar_one; last by eapply Dyn.dyn_at; [exact: Hd|move=> t /=; rw Hrb Ew].
     have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) σ.
       by case: (Rb) Hrb Ew Hstb => ? ? ? ? ? /= -> -> ->.
     have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
@@ -233,7 +235,7 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i ar
   have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) (List.rev vs ++ ρ) b Hnwb W
     (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ (wle_refl W) Hwb Hcomp Ok1 Hpre Hfuns
     (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3 Henv' ltac:(by rw /= Hstb) Hnp' Htr' Hsh
-    (fin_star _ _ _ _ _ Hn (Dyn.gstar_star _ _ _ _ Hs3)).
+    (fin_star _ _ _ _ _ Hn Hs3).
   by exists v; apply: rss_block Htag0 Hb Hids Hv.
 Qed.
 
@@ -241,31 +243,57 @@ Qed.
 
     The L2–L3 refinement of a run assumes [Sim.accu_ok] of its start
     (see [Slice.compile_program_accu_ok]); without L1 termination, from
-    the L1 progress hypotheses of the lemmas above. *)
+    the L1 progress hypotheses of the lemmas above, as
+    [Slice.compile_program_accu_ok_nw]: a run to an ACCUMULATE that fails
+    [Sim.accu_env_ok] is finished for the lemmas above ([SimBack.final]),
+    so L1 evaluates, and the run of the forward simulation, which passes
+    through the same state, meets [Dyn.dyn] there. That run halts at the
+    code of [stop] and [popstop] ([stop_at], [popstop_at]: the run of the
+    machine goes on there, so they are hypotheses here). *)
 
 Lemma apply_back_accu_ok f vs wf ws stop rest σ :
   vrel f wf -> Forall2 vrel vs ws -> store_inv W σ -> vs <> [] -> ~ wrong_apply sl f vs ->
+  stop_at c stop ->
   VMC.Refine.Sim.accu_ok c gd (apply_state stop wf ws rest σ).
 Proof.
-(* TODO cofix Main: as [Slice.compile_program_accu_ok_nw], on the run of [apply_back]
-   ([back_sl]): every state of the L2 run satisfies [Sim.accu_at]. *)
-Admitted.
+move=> Hf Hvs Hσ Hne Hnw Hstop.
+apply: Slice.accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := apply_back f vs wf ws stop rest σ s Hf Hvs Hσ Hne Hnw Hs (SimBack.final_bad _ _ _ Hb).
+have [s' [Hs' Hh]] := apply_reentry_gs ge c gd lpos ak sl G W Hcs f vs v wf ws stop rest σ Hv Hf Hvs
+  Hσ Hstop.
+exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
+Qed.
 
 Lemma type_back_accu_ok acc ci ρ pt brs wacc z sw rest σ :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
   vswitch_of z = Some sw -> store_inv W σ -> ~ wrong sl ρ pt ->
   VMC.Refine.Sim.accu_ok c gd (type_state sw rest σ).
 Proof.
-(* TODO cofix Main: as [apply_back_accu_ok], on the run of [type_back]. *)
-Admitted.
+move=> Har Hz Hσ Hnw.
+apply: Slice.accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := type_back acc ci ρ pt brs wacc z sw rest σ s Har Hz Hσ Hnw Hs
+  (SimBack.final_bad _ _ _ Hb).
+have [W' [s' [_ [Hs' [Hh _]]]]] := type_reentry_gs ge c gd lpos ak sl G W Hcs acc ci ρ pt brs wacc z
+  sw v rest σ Har Hz Hv Hσ.
+exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
+Qed.
 
+(** The run returns to the frame of [stop], or of [popstop] (not in tail
+    position): the code there is STOP, or [POP; STOP]. *)
 Lemma branch_back_accu_ok acc ci ρ pt brs wacc z sw tc stop popstop a warg rest σ :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
   vswitch_of z = Some sw -> is_tailrec_switch (sw_annot sw) = Some tc ->
   switch_safe sl ρ brs a -> vrel a warg -> store_inv W σ ->
+  stop_at c stop -> (tc = false -> popstop_at c #|sw_stk sw| (popstop #|sw_stk sw|)) ->
   VMC.Refine.Sim.accu_ok c gd (branch_state stop popstop sw tc warg rest σ).
 Proof.
-(* TODO cofix Main: as [apply_back_accu_ok], on the run of [branch_back]. *)
-Admitted.
+move=> Har Hz Htc Hsafe Ha Hσ Hstop Hps.
+apply: Slice.accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := branch_back acc ci ρ pt brs wacc z sw tc stop popstop a warg rest σ s Har Hz Htc
+  Hsafe Ha Hσ Hs (SimBack.final_bad _ _ _ Hb).
+have [W' [s' [_ [Hs' [Hh _]]]]] := branch_reentry_gs ge c gd lpos ak sl G W Hcs acc ci ρ pt brs
+  wacc z sw tc stop popstop a v warg rest σ Har Hz Htc Hstop Hps Hv Ha Hσ.
+exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
+Qed.
 
 End Back.

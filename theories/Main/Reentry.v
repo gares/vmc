@@ -247,6 +247,30 @@ split; first by rw apply_state_entry; exact: star_trans (norm_star _ _ _ _ Hn) H
 by rw Es'; split; first by apply: SR_stop; exact: Hq.
 Qed.
 
+(** The run is a run of the simulation ([Dyn.gstar]). *)
+Lemma apply_reentry_gs f vs v wf ws stop rest σ :
+  apply_sl sl f vs v -> vrel W f wf -> Forall2 (vrel W) vs ws -> store_inv W σ ->
+  stop_at c stop ->
+  exists s', Dyn.gstar c gd (apply_state stop wf ws rest σ) s' /\ step_rel c gd s' (Halt s').
+Proof.
+move=> Happ Hf Hvs Hσ [q Hq].
+have Hok := (proj2 (proj2 (eval_sl_ok G sl))) _ _ _ Happ.
+have Hne := apply_ok_ne _ _ _ Hok.
+have Hwne : ws ++ [] <> [].
+  rw app_nil_r => E; subst ws; apply: Hne; apply/length_zero_iff_nil.
+  exact: Forall2_length Hvs.
+have [s Hn] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest σ Hf
+  (apply_ok_fun _ _ _ _ Hok) Hwne Hσ.
+have [W' [w [s' [HW [Hs [Hvw Hd]]]]]] :=
+  (proj1 (proj2 (proj2 (sim_sl ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
+  (Cpos stop) val_unit 0 rest wf σ s (or_introl Hf) Hvs (fun H => False_ind _ (H erefl)) Hσ Hn.
+case: Hd => Es' _.
+exists s'; split.
+  rw apply_state_entry.
+  exact: Dyn.gstar_trans (norm_gstar ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hn) Hs.
+by rw Es'; apply: SR_stop; exact: Hq.
+Qed.
+
 (** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
     ([Slice.compile_program_accu_ok]). *)
 Lemma apply_reentry_accu_ok f vs v wf ws stop rest σ :
@@ -254,13 +278,10 @@ Lemma apply_reentry_accu_ok f vs v wf ws stop rest σ :
   stop_at c stop ->
   VMC.Refine.Sim.accu_ok c gd (apply_state stop wf ws rest σ).
 Proof.
-(* TODO cofix Main: as [Slice.compile_program_accu_ok]: with the case of ACCUMULATE in
-   [Dyn.dyn_instr], the run of [apply_reentry_sl] is a [Dyn.gstar] ([sim_sl]) that
-   reaches STOP, so every state reachable from its start satisfies [Dyn.dyn]
-   ([Dyn.gstar_halt_dyn]); the first step, the normalisation of the entry
-   ([norm_entry]), is ACCUMULATE when [f] is an accumulator ([vr_accu]: not a
-   cofixpoint atom) or a cofixpoint (a cell). *)
-Admitted.
+move=> Happ Hf Hvs Hσ Hstop.
+have [s' [Hs Hh]] := apply_reentry_gs f vs v wf ws stop rest σ Happ Hf Hvs Hσ Hstop.
+exact: accu_ok_of_halt Hs Hh.
+Qed.
 
 End Apply.
 

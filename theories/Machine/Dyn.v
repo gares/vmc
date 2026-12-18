@@ -26,7 +26,13 @@
       word is then [3 (n - j) - 1], which [prog_small] bounds), and its
       recursive argument, when it is there ([rec_pos <= rocq_extra_args];
       the C reads [sp[rec_pos]] only then), is an integer, a non-empty
-      block with a tag below 256 or a closure.
+      block with a tag below 256 or a closure;
+    - ACCUMULATE: [rocq_env] is a cell of the store, or an immutable
+      accumulator whose atom is not a cofixpoint atom ([accu_env_ok]):
+      [alloc_accu] makes the result a cell exactly when the atom is a
+      cofixpoint atom, and the C has a single heap block for both, so an
+      immutable closure with a cofixpoint atom would have to be a cell
+      already (Refine/Sim.v, whose [Sim.accu_env_ok] is this condition).
 
     The atom of MAKESWITCHBLOCK and PROJ is read in the store when the
     accumulator is a cofixpoint accumulator ([sfield]). The cofixpoint
@@ -54,6 +60,11 @@ Definition rec_arg_ok (v : value) : Prop :=
   (exists n, v = Vint n) \/ (exists t f fs, v = Vblock t (f :: fs) /\ 0 <= t < 256) \/
   (exists cp info fs, v = Vclos cp info fs).
 
+(** The environment of ACCUMULATE: a cell, or a closure whose first
+    field is not a cofixpoint atom. *)
+Definition accu_env_ok (env : value) : Prop :=
+  forall cp info fs, env = Vclos cp info fs -> exists a args, fs = a :: args /\ is_cofix_atom a = false.
+
 Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
   match i with
   | Ipushaccmany first size =>
@@ -77,6 +88,7 @@ Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
       (exists cps e j q, st_env s = Vinfix cps e j /\ (j < length cps)%nat /\
          fetch c q = Some (Z.of_nat (length cps))) /\
       (rp <= st_extra s -> forall v, nth_val (st_sp s) rp = Some v -> rec_arg_ok v)%nat
+  | Iaccumulate => accu_env_ok (st_env s)
   | _ => True
   end.
 
@@ -87,7 +99,7 @@ Definition dyn (c : code) (s : state) : Prop :=
 Definition danger (i : instr) : bool :=
   match i with
   | Ipushaccmany _ _ | Iswitch _ _ | Ipushfields _ | Igetfield _ | Irestart
-  | Imakeswitchblock _ _ _ _ | Iproj _ | Igrabrec _ => true
+  | Imakeswitchblock _ _ _ _ | Iproj _ | Igrabrec _ | Iaccumulate => true
   | _ => false
   end.
 

@@ -17,4 +17,4 @@ overview of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [Pending.v](Pending.v) | An analysis of the bytecode. It shows that the extra arguments counted by the register `rocq_extra_args` are always on the stack. Covers the cofixpoint instructions and the store. |
 | [StackCheck.v](StackCheck.v) | An analysis of the bytecode, `stack_ok`. It shows that enough stack space is free at every instruction; a step that forces a cofixpoint (`is_force`) checks the stack itself. |
 | [Capacity.v](Capacity.v) | Models the size of the stack. The VM checks this size at some instructions and makes the stack larger when needed; this file follows those checks. |
-| [Dyn.v](Dyn.v) | Conditions on the steps of a run that cannot be read from the code alone, and the runs that satisfy them. |
+| [Dyn.v](Dyn.v) | Conditions on the steps of a run that cannot be read from the code alone (`dyn`; for ACCUMULATE, `accu_env_ok`), and the runs that satisfy them (`gstar`). |
