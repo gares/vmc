@@ -1,4 +1,4 @@
-# difftest results (2026-12-17)
+# difftest results (2026-12-18)
 
 `scripts/difftest.sh` (all of `tools/difftest/corpus/*.v`): the extracted
 compiler model and optimiser against Rocq's `Vmbytegen`/`Vmemitcodes` and
@@ -19,8 +19,91 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 | `Consts.v` | 28 | 28 | 0 | **0** | 28 (11) | 0 | 0 |
 | `Proj.v` | 16 | 16 | 0 | **0** | 16 (0) | 0 | 0 |
 | `BigTags.v` | 38 | 38 | 0 | **0** | 38 (1) | 0 | 0 |
-| `CoFix.v` | 43 | 43 | 0 | **0** | 43 (0) | 0 | 0 |
-| **Total** | **324** | **323** | **1** | **0** | 323 (55) | 1 | 9 |
+| `CoFix.v` | 60 | 60 | 0 | **0** | 60 (1) | 0 | 0 |
+| **Total** | **341** | **340** | **1** | **0** | 340 (56) | 1 | 9 |
+
+## The model's own translation of cofixpoints (`[translation]`)
+
+The test above compiles genlambda's lambda term, whose cofixpoint bodies
+Rocq has already eta-expanded (`Reduction.eta_expand`). For every term
+with a cofixpoint, the plugin (`trdiff.ml`) also quotes the unexpanded
+term to PCUIC (`tCoFix`, each `rarg` the number of products of the type,
+as MetaRocq's quoter sets it), runs the extracted `vm_code_of_term`
+(`Translate.lambda_of_term`, with its syntactic `eta_expand_syn`, and the
+optimisation passes) and compares the model's code with Rocq's. A
+difference is `KNOWN` when, for a cofixpoint of the term, Rocq's
+`Reduction.eta_expand` (in genlambda's environment) differs from the
+plugin's port of `eta_expand_syn`: the `whd_all` deviation documented in
+the `tCoFix` case of `theories/Lambda/Translate.v`; any other difference
+is a `DIFF` (a failure), as is a `None` of the translation on a term whose
+cofixpoints satisfy `cofix_eta_ok`.
+
+**`CoFix.v`: 57 terms with a cofixpoint, 44 EXACT, 8 outside the
+fragment, 5 KNOWN, 0 DIFF.** Mutation check: swapping the first two
+bodies of every block of the model's term (in `trdiff.ml`) gives 7 DIFF
+(the mutual blocks that are not KNOWN) and the run fails; a `KNOWN` term
+hides any other difference in that term (here `cofix_mutual_redex`).
+
+| Term | Outcome | Why |
+|---|---|---|
+| `cofix_ones` | EXACT |  |
+| `cofix_alt` | EXACT |  |
+| `cofix_from` | EXACT |  |
+| `cofix_two_args` | EXACT |  |
+| `cofix_map` | EXACT |  |
+| `cofix_zip` | EXACT |  |
+| `cofix_mutual_0` | EXACT |  |
+| `cofix_mutual_1` | EXACT |  |
+| `cofix_mutual_noarg` | EXACT |  |
+| `cofix_mutual_mixed` | EXACT |  |
+| `cofix_fv` | EXACT |  |
+| `cofix_fv2` | EXACT |  |
+| `cofix_fv_open` | EXACT |  |
+| `cofix_fv_open2` | EXACT |  |
+| `cofix_fv_type` | EXACT |  |
+| `cofix_fv_mutual` | EXACT |  |
+| `cofix_applied` | EXACT |  |
+| `cofix_partial` | EXACT |  |
+| `cofix_in_match` | EXACT |  |
+| `cofix_nested` | EXACT |  |
+| `cofix_in_fix` | EXACT |  |
+| `fix_in_cofix` | EXACT |  |
+| `cofix_tree` | EXACT |  |
+| `cofix_forced` | EXACT |  |
+| `cofix_forced_arg` | EXACT |  |
+| `cofix_forced_const` | EXACT |  |
+| `cofix_prim_ones` | EXACT |  |
+| `cofix_prim_from` | EXACT |  |
+| `cofix_prim_forced` | EXACT |  |
+| `cofix_prim_map` | EXACT |  |
+| `cofix_eta_0` | EXACT |  |
+| `cofix_eta_1` | EXACT |  |
+| `cofix_eta_rec` | EXACT | missing lambda behind a `match` on a variable: `whd_all` is the identity there |
+| `cofix_eta_let` | outside the fragment | a let-in in the body: `tLetIn` is not quoted (not translated, Translate.v) |
+| `cofix_eta_mutual` | EXACT |  |
+| `cofix_const_type` | outside the fragment | type a constant (`sfun`, `sfun2`): not syntactic products (`cofix_eta_ok`) |
+| `cofix_const_type_arg` | outside the fragment | type a constant (`sfun`, `sfun2`): not syntactic products (`cofix_eta_ok`) |
+| `cofix_const_type2` | outside the fragment | type a constant (`sfun`, `sfun2`): not syntactic products (`cofix_eta_ok`) |
+| `cofix_const_type_noeta` | outside the fragment | type a constant (`sfun`, `sfun2`): not syntactic products (`cofix_eta_ok`) |
+| `cofix_const_type_part` | outside the fragment | type a constant (`sfun`, `sfun2`): not syntactic products (`cofix_eta_ok`) |
+| `cofix_eta_0_2` | EXACT |  |
+| `cofix_eta_fv` | EXACT |  |
+| `cofix_eta_open` | EXACT |  |
+| `cofix_eta_nested` | EXACT |  |
+| `cofix_eta_nested2` | EXACT |  |
+| `cofix_eta_mutual2` | EXACT |  |
+| `cofix_param` | EXACT |  |
+| `cofix_param_dep` | EXACT |  |
+| `cofix_param_eta` | EXACT |  |
+| `cofix_body_redex` | EXACT | `whd_all` beta-reduces the body; the model keeps the redex, which `simplify` reduces: same code |
+| `cofix_body_redex_eta` | KNOWN (`whd_all` deviation) | body `(fun f => f) (fun m => ...)`: `whd_all` beta-reduces it to a lambda, the model eta-expands the redex |
+| `cofix_body_const` | KNOWN (`whd_all` deviation) | body `mkst n (...)`: `whd_all` unfolds the constant and gives the constructor |
+| `cofix_body_const_eta` | KNOWN (`whd_all` deviation) | body `from_fun`: `whd_all` unfolds it to a cofixpoint, which the expansion applies; the model applies the constant |
+| `cofix_body_iota` | KNOWN (`whd_all` deviation) | body `match 0 with ...`: `whd_all` takes the branch (a lambda); the model eta-expands the match |
+| `cofix_body_cast` | outside the fragment | a cast in the body: not quoted |
+| `cofix_mutual_redex` | KNOWN (`whd_all` deviation) | first body a beta-redex whose `whd_all` is a lambda (as `cofix_body_redex_eta`), in a mutual block |
+| `cofix_type_redex` | outside the fragment | type `(fun T => T) (nat -> stream)`: not syntactic products (`cofix_eta_ok`) |
+
 
 ## SKIP
 
@@ -44,7 +127,7 @@ type).
 
 ## What the new terms cover
 
-- **`CoFix.v`, 43 terms, all EXACT (cofixpoints, `Lcofix`):** cofixpoints
+- **`CoFix.v`, 60 terms, all EXACT (cofixpoints, `Lcofix`):** cofixpoints
   without and with arguments, mutual blocks (each start function, blocks
   mixing cofixpoints with and without arguments), free variables of the
   bodies and of the types (closed and open terms), cofixpoints applied,
@@ -61,8 +144,13 @@ type).
   accumulator (MAKEBLOCK 2 7, SETFIELD 2, RETURN `arity + 2`); the
   cofixpoints of the block are ENVACC in the bodies. The plugin translates
   the term genlambda produced, so the eta-expansion is Rocq's on both
-  sides: this test says nothing about `Translate.lambda_of_term` on
-  cofixpoints.
+  sides; the model's own translation is tested by the `[translation]`
+  lines (above). The 17 terms added for it: bodies with no abstraction
+  and two products, with free variables, open, nested and mutual
+  cofixpoints that need the expansion, a coinductive type with a
+  parameter (also with a dependent product), bodies that `whd_all`
+  changes (beta-redexes, constants, a match on a constructor, a cast)
+  and a type that is a beta-redex.
 - **`BigTags.v`, 38 terms, all EXACT:** an inductive type with 300
   non-constant constructors (tags 0 to 299) and 6 constant ones placed
   between them. Constant blocks built in advance (`Lval`, nested for the

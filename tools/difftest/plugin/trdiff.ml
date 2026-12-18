@@ -1,0 +1,217 @@
+(* Differential test of the model's own translation of cofixpoints
+   (theories/Lambda/Translate.v), run by VMCDiff on every term that
+   contains a cofixpoint, after vmcdiff.ml's test.
+
+   vmcdiff.ml compiles genlambda's lambda term, in which the bodies of the
+   cofixpoints are already eta-expanded by [Reduction.eta_expand]
+   (genlambda.ml, the [CoFix] case); the model's translation of
+   cofixpoints ([cofix_body_gen], the syntactic [eta_expand_syn]) is not
+   used there. Here the unexpanded Rocq term is quoted to a PCUIC term
+   (convdiff.ml's [quote]: [CoFix] becomes [tCoFix] with each [rarg] the
+   number of products of the type, as MetaRocq's quoter sets it), the
+   extracted [vm_code_of_term] (translation and optimisation passes)
+   gives the model's lambda term, whose inductive types and constants are
+   renumbered as vmcdiff.ml numbers them, and the extracted compiler's code
+   is compared with Rocq's code of the term ([Vmcdiff.compare_code]).
+
+   Verdicts ("[vmcdiff] name [translation]: ..."):
+   - [EXACT], [OK]   as in vmcdiff.ml;
+   - [OUTSIDE]       the term is outside the fragment: a cofixpoint whose
+                     type is not a sequence of syntactic products ending in
+                     an applied inductive type or whose body has more
+                     leading abstractions than the type has products
+                     ([cofix_eta_ok], checked here on the Rocq term), or a
+                     construct that the quoting rejects (e.g. a let-in);
+   - [KNOWN]         different code, and for some cofixpoint of the term
+                     Rocq's [Reduction.eta_expand] differs from the
+                     syntactic expansion: the documented deviation of
+                     Translate.v ([eta_expand] weak-head normalises the
+                     type and the body, [whd_all]; the model does not);
+   - [DIFF]          anything else (counted as a failure): different code
+                     while [eta_expand] is the syntactic expansion on every
+                     cofixpoint, or [vm_code_of_term] rejecting a term
+                     whose cofixpoints are in the fragment (or accepting
+                     one outside it). *)
+
+open Names
+module M = Vmc_model
+open Vmcdiff
+
+let rec has_cofix (c : Constr.t) : bool =
+  match Constr.kind c with
+  | Constr.CoFix _ -> true
+  | _ -> Constr.fold (fun b c -> b || has_cofix c) false c
+
+(* ------------------------------------------------------------------------ *)
+(* Translate.v's syntactic conditions and [eta_expand_syn], on Rocq terms *)
+
+let rec prod_arity c = match Constr.kind c with Constr.Prod (_, _, b) -> 1 + prod_arity b | _ -> 0
+let rec lam_arity c = match Constr.kind c with Constr.Lambda (_, _, b) -> 1 + lam_arity b | _ -> 0
+let rec is_ind_app c = match Constr.kind c with
+  | Constr.Ind _ -> true | Constr.App (f, _) -> is_ind_app f | _ -> false
+let rec prod_ind c = match Constr.kind c with Constr.Prod (_, _, b) -> prod_ind b | _ -> is_ind_app c
+
+(* [cofix_eta_ok]; [cofix_rarg_ok] holds when [prod_ind] does, since the
+   quoted [rarg] then counts exactly the leading products *)
+let eta_ok ty bd = prod_ind ty && lam_arity bd <= prod_arity ty
+
+let rec prod_lams ty body = match Constr.kind ty with
+  | Constr.Prod (na, a, b) -> Constr.mkLambda (na, a, prod_lams b body)
+  | _ -> body
+
+let eta_prod ty t =
+  let d = prod_arity ty in
+  if d = 0 then t
+  else prod_lams ty (Term.applistc (Vars.lift d t) (List.init d (fun i -> Constr.mkRel (d - i))))
+
+let rec eta_expand_syn ty t = match Constr.kind t, Constr.kind ty with
+  | Constr.Lambda (na, a, b), Constr.Prod (_, _, bty) -> Constr.mkLambda (na, a, eta_expand_syn bty b)
+  | _ -> eta_prod ty t
+
+(* Each cofixpoint of the term: [`Outside] if it is outside the fragment,
+   [`Whd] if Rocq's [eta_expand] (in the environment genlambda uses: the
+   cofixpoints of the block pushed, the type lifted over them) differs from
+   [eta_expand_syn], [`Same] otherwise. *)
+let classify env (c : Constr.t) =
+  let sigma = Evd.from_env env in
+  let rec visit env acc (c : EConstr.t) =
+    let acc = match Constr.kind (EConstr.Unsafe.to_constr c) with
+      | Constr.CoFix (_, (names, tys, bds)) ->
+        let n = Array.length tys in
+        let envb = Environ.push_rec_types (names, tys, bds) env in
+        let r = ref acc in
+        Array.iteri (fun j ty ->
+            let k =
+              if not (eta_ok ty bds.(j)) then `Outside
+              else
+                let lty = Vars.lift n ty in
+                if Constr.equal (Reduction.eta_expand envb bds.(j) lty) (eta_expand_syn lty bds.(j))
+                then `Same else `Whd in
+            r := k :: !r) tys;
+        !r
+      | _ -> acc in
+    Termops.fold_constr_with_full_binders env sigma EConstr.push_rel visit env acc c in
+  visit env [] (EConstr.of_constr c)
+
+(* ------------------------------------------------------------------------ *)
+(* The model's term, renumbered as vmcdiff.ml numbers inductive types and
+   constants ([model_ind], [model_const]), so that [model_compile] prints
+   its relocations back *)
+
+let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
+  let ind (i : M.inductive) : M.inductive =
+    match List.find_opt (fun (_, kn) -> kn = i.M.inductive_mind) q.Convdiff.minds with
+    | Some (mind, _) -> model_ind q.Convdiff.vctx (mind, int_of_nat i.M.inductive_ind)
+    | None -> failwith "renumber: unknown inductive type" in
+  let const (kn : M.kername) : M.kername =
+    match List.find_opt (fun (_, kn', _) -> kn' = kn) q.Convdiff.qconsts with
+    | Some (c, _, _) -> model_const q.Convdiff.vctx c
+    | None -> failwith "renumber: unknown constant" in
+  let rec go (l : M.lambda) : M.lambda =
+    let gos = List.map go in
+    match l with
+    | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lval _ -> l
+    | M.Llam (ids, b) -> M.Llam (ids, go b)
+    | M.Lapp (f, a) -> M.Lapp (go f, gos a)
+    | M.Lmakeblock (t, a) -> M.Lmakeblock (t, gos a)
+    | M.Lcase (ci, pt, sc, brs) ->
+      M.Lcase ({ ci with M.ci_ind = ind ci.M.ci_ind }, go pt, go sc,
+               { M.constant_branches = gos brs.M.constant_branches;
+                 M.nonconstant_branches =
+                   List.map (fun (ids, b) -> ids, go b) brs.M.nonconstant_branches })
+    | M.Lind i -> M.Lind (ind i)
+    | M.Lprod (d, c) -> M.Lprod (go d, go c)
+    | M.Llet (na, d, b) -> M.Llet (na, go d, go b)
+    | M.Lfix (i, defs) ->
+      M.Lfix (i, List.map (fun d -> { d with M.lf_type = go d.M.lf_type; M.lf_body = go d.M.lf_body }) defs)
+    | M.Lcofix (i, defs) -> M.Lcofix (i, List.map (fun (t, b) -> go t, go b) defs)
+    | M.Lproj (p, c) -> M.Lproj ({ p with M.proj_ind = ind p.M.proj_ind }, go c)
+    | M.Lconst kn -> M.Lconst (const kn)
+  in
+  go l
+
+(* ------------------------------------------------------------------------ *)
+(* Tests *)
+
+type tverdict = TExact | TOk | TOutside of string | TKnown of string | TDiff of string
+
+let results : (string * tverdict) list ref = ref []
+
+let check name nopen (c : Constr.t) =
+  if has_cofix c then begin
+    let env = Global.env () in
+    let ctx_rel, body = Term.decompose_lambda_n_decls nopen c in
+    let env = Environ.push_rel_context ctx_rel env in
+    let kinds = classify env body in
+    let outside = List.mem `Outside kinds and whd = List.mem `Whd kinds in
+    let q = { Convdiff.vctx = { env; inds = []; sorts = []; consts = [] };
+              minds = []; qconsts = [] } in
+    let details = ref (Pp.mt ()) in
+    let verdict =
+      try
+        let p = Convdiff.quote q body in
+        let sigma = Convdiff.model_env q in
+        match M.vm_code_of_term (fst sigma) p with
+        | None when outside ->
+          TOutside "a cofixpoint whose type is not syntactic products ending in an applied \
+                    inductive type, or whose body has more abstractions (cofix_eta_ok)"
+        | None -> TDiff "vm_lambda_of_term rejects the term, whose cofixpoints are in the fragment"
+        | Some _ when outside ->
+          TDiff "vm_lambda_of_term accepts a cofixpoint outside the fragment (the plugin's \
+                 cofix_eta_ok is wrong)"
+        | Some lam ->
+          let ml = renumber q lam in
+          let v, d, _ = compare_code env q.Convdiff.vctx body ml in
+          let rl = to_model q.Convdiff.vctx (Vmlambda.lambda_of_constr env (Genlambda.empty_evars env) body) in
+          let terms = Pp.(str "  genlambda: " ++ str (pp_mlam rl) ++ fnl ()
+                          ++ str "  model:     " ++ str (pp_mlam ml)) in
+          match v with
+          | Exact -> details := d; TExact
+          | Ok _ -> details := d; TOk
+          | Skip s -> TDiff ("unexpected skip: " ^ s)
+          | Diff r ->
+            details := Pp.(terms ++ fnl () ++ d);
+            if whd then
+              TKnown ("Rocq's Reduction.eta_expand weak-head normalises (whd_all) the type or \
+                       the body of a cofixpoint, the model's eta_expand_syn does not \
+                       (Translate.v, DEVIATION of the tCoFix case): " ^ r)
+            else TDiff r
+      with
+      | Outside what -> TOutside ("not quoted: " ^ what)
+      | Disasm msg -> TDiff ("disassembly failed: " ^ msg)
+      | Failure msg -> TDiff msg
+      | e when CErrors.noncritical e ->
+        TDiff ("exception: " ^ Pp.string_of_ppcmds (CErrors.print e)) in
+    results := (name, verdict) :: !results;
+    let open Pp in
+    let head = match verdict with
+      | TExact -> str "EXACT"
+      | TOk -> str "OK (labels and relocation identifiers compared symbolically)"
+      | TOutside s -> str "OUTSIDE (" ++ str s ++ str ")"
+      | TKnown s -> str "KNOWN (" ++ str s ++ str ")"
+      | TDiff s -> str "DIFF (" ++ str s ++ str ")" in
+    Feedback.msg_notice (str "[vmcdiff] " ++ str name ++ str " [translation]: " ++ head
+                         ++ (if ismt !details then mt () else fnl () ++ !details))
+  end
+
+(* Prints the summary line (if a cofixpoint was met) and returns the
+   names of the failed tests. *)
+let summary () : string list =
+  let l = List.rev !results in
+  if l <> [] then begin
+    let count f = List.length (List.filter (fun (_, v) -> f v) l) in
+    Feedback.msg_notice (Pp.str (Printf.sprintf
+      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all deviation), %d unexplained differences"
+      (List.length l)
+      (count (function TExact -> true | _ -> false))
+      (count (function TOk -> true | _ -> false))
+      (count (function TOutside _ -> true | _ -> false))
+      (count (function TKnown _ -> true | _ -> false))
+      (count (function TDiff _ -> true | _ -> false))))
+  end;
+  List.filter_map (fun (n, v) -> match v with TDiff _ -> Some n | _ -> None) l
+
+let fail (failed : string list) =
+  if failed <> [] then
+    CErrors.user_err Pp.(str "[vmcdiff] translation differences: "
+                         ++ prlist_with_sep (fun () -> str ", ") str failed)

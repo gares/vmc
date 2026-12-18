@@ -634,6 +634,44 @@ let unsafe_pushaccmany (code : instr list) : string list =
 
 let hazards : (string * string) list ref = ref []
 
+(* The comparison of the code Rocq compiles for [body] with the model's
+   compilation of the model term [ml] (its inductive types, sorts and
+   constants numbered in [ctx]): the verdict, the listings (always for a
+   difference; with VMC_DIFFTEST_LISTING, also when they agree) and the
+   real code. Also used by the test of the model's own translation
+   (trdiff.ml). *)
+let compare_code env ctx body (ml : M.lambda) : verdict * Pp.t * instr list =
+  let real = real_compile env body in
+  let model = model_compile ctx ml in
+  let rcode = disassemble real.words real.slot in
+  let mcode = disassemble model.words model.slot in
+  (* the disassembler finds exactly the compiler's relocation slots *)
+  (match real.slot_positions with
+   | Some pos when List.sort compare pos <> List.sort compare (slot_ops rcode) ->
+     raise (Disasm "relocation slots of the real code not found by disassembly")
+   | _ -> ());
+  let rl = listing rcode and ml = listing mcode in
+  let raw_eq = real.words = model.words
+               && List.map real.slot (slot_ops rcode) = List.map model.slot (slot_ops mcode) in
+  let norms = ["labels and relocation identifiers compared symbolically"] in
+  let fv_ok = real.fv = model.fv in
+  let rfv = real.fv and mfv = model.fv in
+  let detail =
+    Pp.(pr_lines "  real (raw):" (raw_listing rcode) ++ fnl ()
+        ++ pr_lines "  model (raw):" (raw_listing mcode) ++ fnl ()
+        ++ pr_lines "  normalised, real | model:" (side_by_side rl ml)
+        ++ (if fv_ok then mt () else
+              fnl () ++ str "  free variables: real "
+              ++ prlist_with_sep spc int rfv ++ str ", model " ++ prlist_with_sep spc int mfv)) in
+  (* VMC_DIFFTEST_LISTING: the listings of the tests that agree too *)
+  let same = if Sys.getenv_opt "VMC_DIFFTEST_LISTING" = None then Pp.mt () else detail in
+  let v, d =
+    if raw_eq && fv_ok then Exact, same
+    else if rl = ml && fv_ok then Ok norms, same
+    else if not fv_ok then Diff "different free variables", detail
+    else Diff "different code", detail in
+  v, d, rcode
+
 let check name nopen (c : Constr.t) =
   let env = Global.env () in
   let ctx_rel, body = Term.decompose_lambda_n_decls nopen c in
@@ -647,37 +685,11 @@ let check name nopen (c : Constr.t) =
       | exception Outside what -> Skip ("outside the model's IR: " ^ what), Pp.mt ()
       | ml ->
         mlam := Some ml;
-        let real = real_compile env body in
-        let model = model_compile ctx ml in
-        let rcode = disassemble real.words real.slot in
-        let mcode = disassemble model.words model.slot in
+        let v, d, rcode = compare_code env ctx body ml in
         if let_of_var ml then hazards := (name, "let of a variable") :: !hazards;
         List.iter (fun h -> hazards := (name, h ^ " (reads unwritten stack slots)") :: !hazards)
           (unsafe_pushaccmany rcode);
-        (* the disassembler finds exactly the compiler's relocation slots *)
-        (match real.slot_positions with
-         | Some pos when List.sort compare pos <> List.sort compare (slot_ops rcode) ->
-           raise (Disasm "relocation slots of the real code not found by disassembly")
-         | _ -> ());
-        let rl = listing rcode and ml = listing mcode in
-        let raw_eq = real.words = model.words
-                     && List.map real.slot (slot_ops rcode) = List.map model.slot (slot_ops mcode) in
-        let norms = ["labels and relocation identifiers compared symbolically"] in
-        let fv_ok = real.fv = model.fv in
-        let rfv = real.fv and mfv = model.fv in
-        let detail =
-          Pp.(pr_lines "  real (raw):" (raw_listing rcode) ++ fnl ()
-              ++ pr_lines "  model (raw):" (raw_listing mcode) ++ fnl ()
-              ++ pr_lines "  normalised, real | model:" (side_by_side rl ml)
-              ++ (if fv_ok then mt () else
-                    fnl () ++ str "  free variables: real "
-                    ++ prlist_with_sep spc int rfv ++ str ", model " ++ prlist_with_sep spc int mfv)) in
-        (* VMC_DIFFTEST_LISTING: the listings of the tests that agree too *)
-        let same = if Sys.getenv_opt "VMC_DIFFTEST_LISTING" = None then Pp.mt () else detail in
-        if raw_eq && fv_ok then Exact, same
-        else if rl = ml && fv_ok then Ok norms, same
-        else if not fv_ok then Diff "different free variables", detail
-        else Diff "different code", detail
+        v, d
     with
     | Disasm msg -> Diff ("disassembly failed: " ^ msg), Pp.mt ()
     | e when CErrors.noncritical e ->
@@ -714,7 +726,8 @@ let run name nopen c =
   if Evarutil.has_undefined_evars sigma c then
     CErrors.user_err Pp.(str "[vmcdiff] " ++ str name ++ str ": the term has unresolved existential variables");
   let c = EConstr.to_constr sigma c in
-  check name nopen c
+  check name nopen c;
+  c
 
 let summary () =
   let l = List.rev !results in

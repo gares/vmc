@@ -111,4 +111,44 @@ VMCDiff "cofix_const_type2" (cofix c : sfun2 := fun a n => scons a (c n a)).
 VMCDiff "cofix_const_type_noeta" (fun g : sfun => cofix c : sfun := g).
 VMCDiff "cofix_const_type_part" (fun g : sfun2 => cofix c (a : nat) : sfun := g a).
 
+(** For the test of the model's own translation (the line
+    "[translation]", trdiff.ml: the unexpanded term, quoted to PCUIC,
+    translated by [vm_lambda_of_term]). Bodies with as many abstractions
+    as the type has products, fewer, none; bodies that Rocq's
+    [Reduction.eta_expand] reduces ([whd_all]: a redex, a constant, a
+    match on a constructor, a cast) where the model does not; mutual,
+    nested and open cofixpoints that need the expansion; types with
+    parameters, dependent products and a redex. *)
+CoInductive lstream (A : Set) : Set := lcons : A -> lstream A -> lstream A.
+Definition mkst (n : nat) (s : stream) : stream := scons n s.
+Definition from_fun : nat -> stream := cofix from (n : nat) : stream := scons n (from (S n)).
+
+VMCDiff "cofix_eta_0_2" (fun g : nat -> nat -> stream => cofix c : nat -> nat -> stream := g).
+VMCDiff "cofix_eta_fv" (fun (g : nat -> nat -> stream) (x : nat) => cofix c : nat -> stream := g x).
+VMCDiffOpen 1 "cofix_eta_open" (fun g : nat -> stream => cofix c : nat -> stream := g).
+VMCDiff "cofix_eta_nested" (cofix outer (n : nat) : stream :=
+  scons n ((cofix inner : nat -> stream := outer) (S n))).
+VMCDiff "cofix_eta_nested2" (cofix outer (n : nat) : nat -> stream := fun m =>
+  scons n ((cofix inner (k : nat) : nat -> stream := outer k) m m)).
+VMCDiff "cofix_eta_mutual2" (fun g : nat -> nat -> stream =>
+  cofix a : nat -> nat -> stream := g
+  with b (n : nat) : nat -> stream := fun m => scons n (a n m) for b).
+VMCDiff "cofix_param" (cofix c (n : nat) : lstream nat := lcons nat n (c (S n))).
+VMCDiff "cofix_param_dep" (cofix c (A : Set) (a : A) : lstream A := lcons A a (c A a)).
+VMCDiff "cofix_param_eta" (fun g : forall A : Set, A -> lstream A =>
+  cofix c (A : Set) : A -> lstream A := g A).
+VMCDiff "cofix_body_redex" (cofix c (n : nat) : stream := (fun m => scons m (c (S m))) n).
+VMCDiff "cofix_body_redex_eta" (cofix c : nat -> stream :=
+  (fun f : nat -> stream => f) (fun m => scons m (c (S m)))).
+VMCDiff "cofix_body_const" (cofix c (n : nat) : stream := mkst n (c (S n))).
+VMCDiff "cofix_body_const_eta" (cofix c : nat -> stream := from_fun).
+VMCDiff "cofix_body_iota" (cofix c : nat -> stream :=
+  match 0 with 0 => fun m => scons m (c m) | S _ => fun m => scons 0 (c m) end).
+VMCDiff "cofix_body_cast" (cofix c (n : nat) : stream := (scons n (c n) : stream)).
+VMCDiff "cofix_mutual_redex" (cofix a : nat -> stream :=
+  (fun f : nat -> stream => f) (fun m => scons m (b m))
+  with b (n : nat) : stream := scons n (a n) for b).
+VMCDiff "cofix_type_redex" (cofix c : (fun T : Set => T) (nat -> stream) :=
+  fun n => scons n (c (S n))).
+
 VMCDiffSummary.
