@@ -7,8 +7,9 @@
     ([Vmvalues.val_of_rel k]), so values built before going under a binder
     keep their meaning; on the PCUIC side the terms they denote must be
     lifted. This file provides:
-    - [liftL], [closedL]: lifting and scoping of lambda code;
-      [lot_lift]: the translation commutes with lifting;
+    - (from [LiftL.v], re-exported) [liftL], [closedL]: lifting and
+      scoping of lambda code; [lot_lift]: the translation commutes with
+      lifting;
     - [ren_val]: renaming of the free-variable atoms of a value; evaluation
       commutes with it ([eval_ren]);
     - [codeok]: the code of every closure and match atom inside a value is
@@ -30,487 +31,10 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduction PCUICLiftSubst
   PCUICReduction PCUICTyping PCUICSigmaCalculus PCUICOnFreeVars PCUICClosed PCUICClosedTyp.
+From VMC.Lambda Require Export LiftL.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
-
-(** ** Lifting and scoping of lambda code *)
-
-Fixpoint liftL (n k : nat) (l : lambda) : lambda :=
-  match l with
-  | Lrel i => Lrel (if i <? k then i else i + n)
-  | Llam ids b => Llam ids (liftL n (k + #|ids|) b)
-  | Lapp f args => Lapp (liftL n k f) (map (liftL n k) args)
-  | Lint tag => Lint tag
-  | Lmakeblock tag args => Lmakeblock tag (map (liftL n k) args)
-  | Lcase ci pt sc brs =>
-    Lcase ci (liftL n k pt) (liftL n k sc)
-      (mk_lam_branches (map (liftL n k) (constant_branches brs))
-         (map (fun '(ids, b) => (ids, liftL n (k + #|ids|) b)) (nonconstant_branches brs)))
-  | Lsort s => Lsort s
-  | Lind ind => Lind ind
-  | Lprod d c => Lprod (liftL n k d) (liftL n k c)
-  | Llet na d b => Llet na (liftL n k d) (liftL n (S k) b)
-  | Lval c => Lval c
-  | Lfix init defs =>
-    Lfix init (map (fun '(mk_lfixdef r ty bd) =>
-                      mk_lfixdef r (liftL n k ty) (liftL n (k + #|defs|) bd)) defs)
-  | Lproj p c => Lproj p (liftL n k c)
-  | Lcofix init defs =>
-    Lcofix init (map (fun '(ty, bd) => (liftL n k ty, liftL n (k + #|defs|) bd)) defs)
-  | Lconst kn => Lconst kn
-  end.
-
-Fixpoint closedL (k : nat) (l : lambda) : bool :=
-  match l with
-  | Lrel i => i <? k
-  | Llam ids b => closedL (k + #|ids|) b
-  | Lapp f args => closedL k f && forallb (closedL k) args
-  | Lint _ => true
-  | Lmakeblock _ args => forallb (closedL k) args
-  | Lcase ci pt sc brs =>
-    closedL k pt && closedL k sc && forallb (closedL k) (constant_branches brs) &&
-    forallb (fun '(ids, b) => closedL (k + #|ids|) b) (nonconstant_branches brs)
-  | Lsort _ | Lind _ => true
-  | Lprod d c => closedL k d && closedL k c
-  | Llet _ d b => closedL k d && closedL (S k) b
-  | Lval _ => true
-  | Lfix _ defs =>
-    forallb (fun '(mk_lfixdef _ ty bd) => closedL k ty && closedL (k + #|defs|) bd) defs
-  | Lproj _ c => closedL k c
-  | Lcofix _ defs =>
-    forallb (fun '(ty, bd) => closedL k ty && closedL (k + #|defs|) bd) defs
-  | Lconst _ => true
-  end.
-
-Definition closed_brs (k : nat) (brs : lam_branches) : bool :=
-  forallb (closedL k) (constant_branches brs) &&
-  forallb (fun '(ids, b) => closedL (k + #|ids|) b) (nonconstant_branches brs).
-
-(** The functions of a block of fixpoints are scoped by [k]: their types
-    by [k], their bodies by [k] and the [#|defs|] recursive variables. *)
-Definition closed_defs (k : nat) (defs : list lfixdef) : bool :=
-  forallb (fun '(mk_lfixdef _ ty bd) => closedL k ty && closedL (k + #|defs|) bd) defs.
-
-Lemma closed_defs_nth k defs i d :
-  closed_defs k defs -> nth_error defs i = Some d ->
-  closedL k (lf_type d) /\ closedL (k + #|defs|) (lf_body d).
-Proof. by move=> H E; move: (nth_error_forallb E H); case: d {E} => r ty bd /= /andP. Qed.
-
-(** The same for the cofixpoints of a block. *)
-Definition closed_cofix_defs (k : nat) (defs : list (lambda * lambda)) : bool :=
-  forallb (fun '(ty, bd) => closedL k ty && closedL (k + #|defs|) bd) defs.
-
-Lemma closed_cofix_defs_nth k defs i d :
-  closed_cofix_defs k defs -> nth_error defs i = Some d ->
-  closedL k d.1 /\ closedL (k + #|defs|) d.2.
-Proof. by move=> H E; move: (nth_error_forallb E H); case: d {E} => ty bd /= /andP. Qed.
-
-(** Induction on lambda code, with the nested lists ([Otr.lambda_ind_all]). *)
-Abbreviation lambda_ind' := lambda_ind_all.
-
-Lemma map_id_Forall {A} (f : A -> A) l :
-  Forall (fun x => f x = x) l -> map f l = l.
-Proof. by elim=> //= x l' Hx _ IH; rw Hx IH. Qed.
-
-Lemma Forall_map_id {A} (f : A -> A) l :
-  map f l = l -> Forall (fun x => f x = x) l.
-Proof. elim: l => //= x l IH [Hx /IH]; by constructor. Qed.
-
-Lemma map_fix_Forall {A} (P : A -> Prop) (Q : A -> bool) (f : A -> A) l :
-  Forall (fun x => Q x -> f x = x) l -> forallb Q l -> map f l = l.
-Proof. by elim=> //= x l' Hx _ IH /andP [/Hx -> /IH ->]. Qed.
-
-Lemma liftL_closed n k k' l : closedL k l -> k <= k' -> liftL n k' l = l.
-Proof.
-elim/lambda_ind': l k k' => /=.
-- move=> i k k' /Nat.ltb_spec0 Hi Hk; case: Nat.ltb_spec => //; lia.
-- move=> ids b IH k k' Hb Hk; f_equal; apply: IH Hb _; lia.
-- move=> f args IHf IHa k k' /andP [Hf Ha] Hk; rw (IHf k k') //; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Ha).
-  apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
-- by [].
-- move=> tag args IHa k k' Ha Hk; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Ha).
-  apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
-- move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs k k' /= /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs] Hk.
-  rw (IHpt k k') // (IHsc k k') //.
-  rw (map_fix_Forall (fun _ => True) _ _ _ _ Hcs); first by apply: (Forall_impl IHcs) => x Hx Hc; exact: Hx Hc Hk.
-  rw (map_fix_Forall (fun _ => True) _ _ _ _ Hbs) //.
-  apply: (Forall_impl IHbs) => -[ids b] /= Hx Hc; rw (Hx (k + #|ids|) (k' + #|ids|)) //; lia.
-- by [].
-- by [].
-- move=> d c IHd IHc k k' /andP [Hd Hc] Hk; by rw (IHd k k') // (IHc k k').
-- move=> na d b IHd IHb k k' /andP [Hd Hb] Hk; rw (IHd k k') // (IHb (S k) (S k')) //; lia.
-- by [].
-- move=> init defs IH k k' Hc Hk; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Hc).
-  apply: (Forall_impl IH) => -[r ty bd] /= [Hty Hbd] /andP [H1 H2].
-  rw (Hty k k') // (Hbd (k + #|defs|) (k' + #|defs|)) //; lia.
-- by move=> p c IHc k k' Hc Hk; rw (IHc k k').
-- move=> init defs IH k k' Hc Hk; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Hc).
-  apply: (Forall_impl IH) => -[ty bd] /= [Hty Hbd] /andP [H1 H2].
-  rw (Hty k k') // (Hbd (k + #|defs|) (k' + #|defs|)) //; lia.
-- by [].
-Qed.
-
-Lemma forallb_Forall2 {A} (P Q : A -> Prop) (b : A -> bool) l :
-  Forall P l -> Forall Q l -> (forall x, P x -> Q x -> b x) -> forallb b l.
-Proof.
-move=> HP; elim: HP => //= x l' Hx _ IH HQ H; inversion HQ; subst.
-by rw (H x) //= IH.
-Qed.
-
-Lemma closedL_liftL1 k l : liftL 1 k l = l -> closedL k l.
-Proof.
-elim/lambda_ind': l k => /=.
-- move=> i k [] ; case: Nat.ltb_spec => //= H E; lia.
-- by move=> ids b IH k [/IH].
-- move=> f args IHf IHa k [/IHf -> /Forall_map_id Ha] /=.
-  by apply: (forallb_Forall2 _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
-- by [].
-- move=> tag args IHa k [/Forall_map_id Ha].
-  by apply: (forallb_Forall2 _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
-- move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs k [/IHpt -> /IHsc -> /Forall_map_id Hcs /Forall_map_id Hbs] /=.
-  apply/andP; split.
-  + by apply: (forallb_Forall2 _ _ _ _ IHcs Hcs) => x H1 H2; apply: H1.
-  + apply: (forallb_Forall2 _ _ _ _ IHbs Hbs) => -[ids b] /= H1 H2; apply: H1.
-    by case: H2.
-- by [].
-- by [].
-- by move=> d c IHd IHc k [/IHd -> /IHc ->].
-- by move=> na d b IHd IHb k [/IHd -> /IHb ->].
-- by [].
-- move=> init defs IH k [/Forall_map_id Hd].
-  apply: (forallb_Forall2 _ _ _ _ IH Hd) => -[r ty bd] /= [H1 H2] [E1 E2].
-  by rw (H1 _ E1) (H2 _ E2).
-- by move=> p c IHc k [/IHc].
-- move=> init defs IH k [/Forall_map_id Hd].
-  apply: (forallb_Forall2 _ _ _ _ IH Hd) => -[ty bd] /= [H1 H2] [E1 E2].
-  by rw (H1 _ E1) (H2 _ E2).
-- by [].
-Qed.
-
-Lemma liftL_mkLlam n k ids l :
-  liftL n k (mkLlam ids l) = mkLlam ids (liftL n (k + #|ids|) l).
-Proof.
-case: ids => [|id ids] /=; first by rw Nat.add_0_r.
-case: l => //= ids' b'; do 2 f_equal; rw length_app /=; lia.
-Qed.
-
-Lemma liftL_mkLapp n k f args :
-  liftL n k (mkLapp f args) = mkLapp (liftL n k f) (map (liftL n k) args).
-Proof. case: args => [|a args] //=; case: f => //= f' args'; by rw map_app. Qed.
-
-Lemma closedL_mkLlam k ids b : closedL (k + #|ids|) b -> closedL k (mkLlam ids b).
-Proof.
-case: ids => [|id ids] /=; first by rw Nat.add_0_r.
-case: b => //= ids' b'; rw length_app /=.
-by rw (_ : k + S (#|ids| + #|ids'|) = k + S #|ids| + #|ids'|); first lia.
-Qed.
-
-Lemma closedL_Lrels K a : a <= K -> forallb (closedL K) (Lrels a).
-Proof. elim: a => //= a IH H; apply/andP; split; [apply/Nat.ltb_spec0; lia | apply: IH; lia]. Qed.
-
-Lemma closedL_expand_constructor tag np a : closedL 0 (expand_constructor tag np a).
-Proof.
-apply: closedL_mkLlam; rw /= repeat_length.
-case: a => [|a] //=; apply/andP; split; [apply/Nat.ltb_spec0; lia|].
-apply: closedL_Lrels; lia.
-Qed.
-
-Lemma liftL_expand_constructor n k tag np a :
-  liftL n k (expand_constructor tag np a) = expand_constructor tag np a.
-Proof. apply: (liftL_closed _ 0) => //; [exact: closedL_expand_constructor | lia]. Qed.
-
-Lemma opt_list_map_option_map {A B} (f : A -> B) l :
-  opt_list (map (option_map f) l) = option_map (map f) (opt_list l).
-Proof.
-elim: l => [|[a|] l IH] //=; rw IH; by case: (opt_list l).
-Qed.
-
-Lemma makeblock_lift n k tag np a args :
-  makeblock tag np a (map (liftL n k) args) = option_map (liftL n k) (makeblock tag np a args).
-Proof.
-rw /makeblock length_map; case: ifP => _ /=.
-  by rw liftL_mkLapp liftL_expand_constructor.
-case: ifP => _ //=; by case: a.
-Qed.
-
-Lemma lambda_of_construct_lift Σ n k ind c largs :
-  lambda_of_construct Σ ind c (map (option_map (liftL n k)) largs) =
-  option_map (liftL n k) (lambda_of_construct Σ ind c largs).
-Proof.
-rw /lambda_of_construct; case: (lookup_constructor Σ ind c) => [[[mib oib] cdecl]|] //.
-rw length_map; case: ifP => _.
-  rw -map_skipn opt_list_map_option_map.
-  case: (opt_list _) => [args|] //=; exact: makeblock_lift.
-exact: (makeblock_lift _ _ _ _ _ []).
-Qed.
-
-Lemma lambda_of_pred_lift n k p lt :
-  lambda_of_pred (map_predicate_k id (lift n) k p) (option_map (liftL n (#|pcontext p| + k)) lt) =
-  option_map (liftL n k) (lambda_of_pred p lt).
-Proof.
-rw /lambda_of_pred /=; case: ifP => _ //; case: lt => [lt|] //=.
-by rw liftL_mkLlam List.length_rev length_map Nat.add_comm.
-Qed.
-
-Definition liftL_brs n k (bs : list (list aname * lambda)) :=
-  map (fun '(ids, b) => (ids, liftL n (k + #|ids|) b)) bs.
-
-Lemma lambda_of_branches_lift Σ CT n k ctors brs :
-  Forall (fun br => forall k, lambda_of_term Σ CT (lift n k (bbody br)) =
-                              option_map (liftL n k) (lambda_of_term Σ CT (bbody br))) brs ->
-  lambda_of_branches ctors (map_branches_k (lift n) id k brs)
-    (map (fun br => lambda_of_term Σ CT (bbody br)) (map_branches_k (lift n) id k brs)) =
-  option_map (fun '(cs, bs) => (map (liftL n k) cs, liftL_brs n k bs))
-    (lambda_of_branches ctors brs (map (fun br => lambda_of_term Σ CT (bbody br)) brs)).
-Proof.
-elim: brs ctors => [|br brs IH] [|cd ctors] //= HF; inversion HF as [|? ? Hbr Hbrs]; subst.
-rw (Hbr (#|bcontext br| + k)).
-case: (lambda_of_term Σ CT (bbody br)) => [lb|] //=.
-case: ifP => // /andP [_ /Nat.eqb_spec Hlen].
-rw (IH ctors Hbrs).
-case: (lambda_of_branches ctors brs _) => [[cs bs]|] //=.
-case: Nat.eqb_spec => Ha /=.
-  by rw Hlen Ha.
-by rw /= List.length_rev length_map Nat.add_comm.
-Qed.
-
-(** Lifting commutes with genlambda's lifting [lift_lam]. *)
-Lemma liftL_lift_lam n m b : forall j K, j <= K ->
-  liftL n (K + m) (lift_lam m j b) = lift_lam m j (liftL n K b).
-Proof.
-elim/lambda_ind': b => /=.
-- move=> i j K HK; case: Nat.leb_spec => Hj /=; case: Nat.ltb_spec => Hi /=.
-  all: case: Nat.ltb_spec => Hi' /=; try lia.
-  all: try (case: Nat.leb_spec => Hj' /=; try lia).
-  all: f_equal; lia.
-- move=> ids b IH j K HK; rw liftL_mkLlam.
-  by rw (_ : K + m + #|ids| = K + #|ids| + m); [lia | rw IH; [lia | rw Nat.add_comm]].
-- move=> f args IHf IHa j K HK; rw liftL_mkLapp IHf // map_map map_map; f_equal.
-  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
-- by [].
-- move=> tag args IHa j K HK; rw map_map map_map; f_equal.
-  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
-- move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs j K HK /=.
-  rw IHpt // IHsc // !map_map; f_equal; f_equal.
-  + by apply: map_ext_Forall; apply: (Forall_impl IHcs) => x Hx; apply: Hx.
-  + apply: map_ext_Forall; apply: (Forall_impl IHbs) => -[ids b] /= Hx.
-    rw (_ : K + m + #|ids| = K + #|ids| + m); first lia.
-    by rw Hx; [lia | rw Nat.add_comm].
-- by [].
-- by [].
-- by move=> d c IHd IHc j K HK; rw IHd // IHc.
-- by move=> na d b IHd IHb j K HK; rw IHd // (IHb (S j) (S K)) //; lia.
-- by [].
-- move=> init defs IH j K HK; rw !map_map !length_map; f_equal.
-  apply: map_ext_Forall; apply: (Forall_impl IH) => -[r ty bd] /= [Ht Hb].
-  rw Ht // (_ : K + m + #|defs| = K + #|defs| + m); first lia.
-  by rw Hb; [lia | rw Nat.add_comm].
-- by move=> p c IHc j K HK; rw IHc.
-- move=> init defs IH j K HK; rw !map_map !length_map; f_equal.
-  apply: map_ext_Forall; apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb].
-  rw Ht // (_ : K + m + #|defs| = K + #|defs| + m); first lia.
-  by rw Hb; [lia | rw Nat.add_comm].
-- by [].
-Qed.
-
-Lemma map_liftL_Lrels n K m : m <= K -> map (liftL n K) (Lrels m) = Lrels m.
-Proof.
-elim: m => //= m IH H; rw IH; first lia.
-by case: Nat.ltb_spec => //; lia.
-Qed.
-
-Lemma decompose_Llam_liftL n k l :
-  decompose_Llam (liftL n k l) =
-  let '(ids, b) := decompose_Llam l in (ids, liftL n (k + #|ids|) b).
-Proof. by case: l => //= *; rw Nat.add_0_r. Qed.
-
-
-
-Lemma lambda_of_fixdefs_length Σ CT mfix defs :
-  lambda_of_fixdefs Σ CT mfix = Some defs -> #|defs| = #|mfix|.
-Proof.
-elim: mfix defs => [|d mfix IH] defs /=; first by case=> <-.
-case: (lambda_of_term Σ CT (dtype d)) => // lt; case: (lambda_of_term Σ CT (dbody d)) => // lb.
-by case E: (lambda_of_fixdefs Σ CT mfix) => [lds|] // [<-] /=; rw (IH _ E).
-Qed.
-
-Lemma lambda_of_cofixdefs_length Σ CT mfix defs :
-  lambda_of_cofixdefs Σ CT mfix = Some defs -> #|defs| = #|mfix|.
-Proof.
-elim: mfix defs => [|d mfix IH] defs /=; first by case=> <-.
-case: (lambda_of_term Σ CT (dtype d)) => // lt; case: (lambda_of_term Σ CT (dbody d)) => // lb.
-by case E: (lambda_of_cofixdefs Σ CT mfix) => [lds|] //; case: ifP => // _ [<-] /=; rw (IH _ E).
-Qed.
-
-Lemma lam_arity_lift n k t : lam_arity (lift n k t) = lam_arity t.
-Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
-
-Lemma prod_arity_lift n k t : prod_arity (lift n k t) = prod_arity t.
-Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
-
-Lemma is_ind_app_lift n k t : is_ind_app (lift n k t) = is_ind_app t.
-Proof. by elim: t k => //= m k; case: (_ <=? _). Qed.
-
-Lemma prod_ind_lift n k t : prod_ind (lift n k t) = prod_ind t.
-Proof.
-  elim: t k => //=;
-    try solve [by move=> m k; case: (_ <=? _) | by move=> *; exact: is_ind_app_lift].
-Qed.
-
-(** The constant case of the translation commutes with lifting (the
-    dummy arguments [Lint 0] of [mask_args] are closed). *)
-Lemma mask_args_lift n k mask (la : list (option lambda)) :
-  mask_args mask (map (option_map (liftL n k)) la) = map (option_map (liftL n k)) (mask_args mask la).
-Proof.
-rw /mask_args /mapi.
-have H j : mapi_rec (fun i a => if mask_keep mask i then a else Some (Lint 0))
-             (map (option_map (liftL n k)) la) j =
-           map (option_map (liftL n k))
-             (mapi_rec (fun i a => if mask_keep mask i then a else Some (Lint 0)) la j).
-  by elim: la j => //= a la IH j; rw IH; case: mask_keep.
-exact: H.
-Qed.
-
-Lemma lambda_of_const_lift Σ CT n k kn u la :
-  lambda_of_const Σ CT kn u (map (option_map (liftL n k)) la) =
-  option_map (liftL n k) (lambda_of_const Σ CT kn u la).
-Proof.
-rw /lambda_of_const; case: u => [|? ?] //; case: get_alias => [[kn' mask]|] //.
-rw mask_args_lift opt_list_map_option_map; case: opt_list => [las|] //=.
-by rw liftL_mkLapp.
-Qed.
-
-Section LotLift.
-Context (Σ : global_env) (CT : ctable).
-Local Abbreviation lot := (lambda_of_term Σ CT).
-
-Lemma spine_default h la :
-  ~~ isApp h -> ~~ isConstruct h -> ~~ isConst h ->
-  lambda_of_spine Σ CT h la =
-  match lot h, opt_list la with
-  | Some lf, Some las => Some (Lapp lf las)
-  | _, _ => None
-  end.
-Proof. by case: h. Qed.
-
-Lemma spine_default_lift n k h la :
-  ~~ isApp h -> ~~ isConstruct h -> ~~ isConst h ->
-  lot (lift n k h) = option_map (liftL n k) (lot h) ->
-  lambda_of_spine Σ CT (lift n k h) (map (option_map (liftL n k)) la) =
-  option_map (liftL n k) (lambda_of_spine Σ CT h la).
-Proof.
-move=> Ha Hc Hk E.
-rw (spine_default h) // spine_default ?E ?opt_list_map_option_map; try by case: h Ha Hc Hk E.
-case: (lot h) => [lf|] //=; by case: (opt_list la).
-Qed.
-
-(** The translation commutes with lifting. *)
-Lemma lot_lift_spine n t :
-  (forall k, lot (lift n k t) = option_map (liftL n k) (lot t)) *
-  (forall k la, lambda_of_spine Σ CT (lift n k t) (map (option_map (liftL n k)) la) =
-               option_map (liftL n k) (lambda_of_spine Σ CT t la)).
-Proof.
-elim/term_forall_list_ind: t.
-all: try (by intros; split => [k|k la]; [|apply: spine_default_lift]).
-- move=> i; have E k : lot (lift n k (tRel i)) = option_map (liftL n k) (lot (tRel i)).
-    rw /=; case: Nat.leb_spec; case: Nat.ltb_spec => //= *; f_equal; f_equal; lia.
-  by split => // k la; apply: spine_default_lift.
-- move=> na A [IHA _] B [IHB _].
-  have E k : lot (lift n k (tProd na A B)) = option_map (liftL n k) (lot (tProd na A B)).
-    rw /= IHA IHB; case: (lot A) => [ld|] //=; case: (lot B) => [lc|] //=.
-    by rw Nat.add_1_r.
-  by split => // k la; apply: spine_default_lift.
-- move=> na A _ b [IHb _].
-  have E k : lot (lift n k (tLambda na A b)) = option_map (liftL n k) (lot (tLambda na A b)).
-    rw /= IHb; case: (lot b) => [lb|] //=.
-    by move: (liftL_mkLlam n k [na] lb) => /= ->; rw Nat.add_1_r.
-  by split => // k la; apply: spine_default_lift.
-- move=> f a [_ IHf] [IHa _].
-  split => [k|k la].
-  + rw (lot_tApp _ _ (lift n k f)) lot_tApp IHa.
-    exact: (IHf k [lot a]).
-  + by rw /= IHa -(IHf k (lot a :: la)).
-- move=> kn u; split => [k|k la] /=.
-  + exact: (lambda_of_const_lift _ _ _ _ _ _ []).
-  + exact: lambda_of_const_lift.
-- move=> ind u; have E k : lot (lift n k (tInd ind u)) = option_map (liftL n k) (lot (tInd ind u)).
-    by case: u.
-  by split => // k la; apply: spine_default_lift.
-- move=> ind c u; split => [k|k la] /=.
-  + exact: (lambda_of_construct_lift _ _ _ _ _ []).
-  + exact: lambda_of_construct_lift.
-- move=> ci p [_ [_ [IHret _]]] c [IHc _] brs IHbrs.
-  have E k : lot (lift n k (tCase ci p c brs)) = option_map (liftL n k) (lot (tCase ci p c brs)).
-    change (lift n k (tCase ci p c brs)) with
-      (tCase ci (map_predicate_k id (lift n) k p) (lift n k c) (map_branches_k (lift n) id k brs)).
-    rw !lot_tCase IHc.
-    case: (lot c) => [lc|] //=.
-    rw /lambda_of_case; case: (lookup_inductive Σ (ci_ind ci)) => [[mib oib]|] //=.
-    case: ifP => // _.
-    rw [preturn _]/= IHret lambda_of_pred_lift.
-    rw (lambda_of_branches_lift _ _ _ _ _ brs).
-      apply: All_Forall; apply: (All_impl IHbrs) => br [_ [Hb _]]; exact: Hb.
-    case: (lambda_of_pred p _) => [pt|] //=.
-    by case: (lambda_of_branches _ _ _) => [[cs bs]|].
-  by split => // k la; apply: spine_default_lift.
-- move=> p c [IHc _].
-  have E k : lot (lift n k (tProj p c)) = option_map (liftL n k) (lot (tProj p c)).
-    by rw /= IHc; case: (lot c).
-  by split => // k la; apply: spine_default_lift.
-- move=> mfix i IH.
-  have Hd m k : lambda_of_fixdefs Σ CT (map (map_def (lift n k) (lift n (m + k))) mfix) =
-      option_map (map (fun '(mk_lfixdef r ty bd) => mk_lfixdef r (liftL n k ty) (liftL n (k + m) bd)))
-        (lambda_of_fixdefs Σ CT mfix).
-    elim: IH => [|d mfix' [[IHt _] [IHb _]] _ IHm] //=.
-    rw IHt IHb IHm; case: (lot (dtype d)) => [lt|] //=; case: (lot (dbody d)) => [lb|] //=.
-    case: (lambda_of_fixdefs Σ CT mfix') => [lds|] //=.
-    by rw (Nat.add_comm m k).
-  have E k : lot (lift n k (tFix mfix i)) = option_map (liftL n k) (lot (tFix mfix i)).
-    change (lift n k (tFix mfix i)) with
-      (tFix (map (map_def (lift n k) (lift n (#|mfix| + k))) mfix) i).
-    rw !lot_tFix Hd.
-    case E: (lambda_of_fixdefs Σ CT mfix) => [defs|] //=.
-    by rw (lambda_of_fixdefs_length _ _ _ _ E).
-  by split => // k la; apply: spine_default_lift.
-- move=> mfix i IH.
-  have Hd m k : lambda_of_cofixdefs Σ CT (map (map_def (lift n k) (lift n (m + k))) mfix) =
-      option_map (map (fun '(ty, bd) => (liftL n k ty, liftL n (k + m) bd)))
-        (lambda_of_cofixdefs Σ CT mfix).
-    elim: IH => [|d mfix' [[IHt _] [IHb _]] _ IHm] //=.
-    rw IHt IHb IHm; case: (lot (dtype d)) => [lt|] //=; case: (lot (dbody d)) => [lb|] //=.
-    case: (lambda_of_cofixdefs Σ CT mfix') => [lds|] //=.
-    rw /cofix_eta_ok /cofix_rarg_ok /= lam_arity_lift prod_arity_lift prod_ind_lift; case: ifP => //= _.
-    by rw (Nat.add_comm m k).
-  have E k : lot (lift n k (tCoFix mfix i)) = option_map (liftL n k) (lot (tCoFix mfix i)).
-    change (lift n k (tCoFix mfix i)) with
-      (tCoFix (map (map_def (lift n k) (lift n (#|mfix| + k))) mfix) i).
-    rw !lot_tCoFix Hd.
-    case E: (lambda_of_cofixdefs Σ CT mfix) => [defs|] //=.
-    by rw (lambda_of_cofixdefs_length _ _ _ _ E).
-  by split => // k la; apply: spine_default_lift.
-Qed.
-
-Lemma lot_lift_aux n k t :
-  lot (lift n k t) = option_map (liftL n k) (lot t).
-Proof. exact: (lot_lift_spine n t).1. Qed.
-
-End LotLift.
-
-(** The translation commutes with lifting. *)
-Lemma lot_lift Σ CT n k t :
-  lambda_of_term Σ CT (lift n k t) = option_map (liftL n k) (lambda_of_term Σ CT t).
-Proof. exact: lot_lift_aux. Qed.
-
-Lemma lot_closed Σ CT k t l : closedn k t -> lambda_of_term Σ CT t = Some l -> closedL k l.
-Proof.
-move=> Hc E; apply: closedL_liftL1.
-have := lot_lift Σ CT 1 k t; rw lift_closed // E /= => -[] //.
-Qed.
 
 (** ** Renaming the free-variable atoms of a value *)
 
@@ -2038,9 +1562,10 @@ elim/lambda_ind_otr: l.
 - move=> init defs IH k σ t Hσ /= Hc H.
   apply: otr_Lcofix_inst_id H _.
   apply: (forallb_Forall_and _ _ _ _ IH Hc) => -[ty bd] /= [Ht Hb] /andP [Hct Hcb].
-  split => T HT; first exact: Ht k σ T Hσ Hct HT.
-  apply: (Hb (#|defs| + k) _ T (idk_up _ _ _ Hσ)) HT.
-  by rw Nat.add_comm.
+  split => [T HT|ns x T E HT]; first exact: Ht k σ T Hσ Hct HT.
+  apply: (Hb _ _ E (#|ns| + (#|defs| + k)) _ T (idk_up _ _ _ (idk_up _ _ _ Hσ))) HT.
+  rw (_ : #|ns| + (#|defs| + k) = k + #|defs| + #|ns|); first lia.
+  by apply: closedL_mkLlam_inv; rw -E.
 - by move=> kn k σ t _ _; apply: otr_Lconst_inst.
 Qed.
 
@@ -2069,12 +1594,18 @@ Lemma otr_cofix_defs_lift j k m mfix defs :
   forallb (fun '(ty, bd) => closedL k ty && closedL (k + m) bd) defs ->
   otr_cofix_defs Σ (map (map_def (lift j k) (lift j (m + k))) mfix) defs.
 Proof.
-rw /otr_cofix_defs; elim=> {mfix defs} [|d [ty bd] mfix defs /= [Ht [Hb Hok]] _ IH] /=.
+rw /otr_cofix_defs; elim=> {mfix defs} [|d [ty bd] mfix defs /=
+  [Ht [[ns [x [E [Hn Hx]]]] Hok]] _ IH] /=.
   by constructor.
 move=> /andP [/andP [Hct Hcb] Hcs]; constructor; last exact: IH.
 split; first exact: otr_lift.
-split; first by apply: otr_lift Hb; rw Nat.add_comm.
-by move: Hok; rw /cofix_rarg_ok /= prod_ind_lift prod_arity_lift.
+split; last by move: Hok; rw /cofix_rarg_ok /= prod_ind_lift prod_arity_lift.
+exists ns, x; split => //; split; first by rw /= prod_arity_lift.
+have Hcx : closedL (m + k + #|ns|) x.
+  by rw (Nat.add_comm m k); apply: closedL_mkLlam_inv; rw -E.
+have := otr_lift j _ _ _ Hcx Hx.
+rw lift_mkApps map_lift_rels; first lia.
+by rw /= (permute_lift (dbody d) j (m + k) #|ns| 0 (Nat.le_0_l _)).
 Qed.
 
 End OtrClosed.
@@ -2458,11 +1989,17 @@ elim/lambda_ind_otr: l.
   move: (sred_closedn _ _ _ Hr Ht) => /= Hc.
   rw (Forall2_length Hd) in Hc; move: #|defs| Hc => m.
   rw /otr_cofix_defs in Hd.
-  elim: Hd IH => //= d [ty bd] mfix' defs' /= [Hty [Hbd _]] _ IHd
+  elim: Hd IH => //= d [ty bd] mfix' defs' /= [Hty [[ns [x [E [_ Hx]]]] _]] _ IHd
     /Forall_cons_iff [/= [IHt IHb] IHs] /andP [Htd Hcs].
   move: Htd; rw /test_def => /andP [Hct Hcb].
-  have Hcb' : closedn (k + m) (dbody d) by rw Nat.add_comm.
-  by rw (IHt _ _ Hty Hct) (IHb _ _ Hbd Hcb') /=; apply: IHd.
+  have Hcb' : closedL (k + m) bd.
+  { rw E; apply: closedL_mkLlam; apply: (IHb _ _ E) Hx _.
+    rw closedn_mkApps; apply/andP; split.
+    + by have := closedn_lift #|ns| (m + k) 0 (dbody d) Hcb; rw (Nat.add_comm m k).
+    + have : forall r, r <= k + m + #|ns| -> forallb (closedn (k + m + #|ns|)) (rels r).
+        by elim=> //= r IHr Hle; rw IHr; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
+      by apply; lia. }
+  by rw (IHt _ _ Hty Hct) Hcb' /=; apply: IHd.
 - by [].
 Qed.
 
