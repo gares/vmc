@@ -469,18 +469,20 @@ elim: T => //=.
 - by move=> ind u _; exists [], ind, u, [].
 Qed.
 
-(** A function of [k] arguments whose type is [n] products ending in an
-    applied inductive type: [k <= n]. *)
-Lemma lam_like_prod_arity T : forall Δ k t,
-  lam_like Σ k t -> Σ ;;; Δ |- t : T -> prod_ind T -> k <= prod_arity T.
+(** A term whose type is [n] products ending in an applied inductive
+    type, applied to the [n] variables of these products, is not a
+    function. *)
+Lemma lam_like_saturated_ind T : forall Δ k t,
+  Σ ;;; Δ |- t : T -> prod_ind T ->
+  lam_like Σ k (mkApps (lift0 (prod_arity T) t) (rels (prod_arity T))) -> k = 0.
 Proof.
-have Hbase T0 Δ k t : lam_like Σ k t -> Σ ;;; Δ |- t : T0 -> is_ind_app T0 -> k <= 0.
+have Hbase T0 Δ k t : lam_like Σ k t -> Σ ;;; Δ |- t : T0 -> is_ind_app T0 -> k = 0.
 { case: k => [//|k] Hl Ht /is_ind_app_mkApps [i [u [args E]]]; subst T0.
   have [na [A [B Hr]]] := lam_like_type_prod Σ wfΣ _ _ _ _ Hl Ht.
   have [Hcr] := typed_closed_red Σ wfΣ _ _ _ _ Ht Hr.
   by case: (ind_cred_prod _ _ _ _ _ _ _ Hcr). }
 elim: T => //=.
-- move=> na A _ B IH Δ [|k] t Hl Ht Hp; first lia.
+- move=> na A _ B IH Δ k t Ht Hp Hl.
   have [s [Hs]] := type_sort_of Σ wfΣ _ _ _ Ht.
   have [s1 [s2 [_ [HB _]]]] := inversion_Prod Σ wfΣ Hs.
   have Hwf := typing_wf_local HB.
@@ -489,12 +491,26 @@ elim: T => //=.
   have Hr : Σ ;;; Δ ,, vass na A |- tRel 0 : lift0 1 A.
     exact: (type_Rel Σ (Δ ,, vass na A) 0 (vass na A) Hwf erefl).
   have := type_App' Hw Hr; rw /subst1 subst_rel0_lift_id => /(_ wfΣ) Ha.
-  have Hl' : lam_like Σ k (tApp (lift0 1 t) (tRel 0)).
-    by have := lam_like_rels Σ (S k) 1 t Hl; rw /= Nat.sub_0_r.
-  by have := IH _ _ _ Hl' Ha Hp; lia.
-- by move=> f _ a _ Δ k t Hl Ht Hp; exact: (Hbase (tApp f a) _ _ _ Hl Ht Hp).
-- by move=> ind u Δ k t Hl Ht _; exact: (Hbase (tInd ind u) _ _ _ Hl Ht erefl).
+  have E := mkApps_lift_rels t 1 (S (prod_arity B)) ltac:(lia).
+  rw (_ : S (prod_arity B) - 1 = prod_arity B) in E; first lia.
+  apply: (IH _ _ _ Ha Hp).
+  suff -> : mkApps (lift0 (prod_arity B) (tApp (lift0 1 t) (tRel 0))) (rels (prod_arity B)) =
+            mkApps (lift0 (S (prod_arity B)) t) (rels (S (prod_arity B))) by exact: Hl.
+  exact: E.
+- move=> f _ a _ Δ k t Ht Hp; rw lift0_id => Hl.
+  exact: (Hbase (tApp f a) _ _ _ Hl Ht Hp).
+- move=> ind u Δ k t Ht _; rw lift0_id => Hl.
+  exact: (Hbase (tInd ind u) _ _ _ Hl Ht erefl).
 Qed.
+
+Lemma subst_rels_ge s k n : n <= k -> map (subst s k) (rels n) = rels n.
+Proof.
+elim: n => //= n IH Hn; rw IH; first lia.
+by case: (Nat.leb_spec k n) => //; lia.
+Qed.
+
+Lemma cofix_ar_mkLlam ns x : cofix_ar (mkLlam ns x) = #|ns| + cofix_ar x.
+Proof. by case: ns => [|a ns] //; case: x => *; rw /cofix_ar /= ?length_app; lia. Qed.
 
 (** Cofixpoints: the typing spine of the declared type, and the typing of
     the body. *)
@@ -523,9 +539,22 @@ move=> /(welltyped_mkApps_inv _ wfΣ) [[T /(inversion_CoFix _ wfΣ) [decl [_ [Hn
 by rw Hn.
 Qed.
 
-(** A cofixpoint applied to arguments has an applied inductive type only
-    with as many arguments as its type has products, and that type is
-    coinductive. *)
+(** A cofixpoint is applied to at most as many arguments as its type has
+    products. *)
+Lemma cofix_app_le Γ mfix i d ts T :
+  nth_error mfix i = Some d -> prod_ind (dtype d) ->
+  Σ ;;; Γ |- mkApps (tCoFix mfix i) ts : T -> #|ts| <= prod_arity (dtype d).
+Proof.
+move=> Hn Hp Ht; have [Hwf HT hsp _] := cofix_spine _ _ _ _ _ _ Hn Ht.
+have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_it_mkProd _ Hp.
+case: (le_lt_dec #|ts| (prod_arity (dtype d))) => // Hgt.
+move: hsp; rw E => hsp.
+have [sub [na [A [B Hc]]]] := typing_spine_over_prod Σ wfΣ _ _ _ _ _ hsp ltac:(lia).
+by move: Hc; rw subst_mkApps /= => /(invert_cumul_ind_prod (wfΣ := wfΣ)).
+Qed.
+
+(** It has an applied inductive type only with exactly as many, and that
+    type is coinductive. *)
 Lemma cofix_ind_arity Γ mfix i d ts ind u iargs :
   nth_error mfix i = Some d -> prod_ind (dtype d) ->
   Σ ;;; Γ |- mkApps (tCoFix mfix i) ts : mkApps (tInd ind u) iargs ->
@@ -534,14 +563,12 @@ Lemma cofix_ind_arity Γ mfix i d ts ind u iargs :
 Proof.
 move=> Hn Hp Ht; have [Hwf HT hsp _] := cofix_spine _ _ _ _ _ _ Hn Ht.
 have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_it_mkProd _ Hp.
+have Hle := cofix_app_le _ _ _ _ _ _ Hn Hp Ht.
 have Hlen : #|ts| = prod_arity (dtype d).
-{ case: (lt_eq_lt_dec #|ts| (prod_arity (dtype d))) => [[Hlt|//]|Hgt].
-  - move: hsp; rw E => hsp.
-    have [na [A [B Hr]]] := typing_spine_partial_prod Σ wfΣ _ _ _ _ _ hsp ltac:(lia).
-    by case: (ind_cred_prod _ _ _ _ _ _ _ Hr).
-  - move: hsp; rw E => hsp.
-    have [sub [na [A [B Hc]]]] := typing_spine_over_prod Σ wfΣ _ _ _ _ _ hsp ltac:(lia).
-    by move: Hc; rw subst_mkApps /= => /(invert_cumul_ind_prod (wfΣ := wfΣ)). }
+{ case: (le_lt_dec (prod_arity (dtype d)) #|ts|) => [|Hlt]; first lia.
+  move: hsp; rw E => hsp.
+  have [na [A [B Hr]]] := typing_spine_partial_prod Σ wfΣ _ _ _ _ _ hsp ltac:(lia).
+  by case: (ind_cred_prod _ _ _ _ _ _ _ Hr). }
 split => //.
 exact: wf_cofixpoint_typing_spine Σ Γ ind u mfix i d ts iargs wfΣ (typing_wf_local Ht) Hwf Hn HT hsp.
 Qed.
@@ -553,41 +580,56 @@ Proof.
 by rw /check_recursivity_kind; case: lookup_env => [[?|mib]|] //; case: (ind_finite mib).
 Qed.
 
-(** The code of the body of a cofixpoint abstracts [cofix_ar] arguments:
-    the body is a function of at least as many. *)
+(** Code that abstracts [cofix_ar] arguments is code for a function of at
+    least as many. *)
 Lemma otr_cofix_ar t bd : otr Σ t bd -> lam_like Σ (cofix_ar bd) t.
 Proof. by case: bd => *; first [apply: otr_Llam_like; eassumption | exact: ll_zero]. Qed.
 
-(** A well-typed term denoted by a cofixpoint value: the cofixpoint is in
-    its block; when the term has an applied inductive type, the code of
-    the body abstracts at most as many arguments as the value has, and the
-    type is coinductive. *)
-Lemma cofix_value_facts Γ ρ defs i args t :
-  denote Σ (Vcofix ρ defs i args) t -> welltyped Σ Γ t ->
-  exists ty bd, nth_error defs i = Some (ty, bd) /\
-    forall ind u iargs, Σ ;;; Γ |- t : mkApps (tInd ind u) iargs ->
-      cofix_ar bd <= #|args| /\
+(** A cofixpoint value applied to arguments, when the application is well
+    typed: the cofixpoint is in its block, and the code of its body
+    abstracts at least as many arguments as the value and the application
+    have (the code abstracts the products of the type,
+    [Otr.cofix_body_code]; typing excludes more arguments). When the
+    application has an applied inductive type, the code abstracts exactly
+    as many (its body, applied to the variables of these products, is not
+    a function), and the type is coinductive. *)
+Lemma cofix_value_facts Γ ρ defs i args t ts :
+  denote Σ (Vcofix ρ defs i args) t -> welltyped Σ Γ (mkApps t ts) ->
+  exists ty bd, nth_error defs i = Some (ty, bd) /\ #|args| + #|ts| <= cofix_ar bd /\
+    forall ind u iargs, Σ ;;; Γ |- mkApps t ts : mkApps (tInd ind u) iargs ->
+      cofix_ar bd = #|args| + #|ts| /\
       check_recursivity_kind (lookup_env Σ) (inductive_mind ind) CoFinite.
 Proof.
-move=> Hden Hwt.
+move=> Hden.
 inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
-move: Hwt => /= Hwt.
-set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix in Hwt *.
+rw -mkApps_app /=.
+set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0))) mfix => Hwt.
 have [dd Hdd] : exists dd, nth_error mfix i = Some dd.
 { have := cofix_wt_nth _ _ _ _ Hwt; rw /mfix' nth_error_map.
   by case: (nth_error mfix i) => [dd|] // _; exists dd. }
 have [[ty bd] [Hnd [Hty [Hbd /andP [Hpi _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
-exists ty, bd; split => // ind u iargs HT.
+have [ns [x [Ebd [Hns Hx]]]] := Hbd.
+have Ear : cofix_ar bd = #|ns| + cofix_ar x by move: Ebd => /= ->; exact: cofix_ar_mkLlam.
 have Hn' : nth_error mfix' i = Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd).
   by rw nth_error_map Hdd.
 have Hpi' : prod_ind (dtype (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd)).
   exact: prod_ind_subst.
-have [Hlen Hco] := cofix_ind_arity _ _ _ _ _ _ _ _ Hn' Hpi' HT.
-split => //.
-have [_ _ _ Hbody] := cofix_spine _ _ _ _ _ _ Hn' HT.
-have := lam_like_prod_arity _ _ _ _ (lam_like_subst _ _ _ _ _ (otr_cofix_ar _ _ Hbd)) Hbody.
-rw prod_ind_lift prod_arity_lift => /(_ Hpi').
-by rw (Forall2_length Hargs) Hlen.
+have Har : prod_arity (dtype (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd)) = #|ns|.
+  by rw Hns; exact: prod_arity_subst.
+exists ty, bd; split => //; split.
+- case: Hwt => T HT; have := cofix_app_le _ _ _ _ _ _ Hn' Hpi' HT.
+  by rw Har length_app -(Forall2_length Hargs) Ear; lia.
+- move=> ind u iargs HT.
+  have [Hlen Hco] := cofix_ind_arity _ _ _ _ _ _ _ _ Hn' Hpi' HT.
+  split => //.
+  have [_ _ _ Hbody] := cofix_spine _ _ _ _ _ _ Hn' HT.
+  have Hl := lam_like_subst _ σ0 (#|mfix| + 0 + #|ns|) _ _ (otr_cofix_ar _ _ Hx).
+  have H0 : cofix_ar x = 0.
+  { apply: (lam_like_saturated_ind _ _ _ _ Hbody); first by rw prod_ind_lift.
+    rw prod_arity_lift Har /=.
+    move: Hl; rw subst_mkApps subst_rels_ge; first lia.
+    by rw -commut_lift_subst_rec; first lia. }
+  by move: Hlen; rw Har length_app -(Forall2_length Hargs) Ear H0; lia.
 Qed.
 
 End CofixTyping.
@@ -742,24 +784,39 @@ Lemma not_ind_rarg v a ind u iargs :
 Proof.
 move=> Hd Hf Hn Ha Hfin; case E: (is_cofix v); last exact: not_ind_value Hd Hf Hn E Ha.
 case: v E Hd {Hf Hn} => // ρ defs i args _ Hd.
-have [ty [bd [_ H]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ Hd (iswelltyped Ha).
+have [ty [bd [_ [_ H]]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ [] Hd (iswelltyped Ha).
 have [_ Hco] := H _ _ _ Ha.
 exact: finite_cofinite Hfin Hco.
 Qed.
 
 (** A cofixpoint value with an applied inductive type (a matched or a
     projected one) has exactly the arguments the code of its body
-    abstracts: at most as many by [fixok], at least as many by typing. *)
+    abstracts. *)
 Lemma cofix_forced_arity ρ defs i args t ind u iargs ty bd ids b :
-  denote (Rv (Vcofix ρ defs i args)) t -> fixok (Vcofix ρ defs i args) ->
+  denote (Rv (Vcofix ρ defs i args)) t ->
   Σ ;;; Γ |- t : mkApps (tInd ind u) iargs ->
   nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) -> #|args| = #|ids|.
 Proof.
-move=> Hd /= /andP [/andP [_ Hle] _] HT Hn Hb.
-have [ty' [bd' [Hn' H]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ Hd (iswelltyped HT).
-have [Hge _] := H _ _ _ HT.
-move: Hn' Hge Hle; rw Hn /= => -[_ <-]; rw length_map (cofix_ar_decompose _ _ _ Hb).
-by move=> ? /Nat.leb_le; lia.
+move=> Hd HT Hn Hb.
+have [ty' [bd' [Hn' [_ H]]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ [] Hd (iswelltyped HT).
+have [E _] := H _ _ _ HT.
+move: Hn' E; rw Hn => -[_ <-]; rw length_map (cofix_ar_decompose _ _ _ Hb) /=; lia.
+Qed.
+
+(** The application of a cofixpoint value to arguments, when it denotes a
+    well-typed application, is not stuck ([Eval.apply_cofix]): the
+    cofixpoint is in its block, and the code of its body abstracts at
+    least as many arguments. *)
+Lemma cofix_apply_ok ρ defs i args vs t ts :
+  denote (Rv (Vcofix ρ defs i args)) t -> #|vs| = #|ts| -> wt (mkApps t ts) ->
+  exists ty bd ids b, nth_error defs i = Some (ty, bd) /\ decompose_Llam bd = (ids, b) /\
+    #|args ++ vs| <= #|ids|.
+Proof.
+move=> Hd Hl Hwt.
+have [ty [bd [Hn [Hle _]]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ _ Hd Hwt.
+exists ty, bd, (decompose_Llam bd).1, (decompose_Llam bd).2; split => //.
+split; first by case: decompose_Llam.
+by move: Hle; rw length_map length_app Hl.
 Qed.
 
 (** The scrutinee of a well-typed match has an applied inductive type. *)
@@ -1550,7 +1607,7 @@ apply: wrong_all_mut.
 - (* forcing: no cofixpoint [i] in the block *)
   move=> ρ defs i args Hnone t Hden _ _.
   have Hw : wt t -> False.
-    move=> Hwt; have [ty [bd [Hn _]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ Hden Hwt.
+    move=> Hwt; have [ty [bd [Hn _]]] := cofix_value_facts Σ wfΣ Γ _ _ _ _ _ [] Hden Hwt.
     by rw Hnone in Hn.
   split => [ci p brs Hwt|p Hwt]; apply: Hw.
   + exact: welltyped_case_scrut _ wfΣ _ _ _ _ _ Hwt.
@@ -1559,7 +1616,7 @@ apply: wrong_all_mut.
      a matched or projected term has an applied inductive type *)
   move=> ρ defs i args ty bd ids b Hn Hb Hneq t Hden _ Hf.
   have Hw ind u iargs : Σ ;;; Γ |- t : mkApps (tInd ind u) iargs -> False.
-    by move=> HT; apply: Hneq; exact: cofix_forced_arity Hden Hf HT Hn Hb.
+    by move=> HT; apply: Hneq; exact: cofix_forced_arity Hden HT Hn Hb.
   split => [ci p brs /case_scrut_ind [u [iargs [HT]]]
            |p [T /(inversion_Proj _ wfΣ) [u [mdecl [idecl [cdecl [pdecl [iargs [_ [HT _]]]]]]]]]];
     exact: Hw HT.
