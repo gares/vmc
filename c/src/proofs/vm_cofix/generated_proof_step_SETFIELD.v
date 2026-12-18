@@ -11,6 +11,7 @@ From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import RulesFix.
 From VMC.Repr Require Import ModelCofix.
+From VMC.Repr Require Import CofixAlloc.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
