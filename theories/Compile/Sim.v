@@ -70,9 +70,16 @@
       ([eval_ok_det]). The statements of the simulation ([P_evalW],
       [P_argsW], [P_applyW], and [P_forceW] for forcing) take a world
       and the invariant of the current store, and give a larger world
-      and the invariant of the final store. The proofs of the cofixpoint
-      cases are admitted, and so are, since the store was added, the
-      proofs of the other cases, which are kept in comments.
+      and the invariant of the final store. Forcing happens at the
+      SWITCH of a match and at PROJ ([force_point]): the body is called
+      on the cell and its arguments, and its continuation ([cont_cofix])
+      overwrites the atom of the cell with the result ([sim_force_cofix]).
+      A cofixpoint applied to some arguments is a new cell ([sim_apply_cofix]);
+      when the machine passes more arguments than L1 applies at once,
+      ACCUMULATE allocates one cell for them all, and the intermediate
+      L1 value is related to an immutable accumulator that is never
+      built ([snapW]; [frelW] is [vrelW] or [snapW], the relation of a
+      function about to be applied).
     - Fixpoints: the code of [Lfix init defs] pushes the free variables
       of the block (the table its types and bodies share) and runs
       CLOSUREREC ([fix_code]: each body, [b] under the abstraction [ids]
