@@ -4,7 +4,7 @@
     [Loop.vm_safe_full] is the hypothesis of the loop on the runs of the
     full machine [vm_step_full], whose handlers are those of
     [handler_full]. The verified loop ([rocq_interprete_slice],
-    c/src/vm_slice.c) also dispatches CLOSURECOFIX, SETFIELD and the
+    c/src/vm_loop.c) also dispatches CLOSURECOFIX, SETFIELD and the
     cofixpoint cases of MAKESWITCHBLOCK and PROJ: its hypothesis is
     [vm_safe_co], on the runs of the machine with cofixpoints
     ([vm_step_co], ModelCofix.v). It differs from [vm_safe_full] on three
@@ -31,7 +31,7 @@
     [cap_step_co]), the lemmas that extend it by a handler step or a
     collection, the preconditions of the handlers with cofixpoint cases,
     and the tactics of the side conditions of the dispatch functions
-    ([rc::tactics] of vm_slice.c). *)
+    ([rc::tactics] of vm_loop.c). *)
 From refinedc.typing Require Import typing.
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.

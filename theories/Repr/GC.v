@@ -1,7 +1,7 @@
 (** * The GC glue lemma
 
     The handler proofs (Refine/Sim.v, and the RefinedC specifications of
-    c/src/vm_slice.c) work with logical blocks that never move: an L3 state
+    c/src/vm_*.h) work with logical blocks that never move: an L3 state
     ([Model.state]) names blocks by [blk], and the address of a block is
     given separately by an address map ([vl_addr] of a [vmlay], Types.v).
     OCaml's collector moves blocks and frees the dead ones. This file shows
@@ -36,7 +36,7 @@
       [σ] represents, and the rooted words represent the same values.
     - [gc_glue_vmlay]: the same with the address map of a [vmlay]: the new
       layout is [vmlay_set_addr L A], as in the allocation specification of
-      c/src/vm_slice.c ([rocq_alloc_small]). *)
+      c/src/vm_state.h ([rocq_alloc_small]). *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Values.

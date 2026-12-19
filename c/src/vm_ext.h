@@ -3,7 +3,7 @@
    GETFIELD*, CONST*, PUSHCONST*, CONSTINT, PUSHCONSTINT, APPTERM*,
    PUSH_RETADDR, RESTART, PUSHACC*. One function step_<OP> each, defined in
    vm_ext.c; the specifications are here so that the dispatch loop
-   (vm_slice.c) and the definitions share them.
+   (vm_loop.c) and the definitions share them.
 
    Specifications refine Model.handler_x (theories/Repr/Model.v); the pure
    precondition of each follows from handler_x and Model.c_ok

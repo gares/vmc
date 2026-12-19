@@ -1,4 +1,4 @@
-(** * The dispatch loop of the verified interpreter (c/src/vm_slice.c,
+(** * The dispatch loop of the verified interpreter (c/src/vm_loop.c,
     [rocq_interprete_slice]): its hypothesis on the L3 run of the full
     machine ([vm_step_full], Model.v), the preconditions of the slice
     handlers derived from [Model.handler], and the lemmas that extend a run

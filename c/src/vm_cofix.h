@@ -2,7 +2,7 @@
    9.3.1): CLOSURECOFIX and SETFIELD. One function step_<OP> each, and the
    parts of CLOSURECOFIX moved into helper functions, defined in
    vm_cofix.c; the specifications are here so that the dispatch loop
-   (vm_slice.c) and the definitions share them. */
+   (vm_loop.c) and the definitions share them. */
 #ifndef VM_COFIX_H
 #define VM_COFIX_H
 #include "vm_state.h"

@@ -1,7 +1,7 @@
 /* The fixpoint handlers of rocq/kernel/byterun/rocq_interp.c (Rocq 9.3.1):
    CLOSUREREC, GRABREC, OFFSETCLOSURE0/1/n and PUSHOFFSETCLOSURE0/1/n. One
    function step_<OP> each, defined in vm_fix.c; the specifications are
-   here so that the dispatch loop (vm_slice.c) and the definitions share
+   here so that the dispatch loop (vm_loop.c) and the definitions share
    them.
 
    Specifications refine Model.handler_y (theories/Repr/Model.v); the pure

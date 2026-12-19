@@ -1,6 +1,6 @@
 From refinedc.typing Require Import typing.
-From vmc.c.src.vm_slice Require Import generated_code.
-From vmc.c.src.vm_slice Require Import generated_spec.
+From vmc.c.src.vm_loop Require Import generated_code.
+From vmc.c.src.vm_loop Require Import generated_spec.
 From caesium Require Import builtins_specs.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
@@ -8,6 +8,7 @@ From VMC.Repr Require Import Types.
 From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
@@ -24,7 +25,7 @@ From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesFix.
 Set Default Proof Using "Type".
 
-(* Generated from [c/src/vm_slice.c]. *)
+(* Generated from [c/src/vm_loop.c]. *)
 Section proof_rocq_interprete_slice.
   Context `{!typeG Σ} `{!globalG Σ}.
 
