@@ -770,21 +770,6 @@ Ltac vm_reach_step :=
       eapply (reach_co_run _ _ _ _ _ _ _ _ _ _ _ op);
         [eassumption | vm_pc_nonneg | eassumption | exact H | vm_bump | vm_stack_max ]
   end.
-
-(** The step of the model, for the handlers whose specification states
-    their effect and not a step of [handler] (one case per opcode). *)
-Ltac vm_spec_step :=
-  match goal with
-  | Hr : reach _ _ _ _ _ (St ?pc ?stk ?a ?e ?x ?h) _, Hop : ?prog !! Z.to_nat ?pc = Some ?k |- _ =>
-      lazymatch vm_loop_op k with
-      | ACC =>
-          match goal with
-          | Hn : prog !! Z.to_nat (pc + 1) = Some ?n, H0 : 0 ≤ ?n, Hw : stk !! Z.to_nat ?n = Some ?w |- _ =>
-              have ? := handler_acc prog (pc + 1) stk a e x h n w ltac:(vm_pc_nonneg) Hn H0 Hw
-          end
-      end
-  end.
-
 Ltac vm_loop_post :=
   vm_prog_eq;
   first [ congruence
@@ -800,7 +785,7 @@ Ltac vm_loop_post :=
           match goal with
           | |- reach _ _ _ _ ?σ ?σ _ => apply: reach_refl; vm_stack_max
           end
-        | simpl in *; try vm_spec_step;
+        | simpl in *;
           first [ done | lia
                 | eapply reach_collect;
                     [vm_reach_step
