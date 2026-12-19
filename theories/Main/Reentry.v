@@ -242,7 +242,7 @@ have [W' [w [s' [HW [Hs [Hvw Hd]]]]]] :=
   (proj1 (proj2 (proj2 (sim_sl ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
   (Cpos stop) val_unit 0 rest wf σ s (or_introl Hf) Hvs (fun H => False_ind _ (H erefl)) Hσ Hn.
 case: Hd => Es' Hσ'.
-exists W', s'; split; first by [].
+exists W', s'; split => //.
 split; first by rw apply_state_entry; exact: star_trans (norm_star _ _ _ _ Hn) Hs.
 by rw Es'; split; first by apply: SR_stop; exact: Hq.
 Qed.
@@ -340,8 +340,8 @@ have Hok := apply_reentry_accu_ok ge _ _ _ ak sl G (sn_W X) Hcs f vs v wf ws sto
   Happ Hf Hvs Hsto Hstop.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
   (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.
-exists (mk_snap W' (st_store s') m'), (st_accu s'); split; first by [].
-split; last by [].
+exists (mk_snap W' (st_store s') m'), (st_accu s'); split => //.
+split => //.
 exact: (snap_inv_final ge ak acc_pc fw G lam gdp sl (sn_W X) W' m' σ1 s' HW
   (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap) Hsto' Hr' Hgd').
 Qed.

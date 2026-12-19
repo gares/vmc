@@ -46,9 +46,6 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
 
-(** stdpp's [Is_true] coercion, imported in the sections below. *)
-Local Set Warnings "-ambiguous-paths".
-
 
 (** ** The code of the functions of a block *)
 
@@ -237,7 +234,7 @@ End FixBack.
 (** ** The words of a block of fixpoints *)
 
 Section Words.
-Import stdpp.base stdpp.list.
+Import -(coercions) stdpp.base stdpp.list.
 Variables (acc : Z) (fw : nat -> Model.word).
 
 Lemma repr_cps_pos ps cs : Forall2 (Repr.repr_cp acc) (map Values.Cpos ps) cs -> cs = ps.
@@ -337,7 +334,7 @@ End Words.
 (** ** Reading a block of fixpoints *)
 
 Section Fix.
-Import stdpp.base stdpp.list.
+Import -(coercions) stdpp.base stdpp.list.
 Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies. *)
 Variable (G : ctable).
@@ -362,8 +359,7 @@ Lemma read_fix_reads (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
     Repr.not_cell (sn_m X) b.
 Proof.
 move=> Hfw [x [Hx Hv]] Hrf.
-move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |? ? ? lbls FVT ? tcs0 Hfc Hwf HFV| | | | | |]; subst;
-  last by [].
+move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |? ? ? lbls FVT ? tcs0 Hfc Hwf HFV| | | | | |]; subst => //.
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 move: Hx; rw /rrepr /fixv => Hx.
@@ -843,7 +839,7 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args] Hv H
 - (* an integer *)
   move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   inversion Hv; subst. inversion Hx; subst.
-  inversion Hw; subst; try by [].
+  inversion Hw; subst => //.
   rw /= Nat2Z.id. split => //. lia.
 - (* a block *)
   move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.

@@ -53,9 +53,9 @@ Definition header_val (wosize tag : Z) (color : Z) : Z :=
 
 (** The bytecode is not empty and lies in the range of [intnat] (so that
     [StoreRA] does not overflow). A notation, so that Lithium sees through it. *)
-Notation code_wf L :=
+Abbreviation code_wf L :=
   ((0 < length (vl_prog L))%nat ∧ 0 ≤ (vl_code L).2 ∧
-   (vl_code L).2 + 4 * Z.of_nat (length (vl_prog L)) < max_int i64) (only parsing).
+   (vl_code L).2 + 4 * Z.of_nat (length (vl_prog L)) < max_int i64) (L in scope nat_scope, only parsing).
 
 (** Alignment of the placement (a constraint of [struct vm_state], provided
     by the caller of the loop and by the trusted runtime functions that
@@ -235,7 +235,7 @@ Abbreviation vm_mem L sg :=
   ((vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
    (vl_stk L ◁ₗ array value_ly (stack_tys L (st_stack sg))) ∗
    ⌜(length (st_stack sg) ≤ vl_cap L)%nat⌝ ∗ ⌜Z.of_nat (vl_cap L) < stack_max⌝ ∗
-   heap_own L (st_heap sg))%I.
+   heap_own L (st_heap sg))%I (L in scope bi_scope, sg in scope bi_scope).
 
 Notation "vmword< L >" := (vmword L) (only printing, format "'vmword<' L '>'") : printing_sugar.
 

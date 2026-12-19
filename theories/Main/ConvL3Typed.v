@@ -317,8 +317,7 @@ fix IH 1 => a args stk Hr Hs.
 have [Ha Hargs] := vready_accu_inv _ _ _ Hr.
 have Hs' : Forall (zip_vready k) (match args with [] => stk | _ :: _ => Zapp args :: stk end).
   by case: (args) Hargs => [|v args'] Hargs //; constructor.
-clear Hr Hargs; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' /=;
-  try by [].
+clear Hr Hargs; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' //=.
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
   have [Hr' [_ Hsw]] := aready_switch_inv _ _ _ _ _ _ _ Ha.
   by apply: IH => //; constructor.
@@ -524,7 +523,7 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R sl X h f v /\
     + exact: cofix_fresh_vready. }
 have [w [Hok1 Hy']] := Hw.
 have Hp := reentry_apply ge D (ccode Σ) R sl X h f v k 1 h' r w Hok Hf Hs Haf Hok1.
-exists w; split; last by [].
+exists w; split => //.
 have Hok1' := (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hok1.
 by split => //; apply: (machine_apply_of_ok ge Σ (so_const_gd _ _ _ _ Hok)).
 Qed.
@@ -1321,11 +1320,13 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2)
 - (* ca3_rel *)
   move=> pb k h1 p1 s1 h2 p2 s2 n Hp1 Hp2 Hc _ IH sl X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
     Hy1 Hy2.
-  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn1] Ha1; try by case: Hp1 Ha1 => [? ? _|?] [].
+  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn1] Ha1.
+  2-6: by case: Hp1 Ha1 => [? ? _|?] [].
   (* a constant's payload does not decode as a [RelKey] *)
   2: case: Hp1 Ha1 => [p0 n0 Hd /= Ep|? []];
        by rw Ep in Hd; case: (so_const_norel _ _ _ _ HR1 _ _ _ Hd).
-  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn2] Ha2; try by case: Hp2 Ha2 => [? ? _|?] [].
+  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn2] Ha2.
+  2-6: by case: Hp2 Ha2 => [? ? _|?] [].
   2: case: Hp2 Ha2 => [p0 n0 Hd /= Ep|? []];
        by rw Ep in Hd; case: (so_const_norel _ _ _ _ HR2 _ _ _ Hd).
   have E1 := atom_reads_rel ge D (ccode Σ) R1 _ _ _ _ HR1 Ha1 Hp1.

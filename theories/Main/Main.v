@@ -417,7 +417,7 @@ have [s3 [m' [Hs3 [Hh3 [Hr3 [Hgd3 Hv3]]]]]] :=
   vm_step_co_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
     (compile_program_tailcall ge Hgdc lam) _ _ _ _ _ Hload Hgd Hrun Hfinal Hsafe' Hacc.
 have E : s2 = s3 := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
-subst s3 w; exists (mk_snap W' (st_store s2) m'); split; first by [].
+subst s3 w; exists (mk_snap W' (st_store s2) m'); split => //.
 split; first exact: (snap_inv_final ge ak acc_pc fw (ccode Σ) lam gdp noslot W W' m' σ1 s2 HW Hcs
   Hsto2 Hr3 Hgd3).
 by exists (st_accu s2).

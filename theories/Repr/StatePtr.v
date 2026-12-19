@@ -31,4 +31,4 @@ Section state_ptr.
 End state_ptr.
 Global Typeclasses Opaque state_marker_type state_marker.
 
-Notation vm_state_ptr p := (vm_marker_loc ◁ₗ p @ state_marker)%I.
+Abbreviation vm_state_ptr p := (vm_marker_loc ◁ₗ p @ state_marker)%I.

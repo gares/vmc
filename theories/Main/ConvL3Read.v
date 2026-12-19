@@ -81,7 +81,8 @@ From VMC.Main Require Import World.
 Import ListNotations.
 
 Section Aux.
-Import stdpp.base stdpp.list.
+(* without stdpp's coercion [Is_true]: ssreflect's [is_true] is the one in use *)
+Import -(coercions) stdpp.base stdpp.list.
 
 (** [l !!! i] of an element found by [nth_error]. *)
 Lemma lookup_total_nth (cs : list Z) i c :

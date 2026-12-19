@@ -55,7 +55,7 @@ Lemma fresh_decls_notin pre rest k d :
   fresh_decls (pre ++ rest) -> lookup_global rest k = Some d ->
   forall d', ~ In (k, d') pre.
 Proof.
-elim: pre => [|[kn d0] pre IH] H Hl d' /=; first by [].
+elim: pre => [|[kn d0] pre IH] H Hl d' //=.
 move: H => /= H; inversion H as [|? ? ? Hf' Hfr]; subst.
 move=> [E|Hin].
 - case: E => ? ?; subst kn d0.
@@ -79,12 +79,12 @@ Lemma ccode_decls_lookup Σ decls k bc :
     lookup_global decls k = Some (ConstantDecl cb) /\
     bc = compile_constant_body Σ (ccode_decls Σ rest) cb.
 Proof.
-elim: decls => [|[kn [cb|mib]] decls IH] /=; first by move=> [].
+elim: decls => [|[kn [cb|mib]] decls IH] //=.
 - case: (eqb_spec k kn) => [->|Hne].
   + by move=> [<-]; exists [], cb, decls.
   + move=> /IH [pre [cb' [rest [-> [Hl ->]]]]].
     by exists ((kn, ConstantDecl cb) :: pre), cb', rest.
-- case: (eqb_spec k kn) => [->|Hne]; first by move=> [].
+- case: (eqb_spec k kn) => // Hne.
   move=> /IH [pre [cb' [rest [-> [Hl ->]]]]].
   by exists ((kn, InductiveDecl mib) :: pre), cb', rest.
 Qed.
@@ -134,13 +134,13 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
   by case: d {Hdecl Hf Edecl} => [cb|mib] /=; case: (eqb_spec k kn) => [/Hk []|_].
 split.
 - move=> k k'; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_]; try exact: IHa; last by case.
+    case: (eqb_spec k kn) => [->|_] //; try exact: IHa.
   move=> [E]; have Hd := Hdecl cb erefl.
   move: E; rw /compile_constant_body.
-  case: (cst_universes cb) => [|?]; last by case.
-  case Eb: (cst_body cb) => [b|]; last by case.
+  case: (cst_universes cb) => //.
+  case Eb: (cst_body cb) => // [b].
   case Ea: (alias_target b) => [k1|]; last first.
-    by case: closedu; [case: vm_lambda_of_term => [?|] | ]; case.
+    by case: closedu; [case: vm_lambda_of_term => [?|]|].
   move: Eb; rw (alias_target_spec _ _ Ea) => Eb.
   have Hs : sred Σ (tConst kn []) (tConst k1 []).
     move=> Γ τ; constructor; apply: red1_red.
@@ -148,14 +148,14 @@ split.
   case E1: (ccode_decls Σ rest k1) => [[m lb|k2|]|] [<-] //.
   exact: sred_trans Hs (IHa _ _ E1).
 - move=> k m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_]; try exact: IHd; last by case.
+    case: (eqb_spec k kn) => [->|_] //; try exact: IHd.
   move=> [E]; have Hd := Hdecl cb erefl.
   move: E; rw /compile_constant_body.
-  case: (cst_universes cb) => [|?]; last by case.
-  case Eb: (cst_body cb) => [b|]; last by case.
-  case Ea: (alias_target b) => [k1|]; first by case.
-  case Hcl: (closedu 0 b); last by case.
-  case Ev: vm_lambda_of_term => [lb'|]; last by case.
+  case: (cst_universes cb) => //.
+  case Eb: (cst_body cb) => // [b].
+  case Ea: (alias_target b) => //.
+  case Hcl: (closedu 0 b) => //.
+  case Ev: vm_lambda_of_term => // [lb'].
   move=> [_ <-]; exists cb, b; do 2 split => //; split; first exact: closedu_subst_instance.
   exact: (vm_lambda_otr _ _ IHa (fun k m lb H => Hsub _ _ H) _ _ Ev).
 Qed.
@@ -468,7 +468,7 @@ Lemma get_alias_const_ok fuel kn kn' m :
   get_alias CT fuel kn = Some (kn', m) -> const_ok CT kn'.
 Proof.
 elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k|]|] //.
-all: try by move=> [<- _]; rw /const_ok E.
+1-3,5: by move=> [<- _]; rw /const_ok E.
 by move/IH.
 Qed.
 
@@ -666,8 +666,8 @@ apply: (consts_ok_mono (ccode_decls Σ rest)).
   have := ccode_decls_app Σ (pre ++ [(kn, ConstantDecl cb)]) rest k bc Hf Ek.
   by rw -app_assoc.
 move: Ebc; rw /compile_constant_body.
-case: (cst_universes cb) => [|?]; last by [].
-case: (cst_body cb) => [body|]; last by [].
+case: (cst_universes cb) => //.
+case: (cst_body cb) => // body.
 case: (alias_target body) => [k1|] //.
 case: closedu => //.
 by case Ev: vm_lambda_of_term => [lb|] // [_ ->]; apply: vm_lambda_consts Ev.

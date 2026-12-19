@@ -419,7 +419,7 @@ case: Hh => [->|[[l [n ->]]|[[l ->]|[l [r [n ->]]]]]]; cbn [app] => Hp Hst.
   have B3 : B (qs + 3) by apply: Hstb; exact: starts_head.
   rw emit_code_wins in Hpb.
   have Hgr : lcheck B c qs.
-  { rw /lcheck. rw Hd1. split=> //. split=> //. split; last by [].
+  { rw /lcheck. rw Hd1. split=> //. split=> //. split => //.
     by rw (_ : (qs + 2 + 1 = qs + 3)%Z); first lia. }
   move=> q [<-|[<-|[<-|Hq]]]; try by right.
   + right. by rw /lcheck Hd2.

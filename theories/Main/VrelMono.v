@@ -137,11 +137,11 @@ case: Hc => [Hc|Hc]; last by right.
 left.
 move: Hc => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb
   [Ev [Hargs [Hcc [Hwf [HFV [HW0 [Hlb [Hat Hbl]]]]]]]]]]]]]]]]]].
-exists ρ, defs, i, args, lbls, FVT, fvs, tcs, l0, lb; split; first by [].
+exists ρ, defs, i, args, lbls, FVT, fvs, tcs, l0, lb; split => //.
 split; first exact: (F2map _ _ vrel_mono _ _ Hargs).
-do 2 (split; first by []).
+do 2 (split => //).
 split; first by move=> q j /HFV [v0 [w0 [A [B C]]]]; exists v0, w0; do 2 (split=> //); exact: vrel_mono.
-do 2 (split; first by []).
+do 2 (split => //).
 split; last exact: Hbl.
 case: Hat => [Hat|[r [w [Hat [Hu Hr]]]]]; [by left|right].
 by exists r, w; split; [|split; [|exact: vrel_mono]].

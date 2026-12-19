@@ -508,7 +508,7 @@ apply: value_atom_ind.
   move: HK; inversion Hda as [|acc' t ? ? σ p tbrs mib oib lt ns lbs cs bs Hdacc Hρ Hi Hnp Hass
     Hlt Hns Hlbs Eb| | | | |]; subst => HK.
   apply: ard_switch.
-  + apply: IHacc; last by [].
+  + apply: IHacc => //.
       exists Ξ, t; do 3 (split => //).
       exact: welltyped_case_scrut Σ wfΣ _ _ _ _ _ Hwh.
     by rw /ok Hcacc Hlacc.
@@ -569,7 +569,7 @@ apply: value_atom_ind.
   subst acc; move: Hs => /= Hsacc.
   move: HK; inversion Hda as [| | | | |? t p Hdacc|]; subst => HK.
   apply: ard_proj.
-  + apply: IHacc; last by [].
+  + apply: IHacc => //.
       exists Ξ, t; do 3 (split => //).
       exact: welltyped_proj_scrut Σ wfΣ _ _ _ Hwh.
     by rw /ok Hc Hl.

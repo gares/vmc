@@ -582,7 +582,7 @@ Ltac vm_rec_word :=
     rw E; simpl
   end;
   first [ (move=> ?; apply: int_vmword_le; vm_shiftl; rw ?length_lbls_at; unfold infix_hdr; lia)
-        | (rewrite lbls_at_lookup_total; [vm_code_le | lia]) ].
+        | (rw lbls_at_lookup_total; [vm_code_le | lia]) ].
 
 (** The fields of the functions written since the loop invariant. *)
 Ltac vm_crec_chain :=
@@ -591,7 +591,7 @@ Ltac vm_crec_chain :=
       apply: tys_le_eq; f_equal; lia
   | |- tys_le (<[?i := ?t]> ?X) (crec_tys ?L ?cs ?K ?f ?j ?nv ?l) =>
       let E := fresh "E" in
-      assert (E : K = S (K - 1)) by (vm_lens; lia); rewrite E; clear E;
+      assert (E : K = S (K - 1)) by (vm_lens; lia); rw E; clear E;
       eapply crec_tys_fun_le;
       [ lia | vm_lens; lia | apply: rec_funs_lookup; vm_lens; lia | vm_rec_word | vm_crec_chain ]
   end.

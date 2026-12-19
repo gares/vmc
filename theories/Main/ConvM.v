@@ -733,8 +733,8 @@ have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
 have Hok := accu_ok_of_halt _ _ _ _ Hs Hh.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hacc H32
   (compile_program_tailcall ge Hgdc lam) (Dyn.gstar_star _ _ _ _ Hs) Hh Hok Hload Hgd0 Hrun Hfin.
-exists (mk_snap W' (Machine.st_store s') m'), (Machine.st_accu s'); split; first by [].
-split; last by [].
+exists (mk_snap W' (Machine.st_store s') m'), (Machine.st_accu s'); split => //.
+split => //.
 exact: (snap_inv_final ge ak acc_pc fw (ccode Σ) lam gdp sl (sn_W X) W' m' σ1 s' HW
   (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap) Hsto' Hr' Hgd').
 Qed.

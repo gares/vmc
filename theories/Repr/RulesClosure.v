@@ -370,7 +370,7 @@ Ltac vm_insert_id :=
   end.
 Ltac vm_switch_norm :=
   vm_compares; vm_case_simpl_hyps; vm_lookups; vm_insert_id;
-  repeat match goal with H : context [Z.land (2 * ?n + 1) 1] |- _ => rewrite Z_land_odd in H end;
+  repeat match goal with H : context [Z.land (2 * ?n + 1) 1] |- _ => rw Z_land_odd in H end;
   try (exfalso; lia);
   unfold switch_idx, Closure_tag in *;
   repeat match goal with
@@ -379,8 +379,8 @@ Ltac vm_switch_norm :=
   end;
   simplify_eq;
   repeat match goal with
-  | H : context [Z.shiftr ?a ?k] |- _ => rewrite (Z.shiftr_div_pow2 a k ltac:(lia)) in H
-  | |- context [Z.shiftr ?a ?k] => rewrite (Z.shiftr_div_pow2 a k ltac:(lia))
+  | H : context [Z.shiftr ?a ?k] |- _ => rw (Z.shiftr_div_pow2 a k ltac:(lia)) in H
+  | |- context [Z.shiftr ?a ?k] => rw (Z.shiftr_div_pow2 a k ltac:(lia))
   end;
   vm_lookup_merge; vm_lookup_lens.
 Ltac vm_switch_side :=
@@ -395,7 +395,7 @@ Ltac vm_switch_side :=
 Ltac vm_switch_fix :=
   unfold switch_idx, Closure_tag in *;
   repeat match goal with |- context [bool_decide ?P] => destruct (bool_decide_reflect P); try (exfalso; lia) end;
-  repeat match goal with |- context [Z.shiftr ?a ?k] => rewrite (Z.shiftr_div_pow2 a k ltac:(lia)) end.
+  repeat match goal with |- context [Z.shiftr ?a ?k] => rw (Z.shiftr_div_pow2 a k ltac:(lia)) end.
 Ltac vm_switch_handler :=
   vm_switch_norm;
   first [ eapply handler_switch_block'; [lia | eassumption | lia | eassumption | reflexivity | |]
