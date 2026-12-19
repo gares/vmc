@@ -57,3 +57,11 @@ scripts/check.sh                      # build and check everything
 [Enrico Tassi](https://www-sop.inria.fr/members/Enrico.Tassi/) and
 [Benjamin Grégoire](https://www-sop.inria.fr/members/Benjamin.Gregoire/).
 The proofs were developed with Claude Code under their direction.
+
+## License
+
+VMC is distributed under the GNU Lesser General Public License, version 2.1
+([LICENSE](LICENSE)), the same as Rocq. The C code in [c/src/](c/src) is
+derived from the virtual machine of
+[Rocq](https://github.com/rocq-prover/rocq) (`kernel/byterun`), copyright
+INRIA, CNRS and contributors.
