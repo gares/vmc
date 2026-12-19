@@ -225,10 +225,9 @@ code of the interpreter.
 <p class="muted">
   Time of <code>vm_compute</code> in seconds, lower is better. Each bar is the
   median of 7 runs. All measurements on this page were made on an Intel Core
-  Ultra 7 255HX. The verified build runs the 81
-  verified instructions; the instructions that are not verified yet
-  (primitive integers, floats, cofixpoints) run Rocq's own code in both
-  builds.
+  Ultra 7 255HX. Today 84 of the 141
+  instructions are verified, cofixpoints included. These measurements were
+  made when 81 were; the others ran Rocq's own code in both builds.
 </p>
 <details>
   <summary>Show the numbers as a table</summary>
@@ -258,6 +257,10 @@ code of the interpreter.
     body and stores the resulting value in the global data; our model of
     the code emission takes the stored value as given, with the hypothesis
     that it is the value of the body.</li>
+  <li>The theorem does not yet apply when the global environment contains a
+    constant defined as a fixpoint, such as addition on natural numbers. The
+    verified interpreter runs such constants, but the hypotheses of the
+    theorem exclude them.</li>
   <li>The C compiler is trusted to agree with the C semantics used by
     RefinedC.</li>
   <li>The theorem has explicit hypotheses: that Rocq loads the compiled code
@@ -273,7 +276,7 @@ code of the interpreter.
     MetaRocq's safe checker or into the checker of Rocq4All, so that a
     verified type checker can also use the virtual machine for conversion.</li>
   <li><strong>Cover the whole language.</strong> Extend the proof to
-    cofixpoints and to Rocq's primitive types: integers, floats and arrays.
+    Rocq's primitive types: integers, floats and arrays.
     Today the instructions for these run Rocq's original code, outside the
     proof. Floats need extra work, because the C semantics of the proof
     (Caesium) does not model floating-point numbers yet.</li>
@@ -321,18 +324,11 @@ The whole development is in the repository
 <p>
 The proofs, the C annotations and the test tools were developed with
 <a href="https://www.anthropic.com/claude-code">Claude Code</a>, Anthropic's AI
-coding agent, under the direction of the authors. The whole development
-took two days. The repository records the agent's usage in
+coding agent, under the direction of the authors. The MVP, which did not
+cover cofixpoints, was obtained in two days and is able to run the Four Color
+Theorem. The repository records the agent's usage in
 <a href="https://github.com/gares/vmc/tree/main/logs">logs/</a> and
 <a href="https://github.com/gares/vmc/tree/main/reports">reports/</a>.
-</p>
-
-<p class="muted">
-<strong>Trivia.</strong> The project is called VMC because, for 48 hours, the
-computer running the proofs spun its fans as loudly as a
-<a href="https://fr.wikipedia.org/wiki/Ventilation_m%C3%A9canique_contr%C3%B4l%C3%A9e">VMC</a>
-(<em>ventilation mécanique contrôlée</em>, the French name for a mechanical
-ventilation system).
 </p>
 
 <footer>VMC · Enrico Tassi and Benjamin Grégoire · proofs checked with Rocq 9.3.1 and MetaRocq</footer>

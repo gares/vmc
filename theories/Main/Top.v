@@ -31,6 +31,12 @@
 
     ** Not part of this theorem
 
+    - Constants whose value is a fixpoint. If the compiled body of any
+      constant of [Σ] is directly a fixpoint (e.g. [Nat.add]), the
+      hypotheses [vr_side] cannot hold, even if [t1] and [t2] do not use
+      it: [const_slots] makes the value of its slot a fixpoint, and
+      [const_gd_ok] excludes it. The theorem then says nothing. Fixpoints
+      inside [t1], [t2] and other bodies are covered.
     - Calling the C loop needs its precondition [vm_safe_full].
       [Main.side_pre] proves it for a loaded compiled program, from
       decidable static checks on the bytecode and L1 termination.
@@ -103,7 +109,8 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
         a variable's key as its level, a constant's key as the constant;
       - the global-data slot of each constant holds the value of its
         compiled body ([const_slots]), and that value is not a fixpoint
-        ([const_gd_ok]). *)
+        ([const_gd_ok]): this excludes every [Σ] with a constant defined
+        as a fixpoint (see the header). *)
   vr_side : side_ok ge D (ccode Σ) R;
   (** The C call returned: the postcondition of [rocq_interprete_slice]
       (c/src/vm_loop.c) is an L3 run of the verified handlers and
