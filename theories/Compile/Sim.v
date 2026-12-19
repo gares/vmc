@@ -129,7 +129,6 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Open Scope nat_scope.
-Set Warnings "-spurious-ssr-injection".
 
 Module L := VMC.Lambda.Eval.
 
@@ -842,7 +841,7 @@ Proof.
 elim: c lbl n => [|i c IH] [l|] n H.
 - by move: H => [=].
 - by apply bind_inv in H as [l [st1 [_ [=]]]].
-- destruct i; simpl in H; try (by move: H => [=]).
+- destruct i; simpl in H; try by [].
   + by have [k' [E ->]] := IH _ _ H; exists k'; rw /= E.
   + have [k' [E ->]] := IH _ _ H; exists (n0 + k'); rw /= E; split => //=; lia.
   + by move: H => [= <- _ _]; exists n0.
@@ -2163,8 +2162,8 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       try (eexists; by repeat split).
     case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
-      |by case: (Hnc _ erefl) => ? [=]|by case: (Hnc _ erefl) => ? [=]
-      |by case: (Hnc _ erefl) => ? [=]].
+      |by case: (Hnc _ erefl) => ?|by case: (Hnc _ erefl) => ?
+      |by case: (Hnc _ erefl) => ?].
   move: Hd => [Hd [Hok [E [N1 N2]]]]; rw E => Hpl.
   have [Hd' _] := decode_instr ge c gd lpos i d q _ Hd Hok Hpl.
   exact: plain_decode Hd' N1 N2.
@@ -6343,7 +6342,7 @@ Lemma cofix_type_loop_spec n ndef defs st lts st' :
 Proof.
 elim: defs st lts st' => [|[ty bd] defs IH] st lts st' /=.
   move=> [<- <-] Hok _; split => //; split; first exact: st_le_refl.
-  by split => // -[|j] d [=].
+  by split => // -[|j] d.
 move=> E Hok Hwf.
 apply bind_inv in E as [[] [sa [Ea E]]].
 apply bind_inv in E as [tcode [sb [Eb E]]].
@@ -6390,7 +6389,7 @@ Lemma cofix_body_loop_spec ndef defs st lbs st' :
 Proof.
 elim: defs st lbs st' => [|[ty bd] defs IH] st lbs st' /=.
   move=> [<- <-] Hok; split => //; split; first exact: st_le_refl.
-  by split => // -[|j] d ids b [=].
+  by split => // -[|j] d ids b.
 move=> E Hok.
 apply bind_inv in E as [[] [sa [Ea E]]].
 apply bind_inv in E as [l [sb [Eb E]]].

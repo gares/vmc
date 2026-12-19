@@ -1321,11 +1321,13 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2)
 - (* ca3_rel *)
   move=> pb k h1 p1 s1 h2 p2 s2 n Hp1 Hp2 Hc _ IH sl X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
     Hy1 Hy2.
-  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn1] Ha1; try by case: Hp1 Ha1 => [? ? _|?] [].
+  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn1] Ha1.
+  2-6: by case: Hp1 Ha1 => [? ? _|?] [].
   (* a constant's payload does not decode as a [RelKey] *)
   2: case: Hp1 Ha1 => [p0 n0 Hd /= Ep|? []];
        by rw Ep in Hd; case: (so_const_norel _ _ _ _ HR1 _ _ _ Hd).
-  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn2] Ha2; try by case: Hp2 Ha2 => [? ? _|?] [].
+  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn2] Ha2.
+  2-6: by case: Hp2 Ha2 => [? ? _|?] [].
   2: case: Hp2 Ha2 => [p0 n0 Hd /= Ep|? []];
        by rw Ep in Hd; case: (so_const_norel _ _ _ _ HR2 _ _ _ Hd).
   have E1 := atom_reads_rel ge D (ccode Σ) R1 _ _ _ _ HR1 Ha1 Hp1.

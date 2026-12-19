@@ -19,7 +19,6 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Open Scope nat_scope.
-Set Warnings "-spurious-ssr-injection".
 
 (** ** Side conditions on terms *)
 
@@ -944,8 +943,8 @@ elim: c lbl n => [|i c IH] [l|] n H.
 - by move: H => [= <- <- _]; right; exists l; split => //; left.
 - by apply bind_inv in H as [l [st1 [_ [= <- <- _]]]]; right; exists l; split => //; right.
 - destruct i; simpl in H;
-    try (by move: H => [= <- <- _]; right; exists l; split => //; left);
-    first [by apply: (IH _ _ H) | by move: H => [= <- <- _]; left; eexists].
+    first [by apply: (IH _ _ H) | by move: H => [= <- <- _]; left; eexists
+          |by move: H => [= <- <- _]; right; exists l; split => //; left].
 - destruct i; simpl in H;
     try (by apply bind_inv in H as [lb [st1 [_ [= <- <- _]]]]; right; exists lb; split => //; right);
     first [by apply: (IH _ _ H) | by move: H => [= <- <- _]; left; eexists].
@@ -968,7 +967,7 @@ Proof.
 elim: c lbl n => [|i c IH] [l|] n H.
 - by move: H => [=].
 - by apply bind_inv in H as [l [st1 [_ [=]]]].
-- destruct i; simpl in H; try (by move: H => [=]).
+- destruct i; simpl in H; try by [].
   + by have [k' [E ->]] := IH _ _ H; exists k'; rw /= E.
   + have [k' [E ->]] := IH _ _ H; exists (n0 + k'); rw /= E; split => //=; lia.
   + by move: H => [= <- _ _]; exists n0.
@@ -1663,7 +1662,7 @@ Proof.
 move=> E Hok Hbr Hdd.
 elim: bs st lbls c2 st'' E Hok => [|b bs IH] st lbls c2 st'' E Hok.
   move: E => /= [<- <- _]; split=> //; split; first by exists [].
-  by split=> // -[|t] b' [=].
+  by split=> // -[|t] b'.
 move: E => /= E.
 apply bind_inv in E as [[lbls1 c1] [st1 [E1 E]]].
 apply bind_inv in E as [aux [st2 [E2 E]]].
@@ -1759,7 +1758,7 @@ Proof.
 move=> E Hok Hbr Hdd.
 elim: bs i st lb' c3 st'' E Hok => [|[ids b] bs IH] i st lb' c3 st'' E Hok Hi Hn.
   move: E => /= [<- <- _]; split=> //; split; first by exists [].
-  by split=> //; split=> //; split=> // -[|t] ids b' [=].
+  by split=> //; split=> //; split=> // -[|t] ids b'.
 apply bind_inv in E as [[lb1 c1] [s1 [E1 E]]].
 apply bind_inv in E as [cb [s2 [E2 E]]].
 apply bind_inv in E as [cb' [s3 [E3 E]]].
@@ -1867,7 +1866,7 @@ Lemma fix_type_loop_spec n defs st lts st' :
 Proof.
 elim: defs st lts st' => [|[rk ty bd] defs IH] st lts st' /=.
   move=> [<- <-] Hok _; split => //; split; first exact: st_le_refl.
-  by split => // -[|j] d [=].
+  by split => // -[|j] d.
 move=> E Hok Hwf.
 apply bind_inv in E as [[] [sa [Ea E]]].
 apply bind_inv in E as [tcode [sb [Eb E]]].
@@ -1920,7 +1919,7 @@ Lemma fix_body_loop_spec ndef defs st lbs st' :
 Proof.
 elim: defs st lbs st' => [|[rk ty bd] defs IH] st lbs st' /=.
   move=> [<- <-] Hok; split => //; split; first exact: st_le_refl.
-  by split => // -[|j] d ids b [=].
+  by split => // -[|j] d ids b.
 move=> E Hok.
 apply bind_inv in E as [[] [sa [Ea E]]].
 apply bind_inv in E as [body [sb [Eb E]]].

@@ -46,9 +46,6 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
 
-(** stdpp's [Is_true] coercion, imported in the sections below. *)
-Local Set Warnings "-ambiguous-paths".
-
 
 (** ** The code of the functions of a block *)
 
@@ -237,7 +234,7 @@ End FixBack.
 (** ** The words of a block of fixpoints *)
 
 Section Words.
-Import stdpp.base stdpp.list.
+Import -(coercions) stdpp.base stdpp.list.
 Variables (acc : Z) (fw : nat -> Model.word).
 
 Lemma repr_cps_pos ps cs : Forall2 (Repr.repr_cp acc) (map Values.Cpos ps) cs -> cs = ps.
@@ -337,7 +334,7 @@ End Words.
 (** ** Reading a block of fixpoints *)
 
 Section Fix.
-Import stdpp.base stdpp.list.
+Import -(coercions) stdpp.base stdpp.list.
 Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies. *)
 Variable (G : ctable).

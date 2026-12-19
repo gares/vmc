@@ -389,8 +389,8 @@ Proof.
       case: (Nat.leb_spec #|args ++ vs| #|ids|) => // Hl [<-].
       exact: apply_cofix Hne Ed Eb Hl.
   - move=> v w /=.
-    case: v => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args];
-      try by case=> <-; apply: force_done.
+    case: v => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args].
+    1-5: by case=> <-; apply: force_done.
     case Ed: (nth_error defs i) => [[ty bd]|] //.
     case Eb: (decompose_Llam bd) => [ids b].
     case: (Nat.eqb_spec #|args| #|ids|) => // Hl.

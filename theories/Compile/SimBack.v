@@ -125,7 +125,6 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Open Scope nat_scope.
-Set Warnings "-spurious-ssr-injection".
 
 Module L := VMC.Lambda.Eval.
 
