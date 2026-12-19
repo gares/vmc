@@ -73,13 +73,13 @@ Proof. split => -[w ->] /=. lia. Qed.
 
 (** Side conditions of CLOSURE: lengths of [take]/[drop] of the stack after
     the optional push. *)
-Ltac vm_closure_side :=
-  vm_compares; vm_refine_all; vm_lookups;
+Ltac closure_side :=
+  vm_compare_to_inequalities; vm_refine_context; vm_lookups;
   repeat match goal with H : ?S = (if _ then _ else _) |- _ => subst S end;
-  rw ?length_take ?length_drop ?length_cons; repeat case_bool_decide; simpl in *; vm_arith.
+  rw ?length_take ?length_drop ?length_cons; repeat case_bool_decide; simpl in *; vm_bounds_lia.
 
 (** CLOSURE: the collection happens after the optional push. *)
-Ltac vm_gc_closure2 :=
+Ltac closure_collection_step :=
   apply: rtc_once; split; [rw /st_roots /=|reflexivity];
   match goal with H : collect _ _ _ |- _ =>
     apply: (collect_roots_sub _ _ _ _ H); move=> w;
@@ -109,14 +109,14 @@ Proof.
   rw E in Hl. have := handler_closure' prog pc stk a e x h nv ofs b. rw E. apply => //.
   rw Z2Nat.inj_add; [exact Ho|lia|lia].
 Qed.
-Ltac vm_closure_handler3 :=
-  vm_compares;
+Ltac closure_step :=
+  vm_compare_to_inequalities;
   first [ apply: handler_closure_push | apply: handler_closure_nopush ]; first [ eassumption | lia ].
 
 (** Leaving the copy loop: every field is written (the header fields are
     written after the loop, so the prefix is unfolded). *)
-Ltac vm_closure_exit :=
-  vm_compares;
+Ltac closure_block_filled :=
+  vm_compare_to_inequalities;
   match goal with
   | |- blk_tys _ _ (take ?k ?S) (?n - ?k) = _ =>
       let E := fresh "E" in
@@ -150,7 +150,7 @@ Ltac vm_lookup_arith :=
               assert (E : i = j) by (unfold stack_free in *; simpl in *; lia); rw -E; exact H ]
   end.
 Ltac unsolved_sidecond_hook ::=
-  try (solve [ vm_total_idx | apply: hx_pushacc_n; [vm_in|vm_lookup_arith] ]).
+  try (solve [ vm_total_idx | apply: hx_pushacc_n; [vm_in_opcode_table|vm_lookup_arith] ]).
 
 (** ** SWITCH: [Is_block] and [Tag_val] *)
 
@@ -369,7 +369,7 @@ Ltac vm_insert_id :=
   | H : context [<[?i := ?x]> ?l], H' : ?l !! ?i = Some ?x |- _ => rw (list_insert_id _ _ _ H') in H
   end.
 Ltac vm_switch_norm :=
-  vm_compares; vm_case_simpl_hyps; vm_lookups; vm_insert_id;
+  vm_compare_to_inequalities; vm_case_simpl_hyps; vm_lookups; vm_insert_id;
   repeat match goal with H : context [Z.land (2 * ?n + 1) 1] |- _ => rw Z_land_odd in H end;
   try (exfalso; lia);
   unfold switch_idx, Closure_tag in *;
@@ -383,9 +383,9 @@ Ltac vm_switch_norm :=
   | |- context [Z.shiftr ?a ?k] => rw (Z.shiftr_div_pow2 a k ltac:(lia))
   end;
   vm_lookup_merge; vm_lookup_lens.
-Ltac vm_switch_side :=
+Ltac switch_side :=
   vm_switch_norm;
-  first [ done | vm_arith
+  first [ done | vm_bounds_lia
         | match goal with
           | H1 : ?l !! ?i = Some ?a, H2 : ?l !! ?j = Some ?b |- ?a = ?b =>
               let E := fresh "E" in assert (E : i = j) by lia; rw E H1 in H2; by injection H2
@@ -396,7 +396,7 @@ Ltac vm_switch_fix :=
   unfold switch_idx, Closure_tag in *;
   repeat match goal with |- context [bool_decide ?P] => destruct (bool_decide_reflect P); try (exfalso; lia) end;
   repeat match goal with |- context [Z.shiftr ?a ?k] => rw (Z.shiftr_div_pow2 a k ltac:(lia)) end.
-Ltac vm_switch_handler :=
+Ltac switch_step :=
   vm_switch_norm;
   first [ eapply handler_switch_block'; [lia | eassumption | lia | eassumption | reflexivity | |]
         | eapply handler_switch_int'; [lia | eassumption | reflexivity | |] ];

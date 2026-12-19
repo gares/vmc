@@ -45,11 +45,11 @@ Section proof_step_APPTERM1.
       all: print_typesystem_goal "step_APPTERM1" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_closure_code.
-    all: try by vm_solve.
-    all: try by vm_side.
-    all: try by vmx_lookup_total.
-    all: try by apply: (hx_appterm_k_lookup _ _ 1%nat); [vm_in|..]; first [eassumption|simpl in *; lia].
-    all: try by vmx_appterm_stack 1%nat.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia_no_compares.
+    all: try by vm_lookup_total_lia.
+    all: try by apply: (hx_appterm_k_lookup _ _ 1%nat); [vm_in_opcode_table|..]; first [eassumption|simpl in *; lia].
+    all: try by appterm_stack_le_lia 1%nat.
     all: print_sidecondition_goal "step_APPTERM1".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_APPTERM1".
   Qed.

@@ -245,7 +245,7 @@ Ltac cofix_rest w :=
   end.
 
 Ltac cofix_blk :=
-  vm_compares; apply: tys_le_eq;
+  vm_compare_to_inequalities; apply: tys_le_eq;
   lazymatch goal with
   | |- <[_ := (?w @ vmword _)%I]> (blk_tys _ _ _ _) = cofix_ctys _ _ _ _ _ =>
       apply: cofix_ctys_entry; [cofix_take_eq|lia|cofix_same w|cofix_len]
@@ -257,13 +257,13 @@ Ltac cofix_blk :=
 
 (** The closure of a cofixpoint, once its first two fields are written. *)
 Ltac cofix_close :=
-  vm_compares; rw /blk_tys /= ?app_nil_r;
-  repeat (apply: tys_le_cons; [first [ apply: ty_le_refl | move=> ?; apply: int_vmword_le; vm_arith | vm_code_le ] |]);
+  vm_compare_to_inequalities; rw /blk_tys /= ?app_nil_r;
+  repeat (apply: tys_le_cons; [first [ apply: ty_le_refl | move=> ?; apply: int_vmword_le; vm_bounds_lia | vm_code_le ] |]);
   rw ?fmap_app; apply: tys_le_refl.
 
 (** The code pointer [pc + pc[i]] of the closure of the cofixpoint [i]. *)
 Ltac cofix_lbl :=
-  vm_compares;
+  vm_compare_to_inequalities;
   first [ vm_lbl_bound
         | (match goal with
            | H : ∀ j : nat, (j < _)%nat → 0 ≤ lbl_at ?prog ?p j ≤ _ |- context [lbl_at ?prog ?p ?k] =>
@@ -368,7 +368,7 @@ Ltac cofix_rest_side :=
 
 (** Side conditions on the projections of the layouts. *)
 Ltac cofix_proj :=
-  cofix_gdp; first [ done | lia | cofix_lbl | vm_lbl_from_step ].
+  cofix_gdp; first [ done | lia | cofix_lbl | closurerec_label_bounds_lia ].
 
 (** The stack after [sp = sp + nfunc + 1 + nvars] (rocq_closurecofix_rest). *)
 Global Instance simpl_and_cofix_drop (c n1 n2 : nat) (bas : list blk) (stk ws : list word) :
@@ -378,7 +378,7 @@ Proof. split => -[-> [? [? ?]]]. rw length_drop. lia. Qed.
 
 (** The postcondition of step_CLOSURECOFIX: [closurecofix_step']. *)
 Ltac cofix_step_side :=
-  cofix_gdp; vm_refine_all; repeat case_bool_decide; try (exfalso; lia);
+  cofix_gdp; vm_refine_context; repeat case_bool_decide; try (exfalso; lia);
   lazymatch goal with
   | |- ∃ _ _, _ ∧ handler_z _ _ _ CLOSURECOFIX _ _ ∧ _ =>
       eapply closurecofix_step';

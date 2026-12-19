@@ -37,7 +37,7 @@ Section proof_step_APPLY.
       all: print_typesystem_goal "step_APPLY" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_closure_code.
-    all: try by vm_solve.
+    all: try by vm_stack_lia.
     all: try by apply: handler_apply_ptr.
     all: print_sidecondition_goal "step_APPLY".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_APPLY".

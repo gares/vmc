@@ -209,7 +209,7 @@ extern code_t accumulate;
 [[rc::requires("[heap_own L h]", "{grabrec_arg h w}")]]
 [[rc::returns("{bool_decide (is_accu_word h w = Some true)} @ boolean<i32>")]]
 [[rc::ensures("[heap_own L h]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_accu_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by is_accu_side.")]]
 int rocq_is_accu(value v);
 
 /* The return of RETURN, GRAB, GRABREC (both cases), ACCUMULATE and MAKEACCU
@@ -230,7 +230,7 @@ int rocq_is_accu(value v);
               "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
               "[vl_stk L ◁ₗ array value_ly (stack_tys L (drop 3 stk))]",
               "{stk = WRet pc2 :: e2 :: WInt x2 :: drop 3 stk}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_compares; vm_ret_stack.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by vm_compare_to_inequalities; vm_stack_pop_lia.")]]
 void rocq_pop_frame(struct vm_state *s);
 
 #endif /* VM_STATE_H */

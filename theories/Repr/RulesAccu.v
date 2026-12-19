@@ -51,7 +51,7 @@ Ltac vm_ma_handler :=
                     end) ]) ].
 
 (** The precondition [∃ n ba abl, operand _ _ = Some n ∧ ...]. *)
-Ltac vm_ma_pre :=
+Ltac makeaccu_precondition :=
   lazymatch goal with |- ∃ _ _ _, operand _ _ = Some _ ∧ _ => do 3 eexists end;
   split_and!; first [operand_done | eassumption | lia].
-Ltac vm_ma_side := first [ solve [vm_ma_pre] | solve [vm_ma_entry] | solve [vm_ma_handler] ].
+Ltac makeaccu_side := first [ solve [makeaccu_precondition] | solve [vm_ma_entry] | solve [vm_ma_handler] ].

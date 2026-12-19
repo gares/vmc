@@ -98,10 +98,10 @@ Section proof_step_MAKEBLOCK.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_MAKEBLOCK" "#4".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_side2.
-    all: try by vm_mb_side.
-    all: try by vm_mb_handler.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
+    all: try by makeblock_side.
+    all: try by makeblock_step.
     all: print_sidecondition_goal "step_MAKEBLOCK".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_MAKEBLOCK".
   Qed.

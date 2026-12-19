@@ -100,7 +100,7 @@ Ltac vm_co_post :=
 
 (** The side conditions of the case on the tag of the atom: the
     preconditions of the cases, and the postcondition. *)
-Ltac vm_co_side :=
+Ltac force_cofix_tag_case_side :=
   vm_tag_case; subst;
   lazymatch goal with
   | |- co_run _ _ _ _ _ _ => vm_co_post
@@ -112,7 +112,7 @@ Ltac vm_co_side :=
     accumulator, the precondition of [rocq_proj_accu]; otherwise the tag
     is not [Closure_tag], the field read is in the block and the step is
     [handler_proj] (as [vm_proj_side], RulesProj.v). *)
-Ltac vm_proj_co_side :=
+Ltac proj_cofix_side :=
   first
     [ lazymatch goal with |- ∃ _, _ => (do 3 eexists); split_and!; vm_co_prem end
     | match goal with Hp : proj_pre_co _ _ _ _ _ _ _ |- _ => destruct Hp as [?HPn ?HPa] end;
@@ -130,12 +130,12 @@ Ltac vm_proj_co_side :=
 
 (** The side conditions of the cases, before Lithium's default solver
     (which spends tens of seconds on them): [sidecond_hook] of RulesMsb.v,
-    and [vm_co_side] when the context has the implications of a
+    and [force_cofix_tag_case_side] when the context has the implications of a
     precondition by tag. *)
 Ltac sidecond_hook ::=
   try (solve [msb_code_side]);
   try (lazymatch goal with
-       | |- ∃ _, collect _ _ _ ∧ _ => solve [msb_collects]
+       | |- ∃ _, collect _ _ _ ∧ _ => solve [makeswitchblock_collect_side]
        end);
   try (lazymatch goal with
        | |- ∃ _, _ ∧ handler_y _ _ _ MAKESWITCHBLOCK _ _ => solve [msb_final_tac]
@@ -145,6 +145,6 @@ Ltac sidecond_hook ::=
        | |- vl_gdp _ = vl_gdp _ => solve [msb_proj_chain]
        end);
   try (lazymatch goal with
-       | H : _ = Atom_cofix_tag → _ |- ∃ _, _ => solve [vm_co_side]
-       | H : _ = Atom_cofix_tag → _ |- co_run _ _ _ _ _ _ => solve [vm_co_side]
+       | H : _ = Atom_cofix_tag → _ |- ∃ _, _ => solve [force_cofix_tag_case_side]
+       | H : _ = Atom_cofix_tag → _ |- co_run _ _ _ _ _ _ => solve [force_cofix_tag_case_side]
        end).

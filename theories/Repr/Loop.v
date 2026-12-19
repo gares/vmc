@@ -259,13 +259,13 @@ Ltac vm_pre_lemma op :=
 (** The precondition of the handler of [op] from its step [Hh] and [c_ok]. *)
 Ltac vm_pre_solve op Hh Hc :=
   first [ solve [ let L := vm_pre_lemma op in eapply L; first [exact Hh | exact Hc] ]
-        | solve [ eapply (pre_ACC_n _ op); [vm_in | exact Hh] ]
-        | solve [ eapply (pre_PUSHACC_n _ op); [vm_in | exact Hh] ]
-        | solve [ eapply (pre_ENVACC_n _ op); [vm_in | exact Hh] ]
-        | solve [ eapply (pre_GETFIELD_n _ op); [vm_in | exact Hh] ]
+        | solve [ eapply (pre_ACC_n _ op); [vm_in_opcode_table | exact Hh] ]
+        | solve [ eapply (pre_PUSHACC_n _ op); [vm_in_opcode_table | exact Hh] ]
+        | solve [ eapply (pre_ENVACC_n _ op); [vm_in_opcode_table | exact Hh] ]
+        | solve [ eapply (pre_GETFIELD_n _ op); [vm_in_opcode_table | exact Hh] ]
         | solve [ eapply pre_ENVACC; [by left | exact Hh | exact Hc] ]
         | solve [ eapply pre_ENVACC; [by right | exact Hh | exact Hc] ]
-        | solve [ eapply (pre_ENVACC_n_y _ _ _ op); [vm_in | exact Hh] ]
+        | solve [ eapply (pre_ENVACC_n_y _ _ _ op); [vm_in_opcode_table | exact Hh] ]
         | solve [ eapply pre_ENVACC_y; [by left | exact Hh | exact Hc] ]
         | solve [ eapply pre_ENVACC_y; [by right | exact Hh | exact Hc] ]
         | solve [ eapply pre_OFFSETCLOSURE1; [by left | exact Hh] ]

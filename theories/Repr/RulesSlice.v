@@ -82,36 +82,36 @@ Ltac vm_blk_solve :=
 (** [vm_refine] after turning [Z.compare] hypotheses (as Lithium leaves
     [¬ (x >= y)]) into inequalities that [lia] reads. *)
 Global Hint Extern 5 (LiEntails _ _ (li_tactic vm_refine _)) =>
-  vm_compares; vm_refine; eapply vm_refine_tac; shelve : li_entails.
-Ltac vm_side2 := vm_compares; vm_side.
+  vm_compare_to_inequalities; vm_refine; eapply vm_refine_tac; shelve : li_entails.
+Ltac vm_normalize_lia := vm_compare_to_inequalities; vm_normalize_lia_no_compares.
 
 (** The code a call jumps to, in the form of the specifications. *)
 Ltac vm_closure_code :=
   let go := (eapply closure_code_ptr_word; [eassumption | simpl; eassumption | eassumption]) in
-  first [ go | vm_refine_all; go ].
+  first [ go | vm_refine_context; go ].
 
 (** The registers after a call or a return, in the form of the
     specifications: the return frame on the stack, or the closure called. *)
-Ltac vm_exit_fact :=
+Ltac vm_return_registers :=
   intros;
   first
     [ vm_closure_code
-    | vm_compares; vm_refine_all; intros; lia
-    | vm_compares; vm_refine_all; intros;
+    | vm_compare_to_inequalities; vm_refine_context; intros; lia
+    | vm_compare_to_inequalities; vm_refine_context; intros;
       match goal with
       | H : drop ?n ?s = WRet ?c :: ?e :: WInt ?x :: ?r |- ∃ _, drop ?n' ?s = _ =>
           let E := fresh "E" in assert (E : n' = n) by (unfold stack_free in *; lia);
           exists r; rw E; exact H
       end
-    | vm_compares; vm_refine_all; intros; split_and!; first [done | lia | vm_closure_code] ].
+    | vm_compare_to_inequalities; vm_refine_context; intros; split_and!; first [done | lia | vm_closure_code] ].
 
 (** The word read in a block, in the form of the specifications:
     [env_fields h w !! i], the field [i] from the pointer [w] on. *)
-Ltac vm_env_lookup :=
+Ltac vm_field_read :=
   try match goal with H : ir_gdata _ = WPtr _ |- _ => rw H end;
   match goal with
   | Hb : ?h !! ?b = Some ?bl |- env_fields ?h _ !! _ = Some _ =>
-      first [ rw (env_fields_ptr_word h b _ bl Hb) lookup_drop | rw /env_fields /= Hb /= ]; vm_lookup
+      first [ rw (env_fields_ptr_word h b _ bl Hb) lookup_drop | rw /env_fields /= Hb /= ]; vm_lookup_lia
   end.
 
 Section blk_lemmas.
@@ -137,21 +137,21 @@ Section blk_lemmas.
   Qed.
 End blk_lemmas.
 
-Ltac vm_blk_step :=
-  vm_compares; apply: tys_le_eq;
+Ltac vm_block_fill_next :=
+  vm_compare_to_inequalities; apply: tys_le_eq;
   match goal with
   | |- <[?j := (?w @ vmword ?L)%I]> (blk_tys ?L ?pre (take ?k ?stk) ?m1) = blk_tys ?L ?pre (take (?k + 1) ?stk) ?m2 =>
       let Em := fresh "Em" in
       assert (Em : m1 = S m2) by (unfold stack_free in *; lia); rw Em;
-      apply: blk_tys_copy; [vm_lookup|simpl; lia]
+      apply: blk_tys_copy; [vm_lookup_lia|simpl; lia]
   end.
 
 
 
 (** Leaving a copy loop extracted into a function of its own: the block of
     its postcondition is full. *)
-Ltac vm_blk_full :=
-  vm_compares; apply: tys_le_eq;
+Ltac vm_block_filled :=
+  vm_compare_to_inequalities; apply: tys_le_eq;
   match goal with
   | |- blk_tys ?L ?pre (take ?k ?s) ?m = blk_tys ?L ?pre (take ?n ?s) 0%nat =>
       let E1 := fresh "E" in let E2 := fresh "E" in
@@ -178,15 +178,15 @@ Section heap_if.
 End heap_if.
 
 (** Code locations equal up to arithmetic. *)
-Ltac vm_loc_eq :=
+Ltac vm_location_equal_lia :=
   match goal with
   | |- ?l offset{?ly}ₗ ?i = ?l offset{?ly}ₗ ?j =>
       let E := fresh "E" in assert (E : i = j) by lia; rw E
   end.
 
 (** After a copy loop: the copied prefix is the whole block. *)
-Ltac vm_blk_exit :=
-  vm_compares;
+Ltac vm_block_fill_done :=
+  vm_compare_to_inequalities;
   match goal with
   | |- (_ ++ replicate ?m _) = _ =>
       let Hm := fresh "Hm" in
@@ -195,7 +195,7 @@ Ltac vm_blk_exit :=
   repeat f_equal; lia.
 
 (** A collection done by the allocator, or none. *)
-Ltac vm_gc :=
+Ltac vm_collection_step :=
   first [ apply: rtc_refl
         | apply: rtc_once; split; [simpl; assumption|reflexivity] ].
 
@@ -220,22 +220,11 @@ Proof.
 Qed.
 
 (** Entering a copy loop: the fields written so far. *)
-Ltac vm_blk_entry :=
-  vm_compares; rw /blk_tys /= ?Nat.sub_0_r ?Nat.add_1_r /=;
-  repeat (apply: tys_le_cons; [first [ apply: ty_le_refl | move=> ?; apply: int_vmword_le; vm_arith
-                                     | move=> ?; apply: intptr_code_le; [simpl; (first [reflexivity | (vm_loc_eq; reflexivity)]) | vm_arith] ] |]);
+Ltac vm_block_fill_start :=
+  vm_compare_to_inequalities; rw /blk_tys /= ?Nat.sub_0_r ?Nat.add_1_r /=;
+  repeat (apply: tys_le_cons; [first [ apply: ty_le_refl | move=> ?; apply: int_vmword_le; vm_bounds_lia
+                                     | move=> ?; apply: intptr_code_le; [simpl; (first [reflexivity | (vm_location_equal_lia; reflexivity)]) | vm_bounds_lia] ] |]);
   apply: tys_le_refl.
-
-(** CLOSURE: the collection happens after the push, with [accu] twice among
-    the roots. *)
-Ltac vm_gc_closure :=
-  apply: rtc_once; split; [simpl|reflexivity];
-  match goal with H : collect _ _ _ |- _ =>
-    apply: (collect_roots_sub _ _ _ _ H); move=> w; case_bool_decide; set_solver end.
-
-Ltac vm_closure_handler :=
-  vm_compares; apply: handler_closure'; first [eassumption | lia].
-
 
 (** ** Block headers: [Hd_val(v)] = [((header_t * )v)[-1]] *)
 Lemma header_val_wosize n t c : header_val n t c ≫ 10 = n.
@@ -307,7 +296,7 @@ Proof.
 Qed.
 
 (** [env_fields h (WPtr b)] is the field list of the block of [b]. *)
-Ltac vm_env_rw :=
+Ltac vm_env_fields_rewrite :=
   repeat match goal with
   | H : ?h !! ?b = Some _ |- context [env_fields ?h (ptr_word ?b ?k)] => rw (env_fields_ptr_word _ _ _ _ H)
   | H : ?h !! ?b = Some _, H' : context [env_fields ?h (ptr_word ?b ?k)] |- _ =>
@@ -324,22 +313,22 @@ Ltac vm_same_lookups :=
   end.
 
 Ltac vm_acc_norm :=
-  vm_compares; vm_same_lookups; vm_refine_all; vm_env_rw;
+  vm_compare_to_inequalities; vm_same_lookups; vm_refine_context; vm_env_fields_rewrite;
   repeat match goal with H : context [drop _ _ !! _] |- _ => rw lookup_drop in H end;
   try rw lookup_drop.
 
-Ltac vm_acc_side :=
+Ltac accumulate_side :=
   vm_acc_norm;
   first [ done
-        | unfold header_val in *; vm_arith
+        | unfold header_val in *; vm_bounds_lia
         | apply: collect_root; [eassumption|set_solver]
         | apply: stack_tys_drop_le2; vm_drop_lengths; unfold stack_free in *; simpl in *; lia
         | apply: tys_le_eq; rw /blk_tys /= ?take_0 /= ?app_nil_r; repeat f_equal; unfold stack_free in *; lia
-        | vm_blk_step
-        | vm_blk_exit
-        | vm_gc ].
+        | vm_block_fill_next
+        | vm_block_fill_done
+        | vm_collection_step ].
 
-Ltac vm_acc_handler :=
+Ltac accumulate_step :=
   vm_acc_norm;
   match goal with
   | H : collect _ ?h ?h2, Hb : ?h !! ?be = Some _ |- handler _ _ _ _ =>
@@ -348,25 +337,25 @@ Ltac vm_acc_handler :=
   apply: handler_accumulate2; [lia|by etrans|lia|eassumption|eassumption].
 
 (** A pop loop that copies into a block: the copied prefix grows by one. *)
-Ltac vm_blk_step2 :=
+Ltac vm_block_fill_next_normalize :=
   vm_acc_norm; apply: tys_le_eq;
   match goal with
   | |- <[?i := (?w @ vmword ?L)%I]> (blk_tys ?L ?pre (take ?j ?s) ?m1) = blk_tys ?L ?pre (take ?j' ?s) ?m2 =>
       let E1 := fresh "E" in let E2 := fresh "E" in
       assert (E1 : j' = (j + 1)%nat) by (unfold stack_free in *; lia);
       assert (E2 : m1 = S m2) by (unfold stack_free in *; lia); rw E1 E2;
-      apply: blk_tys_copy; [vm_lookup|rw /= ?length_fmap; lia]
+      apply: blk_tys_copy; [vm_lookup_lia|rw /= ?length_fmap; lia]
   end.
 
 (** Leaving the pop loop extracted into [rocq_accumulate_fill]: the stack
     of its postcondition. *)
-Ltac vm_acc_drop := vm_acc_norm; f_equal; lia.
+Ltac accumulate_pop_stack_lia := vm_acc_norm; f_equal; lia.
 
 (** A full block, as the field list of the postcondition. *)
-Ltac vm_blk_full_at := rw /blk_tys ?fmap_app /= ?app_nil_r; reflexivity.
+Ltac vm_block_filled_fields := rw /blk_tys ?fmap_app /= ?app_nil_r; reflexivity.
 
 (** Leaving a copy loop: the block is full. *)
-Ltac vm_acc_exit :=
+Ltac accumulate_block_filled_lia :=
   vm_acc_norm; rw /blk_tys ?fmap_app -?app_assoc; f_equal;
   match goal with
   | |- (?F <$> take ?j ?s) ++ replicate ?m _ = ?F <$> take ?j' ?s =>
@@ -454,7 +443,7 @@ Proof. case: n => [|n] ? //=; [lia|by rw Nat.sub_0_r]. Qed.
 
 (** Entering the copy loop of MAKEBLOCK: field 0 holds [accu]. *)
 Ltac vm_mb_entry :=
-  vm_compares; vm_same_lookups; apply: tys_le_eq; rw /blk_tys /= ?take_0 /=;
+  vm_compare_to_inequalities; vm_same_lookups; apply: tys_le_eq; rw /blk_tys /= ?take_0 /=;
   match goal with
   | |- <[?i := ?t]> (replicate ?n ?u) = ?t :: replicate ?m ?u =>
       let E1 := fresh "E" in
@@ -467,13 +456,13 @@ Proof. move=> ->. by rw /blk_tys app_nil_r. Qed.
 Ltac vm_mb_exit :=
   vm_acc_norm; rw blk_tys_full; [simpl; repeat f_equal; unfold stack_free in *; lia | unfold stack_free in *; lia].
 
-Ltac vm_mb_handler :=
+Ltac makeblock_step :=
   vm_acc_norm; try case_bool_decide;
   first [ exfalso; lia | apply: handler_makeblock_zero; first [eassumption | lia]
         | apply: handler_makeblock_pos; first [eassumption | lia] ].
 
-Ltac vm_mb_side :=
-  vm_compares; vm_same_lookups; try case_bool_decide;
-  first [ done | solve [exfalso; lia] | solve [f_equal; lia] | solve [apply: rtc_refl] | solve [vm_gc]
-        | solve [vm_mb_entry] | solve [vm_blk_step2] | solve [vm_mb_exit] | solve [vm_acc_exit] | solve [vm_acc_side]
-        | solve [vm_mb_handler] ].
+Ltac makeblock_side :=
+  vm_compare_to_inequalities; vm_same_lookups; try case_bool_decide;
+  first [ done | solve [exfalso; lia] | solve [f_equal; lia] | solve [apply: rtc_refl] | solve [vm_collection_step]
+        | solve [vm_mb_entry] | solve [vm_block_fill_next_normalize] | solve [vm_mb_exit] | solve [accumulate_block_filled_lia] | solve [accumulate_side]
+        | solve [makeblock_step] ].

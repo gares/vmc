@@ -42,11 +42,11 @@ Section proof_step_PUSHOFFSETCLOSURE1.
       all: print_typesystem_goal "step_PUSHOFFSETCLOSURE1" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).
-    all: try by vm_solve.
-    all: try by vm_side.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia_no_compares.
     all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
-    all: try by vmx_stack_push.
+    all: try by vm_stack_push_lia.
     all: print_sidecondition_goal "step_PUSHOFFSETCLOSURE1".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSHOFFSETCLOSURE1".
   Qed.

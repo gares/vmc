@@ -36,10 +36,10 @@ Section proof_step_SWITCH.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_SWITCH" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
+    all: try by vm_stack_lia.
     all: try by apply: rtc_refl.
-    all: try by vm_switch_side.
-    all: try by vm_switch_handler.
+    all: try by switch_side.
+    all: try by switch_step.
     all: print_sidecondition_goal "step_SWITCH".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_SWITCH".
   Qed.

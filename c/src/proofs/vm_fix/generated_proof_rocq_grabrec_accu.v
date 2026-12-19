@@ -106,19 +106,19 @@ Section proof_rocq_grabrec_accu.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "rocq_grabrec_accu" "#3".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_frame_pre.
-    all: try by vm_side2.
-    all: try by vm_acc_side.
-    all: try by vm_blk_step3.
-    all: try by vm_blk_full.
-    all: try by vm_acc_drop.
-    all: try by vm_blk_entry.
-    all: try by vm_blk_entry_sz.
-    all: try by vm_blk_exit.
-    all: try by vm_acc_exit.
-    all: try by vm_compares; vm_ret_stack.
-    all: try by vm_ret_eq.
+    all: try by vm_stack_lia.
+    all: try by vm_return_frame_precondition.
+    all: try by vm_normalize_lia.
+    all: try by accumulate_side.
+    all: try by vm_block_fill_next_shifted.
+    all: try by vm_block_filled.
+    all: try by accumulate_pop_stack_lia.
+    all: try by vm_block_fill_start.
+    all: try by vm_block_fill_start_from_field3.
+    all: try by vm_block_fill_done.
+    all: try by accumulate_block_filled_lia.
+    all: try by vm_compare_to_inequalities; vm_stack_pop_lia.
+    all: try by vm_return_frame_lia.
     all: print_sidecondition_goal "rocq_grabrec_accu".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "rocq_grabrec_accu".
   Qed.

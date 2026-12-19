@@ -43,8 +43,8 @@ Section proof_rocq_closurecofix_fun.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "rocq_closurecofix_fun" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_side2.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
     all: try by cofix_fun_post.
     all: try by cofix_proj.
     all: try by apply: tys_le_eq; reflexivity.

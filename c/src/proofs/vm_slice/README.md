@@ -43,5 +43,5 @@ loop or about the cofixpoints. Two are about fixpoints: `ModelFix`
 `rocq_is_accu` in `vm_state.h` uses, and the lemmas about pointers into a
 block of closures that the proofs of APPLY* and RETURN use
 (`handler_apply_ptr`, `handler_apply_k_ptr`, `handler_return_extra_ptr`);
-`RulesFix` (imported by `vm_state.h`) gives `vm_ptr_bound`, used by
+`RulesFix` (imported by `vm_state.h`) gives `vm_pointer_bound_lia`, used by
 RETURN.

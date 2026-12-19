@@ -61,7 +61,7 @@ Ltac vm_grabrec_prem :=
            end)
         | (rw ?drop_drop; first [reflexivity | repeat f_equal; lia]) ].
 Ltac vm_grabrec_post :=
-  vm_refine_all;
+  vm_refine_context;
   eexists; split;
   [ first [ (apply: rtc_once; split; [simpl; eassumption | reflexivity]) | apply: rtc_refl ]
   | first [ (eapply handler_grabrec'; vm_grabrec_prem)
@@ -69,8 +69,8 @@ Ltac vm_grabrec_post :=
           | (eapply handler_grabrec_accu'; vm_grabrec_prem) ] ].
 
 (** The preconditions of the helpers and the bounds of the reads. *)
-Ltac vm_grabrec_pre :=
-  vm_refine_all; vm_lookup_lens;
+Ltac grabrec_precondition :=
+  vm_refine_context; vm_lookup_lens;
   first [ assumption
         | (match goal with H : ?l !! ?i = Some _ |- ?l !! ?j = Some _ =>
              let E := fresh "E" in assert (E : j = i) by lia; rw E; exact H end)
@@ -84,7 +84,7 @@ Ltac vm_grabrec_pre :=
 
 (** A postcondition of a helper stated at [pc0 + 1 - 1]. *)
 Ltac vm_grabrec_lift :=
-  vm_refine_all;
+  vm_refine_context;
   match goal with
   | H : handler_y _ _ _ GRABREC (St ?p _ _ _ _ _) _ |- ∃ _, rtc _ (St ?q _ _ _ _ _) _ ∧ _ =>
       let E := fresh "E" in assert (E : p = q) by lia; rw E in H;
@@ -92,11 +92,11 @@ Ltac vm_grabrec_lift :=
       eexists; split; eassumption
   end.
 
-Ltac vm_grabrec_side := first [ vm_grabrec_lift | vm_grabrec_post | vm_grabrec_pre ].
+Ltac grabrec_side := first [ vm_grabrec_lift | vm_grabrec_post | grabrec_precondition ].
 
 (** The postcondition of [rocq_grabrec_env]. *)
-Ltac vm_grabrec_env_post :=
-  vm_refine_all;
+Ltac grabrec_env_postcondition :=
+  vm_refine_context;
   do 4 eexists; split_and!;
   first [ reflexivity | eassumption | lia
         | (match goal with H : ?l !! ?i = Some _ |- ?l !! ?j = Some _ =>

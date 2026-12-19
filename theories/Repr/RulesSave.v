@@ -79,7 +79,7 @@ Global Hint Extern 6 (LiEntails _ _ (li_tactic (vm_find_block ?h2 ?b) _)) =>
   match goal with
   | H : collect ?ws ?h h2, H2 : ?h !! b = Some _ |- _ =>
       eapply vm_find_block_tac;
-        [rw (collect_root ws h h2 b H); [exact H2 | vm_in] | shelve]
+        [rw (collect_root ws h h2 b H); [exact H2 | vm_in_opcode_table] | shelve]
   end : li_entails.
 
 (** [Max_young_wosize < sz] or [sz ≠ 0] give [0 < sz] only with the range
@@ -89,7 +89,7 @@ Ltac vm_int_mins :=
   | H : context [min_int u64] |- _ => change (min_int u64) with 0 in H
   end.
 Global Hint Extern 4 (LiEntails _ _ (li_tactic vm_refine _)) =>
-  vm_int_mins; vm_compares; vm_refine; eapply vm_refine_tac; shelve : li_entails.
+  vm_int_mins; vm_compare_to_inequalities; vm_refine; eapply vm_refine_tac; shelve : li_entails.
 
 (** A side condition [P → Q] whose premise is false (an implication of the
     postcondition, in the other branch), with existentials still open. *)
@@ -138,7 +138,7 @@ End close.
 
 (** [saved_ofs] of the field read by [Is_tailrec_switch]. *)
 Ltac vm_sv_norm :=
-  vm_compares; vm_same_lookups;
+  vm_compare_to_inequalities; vm_same_lookups;
   repeat match goal with
   | Hf : ?f ≠ WInt 1 |- context [saved_ofs ?f] => rw (saved_ofs_false f Hf)
   | Hf : ?f = WInt 1 |- context [saved_ofs ?f] => rw (saved_ofs_true f Hf)
@@ -165,7 +165,7 @@ Ltac vm_sv_step :=
       let E1 := fresh "E" in let E2 := fresh "E" in
       assert (E1 : j' = (j + 1)%nat) by lia;
       assert (E2 : m1 = S m2) by lia; try rw E1; try rw E2;
-      apply: blk_tys_copy; [rw lookup_drop; vm_lookup | rw /= ?length_fmap; lia]
+      apply: blk_tys_copy; [rw lookup_drop; vm_lookup_lia | rw /= ?length_fmap; lia]
   end.
 
-Ltac vm_sv_side := first [ solve [vm_sv_len] | solve [vm_sv_ex] | solve [vm_sv_step] ].
+Ltac save_stack_side := first [ solve [vm_sv_len] | solve [vm_sv_ex] | solve [vm_sv_step] ].
