@@ -838,17 +838,11 @@ Lemma make_branch_2_tail lbl n cont c st k cont1 st' :
   make_branch_2 lbl n cont c st = ((Return k, cont1), st') ->
   exists k', tail_ret c = Some k' /\ k = n + k'.
 Proof.
-elim: c lbl n => [|i c IH] [l|] n H.
-- by move: H => [=].
-- by apply bind_inv in H as [l [st1 [_ [=]]]].
-- destruct i; simpl in H; try by [].
-  + by have [k' [E ->]] := IH _ _ H; exists k'; rw /= E.
-  + have [k' [E ->]] := IH _ _ H; exists (n0 + k'); rw /= E; split => //=; lia.
-  + by move: H => [= <- _ _]; exists n0.
-- destruct i; simpl in H; try (by apply bind_inv in H as [lb [st1 [_ [=]]]]).
-  + by have [k' [E ->]] := IH _ _ H; exists k'; rw /= E.
-  + have [k' [E ->]] := IH _ _ H; exists (n0 + k'); rw /= E; split => //=; lia.
-  + by move: H => [= <- _ _]; exists n0.
+elim: c n => [|i c IH] n /=; first by case: lbl.
+case: i => //=; try by case: (lbl).
+- by move=> _ /IH.
+- by move=> m /IH [k' [-> ->]]; exists (m + k'); split => //; lia.
+- by move=> m [<- _ _]; exists m.
 Qed.
 
 Lemma make_branch_tail cont st k cont1 st' :
@@ -4284,7 +4278,7 @@ split; [|split; [|split]].
   case: (label_code_sfx _ _ _ _ _ E8) => [Ef|[Ef [c' Ec']]]; rw Ef in Hin.
   + by exists s4, tcode, s5, max_ret, (ensure_stack_capacity max_ret tcode); do 5 (split => //); left.
   + by exists s4, tcode, s5, max_ret, c'; do 5 (split => //); [rw -Ec'|right].
-- split; last by [].
+- split => //.
   move=> k Ek; subst branch.
   destruct br as [k'|l].
   + by move: Eb => [= _ <- _]; exact: make_branch_tail E2.
@@ -4452,7 +4446,7 @@ Qed.
 Lemma fields_from_block t fs k n :
   k + n <= #|fs| -> fields_from (Vblock t fs) k n = Some (firstn n (skipn k fs)).
 Proof.
-elim: n k => [|n IH] k Hk; first by [].
+elim: n k => [|n IH] k Hk //.
 have [x Hx] : exists x, nth_error fs k = Some x.
   by case E: (nth_error fs k) => [x|]; [exists x|move/nth_error_None: E; lia].
 rw /= Hx IH; first lia.
@@ -4573,7 +4567,7 @@ split.
     by rw -Hlw (_ : szb + #|vs| - pos - #|vs| = szb - pos); first lia.
 - split.
   + rw /rec_relW /= => j Hj; have [v0 [w0 [Hv [Hvw Hw]]]] := Hrec j Hj.
-    exists v0, w0; rw E2; split; last by [].
+    exists v0, w0; rw E2; split => //.
     rw nth_error_app2 List.length_rev; first lia.
     by rw (_ : nb_stack r + #|vs| + j - #|vs| = nb_stack r + j); first lia.
   + move=> q j Hq; have [Hj [v0 [w0 [Hv [Hw Hvw]]]]] := Hfv q j Hq.
@@ -6372,7 +6366,7 @@ split => // -[|j] d /= Hj.
   by apply: st_le_funs Le_f _; rw Fe -Hfc; left.
 - have [l1 [st1 [tc [st2 [Hl [Hok1 [Le1 [Le2 [Ec1 Hin]]]]]]]]] := Hall _ _ Hj.
   exists l1, st1, tc, st2; split; first exact: Hl. split; first exact: Hok1.
-  split; last by [].
+  split => //.
   exact: st_le_trans (st_le_trans _ _ _ Le_a (st_le_trans _ _ _ Le_b
     (st_le_trans _ _ _ Le_d Le_e))) Le1.
 Qed.
@@ -6423,7 +6417,7 @@ split => // -[|j] d ids b /= Hj.
   by apply: st_le_funs Le_g _; rw Ff Ebd; left.
 - move=> Hb; have [l1 [st1 [bc [st2 [Hl [Hok1 [Le1 [Le2 [Ec1 Hin]]]]]]]]] := Hall _ _ _ _ Hj Hb.
   exists l1, st1, bc, st2; split; first exact: Hl. split; first exact: Hok1.
-  split; last by [].
+  split => //.
   exact: st_le_trans (st_le_trans _ _ _ Le_a (st_le_trans _ _ _ Le_b (st_le_trans _ _ _ Le_c
     (st_le_trans _ _ _ Le_d Le_f)))) Le1.
 Qed.
@@ -6664,7 +6658,7 @@ have Hblk : cofix_block (σ ++ cofix_cells #|σ| (map lpos lbls) fvs tcs) #|defs
   split => //; split => // j lbj Hj.
   eexists; rw nth_error_app2; first lia.
   rw (_ : #|σ| + j - #|σ| = j); first lia.
-  rw /cofix_cells !nth_error_map Hj /=; split; first by [].
+  rw /cofix_cells !nth_error_map Hj /=; split => //.
   by rw /cofix_clos length_map Hlb.
 set Wn := map _ _.
 have HW1 : wle W0 (W0 ++ Wn) by exists Wn.

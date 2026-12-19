@@ -132,8 +132,8 @@ Lemma ccode_decls_mask Σ decls k m lb :
 Proof.
 elim: decls => [|[kn [cb|mib]] decls IH] //=; case: (eqb k kn) => //.
 move=> [E]; move: E; rw /compile_constant_body.
-case: (cst_universes cb) => [|?]; last by [].
-case: (cst_body cb) => [b|]; last by [].
+case: (cst_universes cb) => //.
+case: (cst_body cb) => // b.
 case: (alias_target b) => [?|] //; case: closedu => //.
 by case: vm_lambda_of_term => [lb'|] // [<- <-].
 Qed.
@@ -171,8 +171,8 @@ Lemma body_mask_dead lb i :
 Proof.
 case: lb; try by rw /mask_keep /body_mask /=; case: i.
 move=> ids b; rw /mask_keep /body_mask /= nth_skip_suffix nth_map_seq => H.
-exists ids, b; split; first by [].
-move: H; case: (Nat.ltb_spec i #|ids|) => Hi H; last by [].
-split; first by [].
+exists ids, b; split => //.
+move: H; case: (Nat.ltb_spec i #|ids|) => // Hi H.
+split => //.
 by rw (_ : #|ids| - 1 - i = #|ids| - (0 + i) - 1); first lia.
 Qed.

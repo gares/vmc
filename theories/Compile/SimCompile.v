@@ -939,15 +939,14 @@ Lemma make_branch_2_spec lbl n cont c st br cont1 st' :
   (exists l, br = Branch l /\
      ((lbl = Some l /\ cont1 = cont) \/ (lbl = None /\ cont1 = Klabel l :: cont))).
 Proof.
-elim: c lbl n => [|i c IH] [l|] n H.
-- by move: H => [= <- <- _]; right; exists l; split => //; left.
-- by apply bind_inv in H as [l [st1 [_ [= <- <- _]]]]; right; exists l; split => //; right.
-- destruct i; simpl in H;
-    first [by apply: (IH _ _ H) | by move: H => [= <- <- _]; left; eexists
-          |by move: H => [= <- <- _]; right; exists l; split => //; left].
-- destruct i; simpl in H;
-    try (by apply bind_inv in H as [lb [st1 [_ [= <- <- _]]]]; right; exists lb; split => //; right);
-    first [by apply: (IH _ _ H) | by move: H => [= <- <- _]; left; eexists].
+set Q := _ \/ _.
+(* no [Kreturn] found: a branch *)
+have Hb : make_branch_2 lbl 0 cont [] st = ((br, cont1), st') -> Q.
+  by rw {}/Q; case: lbl => [l|] [<- <- _]; right; eexists; split => //; [left|right].
+elim: c n => [|i c IH] n //; case: i; try by move=> *; apply: Hb.
+- by move=> l; exact: IH.
+- by move=> m; exact: IH.
+- by rw /Q => m [<- <- _]; left; exists (n + m).
 Qed.
 
 (** The labels and pops before a [Kreturn], with the total slot size. *)
@@ -964,17 +963,11 @@ Lemma make_branch_2_ret lbl n cont c st k cont1 st' :
   make_branch_2 lbl n cont c st = ((Return k, cont1), st') ->
   exists k', ret_drop c = Some k' /\ k = n + k'.
 Proof.
-elim: c lbl n => [|i c IH] [l|] n H.
-- by move: H => [=].
-- by apply bind_inv in H as [l [st1 [_ [=]]]].
-- destruct i; simpl in H; try by [].
-  + by have [k' [E ->]] := IH _ _ H; exists k'; rw /= E.
-  + have [k' [E ->]] := IH _ _ H; exists (n0 + k'); rw /= E; split => //=; lia.
-  + by move: H => [= <- _ _]; exists n0.
-- destruct i; simpl in H; try (by apply bind_inv in H as [lb [st1 [_ [=]]]]).
-  + by have [k' [E ->]] := IH _ _ H; exists k'; rw /= E.
-  + have [k' [E ->]] := IH _ _ H; exists (n0 + k'); rw /= E; split => //=; lia.
-  + by move: H => [= <- _ _]; exists n0.
+elim: c n => [|i c IH] n /=; first by case: lbl.
+case: i => //=; try by case: (lbl).
+- by move=> _ /IH.
+- by move=> m /IH [k' [-> ->]]; exists (m + k'); split => //; lia.
+- by move=> m [<- _ _]; exists m.
 Qed.
 
 Lemma make_branch_spec cont st br cont1 st' :
@@ -1896,7 +1889,7 @@ split => // -[|j] d /= Hj.
   by apply: st_le_funs Le_f _; rw Fe -Hfc; left.
 - have [l1 [st1 [tc [st2 [Hl [Hok1 [Le1 [Le2 [M1 [Ec1 Hin]]]]]]]]]] := Hall _ _ Hj.
   exists l1, st1, tc, st2; split; first exact: Hl. split; first exact: Hok1.
-  split; last by [].
+  split => //.
   exact: st_le_trans (st_le_trans _ _ _ Le_a (st_le_trans _ _ _ Le_b
     (st_le_trans _ _ _ Le_d Le_e))) Le1.
 Qed.
@@ -1951,7 +1944,7 @@ split => // -[|j] d ids b /= Hj.
   by apply: st_le_funs Le_f _; rw Fe Ebd; left.
 - move=> Hb; have [l1 [st1 [bc [st2 [Hl [Hok1 [Le1 [Le2 [M1 [Ec1 Hin]]]]]]]]]] := Hall _ _ _ _ Hj Hb.
   exists l1, st1, bc, st2; split; first exact: Hl. split; first exact: Hok1.
-  split; last by [].
+  split => //.
   exact: st_le_trans (st_le_trans _ _ _ Le_a (st_le_trans _ _ _ Le_b
     (st_le_trans _ _ _ Le_d Le_e))) Le1.
 Qed.

@@ -317,8 +317,7 @@ fix IH 1 => a args stk Hr Hs.
 have [Ha Hargs] := vready_accu_inv _ _ _ Hr.
 have Hs' : Forall (zip_vready k) (match args with [] => stk | _ :: _ => Zapp args :: stk end).
   by case: (args) Hargs => [|v args'] Hargs //; constructor.
-clear Hr Hargs; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' /=;
-  try by [].
+clear Hr Hargs; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' //=.
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
   have [Hr' [_ Hsw]] := aready_switch_inv _ _ _ _ _ _ _ Ha.
   by apply: IH => //; constructor.
@@ -524,7 +523,7 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R sl X h f v /\
     + exact: cofix_fresh_vready. }
 have [w [Hok1 Hy']] := Hw.
 have Hp := reentry_apply ge D (ccode Σ) R sl X h f v k 1 h' r w Hok Hf Hs Haf Hok1.
-exists w; split; last by [].
+exists w; split => //.
 have Hok1' := (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hok1.
 by split => //; apply: (machine_apply_of_ok ge Σ (so_const_gd _ _ _ _ Hok)).
 Qed.

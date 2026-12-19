@@ -105,7 +105,7 @@ case Hpf: (match i with Kpushfields 1 => is_accu_dead l | _ => false end).
 have Hnpf : ~ (exists c, i :: l = Kpushfields 1 :: c /\ is_accu_dead c).
   by move=> [c [[Ei El] Hd]]; subst; rw Hd in Hpf.
 have [W [E [HW0 Hsh]]] := step1_window (i :: l) ltac:(discriminate) Hnpf.
-case: W E HW0 Hsh => [|w W'] E HW0 Hsh; first by [].
+case: W E HW0 Hsh => [|w W'] E HW0 Hsh //.
 have Ew : w = i by case: E.
 subst w.
 have HW : deflabels W' = [] by case: Hsh => [[n [_ ->]]|/deflabels_fusable].

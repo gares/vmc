@@ -37,7 +37,7 @@ have Hs' : Forall (zip_ready Σ k) (match args with [] => stk | _ :: _ => Zapp a
   case: args Hr => [|v args] Hr //. constructor => //=.
   inversion Hr; subst. assumption.
 inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hargs.
-clear Hr; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' /=; try by [].
+clear Hr; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' //=.
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
   all: inversion Ha; subst.
   apply: IH => //. constructor => //.
@@ -187,7 +187,7 @@ move=> Ha Hr Hb; inversion Ha; subst;
   do 2 (split => //); split.
   + eexists; split; first exact: Hwf.
     match goal with Hfc : fix_code _ _ _ _ _ _ _ _, Hwl : is_true (wf_lam _ (Lfix _ _)) |- _ =>
-      by apply: (Sim.vr_fix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfc Hwl) end.
+      by apply: Sim.vr_fix (Hfc) (Hwl) _ end.
   + match goal with Ha : Forall2 _ args ws |- _ => exact: reads_of R sl X h _ _ _ Ha Hfargs end.
 - (* a projection stuck on an accumulator: PROJ's [ATOM_PROJ_TAG] block *)
   inversion Hws as [|? wn ? ? Hn Hnil]; subst. inversion Hnil as [|? a' ? ? Hacc Hnil']; subst.

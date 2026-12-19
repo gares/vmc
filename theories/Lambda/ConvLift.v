@@ -1318,8 +1318,7 @@ Lemma apply_clos_inv ρ n b vs v : apply (Vclos ρ n b) vs v ->
   (exists vs1 vs2 v1, vs = vs1 ++ vs2 /\ vs1 <> [] /\ #|vs1| = n /\ vs2 <> [] /\
      eval (List.rev vs1 ++ ρ) b v1 /\ apply v1 vs2 v).
 Proof.
-inversion 1; subst; [left | right; left | right; right]; first by [].
-  by [].
+inversion 1; subst; [by left | by right; left | right; right].
 by exists vs1, vs2, v1.
 Qed.
 

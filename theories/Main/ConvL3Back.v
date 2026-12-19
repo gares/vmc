@@ -176,7 +176,7 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (branch_st (rs_side g
   - apply: Forall2_app; first by apply/Repr.repr_stack_vals.
     by repeat constructor.
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hsa.
-  - constructor; first by [].
+  - constructor => //.
     do 2 (constructor; first exact: Repr.RInt).
     by rw app_nil_r; apply/Repr.repr_stack_vals.
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hsa. }

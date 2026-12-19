@@ -647,7 +647,7 @@ Lemma junk_sub_idp D k ts w :
   idp (fun j => ~~ ((j <? k) && D (k - 1 - j))) (junk_sub D k ts w).
 Proof.
 move=> m i; rw /shiftP => -[Hi|Hi]; first by rw Upn_lt.
-rw -(@up_Upn m _ i) /up; case: Nat.leb_spec => Hm; last by [].
+rw -(@up_Upn m _ i) /up; case: Nat.leb_spec => // Hm.
 rw /junk_sub; move: Hi; case: andP => // _ _ /=.
 by rw /ren; f_equal; lia.
 Qed.
