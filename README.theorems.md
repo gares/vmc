@@ -301,30 +301,59 @@ take as assumptions.
     ([Main/HaltingTyped.v](theories/Main/HaltingTyped.v),
     [Main/MainL3Typed.v](theories/Main/MainL3Typed.v)).
 
-### The main theorem applied to a real program
+### How the hypotheses of the main theorem are validated
 
-Hypotheses that no program satisfies would make the theorem empty, and no
-proof would show it. [Test/TopApplicable.v](theories/Test/TopApplicable.v)
-applies `vm_conv_sound_same_type` to programs quoted by MetaRocq:
+The hypotheses of [Main/Top.v](theories/Main/Top.v) raise two questions that
+its proof does not answer: can they all hold for a real program, and do they
+describe what Rocq really does?
+
+**They can all hold.** Hypotheses that no program satisfies would make the
+theorem empty. [Test/TopApplicable.v](theories/Test/TopApplicable.v) applies
+`vm_conv_sound_same_type` to programs quoted by MetaRocq:
 
 - `Ring.ring_sound`: code of Rocq's standard library, the normalisation and
-  comparison of two polynomials that the `ring` tactic runs, against `true`
-  ([`vm_ran_check`](theories/Main/VmCheck.v));
+  comparison of two polynomials that the `ring` tactic runs, against `true`;
 - `Fix.fix_sound`: two constants whose values are different fixpoints on
   `nat`, `S (f p)` against `1 + g p` in their recursive case. They are
   compared without being applied, so the test goes under their binders: it
   runs their bodies and the branches of the stuck matches, with `MAKEACCU`
-  as the code of the recursive functions. The memory states and the test
-  are computed in Rocq ([`vm_ran_exec`](theories/Main/VmCheck.v),
-  [`conv3_run_sound`](theories/Test/ConvL3Run.v)).
+  as the code of the recursive functions.
 
-All the hypotheses about the VM, the compiler, the loader and the conversion
-test are proved, by computation. Two are left:
+| Hypothesis | In both tests |
+|---|---|
+| Translation to lambda code and its side conditions (`vr_trans`, `vr_wf`) | computed |
+| The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks |
+| The slot of each constant holds the value of its body (`vr_side`) | computed by a loader, then accepted by a proved checker ([Compile/Link.v](theories/Compile/Link.v)) |
+| The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
+| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`) or the memory model (`Fix`, [Refine/Exec.v](theories/Refine/Exec.v)) |
+| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`); computed by a checker proved sound (`Fix`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
+| `masks_ok`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
+| Both terms are well typed | follows from `wf Σ` |
+| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints |
+| `eta_inv Σ` | **assumed** (see [What is trusted](#what-is-trusted)) |
 
-- `wf Σ`, which MetaRocq cannot prove for an environment with fixpoints,
-  because it takes the guard condition as an axiom. The typing of the two
-  terms follows from it;
-- `eta_inv Σ` (see [What is trusted](#what-is-trusted)).
+**They describe what Rocq does.** The compiler and the conversion test are
+compared with Rocq's own on test terms
+([How the trusted parts are tested](#how-the-trusted-parts-are-tested)). For
+the C code, RefinedC proves that if the interpreter is called in a state that
+satisfies its precondition and returns, the run that `vr_run` and `vr_final`
+assume exists.
+
+**What this does not show:**
+
+- The loader is not compared with the real one. The values it loads are
+  proved right in the model, but no test compares them with the global data
+  of a running VM.
+- The precondition of the C interpreter is not established for these two
+  programs. [`side_pre_co`](theories/Main/Main.v) proves it from decidable
+  checks of the bytecode, but one of them, `depth_ok`
+  ([Machine/Pending.v](theories/Machine/Pending.v)), rejects every program
+  that links a constant whose value is a fixpoint: it only follows the code
+  reachable from the start of the program, and such a value points to the
+  code of the constant.
+- Nor is it proved for the re-entries of the conversion test (applying a
+  closure, running a branch): their runs are part of the hypothesis that
+  `conv3` accepts.
 
 ## Files by layer
 
@@ -476,13 +505,14 @@ What is trusted rather than proved is checked mechanically where possible:
 - **The compiler model.** [scripts/difftest.sh](scripts/difftest.sh)
   extracts the Rocq compiler model and compares its bytecode, and its
   optimiser, with Rocq's `Vmbytegen`, `Vmemitcodes` and `Genlambda.optimize`
-  on a corpus of 243 terms ([tools/difftest/corpus/](tools/difftest/corpus/README.md)).
-  Every term the model handles gives the same code
+  on a corpus of 358 terms ([tools/difftest/corpus/](tools/difftest/corpus/README.md)).
+  Every term the model handles gives the same code (it skips one, which is
+  universe polymorphic)
   ([results](tools/difftest/RESULTS.md)).
 - **The conversion models.** [scripts/convdiff.sh](scripts/convdiff.sh)
   compares an executable version of the L1 test
   ([Lambda/ConvFun.v](theories/Lambda/ConvFun.v), proved sound with respect
-  to `conv_val`) with Rocq's `Vconv` on pairs of terms.
+  to `conv_val`) with Rocq's `Vconv` on 388 pairs of terms.
   [scripts/conv3diff.sh](scripts/conv3diff.sh) does the same for the
   word-level test `conv3`, through its executable version
   [Test/ConvL3Check.v](theories/Test/ConvL3Check.v), against the real
