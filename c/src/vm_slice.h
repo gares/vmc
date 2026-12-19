@@ -6,7 +6,9 @@
 
    Specifications refine the L3 model of theories/Repr/Model.v: a function
    started on a state representing sg ends in a state representing sg2 with
-   [handler prog OP sg sg2]. */
+   [handler prog OP sg sg2]. The one of ACC states its effect instead; the
+   proof of the dispatch loop derives the step of the model from it
+   ([vm_spec_step], theories/Repr/LoopCofix.v). */
 #ifndef VM_SLICE_H
 #define VM_SLICE_H
 #include "vm_state.h"
@@ -96,16 +98,18 @@ void step_ACC6(struct vm_state *s);
 [[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc_n; [vm_in|vm_lookup].")]]
 void step_ACC7(struct vm_state *s);
 
+/* accu = sp[n], where n is the operand at pc; the stack is unchanged. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat}")]]
-[[rc::exists("w : word")]]
-[[rc::ensures("own p : {(L, (pc0 + 1), stk, w, e, x)} @ vm_state",
+[[rc::exists("n : Z", "w : word")]]
+[[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) stk w e x h)]",
-              "{handler (vl_prog L) ACC (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by apply: handler_acc => //; vm_lookup.")]]
+              "{vl_prog L !! Z.to_nat pc0 = Some n}", "{0 ≤ n}",
+              "{stk !! Z.to_nat n = Some w}")]]
+[[rc::tactics("all: try by vm_solve.", "all: try by vm_lookup.")]]
 void step_ACC(struct vm_state *s);
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
