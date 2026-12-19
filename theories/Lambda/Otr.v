@@ -17,9 +17,13 @@
       abstractions (merged or not, after beta-reductions inside) and
       eta-expanded constructors, partially applied or not, and nothing
       else (in particular not the eta-expansion of a variable);
-    - [Llet na d b] is code for an application [mkApps h (pre ++ a :: post)]
-      when [d] is code for [a] and [b] is code for the application with [a]
-      replaced by a fresh variable ([o_let]);
+    - [Llet na d b] is code for a term [t] with a distinguished subterm
+      [a] when [d] is code for [a] and [b] is code for what is left of [t]
+      when [a] is replaced by a fresh variable ([o_let]): [t] is a local
+      definition [tLetIn _ a _ _], possibly applied (the translation, and
+      the optimiser pushing arguments under the [Llet]), or an application
+      with [a] among its arguments (the optimiser beta-reducing)
+      ([let_split]);
     - [Lval c] is code for any constructor tree whose tags are those of [c]
       ([sval_term]);
     - the codomain [Llam ids b] of [Lprod] is code for the body [B] of the
@@ -210,18 +214,37 @@ Qed.
 Lemma Forall2_sred_refl l : Forall2 sred l l.
 Proof. by elim: l => // a l IH; constructor => //; apply: sred_refl. Qed.
 
-Lemma sred_beta na A B a : sred (tApp (tLambda na A B) a) (subst10 a B).
+Lemma inst_subst10 τ a B : inst τ (subst10 a B) = subst10 (inst τ a) (inst (up 1 τ) B).
 Proof.
-move=> Γ τ /=; constructor; apply: red1_red.
-have -> : inst τ (subst10 a B) = subst10 (inst τ a) (inst (up 1 τ) B).
-  rw /subst1 !subst_inst; sigma; apply: inst_ext => -[|i] /=; sigma.
-  all: cbv [subst_compose Up subst_cons shift]; simpl; sigma; try reflexivity.
-exact: red_beta.
+rw /subst1 !subst_inst; sigma; apply: inst_ext => -[|i] /=; sigma.
+all: cbv [subst_compose Up subst_cons shift]; simpl; sigma; try reflexivity.
 Qed.
+
+Lemma sred_beta na A B a : sred (tApp (tLambda na A B) a) (subst10 a B).
+Proof. by move=> Γ τ /=; constructor; apply: red1_red; rw inst_subst10; exact: red_beta. Qed.
+
+Lemma sred_zeta na a A B : sred (tLetIn na a A B) (subst10 a B).
+Proof. by move=> Γ τ /=; constructor; apply: red1_red; rw inst_subst10; exact: red_zeta. Qed.
 
 End Sred.
 
 (** ** The relation *)
+
+(** The application of [h] to [pre], an argument and [post], with the
+    argument replaced by the variable [tRel 0]. *)
+Definition letbody (h : term) (pre post : list term) : term :=
+  mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post).
+
+(** [let_split t a u]: evaluating [t] may start by evaluating its subterm
+    [a], bound to a fresh variable in the rest [u]; [t] reduces to [u]
+    with [a] for this variable ([OtrInst.let_split_sred]) and [a] is well
+    typed when [t] is ([Denote.let_split_wt]: this is why the rule is not
+    stated for any [t] that reduces to an instance of [u], where [a] may
+    have disappeared). *)
+Inductive let_split : term -> term -> term -> Prop :=
+| sp_arg h pre a post : let_split (mkApps h (pre ++ a :: post)) a (letbody h pre post)
+| sp_letin na a A b args :
+    let_split (mkApps (tLetIn na a A b) args) a (mkApps b (map (lift0 1) args)).
 
 Section Otr.
 Context (Σ : global_env).
@@ -297,10 +320,8 @@ Inductive otr : term -> lambda -> Prop :=
     otr A ld -> 0 < #|ids| -> lam_like (#|ids| - 1) B ->
     otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b ->
     otr (tProd na A B) (Lprod ld (Llam ids b))
-| o_let h pre a post na d b :
-    otr a d ->
-    otr (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) b ->
-    otr (mkApps h (pre ++ a :: post)) (Llet na d b)
+| o_let t a u na d b :
+    let_split t a u -> otr a d -> otr u b -> otr t (Llet na d b)
 | o_fix mfix i defs :
     Forall2 (fun d ld => rarg d = lf_rarg ld /\ otr (dtype d) (lf_type ld) /\
                          otr (dbody d) (lf_body ld)) mfix defs ->
@@ -512,14 +533,18 @@ move=> H; remember (Lprod ld lc) as l eqn:E; induction H; try discriminate.
 Qed.
 
 Lemma otr_Llet_inv t na d b : otr t (Llet na d b) ->
-  exists h pre a post, sred Σ t (mkApps h (pre ++ a :: post)) /\ otr a d /\
-    otr (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) b.
+  exists t1 a u, sred Σ t t1 /\ let_split t1 a u /\ otr a d /\ otr u b.
 Proof.
 move=> H; remember (Llet na d b) as l eqn:E; induction H; try discriminate.
-- have [h [pre [a [post [Hr Hrest]]]]] := IHotr E.
-  by exists h, pre, a, post; split => //; apply: sred_trans H Hr.
-- case: E => _ <- <-; exists h, pre, a, post; split => //; exact: sred_refl.
+- have [t2 [a [u [Hr Hrest]]]] := IHotr E.
+  by exists t2, a, u; split => //; apply: sred_trans H Hr.
+- by case: E => _ <- <-; exists t, a, u; split => //; exact: sred_refl.
 Qed.
+
+(** The code of a local definition. *)
+Lemma otr_letin na na' a A t d b :
+  otr a d -> otr t b -> otr (tLetIn na a A t) (Llet na' d b).
+Proof. by move=> Ha Ht; exact: o_let (sp_letin na a A t []) Ha Ht. Qed.
 
 Lemma otr_Lfix_inv t i defs : otr t (Lfix i defs) ->
   exists mfix, sred Σ t (tFix mfix i) /\ otr_defs mfix defs.
@@ -619,6 +644,15 @@ Qed.
 
 (** ** Functions of [n] arguments *)
 
+Lemma subst10_inst_up σ a b : subst10 a (inst (up 1 σ) b) = inst (a ⋅ σ) b.
+Proof.
+have -> : inst (up 1 σ) b = inst (⇑ σ) b.
+  by apply: inst_ext => i; rw (up_Upn i) (Upn_1 σ i).
+rw /subst1 subst_inst inst_assoc; apply: inst_ext => -[|i].
+  by rw /subst_compose /= ?Upn_0 /=; sigma.
+by rw /subst_compose /= ?Upn_0 /=; sigma; rw /subst_compose inst_assoc; sigma.
+Qed.
+
 (** The general form: a function of [n] arguments, instantiated and
     applied to [k] arguments, is a function of [n - k]. *)
 Lemma lam_like_inst_mkApps n t : lam_like n t ->
@@ -633,11 +667,7 @@ elim=> {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u args0 mib oib cdecl tag H
   case: args => [|a args] /=.
     by rw Nat.sub_0_r Eu; apply: ll_lam; have := IH (⇑ σ) []; rw /= Nat.sub_0_r.
   apply: ll_red (sred_mkApps_f _ _ _ args (sred_beta _ _ _ _ _)) _.
-  have -> : subst10 a (inst (up 1 σ) b) = inst (a ⋅ σ) b.
-    rw Eu /subst1 subst_inst inst_assoc; apply: inst_ext => -[|i].
-      by rw /subst_compose /= ?Upn_0 /=; sigma.
-    by rw /subst_compose /= ?Upn_0 /=; sigma; rw /subst_compose inst_assoc; sigma.
-  exact: IH.
+  by rw subst10_inst_up; exact: IH.
 - rw inst_mkApps -mkApps_app /=; case: (Nat.leb_spec #|args| n) => H.
   + by apply: ll_ctor Hi _; rw length_app length_map; lia.
   + have -> : n - #|args| = 0 by lia. exact: ll_zero.

@@ -1,12 +1,16 @@
-(* Differential test of the model's own translation of cofixpoints
-   (theories/Lambda/Translate.v), run by VMCDiff on every term that
-   contains a cofixpoint, after vmcdiff.ml's test.
+(* Differential test of the model's own translation of cofixpoints and
+   local definitions (theories/Lambda/Translate.v), run by VMCDiff on every
+   term that contains a cofixpoint or a [let], itself or in the body of a
+   transparent constant it names (transitively), after vmcdiff.ml's test.
 
    vmcdiff.ml compiles genlambda's lambda term, in which the bodies of the
    cofixpoints are already eta-expanded by [Reduction.eta_expand]
    (genlambda.ml, the [CoFix] case); the model's translation of
-   cofixpoints ([cofix_body_gen], the syntactic [eta_expand_syn]) is not
-   used there. Here the unexpanded Rocq term is quoted to a PCUIC term
+   cofixpoints ([cofix_body_gen], the syntactic [eta_expand_syn]) and of
+   [tLetIn] is not used there. The body of a constant matters through the
+   mask of its unused parameters ([Ctable.ccode]), which the code of the
+   term shows (erased arguments). Here the unexpanded Rocq term is quoted
+   to a PCUIC term
    (convdiff.ml's [quote]: [CoFix] becomes [tCoFix] with each [rarg] the
    number of products of the type, as MetaRocq's quoter sets it), the
    extracted [vm_code_of_term] (translation and optimisation passes)
@@ -21,7 +25,9 @@
                      an applied inductive type or whose body has more
                      leading abstractions than the type has products
                      ([cofix_eta_ok], checked here on the Rocq term), or a
-                     construct that the quoting rejects (e.g. a let-in);
+                     construct that the quoting rejects (e.g. a cast), or
+                     a constant marked [Register Inline], which genlambda
+                     unfolds and MetaRocq's environments do not mark;
    - [KNOWN]         different code, and for some cofixpoint of the term
                      Rocq's [Reduction.eta_expand] differs from the
                      syntactic expansion: the documented deviation of
@@ -37,10 +43,29 @@ open Names
 module M = Vmc_model
 open Vmcdiff
 
-let rec has_cofix (c : Constr.t) : bool =
-  match Constr.kind c with
-  | Constr.CoFix _ -> true
-  | _ -> Constr.fold (fun b c -> b || has_cofix c) false c
+(* Does [p] hold of a subterm of [c], or of a subterm of the body of a
+   transparent constant [c] names, transitively? *)
+let exists_unfolding env (p : Constr.t -> bool) (c : Constr.t) : bool =
+  let seen = ref Cset_env.empty in
+  let rec go c =
+    p c
+    || (match Constr.kind c with
+        | Constr.Const (kn, _) when not (Cset_env.mem kn !seen) ->
+          seen := Cset_env.add kn !seen;
+          (match (Environ.lookup_constant kn env).Declarations.const_body with
+           | Declarations.Def b -> go b
+           | _ -> false)
+        | _ -> false)
+    || Constr.fold (fun b c -> b || go c) false c in
+  go c
+
+let is_tested c = match Constr.kind c with
+  | Constr.CoFix _ | Constr.LetIn _ -> true
+  | _ -> false
+
+let is_inlined env c = match Constr.kind c with
+  | Constr.Const (kn, _) -> (Environ.lookup_constant kn env).Declarations.const_inline_code
+  | _ -> false
 
 (* ------------------------------------------------------------------------ *)
 (* Translate.v's syntactic conditions and [eta_expand_syn], on Rocq terms *)
@@ -138,8 +163,8 @@ type tverdict = TExact | TOk | TOutside of string | TKnown of string | TDiff of 
 let results : (string * tverdict) list ref = ref []
 
 let check name nopen (c : Constr.t) =
-  if has_cofix c then begin
-    let env = Global.env () in
+  let env = Global.env () in
+  if exists_unfolding env is_tested c then begin
     let ctx_rel, body = Term.decompose_lambda_n_decls nopen c in
     let env = Environ.push_rel_context ctx_rel env in
     let kinds = classify env body in
@@ -149,13 +174,15 @@ let check name nopen (c : Constr.t) =
     let details = ref (Pp.mt ()) in
     let verdict =
       try
+        if exists_unfolding env (is_inlined env) body then
+          raise (Outside "a constant marked Register Inline");
         let p = Convdiff.quote q body in
         let sigma = Convdiff.model_env q in
         match M.vm_code_of_term (fst sigma) p with
         | None when outside ->
           TOutside "a cofixpoint whose type is not syntactic products ending in an applied \
                     inductive type, or whose body has more abstractions (cofix_eta_ok)"
-        | None -> TDiff "vm_lambda_of_term rejects the term, whose cofixpoints are in the fragment"
+        | None -> TDiff "vm_lambda_of_term rejects the term, which is in the fragment"
         | Some _ when outside ->
           TDiff "vm_lambda_of_term accepts a cofixpoint outside the fragment (the plugin's \
                  cofix_eta_ok is wrong)"
@@ -194,14 +221,14 @@ let check name nopen (c : Constr.t) =
                          ++ (if ismt !details then mt () else fnl () ++ !details))
   end
 
-(* Prints the summary line (if a cofixpoint was met) and returns the
+(* Prints the summary line (if a cofixpoint or a let was met) and returns the
    names of the failed tests. *)
 let summary () : string list =
   let l = List.rev !results in
   if l <> [] then begin
     let count f = List.length (List.filter (fun (_, v) -> f v) l) in
     Feedback.msg_notice (Pp.str (Printf.sprintf
-      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all deviation), %d unexplained differences"
+      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints or lets: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all deviation), %d unexplained differences"
       (List.length l)
       (count (function TExact -> true | _ -> false))
       (count (function TOk -> true | _ -> false))

@@ -138,9 +138,9 @@ VMCDiff "in_fix_type" (fix d (k : nat) : TT k := match k as k0 return TT k0 with
     kernel's guard checker reduces the body ([whd_all]), so it accepts
     them. The same shapes come from a beta-redex in the body: [simplify]
     turns it into an [Llet] (an argument [Lint] or a block is not
-    substituted); [remove_let] keeps a let used twice. In both cases the
-    model's own translation (Translate.v, no [tLetIn]) reaches them through
-    [Optimize.simplify]. Both shapes are inside [wf_lam] (Compile/SimCompile.v):
+    substituted); [remove_let] keeps a let used twice. The model's own
+    translation (Translate.v) gets the first from [tLetIn], the second
+    through [Optimize.simplify]. Both shapes are inside [wf_lam] (Compile/SimCompile.v):
     - recursive argument 1, one leading lambda ([let_between*]): GRABREC 1 on
       a body of arity 1, then GRAB 0;
     - no leading lambda ([let_before*]): GRABREC, then [GRAB -1], as Rocq 9.3.0/9.3.1 does (all the
