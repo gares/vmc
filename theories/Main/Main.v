@@ -84,9 +84,11 @@
       ([CtableSound.ccode_soundness]: each body is code for the body of its
       constant), [ccode_alias_ok] and [ccode_consts].
     - [Hgdc] (section, [Slice.const_gd_ok ge]): the global data of the
-      constants are not foreign words in field 1 and not [Vinfix] values,
-      as [gd_tailcall] / [gd_noinfix] of Refine/Sim.v require (a constant
-      whose value is a fixpoint is out of the L3 model).
+      constants have no foreign word in field 1, as [gd_tailcall] of
+      Refine/Sim.v requires. The value of a constant may be a fixpoint
+      ([Vinfix]): only the slots MAKESWITCHBLOCK reads must not be one, and
+      compiled code puts switch annotations there ([CodeBound.annot_ok],
+      Compile/Static.v).
     - [Hcs1], [Hcs2] ([const_slots] at [noslot]): the global data that
       the loader puts in the slot of each constant the program names are
       related ([vrel]) to the constant's L1 value: [Vmsymtable]'s linking
@@ -114,7 +116,8 @@
       the caller of the interpreter sets up; to be discharged by a model
       of [Vmbytegen]'s loading and of [Vmsymtable.slot_for_fv].
     - [Hprog_acci] ([prog_acc]: a position of the loaded code holds
-      ACCUMULATE, L3's stand-in for the static [accumulate] code) and
+      ACCUMULATE, L3's stand-in for the static [accumulate] code; the code
+      image ends with one, [Slice.compile_program_acc]) and
       [Hprog_int32_i] ([prog_int32]: the code words are int32; true of the
       C array [vl_prog], a check on the concrete program): the hypotheses
       of the L3 → L2 refinement (Refine/Sim.v).

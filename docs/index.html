@@ -257,10 +257,6 @@ code of the interpreter.
     body and stores the resulting value in the global data; our model of
     the code emission takes the stored value as given, with the hypothesis
     that it is the value of the body.</li>
-  <li>The theorem does not yet apply when the global environment contains a
-    constant defined as a fixpoint, such as addition on natural numbers. The
-    verified interpreter runs such constants, but the hypotheses of the
-    theorem exclude them.</li>
   <li>The C compiler is trusted to agree with the C semantics used by
     RefinedC.</li>
   <li>The theorem has explicit hypotheses: that Rocq loads the compiled code

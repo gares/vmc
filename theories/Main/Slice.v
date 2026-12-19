@@ -106,9 +106,9 @@
     body its accumulator) is stated on this image, so it can hold for
     constants whose value points into their own code (a closure): with
     [ge_link ge = []] the image is the program alone, where it holds only
-    for values with no code pointer. [Hgdc] ([const_gd_ok]) still excludes
-    constants whose value is a fixpoint ([Vinfix]: the L3 model of the
-    global data has no [Infix] pointers).
+    for values with no code pointer. [Hgdc] ([const_gd_ok]) asks that the
+    field 1 of these values is not OCaml data, which holds of the values of
+    the VM, fixpoints ([Vinfix]) included.
 
     ** The C link
 

@@ -19,9 +19,6 @@ down to the C code of the interpreter, verified with
   primitive integers, floats, arrays and strings, and universe instances.
 - The verified interpreter runs inside Rocq 9.3.1. It compiles the Four Color
   Theorem using verified instructions only, 4% slower than the original.
-- The theorem does not yet apply when the environment contains a constant
-  defined as a fixpoint, such as `Nat.add`. The interpreter runs such
-  constants, but the hypotheses of the theorem exclude them.
 - The bytecode compiler and the conversion test, written in OCaml, are ported
   to Rocq by hand. The theorem is about the ports, which are tested against
   the originals.

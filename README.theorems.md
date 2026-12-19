@@ -15,15 +15,6 @@ handlers, `ModelCofix.vm_step_co`, from an initial store of cofixpoint
 cells). The C loop has the cofixpoint handlers: its runs are runs
 of `vm_step_co`, under the precondition `LoopCofix.vm_safe_co`.
 
-**Restriction:** the theorems do not yet apply when Σ contains a constant
-whose compiled body is directly a fixpoint, such as `Nat.add`, even if the
-compared terms do not use it. The loader hypotheses (`side_ok`) then
-contradict each other: `const_slots` says that the constant's slot holds the
-value of its body, a fixpoint, and `const_gd_ok`
-([Main/Slice.v](theories/Main/Slice.v)) excludes fixpoints from the slots.
-Fixpoints inside the compared terms are covered, and the verified C code
-runs constants of both kinds.
-
 ## The main theorem
 
 In words:
@@ -335,7 +326,9 @@ them; the next one says how each is tested.
     `realloc_rocq_stack` does ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)
     checks this on a model of that code).
   - Blocks and bytecode are aligned, and the global `accumulate` points to an
-    `ACCUMULATE` instruction.
+    `ACCUMULATE` instruction. In the VM this is a static array of its own; the memory
+    model has a single code array, so the modelled code image ends with that
+    instruction (`Emit.static_code`).
   - Not modelled: an OCaml exception raised by a signal handler during the
     VM's signal check, and OCaml 5's allocation path (the runtime is OCaml
     4.14).

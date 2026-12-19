@@ -27,7 +27,7 @@
     words are not code pointers), [prog_acc], [prog_int32], the linking of
     the global constants [so_const_slots] ([const_slots] at [noslot])
     and [so_const_gd] ([Slice.const_gd_ok ge]: the global data of the
-    constants are not fixpoint values)), [Hmk] (section, [masks_ok Σ]:
+    constants have no OCaml data in field 1)), [Hmk] (section, [masks_ok Σ]:
     no compiled constant body has a mask, or [Σ] has a constant constructor
     of tag 0), [Hrtbl] (the loader's reloc
     tables are [Σ]'s), [wf_lam] (the compiler's side conditions) and
