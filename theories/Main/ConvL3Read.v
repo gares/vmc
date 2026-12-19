@@ -41,8 +41,8 @@
       global data of each constant the program names is related to its
       L1 value under the table [G] ([so_const_slots], [const_slots]),
       and the global data of the constants of [ge] have no OCaml data in
-      field 1 ([so_const_gd], [Slice.const_gd_ok]; the same for both
-      sides, it is a field for convenience). (The reloc table
+      field 1 ([so_const_gd], [Slice.const_gd_ok]). The two sides
+      may have different environments [ge]. (The reloc table
       of every switch annotation is the one of its inductive type in
       [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_rtbl].)
     - [conv_ready Σ k v]: the L1 value [v] is a value of the fragment the

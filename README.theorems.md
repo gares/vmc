@@ -42,16 +42,20 @@ it assumes:
 - **Translation:** `vm_lambda_of_term Σ (ccode Σ) ti = Some li`, which is the
   translation and optimisation the VM performs. It is defined only on the
   fragment, so it also implies that the term is primitive-free.
-- **Execution:** the bytecode `compile_program ge li` is loaded in a
-  memory-level state `σ0i`. The run `rtc (vm_step_co …) σ0i σ1i` ends in a
-  state that is `final` with result word `ri`. These two facts are the
-  postcondition of the verified C loop
+- **Execution:** the bytecode `compile_program gei li` is loaded in a
+  memory-level state `σ0i`. Each side has its own compiler environment
+  `gei`, because the values of the constants contain code positions that
+  depend on the size of the program; `ge1` and `ge2` need not be related.
+  The run `rtc (vm_step_co …) σ0i σ1i` ends in a state that is `final` with
+  result word `ri`. These two facts are the postcondition of the verified C
+  loop
   [`rocq_interprete_slice`](c/src/vm_loop.c), whose runs are runs of
   `vm_step_co`.
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2` for the problem `pb`.
-- **Loader and environment hypotheses** (`side_ok`, `Hrtbl`, `fv_loaded`,
-  `masks_ok`, `wf_lam`, …): see [What is trusted](#what-is-trusted).
+- **Loader and environment hypotheses** (`side_ok`, `Hrtbl1`, `Hrtbl2`,
+  `fv_loaded`, `masks_ok`, `wf_lam`, …): see
+  [What is trusted](#what-is-trusted).
 
 The conclusion is `∥ pbη pb Σ Γ t1 t2 ∥`
 ([Spec/CumulEta.v](theories/Spec/CumulEta.v)): `Σ ;;; Γ |- t1 =η t2` for
@@ -359,13 +363,14 @@ them; the next one says how each is tested.
   Rocq's axioms for its primitive types.
 - **Explicit hypotheses of the main theorems.** These are not axioms: they
   are premises of the theorems, which a user of the theorems must establish.
-  - **The loader:** the compilation environment agrees with what Rocq's
-    `Vmsymtable` loads, i.e. the reloc tables of matches are those of `Σ`'s
-    inductive types (`Hrtbl`); the foreign keys of sorts, inductive types and
-    constants, and the decoding of atom payloads (`side_ok`); the free
-    variables of `Γ` (`fv_loaded`); the global data slot of each constant
-    (`const_slots`, which [Compile/Link.v](theories/Compile/Link.v) checks
-    by computation for a given table of constants and program); and the
+  - **The loader:** the compilation environment of each side agrees with
+    what Rocq's `Vmsymtable` loads, i.e. the reloc tables of matches are
+    those of `Σ`'s inductive types (`Hrtbl1`, `Hrtbl2`); the foreign keys of
+    sorts, inductive types and constants, and the decoding of atom payloads
+    (`side_ok`); the free variables of `Γ` (`fv_loaded`); the global data
+    slot of each constant (`const_slots`, which
+    [Compile/Link.v](theories/Compile/Link.v) checks by computation for a
+    given table of constants and program); and the
     code fragments `stop` and `popstop_code` of `vm.ml`. The real VM
     allocates `popstop_code n` (`POP n; STOP`) outside the program, but
     `so_popstop` (`side_ok`) asks for it inside the code image, where

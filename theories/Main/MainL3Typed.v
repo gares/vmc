@@ -16,8 +16,9 @@
       (the C runs returned, so L2 stops, so L1 terminates, by L1 progress
       from typing).
 
+    Each side [i] has its own compiler environment [gei] (Top.v says why).
     Remaining hypotheses besides typing and the loading of the two
-    programs: [side_ok] on each side (vm.ml's [stop] / [popstop_code]
+    programs: [side_ok] on each side, with [gei] (vm.ml's [stop] / [popstop_code]
     fragments, the OCaml decoding of atoms (with [so_rel_blk]: [RelKey n]
     is read as [n]; [so_const_norel]: a constant's payload, OCaml's
     [ConstKey kn], is not read as a [RelKey]; [so_const], [so_const_key],
@@ -26,11 +27,11 @@
     the [RelKey n] of the atom table) and [so_fw_code] (foreign
     words are not code pointers), [prog_acc], [prog_int32], the linking of
     the global constants [so_const_slots] ([const_slots] at [noslot])
-    and [so_const_gd] ([Slice.const_gd_ok ge]: the global data of the
+    and [so_const_gd] ([Slice.const_gd_ok gei]: the global data of the
     constants have no OCaml data in field 1)), [Hmk] (section, [masks_ok Σ]:
     no compiled constant body has a mask, or [Σ] has a constant constructor
-    of tag 0), [Hrtbl] (the loader's reloc
-    tables are [Σ]'s), [wf_lam] (the compiler's side conditions) and
+    of tag 0), [Hrtbl1], [Hrtbl2] (the reloc
+    tables of [ge1] and [ge2] are [Σ]'s), [wf_lam] (the compiler's side conditions) and
     [Hconv3] (the L3 test accepts the two words). The L3 test covers
     fixpoints ([conv_fix3]) and constant atoms ([ca3_const]). *)
 
@@ -57,7 +58,7 @@ Import ListNotations.
 Section VMConvL3Typed.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ).
-Variables (ge : glob_env) (D : odec).
+Variables (ge1 ge2 : glob_env) (D : odec).
 Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
 
 (** The value of a well-typed term is ready. *)
@@ -86,19 +87,20 @@ Qed.
 Theorem vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
     ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (P1 := compile_program ge1 l1) (P2 := compile_program ge2 l2)
     (R1 := mk_rside l1 ak1 acc1 fw1 gdp1 stop1 popstop1)
     (R2 := mk_rside l2 ak2 acc2 fw2 gdp2 stop2 popstop2)
     (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HR12 : R_vm Σ Γ t1 t2)
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
-    (Hside1 : side_ok ge D (ccode Σ) R1) (Hside2 : side_ok ge D (ccode Σ) R2)
-    (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
-    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
-    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hfv1 : fv_loaded ge1 ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge2 ak2 W2 l2 (rel_env #|Γ|) envv2)
+    (Hside1 : side_ok ge1 D (ccode Σ) R1) (Hside2 : side_ok ge2 D (ccode Σ) R2)
+    (Hrtbl1 : forall ci, ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hrtbl2 : forall ci, ge_rtbl ge2 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hsto1 : store_invW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
@@ -107,21 +109,23 @@ Theorem vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
     (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
+    (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hmk ge (so_const_gd _ _ _ _ Hside1) (R_vm Σ) (R_vm_vm_inv_of_inv Σ wfΣ Hmono Hinv)
+exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hmk ge1 ge2
+  (so_const_gd _ _ _ _ Hside1) (so_const_gd _ _ _ _ Hside2) (R_vm Σ)
+  (R_vm_vm_inv_of_inv Σ wfΣ Hmono Hinv)
   pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
   ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2
-  (so_const_slots_sl ge D _ R1 noslot W1 Hside1) (so_const_slots_sl ge D _ R2 noslot W2 Hside2)
-  Hsto1 Hsto2 (so_acc ge D _ R1 Hside1) (so_acc ge D _ R2 Hside2)
-  (so_int32 ge D _ R1 Hside1) (so_int32 ge D _ R2 Hside2) Hload1 Hload2 Hgd1 Hgd2
+  (so_const_slots_sl ge1 D _ R1 noslot W1 Hside1) (so_const_slots_sl ge2 D _ R2 noslot W2 Hside2)
+  Hsto1 Hsto2 (so_acc ge1 D _ R1 Hside1) (so_acc ge2 D _ R2 Hside2)
+  (so_int32 ge1 D _ R1 Hside1) (so_int32 ge2 D _ R2 Hside2) Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2
   (fun v1 v2 X1 X2 He1 He2 Hr1 Hr2 =>
-     conv3_refines_typed Σ wfΣ Hmk ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ _ X1 X2 v1 v2 Hconv3
+     conv3_refines_typed Σ wfΣ Hmk ge1 ge2 D R1 R2 Hside1 Hside2 Hrtbl1 Hrtbl2 _ _ _ _ _ _ X1 X2 v1 v2 Hconv3
        Hr1.1 Hr2.1 Hr1.2 Hr2.2 (vready_top Γ t1 T1 l1 v1 Hty1 Htrans1 He1)
        (vready_top Γ t2 T2 l2 v2 Hty2 Htrans2 He2))).
 Qed.
@@ -130,19 +134,20 @@ Qed.
 Theorem vm_conv_sound_l3_typed' pb Γ t1 t2 T1 T2 l1 l2
     ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (P1 := compile_program ge1 l1) (P2 := compile_program ge2 l2)
     (R1 := mk_rside l1 ak1 acc1 fw1 gdp1 stop1 popstop1)
     (R2 := mk_rside l2 ak2 acc2 fw2 gdp2 stop2 popstop2)
     (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
-    (Hside1 : side_ok ge D (ccode Σ) R1) (Hside2 : side_ok ge D (ccode Σ) R2)
-    (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
-    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
-    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hfv1 : fv_loaded ge1 ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge2 ak2 W2 l2 (rel_env #|Γ|) envv2)
+    (Hside1 : side_ok ge1 D (ccode Σ) R1) (Hside2 : side_ok ge2 D (ccode Σ) R2)
+    (Hrtbl1 : forall ci, ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hrtbl2 : forall ci, ge_rtbl ge2 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hsto1 : store_invW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
@@ -151,7 +156,7 @@ Theorem vm_conv_sound_l3_typed' pb Γ t1 t2 T1 T2 l1 l2
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
     (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
+    (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
@@ -159,7 +164,7 @@ exact (vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   Hty1 Hty2 (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT)
-  Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2 Hside1 Hside2 Hrtbl Hsto1 Hsto2 Hload1 Hload2 Hgd1 Hgd2
+  Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2 Hside1 Hside2 Hrtbl1 Hrtbl2 Hsto1 Hsto2 Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv3).
 Qed.
 
@@ -168,19 +173,20 @@ Qed.
 Theorem vm_conv_sound_l3_types pb Γ t1 t2 s1 s2 l1 l2
     ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (P1 := compile_program ge1 l1) (P2 := compile_program ge2 l2)
     (R1 := mk_rside l1 ak1 acc1 fw1 gdp1 stop1 popstop1)
     (R2 := mk_rside l2 ak2 acc2 fw2 gdp2 stop2 popstop2)
     (Hty1 : Σ ;;; Γ |- t1 : tSort s1) (Hty2 : Σ ;;; Γ |- t2 : tSort s2)
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
-    (Hside1 : side_ok ge D (ccode Σ) R1) (Hside2 : side_ok ge D (ccode Σ) R2)
-    (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
-    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
-    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hfv1 : fv_loaded ge1 ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge2 ak2 W2 l2 (rel_env #|Γ|) envv2)
+    (Hside1 : side_ok ge1 D (ccode Σ) R1) (Hside2 : side_ok ge2 D (ccode Σ) R2)
+    (Hrtbl1 : forall ci, ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hrtbl2 : forall ci, ge_rtbl ge2 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hsto1 : store_invW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
@@ -189,7 +195,7 @@ Theorem vm_conv_sound_l3_types pb Γ t1 t2 s1 s2 l1 l2
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
     (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
-    (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
+    (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
@@ -197,7 +203,7 @@ exact (vm_conv_sound_l3_rvm pb Γ t1 t2 (tSort s1) (tSort s2) l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   Hty1 Hty2 (R_vm_types Σ Γ t1 t2 s1 s2 Hty1 Hty2)
-  Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2 Hside1 Hside2 Hrtbl Hsto1 Hsto2 Hload1 Hload2 Hgd1 Hgd2
+  Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2 Hside1 Hside2 Hrtbl1 Hrtbl2 Hsto1 Hsto2 Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv3).
 Qed.
 
