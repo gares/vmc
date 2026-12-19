@@ -78,14 +78,14 @@ Section pre.
   Lemma pre_ENVACC_y op pc stk a e x h σ' :
     op = ENVACC ∨ op = PUSHENVACC →
     handler_y prog acc gdp op (St pc stk a e x h) σ' → c_ok prog op (St pc stk a e x h) →
-    ∃ n be k bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+    ∃ n be k bl, operand prog pc = Some n ∧ 0 ≤ n ∧
       e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat (k + 2 + n) < length bl.(blk_fields))%nat ∧
       2 + n < 2 ^ 31.
   Proof.
     move=> [->|->] Hh Hc; inversion Hh; subst;
       repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end;
       match goal with H : operand _ _ = Some _ |- _ => have Hc' := Hc _ H; case: (operand_inv _ _ _ H) => ? ? end;
-      do 4 eexists; split_and!; try done; by apply: lookup_lt_Some.
+      do 4 eexists; split_and!; try operand_done; by apply: lookup_lt_Some.
   Qed.
 End pre.
 
@@ -144,14 +144,14 @@ Section pre_offset.
   Lemma pre_OFFSETCLOSURE op pc stk a e x h σ' :
     op = OFFSETCLOSURE ∨ op = PUSHOFFSETCLOSURE →
     handler_y prog acc gdp op (St pc stk a e x h) σ' → c_ok prog op (St pc stk a e x h) →
-    ∃ n be k bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧
+    ∃ n be k bl, operand prog pc = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧
       e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧
       0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields)).
   Proof.
     move=> [->|->] Hh Hc; inversion Hh; subst;
       repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end;
       match goal with H : operand _ _ = Some _ |- _ => have Hc' := Hc _ H; case: (operand_inv _ _ _ H) => ? ? end;
-      do 4 eexists; split_and!; try done; lia.
+      do 4 eexists; split_and!; try operand_done; lia.
   Qed.
 
   (** [hy_offsetclosure] and [hy_pushoffsetclosure] with the index of the
@@ -209,7 +209,7 @@ Section pre_grabrec.
 
   Lemma pre_GRABREC pc stk a e x h σ' :
     handler_y prog acc gdp GRABREC (St pc stk a e x h) σ' → c_ok prog GRABREC (St pc stk a e x h) →
-    ∃ rp, 2 ≤ pc ∧ pc + 2 ≤ Z.of_nat (length prog) ∧ prog !! Z.to_nat pc = Some rp ∧ rp + 3 < 2 ^ 31 ∧
+    ∃ rp, 2 ≤ pc ∧ pc + 2 ≤ Z.of_nat (length prog) ∧ operand prog pc = Some rp ∧ rp + 3 < 2 ^ 31 ∧
       0 ≤ x ≤ tagged_max ∧ grabrec_pre h stk e x rp.
   Proof.
     move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hpc [Hlen [Hx [Hrp Htag]]]. inversion Hh; subst;
@@ -249,8 +249,8 @@ Section pre_closurerec.
 
   Lemma pre_CLOSUREREC pc stk a e x h σ' :
     handler_y prog acc gdp CLOSUREREC (St pc stk a e x h) σ' → c_ok prog CLOSUREREC (St pc stk a e x h) →
-    ∃ nf nv st, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some nf ∧ prog !! Z.to_nat (pc + 1) = Some nv ∧
-      prog !! Z.to_nat (pc + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf * 3 + nv < 2 ^ 31 ∧
+    ∃ nf nv st, operand prog pc = Some nf ∧ operand prog (pc + 1) = Some nv ∧
+      operand prog (pc + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf * 3 + nv < 2 ^ 31 ∧
       (Z.to_nat (pc + 3 + 2 * nf) ≤ length prog)%nat ∧
       (Z.to_nat nv ≤ length (if bool_decide (0 < nv)%Z then a :: stk else stk))%nat ∧
       ∀ j, (j < Z.to_nat nf)%nat →
@@ -265,7 +265,7 @@ Section pre_closurerec.
       case: (operand_inv _ _ _ H1) => ? ?; case: (operand_inv _ _ _ H2) => ? ?;
       case: (operand_inv _ _ _ H3) => ? ?; exists f, v, s
     end.
-    split_and!; try done; lia.
+    split_and!; try operand_done; lia.
   Qed.
 End pre_closurerec.
 

@@ -26,7 +26,7 @@ void rocq_cofix_push_args(struct vm_state *s, mlsize_t nargs) {
                           "{vl_prog L1 = vl_prog L}", "{(vl_cap L ≤ vl_cap L1)%nat}", "{vl_atoms L1 = vl_atoms L}",
                           "{vl_code L1 = vl_code L}", "{vl_gdp L1 = vl_gdp L}",
                           "[vl_code L1 ◁ₗ array code_ly (vl_prog L1 `at_type` int i32)]",
-                          "[vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h a) ++ stk) (Z.to_nat k) (length bl.(blk_fields) - 3 - Z.to_nat k))]",
+                          "[vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h a) ++ stk) (truncn k) (length bl.(blk_fields) - 3 - truncn k))]",
                           "{(length stk + length bl.(blk_fields) - 2 + 256 ≤ vl_cap L1)%nat}", "{Z.of_nat (vl_cap L1) < stack_max}",
                           "[heap_own L1 h]")]]
         for (i = 0; i < nargs; i++) sp[i] = Field(accu, i + 3);

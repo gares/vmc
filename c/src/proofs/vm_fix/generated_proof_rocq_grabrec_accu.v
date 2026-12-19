@@ -54,10 +54,10 @@ Section proof_rocq_grabrec_accu.
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(3 ≤ j)%nat⌝ ∗
-        ⌜(j - 3 ≤ Z.to_nat (sz - 3))%nat⌝ ∗
+        ⌜(j - 3 ≤ truncn (sz - 3))%nat⌝ ∗
         ⌜3 ≤ sz⌝ ∗
-        ⌜(Z.to_nat (sz - 3) ≤ length stk)%nat⌝ ∗
-        ⌜∃ c e' x' rest, drop (Z.to_nat (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
+        ⌜(truncn (sz - 3) ≤ length stk)%nat⌝ ∗
+        ⌜∃ c e' x' rest, drop (truncn (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
         (global_with_type "accumulate" Own (&shr (array_ptr (code_ly) (c0) (acc) (n0)))) ∗
         ⌜c0 = vl_code L⌝ ∗
         ⌜n0 = length (vl_prog L)⌝ ∗
@@ -65,7 +65,7 @@ Section proof_rocq_grabrec_accu.
         ⌜0 ≤ (vl_code L).2⌝ ∗
         ⌜(vl_code L).2 + 4 * length (vl_prog L) < max_int i64⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                                    [uninit value_ly; uninit value_ly; a @ vmword (vmlay_set_addr L A)] (take (j - 3) stk) (Z.to_nat (sz - 3) - (j - 3))))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                                    [uninit value_ly; uninit value_ly; a @ vmword (vmlay_set_addr L A)] (take (j - 3) stk) (truncn (sz - 3) - (j - 3))))
     ]> $
       <[ "#3" :=
         ∃ A : gmap blk loc,
@@ -82,10 +82,10 @@ Section proof_rocq_grabrec_accu.
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜(3 ≤ j)%nat⌝ ∗
-        ⌜(j - 3 ≤ Z.to_nat (sz - 3))%nat⌝ ∗
+        ⌜(j - 3 ≤ truncn (sz - 3))%nat⌝ ∗
         ⌜3 ≤ sz⌝ ∗
-        ⌜(Z.to_nat (sz - 3) ≤ length stk)%nat⌝ ∗
-        ⌜∃ c e' x' rest, drop (Z.to_nat (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
+        ⌜(truncn (sz - 3) ≤ length stk)%nat⌝ ∗
+        ⌜∃ c e' x' rest, drop (truncn (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
         (global_with_type "accumulate" Own (&shr (array_ptr (code_ly) (c0) (acc) (n0)))) ∗
         ⌜c0 = vl_code L⌝ ∗
         ⌜n0 = length (vl_prog L)⌝ ∗
@@ -93,7 +93,7 @@ Section proof_rocq_grabrec_accu.
         ⌜0 ≤ (vl_code L).2⌝ ∗
         ⌜(vl_code L).2 + 4 * length (vl_prog L) < max_int i64⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                                    [uninit value_ly; uninit value_ly; a @ vmword (vmlay_set_addr L A)] (take (j - 3) stk) (Z.to_nat (sz - 3) - (j - 3))))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                                    [uninit value_ly; uninit value_ly; a @ vmword (vmlay_set_addr L A)] (take (j - 3) stk) (truncn (sz - 3) - (j - 3))))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

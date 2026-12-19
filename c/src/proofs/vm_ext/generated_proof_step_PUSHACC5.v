@@ -46,6 +46,7 @@ Section proof_step_PUSHACC5.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
     all: try by vm_side.
+    all: try by vm_lookup.
     all: try by apply: hx_pushacc_n; [vm_in|simpl; vm_lookup].
     all: try by vmx_lookup_total.
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.

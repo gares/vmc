@@ -464,21 +464,21 @@ Lemma pre_MAKESWITCHBLOCK_co prog acc gdp pc stk a e x h σ' :
     h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧
     (t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →
        ∃ tofs sofs annot sz bg gbl an,
-       0 ≤ pc + 1 ∧ prog !! Z.to_nat (pc + 1) = Some tofs ∧ prog !! Z.to_nat (pc + 1 + 1) = Some sofs ∧
-       prog !! Z.to_nat (pc + 1 + 2) = Some annot ∧ prog !! Z.to_nat (pc + 1 + 3) = Some sz ∧
+       operand prog (pc + 1) = Some tofs ∧ operand prog (pc + 1 + 1) = Some sofs ∧
+       operand prog (pc + 1 + 2) = Some annot ∧ operand prog (pc + 1 + 3) = Some sz ∧
        0 ≤ annot ∧ 0 ≤ sz ∧ sz + 5 ≤ 2 ^ 31 ∧
        0 ≤ pc + 1 + tofs ≤ Z.of_nat (length prog) ∧ 0 ≤ pc + 1 + 1 + sofs ≤ Z.of_nat (length prog) ∧
        ir_gdata gdp = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧
        (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧
           (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat)) ∧
     (t = Atom_cofix_tag →
-       ∃ sofs f bf k bl c, 0 ≤ pc + 1 ∧ prog !! Z.to_nat (pc + 1 + 1) = Some sofs ∧
+       ∃ sofs f bf k bl c, 0 ≤ pc + 1 ∧ operand prog (pc + 1 + 1) = Some sofs ∧
        0 ≤ pc + 1 + 1 + sofs ≤ Z.of_nat (length prog) ∧ tm = Closure_tag ∧ bm ≠ bat ∧
        afs !! 0%nat = Some f ∧ f = ptr_word bf k ∧ 0 ≤ k ∧ h !! bf = Some bl ∧
        bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1 ∧
        0 ≤ x ≤ tagged_max) ∧
     (t = Atom_cofixevaluated_tag →
-       ∃ sofs r, 0 ≤ pc + 1 ∧ prog !! Z.to_nat (pc + 1 + 1) = Some sofs ∧
+       ∃ sofs r, 0 ≤ pc + 1 ∧ operand prog (pc + 1 + 1) = Some sofs ∧
        0 ≤ pc + 1 + 1 + sofs ≤ Z.of_nat (length prog) ∧ afs !! 1%nat = Some r).
 Proof.
   move=> Hpc Hh [Hc [Hz1 Hz2]]. case: Hh => [ [ [Hh | Hh] | Hh] | Hh].
@@ -486,8 +486,8 @@ Proof.
   - exfalso. inversion Hh; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
   - destruct (pre_MAKESWITCHBLOCK prog acc gdp _ _ _ _ _ _ _ Hh Hc)
       as (tofs & sofs & annot & sz & bm & tm & fm & bat & t & afs & bg & gbl & an &
-          ? & ? & ? & ? & ? & ? & ? & ? & ? & ? & Ea & Hbm & Hfm & Hbat & Ht & Ht1 & Ht2 & Hg & Hgb & Han & Hsz).
-    exists bm, tm, fm, bat, t, afs. split_and!; try done; try lia.
+          ? & ? & ? & ? & ? & ? & ? & ? & ? & Ea & Hbm & Hfm & Hbat & Ht & Ht1 & Ht2 & Hg & Hgb & Han & Hsz).
+    exists bm, tm, fm, bat, t, afs. split_and!; try operand_done; try lia.
     move=> _ _; exists tofs, sofs, annot, sz, bg, gbl, an; split_and!; (done || lia).
   - simpl in Hz1, Hz2. inversion Hh; subst.
     + (* forcing *)
@@ -503,7 +503,7 @@ Proof.
       case: (closure_code_inv _ _ _ Hcl') => bf [k [bl [Ef [Hk [Hbf Hc']]]]].
       have Hne : bm ≠ ba.
       { move=> E. subst ba. rw Hbm' in Hba'. case: Hba' => Et _. tag_absurd. }
-      exists bm, tm, fm, ba, Atom_cofix_tag, fa. split_and!; try done; try tag_absurd.
+      exists bm, tm, fm, ba, Atom_cofix_tag, fa. split_and!; try operand_done; try tag_absurd.
       all: first [ (move=> E; exfalso; exact: (E eq_refl))
                  | (move=> E; exfalso; move: E; tag_absurd)
                  | (move=> _; exists sofs, f, bf, k, bl, c; split_and!; (done || lia)) ].
@@ -515,7 +515,7 @@ Proof.
           rename Hfa into Hfa'
       end.
       have Hsb := Hz1 _ Hso. case: (operand_inv _ _ _ Hso) => _ Hl.
-      exists bm, tm, fm, ba, Atom_cofixevaluated_tag, fa. split_and!; try done; try tag_absurd.
+      exists bm, tm, fm, ba, Atom_cofixevaluated_tag, fa. split_and!; try operand_done; try tag_absurd.
       all: first [ (move=> _ E; exfalso; exact: (E eq_refl))
                  | (move=> E; exfalso; move: E; tag_absurd)
                  | (move=> _; exists sofs, r; split_and!; (done || lia)) ].
@@ -525,14 +525,14 @@ Lemma pre_PROJ_co prog acc gdp pc stk a e x h σ' :
   0 ≤ pc →
   handler_co prog acc gdp PROJ (St (pc + 1) stk a e x h) σ' →
   c_ok_co prog PROJ (St (pc + 1) stk a e x h) →
-  ∃ n b tg fs, 0 ≤ pc + 1 ∧ prog !! Z.to_nat (pc + 1) = Some n ∧ 0 ≤ n ∧ a = WPtr b ∧
+  ∃ n b tg fs, operand prog (pc + 1) = Some n ∧ 0 ≤ n ∧ a = WPtr b ∧
     h !! b = Some (Block tg fs) ∧ 0 ≤ tg < 256 ∧ proj_pre_co h b tg fs n (pc + 1) x.
 Proof.
   move=> Hpc Hh [Hc [[n [Hn Hn0]] Hz2]]. case: Hh => [ [ [Hh | Hh] | Hh] | Hh].
   - exfalso. inversion Hh; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
   - exfalso. inversion Hh; subst; repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
-  - destruct (pre_PROJ prog acc gdp _ _ _ _ _ _ _ Hh Hc) as (n' & b & tg & fs & ? & Hl & ? & Ea & Hb & Ht & HP1 & HP2).
-    exists n', b, tg, fs. do 6 (split; first done). split; first done.
+  - destruct (pre_PROJ prog acc gdp _ _ _ _ _ _ _ Hh Hc) as (n' & b & tg & fs & Hl & ? & Ea & Hb & Ht & HP1 & HP2).
+    exists n', b, tg, fs. do 5 (split; first done). split; first done.
     move=> E. case: (HP2 E) => bat [t [afs [? [? [? [Hc1 Hc2]]]]]].
     exists bat, t, afs. do 3 (split; first done).
     split; move=> ?; contradiction.
@@ -549,7 +549,7 @@ Proof.
       case: (closure_code_inv _ _ _ Hcl') => bf [k [bl [Ef [Hk [Hbf Hc']]]]].
       have Hne : bm ≠ ba.
       { move=> E. subst ba. rw Hbm' in Hba'. case: Hba' => Et _. tag_absurd. }
-      exists n, bm, Closure_tag, fm. do 6 (split; first (done || lia || (unfold Closure_tag; lia))).
+      exists n, bm, Closure_tag, fm. do 5 (split; first (done || lia || (unfold Closure_tag; lia))).
       split; first (move=> E; exfalso; exact: (E eq_refl)).
       move=> _. exists ba, Atom_cofix_tag, fa. do 2 (split; first done).
       split; first (unfold Atom_cofix_tag; lia).
@@ -561,7 +561,7 @@ Proof.
         Hba : h !! ?ba = Some (Block Atom_cofixevaluated_tag ?fa), Hfa : ?fa !! 1%nat = Some ?r |- _ =>
           rename Hbm into Hbm'; rename Hfm into Hfm'; rename Hba into Hba'; rename Hfa into Hfa'
       end.
-      exists n, bm, Closure_tag, fm. do 6 (split; first (done || lia || (unfold Closure_tag; lia))).
+      exists n, bm, Closure_tag, fm. do 5 (split; first (done || lia || (unfold Closure_tag; lia))).
       split; first (move=> E; exfalso; exact: (E eq_refl)).
       move=> _. exists ba, Atom_cofixevaluated_tag, fa. do 2 (split; first done).
       split; first (unfold Atom_cofixevaluated_tag; lia).
@@ -572,7 +572,7 @@ Qed.
 
 Lemma pre_SETFIELD_co prog acc gdp pc stk a e x h σ' :
   handler_co prog acc gdp SETFIELD (St pc stk a e x h) σ' →
-  ∃ n b bl w rest, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+  ∃ n b bl w rest, operand prog pc = Some n ∧ 0 ≤ n ∧
     a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat ∧ stk = w :: rest.
 Proof.
   case=> [ [ [Hh | Hh] | Hh] | Hh]; inversion Hh; subst;
@@ -589,8 +589,8 @@ Lemma pre_CLOSURECOFIX_co prog acc gdp cap σ0 L pc stk a e x h σ' :
   0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number CLOSURECOFIX)) →
   handler_co prog acc gdp CLOSURECOFIX (St (pc + 1) stk a e x h) σ' →
   c_ok_co prog CLOSURECOFIX (St (pc + 1) stk a e x h) →
-  ∃ nf nv st, 0 ≤ pc + 1 ∧ prog !! Z.to_nat (pc + 1) = Some nf ∧ prog !! Z.to_nat (pc + 1 + 1) = Some nv ∧
-    prog !! Z.to_nat (pc + 1 + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf + nv + 3 < 2 ^ 31 ∧
+  ∃ nf nv st, operand prog (pc + 1) = Some nf ∧ operand prog (pc + 1 + 1) = Some nv ∧
+    operand prog (pc + 1 + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf + nv + 3 < 2 ^ 31 ∧
     (Z.to_nat (pc + 1 + 3 + 2 * nf) ≤ length prog)%nat ∧
     (Z.to_nat nv ≤ length (if bool_decide (0 < nv)%Z then a :: stk else stk))%nat ∧
     (Z.to_nat nf + 8 ≤ stack_free L stk)%nat ∧
@@ -670,7 +670,10 @@ Ltac vm_loop_pre :=
                 | PUSHENVACCMANY => have := safe_cap_PUSHENVACCMANY _ _ _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl
                 end;
                 (* as the side-condition solvers normalize the goal *)
-                rw ?length_app ?length_take ?length_drop ?length_cons => ?; lia
+                let E1 := fresh "E1" in let E2 := fresh "E2" in
+                assert (E1 : Z.to_nat (pc + 1) = (Z.to_nat pc + 1)%nat) by lia;
+                assert (E2 : Z.to_nat (pc + 1 + 1) = (Z.to_nat pc + 1 + 1)%nat) by lia;
+                rw ?E2 ?E1 ?length_app ?length_take ?length_drop ?length_cons => ?; lia
             end ]
     | _ =>
         first
@@ -726,7 +729,12 @@ Ltac vm_pc_nonneg :=
 Ltac vm_bump :=
   first [ rw /op_size /check_bump /stack_threshold /=; rw ?Nat.ltb_irrefl;
           rw ?length_app ?length_cons ?length_drop ?length_take ?length_map /=; lia
-        | eapply bump_ensure; [vm_pc_nonneg | eassumption | rw /stack_threshold; lia | simpl; lia]
+        | eapply bump_ensure;
+            [ vm_pc_nonneg
+            | (* the operand, read at an equal position *)
+              match goal with H : ?l !! ?i = Some _ |- ?l !! ?j = Some _ =>
+                let E := fresh "E" in assert (E : j = i) by lia; rw E; exact H end
+            | rw /stack_threshold; lia | simpl; lia ]
         | eapply bump_force; [first [by left | by right] | eassumption | eassumption] ].
 
 (** The bound on the capacity of the current layout: in [vm_mem]. *)
@@ -772,7 +780,7 @@ Ltac vm_reach_step :=
   end.
 Ltac vm_loop_post :=
   vm_prog_eq;
-  first [ congruence
+  first [ congruence | vm_stack_refl
         | (* STOP: the state before the fetch is final *)
           match goal with
           | |- final _ _ _ => split; [apply: operand_lookup; [vm_pc_nonneg|eassumption] | done]

@@ -71,13 +71,13 @@ void rocq_grabrec_partial(struct vm_state *s) {
             [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
                            "i : {Z.of_nat k} @ int<u64>", "num_args : {1 + x} @ int<u64>")]]
             [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]", "{0 ≤ x ≤ tagged_max}", "{3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))}",
-                              "{∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest}",
+                              "{∃ c e' x' rest, drop (truncn (1 + x)) stk = WRet c :: e' :: WInt x' :: rest}",
                               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                              "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
+                              "{(k ≤ truncn (1 + x))%nat}", "{(truncn (1 + x) ≤ length stk)%nat}",
                               "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
                               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
                                   (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;\
-                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k))]")]]
+                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (truncn (1 + x) - k))]")]]
             for (i = 0; i < num_args; i++) Field(accu, i + 3) = sp[i];
           } else {
             accu = caml_alloc_shr(num_args + 3, Closure_tag);
@@ -86,13 +86,13 @@ void rocq_grabrec_partial(struct vm_state *s) {
             [[rc::inv_vars("s : p @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr b, e, x)} @ vm_state>",
                            "i : {Z.of_nat k} @ int<u64>", "num_args : {1 + x} @ int<u64>")]]
             [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)]", "{0 ≤ x ≤ tagged_max}", "{3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))}",
-                              "{∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest}",
+                              "{∃ c e' x' rest, drop (truncn (1 + x)) stk = WRet c :: e' :: WInt x' :: rest}",
                               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                              "{(k ≤ Z.to_nat (1 + x))%nat}", "{(Z.to_nat (1 + x) ≤ length stk)%nat}",
+                              "{(k ≤ truncn (1 + x))%nat}", "{(truncn (1 + x) ≤ length stk)%nat}",
                               "[block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag]",
                               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
                                   (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;\
-                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k))]")]]
+                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (truncn (1 + x) - k))]")]]
             for (i = 0; i < num_args; i++) caml_initialize(&Field(accu, i + 3), sp[i]);
           }
           /* ORIG: Code_val(accu) = pc - 3; */ /* Point to the preceding RESTART instr. */
@@ -168,14 +168,14 @@ void rocq_grabrec_accu(struct vm_state *s, mlsize_t sz) {
                              "block : {WPtr b} @ vmword<{vmlay_set_addr L A}>")]]
               [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (j - 3) stk) a e x h2)]",
                                 "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                                "{(3 ≤ j)%nat}", "{(j - 3 ≤ Z.to_nat (sz - 3))%nat}", "{3 ≤ sz}", "{(Z.to_nat (sz - 3) ≤ length stk)%nat}",
-                                "{∃ c e' x' rest, drop (Z.to_nat (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest}",
+                                "{(3 ≤ j)%nat}", "{(j - 3 ≤ truncn (sz - 3))%nat}", "{3 ≤ sz}", "{(truncn (sz - 3) ≤ length stk)%nat}",
+                                "{∃ c e' x' rest, drop (truncn (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest}",
                                 "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
                                 "{n0 = length (vl_prog L)}", "{(0 < length (vl_prog L))%nat}", "{0 ≤ (vl_code L).2}",
                                 "{(vl_code L).2 + 4 * length (vl_prog L) < max_int i64}",
                                 "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
                                 "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
-                                    [uninit value_ly; uninit value_ly; a @ vmword (vmlay_set_addr L A)] (take (j - 3) stk) (Z.to_nat (sz - 3) - (j - 3)))]")]]
+                                    [uninit value_ly; uninit value_ly; a @ vmword (vmlay_set_addr L A)] (take (j - 3) stk) (truncn (sz - 3) - (j - 3)))]")]]
               /* ORIG: for (i = 3; i < sz; ++i) Field(block, i) = *sp++; */
               for (i = 3; i < sz; ++i) { Field(block, i) = *sp; sp++; }
             } else {
@@ -187,14 +187,14 @@ void rocq_grabrec_accu(struct vm_state *s, mlsize_t sz) {
                              "block : {WPtr b} @ vmword<{vmlay_set_addr L A}>")]]
               [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (j - 3) stk) a e x h2)]",
                                 "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                                "{(3 ≤ j)%nat}", "{(j - 3 ≤ Z.to_nat (sz - 3))%nat}", "{3 ≤ sz}", "{(Z.to_nat (sz - 3) ≤ length stk)%nat}",
-                                "{∃ c e' x' rest, drop (Z.to_nat (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest}",
+                                "{(3 ≤ j)%nat}", "{(j - 3 ≤ truncn (sz - 3))%nat}", "{3 ≤ sz}", "{(truncn (sz - 3) ≤ length stk)%nat}",
+                                "{∃ c e' x' rest, drop (truncn (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest}",
                                 "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
                                 "{n0 = length (vl_prog L)}", "{(0 < length (vl_prog L))%nat}", "{0 ≤ (vl_code L).2}",
                                 "{(vl_code L).2 + 4 * length (vl_prog L) < max_int i64}",
                                 "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
                                 "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
-                                    [uninit value_ly; uninit value_ly; a @ vmword (vmlay_set_addr L A)] (take (j - 3) stk) (Z.to_nat (sz - 3) - (j - 3)))]")]]
+                                    [uninit value_ly; uninit value_ly; a @ vmword (vmlay_set_addr L A)] (take (j - 3) stk) (truncn (sz - 3) - (j - 3)))]")]]
               /* ORIG: for (i = 3; i < sz; ++i) caml_initialize(&Field(block, i), *sp++); */
               for (i = 3; i < sz; ++i) { caml_initialize(&Field(block, i), *sp); sp++; }
             }
@@ -263,12 +263,12 @@ void rocq_closurerec_types(struct vm_state *s, int nfuncs) {
                        "s : ps @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr bt, e, x)} @ vm_state>")]]
         [[rc::constraints("[vm_state_ptr ps]", "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x h2)]",
                           "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bt = None}", "{bt ∈ dom A}",
-                          "{(k ≤ Z.to_nat nf)%nat}", "{0 < nf}", "{0 ≤ pc0}",
-                          "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-                          "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+                          "{(k ≤ truncn nf)%nat}", "{0 < nf}", "{0 ≤ pc0}",
+                          "{(truncn (pc0 + nf) ≤ length (vl_prog L))%nat}",
+                          "{∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
                           "[block_hdr (addr_of (vmlay_set_addr L A) bt) nf Abstract_tag]",
                           "[addr_of (vmlay_set_addr L A) bt ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) []\
-                              (take k (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))) (Z.to_nat nf - k))]")]]
+                              (take k (WCode <$> lbls_at (vl_prog L) pc0 (truncn nf))) (truncn nf - k))]")]]
         for(i = 0; i < nfuncs; i++) {
           Field(accu,i) = (value)(pc+pc[i]);
         }
@@ -303,15 +303,15 @@ value *rocq_closurerec_funs(struct vm_state *s, int nfuncs, int nvars, value *p)
         p++;
         [[rc::exists("k : nat")]]
         [[rc::inv_vars("i : {Z.of_nat k} @ int<i32>",
-                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * Z.of_nat k - 1)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * Z.of_nat k - 1}, {Z.to_nat (nf * 3 + nv)}>>")]]
+                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * Z.of_nat k - 1)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * Z.of_nat k - 1}, {truncn (nf * 3 + nv)}>>")]]
         [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
                           "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}",
-                          "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-                          "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+                          "{0 ≤ pc0}", "{(truncn (pc0 + nf) ≤ length (vl_prog L))%nat}",
+                          "{∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
                           "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
-                          "{(1 ≤ k ≤ Z.to_nat nf)%nat}",
+                          "{(1 ≤ k ≤ truncn nf)%nat}",
                           "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
-                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * k - 1) stk 0 (Z.to_nat nv) w)]")]]
+                              (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * k - 1) stk 0 (truncn nv) w)]")]]
         for (i = 1; i < nfuncs; i++) {
           /* ORIG: *p++ = Make_header(i * 3, Infix_tag, 0); */ /* color irrelevant. */
           *p = Make_header(i * 3, Infix_tag, 0);
@@ -335,22 +335,22 @@ void rocq_closurerec_fvs(struct vm_state *s, value *p, int nfuncs, int nvars) {
           [[rc::exists("j : nat")]]
           [[rc::inv_vars("i : {Z.of_nat j} @ int<i32>",
                        "s : ps @ &own<{(vmlay_set_addr L A, pc0, drop j stk, WPtr bc, e, x)} @ vm_state>",
-                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1 + Z.of_nat j}, {Z.to_nat (nf * 3 + nv)}>>")]]
+                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1 + Z.of_nat j}, {truncn (nf * 3 + nv)}>>")]]
           [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)]",
-                          "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat nv ≤ length stk)%nat}", "{(j ≤ Z.to_nat nv)%nat}",
+                          "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}", "{(truncn nv ≤ length stk)%nat}", "{(j ≤ truncn nv)%nat}",
                           "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
-                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk j (Z.to_nat nv) w)]")]]
+                              (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk j (truncn nv) w)]")]]
           /* ORIG: for (i = 0; i < nvars; i++) *p++ = *sp++; */
           for (i = 0; i < nvars; i++) { *p = *sp; p++; sp++; }
         } else {
           [[rc::exists("j : nat")]]
           [[rc::inv_vars("i : {Z.of_nat j} @ int<i32>",
                        "s : ps @ &own<{(vmlay_set_addr L A, pc0, drop j stk, WPtr bc, e, x)} @ vm_state>",
-                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1 + Z.of_nat j}, {Z.to_nat (nf * 3 + nv)}>>")]]
+                       "p : {addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1 + Z.of_nat j}, {truncn (nf * 3 + nv)}>>")]]
           [[rc::constraints("[vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)]",
-                          "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat nv ≤ length stk)%nat}", "{(j ≤ Z.to_nat nv)%nat}",
+                          "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}", "{(truncn nv ≤ length stk)%nat}", "{(j ≤ truncn nv)%nat}",
                           "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
-                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk j (Z.to_nat nv) w)]")]]
+                              (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk j (truncn nv) w)]")]]
           /* ORIG: for (i = 0; i < nvars; i++) caml_initialize(p++, *sp++); */
           for (i = 0; i < nvars; i++) { caml_initialize(p, *sp); p++; sp++; }
         }

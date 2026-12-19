@@ -50,7 +50,7 @@ Proof. rw /operand. by case_bool_decide. Qed.
 (** The preconditions of the C handlers ([c/src/vm_slice.c]). *)
 Lemma pre_GRAB prog pc0 stk a e x h σ' :
   handler prog GRAB (St pc0 stk a e x h) σ' → c_ok prog GRAB (St pc0 stk a e x h) →
-  ∃ req, 2 ≤ pc0 ∧ prog !! Z.to_nat pc0 = Some req ∧ 0 ≤ x ≤ tagged_max ∧
+  ∃ req, 2 ≤ pc0 ∧ operand prog pc0 = Some req ∧ 0 ≤ x ≤ tagged_max ∧
     (x < req → 0 ≤ x ∧ ∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest).
 Proof.
   move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hpc Hx. vm_inv Hh;
@@ -81,8 +81,8 @@ End closure.
 
 Lemma pre_CLOSURE prog pc0 stk a e x h σ' :
   handler prog CLOSURE (St pc0 stk a e x h) σ' → c_ok prog CLOSURE (St pc0 stk a e x h) →
-  ∃ nv ofs, 0 ≤ pc0 ∧ prog !! Z.to_nat pc0 = Some nv ∧
-    prog !! Z.to_nat (pc0 + 1) = Some ofs ∧ 0 ≤ nv ∧ 2 + nv < 2 ^ 31 ∧
+  ∃ nv ofs, operand prog pc0 = Some nv ∧
+    operand prog (pc0 + 1) = Some ofs ∧ 0 ≤ nv ∧ 2 + nv < 2 ^ 31 ∧
     0 ≤ pc0 + 1 + ofs ≤ Z.of_nat (length prog) ∧
     (Z.to_nat nv ≤ length (if bool_decide (nv > 0)%Z then a :: stk else stk))%nat.
 Proof.
@@ -157,14 +157,14 @@ Proof. move=> -> Hbe ? Hd ?. rw -drop_drop Hd /=. exact: h_accumulate. Qed.
 (** ** MAKEBLOCK *)
 Lemma pre_MAKEBLOCK prog pc0 stk a e x h σ' :
   handler prog MAKEBLOCK (St pc0 stk a e x h) σ' → c_ok prog MAKEBLOCK (St pc0 stk a e x h) →
-  ∃ ws tag, 0 ≤ pc0 ∧ prog !! Z.to_nat pc0 = Some ws ∧ prog !! Z.to_nat (pc0 + 1) = Some tag ∧
+  ∃ ws tag, operand prog pc0 = Some ws ∧ operand prog (pc0 + 1) = Some tag ∧
     0 ≤ ws ∧ 0 ≤ tag < 256 ∧ (Z.to_nat ws - 1 ≤ length stk)%nat.
 Proof.
   move=> Hh Hc. rw /c_ok /= in Hc. vm_inv Hh;
     match goal with H1 : operand prog _ = Some ?n, H2 : operand prog (_ + 1) = Some ?t |- _ =>
       let Ht := fresh "Ht" in
       have Ht := Hc t H2; case: (operand_Some _ _ _ H1) => ??; case: (operand_Some _ _ _ H2) => ??;
-      exists n, t end; (split; [done|]); (split; [done|]); (split; [done|]); simpl; lia.
+      exists n, t end; (split; [done|]); (split; [done|]); simpl; lia.
 Qed.
 
 (** Both cases, in the form of the C post-condition. *)

@@ -44,6 +44,7 @@ Section proof_step_GETFIELD1.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_GETFIELD1" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_env_lookup.
     all: try by vm_solve.
     all: try by vm_side.
     all: try by apply: hx_getfield_n; [vm_in|done|eassumption|vm_lookup].

@@ -24,12 +24,12 @@ Definition switch_pre (prog : list Z) (pc sizes : Z) (a : word) (h : gmap blk bl
 
 Lemma pre_SWITCH prog pc0 stk a e x h σ' :
   handler prog SWITCH (St pc0 stk a e x h) σ' → c_ok prog SWITCH (St pc0 stk a e x h) →
-  ∃ sizes, 0 ≤ pc0 ∧ prog !! Z.to_nat pc0 = Some sizes ∧ 0 ≤ sizes ∧ switch_pre prog pc0 sizes a h.
+  ∃ sizes, operand prog pc0 = Some sizes ∧ 0 ≤ sizes ∧ switch_pre prog pc0 sizes a h.
 Proof.
   move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hsz [Hat [Htag Hjmp]].
   have Hj := Hjmp _ Hh. vm_inv Hh;
     match goal with H : operand prog ?p = Some ?s |- _ => is_var p;
-      case: (operand_Some _ _ _ H) => ??; exists s; split; [done|]; split; [done|];
+      case: (operand_Some _ _ _ H) => ??; exists s; split; [done|];
       split; [by apply: Hsz|] end.
   - (* block *)
     match goal with H : operand prog (pc0 + 1 + _ + _) = Some ?o |- _ =>

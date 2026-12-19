@@ -52,12 +52,12 @@ Section proof_rocq_closurecofix_shr.
         ⌜b ∈ dom A⌝ ∗
         ⌜nf = Z.of_nat (length ws1)⌝ ∗
         ⌜0 ≤ nv⌝ ∗
-        ⌜(Z.to_nat nv ≤ length ws2)%nat⌝ ∗
+        ⌜(truncn nv ≤ length ws2)%nat⌝ ∗
         ⌜sz = (nf + nv + 3)%Z⌝ ∗
         ⌜sz ≤ max_int i32⌝ ∗
         ⌜nf + 1 ≤ k ≤ nf + nv + 1⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (cofix_ctys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (Z.to_nat (k - nf - 1)) ws2) (Z.to_nat (nf + nv + 1 - k)) (w @ vmword (vmlay_set_addr L A))))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (cofix_ctys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (truncn (k - nf - 1)) ws2) (truncn (nf + nv + 1 - k)) (w @ vmword (vmlay_set_addr L A))))
     ]> $
       <[ "#1" :=
         ∃ A : gmap blk loc,
@@ -76,12 +76,12 @@ Section proof_rocq_closurecofix_shr.
         ⌜b ∈ dom A⌝ ∗
         ⌜nf = Z.of_nat (length ws1)⌝ ∗
         ⌜0 ≤ nv⌝ ∗
-        ⌜(Z.to_nat nv ≤ length ws2)%nat⌝ ∗
+        ⌜(truncn nv ≤ length ws2)%nat⌝ ∗
         ⌜sz = (nf + nv + 3)%Z⌝ ∗
         ⌜sz ≤ max_int i32⌝ ∗
         ⌜(k ≤ length ws1)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k ws1) (Z.to_nat sz - 2 - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k ws1) (truncn sz - 2 - k)))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

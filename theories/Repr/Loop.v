@@ -116,47 +116,50 @@ Section pre_slice.
 
   Lemma pre_ACC pc stk a e x h σ' :
     handler prog ACC (St pc stk a e x h) σ' →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat.
-  Proof. move=> Hh. pre_inv0. eexists; split_and!; try done. by apply: lookup_lt_Some. Qed.
+    ∃ n, operand prog pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat.
+  Proof.
+    move=> Hh. pre_inv0. eexists; split_and!; try operand_done.
+    by apply: lookup_lt_Some.
+  Qed.
 
   Lemma pre_MAKEBLOCK1 pc stk a e x h σ' :
     handler prog MAKEBLOCK1 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK1 (St pc stk a e x h) →
-    ∃ tag, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some tag ∧ 0 ≤ tag < 256.
+    ∃ tag, operand prog pc = Some tag ∧ 0 ≤ tag < 256.
   Proof.
-    move=> Hh Hc. pre_inv0. use_cok Hc => ?. eexists; split_and!; try done; lia.
+    move=> Hh Hc. pre_inv0. use_cok Hc => ?. eexists; split_and!; try operand_done; lia.
   Qed.
 
   Lemma pre_MAKEBLOCK2 pc stk a e x h σ' :
     handler prog MAKEBLOCK2 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK2 (St pc stk a e x h) →
-    ∃ tag w1 stk', 0 ≤ pc ∧ prog !! Z.to_nat pc = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: stk'.
+    ∃ tag w1 stk', operand prog pc = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: stk'.
   Proof.
     move=> Hh Hc. pre_inv0. destruct stk as [|w1 stk]; [simpl in *; lia|].
-    use_cok Hc => ?. do 3 eexists; split_and!; try done; lia.
+    use_cok Hc => ?. do 3 eexists; split_and!; try operand_done; lia.
   Qed.
 
   Lemma pre_MAKEBLOCK3 pc stk a e x h σ' :
     handler prog MAKEBLOCK3 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK3 (St pc stk a e x h) →
-    ∃ tag w1 w2 stk', 0 ≤ pc ∧ prog !! Z.to_nat pc = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: w2 :: stk'.
+    ∃ tag w1 w2 stk', operand prog pc = Some tag ∧ 0 ≤ tag < 256 ∧ stk = w1 :: w2 :: stk'.
   Proof.
     move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 stk]]; [simpl in *; lia..|].
-    use_cok Hc => ?. do 4 eexists; split_and!; try done; lia.
+    use_cok Hc => ?. do 4 eexists; split_and!; try operand_done; lia.
   Qed.
 
   Lemma pre_MAKEBLOCK4 pc stk a e x h σ' :
     handler prog MAKEBLOCK4 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK4 (St pc stk a e x h) →
-    ∃ tag w1 w2 w3 stk', 0 ≤ pc ∧ prog !! Z.to_nat pc = Some tag ∧ 0 ≤ tag < 256 ∧
+    ∃ tag w1 w2 w3 stk', operand prog pc = Some tag ∧ 0 ≤ tag < 256 ∧
       stk = w1 :: w2 :: w3 :: stk'.
   Proof.
     move=> Hh Hc. pre_inv0. destruct stk as [|w1 [|w2 [|w3 stk]]]; [simpl in *; lia..|].
-    use_cok Hc => ?. do 5 eexists; split_and!; try done; lia.
+    use_cok Hc => ?. do 5 eexists; split_and!; try operand_done; lia.
   Qed.
 
   Lemma pre_APPLY pc stk a e x h σ' :
     handler prog APPLY (St pc stk a e x h) σ' → c_ok prog APPLY (St pc stk a e x h) →
-    ∃ n b k bl c, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 < n ∧
+    ∃ n b k bl c, operand prog pc = Some n ∧ 0 < n ∧
       a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c).
   Proof.
-    move=> Hh Hc. pre_inv0. use_cok Hc => ?. do 5 eexists; split_and!; try done.
+    move=> Hh Hc. pre_inv0. use_cok Hc => ?. do 5 eexists; split_and!; try operand_done.
   Qed.
 
   Lemma pre_APPLY1 pc stk a e x h σ' :
@@ -197,16 +200,16 @@ Section pre_slice.
 
   Lemma pre_RETURN pc stk a e x h σ' :
     handler prog RETURN (St pc stk a e x h) σ' →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat ∧
+    ∃ n, operand prog pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat ∧
       (0 < x → ∃ b k bl c, a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧
          bl.(blk_fields) !! Z.to_nat k = Some (WCode c)) ∧
       (x ≤ 0 → ∃ c e' x' rest, drop (Z.to_nat n) stk = WRet c :: e' :: WInt x' :: rest).
   Proof.
     move=> Hh. pre_inv0.
-    - eexists; split_and!; try done; [move=> _; by do 4 eexists|lia].
+    - eexists; split_and!; try operand_done; [move=> _; by do 4 eexists|lia].
     - match goal with H : drop _ _ = _ |- _ => have := f_equal length H end.
       rw length_drop /= => ?.
-      eexists; split_and!; try done; [lia|lia|move=> _; by do 4 eexists].
+      eexists; split_and!; try operand_done; [lia|lia|move=> _; by do 4 eexists].
   Qed.
 End pre_slice.
 

@@ -69,15 +69,15 @@ Section pre_lemmas.
 
   Lemma pre_CONSTINT pc stk a e x h σ' :
     handler_x prog CONSTINT (St pc stk a e x h) σ' → c_ok prog CONSTINT (St pc stk a e x h) →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n.
+    ∃ n, operand prog pc = Some n ∧ 0 ≤ n.
   Proof.
-    move=> Hh Hc. pre_inv. eexists. split_and!; [done|done|]. apply: Hc. by apply operand_lookup.
+    move=> Hh Hc. pre_inv. eexists. split_and!; [operand_done|]. apply: Hc. by apply operand_lookup.
   Qed.
   Lemma pre_PUSHCONSTINT pc stk a e x h σ' :
     handler_x prog PUSHCONSTINT (St pc stk a e x h) σ' → c_ok prog PUSHCONSTINT (St pc stk a e x h) →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n.
+    ∃ n, operand prog pc = Some n ∧ 0 ≤ n.
   Proof.
-    move=> Hh Hc. pre_inv. eexists. split_and!; [done|done|]. apply: Hc. by apply operand_lookup.
+    move=> Hh Hc. pre_inv. eexists. split_and!; [operand_done|]. apply: Hc. by apply operand_lookup.
   Qed.
 
   Lemma pre_ENVACC_n op n pc stk a e x h σ' :
@@ -93,11 +93,11 @@ Section pre_lemmas.
   Lemma pre_ENVACC op pc stk a e x h σ' :
     op = ENVACC ∨ op = PUSHENVACC →
     handler_x prog op (St pc stk a e x h) σ' → c_ok prog op (St pc stk a e x h) →
-    ∃ n be k bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+    ∃ n be k bl, operand prog pc = Some n ∧ 0 ≤ n ∧
       e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat (k + 2 + n) < length bl.(blk_fields))%nat ∧
       2 + n < 2 ^ 31.
   Proof.
-    move=> [->|->] Hh Hc; pre_inv; exists n, be, 0, bl; split_and!; try done;
+    move=> [->|->] Hh Hc; pre_inv; exists n, be, 0, bl; split_and!; try operand_done;
       try (by apply: lookup_lt_Some); apply: Hc; by apply operand_lookup.
   Qed.
 
@@ -111,14 +111,14 @@ Section pre_lemmas.
 
   Lemma pre_GETFIELD pc stk a e x h σ' :
     handler_x prog GETFIELD (St pc stk a e x h) σ' →
-    ∃ n b bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+    ∃ n b bl, operand prog pc = Some n ∧ 0 ≤ n ∧
       a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
-  Proof. move=> Hh. pre_inv. do 3 eexists; split_and!; try done; by apply: lookup_lt_Some. Qed.
+  Proof. move=> Hh. pre_inv. do 3 eexists; split_and!; try operand_done; by apply: lookup_lt_Some. Qed.
 
   Lemma pre_POP pc stk a e x h σ' :
     handler_x prog POP (St pc stk a e x h) σ' →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat.
-  Proof. move=> Hh. pre_inv. eexists; split_and!; done. Qed.
+    ∃ n, operand prog pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat.
+  Proof. move=> Hh. pre_inv. eexists; split_and!; operand_done. Qed.
 
   Lemma pre_PUSHACC_n op n pc stk a e x h σ' :
     (op, n) ∈ [(PUSHACC1, 1%nat); (PUSHACC2, 2%nat); (PUSHACC3, 3%nat); (PUSHACC4, 4%nat);
@@ -131,50 +131,50 @@ Section pre_lemmas.
 
   Lemma pre_PUSHACC pc stk a e x h σ' :
     handler_x prog PUSHACC (St pc stk a e x h) σ' → c_ok prog PUSHACC (St pc stk a e x h) →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 1 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat.
+    ∃ n, operand prog pc = Some n ∧ 1 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat.
   Proof.
     move=> Hh Hc. pre_inv. have ? : 1 ≤ n by apply: Hc; apply operand_lookup.
-    eexists; split_and!; try done.
+    eexists; split_and!; try operand_done.
     match goal with H : _ !! _ = Some _ |- _ => apply lookup_lt_Some in H; simpl in H; lia end.
   Qed.
 
   Lemma pre_PUSH_RETADDR pc stk a e x h σ' :
     handler_x prog PUSH_RETADDR (St pc stk a e x h) σ' → c_ok prog PUSH_RETADDR (St pc stk a e x h) →
-    ∃ ofs, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some ofs ∧ 0 ≤ pc + ofs ≤ Z.of_nat (length prog) ∧ 0 ≤ x ≤ tagged_max.
+    ∃ ofs, operand prog pc = Some ofs ∧ 0 ≤ pc + ofs ≤ Z.of_nat (length prog) ∧ 0 ≤ x ≤ tagged_max.
   Proof.
-    move=> Hh [Hx Hc]. pre_inv. eexists; split_and!; try done; try lia;
+    move=> Hh [Hx Hc]. pre_inv. eexists; split_and!; try operand_done; try lia;
       (edestruct Hc; [by apply operand_lookup|]); lia.
   Qed.
 
   Lemma pre_APPTERM1 pc stk a e x h σ' :
     handler_x prog APPTERM1 (St pc stk a e x h) σ' → c_ok prog APPTERM1 (St pc stk a e x h) →
-    ∃ slot w1 rest b k bl c, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some slot ∧
+    ∃ slot w1 rest b k bl c, operand prog pc = Some slot ∧
       stk = w1 :: rest ∧ (1 ≤ Z.to_nat slot ≤ length stk)%nat ∧
       a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
       0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv. destruct stk as [|w1 rest]; [simpl in *; lia|].
-    do 7 eexists; split_and!; try done; lia.
+    do 7 eexists; split_and!; try operand_done; lia.
   Qed.
   Lemma pre_APPTERM2 pc stk a e x h σ' :
     handler_x prog APPTERM2 (St pc stk a e x h) σ' → c_ok prog APPTERM2 (St pc stk a e x h) →
-    ∃ slot w1 w2 rest b k bl c, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some slot ∧
+    ∃ slot w1 w2 rest b k bl c, operand prog pc = Some slot ∧
       stk = w1 :: w2 :: rest ∧ (2 ≤ Z.to_nat slot ≤ length stk)%nat ∧
       a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
       0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv. destruct stk as [|w1 [|w2 rest]]; [simpl in *; lia|simpl in *; lia|].
-    do 8 eexists; split_and!; try done; lia.
+    do 8 eexists; split_and!; try operand_done; lia.
   Qed.
   Lemma pre_APPTERM3 pc stk a e x h σ' :
     handler_x prog APPTERM3 (St pc stk a e x h) σ' → c_ok prog APPTERM3 (St pc stk a e x h) →
-    ∃ slot w1 w2 w3 rest b k bl c, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some slot ∧
+    ∃ slot w1 w2 w3 rest b k bl c, operand prog pc = Some slot ∧
       stk = w1 :: w2 :: w3 :: rest ∧ (3 ≤ Z.to_nat slot ≤ length stk)%nat ∧
       a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
       0 ≤ x ≤ tagged_max.
   Proof.
     move=> Hh Hc. pre_inv.
     destruct stk as [|w1 [|w2 [|w3 rest]]]; [simpl in *; lia|simpl in *; lia|simpl in *; lia|].
-    do 9 eexists; split_and!; try done; lia.
+    do 9 eexists; split_and!; try operand_done; lia.
   Qed.
 End pre_lemmas.

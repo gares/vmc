@@ -51,18 +51,18 @@ Section proof_step_APPTERM.
         local_i ◁ₗ ((k) @ (int (i32))) ∗
         local_newsp ◁ₗ (&own (array_ptr (value_ly) (vl_stk L) (Z.of_nat (stack_free L stk) + sl - na) (vl_cap L))) ∗
         ⌜0 ≤ pc0⌝ ∗
-        ⌜vl_prog L !! Z.to_nat pc0 = Some na⌝ ∗
-        ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some sl⌝ ∗
+        ⌜vl_operand L pc0 = Some na⌝ ∗
+        ⌜vl_operand L (pc0 + 1) = Some sl⌝ ∗
         ⌜0 ≤ na ≤ sl⌝ ∗
-        ⌜(Z.to_nat sl ≤ length stk)%nat⌝ ∗
+        ⌜(truncn sl ≤ length stk)%nat⌝ ∗
         ⌜-1 ≤ k < na⌝ ∗
         ⌜a = ptr_word b j⌝ ∗
         ⌜0 ≤ j⌝ ∗
         ⌜h !! b = Some bl⌝ ∗
-        ⌜bl.(blk_fields) !! Z.to_nat j = Some (WCode c)⌝ ∗
+        ⌜bl.(blk_fields) !! truncn j = Some (WCode c)⌝ ∗
         ⌜0 ≤ x ≤ tagged_max⌝ ∗
         (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
-        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (slide_ws stk (Z.to_nat (sl - na)) (Z.to_nat na) (Z.to_nat (k + 1))) 0 0)) ∗
+        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (slide_ws stk (truncn (sl - na)) (truncn na) (truncn (k + 1))) 0 0)) ∗
         ⌜(length stk ≤ vl_cap L)%nat⌝ ∗
         (heap_own L h)
     ]> $
@@ -75,6 +75,7 @@ Section proof_step_APPTERM.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_APPTERM" "#1".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_closure_code.
     all: try by vg_solve.
     all: print_sidecondition_goal "step_APPTERM".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_APPTERM".

@@ -8,7 +8,8 @@
    precondition of each follows from handler_y and Model.c_ok
    (theories/Repr/ModelFix.v, lemmas pre_<OP>). A pointer to a function of a
    block of mutually recursive closures is the word ptr_word b k (field k of
-   block b); the C computes it with pointer arithmetic on (value * ). */
+   block b); the C computes it with pointer arithmetic on (value * ).
+   See vm_slice.h for how to read a postcondition. */
 #ifndef VM_FIX_H
 #define VM_FIX_H
 #include "vm_state.h"
@@ -35,6 +36,7 @@ void step_OFFSETCLOSURE0(struct vm_state *s);
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
 
+/* accu = the environment pointer moved back by one function (3 fields) of its block. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -42,11 +44,14 @@ void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields))}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
+              "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: hy_offsetclosure1; [done|eassumption|lia|lia].")]]
 void step_OFFSETCLOSURE1(struct vm_state *s);
 
+/* Push accu, then accu = the environment pointer moved back by one function (3 fields) of its block. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -55,38 +60,50 @@ void step_OFFSETCLOSURE1(struct vm_state *s);
                "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
 
+/* accu = the environment pointer moved back by n functions (3 fields each) of its block,
+   where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ n be k bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧\
+               "{∃ n be k bl, vl_operand L pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧\
                   e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧\
                   0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
+              "{vl_operand L pc0 = Some n}",
+              "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by vm_offset_handler.")]]
 void step_OFFSETCLOSURE(struct vm_state *s);
 
+/* Push accu, then accu = the environment pointer moved back by n functions (3 fields each) of its block,
+   where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ n be k bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧\
+               "{∃ n be k bl, vl_operand L pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧\
                   e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧\
                   0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))}",
                "{(1 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
+              "{vl_operand L pc0 = Some n}",
+              "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by vm_offset_handler.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHOFFSETCLOSURE(struct vm_state *s);
@@ -101,15 +118,15 @@ void step_PUSHOFFSETCLOSURE(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{0 ≤ x ≤ tagged_max}",
                "{3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))}",
-               "{∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest}",
+               "{∃ c e' x' rest, drop (truncn (1 + x)) stk = WRet c :: e' :: WInt x' :: rest}",
                "{(2 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "pc2 : Z", "e2 : word", "x2 : Z")]]
 [[rc::ensures("[vm_state_ptr p]",
-              "own p : {(vmlay_set_addr L A, pc2, drop (Z.to_nat (1 + x) + 3) stk, WPtr b, e2, x2)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (1 + x) + 3) stk) (WPtr b) e2 x2\
-                  (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (Z.to_nat (1 + x)) stk)]> h2))]",
+              "own p : {(vmlay_set_addr L A, pc2, drop (truncn (1 + x) + 3) stk, WPtr b, e2, x2)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (truncn (1 + x) + 3) stk) (WPtr b) e2 x2\
+                  (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (truncn (1 + x)) stk)]> h2))]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
-              "{drop (Z.to_nat (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (1 + x) + 3) stk}")]]
+              "{drop (truncn (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (truncn (1 + x) + 3) stk}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_blk_step.",
               "all: try by vm_blk_entry.", "all: try by vm_blk_full.", "all: try by vm_blk_exit.",
               "all: try by vm_loc_eq.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
@@ -160,19 +177,19 @@ void rocq_grabrec_atom(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc", "sz : Z", "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "sz @ int<u64>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
-               "{3 ≤ sz}", "{(Z.to_nat (sz - 3) ≤ length stk)%nat}",
-               "{∃ c e' x' rest, drop (Z.to_nat (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest}",
+               "{3 ≤ sz}", "{(truncn (sz - 3) ≤ length stk)%nat}",
+               "{∃ c e' x' rest, drop (truncn (sz - 3)) stk = WRet c :: e' :: WInt x' :: rest}",
                "{(2 ≤ stack_free L stk)%nat}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
                "{n0 = length (vl_prog L)}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "pc2 : Z", "e2 : word", "x2 : Z")]]
 [[rc::ensures("[vm_state_ptr p]",
-              "own p : {(vmlay_set_addr L A, pc2, drop (Z.to_nat (sz - 3) + 3) stk, WPtr b, e2, x2)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (Z.to_nat (sz - 3) + 3) stk) (WPtr b) e2 x2\
-                  (<[b := Block Closure_tag (WCode acc :: WInt 2 :: a :: take (Z.to_nat (sz - 3)) stk)]> h2))]",
+              "own p : {(vmlay_set_addr L A, pc2, drop (truncn (sz - 3) + 3) stk, WPtr b, e2, x2)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc2 (drop (truncn (sz - 3) + 3) stk) (WPtr b) e2 x2\
+                  (<[b := Block Closure_tag (WCode acc :: WInt 2 :: a :: take (truncn (sz - 3)) stk)]> h2))]",
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
-              "{drop (Z.to_nat (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (Z.to_nat (sz - 3) + 3) stk}")]]
+              "{drop (truncn (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (truncn (sz - 3) + 3) stk}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_acc_side.",
               "all: try by vm_blk_step3.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
               "all: try by vm_blk_entry.", "all: try by vm_blk_entry_sz.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.",
@@ -187,12 +204,12 @@ void rocq_grabrec_accu(struct vm_state *s, mlsize_t sz);
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{0 ≤ pc0}", "{pc0 + 1 ≤ Z.of_nat (length (vl_prog L))}",
                "{∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧\
-                  bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧\
+                  bl.(blk_fields) !! truncn (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧\
                   0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields))}")]]
 [[rc::exists("e2 : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, a, e2, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk a e2 x h)]",
               "{∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧\
-                  bl.(blk_fields) !! Z.to_nat (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧\
+                  bl.(blk_fields) !! truncn (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧\
                   0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields)) ∧ e2 = ptr_word be (k + info - 2)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vm_grabrec_pre.",
               "all: try by vm_grabrec_env_post.")]]
@@ -206,9 +223,9 @@ void rocq_grabrec_env(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc", "rp : Z", "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "rp @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
-               "{1 ≤ pc0}", "{vl_prog L !! Z.to_nat (pc0 - 1) = Some rp}", "{0 ≤ rp ≤ x}", "{rp + 3 < 2 ^ 31}",
-               "{0 ≤ x ≤ tagged_max}", "{∃ w, stk !! Z.to_nat rp = Some w ∧ is_accu_word h w = Some true}",
-               "{∃ c e' x' stk3, drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: stk3}",
+               "{1 ≤ pc0}", "{vl_operand L (pc0 - 1) = Some rp}", "{0 ≤ rp ≤ x}", "{rp + 3 < 2 ^ 31}",
+               "{0 ≤ x ≤ tagged_max}", "{∃ w, stk !! truncn rp = Some w ∧ is_accu_word h w = Some true}",
+               "{∃ c e' x' stk3, drop (truncn (x + 1)) stk = WRet c :: e' :: WInt x' :: stk3}",
                "{(2 ≤ stack_free L stk)%nat}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
                "{n0 = length (vl_prog L)}")]]
@@ -231,7 +248,7 @@ void rocq_grabrec_accumulator(struct vm_state *s, int rec_pos);
                  "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
-               "{∃ rp, 2 ≤ pc0 ∧ pc0 + 2 ≤ Z.of_nat (length (vl_prog L)) ∧ vl_prog L !! Z.to_nat pc0 = Some rp ∧\
+               "{∃ rp, 2 ≤ pc0 ∧ pc0 + 2 ≤ Z.of_nat (length (vl_prog L)) ∧ vl_operand L pc0 = Some rp ∧\
                   rp + 3 < 2 ^ 31 ∧ 0 ≤ x ≤ tagged_max ∧ grabrec_pre h stk e x rp}",
                "{(2 ≤ stack_free L stk)%nat}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
@@ -255,13 +272,13 @@ void step_GRABREC(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "ps : loc", "nf : Z")]]
 [[rc::args("ps @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "nf @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr ps]", "{0 < nf}", "{0 ≤ pc0}",
-               "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+               "{(truncn (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
                "{(2 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "bt : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr ps]", "own ps : {(vmlay_set_addr L A, pc0, stk, WPtr bt, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x\
-                  (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))]> h2))]",
+                  (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (truncn nf))]> h2))]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bt = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_types(struct vm_state *s, int nfuncs);
@@ -279,7 +296,7 @@ void rocq_closurerec_types(struct vm_state *s, int nfuncs);
               "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}", "{bc ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly\
-                  (crec_tys (vmlay_set_addr L A) (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) 0 stk 0 (Z.to_nat nv) w)]")]]
+                  (crec_tys (vmlay_set_addr L A) (lbls_at (vl_prog L) pc0 (truncn nf)) 0 stk 0 (truncn nv) w)]")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars);
 
@@ -293,20 +310,20 @@ void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars);
 [[rc::parameters("L : vmlay", "A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}", "pc0 : Z", "w : word",
                  "stk : {list word}", "e : word", "x : Z", "ps : loc", "nf : Z", "nv : Z", "o : Z")]]
 [[rc::args("ps @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>",
-           "{addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ o} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, o, {Z.to_nat (nf * 3 + nv)}>>")]]
+           "{addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ o} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, o, {truncn (nf * 3 + nv)}>>")]]
 [[rc::requires("[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
                "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
-                   (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) 0 stk 0 (Z.to_nat nv) w)]",
+                   (lbls_at (vl_prog L) pc0 (truncn nf)) 0 stk 0 (truncn nv) w)]",
                "{o = 0}", "{0 < nf}", "{0 ≤ nv}", "{nf * 3 + nv < 2 ^ 31}",
-               "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+               "{0 ≤ pc0}", "{(truncn (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
                "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]")]]
-[[rc::returns("{addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1}, {Z.to_nat (nf * 3 + nv)}>>")]]
+[[rc::returns("{addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1)} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, {3 * nf - 1}, {truncn (nf * 3 + nv)}>>")]]
 [[rc::ensures("own ps : {(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]",
               "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
-                  (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk 0 (Z.to_nat nv) w)]")]]
+                  (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk 0 (truncn nv) w)]")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 value *rocq_closurerec_funs(struct vm_state *s, int nfuncs, int nvars, value *p);
 
@@ -320,15 +337,15 @@ value *rocq_closurerec_funs(struct vm_state *s, int nfuncs, int nvars, value *p)
 [[rc::args("ps @ &own<{(vmlay_set_addr L A, pc0, stk, WPtr bc, e, x)} @ vm_state>",
            "{addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ o} @ &own<array_ptr<{value_ly}, {addr_of (vmlay_set_addr L A) bc}, o, n>>",
            "nf @ int<i32>", "nv @ int<i32>")]]
-[[rc::requires("{o = 3 * nf - 1}", "{n = Z.to_nat (nf * 3 + nv)}",
+[[rc::requires("{o = 3 * nf - 1}", "{n = truncn (nf * 3 + nv)}",
                "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)]", "{0 < nf}", "{0 ≤ nv}",
-               "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat nv ≤ length stk)%nat}",
+               "{nf * 3 + nv < 2 ^ 31}", "{(truncn nv ≤ length stk)%nat}",
                "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
-                   (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk 0 (Z.to_nat nv) w)]")]]
-[[rc::ensures("own ps : {(vmlay_set_addr L A, pc0, drop (Z.to_nat nv) stk, WPtr bc, e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (Z.to_nat nv) stk) (WPtr bc) e x h2)]",
+                   (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk 0 (truncn nv) w)]")]]
+[[rc::ensures("own ps : {(vmlay_set_addr L A, pc0, drop (truncn nv) stk, WPtr bc, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (truncn nv) stk) (WPtr bc) e x h2)]",
               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
-                  (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk (Z.to_nat nv) (Z.to_nat nv) w)]")]]
+                  (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk (truncn nv) (truncn nv) w)]")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_fvs(struct vm_state *s, value *p, int nfuncs, int nvars);
 
@@ -340,16 +357,16 @@ void rocq_closurerec_fvs(struct vm_state *s, value *p, int nfuncs, int nvars);
                  "x : Z", "h : {gmap blk block}", "ps : loc", "nf : Z", "nv : Z", "st : Z")]]
 [[rc::args("ps @ &own<{(L, pc0, w :: stk, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>", "st @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 (w :: stk) a e x h)]", "[vm_state_ptr ps]", "{0 < nf}", "{0 ≤ nv}",
-               "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat nv ≤ length stk)%nat}", "{0 ≤ pc0}",
-               "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+               "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}", "{(truncn nv ≤ length stk)%nat}", "{0 ≤ pc0}",
+               "{(truncn (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
                "{(2 ≤ stack_free L (w :: stk))%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "bc : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr ps]",
-              "own ps : {(vmlay_set_addr L A, pc0 + nf, drop (Z.to_nat nv) stk, ptr_word bc (st * 3), e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr L A) (St (pc0 + nf) (drop (Z.to_nat nv) stk) (ptr_word bc (st * 3)) e x\
-                  (<[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) ++\
-                     take (Z.to_nat nv) stk ++ [w])]> h2))]",
+              "own ps : {(vmlay_set_addr L A, pc0 + nf, drop (truncn nv) stk, ptr_word bc (st * 3), e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St (pc0 + nf) (drop (truncn nv) stk) (ptr_word bc (st * 3)) e x\
+                  (<[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) pc0 (truncn nf)) ++\
+                     take (truncn nv) stk ++ [w])]> h2))]",
               "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start);
@@ -363,22 +380,22 @@ void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start)
                  "x : Z", "h : {gmap blk block}", "p : loc", "nf : Z", "nv : Z", "st : Z")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>", "st @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{0 ≤ pc0}", "{0 < nf}", "{0 ≤ nv}",
-               "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}", "{(Z.to_nat (pc0 + 2 * nf) ≤ length (vl_prog L))%nat}",
-               "{(Z.to_nat nv ≤ length stk)%nat}",
-               "{∀ j, (j < Z.to_nat nf)%nat →\
+               "{0 ≤ st < nf}", "{nf * 3 + nv < 2 ^ 31}", "{(truncn (pc0 + 2 * nf) ≤ length (vl_prog L))%nat}",
+               "{(truncn nv ≤ length stk)%nat}",
+               "{∀ j, (j < truncn nf)%nat →\
                    0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L)) ∧\
                    0 ≤ lbl_at (vl_prog L) (pc0 + nf) j ≤ Z.of_nat (length (vl_prog L))}",
                "{(3 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "bt : blk", "A2 : {gmap blk loc}", "bc : blk",
              "h3 : {gmap blk block}", "H : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]",
-              "own p : {(vmlay_set_addr (vmlay_set_addr L A) A2, pc0 + nf + nf, drop (Z.to_nat nv) stk, ptr_word bc (st * 3), e, x)} @ vm_state",
-              "[vm_mem (vmlay_set_addr (vmlay_set_addr L A) A2) (St (pc0 + nf + nf) (drop (Z.to_nat nv) stk) (ptr_word bc (st * 3)) e x H)]",
-              "{H = <[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) (pc0 + nf) (Z.to_nat nf)) ++\
-                     take (Z.to_nat nv) stk ++ [WPtr bt])]> h3}",
+              "own p : {(vmlay_set_addr (vmlay_set_addr L A) A2, pc0 + nf + nf, drop (truncn nv) stk, ptr_word bc (st * 3), e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr (vmlay_set_addr L A) A2) (St (pc0 + nf + nf) (drop (truncn nv) stk) (ptr_word bc (st * 3)) e x H)]",
+              "{H = <[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) (pc0 + nf) (truncn nf)) ++\
+                     take (truncn nv) stk ++ [WPtr bt])]> h3}",
               "{∃ h2, collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2 ∧ h2 !! bt = None ∧\
                   collect (WPtr bt :: e :: (WPtr bt :: stk) ++ ir_list (vl_gdp L))\
-                    (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))]> h2) h3}",
+                    (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (truncn nf))]> h2) h3}",
               "{h3 !! bc = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by msb_collects.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
 void rocq_closurerec_rest(struct vm_state *s, int nfuncs, int nvars, int start);
@@ -390,11 +407,11 @@ void rocq_closurerec_rest(struct vm_state *s, int nfuncs, int nvars, int start);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
-               "{∃ nf nv st, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some nf ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some nv ∧\
-                  vl_prog L !! Z.to_nat (pc0 + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf * 3 + nv < 2 ^ 31 ∧\
-                  (Z.to_nat (pc0 + 3 + 2 * nf) ≤ length (vl_prog L))%nat ∧\
-                  (Z.to_nat nv ≤ length (if bool_decide (0 < nv)%Z then a :: stk else stk))%nat ∧\
-                  ∀ j, (j < Z.to_nat nf)%nat →\
+               "{∃ nf nv st, vl_operand L pc0 = Some nf ∧ vl_operand L (pc0 + 1) = Some nv ∧\
+                  vl_operand L (pc0 + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf * 3 + nv < 2 ^ 31 ∧\
+                  (truncn (pc0 + 3 + 2 * nf) ≤ length (vl_prog L))%nat ∧\
+                  (truncn nv ≤ length (if bool_decide (0 < nv)%Z then a :: stk else stk))%nat ∧\
+                  ∀ j, (j < truncn nf)%nat →\
                     0 ≤ lbl_at (vl_prog L) (pc0 + 3) j ≤ Z.of_nat (length (vl_prog L)) ∧\
                     0 ≤ lbl_at (vl_prog L) (pc0 + 3 + nf) j ≤ Z.of_nat (length (vl_prog L))}",
                "{(4 ≤ stack_free L stk)%nat}")]]

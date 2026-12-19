@@ -250,3 +250,16 @@ Definition blk_tys `{!typeG Σ} (L : vmlay) (pre : list type) (ws : list word) (
   pre ++ (ws `at_type` vmword L)%I ++ replicate n (uninit value_ly).
 Global Typeclasses Opaque blk_tys.
 Arguments blk_tys : simpl never.
+
+(** ** Notations of the specifications of the instructions
+
+    [vl_operand L i] is the word at position [i] of the bytecode, [None] when
+    [i] is negative or too large. [truncn n] is [n] as a [nat], 0 when [n] is
+    negative (the name and the behaviour of MathComp's [truncn]). *)
+Abbreviation vl_operand L i := (operand (vl_prog L) i).
+Abbreviation truncn := Z.to_nat.
+
+(** Lithium works on the lookup in the bytecode that [operand] stands for. *)
+Global Instance simpl_both_operand_Some prog i n :
+  SimplBoth (operand prog i = Some n) (0 ≤ i ∧ prog !! Z.to_nat i = Some n).
+Proof. constructor. rw /operand. case_bool_decide; naive_solver. Qed.

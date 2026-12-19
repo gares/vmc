@@ -41,21 +41,21 @@ Section proof_step_PUSHACCMANY.
         ∃ f : Z,
         ∃ sz : Z,
         ∃ k : Z,
-        arg_s ◁ₗ (p @ (&own (((L, pc0 + 2, pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk, a, e, x)) @ (vm_state)))) ∗
+        arg_s ◁ₗ (p @ (&own (((L, pc0 + 2, pushaccmany_stk (vl_prog L !!! truncn pc0) (vl_prog L !!! truncn (pc0 + 1)) a stk, a, e, x)) @ (vm_state)))) ∗
         local_first ◁ₗ ((f) @ (int (i32))) ∗
         local_size ◁ₗ ((sz) @ (int (i32))) ∗
         local_i ◁ₗ ((k) @ (int (i32))) ∗
         ⌜0 ≤ pc0⌝ ∗
-        ⌜vl_prog L !! Z.to_nat pc0 = Some f⌝ ∗
-        ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some sz⌝ ∗
+        ⌜vl_operand L pc0 = Some f⌝ ∗
+        ⌜vl_operand L (pc0 + 1) = Some sz⌝ ∗
         ⌜0 ≤ f⌝ ∗
         ⌜1 ≤ sz⌝ ∗
-        ⌜(Z.to_nat f ≤ length stk)%nat⌝ ∗
+        ⌜(truncn f ≤ length stk)%nat⌝ ∗
         ⌜f + sz ≤ 2 ^ 31⌝ ∗
         ⌜0 ≤ k ≤ sz - 1⌝ ∗
         (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
-        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) 0 (Z.to_nat k))) ∗
-        ⌜(length stk + Z.to_nat sz ≤ vl_cap L)%nat⌝ ∗
+        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) 0 (truncn k))) ∗
+        ⌜(length stk + truncn sz ≤ vl_cap L)%nat⌝ ∗
         (heap_own L h)
     ]> $
       ∅
@@ -67,6 +67,7 @@ Section proof_step_PUSHACCMANY.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_PUSHACCMANY" "#1".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by (vg_lookups; apply: lookup_total_eq_Some; vg_lia).
     all: try by vg_solve.
     all: print_sidecondition_goal "step_PUSHACCMANY".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSHACCMANY".

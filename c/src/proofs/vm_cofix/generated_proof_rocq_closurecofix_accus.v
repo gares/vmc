@@ -52,7 +52,7 @@ Section proof_rocq_closurecofix_accus.
         ⌜vl_gdp L1 = vl_gdp L⌝ ∗
         ⌜vl_code L1 = vl_code L⌝ ∗
         ⌜vl_stk L1 = vl_stk L⌝ ∗
-        ⌜(k ≤ Z.to_nat nf)%nat⌝ ∗
+        ⌜(k ≤ truncn nf)%nat⌝ ∗
         ⌜∃ bas, ws = (WPtr <$> bas) ++ stk ∧ length bas = k ∧                              accus_inv acc (e :: stk ++ ir_list (vl_gdp L)) h bas H⌝
     ]> $
       ∅
