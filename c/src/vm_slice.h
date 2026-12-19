@@ -364,7 +364,7 @@ void step_APPLY4(struct vm_state *s);
               "{x ≤ 0 → ∃ rest, drop (truncn n) stk = WRet pc2 :: e2 :: WInt x2 :: rest}",
               "{handler (vl_prog L) RETURN (St pc0 stk a e x h) (St pc2 (drop (truncn n + if bool_decide (x > 0)%Z then 0%nat else 3%nat) stk) a e2 x2 h)}")]]
 [[rc::tactics("all: try by vm_return_registers.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_refine_context; apply: handler_return_extra_ptr; first [eassumption | lia].", "all: try by vm_pointer_bound_lia.",
               "all: try by vm_refine_context; rw -drop_drop; match goal with H : drop _ _ = _ |- _ => rw H end;\
                  apply: handler_return; first [eassumption | lia].",

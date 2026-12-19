@@ -25,7 +25,7 @@
               "[vm_mem L (St (pc0 + 1) (drop 1 stk) a e x (setfield_heap h a n (default (WInt 0) (head stk))))]",
               "{∀ acc, handler_z (vl_prog L) acc (vl_gdp L) SETFIELD (St pc0 stk a e x h)\
                   (St (pc0 + 1) (drop 1 stk) a e x (setfield_heap h a n (default (WInt 0) (head stk))))}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_setfield; first [eassumption|done|lia|(apply: operand_lookup; eassumption)].")]]
 void step_SETFIELD(struct vm_state *s);
 

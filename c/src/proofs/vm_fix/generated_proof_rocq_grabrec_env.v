@@ -42,7 +42,7 @@ Section proof_rocq_grabrec_env.
       all: print_typesystem_goal "rocq_grabrec_env" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_stack_lia.
-    all: try by vm_normalize_lia_no_compares.
+    all: try by vm_normalize_lia.
     all: try by grabrec_precondition.
     all: try by grabrec_env_postcondition.
     all: print_sidecondition_goal "rocq_grabrec_env".

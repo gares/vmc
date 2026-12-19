@@ -807,7 +807,6 @@ Ltac vm_lookups :=
   repeat match goal with H : ?l !! ?i = Some _ |- context [?l !!! ?i] => rw list_lookup_total_alt H /= end.
 Ltac vm_norm :=
   vm_refine_context; vm_drop_lengths; vm_lookups; repeat case_bool_decide.
-Ltac vm_normalize_lia_no_compares := vm_norm; vm_bounds_lia.
 Ltac vm_stack_pop_lia := vm_norm; apply: stack_tys_drop_le; vm_bounds_lia.
 
 (** The precondition of [rocq_pop_frame] (vm_state.h): the return frame on

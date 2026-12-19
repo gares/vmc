@@ -104,7 +104,7 @@ void step_PUSHCONST3(struct vm_state *s);
 [[rc::ensures("{vl_operand L pc0 = Some n}",
               "own p : {(L, pc0 + 1, stk, WInt n, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (stk) (WInt n) e x h)]",
               "{handler_x (vl_prog L) CONSTINT (St pc0 stk a e x h) (St (pc0 + 1) (stk) (WInt n) e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.", "all: try by apply: hx_constint_lookup.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by apply: hx_constint_lookup.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_CONSTINT(struct vm_state *s);
 
@@ -117,7 +117,7 @@ void step_CONSTINT(struct vm_state *s);
 [[rc::ensures("{vl_operand L pc0 = Some n}",
               "own p : {(L, pc0 + 1, a :: stk, WInt n, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) (WInt n) e x h)]",
               "{handler_x (vl_prog L) PUSHCONSTINT (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) (WInt n) e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.", "all: try by apply: hx_pushconstint_lookup.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by apply: hx_pushconstint_lookup.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHCONSTINT(struct vm_state *s);
 
@@ -132,7 +132,7 @@ void step_PUSHCONSTINT(struct vm_state *s);
               "{env_fields h e !! 2%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC0 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC0(struct vm_state *s);
@@ -148,7 +148,7 @@ void step_ENVACC0(struct vm_state *s);
               "{env_fields h e !! 2%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC0 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC0(struct vm_state *s);
@@ -164,7 +164,7 @@ void step_PUSHENVACC0(struct vm_state *s);
               "{env_fields h e !! 3%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC1 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC1(struct vm_state *s);
@@ -180,7 +180,7 @@ void step_ENVACC1(struct vm_state *s);
               "{env_fields h e !! 3%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC1(struct vm_state *s);
@@ -196,7 +196,7 @@ void step_PUSHENVACC1(struct vm_state *s);
               "{env_fields h e !! 4%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC2 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC2(struct vm_state *s);
@@ -212,7 +212,7 @@ void step_ENVACC2(struct vm_state *s);
               "{env_fields h e !! 4%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC2 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC2(struct vm_state *s);
@@ -228,7 +228,7 @@ void step_PUSHENVACC2(struct vm_state *s);
               "{env_fields h e !! 5%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC3 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC3(struct vm_state *s);
@@ -244,7 +244,7 @@ void step_ENVACC3(struct vm_state *s);
               "{env_fields h e !! 5%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC3 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC3(struct vm_state *s);
@@ -263,7 +263,7 @@ void step_PUSHENVACC3(struct vm_state *s);
               "{env_fields h e !! truncn (2 + n) = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC (St pc0 stk a e x h) (St (pc0 + 1) (stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_envacc_ptr; [lia|eassumption|lia|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_ENVACC(struct vm_state *s);
@@ -282,7 +282,7 @@ void step_ENVACC(struct vm_state *s);
               "{env_fields h e !! truncn (2 + n) = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_ptr; [lia|eassumption|lia|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHENVACC(struct vm_state *s);
@@ -298,7 +298,7 @@ void step_PUSHENVACC(struct vm_state *s);
               "{env_fields h a !! 0%nat = Some w}",
               "{handler_x (vl_prog L) GETFIELD0 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|vm_lookup_lia].")]]
 void step_GETFIELD0(struct vm_state *s);
 
@@ -313,7 +313,7 @@ void step_GETFIELD0(struct vm_state *s);
               "{env_fields h a !! 1%nat = Some w}",
               "{handler_x (vl_prog L) GETFIELD1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by apply: hx_getfield_n; [vm_in_opcode_table|done|eassumption|vm_lookup_lia].")]]
 void step_GETFIELD1(struct vm_state *s);
 
@@ -331,7 +331,7 @@ void step_GETFIELD1(struct vm_state *s);
               "{env_fields h a !! truncn n = Some w}",
               "{handler_x (vl_prog L) GETFIELD (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by apply: hx_getfield; [apply: operand_lookup|..]; first [eassumption|done|lia|vm_lookup_lia].")]]
 void step_GETFIELD(struct vm_state *s);
 
@@ -345,7 +345,7 @@ void step_GETFIELD(struct vm_state *s);
               "own p : {(L, pc0 + 1, drop (truncn n) stk, a, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) (drop (truncn n) stk) a e x h)]",
               "{handler_x (vl_prog L) POP (St pc0 stk a e x h) (St (pc0 + 1) (drop (truncn n) stk) a e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.", "all: try by vm_stack_pop_lia.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by vm_stack_pop_lia.",
               "all: try by apply: hx_pop; [apply: operand_lookup|..]; first [eassumption|done|lia].")]]
 void step_POP(struct vm_state *s);
 
@@ -358,7 +358,7 @@ void step_POP(struct vm_state *s);
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{stk !! 0%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_lookup_lia.",
               "all: try by apply: hx_pushacc_n; [vm_in_opcode_table|simpl; vm_lookup_lia].", "all: try by vm_lookup_total_lia.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
@@ -373,7 +373,7 @@ void step_PUSHACC1(struct vm_state *s);
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{stk !! 1%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC2 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_lookup_lia.",
               "all: try by apply: hx_pushacc_n; [vm_in_opcode_table|simpl; vm_lookup_lia].", "all: try by vm_lookup_total_lia.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
@@ -388,7 +388,7 @@ void step_PUSHACC2(struct vm_state *s);
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{stk !! 2%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC3 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_lookup_lia.",
               "all: try by apply: hx_pushacc_n; [vm_in_opcode_table|simpl; vm_lookup_lia].", "all: try by vm_lookup_total_lia.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
@@ -403,7 +403,7 @@ void step_PUSHACC3(struct vm_state *s);
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{stk !! 3%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC4 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_lookup_lia.",
               "all: try by apply: hx_pushacc_n; [vm_in_opcode_table|simpl; vm_lookup_lia].", "all: try by vm_lookup_total_lia.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
@@ -418,7 +418,7 @@ void step_PUSHACC4(struct vm_state *s);
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{stk !! 4%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC5 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_lookup_lia.",
               "all: try by apply: hx_pushacc_n; [vm_in_opcode_table|simpl; vm_lookup_lia].", "all: try by vm_lookup_total_lia.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
@@ -433,7 +433,7 @@ void step_PUSHACC5(struct vm_state *s);
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{stk !! 5%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC6 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_lookup_lia.",
               "all: try by apply: hx_pushacc_n; [vm_in_opcode_table|simpl; vm_lookup_lia].", "all: try by vm_lookup_total_lia.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
@@ -448,7 +448,7 @@ void step_PUSHACC6(struct vm_state *s);
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
               "{stk !! 6%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC7 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_lookup_lia.",
               "all: try by apply: hx_pushacc_n; [vm_in_opcode_table|simpl; vm_lookup_lia].", "all: try by vm_lookup_total_lia.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
@@ -466,7 +466,7 @@ void step_PUSHACC7(struct vm_state *s);
               "{vl_operand L pc0 = Some n}", "{0 ≤ n}",
               "{(a :: stk) !! truncn n = Some w}",
               "{handler_x (vl_prog L) PUSHACC (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by vm_lookup_cons_lia.",
               "all: try by apply: hx_pushacc; [apply: operand_lookup|..]; first [eassumption|done|lia|vm_lookup_cons_lia].", "all: try by vm_lookup_total_lia.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
@@ -484,7 +484,7 @@ void step_PUSHACC(struct vm_state *s);
               "own p : {(L, pc0 + 1, WRet (pc0 + ofs) :: e :: WInt x :: stk, a, e, 0)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) (WRet (pc0 + ofs) :: e :: WInt x :: stk) a e 0 h)]",
               "{handler_x (vl_prog L) PUSH_RETADDR (St pc0 stk a e x h) (St (pc0 + 1) (WRet (pc0 + ofs) :: e :: WInt x :: stk) a e 0 h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by apply: hx_push_retaddr; apply: operand_lookup.",
               "all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [] [_; _; _]); [simpl; lia|simpl; lia|vm_popped_index_lia].")]]
 void step_PUSH_RETADDR(struct vm_state *s);
@@ -505,7 +505,7 @@ void step_PUSH_RETADDR(struct vm_state *s);
               "{closure_code (St pc0 stk a e x h) a = Some pc2}",
               "{handler_x (vl_prog L) APPTERM1 (St pc0 stk a e x h) (St pc2 (take 1 stk ++ drop (truncn slot) stk) a a (x + 0) h)}")]]
 [[rc::tactics("all: try by vm_closure_code.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.", "all: try by vm_lookup_total_lia.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by vm_lookup_total_lia.",
               "all: try by apply: (hx_appterm_k_lookup _ _ 1%nat); [vm_in_opcode_table|..]; first [eassumption|simpl in *; lia].",
               "all: try by appterm_stack_le_lia 1%nat.")]]
 void step_APPTERM1(struct vm_state *s);
@@ -526,7 +526,7 @@ void step_APPTERM1(struct vm_state *s);
               "{closure_code (St pc0 stk a e x h) a = Some pc2}",
               "{handler_x (vl_prog L) APPTERM2 (St pc0 stk a e x h) (St pc2 (take 2 stk ++ drop (truncn slot) stk) a a (x + 1) h)}")]]
 [[rc::tactics("all: try by vm_closure_code.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.", "all: try by vm_lookup_total_lia.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by vm_lookup_total_lia.",
               "all: try by apply: (hx_appterm_k_lookup _ _ 2%nat); [vm_in_opcode_table|..]; first [eassumption|simpl in *; lia].",
               "all: try by appterm_stack_le_lia 2%nat.")]]
 void step_APPTERM2(struct vm_state *s);
@@ -547,7 +547,7 @@ void step_APPTERM2(struct vm_state *s);
               "{closure_code (St pc0 stk a e x h) a = Some pc2}",
               "{handler_x (vl_prog L) APPTERM3 (St pc0 stk a e x h) (St pc2 (take 3 stk ++ drop (truncn slot) stk) a a (x + 2) h)}")]]
 [[rc::tactics("all: try by vm_closure_code.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.", "all: try by vm_lookup_total_lia.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by vm_lookup_total_lia.",
               "all: try by apply: (hx_appterm_k_lookup _ _ 3%nat); [vm_in_opcode_table|..]; first [eassumption|simpl in *; lia].",
               "all: try by appterm_stack_le_lia 3%nat.")]]
 void step_APPTERM3(struct vm_state *s);
@@ -643,7 +643,7 @@ void step_PUSHFIELDS(struct vm_state *s);
               "{env_fields h (ir_gdata (vl_gdp L)) !! truncn n = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) GETGLOBAL (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_getglobal; first [eassumption|done|lia|vm_lookup_lia].")]]
 void step_GETGLOBAL(struct vm_state *s);
 
@@ -662,7 +662,7 @@ void step_GETGLOBAL(struct vm_state *s);
               "{env_fields h (ir_gdata (vl_gdp L)) !! truncn n = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHGETGLOBAL (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_field_read.",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_pushgetglobal; first [eassumption|done|lia|vm_lookup_lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHGETGLOBAL(struct vm_state *s);
@@ -676,7 +676,7 @@ void step_PUSHGETGLOBAL(struct vm_state *s);
 [[rc::ensures("{vl_operand L pc0 = Some ofs}",
               "own p : {(L, pc0 + ofs, stk, a, e, x)} @ vm_state", "[vm_mem L (St (pc0 + ofs) stk a e x h)]",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) BRANCH (St pc0 stk a e x h) (St (pc0 + ofs) stk a e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_branch; first [eassumption|done|lia].")]]
 void step_BRANCH(struct vm_state *s);
 
@@ -691,7 +691,7 @@ void step_BRANCH(struct vm_state *s);
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{vl_operand L pc0 = Some sz}", "{(length stk + truncn sz + 256 ≤ vl_cap L2)%nat}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENSURESTACKCAPACITY (St pc0 stk a e x h) (St (pc0 + 1) stk a e x h)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_ensurestackcapacity; first [eassumption|done|lia].")]]
 void step_ENSURESTACKCAPACITY(struct vm_state *s);
 

@@ -83,7 +83,7 @@ Ltac vm_blk_solve :=
     [¬ (x >= y)]) into inequalities that [lia] reads. *)
 Global Hint Extern 5 (LiEntails _ _ (li_tactic vm_refine _)) =>
   vm_compare_to_inequalities; vm_refine; eapply vm_refine_tac; shelve : li_entails.
-Ltac vm_normalize_lia := vm_compare_to_inequalities; vm_normalize_lia_no_compares.
+Ltac vm_normalize_lia := vm_compare_to_inequalities; vm_norm; vm_bounds_lia.
 
 (** The code a call jumps to, in the form of the specifications. *)
 Ltac vm_closure_code :=

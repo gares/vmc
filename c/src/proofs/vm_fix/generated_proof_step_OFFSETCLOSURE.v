@@ -43,7 +43,7 @@ Section proof_step_OFFSETCLOSURE.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).
     all: try by vm_stack_lia.
-    all: try by vm_normalize_lia_no_compares.
+    all: try by vm_normalize_lia.
     all: try by offsetclosure_step.
     all: print_sidecondition_goal "step_OFFSETCLOSURE".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_OFFSETCLOSURE".

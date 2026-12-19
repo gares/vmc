@@ -45,7 +45,7 @@ Section proof_step_PUSHCONSTINT.
       all: print_typesystem_goal "step_PUSHCONSTINT" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_stack_lia.
-    all: try by vm_normalize_lia_no_compares.
+    all: try by vm_normalize_lia.
     all: try by apply: hx_pushconstint_lookup.
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
     all: try by vm_stack_push_lia.

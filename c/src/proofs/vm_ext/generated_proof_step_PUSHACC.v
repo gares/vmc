@@ -45,7 +45,7 @@ Section proof_step_PUSHACC.
       all: print_typesystem_goal "step_PUSHACC" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_stack_lia.
-    all: try by vm_normalize_lia_no_compares.
+    all: try by vm_normalize_lia.
     all: try by vm_lookup_cons_lia.
     all: try by apply: hx_pushacc; [apply: operand_lookup|..]; first [eassumption|done|lia|vm_lookup_cons_lia].
     all: try by vm_lookup_total_lia.

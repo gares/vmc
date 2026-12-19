@@ -43,7 +43,7 @@ Section proof_step_PUSHOFFSETCLOSURE1.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).
     all: try by vm_stack_lia.
-    all: try by vm_normalize_lia_no_compares.
+    all: try by vm_normalize_lia.
     all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
     all: try by vm_stack_push_lia.

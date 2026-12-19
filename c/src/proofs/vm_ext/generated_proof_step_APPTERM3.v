@@ -46,7 +46,7 @@ Section proof_step_APPTERM3.
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_closure_code.
     all: try by vm_stack_lia.
-    all: try by vm_normalize_lia_no_compares.
+    all: try by vm_normalize_lia.
     all: try by vm_lookup_total_lia.
     all: try by apply: (hx_appterm_k_lookup _ _ 3%nat); [vm_in_opcode_table|..]; first [eassumption|simpl in *; lia].
     all: try by appterm_stack_le_lia 3%nat.

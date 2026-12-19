@@ -47,7 +47,7 @@ void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
               "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: hy_offsetclosure1; [done|eassumption|lia|lia].")]]
 void step_OFFSETCLOSURE1(struct vm_state *s);
 
@@ -63,7 +63,7 @@ void step_OFFSETCLOSURE1(struct vm_state *s);
               "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
@@ -83,7 +83,7 @@ void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
               "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by offsetclosure_step.")]]
 void step_OFFSETCLOSURE(struct vm_state *s);
 
@@ -103,7 +103,7 @@ void step_OFFSETCLOSURE(struct vm_state *s);
               "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
-              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by offsetclosure_step.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHOFFSETCLOSURE(struct vm_state *s);
@@ -211,7 +211,7 @@ void rocq_grabrec_accu(struct vm_state *s, mlsize_t sz);
               "{∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧\
                   bl.(blk_fields) !! truncn (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧\
                   0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields)) ∧ e2 = ptr_word be (k + info - 2)}")]]
-[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia_no_compares.", "all: try by grabrec_precondition.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by grabrec_precondition.",
               "all: try by grabrec_env_postcondition.")]]
 void rocq_grabrec_env(struct vm_state *s);
 
