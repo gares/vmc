@@ -15,7 +15,8 @@
 
     - translated and optimised as the VM does ([vm_lambda_of_term], which
       is defined on the fragment only, so it implies primitive-freeness)
-      and compiled ([compile_program], the bytecode [Pi]);
+      and compiled ([compile_program gei], the bytecode [Pi]; each side has
+      its own compiler environment [gei]);
     - loaded in an L3 state [σ0i] (pc 0, the free variables of [Γ] in the
       closure environment [envvi], as [Vmsymtable.slot_for_fv] builds
       them: the accumulators of the levels [#|Γ| - 1 - j], i.e. [rel_env],
@@ -83,16 +84,19 @@
       alone gives the soundness of the table
       ([CtableSound.ccode_soundness]: each body is code for the body of its
       constant), [ccode_alias_ok] and [ccode_consts].
-    - [Hgdc] (section, [Slice.const_gd_ok ge]): the global data of the
-      constants are not foreign words in field 1 and not [Vinfix] values,
-      as [gd_tailcall] / [gd_noinfix] of Refine/Sim.v require (a constant
-      whose value is a fixpoint is out of the L3 model).
+    - [Hgdc1], [Hgdc2] (section, [Slice.const_gd_ok gei]; [Hgdc] in the
+      lemmas on one side): the global data of the
+      constants have no foreign word in field 1, as [gd_tailcall] of
+      Refine/Sim.v requires. The value of a constant may be a fixpoint
+      ([Vinfix]): only the slots MAKESWITCHBLOCK reads must not be one, and
+      compiled code puts switch annotations there ([CodeBound.annot_ok],
+      Compile/Static.v).
     - [Hcs1], [Hcs2] ([const_slots] at [noslot]): the global data that
       the loader puts in the slot of each constant the program names are
       related ([vrel]) to the constant's L1 value: [Vmsymtable]'s linking
       (a loader hypothesis). [Pi] is the linked code image (Slice.v): the
       program's code followed by the code of the bodies of the linked
-      constants ([ge_link ge]), so the slot of a constant may hold a
+      constants ([ge_link gei]), so the slot of a constant may hold a
       closure into the code of its body.
     - [Hvb] ([side_pre] only): the code pointers of the global data of the
       constants are instruction boundaries of the image, the premise of
@@ -114,7 +118,8 @@
       the caller of the interpreter sets up; to be discharged by a model
       of [Vmbytegen]'s loading and of [Vmsymtable.slot_for_fv].
     - [Hprog_acci] ([prog_acc]: a position of the loaded code holds
-      ACCUMULATE, L3's stand-in for the static [accumulate] code) and
+      ACCUMULATE, L3's stand-in for the static [accumulate] code; the code
+      image ends with one, [Slice.compile_program_acc]) and
       [Hprog_int32_i] ([prog_int32]: the code words are int32; true of the
       C array [vl_prog], a check on the concrete program): the hypotheses
       of the L3 → L2 refinement (Refine/Sim.v).
@@ -479,7 +484,7 @@ have Hco := l2_co_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.globals_vb ge lam _ Hvb)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
 exact: (SafeCofix.vm_safe_co_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
+          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hco Hacc).
 Qed.
 
@@ -530,18 +535,30 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
   apply: (Pending.pending_run _ _ _ _ Hdepth (Pending.dinv_init _ _ _ Hdepth Hnocode erefl Hx0) _ Hs q Hq).
   move=> t1 Ht1. exact: Dyn.dyn_pam (Hdyn t1 Ht1).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
+          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).
 Qed.
 
-(** ** The main theorem *)
+End VMConv.
 
+(** ** The main theorem
+
+    Each side has its own compiler environment, [ge1] and [ge2]: the values
+    of the constants hold positions in the code image, which depend on the
+    size of the program (Top.v). *)
+Section VMConvSides.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context (Hmk : masks_ok Σ).
+Variables (ge1 ge2 : glob_env).
+Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
+Let Hcc := ccode_soundness Σ wfΣ.
+Let Halias := ccode_alias_ok Σ wfΣ.
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
 Theorem vm_conv_sound pb Γ t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (P1 := compile_program ge1 l1) (P2 := compile_program ge2 l2)
     (* the VM may compare [t1] and [t2] (intended: same type) *)
     (HR12 : R Γ t1 t2)
     (* the code the VM compiles, in the fragment *)
@@ -554,12 +571,12 @@ Theorem vm_conv_sound pb Γ t1 t2 l1 l2
     (Hterm2 : exists v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2)
     (* loading: the free variables, the constants and the cofixpoint cells
        the machine starts with, in the worlds [W1], [W2] *)
-    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slotsW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1)
-    (Hcs2 : const_slotsW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2)
-    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
-    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hfv1 : fv_loaded ge1 ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge2 ak2 W2 l2 (rel_env #|Γ|) envv2)
+    (Hcs1 : const_slotsW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1)
+    (Hcs2 : const_slotsW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2)
+    (Hsto1 : store_invW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
     (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 sto1))
@@ -574,24 +591,26 @@ Theorem vm_conv_sound pb Γ t1 t2 l1 l2
     (* the conversion test accepts the values of the terms read from the results *)
     (Hconv : forall v1 v2 X1 X2,
        eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
-       reads ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
+       reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
+       reads Σ ge2 ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
        conv_val Σ pb #|Γ| v1 v2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 have [_ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
 have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
 have [v1 He1] := Hterm1; have [v2 He2] := Hterm2.
-have Hok1 := eval_ok_rel_env Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans1) He1 Hw1 Ho1.
-have Hok2 := eval_ok_rel_env Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans2) He2 Hw2 Ho2.
+have Hok1 := eval_ok_rel_env Σ wfΣ Hmk Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans1)
+  He1 Hw1 Ho1.
+have Hok2 := eval_ok_rel_env Σ wfΣ Hmk Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans2)
+  He2 Hw2 Ho2.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
-have [X1 [_ Hr1]] := side_reads ak1 acc1 fw1 gdp1 l1 _ v1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+have [X1 [_ Hr1]] := side_reads Σ ge1 Hgdc1 ak1 acc1 fw1 gdp1 l1 _ v1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
   Hwf1' Hok1 Hfv1 Hcs1 Hsto1 Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1.
-have [X2 [_ Hr2]] := side_reads ak2 acc2 fw2 gdp2 l2 _ v2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
+have [X2 [_ Hr2]] := side_reads Σ ge2 Hgdc2 ak2 acc2 fw2 gdp2 l2 _ v2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   Hwf2' Hok2 Hfv2 Hcs2 Hsto2 Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2.
 exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk pb Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
   (Hconv _ _ _ _ He1 He2 Hr1 Hr2)).
 Qed.
 
-End VMConv.
+End VMConvSides.

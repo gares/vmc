@@ -341,6 +341,9 @@ Qed.
 
 (** ** The whole program *)
 
+Lemma prefix_app_l {A} (l1 l2 l : list A) : prefix (l1 ++ l2) l -> prefix l1 l.
+Proof. by move=> [l3 ->]; exists (l2 ++ l3); rw app_assoc. Qed.
+
 Lemma prefix_refl {A} (l : list A) : prefix l l.
 Proof. by exists []; rw app_nil_r. Qed.
 
@@ -472,7 +475,7 @@ move=> Hwf Hev.
 have Hpl := program_placed_ext _ _ _ c gd lpos Hwf.
 rw /compile_program.
 case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hg Hl Hcs Hσ HFV.
-have {}Hpl := Hpl _ _ erefl Hc Hg Hl.
+have {}Hpl := Hpl _ _ erefl (prefix_app_l _ _ _ Hc) Hg Hl.
 move: Hpl HFV; rw /term_items /compile.
 case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
 move=> /placed_app [Hp0 Hpf] HFV.

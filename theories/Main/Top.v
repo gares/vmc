@@ -31,12 +31,6 @@
 
     ** Not part of this theorem
 
-    - Constants whose value is a fixpoint. If the compiled body of any
-      constant of [Σ] is directly a fixpoint (e.g. [Nat.add]), the
-      hypotheses [vr_side] cannot hold, even if [t1] and [t2] do not use
-      it: [const_slots] makes the value of its slot a fixpoint, and
-      [const_gd_ok] excludes it. The theorem then says nothing. Fixpoints
-      inside [t1], [t2] and other bodies are covered.
     - Calling the C loop needs its precondition [vm_safe_full].
       [Main.side_pre] proves it for a loaded compiled program, from
       decidable static checks on the bytecode and L1 termination.
@@ -45,7 +39,15 @@
       the primitive types. Beyond it, the models that this theorem takes
       as given, each tested against Rocq in tools/: the compiler (Compile/),
       the conversion test ([conv3]), and the loader (the hypotheses on
-      [ge], [D] and [vr_side]). *)
+      [ge1], [ge2], [D] and [vr_side]).
+
+    ** Two compiler environments
+
+    Each side has its own compiler environment, [ge1] and [ge2]: it gives
+    the values of the global constants, which contain positions in the code
+    image, and the code of the constants comes after the code of the
+    compared program, so these positions differ when the two programs have
+    different sizes. No relation between [ge1] and [ge2] is assumed. *)
 
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
@@ -68,6 +70,8 @@ Context {cf : checker_flags}.
 
 (** ** One side: the VM ran on [t] and returned [r]
 
+    [ge] is the compiler environment of the side (the values of the global
+    constants, the reloc tables, ...).
     [R] holds the data of the side: the lambda code [rs_lam R] and the
     loader's choices (the atom keys [rs_ak R], the foreign words
     [rs_fw R], the position [rs_acc R] of the [accumulate] code, the
@@ -103,14 +107,15 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
       (Machine.mkState (Values.Cpos 0) sp a envv x (sn_sto X)) /\
     rgd ge R X (Model.st_heap σ0);
   (** The rest of the loader and of the OCaml side (ConvL3Read.side_ok):
-      - the code image holds ACCUMULATE at [rs_acc R] and vm.ml's STOP
-        and POP n; STOP fragments, and its words are int32;
+      - the code image holds ACCUMULATE at [rs_acc R] (it ends with one,
+        [Slice.compile_program_acc]) and vm.ml's STOP
+        and POP n; STOP fragments ([Popstop.stop_pos_at],
+        [Popstop.popstop_pos_at]), and its words are int32;
       - the decoder [D] of atom payloads reads what the loader wrote:
         a variable's key as its level, a constant's key as the constant;
       - the global-data slot of each constant holds the value of its
-        compiled body ([const_slots]), and that value is not a fixpoint
-        ([const_gd_ok]): this excludes every [Σ] with a constant defined
-        as a fixpoint (see the header). *)
+        compiled body ([const_slots]), whose field 1 is a value of the
+        VM, not OCaml data ([const_gd_ok]). *)
   vr_side : side_ok ge D (ccode Σ) R;
   (** The C call returned: the postcondition of [rocq_interprete_slice]
       (c/src/vm_loop.c) is an L3 run of the verified handlers and
@@ -120,7 +125,7 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
 
 (** ** The theorem: two types, for a conversion problem [pb] *)
 
-Theorem vm_conv_sound (Σ : global_env_ext) (ge : glob_env) (D : odec)
+Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
     (pb : conv_pb) Γ t1 t2 s1 s2 R1 R2 σ01 σ11 r1 σ02 σ12 r2
     (** The global environment is well formed. *)
     (HΣ : wf Σ)
@@ -137,20 +142,21 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge : glob_env) (D : odec)
         without eta only; they follow from Church-Rosser for beta-eta on
         domain-erased terms (Spec/EtaInv.v). *)
     (Heta : eta_inv Σ)
-    (** The compiler environment [ge] uses [Σ]'s constructor tables
-        (reloc tables) to compile matches. *)
-    (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
+    (** The compiler environment of each side uses [Σ]'s constructor
+        tables (reloc tables) to compile matches. *)
+    (Hrtbl1 : forall ci, ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hrtbl2 : forall ci, ge_rtbl ge2 (ci_ind ci) = Conv.rtbl Σ ci)
     (** What the kernel checks before calling the VM: both terms are
         types (their sorts need not be related). *)
     (Hty1 : Σ ;;; Γ |- t1 : tSort s1) (Hty2 : Σ ;;; Γ |- t2 : tSort s2)
     (** The VM ran on each term and returned a word. *)
-    (Hran1 : vm_ran Σ ge D Γ t1 R1 σ01 σ11 r1)
-    (Hran2 : vm_ran Σ ge D Γ t2 R2 σ02 σ12 r2)
+    (Hran1 : vm_ran Σ ge1 D Γ t1 R1 σ01 σ11 r1)
+    (Hran2 : vm_ran Σ ge2 D Γ t2 R2 σ02 σ12 r2)
     (** The conversion test for the problem [pb] (vconv.ml, modelled on
         words by [ConvL3.conv3]; sorts are compared by PCUIC's
         [compare_sort Σ pb]) accepts the two returned words, in the two
         heaps the runs ended with, at [#|Γ|] free variables. *)
-    (Hconv : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
+    (Hconv : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
@@ -160,16 +166,16 @@ case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
   [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
   Hconv.
-exact: (vm_conv_sound_l3_types Σ HΣ Hmasks ge D Hmono Heta pb Γ t1 t2 s1 s2 l1 l2
+exact: (vm_conv_sound_l3_types Σ HΣ Hmasks ge1 ge2 D Hmono Heta pb Γ t1 t2 s1 s2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
-  Hty1 Hty2 Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2
+  Hty1 Hty2 Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl1 Hrtbl2 Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2
   Hrun1 Hfin1 Hrun2 Hfin2 Hconv).
 Qed.
 
 (** ** The same for two terms with convertible types *)
 
-Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge : glob_env) (D : odec)
+Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
     (pb : conv_pb) Γ t1 t2 T1 T2 R1 R2 σ01 σ11 r1 σ02 σ12 r2
     (** The global environment is well formed. *)
     (HΣ : wf Σ)
@@ -186,19 +192,20 @@ Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge : glob_env) (D : odec)
         without eta only; they follow from Church-Rosser for beta-eta on
         domain-erased terms (Spec/EtaInv.v). *)
     (Heta : eta_inv Σ)
-    (** The compiler environment [ge] uses [Σ]'s constructor tables
-        (reloc tables) to compile matches. *)
-    (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
+    (** The compiler environment of each side uses [Σ]'s constructor
+        tables (reloc tables) to compile matches. *)
+    (Hrtbl1 : forall ci, ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hrtbl2 : forall ci, ge_rtbl ge2 (ci_ind ci) = Conv.rtbl Σ ci)
     (** Both terms are well typed, and their types are convertible. *)
     (Hty1 : Σ ;;; Γ |- t1 : T1) (Hty2 : Σ ;;; Γ |- t2 : T2) (HT : Σ ;;; Γ |- T1 =s T2)
     (** The VM ran on each term and returned a word. *)
-    (Hran1 : vm_ran Σ ge D Γ t1 R1 σ01 σ11 r1)
-    (Hran2 : vm_ran Σ ge D Γ t2 R2 σ02 σ12 r2)
+    (Hran1 : vm_ran Σ ge1 D Γ t1 R1 σ01 σ11 r1)
+    (Hran2 : vm_ran Σ ge2 D Γ t2 R2 σ02 σ12 r2)
     (** The conversion test for the problem [pb] (vconv.ml, modelled on
         words by [ConvL3.conv3]; sorts are compared by PCUIC's
         [compare_sort Σ pb]) accepts the two returned words, in the two
         heaps the runs ended with, at [#|Γ|] free variables. *)
-    (Hconv : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
+    (Hconv : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
@@ -208,10 +215,10 @@ case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
   [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
   Hconv.
-exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks ge D Hmono Heta pb Γ t1 t2 T1 T2 l1 l2
+exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks ge1 ge2 D Hmono Heta pb Γ t1 t2 T1 T2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
-  Hty1 Hty2 HT Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2
+  Hty1 Hty2 HT Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl1 Hrtbl2 Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2
   Hrun1 Hfin1 Hrun2 Hfin2 Hconv).
 Qed.
 

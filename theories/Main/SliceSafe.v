@@ -104,7 +104,7 @@ Qed.
     instruction decodes). The dynamic one, of MAKESWITCHBLOCK and PROJ,
     is [co_args_ok], from [Dyn.dyn] on the run ([Hdyn], [co_args_of_dyn]). *)
 Lemma l2_co_ok_of_bound (B : Z -> bool) prog gd s0 :
-  (forall q, B q = true -> CodeBound.lcheck B prog q) ->
+  (forall q, B q = true -> CodeBound.lcheck B gd prog q) ->
   (forall q, B q = true -> (0 <= q <= Z.of_nat (length prog))%Z) ->
   Boundary.prog_small prog -> forallb (CodeBound.vb B) gd = true -> CodeBound.binv B s0 ->
   VMC.Refine.Sim.safe prog gd s0 ->
@@ -208,7 +208,7 @@ have Hco := l2_co_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.globals_vb ge lam _ Hvb)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
 exact: (SafeCofix.vm_safe_co_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
+          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hco Hacc).
 Qed.
 
@@ -267,7 +267,7 @@ have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a en
   apply: (Pending.pending_run _ _ _ _ Hdepth (Pending.dinv_init _ _ _ Hdepth Hnocode erefl Hx0) _ Hs q Hq).
   move=> t1 Ht1. exact: Dyn.dyn_pam (Hdyn t1 Ht1).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) (compile_program_noinfix ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
+          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).
 Qed.
 

@@ -1,9 +1,9 @@
 (** * L1: translation from PCUIC terms to the lambda IR
 
     [lambda_of_term Σ CT t] follows [Genlambda.Make.lambda_of_constr]
-    (rocq/kernel/genlambda.ml) on the fragment: [tRel], [tLambda], [tApp],
-    [tConstruct], [tCase] (with its return predicate), [tSort], [tInd],
-    [tProd], [tFix], [tCoFix], [tProj] (genlambda's
+    (rocq/kernel/genlambda.ml) on the fragment: [tRel], [tLambda],
+    [tLetIn], [tApp], [tConstruct], [tCase] (with its return predicate),
+    [tSort], [tInd], [tProd], [tFix], [tCoFix], [tProj] (genlambda's
     [Lproj (Projection.repr p, c)]) and [tConst kn []]. It returns [None]
     outside the fragment. [CT] is the table of the compiled bodies of
     the constants of the environment ([ctable], Syntax.v; the
@@ -25,17 +25,23 @@
       OptimizeCorrect.v).
     - Parameters of constructors are dropped without being translated, as in
       genlambda; they may therefore lie outside the slice. The same holds for
-      the binder types of [tLambda] and the contexts of branches.
+      the binder types of [tLambda] and [tLetIn] and the contexts of
+      branches.
     - The return type of a match is translated as genlambda translates the
       predicate [fun (indices) (x : I params indices) => P] built by
       [Inductive.expand_case]: the abstraction of the translation of
       [preturn] over the names of [pcontext] (merged by [mkLlam], as
       [decompose_lambda] does). The parameters, which only occur in the
       (dropped) binder types, are not translated.
-    - Branches and return predicates whose context contains let-ins are
-      rejected (genlambda eta-expands such branches with [lam_lift], and
-      translates the let-ins of a predicate context as [Llet]); [tLetIn] is
-      not translated ([Llet] only comes from [Genlambda.simplify]).
+    - A local definition [tLetIn] is translated as [Llet], anywhere in a
+      translated term (types of fixpoints and products included). What
+      stays rejected are the let-ins of the contexts of a match: branches
+      and return predicates whose context ([bcontext], [pcontext])
+      contains one, i.e. matches on an inductive type with a let-in in the
+      arguments of a constructor or in its indices (genlambda eta-expands
+      such branches with [lam_lift], and translates the let-ins of a
+      predicate context as [Llet]); and a let-in among the leading
+      products of the type of a cofixpoint ([tCoFix] below).
     - [tInd] is translated only with an empty universe instance (the
       universe-polymorphic case passes the instance as an argument in
       [vmbytegen.ml]); [tSort] is translated as is: the compiler is the
@@ -82,7 +88,7 @@
       DEVIATION: [eta_expand] finds the products of the type and the
       abstractions of the body after weak-head normalisation
       ([whd_decompose_prod], [whd_decompose_lambda]: it also sees those
-      behind a constant or a redex, and replaces the body under its
+      behind a constant, a redex or a let-in, and replaces the body under its
       abstractions by its weak-head normal form); the kernel's weak-head
       reduction is not modelled, so the port only sees the syntactic
       ones. Whenever the type is a sequence of syntactic products ending
@@ -376,6 +382,11 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
     match lambda_of_term b with
     | Some lb => Some (mkLlam [na] lb)
     | None => None
+    end
+  | tLetIn na d _ b =>
+    match lambda_of_term d, lambda_of_term b with
+    | Some ld, Some lb => Some (Llet na ld lb)
+    | _, _ => None
     end
   | tApp f a =>
     let fix spine (f : term) (largs : list (option lambda)) : option lambda :=
@@ -682,6 +693,9 @@ Inductive lot_spec : term -> lambda -> Prop :=
 | ls_prod na A B ld lc :
     lot A = Some ld -> lot B = Some lc ->
     lot_spec (tProd na A B) (Lprod ld (Llam [na] lc))
+| ls_letin na d A b ld lb :
+    lot d = Some ld -> lot b = Some lb ->
+    lot_spec (tLetIn na d A b) (Llet na ld lb)
 | ls_fix mfix i defs :
     lambda_of_fixdefs Σ CT mfix = Some defs ->
     lot_spec (tFix mfix i) (Lfix i defs)
@@ -756,6 +770,9 @@ Proof.
     + move=> na A t1 _ /=; case E: (lot t1) => [lb|] // [<-].
       case: lb E => /=; try by move=> *; apply: ls_lam_one.
       by move=> ids b E; apply: ls_lam_merge.
+    + move=> na d A b _ /=.
+      case Ed: (lot d) => [ld|] //; case Eb: (lot b) => [lb|] // [<-].
+      exact: ls_letin.
     + move=> kn [|? ?] _ //=.
       case E: (get_alias _ _ _) => [[kn' mask]|] // [<-].
       exact: (ls_const _ [] _ _ [] E).

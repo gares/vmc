@@ -555,6 +555,9 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
 - move=> na A B ld lc EA EB IHs _ /=.
   have HA : ok ld by apply: IHs EA; rw /=; lia.
   by rw HA /=; apply: IHs EB; rw /=; lia.
+- move=> na d A b ld lb Ed Eb IHs _ /=.
+  have Hd : ok ld by apply: IHs Ed; rw /=; lia.
+  by rw Hd /=; apply: IHs Eb; rw /=; lia.
 - move=> mfix i defs Ed IHs _ /=.
   have H : forall mfix' defs', (forall d, In d mfix' -> In d mfix) ->
       lambda_of_fixdefs Σ CT mfix' = Some defs' ->

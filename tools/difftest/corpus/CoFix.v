@@ -98,6 +98,12 @@ VMCDiff "cofix_eta_rec" (cofix c (n : nat) : nat -> stream :=
   match n with 0 => fun m => scons m (c m m) | S k => fun m => scons k (c k m) end).
 VMCDiff "cofix_eta_let" (cofix c (n : nat) : nat -> stream :=
   let k := S n in fun m => scons k (c m k)).
+(** Lets that [eta_expand] leaves alone ([whd_all] stops at a
+    constructor, and at a match on a variable). *)
+VMCDiff "cofix_let_field" (cofix c (n : nat) : stream :=
+  scons (let m := S n in m + m) (let k := S n in c (k + k))).
+VMCDiff "cofix_let_branch" (cofix c (n : nat) : stream :=
+  match n with 0 => let k := S n in scons k (c k) | S k => scons k (c k) end).
 VMCDiff "cofix_eta_mutual" (cofix a : nat -> stream := fun m => scons m (b m m)
   with b (n : nat) : nat -> stream := fun m => scons n (a m) for a).
 

@@ -158,8 +158,8 @@ End SliceHaltingTyped.
 Section VMConvHaltingTyped.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ).
-Variable (ge : glob_env).
-Hypothesis (Hgdc : const_gd_ok ge).
+Variables (ge1 ge2 : glob_env).
+Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
 Let Hcc := ccode_soundness Σ wfΣ.
 Let Halias := ccode_alias_ok Σ wfΣ.
 Let Hccons := ccode_consts Σ wfΣ.
@@ -183,17 +183,17 @@ Qed.
 Theorem vm_conv_sound_halting_typed pb Γ t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (P1 := compile_program ge1 l1) (P2 := compile_program ge2 l2)
     (HR12 : R Γ t1 t2)
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slotsW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1)
-    (Hcs2 : const_slotsW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2)
-    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
-    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hfv1 : fv_loaded ge1 ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge2 ak2 W2 l2 (rel_env #|Γ|) envv2)
+    (Hcs1 : const_slotsW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1)
+    (Hcs2 : const_slotsW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2)
+    (Hsto1 : store_invW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
     (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 sto1))
@@ -205,13 +205,13 @@ Theorem vm_conv_sound_halting_typed pb Γ t1 t2 l1 l2
     (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads Σ ge ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
-       reads Σ ge ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
+       reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
+       reads Σ ge2 ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
        conv_val Σ pb #|Γ| v1 v2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 have [Hsafe1 Hsafe2] := vm_inv_not_wrong _ _ _ _ _ HR12 Htrans1 Htrans2.
-exact: (vm_conv_sound_halting Σ wfΣ Hmk ge Hgdc R HR pb Γ t1 t2 l1 l2
+exact: (vm_conv_sound_halting Σ wfΣ Hmk ge1 ge2 Hgdc1 Hgdc2 R HR pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2 Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
@@ -221,15 +221,15 @@ Qed.
 Corollary vm_conv_sound_closed_halting_typed pb t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (P1 := compile_program ge1 l1) (P2 := compile_program ge2 l2)
     (HR12 : R [] t1 t2)
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam 0 l1) (Hwf2 : wf_lam 0 l2)
-    (Hcs1 : const_slotsW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1)
-    (Hcs2 : const_slotsW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2)
-    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
-    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hcs1 : const_slotsW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1)
+    (Hcs2 : const_slotsW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2)
+    (Hsto1 : store_invW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
     (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 sto1))
@@ -241,13 +241,13 @@ Corollary vm_conv_sound_closed_halting_typed pb t1 t2 l1 l2
     (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2, eval (ccode Σ) [] l1 v1 -> eval (ccode Σ) [] l2 v2 ->
-       reads Σ ge ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
-       reads Σ ge ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
+       reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
+       reads Σ ge2 ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
        conv_val Σ pb 0 v1 v2) :
   ∥ pbη pb Σ [] t1 t2 ∥.
 Proof.
 have [Hsafe1 Hsafe2] := vm_inv_not_wrong _ _ _ _ _ HR12 Htrans1 Htrans2.
-exact: (vm_conv_sound_closed_halting Σ wfΣ Hmk ge Hgdc R HR pb t1 t2 l1 l2
+exact: (vm_conv_sound_closed_halting Σ wfΣ Hmk ge1 ge2 Hgdc1 Hgdc2 R HR pb t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2 Hcs1 Hcs2 Hsto1 Hsto2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
@@ -257,17 +257,17 @@ Qed.
 Theorem vm_conv_sound_m_halting_typed pb Γ t1 t2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
     ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
-    (P1 := compile_program ge l1) (P2 := compile_program ge l2)
+    (P1 := compile_program ge1 l1) (P2 := compile_program ge2 l2)
     (HR12 : R Γ t1 t2)
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
-    (Hcs1 : const_slotsW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1)
-    (Hcs2 : const_slotsW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2)
-    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
-    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hfv1 : fv_loaded ge1 ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge2 ak2 W2 l2 (rel_env #|Γ|) envv2)
+    (Hcs1 : const_slotsW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1)
+    (Hcs2 : const_slotsW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2)
+    (Hsto1 : store_invW ge1 (pg_code P1) (pg_globals P1) (prog_lpos ge1 l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge2 (pg_code P2) (pg_globals P2) (prog_lpos ge2 l2) ak2 noslot (ccode Σ) W2 sto2)
     (Hprog_acc1 : prog_acc acc1 (pg_code P1)) (Hprog_acc2 : prog_acc acc2 (pg_code P2))
     (Hprog_int32_1 : prog_int32 (pg_code P1)) (Hprog_int32_2 : prog_int32 (pg_code P2))
     (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (mkState (Cpos 0) sp1 a1 envv1 x1 sto1))
@@ -279,13 +279,13 @@ Theorem vm_conv_sound_m_halting_typed pb Γ t1 t2 l1 l2
     (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
-       reads Σ ge ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
-       reads Σ ge ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
-       conv_val_m ge Σ pb #|Γ| v1 v2) :
+       reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
+       reads Σ ge2 ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
+       conv_val_m ge1 Σ pb #|Γ| v1 v2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 have [Hsafe1 Hsafe2] := vm_inv_not_wrong _ _ _ _ _ HR12 Htrans1 Htrans2.
-exact: (vm_conv_sound_m_halting Σ wfΣ Hmk ge Hgdc R HR pb Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m_halting Σ wfΣ Hmk ge1 ge2 Hgdc1 Hgdc2 R HR pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2 Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).

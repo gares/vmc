@@ -883,24 +883,11 @@ apply: eval_apply_mut.
   exact: (IHd _ _ EA Hρ (welltyped_prod_dom _ wfΣ _ _ _ _ Hwt)).
 - (* Llet *)
   move=> ρ na d b vd v Hd IHd _ IHb t σ
-    /otr_Llet_inv [h [pre [a [post [Hs [Ea Eb]]]]]] Hρ Hwt0.
+    /otr_Llet_inv [t1 [a [u [Hs [Hsp [Ea Eb]]]]]] Hρ Hwt0.
   have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
-  have [_ Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) (pre ++ a :: post)).
-    by apply: welltyped_mkApps_inv; rw -subst_mkApps.
-  have Hwa : wt (subst σ 0 a).
-    by move: Hwargs; rw map_app /= => /Forall_app [_ /Forall_cons_iff []].
+  have Hwa : wt (subst σ 0 a) := let_split_wt Σ wfΣ Γ _ _ _ _ Hsp Hwt.
   have [a' [[Ha'] Hda]] := eval_sound_wt Σ wfΣ Γ Hcc Hmk _ _ _ Hd _ _ Ea Hρ Hwa.
-  have E : subst (a' :: σ) 0 (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) =
-           mkApps (subst σ 0 h) (map (subst σ 0) pre ++ a' :: map (subst σ 0) post).
-    have Hl x : subst (a' :: σ) 0 (lift0 1 x) = subst σ 0 x by apply: (subst_lift_app [a']).
-    rw subst_mkApps map_app /= !map_map Hl; congr mkApps; congr app; first by apply: map_ext.
-    by congr cons; [rw lift0_p | apply: map_ext].
-  have Hred : Σ ;;; Γ |- subst σ 0 (mkApps h (pre ++ a :: post)) ⇝*
-                mkApps (subst σ 0 h) (map (subst σ 0) pre ++ a' :: map (subst σ 0) post).
-    rw subst_mkApps map_app /=; apply: red_mkApps; first by apply: refl_red.
-    by apply: All2_app; [apply: All2_red_refl | constructor => //; apply: All2_red_refl].
-  have Hwb := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-  rw -E in Hwb.
+  have [_ Hwb] := let_split_sound Σ wfΣ Γ _ _ _ _ _ Hsp Hwt Ha'.
   exact: ear_let (IHd _ _ Ea Hρ Hwa) (IHb _ _ Eb (Forall2_cons _ _ Hda Hρ) Hwb).
 - (* Lval *)
   move=> *; exact: ear_val.
@@ -1900,6 +1887,21 @@ move=> Hn HB; rw closedn_mkApps; apply/andP; split.
   by apply; lia.
 Qed.
 
+(** The two parts of a closed term with an [Llet] as code. *)
+Lemma let_split_closedn k t a u :
+  let_split t a u -> closedn k t -> closedn k a /\ closedn (S k) u.
+Proof.
+have Hl1 x : closedn k x -> closedn (S k) (lift0 1 x).
+  by move=> Hx; have := closedn_lift 1 k 0 x Hx; rw Nat.add_1_r.
+have Hl l : forallb (closedn k) l -> forallb (closedn (S k)) (map (lift0 1) l).
+  move=> H; rw forallb_map; apply: forallb_impl_Forall H.
+  by apply/Forall_forall => x _; apply: Hl1.
+case=> {t a u} [h pre a post|na a A b args]; rw /letbody !closedn_mkApps.
+- rw !forallb_app /= => /andP [Hh /andP [Hpre /andP [Ha Hpost]]].
+  by rw Hl1 // !Hl.
+- by move=> /= /andP [/andP [/andP [Ha _] Hb] Hargs]; rw Hb Hl.
+Qed.
+
 (** Code for a term closed under [k] is closed under [k]. *)
 Lemma otr_closedn l : forall k t, otr Σ t l -> closedn k t -> closedL k l.
 Proof.
@@ -1960,17 +1962,9 @@ elim/lambda_ind_otr: l.
   rw (IHd _ _ HA HcA) /=.
   apply: (IHb _ _ erefl _ _ HB).
   exact: closedn_body.
-- move=> na d b IHd IHb k t /otr_Llet_inv [h [pre [a [post [Hr [Ha Hb]]]]]] Ht /=.
-  move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps forallb_app /= => /andP [Hh /andP [Hpre /andP [Hca Hpost]]].
-  rw (IHd _ _ Ha Hca) /=.
-  apply: IHb Hb _; rw closedn_mkApps forallb_app /=.
-  have Hl1 x : closedn k x -> closedn (S k) (lift0 1 x).
-    by move=> Hx; have := closedn_lift 1 k 0 x Hx; rw Nat.add_1_r.
-  have Hpre' : forallb (closedn (S k)) (map (lift0 1) pre).
-    by rw forallb_map; apply: forallb_impl_Forall Hpre; apply/Forall_forall => x _; apply: Hl1.
-  have Hpost' : forallb (closedn (S k)) (map (lift0 1) post).
-    by rw forallb_map; apply: forallb_impl_Forall Hpost; apply/Forall_forall => x _; apply: Hl1.
-  by rw (Hl1 _ Hh) Hpre' Hpost'.
+- move=> na d b IHd IHb k t /otr_Llet_inv [t1 [a [u [Hr [Hsp [Ha Hb]]]]]] Ht /=.
+  have [Hca Hcu] := let_split_closedn _ _ _ _ Hsp (sred_closedn _ _ _ Hr Ht).
+  by rw (IHd _ _ Ha Hca) /=; apply: IHb Hb Hcu.
 - by [].
 - move=> init defs IH k t /otr_Lfix_inv [mfix [Hr Hd]] Ht /=.
   move: (sred_closedn _ _ _ Hr Ht) => /= Hc.

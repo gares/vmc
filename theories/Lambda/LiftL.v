@@ -508,6 +508,8 @@ all: try (by intros; apply: default_CL).
     rw /= -/(lambda_of_cofix_body Σ CT) IHb4.
     case: (lambda_of_cofix_body _ _ _ _) => [lb|] //=.
     by move: (liftL_mkLlam n k [na] lb) => /= ->; rw Nat.add_1_r.
+- move=> na d [[[IHd _] _] _] A _ b [[[IHb _] _] _]; apply: default_CL => // k.
+  by rw /= IHd IHb; case: (lot d) => [ld|] //=; case: (lot b).
 - move=> f a [[[_ IHf] IHf3] _] [[[IHa _] _] _].
   have E : C1 n (tApp f a).
     by move=> k; rw (lot_tApp _ _ (lift n k f)) lot_tApp IHa; exact: (IHf k [lot a]).

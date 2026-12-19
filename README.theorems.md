@@ -6,7 +6,12 @@ environment and the scripts are in [README.setup.md](README.setup.md).
 
 Scope: the theorems cover the primitive-free fragment: λ, application,
 constructors, match, fixpoints, let, global constants and primitive
-projections. Primitive integers and floats, and `vm_compute`'s readback are
+projections. A local definition `let x := d in b` is covered wherever it
+occurs in a term; not covered are matches on an inductive type with a let-in
+in the arguments of a constructor or in its indices (the contexts of the
+branches and of the return type then have local definitions, which the VM
+compiles by eta-expansion), and a constant whose body contains one is
+treated as a constant without body. Primitive integers and floats, and `vm_compute`'s readback are
 not covered yet. Cofixpoints are being added: the lambda language, the
 compiler, the abstract machine, the memory model and the conversion test
 on lambda values and on words have them, and the statements of the main
@@ -14,15 +19,6 @@ theorems below cover them (runs of the machine with the cofixpoint
 handlers, `ModelCofix.vm_step_co`, from an initial store of cofixpoint
 cells). The C loop has the cofixpoint handlers: its runs are runs
 of `vm_step_co`, under the precondition `LoopCofix.vm_safe_co`.
-
-**Restriction:** the theorems do not yet apply when Σ contains a constant
-whose compiled body is directly a fixpoint, such as `Nat.add`, even if the
-compared terms do not use it. The loader hypotheses (`side_ok`) then
-contradict each other: `const_slots` says that the constant's slot holds the
-value of its body, a fixpoint, and `const_gd_ok`
-([Main/Slice.v](theories/Main/Slice.v)) excludes fixpoints from the slots.
-Fixpoints inside the compared terms are covered, and the verified C code
-runs constants of both kinds.
 
 ## The main theorem
 
@@ -51,16 +47,20 @@ it assumes:
 - **Translation:** `vm_lambda_of_term Σ (ccode Σ) ti = Some li`, which is the
   translation and optimisation the VM performs. It is defined only on the
   fragment, so it also implies that the term is primitive-free.
-- **Execution:** the bytecode `compile_program ge li` is loaded in a
-  memory-level state `σ0i`. The run `rtc (vm_step_co …) σ0i σ1i` ends in a
-  state that is `final` with result word `ri`. These two facts are the
-  postcondition of the verified C loop
+- **Execution:** the bytecode `compile_program gei li` is loaded in a
+  memory-level state `σ0i`. Each side has its own compiler environment
+  `gei`, because the values of the constants contain code positions that
+  depend on the size of the program; `ge1` and `ge2` need not be related.
+  The run `rtc (vm_step_co …) σ0i σ1i` ends in a state that is `final` with
+  result word `ri`. These two facts are the postcondition of the verified C
+  loop
   [`rocq_interprete_slice`](c/src/vm_loop.c), whose runs are runs of
   `vm_step_co`.
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2` for the problem `pb`.
-- **Loader and environment hypotheses** (`side_ok`, `Hrtbl`, `fv_loaded`,
-  `masks_ok`, `wf_lam`, …): see [What is trusted](#what-is-trusted).
+- **Loader and environment hypotheses** (`side_ok`, `Hrtbl1`, `Hrtbl2`,
+  `fv_loaded`, `masks_ok`, `wf_lam`, …): see
+  [What is trusted](#what-is-trusted).
 
 The conclusion is `∥ pbη pb Σ Γ t1 t2 ∥`
 ([Spec/CumulEta.v](theories/Spec/CumulEta.v)): `Σ ;;; Γ |- t1 =η t2` for
@@ -232,6 +232,33 @@ memory words down to `convSpecη`:
   metatheory of conversion with eta, kept as the named hypothesis
   `eta_inv` ([Spec/EtaInv.v](theories/Spec/EtaInv.v)).
 
+#### Stuck matches and fixpoints are compared differently
+
+Both comparisons go under binders by running code again on fresh variables,
+but they need different code to do so. `k` is the level of the comparison,
+the number of variables already in scope.
+
+| | Stuck match (`Zswitch`) | Fixpoint (`Vfix`, `Zfix`) |
+|---|---|---|
+| Where it occurs | a match blocked on an accumulator, in the accumulator's stack | a fixpoint that is not fully applied, or blocked on its recursive argument (in the accumulator's stack) |
+| First check | the same table of constructors (`check_switch`) | the same function of the block, number of functions and recursive arguments (`check_fix`) |
+| Types | the return type, run on the stack that the match saved (`type_of_switch`), compared at `k` | the type of each function of the block (`reduce_fix`), compared at `k` |
+| Bodies | each branch, run on its constructor applied to fresh variables (`branch_of_switch`), compared at `k + arity` | each function, in a copy of the block where the functions themselves are the fresh variables `k`, …, `k + n - 1` (`mk_fix_body`), compared at `k + n` by `conv_fun`, which applies both to fresh arguments |
+| Code allocated outside the program | the return code of a branch: `stop` in tail position, otherwise `popstop_code n` (`POP n; STOP`), with `n` the size of the saved stack | the code of the functions of the copy: `MAKEACCU (k + j)` for function `j` (`relaccu_code`) |
+| What bounds it | the program: `n` is an operand of its `MAKESWITCHBLOCK` | the comparison: `k` grows with the binders it goes under |
+| In our model | at the end of the code image (`Emit.popstop_frags`) | not in the code image: the comparison is not covered (see [What is trusted](#what-is-trusted)) |
+
+The VM and the model differ in two ways here:
+
+- **One code memory.** The VM allocates both kinds of code on demand, outside
+  any program. The model has a single code memory, so `conv3` looks for them
+  in the code image of each side (`popstop_at`, `makeaccu_at`).
+- **Physical equality.** `conv_fix` answers yes at once when both sides are
+  the same fixpoint in memory (`f1 == f2`), and `conv_val` does the same for
+  any two values. `conv3` has no such shortcut, because its two sides are
+  separate heaps. It always compares the bodies of two fixpoints, so even a
+  fixpoint compared with itself needs the `MAKEACCU` code.
+
 ### Discharging the remaining hypotheses
 
 The composition above leaves two hypotheses that the main theorem does not
@@ -268,6 +295,21 @@ take as assumptions.
   - The conversion's re-entries are discharged the same way
     ([Main/HaltingTyped.v](theories/Main/HaltingTyped.v),
     [Main/MainL3Typed.v](theories/Main/MainL3Typed.v)).
+
+### The main theorem applied to a real program
+
+Hypotheses that no program satisfies would make the theorem empty, and no
+proof would show it. [Test/TopApplicable.v](theories/Test/TopApplicable.v)
+applies `vm_conv_sound_same_type` to code of Rocq's standard library, quoted
+by MetaRocq: the normalisation and comparison of two polynomials that the
+`ring` tactic runs, against `true`. All the hypotheses about the VM, the
+compiler, the loader and the conversion test are proved, by computation
+([`vm_ran_check`](theories/Main/VmCheck.v)). Two are left:
+
+- `wf Σ`, which MetaRocq cannot prove for an environment with fixpoints,
+  because it takes the guard condition as an axiom. The typing of the two
+  terms follows from it;
+- `eta_inv Σ` (see [What is trusted](#what-is-trusted)).
 
 ## Files by layer
 
@@ -335,7 +377,9 @@ them; the next one says how each is tested.
     `realloc_rocq_stack` does ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)
     checks this on a model of that code).
   - Blocks and bytecode are aligned, and the global `accumulate` points to an
-    `ACCUMULATE` instruction.
+    `ACCUMULATE` instruction. In the VM this is a static array of its own; the memory
+    model has a single code array, so the modelled code image ends with that
+    instruction (`Emit.static_code`).
   - Not modelled: an OCaml exception raised by a signal handler during the
     VM's signal check, and OCaml 5's allocation path (the runtime is OCaml
     4.14).
@@ -366,13 +410,33 @@ them; the next one says how each is tested.
   Rocq's axioms for its primitive types.
 - **Explicit hypotheses of the main theorems.** These are not axioms: they
   are premises of the theorems, which a user of the theorems must establish.
-  - **The loader:** the compilation environment agrees with what Rocq's
-    `Vmsymtable` loads, i.e. the reloc tables of matches are those of `Σ`'s
-    inductive types (`Hrtbl`); the foreign keys of sorts, inductive types and
-    constants, and the decoding of atom payloads (`side_ok`); the free
-    variables of `Γ` (`fv_loaded`); the global data slot of each constant
-    (`const_slots`); and the code fragments `stop` and `popstop_code` of
-    `vm.ml`.
+  - **The loader:** the compilation environment of each side agrees with
+    what Rocq's `Vmsymtable` loads, i.e. the reloc tables of matches are
+    those of `Σ`'s inductive types (`Hrtbl1`, `Hrtbl2`); the foreign keys of
+    sorts, inductive types and constants, and the decoding of atom payloads
+    (`side_ok`); the free variables of `Γ` (`fv_loaded`); the global data
+    slot of each constant (`const_slots`, which
+    [Compile/Link.v](theories/Compile/Link.v) checks by computation for a
+    given table of constants and program); and the
+    code fragments `stop` and `popstop_code n` (`POP n; STOP`) of `vm.ml`
+    (`so_stop`, `so_popstop`). The real VM allocates them outside the
+    program; `compile_program` puts them at the end of the code image, for
+    every `n` the program can need, and
+    [Main/Popstop.v](theories/Main/Popstop.v) proves the two hypotheses for
+    the positions `stop_pos` and `popstop_pos`, and that `popstop_pos` is
+    defined for every match the program can leave stuck
+    (`popstop_pos_complete`, `switch_accu_popstop`).
+  - **Not covered: the comparison of two fixpoints.** `vconv.ml` compares
+    their bodies after replacing the functions of each block by fresh
+    variables, which are `MAKEACCU n` fragments that `vm.ml` allocates
+    outside the program. `conv3` (`conv_fix3`) looks for them in the code
+    image (`makeaccu_at`, [Refine/ConvL3.v](theories/Refine/ConvL3.v)),
+    where `compile_program` puts none. It then does not accept such a
+    comparison: the theorems hold, but say nothing about it.
+  - **Not covered: variables of `Γ` with a body.** `fv_loaded` asks for the
+    accumulator of every variable of `Γ` that the code uses; for a variable
+    with a body (`x := t`) the real VM loads the value of the body
+    (`Vmsymtable.slot_for_fv`).
   - **The environment:** `masks_ok Σ` (no compiled constant body has a
     mask of unused parameters, or `Σ` has a constant constructor of tag 0),
     `mono_inds Σ` (monomorphic inductive types), and the compiler's side

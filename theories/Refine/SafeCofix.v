@@ -89,7 +89,6 @@ Section safe_cofix.
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
-  Hypothesis gd_noinfix : ∀ i a, nth_error gd i = Some a → ∀ cps env j, a ≠ Vinfix cps env j.
 
   Local Abbreviation repr_state := (repr_state acc_pc fw).
   Local Abbreviation repr_gd := (repr_gd gd acc_pc fw gdp).
@@ -200,7 +199,7 @@ Section safe_cofix.
   Theorem progress_co {m} σ s o :
     repr_state m σ s → repr_gd m (st_heap σ) →
     (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-       l2_instr prog op p s) →
+       l2_instr prog gd op p s) →
     M.step prog gd s = Some o →
     match o with
     | M.Halt _ => final prog σ (st_accu σ)
@@ -227,7 +226,7 @@ Section safe_cofix.
                       handler_full prog acc_pc gdp op
                         (St (st_pc σ + 1) (st_stack σ) (st_accu σ) (st_env σ) (st_extra σ) (st_heap σ)) σ'
                 end
-        := Progress.progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall gd_noinfix
+        := Progress.progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall
              _ _ _ Hr Hgd Hl Hnc Hstep.
       destruct o as [s'|s'];
         first [exact: Hp
@@ -257,7 +256,7 @@ Section safe_cofix.
     { move=> Hn. apply: Hfull => op' p' Hp' Ho'. by rw (Hop' _ _ Hp' Ho'). }
     case: (op_cofix_cases prog op) => [?|[?|[?|[?|[Hn _]]]]]; last (by apply: Hnco); subst op.
     (* MAKESWITCHBLOCK *)
-    - case: Hl0 => _ [Hat Hni]. move: Hstep; dec Hf; simpl_exec.
+    - case: Hl0 => _ [Hat [Hni _]]. move: Hstep; dec Hf; simpl_exec.
       case Etofs: M.fetch => [tofs|] //; simpl_exec. case Esofs: M.fetch => [sofs|] //; simpl_exec.
       case Ean: M.fetch_count => [annot|] //; simpl_exec.
       case Esz: M.fetch_count => [sz|] //; simpl_exec.
@@ -394,7 +393,7 @@ Section safe_cofix.
 
   Theorem progress_c_ok_co {m} σ s s' op :
     repr_state m σ s → operand prog (st_pc σ) = Some (Z.of_nat (opcode_number op)) →
-    (∀ p, M.st_pc s = Cpos p → l2_instr prog op p s ∧ l2_instr_co prog op p s) →
+    (∀ p, M.st_pc s = Cpos p → l2_instr prog gd op p s ∧ l2_instr_co prog op p s) →
     l2_extra s →
     M.step prog gd s = Some (M.Continue s') → (∃ o', M.step prog gd s' = Some o') →
     c_ok_co prog op (Loop.fetched σ).
@@ -529,7 +528,7 @@ Section safe_cofix.
   Theorem vm_safe_co_of_l2 {m} cap σ0 s0 :
     repr_state m σ0 s0 → repr_gd m (st_heap σ0) → safe prog gd s0 →
     stack_ok prog gd = true → inv (need_table prog) s0 cap →
-    (∀ s, M.star prog gd s0 s → l2_ok prog s) →
+    (∀ s, M.star prog gd s0 s → l2_ok prog gd s) →
     (∀ s, M.star prog gd s0 s → l2_pending s) →
     (∀ s, M.star prog gd s0 s → l2_co_ok prog s) →
     accu_ok prog gd s0 →

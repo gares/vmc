@@ -19,6 +19,13 @@ Import ListNotations.
 
 Open Scope Z_scope.
 
+(** The expected programs are written without the code that ends every
+    code image ([Emit.static_code]), for the largest size operand [N] of
+    their MAKESWITCHBLOCKs: 0 in [mk_program]. *)
+Definition mk_program_sw (N : nat) (fv : list fv_elem) (code : list Z) (gd : list value) : program :=
+  Emit.mk_program fv (code ++ static_code N) gd N.
+Definition mk_program := mk_program_sw 0.
+
 (** An inductive type with one constant constructor (tag 0) and two
     constructors with arguments (tags 1 and 2, arities 1 and 2). *)
 Definition ind0 : inductive := {| inductive_mind := (MPfile [], "t"); inductive_ind := 0 |}.
@@ -162,7 +169,7 @@ Proof. by vm_compute. Qed.
 
 Example t4_code :
   compile_program ge t4 =
-  mk_program []
+  mk_program_sw 1 []
     [ op CLOSURE; 0; 2      (* 0: label 2 + 2 = 4              *)
     ; op STOP               (* 3                               *)
     ; op ACC0               (* 4                               *)
