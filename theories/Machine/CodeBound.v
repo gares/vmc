@@ -7,7 +7,7 @@
     code positions ("boundaries", in Compile/Static.v the starts of the
     emitted instructions):
 
-    - [lcheck B c q]: the instruction decoded at [q] sends control only to
+    - [lcheck B gd c q]: the instruction decoded at [q] sends control only to
       positions of [B] (its successor, its labels, the entries of the closures
       it builds: GRAB's and GRABREC's RESTART, 3 words back), and its operands
       have the signs the C code needs (PUSHACC and PUSHFIELDS at least 1,
@@ -60,8 +60,14 @@ Record binv (s : state) : Prop := {
   bi_stack : forallb ib (st_sp s);
   bi_store : forallb cb (st_store s) }.
 
+(** The global datum MAKESWITCHBLOCK reads as a switch annotation is not a
+    pointer into a block of mutually recursive closures (other global
+    data, the values of the constants, may be). *)
+Definition annot_ok (gd : list value) (an : nat) : Prop :=
+  forall a, nth_error gd an = Some a -> forall cps env j, a <> Vinfix cps env j.
+
 (** The local check of the instruction at [q]. *)
-Definition lcheck (c : code) (q : Z) : Prop :=
+Definition lcheck (gd : list value) (c : code) (q : Z) : Prop :=
   match decode c (Cpos q) with
   | None => True
   | Some (i, p') =>
@@ -78,7 +84,7 @@ Definition lcheck (c : code) (q : Z) : Prop :=
         forall j ofs, 0 <= j < nc + nb -> fetch c (p' + j) = Some ofs -> B (p' + ofs)
     | Ibranch lbl => B lbl
     | Iclosurerec _ _ tl lbls | Iclosurecofix _ _ tl lbls => B p' /\ forallb B tl /\ forallb B lbls
-    | Imakeswitchblock tl sl _ _ => B p' /\ B tl /\ B sl
+    | Imakeswitchblock tl sl an _ => B p' /\ B tl /\ B sl /\ annot_ok gd an
     | Igrabrec n => 1 <= q /\ B p' /\ B (p' + 1) /\ (n <> 0%nat -> B (p' - 3))
     | Iconst n | Ipushconst n | Iensurestackcapacity n => 0 <= n /\ B p'
     | _ => B p'
@@ -213,7 +219,7 @@ Qed.
 
 Section step.
 Context (c : code) (gd : list value).
-Hypothesis Hc : forall q, B q -> lcheck c q.
+Hypothesis Hc : forall q, B q -> lcheck gd c q.
 Hypothesis Hgd : forallb vb gd.
 
 Lemma binv_accumulate pc p0 sp accu env extra σ s' :
@@ -403,9 +409,9 @@ case: i Hd Hex Hok => /=.
   have Hinv0 : binv (mkState (Cpos q) sp accu env extra σ) by split.
   case: ifP => _.
   { case Ef: field => [f|] //. case Ec: code_val => [cp|] //. case Eargs: accu_args => [args|] //.
-    move=> [<-] [_ [_ Hsl]]. exact: binv_force Hinv0 Hsl E1 Ef Ec Eargs. }
+    move=> [<-] [_ [_ [Hsl _]]]. exact: binv_force Hinv0 Hsl E1 Ef Ec Eargs. }
   case: ifP => _.
-  { case Ef: field => [res|] // [<-] [_ [_ Hsl]]. constructor=> //=.
+  { case Ef: field => [res|] // [<-] [_ [_ [Hsl _]]]. constructor=> //=.
     exact: field_vb (sfield_vb _ _ _ _ Hst Ha E1) Ef. }
   case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] [Hok _].
   constructor=> //=. by rw Ha (gd_vb _ _ E3) He (saved_stack_vb _ _ _ _ Hs E4).

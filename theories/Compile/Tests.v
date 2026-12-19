@@ -19,6 +19,11 @@ Import ListNotations.
 
 Open Scope Z_scope.
 
+(** The expected programs are written without the ACCUMULATE that ends
+    every code image ([Emit.static_code]). *)
+Definition mk_program (fv : list fv_elem) (code : list Z) (gd : list value) : program :=
+  Emit.mk_program fv (code ++ static_code) gd.
+
 (** An inductive type with one constant constructor (tag 0) and two
     constructors with arguments (tags 1 and 2, arities 1 and 2). *)
 Definition ind0 : inductive := {| inductive_mind := (MPfile [], "t"); inductive_ind := 0 |}.

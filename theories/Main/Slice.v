@@ -160,14 +160,13 @@ by have := step_rel_det _ _ _ _ _ Hst Hh.
 Qed.
 
 (** The values the linker puts in the global data slots of constants
-    ([ge_const_val]) are, like the other global data, neither blocks with
-    a foreign field 1 nor pointers into a block of mutually recursive
-    closures (Refine/'s [gd_tailcall], [gd_noinfix]). The second excludes
-    constants whose value is a fixpoint: the L3 model of the global data
-    does not represent [Infix] pointers. *)
+    ([ge_const_val]) are, like the other global data, not blocks with a
+    foreign field 1 (Refine/'s [gd_tailcall]): the fields of the values of
+    the VM are values, only those of the atoms are OCaml data. The value of
+    a constant may be a fixpoint, a pointer into a block of mutually
+    recursive closures ([Vinfix]). *)
 Definition const_gd_ok (ge : glob_env) : Prop :=
-  forall kn, (forall k, field (ge_const_val ge kn) 1 <> Some (Vforeign k)) /\
-             (forall cps env j, ge_const_val ge kn <> Vinfix cps env j).
+  forall kn k, field (ge_const_val ge kn) 1 <> Some (Vforeign k).
 
 (** ** ACCUMULATE in the runs of compiled code
 
@@ -512,7 +511,7 @@ Lemma globals_tailcall relocs i a k :
   nth_error (globals ge relocs) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof.
 rw /globals nth_error_map.
-case: nth_error => [[ann|[t|s|ind|v]|kn]|] //= [<-] //; last exact: (Hgdc kn).1.
+case: nth_error => [[ann|[t|s|ind|v]|kn]|] //= [<-] //.
 have Hv c : Some (Emit.value_of_sconst c) <> Some (Vforeign k).
   by case: c => [t|tag args] //=; rw /Emit.block_val; case: Nat.ltb.
 case: v => [t|tag args] //=; rw /Emit.block_val; case: Nat.ltb => /=.
@@ -524,19 +523,18 @@ Lemma compile_program_tailcall lam i a k :
   nth_error (pg_globals (compile_program ge lam)) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof. rw /compile_program. case: to_memory => code relocs /=. exact: globals_tailcall. Qed.
 
-(** No global datum is a pointer into a block of mutually recursive
-    closures ([Progress.gd_noinfix]). *)
-Lemma globals_noinfix relocs i a :
-  nth_error (globals ge relocs) i = Some a -> forall cps env j, a <> Vinfix cps env j.
+(** The code image of a compiled program has the ACCUMULATE that
+    [prog_acc] asks for: [Emit.static_code], at its end. *)
+Lemma compile_program_acc lam (P := compile_program ge lam) :
+  Model.operand (pg_code P) (accumulate_pos P) =
+    Some (Z.of_nat (Opcodes.opcode_number Opcodes.ACCUMULATE)).
 Proof.
-rw /globals nth_error_map.
-case: nth_error => [[ann|[t|s|ind|v]|kn]|] //= [<-] //= cps env j; last exact: (Hgdc kn).2.
-by case: v => [t|tag args] //=; rw /Emit.block_val; case: Nat.ltb.
+rw /P /accumulate_pos /compile_program. case: to_memory => code relocs /=.
+rw -VMC.Refine.Sim.fetch_operand /Machine.fetch length_app /=.
+case: Z.ltb_spec => ?; first lia.
+have -> : Z.to_nat (Z.of_nat (length code + 1) - 1) = length code by lia.
+by rw nth_error_app2 // Nat.sub_diag.
 Qed.
-
-Lemma compile_program_noinfix lam i a :
-  nth_error (pg_globals (compile_program ge lam)) i = Some a -> forall cps env j, a <> Vinfix cps env j.
-Proof. rw /compile_program. case: to_memory => code relocs /=. exact: globals_noinfix. Qed.
 
 (** [rocq_global_data] represents [gd] (SimSwitch.v), for the location
     map [m]. *)

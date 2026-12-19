@@ -8,8 +8,8 @@
 #
 # Usage: scripts/setup.sh [sources|papers|switch|all|ci|ci-key|vmbuild]   (default: all)
 #   ci (continuous integration): the sources and the switch with only the packages
-#   the build and the tests need: of MetaRocq, rocq-metarocq-pcuic and what it
-#   depends on, and neither the MCP server nor the editor's language server
+#   the build and the tests need: of MetaRocq, rocq-metarocq-template-pcuic and what
+#   it depends on, and neither the MCP server nor the editor's language server
 #   ci-key: a hash of the pins that `ci` installs (the key of the CI cache)
 #   vmbuild (optional, not part of all): a Rocq (rocq/ as checked out) whose VM runs the
 #   verified C handlers, built into ../vmc-build-931 by scripts/vmbuild.sh
@@ -115,7 +115,7 @@ switch() {  # switch [ci]
   done
   local packages=("rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc)
   if [ "${1:-}" = ci ]; then
-    packages+=(rocq-metarocq-pcuic)
+    packages+=(rocq-metarocq-template-pcuic)   # PCUIC, and the quoting of theories/Test/
   else
     packages+=(rocq-metarocq rocq-mcp-evolve "vsrocq-language-server.$VSROCQ_VERSION")
   fi

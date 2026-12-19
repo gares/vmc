@@ -71,10 +71,10 @@ Definition l2_nocofix_ok (prog : list Z) (s : M.state) : Prop :=
     l2_nocofix op s.
 
 (** The conditions on reachable L2 states that L2 safety does not give. *)
-Definition l2_ok (prog : list Z) (s : M.state) : Prop :=
+Definition l2_ok (prog : list Z) (gd : list value) (s : M.state) : Prop :=
   pam_ok prog s ∧
   ∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-    l2_instr prog op p s.
+    l2_instr prog gd op p s.
 
 (** The pending arguments are on the stack (at the code positions; at
     [accumulate], ACCUMULATE needs no bound): with the capacity bound
@@ -92,7 +92,6 @@ Section safe.
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
   Hypothesis prog_int32 : Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog.
   Hypothesis gd_tailcall : ∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k).
-  Hypothesis gd_noinfix : ∀ i a, nth_error gd i = Some a → ∀ cps env j, a ≠ Vinfix cps env j.
 
   (** The L2 instruction of an L3 handler step: the same ghost capacity,
       and RESTART only for RESTART. *)
@@ -148,7 +147,7 @@ Section safe.
   Theorem vm_safe_full_of_l2 {m} cap σ0 s0 :
     repr_state acc_pc fw m σ0 s0 → repr_gd gd acc_pc fw gdp m (st_heap σ0) → safe prog gd s0 →
     stack_ok prog gd = true → inv (need_table prog) s0 cap →
-    (∀ s, M.star prog gd s0 s → l2_ok prog s) →
+    (∀ s, M.star prog gd s0 s → l2_ok prog gd s) →
     (∀ s, M.star prog gd s0 s → l2_pending s) →
     accu_ok prog gd s0 → (∀ s, M.star prog gd s0 s → l2_nocofix_ok prog s) →
     vm_safe_full prog acc_pc gdp cap σ0.
@@ -198,7 +197,7 @@ Section safe.
       - move: Hd. rw /M.decode /M.fetch. case: Z.ltb_spec => Hq //=.
         case E: nth_error => [w|] //= _. split; first lia. apply/nth_error_Some. by rw E.
       - case: (operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
-    have := progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall gd_noinfix _ _ _ Hrs Hgds Hl Hnc Ho.
+    have := progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hrs Hgds Hl Hnc Ho.
     case: o Ho => s' Ho /=; last by left.
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split; first exact: handler_full_op Hh.
@@ -236,12 +235,12 @@ Definition l2_dyn_ok (prog : list Z) (s : M.state) : Prop :=
     l2_dyn prog op p s.
 
 Lemma l2_ok_of_bound (B : Z → bool) prog gd s0 :
-  (∀ q, B q = true → CodeBound.lcheck B prog q) →
+  (∀ q, B q = true → CodeBound.lcheck B gd prog q) →
   (∀ q, B q = true → 0 ≤ q ≤ Z.of_nat (length prog)) →
   prog_small prog → forallb (CodeBound.vb B) gd = true → CodeBound.binv B s0 →
   safe prog gd s0 →
   (∀ s, M.star prog gd s0 s → l2_dyn_ok prog s) →
-  ∀ s, M.star prog gd s0 s → l2_ok prog s.
+  ∀ s, M.star prog gd s0 s → l2_ok prog gd s.
 Proof.
 move=> Hc Hr Hs Hgd Hb0 Hsafe Hdyn s Hst.
 case: (Hdyn s Hst) => Hpam Hd. split=> // op p Hpc Hop.

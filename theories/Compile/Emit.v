@@ -368,7 +368,14 @@ Definition globals (ge : glob_env) (relocs : list reloc_info) : list value :=
     table shares equal relocations); its free variables are the term's.
     The code of [lam] starts at position 0 and expects in [rocq_env] a
     closure whose fields from 2 on hold the values of [cp_fv], in order.
-    With [ge_link env = []] it is the code of [lam] alone. *)
+    With [ge_link env = []] it is the code of [lam] alone.
+
+    The image ends with [static_code], the code of the C global
+    [accumulate] (rocq_fix_code.c, [init_static]): one ACCUMULATE. In the
+    VM it is a separate array; the memory model has one code array, so it
+    is put after the code of the program, where no label points. *)
+Definition static_code : list Z := [op ACCUMULATE].
+
 Record program := mk_program {
   pg_fv : list fv_elem;
   pg_code : list Z;
@@ -377,4 +384,7 @@ Record program := mk_program {
 Definition compile_program (env : glob_env) (lam : lambda) : program :=
   let cp := compile env lam in
   let '(code, relocs) := to_memory (image_segments env lam) in
-  mk_program (cp_fv cp) code (globals env relocs).
+  mk_program (cp_fv cp) (code ++ static_code) (globals env relocs).
+
+(** The position of [accumulate] in the code image. *)
+Definition accumulate_pos (P : program) : Z := Z.of_nat (length (pg_code P)) - 1.
