@@ -41,14 +41,14 @@ Section proof_rocq_closurerec_fvs.
         arg_nvars ◁ₗ (nv @ (int (i32))) ∗
         local_i ◁ₗ ((Z.of_nat j) @ (int (i32))) ∗
         arg_s ◁ₗ (ps @ (&own (((vmlay_set_addr L A, pc0, drop j stk, WPtr bc, e, x)) @ (vm_state)))) ∗
-        arg_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * nf - 1 + Z.of_nat j) (Z.to_nat (nf * 3 + nv))))) ∗
+        arg_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * nf - 1 + Z.of_nat j) (truncn (nf * 3 + nv))))) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)) ∗
         ⌜0 < nf⌝ ∗
         ⌜0 ≤ nv⌝ ∗
         ⌜nf * 3 + nv < 2 ^ 31⌝ ∗
-        ⌜(Z.to_nat nv ≤ length stk)%nat⌝ ∗
-        ⌜(j ≤ Z.to_nat nv)%nat⌝ ∗
-        (addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk j (Z.to_nat nv) w))
+        ⌜(truncn nv ≤ length stk)%nat⌝ ∗
+        ⌜(j ≤ truncn nv)%nat⌝ ∗
+        (addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)                              (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk j (truncn nv) w))
     ]> $
       <[ "#2" :=
         ∃ j : nat,
@@ -56,14 +56,14 @@ Section proof_rocq_closurerec_fvs.
         arg_nvars ◁ₗ (nv @ (int (i32))) ∗
         local_i ◁ₗ ((Z.of_nat j) @ (int (i32))) ∗
         arg_s ◁ₗ (ps @ (&own (((vmlay_set_addr L A, pc0, drop j stk, WPtr bc, e, x)) @ (vm_state)))) ∗
-        arg_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * nf - 1 + Z.of_nat j) (Z.to_nat (nf * 3 + nv))))) ∗
+        arg_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * nf - 1 + Z.of_nat j)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * nf - 1 + Z.of_nat j) (truncn (nf * 3 + nv))))) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 (drop j stk) (WPtr bc) e x h2)) ∗
         ⌜0 < nf⌝ ∗
         ⌜0 ≤ nv⌝ ∗
         ⌜nf * 3 + nv < 2 ^ 31⌝ ∗
-        ⌜(Z.to_nat nv ≤ length stk)%nat⌝ ∗
-        ⌜(j ≤ Z.to_nat nv)%nat⌝ ∗
-        (addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * Z.to_nat nf - 1) stk j (Z.to_nat nv) w))
+        ⌜(truncn nv ≤ length stk)%nat⌝ ∗
+        ⌜(j ≤ truncn nv)%nat⌝ ∗
+        (addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)                              (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk j (truncn nv) w))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

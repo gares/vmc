@@ -39,7 +39,7 @@ void rocq_closurecofix_accus(struct vm_state *s, int nfunc) {
                           "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
                           "{vl_prog L1 = vl_prog L}", "{vl_cap L1 = vl_cap L}", "{vl_atoms L1 = vl_atoms L}",
                           "{vl_gdp L1 = vl_gdp L}", "{vl_code L1 = vl_code L}", "{vl_stk L1 = vl_stk L}",
-                          "{(k ≤ Z.to_nat nf)%nat}",
+                          "{(k ≤ truncn nf)%nat}",
                           "{∃ bas, ws = (WPtr <$> bas) ++ stk ∧ length bas = k ∧\
                               accus_inv acc (e :: stk ++ ir_list (vl_gdp L)) h bas H}")]]
         /* ORIG: for(i=0; i < nfunc; i++) { Rocq_alloc_small(accu, 3, Closure_tag); ... *--sp=accu; } */
@@ -61,10 +61,10 @@ void rocq_closurecofix_small(struct vm_state *s, int nfunc, int nvars, int size)
                            "s : p @ &own<{(vmlay_set_addr L A, pc0, ws1 ++ w :: ws2, WPtr b, e, x)} @ vm_state>")]]
             [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (ws1 ++ w :: ws2) (WPtr b) e x h2)]",
                               "{collect (a :: e :: (ws1 ++ w :: ws2) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                              "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
+                              "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
                               "{(k ≤ length ws1)%nat}",
                               "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
-                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k ws1) (Z.to_nat sz - 2 - k))]")]]
+                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k ws1) (truncn sz - 2 - k))]")]]
             for (j = 0; j < nfunc; ++j) Field(accu, j + 2) = sp[j];
             /* ORIG: Field(accu, size - 1) = p[nfunc]; */
             Field(accu, size - 1) = sp[nfunc];
@@ -74,10 +74,10 @@ void rocq_closurecofix_small(struct vm_state *s, int nfunc, int nvars, int size)
                            "s : p @ &own<{(vmlay_set_addr L A, pc0, ws1 ++ w :: ws2, WPtr b, e, x)} @ vm_state>")]]
             [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (ws1 ++ w :: ws2) (WPtr b) e x h2)]",
                               "{collect (a :: e :: (ws1 ++ w :: ws2) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                              "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
+                              "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
                               "{nf + 1 ≤ k ≤ nf + nv + 1}",
                               "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
-                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (cofix_ctys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (Z.to_nat (k - nf - 1)) ws2) (Z.to_nat (nf + nv + 1 - k)) (w @ vmword (vmlay_set_addr L A)))]")]]
+                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (cofix_ctys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (truncn (k - nf - 1)) ws2) (truncn (nf + nv + 1 - k)) (w @ vmword (vmlay_set_addr L A)))]")]]
             for (j = nfunc + 1; j <= nfunc + nvars; ++j) Field(accu, j + 1) = sp[j];
 }
 
@@ -92,10 +92,10 @@ void rocq_closurecofix_shr(struct vm_state *s, int nfunc, int nvars, int size) {
                            "s : p @ &own<{(vmlay_set_addr L A, pc0, ws1 ++ w :: ws2, WPtr b, e, x)} @ vm_state>")]]
             [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (ws1 ++ w :: ws2) (WPtr b) e x h2)]",
                               "{collect (a :: e :: (ws1 ++ w :: ws2) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                              "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
+                              "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
                               "{(k ≤ length ws1)%nat}",
                               "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
-                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k ws1) (Z.to_nat sz - 2 - k))]")]]
+                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k ws1) (truncn sz - 2 - k))]")]]
             for (j = 0; j < nfunc; ++j) caml_initialize(&Field(accu, j + 2), sp[j]);
             /* ORIG: caml_initialize(&Field(accu, size - 1), p[nfunc]); */
             caml_initialize(&Field(accu, size - 1), sp[nfunc]);
@@ -105,10 +105,10 @@ void rocq_closurecofix_shr(struct vm_state *s, int nfunc, int nvars, int size) {
                            "s : p @ &own<{(vmlay_set_addr L A, pc0, ws1 ++ w :: ws2, WPtr b, e, x)} @ vm_state>")]]
             [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (ws1 ++ w :: ws2) (WPtr b) e x h2)]",
                               "{collect (a :: e :: (ws1 ++ w :: ws2) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                              "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
+                              "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
                               "{nf + 1 ≤ k ≤ nf + nv + 1}",
                               "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
-                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (cofix_ctys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (Z.to_nat (k - nf - 1)) ws2) (Z.to_nat (nf + nv + 1 - k)) (w @ vmword (vmlay_set_addr L A)))]")]]
+                              "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (cofix_ctys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (truncn (k - nf - 1)) ws2) (truncn (nf + nv + 1 - k)) (w @ vmword (vmlay_set_addr L A)))]")]]
             for (j = nfunc + 1; j <= nfunc + nvars; ++j) caml_initialize(&Field(accu, j + 1), sp[j]);
 }
 
@@ -153,8 +153,8 @@ void rocq_closurecofix_funs(struct vm_state *s, int nfunc, int nvars, int size) 
                           "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
                           "{vl_prog L1 = vl_prog L}", "{vl_cap L1 = vl_cap L}", "{vl_atoms L1 = vl_atoms L}",
                           "{vl_gdp L1 = vl_gdp L}", "{vl_code L1 = vl_code L}", "{vl_stk L1 = vl_stk L}",
-                          "{(k ≤ Z.to_nat nf)%nat}",
-                          "{funs_imp acc (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (take (Z.to_nat nv) ws2) bt bas(e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) 0 h k H}")]]
+                          "{(k ≤ truncn nf)%nat}",
+                          "{funs_imp acc (lbls_at (vl_prog L) pc0 (truncn nf)) (take (truncn nv) ws2) bt bas(e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) 0 h k H}")]]
         for (i=0; i < nfunc; i++) {
           rocq_closurecofix_fun(s, nfunc, nvars, size, i);
         }

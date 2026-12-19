@@ -58,7 +58,7 @@ Section proof_step_RESTART.
         ⌜vl_code L1 = vl_code L⌝ ∗
         ⌜vl_gdp L1 = vl_gdp L⌝ ∗
         (vl_code L1 ◁ₗ array code_ly (vl_prog L1 `at_type` int i32)) ∗
-        (vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h e) ++ stk) (Z.to_nat k) (length bl.(blk_fields) - 3 - Z.to_nat k))) ∗
+        (vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h e) ++ stk) (truncn k) (length bl.(blk_fields) - 3 - truncn k))) ∗
         ⌜(length stk + length bl.(blk_fields) - 3 + 256 ≤ vl_cap L1)%nat⌝ ∗
         ⌜Z.of_nat (vl_cap L1) < stack_max⌝ ∗
         (heap_own L1 h)
@@ -72,6 +72,8 @@ Section proof_step_RESTART.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_RESTART" "#1".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by (vg_lookups; vm_env_lookup).
+    all: try by (vm_env_rw; vg_lia).
     all: try by vg_solve.
     all: print_sidecondition_goal "step_RESTART".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_RESTART".

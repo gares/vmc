@@ -46,6 +46,7 @@ Section proof_rocq_makeaccu_fill.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "rocq_makeaccu_fill" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_ma_pre.
     all: try by vm_solve.
     all: try by vm_side2.
     all: print_sidecondition_goal "rocq_makeaccu_fill".

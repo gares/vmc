@@ -47,10 +47,10 @@ Section proof_rocq_closure_alloc.
         ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜(k ≤ Z.to_nat nv)%nat⌝ ∗
-        ⌜(Z.to_nat nv ≤ length stk)%nat⌝ ∗
+        ⌜(k ≤ truncn nv)%nat⌝ ∗
+        ⌜(truncn nv ≤ length stk)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k stk) (Z.to_nat nv - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k stk) (truncn nv - k)))
     ]> $
       <[ "#2" :=
         ∃ A : gmap blk loc,
@@ -67,10 +67,10 @@ Section proof_rocq_closure_alloc.
         ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜(k ≤ Z.to_nat nv)%nat⌝ ∗
-        ⌜(Z.to_nat nv ≤ length stk)%nat⌝ ∗
+        ⌜(k ≤ truncn nv)%nat⌝ ∗
+        ⌜(truncn nv ≤ length stk)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) (2 + nv) Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k stk) (Z.to_nat nv - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly                                (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (take k stk) (truncn nv - k)))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

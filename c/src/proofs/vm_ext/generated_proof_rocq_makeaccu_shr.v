@@ -52,11 +52,11 @@ Section proof_rocq_makeaccu_shr.
         ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜(3 ≤ k ≤ Z.to_nat (x + 4))%nat⌝ ∗
+        ⌜(3 ≤ k ≤ truncn (x + 4))%nat⌝ ∗
         ⌜0 ≤ x⌝ ∗
-        ⌜(Z.to_nat (x + 1) ≤ length stk)%nat⌝ ∗
+        ⌜(truncn (x + 1) ≤ length stk)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) (x + 4) Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                              [uninit value_ly; uninit value_ly; makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 @ vmword (vmlay_set_addr L A)]                              (take (k - 3) stk) (Z.to_nat (x + 4) - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                              [uninit value_ly; uninit value_ly; makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 @ vmword (vmlay_set_addr L A)]                              (take (k - 3) stk) (truncn (x + 4) - k)))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

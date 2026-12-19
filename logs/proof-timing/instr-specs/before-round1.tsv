@@ -1,0 +1,160 @@
+# proof-timing 2026-12-19T18:59:36+01:00 commit 4ca54bc host-cpus 8 files 34
+file	cpu_s	user_s	sys_s	wall_s	max_rss_mb	status	slowest_s	slowest_sentence
+c/src/proofs/vm_slice/generated_code.v	0.99	0.84	0.15	1.00	615	ok	0.466	chars 0-37: From caesium Require Export no...
+c/src/proofs/vm_slice/generated_proof_rocq_accumulate_fill.v	3.12	2.92	0.20	3.13	708	ok	1.611	chars 1676-1699: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_rocq_accumulate_shr.v	12.06	11.77	0.29	12.07	1022	ok	2.563	chars 4109-4132: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_rocq_accumulate_small.v	11.97	11.70	0.27	11.97	989	ok	2.487	chars 3986-4009: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_rocq_closure_alloc.v	11.31	11.03	0.28	11.32	1008	ok	2.429	chars 3745-3768: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_rocq_grab_closure.v	12.58	12.30	0.28	12.59	1073	ok	3.191	chars 3888-3911: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_rocq_pop_frame.v	5.93	5.70	0.23	5.93	839	ok	3.589	chars 1409-1432: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC.v	2.39	2.21	0.18	2.39	685	ok	1.068	chars 1232-1255: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC0.v	1.60	1.44	0.16	1.61	668	ok	0.59	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC1.v	1.57	1.40	0.17	1.58	670	ok	0.562	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC2.v	1.58	1.39	0.19	1.59	670	ok	0.568	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC3.v	1.56	1.41	0.15	1.57	670	ok	0.557	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC4.v	1.55	1.39	0.16	1.56	670	ok	0.554	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC5.v	1.55	1.39	0.16	1.55	670	ok	0.554	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC6.v	1.56	1.41	0.15	1.56	670	ok	0.557	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACC7.v	1.57	1.41	0.16	1.57	670	ok	0.559	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_ACCUMULATE.v	5.04	4.88	0.16	5.05	756	ok	2.193	chars 1622-1645: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_APPLY.v	3.08	2.90	0.18	3.09	701	ok	1.415	chars 1244-1267: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_APPLY1.v	6.38	6.16	0.22	6.39	842	ok	3.369	chars 1261-1284: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_APPLY2.v	7.55	7.30	0.25	7.55	891	ok	4.093	chars 1272-1295: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_APPLY3.v	8.80	8.54	0.26	8.80	956	ok	4.899	chars 1283-1306: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_APPLY4.v	10.37	10.08	0.29	10.37	1029	ok	6.02	chars 1294-1317: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_CLOSURE.v	14.93	14.60	0.33	14.94	1161	ok	8.431	chars 1444-1467: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_GRAB.v	10.72	10.44	0.28	10.73	977	ok	5.348	chars 1581-1604: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_MAKEBLOCK.v	31.54	31.11	0.43	31.56	1485	ok	8.22	chars 4707-4730: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_MAKEBLOCK1.v	3.78	3.59	0.19	3.79	744	ok	2.19	chars 1454-1477: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_MAKEBLOCK2.v	5.18	4.95	0.23	5.19	803	ok	2.973	chars 1454-1477: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_MAKEBLOCK3.v	5.74	5.52	0.22	5.74	838	ok	3.369	chars 1454-1477: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_MAKEBLOCK4.v	6.46	6.24	0.22	6.46	864	ok	3.796	chars 1454-1477: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_PUSH.v	1.87	1.70	0.17	1.88	674	ok	0.693	chars 1238-1261: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_RETURN.v	5.93	5.73	0.20	5.94	801	ok	3.022	chars 1398-1421: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_proof_step_STOP.v	1.43	1.26	0.17	1.44	668	ok	0.513	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_slice/generated_proof_step_SWITCH.v	18.84	18.50	0.34	18.85	1207	ok	9.035	chars 1290-1313: repeat liRStep; liShow.
+c/src/proofs/vm_slice/generated_spec.v	1.39	1.22	0.17	1.40	650	ok	0.514	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_ext/generated_code.v	1.16	0.98	0.18	1.17	616	ok	0.54	chars 0-37: From caesium Require Export no...
+c/src/proofs/vm_ext/generated_proof_rocq_makeaccu_fill.v	3.58	3.40	0.18	3.61	701	ok	1.392	chars 1937-1960: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_rocq_makeaccu_shr.v	11.21	10.93	0.28	11.22	928	ok	3.072	chars 3105-3128: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_rocq_makeaccu_small.v	10.74	10.50	0.24	10.76	919	ok	2.681	chars 2982-3005: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_rocq_makeswitchblock_accu.v	14.39	14.07	0.32	14.41	1129	ok	9.083	chars 1965-1988: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_rocq_makeswitchblock_save.v	10.25	10.00	0.25	10.27	863	ok	5.316	chars 2240-2263: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_rocq_makeswitchblock_save_shr.v	17.34	17.00	0.34	17.35	1142	ok	3.074	chars 4764-4892: all:  unshelve_sidecond; sidec...
+c/src/proofs/vm_ext/generated_proof_rocq_makeswitchblock_save_small.v	17.51	17.17	0.34	17.52	1127	ok	3.688	chars 4657-4785: all:  unshelve_sidecond; sidec...
+c/src/proofs/vm_ext/generated_proof_rocq_makeswitchblock_wrappers.v	7.83	7.57	0.26	7.85	897	ok	5.088	chars 1863-1886: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_rocq_proj_default.v	9.53	9.26	0.27	9.55	960	ok	6.048	chars 1913-1936: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_APPTERM.v	67.91	67.39	0.52	67.93	1334	ok	53.034	chars 3190-3211: all: try (by vg_solve).
+c/src/proofs/vm_ext/generated_proof_step_APPTERM1.v	4.75	4.54	0.21	4.75	766	ok	2.356	chars 1581-1604: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_APPTERM2.v	6.10	5.86	0.24	6.11	837	ok	3.237	chars 1592-1615: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_APPTERM3.v	7.25	7.00	0.25	7.25	884	ok	3.942	chars 1603-1626: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_BRANCH.v	1.96	1.79	0.17	1.96	683	ok	0.621	chars 1558-1581: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_CONST0.v	1.39	1.22	0.17	1.40	677	ok	0.509	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_ext/generated_proof_step_CONST1.v	1.40	1.22	0.18	1.41	678	ok	0.534	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_ext/generated_proof_step_CONST2.v	1.37	1.21	0.16	1.37	678	ok	0.51	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_ext/generated_proof_step_CONST3.v	1.44	1.25	0.19	1.44	677	ok	0.53	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_ext/generated_proof_step_CONSTINT.v	2.82	2.63	0.19	2.82	691	ok	1.184	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_ENSURESTACKCAPACITY.v	2.85	2.66	0.19	2.85	712	ok	1.289	chars 1810-1833: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_ENVACC.v	3.26	3.08	0.18	3.27	709	ok	1.429	chars 1558-1581: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_ENVACC0.v	2.02	1.83	0.19	2.03	682	ok	0.598	chars 1564-1587: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_ENVACC1.v	2.05	1.86	0.19	2.06	682	ok	0.61	chars 1564-1587: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_ENVACC2.v	2.02	1.84	0.18	2.03	682	ok	0.599	chars 1564-1587: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_ENVACC3.v	2.14	1.96	0.18	2.14	681	ok	0.629	chars 1564-1587: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_GETFIELD.v	2.65	2.47	0.18	2.65	695	ok	1.116	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_GETFIELD0.v	1.82	1.64	0.18	1.83	673	ok	0.625	chars 1576-1599: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_GETFIELD1.v	1.79	1.61	0.18	1.80	675	ok	0.613	chars 1576-1599: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_GETGLOBAL.v	2.72	2.53	0.19	2.72	698	ok	1.154	chars 1576-1599: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_MAKEACCU.v	6.49	6.25	0.24	6.50	811	ok	3.047	chars 2020-2043: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_POP.v	2.72	2.53	0.19	2.73	695	ok	1.057	chars 1540-1563: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACC.v	3.45	3.24	0.21	3.46	721	ok	1.82	chars 1564-1587: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACC1.v	2.40	2.21	0.19	2.41	694	ok	1.173	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACC2.v	2.40	2.23	0.17	2.41	694	ok	1.17	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACC3.v	2.42	2.23	0.19	2.43	694	ok	1.171	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACC4.v	2.55	2.34	0.21	2.55	694	ok	1.284	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACC5.v	2.36	2.18	0.18	2.37	694	ok	1.139	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACC6.v	2.36	2.17	0.19	2.36	693	ok	1.13	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACC7.v	2.43	2.25	0.18	2.44	694	ok	1.206	chars 1570-1593: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHACCMANY.v	11.28	11.00	0.28	11.29	999	ok	3.077	chars 2688-2711: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHCONST0.v	2.21	2.03	0.18	2.22	693	ok	0.979	chars 1582-1605: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHCONST1.v	2.16	1.96	0.20	2.17	690	ok	0.989	chars 1582-1605: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHCONST2.v	2.12	1.94	0.18	2.12	690	ok	0.972	chars 1582-1605: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHCONST3.v	2.11	1.93	0.18	2.11	689	ok	0.959	chars 1582-1605: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHCONSTINT.v	3.40	3.21	0.19	3.41	724	ok	1.737	chars 1594-1617: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHENVACC.v	3.95	3.75	0.20	3.96	739	ok	1.911	chars 1582-1605: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHENVACC0.v	2.80	2.60	0.20	2.81	705	ok	1.212	chars 1588-1611: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHENVACC1.v	2.83	2.64	0.19	2.85	705	ok	1.243	chars 1588-1611: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHENVACC2.v	2.83	2.65	0.18	2.84	704	ok	1.236	chars 1588-1611: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHENVACC3.v	2.82	2.65	0.17	2.83	704	ok	1.233	chars 1588-1611: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHENVACCMANY.v	36.52	36.10	0.42	36.55	1275	ok	13.812	chars 2956-2979: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHFIELDS.v	7.34	7.10	0.24	7.35	849	ok	1.905	chars 2612-2635: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSHGETGLOBAL.v	3.39	3.18	0.21	3.40	726	ok	1.826	chars 1600-1623: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_PUSH_RETADDR.v	5.09	4.88	0.21	5.10	782	ok	2.673	chars 1594-1617: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_proof_step_RESTART.v	10.45	10.17	0.28	10.45	1001	ok	3.459	chars 3084-3107: repeat liRStep; liShow.
+c/src/proofs/vm_ext/generated_spec.v	1.76	1.59	0.17	1.77	650	ok	0.517	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_fix/generated_code.v	0.84	0.69	0.15	0.85	614	ok	0.461	chars 0-37: From caesium Require Export no...
+c/src/proofs/vm_fix/generated_proof_rocq_closurerec_alloc.v	9.39	9.15	0.24	9.40	948	ok	5.027	chars 1996-2019: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_closurerec_block.v	8.46	8.21	0.25	8.47	914	ok	4.284	chars 2105-2128: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_closurerec_funs.v	28.32	27.96	0.36	28.34	1279	ok	8.799	chars 2986-3114: all:  unshelve_sidecond; sidec...
+c/src/proofs/vm_fix/generated_proof_rocq_closurerec_fvs.v	13.00	12.71	0.29	13.01	1008	ok	4.119	chars 4021-4149: all:  unshelve_sidecond; sidec...
+c/src/proofs/vm_fix/generated_proof_rocq_closurerec_rest.v	5.65	5.43	0.22	5.66	809	ok	2.753	chars 1913-1936: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_closurerec_types.v	8.69	8.43	0.26	8.70	916	ok	2.347	chars 2964-2987: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_grabrec_accu.v	27.50	27.09	0.41	27.52	1449	ok	5.528	chars 5531-5554: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_grabrec_accumulator.v	9.81	9.57	0.24	9.82	886	ok	4.259	chars 2104-2127: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_grabrec_atom.v	3.44	3.25	0.19	3.45	739	ok	2.028	chars 1650-1673: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_grabrec_closure.v	19.85	19.52	0.33	19.86	1335	ok	4.157	chars 4099-4122: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_grabrec_env.v	6.83	6.61	0.22	6.83	819	ok	3.474	chars 1474-1497: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_grabrec_partial.v	26.30	25.88	0.42	26.30	1404	ok	5.645	chars 4752-4775: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_rocq_is_accu.v	1.75	1.57	0.18	1.76	679	ok	0.679	chars 1412-1435: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_step_CLOSUREREC.v	18.75	18.43	0.32	18.76	1146	ok	8.098	chars 1699-1722: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_step_GRABREC.v	14.66	14.32	0.34	14.67	1112	ok	6.373	chars 2144-2167: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_step_OFFSETCLOSURE.v	2.96	2.76	0.20	2.97	699	ok	1.115	chars 1486-1509: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_step_OFFSETCLOSURE0.v	1.30	1.10	0.20	1.31	675	ok	0.515	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_fix/generated_proof_step_OFFSETCLOSURE1.v	1.75	1.56	0.19	1.76	670	ok	0.506	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_fix/generated_proof_step_PUSHOFFSETCLOSURE.v	3.64	3.46	0.18	3.64	728	ok	1.781	chars 1510-1533: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_step_PUSHOFFSETCLOSURE0.v	2.11	1.91	0.20	2.11	694	ok	0.843	chars 1516-1539: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_proof_step_PUSHOFFSETCLOSURE1.v	2.55	2.38	0.17	2.56	695	ok	1.081	chars 1516-1539: repeat liRStep; liShow.
+c/src/proofs/vm_fix/generated_spec.v	1.31	1.15	0.16	1.31	657	ok	0.515	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_force/generated_code.v	0.73	0.58	0.15	0.73	610	ok	0.448	chars 0-37: From caesium Require Export no...
+c/src/proofs/vm_force/generated_proof_rocq_cofix_push_args.v	7.51	7.29	0.22	7.52	885	ok	2.182	chars 3031-3054: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_makeswitchblock_cofixeval.v	3.67	3.48	0.19	3.67	729	ok	1.779	chars 1612-1635: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_makeswitchblock_default.v	20.65	20.30	0.35	20.67	1247	ok	12.122	chars 2303-2326: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_makeswitchblock_enter.v	6.63	6.41	0.22	6.64	860	ok	3.785	chars 1922-1945: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_makeswitchblock_force.v	3.32	3.12	0.20	3.33	701	ok	1.12	chars 1928-2011: split_blocks (∅%I : gmap label...
+c/src/proofs/vm_force/generated_proof_rocq_makeswitchblock_frame.v	6.41	6.18	0.23	6.42	840	ok	3.275	chars 1588-1611: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_proj_accu.v	7.90	7.65	0.25	7.90	918	ok	4.772	chars 2011-2034: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_proj_cofixeval.v	2.84	2.63	0.21	2.85	704	ok	1.117	chars 1546-1569: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_proj_enter.v	6.57	6.33	0.24	6.57	859	ok	3.735	chars 1856-1879: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_proj_force.v	2.97	2.79	0.18	2.98	693	ok	0.936	chars 1842-1865: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_rocq_proj_frame.v	5.36	5.14	0.22	5.37	797	ok	2.743	chars 1522-1545: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_step_MAKESWITCHBLOCK.v	9.57	9.31	0.26	9.58	979	ok	5.05	chars 2212-2235: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_proof_step_PROJ.v	5.15	4.95	0.20	5.16	790	ok	2.865	chars 1784-1807: repeat liRStep; liShow.
+c/src/proofs/vm_force/generated_spec.v	2.00	1.83	0.17	2.00	655	ok	0.505	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_cofix/generated_code.v	0.73	0.58	0.15	0.73	610	ok	0.449	chars 0-37: From caesium Require Export no...
+c/src/proofs/vm_cofix/generated_proof_rocq_closurecofix_accu.v	4.31	4.11	0.20	4.31	774	ok	2.563	chars 1759-1782: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_proof_rocq_closurecofix_accus.v	3.69	3.48	0.21	3.69	728	ok	1.562	chars 2764-2787: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_proof_rocq_closurecofix_clos.v	9.96	9.71	0.25	9.96	967	ok	5.141	chars 1929-1952: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_proof_rocq_closurecofix_fun.v	6.91	6.70	0.21	6.93	847	ok	3.306	chars 2060-2083: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_proof_rocq_closurecofix_funs.v	7.48	7.26	0.22	7.48	857	ok	2.382	chars 2929-2952: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_proof_rocq_closurecofix_rest.v	16.09	15.75	0.34	16.10	1215	ok	6.987	chars 2129-2152: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_proof_rocq_closurecofix_shr.v	15.02	14.68	0.34	15.03	1096	ok	3.396	chars 4454-4477: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_proof_rocq_closurecofix_small.v	15.03	14.71	0.32	15.04	1079	ok	3.592	chars 4436-4564: all:  unshelve_sidecond; sidec...
+c/src/proofs/vm_cofix/generated_proof_step_CLOSURECOFIX.v	21.78	21.46	0.32	21.80	1256	ok	10.617	chars 1733-1756: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_proof_step_SETFIELD.v	3.69	3.48	0.21	3.70	736	ok	1.931	chars 1557-1580: repeat liRStep; liShow.
+c/src/proofs/vm_cofix/generated_spec.v	1.53	1.38	0.15	1.54	658	ok	0.511	chars 0-43: From refinedc.typing Require I...
+c/src/proofs/vm_loop/generated_code.v	0.78	0.64	0.14	0.79	612	ok	0.458	chars 0-37: From caesium Require Export no...
+c/src/proofs/vm_loop/generated_proof_dispatch.v	6.76	6.53	0.23	6.77	884	ok	4.177	chars 2044-2067: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_1.v	9.83	9.57	0.26	9.84	1014	ok	3.539	chars 2980-3004: all: try (by vm_loop_pre).
+c/src/proofs/vm_loop/generated_proof_dispatch_2.v	8.71	8.44	0.27	8.72	982	ok	3.434	chars 2872-2895: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_3.v	8.93	8.65	0.28	8.93	970	ok	3.745	chars 2882-2905: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_4.v	11.42	11.10	0.32	11.43	1065	ok	4.9	chars 3301-3324: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_5.v	19.94	19.60	0.34	19.94	1284	ok	8.431	chars 3024-3047: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_6.v	14.01	13.69	0.32	14.02	1133	ok	5.982	chars 2781-2804: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_6b.v	20.51	20.12	0.39	20.52	1428	ok	8.09	chars 3782-3805: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_7.v	14.48	14.14	0.34	14.49	1191	ok	6.536	chars 3379-3402: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_8.v	7.02	6.78	0.24	7.03	886	ok	3.683	chars 2957-2980: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_9.v	8.97	8.71	0.26	8.98	955	ok	3.706	chars 2420-2443: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_a.v	4.69	4.48	0.21	4.70	785	ok	2.749	chars 2040-2063: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_b.v	7.63	7.38	0.25	7.64	936	ok	4.854	chars 2183-2206: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_dispatch_c.v	6.83	6.60	0.23	6.84	875	ok	4.283	chars 2203-2226: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_proof_rocq_interprete_slice.v	8.13	7.88	0.25	8.14	923	ok	4.391	chars 3099-3122: repeat liRStep; liShow.
+c/src/proofs/vm_loop/generated_spec.v	3.42	3.23	0.19	3.43	676	ok	0.521	chars 0-43: From refinedc.typing Require I...

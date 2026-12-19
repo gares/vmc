@@ -81,7 +81,7 @@ Ltac vm_tag_case :=
   end.
 
 Ltac vm_co_prem :=
-  first [ eassumption | reflexivity | done | lia | (apply: lookup_lt_Some; eassumption)
+  first [ eassumption | reflexivity | operand_done | lia | (apply: lookup_lt_Some; eassumption)
         | (unfold Atom_cofix_tag, Atom_cofixevaluated_tag in *; lia)
         | (* a bytecode word at [Z.to_nat pc + k] given at [Z.to_nat (pc + k)] *)
           match goal with

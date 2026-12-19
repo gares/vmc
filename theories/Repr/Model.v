@@ -564,11 +564,13 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
   end.
 
 (** ** Handler lemmas in the shape used by the C specifications *)
+Lemma operand_lookup (prog : list Z) i n : 0 ≤ i → prog !! Z.to_nat i = Some n → operand prog i = Some n.
+Proof. rw /operand => ? ?. by rw bool_decide_true. Qed.
+(** [done], also from the lookup in the bytecode to [operand]. *)
+Ltac operand_done := first [done | eapply operand_lookup; eassumption].
+
 Section lemmas.
   Context (prog : list Z).
-
-  Lemma operand_lookup i n : 0 ≤ i → prog !! Z.to_nat i = Some n → operand prog i = Some n.
-  Proof. rw /operand => ? ?. by rw bool_decide_true. Qed.
 
   Lemma handler_acc_n op n pc stk a e x h w :
     (op, n) ∈ [(ACC0, 0%nat); (ACC1, 1%nat); (ACC2, 2%nat); (ACC3, 3%nat);

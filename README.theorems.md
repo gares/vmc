@@ -118,7 +118,12 @@ point, and PCUIC reduction is the end.
      specification says: if the memory represents an L3 state `σ`, the
      function ends with the memory representing a `σ'` such that
      `handler prog OP σ σ'`, the L3 handler relation of
-     [Repr/Model.v](theories/Repr/Model.v).
+     [Repr/Model.v](theories/Repr/Model.v). The specification also
+     states the effect of the instruction directly (e.g. for `ACC`: the
+     accumulator becomes the stack word at the position given by the
+     operand), so that it can be read without the rules of `handler`. Six
+     instructions with many cases (SWITCH, GRABREC, CLOSUREREC,
+     MAKESWITCHBLOCK, PROJ, CLOSURECOFIX) only give the step of the model.
    - The dispatch loop `rocq_interprete_slice`
      ([c/src/vm_loop.c](c/src/vm_loop.c)) keeps the invariant "the memory
      represents a state reached from the initial one". When it returns `r`,

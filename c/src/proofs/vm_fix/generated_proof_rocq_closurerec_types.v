@@ -49,13 +49,13 @@ Section proof_rocq_closurerec_types.
         ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! bt = None⌝ ∗
         ⌜bt ∈ dom A⌝ ∗
-        ⌜(k ≤ Z.to_nat nf)%nat⌝ ∗
+        ⌜(k ≤ truncn nf)%nat⌝ ∗
         ⌜0 < nf⌝ ∗
         ⌜0 ≤ pc0⌝ ∗
-        ⌜(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat⌝ ∗
-        ⌜∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))⌝ ∗
+        ⌜(truncn (pc0 + nf) ≤ length (vl_prog L))%nat⌝ ∗
+        ⌜∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) bt) nf Abstract_tag) ∗
-        (addr_of (vmlay_set_addr L A) bt ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) []                              (take k (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))) (Z.to_nat nf - k)))
+        (addr_of (vmlay_set_addr L A) bt ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) []                              (take k (WCode <$> lbls_at (vl_prog L) pc0 (truncn nf))) (truncn nf - k)))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

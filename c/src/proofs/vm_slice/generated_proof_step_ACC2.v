@@ -37,6 +37,7 @@ Section proof_step_ACC2.
       all: print_typesystem_goal "step_ACC2" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
     all: try by vm_solve.
+    all: try by vm_lookup.
     all: try by apply: handler_acc_n; [vm_in|vm_lookup].
     all: print_sidecondition_goal "step_ACC2".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_ACC2".

@@ -45,10 +45,10 @@ Section proof_rocq_accumulate_small.
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
         ⌜h2 !! wptr_blk e = h !! wptr_blk e⌝ ∗
-        ⌜(length (env_fields h e) ≤ k ≤ length (env_fields h e) + Z.to_nat (x + 1))%nat⌝ ∗
-        ⌜(Z.to_nat (x + 1) ≤ length stk)%nat⌝ ∗
+        ⌜(length (env_fields h e) ≤ k ≤ length (env_fields h e) + truncn (x + 1))%nat⌝ ∗
+        ⌜(truncn (x + 1) ≤ length stk)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                              (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I                              (take (k - length (env_fields h e)) stk) (length (env_fields h e) + Z.to_nat (x + 1) - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                              (env_fields h e `at_type` vmword (vmlay_set_addr L A))%I                              (take (k - length (env_fields h e)) stk) (length (env_fields h e) + truncn (x + 1) - k)))
     ]> $
       <[ "#1" :=
         ∃ A : gmap blk loc,
@@ -67,7 +67,7 @@ Section proof_rocq_accumulate_small.
         ⌜h2 !! wptr_blk e = h !! wptr_blk e⌝ ∗
         ⌜(k ≤ length (env_fields h e))%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) (Z.of_nat (length (env_fields h e)) + x + 1) Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (env_fields h e))                              (length (env_fields h e) + Z.to_nat (x + 1) - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (env_fields h e))                              (length (env_fields h e) + truncn (x + 1) - k)))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

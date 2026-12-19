@@ -40,17 +40,17 @@ Section proof_rocq_closurerec_funs.
         arg_nfuncs ◁ₗ (nf @ (int (i32))) ∗
         arg_nvars ◁ₗ (nv @ (int (i32))) ∗
         local_i ◁ₗ ((Z.of_nat k) @ (int (i32))) ∗
-        arg_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * Z.of_nat k - 1)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * Z.of_nat k - 1) (Z.to_nat (nf * 3 + nv))))) ∗
+        arg_p ◁ₗ ((addr_of (vmlay_set_addr L A) bc offset{value_ly}ₗ (3 * Z.of_nat k - 1)) @ (&own (array_ptr (value_ly) (addr_of (vmlay_set_addr L A) bc) (3 * Z.of_nat k - 1) (truncn (nf * 3 + nv))))) ∗
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bc) e x h2)) ∗
         ⌜0 < nf⌝ ∗
         ⌜0 ≤ nv⌝ ∗
         ⌜nf * 3 + nv < 2 ^ 31⌝ ∗
         ⌜0 ≤ pc0⌝ ∗
-        ⌜(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat⌝ ∗
-        ⌜∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))⌝ ∗
+        ⌜(truncn (pc0 + nf) ≤ length (vl_prog L))%nat⌝ ∗
+        ⌜∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag) ∗
-        ⌜(1 ≤ k ≤ Z.to_nat nf)%nat⌝ ∗
-        (addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)                              (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (3 * k - 1) stk 0 (Z.to_nat nv) w))
+        ⌜(1 ≤ k ≤ truncn nf)%nat⌝ ∗
+        (addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)                              (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * k - 1) stk 0 (truncn nv) w))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

@@ -42,18 +42,18 @@ Section proof_step_PUSHFIELDS.
         ∃ k : Z,
         ∃ b : blk,
         ∃ bl : block,
-        arg_s ◁ₗ (p @ (&own (((L, pc0 + 1, take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk, a, e, x)) @ (vm_state)))) ∗
+        arg_s ◁ₗ (p @ (&own (((L, pc0 + 1, take (truncn (vl_prog L !!! truncn pc0)) (env_fields h a) ++ stk, a, e, x)) @ (vm_state)))) ∗
         local_size ◁ₗ ((n) @ (int (i32))) ∗
         local_i ◁ₗ ((k) @ (int (i32))) ∗
         ⌜0 ≤ pc0⌝ ∗
-        ⌜vl_prog L !! Z.to_nat pc0 = Some n⌝ ∗
+        ⌜vl_operand L pc0 = Some n⌝ ∗
         ⌜0 ≤ k ≤ n⌝ ∗
         ⌜a = WPtr b⌝ ∗
         ⌜h !! b = Some bl⌝ ∗
-        ⌜(Z.to_nat n ≤ length bl.(blk_fields))%nat⌝ ∗
+        ⌜(truncn n ≤ length bl.(blk_fields))%nat⌝ ∗
         (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
-        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) (Z.to_nat k) (Z.to_nat n - Z.to_nat k))) ∗
-        ⌜(length stk + Z.to_nat n ≤ vl_cap L)%nat⌝ ∗
+        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (take (truncn (vl_prog L !!! truncn pc0)) (env_fields h a) ++ stk) (truncn k) (truncn n - truncn k))) ∗
+        ⌜(length stk + truncn n ≤ vl_cap L)%nat⌝ ∗
         (heap_own L h)
     ]> $
       ∅

@@ -109,17 +109,17 @@ Section pre_lemmas.
 
   Lemma pre_APPTERM pc stk a e x h σ' :
     handler_x prog APPTERM (St pc stk a e x h) σ' → c_ok prog APPTERM (St pc stk a e x h) →
-    ∃ nargs slot b k bl c, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some nargs ∧
-      prog !! Z.to_nat (pc + 1) = Some slot ∧ 0 ≤ nargs ≤ slot ∧ (Z.to_nat slot ≤ length stk)%nat ∧
+    ∃ nargs slot b k bl c, operand prog pc = Some nargs ∧
+      operand prog (pc + 1) = Some slot ∧ 0 ≤ nargs ≤ slot ∧ (Z.to_nat slot ≤ length stk)%nat ∧
       a = ptr_word b k ∧ 0 ≤ k ∧ h !! b = Some bl ∧ bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧
       0 ≤ x ≤ tagged_max.
-  Proof. move=> Hh Hc. pre_inv. do 6 eexists; split_and!; try done; lia. Qed.
+  Proof. move=> Hh Hc. pre_inv. do 6 eexists; split_and!; try operand_done; lia. Qed.
 
   Lemma pre_PUSHFIELDS pc stk a e x h σ' :
     handler_x prog PUSHFIELDS (St pc stk a e x h) σ' → c_ok prog PUSHFIELDS (St pc stk a e x h) →
-    ∃ n b bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+    ∃ n b bl, operand prog pc = Some n ∧ 0 ≤ n ∧
       a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n ≤ length bl.(blk_fields))%nat.
-  Proof. move=> Hh _. pre_inv. do 3 eexists; split_and!; done. Qed.
+  Proof. move=> Hh _. pre_inv. do 3 eexists; split_and!; operand_done. Qed.
 
   Lemma pre_RESTART pc stk a e x h σ' :
     handler_x prog RESTART (St pc stk a e x h) σ' → c_ok prog RESTART (St pc stk a e x h) →
@@ -133,7 +133,7 @@ Section pre_lemmas.
 
   Lemma pre_PUSHACCMANY pc stk a e x h σ' :
     handler_x prog PUSHACCMANY (St pc stk a e x h) σ' → c_ok prog PUSHACCMANY (St pc stk a e x h) →
-    ∃ first size, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some first ∧ prog !! Z.to_nat (pc + 1) = Some size ∧
+    ∃ first size, operand prog pc = Some first ∧ operand prog (pc + 1) = Some size ∧
       0 ≤ first ∧ 1 ≤ size ∧ (Z.to_nat first ≤ length stk)%nat ∧ first + size ≤ 2 ^ 31.
   Proof.
     move=> Hh Hc. inversion Hh; subst; clear Hh;
@@ -142,6 +142,6 @@ Section pre_lemmas.
       match goal with H2 : operand _ (p1 + 1) = Some ?s |- _ =>
         have ? := Hc _ _ H1 H2; case: (operand_inv _ _ _ H1) => ? ?; case: (operand_inv _ _ _ H2) => ? ?;
         exists f, s end end.
-    split_and!; try done; lia.
+    split_and!; try operand_done; lia.
   Qed.
 End pre_lemmas.

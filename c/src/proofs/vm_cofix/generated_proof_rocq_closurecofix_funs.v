@@ -53,8 +53,8 @@ Section proof_rocq_closurecofix_funs.
         ⌜vl_gdp L1 = vl_gdp L⌝ ∗
         ⌜vl_code L1 = vl_code L⌝ ∗
         ⌜vl_stk L1 = vl_stk L⌝ ∗
-        ⌜(k ≤ Z.to_nat nf)%nat⌝ ∗
-        ⌜funs_imp acc (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (take (Z.to_nat nv) ws2) bt bas(e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) 0 h k H⌝
+        ⌜(k ≤ truncn nf)%nat⌝ ∗
+        ⌜funs_imp acc (lbls_at (vl_prog L) pc0 (truncn nf)) (take (truncn nv) ws2) bt bas(e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) 0 h k H⌝
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

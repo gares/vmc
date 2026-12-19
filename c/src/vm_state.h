@@ -78,7 +78,7 @@ vm_state {
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) n t]",
-              "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))]")]]
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (truncn n))]")]]
 value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
 
 /* rocq_interp.c:261-262 */
@@ -101,7 +101,7 @@ value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) n t]",
-              "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (Z.to_nat n))]")]]
+              "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (truncn n))]")]]
 value caml_alloc_shr(mlsize_t wosize, tag_t tag);
 
 /* Trusted specification of caml_initialize: first write of a field of a
@@ -176,7 +176,7 @@ void rocq_check_stack(struct vm_state *s);
               "[vm_mem L2 (St pc0 stk a e x h)]",
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
-              "{(length stk + Z.to_nat n + 256 ≤ vl_cap L2)%nat}")]]
+              "{(length stk + truncn n + 256 ≤ vl_cap L2)%nat}")]]
 void rocq_ensure_stack(struct vm_state *s, int size);
 
 /* rocq_memory.h:40 */
