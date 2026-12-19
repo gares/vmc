@@ -252,16 +252,22 @@ code of the interpreter.
     them. Every rewrite is listed, with the reason it does not change
     behaviour, in
     <a href="https://github.com/gares/vmc/blob/main/c/DISCREPANCIES.md">c/DISCREPANCIES.md</a>.</li>
-  <li>The loading of constants is assumed, not implemented in Rocq. When
-    Rocq first uses a global constant, it compiles and runs the constant's
-    body and stores the resulting value in the global data; our model of
-    the code emission takes the stored value as given, with the hypothesis
-    that it is the value of the body.</li>
+  <li>The loading of constants is checked for each program, not proved once
+    for all. When Rocq first uses a global constant, it compiles and runs the
+    constant's body and stores the resulting value in the global data. Our
+    loader does the same in Rocq, and a proved checker accepts or rejects
+    its result for a given program.</li>
+  <li>Comparing two fixpoints is not covered. To compare their bodies, the VM
+    runs small pieces of code that it creates during the comparison, and our
+    model of the loaded program does not contain them yet.</li>
   <li>The C compiler is trusted to agree with the C semantics used by
     RefinedC.</li>
   <li>The theorem has explicit hypotheses: that Rocq loads the compiled code
     and the global environment as our model says, and three standard
-    properties of conversion with eta that MetaRocq does not prove yet.</li>
+    properties of conversion with eta that MetaRocq does not prove yet. To
+    show that real programs satisfy the former, we
+    <a href="https://github.com/gares/vmc/blob/main/theories/Test/TopApplicable.v">apply
+    the theorem</a> to the code that the <code>ring</code> tactic runs.</li>
 </ul>
 <p>The complete list is in
 <a href="https://github.com/gares/vmc/blob/main/README.theorems.md#what-is-trusted">README.theorems.md</a>.</p>
