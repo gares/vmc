@@ -4,12 +4,14 @@
     an L2 state ([repr_state], [repr_gd]) and from a run of the L3 machine.
     This file builds both, for a concrete program:
 
-    - [load_state]: for global data and a closure environment that are
-      plain values ([plain]: no cofixpoint cell, sensible infix indices),
-      there are a heap, the roots [rocq_global_data] and [rocq_atom_tbl]
-      and an L3 state that represents the initial L2 state, with no cell
-      ([no_cells]). Each value is laid out in fresh blocks ([alloc_val]);
-      nothing is shared, which the representation relation does not see;
+    - [load_mem] computes, for global data and a closure environment that
+      are plain values ([plain]: no cofixpoint cell, sensible infix
+      indices), a heap, the roots [rocq_global_data] and [rocq_atom_tbl]
+      and an L3 state; [load_state] proves that this state represents the
+      initial L2 state, with no cell ([no_cells]). Each value is laid out in
+      new blocks ([alloc_val]); nothing is shared, which the representation
+      relation does not see. The atom table comes first, so that its blocks
+      do not depend on the program;
     - [l3_run_of_l2]: if L2 halts from a represented state, the L3 machine
       with cofixpoints has a run to a [final] state that represents the
       halting one. L2 is deterministic, each of its steps is matched by an
@@ -26,71 +28,88 @@
       global data hold a fixpoint; Main/VmRan.v puts it in the shape of
       the hypotheses of the top theorem.
 
-    The foreign words [fw k] are integers here: OCaml data that the VM
-    never inspects, for which no block is needed. *)
+    The foreign words [fw k] of the values that are loaded are integers
+    here: OCaml data that the VM never inspects, for which no block is
+    needed. The other foreign words are free (Main/VmCheck.v gives names to
+    the blocks [RelKey n] of the atom table). *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine CodeBound.
 From VMC.Repr Require Import Model ModelCofix.
 From VMC.Repr Require Loop.
-From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix.
+From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix Exec.
 Local Open Scope Z_scope.
 
 (** ** Values that can be laid out in a heap without cells *)
 
-(** Every value but the cofixpoint cells [Vref] (their blocks are given by
-    a store) and the pointers [Vinfix cps env i] past the last function of
-    the block. *)
-Fixpoint plain (v : value) : bool :=
-  match v with
-  | Vblock _ fs => forallb plain fs
-  | Vclos _ _ env => forallb plain env
-  | Vinfix cps env i => (i <? length cps)%nat && forallb plain env
-  | Vref _ => false
-  | Vint _ | Vcode _ | Vretaddr _ | Vforeign _ | Vcodes _ => true
-  end.
-
-Lemma plain_rel_atoms N : forallb plain (map rel_atom (seq 0 N)) = true.
-Proof. by elim: (seq 0 N). Qed.
-
 Section load.
   Context (acc_pc : Z) (fw : nat → word).
-  Hypothesis fw_int : ∀ k, ∃ z, fw k = WInt z.
+
+  (** Every value but the cofixpoint cells [Vref] (their blocks are given by
+      a store), the pointers [Vinfix cps env i] past the last function of
+      the block, and the OCaml data whose word is not an integer. *)
+  Fixpoint plain (v : value) : bool :=
+    match v with
+    | Vblock _ fs => forallb plain fs
+    | Vclos _ _ env => forallb plain env
+    | Vinfix cps env i => (i <? length cps)%nat && forallb plain env
+    | Vforeign k => match fw k with WInt _ => true | _ => false end
+    | Vref _ => false
+    | Vint _ | Vcode _ | Vretaddr _ | Vcodes _ => true
+    end.
+
+  Lemma plain_rel_atoms N : forallb plain (map rel_atom (seq 0 N)) = true.
+  Proof using Type. by elim: (seq 0 N). Qed.
+
+  (** ** The layout *)
+
+  Definition cp_word (cp : codeptr) : Z := match cp with Cpos p => p | Caccumulate => acc_pc end.
+
+  (** [f] on each value of a list, from left to right. *)
+  Definition alloc_list (f : value → gmap blk block → gmap blk block * word) :=
+    fix go (vs : list value) (h : gmap blk block) : gmap blk block * list word :=
+      match vs with
+      | [] => (h, [])
+      | v :: vs => let '(h1, w) := f v h in let '(h2, ws) := go vs h1 in (h2, w :: ws)
+      end.
+
+  (** The heap [h] with the value [v] laid out in new blocks, and the word
+      of [v]. *)
+  Fixpoint alloc_val (v : value) (h : gmap blk block) : gmap blk block * word :=
+    match v with
+    | Vint n => (h, WInt n)
+    | Vblock t fs =>
+        let r := alloc_list alloc_val fs h in
+        (<[next r.1 := Block t r.2]> r.1, WPtr (next r.1))
+    | Vclos cp info env =>
+        let r := alloc_list alloc_val env h in
+        (<[next r.1 := Block Closure_tag (WCode (cp_word cp) :: WInt info :: r.2)]> r.1, WPtr (next r.1))
+    | Vcode cp => (<[next h := Block abstract_tag [WCode (cp_word cp)]]> h, WPtr (next h))
+    | Vretaddr cp => (h, WRet (cp_word cp))
+    | Vforeign k => (h, fw k)
+    | Vinfix cps env i =>
+        let r := alloc_list alloc_val env h in
+        (<[next r.1 := Block Closure_tag (rec_funs (cp_word <$> cps) ++ r.2)]> r.1,
+         ptr_word (next r.1) (3 * Z.of_nat i))
+    | Vcodes cps => (<[next h := Block abstract_tag (WCode <$> (cp_word <$> cps))]> h, WPtr (next h))
+    | Vref _ => (h, WInt 0)
+    end.
 
   Local Abbreviation repr_val := (repr_val acc_pc fw no_cells).
 
-  (** [v] can be added to every heap. *)
   Definition allocs (v : value) : Prop :=
-    ∀ h, ∃ h' w, h ⊆ h' ∧ repr_val h' v w.
+    ∀ h, h ⊆ (alloc_val v h).1 ∧ repr_val (alloc_val v h).1 v (alloc_val v h).2.
 
-  Lemma repr_cp_ex cp : ∃ c, repr_cp acc_pc cp c.
-  Proof. case: cp => [p|]; by eexists. Qed.
-
-  Lemma repr_cps_ex cps : ∃ cs, Forall2 (repr_cp acc_pc) cps cs.
-  Proof.
-    elim: cps => [|cp cps [cs IH]]; first by exists [].
-    have [c Hc] := repr_cp_ex cp. exists (c :: cs). by constructor.
-  Qed.
-
-  Lemma alloc_vals vs : Forall allocs vs →
-    ∀ h, ∃ h' ws, h ⊆ h' ∧ Forall2 (repr_val h') vs ws.
+  Lemma alloc_list_ok vs : Forall allocs vs →
+    ∀ h, h ⊆ (alloc_list alloc_val vs h).1 ∧
+      Forall2 (repr_val (alloc_list alloc_val vs h).1) vs (alloc_list alloc_val vs h).2.
   Proof using Type.
-    elim=> {vs} [|v vs Hv _ IH] h; first by exists h, [].
-    have [h1 [w [H1 Hw]]] := Hv h. have [h2 [ws [H2 Hws]]] := IH h1.
-    exists h2, (w :: ws). split; first by transitivity h1.
+    elim=> {vs} [|v vs Hv _ IH] h //=.
+    case: (alloc_val v h) (Hv h) => h1 w /= [H1 Hw].
+    case: (alloc_list _ vs h1) (IH h1) => h2 ws /= [H2 Hws].
+    split; first by transitivity h1.
     constructor=> //. exact: repr_val_weaken H2 Hw.
-  Qed.
-
-  (** A fresh block on top of the fields. *)
-  Lemma alloc_block vs : Forall allocs vs → ∀ h (f : list word → block),
-    ∃ h' b ws, h ⊆ h' ∧ h' !! b = Some (f ws) ∧ Forall2 (repr_val h') vs ws.
-  Proof using Type.
-    move=> Hvs h f. have [h1 [ws [H1 Hws]]] := alloc_vals _ Hvs h.
-    have [b Hb] := fresh_blk h1.
-    have Hs : h1 ⊆ <[b := f ws]> h1 by exact: insert_subseteq.
-    exists (<[b := f ws]> h1), b, ws. split; first by transitivity h1.
-    split; [exact: lookup_insert_eq|exact: repr_vals_weaken Hs Hws].
   Qed.
 
   Lemma allocs_fields vs : list_all value (λ v, plain v = true → allocs v) vs →
@@ -100,31 +119,42 @@ Section load.
     move/andb_prop=> [/Hv H /IH Hs]. by constructor.
   Qed.
 
-  Lemma alloc_val v : plain v = true → allocs v.
-  Proof using fw_int.
-    elim/value_ind: v => [n|t fs Hl|cp info env Hl|cp|cp|k|cps env Hl i|cps|l] /= Hp h.
-    - exists h, (WInt n). split=> //. exact: RInt.
-    - have [h' [b [ws [Hs [Hb Hws]]]]] := alloc_block _ (allocs_fields _ Hl Hp) h (Block t).
-      exists h', (WPtr b). split=> //. apply: RBlock Hb Hws _. exact: not_cell_empty.
-    - have [c Hc] := repr_cp_ex cp.
-      have [h' [b [ws [Hs [Hb Hws]]]]] :=
-        alloc_block _ (allocs_fields _ Hl Hp) h (λ ws, Block Closure_tag (WCode c :: WInt info :: ws)).
-      exists h', (WPtr b). split=> //. apply: RClos Hb Hc Hws _. exact: not_cell_empty.
-    - have [c Hc] := repr_cp_ex cp.
-      have [h' [b [ws [Hs [Hb _]]]]] :=
-        alloc_block [] (List.Forall_nil _) h (λ _, Block abstract_tag [WCode c]).
-      exists h', (WPtr b). split=> //. apply: RCode Hb Hc _. exact: not_cell_empty.
-    - have [c Hc] := repr_cp_ex cp. exists h, (WRet c). split=> //. exact: RRetaddr.
-    - exists h, (fw k). split=> //. apply: RForeign. by have [z ->] := fw_int k.
-    - move: Hp => /andb_prop [/Nat.ltb_lt Hi Henv]. have [cs Hcs] := repr_cps_ex cps.
-      have [h' [b [ws [Hs [Hb Hws]]]]] :=
-        alloc_block _ (allocs_fields _ Hl Henv) h (λ ws, Block Closure_tag (rec_funs cs ++ ws)).
-      exists h', (ptr_word b (3 * Z.of_nat i)). split=> //.
-      apply: RInfix Hb Hcs Hws Hi _. exact: not_cell_empty.
-    - have [cs Hcs] := repr_cps_ex cps.
-      have [h' [b [ws [Hs [Hb _]]]]] :=
-        alloc_block [] (List.Forall_nil _) h (λ _, Block abstract_tag (WCode <$> cs)).
-      exists h', (WPtr b). split=> //. apply: RCodes Hb Hcs _. exact: not_cell_empty.
+  Lemma repr_cp_word cp : repr_cp acc_pc cp (cp_word cp).
+  Proof using Type. by case: cp. Qed.
+
+  Lemma repr_cp_words cps : Forall2 (repr_cp acc_pc) cps (cp_word <$> cps).
+  Proof using Type. elim: cps => [|cp cps IH] /=; constructor=> //. exact: repr_cp_word. Qed.
+
+  Lemma next_subseteq h bl : h ⊆ <[next h := bl]> h.
+  Proof using Type. apply: insert_subseteq. exact: next_fresh. Qed.
+
+  Lemma alloc_val_ok v : plain v = true → allocs v.
+  Proof using Type.
+    (* the words of the fields, and the new block on top of them *)
+    have Hl vs : list_all value (λ v, plain v = true → allocs v) vs → forallb plain vs = true →
+      ∀ h bl, h ⊆ <[next (alloc_list alloc_val vs h).1 := bl]> (alloc_list alloc_val vs h).1 ∧
+        Forall2 (repr_val (<[next (alloc_list alloc_val vs h).1 := bl]> (alloc_list alloc_val vs h).1))
+          vs (alloc_list alloc_val vs h).2.
+    { move=> H Hp h bl. have [Hs Hws] := alloc_list_ok _ (allocs_fields _ H Hp) h.
+      have Hn := next_subseteq (alloc_list alloc_val vs h).1 bl.
+      split; first by transitivity (alloc_list alloc_val vs h).1. exact: repr_vals_weaken Hn Hws. }
+    elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l] /= Hp h.
+    - split=> //. exact: RInt.
+    - have [Hs Hws] := Hl _ IH Hp h (Block t (alloc_list alloc_val fs h).2). split=> //.
+      apply: RBlock; [exact: lookup_insert_eq|exact: Hws|exact: not_cell_empty].
+    - have [Hs Hws] := Hl _ IH Hp h
+        (Block Closure_tag (WCode (cp_word cp) :: WInt info :: (alloc_list alloc_val env h).2)). split=> //.
+      apply: RClos; [exact: lookup_insert_eq|exact: repr_cp_word|exact: Hws|exact: not_cell_empty].
+    - split; first exact: next_subseteq.
+      apply: RCode; [exact: lookup_insert_eq|exact: repr_cp_word|exact: not_cell_empty].
+    - split=> //. apply: RRetaddr. exact: repr_cp_word.
+    - split=> //. apply: RForeign. by case: (fw k) Hp.
+    - move: Hp => /andb_prop [/Nat.ltb_lt Hi Henv].
+      have [Hs Hws] := Hl _ IH Henv h
+        (Block Closure_tag (rec_funs (cp_word <$> cps) ++ (alloc_list alloc_val env h).2)). split=> //.
+      apply: RInfix; [exact: lookup_insert_eq|exact: repr_cp_words|exact: Hws|exact: Hi|exact: not_cell_empty].
+    - split; first exact: next_subseteq.
+      apply: RCodes; [exact: lookup_insert_eq|exact: repr_cp_words|exact: not_cell_empty].
     - done.
   Qed.
 
@@ -134,45 +164,33 @@ Section load.
   Definition atbl_size (gdp : iroots) (N : nat) (h : gmap blk block) : Prop :=
     repr_val h (Vblock default_tag (map rel_atom (seq 0 N))) (ir_atoms gdp).
 
-  (** The global data and the atom table, on top of any heap. *)
-  Lemma load_gd gd N h : forallb plain gd = true →
-    ∃ h' gdp, h ⊆ h' ∧ repr_gd gd acc_pc fw gdp no_cells h' ∧ atbl_size gdp N h'.
-  Proof using fw_int.
-    move=> Hgd.
-    have [h1 [wg [H1 Hg]]] := alloc_val (Vblock default_tag gd) Hgd h.
-    have [h2 [wa [H2 Ha]]] :=
-      alloc_val (Vblock default_tag (map rel_atom (seq 0 N))) (plain_rel_atoms N) h1.
-    exists h2, (IRoots wg wa). split; first by transitivity h1.
-    split; last exact: Ha. split; last by exists N. exact: repr_val_weaken H2 Hg.
-  Qed.
+  (** The initial state for the global data [gd], an atom table of [N]
+      entries and the closure environment [envv]: position 0, an empty
+      stack. The atom table is the first value laid out: the entry [n] is
+      the block [2 n + 2] and its payload [RelKey n] the block [2 n + 1]. *)
+  Definition load_mem (gd : list value) (N : nat) (envv : value) : iroots * state :=
+    let '(h1, wa) := alloc_val (Vblock default_tag (map rel_atom (seq 0 N))) ∅ in
+    let '(h2, wg) := alloc_val (Vblock default_tag gd) h1 in
+    let '(h3, we) := alloc_val envv h2 in
+    (IRoots wg wa, St 0 [] (WInt 0) we 0 h3).
 
-  (** The initial state: position 0, the stack [vs], the accumulator [a],
-      the closure environment [envv], [x] pending arguments. *)
-  Theorem load_state_gen gd N vs a envv x :
-    forallb plain gd = true → forallb plain vs = true → plain a = true → plain envv = true →
-    ∃ gdp σ0,
-      repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) (map SVal vs) a envv x []) ∧
-      repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size gdp N (st_heap σ0).
-  Proof using fw_int.
-    move=> Hgd Hvs Ha He.
-    have [h1 [we [H1 Hwe]]] := alloc_val _ He ∅.
-    have [h2 [wa [H2 Hwa]]] := alloc_val _ Ha h1.
-    have [h4 [wst [H4 Hwst]]] : ∃ h4 wst, h2 ⊆ h4 ∧ Forall2 (repr_val h4) vs wst.
-    { apply: alloc_vals. clear -Hvs fw_int. elim: vs Hvs => [|v vs IH] /=; first by constructor.
-      move/andb_prop=> [Hv /IH Hvs]. constructor=> //. exact: alloc_val. }
-    have [h5 [gdp [H5 [Hg HN]]]] := load_gd gd N h4 Hgd.
-    exists gdp, (St 0 wst wa we (Z.of_nat x) h5). split; last by split.
-    split=> //=.
-    - apply/repr_stack_vals. exact: repr_vals_weaken H5 Hwst.
-    - apply: repr_val_weaken Hwa. by transitivity h4.
-    - apply: repr_val_weaken Hwe. transitivity h2 => //. by transitivity h4.
+  Theorem load_state gd N envv gdp σ0 :
+    forallb plain gd = true → plain envv = true → load_mem gd N envv = (gdp, σ0) →
+    repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
+    repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size gdp N (st_heap σ0).
+  Proof using Type.
+    move=> Hgd He. rw /load_mem.
+    case E1: (alloc_val _ ∅) => [h1 wa]. case E2: (alloc_val _ h1) => [h2 wg].
+    case E3: (alloc_val _ h2) => [h3 we] [<- <-].
+    have [] := alloc_val_ok (Vblock default_tag (map rel_atom (seq 0 N))) (plain_rel_atoms N) ∅.
+    rw {}E1 => /= H1 Ha.
+    have [] := alloc_val_ok (Vblock default_tag gd) Hgd h1. rw {}E2 => /= H2 Hg.
+    have [] := alloc_val_ok envv He h2. rw {}E3 => /= H3 Hwe.
+    have {}Ha : repr_val h3 (Vblock default_tag (map rel_atom (seq 0 N))) wa.
+    { apply: repr_val_weaken Ha. by transitivity h2. }
+    split; last by split=> //; split; [exact: repr_val_weaken Hg|exists N].
+    by split=> //=; constructor.
   Qed.
-
-  Corollary load_state gd N envv : forallb plain gd = true → plain envv = true →
-    ∃ gdp σ0,
-      repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
-      repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size gdp N (st_heap σ0).
-  Proof using fw_int. move=> Hgd He. exact: (load_state_gen gd N [] (Vint 0) envv 0). Qed.
 End load.
 
 (** ** The run *)
@@ -518,21 +536,22 @@ Qed.
 
 (** The program, its global data and its environment: the position of
     ACCUMULATE, int32 code words, no foreign field 1 in the global data
-    (SimSwitch.v, [gd_tailcall]), plain values. *)
-Definition load_check (prog : list Z) (gd : list value) (acc_pc : Z) (envv : value) : bool :=
+    (SimSwitch.v, [gd_tailcall]), plain values for the foreign words [fw]. *)
+Definition load_check (fw : nat → word) (prog : list Z) (gd : list value) (acc_pc : Z) (envv : value)
+    : bool :=
   match M.fetch prog acc_pc with
   | Some w => w =? Z.of_nat (opcode_number ACCUMULATE)
   | None => false
   end &&
   forallb (λ w, (- 2 ^ 31 <=? w) && (w <? 2 ^ 31)) prog &&
   forallb (λ a, match field a 1 with Some (Vforeign _) => false | _ => true end) gd &&
-  forallb plain gd && plain envv.
+  forallb (plain fw) gd && plain fw envv.
 
-Lemma load_check_ok prog gd acc_pc envv : load_check prog gd acc_pc envv = true →
+Lemma load_check_ok fw prog gd acc_pc envv : load_check fw prog gd acc_pc envv = true →
   operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)) ∧
   Forall (λ w, - 2 ^ 31 ≤ w < 2 ^ 31) prog ∧
   (∀ i a k, nth_error gd i = Some a → field a 1 ≠ Some (Vforeign k)) ∧
-  forallb plain gd = true ∧ plain envv = true.
+  forallb (plain fw) gd = true ∧ plain fw envv = true.
 Proof.
   rw /load_check fetch_operand => /andb_prop [/andb_prop [/andb_prop [/andb_prop [Ha Hi] Ht] Hg] He].
   split; [|split; [|split; [|by split]]].
@@ -551,8 +570,7 @@ Qed.
     the final state is represented too, for the re-entries. *)
 Theorem load_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
     (envv : value) (fuel : nat) (s' : M.state) :
-  (∀ k, ∃ z, fw k = WInt z) →
-  load_check prog gd acc_pc envv = true →
+  load_check fw prog gd acc_pc envv = true →
   run_check fuel prog gd (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) = Some s' →
   ∃ gdp σ0 σ1 r m',
     (repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
@@ -561,8 +579,9 @@ Theorem load_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → wo
     repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
     repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
 Proof.
-  move=> Hfw /load_check_ok [Hacc [Hi [Ht [Hg He]]]] /run_check_ok [Hst [Hh Hside]].
-  have [gdp [σ0 [Hr [Hgd HN]]]] := load_state acc_pc fw Hfw gd N envv Hg He.
+  move=> /load_check_ok [Hacc [Hi [Ht [Hg He]]]] /run_check_ok [Hst [Hh Hside]].
+  case E: (load_mem acc_pc fw gd N envv) => [gdp σ0].
+  have [Hr [Hgd HN]] := load_state acc_pc fw gd N envv gdp σ0 Hg He E.
   have [σ1 [r [m' H]]] :=
     l3_run_of_l2 prog gd acc_pc fw gdp Hacc Hi Ht _ _ _ Hr Hgd Hst Hh Hside.
   by exists gdp, σ0, σ1, r, m'.

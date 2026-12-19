@@ -180,6 +180,11 @@
     - {b MAKEACCU fragments}: [relaccu_code] allocates them outside the
       program; the model takes any position of the code holding
       [MAKEACCU n] ([makeaccu_at]), as it takes [sd_stop] for [stop].
+      [Emit.static_code] puts the fragments of the levels
+      [n < ge_makeaccu ge] at the end of the code image
+      ([Emit.makeaccu_pos], [Popstop.makeaccu_pos_at]). A comparison that
+      needs a larger level has no [conv3] derivation for this [ge]; vm.ml
+      has no bound, and the theorems hold for every [ge_makeaccu].
     - {b Products}: [whd_val] reads every block of tag 0 and size other
       than 1 as a product and [dom]/[codom] read its fields 0 and 1; the
       model reads only blocks of size 2 (the only tag-0 blocks of the
@@ -679,7 +684,8 @@ Fixpoint set_codes (j : nat) (ps : list Z) (fs : list word) : list word :=
 (** [relaccu_code n] (vmvalues.ml:545-556): a code fragment [MAKEACCU n]
     ([rocq_makeaccu], rocq_fix_code.c:68-77), which vm.ml allocates
     outside the program: the model takes any position of the code that
-    holds it. *)
+    holds it. The code image has one for each level [n < ge_makeaccu ge],
+    at [Emit.makeaccu_pos] ([Popstop.makeaccu_pos_at]). *)
 Definition makeaccu_at (p : Z) (n : nat) : Prop :=
   is_op (sd_prog Sd) p MAKEACCU = true ∧ operand (sd_prog Sd) (p + 1) = Some (Z.of_nat n).
 

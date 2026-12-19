@@ -175,10 +175,10 @@ Qed.
 
 (** ** The linked environment
 
-    [link_env ge0 tab vals] is [ge0] (the relocation tables and the names
-    of the atoms) with the constants of [tab]: the accumulator of a
-    constant without body, and the value of a defined one in [vals]. The
-    slot of any other name holds the integer 0. *)
+    [link_env ge0 tab vals] is [ge0] (the relocation tables, the names of
+    the atoms and the number of MAKEACCU fragments) with the constants of
+    [tab]: the accumulator of a constant without body, and the value of a
+    defined one in [vals]. The slot of any other name holds the integer 0. *)
 
 Fixpoint get_val (vals : list (kername * value)) (kn : kername) : value :=
   match vals with
@@ -192,7 +192,7 @@ Definition link_env (ge0 : glob_env) (tab : ctab) (vals : list (kername * value)
                | Some BCconstant => accu_of (atom_id (ge_const_key ge0 kn)) []
                | _ => get_val vals kn
                end)
-    (links tab).
+    (links tab) (ge_makeaccu ge0).
 
 (** ** Running a body *)
 
@@ -241,7 +241,7 @@ Definition load_vals (fuel : nat) (ge0 : glob_env) (tab : ctab) (lam : lambda)
     : list (kername * value) :=
   let ge := link_env ge0 tab [] in
   let '(code, relocs) := to_memory (image_segments ge lam) in
-  load_from fuel ge0 tab (code ++ static_code (max_saved (image_segments ge lam))) relocs
+  load_from fuel ge0 tab (code ++ static_code (max_saved (image_segments ge lam)) (ge_makeaccu ge)) relocs
     (combine (map fst (links tab)) (image_starts ge lam)) [].
 
 (** ** The checks *)
@@ -445,7 +445,7 @@ move=> Hwf Hwfl Hlk Hax Hev Hr P.
 have Hpl : placed ge (pg_code P) (pg_globals P) (prog_lpos ge lam) 0 (prog_items ge lam).
 { rw /P /compile_program; case Em: to_memory => [code relocs] /=.
   have := image_placed ge lam ak _ _ _ Hwf Hwfl Em.
-  exact: placed_prefix (ex_intro _ (static_code _) erefl) (prefix_refl _). }
+  exact: placed_prefix (ex_intro _ (static_code _ _) erefl) (prefix_refl _). }
 move: Hpl; rw prog_items_app => /placed_app [_]; rw Z.add_0_l => /link_starts_placed Hpl.
 have H0 : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (before G []) [].
 { move=> kn; split; first by move=> m b; rw /before; case: (G kn) => [[? ?|?|]|].

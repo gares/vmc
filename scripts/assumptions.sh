@@ -33,6 +33,7 @@ Main.MainL3Typed      vm_conv_sound_l3_types
 Main.Top              vm_conv_sound
 Main.Top              vm_conv_sound_same_type
 Test.TopApplicable    Ring.ring_sound
+Test.TopApplicable    Fix.fix_sound
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).

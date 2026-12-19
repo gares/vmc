@@ -21,9 +21,9 @@ Open Scope Z_scope.
 
 (** The expected programs are written without the code that ends every
     code image ([Emit.static_code]), for the largest size operand [N] of
-    their MAKESWITCHBLOCKs: 0 in [mk_program]. *)
+    their MAKESWITCHBLOCKs: 0 in [mk_program], and without MAKEACCU fragments. *)
 Definition mk_program_sw (N : nat) (fv : list fv_elem) (code : list Z) (gd : list value) : program :=
-  Emit.mk_program fv (code ++ static_code N) gd N.
+  Emit.mk_program fv (code ++ static_code N 0) gd N 0.
 Definition mk_program := mk_program_sw 0.
 
 (** An inductive type with one constant constructor (tag 0) and two
@@ -35,7 +35,7 @@ Definition rtbl0 : reloc_table := [(0, 0); (1, 1); (2, 2)]%nat.
     every sort 0; every constant is named 2 and linked as the integer 7
     (section 21). *)
 Definition ge : glob_env :=
-  mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat) (fun _ => Vint 7) [].
+  mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat) (fun _ => Vint 7) [] 0.
 Definition x := anonR.
 Definition int (n : nat) : lambda := Lint n.
 Definition blk (tag : nat) (args : list lambda) : lambda := Lmakeblock tag args.

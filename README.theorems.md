@@ -246,13 +246,18 @@ the number of variables already in scope.
 | Bodies | each branch, run on its constructor applied to fresh variables (`branch_of_switch`), compared at `k + arity` | each function, in a copy of the block where the functions themselves are the fresh variables `k`, …, `k + n - 1` (`mk_fix_body`), compared at `k + n` by `conv_fun`, which applies both to fresh arguments |
 | Code allocated outside the program | the return code of a branch: `stop` in tail position, otherwise `popstop_code n` (`POP n; STOP`), with `n` the size of the saved stack | the code of the functions of the copy: `MAKEACCU (k + j)` for function `j` (`relaccu_code`) |
 | What bounds it | the program: `n` is an operand of its `MAKESWITCHBLOCK` | the comparison: `k` grows with the binders it goes under |
-| In our model | at the end of the code image (`Emit.popstop_frags`) | not in the code image: the comparison is not covered (see [What is trusted](#what-is-trusted)) |
+| In our model | at the end of the code image, for every `n` the program can need (`Emit.popstop_frags`) | at the end of the code image, for the levels below `ge_makeaccu ge`, a number that the user of the theorem chooses (`Emit.makeaccu_frags`) |
 
 The VM and the model differ in two ways here:
 
 - **One code memory.** The VM allocates both kinds of code on demand, outside
   any program. The model has a single code memory, so `conv3` looks for them
-  in the code image of each side (`popstop_at`, `makeaccu_at`).
+  in the code image of each side (`popstop_at`, `makeaccu_at`), and
+  `compile_program` puts them there
+  ([Main/Popstop.v](theories/Main/Popstop.v): `popstop_pos_at`,
+  `makeaccu_pos_at`). A comparison is finite, so some `ge_makeaccu` is large
+  enough for it; a number too small leaves the hypothesis `Hconv` of the
+  theorem without a proof, it does not make the theorem wrong.
 - **Physical equality.** `conv_fix` answers yes at once when both sides are
   the same fixpoint in memory (`f1 == f2`), and `conv_val` does the same for
   any two values. `conv3` has no such shortcut, because its two sides are
@@ -300,11 +305,21 @@ take as assumptions.
 
 Hypotheses that no program satisfies would make the theorem empty, and no
 proof would show it. [Test/TopApplicable.v](theories/Test/TopApplicable.v)
-applies `vm_conv_sound_same_type` to code of Rocq's standard library, quoted
-by MetaRocq: the normalisation and comparison of two polynomials that the
-`ring` tactic runs, against `true`. All the hypotheses about the VM, the
-compiler, the loader and the conversion test are proved, by computation
-([`vm_ran_check`](theories/Main/VmCheck.v)). Two are left:
+applies `vm_conv_sound_same_type` to programs quoted by MetaRocq:
+
+- `Ring.ring_sound`: code of Rocq's standard library, the normalisation and
+  comparison of two polynomials that the `ring` tactic runs, against `true`
+  ([`vm_ran_check`](theories/Main/VmCheck.v));
+- `Fix.fix_sound`: two constants whose values are different fixpoints on
+  `nat`, `S (f p)` against `1 + g p` in their recursive case. They are
+  compared without being applied, so the test goes under their binders: it
+  runs their bodies and the branches of the stuck matches, with `MAKEACCU`
+  as the code of the recursive functions. The memory states and the test
+  are computed in Rocq ([`vm_ran_exec`](theories/Main/VmCheck.v),
+  [`conv3_run_sound`](theories/Test/ConvL3Run.v)).
+
+All the hypotheses about the VM, the compiler, the loader and the conversion
+test are proved, by computation. Two are left:
 
 - `wf Σ`, which MetaRocq cannot prove for an environment with fixpoints,
   because it takes the guard condition as an axiom. The typing of the two
@@ -426,13 +441,16 @@ them; the next one says how each is tested.
     the positions `stop_pos` and `popstop_pos`, and that `popstop_pos` is
     defined for every match the program can leave stuck
     (`popstop_pos_complete`, `switch_accu_popstop`).
-  - **Not covered: the comparison of two fixpoints.** `vconv.ml` compares
-    their bodies after replacing the functions of each block by fresh
-    variables, which are `MAKEACCU n` fragments that `vm.ml` allocates
-    outside the program. `conv3` (`conv_fix3`) looks for them in the code
-    image (`makeaccu_at`, [Refine/ConvL3.v](theories/Refine/ConvL3.v)),
-    where `compile_program` puts none. It then does not accept such a
-    comparison: the theorems hold, but say nothing about it.
+  - **The comparison of two fixpoints** runs `MAKEACCU n` fragments that
+    `vm.ml` allocates during the comparison, outside the program, for levels
+    `n` that the program does not bound. `compile_program` puts those of the
+    levels below `ge_makeaccu ge` at the end of the code image. The user of
+    the theorem chooses this number: the theorem covers a comparison if the
+    number is larger than the levels it reaches. The atoms of these
+    variables come from the atom table of the VM, whose payloads are OCaml
+    blocks `RelKey n`; the decoder of `side_ok` reads them
+    ([Main/VmCheck.v](theories/Main/VmCheck.v), `dec` and `side_ok_dec`,
+    has one that does).
   - **Not covered: variables of `Γ` with a body.** `fv_loaded` asks for the
     accumulator of every variable of `Γ` that the code uses; for a variable
     with a body (`x := t`) the real VM loads the value of the body

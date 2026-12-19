@@ -47,7 +47,16 @@
     the values of the global constants, which contain positions in the code
     image, and the code of the constants comes after the code of the
     compared program, so these positions differ when the two programs have
-    different sizes. No relation between [ge1] and [ge2] is assumed. *)
+    different sizes. No relation between [ge1] and [ge2] is assumed.
+
+    It also gives the number [ge_makeaccu] of fragments [MAKEACCU n] at the
+    end of the code image, the code of the variables that stand for the
+    functions when two fixpoints are compared ([ConvL3.mk_fix_body3]). vm.ml
+    allocates them during the comparison, at levels that the program does
+    not bound; here they are in the image from the start, for the levels
+    below [ge_makeaccu] ([Popstop.makeaccu_pos_at]). The theorem holds for
+    any number; with a smaller one than the comparison needs, the
+    hypothesis [Hconv] has no derivation. *)
 
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.

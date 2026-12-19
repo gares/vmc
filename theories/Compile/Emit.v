@@ -370,7 +370,7 @@ Definition globals (ge : glob_env) (relocs : list reloc_info) : list value :=
     closure whose fields from 2 on hold the values of [cp_fv], in order.
     With [ge_link env = []] it is the code of [lam] alone.
 
-    The image ends with [static_code N], code that the VM allocates outside
+    The image ends with [static_code N M], code that the VM allocates outside
     any program and that the model puts after the code of the program,
     where no label points, because it has one code memory:
     - the fragments [popstop_code n] of vm.ml:14-29, [POP n; STOP]
@@ -382,6 +382,15 @@ Definition globals (ge : glob_env) (relocs : list reloc_info) : list value :=
       need, for [n] from 0 to [N], the largest size operand of its
       MAKESWITCHBLOCKs ([max_saved]; Main/Popstop.v proves that it is
       enough);
+    - the fragments [relaccu_code n] of vmvalues.ml:541-556, [MAKEACCU n]
+      ([rocq_makeaccu], rocq_fix_code.c:68-77). To compare two fixpoints at
+      level [k], the conversion test replaces the code of the function [j]
+      by [relaccu_code (k + j)]. The VM allocates them on demand, in a table
+      that grows; the image has those of the levels [n < M], with [M] given
+      by the environment ([ge_makeaccu]), since the program does not bound
+      the levels. Only the re-entries of the conversion test run this code
+      (Compile/Static.v keeps it out of the instructions that a run of the
+      program can reach; Main/Popstop.v proves where it is);
     - the code of the C global [accumulate] (rocq_fix_code.c,
       [init_static]): one ACCUMULATE, the last word. *)
 Definition popstop_frag (n : nat) : list Z :=
@@ -392,7 +401,11 @@ Definition popstop_frag (n : nat) : list Z :=
 
 Definition popstop_frags (N : nat) : list Z := concat (map popstop_frag (seq 0 (S N))).
 
-Definition static_code (N : nat) : list Z := popstop_frags N ++ [op ACCUMULATE].
+Definition makeaccu_frags (M : nat) : list Z :=
+  concat (map (fun n => [op MAKEACCU; Z.of_nat n]) (seq 0 M)).
+
+Definition static_code (N M : nat) : list Z :=
+  popstop_frags N ++ makeaccu_frags M ++ [op ACCUMULATE].
 
 (** The number of stack words an instruction saves in a blocked match. *)
 Definition saved_size (i : instruction) : nat :=
@@ -405,20 +418,29 @@ Record program := mk_program {
   pg_fv : list fv_elem;
   pg_code : list Z;
   pg_globals : list value;
-  pg_popstop : nat   (* the last [n] with a [popstop_code n] in the image *) }.
+  pg_popstop : nat;  (* the last [n] with a [popstop_code n] in the image *)
+  pg_makeaccu : nat  (* the number of fragments [MAKEACCU n] in the image *) }.
 
 Definition compile_program (env : glob_env) (lam : lambda) : program :=
   let cp := compile env lam in
   let '(code, relocs) := to_memory (image_segments env lam) in
   let N := max_saved (image_segments env lam) in
-  mk_program (cp_fv cp) (code ++ static_code N) (globals env relocs) N.
+  let M := ge_makeaccu env in
+  mk_program (cp_fv cp) (code ++ static_code N M) (globals env relocs) N M.
 
 (** The position of [accumulate] in the code image. *)
 Definition accumulate_pos (P : program) : Z := Z.of_nat (length (pg_code P)) - 1.
 
+(** The position of [MAKEACCU n] in the code image; [None] if the image
+    does not have the fragment. *)
+Definition makeaccu_pos (P : program) (n : nat) : option Z :=
+  if (n <? pg_makeaccu P)%nat
+  then Some (accumulate_pos P - 2 * Z.of_nat (pg_makeaccu P) + 2 * Z.of_nat n) else None.
+
 (** The positions of [stop] and of [popstop_code n] in the code image;
     [None] if the image does not have the fragment. *)
-Definition stop_pos (P : program) : Z := accumulate_pos P - (3 * Z.of_nat (pg_popstop P) + 1).
+Definition stop_pos (P : program) : Z :=
+  accumulate_pos P - 2 * Z.of_nat (pg_makeaccu P) - (3 * Z.of_nat (pg_popstop P) + 1).
 
 (** The position of the fragment [n] from that of the fragment 0. *)
 Definition popstop_ofs (n : nat) : Z :=

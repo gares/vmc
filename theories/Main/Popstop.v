@@ -15,13 +15,26 @@
     - [popstop_pos_complete]: [popstop_pos P n] is defined for the size
       [n] of every MAKESWITCHBLOCK of the image;
     - [switch_accu_popstop]: so it is defined for every stuck match that
-      an instruction of the image builds. *)
+      an instruction of the image builds.
+
+    To compare two fixpoints at level [k], the conversion test runs the
+    body of the function [j] of a copy of their blocks whose code pointers
+    are the fragments [MAKEACCU (k + j)] ([Vmvalues.mk_fix_body];
+    [ConvL3.mk_fix_body3], which asks for their positions,
+    [ConvL3.makeaccu_at]). The image has [ge_makeaccu ge] of them:
+
+    - [makeaccu_pos_Some]: [makeaccu_pos P n] is defined exactly for the
+      levels [n < ge_makeaccu ge];
+    - [makeaccu_pos_at]: it is then the position of a fragment
+      [MAKEACCU n]. *)
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile SimProgram StaticSyn Static.
-From VMC.Main Require Import Reentry.
+From VMC.Refine Require Sim.
+From VMC.Refine Require Import ConvL3.
+From VMC.Main Require Import Reentry ConvL3Read.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -34,10 +47,10 @@ Let P : program := compile_program ge lam.
 (** The code image is some code [c0], then [static_code]; [stop_pos] is the
     end of [c0]. *)
 Lemma image_static : exists c0,
-  pg_code P = c0 ++ static_code (pg_popstop P) /\ stop_pos P = Z.of_nat #|c0|.
+  pg_code P = c0 ++ static_code (pg_popstop P) (pg_makeaccu P) /\ stop_pos P = Z.of_nat #|c0|.
 Proof.
 rw /stop_pos /accumulate_pos /P /compile_program.
-case: to_memory => code relocs; cbn [pg_code pg_popstop]; exists code; split => //.
+case: to_memory => code relocs; cbn [pg_code pg_popstop pg_makeaccu]; exists code; split => //.
 by rw length_app Nat2Z.inj_add static_code_length /popstop_ofs; lia.
 Qed.
 
@@ -51,7 +64,7 @@ Proof.
 rw /popstop_pos; case: Nat.leb_spec => // Hn [<-].
 case: n Hn => [|n] Hn; first by rw Z.add_0_r; exact: stop_pos_at.
 have [c0 [-> ->]] := image_static.
-have [H1 H2] := decode_popstop c0 (pg_popstop P) (S n) ltac:(lia).
+have [H1 H2] := decode_popstop c0 (pg_popstop P) (pg_makeaccu P) (S n) ltac:(lia).
 by do 2 eexists; split; [exact: H1|exact: H2].
 Qed.
 
@@ -116,3 +129,28 @@ by split; [reflexivity|rw /= Hlen; exact: Hps].
 Qed.
 
 End Fragments.
+
+(** ** The fragments [MAKEACCU n] *)
+
+Lemma makeaccu_pos_Some ge lam n :
+  n < ge_makeaccu ge <-> exists p, makeaccu_pos (compile_program ge lam) n = Some p.
+Proof.
+rw /makeaccu_pos /compile_program; case: to_memory => code relocs; cbn [pg_makeaccu].
+case: Nat.ltb_spec => Hn; split => //; try by move=> [].
+- by move=> _; eexists.
+- by lia.
+Qed.
+
+Theorem makeaccu_pos_at ge (R : rside) n p :
+  makeaccu_pos (rs_P ge R) n = Some p -> makeaccu_at (rs_side ge R) p n.
+Proof.
+rw /makeaccu_at /is_op /= /rs_prog /rs_P /makeaccu_pos; case: Nat.ltb_spec => // Hn [<-].
+have [c0 [Ec Es]] := image_static ge (rs_lam R).
+move: Hn Ec Es; set P := compile_program ge (rs_lam R) => Hn Ec Es.
+have [H1 H2] := fetch_makeaccu c0 (pg_popstop P) (pg_makeaccu P) n Hn.
+rw -!VMC.Refine.Sim.fetch_operand Ec.
+have -> : (accumulate_pos P - 2 * Z.of_nat (pg_makeaccu P) + 2 * Z.of_nat n)%Z =
+    (Z.of_nat #|c0| + popstop_ofs (S (pg_popstop P)) + 2 * Z.of_nat n)%Z.
+{ by rw -Es /stop_pos /popstop_ofs; lia. }
+by split; [rw H1; exact: stdpp.decidable.bool_decide_eq_true_2 | exact: H2].
+Qed.

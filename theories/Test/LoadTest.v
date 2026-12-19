@@ -24,14 +24,13 @@ Open Scope Z_scope.
 (** [c] is linked, with [add] as its body: [CLOSUREREC] is at [p], the
     function 8 words after it, the code of its type 54 words after it. *)
 Definition fix_val (p : Z) : value := Vinfix [Cpos (p + 8)] [Vcodes [Cpos (p + 54)]] 0.
-Definition ge_add (p : Z) : glob_env :=
+Definition ge_add_accu (M : nat) (p : Z) : glob_env :=
   mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat)
-    (fun _ => fix_val p) [(kc, add)].
+    (fun _ => fix_val p) [(kc, add)] M.
+Definition ge_add : Z -> glob_env := ge_add_accu 0.
 
 (** Foreign values are integers. *)
 Definition fw_nat (k : nat) : Model.word := Model.WInt (Z.of_nat k).
-Lemma fw_nat_int k : exists z, fw_nat k = Model.WInt z.
-Proof. by eexists. Qed.
 
 Definition env_of (fvs : list value) : value := Vclos (Cpos 0) closure_info fvs.
 Definition init_state (fvs : list value) : state := mkState (Cpos 0) [] (Vint 0) (env_of fvs) 0 [].
@@ -48,7 +47,7 @@ Definition returns (P : program) (fvs : list value) (v : value) : Prop :=
 
 (** The two computations, for [load_run]. *)
 Definition returnsb (fuel : nat) (P : program) (fvs : list value) : option value :=
-  if load_check (pg_code P) (pg_globals P) (accumulate_pos P) (env_of fvs)
+  if load_check fw_nat (pg_code P) (pg_globals P) (accumulate_pos P) (env_of fvs)
   then option_map st_accu (run_check fuel (pg_code P) (pg_globals P) (init_state fvs))
   else None.
 
@@ -56,7 +55,7 @@ Lemma returnsb_ok fuel P fvs v : returnsb fuel P fvs = Some v -> returns P fvs v
 Proof.
 rw /returnsb. case Hl: load_check => //. case Hr: run_check => [s|] //= [<-].
 have [gdp [σ0 [σ1 [r [m [[Hs0 [Hgd _]] [Hrun [Hfin [Hv _]]]]]]]]] :=
-  load_run _ _ _ fw_nat 0 _ _ _ fw_nat_int Hl Hr.
+  load_run _ _ _ fw_nat 0 _ _ _ Hl Hr.
 by exists gdp, σ0, σ1, r, m.
 Qed.
 
@@ -102,11 +101,13 @@ Proof. by apply: (returnsb_ok (2 ^ 14)); vm_compute. Qed.
 
 (** [fun y => C1 (match x with C0 => y | C1 z => z | C2 z w => z end)] on
     the argument 5, with [x] free: the match is not in tail position, and
-    saves the argument [y]. *)
-Definition p_switch : program :=
-  compile_program (ge_add 0)
+    saves the argument [y]. The image has [M] fragments MAKEACCU. *)
+Definition p_switch_accu (M : nat) : program :=
+  compile_program (ge_add_accu M 0)
     (Lapp (Llam [x] (blk 1 [Lcase ci0 pt0 (Lrel 1)
        (mk_lam_branches [Lrel 0] [([x], Lrel 0); ([x; x], Lrel 1)])])) [nat_l 5]).
+
+Definition p_switch : program := p_switch_accu 0.
 
 (** The zipper of the stuck match that the run returns, as [vm.ml]'s
     [vswitch]. *)
@@ -129,7 +130,10 @@ Example p_switch_popstop :
   else False.
 Proof. by vm_compute. Qed.
 
-(** The stack checks accept the code after the program. *)
+(** The stack checks accept the code after the program, with and without
+    MAKEACCU fragments: they read each word of the code as an instruction,
+    the operands of the fragments too. *)
 Example p_switch_stack :
-  stack_ok (pg_code p_switch) (pg_globals p_switch) && depth_ok (pg_code p_switch) (pg_globals p_switch) = true.
+  forallb (fun M => let P := p_switch_accu M in
+    stack_ok (pg_code P) (pg_globals P) && depth_ok (pg_code P) (pg_globals P)) [0; 1; 40; 200]%nat = true.
 Proof. by vm_compute. Qed.
