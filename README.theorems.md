@@ -365,7 +365,12 @@ them; the next one says how each is tested.
     constants, and the decoding of atom payloads (`side_ok`); the free
     variables of `Γ` (`fv_loaded`); the global data slot of each constant
     (`const_slots`); and the code fragments `stop` and `popstop_code` of
-    `vm.ml`.
+    `vm.ml`. The real VM allocates `popstop_code n` (`POP n; STOP`) outside
+    the program, but `so_popstop` (`side_ok`) asks for it inside the code
+    image, where `compile_program` does not add it. `rs_popstop` is then
+    `None`, and `conv3` does not accept a comparison that runs the branches
+    of a stuck match not in tail position: the theorems hold, but say nothing
+    about such comparisons.
   - **The environment:** `masks_ok Σ` (no compiled constant body has a
     mask of unused parameters, or `Σ` has a constant constructor of tag 0),
     `mono_inds Σ` (monomorphic inductive types), and the compiler's side
