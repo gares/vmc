@@ -10,7 +10,7 @@
 #
 # Writes a TSV (default logs/proof-timing/<date>.tsv) with one row per file:
 #   file  cpu_s  user_s  sys_s  wall_s  max_rss_mb  status  slowest_s  slowest_sentence
-# status is ok, failed or frontend (a `refinedc check --no-build` run of a C
+# status is ok, failed or frontend (a `refinedc check --no-build --no-locs` run of a C
 # file: RefinedC's front end, which regenerates c/src/proofs/<file>/ without
 # checking it; only with --frontend; the files it rewrites are put back as
 # they were).
@@ -118,7 +118,7 @@ if [ $frontend = 1 ]; then
   cp -a c/src/proofs "$tmp/proofs.bak"; cp -a _CoqProject "$tmp/CoqProject.bak"
   for c in c/src/*.c; do
     echo "proof-timing: refinedc front end $c" >&2
-    if "$gnu_time" -f '%U %S %e %M' -o "$tmp/rus" refinedc check --no-build "$c" > "$tmp/out" 2>&1; then
+    if "$gnu_time" -f '%U %S %e %M' -o "$tmp/rus" refinedc check --no-build --no-locs "$c" > "$tmp/out" 2>&1; then
       row "$c" frontend "$tmp/rus" ""
     else
       tail -5 "$tmp/out" >&2; row "$c" failed "$tmp/rus" ""; status=1

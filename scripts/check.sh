@@ -3,7 +3,8 @@
 #   1. generated opcode files are up to date with rocq/kernel/genOpcodeFiles.ml
 #   2. rewrite check: ORIG comments vs upstream and c/DISCREPANCIES.md
 #   3. dune build of theories/ (every command stopped after 180 s)
-#   4. refinedc check of every C file in c/src/
+#   4. refinedc check of every C file in c/src/ (scripts/rc-check.sh: no source
+#      positions in the generated files)
 #   5. no Admitted / admit in theories/ (reported, does not fail)
 #   6. Print Assumptions of the main theorems: only the trusted base
 # Usage: scripts/check.sh
@@ -38,7 +39,7 @@ step "refinedc check"
 shopt -s nullglob
 c_files=(c/src/*.c)
 if [ ${#c_files[@]} -eq 0 ]; then echo "no C files yet"; fi
-for f in "${c_files[@]}"; do opam exec -- refinedc check "$f"; done
+for f in "${c_files[@]}"; do scripts/rc-check.sh "$f"; done
 
 step "Admitted proofs"
 if grep -rnE '\b(Admitted|admit)\b' theories --include='*.v'; then

@@ -76,7 +76,9 @@ in `vm_state.h`, each with a specification that is trusted.
 **Specifications and proofs.** Each C function has RefinedC annotations,
 written `[[rc::…]]`. They state how the function relates to the model of the
 machine in [theories/Repr/Model.v](../theories/Repr/Model.v). The command
-`refinedc check` generates the proofs into `src/proofs/<file>/`.
+`refinedc check`, run by
+[scripts/rc-check.sh](../scripts/rc-check.sh) without source positions
+(`--no-locs`), generates the proofs into `src/proofs/<file>/`.
 
 **Checks.** The script
 [scripts/check-rewrites.sh](../scripts/check-rewrites.sh) checks that every

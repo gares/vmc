@@ -12,15 +12,18 @@ an instruction family changes the proofs of this directory, not those of the
 handlers.
 
 RefinedC writes every file in this directory when it runs
-`refinedc check c/src/vm_loop.c`. The script
-[scripts/check.sh](../../../../scripts/check.sh) runs that command. Do not
+`refinedc check c/src/vm_loop.c`, through the script
+[scripts/rc-check.sh](../../../../scripts/rc-check.sh) (`scripts/rc-check.sh c/src/vm_loop.c`), which
+passes `--no-locs`: the files carry no source positions, so they do not
+change when lines move in the C files and are the same on every machine.
+[scripts/check.sh](../../../../scripts/check.sh) runs that script. Do not
 edit these files by hand. To change a proof, change the C file or its
 annotations, and then run RefinedC again. The root `dune build` checks the
 proofs, as the theory `vmc.c.src.vm_loop`.
 
 | File | Contents |
 |---|---|
-| `generated_code.v` | The code of each function of `vm_loop.c`, translated to Caesium. The translation of a function `f` is called `impl_f`. The file also gives the layout of the structs and the source locations. |
+| `generated_code.v` | The code of each function of `vm_loop.c`, translated to Caesium. The translation of a function `f` is called `impl_f`. The file also gives the layout of the structs. |
 | `generated_spec.v` | The RefinedC types of the structs, such as `vm_state`. It also gives the specification of each function that the file defines or declares, called `type_of_f`: those of `vm_loop.c`, and those of the handlers declared in the headers it includes. |
 | `generated_proof_<function>.v` | There is one such file for each function defined in `vm_loop.c`. It proves the lemma `type_<function>`: the code `impl_<function>` meets the specification `type_of_<function>`. RefinedC's automation does the proof, followed by the tactics listed in the function's `rc::tactics` annotation (`vm_loop_pre`, `vm_loop_post` of `LoopCofix.v`). `generated_proof_rocq_interprete_slice.v` proves the loop. |
 | `proof_files` | The list of proof files that RefinedC treats as its own. It has one entry for each function that the C file defines or declares. A function that is only declared has an entry but no file: the handlers (proved in [../vm_slice](../vm_slice/), [../vm_ext](../vm_ext/), [../vm_fix](../vm_fix/), [../vm_cofix](../vm_cofix/), [../vm_force](../vm_force/)), `rocq_bad_opcode` (the `default` case, whose precondition is `False`), and the trusted functions such as `caml_alloc_shr`. When RefinedC runs again, it deletes the listed files whose function no longer exists. |
