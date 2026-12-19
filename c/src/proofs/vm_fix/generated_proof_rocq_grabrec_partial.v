@@ -50,14 +50,14 @@ Section proof_rocq_grabrec_partial.
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
         ⌜0 ≤ x ≤ tagged_max⌝ ∗
         ⌜3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))⌝ ∗
-        ⌜∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
+        ⌜∃ c e' x' rest, drop (truncn (1 + x)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
         ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜(k ≤ Z.to_nat (1 + x))%nat⌝ ∗
-        ⌜(Z.to_nat (1 + x) ≤ length stk)%nat⌝ ∗
+        ⌜(k ≤ truncn (1 + x))%nat⌝ ∗
+        ⌜(truncn (1 + x) ≤ length stk)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly                                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly                                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (truncn (1 + x) - k)))
     ]> $
       <[ "#3" :=
         ∃ A : gmap blk loc,
@@ -71,14 +71,14 @@ Section proof_rocq_grabrec_partial.
         (vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr b) e x h2)) ∗
         ⌜0 ≤ x ≤ tagged_max⌝ ∗
         ⌜3 ≤ pc0 ≤ Z.of_nat (length (vl_prog L))⌝ ∗
-        ⌜∃ c e' x' rest, drop (Z.to_nat (1 + x)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
+        ⌜∃ c e' x' rest, drop (truncn (1 + x)) stk = WRet c :: e' :: WInt x' :: rest⌝ ∗
         ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜(k ≤ Z.to_nat (1 + x))%nat⌝ ∗
-        ⌜(Z.to_nat (1 + x) ≤ length stk)%nat⌝ ∗
+        ⌜(k ≤ truncn (1 + x))%nat⌝ ∗
+        ⌜(truncn (1 + x) ≤ length stk)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) (1 + x + 3) Closure_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly                                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (Z.to_nat (1 + x) - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly                                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly;                                     e @ vmword (vmlay_set_addr L A)] (take k stk) (truncn (1 + x) - k)))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

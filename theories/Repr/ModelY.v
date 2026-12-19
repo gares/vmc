@@ -30,15 +30,15 @@ Section y.
   (** ** GETGLOBAL, PUSHGETGLOBAL *)
   Lemma pre_GETGLOBAL pc stk a e x h σ' :
     handler_y prog acc gdp GETGLOBAL (St pc stk a e x h) σ' →
-    ∃ n b bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+    ∃ n b bl, operand prog pc = Some n ∧ 0 ≤ n ∧
       ir_gdata gdp = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
-  Proof. move=> Hh. pre_inv_y. do 3 eexists; split_and!; try done; by apply: lookup_lt_Some. Qed.
+  Proof. move=> Hh. pre_inv_y. do 3 eexists; split_and!; try operand_done; by apply: lookup_lt_Some. Qed.
 
   Lemma pre_PUSHGETGLOBAL pc stk a e x h σ' :
     handler_y prog acc gdp PUSHGETGLOBAL (St pc stk a e x h) σ' →
-    ∃ n b bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+    ∃ n b bl, operand prog pc = Some n ∧ 0 ≤ n ∧
       ir_gdata gdp = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat.
-  Proof. move=> Hh. pre_inv_y. do 3 eexists; split_and!; try done; by apply: lookup_lt_Some. Qed.
+  Proof. move=> Hh. pre_inv_y. do 3 eexists; split_and!; try operand_done; by apply: lookup_lt_Some. Qed.
 
   Lemma handler_getglobal pc stk a e x h n b bl w :
     0 ≤ pc → prog !! Z.to_nat pc = Some n → 0 ≤ n → ir_gdata gdp = WPtr b → h !! b = Some bl →
@@ -57,8 +57,8 @@ Section y.
   Lemma pre_BRANCH pc stk a e x h σ' :
     handler_y prog acc gdp BRANCH (St pc stk a e x h) σ' →
     0 ≤ σ'.(st_pc) → (Z.to_nat σ'.(st_pc) < length prog)%nat →
-    ∃ ofs, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some ofs ∧ 0 ≤ pc + ofs ≤ Z.of_nat (length prog).
-  Proof. move=> Hh. pre_inv_y => ? ?. eexists; split_and!; try done; lia. Qed.
+    ∃ ofs, operand prog pc = Some ofs ∧ 0 ≤ pc + ofs ≤ Z.of_nat (length prog).
+  Proof. move=> Hh. pre_inv_y => ? ?. eexists; split_and!; try operand_done; lia. Qed.
 
   Lemma handler_branch pc stk a e x h ofs :
     0 ≤ pc → prog !! Z.to_nat pc = Some ofs →
@@ -69,9 +69,9 @@ Section y.
   Lemma pre_ENSURESTACKCAPACITY pc stk a e x h σ' :
     handler_y prog acc gdp ENSURESTACKCAPACITY (St pc stk a e x h) σ' →
     c_ok prog ENSURESTACKCAPACITY (St pc stk a e x h) →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n.
+    ∃ n, operand prog pc = Some n ∧ 0 ≤ n.
   Proof.
-    move=> Hh Hc. pre_inv_y. eexists; split_and!; try done.
+    move=> Hh Hc. pre_inv_y. eexists; split_and!; try operand_done.
     apply: Hc. exact: operand_lookup.
   Qed.
 
@@ -84,8 +84,8 @@ Section y.
   Lemma pre_PUSHENVACCMANY pc stk a e x h σ' :
     handler_y prog acc gdp PUSHENVACCMANY (St pc stk a e x h) σ' →
     c_ok prog PUSHENVACCMANY (St pc stk a e x h) →
-    ∃ first size be k bl, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some first ∧
-      prog !! Z.to_nat (pc + 1) = Some size ∧ 0 ≤ first ∧ 1 ≤ size ∧ first + size + 2 ≤ 2 ^ 31 ∧
+    ∃ first size be k bl, operand prog pc = Some first ∧
+      operand prog (pc + 1) = Some size ∧ 0 ≤ first ∧ 1 ≤ size ∧ first + size + 2 ≤ 2 ^ 31 ∧
       e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧
       (Z.to_nat (k + first + 2 + size) ≤ length bl.(blk_fields))%nat.
   Proof.
@@ -93,8 +93,8 @@ Section y.
       repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end;
     match goal with H1 : operand _ _ = Some ?f, H2 : operand _ (_ + 1) = Some ?z |- _ =>
       have ? := Hc _ _ H1 H2; case: (operand_inv _ _ _ H1) => ? ?; case: (operand_inv _ _ _ H2) => ? ? end.
-    - exists first, size, be, 0, bl; split_and!; first [done|eassumption|lia].
-    - do 5 eexists; split_and!; first [done|eassumption|lia].
+    - exists first, size, be, 0, bl; split_and!; first [operand_done|eassumption|lia].
+    - do 5 eexists; split_and!; first [operand_done|eassumption|lia].
   Qed.
 
   (** The stack after the step. *)
@@ -120,8 +120,8 @@ Section y.
     handler_y prog acc gdp MAKESWITCHBLOCK (St pc stk a e x h) σ' →
     c_ok prog MAKESWITCHBLOCK (St pc stk a e x h) →
     ∃ tofs sofs annot sz bm tm fm bat t afs bg gbl an,
-      0 ≤ pc ∧ prog !! Z.to_nat pc = Some tofs ∧ prog !! Z.to_nat (pc + 1) = Some sofs ∧
-      prog !! Z.to_nat (pc + 2) = Some annot ∧ prog !! Z.to_nat (pc + 3) = Some sz ∧
+      operand prog pc = Some tofs ∧ operand prog (pc + 1) = Some sofs ∧
+      operand prog (pc + 2) = Some annot ∧ operand prog (pc + 3) = Some sz ∧
       0 ≤ annot ∧ 0 ≤ sz ∧ sz + 5 ≤ 2 ^ 31 ∧
       0 ≤ pc + tofs ≤ Z.of_nat (length prog) ∧ 0 ≤ pc + 1 + sofs ≤ Z.of_nat (length prog) ∧
       a = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ fm !! 2%nat = Some (WPtr bat) ∧
@@ -144,21 +144,21 @@ Section y.
     subst. match goal with H : word_tag _ _ = Some _ |- _ => move: H; rw /= Hbat => -[?]; subst end.
     match goal with H : blk_fields _ !! Z.to_nat _ = Some ?an |- _ =>
       exists tofs, sofs, annot, sz, bm, tm, fm, bat, t, afs, bg, gbl, an end.
-    split_and!; try eassumption; try lia; try done.
+    split_and!; try eassumption; try lia; try operand_done.
     move=> Hsz. match goal with H : save_stack _ _ _ _ _ _ |- _ => inversion H; subst end; [lia|].
-    do 3 eexists. split_and!; try eassumption; try done; lia.
+    do 3 eexists. split_and!; try eassumption; try operand_done; lia.
   Qed.
 
   (** ** MAKEACCU *)
   Lemma pre_MAKEACCU pc stk a e x h σ' :
     handler_y prog acc gdp MAKEACCU (St pc stk a e x h) σ' →
     c_ok prog MAKEACCU (St pc stk a e x h) →
-    ∃ n ba abl c e' x' rest, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧
+    ∃ n ba abl c e' x' rest, operand prog pc = Some n ∧ 0 ≤ n ∧
       ir_atoms gdp = WPtr ba ∧ h !! ba = Some abl ∧ (Z.to_nat n < length abl.(blk_fields))%nat ∧
       0 ≤ x ≤ tagged_max ∧ drop (Z.to_nat (x + 1)) stk = WRet c :: e' :: WInt x' :: rest.
   Proof.
     move=> Hh Hc. rw /c_ok /= in Hc. pre_inv_y.
-    do 7 eexists; split_and!; try eassumption; try lia. exact: lookup_lt_Some.
+    do 7 eexists; split_and!; try first [eassumption|operand_done]; try lia. exact: lookup_lt_Some.
   Qed.
 
   (** The atom the C stores in field 2, [Field(rocq_atom_tbl, *pc)], as a
@@ -213,7 +213,7 @@ Section y.
   Lemma pre_PROJ pc stk a e x h σ' :
     handler_y prog acc gdp PROJ (St pc stk a e x h) σ' →
     c_ok prog PROJ (St pc stk a e x h) →
-    ∃ n b tg fs, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ a = WPtr b ∧
+    ∃ n b tg fs, operand prog pc = Some n ∧ 0 ≤ n ∧ a = WPtr b ∧
       h !! b = Some (Block tg fs) ∧ 0 ≤ tg < 256 ∧ proj_pre h tg fs n.
   Proof.
     move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hc1 Hc2. inversion Hh; subst;
@@ -221,16 +221,16 @@ Section y.
     - match goal with H : operand _ _ = Some _ |- _ => case: (operand_inv _ _ _ H) => ? ? end.
       match goal with H : _ !! ?b = Some ?bl, H' : blk_tag ?bl ≠ _ |- _ =>
         have Htg := Hc1 _ _ eq_refl H; destruct bl as [tg fs]; exists n, b, tg, fs end.
-      simpl in *. split_and!; try done; try lia.
+      simpl in *. split_and!; try operand_done; try lia.
       split; first by move=> _; exact: lookup_lt_Some.
       by move=> ?.
     - match goal with H : operand _ _ = Some _ |- _ => case: (operand_inv _ _ _ H) => ? ? end.
       match goal with H : _ !! ?bm = Some (Block Closure_tag ?fm) |- _ => exists n, bm, Closure_tag, fm end.
-      split_and!; try done; try lia; try (rw /Closure_tag; lia).
+      split_and!; try operand_done; try lia; try (rw /Closure_tag; lia).
       split=> // _.
         case: (Hc2 _ _ _ eq_refl ltac:(eassumption) ltac:(eassumption)) => bat [t' [afs [Eat [Hbat Ht']]]].
         subst. match goal with H : word_tag _ _ = Some _ |- _ => move: H; rw /= Hbat => -[?]; subst end.
-        exists bat, t, afs. repeat split; (assumption || lia).
+        exists bat, t, afs. repeat split; (assumption || lia || operand_done).
   Qed.
 
   (** The case of a non-accumulator, in the shape of the C postcondition. *)

@@ -44,13 +44,13 @@ Section proof_step_PUSHENVACCMANY.
         ∃ be : blk,
         ∃ j : Z,
         ∃ bl : block,
-        arg_s ◁ₗ (p @ (&own (((L, pc0 + 2, penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk, a, e, x)) @ (vm_state)))) ∗
+        arg_s ◁ₗ (p @ (&own (((L, pc0 + 2, penv_stk (vl_prog L !!! truncn pc0) (vl_prog L !!! truncn (pc0 + 1)) (env_fields h e) a stk, a, e, x)) @ (vm_state)))) ∗
         local_first ◁ₗ ((f + 2) @ (int (i32))) ∗
         local_size ◁ₗ ((sz) @ (int (i32))) ∗
         local_i ◁ₗ ((k) @ (int (i32))) ∗
         ⌜0 ≤ pc0⌝ ∗
-        ⌜vl_prog L !! Z.to_nat pc0 = Some f⌝ ∗
-        ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some sz⌝ ∗
+        ⌜vl_operand L pc0 = Some f⌝ ∗
+        ⌜vl_operand L (pc0 + 1) = Some sz⌝ ∗
         ⌜0 ≤ f⌝ ∗
         ⌜1 ≤ sz⌝ ∗
         ⌜f + sz + 2 ≤ 2 ^ 31⌝ ∗
@@ -58,10 +58,10 @@ Section proof_step_PUSHENVACCMANY.
         ⌜e = ptr_word be j⌝ ∗
         ⌜0 ≤ j⌝ ∗
         ⌜h !! be = Some bl⌝ ∗
-        ⌜(Z.to_nat (j + f + 2 + sz) ≤ length bl.(blk_fields))%nat⌝ ∗
+        ⌜(truncn (j + f + 2 + sz) ≤ length bl.(blk_fields))%nat⌝ ∗
         (vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)) ∗
-        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (penv_stk f sz (env_fields h e) a stk) (Z.to_nat k - 1) (Z.to_nat sz - Z.to_nat k + 1))) ∗
-        ⌜(length stk + Z.to_nat sz ≤ vl_cap L)%nat⌝ ∗
+        (vl_stk L ◁ₗ array value_ly (stack_gap_tys L (penv_stk f sz (env_fields h e) a stk) (truncn k - 1) (truncn sz - truncn k + 1))) ∗
+        ⌜(length stk + truncn sz ≤ vl_cap L)%nat⌝ ∗
         (heap_own L h)
     ]> $
       ∅

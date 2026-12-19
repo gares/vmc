@@ -56,10 +56,10 @@ Section proof_rocq_makeswitchblock_save_shr.
         ⌜collect (c :: e :: (an :: w :: rest) ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat⌝ ∗
-        ⌜(k ≤ Z.to_nat sz)%nat⌝ ∗
+        ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + truncn sz ≤ length rest)%nat⌝ ∗
+        ⌜(k ≤ truncn sz)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (truncn sz - k)))
     ]> $
       <[ "#2" :=
         ∃ A : gmap blk loc,
@@ -78,10 +78,10 @@ Section proof_rocq_makeswitchblock_save_shr.
         ⌜collect (c :: e :: (an :: w :: rest) ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat⌝ ∗
-        ⌜(k ≤ Z.to_nat sz)%nat⌝ ∗
+        ⌜∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (truncn sz ≤ length rest)%nat⌝ ∗
+        ⌜(k ≤ truncn sz)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (truncn sz - k)))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

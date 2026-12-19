@@ -29,7 +29,7 @@
               "[vm_mem L2 (St pc0 (cofix_args h a stk) a e x h)]",
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
-              "{(length (cofix_args h a stk) + 1 + 256 ≤ vl_cap L2)%nat}", "{Z.to_nat n = (length (env_fields h a) - 3)%nat}")]]
+              "{(length (cofix_args h a stk) + 1 + 256 ≤ vl_cap L2)%nat}", "{truncn n = (length (env_fields h a) - 3)%nat}")]]
 [[rc::tactics("all: try by vg_solve.", "all: try by vm_force_side.")]]
 void rocq_cofix_push_args(struct vm_state *s, mlsize_t nargs);
 
@@ -44,12 +44,12 @@ void rocq_cofix_push_args(struct vm_state *s, mlsize_t nargs);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, am :: stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 (am :: stk) a e x h)]",
-               "{∃ sofs ba fa f, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs ∧\
+               "{∃ sofs ba fa f, 0 ≤ pc0 ∧ vl_operand L (pc0 + 1) = Some sofs ∧\
                   0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧ a = WPtr ba ∧\
                   h !! ba = Some (Block Atom_cofix_tag fa) ∧ fa !! 0%nat = Some f ∧ 0 ≤ x ≤ tagged_max}",
                "{(2 ≤ stack_free L (am :: stk))%nat}")]]
 [[rc::exists("sofs : Z", "f : word")]]
-[[rc::ensures("{vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs}", "{f = cofix_body h a}",
+[[rc::ensures("{vl_operand L (pc0 + 1) = Some sofs}", "{f = cofix_body h a}",
               "own p : {(L, pc0 + 1, WRet (pc0 + 1 + sofs) :: e :: WInt x :: stk, am, f, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) (WRet (pc0 + 1 + sofs) :: e :: WInt x :: stk) am f x h)]")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
@@ -80,7 +80,7 @@ void rocq_proj_frame(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ bm bl bf k bc c, a = WPtr bm ∧ h !! bm = Some bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧\
                   Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 + 1 ∧ e = ptr_word bf k ∧ 0 ≤ k ∧\
-                  h !! bf = Some bc ∧ bc.(blk_fields) !! Z.to_nat k = Some (WCode c)}")]]
+                  h !! bf = Some bc ∧ bc.(blk_fields) !! truncn k = Some (WCode c)}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "H : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, a :: cofix_args h a stk, a, e, Z.of_nat (length (env_fields h a)) - 3)} @ vm_state",
               "[vm_mem L2 (St pc2 (a :: cofix_args h a stk) a e (Z.of_nat (length (env_fields h a)) - 3) H)]",
@@ -98,7 +98,7 @@ void rocq_makeswitchblock_enter(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ bm bl bf k bc c, a = WPtr bm ∧ h !! bm = Some bl ∧ (3 ≤ length bl.(blk_fields))%nat ∧\
                   Z.of_nat (length bl.(blk_fields)) ≤ 2 ^ 31 + 1 ∧ e = ptr_word bf k ∧ 0 ≤ k ∧\
-                  h !! bf = Some bc ∧ bc.(blk_fields) !! Z.to_nat k = Some (WCode c)}")]]
+                  h !! bf = Some bc ∧ bc.(blk_fields) !! truncn k = Some (WCode c)}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "H : {gmap blk block}")]]
 [[rc::ensures("own p : {(L2, pc2, a :: cofix_args h a stk, a, e, Z.of_nat (length (env_fields h a)) - 3)} @ vm_state",
               "[vm_mem L2 (St pc2 (a :: cofix_args h a stk) a e (Z.of_nat (length (env_fields h a)) - 3) H)]",
@@ -119,11 +119,11 @@ void rocq_proj_enter(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, am :: stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 (am :: stk) a e x h)]",
-               "{∃ sofs bm fm ba fa f bf k bl c, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs ∧\
+               "{∃ sofs bm fm ba fa f bf k bl c, 0 ≤ pc0 ∧ vl_operand L (pc0 + 1) = Some sofs ∧\
                   0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧ am = WPtr bm ∧ h !! bm = Some (Block Closure_tag fm) ∧\
                   fm !! 2%nat = Some (WPtr ba) ∧ a = WPtr ba ∧ bm ≠ ba ∧ h !! ba = Some (Block Atom_cofix_tag fa) ∧\
                   fa !! 0%nat = Some f ∧ f = ptr_word bf k ∧ 0 ≤ k ∧ h !! bf = Some bl ∧\
-                  bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1 ∧\
+                  bl.(blk_fields) !! truncn k = Some (WCode c) ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1 ∧\
                   0 ≤ x ≤ tagged_max}",
                "{(2 ≤ stack_free L (am :: stk))%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "e2 : word", "x2 : Z", "H : {gmap blk block}")]]
@@ -143,7 +143,7 @@ void rocq_makeswitchblock_force(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, am :: stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 (am :: stk) a e x h)]",
-               "{∃ sofs bm tm fm ba fa r, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs ∧\
+               "{∃ sofs bm tm fm ba fa r, 0 ≤ pc0 ∧ vl_operand L (pc0 + 1) = Some sofs ∧\
                   0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧ am = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧\
                   fm !! 2%nat = Some (WPtr ba) ∧ a = WPtr ba ∧ h !! ba = Some (Block Atom_cofixevaluated_tag fa) ∧\
                   fa !! 1%nat = Some r}")]]
@@ -165,7 +165,7 @@ void rocq_makeswitchblock_cofixeval(struct vm_state *s);
                   am = WPtr bm ∧ h !! bm = Some (Block Closure_tag fm) ∧\
                   fm !! 2%nat = Some (WPtr ba) ∧ a = WPtr ba ∧ bm ≠ ba ∧ h !! ba = Some (Block Atom_cofix_tag fa) ∧\
                   fa !! 0%nat = Some f ∧ f = ptr_word bf k ∧ 0 ≤ k ∧ h !! bf = Some bl ∧\
-                  bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1 ∧\
+                  bl.(blk_fields) !! truncn k = Some (WCode c) ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1 ∧\
                   0 ≤ x ≤ tagged_max}",
                "{(2 ≤ stack_free L (am :: stk))%nat}")]]
 [[rc::exists("L2 : vmlay", "pc2 : Z", "stk2 : {list word}", "e2 : word", "x2 : Z", "H : {gmap blk block}")]]
@@ -217,15 +217,15 @@ void rocq_proj_cofixeval(struct vm_state *s);
 [[rc::args("p @ &own<{(L, pc0, am :: stk, aw, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 (am :: stk) aw e x h)]", "[vm_state_ptr p]",
                "{∃ tofs sofs annot sz bm tm fm bat t afs bg gbl an,\
-                  0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tofs ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs ∧\
-                  vl_prog L !! Z.to_nat (pc0 + 2) = Some annot ∧ vl_prog L !! Z.to_nat (pc0 + 3) = Some sz ∧\
+                  vl_operand L pc0 = Some tofs ∧ vl_operand L (pc0 + 1) = Some sofs ∧\
+                  vl_operand L (pc0 + 2) = Some annot ∧ vl_operand L (pc0 + 3) = Some sz ∧\
                   0 ≤ annot ∧ 0 ≤ sz ∧ sz + 5 ≤ 2 ^ 31 ∧\
                   0 ≤ pc0 + tofs ≤ Z.of_nat (length (vl_prog L)) ∧ 0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧\
                   am = WPtr bm ∧ h !! bm = Some (Block tm fm) ∧ fm !! 2%nat = Some (WPtr bat) ∧ aw = WPtr bat ∧\
                   h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧ t ≠ Atom_cofix_tag ∧ t ≠ Atom_cofixevaluated_tag ∧\
-                  ir_gdata (vl_gdp L) = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧\
+                  ir_gdata (vl_gdp L) = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! truncn annot = Some an ∧\
                   (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
-                     (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat)}",
+                     (saved_ofs f1 + truncn sz ≤ length stk)%nat)}",
                "{(5 ≤ stack_free L (am :: stk))%nat}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                "[alloc_global (vl_atoms L)]", "{0 ≤ (vl_atoms L).2 ∧ (vl_atoms L).2 + 8 * 257 ≤ max_int i64}",
@@ -260,21 +260,21 @@ void rocq_makeswitchblock_default(struct vm_state *s);
                   h !! bat = Some (Block t afs) ∧ 0 ≤ t < 256 ∧\
                   (t ≠ Atom_cofix_tag → t ≠ Atom_cofixevaluated_tag →\
                      ∃ tofs sofs annot sz bg gbl an,\
-                     0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some tofs ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs ∧\
-                     vl_prog L !! Z.to_nat (pc0 + 2) = Some annot ∧ vl_prog L !! Z.to_nat (pc0 + 3) = Some sz ∧\
+                     vl_operand L pc0 = Some tofs ∧ vl_operand L (pc0 + 1) = Some sofs ∧\
+                     vl_operand L (pc0 + 2) = Some annot ∧ vl_operand L (pc0 + 3) = Some sz ∧\
                      0 ≤ annot ∧ 0 ≤ sz ∧ sz + 5 ≤ 2 ^ 31 ∧\
                      0 ≤ pc0 + tofs ≤ Z.of_nat (length (vl_prog L)) ∧ 0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧\
-                     ir_gdata (vl_gdp L) = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! Z.to_nat annot = Some an ∧\
+                     ir_gdata (vl_gdp L) = WPtr bg ∧ h !! bg = Some gbl ∧ gbl.(blk_fields) !! truncn annot = Some an ∧\
                      (0 < sz → ∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧\
-                        (saved_ofs f1 + Z.to_nat sz ≤ length stk)%nat)) ∧\
+                        (saved_ofs f1 + truncn sz ≤ length stk)%nat)) ∧\
                   (t = Atom_cofix_tag →\
-                     ∃ sofs f bf k bl c, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs ∧\
+                     ∃ sofs f bf k bl c, 0 ≤ pc0 ∧ vl_operand L (pc0 + 1) = Some sofs ∧\
                      0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧ tm = Closure_tag ∧ bm ≠ bat ∧\
                      afs !! 0%nat = Some f ∧ f = ptr_word bf k ∧ 0 ≤ k ∧ h !! bf = Some bl ∧\
-                     bl.(blk_fields) !! Z.to_nat k = Some (WCode c) ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1 ∧\
+                     bl.(blk_fields) !! truncn k = Some (WCode c) ∧ Z.of_nat (length fm) ≤ 2 ^ 31 + 1 ∧\
                      0 ≤ x ≤ tagged_max) ∧\
                   (t = Atom_cofixevaluated_tag →\
-                     ∃ sofs r, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some sofs ∧\
+                     ∃ sofs r, 0 ≤ pc0 ∧ vl_operand L (pc0 + 1) = Some sofs ∧\
                      0 ≤ pc0 + 1 + sofs ≤ Z.of_nat (length (vl_prog L)) ∧ afs !! 1%nat = Some r)}",
                "{(6 ≤ stack_free L stk)%nat}",
                "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
@@ -303,7 +303,7 @@ void step_MAKESWITCHBLOCK(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
-               "{∃ n bm fm, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
+               "{∃ n bm fm, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
                   a = WPtr bm ∧ h !! bm = Some (Block Closure_tag fm) ∧ proj_pre_co h bm Closure_tag fm n pc0 x}",
                "{(3 ≤ stack_free L stk)%nat}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}", "{n0 = length (vl_prog L)}")]]
@@ -328,7 +328,7 @@ void rocq_proj_accu(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
-               "{∃ n b tg fs, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧ a = WPtr b ∧\
+               "{∃ n b tg fs, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧ a = WPtr b ∧\
                   h !! b = Some (Block tg fs) ∧ 0 ≤ tg < 256 ∧ proj_pre_co h b tg fs n pc0 x}",
                "{(3 ≤ stack_free L stk)%nat}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}", "{n0 = length (vl_prog L)}")]]

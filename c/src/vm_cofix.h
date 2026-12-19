@@ -17,10 +17,10 @@
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ n b bl w rest, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
-                  a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat ∧ stk = w :: rest}")]]
+               "{∃ n b bl w rest, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
+                  a = WPtr b ∧ h !! b = Some bl ∧ (truncn n < length bl.(blk_fields))%nat ∧ stk = w :: rest}")]]
 [[rc::exists("n : Z")]]
-[[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some n}",
+[[rc::ensures("{vl_operand L pc0 = Some n}",
               "own p : {(L, pc0 + 1, drop 1 stk, a, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) (drop 1 stk) a e x (setfield_heap h a n (default (WInt 0) (head stk))))]",
               "{∀ acc, handler_z (vl_prog L) acc (vl_gdp L) SETFIELD (St pc0 stk a e x h)\
@@ -53,7 +53,7 @@ void rocq_closurecofix_accu(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc", "nf : Z", "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "nf @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{0 ≤ nf}",
-               "{(Z.to_nat nf + 2 ≤ stack_free L stk)%nat}",
+               "{(truncn nf + 2 ≤ stack_free L stk)%nat}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
                "{n0 = length (vl_prog L)}")]]
 [[rc::exists("L2 : vmlay", "bas : {list blk}", "aw : word", "H : {gmap blk block}")]]
@@ -62,7 +62,7 @@ void rocq_closurecofix_accu(struct vm_state *s);
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}", "{vl_stk L2 = vl_stk L}",
-              "{length bas = Z.to_nat nf}", "{accus_inv acc (e :: stk ++ ir_list (vl_gdp L)) h bas H}")]]
+              "{length bas = truncn nf}", "{accus_inv acc (e :: stk ++ ir_list (vl_gdp L)) h bas H}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by cofix_side.")]]
 void rocq_closurecofix_accus(struct vm_state *s, int nfunc);
 /* The closure of the body of a cofixpoint, without its first two fields
@@ -74,7 +74,7 @@ void rocq_closurecofix_accus(struct vm_state *s, int nfunc);
                  "x : Z", "h : {gmap blk block}", "p : loc", "nf : Z", "nv : Z", "sz : Z")]]
 [[rc::args("p @ &own<{(L, pc0, ws1 ++ w :: ws2, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>", "sz @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 (ws1 ++ w :: ws2) a e x h)]", "[vm_state_ptr p]",
-               "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
+               "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
                "{sz ≤ Max_young_wosize}", "{(2 ≤ stack_free L (ws1 ++ w :: ws2))%nat}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, ws1 ++ w :: ws2, WPtr b, e, x)} @ vm_state",
@@ -82,7 +82,7 @@ void rocq_closurecofix_accus(struct vm_state *s, int nfunc);
               "{collect (a :: e :: (ws1 ++ w :: ws2) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
-                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (Z.to_nat nv) ws2 ++ [w]) 0)]")]]
+                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (truncn nv) ws2 ++ [w]) 0)]")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
               "all: try by vm_blk_entry.", "all: try by cofix_blk.")]]
 void rocq_closurecofix_small(struct vm_state *s, int nfunc, int nvars, int size);
@@ -92,7 +92,7 @@ void rocq_closurecofix_small(struct vm_state *s, int nfunc, int nvars, int size)
                  "x : Z", "h : {gmap blk block}", "p : loc", "nf : Z", "nv : Z", "sz : Z")]]
 [[rc::args("p @ &own<{(L, pc0, ws1 ++ w :: ws2, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>", "sz @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 (ws1 ++ w :: ws2) a e x h)]", "[vm_state_ptr p]",
-               "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
+               "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}", "{sz ≤ max_int i32}",
                "{Max_young_wosize < sz}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, ws1 ++ w :: ws2, WPtr b, e, x)} @ vm_state",
@@ -100,7 +100,7 @@ void rocq_closurecofix_small(struct vm_state *s, int nfunc, int nvars, int size)
               "{collect (a :: e :: (ws1 ++ w :: ws2) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
               "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
-                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (Z.to_nat nv) ws2 ++ [w]) 0)]")]]
+                  (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (truncn nv) ws2 ++ [w]) 0)]")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
               "all: try by vm_blk_entry.", "all: try by cofix_blk.")]]
 void rocq_closurecofix_shr(struct vm_state *s, int nfunc, int nvars, int size);
@@ -113,15 +113,15 @@ void rocq_closurecofix_shr(struct vm_state *s, int nfunc, int nvars, int size);
 [[rc::args("p @ &own<{(L, pc0, ws1 ++ w :: ws2, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>",
            "sz @ int<i32>", "i @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 (ws1 ++ w :: ws2) a e x h)]", "[vm_state_ptr p]",
-               "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}",
+               "{nf = Z.of_nat (length ws1)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}",
                "{sz ≤ max_int i32}", "{(2 ≤ stack_free L (ws1 ++ w :: ws2))%nat}", "{0 ≤ i < nf}",
-               "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}")]]
+               "{0 ≤ pc0}", "{(truncn (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}")]]
 [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(vmlay_set_addr L A, pc0, ws1 ++ w :: ws2, WPtr b, e, x)} @ vm_state",
               "[vm_mem (vmlay_set_addr L A) (St pc0 (ws1 ++ w :: ws2) (WPtr b) e x\
-                  (<[b := Block Closure_tag (WCode (lbl_at (vl_prog L) pc0 (Z.to_nat i)) :: WInt 2 ::\
-                     ws1 ++ take (Z.to_nat nv) ws2 ++ [w])]> h2))]",
+                  (<[b := Block Closure_tag (WCode (lbl_at (vl_prog L) pc0 (truncn i)) :: WInt 2 ::\
+                     ws1 ++ take (truncn nv) ws2 ++ [w])]> h2))]",
               "{collect (a :: e :: (ws1 ++ w :: ws2) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by cofix_close.", "all: try by cofix_lbl.")]]
 void rocq_closurecofix_clos(struct vm_state *s, int nfunc, int nvars, int size, int i);
@@ -138,12 +138,12 @@ void rocq_closurecofix_clos(struct vm_state *s, int nfunc, int nvars, int size, 
 [[rc::requires("[vm_mem L (St pc0 ((WPtr <$> bas) ++ WPtr bt :: ws2) a e x h)]", "[vm_state_ptr p]",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
                "{n0 = length (vl_prog L)}",
-               "{nf = Z.of_nat (length bas)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}",
+               "{nf = Z.of_nat (length bas)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}",
                "{sz ≤ max_int i32}", "{(2 ≤ stack_free L ((WPtr <$> bas) ++ WPtr bt :: ws2))%nat}", "{0 ≤ i < nf}",
-               "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
-               "{∃ h0, funs_inv acc (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (take (Z.to_nat nv) ws2) bt bas\
-                  (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) h0 (Z.to_nat i) h}")]]
+               "{0 ≤ pc0}", "{(truncn (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+               "{∃ h0, funs_inv acc (lbls_at (vl_prog L) pc0 (truncn nf)) (take (truncn nv) ws2) bt bas\
+                  (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) h0 (truncn i) h}")]]
 [[rc::exists("L2 : vmlay", "bf : blk", "bx : blk", "h3 : {gmap blk block}", "ba : blk")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc0, (WPtr <$> bas) ++ WPtr bt :: ws2, WPtr bf, e, x)} @ vm_state",
               "[vm_mem L2 (St pc0 ((WPtr <$> bas) ++ WPtr bt :: ws2) (WPtr bf) e x\
@@ -151,9 +151,9 @@ void rocq_closurecofix_clos(struct vm_state *s, int nfunc, int nvars, int size, 
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}", "{vl_stk L2 = vl_stk L}",
-              "{bas !! Z.to_nat i = Some ba}",
-              "{funs_imp acc (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (take (Z.to_nat nv) ws2) bt bas\
-                  (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) (Z.to_nat i) h (S (Z.to_nat i))\
+              "{bas !! truncn i = Some ba}",
+              "{funs_imp acc (lbls_at (vl_prog L) pc0 (truncn nf)) (take (truncn nv) ws2) bt bas\
+                  (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) (truncn i) h (S (truncn i))\
                     (setfield_heap (<[bx := Block Atom_cofix_tag [WPtr bf]]> h3) (WPtr ba) 2 (WPtr bx))}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by cofix_fun_post.", "all: try by cofix_proj.",
               "all: try by apply: tys_le_eq; reflexivity.")]]
@@ -168,11 +168,11 @@ void rocq_closurecofix_fun(struct vm_state *s, int nfunc, int nvars, int size, i
 [[rc::requires("[vm_mem L (St pc0 ((WPtr <$> bas) ++ WPtr bt :: ws2) a e x h)]", "[vm_state_ptr p]",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
                "{n0 = length (vl_prog L)}",
-               "{nf = Z.of_nat (length bas)}", "{0 ≤ nv}", "{(Z.to_nat nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}",
+               "{nf = Z.of_nat (length bas)}", "{0 ≤ nv}", "{(truncn nv ≤ length ws2)%nat}", "{sz = (nf + nv + 3)%Z}",
                "{sz ≤ max_int i32}", "{(2 ≤ stack_free L ((WPtr <$> bas) ++ WPtr bt :: ws2))%nat}",
-               "{0 ≤ pc0}", "{(Z.to_nat (pc0 + nf) ≤ length (vl_prog L))%nat}",
-               "{∀ j, (j < Z.to_nat nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
-               "{∃ h0, funs_inv acc (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (take (Z.to_nat nv) ws2) bt bas\
+               "{0 ≤ pc0}", "{(truncn (pc0 + nf) ≤ length (vl_prog L))%nat}",
+               "{∀ j, (j < truncn nf)%nat → 0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L))}",
+               "{∃ h0, funs_inv acc (lbls_at (vl_prog L) pc0 (truncn nf)) (take (truncn nv) ws2) bt bas\
                   (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) h0 0 h}")]]
 [[rc::exists("L2 : vmlay", "aw : word", "H : {gmap blk block}")]]
 [[rc::ensures("[vm_state_ptr p]", "own p : {(L2, pc0, (WPtr <$> bas) ++ WPtr bt :: ws2, aw, e, x)} @ vm_state",
@@ -180,8 +180,8 @@ void rocq_closurecofix_fun(struct vm_state *s, int nfunc, int nvars, int size, i
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}", "{vl_stk L2 = vl_stk L}",
-              "{funs_imp acc (lbls_at (vl_prog L) pc0 (Z.to_nat nf)) (take (Z.to_nat nv) ws2) bt bas\
-                  (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) 0 h (Z.to_nat nf) H}")]]
+              "{funs_imp acc (lbls_at (vl_prog L) pc0 (truncn nf)) (take (truncn nv) ws2) bt bas\
+                  (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) 0 h (truncn nf) H}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by cofix_funs_side.", "all: try by cofix_proj.")]]
 void rocq_closurecofix_funs(struct vm_state *s, int nfunc, int nvars, int size);
 /* CLOSURECOFIX after the push of accu (rocq_interp.c:924-971,
@@ -194,12 +194,12 @@ void rocq_closurecofix_funs(struct vm_state *s, int nfunc, int nvars, int size);
                  "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "nf @ int<i32>", "nv @ int<i32>", "st @ int<i32>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]", "{0 ≤ pc0}", "{0 < nf}", "{0 ≤ nv}",
-               "{0 ≤ st < nf}", "{nf + nv + 3 < 2 ^ 31}", "{(Z.to_nat (pc0 + 2 * nf) ≤ length (vl_prog L))%nat}",
-               "{(Z.to_nat nv ≤ length stk)%nat}",
-               "{∀ j, (j < Z.to_nat nf)%nat →\
+               "{0 ≤ st < nf}", "{nf + nv + 3 < 2 ^ 31}", "{(truncn (pc0 + 2 * nf) ≤ length (vl_prog L))%nat}",
+               "{(truncn nv ≤ length stk)%nat}",
+               "{∀ j, (j < truncn nf)%nat →\
                    0 ≤ lbl_at (vl_prog L) pc0 j ≤ Z.of_nat (length (vl_prog L)) ∧\
                    0 ≤ lbl_at (vl_prog L) (pc0 + nf) j ≤ Z.of_nat (length (vl_prog L))}",
-               "{(Z.to_nat nf + 7 ≤ stack_free L stk)%nat}",
+               "{(truncn nf + 7 ≤ stack_free L stk)%nat}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}",
                "{n0 = length (vl_prog L)}")]]
 [[rc::exists("L2 : vmlay", "stk2 : {list word}", "H : {gmap blk block}", "ba : blk")]]
@@ -208,12 +208,12 @@ void rocq_closurecofix_funs(struct vm_state *s, int nfunc, int nvars, int size);
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}",
-              "{stk2 = drop (Z.to_nat nv) stk}",
+              "{stk2 = drop (truncn nv) stk}",
               "{∃ bt bas h2, collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2 ∧ h2 !! bt = None ∧\
-                  length bas = Z.to_nat nf ∧ bas !! Z.to_nat st = Some ba ∧\
-                  funs_inv acc (lbls_at (vl_prog L) (pc0 + nf) (Z.to_nat nf)) (take (Z.to_nat nv) stk) bt bas\
+                  length bas = truncn nf ∧ bas !! truncn st = Some ba ∧\
+                  funs_inv acc (lbls_at (vl_prog L) (pc0 + nf) (truncn nf)) (take (truncn nv) stk) bt bas\
                     (e :: (WPtr bt :: stk) ++ ir_list (vl_gdp L))\
-                    (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (Z.to_nat nf))]> h2) (Z.to_nat nf) H}")]]
+                    (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (truncn nf))]> h2) (truncn nf) H}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_lbl_from_step.",
               "all: try by cofix_rest_side.", "all: try by cofix_rest_post.", "all: try by cofix_stack_le.",
               "all: try by cofix_proj.")]]
@@ -226,12 +226,12 @@ void rocq_closurecofix_rest(struct vm_state *s, int nfunc, int nvars, int start)
                  "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "[vm_state_ptr p]",
-               "{∃ nf nv st, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some nf ∧ vl_prog L !! Z.to_nat (pc0 + 1) = Some nv ∧\
-                  vl_prog L !! Z.to_nat (pc0 + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf + nv + 3 < 2 ^ 31 ∧\
-                  (Z.to_nat (pc0 + 3 + 2 * nf) ≤ length (vl_prog L))%nat ∧\
-                  (Z.to_nat nv ≤ length (if bool_decide (0 < nv)%Z then a :: stk else stk))%nat ∧\
-                  (Z.to_nat nf + 8 ≤ stack_free L stk)%nat ∧\
-                  ∀ j, (j < Z.to_nat nf)%nat →\
+               "{∃ nf nv st, vl_operand L pc0 = Some nf ∧ vl_operand L (pc0 + 1) = Some nv ∧\
+                  vl_operand L (pc0 + 2) = Some st ∧ 0 < nf ∧ 0 ≤ nv ∧ 0 ≤ st < nf ∧ nf + nv + 3 < 2 ^ 31 ∧\
+                  (truncn (pc0 + 3 + 2 * nf) ≤ length (vl_prog L))%nat ∧\
+                  (truncn nv ≤ length (if bool_decide (0 < nv)%Z then a :: stk else stk))%nat ∧\
+                  (truncn nf + 8 ≤ stack_free L stk)%nat ∧\
+                  ∀ j, (j < truncn nf)%nat →\
                     0 ≤ lbl_at (vl_prog L) (pc0 + 3) j ≤ Z.of_nat (length (vl_prog L)) ∧\
                     0 ≤ lbl_at (vl_prog L) (pc0 + 3 + nf) j ≤ Z.of_nat (length (vl_prog L))}",
                "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>", "{c0 = vl_code L}", "{n0 = length (vl_prog L)}")]]

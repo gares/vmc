@@ -48,17 +48,17 @@ Section proof_step_MAKEBLOCK.
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)) ∗
         (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L) (0) (256)))) ∗
-        ⌜vl_prog L !! Z.to_nat pc0 = Some ws⌝ ∗
-        ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some tag⌝ ∗
+        ⌜vl_operand L pc0 = Some ws⌝ ∗
+        ⌜vl_operand L (pc0 + 1) = Some tag⌝ ∗
         ⌜Max_young_wosize < ws⌝ ∗
         ⌜ws ≠ 0⌝ ∗
         ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜(1 ≤ k ≤ Z.to_nat ws)%nat⌝ ∗
-        ⌜(Z.to_nat ws - 1 ≤ length stk)%nat⌝ ∗
+        ⌜(1 ≤ k ≤ truncn ws)%nat⌝ ∗
+        ⌜(truncn ws - 1 ≤ length stk)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) ws tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                                [a @ vmword (vmlay_set_addr L A)]%I (take (k - 1) stk) (Z.to_nat ws - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                                [a @ vmword (vmlay_set_addr L A)]%I (take (k - 1) stk) (truncn ws - k)))
     ]> $
       <[ "#4" :=
         ∃ A : gmap blk loc,
@@ -75,17 +75,17 @@ Section proof_step_MAKEBLOCK.
         (vm_state_ptr p) ∗
         (vm_mem (vmlay_set_addr L A) (St (pc0 + 2) (drop (k - 1) stk) a e x h2)) ∗
         (global_with_type "caml_atom_table" Own (&shr (array_ptr (value_ly) (vl_atoms L) (0) (256)))) ∗
-        ⌜vl_prog L !! Z.to_nat pc0 = Some ws⌝ ∗
-        ⌜vl_prog L !! Z.to_nat (pc0 + 1) = Some tag⌝ ∗
+        ⌜vl_operand L pc0 = Some ws⌝ ∗
+        ⌜vl_operand L (pc0 + 1) = Some tag⌝ ∗
         ⌜0 < ws ≤ Max_young_wosize⌝ ∗
         ⌜ws ≠ 0⌝ ∗
         ⌜collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2⌝ ∗
         ⌜h2 !! b = None⌝ ∗
         ⌜b ∈ dom A⌝ ∗
-        ⌜(1 ≤ k ≤ Z.to_nat ws)%nat⌝ ∗
-        ⌜(Z.to_nat ws - 1 ≤ length stk)%nat⌝ ∗
+        ⌜(1 ≤ k ≤ truncn ws)%nat⌝ ∗
+        ⌜(truncn ws - 1 ≤ length stk)%nat⌝ ∗
         (block_hdr (addr_of (vmlay_set_addr L A) b) ws tag) ∗
-        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                                [a @ vmword (vmlay_set_addr L A)]%I (take (k - 1) stk) (Z.to_nat ws - k)))
+        (addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)                                [a @ vmword (vmlay_set_addr L A)]%I (take (k - 1) stk) (truncn ws - k)))
     ]> $
       ∅
     )%I : gmap label (iProp Σ)) (

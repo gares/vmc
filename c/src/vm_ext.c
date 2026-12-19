@@ -313,13 +313,13 @@ void step_PUSHACCMANY(struct vm_state *s) {
         sp = sp - size;
         sp[size - 1] = accu;
         [[rc::exists("f : Z", "sz : Z", "k : Z")]]
-        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk, a, e, x)} @ vm_state>",
+        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, pushaccmany_stk (vl_prog L !!! truncn pc0) (vl_prog L !!! truncn (pc0 + 1)) a stk, a, e, x)} @ vm_state>",
                        "first : {f} @ int<i32>", "size : {sz} @ int<i32>", "i : {k} @ int<i32>")]]
-        [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some f}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sz}",
-                          "{0 ≤ f}", "{1 ≤ sz}", "{(Z.to_nat f ≤ length stk)%nat}", "{f + sz ≤ 2 ^ 31}", "{0 ≤ k ≤ sz - 1}",
+        [[rc::constraints("{0 ≤ pc0}", "{vl_operand L pc0 = Some f}", "{vl_operand L (pc0 + 1) = Some sz}",
+                          "{0 ≤ f}", "{1 ≤ sz}", "{(truncn f ≤ length stk)%nat}", "{f + sz ≤ 2 ^ 31}", "{0 ≤ k ≤ sz - 1}",
                           "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
-                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) 0 (Z.to_nat k))]",
-                          "{(length stk + Z.to_nat sz ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (pushaccmany_stk f sz a stk) 0 (truncn k))]",
+                          "{(length stk + truncn sz ≤ vl_cap L)%nat}", "[heap_own L h]")]]
         for (i = size - 1; i > 0; --i) sp[i - 1] = sp[first + i];
         accu = sp[first];
 }
@@ -339,12 +339,12 @@ void step_APPTERM(struct vm_state *s) {
         [[rc::inv_vars("s : p @ &own<{(L, pc0 + 1, stk, a, e, x)} @ vm_state>",
                        "nargs : {na} @ int<i32>", "slotsize : {sl} @ int<i32>", "i : {k} @ int<i32>",
                        "newsp : &own<array_ptr<{value_ly}, {vl_stk L}, {Z.of_nat (stack_free L stk) + sl - na}, {vl_cap L}>>")]]
-        [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some na}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sl}",
-                          "{0 ≤ na ≤ sl}", "{(Z.to_nat sl ≤ length stk)%nat}", "{-1 ≤ k < na}",
+        [[rc::constraints("{0 ≤ pc0}", "{vl_operand L pc0 = Some na}", "{vl_operand L (pc0 + 1) = Some sl}",
+                          "{0 ≤ na ≤ sl}", "{(truncn sl ≤ length stk)%nat}", "{-1 ≤ k < na}",
                           "{a = ptr_word b j}", "{0 ≤ j}", "{h !! b = Some bl}",
-                          "{bl.(blk_fields) !! Z.to_nat j = Some (WCode c)}", "{0 ≤ x ≤ tagged_max}",
+                          "{bl.(blk_fields) !! truncn j = Some (WCode c)}", "{0 ≤ x ≤ tagged_max}",
                           "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
-                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (slide_ws stk (Z.to_nat (sl - na)) (Z.to_nat na) (Z.to_nat (k + 1))) 0 0)]",
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (slide_ws stk (truncn (sl - na)) (truncn na) (truncn (k + 1))) 0 0)]",
                           "{(length stk ≤ vl_cap L)%nat}", "[heap_own L h]")]]
         for (i = nargs - 1; i >= 0; i--) newsp[i] = sp[i];
         sp = newsp;
@@ -373,7 +373,7 @@ void step_RESTART(struct vm_state *s) {
                           "{vl_prog L1 = vl_prog L}", "{(vl_cap L ≤ vl_cap L1)%nat}", "{vl_atoms L1 = vl_atoms L}",
                           "{vl_code L1 = vl_code L}", "{vl_gdp L1 = vl_gdp L}",
                           "[vl_code L1 ◁ₗ array code_ly (vl_prog L1 `at_type` int i32)]",
-                          "[vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h e) ++ stk) (Z.to_nat k) (length bl.(blk_fields) - 3 - Z.to_nat k))]",
+                          "[vl_stk L1 ◁ₗ array value_ly (stack_gap_tys L1 (drop 3 (env_fields h e) ++ stk) (truncn k) (length bl.(blk_fields) - 3 - truncn k))]",
                           "{(length stk + length bl.(blk_fields) - 3 + 256 ≤ vl_cap L1)%nat}", "{Z.of_nat (vl_cap L1) < stack_max}",
                           "[heap_own L1 h]")]]
         for (i = 0; i < num_args; i++) sp[i] = Field(rocq_env, i + 3);
@@ -390,13 +390,13 @@ void step_PUSHFIELDS(struct vm_state *s) {
         /* ORIG: sp -= size; */
         sp = sp - size;
         [[rc::exists("n : Z", "k : Z", "b : blk", "bl : block")]]
-        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 1, take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk, a, e, x)} @ vm_state>",
+        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 1, take (truncn (vl_prog L !!! truncn pc0)) (env_fields h a) ++ stk, a, e, x)} @ vm_state>",
                        "size : {n} @ int<i32>", "i : {k} @ int<i32>")]]
-        [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some n}", "{0 ≤ k ≤ n}",
-                          "{a = WPtr b}", "{h !! b = Some bl}", "{(Z.to_nat n ≤ length bl.(blk_fields))%nat}",
+        [[rc::constraints("{0 ≤ pc0}", "{vl_operand L pc0 = Some n}", "{0 ≤ k ≤ n}",
+                          "{a = WPtr b}", "{h !! b = Some bl}", "{(truncn n ≤ length bl.(blk_fields))%nat}",
                           "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
-                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (take (Z.to_nat (vl_prog L !!! Z.to_nat pc0)) (env_fields h a) ++ stk) (Z.to_nat k) (Z.to_nat n - Z.to_nat k))]",
-                          "{(length stk + Z.to_nat n ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (take (truncn (vl_prog L !!! truncn pc0)) (env_fields h a) ++ stk) (truncn k) (truncn n - truncn k))]",
+                          "{(length stk + truncn n ≤ vl_cap L)%nat}", "[heap_own L h]")]]
         for(i=0;i<size;i++)sp[i] = Field(accu,i);
 }
 
@@ -453,15 +453,15 @@ void step_PUSHENVACCMANY(struct vm_state *s) {
         /* ORIG: sp -= size; */
         sp = sp - size;
         [[rc::exists("f : Z", "sz : Z", "k : Z", "be : blk", "j : Z", "bl : block")]]
-        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk, a, e, x)} @ vm_state>",
+        [[rc::inv_vars("s : p @ &own<{(L, pc0 + 2, penv_stk (vl_prog L !!! truncn pc0) (vl_prog L !!! truncn (pc0 + 1)) (env_fields h e) a stk, a, e, x)} @ vm_state>",
                        "first : {f + 2} @ int<i32>", "size : {sz} @ int<i32>", "i : {k} @ int<i32>")]]
-        [[rc::constraints("{0 ≤ pc0}", "{vl_prog L !! Z.to_nat pc0 = Some f}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some sz}",
+        [[rc::constraints("{0 ≤ pc0}", "{vl_operand L pc0 = Some f}", "{vl_operand L (pc0 + 1) = Some sz}",
                           "{0 ≤ f}", "{1 ≤ sz}", "{f + sz + 2 ≤ 2 ^ 31}", "{1 ≤ k ≤ sz}",
                           "{e = ptr_word be j}", "{0 ≤ j}", "{h !! be = Some bl}",
-                          "{(Z.to_nat (j + f + 2 + sz) ≤ length bl.(blk_fields))%nat}",
+                          "{(truncn (j + f + 2 + sz) ≤ length bl.(blk_fields))%nat}",
                           "[vl_code L ◁ₗ array code_ly (vl_prog L `at_type` int i32)]",
-                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (penv_stk f sz (env_fields h e) a stk) (Z.to_nat k - 1) (Z.to_nat sz - Z.to_nat k + 1))]",
-                          "{(length stk + Z.to_nat sz ≤ vl_cap L)%nat}", "[heap_own L h]")]]
+                          "[vl_stk L ◁ₗ array value_ly (stack_gap_tys L (penv_stk f sz (env_fields h e) a stk) (truncn k - 1) (truncn sz - truncn k + 1))]",
+                          "{(length stk + truncn sz ≤ vl_cap L)%nat}", "[heap_own L h]")]]
         for (i = 1; i < size; ++i) sp[i - 1] = Field(rocq_env, first + i);
         sp[size - 1] = accu;
         accu = Field(rocq_env, first);
@@ -480,10 +480,10 @@ void rocq_makeswitchblock_save_small(struct vm_state *s, mlsize_t sz) {
                             "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                             "{0 < sz ≤ Max_young_wosize}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
                             "{collect (c :: e :: (an :: w :: rest) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat}",
-                            "{(k ≤ Z.to_nat sz)%nat}",
+                            "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (truncn sz ≤ length rest)%nat}",
+                            "{(k ≤ truncn sz)%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k))]")]]
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (truncn sz - k))]")]]
           for (i = 0; i < sz; i++) Field(accu, i) = sp[i+2];
         }else{
           [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
@@ -494,10 +494,10 @@ void rocq_makeswitchblock_save_small(struct vm_state *s, mlsize_t sz) {
                             "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                             "{0 < sz ≤ Max_young_wosize}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
                             "{collect (c :: e :: (an :: w :: rest) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat}",
-                            "{(k ≤ Z.to_nat sz)%nat}",
+                            "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + truncn sz ≤ length rest)%nat}",
+                            "{(k ≤ truncn sz)%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k))]")]]
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (truncn sz - k))]")]]
           for (i = 0; i < sz; i++) Field(accu, i) = sp[i+5];
         }
 }
@@ -514,10 +514,10 @@ void rocq_makeswitchblock_save_shr(struct vm_state *s, mlsize_t sz) {
                             "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                             "{Max_young_wosize < sz}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
                             "{collect (c :: e :: (an :: w :: rest) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (Z.to_nat sz ≤ length rest)%nat}",
-                            "{(k ≤ Z.to_nat sz)%nat}",
+                            "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 = WInt 1 ∧ (truncn sz ≤ length rest)%nat}",
+                            "{(k ≤ truncn sz)%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (Z.to_nat sz - k))]")]]
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k rest) (truncn sz - k))]")]]
           for (i = 0; i < sz; i++) caml_initialize(&Field(accu, i), sp[i+2]);
         }else{
           [[rc::exists("A : {gmap blk loc}", "b : blk", "h2 : {gmap blk block}", "k : nat")]]
@@ -528,10 +528,10 @@ void rocq_makeswitchblock_save_shr(struct vm_state *s, mlsize_t sz) {
                             "global caml_atom_table : &shr<array_ptr<{value_ly}, {vl_atoms L}, {0}, {256}>>",
                             "{Max_young_wosize < sz}", "{sz ≠ 0}", "{sz + 5 ≤ 2 ^ 31}",
                             "{collect (c :: e :: (an :: w :: rest) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                            "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + Z.to_nat sz ≤ length rest)%nat}",
-                            "{(k ≤ Z.to_nat sz)%nat}",
+                            "{∃ ba abl f1, an = WPtr ba ∧ h !! ba = Some abl ∧ abl.(blk_fields) !! 1%nat = Some f1 ∧ f1 ≠ WInt 1 ∧ (3 + truncn sz ≤ length rest)%nat}",
+                            "{(k ≤ truncn sz)%nat}",
                             "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Default_tag]",
-                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (Z.to_nat sz - k))]")]]
+                            "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A) [] (take k (drop 3 rest)) (truncn sz - k))]")]]
           for (i = 0; i < sz; i++) caml_initialize(&Field(accu, i), sp[i+5]);
         }
 }
@@ -605,11 +605,11 @@ void rocq_makeaccu_small(struct vm_state *s, mlsize_t sz) {
                        "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - 3) stk, WPtr b, e, x)} @ vm_state>")]]
         [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - 3) stk) (WPtr b) e x h2)]",
                           "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                          "{(3 ≤ k ≤ Z.to_nat (x + 4))%nat}", "{0 ≤ x}", "{(Z.to_nat (x + 1) ≤ length stk)%nat}",
+                          "{(3 ≤ k ≤ truncn (x + 4))%nat}", "{0 ≤ x}", "{(truncn (x + 1) ≤ length stk)%nat}",
                           "[block_hdr (addr_of (vmlay_set_addr L A) b) (x + 4) Closure_tag]",
                           "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
                               [uninit value_ly; uninit value_ly; makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 @ vmword (vmlay_set_addr L A)]\
-                              (take (k - 3) stk) (Z.to_nat (x + 4) - k))]")]]
+                              (take (k - 3) stk) (truncn (x + 4) - k))]")]]
         /* ORIG: for (i = 3; i < sz; ++i) Field(accu, i) = *sp++; */
         for (i = 3; i < sz; ++i) {
           Field(accu, i) = *sp;
@@ -626,11 +626,11 @@ void rocq_makeaccu_shr(struct vm_state *s, mlsize_t sz) {
                        "s : p @ &own<{(vmlay_set_addr L A, pc0, drop (k - 3) stk, WPtr b, e, x)} @ vm_state>")]]
         [[rc::constraints("[vm_state_ptr p]", "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (k - 3) stk) (WPtr b) e x h2)]",
                           "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}", "{b ∈ dom A}",
-                          "{(3 ≤ k ≤ Z.to_nat (x + 4))%nat}", "{0 ≤ x}", "{(Z.to_nat (x + 1) ≤ length stk)%nat}",
+                          "{(3 ≤ k ≤ truncn (x + 4))%nat}", "{0 ≤ x}", "{(truncn (x + 1) ≤ length stk)%nat}",
                           "[block_hdr (addr_of (vmlay_set_addr L A) b) (x + 4) Closure_tag]",
                           "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly (blk_tys (vmlay_set_addr L A)\
                               [uninit value_ly; uninit value_ly; makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 @ vmword (vmlay_set_addr L A)]\
-                              (take (k - 3) stk) (Z.to_nat (x + 4) - k))]")]]
+                              (take (k - 3) stk) (truncn (x + 4) - k))]")]]
         /* ORIG: for (i = 3; i < sz; ++i) caml_initialize(&Field(accu, i), *sp++); */
         for (i = 3; i < sz; ++i) {
           caml_initialize(&Field(accu, i), *sp);
