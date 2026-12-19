@@ -5,15 +5,21 @@
 
     - [rside]: one side of the comparison as the refinement sees it: the
       program [compile_program ge rs_lam] the words come from, the atom-key
-      map [rs_ak] (of [Sim.vrel]), the L3 representation parameters
+      map [rs_ak] (of [vrel]), the L3 representation parameters
       [rs_acc], [rs_fw] (of [Repr.repr_val]), [rocq_global_data] at
       [rs_gdp], and the code fragments of vm.ml ([rs_stop],
       [rs_popstop]); [rs_side] is the L3 [side] it runs.
-    - [rreads R sl h w v]: the word [w] in the heap [h] represents an L2
-      value related to the L1 value [v] ([Main.reads] on a heap), with the
-      function slots [sl] ([Sim.vr_slot]: the functions of the copies of
-      blocks of fixpoints that [Vm.reduce_fix] makes, levels that grow
-      along the comparison of their bodies; [noslot] at the top).
+    - [rreads R sl X h w v]: the word [w] in the heap [h] represents an
+      L2 value related to the L1 value [v] ([Main.reads] on a heap), in
+      the snapshot [X] of [h] (World.v: the world, store and location map
+      of the cofixpoint cells; [rsnap R sl X h] says that [X] fits [h]),
+      with the function slots [sl] ([Sim.vr_slot]: the functions of the
+      copies of blocks of fixpoints that [Vm.reduce_fix] makes, levels
+      that grow along the comparison of their bodies; [noslot] at the
+      top). A re-entry starts from a snapshot of its initial heap and
+      gives its result in a new snapshot of its final heap, whose world
+      extends the first one ([rpost]): the run may allocate cells and
+      memoise forced cofixpoints in place.
     - [side_ok]: the hypotheses on a side: the code facts of the
       refinement ([prog_acc], [prog_int32]), vm.ml's code fragments
       ([stop_at], [popstop_at], as in Main/Reentry.v), the OCaml payloads
@@ -33,7 +39,7 @@
       of functions of a block of fixpoints by the code pointers among its
       fields), and the linking of the global constants: the loaded
       global data of each constant the program names is related to its
-      L1 value under the table [G] ([so_const_slots], [Sim.const_slots]),
+      L1 value under the table [G] ([so_const_slots], [const_slots]),
       and the global data of the constants of [ge] are not fixpoint
       values ([so_const_gd], [Slice.const_gd_ok]; the same for both
       sides, it is a field for convenience). (The reloc table
@@ -71,6 +77,7 @@ From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice VrelMono Reentry ReentrySwitch.
 From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 Section Aux.
@@ -178,24 +185,43 @@ Definition rs_prog (R : rside) : list Z := pg_code (rs_P R).
 Definition rs_side (R : rside) : side :=
   mk_side (rs_prog R) (rs_acc R) (rs_gdp R) (rs_stop R) (rs_popstop R).
 
-(** The L1–L2 relation of the side, with the function slots [sl] of the
-    copies of blocks of fixpoints that the comparison has made
-    ([Sim.vr_slot], [Sim.vr_fix_body]; [noslot] at the top). *)
-Definition rs_vrel (R : rside) (sl : nat -> Prop) : value -> Values.value -> Prop :=
-  Sim.vrel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
-Definition rs_arel (R : rside) (sl : nat -> Prop) : atom -> Values.value -> Prop :=
-  Sim.arel ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl.
+(** The L1–L2 relation of the side in the world [W], with the function
+    slots [sl] of the copies of blocks of fixpoints that the comparison
+    has made ([Sim.vr_slot], [Sim.vr_fix_body]; [noslot] at the top). *)
+Definition rs_vrel (R : rside) (sl : nat -> Prop) (W : world) : value -> Values.value -> Prop :=
+  vrelW ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl W.
+Definition rs_arel (R : rside) (sl : nat -> Prop) (W : world) : atom -> Values.value -> Prop :=
+  arelW ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl W.
 
-Definition rrepr (R : rside) (h : heap) : Values.value -> Model.word -> Prop :=
-  Repr.repr_val (rs_acc R) (rs_fw R) h.
+(** The L2–L3 relation in the heap [h], for the location map of the
+    snapshot [X] of [h] (World.v: the cofixpoint cells). *)
+Definition rrepr (R : rside) (X : snap) (h : heap) : Values.value -> Model.word -> Prop :=
+  Repr.repr_val (rs_acc R) (rs_fw R) (sn_m X) h.
 
-(** [w] in [h] reads as the L1 value [v]. *)
-Definition rreads (R : rside) (sl : nat -> Prop) (h : heap) (w : Model.word) (v : value) : Prop :=
-  exists x, rrepr R h x w /\ rs_vrel R sl v x.
+(** [w] in [h] reads as the L1 value [v], in the snapshot [X] of [h]. *)
+Definition rreads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (w : Model.word) (v : value)
+    : Prop :=
+  exists x, rrepr R X h x w /\ rs_vrel R sl (sn_W X) v x.
 
 (** [h] loads the global data of the program at [rs_gdp]. *)
-Definition rgd (R : rside) (h : heap) : Prop :=
-  repr_gd (rs_acc R) (rs_fw R) (pg_globals (rs_P R)) (rs_gdp R) h.
+Definition rgd (R : rside) (X : snap) (h : heap) : Prop :=
+  repr_gd (rs_acc R) (rs_fw R) (pg_globals (rs_P R)) (rs_gdp R) (sn_m X) h.
+
+(** [X] is a snapshot of [h] ([Slice.snap_inv]): the store of [X] holds
+    in its world, its cells are in [h], the constants are linked in its
+    world, and [h] loads the global data. *)
+Definition rsnap (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) : Prop :=
+  snap_inv ge (rs_ak R) (rs_acc R) (rs_fw R) G (rs_lam R) (rs_gdp R) sl X h.
+
+Lemma rsnap_gd (R : rside) sl X h : rsnap R sl X h -> rgd R X h.
+Proof. exact: si_gd. Qed.
+
+(** The result [r] of a re-entry, in the final heap [h1] of its run,
+    reads as [v] in a snapshot [X'] of [h1] whose world extends that of
+    the snapshot [X] the run started from. *)
+Definition rpost (R : rside) (sl : nat -> Prop) (X : snap) (h1 : heap) (r : Model.word) (v : value)
+    : Prop :=
+  exists X', wle (sn_W X) (sn_W X') /\ rsnap R sl X' h1 /\ rreads R sl X' h1 r v.
 
 Record side_ok (R : rside) : Prop := {
   so_acc : prog_acc (rs_acc R) (rs_prog R);
@@ -214,15 +240,18 @@ Record side_ok (R : rside) : Prop := {
   so_const_key : forall h key c, dec_const D h (rs_fw R key) = Some c -> key = ge_const_key ge c;
   so_const_blk : forall h bk z, base.lookup bk h = Some (Model.Block Values.relkey_tag [Model.WInt z]) ->
     dec_const D h (Model.WPtr bk) = None;
+  (** in the empty world: the global data hold no cofixpoint cell *)
   so_const_slots :
-    const_slots ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G;
+    const_slotsW ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot G [];
   so_const_gd : const_gd_ok ge }.
 
-(** The linking of the constants holds for any function slots. *)
-Lemma so_const_slots_sl (R : rside) sl : side_ok R ->
-  const_slots ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl G.
+(** The linking of the constants holds for any function slots, in any
+    world. *)
+Lemma so_const_slots_sl (R : rside) sl W : side_ok R ->
+  const_slotsW ge (rs_prog R) (pg_globals (rs_P R)) (prog_lpos ge (rs_lam R)) (rs_ak R) sl G W.
 Proof.
 move=> Hok; apply: (const_slots_mono _ _ _ _ _ noslot sl (fun n (H : noslot n) => False_ind _ H)).
+apply: (const_slotsW_mono _ _ _ _ _ _ _ [] W); first by exists W.
 exact: so_const_slots Hok.
 Qed.
 
@@ -263,37 +292,42 @@ move=> Hok; case: a => //= [n|kn].
 - by move=> -> /(so_const _ Hok) ->.
 Qed.
 
-Definition zip_reads (R : rside) (sl : nat -> Prop) (h : heap) (z3 : zip3) (z : zipper) : Prop :=
+Definition zip_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (z3 : zip3) (z : zipper) : Prop :=
   match z3, z with
-  | Z3app ws, Zapp vs => Forall2 (rreads R sl h) ws vs
+  | Z3app ws, Zapp vs => Forall2 (rreads R sl X h) ws vs
   | Z3fix f ws, Zfix ρ defs i vs =>
-      rreads R sl h f (Vfix ρ defs i []) /\ Forall2 (rreads R sl h) ws vs
+      rreads R sl X h f (Vfix ρ defs i []) /\ Forall2 (rreads R sl X h) ws vs
   | Z3proj n3, Zproj n => n3 = Z.of_nat n
   | Z3switch zw, Zswitch ci ρ pt brs =>
-      exists acc xacc xz, rs_arel R sl (Aswitch acc ci ρ pt brs)
+      exists acc xacc xz, rs_arel R sl (sn_W X) (Aswitch acc ci ρ pt brs)
                             (Values.Vblock Values.atom_switch_tag [xacc; xz]) /\
-        rrepr R h xz zw
+        rrepr R X h xz zw
   | _, _ => False
   end.
 
-Definition whd_reads (R : rside) (sl : nat -> Prop) (h : heap) (d : whd3) (v : value) : Prop :=
+Definition whd_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (d : whd3) (v : value) : Prop :=
   match d with
   | W3const n => v = Vint (Z.to_nat n) /\ (0 <= n)%Z
   | W3prod dw cw =>
-      exists vd vc, v = Vblock 0 [vd; vc] /\ rreads R sl h dw vd /\ rreads R sl h cw vc
+      exists vd vc, v = Vblock 0 [vd; vc] /\ rreads R sl X h dw vd /\ rreads R sl X h cw vc
   | W3block t fs =>
       exists tag vs, v = Vblock tag vs /\ 0 < tag /\
         t = Z.of_nat (Nat.min tag last_non_constant_constructor_tag) /\
-        Forall2 (rreads R sl h) fs (nest_fields tag vs)
-  | W3fun f => rreads R sl h f v /\ exists ρ n b, v = Vclos ρ n b
+        Forall2 (rreads R sl X h) fs (nest_fields tag vs)
+  | W3fun f => rreads R sl X h f v /\ exists ρ n b, v = Vclos ρ n b
   | W3accu w a stk =>
-      rreads R sl h w v /\ exists la args lh lstk, v = Vaccu la args /\
+      rreads R sl X h w v /\ exists la args lh lstk, v = Vaccu la args /\
         whd_accu la args [] = (lh, lstk) /\ atom_reads R h a lh /\
-        Forall2 (zip_reads R sl h) stk lstk
+        Forall2 (zip_reads R sl X h) stk lstk
   | W3fix w f o =>
-      rreads R sl h w v /\ exists ρ defs i args, v = Vfix ρ defs i args /\
-        rreads R sl h f (Vfix ρ defs i []) /\
-        match o with None => args = [] | Some ws => Forall2 (rreads R sl h) ws args end
+      rreads R sl X h w v /\ exists ρ defs i args, v = Vfix ρ defs i args /\
+        rreads R sl X h f (Vfix ρ defs i []) /\
+        match o with None => args = [] | Some ws => Forall2 (rreads R sl X h) ws args end
+  (* A cofixpoint and its arguments: the accumulator [w] is a cell of the
+     store of [X] ([Repr.RRef], [Sim.vr_cofix]). *)
+  | W3cofix w cf o =>
+      rreads R sl X h w v /\ exists ρ defs i args, v = Vcofix ρ defs i args /\
+        match o with None => args = [] | Some ws => Forall2 (rreads R sl X h) ws args end
   end.
 
 (** The table of a switch annotation as [read_annot] decodes it. *)

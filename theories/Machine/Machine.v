@@ -3,7 +3,11 @@
     A small-step semantics of [rocq_interprete] (rocq/kernel/byterun/
     rocq_interp.c) on the abstract values of Values.v. The state mirrors the
     C registers (rocq_interp.c:58-66): [pc], [sp] (the stack, top first),
-    [accu], [rocq_env] and [rocq_extra_args]. The argument
+    [accu], [rocq_env] and [rocq_extra_args], and adds the store
+    [st_store] of the cofixpoint accumulators (Values.v), the only blocks
+    of the heap the VM mutates; every instruction but CLOSURECOFIX,
+    ACCUMULATE (when it builds a cofixpoint accumulator) and SETFIELD
+    leaves it unchanged. The argument
     [rocq_global_data] of [rocq_interprete] (rocq_interp.c:288), read-only
     for the opcodes we model, is a parameter [gd] of [exec], [step], [run],
     [step_rel] and [star]: slot [i] is [nth_error gd i]. The code is a list
@@ -27,11 +31,21 @@
     MAKEBLOCK1..MAKEBLOCK4, SWITCH, PUSHFIELDS, GETFIELD0, GETFIELD1,
     GETFIELD, ENSURESTACKCAPACITY, CONST0..CONST3, CONSTINT,
     PUSHCONST0..PUSHCONST3, PUSHCONSTINT, GETGLOBAL, PUSHGETGLOBAL,
-    ACCUMULATE, MAKESWITCHBLOCK (but not its cofix cases), BRANCH,
-    MAKEACCU, PROJ (but not its cofix cases), STOP; and, for
+    ACCUMULATE, MAKESWITCHBLOCK, BRANCH, MAKEACCU, PROJ, STOP; for
     fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0, OFFSETCLOSURE1,
     OFFSETCLOSURE, PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
-    PUSHOFFSETCLOSURE.
+    PUSHOFFSETCLOSURE; and, for cofixpoints, CLOSURECOFIX and SETFIELD
+    (on field 2 of a cofixpoint accumulator only).
+
+    Cofixpoints, deviations from the C code:
+    - ACCUMULATE decides by the tag of the atom whether the accumulator
+      it allocates is a cell of the store ([Values.alloc_accu]);
+    - the cells of CLOSURECOFIX are numbered in the order of the
+      cofixpoints (the C code allocates the accumulator of the last one
+      first); locations are abstract, so this is not observable;
+    - PROJ on an evaluated cofixpoint ([goto do_proj], rocq_interp.c:1176-
+      1181, a loop inside the handler) is a step that replaces [accu] by
+      the memoised result and stays on the instruction.
 
     Not modelled, on purpose:
     - stack capacity ([CHECK_STACK], rocq_interp.c:103-109, the
@@ -64,6 +78,7 @@ Record state : Type := mkState {
   st_accu : value;
   st_env : value;
   st_extra : nat;   (* rocq_extra_args *)
+  st_store : store; (* the cofixpoint accumulators *)
 }.
 
 (** The result of a step: either the machine continues, or it executed
@@ -126,11 +141,13 @@ Definition pop_frame (sp : stack) : option (codeptr * value * nat * stack) :=
 Definition block_index (tag : Z) : Z := if tag =? closure_tag then 0 else tag.
 
 (** [Code_val(v)], defined on closures only (a pointer into a block of
-    mutually recursive closures included). *)
+    mutually recursive closures included; the code of a cofixpoint
+    accumulator is [accumulate]). *)
 Definition code_val (v : value) : option codeptr :=
   match v with
   | Vclos cp _ _ => Some cp
   | Vinfix cps _ i => nth_error cps i
+  | Vref _ => Some Caccumulate
   | _ => None
   end.
 
@@ -281,6 +298,9 @@ Inductive instr : Type :=
 | Ioffsetclosure (n : nat)       (* OFFSETCLOSURE0, OFFSETCLOSURE1, OFFSETCLOSURE n *)
 | Ipushoffsetclosure (n : nat)   (* PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
                                     PUSHOFFSETCLOSURE n *)
+| Iclosurecofix (nvars start : nat) (typlbls lbls : list Z)
+                                 (* CLOSURECOFIX nfuncs nvars start typlbls lbls *)
+| Isetfield (n : nat)            (* SETFIELD n *)
 | Istop.                         (* STOP *)
 
 (** GRAB with the signed operand [w] ([int required = *pc++]). *)
@@ -446,6 +466,16 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
     | PUSHOFFSETCLOSURE0 => Some (Ipushoffsetclosure 0, p)
     | PUSHOFFSETCLOSURE1 => Some (Ipushoffsetclosure 1, p)
     | PUSHOFFSETCLOSURE => let* n := fetch_count c p in Some (Ipushoffsetclosure n, p + 1)
+    | CLOSURECOFIX =>
+        (* the operands of CLOSUREREC (rocq_interp.c:916-972,
+           vmemitcodes.ml:499-505) *)
+        let* nfuncs := fetch_count c p in
+        let* nvars := fetch_count c (p + 1) in
+        let* start := fetch_count c (p + 2) in
+        let* typlbls := fetch_labels c (p + 3) 0 nfuncs in
+        let* lbls := fetch_labels c (p + 3 + Z.of_nat nfuncs) 0 nfuncs in
+        Some (Iclosurecofix nvars start typlbls lbls, p + 3 + 2 * Z.of_nat nfuncs)
+    | SETFIELD => let* n := fetch_count c p in Some (Isetfield n, p + 1)
     | STOP => Some (Istop, p)
     | _ => None
     end
@@ -457,22 +487,22 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
     where [p] is the C [pc] after the operands of [i] have been read. *)
 Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
     : option outcome :=
-  let '(mkState _ sp accu env extra) := s in
+  let '(mkState _ sp accu env extra σ) := s in
   match i with
   | Iacc n =>
       (* ACC0..ACC7 (rocq_interp.c:345-376), ACC (415-419):
          [accu = sp[n]] *)
       let* v := nth_val sp n in
-      Some (Continue (mkState (Cpos p) sp v env extra))
+      Some (Continue (mkState (Cpos p) sp v env extra σ))
   | Ipush =>
       (* PUSH (rocq_interp.c:377-380): [*--sp = accu] *)
-      Some (Continue (mkState (Cpos p) (SVal accu :: sp) accu env extra))
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) accu env extra σ))
   | Ipushacc n =>
       (* PUSHACC1..PUSHACC7 (rocq_interp.c:381-408), PUSHACC falling
          through to ACC (409-419): [*--sp = accu; accu = sp[n]] *)
       let sp := SVal accu :: sp in
       let* v := nth_val sp n in
-      Some (Continue (mkState (Cpos p) sp v env extra))
+      Some (Continue (mkState (Cpos p) sp v env extra σ))
   | Ipushaccmany first size =>
       (* PUSHACCMANY (rocq_interp.c:421-431, with the upstream fix
          rocq-prover/rocq PR #22931, see c/DISCREPANCIES.md): [sp -= size;
@@ -483,22 +513,22 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       if (1 <=? size)%nat then
         let* sp' := pushaccmany_fill first (size - 1) (SVal accu :: sp) in
         let* v := nth_val sp' first in
-        Some (Continue (mkState (Cpos p) sp' v env extra))
+        Some (Continue (mkState (Cpos p) sp' v env extra σ))
       else None
   | Ipop n =>
       (* POP (rocq_interp.c:433-437): [sp += n] *)
       let* sp := drop n sp in
-      Some (Continue (mkState (Cpos p) sp accu env extra))
+      Some (Continue (mkState (Cpos p) sp accu env extra σ))
   | Ienvacc n =>
       (* ENVACC0..ENVACC3 (rocq_interp.c:440-459), ENVACC (489-494):
          [accu = Field(rocq_env, 2 + n)] *)
       let* v := field env (2 + n) in
-      Some (Continue (mkState (Cpos p) sp v env extra))
+      Some (Continue (mkState (Cpos p) sp v env extra σ))
   | Ipushenvacc n =>
       (* PUSHENVACC0..PUSHENVACC3 (rocq_interp.c:460-483), PUSHENVACC
          falling through to ENVACC (484-494): [*--sp = accu] then ENVACC *)
       let* v := field env (2 + n) in
-      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra σ))
   | Ipushenvaccmany first size =>
       (* PUSHENVACCMANY (rocq_interp.c:496-507): [first += 2; sp -= size;
          sp[i - 1] = Field(rocq_env, first + i)] for [i = 1 .. size - 1],
@@ -508,19 +538,19 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       if (1 <=? size)%nat then
         let* v := field env (first + 2) in
         let* vs := fields_from env (first + 3) (size - 1) in
-        Some (Continue (mkState (Cpos p) (map SVal vs ++ SVal accu :: sp) v env extra))
+        Some (Continue (mkState (Cpos p) (map SVal vs ++ SVal accu :: sp) v env extra σ))
       else None
   | Ipush_retaddr ra =>
       (* PUSH_RETADDR (rocq_interp.c:511-519) *)
       Some (Continue (mkState (Cpos p) (frame (Cpos ra) env extra ++ sp)
-                        accu env 0))
+                        accu env 0 σ))
   | Iapply n =>
       (* APPLY (rocq_interp.c:521-527) then check_stack (611-643, no
          abstract effect). The return frame was pushed by an earlier
          PUSH_RETADDR. [n = 0] would set [rocq_extra_args] to -1. *)
       if n is S n' then
         let* cp := code_val accu in
-        Some (Continue (mkState cp sp accu accu n'))
+        Some (Continue (mkState cp sp accu accu n' σ))
       else None
   | Iapply_short n =>
       (* APPLY1..APPLY4 (rocq_interp.c:528-608): slide the [n] arguments
@@ -528,7 +558,7 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       let* (args, sp) := pop_vals n sp in
       let* cp := code_val accu in
       Some (Continue (mkState cp (map SVal args ++ frame (Cpos p) env extra ++ sp)
-                        accu accu (n - 1)))
+                        accu accu (n - 1) σ))
   | Iappterm nargs slotsize =>
       (* APPTERM (rocq_interp.c:655-670), APPTERM1..APPTERM3 (671-705):
          slide the [nargs] arguments on top of the stack to the top of the
@@ -544,7 +574,7 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
             let* (args, sp) := pop_vals nargs sp in
             let* sp := drop (slotsize - nargs) sp in
             let* cp := code_val accu in
-            Some (Continue (mkState cp (map SVal args ++ sp) accu accu (extra + n)))
+            Some (Continue (mkState cp (map SVal args ++ sp) accu accu (extra + n) σ))
           else None
       end
   | Ireturn n =>
@@ -555,10 +585,10 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
           (* over-application: the result [accu] is applied to the
              remaining arguments, which are on top of the stack *)
           let* cp := code_val accu in
-          Some (Continue (mkState cp sp accu accu extra))
+          Some (Continue (mkState cp sp accu accu extra σ))
       | O =>
           let* (ra, e, x, sp) := pop_frame sp in
-          Some (Continue (mkState ra sp accu e x))
+          Some (Continue (mkState ra sp accu e x σ))
       end
   | Irestart =>
       (* RESTART (rocq_interp.c:731-741): [rocq_env] is a closure built by
@@ -567,13 +597,13 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       match env with
       | Vclos _ _ (e :: args) =>
           Some (Continue (mkState (Cpos p) (map SVal args ++ sp) accu e
-                            (extra + length args)))
+                            (extra + length args) σ))
       | _ => None
       end
   | Igrab n =>
       (* GRAB (rocq_interp.c:743-764) *)
       if (n <=? extra)%nat then
-        Some (Continue (mkState (Cpos p) sp accu env (extra - n)))
+        Some (Continue (mkState (Cpos p) sp accu env (extra - n) σ))
       else
         (* too few arguments: return the closure
            [pc - 3 | 2 | env | arg1 .. arg(1+extra)], whose code is the
@@ -581,21 +611,21 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
         let* (args, sp) := pop_vals (S extra) sp in
         let* (ra, e, x, sp) := pop_frame sp in
         Some (Continue (mkState ra sp
-                          (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x))
+                          (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x σ))
   | Igrabneg n =>
       (* GRAB with a negative operand [-n]: [rocq_extra_args >= required]
          always holds and [rocq_extra_args -= required] adds [n]. Rocq
          emits [GRAB -1] for a fixpoint body without a leading lambda
          ([add_grabrec] with arity 0): the arguments all become extra
          arguments, applied to the value of the body by its RETURN 0. *)
-      Some (Continue (mkState (Cpos p) sp accu env (extra + n)))
+      Some (Continue (mkState (Cpos p) sp accu env (extra + n) σ))
   | Iclosure nvars lbl =>
       (* CLOSURE (rocq_interp.c:828-844): the free variables are [accu] and
          the [nvars - 1] words on top of the stack. *)
       let sp := if nvars is O then sp else SVal accu :: sp in
       let* (fvs, sp) := pop_vals nvars sp in
       Some (Continue (mkState (Cpos p) sp (Vclos (Cpos lbl) closure_info fvs)
-                        env extra))
+                        env extra σ))
   | Imakeblock size tag =>
       (* MAKEBLOCK (rocq_interp.c:971-991), MAKEBLOCK1..4 (993-1042):
          field 0 is [accu], the others are popped. A size of 0 gives the
@@ -603,10 +633,10 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
          and would not denote an ordinary block. *)
       if (0 <=? tag) && (tag <=? max_block_tag) then
         match size with
-        | O => Some (Continue (mkState (Cpos p) sp (Vblock tag []) env extra))
+        | O => Some (Continue (mkState (Cpos p) sp (Vblock tag []) env extra σ))
         | S k =>
             let* (fs, sp) := pop_vals k sp in
-            Some (Continue (mkState (Cpos p) sp (Vblock tag (accu :: fs)) env extra))
+            Some (Continue (mkState (Cpos p) sp (Vblock tag (accu :: fs)) env extra σ))
         end
       else None
   | Iswitch nconst nblock =>
@@ -621,7 +651,7 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
         | Vblock tag _ =>
             if (0 <=? block_index tag) && (block_index tag <? nblock)
             then Some (nconst + block_index tag) else None
-        | Vclos _ _ _ => if 0 <? nblock then Some nconst else None
+        | Vclos _ _ _ | Vref _ => if 0 <? nblock then Some nconst else None
         | Vcode _ =>
             (* a block of tag [Abstract_tag]: never matched by compiled
                code, but the C code would use block entry 251 *)
@@ -634,71 +664,88 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
             None
         end in
       let* ofs := fetch c (p + idx) in
-      Some (Continue (mkState (Cpos (p + ofs)) sp accu env extra))
+      Some (Continue (mkState (Cpos (p + ofs)) sp accu env extra σ))
   | Ipushfields n =>
       (* PUSHFIELDS (rocq_interp.c:1065-1072): [sp -= n;
          sp[i] = Field(accu, i)] for [i = 0 .. n - 1] *)
       let* vs := fields_from accu 0 n in
-      Some (Continue (mkState (Cpos p) (map SVal vs ++ sp) accu env extra))
+      Some (Continue (mkState (Cpos p) (map SVal vs ++ sp) accu env extra σ))
   | Igetfield n =>
       (* GETFIELD0, GETFIELD1, GETFIELD (rocq_interp.c:1074-1091):
-         [accu = Field(accu, n)] *)
-      let* v := field accu n in
-      Some (Continue (mkState (Cpos p) sp v env extra))
+         [accu = Field(accu, n)]; the fields of a cofixpoint accumulator
+         are read in the store (the code [cont_cofix] reads its atom) *)
+      let* v := sfield σ accu n in
+      Some (Continue (mkState (Cpos p) sp v env extra σ))
   | Iensurestackcapacity _ =>
       (* ENSURESTACKCAPACITY (rocq_interp.c:645-653): [CHECK_STACK(size)],
          no abstract effect *)
-      Some (Continue (mkState (Cpos p) sp accu env extra))
+      Some (Continue (mkState (Cpos p) sp accu env extra σ))
   | Iconst n =>
       (* CONST0..CONST3 (rocq_interp.c:1159-1170), CONSTINT (1194-1200):
          [accu = Val_int(n)] *)
-      Some (Continue (mkState (Cpos p) sp (Vint n) env extra))
+      Some (Continue (mkState (Cpos p) sp (Vint n) env extra σ))
   | Ipushconst n =>
       (* PUSHCONST0..PUSHCONST3 (rocq_interp.c:1172-1187), PUSHCONSTINT
          falling through to CONSTINT (1189-1200) *)
-      Some (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra))
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra σ))
   | Igetglobal n =>
       (* GETGLOBAL (rocq_interp.c:961-967):
          [accu = Field(rocq_global_data, *pc)]; a slot outside the global
          data (or a negative operand) is an out-of-bounds read *)
       let* v := nth_error gd n in
-      Some (Continue (mkState (Cpos p) sp v env extra))
+      Some (Continue (mkState (Cpos p) sp v env extra σ))
   | Ipushgetglobal n =>
       (* PUSHGETGLOBAL (rocq_interp.c:956-960), falling through to
          GETGLOBAL: [*--sp = accu] then GETGLOBAL *)
       let* v := nth_error gd n in
-      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra σ))
   | Iaccumulate =>
       (* ACCUMULATE (rocq_interp.c:1203-1225): [rocq_env] is the
          accumulator being applied; copy all its words (code pointer, info,
          atom, previous arguments) and append the [1 + extra] arguments on
          the stack, then return. *)
-      match env with
-      | Vclos cp info fs =>
-          let* (args, sp) := pop_vals (S extra) sp in
-          let* (ra, e, x, sp) := pop_frame sp in
-          Some (Continue (mkState ra sp (Vclos cp info (fs ++ args)) e x))
-      | _ => None
-      end
+      (* A cofixpoint accumulator is read in the store, and the new
+         accumulator of a cofixpoint atom is a new cell ([alloc_accu]). *)
+      let* (cp, info, fs) := closure_words σ env in
+      let* (args, sp) := pop_vals (S extra) sp in
+      let* (ra, e, x, sp) := pop_frame sp in
+      let (v, σ') := alloc_accu σ cp info (fs ++ args) in
+      Some (Continue (mkState ra sp v e x σ'))
   | Imakeswitchblock typlbl swlbl annot sz =>
       (* MAKESWITCHBLOCK (rocq_interp.c:1227-1326) on an accumulator [accu]
-         blocked on a match: [atom = Field(accu, 2)]. The cases
-         [ATOM_COFIX_TAG] and [ATOM_COFIXEVALUATED_TAG] (1232-1263, forcing
-         a cofix) are not modelled: cofixpoints are outside the fragment. The [default] case (1264-1323) reads
-         [Field(rocq_global_data, annot)], saves the stack and returns the
-         accumulator [switch_accu]; its pushes and pops balance, so the
-         stack is unchanged. *)
-      let* atom := field accu 2 in
+         blocked on a match: [atom = Field(accu, 2)].
+         - [ATOM_COFIX_TAG] (1280-1303), forcing a cofixpoint: call the
+           closure [Field(atom, 0)] of its body on the accumulator itself
+           followed by its arguments, with the code [swlbl] of the match
+           as return address (the frame takes the place of the saved
+           accumulator and of two more words);
+         - [ATOM_COFIXEVALUATED_TAG] (1304-1312): [accu] becomes the
+           memoised result [Field(atom, 1)] and the match is retried at
+           [swlbl];
+         - the [default] case (1313-1372) reads
+           [Field(rocq_global_data, annot)], saves the stack and returns
+           the accumulator [switch_accu]; its pushes and pops balance, so
+           the stack is unchanged. *)
+      let* atom := sfield σ accu 2 in
       let* t := tag_of atom in
-      if (t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag) then None
+      if t =? atom_cofix_tag then
+        let* f := field atom 0 in
+        let* cp := code_val f in
+        let* args := accu_args σ accu in
+        Some (Continue (mkState cp
+                          (SVal accu :: map SVal args ++ frame (Cpos swlbl) env extra ++ sp)
+                          accu f (length args) σ))
+      else if t =? atom_cofixevaluated_tag then
+        let* r := field atom 1 in
+        Some (Continue (mkState (Cpos swlbl) sp r env extra σ))
       else
         let* a := nth_error gd annot in
         let* saved := saved_stack a sp sz in
         Some (Continue (mkState (Cpos p) sp (switch_accu accu typlbl swlbl a saved env)
-                          env extra))
+                          env extra σ))
   | Ibranch lbl =>
       (* BRANCH (rocq_interp.c:1365-1371) *)
-      Some (Continue (mkState (Cpos lbl) sp accu env extra))
+      Some (Continue (mkState (Cpos lbl) sp accu env extra σ))
   | Imakeaccu n =>
       (* MAKEACCU (rocq_interp.c:1380-1402): the accumulator
          [accumulate | 2 | Field(rocq_atom_tbl, n) | arg1 .. arg(1+extra)]
@@ -712,26 +759,40 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
          read outside the table. *)
       let* (args, sp) := pop_vals (S extra) sp in
       let* (ra, e, x, sp) := pop_frame sp in
-      Some (Continue (mkState ra sp (accu_of (rel_atom n) args) e x))
+      Some (Continue (mkState ra sp (accu_of (rel_atom n) args) e x σ))
   | Iproj n =>
       (* PROJ n (rocq_interp.c:1151-1205), the projection of index [n] of
          a primitive record (vmbytegen.ml: [Kproj (Projection.Repr.arg p)]).
-         On an accumulator ([Is_accu], a block of tag [Closure_tag]) whose
-         atom [Field(accu, 2)] is neither a cofix nor an evaluated cofix
-         (those cases, rocq_interp.c:1158-1182, force a cofixpoint, outside the fragment),
-         the result is the accumulator of the atom [proj_atom n accu]
-         ([ATOM_PROJ_TAG | Val_int(n) | accu], vmvalues.ml's [Zproj]),
-         with no argument: the [default] case (1183-1196), whose push and
-         pop of [accu] balance. On any other value, [accu = Field(accu, n)]
-         (1198-1201). *)
+         On an accumulator ([Is_accu], a block of tag [Closure_tag]) with
+         atom [Field(accu, 2)]:
+         - [ATOM_COFIX_TAG] (1158-1175): as MAKESWITCHBLOCK, with this
+           PROJ instruction ([pc - 1] in C, [p - 2] here) as return
+           address;
+         - [ATOM_COFIXEVALUATED_TAG] (1176-1181): [accu] becomes the
+           memoised result and the instruction is retried ([goto do_proj]:
+           here a step that stays on the instruction);
+         - otherwise the result is the accumulator of the atom
+           [proj_atom n accu] ([ATOM_PROJ_TAG | Val_int(n) | accu],
+           vmvalues.ml's [Zproj]), with no argument: the [default] case
+           (1183-1196), whose push and pop of [accu] balance.
+         On any other value, [accu = Field(accu, n)] (1198-1201). *)
       if is_accu accu then
-        let* atom := field accu 2 in
+        let* atom := sfield σ accu 2 in
         let* t := tag_of atom in
-        if (t =? atom_cofix_tag) || (t =? atom_cofixevaluated_tag) then None
-        else Some (Continue (mkState (Cpos p) sp (accu_of (proj_atom n accu) []) env extra))
+        if t =? atom_cofix_tag then
+          let* f := field atom 0 in
+          let* cp := code_val f in
+          let* args := accu_args σ accu in
+          Some (Continue (mkState cp
+                            (SVal accu :: map SVal args ++ frame (Cpos (p - 2)) env extra ++ sp)
+                            accu f (length args) σ))
+        else if t =? atom_cofixevaluated_tag then
+          let* r := field atom 1 in
+          Some (Continue (mkState (Cpos (p - 2)) sp r env extra σ))
+        else Some (Continue (mkState (Cpos p) sp (accu_of (proj_atom n accu) []) env extra σ))
       else
         let* v := field accu n in
-        Some (Continue (mkState (Cpos p) sp v env extra))
+        Some (Continue (mkState (Cpos p) sp v env extra σ))
   | Iclosurerec nvars start typlbls lbls =>
       (* CLOSUREREC (rocq_interp.c:846-875): the free variables are [accu]
          and the [nvars - 1] words on top of the stack; the type vector
@@ -745,7 +806,7 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
         let* (fvs, sp) := pop_vals nvars sp in
         Some (Continue (mkState (Cpos p) sp
                           (Vinfix (map Cpos lbls) (fvs ++ [Vcodes (map Cpos typlbls)]) start)
-                          env extra))
+                          env extra σ))
       else None
   | Igrabrec rec_pos =>
       (* GRABREC (rocq_interp.c:766-826, with the large-block allocation of
@@ -764,7 +825,7 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
           let* (ra, e, x, sp) := pop_frame sp in
           let fixapp := Vclos (Cpos p) closure_info (env :: args) in
           Some (Continue (mkState ra sp
-                            (accu_of (Vblock atom_fix_tag [v; fixapp]) rest) e x))
+                            (accu_of (Vblock atom_fix_tag [v; fixapp]) rest) e x σ))
         else
           (* skip the next RESTART and point [rocq_env] to the last
              function of the block, whose environment holds the free
@@ -773,7 +834,7 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
           match info with
           | Vint ofs =>
               let* env' := offset_closure env (ofs - 2) in
-              Some (Continue (mkState (Cpos (p + 1)) sp accu env' extra))
+              Some (Continue (mkState (Cpos (p + 1)) sp accu env' extra σ))
           | _ => None
           end
       else
@@ -782,17 +843,47 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
            RESTART preceding the GRABREC (vmbytegen.ml, [add_grabrec]) *)
         let* (args, sp) := pop_vals (S extra) sp in
         let* (ra, e, x, sp) := pop_frame sp in
-        Some (Continue (mkState ra sp (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x))
+        Some (Continue (mkState ra sp (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x σ))
   | Ioffsetclosure n =>
       (* OFFSETCLOSURE0/1, OFFSETCLOSURE (rocq_interp.c:930-952):
          [accu = rocq_env - 3n words] *)
       let* v := offset_closure env (closure_ofs n) in
-      Some (Continue (mkState (Cpos p) sp v env extra))
+      Some (Continue (mkState (Cpos p) sp v env extra σ))
   | Ipushoffsetclosure n =>
       (* PUSHOFFSETCLOSURE0/1, PUSHOFFSETCLOSURE, falling through to
          OFFSETCLOSURE *)
       let* v := offset_closure env (closure_ofs n) in
-      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra σ))
+  | Iclosurecofix nvars start typlbls lbls =>
+      (* CLOSURECOFIX (rocq_interp.c:916-972): the free variables are [accu]
+         and the [nvars - 1] words on top of the stack. One accumulator is
+         allocated for each cofixpoint (a cell, with a dummy atom), then
+         one closure [fcofix_i] for each body, whose environment is the
+         accumulators of the block, the free variables and the type
+         vector (vmbytegen.ml:66-98), and the atom of the cell [i] is set
+         to [[Cfx_t | fcofix_i]]; [accu] is the accumulator [start]. The
+         model allocates the cells with their final atoms. *)
+      if (start <? length lbls)%nat then
+        let sp := if nvars is O then sp else SVal accu :: sp in
+        let* (fvs, sp) := pop_vals nvars sp in
+        let l0 := length σ in
+        let cenv := map Vref (seq l0 (length lbls)) ++ fvs ++ [Vcodes (map Cpos typlbls)] in
+        let cells :=
+          map (fun lbl => mkCell (Vblock atom_cofix_tag
+                                    [Vclos (Cpos lbl) closure_info cenv]) []) lbls in
+        Some (Continue (mkState (Cpos p) sp (Vref (l0 + start)) env extra (σ ++ cells)))
+      else None
+  | Isetfield n =>
+      (* SETFIELD (rocq_interp.c:1143-1148):
+         [caml_modify(&Field(accu, n), *sp); sp++]. Modelled only where
+         compiled code uses it ([cont_cofix], vmbytegen.ml:445-459): on
+         the atom, field 2, of a cofixpoint accumulator. *)
+      match accu, n, sp with
+      | Vref l, 2%nat, SVal a :: sp =>
+          let* σ' := set_atom σ l a in
+          Some (Continue (mkState (Cpos p) sp accu env extra σ'))
+      | _, _, _ => None
+      end
   | Istop =>
       (* STOP (rocq_interp.c:2034-2038) *)
       Some (Halt s)
@@ -822,239 +913,301 @@ Variable c : code.
 Variable gd : list value.
 
 Inductive step_rel : state -> outcome -> Prop :=
-| SR_acc pc sp accu env extra n p v :
+| SR_acc pc sp accu env extra n p v σ :
     decode c pc = Some (Iacc n, p) ->
     nth_val sp n = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp v env extra))
-| SR_push pc sp accu env extra p :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp v env extra σ))
+| SR_push pc sp accu env extra p σ :
     decode c pc = Some (Ipush, p) ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (SVal accu :: sp) accu env extra))
-| SR_pushacc pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) accu env extra σ))
+| SR_pushacc pc sp accu env extra n p v σ :
     decode c pc = Some (Ipushacc n, p) ->
     nth_val (SVal accu :: sp) n = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
-| SR_pushaccmany pc sp accu env extra first size p sp' v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra σ))
+| SR_pushaccmany pc sp accu env extra first size p sp' v σ :
     decode c pc = Some (Ipushaccmany first size, p) ->
     (1 <= size)%nat ->
     pushaccmany_fill first (size - 1) (SVal accu :: sp) = Some sp' ->
     nth_val sp' first = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp' v env extra))
-| SR_pop pc sp accu env extra n p sp' :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp' v env extra σ))
+| SR_pop pc sp accu env extra n p sp' σ :
     decode c pc = Some (Ipop n, p) ->
     drop n sp = Some sp' ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp' accu env extra))
-| SR_envacc pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp' accu env extra σ))
+| SR_envacc pc sp accu env extra n p v σ :
     decode c pc = Some (Ienvacc n, p) ->
     field env (2 + n) = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp v env extra))
-| SR_pushenvacc pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp v env extra σ))
+| SR_pushenvacc pc sp accu env extra n p v σ :
     decode c pc = Some (Ipushenvacc n, p) ->
     field env (2 + n) = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
-| SR_pushenvaccmany pc sp accu env extra first size p v vs :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra σ))
+| SR_pushenvaccmany pc sp accu env extra first size p v vs σ :
     decode c pc = Some (Ipushenvaccmany first size, p) ->
     (1 <= size)%nat ->
     field env (first + 2) = Some v ->
     fields_from env (first + 3) (size - 1) = Some vs ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (map SVal vs ++ SVal accu :: sp) v env extra))
-| SR_push_retaddr pc sp accu env extra ra p :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (map SVal vs ++ SVal accu :: sp) v env extra σ))
+| SR_push_retaddr pc sp accu env extra ra p σ :
     decode c pc = Some (Ipush_retaddr ra, p) ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (frame (Cpos ra) env extra ++ sp) accu env 0))
-| SR_apply pc sp accu env extra n p cp :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (frame (Cpos ra) env extra ++ sp) accu env 0 σ))
+| SR_apply pc sp accu env extra n p cp σ :
     decode c pc = Some (Iapply (S n), p) ->
     code_val accu = Some cp ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState cp sp accu accu n))
-| SR_apply_short pc sp accu env extra n p args sp' cp :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState cp sp accu accu n σ))
+| SR_apply_short pc sp accu env extra n p args sp' cp σ :
     decode c pc = Some (Iapply_short n, p) ->
     pop_vals n sp = Some (args, sp') ->
     code_val accu = Some cp ->
-    step_rel (mkState pc sp accu env extra)
+    step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState cp (map SVal args ++ frame (Cpos p) env extra ++ sp')
-                   accu accu (n - 1)))
-| SR_appterm pc sp accu env extra n slotsize p args sp' sp'' cp :
+                   accu accu (n - 1) σ))
+| SR_appterm pc sp accu env extra n slotsize p args sp' sp'' cp σ :
     decode c pc = Some (Iappterm (S n) slotsize, p) ->
     (S n <= slotsize)%nat ->
     pop_vals (S n) sp = Some (args, sp') ->
     drop (slotsize - S n) sp' = Some sp'' ->
     code_val accu = Some cp ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState cp (map SVal args ++ sp'') accu accu (extra + n)))
-| SR_return_apply pc sp accu env extra n p sp' cp :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState cp (map SVal args ++ sp'') accu accu (extra + n) σ))
+| SR_return_apply pc sp accu env extra n p sp' cp σ :
     decode c pc = Some (Ireturn n, p) ->
     drop n sp = Some sp' ->
     code_val accu = Some cp ->
-    step_rel (mkState pc sp accu env (S extra))
-      (Continue (mkState cp sp' accu accu extra))
-| SR_return pc sp accu env n p sp' ra e x sp'' :
+    step_rel (mkState pc sp accu env (S extra) σ)
+      (Continue (mkState cp sp' accu accu extra σ))
+| SR_return pc sp accu env n p sp' ra e x sp'' σ :
     decode c pc = Some (Ireturn n, p) ->
     drop n sp = Some sp' ->
     pop_frame sp' = Some (ra, e, x, sp'') ->
-    step_rel (mkState pc sp accu env 0)
-      (Continue (mkState ra sp'' accu e x))
-| SR_restart pc sp accu cp info e args extra p :
+    step_rel (mkState pc sp accu env 0 σ)
+      (Continue (mkState ra sp'' accu e x σ))
+| SR_restart pc sp accu cp info e args extra p σ :
     decode c pc = Some (Irestart, p) ->
-    step_rel (mkState pc sp accu (Vclos cp info (e :: args)) extra)
+    step_rel (mkState pc sp accu (Vclos cp info (e :: args)) extra σ)
       (Continue (mkState (Cpos p) (map SVal args ++ sp) accu e
-                   (extra + length args)))
-| SR_grab pc sp accu env extra n p :
+                   (extra + length args) σ))
+| SR_grab pc sp accu env extra n p σ :
     decode c pc = Some (Igrab n, p) ->
     (n <= extra)%nat ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp accu env (extra - n)))
-| SR_grab_partial pc sp accu env extra n p args sp' ra e x sp'' :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp accu env (extra - n) σ))
+| SR_grab_partial pc sp accu env extra n p args sp' ra e x sp'' σ :
     decode c pc = Some (Igrab n, p) ->
     (extra < n)%nat ->
     pop_vals (S extra) sp = Some (args, sp') ->
     pop_frame sp' = Some (ra, e, x, sp'') ->
-    step_rel (mkState pc sp accu env extra)
+    step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState ra sp'' (Vclos (Cpos (p - 3)) closure_info (env :: args))
-                   e x))
-| SR_grabneg pc sp accu env extra n p :
+                   e x σ))
+| SR_grabneg pc sp accu env extra n p σ :
     decode c pc = Some (Igrabneg n, p) ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp accu env (extra + n)))
-| SR_closure pc sp accu env extra nvars lbl p fvs sp' :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp accu env (extra + n) σ))
+| SR_closure pc sp accu env extra nvars lbl p fvs sp' σ :
     decode c pc = Some (Iclosure nvars lbl, p) ->
     pop_vals nvars (if nvars is O then sp else SVal accu :: sp) = Some (fvs, sp') ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp' (Vclos (Cpos lbl) closure_info fvs) env extra))
-| SR_makeblock0 pc sp accu env extra tag p :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp' (Vclos (Cpos lbl) closure_info fvs) env extra σ))
+| SR_makeblock0 pc sp accu env extra tag p σ :
     decode c pc = Some (Imakeblock 0 tag, p) ->
     0 <= tag <= max_block_tag ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp (Vblock tag []) env extra))
-| SR_makeblock pc sp accu env extra k tag p fs sp' :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp (Vblock tag []) env extra σ))
+| SR_makeblock pc sp accu env extra k tag p fs sp' σ :
     decode c pc = Some (Imakeblock (S k) tag, p) ->
     0 <= tag <= max_block_tag ->
     pop_vals k sp = Some (fs, sp') ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp' (Vblock tag (accu :: fs)) env extra))
-| SR_switch_int pc sp n env extra nconst nblock p ofs :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp' (Vblock tag (accu :: fs)) env extra σ))
+| SR_switch_int pc sp n env extra nconst nblock p ofs σ :
     decode c pc = Some (Iswitch nconst nblock, p) ->
     0 <= n < nconst ->
     fetch c (p + n) = Some ofs ->
-    step_rel (mkState pc sp (Vint n) env extra)
-      (Continue (mkState (Cpos (p + ofs)) sp (Vint n) env extra))
-| SR_switch_block pc sp tag fs env extra nconst nblock p ofs :
+    step_rel (mkState pc sp (Vint n) env extra σ)
+      (Continue (mkState (Cpos (p + ofs)) sp (Vint n) env extra σ))
+| SR_switch_block pc sp tag fs env extra nconst nblock p ofs σ :
     decode c pc = Some (Iswitch nconst nblock, p) ->
     0 <= block_index tag < nblock ->
     fetch c (p + (nconst + block_index tag)) = Some ofs ->
-    step_rel (mkState pc sp (Vblock tag fs) env extra)
-      (Continue (mkState (Cpos (p + ofs)) sp (Vblock tag fs) env extra))
-| SR_switch_clos pc sp cp info fs env extra nconst nblock p ofs :
+    step_rel (mkState pc sp (Vblock tag fs) env extra σ)
+      (Continue (mkState (Cpos (p + ofs)) sp (Vblock tag fs) env extra σ))
+| SR_switch_clos pc sp cp info fs env extra nconst nblock p ofs σ :
     decode c pc = Some (Iswitch nconst nblock, p) ->
     0 < nblock ->
     fetch c (p + nconst) = Some ofs ->
-    step_rel (mkState pc sp (Vclos cp info fs) env extra)
-      (Continue (mkState (Cpos (p + ofs)) sp (Vclos cp info fs) env extra))
-| SR_switch_code pc sp cp env extra nconst nblock p ofs :
+    step_rel (mkState pc sp (Vclos cp info fs) env extra σ)
+      (Continue (mkState (Cpos (p + ofs)) sp (Vclos cp info fs) env extra σ))
+| SR_switch_ref pc sp l env extra nconst nblock p ofs σ :
+    decode c pc = Some (Iswitch nconst nblock, p) ->
+    0 < nblock ->
+    fetch c (p + nconst) = Some ofs ->
+    step_rel (mkState pc sp (Vref l) env extra σ)
+      (Continue (mkState (Cpos (p + ofs)) sp (Vref l) env extra σ))
+| SR_switch_code pc sp cp env extra nconst nblock p ofs σ :
     decode c pc = Some (Iswitch nconst nblock, p) ->
     abstract_tag < nblock ->
     fetch c (p + (nconst + abstract_tag)) = Some ofs ->
-    step_rel (mkState pc sp (Vcode cp) env extra)
-      (Continue (mkState (Cpos (p + ofs)) sp (Vcode cp) env extra))
-| SR_pushfields pc sp accu env extra n p vs :
+    step_rel (mkState pc sp (Vcode cp) env extra σ)
+      (Continue (mkState (Cpos (p + ofs)) sp (Vcode cp) env extra σ))
+| SR_pushfields pc sp accu env extra n p vs σ :
     decode c pc = Some (Ipushfields n, p) ->
     fields_from accu 0 n = Some vs ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (map SVal vs ++ sp) accu env extra))
-| SR_getfield pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (map SVal vs ++ sp) accu env extra σ))
+| SR_getfield pc sp accu env extra n p v σ :
     decode c pc = Some (Igetfield n, p) ->
-    field accu n = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp v env extra))
-| SR_ensurestackcapacity pc sp accu env extra size p :
+    sfield σ accu n = Some v ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp v env extra σ))
+| SR_ensurestackcapacity pc sp accu env extra size p σ :
     decode c pc = Some (Iensurestackcapacity size, p) ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp accu env extra))
-| SR_const pc sp accu env extra n p :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp accu env extra σ))
+| SR_const pc sp accu env extra n p σ :
     decode c pc = Some (Iconst n, p) ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp (Vint n) env extra))
-| SR_pushconst pc sp accu env extra n p :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp (Vint n) env extra σ))
+| SR_pushconst pc sp accu env extra n p σ :
     decode c pc = Some (Ipushconst n, p) ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra))
-| SR_getglobal pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra σ))
+| SR_getglobal pc sp accu env extra n p v σ :
     decode c pc = Some (Igetglobal n, p) ->
     nth_error gd n = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp v env extra))
-| SR_pushgetglobal pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp v env extra σ))
+| SR_pushgetglobal pc sp accu env extra n p v σ :
     decode c pc = Some (Ipushgetglobal n, p) ->
     nth_error gd n = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
-| SR_accumulate pc sp accu cp info fs extra p args sp' ra e x sp'' :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra σ))
+| SR_accumulate pc sp accu env cp info fs extra p args sp' ra e x sp'' σ v σ' :
     decode c pc = Some (Iaccumulate, p) ->
+    closure_words σ env = Some (cp, info, fs) ->
     pop_vals (S extra) sp = Some (args, sp') ->
     pop_frame sp' = Some (ra, e, x, sp'') ->
-    step_rel (mkState pc sp accu (Vclos cp info fs) extra)
-      (Continue (mkState ra sp'' (Vclos cp info (fs ++ args)) e x))
-| SR_makeswitchblock pc sp accu env extra typlbl swlbl annot sz p atom t a saved :
+    alloc_accu σ cp info (fs ++ args) = (v, σ') ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState ra sp'' v e x σ'))
+| SR_makeswitchblock_cofix pc sp accu env extra typlbl swlbl annot sz p atom f cp args σ :
     decode c pc = Some (Imakeswitchblock typlbl swlbl annot sz, p) ->
-    field accu 2 = Some atom ->
+    sfield σ accu 2 = Some atom ->
+    tag_of atom = Some atom_cofix_tag ->
+    field atom 0 = Some f ->
+    code_val f = Some cp ->
+    accu_args σ accu = Some args ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState cp
+                   (SVal accu :: map SVal args ++ frame (Cpos swlbl) env extra ++ sp)
+                   accu f (length args) σ))
+| SR_makeswitchblock_cofixeval pc sp accu env extra typlbl swlbl annot sz p atom r σ :
+    decode c pc = Some (Imakeswitchblock typlbl swlbl annot sz, p) ->
+    sfield σ accu 2 = Some atom ->
+    tag_of atom = Some atom_cofixevaluated_tag ->
+    field atom 1 = Some r ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos swlbl) sp r env extra σ))
+| SR_makeswitchblock pc sp accu env extra typlbl swlbl annot sz p atom t a saved σ :
+    decode c pc = Some (Imakeswitchblock typlbl swlbl annot sz, p) ->
+    sfield σ accu 2 = Some atom ->
     tag_of atom = Some t ->
     t <> atom_cofix_tag ->
     t <> atom_cofixevaluated_tag ->
     nth_error gd annot = Some a ->
     saved_stack a sp sz = Some saved ->
-    step_rel (mkState pc sp accu env extra)
+    step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState (Cpos p) sp (switch_accu accu typlbl swlbl a saved env)
-                   env extra))
-| SR_branch pc sp accu env extra lbl p :
+                   env extra σ))
+| SR_branch pc sp accu env extra lbl p σ :
     decode c pc = Some (Ibranch lbl, p) ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos lbl) sp accu env extra))
-| SR_makeaccu pc sp accu env extra n p args sp' ra e x sp'' :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos lbl) sp accu env extra σ))
+| SR_makeaccu pc sp accu env extra n p args sp' ra e x sp'' σ :
     decode c pc = Some (Imakeaccu n, p) ->
     pop_vals (S extra) sp = Some (args, sp') ->
     pop_frame sp' = Some (ra, e, x, sp'') ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState ra sp'' (accu_of (rel_atom n) args) e x))
-| SR_proj pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState ra sp'' (accu_of (rel_atom n) args) e x σ))
+| SR_proj pc sp accu env extra n p v σ :
     decode c pc = Some (Iproj n, p) ->
     is_accu accu = false ->
     field accu n = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp v env extra))
-| SR_proj_accu pc sp accu env extra n p atom t :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp v env extra σ))
+| SR_proj_accu pc sp accu env extra n p atom t σ :
     decode c pc = Some (Iproj n, p) ->
     is_accu accu = true ->
-    field accu 2 = Some atom ->
+    sfield σ accu 2 = Some atom ->
     tag_of atom = Some t ->
     t <> atom_cofix_tag ->
     t <> atom_cofixevaluated_tag ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp (accu_of (proj_atom n accu) []) env extra))
-| SR_closurerec pc sp accu env extra nvars start typlbls lbls p fvs sp' :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp (accu_of (proj_atom n accu) []) env extra σ))
+| SR_proj_cofix pc sp accu env extra n p atom f cp args σ :
+    decode c pc = Some (Iproj n, p) ->
+    is_accu accu = true ->
+    sfield σ accu 2 = Some atom ->
+    tag_of atom = Some atom_cofix_tag ->
+    field atom 0 = Some f ->
+    code_val f = Some cp ->
+    accu_args σ accu = Some args ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState cp
+                   (SVal accu :: map SVal args ++ frame (Cpos (p - 2)) env extra ++ sp)
+                   accu f (length args) σ))
+| SR_proj_cofixeval pc sp accu env extra n p atom r σ :
+    decode c pc = Some (Iproj n, p) ->
+    is_accu accu = true ->
+    sfield σ accu 2 = Some atom ->
+    tag_of atom = Some atom_cofixevaluated_tag ->
+    field atom 1 = Some r ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos (p - 2)) sp r env extra σ))
+| SR_closurecofix pc sp accu env extra nvars start typlbls lbls p fvs sp' σ :
+    decode c pc = Some (Iclosurecofix nvars start typlbls lbls, p) ->
+    (start < length lbls)%nat ->
+    pop_vals nvars (if nvars is O then sp else SVal accu :: sp) = Some (fvs, sp') ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp' (Vref (length σ + start)) env extra
+                   (σ ++ map (fun lbl =>
+                      mkCell (Vblock atom_cofix_tag
+                                [Vclos (Cpos lbl) closure_info
+                                   (map Vref (seq (length σ) (length lbls)) ++ fvs ++
+                                    [Vcodes (map Cpos typlbls)])]) []) lbls)))
+| SR_setfield pc sp env extra p l a σ σ' :
+    decode c pc = Some (Isetfield 2, p) ->
+    set_atom σ l a = Some σ' ->
+    step_rel (mkState pc (SVal a :: sp) (Vref l) env extra σ)
+      (Continue (mkState (Cpos p) sp (Vref l) env extra σ'))
+| SR_closurerec pc sp accu env extra nvars start typlbls lbls p fvs sp' σ :
     decode c pc = Some (Iclosurerec nvars start typlbls lbls, p) ->
     (start < length lbls)%nat ->
     pop_vals nvars (if nvars is O then sp else SVal accu :: sp) = Some (fvs, sp') ->
-    step_rel (mkState pc sp accu env extra)
+    step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState (Cpos p) sp'
                    (Vinfix (map Cpos lbls) (fvs ++ [Vcodes (map Cpos typlbls)]) start)
-                   env extra))
-| SR_grabrec pc sp accu env extra n p v ofs env' :
+                   env extra σ))
+| SR_grabrec pc sp accu env extra n p v ofs env' σ :
     decode c pc = Some (Igrabrec n, p) ->
     (n <= extra)%nat ->
     nth_val sp n = Some v ->
     is_accu v = false ->
     field env 1 = Some (Vint ofs) ->
     offset_closure env (ofs - 2) = Some env' ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos (p + 1)) sp accu env' extra))
-| SR_grabrec_accu pc sp accu env extra n p v args sp1 w sp2 rest sp3 ra e x sp4 :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos (p + 1)) sp accu env' extra σ))
+| SR_grabrec_accu pc sp accu env extra n p v args sp1 w sp2 rest sp3 ra e x sp4 σ :
     decode c pc = Some (Igrabrec n, p) ->
     (n <= extra)%nat ->
     nth_val sp n = Some v ->
@@ -1063,27 +1216,27 @@ Inductive step_rel : state -> outcome -> Prop :=
     pop_vals 1 sp1 = Some (w, sp2) ->
     pop_vals (extra - n) sp2 = Some (rest, sp3) ->
     pop_frame sp3 = Some (ra, e, x, sp4) ->
-    step_rel (mkState pc sp accu env extra)
+    step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState ra sp4
                    (accu_of (Vblock atom_fix_tag [v; Vclos (Cpos p) closure_info (env :: args)])
-                      rest) e x))
-| SR_grabrec_partial pc sp accu env extra n p args sp' ra e x sp'' :
+                      rest) e x σ))
+| SR_grabrec_partial pc sp accu env extra n p args sp' ra e x sp'' σ :
     decode c pc = Some (Igrabrec n, p) ->
     (extra < n)%nat ->
     pop_vals (S extra) sp = Some (args, sp') ->
     pop_frame sp' = Some (ra, e, x, sp'') ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState ra sp'' (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x))
-| SR_offsetclosure pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState ra sp'' (Vclos (Cpos (p - 3)) closure_info (env :: args)) e x σ))
+| SR_offsetclosure pc sp accu env extra n p v σ :
     decode c pc = Some (Ioffsetclosure n, p) ->
     offset_closure env (closure_ofs n) = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) sp v env extra))
-| SR_pushoffsetclosure pc sp accu env extra n p v :
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp v env extra σ))
+| SR_pushoffsetclosure pc sp accu env extra n p v σ :
     decode c pc = Some (Ipushoffsetclosure n, p) ->
     offset_closure env (closure_ofs n) = Some v ->
-    step_rel (mkState pc sp accu env extra)
-      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra))
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra σ))
 | SR_stop s p :
     decode c (st_pc s) = Some (Istop, p) ->
     step_rel s (Halt s).
@@ -1147,6 +1300,7 @@ Local Ltac solve_rule :=
   | solve [eapply SR_switch_int; eauto; lia]
   | solve [eapply SR_switch_block; eauto; lia]
   | solve [eapply SR_switch_clos; eauto; lia]
+  | solve [eapply SR_switch_ref; eauto; lia]
   | solve [eapply SR_switch_code; eauto; lia]
   | solve [eapply SR_pushfields; eauto; lia]
   | solve [eapply SR_getfield; eauto; lia]
@@ -1156,11 +1310,17 @@ Local Ltac solve_rule :=
   | solve [eapply SR_getglobal; eauto; lia]
   | solve [eapply SR_pushgetglobal; eauto; lia]
   | solve [eapply SR_accumulate; eauto; lia]
+  | solve [eapply SR_makeswitchblock_cofix; eauto; lia]
+  | solve [eapply SR_makeswitchblock_cofixeval; eauto; lia]
   | solve [eapply SR_makeswitchblock; eauto; lia]
   | solve [eapply SR_branch; eauto; lia]
   | solve [eapply SR_makeaccu; eauto; lia]
   | solve [eapply SR_proj; eauto; lia]
   | solve [eapply SR_proj_accu; eauto; lia]
+  | solve [eapply SR_proj_cofix; eauto; lia]
+  | solve [eapply SR_proj_cofixeval; eauto; lia]
+  | solve [eapply SR_closurecofix; eauto; lia]
+  | solve [eapply SR_setfield; eauto; lia]
   | solve [eapply SR_closurerec; eauto; lia]
   | solve [eapply SR_grabrec; eauto; lia]
   | solve [eapply SR_grabrec_accu; eauto; lia]
@@ -1171,13 +1331,14 @@ Local Ltac solve_rule :=
 
 Lemma step_complete c gd s o : step c gd s = Some o -> step_rel c gd s o.
 Proof.
-case: s => pc sp accu env extra; rw /step /=.
+case: s => pc sp accu env extra σ; rw /step /=.
 case Hd: decode => [[i p]|] //=.
-by case: i Hd => * /=; destr_hyp; bool_to_prop; solve_rule.
+by case: i Hd => * /=; destr_hyp; bool_to_prop; subst; solve_rule.
 Qed.
 
 Local Ltac simpl_exec :=
-  cbn -[pop_vals nth_val slice drop pop_frame fetch field fields_from tag_of is_accu proj_atom
+  cbn -[pop_vals nth_val slice drop pop_frame fetch field sfield accu_args closure_words
+        alloc_accu set_atom fields_from tag_of is_accu proj_atom
         saved_stack switch_accu atom_cofix_tag atom_cofixevaluated_tag
         abstract_tag Nat.leb Nat.ltb Z.leb Z.ltb Z.eqb].
 
@@ -1187,14 +1348,29 @@ case=> {s o}; last by case=> > /= Hd; rw /step Hd.
 all: move=> > Hd *; rw /step Hd; simpl_exec;
   repeat (match goal with
           | H : ?x = Some _ |- context [?x] => rw H
+          | H : ?x = (_, _) |- context [?x] => rw H
           | |- context [if ?b then _ else _] =>
-              let E := fresh "E" in destruct b eqn:E; bool_to_prop; try lia
+              let E := fresh "E" in destruct b eqn:E; bool_to_prop; try lia; try discriminate
           end; simpl_exec);
   done.
 Qed.
 
 Lemma step_rel_iff c gd s o : step c gd s = Some o <-> step_rel c gd s o.
 Proof. by split; [apply: step_complete | apply: step_sound]. Qed.
+
+(** ACCUMULATE on an immutable accumulator whose atom is not a cofixpoint
+    atom: the store is unchanged. *)
+Lemma SR_accumulate_clos c gd pc sp accu cp info fs extra p args sp' ra e x sp'' σ :
+  decode c pc = Some (Iaccumulate, p) ->
+  pop_vals (S extra) sp = Some (args, sp') ->
+  pop_frame sp' = Some (ra, e, x, sp'') ->
+  (if fs ++ args is a :: _ then is_cofix_atom a else false) = false ->
+  step_rel c gd (mkState pc sp accu (Vclos cp info fs) extra σ)
+    (Continue (mkState ra sp'' (Vclos cp info (fs ++ args)) e x σ)).
+Proof.
+move=> Hd Hp Hf Ha; apply: (SR_accumulate _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hd _ Hp Hf) => //.
+by rw /alloc_accu; case: (fs ++ args) Ha => // a l ->.
+Qed.
 
 Lemma step_rel_det c gd s o1 o2 :
   step_rel c gd s o1 -> step_rel c gd s o2 -> o1 = o2.

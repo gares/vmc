@@ -76,6 +76,21 @@ Proof. exact: map_lookup_filter_Some. Qed.
 Lemma restrict_subseteq R σ : st_heap (restrict R σ) ⊆ st_heap σ.
 Proof. exact: map_filter_subseteq. Qed.
 
+(** The location map (Refine/Repr.v) restricted to the cells whose block
+    is in [R]: a collection removes the blocks of the dead cells. *)
+Definition restrict_locs (R : gset blk) (m : locmap) : locmap :=
+  filter (λ kv, kv.2 ∈ R) m.
+
+Lemma restrict_locs_lookup (R : gset blk) (m : locmap) l b :
+  restrict_locs R m !! l = Some b ↔ m !! l = Some b ∧ b ∈ R.
+Proof. exact: map_lookup_filter_Some. Qed.
+
+Lemma restrict_locs_subseteq R m : restrict_locs R m ⊆ m.
+Proof. exact: map_filter_subseteq. Qed.
+
+Lemma not_cell_restrict R m b : not_cell m b → not_cell (restrict_locs R m) b.
+Proof. move=> Hn l /restrict_locs_lookup [Hl _]. exact: Hn Hl. Qed.
+
 Section restrict.
   Context (acc_pc : Z) (fw : nat → word).
   Local Abbreviation repr_val := (repr_val acc_pc fw).
@@ -88,41 +103,69 @@ Section restrict.
     - apply: IH => y' Hy'. apply: HC. by right.
   Qed.
 
+  (** The same, from a relation [P] that holds on the whole list. *)
+  Lemma Forall2_tr {A B} (C : B → Prop) (P Q : A → B → Prop) vs us :
+    (∀ v u, C u → P v u → Q v u) → (∀ u, u ∈ us → C u) → Forall2 P vs us → Forall2 Q vs us.
+  Proof.
+    move=> F Hk Hvs. apply: (Forall2_mem_impl _ C) Hk.
+    apply: Forall2_impl Hvs _ => v u Hv Hc. exact: F Hc Hv.
+  Qed.
+
   (** Removing blocks outside a closed set [R] keeps the values whose root
       word points into [R]. *)
-  Lemma repr_val_restrict h R v w :
+  Lemma repr_val_restrict m h R v w :
     closed h R → (∀ b, word_blk w = Some b → b ∈ R) →
-    repr_val h v w → repr_val (filter (λ kv, kv.1 ∈ R) h) v w.
+    repr_val m h v w → repr_val (restrict_locs R m) (filter (λ kv, kv.1 ∈ R) h) v w.
   Proof.
     move=> HR Hw H. move: H Hw.
-    elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH|cp info env b c ws Hb Hc _ IH|k Hk|cp b c Hb Hc|cp c Hc
-                          |cps env i b cs ws Hb Hc _ IH Hi|cps b cs Hb Hc] Hw.
+    elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH Hn|cp info env b c ws Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
+                          |cps env i b cs ws Hb Hc _ IH Hi Hn|cps b cs Hb Hc Hn|l b Hl] Hw.
     - by constructor.
     - by constructor.
     - have HbR : b ∈ R by exact: Hw.
-      apply: RBlock; first by apply/restrict_lookup.
+      apply: RBlock; [by apply/restrict_lookup| |exact: not_cell_restrict].
       apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
       move=> w' Hw' b' ?. exact: HR HbR Hb Hw' _.
     - have HbR : b ∈ R by exact: Hw.
-      apply: RClos => //; first by apply/restrict_lookup.
+      apply: RClos => //; [by apply/restrict_lookup| |exact: not_cell_restrict].
       apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
       move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. by right; right.
-    - constructor. move: Hk Hw. case: (fw k) => //= b [bl [Hb Ht]] Hw.
+    - constructor. move: Hk Hw. case: (fw k) => //= b [[bl [Hb Ht]] Hn] Hw.
+      split; last exact: not_cell_restrict.
       exists bl. split=> //. apply/restrict_lookup. split=> //. exact: Hw.
-    - apply: RCode => //. apply/restrict_lookup. split=> //. exact: Hw.
+    - apply: RCode => //; last exact: not_cell_restrict. apply/restrict_lookup. split=> //. exact: Hw.
     - by constructor.
     - have HbR : b ∈ R by apply: Hw; rw /ptr_word; case_bool_decide.
-      apply: RInfix => //; first by apply/restrict_lookup.
+      apply: RInfix => //; [by apply/restrict_lookup| |exact: not_cell_restrict].
       apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
       move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. apply/elem_of_app. by right.
-    - apply: RCodes => //. apply/restrict_lookup. split=> //. exact: Hw.
+    - apply: RCodes => //; last exact: not_cell_restrict. apply/restrict_lookup. split=> //. exact: Hw.
+    - apply: RRef. apply/restrict_locs_lookup. split=> //. exact: Hw.
   Qed.
 
-  Lemma repr_state_restrict σ s lw R :
-    closed (st_heap σ) R → (∀ w b, w ∈ roots σ lw → word_blk w = Some b → b ∈ R) →
-    repr_state acc_pc fw σ s → repr_state acc_pc fw (restrict R σ) s.
+  (** The cells whose block is kept still hold what the store says: their
+      fields point into [R]. *)
+  Lemma store_inv_restrict m h R st :
+    closed h R → store_inv acc_pc fw m h st →
+    store_inv acc_pc fw (restrict_locs R m) (filter (λ kv, kv.1 ∈ R) h) st.
   Proof.
-    move=> HR Hroots [Hpc Hst Ha He Hx]. split=> //=.
+    move=> HR [Hi Hc]. split.
+    - move=> l1 l2 b /restrict_locs_lookup [H1 _] /restrict_locs_lookup [H2 _]. exact: Hi H1 H2.
+    - move=> l b /restrict_locs_lookup [Hl HbR].
+      case: (Hc _ _ Hl) => c [wa [ws [Hn [Hb [Ha Hws]]]]]. exists c, wa, ws.
+      split=> //. split; first by apply/restrict_lookup.
+      split.
+      + apply: repr_val_restrict => // b' Hb'. apply: (HR _ _ _ _ HbR Hb) Hb'. by right; right; left.
+      + apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)).
+        * apply: Forall2_impl; first exact: Hws. move=> v w Hv Hw. exact: repr_val_restrict.
+        * move=> w Hw b' Hb'. apply: (HR _ _ _ _ HbR Hb) Hb'. by right; right; right.
+  Qed.
+
+  Lemma repr_state_restrict m σ s lw R :
+    closed (st_heap σ) R → (∀ w b, w ∈ roots σ lw → word_blk w = Some b → b ∈ R) →
+    repr_state acc_pc fw m σ s → repr_state acc_pc fw (restrict_locs R m) (restrict R σ) s.
+  Proof.
+    move=> HR Hroots [Hpc Hst Ha He Hx Hs]. split=> //=.
     - apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)).
       + apply: Forall2_impl; first exact: Hst.
         case=> [v|cp] w /= Hi Hw; last done.
@@ -130,6 +173,7 @@ Section restrict.
       + move=> w Hw b ?. apply: (Hroots w) => //. by right; right; apply/elem_of_app; left.
     - apply: repr_val_restrict => // b Hb. apply: (Hroots (st_accu σ)) => //. rw /roots. by left.
     - apply: repr_val_restrict => // b Hb. apply: (Hroots (st_env σ)) => //. rw /roots. by right; left.
+    - exact: store_inv_restrict.
   Qed.
 End restrict.
 
@@ -280,22 +324,23 @@ Section concrete.
       the placement of a logical state that represents the same L2 state,
       with the same registers and stack, and a smaller heap; the rooted
       words represent the same values. *)
-  Theorem gc_glue_repr acc_pc fw μ σ C lw C' rs' s :
+  Theorem gc_glue_repr acc_pc fw m μ σ C lw C' rs' s :
     conc μ σ C → wf_ptrs σ lw → gc C (conc_word μ <$> lw) C' rs' →
-    repr_state acc_pc fw σ s →
-    ∃ (μ' : blk → Addr) σ',
+    repr_state acc_pc fw m σ s →
+    ∃ (μ' : blk → Addr) σ' m',
       conc μ' σ' C' ∧ rs' = conc_word μ' <$> lw ∧ wf_ptrs σ' lw ∧
       st_pc σ' = st_pc σ ∧ st_stack σ' = st_stack σ ∧ st_accu σ' = st_accu σ ∧
       st_env σ' = st_env σ ∧ st_extra σ' = st_extra σ ∧ st_heap σ' ⊆ st_heap σ ∧
-      repr_state acc_pc fw σ' s ∧
-      (∀ v w, w ∈ lw → repr_val acc_pc fw (st_heap σ) v w →
-              repr_val acc_pc fw (st_heap σ') v w).
+      m' ⊆ m ∧ repr_state acc_pc fw m' σ' s ∧
+      (∀ v w, w ∈ lw → repr_val acc_pc fw m (st_heap σ) v w →
+              repr_val acc_pc fw m' (st_heap σ') v w).
   Proof.
     move=> HC Hwf Hgc Hr.
     case: (gc_glue _ _ _ _ _ _ HC Hwf Hgc) => f [R [HR [Hroots [HC' Hrs]]]].
-    exists (f ∘ μ), (restrict R σ). do 2 (split; first done).
+    exists (f ∘ μ), (restrict R σ), (restrict_locs R m). do 2 (split; first done).
     split; first exact: wf_ptrs_restrict.
     do 5 (split; first done). split; first exact: restrict_subseteq.
+    split; first exact: restrict_locs_subseteq.
     split; first exact: repr_state_restrict Hroots Hr.
     move=> v w Hw. apply: repr_val_restrict => // b ?. apply: (Hroots w) => //.
     by right; right; apply/elem_of_app; right.
@@ -353,24 +398,24 @@ Qed.
     allocation point, starting from the memory that layout [L] describes,
     produces the memory that [vmlay_set_addr L A] describes, for an address
     map [A] whose domain is the (collected) heap. *)
-Theorem gc_glue_vmlay acc_pc fw (L : Types.vmlay) σ C lw C' rs' s :
+Theorem gc_glue_vmlay acc_pc fw m (L : Types.vmlay) σ C lw C' rs' s :
   conc (Types.addr_of L) σ C → wf_ptrs σ lw →
   gc C (conc_word (Types.addr_of L) <$> lw) C' rs' →
-  repr_state acc_pc fw σ s →
-  ∃ A σ',
+  repr_state acc_pc fw m σ s →
+  ∃ A σ' m',
     let L' := Types.vmlay_set_addr L A in
     conc (Types.addr_of L') σ' C' ∧ rs' = conc_word (Types.addr_of L') <$> lw ∧
     dom A = dom (st_heap σ') ∧ wf_ptrs σ' lw ∧
     st_pc σ' = st_pc σ ∧ st_stack σ' = st_stack σ ∧ st_accu σ' = st_accu σ ∧
     st_env σ' = st_env σ ∧ st_extra σ' = st_extra σ ∧ st_heap σ' ⊆ st_heap σ ∧
-    repr_state acc_pc fw σ' s ∧
-    (∀ v w, w ∈ lw → repr_val acc_pc fw (st_heap σ) v w →
-            repr_val acc_pc fw (st_heap σ') v w).
+    m' ⊆ m ∧ repr_state acc_pc fw m' σ' s ∧
+    (∀ v w, w ∈ lw → repr_val acc_pc fw m (st_heap σ) v w →
+            repr_val acc_pc fw m' (st_heap σ') v w).
 Proof.
   move=> HC Hwf Hgc Hr.
-  case: (gc_glue_repr _ _ _ _ _ _ _ _ _ HC Hwf Hgc Hr)
-    => μ' [σ' [HC' [Hrs [Hwf' Hrest]]]].
-  exists (addr_map μ' (st_heap σ')), σ' => /=.
+  case: (gc_glue_repr _ _ _ _ _ _ _ _ _ _ HC Hwf Hgc Hr)
+    => μ' [σ' [m' [HC' [Hrs [Hwf' Hrest]]]]].
+  exists (addr_map μ' (st_heap σ')), σ', m' => /=.
   have [HC'' Hlw] := conc_ext μ' (Types.addr_of (Types.vmlay_set_addr L (addr_map μ' (st_heap σ'))))
                        σ' C' lw Hwf' (λ b Hb, eq_sym (addr_map_lookup μ' _ b Hb)) HC'.
   split; first done. split; first by rw Hrs.

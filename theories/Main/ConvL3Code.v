@@ -3,7 +3,7 @@
     [vconv.ml] reads the code of a closure ([rocq_is_accumulate_code],
     [rocq_kind_of_closure], [rocq_closure_arity], rocq_values.c:27-60;
     Refine/ConvL3.v). For a closure of a compiled program related to an L1
-    closure ([Sim.vrel]: [vr_clos], [vr_partial]), its code is not
+    closure ([vrel]: [vr_clos], [vr_partial]), its code is not
     ACCUMULATE, its kind is [VCfun] and its arity is the L1 arity. *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
@@ -19,6 +19,7 @@ From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read.
 From VMC.Lambda Require Import Syntax Eval Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 (** ** Opcodes read through [is_op] *)
@@ -145,12 +146,18 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
     rw SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
     move: Hpl; cbn [emit_instr app SimEmit.placed] => -[Hf _].
     exact: fetch_entry_free Hf _ _ _ _ _.
+  case Ecc: (if i is Kclosurecofix _ _ _ _ then true else false).
+    case: i Hi Hnc Ecr Ecc Eg => // nfv init lt lb _ _ _ _ _.
+    rw SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
+    move: Hpl; cbn [emit_instr app SimEmit.placed] => -[Hf _].
+    exact: fetch_entry_free Hf _ _ _ _ _.
   have [d Hd] : exists d, SimEmit.dinstr lpos i = Some d /\ SimEmit.instr_ok i /\
       (SimEmit.step1 (i :: k)).1 = emit_instr i /\ d <> Machine.Irestart /\
       d <> Machine.Iaccumulate /\ (forall n, d <> Machine.Igrab n) /\
       (forall n, d <> Machine.Igrabneg n) /\ (forall n, d <> Machine.Igrabrec n) /\
       (forall n, d <> Machine.Imakeaccu n).
-    destruct i; try (by []); try (by discriminate Eg); try (eexists; by repeat split).
+    destruct i; try (by []); try (by discriminate Eg); try (by discriminate Ecc);
+      try (eexists; by repeat split).
     case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
@@ -265,9 +272,9 @@ End Entry.
 Section Code.
 Variable (ge : glob_env).
 
-Lemma vrel_clos_pos (R : rside) sl h v p info env w :
-  rs_vrel ge R sl v (Values.Vclos (Values.Cpos p) info env) ->
-  rrepr R h (Values.Vclos (Values.Cpos p) info env) w ->
+Lemma vrel_clos_pos (R : rside) sl X h v p info env w :
+  rs_vrel ge R sl (sn_W X) v (Values.Vclos (Values.Cpos p) info env) ->
+  rrepr R X h (Values.Vclos (Values.Cpos p) info env) w ->
   (forall ρ defs i args, v <> Vfix ρ defs i args) ->
   exists ρ n b, v = Vclos ρ n b /\ 0 < n /\
     is_accumulate (rs_prog ge R) p = false /\ kind_of_closure (rs_prog ge R) p = VCfun /\
@@ -385,6 +392,36 @@ inversion Hv; subst; try block_val_absurd.
     rw operand_fetch Ha.
     change (#|_ :: ws|) with (S #|ws|).
     by do 2 (split => //); congr Some; lia.
+- (* vr_cofix_body: the body closure of [mk_cofix_body], the RESTART
+     before the GRAB of the body *)
+  match goal with H : cofix_code _ _ _ _ _ _ _ _ |- _ => rename H into Hcc end.
+  match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
+  match goal with
+  | Hd : nth_error _ _ = Some (?ty, ?bd), Hl : nth_error _ _ = Some ?l,
+    Hdec : decompose_Llam _ = (?ids, _) |- _ =>
+      have [ids' [b' [l' [st [body [st' [mx [Hd' [Hl' [_ [_ [_ [_ [q Hpl]]]]]]]]]]]]]] :=
+        (proj1 (proj2 (proj2 Hcc))) _ _ _ Hd;
+      rw Hdec in Hd'; case: Hd' => ? ?; subst ids' b';
+      rw Hl in Hl'; case: Hl' => ?; subst l'
+  end.
+  have Hlen := Forall2_length Hws.
+  eexists _, n, _; split; first reflexivity. split; first lia.
+  match goal with H : (n + #|vs|)%nat = #|?ids| |- _ => rename H into HN end.
+  match goal with H : nth_error _ _ = Some ?l |- _ =>
+    match type of Hpl with context [add_grab _ l _] => rename l into lb end end.
+  have [Hrs [Hg Ha]] := add_grab_words _ _ _ _ _ _ _ _ Hpl ltac:(lia).
+  have E1 : (prog_lpos ge (rs_lam R) lb - 1 + 1 = prog_lpos ge (rs_lam R) lb)%Z by lia.
+  have E2 : (prog_lpos ge (rs_lam R) lb - 1 + 2 = prog_lpos ge (rs_lam R) lb + 1)%Z by lia.
+  have HR : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) lb - 1) RESTART = true by apply/is_op_fetch.
+  have HG : is_op (rs_prog ge R) (prog_lpos ge (rs_lam R) lb) GRAB = true by apply/is_op_fetch.
+  have HA := is_op_fetch_false _ _ _ ACCUMULATE Hrs ltac:(discriminate).
+  have HG' := is_op_fetch_false _ _ _ GRAB Hrs ltac:(discriminate).
+  have HGR := is_op_fetch_false _ _ _ GRABREC Hg ltac:(discriminate).
+  have HM := is_op_fetch_false _ _ _ MAKEACCU Hg ltac:(discriminate).
+  rw /is_accumulate HA /kind_of_closure HG' HR E1 HGR HM /closure_arity HR E1 HG E2.
+  rw operand_fetch Ha.
+  change (#|_ :: _ :: ws|) with (S (S #|ws|)).
+  by do 2 split => //; congr Some; lia.
 Qed.
 
 End Code.

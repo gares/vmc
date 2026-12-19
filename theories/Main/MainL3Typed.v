@@ -25,7 +25,7 @@
     constant only from the payload of that constant's key, and not from
     the [RelKey n] of the atom table) and [so_fw_code] (foreign
     words are not code pointers), [prog_acc], [prog_int32], the linking of
-    the global constants [so_const_slots] ([Sim.const_slots] at [noslot])
+    the global constants [so_const_slots] ([const_slots] at [noslot])
     and [so_const_gd] ([Slice.const_gd_ok ge]: the global data of the
     constants are not fixpoint values)), [Hmk] (section, [masks_ok Σ]:
     no compiled constant body has a mask, or [Σ] has a constant constructor
@@ -42,7 +42,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec PC
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram Progress.
-From VMC.Repr Require Model.
+From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch Main ConvM HaltingTyped ConvL3Read
@@ -51,6 +51,7 @@ From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst Optimi
   VmEtaCase Ctable CtableSound.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 Section VMConvL3Typed.
@@ -83,8 +84,8 @@ Qed.
     may compare them ([R_vm]: their types are convertible, or both are
     sorts). *)
 Theorem vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
-    ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
+    ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
     (R1 := mk_rside l1 ak1 acc1 fw1 gdp1 stop1 popstop1)
     (R2 := mk_rside l2 ak2 acc2 fw2 gdp2 stop2 popstop2)
@@ -92,42 +93,43 @@ Theorem vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
     (Hside1 : side_ok ge D (ccode Σ) R1) (Hside2 : side_ok ge D (ccode Σ) R2)
     (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
+    (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
-have Hg1 : rgd ge R1 (Model.st_heap σ11) := rgd_rtc ge R1 _ _ Hgd1 Hrun1.
-have Hg2 : rgd ge R2 (Model.st_heap σ12) := rgd_rtc ge R2 _ _ Hgd2 Hrun2.
 exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hmk ge (so_const_gd _ _ _ _ Hside1) (R_vm Σ) (R_vm_vm_inv_of_inv Σ wfΣ Hmono Hinv)
   pb Γ t1 t2 l1 l2
-  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 σ02 σ12 r2
+  ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+  ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2
-  (so_const_slots ge D _ R1 Hside1) (so_const_slots ge D _ R2 Hside2)
-  (so_acc ge D _ R1 Hside1) (so_acc ge D _ R2 Hside2)
+  (so_const_slots_sl ge D _ R1 noslot W1 Hside1) (so_const_slots_sl ge D _ R2 noslot W2 Hside2)
+  Hsto1 Hsto2 (so_acc ge D _ R1 Hside1) (so_acc ge D _ R2 Hside2)
   (so_int32 ge D _ R1 Hside1) (so_int32 ge D _ R2 Hside2) Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2
-  (fun v1 v2 He1 He2 Hr1 Hr2 =>
-     conv3_refines_typed Σ wfΣ Hmk ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ _ v1 v2 Hconv3 Hr1 Hr2
-       Hg1 Hg2 (vready_top Γ t1 T1 l1 v1 Hty1 Htrans1 He1)
+  (fun v1 v2 X1 X2 He1 He2 Hr1 Hr2 =>
+     conv3_refines_typed Σ wfΣ Hmk ge D R1 R2 Hside1 Hside2 Hrtbl _ _ _ _ _ _ X1 X2 v1 v2 Hconv3
+       Hr1.1 Hr2.1 Hr1.2 Hr2.2 (vready_top Γ t1 T1 l1 v1 Hty1 Htrans1 He1)
        (vready_top Γ t2 T2 l2 v2 Hty2 Htrans2 He2))).
 Qed.
 
 (** Two terms with convertible types. *)
 Theorem vm_conv_sound_l3_typed' pb Γ t1 t2 T1 T2 l1 l2
-    ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
+    ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
     (R1 := mk_rside l1 ak1 acc1 fw1 gdp1 stop1 popstop1)
     (R2 := mk_rside l2 ak2 acc2 fw2 gdp2 stop2 popstop2)
@@ -135,35 +137,37 @@ Theorem vm_conv_sound_l3_typed' pb Γ t1 t2 T1 T2 l1 l2
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
     (Hside1 : side_ok ge D (ccode Σ) R1) (Hside2 : side_ok ge D (ccode Σ) R2)
     (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
+    (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 exact (vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
-  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
-  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
+  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   Hty1 Hty2 (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT)
-  Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2 Hside1 Hside2 Hrtbl Hload1 Hload2 Hgd1 Hgd2
+  Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2 Hside1 Hside2 Hrtbl Hsto1 Hsto2 Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv3).
 Qed.
 
 (** Two types, of any sorts: the kernel's call, [vm_conv CUMUL] on the
     inferred and the expected type (kernel/typeops.ml). *)
 Theorem vm_conv_sound_l3_types pb Γ t1 t2 s1 s2 l1 l2
-    ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
-    ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
+    ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+    ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
     (P1 := compile_program ge l1) (P2 := compile_program ge l2)
     (R1 := mk_rside l1 ak1 acc1 fw1 gdp1 stop1 popstop1)
     (R2 := mk_rside l2 ak2 acc2 fw2 gdp2 stop2 popstop2)
@@ -171,27 +175,29 @@ Theorem vm_conv_sound_l3_types pb Γ t1 t2 s1 s2 l1 l2
     (Htrans1 : vm_lambda_of_term Σ (ccode Σ) t1 = Some l1)
     (Htrans2 : vm_lambda_of_term Σ (ccode Σ) t2 = Some l2)
     (Hwf1 : wf_lam #|Γ| l1) (Hwf2 : wf_lam #|Γ| l2)
-    (Hfv1 : fv_loaded ge ak1 l1 (rel_env #|Γ|) envv1)
-    (Hfv2 : fv_loaded ge ak2 l2 (rel_env #|Γ|) envv2)
+    (Hfv1 : fv_loaded ge ak1 W1 l1 (rel_env #|Γ|) envv1)
+    (Hfv2 : fv_loaded ge ak2 W2 l2 (rel_env #|Γ|) envv2)
     (Hside1 : side_ok ge D (ccode Σ) R1) (Hside2 : side_ok ge D (ccode Σ) R2)
     (Hrtbl : forall ci, ge_rtbl ge (ci_ind ci) = Conv.rtbl Σ ci)
-    (Hload1 : Repr.repr_state acc1 fw1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1))
-    (Hload2 : Repr.repr_state acc2 fw2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2))
-    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 (Model.st_heap σ01))
-    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (Model.vm_step_full (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hsto1 : store_invW ge (pg_code P1) (pg_globals P1) (prog_lpos ge l1) ak1 noslot (ccode Σ) W1 sto1)
+    (Hsto2 : store_invW ge (pg_code P2) (pg_globals P2) (prog_lpos ge l2) ak2 noslot (ccode Σ) W2 sto2)
+    (Hload1 : Repr.repr_state acc1 fw1 m1 σ01 (Machine.mkState (Values.Cpos 0) sp1 a1 envv1 x1 sto1))
+    (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
+    (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
+    (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
+    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (Model.vm_step_full (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge R1) (rs_side ge R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
   ∥ pbη pb Σ Γ t1 t2 ∥.
 Proof.
 exact (vm_conv_sound_l3_rvm pb Γ t1 t2 (tSort s1) (tSort s2) l1 l2
-  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 σ01 σ11 r1
-  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 σ02 σ12 r2
+  ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
+  ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   Hty1 Hty2 (R_vm_types Σ Γ t1 t2 s1 s2 Hty1 Hty2)
-  Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2 Hside1 Hside2 Hrtbl Hload1 Hload2 Hgd1 Hgd2
+  Htrans1 Htrans2 Hwf1 Hwf2 Hfv1 Hfv2 Hside1 Hside2 Hrtbl Hsto1 Hsto2 Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv3).
 Qed.
 

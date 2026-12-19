@@ -47,6 +47,14 @@
       frames returning to [accumulate] are not constrained, since nothing
       needs the bound there (ACCUMULATE pops its arguments and a frame).
 
+    - Cofixpoints: CLOSURECOFIX is as CLOSUREREC, SETFIELD pops a word.
+      MAKESWITCHBLOCK and PROJ forcing a cofixpoint enter the closure of
+      its body, an entry, with its [nargs + 1] arguments on the stack and
+      [rocq_extra_args = nargs], above a frame that returns to the SWITCH
+      of the match ([swlbl], a successor of MAKESWITCHBLOCK at its depth),
+      resp. to the PROJ itself; the values of the store are checked as
+      the others ([di_store]).
+
     [depth_table] computes a table by forward sweeps over the code (each
     position's depth is the least bound its predecessors give; position 0
     has depth 0) and [depth_ok] checks it: the soundness theorem only uses
@@ -83,15 +91,18 @@ Definition dle (D : dtable) (qb : Z * Z) : bool :=
     at [p']. *)
 Definition dsuccs (c : code) (i : instr) (p' d : Z) : list (Z * Z) :=
   match i with
-  | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _ | Imakeswitchblock _ _ _ _
+  | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _
   | Iproj _ | Iensurestackcapacity _ | Ioffsetclosure _ | Irestart => [(p', d)]
+  | Imakeswitchblock _ swlbl _ _ => [(p', d); (swlbl, d)]
+  | Isetfield _ => [(p', d - 1)]
   | Ipush | Ipushacc _ | Ipushenvacc _ | Ipushconst _ | Ipushgetglobal _ | Ipushoffsetclosure _ =>
       [(p', d + 1)]
   | Ipushaccmany _ n | Ipushenvaccmany _ n | Ipushfields n => [(p', d + Z.of_nat n)]
   | Ipop n => [(p', d - Z.of_nat n)]
   | Imakeblock n _ => [(p', d - Z.of_nat (n - 1))]
   | Iclosure n lbl => [(p', d - Z.of_nat (n - 1)); (lbl, 1)]
-  | Iclosurerec n _ _ lbls => (p', d - Z.of_nat (n - 1)) :: map (fun l => (l, 1)) lbls
+  | Iclosurerec n _ _ lbls | Iclosurecofix n _ _ lbls =>
+      (p', d - Z.of_nat (n - 1)) :: map (fun l => (l, 1)) lbls
   | Ipush_retaddr ra => [(p', d + 3); (ra, d)]
   | Iapply_short n => [(p', d - Z.of_nat n)]
   | Igrab n => [(p', d + Z.of_nat n); (p' - 3, 1)]
@@ -203,6 +214,7 @@ Record dinv (s : state) : Prop := {
   di_accu : vb (dentry D) (st_accu s);
   di_env : vb (dentry D) (st_env s);
   di_stack : forallb ditem (st_sp s);
+  di_store : forallb (cb (dentry D)) (st_store s);
 }.
 
 (** ** Lemmas *)
@@ -288,45 +300,138 @@ Local Ltac zify_len := rw ?length_app ?length_map ?length_skipn ?length_cons /=.
 Lemma gd_d n v : nth_error gd n = Some v -> vb (dentry D) v.
 Proof. move=> E. exact: (proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E)). Qed.
 
+(** The values of the store. *)
+Lemma accu_args_d σ v args :
+  forallb (cb (dentry D)) σ -> vb (dentry D) v -> accu_args σ v = Some args ->
+  forallb (vb (dentry D)) args.
+Proof.
+move=> Hσ. case: v => //= [cp info [|a fs] //= /andP [_ /andP [_ H]] [<-] //|l _].
+case E: nth_error => [cl|] //= [<-].
+by have /andP [] := proj1 (forallb_forall _ _) Hσ _ (nth_error_In _ _ E).
+Qed.
+
+Lemma closure_words_d σ v cp info fs :
+  forallb (cb (dentry D)) σ -> vb (dentry D) v -> closure_words σ v = Some (cp, info, fs) ->
+  cp_ok (dentry D) cp /\ forallb (vb (dentry D)) fs.
+Proof.
+move=> Hσ. case: v => //= [cp' info' fs' /andP [H1 H2] [<- _ <-] //|l _].
+case E: nth_error => [cl|] // [<- _ <-] /=. split=> //.
+exact: (proj1 (forallb_forall _ _) Hσ _ (nth_error_In _ _ E)).
+Qed.
+
 (** The instructions that pop [rocq_extra_args + 1] arguments and a
     frame. *)
-Lemma dinv_ret args sp1 sp ra e x accu' :
+Lemma dinv_ret args sp1 sp ra e x accu' σ :
   dframes D (map SVal args ++ sp1) -> forallb (ditem D) (map SVal args ++ sp1) ->
   pop_frame sp1 = Some (ra, e, x, sp) ->
   (forallb (vb (dentry D)) args -> vb (dentry D) accu') ->
-  dinv D (mkState ra sp accu' e x).
+  forallb (cb (dentry D)) σ ->
+  dinv D (mkState ra sp accu' e x σ).
 Proof.
-rw dframes_vals ditems_vals => Hfr /andP [Hargs Hs] E Ha.
+rw dframes_vals ditems_vals => Hfr /andP [Hargs Hs] E Ha Hσ.
 case: (pop_frame_d _ _ _ _ _ _ E Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
 constructor=> //=. exact: Ha.
 Qed.
 
-Lemma dinv_accumulate p p0 sp accu env extra s' :
-  dinv D (mkState p sp accu env extra) ->
-  exec c gd Iaccumulate p0 (mkState p sp accu env extra) = Some (Continue s') -> dinv D s'.
+Lemma dinv_accumulate p p0 sp accu env extra σ s' :
+  dinv D (mkState p sp accu env extra σ) ->
+  exec c gd Iaccumulate p0 (mkState p sp accu env extra σ) = Some (Continue s') -> dinv D s'.
 Proof.
-case=> /= _ Hfr Ha He Hs. case: env He => //= cp info fs /andP [Hcp Hfs].
-case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
+case=> /= _ Hfr Ha He Hs Hst.
+case E0: closure_words => [[[cp info] fs]|] //.
+case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] //.
+case E3: alloc_accu => [v σ'] [<-].
 case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
-apply: (dinv_ret _ _ _ _ _ _ _ Hfr Hs E2) => /= Hargs. by rw Hcp forallb_app Hfs Hargs.
+move: Hfr Hs. rw dframes_vals ditems_vals => Hfr /andP [Hargs Hs].
+case: (pop_frame_d _ _ _ _ _ _ E2 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
+have [Hcp Hfs] := closure_words_d _ _ _ _ _ Hst He E0.
+have Hall : forallb (vb (dentry D)) (fs ++ args) by rw forallb_app Hfs Hargs.
+move: E3. rw /alloc_accu. case: (fs ++ args) Hall => [|a l] /=.
+- move=> _ [<- <-]. constructor=> //=. by rw Hcp.
+- move=> /andP [Ha' Hl]. case: is_cofix_atom => -[<- <-]; constructor=> //=.
+  + by rw forallb_app Hst /= /cb /= Ha' Hl.
+  + by rw Hcp Ha' Hl.
+Qed.
+
+(** MAKESWITCHBLOCK and PROJ forcing a cofixpoint. *)
+Lemma dinv_force q ra sp accu env extra σ atom f cp args :
+  dinv D (mkState (Cpos q) sp accu env extra σ) ->
+  at_ok D (Cpos ra) extra (length sp) ->
+  sfield σ accu 2 = Some atom -> field atom 0 = Some f -> code_val f = Some cp ->
+  accu_args σ accu = Some args ->
+  dinv D (mkState cp (SVal accu :: map SVal args ++ frame (Cpos ra) env extra ++ sp)
+            accu f (length args) σ).
+Proof.
+case=> /= _ Hfr Ha He Hs Hst Hra E1 Ef Ec Eargs.
+have Hf : vb (dentry D) f by exact: field_vb (sfield_vb _ _ _ _ _ Hst Ha E1) Ef.
+have Hargs := accu_args_d _ _ _ Hst Ha Eargs.
+constructor=> //=.
+- apply: entry_at Hf Ec _. zify_len. lia.
+- by rw dframes_vals /= Nat2Z.id Nat.sub_0_r.
+- by rw Ha ditems_vals Hargs /= He Hs.
+Qed.
+
+Lemma dinv_closurecofix q p d sp accu env extra σ nvars start typlbls lbls s' :
+  dep D q = Some d -> d + Z.of_nat extra <= Z.of_nat (length sp) ->
+  forallb (dle D) ((p, d - Z.of_nat (nvars - 1)) :: map (fun l => (l, 1)) lbls) ->
+  dinv D (mkState (Cpos q) sp accu env extra σ) ->
+  exec c gd (Iclosurecofix nvars start typlbls lbls) p (mkState (Cpos q) sp accu env extra σ)
+    = Some (Continue s') ->
+  dinv D s'.
+Proof.
+move=> Hdq Hc /= /andP [Hok Hlbl] [/= _ Hfr Ha He Hs Hst]. case: ifP => // _.
+case E: pop_vals => [[fvs sp2]|] // [<-].
+have [Esp Hl] := pop_vals_inv _ _ _ _ E.
+have Hs1 : forallb (ditem D) (if nvars is O then sp else SVal accu :: sp) by case: (nvars) => //=; rw Ha Hs.
+have Hfr1 : dframes D (if nvars is O then sp else SVal accu :: sp) by case: (nvars).
+have Hl1 : length (if nvars is O then sp else SVal accu :: sp) = (length sp + (if nvars is O then 0 else 1))%nat
+  by case: (nvars) => /=; lia.
+move: Hs1 Hfr1 Hl1. rw Esp dframes_vals ditems_vals => /andP [Hfvs Hs2] Hfr2 Hl1.
+constructor=> //=.
++ apply: dle_at Hok _. move: Hl1. zify_len. case: (nvars) Hl => [|k] Hl /=; lia.
++ rw forallb_app Hst /=.
+  set cenv := _ ++ _.
+  have : forallb (vb (dentry D)) cenv.
+  { rw /cenv !forallb_app Hfvs /= !andbT. by elim: (seq _ _). }
+  move: cenv => cenv Hcenv.
+  elim: (lbls) Hlbl => //= l ls IH /andP [H1 /IH ->]. move: H1. rw /cb /dle /dentry /=.
+  case: dep => [d3|] // ->. by rw Hcenv.
+Qed.
+
+Lemma dinv_setfield q p d sp accu env extra σ n s' :
+  dep D q = Some d -> d + Z.of_nat extra <= Z.of_nat (length sp) ->
+  dle D (p, d - 1) ->
+  dinv D (mkState (Cpos q) sp accu env extra σ) ->
+  exec c gd (Isetfield n) p (mkState (Cpos q) sp accu env extra σ) = Some (Continue s') ->
+  dinv D s'.
+Proof.
+move=> Hdq Hc Hok [/= _ Hfr Ha He Hs Hst].
+case: accu Ha => // l _. case: n => [|[|[|n]]] //. case: sp Hc Hfr Hs => [|[a|ra] sp] //= Hc Hfr /andP [Hva Hs].
+case E: set_atom => [σ'|] // [<-].
+constructor=> //=; first by apply: dle_at Hok _; lia.
+move: E. rw /set_atom. case E: nth_error => [cl|] // [<-].
+have /andP [_ Hcl] := proj1 (forallb_forall _ _) Hst _ (nth_error_In _ _ E).
+move: Hst. rw -{1}(firstn_skipn l σ) !forallb_app => /andP [-> Hsk] /=.
+rw /cb /= Hva Hcl /=. move: Hsk. rw -{1}(firstn_skipn 1 (skipn l σ)) forallb_app skipn_skipn => /andP [_].
+by rw Nat.add_1_l.
 Qed.
 
 Lemma dinv_step s i p s' :
   pam_ok c s -> dinv D s ->
   decode c (st_pc s) = Some (i, p) -> exec c gd i p s = Some (Continue s') -> dinv D s'.
 Proof.
-case: s => pc sp accu env extra Hpam Hinv Hd Hex.
-case: (Hinv) => /= Hpc Hfr Ha He Hs.
+case: s => pc sp accu env extra σ Hpam Hinv Hd Hex.
+case: (Hinv) => /= Hpc Hfr Ha He Hs Hst.
 case: pc Hpam Hinv Hd Hex Hpc => [q|] Hpam Hinv Hd Hex Hpc; last first.
 { case: Hd => Ei Ep; subst i p. exact: dinv_accumulate Hinv Hex. }
 case: Hpc => d [Hdq Hc]. cbn [st_pc] in Hd. have := dtable_ok_dep _ _ _ _ Htab Hdq. rw /dep_ok Hdq Hd => /andP [/Z.leb_le Hd0 /andP [Hside Hok]].
 have {}Hpam : forall first size p', decode c (Cpos q) = Some (Ipushaccmany first size, p') ->
     Forall (fun it => exists v, it = SVal v) (skipn (first + 1 - size) (firstn first sp)) := Hpam.
 clear Hinv.
-have Hsw : forall nc nb, exec c gd (Iswitch nc nb) p (mkState (Cpos q) sp accu env extra) = Some (Continue s') ->
+have Hsw : forall nc nb, exec c gd (Iswitch nc nb) p (mkState (Cpos q) sp accu env extra σ) = Some (Continue s') ->
     0 <= nc -> 0 <= nb ->
     exists idx ofs, 0 <= idx < nc + nb /\ fetch c (p + idx) = Some ofs /\
-      s' = mkState (Cpos (p + ofs)) sp accu env extra.
+      s' = mkState (Cpos (p + ofs)) sp accu env extra σ.
 { move=> nc nb Hx Hnc Hnb. exact: exec_switch Hnc Hnb Hx. }
 case: i Hd Hex Hside Hok => /=.
 (* Iacc *)
@@ -429,7 +534,7 @@ case: i Hd Hex Hside Hok => /=.
   + case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
     move=> _ /andP [_ /andP [Hok3 _]].
     case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
-    apply: (dinv_ret _ _ _ _ _ _ _ Hfr Hs E2) => /= Hargs.
+    apply: (dinv_ret _ _ _ _ _ _ _ _ Hfr Hs E2 _ Hst) => /= Hargs.
     move: Hok3. rw /dle /dentry /=. case: dep => [d3|] // ->. by rw He Hargs.
 (* Igrabneg *)
 - move=> n Hd [<-] _ /andP [Hok _]. constructor=> //=. apply: dle_at Hok _. lia.
@@ -469,8 +574,8 @@ case: i Hd Hex Hside Hok => /=.
   constructor=> //=; [|by rw dframes_vals|by rw ditems_vals (fields_from_vb _ _ _ _ _ Ha E) Hs].
   apply: dle_at Hok _. zify_len. lia.
 (* Igetfield *)
-- move=> n Hd. case E: field => [v|] // [<-] _ /andP [Hok _].
-  constructor=> //=; [apply: dle_at Hok _; lia | exact: field_vb Ha E].
+- move=> n Hd. case E: sfield => [v|] // [<-] _ /andP [Hok _].
+  constructor=> //=; [apply: dle_at Hok _; lia | exact: (sfield_vb _ _ _ _ _ Hst Ha E)].
 (* Iensurestackcapacity *)
 - move=> sz Hd [<-] _ /andP [Hok _]. constructor=> //=. apply: dle_at Hok _. lia.
 (* Iconst *)
@@ -486,11 +591,20 @@ case: i Hd Hex Hside Hok => /=.
   constructor=> //=; [apply: dle_at Hok _; lia | exact: gd_d E | by rw Ha Hs].
 (* Iaccumulate *)
 - move=> Hd Hx _ _. clear Hsw.
-  have Hi : dinv D (mkState (Cpos q) sp accu env extra) by split=> //; exists d.
-  exact: (dinv_accumulate (Cpos q) _ sp accu env extra _ Hi Hx).
+  have Hinv0 : dinv D (mkState (Cpos q) sp accu env extra σ) by split=> //; exists d.
+  exact: (dinv_accumulate (Cpos q) _ sp accu env extra σ _ Hinv0 Hx).
 (* Imakeswitchblock *)
-- move=> typlbl swlbl annot sz Hd. case E1: field => [atom|] //. case E2: tag_of => [t|] //.
-  case: orb => //. case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] _ /andP [Hok _].
+- move=> typlbl swlbl annot sz Hd. case E1: sfield => [atom|] //. case E2: tag_of => [t|] //.
+  have Hinv0 : dinv D (mkState (Cpos q) sp accu env extra σ) by split=> //; exists d.
+  case: ifP => _.
+  { case Ef: field => [f|] //. case Ec: code_val => [cp|] //. case Eargs: accu_args => [args|] //.
+    move=> [<-] _ /andP [_ /andP [Hsl _]].
+    apply: (dinv_force _ _ _ _ _ _ _ _ _ _ _ Hinv0 _ E1 Ef Ec Eargs). apply: dle_at Hsl _. lia. }
+  case: ifP => _.
+  { case Ef: field => [res|] // [<-] _ /andP [_ /andP [Hsl _]].
+    constructor=> //=; first by apply: dle_at Hsl _; lia.
+    exact: field_vb (sfield_vb _ _ _ _ _ Hst Ha E1) Ef. }
+  case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] _ /andP [Hok _].
   constructor=> //=; first by apply: dle_at Hok _; lia.
   have Ha' := gd_d _ _ E3.
   by rw Ha Ha' He (saved_stack_d _ _ _ _ _ Hs E4).
@@ -499,11 +613,21 @@ case: i Hd Hex Hside Hok => /=.
 (* Imakeaccu *)
 - move=> n Hd. case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-] _ _.
   case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
-  apply: (dinv_ret _ _ _ _ _ _ _ Hfr Hs E2) => /= ->. done.
+  apply: (dinv_ret _ _ _ _ _ _ _ _ Hfr Hs E2 _ Hst) => /= ->. done.
 (* Iproj *)
-- move=> n Hd. case: ifP => _.
-  + case E1: field => [atom|] //. case E2: tag_of => [t|] //.
-    case: orb => // -[<-] _ /andP [Hok _].
+- move=> n Hd. have Eq := decode_proj _ _ _ _ Hd.
+  have Hinv0 : dinv D (mkState (Cpos q) sp accu env extra σ) by split=> //; exists d.
+  case: ifP => _.
+  + case E1: sfield => [atom|] //. case E2: tag_of => [t|] //.
+    case: ifP => _.
+    { case Ef: field => [f|] //. case Ec: code_val => [cp|] //. case Eargs: accu_args => [args|] //.
+      move=> [<-] _ _. rw Eq.
+      apply: (dinv_force _ _ _ _ _ _ _ _ _ _ _ Hinv0 _ E1 Ef Ec Eargs). by exists d. }
+    case: ifP => _.
+    { case Ef: field => [res|] // [<-] _ _.
+      constructor=> //=; first by rw Eq; exists d.
+      exact: field_vb (sfield_vb _ _ _ _ _ Hst Ha E1) Ef. }
+    move=> -[<-] _ /andP [Hok _].
     constructor=> //=; first by apply: dle_at Hok _; lia.
     by rw Ha.
   + case E: field => [v|] // [<-] _ /andP [Hok _].
@@ -542,7 +666,7 @@ case: i Hd Hex Hside Hok => /=.
     move=> _ /andP [_ /andP [_ Hok3]].
     case: n Hd Hn Hok3 => [|n] Hd Hn; first lia. move=> /andP [Hok3 _].
     case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
-    apply: (dinv_ret _ _ _ _ _ _ _ Hfr Hs E2) => /= Hargs.
+    apply: (dinv_ret _ _ _ _ _ _ _ _ Hfr Hs E2 _ Hst) => /= Hargs.
     move: Hok3. rw /dle /dentry /=. case: dep => [d3|] // ->. by rw He Hargs.
 (* Ioffsetclosure *)
 - move=> n Hd. case E: offset_closure => [v|] // [<-] _ /andP [Hok _].
@@ -550,6 +674,14 @@ case: i Hd Hex Hside Hok => /=.
 (* Ipushoffsetclosure *)
 - move=> n Hd. case E: offset_closure => [v|] // [<-] _ /andP [Hok _].
   constructor=> //=; [apply: dle_at Hok _; lia | exact: offset_closure_vb He E | by rw Ha Hs].
+(* Iclosurecofix *)
+- move=> nv start tl lbls Hd Hx _ Hok.
+  have Hinv0 : dinv D (mkState (Cpos q) sp accu env extra σ) by split=> //; exists d.
+  exact: (dinv_closurecofix _ _ _ _ _ _ _ _ _ _ _ _ _ Hdq Hc Hok Hinv0 Hx).
+(* Isetfield *)
+- move=> n Hd Hx _ /andP [Hok _].
+  have Hinv0 : dinv D (mkState (Cpos q) sp accu env extra σ) by split=> //; exists d.
+  exact: (dinv_setfield _ _ _ _ _ _ _ _ _ _ Hdq Hc Hok Hinv0 Hx).
 (* Istop *)
 - done.
 Qed.
@@ -591,8 +723,8 @@ Lemma dinv_init s :
   depth_ok c gd -> nocode s -> st_pc s = Cpos 0 -> (st_extra s <= length (st_sp s))%nat ->
   dinv (depth_table c) s.
 Proof.
-rw /depth_ok => /andP [_ H0]. case: s => pc sp accu env extra [/= Ha [He Hs]] /= -> Hx.
-constructor=> /=.
+rw /depth_ok => /andP [_ H0]. case: s => pc sp accu env extra σ [/= Ha [He [Hs Hσ]]] /= -> Hx.
+constructor=> /=; last by elim: σ Hσ => //= cl σ IH /andP [/(cb_mono (dentry (depth_table c))) -> /IH].
 - move: H0. rw /at_ok. case E: dep => [d|] // /Z.leb_le Hd. exists d. split=> //. lia.
 - elim: sp Hs {Hx} => [|[v|[q|]] sp IH] //=; first by move=> /andP [_ H]; exact: IH H.
   move=> H. split; [by rw /at_ok | exact: IH H].

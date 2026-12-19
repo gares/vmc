@@ -4,8 +4,10 @@
 # tools/difftest/, then runs the corpus files (default: tools/difftest/corpus/*.v).
 # Each test prints EXACT, OK (equal after the listed normalisations),
 # SKIP (outside the model's IR) or DIFF for the code, and the comparison of
-# the optimiser port with Genlambda.optimize; the run fails if there is any
-# DIFF.
+# the optimiser port with Genlambda.optimize; a term with a cofixpoint also
+# gets a [translation] verdict (the model's own translation of the
+# unexpanded term: EXACT, OK, OUTSIDE, KNOWN or DIFF). The run fails if
+# there is any DIFF.
 # Usage: scripts/difftest.sh [-v] [corpus.v ...]   (-v: listings of every test)
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

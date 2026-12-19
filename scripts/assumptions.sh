@@ -22,7 +22,9 @@ verbose=0; [ "${1:-}" = -v ] && verbose=1
 theorems='
 Main.Slice            slice_theorem_full
 Main.SliceSafe        vm_safe_full_compiled
+Main.SliceSafe        vm_safe_co_compiled
 Main.Main             side_pre
+Main.Main             side_pre_co
 Main.Main             vm_conv_sound
 Main.HaltingTyped     vm_conv_sound_m_halting_typed
 Main.MainL3           vm_conv_sound_l3

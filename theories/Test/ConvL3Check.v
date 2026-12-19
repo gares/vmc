@@ -29,24 +29,31 @@
       ([sideops]): the fresh variables [val_of_rel k .. k + m - 1], the
       allocation of a block, and one run of the interpreter from the
       state [conv3] builds ([apply_st], [type_st], [apply_switch3]'s
-      frames, [fixtype_st]), and the position of a [MAKEACCU n] code
-      fragment. In the test these are [Vmvalues.val_of_rel],
-      [Obj.new_block] (writing raw code pointers in closures, as
-      [rocq_set_bytecode_field] does), vm.ml's stack set-up plus
-      [interprete], and [Vmvalues.mkAccuCode n]; in the soundness theorem
-      they are assumed to produce what [fresh_ok] and [run3] relate
+      frames, [fixtype_st], also for the types of a block of cofixpoints),
+      the position of a [MAKEACCU n] code fragment, and the position of
+      the static [accumulate] code ([so_accumulate], the code of the
+      accumulator [mk_cofix_body] makes). In the test these are
+      [Vmvalues.val_of_rel], [Obj.new_block] (writing raw code pointers in
+      closures, as [rocq_set_bytecode_field] does), vm.ml's stack set-up
+      plus [interprete], [Vmvalues.mkAccuCode n], and the code pointer of a
+      fresh variable; in the soundness theorem they are assumed to produce
+      what [fresh_ok] and [run3] relate, and [so_accumulate] to be [sd_acc]
       ([oracles_ok]); the checker checks the [MAKEACCU n] fragment itself
-      with [so_code].
+      with [so_code]. The soundness theorem also assumes that [dec_rel]
+      decodes the same level in a heap that extends the one it read
+      ([dec_rel_mono]): [mk_cofix_body3] holds the fresh variables in the
+      heap of the copy, allocated after them.
 
     So the checker itself does what [conv3] does with words: the readings
     ([whd_val3], [whd_accu3], [closure_arity3], [read_switch],
-    [read_annot], [read_fix]), the case analysis, and the construction of
-    each re-entry ([apply_fresh3], [apply_whd3], [branch_arg3], the choice
-    of [apply_switch3]'s frame by the decoded [tailcall], the branches in
-    the order of the decoded [rtbl], [check_fix], [mk_fix_body3]'s copy
-    and body closures); only the runs of the interpreter, the fresh
-    variables, the block allocations and the [MAKEACCU] fragments are the
-    oracles'.
+    [read_annot], [read_fix], [read_cofix], [current_cofix3]), the case
+    analysis, and the construction of each re-entry ([apply_fresh3],
+    [apply_whd3], [branch_arg3], the choice of [apply_switch3]'s frame by
+    the decoded [tailcall], the branches in the order of the decoded
+    [rtbl], [check_fix], [mk_fix_body3]'s copy and body closures,
+    [mk_cofix_body3]'s copy, atom and accumulator for each body); only the
+    runs of the interpreter, the fresh variables, the block allocations and
+    the [MAKEACCU] fragments are the oracles'.
 
     ** Results
 
@@ -54,7 +61,8 @@
     where [vconv.ml] raises [NotConvertible]: different integers, tags,
     sizes, atoms, stack shapes or relocation tables), [VStuck why] (no
     rule of [conv3] applies: a word [conv3] does not read, e.g. a
-    cofixpoint; an arity [decompose_vfun2] asserts against; an atom payload
+    cofixpoint under a zipper, or a block of cofixpoints [read_cofix] does
+    not read; an arity [decompose_vfun2] asserts against; an atom payload
     outside the fragment; an oracle failure; out of fuel). As in
     [vconv.ml], the comparisons run left to right and the first one that
     is not [VConv] gives the result. *)
@@ -211,6 +219,21 @@ Definition relaccu_c (code : Z → option Z) (w : word) (c : Z) : option whd3 :=
   | None => None
   end.
 
+(** [wv_cofix]: the fields after the code pointer of an accumulator whose
+    atom (field 2) has tag [cofix_tag] or [cofix_evaluated_tag]: the
+    closure of the body (field 0 of the atom) and the arguments (fields
+    from 3). *)
+Definition cofix_accu_c (h : H) (fs' : list word) : option (word * list word) :=
+  match fs' with
+  | _ :: WPtr ba :: args =>
+      match look h ba with
+      | Some (Block t (cf :: _)) =>
+          if (t =? Atom_cofix_tag) || (t =? Atom_cofixevaluated_tag) then Some (cf, args) else None
+      | _ => None
+      end
+  | _ => None
+  end.
+
 (** [whd_val3]. *)
 Definition whd_val_c (code : Z → option Z) (n : nat) (h : H) (w : word) : option whd3 :=
   match w with
@@ -225,9 +248,13 @@ Definition whd_val_c (code : Z → option Z) (n : nat) (h : H) (w : word) : opti
             match fs with
             | WCode c :: fs' =>
                 if is_opc code c ACCUMULATE then
-                  match whd_accu_c n h w [] with
-                  | Some (a, stk) => Some (W3accu w a stk)
-                  | None => None
+                  match cofix_accu_c h fs' with
+                  | Some (cf, args) => Some (W3cofix w cf (cofix_args args))
+                  | None =>
+                      match whd_accu_c n h w [] with
+                      | Some (a, stk) => Some (W3accu w a stk)
+                      | None => None
+                      end
                   end
                 else
                   match kind_of_closure_c code c with
@@ -386,7 +413,68 @@ Definition read_fix_c (h : H) (f : word) : option fixblk :=
   | None => None
   end.
 
+(** The closures of the bodies of the cofixpoints [j .. j + m - 1] of the
+    closure of fields [fs] ([get_fcofix]: [whd_val] of field [j + 2]). *)
+Fixpoint cofix_bodies_c (code : Z → option Z) (n : nat) (h : H) (fs : list word) (j m : nat)
+    : option (list word) :=
+  match m with
+  | 0%nat => Some []
+  | S m =>
+      match fs !! (j + 2)%nat, cofix_bodies_c code n h fs (S j) m with
+      | Some a, Some cfs =>
+          match whd_val_c code n h a with
+          | Some (W3cofix _ cfj _) => Some (cfj :: cfs)
+          | _ => None
+          end
+      | _, _ => None
+      end
+  end.
+
+(** [read_cofix]: the fields of the closure [cf], the code pointers of its
+    type vector, the closures of the bodies. *)
+Definition read_cofix_c (code : Z → option Z) (n : nat) (h : H) (cf : word)
+    : option (list word * list Z * list word) :=
+  match cf with
+  | WPtr b =>
+      match look h b with
+      | Some (Block t fs) =>
+          if bool_decide (t = Closure_tag) then
+            match last fs with
+            | Some (WPtr tv) =>
+                match look h tv with
+                | Some (Block tg tws) =>
+                    if bool_decide (tg = Abstract_tag) then
+                      match codes_c tws with
+                      | Some tcs =>
+                          match cofix_bodies_c code n h fs 0 (length tcs) with
+                          | Some cfs => Some (fs, tcs, cfs)
+                          | None => None
+                          end
+                      | None => None
+                      end
+                    else None
+                | None => None
+                end
+            | _ => None
+            end
+          else None
+      | None => None
+      end
+  | _ => None
+  end.
+
 End Readers.
+
+Local Instance word_eq_dec : EqDecision word.
+Proof. solve_decision. Defined.
+
+(** [current_cofix3]: the first position of [cf] in [cfs] (OCaml's
+    physical equality on the closures is the equality of words). *)
+Fixpoint current_cofix_c (cf : word) (cfs : list word) : option nat :=
+  match cfs with
+  | [] => None
+  | cf' :: cfs => if bool_decide (cf' = cf) then Some 0%nat else S <$> current_cofix_c cf cfs
+  end.
 
 (** [check_fix]'s recursive arguments: the operands of the GRABREC of the
     functions, pairwise equal. *)
@@ -421,6 +509,8 @@ Inductive stuck :=
 | SDec                 (** an atom payload outside the fragment *)
 | SSwitch (z : word)   (** a switch record or annotation [conv3] cannot read *)
 | SFix (f : word)      (** a block of fixpoints [read_fix] cannot read *)
+| SCofix (cf : word)   (** a cofixpoint [read_cofix] cannot read, or whose closure is not
+                           among the bodies of its block ([current_cofix]) *)
 | SOracle.             (** a re-entry failed *)
 
 Inductive verdict := VConv | VNot | VStuck (why : stuck).
@@ -436,6 +526,9 @@ Definition vseq (v : verdict) (e : unit → verdict) : verdict :=
     fragment. *)
 Record sideops {H : Type} := mk_sideops {
   so_code : Z → option Z;
+  (** the position of the static [accumulate] code ([sd_acc]), for the
+      accumulator [mk_cofix_body] makes *)
+  so_accumulate : Z;
   (** [val_of_rel k .. val_of_rel (k + m - 1)] *)
   so_fresh : H → nat → nat → option (H * list word);
   (** a new block of tag [t] and fields [ws] *)
@@ -486,12 +579,13 @@ Definition apply_whd_c (O : sideops H) (h : H) (k : nat) (d : whd3) : option (H 
   | W3fun f => apply_fresh_c O h f k 1
   | W3accu w _ _ => apply_fresh_c O h w k 1
   | W3fix w _ _ => apply_fresh_c O h w k 1
+  | W3cofix w _ _ => apply_fresh_c O h w k 1
   | _ => None
   end.
 
 (** The kinds [apply_whd] applies. *)
 Definition eta_ok (d : whd3) : bool :=
-  match d with W3fun _ | W3accu _ _ _ | W3fix _ _ _ => true | _ => false end.
+  match d with W3fun _ | W3accu _ _ _ | W3fix _ _ _ | W3cofix _ _ _ => true | _ => false end.
 
 (** [cw3_eta] (vconv.ml:117-119), when exactly one side is a function:
     both sides applied to the fresh variable [k], the results compared by
@@ -589,6 +683,47 @@ Definition mk_fix_body_c (Op : sideops H) (h : H) (k : nat) (r : fixblk) : optio
   | None => None
   end.
 
+(** [mk_cofix_body3]: for the body of code [c] of the closure of fields
+    [fs] of a block of [ndef] cofixpoints, the copy of the closure whose
+    fields [2 .. ndef + 1] are the fresh variables [k .. k + ndef - 1] and
+    whose code pointer is [c], the atom [Obj.new_block cofix_tag 1], the
+    accumulator [obj_of_atom atom], then the copy applied to the
+    accumulator. *)
+Definition mk_cofix_body_c (Op : sideops H) (h : H) (k : nat) (fs : list word) (ndef : nat) (c : Z)
+    : option (H * word) :=
+  match so_fresh Op h k ndef with
+  | Some (h0, rels) =>
+      match so_alloc Op h0 Closure_tag (WCode c :: take 1 (drop 1 fs) ++ rels ++ drop (2 + ndef) fs) with
+      | Some (h1, WPtr be) =>
+          match so_alloc Op h1 Atom_cofix_tag [WInt 0] with
+          | Some (h2, WPtr bat) =>
+              match so_alloc Op h2 Closure_tag [WCode (so_accumulate Op); WInt 2; WPtr bat] with
+              | Some (h3, WPtr bs) => so_apply Op h3 c (WPtr be) [WPtr bs]
+              | _ => None
+              end
+          | _ => None
+          end
+      | _ => None
+      end
+  | None => None
+  end.
+
+(** The bodies of a block of cofixpoints, each built and run from [h]. *)
+Fixpoint cofix_runs_c (Op : sideops H) (h : H) (k : nat) (fs : list word) (ndef : nat) (cfs : list word)
+    : option (list (H * word)) :=
+  match cfs with
+  | [] => Some []
+  | cfj :: cfs =>
+      match code_of_c look h cfj with
+      | Some c =>
+          match mk_cofix_body_c Op h k fs ndef c, cofix_runs_c Op h k fs ndef cfs with
+          | Some r, Some rs => Some (r :: rs)
+          | _, _ => None
+          end
+      | None => None
+      end
+  end.
+
 (** [branch_arg3]. *)
 Definition branch_arg_c (O : sideops H) (h : H) (k : nat) (tag ar : Z) : option (H * word) :=
   if ar =? 0 then Some (h, WInt tag)
@@ -634,6 +769,10 @@ with cwhd (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (d1 : whd3) (h2 : H) (d2 :
       | W3fix _ f1 None, W3fix _ f2 None => cfix n k h1 f1 h2 f2
       | W3fix _ f1 (Some a1), W3fix _ f2 (Some a2) =>
           if (length a1 =? length a2)%nat then vseq (cfix n k h1 f1 h2 f2) (λ _, cargs n k h1 a1 h2 a2)
+          else VNot
+      | W3cofix _ cf1 None, W3cofix _ cf2 None => ccofix n k h1 cf1 h2 cf2
+      | W3cofix _ cf1 (Some a1), W3cofix _ cf2 (Some a2) =>
+          if (length a1 =? length a2)%nat then vseq (ccofix n k h1 cf1 h2 cf2) (λ _, cargs n k h1 a1 h2 a2)
           else VNot
       | _, _ => eta_c h1 d1 h2 d2 k (λ h1' r1 h2' r2, cv n Conv (S k) h1' r1 h2' r2)
       end
@@ -771,6 +910,34 @@ with cfix (n k : nat) (h1 : H) (f1 : word) (h2 : H) (f2 : word) {struct n} : ver
       end
   end
 
+(** [conv_cofix3]: [check_cofix] (the same position, the same number of
+    cofixpoints), the types and the bodies run on each side
+    ([reduce_cofix]), then the types compared at [k], then the bodies at
+    [k + n]. *)
+with ccofix (n k : nat) (h1 : H) (cf1 : word) (h2 : H) (cf2 : word) {struct n} : verdict :=
+  match n with
+  | O => VStuck SFuel
+  | S n =>
+      match read_cofix_c look (so_code O1) n h1 cf1, read_cofix_c look (so_code O2) n h2 cf2 with
+      | Some (fs1, tcs1, cfs1), Some (fs2, tcs2, cfs2) =>
+          match current_cofix_c cf1 cfs1, current_cofix_c cf2 cfs2 with
+          | Some i1, Some i2 =>
+              if (i1 =? i2)%nat && (length tcs1 =? length tcs2)%nat then
+                match fix_types_c O1 h1 cf1 tcs1, cofix_runs_c O1 h1 k fs1 (length tcs1) cfs1,
+                      fix_types_c O2 h2 cf2 tcs2, cofix_runs_c O2 h2 k fs2 (length tcs2) cfs2 with
+                | Some tys1, Some bds1, Some tys2, Some bds2 =>
+                    vseq (ctys n k tys1 tys2) (λ _, ctys n (k + length tcs1) bds1 bds2)
+                | _, _, _, _ => VStuck SOracle
+                end
+              else VNot
+          | None, _ => VStuck (SCofix cf1)
+          | _, None => VStuck (SCofix cf2)
+          end
+      | None, _ => VStuck (SCofix cf1)
+      | _, None => VStuck (SCofix cf2)
+      end
+  end
+
 (** [conv_tys3]. *)
 with ctys (n k : nat) (tys1 tys2 : list (H * word)) {struct n} : verdict :=
   match n with
@@ -813,6 +980,10 @@ Context (ind_eqb : inductive → inductive → bool) (sort_convb : conv_pb → s
 Hypothesis const_eqb_sound : ∀ c1 c2, const_eqb c1 c2 = true → c1 = c2.
 Hypothesis ind_eqb_sound : ∀ i1 i2, ind_eqb i1 i2 = true → i1 = i2.
 Hypothesis sort_convb_sound : ∀ pb s1 s2, sort_convb pb s1 s2 = true → sort_conv pb s1 s2.
+(** The decoder of a variable reads the heap: a heap that extends it
+    decodes the same level (the copy [mk_cofix_body3] allocates holds fresh
+    variables made before it). *)
+Hypothesis dec_rel_mono : ∀ h h' p n, h ⊆ h' → dec_rel D h p = Some n → dec_rel D h' p = Some n.
 
 Definition lookup_heap (h : heap) (b : blk) : option block := h !! b.
 
@@ -825,6 +996,7 @@ Definition lookup_heap (h : heap) (b : blk) : option block := h !! b.
     gives. *)
 Record oracles_ok (S : side) (O : sideops heap) : Prop := {
   ok_code : so_code O = operand (sd_prog S);
+  ok_accumulate : so_accumulate O = sd_acc S;
   ok_fresh : ∀ h k m h0 ws,
     so_fresh O h k m = Some (h0, ws) → h ⊆ h0 ∧ fresh_ok D S h0 k ws ∧ length ws = m;
   ok_alloc : ∀ h t ws h' w,
@@ -905,7 +1077,14 @@ Proof.
       * subst t. case: fs Hb => [|w0 fs] Hb //; case: w0 Hb => // c Hb.
         have Hco : code_of h (WPtr b) = Some c by rw /= Hb bool_decide_true.
         case Ha: (is_opc _ c ACCUMULATE).
-        -- case Hw: (whd_accu_c _ _ _ _ _) => [[a stk]|] //=; move=> [<-].
+        -- case Hcf: (cofix_accu_c _ h fs) => [[cf args]|].
+           { move=> [<-]. move: Hcf. rw /cofix_accu_c /lookup_heap.
+             case: fs Hb {Hco} => [|f1 [|[] // ba args']] Hb //.
+             case Hba: (h !! ba) => [[t [|cf' fa]]|] //.
+             case: ifP => // /orP Ht [<- <-].
+             apply: wv_cofix; [exact: Hb|exact: Ha|exact: Hba|].
+             by case: Ht => /Z.eqb_spec ->; [left|right]. }
+           case Hw: (whd_accu_c _ _ _ _ _) => [[a stk]|] //=; move=> [<-].
            apply: wv_accu; [exact: Hb|exact: Ha|exact: whd_accu_c_sound Hw].
         -- case Hk: (kind_of_closure_c _ c).
            ++ move=> [<-]. apply: wv_fun; [exact: Hb|exact: Ha|exact: Hk].
@@ -1088,6 +1267,109 @@ Proof.
   - apply: lookup_weaken Hs. exact: lookup_insert_eq.
 Qed.
 
+(** *** Blocks of cofixpoints *)
+
+Lemma cofix_bodies_c_sound Sd (O : sideops heap) n h fs j m cfs :
+  so_code O = operand (sd_prog Sd) →
+  cofix_bodies_c lookup_heap (so_code O) n h fs j m = Some cfs →
+  length cfs = m ∧ ∀ i cfi, cfs !! i = Some cfi →
+    ∃ a w o, fs !! (j + i + 2)%nat = Some a ∧ whd_val3 Sd h a (W3cofix w cfi o).
+Proof.
+  move=> Hc. elim: m j cfs => [|m IH] j cfs /=; first by move=> [<-].
+  case E: (fs !! (j + 2)%nat) => [a|] //.
+  case R: (cofix_bodies_c _ _ n h fs (S j) m) => [cfs'|] //.
+  case W: (whd_val_c _ _ n h a) => [d|] //. case: d W => // w cfj o W [<-].
+  have [Hl Hi] := IH _ _ R. split; first by rw /= Hl.
+  case=> [|i] cfi /=.
+  - move=> [<-]. exists a, w, o. rw Nat.add_0_r. split; [exact: E|exact: whd_val_c_sound Hc W].
+  - move=> /Hi. by have -> : (j + S i = S j + i)%nat by lia.
+Qed.
+
+Lemma read_cofix_c_sound S (O : sideops heap) n h cf fs tcs cfs :
+  so_code O = operand (sd_prog S) →
+  read_cofix_c lookup_heap (so_code O) n h cf = Some (fs, tcs, cfs) → read_cofix S h cf fs tcs cfs.
+Proof.
+  move=> Hc. case: cf => [?|b|?|?|?|??] //. rw /read_cofix_c /lookup_heap.
+  case Hb: (h !! b) => [[t fs']|] //. case_bool_decide as Ht => //; subst t.
+  case L: (last fs') => [[] // tv|] //.
+  case Htv: (h !! tv) => [[tg tws]|] //. case_bool_decide as Htg => //; subst tg.
+  case C: (codes_c tws) => [tcs'|] //.
+  case B: (cofix_bodies_c _ _ n h fs' 0 _) => [cfs'|] // [<- <- <-].
+  have [Hl Hi] := cofix_bodies_c_sound _ _ _ _ _ _ _ _ Hc B.
+  apply: rcofix; [done|exact: Hb|exact: L|by rw -(codes_c_sound _ _ C)|exact: Hl|].
+  move=> j cfj /Hi. by rw Nat.add_0_l.
+Qed.
+
+Lemma current_cofix_c_sound cf cfs i : current_cofix_c cf cfs = Some i → current_cofix3 cf cfs i.
+Proof.
+  elim: cfs i => [|cf' cfs IH] i //=.
+  case_bool_decide as E.
+  - move=> [<-]. subst cf'. split => // j Hj. lia.
+  - case R: (current_cofix_c cf cfs) => [i'|] //= [<-]. have [Hi Hlt] := IH _ R.
+    split => //. case=> [|j] Hj /=; first by move=> [?].
+    apply: Hlt. lia.
+Qed.
+
+Lemma rel_accu_mono S h h' n w : h ⊆ h' → rel_accu D S h n w → rel_accu D S h' n w.
+Proof.
+  move=> Hs [b [ba [p [-> [Hb [Hba [Hd Hp]]]]]]]. exists b, ba, p.
+  split_and!; [done|exact: lookup_weaken Hb Hs|exact: lookup_weaken Hba Hs|exact: dec_rel_mono Hs Hd|].
+  case: p Hp {Hd Hba} => //= bp [bl [Hbl Ht]]. exists bl. split => //. exact: lookup_weaken Hbl Hs.
+Qed.
+
+Lemma fresh_ok_mono S h h' k ws : h ⊆ h' → fresh_ok D S h k ws → fresh_ok D S h' k ws.
+Proof.
+  move=> Hs. elim: ws k => [|w ws IH] k //= [H1 H2].
+  split; [exact: rel_accu_mono Hs H1|exact: IH].
+Qed.
+
+Lemma mk_cofix_body_c_sound S (Op : sideops heap) h k fs ndef c h' r :
+  oracles_ok S Op → mk_cofix_body_c Op h k fs ndef c = Some (h', r) →
+  mk_cofix_body3 D S h k fs ndef c h' r.
+Proof.
+  move=> HO. rw /mk_cofix_body_c (ok_accumulate _ _ HO).
+  case F: (so_fresh Op h k ndef) => [[h0 rels]|] //.
+  case A1: (so_alloc Op h0 _ _) => [[h1 [] // be]|] //.
+  case A2: (so_alloc Op h1 _ _) => [[h2 [] // bat]|] //.
+  case A3: (so_alloc Op h2 _ _) => [[h3 [] // bs]|] // Ap.
+  have [Hs0 [Hfr Hl]] := ok_fresh _ _ HO _ _ _ _ _ F.
+  have [b1 [[E1] [Hb1 Eh1]]] := ok_alloc _ _ HO _ _ _ _ _ A1. subst b1.
+  have [b2 [[E2] [Hb2 Eh2]]] := ok_alloc _ _ HO _ _ _ _ _ A2. subst b2.
+  have [b3 [[E3] [Hb3 Eh3]]] := ok_alloc _ _ HO _ _ _ _ _ A3. subst b3.
+  have Q1 : h0 ⊆ h1 by rw Eh1; exact: insert_subseteq.
+  have Q2 : h1 ⊆ h2 by rw Eh2; exact: insert_subseteq.
+  have Q3 : h2 ⊆ h3 by rw Eh3; exact: insert_subseteq.
+  have Q03 : h0 ⊆ h3 by etrans; [exact: Q1|etrans; [exact: Q2|exact: Q3]].
+  apply: (mcb _ _ _ _ _ _ _ h3 rels be bat bs).
+  - etrans; [exact: Hs0|exact: Q03].
+  - exact: (lookup_weaken_None _ _ _ Hb1 Hs0).
+  - apply: (lookup_weaken_None _ _ _ Hb2). etrans; [exact: Hs0|exact: Q1].
+  - apply: (lookup_weaken_None _ _ _ Hb3). etrans; [exact: Hs0|etrans; [exact: Q1|exact: Q2]].
+  - move=> E. move: Hb3. rw -E.
+    have -> : h2 !! be = Some (Block Closure_tag (WCode c :: take 1 (drop 1 fs) ++ rels ++ drop (2 + ndef) fs)) by
+      apply: lookup_weaken Q2; rw Eh1; exact: lookup_insert_eq.
+    done.
+  - exact: fresh_ok_mono Q03 Hfr.
+  - exact: Hl.
+  - have Q13 : h1 ⊆ h3 by etrans; [exact: Q2|exact: Q3].
+    apply: lookup_weaken Q13. rw Eh1. exact: lookup_insert_eq.
+  - apply: lookup_weaken Q3. rw Eh2. exact: lookup_insert_eq.
+  - rw Eh3. exact: lookup_insert_eq.
+  - exact: (ok_apply _ _ HO _ _ _ _ _ _ Ap).
+Qed.
+
+Lemma cofix_runs_c_sound S (Op : sideops heap) h k fs ndef cfs bds :
+  oracles_ok S Op → cofix_runs_c lookup_heap Op h k fs ndef cfs = Some bds →
+  Forall2 (λ cfj hr, ∃ c, code_of h cfj = Some c ∧ mk_cofix_body3 D S h k fs ndef c hr.1 hr.2) cfs bds.
+Proof.
+  move=> HO. elim: cfs bds => [|cfj cfs IH] bds /=; first by move=> [<-]; constructor.
+  case C: (code_of_c _ h cfj) => [c|] //.
+  case M: (mk_cofix_body_c Op h k fs ndef c) => [[h' r]|] //.
+  case R: (cofix_runs_c _ Op h k fs ndef cfs) => [rs|] // [<-].
+  constructor; last exact: IH.
+  exists c. split; [exact: C|exact: mk_cofix_body_c_sound HO M].
+Qed.
+
 Lemma vseq_conv v e : vseq v e = VConv → v = VConv ∧ e tt = VConv.
 Proof. by case: v. Qed.
 
@@ -1108,10 +1390,11 @@ Qed.
 Lemma apply_whd_c_sound S (O : sideops heap) h k d h' r :
   oracles_ok S O → apply_whd_c lookup_heap O h k d = Some (h', r) → apply_whd3 D S h k d h' r.
 Proof.
-  move=> HO. case: d => [??|f|?|??|w a stk|w f o] //= Ha.
+  move=> HO. case: d => [??|f|?|??|w a stk|w f o|w cf o] //= Ha.
   - apply: aw_fun. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
   - apply: aw_accu. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
   - apply: aw_fix. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
+  - apply: aw_cofix. exact: (apply_fresh_c_sound _ _ _ _ _ _ _ _ HO (Nat.lt_0_1) Ha).
 Qed.
 
 Lemma eta_c_sound h1 d1 h2 d2 k e :
@@ -1196,6 +1479,7 @@ Abbreviation CBRANCHES :=
   (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
 Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
 Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CCOFIX := (ccofix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
 Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
 Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
 
@@ -1211,11 +1495,12 @@ Theorem conv3_check_sound n :
      conv_branches3 sort_conv D S1 S2 k h1 sw1 tc1 h2 sw2 tc2 rt) ∧
   (∀ k h1 ws1 h2 ws2, CARGS n k h1 ws1 h2 ws2 = VConv → conv_args3 sort_conv D S1 S2 k h1 ws1 h2 ws2) ∧
   (∀ k h1 f1 h2 f2, CFIX n k h1 f1 h2 f2 = VConv → conv_fix3 sort_conv D S1 S2 k h1 f1 h2 f2) ∧
+  (∀ k h1 cf1 h2 cf2, CCOFIX n k h1 cf1 h2 cf2 = VConv → conv_cofix3 sort_conv D S1 S2 k h1 cf1 h2 cf2) ∧
   (∀ k tys1 tys2, CTYS n k tys1 tys2 = VConv → conv_tys3 sort_conv D S1 S2 k tys1 tys2) ∧
   (∀ k h1 fs1 h2 fs2, CFUNS n k h1 fs1 h2 fs2 = VConv → conv_funs3 sort_conv D S1 S2 k h1 fs1 h2 fs2).
 Proof.
   have Hc1 := ok_code _ _ O1_ok. have Hc2 := ok_code _ _ O2_ok.
-  elim: n => [|n [IHv [IHw [IHf [IHa [IHs [IHb [IHg [IHx [IHt IHfs]]]]]]]]]].
+  elim: n => [|n [IHv [IHw [IHf [IHa [IHs [IHb [IHg [IHx [IHc [IHt IHfs]]]]]]]]]]].
   { by repeat split; move=> *. }
   repeat split.
   - (* cv *)
@@ -1225,8 +1510,8 @@ Proof.
     apply: c3_whd; [exact: whd_val_c_sound Hc1 E1|exact: whd_val_c_sound Hc2 E2|exact: H].
   - (* cwhd *)
     move=> pb k h1 d1 h2 d2 /=.
-    case: d1 => [a1 c1|f1|i1|t1 fs1|w1 a1 s1|w1 f1 [a1|]];
-      case: d2 => [a2 c2|f2|i2|t2 fs2|w2 a2 s2|w2 f2 [a2|]] //=;
+    case: d1 => [a1 c1|f1|i1|t1 fs1|w1 a1 s1|w1 f1 [a1|]|w1 f1 [a1|]];
+      case: d2 => [a2 c2|f2|i2|t2 fs2|w2 a2 s2|w2 f2 [a2|]|w2 f2 [a2|]] //=;
       try (move=> /eta_c_sound-/(_ erefl) [h1' [r1 [h2' [r2 [Hx [A1 [A2 /IHv H]]]]]]];
            exact: cw3_eta Hx A1 A2 H).
     + move=> /vseq_conv /= [/IHv Ha /IHf Hc]. exact: cw3_prod.
@@ -1236,10 +1521,12 @@ Proof.
     + move=> /IHa H. exact: cw3_accu.
     + case: ifP => // /Nat.eqb_spec Hl /vseq_conv [/IHx Hx /IHg Hg]. exact: cw3_fix_app.
     + move=> /IHx H. exact: cw3_fix.
+    + case: ifP => // /Nat.eqb_spec Hl /vseq_conv [/IHc Hx /IHg Hg]. exact: cw3_cofix_app.
+    + move=> /IHc H. exact: cw3_cofix.
   - (* cfun *)
     move=> pb k h1 f1 h2 f2 /=.
-    case E1: (whd_val_c _ _ n h1 f1) => [[?|g1|?|??|???|???]|] //=.
-    case E2: (whd_val_c _ _ n h2 f2) => [[?|g2|?|??|???|???]|] //=.
+    case E1: (whd_val_c _ _ n h1 f1) => [[?|g1|?|??|???|???|???]|] //=.
+    case E2: (whd_val_c _ _ n h2 f2) => [[?|g2|?|??|???|???|???]|] //=.
     have ? := whd_val_c_fun _ _ _ _ _ _ Hc1 E1. have ? := whd_val_c_fun _ _ _ _ _ _ Hc2 E2. subst g1 g2.
     rw (closure_arity3_c_eq _ _ _ _ Hc1) (closure_arity3_c_eq _ _ _ _ Hc2).
     case A1: (closure_arity3 S1 h1 f1) => [a1|] //=.
@@ -1313,6 +1600,25 @@ Proof.
                   |exact: (mk_fix_body_c_sound _ _ _ _ _ _ _ O1_ok M1)
                   |exact: (mk_fix_body_c_sound _ _ _ _ _ _ _ O2_ok M2)
                   |exact: Ht|exact: Hfs].
+  - (* ccofix *)
+    move=> k h1 cf1 h2 cf2 /=.
+    case R1: (read_cofix_c _ _ n h1 cf1) => [[[fs1 tcs1] cfs1]|] //=.
+    case R2: (read_cofix_c _ _ n h2 cf2) => [[[fs2 tcs2] cfs2]|] //=.
+    case I1: (current_cofix_c cf1 cfs1) => [i1|] //=.
+    case I2: (current_cofix_c cf2 cfs2) => [i2|] //=.
+    case: ifP => // /andP [/Nat.eqb_spec Ei /Nat.eqb_spec Hl]. subst i2.
+    case T1: (fix_types_c O1 h1 cf1 tcs1) => [tys1|] //=.
+    case B1: (cofix_runs_c _ O1 h1 k fs1 _ cfs1) => [bds1|] //=.
+    case T2: (fix_types_c O2 h2 cf2 tcs2) => [tys2|] //=.
+    case B2: (cofix_runs_c _ O2 h2 k fs2 _ cfs2) => [bds2|] //=.
+    move=> /vseq_conv [/IHt Ht /IHt Hb].
+    apply: ccofix3; [exact: read_cofix_c_sound Hc1 R1|exact: read_cofix_c_sound Hc2 R2
+                    |exact: current_cofix_c_sound I1|exact: current_cofix_c_sound I2|exact: Hl
+                    |exact: (fix_types_c_sound _ _ _ _ _ _ O1_ok T1)
+                    |exact: (fix_types_c_sound _ _ _ _ _ _ O2_ok T2)
+                    |exact: (cofix_runs_c_sound _ _ _ _ _ _ _ _ O1_ok B1)
+                    |exact: (cofix_runs_c_sound _ _ _ _ _ _ _ _ O2_ok B2)
+                    |exact: Ht|exact: Hb].
   - (* ctys *)
     move=> k tys1 tys2 /=.
     case: tys1 => [|[h1 w1] tys1]; case: tys2 => [|[h2 w2] tys2] //=.

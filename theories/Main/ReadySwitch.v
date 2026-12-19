@@ -37,6 +37,7 @@ From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote OtrInst C
   OptimizeCorrect VmInv VmEta CtableSound.
 From VMC.Main Require Import ReentrySwitch ReadyDefs.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 (** ** Running a branch *)

@@ -19,10 +19,10 @@ Definition op (o : opcode) : Z := Z.of_nat (opcode_number o).
 (** Entering the interpreter with [accu] and stack [sp], [rocq_env] unit and
     no extra arguments. *)
 Definition init (accu : value) (sp : list value) : state :=
-  mkState (Cpos 0) (map SVal sp) accu (Vint 0) 0.
+  mkState (Cpos 0) (map SVal sp) accu (Vint 0) 0 [].
 
 Definition halted (pc : Z) (sp : list value) (accu : value) : option outcome :=
-  Some (Halt (mkState (Cpos pc) (map SVal sp) accu (Vint 0) 0)).
+  Some (Halt (mkState (Cpos pc) (map SVal sp) accu (Vint 0) 0 [])).
 
 (** ** 1. The identity applied to a block: [(fun x => x) (C1 3 4)] *)
 
@@ -69,7 +69,7 @@ Example partial_app :
   run 5 code_partial [] (init (Vint 0) [Vint 10; Vint 20])
   = Some (Continue (mkState (Cpos 6) (map SVal [Vint 10; Vint 20])
                       (Vclos (Cpos 12) closure_info [clos_f; Vint 10])
-                      (Vint 0) 0)).
+                      (Vint 0) 0 [])).
 Proof. by vm_compute. Qed.
 
 Example partial_then_complete :
@@ -140,7 +140,7 @@ Example match_accu :
   run_match a
   = Some (Halt (mkState (Cpos 17)
                   (frame (Cpos 18) (Vint 0) 0 ++ map SVal stack_match)
-                  a (Vint 0) 0)).
+                  a (Vint 0) 0 [])).
 Proof. by vm_compute. Qed.
 
 (** Out of the table: the C code would read past it. *)
@@ -245,7 +245,7 @@ Definition env6 : value :=
   Vclos (Cpos 0) closure_info [Vint 20; Vint 21; Vint 22; Vint 23; Vint 24; Vint 25].
 
 Definition init_env (accu : value) (sp : list value) (env : value) : state :=
-  mkState (Cpos 0) (map SVal sp) accu env 0.
+  mkState (Cpos 0) (map SVal sp) accu env 0 [].
 
 Definition code_env : code :=
   [ op ENVACC0              (* 0: accu = 20                    *)
@@ -263,7 +263,7 @@ Definition code_env : code :=
 Example env_access :
   run 100 code_env [] (init_env (Vint 0) [Vint 1] env6)
   = Some (Halt (mkState (Cpos 13) (map SVal [Vint 21; Vint 20; Vint 1])
-                  (Vint 25) env6 0)).
+                  (Vint 25) env6 0 [])).
 Proof. by vm_compute. Qed.
 
 (** Past the end of the environment, or in a non-block environment. *)
@@ -367,7 +367,7 @@ Definition clos_g : value := Vclos (Cpos 5) closure_info [].
 Definition abcde : list value := [Vint 1; Vint 2; Vint 3; Vint 4; Vint 5].
 
 Definition after_appterm (sp : list value) (extra : nat) : option outcome :=
-  Some (Continue (mkState (Cpos 5) (map SVal sp) clos_g clos_g extra)).
+  Some (Continue (mkState (Cpos 5) (map SVal sp) clos_g clos_g extra [])).
 
 Example appterm :
   step [op APPTERM; 2; 3] [] (init clos_g abcde)
@@ -480,7 +480,7 @@ Definition sp_tail : stack :=
   SVal (Vint 100) :: frame (Cpos 16) (Vint 7) 0 ++ frame (Cpos 16) (Vint 0) 0.
 
 Example makeswitchblock_tail :
-  run 100 code_sw_tail [Vint 0; annot_tail] (mkState (Cpos 0) sp_tail acc0 (Vint 0) 0)
+  run 100 code_sw_tail [Vint 0; annot_tail] (mkState (Cpos 0) sp_tail acc0 (Vint 0) 0 [])
   = halted 16 []
       (accu_of (Vblock atom_switch_tag
                   [acc0; Vblock 0 [Vcode (Cpos 15); Vcode (Cpos 0); annot_tail;
@@ -494,19 +494,22 @@ Proof. by vm_compute. Qed.
 Example makeswitchblock_empty :
   step [op MAKESWITCHBLOCK; 0; 0; 0; 0] [Vint 0] (init acc0 [])
   = Some (Continue (mkState (Cpos 5) [] (switch_accu acc0 1 2 (Vint 0)
-                                         (Vblock 0 []) (Vint 0)) (Vint 0) 0)).
+                                         (Vblock 0 []) (Vint 0)) (Vint 0) 0 [])).
 Proof. by vm_compute. Qed.
 
-(** A cofix atom (rocq_interp.c:1232-1263, forcing a cofix) is outside
-    the model; so is a missing global data slot. *)
+(** A cofix atom whose field 0 is not a closure is stuck (forcing calls
+    that closure, rocq_interp.c:1280-1303); an evaluated one gives its
+    memoised result to the SWITCH at [swlbl] (1304-1312). A missing global
+    data slot is stuck. *)
 Example makeswitchblock_cofix :
   let a := accu_of (Vblock atom_cofix_tag [Vforeign 0; Vint 0]) [] in
-  step code_sw_nontail [annot_nontail] (mkState (Cpos 10) [] a (Vint 0) 0) = None.
+  step code_sw_nontail [annot_nontail] (mkState (Cpos 10) [] a (Vint 0) 0 []) = None.
 Proof. by vm_compute. Qed.
 
 Example makeswitchblock_cofixevaluated :
   let a := accu_of (Vblock atom_cofixevaluated_tag [Vforeign 0; Vint 0]) [] in
-  step code_sw_nontail [annot_nontail] (mkState (Cpos 10) [] a (Vint 0) 0) = None.
+  step code_sw_nontail [annot_nontail] (mkState (Cpos 10) [] a (Vint 0) 0 [])
+  = Some (Continue (mkState (Cpos 2) [] (Vint 0) (Vint 0) 0 [])).
 Proof. by vm_compute. Qed.
 
 Example makeswitchblock_no_annot :
@@ -544,9 +547,9 @@ Proof. by vm_compute. Qed.
 (** PUSHGETGLOBAL pushes the old [accu]. *)
 Example pushgetglobal_push :
   step code_globals [sort_v; ind_v] (init (Vint 7) [])
-  = Some (Continue (mkState (Cpos 2) [] ind_v (Vint 0) 0))
+  = Some (Continue (mkState (Cpos 2) [] ind_v (Vint 0) 0 []))
   /\ step [op PUSHGETGLOBAL; 0] [sort_v] (init (Vint 7) [])
-  = Some (Continue (mkState (Cpos 2) [SVal (Vint 7)] sort_v (Vint 0) 0)).
+  = Some (Continue (mkState (Cpos 2) [SVal (Vint 7)] sort_v (Vint 0) 0 [])).
 Proof. by split; vm_compute. Qed.
 
 (** A slot outside the global data is an out-of-bounds read. *)
@@ -606,7 +609,7 @@ Definition evenodd (env : list value) (i : nat) : value :=
 (** CLOSUREREC: [accu] points to function [start] of the block. *)
 Example closurerec :
   run 1 code_evenodd [] (init (Vint 42) [nS (nS nO)])
-  = Some (Continue (mkState (Cpos 8) [SVal (nS (nS nO))] (evenodd [Vint 42] 0) (Vint 0) 0)).
+  = Some (Continue (mkState (Cpos 8) [SVal (nS (nS nO))] (evenodd [Vint 42] 0) (Vint 0) 0 [])).
 Proof. by vm_compute. Qed.
 
 (** GRABREC on a constructor: [rocq_env] moves to the last function and
@@ -615,7 +618,7 @@ Example grabrec_env :
   run 3 code_evenodd [] (init (Vint 42) [nS (nS nO)])
   = Some (Continue (mkState (Cpos 14)
                       (SVal (nS (nS nO)) :: frame (Cpos 9) (Vint 0) 0)
-                      (evenodd [Vint 42] 0) (evenodd [Vint 42] 1) 0)).
+                      (evenodd [Vint 42] 0) (evenodd [Vint 42] 1) 0 [])).
 Proof. by vm_compute. Qed.
 
 Example even_2 :
@@ -660,7 +663,7 @@ Definition fix_f : value := Vinfix [Cpos 11] [Vcodes [Cpos 9]] 0.
 Example grabrec_partial :
   run 3 code_rec2 [] (init (Vint 0) [Vint 5; nS (nS nO)])
   = Some (Continue (mkState (Cpos 7) [SVal (nS (nS nO))]
-                      (Vclos (Cpos 10) closure_info [fix_f; Vint 5]) (Vint 0) 0)).
+                      (Vclos (Cpos 10) closure_info [fix_f; Vint 5]) (Vint 0) 0 [])).
 Proof. by vm_compute. Qed.
 
 (** ... completed by the second application (RESTART, then GRABREC on
@@ -689,17 +692,17 @@ Proof. by vm_compute. Qed.
 Definition fix3 (i : nat) : value :=
   Vinfix [Cpos 7; Cpos 8; Cpos 9] [Vint 1; Vcodes [Cpos 6; Cpos 6; Cpos 6]] i.
 
-Definition at_fix3 (i : nat) : state := mkState (Cpos 0) [] (Vint 0) (fix3 i) 0.
+Definition at_fix3 (i : nat) : state := mkState (Cpos 0) [] (Vint 0) (fix3 i) 0 [].
 
 Example offsetclosure :
   step [op OFFSETCLOSURE; 2; op STOP] [] (at_fix3 2)
-  = Some (Continue (mkState (Cpos 2) [] (fix3 0) (fix3 2) 0))
+  = Some (Continue (mkState (Cpos 2) [] (fix3 0) (fix3 2) 0 []))
   /\ step [op OFFSETCLOSURE0; op STOP] [] (at_fix3 1)
-  = Some (Continue (mkState (Cpos 1) [] (fix3 1) (fix3 1) 0))
+  = Some (Continue (mkState (Cpos 1) [] (fix3 1) (fix3 1) 0 []))
   /\ step [op PUSHOFFSETCLOSURE; 2; op STOP] [] (at_fix3 2)
-  = Some (Continue (mkState (Cpos 2) [SVal (Vint 0)] (fix3 0) (fix3 2) 0))
+  = Some (Continue (mkState (Cpos 2) [SVal (Vint 0)] (fix3 0) (fix3 2) 0 []))
   /\ step [op PUSHOFFSETCLOSURE1; op STOP] [] (at_fix3 2)
-  = Some (Continue (mkState (Cpos 1) [SVal (Vint 0)] (fix3 1) (fix3 2) 0)).
+  = Some (Continue (mkState (Cpos 1) [SVal (Vint 0)] (fix3 1) (fix3 2) 0 [])).
 Proof. by vm_compute. Qed.
 
 Example offsetclosure_out_of_block :

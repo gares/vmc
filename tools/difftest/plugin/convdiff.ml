@@ -44,9 +44,10 @@
                    [simplify] turns into a let), whose body closure has
                    arity 0 (GRAB -1); Rocq 9.3.0 and 9.3.1 (9.4's genlambda
                    eta-expands the bodies, PR #22661);
-   - [SKIP]        a term is outside the fragment (cofix/proj,
-                   constants, primitive values, let-in, universe
-                   polymorphism, ...), with the reason;
+   - [SKIP]        a term is outside the fragment (primitive values,
+                   let-in, casts, universe polymorphism, a cofixpoint
+                   outside [Translate.cofix_eta_ok], ...), with the
+                   reason;
    - [DISAGREE]    anything else: an unexplained difference. *)
 
 module M = Vmc_model
@@ -111,6 +112,9 @@ let model_env q : M.PCUICEnvironment.global_env_ext =
    monomorphic) is quoted when the constant is first met, so that the
    constants it names come before it. Polymorphic, primitive and symbol
    constants are outside the model. *)
+let cofix_rarg (ty : Constr.t) : int =
+  Context.Rel.nhyps (fst (Term.decompose_prod_decls ty))
+
 let rec register_const q (c : Names.Constant.t) : M.kername =
   match List.find_opt (fun (c', _, _) -> Names.Constant.CanOrd.equal c c') q.qconsts with
   | Some (_, kn, _) -> kn
@@ -163,7 +167,14 @@ and quote q (c : Constr.t) : M.term0 =
     M.TFix (List.init (Array.length tys) (fun j ->
         { M.dname = anon; M.dtype = quote q tys.(j); M.dbody = quote q bds.(j);
           M.rarg = nat_of_int rargs.(j) }), nat_of_int i)
-  | CoFix _ -> raise (Outside "cofixpoint")
+  | CoFix (i, (_, tys, bds)) ->
+    (* Rocq's [CoFix] has no [rarg]: it is set to the number of products
+       of the type, as MetaRocq's quoter does ([cofixpoint_arities],
+       template-rocq/src/quoter.ml: [Term.decompose_prod_decls], counting
+       the assumptions) *)
+    M.TCoFix (List.init (Array.length tys) (fun j ->
+        { M.dname = anon; M.dtype = quote q tys.(j); M.dbody = quote q bds.(j);
+          M.rarg = nat_of_int (cofix_rarg tys.(j)) }), nat_of_int i)
   | Int _ | Float _ | String _ | Array _ -> raise (Outside "primitive value")
 
 (* ------------------------------------------------------------------------ *)

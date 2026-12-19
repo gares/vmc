@@ -41,12 +41,13 @@ Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
   | RESTART => ∀ cp info fvs, M.st_env s = Vclos cp info fvs →
       Z.of_nat (length fvs) + 2 ≤ 2 ^ 31
   | MAKESWITCHBLOCK =>
-      (∀ atom, field (M.st_accu s) 2 = Some atom →
+      (∀ atom, sfield (M.st_store s) (M.st_accu s) 2 = Some atom →
          (∀ t, atom ≠ Vblock t []) ∧ (∀ cps env i, atom ≠ Vinfix cps env i) ∧
          ∀ t, tag_of atom = Some t → 0 ≤ t < 256) ∧
       (∀ cps env i, M.st_accu s ≠ Vinfix cps env i)
   | PROJ =>
-      (M.is_accu (M.st_accu s) = true → ∀ atom, field (M.st_accu s) 2 = Some atom →
+      (M.is_accu (M.st_accu s) = true →
+       ∀ atom, sfield (M.st_store s) (M.st_accu s) 2 = Some atom →
          (∀ t, atom ≠ Vblock t []) ∧ (∀ cps env i, atom ≠ Vinfix cps env i) ∧
          ∀ t, tag_of atom = Some t → 0 ≤ t < 256) ∧
       (∀ cps env i, M.st_accu s ≠ Vinfix cps env i) ∧
@@ -227,6 +228,10 @@ case: op {Hop Hf}; rw /l2_dyn; cbn beta iota zeta; try by move=> *.
 (* SWITCH, PUSHFIELDS, GETFIELD0/1, GETFIELD, MAKESWITCHBLOCK: the same condition *)
 all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|] //=);
           by move=> [<- _] H).
+(* MAKESWITCHBLOCK, PROJ: the conditions of [Dyn.dyn_instr], without its
+   bound on the arguments of a forced cofixpoint ([Dyn.co_args_code]) *)
+all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|] //=);
+          move=> [<- _] /= [H1 [H2 H3]]; split=> //; split=> //; by case: H3).
 - (* RESTART *)
   move=> [<- <-] /= H cp info fvs Ee. case: (H _ _ _ Ee) => [Hle|[w [Hw Hle]]]; first lia.
   have := small_fetch' _ _ Hw. lia.

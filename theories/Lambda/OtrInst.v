@@ -13,7 +13,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICTyping PCUICSize.
-From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable.
+From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable LiftL.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 Local Open Scope sigma_scope.
@@ -109,7 +109,7 @@ Proof. by case: F. Qed.
 Lemma lval_pass_nonlam l :
   (forall ns b, l <> Llam ns b) -> forall ns b, lval_pass l <> Llam ns b.
 Proof.
-case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|kn] H ns' b' //=.
+case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn] H ns' b' //=.
 - by case: (H ns b).
 - by case: (as_value tag (map lval_pass args)).
 Qed.
@@ -149,10 +149,12 @@ Lemma lambda_ind_otr (P : lambda -> Prop) :
   (forall c, P (Lval c)) ->
   (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
   (forall p c, P c -> P (Lproj p c)) ->
+  (forall init defs, Forall (fun d => P d.1 /\ forall ns x, d.2 = mkLlam ns x -> P x) defs ->
+     P (Lcofix init defs)) ->
   (forall kn, P (Lconst kn)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hconst.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst.
 suff H : forall l, P l /\ forall ns b, l = Llam ns b -> P b by move=> l; case: (H l).
 have Hf : forall l, Forall (fun l => P l /\ forall ns b, l = Llam ns b -> P b) l -> Forall P l.
   by move=> l H; apply: (Forall_impl H (fun _ => proj1)).
@@ -174,6 +176,9 @@ elim/lambda_ind_all.
 - move=> init defs IH; split => [|? ? E] //; apply: Hfix.
   by apply: (Forall_impl IH) => d [[? _] [? _]].
 - by move=> p c [IHc _]; split => [|? ? E] //; apply: Hproj.
+- move=> init defs IH; split => [|? ? E] //; apply: Hcofix.
+  apply: (Forall_impl IH) => d [[H1 _] [H2 H2']]; split => // ns x E.
+  by rw E in H2 H2'; apply: mkLlam_P Hlam _ _ H2 H2'.
 - by move=> kn; split => // ? ? E.
 Qed.
 
@@ -369,6 +374,46 @@ apply: o_block Hi _ _ _ _; rw ?length_map //.
 exact: Forall2_map2 Hargs Hg.
 Qed.
 
+(** The code of the body of a cofixpoint ([cofix_body_code]) is code for
+    the eta-expansion of the body along its type. *)
+Lemma otr_eta_prod T t ns x :
+  #|ns| = prod_arity T -> otr Σ (mkApps (lift0 #|ns| t) (rels #|ns|)) x ->
+  otr Σ (eta_prod T t) (mkLlam ns x).
+Proof.
+case: ns => [|na ns] Hn Hx.
+- by rw eta_prod_0 //; move: Hx; rw /= lift0_id.
+- apply: otr_mkLlam; apply: o_lam; first by rw /=; lia.
+  + by rw Hn; apply: lam_like_eta_prod.
+  + by apply: o_red (sred_eta_prod _ T t _ _) Hx; rw Hn.
+Qed.
+
+Lemma cofix_body_code_eta T d l :
+  prod_arity T = prod_arity (dtype d) -> cofix_body_code (otr Σ) d l ->
+  otr Σ (eta_prod T (dbody d)) l.
+Proof. by move=> HT [ns [x [-> [Hn Hx]]]]; apply: otr_eta_prod Hx; rw HT. Qed.
+
+(** What evaluation reads: under the binders of the code of the body, at
+    least as many as the type has products, code for the body applied to
+    their variables. *)
+Lemma cofix_body_code_decompose d l ids b :
+  cofix_body_code (otr Σ) d l -> decompose_Llam l = (ids, b) ->
+  prod_arity (dtype d) <= #|ids| /\ otr Σ (mkApps (lift0 #|ids| (dbody d)) (rels #|ids|)) b.
+Proof.
+move=> [ns [x [-> [<- Hx]]]].
+case: ns Hx => [|na ns] Hx.
+- move=> E; split; first by rw /=; lia.
+  by move: Hx; rw /= lift0_id => Hx; apply: otr_decompose_inv Hx E.
+- case: (Llam_dec x) => [[ns2 [b2 E]]|Hnl].
+  + subst x => -[Ei <-].
+    have El : #|ids| = #|na :: ns| + #|ns2| by rw -Ei /= length_app.
+    have [Hn2 H2] := otr_Llam_inv _ _ _ _ Hx.
+    split; first by rw El; lia.
+    have E := mkApps_lift_rels (dbody d) #|na :: ns| (#|na :: ns| + #|ns2|) ltac:(lia).
+    rw (_ : #|na :: ns| + #|ns2| - #|na :: ns| = #|ns2|) in E; first lia.
+    by rw El -E.
+  + by rw mkLlam_nonlam // => -[<- <-].
+Qed.
+
 (** The codomain of a product, given by its body under [ns] binders. *)
 Lemma otr_prod_body_mkLlam B ns x :
   0 < #|ns| -> lam_like Σ (#|ns| - 1) B ->
@@ -481,6 +526,77 @@ Lemma otr_Lproj_inst σ t p c (g : lambda -> lambda) :
 Proof.
 move/otr_Lproj_inv => [tc [Hr Hc]] Hg.
 by apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=; apply: o_proj; apply: Hg.
+Qed.
+
+(** A type that is a sequence of products ending in an applied inductive
+    type keeps this shape, and its number of products, under
+    instantiation: so does the [rarg] condition of a cofixpoint. *)
+Lemma is_ind_app_inst σ t : is_ind_app t -> is_ind_app (inst σ t).
+Proof. by elim: t => //= t IH u _; exact: IH. Qed.
+
+Lemma prod_ind_inst σ t : prod_ind t -> prod_ind (inst σ t).
+Proof.
+elim: t σ => //=.
+- by move=> na A _ B IH σ; exact: IH.
+- by move=> t _ u _ σ; exact: is_ind_app_inst.
+Qed.
+
+Lemma prod_arity_inst σ t : prod_ind t -> prod_arity (inst σ t) = prod_arity t.
+Proof. by elim: t σ => //= na A _ B IH σ /IH ->. Qed.
+
+(** The expansion along a type of the fragment commutes with
+    instantiation. *)
+Lemma eta_prod_inst T : forall σ t, prod_ind T ->
+  inst σ (eta_prod T t) = eta_prod (inst σ T) (inst σ t).
+Proof.
+elim: T; try (by move=> * /=; rw !eta_prod_0 // prod_arity_inst).
+move=> na A _ B IHB σ t Hp; rw /= in Hp.
+rw eta_prod_S [inst σ (tLambda _ _ _)]/= [inst σ (tProd _ _ _)]/= eta_prod_S IHB //.
+by rw /= (inst_up 1 σ (lift0 1 t)) -liftn_inst /up.
+Qed.
+
+Lemma cofix_rarg_ok_inst σ1 σ2 d :
+  cofix_rarg_ok d -> cofix_rarg_ok (map_def (inst σ1) (inst σ2) d).
+Proof.
+by rw /cofix_rarg_ok /= => /andP [Hp Hr]; rw prod_ind_inst // prod_arity_inst.
+Qed.
+
+(** The cofixpoints of a block: the code of a body is an abstraction
+    [mkLlam ns x] ([cofix_body_code]), as the return type of a match
+    ([otr_Lcase_inst]). *)
+Lemma otr_Lcofix_inst σ t i defs (gt gb : lambda -> lambda) :
+  otr Σ t (Lcofix i defs) ->
+  Forall (fun d => (forall T, otr Σ T d.1 -> otr Σ (inst σ T) (gt d.1)) /\
+                   (forall ns x T, d.2 = mkLlam ns x -> otr Σ T x ->
+                      exists x', gb d.2 = mkLlam ns x' /\
+                        otr Σ (inst (⇑^#|ns| (⇑^#|defs| σ)) T) x')) defs ->
+  otr Σ (inst σ t) (Lcofix i (map (fun '(ty, bd) => (gt ty, gb bd)) defs)).
+Proof.
+move/otr_Lcofix_inv => [mfix [Hr Hd]] Hg.
+have Hl : #|mfix| = #|defs| := Forall2_length Hd.
+apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=; apply: o_cofix.
+apply: Forall2_map2 Hd _; apply: (Forall_impl Hg) => -[ty bd] /= [Ht Hb] d
+  [HT [[ns [x [E [Hn HB]]]] Hok]].
+split; first exact: Ht.
+split; last exact: cofix_rarg_ok_inst.
+have [x' [E' Hx']] := Hb _ _ _ E HB.
+exists ns, x'; split => //; split.
+  by move/andP: Hok => [Hp _]; rw /= prod_arity_inst.
+by rw /= inst_up Hl mkApps_lift_inst.
+Qed.
+
+Lemma otr_Lcofix_inst_id σ t i defs :
+  otr Σ t (Lcofix i defs) ->
+  Forall (fun d => (forall T, otr Σ T d.1 -> otr Σ (inst σ T) d.1) /\
+                   (forall ns x T, d.2 = mkLlam ns x -> otr Σ T x ->
+                      otr Σ (inst (⇑^#|ns| (⇑^#|defs| σ)) T) x)) defs ->
+  otr Σ (inst σ t) (Lcofix i defs).
+Proof.
+move=> H Hg; have := otr_Lcofix_inst σ t i defs id id H.
+have E : map (fun '(ty, bd) => (id ty, id bd)) defs = defs.
+  by elim: (defs) => //= -[ty bd] l ->.
+rw E; apply; apply: (Forall_impl Hg) => d [Ht Hb]; split => // ns x T Ed HT.
+by exists x; split => //; apply: Hb HT.
 Qed.
 
 Lemma otr_Lfix_inst_id σ t i defs :
@@ -641,6 +757,18 @@ elim/lambda_ind_otr: l.
   exact: (Hb _ _ T (idp_up _ _ _ Hσ)) Hob HT.
 - move=> p c IHc P σ t Hσ Ho H.
   exact: (otr_Lproj_inst σ t p c id H (fun T HT => IHc P σ T Hσ Ho HT)).
+- move=> init defs IH P σ t Hσ Ho H.
+  apply: otr_Lcofix_inst_id H _.
+  have Hod : Forall (fun d => occ P d.1 /\ occ (shiftP #|defs| P) d.2) defs.
+    apply/Forall_forall => -[ty bd] Hd; split => j Hj.
+      by apply: Ho; rw /=; apply/existsb_exists; exists (ty, bd); rw Hj.
+    rw /shiftP; case: (Nat.ltb_spec j #|defs|) => Hn; [by left|right].
+    apply: Ho; rw /=; apply/existsb_exists; exists (ty, bd); split => //.
+    by rw (_ : #|defs| + (j - #|defs|) = j) ?Hj ?orbT //; lia.
+  apply: (Forall_both _ _ _ _ IH Hod) => -[ty bd] /= [Ht Hb] [Hot Hob].
+  split => [T HT|ns x T E HT]; first exact: Ht P σ T Hσ Hot HT.
+  rw E in Hob.
+  exact: (Hb _ _ E _ _ T (idp_up _ _ _ (idp_up _ _ _ Hσ)) (occ_mkLlam _ _ _ Hob) HT).
 - by move=> kn P σ t _ _; apply: otr_Lconst_inst.
 Qed.
 

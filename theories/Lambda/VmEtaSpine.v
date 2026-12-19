@@ -12,7 +12,7 @@
     ([conv_ptm]): both are substitution instances [subst0 (rev pars) N] of
     one term, compared by the beta trick for several arguments
     ([conv_subst_args]), which also covers let-ins in the binder context;
-    fixpoint heads ([sc_fix]: blocks whose types the VM has compared) by
+    fixpoint and cofixpoint heads ([sc_fix], [sc_cofix]: blocks whose types the VM has compared) by
     [inversion_Fix], the type of the function being its declared type.
 
     [em_frame_app_of_inv] is the field [em_frame_app] of [VmInv.eta_meta].
@@ -237,6 +237,8 @@ move=> HΓ + + H; elim: H => {c1 c2}.
   + rw /cumul_branches; apply: (All2_impl Hb22) => br' br2 [He Eb]; split => //.
     rw Eb; exact: cumul_Refl.
 - (* fixpoints: convertible by hypothesis *)
+  by move=> m1 m2 i _ Hc _ _.
+- (* cofixpoints: convertible by hypothesis *)
   by move=> m1 m2 i _ Hc _ _.
 - (* projections *)
   move=> p c1 c2 _ IH /= Hc1 Hc2.
@@ -556,6 +558,16 @@ elim: Hsc T1 T2 => {c1 c2}.
   split; first by constructor.
   split; first by constructor.
   exact: (Forall2_at _ _ _ _ _ _ Htys Hn1 Hn2).
+- (* cofixpoints: as fixpoints *)
+  move=> m1 m2 i Htys _ T1 T2 H1 H2.
+  have [d1 [Hg1 [Hn1 [Hty1 [Hbd1 [Hwf1 Hc1]]]]]] := inversion_CoFix Σ wfΣ H1.
+  have [d2 [Hg2 [Hn2 [Hty2 [Hbd2 [Hwf2 Hc2]]]]]] := inversion_CoFix Σ wfΣ H2.
+  exists (dtype d1), (dtype d2).
+  split; first by constructor; apply: type_CoFix => //; exact: typing_wf_local H1.
+  split; first by constructor; apply: type_CoFix => //; exact: typing_wf_local H2.
+  split; first by constructor.
+  split; first by constructor.
+  exact: (Forall2_at _ _ _ _ _ _ Htys Hn1 Hn2).
 - (* projections: the types of the projections of eta-convertible
      arguments of eta-convertible applied record types *)
   move=> p c1 c2 Hsc IH T1 T2 H1 H2.
@@ -730,6 +742,6 @@ End Spine.
 Goal forall {cf : checker_flags} (Σ : global_env_ext), wf Σ -> eta_inv Σ -> mono_inds Σ -> True.
 Proof.
 move=> cf Σ wfΣ Hinv Hmono.
-by have _ := fun r f c fc => Build_eta_meta Σ r f c (em_frame_app_of_inv Σ wfΣ Hinv Hmono) fc
-  (em_frame_proj_of_inv Σ wfΣ Hinv Hmono).
+by have _ := fun r f c fc pa => Build_eta_meta Σ r f c (em_frame_app_of_inv Σ wfΣ Hinv Hmono) fc
+  (em_frame_proj_of_inv Σ wfΣ Hinv Hmono) pa.
 Qed.

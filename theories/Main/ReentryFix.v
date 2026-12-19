@@ -28,11 +28,12 @@ From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
-From VMC.Repr Require Model.
+From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Repr.
-From VMC.Main Require Import Slice Reentry.
+From VMC.Main Require Import Slice VrelMono Reentry.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 Module L := VMC.Lambda.Eval.
@@ -40,18 +41,21 @@ Module L := VMC.Lambda.Eval.
 (** [Vm.reduce_fix]'s run of the type code [tc] in the environment [et]
     (vm.ml:93-95): accumulator [crazy_val], no extra argument, the stack
     [rest] below (empty when [Vconv] calls it). *)
-Definition fixtype_state (tc : codeptr) (et : value) (rest : stack) : state :=
-  mkState tc rest crazy_val et 0.
+Definition fixtype_state (tc : codeptr) (et : value) (rest : stack) (σ : store) : state :=
+  mkState tc rest crazy_val et 0 σ.
 
 Section Fix.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 (** The function slots the values may hold ([Sim.vr_slot]). *)
 Variable (sl : nat -> Prop).
-(** The compiled bodies of the constants, and the linking hypothesis. *)
+(** The compiled bodies of the constants, the world of the store the
+    runs start with, and the linking hypothesis in that world. *)
 Variable (G : ctable).
-Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
+Variable (W : world).
+Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
+#[local] Abbreviation vrel := (vrelW ge c gd lpos ak sl W).
+#[local] Abbreviation store_inv := (store_invW ge c gd lpos ak sl G).
 #[local] Abbreviation star := (star c gd).
 #[local] Abbreviation eval_sl := (eval_sl G).
 
@@ -63,27 +67,31 @@ by have /andP [Ht _] := H _ (nth_error_In _ _ Hd).
 Qed.
 
 Lemma cenv_ok_fix_type : cenv_ok comp_env_fix_type 0 0.
-Proof. by split; [|split] => // -[|i] pos. Qed.
+Proof. by split => // -[|i] pos. Qed.
 
 (** L1 → L2 for the type of the function [j] of a block of fixpoints
     whose free variables [ρ] are represented by [fvs] (the data of
     [vr_fix], [vr_fix_partial], [vr_fix_grab], [ar_fix]). *)
-Theorem fixtype_reentry ρ defs i lbls tcs FVT fvs j d tc v rest :
+(** The run is a run of the simulation ([Dyn.gstar]). *)
+Lemma fixtype_reentry_gs ρ defs i lbls tcs FVT fvs j d tc v rest σ :
   fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
   (forall q j, nth_error FVT q = Some (FVrel j) ->
      exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
   nth_error defs j = Some d -> nth_error tcs j = Some tc -> eval_sl sl ρ (lf_type d) v ->
-  exists s', star (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest) s' /\
-    step_rel c gd s' (Halt s') /\ vrel v (st_accu s').
+  store_inv W σ ->
+  exists W' s', wle W W' /\
+    Dyn.gstar c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ) s' /\
+    step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
+    store_inv W' (st_store s').
 Proof.
-move=> [Hlen [[Hj1 _] [_ Htys]]] Hwf HFV Hd Htc Hev.
+move=> [Hlen [[Hj1 _] [_ Htys]]] Hwf HFV Hd Htc Hev Hσ.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ Hd.
 rw Htc in Htl; case: Htl => ->.
-set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0.
+set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0 σ.
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
 have Hn : 0 < #|lbls|.
 { rw Hlen. have : j < #|defs| by apply/nth_error_Some; rw Hd. lia. }
-have Henv : env_rel ge c gd lpos ak sl ρ comp_env_fix_type 0 FVT R.
+have Henv : env_relW ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
 { split; first by rw /=; lia.
   split; first by move=> ? /= /Nat.nlt_0_r.
   split; first by move=> j0 /= /Nat.nlt_0_r.
@@ -92,13 +100,136 @@ have Henv : env_rel ge c gd lpos ak sl ρ comp_env_fix_type 0 FVT R.
   exists v0, w0; split; first by rw /=.
   split=> //. rw /R; cbn [r_env]; rw -Hlen (fixv_field_env lpos ak sl) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
-have := (proj1 (sim_sl ge c gd lpos ak sl G Hcs)) _ _ _ Hev comp_env_fix_type 0 [Kstop] tcode st1 st2 FVT 0 s1 R
-  (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns cenv_ok_fix_type Hm1 Henv ltac:(rw /=; lia)
+have := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) comp_env_fix_type 0
+  [Kstop] tcode st1 st2 FVT 0 s1 R
+  (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns cenv_ok_fix_type Hm1 Henv Hσ ltac:(rw /=; lia)
   (tail_ret_none [Kstop] 0 erefl).
-rw /Post /= => -[w [s' [Hs' [Hvw Hm']]]].
+rw /PostW /= => -[W' [w [s' [HW [Hs' [Hvw [Hσ' Hm']]]]]]].
 have [q [Es [Hd' _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm' erefl erefl erefl.
-exists s'; split; first exact: star_trans Hs1 Hs'.
-by rw Es; split => //; apply: SR_stop; exact: Hd'.
+exists W', s'; split; first by [].
+split; first exact: Dyn.gstar_trans Hs1 Hs'.
+by rw Es; split; first by apply: SR_stop; exact: Hd'.
+Qed.
+
+Theorem fixtype_reentry ρ defs i lbls tcs FVT fvs j d tc v rest σ :
+  fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some d -> nth_error tcs j = Some tc -> eval_sl sl ρ (lf_type d) v ->
+  store_inv W σ ->
+  exists W' s', wle W W' /\
+    star (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ) s' /\
+    step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
+    store_inv W' (st_store s').
+Proof.
+move=> H1 H2 H3 H4 H5 H6 H7.
+have [W' [s' [HW [Hs H]]]] := fixtype_reentry_gs ρ defs i lbls tcs FVT fvs j d tc v rest σ H1 H2 H3 H4 H5 H6 H7.
+by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
+Qed.
+
+(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
+    ([Slice.compile_program_accu_ok]). *)
+Lemma fixtype_reentry_accu_ok ρ defs i lbls tcs FVT fvs j d tc v rest σ :
+  fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some d -> nth_error tcs j = Some tc -> eval_sl sl ρ (lf_type d) v ->
+  store_inv W σ ->
+  VMC.Refine.Sim.accu_ok c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ).
+Proof.
+move=> H1 H2 H3 H4 H5 H6 H7.
+have [W' [s' [_ [Hs [Hh _]]]]] := fixtype_reentry_gs ρ defs i lbls tcs FVT fvs j d tc v rest σ
+  H1 H2 H3 H4 H5 H6 H7.
+exact: accu_ok_of_halt Hs Hh.
+Qed.
+
+(** ** The types of a block of cofixpoints ([Vm.reduce_cofix])
+
+    [Vm.reduce_cofix] runs the type of the cofixpoint [j] in the
+    environment of the closure of a body of the block ([Sim.cofix_clos]:
+    the accumulators of the block, cells of the store, then the free
+    variables and the type vector). *)
+
+Lemma wf_cofix_type n i defs j ty bd :
+  wf_lam n (Lcofix i defs) -> nth_error defs j = Some (ty, bd) -> wf_lam n ty.
+Proof.
+move=> /= /andP [_ /forallb_forall H] Hd.
+by have /andP [Ht _] := H _ (nth_error_In _ _ Hd).
+Qed.
+
+Lemma cenv_ok_cofix_type n : cenv_ok (comp_env_cofix_type n) 0 0.
+Proof. by split => // -[|i] pos. Qed.
+
+(** The run is a run of the simulation ([Dyn.gstar]). *)
+Lemma cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error tcs j = Some tc -> eval_sl sl ρ ty v ->
+  store_inv W σ ->
+  exists W' s', wle W W' /\
+    Dyn.gstar c gd (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ) s' /\
+    step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
+    store_inv W' (st_store s').
+Proof.
+move=> [Hlen [Hj1 [_ Htys]]] Hwf HFV Hd Htc Hev Hσ.
+have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ _ Hd.
+rw Htc in Htl; case: Htl => ->.
+set R := mkRegs rest crazy_val (cofix_clos lpos #|defs| l0 fvs tcs lb) 0 σ.
+have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
+have Henv : env_relW ge c gd lpos ak sl W ρ (comp_env_cofix_type #|defs|) 0 FVT R.
+{ split; first by rw /=; lia.
+  split; first by move=> ? /= /Nat.nlt_0_r.
+  split; first by move=> j0 /= /Nat.nlt_0_r.
+  move=> q j0 Hq; split; first exact: Hj1 Hq.
+  have [v0 [w0 [Hv0 [Hw0 Hvw0]]]] := HFV _ _ Hq.
+  exists v0, w0; split; first by rw /=.
+  split=> //. rw /R /cofix_clos; cbn [r_env field offset comp_env_cofix_type Nat.add].
+  have E : #|map Vref (seq l0 #|defs|)| = #|defs| by rw length_map length_seq.
+  rw nth_error_app2 E; try lia.
+  rw (_ : #|defs| + q - #|defs| = q); try lia.
+  by rw nth_error_app1 //; exact: nth_error_Some_length Hw0. }
+have := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W)
+  (comp_env_cofix_type #|defs|) 0 [Kstop] tcode st1 st2 FVT 0 s1 R
+  (wf_cofix_type _ _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns (cenv_ok_cofix_type _) Hm1 Henv Hσ
+  ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl).
+rw /PostW /= => -[W' [w [s' [HW [Hs' [Hvw [Hσ' Hm']]]]]]].
+have [q [Es [Hd' _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm' erefl erefl erefl.
+exists W', s'; split; first by [].
+split; first exact: Dyn.gstar_trans Hs1 Hs'.
+by rw Es; split; first by apply: SR_stop; exact: Hd'.
+Qed.
+
+Theorem cofixtype_reentry ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error tcs j = Some tc -> eval_sl sl ρ ty v ->
+  store_inv W σ ->
+  exists W' s', wle W W' /\
+    star (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ) s' /\
+    step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
+    store_inv W' (st_store s').
+Proof.
+move=> H1 H2 H3 H4 H5 H6 H7.
+have [W' [s' [HW [Hs H]]]] := cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ H1 H2 H3 H4 H5 H6 H7.
+by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
+Qed.
+
+(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
+    ([Slice.compile_program_accu_ok]). *)
+Lemma cofixtype_reentry_accu_ok ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ :
+  cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->
+  (forall q j, nth_error FVT q = Some (FVrel j) ->
+     exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrel v w) ->
+  nth_error defs j = Some (ty, bd) -> nth_error tcs j = Some tc -> eval_sl sl ρ ty v ->
+  store_inv W σ ->
+  VMC.Refine.Sim.accu_ok c gd (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ).
+Proof.
+move=> H1 H2 H3 H4 H5 H6 H7.
+have [W' [s' [_ [Hs [Hh _]]]]] := cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v
+  rest σ H1 H2 H3 H4 H5 H6 H7.
+exact: accu_ok_of_halt Hs Hh.
 Qed.
 
 End Fix.
@@ -110,33 +241,86 @@ Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word
 Variable (G : ctable).
 Hypothesis (Hgdc : const_gd_ok ge).
 
-(** L1 → L3 for the types of a block of fixpoints: every run of the C
-    loop from a state representing [fixtype_state] that reaches STOP
-    returns a word representing an L2 value related to the type. *)
-Theorem fixtype_reentry_l3 sl lam gdp ρ defs i lbls tcs FVT fvs j d tc v rest σ0 σ1 r
+(** L1 → L3 for the types of a block of fixpoints: every run of the
+    loop from a state representing [fixtype_state], with the store of the
+    snapshot [X] in which the block is read, that reaches STOP returns a
+    word representing, in a snapshot of the final heap, an L2 value
+    related to the type. *)
+Theorem fixtype_reentry_l3 sl lam gdp X ρ defs i lbls tcs FVT fvs j d tc v rest σ0 σ1 r
     (P := compile_program ge lam)
-    (vrelP := vrel ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
-    (Hcs : const_slots ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl G)
+    (vrelP := vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
+    (Hsnap : snap_inv ge ak acc_pc fw G lam gdp sl X (Model.st_heap σ0))
     (Hfc : fix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT)
     (Hwf : wf_lam #|ρ| (Lfix i defs))
     (HFV : forall q j, nth_error FVT q = Some (FVrel j) ->
-       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP v w)
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP (sn_W X) v w)
     (Hd : nth_error defs j = Some d) (Htc : nth_error tcs j = Some tc)
     (Hev : eval_sl G sl ρ (lf_type d) v)
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
-    (Hload : Repr.repr_state acc_pc fw σ0
-               (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest))
-    (Hgd : repr_gd acc_pc fw (pg_globals P) gdp (Model.st_heap σ0))
-    (Hrun : relations.rtc (Model.vm_step_full (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
+               (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest
+                  (sn_sto X)))
+    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
-  exists w, Repr.repr_val acc_pc fw (Model.st_heap σ1) w r /\ vrelP v w.
+  exists X' w, wle (sn_W X) (sn_W X') /\
+    snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
+    Repr.repr_val acc_pc fw (sn_m X') (Model.st_heap σ1) w r /\ vrelP (sn_W X') v w.
 Proof.
-have [s' [Hs [Hh Hv]]] := fixtype_reentry ge _ _ _ ak sl G Hcs ρ defs i lbls tcs FVT fvs j d tc v rest
-  Hfc Hwf HFV Hd Htc Hev.
-exists (st_accu s'); split => //.
-exact: l3_full_of_l2_halt Hprog_acc Hprog_int32 (compile_program_tailcall ge Hgdc lam) Hs Hh Hload
-  Hgd Hrun Hfinal.
+have Hcs := const_slots_mono ge _ _ _ ak noslot sl (fun n (H : noslot n) => False_ind _ H) _ G
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap).
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsnap.
+have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
+  fixtype_reentry ge _ _ _ ak sl G (sn_W X) Hcs ρ defs i lbls tcs FVT fvs j d tc v rest (sn_sto X)
+    Hfc Hwf HFV Hd Htc Hev Hsto.
+have Hok := fixtype_reentry_accu_ok ge _ _ _ ak sl G (sn_W X) Hcs ρ defs i lbls tcs FVT fvs j d tc v
+  rest (sn_sto X) Hfc Hwf HFV Hd Htc Hev Hsto.
+have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
+  (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.
+exists (mk_snap W' (st_store s') m'), (st_accu s'); split; first by [].
+split; last by [].
+exact: (snap_inv_final ge ak acc_pc fw G lam gdp sl (sn_W X) W' m' σ1 s' HW
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap) Hsto' Hr' Hgd').
+Qed.
+
+(** L1 → L3 for the types of a block of cofixpoints, as
+    [fixtype_reentry_l3]: the environment is the closure of a body of the
+    block. *)
+Theorem cofixtype_reentry_l3 sl lam gdp X ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ0 σ1 r
+    (P := compile_program ge lam)
+    (vrelP := vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak sl)
+    (Hsnap : snap_inv ge ak acc_pc fw G lam gdp sl X (Model.st_heap σ0))
+    (Hfc : cofix_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) defs lbls tcs FVT)
+    (Hwf : wf_lam #|ρ| (Lcofix i defs))
+    (HFV : forall q j, nth_error FVT q = Some (FVrel j) ->
+       exists v w, nth_error ρ (j - 1) = Some v /\ nth_error fvs q = Some w /\ vrelP (sn_W X) v w)
+    (Hd : nth_error defs j = Some (ty, bd)) (Htc : nth_error tcs j = Some tc)
+    (Hev : eval_sl G sl ρ ty v)
+    (Hprog_acc : prog_acc acc_pc (pg_code P))
+    (Hprog_int32 : prog_int32 (pg_code P))
+    (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
+               (fixtype_state tc (cofix_clos (prog_lpos ge lam) #|defs| l0 fvs tcs lb) rest
+                  (sn_sto X)))
+    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hfinal : Model.final (pg_code P) σ1 r) :
+  exists X' w, wle (sn_W X) (sn_W X') /\
+    snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
+    Repr.repr_val acc_pc fw (sn_m X') (Model.st_heap σ1) w r /\ vrelP (sn_W X') v w.
+Proof.
+have Hcs := const_slots_mono ge _ _ _ ak noslot sl (fun n (H : noslot n) => False_ind _ H) _ G
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap).
+have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsnap.
+have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
+  cofixtype_reentry ge _ _ _ ak sl G (sn_W X) Hcs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest
+    (sn_sto X) Hfc Hwf HFV Hd Htc Hev Hsto.
+have Hok := cofixtype_reentry_accu_ok ge _ _ _ ak sl G (sn_W X) Hcs ρ defs i lbls tcs FVT fvs l0 lb
+  j ty bd tc v rest (sn_sto X) Hfc Hwf HFV Hd Htc Hev Hsto.
+have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
+  (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.
+exists (mk_snap W' (st_store s') m'), (st_accu s'); split; first by [].
+split; last by [].
+exact: (snap_inv_final ge ak acc_pc fw G lam gdp sl (sn_W X) W' m' σ1 s' HW
+  (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap) Hsto' Hr' Hgd').
 Qed.
 
 End L3.

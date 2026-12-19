@@ -107,6 +107,24 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
           end
         else None
       | Some (Vaccu a args) => Some (Vaccu (Aswitch (Vaccu a args) ci ρ pt brs) [])
+      | Some (Vcofix ρc defs i args) =>
+        (* the cofixpoint is forced, then the match goes on *)
+        match force_fun n (Vcofix ρc defs i args) with
+        | Some (Vint tag) =>
+          match nth_error (constant_branches brs) tag with
+          | Some b => eval_fun n ρ b
+          | None => None
+          end
+        | Some (Vblock tag vs) =>
+          if 0 <? tag then
+            match nth_error (nonconstant_branches brs) (tag - 1) with
+            | Some (_, b) => eval_fun n (List.rev vs ++ ρ) b
+            | None => None
+            end
+          else None
+        | Some (Vaccu a args) => Some (Vaccu (Aswitch (Vaccu a args) ci ρ pt brs) [])
+        | _ => None
+        end
       | _ => None
       end
     | Lsort s => Some (Vaccu (Asort s) [])
@@ -127,8 +145,15 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       match eval_fun n ρ c with
       | Some (Vblock _ vs) => nth_error vs (proj_arg p)
       | Some (Vaccu a args) => Some (Vaccu (Aproj (proj_arg p) (Vaccu a args)) [])
+      | Some (Vcofix ρc defs i args) =>
+        match force_fun n (Vcofix ρc defs i args) with
+        | Some (Vblock _ vs) => nth_error vs (proj_arg p)
+        | Some (Vaccu a args) => Some (Vaccu (Aproj (proj_arg p) (Vaccu a args)) [])
+        | _ => None
+        end
       | _ => None
       end
+    | Lcofix init defs => Some (Vcofix ρ defs init [])
     | Lconst kn =>
       match G kn with
       | Some (BCdefined _ b) => eval_fun n [] b
@@ -199,8 +224,39 @@ with apply_fun (n : nat) (f : value) (vs : list value) {struct n} : option value
             end
         | None => None
         end
+      | Vcofix ρ defs i args =>
+        match nth_error defs i with
+        | Some (_, bd) =>
+          if #|args ++ vs| <=? #|(decompose_Llam bd).1| then
+            Some (Vcofix ρ defs i (args ++ vs))
+          else None
+        | None => None
+        end
       | _ => None
       end
+  end
+
+(** Forcing ([force]): a cofixpoint with as many arguments as its body
+    abstracts is unfolded, and the result forced again. *)
+with force_fun (n : nat) (v : value) {struct n} : option value :=
+  match n with
+  | 0 => None
+  | S n =>
+    match v with
+    | Vcofix ρ defs i args =>
+      match nth_error defs i with
+      | Some (_, bd) =>
+        let '(ids, b) := decompose_Llam bd in
+        if #|args| =? #|ids| then
+          match eval_fun n (List.rev args ++ cofix_env ρ defs) b with
+          | Some v' => force_fun n v'
+          | None => None
+          end
+        else None
+      | None => None
+      end
+    | _ => Some v
+    end
   end.
 
 (** [Vm.apply_switch]: the dispatch of a match on a constructor value. *)
@@ -224,11 +280,12 @@ Definition run_switch_fun (n : nat) (ρ : env) (brs : lam_branches) (v : value) 
 Lemma eval_fun_sound_all n :
   (forall ρ l v, eval_fun n ρ l = Some v -> eval ρ l v) /\
   (forall ρ ls vs, eval_args_fun n ρ ls = Some vs -> eval_args ρ ls vs) /\
-  (forall f vs v, apply_fun n f vs = Some v -> apply f vs v).
+  (forall f vs v, apply_fun n f vs = Some v -> apply f vs v) /\
+  (forall v w, force_fun n v = Some w -> force G v w).
 Proof.
-  elim: n => [|n [IHe [IHa IHp]]]; first by (split; [|split]) => ? ? ? /=.
-  split; [|split].
-  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c|kn] v /=.
+  elim: n => [|n [IHe [IHa [IHp IHf]]]]; first by (split; [|split; [|split]]) => ? ? ? /=.
+  split; [|split; [|split]].
+  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c|init defs|kn] v /=.
     + by move=> H; constructor.
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] //.
@@ -237,13 +294,20 @@ Proof.
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] // [<-].
       by constructor; auto.
-    + case Es: (eval_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?]|] //.
+    + case Es: (eval_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs]|] //.
       * case Eb: (nth_error _ tag) => [b|] // Hb.
         by econstructor; eauto.
       * case: (Nat.ltb_spec 0 tag) => // Ht.
         case Eb: (nth_error _ (tag - 1)) => [[ids b]|] // Hb.
         by eapply eval_case_block; eauto.
       * by case=> <-; constructor; auto.
+      * case Ef: (force_fun n _) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?]|] //.
+        -- case Eb: (nth_error _ tag) => [b|] // Hb.
+           by eapply eval_case_cofix_int; eauto.
+        -- case: (Nat.ltb_spec 0 tag) => // Ht.
+           case Eb: (nth_error _ (tag - 1)) => [[ids b]|] // Hb.
+           by eapply eval_case_cofix_block; eauto.
+        -- by case=> <-; eapply eval_case_cofix_accu; eauto.
     + by case=> <-; constructor.
     + by case=> <-; constructor.
     + case Ed: (eval_fun n ρ dom) => [vd|] //.
@@ -253,9 +317,13 @@ Proof.
       by econstructor; eauto.
     + by case=> <-; constructor.
     + by case=> <-; constructor.
-    + case Ec: (eval_fun n ρ c) => [[? ? ?|?|tag vs|a args|? ? ? ?]|] //.
+    + case Ec: (eval_fun n ρ c) => [[? ? ?|?|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs]|] //.
       * by move=> H; apply: eval_proj (IHe _ _ _ Ec) H.
       * by case=> <-; apply: eval_proj_accu; apply: IHe.
+      * case Ef: (force_fun n _) => [[? ? ?|?|tag vs|a args|? ? ? ?|? ? ? ?]|] //.
+        -- by move=> H; apply: eval_proj_cofix (IHe _ _ _ Ec) (IHf _ _ Ef) H.
+        -- by case=> <-; apply: eval_proj_cofix_accu (IHe _ _ _ Ec) (IHf _ _ Ef).
+    + by case=> <-; constructor.
     + case Eg: (G kn) => [[m b|kn'|]|] //.
       * by move/IHe => H; apply: eval_const Eg H.
       * by case=> <-; apply: eval_const_accu.
@@ -266,7 +334,7 @@ Proof.
   - move=> f vs v /=.
     case: (Nat.eqb_spec #|vs| 0) => //= Hl0.
     have Hne : vs <> [] by move=> E; apply: Hl0; rw E.
-    case: f => [ρ k b|tag|tag args|a args|ρ defs i args] //.
+    case: f => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args] //.
     + case: (Nat.eqb_spec #|vs| k) => [Hk H|Hk].
         by apply: apply_exact; auto.
       case: (Nat.ltb_spec #|vs| k) => [Hlt [<-]|Hge].
@@ -310,24 +378,39 @@ Proof.
         have E3 : skipn #|ids| (args ++ vs) <> [].
           by move=> E; have := length_skipn #|ids| (args ++ vs); rw E /=; lia.
         exact: apply_fix_over Hne Ed Hb En Hc E1 E2 E3 (IHe _ _ _ Eb) Hp.
-      case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?] En Hfix //=.
+      case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?|? ? ? ?] En Hfix //=.
       * by case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb.
       * case: (Nat.ltb_spec 0 tag) => //= Ht.
         case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb => /=.
         exact/Nat.ltb_spec0.
       * by case=> <-; apply: apply_fix_accu Hne Ed En.
+    + case Ed: (nth_error defs i) => [[ty bd]|] //.
+      case Eb: (decompose_Llam bd) => [ids b] /=.
+      case: (Nat.leb_spec #|args ++ vs| #|ids|) => // Hl [<-].
+      exact: apply_cofix Hne Ed Eb Hl.
+  - move=> v w /=.
+    case: v => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args];
+      try by case=> <-; apply: force_done.
+    case Ed: (nth_error defs i) => [[ty bd]|] //.
+    case Eb: (decompose_Llam bd) => [ids b].
+    case: (Nat.eqb_spec #|args| #|ids|) => // Hl.
+    case Ee: (eval_fun n _ b) => [v'|] // /IHf Hf.
+    exact: force_cofix Ed Eb Hl (IHe _ _ _ Ee) Hf.
 Qed.
 
 Lemma eval_fun_sound n ρ l v : eval_fun n ρ l = Some v -> eval ρ l v.
 Proof. exact: (proj1 (eval_fun_sound_all n)). Qed.
 
 Lemma apply_fun_sound n f vs v : apply_fun n f vs = Some v -> apply f vs v.
-Proof. exact: (proj2 (proj2 (eval_fun_sound_all n))). Qed.
+Proof. exact: (proj1 (proj2 (proj2 (eval_fun_sound_all n)))). Qed.
+
+Lemma force_fun_sound n v w : force_fun n v = Some w -> force G v w.
+Proof. exact: (proj2 (proj2 (proj2 (eval_fun_sound_all n)))). Qed.
 
 Lemma run_switch_fun_sound n ρ brs v w :
   run_switch_fun n ρ brs v = Some w -> run_switch G ρ brs v w.
 Proof.
-  case: v => [ρ' k b'|tag|tag vs|a args|? ? ? ?] //=.
+  case: v => [ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?] //=.
   - case Eb: (nth_error _ tag) => [b|] // Hb.
     by econstructor; eauto using eval_fun_sound.
   - case: (Nat.ltb_spec 0 tag) => // Ht.
@@ -354,6 +437,42 @@ Proof.
   case E1: (eval_fun n ρ (lf_type d)) => [v|] //.
   case E2: (eval_types_fun n ρ defs) => [vs|] // [<-].
   by constructor; [exact: eval_fun_sound E1 | exact: IH].
+Qed.
+
+(** [Vm.reduce_cofix]: the types of the cofixpoints of a block, and their
+    bodies as [Vmvalues.mk_cofix_body] gives them ([Conv.cofix_body_val]). *)
+Fixpoint eval_list_fun {A} (f : A -> option value) (l : list A) : option (list value) :=
+  match l with
+  | [] => Some []
+  | a :: l =>
+    match f a, eval_list_fun f l with
+    | Some v, Some vs => Some (v :: vs)
+    | _, _ => None
+    end
+  end.
+
+Lemma eval_list_fun_sound {A} (f : A -> option value) (P : A -> value -> Prop) l vs :
+  (forall a v, f a = Some v -> P a v) -> eval_list_fun f l = Some vs -> Forall2 P l vs.
+Proof.
+  move=> Hf; elim: l vs => [|a l IH] vs /=; first by case=> <-.
+  case E1: (f a) => [v|] //; case E2: (eval_list_fun f l) => [vs'|] // [<-].
+  by constructor; [exact: Hf | exact: IH].
+Qed.
+
+Definition cofix_body_fun (n : nat) (ρ' : env) (d : lambda * lambda) : option value :=
+  let '(ids, b) := decompose_Llam d.2 in
+  match ids with
+  | [] => eval_fun n ρ' b
+  | _ :: _ => Some (Vclos ρ' #|ids| b)
+  end.
+
+Lemma cofix_body_fun_sound n ρ' d v :
+  cofix_body_fun n ρ' d = Some v -> cofix_body_val G ρ' d v.
+Proof.
+  case: d => ty bd; rw /cofix_body_fun /=.
+  case Eb: (decompose_Llam bd) => [[|id ids] b].
+  - by move/eval_fun_sound; apply: cbv_val.
+  - by case=> <-; apply: cbv_fun Eb _.
 Qed.
 
 End EvalFun.
@@ -420,6 +539,13 @@ with conv_whd_fun (n : nat) (pb : conv_pb) (k : nat) (v1 v2 : value) {struct n} 
         (if check_fix_fun i1 i2 d1 d2 then conv_fix_fun n k ρ1 d1 ρ2 d2 else Some false)
         &&& conv_args_fun n k a1 a2
       else Some false
+    | Vcofix ρ1 d1 i1 a1, Vcofix ρ2 d2 i2 a2 =>
+      (* unapplied or applied to the same number of arguments:
+         [conv_cofix], then [conv_arguments] *)
+      if #|a1| =? #|a2| then
+        (if i1 =? i2 then conv_cofix_fun n k ρ1 d1 ρ2 d2 else Some false)
+        &&& conv_args_fun n k a1 a2
+      else Some false
     | _, _ =>
       if xorb (is_clos v1) (is_clos v2) then
         (* eta on the fly: [apply_whd k] on both sides *)
@@ -462,6 +588,26 @@ with conv_fix_fun (n : nat) (k : nat) (ρ1 : env) (d1 : list lfixdef) (ρ2 : env
       &&& conv_args_fun n (k + #|d1|) (fix_bodies k ρ1 d1) (fix_bodies k ρ2 d2)
     | _, _ => None
     end
+  end
+
+(** [Vconv.conv_cofix] after the test [i1 = i2] of [check_cofix]: the
+    same number of cofixpoints, [reduce_cofix] on both sides, then the
+    types and the bodies. *)
+with conv_cofix_fun (n : nat) (k : nat) (ρ1 : env) (d1 : list (lambda * lambda))
+    (ρ2 : env) (d2 : list (lambda * lambda)) {struct n} : option bool :=
+  match n with
+  | 0 => None
+  | S n =>
+    if #|d1| =? #|d2| then
+      match eval_list_fun (fun d => eval_fun n ρ1 d.1) d1,
+            eval_list_fun (fun d => eval_fun n ρ2 d.1) d2,
+            eval_list_fun (cofix_body_fun G n (List.rev (fresh k #|d1|) ++ ρ1)) d1,
+            eval_list_fun (cofix_body_fun G n (List.rev (fresh k #|d2|) ++ ρ2)) d2 with
+      | Some vts1, Some vts2, Some vbs1, Some vbs2 =>
+        conv_args_fun n k vts1 vts2 &&& conv_args_fun n (k + #|d1|) vbs1 vbs2
+      | _, _, _, _ => None
+      end
+    else Some false
   end
 
 (** [Vconv.conv_atom], on the fragment's atoms. *)
@@ -592,11 +738,13 @@ Lemma conv_fun_sound_all n :
   (forall k s1 s2, conv_stack_fun n k s1 s2 = Some true -> conv_stack Σ k s1 s2) /\
   (forall k ρ1 b1 ρ2 b2 rt, conv_branches_fun n k ρ1 b1 ρ2 b2 rt = Some true ->
                             conv_branches Σ k ρ1 b1 ρ2 b2 rt) /\
-  (forall k vs1 vs2, conv_args_fun n k vs1 vs2 = Some true -> conv_args Σ k vs1 vs2).
+  (forall k vs1 vs2, conv_args_fun n k vs1 vs2 = Some true -> conv_args Σ k vs1 vs2) /\
+  (forall k ρ1 d1 ρ2 d2, conv_cofix_fun n k ρ1 d1 ρ2 d2 = Some true ->
+     conv_cofix Σ k ρ1 d1 ρ2 d2).
 Proof.
-  elim: n => [|n [IHv [IHw [IHf [IHx [IHa [IHs [IHb IHargs]]]]]]]];
-    first by (split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]) => /= *.
-  split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]].
+  elim: n => [|n [IHv [IHw [IHf [IHx [IHa [IHs [IHb [IHargs IHc]]]]]]]]];
+    first by (split; [|split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]]) => /= *.
+  split; [|split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]].
   - (* conv_val *)
     by move=> pb k v1 v2 /= /IHw H; constructor.
   - (* conv_whd *)
@@ -611,8 +759,8 @@ Proof.
       case E2: (apply_fun n v2 _) => [w2|] // H.
       by apply: (cw_eta _ _ _ _ _ w1 w2) => //; [exact: apply_fun_sound' E1|
                                               exact: apply_fun_sound' E2|exact: IHv]. }
-    case: v1 Heta => [ρ1 n1 b1|t1|t1 vs1|a1 args1|ρ1 d1 i1 fa1];
-      case: v2 => [ρ2 n2 b2|t2|t2 vs2|a2 args2|ρ2 d2 i2 fa2] //= Heta; try exact: (Heta isT).
+    case: v1 Heta => [ρ1 n1 b1|t1|t1 vs1|a1 args1|ρ1 d1 i1 fa1|ρ1 d1 i1 fa1];
+      case: v2 => [ρ2 n2 b2|t2|t2 vs2|a2 args2|ρ2 d2 i2 fa2|ρ2 d2 i2 fa2] //= Heta; try exact: (Heta isT).
     + by move/IHf => H; constructor.
     + by case: (Nat.eqb_spec t1 t2) => // <- _; constructor.
     + clear Heta; case: (Nat.eqb_spec t1 0) => [->|Ht1]; case: (Nat.eqb_spec t2 0) => [->|Ht2] //=.
@@ -627,8 +775,11 @@ Proof.
       case Hc: (check_fix_fun i1 i2 d1 d2) => //.
       case/check_fix_funP: Hc => <- Hr.
       by case/seq_true => /(IHx _ _ _ _ _ Hr) H1 /IHargs H2; constructor.
+    + case: (Nat.eqb_spec #|fa1| #|fa2|) => // _.
+      case: (Nat.eqb_spec i1 i2) => // <-.
+      by case/seq_true => /IHc H1 /IHargs H2; constructor.
   - (* conv_fun *)
-    move=> pb k [ρ1 n1 b1||||] // [ρ2 n2 b2||||] //=.
+    move=> pb k [ρ1 n1 b1|||||] // [ρ2 n2 b2|||||] //=.
     case E1: (apply_fun n _ _) => [w1|] //.
     case E2: (apply_fun n _ _) => [w2|] // H.
     by apply: (cf_fun _ _ _ _ _ _ _ _ _ w1 w2);
@@ -686,6 +837,19 @@ Proof.
     case: vs1 Hl => [|v1 vs1]; case: vs2 => [|v2 vs2] //= Hl.
     + by move=> _; constructor.
     + by case/seq_true => /IHv H1 /IHargs H2; constructor.
+  - (* conv_cofix *)
+    move=> k ρ1 d1 ρ2 d2 /=.
+    case: (Nat.eqb_spec #|d1| #|d2|) => // Hl.
+    case E1: (eval_list_fun _ d1) => [vts1|] //.
+    case E2: (eval_list_fun _ d2) => [vts2|] //.
+    case E3: (eval_list_fun _ d1) => [vbs1|] //.
+    case E4: (eval_list_fun _ d2) => [vbs2|] //.
+    case/seq_true => /IHargs H1 /IHargs H2.
+    apply: (ccofix _ _ _ _ _ _ vts1 vts2 vbs1 vbs2 Hl _ _ H1 _ _ H2).
+    + by apply: eval_list_fun_sound E1 => d v; exact: eval_fun_sound'.
+    + by apply: eval_list_fun_sound E2 => d v; exact: eval_fun_sound'.
+    + by apply: eval_list_fun_sound E3 => d v; rw -HG; exact: cofix_body_fun_sound.
+    + by apply: eval_list_fun_sound E4 => d v; rw -HG; exact: cofix_body_fun_sound.
 Qed.
 
 Theorem conv_val_fun_sound n pb k v1 v2 :

@@ -51,8 +51,10 @@
       (an axiom, an opaque or an uncompiled constant): the accumulator
       [Vmvalues.val_of_constant kn] the linker puts in the global data,
       whose atom is [Aid (ConstKey kn)] (tag [ATOM_ID_TAG]).
-    The other atoms of the VM (cofixpoint atoms, [Aid] for section
-    variables) come with the constructs that create them.
+    The other atoms of the VM ([Aid] for section variables) come with the
+    constructs that create them. The VM's cofixpoint atoms
+    ([ATOM_COFIX_TAG], [ATOM_COFIXEVALUATED_TAG]) are not atoms here: an
+    accumulator with such an atom is the value [Vcofix], see below.
 
     Global constants: evaluation is parameterised by the table [G] of
     the compiled bodies of the constants ([ctable], Syntax.v; the
@@ -74,8 +76,46 @@
     [c] evaluates to (the VM reads it from any value that is not an
     accumulator: the tag is not checked); on an accumulator it gives the
     accumulator of the atom [Aproj (proj_arg p) acc], with no argument.
-    The VM's cofixpoint cases (forcing a cofixpoint stuck on a projection)
-    are not covered: cofixpoints are outside the fragment.
+    On a cofixpoint, the cofixpoint is first forced (see below), as for a
+    match.
+
+    Mutual cofixpoints ([Lcofix init defs]) evaluate to
+    [Vcofix ρ defs init []]: the cofixpoint [init] of the block [defs],
+    closed by [ρ]; [Vcofix ρ defs i args] is the cofixpoint [i] applied to
+    [args]. It mirrors the VM's accumulator
+    [[accumulate | 2 | [Cfx_t | fcofix_i] | args]] built by CLOSURECOFIX
+    (rocq_interp.c:916-972, vmbytegen.ml:66-98), where [fcofix_i] is the
+    closure of the body [i], whose environment holds the accumulators of
+    the block and the free variables. Applying it accumulates the arguments
+    ([apply_cofix]; ACCUMULATE). A cofixpoint is unfolded only where the VM
+    forces it: by a match ([Lcase]; MAKESWITCHBLOCK, rocq_interp.c:1280-1312)
+    or a primitive projection ([Lproj]; PROJ, rocq_interp.c:1151-1182) whose
+    argument evaluates to it. Forcing ([force]) evaluates the body of the
+    cofixpoint [i], [b] under the abstraction [ids] ([decompose_Llam]), in
+    the environment [cofix_env ρ defs] of the block (its [#|defs|]
+    cofixpoints, the last one first, PCUIC's [cofix_subst], followed by [ρ])
+    extended with the arguments; the match or the projection then goes on
+    with the result, which is forced again if it is a cofixpoint (the VM
+    returns to the SWITCH of the match, or to the PROJ instruction).
+    Deviations from the VM:
+    - no memoisation: the VM overwrites the atom of the forced accumulator
+      with the result ([Cfxe_t | fcofix_i | result], the code [cont_cofix]
+      of vmbytegen.ml), and a second forcing of the same accumulator reads
+      it; the model evaluates the body at each forcing (evaluation is
+      deterministic, [eval_det]);
+    - the body is forced only when the cofixpoint has exactly the [#|ids|]
+      arguments its body abstracts ([force_cofix]): the VM enters the code
+      of the body, [GRAB #|ids|] after the accumulator itself, with any
+      number of arguments (with fewer it returns a closure to the match;
+      with more it applies the result to the rest but memoises the
+      unapplied result). The bodies are eta-expanded by genlambda (and by
+      Translate.v), so a well-typed cofixpoint that is matched or projected
+      has that number of arguments; the model is stuck on the others;
+    - a cofixpoint accumulates at most the [#|ids|] arguments of its body
+      ([apply_cofix]): ACCUMULATE has no such bound, but typing excludes
+      the other applications (the type of a translated cofixpoint has
+      exactly [#|ids|] products, Translate.v), and the model is stuck on
+      them.
 
     Mutual fixpoints ([Lfix init defs]) evaluate to [Vfix ρ defs init []]:
     the function [init] of the block [defs], closed by [ρ]; [Vfix ρ defs i
@@ -144,6 +184,7 @@ Inductive value : Type :=
 | Vblock (tag : nat) (args : list value)
 | Vaccu (a : atom) (args : list value)
 | Vfix (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value)
+| Vcofix (ρ : list value) (defs : list (lambda * lambda)) (i : nat) (args : list value)
 with atom : Type :=
 | Arel (n : nat)
 | Aswitch (acc : value) (ci : case_info) (ρ : list value) (pt : lambda) (brs : lam_branches)
@@ -167,6 +208,26 @@ Fixpoint fix_vals (ρ : env) (defs : list lfixdef) (n : nat) : env :=
 (** The environment of the bodies of a block of mutual fixpoints. *)
 Definition fix_env (ρ : env) (defs : list lfixdef) : env :=
   fix_vals ρ defs #|defs| ++ ρ.
+
+(** The cofixpoints of a block of mutual cofixpoints: [cofix_vals ρ defs n]
+    is [[Vcofix ρ defs (n-1) []; ...; Vcofix ρ defs 0 []]], PCUIC's
+    [cofix_subst]. *)
+Fixpoint cofix_vals (ρ : env) (defs : list (lambda * lambda)) (n : nat) : env :=
+  match n with
+  | 0 => []
+  | S n => Vcofix ρ defs n [] :: cofix_vals ρ defs n
+  end.
+
+(** The environment of the bodies of a block of mutual cofixpoints. *)
+Definition cofix_env (ρ : env) (defs : list (lambda * lambda)) : env :=
+  cofix_vals ρ defs #|defs| ++ ρ.
+
+(** A cofixpoint accumulator: the values a match or a projection forces. *)
+Definition is_cofix (v : value) : bool :=
+  match v with
+  | Vcofix _ _ _ _ => true
+  | _ => false
+  end.
 
 (** A value on which a fixpoint unfolds: a constant constructor or a
     block of non-zero tag (a constructor with arguments, not a
@@ -238,6 +299,33 @@ Inductive eval : env -> lambda -> value -> Prop :=
 | eval_proj_accu ρ p c a args :
     eval ρ c (Vaccu a args) ->
     eval ρ (Lproj p c) (Vaccu (Aproj (proj_arg p) (Vaccu a args)) [])
+| eval_cofix ρ init defs :
+    eval ρ (Lcofix init defs) (Vcofix ρ defs init [])
+| eval_case_cofix_int ρ ci pt sc brs ρc defs i args tag b v :
+    eval ρ sc (Vcofix ρc defs i args) ->
+    force (Vcofix ρc defs i args) (Vint tag) ->
+    nth_error (constant_branches brs) tag = Some b ->
+    eval ρ b v ->
+    eval ρ (Lcase ci pt sc brs) v
+| eval_case_cofix_block ρ ci pt sc brs ρc defs i args tag vs ids b v :
+    eval ρ sc (Vcofix ρc defs i args) ->
+    force (Vcofix ρc defs i args) (Vblock tag vs) -> 0 < tag ->
+    nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
+    eval (List.rev vs ++ ρ) b v ->
+    eval ρ (Lcase ci pt sc brs) v
+| eval_case_cofix_accu ρ ci pt sc brs ρc defs i args a aargs :
+    eval ρ sc (Vcofix ρc defs i args) ->
+    force (Vcofix ρc defs i args) (Vaccu a aargs) ->
+    eval ρ (Lcase ci pt sc brs) (Vaccu (Aswitch (Vaccu a aargs) ci ρ pt brs) [])
+| eval_proj_cofix ρ p c ρc defs i args tag vs v :
+    eval ρ c (Vcofix ρc defs i args) ->
+    force (Vcofix ρc defs i args) (Vblock tag vs) ->
+    nth_error vs (proj_arg p) = Some v ->
+    eval ρ (Lproj p c) v
+| eval_proj_cofix_accu ρ p c ρc defs i args a aargs :
+    eval ρ c (Vcofix ρc defs i args) ->
+    force (Vcofix ρc defs i args) (Vaccu a aargs) ->
+    eval ρ (Lproj p c) (Vaccu (Aproj (proj_arg p) (Vaccu a aargs)) [])
 | eval_const ρ kn mask b v :
     G kn = Some (BCdefined mask b) -> eval [] b v ->
     eval ρ (Lconst kn) v
@@ -296,13 +384,32 @@ with apply : value -> list value -> value -> Prop :=
     args ++ vs = vs1 ++ vs2 -> #|vs1| = #|ids| -> vs2 <> [] ->
     eval (List.rev vs1 ++ fix_env ρ defs) b v1 ->
     apply v1 vs2 v ->
-    apply (Vfix ρ defs i args) vs v.
+    apply (Vfix ρ defs i args) vs v
+| apply_cofix ρ defs i args vs ty bd ids b :
+    vs <> [] ->
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+    #|args ++ vs| <= #|ids| ->
+    apply (Vcofix ρ defs i args) vs (Vcofix ρ defs i (args ++ vs))
+
+(** [force v w]: forcing the value [v] gives [w], which is not a
+    cofixpoint: a cofixpoint is unfolded, and the result forced again. *)
+with force : value -> value -> Prop :=
+| force_done v :
+    is_cofix v = false ->
+    force v v
+| force_cofix ρ defs i args ty bd ids b v w :
+    nth_error defs i = Some (ty, bd) -> decompose_Llam bd = (ids, b) ->
+    #|args| = #|ids| ->
+    eval (List.rev args ++ cofix_env ρ defs) b v ->
+    force v w ->
+    force (Vcofix ρ defs i args) w.
 
 Scheme eval_mut := Induction for eval Sort Prop
   with eval_args_mut := Induction for eval_args Sort Prop
-  with apply_mut := Induction for apply Sort Prop.
+  with apply_mut := Induction for apply Sort Prop
+  with force_mut := Induction for force Sort Prop.
 
-Combined Scheme eval_apply_mut from eval_mut, eval_args_mut, apply_mut.
+Combined Scheme eval_apply_mut from eval_mut, eval_args_mut, apply_mut, force_mut.
 
 End Eval.
 
@@ -316,5 +423,13 @@ Arguments eval_args_nil {G}. Arguments eval_args_cons {G}.
 Arguments apply_exact {G}. Arguments apply_partial {G}. Arguments apply_over {G}.
 Arguments apply_accu {G}. Arguments apply_fix_partial {G}. Arguments apply_fix_accu {G}.
 Arguments apply_fix_exact {G}. Arguments apply_fix_grab {G}. Arguments apply_fix_over {G}.
+Arguments eval_cofix {G}. Arguments eval_case_cofix_int {G}.
+Arguments eval_case_cofix_block {G}. Arguments eval_case_cofix_accu {G}.
+Arguments eval_proj_cofix {G}. Arguments eval_proj_cofix_accu {G}.
+Arguments apply_cofix {G}. Arguments force_done {G}. Arguments force_cofix {G}.
 Arguments eval_mut {G}. Arguments eval_args_mut {G}. Arguments apply_mut {G}.
-Arguments eval_apply_mut {G}.
+Arguments force_mut {G}. Arguments eval_apply_mut {G}.
+
+(** Forcing gives a value that is not a cofixpoint. *)
+Lemma force_not_cofix G v w : force G v w -> is_cofix w = false.
+Proof. by elim. Qed.

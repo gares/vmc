@@ -265,13 +265,20 @@ Qed.
 
 (** ** Registers and symbolic execution *)
 
-Record regs := mkRegs { r_sp : stack; r_accu : value; r_env : value; r_extra : nat }.
+(** The state without its [pc]: the registers and the store. *)
+Record regs := mkRegs {
+  r_sp : stack; r_accu : value; r_env : value; r_extra : nat; r_store : store }.
 
-Definition regs_of (s : state) : regs := mkRegs (st_sp s) (st_accu s) (st_env s) (st_extra s).
+Definition regs_of (s : state) : regs :=
+  mkRegs (st_sp s) (st_accu s) (st_env s) (st_extra s) (st_store s).
 Definition at_pc (pc : codeptr) (R : regs) : state :=
-  mkState pc (r_sp R) (r_accu R) (r_env R) (r_extra R).
-Definition set_accu (R : regs) (v : value) : regs := mkRegs (r_sp R) v (r_env R) (r_extra R).
-Definition set_sp (R : regs) (sp : stack) : regs := mkRegs sp (r_accu R) (r_env R) (r_extra R).
+  mkState pc (r_sp R) (r_accu R) (r_env R) (r_extra R) (r_store R).
+Definition set_accu (R : regs) (v : value) : regs :=
+  mkRegs (r_sp R) v (r_env R) (r_extra R) (r_store R).
+Definition set_sp (R : regs) (sp : stack) : regs :=
+  mkRegs sp (r_accu R) (r_env R) (r_extra R) (r_store R).
+Definition set_store (R : regs) (σ : store) : regs :=
+  mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R) σ.
 
 Lemma regs_of_at_pc pc R : regs_of (at_pc pc R) = R.
 Proof. by case: R. Qed.
@@ -305,6 +312,21 @@ Lemma sexec_app ge l1 l2 R :
   sexec ge (l1 ++ l2) R = match sexec ge l1 R with Some R' => sexec ge l2 R' | None => None end.
 Proof. elim: l1 R => [|i l1 IH] R //=; by case: sexec1. Qed.
 
+(** Straight-line instructions leave the store unchanged. *)
+Lemma sexec1_store ge i R R' : sexec1 ge i R = Some R' -> r_store R' = r_store R.
+Proof.
+case: i => //=; try by move=> >; case: (X in option_map _ X) => //= ? [<-].
+- by move=> [<-].
+- by move=> [k|?|?|?] //=; first (case: is_immed => //); move=> [<-].
+- by move=> kn [<-].
+Qed.
+
+Lemma sexec_store ge l R R' : sexec ge l R = Some R' -> r_store R' = r_store R.
+Proof.
+elim: l R => [|i l IH] R /=; first by move=> [<-].
+by case E: sexec1 => [R1|] // /IH ->; exact: sexec1_store E.
+Qed.
+
 Definition straight (i : instruction) : bool :=
   match i with
   | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kgetglobal _ | Kpop _ => true
@@ -314,10 +336,10 @@ Definition straight (i : instruction) : bool :=
 (** Equality of registers, up to [accu] when it is dead. *)
 Definition regs_eq (dead : bool) (R0 R : regs) : Prop :=
   r_sp R0 = r_sp R /\ r_env R0 = r_env R /\ r_extra R0 = r_extra R /\
-  (dead \/ r_accu R0 = r_accu R).
+  (dead \/ r_accu R0 = r_accu R) /\ r_store R0 = r_store R.
 
 Lemma regs_eq_refl b R : regs_eq b R R.
-Proof. by do 3 (split => //); right. Qed.
+Proof. by do 4 (split => //); right. Qed.
 
 (** ** Opcodes *)
 
@@ -392,10 +414,12 @@ Definition dinstr (i : instruction) : option instr :=
   | Kmakeblock n t => Some (Imakeblock n (Z.of_nat t))
   | Kpushfields n => Some (Ipushfields n)
   | Kfield n => Some (Igetfield n)
+  | Ksetfield n => Some (Isetfield n)
   | Kensurestackcapacity n => Some (Iensurestackcapacity (Z.of_nat n))
   | Kproj n => Some (Iproj n)
   | Kstop => Some Istop
-  | Kswitch _ _ | Kmakeswitchblock _ _ _ _ | Kclosurerec _ _ _ _ | Klabel _ => None
+  | Kswitch _ _ | Kmakeswitchblock _ _ _ _ | Kclosurerec _ _ _ _
+  | Kclosurecofix _ _ _ _ | Klabel _ => None
   end.
 
 (** The operand conditions the emitter assumes ([assert]s of
@@ -486,6 +510,7 @@ all: try (move=> *; discriminate).
 - (* Kpushfields *) by move=> n [<-] _ Hi; fin.
 - (* Kfield *) move=> n [<-] _; case: (Nat.leb_spec n 1) => Hn Hi; last by fin.
   by do 2 (case: n Hn Hi => [|n] Hn Hi; first by fin); lia.
+- (* Ksetfield *) by move=> n [<-] _ Hi; fin.
 - (* Kstop *) by move=> [<-] _ Hi; fin.
 - (* Kensurestackcapacity *) by move=> n [<-] _ Hi; fin.
 - (* Kproj *) by move=> n [<-] _ Hi; fin.
@@ -566,6 +591,43 @@ Lemma decode_closurerec nfv init lt lb q rest :
 Proof.
 move=> Hl /placed_app [Hi Hr]; split => //.
 have Hsz : isize (emit_instr (Kclosurerec nfv init lt lb)) = (4 + 2 * Z.of_nat #|lb|)%Z.
+  rw /emit_instr isize_app isize_app /out_table /mapi !isize_table Hl.
+  cbn [isize item_size Zn]; lia.
+move: Hi; cbn [emit_instr] => /placed_app [[H0 [H1 [H2 [H3 _]]]]].
+cbn [isize item_size Zn] => /placed_app [Ht Hb].
+move: Hb; rw isize_table => Hb.
+have Et := placed_table _ _ _ _ Ht; have Eb := placed_table _ _ _ _ Hb.
+rw Hsz /decode H0; cbv beta iota zeta; rw opcode_of_word_op; cbv beta iota zeta.
+rw (fetch_count_nat _ _ H1); cbv beta iota zeta.
+rw (fetch_count_nat _ _ H2); cbv beta iota zeta.
+rw (_ : (q + 1 + 2 = q + 1 + 1 + 1)%Z); first lia.
+rw (fetch_count_nat _ _ H3); cbv beta iota zeta.
+have -> : fetch_labels c (q + 1 + 3) 0 #|lb| = Some (map lpos lt).
+  apply: fetch_labels_table; first by rw Hl.
+  move=> i l Hil.
+  rw (_ : (q + 1 + 3 + Z.of_nat (0 + i) = q + (1 + (1 + (1 + (1 + 0)))) + Z.of_nat i)%Z);
+    first lia.
+  by rw (Et _ _ Hil); congr Some; lia.
+cbv beta iota zeta.
+have -> : fetch_labels c (q + 1 + 3 + Z.of_nat #|lb|) 0 #|lb| = Some (map lpos lb).
+  apply: fetch_labels_table => // i l Hil.
+  rw (_ : (q + 1 + 3 + Z.of_nat #|lb| + Z.of_nat (0 + i) =
+           q + (1 + (1 + (1 + (1 + 0)))) + Z.of_nat #|lt| + Z.of_nat i)%Z); first lia.
+  by rw (Eb _ _ Hil); congr Some; lia.
+by congr (Some (_, _)); lia.
+Qed.
+
+(** CLOSURECOFIX: the labels of the types and of the bodies are each read
+    relative to the start of their table. *)
+Lemma decode_closurecofix nfv init lt lb q rest :
+  #|lt| = #|lb| ->
+  placed q (emit_instr (Kclosurecofix nfv init lt lb) ++ rest) ->
+  decode c (Cpos q) = Some (Iclosurecofix nfv init (map lpos lt) (map lpos lb),
+                            (q + isize (emit_instr (Kclosurecofix nfv init lt lb)))%Z) /\
+  placed (q + isize (emit_instr (Kclosurecofix nfv init lt lb)))%Z rest.
+Proof.
+move=> Hl /placed_app [Hi Hr]; split => //.
+have Hsz : isize (emit_instr (Kclosurecofix nfv init lt lb)) = (4 + 2 * Z.of_nat #|lb|)%Z.
   rw /emit_instr isize_app isize_app /out_table /mapi !isize_table Hl.
   cbn [isize item_size Zn]; lia.
 move: Hi; cbn [emit_instr] => /placed_app [[H0 [H1 [H2 [H3 _]]]]].
@@ -728,7 +790,7 @@ Proof. by move=> /(f_equal (@length _)) /=; lia. Qed.
 Lemma app_cons_neq {A} (W : list A) x l : W ++ x :: l <> l.
 Proof. by move=> /(f_equal (@length _)); rw length_app /=; lia. Qed.
 
-Lemma regs_eta R : R = mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R).
+Lemma regs_eta R : R = mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R) (r_store R).
 Proof. by case: R. Qed.
 
 Local Ltac to_state :=
@@ -872,7 +934,7 @@ case: i Hi => //.
            eapply dyn_at; first exact: Hd.
            rw /dyn_instr /= (_ : n + 1 - nb = n - (nb - 1)); first lia.
            exact: Hvals.
-         to_state; rw He Hx.
+         to_state; rw He Hx (sexec_store _ _ _ _ Hex).
          by apply: SR_pushaccmany Hd _ Hf Hv; lia.
       -- case: Es => Eits /app_eq_r EW; subst its W2.
          rw /= /nth_val in Hex.
@@ -898,7 +960,7 @@ case: i Hi => //.
                         = Some R' by rw -HW.
          have [vs [Hv [Hs [Hsp [He Hx]]]]] := sexec_rep_envacc n nb R R' ltac:(lia) Hex.
          stepdec (Ipushenvaccmany (n + 1 - nb) nb).
-         apply: gstar_one; last dyn_safe_tac; to_state; rw Hsp He Hx.
+         apply: gstar_one; last dyn_safe_tac; to_state; rw Hsp He Hx (sexec_store _ _ _ _ Hex).
          apply: SR_pushenvaccmany Hd _ _ _; first lia.
          ++ by rw Nat.add_comm.
          ++ by rw Nat.add_comm.
@@ -1074,8 +1136,8 @@ Qed.
 
 Lemma regs_eq_false R0 R : regs_eq false R0 R -> R0 = R.
 Proof.
-move=> [E1 [E2 [E3 H]]]; case: H => // E4.
-by rw (regs_eta R0) (regs_eta R) E1 E2 E3 E4.
+move=> [E1 [E2 [E3 [H E5]]]]; case: H => // E4.
+by rw (regs_eta R0) (regs_eta R) E1 E2 E3 E4 E5.
 Qed.
 
 Lemma sexec1_upto i k R0 R R1 :
@@ -1083,13 +1145,13 @@ Lemma sexec1_upto i k R0 R R1 :
   sexec1 i R = Some R1 -> sexec1 i R0 = Some R1.
 Proof.
 case: i => //.
-- by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
-- by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
+- by move=> n /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
+- by move=> n /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
 - by move=> /regs_eq_false ->.
 - by move=> n /regs_eq_false ->.
-- by move=> n /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
-- by case=> [k'|s'|i'|v'] /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
-- by move=> kn /= [E1 [E2 [E3 _]]] _; rw /set_accu E1 E2 E3.
+- by move=> n /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
+- by case=> [k'|s'|i'|v'] /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
+- by move=> kn /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
 Qed.
 
 Lemma sexec_one i R : sexec [i] R = sexec1 i R.
@@ -1205,7 +1267,7 @@ Lemma accu_dead_window k :
   is_accu_dead k -> exists k1, k = k1 ++ (step1 (Kpush :: k)).2 /\ k1 <> [].
 Proof.
 destruct k as [|i0 c0]; first done.
-destruct i0 as [| n | n | | | | | | | | | | | n | | | | cst | | | | | | | | | kn]; try done; move=> _;
+destruct i0 as [| n | n | | | | | | | | | | | n | | | | | cst | | | | | | | | | | kn]; try done; move=> _;
   simpl.
 - have := push_acc_chain_suffix n c0 1.
   case: (push_acc_chain n c0 1) => nb c' [_ E]; case: (_ || _) => /=.
@@ -1251,11 +1313,11 @@ move: Hfs; rw /=; case Hf: (field (r_accu R) 0) => [f|] //= [<-].
 have Hdec : decode c (Cpos q) = Some (Igetfield 0, (q + 1)%Z).
   by rw /decode Hw opcode_of_word_op.
 exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
-  by apply: star_one; apply: SR_getfield Hdec Hf.
+  by apply: star_one; apply: SR_getfield Hdec (sfield_field _ _ _ _ Hf).
 exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
 split => //; split => //; split.
   by move=> _; apply: accu_dead_window.
-by split => //; split => //; do 3 (split => //); left.
+by split => //; split => //; do 3 (split => //); split => //; left.
 Qed.
 
 (** The same, as a run meeting [Dyn.dyn]: [accu] is not a pointer into a
@@ -1291,11 +1353,11 @@ move: Hfs; rw /=; case Hf: (field (r_accu R) 0) => [f|] //= [<-].
 have Hdec : decode c (Cpos q) = Some (Igetfield 0, (q + 1)%Z).
   by rw /decode Hw opcode_of_word_op.
 exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
-  by apply: gstar_one; [apply: SR_getfield Hdec Hf|eapply dyn_at; [exact: Hdec|exact: Hni]].
+  by apply: gstar_one; [apply: SR_getfield Hdec (sfield_field _ _ _ _ Hf)|eapply dyn_at; [exact: Hdec|exact: Hni]].
 exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
 split => //; split => //; split.
   by move=> _; apply: accu_dead_window.
-by split => //; split => //; do 3 (split => //); left.
+by split => //; split => //; do 3 (split => //); split => //; left.
 Qed.
 
 (** A label inside emitted code is emitted at its position. *)
@@ -1334,3 +1396,38 @@ case Hpf: (match a with Kpushfields 1 => is_accu_dead (A' ++ Klabel l :: B) | _ 
 Qed.
 
 End Match.
+
+(** Every item has a non-negative size; an instruction other than a label
+    emits at least one word. *)
+Lemma isize_nonneg w : (0 <= isize w)%Z.
+Proof.
+elim: w => [|it w IH]; first done.
+have : (0 <= item_size it)%Z by case: it => * /=; lia.
+rw [isize _]/=. lia.
+Qed.
+
+Lemma step1_size i k : (forall x, i <> Klabel x) -> (1 <= isize (step1 (i :: k)).1)%Z.
+Proof.
+have Hdef : ~~ (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end) ->
+    step1 (i :: k) = (emit_instr i, k) by case: i.
+case Hi: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end).
+- move=> _. case: i Hi {Hdef} => // [_|n _|n _].
+  + case: k => [|i k]; first by cbn; lia.
+    case: i => *; cbn [step1]; try (cbn; lia).
+    * case: push_acc_chain => nb c'. by repeat (case: ifP => _); cbn; lia.
+    * case: push_envacc_chain => nb c'. by repeat (case: ifP => _); cbn; lia.
+    * by repeat (case: ifP => _); cbn; lia.
+    * match goal with c : structured_constant |- _ => case: c => * end;
+        by repeat (case: ifP => _); cbn; lia.
+  + case: k => [|i k]; first by cbn; lia.
+    by case: i => *; cbn; lia.
+  + case: n => [|[|n]]; cbn [step1]; try case: (is_accu_dead k); cbn; lia.
+- move=> Hl. rw Hdef ?Hi //. case: i Hi Hl {Hdef}.
+  all: try (move=> *; cbn [fst emit_instr]; repeat (case: ifP => _); cbn; lia).
+  all: try (case=> *; cbn [fst emit_instr]; repeat (case: ifP => _); cbn; lia).
+  all: try (move=> x _ H; by case: (H x)).
+  all: move=> *; cbn [fst emit_instr]; rw !isize_app.
+  all: repeat match goal with |- context [isize (out_table ?a ?k)] =>
+         have := isize_nonneg (out_table a k); generalize (isize (out_table a k)) => ? end.
+  all: cbn [isize item_size Zn]; lia.
+Qed.

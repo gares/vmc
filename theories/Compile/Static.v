@@ -172,18 +172,19 @@ Lemma lcheck_succ q d p :
   match d with
   | Iapply _ | Iappterm _ _ | Ireturn _ | Iaccumulate | Istop | Iswitch _ _ | Ibranch _
   | Ipushacc _ | Ipushfields _ | Iclosure _ _ | Ipush_retaddr _ | Igrab _ | Igrabneg _
-  | Iclosurerec _ _ _ _ | Imakeswitchblock _ _ _ _ | Igrabrec _
+  | Iclosurerec _ _ _ _ | Iclosurecofix _ _ _ _ | Imakeswitchblock _ _ _ _ | Igrabrec _
   | Iconst _ | Ipushconst _ | Iensurestackcapacity _ | Imakeaccu _ => False
   | _ => True
   end -> lcheck B c q.
-Proof. move=> Hd Hp. rw /lcheck Hd. by case: d {Hd}. Qed.
+Proof.
+move=> Hd Hp. rw /lcheck Hd. by case: d {Hd}. Qed.
 
 Lemma emit_instr_lcheck i q rest :
   kok i -> (forall x, i <> Klabel x) -> placed q (emit_instr i ++ rest) ->
   B (q + isize (emit_instr i)) -> lcheck B c q.
 Proof.
 move=> Hk Hl Hp HB.
-case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n|kn];
+case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|kn];
   move=> Hk Hl Hp HB; try discriminate Hk.
 all: try by case: (Hl x).
 all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- _ =>
@@ -192,6 +193,10 @@ all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- 
 - (* Kclosurerec *)
   have Hlen : #|lt| = #|lb| by apply/Nat.eqb_eq.
   have [Hd _] := decode_closurerec ge c gd lpos nf init lt lb q rest Hlen Hp.
+  rw /lcheck Hd. split=> //. split; apply/forallb_forall => p /in_map_iff [l [<- _]]; exact: HBl.
+- (* Kclosurecofix *)
+  have Hlen : #|lt| = #|lb| by apply/Nat.eqb_eq.
+  have [Hd _] := decode_closurecofix ge c gd lpos nf init lt lb q rest Hlen Hp.
   rw /lcheck Hd. split=> //. split; apply/forallb_forall => p /in_map_iff [l [<- _]]; exact: HBl.
 - (* Kconst *)
   case: cst Ei Hk Hl Hp HB => [k|s|ind|v] Ei Hk Hl Hp HB; last 3 first.
@@ -256,7 +261,7 @@ have Hemit : forall J, kok J -> (forall x, J <> Klabel x) ->
     placed q (emit_instr J ++ rest) -> B (q + isize (emit_instr J)) -> lcheck B c q.
 { move=> J HJ HJl Hp HB. exact: emit_instr_lcheck HJ HJl Hp HB. }
 case Hc: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end); last first.
-{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?||?|?|?] Hi;
+{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?|?||?|?|?] Hi;
     try by left; exists x.
   all: try discriminate Hi.
   all: move=> Hp HB; right; refine (Hemit _ Hi _ Hp HB); move=> x0 E; discriminate E. }
@@ -264,7 +269,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
 - (* Kpush *)
   case: l Hl => [|i l] Hl.
   { move=> Hp HB. right. exact: (Hemit Kpush). }
-  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n||n|n|kn] Hl;
+  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|kn] Hl;
     try by move=> Hp HB; right; exact: (Hemit Kpush).
   + (* Kacc *)
     rw /=. case: push_acc_chain => nb c'. case: (_ || _) => Hp HB; right.
@@ -297,7 +302,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
     exact: (lcheck_of_decode _ _ _ Hd).
 - (* Kpop *)
   case: l Hl => [|i l] Hl; first by move=> Hp HB; right; exact: (Hemit (Kpop n)).
-  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'||n'|n'|kn'] Hl;
+  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'|n'||n'|n'|kn'] Hl;
     try by move=> Hp HB; right; exact: (Hemit (Kpop n)).
   move=> Hp HB; right. exact: (Hemit (Kreturn n)).
 - (* Kpushfields *)
@@ -472,13 +477,6 @@ case: Hh => [->|[[l [n ->]]|[[l ->]|[l [r [n ->]]]]]]; cbn [app] => Hp Hst.
     left. rw emit_code_wins. lia.
 Qed.
 
-Lemma isize_nonneg w : (0 <= isize w)%Z.
-Proof.
-elim: w => [|it w IH]; first done.
-have : (0 <= item_size it)%Z by case: it => * /=; lia.
-rw [isize _]/=. lia.
-Qed.
-
 (** The function codes, and the main codes of the linked bodies. *)
 Lemma segs_lcheck segs qs rest :
   Forall (fun s => seg_ok s \/ Forall (fun i => kok i) s) segs -> (1 <= qs)%Z ->
@@ -571,32 +569,6 @@ case: it => [w|l b|l|rl]; cbn [isize item_size].
 - move=> /IH ->. lia.
 - case: enter => id rl'. case E: assemble => [ws' r'] [<- _].
   rw length_cons Nat2Z.inj_succ (IH _ _ _ _ E). lia.
-Qed.
-
-Lemma step1_size i k : (forall x, i <> Klabel x) -> (1 <= isize (step1 (i :: k)).1)%Z.
-Proof.
-have Hdef : ~~ (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end) ->
-    step1 (i :: k) = (emit_instr i, k) by case: i.
-case Hi: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end).
-- move=> _. case: i Hi {Hdef} => // [_|n _|n _].
-  + case: k => [|i k]; first by cbn; lia.
-    case: i => *; cbn [step1]; try (cbn; lia).
-    * case: push_acc_chain => nb c'. by repeat (case: ifP => _); cbn; lia.
-    * case: push_envacc_chain => nb c'. by repeat (case: ifP => _); cbn; lia.
-    * by repeat (case: ifP => _); cbn; lia.
-    * match goal with c : structured_constant |- _ => case: c => * end;
-        by repeat (case: ifP => _); cbn; lia.
-  + case: k => [|i k]; first by cbn; lia.
-    by case: i => *; cbn; lia.
-  + case: n => [|[|n]]; cbn [step1]; try case: (is_accu_dead k); cbn; lia.
-- move=> Hl. rw Hdef ?Hi //. case: i Hi Hl {Hdef}.
-  all: try (move=> *; cbn [fst emit_instr]; repeat (case: ifP => _); cbn; lia).
-  all: try (case=> *; cbn [fst emit_instr]; repeat (case: ifP => _); cbn; lia).
-  all: try (move=> x _ H; by case: (H x)).
-  all: move=> *; cbn [fst emit_instr]; rw !isize_app.
-  all: repeat match goal with |- context [isize (out_table ?a ?k)] =>
-         have := isize_nonneg (out_table a k); generalize (isize (out_table a k)) => ? end.
-  all: cbn [isize item_size Zn]; lia.
 Qed.
 
 Lemma concat_emit segs : concat (map emit_code segs) = concat (concat (map wins_code segs)).

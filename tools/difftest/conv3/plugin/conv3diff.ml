@@ -29,7 +29,8 @@
        through codomains of products, [Conv] everywhere else);
      - the re-entries, built by the checker as [conv3] builds them
        ([apply_fresh3], [apply_whd3], [type_of_switch3], [branch_arg3],
-       [apply_switch3], [conv_fix3]'s types and [mk_fix_body3]) from
+       [apply_switch3], [conv_fix3]'s types and [mk_fix_body3],
+       [conv_cofix3]'s types and [mk_cofix_body3]) from
        primitives: [Vmvalues.val_of_rel], a block allocation (closures
        with raw code pointers, as [rocq_set_bytecode_field] writes them),
        a [MAKEACCU n] fragment ([Vmvalues.mkAccuCode n]), and one run of
@@ -41,12 +42,13 @@
 
    Every value the checker reads (the two values, every re-entry result,
    recursively through product domains, block fields, accumulator
-   arguments, switch stacks, fixpoints and their arguments) is also
-   cross-checked: the model's readers ([whd_val_c], [closure_arity3_c],
-   [read_switch_c], [read_annot_c], [read_fix_c]) on its words against
-   Rocq's [Vmvalues.whd_val], [closure_arity], the [vswitch] record and
-   [current_fix], [fix_types], [rec_args], [fix_env]. A difference is a
-   reader DIFF.
+   arguments, switch stacks, fixpoints, cofixpoints and their arguments)
+   is also cross-checked: the model's readers ([whd_val_c],
+   [closure_arity3_c], [read_switch_c], [read_annot_c], [read_fix_c],
+   [read_cofix_c], [current_cofix_c]) on its words against Rocq's
+   [Vmvalues.whd_val], [closure_arity], the [vswitch] record,
+   [current_fix], [fix_types], [rec_args], [fix_env], [current_cofix],
+   [cofix_types] and [cofix_env]. A difference is a reader DIFF.
 
    Verdicts:
    - [AGREE]    same answer (flagged if the standard conversion differs);
@@ -58,9 +60,10 @@
                 closure of arity 0: a fixpoint body without a leading
                 lambda, as convdiff's KNOWN) and the checker stops on the
                 arity ([SArity]);
-   - [GAP]      the checker stops on a cofixpoint, which [conv3] does
-                not read (fixpoints are read since the fixpoint rules of
-                [conv3]);
+   - [GAP]      the checker stops on a cofixpoint it does not read: a
+                word Rocq reads as [Vcofix] that [whd_val_c] does not read,
+                or a cofixpoint whose block [read_cofix_c] does not read
+                ([SCofix]);
    - [OUTSIDE]  the checker stops on an atom outside the fragment
                 (a section variable, an evar or a universe-polymorphic
                 constant: [VarKey], [EvarKey], [ConstKey]);
@@ -94,18 +97,33 @@ let int_of_z = function M.Z0 -> 0 | M.Zpos p -> int_of_pos p | M.Zneg p -> - (in
    [objs] keeps the OCaml value: it is a GC root, so the value stays alive
    and is updated when the collector moves it. Blocks are never written
    after their initialisation (ConvL3.v), so a block's reading is cached.
-   The same OCaml block met twice may get two identities: the readers
-   never compare identities. *)
+   A closure has one identity: [current_cofix3] compares the closure of a
+   cofixpoint with the closures of its block as words (OCaml's physical
+   equality in [current_cofix]), so [register] looks a closure up among
+   the closures already met. Another block met twice may get two
+   identities: the readers never compare them. The only write to an
+   existing block, the memoisation of a forced cofixpoint (its accumulator
+   gets a new atom), changes nothing the readers see: the atom of either
+   tag has the closure of the body as field 0 ([wv_cofix]). *)
 
 let objs : Obj.t array ref = ref (Array.make 1024 (Obj.repr 0))
 let nobjs = ref 0
 let blocks : (int, M.block) Hashtbl.t = Hashtbl.create 1024
 let atoms : (int, Obj.t) Hashtbl.t = Hashtbl.create 16
 
-let reset_heap () =
-  objs := Array.make 1024 (Obj.repr 0); nobjs := 0; Hashtbl.reset blocks
+let closure_ids : int list ref = ref []
 
-let register (o : Obj.t) : int =
+let reset_heap () =
+  objs := Array.make 1024 (Obj.repr 0); nobjs := 0; Hashtbl.reset blocks; closure_ids := []
+
+let rec register (o : Obj.t) : int =
+  if Obj.tag o = Obj.closure_tag then
+    match List.find_opt (fun i -> (!objs).(i) == o) !closure_ids with
+    | Some i -> i
+    | None -> let i = register_new o in closure_ids := i :: !closure_ids; i
+  else register_new o
+
+and register_new (o : Obj.t) : int =
   if !nobjs + 1 >= Array.length !objs then begin
     let a = Array.make (2 * Array.length !objs) (Obj.repr 0) in
     Array.blit !objs 0 a 0 (Array.length !objs); objs := a
@@ -353,7 +371,24 @@ let rec crosscheck depth (o : Obj.t) =
              crosscheck (depth - 1) v) ws
        | _ -> bad "fixpoint arguments");
       crosscheck_fix depth f f3
-    | _, None when is_cofix_kind rk -> feature "cofixpoint (not read)"   (* not read by conv3 (GAP) *)
+    | Values.Vcofix (vcf, to_up, oargs), Some (M.W3cofix (w3, cf3, margs)) ->
+      let cfo = Obj.repr vcf in
+      if not (same cf3 cfo) then bad "cofixpoint closure";
+      if not (same w3 (Obj.repr to_up)) then bad "cofixpoint accumulator";
+      let ao = Obj.field o 2 in
+      feature (if Obj.tag ao = Vmvalues.cofix_evaluated_tag then "cofixpoint (evaluated)" else "cofixpoint");
+      (match oargs, margs with
+       | None, None -> ()
+       | Some args, Some ws ->
+         feature "cofixpoint: applied";
+         if Vmvalues.nargs args <> List.length ws then bad "cofixpoint arguments"
+         else List.iteri (fun i w ->
+             let v = Obj.repr (Vmvalues.arg args i) in
+             if not (same w v) then bad "cofixpoint argument";
+             crosscheck (depth - 1) v) ws
+       | _ -> bad "cofixpoint arguments");
+      crosscheck_cofix depth vcf cf3
+    | _, None when is_cofix_kind rk -> feature "cofixpoint (not read)"
     | (Values.Vint64 _ | Values.Vfloat64 _ | Values.Vstring _ | Values.Varray _), None -> ()
     | _ -> bad "value"
   end
@@ -407,6 +442,32 @@ and crosscheck_fix depth (f : Vmvalues.vfix) (f3 : M.word) =
           feature "fixpoint: free variable";
           let v = Obj.field fbo i in
           if not (same w v) then mismatch "fixpoint: free variable";
+          crosscheck (depth - 1) v
+        end) fs
+
+(* [read_cofix_c] and [current_cofix_c] against [current_cofix],
+   [cofix_types] (their number and code pointers) and [cofix_env]; then the
+   free variables of the closure. *)
+and crosscheck_cofix depth (vcf : Vmvalues.vcofix) (cf3 : M.word) =
+  match M.read_cofix_c look code nfuel () cf3 with
+  | None -> mismatch "cofixpoint block: model reads nothing"
+  | Some ((fs, tcs), cfs) ->
+    let tys = Vmvalues.cofix_types vcf in
+    let tcode_index (t : Vmvalues.tcode) = code_index (Obj.raw_field (Obj.repr t) 0) in
+    let nf = Array.length tys in
+    if List.length tcs <> nf then mismatch "cofixpoint: number of cofixpoints"
+    else List.iteri (fun i c -> if c <> tcode_index tys.(i) then mismatch "cofixpoint: type code") tcs;
+    (match M.current_cofix_c cf3 cfs with
+     | Some i when int_of_nat i = Vmvalues.current_cofix vcf -> ()
+     | _ -> mismatch "cofixpoint: current_cofix");
+    if not (same cf3 (Obj.repr (Vmvalues.cofix_env vcf))) then mismatch "cofixpoint: environment";
+    let cfo = Obj.repr vcf in
+    if List.length fs <> Obj.size cfo then mismatch "cofixpoint: closure size"
+    else List.iteri (fun i w ->
+        if i >= nf + 2 && i < Obj.size cfo - 1 then begin
+          feature "cofixpoint: free variable";
+          let v = Obj.field cfo i in
+          if not (same w v) then mismatch "cofixpoint: free variable";
           crosscheck (depth - 1) v
         end) fs
 
@@ -550,7 +611,11 @@ let makeaccu n =
         Some (code_index (Obj.raw_field (Obj.repr c) 0))
       end)
 
-let ops = { M.so_code = code; M.so_fresh = fresh; M.so_alloc = alloc; M.so_apply = apply;
+(* The static [accumulate] code: the code pointer of a fresh variable
+   ([obj_of_atom]). *)
+let accumulate_index = code_index (Obj.raw_field (Obj.repr (Vmvalues.val_of_rel 0)) 0)
+
+let ops = { M.so_code = code; M.so_accumulate = accumulate_index; M.so_fresh = fresh; M.so_alloc = alloc; M.so_apply = apply;
             M.so_type = tysw; M.so_branch = branch; M.so_fixtype = fixtype; M.so_makeaccu = makeaccu }
 
 (* ------------------------------------------------------------------------ *)
@@ -595,6 +660,7 @@ let string_of_stuck = function
   | M.SDec -> "atom payload outside the fragment"
   | M.SSwitch w -> "switch record or annotation not read: " ^ pp_word w
   | M.SFix w -> "block of fixpoints not read: " ^ pp_word w
+  | M.SCofix w -> "cofixpoint not read: " ^ pp_word w
   | M.SOracle -> "re-entry failed"
 
 let string_of_verdict = function
@@ -683,7 +749,9 @@ let check pb name env sigma t1 t2 =
                  the Rocq under test has Rocq 9.3.0's Vmvalues.branch_arg on extended tags \
                  (rocq-prover/rocq#22760, fixed by PR #22811 in 9.3.1, mirrored by conv3)"
         | _, M.VStuck (M.SRead w) when reads_as_cofix w ->
-          Gap ("conv3 has no rule for cofixpoints; " ^ desc ())
+          Gap ("the checker does not read this cofixpoint; " ^ desc ())
+        | _, M.VStuck (M.SCofix w) ->
+          Gap ("the checker does not read the block of this cofixpoint (" ^ pp_word w ^ "); " ^ desc ())
         | _, M.VStuck M.SDec -> Outside_v (desc ())
         | _ -> Diff (desc ())
     with

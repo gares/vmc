@@ -460,7 +460,7 @@ Section code.
   |}.
 
   (* Definition of function [dispatch_6]. *)
-  Definition impl_dispatch_6 (global_rocq_bad_opcode global_step_CLOSURE global_step_CLOSUREREC global_step_GRAB global_step_GRABREC global_step_RESTART global_step_RETURN : loc): function := {|
+  Definition impl_dispatch_6 (global_rocq_bad_opcode global_step_CLOSURE global_step_CLOSURECOFIX global_step_CLOSUREREC global_step_GRAB global_step_GRABREC global_step_RESTART global_step_RETURN : loc): function := {|
     f_args := [
       ("s", void*);
       ("op", it_layout i32)
@@ -478,7 +478,8 @@ Section code.
             <[ 43 := 2%nat ]> $
             <[ 44 := 3%nat ]> $
             <[ 45 := 4%nat ]> $
-            <[ 46 := 5%nat ]> ∅
+            <[ 46 := 5%nat ]> $
+            <[ 47 := 6%nat ]> ∅
           )
           (
             (Goto "#2") ::
@@ -486,12 +487,16 @@ Section code.
             (Goto "#4") ::
             (Goto "#5") ::
             (Goto "#6") ::
-            (Goto "#7") :: []
+            (Goto "#7") ::
+            (Goto "#8") :: []
           )
-          (Goto "#8")
+          (Goto "#9")
       ]> $
       <[ "#1" :=
         Return (VOID)
+      ]> $
+      <[ "#10" :=
+        Goto "#1"
       ]> $
       <[ "#2" :=
         expr: (Call (global_step_RETURN) [@{expr} use{PtrOp} ("s") ]) ;
@@ -518,10 +523,11 @@ Section code.
         Goto "#1"
       ]> $
       <[ "#8" :=
-        expr: (Call (global_rocq_bad_opcode) [@{expr}  ]) ;
+        expr: (Call (global_step_CLOSURECOFIX) [@{expr} use{PtrOp} ("s") ]) ;
         Goto "#1"
       ]> $
       <[ "#9" :=
+        expr: (Call (global_rocq_bad_opcode) [@{expr}  ]) ;
         Goto "#1"
       ]> $∅
     )%E
@@ -632,7 +638,7 @@ Section code.
   |}.
 
   (* Definition of function [dispatch_7]. *)
-  Definition impl_dispatch_7 (global_rocq_bad_opcode global_step_CONST0 global_step_CONST1 global_step_ENSURESTACKCAPACITY global_step_GETFIELD global_step_GETFIELD0 global_step_GETFIELD1 global_step_MAKEBLOCK4 global_step_PROJ global_step_PUSHFIELDS global_step_SWITCH : loc): function := {|
+  Definition impl_dispatch_7 (global_rocq_bad_opcode global_step_CONST0 global_step_CONST1 global_step_ENSURESTACKCAPACITY global_step_GETFIELD global_step_GETFIELD0 global_step_GETFIELD1 global_step_MAKEBLOCK4 global_step_PROJ global_step_PUSHFIELDS global_step_SETFIELD global_step_SWITCH : loc): function := {|
     f_args := [
       ("s", void*);
       ("op", it_layout i32)
@@ -651,10 +657,11 @@ Section code.
             <[ 63 := 3%nat ]> $
             <[ 64 := 4%nat ]> $
             <[ 65 := 5%nat ]> $
-            <[ 67 := 6%nat ]> $
-            <[ 68 := 7%nat ]> $
-            <[ 69 := 8%nat ]> $
-            <[ 70 := 9%nat ]> ∅
+            <[ 66 := 6%nat ]> $
+            <[ 67 := 7%nat ]> $
+            <[ 68 := 8%nat ]> $
+            <[ 69 := 9%nat ]> $
+            <[ 70 := 10%nat ]> ∅
           )
           (
             (Goto "#2") ::
@@ -666,26 +673,31 @@ Section code.
             (Goto "#8") ::
             (Goto "#9") ::
             (Goto "#10") ::
-            (Goto "#11") :: []
+            (Goto "#11") ::
+            (Goto "#12") :: []
           )
-          (Goto "#12")
+          (Goto "#13")
       ]> $
       <[ "#1" :=
         Return (VOID)
       ]> $
       <[ "#10" :=
-        expr: (Call (global_step_CONST0) [@{expr} use{PtrOp} ("s") ]) ;
+        expr: (Call (global_step_ENSURESTACKCAPACITY) [@{expr} use{PtrOp} ("s") ]) ;
         Goto "#1"
       ]> $
       <[ "#11" :=
-        expr: (Call (global_step_CONST1) [@{expr} use{PtrOp} ("s") ]) ;
+        expr: (Call (global_step_CONST0) [@{expr} use{PtrOp} ("s") ]) ;
         Goto "#1"
       ]> $
       <[ "#12" :=
-        expr: (Call (global_rocq_bad_opcode) [@{expr}  ]) ;
+        expr: (Call (global_step_CONST1) [@{expr} use{PtrOp} ("s") ]) ;
         Goto "#1"
       ]> $
       <[ "#13" :=
+        expr: (Call (global_rocq_bad_opcode) [@{expr}  ]) ;
+        Goto "#1"
+      ]> $
+      <[ "#14" :=
         Goto "#1"
       ]> $
       <[ "#2" :=
@@ -713,11 +725,11 @@ Section code.
         Goto "#1"
       ]> $
       <[ "#8" :=
-        expr: (Call (global_step_PROJ) [@{expr} use{PtrOp} ("s") ]) ;
+        expr: (Call (global_step_SETFIELD) [@{expr} use{PtrOp} ("s") ]) ;
         Goto "#1"
       ]> $
       <[ "#9" :=
-        expr: (Call (global_step_ENSURESTACKCAPACITY) [@{expr} use{PtrOp} ("s") ]) ;
+        expr: (Call (global_step_PROJ) [@{expr} use{PtrOp} ("s") ]) ;
         Goto "#1"
       ]> $∅
     )%E

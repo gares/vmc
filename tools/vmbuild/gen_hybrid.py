@@ -26,8 +26,8 @@ BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
                   bytecode stay opcode numbers, as the switch expects).
   dune            (hybrid) upstream's, plus a foreign_stubs stanza compiling
                   the verified files.
-  vm_slice.c vm_slice.h vm_ext.c vm_ext.h vm_fix.c vm_fix.h vm_force.c
-  vm_force.h vm_loop.c vm_state.h vm_runtime.h
+  vm_slice.c vm_slice.h vm_ext.c vm_ext.h vm_fix.c vm_fix.h vm_cofix.c
+  vm_cofix.h vm_force.c vm_force.h vm_loop.c vm_state.h vm_runtime.h
                   copied unchanged.
   refinedc.h      (hybrid) copied unchanged (rocq_instruct.h and
                   rocq_arity.h are not copied: dune generates them, and the
@@ -45,9 +45,9 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  -flto (an env stanza in Rocq's root dune file, written
                  from ROOT_DUNE_IN to ROOT_DUNE_OUT), so that GCC can inline
                  the step functions of vm_slice.c / vm_ext.c / vm_fix.c /
-                 vm_force.c into rocq_interprete at link time.
+                 vm_cofix.c / vm_force.c into rocq_interprete at link time.
   hybrid-inline  one translation unit: rocq_interp.c #includes vm_slice.c,
-                 vm_ext.c, vm_fix.c, vm_force.c and vm_loop.c (the macros
+                 vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c and vm_loop.c (the macros
                  they define are saved and
                  restored around the #include with push_macro/pop_macro,
                  so upstream's code keeps OCaml's). Every function they
@@ -74,8 +74,7 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  allocation) runs on a second struct, vmc_rst, copied
                  from and back to the first, whose two fields are local
                  roots (CAMLxparamN). With every function inlined
-                 (rocq_makeswitchblock_cofix and rocq_proj_cofix, static
-                 inlines of vm_force.h, included) the first struct's address does not
+                 the first struct's address does not
                  escape, so GCC keeps its fields in registers, and the
                  stores of global_data and atom_tbl before the handlers
                  that do not read them are dead and removed.
@@ -91,9 +90,9 @@ same verified sources (compiled unchanged) and the same glue semantics:
 
 Mode audit is hybrid-regs, plus a check that no code outside the verified
 handlers runs: every opcode whose case still runs upstream's handler (the
-opcodes the verified dispatch loop does not handle: cofixpoints, SETFIELD,
-SUBSTINSTANCE, primitive integers and floats) and the two trusted cofix
-helpers of vm_force.h (rocq_makeswitchblock_cofix, rocq_proj_cofix) first call
+opcodes the verified dispatch loop does not handle: SUBSTINSTANCE,
+primitive integers and floats; cofixpoints, CLOSURECOFIX, SETFIELD and the
+cofixpoint cases of MAKESWITCHBLOCK and PROJ are verified) first call
 vmc_audit_unverified, which prints "VMC AUDIT: unverified code executed: NAME"
 on stderr and aborts. A proof that compiles on this build ran only verified
 handlers. The inserted lines end in the comment VMC_AUDIT_MARK, so that
@@ -109,8 +108,8 @@ import sys
 
 # The verified files (c/src) the builds compile; VERIFIED_C are the .c files,
 # in the order of their #include (hybrid-inline and after).
-VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c", "vm_force.c", "vm_loop.c"]
-VERIFIED_FILES = VERIFIED_C + ["vm_slice.h", "vm_ext.h", "vm_fix.h", "vm_force.h", "vm_state.h",
+VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c", "vm_cofix.c", "vm_force.c", "vm_loop.c"]
+VERIFIED_FILES = VERIFIED_C + ["vm_slice.h", "vm_ext.h", "vm_fix.h", "vm_cofix.h", "vm_force.h", "vm_state.h",
                                "vm_runtime.h"]
 
 
@@ -286,8 +285,7 @@ VMC_INLINE = "static inline __attribute__((always_inline))"
 GD_BEFORE_ALLOC = ["GETGLOBAL", "PUSHGETGLOBAL", "MAKESWITCHBLOCK"]
 # Experiments (environment variable VMC_GLUE, comma-separated): rootall
 # (field modes: no second struct, the struct's atom_tbl registered as a
-# root), nocofix (rocq_makeswitchblock_cofix and rocq_proj_cofix not
-# declared always_inline);
+# root);
 # VMC_CFLAGS: extra C flags of kernel/byterun's stubs in the modes that
 # #include the verified files (e.g. -falign-jumps=32).
 GLUE = os.environ.get("VMC_GLUE", "").split(",")
@@ -359,10 +357,10 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "/* ==== VMC hybrid (tools/vmbuild/gen_hybrid.py) ====",
             "   The machine state of the verified handlers (c/src/vm_state.h, RefinedC",
             "   annotations removed; same declaration otherwise), the verified step",
-            "   functions (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_force.c,",
+            "   functions (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c,",
             "   compiled unchanged in their own translation units), and the trusted",
             "   functions they call, implemented here with upstream's own macros",
-            "   (caml_alloc_shr and caml_initialize are OCaml's). */",
+            "   (caml_alloc_shr, caml_initialize and caml_modify are OCaml's). */",
             "",
             struct,
             "",
@@ -376,7 +374,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "",
             "/* ==== VMC %s (tools/vmbuild/gen_hybrid.py) ====" % mode,
             "   The verified handlers and loop (c/src/vm_slice.c, vm_ext.c, vm_fix.c,",
-            "   vm_force.c, vm_loop.c; sha256 of the verified files: %s)" % digest,
+            "   vm_cofix.c, vm_force.c, vm_loop.c; sha256 of the verified files: %s)" % digest,
             "   are #included below, in this translation unit, unchanged. Their",
             "   functions and the trusted functions are first declared static inline",
             "   always_inline, so that they are inlined into rocq_interprete as",
@@ -390,9 +388,6 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "%s void rocq_check_stack(struct vm_state *s);" % VMC_INLINE,
             "%s void rocq_ensure_stack(struct vm_state *s, int size);" % VMC_INLINE,
         ]
-        if "nocofix" not in GLUE:
-            head.append("%s void rocq_makeswitchblock_cofix(struct vm_state *s);" % VMC_INLINE)
-            head.append("%s void rocq_proj_cofix(struct vm_state *s);" % VMC_INLINE)
         for ret, name, params in defs:
             st = "static" if name.startswith("dispatch") or name == "rocq_interprete_slice" else VMC_INLINE
             head.append("%s %s %s(%s);" % (st, ret, name, params))
@@ -641,7 +636,6 @@ def gen_root_dune(dune):
 
 
 VMC_AUDIT_MARK = "/* VMC audit */"
-AUDIT_COFIX = ["rocq_makeswitchblock_cofix", "rocq_proj_cofix"]
 
 
 def audit_interp(text):
@@ -676,15 +670,6 @@ def audit_interp(text):
         "}",
         ""])
     return after_line("\n".join(out), '#include "rocq_values.h"', defn), names
-
-
-def audit_force_h(text):
-    for f in AUDIT_COFIX:
-        head = "static inline void %s(struct vm_state *s) {" % f
-        if text.count(head) != 1:
-            die("audit: definition of %s not found in vm_force.h" % f)
-        text = text.replace(head, head + '\n  vmc_audit_unverified("%s"); %s' % (f, VMC_AUDIT_MARK))
-    return text
 
 
 def main():
@@ -761,9 +746,8 @@ def main():
         shutil.copyfile(os.path.join(a.verified, f), os.path.join(a.out, f))
     shutil.copyfile(a.refinedc_h, os.path.join(a.out, "refinedc.h"))
     if audit:
-        wr("vm_force.h", audit_force_h(rd(a.verified, "vm_force.h")))
-        print("gen_hybrid (audit): %d opcodes stop the run: %s; and %s"
-              % (len(unverified), " ".join(unverified), " ".join(AUDIT_COFIX)))
+        print("gen_hybrid (audit): %d opcodes stop the run: %s"
+              % (len(unverified), " ".join(unverified)))
     cs = sorted(op for op in done if "rocq_check_stack" in table[op])
     print("gen_hybrid (%s): %d opcodes run the verified step functions: %s"
           % (a.mode, len(done), " ".join(sorted(done))))

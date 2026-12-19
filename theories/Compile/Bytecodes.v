@@ -67,6 +67,8 @@ Inductive instruction :=
 | Kgrabrec (n : nat)                      (* rec arg *)
 | Kclosurerec (nfv init : nat) (lbl_types lbl_bodies : list label)
                                           (* nb fv, init, lbls types, lbls bodies *)
+| Kclosurecofix (nfv init : nat) (lbl_types lbl_bodies : list label)
+                                          (* nb fv, init, lbls types, lbls bodies *)
 | Kconst (c : structured_constant)
 | Kmakeblock (size : nat) (tag : nat)     (* allocate an ocaml block. Index 0 is accu,
                                              all others are popped from the top of the stack *)
@@ -74,6 +76,7 @@ Inductive instruction :=
 | Kswitch (consts blocks : list label)
 | Kpushfields (n : nat)
 | Kfield (n : nat)                        (* accu = accu[n] *)
+| Ksetfield (n : nat)                     (* accu[n] = sp[0] ; sp = pop sp *)
 | Kstop
 | Kensurestackcapacity (n : nat)
 | Kproj (n : nat)                         (* index of the projected field *)

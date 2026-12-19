@@ -103,6 +103,11 @@ Section spec.
     fn(∀ (L, l, w) : vmlay * loc * word; (l @ (&own (uninit (value_ly)))), (w @ (vmword (L))); True)
       → ∃ () : (), (void); (l ◁ₗ (w @ (vmword (L)))).
 
+  (* Specifications for function [caml_modify]. *)
+  Definition type_of_caml_modify  :=
+    fn(∀ (L, l, w) : vmlay * loc * word; (l @ (&own (uninit (value_ly)))), (w @ (vmword (L))); True)
+      → ∃ () : (), (void); (l ◁ₗ (w @ (vmword (L)))).
+
   (* Specifications for function [rocq_check_stack]. *)
   Definition type_of_rocq_check_stack  :=
     fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)))

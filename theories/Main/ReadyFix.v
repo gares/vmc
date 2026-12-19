@@ -29,6 +29,7 @@ From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv Ca
   OptimizeCorrect Ctable CtableSound.
 From VMC.Main Require Import ReadyDefs ReadySwitch ReadyClos.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 (** The slots of the bodies of a block of [n] functions compared at depth
@@ -68,7 +69,7 @@ Lemma fix_typed_inv K ρ defs i args :
 Proof.
 move=> [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho]]; rw swok_vfix => /andP [/andP [/andP [Hsρ Hsa] _] _].
 move: Hd; rw /den /reindex /= => Hd.
-inversion Hd as [| | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs]; subst.
+inversion Hd as [| | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs|]; subst.
 move: Ho; rw ok_Vfix => /andP [/andP [Hoρ Hcd] Hoa].
 exists Ξ, σ, mfix, ts.
 split => //; split; first exact: (Forall2_den_reindex Σ _ ρ σ).2.

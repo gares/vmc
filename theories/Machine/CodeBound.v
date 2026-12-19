@@ -24,7 +24,9 @@
     The code pointers of [Vcode] (the labels saved by MAKESWITCHBLOCK),
     [Vcodes] (the type vector of CLOSUREREC) and [Vretaddr] (return
     addresses saved by MAKESWITCHBLOCK) are not constrained: no L2
-    instruction jumps to them. *)
+    instruction jumps to them. The values in the cells of the store (the
+    cofixpoint accumulators) are constrained as the others ([bi_store]):
+    forcing a cofixpoint jumps to the code of the closure in its atom. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck.
@@ -49,11 +51,14 @@ Fixpoint vb (v : value) : bool :=
 Definition ib (it : stack_item) : bool :=
   match it with SVal v => vb v | SRetAddr cp => cp_ok cp end.
 
+Definition cb (cl : cell) : bool := vb (cell_atom cl) && forallb vb (cell_args cl).
+
 Record binv (s : state) : Prop := {
   bi_pc : cp_ok (st_pc s);
   bi_accu : vb (st_accu s);
   bi_env : vb (st_env s);
-  bi_stack : forallb ib (st_sp s) }.
+  bi_stack : forallb ib (st_sp s);
+  bi_store : forallb cb (st_store s) }.
 
 (** The local check of the instruction at [q]. *)
 Definition lcheck (c : code) (q : Z) : Prop :=
@@ -72,7 +77,7 @@ Definition lcheck (c : code) (q : Z) : Prop :=
         0 <= nc /\ 0 <= nb /\ (forall w, fetch c (q + 1) = Some w -> 0 <= w) /\
         forall j ofs, 0 <= j < nc + nb -> fetch c (p' + j) = Some ofs -> B (p' + ofs)
     | Ibranch lbl => B lbl
-    | Iclosurerec _ _ tl lbls => B p' /\ forallb B tl /\ forallb B lbls
+    | Iclosurerec _ _ tl lbls | Iclosurecofix _ _ tl lbls => B p' /\ forallb B tl /\ forallb B lbls
     | Imakeswitchblock tl sl _ _ => B p' /\ B tl /\ B sl
     | Igrabrec n => 1 <= q /\ B p' /\ B (p' + 1) /\ (n <> 0%nat -> B (p' - 3))
     | Iconst n | Ipushconst n | Iensurestackcapacity n => 0 <= n /\ B p'
@@ -119,7 +124,7 @@ Qed.
 
 Lemma code_val_vb v cp : vb v -> code_val v = Some cp -> cp_ok cp.
 Proof.
-case: v => //= [cp' info fs /andP [H _] [<-] //|cps fs i /andP [/forallb_forall H _] E].
+case: v => //= [cp' info fs /andP [H _] [<-] //|cps fs i /andP [/forallb_forall H _] E|l _ [<-] //].
 exact: (H _ (nth_error_In _ _ E)).
 Qed.
 
@@ -140,6 +145,52 @@ Lemma pop_frame_vb sp ra e x sp' :
   pop_frame sp = Some (ra, e, x, sp') -> forallb ib sp ->
   cp_ok ra /\ vb e /\ forallb ib sp'.
 Proof. move=> /pop_frame_inv -> /= /andP [Hra /andP [He Hs]]. done. Qed.
+
+Lemma sfield_vb σ v n w : forallb cb σ -> vb v -> sfield σ v n = Some w -> vb w.
+Proof.
+move=> /forallb_forall Hσ.
+case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l] Hv; try exact: field_vb Hv.
+move=> /=. case E: nth_error => [cl|] //.
+move: (Hσ _ (nth_error_In _ _ E)) => /andP [Hat Hargs].
+case: n => [|[|n]] // => [[<-]//|E'].
+have /forallb_forall H : forallb vb (cell_atom cl :: cell_args cl) by rw /= Hat Hargs.
+exact: (H _ (nth_error_In _ _ E')).
+Qed.
+
+Lemma accu_args_vb σ v args : forallb cb σ -> vb v -> accu_args σ v = Some args -> forallb vb args.
+Proof.
+move=> /forallb_forall Hσ. case: v => //= [cp info [|a fs] // /andP [_ /andP [_ H]] [<-] //|l _].
+case E: nth_error => [cl|] //= [<-]. by move: (Hσ _ (nth_error_In _ _ E)) => /andP [].
+Qed.
+
+Lemma closure_words_vb σ v cp info fs :
+  forallb cb σ -> vb v -> closure_words σ v = Some (cp, info, fs) -> cp_ok cp /\ forallb vb fs.
+Proof.
+move=> /forallb_forall Hσ. case: v => //=.
+- move=> cp' info' fs' H [E1 _ E2]. subst cp' fs'. by move: H => /andP [].
+- move=> l _. case E: nth_error => [cl|] //= [E1 _ E2]. subst cp fs.
+  move: (Hσ _ (nth_error_In _ _ E)) => /andP [H1 H2]. by rw /= H1 H2.
+Qed.
+
+Lemma alloc_accu_vb σ cp info fs v σ' :
+  forallb cb σ -> cp_ok cp -> forallb vb fs -> alloc_accu σ cp info fs = (v, σ') ->
+  vb v /\ forallb cb σ'.
+Proof.
+move=> Hσ Hcp Hfs. rw /alloc_accu. case: fs Hfs => [|a args] /=; first by move=> _ [<- <-]; rw /= Hcp.
+move=> /andP [Ha Hargs]. case: is_cofix_atom => -[<- <-] /=; last by rw Hcp Ha Hargs.
+by rw forallb_app Hσ /= /cb /= Ha Hargs.
+Qed.
+
+Lemma skipn_nth_error (A : Type) (l : list A) n x :
+  nth_error l n = Some x -> skipn n l = x :: skipn (S n) l.
+Proof. elim: n l => [|n IH] [|y l] //=; [by case=> ->|exact: IH]. Qed.
+
+Lemma set_atom_cb σ l a σ' : forallb cb σ -> vb a -> set_atom σ l a = Some σ' -> forallb cb σ'.
+Proof.
+move=> Hσ Ha. rw /set_atom. case E: nth_error => [cl|] // [<-].
+move: Hσ. rw -{1}(firstn_skipn l σ) (skipn_nth_error _ _ _ _ E).
+rw !forallb_app /= /cb /= => /andP [-> /andP [/andP [_ ->] ->]]. by rw Ha.
+Qed.
 
 (** The two counts of a decoded SWITCH are non-negative. *)
 Lemma decode_switch_nonneg c q nc nb p :
@@ -165,16 +216,64 @@ Context (c : code) (gd : list value).
 Hypothesis Hc : forall q, B q -> lcheck c q.
 Hypothesis Hgd : forallb vb gd.
 
-Lemma binv_accumulate pc p0 sp accu env extra s' :
-  binv (mkState pc sp accu env extra) ->
-  exec c gd Iaccumulate p0 (mkState pc sp accu env extra) = Some (Continue s') -> binv s'.
+Lemma binv_accumulate pc p0 sp accu env extra σ s' :
+  binv (mkState pc sp accu env extra σ) ->
+  exec c gd Iaccumulate p0 (mkState pc sp accu env extra σ) = Some (Continue s') -> binv s'.
 Proof.
-case=> /= _ Ha He Hs. case: env He => //= cp info fs /andP [Hcp Hfs].
-case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
+move=> [/= Hpc Ha He Hs Hst].
+case E0: closure_words => [[[cp info] fs]|] //.
+case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] //.
+case E3: alloc_accu => [v σ'] [<-].
 case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
 move: Hs. rw ibs_vals => /andP [Hargs Hs].
 case: (pop_frame_vb _ _ _ _ _ E2 Hs) => Hra [Hve Hs2].
-constructor=> //=. by rw Hcp forallb_app Hfs Hargs.
+have [Hcp Hfs] := closure_words_vb _ _ _ _ _ Hst He E0.
+have Hall : forallb vb (fs ++ args) by rw forallb_app Hfs Hargs.
+have [Hv Hσ'] := alloc_accu_vb _ _ _ _ _ _ Hst Hcp Hall E3.
+by constructor.
+Qed.
+
+(** MAKESWITCHBLOCK and PROJ forcing a cofixpoint. *)
+Lemma binv_force q ra sp accu env extra σ atom f cp args :
+  binv (mkState (Cpos q) sp accu env extra σ) -> B ra ->
+  sfield σ accu 2 = Some atom -> field atom 0 = Some f -> code_val f = Some cp ->
+  accu_args σ accu = Some args ->
+  binv (mkState cp (SVal accu :: map SVal args ++ frame (Cpos ra) env extra ++ sp)
+          accu f (length args) σ).
+Proof.
+move=> [/= _ Ha He Hs Hst] Hra E1 Ef Ec Eargs.
+have Hf : vb f := field_vb _ _ _ (sfield_vb _ _ _ _ Hst Ha E1) Ef.
+constructor=> //=; first exact: code_val_vb Hf Ec.
+by rw Ha ibs_vals (accu_args_vb _ _ _ Hst Ha Eargs) /= Hra He Hs.
+Qed.
+
+Lemma binv_closurecofix q p sp accu env extra σ nvars start typlbls lbls s' :
+  binv (mkState (Cpos q) sp accu env extra σ) ->
+  B p /\ forallb B typlbls /\ forallb B lbls ->
+  exec c gd (Iclosurecofix nvars start typlbls lbls) p (mkState (Cpos q) sp accu env extra σ)
+    = Some (Continue s') ->
+  binv s'.
+Proof.
+move=> [/= _ Ha He Hs Hst] [Hok [_ Hlbl]]. case: ifP => // _.
+case E: pop_vals => [[fvs sp2]|] // [<-].
+have [Esp _] := pop_vals_inv _ _ _ _ E.
+have Hs1 : forallb ib (if nvars is O then sp else SVal accu :: sp) by case: (nvars) => //=; rw Ha Hs.
+move: Hs1. rw Esp ibs_vals => /andP [Hfvs Hs2].
+constructor=> //=. rw forallb_app Hst /=.
+move: (seq _ _) => ls.
+have Henv : forallb vb (map Vref ls ++ fvs ++ [Vcodes (map Cpos typlbls)]).
+{ rw !forallb_app Hfvs /= andbT. by elim: ls. }
+elim: (lbls) Hlbl => //= l lbls' IH /andP [Hl /IH ->]. by rw /cb /= Hl Henv.
+Qed.
+
+Lemma binv_setfield q p sp accu env extra σ n s' :
+  binv (mkState (Cpos q) sp accu env extra σ) -> B p ->
+  exec c gd (Isetfield n) p (mkState (Cpos q) sp accu env extra σ) = Some (Continue s') ->
+  binv s'.
+Proof.
+move=> [/= _ Ha He Hs Hst] Hp.
+case: accu Ha => // l _. case: n => [|[|[|n]]] //. case: sp Hs => [|[a|ra] sp] //= /andP [Hva Hs].
+case E: set_atom => [σ'|] // [<-]. constructor=> //=. exact: set_atom_cb Hst Hva E.
 Qed.
 
 Lemma gd_vb n v : nth_error gd n = Some v -> vb v.
@@ -182,12 +281,13 @@ Proof. move=> E. exact: (proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E)).
 
 Lemma binv_step s s' : binv s -> step c gd s = Some (Continue s') -> binv s'.
 Proof.
-case: s => pc sp accu env extra Hinv. rw /step. cbn [st_pc].
+case: s => pc sp accu env extra σ Hinv. rw /step. cbn [st_pc].
 case Hd: decode => [[i p]|] // Hex.
-case: (Hinv) => /= Hpc Ha He Hs.
+case: (Hinv) => /= Hpc Ha He Hs Hst.
 case: pc Hinv Hd Hex Hpc => [q|] Hinv Hd Hex Hpc; last first.
 { move: Hd => /= [Ei Ep]; subst i p. exact: binv_accumulate Hinv Hex. }
-have := Hc _ Hpc. rw /lcheck Hd => Hok. clear Hinv.
+have := Hc _ Hpc. rw /lcheck Hd => Hok.
+clear Hinv.
 case: i Hd Hex Hok => /=.
 (* Iacc *)
 - move=> n Hd. case E: nth_val => [v|] // [<-] Hok.
@@ -276,13 +376,13 @@ case: i Hd Hex Hok => /=.
     constructor=> //=. by rw Ha Hfs.
 (* Iswitch *)
 - move=> nc nb Hd Hx [Hnc [Hnb [_ Hok]]].
-  case: (exec_switch c gd nc nb p (mkState (Cpos q) sp accu env extra) s' Hnc Hnb Hx) => idx [ofs [Hi [Eo ->]]].
+  case: (exec_switch c gd nc nb p (mkState (Cpos q) sp accu env extra σ) s' Hnc Hnb Hx) => idx [ofs [Hi [Eo ->]]].
   constructor=> //=. exact: Hok Hi Eo.
 (* Ipushfields *)
 - move=> n Hd. case E: fields_from => [vs|] // [<-] [_ Hok].
   constructor=> //=. by rw ibs_vals (fields_from_vb _ _ _ _ Ha E) Hs.
 (* Igetfield *)
-- move=> n Hd. case E: field => [v|] // [<-] Hok. constructor=> //=. exact: field_vb Ha E.
+- move=> n Hd. case E: sfield => [v|] // [<-] Hok. constructor=> //=. exact: sfield_vb Hst Ha E.
 (* Iensurestackcapacity *)
 - move=> sz Hd [<-] [_ Hok]. by constructor.
 (* Iconst *)
@@ -296,20 +396,34 @@ case: i Hd Hex Hok => /=.
   constructor=> //=; [exact: gd_vb E|by rw Ha Hs].
 (* Iaccumulate *)
 - move=> Hd Hx _.
-  have Hi : binv (mkState (Cpos q) sp accu env extra) by split.
-  exact: binv_accumulate Hi Hx.
+  have Hinv0 : binv (mkState (Cpos q) sp accu env extra σ) by split.
+  exact: binv_accumulate Hinv0 Hx.
 (* Imakeswitchblock *)
-- move=> typlbl swlbl annot sz Hd. case E1: field => [atom|] //. case E2: tag_of => [t|] //.
-  case: orb => //. case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] [Hok _].
+- move=> typlbl swlbl annot sz Hd. case E1: sfield => [atom|] //. case E2: tag_of => [t|] //.
+  have Hinv0 : binv (mkState (Cpos q) sp accu env extra σ) by split.
+  case: ifP => _.
+  { case Ef: field => [f|] //. case Ec: code_val => [cp|] //. case Eargs: accu_args => [args|] //.
+    move=> [<-] [_ [_ Hsl]]. exact: binv_force Hinv0 Hsl E1 Ef Ec Eargs. }
+  case: ifP => _.
+  { case Ef: field => [res|] // [<-] [_ [_ Hsl]]. constructor=> //=.
+    exact: field_vb (sfield_vb _ _ _ _ Hst Ha E1) Ef. }
+  case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] [Hok _].
   constructor=> //=. by rw Ha (gd_vb _ _ E3) He (saved_stack_vb _ _ _ _ Hs E4).
 (* Ibranch *)
 - move=> lbl Hd [<-] Hok. by constructor.
 (* Imakeaccu: excluded by [lcheck] *)
 - by move=> n Hd _ [].
 (* Iproj *)
-- move=> n Hd. case: ifP => _.
-  + case E1: field => [atom|] //. case E2: tag_of => [t|] //.
-    case: orb => // -[<-] Hok. constructor=> //=. by rw Ha.
+- move=> n Hd. have Eq := decode_proj _ _ _ _ Hd. case: ifP => _.
+  have Hinv0 : binv (mkState (Cpos q) sp accu env extra σ) by split.
+  + case E1: sfield => [atom|] //. case E2: tag_of => [t|] //.
+    case: ifP => _.
+    { case Ef: field => [f|] //. case Ec: code_val => [cp|] //. case Eargs: accu_args => [args|] //.
+      move=> [<-] _. rw Eq. exact: binv_force Hinv0 Hpc E1 Ef Ec Eargs. }
+    case: ifP => _.
+    { case Ef: field => [res|] // [<-] _. constructor=> //=; first by rw Eq.
+      exact: field_vb (sfield_vb _ _ _ _ Hst Ha E1) Ef. }
+    move=> -[<-] Hok. constructor=> //=. by rw Ha.
   + case E: field => [v|] // [<-] Hok. constructor=> //=. exact: field_vb Ha E.
 (* Iclosurerec *)
 - move=> nv start tl lbls Hd. case: ifP => // _.
@@ -346,6 +460,14 @@ case: i Hd Hex Hok => /=.
 (* Ipushoffsetclosure *)
 - move=> n Hd. case E: offset_closure => [v|] // [<-] Hok.
   constructor=> //=; [exact: offset_closure_vb He E|by rw Ha Hs].
+(* Iclosurecofix *)
+- move=> nv start tl lbls Hd Hx Hok.
+  have Hinv0 : binv (mkState (Cpos q) sp accu env extra σ) by split.
+  exact: binv_closurecofix Hinv0 Hok Hx.
+(* Isetfield *)
+- move=> n Hd Hx Hok.
+  have Hinv0 : binv (mkState (Cpos q) sp accu env extra σ) by split.
+  exact: binv_setfield Hinv0 Hok Hx.
 (* Istop *)
 - done.
 Qed.
@@ -365,7 +487,8 @@ End bound.
     a position of [B], satisfies [binv B]. *)
 Definition nocode (s : state) : Prop :=
   vb (fun _ => false) (st_accu s) /\ vb (fun _ => false) (st_env s) /\
-  forallb (ib (fun _ => false)) (st_sp s).
+  forallb (ib (fun _ => false)) (st_sp s) /\
+  forallb (cb (fun _ => false)) (st_store s).
 
 Lemma vbs_mono (B : Z -> bool) fs :
   list_all value (fun v => vb (fun _ => false) v -> vb B v) fs ->
@@ -384,11 +507,18 @@ elim/value_ind: v => //=.
   elim: cps Hc => [|[q|] cps IHc] /=; [by move=> *|by []|by move=> /IHc ->].
 Qed.
 
+Lemma cb_mono (B : Z -> bool) cl : cb (fun _ => false) cl -> cb B cl.
+Proof.
+rw /cb => /andP [/(vb_mono B) -> /=].
+by elim: (cell_args cl) => //= v vs IHv /andP [/(vb_mono B) -> /IHv ->].
+Qed.
+
 Lemma binv_nocode (B : Z -> bool) s q : nocode s -> st_pc s = Cpos q -> B q -> binv B s.
 Proof.
-case: s => pc sp accu env extra [/= Ha [He Hs]] -> Hq. constructor=> //=.
+case: s => pc sp accu env extra σ [/= Ha [He [Hs Hst]]] -> Hq. constructor=> //=.
 - exact: vb_mono.
 - exact: vb_mono.
 - elim: sp Hs => [|[v|[q'|]] sp IH] /=; [by move=> *| |by []|by move=> /IH ->].
   move=> /andP [H1 /IH ->]. by rw (vb_mono B v H1).
+- elim: σ Hst => [|cl σ IH] //= /andP [/(cb_mono B) -> /IH ->] //.
 Qed.

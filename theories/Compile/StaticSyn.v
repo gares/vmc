@@ -49,6 +49,7 @@ Fixpoint wf_branches (t : lambda) : bool :=
   | Llet _ d b => wf_branches d && wf_branches b
   | Lfix _ defs => forallb (fun d => wf_branches (lf_type d) && wf_branches (lf_body d)) defs
   | Lproj _ c => wf_branches c
+  | Lcofix _ defs => forallb (fun '(ty, bd) => wf_branches ty && wf_branches bd) defs
   end.
 
 (** The instructions of compiled code outside function headers. *)
@@ -60,6 +61,7 @@ Definition kok (i : instruction) : bool :=
   | Kpushfields n => 1 <=? n
   | Kswitch tc tb => (#|tb| <? 256) && (Z.of_nat #|tc| <? 2 ^ 24)%Z
   | Kclosurerec _ _ lt lb => #|lt| =? #|lb|
+  | Kclosurecofix _ _ lt lb => #|lt| =? #|lb|
   | _ => true
   end.
 
@@ -272,6 +274,12 @@ Proof. by move=> H; constructor. Qed.
 Lemma KO_fix ndef ar : KO (pos_rec (comp_env_fix ndef ar)).
 Proof. by apply/Forall_map/Forall_forall. Qed.
 
+Lemma KO_cofix ndef ar : KO (pos_rec (comp_env_cofix ndef ar)).
+Proof. by apply/Forall_map/Forall_forall. Qed.
+
+Lemma KO_cont_cofix ar : KO (cont_cofix ar).
+Proof. by rw /cont_cofix; repeat constructor. Qed.
+
 Lemma wf_branches_decompose t : wf_branches t -> wf_branches (snd (decompose_Llam t)).
 Proof. by case: t. Qed.
 
@@ -343,6 +351,40 @@ eapply hk_bind; first exact: (H (mk_lfixdef rk ty bd) (or_introl erefl)). move=>
 eapply hk_bind; first exact: hk_kf kf_get_max. move=> mx _.
 eapply hk_bind; first exact: hk_kf kf_new_label. move=> lbl _.
 eapply hk_bind; first by apply: hk_push_fun; apply: seg_ok_add_grabrec; apply: KO_esc. move=> _ _.
+eapply hk_bind; first by apply: IH => d Hd; apply: H; right. move=> lbls Hl.
+by apply: hk_ret; rw /= Hl.
+Qed.
+
+Lemma hk_cofix_type_loop ndef defs :
+  (forall d, In d defs ->
+     hk (compile_lam env (comp_env_cofix_type ndef) d.1 0 [Kstop]) (fun c => KO c)) ->
+  hk (cofix_type_loop env ndef defs) (fun l => #|l| = #|defs|).
+Proof.
+elim: defs => [|[ty bd] defs IH] H /=; first exact: hk_ret.
+eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
+eapply hk_bind; first exact: (H (ty, bd) (or_introl erefl)). move=> fc Hfc.
+eapply hk_bind; first exact: hk_kf kf_get_max. move=> mx _.
+eapply hk_bind; first by apply: hk_label_code; apply: KO_esc. move=> [lbl fc'] /= Hfc'.
+eapply hk_bind; first by apply: hk_push_fun; apply: seg_ok_KO. move=> _ _.
+eapply hk_bind; first by apply: IH => d Hd; apply: H; right. move=> lbls Hl.
+by apply: hk_ret; rw /= Hl.
+Qed.
+
+Lemma hk_cofix_body_loop ndef defs :
+  (forall d, In d defs -> forall ar,
+     hk (compile_lam env (comp_env_cofix ndef ar) (snd (decompose_Llam d.2)) (ar + 1)
+           (cont_cofix ar))
+        (fun c => KO c)) ->
+  hk (cofix_body_loop env ndef defs) (fun l => #|l| = #|defs|).
+Proof.
+elim: defs => [|[ty bd] defs IH] H /=; first exact: hk_ret.
+rw cofix_body_match.
+eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
+eapply hk_bind; first exact: hk_kf kf_new_label. move=> lbl _.
+eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+eapply hk_bind; first exact: (H (ty, bd) (or_introl erefl)). move=> c1 Hc1.
+eapply hk_bind; first exact: hk_kf kf_get_max. move=> mx _.
+eapply hk_bind; first by apply: hk_push_fun; apply: seg_ok_add_grab; apply: KO_esc. move=> _ _.
 eapply hk_bind; first by apply: IH => d Hd; apply: H; right. move=> lbls Hl.
 by apply: hk_ret; rw /= Hl.
 Qed.
@@ -496,6 +538,32 @@ elim/lambda_ind': t r sz cont n.
 - move=> p c IHc r sz cont n Hr /= Hc' Bc Hk.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: (IHc r _ _ n Hr Hc' Bc); constructor.
+- move=> init defs /Forall_forall IH r sz cont n Hr Hwf Bwf Hc.
+  rw compile_lam_cofix; simpl in Hwf, Bwf.
+  move: Hwf Bwf => /andP [_ /forallb_forall Hdefs] /forallb_forall Bdefs.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _; cbv beta zeta.
+  eapply hk_bind; first exact: hk_kf kf_get_fv. move=> fv0 _.
+  eapply hk_bind; first exact: hk_kf kf_get_max. move=> max0 _.
+  eapply hk_bind; first exact: hk_kf (kf_set_fv _). move=> _ _.
+  eapply hk_bind.
+    apply: hk_cofix_type_loop => -[ty bd] Hd.
+    have [IHt _] := IH _ Hd; have /andP [Ht _] := Hdefs _ Hd; have /andP [Bt _] := Bdefs _ Hd.
+    exact: (IHt (comp_env_cofix_type #|defs|) 0 [Kstop] n (Forall_nil _) Ht Bt (KO1 Kstop erefl)).
+  move=> lts Hlts.
+  eapply hk_bind.
+    apply: hk_cofix_body_loop => -[ty bd] Hd ar.
+    have [_ [_ IHb]] := IH _ Hd; have /andP [_ Hb] := Hdefs _ Hd; have /andP [_ Bb] := Bdefs _ Hd.
+    have Hwb : wf_lam (#|(decompose_Llam bd).1| + (#|defs| + n)) (decompose_Llam bd).2.
+      by case Ebd: (decompose_Llam bd) => [ids b] /=; exact: wf_lam_decompose Hb Ebd.
+    exact: (IHb (comp_env_cofix #|defs| ar) (ar + 1) (cont_cofix ar) _ (KO_cofix _ _) Hwb
+              (wf_branches_decompose _ Bb) (KO_cont_cofix ar)).
+  move=> lbs Hlbs.
+  eapply hk_bind; first exact: hk_kf kf_get_fv. move=> fv _.
+  eapply hk_bind; first exact: hk_kf (kf_set_fv _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  apply: hk_compile_fv => //; constructor => //.
+  by rw /kok Hlts Hlbs Nat.eqb_refl.
 - move=> kn r sz cont n Hr _ _ Hc /=.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.

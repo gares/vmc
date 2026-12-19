@@ -34,11 +34,15 @@
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram SimBack.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
 From VMC.Main Require Import Reentry ReentrySwitch ReadyDefs.
+From VMC.Main Require Slice.
+From VMC.Refine Require Sim.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Main Require Import World.
 Import ListNotations.
 
 Module L := VMC.Lambda.Eval.
@@ -47,18 +51,21 @@ Section Back.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 (** The function slots the values may hold ([Sim.vr_slot]). *)
 Variable (sl : nat -> Prop).
-(** The compiled bodies of the constants, and the linking hypothesis. *)
+(** The compiled bodies of the constants, the world of the store the
+    runs start with, and the linking hypothesis in that world. *)
 Variable (G : ctable).
-Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
+Variable (W : world).
+Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
-#[local] Abbreviation vrel := (vrel ge c gd lpos ak sl).
+#[local] Abbreviation vrel := (vrelW ge c gd lpos ak sl W).
+#[local] Abbreviation store_inv := (store_invW ge c gd lpos ak sl G).
 #[local] Abbreviation wrong := (wrong G).
 #[local] Abbreviation wrong_apply := (wrong_apply G).
 #[local] Abbreviation apply_sl := (apply_sl G).
 #[local] Abbreviation eval_sl := (eval_sl G).
 #[local] Abbreviation switch_safe := (switch_safe G).
 #[local] Abbreviation run_switch_sl := (run_switch_sl G).
-#[local] Abbreviation arel := (arel ge c gd lpos ak sl).
+#[local] Abbreviation arel := (arelW ge c gd lpos ak sl W).
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation matchk := (matchk ge c gd lpos).
 
@@ -67,22 +74,22 @@ Hypothesis (Hcs : const_slots ge c gd lpos ak sl G).
 (** L2 → L1: if the machine started by [apply_varray wf ws] on L2 values
     related to [f] and [vs] reaches a state where it cannot continue, and
     the application of [f] to [vs] does not go wrong, then it evaluates. *)
-Theorem apply_back f vs wf ws stop rest s' :
-  vrel f wf -> Forall2 vrel vs ws -> vs <> [] -> ~ wrong_apply sl f vs ->
-  star c gd (apply_state stop wf ws rest) s' -> SimBack.final c gd s' ->
+Theorem apply_back f vs wf ws stop rest σ s' :
+  vrel f wf -> Forall2 vrel vs ws -> store_inv W σ -> vs <> [] -> ~ wrong_apply sl f vs ->
+  star c gd (apply_state stop wf ws rest σ) s' -> SimBack.final c gd s' ->
   exists v, apply_sl sl f vs v.
 Proof.
-move=> Hf Hvs Hne Hnw Hs Hfin.
+move=> Hf Hvs Hσ Hne Hnw Hs Hfin.
 have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have Hwne : ws ++ [] <> [].
   rw app_nil_r => E; subst ws; apply: Hne; apply/length_zero_iff_nil.
   exact: Forall2_length Hvs.
-have [s Hnorm] := norm_entry ge c gd lpos ak sl f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest Hf
-  (not_wrong_fun _ _ Hnw) Hwne.
+have [s Hnorm] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest σ
+  Hf (not_wrong_fun _ _ Hnw) Hwne Hσ.
 move: Hn; rw apply_state_entry => Hn.
-have Hb := (proj2 (proj2 (back_sl ge c gd lpos ak sl G Hcs n))) f vs Hnw Hne.
-exact: (Hb wf ws [] (Cpos stop) val_unit 0 rest wf s Hf Hvs Hnorm
-  (fin_star _ _ _ _ _ Hn (norm_star _ _ _ _ Hnorm))).
+have Hb := (proj2 (proj2 (back_sl ge c gd lpos ak sl G W Hcs n))) f vs Hnw Hne.
+exact: (Hb W wf ws [] (Cpos stop) val_unit 0 rest wf σ s (wle_refl W) (or_introl Hf) Hvs Hσ Hnorm
+  (fin_star _ _ _ _ _ Hn (norm_gstar ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hnorm))).
 Qed.
 
 (** ** The return type: [Vm.type_of_switch] *)
@@ -91,26 +98,27 @@ Qed.
     the accumulator of a stuck match reaches a state where it cannot
     continue, and the return-type term does not go wrong in the
     environment of the match, then it evaluates. *)
-Theorem type_back acc ci ρ pt brs wacc z sw rest s' :
+Theorem type_back acc ci ρ pt brs wacc z sw rest σ s' :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
-  vswitch_of z = Some sw -> ~ wrong sl ρ pt ->
-  star c gd (type_state sw rest) s' -> SimBack.final c gd s' ->
+  vswitch_of z = Some sw -> store_inv W σ -> ~ wrong sl ρ pt ->
+  star c gd (type_state sw rest σ) s' -> SimBack.final c gd s' ->
   exists vt, eval_sl sl ρ pt vt.
 Proof.
-move=> Har Hz Hnw Hs Hfin.
+move=> Har Hz Hσ Hnw Hs Hfin.
 have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have [typ [p [r [sz [FV [lc [lb [rest' [Etc [_ [Hst [Hrec [Hfv [_ [_ [_ [Hsz Hsc]]]]]]]]]]]]]]]]] :=
-  arel_switch ge c gd lpos ak sl _ _ _ _ _ _ _ _ Har Hz.
+  arel_switch ge c gd lpos ak sl W _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [_ [_ [Htyp _]]]]]]]]]] := Hsc.
 have [st1 [tcode [st2 [mx [Ok1 [[Hpre Hfuns] [Ecomp Hpl]]]]]]] := Htyp.
 move: Hwf => /andP [_ Hwpt].
-set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0.
+set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0 σ.
 have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
-have Henv : env_rel ge c gd lpos ak sl ρ r sz FV R :=
-  env_rel_saved ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
+have Henv : env_relW ge c gd lpos ak sl W ρ r sz FV R :=
+  env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
 move: Hn; rw /type_state Etc => Hn.
-exact: (proj1 (back_sl ge c gd lpos ak sl G Hcs n)) ρ pt Hnw r sz [Kpop sz; Kstop] tcode st1 st2 FV 0 s1 R
-  Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv ltac:(rw /=; lia)
+exact: (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) ρ pt Hnw W r sz [Kpop sz; Kstop] tcode st1 st2
+  FV 0 s1 R (wle_refl W)
+  Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv Hσ ltac:(rw /=; lia)
   (tail_ret_none [Kpop sz; Kstop] sz erefl) (shape_none [Kpop sz; Kstop] R erefl)
   (fin_star _ _ _ _ _ Hn Hs1).
 Qed.
@@ -122,17 +130,17 @@ Qed.
     reaches a state where it cannot continue, and the branch [a] selects
     exists, has the arity of [a] and does not go wrong ([switch_safe]),
     then the branch evaluates. *)
-Theorem branch_back acc ci ρ pt brs wacc z sw tc stop popstop a warg rest s' :
+Theorem branch_back acc ci ρ pt brs wacc z sw tc stop popstop a warg rest σ s' :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
   vswitch_of z = Some sw -> is_tailrec_switch (sw_annot sw) = Some tc ->
-  switch_safe sl ρ brs a -> vrel a warg ->
-  star c gd (branch_state stop popstop sw tc warg rest) s' -> SimBack.final c gd s' ->
+  switch_safe sl ρ brs a -> vrel a warg -> store_inv W σ ->
+  star c gd (branch_state stop popstop sw tc warg rest σ) s' -> SimBack.final c gd s' ->
   exists v, run_switch_sl sl ρ brs a v.
 Proof.
-move=> Har Hz Htc Hsafe Ha Hs Hfin.
+move=> Har Hz Htc Hsafe Ha Hσ Hs Hfin.
 have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hrec [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]]] :=
-  arel_switch ge c gd lpos ak sl _ _ _ _ _ _ _ _ Har Hz.
+  arel_switch ge c gd lpos ak sl W _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb [Hbb _]]]]]]]]]]]] := Hsc.
 move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb] Hwnb] _].
 have Etc : tc = tailcall an by move: Htc; rw Ean tailrec_annot => -[<-].
@@ -141,31 +149,32 @@ have [Hd [Htcs [Htbs _]]] := decode_switch ge c gd lpos lc lb _ _
   ltac:(rw Hlc; exact: Hnc) (switch_placed ge c gd lpos _ _ _ _ Hpl).
 (* the registers the branch starts with, and the stack below its frame *)
 set saved := sw_stk sw.
-have Henv0 := env_rel_saved ge c gd lpos ak sl _ _ _ _ _ (sw_env sw) rest warg 0 Hcenv Hsz Hj Hst Hrec Hfv.
-have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hbr Hend]]]]]]] : exists Rb,
-    branch_state stop popstop sw tc warg rest = at_pc (sw_code sw) Rb /\
+have Henv0 := env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ (sw_env sw) rest warg 0 σ Hcenv Hsz Hj Hst Hrec Hfv.
+have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
+    branch_state stop popstop sw tc warg rest σ = at_pc (sw_code sw) Rb /\
     r_accu Rb = warg /\ r_extra Rb = 0 /\ cenv_ok r szb 0 /\
-    env_rel ge c gd lpos ak sl ρ r szb FV Rb /\
+    env_relW ge c gd lpos ak sl W ρ r szb FV Rb /\
+    r_store Rb = σ /\
     (branch = Kreturn sz \/ branch = Kjump) /\
     forall R L ct, r_sp R = L ++ r_sp Rb -> r_extra R = 0 ->
       shape_ok (add_pop #|L| (branch :: ct)) R.
 { case: Hmode => [[Ht [-> ->]]|[Ht [-> ->]]]; rw Ht in Etc; subst tc.
-  - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0).
+  - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0 σ).
     split => //; do 2 (split => //); split => //.
-    split; first exact: (env_rel_saved ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
-    split; first by left.
+    split; first exact: (env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
+    split; first by []. split; first by left.
     move=> R L ct E1 E2 k; rw ret_drop_add_pop /= => -[<-].
     exists [], (Cpos stop), val_unit, 0, rest, (L ++ map SVal saved).
     rw E1 /= -app_assoc; split => //; split; last by rw E2.
     by rw length_app length_map Hsz.
-  - exists (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0).
+  - exists (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0 σ).
     split => //; do 2 (split => //).
     split; first exact: (cenv_ok_le lpos ak sl _ _ _ _ (Nat.le_0_l _) (cenv_ok_push lpos ak sl _ _ _ 3 Hcenv)).
     split.
-      exact: (env_rel_push ge c gd lpos ak sl _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0)
-        (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0)
+      exact: (env_rel_push ge c gd lpos ak sl W _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0 σ)
+        (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0 σ)
         (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl Henv0).
-    split; first by right.
+    split; first by []. split; first by right.
     move=> R L ct E1 E2 k; rw ret_drop_add_pop /= => -[<-].
     exists [], (Cpos (popstop #|saved|)), val_unit, 0, (map SVal saved ++ rest), L.
     by rw E1 E2 /=; split => //; split => //; lia. }
@@ -174,16 +183,16 @@ have Htr : forall ct k, tail_ret (branch :: ct) = Some k -> k = szb.
 have Hnp : forall ct, npops (branch :: ct) = 0 by case: Hbr => -> ct.
 have Ha0 : forall ct, add_pop 0 (branch :: ct) = branch :: ct by case: Hbr => -> ct.
 move: Hn; rw Es0 Ecp => Hn.
-case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=.
+case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i args0] Hsafe Ha //=.
 - (* a constant constructor *)
   have [b [Hb Hnwb]] := Hsafe.
   have Ew : warg = Vint (Z.of_nat tag) by inversion Ha.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [[Hpre Hfuns] [Hcomp [HA HX]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
-  have Hjump : star c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: star_one.
-    have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb).
-      by case: (Rb) Hrb Ew => ? ? ? ? /= -> ->.
+  have Hjump : Dyn.gstar c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
+    apply: Dyn.gstar_one; last by eapply Dyn.dyn_at; [exact: Hd|move=> t /=; rw Hrb Ew].
+    have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) σ.
+      by case: (Rb) Hrb Ew Hstb => ? ? ? ? ? /= -> -> ->.
     have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
     rw /at_pc /=.
     apply: SR_switch_int Hd _ (Htcs _ _ Hl); lia.
@@ -192,13 +201,13 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=
   have Hwb : wf_lam #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
   have Hsh := Hend Rb [] ct erefl Hxb.
   rw Ha0 in Hsh.
-  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G Hcs n)) ρ b Hnwb r szb (branch :: ct) aux st1 st2 FV 0
-    _ Rb Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(rw Hnp; lia) (Htr ct) Hsh
+  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) ρ b Hnwb W r szb (branch :: ct) aux st1 st2 FV 0
+    _ Rb (wle_refl W) Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(by rw Hstb) ltac:(rw Hnp; lia) (Htr ct) Hsh
     (fin_star _ _ _ _ _ Hn Hjump).
   by exists v; apply: rss_int Hb Hv.
 - (* a block *)
   have [Htag0 [ids [b [Hb [Hids Hnwb]]]]] := Hsafe.
-  have [ws [Ew [Hvsne Hf]]] := vrel_block_inv _ _ _ _ _ _ _ _ _ Ha.
+  have [ws [Ew [Hvsne Hf]]] := vrel_block_inv _ _ _ _ _ _ _ _ _ _ Ha.
   have Hwsne : ws <> [] by move=> Ew'; move: Hf; rw Ew'; inversion 1; subst; exact: Hvsne.
   have [le [Hle [Hnest Hbb']]] := Hbb.
   have [ct [st1 [aux [st2 [Ok1 [[Hpre Hfuns] [Hcomp Hent]]]]]]] := Hbb' _ _ _ Hb.
@@ -213,7 +222,7 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=
   have Hwb : wf_lam #|List.rev vs ++ ρ| b.
     rw length_app List.length_rev -Hids.
     by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
-  have Henv' := env_rel_param ge c gd lpos ak sl _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _
+  have Henv' := env_rel_param ge c gd lpos ak sl W _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _
     Ecb Heb Hf erefl erefl.
   rw -Hids in Henv'.
   have Htr' : forall k, tail_ret (add_pop #|ids| (branch :: ct)) = Some k -> k = szb + #|ids|.
@@ -223,11 +232,68 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0] Hsafe Ha //=
     by case: Hbr => -> /=; [lia|case: (_ =? 0) => /=; lia].
   have Hsh := Hend (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb.
   rw length_map -Hlen in Hsh.
-  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G Hcs n)) (List.rev vs ++ ρ) b Hnwb
-    (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ Hwb Hcomp Ok1 Hpre Hfuns
-    (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3 Henv' Hnp' Htr' Hsh
-    (fin_star _ _ _ _ _ Hn (Dyn.gstar_star _ _ _ _ Hs3)).
+  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) (List.rev vs ++ ρ) b Hnwb W
+    (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ (wle_refl W) Hwb Hcomp Ok1 Hpre Hfuns
+    (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3 Henv' ltac:(by rw /= Hstb) Hnp' Htr' Hsh
+    (fin_star _ _ _ _ _ Hn Hs3).
   by exists v; apply: rss_block Htag0 Hb Hids Hv.
+Qed.
+
+(** ** ACCUMULATE in the runs above
+
+    The L2–L3 refinement of a run assumes [Sim.accu_ok] of its start
+    (see [Slice.compile_program_accu_ok]); without L1 termination, from
+    the L1 progress hypotheses of the lemmas above, as
+    [Slice.compile_program_accu_ok_nw]: a run to an ACCUMULATE that fails
+    [Sim.accu_env_ok] is finished for the lemmas above ([SimBack.final]),
+    so L1 evaluates, and the run of the forward simulation, which passes
+    through the same state, meets [Dyn.dyn] there. That run halts at the
+    code of [stop] and [popstop] ([stop_at], [popstop_at]: the run of the
+    machine goes on there, so they are hypotheses here). *)
+
+Lemma apply_back_accu_ok f vs wf ws stop rest σ :
+  vrel f wf -> Forall2 vrel vs ws -> store_inv W σ -> vs <> [] -> ~ wrong_apply sl f vs ->
+  stop_at c stop ->
+  VMC.Refine.Sim.accu_ok c gd (apply_state stop wf ws rest σ).
+Proof.
+move=> Hf Hvs Hσ Hne Hnw Hstop.
+apply: Slice.accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := apply_back f vs wf ws stop rest σ s Hf Hvs Hσ Hne Hnw Hs (SimBack.final_bad _ _ _ Hb).
+have [s' [Hs' Hh]] := apply_reentry_gs ge c gd lpos ak sl G W Hcs f vs v wf ws stop rest σ Hv Hf Hvs
+  Hσ Hstop.
+exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
+Qed.
+
+Lemma type_back_accu_ok acc ci ρ pt brs wacc z sw rest σ :
+  arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
+  vswitch_of z = Some sw -> store_inv W σ -> ~ wrong sl ρ pt ->
+  VMC.Refine.Sim.accu_ok c gd (type_state sw rest σ).
+Proof.
+move=> Har Hz Hσ Hnw.
+apply: Slice.accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := type_back acc ci ρ pt brs wacc z sw rest σ s Har Hz Hσ Hnw Hs
+  (SimBack.final_bad _ _ _ Hb).
+have [W' [s' [_ [Hs' [Hh _]]]]] := type_reentry_gs ge c gd lpos ak sl G W Hcs acc ci ρ pt brs wacc z
+  sw v rest σ Har Hz Hv Hσ.
+exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
+Qed.
+
+(** The run returns to the frame of [stop], or of [popstop] (not in tail
+    position): the code there is STOP, or [POP; STOP]. *)
+Lemma branch_back_accu_ok acc ci ρ pt brs wacc z sw tc stop popstop a warg rest σ :
+  arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
+  vswitch_of z = Some sw -> is_tailrec_switch (sw_annot sw) = Some tc ->
+  switch_safe sl ρ brs a -> vrel a warg -> store_inv W σ ->
+  stop_at c stop -> (tc = false -> popstop_at c #|sw_stk sw| (popstop #|sw_stk sw|)) ->
+  VMC.Refine.Sim.accu_ok c gd (branch_state stop popstop sw tc warg rest σ).
+Proof.
+move=> Har Hz Htc Hsafe Ha Hσ Hstop Hps.
+apply: Slice.accu_ok_of_not_bad => s Hs Hb.
+have [v Hv] := branch_back acc ci ρ pt brs wacc z sw tc stop popstop a warg rest σ s Har Hz Htc
+  Hsafe Ha Hσ Hs (SimBack.final_bad _ _ _ Hb).
+have [W' [s' [_ [Hs' [Hh _]]]]] := branch_reentry_gs ge c gd lpos ak sl G W Hcs acc ci ρ pt brs
+  wacc z sw tc stop popstop a v warg rest σ Har Hz Htc Hstop Hps Hv Ha Hσ.
+exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.
 
 End Back.

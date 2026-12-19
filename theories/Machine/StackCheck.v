@@ -77,7 +77,33 @@
     for compiled code by the simulation). The words above them,
     [sp[0 .. first - size]], may hold a return frame: in the branch of a
     non-tail match, the variables of the enclosing code lie below the frame
-    of PUSH_RETADDR. *)
+    of PUSH_RETADDR.
+
+    ** Cofixpoints
+
+    - CLOSURECOFIX pops its free variables like CLOSURE, and the labels of
+      its bodies are entries; before that it pushes [accu], the type
+      vector and one accumulator for each cofixpoint
+      (rocq_interp.c:916-972): [nfuncs + 2] words, which the position must
+      have free (vmbytegen.ml counts them: [set_max_stack_size cenv
+      (sz + fv.size + ndef + 2)]); [stack_cap_closurecofix] states that
+      they are free.
+    - SETFIELD pops one word.
+    - MAKESWITCHBLOCK and PROJ on a cofixpoint accumulator that is not
+      evaluated call the closure of its body: they push a return frame
+      (three words, within [margin]), then, after [CHECK_STACK(nargs +
+      1)], the [nargs] arguments of the accumulator and the accumulator,
+      and end with the stack check of APPLY ([goto check_stack],
+      rocq_interp.c:1158-1175, 1280-1303): the capacity is raised as for
+      APPLY ([instr_bump], when the stack has grown) and the closure, an
+      entry, is entered after a check. The frame returns to the SWITCH of
+      the match ([swlbl]), resp. to the PROJ instruction itself, at the
+      height and with the [rocq_extra_args] of the instruction: the
+      position of MAKESWITCHBLOCK needs the need of [swlbl]. An evaluated
+      cofixpoint continues at [swlbl], resp. stays on the PROJ.
+    - The values in the cells of the store are checked as the others
+      ([inv_store]); a cofixpoint accumulator ([Vref]) is applied through
+      [accumulate]. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Machine Require Import Opcodes Values Machine Capacity.
@@ -131,9 +157,10 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
     | None => true
     | Some (i, p') =>
       match i with
-      | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _ | Imakeswitchblock _ _ _ _
+      | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _
       | Iproj _ =>
           succ_le T p' 0 r
+      | Imakeswitchblock _ swlbl _ _ => succ_le T p' 0 r && succ_le T swlbl 0 r
       | Ipush | Ipushacc _ | Ipushenvacc _ | Ipushconst _ | Ipushgetglobal _ => succ_le T p' 1 r
       | Ipushaccmany _ n | Ipushenvaccmany _ n | Ipushfields n => succ_le T p' (Z.of_nat n) r
       | Ipop n => succ_le T p' (- Z.of_nat n) r
@@ -159,6 +186,10 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
           entry_ok T p'
       | Ioffsetclosure _ => succ_le T p' 0 r
       | Ipushoffsetclosure _ => succ_le T p' 1 r
+      | Iclosurecofix nvars _ _ lbls =>
+          (length lbls + 2 <=? r.1)%nat && (length lbls + 2 <=? r.2)%nat &&
+          succ_le T p' (- Z.of_nat (nvars - 1)) r && forallb (entry_ok T) lbls
+      | Isetfield _ => succ_le T p' (- 1) r
       end
     end
   end.
@@ -197,8 +228,9 @@ Section sweep.
     | None => Some (0, 0)%nat
     | Some (i, p') =>
       match i with
-      | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _ | Imakeswitchblock _ _ _ _
+      | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _
       | Iproj _ => sl p' 0
+      | Imakeswitchblock _ swlbl _ _ => omax (sl p' 0) (sl swlbl 0)
       | Ipush | Ipushacc _ | Ipushenvacc _ | Ipushconst _ | Ipushgetglobal _ => sl p' 1
       | Ipushaccmany _ n | Ipushenvaccmany _ n | Ipushfields n => sl p' (Z.of_nat n)
       | Ipop n => sl p' (- Z.of_nat n)
@@ -238,6 +270,11 @@ Section sweep.
           else None
       | Ioffsetclosure _ => sl p' 0
       | Ipushoffsetclosure _ => sl p' 1
+      | Iclosurecofix nvars _ _ lbls =>
+          if forallb (fun l => le_m l (Z.of_nat entry_max)) lbls
+          then omax (Some (length lbls + 2, length lbls + 2)%nat) (sl p' (- Z.of_nat (nvars - 1)))
+          else None
+      | Isetfield _ => sl p' (- 1)
       end
     end.
 End sweep.
@@ -271,7 +308,11 @@ Fixpoint sweeps (c : code) (fuel : nat) (prev : table) : table :=
       if forallb (fun ab => eqb_needs ab.1 ab.2) (combine T prev) then T else sweeps c fuel T
   end.
 
-Definition need_table (c : code) : table := sweeps c 8 (repeat None (length c)).
+(** The first pass reads the needs of the targets of backward jumps as
+    [(0, 0)], the least needs, and the following passes grow them: the
+    table of a cycle (MAKESWITCHBLOCK and the SWITCH it returns to when it
+    forces a cofixpoint) is its least fixed point. *)
+Definition need_table (c : code) : table := sweeps c 8 (repeat (Some (0, 0)%nat) (length c)).
 
 (** ** Values *)
 
@@ -291,6 +332,10 @@ Section values.
 
   Definition item_ok (it : stack_item) : bool :=
     match it with SVal v => v_ok v | SRetAddr _ => true end.
+
+  (** The values of a cell of the store. *)
+  Definition cell_ok (cl : cell) : bool :=
+    v_ok (cell_atom cl) && forallb v_ok (cell_args cl).
 End values.
 
 (** The static check: the table, the global data, and the entry at
@@ -305,7 +350,20 @@ Definition instr_bump (i : instr) (n n' c : nat) : nat :=
   match i with
   | Iapply _ | Iapply_short _ | Iappterm _ _ | Irestart => Nat.max c (n' + stack_threshold)
   | Iensurestackcapacity sz => Nat.max c (n + Z.to_nat sz + stack_threshold)
+  | Imakeswitchblock _ _ _ _ | Iproj _ =>
+      (* forcing a cofixpoint (the only case where the stack grows): the
+         check of APPLY *)
+      if (n <? n')%nat then Nat.max c (n' + stack_threshold) else c
   | _ => c
+  end.
+
+(** The instruction forces a cofixpoint: MAKESWITCHBLOCK or PROJ, with a
+    stack that grows from [n] to [n'] words. Its check comes before the
+    arguments are pushed ([CHECK_STACK(nargs + 1)]), as RESTART's. *)
+Definition is_force (i : instr) (n n' : nat) : bool :=
+  match i with
+  | Imakeswitchblock _ _ _ _ | Iproj _ => (n <? n')%nat
+  | _ => false
   end.
 
 Definition l2_bump (c : code) (s s' : state) (cap : nat) : nat :=
@@ -354,6 +412,7 @@ Record inv (T : table) (s : state) (c : nat) : Prop := {
   inv_accu : v_ok T (st_accu s);
   inv_env : v_ok T (st_env s);
   inv_stack : forallb (item_ok T) (st_sp s);
+  inv_store : forallb (cell_ok T) (st_store s);
 }.
 
 (** ** Lemmas on the table *)
@@ -484,7 +543,7 @@ Lemma pop_frame_inv sp ra e x sp' :
   pop_frame sp = Some (ra, e, x, sp') ->
   sp = SRetAddr ra :: SVal e :: SVal (Vint (Z.of_nat x)) :: sp'.
 Proof.
-case: sp => [|[v|ra'] [|[e'|?] [|[[x'| | | | | | |]|?] sp]]] //=.
+case: sp => [|[v|ra'] [|[e'|?] [|[[x'| | | | | | | |]|?] sp]]] //=.
 case: Z.ltb_spec => // Hx [<- <- <- <-]. by rw Z2Nat.id.
 Qed.
 
@@ -493,7 +552,7 @@ Proof. rw /ret_ok. case: ra => [q [r [_ Hc]]|]; lia. Qed.
 
 Lemma code_val_ok v cp : v_ok T v -> code_val v = Some cp -> code_ok T cp.
 Proof.
-case: v => //= [cp' info fs /andP [H _] [<-] //|cps fs i /andP [/forallb_forall H _] E].
+case: v => //= [cp' info fs /andP [H _] [<-] //|cps fs i /andP [/forallb_forall H _] E|l _ [<-] //].
 exact: (H _ (nth_error_In _ _ E)).
 Qed.
 
@@ -566,6 +625,72 @@ move=> E HP. apply: (fill_inv_win _ _ _ _ _ E). apply/Forall_forall => it Hin.
 apply: (proj1 (Forall_forall _ _) HP). rw -(firstn_skipn (first + 1 - k) (firstn (S first) sp)).
 apply: in_or_app. by right.
 Qed.
+
+Lemma forallb_nth_error A (f : A -> bool) l n x : forallb f l -> nth_error l n = Some x -> f x.
+Proof. move=> /forallb_forall H E. exact: H _ (nth_error_In _ _ E). Qed.
+
+Lemma forallb_firstn A (f : A -> bool) n l : forallb f l -> forallb f (firstn n l).
+Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
+
+Lemma forallb_skipn A (f : A -> bool) n l : forallb f l -> forallb f (skipn n l).
+Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
+
+(** The words of a cell of the store. *)
+Lemma cell_words_ok σ l cl :
+  forallb (cell_ok T) σ -> nth_error σ l = Some cl ->
+  v_ok T (cell_atom cl) /\ forallb (v_ok T) (cell_args cl).
+Proof. by move=> Hσ E; have /andP [] := forallb_nth_error _ _ _ _ _ Hσ E. Qed.
+
+(** A field read in the store. *)
+Lemma sfield_ok σ v n w :
+  forallb (cell_ok T) σ -> v_ok T v -> sfield σ v n = Some w -> v_ok T w.
+Proof.
+move=> Hσ. case: v => [k|t fs|cp i fs|cp|cp|k|cps fs j|cps|l] Hv; try exact: field_ok Hv.
+rw /sfield. case E: nth_error => [cl|] //. have [Hat Hargs] := cell_words_ok _ _ _ Hσ E.
+case: n => [|[|n]] // => [[<-]//|E'].
+apply: (forallb_nth_error _ _ (cell_atom cl :: cell_args cl) _ _ _ E'). by rw /= Hat.
+Qed.
+
+(** The words of a closure block. *)
+Lemma closure_words_ok σ v cp info fs :
+  forallb (cell_ok T) σ -> v_ok T v -> closure_words σ v = Some (cp, info, fs) ->
+  code_ok T cp /\ forallb (v_ok T) fs.
+Proof.
+move=> Hσ. case: v => //= [cp' i' fs' /andP [H1 H2] [<- _ <-] //|l _].
+case E: nth_error => [cl|] // [<- _ <-]. have [Hat Hargs] := cell_words_ok _ _ _ Hσ E.
+by rw /= Hat.
+Qed.
+
+Lemma accu_args_ok σ v args :
+  forallb (cell_ok T) σ -> v_ok T v -> accu_args σ v = Some args -> forallb (v_ok T) args.
+Proof.
+move=> Hσ. case: v => //= [cp i [|a fs] //= /andP [_ /andP [_ H]] [<-] //|l _].
+case E: nth_error => [cl|] //= [<-]. by have [] := cell_words_ok _ _ _ Hσ E.
+Qed.
+
+(** The accumulator block of ACCUMULATE. *)
+Lemma alloc_accu_ok σ cp info fs v σ' :
+  forallb (cell_ok T) σ -> code_ok T cp -> forallb (v_ok T) fs ->
+  alloc_accu σ cp info fs = (v, σ') -> v_ok T v /\ forallb (cell_ok T) σ'.
+Proof.
+move=> Hσ Hcp. rw /alloc_accu. case: fs => [|a args] /=; first by move=> _ [<- <-]; rw /= Hcp.
+move=> /andP [Ha Hargs]. case: ifP => _ [<- <-]; last by rw /= Hcp Ha Hargs.
+by rw forallb_app Hσ /= /cell_ok /= Ha Hargs.
+Qed.
+
+Lemma set_atom_ok σ l a σ' :
+  forallb (cell_ok T) σ -> v_ok T a -> set_atom σ l a = Some σ' -> forallb (cell_ok T) σ'.
+Proof.
+move=> Hσ Ha. rw /set_atom. case E: nth_error => [cl|] // [<-].
+have [_ Hargs] := cell_words_ok _ _ _ Hσ E.
+rw forallb_app forallb_firstn //.
+rw (_ : forallb _ (_ :: _) = cell_ok T (mkCell a (cell_args cl)) && forallb (cell_ok T) (skipn (S l) σ)) //.
+by rw forallb_skipn // andbT /cell_ok /= Ha Hargs.
+Qed.
+
+Lemma refs_ok ls : forallb (v_ok T) (map Vref ls).
+Proof. by elim: ls. Qed.
+
 End lemmas.
 
 (** ** One step *)
@@ -581,60 +706,144 @@ Proof. case=> H *. exact: ret_ok_cap H. Qed.
 Local Ltac zify_len := rw ?length_app ?length_map ?length_skipn ?length_cons /=.
 
 (** ACCUMULATE, from [Caccumulate] or from a position. *)
-Lemma inv_accumulate p p0 sp accu env extra cap s' :
-  inv T (mkState p sp accu env extra) cap ->
-  exec c gd Iaccumulate p0 (mkState p sp accu env extra) = Some (Continue s') -> inv T s' cap.
+Lemma inv_accumulate p p0 sp accu env extra σ cap s' :
+  inv T (mkState p sp accu env extra σ) cap ->
+  exec c gd Iaccumulate p0 (mkState p sp accu env extra σ) = Some (Continue s') -> inv T s' cap.
 Proof.
-case=> /= _ Hfr Ha He Hs. case: env He => //= cp info fs /andP [Hcp Hfs].
-case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] // [<-].
+case=> /= Hpc Hfr Ha He Hs Hst.
+case Ew: closure_words => [[[cp info] fs]|] //.
+case E1: pop_vals => [[args sp1]|] //. case E2: pop_frame => [[[[ra e] x] sp2]|] //.
+case Eal: alloc_accu => [v σ'] [<-].
 case: (pop_vals_inv _ _ _ _ E1) => Esp _. subst sp.
 move: Hfr Hs. rw frames_ok_vals items_ok_vals => Hfr /andP [Hargs Hs].
 case: (pop_frame_ok _ _ _ _ _ _ _ E2 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
-constructor=> //=. by rw Hcp forallb_app Hfs Hargs.
+have [Hcp Hfs] := closure_words_ok _ _ _ _ _ _ Hst He Ew.
+have Hall : forallb (v_ok T) (fs ++ args) by rw forallb_app Hfs.
+have [Hv Hσ'] := alloc_accu_ok _ _ _ _ _ _ _ Hst Hcp Hall Eal.
+by constructor.
+Qed.
+
+(** MAKESWITCHBLOCK and PROJ forcing a cofixpoint: the call of the
+    closure [f] of its body, after the stack check. *)
+Lemma inv_force q ra sp accu env extra σ cap r atom f cp args :
+  need T q = Some r -> (length sp + pick r extra + margin <= cap)%nat ->
+  inv T (mkState (Cpos q) sp accu env extra σ) cap ->
+  ret_ok T (Cpos ra) (length sp) extra cap ->
+  sfield σ accu 2 = Some atom -> field atom 0 = Some f -> code_val f = Some cp ->
+  accu_args σ accu = Some args ->
+  let sp' := SVal accu :: map SVal args ++ frame (Cpos ra) env extra ++ sp in
+  inv T (mkState cp sp' accu f (length args) σ) (Nat.max cap (length sp' + stack_threshold)).
+Proof.
+move=> _ _ [/= _ Hfr Ha He Hs Hst] Hra E1 Ef Ec Eargs.
+have Hf : v_ok T f := field_ok _ _ _ _ (sfield_ok _ _ _ _ _ Hst Ha E1) Ef.
+have Hargs := accu_args_ok _ _ _ _ Hst Ha Eargs.
+constructor=> //=.
+- apply: code_ok_ret; [exact: code_val_ok Hf Ec | exact: Nat.le_max_r].
+- rw frames_ok_vals. apply/frames_ok_frame.
+  split; [apply: ret_ok_mono Hra _ | apply: frames_ok_mono Hfr _]; exact: Nat.le_max_l.
+- by rw Ha items_ok_vals Hargs /= He Hs.
+Qed.
+
+(** CLOSURECOFIX. *)
+Lemma inv_closurecofix q p sp accu env extra σ cap r nvars start typlbls lbls s' :
+  need T q = Some r -> (length sp + pick r extra + margin <= cap)%nat ->
+  (length lbls + 2 <=? r.1)%nat && (length lbls + 2 <=? r.2)%nat &&
+    succ_le T p (- Z.of_nat (nvars - 1)) r && forallb (entry_ok T) lbls ->
+  inv T (mkState (Cpos q) sp accu env extra σ) cap ->
+  exec c gd (Iclosurecofix nvars start typlbls lbls) p (mkState (Cpos q) sp accu env extra σ)
+    = Some (Continue s') ->
+  inv T s' cap.
+Proof.
+move=> Hr Hc /andP [/andP [_ Hok] Hlbl] [/= _ Hfr Ha He Hs Hst]. case: ifP => // _.
+case E: pop_vals => [[fvs sp2]|] // [<-].
+have [Esp Hl] := pop_vals_inv _ _ _ _ E.
+have Hs1 : forallb (item_ok T) (if nvars is O then sp else SVal accu :: sp) by case: (nvars) => //=; rw Ha Hs.
+have Hfr1 : frames_ok T (if nvars is O then sp else SVal accu :: sp) cap by case: (nvars).
+have Hl1 : length (if nvars is O then sp else SVal accu :: sp) = (length sp + (if nvars is O then 0 else 1))%nat
+  by case: (nvars) => /=; lia.
+move: Hs1 Hfr1 Hl1. rw Esp frames_ok_vals items_ok_vals => /andP [Hfvs Hs2] Hfr2 Hl1.
+constructor=> //=.
+- apply: succ_le_ret Hok _ Hc. move: Hl1. zify_len. case: (nvars) Hl => [|k] Hl /=; lia.
+- rw forallb_app Hst /=. move: (map Vref _) (refs_ok T (seq (length σ) (length lbls))) => rs Hrs.
+  elim: (lbls) Hlbl => //= l ls IH /andP [Hl0 /IH ->].
+  by rw /cell_ok /= Hl0 !forallb_app Hrs Hfvs.
+Qed.
+
+(** SETFIELD. *)
+Lemma inv_setfield q p sp accu env extra σ cap r n s' :
+  need T q = Some r -> (length sp + pick r extra + margin <= cap)%nat ->
+  succ_le T p (- 1) r ->
+  inv T (mkState (Cpos q) sp accu env extra σ) cap ->
+  exec c gd (Isetfield n) p (mkState (Cpos q) sp accu env extra σ) = Some (Continue s') ->
+  inv T s' cap.
+Proof.
+move=> Hr Hc Hok [/= _ Hfr Ha He Hs Hst].
+case: accu Ha => // l Ha. case: n => [|[|[|n]]] //. case: sp Hc Hfr Hs => [|[a|ra] sp] // Hc /= Hfr /andP [Hva Hs].
+case E: set_atom => [σ'|] // [<-].
+constructor=> //=; last exact: set_atom_ok Hst Hva E.
+apply: (succ_le_ret _ _ _ _ (S (length sp)) _ _ _ Hok _ Hc). lia.
 Qed.
 
 Lemma exec_switch nc nb p s s' :
   0 <= nc -> 0 <= nb -> exec c gd (Iswitch nc nb) p s = Some (Continue s') ->
   exists idx ofs, 0 <= idx < nc + nb /\ fetch c (p + idx) = Some ofs /\
-    s' = mkState (Cpos (p + ofs)) (st_sp s) (st_accu s) (st_env s) (st_extra s).
+    s' = mkState (Cpos (p + ofs)) (st_sp s) (st_accu s) (st_env s) (st_extra s) (st_store s).
 Proof.
-case: s => pc sp accu env extra Hnc Hnb. rw /exec.
+case: s => pc sp accu env extra σ Hnc Hnb. rw /exec.
 have Hfin : forall idx, 0 <= idx < nc + nb ->
-    (if fetch c (p + idx) is Some ofs then Some (Continue (mkState (Cpos (p + ofs)) sp accu env extra))
+    (if fetch c (p + idx) is Some ofs then Some (Continue (mkState (Cpos (p + ofs)) sp accu env extra σ))
      else None) = Some (Continue s') ->
     exists idx ofs, 0 <= idx < nc + nb /\ fetch c (p + idx) = Some ofs /\
-      s' = mkState (Cpos (p + ofs)) sp accu env extra.
+      s' = mkState (Cpos (p + ofs)) sp accu env extra σ.
 { move=> idx Hi. case Eo: fetch => [ofs|] // [<-]. by exists idx, ofs. }
-case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps] Hfin //=.
+case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps|l] Hfin //=.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /Z.ltb_lt H. apply: Hfin. lia.
 - case: ifP => // /Z.ltb_lt H. apply: Hfin. rw /abstract_tag in H *. lia.
+- case: ifP => // /Z.ltb_lt H. apply: Hfin. lia.
+Qed.
+
+(** PROJ has one operand. *)
+Lemma decode_proj q n p : decode c (Cpos q) = Some (Iproj n, p) -> p - 2 = q.
+Proof.
+rw /decode. case: fetch => [w|] //. case: opcode_of_word => [op|] //.
+destruct op; cbn iota beta zeta;
+  repeat match goal with
+         | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
+         | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
+         | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
+         | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         end;
+  move=> H; try discriminate H.
+injection H as _ <-. lia.
 Qed.
 
 Lemma inv_step s cap i p s' :
   pam_ok c s -> inv T s cap ->
   decode c (st_pc s) = Some (i, p) -> exec c gd i p s = Some (Continue s') ->
-  (i <> Irestart -> (length (st_sp s') + margin <= cap)%nat) /\
+  (i <> Irestart -> is_force i (length (st_sp s)) (length (st_sp s')) = false ->
+   (length (st_sp s') + margin <= cap)%nat) /\
   inv T s' (instr_bump i (length (st_sp s)) (length (st_sp s')) cap).
 Proof.
-case: s => pc sp accu env extra Hpam Hinv Hd Hex.
+case: s => pc sp accu env extra σ Hpam Hinv Hd Hex.
 (* the instructions that do not raise the capacity *)
 have Hplain : instr_bump i (length sp) (length (st_sp s')) cap = cap ->
-    inv T s' cap -> (i <> Irestart -> (length (st_sp s') + margin <= cap)%nat) /\
+    inv T s' cap -> (i <> Irestart -> is_force i (length sp) (length (st_sp s')) = false ->
+                     (length (st_sp s') + margin <= cap)%nat) /\
     inv T s' (instr_bump i (length sp) (length (st_sp s')) cap).
-{ move=> -> H. split=> // _. exact: inv_cap H. }
-case: (Hinv) => /= Hpc Hfr Ha He Hs.
+{ move=> -> H. split=> // _ _. exact: inv_cap H. }
+case: (Hinv) => /= Hpc Hfr Ha He Hs Hst.
 case: pc Hpam Hinv Hd Hex Hpc => [q|] Hpam Hinv Hd Hex Hpc; last first.
 { case: Hd => Ei Ep; subst i p. apply: Hplain => //. exact: inv_accumulate Hinv Hex. }
 case: Hpc => r [Hr Hc]. have := table_ok_need _ _ _ _ Htab Hr. rw /need_ok Hr Hd => Hok.
 have {}Hpam : forall first size p', decode c (Cpos q) = Some (Ipushaccmany first size, p') ->
     Forall (fun it => exists v, it = SVal v) (skipn (first + 1 - size) (firstn first sp)) := Hpam.
 clear Hinv.
-have Hsw : forall nc nb, exec c gd (Iswitch nc nb) p (mkState (Cpos q) sp accu env extra) = Some (Continue s') ->
+have Hsw : forall nc nb, exec c gd (Iswitch nc nb) p (mkState (Cpos q) sp accu env extra σ) = Some (Continue s') ->
     0 <= nc -> 0 <= nb ->
     exists idx ofs, 0 <= idx < nc + nb /\ fetch c (p + idx) = Some ofs /\
-      s' = mkState (Cpos (p + ofs)) sp accu env extra.
+      s' = mkState (Cpos (p + ofs)) sp accu env extra σ.
 { move=> nc nb Hx Hnc Hnb. exact: exec_switch Hnc Hnb Hx. }
 case: i Hd Hex Hok Hplain => /=.
 (* Iacc *)
@@ -794,8 +1003,8 @@ case: i Hd Hex Hok Hplain => /=.
   constructor=> //=; [|by rw frames_ok_vals|by rw items_ok_vals (fields_from_ok _ _ _ _ _ Ha E) Hs].
   apply: succ_le_ret Hok _ Hc. zify_len. lia.
 (* Igetfield *)
-- move=> n Hd. case E: field => [v|] // [<-] Hok Hp. apply: Hp => //.
-  constructor=> //=; [apply: succ_le_ret Hok _ Hc; lia | exact: field_ok Ha E].
+- move=> n Hd. case E: sfield => [v|] // [<-] Hok Hp. apply: Hp => //.
+  constructor=> //=; [apply: succ_le_ret Hok _ Hc; lia | exact: sfield_ok Hst Ha E].
 (* Iensurestackcapacity *)
 - move=> sz Hd [<-] /andP [/Z.leb_le Hsz Hok] _. split=> [_|] /=; first by move: Hc; rw /margin; lia.
   constructor=> //=; [|apply: frames_ok_mono Hfr _; lia].
@@ -815,12 +1024,28 @@ case: i Hd Hex Hok Hplain => /=.
   exact: (proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E)).
 (* Iaccumulate *)
 - move=> Hd Hx _ Hp. apply: Hp => //.
-  have Hi : inv T (mkState (Cpos q) sp accu env extra) cap by split=> //; rw /ret_ok; exists r.
-  exact: (inv_accumulate (Cpos q) _ sp accu env extra _ _ Hi Hx).
+  have Hinv0 : inv T (mkState (Cpos q) sp accu env extra σ) cap by split=> //; rw /ret_ok; exists r.
+  exact: (inv_accumulate (Cpos q) _ sp accu env extra σ _ _ Hinv0 Hx).
 (* Imakeswitchblock *)
-- move=> typlbl swlbl annot sz Hd. case E1: field => [atom|] //. case E2: tag_of => [t|] //.
-  case: orb => //. case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] Hok Hp.
-  apply: Hp => //. constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
+- move=> typlbl swlbl annot sz Hd. case E1: sfield => [atom|] //. case E2: tag_of => [t|] //.
+  have Hinv0 : inv T (mkState (Cpos q) sp accu env extra σ) cap by split=> //; rw /ret_ok; exists r.
+  case: ifP => _.
+  { (* forcing a cofixpoint *)
+    case Ef: field => [f|] //. case Ec: code_val => [cp|] //. case Eargs: accu_args => [args|] //.
+    move=> [<-] /andP [_ Hok] _ /=.
+    have Hra : ret_ok T (Cpos swlbl) (length sp) extra cap by apply: succ_le_ret Hok _ Hc; lia.
+    have -> : (length sp <? S (length (map SVal args ++ frame (Cpos swlbl) env extra ++ sp)))%nat = true
+      by apply: (proj2 (Nat.ltb_lt _ _)); rw !length_app; lia.
+    split; last exact: (inv_force _ _ _ _ _ _ _ _ _ _ _ _ _ Hr Hc Hinv0 Hra E1 Ef Ec Eargs).
+    by []. }
+  case: ifP => _.
+  { (* an evaluated cofixpoint *)
+    case Ef: field => [res|] // [<-] /andP [_ Hok] Hp. apply: Hp; first by rw /= Nat.ltb_irrefl.
+    constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
+    exact: field_ok (sfield_ok _ _ _ _ _ Hst Ha E1) Ef. }
+  case E3: nth_error => [a|] //. case E4: saved_stack => [sv|] // [<-] /andP [Hok _] Hp.
+  apply: Hp; first by rw /= Nat.ltb_irrefl.
+  constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
   have Ha' : v_ok T a := proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E3).
   by rw Ha Ha' He (saved_stack_ok _ _ _ _ _ Hs E4).
 (* Ibranch *)
@@ -833,12 +1058,27 @@ case: i Hd Hex Hok Hplain => /=.
   case: (pop_frame_ok _ _ _ _ _ _ _ E2 Hfr Hs) => Hra [Hfr2 [Hve Hs2]].
   constructor=> //=.
 (* Iproj *)
-- move=> n Hd. case: ifP => _.
-  + case E1: field => [atom|] //. case E2: tag_of => [t|] //.
-    case: orb => // -[<-] Hok Hp. apply: Hp => //.
+- move=> n Hd.
+  have Eq : p - 2 = q := decode_proj _ _ _ Hd.
+  have Hinv0 : inv T (mkState (Cpos q) sp accu env extra σ) cap by split=> //; rw /ret_ok; exists r.
+  case: ifP => _.
+  + case E1: sfield => [atom|] //. case E2: tag_of => [t|] //.
+    case: ifP => _.
+    { case Ef: field => [f|] //. case Ec: code_val => [cp|] //. case Eargs: accu_args => [args|] //.
+      move=> [<-] Hok _ /=. rw Eq.
+      have Hra : ret_ok T (Cpos q) (length sp) extra cap by exists r.
+      have -> : (length sp <? S (length (map SVal args ++ frame (Cpos q) env extra ++ sp)))%nat = true
+        by apply: (proj2 (Nat.ltb_lt _ _)); rw !length_app; lia.
+      split; last exact: (inv_force _ _ _ _ _ _ _ _ _ _ _ _ _ Hr Hc Hinv0 Hra E1 Ef Ec Eargs).
+      by []. }
+    case: ifP => _.
+    { case Ef: field => [res|] // [<-] Hok Hp. apply: Hp; first by rw /= Nat.ltb_irrefl.
+      constructor=> //=; first by rw Eq; exists r.
+      exact: field_ok (sfield_ok _ _ _ _ _ Hst Ha E1) Ef. }
+    move=> -[<-] Hok Hp. apply: Hp; first by rw /= Nat.ltb_irrefl.
     constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
     by rw Ha.
-  + case E: field => [v|] // [<-] Hok Hp. apply: Hp => //.
+  + case E: field => [v|] // [<-] Hok Hp. apply: Hp; first by rw /= Nat.ltb_irrefl.
     constructor=> //=; [apply: succ_le_ret Hok _ Hc; lia | exact: field_ok Ha E].
 (* Iclosurerec *)
 - move=> nv start tl lbls Hd. case: ifP => // _.
@@ -880,6 +1120,14 @@ case: i Hd Hex Hok Hplain => /=.
 (* Ipushoffsetclosure *)
 - move=> n Hd. case E: offset_closure => [v|] // [<-] Hok Hp. apply: Hp => //.
   constructor=> //=; [apply: succ_le_ret Hok _ Hc; lia | exact: offset_closure_ok He E | by rw Ha Hs].
+(* Iclosurecofix *)
+- move=> nv start tl lbls Hd Hx Hok Hp. apply: Hp => //.
+  have Hinv0 : inv T (mkState (Cpos q) sp accu env extra σ) cap by split=> //; rw /ret_ok; exists r.
+  exact: (inv_closurecofix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hr Hc Hok Hinv0 Hx).
+(* Isetfield *)
+- move=> n Hd Hx Hok Hp. apply: Hp => //.
+  have Hinv0 : inv T (mkState (Cpos q) sp accu env extra σ) cap by split=> //; rw /ret_ok; exists r.
+  exact: (inv_setfield _ _ _ _ _ _ _ _ _ _ _ Hr Hc Hok Hinv0 Hx).
 (* Istop *)
 - done.
 Qed.
@@ -920,13 +1168,31 @@ Theorem stack_cap_run s0 c0 s cap :
   cstar c gd s0 c0 s cap ->
   (length (st_sp s) + margin <= cap)%nat /\
   forall i p s', decode c (st_pc s) = Some (i, p) -> exec c gd i p s = Some (Continue s') ->
-    i <> Irestart -> (length (st_sp s') + margin <= cap)%nat.
+    i <> Irestart -> is_force i (length (st_sp s)) (length (st_sp s')) = false ->
+    (length (st_sp s') + margin <= cap)%nat.
 Proof.
 rw /stack_ok => /andP [/andP [Htab Hgd] _] Hinv0 Hpam Hrun.
 have [Hst Hinv] := cstar_star_inv _ _ _ _ _ Htab Hgd Hrun Hpam Hinv0.
 split; first exact: inv_cap Hinv.
 move=> i p s' Hd Hex. apply: (proj1 (inv_step c gd _ Htab Hgd _ _ _ _ _ _ Hinv Hd Hex)).
 move=> first size p' Hd'. apply: (Hpam _ Hst _ _ _ Hd').
+Qed.
+
+(** CLOSURECOFIX pushes [nfuncs + 2] words ([accu], the type vector and
+    the accumulators) before it pops its free variables: they are free
+    too, beyond [margin] (which covers its allocations). *)
+Theorem stack_cap_closurecofix s0 c0 s cap nvars start typlbls lbls p :
+  stack_ok c gd -> inv (need_table c) s0 c0 -> (forall t, star c gd s0 t -> pam_ok c t) ->
+  cstar c gd s0 c0 s cap ->
+  decode c (st_pc s) = Some (Iclosurecofix nvars start typlbls lbls, p) ->
+  (length (st_sp s) + (length lbls + 2) + margin <= cap)%nat.
+Proof.
+rw /stack_ok => /andP [/andP [Htab Hgd] _] Hinv0 Hpam Hrun Hd.
+have [_ [Hpc _ _ _ _ _]] := cstar_star_inv _ _ _ _ _ Htab Hgd Hrun Hpam Hinv0.
+case: (st_pc s) Hpc Hd => [q|] //; rw /ret_ok => -[r [Hr Hc]] Hd.
+have := table_ok_need _ _ _ _ Htab Hr.
+rw /need_ok Hr Hd => /andP [/andP [/andP [/Nat.leb_le H1 /Nat.leb_le H2] _] _].
+move: Hc. case: (st_extra s) => [|x] /=; lia.
 Qed.
 
 (** A sufficient condition on the initial state: at position 0, with
@@ -936,9 +1202,10 @@ Qed.
 Lemma inv_init vs a e x c0 :
   stack_ok c gd -> v_ok (need_table c) a -> v_ok (need_table c) e -> forallb (v_ok (need_table c)) vs ->
   (length vs + stack_threshold <= c0)%nat ->
-  inv (need_table c) (mkState (Cpos 0) (map SVal vs) a e x) c0.
+  forall σ, forallb (cell_ok (need_table c)) σ ->
+  inv (need_table c) (mkState (Cpos 0) (map SVal vs) a e x σ) c0.
 Proof.
-rw /stack_ok => /andP [_ He0] Ha He Hvs Hc. constructor=> //=.
+rw /stack_ok => /andP [_ He0] Ha He Hvs Hc σ Hσ. constructor=> //=.
 - move: He0. rw /entry_ok /need_le /ret_ok. case E: (need _ 0) => [[n z]|] // /andP [/Z.leb_le H1 /Z.leb_le H2].
   exists (n, z). split=> //. move: Hc H1 H2. rw length_map /margin /entry_max /stack_threshold.
   case: x => /= [|x]; lia.
@@ -968,7 +1235,23 @@ destruct op; cbn iota beta zeta;
          | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
          | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
          end;
-  move=> H; try discriminate H; injection H as <- <-; split=> //.
+  move=> H; try discriminate H; injection H as <- <-; split=> //=.
+Qed.
+
+(** Only MAKESWITCHBLOCK and PROJ force a cofixpoint. *)
+Lemma decode_force c p op i p' n n' :
+  fetch c p = Some (Z.of_nat (opcode_number op)) -> decode c (Cpos p) = Some (i, p') ->
+  is_force i n n' = true -> op = MAKESWITCHBLOCK \/ op = PROJ.
+Proof.
+move=> Hf. rw /decode Hf opcode_of_word_number'.
+destruct op; cbn iota beta zeta;
+  repeat match goal with
+         | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
+         | |- context [fetch_labels ?c ?o ?k ?n] => destruct (fetch_labels c o k n); cbn iota beta zeta
+         | |- context [fetch ?c ?q] => destruct (fetch c q); cbn iota beta zeta
+         | |- context [grab_instr ?w] => rw /grab_instr; destruct (Z.ltb w 0)
+         end;
+  move=> H; try discriminate H; injection H as <- <-; move=> //= _; auto.
 Qed.
 
 Lemma cstar_star c gd s n s' n' : cstar c gd s n s' n' -> star c gd s s'.

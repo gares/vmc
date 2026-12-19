@@ -97,6 +97,60 @@
       model needs that fix, which the target, Rocq 9.3.1, has (on 9.3.0 it
       would need inductive types with fewer than 245 non-constant
       constructors).
+    - {b Cofixpoints.} [conv_whd] compares two cofixpoints ([cw_cofix]:
+      the VM's [Vcofix (cf, _, None)] / [Vcofix (cf, _, Some args)],
+      vconv.ml:87-90; both unapplied, or applied to the same number of
+      arguments) with [conv_cofix], then the arguments. [conv_cofix]
+      ([ccofix], vconv.ml:214-222) is [check_cofix] (the same cofixpoint
+      [i] of blocks with the same number of cofixpoints) and
+      [reduce_cofix] (vm.ml:99-107): the types run in the environment of
+      the block, and the bodies obtained as [Vmvalues.mk_cofix_body] does:
+      the closure of the body [j], with the cofixpoints of the block
+      replaced by the fresh variables [k .. k + n - 1], applied to ONE
+      argument, a fresh accumulator "self" (the accumulator a forcing
+      would update). The code of a body takes this accumulator and then
+      its parameters, so the result is a closure (GRAB's partial
+      application) for a body with parameters, and the value of the body
+      for a body without ([cofix_body_val]). Types are compared at depth
+      [k], bodies by [conv_val] at depth [k + n]. The memoised result of
+      a forced cofixpoint is ignored by the VM's [whd_val] (vmvalues.ml:
+      326-339), as here. Checked against vconv.ml, vmvalues.ml and vm.ml
+      of Rocq 9.3.1; deviations:
+      + the update of the self accumulator by the code of a body
+        ([cont_cofix], vmbytegen.ml) is not modelled: nothing reads it
+        (L1 has no memoisation, Eval.v);
+      + the pointer-equality shortcut of [conv_cofix] ([cf1 == cf2]) is
+        not modelled, as for fixpoints;
+      + a cofixpoint compared with a closure is applied to a fresh
+        variable ([cw_eta]; [apply_whd] runs ACCUMULATE on it, with no
+        bound): [apply] is stuck when the cofixpoint already has the
+        arguments of its body ([apply_cofix], Eval.v), which typing
+        excludes (such a cofixpoint has an inductive type, a closure a
+        product type). The relation is larger than the VM's test on this
+        ill-typed pair: [cw_eta_cofix] relates a closure and such a
+        cofixpoint ([cofix_sat]) with no premise, whatever the VM answers
+        on the cofixpoint applied to the variable. It is sound because
+        typing excludes the pair: [vm_inv]'s [inv_eta] and [inv_wt] would
+        make the cofixpoint applied to one more argument well typed
+        ([eta_cofix_sound]). The executable test (ConvFun.v) does not use
+        the rule;
+      + PCUIC's [tCoFix] gives each cofixpoint a [rarg], which its
+        conversion compares and which the VM does not have (nor Rocq's
+        [CoFix]). The translated cofixpoints have the [rarg] of
+        MetaRocq's quoting, the number of products of their type
+        ([Translate.cofix_rarg_ok], carried by [Otr.otr_cofix_defs]), and
+        compared cofixpoints have convertible types, hence the same
+        number of products ([inv_cofix]; [VmEta.em_prod_arity_of_inv],
+        from [EtaInv.ei_heads]): [cofix_sound];
+      + the code of the body of a cofixpoint is that of its
+        eta-expansion along the products of its type
+        ([Translate.eta_expand_syn], as genlambda's
+        [Reduction.eta_expand]), so the bodies the VM compares are
+        these expansions ([Otr.cofix_body_code],
+        [OtrInst.cofix_body_code_eta]). They have the types of the
+        bodies, hence are comparable ([inv_cofix], [cofix_eta_rel]), and
+        a body is eta-convertible with its expansion ([eta_prod_conv]):
+        comparing the expansions is sound for [=η] ([cofix_sound]).
     - {b Fixpoints, Rocq 9.3.1.} [conv_whd] compares two fixpoints
       ([cw_fix]: unapplied, or applied to the same number of arguments,
       the VM's [Vfix (f, None)] / [Vfix (f, Some args)]; one unapplied
@@ -141,8 +195,8 @@
       contents, as for variables ([ca_const]); a constant against another
       kind of atom is not convertible. Only the empty universe instance
       occurs ([convert_instances] is not modelled).
-    - {b Out of the fragment}: cofixpoints ([Vcofix], [conv_cofix]),
-      section variables ([Aid VarKey/EvarKey]), primitive integers,
+    - {b Out of the fragment}: section variables
+      ([Aid VarKey/EvarKey]), primitive integers,
       floats, strings and arrays. There are no such values in L1, so these
       cases are absent (values of those kinds would be non-convertible).
 
@@ -231,6 +285,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSu
   PCUICSpine PCUICClassification PCUICValidity.
 From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect ConvLift.
+From MetaRocq.PCUIC Require PCUICArities.
+From VMC.Lambda Require Canonical.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -313,6 +369,18 @@ Definition fix_body_val (ρ : env) (d : lfixdef) : value :=
 Definition fix_bodies (k : nat) (ρ : env) (defs : list lfixdef) : list value :=
   map (fix_body_val (List.rev (fresh k #|defs|) ++ ρ)) defs.
 
+(** [Vmvalues.mk_cofix_body]: the body of a cofixpoint of a block, in the
+    environment [ρ'] (the fresh variables of the cofixpoints of the block,
+    then the environment of the block), applied to its self accumulator
+    only: a closure when the body has parameters, its value otherwise. *)
+Inductive cofix_body_val (G : ctable) (ρ' : env) : lambda * lambda -> value -> Prop :=
+| cbv_fun ty bd ids b :
+    decompose_Llam bd = (ids, b) -> ids <> [] ->
+    cofix_body_val G ρ' (ty, bd) (Vclos ρ' #|ids| b)
+| cbv_val ty bd b v :
+    decompose_Llam bd = ([], b) -> eval G ρ' b v ->
+    cofix_body_val G ρ' (ty, bd) v.
+
 (** [Vm.apply_switch]: running the code of a match on a constructor value;
     the dispatch of [eval_case_int] and [eval_case_block]. *)
 Inductive run_switch (G : ctable) (ρ : env) (brs : lam_branches) : value -> value -> Prop :=
@@ -326,11 +394,18 @@ Inductive run_switch (G : ctable) (ρ : env) (brs : lam_branches) : value -> val
     eval G (List.rev vs ++ ρ) b w ->
     run_switch G ρ brs (Vblock tag vs) w.
 
+(** A cofixpoint that has all the arguments its body abstracts: [apply]
+    cannot give it one more ([apply_cofix]). *)
+Definition cofix_sat (v : value) : Prop :=
+  exists ρ defs i args, v = Vcofix ρ defs i args /\
+    forall ty bd, nth_error defs i = Some (ty, bd) -> #|(decompose_Llam bd).1| <= #|args|.
+
 Section Port.
 Context {cf : checker_flags} (Σ : global_env_ext).
 Local Abbreviation eval := (eval (ccode Σ)).
 Local Abbreviation apply := (apply (ccode Σ)).
 Local Abbreviation run_switch := (run_switch (ccode Σ)).
+Local Abbreviation cofix_body_val := (cofix_body_val (ccode Σ)).
 
 (** The reloc table of a match ([sw_annot.rtbl]): the tag and arity of each
     constructor of the matched inductive type, in declaration order. *)
@@ -359,6 +434,9 @@ with conv_whd : conv_pb -> nat -> value -> value -> Prop :=
 | cw_fix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
     conv_fix k ρ1 defs1 ρ2 defs2 -> conv_args k args1 args2 ->
     conv_whd pb k (Vfix ρ1 defs1 i args1) (Vfix ρ2 defs2 i args2)
+| cw_cofix pb k ρ1 defs1 i args1 ρ2 defs2 args2 :
+    conv_cofix k ρ1 defs1 ρ2 defs2 -> conv_args k args1 args2 ->
+    conv_whd pb k (Vcofix ρ1 defs1 i args1) (Vcofix ρ2 defs2 i args2)
 | cw_accu pb k a1 args1 a2 args2 h1 stk1 h2 stk2 :
     whd_accu a1 args1 [] = (h1, stk1) -> whd_accu a2 args2 [] = (h2, stk2) ->
     conv_atom pb k h1 stk1 h2 stk2 ->
@@ -367,6 +445,12 @@ with conv_whd : conv_pb -> nat -> value -> value -> Prop :=
     xorb (is_clos v1) (is_clos v2) ->
     apply v1 [fresh_var k] w1 -> apply v2 [fresh_var k] w2 ->
     conv_val Conv (S k) w1 w2 ->
+    conv_whd pb k v1 v2
+(** Deviation (see the header): a closure and a cofixpoint that has all
+    its arguments, a pair typing excludes and on which [cw_eta] has no
+    derivation ([apply] is stuck). *)
+| cw_eta_cofix pb k v1 v2 :
+    xorb (is_clos v1) (is_clos v2) -> cofix_sat v1 \/ cofix_sat v2 ->
     conv_whd pb k v1 v2
 
 with conv_fun : conv_pb -> nat -> value -> value -> Prop :=
@@ -392,6 +476,23 @@ with conv_fix : nat -> env -> list lfixdef -> env -> list lfixdef -> Prop :=
     conv_args k vts1 vts2 ->
     conv_args (k + #|defs1|) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
     conv_fix k ρ1 defs1 ρ2 defs2
+
+(** [Vconv.conv_cofix] (the same cofixpoint [i] of both blocks is given
+    by [cw_cofix]): [check_cofix] (same number of cofixpoints), then
+    [reduce_cofix] on both sides (the types run in the environment of the
+    block, the bodies as [mk_cofix_body] gives them, [cofix_body_val]),
+    then the types and the bodies at depth [k + #|defs1|], both by
+    [conv_vect conv_val]. *)
+with conv_cofix : nat -> env -> list (lambda * lambda) -> env -> list (lambda * lambda) -> Prop :=
+| ccofix k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 :
+    #|defs1| = #|defs2| ->
+    Forall2 (fun d vt => eval ρ1 d.1 vt) defs1 vts1 ->
+    Forall2 (fun d vt => eval ρ2 d.1 vt) defs2 vts2 ->
+    conv_args k vts1 vts2 ->
+    Forall2 (cofix_body_val (List.rev (fresh k #|defs1|) ++ ρ1)) defs1 vbs1 ->
+    Forall2 (cofix_body_val (List.rev (fresh k #|defs2|) ++ ρ2)) defs2 vbs2 ->
+    conv_args (k + #|defs1|) vbs1 vbs2 ->
+    conv_cofix k ρ1 defs1 ρ2 defs2
 
 with conv_atom : conv_pb -> nat -> atom -> list zipper -> atom -> list zipper -> Prop :=
 | ca_ind pb k ind stk1 stk2 :
@@ -447,11 +548,13 @@ Scheme conv_val_mut := Induction for conv_val Sort Prop
   with conv_whd_mut := Induction for conv_whd Sort Prop
   with conv_fun_mut := Induction for conv_fun Sort Prop
   with conv_fix_mut := Induction for conv_fix Sort Prop
+  with conv_cofix_mut := Induction for conv_cofix Sort Prop
   with conv_atom_mut := Induction for conv_atom Sort Prop
   with conv_stack_mut := Induction for conv_stack Sort Prop
   with conv_branches_mut := Induction for conv_branches Sort Prop
   with conv_args_mut := Induction for conv_args Sort Prop.
-Combined Scheme conv_mut from conv_val_mut, conv_whd_mut, conv_fun_mut, conv_fix_mut, conv_atom_mut,
+Combined Scheme conv_mut from conv_val_mut, conv_whd_mut, conv_fun_mut, conv_fix_mut,
+  conv_cofix_mut, conv_atom_mut,
   conv_stack_mut, conv_branches_mut, conv_args_mut.
 
 End Port.
@@ -573,6 +676,13 @@ Inductive spine_conv (Γ : context) : term -> term -> Prop :=
     Forall2 (fun d1 d2 => conv_sq Γ (dtype d1) (dtype d2)) m1 m2 ->
     conv_sq Γ (tFix m1 i) (tFix m2 i) ->
     spine_conv Γ (tFix m1 i) (tFix m2 i)
+(** two blocks of cofixpoints whose types the VM has compared, and that
+    are convertible ([conv_cofix]): the head of an application of a
+    cofixpoint ([cw_cofix]) *)
+| sc_cofix m1 m2 i :
+    Forall2 (fun d1 d2 => conv_sq Γ (dtype d1) (dtype d2)) m1 m2 ->
+    conv_sq Γ (tCoFix m1 i) (tCoFix m2 i) ->
+    spine_conv Γ (tCoFix m1 i) (tCoFix m2 i)
 (** the same projection ([Zproj], once [frame_rel] has given the same
     projection for the same index) *)
 | sc_proj p c1 c2 :
@@ -612,6 +722,17 @@ Definition fix_rel (R : context -> term -> term -> Prop) (Γ : context) (m1 m2 :
   (Forall2 (fun d1 d2 => conv_sq Γ (dtype d1) (dtype d2)) m1 m2 ->
    Forall2 (fun d1 d2 => eq_binder_annot (dname d1) (dname d2) /\
              R (Γ ,,, fix_context m1) (dbody d1) (dbody d2)) m1 m2).
+
+(** The bodies of two blocks of cofixpoints, as the VM runs them: each
+    one eta-expanded along the products of its type
+    ([Translate.eta_prod]: the code of the body of a cofixpoint is that of
+    its expansion, [Translate.eta_expand_syn]), in the context of the
+    cofixpoints of the left-hand block. *)
+Definition cofix_eta_rel (R : context -> term -> term -> Prop) (Γ : context)
+    (m1 m2 : mfixpoint term) : Prop :=
+  Forall2 (fun d1 d2 => R (Γ ,,, fix_context m1)
+             (eta_prod (lift0 #|m1| (dtype d1)) (dbody d1))
+             (eta_prod (lift0 #|m2| (dtype d2)) (dbody d2))) m1 m2.
 
 (** [vm_inv R]: [R Γ t1 t2] means "the VM may compare [t1] and [t2] in
     [Γ]". The intended instance is "[t1] and [t2] are well typed in [Γ] with
@@ -682,7 +803,27 @@ Record vm_inv (R : context -> term -> term -> Prop) : Prop := {
       comparable by [inv_frame] ([sc_fix]) *)
   inv_fix Γ m1 m2 i1 i2 ts1 ts2 o1 o2 :
     R Γ (zip (tFix m1 i1) (map F_app ts1 ++ o1)) (zip (tFix m2 i2) (map F_app ts2 ++ o2)) ->
-    fix_rel R Γ m1 m2 }.
+    fix_rel R Γ m1 m2;
+  (** cofixpoints, applied or not: as for fixpoints, the types and, once
+      they are convertible, the binder relevances and the bodies are
+      comparable ([fix_rel], which does not depend on the kind of the
+      block); the arguments are then comparable by [inv_frame]
+      ([sc_cofix]). Moreover, convertible types that are sequences of
+      products ending in an applied inductive type have the same number
+      of products: PCUIC's conversion compares the [rarg] of cofixpoints,
+      which Rocq's cofixpoints and the VM do not have, and which is that
+      number in the fragment ([Translate.cofix_rarg_ok]). And, once the
+      types are convertible, the eta-expansions of the bodies along
+      their types, which are what the VM runs, are comparable
+      ([cofix_eta_rel]: an expansion has the type of the body) *)
+  inv_cofix Γ m1 m2 i1 i2 ts1 ts2 :
+    R Γ (mkApps (tCoFix m1 i1) ts1) (mkApps (tCoFix m2 i2) ts2) ->
+    fix_rel R Γ m1 m2 /\
+    (Forall2 (fun d1 d2 => conv_sq Γ (dtype d1) (dtype d2)) m1 m2 ->
+     Forall2 (fun d1 d2 => prod_ind (dtype d1) -> prod_ind (dtype d2) ->
+                prod_arity (dtype d1) = prod_arity (dtype d2)) m1 m2) /\
+    (#|m1| = #|m2| -> Forall2 (fun d1 d2 => conv_sq Γ (dtype d1) (dtype d2)) m1 m2 ->
+     cofix_eta_rel R Γ m1 m2) }.
 
 Lemma spine_conv_mkApps Γ c1 c2 ts1 ts2 :
   spine_conv Γ c1 c2 -> Forall2 (conv_sq Γ) ts1 ts2 ->
@@ -859,6 +1000,26 @@ Proof.
     by rw /= HA shiftnP_add (open_lift1 Ξ (vass na A) c2 H2).
     by constructor; exact: convSpecη_Lambda_bd.
   by constructor; exact: convSpecη_eta.
+Qed.
+
+(** A term is eta-convertible with its expansion along a type
+    ([Translate.eta_prod]; the eta rule of [=η] has no typing premise). *)
+Lemma eta_prod_conv T : forall Γ t,
+  is_closed_context Γ -> is_open_term Γ t -> is_open_term Γ (eta_prod T t) ->
+  conv_sq Γ (eta_prod T t) t.
+Proof.
+  elim: T; try (by move=> *; rw eta_prod_0 //; exact: conv_refl).
+  move=> na A _ B IHB Γ t HΓ Ht; rw eta_prod_S /= => /andP [HA HX].
+  rw shiftnP_add in HX.
+  have HΓA : is_closed_context (Γ ,, vass na A).
+    by rw on_free_vars_ctx_snoc HΓ /on_free_vars_decl /test_decl /=.
+  have Ho : is_open_term (Γ ,, vass na A) (tApp (lift0 1 t) (tRel 0)).
+    by rw /= (open_lift1 Γ (vass na A) t Ht).
+  have [IH] := IHB (Γ ,, vass na A) _ HΓA Ho HX.
+  apply: (conv_trans _ _ (tLambda na A (tApp (lift0 1 t) (tRel 0))) _ HΓ).
+  - by rw /= HA shiftnP_add (open_lift1 Γ (vass na A) t Ht).
+  - by constructor; exact: convSpecη_Lambda_bd.
+  - by constructor; exact: convSpecη_eta.
 Qed.
 
 (** ** Applying values *)
@@ -1368,8 +1529,8 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ * => _ _ _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ.
-  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 | | | |]; subst.
-  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 | | | |]; subst.
+  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 | | | | | ]; subst.
+  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 | | | | | ]; subst.
   move=> HΞ.
   have := ctor_sound Ξ k i1 c1 u1 pars1 [] i2 c2 u2 pars2 [] [] [] _ _ _ _ _ _ tag
     (Forall2_nil _) HΞ Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 (Forall2_nil _) (Forall2_nil _) erefl erefl.
@@ -1384,9 +1545,9 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ.
-  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | |]; subst;
+  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | | | ]; subst;
     last by lia.
-  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | |]; subst;
+  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | | | ]; subst;
     last by lia.
   move=> HΞ; rw length_map in Ha1; rw length_map in Ha2.
   apply: (ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag
@@ -1402,11 +1563,11 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block /= !andbT => /andP [Hod1 Hoc1] /andP [Hod2 Hoc2] _ _ Hd1 Hd2 HR12.
   (* the codomains are closures *)
-  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 => [ρ1 n1 b1|?|? ?|? ?|? ? ? ?] Hpc Hsc Hoc1 Hd1;
+  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 => [ρ1 n1 b1|?|? ?|? ?|? ? ? ?|? ? ? ?] Hpc Hsc Hoc1 Hd1;
     rw /den /reindex /= in Hd1; inversion Hd1; subst;
     try by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
       move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end.
-  case: vc2 Hpc Hsc Hoc2 Hd2 => [ρ2 n2 b2|?|? ?|? ?|? ? ? ?] Hpc Hsc Hoc2 Hd2;
+  case: vc2 Hpc Hsc Hoc2 Hd2 => [ρ2 n2 b2|?|? ?|? ?|? ? ? ?|? ? ? ?] Hpc Hsc Hoc2 Hd2;
     rw /den /reindex /= in Hd2; inversion Hd2; subst;
     try by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
       move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end.
@@ -1555,7 +1716,7 @@ Lemma whd_pre k a args t stk st :
     stack_den k (push_args args stk) (map F_app ts ++ st) /\ stack_ok k (push_args args stk).
 Proof.
   rw /den /reindex /= => Hd /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]] Hst Hsok.
-  inversion Hd as [| | | |a0 ? h0 ts Ha Hts|]; subst.
+  inversion Hd as [| | | |a0 ? h0 ts Ha Hts| | ]; subst.
   have Hts' : Forall2 (den k) args ts by apply Forall2_den_reindex.
   exists h0, ts; split => //; split => //.
   case: args Hts' {Hd Hts} Hcargs Hlargs => [|x xs] Hts' Hcargs Hlargs.
@@ -1587,11 +1748,11 @@ Proof.
     by rw zip_app zip_apps. }
   apply: (proj2 (value_atom_ind
     (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
-    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _)) => //.
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _ _)) => //.
   - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
   - by move=> n args; apply: simple.
   - move=> acc ci ρ pt brs IHacc _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
@@ -1610,7 +1771,7 @@ Proof.
   - by move=> ind args; apply: simple.
   - (* a fixpoint stuck on an accumulator: the [Zfix] zipper *)
     move=> acc ρ defs i fargs IHacc _ _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
@@ -1629,7 +1790,7 @@ Proof.
     + by rw /= Hsok1 /ok /= Hcρ Hcd Hcf Hlρ Hlf.
   - (* a projection stuck on an accumulator: the [Zproj] zipper *)
     move=> n acc IHacc args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
     move=> stk h stk' t st Ew Hd Hok Hst Hsok.
     have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
@@ -2191,6 +2352,9 @@ Definition msub (σ : list term) (mfix : mfixpoint term) : mfixpoint term :=
 Lemma subst_tFix σ mfix i : subst σ 0 (tFix mfix i) = tFix (msub σ mfix) i.
 Proof. by []. Qed.
 
+Lemma subst_tCoFix σ mfix i : subst σ 0 (tCoFix mfix i) = tCoFix (msub σ mfix) i.
+Proof. by []. Qed.
+
 Lemma length_msub σ mfix : #|msub σ mfix| = #|mfix|.
 Proof. exact: length_map. Qed.
 
@@ -2215,6 +2379,15 @@ Lemma ok_Vfix k ρ defs i args :
 Proof.
   rw /ok /= !ok_split.
   by case: (forallb codeok ρ); case: (closed_defs _ _); case: (forallb codeok args);
+    case: (forallb (levels_lt k) ρ); case: (forallb (levels_lt k) args).
+Qed.
+
+Lemma ok_Vcofix k ρ defs i args :
+  ok k (Vcofix ρ defs i args) =
+  forallb (ok k) ρ && closed_cofix_defs #|ρ| defs && forallb (ok k) args.
+Proof.
+  rw /ok /= !ok_split.
+  by case: (forallb codeok ρ); case: (closed_cofix_defs _ _); case: (forallb codeok args);
     case: (forallb (levels_lt k) ρ); case: (forallb (levels_lt k) args).
 Qed.
 
@@ -2436,8 +2609,8 @@ Lemma fix_app_sound k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
 Proof.
   move=> Hsf HP HΞ; rw !ok_Vfix => /andP [/andP [Hoρ1 Hc1] Hoa1] /andP [/andP [Hoρ2 Hc2] Hoa2] Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2.
-  inversion Hd1 as [| | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1]; subst.
-  inversion Hd2 as [| | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2]; subst.
+  inversion Hd1 as [| | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1 | ]; subst.
+  inversion Hd2 as [| | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2 | ]; subst.
   move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
   move/Forall2_den_reindex: Hts1 => Hts1; move/Forall2_den_reindex: Hts2 => Hts2.
   rw !subst_tFix in HR12 *.
@@ -2448,6 +2621,370 @@ Proof.
   have [Ht Hc] := Hsf Ξ σ1 σ2 mfix1 mfix2 i erefl Hρ1 Hρ2 Hdf1 Hdf2 Hoρ1 Hoρ2 Hc1 Hc2 HΞc
     (open_zip_inner _ _ _ Hs1) (open_zip_inner _ _ _ Hs2) Hfr.
   have Hsc : spine_conv Ξ (tFix (msub σ1 mfix1) i) (tFix (msub σ2 mfix2) i) by constructor.
+  exact: (proj1 (args_sound Ξ _ args1 args2 ts1 ts2 _ _ [] [] HP erefl Hts1 Hts2 Hoa1 Hoa2 Hsc Hc erefl HR')).
+Qed.
+
+(** The statement for [conv_cofix], as [sound_fix]: blocks of cofixpoints
+    closed by environments that denote [σ1], [σ2] and compared as the VM
+    may compare them have convertible types, and the cofixpoints [i] are
+    convertible. *)
+Definition sound_cofix (k : nat) (ρ1 : env) (defs1 : list (lambda * lambda))
+    (ρ2 : env) (defs2 : list (lambda * lambda)) : Prop :=
+  forall Ξ σ1 σ2 mfix1 mfix2 i, #|Ξ| = k ->
+  Forall2 (den k) ρ1 σ1 -> Forall2 (den k) ρ2 σ2 ->
+  otr_cofix_defs Σ mfix1 defs1 -> otr_cofix_defs Σ mfix2 defs2 ->
+  forallb (ok k) ρ1 -> forallb (ok k) ρ2 ->
+  closed_cofix_defs #|ρ1| defs1 -> closed_cofix_defs #|ρ2| defs2 ->
+  is_closed_context Ξ ->
+  is_open_term Ξ (tCoFix (msub σ1 mfix1) i) -> is_open_term Ξ (tCoFix (msub σ2 mfix2) i) ->
+  fix_rel Σ R Ξ (msub σ1 mfix1) (msub σ2 mfix2) ->
+  (Forall2 (fun d1 d2 => conv_sq Ξ (dtype d1) (dtype d2)) (msub σ1 mfix1) (msub σ2 mfix2) ->
+   Forall2 (fun d1 d2 => prod_ind (dtype d1) -> prod_ind (dtype d2) ->
+              prod_arity (dtype d1) = prod_arity (dtype d2)) (msub σ1 mfix1) (msub σ2 mfix2)) ->
+  (#|msub σ1 mfix1| = #|msub σ2 mfix2| ->
+   Forall2 (fun d1 d2 => conv_sq Ξ (dtype d1) (dtype d2)) (msub σ1 mfix1) (msub σ2 mfix2) ->
+   cofix_eta_rel R Ξ (msub σ1 mfix1) (msub σ2 mfix2)) ->
+  Forall2 (fun d1 d2 => conv_sq Ξ (dtype d1) (dtype d2)) (msub σ1 mfix1) (msub σ2 mfix2) /\
+  conv_sq Ξ (tCoFix (msub σ1 mfix1) i) (tCoFix (msub σ2 mfix2) i).
+
+(** The body of a cofixpoint of a block, as [mk_cofix_body] gives it
+    ([cofix_body_val]: a closure for a body with parameters,
+    [fix_body_den]; its value for a body without, [eval_under]), denotes a
+    reduct of the body of the substituted cofixpoint, in the context of
+    the cofixpoints of the block. *)
+Lemma cofix_body_den Ξ' k n ρ σ t d vb :
+  #|Ξ'| = k + n -> Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL (#|ρ| + n) d.2 ->
+  otr Σ t d.2 -> cofix_body_val (ccode Σ) (List.rev (fresh k n) ++ ρ) d vb ->
+  wt_in Ξ' (subst σ n t) ->
+  exists c, ∥ red Σ Ξ' (subst σ n t) c ∥ /\ den (k + n) vb c /\ ok (k + n) vb.
+Proof.
+  move=> HΞ Hρ Hoρ Hcl Ht Hv Hwt.
+  inversion Hv as [ty bd ids b Hdec Hne|ty bd b v Hdec He]; subst; rw /= in Hcl Ht.
+  - have Hm : 0 < #|ids| by case: (ids) Hne => //= *; lia.
+    have [Hden Hok] := fix_body_den k n ρ σ _ _ _ _ Hρ Hoρ Hcl Ht Hdec Hm.
+    by exists (subst σ n t); split; first by constructor; apply: refl_red.
+  - have Hb := otr_decompose_inv Σ _ _ _ _ Ht Hdec; rw /= lift0_p in Hb.
+    have Hcb := closedL_decompose _ _ _ _ Hcl Hdec; rw /= Nat.add_0_r Nat.add_comm in Hcb.
+    exact: eval_under HΞ Hρ Hoρ Hcb Hb He Hwt.
+Qed.
+
+(** Renaming the binders of a block of cofixpoints, as [cumul_CoFix]
+    allows. *)
+Lemma conv_rename_cofix_defs (Ξ : context) m1 m2 i :
+  Forall2 (fun d1 d2 => eq_binder_annot (dname d1) (dname d2)) m1 m2 ->
+  conv_sq Ξ (tCoFix (rename_defs m1 m2) i) (tCoFix m2 i).
+Proof.
+  move=> H.
+  have [H'] : ∥ All2 (fun d d' => (Σ ;;; Ξ ⊢ dtype d ≤s[Conv] dtype d') ×
+      (Σ ;;; Ξ ,,, fix_context (rename_defs m1 m2) ⊢ dbody d ≤s[Conv] dbody d') ×
+      (rarg d = rarg d') × eq_binder_annot (dname d) (dname d')) (rename_defs m1 m2) m2 ∥.
+  { apply: All2_of_nth; first by rw length_rename_defs // (Forall2_length H).
+    move=> j x y Ex Ey.
+    have [x1 Ex1] : exists x1, nth_error m1 j = Some x1.
+    { case E: (nth_error m1 j) => [x1|]; first by exists x1.
+      move/nth_error_None: E; have := nth_error_Some_length Ey.
+      by rw (Forall2_length H); lia. }
+    rw (nth_rename_defs _ _ _ _ _ Ex1 Ey) in Ex; case: Ex => <-.
+    have Hn := Forall2_at _ _ _ _ _ _ H Ex1 Ey.
+    by constructor; split; [exact: cumul_Refl | split; [exact: cumul_Refl | split]]. }
+  by constructor; apply: convη_spec; apply: cumul_CoFix.
+Qed.
+
+(** The type of a cofixpoint of the fragment keeps its shape and its
+    number of products under substitution. *)
+Lemma prod_ind_subst σ T : prod_ind T -> prod_ind (subst σ 0 T).
+Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_ind_inst. Qed.
+
+Lemma prod_arity_subst σ T : prod_ind T -> prod_arity (subst σ 0 T) = prod_arity T.
+Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_arity_inst. Qed.
+
+(** ** Eta on a cofixpoint that has all its arguments ([cw_eta_cofix])
+
+    Typing excludes the pair: a cofixpoint of the fragment is applied to
+    at most as many arguments as its type has products, and its body
+    abstracts at least as many ([Otr.cofix_body_code]), so a cofixpoint
+    with all the arguments of its body applied to one more is ill typed;
+    [inv_eta] and [inv_wt] would make it well typed. *)
+
+Lemma prod_ind_split T : prod_ind T ->
+  exists Δ ind u args, T = it_mkProd_or_LetIn Δ (mkApps (tInd ind u) args) /\
+    context_assumptions Δ = prod_arity T.
+Proof.
+have Hia t : is_ind_app t -> exists i u args, t = mkApps (tInd i u) args.
+{ elim: t => //= [f IH a _ /IH [i [u [args ->]]]|i u _].
+  - by exists i, u, (args ++ [a]); rw mkApps_app.
+  - by exists i, u, []. }
+elim: T => //=.
+- move=> na A _ B IH /IH [Δ [ind [u [args [-> E]]]]].
+  exists (Δ ++ [vass na A]), ind, u, args; split; first by rw it_mkProd_or_LetIn_app.
+  by rw context_assumptions_app /= E; lia.
+- move=> f _ a _ H; have [i [u [args E]]] := Hia (tApp f a) H.
+  by exists [], i, u, args.
+- by move=> ind u _; exists [], ind, u, [].
+Qed.
+
+Lemma cofix_spine_type Γ mfix i d ts T :
+  nth_error mfix i = Some d -> Σ ;;; Γ |- mkApps (tCoFix mfix i) ts : T ->
+  PCUICArities.typing_spine Σ Γ (dtype d) ts T.
+Proof.
+move=> Hn Ht.
+have [A [s' [HF [_ hsp]]]] :=
+  inversion_mkApps_direct (wfΣ := wfΣ) (validity (wfΣ := wfΣ) Ht) Ht.
+have [decl [Hg [Hn' [Hty [Hbo [Hwf Hc]]]]]] := inversion_CoFix Σ wfΣ HF.
+move: Hn'; rw Hn => -[E]; subst decl.
+have HF' : Σ ;;; Γ |- tCoFix mfix i : dtype d.
+{ by apply: type_CoFix => //; exact: typing_wf_local HF. }
+exact: (typing_spine_strengthen (wfΣ := wfΣ) hsp _ (validity (wfΣ := wfΣ) HF') Hc).
+Qed.
+
+Lemma cofix_args_le Γ mfix i d ts T :
+  nth_error mfix i = Some d -> prod_ind (dtype d) ->
+  Σ ;;; Γ |- mkApps (tCoFix mfix i) ts : T -> #|ts| <= prod_arity (dtype d).
+Proof.
+move=> Hn Hp Ht; have hsp := cofix_spine_type _ _ _ _ _ _ Hn Ht.
+have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_split _ Hp.
+case: (le_lt_dec #|ts| (prod_arity (dtype d))) => // Hgt.
+move: hsp; rw E => hsp.
+have [sub [na [A [B Hc]]]] := Canonical.typing_spine_over_prod Σ wfΣ _ _ _ _ _ hsp ltac:(lia).
+by move: Hc; rw subst_mkApps /= => /(invert_cumul_ind_prod (wfΣ := wfΣ)).
+Qed.
+
+(** A cofixpoint value applied to [ts] in a well-typed application: its
+    body abstracts at least as many arguments as the value and [ts]
+    have. *)
+Lemma cofix_den_app_le Γ ρ defs i args t ts :
+  denote Σ (Vcofix ρ defs i args) t -> welltyped Σ Γ (mkApps t ts) ->
+  exists ty bd, nth_error defs i = Some (ty, bd) /\
+    #|args| + #|ts| <= #|(decompose_Llam bd).1|.
+Proof.
+move=> Hden.
+inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs]; subst.
+rw -mkApps_app subst_tCoFix => -[T HT].
+have [[Th HTh] _] := welltyped_mkApps_inv Σ wfΣ Γ _ _ (iswelltyped HT).
+have [decl [_ [Hn _]]] := inversion_CoFix Σ wfΣ HTh.
+move: Hn; rw /msub nth_error_map; case Hdd: (nth_error mfix i) => [dd|] //= _.
+have [[ty bd] [Hnd [_ [Hbd /andP [Hpi _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
+have [ns [x [/= Ebd [Hns _]]]] := Hbd.
+exists ty, bd; split => //.
+have Hn' : nth_error (msub σ0 mfix) i = Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd).
+  by rw /msub nth_error_map Hdd.
+have := cofix_args_le _ _ _ _ _ _ Hn' (prod_ind_subst σ0 _ Hpi) HT.
+have Hns' : #|ns| <= #|(decompose_Llam bd).1|.
+{ rw Ebd; move: Ebd Hns => _ _; case: ns => [|a ns] /=; first lia.
+  by case: x => * /=; rw ?length_app /=; lia. }
+by rw /= prod_arity_subst // -Hns length_app -(Forall2_length Hargs); lia.
+Qed.
+
+(** A cofixpoint that has all its arguments, applied to one more, is ill
+    typed. *)
+Lemma cofix_sat_app_wt k v t Ξ' :
+  cofix_sat v -> ok k v -> den k v t -> wt_in Ξ' (tApp (lift0 1 t) (tRel 0)) -> False.
+Proof.
+move=> [ρ [defs [i [args [-> Hsat]]]]] /andP [Hc Hl] Hd [Γ' [_ Hwt]].
+have := den_lift Σ k 1 _ _ Hd Hc Hl; rw /den /reindex /= => Hd'.
+have [ty [bd [Hn Hle]]] := cofix_den_app_le Γ' _ _ _ _ _ [tRel 0] Hd' Hwt.
+by have := Hsat _ _ Hn; move: Hle; rw length_map /=; lia.
+Qed.
+
+(** [cw_eta_cofix] is sound: no comparable pair is denoted by such values. *)
+Lemma eta_cofix_sound k v1 v2 :
+  xorb (is_clos v1) (is_clos v2) -> cofix_sat v1 \/ cofix_sat v2 -> P_val Conv k v1 v2.
+Proof.
+  move=> Hx Hs; split.
+    by move=> ρ1 n1 b1 ρ2 n2 b2 E1 E2; subst.
+  move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2 Ho1 Ho2 Ho1' Ho2' Hd1 Hd2 HR12.
+  have Ej : j = 0.
+  { move: Hx; case C1: (is_clos v1) => /= Hx.
+    - by case/peel_nonclos: Hp2.
+    - by case/peel_nonclos: Hp1 => //; rw C1. }
+  subst j.
+  have E1 : v1' = v1 by case: Hp1 => [[_ ->]|[? [? [? [_ [H _]]]]]] //; lia.
+  have E2 : v2' = v2 by case: Hp2 => [[_ ->]|[? [? [? [_ [H _]]]]]] //; lia.
+  subst v1' v2'; rw Nat.add_0_r in HΞ Hd1 Hd2.
+  have Hcl : clos_term Σ t1 \/ clos_term Σ t2.
+  { move: Hx; case C1: (is_clos v1) => /= Hx.
+    + by left; exact: den_is_clos Hd1 C1.
+    + by right; apply: (den_is_clos _ v2) Hd2 _; move: Hx; case: (is_clos v2). }
+  have [na [A HR']] := inv_eta _ _ HR _ _ _ HR12 Hcl.
+  have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR'.
+  case: Hs => Hs.
+  - case: (cofix_sat_app_wt k v1 t1 _ Hs Ho1 Hd1 Hw1).
+  - case: (cofix_sat_app_wt k v2 t2 _ Hs Ho2 Hd2 Hw2).
+Qed.
+
+(** The expansion of the body of a cofixpoint of the fragment commutes
+    with the substitution of the block. *)
+Lemma eta_prod_subst σ n T b : prod_ind T ->
+  subst σ n (eta_prod (lift0 n T) b) = eta_prod (lift0 n (subst σ 0 T)) (subst σ n b).
+Proof.
+  move=> Hp; rw !PCUICSigmaCalculus.subst_inst eta_prod_inst; first by rw prod_ind_lift.
+  rw liftn_inst; f_equal; apply: PCUICSigmaCalculus.inst_ext => i.
+  exact: (PCUICSigmaCalculus.Upn_ext n _ _ (fun j => esym (PCUICSigmaCalculus.Upn_0 _ j)) i).
+Qed.
+
+(** [ccofix]: the types as in [fix_sound]; the bodies by [cofix_body_val]
+    ([cofix_body_den]), which are those of the eta-expansions of the
+    bodies along their types ([cofix_body_code_eta]; comparable by
+    [inv_cofix], and eta-convertible with the bodies, [eta_prod_conv]);
+    the [rarg]s are the numbers of products of the types
+    ([Translate.cofix_rarg_ok]), equal for convertible types
+    ([inv_cofix]); then [convSpecη_CoFix]. *)
+Lemma cofix_sound k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 :
+  #|defs1| = #|defs2| ->
+  Forall2 (fun d vt => eval ρ1 d.1 vt) defs1 vts1 ->
+  Forall2 (fun d vt => eval ρ2 d.1 vt) defs2 vts2 ->
+  Forall2 (P_val Conv k) vts1 vts2 ->
+  Forall2 (cofix_body_val (ccode Σ) (List.rev (fresh k #|defs1|) ++ ρ1)) defs1 vbs1 ->
+  Forall2 (cofix_body_val (ccode Σ) (List.rev (fresh k #|defs2|) ++ ρ2)) defs2 vbs2 ->
+  Forall2 (P_val Conv (k + #|defs1|)) vbs1 vbs2 ->
+  sound_cofix k ρ1 defs1 ρ2 defs2.
+Proof.
+  move=> Hl Ht1 Ht2 HPt Hb1 Hb2 HPb Ξ σ1 σ2 mfix1 mfix2 i HΞ Hρ1 Hρ2 Hd1 Hd2 Ho1 Ho2 Hc1 Hc2 HΞc
+    Hop1 Hop2 Hfr Har Heta.
+  set n := #|defs1|.
+  have Hn2 : #|defs2| = n by rw -Hl.
+  have Hm1 : #|mfix1| = n := Forall2_length Hd1.
+  have Hm2 : #|mfix2| = n by rw (Forall2_length Hd2).
+  set m1 := msub σ1 mfix1; set m2 := msub σ2 mfix2.
+  have Hlm : #|m1| = #|m2| by rw /m1 /m2 !length_msub Hm1 Hm2.
+  have [HRt Hbod] := Hfr Hlm.
+  (* the j-th parts of both sides *)
+  have parts : forall j x y, nth_error m1 j = Some x -> nth_error m2 j = Some y ->
+      exists dd1 dd2 ld1 ld2, nth_error mfix1 j = Some dd1 /\ nth_error mfix2 j = Some dd2 /\
+        nth_error defs1 j = Some ld1 /\ nth_error defs2 j = Some ld2 /\
+        x = map_def (subst σ1 0) (subst σ1 (#|mfix1| + 0)) dd1 /\
+        y = map_def (subst σ2 0) (subst σ2 (#|mfix2| + 0)) dd2 /\
+        (otr Σ (dtype dd1) ld1.1 /\ cofix_body_code (otr Σ) dd1 ld1.2 /\ cofix_rarg_ok dd1) /\
+        (otr Σ (dtype dd2) ld2.1 /\ cofix_body_code (otr Σ) dd2 ld2.2 /\ cofix_rarg_ok dd2).
+  { move=> j x y; rw /m1 /m2 /msub !nth_error_map.
+    case E1: (nth_error mfix1 j) => [dd1|] //= [<-].
+    case E2: (nth_error mfix2 j) => [dd2|] //= [<-].
+    have [ld1 [El1 H1]] := Forall2_nth_error_Some _ _ Hd1 E1.
+    have [ld2 [El2 H2]] := Forall2_nth_error_Some _ _ Hd2 E2.
+    by exists dd1, dd2, ld1, ld2. }
+  (* the types *)
+  have Htypes : Forall2 (fun d1 d2 => conv_sq Ξ (dtype d1) (dtype d2)) m1 m2.
+  { apply: (Forall2_nth_impl _ _ _ _ HRt) => j x y Ex Ey HR12.
+    have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[Hty1 _] [Hty2 _]]]]]]]]]]]] :=
+      parts _ _ _ Ex Ey.
+    subst x y; rw /= in HR12 *.
+    have [vt1 [Ev1 Hev1]] := Forall2_nth_error_Some _ _ Ht1 El1.
+    have [vt2 [Ev2 Hev2]] := Forall2_nth_error_Some _ _ Ht2 El2.
+    have [vt2' [Ev2' [_ HPv]]] := Forall2_nth_error_Some _ _ HPt Ev1.
+    rw Ev2 in Ev2'; case: Ev2' => ?; subst vt2'.
+    have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
+    have [_ [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+    have [t1' [Hr1 [Hdt1 Hot1]]] := eval_den Ξ k ρ1 _ _ _ σ1 Hev1 Hty1 Hρ1 Ho1
+      (proj1 (closed_cofix_defs_nth _ _ _ _ Hc1 El1)) Hw1.
+    have [t2' [Hr2 [Hdt2 Hot2]]] := eval_den Ξ k ρ2 _ _ _ σ2 Hev2 Hty2 Hρ2 Ho2
+      (proj1 (closed_cofix_defs_nth _ _ _ _ Hc2 El2)) Hw2.
+    have HR' := inv_red _ _ HR _ _ _ _ _ HR12 Hr1 Hr2.
+    apply: (conv_red_both _ _ _ _ _ HΞc Hs1 Hs2 Hr1 Hr2).
+    apply: (HPv 0 Ξ vt1 vt2) => //; rw ?Nat.add_0_r //; by left. }
+  split => //.
+  have Hbods := Hbod Htypes.
+  (* the bodies, under the cofixpoints of the left-hand block: the VM
+     compares the codes of their eta-expansions *)
+  have Hetas := Heta Hlm Htypes.
+  have Hbconv : Forall2 (fun d1 d2 => conv_sq (Ξ ,,, fix_context m1) (dbody d1) (dbody d2)) m1 m2.
+  { have Hboth : Forall2 (fun d1 d2 =>
+        R (Ξ ,,, fix_context m1) (dbody d1) (dbody d2) /\
+        R (Ξ ,,, fix_context m1) (eta_prod (lift0 #|m1| (dtype d1)) (dbody d1))
+          (eta_prod (lift0 #|m2| (dtype d2)) (dbody d2))) m1 m2.
+    { apply: Forall2_of_nth => // j x y Ex Ey; split.
+      - exact: proj2 (Forall2_at _ _ _ _ _ _ Hbods Ex Ey).
+      - exact: Forall2_at _ _ _ _ _ _ Hetas Ex Ey. }
+    apply: (Forall2_nth_impl _ _ _ _ Hboth) => j x y Ex Ey [HRb HR12].
+    have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[_ [Hbd1 Hk1]] [_ [Hbd2 Hk2]]]]]]]]]]]]] :=
+      parts _ _ _ Ex Ey.
+    move: (Hk1) (Hk2) => /andP [Hp1 _] /andP [Hp2 _].
+    have [HΞ'c [Hsb1 Hsb2]] := inv_scope _ _ HR _ _ _ HRb.
+    subst x y; rw /= in HR12 Hsb1 Hsb2 *.
+    rw /m1 /m2 !length_msub Hm1 Hm2 !Nat.add_0_r -!eta_prod_subst // in HR12.
+    rw Hm1 Hm2 !Nat.add_0_r in Hsb1 Hsb2 *.
+    have Hot1 : otr Σ (eta_prod (lift0 n (dtype dd1)) (dbody dd1)) ld1.2.
+      by apply: cofix_body_code_eta Hbd1; rw prod_arity_lift.
+    have Hot2 : otr Σ (eta_prod (lift0 n (dtype dd2)) (dbody dd2)) ld2.2.
+      by apply: cofix_body_code_eta Hbd2; rw prod_arity_lift.
+    have [vb1 [Ev1 Hcb1]] := Forall2_nth_error_Some _ _ Hb1 El1.
+    have [vb2 [Ev2 Hcb2]] := Forall2_nth_error_Some _ _ Hb2 El2.
+    have [vb2' [Ev2' HPv]] := Forall2_nth_error_Some _ _ HPb Ev1.
+    rw Ev2 in Ev2'; case: Ev2' => ?; subst vb2'.
+    rw -/n in Hcb1 HPv; rw Hn2 in Hcb2.
+    have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
+    have [_ [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+    have HΞ' : #|Ξ ,,, fix_context m1| = k + n.
+      by rw length_app fix_context_length /m1 length_msub HΞ Hm1; lia.
+    have Hcl1 : closedL (#|ρ1| + n) ld1.2 := proj2 (closed_cofix_defs_nth _ _ _ _ Hc1 El1).
+    have Hcl2 : closedL (#|ρ2| + n) ld2.2.
+      by rw -Hn2; exact: (proj2 (closed_cofix_defs_nth _ _ _ _ Hc2 El2)).
+    have [c1 [Hr1 [Hdn1 Hok1]]] := cofix_body_den _ k n ρ1 σ1 _ _ _ HΞ' Hρ1 Ho1 Hcl1 Hot1 Hcb1 Hw1.
+    have [c2 [Hr2 [Hdn2 Hok2]]] := cofix_body_den _ k n ρ2 σ2 _ _ _ HΞ' Hρ2 Ho2 Hcl2 Hot2 Hcb2 Hw2.
+    have HR' := inv_red _ _ HR _ _ _ _ _ HR12 Hr1 Hr2.
+    have Hce : conv_sq (Ξ ,,, fix_context m1)
+        (subst σ1 n (eta_prod (lift0 n (dtype dd1)) (dbody dd1)))
+        (subst σ2 n (eta_prod (lift0 n (dtype dd2)) (dbody dd2))).
+    { apply: (conv_red_both _ _ _ _ _ HΞ'c Hs1 Hs2 Hr1 Hr2).
+      have H := HPv.2 0 (Ξ ,,, fix_context m1) vb1 vb2 c1 c2.
+      rw !Nat.add_0_r in H.
+      exact: (H HΞ' (or_introl (conj erefl erefl)) (or_introl (conj erefl erefl))
+                Hok1 Hok2 Hok1 Hok2 Hdn1 Hdn2 HR'). }
+    (* back to the bodies, by eta *)
+    move: Hce Hs1 Hs2; rw !eta_prod_subst // => Hce Hs1 Hs2.
+    apply: (conv_trans _ _ _ _ HΞ'c Hs1).
+      by apply: conv_sym; apply: eta_prod_conv.
+    apply: (conv_trans _ _ _ _ HΞ'c Hs2) => //.
+    exact: eta_prod_conv. }
+  (* the cofixpoints: first the binder names of the left-hand block *)
+  set m2' := rename_defs m1 m2.
+  have Hop2' : is_open_term Ξ (tCoFix m2' i) by exact: (open_rename_defs Ξ m1 m2 i Hlm Hop2).
+  apply: (conv_trans _ _ (tCoFix m2' i) _ HΞc Hop2'); last first.
+  { apply: conv_rename_cofix_defs; exact: (Forall2_impl Hbods (fun _ _ H => proj1 H)). }
+  have Hars := Har Htypes.
+  have [Hall] : ∥ All2 (fun d d' => [× d'.(dname) = d.(dname), d'.(rarg) = d.(rarg),
+      Σ ;;; Ξ |- d.(dtype) =η d'.(dtype) &
+      Σ ;;; Ξ ,,, fix_context m1 |- d.(dbody) =η d'.(dbody)]) m1 m2' ∥.
+  { apply: All2_of_nth; first by rw length_rename_defs.
+    move=> j x y' Ex Ey'.
+    have [y Ey] : exists y, nth_error m2 j = Some y.
+    { case E: (nth_error m2 j) => [y|]; first by exists y.
+      by move/nth_error_None: E; have := nth_error_Some_length Ex; lia. }
+    rw (nth_rename_defs _ _ _ _ _ Ex Ey) in Ey'; case: Ey' => <-.
+    have [Ht] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
+    have [Hb] := Forall2_at _ _ _ _ _ _ Hbconv Ex Ey.
+    have Ha := Forall2_at _ _ _ _ _ _ Hars Ex Ey.
+    have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[_ [_ Hk1]] [_ [_ Hk2]]]]]]]]]]]]] :=
+      parts _ _ _ Ex Ey.
+    subst x y.
+    constructor; split => //=.
+    move: Hk1 Hk2 Ha => /andP [Hp1 /Nat.eqb_spec ->] /andP [Hp2 /Nat.eqb_spec ->] /=.
+    rw !prod_arity_subst // => Ha.
+    by symmetry; apply: Ha; exact: prod_ind_subst. }
+  constructor; apply: convSpecη_CoFix => //.
+Qed.
+
+(** [cw_cofix]: the cofixpoints, then the arguments, below the cofixpoint
+    heads ([sc_cofix]). *)
+Lemma cofix_app_sound k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
+  sound_cofix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val Conv k) args1 args2 -> #|Ξ| = k ->
+  ok k (Vcofix ρ1 defs1 i args1) -> ok k (Vcofix ρ2 defs2 i args2) ->
+  den k (Vcofix ρ1 defs1 i args1) t1 -> den k (Vcofix ρ2 defs2 i args2) t2 ->
+  R Ξ t1 t2 -> conv_sq Ξ t1 t2.
+Proof.
+  move=> Hsf HP HΞ; rw !ok_Vcofix => /andP [/andP [Hoρ1 Hc1] Hoa1] /andP [/andP [Hoρ2 Hc2] Hoa2] Hd1 Hd2 HR12.
+  rw /den /reindex /= in Hd1 Hd2.
+  inversion Hd1 as [| | | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1]; subst.
+  inversion Hd2 as [| | | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2]; subst.
+  move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
+  move/Forall2_den_reindex: Hts1 => Hts1; move/Forall2_den_reindex: Hts2 => Hts2.
+  rw !subst_tCoFix in HR12 *.
+  have [Hfr [Har Heta]] := inv_cofix _ _ HR _ _ _ _ _ _ _ HR12.
+  have HR' : R Ξ (zip (tCoFix (msub σ1 mfix1) i) (map F_app ts1 ++ []))
+                 (zip (tCoFix (msub σ2 mfix2) i) (map F_app ts2 ++ [])) by rw !app_nil_r !zip_apps.
+  have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR'.
+  have [Ht Hc] := Hsf Ξ σ1 σ2 mfix1 mfix2 i erefl Hρ1 Hρ2 Hdf1 Hdf2 Hoρ1 Hoρ2 Hc1 Hc2 HΞc
+    (open_zip_inner _ _ _ Hs1) (open_zip_inner _ _ _ Hs2) Hfr Har Heta.
+  have Hsc : spine_conv Ξ (tCoFix (msub σ1 mfix1) i) (tCoFix (msub σ2 mfix2) i) by constructor.
   exact: (proj1 (args_sound Ξ _ args1 args2 ts1 ts2 _ _ [] [] HP erefl Hts1 Hts2 Hoa1 Hoa2 Hsc Hc erefl HR')).
 Qed.
 
@@ -2496,6 +3033,8 @@ Theorem conv_sound_all :
   (forall pb k v1 v2, conv_whd Σ pb k v1 v2 -> P_val pb k v1 v2) /\
   (forall pb k v1 v2, conv_fun Σ pb k v1 v2 -> P_fun pb k v1 v2) /\
   (forall k ρ1 defs1 ρ2 defs2, conv_fix Σ k ρ1 defs1 ρ2 defs2 -> sound_fix k ρ1 defs1 ρ2 defs2) /\
+  (forall k ρ1 defs1 ρ2 defs2, conv_cofix Σ k ρ1 defs1 ρ2 defs2 ->
+     sound_cofix k ρ1 defs1 ρ2 defs2) /\
   (forall pb k a1 stk1 a2 stk2, conv_atom Σ pb k a1 stk1 a2 stk2 -> sound_atom pb k a1 stk1 a2 stk2) /\
   (forall k stk1 stk2, conv_stack Σ k stk1 stk2 -> sound_stack k stk1 stk2) /\
   (forall k ρ1 brs1 ρ2 brs2 rt, conv_branches Σ k ρ1 brs1 ρ2 brs2 rt ->
@@ -2514,6 +3053,12 @@ Proof.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
     rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
     exact: fix_app_sound IHf IHa HΞ Ho1 Ho2 Hd1 Hd2 HR12.
+  - move=> pb k ρ1 defs1 i args1 ρ2 defs2 args2 _ IHf _ IHa; apply: P_val_conv.
+    split; first exact: can_peel_nonclos.
+    move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
+    case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
+    rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
+    exact: cofix_app_sound IHf IHa HΞ Ho1 Ho2 Hd1 Hd2 HR12.
   - move=> pb k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 _ IH; split; first exact: can_peel_nonclos.
     move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
@@ -2523,11 +3068,14 @@ Proof.
     rw /= in Ez1 Ez2; rw Ez1 Ez2 in HR12 *.
     exact: IH.
   - by move=> pb k v1 v2 w1 w2 Hx Ha1 Ha2 _ IH; apply: P_val_conv; exact: eta_whd_sound IH.
+  - by move=> pb k v1 v2 Hx Hs; apply: P_val_conv; exact: eta_cofix_sound.
   - move=> pb k ρ1 n1 b1 ρ2 n2 b2 w1 w2 Ha1 Ha2 _ [_ IH]; split.
       by move=> ? ? ? ? ? ? [? ? ?] [? ? ?]; subst; exists w1, w2.
     exact: fun_sound_pb IH.
   - move=> k ρ1 defs1 ρ2 defs2 vts1 vts2 Hr Ht1 Ht2 _ IHt _ IHb.
     exact: fix_sound Hr Ht1 Ht2 IHt IHb.
+  - move=> k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 Hl Ht1 Ht2 _ IHt Hb1 Hb2 _ IHb.
+    exact: cofix_sound Hl Ht1 Ht2 IHt Hb1 Hb2 IHb.
   - move=> pb k ind stk1 stk2 _ _ IH; apply: atom_sound_eq IH.
     + by move=> h H h' H'; inversion H; inversion H'.
     + by move=> h H; inversion H.

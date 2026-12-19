@@ -6,8 +6,14 @@ environment and the scripts are in [README.setup.md](README.setup.md).
 
 Scope: the theorems cover the primitive-free fragment: λ, application,
 constructors, match, fixpoints, let, global constants and primitive
-projections. Cofixpoints, primitive integers and floats, and `vm_compute`'s
-readback are not covered yet.
+projections. Primitive integers and floats, and `vm_compute`'s readback are
+not covered yet. Cofixpoints are being added: the lambda language, the
+compiler, the abstract machine, the memory model and the conversion test
+on lambda values and on words have them, and the statements of the main
+theorems below cover them (runs of the machine with the cofixpoint
+handlers, `ModelCofix.vm_step_co`, from an initial store of cofixpoint
+cells). The C loop has the cofixpoint handlers: its runs are runs
+of `vm_step_co`, under the precondition `LoopCofix.vm_safe_co`.
 
 ## The main theorem
 
@@ -37,10 +43,11 @@ it assumes:
   translation and optimisation the VM performs. It is defined only on the
   fragment, so it also implies that the term is primitive-free.
 - **Execution:** the bytecode `compile_program ge li` is loaded in a
-  memory-level state `σ0i`. The run `rtc (vm_step_full …) σ0i σ1i` ends in a
-  state that is `final` with result word `ri`. These two facts are exactly the
+  memory-level state `σ0i`. The run `rtc (vm_step_co …) σ0i σ1i` ends in a
+  state that is `final` with result word `ri`. These two facts are the
   postcondition of the verified C loop
-  [`rocq_interprete_slice`](c/src/vm_loop.c).
+  [`rocq_interprete_slice`](c/src/vm_loop.c), whose runs are runs of
+  `vm_step_co`.
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2` for the problem `pb`.
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl`, `fv_loaded`,
@@ -61,8 +68,8 @@ lines above it.
 
 | Theorem | File | What it adds |
 |---|---|---|
-| `slice_theorem_full` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. |
-| `vm_safe_full_compiled`, `side_pre` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_full` holds for compiled well-typed terms, so the loop can be called on them. |
+| `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_co`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints. |
+| `vm_safe_co_compiled`, `side_pre_co` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_co` holds for compiled well-typed terms, so the loop can be called on them. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
@@ -93,7 +100,7 @@ L4  verification copy of rocq_interp.c                c/src/
 
 ### One term: from the C loop back to PCUIC
 
-[`slice_theorem_full`](theories/Main/Slice.v) composes four steps. It is
+[`slice_theorem_co`](theories/Main/Slice.v) composes four steps. It is
 stated at exactly the C loop's postcondition, so the C code is the starting
 point, and PCUIC reduction is the end.
 
@@ -106,14 +113,20 @@ point, and PCUIC reduction is the end.
    - The dispatch loop `rocq_interprete_slice`
      ([c/src/vm_loop.c](c/src/vm_loop.c)) keeps the invariant "the memory
      represents a state reached from the initial one". When it returns `r`,
-     the run `rtc vm_step_full σ0 σ1` reaches a state `σ1` that is `final`
-     with result `r`. Between handler steps, `vm_step_full` also allows
-     collections.
-   - The loop requires `vm_safe_full` of the initial state
-     ([Repr/Loop.v](theories/Repr/Loop.v)): every reachable state is final
-     or makes a handler step of a verified opcode, with enough free stack
-     words. This is what makes the `default` case, which handles the
-     unverified opcodes, unreachable.
+     the run `rtc vm_step_co σ0 σ1` of the machine with cofixpoints
+     ([Repr/ModelCofix.v](theories/Repr/ModelCofix.v)) reaches a state `σ1`
+     that is `final` with result `r`. Between handler steps, `vm_step_co`
+     also allows collections.
+   - The loop requires `vm_safe_co` of the initial state
+     ([Repr/LoopCofix.v](theories/Repr/LoopCofix.v)): every reachable state
+     is final or makes a handler step of a verified opcode, with enough free
+     stack words. This is what makes the `default` case, which handles the
+     unverified opcodes, unreachable. The hypothesis `vm_safe_full` of the
+     machine without cofixpoints ([Repr/Loop.v](theories/Repr/Loop.v))
+     implies it (`vm_safe_full_co`), and then the run of the loop, which its
+     postcondition also gives with its ghost capacity (`reach`), is a run
+     `rtc vm_step_full σ0 σ1` of the full machine (`reach_full`), the run
+     of `slice_theorem_full`.
    - The memory is described with logical blocks that never move, plus an
      address map. The OCaml runtime (allocation, collections, stack checks)
      is given by trusted specifications in
@@ -185,7 +198,7 @@ memory words down to `convSpecη`:
   L3 words. It reads values with `whd_val`, and its re-entries into the
   interpreter (applying a closure to fresh variables, running the
   return-type code of a stuck match, running its branches, reducing a
-  fixpoint's types) are L3 states run by `vm_step_full` to `final`, as
+  fixpoint's types) are L3 states run by `vm_step_co` to `final`, as
   `vm.ml` runs them. It is independent of L1 and L2.
 - **From words to L1.** [`conv3_refines_typed`](theories/Main/ConvL3Typed.v)
   shows that `conv3` refines [`conv_val_m`](theories/Main/ConvM.v), the L1
@@ -211,9 +224,11 @@ The composition above leaves two hypotheses that the main theorem does not
 take as assumptions.
 
 - **The C loop's precondition.** It follows from L2 safety:
-  - [`vm_safe_full_of_l2`](theories/Refine/Safe.v) derives `vm_safe_full`
-    from the fact that every reachable L2 state can step, which the
-    compiler simulation gives for compiled well-typed terms.
+  - [`vm_safe_co_of_l2`](theories/Refine/SafeCofix.v) derives `vm_safe_co`
+    (and [`vm_safe_full_of_l2`](theories/Refine/Safe.v) `vm_safe_full`, for
+    runs that meet no cofixpoint instruction) from the fact that every
+    reachable L2 state can step, which the compiler simulation gives for
+    compiled well-typed terms.
   - What L2 safety does not give comes from static analyses of the
     compiled code: instruction boundaries
     ([Machine/CodeBound.v](theories/Machine/CodeBound.v),
@@ -224,8 +239,8 @@ take as assumptions.
     ([Machine/Capacity.v](theories/Machine/Capacity.v)), matching the C
     code, which reallocates the stack
     ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)).
-  - [`side_pre`](theories/Main/Main.v) and
-    [`vm_safe_full_compiled`](theories/Main/SliceSafe.v) state the result
+  - [`side_pre_co`](theories/Main/Main.v) and
+    [`vm_safe_co_compiled`](theories/Main/SliceSafe.v) state the result
     for the programs of the main theorem.
 - **L1 termination.** The forward simulation needs an L1 evaluation to
   start from, but the theorem only knows that the C run returned.
@@ -254,7 +269,7 @@ Every directory of the development has a `README.md` with one line per file.
 | L3 → L2: refinement | [theories/Refine/](theories/Refine/README.md) |
 | Composition and main theorems | [theories/Main/](theories/Main/README.md) |
 | Executable checkers for testing | [theories/Test/](theories/Test/README.md) |
-| L4: RefinedC's generated proofs | [c/src/proofs/vm_loop/](c/src/proofs/vm_loop/README.md), [vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_force/](c/src/proofs/vm_force/README.md) |
+| L4: RefinedC's generated proofs | [c/src/proofs/vm_loop/](c/src/proofs/vm_loop/README.md), [vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_cofix/](c/src/proofs/vm_cofix/README.md), [vm_force/](c/src/proofs/vm_force/README.md) |
 | Differential tests and benchmarks | [tools/difftest/conv/](tools/difftest/conv/README.md), [conv3/](tools/difftest/conv3/README.md), [corpus/](tools/difftest/corpus/README.md), [model/](tools/difftest/model/README.md), [upstream/](tools/difftest/upstream/README.md), [tools/vmbuild/bench/](tools/vmbuild/bench/README.md) |
 
 ### L4: the C code (`c/`)
@@ -265,9 +280,10 @@ Every directory of the development has a `README.md` with one line per file.
 | [c/src/vm_slice.c](c/src/vm_slice.c), [vm_slice.h](c/src/vm_slice.h) | The first handlers verified (`step_<OP>` for ACC*, PUSH, APPLY*, GRAB, RETURN, CLOSURE, MAKEBLOCK*, SWITCH, ACCUMULATE, STOP) |
 | [c/src/vm_ext.c](c/src/vm_ext.c), [vm_ext.h](c/src/vm_ext.h) | The other handlers (stack, environment, applications, blocks, MAKEACCU, …) and the parts of MAKESWITCHBLOCK and PROJ without cofixpoints |
 | [c/src/vm_fix.c](c/src/vm_fix.c), [vm_fix.h](c/src/vm_fix.h) | Fixpoints: CLOSUREREC, GRABREC, OFFSETCLOSURE* |
-| [c/src/vm_force.c](c/src/vm_force.c), [vm_force.h](c/src/vm_force.h) | MAKESWITCHBLOCK and PROJ, which may force a cofixpoint: their handlers (the cofixpoint cases are not verified) |
+| [c/src/vm_cofix.c](c/src/vm_cofix.c), [vm_cofix.h](c/src/vm_cofix.h) | Cofixpoints: CLOSURECOFIX, SETFIELD |
+| [c/src/vm_force.c](c/src/vm_force.c), [vm_force.h](c/src/vm_force.h) | MAKESWITCHBLOCK and PROJ, which may force a cofixpoint: their handlers and their cofixpoint cases |
 | [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
-| `c/src/proofs/{vm_loop,vm_slice,vm_ext,vm_fix,vm_force}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
+| `c/src/proofs/{vm_loop,vm_slice,vm_ext,vm_fix,vm_cofix,vm_force}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |
 
 ## What is trusted
@@ -285,8 +301,12 @@ them; the next one says how each is tested.
   check by reading, and they are tested against the real code.
 - **The OCaml runtime is specified, not verified.**
   - The functions the interpreter calls (`rocq_alloc_small`, `caml_alloc_shr`,
-    `caml_initialize`, `rocq_check_stack`, `rocq_ensure_stack`) have trusted
-    RefinedC specifications in [c/src/vm_state.h](c/src/vm_state.h).
+    `caml_initialize`, `caml_modify`, `rocq_check_stack`, `rocq_ensure_stack`)
+    have trusted RefinedC specifications in
+    [c/src/vm_state.h](c/src/vm_state.h). `caml_modify`, the write of a field
+    of a block (CLOSURECOFIX and SETFIELD), is specified as a plain
+    assignment: the generational collector (its remembered set) is not
+    modelled.
   - An allocation may run a garbage collection, which can move blocks in
     memory. The trusted model of this moving collector is in
     [Repr/GC.v](theories/Repr/GC.v). It follows the approach of

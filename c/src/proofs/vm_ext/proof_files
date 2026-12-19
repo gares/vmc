@@ -1,6 +1,7 @@
 generated_proof___builtin_ffsll.v
 generated_proof_caml_alloc_shr.v
 generated_proof_caml_initialize.v
+generated_proof_caml_modify.v
 generated_proof_rocq_alloc_small.v
 generated_proof_rocq_check_stack.v
 generated_proof_rocq_ensure_stack.v

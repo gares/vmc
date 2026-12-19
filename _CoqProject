@@ -7,5 +7,6 @@
 -Q _build/default/c/src/proofs/vm_slice vmc.c.src.vm_slice
 -Q _build/default/c/src/proofs/vm_ext vmc.c.src.vm_ext
 -Q _build/default/c/src/proofs/vm_fix vmc.c.src.vm_fix
+-Q _build/default/c/src/proofs/vm_cofix vmc.c.src.vm_cofix
 -Q _build/default/c/src/proofs/vm_force vmc.c.src.vm_force
 -Q _build/default/c/src/proofs/vm_loop vmc.c.src.vm_loop

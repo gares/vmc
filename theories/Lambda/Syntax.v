@@ -5,7 +5,8 @@
     constructors (constant constructors as immediate integers, non-constant
     ones as blocks), match on constructors (with the code of its return
     type), sorts, inductive types, products, local definitions,
-    pre-built constant values, fixpoints and primitive projections.
+    pre-built constant values, fixpoints, cofixpoints and primitive
+    projections.
 
     Differences with genlambda, all deliberate:
     - de Bruijn indices are 0-based, as in PCUIC's [tRel] (genlambda's [Lrel]
@@ -42,7 +43,12 @@
       compiler reads ([vmbytegen.ml] ignores them), so they are dropped.
       The bodies are genlambda's of Rocq 9.3.0/9.3.1, not eta-expanded
       (the eta-expansion of rocq-prover/rocq PR #22661 is in 9.4 only).
-      Cofixpoints ([Lcofix]) are not in the IR yet.
+    - [Lcofix init defs] carries, for each cofixpoint of the block, the
+      code of its type and the code of its body (a pair; the body under
+      the [#|defs|] recursive variables of the block, as for [Lfix]);
+      genlambda's names are dropped. The bodies are eta-expanded by the
+      translation, as genlambda does ([Reduction.eta_expand];
+      [Translate.eta_expand_syn], see Translate.v).
     - [Lproj p c] carries PCUIC's [projection] (the record's inductive
       type, its number of parameters and the index of the field) for
       genlambda's [Projection.Repr.t]; as in [vmbytegen.ml]
@@ -135,6 +141,9 @@ Inductive lambda : Type :=
     (** the function [init] of a block of mutual fixpoints *)
 | Lproj (p : projection) (c : lambda)
     (** the primitive projection [p] of [c] *)
+| Lcofix (init : nat) (defs : list (lambda * lambda))
+    (** the cofixpoint [init] of a block of mutual cofixpoints: for each
+        one, the code of its type and the code of its body *)
 | Lconst (kn : kername)
     (** the global constant [kn] (empty universe instance) *)
 .
@@ -217,7 +226,39 @@ Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
       Lfix init (map (fun '(mk_lfixdef r ty bd) =>
                         mk_lfixdef r (lift_lam k n ty) (lift_lam k (#|defs| + n) bd)) defs)
   | Lproj p c => Lproj p (lift_lam k n c)
+  | Lcofix init defs =>
+      Lcofix init (map (fun '(ty, bd) =>
+                          (lift_lam k n ty, lift_lam k (#|defs| + n) bd)) defs)
   | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
+  end.
+
+(** Plain de Bruijn lifting of lambda code: adds [n] to the variables
+    [>= k], and rebuilds nothing. It is what [Vars.lift n] on the source
+    term amounts to on its code ([LiftL.lot_lift]); [lift_lam] also merges
+    abstractions and applications. *)
+Fixpoint liftL (n k : nat) (l : lambda) : lambda :=
+  match l with
+  | Lrel i => Lrel (if i <? k then i else i + n)
+  | Llam ids b => Llam ids (liftL n (k + #|ids|) b)
+  | Lapp f args => Lapp (liftL n k f) (map (liftL n k) args)
+  | Lint tag => Lint tag
+  | Lmakeblock tag args => Lmakeblock tag (map (liftL n k) args)
+  | Lcase ci pt sc brs =>
+    Lcase ci (liftL n k pt) (liftL n k sc)
+      (mk_lam_branches (map (liftL n k) (constant_branches brs))
+         (map (fun '(ids, b) => (ids, liftL n (k + #|ids|) b)) (nonconstant_branches brs)))
+  | Lsort s => Lsort s
+  | Lind ind => Lind ind
+  | Lprod d c => Lprod (liftL n k d) (liftL n k c)
+  | Llet na d b => Llet na (liftL n k d) (liftL n (S k) b)
+  | Lval c => Lval c
+  | Lfix init defs =>
+    Lfix init (map (fun '(mk_lfixdef r ty bd) =>
+                      mk_lfixdef r (liftL n k ty) (liftL n (k + #|defs|) bd)) defs)
+  | Lproj p c => Lproj p (liftL n k c)
+  | Lcofix init defs =>
+    Lcofix init (map (fun '(ty, bd) => (liftL n k ty, liftL n (k + #|defs|) bd)) defs)
+  | Lconst kn => Lconst kn
   end.
 
 (** ** Compiled bodies of global constants
@@ -254,6 +295,8 @@ Fixpoint occurs (k : nat) (l : lambda) : bool :=
   | Lfix _ defs =>
       existsb (fun d => occurs k (lf_type d) || occurs (#|defs| + k) (lf_body d)) defs
   | Lproj _ c => occurs k c
+  | Lcofix _ defs =>
+      existsb (fun '(ty, bd) => occurs k ty || occurs (#|defs| + k) bd) defs
   | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => false
   end.
 

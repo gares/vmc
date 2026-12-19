@@ -90,6 +90,12 @@
       type ([inversion_Prod]), so are its reducts (subject reduction), and
       a term denoted by a closure has a product type
       ([clos_term_type_prod]), which is not a sort. No eta metatheory.
+    - [inv_cofix] ([R_vm_cofix], cofixpoints): as [inv_fix] below, by
+      [inversion_CoFix]; that eta-convertible types of cofixpoints of the
+      fragment have the same number of products is [em_prod_arity]; the
+      eta-expansions of the bodies along their types, which the VM
+      compares, have the types of the bodies ([eta_prod_typing]:
+      [validity], [weakening], [type_App'], [type_Lambda]).
     - [inv_fix] ([R_vm_fix], fixpoints): [inversion_Fix] on both sides:
       the types of the functions are types (the "both types" case of
       [R_vm]); once they are eta-convertible, the relevances of the
@@ -268,7 +274,7 @@ Lemma clos_term_type_prod Γ t T :
   clos_term Σ t -> Σ ;;; Γ |- t : T -> exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
 Proof.
   move=> [ρ [n [b Hd]]] HT.
-  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | |]; subst.
+  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | | | ]; subst.
   case: n Hn HL Hd => [|n] Hn HL Hd; first lia.
   exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ HL) HT.
 Qed.
@@ -440,7 +446,15 @@ Record eta_meta : Prop := {
       record type, so two projections of the same index are the same *)
   em_frame_proj Γ c1 c2 p1 p2 o1 o2 :
     R_vm Γ (zip c1 (F_proj p1 :: o1)) (zip c2 (F_proj p2 :: o2)) -> #|o1| = #|o2| ->
-    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> proj_arg p1 = proj_arg p2 -> p1 = p2 }.
+    spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> proj_arg p1 = proj_arg p2 -> p1 = p2;
+  (** eta-convertible types that are sequences of products ending in an
+      applied inductive type have the same number of products (injectivity
+      of products and discrimination of products and inductive types up to
+      eta): the types of two compared cofixpoints of the fragment, whose
+      [rarg] is this number ([Translate.cofix_rarg_ok]) *)
+  em_prod_arity Γ Γ2 T1 T2 s1 s2 :
+    ctx_eta Γ Γ2 -> Σ ;;; Γ |- T1 : tSort s1 -> Σ ;;; Γ2 |- T2 : tSort s2 ->
+    conv_sq Σ Γ T1 T2 -> prod_ind T1 -> prod_ind T2 -> prod_arity T1 = prod_arity T2 }.
 
 Section Discharge.
 Context (wfΣ : wf Σ) (Hmono : mono_inds) (Heta : eta_meta).
@@ -658,6 +672,106 @@ Proof.
   constructor; exact: (convSpecη_lift0 Σ Γ (fix_context m1) _ _ Hcl Ho1 Ho2 Hcv).
 Qed.
 
+(** The eta-expansion of a term along its type ([Translate.eta_prod]) has
+    that type. *)
+Lemma eta_prod_typing T : forall Γ t, Σ ;;; Γ |- t : T -> Σ ;;; Γ |- eta_prod T t : T.
+Proof.
+  elim: T; try (by move=> *; rw eta_prod_0).
+  move=> na A _ B IHB Γ t Ht; rw eta_prod_S.
+  have [_ [s [Hs _]]] := validity (wfΣ := wfΣ) Ht.
+  have [s1 [_ [HA' [Hr _]]]] := typing_Prod_inv wfΣ _ _ _ _ _ Hs.
+  have Hj : lift_typing typing Σ Γ (j_vass na A) by split => //; exists s1.
+  have Hw : wf_local Σ (Γ ,, vass na A)
+    by apply: localenv_cons_abs; [exact: typing_wf_local Ht | exact: Hj].
+  have Hl := weakening Σ Γ [vass na A] t _ wfΣ Hw Ht; rw /= in Hl.
+  have Hx : Σ ;;; Γ ,, vass na A |- tRel 0 : lift0 1 A by exact: (@type_Rel cf Σ _ 0 _ Hw erefl).
+  have Happ := type_App' (wfΣ := wfΣ) Hl Hx.
+  rw /subst1 subst_rel0_lift_id in Happ.
+  exact: type_Lambda Hj (IHB _ _ Happ).
+Qed.
+
+(** [inv_cofix]: as [R_vm_fix], by [inversion_CoFix]; the numbers of
+    products of the types by [em_prod_arity]; the eta-expansions of the
+    bodies have the types of the bodies ([eta_prod_typing]). *)
+Lemma R_vm_cofix Γ m1 m2 i1 i2 ts1 ts2 :
+  R_vm Γ (mkApps (tCoFix m1 i1) ts1) (mkApps (tCoFix m2 i2) ts2) ->
+  fix_rel Σ R_vm Γ m1 m2 /\
+  (Forall2 (fun d1 d2 => conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2 ->
+   Forall2 (fun d1 d2 => prod_ind (dtype d1) -> prod_ind (dtype d2) ->
+              prod_arity (dtype d1) = prod_arity (dtype d2)) m1 m2) /\
+  (#|m1| = #|m2| -> Forall2 (fun d1 d2 => conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2 ->
+   cofix_eta_rel R_vm Γ m1 m2).
+Proof.
+  rw -(zip_apps _ ts1) -(zip_apps _ ts2).
+  move=> [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]].
+  have [U1 HF1] := typing_zip_inner _ _ _ _ H1.
+  have [U2 HF2] := typing_zip_inner _ _ _ _ H2.
+  have [d1 [_ [_ [Hty1 [Hbd1 _]]]]] := inversion_CoFix Σ wfΣ HF1.
+  have [d2 [_ [_ [Hty2 [Hbd2 _]]]]] := inversion_CoFix Σ wfΣ HF2.
+  have Hlc := ctx_eta_length _ _ Hc.
+  have typ1 : forall j x, nth_error m1 j = Some x ->
+      ∑ s, (Σ ;;; Γ |- dtype x : tSort s) × relevance_of_sort s = binder_relevance (dname x).
+  { move=> j x Ex; move: (All_nth_error _ _ _ _ _ Hty1 Ex) => /= -[_ [s [Hs [_ Hr]]]].
+    by exists s; split. }
+  have typ2 : forall j x, nth_error m2 j = Some x ->
+      ∑ s, (Σ ;;; Γ2 |- dtype x : tSort s) × relevance_of_sort s = binder_relevance (dname x).
+  { move=> j x Ex; move: (All_nth_error _ _ _ _ _ Hty2 Ex) => /= -[_ [s [Hs [_ Hr]]]].
+    by exists s; split. }
+  (* the bodies: typed at the types of the cofixpoints, in the contexts
+     of the cofixpoints *)
+  have Hbodies : #|m1| = #|m2| ->
+      Forall2 (fun d1 d2 => conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2 ->
+      Forall2 (fun x y => [/\ ctx_eta (Γ ,,, fix_context m1) (Γ2 ,,, fix_context m2),
+          ∥ Σ ;;; Γ ,,, fix_context m1 |- dbody x : lift0 #|m1| (dtype x) ∥,
+          ∥ Σ ;;; Γ2 ,,, fix_context m2 |- dbody y : lift0 #|m2| (dtype y) ∥ &
+          conv_sq Σ (Γ ,,, fix_context m1) (lift0 #|m1| (dtype x)) (lift0 #|m2| (dtype y))]) m1 m2.
+  { move=> Hlen Htypes.
+    have Hopen : Forall2 (fun d1 d2 => is_open_term Γ (dtype d1) /\ is_open_term Γ (dtype d2) /\
+                             conv_sq Σ Γ (dtype d1) (dtype d2)) m1 m2.
+    { apply: (Forall2_nth_impl _ _ _ _ Htypes) => j x y Ex Ey Hxy.
+      have [s1 [Hs1 _]] := typ1 _ _ Ex.
+      have [s2 [Hs2 _]] := typ2 _ _ Ey.
+      split; first exact: (subject_is_open_term (wfΣ := wfΣ) Hs1).
+      split => //; have := subject_is_open_term (wfΣ := wfΣ) Hs2; by rw Hlc. }
+    apply: Forall2_of_nth => // j x y Ex Ey.
+    have [Hcv] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
+    have := All_nth_error _ _ _ _ _ Hbd1 Ex => /= -[Hb1 _].
+    have := All_nth_error _ _ _ _ _ Hbd2 Ey => /= -[Hb2 _].
+    have Hcl := wf_local_closed_context (wfΣ := wfΣ) (typing_wf_local Hb1).
+    have [Ho1 [Ho2 _]] := Forall2_at _ _ _ _ _ _ Hopen Ex Ey.
+    rw !fix_context_length in Hb1 Hb2.
+    split; [exact: ctx_eta_fix | by constructor | by constructor |].
+    rw -Hlen -(fix_context_length m1).
+    constructor; exact: (convSpecη_lift0 Σ Γ (fix_context m1) _ _ Hcl Ho1 Ho2 Hcv). }
+  split; [|split].
+  - move=> Hlen; split.
+    { apply: Forall2_of_nth => // j x y Ex Ey.
+      have [s1 [Hs1 _]] := typ1 _ _ Ex.
+      have [s2 [Hs2 _]] := typ2 _ _ Ey.
+      exists Γ2, (tSort s1), (tSort s2); split => //.
+      by split; [|split]; [constructor..|right; exists s1, s2]. }
+    move=> Htypes.
+    apply: Forall2_of_nth => // j x y Ex Ey.
+    have [s1 [Hs1 Hr1]] := typ1 _ _ Ex.
+    have [s2 [Hs2 Hr2]] := typ2 _ _ Ey.
+    have [Hcv] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
+    split.
+    { rw /eq_binder_annot -Hr1 -Hr2.
+      exact: em_relevance Heta _ _ _ _ _ _ Hc Hs1 Hs2 (sq Hcv). }
+    have [Hce Hb1 Hb2 Hcvl] := Forall2_at _ _ _ _ _ _ (Hbodies Hlen Htypes) Ex Ey.
+    exists (Γ2 ,,, fix_context m2), (lift0 #|m1| (dtype x)), (lift0 #|m2| (dtype y)).
+    by split => //; split => //; split => //; left.
+  - move=> Htypes; apply: (Forall2_nth_impl _ _ _ _ Htypes) => j x y Ex Ey Hxy Hp1 Hp2.
+    have [s1 [Hs1 _]] := typ1 _ _ Ex.
+    have [s2 [Hs2 _]] := typ2 _ _ Ey.
+    exact: em_prod_arity Heta _ _ _ _ _ _ Hc Hs1 Hs2 Hxy Hp1 Hp2.
+  - move=> Hlen Htypes.
+    apply: (Forall2_impl (Hbodies Hlen Htypes)) => x y [Hce [Hb1] [Hb2] Hcvl].
+    exists (Γ2 ,,, fix_context m2), (lift0 #|m1| (dtype x)), (lift0 #|m2| (dtype y)).
+    split => //; split; first by constructor; exact: eta_prod_typing.
+    by split; [constructor; exact: eta_prod_typing | left].
+Qed.
+
 (** [R_vm] satisfies [vm_inv]. *)
 Theorem R_vm_vm_inv : vm_inv Σ R_vm.
 Proof.
@@ -673,6 +787,7 @@ Proof.
   - exact: R_vm_ctor.
   - exact: R_vm_frame.
   - exact: R_vm_fix.
+  - exact: R_vm_cofix.
 Qed.
 
 End Discharge.

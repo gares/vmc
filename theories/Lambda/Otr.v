@@ -34,6 +34,14 @@
       recursive variables of the block;
     - [Lproj p lc] is code for [tProj p c] when [lc] is code for [c]
       ([o_proj]);
+    - [Lcofix i defs] is code for a block of cofixpoints [tCoFix mfix i]
+      ([o_cofix]) whose types have the types of [defs] as code, and whose
+      bodies, eta-expanded along the products of their types as the
+      translation does ([Translate.eta_expand_syn]), have the bodies of
+      [defs] as code: the code of a body abstracts, over as many binders
+      as the type has products, code for the body applied to the
+      variables of these binders ([cofix_body_code]; evaluation forces a
+      cofixpoint applied to that many arguments, Eval.v);
     - [Lconst kn] is code for [tConst kn []] ([o_const]): what it stands
       for is in the table [ccode Σ] of the compiled bodies of [Σ]
       (Ctable.v), which evaluation reads (Eval.v); aliases are code for
@@ -54,13 +62,6 @@ From VMC.Lambda Require Import Syntax Translate Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 Local Open Scope sigma_scope.
-
-(** [rels n] = [[tRel (n-1); ...; tRel 0]]. *)
-Fixpoint rels (n : nat) : list term :=
-  match n with
-  | 0 => []
-  | S n => tRel n :: rels n
-  end.
 
 Lemma length_rels n : #|rels n| = n.
 Proof. by elim: n => //= n ->. Qed.
@@ -261,6 +262,13 @@ Inductive lam_like : nat -> term -> Prop :=
 | ll_app n m t :
     lam_like n t -> lam_like m (mkApps (lift0 n t) (rels n)) -> lam_like (n + m) t.
 
+(** [cofix_body_code R d l]: [l] abstracts, over the products of the type
+    of the cofixpoint [d], code ([R]) for the body of [d] applied to the
+    variables of these products. *)
+Definition cofix_body_code (R : term -> lambda -> Prop) (d : def term) (l : lambda) : Prop :=
+  exists ns x, l = mkLlam ns x /\ #|ns| = prod_arity (dtype d) /\
+    R (mkApps (lift0 #|ns| (dbody d)) (rels #|ns|)) x.
+
 Inductive otr : term -> lambda -> Prop :=
 | o_red t t1 l : sred Σ t t1 -> otr t1 l -> otr t l
 | o_rel n : otr (tRel n) (Lrel n)
@@ -299,6 +307,15 @@ Inductive otr : term -> lambda -> Prop :=
     otr (tFix mfix i) (Lfix i defs)
 | o_proj p c lc :
     otr c lc -> otr (tProj p c) (Lproj p lc)
+(** The body of a cofixpoint is translated after its eta-expansion along
+    the products of its type ([Translate.eta_expand_syn]): its code is the
+    abstraction, over as many binders as the type has products, of code
+    for the body applied to these variables ([cofix_body_code]; the body
+    itself may have fewer abstractions). *)
+| o_cofix mfix i defs :
+    Forall2 (fun d ld => otr (dtype d) ld.1 /\ cofix_body_code otr d ld.2 /\ cofix_rarg_ok d)
+      mfix defs ->
+    otr (tCoFix mfix i) (Lcofix i defs)
 | o_const kn : otr (tConst kn []) (Lconst kn)
 (** genlambda's erasure of unused parameters ([Translate.mask_args]): an
     application of a constant [kn] (an alias of [kn'], [o_red]) whose
@@ -512,6 +529,23 @@ move=> H; remember (Lfix i defs) as l eqn:E; induction H; try discriminate.
 - by case: E => <- <-; exists mfix; split => //; exact: sred_refl.
 Qed.
 
+(** The cofixpoints of a block have the code [defs] (the code of a body
+    is that of its eta-expansion, [cofix_body_code]), and the [rarg]
+    MetaRocq's quoting gives them ([Translate.cofix_rarg_ok]: PCUIC's
+    conversion compares the [rarg] of cofixpoints, which the VM does not
+    have). *)
+Definition otr_cofix_defs (mfix : mfixpoint term) (defs : list (lambda * lambda)) : Prop :=
+  Forall2 (fun d ld => otr (dtype d) ld.1 /\ cofix_body_code otr d ld.2 /\ cofix_rarg_ok d)
+    mfix defs.
+
+Lemma otr_Lcofix_inv t i defs : otr t (Lcofix i defs) ->
+  exists mfix, sred Σ t (tCoFix mfix i) /\ otr_cofix_defs mfix defs.
+Proof.
+move=> H; remember (Lcofix i defs) as l eqn:E; induction H; try discriminate.
+- have [mfix [Hr Hd]] := IHotr E; exists mfix; split => //; exact: sred_trans H Hr.
+- by case: E => <- <-; exists mfix; split => //; exact: sred_refl.
+Qed.
+
 Lemma otr_Lproj_inv t p lc : otr t (Lproj p lc) ->
   exists c, sred Σ t (tProj p c) /\ otr c lc.
 Proof.
@@ -545,6 +579,42 @@ Proof.
 have -> : mkApps (lift0 (S n) (tLambda na A t)) (rels (S n)) =
   mkApps (tApp (tLambda na (lift0 (S n) A) (lift (S n) 1 t)) (tRel n)) (rels n) by [].
 rw -(subst10_lift_rel n t); apply: sred_mkApps_f; exact: sred_beta.
+Qed.
+
+(** ** The eta-expansion of the body of a cofixpoint ([Translate.eta_prod]) *)
+
+Lemma prod_lams_0 T X : prod_arity T = 0 -> prod_lams T X = X.
+Proof. by case: T. Qed.
+
+(** One product at a time. *)
+Lemma eta_prod_S na A B t :
+  eta_prod (tProd na A B) t = tLambda na A (eta_prod B (tApp (lift0 1 t) (tRel 0))).
+Proof.
+rw /eta_prod /=; case E: (prod_arity B) => [|d]; first by rw prod_lams_0.
+rw /= (simpl_lift t 1 0 (S d) 0); try lia.
+by rw Nat.add_0_r (_ : S d + 1 = S (S d)); first lia.
+Qed.
+
+Lemma eta_prod_0 T t : prod_arity T = 0 -> eta_prod T t = t.
+Proof. by rw /eta_prod => ->. Qed.
+
+(** The expansion applied to (at least) the variables of its
+    abstractions reduces to the term applied to them. *)
+Lemma sred_eta_prod T : forall t j, prod_arity T <= j ->
+  sred Σ (mkApps (lift0 j (eta_prod T t)) (rels j)) (mkApps (lift0 j t) (rels j)).
+Proof.
+elim: T; try (by move=> *; rw eta_prod_0 //; exact: sred_refl).
+move=> na A _ B IHB t j Hj; rw /= in Hj; case: j Hj => [|j] Hj; first lia.
+rw eta_prod_S; apply: sred_trans (sred_lam_rels _ _ _ _) _.
+have := IHB (tApp (lift0 1 t) (tRel 0)) j ltac:(lia).
+rw /= (simpl_lift t 1 0 j 0); try lia.
+by rw Nat.add_0_r (_ : j + 1 = S j); first lia.
+Qed.
+
+Lemma lam_like_eta_prod T : forall t, lam_like (prod_arity T) (eta_prod T t).
+Proof.
+elim: T; try (by move=> *; exact: ll_zero).
+by move=> na A _ B IHB t; rw eta_prod_S /=; apply: ll_lam.
 Qed.
 
 (** ** Functions of [n] arguments *)
@@ -699,11 +769,12 @@ Lemma lambda_ind_all (P : lambda -> Prop) :
   (forall c, P (Lval c)) ->
   (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
   (forall p c, P c -> P (Lproj p c)) ->
+  (forall init defs, Forall (fun d => P d.1 /\ P d.2) defs -> P (Lcofix init defs)) ->
   (forall kn, P (Lconst kn)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hconst.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|kn].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -733,6 +804,12 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|in
              | a :: l => Forall_cons _ (conj (IH (lf_type a)) (IH (lf_body a))) (F l)
              end) defs).
 - exact: Hproj (IH c).
+- apply: Hcofix.
+  exact: ((fix F (l : list (lambda * lambda)) : Forall (fun d => P d.1 /\ P d.2) l :=
+             match l with
+             | [] => Forall_nil _
+             | a :: l => Forall_cons _ (conj (IH a.1) (IH a.2)) (F l)
+             end) defs).
 - exact: Hconst.
 Qed.
 

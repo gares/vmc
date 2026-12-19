@@ -585,6 +585,94 @@ have Hc : CL [Kreturn ar] (add_grabrec rk ar l (ensure_stack_capacity mx body)) 
 by apply: CL_push_fun Hc erefl _ _; move: Ee => [= <-].
 Qed.
 
+(** A code [P] defining one label, allocated before the code it is
+    placed in front of is compiled (the label of the body of a
+    cofixpoint). *)
+Lemma CL_label_before P cont code s0 s1 s2 :
+  deflabels P = [cs_lbl s0] -> cs_funs s1 = cs_funs s0 -> cs_lbl s1 = S (cs_lbl s0) ->
+  CL cont code s1 s2 -> CL cont (P ++ code) s0 s2.
+Proof.
+move=> DP E1 E2 [fs [L [F [[X [EX PX]] [Hle [ND FA]]]]]].
+exists fs, (cs_lbl s0 :: L); split; first by rw F E1.
+split.
+  exists (P ++ X); split; first by rw EX app_assoc.
+  by rw deflabels_app DP /=; apply: perm_skip.
+split; first lia.
+split.
+  by constructor => // Hin; move: FA => /Forall_forall /(_ _ Hin); lia.
+constructor; first lia.
+by apply/Forall_forall => l Hl; move: FA => /Forall_forall /(_ _ Hl); lia.
+Qed.
+
+Lemma add_grab_app ar l c :
+  exists P, add_grab ar l c = P ++ c /\ deflabels P = [l].
+Proof.
+rw /add_grab; case: Nat.eqb.
+- by exists [Klabel l].
+- by eexists [Krestart; Klabel l; Kgrab _].
+Qed.
+
+(** The loops of a block of cofixpoints only push function codes. *)
+Lemma cofix_type_loop_CL ndef defs st lts st' :
+  (forall d, In d defs -> forall st code st',
+     compile_lam env (comp_env_cofix_type ndef) d.1 0 [Kstop] st = (code, st') ->
+     CL [Kstop] code st st') ->
+  cofix_type_loop env ndef defs st = (lts, st') -> CL [] [] st st'.
+Proof.
+elim: defs st lts st' => [|[ty bd] defs IH] st lts st' H /=.
+  by case=> _ <-; exact: CL_refl.
+move=> E.
+apply bind_inv in E as [[] [sa [Ea E]]].
+apply bind_inv in E as [tcode [sb [Eb E]]].
+apply bind_inv in E as [mx [sc [Ec E]]].
+apply bind_inv in E as [[l fc] [sd [Ed E]]].
+apply bind_inv in E as [[] [se [Ee E]]].
+apply bind_inv in E as [lbls [sf [Ef E]]]; move: E => [= _ <-].
+apply: CL_comp (IH _ _ _ (fun d Hd => H d (or_intror Hd)) Ef) _.
+apply: CL_pre Ea (kfl_set_max _) _.
+have Hc : CL [Kstop] fc sa sd.
+  apply: CL_comp (label_code_CL _ _ _ _ _ Ed) _.
+  apply: CL_post Ec kfl_get_max _.
+  exact: CL_comp (CL_esc _ _ _) (H _ (or_introl erefl) _ _ _ Eb).
+by apply: CL_push_fun Hc erefl _ _; move: Ee => [= <-].
+Qed.
+
+Lemma cofix_body_loop_CL ndef defs st lbs st' :
+  (forall d, In d defs -> forall ar st code st',
+     compile_lam env (comp_env_cofix ndef ar) (snd (decompose_Llam d.2)) (ar + 1)
+       (cont_cofix ar) st = (code, st') ->
+     CL (cont_cofix ar) code st st') ->
+  cofix_body_loop env ndef defs st = (lbs, st') -> CL [] [] st st'.
+Proof.
+elim: defs st lbs st' => [|[ty bd] defs IH] st lbs st' H /=.
+  by case=> _ <-; exact: CL_refl.
+move=> E.
+apply bind_inv in E as [[] [sa [Ea E]]].
+apply bind_inv in E as [l [sl [El E]]].
+apply bind_inv in E as [[] [sm [Em E]]].
+apply bind_inv in E as [body [sb [Eb E]]].
+apply bind_inv in E as [mx [sc [Ec E]]].
+apply bind_inv in E as [[] [se [Ee E]]].
+apply bind_inv in E as [lbls [sf [Ef E]]]; move: E => [= _ <-].
+apply: CL_comp (IH _ _ _ (fun d Hd => H d (or_intror Hd)) Ef) _.
+apply: CL_pre Ea (kfl_set_max _) _.
+rw cofix_body_match in Eb.
+have Hb := H _ (or_introl erefl) _ _ _ _ Eb.
+set ar := #|fst (decompose_Llam bd)| in Hb Ee Em.
+have [P [EP DP]] := add_grab_app (ar + 1) l (ensure_stack_capacity mx body).
+have Hc : CL (cont_cofix ar) (add_grab (ar + 1) l (ensure_stack_capacity mx body)) sa sc.
+  have [Fm Lm] := kfl_set_max_stack_size _ _ _ _ Em.
+  move: El => [= El Esl]; rw EP.
+  have HC : CL (cont_cofix ar) (ensure_stack_capacity mx body) sm sc.
+    apply: CL_post Ec kfl_get_max _.
+    exact: CL_comp (CL_esc _ _ _) Hb.
+  have D0 : deflabels P = [cs_lbl sa] by rw DP El.
+  have F0 : cs_funs sm = cs_funs sa by rw Fm -Esl.
+  have L0 : cs_lbl sm = S (cs_lbl sa) by rw Lm -Esl.
+  exact: CL_label_before D0 F0 L0 HC.
+by apply: CL_push_fun Hc erefl _ _; move: Ee => [= <-].
+Qed.
+
 (** The code of a match. *)
 Lemma compile_lam_case_CL r ci pt sc brs sz cont st code st' :
   rec_ok r ->
@@ -804,11 +892,30 @@ elim/lambda_ind': t n r sz cont st code st'.
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   apply: CL_comp (IHc _ _ _ _ _ _ _ Hr Hc H) _.
   exact: (CL_app [Kproj _] _ _ erefl).
+- move=> init defs /Forall_forall IH n r sz cont st code st' Hr.
+  move=> /= /andP [_ /forallb_forall Hdefs] H.
+  have [lts [lbs [s0 [s01 [s1 [s2 [F0 [Fu0 [L0 [Et [Eb [F2 [Fu2 [L2 Ec]]]]]]]]]]]]]] :=
+    compile_lam_cofix_inv _ _ _ _ _ _ _ _ _ H.
+  apply: CL_comp (compile_fv_CL _ _ _ _ _ _ _ Hr Ec) _.
+  have HT : CL [] [] s0 s01.
+    apply: cofix_type_loop_CL Et => -[ty bd] Hd st1 c1 st2 E1.
+    have [/= IHt _] := IH _ Hd.
+    have /= /andP [Ht _] := Hdefs _ Hd.
+    exact: IHt n (comp_env_cofix_type #|defs|) _ _ _ _ _ erefl Ht E1.
+  have HB : CL [] [] s01 s1.
+    apply: cofix_body_loop_CL Eb => -[ty bd] Hd ar st1 c1 st2 E1.
+    have [_ [_ /= IHb]] := IH _ Hd.
+    have /= /andP [_ Hbd] := Hdefs _ Hd.
+    case Ebd: (decompose_Llam bd) => [ids b].
+    move: E1 IHb; rw /= Ebd /= => E1 IHb.
+    exact: IHb _ _ _ _ _ _ _ (rec_ok_cofix _ _) (wf_lam_decompose _ _ _ _ Hbd Ebd) E1.
+  have H01 := CL_comp _ _ _ _ _ _ HB HT.
+  exact: CL_funs [Kclosurecofix _ _ _ _] cont _ _
+    (CL_st _ _ _ _ _ _ (esym Fu0) (esym L0) Fu2 L2 H01) erefl.
 - move=> kn n r sz cont st code st' _ _ /= H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kgetglobal _] _ _ erefl).
 Qed.
-
 
 (** The code [compile_lam] prepends to (the live part of) its continuation,
     and the function codes it pushes, define distinct labels, all allocated

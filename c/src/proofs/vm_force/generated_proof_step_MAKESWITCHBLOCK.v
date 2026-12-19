@@ -12,14 +12,15 @@ From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
+From VMC.Repr Require Import ModelCofix.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesFix.
 From VMC.Repr Require Import RulesExt2.
-From VMC.Repr Require Import RulesMsb.
-From VMC.Repr Require Import RulesProj.
+From VMC.Repr Require Import RulesForce.
+From VMC.Repr Require Import RulesCoStep.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_force.c]. *)
@@ -27,15 +28,14 @@ Section proof_step_MAKESWITCHBLOCK.
   Context `{!typeG Σ} `{!globalG Σ}.
 
   (* Typing proof for [step_MAKESWITCHBLOCK]. *)
-  Lemma type_step_MAKESWITCHBLOCK (global_rocq_makeswitchblock_accu global_rocq_makeswitchblock_cofix global_rocq_makeswitchblock_save global_rocq_makeswitchblock_wrappers : loc)  :
-    global_rocq_makeswitchblock_accu ◁ᵥ global_rocq_makeswitchblock_accu @ function_ptr type_of_rocq_makeswitchblock_accu -∗
-    global_rocq_makeswitchblock_cofix ◁ᵥ global_rocq_makeswitchblock_cofix @ function_ptr type_of_rocq_makeswitchblock_cofix -∗
-    global_rocq_makeswitchblock_save ◁ᵥ global_rocq_makeswitchblock_save @ function_ptr type_of_rocq_makeswitchblock_save -∗
-    global_rocq_makeswitchblock_wrappers ◁ᵥ global_rocq_makeswitchblock_wrappers @ function_ptr type_of_rocq_makeswitchblock_wrappers -∗
-    typed_function (impl_step_MAKESWITCHBLOCK global_rocq_makeswitchblock_accu global_rocq_makeswitchblock_cofix global_rocq_makeswitchblock_save global_rocq_makeswitchblock_wrappers) (type_of_step_MAKESWITCHBLOCK ).
+  Lemma type_step_MAKESWITCHBLOCK (global_rocq_makeswitchblock_cofixeval global_rocq_makeswitchblock_default global_rocq_makeswitchblock_force : loc)  :
+    global_rocq_makeswitchblock_cofixeval ◁ᵥ global_rocq_makeswitchblock_cofixeval @ function_ptr type_of_rocq_makeswitchblock_cofixeval -∗
+    global_rocq_makeswitchblock_default ◁ᵥ global_rocq_makeswitchblock_default @ function_ptr type_of_rocq_makeswitchblock_default -∗
+    global_rocq_makeswitchblock_force ◁ᵥ global_rocq_makeswitchblock_force @ function_ptr type_of_rocq_makeswitchblock_force -∗
+    typed_function (impl_step_MAKESWITCHBLOCK global_rocq_makeswitchblock_cofixeval global_rocq_makeswitchblock_default global_rocq_makeswitchblock_force) (type_of_step_MAKESWITCHBLOCK ).
   Proof.
     Local Open Scope printing_sugar.
-    start_function "step_MAKESWITCHBLOCK" ([[[[[[[[[[L pc0] stk] a] e] x] h] p] acc] c0] n0]) => arg_s local_annot local_sz local_block local_typlbl local_swlbl.
+    start_function "step_MAKESWITCHBLOCK" ([[[[[[[[[[L pc0] stk] a] e] x] h] p] acc] c0] n0]) => arg_s.
     prepare_parameters (L pc0 stk a e x h p acc c0 n0).
     split_blocks ((
       ∅
@@ -45,6 +45,7 @@ Section proof_step_MAKESWITCHBLOCK.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_MAKESWITCHBLOCK" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_co_side.
     all: print_sidecondition_goal "step_MAKESWITCHBLOCK".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_MAKESWITCHBLOCK".
   Qed.
