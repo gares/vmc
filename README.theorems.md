@@ -6,7 +6,12 @@ environment and the scripts are in [README.setup.md](README.setup.md).
 
 Scope: the theorems cover the primitive-free fragment: λ, application,
 constructors, match, fixpoints, let, global constants and primitive
-projections. Primitive integers and floats, and `vm_compute`'s readback are
+projections. A local definition `let x := d in b` is covered wherever it
+occurs in a term; not covered are matches on an inductive type with a let-in
+in the arguments of a constructor or in its indices (the contexts of the
+branches and of the return type then have local definitions, which the VM
+compiles by eta-expansion), and a constant whose body contains one is
+treated as a constant without body. Primitive integers and floats, and `vm_compute`'s readback are
 not covered yet. Cofixpoints are being added: the lambda language, the
 compiler, the abstract machine, the memory model and the conversion test
 on lambda values and on words have them, and the statements of the main

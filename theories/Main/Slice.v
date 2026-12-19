@@ -50,10 +50,10 @@
       dispatches on the tag alone). Part of the main theorem's statement.
     - [Htrans : vm_lambda_of_term Σ t = Some lam]: the translation succeeds
       and [lam] is the optimised code the VM compiles. It is defined on
-      [tRel], [tLambda], [tApp], [tConstruct], [tCase], [tSort], [tInd] and
-      [tProd] only (Lambda/Translate.v) and returns [None] elsewhere
-      (primitives, fixpoints, let-ins, ...), so it implies the fragment
-      (in particular primitive-freeness).
+      the fragment described at the head of Lambda/Translate.v and returns
+      [None] elsewhere (primitives, matches with a let-in in the context of
+      a branch or of the predicate, ...), so it implies the fragment (in
+      particular primitive-freeness).
     - [Hwf_lam : wf_lam #|ρ| lam] (Compile/SimCompile.v): the compiler's own side
       conditions (immediate constant tags, sizes that fit the operands of
       SWITCH, scoping). A hypothesis of every compiler theorem;

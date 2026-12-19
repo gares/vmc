@@ -431,8 +431,8 @@ case: lids H => [|id lids] H.
     case: (can_subst _).
     * rw app_cons_inst.
       exact: IH3 _ _ _ _ _ _ _ (compat_scons _ _ _ _ Ha' Hs) Hst HA'.
-    * apply: (o_let _ (inst σ t) [] A As'); first exact: Ha'.
-      rw /= -app_up_inst.
+    * apply: o_let (sp_arg (inst σ t) [] A As') Ha' _.
+      rw /letbody /= -app_up_inst.
       exact: IH3 _ _ _ _ _ _ _ (compat_slift _ _ Hs) Hst (argrel_shift _ _ HA').
 Qed.
 
@@ -573,8 +573,8 @@ elim/lambda_ind_otr: l.
 - move=> d c IHd IHc IHb t /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn [HBl HB]]]]]]]]]].
   subst c; apply: o_red Hr _ => /=; apply: o_prod => //; first exact: IHd.
   exact: (IHb _ _ erefl _ HB).
-- move=> na d b IHd IHb t /otr_Llet_inv [h [pre [a [post [Hr [Ha Hb]]]]]] /=.
-  by apply: o_red Hr _; apply: o_let; [apply: IHd | apply: IHb].
+- move=> na d b IHd IHb t /otr_Llet_inv [t1 [a [u [Hr [Hsp [Ha Hb]]]]]] /=.
+  by apply: o_red Hr _; apply: o_let Hsp _ _; [apply: IHd | apply: IHb].
 - by [].
 - move=> init defs IH t /otr_Lfix_inv [mfix [Hr Hd]] /=.
   apply: o_red Hr _; apply: o_fix; rw -(map_id mfix); apply: Forall2_map2 Hd _.
@@ -747,6 +747,9 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
   + by apply: IHs EA; rw /=; lia.
   + exact: ll_zero.
   + by rw /= lift0_p; apply: IHs EB; rw /=; lia.
+- move=> na d A b ld lb Ed Eb IHs _; apply: otr_letin.
+  + by apply: IHs Ed; rw /=; lia.
+  + by apply: IHs Eb; rw /=; lia.
 - move=> mfix i defs Ed IHs _; apply: o_fix; apply: lambda_of_fixdefs_otr Ed => d Hd.
   have := In_list_size (def_size size) _ _ Hd.
   have : size (dtype d) + size (dbody d) <= def_size size d by [].

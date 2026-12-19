@@ -23,11 +23,6 @@ Local Open Scope sigma_scope.
 Lemma inst_lift1_cons σ a x : inst (a ⋅ σ) (lift0 1 x) = inst σ x.
 Proof. by rw lift1_inst_shift inst_assoc. Qed.
 
-(** The body of [o_let]: the application with the argument [a] replaced by
-    the variable [tRel 0]. *)
-Definition letbody (h : term) (pre post : list term) : term :=
-  mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post).
-
 Lemma let_inst σ a h pre post :
   inst (a ⋅ σ) (letbody h pre post) = mkApps (inst σ h) (map (inst σ) pre ++ a :: map (inst σ) post).
 Proof.
@@ -234,6 +229,38 @@ move=> Hf HR; elim: HR ctors cs bs => [|br lb brs' lbs' Hbr _ IH] [|cdecl ctors]
     exists (g #|bcontext br| lb :: lbs''); split.
     * by constructor => //; rw -Hl; apply: (Hlb _ Hbr); rw /= Hl.
     * by rw /= Hf Hcond E' Hl.
+Qed.
+
+(** ** [let_split] (the terms with an [Llet] as code) *)
+
+Lemma let_split_inst σ t a u :
+  let_split t a u -> let_split (inst σ t) (inst σ a) (inst (⇑ σ) u).
+Proof.
+case=> {t a u} [h pre a post|na a A b args].
+- by rw let_up inst_mkApps map_app; exact: sp_arg.
+- rw !inst_mkApps /= inst_up inst_Upn1 map_map.
+  have -> : map (fun x => inst (⇑ σ) (lift0 1 x)) args = map (lift0 1) (map (inst σ) args).
+    by rw map_map; apply: map_ext => x; rw lift1_inst.
+  exact: sp_letin.
+Qed.
+
+Lemma let_split_app t a u As :
+  let_split t a u -> let_split (mkApps t As) a (mkApps u (map (lift0 1) As)).
+Proof.
+case=> {t a u} [h pre a post|na a A b args].
+- by rw -mkApps_app -letbody_app -app_assoc; exact: sp_arg.
+- by rw -!mkApps_app -map_app; exact: sp_letin.
+Qed.
+
+Lemma let_split_sred Σ σ t a u :
+  let_split t a u -> sred Σ (inst σ t) (inst (inst σ a ⋅ σ) u).
+Proof.
+case=> {t a u} [h pre a post|na a A b args].
+- by rw let_inst inst_mkApps map_app; exact: sred_refl.
+- have E : map (inst (inst σ a ⋅ σ)) (map (lift0 1) args) = map (inst σ) args.
+    by rw map_map; apply: map_ext => x; exact: inst_lift1_cons.
+  rw !inst_mkApps /= E; apply: sred_mkApps_f; rw -subst10_inst_up.
+  exact: sred_zeta.
 Qed.
 
 Section Passes.
@@ -464,15 +491,13 @@ Lemma otr_Llet_dec σ t na d b : otr Σ t (Llet na d b) ->
        otr Σ (mkApps (inst (⇑ σ) u) (map (lift0 1) As)) b' ->
        otr Σ (mkApps (inst σ t) As) (Llet na' d' b')).
 Proof.
-move/otr_Llet_inv => [h [pre [a [post [Hr [Ha Hb]]]]]].
-exists a, (letbody h pre post); split => //; split => //; split.
-- move=> As; apply: sred_mkApps_f; rw let_inst.
-  by have := sred_inst _ σ _ _ Hr; rw inst_mkApps map_app.
+move/otr_Llet_inv => [t1 [a [u [Hr [Hsp [Ha Hb]]]]]].
+exists a, u; split => //; split => //; split.
+- move=> As; apply: sred_mkApps_f.
+  exact: sred_trans (sred_inst _ σ _ _ Hr) (let_split_sred _ _ _ _ _ Hsp).
 - move=> As na' d' b' Hd Hb'.
   apply: o_red (sred_mkApps_f _ _ _ As (sred_inst _ σ _ _ Hr)) _.
-  rw inst_mkApps map_app /= -mkApps_app -app_assoc /=.
-  apply: o_let Hd _.
-  by move: Hb'; rw let_up -letbody_app.
+  exact: o_let (let_split_app _ _ _ As (let_split_inst σ _ _ _ Hsp)) Hd Hb'.
 Qed.
 
 Lemma otr_Lcase_inst σ t ci pt sc cs bs pt' sc' (g : nat -> lambda -> lambda) :

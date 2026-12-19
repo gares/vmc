@@ -67,9 +67,10 @@
     scrutinee's constructor belongs to the matched inductive type
     ([welltyped_case_ctor]). [eval] and [denote] are in [Prop] and [red]
     is in [Type], so the reduction is squashed ([∥ _ ∥]). A local
-    definition [Llet] is code for an application whose argument it binds
-    ([o_let]): its evaluation is the reduction of that argument followed by
-    the evaluation of the rest.
+    definition [Llet] is code for a term with a subterm it binds
+    ([o_let]): a [tLetIn], or an application whose argument it binds. Its
+    evaluation is the reduction of that subterm, followed by the zeta step
+    of a [tLetIn] and the evaluation of the rest ([let_split_sound]).
  *)
 
 From Stdlib Require Import List PeanoNat.
@@ -419,6 +420,51 @@ Lemma welltyped_prod_dom na A B :
 Proof.
   move=> [T /(inversion_Prod _ wfΣ) [s1 [s2 [HA _]]]].
   exact: iswelltyped (unlift_TypUniv HA).
+Qed.
+
+(** The definition of a well-typed [tLetIn] is well typed
+    ([PCUICInversion.inversion_LetIn]). *)
+Lemma welltyped_letin_def na a A b :
+  welltyped Σ Γ (tLetIn na a A b) -> welltyped Σ Γ a.
+Proof.
+  move=> [T /(inversion_LetIn _ wfΣ) [B [HA _]]].
+  exact: iswelltyped (unlift_TermTyp HA).
+Qed.
+
+(** The subterm an [Llet] binds is well typed in a well-typed term. *)
+Lemma let_split_wt σ t a u :
+  let_split t a u -> welltyped Σ Γ (subst σ 0 t) -> welltyped Σ Γ (subst σ 0 a).
+Proof.
+  case=> {t a u} [h pre a post|na a A b args]; rw subst_mkApps => /welltyped_mkApps_inv [].
+  - by move=> _; rw map_app /= => /Forall_app [_ /Forall_cons_iff []].
+  - by move=> /= /welltyped_letin_def.
+Qed.
+
+(** The evaluation of an [Llet], on the term: the bound subterm reduces
+    to [a'] (its value), which replaces the variable in the rest; nothing
+    is typed under a local definition. *)
+Lemma let_split_sound σ t a u a' :
+  let_split t a u -> welltyped Σ Γ (subst σ 0 t) -> Σ ;;; Γ |- subst σ 0 a ⇝* a' ->
+  ∥ Σ ;;; Γ |- subst σ 0 t ⇝* subst (a' :: σ) 0 u ∥ /\ welltyped Σ Γ (subst (a' :: σ) 0 u).
+Proof.
+  move=> Hsp Hwt Ha.
+  have Hl x : subst (a' :: σ) 0 (lift0 1 x) = subst σ 0 x by apply: (subst_lift_app [a']).
+  have Hls l : map (subst (a' :: σ) 0) (map (lift0 1) l) = map (subst σ 0) l.
+    by rw map_map; apply: map_ext.
+  have Hrefl ts : All2 (red Σ Γ) ts ts.
+    by elim: ts => [|t0 ts IH]; constructor => //; apply: refl_red.
+  suff Hr : ∥ Σ ;;; Γ |- subst σ 0 t ⇝* subst (a' :: σ) 0 u ∥.
+    by split => //; exact: welltyped_red Hwt Hr.
+  case: Hsp Ha {Hwt} => {t a u} [h pre a post|na a A b args] Ha; constructor.
+  - rw /letbody !subst_mkApps !map_app /= Hl lift0_p !Hls.
+    apply: red_mkApps; first exact: refl_red.
+    by apply: All2_app; [exact: Hrefl | constructor; [exact: Ha | exact: Hrefl]].
+  - rw !subst_mkApps Hls; apply: red_mkApps; last exact: Hrefl.
+    rw /=.
+    apply: (red_trans _ _ _ (tLetIn na a' (subst σ 0 A) (subst σ 1 b))).
+      by apply: red_letin => //; exact: refl_red.
+    have -> : subst (a' :: σ) 0 b = subst10 a' (subst σ 1 b) by exact: (subst_app_simpl [a'] σ 0 b).
+    by apply: red1_red; exact: red_zeta.
 Qed.
 
 End Typing.
@@ -1046,24 +1092,11 @@ Proof.
     exact: den_prod HdA Hρ Hn HB Hb.
   - (* Llet: the definition is evaluated, then the body *)
     move=> {}ρ na d b vd {}v _ IHd _ IHb t σ
-      /otr_Llet_inv [h [pre [a [post [Hs [Ea Eb]]]]]] Hρ Hwt0.
+      /otr_Llet_inv [t1 [a [u [Hs [Hsp [Ea Eb]]]]]] Hρ Hwt0.
     have [Hwt Hr0] := sred_wt _ _ _ Hs Hwt0.
-    have [_ Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) (pre ++ a :: post)).
-      by apply: welltyped_mkApps_inv; rw -subst_mkApps.
-    have Hwa : wt (subst σ 0 a).
-      by move: Hwargs; rw map_app /= => /Forall_app [_ /Forall_cons_iff []].
+    have Hwa : wt (subst σ 0 a) := let_split_wt Σ wfΣ Γ _ _ _ _ Hsp Hwt.
     have [a' [[Ha'] Hda]] := IHd _ _ Ea Hρ Hwa.
-    have E : subst (a' :: σ) 0 (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) =
-             mkApps (subst σ 0 h) (map (subst σ 0) pre ++ a' :: map (subst σ 0) post).
-      have Hl x : subst (a' :: σ) 0 (lift0 1 x) = subst σ 0 x by apply: (subst_lift_app [a']).
-      rw subst_mkApps map_app /= !map_map Hl; congr mkApps; congr app; first by apply: map_ext.
-      by congr cons; [rw lift0_p | apply: map_ext].
-    have Hred : Σ ;;; Γ |- subst σ 0 (mkApps h (pre ++ a :: post)) ⇝*
-                  mkApps (subst σ 0 h) (map (subst σ 0) pre ++ a' :: map (subst σ 0) post).
-      rw subst_mkApps map_app /=; apply: red_mkApps; first by apply: refl_red.
-      by apply: All2_app; [apply: All2_red_refl | constructor => //; apply: All2_red_refl].
-    have Hwb := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-    rw -E in Hred Hwb.
+    have [[Hred] Hwb] := let_split_sound Σ wfΣ Γ _ _ _ _ _ Hsp Hwt Ha'.
     have [t' [[Ht'] Hd]] := IHb _ _ Eb (Forall2_cons _ _ Hda Hρ) Hwb.
     exists t'; split => //; apply: red_sq_trans Hr0 _.
     by constructor; apply: red_trans Hred Ht'.

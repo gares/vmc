@@ -1,4 +1,4 @@
-# difftest results (2026-12-18)
+# difftest results (2026-12-19)
 
 `scripts/difftest.sh` (all of `tools/difftest/corpus/*.v`): the extracted
 compiler model and optimiser against Rocq's `Vmbytegen`/`Vmemitcodes` and
@@ -14,20 +14,22 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 | `Tests.v` | 24 | 24 | 0 | **0** | 24 (7) | 0 | 0 |
 | `TestSuite.v` | 31 | 31 | 0 | **0** | 31 (4) | 0 | 0 |
 | `Types.v` | 37 | 36 | 1 | **0** | 36 (2) | 1 | 0 |
-| `Lets.v` | 63 | 63 | 0 | **0** | 63 (26) | 0 | 9 |
+| `Lets.v` | 78 | 78 | 0 | **0** | 78 (30) | 0 | 9 |
 | `Fix.v` | 44 | 44 | 0 | **0** | 44 (4) | 0 | 0 |
 | `Consts.v` | 28 | 28 | 0 | **0** | 28 (11) | 0 | 0 |
 | `Proj.v` | 16 | 16 | 0 | **0** | 16 (0) | 0 | 0 |
 | `BigTags.v` | 38 | 38 | 0 | **0** | 38 (1) | 0 | 0 |
-| `CoFix.v` | 60 | 60 | 0 | **0** | 60 (1) | 0 | 0 |
-| **Total** | **341** | **340** | **1** | **0** | 340 (56) | 1 | 9 |
+| `CoFix.v` | 62 | 62 | 0 | **0** | 62 (1) | 0 | 0 |
+| **Total** | **358** | **357** | **1** | **0** | 357 (60) | 1 | 9 |
 
-## The model's own translation of cofixpoints (`[translation]`)
+## The model's own translation of cofixpoints and lets (`[translation]`)
 
 The test above compiles genlambda's lambda term, whose cofixpoint bodies
-Rocq has already eta-expanded (`Reduction.eta_expand`). For every term
-with a cofixpoint, the plugin (`trdiff.ml`) also quotes the unexpanded
-term to PCUIC (`tCoFix`, each `rarg` the number of products of the type,
+Rocq has already eta-expanded (`Reduction.eta_expand`), whose lets are
+already `Llet` and whose constants already have their masks. For every term
+with a cofixpoint or a `let`, itself or in the body of a transparent
+constant it names (transitively), the plugin (`trdiff.ml`) also quotes the
+unexpanded term to PCUIC (`tLetIn`; `tCoFix`, each `rarg` the number of products of the type,
 as MetaRocq's quoter sets it), runs the extracted `vm_code_of_term`
 (`Translate.lambda_of_term`, with its syntactic `eta_expand_syn`, and the
 optimisation passes) and compares the model's code with Rocq's. A
@@ -36,10 +38,26 @@ difference is `KNOWN` when, for a cofixpoint of the term, Rocq's
 plugin's port of `eta_expand_syn`: the `whd_all` deviation documented in
 the `tCoFix` case of `theories/Lambda/Translate.v`; any other difference
 is a `DIFF` (a failure), as is a `None` of the translation on a term whose
-cofixpoints satisfy `cofix_eta_ok`.
+cofixpoints satisfy `cofix_eta_ok`. A term that names a constant marked
+`Register Inline` is outside the fragment.
 
-**`CoFix.v`: 57 terms with a cofixpoint, 44 EXACT, 8 outside the
-fragment, 5 KNOWN, 0 DIFF.** Mutation check: swapping the first two
+| Corpus | Terms with a cofixpoint or a let | EXACT | OUTSIDE | KNOWN | DIFF |
+|---|---|---|---|---|---|
+| `CoFix.v` | 59 | 46 | 7 | 6 | **0** |
+| `Lets.v` | 57 | 57 | 0 | 0 | **0** |
+| `Fix.v` | 9 | 9 | 0 | 0 | **0** |
+| `Consts.v` | 3 | 1 | 2 (`Register Inline`) | 0 | **0** |
+| `Proj.v` | 1 | 1 | 0 | 0 | **0** |
+| `TestSuite.v` | 1 | 1 | 0 | 0 | **0** |
+| **Total** | **130** | **115** | **9** | **6** | **0** |
+
+Constants are printed by their canonical name on both sides, as MetaRocq
+quotes them: a constant included by a module has several user names
+(`BinPos.Pos.pred_double` is `PosDef.Pos.pred_double`, met in `Pmul`), and
+Rocq's relocation keeps the one the term uses.
+
+**`CoFix.v`: 59 terms with a cofixpoint or a let, 46 EXACT, 7 outside the
+fragment, 6 KNOWN, 0 DIFF.** Mutation check: swapping the first two
 bodies of every block of the model's term (in `trdiff.ml`) gives 7 DIFF
 (the mutual blocks that are not KNOWN) and the run fails; a `KNOWN` term
 hides any other difference in that term (here `cofix_mutual_redex`).
@@ -79,7 +97,9 @@ hides any other difference in that term (here `cofix_mutual_redex`).
 | `cofix_eta_0` | EXACT |  |
 | `cofix_eta_1` | EXACT |  |
 | `cofix_eta_rec` | EXACT | missing lambda behind a `match` on a variable: `whd_all` is the identity there |
-| `cofix_eta_let` | outside the fragment | a let-in in the body: `tLetIn` is not quoted (not translated, Translate.v) |
+| `cofix_eta_let` | KNOWN (`whd_all` deviation) | body `fun n => let k := S n in fun m => ...`: `whd_all` substitutes the let and finds the second lambda; the model keeps the let and eta-expands it |
+| `cofix_let_field` | EXACT | lets in the arguments of a constructor, which `whd_all` does not reduce |
+| `cofix_let_branch` | EXACT | a let in a branch of a match on a variable, which `whd_all` does not reduce |
 | `cofix_eta_mutual` | EXACT |  |
 | `cofix_const_type` | outside the fragment | type a constant (`sfun`, `sfun2`): not syntactic products (`cofix_eta_ok`) |
 | `cofix_const_type_arg` | outside the fragment | type a constant (`sfun`, `sfun2`): not syntactic products (`cofix_eta_ok`) |
@@ -127,7 +147,7 @@ type).
 
 ## What the new terms cover
 
-- **`CoFix.v`, 60 terms, all EXACT (cofixpoints, `Lcofix`):** cofixpoints
+- **`CoFix.v`, 62 terms, all EXACT (cofixpoints, `Lcofix`):** cofixpoints
   without and with arguments, mutual blocks (each start function, blocks
   mixing cofixpoints with and without arguments), free variables of the
   bodies and of the types (closed and open terms), cofixpoints applied,
@@ -163,7 +183,14 @@ type).
   of open terms (accumulators: the `ATOM_PROJ_TAG` atom at run time), nested
   projections, projections as arguments, in tail position, of matches, in
   lets and in a fixpoint body.
-- **`Lets.v`, 25 new terms, all EXACT:**
+- **`Lets.v`, 15 terms for the translation of `tLetIn`, all EXACT (also in
+  `[translation]`):** lets in the type of a fixpoint, in the domain and the
+  codomain of a product, in nested fixpoints, applied to arguments under a
+  let, bound to a function; constants whose body has a let (applied,
+  with an argument erased by the mask, an alias behind a let, through
+  another constant); the body of `Pmul` of Stdlib's
+  `setoid_ring/Ring_polynom.v`.
+- **`Lets.v`, 25 older terms, all EXACT:**
   - lets whose definition is a closure, a match, a fixpoint, a type or a
     sort;
   - lets in fixpoint bodies, in branches and in scrutinees;
@@ -191,7 +218,7 @@ verified C.
 ## Conversion difftest (`scripts/convdiff.sh`)
 
 Rocq's `Vconv` against the executable conversion model (`ConvFun.v`), on
-the switch's Rocq 9.3.1 (2026-12-18). Every pair `t1 with t2` is tested for
+the switch's Rocq 9.3.1 (2026-12-19). Every pair `t1 with t2` is tested for
 both conversion problems: CONV (`Vconv.vm_conv_gen CONV` against the model
 with `Conv`) and CUMUL (`t1 <= t2`: `Vconv.vm_conv_gen CUMUL` against the
 model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems.
@@ -200,31 +227,31 @@ CONV:
 
 | Corpus | Pairs | AGREE (conv., not conv.; flagged) | KNOWN | SKIP | DISAGREE |
 |---|---|---|---|---|---|
-| `ConvPairs.v` | 85 | 84 (53, 31; 3) | 0 | 1 | **0** |
+| `ConvPairs.v` | 109 | 109 (72, 37; 3) | 0 | 0 | **0** |
 | `FixPairs.v` | 24 | 23 (16, 7; 0) | 1 | 0 | **0** |
 | `ProjPairs.v` | 11 | 11 (7, 4; 1) | 0 | 0 | **0** |
 | `ConstPairs.v` | 16 | 16 (11, 5; 0) | 0 | 0 | **0** |
 | `CumulPairs.v` | 91 | 91 (6, 85; 3) | 0 | 0 | **0** |
 | `BigPairs.v` | 84 | 84 (40, 44; 0) | 0 | 0 | **0** |
 | `CoFixPairs.v` | 53 | 52 (30, 22; 3) | 0 | 1 | **0** |
-| **Total** | **364** | **361** (163, 198; 10) | **1** | **2** | **0** |
+| **Total** | **388** | **386** (182, 204; 10) | **1** | **1** | **0** |
 
 CUMUL:
 
 | Corpus | Pairs | AGREE (conv., not conv.; flagged) | KNOWN | SKIP | DISAGREE |
 |---|---|---|---|---|---|
-| `ConvPairs.v` | 85 | 84 (54, 30; 3) | 0 | 1 | **0** |
+| `ConvPairs.v` | 109 | 109 (74, 35; 3) | 0 | 0 | **0** |
 | `FixPairs.v` | 24 | 23 (16, 7; 0) | 1 | 0 | **0** |
 | `ProjPairs.v` | 11 | 11 (7, 4; 1) | 0 | 0 | **0** |
 | `ConstPairs.v` | 16 | 16 (11, 5; 0) | 0 | 0 | **0** |
 | `CumulPairs.v` | 91 | 91 (31, 60; 3) | 0 | 0 | **0** |
 | `BigPairs.v` | 84 | 84 (40, 44; 0) | 0 | 0 | **0** |
 | `CoFixPairs.v` | 53 | 52 (31, 21; 3) | 0 | 1 | **0** |
-| **Total** | **364** | **361** (190, 171; 10) | **1** | **2** | **0** |
+| **Total** | **388** | **386** (210, 176; 10) | **1** | **1** | **0** |
 
 - The four older files give the same verdicts for CONV as before the
   conversion problem was added. For CUMUL they give the same answers as
-  for CONV, except `ne_sort_set_univ` of `ConvPairs.v` (`Set` against
+  for CONV, except `let_sort_cumul` and `ne_sort_set_univ` of `ConvPairs.v` (`Set` against
   `Type@{u}`: not convertible for CONV, accepted for CUMUL).
 - `CumulPairs.v` (91 pairs). The model takes the comparison of sorts as a
   parameter, which the plugin instantiates with the kernel's check for the
@@ -294,8 +321,15 @@ CUMUL:
   compared by name and stack, an erased argument, eta on an axiom; and
   different axioms, different arguments, axioms or opaque constants
   against values) all AGREE; `skip_const` of `ConvPairs.v` (`Nat.add 1 1`
-  against `2`), formerly SKIP, AGREEs (convertible). The remaining SKIP is
-  `skip_let` (`tLetIn`).
+  against `2`), formerly SKIP, AGREEs (convertible).
+
+- Local definitions (`tLetIn`, 25 pairs of `ConvPairs.v`, `let_*`): a let
+  against its zeta-reduct, a beta-redex or the same lets in another order;
+  in a branch, a return type, the body and the type of a fixpoint, a
+  product, a scrutinee, the body of a constant (also with an erased
+  argument); and pairs that differ in the definition or the body of a let.
+  All AGREE: 19 convertible and 6 not for CONV, 20 and 5 for CUMUL
+  (`let_sort_cumul`: `let s := Set in s` against `Type@{u}`).
 
 - The 3 `KNOWN` pairs of `ConvPairs.v` at 9.3.0 (`big_ext_bug`,
   `big_ext_bug_245`, `big_small_tag`: 9.3.0's `Vmvalues.branch_arg` on

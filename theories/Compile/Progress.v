@@ -1230,34 +1230,18 @@ apply: wrong_all_mut.
   move=> ρ dom codom Hw _ t σ /otr_Lprod_inv_body [na [A [B [ids [b [Hs [EA [Ec _]]]]]]]] *.
   by subst codom; inversion Hw.
 - (* the definition of a let *)
-  move=> ρ na d b _ IH t σ /otr_Llet_inv [h [pre [a [post [Hs [Ea Eb]]]]]] Hρ Hwt0
+  move=> ρ na d b _ IH t σ /otr_Llet_inv [t1 [a [u [Hs [Hsp [Ea Eb]]]]]] Hρ Hwt0
     /= /andP [Hcd _] Hc Hf.
   have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
-  have [_ Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) (pre ++ a :: post)).
-    by apply: welltyped_mkApps_inv; rw -subst_mkApps.
-  have Hwa : wt (subst σ 0 a).
-    by move: Hwargs; rw map_app /= => /Forall_app [_ /Forall_cons_iff []].
+  have Hwa : wt (subst σ 0 a) := let_split_wt Σ wfΣ Γ _ _ _ _ Hsp Hwt.
   exact: IH _ _ Ea Hρ Hwa Hcd Hc Hf.
 - (* the body of a let *)
-  move=> ρ na d b vd Hd _ IH t σ /otr_Llet_inv [h [pre [a [post [Hs [Ea Eb]]]]]] Hρ Hwt0
+  move=> ρ na d b vd Hd _ IH t σ /otr_Llet_inv [t1 [a [u [Hs [Hsp [Ea Eb]]]]]] Hρ Hwt0
     /= /andP [Hcd Hcb] Hc Hf.
   have [Hwt _] := sred_wt Σ wfΣ Γ _ _ _ Hs Hwt0.
-  have [_ Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) (pre ++ a :: post)).
-    by apply: welltyped_mkApps_inv; rw -subst_mkApps.
-  have Hwa : wt (subst σ 0 a).
-    by move: Hwargs; rw map_app /= => /Forall_app [_ /Forall_cons_iff []].
+  have Hwa : wt (subst σ 0 a) := let_split_wt Σ wfΣ Γ _ _ _ _ Hsp Hwt.
   have [[a' [[Ha'] Hda]] [Hcv Hfv]] := ok_facts _ _ _ _ _ Hd Ea Hρ Hwa Hc Hcd Hf.
-  have E : subst (a' :: σ) 0 (mkApps (lift0 1 h) (map (lift0 1) pre ++ tRel 0 :: map (lift0 1) post)) =
-           mkApps (subst σ 0 h) (map (subst σ 0) pre ++ a' :: map (subst σ 0) post).
-    have Hl x : subst (a' :: σ) 0 (lift0 1 x) = subst σ 0 x by apply: (subst_lift_app [a']).
-    rw subst_mkApps map_app /= !map_map Hl; congr mkApps; congr app; first by apply: map_ext.
-    by congr cons; [rw lift0_p | apply: map_ext].
-  have Hred : Σ ;;; Γ |- subst σ 0 (mkApps h (pre ++ a :: post)) ⇝*
-                mkApps (subst σ 0 h) (map (subst σ 0) pre ++ a' :: map (subst σ 0) post).
-    rw subst_mkApps map_app /=; apply: red_mkApps; first by apply: refl_red.
-    by apply: All2_app; [apply: All2_red_refl | constructor => //; apply: All2_red_refl].
-  have Hwb := welltyped_red _ wfΣ _ _ _ Hwt (sq Hred).
-  rw -E in Hwb.
+  have [_ Hwb] := let_split_sound Σ wfΣ Γ _ _ _ _ _ Hsp Hwt Ha'.
   by apply: IH _ _ Eb (Forall2_cons _ _ Hda Hρ) Hwb Hcb _ _ => /=; rw ?Hcv ?Hfv.
 - (* the argument of a projection *)
   move=> ρ p c _ IH t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0 /= Hpc Hc Hf.

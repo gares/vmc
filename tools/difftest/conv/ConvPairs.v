@@ -130,9 +130,47 @@ VMCConv "illtyped_param" (fun x : list nat => match x with nil => 0 | _ => 1 end
   with (fun x : list bool => match x with nil => 0 | _ => 1 end).
 VMCConv "illtyped_domain" (fun x : nat => O) with (fun x : bool => O).
 
-(** * Outside the fragment (fixpoints: tools/difftest/conv/FixPairs.v) *)
+(** * Local definitions ([tLetIn], translated as [Llet]) *)
+
+Definition sq (n : nat) : nat * nat := let m := S n in (m, m).
+Definition sq_unused (a b : nat) : nat * nat := let m := S a in (m, m).
+VMCConv "let_zeta" (let x := 1 in x) with 1.
+VMCConv "let_zeta_twice" (let x := 1 in let y := S x in (x, y)) with (1, 2).
+VMCConv "let_under_lambda" (fun n : nat => let m := S n in (m, m)) with (fun n : nat => (S n, S n)).
+VMCConv "let_order" (fun n : nat => let a := S n in let b := S a in (a, b))
+  with (fun n : nat => let b := S (S n) in let a := S n in (a, b)).
+VMCConv "let_beta" (fun n : nat => let m := S n in (m, m)) with (fun n : nat => (fun m => (m, m)) (S n)).
+VMCConv "let_fun" (let f := fun x : nat => S x in fun y => f (f y)) with (fun y : nat => S (S y)).
+VMCConv "let_applied" ((let x := 2 in fun y z : nat => (x, y, z)) 3) with (fun z : nat => (2, 3, z)).
+VMCConv "let_scrutinee" (match (let x := S 1 in (x, 0)) with (a, b) => (b, a) end) with (0, 2).
+VMCConv "let_in_branch" (fun b : bool => match b with true => let x := 1 in (x, x) | false => (0, 0) end)
+  with (fun b : bool => match b with true => (1, 1) | false => (0, 0) end).
+VMCConv "let_in_return_type"
+  (fun b : bool => match b return (let T := nat in T) with true => 0 | false => 1 end)
+  with (fun b : bool => match b return nat with true => 0 | false => 1 end).
+VMCConv "let_in_fix"
+  (fix f (n : nat) : nat := match n with 0 => 0 | S k => let r := f k in S (S r) end)
+  with (fix f (n : nat) : nat := match n with 0 => 0 | S k => S (S (f k)) end).
+VMCConv "let_in_fix_type"
+  (fix f (n : nat) : (let T := nat in T -> T) := match n with 0 => fun x => x | S k => f k end)
+  with (fix f (n : nat) : nat -> nat := match n with 0 => fun x => x | S k => f k end).
+VMCConv "let_type" (let T := nat in T -> T) with (nat -> nat).
+VMCConv "let_prod_codomain" (forall n : nat, let m := S n in m = m) with (forall n : nat, S n = S n).
+VMCConv "let_sort" (let s := Set in s -> s) with (Set -> Set).
+VMCConv "let_const" (sq 1) with (2, 2).
+VMCConv "let_const_open" (fun n : nat => sq n) with (fun n : nat => (S n, S n)).
+VMCConv "let_const_mask" (sq_unused 1 5) with (sq 1).
+VMCConv "let_const_stuck" (fun n : nat => sq_unused n n) with (fun n : nat => sq_unused n 0).
+VMCConv "let_diff_def" (let x := 1 in (x, x)) with (let x := 2 in (x, x)).
+VMCConv "let_diff_body" (fun n : nat => let m := S n in (m, n)) with (fun n : nat => let m := S n in (n, m)).
+VMCConv "let_diff_branch" (fun b : bool => match b with true => let x := 1 in x | false => 0 end)
+  with (fun b : bool => match b with true => let x := 2 in x | false => 0 end).
+VMCConv "let_diff_type" (forall n : nat, let m := S n in m = m) with (forall n : nat, let m := n in m = m).
+VMCConv "let_diff_const" (fun n : nat => sq n) with (fun n : nat => sq (S n)).
+VMCConv "let_sort_cumul" (let s := Set in s) with Type@{u}.
+
+(** * Constants (more in ConstPairs.v) *)
 VMCConv "skip_const" (Nat.add 1 1) with 2.
-VMCConv "skip_let" (let x := 1 in x) with 1.
 
 (** * Extended constructor tags (rocq-prover/rocq#22760)
 

@@ -1,6 +1,6 @@
 (* Commands of the differential tests (README.setup.md): compare the
    compiler model with Rocq's bytecode compiler on a term (VMCDiff...; on
-   a term with a cofixpoint, also the model's own translation of it,
+   a term with a cofixpoint or a let, also the model's own translation of it,
    trdiff.ml), and
    the conversion test model with Rocq's Vconv on a pair of terms
    (VMCConv...). *)

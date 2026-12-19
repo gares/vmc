@@ -232,9 +232,15 @@ let rec sv_string (v : Obj.t) =
 
 let sort_string s = Pp.string_of_ppcmds (Sorts.raw_pr s)
 
+(* A constant by its canonical name, as MetaRocq quotes it
+   ([Constant.canonical], ast_quoter.ml): a constant that a module includes
+   has several user names ([BinPos.Pos.pred_double] is
+   [PosDef.Pos.pred_double]) and is one constant of the model. *)
+let constant_string (c : Constant.t) = KerName.to_string (Constant.canonical c)
+
 let real_reloc_string env tp_reloc = function
   | SReloc_Const_ind ind -> "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive env ind)
-  | SReloc_getglobal c -> "global " ^ Constant.to_string c
+  | SReloc_getglobal c -> "global " ^ constant_string c
   | SReloc_indirect i ->
     match tp_reloc.(i) with
     | SReloc_Const_b0 t -> "b0 " ^ string_of_int t
@@ -495,7 +501,7 @@ let model_compile ctx (lam : M.lambda) : compiled =
     | M.Reloc_const (M.Const_val c) -> "val " ^ sconst_string c
     | M.Reloc_getglobal (_, kn) ->
       let k = int_of_string (string_of_bytestring kn) in
-      "global " ^ Constant.to_string (List.nth ctx.consts k) in
+      "global " ^ constant_string (List.nth ctx.consts k) in
   let relocs = Array.of_list (List.map reloc_string relocs) in
   let slot p =
     let id = words.(p) in

@@ -3,7 +3,9 @@
     ([simplify], [remove_let]), whose port (theories/Lambda/Optimize.v) the
     plugin compares with OCaml's on every term of the corpus; shared
     relocations (equal values, sorts, inductive types, annotations).
-    Constants are in Consts.v.
+    Constants are in Consts.v. Every term with a [let] is also translated
+    by the model itself (Translate.v: [tLetIn] is [Llet]) and the code is
+    compared with Rocq's ([translation] lines, trdiff.ml).
 
     The last group are the terms for which [remove_let] produces an [Llet]
     whose definition is a variable: their code contains a
@@ -134,5 +136,50 @@ VMCDiff "letvar_lam" (fun a : nat => let x := S a in let y := (let z := 0 in x) 
 VMCDiff "letvar_far" (let x := true in let x' := false in
   let y := (let z := 0 in x) in let w := (let z := 0 in x) in let v := (let z := 0 in x) in
   (x, y, w, v, x')).
+
+(** The model's own translation of [let], where nothing else in the corpus
+    has one: the type of a fixpoint, the domain and the codomain of a
+    product, the body of a nested fixpoint (the shape of [Pmul] of
+    setoid_ring), a let applied to arguments under a let, a let-bound
+    function used as an argument. *)
+VMCDiff "let_in_fix_type" (fix f (n : nat) : (let T := nat in T -> T) :=
+  match n with 0 => fun x => x | S k => fun x => f k (S x) end).
+VMCDiff "let_in_prod" (forall x : (let T := nat in T), let y := S x in y = y).
+VMCDiff "let_in_nested_fix" (fix f (n m : nat) {struct n} : nat :=
+  match n with
+  | 0 => m
+  | S k => let r := f k m in
+           (fix g (p : nat) : nat := match p with 0 => r | S q => let s := g q in f k (s + r) end) m
+  end).
+VMCDiffOpen 2 "let_let_app" (fun (a : nat) (h : nat -> nat -> nat) =>
+  (let x := S a in let y := S x in fun z t : nat => h (h x y) (h z t)) (S a) a).
+VMCDiffOpen 1 "let_fun_arg" (fun h : (nat -> nat) -> nat =>
+  let f := fun x : nat => S x in h f + h f).
+VMCDiffOpen 1 "let_stuck_branches" (fun b : bool =>
+  (match b with true => let x := 1 in fun y : nat => (x, y, x) | false => fun y => (y, y, y) end) 2).
+VMCDiffOpen 1 "let_shadow" (fun x : nat => let x := S x in let x := S x in (x, x)).
+
+(** Constants whose body has a [let]: the body is compiled, with the mask
+    of its unused parameters ([Ctable.ccode]); an argument the body does
+    not use is erased, a parameter used only in the definition of a let
+    that is kept is not. *)
+Definition c_let (n : nat) : nat * nat := let m := S n in (m, m).
+Definition c_let_unused (a b : nat) : nat * nat := let m := S a in (m, m).
+Definition c_let_dropped (a b : nat) : nat := let m := S a in b.
+Definition c_let_value : nat * nat := let x := 0 in (x, x).
+Definition c_let_alias : nat -> nat * nat := let f := c_let in f.
+Definition c_calls_let (a b : nat) : nat * nat := c_let_unused (S b) a.
+VMCDiff "const_body_let" c_let.
+VMCDiffOpen 1 "const_body_let_app" (fun n : nat => c_let (S n)).
+VMCDiffOpen 1 "const_body_let_mask" (fun n : nat => c_let_unused n (S n)).
+VMCDiffOpen 1 "const_body_let_mask_def" (fun n : nat => c_let_dropped (S n) n).
+VMCDiffOpen 1 "const_body_let_value" (fun n : nat => (c_let_value, n)).
+VMCDiffOpen 1 "const_body_let_alias" (fun n : nat => c_let_alias (S n)).
+VMCDiffOpen 1 "const_body_let_trans" (fun n : nat => c_calls_let n (S n)).
+
+(** The body of [Pmul] of Stdlib's setoid_ring, which has lets inside a
+    fixpoint and calls other constants. *)
+From Stdlib Require Import Ring_polynom.
+VMCDiff "stdlib_Pmul" ltac:(let x := eval cbv delta [Pmul] in @Pmul in exact x).
 
 VMCDiffSummary.

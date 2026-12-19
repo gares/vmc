@@ -45,7 +45,7 @@
                    arity 0 (GRAB -1); Rocq 9.3.0 and 9.3.1 (9.4's genlambda
                    eta-expands the bodies, PR #22661);
    - [SKIP]        a term is outside the fragment (primitive values,
-                   let-in, casts, universe polymorphism, a cofixpoint
+                   casts, universe polymorphism, a cofixpoint
                    outside [Translate.cofix_eta_ok], ...), with the
                    reason;
    - [DISAGREE]    anything else: an unexplained difference. *)
@@ -128,7 +128,7 @@ let rec register_const q (c : Names.Constant.t) : M.kername =
       | Undef _ | OpaqueDef _ -> None
       | Primitive _ -> raise (Outside "primitive constant")
       | Symbol _ -> raise (Outside "symbol") in
-    let kn = (M.MPfile [], bytestring (Names.Constant.to_string c)) in
+    let kn = (M.MPfile [], bytestring (constant_string c)) in
     q.qconsts <- q.qconsts @ [c, kn, body];
     kn
 
@@ -152,7 +152,7 @@ and quote q (c : Constr.t) : M.term0 =
     M.vm_case ind (nat_of_int ci.ci_npar) (List.map (quote q) (Array.to_list params))
       (anons nas) (quote q ret) (quote q d)
       (List.map (fun (bnas, b) -> anons bnas, quote q b) (Array.to_list brs))
-  | LetIn _ -> raise (Outside "let-in (tLetIn is not translated, Translate.v)")
+  | LetIn (_, d, t, b) -> M.TLetIn (anon, quote q d, quote q t, quote q b)
   | Cast _ -> raise (Outside "cast")
   | Const (c, u) ->
     if not (UVars.Instance.is_empty u) then raise (Outside "constant with a universe instance");
