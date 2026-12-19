@@ -38,8 +38,9 @@
       ACCUMULATE), the roots [sd_gdp] ([rocq_global_data], [rocq_atom_tbl]), and the
       positions of vm.ml's code fragments [stop] ([sd_stop]) and
       [popstop_code n] ([sd_popstop n]; [None] when the side has no such
-      fragment), which the real VM allocates outside the program
-      ([Reentry.stop_at], [Reentry.popstop_at]).
+      fragment), which the real VM allocates outside the program and the
+      code image has at its end ([Emit.static_code], [Reentry.stop_at],
+      [Reentry.popstop_at]).
     - The OCaml payloads ([odec]): the VM never inspects the payload of an
       atom ([Aid key], [Aind ind], [Asort s]); [vconv.ml] does. [dec_rel],
       [dec_const], [dec_ind], [dec_sort] read the payload word of an atom

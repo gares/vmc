@@ -524,12 +524,13 @@ Lemma compile_program_tailcall lam i a k :
 Proof. rw /compile_program. case: to_memory => code relocs /=. exact: globals_tailcall. Qed.
 
 (** The code image of a compiled program has the ACCUMULATE that
-    [prog_acc] asks for: [Emit.static_code], at its end. *)
+    [prog_acc] asks for: the last word of [Emit.static_code]. *)
 Lemma compile_program_acc lam (P := compile_program ge lam) :
   Model.operand (pg_code P) (accumulate_pos P) =
     Some (Z.of_nat (Opcodes.opcode_number Opcodes.ACCUMULATE)).
 Proof.
 rw /P /accumulate_pos /compile_program. case: to_memory => code relocs /=.
+rw /static_code app_assoc; move: (code ++ _) => {}code.
 rw -VMC.Refine.Sim.fetch_operand /Machine.fetch length_app /=.
 case: Z.ltb_spec => ?; first lia.
 have -> : Z.to_nat (Z.of_nat (length code + 1) - 1) = length code by lia.

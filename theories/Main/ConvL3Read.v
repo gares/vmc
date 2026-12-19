@@ -22,7 +22,9 @@
       memoise forced cofixpoints in place.
     - [side_ok]: the hypotheses on a side: the code facts of the
       refinement ([prog_acc], [prog_int32]), vm.ml's code fragments
-      ([stop_at], [popstop_at], as in Main/Reentry.v), the OCaml payloads
+      ([stop_at], [popstop_at], as in Main/Reentry.v; they are in the code
+      image, at [Emit.stop_pos] and [Emit.popstop_pos], Main/Popstop.v),
+      the OCaml payloads
       of atoms read as the L1 atoms the foreign words stand for
       ([so_rel_key], [so_rel_fw], [so_ind], [so_sort]; the payload of a
       constant's atom, OCaml's [ConstKey kn], never decodes as a

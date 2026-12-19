@@ -370,21 +370,59 @@ Definition globals (ge : glob_env) (relocs : list reloc_info) : list value :=
     closure whose fields from 2 on hold the values of [cp_fv], in order.
     With [ge_link env = []] it is the code of [lam] alone.
 
-    The image ends with [static_code], the code of the C global
-    [accumulate] (rocq_fix_code.c, [init_static]): one ACCUMULATE. In the
-    VM it is a separate array; the memory model has one code array, so it
-    is put after the code of the program, where no label points. *)
-Definition static_code : list Z := [op ACCUMULATE].
+    The image ends with [static_code N], code that the VM allocates outside
+    any program and that the model puts after the code of the program,
+    where no label points, because it has one code memory:
+    - the fragments [popstop_code n] of vm.ml:14-29, [POP n; STOP]
+      ([rocq_pushpop], rocq_fix_code.c:79-99; STOP alone for [n = 0], the
+      fragment [stop]). A re-entry of the conversion test on the branches
+      of a stuck match not in tail position returns through
+      [popstop_code n], with [n] the size of the stack the match saved.
+      The VM allocates them on demand; the image has those the program can
+      need, for [n] from 0 to [N], the largest size operand of its
+      MAKESWITCHBLOCKs ([max_saved]; Main/Popstop.v proves that it is
+      enough);
+    - the code of the C global [accumulate] (rocq_fix_code.c,
+      [init_static]): one ACCUMULATE, the last word. *)
+Definition popstop_frag (n : nat) : list Z :=
+  match n with
+  | O => [op STOP]
+  | S _ => [op POP; Z.of_nat n; op STOP]
+  end.
+
+Definition popstop_frags (N : nat) : list Z := concat (map popstop_frag (seq 0 (S N))).
+
+Definition static_code (N : nat) : list Z := popstop_frags N ++ [op ACCUMULATE].
+
+(** The number of stack words an instruction saves in a blocked match. *)
+Definition saved_size (i : instruction) : nat :=
+  match i with Kmakeswitchblock _ _ _ sz => sz | _ => O end.
+
+Definition max_saved (segments : list bytecodes) : nat :=
+  list_max (map saved_size (concat segments)).
 
 Record program := mk_program {
   pg_fv : list fv_elem;
   pg_code : list Z;
-  pg_globals : list value }.
+  pg_globals : list value;
+  pg_popstop : nat   (* the last [n] with a [popstop_code n] in the image *) }.
 
 Definition compile_program (env : glob_env) (lam : lambda) : program :=
   let cp := compile env lam in
   let '(code, relocs) := to_memory (image_segments env lam) in
-  mk_program (cp_fv cp) (code ++ static_code) (globals env relocs).
+  let N := max_saved (image_segments env lam) in
+  mk_program (cp_fv cp) (code ++ static_code N) (globals env relocs) N.
 
 (** The position of [accumulate] in the code image. *)
 Definition accumulate_pos (P : program) : Z := Z.of_nat (length (pg_code P)) - 1.
+
+(** The positions of [stop] and of [popstop_code n] in the code image;
+    [None] if the image does not have the fragment. *)
+Definition stop_pos (P : program) : Z := accumulate_pos P - (3 * Z.of_nat (pg_popstop P) + 1).
+
+(** The position of the fragment [n] from that of the fragment 0. *)
+Definition popstop_ofs (n : nat) : Z :=
+  match n with O => 0 | S m => 3 * Z.of_nat m + 1 end.
+
+Definition popstop_pos (P : program) (n : nat) : option Z :=
+  if (n <=? pg_popstop P)%nat then Some (stop_pos P + popstop_ofs n) else None.

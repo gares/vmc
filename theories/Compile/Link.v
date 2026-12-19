@@ -241,7 +241,7 @@ Definition load_vals (fuel : nat) (ge0 : glob_env) (tab : ctab) (lam : lambda)
     : list (kername * value) :=
   let ge := link_env ge0 tab [] in
   let '(code, relocs) := to_memory (image_segments ge lam) in
-  load_from fuel ge0 tab (code ++ static_code) relocs
+  load_from fuel ge0 tab (code ++ static_code (max_saved (image_segments ge lam))) relocs
     (combine (map fst (links tab)) (image_starts ge lam)) [].
 
 (** ** The checks *)
@@ -302,7 +302,7 @@ Definition no_foreign (v : value) : bool :=
 Definition link_check (efuel fuel : nat) (ge0 : glob_env) (tab : ctab)
     (vals : list (kername * value)) (n : nat) (lam : lambda) : bool :=
   let ge := link_env ge0 tab vals in
-  let sts := starts 0 (prog_wins ge lam) in
+  let sts := image_bounds ge lam in
   wf_lam n lam &&
   forallb (fun kb => wf_lam 0 kb.2 && wf_branches kb.2) (links tab) &&
   forallb (fun kv => no_foreign kv.2 && CodeBound.vb (fun q => existsb (Z.eqb q) sts) kv.2) vals &&
@@ -445,7 +445,7 @@ move=> Hwf Hwfl Hlk Hax Hev Hr P.
 have Hpl : placed ge (pg_code P) (pg_globals P) (prog_lpos ge lam) 0 (prog_items ge lam).
 { rw /P /compile_program; case Em: to_memory => [code relocs] /=.
   have := image_placed ge lam ak _ _ _ Hwf Hwfl Em.
-  exact: placed_prefix (ex_intro _ static_code erefl) (prefix_refl _). }
+  exact: placed_prefix (ex_intro _ (static_code _) erefl) (prefix_refl _). }
 move: Hpl; rw prog_items_app => /placed_app [_]; rw Z.add_0_l => /link_starts_placed Hpl.
 have H0 : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (before G []) [].
 { move=> kn; split; first by move=> m b; rw /before; case: (G kn) => [[? ?|?|]|].
