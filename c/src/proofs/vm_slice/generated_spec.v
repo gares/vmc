@@ -169,8 +169,8 @@ Section spec.
 
   (* Specifications for function [step_ACC]. *)
   Definition type_of_step_ACC  :=
-    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat⌝)
-      → ∃ (n, w) : Z * word, (void); (p ◁ₗ (((L, pc0 + 1, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) stk w e x h)) ∗ ⌜vl_prog L !! Z.to_nat pc0 = Some n⌝ ∗ ⌜0 ≤ n⌝ ∗ ⌜stk !! Z.to_nat n = Some w⌝ ∗ ⌜handler (vl_prog L) ACC (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)⌝.
+    fn(∀ (L, pc0, stk, a, e, x, h, p) : vmlay * Z * (list word) * word * word * Z * (gmap blk block) * loc; (p @ (&own (((L, pc0, stk, a, e, x)) @ (vm_state)))); (vm_mem L (St pc0 stk a e x h)) ∗ ⌜∃ n, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧ (truncn n < length stk)%nat⌝)
+      → ∃ (n, w) : Z * word, (void); (p ◁ₗ (((L, pc0 + 1, stk, w, e, x)) @ (vm_state))) ∗ (vm_mem L (St (pc0 + 1) stk w e x h)) ∗ ⌜vl_operand L pc0 = Some n⌝ ∗ ⌜0 ≤ n⌝ ∗ ⌜stk !! truncn n = Some w⌝ ∗ ⌜handler (vl_prog L) ACC (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)⌝.
 
   (* Specifications for function [step_PUSH]. *)
   Definition type_of_step_PUSH  :=

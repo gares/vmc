@@ -116,8 +116,11 @@ Section pre_slice.
 
   Lemma pre_ACC pc stk a e x h σ' :
     handler prog ACC (St pc stk a e x h) σ' →
-    ∃ n, 0 ≤ pc ∧ prog !! Z.to_nat pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat.
-  Proof. move=> Hh. pre_inv0. eexists; split_and!; try done. by apply: lookup_lt_Some. Qed.
+    ∃ n, operand prog pc = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat.
+  Proof.
+    move=> Hh. pre_inv0. eexists; split_and!; try done; first by apply: operand_lookup.
+    by apply: lookup_lt_Some.
+  Qed.
 
   Lemma pre_MAKEBLOCK1 pc stk a e x h σ' :
     handler prog MAKEBLOCK1 (St pc stk a e x h) σ' → c_ok prog MAKEBLOCK1 (St pc stk a e x h) →

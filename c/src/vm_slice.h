@@ -124,12 +124,12 @@ void step_ACC7(struct vm_state *s);
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
-               "{∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧ (Z.to_nat n < length stk)%nat}")]]
+               "{∃ n, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧ (truncn n < length stk)%nat}")]]
 [[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) stk w e x h)]",
-              "{vl_prog L !! Z.to_nat pc0 = Some n}", "{0 ≤ n}",
-              "{stk !! Z.to_nat n = Some w}",
+              "{vl_operand L pc0 = Some n}", "{0 ≤ n}",
+              "{stk !! truncn n = Some w}",
               "{handler (vl_prog L) ACC (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_lookup.", "all: try by apply: handler_acc => //; vm_lookup.")]]
 void step_ACC(struct vm_state *s);
