@@ -130,12 +130,12 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/check.sh` | (Under a 20 GB memory cap, `MEM_LIMIT_KB` overrides.) Everything: opcode files up to date, rewrite check, `dune build`, `refinedc check` of every `c/src/*.c`, list of `Admitted`/`admit` |
+| `scripts/check.sh` | (Under a 20 GB memory cap, `MEM_LIMIT_KB` overrides.) Everything: opcode files up to date, rewrite check, `dune build`, `scripts/rc-check.sh` of every `c/src/*.c`, list of `Admitted`/`admit` |
 | `scripts/memcap.sh COMMAND...` | Runs a command under the memory cap (`MEM_LIMIT_KB`, default about 20 GB per process): `ulimit -v` where the system has it (Linux), else (macOS) a watchdog that kills each process of the run whose resident memory goes over the cap and says so on stderr (`memcap: killing ...`). The scripts of this table source it; on macOS `scripts/rocq-mcp.sh` starts the MCP server through it |
 | `scripts/assumptions.sh [-v]` | `Print Assumptions` audit of the main theorems (`slice_theorem_full`, `vm_safe_full_compiled`, `side_pre`, `vm_conv_sound*`, `vm_conv_sound_l3*`) on the current dune build: every axiom must be MetaRocq's base (`guard_checking`, `guard_checking_correct`, `functional_extensionality_dep`) or an axiom of Rocq's primitive types (`Prim*`, `Uint63Axioms`, `FloatAxioms`); exits 1 and lists any other. `-v` prints every axiom. Run by `scripts/check.sh` |
 | `scripts/check-rewrites.sh` | Rewrite check ([tools/check_rewrites.py](tools/check_rewrites.py)): every `/* ORIG: … */` comment in `c/src/` matches upstream (`rocq/kernel/byterun`, OCaml's headers in `_opam/lib/ocaml/caml`) up to whitespace and comments, inside the upstream handler of its `step_<OP>`, and is covered by a `c/DISCREPANCIES.md` row whose quoted original contains it and whose `file:line(s)` holds it (±5 lines, `--window N`; drift is printed as `WARNING`); every quoted original of a row occurs upstream at its recorded lines. Exits 1 on any `ERROR`. In a git worktree it reads `rocq/` and `_opam/` from the main checkout |
 | `dune build` | Build `theories/` (inside the switch); every command is stopped after 180 s (3 minutes) |
-| `refinedc check c/src/FILE.c` | Verify one C file |
+| `scripts/rc-check.sh [--locs] c/src/FILE.c...` | Verify C files: `refinedc check --no-locs FILE.c`, under the memory cap; take the shared lock around it (`flock LOCK scripts/rc-check.sh ...`). It regenerates `c/src/proofs/FILE/` and checks the proofs (`--no-build`, passed on to RefinedC, only regenerates). Always generate through this script: `--no-locs` leaves the source positions (`loc_N`, `file_N`, `LocInfoE`) out of the generated Rocq files, which otherwise change in thousands of lines when a line is added to a C file or to a header it includes, and name the machine's absolute path of `refinedc.h`. `--locs` keeps the positions, for debugging: a failing side condition then also gets a `Location:` line (the C file and a line:column of the preprocessed file, headers included, e.g. of the `rc::ensures` clause); without it the message still names the function, the proof file and the unsolved goal; do not commit what it generates, run the script again without `--locs` afterwards |
 | `scripts/rocq-timing.sh FILE.v...` | Per-sentence timing: `WARNING` for every sentence over 2 s (RefinedC's `c/src/proofs/**`: over 10 s, or over 2 minutes for the whole file; `WARN_SECS`, `RC_WARN_SECS`, `RC_FILE_SECS` override), stop after 180 s |
 | `scripts/proof-timing.sh [--frontend] [--files FILE.v...]` | CPU time of checking every proof file, for the cost report (see "Cost report" below) |
 | `scripts/cost-report.sh` | Cost report: tokens, USD and proof-checking CPU per layer, and per instruction for L4 (see "Cost report" below) |
@@ -581,7 +581,7 @@ Meant to run once at the very end, when everything is complete. Two steps:
    (`file cpu_s user_s sys_s wall_s max_rss_mb status slowest_s
    slowest_sentence`, after a `#` header with the date, commit and CPU count);
    commit it. `--frontend` adds one row per `c/src/*.c` for RefinedC's front
-   end (`refinedc check --no-build`, a fraction of a second; the files it
+   end (`refinedc check --no-build --no-locs`, a fraction of a second; the files it
    regenerates are put back as they were). The whole run holds the shared
    lock: `--lock FILE` (default `$VMC_LOCK`, else `${TMPDIR:-/tmp}/vmc-rc.lock`;
    agents pass the session's `rc.lock`). `--files F.v...` times a subset (for
