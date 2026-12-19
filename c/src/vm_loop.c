@@ -1,14 +1,15 @@
 /* The dispatch loop of rocq/kernel/byterun/rocq_interp.c (Rocq 9.3.1):
    rocq_interprete_slice, and the tree of functions dispatch_* that selects
    the handler of an opcode (c/DISCREPANCIES.md row 29). It calls the
-   handlers of vm_slice.c, vm_ext.c, vm_fix.c and vm_cofix.c through the
-   specifications of their headers; it is the only verified file that
+   handlers of vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c and vm_force.c
+   through the specifications of their headers; it is the only verified file that
    depends on every instruction family. */
 #include "vm_state.h"
 #include "vm_slice.h"
 #include "vm_ext.h"
 #include "vm_fix.h"
 #include "vm_cofix.h"
+#include "vm_force.h"
 #include "rocq_instruct.h"
 
 //@rc::import LoopCofix from VMC.Repr

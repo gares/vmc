@@ -1,7 +1,7 @@
 (** * Automation for the case on the atom of MAKESWITCHBLOCK and PROJ
-    (c/src/vm_ext.c: step_MAKESWITCHBLOCK, rocq_proj_accu, step_PROJ)
+    (c/src/vm_force.c: step_MAKESWITCHBLOCK, rocq_proj_accu, step_PROJ)
 
-    Imported by vm_ext.c for its proofs. Their preconditions state what
+    Imported by vm_force.c for its proofs. Their preconditions state what
     each case needs under the tag of the atom ([t = Atom_cofix_tag → …]);
     [vm_tag_case] specializes these implications by the case the switch
     took. Their postcondition is a [co_run] (ModelCofix.v): the lemmas

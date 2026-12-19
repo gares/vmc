@@ -11,8 +11,7 @@
 #define VM_SLICE_H
 #include "vm_state.h"
 
-/* ModelFix: grabrec_arg, in the specification of rocq_is_accu
-   (vm_state.h); handler_apply_ptr, handler_apply_k_ptr and
+/* ModelFix: handler_apply_ptr, handler_apply_k_ptr and
    handler_return_extra_ptr (pointers into a block of closures), in the
    proofs of APPLY* and RETURN. */
 //@rc::import ModelFix from VMC.Repr

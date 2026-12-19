@@ -8,6 +8,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelFix.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import RulesFix.
 Set Default Proof Using "Type".
 

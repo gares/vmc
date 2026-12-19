@@ -349,7 +349,7 @@ Qed.
 
 (** ** The handlers of MAKESWITCHBLOCK and PROJ with their cofixpoint cases
 
-    What the C of these handlers (c/src/vm_ext.h) guarantees, whatever
+    What the C of these handlers (c/src/vm_force.h) guarantees, whatever
     the case: collections, a step of [handler_co], collections (forcing
     a cofixpoint ends with the collection of [check_stack]; the other
     cases collect before the step). *)

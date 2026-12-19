@@ -2,19 +2,13 @@
    from rocq_interp.c; every change keeps the upstream code next to it as an
    ORIG comment and is listed in c/DISCREPANCIES.md. */
 #include "vm_ext.h"
-#include "vm_force.h"
 
 //@rc::import RulesExt from VMC.Repr (for proofs only)
-//@rc::import ModelExt2 from VMC.Repr (for proofs only)
 //@rc::import RulesExt2 from VMC.Repr (for proofs only)
-//@rc::import ModelSwitch from VMC.Repr (for proofs only)
 //@rc::import RulesPenv from VMC.Repr (for proofs only)
 //@rc::import RulesSave from VMC.Repr (for proofs only)
 //@rc::import RulesMsb from VMC.Repr (for proofs only)
 //@rc::import RulesAccu from VMC.Repr (for proofs only)
-//@rc::import RulesProj from VMC.Repr (for proofs only)
-//@rc::import RulesForce from VMC.Repr (for proofs only)
-//@rc::import RulesCoStep from VMC.Repr (for proofs only)
 
 void step_CONST0(struct vm_state *s) {
         print_instr("CONST0");
@@ -601,58 +595,6 @@ void rocq_makeswitchblock_accu(struct vm_state *s) {
         accu = block;
 }
 
-void rocq_makeswitchblock_default(struct vm_state *s) {
-        mlsize_t sz;
-        /* ORIG: int i, annot; */
-        int annot;
-        code_t typlbl,swlbl;
-        value block;
-        print_instr("MAKESWITCHBLOCK");
-
-        typlbl = (code_t)pc + *pc;
-        pc++;
-        swlbl = (code_t)pc + *pc;
-        pc++;
-        /* ORIG: annot = *pc++; */
-        annot = *pc;
-        pc++;
-        /* ORIG: sz = *pc++; */
-        sz = *pc;
-        pc++;
-        /* ORIG: *--sp=Field(rocq_global_data, annot); */
-        sp = sp - 1;
-        *sp = Field(rocq_global_data, annot);
-        /* We save the stack */
-        /* ORIG: if (sz == 0) accu = Atom(0); else if (sz <= Max_young_wosize) { ... } else { ... } */
-        rocq_makeswitchblock_save(s, sz);
-        /* ORIG: *--sp = accu; Rocq_alloc_small(accu, 1, Abstract_tag); ... Code_val(accu) = swlbl; */
-        rocq_makeswitchblock_wrappers(s, typlbl, swlbl);
-        /* ORIG: Rocq_alloc_small(block, 5, Default_tag); ... Field(block, 2) = accu; accu = block; */
-        rocq_makeswitchblock_accu(s);
-}
-
-void step_MAKESWITCHBLOCK(struct vm_state *s) {
-        print_instr("MAKESWITCHBLOCK");
-        /* ORIG: *--sp = accu; */ // Save matched block on stack
-        sp = sp - 1;
-        *sp = accu;
-        accu = Field(accu, 2); // Save atom to accu register
-        switch (Tag_val(accu)) {
-        case ATOM_COFIX_TAG: // We are forcing a cofix
-          /* ORIG: { mlsize_t i, nargs; print_instr("COFIX_TAG"); ... goto check_stack; } */
-          rocq_makeswitchblock_force(s);
-          break;
-        case ATOM_COFIXEVALUATED_TAG:
-          /* ORIG: { print_instr("COFIX_EVAL_TAG"); ... Next; } */
-          rocq_makeswitchblock_cofixeval(s);
-          break;
-        default:
-          /* ORIG: { mlsize_t sz; int i, annot; code_t typlbl,swlbl; ... accu = block; } */
-          rocq_makeswitchblock_default(s);
-        }
-        /* (Next) */
-}
-
 void rocq_makeaccu_small(struct vm_state *s, mlsize_t sz) {
         mlsize_t i;
         /* ORIG: Rocq_alloc_small(accu, sz, Closure_tag); */
@@ -739,38 +681,4 @@ void rocq_proj_default(struct vm_state *s) {
         Field(block, 1) = Val_int(2);
         Field(block, 2) = accu;
         accu = block;
-}
-
-void rocq_proj_accu(struct vm_state *s) {
-        /* ORIG: *--sp = accu; */ // Save matched block on stack
-        sp = sp - 1;
-        *sp = accu;
-        accu = Field(accu, 2); // Save atom to accu register
-        switch (Tag_val(accu)) {
-        case ATOM_COFIX_TAG: // We are forcing a cofix
-          /* ORIG: { mlsize_t i, nargs; sp -= 2; ... goto check_stack; } */
-          rocq_proj_force(s);
-          break;
-        case ATOM_COFIXEVALUATED_TAG:
-          /* ORIG: { accu = Field(accu, 1); ++sp; goto do_proj; } */
-          rocq_proj_cofixeval(s);
-          break;
-        default:
-          /* ORIG: { value block; int index = *pc++; ... accu = block; } */
-          rocq_proj_default(s);
-        }
-}
-
-void step_PROJ(struct vm_state *s) {
-        /* ORIG: do_proj: print_instr("PROJ"); */
-        print_instr("PROJ");
-        /* ORIG: if (Is_accu (accu)) { */
-        if (rocq_is_accu(accu)) {
-          /* ORIG: *--sp = accu; ... switch (Tag_val(accu)) { ... } */
-          rocq_proj_accu(s);
-        } else {
-          accu = Field(accu, *pc);
-          pc++;
-        }
-        /* (Next) */
 }

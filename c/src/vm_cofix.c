@@ -6,7 +6,6 @@
 #include "vm_fix.h"
 #include "vm_cofix.h"
 
-//@rc::import RulesExt from VMC.Repr (for proofs only)
 //@rc::import RulesCofix from VMC.Repr (for proofs only)
 
 void step_SETFIELD(struct vm_state *s) {

@@ -1,7 +1,6 @@
-(** * Automation for PROJ (c/src/vm_ext.c: step_PROJ, rocq_proj_accu,
-    rocq_proj_default)
+(** * Automation for PROJ (c/src/vm_force.c: step_PROJ, rocq_proj_accu)
 
-    Imported by vm_ext.c for its proofs. It adds lemmas and tactics only
+    Loaded by the proofs of vm_force.c (through RulesCoStep.v). It adds lemmas and tactics only
     (no redefinition of the shared tactics): the pure postcondition of
     [rocq_proj_accu] from the collections of [rocq_proj_default]
     ([proj_step], ModelSwitch.v), and the two cases of [step_PROJ] from

@@ -9,6 +9,8 @@
 //@rc::import StatePtr from VMC.Repr
 //@rc::import RulesSlice from VMC.Repr (for proofs only)
 //@rc::import ModelClosure from VMC.Repr
+/* ModelFix: grabrec_arg, in the specification of rocq_is_accu. */
+//@rc::import ModelFix from VMC.Repr
 //@rc::import RulesClosure from VMC.Repr (for proofs only)
 //@rc::import RulesStack from VMC.Repr (for proofs only)
 //@rc::import RulesFix from VMC.Repr (for proofs only)

@@ -1,6 +1,6 @@
 From refinedc.typing Require Import typing.
-From vmc.c.src.vm_ext Require Import generated_code.
-From vmc.c.src.vm_ext Require Import generated_spec.
+From vmc.c.src.vm_force Require Import generated_code.
+From vmc.c.src.vm_force Require Import generated_spec.
 From caesium Require Import builtins_specs.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.
@@ -8,10 +8,7 @@ From VMC.Repr Require Import Types.
 From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
-From VMC.Repr Require Import ModelExt.
-From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
-From VMC.Repr Require Import ModelCofix.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
@@ -21,20 +18,12 @@ From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesFix.
-From VMC.Repr Require Import RulesExt.
-From VMC.Repr Require Import ModelExt2.
 From VMC.Repr Require Import RulesExt2.
-From VMC.Repr Require Import ModelSwitch.
-From VMC.Repr Require Import RulesPenv.
-From VMC.Repr Require Import RulesSave.
-From VMC.Repr Require Import RulesMsb.
-From VMC.Repr Require Import RulesAccu.
-From VMC.Repr Require Import RulesProj.
 From VMC.Repr Require Import RulesForce.
 From VMC.Repr Require Import RulesCoStep.
 Set Default Proof Using "Type".
 
-(* Generated from [c/src/vm_ext.c]. *)
+(* Generated from [c/src/vm_force.c]. *)
 Section proof_step_PROJ.
   Context `{!typeG Σ} `{!globalG Σ}.
 

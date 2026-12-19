@@ -453,7 +453,7 @@ Section loop.
 End loop.
 
 (** ** Preconditions of the handlers with cofixpoint cases (the
-    [requires] of their C specifications, vm_ext.h, vm_cofix.h) *)
+    [requires] of their C specifications, vm_force.h, vm_cofix.h) *)
 Ltac tag_absurd := unfold Atom_cofix_tag, Atom_cofixevaluated_tag, Closure_tag in *; lia.
 
 Lemma pre_MAKESWITCHBLOCK_co prog acc gdp pc stk a e x h σ' :

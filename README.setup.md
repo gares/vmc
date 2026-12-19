@@ -362,7 +362,7 @@ OCAMLPATH=../vmc-build-931/prefix-hybrid/lib ../vmc-build-931/prefix-hybrid/bin/
 Variants. **`hybrid`**: upstream's `rocq_interp.c` with `THREADED_CODE`
 undefined (switch dispatch; also in `rocq_fix_code.c`, so the bytecode keeps
 opcode numbers); each opcode the verified dispatch loop handles
-(`c/src/vm_loop.c`, `dispatch_*` and STOP: 84 opcodes, the fixpoint opcodes of `vm_fix.c`, MAKEACCU and the cofixpoint opcodes `CLOSURECOFIX` and `SETFIELD` of `vm_cofix.c` included; the cofixpoint cases of MAKESWITCHBLOCK and PROJ are `vm_force.c`'s) runs the verified
+(`c/src/vm_loop.c`, `dispatch_*` and STOP: 84 opcodes, the fixpoint opcodes of `vm_fix.c`, MAKEACCU and the cofixpoint opcodes `CLOSURECOFIX` and `SETFIELD` of `vm_cofix.c` included; the handlers of MAKESWITCHBLOCK and PROJ, with their cofixpoint cases, are `vm_force.c`'s) runs the verified
 `step_<OP>` on a `struct vm_state` copied from the register locals before
 and back after, followed by `rocq_check_stack` where the verified dispatch
 calls it (APPLY*, APPTERM*); the labels `apply1..3` (targets of the

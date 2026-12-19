@@ -8,6 +8,7 @@ From VMC.Repr Require Import Types.
 From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
+From VMC.Repr Require Import ModelFix.
 From VMC.Repr Require Import ModelExt.
 From VMC.Repr Require Import ModelY.
 From VMC.Repr Require Import ModelFix.
@@ -17,10 +18,9 @@ From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
 From VMC.Repr Require Import RulesStack.
 From VMC.Repr Require Import RulesFix.
-From VMC.Repr Require Import RulesExt.
-From VMC.Repr Require Import ModelExt2.
 From VMC.Repr Require Import RulesExt2.
 From VMC.Repr Require Import RulesForce.
+From VMC.Repr Require Import RulesCoStep.
 Set Default Proof Using "Type".
 
 (* Generated from [c/src/vm_force.c]. *)

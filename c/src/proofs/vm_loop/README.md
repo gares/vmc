@@ -6,7 +6,7 @@ functions `dispatch_*` that selects the handler of an opcode. It is the only
 verified C file that depends on every instruction family: it includes the
 headers of the handlers it calls ([vm_slice.h](../../vm_slice.h),
 [vm_ext.h](../../vm_ext.h), [vm_fix.h](../../vm_fix.h),
-[vm_cofix.h](../../vm_cofix.h)) and imports
+[vm_cofix.h](../../vm_cofix.h), [vm_force.h](../../vm_force.h)) and imports
 [theories/Repr/LoopCofix.v](../../../../theories/Repr/LoopCofix.v). Adding
 an instruction family changes the proofs of this directory, not those of the
 handlers.
