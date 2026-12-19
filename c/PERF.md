@@ -25,7 +25,7 @@ depending on the workload.
   the global data and the atom table.
   RefinedC proves each one implements one step of the L3 model. None is
   trusted (`rc::trust_me`).
-- **The dispatch loop.** `rocq_interprete_slice` is verified too. It dispatches
+- **The dispatch loop.** `rocq_interprete_slice` (`vm_loop.c`) is verified too. It dispatches
   through a tree of range functions, because one 62-case `switch` was too slow
   to prove. RefinedC has no computed `goto`, so the verified loop cannot use
   threaded code.

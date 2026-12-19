@@ -20,7 +20,7 @@
     necessarily types) whose types are convertible.
 
     The C interpreter enters through its RefinedC specification
-    ([rocq_interprete_slice] in c/src/vm_slice.c): if it returns, its
+    ([rocq_interprete_slice] in c/src/vm_loop.c): if it returns, its
     postcondition gives an L3 run ([vr_run]) to a final state with the
     result ([vr_final]). The conversion test enters through its model on
     words ([ConvL3.conv3], the model of kernel/vconv.ml). Each time the
@@ -96,7 +96,7 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
         ([const_gd_ok]). *)
   vr_side : side_ok ge D (ccode Σ) R;
   (** The C call returned: the postcondition of [rocq_interprete_slice]
-      (c/src/vm_slice.c) is an L3 run of the verified handlers and
+      (c/src/vm_loop.c) is an L3 run of the verified handlers and
       garbage collections from [σ0] to [σ1], where STOP returns [r]. *)
   vr_run : relations.rtc (Model.vm_step_full (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
   vr_final : Model.final (pg_code (rs_P ge R)) σ1 r }.

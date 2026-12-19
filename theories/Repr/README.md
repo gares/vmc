@@ -13,10 +13,10 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [Model.v](Model.v) | The state of the machine at this level, and one relation per handler (`handler`, `handler_x`, `handler_y`). `vm_step_full` is a step of the machine, either a handler step or a garbage collection. `final` says that the machine has stopped with a given result. |
 | [GC.v](GC.v) | The lemma about the garbage collector (`gc_glue_vmlay`). The collector moves blocks, but if every live pointer is in a root, the state after a collection is the same logical state at new addresses. The model of the collector follows Melocoton (see [What is trusted](../../README.theorems.md#what-is-trusted)). |
 | [Types.v](Types.v) | The RefinedC types that link the C memory to this model. `vmlay` says where everything is in memory: the bytecode, the stack, and the address of each live block. `vm_mem` describes the whole memory, and `vmword` one word. |
-| [Loop.v](Loop.v) | The dispatch loop `rocq_interprete_slice`: its precondition `vm_safe_full`, its invariant, and the preconditions of the handlers. |
+| [Loop.v](Loop.v) | The dispatch loop `rocq_interprete_slice` (`c/src/vm_loop.c`): its precondition `vm_safe_full`, its invariant, and the preconditions of the handlers. |
 | [StackRealloc.v](StackRealloc.v) | Models the C code that makes the stack larger (`CHECK_STACK`, `realloc_rocq_stack`), and proves how much free space it leaves. |
 | [StatePtr.v](StatePtr.v) | A marker that names the `struct vm_state` of the current function. Specifications of runtime functions that do not receive the struct use it. |
-| [ModelSlice.v](ModelSlice.v) | The preconditions of the first handlers verified (GRAB, CLOSURE, SWITCH, ACCUMULATE and others), in the form the C specifications of `vm_slice.c` use. |
+| [ModelSlice.v](ModelSlice.v) | The preconditions of the first handlers verified (GRAB, CLOSURE, SWITCH, ACCUMULATE and others), in the form the C specifications of `vm_slice.h` use. |
 | [ModelClosure.v](ModelClosure.v) | The precondition of the C handler of SWITCH. |
 | [ModelExt.v](ModelExt.v) | Lemmas about the handlers of `handler_x`, in the form the C specifications of `vm_ext.c` use. |
 | [ModelExt2.v](ModelExt2.v) | The same, for APPTERM, PUSHFIELDS, RESTART and PUSHACCMANY. |

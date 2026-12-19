@@ -1,4 +1,4 @@
-/* The machine state of the verified interpreter (vm_slice.c, vm_ext.c):
+/* The machine state of the verified interpreter (c/src/vm_*.c):
    the registers of rocq_interprete as a struct, the register macros, and
    the OCaml runtime functions used by the handlers with their trusted
    specifications. Shared by the C files so that they agree on them. */
@@ -9,6 +9,8 @@
 //@rc::import StatePtr from VMC.Repr
 //@rc::import RulesSlice from VMC.Repr (for proofs only)
 //@rc::import ModelClosure from VMC.Repr
+/* ModelFix: grabrec_arg, in the specification of rocq_is_accu. */
+//@rc::import ModelFix from VMC.Repr
 //@rc::import RulesClosure from VMC.Repr (for proofs only)
 //@rc::import RulesStack from VMC.Repr (for proofs only)
 //@rc::import RulesFix from VMC.Repr (for proofs only)

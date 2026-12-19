@@ -343,7 +343,7 @@ OCAMLPATH=../vmc-build-931/prefix-hybrid/lib ../vmc-build-931/prefix-hybrid/bin/
 Variants. **`hybrid`**: upstream's `rocq_interp.c` with `THREADED_CODE`
 undefined (switch dispatch; also in `rocq_fix_code.c`, so the bytecode keeps
 opcode numbers); each opcode the verified dispatch loop handles
-(`c/src/vm_slice.c`, `dispatch_*` and STOP: 81 opcodes, the fixpoint opcodes of `vm_fix.c` and MAKEACCU included) runs the verified
+(`c/src/vm_loop.c`, `dispatch_*` and STOP: 81 opcodes, the fixpoint opcodes of `vm_fix.c` and MAKEACCU included; the handlers of MAKESWITCHBLOCK and PROJ are `vm_force.c`'s) runs the verified
 `step_<OP>` on a `struct vm_state` copied from the register locals before
 and back after, followed by `rocq_check_stack` where the verified dispatch
 calls it (APPLY*, APPTERM*); the labels `apply1..3` (targets of the
@@ -360,7 +360,8 @@ under the register macros of `vm_state.h`: `rocq_alloc_small` is
 `rocq_ensure_stack` is `CHECK_STACK(size)`; `caml_alloc_shr` and
 `caml_initialize` are OCaml's; `rocq_bad_opcode`, `copy_alloc_id` (RefinedC's
 `refinedc.h`, the identity) and `rocq_makeswitchblock_cofix` are the C
-compiler's side of the verified sources. `vm_slice.c`, `vm_ext.c`, `vm_fix.c` and their
+compiler's side of the verified sources. `vm_slice.c`, `vm_ext.c`, `vm_fix.c`,
+`vm_force.c`, `vm_loop.c` and their
 headers are compiled unchanged, in their own translation units, with their
 own `vm_runtime.h` (an extra `foreign_stubs` stanza, `-Wno-attributes` for
 the RefinedC annotations); the other opcodes, primitives included, are
@@ -372,7 +373,8 @@ Performance experiments, on the same verified sources as `hybrid`:
 `-flto=auto -ffat-lto-objects` and the executables linked with
 `-ccopt -flto=auto` (a `link_flags` field added to the release env of
 Rocq's root `dune`). **`hybrid-inline`**: one translation unit:
-`rocq_interp.c` `#include`s `vm_slice.c`, `vm_ext.c` and `vm_fix.c`, after declaring
+`rocq_interp.c` `#include`s `vm_slice.c`, `vm_ext.c`, `vm_fix.c`,
+`vm_force.c` and `vm_loop.c`, after declaring
 their functions and the trusted functions `static inline
 __attribute__((always_inline))` (the definitions are `c/src`'s, unchanged)
 and saving the macros of the verified headers (`#pragma push_macro`,

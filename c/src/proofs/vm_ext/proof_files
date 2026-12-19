@@ -9,14 +9,11 @@ generated_proof_rocq_makeaccu_fill.v
 generated_proof_rocq_makeaccu_shr.v
 generated_proof_rocq_makeaccu_small.v
 generated_proof_rocq_makeswitchblock_accu.v
-generated_proof_rocq_makeswitchblock_cofix.v
 generated_proof_rocq_makeswitchblock_save.v
 generated_proof_rocq_makeswitchblock_save_shr.v
 generated_proof_rocq_makeswitchblock_save_small.v
 generated_proof_rocq_makeswitchblock_wrappers.v
 generated_proof_rocq_pop_frame.v
-generated_proof_rocq_proj_accu.v
-generated_proof_rocq_proj_cofix.v
 generated_proof_rocq_proj_default.v
 generated_proof_step_APPTERM.v
 generated_proof_step_APPTERM1.v
@@ -39,9 +36,7 @@ generated_proof_step_GETFIELD0.v
 generated_proof_step_GETFIELD1.v
 generated_proof_step_GETGLOBAL.v
 generated_proof_step_MAKEACCU.v
-generated_proof_step_MAKESWITCHBLOCK.v
 generated_proof_step_POP.v
-generated_proof_step_PROJ.v
 generated_proof_step_PUSHACC.v
 generated_proof_step_PUSHACC1.v
 generated_proof_step_PUSHACC2.v

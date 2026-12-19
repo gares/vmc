@@ -40,7 +40,7 @@ it assumes:
   memory-level state `σ0i`. The run `rtc (vm_step_full …) σ0i σ1i` ends in a
   state that is `final` with result word `ri`. These two facts are exactly the
   postcondition of the verified C loop
-  [`rocq_interprete_slice`](c/src/vm_slice.c).
+  [`rocq_interprete_slice`](c/src/vm_loop.c).
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2` for the problem `pb`.
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl`, `fv_loaded`,
@@ -104,7 +104,7 @@ point, and PCUIC reduction is the end.
      `handler prog OP σ σ'`, the L3 handler relation of
      [Repr/Model.v](theories/Repr/Model.v).
    - The dispatch loop `rocq_interprete_slice`
-     ([c/src/vm_slice.c](c/src/vm_slice.c)) keeps the invariant "the memory
+     ([c/src/vm_loop.c](c/src/vm_loop.c)) keeps the invariant "the memory
      represents a state reached from the initial one". When it returns `r`,
      the run `rtc vm_step_full σ0 σ1` reaches a state `σ1` that is `final`
      with result `r`. Between handler steps, `vm_step_full` also allows
@@ -254,18 +254,20 @@ Every directory of the development has a `README.md` with one line per file.
 | L3 → L2: refinement | [theories/Refine/](theories/Refine/README.md) |
 | Composition and main theorems | [theories/Main/](theories/Main/README.md) |
 | Executable checkers for testing | [theories/Test/](theories/Test/README.md) |
-| L4: RefinedC's generated proofs | [c/src/proofs/vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md) |
+| L4: RefinedC's generated proofs | [c/src/proofs/vm_loop/](c/src/proofs/vm_loop/README.md), [vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_force/](c/src/proofs/vm_force/README.md) |
 | Differential tests and benchmarks | [tools/difftest/conv/](tools/difftest/conv/README.md), [conv3/](tools/difftest/conv3/README.md), [corpus/](tools/difftest/corpus/README.md), [model/](tools/difftest/model/README.md), [upstream/](tools/difftest/upstream/README.md), [tools/vmbuild/bench/](tools/vmbuild/bench/README.md) |
 
 ### L4: the C code (`c/`)
 
 | File | Contents |
 |---|---|
-| [c/src/vm_slice.c](c/src/vm_slice.c) | The dispatch loop `rocq_interprete_slice` and its specification; the first handlers verified (`step_<OP>` for ACC*, PUSH, APPLY*, GRAB, RETURN, CLOSURE, MAKEBLOCK*, SWITCH, ACCUMULATE, STOP) |
-| [c/src/vm_ext.c](c/src/vm_ext.c), [vm_ext.h](c/src/vm_ext.h) | The other handlers (stack, environment, applications, blocks, MAKESWITCHBLOCK, MAKEACCU, PROJ, …) |
+| [c/src/vm_loop.c](c/src/vm_loop.c) | The dispatch loop `rocq_interprete_slice` and its specification, and the functions `dispatch_*` that select the handler of an opcode |
+| [c/src/vm_slice.c](c/src/vm_slice.c), [vm_slice.h](c/src/vm_slice.h) | The first handlers verified (`step_<OP>` for ACC*, PUSH, APPLY*, GRAB, RETURN, CLOSURE, MAKEBLOCK*, SWITCH, ACCUMULATE, STOP) |
+| [c/src/vm_ext.c](c/src/vm_ext.c), [vm_ext.h](c/src/vm_ext.h) | The other handlers (stack, environment, applications, blocks, MAKEACCU, …) and the parts of MAKESWITCHBLOCK and PROJ without cofixpoints |
 | [c/src/vm_fix.c](c/src/vm_fix.c), [vm_fix.h](c/src/vm_fix.h) | Fixpoints: CLOSUREREC, GRABREC, OFFSETCLOSURE* |
+| [c/src/vm_force.c](c/src/vm_force.c), [vm_force.h](c/src/vm_force.h) | MAKESWITCHBLOCK and PROJ, which may force a cofixpoint: their handlers (the cofixpoint cases are not verified) |
 | [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
-| `c/src/proofs/{vm_slice,vm_ext,vm_fix}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
+| `c/src/proofs/{vm_loop,vm_slice,vm_ext,vm_fix,vm_force}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |
 
 ## What is trusted

@@ -1,4 +1,4 @@
-(** * Lithium rules and tactics for MAKESWITCHBLOCK (c/src/vm_ext.c, step_MAKESWITCHBLOCK) *)
+(** * Lithium rules and tactics for MAKESWITCHBLOCK (c/src/vm_ext.c and vm_force.c) *)
 From refinedc.typing Require Import typing.
 From iris.proofmode Require Import environments.
 From VMC.Machine Require Import Opcodes.
@@ -316,8 +316,8 @@ Proof. split => -[-> ?] /=. lia. Qed.
 
     Solved by [sidecond_hook] (below), before Lithium's default solver,
     which spends tens of seconds on them without solving them. Note:
-    [sidecond_hook] is redefined for every proof that imports this file
-    (the generated proofs of c/src/vm_ext.c); it only solves the goals it
+    [sidecond_hook] is redefined for every proof that loads this file
+    (the generated proofs of c/src/vm_ext.c and vm_force.c); it only solves the goals it
     recognises. *)
 Ltac msb_layout_eqs :=
   cbn [vl_prog vl_code vl_gdp vl_atoms vl_cap vmlay_set_addr];

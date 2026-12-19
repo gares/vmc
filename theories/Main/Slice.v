@@ -8,7 +8,7 @@
     [σ0] representing the initial L2 state. If the interpreter returns a
     word [r], i.e. an L3 run [rtc (vstep prog) σ0 σ1] reaches a state that
     is [final] with result [r] (exactly the postcondition of
-    [rocq_interprete_slice] in c/src/vm_slice.c), then
+    [rocq_interprete_slice] in c/src/vm_loop.c), then
 
     - L2 runs from the initial state to STOP, with an accumulator [w]
       represented by [r];
@@ -77,7 +77,7 @@
       and extra arguments representing the L2 ones. This is what the caller
       of the interpreter sets up (rocq_interprete's prologue in the VM).
     - [Hrun : rtc (vstep prog) σ0 σ1] and [Hfinal : final prog σ1 r]: the
-      postcondition of [rocq_interprete_slice] (c/src/vm_slice.c), with
+      postcondition of [rocq_interprete_slice] (c/src/vm_loop.c), with
       [prog = vl_prog L0].
     - [Hrefine : runs_refine vstep prog gd] ([slice_gen] only): the
       refinement lemma of the step relation; [vm_step_runs_refine] for
@@ -112,11 +112,10 @@
 
     ** The C link
 
-    The C dispatch loop [rocq_interprete_slice] is still [rc::trust_me];
-    RefinedC's generated typing lemma for it
-    (c/src/proofs/vm_slice/generated_proof_rocq_interprete_slice.v) is
-    empty for a trusted function, and the RefinedC project
-    ([vmc.c.src.vm_slice]) depends on this library ([VMC]), so it cannot be
+    RefinedC proves the C dispatch loop [rocq_interprete_slice] against its
+    specification (c/src/proofs/vm_loop/generated_proof_rocq_interprete_slice.v),
+    but the RefinedC project ([vmc.c.src.vm_loop]) depends on this library
+    ([VMC]), so that lemma cannot be
     imported here. The link is therefore stated at the level of the
     postcondition: [Hrun] and [Hfinal] are its two pure conjuncts
     ([{rtc (vm_step_full (vl_prog L0) acc0 (vl_gdp L0)) σ0 σ1}],
@@ -251,7 +250,7 @@ exact: (SimExt.vm_run_refine prog gd acc_pc fw Hacc H32 σ0 σ1 s r Hr Hrun Hfin
 Qed.
 
 (** The slice theorem, for runs of [vm_step], i.e. the postcondition of
-    [rocq_interprete_slice] (c/src/vm_slice.c). *)
+    [rocq_interprete_slice] (c/src/vm_loop.c). *)
 Theorem slice_theorem t σ T lam ρ v sp a envv x σ0 σ1 r
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)

@@ -1,5 +1,5 @@
 /* Minimal model of the OCaml runtime definitions used by the verified slice
-   of the Rocq VM (vm_slice.c).
+   of the Rocq VM (c/src/vm_*.c).
 
    RefinedC preprocesses with -nostdinc, so the headers of OCaml (caml/...h) are not
    available: the definitions below are copied from OCaml 4.14.2 (the
