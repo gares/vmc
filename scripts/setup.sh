@@ -6,7 +6,11 @@
 #      stdpp, RefinedC, MetaRocq and the rocq-mcp-evolve MCP server
 # Every external dependency is pinned to an exact commit (see below).
 #
-# Usage: scripts/setup.sh [sources|papers|switch|all|vmbuild]   (default: all)
+# Usage: scripts/setup.sh [sources|papers|switch|all|ci|ci-key|vmbuild]   (default: all)
+#   ci (continuous integration): the sources and the switch with only the packages
+#   the build and the tests need: of MetaRocq, rocq-metarocq-pcuic and what it
+#   depends on, and neither the MCP server nor the editor's language server
+#   ci-key: a hash of the pins that `ci` installs (the key of the CI cache)
 #   vmbuild (optional, not part of all): a Rocq (rocq/ as checked out) whose VM runs the
 #   verified C handlers, built into ../vmc-build-931 by scripts/vmbuild.sh
 set -euo pipefail
@@ -86,7 +90,7 @@ papers() {
   fi
 }
 
-switch() {
+switch() {  # switch [ci]
   # the pins below build from the source trees
   [ -d rocq/.git ] && [ -d refinedc/.git ] && [ -d metarocq/.git ] || sources
   if [ ! -d _opam ]; then
@@ -103,23 +107,35 @@ switch() {
   opam pin add -n dune "$DUNE_VERSION"
   opam pin add -n "git+file://$repo/refinedc#$REFINEDC_COMMIT"   # coq-lithium, refinedc, ...
   opam pin add -n "git+file://$repo/metarocq#$METAROCQ_COMMIT"   # all rocq-metarocq-* packages
-  opam pin add -n rocq-mcp-evolve "git+$EVOLVE_URL#$EVOLVE_COMMIT"
+  [ "${1:-}" = ci ] || opam pin add -n rocq-mcp-evolve "git+$EVOLVE_URL#$EVOLVE_COMMIT"
   # Rocq 9.3.1 = rocq/ at ROCQ_COMMIT, with the opam version ROCQ_CORE (see above);
   # the coq metapackage stays the opam repository's coq.$ROCQ_CORE.
   for p in rocq-runtime rocq-core coq-core coqide-server; do
     opam pin add -n --with-version="$ROCQ_CORE" "$p" "git+file://$repo/rocq#$ROCQ_COMMIT"
   done
-  opam install -j "$JOBS" \
-    "rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc rocq-metarocq rocq-mcp-evolve \
-    "vsrocq-language-server.$VSROCQ_VERSION"
+  local packages=("rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc)
+  if [ "${1:-}" = ci ]; then
+    packages+=(rocq-metarocq-pcuic)
+  else
+    packages+=(rocq-metarocq rocq-mcp-evolve "vsrocq-language-server.$VSROCQ_VERSION")
+  fi
+  opam install -j "$JOBS" "${packages[@]}"
   opam exec -- rocq --version
+}
+
+ci_key() {
+  { echo "$ROCQ_REPO $ROCQ_COMMIT $ROCQ_CORE" "$REFINEDC_URL $REFINEDC_COMMIT" \
+         "$METAROCQ_URL $METAROCQ_COMMIT" "$CERBERUS_COMMIT $DUNE_VERSION" "$OCAML_COMPILER $REPOS"
+    declare -f switch; } | sha256sum | cut -c1-16
 }
 
 case "${1:-all}" in
   sources) sources ;;
   papers)  papers ;;
   switch)  switch ;;
+  ci)      sources; switch ci ;;
+  ci-key)  ci_key ;;
   all)     sources; papers; switch ;;
   vmbuild) scripts/vmbuild.sh hybrid ;;
-  *) echo "usage: $0 [sources|papers|switch|all|vmbuild]" >&2; exit 1 ;;
+  *) echo "usage: $0 [sources|papers|switch|all|ci|ci-key|vmbuild]" >&2; exit 1 ;;
 esac

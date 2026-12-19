@@ -61,7 +61,9 @@ The proofs were developed with Claude Code under their direction.
 ## License
 
 VMC is distributed under the GNU Lesser General Public License, version 2.1
-([LICENSE](LICENSE)), the same as Rocq. The C code in [c/src/](c/src) is
-derived from the virtual machine of
+or (at your option) any later version ([LICENSE](LICENSE)).
+
+The C code in [c/src/](c/src) is derived from the virtual machine of
 [Rocq](https://github.com/rocq-prover/rocq) (`kernel/byterun`), copyright
-INRIA, CNRS and contributors.
+INRIA, CNRS and contributors. It keeps Rocq's license: version 2.1 of the same
+license, without the option of a later version.

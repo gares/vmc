@@ -1,0 +1,93 @@
+# Builds and checks every proof (scripts/check.sh) on GitHub's runners.
+#
+# The opam switch takes an hour or more to build, so it is cached together with
+# the pinned source trees it was built from. The key is a hash of the pins
+# (scripts/setup.sh ci-key): it is rebuilt only when a pin changes. GitHub drops
+# a cache that is not used for 7 days; the scheduled run keeps it alive.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: &docs
+      - 'logs/**'
+      - 'telemetry/**'
+      - 'transcripts/**'
+      - 'reports/**'
+      - 'docs/**'
+      - 'README*.md'
+      - 'PLAN.md'
+      - 'CLAUDE.md'
+  pull_request:
+    paths-ignore: *docs
+  schedule:
+    - cron: '17 3 * * 1,5'   # Monday and Friday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Never cancel a run on main: it may be building the switch.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  OPAMYES: 1
+  OPAMCONFIRMLEVEL: unsafe-yes   # also install the system packages opam asks for
+  OPAM_VERSION: 2.3.0
+  OPAM_SHA256: 324e78e3f33efeba279aacf9f9610cfec7b2df7d7e0e1640f75f09de85f96cc9
+
+jobs:
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install opam and the system libraries
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet   # about 10 GB of disk
+          sudo apt-get update -q
+          sudo apt-get install -qy libgmp-dev pkg-config m4
+          curl -sSfL -o /tmp/opam "https://github.com/ocaml/opam/releases/download/$OPAM_VERSION/opam-$OPAM_VERSION-x86_64-linux"
+          echo "$OPAM_SHA256  /tmp/opam" | sha256sum -c
+          sudo install /tmp/opam /usr/local/bin/opam
+
+      - name: Compute the cache key
+        id: key
+        run: echo "key=opam-ubuntu-24.04-$(scripts/setup.sh ci-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the opam switch
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: &cached |
+            ~/.opam
+            _opam
+            rocq
+            refinedc
+            metarocq
+
+      - name: Build the opam switch
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          opam init --bare --no-setup --disable-sandboxing
+          scripts/setup.sh ci
+          opam clean --switch=. --switch-cleanup --download-cache --logs
+          du -sh ~/.opam _opam rocq refinedc metarocq
+
+      # Saved before the proofs run, so that a failing proof does not lose it.
+      - name: Save the opam switch
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: *cached
+
+      - name: Check the proofs
+        run: scripts/check.sh
+
+      - name: Check that the generated C proofs are the committed ones
+        run: git diff --exit-code --stat

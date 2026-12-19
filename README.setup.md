@@ -451,6 +451,20 @@ the switch's Rocq; `scripts/conv3diff.sh -r hybrid` unchanged (570 pairs,
 the 66 others stop on primitive integers, floats, arrays or strings
 (`CHECK*`) or `SUBSTINSTANCE`, none on a cofixpoint instruction.
 
+### Continuous integration
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs `scripts/check.sh` on
+GitHub's `ubuntu-24.04` runners (4 cores, 16 GB) for every push to `main` and
+every pull request, except those that change only logs, reports, the website or
+the documentation, and then checks that the generated C proofs are the
+committed ones. The opam switch comes from `scripts/setup.sh ci`, which leaves
+out the packages the proofs and tests do not need (most of MetaRocq, the MCP
+server, the language server). It is cached with the source trees, under the key
+`scripts/setup.sh ci-key`, a hash of the pins: changing a pin in
+`scripts/setup.sh` rebuilds it. GitHub drops a cache unused for 7 days, so the
+workflow also runs twice a week. GitHub disables that schedule after 60 days
+without a commit; the next run then rebuilds the switch.
+
 ### Source trees and papers
 
 | Path | Contents |
