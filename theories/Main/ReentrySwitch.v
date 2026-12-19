@@ -183,7 +183,7 @@ have := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) r s
   Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv Hσ ltac:(rw /=; lia) (tail_ret_none [Kpop sz; Kstop] sz erefl).
 rw /PostW /= => -[sp [_ [W' [w [s' [HW [Hs' [Hvw [Hσ' Hm']]]]]]]]].
 have [q [Es [Hd _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm' erefl erefl erefl.
-exists W', s'; split; first by [].
+exists W', s'; split => //.
 split; first by rw /type_state Etc; exact: Dyn.gstar_trans Hs1 Hs'.
 by rw Es; split; first by apply: SR_stop; exact: Hd.
 Qed.
@@ -226,7 +226,7 @@ have [W' [w [s' [HW [Hs [Hvw Hd]]]]]] := H [] (Cpos stop) val_unit 0 rest
   ltac:(by []) ltac:(exists (L ++ map SVal saved); split; [by rw Esp -app_assoc|
                      split; [by rw length_app length_map|by rw Ex]]).
 case: Hd => Es' Hσ'.
-exists W', s'; split; first by []. split; first exact: Hs.
+exists W', s'; split => //. split; first exact: Hs.
 by rw Es'; split; first by apply: SR_stop; exact: Hq.
 Qed.
 
@@ -244,10 +244,10 @@ have [W' [w [s1 [HW [Hs [Hvw Hd]]]]]] := H [] (Cpos ps) val_unit 0 (map SVal sav
   ltac:(by []) ltac:(exists L; rw Esp Ex; split => //; split => //; lia).
 case: Hd => Es1 Hσ1.
 move: Hps; rw /popstop_at; case Hn: #|saved| => [|n].
-- move=> [q Hq]; exists W', s1; split; first by []. split; first exact: Hs.
+- move=> [q Hq]; exists W', s1; split => //. split; first exact: Hs.
   by rw Es1; split; first by apply: SR_stop; exact: Hq.
 - move=> [q [q' [Hd1 Hd2]]]; exists W', (mkState (Cpos q) rest w val_unit 0 (st_store s1)).
-  split; first by []. split.
+  split => //. split.
     apply: (Dyn.gstar_trans _ _ _ _ _ Hs); rw Es1; apply: Dyn.gstar_one.
       apply: SR_pop Hd1 _.
       by rw -Hn (drop_app lpos ak sl) ?length_map // -(length_map SVal) skipn_all.
@@ -295,7 +295,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
   - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0 σ).
     split => //; do 2 (split => //); split => //.
     split; first exact: (env_rel_saved _ _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
-    split; first by []. split; first by left.
+    split => //. split; first by left.
     move=> v0 s0 R L ct E1 E2; rw -Hsz; apply: branch_end_tail E2 Hstop.
     exact: E1.
   - exists (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0 σ).
@@ -305,7 +305,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
       exact: (env_rel_push ge c gd lpos ak sl W _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0 σ)
         (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0 σ)
         (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl Henv0).
-    split; first by []. split; first by right.
+    split => //. split; first by right.
     move=> v0 s0 R L ct E1 E2; apply: branch_end_jump E2 (Hps erefl).
     exact: E1. }
 have Htr : forall ct k, tail_ret (branch :: ct) = Some k -> k = szb.
@@ -467,8 +467,8 @@ have Hok := type_reentry_accu_ok ge _ _ _ ak sl G (sn_W X) Hcs acc ci ρ pt brs 
   (sn_sto X) Har Hz Hev Hsto.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
   (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.
-exists (mk_snap W' (st_store s') m'), (st_accu s'); split; first by [].
-split; last by [].
+exists (mk_snap W' (st_store s') m'), (st_accu s'); split => //.
+split => //.
 exact: (snap_inv_final ge ak acc_pc fw G lam gdp sl (sn_W X) W' m' σ1 s' HW
   (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap) Hsto' Hr' Hgd').
 Qed.
@@ -505,8 +505,8 @@ have Hok := branch_reentry_accu_ok ge _ _ _ ak sl G (sn_W X) Hcs acc ci ρ pt br
   popstop a v warg rest (sn_sto X) Har Hz Htc Hstop Hpopstop Hrs Ha Hsto.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
   (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.
-exists (mk_snap W' (st_store s') m'), (st_accu s'); split; first by [].
-split; last by [].
+exists (mk_snap W' (st_store s') m'), (st_accu s'); split => //.
+split => //.
 exact: (snap_inv_final ge ak acc_pc fw G lam gdp sl (sn_W X) W' m' σ1 s' HW
   (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap) Hsto' Hr' Hgd').
 Qed.

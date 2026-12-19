@@ -3,7 +3,8 @@
 (rocq.theory
  (name VMC)
  ; Stop any single command after 180 s (CLAUDE.md, working conventions).
- (flags :standard -set "Default Timeout=180")
+ ; The notations of RefinedC have incompatible prefixes: same flag as in its own dune files.
+ (flags :standard -set "Default Timeout=180" -w -notation-incompatible-prefix)
  (theories Stdlib ExtLib Ltac2 Equations MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC
   ; Repr/: RefinedC types for the C verification (as in RefinedC's generated dune files)
   stdpp iris caesium lithium refinedc.typing refinedc.typing.automation RecordUpdate))

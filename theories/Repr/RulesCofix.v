@@ -94,8 +94,8 @@ End rules.
 Ltac cofix_proj1 f :=
   repeat match goal with
   | H : f ?L1 = f ?L, Hc : context [f ?L1] |- _ =>
-      lazymatch type of Hc with f _ = _ => fail | _ => rewrite H in Hc end
-  | H : f ?L1 = f ?L |- context [f ?L1] => rewrite H
+      lazymatch type of Hc with f _ = _ => fail | _ => rw H in Hc end
+  | H : f ?L1 = f ?L |- context [f ?L1] => rw H
   end.
 (** The projections of the layouts of the callees as those of the entry
     layout. *)
@@ -232,8 +232,8 @@ Proof. move=> H Ej. by subst j. Qed.
 
 (** The copy loops of the closure of CLOSURECOFIX: the last field, then
     the free variables, then the full block. *)
-Ltac cofix_take_eq := rewrite ?take_0 ?app_nil_r; solve [reflexivity | apply: take_ge; lia].
-Ltac cofix_len := simpl; rewrite ?length_take; lia.
+Ltac cofix_take_eq := rw ?take_0 ?app_nil_r; solve [reflexivity | apply: take_ge; lia].
+Ltac cofix_len := simpl; rw ?length_take; lia.
 
 Ltac cofix_mid w :=
   match goal with H : (_ ++ _ :: _) !! _ = Some w |- _ => apply: (lookup_mid _ _ _ _ _ H); lia end.
@@ -257,9 +257,9 @@ Ltac cofix_blk :=
 
 (** The closure of a cofixpoint, once its first two fields are written. *)
 Ltac cofix_close :=
-  vm_compares; rewrite /blk_tys /= ?app_nil_r;
+  vm_compares; rw /blk_tys /= ?app_nil_r;
   repeat (apply: tys_le_cons; [first [ apply: ty_le_refl | move=> ?; apply: int_vmword_le; vm_arith | vm_code_le ] |]);
-  rewrite ?fmap_app; apply: tys_le_refl.
+  rw ?fmap_app; apply: tys_le_refl.
 
 (** The code pointer [pc + pc[i]] of the closure of the cofixpoint [i]. *)
 Ltac cofix_lbl :=
@@ -278,7 +278,7 @@ Ltac cofix_refine_sp :=
   | H : ((WPtr <$> ?bas) ++ _) !! ?j = Some ?w |- _ =>
       is_var w;
       let E := fresh "E" in
-      have E := cofix_sp_word _ _ _ _ H ltac:(rewrite ?length_fmap; lia); subst w
+      have E := cofix_sp_word _ _ _ _ H ltac:(rw ?length_fmap; lia); subst w
   end.
 Global Hint Extern 4 (LiEntails _ _ (li_tactic vm_refine _)) =>
   cofix_refine_sp; eapply vm_refine_tac; shelve : li_entails.
@@ -311,7 +311,7 @@ Global Hint Extern 9 (LiEntails _ _ (li_tactic (vm_find_block _ _) _)) =>
 
 Ltac cofix_ba :=
   first [ reflexivity
-        | match goal with Hb : ?bas !! _ = Some ?ba |- ?ba = ?bas !!! _ => by rewrite (lookup_total_of _ _ _ Hb) end ].
+        | match goal with Hb : ?bas !! _ = Some ?ba |- ?ba = ?bas !!! _ => by rw (lookup_total_of _ _ _ Hb) end ].
 
 (** The postcondition of rocq_closurecofix_fun: [funs_inv_step]. *)
 Ltac cofix_fun_post :=
@@ -403,6 +403,6 @@ Ltac cofix_rest_post :=
 Ltac cofix_stack_le :=
   match goal with
   | |- stack_le _ (stack_tys ?L ((WPtr <$> ?bas) ++ ?w :: ?stk)) (stack_tys ?L (drop ?n ?stk)) =>
-      rewrite (cofix_drop_eq bas w stk n); apply: stack_tys_drop_le;
-      rewrite ?length_app ?length_fmap /=; lia
+      rw (cofix_drop_eq bas w stk n); apply: stack_tys_drop_le;
+      rw ?length_app ?length_fmap /=; lia
   end.

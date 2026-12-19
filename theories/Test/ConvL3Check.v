@@ -69,7 +69,7 @@
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import List ZArith.
-From stdpp Require Import base list gmap relations.
+From stdpp Require Import -(coercions) base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
 From VMC.Repr Require Import Model.

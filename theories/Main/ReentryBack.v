@@ -162,7 +162,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
   - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0 σ).
     split => //; do 2 (split => //); split => //.
     split; first exact: (env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
-    split; first by []. split; first by left.
+    split => //. split; first by left.
     move=> R L ct E1 E2 k; rw ret_drop_add_pop /= => -[<-].
     exists [], (Cpos stop), val_unit, 0, rest, (L ++ map SVal saved).
     rw E1 /= -app_assoc; split => //; split; last by rw E2.
@@ -174,7 +174,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
       exact: (env_rel_push ge c gd lpos ak sl W _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0 σ)
         (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0 σ)
         (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl Henv0).
-    split; first by []. split; first by right.
+    split => //. split; first by right.
     move=> R L ct E1 E2 k; rw ret_drop_add_pop /= => -[<-].
     exists [], (Cpos (popstop #|saved|)), val_unit, 0, (map SVal saved ++ rest), L.
     by rw E1 E2 /=; split => //; split => //; lia. }

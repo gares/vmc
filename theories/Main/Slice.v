@@ -365,7 +365,7 @@ have [t' [Hred Hden]] :=
   eval_sound_otr Σ wfΣ Γ Hcc Hmk ρ lam v t σ T Hterm (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst
     Htyped.
 subst w; exists W', m', s2, (st_accu s2), t'.
-by do 10 (split; first by []).
+by do 10 (split => //).
 Qed.
 
 (** ** Instance: the L3 interpreter [Model.vm_step] *)
@@ -432,7 +432,7 @@ Qed.
 (** The world only grows: the free variables stay loaded. *)
 Lemma fv_loaded_mono W W' lam ρ envv : wle W W' -> fv_loaded W lam ρ envv -> fv_loaded W' lam ρ envv.
 Proof.
-move=> HW H P q j Hq; have [v0 [w0 [H1 [H2 H3]]]] := H q j Hq; exists v0, w0; do 2 (split; first by []).
+move=> HW H P q j Hq; have [v0 [w0 [H1 [H2 H3]]]] := H q j Hq; exists v0, w0; do 2 (split => //).
 exact: vrelW_mono HW H3.
 Qed.
 

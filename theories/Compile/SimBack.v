@@ -125,7 +125,6 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Open Scope nat_scope.
-Set Warnings "-spurious-ssr-injection".
 
 Module L := VMC.Lambda.Eval.
 
@@ -1141,7 +1140,7 @@ have Hnc := force_sl_not_cofix _ _ _ _ Hv1.
 have Hnf : ~ no_field (proj_arg p) v1.
   by move=> H; apply: Hnw; exact: wrong_proj_nofield Hokv Hokf H.
 case: v1 Hv1 Hokf Hnc Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args|ρ' defs i args] Hv1 Hokf Hnc
-  Hnf; try (by case: Hnf); try by [].
+  Hnf //; try by case: Hnf.
 - case E: (nth_error vs (proj_arg p)) => [v'|]; last by case: Hnf; right.
   have Ht : tag < last_non_constant_constructor_tag.
     by case: (Nat.ltb_spec tag last_non_constant_constructor_tag) => // H; case: Hnf; left.
@@ -1217,7 +1216,7 @@ have Hshb : forall L ct Rb', r_sp Rb' = L ++ r_sp Rb -> r_extra Rb' = r_extra Rb
   - exists [], (Cpos (lpos l)), (r_env R), (r_extra R), (r_sp R), L.
     by rw E1 Esp E2 Ex /=; split => //; split => //; lia. }
 case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|tag|tag vs|a args|ρc defs i args|ρc defs i args] Hv1 Hokf
-  Hnc1 Hvw; last by [].
+  Hnc1 Hvw //.
 - (* a closure: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
 - (* a constant constructor *)
