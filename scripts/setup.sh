@@ -26,6 +26,9 @@ ROCQ_COMMIT=4ae830a3f263495474eb814e658f680bce553f47     # PR #23012, 2026-12-13
 ROCQ_CORE=9.3.0
 REFINEDC_URL=https://gitlab.mpi-sws.org/iris/refinedc.git
 REFINEDC_COMMIT=e52b77f616f905c20db2757d09afcaaacbda832b     # master, 2026-12-04
+# sha256 of include/refinedc.h at REFINEDC_COMMIT (installed in lib/refinedc/include);
+# scripts/rc-check.sh checks it, and the commit, before generating proofs.
+REFINEDC_H_SHA256=9678791208905f0004727926cf71118022cd09dfa46a6cc716dae5e4ecee859a
 METAROCQ_URL=https://github.com/MetaRocq/metarocq.git
 METAROCQ_COMMIT=1e7e0c8d8f7ece44be1a151073c091c30508cb2b     # branch 9.3, 2026-11-11
 CERBERUS_COMMIT=f11e6b335a687c1b77539f7e5695607d09dfc3ea     # as required by RefinedC's README
