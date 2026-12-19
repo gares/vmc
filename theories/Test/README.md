@@ -1,9 +1,10 @@
 # theories/Test: checkers for testing
 
-This directory contains versions of the models that can be executed. The
-differential tests in `scripts/` use them. They are not used by the main
-theorems.
+This directory contains versions of the models that can be executed, used by
+the differential tests in `scripts/`, and theorems applied to concrete
+programs. The main theorems do not use them.
 
 | File | Contents |
 |---|---|
 | [ConvL3Check.v](ConvL3Check.v) | A checker that can be executed and that follows the rules of `conv3` ([../Refine/ConvL3.v](../Refine/ConvL3.v)) one by one, for a conversion problem `pb`. The script `scripts/conv3diff.sh` uses it. |
+| [LoadTest.v](LoadTest.v) | `Load.load_run` ([../Refine/Load.v](../Refine/Load.v)) applied to compiled programs whose global data hold a fixpoint (`Vinfix`), the value of a linked constant: a closed program, one blocked on a free variable, and a longer one (`returns`). |
