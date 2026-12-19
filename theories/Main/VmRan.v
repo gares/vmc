@@ -42,8 +42,7 @@ Theorem vm_ran_load Γ t lam ak acc fw stop popstop envv N fuel s'
     (Hwf : wf_lam #|Γ| lam)
     (Hfv : fv_loaded ge ak (sn_W snap0) lam (rel_env #|Γ|) envv)
     (Hside : forall gdp, side_ok ge D (ccode Σ) (R gdp))
-    (Hfw : forall k, exists z, fw k = Model.WInt z)
-    (Hload : Load.load_check (pg_code P) (pg_globals P) acc envv = true)
+    (Hload : Load.load_check fw (pg_code P) (pg_globals P) acc envv = true)
     (Hrun : Load.run_check fuel (pg_code P) (pg_globals P)
               (Machine.mkState (Values.Cpos 0) nil (Values.Vint 0) envv 0 nil) = Some s') :
   exists gdp σ0 σ1 r m',
@@ -53,7 +52,7 @@ Theorem vm_ran_load Γ t lam ak acc fw stop popstop envv N fuel s'
     Repr.repr_state acc fw m' σ1 s' /\
     repr_gd acc fw (pg_globals P) gdp m' (Model.st_heap σ1).
 Proof.
-have [gdp [σ0 [σ1 [r [m' [[Hs [Hg HN]] [Hst [Hfin H]]]]]]]] := Load.load_run _ _ _ fw N _ _ _ Hfw Hload Hrun.
+have [gdp [σ0 [σ1 [r [m' [[Hs [Hg HN]] [Hst [Hfin H]]]]]]]] := Load.load_run _ _ _ fw N _ _ _ Hload Hrun.
 exists gdp, σ0, σ1, r, m'; split; last by split.
 split => //; exists nil, (Values.Vint 0), envv, 0, snap0.
 by split; last (split; first exact: store_invW_snap0).

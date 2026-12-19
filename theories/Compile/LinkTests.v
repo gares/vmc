@@ -30,7 +30,7 @@ Fixpoint nat_s (n : nat) : sconst := match n with 0 => SCint 0 | S n => SCblock 
 Fixpoint nat_v (n : nat) : value := match n with 0 => Vint 0 | S n => Vblock 1 [nat_v n] end.
 
 Definition ge0 : glob_env :=
-  mk_glob_env (fun _ => [(0, 0); (1, 1)]) (fun _ => 0) (fun _ => 1) (fun _ => 2) (fun _ => Vint 0) [].
+  mk_glob_env (fun _ => [(0, 0); (1, 1)]) (fun _ => 0) (fun _ => 1) (fun _ => 2) (fun _ => Vint 0) [] 0.
 
 Definition x := anonR.
 Definition kn (s : ident) : kername := (MPfile [], s).

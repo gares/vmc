@@ -530,7 +530,7 @@ Lemma compile_program_acc lam (P := compile_program ge lam) :
     Some (Z.of_nat (Opcodes.opcode_number Opcodes.ACCUMULATE)).
 Proof.
 rw /P /accumulate_pos /compile_program. case: to_memory => code relocs /=.
-rw /static_code app_assoc; move: (code ++ _) => {}code.
+rw /static_code 2!app_assoc; move: ((code ++ _) ++ _) => {}code.
 rw -VMC.Refine.Sim.fetch_operand /Machine.fetch length_app /=.
 case: Z.ltb_spec => ?; first lia.
 have -> : Z.to_nat (Z.of_nat (length code + 1) - 1) = length code by lia.

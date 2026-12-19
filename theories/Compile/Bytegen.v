@@ -461,14 +461,23 @@ Fixpoint compile_fv (cenv : comp_env) (l : list fv_elem) (sz : nat)
     such a body ([eval_to_patch]), so a value of the global data (e.g. a
     closure) may point into it. The code image of a program
     ([Emit.compile_program]) is the program's code followed by the code
-    of these bodies ([image_segments]). *)
+    of these bodies ([image_segments]).
+
+    [ge_makeaccu] is the number of fragments [MAKEACCU n] that the image
+    has after this code, for the levels [n] from 0 ([Emit.static_code]).
+    In OCaml it is the length of [relaccu_tbl] (vmvalues.ml:541-556), the
+    table that [relaccu_code] grows when the conversion test compares
+    fixpoints at a larger level. Nothing in a program bounds these levels,
+    so the model leaves the number free: any comparison is finite, and
+    some number is large enough for it. *)
 Record glob_env := mk_glob_env {
   ge_rtbl : inductive -> reloc_table;
   ge_sort_key : sort -> nat;
   ge_ind_key : inductive -> nat;
   ge_const_key : kername -> nat;
   ge_const_val : kername -> Values.value;
-  ge_link : list (kername * lambda) }.
+  ge_link : list (kername * lambda);
+  ge_makeaccu : nat }.
 
 (** ** Matches *)
 
