@@ -41,8 +41,8 @@ Section proof_rocq_is_accu.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "rocq_is_accu" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_accu_side.
+    all: try by vm_stack_lia.
+    all: try by is_accu_side.
     all: print_sidecondition_goal "rocq_is_accu".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "rocq_is_accu".
   Qed.

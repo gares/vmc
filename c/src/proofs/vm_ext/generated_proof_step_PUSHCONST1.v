@@ -44,10 +44,10 @@ Section proof_step_PUSHCONST1.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_PUSHCONST1" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by apply: hx_pushconst_n; vm_in.
+    all: try by vm_stack_lia.
+    all: try by apply: hx_pushconst_n; vm_in_opcode_table.
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
-    all: try by vmx_stack_push.
+    all: try by vm_stack_push_lia.
     all: print_sidecondition_goal "step_PUSHCONST1".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSHCONST1".
   Qed.

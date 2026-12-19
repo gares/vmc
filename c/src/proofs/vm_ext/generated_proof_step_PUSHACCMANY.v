@@ -67,8 +67,8 @@ Section proof_step_PUSHACCMANY.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_PUSHACCMANY" "#1".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by (vg_lookups; apply: lookup_total_eq_Some; vg_lia).
-    all: try by vg_solve.
+    all: try by (vm_gap_total_lookups_rewrite; apply: lookup_total_eq_Some; vm_gap_lia).
+    all: try by vm_gap_side.
     all: print_sidecondition_goal "step_PUSHACCMANY".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSHACCMANY".
   Qed.

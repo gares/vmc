@@ -38,17 +38,17 @@ Section proof_step_GRAB.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_GRAB" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_exit_fact.
-    all: try by vm_solve.
-    all: try by vm_frame_pre.
-    all: try by vm_side2.
-    all: try by vm_compares; vm_ret_stack.
-    all: try by vm_loc_eq.
-    all: try by vm_blk_exit.
-    all: try by vm_gc.
-    all: try by vm_compares; vm_refine_all; apply: handler_grab_partial'; try eassumption; lia.
-    all: try by vm_compares; vm_refine_all; apply: handler_grab_partial_S; try eassumption; lia.
-    all: try by apply: h_grab_enough; [apply: operand_lookup; [lia|eassumption] | vm_side2].
+    all: try by vm_return_registers.
+    all: try by vm_stack_lia.
+    all: try by vm_return_frame_precondition.
+    all: try by vm_normalize_lia.
+    all: try by vm_compare_to_inequalities; vm_stack_pop_lia.
+    all: try by vm_location_equal_lia.
+    all: try by vm_block_fill_done.
+    all: try by vm_collection_step.
+    all: try by vm_compare_to_inequalities; vm_refine_context; apply: handler_grab_partial'; try eassumption; lia.
+    all: try by vm_compare_to_inequalities; vm_refine_context; apply: handler_grab_partial_S; try eassumption; lia.
+    all: try by apply: h_grab_enough; [apply: operand_lookup; [lia|eassumption] | vm_normalize_lia].
     all: print_sidecondition_goal "step_GRAB".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_GRAB".
   Qed.

@@ -80,12 +80,12 @@ Section proof_rocq_accumulate_small.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "rocq_accumulate_small" "#1".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_side2.
-    all: try by vm_acc_side.
-    all: try by vm_blk_step2.
-    all: try by vm_blk_full.
-    all: try by vm_acc_drop.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
+    all: try by accumulate_side.
+    all: try by vm_block_fill_next_normalize.
+    all: try by vm_block_filled.
+    all: try by accumulate_pop_stack_lia.
     all: print_sidecondition_goal "rocq_accumulate_small".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "rocq_accumulate_small".
   Qed.

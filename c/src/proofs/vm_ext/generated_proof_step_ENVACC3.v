@@ -44,12 +44,12 @@ Section proof_step_ENVACC3.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_ENVACC3" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_env_lookup.
-    all: try by vm_solve.
-    all: try by vm_side.
-    all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].
+    all: try by vm_field_read.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
+    all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in_opcode_table|done|done|eassumption|eassumption|lia].
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
-    all: try by vmx_stack_push.
+    all: try by vm_stack_push_lia.
     all: print_sidecondition_goal "step_ENVACC3".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_ENVACC3".
   Qed.

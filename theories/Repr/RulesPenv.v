@@ -45,9 +45,9 @@ Lemma penv_stk_drop first size fs a stk n :
 Proof. move=> ? ? ? ->. rw /penv_stk. apply: drop_app_cons_len. rw length_take length_drop. lia. Qed.
 
 (** ** Side conditions *)
-Ltac pe_norm := vm_compares; vm_ptr_inj; vg_lookups; vm_env_rw.
+Ltac pe_norm := vm_compare_to_inequalities; vm_ptr_inj; vm_gap_total_lookups_rewrite; vm_env_fields_rewrite.
 
-Ltac pe_ws := pe_norm; apply: penv_stk_step; [lia|rw ?length_drop; vg_lia|rw ?length_drop; lia|rw ?lookup_drop ?length_drop; vm_lookup].
+Ltac pe_ws := pe_norm; apply: penv_stk_step; [lia|rw ?length_drop; vm_gap_lia|rw ?length_drop; lia|rw ?lookup_drop ?length_drop; vm_lookup_lia].
 Ltac pe_entry_drop := apply: penv_stk_drop; rw ?length_drop; lia.
 
 Ltac pe_tys :=
@@ -55,24 +55,24 @@ Ltac pe_tys :=
   (* loop entry *)
   | |- tys_le (stack_tys _ _) (stack_gap_tys _ _ ?J _) =>
       apply: tys_le_eq; try (have -> : J = 0%nat by lia); pe_norm;
-      apply: stack_tys_gap_entry; [pe_entry_drop|rw ?length_drop; vg_lia|vg_lia]
+      apply: stack_tys_gap_entry; [pe_entry_drop|rw ?length_drop; vm_gap_lia|vm_gap_lia]
   (* loop step *)
   | |- tys_le (stack_gap_tys _ _ _ _) (stack_gap_tys _ _ _ _) =>
-      apply: tys_le_gap_eq; [pe_ws|vg_lia|vg_lia]
+      apply: tys_le_gap_eq; [pe_ws|vm_gap_lia|vm_gap_lia]
   (* loop exit *)
   | |- tys_le (stack_gap_tys _ _ _ ?N) (stack_tys _ _) =>
-      apply: tys_le_eq; (have -> : N = 0%nat by vg_lia); rw stack_gap_full; [|vg_lia]; f_equal;
-      pe_norm; first [ done | rw penv_stk_accu; [done|lia|lia|rw ?length_drop; lia|vg_lia] ]
+      apply: tys_le_eq; (have -> : N = 0%nat by vm_gap_lia); rw stack_gap_full; [|vm_gap_lia]; f_equal;
+      pe_norm; first [ done | rw penv_stk_accu; [done|lia|lia|rw ?length_drop; lia|vm_gap_lia] ]
   end.
 
 Ltac pe_handler :=
-  vm_compares; vm_ptr_inj; vg_lookups;
-  apply: handler_pushenvaccmany_env; [lia|vm_lookup|vm_lookup|lia|lia|done|lia|eassumption|vm_lookup|lia].
+  vm_compare_to_inequalities; vm_ptr_inj; vm_gap_total_lookups_rewrite;
+  apply: handler_pushenvaccmany_env; [lia|vm_lookup_lia|vm_lookup_lia|lia|lia|done|lia|eassumption|vm_lookup_lia|lia].
 
-Ltac pe_solve :=
+Ltac pushenvaccmany_side :=
   lazymatch goal with
   | |- tys_le _ _ => pe_tys
   | |- ∀ _, handler_y _ _ _ _ _ _ => move=> ?; pe_handler
   | |- handler_y _ _ _ _ _ _ => pe_handler
-  | |- _ => first [ vg_lia | vg_arith ]
+  | |- _ => first [ vm_gap_lia | vg_arith ]
   end.

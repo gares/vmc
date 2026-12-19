@@ -204,7 +204,7 @@ Ltac vm_words_of tys :=
 Ltac vm_code_bound :=
   cbn [vl_prog vmlay_set_addr] in *;
   repeat match goal with H : vl_prog ?X = vl_prog ?Y |- _ => rw H in *; clear H end;
-  vm_compares; lia.
+  vm_compare_to_inequalities; lia.
 Ltac vm_field_le :=
   move=> ?;
   first [ reflexivity
@@ -332,7 +332,7 @@ Ltac msb_code_side :=
   | |- @eq Z (Z.of_nat (length (vl_prog _))) (Z.of_nat (length (vl_prog _))) =>
       msb_layout_eqs; reflexivity
   | |- @eq nat (length (vl_prog _)) (length (vl_prog _)) => msb_layout_eqs; reflexivity
-  | |- (vl_code _).2 + _ ∈ i64 => msb_layout_eqs; vm_arith
+  | |- (vl_code _).2 + _ ∈ i64 => msb_layout_eqs; vm_bounds_lia
   end.
 
 Lemma operand_add prog pc k v :
@@ -412,13 +412,13 @@ Ltac msb_final_tac :=
 (** The collections of [rocq_makeswitchblock_wrappers] and
     [rocq_makeswitchblock_accu], whose intermediate heaps and blocks
     appear only there: from the hypotheses given by the allocations. *)
-Ltac msb_collects :=
+Ltac makeswitchblock_collect_side :=
   repeat eexists; repeat split; eassumption.
 
 Ltac sidecond_hook ::=
   try (solve [msb_code_side]);
   try (lazymatch goal with
-       | |- ∃ _, collect _ _ _ ∧ _ => solve [msb_collects]
+       | |- ∃ _, collect _ _ _ ∧ _ => solve [makeswitchblock_collect_side]
        end);
   try (lazymatch goal with
        | |- ∃ _, _ ∧ handler_y _ _ _ MAKESWITCHBLOCK _ _ => solve [msb_final_tac]
