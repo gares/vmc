@@ -24,3 +24,6 @@ overview of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [Progress.v](Progress.v) | Proves that the code of a well-typed term never gets stuck (`vm_not_wrong`), with the invariant `fixok` on the arguments of fixpoint and cofixpoint values. |
 | [Static.v](Static.v) | Computes where instructions start in compiled programs, and proves that this set passes the check of `Machine/CodeBound.v`. |
 | [StaticSyn.v](StaticSyn.v) | Facts about the shape of the symbolic code, used by `Static.v` (for example `wf_branches`). |
+| [EvalFun.v](EvalFun.v) | `eval_ok_fun`, the evaluation `Sim.eval_ok` as a function with fuel (without cofixpoints), and its soundness. |
+| [Link.v](Link.v) | The linker: `load_vals` runs the code of the body of each constant and gives the values of the global data. `link_check`, a boolean, checks them for a program; then the hypotheses of the main theorems on the constants hold (`link_check_slots` for `const_slotsW`, `link_check_gd_ok`, `link_check_vb`, `link_check_link_wf`). `ctab_of Σ` is the table `ccode Σ` as a list. |
+| [LinkTests.v](LinkTests.v) | Tests of the linker on a small table of constants written by hand (a fixpoint, a function, a partial and a full application, an axiom, an alias). |

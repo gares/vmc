@@ -364,8 +364,9 @@ them; the next one says how each is tested.
     inductive types (`Hrtbl`); the foreign keys of sorts, inductive types and
     constants, and the decoding of atom payloads (`side_ok`); the free
     variables of `Γ` (`fv_loaded`); the global data slot of each constant
-    (`const_slots`); and the code fragments `stop` and `popstop_code` of
-    `vm.ml`.
+    (`const_slots`, which [Compile/Link.v](theories/Compile/Link.v) checks
+    by computation for a given table of constants and program); and the
+    code fragments `stop` and `popstop_code` of `vm.ml`.
   - **The environment:** `masks_ok Σ` (no compiled constant body has a
     mask of unused parameters, or `Σ` has a constant constructor of tag 0),
     `mono_inds Σ` (monomorphic inductive types), and the compiler's side
