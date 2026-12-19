@@ -99,7 +99,8 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
   (** The rest of the loader and of the OCaml side (ConvL3Read.side_ok):
       - the code image holds ACCUMULATE at [rs_acc R] (it ends with one,
         [Slice.compile_program_acc]) and vm.ml's STOP
-        and POP n; STOP fragments, and its words are int32;
+        and POP n; STOP fragments ([Popstop.stop_pos_at],
+        [Popstop.popstop_pos_at]), and its words are int32;
       - the decoder [D] of atom payloads reads what the loader wrote:
         a variable's key as its level, a constant's key as the constant;
       - the global-data slot of each constant holds the value of its

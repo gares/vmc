@@ -366,13 +366,21 @@ them; the next one says how each is tested.
     variables of `Γ` (`fv_loaded`); the global data slot of each constant
     (`const_slots`, which [Compile/Link.v](theories/Compile/Link.v) checks
     by computation for a given table of constants and program); and the
-    code fragments `stop` and `popstop_code` of `vm.ml`. The real VM
-    allocates `popstop_code n` (`POP n; STOP`) outside the program, but
-    `so_popstop` (`side_ok`) asks for it inside the code image, where
-    `compile_program` does not add it. `rs_popstop` is then `None`, and
-    `conv3` does not accept a comparison that runs the branches of a stuck
-    match not in tail position: the theorems hold, but say nothing about
-    such comparisons.
+    code fragments `stop` and `popstop_code n` (`POP n; STOP`) of `vm.ml`
+    (`so_stop`, `so_popstop`). The real VM allocates them outside the
+    program; `compile_program` puts them at the end of the code image, for
+    every `n` the program can need, and
+    [Main/Popstop.v](theories/Main/Popstop.v) proves the two hypotheses for
+    the positions `stop_pos` and `popstop_pos`, and that `popstop_pos` is
+    defined for every match the program can leave stuck
+    (`popstop_pos_complete`, `switch_accu_popstop`).
+  - **Not covered: the comparison of two fixpoints.** `vconv.ml` compares
+    their bodies after replacing the functions of each block by fresh
+    variables, which are `MAKEACCU n` fragments that `vm.ml` allocates
+    outside the program. `conv3` (`conv_fix3`) looks for them in the code
+    image (`makeaccu_at`, [Refine/ConvL3.v](theories/Refine/ConvL3.v)),
+    where `compile_program` puts none. It then does not accept such a
+    comparison: the theorems hold, but say nothing about it.
   - **The environment:** `masks_ok Σ` (no compiled constant body has a
     mask of unused parameters, or `Σ` has a constant constructor of tag 0),
     `mono_inds Σ` (monomorphic inductive types), and the compiler's side

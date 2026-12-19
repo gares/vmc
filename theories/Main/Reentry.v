@@ -24,7 +24,8 @@
     fragments are positions of [c] holding those instructions ([stop_at],
     [popstop_at]): the same deviation as for the static [accumulate] code
     ([Caccumulate] in L2, [prog_acc] in L3, Main/Slice.v). They are
-    hypotheses on the code.
+    hypotheses on the code, proved for compiled programs in
+    Main/Popstop.v.
 
     ** The states
 

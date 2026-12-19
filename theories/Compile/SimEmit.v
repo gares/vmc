@@ -350,6 +350,19 @@ have -> : (Z.of_nat (opcode_number o) <? 0)%Z = false by apply/Z.ltb_ge; lia.
 by rw Nat2Z.id opcode_of_number_number.
 Qed.
 
+(** A word that decodes as an opcode is that opcode's number. *)
+Lemma opcode_of_word_inv w o : opcode_of_word w = Some o -> w = op o.
+Proof.
+rw /opcode_of_word /op; case: Z.ltb_spec => // Hw H.
+have E : forallb (fun k => match opcode_of_number k with
+                           | Some o => Nat.eqb (opcode_number o) k | None => true end)
+           (seq 0 opcode_count) = true by vm_compute.
+have Hlt : (Z.to_nat w < opcode_count)%nat.
+  by rw -all_opcodes_length; apply/nth_error_Some; move: H; rw /opcode_of_number => ->.
+move/forallb_forall: E => /(_ (Z.to_nat w)); rw in_seq H => /(_ ltac:(lia)) /Nat.eqb_eq ->.
+lia.
+Qed.
+
 Lemma opcode_of_word_nat k : opcode_of_word (Z.of_nat k) = opcode_of_number k.
 Proof.
 rw /opcode_of_word.

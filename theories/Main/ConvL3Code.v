@@ -48,19 +48,6 @@ move=> Hf Hne; case E: (is_op c q o') => //; move: E => /is_op_fetch.
 by rw Hf => -[] /op_inj.
 Qed.
 
-(** A word that decodes as an opcode is that opcode's number. *)
-Lemma opcode_of_word_inv w o : Machine.opcode_of_word w = Some o -> w = op o.
-Proof.
-rw /Machine.opcode_of_word /op; case: Z.ltb_spec => // Hw H.
-have E : forallb (fun k => match opcode_of_number k with
-                           | Some o => Nat.eqb (opcode_number o) k | None => true end)
-           (seq 0 opcode_count) = true by vm_compute.
-have Hlt : (Z.to_nat w < opcode_count)%nat.
-  by rw -all_opcodes_length; apply/nth_error_Some; move: H; rw /opcode_of_number => ->.
-move/forallb_forall: E => /(_ (Z.to_nat w)); rw in_seq H => /(_ ltac:(lia)) /Nat.eqb_eq ->.
-lia.
-Qed.
-
 (** The code of a function slot ([Sim.vr_slot]): MAKEACCU and its operand. *)
 Lemma decode_makeaccu c p n q :
   Machine.decode c (Values.Cpos p) = Some (Machine.Imakeaccu n, q) ->

@@ -11,7 +11,7 @@ overview of all the layers, see [README.theorems.md](../../README.theorems.md).
 |---|---|
 | [Bytecodes.v](Bytecodes.v) | The symbolic instructions that the compiler produces, copied from Rocq's `Vmbytecodes.instruction`. |
 | [Bytegen.v](Bytegen.v) | `compile_lam`, a port of Rocq's `Vmbytegen.compile_lam`. |
-| [Emit.v](Emit.v) | Turns symbolic instructions into bytecode words, as Rocq's `Vmemitcodes` does, including its peephole optimisations. `compile_program` produces the code, the global data and the table of free variables. |
+| [Emit.v](Emit.v) | Turns symbolic instructions into bytecode words, as Rocq's `Vmemitcodes` does, including its peephole optimisations. `compile_program` produces the code, the global data and the table of free variables. It ends the code with `static_code`, the fragments `POP n; STOP` (at `stop_pos`, `popstop_pos`) and `ACCUMULATE` that the VM keeps outside programs. |
 | [Tests.v](Tests.v) | Tests of the compiler. Each one compares the output with code written by hand from Rocq's sources. Most tests also run the code on the machine. |
 | [StackTests.v](StackTests.v) | Runs the stack analysis `StackCheck.stack_ok` on the test programs. |
 | [SimCompile.v](SimCompile.v) | Facts about `compile_lam` that the proof needs, such as the conditions `wf_lam` on the terms it compiles. |
@@ -22,7 +22,7 @@ overview of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [SimTyped.v](SimTyped.v) | Removes the two premises of the simulation that the VM leaves to typing, the number of fields of a matched block and the tag (below 245) of a projected block, using typing (`compile_program_correct_typed`). |
 | [SimBack.v](SimBack.v) | The converse for termination: if the machine stops, or reaches an ACCUMULATE whose environment fails `Dyn.accu_env_ok` (`bad`, a `final` state), then the evaluation of the lambda code terminates (`compile_program_terminates`). Defines `wrong`, a stuck evaluation, with `wrong_force` for a cofixpoint whose forcing is stuck and `wap_cofix_arity` for one applied beyond its arity. An evaluation that does not go wrong at the slots inspects none of them (`eval_sl_of_ok_all`). The converse simulation is `back_sl` (`back_sl_all` with forcing, `B_force`), and `back` without slots. |
 | [Progress.v](Progress.v) | Proves that the code of a well-typed term never gets stuck (`vm_not_wrong`), with the invariant `fixok` on the arguments of fixpoint and cofixpoint values. |
-| [Static.v](Static.v) | Computes where instructions start in compiled programs, and proves that this set passes the check of `Machine/CodeBound.v`. |
+| [Static.v](Static.v) | Computes where instructions start in compiled programs, and proves that this set passes the check of `Machine/CodeBound.v`. Also proves that the code has a `POP n; STOP` fragment for every stack size that a `MAKESWITCHBLOCK` saves (`compiled_msb_saved`). |
 | [StaticSyn.v](StaticSyn.v) | Facts about the shape of the symbolic code, used by `Static.v` (for example `wf_branches`). |
 | [EvalFun.v](EvalFun.v) | `eval_ok_fun`, the evaluation `Sim.eval_ok` as a function with fuel (without cofixpoints), and its soundness. |
 | [Link.v](Link.v) | The linker: `load_vals` runs the code of the body of each constant and gives the values of the global data. `link_check`, a boolean, checks them for a program; then the hypotheses of the main theorems on the constants hold (`link_check_slots` for `const_slotsW`, `link_check_gd_ok`, `link_check_vb`, `link_check_link_wf`). `ctab_of Σ` is the table `ccode Σ` as a list. |

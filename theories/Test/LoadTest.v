@@ -5,14 +5,18 @@
     its section 19. The body of [c] is linked after the code of the
     program, and the global datum of [c] is the value of that body: a
     pointer [Vinfix] into a block of recursive closures. The hypotheses of
-    [load_run] are two computations ([load_check], [run_check]). *)
+    [load_run] are two computations ([load_check], [run_check]).
+
+    The last section computes the code fragment [popstop_code n] that the
+    re-entry on the branches of a stuck match returns to. *)
 From Stdlib Require Import ZArith List.
 From stdpp Require Import base relations.
-From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Import Opcodes Values Machine StackCheck Pending.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytegen Emit Tests.
 From VMC.Repr Require Model ModelCofix.
 From VMC.Refine Require Import Repr SimSwitch Load.
+From VMC.Main Require Import Reentry.
 From Stdlib Require Import ssreflect.
 Import ListNotations.
 Open Scope Z_scope.
@@ -93,3 +97,39 @@ Definition p_long : program :=
 
 Example p_long_returns : returns p_long [] (nat_v 1002).
 Proof. by apply: (returnsb_ok (2 ^ 14)); vm_compute. Qed.
+
+(** ** A stuck match not in tail position, and its [popstop_code] *)
+
+(** [fun y => C1 (match x with C0 => y | C1 z => z | C2 z w => z end)] on
+    the argument 5, with [x] free: the match is not in tail position, and
+    saves the argument [y]. *)
+Definition p_switch : program :=
+  compile_program (ge_add 0)
+    (Lapp (Llam [x] (blk 1 [Lcase ci0 pt0 (Lrel 1)
+       (mk_lam_branches [Lrel 0] [([x], Lrel 0); ([x; x], Lrel 1)])])) [nat_l 5]).
+
+(** The zipper of the stuck match that the run returns, as [vm.ml]'s
+    [vswitch]. *)
+Definition p_switch_sw : option vswitch :=
+  if returnsb 200 p_switch [acc 0]
+    is Some (Vblock 1 [Vclos Caccumulate _ [Vblock _ [_; z]]]) then vswitch_of z else None.
+
+(** The match saved one word; the image has [popstop_code 1], the words
+    POP 1; STOP, and the run of the branches ends there: on the constructor
+    [C0] it returns [y]. *)
+Example p_switch_popstop :
+  if p_switch_sw is Some sw then
+    if popstop_pos p_switch (length (sw_stk sw)) is Some ps then
+      is_tailrec_switch (sw_annot sw) = Some false /\ sw_stk sw = [nat_v 5] /\
+      firstn 3 (skipn (Z.to_nat ps) (pg_code p_switch)) = [op POP; 1; op STOP] /\
+      run 100 (pg_code p_switch) (pg_globals p_switch)
+        (branch_state (stop_pos p_switch) (fun _ => ps) sw false (Vint 0) [] []) =
+      Some (Halt (mkState (Cpos (ps + 2)) [] (nat_v 5) val_unit 0 []))
+    else False
+  else False.
+Proof. by vm_compute. Qed.
+
+(** The stack checks accept the code after the program. *)
+Example p_switch_stack :
+  stack_ok (pg_code p_switch) (pg_globals p_switch) && depth_ok (pg_code p_switch) (pg_globals p_switch) = true.
+Proof. by vm_compute. Qed.
