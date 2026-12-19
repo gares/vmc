@@ -104,7 +104,7 @@ Definition env_fields (h : gmap blk block) (w : word) : list word :=
   | _ => from_option blk_fields [] (h !! wptr_blk w)
   end.
 (** Not unfolded by [simpl]: the loop invariants and specifications state
-    [env_fields h (WPtr b)], which [vm_env_rw] (RulesSlice.v) rewrites. *)
+    [env_fields h (WPtr b)], which [vm_env_fields_rewrite] (RulesSlice.v) rewrites. *)
 Arguments env_fields : simpl never.
 
 (** The fields from field [k] on, for a pointer to field [k]. *)

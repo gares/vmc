@@ -44,7 +44,7 @@ Section proof_step_CONST1.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_CONST1" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by apply: hx_const_n; vm_in.
+    all: try by apply: hx_const_n; vm_in_opcode_table.
     all: print_sidecondition_goal "step_CONST1".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_CONST1".
   Qed.

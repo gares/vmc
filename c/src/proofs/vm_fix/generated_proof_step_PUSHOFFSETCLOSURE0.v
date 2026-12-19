@@ -41,10 +41,10 @@ Section proof_step_PUSHOFFSETCLOSURE0.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_PUSHOFFSETCLOSURE0" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
+    all: try by vm_stack_lia.
     all: try by (try move=> ?); apply: hy_pushoffsetclosure0.
     all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.
-    all: try by vmx_stack_push.
+    all: try by vm_stack_push_lia.
     all: print_sidecondition_goal "step_PUSHOFFSETCLOSURE0".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSHOFFSETCLOSURE0".
   Qed.

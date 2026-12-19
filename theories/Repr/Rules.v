@@ -614,7 +614,7 @@ Proof.
     f_equal. lia.
 Qed.
 
-Ltac vm_pop_ix := move=> ? ?; rw ?elem_of_cons ?elem_of_nil; simpl in *; lia.
+Ltac vm_popped_index_lia := move=> ? ?; rw ?elem_of_cons ?elem_of_nil; simpl in *; lia.
 
 (** Side conditions about the stack geometry, for [rc::tactics]. *)
 Ltac vm_stack_solve := unfold stack_free in *; simpl in *; lia.
@@ -647,7 +647,7 @@ Lemma Z2Nat_4 : Z.to_nat 4 = 4%nat. Proof. done. Qed.
     database of its own lemma. *)
 
 (** Membership in the small opcode tables of [Model.handler]. *)
-Ltac vm_in := repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
+Ltac vm_in_opcode_table := repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
 
 (** Two lookups at indices equal up to arithmetic return the same element. *)
 Ltac vm_lookup_eq :=
@@ -664,7 +664,7 @@ Ltac vm_lookup_eq :=
 
 Ltac vm_stack_refl :=
   match goal with |- stack_le _ ?l ?l => apply: subequiv_stack_le; by move=> ? end.
-Ltac vm_solve := first [vm_stack_solve | vm_lookup_eq | vm_stack_refl].
+Ltac vm_stack_lia := first [vm_stack_solve | vm_lookup_eq | vm_stack_refl].
 
 (** Arithmetic side conditions about tagged integers and code addresses. *)
 Lemma Z_shiftl_1 (z : Z) : z ≪ 1 = 2 * z.
@@ -674,14 +674,14 @@ Proof. done. Qed.
 Lemma value_ly_size : ly_size value_ly = 8%nat.
 Proof. done. Qed.
 (** [lia] after turning [Z.compare] equations into inequalities. *)
-Ltac vm_compares :=
+Ltac vm_compare_to_inequalities :=
   repeat match goal with
   | H : Z.compare ?a ?b = Datatypes.Lt |- _ => change (a < b)%Z in H
   | H : Z.compare ?a ?b = Datatypes.Gt |- _ => change (a > b)%Z in H
   | H : Z.compare ?a ?b ≠ Datatypes.Lt |- _ => change (a >= b)%Z in H
   | H : Z.compare ?a ?b ≠ Datatypes.Gt |- _ => change (a <= b)%Z in H
   end.
-Ltac vm_lia := vm_compares; lia.
+Ltac vm_lia := vm_compare_to_inequalities; lia.
 
 (** [Long_val] (with the [ub-free] rewrite, c/DISCREPANCIES.md) of a tagged integer. *)
 Lemma long_val_pos (n : Z) : 0 ≤ 2 * n + 1 → (2 * n + 1) ≫ 1 = n.
@@ -699,8 +699,8 @@ Qed.
 
 Create Rewrite HintDb vm_arith.
 #[export] Hint Rewrite Z_shiftl_1 code_ly_size value_ly_size Z.lnot_eq_pred_opp : vm_arith.
-Ltac vm_arith :=
-  vm_compares; autorewrite with vm_arith in *;
+Ltac vm_bounds_lia :=
+  vm_compare_to_inequalities; autorewrite with vm_arith in *;
   unfold stack_free, offset_loc, shift_loc, addr, tagged_max, tagged_min, Max_young_wosize in *;
   unfold elem_of, int_elem_of_it, min_int, max_int, int_half_modulus, int_modulus,
     bits_per_int, bytes_per_int, bits_per_byte in *;
@@ -708,7 +708,7 @@ Ltac vm_arith :=
 
 (** Solves [l !! j = Some a] from a hypothesis [l !! i = Some a] with [i = j]
     up to arithmetic. *)
-Ltac vm_lookup :=
+Ltac vm_lookup_lia :=
   match goal with
   | H : ?l !! ?i = Some ?a |- ?l !! ?j = Some ?a =>
       first [exact H | let E := fresh "E" in
@@ -798,7 +798,7 @@ Proof.
 Qed.
 
 (** Refine the context as much as possible (no failure). *)
-Ltac vm_refine_all := try vm_refine.
+Ltac vm_refine_context := try vm_refine.
 
 (** Normalise a side condition: refine the context, record [drop] lengths,
     replace total lookups by the values of the context, split on
@@ -806,15 +806,14 @@ Ltac vm_refine_all := try vm_refine.
 Ltac vm_lookups :=
   repeat match goal with H : ?l !! ?i = Some _ |- context [?l !!! ?i] => rw list_lookup_total_alt H /= end.
 Ltac vm_norm :=
-  vm_refine_all; vm_drop_lengths; vm_lookups; repeat case_bool_decide.
-Ltac vm_side := vm_norm; vm_arith.
-Ltac vm_ret_stack := vm_norm; apply: stack_tys_drop_le; vm_arith.
+  vm_refine_context; vm_drop_lengths; vm_lookups; repeat case_bool_decide.
+Ltac vm_stack_pop_lia := vm_norm; apply: stack_tys_drop_le; vm_bounds_lia.
 
 (** The precondition of [rocq_pop_frame] (vm_state.h): the return frame on
     top of the stack, from a hypothesis [drop n s = WRet c :: e :: WInt x ::
     r] of the handler at an index equal up to arithmetic. *)
-Ltac vm_frame_pre :=
-  vm_refine_all;
+Ltac vm_return_frame_precondition :=
+  vm_refine_context;
   match goal with
   | H : drop ?n ?s = WRet ?c :: ?e :: WInt ?x :: ?r |- ∃ _ _ _ _, drop ?n' ?s = _ =>
       let E := fresh "E" in

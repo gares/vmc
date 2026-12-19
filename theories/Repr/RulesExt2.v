@@ -208,14 +208,14 @@ Create Rewrite HintDb vg_len.
 
 (** Total lookups given by a hypothesis [l !! i = Some w], in the goal and
     the hypotheses. *)
-Ltac vg_lookups :=
+Ltac vm_gap_total_lookups_rewrite :=
   repeat match goal with
   | H : ?l !! ?i = Some _ |- context [?l !!! ?i] => rw (list_lookup_total_alt l i) H /=
   | H : ?l !! ?i = Some _, H' : context [?l !!! ?i] |- _ => rw (list_lookup_total_alt l i) H /= in H'
   end.
 
 Ltac vg_lia_full :=
-  vm_compares; vg_lookups; vm_env_rw; unfold stack_free in *; autorewrite with vg_len in *; lia.
+  vm_compare_to_inequalities; vm_gap_total_lookups_rewrite; vm_env_fields_rewrite; unfold stack_free in *; autorewrite with vg_len in *; lia.
 
 (** A faster variant for the arithmetic inside the Lithium tactics: only the
     goal is normalised, and the hypotheses with [min] or total lookups (the
@@ -226,11 +226,11 @@ Ltac vg_clear_noise :=
   | H : context [lookup_total _ _] |- _ => clear H
   end.
 Ltac vg_lia_goal :=
-  vm_compares;
+  vm_compare_to_inequalities;
   repeat match goal with H : ?l !! ?i = Some _ |- context [?l !!! ?i] => rw (list_lookup_total_alt l i) H /= end;
-  vm_env_rw; vg_clear_noise; unfold stack_free; autorewrite with vg_len; lia.
+  vm_env_fields_rewrite; vg_clear_noise; unfold stack_free; autorewrite with vg_len; lia.
 
-Ltac vg_lia := first [ vg_lia_goal | vg_lia_full ].
+Ltac vm_gap_lia := first [ vg_lia_goal | vg_lia_full ].
 
 (** ** Lithium tactics: reads and writes in a gap view *)
 Global Hint Extern 5 (LiEntails _ _ (li_tactic (stack_lookup ?wr (stack_gap_tys ?L ?ws ?j ?n) ?idx) _)) =>
@@ -262,13 +262,13 @@ Ltac vg_put_top :=
   | |- LiEntails _ _ (li_tactic (stack_put (stack_tys ?L ?ws) ?idx (with_refinement (vmword ?L) ?w)) _) =>
       vg_no_view (stack_tys L ws) idx;
       eapply (stack_put_tac _ _ _ idx _ (stack_tys L (w :: ws)));
-      [ apply: stack_tys_insert_top; vg_lia | shelve ]
+      [ apply: stack_tys_insert_top; vm_gap_lia | shelve ]
   end.
 
 Global Hint Extern 5 (LiEntails _ _ (li_tactic (stack_lookup ?wr (stack_tys ?L ?ws) ?idx) _)) =>
   vg_no_view (stack_tys L ws) idx;
   eapply (stack_lookup_some _ _ wr _ idx (uninit value_ly));
-  [ apply: stack_tys_lookup_top; vg_lia | shelve ] : li_entails.
+  [ apply: stack_tys_lookup_top; vm_gap_lia | shelve ] : li_entails.
 Global Hint Extern 5 (LiEntails _ _ (li_tactic (stack_put (stack_tys _ _) _ _) _)) =>
   vg_put_top : li_entails.
 Global Hint Extern 5 (LiEntails _ _ (li_tactic (stack_put_read (stack_tys _ _) _ _ _) _)) =>
@@ -384,15 +384,15 @@ Lemma lookup_total_eq_Some {A} `{!Inhabited A} (l : list A) i j :
 Proof. move=> -> ?. by apply: list_lookup_lookup_total_lt. Qed.
 
 (** ** Side conditions of the four handlers *)
-Ltac vg_arith := vm_compares; vg_lookups; vm_env_rw; autorewrite with vg_len in *; vm_arith.
+Ltac vg_arith := vm_compare_to_inequalities; vm_gap_total_lookups_rewrite; vm_env_fields_rewrite; autorewrite with vg_len in *; vm_bounds_lia.
 
 (** The words written by a loop step are those of the final stack. *)
 Ltac vg_ws :=
-  vg_lookups; vm_env_rw;
-  first [ apply: slide_ws_step; vg_lia
-        | apply: pushaccmany_stk_step; vg_lia
-        | apply: insert_take_app; [vg_lia|vg_lia|vm_lookup]
-        | apply: insert_drop_app; [vg_lia|vm_lookup] ].
+  vm_gap_total_lookups_rewrite; vm_env_fields_rewrite;
+  first [ apply: slide_ws_step; vm_gap_lia
+        | apply: pushaccmany_stk_step; vm_gap_lia
+        | apply: insert_take_app; [vm_gap_lia|vm_gap_lia|vm_lookup_lia]
+        | apply: insert_drop_app; [vm_gap_lia|vm_lookup_lia] ].
 
 Ltac vg_tys :=
   lazymatch goal with
@@ -402,40 +402,40 @@ Ltac vg_tys :=
       (have -> : K = m by lia); rw slide_ws_init; [done|lia]
   | |- tys_le (stack_tys _ _) (stack_gap_tys _ (pushaccmany_stk _ _ _ _) _ _) =>
       apply: tys_le_eq; apply: stack_tys_gap_entry;
-      [ apply: drop_pushaccmany_stk_eq; [vg_lia|done] | vg_lia | vg_lia ]
+      [ apply: drop_pushaccmany_stk_eq; [vm_gap_lia|done] | vm_gap_lia | vm_gap_lia ]
   | |- tys_le (stack_tys _ _) (stack_gap_tys _ _ ?J _) =>
       apply: tys_le_eq; try (have -> : J = 0%nat by lia);
-      apply: stack_tys_gap_entry; vg_lookups; vm_env_rw;
-      first [ apply: drop_app_len; vg_lia | apply: drop_app_cons_len; vg_lia | vg_lia ]
+      apply: stack_tys_gap_entry; vm_gap_total_lookups_rewrite; vm_env_fields_rewrite;
+      first [ apply: drop_app_len; vm_gap_lia | apply: drop_app_cons_len; vm_gap_lia | vm_gap_lia ]
   (* loop step *)
   | |- tys_le (stack_gap_tys _ _ _ _) (stack_gap_tys _ _ _ _) =>
-      apply: tys_le_gap_eq; [vg_ws|vg_lia|vg_lia]
+      apply: tys_le_gap_eq; [vg_ws|vm_gap_lia|vm_gap_lia]
   (* loop exit, APPTERM: the other words of the frame are popped *)
   | |- tys_le (stack_gap_tys _ (slide_ws ?stk ?d ?m ?K) _ _) (stack_tys _ (take _ _ ++ drop ?s _)) =>
-      vm_compares; rw stack_gap_full; [|lia];
+      vm_compare_to_inequalities; rw stack_gap_full; [|lia];
       (have -> : K = 0%nat by lia); rw slide_ws_final; (have -> : (d + m)%nat = s by lia);
-      apply: tys_le_stack_pop; vg_lia
+      apply: tys_le_stack_pop; vm_gap_lia
   | |- tys_le (stack_gap_tys _ _ _ ?N) (stack_tys _ _) =>
-      apply: tys_le_eq; (have -> : N = 0%nat by vg_lia); rw stack_gap_full; [|vg_lia]; f_equal;
-      vg_lookups; done
+      apply: tys_le_eq; (have -> : N = 0%nat by vm_gap_lia); rw stack_gap_full; [|vm_gap_lia]; f_equal;
+      vm_gap_total_lookups_rewrite; done
   end.
 
 Ltac vg_handler :=
-  vg_lookups;
+  vm_gap_total_lookups_rewrite;
   lazymatch goal with
   | |- handler_x _ APPTERM _ _ =>
-      apply: hx_appterm_lookup; [lia|eassumption|vm_lookup|lia|lia|lia|eassumption|eassumption|lia]
+      apply: hx_appterm_lookup; [lia|eassumption|vm_lookup_lia|lia|lia|lia|eassumption|eassumption|lia]
   | |- handler_x _ PUSHFIELDS _ _ => apply: hx_pushfields_lookup; [lia|eassumption|lia|eassumption|lia]
   | |- handler_x _ RESTART _ _ =>
-      apply: hx_restart_env; [eassumption|vg_lia|vm_lookup|vm_env_rw; lia]
+      apply: hx_restart_env; [eassumption|vm_gap_lia|vm_lookup_lia|vm_env_fields_rewrite; lia]
   | |- handler_x _ PUSHACCMANY _ _ =>
-      apply: hx_pushaccmany_lookup; [lia|eassumption|vm_lookup|lia|lia|lia|];
-      apply: lookup_total_eq_Some; vg_lia
+      apply: hx_pushaccmany_lookup; [lia|eassumption|vm_lookup_lia|lia|lia|lia|];
+      apply: lookup_total_eq_Some; vm_gap_lia
   end.
 
-Ltac vg_solve :=
+Ltac vm_gap_side :=
   lazymatch goal with
   | |- tys_le _ _ => vg_tys
   | |- handler_x _ _ _ _ => vg_handler
-  | |- _ => first [ vg_lia | vg_arith ]
+  | |- _ => first [ vm_gap_lia | vg_arith ]
   end.

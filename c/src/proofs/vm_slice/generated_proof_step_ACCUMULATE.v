@@ -38,12 +38,12 @@ Section proof_step_ACCUMULATE.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_ACCUMULATE" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_exit_fact.
-    all: try by vm_solve.
-    all: try by vm_side2.
-    all: try by vm_acc_side.
-    all: try by vm_acc_handler.
-    all: try by vm_blk_full_at.
+    all: try by vm_return_registers.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
+    all: try by accumulate_side.
+    all: try by accumulate_step.
+    all: try by vm_block_filled_fields.
     all: print_sidecondition_goal "step_ACCUMULATE".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_ACCUMULATE".
   Qed.

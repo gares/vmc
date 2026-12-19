@@ -37,14 +37,14 @@ Section proof_step_CLOSURE.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_CLOSURE" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_side2.
-    all: try by vm_compares; vm_ret_stack.
-    all: try by vm_loc_eq.
-    all: try by vm_closure_exit.
-    all: try by vm_gc_closure2.
-    all: try by vm_closure_handler3.
-    all: try by vm_closure_side.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
+    all: try by vm_compare_to_inequalities; vm_stack_pop_lia.
+    all: try by vm_location_equal_lia.
+    all: try by closure_block_filled.
+    all: try by closure_collection_step.
+    all: try by closure_step.
+    all: try by closure_side.
     all: print_sidecondition_goal "step_CLOSURE".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_CLOSURE".
   Qed.

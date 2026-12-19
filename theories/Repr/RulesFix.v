@@ -173,7 +173,7 @@ Section rules.
 End rules.
 
 (** The bound of [type_cast_vmword_ptr_word] from a lookup in the block. *)
-Ltac vm_ptr_bound :=
+Ltac vm_pointer_bound_lia :=
   match goal with
   | H : blk_fields _ !! Z.to_nat _ = Some _ |- _ => have := lookup_lt_Some _ _ _ H; lia
   end.
@@ -272,8 +272,8 @@ Ltac vm_case_simpl_hyps ::=
   vm_refine_destruct.
 
 (** The result of [rocq_is_accu]. *)
-Ltac vm_accu_side :=
-  vm_compares; vm_refine_all;
+Ltac is_accu_side :=
+  vm_compare_to_inequalities; vm_refine_context;
   repeat match goal with
   | H : is_Some _ |- _ => destruct H
   | H : ∃ _ : block, _ |- _ => destruct H as [? [? ?]]
@@ -286,33 +286,33 @@ Ltac vm_accu_side :=
   unfold Closure_tag in *; try lia.
 
 (** The handler of OFFSETCLOSURE and PUSHOFFSETCLOSURE. *)
-Ltac vm_offset_handler :=
+Ltac offsetclosure_step :=
   (try move=> ?);
   first [ apply: handler_offsetclosure | apply: handler_pushoffsetclosure ];
   [ apply: operand_lookup; [lia|eassumption] | done | eassumption | lia | lia | lia ].
 
-(** [vm_blk_step2] for a loop index that is not the copied length (the
+(** [vm_block_fill_next_normalize] for a loop index that is not the copied length (the
     accumulator of GRABREC copies from field 3 with [i] from 3). *)
-Ltac vm_blk_entry_sz :=
-  vm_compares;
+Ltac vm_block_fill_start_from_field3 :=
+  vm_compare_to_inequalities;
   match goal with |- context [replicate (Z.to_nat ?sz) _] =>
     let E := fresh "E" in assert (E : Z.to_nat sz = S (S (S (Z.to_nat sz - 3)))) by lia; rw E end;
-  vm_blk_entry.
+  vm_block_fill_start.
 
-Ltac vm_blk_step3 :=
+Ltac vm_block_fill_next_shifted :=
   vm_acc_norm; apply: tys_le_eq;
   match goal with
   | |- <[?i := (?w @ vmword ?L)%I]> (blk_tys ?L ?pre (take ?j ?s) ?m1) = blk_tys ?L ?pre (take ?j' ?s) ?m2 =>
       let E1 := fresh "E" in let E2 := fresh "E" in
       assert (E2 : m1 = S m2) by (unfold stack_free in *; lia);
       assert (E1 : j' = (j + 1)%nat) by (unfold stack_free in *; lia); rw E2 E1;
-      apply: blk_tys_copy; [vm_lookup|rw /= ?length_fmap; lia]
+      apply: blk_tys_copy; [vm_lookup_lia|rw /= ?length_fmap; lia]
   end.
 
 (** The return frame below the popped arguments: [drop n s = WRet c :: e ::
     WInt x :: drop (n + 3) s]. *)
-Ltac vm_ret_eq :=
-  vm_refine_all;
+Ltac vm_return_frame_lia :=
+  vm_refine_context;
   match goal with
   | Hd : drop ?n ?s = _ :: _ :: _ :: ?r |- drop ?n' ?s = _ =>
       let E := fresh "E" in let Hr := fresh "Hr" in
@@ -617,7 +617,7 @@ Global Instance simpl_and_drop_stack2 (c n1 n2 : nat) (stk ws : list word) :
 Proof. split => -[-> [? ?]]. rw length_drop. lia. Qed.
 
 (** The label bounds of a callee from those of [step_CLOSUREREC]. *)
-Ltac vm_lbl_from_step :=
+Ltac closurerec_label_bounds_lia :=
   match goal with
   | H : ∀ j : nat, _ → (0 ≤ lbl_at ?prog ?p1 j ≤ _) ∧ (0 ≤ lbl_at ?prog ?p2 j ≤ _)
     |- context [lbl_at ?prog ?q ?jj] =>
@@ -636,7 +636,7 @@ Ltac vm_crec_prem :=
 
 (** The postcondition of [step_CLOSUREREC]. *)
 Ltac vm_crec_post :=
-  vm_refine_all; repeat case_bool_decide; try (exfalso; lia);
+  vm_refine_context; repeat case_bool_decide; try (exfalso; lia);
   eexists; split;
   [ apply: rtc_once; split; [simpl|reflexivity];
     match goal with H : collect _ _ _ |- _ =>
@@ -645,12 +645,12 @@ Ltac vm_crec_post :=
 
 Ltac vm_addr_layout := apply: addr_of_has_layout; eassumption.
 
-Ltac vm_crec_side :=
-  vm_compares;
+Ltac closurerec_side :=
+  vm_compare_to_inequalities;
   first [ vm_addr_layout
         | (apply: tys_le_eq; rw /blk_tys /=; reflexivity)
         | vm_crec_post
-        | vm_lbl_from_step
+        | closurerec_label_bounds_lia
         | (apply: crec_tys_full; vm_lens; lia)
         | (match goal with |- stack_le _ (stack_tys ?L (drop ?j ?s)) (stack_tys ?L (drop (?j + 1) ?s)) =>
              rw -drop_drop; apply: stack_tys_drop_le; vm_lens; lia end)
@@ -663,7 +663,7 @@ Ltac vm_crec_side :=
         | (match goal with |- stack_le _ (stack_tys ?L (drop ?j ?s)) (stack_tys ?L (drop ?k ?s)) =>
              let E := fresh "E" in assert (E : j = k) by lia; rw E; split; [done | move=> *; by left] end)
         | (f_equal; try reflexivity; lia)
-        | (vm_shiftl; vm_arith)
+        | (vm_shiftl; vm_bounds_lia)
         | vm_lbl_bound
         | (vm_lens; lia)
         | (rw /lbls_at; f_equal; f_equal; rw take_ge; [done | vm_lens; lia])

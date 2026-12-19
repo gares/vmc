@@ -44,10 +44,10 @@ Section proof_step_PUSH_RETADDR.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_PUSH_RETADDR" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_side.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
     all: try by apply: hx_push_retaddr; apply: operand_lookup.
-    all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [] [_; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].
+    all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [] [_; _; _]); [simpl; lia|simpl; lia|vm_popped_index_lia].
     all: print_sidecondition_goal "step_PUSH_RETADDR".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_PUSH_RETADDR".
   Qed.

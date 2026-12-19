@@ -42,8 +42,8 @@ Section proof_rocq_closurecofix_clos.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "rocq_closurecofix_clos" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_side2.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
     all: try by cofix_close.
     all: try by cofix_lbl.
     all: print_sidecondition_goal "rocq_closurecofix_clos".

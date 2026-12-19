@@ -30,7 +30,7 @@
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{(length (cofix_args h a stk) + 1 + 256 ≤ vl_cap L2)%nat}", "{truncn n = (length (env_fields h a) - 3)%nat}")]]
-[[rc::tactics("all: try by vg_solve.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_gap_side.", "all: try by force_cofix_side.")]]
 void rocq_cofix_push_args(struct vm_state *s, mlsize_t nargs);
 
 /* The return frame of a forced cofixpoint (rocq_interp.c:1284-1292 and
@@ -52,7 +52,7 @@ void rocq_cofix_push_args(struct vm_state *s, mlsize_t nargs);
 [[rc::ensures("{vl_operand L (pc0 + 1) = Some sofs}", "{f = cofix_body h a}",
               "own p : {(L, pc0 + 1, WRet (pc0 + 1 + sofs) :: e :: WInt x :: stk, am, f, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 1) (WRet (pc0 + 1 + sofs) :: e :: WInt x :: stk) am f x h)]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_side.")]]
 void rocq_makeswitchblock_frame(struct vm_state *s);
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "am : word", "stk : {list word}", "a : word", "e : word",
@@ -66,7 +66,7 @@ void rocq_makeswitchblock_frame(struct vm_state *s);
 [[rc::ensures("{f = cofix_body h a}",
               "own p : {(L, pc0, WRet (pc0 - 1) :: e :: WInt x :: stk, am, f, x)} @ vm_state",
               "[vm_mem L (St pc0 (WRet (pc0 - 1) :: e :: WInt x :: stk) am f x h)]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_side.")]]
 void rocq_proj_frame(struct vm_state *s);
 
 /* The call of the body of a forced cofixpoint (rocq_interp.c:1293-1302 and
@@ -89,7 +89,7 @@ void rocq_proj_frame(struct vm_state *s);
               "{(length (a :: cofix_args h a stk) + 256 ≤ vl_cap L2)%nat}",
               "{closure_code (St pc0 stk a e x h) e = Some pc2}",
               "{collect (a :: e :: (a :: cofix_args h a stk) ++ ir_list (vl_gdp L)) h H}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_side.")]]
 void rocq_makeswitchblock_enter(struct vm_state *s);
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
@@ -107,7 +107,7 @@ void rocq_makeswitchblock_enter(struct vm_state *s);
               "{(length (a :: cofix_args h a stk) + 256 ≤ vl_cap L2)%nat}",
               "{closure_code (St pc0 stk a e x h) e = Some pc2}",
               "{collect (a :: e :: (a :: cofix_args h a stk) ++ ir_list (vl_gdp L)) h H}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_side.")]]
 void rocq_proj_enter(struct vm_state *s);
 
 /* MAKESWITCHBLOCK, forcing a cofixpoint (rocq_interp.c:1282-1303,
@@ -133,7 +133,7 @@ void rocq_proj_enter(struct vm_state *s);
               "{(length stk2 + 256 ≤ vl_cap L2)%nat}",
               "{∀ acc, handler_z (vl_prog L) acc (vl_gdp L) MAKESWITCHBLOCK (St pc0 stk am e x h) (St pc2 stk2 am e2 x2 h)}",
               "{collect (am :: e2 :: stk2 ++ ir_list (vl_gdp L)) h H}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_side.")]]
 void rocq_makeswitchblock_force(struct vm_state *s);
 
 /* MAKESWITCHBLOCK on an evaluated cofixpoint (rocq_interp.c:1304-1312,
@@ -150,7 +150,7 @@ void rocq_makeswitchblock_force(struct vm_state *s);
 [[rc::exists("pc2 : Z", "r : word")]]
 [[rc::ensures("own p : {(L, pc2, stk, r, e, x)} @ vm_state", "[vm_mem L (St pc2 stk r e x h)]",
               "{∀ acc, handler_z (vl_prog L) acc (vl_gdp L) MAKESWITCHBLOCK (St pc0 stk am e x h) (St pc2 stk r e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_side.")]]
 void rocq_makeswitchblock_cofixeval(struct vm_state *s);
 
 /* PROJ, forcing a cofixpoint (rocq_interp.c:1157-1175, hz_proj_cofix),
@@ -175,7 +175,7 @@ void rocq_makeswitchblock_cofixeval(struct vm_state *s);
               "{(length stk2 + 256 ≤ vl_cap L2)%nat}",
               "{∀ acc, handler_z (vl_prog L) acc (vl_gdp L) PROJ (St pc0 stk am e x h) (St pc2 stk2 am e2 x2 h)}",
               "{collect (am :: e2 :: stk2 ++ ir_list (vl_gdp L)) h H}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_side.")]]
 void rocq_proj_force(struct vm_state *s);
 
 /* PROJ on an evaluated cofixpoint (rocq_interp.c:1176-1181,
@@ -193,7 +193,7 @@ void rocq_proj_force(struct vm_state *s);
 [[rc::exists("r : word")]]
 [[rc::ensures("own p : {(L, pc0 - 1, stk, r, e, x)} @ vm_state", "[vm_mem L (St (pc0 - 1) stk r e x h)]",
               "{∀ acc, handler_z (vl_prog L) acc (vl_gdp L) PROJ (St pc0 stk am e x h) (St (pc0 - 1) stk r e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_force_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_side.")]]
 void rocq_proj_cofixeval(struct vm_state *s);
 
 /* ---- The handlers with cofixpoint cases ----
@@ -291,7 +291,7 @@ void rocq_makeswitchblock_default(struct vm_state *s);
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{(length stk < length stk2 → length stk2 + 256 ≤ vl_cap L2)%nat}",
               "{co_run (vl_prog L) acc (vl_gdp L) MAKESWITCHBLOCK (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 H)}")]]
-[[rc::tactics("all: try by vm_co_side.")]]
+[[rc::tactics("all: try by force_cofix_tag_case_side.")]]
 void step_MAKESWITCHBLOCK(struct vm_state *s);
 
 /* PROJ on an accumulator (rocq_interp.c:1155-1199: accu pushed, its atom
@@ -316,7 +316,7 @@ void step_MAKESWITCHBLOCK(struct vm_state *s);
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{(length stk < length stk2 → length stk2 + 256 ≤ vl_cap L2)%nat}",
               "{co_run (vl_prog L) acc (vl_gdp L) PROJ (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 H)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_co_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by force_cofix_tag_case_side.")]]
 void rocq_proj_accu(struct vm_state *s);
 
 /* PROJ: the case on Is_accu(accu) (rocq_interp.c:1154, here rocq_is_accu
@@ -341,8 +341,8 @@ void rocq_proj_accu(struct vm_state *s);
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{(length stk < length stk2 → length stk2 + 256 ≤ vl_cap L2)%nat}",
               "{co_run (vl_prog L) acc (vl_gdp L) PROJ (St pc0 stk a e x h) (St pc2 stk2 a2 e2 x2 H)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_accu_side.",
-              "all: try by vm_proj_co_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by is_accu_side.",
+              "all: try by proj_cofix_side.")]]
 void step_PROJ(struct vm_state *s);
 
 #endif

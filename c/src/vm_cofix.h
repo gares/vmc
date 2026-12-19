@@ -25,7 +25,7 @@
               "[vm_mem L (St (pc0 + 1) (drop 1 stk) a e x (setfield_heap h a n (default (WInt 0) (head stk))))]",
               "{∀ acc, handler_z (vl_prog L) acc (vl_gdp L) SETFIELD (St pc0 stk a e x h)\
                   (St (pc0 + 1) (drop 1 stk) a e x (setfield_heap h a n (default (WInt 0) (head stk))))}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: handler_setfield; first [eassumption|done|lia|(apply: operand_lookup; eassumption)].")]]
 void step_SETFIELD(struct vm_state *s);
 
@@ -43,7 +43,7 @@ void step_SETFIELD(struct vm_state *s);
               "[vm_mem (vmlay_set_addr L A) (St pc0 (WPtr b :: stk) (WPtr b) e x (<[b := cofix_accu0 acc]> h2))]",
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.")]]
 void rocq_closurecofix_accu(struct vm_state *s);
 
 /* The accumulators of CLOSURECOFIX (rocq_interp.c:937-943, c/DISCREPANCIES.md
@@ -63,7 +63,7 @@ void rocq_closurecofix_accu(struct vm_state *s);
               "{vl_prog L2 = vl_prog L}", "{vl_cap L2 = vl_cap L}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}", "{vl_stk L2 = vl_stk L}",
               "{length bas = truncn nf}", "{accus_inv acc (e :: stk ++ ir_list (vl_gdp L)) h bas H}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by cofix_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by cofix_side.")]]
 void rocq_closurecofix_accus(struct vm_state *s, int nfunc);
 /* The closure of the body of a cofixpoint, without its first two fields
    (rocq_interp.c:950-954, c/DISCREPANCIES.md rows 198, 201), allocated
@@ -83,8 +83,8 @@ void rocq_closurecofix_accus(struct vm_state *s, int nfunc);
               "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
                   (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (truncn nv) ws2 ++ [w]) 0)]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
-              "all: try by vm_blk_entry.", "all: try by cofix_blk.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by vm_block_fill_next.",
+              "all: try by vm_block_fill_start.", "all: try by cofix_blk.")]]
 void rocq_closurecofix_small(struct vm_state *s, int nfunc, int nvars, int size);
 
 /* The same in the major heap (rocq_interp.c:955-960). */
@@ -101,8 +101,8 @@ void rocq_closurecofix_small(struct vm_state *s, int nfunc, int nvars, int size)
               "[block_hdr (addr_of (vmlay_set_addr L A) b) sz Closure_tag]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ array value_ly\
                   (blk_tys (vmlay_set_addr L A) [uninit value_ly; uninit value_ly] (ws1 ++ take (truncn nv) ws2 ++ [w]) 0)]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_blk_step.",
-              "all: try by vm_blk_entry.", "all: try by cofix_blk.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by vm_block_fill_next.",
+              "all: try by vm_block_fill_start.", "all: try by cofix_blk.")]]
 void rocq_closurecofix_shr(struct vm_state *s, int nfunc, int nvars, int size);
 /* The closure of the body of the cofixpoint i (rocq_interp.c:947-962,
    c/DISCREPANCIES.md rows 198, 201): the block of rocq_closurecofix_small
@@ -123,7 +123,7 @@ void rocq_closurecofix_shr(struct vm_state *s, int nfunc, int nvars, int size);
                   (<[b := Block Closure_tag (WCode (lbl_at (vl_prog L) pc0 (truncn i)) :: WInt 2 ::\
                      ws1 ++ take (truncn nv) ws2 ++ [w])]> h2))]",
               "{collect (a :: e :: (ws1 ++ w :: ws2) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by cofix_close.", "all: try by cofix_lbl.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by cofix_close.", "all: try by cofix_lbl.")]]
 void rocq_closurecofix_clos(struct vm_state *s, int nfunc, int nvars, int size, int i);
 /* The cofixpoint i (rocq_interp.c:946-967, c/DISCREPANCIES.md rows 198,
    201): its closure (rocq_closurecofix_clos), its atom [ATOM_COFIX_TAG |
@@ -155,7 +155,7 @@ void rocq_closurecofix_clos(struct vm_state *s, int nfunc, int nvars, int size, 
               "{funs_imp acc (lbls_at (vl_prog L) pc0 (truncn nf)) (take (truncn nv) ws2) bt bas\
                   (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) (truncn i) h (S (truncn i))\
                     (setfield_heap (<[bx := Block Atom_cofix_tag [WPtr bf]]> h3) (WPtr ba) 2 (WPtr bx))}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by cofix_fun_post.", "all: try by cofix_proj.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by cofix_fun_post.", "all: try by cofix_proj.",
               "all: try by apply: tys_le_eq; reflexivity.")]]
 void rocq_closurecofix_fun(struct vm_state *s, int nfunc, int nvars, int size, int i);
 /* The cofixpoints of CLOSURECOFIX (rocq_interp.c:946-967,
@@ -182,7 +182,7 @@ void rocq_closurecofix_fun(struct vm_state *s, int nfunc, int nvars, int size, i
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}", "{vl_stk L2 = vl_stk L}",
               "{funs_imp acc (lbls_at (vl_prog L) pc0 (truncn nf)) (take (truncn nv) ws2) bt bas\
                   (e :: (WPtr bt :: ws2) ++ ir_list (vl_gdp L)) 0 h (truncn nf) H}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by cofix_funs_side.", "all: try by cofix_proj.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by cofix_funs_side.", "all: try by cofix_proj.")]]
 void rocq_closurecofix_funs(struct vm_state *s, int nfunc, int nvars, int size);
 /* CLOSURECOFIX after the push of accu (rocq_interp.c:924-971,
    c/DISCREPANCIES.md rows 199, 201): the type vector
@@ -214,7 +214,7 @@ void rocq_closurecofix_funs(struct vm_state *s, int nfunc, int nvars, int size);
                   funs_inv acc (lbls_at (vl_prog L) (pc0 + nf) (truncn nf)) (take (truncn nv) stk) bt bas\
                     (e :: (WPtr bt :: stk) ++ ir_list (vl_gdp L))\
                     (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (truncn nf))]> h2) (truncn nf) H}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_lbl_from_step.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by closurerec_label_bounds_lia.",
               "all: try by cofix_rest_side.", "all: try by cofix_rest_post.", "all: try by cofix_stack_le.",
               "all: try by cofix_proj.")]]
 void rocq_closurecofix_rest(struct vm_state *s, int nfunc, int nvars, int start);
@@ -244,7 +244,7 @@ void rocq_closurecofix_rest(struct vm_state *s, int nfunc, int nvars, int start)
               "{∃ h1 σ', rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h1) ∧\
                   handler_z (vl_prog L) acc (vl_gdp L) CLOSURECOFIX (St pc0 stk a e x h1) σ' ∧\
                   rtc (gc_step_full (vl_gdp L)) σ' (St pc2 stk2 a2 e x h2)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_lbl_from_step.",
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by closurerec_label_bounds_lia.",
               "all: try by cofix_step_side.")]]
 void step_CLOSURECOFIX(struct vm_state *s);
 

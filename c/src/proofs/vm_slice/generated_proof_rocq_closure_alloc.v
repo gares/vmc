@@ -83,11 +83,11 @@ Section proof_rocq_closure_alloc.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "rocq_closure_alloc" "#2".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_solve.
-    all: try by vm_side2.
-    all: try by vm_blk_step.
-    all: try by vm_blk_entry.
-    all: try by vm_blk_full.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
+    all: try by vm_block_fill_next.
+    all: try by vm_block_fill_start.
+    all: try by vm_block_filled.
     all: print_sidecondition_goal "rocq_closure_alloc".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "rocq_closure_alloc".
   Qed.

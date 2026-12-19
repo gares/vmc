@@ -28,7 +28,7 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [ModelSwitch.v](ModelSwitch.v) | MAKESWITCHBLOCK: the garbage collections that its allocations may cause. |
 | [Rules.v](Rules.v) | Rules for Lithium, RefinedC's proof automation, about the types of `Types.v`: heap blocks and the stack. |
 | [RulesStack.v](RulesStack.v) | Lithium rules that treat the whole VM stack as one array. They make reads and writes at computed offsets fast to check. |
-| [RulesSlice.v](RulesSlice.v) | Lithium rules for handlers that allocate a block and fill it in a loop (GRAB, CLOSURE, ACCUMULATE). They describe a block that is only partly filled. Also the tactics that prove the effects stated by the specifications: a field read (`vm_env_lookup`), the code a call jumps to (`vm_closure_code`), the registers after a return (`vm_exit_fact`). |
+| [RulesSlice.v](RulesSlice.v) | Lithium rules for handlers that allocate a block and fill it in a loop (GRAB, CLOSURE, ACCUMULATE). They describe a block that is only partly filled. Also the tactics that prove the effects stated by the specifications: a field read (`vm_field_read`), the code a call jumps to (`vm_closure_code`), the registers after a return (`vm_return_registers`). |
 | [RulesClosure.v](RulesClosure.v) | Lithium rules for CLOSURE and SWITCH. |
 | [RulesExt.v](RulesExt.v) | Lithium rules and tactics for the handlers of `vm_ext.c`. |
 | [RulesExt2.v](RulesExt2.v) | Lithium rules for the handlers of `vm_ext.c` that move a variable number of stack words in a loop (APPTERM, PUSHFIELDS, RESTART, PUSHACCMANY). |
@@ -37,9 +37,9 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [RulesSave.v](RulesSave.v) | Lithium rules and tactics for the part of MAKESWITCHBLOCK that saves the stack (`rocq_makeswitchblock_save`). |
 | [RulesAccu.v](RulesAccu.v) | Automation for MAKEACCU. |
 | [RulesProj.v](RulesProj.v) | Automation for PROJ. |
-| [RulesCoStep.v](RulesCoStep.v) | Automation for the case on the atom of MAKESWITCHBLOCK and PROJ (`step_MAKESWITCHBLOCK`, `rocq_proj_accu`, `step_PROJ`): `vm_tag_case` (the precondition of the case taken), `co_run_y`, `co_run_z_gc`, `co_run_z` (their postcondition `co_run`), `vm_co_side`, `vm_proj_co_side`. |
+| [RulesCoStep.v](RulesCoStep.v) | Automation for the case on the atom of MAKESWITCHBLOCK and PROJ (`step_MAKESWITCHBLOCK`, `rocq_proj_accu`, `step_PROJ`): `vm_tag_case` (the precondition of the case taken), `co_run_y`, `co_run_z_gc`, `co_run_z` (their postcondition `co_run`), `force_cofix_tag_case_side`, `proj_cofix_side`. |
 | [RulesFix.v](RulesFix.v) | Lithium rules for pointers into the middle of a heap block, as in blocks of fixpoints. |
 | [RulesGrabrec.v](RulesGrabrec.v) | Automation for GRABREC, in `vm_fix.c`. |
-| [RulesForce.v](RulesForce.v) | Automation for forcing a cofixpoint, in `vm_force.c`: `vm_force_side` (the `handler_z` side conditions, the closure of the body and its code). |
+| [RulesForce.v](RulesForce.v) | Automation for forcing a cofixpoint, in `vm_force.c`: `force_cofix_side` (the `handler_z` side conditions, the closure of the body and its code). |
 | [RulesCofix.v](RulesCofix.v) | Lithium rules and tactics for the cofixpoint handlers of `vm_cofix.c`: putting back into the heap a block whose field `caml_modify` wrote (`subsume_heap_own_delete_setfield`, and `subsume_heap_own_delete_setfield_insert` with a new block), the fields of a closure of CLOSURECOFIX during its copy (`cofix_ctys`), the accumulator `sp[i]` of a cofixpoint and its block (`cofix_find`), and the side conditions of the parts of CLOSURECOFIX (`cofix_side`, `cofix_fun_post`, `cofix_funs_side`, `cofix_rest_post`, `cofix_step_side`). |
 | [RcFast.v](RcFast.v) | Faster versions of some RefinedC tactics. They give the same results as the originals. |

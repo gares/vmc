@@ -34,7 +34,7 @@ Proof.
   - by apply: stack_tys_push.
   - move=> i /list_elem_of_singleton -> //.
 Qed.
-Ltac vmx_stack_push := apply: stack_le_push; [unfold stack_free in *; lia|rw ?elem_of_cons; tauto].
+Ltac vm_stack_push_lia := apply: stack_le_push; [unfold stack_free in *; lia|rw ?elem_of_cons; tauto].
 
 (** Reading [sp[n]] right after a push, for a symbolic [n ≥ 1]. *)
 Lemma nat_pidx_sym (c l k : nat) : (l < c)%nat → (c - l - 1 + k - (c - S l) = k)%nat.
@@ -53,7 +53,7 @@ Proof. move=> ?. by rw list_lookup_total_fmap. Qed.
 #[export] Hint Rewrite @lookup_total_fmap_lt using lia : lithium_rewrite vmh_lookup_total_fmap_lt.
 
 (** [y = l !!! i] or [(a :: l) !! n = Some y] from a hypothesis [l !! j = Some y]. *)
-Ltac vmx_lookup_total :=
+Ltac vm_lookup_total_lia :=
   match goal with
   | H : ?l !! ?j = Some ?y |- ?y = lookup_total ?i ?l =>
       first [ by rw list_lookup_total_alt H
@@ -64,11 +64,11 @@ Ltac vmx_lookup_total :=
             | let E := fresh "E" in assert (E : i = j) by (unfold stack_free in *; lia);
               rw E list_lookup_total_alt H; done ]
   end.
-Ltac vmx_lookup_cons :=
+Ltac vm_lookup_cons_lia :=
   match goal with
   | |- (?a :: ?l) !! ?n = Some ?y =>
       let E := fresh "E" in assert (E : n = S (n - 1)%nat) by lia;
-      rw E /=; vm_lookup
+      rw E /=; vm_lookup_lia
   end.
 
 Lemma nat_pidx7' (c l : nat) : (l < c)%nat →
@@ -125,10 +125,10 @@ Proof.
     + left. rw !lookup_app_r ?length_replicate; [|lia|lia].
       rw !list_lookup_fmap lookup_app_r length_take; [|lia]. rw lookup_drop. f_equal. f_equal. lia.
 Qed.
-Ltac vmx_appterm_stack k :=
-  vm_refine_all; vm_lookups;
+Ltac appterm_stack_le_lia k :=
+  vm_refine_context; vm_lookups;
   apply: (stack_le_appterm _ _ k);
-  [vm_arith|vm_arith|move=> ? ?; rw ?elem_of_cons ?elem_of_nil; unfold stack_free in *; simpl in *; lia].
+  [vm_bounds_lia|vm_bounds_lia|move=> ? ?; rw ?elem_of_cons ?elem_of_nil; unfold stack_free in *; simpl in *; lia].
 
 (** Reading a stack slot puts its type back ([<[i:=ty]> tys] with
     [tys !! i = Some ty]); remove such inserts, so that later accesses at a

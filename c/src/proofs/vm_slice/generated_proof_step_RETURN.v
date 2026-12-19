@@ -37,13 +37,13 @@ Section proof_step_RETURN.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_RETURN" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_exit_fact.
-    all: try by vm_solve.
-    all: try by vm_side.
-    all: try by vm_refine_all; apply: handler_return_extra_ptr; first [eassumption | lia].
-    all: try by vm_ptr_bound.
-    all: try by vm_refine_all; rw -drop_drop; match goal with H : drop _ _ = _ |- _ => rw H end;                 apply: handler_return; first [eassumption | lia].
-    all: try by vm_ret_stack.
+    all: try by vm_return_registers.
+    all: try by vm_stack_lia.
+    all: try by vm_normalize_lia.
+    all: try by vm_refine_context; apply: handler_return_extra_ptr; first [eassumption | lia].
+    all: try by vm_pointer_bound_lia.
+    all: try by vm_refine_context; rw -drop_drop; match goal with H : drop _ _ = _ |- _ => rw H end;                 apply: handler_return; first [eassumption | lia].
+    all: try by vm_stack_pop_lia.
     all: print_sidecondition_goal "step_RETURN".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_RETURN".
   Qed.

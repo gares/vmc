@@ -1,6 +1,6 @@
 (** * Automation for forcing a cofixpoint (c/src/vm_force.c)
 
-    Imported by vm_force.c for its proofs: [vm_force_side], the side
+    Imported by vm_force.c for its proofs: [force_cofix_side], the side
     conditions of the cofixpoint cases of MAKESWITCHBLOCK and PROJ that
     the generic solvers leave: [handler_z], the closure of the body
     ([ModelCofix.cofix_body]) and the code it points to. *)
@@ -30,7 +30,7 @@ Ltac vm_force_prem :=
         | (apply: operand_lookup_succ; [lia|eassumption])
         | (apply: closure_code_ptr_word; [lia|eassumption|eassumption]) ].
 
-Ltac vm_force_side :=
+Ltac force_cofix_side :=
   try lazymatch goal with |- ∀ _ : Z, handler_z _ _ _ _ _ _ => intros ? end;
   vm_cofix_body_rw; subst;
   first
@@ -46,6 +46,6 @@ Ltac vm_force_side :=
     | |- ∃ _, _ => repeat eexists; split_and?; vm_force_prem
     | |- _ = cofix_body _ _ => symmetry; apply: cofix_body_eq; vm_force_prem
     | |- _ = cofix_args _ _ _ => by rw cofix_args_unseal
-    | |- tys_le _ _ => rw cofix_args_unseal /cofix_args_def; vg_solve
-    | |- _ => first [congruence | rw ?length_cofix_args; vm_env_rw; first [lia | vm_side2]]
+    | |- tys_le _ _ => rw cofix_args_unseal /cofix_args_def; vm_gap_side
+    | |- _ => first [congruence | rw ?length_cofix_args; vm_env_fields_rewrite; first [lia | vm_normalize_lia]]
     end ].

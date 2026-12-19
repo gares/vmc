@@ -23,7 +23,7 @@
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]")]]
 [[rc::ensures("own p : {(L, pc0, stk, e, e, x)} @ vm_state", "[vm_mem L (St pc0 stk e e x h)]",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE0 (St pc0 stk a e x h) (St pc0 stk e e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by (try move=> ?); apply: hy_offsetclosure0.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by (try move=> ?); apply: hy_offsetclosure0.")]]
 void step_OFFSETCLOSURE0(struct vm_state *s);
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
@@ -32,8 +32,8 @@ void step_OFFSETCLOSURE0(struct vm_state *s);
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, e, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) e e x h)]",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE0 (St pc0 stk a e x h) (St pc0 (a :: stk) e e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by (try move=> ?); apply: hy_pushoffsetclosure0.",
-              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by (try move=> ?); apply: hy_pushoffsetclosure0.",
+              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
 
 /* accu = the environment pointer moved back by one function (3 fields) of its block. */
@@ -47,7 +47,7 @@ void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
               "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
-              "all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: hy_offsetclosure1; [done|eassumption|lia|lia].")]]
 void step_OFFSETCLOSURE1(struct vm_state *s);
 
@@ -63,9 +63,9 @@ void step_OFFSETCLOSURE1(struct vm_state *s);
               "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
-              "all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
               "all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].",
-              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
+              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
 
 /* accu = the environment pointer moved back by n functions (3 fields each) of its block,
@@ -83,8 +83,8 @@ void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
               "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
-              "all: try by vm_solve.", "all: try by vm_side.",
-              "all: try by vm_offset_handler.")]]
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
+              "all: try by offsetclosure_step.")]]
 void step_OFFSETCLOSURE(struct vm_state *s);
 
 /* Push accu, then accu = the environment pointer moved back by n functions (3 fields each) of its block,
@@ -103,9 +103,9 @@ void step_OFFSETCLOSURE(struct vm_state *s);
               "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
-              "all: try by vm_solve.", "all: try by vm_side.",
-              "all: try by vm_offset_handler.",
-              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
+              "all: try by offsetclosure_step.",
+              "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vm_stack_push_lia.")]]
 void step_PUSHOFFSETCLOSURE(struct vm_state *s);
 
 /* GRABREC's partial application (rocq_interp.c:781-798), in a function of
@@ -127,9 +127,9 @@ void step_PUSHOFFSETCLOSURE(struct vm_state *s);
                   (<[b := Block Closure_tag (WCode (pc0 - 3) :: WInt 2 :: e :: take (truncn (1 + x)) stk)]> h2))]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
               "{drop (truncn (1 + x)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (truncn (1 + x) + 3) stk}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_blk_step.",
-              "all: try by vm_blk_entry.", "all: try by vm_blk_full.", "all: try by vm_blk_exit.",
-              "all: try by vm_loc_eq.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_return_frame_precondition.", "all: try by vm_normalize_lia.", "all: try by vm_block_fill_next.",
+              "all: try by vm_block_fill_start.", "all: try by vm_block_filled.", "all: try by vm_block_fill_done.",
+              "all: try by vm_location_equal_lia.", "all: try by vm_compare_to_inequalities; vm_stack_pop_lia.", "all: try by vm_return_frame_lia.")]]
 void rocq_grabrec_partial(struct vm_state *s);
 
 /* GRABREC's closure of the fixpoint applied to its rec_pos first arguments
@@ -147,9 +147,9 @@ void rocq_grabrec_partial(struct vm_state *s);
               "[vm_mem (vmlay_set_addr L A) (St pc0 (drop n stk) (WPtr b) e x\
                   (<[b := Block Closure_tag (WCode pc0 :: WInt 2 :: e :: take n stk)]> h2))]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
-              "all: try by vm_blk_step2.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
-              "all: try by vm_blk_entry.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by accumulate_side.",
+              "all: try by vm_block_fill_next_normalize.", "all: try by vm_block_filled.", "all: try by accumulate_pop_stack_lia.",
+              "all: try by vm_block_fill_start.", "all: try by vm_block_fill_done.", "all: try by accumulate_block_filled_lia.")]]
 void rocq_grabrec_closure(struct vm_state *s, int rec_pos);
 
 /* GRABREC's atom (rocq_interp.c:816-819), in a function of its own (code
@@ -165,8 +165,8 @@ void rocq_grabrec_closure(struct vm_state *s, int rec_pos);
               "[vm_mem (vmlay_set_addr L A) (St pc0 (drop 1 stk) (WPtr b) e x\
                   (<[b := Block Atom_fix_tag (take 1 stk ++ [a])]> h2))]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by split.",
-              "all: try by apply: subequiv_stack_le; apply: (stack_tys_pop _ [_]); [simpl; lia|vm_pop_ix].")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by split.",
+              "all: try by apply: subequiv_stack_le; apply: (stack_tys_pop _ [_]); [simpl; lia|vm_popped_index_lia].")]]
 void rocq_grabrec_atom(struct vm_state *s);
 
 /* GRABREC's accumulator (rocq_interp.c:823-842), in a function of its own
@@ -190,10 +190,10 @@ void rocq_grabrec_atom(struct vm_state *s);
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! b = None}",
               "{drop (truncn (sz - 3)) stk = WRet pc2 :: e2 :: WInt x2 :: drop (truncn (sz - 3) + 3) stk}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_frame_pre.", "all: try by vm_side2.", "all: try by vm_acc_side.",
-              "all: try by vm_blk_step3.", "all: try by vm_blk_full.", "all: try by vm_acc_drop.",
-              "all: try by vm_blk_entry.", "all: try by vm_blk_entry_sz.", "all: try by vm_blk_exit.", "all: try by vm_acc_exit.",
-              "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_return_frame_precondition.", "all: try by vm_normalize_lia.", "all: try by accumulate_side.",
+              "all: try by vm_block_fill_next_shifted.", "all: try by vm_block_filled.", "all: try by accumulate_pop_stack_lia.",
+              "all: try by vm_block_fill_start.", "all: try by vm_block_fill_start_from_field3.", "all: try by vm_block_fill_done.", "all: try by accumulate_block_filled_lia.",
+              "all: try by vm_compare_to_inequalities; vm_stack_pop_lia.", "all: try by vm_return_frame_lia.")]]
 void rocq_grabrec_accu(struct vm_state *s, mlsize_t sz);
 
 /* GRABREC's first case (rocq_interp.c:776-777), in a function of its own
@@ -211,8 +211,8 @@ void rocq_grabrec_accu(struct vm_state *s, mlsize_t sz);
               "{∃ be k bl info, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧\
                   bl.(blk_fields) !! truncn (k + 1) = Some (WInt info) ∧ - 2 ^ 31 + 2 ≤ info < 2 ^ 31 ∧\
                   0 ≤ k + info - 2 < Z.of_nat (length bl.(blk_fields)) ∧ e2 = ptr_word be (k + info - 2)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vm_grabrec_pre.",
-              "all: try by vm_grabrec_env_post.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by grabrec_precondition.",
+              "all: try by grabrec_env_postcondition.")]]
 void rocq_grabrec_env(struct vm_state *s);
 
 /* GRABREC's third case (rocq_interp.c:800-842), in a function of its own
@@ -238,7 +238,7 @@ void rocq_grabrec_env(struct vm_state *s);
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}",
               "{∃ h1, rtc (gc_step_full (vl_gdp L)) (St (pc0 - 1) stk a e x h) (St (pc0 - 1) stk a e x h1) ∧\
                   handler_y (vl_prog L) acc (vl_gdp L) GRABREC (St (pc0 - 1) stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_grabrec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by grabrec_side.")]]
 void rocq_grabrec_accumulator(struct vm_state *s, int rec_pos);
 
 /* GRABREC: the three cases of Model.handler_y. The first allocation's
@@ -262,7 +262,7 @@ void rocq_grabrec_accumulator(struct vm_state *s, int rec_pos);
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}",
               "{∃ h1, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h1) ∧\
                   handler_y (vl_prog L) acc (vl_gdp L) GRABREC (St pc0 stk a e x h1) (St pc2 stk2 a2 e2 x2 h2)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_grabrec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by grabrec_side.")]]
 void step_GRABREC(struct vm_state *s);
 
 /* CLOSUREREC's type vector (rocq_interp.c:881-888), in a function of its
@@ -280,7 +280,7 @@ void step_GRABREC(struct vm_state *s);
               "[vm_mem (vmlay_set_addr L A) (St pc0 stk (WPtr bt) e x\
                   (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (truncn nf))]> h2))]",
               "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bt = None}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by closurerec_side.")]]
 void rocq_closurerec_types(struct vm_state *s, int nfuncs);
 
 /* CLOSUREREC's block (rocq_interp.c:891-897), in a function of its own
@@ -297,7 +297,7 @@ void rocq_closurerec_types(struct vm_state *s, int nfuncs);
               "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly\
                   (crec_tys (vmlay_set_addr L A) (lbls_at (vl_prog L) pc0 (truncn nf)) 0 stk 0 (truncn nv) w)]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by closurerec_side.")]]
 void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars);
 
 /* CLOSUREREC's functions (rocq_interp.c:899-905), in a function of its own
@@ -324,7 +324,7 @@ void rocq_closurerec_alloc(struct vm_state *s, int nfuncs, int nvars);
               "[block_hdr (addr_of (vmlay_set_addr L A) bc) (nf * 3 + nv) Closure_tag]",
               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
                   (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk 0 (truncn nv) w)]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by closurerec_side.")]]
 value *rocq_closurerec_funs(struct vm_state *s, int nfuncs, int nvars, value *p);
 
 /* CLOSUREREC's free variables (rocq_interp.c:906-910), in a function of
@@ -346,7 +346,7 @@ value *rocq_closurerec_funs(struct vm_state *s, int nfuncs, int nvars, value *p)
               "[vm_mem (vmlay_set_addr L A) (St pc0 (drop (truncn nv) stk) (WPtr bc) e x h2)]",
               "[addr_of (vmlay_set_addr L A) bc ◁ₗ array value_ly (crec_tys (vmlay_set_addr L A)\
                   (lbls_at (vl_prog L) pc0 (truncn nf)) (3 * truncn nf - 1) stk (truncn nv) (truncn nv) w)]")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by closurerec_side.")]]
 void rocq_closurerec_fvs(struct vm_state *s, value *p, int nfuncs, int nvars);
 
 /* CLOSUREREC's block of closures (rocq_interp.c:891-912), in a function of
@@ -368,7 +368,7 @@ void rocq_closurerec_fvs(struct vm_state *s, value *p, int nfuncs, int nvars);
                   (<[bc := Block Closure_tag (rec_funs (lbls_at (vl_prog L) pc0 (truncn nf)) ++\
                      take (truncn nv) stk ++ [w])]> h2))]",
               "{collect (a :: e :: (w :: stk) ++ ir_list (vl_gdp L)) h h2}", "{h2 !! bc = None}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by closurerec_side.")]]
 void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start);
 
 /* CLOSUREREC after the push of accu (rocq_interp.c:881-912: the type
@@ -397,7 +397,7 @@ void rocq_closurerec_block(struct vm_state *s, int nfuncs, int nvars, int start)
                   collect (WPtr bt :: e :: (WPtr bt :: stk) ++ ir_list (vl_gdp L))\
                     (<[bt := Block Abstract_tag (WCode <$> lbls_at (vl_prog L) pc0 (truncn nf))]> h2) h3}",
               "{h3 !! bc = None}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by msb_collects.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by makeswitchblock_collect_side.", "all: try by vm_normalize_lia.", "all: try by closurerec_side.")]]
 void rocq_closurerec_rest(struct vm_state *s, int nfuncs, int nvars, int start);
 
 /* CLOSUREREC (rocq_interp.c:872-914): Model.hy_closurerec. The first
@@ -422,7 +422,7 @@ void rocq_closurerec_rest(struct vm_state *s, int nfuncs, int nvars, int start);
               "{vl_gdp L2 = vl_gdp L}", "{vl_code L2 = vl_code L}",
               "{∃ h1, rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h1) ∧\
                   ∀ acc, handler_y (vl_prog L) acc (vl_gdp L) CLOSUREREC (St pc0 stk a e x h1) (St pc2 stk2 a2 e x h2)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_crec_side.")]]
+[[rc::tactics("all: try by vm_stack_lia.", "all: try by vm_normalize_lia.", "all: try by closurerec_side.")]]
 void step_CLOSUREREC(struct vm_state *s);
 
 #endif /* VM_FIX_H */

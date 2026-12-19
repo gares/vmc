@@ -45,7 +45,7 @@ Section proof_step_MAKESWITCHBLOCK.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_MAKESWITCHBLOCK" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_co_side.
+    all: try by force_cofix_tag_case_side.
     all: print_sidecondition_goal "step_MAKESWITCHBLOCK".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_MAKESWITCHBLOCK".
   Qed.
