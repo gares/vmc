@@ -296,6 +296,21 @@ take as assumptions.
     ([Main/HaltingTyped.v](theories/Main/HaltingTyped.v),
     [Main/MainL3Typed.v](theories/Main/MainL3Typed.v)).
 
+### The main theorem applied to a real program
+
+Hypotheses that no program satisfies would make the theorem empty, and no
+proof would show it. [Test/TopApplicable.v](theories/Test/TopApplicable.v)
+applies `vm_conv_sound_same_type` to code of Rocq's standard library, quoted
+by MetaRocq: the normalisation and comparison of two polynomials that the
+`ring` tactic runs, against `true`. All the hypotheses about the VM, the
+compiler, the loader and the conversion test are proved, by computation
+([`vm_ran_check`](theories/Main/VmCheck.v)). Two are left:
+
+- `wf Σ`, which MetaRocq cannot prove for an environment with fixpoints,
+  because it takes the guard condition as an axiom. The typing of the two
+  terms follows from it;
+- `eta_inv Σ` (see [What is trusted](#what-is-trusted)).
+
 ## Files by layer
 
 Every directory of the development has a `README.md` with one line per file.
