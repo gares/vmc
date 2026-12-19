@@ -36,6 +36,7 @@ Section proof_step_APPLY2.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_APPLY2" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_closure_code.
     all: try by vm_solve.
     all: try by vm_arith.
     all: try by apply: (handler_apply_k_ptr _ _ [_; _]); [vm_in|..].

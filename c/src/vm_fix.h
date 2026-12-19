@@ -8,7 +8,11 @@
    precondition of each follows from handler_y and Model.c_ok
    (theories/Repr/ModelFix.v, lemmas pre_<OP>). A pointer to a function of a
    block of mutually recursive closures is the word ptr_word b k (field k of
-   block b); the C computes it with pointer arithmetic on (value * ). */
+   block b); the C computes it with pointer arithmetic on (value * ).
+
+   As in vm_slice.h, the last line of a postcondition is a packed version of
+   the others, except for GRABREC and CLOSUREREC, which have many cases: see
+   their rules in Model.v. */
 #ifndef VM_FIX_H
 #define VM_FIX_H
 #include "vm_state.h"
@@ -35,6 +39,7 @@ void step_OFFSETCLOSURE0(struct vm_state *s);
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
 
+/* accu = the environment pointer moved back by one function (3 fields) of its block. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -42,11 +47,14 @@ void step_PUSHOFFSETCLOSURE0(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k - 3 ∧ k < Z.of_nat (length bl.(blk_fields))}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
+              "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: hy_offsetclosure1; [done|eassumption|lia|lia].")]]
 void step_OFFSETCLOSURE1(struct vm_state *s);
 
+/* Push accu, then accu = the environment pointer moved back by one function (3 fields) of its block. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -55,12 +63,16 @@ void step_OFFSETCLOSURE1(struct vm_state *s);
                "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: hy_pushoffsetclosure1; [done|eassumption|lia|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
 
+/* accu = the environment pointer moved back by n functions (3 fields each) of its block,
+   where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -68,13 +80,18 @@ void step_PUSHOFFSETCLOSURE1(struct vm_state *s);
                "{∃ n be k bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ - 2 ^ 31 < 3 * n < 2 ^ 31 ∧\
                   e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧\
                   0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
+              "{vl_prog L !! Z.to_nat pc0 = Some n}",
+              "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) OFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by vm_offset_handler.")]]
 void step_OFFSETCLOSURE(struct vm_state *s);
 
+/* Push accu, then accu = the environment pointer moved back by n functions (3 fields each) of its block,
+   where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -83,10 +100,13 @@ void step_OFFSETCLOSURE(struct vm_state *s);
                   e = ptr_word be k ∧ h !! be = Some bl ∧ 0 ≤ k < Z.of_nat (length bl.(blk_fields)) ∧\
                   0 ≤ k - 3 * n < Z.of_nat (length bl.(blk_fields))}",
                "{(1 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
+              "{vl_prog L !! Z.to_nat pc0 = Some n}",
+              "{∃ be k, e = ptr_word be k ∧ w = ptr_word be (k - 3 * n)}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHOFFSETCLOSURE (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by (do 2 eexists; split; [reflexivity|f_equal; lia]).",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by vm_offset_handler.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHOFFSETCLOSURE(struct vm_state *s);

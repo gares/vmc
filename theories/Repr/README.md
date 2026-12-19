@@ -28,7 +28,7 @@ of all the layers, see [README.theorems.md](../../README.theorems.md).
 | [ModelSwitch.v](ModelSwitch.v) | MAKESWITCHBLOCK: the garbage collections that its allocations may cause. |
 | [Rules.v](Rules.v) | Rules for Lithium, RefinedC's proof automation, about the types of `Types.v`: heap blocks and the stack. |
 | [RulesStack.v](RulesStack.v) | Lithium rules that treat the whole VM stack as one array. They make reads and writes at computed offsets fast to check. |
-| [RulesSlice.v](RulesSlice.v) | Lithium rules for handlers that allocate a block and fill it in a loop (GRAB, CLOSURE, ACCUMULATE). They describe a block that is only partly filled. |
+| [RulesSlice.v](RulesSlice.v) | Lithium rules for handlers that allocate a block and fill it in a loop (GRAB, CLOSURE, ACCUMULATE). They describe a block that is only partly filled. Also the tactics that prove the effects stated by the specifications: a field read (`vm_env_lookup`), the code a call jumps to (`vm_closure_code`), the registers after a return (`vm_exit_fact`). |
 | [RulesClosure.v](RulesClosure.v) | Lithium rules for CLOSURE and SWITCH. |
 | [RulesExt.v](RulesExt.v) | Lithium rules and tactics for the handlers of `vm_ext.c`. |
 | [RulesExt2.v](RulesExt2.v) | Lithium rules for the handlers of `vm_ext.c` that move a variable number of stack words in a loop (APPTERM, PUSHFIELDS, RESTART, PUSHACCMANY). |

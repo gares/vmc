@@ -75,6 +75,7 @@ Section proof_step_APPTERM.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "step_APPTERM" "#1".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
+    all: try by vm_closure_code.
     all: try by vg_solve.
     all: print_sidecondition_goal "step_APPTERM".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "step_APPTERM".

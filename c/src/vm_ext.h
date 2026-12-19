@@ -8,7 +8,10 @@
    Specifications refine Model.handler_x (theories/Repr/Model.v); the pure
    precondition of each follows from handler_x and Model.c_ok
    (theories/Repr/ModelExt.v and, for APPTERM, PUSHFIELDS, RESTART and
-   PUSHACCMANY, theories/Repr/ModelExt2.v, lemmas pre_<OP>). */
+   PUSHACCMANY, theories/Repr/ModelExt2.v, lemmas pre_<OP>). As in
+   vm_slice.h, the last line of a postcondition, the step of the model, is a
+   packed version of the others. [env_fields h w] (theories/Repr/ModelSlice.v)
+   is the list of the fields of the block the word w points to, from w on. */
 #ifndef VM_EXT_H
 #define VM_EXT_H
 #include "vm_state.h"
@@ -119,6 +122,7 @@ void step_CONSTINT(struct vm_state *s);
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHCONSTINT(struct vm_state *s);
 
+/* accu = field 2 of the environment. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -126,12 +130,15 @@ void step_PUSHCONSTINT(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 2 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (stk) w e x h)]",
+              "{env_fields h e !! 2%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC0 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_ENVACC0(struct vm_state *s);
 
+/* Push accu, then accu = field 2 of the environment. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -139,12 +146,15 @@ void step_ENVACC0(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 2 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{env_fields h e !! 2%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC0 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHENVACC0(struct vm_state *s);
 
+/* accu = field 3 of the environment. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -152,12 +162,15 @@ void step_PUSHENVACC0(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 3 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (stk) w e x h)]",
+              "{env_fields h e !! 3%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC1 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_ENVACC1(struct vm_state *s);
 
+/* Push accu, then accu = field 3 of the environment. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -165,12 +178,15 @@ void step_ENVACC1(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 3 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{env_fields h e !! 3%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHENVACC1(struct vm_state *s);
 
+/* accu = field 4 of the environment. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -178,12 +194,15 @@ void step_PUSHENVACC1(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 4 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (stk) w e x h)]",
+              "{env_fields h e !! 4%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC2 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_ENVACC2(struct vm_state *s);
 
+/* Push accu, then accu = field 4 of the environment. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -191,12 +210,15 @@ void step_ENVACC2(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 4 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{env_fields h e !! 4%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC2 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHENVACC2(struct vm_state *s);
 
+/* accu = field 5 of the environment. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -204,12 +226,15 @@ void step_PUSHENVACC2(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 5 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (stk) w e x h)]",
+              "{env_fields h e !! 5%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC3 (St pc0 stk a e x h) (St pc0 (stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_envacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_ENVACC3(struct vm_state *s);
 
+/* Push accu, then accu = field 5 of the environment. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -217,40 +242,53 @@ void step_ENVACC3(struct vm_state *s);
                "{∃ be k bl, e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat k + 5 < length bl.(blk_fields))%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{env_fields h e !! 5%nat = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC3 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_n_ptr; [vm_in|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHENVACC3(struct vm_state *s);
 
+/* accu = field 2 + n of the environment, where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n be k bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
                   e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat (k + 2 + n) < length bl.(blk_fields))%nat ∧ 2 + n < 2 ^ 31}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (stk) w e x h)]",
+              "{vl_prog L !! Z.to_nat pc0 = Some n}",
+              "{0 ≤ n}",
+              "{env_fields h e !! Z.to_nat (2 + n) = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) ENVACC (St pc0 stk a e x h) (St (pc0 + 1) (stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_envacc_ptr; [lia|eassumption|lia|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_ENVACC(struct vm_state *s);
 
+/* Push accu, then accu = field 2 + n of the environment, where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n be k bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
                   e = ptr_word be k ∧ 0 ≤ k ∧ h !! be = Some bl ∧ (Z.to_nat (k + 2 + n) < length bl.(blk_fields))%nat ∧ 2 + n < 2 ^ 31}", "{(1 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
+              "{vl_prog L !! Z.to_nat pc0 = Some n}",
+              "{0 ≤ n}",
+              "{env_fields h e !! Z.to_nat (2 + n) = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACC (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_pushenvacc_ptr; [lia|eassumption|lia|done|done|eassumption|eassumption|lia].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHENVACC(struct vm_state *s);
 
+/* accu = field 0 of the block accu points to. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -258,11 +296,14 @@ void step_PUSHENVACC(struct vm_state *s);
                "{∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ (0 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
+              "{env_fields h a !! 0%nat = Some w}",
               "{handler_x (vl_prog L) GETFIELD0 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by apply: hx_getfield_n; [vm_in|done|eassumption|vm_lookup].")]]
 void step_GETFIELD0(struct vm_state *s);
 
+/* accu = field 1 of the block accu points to. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -270,21 +311,28 @@ void step_GETFIELD0(struct vm_state *s);
                "{∃ b bl, a = WPtr b ∧ h !! b = Some bl ∧ (1 < length bl.(blk_fields))%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 stk w e x h)]",
+              "{env_fields h a !! 1%nat = Some w}",
               "{handler_x (vl_prog L) GETFIELD1 (St pc0 stk a e x h) (St pc0 stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by apply: hx_getfield_n; [vm_in|done|eassumption|vm_lookup].")]]
 void step_GETFIELD1(struct vm_state *s);
 
+/* accu = field n of the block accu points to, where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
                   a = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
+              "{vl_prog L !! Z.to_nat pc0 = Some n}",
+              "{0 ≤ n}",
+              "{env_fields h a !! Z.to_nat n = Some w}",
               "{handler_x (vl_prog L) GETFIELD (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by apply: hx_getfield; [apply: operand_lookup|..]; first [eassumption|done|lia|vm_lookup].")]]
 void step_GETFIELD(struct vm_state *s);
 
@@ -302,100 +350,125 @@ void step_GETFIELD(struct vm_state *s);
               "all: try by apply: hx_pop; [apply: operand_lookup|..]; first [eassumption|done|lia].")]]
 void step_POP(struct vm_state *s);
 
+/* Push accu, then accu = sp[1]: the word at position 0 of the stack before the push. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(1 ≤ length stk)%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{stk !! 0%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC1 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_lookup.",
               "all: try by apply: hx_pushacc_n; [vm_in|simpl; vm_lookup].", "all: try by vmx_lookup_total.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHACC1(struct vm_state *s);
 
+/* Push accu, then accu = sp[2]: the word at position 1 of the stack before the push. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(2 ≤ length stk)%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{stk !! 1%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC2 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_lookup.",
               "all: try by apply: hx_pushacc_n; [vm_in|simpl; vm_lookup].", "all: try by vmx_lookup_total.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHACC2(struct vm_state *s);
 
+/* Push accu, then accu = sp[3]: the word at position 2 of the stack before the push. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(3 ≤ length stk)%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{stk !! 2%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC3 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_lookup.",
               "all: try by apply: hx_pushacc_n; [vm_in|simpl; vm_lookup].", "all: try by vmx_lookup_total.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHACC3(struct vm_state *s);
 
+/* Push accu, then accu = sp[4]: the word at position 3 of the stack before the push. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(4 ≤ length stk)%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{stk !! 3%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC4 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_lookup.",
               "all: try by apply: hx_pushacc_n; [vm_in|simpl; vm_lookup].", "all: try by vmx_lookup_total.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHACC4(struct vm_state *s);
 
+/* Push accu, then accu = sp[5]: the word at position 4 of the stack before the push. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(5 ≤ length stk)%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{stk !! 4%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC5 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_lookup.",
               "all: try by apply: hx_pushacc_n; [vm_in|simpl; vm_lookup].", "all: try by vmx_lookup_total.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHACC5(struct vm_state *s);
 
+/* Push accu, then accu = sp[6]: the word at position 5 of the stack before the push. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(6 ≤ length stk)%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{stk !! 5%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC6 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_lookup.",
               "all: try by apply: hx_pushacc_n; [vm_in|simpl; vm_lookup].", "all: try by vmx_lookup_total.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHACC6(struct vm_state *s);
 
+/* Push accu, then accu = sp[7]: the word at position 6 of the stack before the push. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]", "{(7 ≤ length stk)%nat}", "{(1 ≤ stack_free L stk)%nat}")]]
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St pc0 (a :: stk) w e x h)]",
+              "{stk !! 6%nat = Some w}",
               "{handler_x (vl_prog L) PUSHACC7 (St pc0 stk a e x h) (St pc0 (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vm_lookup.",
               "all: try by apply: hx_pushacc_n; [vm_in|simpl; vm_lookup].", "all: try by vmx_lookup_total.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHACC7(struct vm_state *s);
 
+/* Push accu, then accu = sp[n], where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 1 ≤ n ∧ (Z.to_nat n ≤ length stk)%nat}",
                "{(1 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
+              "{vl_prog L !! Z.to_nat pc0 = Some n}", "{0 ≤ n}",
+              "{(a :: stk) !! Z.to_nat n = Some w}",
               "{handler_x (vl_prog L) PUSHACC (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
 [[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+              "all: try by vmx_lookup_cons.",
               "all: try by apply: hx_pushacc; [apply: operand_lookup|..]; first [eassumption|done|lia|vmx_lookup_cons].", "all: try by vmx_lookup_total.",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHACC(struct vm_state *s);
@@ -417,6 +490,8 @@ void step_PUSHACC(struct vm_state *s);
               "all: try by apply: subequiv_stack_le; apply: (stack_tys_change _ [] [_; _; _]); [simpl; lia|simpl; lia|vm_pop_ix].")]]
 void step_PUSH_RETADDR(struct vm_state *s);
 
+/* Tail call: jump to the code of the closure accu, which becomes the environment. Of the slot
+   top stack words, only the 1 first, the argument, is kept. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -428,12 +503,16 @@ void step_PUSH_RETADDR(struct vm_state *s);
 [[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some slot}",
               "own p : {(L, pc2, take 1 stk ++ drop (Z.to_nat slot) stk, a, a, x + 0)} @ vm_state",
               "[vm_mem L (St pc2 (take 1 stk ++ drop (Z.to_nat slot) stk) a a (x + 0) h)]",
+              "{closure_code (St pc0 stk a e x h) a = Some pc2}",
               "{handler_x (vl_prog L) APPTERM1 (St pc0 stk a e x h) (St pc2 (take 1 stk ++ drop (Z.to_nat slot) stk) a a (x + 0) h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
+[[rc::tactics("all: try by vm_closure_code.",
+              "all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
               "all: try by apply: (hx_appterm_k_lookup _ _ 1%nat); [vm_in|..]; first [eassumption|simpl in *; lia].",
               "all: try by vmx_appterm_stack 1%nat.")]]
 void step_APPTERM1(struct vm_state *s);
 
+/* Tail call: jump to the code of the closure accu, which becomes the environment. Of the slot
+   top stack words, only the 2 first, the arguments, are kept. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -445,12 +524,16 @@ void step_APPTERM1(struct vm_state *s);
 [[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some slot}",
               "own p : {(L, pc2, take 2 stk ++ drop (Z.to_nat slot) stk, a, a, x + 1)} @ vm_state",
               "[vm_mem L (St pc2 (take 2 stk ++ drop (Z.to_nat slot) stk) a a (x + 1) h)]",
+              "{closure_code (St pc0 stk a e x h) a = Some pc2}",
               "{handler_x (vl_prog L) APPTERM2 (St pc0 stk a e x h) (St pc2 (take 2 stk ++ drop (Z.to_nat slot) stk) a a (x + 1) h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
+[[rc::tactics("all: try by vm_closure_code.",
+              "all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
               "all: try by apply: (hx_appterm_k_lookup _ _ 2%nat); [vm_in|..]; first [eassumption|simpl in *; lia].",
               "all: try by vmx_appterm_stack 2%nat.")]]
 void step_APPTERM2(struct vm_state *s);
 
+/* Tail call: jump to the code of the closure accu, which becomes the environment. Of the slot
+   top stack words, only the 3 first, the arguments, are kept. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -462,12 +545,16 @@ void step_APPTERM2(struct vm_state *s);
 [[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some slot}",
               "own p : {(L, pc2, take 3 stk ++ drop (Z.to_nat slot) stk, a, a, x + 2)} @ vm_state",
               "[vm_mem L (St pc2 (take 3 stk ++ drop (Z.to_nat slot) stk) a a (x + 2) h)]",
+              "{closure_code (St pc0 stk a e x h) a = Some pc2}",
               "{handler_x (vl_prog L) APPTERM3 (St pc0 stk a e x h) (St pc2 (take 3 stk ++ drop (Z.to_nat slot) stk) a a (x + 2) h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
+[[rc::tactics("all: try by vm_closure_code.",
+              "all: try by vm_solve.", "all: try by vm_side.", "all: try by vmx_lookup_total.",
               "all: try by apply: (hx_appterm_k_lookup _ _ 3%nat); [vm_in|..]; first [eassumption|simpl in *; lia].",
               "all: try by vmx_appterm_stack 3%nat.")]]
 void step_APPTERM3(struct vm_state *s);
 
+/* Push accu and size - 1 more stack words ([pushaccmany_stk], Model.v), then accu = sp[first],
+   where first and size are the two operands at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -479,10 +566,14 @@ void step_APPTERM3(struct vm_state *s);
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 2, pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk, w, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 2) (pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk) w e x h)]",
+              "{pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk !! Z.to_nat (vl_prog L !!! Z.to_nat pc0) = Some w}",
               "{handler_x (vl_prog L) PUSHACCMANY (St pc0 stk a e x h) (St (pc0 + 2) (pushaccmany_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) a stk) w e x h)}")]]
-[[rc::tactics("all: try by vg_solve.")]]
+[[rc::tactics("all: try by (vg_lookups; apply: lookup_total_eq_Some; vg_lia).",
+              "all: try by vg_solve.")]]
 void step_PUSHACCMANY(struct vm_state *s);
 
+/* Tail call: jump to the code of the closure accu, which becomes the environment. Of the slot
+   top stack words, only the nargs first, the arguments, are kept. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -494,10 +585,14 @@ void step_PUSHACCMANY(struct vm_state *s);
 [[rc::ensures("{vl_prog L !! Z.to_nat pc0 = Some nargs}", "{vl_prog L !! Z.to_nat (pc0 + 1) = Some slot}",
               "own p : {(L, pc2, take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk, a, a, x + nargs - 1)} @ vm_state",
               "[vm_mem L (St pc2 (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) a a (x + nargs - 1) h)]",
+              "{closure_code (St pc0 stk a e x h) a = Some pc2}",
               "{handler_x (vl_prog L) APPTERM (St pc0 stk a e x h) (St pc2 (take (Z.to_nat nargs) stk ++ drop (Z.to_nat slot) stk) a a (x + nargs - 1) h)}")]]
-[[rc::tactics("all: try by vg_solve.")]]
+[[rc::tactics("all: try by vm_closure_code.",
+              "all: try by vg_solve.")]]
 void step_APPTERM(struct vm_state *s);
 
+/* Push the arguments saved in the environment by GRAB (its fields from 3 on) and restore the
+   environment saved with them (its field 2). */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -510,8 +605,11 @@ void step_APPTERM(struct vm_state *s);
               "{vl_prog L2 = vl_prog L}", "{(vl_cap L ≤ vl_cap L2)%nat}", "{vl_atoms L2 = vl_atoms L}",
               "{vl_code L2 = vl_code L}", "{vl_gdp L2 = vl_gdp L}",
               "{(length (drop 3 (env_fields h e) ++ stk) + 256 ≤ vl_cap L2)%nat}",
+              "{env_fields h e !! 2%nat = Some e2}",
+              "{x2 = (x + (Z.of_nat (length (env_fields h e)) - 3))%Z}",
               "{handler_x (vl_prog L) RESTART (St pc0 stk a e x h) (St pc0 (drop 3 (env_fields h e) ++ stk) a e2 x2 h)}")]]
-[[rc::tactics("all: try by vg_solve.")]]
+[[rc::tactics("all: try by (vg_lookups; vm_env_lookup).", "all: try by (vm_env_rw; vg_lia).",
+              "all: try by vg_solve.")]]
 void step_RESTART(struct vm_state *s);
 
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
@@ -532,19 +630,25 @@ void step_PUSHFIELDS(struct vm_state *s);
    acc of the code accumulate, which only MAKESWITCHBLOCK and MAKEACCU
    read. ---- */
 
+/* accu = field n of the global data, where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
 [[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
                "{∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
                   ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) stk w e x h)]",
+              "{vl_prog L !! Z.to_nat pc0 = Some n}",
+              "{0 ≤ n}",
+              "{env_fields h (ir_gdata (vl_gdp L)) !! Z.to_nat n = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) GETGLOBAL (St pc0 stk a e x h) (St (pc0 + 1) stk w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_getglobal; first [eassumption|done|lia|vm_lookup].")]]
 void step_GETGLOBAL(struct vm_state *s);
 
+/* Push accu, then accu = field n of the global data, where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -552,10 +656,14 @@ void step_GETGLOBAL(struct vm_state *s);
                "{∃ n b bl, 0 ≤ pc0 ∧ vl_prog L !! Z.to_nat pc0 = Some n ∧ 0 ≤ n ∧\
                   ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ (Z.to_nat n < length bl.(blk_fields))%nat}",
                "{(1 ≤ stack_free L stk)%nat}")]]
-[[rc::exists("w : word")]]
+[[rc::exists("n : Z", "w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 1, a :: stk, w, e, x)} @ vm_state", "[vm_mem L (St (pc0 + 1) (a :: stk) w e x h)]",
+              "{vl_prog L !! Z.to_nat pc0 = Some n}",
+              "{0 ≤ n}",
+              "{env_fields h (ir_gdata (vl_gdp L)) !! Z.to_nat n = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHGETGLOBAL (St pc0 stk a e x h) (St (pc0 + 1) (a :: stk) w e x h)}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side.",
+[[rc::tactics("all: try by vm_env_lookup.",
+              "all: try by vm_solve.", "all: try by vm_side.",
               "all: try by (try move=> ?); apply: handler_pushgetglobal; first [eassumption|done|lia|vm_lookup].",
               "all: try by apply: subequiv_stack_le; apply: stack_tys_push; lia.", "all: try by vmx_stack_push.")]]
 void step_PUSHGETGLOBAL(struct vm_state *s);
@@ -588,6 +696,8 @@ void step_BRANCH(struct vm_state *s);
               "all: try by (try move=> ?); apply: handler_ensurestackcapacity; first [eassumption|done|lia].")]]
 void step_ENSURESTACKCAPACITY(struct vm_state *s);
 
+/* Push accu and size - 1 fields of the environment ([penv_stk], ModelY.v), then accu = field
+   2 + first of the environment, where first and size are the two operands at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -599,8 +709,10 @@ void step_ENSURESTACKCAPACITY(struct vm_state *s);
 [[rc::exists("w : word")]]
 [[rc::ensures("own p : {(L, pc0 + 2, penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk, w, e, x)} @ vm_state",
               "[vm_mem L (St (pc0 + 2) (penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk) w e x h)]",
+              "{env_fields h e !! Z.to_nat (2 + vl_prog L !!! Z.to_nat pc0) = Some w}",
               "{∀ acc, handler_y (vl_prog L) acc (vl_gdp L) PUSHENVACCMANY (St pc0 stk a e x h) (St (pc0 + 2) (penv_stk (vl_prog L !!! Z.to_nat pc0) (vl_prog L !!! Z.to_nat (pc0 + 1)) (env_fields h e) a stk) w e x h)}")]]
-[[rc::tactics("all: try by pe_solve.")]]
+[[rc::tactics("all: try by (vg_lookups; vm_env_lookup).",
+              "all: try by pe_solve.")]]
 void step_PUSHENVACCMANY(struct vm_state *s);
 
 /* ---- MAKESWITCHBLOCK (rocq_interp.c:1278-1374): the parts of its default
@@ -815,6 +927,8 @@ void rocq_makeaccu_fill(struct vm_state *s, mlsize_t sz);
 /* MAKEACCU: the accumulator [accumulate | Val_int(2) | atom | arguments],
    then the return. The allocation's collection is one collection before
    the L3 step (Model.hy_makeaccu), as for ACCUMULATE. */
+/* accu = a new accumulator of the atom given by the operand at pc ([makeaccu_atom], ModelY.v)
+   applied to the x + 1 arguments; then pop them and the return frame, and go back to it. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc", "acc : Z", "c0 : loc", "n0 : nat")]]
 [[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
@@ -832,10 +946,12 @@ void rocq_makeaccu_fill(struct vm_state *s, mlsize_t sz);
               "global accumulate : &shr<array_ptr<{code_ly}, c0, {acc}, n0>>",
               "{vl_prog (vmlay_set_addr L A) = vl_prog L}", "{(vl_cap L ≤ vl_cap (vmlay_set_addr L A))%nat}",
               "{rtc (gc_step_full (vl_gdp L)) (St pc0 stk a e x h) (St pc0 stk a e x h2)}",
+              "{∃ rest, drop (Z.to_nat (x + 1)) stk = WRet pc2 :: e2 :: WInt x2 :: rest}",
               "{handler_y (vl_prog L) acc (vl_gdp L) MAKEACCU (St pc0 stk a e x h2)\
                   (St pc2 (drop (Z.to_nat (x + 1) + 3) stk) (WPtr b) e2 x2\
                      (<[b := Block Closure_tag (WCode acc :: WInt 2 :: makeaccu_atom (vl_prog L) (vl_gdp L) h pc0 :: take (Z.to_nat (x + 1)) stk)]> h2))}")]]
-[[rc::tactics("all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
+[[rc::tactics("all: try by vm_exit_fact.",
+              "all: try by vm_solve.", "all: try by vm_side2.", "all: try by vm_acc_side.",
               "all: try by vm_ma_side.", "all: try by vm_blk_full_at.", "all: try by vm_blk_exit.",
               "all: try by vm_acc_exit.", "all: try by vm_compares; vm_ret_stack.", "all: try by vm_ret_eq.")]]
 void step_MAKEACCU(struct vm_state *s);

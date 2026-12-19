@@ -85,6 +85,35 @@ Global Hint Extern 5 (LiEntails _ _ (li_tactic vm_refine _)) =>
   vm_compares; vm_refine; eapply vm_refine_tac; shelve : li_entails.
 Ltac vm_side2 := vm_compares; vm_side.
 
+(** The code a call jumps to, in the form of the specifications. *)
+Ltac vm_closure_code :=
+  let go := (eapply closure_code_ptr_word; [eassumption | simpl; eassumption | eassumption]) in
+  first [ go | vm_refine_all; go ].
+
+(** The registers after a call or a return, in the form of the
+    specifications: the return frame on the stack, or the closure called. *)
+Ltac vm_exit_fact :=
+  intros;
+  first
+    [ vm_closure_code
+    | vm_compares; vm_refine_all; intros; lia
+    | vm_compares; vm_refine_all; intros;
+      match goal with
+      | H : drop ?n ?s = WRet ?c :: ?e :: WInt ?x :: ?r |- ∃ _, drop ?n' ?s = _ =>
+          let E := fresh "E" in assert (E : n' = n) by (unfold stack_free in *; lia);
+          exists r; rw E; exact H
+      end
+    | vm_compares; vm_refine_all; intros; split_and!; first [done | lia | vm_closure_code] ].
+
+(** The word read in a block, in the form of the specifications:
+    [env_fields h w !! i], the field [i] from the pointer [w] on. *)
+Ltac vm_env_lookup :=
+  try match goal with H : ir_gdata _ = WPtr _ |- _ => rw H end;
+  match goal with
+  | Hb : ?h !! ?b = Some ?bl |- env_fields ?h _ !! _ = Some _ =>
+      first [ rw (env_fields_ptr_word h b _ bl Hb) lookup_drop | rw /env_fields /= Hb /= ]; vm_lookup
+  end.
+
 Section blk_lemmas.
   Context `{!typeG Σ}.
 
