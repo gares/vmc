@@ -232,6 +232,33 @@ memory words down to `convSpecη`:
   metatheory of conversion with eta, kept as the named hypothesis
   `eta_inv` ([Spec/EtaInv.v](theories/Spec/EtaInv.v)).
 
+#### Stuck matches and fixpoints are compared differently
+
+Both comparisons go under binders by running code again on fresh variables,
+but they need different code to do so. `k` is the level of the comparison,
+the number of variables already in scope.
+
+| | Stuck match (`Zswitch`) | Fixpoint (`Vfix`, `Zfix`) |
+|---|---|---|
+| Where it occurs | a match blocked on an accumulator, in the accumulator's stack | a fixpoint that is not fully applied, or blocked on its recursive argument (in the accumulator's stack) |
+| First check | the same table of constructors (`check_switch`) | the same function of the block, number of functions and recursive arguments (`check_fix`) |
+| Types | the return type, run on the stack that the match saved (`type_of_switch`), compared at `k` | the type of each function of the block (`reduce_fix`), compared at `k` |
+| Bodies | each branch, run on its constructor applied to fresh variables (`branch_of_switch`), compared at `k + arity` | each function, in a copy of the block where the functions themselves are the fresh variables `k`, …, `k + n - 1` (`mk_fix_body`), compared at `k + n` by `conv_fun`, which applies both to fresh arguments |
+| Code allocated outside the program | the return code of a branch: `stop` in tail position, otherwise `popstop_code n` (`POP n; STOP`), with `n` the size of the saved stack | the code of the functions of the copy: `MAKEACCU (k + j)` for function `j` (`relaccu_code`) |
+| What bounds it | the program: `n` is an operand of its `MAKESWITCHBLOCK` | the comparison: `k` grows with the binders it goes under |
+| In our model | at the end of the code image (`Emit.popstop_frags`) | not in the code image: the comparison is not covered (see [What is trusted](#what-is-trusted)) |
+
+The VM and the model differ in two ways here:
+
+- **One code memory.** The VM allocates both kinds of code on demand, outside
+  any program. The model has a single code memory, so `conv3` looks for them
+  in the code image of each side (`popstop_at`, `makeaccu_at`).
+- **Physical equality.** `conv_fix` answers yes at once when both sides are
+  the same fixpoint in memory (`f1 == f2`), and `conv_val` does the same for
+  any two values. `conv3` has no such shortcut, because its two sides are
+  separate heaps. It always compares the bodies of two fixpoints, so even a
+  fixpoint compared with itself needs the `MAKEACCU` code.
+
 ### Discharging the remaining hypotheses
 
 The composition above leaves two hypotheses that the main theorem does not
