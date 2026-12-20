@@ -18,8 +18,8 @@
     type: these stay above [Set], and are declared. This is the right
     environment for a program whose data are all in [Set], as if it were
     written with [Set] for [Type]. It changes sorts only: the compiled code
-    is the same. That the result is well formed is not proved here: it is
-    the hypothesis [wf Σ]. *)
+    is the same. That the result is well formed is not proved: it is the
+    hypothesis [wf Σ]. WfCheck.v tests it with Rocq's kernel. *)
 
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Universes.
@@ -27,16 +27,16 @@ From MetaRocq.Template Require Import Ast.
 From Stdlib Require Import List.
 Import ListNotations.
 
-Section Map.
-Variable f : Level.t -> Level.t.
-
-Definition map_univ (u : Universe.t) : Universe.t :=
+Definition map_univ (f : Level.t -> Level.t) (u : Universe.t) : Universe.t :=
   match List.map (fun e : LevelExpr.t => (f e.1, e.2)) (LevelExprSet.elements u) with
   | [] => u
   | e :: es => Universe.from_kernel_repr e es
   end.
 
-Definition map_sort (s : sort) : sort := Sort.map map_univ s.
+Section Map.
+Variable g : Universe.t -> Universe.t.
+
+Definition map_sort (s : sort) : sort := Sort.map g s.
 
 (** Without universe polymorphism: the instances are empty. *)
 Fixpoint map_sorts (t : term) : term :=
@@ -54,7 +54,7 @@ Fixpoint map_sorts (t : term) : term :=
   | tProj p c => tProj p (map_sorts c)
   | tFix mfix i => tFix (List.map (map_def map_sorts map_sorts) mfix) i
   | tCoFix mfix i => tCoFix (List.map (map_def map_sorts map_sorts) mfix) i
-  | tArray u arr d ty => tArray (map_univ u) (List.map map_sorts arr) (map_sorts d) (map_sorts ty)
+  | tArray u arr d ty => tArray (g u) (List.map map_sorts arr) (map_sorts d) (map_sorts ty)
   | tRel _ | tVar _ | tConst _ _ | tInd _ _ | tConstruct _ _ _ | tInt _ | tFloat _ | tString _ => t
   end.
 
@@ -105,5 +105,5 @@ Definition set_levels (Σ : global_env) : global_env :=
   let f l := if existsb (eqb l) above then l else Level.lzero in
   {| universes := (List.fold_right LevelSet.add (LevelSet.singleton Level.lzero) above,
                    UnivConstraintSet.empty);
-     declarations := List.map (fun d => (d.1, map_decl_sorts f d.2)) (declarations Σ);
+     declarations := List.map (fun d => (d.1, map_decl_sorts (map_univ f) d.2)) (declarations Σ);
      retroknowledge := retroknowledge Σ |}.

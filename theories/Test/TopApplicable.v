@@ -11,7 +11,8 @@
       ([guard_checking]), so it cannot be proved for an environment with
       fixpoints. The typing of both terms follows from it. It is false of
       the environments of [Fix] and [FourColor] as they are quoted, because
-      of their universes: [SetUniv.set_levels] corrects them;
+      of their universes: [SetUniv.set_levels] corrects them. WfCheck.v
+      checks that Rocq's kernel accepts the three environments;
     - [eta_inv Σ], an assumption of the theorem (Spec/EtaInv.v).
 
     Programs: [Ring], the normaliser of the [ring] tactic; [Fix], two

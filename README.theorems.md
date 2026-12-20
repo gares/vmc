@@ -346,11 +346,16 @@ assume exists.
 
 **What this does not show:**
 
-- `wf Σ` is not checked. As MetaRocq quotes them, the environments of `Fix`
-  and `FourColor` are not well formed: template-polymorphic types such as
-  `list` are quoted as monomorphic ones, and some universe levels are not
-  declared. With `Set` in place of the levels these two causes are gone;
-  there is no proof that no other is left.
+- `wf Σ` is tested, not proved. As MetaRocq quotes them, the environments of
+  `Fix` and `FourColor` are not well formed: template-polymorphic types such
+  as `list` are quoted as monomorphic ones, and some universe levels are not
+  declared. The tests use `Set` in place of the levels
+  ([Test/SetUniv.v](theories/Test/SetUniv.v)).
+  [Test/WfCheck.v](theories/Test/WfCheck.v) sends the declarations of the
+  three environments back to Rocq's kernel, which accepts them all. This
+  trusts the quoting of MetaRocq, and that its typing rules agree with those
+  of the kernel. The main theorem does not apply directly to the quoted
+  environment of a program that has this problem.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.
