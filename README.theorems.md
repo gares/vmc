@@ -322,8 +322,9 @@ theorem empty. [Test/TopApplicable.v](theories/Test/TopApplicable.v) applies
   runs their bodies and the branches of the stuck matches, with `MAKEACCU`
   as the code of the recursive functions;
 - `FourColor.cf001_sound`: the reducibility check of one configuration of
-  the Four Color Theorem, as the package `coq-fourcolor` runs it, against
-  `true`. It links 176 constants of MathComp and of that development.
+  the Four Color Theorem, against `true`. It links 176 constants. Their
+  definitions are copied from that development and from MathComp into one
+  file, [Test/Cf001.v](theories/Test/Cf001.v).
   Opaque proofs are quoted without their bodies, as the VM does not look
   into them.
 

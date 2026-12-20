@@ -39,8 +39,6 @@ CERBERUS_COMMIT=f11e6b335a687c1b77539f7e5695607d09dfc3ea     # as required by Re
 EVOLVE_URL=https://github.com/LLM4Rocq/rocq-mcp-evolve.git
 EVOLVE_COMMIT=a7249733aa90a0f4201e9dad865c986c22c9fb30       # branch rocq-9.3, 2026-11-30
 VSROCQ_VERSION=2.5.1                                         # vsrocq-language-server (vsrocqtop)
-FOURCOLOR_VERSION=1.4.3                                      # coq-fourcolor (Test/TopApplicable.v)
-MATHCOMP_VERSION=2.6.0                                       # MathComp, for coq-fourcolor
 DUNE_VERSION=3.23.1                                         # see the pin in switch()
 OCAML_COMPILER="ocaml-variants.4.14.2+options,ocaml-option-flambda"  # RefinedC's CI compiler
 REPOS="default,rocq-released=https://rocq-prover.org/opam/released,iris-dev=git+https://gitlab.mpi-sws.org/iris/opam.git"
@@ -115,8 +113,7 @@ switch() {  # switch [ci]
   for p in rocq-runtime rocq-core coq-core coqide-server; do
     opam pin add -n --with-version="$ROCQ_CORE" "$p" "git+file://$repo/rocq#$ROCQ_COMMIT"
   done
-  local packages=("rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc
-    "coq-mathcomp-ssreflect.$MATHCOMP_VERSION" "coq-fourcolor.$FOURCOLOR_VERSION")
+  local packages=("rocq-core.$ROCQ_CORE" rocq-stdlib rocq-stdpp rocq-iris refinedc)
   if [ "${1:-}" = ci ]; then
     packages+=(rocq-metarocq-template-pcuic)   # PCUIC, and the quoting of theories/Test/
   else
@@ -128,8 +125,7 @@ switch() {  # switch [ci]
 
 ci_key() {
   { echo "$ROCQ_REPO $ROCQ_COMMIT $ROCQ_CORE" "$REFINEDC_URL $REFINEDC_COMMIT" \
-         "$METAROCQ_URL $METAROCQ_COMMIT" "$CERBERUS_COMMIT $DUNE_VERSION" "$OCAML_COMPILER $REPOS" \
-         "$FOURCOLOR_VERSION $MATHCOMP_VERSION"
+         "$METAROCQ_URL $METAROCQ_COMMIT" "$CERBERUS_COMMIT $DUNE_VERSION" "$OCAML_COMPILER $REPOS"
     declare -f switch; } | sha256sum | cut -c1-16
 }
 

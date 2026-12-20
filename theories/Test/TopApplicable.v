@@ -42,7 +42,7 @@ From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import ConvL3Read Top Popstop VmCheck.
 From VMC.Test Require ConvL3Check ConvL3Run.
 From VMC.Test Require Import SetUniv.
-From fourcolor Require cfreducible configurations.
+From VMC.Test Require Cf001.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -426,15 +426,14 @@ End Fix.
 
 (** ** A configuration of the Four Color Theorem
 
-    The proof of the Four Color Theorem (the package [coq-fourcolor]) runs
-    [cfreducible.check_reducible] on each of 633 configurations with the VM,
-    and expects [true]. The program here is this check on the first one,
-    [configurations.cf001]. It computes the tree of the colorings of the
-    boundary of the configuration that extend to it, closes it under Kempe
-    chains, and checks that no coloring of the contracted configuration is
-    left outside. The code is that of the real proof: MathComp's library and
-    the functions of the development, 176 constants in one image of 19,704
-    words.
+    The proof of the Four Color Theorem runs [check_reducible] on each of
+    633 configurations with the VM, and expects [true]. The program here is
+    this check on the first one, [cf001]. It computes the tree of the
+    colorings of the boundary of the configuration that extend to it, closes
+    it under Kempe chains, and checks that no coloring of the contracted
+    configuration is left outside. The code is that of the real proof: the
+    functions of the development and of MathComp, copied in Cf001.v, 176
+    constants in one image of 19,704 words.
 
     Why this configuration: it is one of the smallest. The VM checks it in
     a millisecond, and the model of the VM, running in Rocq, in seconds
@@ -454,7 +453,7 @@ Module FourColor.
     test is not a constant of the environment: the loader, not the run,
     would compute its value. *)
 MetaRocq Run (Core.tmBind
-  (Core.tmQuoteRecTransp (cfreducible.check_reducible configurations.cf001) false)
+  (Core.tmQuoteRecTransp (Cf001.check_reducible Cf001.cf001) false)
   (Core.tmDefinition "cf_q"%bs)).
 MetaRocq Quote Definition bool_q := bool.
 
