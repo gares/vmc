@@ -4,11 +4,12 @@
     ([Top.vm_ran]). For a closed term and a concrete environment, this file
     proves it from computations: the translation of the term, the linker's
     check (Compile/Link.v), the loader's checks (Refine/Load.v), and a run:
-    - [vm_ran_check] runs the abstract machine: there are memory states and
-      a run of the memory-level machine, not given;
-    - [vm_ran_exec] computes the memory states themselves
-      ([Load.load_mem], [Exec.exec_run]): the conversion test can then be
-      run on them (Test/ConvL3Run.v). It is slower.
+    - [vm_ran_check] runs the abstract machine: there is a run of the
+      memory-level machine from the loaded state ([Load.load_mem]), and its
+      final state is not given;
+    - [vm_ran_exec] computes this run ([Exec.exec_run]): the conversion
+      test can then be run on the final state (Test/ConvL3Run.v). It is
+      slower.
     Test/TopApplicable.v applies both.
 
     The OCaml side is a concrete one. Each key has a foreign word ([fw]):
@@ -223,39 +224,41 @@ constructor => //.
 Qed.
 
 (** All the hypotheses of one side ([Top.vm_ran]) for a closed term. The
-    result [r] represents the value [v] that the abstract machine
-    computes. [ge], [P] and [v] are variables with an equation, so that
-    applying the theorem does not unfold a large program; the linker's check
-    takes [P] ([Link.link_check_on]), not to compile it again. *)
-Theorem vm_ran_check M Σ ge P t lam tab vals efuel fuel s' v
-    (R := fun gdp => mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
+    run starts in the state [σ0] that the loader builds ([Load.load_mem]),
+    with an atom table of length [N]. The result [r] represents the value
+    [v] that the abstract machine computes. [ge], [P], [v], [gdp] and [σ0]
+    are variables with an equation, so that applying the theorem does not
+    unfold a large program; the linker's check takes [P]
+    ([Link.link_check_on]), not to compile it again. *)
+Theorem vm_ran_check M Σ ge P t lam tab vals efuel fuel N gdp σ0 s' v
+    (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
     (Htrans : vm_lambda_of_term Σ (ctab_get tab) t = Some lam)
     (Hlink : link_check_on P efuel fuel (genv M Σ) tab vals 0 lam = true)
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) (Values.Vint 0) = true)
+    (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N (Values.Vint 0) = (gdp, σ0))
     (Hrun : Load.run_check fuel (pg_code P) (pg_globals P)
               (Machine.mkState (Values.Cpos 0) nil (Values.Vint 0) (Values.Vint 0) 0 nil) = Some s')
     (Hv : Machine.st_accu s' = v) :
-  exists gdp σ0 σ1 r m',
-    vm_ran Σ ge dec [] t (R gdp) σ0 σ1 r /\
+  exists σ1 r m',
+    vm_ran Σ ge dec [] t R σ0 σ1 r /\
     Repr.repr_val (accumulate_pos P) fw m' (Model.st_heap σ1) v r.
 Proof.
 subst ge v; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
-have Hside gdp := side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ gdp Htab Hlink Hload
+have Hside := side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ gdp Htab Hlink Hload
   (stop_pos_at _ _) (popstop_pos_at _ _).
 have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
 have Htr : vm_lambda_of_term Σ (ccode Σ) t = Some lam.
   by rw -Htrans -Htab ctab_of_ccode.
-have [gdp [σ0 [σ1 [r [m' [H [_ [Hr _]]]]]]]] := vm_ran_load Σ _ dec [] t lam ak _ fw _ _
-  _ 0 fuel s' Htr Hwf (fv_loaded_closed _ _ _ _ _ Hwf) Hside Hload Hrun.
-by exists gdp, σ0, σ1, r, m'.
+have [σ1 [r [m' [H [Hr _]]]]] := vm_ran_load Σ _ dec [] t lam ak _ fw _ _
+  _ N fuel s' gdp σ0 Htr Hwf (fv_loaded_closed _ _ _ _ _ Hwf) Hside Hload Hmem Hrun.
+by exists σ1, r, m'.
 Qed.
 
-(** The same with the memory states and the run computed: [N] is the
-    length of the atom table; the conversion test needs [M <= N], for
-    MAKEACCU to find its entry. The result is the accumulator of the
-    final state [σ1]. *)
+(** The same with the run computed on the memory. The conversion test needs
+    [M <= N], for MAKEACCU to find its entry in the atom table. The result
+    is the accumulator of the final state [σ1]. *)
 Theorem vm_ran_exec M Σ ge P t lam tab vals efuel fuel N gdp σ0 σ1
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)

@@ -23,8 +23,8 @@
     - [run_check]: runs L2 and decides, at every state of the run, the
       conditions that the two lemmas above ask for and that L2 does not
       check ([l2_instr], [accu_at]);
-    - [load_run]: the whole, from two computations, [load_check] and
-      [run_check]. Test/LoadTest.v applies it to compiled programs whose
+    - [load_mem_run]: the whole, from two computations, [load_check] and
+      [run_check]; [load_run] is the same for some loaded state. Test/LoadTest.v applies it to compiled programs whose
       global data hold a fixpoint; Main/VmRan.v puts it in the shape of
       the hypotheses of the top theorem.
 
@@ -662,10 +662,30 @@ Qed.
 (** The memory side of [Top.vm_ran] with the empty snapshot
     ([World.snap0]): [vr_load] (its first two conjuncts, on [envv], are
     not about the memory), [vr_run] and [vr_final], from two computations.
-    [N] is the length of the atom table. The result word represents the
-    accumulator of the halting L2 state;
-    the final state is represented too, for the re-entries. *)
-Theorem load_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
+    The run starts in the state [σ0] of [load_mem], with an atom table of
+    length [N]. The result word represents the accumulator of the halting
+    L2 state; the final state is represented too, for the re-entries. *)
+Theorem load_mem_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
+    (envv : value) (fuel : nat) (s' : M.state) (gdp : iroots) (σ0 : state) :
+  load_check fw prog gd acc_pc envv = true →
+  run_check fuel prog gd (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) = Some s' →
+  load_mem acc_pc fw gd N envv = (gdp, σ0) →
+  ∃ σ1 r m',
+    (repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
+     repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size acc_pc fw gdp N (st_heap σ0)) ∧
+    rtc (vm_step_co prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
+    repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
+Proof.
+  move=> /load_check_ok [Hacc [Hi [Ht [Hg He]]]] /run_check_ok [Hst [Hh Hside]] E.
+  have [Hr [Hgd HN]] := load_state acc_pc fw gd N envv gdp σ0 Hg He E.
+  have [σ1 [r [m' H]]] :=
+    l3_run_of_l2 prog gd acc_pc fw gdp Hacc Hi Ht _ _ _ Hr Hgd Hst Hh Hside.
+  by exists σ1, r, m'.
+Qed.
+
+(** The same, with the loaded state not named. *)
+Corollary load_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (N : nat)
     (envv : value) (fuel : nat) (s' : M.state) :
   load_check fw prog gd acc_pc envv = true →
   run_check fuel prog gd (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) = Some s' →
@@ -676,10 +696,6 @@ Theorem load_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → wo
     repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
     repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
 Proof.
-  move=> /load_check_ok [Hacc [Hi [Ht [Hg He]]]] /run_check_ok [Hst [Hh Hside]].
-  case E: (load_mem acc_pc fw gd N envv) => [gdp σ0].
-  have [Hr [Hgd HN]] := load_state acc_pc fw gd N envv gdp σ0 Hg He E.
-  have [σ1 [r [m' H]]] :=
-    l3_run_of_l2 prog gd acc_pc fw gdp Hacc Hi Ht _ _ _ Hr Hgd Hst Hh Hside.
-  by exists gdp, σ0, σ1, r, m'.
+  move=> Hl Hr. case E: (load_mem acc_pc fw gd N envv) => [gdp σ0].
+  by exists gdp, σ0; exact: load_mem_run Hl Hr E.
 Qed.

@@ -55,10 +55,14 @@
       resp. to the PROJ itself; the values of the store are checked as
       the others ([di_store]).
 
-    [depth_table] computes a table by forward sweeps over the code (each
-    position's depth is the least bound its predecessors give; position 0
-    has depth 0) and [depth_ok] checks it: the soundness theorem only uses
-    the check ([dtable_ok]).
+    [depth_table] computes a table by forward sweeps over the code: each
+    position's depth is the least bound its predecessors give. The sweeps
+    start from position 0, at depth 0, and from the code of the closures
+    in the global data, at depth 1 ([entries]). The value of a constant
+    may be such a closure, into the code of the linked body of the
+    constant, which no code reached from position 0 leads to. [depth_ok]
+    checks the table: the soundness theorem only uses the check
+    ([dtable_ok]).
 
     ** A dynamic condition
 
@@ -142,8 +146,27 @@ Definition dtable_ok (c : code) (D : dtable) : bool :=
 
 (** ** Computing the table: forward sweeps *)
 
+(** The code positions of the closures in a value: those that [vb]
+    checks. *)
+Definition cp_entries (cp : codeptr) : list Z :=
+  match cp with Cpos q => [q] | Caccumulate => [] end.
+
+Fixpoint entries (v : value) : list Z :=
+  match v with
+  | Vblock _ fs => flat_map entries fs
+  | Vclos cp _ fs => cp_entries cp ++ flat_map entries fs
+  | Vinfix cps fs _ => flat_map cp_entries cps ++ flat_map entries fs
+  | _ => []
+  end.
+
+(** The constraints that start the sweeps: the initial position, and the
+    entries of the closures of the global data [gd]. *)
+Definition dstart (gd : list value) : list (Z * Z) :=
+  (0, 0) :: map (fun q => (q, 1)) (flat_map entries gd).
+
 (** One pass over the positions [k .. k + n - 1]: [pend] holds the
-    constraints on later positions given by this pass, [back] those on
+    constraints on these positions, those that start the sweep ([dstart])
+    and those given by this pass on later positions, [back] those on
     earlier (or the same) positions given by the previous pass (the
     backward jumps of the nested switch on more than 245 constructors);
     the pass returns the table and its own backward constraints. *)
@@ -155,8 +178,7 @@ Fixpoint fsweep (c : code) (back : list (Z * Z)) (k n : nat) (pend : list (Z * Z
       let p := Z.of_nat k in
       let cs := filter (fun qb => qb.1 =? p) (pend ++ back) in
       let pend := filter (fun qb => negb (qb.1 =? p)) pend in
-      let o := fold_left (fun o qb => Some (if o is Some a then Z.min a qb.2 else qb.2)) cs
-                 (if p =? 0 then Some 0 else None) in
+      let o := fold_left (fun o qb => Some (if o is Some a then Z.min a qb.2 else qb.2)) cs None in
       match o with
       | None => fsweep c back (S k) n pend (None :: acc) nback
       | Some d =>
@@ -166,20 +188,20 @@ Fixpoint fsweep (c : code) (back : list (Z * Z)) (k n : nat) (pend : list (Z * Z
       end
   end.
 
-Fixpoint fsweeps (c : code) (fuel : nat) (back : list (Z * Z)) : dtable :=
-  let '(D, nback) := fsweep c back 0 (length c) [] [] [] in
+Fixpoint fsweeps (c : code) (start : list (Z * Z)) (fuel : nat) (back : list (Z * Z)) : dtable :=
+  let '(D, nback) := fsweep c back 0 (length c) start [] [] in
   match fuel with
   | O => D
-  | S fuel => if forallb (dle D) nback then D else fsweeps c fuel nback
+  | S fuel => if forallb (dle D) nback then D else fsweeps c start fuel nback
   end.
 
-Definition depth_table (c : code) : dtable := fsweeps c 8 [].
+Definition depth_table (c : code) (gd : list value) : dtable := fsweeps c (dstart gd) 8 [].
 
 (** The static check: the table, closure values of the global data with
     entry code, and position 0 at depth at most 0 (the interpreter starts
     there with the pending arguments, if any, on the stack). *)
 Definition depth_ok (c : code) (gd : list value) : bool :=
-  let D := depth_table c in
+  let D := depth_table c gd in
   dtable_ok c D && forallb (vb (dentry D)) gd &&
   (if dep D 0 is Some d then d <=? 0 else false).
 
@@ -705,7 +727,7 @@ Qed.
 (** The pending arguments are on the stack, along runs of code accepted
     by [depth_ok]. *)
 Theorem pending_run s0 s :
-  depth_ok c gd -> dinv (depth_table c) s0 -> (forall t, star c gd s0 t -> pam_ok c t) ->
+  depth_ok c gd -> dinv (depth_table c gd) s0 -> (forall t, star c gd s0 t -> pam_ok c t) ->
   star c gd s0 s ->
   forall q, st_pc s = Cpos q -> (st_extra s <= length (st_sp s))%nat.
 Proof.
@@ -721,10 +743,10 @@ Qed.
     pending arguments, if any, on the stack. *)
 Lemma dinv_init s :
   depth_ok c gd -> nocode s -> st_pc s = Cpos 0 -> (st_extra s <= length (st_sp s))%nat ->
-  dinv (depth_table c) s.
+  dinv (depth_table c gd) s.
 Proof.
 rw /depth_ok => /andP [_ H0]. case: s => pc sp accu env extra σ [/= Ha [He [Hs Hσ]]] /= -> Hx.
-constructor=> /=; last by elim: σ Hσ => //= cl σ IH /andP [/(cb_mono (dentry (depth_table c))) -> /IH].
+constructor=> /=; last by elim: σ Hσ => //= cl σ IH /andP [/(cb_mono (dentry (depth_table c gd))) -> /IH].
 - move: H0. rw /at_ok. case E: dep => [d|] // /Z.leb_le Hd. exists d. split=> //. lia.
 - elim: sp Hs {Hx} => [|[v|[q|]] sp IH] //=; first by move=> /andP [_ H]; exact: IH H.
   move=> H. split; [by rw /at_ok | exact: IH H].

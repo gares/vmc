@@ -79,6 +79,7 @@ lines above it.
 |---|---|---|
 | `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_co`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints. |
 | `vm_safe_co_compiled`, `side_pre_co` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_co` holds for compiled well-typed terms, so the loop can be called on them. |
+| `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_co` for a concrete closed program, on the state that the loader builds, from computed checks of the code. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
@@ -287,7 +288,9 @@ take as assumptions.
     ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)).
   - [`side_pre_co`](theories/Main/Main.v) and
     [`vm_safe_co_compiled`](theories/Main/SliceSafe.v) state the result
-    for the programs of the main theorem.
+    for the programs of the main theorem. For a concrete program,
+    [`vm_safe_check`](theories/Main/VmSafe.v) computes the checks they ask
+    for ([Refine/ProgCheck.v](theories/Refine/ProgCheck.v)).
 - **L1 termination.** The forward simulation needs an L1 evaluation to
   start from, but the theorem only knows that the C run returned.
   - The converse simulation
@@ -342,7 +345,11 @@ compared with Rocq's own on test terms
 ([How the trusted parts are tested](#how-the-trusted-parts-are-tested)). For
 the C code, RefinedC proves that if the interpreter is called in a state that
 satisfies its precondition and returns, the run that `vr_run` and `vr_final`
-assume exists.
+assume exists. The precondition, `vm_safe_co`, holds of the six programs of
+these tests (two for each theorem):
+[Test/SafeApplicable.v](theories/Test/SafeApplicable.v) proves it on the
+loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
+same for `Fix` and `FourColor`), by `vm_safe_check`. It assumes `wf Σ` only.
 
 **What this does not show:**
 
@@ -359,16 +366,10 @@ assume exists.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.
-- The precondition of the C interpreter is not established for these
-  programs. [`side_pre_co`](theories/Main/Main.v) proves it from decidable
-  checks of the bytecode, but one of them, `depth_ok`
-  ([Machine/Pending.v](theories/Machine/Pending.v)), rejects every program
-  that links a constant whose value is a fixpoint: it only follows the code
-  reachable from the start of the program, and such a value points to the
-  code of the constant.
-- Nor is it proved for the re-entries of the conversion test (applying a
-  closure, running a branch): their runs are part of the hypothesis that
-  `conv3` accepts.
+- The precondition of the C interpreter is proved for the calls on the two
+  terms, not for the re-entries of the conversion test (applying a closure,
+  running a branch): their runs are part of the hypothesis that `conv3`
+  accepts.
 
 ## Files by layer
 
