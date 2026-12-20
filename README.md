@@ -64,3 +64,9 @@ The C code in [c/src/](c/src) is derived from the virtual machine of
 [Rocq](https://github.com/rocq-prover/rocq) (`kernel/byterun`), copyright
 INRIA, CNRS and contributors. It keeps Rocq's license: version 2.1 of the same
 license, without the option of a later version.
+
+[theories/Test/Cf001.v](theories/Test/Cf001.v) holds definitions copied from
+[MathComp](https://github.com/math-comp/math-comp) and from the
+[Four Color Theorem](https://github.com/coq-community/fourcolor), copyright
+Microsoft Corporation and Inria. It keeps their license, CeCILL-B
+([theories/Test/LICENSE.CeCILL-B](theories/Test/LICENSE.CeCILL-B)).
