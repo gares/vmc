@@ -257,9 +257,6 @@ code of the interpreter.
     constant's body and stores the resulting value in the global data. Our
     loader does the same in Rocq, and a proved checker accepts or rejects
     its result for a given program.</li>
-  <li>Comparing two fixpoints is not covered. To compare their bodies, the VM
-    runs small pieces of code that it creates during the comparison, and our
-    model of the loaded program does not contain them yet.</li>
   <li>The C compiler is trusted to agree with the C semantics used by
     RefinedC.</li>
   <li>The theorem has explicit hypotheses: that Rocq loads the compiled code
@@ -267,7 +264,10 @@ code of the interpreter.
     properties of conversion with eta that MetaRocq does not prove yet. To
     show that real programs satisfy the former, we
     <a href="https://github.com/gares/vmc/blob/main/theories/Test/TopApplicable.v">apply
-    the theorem</a> to the code that the <code>ring</code> tactic runs.</li>
+    the theorem</a> to three of them: the code that the <code>ring</code>
+    tactic runs, two different fixpoints that the VM compares under their
+    binders, and the check of one configuration of the Four Color
+    Theorem.</li>
 </ul>
 <p>The complete list is in
 <a href="https://github.com/gares/vmc/blob/main/README.theorems.md#what-is-trusted">README.theorems.md</a>.</p>
