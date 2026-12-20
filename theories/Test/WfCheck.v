@@ -1,18 +1,19 @@
 (** * Rocq's kernel accepts the environments of the tests
 
-    The theorems of TopApplicable.v assume [wf Σ]. If this hypothesis were
-    false they would say nothing, which happens easily: the environment that
-    MetaRocq quotes is not always well formed (SetUniv.v). [wf Σ] is not
-    proved (MetaRocq takes the guard condition as an axiom), but Rocq can be
-    asked: [check_env] declares again, one by one, all the declarations of an
-    environment, as they are in it, and fails if the kernel rejects one.
+    The theorems of TopApplicable.v and TypesApplicable.v assume [wf Σ]. If
+    this hypothesis were false they would say nothing, which happens easily:
+    the environment that MetaRocq quotes is not always well formed
+    (SetUniv.v). [wf Σ] is not proved (MetaRocq takes the guard condition as
+    an axiom), but Rocq can be asked: [check_env] declares again, one by
+    one, all the declarations of an environment, as they are in it, and
+    fails if the kernel rejects one.
     - Each declaration gets a new name, and refers to the new names of the
       previous ones.
     - Universes: the levels that the environment declares become the fresh
       universe [u]; a level that it does not declare becomes one that does
       not exist, and is rejected. At the end the kernel must have added no
       constraint on [u]. At most one level besides [Set], and no constraint,
-      are supported: this is enough for the three environments.
+      are supported: this is enough for the four environments.
     - Nothing is template polymorphic, as in MetaRocq.
     - An inductive type is quoted back, and must be the one of the
       environment: so the data that the kernel computes (sort, elimination,
@@ -28,6 +29,7 @@
 From MetaRocq.Template Require Import All ReflectAst.
 From MetaRocq.Utils Require Import utils.
 From VMC.Test Require Import SetUniv TopApplicable.
+From VMC.Test Require TypesApplicable.
 From Stdlib Require Import List ssreflect.
 Import ListNotations MonadNotation.
 
@@ -205,7 +207,7 @@ Definition check (Σ : global_env) (ds : list (kername * global_decl))
        (flat_map (fun d => if d.2 is InductiveDecl _ then [view d.2] else []) ds)
   && Nat.eqb (List.length ctx) 0.
 
-(** ** The three environments *)
+(** ** The four environments *)
 
 Module Ring.
 Definition Σ := Eval vm_compute in TopApplicable.Ring.ring_q.1.
@@ -230,6 +232,16 @@ Definition ds := Eval vm_compute in to_declare mp Σ.
 MetaRocq Run (declare_env ds).
 Example accepted : check Σ ds back ctx = true. Proof. by vm_compute. Qed.
 End FourColor.
+
+(** The one of the two types with variables, as it is quoted: [T2] has the
+    level that it declares. *)
+Module Types.
+Definition Σ := Eval vm_compute in TypesApplicable.types_q.1.
+MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
+Definition ds := Eval vm_compute in to_declare mp Σ.
+MetaRocq Run (declare_env ds).
+Example accepted : check Σ ds back ctx = true. Proof. by vm_compute. Qed.
+End Types.
 
 (** ** As quoted, two of them are rejected
 
