@@ -33,6 +33,10 @@ the environment setup is [README.setup.md](README.setup.md).
 - Document every setup step in README.setup.md (and `scripts/setup.sh` when it
   can be scripted): the project may move to another machine.
 - Push after every commit.
+- **Pull requests opened by others are merged only by Enrico Tassi and
+  Benjamin Grégoire.** An agent never merges them, in any way (`gh`, the API,
+  auto-merge, or pushing their commits to `main`). It may read them and
+  report on them.
 - Commit `logs/claude-usage.jsonl` and `telemetry/` along with the work; run
   `otel/archive.sh` first, so that rotated telemetry chunks are committed
   gzipped (`git add telemetry/`).
