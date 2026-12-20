@@ -240,7 +240,7 @@ have Hwne : ws ++ [] <> [].
 have [s Hn] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest σ Hf
   (apply_ok_fun _ _ _ _ Hok) Hwne Hσ.
 have [W' [w [s' [HW [Hs [Hvw Hd]]]]]] :=
-  (proj1 (proj2 (proj2 (sim_sl ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
+  (proj1 (proj2 (proj2 (sim_sl (off:=0) ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
   (Cpos stop) val_unit 0 rest wf σ s (or_introl Hf) Hvs (fun H => False_ind _ (H erefl)) Hσ Hn.
 case: Hd => Es' Hσ'.
 exists W', s'; split => //.
@@ -252,7 +252,7 @@ Qed.
 Lemma apply_reentry_gs f vs v wf ws stop rest σ :
   apply_sl sl f vs v -> vrel W f wf -> Forall2 (vrel W) vs ws -> store_inv W σ ->
   stop_at c stop ->
-  exists s', Dyn.gstar c gd (apply_state stop wf ws rest σ) s' /\ step_rel c gd s' (Halt s').
+  exists s', Dyn.gstar (off:=0) c gd (apply_state stop wf ws rest σ) s' /\ step_rel c gd s' (Halt s').
 Proof.
 move=> Happ Hf Hvs Hσ [q Hq].
 have Hok := (proj2 (proj2 (eval_sl_ok G sl))) _ _ _ Happ.
@@ -263,12 +263,12 @@ have Hwne : ws ++ [] <> [].
 have [s Hn] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest σ Hf
   (apply_ok_fun _ _ _ _ Hok) Hwne Hσ.
 have [W' [w [s' [HW [Hs [Hvw Hd]]]]]] :=
-  (proj1 (proj2 (proj2 (sim_sl ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
+  (proj1 (proj2 (proj2 (sim_sl (off:=0) ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
   (Cpos stop) val_unit 0 rest wf σ s (or_introl Hf) Hvs (fun H => False_ind _ (H erefl)) Hσ Hn.
 case: Hd => Es' _.
 exists s'; split.
   rw apply_state_entry.
-  exact: Dyn.gstar_trans (norm_gstar ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hn) Hs.
+  exact: Dyn.gstar_trans (norm_gstar (off:=0) ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hn) Hs.
 by rw Es'; apply: SR_stop; exact: Hq.
 Qed.
 

@@ -11,7 +11,7 @@
     re-entry on the branches of a stuck match returns to. *)
 From Stdlib Require Import ZArith List.
 From stdpp Require Import base relations.
-From VMC.Machine Require Import Opcodes Values Machine StackCheck Pending.
+From VMC.Machine Require Import Opcodes Values Machine StackCheck.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytegen Emit Tests.
 From VMC.Repr Require Model ModelCofix.
@@ -130,10 +130,10 @@ Example p_switch_popstop :
   else False.
 Proof. by vm_compute. Qed.
 
-(** The stack checks accept the code after the program, with and without
-    MAKEACCU fragments: they read each word of the code as an instruction,
+(** The stack check accepts the code after the program, with and without
+    MAKEACCU fragments: it reads each word of the code as an instruction,
     the operands of the fragments too. *)
 Example p_switch_stack :
   forallb (fun M => let P := p_switch_accu M in
-    stack_ok (pg_code P) (pg_globals P) && depth_ok (pg_code P) (pg_globals P)) [0; 1; 40; 200]%nat = true.
+    stack_ok (pg_code P) (pg_globals P)) [0; 1; 40; 200]%nat = true.
 Proof. by vm_compute. Qed.

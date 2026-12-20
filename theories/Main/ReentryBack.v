@@ -67,7 +67,7 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 #[local] Abbreviation run_switch_sl := (run_switch_sl G).
 #[local] Abbreviation arel := (arelW ge c gd lpos ak sl W).
 #[local] Abbreviation placed := (placed ge c gd lpos).
-#[local] Abbreviation matchk := (matchk ge c gd lpos).
+#[local] Abbreviation matchk := (matchk (off:=0) ge c gd lpos).
 
 (** ** Applying a closure: [apply_varray] / [apply_arguments] *)
 
@@ -87,9 +87,9 @@ have Hwne : ws ++ [] <> [].
 have [s Hnorm] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest σ
   Hf (not_wrong_fun _ _ Hnw) Hwne Hσ.
 move: Hn; rw apply_state_entry => Hn.
-have Hb := (proj2 (proj2 (back_sl ge c gd lpos ak sl G W Hcs n))) f vs Hnw Hne.
+have Hb := (proj2 (proj2 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n))) f vs Hnw Hne.
 exact: (Hb W wf ws [] (Cpos stop) val_unit 0 rest wf σ s (wle_refl W) (or_introl Hf) Hvs Hσ Hnorm
-  (fin_star _ _ _ _ _ Hn (norm_gstar ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hnorm))).
+  (fin_star _ _ _ _ _ Hn (norm_gstar (off:=0) ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hnorm))).
 Qed.
 
 (** ** The return type: [Vm.type_of_switch] *)
@@ -112,11 +112,11 @@ have [sc [an [branch [szb [Hwf [Hcenv [Hj [_ [_ [Htyp _]]]]]]]]]] := Hsc.
 have [st1 [tcode [st2 [mx [Ok1 [[Hpre Hfuns] [Ecomp Hpl]]]]]]] := Htyp.
 move: Hwf => /andP [_ Hwpt].
 set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0 σ.
-have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
-have Henv : env_relW ge c gd lpos ak sl W ρ r sz FV R :=
-  env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
+have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _).
+have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ r sz FV R :=
+  env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
 move: Hn; rw /type_state Etc => Hn.
-exact: (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) ρ pt Hnw W r sz [Kpop sz; Kstop] tcode st1 st2
+exact: (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ pt Hnw W r sz [Kpop sz; Kstop] tcode st1 st2
   FV 0 s1 R (wle_refl W)
   Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv Hσ ltac:(rw /=; lia)
   (tail_ret_none [Kpop sz; Kstop] sz erefl) (shape_none [Kpop sz; Kstop] R erefl)
@@ -149,11 +149,11 @@ have [Hd [Htcs [Htbs _]]] := decode_switch ge c gd lpos lc lb _ _
   ltac:(rw Hlc; exact: Hnc) (switch_placed ge c gd lpos _ _ _ _ Hpl).
 (* the registers the branch starts with, and the stack below its frame *)
 set saved := sw_stk sw.
-have Henv0 := env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ (sw_env sw) rest warg 0 σ Hcenv Hsz Hj Hst Hrec Hfv.
+have Henv0 := env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ (sw_env sw) rest warg σ Hcenv Hsz Hj Hst Hrec Hfv.
 have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
     branch_state stop popstop sw tc warg rest σ = at_pc (sw_code sw) Rb /\
     r_accu Rb = warg /\ r_extra Rb = 0 /\ cenv_ok r szb 0 /\
-    env_relW ge c gd lpos ak sl W ρ r szb FV Rb /\
+    env_relW (off:=0) ge c gd lpos ak sl W ρ r szb FV Rb /\
     r_store Rb = σ /\
     (branch = Kreturn sz \/ branch = Kjump) /\
     forall R L ct, r_sp R = L ++ r_sp Rb -> r_extra R = 0 ->
@@ -161,7 +161,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
 { case: Hmode => [[Ht [-> ->]]|[Ht [-> ->]]]; rw Ht in Etc; subst tc.
   - exists (mkRegs (map SVal saved ++ ra_frame stop ++ rest) warg (sw_env sw) 0 σ).
     split => //; do 2 (split => //); split => //.
-    split; first exact: (env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
+    split; first exact: (env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv).
     split => //. split; first by left.
     move=> R L ct E1 E2 k; rw ret_drop_add_pop /= => -[<-].
     exists [], (Cpos stop), val_unit, 0, rest, (L ++ map SVal saved).
@@ -173,7 +173,7 @@ have [Rb [Es0 [Hrb [Hxb [Ecb [Heb [Hstb [Hbr Hend]]]]]]]] : exists Rb,
     split.
       exact: (env_rel_push ge c gd lpos ak sl W _ _ _ _ (mkRegs (map SVal saved ++ rest) warg (sw_env sw) 0 σ)
         (mkRegs (ra_frame (popstop #|saved|) ++ map SVal saved ++ rest) warg (sw_env sw) 0 σ)
-        (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl Henv0).
+        (ra_frame (popstop #|saved|)) _ Hcenv erefl erefl (Nat.le_refl 0) Henv0).
     split => //. split; first by right.
     move=> R L ct E1 E2 k; rw ret_drop_add_pop /= => -[<-].
     exists [], (Cpos (popstop #|saved|)), val_unit, 0, (map SVal saved ++ rest), L.
@@ -189,19 +189,19 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i ar
   have Ew : warg = Vint (Z.of_nat tag) by inversion Ha.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [[Hpre Hfuns] [Hcomp [HA HX]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
-  have Hjump : Dyn.gstar c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: Dyn.gstar_one; last by eapply Dyn.dyn_at; [exact: Hd|move=> t /=; rw Hrb Ew].
+  have Hjump : Dyn.gstar (off:=0) c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
+    apply: Dyn.gstar_one; last by eapply Dyn.gdyn_at; [exact: Hd|move=> t /=; rw Hrb Ew|rw /Dyn.pending /= Hxb; lia].
     have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) σ.
       by case: (Rb) Hrb Ew Hstb => ? ? ? ? ? /= -> -> ->.
     have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
     rw /at_pc /=.
     apply: SR_switch_int Hd _ (Htcs _ _ Hl); lia.
   have Hm2 : matchk aux (at_pc (Cpos (lpos l)) Rb) Rb.
-    by apply: (branch_at ge c gd lpos (Kswitch lc lb :: A) l X aux p Rb _ HX); rw /= -HA.
+    by apply: (branch_at (off:=0) ge c gd lpos (Kswitch lc lb :: A) l X aux p Rb _ HX); [rw /= -HA|rw /rpend Hxb; lia].
   have Hwb : wf_lam #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
   have Hsh := Hend Rb [] ct erefl Hxb.
   rw Ha0 in Hsh.
-  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) ρ b Hnwb W r szb (branch :: ct) aux st1 st2 FV 0
+  have [v Hv] := (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ b Hnwb W r szb (branch :: ct) aux st1 st2 FV 0
     _ Rb (wle_refl W) Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(by rw Hstb) ltac:(rw Hnp; lia) (Htr ct) Hsh
     (fin_star _ _ _ _ _ Hn Hjump).
   by exists v; apply: rss_int Hb Hv.
@@ -217,13 +217,13 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i ar
   have H1 : (Z.of_nat #|lc| < 2 ^ 24)%Z by rw Hlc; exact: Hnc.
   have H2 : (Z.of_nat #|lb| < 256)%Z by rw Hlb /last_non_constant_constructor_tag; lia.
   have H3 : (Z.of_nat #|le| < 2 ^ 24)%Z by rw Hle; exact: Hnb.
-  have [s3 [Hs3 Hm3]] := switch_block_run ge c gd lpos ak sl _ _ _ _ _ _ _ _ ws Rb Hpl H1 H2 H3
-    Hnest Hent ltac:(by rw Hrb Ew) (esym Hlen) Hwsne.
+  have [s3 [Hs3 Hm3]] := switch_block_run (off:=0) ge c gd lpos ak sl _ _ _ _ _ _ _ _ ws Rb Hpl H1 H2 H3
+    Hnest Hent ltac:(by rw Hrb Ew) (esym Hlen) Hwsne ltac:(rw /rpend Hxb; lia).
   have Hwb : wf_lam #|List.rev vs ++ ρ| b.
     rw length_app List.length_rev -Hids.
     by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
   have Henv' := env_rel_param ge c gd lpos ak sl W _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _
-    Ecb Heb Hf erefl erefl.
+    Ecb Heb Hf erefl erefl erefl.
   rw -Hids in Henv'.
   have Htr' : forall k, tail_ret (add_pop #|ids| (branch :: ct)) = Some k -> k = szb + #|ids|.
     move=> k; rw tail_ret_add_pop; case E: (tail_ret (branch :: ct)) => [k'|] //= [<-].
@@ -232,7 +232,7 @@ case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i ar
     by case: Hbr => -> /=; [lia|case: (_ =? 0) => /=; lia].
   have Hsh := Hend (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb.
   rw length_map -Hlen in Hsh.
-  have [v Hv] := (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) (List.rev vs ++ ρ) b Hnwb W
+  have [v Hv] := (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) (List.rev vs ++ ρ) b Hnwb W
     (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ (wle_refl W) Hwb Hcomp Ok1 Hpre Hfuns
     (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3 Henv' ltac:(by rw /= Hstb) Hnp' Htr' Hsh
     (fin_star _ _ _ _ _ Hn Hs3).

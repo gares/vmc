@@ -48,11 +48,11 @@
     accumulator, the top of the stack) is what the L2 step requires.
 
     [gstar c gd]: runs of L2 whose every step starts from a state
-    satisfying [dyn]. The
-    simulation produces them (Compile/Sim.v declares the coercion
-    [gstar_star] to runs); [gstar_halt_dyn]: if such a run reaches STOP,
-    every state reachable from its start satisfies [dyn] (L2 is
-    deterministic). *)
+    satisfying [dyn], with its pending arguments on the stack ([pending]).
+    The simulation produces them (Compile/Sim.v declares the coercion
+    [gstar_star] to runs). L2 is deterministic: if such a run reaches
+    STOP, every state reachable from its start satisfies [dyn]
+    ([gstar_halt_dyn]) and [pending] ([gstar_halt_pending]). *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck.
@@ -139,49 +139,74 @@ elim: n k ls => [|n IH] k ls /=; first by case=> <-.
 case: fetch => // ?. case E: fetch_labels => [ls'|] // [<-] /=. by rw (IH _ _ E).
 Qed.
 
-(** ** Runs whose steps meet [dyn] *)
+(** ** Pending arguments
+
+    The pending arguments of a state ([rocq_extra_args]) are words of its
+    stack, up to [off] of them: [off] is the number of arguments that the run
+    is started with and that are not on its stack, 0 for a run that the
+    interpreter makes. The simulation is proved for any [off], because the
+    correctness theorems of the compiler do not assume anything of the
+    initial [rocq_extra_args]. *)
+Definition pending (off : nat) (s : state) : Prop :=
+  (st_extra s <= length (st_sp s) + off)%nat.
+
+(** What every state of a run of the simulation meets. *)
+Definition gdyn (off : nat) (c : code) (s : state) : Prop := dyn c s /\ pending off s.
+
+Lemma gdyn_safe off c s i p :
+  decode c (st_pc s) = Some (i, p) -> danger i = false -> pending off s -> gdyn off c s.
+Proof. move=> Hd Hi Hp. split; [exact: dyn_safe Hd Hi | exact: Hp]. Qed.
+
+Lemma gdyn_at off c s i p :
+  decode c (st_pc s) = Some (i, p) -> dyn_instr c i p s -> pending off s -> gdyn off c s.
+Proof. move=> Hd H Hp. split; [exact: dyn_at Hd H | exact: Hp]. Qed.
+
+(** ** Runs whose steps meet [gdyn] *)
 
 Section gstar.
-Context (c : code) (gd : list value).
+Context {off : nat} (c : code) (gd : list value).
 
 Inductive gstar : state -> state -> Prop :=
 | gstar_refl s : gstar s s
-| gstar_step s1 s2 s3 : step_rel c gd s1 (Continue s2) -> dyn c s1 -> gstar s2 s3 -> gstar s1 s3.
+| gstar_step s1 s2 s3 : step_rel c gd s1 (Continue s2) -> gdyn off c s1 -> gstar s2 s3 -> gstar s1 s3.
 
 Lemma gstar_trans s1 s2 s3 : gstar s1 s2 -> gstar s2 s3 -> gstar s1 s3.
 Proof. elim=> // > H Hd _ IH H3. apply: gstar_step H Hd (IH H3). Qed.
 
-Lemma gstar_one s s' : step_rel c gd s (Continue s') -> dyn c s -> gstar s s'.
+Lemma gstar_one s s' : step_rel c gd s (Continue s') -> gdyn off c s -> gstar s s'.
 Proof. move=> H Hd. exact: gstar_step H Hd (gstar_refl _). Qed.
-
-(** A step of an instruction without dynamic condition. *)
-Lemma gstar_safe s s' i p :
-  decode c (st_pc s) = Some (i, p) -> danger i = false ->
-  step_rel c gd s (Continue s') -> gstar s s'.
-Proof. move=> Hd Hi H. exact: gstar_one H (dyn_safe _ _ _ _ Hd Hi). Qed.
 End gstar.
 
-Lemma gstar_star c gd s s' : gstar c gd s s' -> star c gd s s'.
+Lemma gstar_star {off} c gd s s' : gstar (off:=off) c gd s s' -> star c gd s s'.
 Proof. elim=> [s0|> H _ _ IH]; [exact: star_refl | exact: star_step H IH]. Qed.
-
 
 (** The state of a STOP meets [dyn]. *)
 Lemma dyn_halt c gd s : step_rel c gd s (Halt s) -> dyn c s.
 Proof. move=> H. inversion H; subst. eapply dyn_safe; [eassumption|reflexivity]. Qed.
 
-(** If a run meeting [dyn] reaches STOP, every state reachable from its
-    start meets [dyn]. *)
-Lemma gstar_halt_dyn c gd s0 sf :
-  gstar c gd s0 sf -> step_rel c gd sf (Halt sf) -> forall s, star c gd s0 s -> dyn c s.
+(** If a run of the simulation reaches STOP, every state reachable from
+    its start meets [dyn]. *)
+Lemma gstar_halt_dyn {off} c gd s0 sf :
+  gstar (off:=off) c gd s0 sf -> step_rel c gd sf (Halt sf) -> forall s, star c gd s0 s -> dyn c s.
 Proof.
 move=> H Hh. elim: H Hh => {s0 sf} [s0|s1 s2 s3 Hst Hd _ IH] Hh s Hs.
 - case: Hs Hh => [s1|s1 s2 s3 Hst _] Hh; first exact: dyn_halt Hh.
   by have := step_rel_det _ _ _ _ _ Hst Hh.
-- case: Hs Hst Hd => [s4|s4 s5 s6 Hst' H56] Hst Hd; first done.
+- case: Hs Hst Hd => [s4|s4 s5 s6 Hst' H56] Hst Hd; first exact: Hd.1.
   have [E] := step_rel_det _ _ _ _ _ Hst Hst'. subst s5.
   exact: IH Hh _ H56.
 Qed.
 
-(** A step of an instruction without dynamic condition, at a state whose
-    decoded instruction is in the context. *)
-Ltac dyn_safe_tac := eapply dyn_safe; [eassumption|reflexivity].
+(** If, moreover, its pending arguments are on the stack at STOP, they are
+    on the stack in every state reachable from its start. *)
+Lemma gstar_halt_pending {off} c gd s0 sf :
+  gstar (off:=off) c gd s0 sf -> step_rel c gd sf (Halt sf) -> pending off sf ->
+  forall s, star c gd s0 s -> pending off s.
+Proof.
+move=> H Hh Hp. elim: H Hh Hp => {s0 sf} [s0|s1 s2 s3 Hst Hd _ IH] Hh Hp s Hs.
+- case: Hs Hh Hp => [s1|s1 s2 s3 Hst _] Hh Hp; first done.
+  by have := step_rel_det _ _ _ _ _ Hst Hh.
+- case: Hs Hst Hd => [s4|s4 s5 s6 Hst' H56] Hst Hd; first exact: Hd.2.
+  have [E] := step_rel_det _ _ _ _ _ Hst Hst'. subst s5.
+  exact: IH Hh Hp _ H56.
+Qed.

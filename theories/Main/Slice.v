@@ -199,8 +199,8 @@ Lemma accu_ok_of_dyn c gd s0 :
 Proof. by move=> H s Hs p Hd; exact: (H s Hs _ _ Hd). Qed.
 
 (** A run of the simulation that halts. *)
-Lemma accu_ok_of_halt c gd s0 sf :
-  Dyn.gstar c gd s0 sf -> step_rel c gd sf (Halt sf) -> VMC.Refine.Sim.accu_ok c gd s0.
+Lemma accu_ok_of_halt {off} c gd s0 sf :
+  Dyn.gstar (off:=off) c gd s0 sf -> step_rel c gd sf (Halt sf) -> VMC.Refine.Sim.accu_ok c gd s0.
 Proof. by move=> Hs Hh; apply: accu_ok_of_dyn; exact: Dyn.gstar_halt_dyn Hs Hh. Qed.
 
 (** A run that never reaches an ACCUMULATE failing the condition

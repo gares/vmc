@@ -54,7 +54,7 @@ Theorem vm_ran_safe ge D t T R N σ0 σ1 r cap
 Proof.
 case: Hran => Htr Hwf _ Hside Hrun Hfin.
 have [Hload [Hgd _]] := Load.load_state _ _ _ N (Vint 0) _ _ Hplain erefl Hmem.
-have [Hsmall [Hstk Hdepth]] := ProgCheck.code_check_ok _ _ Hcode.
+have [Hsmall Hstk] := ProgCheck.code_check_ok _ _ Hcode.
 have Hcs := so_const_slots _ _ _ _ Hside.
 have Hgdc := so_const_gd _ _ _ _ Hside.
 have Hsto : store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge (rs_lam R)) (rs_ak R) noslot
@@ -68,7 +68,7 @@ have Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0
   by apply: (StackCheck.inv_init _ _ [] _ _ 0 cap Hstk).
 apply: (side_pre_co Σ wfΣ Hmk ge Hgdc [] t (rs_lam R) (rs_ak R) _ (rs_fw R) _ cap [] (Vint 0) (Vint 0) 0 []
   [] Repr.no_cells σ0 _ _ Htr Hwf Hterm _ Hcs Hsto Hvb (so_acc _ _ _ _ Hside) Hwfb Hlk Hsmall Hload Hgd
-  Hstk Hinit _ Hdepth).
+  Hstk Hinit _).
 - by apply: wt_in_of; exists T.
 - exact: (subject_is_open_term (wfΣ := wfΣ) Hty).
 - exact: fv_loaded_closed.

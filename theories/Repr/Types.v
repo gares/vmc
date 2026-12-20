@@ -77,7 +77,7 @@ Definition vm_aligned (L : vmlay) : Prop :=
     [8 * vl_cap L < 2^64] ([stack_cap_lt] derives it from the stack array).
     It bounds the ghost capacity of the loop's runs (Repr/Loop.v), hence
     [rocq_extra_args], which counts arguments on the stack
-    (Machine/Pending.v). *)
+    (Refine/Safe.v, [l2_pending]). *)
 Definition stack_max : Z := 2 ^ 61.
 
 (** Number of free words below [sp]. A definition (not unfolded by [simpl]),

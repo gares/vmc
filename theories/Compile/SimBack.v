@@ -561,7 +561,7 @@ End OkSl.
 (** ** Finite runs *)
 
 Section Fin.
-Variables (c : code) (gd : list value).
+Context {off : nat} (c : code) (gd : list value).
 
 (** ACCUMULATE on an environment that fails [Dyn.accu_env_ok]. The
     machine continues there, but the forward simulation never reaches such
@@ -610,16 +610,16 @@ case: n Hle => [|n] Hle; first lia.
 by apply: fin_more Hs (IH n _); lia.
 Qed.
 
-(** A step of the simulation, which meets [Dyn.dyn]. *)
+(** A step of the simulation, which meets [Dyn.gdyn]. *)
 Lemma fin_step n s s' :
-  fin n s -> step_rel c gd s (Continue s') -> Dyn.dyn c s -> exists m, n = S m /\ fin m s'.
+  fin n s -> step_rel c gd s (Continue s') -> Dyn.gdyn off c s -> exists m, n = S m /\ fin m s'.
 Proof.
 case=> [n0 s0 [Hf|Hb]|n0 s0 s1 Hs Hfin] Hs' Hd; first by case: (Hf _ Hs').
-  by case: (dyn_not_bad _ Hd Hb).
+  by case: (dyn_not_bad _ Hd.1 Hb).
 by have [E] := step_rel_det _ _ _ _ _ Hs Hs'; subst s1; exists n0.
 Qed.
 
-Lemma fin_star n s s' : fin n s -> Dyn.gstar c gd s s' -> fin n s'.
+Lemma fin_star n s s' : fin n s -> Dyn.gstar (off:=off) c gd s s' -> fin n s'.
 Proof.
 move=> Hf Hs; elim: Hs n Hf => [s0|s0 s1 s2 Hst Hd _ IH] n Hf //.
 have [m [-> Hm]] := fin_step _ _ _ Hf Hst Hd.
@@ -627,13 +627,13 @@ by apply: fin_le (IH _ Hm) _; lia.
 Qed.
 
 Lemma fin_plus n s s1 s2 :
-  fin n s -> Dyn.gstar c gd s s1 -> step_rel c gd s1 (Continue s2) -> Dyn.dyn c s1 ->
+  fin n s -> Dyn.gstar (off:=off) c gd s s1 -> step_rel c gd s1 (Continue s2) -> Dyn.gdyn off c s1 ->
   exists m, n = S m /\ fin m s2.
 Proof. by move=> Hf Hs; apply: fin_step (fin_star _ _ _ Hf Hs). Qed.
 
 (** A step, then a run. *)
 Lemma fin_step_star n s s1 s2 :
-  fin n s -> step_rel c gd s (Continue s1) -> Dyn.dyn c s -> Dyn.gstar c gd s1 s2 ->
+  fin n s -> step_rel c gd s (Continue s1) -> Dyn.gdyn off c s -> Dyn.gstar (off:=off) c gd s1 s2 ->
   exists m, n = S m /\ fin m s2.
 Proof.
 move=> Hf Hst Hd Hs; have [m [-> Hm]] := fin_step _ _ _ Hf Hst Hd.
@@ -646,8 +646,8 @@ Lemma star_inv s s' :
 Proof. by case=> [s0|s0 s1 s2 H1 H2]; [left|right; exists s1]. Qed.
 
 Lemma gstar_inv s s' :
-  Dyn.gstar c gd s s' ->
-  s = s' \/ exists s1, step_rel c gd s (Continue s1) /\ Dyn.dyn c s /\ Dyn.gstar c gd s1 s'.
+  Dyn.gstar (off:=off) c gd s s' ->
+  s = s' \/ exists s1, step_rel c gd s (Continue s1) /\ Dyn.gdyn off c s /\ Dyn.gstar (off:=off) c gd s1 s'.
 Proof. by case=> [s0|s0 s1 s2 H1 Hd H2]; [left|right; exists s1]. Qed.
 
 Lemma fin_of_star s s' : star c gd s s' -> final s' -> exists n, fin n s.
@@ -683,6 +683,7 @@ Lemma eval_args_sl_length {G sl} ρ ls vs : eval_args_sl G sl ρ ls vs -> #|ls| 
 Proof. by move/ok_of_args_sl/eval_args_ok_length. Qed.
 
 Section Back.
+Context {off : nat}.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 (** The slot levels (Sim.v, [Section Rel]). *)
 Variable (sl : nat -> Prop).
@@ -710,35 +711,36 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation Placed := (Placed ge c gd lpos).
 #[local] Abbreviation Funs := (Funs ge c gd lpos).
-#[local] Abbreviation matchk := (matchk ge c gd lpos).
+#[local] Abbreviation matchk := (matchk (off:=off) ge c gd lpos).
 #[local] Abbreviation star := (star c gd).
 #[local] Abbreviation fin := (fin c gd).
 #[local] Abbreviation norm := (norm c gd).
-#[local] Abbreviation force_point := (force_point c gd).
+#[local] Abbreviation force_point := (force_point (off:=off) c gd).
 #[local] Abbreviation vrelW := (vrelW ge c gd lpos ak sl).
 #[local] Abbreviation frelW := (frelW ge c gd lpos ak sl G).
-#[local] Abbreviation env_relW := (env_relW ge c gd lpos ak sl).
+#[local] Abbreviation env_relW := (env_relW (off:=off) ge c gd lpos ak sl).
 #[local] Abbreviation store_invW := (store_invW ge c gd lpos ak sl G).
 #[local] Abbreviation body_at := (body_at ge c gd lpos).
 #[local] Abbreviation env_at := (env_at ge c gd lpos ak sl).
-#[local] Abbreviation sim := (sim_sl ge c gd lpos ak sl G W Hcs).
+#[local] Abbreviation sim := (sim_sl (off:=off) ge c gd lpos ak sl G W Hcs).
 #[local] Abbreviation compile_lam_makeblock := (compile_lam_makeblock ge).
 #[local] Abbreviation compile_lam_app := (compile_lam_app ge).
 #[local] Abbreviation compile_lam_prod := (compile_lam_prod ge lpos ak sl).
 #[local] Abbreviation case_spec := (case_spec ge lpos ak sl).
 #[local] Abbreviation nth_add_param := (nth_add_param lpos ak sl).
-#[local] Abbreviation ens_step := (ens_step ge c gd lpos).
-#[local] Abbreviation branch_at := (branch_at ge c gd lpos).
+#[local] Abbreviation ens_step := (ens_step (off:=off) ge c gd lpos).
+#[local] Abbreviation code_at := (code_at (off:=off) ge c gd lpos).
+#[local] Abbreviation branch_at := (branch_at (off:=off) ge c gd lpos).
 #[local] Abbreviation branch_env := (branch_env ge c gd lpos ak sl).
 #[local] Abbreviation app_prefix := (app_prefix ge c gd lpos ak sl G).
 #[local] Abbreviation case_force := (case_force ge c gd lpos ak sl G).
 #[local] Abbreviation proj_entry := (proj_entry ge c gd lpos ak sl G).
 #[local] Abbreviation clos_entry := (clos_entry ge c gd lpos ak sl).
 #[local] Abbreviation fix_unfold_entry := (fix_unfold_entry ge c gd lpos ak sl).
-#[local] Abbreviation fun_enter := (fun_enter ge c gd lpos ak sl).
-#[local] Abbreviation call_body := (call_body ge c gd lpos ak sl G).
-#[local] Abbreviation call_cofix_body := (call_cofix_body ge c gd lpos ak sl G).
-#[local] Abbreviation cofix_body_pre := (cofix_body_pre ge c gd lpos ak sl).
+#[local] Abbreviation fun_enter := (fun_enter (off:=off) ge c gd lpos ak sl).
+#[local] Abbreviation call_body := (call_body (off:=off) ge c gd lpos ak sl G).
+#[local] Abbreviation call_cofix_body := (call_cofix_body (off:=off) ge c gd lpos ak sl G).
+#[local] Abbreviation cofix_body_pre := (cofix_body_pre (off:=off) ge c gd lpos ak sl).
 #[local] Abbreviation norm_entry := (norm_entry ge c gd lpos ak sl G).
 #[local] Abbreviation env_rel_param := (env_rel_param ge c gd lpos ak sl).
 #[local] Abbreviation env_rel_local := (env_rel_local ge c gd lpos ak sl).
@@ -759,7 +761,7 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 #[local] Abbreviation cenv_ok_le := (cenv_ok_le lpos ak sl).
 #[local] Abbreviation cenv_ok_fenv := (cenv_ok_fenv lpos ak sl).
 #[local] Abbreviation norm_star := (norm_star c gd).
-#[local] Abbreviation norm_gstar := (norm_gstar ge c gd lpos ak sl).
+#[local] Abbreviation norm_gstar := (norm_gstar (off:=off) ge c gd lpos ak sl).
 #[local] Abbreviation length_add_param := (length_add_param).
 #[local] Abbreviation matchk_dec := (Sim.matchk_dec ge c gd lpos).
 #[local] Abbreviation ctrl_dec := (ctrl_dec ge c gd lpos).
@@ -782,10 +784,10 @@ Proof. by move=> E k; rw E. Qed.
     forced for ever, in L1 as on the machine). *)
 Definition sforce_point (rp : codeptr) : Prop :=
   force_point rp /\
-  forall R l cl f r, r_accu R = Vref l -> nth_error (r_store R) l = Some cl ->
+  forall R l cl f r, rpend off R -> r_accu R = Vref l -> nth_error (r_store R) l = Some cl ->
     cell_atom cl = Vblock atom_cofixevaluated_tag [f; r] ->
-    exists s1, step_rel c gd (at_pc rp R) (Continue s1) /\ Dyn.dyn c (at_pc rp R) /\
-      Dyn.gstar c gd s1 (at_pc rp (set_accu R r)).
+    exists s1, step_rel c gd (at_pc rp R) (Continue s1) /\ Dyn.gdyn off c (at_pc rp R) /\
+      Dyn.gstar (off:=off) c gd s1 (at_pc rp (set_accu R r)).
 
 Lemma switch_sforce_point lsw lc lb lacc typ annot sz rest :
   placed (lpos lsw) (emit_code (Kswitch lc lb :: Klabel lacc ::
@@ -793,14 +795,14 @@ Lemma switch_sforce_point lsw lc lb lacc typ annot sz rest :
   (Z.of_nat #|lb| < 256)%Z -> (Z.of_nat #|lc| < 2 ^ 24)%Z -> nth_error lb 0 = Some lacc ->
   sforce_point (Cpos (lpos lsw)).
 Proof.
-move=> Hpl Hb Hc H0; split; first exact: (switch_force_point ge c gd lpos ak sl) Hpl Hb Hc H0.
-move=> [sp ac en ex σ] l cl f r /= Ea Hcl Hat; subst ac.
+move=> Hpl Hb Hc H0; split; first exact: (switch_force_point (off:=off) ge c gd lpos ak sl) Hpl Hb Hc H0.
+move=> [sp ac en ex σ] l cl f r HpR /= Ea Hcl Hat; subst ac.
 set R0 := mkRegs sp (Vref l) en ex σ.
 have [Hd [_ [Htb _]]] := decode_switch ge c gd lpos lc lb _ _ Hb Hc (switch_placed _ _ _ _ Hpl).
 have Hplacc : placed (lpos lacc)
     (emit_code (Klabel lacc :: Kmakeswitchblock typ lsw annot sz :: rest)).
   exact: (placed_label _ _ _ _ [Kswitch lc lb] _ _ _ Hpl).
-have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ (matchk_at _ _ _ _ _ _ R0 Hplacc).
+have [? [_ [_ Hm2]]] := matchk_label _ _ _ _ _ _ _ _ (code_at _ _ R0 Hplacc ltac:(pend)).
 have [q [Eq Hplq]] := matchk_ctrl _ _ _ _ _ _ _ _ Hm2 erefl.
 have {}Eq : lpos lacc = q by case: Eq.
 have [id [Hgd [Hdm Hpl5]]] := decode_msb _ _ _ _ _ _ _ _ _ _ Hplq.
@@ -808,13 +810,13 @@ exists (at_pc (Cpos (lpos lacc)) R0); split.
   rw /at_pc /= (_ : lpos lacc = lpos lsw + 2 + (lpos lacc - (lpos lsw + 2)))%Z; first lia.
   apply: SR_switch_ref Hd _ _; first by case: (lb) H0 => //= *; lia.
   by have := Htb _ _ H0; rw Nat.add_0_r.
-split; first by eapply Dyn.dyn_at; [exact: Hd|move=> t /=].
+split; first by eapply Dyn.gdyn_at; [exact: Hd|move=> t /=|pend].
 rw Eq; apply: Dyn.gstar_one.
 - apply: (SR_makeswitchblock_cofixeval _ _ _ _ _ _ _ _ _ _ _ _ (cell_atom cl) r _ Hdm) => //.
   + by rw /= Hcl.
   + by rw Hat.
   + by rw Hat.
-- eapply Dyn.dyn_at; first exact: Hdm.
+- eapply Dyn.gdyn_at; [exact: Hdm| |pend].
   rw /Dyn.dyn_instr /=; split; last split => //.
   + rw Hcl Hat => atom' [<-]; split => //.
     by split => // t0 [<-]; rw /atom_cofixevaluated_tag; lia.
@@ -825,15 +827,15 @@ Qed.
 Lemma proj_sforce_point q n p :
   decode c (Cpos q) = Some (Iproj n, p) -> (p - 2 = q)%Z -> sforce_point (Cpos q).
 Proof.
-move=> Hd Ep; split; first exact: (proj_force_point c gd lpos ak sl) Hd Ep.
-move=> [sp ac en ex σ] l cl f r /= Ea Hcl Hat; subst ac.
+move=> Hd Ep; split; first exact: (proj_force_point (off:=off) c gd lpos ak sl) Hd Ep.
+move=> [sp ac en ex σ] l cl f r HpR /= Ea Hcl Hat; subst ac.
 exists (at_pc (Cpos q) (mkRegs sp r en ex σ)); split; last split; last exact: Dyn.gstar_refl.
 - rw /at_pc /= -{2}Ep.
   apply: (SR_proj_cofixeval _ _ _ _ _ _ _ _ _ (cell_atom cl) r _ Hd) => //.
   + by rw /= Hcl.
   + by rw Hat.
   + by rw Hat.
-- eapply Dyn.dyn_at; first exact: Hd.
+- eapply Dyn.gdyn_at; [exact: Hd| |pend].
   rw /Dyn.dyn_instr /=; split.
     by rw Hcl Hat => _ atom [<-]; split => //; split => // t0 [<-];
       rw /atom_cofix_tag /atom_cofixevaluated_tag; lia.
@@ -844,13 +846,13 @@ Qed.
 
 (** Forcing a value to itself, a null run: the forward simulation then
     gives the state at a forcing point before the value is forced. *)
-Lemma force_refl v : P_forceA ge c gd lpos ak sl G W v v.
+Lemma force_refl v : P_forceA (off:=off) ge c gd lpos ak sl G W v v.
 Proof.
-move=> W' HW rp R wv Hfp Hvw Ea Hinv.
+move=> W' HW rp R wv Hfp HpR Hvw Ea Hinv.
 exists W', wv, (at_pc rp R); split; first exact: wle_refl.
 split; first exact: Dyn.gstar_refl.
 do 2 (split => //).
-by case: R Ea {Hfp Hvw Hinv} => ? ? ? ? ? /= <-.
+by case: R Ea {Hfp HpR Hvw Hinv} => ? ? ? ? ? /= <-.
 Qed.
 
 (** The rules of [eval_sl] and of [wrong] for a match and a projection,
@@ -982,7 +984,7 @@ Definition B_apply (n : nat) (f : L.value) (vs : list L.value) : Prop :=
 (** Forcing, from a forcing point whose [accu] is related to [v]. *)
 Definition B_force (n : nat) (v : L.value) : Prop :=
   ~ wrong_force sl v ->
-  forall W1 rp R, wle W W1 -> sforce_point rp ->
+  forall W1 rp R, wle W W1 -> sforce_point rp -> rpend off R ->
     vrelW W1 v (r_accu R) -> store_invW W1 (r_store R) ->
     fin n (at_pc rp R) -> exists w, force_sl sl v w.
 
@@ -1058,7 +1060,7 @@ case: ls Hnls IHls Hwls E2 Hle Hcenv Henv Hle2 => [|l' ls'] Hnls IHls Hwls E2 Hl
     (wle_trans _ _ _ HW HW2) Hwl E1
     Hok (prefix_le _ _ _ Hle2 Hpre) (funs_le _ _ Hle2 Hfuns)
     ltac:(rw Ed'; exact: cenv_ok_push Hcenv) Hm2
-    ltac:(by rw Ed'; apply: (env_rel_push W2 _ _ _ _ R _ (map SVal (w1 :: ws1)) _ Hcenv _ _ Henv1))
+    ltac:(by rw Ed'; apply: (env_rel_push W2 _ _ _ _ R _ (map SVal (w1 :: ws1)) _ Hcenv _ _ _ Henv1))
     Hsi1 (npops0 _ _ Hpc) (tail_ret_none _ _ Hrd) (shape_none _ _ Hrd)
     (fin_star _ _ _ _ _ Hfin (Dyn.gstar_trans _ _ _ _ _ Hs1 Hs2)).
   by exists (v :: vs); constructor.
@@ -1089,7 +1091,7 @@ have [s2 [Hs2 Hm2]] := advance ge c gd lpos _ _ _ _ _ Hm1 erefl erefl.
 set R2 := mkRegs (SVal w :: r_sp R) w (r_env R) (r_extra R) (st_store s1).
 have Hm2' : matchk cb s2 R2 := Hm2.
 have Henv2 : env_relW W2 (vd :: ρ) (push_local sz r) (S sz) FV R2 :=
-  env_rel_local W2 _ _ _ _ R R2 _ _ _ Hcenv (env_mono _ _ _ _ _ _ _ HW2 Henv) Hvw erefl erefl.
+  env_rel_local W2 _ _ _ _ R R2 _ _ _ Hcenv (env_mono _ _ _ _ _ _ _ HW2 Henv) Hvw erefl erefl erefl.
 have Hnp2 : npops (add_pop 1 cont) <= S sz by have := npops_add_pop 1 cont; lia.
 have Htr2 : forall k, tail_ret (add_pop 1 cont) = Some k -> k = S sz.
   move=> k; rw tail_ret_add_pop; case E: (tail_ret cont) => [k'|] //= [<-].
@@ -1134,7 +1136,7 @@ have [W2 [w [q [σ2 [HW2 [Hs2 [Hvw [Hsi2 [Hd Hpl]]]]]]]]] :=
 have Hfp := proj_sforce_point _ _ _ Hd ltac:(rw /=; lia).
 have Hnwf : ~ wrong_force sl v by move=> H; apply: Hnw; exact: (w_proj_force _ _ _ _ Hokv H).
 have [v1 Hv1] := IHforce v Hnwf W2 (Cpos q) (set_store (set_accu R w) σ2) (wle_trans _ _ _ HW HW2)
-  Hfp Hvw Hsi2 (fin_star _ _ _ _ _ Hfin Hs2).
+  Hfp ltac:(pend) Hvw Hsi2 (fin_star _ _ _ _ _ Hfin Hs2).
 have Hokf := force_sl_ok G sl _ _ Hv1.
 have Hnc := force_sl_not_cofix _ _ _ _ Hv1.
 have Hnf : ~ no_field (proj_arg p) v1.
@@ -1189,7 +1191,7 @@ have Hfp := switch_sforce_point _ _ _ _ _ _ _ _ Hplsw0 Hblb Hblc H0.
 have Hnwf : ~ wrong_force sl vsc.
   by move=> H; apply: Hnw; exact: (w_case_force _ _ _ _ _ _ Hoksc H).
 have [v1 Hv1] := IHforce vsc Hnwf V1 (Cpos (lpos lsw)) Rb0 (wle_trans _ _ _ HW HV1) Hfp
-  ltac:(by rw Hacc0) Hsib0 (fin_star _ _ _ _ _ Hfin Hs0).
+  (mode_rpend ge c gd lpos ak sl _ _ _ _ _ _ _ _ Hmd0 ltac:(pend)) ltac:(by rw Hacc0) Hsib0 (fin_star _ _ _ _ _ Hfin Hs0).
 have Hokf := force_sl_ok G sl _ _ Hv1.
 have Hnc1 := force_sl_not_cofix _ _ _ _ Hv1.
 (* the machine is back at the SWITCH with the forced value *)
@@ -1227,15 +1229,16 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|tag|tag vs|a args|ρc defs i args|ρc de
   have Hacc : r_accu Rb = Vint (Z.of_nat tag) by case: Hmd.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [Le1 [Le2 [Hcomp [HA HX]]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
-  have Hjump : Dyn.gstar c gd (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos l)) Rb).
-    apply: Dyn.gstar_one; last by eapply Dyn.dyn_at; [exact: Hd|move=> t /=; rw Hacc].
+  have Hjump : Dyn.gstar (off:=off) c gd (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos l)) Rb).
+    apply: Dyn.gstar_one; last by eapply Dyn.gdyn_at; [exact: Hd|move=> t /=; rw Hacc|pend].
     have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) (r_store Rb).
       by case: (Rb) Hacc => ? ? ? ? ? /= ->.
     rw /at_pc /= (_ : lpos l = lpos lsw + 2 + (lpos l - (lpos lsw + 2)))%Z; first lia.
     apply: SR_switch_int Hd _ (Htc _ _ Hl); lia.
   have Hm2 : matchk aux (at_pc (Cpos (lpos l)) Rb) Rb.
     apply: (branch_at (Kswitch lc lb :: Klabel lacc ::
-                       Kmakeswitchblock typ lsw annot sz :: branch :: A) l X aux (lpos lsw) Rb _ HX).
+                       Kmakeswitchblock typ lsw annot sz :: branch :: A) l X aux (lpos lsw) Rb _ HX
+             ltac:(pend)).
     by move: Hplsw; rw HA.
   have Hwb : wf_lam #|ρ| b.
     by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
@@ -1268,14 +1271,14 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|tag|tag vs|a args|ρc defs i args|ρc de
   have H4 := nested_entry_app _ _ [Klabel lacc; Kmakeswitchblock typ lsw annot sz; branch] _ Hnest.
   have H5 := block_entry_app _ _ [Klabel lacc; Kmakeswitchblock typ lsw annot sz; branch] _ _ _ _
     Hent.
-  have [s3 [Hs3 Hm3]] := switch_block_run ge c gd lpos ak sl _ _ _ _ _ _ _ _ ws Rb Hplsw Hblc Hblb
-    H3 H4 H5 Hacc (esym Hlen) Hwsne.
+  have [s3 [Hs3 Hm3]] := switch_block_run (off:=off) ge c gd lpos ak sl _ _ _ _ _ _ _ _ ws Rb Hplsw Hblc Hblb
+    H3 H4 H5 Hacc (esym Hlen) Hwsne ltac:(pend).
   have Hwb : wf_lam #|List.rev vs ++ ρ| b.
     rw length_app List.length_rev -Hids.
     by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
   have Lst2 := st_le_trans _ _ _ Le2 La.
   have Henv' := env_rel_param V2 _ _ _ _ Rb (set_sp Rb (map SVal ws ++ r_sp Rb)) _ _ Hcb' Heb Hf
-    erefl erefl.
+    erefl erefl erefl.
   rw -Hids in Henv'.
   have Hsh1 := Hshb (map SVal ws) ct (set_sp Rb (map SVal ws ++ r_sp Rb)) erefl erefl.
   rw length_map -Hlen in Hsh1.
@@ -1329,7 +1332,7 @@ have [vf Hvf] := IHf Hnf W2 r (d + #|args|) K cf st1 st2 FV (tt + #|args|) s2 _
   (wle_trans _ _ _ HW HW2) Hwf Ec Hok1
   (prefix_le _ _ _ Hle3 Hpre) (funs_le _ _ Hle3 Hfuns)
   ltac:(exact: cenv_ok_push Hcenv) Hm2
-  ltac:(by rw Hlw; apply: (env_rel_push W2 _ _ _ _ R _ (map SVal (w :: ws)) _ Hcenv _ _ Henv1))
+  ltac:(by rw Hlw; apply: (env_rel_push W2 _ _ _ _ R _ (map SVal (w :: ws)) _ Hcenv _ _ _ Henv1))
   Hsi1 (npops0 _ _ Hpk) (tail_ret_none _ _ Hrd) (shape_none _ _ Hrd)
   (fin_star _ _ _ _ _ Hfin (Dyn.gstar_trans _ _ _ _ _ Hs1 Hs2)).
 by exists vf, vs.
@@ -1387,7 +1390,7 @@ case Etc: (is_tailcall cont) => [k|] Hc.
       by rw -E2' skipn_all.
     + by rw Ewf. }
   have [m [Em Hfm]] := fin_plus _ _ _ _ _ _ Hfin Hs1 Hstep
-    ltac:(by eapply Dyn.dyn_safe; [exact: Hd|]).
+    ltac:(by eapply Dyn.gdyn_safe; [exact: Hd| |pend]).
   have [v Hv] := IHapp m Em vf vs Hnapp (Hvne _ Hargs) V1 wf ws extras ra e x rest wf σ1 s2
     (wle_trans _ _ _ HW HV1) (or_introl Hvfw) Hf Hsi1 Hn2
     (fin_star _ _ _ _ _ Hfm (norm_gstar V1 _ _ _ _ _ _ _ Hvfw Hn2)).
@@ -1418,7 +1421,7 @@ case Etc: (is_tailcall cont) => [k|] Hc.
       rw /entry Ewf app_nil_r /at_pc /=; move: Hd; rw -Hlw => Hd.
       by apply: SR_apply_short Hd (pop_vals_map _ _) _.
     have [m [Em Hfm]] := fin_plus _ _ _ _ _ _ Hfin Hs1 Hstep
-    ltac:(by eapply Dyn.dyn_safe; [exact: Hd|]).
+    ltac:(by eapply Dyn.gdyn_safe; [exact: Hd| |pend]).
     have [v Hv] := IHapp m Em vf vs Hnapp (Hvne _ Hargs) V1 wf ws [] (Cpos p) (r_env R) (r_extra R)
       (r_sp R) wf σ1 s2 (wle_trans _ _ _ HW HV1) (or_introl Hvfw) Hf Hsi1 Hn2
       (fin_star _ _ _ _ _ Hfm (norm_gstar V1 _ _ _ _ _ _ _ Hvfw Hn2)).
@@ -1438,10 +1441,10 @@ case Etc: (is_tailcall cont) => [k|] Hc.
       by apply: cenv_ok_le (cenv_ok_push _ _ _ 3 Hcenv); lia.
     have Henv' : env_relW W1 ρ r (sz + 3) FV R'.
       exact: (env_rel_push W1 _ _ _ _ R R' (frame (Cpos (lpos lbl)) (r_env R) (r_extra R)) _ Hcenv
-               erefl erefl Henv).
-    have Hs0 : Dyn.gstar c gd (at_pc (Cpos q) R) (at_pc (Cpos p) R').
-      by apply: Dyn.gstar_one; [apply: SR_push_retaddr Hd|eapply Dyn.dyn_safe; [exact: Hd|]].
-    have Hm0 := matchk_at _ _ _ _ _ _ R' Hpl.
+               erefl erefl (Nat.le_0_l _) Henv).
+    have Hs0 : Dyn.gstar (off:=off) c gd (at_pc (Cpos q) R) (at_pc (Cpos p) R').
+      by apply: Dyn.gstar_one; [apply: SR_push_retaddr Hd|eapply Dyn.gdyn_safe; [exact: Hd| |pend]].
+    have Hm0 := code_at _ _ R' Hpl ltac:(pend).
     have [vf [vs [Hargs Hvf]]] := app_prefix_back n ρ f args W1 r (sz + 3) _ cf st2 st3 ca st' FV 0
       _ R' IHargs IHf Hnargs Hnf HW Hwf Hwa Hne Ec Ea Hok2 Hpre Hfuns Hcenv' Hm0 Henv' Hsi erefl
       isT (fin_star _ _ _ _ _ Hfin Hs0).
@@ -1466,7 +1469,7 @@ case Etc: (is_tailcall cont) => [k|] Hc.
       rw /entry Ewf app_nil_r /at_pc /= Hlw (_ : S n' - 1 = n'); first lia.
       by apply: SR_apply Hd1 _.
     have [m [Em Hfm]] := fin_plus _ _ _ _ _ _ Hfin (Dyn.gstar_trans _ _ _ _ _ Hs0 Hs1) Hstep
-      ltac:(by eapply Dyn.dyn_safe; [exact: Hd1|]).
+      ltac:(by eapply Dyn.gdyn_safe; [exact: Hd1| |pend]).
     have [v Hv] := IHapp m Em vf vs Hnapp (Hvne _ Hargs) V1 wf ws [] (Cpos (lpos lbl)) (r_env R)
       (r_extra R) (r_sp R) wf σ1 s2 (wle_trans _ _ _ HW HV1) (or_introl Hvfw) Hf Hsi1 Hn2
       (fin_star _ _ _ _ _ Hfm (norm_gstar V1 _ _ _ _ _ _ _ Hvfw Hn2)).
@@ -1481,7 +1484,7 @@ Lemma body_pre W1 N pr b p FVT envv ρ0 vsall wsall extras ra e x rest a σ :
   body_at N pr b p FVT -> env_at W1 ρ0 pr envv FVT ->
   Forall2 (vrelW W1) vsall wsall -> #|wsall| = N -> wsall ++ extras <> [] ->
   exists st body st' s' R',
-    Dyn.gstar c gd (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a σ) s' /\
+    Dyn.gstar (off:=off) c gd (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a σ) s' /\
     compile_lam ge (fenv N pr) b N [Kreturn N] st = (body, st') /\ fv_ok st /\
     prefix (rev (fv_rev (cs_fv st'))) FVT /\ Funs (cs_funs st') /\
     cenv_ok (fenv N pr) N 0 /\ matchk body s' R' /\
@@ -1586,7 +1589,7 @@ have Hctor : L.is_ctor_value vr by rw Ector.
 have [ids [b [Hb _]]] := wf_fix_def _ _ _ _ _ Hwf Hd.
 have [pr [p [envv [FVT [wsall [Hs1 [Hall [Hba [Hwb [Henv _]]]]]]]]]] :=
   fix_unfold_entry W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm Hd Hb Hnth Hctor.
-have Hdyn1 := fix_unfold_dyn ge c gd lpos ak sl W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne
+have Hdyn1 := fix_unfold_dyn (off:=off) ge c gd lpos ak sl W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne
   Hnorm Hd Hb Hnth Hctor.
 have Hs := Dyn.gstar_step _ _ _ _ _ Hs1 Hdyn1 (Dyn.gstar_refl _ _ _).
 have Hwall : wsall <> [].
@@ -1781,7 +1784,7 @@ Lemma cofix_memo_run ar s3 wr l cargs rp e x sp clos σ3 cl3 t3 clos3 fs3 :
   nth_error σ3 l = Some cl3 -> cell_atom cl3 = Vblock t3 (clos3 :: fs3) ->
   let blk := Vblock atom_cofixevaluated_tag [clos3; wr] in
   let σ4 := firstn l σ3 ++ mkCell blk (cell_args cl3) :: skipn (S l) σ3 in
-  set_atom σ3 l blk = Some σ4 /\ Dyn.gstar c gd s3 (mkState rp sp wr e x σ4).
+  set_atom σ3 l blk = Some σ4 /\ Dyn.gstar (off:=off) c gd s3 (mkState rp sp wr e x σ4).
 Proof.
 move=> Har Hm3 Hcl3 Hat3' blk σ4.
 set sp1 := SVal (Vref l) :: map SVal cargs ++ frame rp e x ++ sp in Hm3.
@@ -1794,25 +1797,25 @@ have {}Hm6 : matchk _ s6 R6 := Hm6.
 (* GETFIELD 2: the atom of the cell *)
 have [q6 [Es6 [Hd6 Hpl6]]] := matchk_dec _ _ _ _ _ Hm6 erefl erefl erefl.
 set q7 := (q6 + isize (emit_instr (Kfield 2)))%Z in Hd6 Hpl6.
-have Hst6 : Dyn.gstar c gd s6 (at_pc (Cpos q7) (set_accu R6 (Vblock t3 (clos3 :: fs3)))).
-  rw Es6; apply: Dyn.gstar_one; last by eapply Dyn.dyn_at; [exact: Hd6|].
+have Hst6 : Dyn.gstar (off:=off) c gd s6 (at_pc (Cpos q7) (set_accu R6 (Vblock t3 (clos3 :: fs3)))).
+  rw Es6; apply: Dyn.gstar_one; last by eapply Dyn.gdyn_at; [exact: Hd6| |pend].
   by rw /at_pc /=; apply: SR_getfield Hd6 _; rw /= Hcl3 /= Hat3'.
 (* GETFIELD 0: the closure of the body *)
 have [Hd7 Hpl7] := ctrl_dec (Kfield 0) _ q7 _ erefl erefl erefl Hpl6.
 set q8 := (q7 + isize (emit_instr (Kfield 0)))%Z in Hd7 Hpl7.
-have Hst7 : Dyn.gstar c gd (at_pc (Cpos q7) (set_accu R6 (Vblock t3 (clos3 :: fs3))))
+have Hst7 : Dyn.gstar (off:=off) c gd (at_pc (Cpos q7) (set_accu R6 (Vblock t3 (clos3 :: fs3))))
                  (at_pc (Cpos q8) (set_accu R6 clos3)).
-  apply: Dyn.gstar_one; last by eapply Dyn.dyn_at; [exact: Hd7|].
+  apply: Dyn.gstar_one; last by eapply Dyn.gdyn_at; [exact: Hd7| |pend].
   by rw /at_pc /=; apply: SR_getfield Hd7 _.
 (* MAKEBLOCK 2: the evaluated atom *)
 have [Hd8 Hpl8] := ctrl_dec (Kmakeblock 2 cofix_evaluated_tag) _ q8 _ erefl erefl erefl Hpl7.
 set q9 := (q8 + isize (emit_instr (Kmakeblock 2 cofix_evaluated_tag)))%Z in Hd8 Hpl8.
 set R9 := mkRegs (SVal wr :: sp1) blk clos 0 σ3.
-have Hst8 : Dyn.gstar c gd (at_pc (Cpos q8) (set_accu R6 clos3)) (at_pc (Cpos q9) R9).
-  apply: Dyn.gstar_one; last by eapply Dyn.dyn_safe; [exact: Hd8|].
+have Hst8 : Dyn.gstar (off:=off) c gd (at_pc (Cpos q8) (set_accu R6 clos3)) (at_pc (Cpos q9) R9).
+  apply: Dyn.gstar_one; last by eapply Dyn.gdyn_safe; [exact: Hd8| |pend].
   by rw /at_pc /=; apply: SR_makeblock Hd8 _ _.
 (* PUSH; ACC 2; SETFIELD 2 *)
-have Hm9 := matchk_at _ _ _ _ _ _ R9 Hpl8.
+have Hm9 := code_at _ _ R9 Hpl8 ltac:(pend).
 have [s10 [Hs10 Hm10]] := advance _ _ _ _ _ _ _ _ _ Hm9 erefl erefl.
 set R11 := mkRegs (SVal blk :: SVal wr :: sp1) (Vref l) clos 0 σ3.
 have [s11 [Hs11 Hm11]] := advance _ _ _ _ _ _ _ _ _ Hm10 erefl erefl.
@@ -1821,11 +1824,11 @@ have [q11 [Es11 [Hd11 Hpl11]]] := matchk_dec _ _ _ _ _ Hm11 erefl erefl erefl.
 set q12 := (q11 + isize (emit_instr (Ksetfield 2)))%Z in Hd11 Hpl11.
 have Hset : set_atom σ3 l blk = Some σ4 by rw /set_atom Hcl3.
 set R12 := mkRegs (SVal wr :: sp1) (Vref l) clos 0 σ4.
-have Hst11 : Dyn.gstar c gd s11 (at_pc (Cpos q12) R12).
-  rw Es11; apply: Dyn.gstar_one; last by eapply Dyn.dyn_safe; [exact: Hd11|].
+have Hst11 : Dyn.gstar (off:=off) c gd s11 (at_pc (Cpos q12) R12).
+  rw Es11; apply: Dyn.gstar_one; last by eapply Dyn.gdyn_safe; [exact: Hd11| |pend].
   by rw /at_pc /=; apply: SR_setfield Hd11 Hset.
 (* ACC 0; RETURN *)
-have Hm12 := matchk_at _ _ _ _ _ _ R12 Hpl11.
+have Hm12 := code_at _ _ R12 Hpl11 ltac:(pend).
 set R13 := mkRegs (SVal wr :: sp1) wr clos 0 σ4.
 have [s13 [Hs13 Hm13]] := advance _ _ _ _ _ _ _ _ _ Hm12 erefl erefl.
 have {}Hm13 : matchk _ s13 R13 := Hm13.
@@ -1852,7 +1855,7 @@ Lemma back_force n :
   (forall m, n = S m -> forall v, B_force m v) ->
   forall v, B_force n v.
 Proof.
-move=> IHe IHf v Hnw W1 rp R HW [Hfp Hfps] Hvw Hsi Hfin.
+move=> IHe IHf v Hnw W1 rp R HW [Hfp Hfps] HpR Hvw Hsi Hfin.
 case Ec: (L.is_cofix v); last by exists v; apply: sl_force_done.
 case: v Ec Hnw Hvw => // ρ defs i args _ Hnw Hvw.
 have [l [Ea Hl]] := vrel_cofix_inv ge c gd lpos ak sl _ _ _ _ _ _ Hvw.
@@ -1860,7 +1863,7 @@ have [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [Hfa [Hcc [Hwf [HFV [Hcyc [Hlb Hat]]]
   cell_cofix ge c gd lpos ak sl G _ _ _ _ _ _ _ Hsi Hl.
 case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
 - (* evaluated: the memoised value is the value of the body *)
-  have [s1 [Hst1 [Hdy1 Hs1]]] := Hfps R l cl _ _ Ea Hcl Hat.
+  have [s1 [Hst1 [Hdy1 Hs1]]] := Hfps R l cl _ _ HpR Ea Hcl Hat.
   have [m [Em Hfm]] := fin_step_star _ _ _ _ _ _ Hfin Hst1 Hdy1 Hs1.
   move: Hun => [ρ' [defs' [i' [args' [ty [bd [ids [b [[<- <- <- <-] [Hd [Hb [Hlen Hr]]]]]]]]]]]].
   have Hnwr : ~ wrong_force sl r.
@@ -1869,7 +1872,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
   have {}Hr : eval_sl sl (List.rev args ++ L.cofix_env ρ defs) b r.
     apply: (eval_sl_of_ok_all _ _).1 Hr _ => H; apply: Hnw.
     exact: (wfo_body _ _ _ _ _ _ _ _ Hd Hb Hlen H).
-  have [w Hw] := IHf m Em r Hnwr W1 rp (set_accu R wr) HW (conj Hfp Hfps) Hvr Hsi Hfm.
+  have [w Hw] := IHf m Em r Hnwr W1 rp (set_accu R wr) HW (conj Hfp Hfps) HpR Hvr Hsi Hfm.
   by exists w; apply: sl_force_cofix Hd Hb Hlen Hr Hw.
 - (* not evaluated: the body is called, and its continuation memoises *)
   case Ed: (nth_error defs i) => [[ty bd]|]; last by exfalso; apply: Hnw; apply: wfo_nodef.
@@ -1878,7 +1881,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     case: (Nat.eq_dec #|args| #|ids|) => // H; exfalso; apply: Hnw.
     exact: (wfo_arity _ _ _ _ _ _ _ _ Ed Eb H).
   set clos := cofix_clos lpos #|defs| l0 fvs tcs lb in Hat.
-  have [Hf1 _] := Hfp R l cl Ea Hcl.
+  have [Hf1 _] := Hfp R l cl HpR Ea Hcl.
   have Hlw0 : #|cell_args cl| = #|ids| by rw -(Forall2_length Hfa).
   have Hs1 := Hf1 clos (Cpos (lpos lb)) Hat erefl
     (cofix_args_code ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ _ _ Hcc Ed Eb Hlb Hlw0).
@@ -1892,23 +1895,23 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
   set sp1 := SVal (Vref l) :: map SVal (cell_args cl) ++ stk in Hs1.
   set R1 := mkRegs sp1 (Vref l) clos 0 (r_store R).
   have [s2 [Hs2 Hm2]] : exists s2,
-      Dyn.gstar c gd (mkState (Cpos (lpos lb)) sp1 (Vref l) clos #|cell_args cl| (r_store R)) s2 /\
+      Dyn.gstar (off:=off) c gd (mkState (Cpos (lpos lb)) sp1 (Vref l) clos #|cell_args cl| (r_store R)) s2 /\
       matchk body s2 R1.
   { have [H1 H2] := add_grab_layout ge c gd lpos ak sl _ _ _ _ Hpl.
     case: (Nat.eq_dec (#|ids| + 1) 1) => HN.
-    + have [s2 [Hs2 Hm2]] := ens_step _ _ _ R1 (H1 HN).
+    + have [s2 [Hs2 Hm2]] := ens_step _ _ _ R1 (H1 HN) ltac:(pend).
       exists s2; split => //.
       by move: Hs2; rw /at_pc /R1 /= Hlw (_ : #|ids| = 0) //; lia.
     + have [_ [Hdg Hpl2]] := H2 HN.
-      have [s2 [Hs2 Hm2]] := ens_step _ _ _ R1 Hpl2.
+      have [s2 [Hs2 Hm2]] := ens_step _ _ _ R1 Hpl2 ltac:(pend).
       exists s2; split => //.
       rw (_ : #|ids| + 1 = S #|ids|) ?(grab_instr_pos lpos ak sl) in Hdg; first lia.
-      apply: (Dyn.gstar_step _ _ _ _ _ _ _ Hs2); last by eapply Dyn.dyn_safe; [exact: Hdg|].
+      apply: (Dyn.gstar_step _ _ _ _ _ _ _ Hs2); last by eapply Dyn.gdyn_safe; [exact: Hdg| |pend].
       rw /at_pc /R1 /= (_ : 0 = #|cell_args cl| - #|ids|); first lia.
       by apply: SR_grab Hdg _; lia. }
   have Henv1 : env_relW W1 (List.rev args ++ L.cofix_env ρ defs) (comp_env_cofix #|defs| #|ids|)
                  (#|ids| + 1) FVT R1.
-    by rw -Hlen; exact: cofix_body_env Hcc HFV Hcyc Hfa.
+    by rw -Hlen; apply: (cofix_body_env ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hcc HFV Hcyc Hfa); pend.
   have Hcenv1 : cenv_ok (comp_env_cofix #|defs| #|ids|) (#|ids| + 1) 1.
     split; first by rw /= length_add_param /= Nat.add_0_r.
     move=> k pos /=; rw nth_add_param; case: Nat.ltb_spec => Hk; last by rw nth_error_nil.
@@ -1959,7 +1962,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     move=> H; apply: Hnw.
     exact: (wfo_next _ _ _ _ _ _ _ _ _ Ed Eb Hlen (ok_of_sl _ _ _ Hv) H).
   have [w Hw] := IHf m Em v Hnwv W2 rp (set_store (set_accu R wr) σ4) (wle_trans _ _ _ HW HW2)
-    (conj Hfp Hfps) Hvr Hinv4 Hfin4.
+    (conj Hfp Hfps) HpR Hvr Hinv4 Hfin4.
   by exists w; apply: sl_force_cofix Ed Eb Hlen Hv Hw.
 Qed.
 
@@ -2071,6 +2074,7 @@ End Back.
 (** ** Without slots *)
 
 Section Back0.
+Context {off : nat}.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 Variable (G : ctable).
 Variable (W : world).
@@ -2085,11 +2089,11 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak noslot G W).
 
 #[local] Abbreviation Placed := (Placed ge c gd lpos).
 #[local] Abbreviation Funs := (Funs ge c gd lpos).
-#[local] Abbreviation matchk := (matchk ge c gd lpos).
+#[local] Abbreviation matchk := (matchk (off:=off) ge c gd lpos).
 #[local] Abbreviation fin := (fin c gd).
 #[local] Abbreviation norm := (norm c gd).
 #[local] Abbreviation vrelW := (vrelW ge c gd lpos ak noslot).
-#[local] Abbreviation env_relW := (env_relW ge c gd lpos ak noslot).
+#[local] Abbreviation env_relW := (env_relW (off:=off) ge c gd lpos ak noslot).
 #[local] Abbreviation store_invW := (store_invW ge c gd lpos ak noslot G).
 
 (** The motives of [back_sl] for [noslot], concluding [eval_ok]. *)
@@ -2126,7 +2130,7 @@ Theorem back n :
   (forall ρ t, B_eval_ok n ρ t) /\ (forall ρ ls, B_args_ok n ρ ls) /\
   (forall f vs, B_apply_ok n f vs).
 Proof.
-have [H1 [H2 H3]] := back_sl ge c gd lpos ak noslot G W Hcs n.
+have [H1 [H2 H3]] := back_sl (off:=off) ge c gd lpos ak noslot G W Hcs n.
 split; [|split].
 - move=> ρ t Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp
     Htr Hsh Hfin.
@@ -2181,10 +2185,10 @@ case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st
 move=> /placed_app [Hp0 Hpf] HFV.
 have Hfuns : Sim.Funs ge c gd lpos (cs_funs st) by exists (0 + isize (emit_code (ensure_stack_capacity (cs_max st) code0)))%Z.
 set R := mkRegs sp a envv x σ.
-have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hp0.
+have [s1 [Hs1 Hm1]] := ens_step (off:=x) ge c gd lpos _ _ _ R Hp0 (Nat.le_add_l _ _).
 have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl
   ltac:(by []).
-have Henv : env_relW ge c gd lpos ak noslot W ρ empty_comp_env 0 (List.rev (fv_rev (cs_fv st))) R.
+have Henv : env_relW (off:=x) ge c gd lpos ak noslot W ρ empty_comp_env 0 (List.rev (fv_rev (cs_fv st))) R.
   split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.
   split; first by rw /rec_relW /= => j Hj; lia.

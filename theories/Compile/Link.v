@@ -379,9 +379,9 @@ case Ecl: (compile_lam ge empty_comp_env b 0 [Kstop] (mk_cstate empty_fv 0 [] lb
 move=> /placed_app [Hp0 Hpf].
 have Hfuns : Sim.Funs ge c gd lpos (cs_funs st) by eexists; exact: Hpf.
 set R := mkRegs [] (Vint 0) (Vint 0) 0 [].
-have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hp0.
+have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hp0 (Nat.le_refl 0).
 have Hscope := compile_lam_scope ge empty_comp_env b 0 [Kstop] _ code0 st 0 Hwf Ecl ltac:(by []).
-have Henv : env_relW ge c gd lpos ak noslot [] [] empty_comp_env 0 (List.rev (fv_rev (cs_fv st))) R.
+have Henv : env_relW (off:=0) ge c gd lpos ak noslot [] [] empty_comp_env 0 (List.rev (fv_rev (cs_fv st))) R.
 { split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.
   split; first by rw /rec_relW /= => j Hj; lia.

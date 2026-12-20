@@ -21,8 +21,9 @@
       [StackCheck.stack_cap_run], since L3 ghost runs are matched by L2
       ghost runs ([cap_run_refine]);
     - every L2 state reachable from [s0] at a code position has its
-      pending arguments on the stack ([l2_pending]: Machine/Pending.v), so
-      that [rocq_extra_args] is below the ghost capacity, hence at most
+      pending arguments on the stack ([l2_pending]: Compile/SimProgram.v,
+      [compile_program_pending], for compiled programs), so that
+      [rocq_extra_args] is below the ghost capacity, hence at most
       [tagged_max] ([l2_extra]);
     - every L2 state reachable from [s0] satisfies [l2_ok]: the conditions
       that L2 safety does not give (Refine/Progress.v):
@@ -79,8 +80,12 @@ Definition l2_ok (prog : list Z) (gd : list value) (s : M.state) : Prop :=
 (** The pending arguments are on the stack (at the code positions; at
     [accumulate], ACCUMULATE needs no bound): with the capacity bound
     [stack_max] of the loop's runs, [rocq_extra_args] fits in a tagged
-    integer ([l2_extra]). Machine/Pending.v proves it for code accepted by
-    its static check. *)
+    integer ([l2_extra]). Compile/SimProgram.v proves it for the runs of
+    compiled programs ([compile_program_pending]). It does not hold for
+    arbitrary code: a function that pops its argument and a pending one
+    ([POP 2]), pushes two words and tail-calls itself with them
+    ([APPTERM 2 2]) keeps its stack and raises [rocq_extra_args] by one at
+    each call. *)
 Definition l2_pending (s : M.state) : Prop :=
   ∀ q, M.st_pc s = Cpos q → (M.st_extra s ≤ length (M.st_sp s))%nat.
 
