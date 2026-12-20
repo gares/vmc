@@ -570,6 +570,30 @@ What is trusted rather than proved is checked mechanically where possible:
 - **The axioms.** [scripts/assumptions.sh](scripts/assumptions.sh) runs
   `Print Assumptions` on the main theorems and fails if any axiom outside
   the list above appears. `scripts/check.sh` runs it with the rewrite check.
+- **The proofs do not need the VM.** They use `vm_compute`, directly (finite
+  checks, the RefinedC tactics) and through libraries (`lia` and `ring` end
+  with a VM cast), so in a normal build part of the proof that the VM is
+  correct is checked by the VM itself. This is not necessary: with
+  `rocq c -bytecode-compiler no`, the tactic falls back to `cbv` and the
+  kernel to its standard conversion. On 2026-12-20 all the files except the
+  tests were compiled in this way, without failures and with no measurable
+  slowdown:
+
+  | Files | VM off | VM on | Slowdown |
+  |---|---|---|---|
+  | `theories/` without the tests (128) | 571 s | 603 s | −5 % |
+  | `c/src/proofs/` (158) | 1711 s | 1675 s | +2 % |
+  | All (286) | 2282 s | 2277 s | +0.2 % |
+
+  The times are sums over the files, from one run of each kind with 3 files
+  at a time on an i7-1165G7, so differences of a few percent mean nothing.
+  The largest slowdown of one file is 17 s
+  (`vm_ext/generated_proof_step_APPTERM.v`, 97 s to 114 s). Two limits: the
+  tests (`theories/Test/`, `Tests.v`, `LinkTests.v`, `StackTests.v`) were
+  not tried, and the theorems do not depend on them; and the installed
+  libraries (the standard library, MetaRocq, Iris, RefinedC, ...) had been
+  compiled with the VM on. `rocqchk`, which does not use the VM by default,
+  would check the libraries too; it was not run on the whole development.
 
 ## Related work
 
