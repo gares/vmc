@@ -317,19 +317,24 @@ theorem empty. [Test/TopApplicable.v](theories/Test/TopApplicable.v) applies
   `nat`, `S (f p)` against `1 + g p` in their recursive case. They are
   compared without being applied, so the test goes under their binders: it
   runs their bodies and the branches of the stuck matches, with `MAKEACCU`
-  as the code of the recursive functions.
+  as the code of the recursive functions;
+- `FourColor.cf001_sound`: the reducibility check of one configuration of
+  the Four Color Theorem, as the package `coq-fourcolor` runs it, against
+  `true`. It links 176 constants of MathComp and of that development.
+  Opaque proofs are quoted without their bodies, as the VM does not look
+  into them.
 
-| Hypothesis | In both tests |
+| Hypothesis | In all tests |
 |---|---|
 | Translation to lambda code and its side conditions (`vr_trans`, `vr_wf`) | computed |
 | The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks |
 | The slot of each constant holds the value of its body (`vr_side`) | computed by a loader, then accepted by a proved checker ([Compile/Link.v](theories/Compile/Link.v)) |
 | The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
-| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`) or the memory model (`Fix`, [Refine/Exec.v](theories/Refine/Exec.v)) |
-| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`); computed by a checker proved sound (`Fix`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
+| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, [Refine/Exec.v](theories/Refine/Exec.v)) |
+| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
 | `masks_ok`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
 | Both terms are well typed | follows from `wf Σ` |
-| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints |
+| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)) |
 | `eta_inv Σ` | **assumed** (see [What is trusted](#what-is-trusted)) |
 
 **They describe what Rocq does.** The compiler and the conversion test are
@@ -341,10 +346,15 @@ assume exists.
 
 **What this does not show:**
 
+- `wf Σ` is not checked. As MetaRocq quotes them, the environments of `Fix`
+  and `FourColor` are not well formed: template-polymorphic types such as
+  `list` are quoted as monomorphic ones, and some universe levels are not
+  declared. With `Set` in place of the levels these two causes are gone;
+  there is no proof that no other is left.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.
-- The precondition of the C interpreter is not established for these two
+- The precondition of the C interpreter is not established for these
   programs. [`side_pre_co`](theories/Main/Main.v) proves it from decidable
   checks of the bytecode, but one of them, `depth_ok`
   ([Machine/Pending.v](theories/Machine/Pending.v)), rejects every program

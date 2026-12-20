@@ -17,9 +17,11 @@ MEM_LIMIT_KB="${MEM_LIMIT_KB:-20000000}"   # about 20 GB of virtual memory
 . "$repo/scripts/memcap.sh"   # ulimit -v, or a watchdog where it is refused (macOS)
 cd "$repo"
 # The opam switch lives in the main checkout; in a git worktree (e.g. an
-# agent's under .claude/worktrees/) use the main checkout's switch.
+# agent's under .claude/worktrees/) use the main checkout's switch, unless the
+# worktree has its own.
 main_repo="$(cd "$(git -C "$repo" rev-parse --git-common-dir)/.." && pwd)"
 export OPAMSWITCH="$main_repo"
+[ ! -d "$repo/_opam" ] || export OPAMSWITCH="$repo"
 WARN_SECS="${WARN_SECS:-2}"
 RC_WARN_SECS="${RC_WARN_SECS:-10}"
 RC_FILE_SECS="${RC_FILE_SECS:-120}"

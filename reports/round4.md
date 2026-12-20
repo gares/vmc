@@ -9,6 +9,8 @@
 - **`Ring.ring_sound`:** the normalisation and comparison of (X + Y)² and X·X + 2·(X·Y) + Y·Y by the code of the `ring` tactic, against `true`. 49 declarations, 7,243 words of bytecode, 4,177 VM instructions.
 - **`Fix.fix_sound`:** two different recursive functions on `nat`, `S (f p)` against `1 + g p`, compared without being applied. The comparison goes under the binders and through the branches of stuck matches.
 
+> **Correction, 2026-12-20.** As merged in this round, `Fix.fix_sound` said nothing: its hypothesis `wf Σ` was false, because the environment that MetaRocq quoted did not declare some universe levels. This was found while applying the theorem to the Four Color Theorem, and fixed there (`theories/Test/SetUniv.v`). The other results of the test (the runs, the conversion test) did not depend on it. `Ring.ring_sound` is not affected: Rocq's kernel accepts its environment as quoted.
+
 Everything about the VM, the compiler, the loader and the conversion test is proved, by computation. **Two hypotheses are left:** `wf Σ` (MetaRocq takes the guard condition as an axiom) and `eta_inv Σ` (standard properties of conversion with eta that MetaRocq lacks). Axioms: unchanged, 36, all in the trusted base. No `Admitted`.
 
 ## The gaps
