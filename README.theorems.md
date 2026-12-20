@@ -12,13 +12,15 @@ in the arguments of a constructor or in its indices (the contexts of the
 branches and of the return type then have local definitions, which the VM
 compiles by eta-expansion), and a constant whose body contains one is
 treated as a constant without body. Primitive integers and floats, and `vm_compute`'s readback are
-not covered yet. Cofixpoints are being added: the lambda language, the
-compiler, the abstract machine, the memory model and the conversion test
-on lambda values and on words have them, and the statements of the main
-theorems below cover them (runs of the machine with the cofixpoint
-handlers, `ModelCofix.vm_step_co`, from an initial store of cofixpoint
-cells). The C loop has the cofixpoint handlers: its runs are runs
-of `vm_step_co`, under the precondition `LoopCofix.vm_safe_co`.
+not covered yet. Cofixpoints are covered: the lambda language, the
+compiler, the abstract machine, the memory model, the conversion test and
+the verified C loop have them. The main theorems below are about runs of
+the machine with the cofixpoint handlers, `ModelCofix.vm_step_co`, from an
+initial store of cofixpoint cells. The runs of the C loop are runs of
+`vm_step_co`, under the precondition `LoopCofix.vm_safe_co`. The exception
+is a global constant whose value is a cofixpoint: the hypothesis on the
+loaded constants (`side_ok`) does not hold of an environment that declares
+one.
 
 ## The main theorem
 
@@ -79,7 +81,7 @@ lines above it.
 |---|---|---|
 | `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_co`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints. |
 | `vm_safe_co_compiled`, `side_pre_co` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_co` holds for compiled well-typed terms, so the loop can be called on them. |
-| `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_co` for a concrete closed program, on the state that the loader builds, from computed checks of the code. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
+| `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_co` for a concrete closed program, on the state that the loader builds, from computed checks of the code. `vm_safe_check_open` is the same for a term in a context. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
@@ -315,8 +317,9 @@ its proof does not answer: can they all hold for a real program, and do they
 describe what Rocq really does?
 
 **They can all hold.** Hypotheses that no program satisfies would make the
-theorem empty. [Test/TopApplicable.v](theories/Test/TopApplicable.v) applies
-`vm_conv_sound_same_type` to programs quoted by MetaRocq:
+theorem empty. Four tests apply the theorem to programs quoted by MetaRocq.
+Three of them, in [Test/TopApplicable.v](theories/Test/TopApplicable.v),
+apply `vm_conv_sound_same_type` to closed terms, for conversion:
 
 - `Ring.ring_sound`: code of Rocq's standard library, the normalisation and
   comparison of two polynomials that the `ring` tactic runs, against `true`;
@@ -332,16 +335,27 @@ theorem empty. [Test/TopApplicable.v](theories/Test/TopApplicable.v) applies
   Opaque proofs are quoted without their bodies, as the VM does not look
   into them.
 
+The fourth, in [Test/TypesApplicable.v](theories/Test/TypesApplicable.v),
+applies `vm_conv_sound` to two types, for cumulativity, in a context with
+two variables `P : nat -> Set` and `n : nat`:
+
+- `types_sound`: `P (2 + n) -> P (n + 2) -> Set` is below
+  `P (S (S n)) -> P (n + (1 + 1)) -> Type@{u}`. The VM computes `2 + n`.
+  `n + 2` is stuck on `n`, so the test compares two blocked fixpoints. The
+  variables are accumulators in both results, and the test compares their
+  levels. The types are not convertible (`types_not_conv`), because of the
+  sorts: the test for conversion answers no.
+
 | Hypothesis | In all tests |
 |---|---|
 | Translation to lambda code and its side conditions (`vr_trans`, `vr_wf`) | computed |
-| The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks |
+| The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks. In `types_sound` the machine environment holds the two variables (`VmCheck.fv_env`) |
 | The slot of each constant holds the value of its body (`vr_side`) | computed by a loader, then accepted by a proved checker ([Compile/Link.v](theories/Compile/Link.v)) |
 | The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
-| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, [Refine/Exec.v](theories/Refine/Exec.v)) |
-| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
+| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, [Refine/Exec.v](theories/Refine/Exec.v)) |
+| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
 | `masks_ok`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
-| Both terms are well typed | follows from `wf Σ` |
+| Both terms, or both types, are well typed | follows from `wf Σ` |
 | `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)) |
 | `eta_inv Σ` | **assumed** (see [What is trusted](#what-is-trusted)) |
 
@@ -350,11 +364,12 @@ compared with Rocq's own on test terms
 ([How the trusted parts are tested](#how-the-trusted-parts-are-tested)). For
 the C code, RefinedC proves that if the interpreter is called in a state that
 satisfies its precondition and returns, the run that `vr_run` and `vr_final`
-assume exists. The precondition, `vm_safe_co`, holds of the six programs of
+assume exists. The precondition, `vm_safe_co`, holds of the eight programs of
 these tests (two for each theorem):
 [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) proves it on the
 loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
-same for `Fix` and `FourColor`), by `vm_safe_check`. It assumes `wf Σ` only.
+same for `Fix`, `FourColor` and `Types`), by `vm_safe_check` and
+`vm_safe_check_open`. It assumes `wf Σ` only.
 
 **What this does not show:**
 
@@ -364,10 +379,12 @@ same for `Fix` and `FourColor`), by `vm_safe_check`. It assumes `wf Σ` only.
   declared. The tests use `Set` in place of the levels
   ([Test/SetUniv.v](theories/Test/SetUniv.v)).
   [Test/WfCheck.v](theories/Test/WfCheck.v) sends the declarations of the
-  three environments back to Rocq's kernel, which accepts them all. This
+  four environments back to Rocq's kernel, which accepts them all. This
   trusts the quoting of MetaRocq, and that its typing rules agree with those
   of the kernel. The main theorem does not apply directly to the quoted
   environment of a program that has this problem.
+- No test has a cofixpoint, a local definition in the context, or a pair of
+  sorts other than equal sorts and `Set` below a `Type`.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.

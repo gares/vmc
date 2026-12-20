@@ -26,7 +26,9 @@ Main.SliceSafe        vm_safe_full_compiled
 Main.SliceSafe        vm_safe_co_compiled
 Main.Main             side_pre
 Main.Main             side_pre_co
+Main.VmSafe           vm_ran_safe_open
 Main.VmSafe           vm_ran_safe
+Main.VmSafe           vm_safe_check_open
 Main.VmSafe           vm_safe_check
 Main.Main             vm_conv_sound
 Main.HaltingTyped     vm_conv_sound_m_halting_typed
@@ -38,12 +40,16 @@ Main.Top              vm_conv_sound_same_type
 Test.TopApplicable    Ring.ring_sound
 Test.TopApplicable    Fix.fix_sound
 Test.TopApplicable    FourColor.cf001_sound
+Test.TypesApplicable  types_sound
+Test.TypesApplicable  types_not_conv
 Test.SafeApplicable   Ring.safe1
 Test.SafeApplicable   Ring.safe2
 Test.SafeApplicable   Fix.safe1
 Test.SafeApplicable   Fix.safe2
 Test.SafeApplicable   FourColor.safe1
 Test.SafeApplicable   FourColor.safe2
+Test.SafeApplicable   Types.safe1
+Test.SafeApplicable   Types.safe2
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).

@@ -1,22 +1,30 @@
 (** * The hypotheses of the top theorem hold, by computation
 
     [Top.vm_conv_sound] assumes, for each side, that the VM ran on the term
-    ([Top.vm_ran]). For a closed term and a concrete environment, this file
-    proves it from computations: the translation of the term, the linker's
-    check (Compile/Link.v), the loader's checks (Refine/Load.v), and a run:
+    ([Top.vm_ran]). For a concrete term and a concrete environment, this
+    file proves it from computations: the translation of the term, the
+    linker's check (Compile/Link.v), the loader's checks (Refine/Load.v),
+    and a run:
     - [vm_ran_check] runs the abstract machine: there is a run of the
       memory-level machine from the loaded state ([Load.load_mem]), and its
       final state is not given;
     - [vm_ran_exec] computes this run ([Exec.exec_run]): the conversion
       test can then be run on the final state (Test/ConvL3Run.v). It is
       slower.
-    Test/TopApplicable.v applies both.
+    Both are for a closed term. [vm_ran_check_open] and [vm_ran_exec_open]
+    are the same for a term in a context [Γ] and a machine environment
+    [envv] that holds the free variables ([Slice.fv_loaded]); [fv_env]
+    builds one, as [Vmsymtable.eval_to_patch] does, and [fv_loaded_env]
+    proves that it is right. Test/TopApplicable.v applies the theorems for
+    closed terms, Test/TypesApplicable.v [vm_ran_exec_open].
 
     The OCaml side is a concrete one. Each key has a foreign word ([fw]):
     - an integer for the names of the program: a variable, a constant of
-      [cs], an inductive type of [ids], or one of the sorts [SProp] and
-      [Prop] (the remainder of the key by 4 tells which). A constant,
-      inductive type or sort that is not listed gets the key [junk];
+      [cs], an inductive type of [ids], or a sort: [SProp], [Prop] or one of
+      [ss] (the remainder of the key by 4 tells which; the sorts of [ss] and
+      the inductive types share one, as their atoms have different tags). A
+      constant, inductive type or sort that is not listed gets the key
+      [junk];
     - the block that holds [RelKey n] in the atom table for the keys
       [relkey_key n], which name nothing in the program. MAKEACCU makes a
       variable of a comparison of fixpoints out of this block. The blocks
@@ -32,7 +40,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Values Machine.
-From VMC.Compile Require Import Emit Bytegen SimCompile Sim SimProgram Link.
+From VMC.Compile Require Import Bytecodes Emit Bytegen SimCompile Sim SimProgram Link.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr Load Exec.
 From VMC.Refine Require Import ConvL3.
@@ -41,7 +49,7 @@ From VMC.Main Require Import Slice Reentry ConvL3Read World Top VmRan Popstop.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 
 Section Keys.
-Variables (cs : list kername) (ids : list inductive).
+Variables (cs : list kername) (ids : list inductive) (ss : list sort).
 
 Fixpoint index {A} `{ReflectEq A} (x : A) (l : list A) : option nat :=
   match l with
@@ -59,7 +67,7 @@ Definition junk := 11.
 Definition key {A} `{ReflectEq A} (r : nat) (l : list A) (x : A) : nat :=
   match index x l with Some i => 4 * i + r | None => junk end.
 Definition sort_key (s : sort) : nat :=
-  match s with sSProp => 3 | sProp => 7 | sType _ => junk end.
+  match s with sSProp => 3 | sProp => 7 | sType _ => key 2 ss s end.
 
 (** The block of the payload [RelKey n] in the atom table of
     [Load.load_mem], and the key that stands for it. *)
@@ -144,7 +152,8 @@ Definition dec : odec := mk_odec
   (fun _ w => let k := word_key w in
      match unkey 1 cs k with Some c => if key 1 cs c =? k then Some c else None | None => None end)
   (fun w => unkey 2 ids (word_key w))
-  (fun w => match word_key w with 3 => Some sSProp | 7 => Some sProp | _ => None end).
+  (fun w => let k := word_key w in
+     if k =? 3 then Some sSProp else if k =? 7 then Some sProp else unkey 2 ss k).
 
 (** [M] is the number of MAKEACCU fragments: the conversion test can
     compare fixpoints below the level [M] ([ge_makeaccu]). *)
@@ -172,7 +181,7 @@ have -> : (4 * n) mod 4 = 0 by symmetry; apply (Nat.mod_unique _ 4 n); lia.
 by rw /=; congr Some; symmetry; apply (Nat.div_unique _ 4 _ 0); lia.
 Qed.
 
-Lemma key_mod r l (x : kername) : r < 3 -> key r l x mod 4 = r \/ key r l x = junk.
+Lemma key_mod {A} `{ReflectEq A} r l (x : A) : r < 3 -> key r l x mod 4 = r \/ key r l x = junk.
 Proof.
 rw /key => Hr; case: index => [i|]; last by right.
 by left; symmetry; apply (Nat.mod_unique _ 4 i r); lia.
@@ -186,11 +195,11 @@ Qed.
 
 (** The hypotheses of the top theorem on one side ([side_ok]), from the
     checks of the linker and of the loader. *)
-Lemma side_ok_dec M Σ tab vals lam acc stop popstop efuel fuel envv gdp
+Lemma side_ok_dec M Σ tab vals lam acc stop popstop efuel fuel nfv envv gdp
     (ge := link_env (genv M Σ) tab vals) (P := compile_program ge lam)
     (R := mk_rside lam ak acc fw gdp stop popstop)
     (Htab : ctab_of Σ = tab)
-    (Hlink : link_check efuel fuel (genv M Σ) tab vals 0 lam)
+    (Hlink : link_check efuel fuel (genv M Σ) tab vals nfv lam)
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) acc envv = true)
     (Hstop : stop_at (pg_code P) stop)
     (Hpopstop : forall n p, popstop n = Some p -> popstop_at (pg_code P) n p) :
@@ -209,7 +218,11 @@ constructor => //.
 - by move=> h bk z n Hb /= /dec_relkey_inv [Hb' _]; move: Hb; rw Hb' => -[->].
 - by move=> k c; rw /= /fw; case: (is_relkey k).
 - by move=> ind i /=; rw word_key_fw (key_int 2 ids ind ltac:(lia)); apply: unkey_key; lia.
-- by move=> s s' /=; rw word_key_fw; case: s => [| |u] //= -[].
+- move=> s s' /=; rw word_key_fw; case: s => [| |u] /=; [by move=> -[]|by move=> -[]|].
+  rw (key_int 2 ss (sType u) ltac:(lia)).
+  have [Hk|Hk] := key_mod 2 ss (sType u) ltac:(lia); last by rw Hk.
+  do 2 (case: Nat.eqb_spec => [E|_]; first by rw E in Hk).
+  by apply: unkey_key; lia.
 - move=> h kn n /=; have E := key_int 1 cs kn ltac:(lia).
   have Ew : word_key (Model.WInt (Z.of_nat (key 1 cs kn))) = key 1 cs kn.
     by rw -(fw_int _ E) word_key_fw E.
@@ -223,14 +236,127 @@ constructor => //.
 - exact: (link_check_gd_ok _ _ _ _ _ _ _ Hlink).
 Qed.
 
-(** All the hypotheses of one side ([Top.vm_ran]) for a closed term. The
-    run starts in the state [σ0] that the loader builds ([Load.load_mem]),
-    with an atom table of length [N]. The result [r] represents the value
-    [v] that the abstract machine computes. [ge], [P], [v], [gdp] and [σ0]
-    are variables with an equation, so that applying the theorem does not
-    unfold a large program; the linker's check takes [P]
-    ([Link.link_check_on]), not to compile it again. *)
-Theorem vm_ran_check M Σ ge P t lam tab vals efuel fuel N gdp σ0 s' v
+(** ** The free variables
+
+    [Vmsymtable.eval_to_patch] (vmsymtable.ml:325-347) calls the machine
+    with an array that looks like a closure: the integer 0 in place of the
+    code, the integer 2, then the values of the free variables of the code,
+    in the order of [pg_fv]. The variable of index [j] (from 1) of a
+    context of length [k] is the accumulator of the level [k - j]
+    ([slot_for_fv]); the context has no local definition. *)
+Definition fv_val (k : nat) (v : fv_elem) : Values.value :=
+  let '(FVrel j) := v in Values.accu_of (Values.atom_id (4 * (k - j))) [].
+Definition fv_env (k : nat) (fvs : list fv_elem) : Values.value :=
+  Values.Vblock Values.default_tag
+    (Values.Vint 0 :: Values.Vint Values.closure_info :: map (fv_val k) fvs).
+
+Lemma nth_error_fresh k n i : i < n -> nth_error (fresh k n) i = Some (fresh_var (k + i)).
+Proof.
+elim: n k i => [|n IH] k [|i] /= Hi; try lia.
+- by rw Nat.add_0_r.
+- by rw IH; [congr (Some (fresh_var _)); lia | lia].
+Qed.
+
+Lemma nth_error_rel_env k i : i < k -> nth_error (rel_env k) i = Some (fresh_var (k - S i)).
+Proof.
+move=> Hi; have Hl := length_fresh 0 k; rw /rel_env.
+have := nth_error_rev (fresh 0 k) (k - S i) ltac:(lia); rw Hl nth_error_fresh; last by lia.
+by have -> : k - S (k - S i) = i by lia.
+Qed.
+
+Lemma fv_loaded_env M Σ tab vals W lam k (ge := link_env (genv M Σ) tab vals) :
+  wf_lam k lam -> fv_loaded ge ak W lam (rel_env k) (fv_env k (pg_fv (compile_program ge lam))).
+Proof.
+move=> Hwf P q j Hq.
+have [Hj1 Hjk] : 1 <= j <= k.
+  move: Hq; rw /P /compile_program /compile.
+  case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
+  case: to_memory => [code relocs] /= Hq.
+  have := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st k Hwf Ecl
+    ltac:(by []).
+  have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+  by move=> /Forall_forall /(_ _ Hin).
+exists (fresh_var (k - j)), (fv_val k (FVrel j)); split; last split.
+- by rw nth_error_rel_env; [congr (Some (fresh_var _)); lia | lia].
+- by rw /= nth_error_map Hq.
+- apply: vr_accu; last by constructor.
+  have Hk := is_relkey_var (k - j); apply: Sim.ar_rel.
+  + by rw /ak Hk; symmetry; apply: (Nat.div_unique _ 4 _ 0); lia.
+  + move=> kn /= E; have E0 : (4 * (k - j)) mod 4 = 0.
+      by symmetry; apply: (Nat.mod_unique _ 4 (k - j)); lia.
+    by case: (key_mod 1 cs kn ltac:(lia)) => H; move: E0; rw E H.
+Qed.
+
+Lemma link_check_on_wf P efuel fuel ge0 tab vals n lam :
+  link_check_on P efuel fuel ge0 tab vals n lam -> wf_lam n lam.
+Proof. by rw /link_check_on => /andP [/andP [/andP [/andP [H _] _] _] _]. Qed.
+
+(** All the hypotheses of one side ([Top.vm_ran]) for a term in a context
+    [Γ]. The run starts in the state [σ0] that the loader builds
+    ([Load.load_mem]), with an atom table of length [N] and the machine
+    environment [envv]. The result [r] represents the value [v] that the
+    abstract machine computes. [ge], [P], [v], [gdp] and [σ0] are variables
+    with an equation, so that applying the theorem does not unfold a large
+    program; the linker's check takes [P] ([Link.link_check_on]), not to
+    compile it again. *)
+Theorem vm_ran_check_open M Σ ge P Γ t lam tab vals efuel fuel N envv gdp σ0 s' v
+    (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
+    (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
+    (Htab : ctab_of Σ = tab)
+    (Htrans : vm_lambda_of_term Σ (ctab_get tab) t = Some lam)
+    (Hlink : link_check_on P efuel fuel (genv M Σ) tab vals #|Γ| lam = true)
+    (Hfv : fv_loaded ge ak [] lam (rel_env #|Γ|) envv)
+    (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) envv = true)
+    (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N envv = (gdp, σ0))
+    (Hrun : Load.run_check fuel (pg_code P) (pg_globals P)
+              (Machine.mkState (Values.Cpos 0) nil (Values.Vint 0) envv 0 nil) = Some s')
+    (Hv : Machine.st_accu s' = v) :
+  exists σ1 r m',
+    vm_ran Σ ge dec Γ t R σ0 σ1 r /\
+    Repr.repr_val (accumulate_pos P) fw m' (Model.st_heap σ1) v r.
+Proof.
+subst ge v; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
+have Hside := side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ _ gdp Htab Hlink Hload
+  (stop_pos_at _ _) (popstop_pos_at _ _).
+have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
+have Htr : vm_lambda_of_term Σ (ccode Σ) t = Some lam.
+  by rw -Htrans -Htab ctab_of_ccode.
+have [σ1 [r [m' [H [Hr _]]]]] := vm_ran_load Σ _ dec Γ t lam ak _ fw _ _
+  _ N fuel s' gdp σ0 Htr Hwf Hfv Hside Hload Hmem Hrun.
+by exists σ1, r, m'.
+Qed.
+
+(** The same with the run computed on the memory. The conversion test needs
+    [M <= N], for MAKEACCU to find its entry in the atom table. The result
+    is the accumulator of the final state [σ1]. *)
+Theorem vm_ran_exec_open M Σ ge P Γ t lam tab vals efuel fuel N envv gdp σ0 σ1
+    (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
+    (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
+    (Htab : ctab_of Σ = tab)
+    (Htrans : vm_lambda_of_term Σ (ctab_get tab) t = Some lam)
+    (Hlink : link_check_on P efuel fuel (genv M Σ) tab vals #|Γ| lam = true)
+    (Hfv : fv_loaded ge ak [] lam (rel_env #|Γ|) envv)
+    (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) envv = true)
+    (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N envv = (gdp, σ0))
+    (Hrun : Exec.exec_run (pg_code P) (accumulate_pos P) gdp fuel σ0 = Some σ1) :
+  vm_ran Σ ge dec Γ t R σ0 σ1 (Model.st_accu σ1).
+Proof.
+subst ge; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
+have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
+have [_ [_ [_ [Hg He]]]] := Load.load_check_ok _ _ _ _ _ Hload.
+have [Hs [Hgd _]] := Load.load_state _ _ _ _ _ _ _ Hg He Hmem.
+have [Hr Hf] := Exec.exec_run_ok _ _ _ _ _ _ Hrun.
+split => //.
+- by rw -Htrans -Htab ctab_of_ccode.
+- exists nil, (Values.Vint 0), envv, 0, snap0.
+  by split; [exact: Hfv|split; [exact: store_invW_snap0|]].
+- exact: (side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ _ gdp Htab Hlink Hload
+    (stop_pos_at _ _) (popstop_pos_at _ _)).
+Qed.
+
+(** The two theorems for a closed term: the machine environment is the
+    integer 0. *)
+Corollary vm_ran_check M Σ ge P t lam tab vals efuel fuel N gdp σ0 s' v
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
@@ -245,21 +371,13 @@ Theorem vm_ran_check M Σ ge P t lam tab vals efuel fuel N gdp σ0 s' v
     vm_ran Σ ge dec [] t R σ0 σ1 r /\
     Repr.repr_val (accumulate_pos P) fw m' (Model.st_heap σ1) v r.
 Proof.
-subst ge v; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
-have Hside := side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ gdp Htab Hlink Hload
-  (stop_pos_at _ _) (popstop_pos_at _ _).
-have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
-have Htr : vm_lambda_of_term Σ (ccode Σ) t = Some lam.
-  by rw -Htrans -Htab ctab_of_ccode.
-have [σ1 [r [m' [H [Hr _]]]]] := vm_ran_load Σ _ dec [] t lam ak _ fw _ _
-  _ N fuel s' gdp σ0 Htr Hwf (fv_loaded_closed _ _ _ _ _ Hwf) Hside Hload Hmem Hrun.
-by exists σ1, r, m'.
+have Hfv : fv_loaded ge ak [] lam (rel_env 0) (Values.Vint 0).
+  by apply: fv_loaded_closed; exact: (link_check_on_wf _ _ _ _ _ _ _ _ Hlink).
+exact: (vm_ran_check_open M Σ ge P [] t lam tab vals efuel fuel N _ gdp σ0 s' v Hge HP Htab Htrans
+  Hlink Hfv Hload Hmem Hrun Hv).
 Qed.
 
-(** The same with the run computed on the memory. The conversion test needs
-    [M <= N], for MAKEACCU to find its entry in the atom table. The result
-    is the accumulator of the final state [σ1]. *)
-Theorem vm_ran_exec M Σ ge P t lam tab vals efuel fuel N gdp σ0 σ1
+Corollary vm_ran_exec M Σ ge P t lam tab vals efuel fuel N gdp σ0 σ1
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
@@ -270,17 +388,10 @@ Theorem vm_ran_exec M Σ ge P t lam tab vals efuel fuel N gdp σ0 σ1
     (Hrun : Exec.exec_run (pg_code P) (accumulate_pos P) gdp fuel σ0 = Some σ1) :
   vm_ran Σ ge dec [] t R σ0 σ1 (Model.st_accu σ1).
 Proof.
-subst ge; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
-have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
-have [_ [_ [_ [Hg He]]]] := Load.load_check_ok _ _ _ _ _ Hload.
-have [Hs [Hgd _]] := Load.load_state _ _ _ _ _ _ _ Hg He Hmem.
-have [Hr Hf] := Exec.exec_run_ok _ _ _ _ _ _ Hrun.
-split => //.
-- by rw -Htrans -Htab ctab_of_ccode.
-- exists nil, (Values.Vint 0), (Values.Vint 0), 0, snap0.
-  by split; [exact: fv_loaded_closed|split; [exact: store_invW_snap0|]].
-- exact: (side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ gdp Htab Hlink Hload
-    (stop_pos_at _ _) (popstop_pos_at _ _)).
+have Hfv : fv_loaded ge ak [] lam (rel_env 0) (Values.Vint 0).
+  by apply: fv_loaded_closed; exact: (link_check_on_wf _ _ _ _ _ _ _ _ Hlink).
+exact: (vm_ran_exec_open M Σ ge P [] t lam tab vals efuel fuel N _ gdp σ0 σ1 Hge HP Htab Htrans
+  Hlink Hfv Hload Hmem Hrun).
 Qed.
 End Keys.
 
