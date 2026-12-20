@@ -34,8 +34,8 @@ depending on the workload.
   `rocq_ensure_stack`, `realloc_rocq_stack`), and the C compiler. The full
   list is in [README.theorems.md](../README.theorems.md#what-is-trusted)
   and in `DISCREPANCIES.md`.
-- **Primitive operations** (int63, floats, arrays, strings), `SUBSTINSTANCE`
-  and the cofixpoint instructions are not verified yet. In the builds below
+- **Primitive operations** (int63, floats, arrays, strings) and `SUBSTINSTANCE`
+  are not verified yet. In the builds below
   they run upstream's code. The fixpoint instructions (`CLOSUREREC`,
   `GRABREC`, `OFFSETCLOSURE*`, `vm_fix.c`) run the verified code in the
   9.3.1 builds, upstream's in the 9.3.0 ones.
