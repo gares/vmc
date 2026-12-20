@@ -19,6 +19,9 @@
     fixpoints compared under their binders; [FourColor], the reducibility
     check of a configuration of the Four Color Theorem.
 
+    SafeApplicable.v proves that the runs start from states that satisfy the
+    precondition of the C loop.
+
     The compiled programs are not unfolded: [P1] and [P2] stand for images
     of thousands of words, which the VM computes once
     ([FastEmit.compile_program_fast]). *)
@@ -108,35 +111,51 @@ Definition P2 : program := compile_program_fast ge2 lam2.
 Definition s1 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P1) (pg_globals P1) st0).
 Definition s2 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P2) (pg_globals P2) st0).
 
+(** The memory states that the loader builds (not computed). *)
+Definition mem1 := Load.load_mem (accumulate_pos P1) fw (pg_globals P1) 0 (Vint 0).
+Definition mem2 := Load.load_mem (accumulate_pos P2) fw (pg_globals P2) 0 (Vint 0).
+
+Definition R1 : rside := mk_rside lam1 ak (accumulate_pos P1) fw mem1.1 (stop_pos P1) (popstop_pos P1).
+Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_pos P2) (popstop_pos P2).
+
 Lemma tab_ok : ctab_of Σ = tab.
 Proof. vm_cast_no_check (@eq_refl _ tab). Qed.
 
+(** The checks of the linker and of the loader. *)
+Lemma link1 : link_check_on P1 200 fuel ge0 tab vals1 0 lam1 = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma load1 : Load.load_check fw (pg_code P1) (pg_globals P1) (accumulate_pos P1) (Vint 0) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma link2 : link_check_on P2 200 fuel ge0 tab vals2 0 lam2 = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma load2 : Load.load_check fw (pg_code P2) (pg_globals P2) (accumulate_pos P2) (Vint 0) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
 (** The VM ran on both terms and returned [true], the integer 0. *)
-Lemma ran1 : exists gdp σ0 σ1 r m',
-  vm_ran Σ ge1 (dec cs ids) [] ring_term
-    (mk_rside lam1 ak (accumulate_pos P1) fw gdp (stop_pos P1) (popstop_pos P1)) σ0 σ1 r /\
+Lemma ran1 : exists σ1 r m',
+  vm_ran Σ ge1 (dec cs ids) [] ring_term R1 mem1.2 σ1 r /\
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids 0 Σ ge1 P1 ring_term lam1 tab vals1 200 fuel s1 (Vint 0)
-  eq_refl _ tab_ok _ _ _ _ eq_refl).
+refine (vm_ran_check cs ids 0 Σ ge1 P1 ring_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
+  eq_refl _ tab_ok _ link1 load1 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
-- vm_cast_no_check (@eq_refl _ true).
-- vm_cast_no_check (@eq_refl _ true).
+- exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ (Some s1)).
 Qed.
 
-Lemma ran2 : exists gdp σ0 σ1 r m',
-  vm_ran Σ ge2 (dec cs ids) [] true_term
-    (mk_rside lam2 ak (accumulate_pos P2) fw gdp (stop_pos P2) (popstop_pos P2)) σ0 σ1 r /\
+Lemma ran2 : exists σ1 r m',
+  vm_ran Σ ge2 (dec cs ids) [] true_term R2 mem2.2 σ1 r /\
   Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel s2 (Vint 0)
-  eq_refl _ tab_ok _ _ _ _ eq_refl).
+refine (vm_ran_check cs ids 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
+  eq_refl _ tab_ok _ link2 load2 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
-- vm_cast_no_check (@eq_refl _ true).
-- vm_cast_no_check (@eq_refl _ true).
+- exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ (Some s2)).
 Qed.
 
@@ -194,8 +213,8 @@ Qed.
 Theorem ring_sound : wf Σ -> eta_inv Σ -> ∥ pbη Conv Σ [] ring_term true_term ∥.
 Proof.
 move=> wfΣ Heta.
-have [gdp1 [σ01 [σ11 [r1 [m1 [Hran1 Hr1]]]]]] := ran1.
-have [gdp2 [σ02 [σ12 [r2 [m2 [Hran2 Hr2]]]]]] := ran2.
+have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
+have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids) Conv [] ring_term true_term bool_term bool_term
   _ _ _ _ _ _ _ _ wfΣ masks mono Heta rtbl1 rtbl2 (ring_typed wfΣ) (true_typed wfΣ) _ Hran1 Hran2 _).
 - by reflexivity.
@@ -286,16 +305,27 @@ Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_po
 Lemma tab_ok : ctab_of Σ = tab.
 Proof. vm_cast_no_check (@eq_refl _ tab). Qed.
 
+(** The checks of the linker and of the loader. *)
+Lemma link1 : link_check_on P1 200 fuel ge0 tab vals1 0 lam1 = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma load1 : Load.load_check fw (pg_code P1) (pg_globals P1) (accumulate_pos P1) (Vint 0) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma link2 : link_check_on P2 200 fuel ge0 tab vals2 0 lam2 = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma load2 : Load.load_check fw (pg_code P2) (pg_globals P2) (accumulate_pos P2) (Vint 0) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
 (** The VM ran on both terms and returned the two fixpoints, pointers to
     blocks of closures. *)
 Lemma ran1 : vm_ran Σ ge1 (dec cs ids) [] f_term R1 mem1.2 fin1 (Model.st_accu fin1).
 Proof.
 refine (vm_ran_exec cs ids M Σ ge1 P1 f_term lam1 tab vals1 200 fuel M mem1.1 mem1.2 fin1
-  eq_refl _ tab_ok _ _ _ _ _).
+  eq_refl _ tab_ok _ link1 load1 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
-- vm_cast_no_check (@eq_refl _ true).
-- vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ mem1).
 - vm_cast_no_check (@eq_refl _ (Some fin1)).
 Qed.
@@ -303,11 +333,9 @@ Qed.
 Lemma ran2 : vm_ran Σ ge2 (dec cs ids) [] g_term R2 mem2.2 fin2 (Model.st_accu fin2).
 Proof.
 refine (vm_ran_exec cs ids M Σ ge2 P2 g_term lam2 tab vals2 200 fuel M mem2.1 mem2.2 fin2
-  eq_refl _ tab_ok _ _ _ _ _).
+  eq_refl _ tab_ok _ link2 load2 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
-- vm_cast_no_check (@eq_refl _ true).
-- vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ mem2).
 - vm_cast_no_check (@eq_refl _ (Some fin2)).
 Qed.
@@ -474,35 +502,51 @@ Definition P2 : program := compile_program_fast ge2 lam2.
 Definition s1 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P1) (pg_globals P1) st0).
 Definition s2 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P2) (pg_globals P2) st0).
 
+(** The memory states that the loader builds (not computed). *)
+Definition mem1 := Load.load_mem (accumulate_pos P1) fw (pg_globals P1) 0 (Vint 0).
+Definition mem2 := Load.load_mem (accumulate_pos P2) fw (pg_globals P2) 0 (Vint 0).
+
+Definition R1 : rside := mk_rside lam1 ak (accumulate_pos P1) fw mem1.1 (stop_pos P1) (popstop_pos P1).
+Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_pos P2) (popstop_pos P2).
+
 Lemma tab_ok : ctab_of Σ = tab.
 Proof. vm_cast_no_check (@eq_refl _ tab). Qed.
 
+(** The checks of the linker and of the loader. *)
+Lemma link1 : link_check_on P1 200 fuel ge0 tab vals1 0 lam1 = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma load1 : Load.load_check fw (pg_code P1) (pg_globals P1) (accumulate_pos P1) (Vint 0) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma link2 : link_check_on P2 200 fuel ge0 tab vals2 0 lam2 = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma load2 : Load.load_check fw (pg_code P2) (pg_globals P2) (accumulate_pos P2) (Vint 0) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
 (** The VM ran on both terms and returned [true], the integer 0. *)
-Lemma ran1 : exists gdp σ0 σ1 r m',
-  vm_ran Σ ge1 (dec cs ids) [] cf_term
-    (mk_rside lam1 ak (accumulate_pos P1) fw gdp (stop_pos P1) (popstop_pos P1)) σ0 σ1 r /\
+Lemma ran1 : exists σ1 r m',
+  vm_ran Σ ge1 (dec cs ids) [] cf_term R1 mem1.2 σ1 r /\
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids 0 Σ ge1 P1 cf_term lam1 tab vals1 200 fuel s1 (Vint 0)
-  eq_refl _ tab_ok _ _ _ _ eq_refl).
+refine (vm_ran_check cs ids 0 Σ ge1 P1 cf_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
+  eq_refl _ tab_ok _ link1 load1 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
-- vm_cast_no_check (@eq_refl _ true).
-- vm_cast_no_check (@eq_refl _ true).
+- exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ (Some s1)).
 Qed.
 
-Lemma ran2 : exists gdp σ0 σ1 r m',
-  vm_ran Σ ge2 (dec cs ids) [] true_term
-    (mk_rside lam2 ak (accumulate_pos P2) fw gdp (stop_pos P2) (popstop_pos P2)) σ0 σ1 r /\
+Lemma ran2 : exists σ1 r m',
+  vm_ran Σ ge2 (dec cs ids) [] true_term R2 mem2.2 σ1 r /\
   Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel s2 (Vint 0)
-  eq_refl _ tab_ok _ _ _ _ eq_refl).
+refine (vm_ran_check cs ids 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
+  eq_refl _ tab_ok _ link2 load2 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
-- vm_cast_no_check (@eq_refl _ true).
-- vm_cast_no_check (@eq_refl _ true).
+- exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ (Some s2)).
 Qed.
 
@@ -583,8 +627,8 @@ Qed.
 Theorem cf001_sound : wf Σ -> eta_inv Σ -> ∥ pbη Conv Σ [] cf_term true_term ∥.
 Proof.
 move=> wfΣ Heta.
-have [gdp1 [σ01 [σ11 [r1 [m1 [Hran1 Hr1]]]]]] := ran1.
-have [gdp2 [σ02 [σ12 [r2 [m2 [Hran2 Hr2]]]]]] := ran2.
+have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
+have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids) Conv [] cf_term true_term bool_term bool_term
   _ _ _ _ _ _ _ _ wfΣ masks mono Heta rtbl1 rtbl2 (cf_typed wfΣ) (true_typed wfΣ) _ Hran1 Hran2 _).
 - by reflexivity.
