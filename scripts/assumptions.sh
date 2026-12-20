@@ -14,7 +14,8 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
-switch=$(dirname "$common")            # the main checkout holds the opam switch
+switch=$(dirname "$common")            # the main checkout holds the opam switch,
+[ ! -d "$root/_opam" ] || switch=$root # unless this git worktree has its own
 build="$root/_build/default/theories"
 verbose=0; [ "${1:-}" = -v ] && verbose=1
 
@@ -34,6 +35,7 @@ Main.Top              vm_conv_sound
 Main.Top              vm_conv_sound_same_type
 Test.TopApplicable    Ring.ring_sound
 Test.TopApplicable    Fix.fix_sound
+Test.TopApplicable    FourColor.cf001_sound
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).

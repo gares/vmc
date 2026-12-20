@@ -49,7 +49,7 @@ From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Machine Require CodeBound Dyn.
 From VMC.Lambda Require Import Syntax Ctable.
 From VMC.Lambda Require Eval.
-From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile SimLabels Sim SimProgram.
+From VMC.Compile Require Import Bytecodes Bytegen Emit FastEmit SimEmit SimCompile SimLabels Sim SimProgram.
 From VMC.Compile Require Import StaticSyn Static EvalFun.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -224,13 +224,24 @@ Definition body_val (fuel : nat) (c : code) (gd : list value) (q : Z) : option v
 
 (** ** The loader *)
 
-Fixpoint load_from (fuel : nat) (ge0 : glob_env) (tab : ctab) (c : code) (relocs : list reloc_info)
+(** [Vmsymtable.slot_for_getglobal] fills the slot of [kn], here in the
+    global data [gd] of the relocations [relocs]. *)
+Fixpoint set_global (kn : kername) (v : value) (relocs : list reloc_info) (gd : list value)
+    : list value :=
+  match relocs, gd with
+  | r :: relocs, w :: gd =>
+    (if r is Reloc_getglobal kn' then if eqb kn' kn then v else w else w)
+      :: set_global kn v relocs gd
+  | _, _ => gd
+  end.
+
+Fixpoint load_from (fuel : nat) (c : code) (relocs : list reloc_info) (gd : list value)
     (es : list (kername * Z)) (vals : list (kername * value)) : list (kername * value) :=
   match es with
   | [] => vals
   | (kn, q) :: es =>
-    match body_val fuel c (globals (link_env ge0 tab vals) relocs) q with
-    | Some v => load_from fuel ge0 tab c relocs es ((kn, v) :: vals)
+    match body_val fuel c gd q with
+    | Some v => load_from fuel c relocs (set_global kn v relocs gd) es ((kn, v) :: vals)
     | None => vals  (* [link_check] fails on these values *)
     end
   end.
@@ -240,8 +251,9 @@ Fixpoint load_from (fuel : nat) (ge0 : glob_env) (tab : ctab) (c : code) (relocs
 Definition load_vals (fuel : nat) (ge0 : glob_env) (tab : ctab) (lam : lambda)
     : list (kername * value) :=
   let ge := link_env ge0 tab [] in
-  let '(code, relocs) := to_memory (image_segments ge lam) in
-  load_from fuel ge0 tab (code ++ static_code (max_saved (image_segments ge lam)) (ge_makeaccu ge)) relocs
+  let segs := image_segments ge lam in
+  let '(code, relocs) := to_memory_fast segs in
+  load_from fuel (code ++ static_code (max_saved segs) (ge_makeaccu ge)) relocs (globals ge relocs)
     (combine (map fst (links tab)) (image_starts ge lam)) [].
 
 (** ** The checks *)
@@ -308,6 +320,23 @@ Definition link_check (efuel fuel : nat) (ge0 : glob_env) (tab : ctab)
   forallb (fun kv => no_foreign kv.2 && CodeBound.vb (fun q => existsb (Z.eqb q) sts) kv.2) vals &&
   evals_fun efuel (ctab_get tab) [] (links tab) &&
   link_runs fuel ge lam.
+
+(** The same for a program [P] that is compiled already. *)
+Definition link_check_on (P : program) (efuel fuel : nat) (ge0 : glob_env) (tab : ctab)
+    (vals : list (kername * value)) (n : nat) (lam : lambda) : bool :=
+  let ge := link_env ge0 tab vals in
+  let sts := image_bounds ge lam in
+  let bs := links tab in
+  wf_lam n lam &&
+  forallb (fun kb => wf_lam 0 kb.2 && wf_branches kb.2) bs &&
+  forallb (fun kv => no_foreign kv.2 && CodeBound.vb (fun q => existsb (Z.eqb q) sts) kv.2) vals &&
+  evals_fun efuel (ctab_get tab) [] bs &&
+  runs_ok fuel ge (pg_code P) (pg_globals P) bs (image_starts ge lam).
+
+Lemma link_check_on_ok P efuel fuel ge0 tab vals n lam :
+  P = compile_program (link_env ge0 tab vals) lam ->
+  link_check_on P efuel fuel ge0 tab vals n lam = link_check efuel fuel ge0 tab vals n lam.
+Proof. by move=> ->. Qed.
 
 (** ** Correctness *)
 

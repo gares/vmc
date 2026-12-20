@@ -6,7 +6,7 @@
  ; The notations of RefinedC have incompatible prefixes: same flag as in its own dune files.
  (flags :standard -set "Default Timeout=180" -w -notation-incompatible-prefix)
  (theories Stdlib ExtLib Ltac2 Equations MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC
-  ; Test/Ring.v quotes a program of the standard library
-  MetaRocq.Template MetaRocq.TemplatePCUIC
+  ; Test/TopApplicable.v quotes programs of the standard library and of coq-fourcolor
+  MetaRocq.Template MetaRocq.TemplatePCUIC fourcolor mathcomp HB elpi elpi_elpi
   ; Repr/: RefinedC types for the C verification (as in RefinedC's generated dune files)
   stdpp iris caesium lithium refinedc.typing refinedc.typing.automation RecordUpdate))

@@ -441,19 +441,116 @@ Definition entry_at (prog : list Z) (gd : list value) (p : Z) : option entry :=
   | None => None
   end.
 
+(** [entry_at] reads the list [prog] once for each word, from its head.
+    The table below is computed from a [gmap] of the words instead:
+    [entry_with] is [entry_at] with the four ways it reads [prog] as
+    arguments (a word, the labels of a block of fixpoints in [M.decode] and
+    in [l2_statb], the length). It is made from [entry_at], so that the
+    decoder is not written twice. *)
+Definition entry_with : (Z → option Z) → (Z → nat → nat → option (list Z)) → (Z → nat → Z) → Z →
+    list value → Z → option entry :=
+  ltac:(let t := eval cbv beta delta [entry_at M.decode l2_statb opb in_code M.fetch_count] in (entry_at []) in
+        let t := eval pattern (M.fetch []), (M.fetch_labels []), (lbl_at []), (Z.of_nat (length (@nil Z))) in t in
+        match t with ?f _ _ _ _ => exact f end).
+
+Lemma entry_at_with prog :
+  entry_at prog = entry_with (M.fetch prog) (M.fetch_labels prog) (lbl_at prog) (Z.of_nat (length prog)).
+Proof. reflexivity. Qed.
+
+Lemma entry_with_ext F F' FL FL' LB LB' len gd p :
+  (∀ q, F q = F' q) → (∀ q i n, FL q i n = FL' q i n) → (∀ q j, LB q j = LB' q j) →
+  entry_with F FL LB len gd p = entry_with F' FL' LB' len gd p.
+Proof.
+  move=> HF HL HB. rw /entry_with HF. case: (F' p) => // w. case: M.opcode_of_word => // op.
+  (* the test on the labels of CLOSUREREC, under a binder *)
+  have Hj q1 q2 l :
+    forallb (λ j, (0 <=? LB q1 j) && (LB q1 j <=? len) && ((0 <=? LB q2 j) && (LB q2 j <=? len))) l =
+    forallb (λ j, (0 <=? LB' q1 j) && (LB' q1 j <=? len) && ((0 <=? LB' q2 j) && (LB' q2 j <=? len))) l.
+  { elim: l => //= j l ->. by rw !HB. }
+  case: op => //=.
+  all: repeat first [progress rw ?HF ?HL ?Hj | case: (F' _) => // ? | case: (FL' _ _ _) => // ? |
+                     case: (_ <? 0) => // ].
+Qed.
+
+(** The words of the code by position, and the readers on them. *)
+Fixpoint code_map (prog : list Z) (p : Z) : gmap Z Z :=
+  match prog with
+  | [] => ∅
+  | w :: prog => <[p := w]> (code_map prog (p + 1))
+  end.
+
+Lemma code_map_ok prog p q :
+  code_map prog p !! q = if q <? p then None else nth_error prog (Z.to_nat (q - p)).
+Proof.
+  elim: prog p => [|w prog IH] p /=.
+  { rw lookup_empty. case: Z.ltb => //. by case: Z.to_nat. }
+  case: (decide (p = q)) => [->|N].
+  { by rw lookup_insert_eq Z.ltb_irrefl Z.sub_diag. }
+  rw lookup_insert_ne // IH. case: (Z.ltb_spec q p) => H; case: Z.ltb_spec => H' //; try lia.
+  by have -> : Z.to_nat (q - p) = S (Z.to_nat (q - (p + 1))) by lia.
+Qed.
+
+Definition fetch_in (W : gmap Z Z) (q : Z) : option Z := W !! q.
+Fixpoint fetch_labels_in (W : gmap Z Z) (org : Z) (i n : nat) : option (list Z) :=
+  match n with
+  | O => Some []
+  | S n =>
+      match W !! (org + Z.of_nat i) with
+      | Some ofs => match fetch_labels_in W org (S i) n with
+                    | Some ls => Some ((org + ofs) :: ls)
+                    | None => None
+                    end
+      | None => None
+      end
+  end.
+Definition lbl_in (W : gmap Z Z) (p : Z) (j : nat) : Z :=
+  p + match W !! Z.max 0 (p + Z.of_nat j) with Some w => w | None => inhabitant end.
+
+Lemma fetch_in_ok prog q : M.fetch prog q = fetch_in (code_map prog 0) q.
+Proof. by rw /fetch_in code_map_ok Z.sub_0_r. Qed.
+
+Lemma fetch_labels_in_ok prog org i n :
+  M.fetch_labels prog org i n = fetch_labels_in (code_map prog 0) org i n.
+Proof. elim: n i => [|n IH] i //=. by rw fetch_in_ok /fetch_in IH. Qed.
+
+Lemma lbl_in_ok prog p j : lbl_at prog p j = lbl_in (code_map prog 0) p j.
+Proof.
+  rw /lbl_at /lbl_in code_map_ok Z.sub_0_r. case: Z.ltb_spec => H; first lia.
+  have -> : Z.to_nat (Z.max 0 (p + Z.of_nat j)) = Z.to_nat (p + Z.of_nat j) by lia.
+  rw list_lookup_total_alt -nth_error_lookup. by case: nth_error.
+Qed.
+
 (** The entries of all the positions of the code. Some are not
     instructions: they are harmless, the run does not go there. *)
+Fixpoint table_from (e : Z → option entry) (n : nat) (p : Z) : gmap Z entry :=
+  match n with
+  | O => ∅
+  | S n => match e p with
+           | Some x => <[p := x]> (table_from e n (p + 1))
+           | None => table_from e n (p + 1)
+           end
+  end.
+
 Definition code_table (prog : list Z) (gd : list value) : gmap Z entry :=
-  foldr (λ n T, let p := Z.of_nat n in
-           match entry_at prog gd p with Some e => <[p := e]> T | None => T end)
-    ∅ (seq 0 (length prog)).
+  let W := code_map prog 0 in
+  let len := length prog in
+  let zlen := Z.of_nat len in
+  table_from (entry_with (fetch_in W) (fetch_labels_in W) (lbl_in W) zlen gd) len 0.
+
+Lemma table_from_ok e n p q x : table_from e n p !! q = Some x → e q = Some x.
+Proof.
+  elim: n p => [|n IH] p /=; first by rw lookup_empty.
+  case E: (e p) => [y|]; last exact: IH.
+  case: (decide (p = q)) => [<-|N]; first by rw lookup_insert_eq E.
+  rw lookup_insert_ne //. exact: IH.
+Qed.
 
 Lemma code_table_ok prog gd p e : code_table prog gd !! p = Some e → entry_at prog gd p = Some e.
 Proof.
-  rw /code_table. elim: (seq _ _) => [|n l IH] /=; first by rw lookup_empty.
-  case E: entry_at => [e'|] //.
-  case: (decide (Z.of_nat n = p)) => [<-|N]; first by rw lookup_insert_eq -E => <-.
-  by rw lookup_insert_ne.
+  move=> /table_from_ok <-. rw entry_at_with. apply: entry_with_ext.
+  - exact: fetch_in_ok.
+  - exact: fetch_labels_in_ok.
+  - exact: lbl_in_ok.
 Qed.
 
 (** One step, checking [run_side]. *)

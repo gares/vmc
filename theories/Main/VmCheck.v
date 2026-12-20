@@ -225,13 +225,14 @@ Qed.
 (** All the hypotheses of one side ([Top.vm_ran]) for a closed term. The
     result [r] represents the value [v] that the abstract machine
     computes. [ge], [P] and [v] are variables with an equation, so that
-    applying the theorem does not unfold a large program. *)
+    applying the theorem does not unfold a large program; the linker's check
+    takes [P] ([Link.link_check_on]), not to compile it again. *)
 Theorem vm_ran_check M Σ ge P t lam tab vals efuel fuel s' v
     (R := fun gdp => mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
     (Htrans : vm_lambda_of_term Σ (ctab_get tab) t = Some lam)
-    (Hlink : link_check efuel fuel (genv M Σ) tab vals 0 lam = true)
+    (Hlink : link_check_on P efuel fuel (genv M Σ) tab vals 0 lam = true)
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) (Values.Vint 0) = true)
     (Hrun : Load.run_check fuel (pg_code P) (pg_globals P)
               (Machine.mkState (Values.Cpos 0) nil (Values.Vint 0) (Values.Vint 0) 0 nil) = Some s')
@@ -240,7 +241,7 @@ Theorem vm_ran_check M Σ ge P t lam tab vals efuel fuel s' v
     vm_ran Σ ge dec [] t (R gdp) σ0 σ1 r /\
     Repr.repr_val (accumulate_pos P) fw m' (Model.st_heap σ1) v r.
 Proof.
-subst ge P v.
+subst ge v; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
 have Hside gdp := side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ gdp Htab Hlink Hload
   (stop_pos_at _ _) (popstop_pos_at _ _).
 have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
@@ -260,13 +261,13 @@ Theorem vm_ran_exec M Σ ge P t lam tab vals efuel fuel N gdp σ0 σ1
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
     (Htrans : vm_lambda_of_term Σ (ctab_get tab) t = Some lam)
-    (Hlink : link_check efuel fuel (genv M Σ) tab vals 0 lam = true)
+    (Hlink : link_check_on P efuel fuel (genv M Σ) tab vals 0 lam = true)
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) (Values.Vint 0) = true)
     (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N (Values.Vint 0) = (gdp, σ0))
     (Hrun : Exec.exec_run (pg_code P) (accumulate_pos P) gdp fuel σ0 = Some σ1) :
   vm_ran Σ ge dec [] t R σ0 σ1 (Model.st_accu σ1).
 Proof.
-subst ge P.
+subst ge; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
 have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
 have [_ [_ [_ [Hg He]]]] := Load.load_check_ok _ _ _ _ _ Hload.
 have [Hs [Hgd _]] := Load.load_state _ _ _ _ _ _ _ Hg He Hmem.

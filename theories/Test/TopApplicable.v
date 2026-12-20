@@ -9,27 +9,36 @@
     computation (Main/VmCheck.v). Two hypotheses are left:
     - [wf Σ]: MetaRocq takes the guard condition of fixpoints as an axiom
       ([guard_checking]), so it cannot be proved for an environment with
-      fixpoints. The typing of both terms follows from it;
+      fixpoints. The typing of both terms follows from it. It is false of
+      the environments of [Fix] and [FourColor] as they are quoted, because
+      of their universes: [SetUniv.set_levels] corrects them;
     - [eta_inv Σ], an assumption of the theorem (Spec/EtaInv.v).
 
     Programs: [Ring], the normaliser of the [ring] tactic; [Fix], two
-    fixpoints compared under their binders. *)
+    fixpoints compared under their binders; [FourColor], the reducibility
+    check of a configuration of the Four Color Theorem.
+
+    The compiled programs are not unfolded: [P1] and [P2] stand for images
+    of thousands of words, which the VM computes once
+    ([FastEmit.compile_program_fast]). *)
 
 From MetaRocq.Template Require Import Loader.
-From MetaRocq.Template Require Ast.
+From MetaRocq.Template Require Ast TemplateMonad.Core.
 From MetaRocq.TemplatePCUIC Require Import TemplateToPCUIC.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICReduction PCUICSR PCUICCumulativitySpec.
 From Stdlib Require Import ZArith Ring_polynom List.
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
-From VMC.Compile Require Import Emit Bytegen SimCompile Link.
+From VMC.Compile Require Import Emit FastEmit Bytegen SimCompile Link.
 From VMC.Lambda Require Import Syntax Translate Optimize Denote Ctable VmInv Conv.
 From VMC.Machine Require Import Values Machine.
 From VMC.Refine Require Load Repr Exec.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import ConvL3Read Top Popstop VmCheck.
 From VMC.Test Require ConvL3Check ConvL3Run.
+From VMC.Test Require Import SetUniv.
+From fourcolor Require cfreducible configurations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -93,8 +102,8 @@ Definition vals1 := Eval vm_compute in load_vals fuel ge0 tab lam1.
 Definition vals2 := Eval vm_compute in load_vals fuel ge0 tab lam2.
 Definition ge1 : glob_env := link_env ge0 tab vals1.
 Definition ge2 : glob_env := link_env ge0 tab vals2.
-Definition P1 : program := Eval vm_compute in compile_program ge1 lam1.
-Definition P2 : program := Eval vm_compute in compile_program ge2 lam2.
+Definition P1 : program := compile_program_fast ge1 lam1.
+Definition P2 : program := compile_program_fast ge2 lam2.
 Definition s1 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P1) (pg_globals P1) st0).
 Definition s2 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P2) (pg_globals P2) st0).
 
@@ -109,7 +118,7 @@ Lemma ran1 : exists gdp σ0 σ1 r m',
 Proof.
 refine (vm_ran_check cs ids 0 Σ ge1 P1 ring_term lam1 tab vals1 200 fuel s1 (Vint 0)
   eq_refl _ tab_ok _ _ _ _ eq_refl).
-- vm_cast_no_check (@eq_refl _ P1).
+- exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
 - vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ true).
@@ -123,7 +132,7 @@ Lemma ran2 : exists gdp σ0 σ1 r m',
 Proof.
 refine (vm_ran_check cs ids 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel s2 (Vint 0)
   eq_refl _ tab_ok _ _ _ _ eq_refl).
-- vm_cast_no_check (@eq_refl _ P2).
+- exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
 - vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ true).
@@ -224,7 +233,7 @@ MetaRocq Quote Definition nat_q := nat.
 
 Definition Σ : global_env_ext := Eval vm_compute in
   (PCUICProgram.global_env_ext_map_global_env_ext
-     (TemplateToPCUIC.trans_global (Ast.Env.empty_ext fg_q.1)) : global_env, Monomorphic_ctx).
+     (TemplateToPCUIC.trans_global (Ast.Env.empty_ext (set_levels fg_q.1))) : global_env, Monomorphic_ctx).
 
 Definition kn_of (t : Ast.term) : kername := match t with Ast.tConst k _ => k | _ => (MPfile [], ""%bs) end.
 Definition f_kn : kername := Eval vm_compute in kn_of f_q.
@@ -259,8 +268,8 @@ Definition vals1 := Eval vm_compute in load_vals fuel ge0 tab lam1.
 Definition vals2 := Eval vm_compute in load_vals fuel ge0 tab lam2.
 Definition ge1 : glob_env := link_env ge0 tab vals1.
 Definition ge2 : glob_env := link_env ge0 tab vals2.
-Definition P1 : program := Eval vm_compute in compile_program ge1 lam1.
-Definition P2 : program := Eval vm_compute in compile_program ge2 lam2.
+Definition P1 : program := compile_program_fast ge1 lam1.
+Definition P2 : program := compile_program_fast ge2 lam2.
 
 (** The memory states before and after the runs. *)
 Definition mem1 := Eval vm_compute in Load.load_mem (accumulate_pos P1) fw (pg_globals P1) M (Vint 0).
@@ -282,7 +291,7 @@ Lemma ran1 : vm_ran Σ ge1 (dec cs ids) [] f_term R1 mem1.2 fin1 (Model.st_accu 
 Proof.
 refine (vm_ran_exec cs ids M Σ ge1 P1 f_term lam1 tab vals1 200 fuel M mem1.1 mem1.2 fin1
   eq_refl _ tab_ok _ _ _ _ _).
-- vm_cast_no_check (@eq_refl _ P1).
+- exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
 - vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ true).
@@ -294,7 +303,7 @@ Lemma ran2 : vm_ran Σ ge2 (dec cs ids) [] g_term R2 mem2.2 fin2 (Model.st_accu 
 Proof.
 refine (vm_ran_exec cs ids M Σ ge2 P2 g_term lam2 tab vals2 200 fuel M mem2.1 mem2.2 fin2
   eq_refl _ tab_ok _ _ _ _ _).
-- vm_cast_no_check (@eq_refl _ P2).
+- exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
 - vm_cast_no_check (@eq_refl _ true).
 - vm_cast_no_check (@eq_refl _ true).
@@ -385,3 +394,201 @@ by reflexivity.
 Qed.
 
 End Fix.
+
+(** ** A configuration of the Four Color Theorem
+
+    The proof of the Four Color Theorem (the package [coq-fourcolor]) runs
+    [cfreducible.check_reducible] on each of 633 configurations with the VM,
+    and expects [true]. The program here is this check on the first one,
+    [configurations.cf001]. It computes the tree of the colorings of the
+    boundary of the configuration that extend to it, closes it under Kempe
+    chains, and checks that no coloring of the contracted configuration is
+    left outside. The code is that of the real proof: MathComp's library and
+    the functions of the development, 176 constants in one image of 19,704
+    words.
+
+    Why this configuration: it is one of the smallest. The VM checks it in
+    a millisecond, and the model of the VM, running in Rocq, in seconds
+    (127,403 instructions). Most of the others take the VM from a tenth of a
+    second to ten seconds, which is too long for the model.
+
+    What is assumed is what [Ring] assumes: [wf Σ] and [eta_inv Σ]. All the
+    data of the program are in [Set]: in [Σ], so are the types of the
+    parameters of MathComp's functions ([set_levels]). *)
+Module FourColor.
+
+(** *** The program
+
+    The opaque proofs are quoted without their bodies
+    ([tmQuoteRecTransp _ false]): the VM does not look into them either, and
+    makes accumulators of them. Two are in the code, [eqcP] and [eqnP]. The
+    test is not a constant of the environment: the loader, not the run,
+    would compute its value. *)
+MetaRocq Run (Core.tmBind
+  (Core.tmQuoteRecTransp (cfreducible.check_reducible configurations.cf001) false)
+  (Core.tmDefinition "cf_q"%bs)).
+MetaRocq Quote Definition bool_q := bool.
+
+Definition Σ : global_env_ext := Eval vm_compute in
+  (PCUICProgram.global_env_ext_map_global_env_ext
+     (TemplateToPCUIC.trans_global (Ast.Env.empty_ext (set_levels cf_q.1))) : global_env, Monomorphic_ctx).
+
+(** The names of [check_reducible] and [cf001]. *)
+Definition names : kername * kername := Eval vm_compute in
+  match cf_q.2 with
+  | Ast.tApp (Ast.tConst f _) [Ast.tConst c _] => (f, c)
+  | _ => ((MPfile [], ""%bs), (MPfile [], ""%bs))
+  end.
+Definition check_kn : kername := Eval vm_compute in names.1.
+Definition cf_kn : kername := Eval vm_compute in names.2.
+Definition cf_term : term := tApp (tConst check_kn []) (tConst cf_kn []).
+
+Definition bool_ind : inductive := Eval vm_compute in
+  match bool_q with Ast.tInd i _ => i | _ => mkInd check_kn 0 end.
+Definition true_term : term := tConstruct bool_ind 0 [].
+Definition bool_term : term := tInd bool_ind [].
+
+(** *** Compiling, loading and running *)
+
+Definition tab : ctab := Eval vm_compute in ctab_of Σ.
+Definition cs : list kername := Eval vm_compute in List.map fst tab.
+Definition ids : list inductive := Eval vm_compute in
+  List.concat (List.map (fun d => match d.2 with
+    | InductiveDecl m => mapi (fun i _ => mkInd d.1 i) (ind_bodies m)
+    | _ => [] end) (declarations Σ)).
+Definition ge0 : glob_env := genv cs ids 0 Σ.
+
+Definition fuel : nat := 1000 * 1000.
+Definition st0 : state := mkState (Cpos 0) nil (Vint 0) (Vint 0) 0 nil.
+Definition get {A} (d : A) (o : option A) : A := match o with Some a => a | None => d end.
+
+Definition lam1 : lambda := Eval vm_compute in get (Lrel 0) (vm_lambda_of_term Σ (ctab_get tab) cf_term).
+Definition lam2 : lambda := Eval vm_compute in get (Lrel 0) (vm_lambda_of_term Σ (ctab_get tab) true_term).
+Definition vals1 := Eval vm_compute in load_vals fuel ge0 tab lam1.
+Definition vals2 := Eval vm_compute in load_vals fuel ge0 tab lam2.
+Definition ge1 : glob_env := link_env ge0 tab vals1.
+Definition ge2 : glob_env := link_env ge0 tab vals2.
+Definition P1 : program := compile_program_fast ge1 lam1.
+Definition P2 : program := compile_program_fast ge2 lam2.
+Definition s1 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P1) (pg_globals P1) st0).
+Definition s2 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P2) (pg_globals P2) st0).
+
+Lemma tab_ok : ctab_of Σ = tab.
+Proof. vm_cast_no_check (@eq_refl _ tab). Qed.
+
+(** The VM ran on both terms and returned [true], the integer 0. *)
+Lemma ran1 : exists gdp σ0 σ1 r m',
+  vm_ran Σ ge1 (dec cs ids) [] cf_term
+    (mk_rside lam1 ak (accumulate_pos P1) fw gdp (stop_pos P1) (popstop_pos P1)) σ0 σ1 r /\
+  Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
+Proof.
+refine (vm_ran_check cs ids 0 Σ ge1 P1 cf_term lam1 tab vals1 200 fuel s1 (Vint 0)
+  eq_refl _ tab_ok _ _ _ _ eq_refl).
+- exact: compile_program_fast_ok.
+- vm_cast_no_check (@eq_refl _ (Some lam1)).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ (Some s1)).
+Qed.
+
+Lemma ran2 : exists gdp σ0 σ1 r m',
+  vm_ran Σ ge2 (dec cs ids) [] true_term
+    (mk_rside lam2 ak (accumulate_pos P2) fw gdp (stop_pos P2) (popstop_pos P2)) σ0 σ1 r /\
+  Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
+Proof.
+refine (vm_ran_check cs ids 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel s2 (Vint 0)
+  eq_refl _ tab_ok _ _ _ _ eq_refl).
+- exact: compile_program_fast_ok.
+- vm_cast_no_check (@eq_refl _ (Some lam2)).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ true).
+- vm_cast_no_check (@eq_refl _ (Some s2)).
+Qed.
+
+(** *** The hypotheses on the environment *)
+
+Definition bool_decl := Eval vm_compute in lookup_constructor Σ bool_ind 0.
+
+Lemma masks : masks_ok Σ.
+Proof.
+case E: bool_decl => [[[m o] c]|] //; move: (E); rw /bool_decl => -[Em Eo Ec].
+apply: (masks_ok_ctor Σ bool_ind 0 m o c); last by rw -Ec.
+by split; [rw -E; vm_cast_no_check (@eq_refl _ bool_decl) | rw -Eo].
+Qed.
+
+Lemma mono : mono_inds Σ.
+Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma rtbl1 ci : ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci.
+Proof. by []. Qed.
+
+Lemma rtbl2 ci : ge_rtbl ge2 (ci_ind ci) = Conv.rtbl Σ ci.
+Proof. by []. Qed.
+
+(** *** Typing follows from the well-formedness of the environment
+
+    [check_reducible : config -> bool] and [cf001 : config], from their
+    declarations in [Σ]. *)
+
+(** The type of a constant without universes, when it is [T]. *)
+Definition type_is (kn : kername) (T : term) : bool :=
+  match lookup_env Σ kn with
+  | Some (ConstantDecl d) =>
+      (cst_type d == T) && match cst_universes d with Monomorphic_ctx => true | _ => false end
+  | _ => false
+  end.
+
+Lemma const_typed kn T : wf Σ -> type_is kn T -> Σ ;;; [] |- tConst kn [] : subst_instance [] T.
+Proof.
+move=> wfΣ; rw /type_is; case E: lookup_env => [[d|]|] // /andP [Ht Hu].
+have <- : cst_type d = T by case: eqb_spec Ht.
+have Hd : declared_constant Σ kn d by apply: declared_constant_from_gen.
+apply: (type_Const _ _ _ _ _ _ Hd); first by constructor.
+by move: Hu; case: cst_universes.
+Qed.
+
+(** The type of [check_reducible], as it is in its declaration. *)
+Definition config_type : term := Eval vm_compute in
+  match lookup_env Σ cf_kn with Some (ConstantDecl d) => cst_type d | _ => tRel 0 end.
+Definition check_type : term := Eval vm_compute in
+  match lookup_env Σ check_kn with Some (ConstantDecl d) => cst_type d | _ => tRel 0 end.
+
+Lemma check_type_ok : type_is check_kn check_type.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma config_type_ok : type_is cf_kn config_type.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma cf_typed : wf Σ -> Σ ;;; [] |- cf_term : bool_term.
+Proof.
+move=> wfΣ.
+have Hf := const_typed _ _ wfΣ check_type_ok.
+have Hc := const_typed _ _ wfΣ config_type_ok.
+exact: (PCUICValidity.type_App' Hf Hc).
+Qed.
+
+Lemma true_typed : wf Σ -> Σ ;;; [] |- true_term : bool_term.
+Proof.
+move=> wfΣ; case E: bool_decl => [[[m o] c]|] //; move: (E); rw /bool_decl => -[Em Eo Ec].
+have Hd : declared_constructor Σ (bool_ind, 0) m o c.
+  apply: declared_constructor_from_gen; apply: lookup_constructor_declared_gen.
+  by rw -E; vm_cast_no_check (@eq_refl _ bool_decl).
+have -> : bool_term = type_of_constructor m c (bool_ind, 0) [] by rw -Em -Ec.
+by apply: (type_Construct _ _ _ _ _ _ _ _ _ Hd); [constructor | rw -Em].
+Qed.
+
+(** *** The theorem *)
+
+Theorem cf001_sound : wf Σ -> eta_inv Σ -> ∥ pbη Conv Σ [] cf_term true_term ∥.
+Proof.
+move=> wfΣ Heta.
+have [gdp1 [σ01 [σ11 [r1 [m1 [Hran1 Hr1]]]]]] := ran1.
+have [gdp2 [σ02 [σ12 [r2 [m2 [Hran2 Hr2]]]]]] := ran2.
+refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids) Conv [] cf_term true_term bool_term bool_term
+  _ _ _ _ _ _ _ _ wfΣ masks mono Heta rtbl1 rtbl2 (cf_typed wfΣ) (true_typed wfΣ) _ Hran1 Hran2 _).
+- by reflexivity.
+- inversion Hr1; inversion Hr2; subst.
+  by apply: c3_whd; [constructor | constructor | constructor].
+Qed.
+
+End FourColor.
