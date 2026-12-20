@@ -280,6 +280,10 @@ Definition set_sp (R : regs) (sp : stack) : regs :=
 Definition set_store (R : regs) (σ : store) : regs :=
   mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R) σ.
 
+(** The pending arguments of a state at these registers are on the stack,
+    up to [off] of them ([Dyn.pending]). *)
+Definition rpend (off : nat) (R : regs) : Prop := r_extra R <= #|r_sp R| + off.
+
 Lemma regs_of_at_pc pc R : regs_of (at_pc pc R) = R.
 Proof. by case: R. Qed.
 
@@ -332,6 +336,22 @@ Definition straight (i : instruction) : bool :=
   | Kpush | Kacc _ | Kenvacc _ | Koffsetclosure _ | Kconst _ | Kgetglobal _ | Kpop _ => true
   | _ => false
   end.
+
+(** The straight-line instructions that pop nothing. *)
+Definition grows (i : instruction) : bool :=
+  if i is Kpop _ then false else straight i.
+
+Lemma grows_straight i : grows i -> straight i.
+Proof. by case: i. Qed.
+
+Lemma sexec1_grows ge i R R' off :
+  grows i -> sexec1 ge i R = Some R' -> rpend off R -> rpend off R'.
+Proof.
+case: i => //=; try by move=> *; match goal with H : option_map _ ?o = Some _ |- _ => move: H; case: o => //= ? [<-] end.
+- by move=> _ [<-]; rw /rpend /=; lia.
+- by case=> [n|?|?|?] _ /=; first case: is_immed => //; case=> <-.
+- by move=> ? _ [<-].
+Qed.
 
 (** Equality of registers, up to [accu] when it is dead. *)
 Definition regs_eq (dead : bool) (R0 R : regs) : Prop :=
@@ -386,6 +406,10 @@ Lemma op_add o k o' : opcode_number o' = opcode_number o + k ->
 Proof. by rw /op => ->; lia. Qed.
 
 (** ** Decoding of emitted instructions *)
+
+(** A step of an instruction without dynamic condition, at a state whose
+    decoded instruction is in the context. *)
+Local Ltac gdyn_safe_tac := eapply gdyn_safe; [eassumption|reflexivity|unfold pending, rpend in *; simpl in *; lia].
 
 Section Decode.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z).
@@ -887,14 +911,14 @@ Qed.
 
 (** One fused window of straight-line instructions runs as one machine
     step with the effect [sexec] gives it. *)
-Lemma sl_exec W rest q R R' :
+Lemma sl_exec {off} W rest q R R' :
   (step1 (W ++ rest)).2 = rest -> W <> [] -> forallb straight W ->
-  sexec W R = Some R' ->
+  sexec W R = Some R' -> rpend off R ->
   placed q (emit_code (W ++ rest)) ->
-  exists q', gstar c gd (at_pc (Cpos q) R) (at_pc (Cpos q') R') /\
+  exists q', gstar (off:=off) c gd (at_pc (Cpos q) R) (at_pc (Cpos q') R') /\
              placed q' (emit_code rest).
 Proof.
-move=> Hst HW Hstr Hex; rw emit_code_step.
+move=> Hst HW Hstr Hex Hpd; rw emit_code_step.
 case Es: (step1 (W ++ rest)) Hst => [its r] /= Er; subst r.
 move=> /placed_app [Hits Hrest].
 exists (q + isize its)%Z; split => //.
@@ -906,12 +930,12 @@ case: i Hi => //.
   move=> n _ [<-] /app_eq_r -> Hits; rw /= /nth_val.
   case Hv: nth_error => [[v|]|] //= [<-].
   have [Hd _] := decode_instr (Kacc n) _ q [] erefl erefl ltac:(by rw app_nil_r).
-  by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_acc Hd _; rw /nth_val Hv.
+  by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_acc Hd _; rw /nth_val Hv.
 - (* Kenvacc *)
   move=> n _ [<-] /app_eq_r -> Hits; rw /=.
   case Hv: field => [v|] //= [<-].
   have [Hd _] := decode_instr (Kenvacc n) _ q [] erefl erefl ltac:(by rw app_nil_r).
-  by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_envacc Hd Hv.
+  by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_envacc Hd Hv.
 - (* Kpush *)
   move=> _.
   case: W1 Hstr => [|i2 W2] Hstr.
@@ -930,7 +954,7 @@ case: i Hi => //.
       end; try rw E in HX; lencontra).
     all: case: Es => Eits; subst its; rw /= in Hex; case: Hex => <-.
     all: have [Hd _] := decode_instr Kpush _ q [] erefl erefl ltac:(by rw app_nil_r).
-    all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_push Hd.
+    all: by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_push Hd.
   + move: Hstr => /andP [Hi2 Hstr].
     case: i2 Hi2 => // [n|n||n|n|cst|kn] _ Es Hits Hex; rw /= in Es.
     * (* PUSHACC, PUSHACCMANY *)
@@ -944,7 +968,7 @@ case: i Hi => //.
          have Hvals := sexec_rep_acc_vals n (nb - 1) R R' Hex.
          stepdec (Ipushaccmany n nb).
          apply: gstar_one; last first.
-           eapply dyn_at; first exact: Hd.
+           eapply gdyn_at; [exact: Hd| |exact: Hpd].
            rw /dyn_instr /= (_ : n + 1 - nb = n - (nb - 1)); first lia.
            exact: Hvals.
          to_state; rw He Hx (sexec_store _ _ _ _ Hex).
@@ -955,10 +979,10 @@ case: i Hi => //.
          rw /= in Hex; case: Hex => <-.
          case: (Nat.eqb_spec n 0) => [En|Hn0].
          ++ subst n; move: Hv => /= [<-]; rw /= in Hits; stepdec Ipush.
-            by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_push Hd.
+            by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_push Hd.
          ++ have E0 : (n =? 0) = false by apply/Nat.eqb_neq.
             rw E0 in Hits; have Hd := decode_pushacc_win n q Hn0 Hits.
-            by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushacc Hd _; rw /nth_val Hv.
+            by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pushacc Hd _; rw /nth_val Hv.
     * (* PUSHENVACC, PUSHENVACCMANY *)
       have := push_envacc_chain_suffix n (W2 ++ rest) 1.
       case E: (push_envacc_chain n (W2 ++ rest) 1) Es => [nb c'] Es [Hnb [Hmax HX]].
@@ -973,7 +997,7 @@ case: i Hi => //.
                         = Some R' by rw -HW.
          have [vs [Hv [Hs [Hsp [He Hx]]]]] := sexec_rep_envacc n nb R R' ltac:(lia) Hex.
          stepdec (Ipushenvaccmany (n + 1 - nb) nb).
-         apply: gstar_one; last dyn_safe_tac; to_state; rw Hsp He Hx (sexec_store _ _ _ _ Hex).
+         apply: gstar_one; last gdyn_safe_tac; to_state; rw Hsp He Hx (sexec_store _ _ _ _ Hex).
          apply: SR_pushenvaccmany Hd _ _ _; first lia.
          ++ by rw Nat.add_comm.
          ++ by rw Nat.add_comm.
@@ -982,7 +1006,7 @@ case: i Hi => //.
          case Hv: (field (r_env R) (2 + n)) Hex => [v|] Hex //.
          rw /= in Hex; case: Hex => <-.
          have Hd := decode_pushenvacc_win n q Hits.
-         by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushenvacc Hd Hv.
+         by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pushenvacc Hd Hv.
     * (* Kpush; Kpush *) exfalso; case: Es => _ E; lencontra.
     * (* Kpush; Kpop *) exfalso; case: Es => _ E; lencontra.
     * (* PUSHOFFSETCLOSURE *)
@@ -991,22 +1015,22 @@ case: i Hi => //.
       case Hv: (offset_closure (r_env R) (closure_ofs n)) Hex => [v|] Hex //.
       rw /= in Hex; case: Hex => <-.
       have Hd := decode_pushoffsetclosure_win n q Hits.
-      by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushoffsetclosure Hd Hv.
+      by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pushoffsetclosure Hd Hv.
     * (* PUSHCONST, PUSHGETGLOBAL *)
       case: Es => Eits /app_eq_r EW; subst its W2.
       case: cst Hits Hex => [k|s0|ind|v] Hits Hex.
       { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
         rw /= Hk in Hex; case: Hex => <-.
         have Hd := decode_pushconst_win k q Hk Hits.
-        by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushconst Hd. }
+        by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pushconst Hd. }
       all: rw /= in Hex; case: Hex => <-.
       all: have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
-      all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushgetglobal Hd Hgd.
+      all: by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pushgetglobal Hd Hgd.
     * (* PUSHGETGLOBAL of a constant *)
       case: Es => Eits /app_eq_r EW; subst its W2.
       rw /= in Hex; case: Hex => <-.
       have [id [Hgd Hd]] := decode_pushgetglobal _ q Hits.
-      by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pushgetglobal Hd Hgd.
+      by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pushgetglobal Hd Hgd.
 - (* Kpop *)
   move=> n _.
   case: W1 Hstr => [|i2 W2] Hstr.
@@ -1015,7 +1039,7 @@ case: i Hi => //.
               by [apply: cons_neq | move=> /esym; apply: cons_neq]).
     all: move=> [<-] Hits /=; case Hdr: (drop n (r_sp R)) => [sp|] //= [<-].
     all: have [Hd _] := decode_instr (Kpop n) _ q [] erefl erefl ltac:(by rw app_nil_r).
-    all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_pop Hd Hdr.
+    all: by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pop Hd Hdr.
   + case: i2 Hstr => //= *; exfalso.
     all: match goal with H : (_, _ :: _ ++ ?r) = (_, ?r) |- _ =>
            have := f_equal (fun p => length (snd p)) H; rw /= length_app; lia end.
@@ -1023,22 +1047,22 @@ case: i Hi => //.
   move=> n _ [<-] /app_eq_r -> Hits; rw /=.
   case Hv: offset_closure => [v|] //= [<-].
   have [Hd _] := decode_instr (Koffsetclosure n) _ q [] erefl erefl ltac:(by rw app_nil_r).
-  by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_offsetclosure Hd Hv.
+  by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_offsetclosure Hd Hv.
 - (* Kconst *)
   case=> [k|s0|ind|v] _ [<-] /app_eq_r -> Hits Hex.
   { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
     rw /= Hk in Hex; case: Hex => <-.
     have [Hd _] := decode_instr (Kconst (Const_b0 k)) _ q [] erefl (Hk : instr_ok (Kconst (Const_b0 k)))
                      ltac:(by rw app_nil_r).
-    by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_const Hd. }
+    by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_const Hd. }
   all: rw /= in Hex; case: Hex => <-.
   all: have [id [Hgd Hd]] := decode_getglobal _ q Hits.
-  all: by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_getglobal Hd Hgd.
+  all: by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_getglobal Hd Hgd.
 - (* Kgetglobal *)
   move=> kn _ [<-] /app_eq_r -> Hits Hex.
   rw /= in Hex; case: Hex => <-.
   have [id [Hgd Hd]] := decode_getglobal _ q Hits.
-  by apply: gstar_one; last dyn_safe_tac; to_state; apply: SR_getglobal Hd Hgd.
+  by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_getglobal Hd Hgd.
 Qed.
 
 End Decode.
@@ -1124,7 +1148,7 @@ Qed.
 (** ** States matching symbolic code *)
 
 Section Match.
-Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z).
+Context {off : nat} (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z).
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation sexec1 := (sexec1 ge).
 #[local] Abbreviation sexec := (sexec ge).
@@ -1132,19 +1156,28 @@ Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z).
 (** [matchk k s R]: [s] is at the start of a window of the emitted code
     of [pre ++ k], where [pre] (straight-line) is a proper prefix of that
     window; running [pre] from [s] gives [R], up to [accu] when [k]
-    overwrites it. *)
+    overwrites it. The pending arguments are on the stack in [s] and in
+    [R]. *)
 Definition matchk (k : bytecodes) (s : state) (R : regs) : Prop :=
   exists pre q R0,
     st_pc s = Cpos q /\ placed q (emit_code (pre ++ k)) /\
     (pre <> [] -> exists k1, k = k1 ++ (step1 (pre ++ k)).2 /\ k1 <> []) /\
     forallb straight pre /\
-    sexec pre (regs_of s) = Some R0 /\ regs_eq (is_accu_dead k) R0 R.
+    sexec pre (regs_of s) = Some R0 /\ regs_eq (is_accu_dead k) R0 R /\
+    pending off s /\ rpend off R.
 
-Lemma matchk_at q k R : placed q (emit_code k) -> matchk k (at_pc (Cpos q) R) R.
+Lemma matchk_rpend k s R : matchk k s R -> rpend off R.
+Proof. by move=> [? [? [? [_ [_ [_ [_ [_ [_ [_ ?]]]]]]]]]]. Qed.
+
+Lemma matchk_pending k s R : matchk k s R -> pending off s.
+Proof. by move=> [? [? [? [_ [_ [_ [_ [_ [_ [? _]]]]]]]]]]. Qed.
+
+Lemma matchk_at q k R :
+  placed q (emit_code k) -> rpend off R -> matchk k (at_pc (Cpos q) R) R.
 Proof.
-move=> H; exists [], q, R; rw regs_of_at_pc.
+move=> H Hp; exists [], q, R; rw regs_of_at_pc.
 split => //; split => //; split; first by move=> E; exfalso; apply: E.
-by split => //; split => //; exact: regs_eq_refl.
+by split => //; split => //; split => //; exact: regs_eq_refl.
 Qed.
 
 Lemma regs_eq_false R0 R : regs_eq false R0 R -> R0 = R.
@@ -1170,12 +1203,13 @@ Qed.
 Lemma sexec_one i R : sexec [i] R = sexec1 i R.
 Proof. by rw /=; case: sexec1. Qed.
 
-(** One straight-line symbolic instruction. *)
-Lemma advance i k s R R1 :
-  matchk (i :: k) s R -> straight i -> sexec1 i R = Some R1 ->
-  exists s', gstar c gd s s' /\ matchk k s' R1.
+(** One straight-line symbolic instruction; the pending arguments must be
+    on the stack after it. *)
+Lemma advance_pend i k s R R1 :
+  matchk (i :: k) s R -> straight i -> sexec1 i R = Some R1 -> rpend off R1 ->
+  exists s', gstar (off:=off) c gd s s' /\ matchk k s' R1.
 Proof.
-move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hst [Hse Heq]]]]]]]] Hi Hx.
+move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hst [Hse [Heq [Hps HpR]]]]]]]]]] Hi Hx Hp1.
 have Hx0 := sexec1_upto _ _ _ _ _ Heq Hi Hx.
 have Hse' : sexec (pre ++ [i]) (regs_of s) = Some R1 by rw sexec_app Hse sexec_one.
 have [k1 [Ek Hk1]] : exists k1, i :: k = k1 ++ (step1 (pre ++ i :: k)).2 /\ k1 <> [].
@@ -1189,14 +1223,23 @@ case: k1' Ek => [|i'' k1''] Ek.
 - have Hw : (step1 ((pre ++ [i]) ++ k)).2 = k by rw -app_assoc; exact: esym Ek.
   have [q' [Hstar Hq']] := sl_exec ge c gd lpos (pre ++ [i]) k q (regs_of s) R1 Hw
     ltac:(by case: pre {Hwin Hpl Hst Hse Hse' Hpl' Hw Ek})
-    ltac:(by rw forallb_app Hst /= Hi) Hse' Hpl'.
+    ltac:(by rw forallb_app Hst /= Hi) Hse' Hps Hpl'.
   exists (at_pc (Cpos q') R1); split; last exact: matchk_at.
   by rw -[s]at_pc_regs_of Hpc.
 - exists s; split; first exact: gstar_refl.
   exists (pre ++ [i]), q, R1; split => //; split => //; split.
     by move=> _; exists (i'' :: k1''); rw -app_assoc.
   split; first by rw forallb_app Hst /= Hi.
-  by split => //; exact: regs_eq_refl.
+  by split => //; split => //; exact: regs_eq_refl.
+Qed.
+
+(** An instruction that pops nothing keeps them on the stack. *)
+Lemma advance i k s R R1 :
+  matchk (i :: k) s R -> grows i -> sexec1 i R = Some R1 ->
+  exists s', gstar (off:=off) c gd s s' /\ matchk k s' R1.
+Proof.
+move=> Hm Hi Hx; have Hp := sexec1_grows _ _ _ _ _ Hi Hx (matchk_rpend _ _ _ Hm).
+exact: advance_pend Hm (grows_straight _ Hi) Hx Hp.
 Qed.
 
 (** Instructions that are a window of their own, emitted by [emit_instr]. *)
@@ -1219,7 +1262,7 @@ Lemma matchk_pre_nil i k s R :
   exists q, st_pc s = Cpos q /\ placed q (emit_code (i :: k)) /\
             regs_eq (is_accu_dead (i :: k)) (regs_of s) R.
 Proof.
-move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hst [Hse Heq]]]]]]]] Hf Hj.
+move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hst [Hse [Heq _]]]]]]]]] Hf Hj.
 case: pre Hpl Hwin Hst Hse => [|p pre] Hpl Hwin Hst Hse.
 - by case: Hse => E; subst R0; exists q.
 - exfalso.
@@ -1248,7 +1291,7 @@ move=> H; have [q [Hpc [Hpl Heq]]] := matchk_pre_nil _ _ _ _ H erefl ltac:(discr
 move: Hpl; rw emit_code_step /= => -[Hl Hpl].
 exists q; split => //; split => //.
 have -> : s = at_pc (Cpos q) R by rw -(regs_eq_false _ _ Heq) -Hpc at_pc_regs_of.
-exact: matchk_at.
+exact: matchk_at Hpl (matchk_rpend _ _ _ H).
 Qed.
 
 (** [Kjump] is RETURN, possibly fused with a preceding [Kpop n]. *)
@@ -1258,7 +1301,7 @@ Lemma matchk_jump k s R :
     drop n (st_sp s) = Some (r_sp R) /\ st_accu s = r_accu R /\
     st_env s = r_env R /\ st_extra s = r_extra R.
 Proof.
-move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hst [Hse Heq]]]]]]]].
+move=> [pre [q [R0 [Hpc [Hpl [Hwin [Hst [Hse [Heq _]]]]]]]]].
 have {}Heq := regs_eq_false _ _ Heq; subst R0.
 case: pre Hpl Hwin Hst Hse => [|p pre] Hpl Hwin Hst Hse.
 - case: Hse => <-; exists q, 0.
@@ -1300,7 +1343,7 @@ Lemma matchk_pushfields n k s R fs :
   matchk (Kpushfields n :: k) s R -> fields_from (r_accu R) 0 n = Some fs ->
   exists s', star c gd s s' /\ matchk k s' (set_sp R (map SVal fs ++ r_sp R)).
 Proof.
-move=> H Hfs.
+move=> H Hfs; have Hpd := matchk_rpend _ _ _ H.
 have [q [Hpc [Hpl Heq]]] := matchk_pre_nil _ _ _ _ H erefl ltac:(discriminate).
 have {}Heq := regs_eq_false _ _ Heq.
 have Es : s = at_pc (Cpos q) R by rw -Heq -Hpc at_pc_regs_of.
@@ -1314,7 +1357,7 @@ have Hgen : forall m, step1 (Kpushfields m :: k) = (emit_instr (Kpushfields m), 
   have [Hd Hq] := decode_instr ge c gd lpos (Kpushfields m) _ q _ erefl erefl Hpl.
   exists (at_pc (Cpos (q + isize (emit_instr (Kpushfields m)))) (set_sp R (map SVal fs ++ r_sp R))).
   split; first by apply: star_one; apply: SR_pushfields Hd Hfs'.
-  exact: matchk_at.
+  by apply: matchk_at => //; move: Hpd; rw /rpend /= length_app; lia.
 clear H; case: n Hfs => [|[|n']] Hfs.
 1: by move=> Hpl; apply: (Hgen 0 erefl Hpl Hfs).
 2: by move=> Hpl; apply: (Hgen (S (S n')) erefl Hpl Hfs).
@@ -1330,17 +1373,18 @@ exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
 exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
 split => //; split => //; split.
   by move=> _; apply: accu_dead_window.
-by split => //; split => //; do 3 (split => //); split => //; left.
+split => //; split => //; split; last by move: Hpd; rw /pending /rpend /=; lia.
+by do 3 (split => //); split => //; left.
 Qed.
 
-(** The same, as a run meeting [Dyn.dyn]: [accu] is not a pointer into a
-    block of mutually recursive closures. *)
+(** The same, as a run of the simulation ([Dyn.gstar]): [accu] is not a
+    pointer into a block of mutually recursive closures. *)
 Lemma matchk_pushfields_g n k s R fs :
   matchk (Kpushfields n :: k) s R -> fields_from (r_accu R) 0 n = Some fs ->
   (forall cps e j, r_accu R <> Vinfix cps e j) ->
-  exists s', gstar c gd s s' /\ matchk k s' (set_sp R (map SVal fs ++ r_sp R)).
+  exists s', gstar (off:=off) c gd s s' /\ matchk k s' (set_sp R (map SVal fs ++ r_sp R)).
 Proof.
-move=> H Hfs Hni.
+move=> H Hfs Hni; have Hpd := matchk_rpend _ _ _ H.
 have [q [Hpc [Hpl Heq]]] := matchk_pre_nil _ _ _ _ H erefl ltac:(discriminate).
 have {}Heq := regs_eq_false _ _ Heq.
 have Es : s = at_pc (Cpos q) R by rw -Heq -Hpc at_pc_regs_of.
@@ -1348,13 +1392,13 @@ subst s; move: Hpl; rw emit_code_step.
 have Hgen : forall m, step1 (Kpushfields m :: k) = (emit_instr (Kpushfields m), k) ->
     placed q ((step1 (Kpushfields m :: k)).1 ++ emit_code (step1 (Kpushfields m :: k)).2) ->
     fields_from (r_accu R) 0 m = Some fs ->
-    exists s', gstar c gd (at_pc (Cpos q) R) s' /\
+    exists s', gstar (off:=off) c gd (at_pc (Cpos q) R) s' /\
                matchk k s' (set_sp R (map SVal fs ++ r_sp R)).
   move=> m -> /= Hpl Hfs'.
   have [Hd Hq] := decode_instr ge c gd lpos (Kpushfields m) _ q _ erefl erefl Hpl.
   exists (at_pc (Cpos (q + isize (emit_instr (Kpushfields m)))) (set_sp R (map SVal fs ++ r_sp R))).
-  split; first by apply: gstar_one; [apply: SR_pushfields Hd Hfs'|eapply dyn_at; [exact: Hd|exact: Hni]].
-  exact: matchk_at.
+  split; first by apply: gstar_one; [apply: SR_pushfields Hd Hfs'|eapply gdyn_at; [exact: Hd|exact: Hni|exact: Hpd]].
+  by apply: matchk_at => //; move: Hpd; rw /rpend /= length_app; lia.
 clear H; case: n Hfs => [|[|n']] Hfs.
 1: by move=> Hpl; apply: (Hgen 0 erefl Hpl Hfs).
 2: by move=> Hpl; apply: (Hgen (S (S n')) erefl Hpl Hfs).
@@ -1366,11 +1410,12 @@ move: Hfs; rw /=; case Hf: (field (r_accu R) 0) => [f|] //= [<-].
 have Hdec : decode c (Cpos q) = Some (Igetfield 0, (q + 1)%Z).
   by rw /decode Hw opcode_of_word_op.
 exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
-  by apply: gstar_one; [apply: SR_getfield Hdec (sfield_field _ _ _ _ Hf)|eapply dyn_at; [exact: Hdec|exact: Hni]].
+  by apply: gstar_one; [apply: SR_getfield Hdec (sfield_field _ _ _ _ Hf)|eapply gdyn_at; [exact: Hdec|exact: Hni|exact: Hpd]].
 exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
 split => //; split => //; split.
   by move=> _; apply: accu_dead_window.
-by split => //; split => //; do 3 (split => //); split => //; left.
+split => //; split => //; split; last by move: Hpd; rw /pending /rpend /=; lia.
+by do 3 (split => //); split => //; left.
 Qed.
 
 (** A label inside emitted code is emitted at its position. *)
@@ -1409,6 +1454,43 @@ case Hpf: (match a with Kpushfields 1 => is_accu_dead (A' ++ Klabel l :: B) | _ 
 Qed.
 
 End Match.
+
+(** [pend_core] proves that the pending arguments are on the stack
+    ([pending], [rpend]), or an arithmetic consequence, from the matching
+    relations and the shapes of the stack in the context. *)
+Ltac regs_in H :=
+  unfold pending, rpend in H;
+  cbn [regs_of at_pc set_accu set_sp set_store r_sp r_accu r_env r_extra r_store
+       st_pc st_sp st_accu st_env st_extra st_store frame length app] in H.
+Ltac pend_subst :=
+  repeat match goal with
+  | R := _ : regs |- _ => subst R
+  | s := _ : list _ |- _ => subst s
+  end.
+Ltac pend_core :=
+  pend_subst;
+  try match goal with
+  | |- pending ?off ?s => let s' := eval hnf in s in change (pending off s')
+  end;
+  repeat match goal with
+  | H : matchk _ _ _ _ _ _ _ |- _ =>
+      let H' := fresh in
+      pose proof (matchk_pending _ _ _ _ _ _ _ H) as H'; regs_in H';
+      apply matchk_rpend in H
+  | H : rpend _ _ |- _ => regs_in H
+  | H : r_sp _ = _ |- _ => apply (f_equal (@length _)) in H; regs_in H
+  | H : r_extra _ = _ |- _ => progress regs_in H
+  end;
+  unfold pending, rpend;
+  cbn [regs_of at_pc set_accu set_sp set_store r_sp r_accu r_env r_extra r_store
+       st_pc st_sp st_accu st_env st_extra st_store frame length app];
+  repeat match goal with
+  | H : context [length (?l ++ ?l')] |- _ => rw (length_app l l') in H
+  | H : context [length (map ?f ?l)] |- _ => rw (length_map f l) in H
+  | |- context [length (_ :: _)] => cbn [length]
+  | |- context [length (?l ++ ?l')] => rw (length_app l l')
+  | |- context [length (map ?f ?l)] => rw (length_map f l)
+  end; lia.
 
 (** Every item has a non-negative size; an instruction other than a label
     emits at least one word. *)

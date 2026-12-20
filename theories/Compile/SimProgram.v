@@ -15,7 +15,11 @@
       (SimTyped.v), i.e. assumes only [eval] and well-typedness;
     - [compile_program_safe]: L2 safety, every state the machine reaches
       from the initial state can make a step (it is never stuck), and
-      [run] halts.
+      [run] halts;
+    - [compile_program_dyn], [compile_program_pending]: every such state
+      meets the dynamic conditions of the C handlers ([Dyn.dyn]) and has
+      its pending arguments ([rocq_extra_args]) on the stack, if the
+      initial state has.
 
     Global constants: evaluation reads the table [G] of the compiled
     bodies of the constants, and the theorems assume the linking
@@ -456,9 +460,10 @@ Qed.
     [lpos] agreeing with the program's on its labels: from position 0,
     with the values of the free variables [pg_fv] in the fields of
     [rocq_env] (from field 2), the machine reaches STOP with the value of
-    the term in [accu]. *)
-Theorem compile_program_run_ext ρ v sp a envv x c gd lpos W σ :
-  wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
+    the term in [accu]. [off] bounds the number of initial pending
+    arguments that are not on the stack ([Dyn.pending]). *)
+Theorem compile_program_run_ext off ρ v sp a envv x c gd lpos W σ :
+  x <= #|sp| + off -> wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
   let P := compile_program ge lam in
   prefix (pg_code P) c -> prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
@@ -467,11 +472,12 @@ Theorem compile_program_run_ext ρ v sp a envv x c gd lpos W σ :
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
        vrelW ge c gd lpos ak noslot W v0 w0) ->
-  exists W' w s', wle W W' /\ Dyn.gstar c gd (mkState (Cpos 0) sp a envv x σ) s' /\
+  exists W' w s', wle W W' /\ Dyn.gstar (off:=off) c gd (mkState (Cpos 0) sp a envv x σ) s' /\
     vrelW ge c gd lpos ak noslot W' v w /\
-    store_invW ge c gd lpos ak noslot G W' (st_store s') /\ st_accu s' = w /\ step_rel c gd s' (Halt s').
+    store_invW ge c gd lpos ak noslot G W' (st_store s') /\ st_accu s' = w /\
+    step_rel c gd s' (Halt s') /\ Dyn.pending off s'.
 Proof.
-move=> Hwf Hev.
+move=> Hx Hwf Hev.
 have Hpl := program_placed_ext _ _ _ c gd lpos Hwf.
 rw /compile_program.
 case Em: to_memory Hpl => [code relocs] Hpl /= Hc Hg Hl Hcs Hσ HFV.
@@ -481,11 +487,11 @@ case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st
 move=> /placed_app [Hp0 Hpf] HFV.
 have Hfuns : Sim.Funs ge c gd lpos (cs_funs st) by exists (0 + isize (emit_code (ensure_stack_capacity (cs_max st) code0)))%Z.
 set R := mkRegs sp a envv x σ.
-have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hp0.
+have [s1 [Hs1 Hm1]] := ens_step (off:=off) ge c gd lpos _ _ _ R Hp0 Hx.
 have Hscope := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st #|ρ| Hwf Ecl
   ltac:(by []).
-have Henv : env_relW ge c gd lpos ak noslot W ρ empty_comp_env 0 (List.rev (fv_rev (cs_fv st))) R.
-  split; first by rw /=; lia.
+have Henv : env_relW (off:=off) ge c gd lpos ak noslot W ρ empty_comp_env 0 (List.rev (fv_rev (cs_fv st))) R.
+  split; first by split; [rw /=; lia|exact: Hx].
   split; first by move=> i /= Hi; lia.
   split; first by rw /rec_relW /= => j Hj; lia.
   move=> q j Hq; split; last exact: HFV.
@@ -499,26 +505,27 @@ rw /PostW /= => -[W' [w [s2 [HW [Hs2 [Hvw [Hσ2 Hm2]]]]]]].
 have [q [Eq [Hd _]]] := matchk_dec ge c gd lpos _ _ _ _ Istop Hm2 erefl erefl erefl.
 exists W', w, s2; split => //; split; first by apply: Dyn.gstar_trans Hs1 Hs2.
 split => //; split => //; split; first by rw Eq.
+split; last exact: matchk_pending Hm2.
 by apply: SR_stop; rw Eq; exact: Hd.
 Qed.
 
 
 (** The program alone. *)
-Theorem compile_program_run ρ v sp a envv x W σ :
-  wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
+Theorem compile_program_run off ρ v sp a envv x W σ :
+  x <= #|sp| + off -> wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
   let P := compile_program ge lam in
   const_slotsW ge (pg_code P) (pg_globals P) prog_lpos ak noslot G W ->
   store_invW ge (pg_code P) (pg_globals P) prog_lpos ak noslot G W σ ->
   (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
      exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
        vrelW ge (pg_code P) (pg_globals P) prog_lpos ak noslot W v0 w0) ->
-  exists W' w s', wle W W' /\ Dyn.gstar (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x σ) s' /\
+  exists W' w s', wle W W' /\ Dyn.gstar (off:=off) (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x σ) s' /\
     vrelW ge (pg_code P) (pg_globals P) prog_lpos ak noslot W' v w /\
     store_invW ge (pg_code P) (pg_globals P) prog_lpos ak noslot G W' (st_store s') /\ st_accu s' = w /\
-    step_rel (pg_code P) (pg_globals P) s' (Halt s').
+    step_rel (pg_code P) (pg_globals P) s' (Halt s') /\ Dyn.pending off s'.
 Proof.
-move=> Hwf Hev P Hcs Hσ HFV.
-exact: compile_program_run_ext ρ v sp a envv x _ _ prog_lpos W σ Hwf Hev (prefix_refl _)
+move=> Hx Hwf Hev P Hcs Hσ HFV.
+exact: compile_program_run_ext off ρ v sp a envv x _ _ prog_lpos W σ Hx Hwf Hev (prefix_refl _)
   (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
 Qed.
 
@@ -537,8 +544,8 @@ Theorem compile_program_correct_ext ρ v sp a envv x c gd lpos W σ :
     store_invW ge c gd lpos ak noslot G W' (st_store s') /\ st_accu s' = w /\ step_rel c gd s' (Halt s').
 Proof.
 move=> Hwf Hev P Hc Hg Hl Hcs Hσ HFV.
-have [W' [w [s' [HW [Hs H]]]]] :=
-  compile_program_run_ext ρ v sp a envv x c gd lpos W σ Hwf Hev Hc Hg Hl Hcs Hσ HFV.
+have [W' [w [s' [HW [Hs [Hvw [Hσ' [Ew [Hh _]]]]]]]]] :=
+  compile_program_run_ext x ρ v sp a envv x c gd lpos W σ (Nat.le_add_l _ _) Hwf Hev Hc Hg Hl Hcs Hσ HFV.
 by exists W', w, s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
@@ -576,8 +583,8 @@ Theorem compile_program_dyn_ext ρ v sp a envv x c gd lpos W σ :
   forall s1, star c gd (mkState (Cpos 0) sp a envv x σ) s1 -> Dyn.dyn c s1.
 Proof.
 move=> Hwf Hev P Hc Hg Hl Hcs Hσ HFV.
-have [W' [w [s' [_ [Hs [_ [_ [_ Hh]]]]]]]] :=
-  compile_program_run_ext ρ v sp a envv x c gd lpos W σ Hwf Hev Hc Hg Hl Hcs Hσ HFV.
+have [W' [w [s' [_ [Hs [_ [_ [_ [Hh _]]]]]]]]] :=
+  compile_program_run_ext x ρ v sp a envv x c gd lpos W σ (Nat.le_add_l _ _) Hwf Hev Hc Hg Hl Hcs Hσ HFV.
 exact: Dyn.gstar_halt_dyn Hs Hh.
 Qed.
 
@@ -594,6 +601,43 @@ Theorem compile_program_dyn ρ v sp a envv x W σ :
 Proof.
 move=> Hwf Hev P Hcs Hσ HFV.
 exact: compile_program_dyn_ext ρ v sp a envv x _ _ prog_lpos W σ Hwf Hev
+  (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
+Qed.
+
+(** The pending arguments are on the stack in every state of the run, when
+    they are on it at the start. *)
+Theorem compile_program_pending_ext ρ v sp a envv x c gd lpos W σ :
+  x <= #|sp| -> wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
+  let P := compile_program ge lam in
+  prefix (pg_code P) c -> prefix (pg_globals P) gd ->
+  (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
+  const_slotsW ge c gd lpos ak noslot G W ->
+  store_invW ge c gd lpos ak noslot G W σ ->
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrelW ge c gd lpos ak noslot W v0 w0) ->
+  forall s1, star c gd (mkState (Cpos 0) sp a envv x σ) s1 -> st_extra s1 <= #|st_sp s1|.
+Proof.
+move=> Hx Hwf Hev P Hc Hg Hl Hcs Hσ HFV s1 Hs1.
+have [W' [w [s' [_ [Hs [_ [_ [_ [Hh Hp]]]]]]]]] :=
+  compile_program_run_ext 0 ρ v sp a envv x c gd lpos W σ ltac:(lia) Hwf Hev Hc Hg Hl Hcs Hσ HFV.
+have := Dyn.gstar_halt_pending _ _ _ _ Hs Hh Hp _ Hs1.
+by rw /Dyn.pending Nat.add_0_r.
+Qed.
+
+Theorem compile_program_pending ρ v sp a envv x W σ :
+  x <= #|sp| -> wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
+  let P := compile_program ge lam in
+  const_slotsW ge (pg_code P) (pg_globals P) prog_lpos ak noslot G W ->
+  store_invW ge (pg_code P) (pg_globals P) prog_lpos ak noslot G W σ ->
+  (forall q j, nth_error (pg_fv P) q = Some (FVrel j) ->
+     exists v0 w0, nth_error ρ (j - 1) = Some v0 /\ field envv (2 + q) = Some w0 /\
+       vrelW ge (pg_code P) (pg_globals P) prog_lpos ak noslot W v0 w0) ->
+  forall s1, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x σ) s1 ->
+    st_extra s1 <= #|st_sp s1|.
+Proof.
+move=> Hx Hwf Hev P Hcs Hσ HFV.
+exact: compile_program_pending_ext ρ v sp a envv x _ _ prog_lpos W σ Hx Hwf Hev
   (prefix_refl _) (prefix_refl _) (fun _ _ => erefl) Hcs Hσ HFV.
 Qed.
 

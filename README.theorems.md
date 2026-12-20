@@ -276,12 +276,16 @@ take as assumptions.
     runs that meet no cofixpoint instruction) from the fact that every
     reachable L2 state can step, which the compiler simulation gives for
     compiled well-typed terms.
-  - What L2 safety does not give comes from static analyses of the
-    compiled code: instruction boundaries
+  - What L2 safety does not give comes from two static analyses of the
+    compiled code, instruction boundaries
     ([Machine/CodeBound.v](theories/Machine/CodeBound.v),
-    [Compile/Static.v](theories/Compile/Static.v)), the pending arguments of
-    `rocq_extra_args` ([Machine/Pending.v](theories/Machine/Pending.v)), and
-    stack capacity ([Machine/StackCheck.v](theories/Machine/StackCheck.v)).
+    [Compile/Static.v](theories/Compile/Static.v)) and stack capacity
+    ([Machine/StackCheck.v](theories/Machine/StackCheck.v)), and from the
+    compiler simulation, which shows that the arguments counted by
+    `rocq_extra_args` are on the stack
+    ([`compile_program_pending`](theories/Compile/SimProgram.v)). The
+    boundaries and the arguments are proved for every compiled program; the
+    stack capacity is checked on each program.
   - Stack capacity is a ghost value that the VM's stack checks raise
     ([Machine/Capacity.v](theories/Machine/Capacity.v)), matching the C
     code, which reallocates the stack

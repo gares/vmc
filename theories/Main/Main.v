@@ -131,14 +131,14 @@
       256 free words, as after the [CHECK_STACK(0)] of [rocq_interprete]'s
       entry), the bound [Boundary.prog_small] on the code words,
       [StaticSyn.wf_branches], loaded values with no code pointer into
-      the program ([CodeBound.nocode]), the static check that the pending
-      arguments are on the stack ([Pending.depth_ok], decidable) and a
-      loaded [rocq_extra_args] at most the loaded stack size (which, with
-      the capacity bound [Types.stack_max] of the loop's runs, keeps
-      [rocq_extra_args] in range: [Progress.l2_extra]); the static
-      conditions hold at the instruction boundaries of compiled code
-      (Compile/Static.v), the other dynamic ones on the run of compiled
-      code ([compile_program_dyn], Machine/Dyn.v).
+      the program ([CodeBound.nocode]) and a loaded [rocq_extra_args] at
+      most the loaded stack size (the pending arguments then stay on the
+      stack, [compile_program_pending], which, with the capacity bound
+      [Types.stack_max] of the loop's runs, keeps [rocq_extra_args] in
+      range: [Progress.l2_extra]); the static conditions hold at the
+      instruction boundaries of compiled code (Compile/Static.v), the
+      dynamic ones on the run of compiled code ([compile_program_dyn],
+      Machine/Dyn.v).
     - [Hconv]: the conversion test accepts the results (see the gap).
 
     The atom-key maps [aki] (of [vrel]), the foreign-word maps [fwi] and
@@ -178,7 +178,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOn
   PCUICTyping.
 From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Import Values Machine.
-From VMC.Machine Require StackCheck CodeBound Pending Dyn.
+From VMC.Machine Require StackCheck CodeBound.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect
   ConvLift Conv Ctable CtableSound.
@@ -430,13 +430,13 @@ Qed.
 
 (** The hypothesis of a loop with the cofixpoint handlers
     ([LoopCofix.vm_safe_co], Repr/LoopCofix.v) for one side, up to the
-    stack checks ([StackCheck.stack_ok], [Pending.depth_ok]) and
-    hypotheses on the loaded state: the static part of [Safe.l2_ok] holds
+    stack check ([StackCheck.stack_ok]) and hypotheses on the loaded
+    state: the static part of [Safe.l2_ok] holds
     at the instruction boundaries of compiled code, given
     [Boundary.prog_small], [StaticSyn.wf_branches] and loaded values with
     no code pointer into the program ([CodeBound.nocode]), its other
     dynamic conditions on the run of compiled code
-    ([compile_program_dyn]), the bound on the arguments of a forced
+    ([compile_program_dyn], [compile_program_pending]), the bound on the arguments of a forced
     cofixpoint accumulator ([SliceSafe.co_args_ok]) among them: the loop
     can be called on the loaded program. *)
 Theorem side_pre_co Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
@@ -458,7 +458,6 @@ Theorem side_pre_co Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
-    (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
     (Hx0 : (x <= length sp)%nat) :
   LoopCofix.vm_safe_co (pg_code P) acc_pc gdp cap σ0.
 Proof.
@@ -476,9 +475,8 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
-  move=> s Hs q Hq.
-  apply: (Pending.pending_run _ _ _ _ Hdepth (Pending.dinv_init _ _ _ Hdepth Hnocode erefl Hx0) _ Hs q Hq).
-  move=> t1 Ht1. exact: Dyn.dyn_pam (Hdyn t1 Ht1).
+  move=> s Hs q _.
+  exact: compile_program_pending ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs.
 have Hco := l2_co_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -511,7 +509,6 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hstk : StackCheck.stack_ok (pg_code P) (pg_globals P) = true)
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
-    (Hdepth : Pending.depth_ok (pg_code P) (pg_globals P) = true)
     (Hx0 : (x <= length sp)%nat)
     (Hnocofix : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s ->
        Safe.l2_nocofix_ok (pg_code P) s) :
@@ -531,9 +528,8 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe'
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
-  move=> s Hs q Hq.
-  apply: (Pending.pending_run _ _ _ _ Hdepth (Pending.dinv_init _ _ _ Hdepth Hnocode erefl Hx0) _ Hs q Hq).
-  move=> t1 Ht1. exact: Dyn.dyn_pam (Hdyn t1 Ht1).
+  move=> s Hs q _.
+  exact: compile_program_pending ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs.
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).

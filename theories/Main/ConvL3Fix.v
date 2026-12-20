@@ -138,10 +138,10 @@ have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ Hd.
 rw Htc in Htl; case: Htl => Etc; subst tc.
 set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0 σ.
-have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
+have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _).
 have Hn0 : 0 < #|lbls|.
 { rw Hlen. have : j < #|defs| by apply/nth_error_Some; rw Hd. lia. }
-have Henv : env_relW ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
+have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
 { split; first by rw /=; lia.
   split; first by move=> ? /= /Nat.nlt_0_r.
   split; first by move=> j0 /= /Nat.nlt_0_r.
@@ -150,7 +150,7 @@ have Henv : env_relW ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
   exists v0, w0; split; first by rw /=.
   split=> //. rw /R; cbn [r_env]; rw -Hlen (fixv_field_env lpos ak sl) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
-exact: (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) ρ (lf_type d) Hnw W comp_env_fix_type 0
+exact: (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ (lf_type d) Hnw W comp_env_fix_type 0
   [Kstop] tcode st1 st2 FVT 0 s1 R (wle_refl W) (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns
   cenv_ok_fix_type Hm1 Henv Hσ ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl)
   (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hn Hs1).
@@ -193,8 +193,8 @@ have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ _ Hd.
 rw Htc in Htl; case: Htl => Etc; subst tc.
 set R := mkRegs rest crazy_val (cofix_clos lpos #|defs| l0 fvs tcs lb) 0 σ.
-have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
-have Henv : env_relW ge c gd lpos ak sl W ρ (comp_env_cofix_type #|defs|) 0 FVT R.
+have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _).
+have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ (comp_env_cofix_type #|defs|) 0 FVT R.
 { split; first by rw /=; lia.
   split; first by move=> ? /= /Nat.nlt_0_r.
   split; first by move=> j0 /= /Nat.nlt_0_r.
@@ -206,7 +206,7 @@ have Henv : env_relW ge c gd lpos ak sl W ρ (comp_env_cofix_type #|defs|) 0 FVT
   rw nth_error_app2 E; try lia.
   rw (_ : #|defs| + q - #|defs| = q); try lia.
   by rw nth_error_app1 //; exact: nth_error_Some_length Hw0. }
-exact: (proj1 (back_sl ge c gd lpos ak sl G W Hcs n)) ρ ty Hnw W (comp_env_cofix_type #|defs|) 0
+exact: (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ ty Hnw W (comp_env_cofix_type #|defs|) 0
   [Kstop] tcode st1 st2 FVT 0 s1 R (wle_refl W) (wf_cofix_type _ _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns
   (cenv_ok_cofix_type _) Hm1 Henv Hσ ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl)
   (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hn Hs1).

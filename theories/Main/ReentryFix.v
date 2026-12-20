@@ -80,7 +80,7 @@ Lemma fixtype_reentry_gs ρ defs i lbls tcs FVT fvs j d tc v rest σ :
   nth_error defs j = Some d -> nth_error tcs j = Some tc -> eval_sl sl ρ (lf_type d) v ->
   store_inv W σ ->
   exists W' s', wle W W' /\
-    Dyn.gstar c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ) s' /\
+    Dyn.gstar (off:=0) c gd (fixtype_state tc (fixv lpos lbls fvs tcs (#|defs| - 1)) rest σ) s' /\
     step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
     store_inv W' (st_store s').
 Proof.
@@ -88,10 +88,10 @@ move=> [Hlen [[Hj1 _] [_ Htys]]] Hwf HFV Hd Htc Hev Hσ.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ Hd.
 rw Htc in Htl; case: Htl => ->.
 set R := mkRegs rest crazy_val (fixv lpos lbls fvs tcs (#|defs| - 1)) 0 σ.
-have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
+have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _).
 have Hn : 0 < #|lbls|.
 { rw Hlen. have : j < #|defs| by apply/nth_error_Some; rw Hd. lia. }
-have Henv : env_relW ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
+have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
 { split; first by rw /=; lia.
   split; first by move=> ? /= /Nat.nlt_0_r.
   split; first by move=> j0 /= /Nat.nlt_0_r.
@@ -100,7 +100,7 @@ have Henv : env_relW ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
   exists v0, w0; split; first by rw /=.
   split=> //. rw /R; cbn [r_env]; rw -Hlen (fixv_field_env lpos ak sl) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
-have := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) comp_env_fix_type 0
+have := (proj1 (sim_sl (off:=0) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) comp_env_fix_type 0
   [Kstop] tcode st1 st2 FVT 0 s1 R
   (wf_fix_type _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns cenv_ok_fix_type Hm1 Henv Hσ ltac:(rw /=; lia)
   (tail_ret_none [Kstop] 0 erefl).
@@ -168,7 +168,7 @@ Lemma cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ
   nth_error defs j = Some (ty, bd) -> nth_error tcs j = Some tc -> eval_sl sl ρ ty v ->
   store_inv W σ ->
   exists W' s', wle W W' /\
-    Dyn.gstar c gd (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ) s' /\
+    Dyn.gstar (off:=0) c gd (fixtype_state tc (cofix_clos lpos #|defs| l0 fvs tcs lb) rest σ) s' /\
     step_rel c gd s' (Halt s') /\ vrelW ge c gd lpos ak sl W' v (st_accu s') /\
     store_inv W' (st_store s').
 Proof.
@@ -176,8 +176,8 @@ move=> [Hlen [Hj1 [_ Htys]]] Hwf HFV Hd Htc Hev Hσ.
 have [tl [st1 [tcode [st2 [mx [Htl [Ok1 [[Hpre Hfuns] [Ec Hpl]]]]]]]]] := Htys _ _ _ Hd.
 rw Htc in Htl; case: Htl => ->.
 set R := mkRegs rest crazy_val (cofix_clos lpos #|defs| l0 fvs tcs lb) 0 σ.
-have [s1 [Hs1 Hm1]] := ens_step ge c gd lpos _ _ _ R Hpl.
-have Henv : env_relW ge c gd lpos ak sl W ρ (comp_env_cofix_type #|defs|) 0 FVT R.
+have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _).
+have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ (comp_env_cofix_type #|defs|) 0 FVT R.
 { split; first by rw /=; lia.
   split; first by move=> ? /= /Nat.nlt_0_r.
   split; first by move=> j0 /= /Nat.nlt_0_r.
@@ -189,7 +189,7 @@ have Henv : env_relW ge c gd lpos ak sl W ρ (comp_env_cofix_type #|defs|) 0 FVT
   rw nth_error_app2 E; try lia.
   rw (_ : #|defs| + q - #|defs| = q); try lia.
   by rw nth_error_app1 //; exact: nth_error_Some_length Hw0. }
-have := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W)
+have := (proj1 (sim_sl (off:=0) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W)
   (comp_env_cofix_type #|defs|) 0 [Kstop] tcode st1 st2 FVT 0 s1 R
   (wf_cofix_type _ _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns (cenv_ok_cofix_type _) Hm1 Henv Hσ
   ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl).

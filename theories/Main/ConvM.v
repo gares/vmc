@@ -346,7 +346,7 @@ Lemma cofix_body_reentry_gs ρ k defs i lbls tcs FVT fvs j ty bd lb rels v stop 
   cofix_body_sl G sl (List.rev (fresh k #|defs|) ++ ρ) (ty, bd) v -> stop_at c stop ->
   store_inv W σ ->
   exists W' s', wle W W' /\
-    Dyn.gstar c gd (cofix_body_state lpos stop lb rels fvs tcs rest σ) s' /\
+    Dyn.gstar (off:=0) c gd (cofix_body_state lpos stop lb rels fvs tcs rest σ) s' /\
     Machine.step_rel c gd s' (Machine.Halt s') /\ vrel W' v (Machine.st_accu s') /\ store_inv W' (Machine.st_store s').
 Proof.
 move=> Hcc Hwf HFV Hd Hl Hrels Hcb [q Hq] Hσ.
@@ -376,15 +376,15 @@ inversion Hcb as [ty' bd' ids b Hb Hne|ty' bd' b v' Hb Hev]; subst; clear Hcb.
 - have Hcb : cofix_body_at ge c gd lpos ak sl W1 ρ' #|ids| b lb e ls.
     by exists ρ, defs, j, lbls, FVT, fvs, tcs, ty, bd, ids, (fresh k #|defs|), rels.
   have Hlt : #|@nil value| < #|ids| by case: (ids) Hne => //= *; lia.
-  have [w [s' [Hs [Hvw [Es' Hσ']]]]] := partial_cofix_ret ge c gd lpos ak sl G W1 ρ' #|ids| b lb e ls
+  have [w [s' [Hs [Hvw [Es' Hσ']]]]] := partial_cofix_ret (off:=0) ge c gd lpos ak sl G W1 ρ' #|ids| b lb e ls
     [] [] [] (Values.Cpos stop) val_unit 0 rest e σ1 Hcb (Forall2_nil _) Hlt Hσ1.
   rw /= Nat.sub_0_r in Hvw.
   exists W1, s'; split => //; split; first by rw Hst.
   by rw Es'; split; first by apply: Machine.SR_stop; exact: Hq.
 - have Hcb : cofix_body_at ge c gd lpos ak sl W1 ρ' #|@nil aname| b lb e ls.
     by exists ρ, defs, j, lbls, FVT, fvs, tcs, ty, bd, [], (fresh k #|defs|), rels.
-  have IH := (proj1 (sim_sl ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W1 HW1.
-  have [W2 [w [s' [HW2 [Hs [Hvw [Es' Hσ']]]]]]] := call_cofix_body ge c gd lpos ak sl G W1 ρ' 0 b lb
+  have IH := (proj1 (sim_sl (off:=0) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W1 HW1.
+  have [W2 [w [s' [HW2 [Hs [Hvw [Es' Hσ']]]]]]] := call_cofix_body (off:=0) ge c gd lpos ak sl G W1 ρ' 0 b lb
     e ls [] [] [] (Values.Cpos stop) val_unit 0 rest e v σ1 IH Hcb (Forall2_nil _) erefl
     (fun H => False_ind _ (H erefl)) Hσ1.
   exists W2, s'; split; first exact: wle_trans HW1 HW2.
@@ -436,13 +436,13 @@ have Hcb : cofix_body_at ge c gd lpos ak sl W1 ρ' 0 b lb e ls.
   by exists ρ, defs, j, lbls, FVT, fvs, tcs, ty, bd, [], (fresh k #|defs|), rels;
     do 7 (split => //); split; first by rw length_fresh.
 have [r [FVT' [st [body [st' [s2 [Hs2 [Hcomp [Hok [Hpre [Hfuns [Hcenv [Hwfb [Hm Henv]]]]]]]]]]]]]] :=
-  Sim.cofix_body_pre ge c gd lpos ak sl W1 ρ' 0 b lb e ls [] [] []
+  Sim.cofix_body_pre (off:=0) ge c gd lpos ak sl W1 ρ' 0 b lb e ls [] [] []
     (Values.frame (Values.Cpos stop) val_unit 0 ++ rest) e σ1 Hcb (Forall2_nil _) erefl.
 have Hst : cofix_body_state lpos stop lb rels fvs tcs rest σ =
     at_fun (lpos lb) e (Values.Vref ls :: [] ++ []) (Values.frame (Values.Cpos stop) val_unit 0 ++ rest)
       e σ1 by [].
 rw Hst in Hn.
-exact: (proj1 (SimBack.back_sl ge c gd lpos ak sl G W Hcs n)) ρ' b Hnw W1 r (0 + 1) (cont_cofix 0)
+exact: (proj1 (SimBack.back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ' b Hnw W1 r (0 + 1) (cont_cofix 0)
   body st st' FVT' 1 s2 _ HW1 Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv Hσ1 (Nat.le_0_l _)
   ltac:(by []) (SimBack.shape_none (cont_cofix 0) _ erefl) (SimBack.fin_star _ _ _ _ _ Hn Hs2).
 Qed.
