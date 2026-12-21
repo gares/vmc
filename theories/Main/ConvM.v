@@ -10,7 +10,7 @@
     conversion problem [pb] ([Conv] or [Cumul]) is the first index of
     [conv_val_with], [conv_whd_with], [conv_fun_with] and
     [conv_atom_with], at the places where [Conv.conv_val] has it, and the
-    theorems below hold for every [pb] (their conclusion is [pbη pb],
+    theorems below hold for every [pb] (their conclusion is [pbηp pb],
     Spec/CumulEta.v).
 
     [conv_val_m] instantiates them with an L1 run that the VM can carry
@@ -61,7 +61,7 @@ From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Compile Require SimBack.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice VrelMono Reentry ReentrySwitch ReentryFix Main.
 From VMC.Lambda   Require Import Syntax Translate Optimize Denote OtrInst OptimizeCorrect Eval Conv VmInv Ctable.
@@ -69,6 +69,12 @@ From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** ** Conversion with abstract re-entries *)
 
@@ -97,8 +103,8 @@ with conv_whd_with : conv_pb -> nat -> value -> value -> Prop :=
 | cww_fun pb k ρ1 n1 b1 ρ2 n2 b2 :
     conv_fun_with Conv k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2) ->
     conv_whd_with pb k (Vclos ρ1 n1 b1) (Vclos ρ2 n2 b2)
-| cww_const pb k tag :
-    conv_whd_with pb k (Vint tag) (Vint tag)
+| cww_int pb k i :
+    conv_whd_with pb k (Vint i) (Vint i)
 | cww_block pb k tag vs1 vs2 :
     0 < tag -> conv_args_with k vs1 vs2 ->
     conv_whd_with pb k (Vblock tag vs1) (Vblock tag vs2)
@@ -217,22 +223,28 @@ Scheme conv_val_with_mut := Induction for conv_val_with Sort Prop
     ([ConvL3Read.nest_fields]: the same tag up to 245, and for nested
     blocks the tag in field 0 before the fields). *)
 Lemma conv_whd_with_nest pb k tag1 tag2 vs1 vs2 :
-  0 < tag1 ->
+  0 < tag1 -> (Z.of_nat tag1 < 2 ^ 62)%Z -> (Z.of_nat tag2 < 2 ^ 62)%Z ->
   Nat.min tag1 last_non_constant_constructor_tag = Nat.min tag2 last_non_constant_constructor_tag ->
   conv_args_with k
     (if tag1 <? last_non_constant_constructor_tag then vs1
-     else Vint (tag1 - last_non_constant_constructor_tag) :: vs1)
+     else Vint (tag_int (tag1 - last_non_constant_constructor_tag)) :: vs1)
     (if tag2 <? last_non_constant_constructor_tag then vs2
-     else Vint (tag2 - last_non_constant_constructor_tag) :: vs2) ->
+     else Vint (tag_int (tag2 - last_non_constant_constructor_tag)) :: vs2) ->
   conv_whd_with pb k (Vblock tag1 vs1) (Vblock tag2 vs2).
 Proof.
-move=> H0; rw /last_non_constant_constructor_tag.
+move=> H0 Hb1 Hb2; rw /last_non_constant_constructor_tag.
 case: (Nat.ltb_spec tag1 245) => H1; case: (Nat.ltb_spec tag2 245) => H2 Em Ha; try lia.
 - have Et : tag2 = tag1 by lia.
   by subst tag2; apply: cww_block.
 - inversion Ha as [|? ? ? ? ? Hv Ha']; subst.
   inversion Hv as [? ? ? ? Hw]; subst.
-  have Et : tag2 = tag1 by inversion Hw; subst => //; lia.
+  have Et : tag2 = tag1.
+    have Ei : tag_int (tag1 - 245) = tag_int (tag2 - 245).
+      by inversion Hw; subst; try congruence;
+        match goal with H : is_true (xorb _ _) |- _ => rw /= in H end.
+    have Hb1' : (Z.of_nat (tag1 - 245) < 2 ^ 62)%Z by lia.
+    have Hb2' : (Z.of_nat (tag2 - 245) < 2 ^ 62)%Z by lia.
+    by have := tag_int_inj _ _ (lt_2_62_wB _ Hb1') (lt_2_62_wB _ Hb2') Ei; lia.
   by subst tag2; apply: cww_block.
 Qed.
 
@@ -510,7 +522,7 @@ Definition machine_post (sl : nat -> Prop) (ak : nat -> nat) (acc_pc : Z) (fw : 
     block whose functions are [MAKEACCU] fragments, [Sim.vr_slot]), which
     the application does not inspect ([apply_sl]: the VM relies on typing
     for it). The loop is the one with the cofixpoint handlers
-    ([ModelCofix.vm_step_co]; a run of [Model.vm_step_full] is such a
+    ([ModelInt63.vm_step_pi], which contains [ModelCofix.vm_step_co]; a run of [Model.vm_step_full] is such a
     run, [ModelCofix.rtc_vm_step_full_co]). *)
 Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
   forall sl ak acc_pc fw lam gdp X wf ws stop rest σ0 σ1 r,
@@ -521,7 +533,7 @@ Definition machine_apply (f : value) (vs : list value) (v : value) : Prop :=
     vrelP f wf -> Forall2 vrelP vs ws -> stop_at (pg_code P) stop ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0 (apply_state stop wf ws rest (sn_sto X)) ->
-    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -537,7 +549,7 @@ Definition machine_type (ρ : env) (pt : lambda) (v : value) : Prop :=
     vswitch_of z = Some sw ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0 (type_state sw rest (sn_sto X)) ->
-    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post noslot ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -556,7 +568,7 @@ Definition machine_branch (ρ : env) (brs : lam_branches) (a v : value) : Prop :
     vrelP a warg ->
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0 (branch_state stop popstop sw tc warg rest (sn_sto X)) ->
-    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post noslot ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -625,7 +637,7 @@ Definition machine_fixtype (ρ : env) (t : lambda) (v : value) : Prop :=
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0
       (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest (sn_sto X)) ->
-    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -658,7 +670,7 @@ Definition machine_cofixtype (ρ : env) (t : lambda) (v : value) : Prop :=
     prog_acc acc_pc (pg_code P) -> prog_int32 (pg_code P) ->
     Repr.repr_state acc_pc fw (sn_m X) σ0
       (fixtype_state tc (cofix_clos (prog_lpos ge lam) #|defs| l0 fvs tcs lb) rest (sn_sto X)) ->
-    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -715,7 +727,7 @@ Definition machine_cofix_body (ρ' : env) (d : lambda * lambda) (v : value) : Pr
     repr_gd acc_pc fw (pg_globals P) gdp m0 (Model.st_heap σ0) ->
     Repr.repr_state acc_pc fw m0 σ0
       (cofix_body_state (prog_lpos ge lam) stop lb rels fvs tcs rest (sn_sto X)) ->
-    relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1 ->
+    relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1 ->
     Model.final (pg_code P) σ1 r ->
     machine_post sl ak acc_pc fw lam gdp X (Model.st_heap σ1) r v.
 
@@ -805,7 +817,9 @@ End Machine.
     [Main.vm_conv_sound] with [Hconv] stated on [conv_val_m]. *)
 Section VMConvM.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
@@ -832,18 +846,18 @@ Theorem vm_conv_sound_m pb Γ t1 t2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2,
        eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
        reads Σ ge2 ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
        conv_val_m ge1 Σ pb #|Γ| v1 v2) :
-  ∥ pbη pb Σ Γ t1 t2 ∥.
+  ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound Σ wfΣ Hmk ge1 ge2 Hgdc1 Hgdc2 R HR pb Γ t1 t2 l1 l2
+exact: (vm_conv_sound Σ wfΣ Hmk HPT ge1 ge2 Hgdc1 Hgdc2 R HR pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2 Hprog_acc1 Hprog_acc2
   Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2
@@ -856,7 +870,9 @@ End VMConvM.
 (** [vm_conv_sound_m] for two terms with convertible types ([VmInv.R_vm]). *)
 Section VMConvMTyped.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
 Context (Hmono : mono_inds Σ) (Heta : eta_meta Σ).
@@ -883,18 +899,18 @@ Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv : forall v1 v2 X1 X2,
        eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> eval (ccode Σ) (rel_env #|Γ|) l2 v2 ->
        reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
        reads Σ ge2 ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
        conv_val_m ge1 Σ pb #|Γ| v1 v2) :
-  ∥ pbη pb Σ Γ t1 t2 ∥.
+  ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound_m Σ wfΣ Hmk ge1 ge2 Hgdc1 Hgdc2 (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta) pb Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m Σ wfΣ Hmk HPT ge1 ge2 Hgdc1 Hgdc2 (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta HPT) pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
@@ -902,3 +918,5 @@ exact: (vm_conv_sound_m Σ wfΣ Hmk ge1 ge2 Hgdc1 Hgdc2 (R_vm Σ) (R_vm_vm_inv �
 Qed.
 
 End VMConvMTyped.
+
+End PrimTable.

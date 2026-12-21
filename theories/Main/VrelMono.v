@@ -35,8 +35,8 @@ Variable (W : world).
 
 Lemma slots_code_mono k n cps : slots_code c sl k n cps -> slots_code c sl' k n cps.
 Proof.
-move=> [Hl H]; split => // j Hj; have [p [q [Hp [Hd Hs]]]] := H j Hj.
-by exists p, q; do 2 (split => //); apply: Hsl.
+move=> [Hl H]; split => // j Hj; have [p [q [Hp [Hd [Hs Hb]]]]] := H j Hj.
+by exists p, q; do 2 (split => //); split => //; apply: Hsl.
 Qed.
 
 Fixpoint vrel_mono v w (H : vrelW ge c gd lpos ak sl W v w) {struct H} : vrelW ge c gd lpos ak sl' W v w
@@ -44,7 +44,7 @@ with arel_mono a w (H : arelW ge c gd lpos ak sl W a w) {struct H} : arelW ge c 
 Proof.
 - case: H.
   + by move=> t; apply: vr_int.
-  + move=> t vs ws Hne Hvs; apply: vr_block Hne (F2map _ _ vrel_mono _ _ Hvs).
+  + move=> t vs ws Ht Hne Hvs; apply: vr_block Ht Hne (F2map _ _ vrel_mono _ _ Hvs).
   + move=> ρ n b lbl FVT fvs Hfc Hwf HFV; apply: vr_clos Hfc Hwf _.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
@@ -70,7 +70,7 @@ Proof.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
-  + move=> n cps env j p q Hn Hj Hd; exact: vr_slot (Hsl _ Hn) Hj Hd.
+  + move=> n cps env j p q Hn Hb Hj Hd; exact: vr_slot (Hsl _ Hn) Hb Hj Hd.
   + move=> ρ defs i lbls FVT fvs tcs d ids b l n vs ws k cps Hfc Hwf HFV Hd Hb Hl Hn Hn0 Hws Hs.
     apply: vr_fix_body Hfc Hwf _ Hd Hb Hl Hn Hn0 (F2map _ _ vrel_mono _ _ Hws)
       (slots_code_mono _ _ _ Hs).
@@ -90,7 +90,7 @@ Proof.
   + by move=> s; apply: ar_sort.
   + by move=> ind; apply: ar_ind.
   + by move=> kn; apply: ar_const.
-  + by move=> n Hn; apply: ar_relkey; apply: Hsl.
+  + by move=> n Hn Hb; apply: ar_relkey Hb; apply: Hsl.
   + move=> acc ci ρ pt brs wacc typ sw annot saved envv r sz FV lc lb rest Hacc Hsz Hst Hrec Hfv
       Hpl Hlc Hlb Hsz' Hsc.
     apply: ar_switch (vrel_mono _ _ Hacc) Hsz _ _ _ Hpl Hlc Hlb Hsz' Hsc.
@@ -110,7 +110,7 @@ Proof.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
-  + move=> n acc wacc Hacc; exact: ar_proj (vrel_mono _ _ Hacc).
+  + move=> n acc wacc Hb Hacc; exact: ar_proj Hb (vrel_mono _ _ Hacc).
 Qed.
 
 (** The linking hypothesis ([const_slots]) is monotone too. *)

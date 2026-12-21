@@ -7,23 +7,34 @@
     from two computations of Refine/Load.v: [load_check] (the code, the
     global data and the environment) and [run_check] (the run of the
     abstract machine). The other fields of [vm_ran] are its hypotheses.
+    The run computed is one of the machine with the cofixpoint handlers
+    ([ModelCofix.vm_step_co]); it is one of the machine with the integer
+    handlers too ([ModelInt63.rtc_vm_step_co_pi]).
 
     The state [σ0] and the roots [gdp] of the global data are those that
     [Load.load_mem] computes. *)
+(* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
+Set Warnings "-already-declared-rewrite-hint-db".
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Values Machine.
+From VMC.Machine Require Import PrimInt.
 From VMC.Compile Require Import Emit Bytegen SimCompile Sim SimProgram.
-From VMC.Repr Require Model.
+From VMC.Repr Require Model ModelInt63.
 From VMC.Refine Require Repr Load.
 From VMC.Refine Require Import ConvL3.
 From VMC.Lambda Require Import Translate Optimize Denote Ctable CtableSound VmInv Conv.
 From VMC.Main Require Import Slice ConvL3Read World Top.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Spec Require Import PrimRed.
+Set Warnings "already-declared-rewrite-hint-db".
 
-Section VmRan.
+Section PrimTable.
+Context `{PT : prim_table}.
+
+Section Ran.
 Context {cf : checker_flags} (Σ : global_env_ext) (ge : glob_env) (D : odec).
 
 Lemma store_invW_snap0 c gd lpos ak sl G :
@@ -53,8 +64,11 @@ Theorem vm_ran_load Γ t lam ak acc fw stop popstop envv N fuel s' gdp σ0
 Proof.
 have [σ1 [r [m' [[Hs [Hg HN]] [Hst [Hfin H]]]]]] := Load.load_mem_run _ _ _ fw N _ _ _ _ _ Hload Hrun Hmem.
 exists σ1, r, m'; split; last by [].
-split => //; exists nil, (Values.Vint 0), envv, 0, snap0.
+split => //; last exact: ModelInt63.rtc_vm_step_co_pi.
+exists nil, (Values.Vint 0), envv, 0, snap0.
 by split; last (split; first exact: store_invW_snap0).
 Qed.
 
-End VmRan.
+End Ran.
+
+End PrimTable.

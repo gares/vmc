@@ -43,7 +43,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec PC
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram Progress.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch Main ConvM HaltingTyped ConvL3Read
@@ -54,31 +54,42 @@ From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section VMConvL3Typed.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env) (D : odec).
-Context (Hmono : mono_inds Σ) (Hinv : eta_inv Σ).
+(** The eta inversions for the typing extended with the primitive rules
+    (RewMeta.eta_inv_x). *)
+Context (Hmono : mono_inds Σ) (Hinv : @eta_inv_x prim_rules _ Σ).
 
 (** The value of a well-typed term is ready. *)
 Lemma vready_top Γ t T l v :
   Σ ;;; Γ |- t : T -> vm_lambda_of_term Σ (ccode Σ) t = Some l -> eval (ccode Σ) (rel_env #|Γ|) l v ->
   vready Σ noslot #|Γ| v.
 Proof.
-move=> HT Htrans He.
+move=> HT0 Htrans He.
+pose proof (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ HT0) as HT.
 have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ) (fun _ _ _ H => H) _ _ Htrans.
-have Hwt : wt_in Σ Γ t by apply: wt_in_of; exists T.
-have Ho : is_open_term Γ t := subject_is_open_term (wfΣ := wfΣ) HT.
-have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ) Hmk Γ t l v El He Hwt Ho.
-have Hok' := eval_ok_rel_env Σ wfΣ Hmk Γ t l v El He Hwt Ho.
+have Hwt : wt_in Σ Γ t by apply: wt_in_of; exists T; exact: HT.
+have Ho : is_open_term Γ t := subject_is_open_term (wfΣ := wfΣ) HT0.
+have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ) Hmk HPT Γ t l v El He Hwt Ho.
+pose proof (eval_ok_rel_env Σ wfΣ Hmk HPT (MB := MB) (SR := SR) Γ t l v El He Hwt Ho) as Hok'.
 have Hs : swok (ccode Σ) v.
-  apply: ((eval_ok_swok _ (ccode_consts Σ wfΣ)).1 _ _ _ Hok').
+  apply: ((eval_ok_swok _ (ccode_consts Σ wfΣ HPT)).1 _ _ _ Hok').
     by rw /rel_env forallb_rev swok_fresh.
-  exact: vm_lambda_consts _ _ _ _ Htrans.
-apply: (typed_vready Σ wfΣ) => //; last exact: swok_fixok.
+  exact: vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans.
+apply: (typed_vready Σ wfΣ HPT (MB := MB) (SR := SR)) => //; last exact: swok_fixok.
 exists Γ, t'; split => //; split => //; split; last by move=> m [].
-by exists T; exact: subject_reduction wfΣ HT Hr.
+by exists T; exact: (redp_typing_x (SR := SR) (wfΣ := wfΣ) Σ HPT _ _ _ _ Hr HT).
 Qed.
 
 (** The general statement: the two terms are well typed in [Γ] and the VM
@@ -105,17 +116,17 @@ Theorem vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
-  ∥ pbη pb Σ Γ t1 t2 ∥.
+  ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hmk ge1 ge2
+exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hmk HPT ge1 ge2
   (so_const_gd _ _ _ _ Hside1) (so_const_gd _ _ _ _ Hside2) (R_vm Σ)
-  (R_vm_vm_inv_of_inv Σ wfΣ Hmono Hinv)
+  (R_vm_vm_inv_of_inv_x Σ wfΣ Hmono Hinv HPT)
   pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
   ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
@@ -125,7 +136,7 @@ exact: (vm_conv_sound_m_halting_typed Σ wfΣ Hmk ge1 ge2
   (so_int32 ge1 D _ R1 Hside1) (so_int32 ge2 D _ R2 Hside2) Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2
   (fun v1 v2 X1 X2 He1 He2 Hr1 Hr2 =>
-     conv3_refines_typed Σ wfΣ Hmk ge1 ge2 D R1 R2 Hside1 Hside2 Hrtbl1 Hrtbl2 _ _ _ _ _ _ X1 X2 v1 v2 Hconv3
+     conv3_refines_typed Σ wfΣ Hmk HPT ge1 ge2 D R1 R2 Hside1 Hside2 Hrtbl1 Hrtbl2 _ _ _ _ _ _ X1 X2 v1 v2 Hconv3
        Hr1.1 Hr2.1 Hr1.2 Hr2.2 (vready_top Γ t1 T1 l1 v1 Hty1 Htrans1 He1)
        (vready_top Γ t2 T2 l2 v2 Hty2 Htrans2 He2))).
 Qed.
@@ -152,13 +163,13 @@ Theorem vm_conv_sound_l3_typed' pb Γ t1 t2 T1 T2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
-  ∥ pbη pb Σ Γ t1 t2 ∥.
+  ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
 exact (vm_conv_sound_l3_rvm pb Γ t1 t2 T1 T2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
@@ -191,13 +202,13 @@ Theorem vm_conv_sound_l3_types pb Γ t1 t2 s1 s2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
-  ∥ pbη pb Σ Γ t1 t2 ∥.
+  ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
 exact (vm_conv_sound_l3_rvm pb Γ t1 t2 (tSort s1) (tSort s2) l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
@@ -208,3 +219,5 @@ exact (vm_conv_sound_l3_rvm pb Γ t1 t2 (tSort s1) (tSort s2) l1 l2
 Qed.
 
 End VMConvL3Typed.
+
+End PrimTable.

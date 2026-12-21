@@ -17,7 +17,7 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import -(coercions) base list gmap relations.
 From MetaRocq.Utils Require ReflectEq.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
-From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Model ModelInt63.
 From VMC.Refine Require Import Exec ConvL3.
 From VMC.Test Require Import ConvL3Check.
 Local Open Scope Z_scope.
@@ -37,7 +37,7 @@ Definition run_st (σ : state) : option (heap * word) :=
 Lemma run_st_ok σ h r : run_st σ = Some (h, r) → run3 S σ h r.
 Proof using Type.
   rw /run_st. case E: (exec_run _ _ _ _ σ) => [σ'|] // [<- <-].
-  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ E. by exists σ'.
+  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ E. exists σ'. split=> //. exact: rtc_vm_step_co_pi Hr.
 Qed.
 
 (** The fresh variables of levels [k .. k + m - 1], in new blocks. *)

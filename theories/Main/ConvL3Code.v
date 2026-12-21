@@ -21,6 +21,12 @@ From VMC.Lambda Require Import Syntax Eval Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** ** Opcodes read through [is_op] *)
 
@@ -123,9 +129,10 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       match cs with Const_b0 _ => False | _ => True end) \/
     (forall cs, i = Kconst cs -> exists t, cs = Const_b0 t).
   clear Eg; case: i {Hi} => //; try by (right => ? ?; discriminate).
-  case=> [t|s0|ind|v];
-    [right => cs [<-]; by exists t|left; by eexists|left; by eexists|left; by eexists].
-- subst i; case: cs Hcs {Hi} => // [s0|ind|v] _ /SimEmit.placed_app [Hpl _].
+  case=> [t|s0|ind|v|ui];
+    [right => cs [<-]; by exists t|left; by eexists|left; by eexists|left; by eexists
+    |left; by eexists].
+- subst i; case: cs Hcs {Hi} => // [s0|ind|v|ui] _ /SimEmit.placed_app [Hpl _].
   all: have [id [_ Hd]] := SimEmit.decode_getglobal ge c gd lpos _ _ Hpl.
   all: exact: decode_entry_free Hd _ _ _ _ _ _.
 - case Ecr: (if i is Kclosurerec _ _ _ _ then true else false).
@@ -145,8 +152,9 @@ have [[cs [Ei Hcs]]|Hnc] : (exists cs, i = Kconst cs /\
       (forall n, d <> Machine.Imakeaccu n).
     destruct i; try (by []); try (by discriminate Eg); try (by discriminate Ecc);
       try (eexists; by repeat split).
-    case: c0 Hi Hnc => [k'|s0|ind|v] /= Hk Hnc;
+    case: c0 Hi Hnc => [k'|s0|ind|v|ui] /= Hk Hnc;
       [by eexists; repeat split => //; rw /= ?Hk
+      |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec
       |by case: (Hnc _ erefl) => ? Ec; discriminate Ec].
@@ -412,3 +420,5 @@ inversion Hv; subst; try block_val_absurd.
 Qed.
 
 End Code.
+
+End PrimTable.

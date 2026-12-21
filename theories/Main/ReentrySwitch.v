@@ -28,19 +28,26 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
-From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Import Opcodes Values Machine PrimInt.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice VrelMono Reentry.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
 
 Module L := VMC.Lambda.Eval.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
+
 
 (** ** Running a branch in L1
 
@@ -48,9 +55,9 @@ Module L := VMC.Lambda.Eval.
     branch is the number of fields, as in [ok_case_block]). *)
 Inductive run_switch_ok (G : ctable) (ρ : L.env) (brs : lam_branches) :
     L.value -> L.value -> Prop :=
-| rso_int tag b v :
-    nth_error (constant_branches brs) tag = Some b -> eval_ok G ρ b v ->
-    run_switch_ok G ρ brs (L.Vint tag) v
+| rso_int n b v :
+    nth_error (constant_branches brs) (L.int_tag n) = Some b -> eval_ok G ρ b v ->
+    run_switch_ok G ρ brs (L.Vint n) v
 | rso_block tag vs ids b v :
     0 < tag -> nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
     #|ids| = #|vs| -> eval_ok G (List.rev vs ++ ρ) b v ->
@@ -59,9 +66,9 @@ Inductive run_switch_ok (G : ctable) (ρ : L.env) (brs : lam_branches) :
 (** The same with [eval_sl]: the branch inspects no function slot. *)
 Inductive run_switch_sl (G : ctable) (sl : nat -> Prop) (ρ : L.env) (brs : lam_branches) :
     L.value -> L.value -> Prop :=
-| rss_int tag b v :
-    nth_error (constant_branches brs) tag = Some b -> eval_sl G sl ρ b v ->
-    run_switch_sl G sl ρ brs (L.Vint tag) v
+| rss_int n b v :
+    nth_error (constant_branches brs) (L.int_tag n) = Some b -> eval_sl G sl ρ b v ->
+    run_switch_sl G sl ρ brs (L.Vint n) v
 | rss_block tag vs ids b v :
     0 < tag -> nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) ->
     #|ids| = #|vs| -> eval_sl G sl (List.rev vs ++ ρ) b v ->
@@ -174,7 +181,7 @@ have [typ [p [r [sz [FV [lc [lb [rest' [Etc [_ [Hst [Hrec [Hfv [_ [_ [_ [Hsz Hsc
   arel_switch _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [_ [_ [Htyp _]]]]]]]]]] := Hsc.
 have [st1 [tcode [st2 [mx [Ok1 [[Hpre Hfuns] [Ecomp Hpl]]]]]]] := Htyp.
-move: Hwf => /andP [_ Hwpt].
+move: Hwf => /andP [/andP [_ Hwpt] _].
 set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0 σ.
 have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _).
 have Henv : env_rel ρ r sz FV R := env_rel_saved _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv.
@@ -274,7 +281,7 @@ move=> Har Hz Htc Hstop Hps Hrun Ha Hσ.
 have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hrec [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]]] :=
   arel_switch _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb [Hbb _]]]]]]]]]]]] := Hsc.
-move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb] Hwnb] _].
+move: Hwf => /andP [/andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb] Hwnb] _] _].
 have Etc : tc = tailcall an by move: Htc; rw Ean tailrec_annot => -[<-].
 have [Hd [Htcs [Htbs _]]] := decode_switch ge c gd lpos lc lb _ _
   ltac:(rw Hlb /last_non_constant_constructor_tag; lia)
@@ -312,18 +319,23 @@ have Htr : forall ct k, tail_ret (branch :: ct) = Some k -> k = szb.
   move=> ct k; case: Hmode => [[_ [-> ->]]|[_ [-> _]]] //= [<-] //.
 have Hnp : forall ct, npops (branch :: ct) = 0 by case: Hbr => -> ct.
 have Ha0 : forall ct, add_pop 0 (branch :: ct) = branch :: ct by case: Hbr => -> ct.
-rw Es0 Ecp; case: Hrun Ha => [tag b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev] Ha.
-- (* a constant constructor *)
-  have Ew : warg = Vint (Z.of_nat tag) by inversion Ha.
+rw Es0 Ecp; case: Hrun Ha => [n0 b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev] Ha.
+- (* a constant constructor: its tag is below the number of constant
+     branches, its immediate is the tag *)
+  set tag := L.int_tag n0 in Hb.
+  have Etag : imm_of_int n0 = Z.of_nat tag.
+    by apply: imm_of_int_int_tag; have := nth_error_Some_length Hb; move: Hnc; lia.
+  have Ew : warg = Vint n0 by inversion Ha.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [[Hpre Hfuns] [Hcomp [HA HX]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
   have Hjump : Dyn.gstar (off:=0) c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
     apply: Dyn.gstar_one; last by eapply Dyn.gdyn_at; [exact: Hd|move=> t /=; rw Hrb Ew|rw /Dyn.pending /= Hxb; lia].
-    have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) σ.
+    have -> : Rb = mkRegs (r_sp Rb) (Vint n0) (r_env Rb) (r_extra Rb) σ.
       by case: (Rb) Hrb Ew Hstb => ? ? ? ? ? /= -> -> ->.
     have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
     rw /at_pc /=.
-    apply: SR_switch_int Hd _ (Htcs _ _ Hl); lia.
+    apply: SR_switch_int Hd _ _; first by rw Etag; lia.
+    rw Etag. exact: Htcs _ _ Hl.
   have Hm2 : matchk aux (at_pc (Cpos (lpos l)) Rb) Rb.
     by apply: (branch_at (off:=0) ge c gd lpos (Kswitch lc lb :: A) l X aux p Rb _ HX); [rw /= -HA|rw /rpend Hxb; lia].
   have Hwb : wf_lam #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
@@ -451,7 +463,7 @@ Theorem type_reentry_sl_l3 sl lam gdp X acc ci ρ pt brs wacc z sw v rest σ0 σ
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0 (type_state sw rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
@@ -489,7 +501,7 @@ Theorem branch_reentry_sl_l3 sl lam gdp X acc ci ρ pt brs wacc z sw tc stop pop
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
                (branch_state stop popstop sw tc warg rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
@@ -522,7 +534,7 @@ Theorem type_reentry_l3 lam gdp X acc ci ρ pt brs wacc z sw v rest σ0 σ1 r
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0 (type_state sw rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp noslot X' (Model.st_heap σ1) /\
@@ -547,7 +559,7 @@ Theorem branch_reentry_l3 lam gdp X acc ci ρ pt brs wacc z sw tc stop popstop a
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
                (branch_state stop popstop sw tc warg rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp noslot X' (Model.st_heap σ1) /\
@@ -559,3 +571,5 @@ exact: (branch_reentry_sl_l3 noslot lam gdp X acc ci ρ pt brs wacc z sw tc stop
 Qed.
 
 End SwitchL3.
+
+End PrimTable.

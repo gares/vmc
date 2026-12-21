@@ -21,13 +21,19 @@
 
     As in TopApplicable.v, every hypothesis about the VM, the compiler, the
     loader and the conversion test is proved by computation
-    ([VmCheck.vm_ran_exec_open], [ConvL3Run.conv3_run]), and two hypotheses
-    are left, [wf Σ] and [eta_inv Σ]. The typing of both types follows from
-    [wf Σ]. The environment is used as MetaRocq quotes it: it declares one
-    universe level, [u], and no constraint. WfCheck.v checks that Rocq's
-    kernel accepts it, and SafeApplicable.v proves that the runs start from
-    states that satisfy the precondition of the C loop. *)
+    ([VmCheck.vm_ran_exec_open], [ConvL3Run.conv3_run]), and so is the
+    condition [prim_consts_wf] on the primitive types, registered but not
+    declared ([VmCheck.prims_undeclared_ok]); the empty table of primitive
+    operations agrees with any environment ([VmCheck.no_prims_wf]). Two
+    hypotheses are left, [wf Σ] and [rew_guard prim_rules]. The typing of
+    both types follows from [wf Σ]. The environment is used as MetaRocq
+    quotes it: it declares one universe level, [u], and no constraint.
+    WfCheck.v checks that Rocq's kernel accepts it, and SafeApplicable.v
+    proves that the runs start from states that satisfy the precondition
+    of the C loop. *)
 
+(* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
+Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Template Require Import Loader.
 From MetaRocq.Template Require Ast.
 From MetaRocq.TemplatePCUIC Require Import TemplateToPCUIC.
@@ -36,7 +42,7 @@ From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICReduction PCUICSR PCUICCumulativitySpec
   PCUICUnivSubst PCUICInversion PCUICConversion PCUICValidity PCUICArities PCUICWellScopedCumulativity.
 From Stdlib Require Import ZArith List.
-From VMC.Spec Require Import ConvEta CumulEta EtaInv.
+From VMC.Spec Require Import ConvEta CumulEta EtaInv PrimRed RewRules RewPrim RewMeta EtaDefs.
 From VMC.Compile Require Import Emit FastEmit Bytegen SimCompile Link.
 From VMC.Lambda Require Import Syntax Translate Optimize Denote Ctable VmInv Conv.
 From VMC.Machine Require Import Values Machine.
@@ -45,9 +51,11 @@ From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import ConvL3Read Top Popstop VmCheck.
 From VMC.Test Require ConvL3Check ConvL3Run.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+Set Warnings "already-declared-rewrite-hint-db".
 Import ListNotations.
 
 #[local] Existing Instance default_checker_flags.
+#[local] Existing Instance no_prims.
 
 (** ** The two types *)
 
@@ -258,6 +266,15 @@ Qed.
 Lemma mono : mono_inds Σ.
 Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
+Lemma ctors : ctors_bounded Σ.
+Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma prims : prim_consts_wf Σ.
+Proof. apply: prims_undeclared_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma table : prim_table_wf Σ.
+Proof. exact: no_prims_wf. Qed.
+
 Lemma rtbl1 ci : ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci.
 Proof. by []. Qed.
 
@@ -309,11 +326,13 @@ Qed.
 
 (** ** The theorem *)
 
-Theorem types_sound : wf Σ -> eta_inv Σ -> ∥ pbη Cumul Σ Γ t1 t2 ∥.
+Theorem types_sound : wf Σ -> rew_guard prim_rules ->
+  ∥ pbηp Cumul Σ Γ t1 t2 ∥.
 Proof.
-move=> wfΣ Heta.
+move=> wfΣ HRG.
 exact: (vm_conv_sound Σ ge1 ge2 D Cumul Γ t1 t2 s_types s_types
-  _ _ _ _ _ _ _ _ wfΣ masks mono Heta rtbl1 rtbl2 (t1_typed wfΣ) (t2_typed wfΣ) ran1 ran2 converted).
+  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (t1_typed wfΣ) (t2_typed wfΣ)
+  ran1 ran2 converted).
 Qed.
 
 (** ** The two types are not convertible

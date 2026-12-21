@@ -17,7 +17,7 @@ From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimBack.
 From VMC.Refine Require SimFull SimSwitch.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch ConvL3Read ConvL3Reentry Halting
@@ -26,6 +26,12 @@ From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World VrelMono ReentryBack.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section Back.
 Variables (ge : glob_env) (D : odec).
@@ -45,7 +51,7 @@ Variable (G : ctable).
 Lemma run_final (R : rside) X σ0 σ1 r s0 :
   side_ok ge D G R -> Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) σ0 s0 ->
   rgd ge R X (Model.st_heap σ0) ->
-  relations.rtc (ModelCofix.vm_step_co (rs_prog ge R) (rs_acc R) (rs_gdp R)) σ0 σ1 ->
+  relations.rtc (ModelInt63.vm_step_pi (rs_prog ge R) (rs_acc R) (rs_gdp R)) σ0 σ1 ->
   Model.final (rs_prog ge R) σ1 r ->
   VMC.Refine.Sim.accu_ok (rs_prog ge R) (pg_globals (rs_P ge R)) s0 ->
   exists s', Machine.star (rs_prog ge R) (pg_globals (rs_P ge R)) s0 s' /\
@@ -149,13 +155,14 @@ Lemma back_branch3 (R : rside) sl X h zw sw3 acc ci ρ pt brs xacc xz rt tc k ta
   branch_arg3 D (rs_side ge R) h k (Z.of_nat tag) (Z.of_nat ar) ha a ->
   apply_switch3 (rs_side ge R) ha sw3 tc a h1 r ->
   switch_safe sl ρ brs (branch_arg k tag ar) ->
+  (Z.of_nat tag < 2 ^ 62)%Z ->
   exists w, run_switch_sl sl ρ brs (branch_arg k tag ar) w.
 Proof.
-move=> Hok Har Hz Hrs Hra Hs Hba Has Hsafe.
+move=> Hok Har Hz Hrs Hra Hs Hba Has Hsafe Htag.
 have [typ [swp [an [saved [envv Exz]]]]] := arel_switch_shape ge _ _ _ _ _ _ _ _ _ _ Har; subst xz.
 have [Etc [Ec [Hann [Hsv He]]]] := read_switch_repr _ _ _ _ _ _ _ _ _ _ Hz Hrs.
 have [_ Etc'] := annot_repr _ _ _ _ _ _ _ Hann Hra.
-have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr ge D G _ sl X _ _ _ _ _ _ Hok Hs Hba.
+have [warg [Hsub [Harg Hvarg]]] := branch_arg_repr ge D G _ sl X _ _ _ _ _ _ Hok Hs Hba Htag.
 have Esz := Forall2_length Hsv.
 have [ps [[σ1 [Hrun3 [Hfin Eh]]] Hps]] : exists ps,
     run3 (rs_side ge R) (branch_st (rs_side ge R) sw3 tc ps a ha) h1 r /\
@@ -177,7 +184,7 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (branch_st (rs_side g
     by repeat constructor.
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hsa.
   - constructor => //.
-    do 2 (constructor; first exact: Repr.RInt).
+    do 2 (constructor; first (exact: Repr.RInt || done)).
     by rw app_nil_r; apply/Repr.repr_stack_vals.
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hsa. }
 have Htc : Machine.is_tailrec_switch (value_of_annot an) = Some tc by rw Etc'; exact: tailrec_annot.
@@ -196,3 +203,5 @@ exact: (branch_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs
 Qed.
 
 End Back.
+
+End PrimTable.

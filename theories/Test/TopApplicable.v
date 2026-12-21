@@ -6,14 +6,21 @@
     quoted by MetaRocq with everything that it uses, and to [true]: this is
     what a proof by reflection asks of the VM. Every hypothesis about the
     VM, the compiler, the loader and the conversion test is proved, by
-    computation (Main/VmCheck.v). Two hypotheses are left:
+    computation (Main/VmCheck.v). The table of primitive operations is
+    [no_prims], which has none: it agrees with any environment
+    ([VmCheck.no_prims_wf]). The environments are used as MetaRocq quotes
+    them: they register the primitive types ([int], [float], [string],
+    [array]) but do not declare them, since the programs do not use them,
+    and satisfy [prim_consts_wf] by computation
+    ([VmCheck.prims_undeclared_ok]). Two hypotheses are left:
     - [wf Σ]: MetaRocq takes the guard condition of fixpoints as an axiom
       ([guard_checking]), so it cannot be proved for an environment with
       fixpoints. The typing of both terms follows from it. It is false of
       the environments of [Fix] and [FourColor] as they are quoted, because
       of their universes: [SetUniv.set_levels] corrects them. WfCheck.v
       checks that Rocq's kernel accepts the three environments;
-    - [eta_inv Σ], an assumption of the theorem (Spec/EtaInv.v).
+    - [rew_guard prim_rules], MetaRocq's guard axioms restated for the
+      extended typing (Spec/RewMeta.v), an assumption of the theorem.
 
     Programs: [Ring], the normaliser of the [ring] tactic; [Fix], two
     fixpoints compared under their binders; [FourColor], the reducibility
@@ -30,6 +37,8 @@
     of thousands of words, which the VM computes once
     ([FastEmit.compile_program_fast]). *)
 
+(* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
+Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Template Require Import Loader.
 From MetaRocq.Template Require Ast TemplateMonad.Core.
 From MetaRocq.TemplatePCUIC Require Import TemplateToPCUIC.
@@ -37,7 +46,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICReduction PCUICSR PCUICCumulativitySpec.
 From Stdlib Require Import ZArith Ring_polynom List.
-From VMC.Spec Require Import ConvEta CumulEta EtaInv.
+From VMC.Spec Require Import ConvEta CumulEta EtaInv PrimRed RewRules RewPrim RewMeta EtaDefs.
 From VMC.Compile Require Import Emit FastEmit Bytegen SimCompile Link.
 From VMC.Lambda Require Import Syntax Translate Optimize Denote Ctable VmInv Conv.
 From VMC.Machine Require Import Values Machine.
@@ -48,9 +57,11 @@ From VMC.Test Require ConvL3Check ConvL3Run.
 From VMC.Test Require Import SetUniv.
 From VMC.Test Require Cf001.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+Set Warnings "already-declared-rewrite-hint-db".
 Import ListNotations.
 
 #[local] Existing Instance default_checker_flags.
+#[local] Existing Instance no_prims.
 
 (** ** The normaliser of the [ring] tactic
 
@@ -177,6 +188,15 @@ Qed.
 Lemma mono : mono_inds Σ.
 Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
+Lemma ctors : ctors_bounded Σ.
+Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma prims : prim_consts_wf Σ.
+Proof. apply: prims_undeclared_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma table : prim_table_wf Σ.
+Proof. exact: no_prims_wf. Qed.
+
 Lemma rtbl1 ci : ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci.
 Proof. by []. Qed.
 
@@ -214,13 +234,15 @@ Qed.
 
 (** *** The theorem *)
 
-Theorem ring_sound : wf Σ -> eta_inv Σ -> ∥ pbη Conv Σ [] ring_term true_term ∥.
+Theorem ring_sound : wf Σ -> rew_guard prim_rules ->
+  ∥ pbηp Conv Σ [] ring_term true_term ∥.
 Proof.
-move=> wfΣ Heta.
+move=> wfΣ HRG.
 have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
 have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids []) Conv [] ring_term true_term bool_term bool_term
-  _ _ _ _ _ _ _ _ wfΣ masks mono Heta rtbl1 rtbl2 (ring_typed wfΣ) (true_typed wfΣ) _ Hran1 Hran2 _).
+  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (ring_typed wfΣ) (true_typed wfΣ) _
+  Hran1 Hran2 _).
 - by reflexivity.
 - inversion Hr1; inversion Hr2; subst.
   by apply: c3_whd; [constructor | constructor | constructor].
@@ -390,6 +412,15 @@ Qed.
 Lemma mono : mono_inds Σ.
 Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
+Lemma ctors : ctors_bounded Σ.
+Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma prims : prim_consts_wf Σ.
+Proof. apply: prims_undeclared_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma table : prim_table_wf Σ.
+Proof. exact: no_prims_wf. Qed.
+
 Lemma rtbl1 ci : ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci.
 Proof. by []. Qed.
 
@@ -418,11 +449,13 @@ Qed.
 
 (** *** The theorem *)
 
-Theorem fix_sound : wf Σ -> eta_inv Σ -> ∥ pbη Conv Σ [] f_term g_term ∥.
+Theorem fix_sound : wf Σ -> rew_guard prim_rules ->
+  ∥ pbηp Conv Σ [] f_term g_term ∥.
 Proof.
-move=> wfΣ Heta.
+move=> wfΣ HRG.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids []) Conv [] f_term g_term fun_type fun_type
-  _ _ _ _ _ _ _ _ wfΣ masks mono Heta rtbl1 rtbl2 (f_typed wfΣ) (g_typed wfΣ) _ ran1 ran2 converted).
+  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (f_typed wfΣ) (g_typed wfΣ) _
+  ran1 ran2 converted).
 by reflexivity.
 Qed.
 
@@ -444,7 +477,8 @@ End Fix.
     (127,403 instructions). Most of the others take the VM from a tenth of a
     second to ten seconds, which is too long for the model.
 
-    What is assumed is what [Ring] assumes: [wf Σ] and [eta_inv Σ]. All the
+    What is assumed is what [Ring] assumes: [wf Σ] and
+    [rew_guard prim_rules]. All the
     data of the program are in [Set]: in [Σ], so are the types of the
     parameters of MathComp's functions ([set_levels]). *)
 Module FourColor.
@@ -567,6 +601,15 @@ Qed.
 Lemma mono : mono_inds Σ.
 Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
+Lemma ctors : ctors_bounded Σ.
+Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma prims : prim_consts_wf Σ.
+Proof. apply: prims_undeclared_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma table : prim_table_wf Σ.
+Proof. exact: no_prims_wf. Qed.
+
 Lemma rtbl1 ci : ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci.
 Proof. by []. Qed.
 
@@ -627,13 +670,15 @@ Qed.
 
 (** *** The theorem *)
 
-Theorem cf001_sound : wf Σ -> eta_inv Σ -> ∥ pbη Conv Σ [] cf_term true_term ∥.
+Theorem cf001_sound : wf Σ -> rew_guard prim_rules ->
+  ∥ pbηp Conv Σ [] cf_term true_term ∥.
 Proof.
-move=> wfΣ Heta.
+move=> wfΣ HRG.
 have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
 have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids []) Conv [] cf_term true_term bool_term bool_term
-  _ _ _ _ _ _ _ _ wfΣ masks mono Heta rtbl1 rtbl2 (cf_typed wfΣ) (true_typed wfΣ) _ Hran1 Hran2 _).
+  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (cf_typed wfΣ) (true_typed wfΣ) _
+  Hran1 Hran2 _).
 - by reflexivity.
 - inversion Hr1; inversion Hr2; subst.
   by apply: c3_whd; [constructor | constructor | constructor].

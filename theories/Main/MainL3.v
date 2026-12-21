@@ -33,7 +33,7 @@
     [Hconv] disappears; [Hprog_acc]/[Hprog_int32] are part of [side_ok].
 
     The runs are runs of the machine with the cofixpoint handlers
-    ([ModelCofix.vm_step_co]), from any initial store [stoi] of cofixpoint
+    ([ModelInt63.vm_step_pi]), from any initial store [stoi] of cofixpoint
     cells in a world [Wi] ([store_invW]) at the blocks [mi]; [Hconv3]'s
     words are read in snapshots of the final heaps ([ConvL3Read.rsnap]).
 
@@ -48,7 +48,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta EtaInv.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
 From VMC.Main Require Import Slice Reentry ReentrySwitch Main ConvM ConvL3Read ConvL3Reentry
@@ -59,10 +59,18 @@ From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section VMConvL3.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env) (D : odec).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
@@ -89,17 +97,17 @@ Theorem vm_conv_sound_l3 pb Γ t1 t2 l1 l2
     (Hload2 : Repr.repr_state acc2 fw2 m2 σ02 (Machine.mkState (Values.Cpos 0) sp2 a2 envv2 x2 sto2))
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
-    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (Hready1 : forall v1, eval (ccode Σ) (rel_env #|Γ|) l1 v1 -> conv_ready Σ #|Γ| v1)
     (Hready2 : forall v2, eval (ccode Σ) (rel_env #|Γ|) l2 v2 -> conv_ready Σ #|Γ| v2)
     (Hconv3 : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
                 (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
-  ∥ pbη pb Σ Γ t1 t2 ∥.
+  ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound_m Σ wfΣ Hmk ge1 ge2
+exact: (vm_conv_sound_m Σ wfΣ Hmk HPT ge1 ge2
   (so_const_gd _ _ _ _ Hside1) (so_const_gd _ _ _ _ Hside2) R HR pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
   ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
@@ -114,3 +122,5 @@ exact: (vm_conv_sound_m Σ wfΣ Hmk ge1 ge2
 Qed.
 
 End VMConvL3.
+
+End PrimTable.

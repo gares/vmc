@@ -28,7 +28,7 @@ From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst.
-From VMC.Machine Require Values Machine.
+From VMC.Machine Require Values Machine PrimInt.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
@@ -39,6 +39,12 @@ From VMC.Lambda  Require Import Syntax Eval ConvLift Conv OtrInst OptimizeCorrec
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section Side.
 Context {cf : checker_flags} (Σ : global_env_ext).
@@ -192,6 +198,20 @@ Lemma rtbl_z_cons rt t a rt' :
   exists lt la lrt, rt = (lt, la) :: lrt /\ t = Z.of_nat lt /\ a = Z.of_nat la /\ rt' = rtbl_z lrt.
 Proof. by case: rt => [|[lt la] lrt] //= [-> -> ->]; exists lt, la, lrt. Qed.
 
+(** The reloc table of a ready stuck match fits the VM's immediates: its
+    branches are those of the table ([switch_ready]), which the compiler's
+    checks on the code of the match bound ([ConvL3Reentry.arel_switch_wf]). *)
+Lemma arel_rtbl_fits (R : rside) sl W k acc ci ρ pt brs xa :
+  rs_arel ge R sl W (Aswitch acc ci ρ pt brs) xa -> switch_ready Σ k ci ρ pt brs ->
+  rtbl_fits (Conv.rtbl Σ ci).
+Proof.
+move=> Har [_ [_ [_ [_ Hrb]]]]; have [Hnc [Hnb Har']] := arel_switch_wf ge _ _ _ _ _ _ _ _ _ Har.
+exact: rtbl_fits_brs Hrb Hnc Hnb Har'.
+Qed.
+
+Lemma rtbl_fits_tag rt tag ar : rtbl_fits rt -> In (tag, ar) rt -> (Z.of_nat tag < 2 ^ 62)%Z.
+Proof. by move=> /Forall_forall H /H []. Qed.
+
 End Side.
 
 (** ** The refinement *)
@@ -289,10 +309,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   move=> pb k h1 f1 h2 f2 _ IH X1 X2 v1 v2 Hs1 Hs2 [Hr1 [ρ1 [n1 [b1 E1]]]] [Hr2 [ρ2 [n2 [b2 E2]]]] Hy1 Hy2.
   subst v1 v2; apply: cww_fun; exact: (IH X1 X2).
 - (* cw3_const *)
-  by move=> pb k h1 h2 n X1 X2 v1 v2 _ _ [-> _] [-> _] *; apply: cww_const.
+  move=> pb k h1 h2 n X1 X2 v1 v2 _ _ [i1 [-> E1]] [i2 [-> E2]] *.
+  have -> : i2 = i1 by rw -(PrimInt.int_of_immK i1) -(PrimInt.int_of_immK i2) -E1 -E2.
+  exact: cww_int.
 - (* cw3_block *)
-  move=> pb k h1 h2 tag fs1 fs2 _ IH X1 X2 v1 v2 Hs1 Hs2 [t1 [vs1 [-> [Ht [Et1 Hf1]]]]]
-    [t2 [vs2 [-> [_ [Et2 Hf2]]]]] Hy1 Hy2.
+  move=> pb k h1 h2 tag fs1 fs2 _ IH X1 X2 v1 v2 Hs1 Hs2 [t1 [vs1 [-> [Ht [Hb1 [Et1 Hf1]]]]]]
+    [t2 [vs2 [-> [_ [Hb2 [Et2 Hf2]]]]]] Hy1 Hy2.
   apply: conv_whd_with_nest => //; first by apply: Nat2Z.inj; rw -Et1.
   apply: (IH X1 X2) => //; rw /nest_fields.
   + case: Nat.ltb => /=; first exact: (ready_block Σ _ _ _ Hy1).
@@ -401,8 +423,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   inversion H2 as [|? l2 ? ls2' Hz2 H2']; subst; clear H2.
   case: l1 Hz1 Hy1 => // ci1 ρ1 pt1 brs1 /= [acc1 [xacc1 [xz1 [Har1 Hrz1]]]] /Forall_cons_iff [Hsr1 Hy1].
   case: l2 Hz2 Hy2 => // ci2 ρ2 pt2 brs2 /= [acc2 [xacc2 [xz2 [Har2 Hrz2]]]] /Forall_cons_iff [Hsr2 Hy2].
-  have Er1 := read_annot_rtbl ge1 D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1 Hsw1 Han1.
-  have Er2 := read_annot_rtbl ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Han2.
+  have Hf1 := arel_rtbl_fits Σ ge1 _ _ _ _ _ _ _ _ _ _ Har1 Hsr1.
+  have Hf2 := arel_rtbl_fits Σ ge2 _ _ _ _ _ _ _ _ _ _ Har2 Hsr2.
+  have Er1 := read_annot_rtbl ge1 D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1 Hsw1 Han1
+    ltac:(by rw Hrtbl1).
+  have Er2 := read_annot_rtbl ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Han2
+    ltac:(by rw Hrtbl2).
   rw Hrtbl1 in Er1; rw Hrtbl2 in Er2.
   have Ec : Conv.rtbl Σ ci1 = Conv.rtbl Σ ci2 by apply: rtbl_z_inj; rw -Er1 -Er2.
   have [[vt1' Hev1] [Hvt1 _]] := Hsr1; have [[vt2' Hev2] [Hvt2 _]] := Hsr2.
@@ -442,12 +468,14 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   have [lt [la [lrt' [E [Et [Ea Ert]]]]]] := rtbl_z_cons _ _ _ _ Elrt; subst lrt tag ar.
   have Hin1 : In (lt, la) (Conv.rtbl Σ ci1) by apply: Hin; left.
   have Hin2 : In (lt, la) (Conv.rtbl Σ ci2) by rw -Ec.
-  have [_ [_ [Hex1 Hall1]]] := Hsr1; have [_ [_ [Hex2 Hall2]]] := Hsr2.
+  have [_ [_ [Hex1 [Hall1 _]]]] := Hsr1; have [_ [_ [Hex2 [Hall2 _]]]] := Hsr2.
+  have Htg1 := rtbl_fits_tag _ _ _ (arel_rtbl_fits Σ ge1 _ _ _ _ _ _ _ _ _ _ Har1 Hsr1) Hin1.
+  have Htg2 := rtbl_fits_tag _ _ _ (arel_rtbl_fits Σ ge2 _ _ _ _ _ _ _ _ _ _ Har2 Hsr2) Hin2.
   have [w1 Hw1] := Hex1 _ _ Hin1; have [w2 Hw2] := Hex2 _ _ Hin2.
   have [X1' [_ [Hs1' Hr1]]] := reentry_branch ge1 D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    HR1 Har1 Hrz1 Hsw1 Han1 Hs1 Hb1 Has1 (run_switch_ok_sl _ _ _ _ _ Hw1).
+    HR1 Har1 Hrz1 Hsw1 Han1 Hs1 Hb1 Has1 (run_switch_ok_sl _ _ _ _ _ Hw1) Htg1.
   have [X2' [_ [Hs2' Hr2]]] := reentry_branch ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    HR2 Har2 Hrz2 Hsw2 Han2 Hs2 Hb2 Has2 (run_switch_ok_sl _ _ _ _ _ Hw2).
+    HR2 Har2 Hrz2 Hsw2 Han2 Hs2 Hb2 Has2 (run_switch_ok_sl _ _ _ _ _ Hw2) Htg2.
   apply: (cbw_cons _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ w1 w2).
   + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1).
   + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1).
@@ -482,3 +510,5 @@ Theorem conv3_refines pb k h1 w1 h2 w2 X1 X2 v1 v2 :
 Proof. move=> H; exact: (conv3_refines_all pb k h1 w1 h2 w2 H). Qed.
 
 End Sound.
+
+End PrimTable.
