@@ -1,5 +1,31 @@
 # conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17; cofixpoint pairs and rules 2026-12-18)
 
+## Primitive integers, hybrid and switch 9.3.1, macOS (2026-12-19)
+
+`conv/Int63Pairs.v` runs unchanged: the checker reads an integer as an
+immediate (`WInt`) and compares it as `Vconv` compares `Vconst`; the
+operations (CHECK<OP>INT63) run in the real interpreter during the
+re-entries (upstream's handlers in both variants: the hybrid build has no
+verified handler for them; the `audit` variant would abort on them).
+Command: `scripts/conv3diff.sh -r hybrid` (all files) and
+`scripts/conv3diff.sh -r switch tools/difftest/conv/Int63Pairs.v`: the
+same counts on both variants; the other files give the counts of the
+sections below.
+
+| Corpus | Pairs | CONV: AGREE (conv. / not) | CUMUL: AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked (both problems) |
+|---|---|---|---|---|---|---|---|---|
+| `conv/Int63Pairs.v` | 66 | 66 (51 / 15) | 66 (53 / 13) | 0 | 0 | 0 | **0** | 476 |
+
+4 pairs flagged for each problem: `mixed_true_ill`, `mixed_false_ill`,
+`mixed_eq_ill`, `mixed_computed_ill` (an integer against a constant
+constructor of the same immediate, ill typed): `Vconv` and `conv3` say
+convertible, the standard conversion not; `conv3` has the machine's
+confusion, which the typed refinement of the word-level conversion
+excludes. `alias_applied` (`myadd 1 2` against `3`) agrees here
+(convertible): the words are the real VM's (the model bug it showed was
+in the translation, `Ctable.v`, since fixed: tools/difftest/RESULTS.md). Readers: 228
+integers, 64 accumulators of constants, no reader difference.
+
 ## Cofixpoint rules in the checker, hybrid and switch 9.3.1, macOS (2026-12-18)
 
 The checker `cv` of `theories/Test/ConvL3Check.v` now has the cofixpoint

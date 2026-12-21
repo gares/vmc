@@ -1,4 +1,4 @@
-# difftest results (2026-12-19)
+# difftest results (2026-12-21)
 
 `scripts/difftest.sh` (all of `tools/difftest/corpus/*.v`): the extracted
 compiler model and optimiser against Rocq's `Vmbytegen`/`Vmemitcodes` and
@@ -7,7 +7,8 @@ commit `4ae830a3` of `rocq/`). The results
 are the same as with 9.3.0, the switch's Rocq before the rebuild: the two
 versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 
-**Verdict: 0 DIFF**, for the code and for the optimiser.
+**Verdict: 0 DIFF**, for the code, for the optimiser and for the model's
+own translation (`[translation]`, below).
 
 | Corpus | Terms | EXACT | SKIP | DIFF | optimize: same (changed) | optimize: SKIP | HAZARD |
 |---|---|---|---|---|---|---|---|
@@ -20,7 +21,9 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 | `Proj.v` | 16 | 16 | 0 | **0** | 16 (0) | 0 | 0 |
 | `BigTags.v` | 38 | 38 | 0 | **0** | 38 (1) | 0 | 0 |
 | `CoFix.v` | 62 | 62 | 0 | **0** | 62 (1) | 0 | 0 |
-| **Total** | **358** | **357** | **1** | **0** | 357 (60) | 1 | 9 |
+| `Int63.v` | 79 | 79 | 0 | **0** | 79 (7) | 0 | 0 |
+| `Int63Carry.v` | 31 | 31 | 0 | **0** | 31 (4) | 0 | 0 |
+| **Total** | **468** | **467** | **1** | **0** | 467 (71) | 1 | 9 |
 
 ## The model's own translation of cofixpoints and lets (`[translation]`)
 
@@ -125,6 +128,64 @@ hides any other difference in that term (here `cofix_mutual_redex`).
 | `cofix_type_redex` | outside the fragment | type `(fun T => T) (nat -> stream)`: not syntactic products (`cofix_eta_ok`) |
 
 
+## Primitive integers (`Int63.v`, `Int63Carry.v`, 2026-12-21)
+
+Literals (`Luint`: GETGLOBAL/PUSHGETGLOBAL of a `uint` relocation) and
+the 20 binary operations of `PrimOps.prim_op` (`Lprim`: the arguments,
+then CHECK<OP>INT63 and the slot `global <constant>`), compiled by the
+model from genlambda's lambda term: **79 terms, 79 EXACT, 0 SKIP**
+(`head0`, `addc`, two of the ten other operations, included), optimiser
+79 same (7 changed by the pass). The
+terms: literals (0, 1, 2^62, 2^63-1, in pre-built blocks), each operation
+on literals, the corner cases (division and remainder by zero, shifts by
+0, 62, 63, 64 and 2^63-1, `divs min_int (-1)`), variables, open terms,
+an axiom and a constant as arguments, partial applications
+(`expand_prim`: `add`, `add 1`, as arguments), operations in branches,
+scrutinees, return types, fixpoints, a cofixpoint, projections, lets,
+blocks, an alias of `add` and a `Register Inline` constant.
+
+The model's own translation (`[translation]`: literals quoted as `tPrim`,
+the primitive constants as axioms, the table of primitive operations
+filled from the environment: the constants with a `Primitive op` body and
+the inductive types of `retro_bool`/`retro_cmp`): **78 terms, 76 EXACT,
+1 OK, 1 OUTSIDE, 0 DIFF**.
+
+| Term | Outcome | Why |
+|---|---|---|
+| `lit_block_shared` | OK | Rocq gives the blocks `mkpint 0 1` and `mkptwo T0 T1` one relocation: `Vmvalues.eq_structured_values` (vmvalues.ml:67-71) compares immediates, and the integer 0 and the constructor `T0` are the same immediate. The model gives them two: `Bytecodes.eqb_sconst` has no case `SCuint i, SCint t`. Same listing; harmless (two relocations of the same value). |
+| `inline` | OUTSIDE | a `Register Inline` constant (genlambda unfolds it; MetaRocq has no such flag) |
+| `let_def`, `let_lit` | EXACT | a let-in (`tLetIn`, translated as `Llet`) |
+| `head0`, `addc` | EXACT | two of the ten other operations (`Icheckint63g`) |
+| `alias`, `alias2`, `alias_partial` | EXACT | an alias of a primitive operation, formerly a model bug (below) |
+
+`Int63Carry.v` (the ten other operations: carries, pairs, one or three
+arguments): **31 terms, 31 EXACT**, optimiser 31 same (4 changed);
+translation 31 EXACT.
+
+**Fixed model bug: an alias of a primitive operation.** With
+`Definition myadd := add.`, Rocq does not compile `myadd` as an alias:
+`compile_constant_body` (rocq/kernel/vmbytegen.ml:993-1000) makes
+`BCalias` of a constant body only when the target (after `get_alias`) is
+not `Primitive`; so `myadd` is `BCdefined` (its code is the closure of
+`expand_prim add`), and `myadd 1 2` compiles to
+`GETGLOBAL [uint 2]; PUSHGETGLOBAL [uint 1]; PUSHGETGLOBAL [global myadd]; APPLY2`.
+The model's table (`Ctable.v`, `alias_target`/`ccode`) makes `myadd` an
+alias of `add` (its body is `tConst add []`), so `lambda_of_const`
+(`Translate.v`) gives `Lconst add` applied to the arguments, and the
+code has `[global PrimInt63.add]` instead of `[global myadd]`
+(`myadd2 := myadd` and `myadd 1` likewise). The difference is also
+semantic: the model evaluates `Lconst add` to the accumulator of the axiom
+`add` applied to 1 and 2, which is stuck, where the VM runs `myadd`'s
+closure and computes 3: `convdiff` gives DISAGREE on `alias_applied`
+(`myadd 1 2` against `3`; Vconv and the standard conversion: convertible,
+model: not). Fixed in `Ctable.v`: no alias to a constant of the table
+(`pt_op kn' <> None`), as vmbytegen.ml:997-1000; the three terms are
+EXACT and `alias_applied` AGREEs.
+
+Mutation check: mapping Rocq's `Int63add` to the model's `Int63sub` and
+back (in `vmcdiff.ml`'s `model_prim_op`, not committed) gives 22 DIFF of
+the code and 21 of the translation, every term with `add` or `sub`.
+
 ## SKIP
 
 - **`Lind` with a universe instance, 1 term:** `ind_poly` of `Types.v`.
@@ -218,7 +279,7 @@ verified C.
 ## Conversion difftest (`scripts/convdiff.sh`)
 
 Rocq's `Vconv` against the executable conversion model (`ConvFun.v`), on
-the switch's Rocq 9.3.1 (2026-12-19). Every pair `t1 with t2` is tested for
+the switch's Rocq 9.3.1 (2026-12-21). Every pair `t1 with t2` is tested for
 both conversion problems: CONV (`Vconv.vm_conv_gen CONV` against the model
 with `Conv`) and CUMUL (`t1 <= t2`: `Vconv.vm_conv_gen CUMUL` against the
 model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems.
@@ -234,7 +295,9 @@ CONV:
 | `CumulPairs.v` | 91 | 91 (6, 85; 3) | 0 | 0 | **0** |
 | `BigPairs.v` | 84 | 84 (40, 44; 0) | 0 | 0 | **0** |
 | `CoFixPairs.v` | 53 | 52 (30, 22; 3) | 0 | 1 | **0** |
-| **Total** | **388** | **386** (182, 204; 10) | **1** | **1** | **0** |
+| `Int63Pairs.v` | 66 | 66 (51, 15; 5) | 0 | 0 | **0** |
+| `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
+| **Total** | **482** | **480** (257, 223; 15) | **1** | **1** | **0** |
 
 CUMUL:
 
@@ -247,8 +310,30 @@ CUMUL:
 | `CumulPairs.v` | 91 | 91 (31, 60; 3) | 0 | 0 | **0** |
 | `BigPairs.v` | 84 | 84 (40, 44; 0) | 0 | 0 | **0** |
 | `CoFixPairs.v` | 53 | 52 (31, 21; 3) | 0 | 1 | **0** |
-| **Total** | **388** | **386** (210, 176; 10) | **1** | **1** | **0** |
+| `Int63Pairs.v` | 66 | 66 (53, 13; 5) | 0 | 0 | **0** |
+| `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
+| **Total** | **482** | **480** (287, 193; 15) | **1** | **1** | **0** |
 
+- `Int63CarryPairs.v` (2026-12-20): the ten other operations (carries,
+  pairs, one or three arguments); 28 pairs, CONV and CUMUL: 28 AGREE (24
+  convertible, 4 not), also for the memory-level model (conv3diff).
+  `Int63.v`'s two former SKIPs (`head0`, `addc`) are now EXACT.
+- `Int63Pairs.v` (2026-12-19, with the conversion model in which L1's
+  immediates are one value, `Vint (i : PrimInt63.int)`, for integers and
+  constant constructors alike): 66 pairs; CONV: 66 AGREE (51 convertible,
+  15 not; 5 flagged); CUMUL: 66 AGREE (53, 13; 5 flagged). Flagged: the
+  five ill-typed pairs `mixed_*_ill`. Four of them (`0` against `true`,
+  `1` against `false`, `0` against `Eq`, `ltb 1 2` against `0`) are
+  convertible for Vconv and for the model, which both compare equal
+  immediates (`Vconst`, vconv.ml:91), and not for the standard conversion;
+  typing excludes them. The fifth, `mixed_ne_ill` (`1` against `true`), is
+  rejected by all three. Before the unification, the model kept integers
+  and constant constructors apart and these four pairs were KNOWN;
+  `alias_applied` was a DISAGREE (the alias bug above, fixed). The rest agree: literals against computed literals (every
+  operation, wrap-around, division by zero, large shifts, signed overflow),
+  booleans and comparisons, operations stuck on variables and axioms (`add
+  x 0` is not `x`), eta of partial applications, fixpoints, cofixpoints,
+  projections, integers in types, and cumulativity.
 - The four older files give the same verdicts for CONV as before the
   conversion problem was added. For CUMUL they give the same answers as
   for CONV, except `let_sort_cumul` and `ne_sort_set_univ` of `ConvPairs.v` (`Set` against
