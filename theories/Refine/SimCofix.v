@@ -304,7 +304,7 @@ Section sim_cofix.
     - split=> //=.
       + rw /n. lia.
       + apply: (GC.Forall2_mem_impl _ (λ w, w ∈ RR)).
-        * apply: Forall2_impl; first exact: Hsp'. case=> [v|cp] w //= Hv Hw. exact: T Hw Hv.
+        * apply: Forall2_impl; first exact: Hsp'. case=> [v|cp|xn] w //= Hv Hw; first exact: T Hw Hv. all: exact: Hv.
         * move=> w Hw. apply: Hstk. exact: subseteq_drop _ _ _ Hw.
       + apply: RRef. exact: Hm'_new Hba.
       + apply: T He. rw /RR. apply: list_elem_of_further. exact: list_elem_of_here.
@@ -333,16 +333,16 @@ Section sim_cofix.
              pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hgd Hs Hstep.
       case: Hpc Hstep => [[-> Hf] Hstep|[_ //]]. move: Hstep; dec Hf.
       rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      case: accu Ha => [?|? ?|? ? ?|?|?|?|? ? ?|?|l] Ha; cbn beta iota => //.
+      case: accu Ha => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?] Ha; cbn beta iota => //.
       case En: (Z.to_nat n) => [|[|[|?]]]; cbn beta iota => //.
-      case: sp Hst => [|[a|?] sp] Hst; cbn beta iota => //.
+      case: sp Hst => [|[a|?|?] sp] Hst; cbn beta iota => //.
       case Esa: (set_atom sto l a) => [sto'|] //= [<-].
       have Hl : m !! l = Some b by inversion Ha.
       have [Haw Hsp] : repr_val m h a w ∧ Forall2 (repr_item m h) sp rest by inversion Hst.
       have Hext := repr_ext_set_cell acc_pc fw m h l b (Block t (<[2%nat := w]> fs)) Hl.
       eexists _, m. split; first done. split.
       + split=> //=.
-        * apply: Forall2_impl; first exact: Hsp. case=> [v|cp] u //=. exact: Hext.
+        * apply: Forall2_impl; first exact: Hsp. case=> [v|cp|xn] u //=; first exact: Hext. all: exact: id.
         * exact: Hext.
         * exact: Hext.
         * exact: store_inv_set_atom Hs Hl Hb Esa Haw.
@@ -372,7 +372,7 @@ Section sim_cofix.
       eexists _, m. split; first done. split; last done. split=> //=.
       + constructor; first done. apply: Forall2_app; first by apply/repr_stack_vals.
         constructor; first done. constructor; first exact: He.
-        constructor; [exact: RInt|exact: Hst].
+        constructor; [done|exact: Hst].
       + have := Forall2_length _ _ _ Hargs. rw /= length_drop. lia.
     (* MAKESWITCHBLOCK on an evaluated cofixpoint *)
     - move=> pc stk accu3 env3 x h sofs bm tm fm ba fa r Hsofs -> Hbm Hfm Hba Hfa
@@ -416,7 +416,7 @@ Section sim_cofix.
       eexists _, m. split; first done. split; last done. split=> //=.
       + constructor; first done. apply: Forall2_app; first by apply/repr_stack_vals.
         constructor; first by rw /=; lia. constructor; first exact: He.
-        constructor; [exact: RInt|exact: Hst].
+        constructor; [done|exact: Hst].
       + have := Forall2_length _ _ _ Hargs. rw /= length_drop. lia.
     (* PROJ on an evaluated cofixpoint: back on the PROJ instruction *)
     - move=> pc stk accu3 env3 x h bm fm ba fa r -> Hbm Hfm Hba Hfa

@@ -18,7 +18,12 @@ From VMC.Repr Require Import RulesFix.
 From VMC.Repr Require Import ModelCofix.
 From VMC.Repr Require Import CofixAlloc.
 From VMC.Repr Require Import ModelCofix.
+From VMC.Spec Require Import PrimOps.
+From VMC.Repr Require Import ModelInt63.
+From VMC.Repr Require Import RulesInt63Spec.
+From VMC.Repr Require Import RulesInt63GSpec.
 From VMC.Repr Require Import LoopCofix.
+From VMC.Repr Require Import LoopInt63.
 From VMC.Repr Require Import Rules.
 From VMC.Repr Require Import RulesSlice.
 From VMC.Repr Require Import RulesClosure.
@@ -58,8 +63,8 @@ Section proof_dispatch_6b.
     - repeat liRStep; liShow.
       all: print_typesystem_goal "dispatch_6b" "#0".
     Unshelve. all: unshelve_sidecond; sidecond_hook; prepare_sideconditions; normalize_and_simpl_goal; try solve_goal; unsolved_sidecond_hook.
-    all: try by vm_loop_pre.
-    all: try by vm_loop_post.
+    all: try by vm_loop_pre_pi.
+    all: try by vm_loop_post_pi.
     all: print_sidecondition_goal "dispatch_6b".
     Unshelve. all: try done; try apply: inhabitant; print_remaining_shelved_goal "dispatch_6b".
   Qed.

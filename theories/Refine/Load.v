@@ -48,15 +48,15 @@ Section load.
 
   (** Every value but the cofixpoint cells [Vref] (their blocks are given by
       a store), the pointers [Vinfix cps env i] past the last function of
-      the block, and the OCaml data whose word is not an integer. *)
+      the block or into a block of [2 ^ 31] functions or more, and the OCaml data whose word is not an integer. *)
   Fixpoint plain (v : value) : bool :=
     match v with
     | Vblock _ fs => forallb plain fs
     | Vclos _ _ env => forallb plain env
-    | Vinfix cps env i => (i <? length cps)%nat && forallb plain env
+    | Vinfix cps env i => (i <? length cps)%nat && (Z.of_nat (length cps) <? 2 ^ 31) && forallb plain env
     | Vforeign k => match fw k with WInt _ => true | _ => false end
     | Vref _ => false
-    | Vint _ | Vcode _ | Vretaddr _ | Vcodes _ => true
+    | Vint _ | Vcode _ | Vretaddr _ | Vcodes _ | Vextra _ => true
     end.
 
   Lemma plain_rel_atoms N : forallb plain (map rel_atom (seq 0 N)) = true.
@@ -78,13 +78,14 @@ Section load.
       of [v]. *)
   Fixpoint alloc_val (v : value) (h : gmap blk block) : gmap blk block * word :=
     match v with
-    | Vint n => (h, WInt n)
+    | Vint n => (h, WInt (imm_of_int n))
     | Vblock t fs =>
         let r := alloc_list alloc_val fs h in
         (<[next r.1 := Block t r.2]> r.1, WPtr (next r.1))
     | Vclos cp info env =>
         let r := alloc_list alloc_val env h in
-        (<[next r.1 := Block Closure_tag (WCode (cp_word cp) :: WInt info :: r.2)]> r.1, WPtr (next r.1))
+        (<[next r.1 := Block Closure_tag (WCode (cp_word cp) :: WInt (imm_of_int (int_of_imm info)) :: r.2)]> r.1,
+         WPtr (next r.1))
     | Vcode cp => (<[next h := Block abstract_tag [WCode (cp_word cp)]]> h, WPtr (next h))
     | Vretaddr cp => (h, WRet (cp_word cp))
     | Vforeign k => (h, fw k)
@@ -94,6 +95,7 @@ Section load.
          ptr_word (next r.1) (3 * Z.of_nat i))
     | Vcodes cps => (<[next h := Block abstract_tag (WCode <$> (cp_word <$> cps))]> h, WPtr (next h))
     | Vref _ => (h, WInt 0)
+    | Vextra n => (h, WInt (Z.of_nat n))
     end.
 
   Local Abbreviation repr_val := (repr_val acc_pc fw no_cells).
@@ -138,24 +140,26 @@ Section load.
     { move=> H Hp h bl. have [Hs Hws] := alloc_list_ok _ (allocs_fields _ H Hp) h.
       have Hn := next_subseteq (alloc_list alloc_val vs h).1 bl.
       split; first by transitivity (alloc_list alloc_val vs h).1. exact: repr_vals_weaken Hn Hws. }
-    elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l] /= Hp h.
+    elim/value_ind: v => [n|t fs IH|cp info env IH|cp|cp|k|cps env IH i|cps|l|n] /= Hp h.
     - split=> //. exact: RInt.
     - have [Hs Hws] := Hl _ IH Hp h (Block t (alloc_list alloc_val fs h).2). split=> //.
       apply: RBlock; [exact: lookup_insert_eq|exact: Hws|exact: not_cell_empty].
     - have [Hs Hws] := Hl _ IH Hp h
-        (Block Closure_tag (WCode (cp_word cp) :: WInt info :: (alloc_list alloc_val env h).2)). split=> //.
+        (Block Closure_tag (WCode (cp_word cp) :: WInt (imm_of_int (int_of_imm info)) ::
+           (alloc_list alloc_val env h).2)). split=> //.
       apply: RClos; [exact: lookup_insert_eq|exact: repr_cp_word|exact: Hws|exact: not_cell_empty].
     - split; first exact: next_subseteq.
       apply: RCode; [exact: lookup_insert_eq|exact: repr_cp_word|exact: not_cell_empty].
     - split=> //. apply: RRetaddr. exact: repr_cp_word.
     - split=> //. apply: RForeign. by case: (fw k) Hp.
-    - move: Hp => /andb_prop [/Nat.ltb_lt Hi Henv].
+    - move: Hp => /andb_prop [/andb_prop [/Nat.ltb_lt Hi /Z.ltb_lt Hlen] Henv].
       have [Hs Hws] := Hl _ IH Henv h
         (Block Closure_tag (rec_funs (cp_word <$> cps) ++ (alloc_list alloc_val env h).2)). split=> //.
-      apply: RInfix; [exact: lookup_insert_eq|exact: repr_cp_words|exact: Hws|exact: Hi|exact: not_cell_empty].
+      apply: RInfix; [exact: lookup_insert_eq|exact: repr_cp_words|exact: Hws|exact: Hi|exact: Hlen|exact: not_cell_empty].
     - split; first exact: next_subseteq.
       apply: RCodes; [exact: lookup_insert_eq|exact: repr_cp_words|exact: not_cell_empty].
     - done.
+    - split=> //. exact: RExtra.
   Qed.
 
   (** [rocq_atom_tbl] with [N] entries ([repr_atbl] says that there is
@@ -200,6 +204,8 @@ End load.
 Definition run_side (prog : list Z) (gd : list value) (s : M.state) : Prop :=
   (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
      l2_instr prog gd op p s) ∧
+  (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
+     l2_instr_co prog op p s) ∧
   accu_at prog s.
 
 Section run.
@@ -221,15 +227,16 @@ Section run.
       repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
   Proof.
     move=> Hr Hgd Hst Hhalt. elim: Hst m σ0 Hr Hgd Hhalt => {s0 s'} [s|s1 s2 s3 H12 _ IH] m σ Hr Hgd Hhalt Hok.
-    - have [Hl _] := Hok s (M.star_refl _ _ _).
+    - have [Hl [Hco _]] := Hok s (M.star_refl _ _ _).
       exists σ, (st_accu σ), m. split; first exact: rtc_refl.
       split; last by split; [exact: rs_accu Hr|].
-      exact: (progress_co prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd Hl
-                (M.step_sound _ _ _ _ Hhalt)).
-    - have [Hl Hat] := Hok s1 (M.star_refl _ _ _).
+      exact: (progress_co prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
+                (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) (M.step_sound _ _ _ _ Hhalt)).
+    - have [Hl [Hco Hat]] := Hok s1 (M.star_refl _ _ _).
       have Hstep := M.step_sound _ _ _ _ H12.
       have [op [σ' [Hop Hh]]] :=
-        progress_co prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd Hl Hstep.
+        progress_co prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
+          (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Hstep.
       have Hs : step_co prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
       have [t [m2 [[?] [Hr2 Hgd2]]]] :=
         step_co_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs Hstep Hat.
@@ -267,9 +274,10 @@ Definition rec_argb (v : value) : bool :=
   | _ => false
   end.
 
-(** Decides [l2_instr], in two parts: [l2_statb] depends on the code and
-    the position [p] of the opcode [op] only, [l2_dynb] on the state, and
-    on the code through the operand [arg] at [p + 1] only. *)
+(** Decides [l2_instr] and [l2_instr_co], in two parts: [l2_statb]
+    depends on the code and the position [p] of the opcode [op] only,
+    [l2_dynb] and [l2_codynb] on the state, and on the code through the
+    operand [arg] at [p + 1] only. *)
 Definition l2_statb (prog : list Z) (gd : list value) (op : opcode) (p : Z) : bool :=
   let pc := p + 1 in
   match op with
@@ -298,6 +306,17 @@ Definition l2_statb (prog : list Z) (gd : list value) (op : opcode) (p : Z) : bo
       (2 <=? pc) && (pc + 2 <=? Z.of_nat (length prog)) && opb prog pc (λ rp, rp + 3 <? 2 ^ 31)
   | OFFSETCLOSURE | PUSHOFFSETCLOSURE => opb prog pc (λ n, 3 * n <? 2 ^ 31)
   | MAKEACCU => false
+  | CLOSURECOFIX =>
+      opb prog pc (λ nf, opb prog (pc + 1) (λ nv,
+        (nf + nv + 3 <? 2 ^ 31) &&
+        forallb (λ j, in_code prog (lbl_at prog (pc + 3) j) && in_code prog (lbl_at prog (pc + 3 + nf) j))
+          (seq 0 (Z.to_nat nf))))
+  | CHECKADDINT63 | CHECKSUBINT63 | CHECKMULINT63 | CHECKDIVINT63 | CHECKMODINT63 | CHECKDIVSINT63
+  | CHECKMODSINT63 | CHECKLXORINT63 | CHECKLORINT63 | CHECKLANDINT63 | CHECKLSLINT63 | CHECKLSRINT63
+  | CHECKASRINT63 | CHECKEQINT63 | CHECKLTINT63 | CHECKLEINT63 | CHECKLTSINT63 | CHECKLESINT63
+  | CHECKCOMPAREINT63 | CHECKCOMPARESINT63 | CHECKADDCINT63 | CHECKSUBCINT63 | CHECKADDCARRYCINT63
+  | CHECKSUBCARRYCINT63 | CHECKMULCINT63 | CHECKDIVEUCLINT63 | CHECKDIV21INT63 | CHECKHEAD0INT63
+  | CHECKTAIL0INT63 | CHECKADDMULDIVINT63 => false
   | _ => true
   end.
 
@@ -313,7 +332,7 @@ Definition l2_dynb (op : opcode) (arg : option Z) (s : M.state) : bool :=
   | MAKESWITCHBLOCK => atom_okb s && not_infix (M.st_accu s)
   | GRABREC =>
       match field (M.st_env s) 1 with
-      | Some (Vint ofs) => (- 2 ^ 31 + 2 <=? ofs) && (ofs <? 2 ^ 31)
+      | Some (Vint ofs) => (- 2 ^ 31 + 2 <=? imm_of_int ofs) && (imm_of_int ofs <? 2 ^ 31)
       | _ => true
       end &&
       match arg with
@@ -373,7 +392,7 @@ Proof.
     split; [done|split; [done|split; [by move=> rp /Hop /(_ H3) /Z.ltb_lt|split]]].
     + move=> ofs E. move: H4. by rw E => /andb_prop [/Z.leb_le ? /Z.ltb_lt ?].
     + move=> rp v E /Z.leb_le E1 /Z.leb_le E2 E3. move: H5. rw fetch_operand E E1 E2 E3 /=.
-      case: v {E3} => [n|t [|f fs]|cp info env|?|?|?|? ? ?|?|?] //=.
+      case: v {E3} => [n|t [|f fs]|cp info env|?|?|?|? ? ?|?|?|?] //=.
       * move=> _. left. by exists n.
       * move=> /andb_prop [/Z.leb_le ? /Z.ltb_lt ?]. right. left. by exists t, f, fs.
       * move=> _. right. right. by exists cp, info, env.
@@ -400,6 +419,47 @@ Proof.
     + move=> tofs sofs sz /Hop /(_ H) H1 /Hop /(_ H1) H2 /Hop /(_ H2).
       by move/andb_prop => [/andb_prop [/in_code_ok ? /in_code_ok ?] /Z.leb_le ?].
     + move=> an E a Ea. move: Hn. rw E Ea. exact: not_infix_ok.
+Qed.
+
+(** The arguments of a forced cofixpoint accumulator ([l2_instr_co]). *)
+Definition co_argsb (s : M.state) : bool :=
+  match sfield (M.st_store s) (M.st_accu s) 2 with
+  | Some atom =>
+      match tag_of atom with
+      | Some t =>
+          if t =? atom_cofix_tag then
+            match accu_args (M.st_store s) (M.st_accu s) with
+            | Some args => Z.of_nat (length args) <=? 2 ^ 31 - 2
+            | None => true
+            end
+          else true
+      | None => true
+      end
+  | None => true
+  end.
+
+Definition l2_codynb (op : opcode) (s : M.state) : bool :=
+  match op with MAKESWITCHBLOCK | PROJ => co_argsb s | _ => true end.
+
+Lemma co_argsb_ok s : co_argsb s = true →
+  ∀ atom args, sfield (M.st_store s) (M.st_accu s) 2 = Some atom →
+    tag_of atom = Some atom_cofix_tag → accu_args (M.st_store s) (M.st_accu s) = Some args →
+    Z.of_nat (length args) ≤ 2 ^ 31 - 2.
+Proof. rw /co_argsb => + atom args E Et Ea. rw E Et Z.eqb_refl Ea. by move/Z.leb_le. Qed.
+
+Lemma l2_instr_cob_ok prog gd op p s :
+  l2_statb prog gd op p = true → l2_codynb op s = true → l2_instr_co prog op p s.
+Proof.
+  rw /l2_statb /l2_codynb /l2_instr_co; cbv zeta. case: op => //=.
+  all: try by move=> _; exact: co_argsb_ok.
+  (* CLOSURECOFIX *)
+  move=> H _ nf nv st Enf Env _.
+  have /= H1 := opb_ok _ _ _ _ H Enf. have /= /andb_prop [/Z.ltb_lt ? Hj] := opb_ok _ _ _ _ H1 Env.
+  split=> // j Hlt.
+  move/forallb_forall: Hj => /(_ j) Hj.
+  have /Hj /andb_prop [/in_code_ok ? /in_code_ok ?] : List.In j (seq 0 (Z.to_nat nf))
+    by apply/in_seq; lia.
+  by split.
 Qed.
 
 (** Decides [accu_env_ok]. *)
@@ -560,7 +620,7 @@ Definition step_check (T : gmap Z entry) (prog : list Z) (gd : list value) (s : 
   | Cpos p =>
       match T !! p with
       | Some e =>
-          if l2_dynb (en_op e) (en_arg e) s &&
+          if l2_dynb (en_op e) (en_arg e) s && l2_codynb (en_op e) s &&
              match en_instr e with M.Iaccumulate => accu_envb (M.st_env s) | _ => true end
           then M.exec prog gd (en_instr e) (en_next e) s else None
       | None => None
@@ -573,15 +633,20 @@ Lemma step_check_ok prog gd s o : step_check (code_table prog gd) prog gd s = So
   run_side prog gd s ∧ M.step prog gd s = Some o.
 Proof.
   rw /step_check /run_side /accu_at /M.step. case Epc: (M.st_pc s) => [p|]; last first.
-  { case Ha: accu_envb => // Hx. split; last exact: Hx. split=> // p _. exact: accu_envb_ok. }
+  { case Ha: accu_envb => // Hx. split; last exact: Hx.
+    split=> //. split=> // p _. exact: accu_envb_ok. }
   case Ee: lookup => [e|] //. move: (code_table_ok _ _ _ _ Ee) => {Ee}.
   rw /entry_at. case Ef: M.fetch => [w|] //. case Eo: M.opcode_of_word => [op|] //.
   case Ed: M.decode => [[i q]|] //. case Es: l2_statb => // -[<-] /=.
-  case Hd: l2_dynb => //=. case Ha: (match i with M.Iaccumulate => _ | _ => _ end) => // ->.
-  split=> //. split.
-  - move=> op' p' [<-] Hop. have ? : op' = op.
-    { move: Ef Eo. rw fetch_operand Hop => -[<-]. by rw opcode_of_word_number => -[]. }
-    subst op'. exact: l2_instrb_ok.
+  case Hd: l2_dynb => //=. case Hcd: l2_codynb => //=.
+  case Ha: (match i with M.Iaccumulate => _ | _ => _ end) => // ->.
+  have Eop op' p' : Cpos p = Cpos p' → operand prog p' = Some (Z.of_nat (opcode_number op')) →
+      op' = op ∧ p' = p.
+  { move=> [<-] Hop. split=> //.
+    move: Ef Eo. rw fetch_operand Hop => -[<-]. by rw opcode_of_word_number => -[]. }
+  split=> //. split; [|split].
+  - move=> op' p' /Eop H /H [-> ->]. exact: l2_instrb_ok.
+  - move=> op' p' /Eop H /H [-> ->]. exact: l2_instr_cob_ok.
   - move=> q' [Ei _]. subst i. exact: accu_envb_ok.
 Qed.
 

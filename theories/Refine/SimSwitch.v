@@ -24,7 +24,8 @@
     - [gd_tailcall]: field 1 of a global datum is never a foreign value.
       MAKESWITCHBLOCK reads [Is_tailrec_switch(annot)], the word comparison
       [Field(annot, 1) == Val_true]; L2 decides it on values
-      ([Machine.is_tailrec_switch]: true exactly on [Vint 1]). A foreign
+      ([Machine.is_tailrec_switch]: true exactly on [Vint 1], stuck on a
+      saved count [Vextra n], whose word [WInt n] the C would compare). A foreign
       value is a word [fw k] the VM never inspects, which could be the
       word [Val_int(1)]: then the two would disagree. The VM relies on the
       annotation being an [annot_switch] record, whose field 1 is the
@@ -163,7 +164,7 @@ Section sim_switch.
     repr_val m h (rel_atom n) w.
   Proof using Type.
     move=> [_ [N HN]] Eat Hba Hw. rw Eat in HN.
-    inversion HN as [| |t fs b ws Hb Hfs| | | | | | |]; subst.
+    inversion HN as [| |t fs b ws Hb Hfs| | | | | | | |]; subst.
     rw Hba in Hb. case: Hb => Eabl; subst abl. simpl in Hw.
     have [u Hu] : is_Some (map rel_atom (seq 0 N) !! n).
     { apply/lookup_lt_is_Some. rw (Forall2_length _ _ _ Hfs). exact: lookup_lt_Some Hw. }
@@ -180,7 +181,7 @@ Section sim_switch.
   Proof.
     move=> Hsi Hv Hb.
     inversion Hv as [|t|t fs b' ws Hb' _ _|cp info env b' c ws Hb' _ _ _|k Hk|cp b' c Hb' _ _|
-                    |cps env i b' cs ws Hb' _ _ _ _|cps b' cs Hb' _ _|l b' Hl]; subst;
+                    |cps env i b' cs ws Hb' _ _ _ _ _|cps b' cs Hb' _ _|l b' Hl|]; subst;
       try (rw Hb' in Hb; case: Hb => <-); rw /M.is_accu.
     - done.
     - done.
@@ -201,7 +202,7 @@ Section sim_switch.
   Proof.
     move=> Hsi.
     case=> [n|t0|tg fs b ws Hb _ _|cp info env b c ws Hb _ _ _|k Hk|cp b c Hb _ _|cp c _
-           |cps env i b cs ws Hb _ _ _ _|cps b cs Hb _ _|l b Hl] /=;
+           |cps env i b cs ws Hb _ _ _ _ _|cps b cs Hb _ _|l b Hl|n] /=;
       rw ?Hb /=; try congruence.
     - by move=> [<-] [<-].
     - rw /ptr_word. case_bool_decide => /=; rw ?Hb /=; try congruence.
@@ -213,17 +214,24 @@ Section sim_switch.
     Forall2 (repr_item m h) sp ws → Forall2 (repr_val m h) (map M.item_value sp) ws.
   Proof.
     elim=> [|i w sp' ws' Hi _ IH] /=; constructor => //.
-    case: i Hi => [v Hv|cp]; first exact Hv.
-    case: w => // c Hc. by constructor.
+    case: i Hi => [v Hv|cp|n]; first exact Hv.
+    - case: w => // c Hc. by constructor.
+    - case: w => // x ->. exact: RExtra.
   Qed.
 
   (** [Is_tailrec_switch] at both levels. *)
-  Lemma saved_ofs_repr {m} h u f1 :
-    repr_val m h u f1 → (∀ k, u ≠ Vforeign k) →
-    saved_ofs f1 = if (if u is Vint n then n =? 1 else false) then 0%nat else 3%nat.
+  Lemma saved_ofs_repr {m} h u f1 tc :
+    repr_val m h u f1 → (∀ k, u ≠ Vforeign k) → M.tailrec_field u = Some tc →
+    saved_ofs f1 = if tc then 0%nat else 3%nat.
   Proof.
-    case=> //= [k _ Hk|cps env i b cs ws _ _ _ _]; first by case: (Hk k).
-    rw /ptr_word. by case_bool_decide.
+    move=> Hr; case: Hr => [n|t|t fs b ws _ _ _|cp info env b c ws _ _ _ _|k _|cp b c _ _ _|cp c _
+             |cps env i b cs ws _ _ _ _ _ _|cps b cs _ _ _|l b _|n] Hk //= [<-] //;
+      try by rw /ptr_word; case_bool_decide.
+    - case En: (PrimInt63.eqb n 1).
+      + by move/Uint63.eqb_spec: En => ->.
+      + case: Z.eqb_spec => // E. have E1 : n = 1%uint63 by apply: imm_of_int_inj.
+        by move/Uint63.eqb_spec: E1; rw En.
+    - by case: (Hk k).
   Qed.
 
   Lemma save_stack_repr {m} h st a stk n sv h1 a2 sp saved2 :
@@ -238,7 +246,8 @@ Section sim_switch.
       rw /M.saved_stack /M.is_tailrec_switch.
       case Ef: (field a2 1) => [u|] //=.
       have Hu := field_repr' _ _ _ _ _ _ _ Ha Hba Hf1 Ef.
-      have Hofs := saved_ofs_repr _ _ _ Hu (λ k E, Hnf k (eq_trans Ef (f_equal Some E))).
+      case Etc: M.tailrec_field => [tc|] //=.
+      have Hofs := saved_ofs_repr _ _ _ _ Hu (λ k E, Hnf k (eq_trans Ef (f_equal Some E))) Etc.
       case Es: M.slice => [ws|] // [<-]. case: (slice_inv _ _ _ _ Es) => -> _.
       rw -Hofs.
       apply: RBlock; first exact: lookup_insert_eq.
@@ -434,7 +443,11 @@ Section sim_switch.
         rw /proj_atom. apply: RBlock; [| |exact: Nca].
         * rw lookup_insert_ne; last by move=> E; apply: Nab; rw E.
           rw lookup_insert_eq. reflexivity.
-        * rw Z2Nat.id //. constructor; first exact: RInt.
+        * constructor.
+          { have Hb31 := Sim.operand_int32 _ prog_int32 _ _ Hn.
+            have Hv := repr_val_nat acc_pc fw m (<[bc := Block Closure_tag [WCode acc_pc; WInt 2; WPtr ba]]>
+                         (<[ba := Block Atom_proj_tag [WInt n; WPtr bm]]> h)) (Z.to_nat n) ltac:(lia).
+            by rw Z2Nat.id in Hv. }
           constructor; [exact: repr_val_weaken Hsub Ha|done].
       + exact: repr_val_weaken Hsub He.
       + exact: store_inv_weaken Hsub Hsi.

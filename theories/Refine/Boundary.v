@@ -53,7 +53,7 @@ Definition l2_dyn (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Prop :=
       (∀ cps env i, M.st_accu s ≠ Vinfix cps env i) ∧
       (∀ t, tag_of (M.st_accu s) = Some t → 0 ≤ t < 256)
   | GRABREC =>
-      (∀ ofs, field (M.st_env s) 1 = Some (Vint ofs) → - 2 ^ 31 + 2 ≤ ofs < 2 ^ 31) ∧
+      (∀ ofs, field (M.st_env s) 1 = Some (Vint ofs) → - 2 ^ 31 + 2 ≤ imm_of_int ofs < 2 ^ 31) ∧
       (∀ rp v, operand prog pc = Some rp → 0 ≤ rp → rp ≤ Z.of_nat (M.st_extra s) →
          M.nth_val (M.st_sp s) (Z.to_nat rp) = Some v →
          (∃ n, v = Vint n) ∨ (∃ t f fs, v = Vblock t (f :: fs) ∧ 0 ≤ t < 256) ∨
@@ -204,7 +204,7 @@ by have := proj1 (Forall_lookup _ _) Hs _ _ Hl.
 Qed.
 
 Lemma rec_field_info n e j :
-  (j < n)%nat → rec_field n e (3 * j + 1) = Some (Vint (Z.of_nat ((n - j) * 3 - 1))).
+  (j < n)%nat → rec_field n e (3 * j + 1) = Some (Vint (int_of_nat ((n - j) * 3 - 1))).
 Proof.
 move=> Hj. rw /rec_field.
 have -> : (3 * j + 1 <? 3 * n - 1)%nat = true by apply/Nat.ltb_lt; lia.
@@ -239,7 +239,7 @@ all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|
   case E: M.fetch_count => [n|] // [<- _] /= [[cps [e [j [q [Ee [Hj Hq]]]]]] Hsh].
   split.
   + move=> ofs. rw Ee /= rec_field_info // => -[<-].
-    have := small_fetch' _ _ Hq. lia.
+    have := small_fetch' _ _ Hq => Hb. rw imm_of_int_nat; lia.
   + move=> rp v Hrp Hr0 Hrx Hv.
     have Hn : rp = Z.of_nat n.
     { move: E. rw /M.fetch_count fetch_operand Hrp /=. case: Z.ltb_spec => // ? [<-]. lia. }

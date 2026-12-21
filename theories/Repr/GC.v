@@ -119,7 +119,7 @@ Section restrict.
   Proof.
     move=> HR Hw H. move: H Hw.
     elim/repr_val_ind' => [n|t|t fs b ws Hb _ IH Hn|cp info env b c ws Hb Hc _ IH Hn|k Hk|cp b c Hb Hc Hn|cp c Hc
-                          |cps env i b cs ws Hb Hc _ IH Hi Hn|cps b cs Hb Hc Hn|l b Hl] Hw.
+                          |cps env i b cs ws Hb Hc _ IH Hi Hl Hn|cps b cs Hb Hc Hn|l b Hl|n] Hw.
     - by constructor.
     - by constructor.
     - have HbR : b ∈ R by exact: Hw.
@@ -141,6 +141,7 @@ Section restrict.
       move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. apply/elem_of_app. by right.
     - apply: RCodes => //; last exact: not_cell_restrict. apply/restrict_lookup. split=> //. exact: Hw.
     - apply: RRef. apply/restrict_locs_lookup. split=> //. exact: Hw.
+    - by constructor.
   Qed.
 
   (** The cells whose block is kept still hold what the store says: their
@@ -168,7 +169,7 @@ Section restrict.
     move=> HR Hroots [Hpc Hst Ha He Hx Hs]. split=> //=.
     - apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)).
       + apply: Forall2_impl; first exact: Hst.
-        case=> [v|cp] w /= Hi Hw; last done.
+        case=> [v|cp|x] w /= Hi Hw; [|done|done].
         exact: repr_val_restrict.
       + move=> w Hw b ?. apply: (Hroots w) => //. by right; right; apply/elem_of_app; left.
     - apply: repr_val_restrict => // b Hb. apply: (Hroots (st_accu σ)) => //. rw /roots. by left.

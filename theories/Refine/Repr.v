@@ -3,11 +3,16 @@
     [repr_state σ s]: the L3 state [σ] (Repr/Model.v: logical blocks, words)
     represents the L2 state [s] (Machine/Machine.v: abstract values).
 
-    - Values ([repr_val h v w]): [Vint n] is [WInt n]; a [Vblock t []] is the
+    - Values ([repr_val h v w]): [Vint i] is [WInt (imm_of_int i)], the
+      word read signed ([Long_val]: L3's [WInt n] is the word [2n + 1]);
+      a [Vblock t []] is the
       static atom [WAtom t] (MAKEBLOCK 0); a [Vblock t fs] is a pointer to a
       heap block of tag [t] whose fields represent [fs]; a [Vclos cp info env]
       (accumulators included) is a pointer to a block
-      [Closure_tag | WCode c | WInt info | env...] with [c] representing [cp];
+      [Closure_tag | WCode c | WInt info' | env...] with [c] representing
+      [cp], where [info'] is the signed reading of the immediate
+      [int_of_imm info] that L2 reads in field 1 ([info'] is [info] in the
+      range of [Long_val], e.g. the [Val_int(2)] of every closure);
       a [Vforeign k] is the word [fw k] of the foreign table [fw], kept by the
       OCaml side (the VM never inspects it, so its block, if any, is not
       described, except that it is not a closure: [fgn_ok]); a bytecode wrapper [Vcode cp] is, as built by
@@ -15,8 +20,9 @@
       Code_val(accu) = typlbl]), a pointer to a block
       [Abstract_tag | WCode c] with [c] representing [cp]; a return address
       [Vretaddr cp] copied from the stack into a block is the stack word
-      itself, [WRet c]; a pointer [Vinfix cps env i] to the function [i] of a
-      block of mutually recursive closures (CLOSUREREC) is [ptr_word b (3i)]
+      itself, [WRet c]; the saved count [Vextra n] of a frame copied into
+      a block is, as the stack item [SExtra n], the word [WInt n]; a pointer [Vinfix cps env i] to the function
+      [i] of a block of mutually recursive closures (CLOSUREREC) is [ptr_word b (3i)]
       (a pointer to field [3i] of the block [b], [WPtr b] for [i = 0]), where
       the block is [Closure_tag | rec_funs cs | env...] with [cs]
       representing [cps]; a type vector [Vcodes cps] is a pointer to a
@@ -24,7 +30,9 @@
     - Code pointers ([repr_cp]): [Cpos p] is [p]; the static [accumulate]
       code, which L3 does not distinguish, is a fixed position [acc_pc] of
       the bytecode holding ACCUMULATE (hypothesis of Refine/Sim.v).
-    - Stack: word by word; a return address [SRetAddr cp] is [WRet c].
+    - Stack: word by word; a return address [SRetAddr cp] is [WRet c]; the
+      saved count of extra arguments [SExtra n] of a frame is [WInt n]
+      (Machine/Values.v).
     - [rocq_extra_args]: [Z.of_nat].
     - Cofixpoint accumulators ([Vref l], a cell of the store of L2): a
       pointer to the heap block
@@ -108,13 +116,13 @@ Section repr.
   Qed.
 
   Inductive repr_val (m : locmap) (h : gmap blk block) : value → word → Prop :=
-  | RInt n : repr_val m h (Vint n) (WInt n)
+  | RInt i : repr_val m h (Vint i) (WInt (imm_of_int i))
   | RAtom t : repr_val m h (Vblock t []) (WAtom t)
   | RBlock t fs b ws :
       h !! b = Some (Block t ws) → Forall2 (repr_val m h) fs ws → not_cell m b →
       repr_val m h (Vblock t fs) (WPtr b)
   | RClos cp info env b c ws :
-      h !! b = Some (Block Closure_tag (WCode c :: WInt info :: ws)) →
+      h !! b = Some (Block Closure_tag (WCode c :: WInt (imm_of_int (int_of_imm info)) :: ws)) →
       repr_cp cp c → Forall2 (repr_val m h) env ws → not_cell m b →
       repr_val m h (Vclos cp info env) (WPtr b)
   | RForeign k : fgn_ok m h (fw k) → repr_val m h (Vforeign k) (fw k)
@@ -125,6 +133,7 @@ Section repr.
   | RInfix cps env i b cs ws :
       h !! b = Some (Block Closure_tag (rec_funs cs ++ ws)) →
       Forall2 repr_cp cps cs → Forall2 (repr_val m h) env ws → (i < length cps)%nat →
+      Z.of_nat (length cps) < 2 ^ 31 →
       not_cell m b →
       repr_val m h (Vinfix cps env i) (ptr_word b (3 * Z.of_nat i))
   | RCodes cps b cs :
@@ -133,18 +142,43 @@ Section repr.
       repr_val m h (Vcodes cps) (WPtr b)
   (* A cofixpoint accumulator: the block of its cell. Its contents are
      given by [store_inv] below. *)
-  | RRef l b : m !! l = Some b → repr_val m h (Vref l) (WPtr b).
+  | RRef l b : m !! l = Some b → repr_val m h (Vref l) (WPtr b)
+  (* The saved count of a frame copied into a block (MAKESWITCHBLOCK): the
+     word [Val_long(n)] of the stack item [SExtra n]. *)
+  | RExtra n : repr_val m h (Vextra n) (WInt (Z.of_nat n)).
+
+  (** An immediate built from a word in the range of [Long_val]
+      ([Val_long n], e.g. a constant of the code). *)
+  Lemma repr_val_imm m h n : - 2 ^ 62 ≤ n ≤ 2 ^ 62 - 1 → repr_val m h (Vint (int_of_imm n)) (WInt n).
+  Proof. move=> H. rw -{2}(imm_of_intK n H). constructor. Qed.
+
+  (** A closure whose info word is in the range of [Long_val] (e.g. the
+      [Val_int(2)] of every closure the handlers build). *)
+  Lemma repr_clos m h cp info env b c ws :
+    h !! b = Some (Block Closure_tag (WCode c :: WInt info :: ws)) →
+    tagged_min ≤ info ≤ tagged_max →
+    repr_cp cp c → Forall2 (repr_val m h) env ws → not_cell m b →
+    repr_val m h (Vclos cp info env) (WPtr b).
+  Proof.
+    move=> Hb Hi. rw -(imm_of_intK info) in Hb; first by move: Hi; rw /tagged_min /tagged_max.
+    exact: RClos.
+  Qed.
+
+  (** An immediate counting something ([Val_long] of a [nat]). *)
+  Lemma repr_val_nat m h n : Z.of_nat n ≤ 2 ^ 62 - 1 →
+    repr_val m h (Vint (int_of_nat n)) (WInt (Z.of_nat n)).
+  Proof. move=> H. rw -[X in WInt X](imm_of_int_nat n H). constructor. Qed.
 
   (** Induction principle with the induction hypothesis on the fields. *)
   Section ind.
     Context (m : locmap) (h : gmap blk block) (P : value → word → Prop).
-    Hypothesis HInt : ∀ n, P (Vint n) (WInt n).
+    Hypothesis HInt : ∀ i, P (Vint i) (WInt (imm_of_int i)).
     Hypothesis HAtom : ∀ t, P (Vblock t []) (WAtom t).
     Hypothesis HBlock : ∀ t fs b ws,
       h !! b = Some (Block t ws) → Forall2 (repr_val m h) fs ws → Forall2 P fs ws →
       not_cell m b → P (Vblock t fs) (WPtr b).
     Hypothesis HClos : ∀ cp info env b c ws,
-      h !! b = Some (Block Closure_tag (WCode c :: WInt info :: ws)) →
+      h !! b = Some (Block Closure_tag (WCode c :: WInt (imm_of_int (int_of_imm info)) :: ws)) →
       repr_cp cp c → Forall2 (repr_val m h) env ws → Forall2 P env ws →
       not_cell m b → P (Vclos cp info env) (WPtr b).
     Hypothesis HForeign : ∀ k, fgn_ok m h (fw k) → P (Vforeign k) (fw k).
@@ -155,11 +189,13 @@ Section repr.
     Hypothesis HInfix : ∀ cps env i b cs ws,
       h !! b = Some (Block Closure_tag (rec_funs cs ++ ws)) →
       Forall2 repr_cp cps cs → Forall2 (repr_val m h) env ws → Forall2 P env ws → (i < length cps)%nat →
+      Z.of_nat (length cps) < 2 ^ 31 →
       not_cell m b → P (Vinfix cps env i) (ptr_word b (3 * Z.of_nat i)).
     Hypothesis HCodes : ∀ cps b cs,
       h !! b = Some (Block abstract_tag (WCode <$> cs)) → Forall2 repr_cp cps cs →
       not_cell m b → P (Vcodes cps) (WPtr b).
     Hypothesis HRef : ∀ l b, m !! l = Some b → P (Vref l) (WPtr b).
+    Hypothesis HExtra : ∀ n, P (Vextra n) (WInt (Z.of_nat n)).
 
     Fixpoint repr_val_ind' v w (H : repr_val m h v w) {struct H} : P v w :=
       let fix go vs ws (H : Forall2 (repr_val m h) vs ws) : Forall2 P vs ws :=
@@ -177,10 +213,11 @@ Section repr.
       | RForeign _ _ k Hk => HForeign k Hk
       | RCode _ _ cp b c Hb Hc Hn => HCode cp b c Hb Hc Hn
       | RRetaddr _ _ cp c Hc => HRetaddr cp c Hc
-      | RInfix _ _ cps env i b cs ws Hb Hc Hfs Hi Hn =>
-          HInfix cps env i b cs ws Hb Hc Hfs (go _ _ Hfs) Hi Hn
+      | RInfix _ _ cps env i b cs ws Hb Hc Hfs Hi Hl Hn =>
+          HInfix cps env i b cs ws Hb Hc Hfs (go _ _ Hfs) Hi Hl Hn
       | RCodes _ _ cps b cs Hb Hc Hn => HCodes cps b cs Hb Hc Hn
       | RRef _ _ l b Hl => HRef l b Hl
+      | RExtra _ _ n => HExtra n
       end.
   End ind.
 
@@ -202,9 +239,10 @@ Section repr.
       split=> //. exists bl. split=> //. exact: Hsub.
     - move=> cp b c Hb Hc Hn. apply: RCode => //. exact: Hsub.
     - by constructor.
-    - move=> cps env i b cs ws Hb Hc _ IH Hi Hn. apply: RInfix => //. exact: Hsub.
+    - move=> cps env i b cs ws Hb Hc _ IH Hi Hl Hn. apply: RInfix => //. exact: Hsub.
     - move=> cps b cs Hb Hc Hn. apply: RCodes => //. exact: Hsub.
     - move=> l b Hl. exact: RRef.
+    - by constructor.
   Qed.
 
   (** A larger heap (e.g. after an allocation) represents the same values. *)
@@ -232,9 +270,10 @@ Section repr.
       split; first by exists bl. exact: Hnc Hb Hn.
     - move=> cp b c Hb Hc Hn. apply: RCode => //. exact: Hnc Hb Hn.
     - by constructor.
-    - move=> cps env i b cs ws Hb Hc _ IH Hi Hn. apply: RInfix => //. exact: Hnc Hb Hn.
+    - move=> cps env i b cs ws Hb Hc _ IH Hi Hl Hn. apply: RInfix => //. exact: Hnc Hb Hn.
     - move=> cps b cs Hb Hc Hn. apply: RCodes => //. exact: Hnc Hb Hn.
     - move=> l b Hl. apply: RRef. exact: lookup_weaken Hl Hm.
+    - by constructor.
   Qed.
 
   Lemma repr_vals_heap m h h' vs ws :
@@ -257,25 +296,27 @@ Section repr.
     | SVal v, w => repr_val m h v w
     | SRetAddr cp, WRet c => repr_cp cp c
     | SRetAddr _, _ => False
+    | SExtra n, WInt x => x = Z.of_nat n
+    | SExtra _, _ => False
     end.
 
   Lemma repr_item_heap m h h' i w :
     (∀ b bl, not_cell m b → h !! b = Some bl → h' !! b = Some bl) →
     repr_item m h i w → repr_item m h' i w.
-  Proof. case: i => [v|cp] //= Hsub. exact: repr_val_heap. Qed.
+  Proof. case: i => [v|cp|n] //= Hsub. exact: repr_val_heap. Qed.
 
   Lemma repr_item_weaken m h h' i w : h ⊆ h' → repr_item m h i w → repr_item m h' i w.
-  Proof. case: i => [v|cp] //= Hsub. exact: repr_val_weaken. Qed.
+  Proof. case: i => [v|cp|n] //= Hsub. exact: repr_val_weaken. Qed.
 
   Lemma repr_item_locs m m' h i w :
     m ⊆ m' → (∀ l b, m' !! l = Some b → m !! l = None → h !! b = None) →
     repr_item m h i w → repr_item m' h i w.
-  Proof. case: i => [v|cp] //= Hm Hn. exact: repr_val_locs. Qed.
+  Proof. case: i => [v|cp|n] //= Hm Hn. exact: repr_val_locs. Qed.
 
   Lemma repr_item_tr m h m' h' (C : word → Prop) :
     (∀ v u, C u → repr_val m h v u → repr_val m' h' v u) →
     ∀ i u, C u → repr_item m h i u → repr_item m' h' i u.
-  Proof. move=> F [v|cp] u Hu //=. exact: F. Qed.
+  Proof. move=> F [v|cp|n] u Hu //=. exact: F. Qed.
 
   Lemma repr_stack_weaken m h h' sp ws :
     h ⊆ h' → Forall2 (repr_item m h) sp ws → Forall2 (repr_item m h') sp ws.
@@ -372,7 +413,7 @@ Section repr.
 
   Lemma repr_ext_item m h m' h' i w :
     repr_ext m h m' h' → repr_item m h i w → repr_item m' h' i w.
-  Proof. move=> He. case: i => [v|cp] //=. exact: He. Qed.
+  Proof. move=> He. case: i => [v|cp|n] //=. exact: He. Qed.
 
   Lemma repr_ext_vals m h m' h' vs ws :
     repr_ext m h m' h' → Forall2 (repr_val m h) vs ws → Forall2 (repr_val m' h') vs ws.
@@ -391,7 +432,7 @@ Section repr.
       closure ([closure_words], Values.v): what ACCUMULATE copies. *)
   Lemma closure_words_repr m h st v b cp info fs :
     store_inv m h st → repr_val m h v (WPtr b) → closure_words st v = Some (cp, info, fs) →
-    ∃ c ws, h !! b = Some (Block Closure_tag (WCode c :: WInt info :: ws)) ∧
+    ∃ c ws, h !! b = Some (Block Closure_tag (WCode c :: WInt (imm_of_int (int_of_imm info)) :: ws)) ∧
             repr_cp cp c ∧ Forall2 (repr_val m h) fs ws.
   Proof.
     move=> Hs Hv. inversion Hv; subst => //=.
@@ -509,7 +550,7 @@ Section repr.
     repr_cp cp c → Forall2 (repr_val m h) fs ws →
     alloc_accu st cp info fs = (v, st') →
     (∀ l, v = Vref l → c = acc_pc ∧ info = closure_info) →
-    let h' := <[b := Block Closure_tag (WCode c :: WInt info :: ws)]> h in
+    let h' := <[b := Block Closure_tag (WCode c :: WInt (imm_of_int (int_of_imm info)) :: ws)]> h in
     ∃ m', repr_val m' h' v (WPtr b) ∧ store_inv m' h' st' ∧ repr_ext m h m' h'.
   Proof.
     move=> Hs Hb Hc Hws Hal Href h'.
@@ -544,11 +585,11 @@ Section repr.
   (** A field of the block ([rec_field], Values.v) is represented by the
       word of the L3 block. *)
   Lemma rec_field_repr m h cps cs env ws a u :
-    Forall2 repr_cp cps cs → Forall2 (repr_val m h) env ws →
+    Forall2 repr_cp cps cs → Forall2 (repr_val m h) env ws → Z.of_nat (length cps) < 2 ^ 31 →
     rec_field (length cps) env a = Some u →
     ∃ w, (rec_funs cs ++ ws) !! a = Some w ∧ repr_val m h u w.
   Proof.
-    move=> Hcs Hws. have En : length cps = length cs := Forall2_length _ _ _ Hcs.
+    move=> Hcs Hws Hl31. have En : length cps = length cs := Forall2_length _ _ _ Hcs.
     rw /rec_field En. case: (Nat.ltb_spec a (3 * length cs - 1)) => Ha.
     - case: (Nat.eqb_spec (a mod 3) 1) => // Hm [<-].
       eexists; split.
@@ -559,7 +600,10 @@ Section repr.
         rw /rec_word Hm.
         have -> : ((Z.of_nat (length cs) - Z.of_nat (a / 3)) * 3 - 1)%Z =
                   Z.of_nat ((length cs - a / 3) * 3 - 1) by lia.
-        constructor.
+        rw -(imm_of_int_nat ((length cs - a / 3) * 3 - 1)); last by constructor.
+        move: Hl31; rw En => Hlc.
+        have h1 : ((length cs - a / 3) * 3 - 1 <= 3 * length cs)%nat by lia.
+        lia.
     - rw nth_error_lookup_repr => Hu.
       have [w Hw] := Forall2_lookup_l _ _ _ _ _ Hws Hu.
       exists w. have Hl : (length (rec_funs cs) ≤ a)%nat by rw length_rec_funs; lia.
@@ -575,7 +619,7 @@ Section repr.
   Proof.
     move=> Hv Hk Hb. remember (ptr_word b k) as pw eqn:E.
     case: Hv E => [n'|t|t fs b' ws Hb' Hfs Hnc|cp info env b' c ws Hb' Hc Hfs Hnc|k'|cp b' c Hb' Hc Hnc|cp c Hc
-                  |cps env i b' cs ws Hb' Hcs Hws Hi Hnc|cps b' cs Hb' Hcs Hnc|l b' Hl] E;
+                  |cps env i b' cs ws Hb' Hcs Hws Hi Hl31 Hnc|cps b' cs Hb' Hcs Hnc|l b' Hl|n'] E;
       try by move: E; rw /ptr_word; case_bool_decide.
     all: rw /= in E |- *.
     - move: E; rw /ptr_word; case_bool_decide as Hk0 => // -[?]; subst.
@@ -588,7 +632,7 @@ Section repr.
         have [w [Hw ?]] := Forall2_lookup_l _ _ _ _ _ Hfs Hu. exists w. by split.
     - case: (ptr_word_inj _ _ _ _ (eq_sym E)) => ??; subst.
       move: Hb; rw Hb' => -[<-] /= Hu.
-      have [w [Hw ?]] := rec_field_repr _ _ _ _ _ _ _ _ Hcs Hws Hu.
+      have [w [Hw ?]] := rec_field_repr _ _ _ _ _ _ _ _ Hcs Hws Hl31 Hu.
       exists w. split=> //. have E3 : (Z.to_nat (3 * Z.of_nat i) + n = 3 * i + n)%nat by lia. by rw E3.
   Qed.
 
@@ -603,8 +647,8 @@ Section repr.
     have Hp : repr_val m h v (ptr_word b 0) by rw /ptr_word bool_decide_true.
     have Hi u' : field v n = Some u' → ∃ w, blk_fields bl !! n = Some w ∧ repr_val m h u' w.
     { move=> Hf. exact: (field_repr_ptr _ _ _ _ 0 _ _ _ Hp _ Hb Hf). }
-    case: v Hv {Hp} Hi => [?|? ?|? ? ?|?|?|?|? ? ?|?|l] Hv Hi; try exact: Hi.
-    clear Hi. inversion Hv as [| | | | | | | | |? ? Hl]; subst.
+    case: v Hv {Hp} Hi => [?|? ?|? ? ?|?|?|?|? ? ?|?|l|?] Hv Hi; try exact: Hi.
+    clear Hi. inversion Hv as [| | | | | | | | |? ? Hl|]; subst.
     have [c [wa [ws [Hn [Hb' [Ha Hws]]]]]] := si_cell _ _ _ Hs _ _ Hl.
     rw Hb in Hb'. case: Hb' => ?; subst bl. rw /= Hn.
     case: n => [|[|[|n]]] //=.
@@ -640,7 +684,7 @@ Section repr.
     move=> Hsi Hv Hu Hni.
     have [[l El]|Hnr] : (∃ l, v = Vref l) ∨ sfield st v n = field v n.
     { case: (v) => *; by [left; eexists | right]. }
-    - subst v. inversion Hv as [| | | | | | | | |? b Hlb]; subst.
+    - subst v. inversion Hv as [| | | | | | | | |? b Hlb|]; subst.
       have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ Hsi _ _ Hlb.
       have [wf [? ?]] := sfield_repr _ _ _ _ _ _ _ _ Hsi Hv Hb Hu.
       by eexists b, _, wf.
@@ -654,7 +698,7 @@ Section repr.
   Proof.
     move=> Hsi Hv. case: v Hv => //= [cp info env|l] Hv _.
     - inversion Hv; subst. by eexists _, _.
-    - inversion Hv as [| | | | | | | | |? b Hlb]; subst.
+    - inversion Hv as [| | | | | | | | |? b Hlb|]; subst.
       have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ Hsi _ _ Hlb. by eexists _, _.
   Qed.
 

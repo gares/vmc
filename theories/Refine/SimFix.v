@@ -102,7 +102,8 @@ Section kept.
     Forall2 (repr_item m H) sp stk → Forall2 (repr_item m H') sp stk.
   Proof.
     move=> Hcol Hk Hst. elim: Hst Hk => [|i u sp' stk' Hi _ IH] Hk; constructor.
-    - case: i Hi => [v|cp] //= Hv. apply: repr_val_kept Hcol _ Hv. apply: Hk. exact: list_elem_of_here.
+    - case: i Hi => [v|cp|n] //= Hv.
+      apply: repr_val_kept Hcol _ Hv. apply: Hk. exact: list_elem_of_here.
     - apply: IH => u' Hu'. apply: Hk. exact: list_elem_of_further.
   Qed.
 
@@ -127,7 +128,7 @@ Section kept.
   Proof.
     move=> Hsi.
     case=> [n|t|t fs bb ws Hb _ _|cp info env bb c ws Hb _ _ _|k Hk|cp bb c Hb _ _|cp c _
-           |cps env i bb cs ws Hb _ _ Hi _|cps bb cs Hb _ _|l bb Hl] /=.
+           |cps env i bb cs ws Hb _ _ Hi _ _|cps bb cs Hb _ _|l bb Hl|xn] /=.
     - by case=> <-.
     - done.
     - rw Hb /= => -[<-]. rw /M.is_accu /=. case: (Z.eqb_spec t closure_tag); case_bool_decide => //.
@@ -143,6 +144,7 @@ Section kept.
     - rw Hb /=. by move=> [<-].
     - have [c [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hl.
       rw Hb /=. by move=> [<-].
+    - by case=> <-.
   Qed.
 
   (** ** Pointers into a block of mutually recursive closures *)
@@ -152,7 +154,7 @@ Section kept.
     move=> Hv. rw /M.offset_closure. case: (Z.eqb_spec d 0) => [->|Hd].
     - rw Z.add_0_r. case: v Hv => //= *; congruence.
     - remember (ptr_word b k) as pw eqn:E.
-      case: Hv E => // cps env i bb cs ws Hb Hcs Hws Hi Hnc E.
+      case: Hv E => // cps env i bb cs ws Hb Hcs Hws Hi Hl31 Hnc E.
       case: (ptr_word_inj _ _ _ _ (eq_sym E)) => ??; subst.
       case: (Z.eqb_spec (d mod 3) 0) => //= Hm.
       case: (Z.leb_spec 0 (Z.of_nat i + d / 3)) => //= H0.
@@ -426,11 +428,11 @@ Section sim_fix.
     case Ei: field => [u|] //.
     have Hu : repr_val m h u (WInt info).
     { apply: (field_repr_ptr' _ _ _ _ _ _ _ _ _ He Hk Hbe Hinfo _ Ei). lia. }
-    case: u Ei Hu => // ofs Ei Hu. have Eo : ofs = info by inversion Hu.
-    subst ofs. case Eo: M.offset_closure => [env'|] // [<-].
+    case: u Ei Hu => // ofs Ei Hu. have Eo : info = imm_of_int ofs by inversion Hu.
+    subst info. case Eo: M.offset_closure => [env'|] // [<-].
     eexists _, m; split; first done. split; last done. split => //=; first lia.
     have := offset_closure_repr _ _ _ _ _ _ _ _ He Eo.
-    have E : k + (info - 2) = k + info - 2 by lia. by rw E.
+    have E : k + (imm_of_int ofs - 2) = k + imm_of_int ofs - 2 by lia. by rw E.
   Qed.
 
   Lemma refine_grabrec_partial {m} pc stk accu3 env3 x h rp b c e x' rest :
@@ -683,6 +685,7 @@ Section sim_fix.
           { rw Et. exact: repr_cps_lbls. }
           exact Hnt.
       + rw length_map Ellen. lia.
+      + rw length_map Ellen. have := Sim.operand_int32 _ prog_int32 _ _ Hnf. lia.
       + exact Hnc.
     - eapply repr_val_weaken; first exact Hs.
       apply: K He. apply: kept_root. rw /RR. set_solver.
