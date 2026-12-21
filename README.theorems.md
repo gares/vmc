@@ -4,23 +4,30 @@ This file is a reading guide to the proofs: what the main theorems say, how
 they are put together, where each layer lives, and what is trusted. The
 environment and the scripts are in [README.setup.md](README.setup.md).
 
-Scope: the theorems cover the primitive-free fragment: λ, application,
-constructors, match, fixpoints, let, global constants and primitive
-projections. A local definition `let x := d in b` is covered wherever it
+Scope: the theorems cover λ, application, constructors, match, fixpoints,
+let, global constants, primitive projections, cofixpoints, and primitive
+integers with their 30 operations (`PrimOps.prim_op`: arithmetic, bitwise
+operations, shifts, comparisons, carries, pairs, `head0`, `tail0`,
+`addmuldiv`; the machine's `CHECK<OP>INT63` instructions, run by the
+handlers of `ModelInt63.vm_step_pi`). The statements and their proofs
+cover primitive integers (no lemma is `Admitted`; `scripts/assumptions.sh`
+checks it). A local definition `let x := d in b` is covered wherever it
 occurs in a term; not covered are matches on an inductive type with a let-in
 in the arguments of a constructor or in its indices (the contexts of the
 branches and of the return type then have local definitions, which the VM
 compiles by eta-expansion), and a constant whose body contains one is
-treated as a constant without body. Primitive integers and floats, and `vm_compute`'s readback are
-not covered yet. Cofixpoints are covered: the lambda language, the
-compiler, the abstract machine, the memory model, the conversion test and
-the verified C loop have them. The main theorems below are about runs of
-the machine with the cofixpoint handlers, `ModelCofix.vm_step_co`, from an
-initial store of cofixpoint cells. The runs of the C loop are runs of
-`vm_step_co`, under the precondition `LoopCofix.vm_safe_co`. The exception
-is a global constant whose value is a cofixpoint: the hypothesis on the
-loaded constants (`side_ok`) does not hold of an environment that declares
-one.
+treated as a constant without body. Primitive floats, arrays and strings,
+and `vm_compute`'s readback are not covered yet. Cofixpoints are covered:
+the lambda language, the compiler, the abstract machine, the memory model,
+the conversion test and the verified C loop have them. The main theorems
+below are about runs of the machine with the cofixpoint handlers
+(`ModelCofix.vm_step_co`) and the handlers of the operations on primitive
+integers, `ModelInt63.vm_step_pi`, from an initial store of cofixpoint
+cells. The runs of the C loop are runs of `ModelInt63.vm_step_pi`, under the
+precondition `ModelInt63.vm_safe_pi`
+([Repr/LoopInt63.v](theories/Repr/LoopInt63.v)). The exception is a global
+constant whose value is a cofixpoint: the hypothesis on the loaded constants
+(`side_ok`) does not hold of an environment that declares one.
 
 ## The main theorem
 
@@ -30,9 +37,10 @@ In words:
 > problem, conversion or cumulativity. Suppose the VM conversion test for
 > `pb` accepts the two values computed by the verified C interpreter running
 > the bytecode that the compiler produces for t₁ and t₂. Then
-> Σ;Γ ⊢ t₁ =η t₂ for conversion (MetaRocq's `convSpec`, extended with
-> lambda-eta), and Σ;Γ ⊢ t₁ ≤η t₂ for cumulativity (the transitive closure
-> of `=η` and MetaRocq's `cumulSpec`).
+> Σ;Γ ⊢ t₁ =ηp t₂ for conversion (MetaRocq's `convSpec`, extended with
+> lambda-eta and with the reduction of primitive integer operations, and
+> not comparing relevance annotations), and Σ;Γ ⊢ t₁ ≤ηp t₂ for
+> cumulativity.
 
 This is how the kernel calls the VM: `vm_conv CUMUL` on the inferred and the
 expected type of a cast. `Top.vm_conv_sound_same_type` is the same theorem
@@ -48,26 +56,107 @@ it assumes:
   `Σ ;;; Γ |- ti : Ti`, and `Σ ;;; Γ |- T1 =s T2`).
 - **Translation:** `vm_lambda_of_term Σ (ccode Σ) ti = Some li`, which is the
   translation and optimisation the VM performs. It is defined only on the
-  fragment, so it also implies that the term is primitive-free.
+  fragment, so it also implies that the term has no primitive other than
+  integers and the 30 operations.
+- **Primitive operations:** `prim_table_wf Σ`: the table `PT : prim_table`
+  (which constants are primitive operations, the constant `int`, and the
+  inductives `bool`, `comparison`, `carry` and `prod` the operations
+  return; `int` only when the table has an operation, `carry` and `prod`
+  only when an operation of the table returns them) agrees with `Σ`
+  ([Spec/PrimRed.v](theories/Spec/PrimRed.v)). The table `no_prims`,
+  without operation, agrees with any `Σ`.
 - **Execution:** the bytecode `compile_program gei li` is loaded in a
   memory-level state `σ0i`. Each side has its own compiler environment
   `gei`, because the values of the constants contain code positions that
   depend on the size of the program; `ge1` and `ge2` need not be related.
-  The run `rtc (vm_step_co …) σ0i σ1i` ends in a state that is `final` with
+  The run `rtc (vm_step_pi …) σ0i σ1i` ends in a state that is `final` with
   result word `ri`. These two facts are the postcondition of the verified C
   loop
   [`rocq_interprete_slice`](c/src/vm_loop.c), whose runs are runs of
-  `vm_step_co`.
+  `vm_step_pi`.
 - **Conversion:** `conv3`, the model of `vconv.ml` on memory words, accepts
   `r1` and `r2` for the problem `pb`.
 - **Loader and environment hypotheses** (`side_ok`, `Hrtbl1`, `Hrtbl2`,
-  `fv_loaded`, `masks_ok`, `wf_lam`, …): see
+  `fv_loaded`, `masks_ok`, `ctors_bounded`, `wf_lam`, …): see
   [What is trusted](#what-is-trusted).
 
-The conclusion is `∥ pbη pb Σ Γ t1 t2 ∥`
-([Spec/CumulEta.v](theories/Spec/CumulEta.v)): `Σ ;;; Γ |- t1 =η t2` for
-`Conv`, `Σ ;;; Γ |- t1 ≤η t2` for `Cumul`. The theorem is about partial
+The statement, without its comments (the section parameter is the table
+of primitive operations, `PT : prim_table`):
+
+```coq
+Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
+    (pb : conv_pb) Γ t1 t2 s1 s2 R1 R2 σ01 σ11 r1 σ02 σ12 r2
+    (HΣ : wf Σ)
+    (Hmasks : masks_ok Σ)
+    (Hctors : ctors_bounded Σ)
+    (Hmono : mono_inds Σ)
+    (Hpc : prim_consts_wf Σ)
+    (Hrtbl1 : forall ci, ge_rtbl ge1 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hrtbl2 : forall ci, ge_rtbl ge2 (ci_ind ci) = Conv.rtbl Σ ci)
+    (Hprims : prim_table_wf Σ)
+    (HRG : rew_guard prim_rules)
+    (Hty1 : Σ ;;; Γ |- t1 : tSort s1) (Hty2 : Σ ;;; Γ |- t2 : tSort s2)
+    (Hran1 : vm_ran Σ ge1 D Γ t1 R1 σ01 σ11 r1)
+    (Hran2 : vm_ran Σ ge2 D Γ t2 R2 σ02 σ12 r2)
+    (Hconv : conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb #|Γ|
+               (Model.st_heap σ11) r1 (Model.st_heap σ12) r2) :
+  ∥ pbηp pb Σ Γ t1 t2 ∥.
+```
+
+Its hypotheses are: on `Σ`, `wf Σ`, `masks_ok Σ`, `ctors_bounded Σ`,
+`mono_inds Σ`, `prim_consts_wf Σ` and `prim_table_wf Σ`; the assumed
+metatheory of the typing extended with the integer rules,
+`rew_guard prim_rules` (subject reduction and the inversions with eta
+`eta_inv_x` are proved: `RewMetaSRAll.prim_rew_sr`,
+`EtaInvFinal.eta_inv_x_prim`); the loader's reloc tables (`Hrtbl1`, `Hrtbl2`); the typing of
+the two terms; for each side, the record `vm_ran` (translation, the
+compiler's side conditions `wf_lam`, loading, the OCaml side `side_ok`, and
+the run of the verified handlers to a final state); and the acceptance of
+the two results by `conv3`. Its axioms are the trusted base that
+`scripts/assumptions.sh` checks: MetaRocq's (functional extensionality, the
+guard checker and its correctness) and those of Rocq's primitive integers
+(`PrimInt63`, `Uint63Axioms`, `Sint63Axioms`), plus
+`PrimOps.diveucl_21_ge`: `diveucl_21 xh xl y = (0, 0)` when `y <= xh`, a case
+Rocq's axioms leave unspecified but that the kernel (63 and 31 bits) and the
+VM all compute so ([Spec/PrimOps.v](theories/Spec/PrimOps.v)).
+
+The conclusion is `∥ pbηp pb Σ Γ t1 t2 ∥`
+([Spec/PrimRed.v](theories/Spec/PrimRed.v)): `Σ ;;; Γ |- t1 =ηp t2` for
+`Conv`, `Σ ;;; Γ |- t1 ≤ηp t2` for `Cumul`, the relations of
+[Spec/ConvEta.v](theories/Spec/ConvEta.v) and
+[Spec/CumulEta.v](theories/Spec/CumulEta.v) with the reduction `⇝p*`
+(MetaRocq's reduction and one step per primitive operation applied to
+integer literals). The theorem is about partial
 correctness: if the VM does not terminate, it says nothing.
+
+The relations do not compare relevance annotations: the binder
+annotations of products, abstractions, let-ins and (co)fixpoints and the
+relevance `ci_relevance` of a match may differ between the two sides (the
+rule `convη_rel` of `=η`, which changes the annotations at the head of a
+term, `ConvEta.relevance_step`, and with the congruence rule anywhere in
+it). MetaRocq's `convSpec` compares them (`eq_binder_annot`, the same
+`case_info`); Rocq's kernel does not: its conversion ignores the
+annotation of the second of two products, abstractions or blocks of
+(co)fixpoints and compares only the inductive types of two matches
+(`rocq/kernel/conversion.ml:566` for products; 554, 701, 721 and 852 for
+abstractions, fixpoints, cofixpoints and matches), and the VM's values
+carry no annotation. That eta-convertible well-typed types have sorts of
+the same relevance, which the stronger conclusion would need, does not
+follow from confluence up to the erasure of domains: it needs a
+normalization argument. Strict parameters are what fails: everything else
+can be made strict, but the VM never compares the parameters of
+constructors and matches, so their relation comes from the types and is
+blind to relevance. The literature leaves this point open. Gilbert, Cockx,
+Sozeau and Tabareau, *Definitional Proof-Irrelevance without K* (POPL
+2019, §4.5 and §6.1.1), introduce the marks as cached typing information
+and only add a test for irrelevance to the conversion. Gilbert's thesis,
+*A type theory with definitional proof-irrelevance* (IMT Atlantique,
+2019), shows that the marks of two derivations agree through its logical
+relation (§4.3.3, i.e. a normalization argument, for a theory without
+large universes) and says of Coq (end of chapter 4): "by relevance
+unicity they are inferrable data. The translation between type theories
+with and without relevance marks could be more carefully described". The
+typing hypotheses are MetaRocq's, unchanged.
 
 ### The main theorems and how they differ
 
@@ -79,13 +168,13 @@ lines above it.
 
 | Theorem | File | What it adds |
 |---|---|---|
-| `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_co`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints. |
-| `vm_safe_co_compiled`, `side_pre_co` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_co` holds for compiled well-typed terms, so the loop can be called on them. |
+| `slice_theorem_co` | [Main/Slice.v](theories/Main/Slice.v) | One term, from the C loop's postcondition (a run of `vm_step_pi`) back to PCUIC. The result word represents an L2 value, which is related to the L1 value, which denotes a reduct of `t`. `slice_theorem_full` is the same for the runs of `vm_step_full`, the machine without cofixpoints. |
+| `vm_safe_pi_compiled`, `side_pre_pi` | [Main/SliceSafe.v](theories/Main/SliceSafe.v), [Main/Main.v](theories/Main/Main.v) | The C loop's **precondition** `vm_safe_pi` (`vm_safe_co` with the primitive integer handlers) holds for compiled well-typed terms, so the loop can be called on them. |
 | `vm_safe_check` | [Main/VmSafe.v](theories/Main/VmSafe.v) | The precondition `vm_safe_co` for a concrete closed program, on the state that the loader builds, from computed checks of the code. `vm_safe_check_open` is the same for a term in a context. [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) applies it to the programs on which the main theorem is tested. |
 | `vm_conv_sound` | [Main/Main.v](theories/Main/Main.v) | Conversion, first version. Both sides are run by the C loop, and the comparison is L1's `conv_val`, taken as a hypothesis (`Hconv`). It also assumes L1 termination. |
 | `vm_conv_sound_m_halting_typed` | [Main/HaltingTyped.v](theories/Main/HaltingTyped.v) | The conversion's re-entries into the machine (`conv_val_m`, [Main/ConvM.v](theories/Main/ConvM.v)). L1 termination is dropped: the C run halted, so L2 halted, so L1 terminates (converse simulation, plus L1 progress from typing). |
 | `vm_conv_sound_l3` | [Main/MainL3.v](theories/Main/MainL3.v) | The comparison itself runs on memory words (`conv3`), not on L1 values. |
-| `vm_conv_sound_l3_typed'`, `vm_conv_sound_l3_types` | [Main/MainL3Typed.v](theories/Main/MainL3Typed.v) | For two terms with convertible types, and for two types (`vm_inv` instantiated with "same type", from `EtaInv.eta_inv` and `mono_inds`). The readiness and termination hypotheses of the re-entries are dropped (derived from typing). **This is the main theorem.** |
+| `vm_conv_sound_l3_typed'`, `vm_conv_sound_l3_types` | [Main/MainL3Typed.v](theories/Main/MainL3Typed.v) | For two terms with convertible types, and for two types (`vm_inv` instantiated with "same type", from `RewMeta.eta_inv_x` and `mono_inds`). The readiness and termination hypotheses of the re-entries are dropped (derived from typing). **This is the main theorem.** |
 | `vm_conv_sound`, `vm_conv_sound_same_type` | [Main/Top.v](theories/Main/Top.v) | The same theorems (two types; two terms with convertible types), restated for review: the hypotheses of each side are grouped in the record `vm_ran`, and each hypothesis is documented. |
 
 ## Proof schema
@@ -130,20 +219,28 @@ point, and PCUIC reduction is the end.
    - The dispatch loop `rocq_interprete_slice`
      ([c/src/vm_loop.c](c/src/vm_loop.c)) keeps the invariant "the memory
      represents a state reached from the initial one". When it returns `r`,
-     the run `rtc vm_step_co σ0 σ1` of the machine with cofixpoints
-     ([Repr/ModelCofix.v](theories/Repr/ModelCofix.v)) reaches a state `σ1`
-     that is `final` with result `r`. Between handler steps, `vm_step_co`
-     also allows collections.
-   - The loop requires `vm_safe_co` of the initial state
-     ([Repr/LoopCofix.v](theories/Repr/LoopCofix.v)): every reachable state
-     is final or makes a handler step of a verified opcode, with enough free
-     stack words. This is what makes the `default` case, which handles the
-     unverified opcodes, unreachable. The hypothesis `vm_safe_full` of the
-     machine without cofixpoints ([Repr/Loop.v](theories/Repr/Loop.v))
-     implies it (`vm_safe_full_co`), and then the run of the loop, which its
-     postcondition also gives with its ghost capacity (`reach`), is a run
-     `rtc vm_step_full σ0 σ1` of the full machine (`reach_full`), the run
-     of `slice_theorem_full`.
+     the run `rtc vm_step_pi σ0 σ1` of the machine with cofixpoints and
+     primitive integers ([Repr/ModelInt63.v](theories/Repr/ModelInt63.v):
+     `vm_step_co` of [Repr/ModelCofix.v](theories/Repr/ModelCofix.v) plus
+     the handlers of the primitive integer instructions, `handler_i`)
+     reaches a state `σ1` that is `final` with result `r`. Between handler
+     steps, `vm_step_pi` also allows collections. This is the run the main
+     theorems take.
+   - The loop requires `vm_safe_pi` of the initial state
+     ([Repr/ModelInt63.v](theories/Repr/ModelInt63.v),
+     [Repr/LoopInt63.v](theories/Repr/LoopInt63.v)): every reachable state
+     is final or makes a handler step of a verified opcode, within the
+     conditions of its C handler (`c_ok_pi`; for a check: its arguments are
+     not return addresses, on which the C's `Is_long` test would hold),
+     with enough free stack words. This is what makes the `default` case,
+     which handles the unverified opcodes, unreachable. The hypotheses
+     `vm_safe_co` of the machine without the checks
+     ([Repr/LoopCofix.v](theories/Repr/LoopCofix.v)) and `vm_safe_full` of
+     the machine without cofixpoints ([Repr/Loop.v](theories/Repr/Loop.v))
+     imply it (`vm_safe_co_pi`, `vm_safe_full_pi`), and then the run of the
+     loop, which its postcondition also gives with its ghost capacity
+     (`reach_pi`), is a run `rtc vm_step_full σ0 σ1` of the full machine
+     (`reach_pi_full`), the run of `slice_theorem_full`.
    - The memory is described with logical blocks that never move, plus an
      address map. The OCaml runtime (allocation, collections, stack checks)
      is given by trusted specifications in
@@ -215,7 +312,7 @@ memory words down to `convSpecη`:
   L3 words. It reads values with `whd_val`, and its re-entries into the
   interpreter (applying a closure to fresh variables, running the
   return-type code of a stuck match, running its branches, reducing a
-  fixpoint's types) are L3 states run by `vm_step_co` to `final`, as
+  fixpoint's types) are L3 states run by `vm_step_pi` to `final`, as
   `vm.ml` runs them. It is independent of L1 and L2.
 - **From words to L1.** [`conv3_refines_typed`](theories/Main/ConvL3Typed.v)
   shows that `conv3` refines [`conv_val_m`](theories/Main/ConvM.v), the L1
@@ -226,14 +323,91 @@ memory words down to `convSpecη`:
 - **At L1.** `conv_val_m` implies [`conv_val`](theories/Lambda/Conv.v), the
   port of `vconv.ml` on L1 values, and
   [`conv_term_sound`](theories/Lambda/Conv.v) shows `conv_val pb` sound with
-  respect to `pbη pb` (`convSpecη` or `cumulSpecη`).
+  respect to `pbηp pb` (`convSpecη` or `cumulSpecη`, with `⇝p*`).
 - **What the comparison may assume.** Soundness holds for any relation `R`
   satisfying `vm_inv`: the facts the test relies on about the pairs it
   compares. The instance used by the main theorem is "the two terms have
   eta-convertible types" ([`R_vm`](theories/Lambda/VmInv.v)), the situation
   in which Rocq's kernel runs the VM. Proving `vm_inv` for it needs the
-  metatheory of conversion with eta, kept as the named hypothesis
-  `eta_inv` ([Spec/EtaInv.v](theories/Spec/EtaInv.v)).
+  metatheory of conversion with eta and the integer rules, the inversions
+  `eta_inv_x` ([Spec/RewMeta.v](theories/Spec/RewMeta.v)), proved in
+  [Spec/EtaInvFinal.v](theories/Spec/EtaInvFinal.v) (`eta_inv_x_prim`).
+- **Typing extended with the integer rules.** A reduct of a well-typed
+  term by an integer operation is in general typed only when the
+  cumulativity of typing contains the rule (MetaRocq's does not; the
+  counterexample is in [Spec/PrimRed.v](theories/Spec/PrimRed.v)). The
+  invariants of the proof (`R_vm`, the typed parts of Denote.v, Conv.v,
+  Progress.v and the `Ready*.v` files) therefore use the extended typing
+  `typing_x` ([Spec/RewTyping.v](theories/Spec/RewTyping.v)); the main
+  theorems keep MetaRocq's typing for the two terms and lift it
+  (`typing_typing_x`).
+- **Immediates.** As in the VM, a constant constructor and a primitive
+  integer are the same kind of L1 value, `Vint (i : int)`
+  ([Lambda/Eval.v](theories/Lambda/Eval.v)): the constructor of tag
+  `tag` is `Vint (tag_int tag)`, a match reads `int_tag i`, the
+  conversion test compares two immediates by equality (`cw_int`). Typing
+  tells them apart (`Denote.welltyped_case_not_int`, `Conv.inv_int_ctor`).
+  The tags must stay below `2^62` for the round trip through the
+  machine's signed immediates (`Sim.imm_of_int_tag_int`). The compiler
+  bounds the tags it loads and builds (`is_immed`, `wf_lam`, `wf_sconst`;
+  `Sim.vr_block` relates only blocks of such tags) and the number of
+  constant branches of a match; the reloc table that the annotation of
+  a stuck match holds, which the conversion test reads back, is bounded
+  by the checks on the code of that match (its numbers of branches and
+  the arities of its branches, `ConvL3Read.rtbl_fits_brs`). Where no
+  compiled code gives the bound (the tags of the constructors of `Σ`
+  that L1 evaluation uses: `Denote.ctor_info_int_tag`), it comes from the
+  hypothesis `Denote.ctors_bounded Σ`: every inductive type has fewer
+  than `2^62` constructors. The machine has the same immediates, `Vint (i : int)`
+  ([Machine/Values.v](theories/Machine/Values.v)); the memory model reads
+  them as the C does, as signed words (`PrimInt.imm_of_int`, `Long_val`).
+  The extra-argument count of a return frame is kept exactly on the
+  machine's stack (`SExtra`), as control data, and in the block where
+  MAKESWITCHBLOCK copies a stuck match's stack (`Vextra`, the word
+  `WInt n`; the machine does not compute on it). GRABREC reads the number
+  of functions of a block of fixpoints back from an info word that
+  `vmemitcodes` writes as a 32-bit operand: the compiler's side
+  conditions bound it below `2^31` (`wf_lam`, `Sim.wf_fix_size`), as
+  they bound the index of a projection (the operand of PROJ), so that
+  both read back from their immediates; the level of a function slot of
+  `mk_fix_body`'s copy is the operand of its MAKEACCU, a 32-bit word of
+  the code (`Sim.slots_code`, `Sim.ar_relkey`).
+
+### The checks on what is compiled
+
+Rocq's compiler refuses some programs (it raises an error or an
+assertion fails) and silently truncates some others (`out_int` keeps the
+low 32 bits of an operand, `vmemitcodes.ml:322-323`; `rocq_makeaccu`
+casts its operand to a 32-bit code word, `rocq_fix_code.c:75`). The
+proofs do not model a complete compiler: every bound they need on what
+is compiled is a decidable check, which a run of the VM on a given
+program passes, and whose success is a hypothesis of the main theorems.
+Where Rocq truncates, the check states that the operand fits. These
+are all the checks, in two passes: on the lambda code (before
+compilation) and on the emitted code (after).
+
+| Bound | Check | Rocq |
+|---|---|---|
+| a variable is in scope | `SimCompile.wf_lam` (`Lrel`) | by construction |
+| the tag of a constant constructor, a block's tag `tag - 245` (nested block) are immediates | `wf_lam` (`Lint`, `Lmakeblock`), `SimCompile.wf_sconst` | `Vmemitcodes.is_immed`, `vmemitcodes.ml:510-513`; `check_compilable_ind`, `vmerrors.ml:25-26, 35-37`, `genlambda.ml:626` |
+| a match has fewer than `2^24` constant constructors, and fewer than `2^24` constructors with arguments of tag 245 or more | `wf_lam` (`Lcase`) | the assertion of SWITCH, `vmemitcodes.ml:523-526`; `check_compilable_ind` |
+| the arity of a constructor with arguments, plus one, fits a 32-bit operand | `wf_lam` (`Lcase`) | PUSHFIELDS, `out_int`, `vmemitcodes.ml:533-534` (silent truncation) |
+| a block of fixpoints has fewer than `2^31` functions | `wf_lam` (`Lfix`) | CLOSUREREC, `out_int`, `vmemitcodes.ml:493` (silent truncation) |
+| a projection index is below `2^31` | `wf_lam` (`Lproj`) | PROJ, `out_int`, `vmemitcodes.ml:541` (silent truncation) |
+| a primitive operation has exactly its arity | `wf_lam` (`Lprim`) | by construction, `genlambda.ml:577` (`lambda_of_prim`) |
+| the branches of a match are in the shape of the compiler | `StaticSyn.wf_branches`, `kok` (SWITCH sizes) | by construction (`vmbytegen.ml`); the SWITCH assertion, `vmemitcodes.ml:523-526` |
+| every word of the emitted code is a 32-bit integer (every `out_int` operand fits: GRAB, GRABREC, MAKEBLOCK, APPLY, ...; the operand of the MAKEACCU of a function slot) | `Slice.prog_int32` (`side_ok`) | `out_int`, `vmemitcodes.ml:322-323`; `rocq_fix_code.c:75` (silent truncation) |
+| every word of the emitted code is below `2^29` in absolute value (the C's `int` arithmetic on operands: numbers of free variables, arguments, stack slots, label offsets, SWITCH sizes) | `Boundary.prog_small` | none: the C's `int` sums of operands would overflow (`rocq_interp.c`) |
+| enough stack at every instruction; the pending arguments are on the stack; the code is linked | `StackCheck.stack_ok`, `Pending.depth_ok`, `Static.link_wf` | none: properties of the code `vmbytegen.ml` produces (`ensure_stack_capacity`, `vmbytegen.ml:187-192`) |
+
+The bounds of `wf_lam` give those the proofs read back from immediates:
+the number of functions of a block in GRABREC's info word
+(`Sim.wf_fix_size`), the index of a stuck projection (`Sim.ar_proj`), the
+level of a function slot (`Sim.slots_code`, from `prog_int32`), and the
+tags and arities of the reloc table of a stuck match
+(`ConvL3Reentry.arel_switch_wf`, `ConvL3Read.rtbl_fits_brs`): the
+branches of a match are those of its reloc table (`ConvL3Read.rtbl_brs`,
+`ConvL3Typed.sw_typed_rtbl_brs`).
 
 #### Stuck matches and fixpoints are compared differently
 
@@ -273,7 +447,12 @@ The composition above leaves two hypotheses that the main theorem does not
 take as assumptions.
 
 - **The C loop's precondition.** It follows from L2 safety:
-  - [`vm_safe_co_of_l2`](theories/Refine/SafeCofix.v) derives `vm_safe_co`
+  - [`vm_safe_pi_of_l2`](theories/Refine/SimInt63.v) derives `vm_safe_pi`
+    (with [Refine/SimInt63Ret.v](theories/Refine/SimInt63Ret.v): the
+    arguments of a check are not return addresses, since no L1 value is
+    related to one, `Compile/Sim.v`'s `vrel_not_retaddr`, carried to the
+    runs by `Dyn.dyn`),
+    [`vm_safe_co_of_l2`](theories/Refine/SafeCofix.v) `vm_safe_co`
     (and [`vm_safe_full_of_l2`](theories/Refine/Safe.v) `vm_safe_full`, for
     runs that meet no cofixpoint instruction) from the fact that every
     reachable L2 state can step, which the compiler simulation gives for
@@ -292,8 +471,8 @@ take as assumptions.
     ([Machine/Capacity.v](theories/Machine/Capacity.v)), matching the C
     code, which reallocates the stack
     ([Repr/StackRealloc.v](theories/Repr/StackRealloc.v)).
-  - [`side_pre_co`](theories/Main/Main.v) and
-    [`vm_safe_co_compiled`](theories/Main/SliceSafe.v) state the result
+  - [`side_pre_pi`](theories/Main/Main.v) and
+    [`vm_safe_pi_compiled`](theories/Main/SliceSafe.v) state the result
     for the programs of the main theorem. For a concrete program,
     [`vm_safe_check`](theories/Main/VmSafe.v) computes the checks they ask
     for ([Refine/ProgCheck.v](theories/Refine/ProgCheck.v)).
@@ -354,10 +533,11 @@ two variables `P : nat -> Set` and `n : nat`:
 | The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
 | The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, [Refine/Exec.v](theories/Refine/Exec.v)) |
 | The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
-| `masks_ok`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
+| `masks_ok`, `ctors_bounded`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
+| `prim_consts_wf Σ`, `prim_table_wf Σ` | computed on the environments as MetaRocq quotes them: they register the primitive types but do not declare them (`VmCheck.prims_undeclared_ok`); the table `no_prims` has no operation (`VmCheck.no_prims_wf`) |
 | Both terms, or both types, are well typed | follows from `wf Σ` |
 | `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)) |
-| `eta_inv Σ` | **assumed** (see [What is trusted](#what-is-trusted)) |
+| `rew_guard prim_rules` | **assumed** (see [What is trusted](#what-is-trusted)) |
 
 **They describe what Rocq does.** The compiler and the conversion test are
 compared with Rocq's own on test terms
@@ -369,7 +549,7 @@ these tests (two for each theorem):
 [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) proves it on the
 loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
 same for `Fix`, `FourColor` and `Types`), by `vm_safe_check` and
-`vm_safe_check_open`. It assumes `wf Σ` only.
+`vm_safe_check_open`. It assumes `wf Σ` and `rew_guard prim_rules`.
 
 **What this does not show:**
 
@@ -407,7 +587,7 @@ Every directory of the development has a `README.md` with one line per file.
 | L3 → L2: refinement | [theories/Refine/](theories/Refine/README.md) |
 | Composition and main theorems | [theories/Main/](theories/Main/README.md) |
 | Executable checkers for testing | [theories/Test/](theories/Test/README.md) |
-| L4: RefinedC's generated proofs | [c/src/proofs/vm_loop/](c/src/proofs/vm_loop/README.md), [vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_cofix/](c/src/proofs/vm_cofix/README.md), [vm_force/](c/src/proofs/vm_force/README.md) |
+| L4: RefinedC's generated proofs | [c/src/proofs/vm_loop/](c/src/proofs/vm_loop/README.md), [vm_slice/](c/src/proofs/vm_slice/README.md), [vm_ext/](c/src/proofs/vm_ext/README.md), [vm_fix/](c/src/proofs/vm_fix/README.md), [vm_cofix/](c/src/proofs/vm_cofix/README.md), [vm_force/](c/src/proofs/vm_force/README.md), [vm_int63/](c/src/proofs/vm_int63/README.md) |
 | Differential tests and benchmarks | [tools/difftest/conv/](tools/difftest/conv/README.md), [conv3/](tools/difftest/conv3/README.md), [corpus/](tools/difftest/corpus/README.md), [model/](tools/difftest/model/README.md), [upstream/](tools/difftest/upstream/README.md), [tools/vmbuild/bench/](tools/vmbuild/bench/README.md) |
 
 ### L4: the C code (`c/`)
@@ -420,8 +600,9 @@ Every directory of the development has a `README.md` with one line per file.
 | [c/src/vm_fix.c](c/src/vm_fix.c), [vm_fix.h](c/src/vm_fix.h) | Fixpoints: CLOSUREREC, GRABREC, OFFSETCLOSURE* |
 | [c/src/vm_cofix.c](c/src/vm_cofix.c), [vm_cofix.h](c/src/vm_cofix.h) | Cofixpoints: CLOSURECOFIX, SETFIELD |
 | [c/src/vm_force.c](c/src/vm_force.c), [vm_force.h](c/src/vm_force.h) | MAKESWITCHBLOCK and PROJ, which may force a cofixpoint: their handlers and their cofixpoint cases |
+| [c/src/vm_int63.c](c/src/vm_int63.c), [vm_int63.h](c/src/vm_int63.h) | Operations on primitive integers: CHECK<OP>INT63, verified against `ModelInt63.handler_i` (the loop does not reach them yet: it is verified against the machine with cofixpoints) |
 | [c/src/vm_state.h](c/src/vm_state.h), [vm_runtime.h](c/src/vm_runtime.h) | Trusted specifications of the OCaml runtime: allocation, GC, stack checks |
-| `c/src/proofs/{vm_loop,vm_slice,vm_ext,vm_fix,vm_cofix,vm_force}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
+| `c/src/proofs/{vm_loop,vm_slice,vm_ext,vm_fix,vm_cofix,vm_force,vm_int63}/` | RefinedC's generated proofs, one `generated_proof_<function>.v` per C function (`generated_proof_rocq_interprete_slice.v` is the loop) |
 | [c/DISCREPANCIES.md](c/DISCREPANCIES.md) | Every difference from upstream `kernel/byterun`, with a justification (part of the trusted base) |
 
 ## What is trusted
@@ -524,17 +705,113 @@ them; the next one says how each is tested.
     (`Vmsymtable.slot_for_fv`).
   - **The environment:** `masks_ok Σ` (no compiled constant body has a
     mask of unused parameters, or `Σ` has a constant constructor of tag 0),
-    `mono_inds Σ` (monomorphic inductive types), and the compiler's side
-    conditions on the compiled bodies (`wf_lam`, `link_wf`).
-  - **Eta:** `eta_inv Σ` ([Spec/EtaInv.v](theories/Spec/EtaInv.v)), three
-    standard inversion properties of conversion with eta, which follow from
-    confluence with eta postponement. MetaRocq does not prove them, and
-    they are kept as a hypothesis rather than proved here.
+    `ctors_bounded Σ` (every inductive type has fewer than `2^62`
+    constructors, [Lambda/Denote.v](theories/Lambda/Denote.v): it holds of
+    every environment Rocq builds, since the constructors are stored in an
+    OCaml array, of length below `2^54` on 64-bit machines, and the
+    compiler is stricter still, refusing an inductive type with more than
+    `2^24` constant constructors, `Vmerrors.check_compilable_ind`; it is an
+    explicit assumption, not a restriction), `mono_inds Σ` (monomorphic
+    inductive types), `prim_consts_wf Σ` (every primitive type registered
+    in `Σ`'s retroknowledge that `Σ` declares is an axiom with the
+    primitive invariants: no body, and the universes and type of `int`,
+    `float`, `string` or `array`; Rocq's kernel ensures it for every
+    `Primitive t := #…` declaration, but MetaRocq's `wf` does not
+    constrain the retroknowledge, so a primitive tag could otherwise name
+    a defined constant, and the inversions below would fail; a registered
+    but undeclared type, as in the environments MetaRocq quotes, is
+    neither typable nor unfoldable), and the
+    compiler's side conditions on the compiled bodies (`wf_lam`,
+    `link_wf`).
+  - **Eta (proved):** `eta_inv_x Σ` for the integer rules
+    ([Spec/RewMeta.v](theories/Spec/RewMeta.v), generalising `eta_inv` of
+    [Spec/EtaInv.v](theories/Spec/EtaInv.v)), two standard inversion
+    properties of conversion with eta and the integer rules (product
+    shape; injectivity and discrimination of type heads), for the
+    extended typing, which follow from confluence with eta postponement.
+    Their type heads are products, applied inductive types and applied
+    primitive types (`int` now, `float` and `array` later), the latter
+    related like inductive types (a primitive type constant has no body
+    and no rule rewrites it).
+    MetaRocq does not prove them; they are proved in
+    [Spec/EtaInvFinal.v](theories/Spec/EtaInvFinal.v) (`eta_inv_x_proof`
+    for every rule set satisfying a condition on left-hand sides,
+    `rew_rules_eta`; `eta_inv_x_prim` for the integer rules)
+    from `wf Σ`, `prim_table_wf Σ`, the guard axioms and
+    `prim_consts_wf Σ`, and are no longer a hypothesis.
+  - **The metatheory of the extended typing**
+    ([Spec/RewMeta.v](theories/Spec/RewMeta.v)): MetaRocq's lemmas
+    restated for `typing_x` with the integer rules. All are proved
+    (subject reduction in
+    [Spec/RewMetaSRAll.v](theories/Spec/RewMetaSRAll.v), the others in
+    [Spec/RewMetaProved.v](theories/Spec/RewMetaProved.v): scoping,
+    weakening, substitution, validity, the inversions of reduction and
+    typing, the passage from the declarative extended cumulativity
+    `cumulSpecx` to the reduction-based one `ws_cumul_pb_x`
+    (`rmb_cumul_ws`, MetaRocq's `cumulSpec_cumulAlgo`), transitivity of
+    the extended cumulativity, injectivity and discrimination of type
+    heads, typing spines, the inductive type and parameters of a
+    constructor's type), generically in the rule set, from confluence of
+    the extended reduction and the conditions on the rules
+    (`RewRules.rew_rules_ok`), which the integer rules satisfy
+    (`RewPrim.prim_rules_ok`, a theorem). These conditions are syntactic:
+    left-hand sides are applied symbols without body with a fixed arity
+    (`rr_head`, `rr_arity`), determinism (`rr_det`), stability under
+    substitution, universe instantiation and environment extension
+    (`rr_inst`, `rr_subst_instance`, `rr_extends`), free variables
+    (`rr_on_free_vars`), the critical pairs with MetaRocq's reduction and
+    between rules (`rr_red1`, `rr_prew`), no existential variable created
+    (`rr_noevar`), compatibility with equality up to universes
+    (`rr_eq_term`), and stability under the erasure of existential
+    variables (`rr_erase`). The last one is needed by `rmb_cumul_ws`: the
+    proof maps a derivation of `cumulSpecx` through the replacement of
+    every existential variable by a closed term, since the middle terms
+    of its transitivity steps may have some while confluence only holds
+    without them; and without the condition the statement is false
+    (a rule set with `h ⇝ k`, `g ?e[h] ⇝ k1`, `g ?e[k] ⇝ k2` relates the
+    irreducible `k1` and `k2`; `RewRules.rew_rules_erase`).
+    What is still assumed:
+    - `rew_guard prim_rules`: three of MetaRocq's guard axioms
+      (`PCUICGuardCondition.GuardCheckerCorrect`) restated for the
+      extended system: `guard_inst` for substitutions typed in the
+      extended system (`rg_guard_inst`), `guard_context_cumulativity`
+      for contexts related by the extended cumulativity `cumulSpecx`
+      (`rg_guard_context_cumulativity`), and `guard_red1` for a step of
+      the extended reduction `red1x` (`rg_guard_red1x`). MetaRocq's guard
+      condition is abstract, so these cannot be proved from MetaRocq's
+      axioms, which only speak of MetaRocq's typing, cumulativity and
+      reduction.
+    Subject reduction (`rew_sr prim_rules`, the replay of PCUICSR and its
+    dependencies) is proved from these and the type preservation of the
+    integer rules (`RewMetaSRAll.prim_rew_sr`).
+
+    Three former assumptions were false as stated, and are now proved in a
+    corrected form: the transitivity of `ws_cumul_pb_x` fails with
+    existential variables (confluence of the extended reduction only
+    holds without them: `?e[add 1 2]` and `?e[3]` are both related to
+    `(fun x => ?e[x]) (add 1 2)` but not to each other) and for rules not
+    compatible with equality up to universes; it now takes `noevar`
+    premises on the context and the middle term, which typing provides
+    (`RewMetaInv.typing_x_noevar`), and the rule condition `rr_eq_term`.
+    "A primitive type is not convertible to an inductive type" assumed
+    only that no rule rewrites the primitive type itself, which is too
+    weak for arrays (a rule may rewrite the symbol alone); it now assumes
+    that no rule rewrites the symbol at any instance and arguments, which
+    holds for the integer rules (`RewPrim.prim_type_no_rule`).
+    The former assumption `rmb_cumul_ws` was false for the same reason
+    as transitivity (`?e[add 1 2]` and `?e[3]` are related by the
+    declarative cumulativity but have no common reduct); it is now
+    proved with `noevar` premises on the context and both sides,
+    provided by typing.
 
 The builds that run the verified handlers inside upstream's interpreter
 (`scripts/vmbuild.sh`, `tools/vmbuild/gen_hybrid.py`) are deployment, not
 part of the theorems, which are about the verified loop
-`rocq_interprete_slice`.
+`rocq_interprete_slice`. The loop these builds execute is upstream's
+`switch` loop of `rocq_interprete`, whose cases call the verified handlers
+(those of the primitive integers included); the verified
+`rocq_interprete_slice` and its tree of `dispatch_*` functions are not the
+loop that runs.
 
 ## How the trusted parts are tested
 
