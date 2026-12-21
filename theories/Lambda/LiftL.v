@@ -20,6 +20,12 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduct
 From VMC.Lambda Require Import Syntax Translate Otr.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** ** Lifting and scoping of lambda code *)
 
@@ -30,6 +36,8 @@ Fixpoint closedL (k : nat) (l : lambda) : bool :=
   | Lapp f args => closedL k f && forallb (closedL k) args
   | Lint _ => true
   | Lmakeblock _ args => forallb (closedL k) args
+  | Luint _ => true
+  | Lprim _ _ args => forallb (closedL k) args
   | Lcase ci pt sc brs =>
     closedL k pt && closedL k sc && forallb (closedL k) (constant_branches brs) &&
     forallb (fun '(ids, b) => closedL (k + #|ids|) b) (nonconstant_branches brs)
@@ -115,6 +123,10 @@ elim/lambda_ind': l k k' => /=.
   apply: (Forall_impl IH) => -[ty bd] /= [Hty Hbd] /andP [H1 H2].
   rw (Hty k k') // (Hbd (k + #|defs|) (k' + #|defs|)) //; lia.
 - by [].
+- by [].
+- move=> kn op args IHa k k' Ha Hk; f_equal.
+  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Ha).
+  apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
 Qed.
 
 Lemma forallb_Forall2 {A} (P Q : A -> Prop) (b : A -> bool) l :
@@ -152,6 +164,9 @@ elim/lambda_ind': l k => /=.
   apply: (forallb_Forall2 _ _ _ _ IH Hd) => -[ty bd] /= [H1 H2] [E1 E2].
   by rw (H1 _ E1) (H2 _ E2).
 - by [].
+- by [].
+- move=> kn op args IHa k [/Forall_map_id Ha].
+  by apply: (forallb_Forall2 _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
 Qed.
 
 Lemma liftL_mkLlam n k ids l :
@@ -278,6 +293,9 @@ elim/lambda_ind': b => /=.
   rw Ht // (_ : K + m + #|defs| = K + #|defs| + m); first lia.
   by rw Hb; [lia | rw Nat.add_comm].
 - by [].
+- by [].
+- move=> kn op args IHa j K HK; rw map_map map_map; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
 Qed.
 
 Lemma map_liftL_Lrels n K m : m <= K -> map (liftL n K) (Lrels m) = Lrels m.
@@ -323,6 +341,9 @@ elim/lambda_ind': b => /=.
   rw Ht // (_ : K + m + #|defs| = K + #|defs| + m); first lia.
   by rw Hb //; lia.
 - by [].
+- by [].
+- move=> kn op args IHa j K HK; rw map_map map_map; f_equal.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => x Hx; apply: Hx.
 Qed.
 
 Lemma decompose_Llam_liftL n k l :
@@ -383,11 +404,26 @@ have H j : mapi_rec (fun i a => if mask_keep mask i then a else Some (Lint 0))
 exact: H.
 Qed.
 
+Lemma closedL_expand_prim kn op a : closedL 0 (expand_prim kn op a).
+Proof. by rw /= repeat_length; apply: closedL_Lrels. Qed.
+
+Lemma lambda_of_prim_lift n k kn op las :
+  lambda_of_prim kn op (map (liftL n k) las) = liftL n k (lambda_of_prim kn op las).
+Proof.
+rw /lambda_of_prim length_map; case: Nat.compare => /=.
+- by [].
+- rw liftL_mkLapp (liftL_closed _ 0 k _ (closedL_expand_prim _ _ _)) //; lia.
+- by rw liftL_mkLapp /= firstn_map skipn_map.
+Qed.
+
 Lemma lambda_of_const_lift Σ CT n k kn u la :
   lambda_of_const Σ CT kn u (map (option_map (liftL n k)) la) =
   option_map (liftL n k) (lambda_of_const Σ CT kn u la).
 Proof.
-rw /lambda_of_const; case: u => [|? ?] //; case: get_alias => [[kn' mask]|] //.
+rw /lambda_of_const; case: u => [|? ?] //; case: pt_op => [op|].
+  rw opt_list_map_option_map; case: opt_list => [las|] //=.
+  by rw lambda_of_prim_lift.
+case: get_alias => [[kn' mask]|] //.
 rw mask_args_lift opt_list_map_option_map; case: opt_list => [las|] //=.
 by rw liftL_mkLapp.
 Qed.
@@ -575,6 +611,8 @@ all: try (by intros; apply: default_CL).
   rw !lot_tCoFix Hd.
   case E: (lambda_of_cofixdefs Σ CT mfix) => [defs|] //=.
   by rw (lambda_of_cofixdefs_length _ _ _ _ E).
+- move=> p _; apply: default_CL => // k.
+  by case: p => [? []].
 Qed.
 
 Lemma lot_lift_aux n k t :
@@ -748,3 +786,5 @@ by rw -lambda_of_cofix_body_lift_eq.
 Qed.
 
 End CofixBody.
+
+End PrimTable.

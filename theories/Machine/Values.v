@@ -5,8 +5,13 @@
     while keeping the shape of the memory layout, so that the representation
     relation of layer L3 is a direct, field-by-field correspondence:
 
-    - an immediate integer [Val_long n] is [Vint n]; Rocq uses them for
-      constant constructors (rocq_interp.c:1056-1060, SWITCH on [Long_val]);
+    - an immediate [Val_long n] is [Vint i], [i : PrimInt63.int] the 63
+      bits of the word above its tag bit (on a 64-bit machine); Rocq uses
+      them for constant constructors (SWITCH on [Long_val],
+      rocq_interp.c:1106-1110) and for primitive integers. The C reads an
+      immediate either signed, [Long_val]/[Int_val] ([imm_of_int]), or as
+      a raw word; it builds one with [Val_long]/[Val_int] ([int_of_imm]).
+      Each instruction of Machine.v says which reading it uses;
     - a structured block of tag [t] and fields [f0 .. fk] is [Vblock t fs];
       Rocq uses them for non-constant constructors (MAKEBLOCK*,
       rocq_interp.c:971-1042) and for atoms (see below);
@@ -62,11 +67,13 @@
       [Vblock atom_switch_tag [accu; zipper]], where the zipper (a
       [vswitch] record, vmvalues.ml:196-202) is
       [Vblock default_tag [Vcode typlbl; Vcode swlbl; annot; stk; env]].
-    - primitive values (unboxed [uint63] on 64-bit, boxed [float64]
-      with [Double_tag]) will be new constructors of [value]. *)
+    - boxed primitive values ([float64] with [Double_tag]) will be new
+      constructors of [value]. *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List.
+From Corelib Require Import PrimInt63.
+From VMC.Machine Require Export PrimInt.
 Import ListNotations.
 
 Open Scope Z_scope.
@@ -89,7 +96,7 @@ Inductive codeptr : Type :=
 Scheme All for list.
 
 Inductive value : Type :=
-| Vint (n : Z)
+| Vint (i : int)
 | Vblock (tag : Z) (fields : list value)
 | Vclos (cp : codeptr) (info : Z) (env : list value)
 | Vcode (cp : codeptr)
@@ -97,7 +104,11 @@ Inductive value : Type :=
 | Vforeign (k : nat)
 | Vinfix (cps : list codeptr) (env : list value) (i : nat)
 | Vcodes (cps : list codeptr)
-| Vref (l : nat).
+| Vref (l : nat)
+| Vextra (n : nat).
+
+(** Immediates are written as [int] literals: [Vint 3] is [Vint 3%uint63]. *)
+Arguments Vint i%_uint63_scope.
 
 (** ** Tags (rocq_values.h, OCaml's mlvalues.h) *)
 
@@ -139,7 +150,7 @@ Definition closure_info : Z := 2.
     environment, rocq_interp.c:861-866). *)
 Definition rec_field (n : nat) (env : list value) (a : nat) : option value :=
   if (a <? 3 * n - 1)%nat then
-    if (a mod 3 =? 1)%nat then Some (Vint (Z.of_nat ((n - a / 3) * 3 - 1)%nat)) else None
+    if (a mod 3 =? 1)%nat then Some (Vint (int_of_nat ((n - a / 3) * 3 - 1)%nat)) else None
   else nth_error env (a - (3 * n - 1))%nat.
 
 (** [Field(v, i)]. Field 0 of a closure is its raw code pointer, which is
@@ -152,7 +163,7 @@ Definition field (v : value) (i : nat) : option value :=
   | Vclos _ info fs =>
       match i with
       | O => None
-      | S O => Some (Vint info)
+      | S O => Some (Vint (int_of_imm info))
       | S (S i) => nth_error fs i
       end
   | Vinfix cps env j => rec_field (length cps) env (3 * j + i)%nat
@@ -187,7 +198,7 @@ Definition atom_id (k : nat) : value := Vblock atom_id_tag [Vforeign k].
     tag 2 holding the immediate [n]. *)
 Definition relkey_tag : Z := 2.
 Definition rel_atom (n : nat) : value :=
-  Vblock atom_id_tag [Vblock relkey_tag [Vint (Z.of_nat n)]].
+  Vblock atom_id_tag [Vblock relkey_tag [Vint (int_of_nat n)]].
 Definition atom_ind (k : nat) : value := Vblock atom_inductive_tag [Vforeign k].
 Definition atom_sort (k : nat) : value := Vblock atom_type_tag [Vforeign k].
 
@@ -196,7 +207,7 @@ Definition atom_sort (k : nat) : value := Vblock atom_type_tag [Vforeign k].
     [n] the index of the projection (vmvalues.ml: [proj_tag],
     [atom_of_proj], read back as the zipper [Zproj n]). *)
 Definition proj_atom (n : nat) (acc : value) : value :=
-  Vblock atom_proj_tag [Vint (Z.of_nat n); acc].
+  Vblock atom_proj_tag [Vint (int_of_nat n); acc].
 
 (** An accumulator: atom [a] applied to [args]. *)
 Definition accu_of (a : value) (args : list value) : value :=
@@ -231,7 +242,7 @@ Definition sfield (σ : store) (v : value) (i : nat) : option value :=
       | Some c =>
           match i with
           | O => None
-          | S O => Some (Vint closure_info)
+          | S O => Some (Vint (int_of_imm closure_info))
           | S (S i) => nth_error (cell_atom c :: cell_args c) i
           end
       | None => None
@@ -299,18 +310,39 @@ Definition set_atom (σ : store) (l : nat) (a : value) : option store :=
 (** ** Stack items *)
 
 (** The VM stack is an array of words. Besides values it holds return
-    addresses: [StoreRA(p)] is the code pointer [p] with its lowest bit set,
+    frames: [StoreRA(p)] is the code pointer [p] with its lowest bit set,
     so that the GC skips it (rocq_interp.c:257-262). A return frame, as
     pushed by PUSH_RETADDR (rocq_interp.c:511-519) or by APPLY1..APPLY4, is
-    three words: return address, saved [env], saved [extra_args] as an
-    immediate integer. We keep the word granularity because compiled code
-    indexes through frames: e.g. the branches of a non-tail [match] are
-    compiled at stack depth [sz + 3] (vmbytegen.ml:722). *)
+    three words: return address, saved [env], saved [extra_args] as the
+    immediate [Val_long(rocq_extra_args)]. We keep the word granularity
+    because compiled code indexes through frames: e.g. the branches of a
+    non-tail [match] are compiled at stack depth [sz + 3] (vmbytegen.ml:722).
+
+    DEVIATION: the saved [extra_args] word of a frame is its own item
+    [SExtra n], holding the natural number [n], instead of the immediate
+    [Vint (int_of_nat n)]. It is control data of the machine, as the return
+    address ([SRetAddr]). L2 idealises the stack, hence the count of
+    pending arguments, as unbounded; the VM stores the count as a
+    [Val_long] and reads it back with [Long_val] (rocq_interp.c:725),
+    which agree only below [2^62]. That bound comes from the stack
+    capacity, which is modelled on the L2–L3 side (Refine/Safe.v,
+    [l2_extra]), where the item is related to the word [WInt n]. When
+    MAKESWITCHBLOCK copies the item into a heap block it becomes the value
+    [Vextra n] ([Machine.item_value]), not the immediate
+    [Vint (int_of_nat n)] of C: the copy keeps the natural number, so
+    that no bound is needed there, and [Vextra n] is related to the same
+    word [WInt n] as [SExtra n] (Refine/Repr.v). As the return address
+    [Vretaddr] of the same copy, it is never a value of a term (no L1
+    value is related to it, Compile/Sim.v), and the instructions that
+    inspect an immediate are stuck on it, where the C would read the word
+    [Val_long(n)] as an integer: SWITCH, CHECK<OP>INT63 ([is_opaque]) and
+    [is_tailrec_switch] (Machine.v). *)
 Inductive stack_item : Type :=
 | SVal (v : value)
-| SRetAddr (cp : codeptr).
+| SRetAddr (cp : codeptr)
+| SExtra (n : nat).
 
 Definition stack : Type := list stack_item.
 
 Definition frame (ra : codeptr) (env : value) (extra : nat) : stack :=
-  [SRetAddr ra; SVal env; SVal (Vint (Z.of_nat extra))].
+  [SRetAddr ra; SVal env; SExtra extra].

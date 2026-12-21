@@ -11,7 +11,11 @@
       a partially applied closure is again a closure, whose environment
       starts with the arguments received so far (the VM's [Restart]
       closures);
-    - [Vint tag]: a constant constructor, an immediate integer in the VM;
+    - [Vint i]: an immediate of the VM ([Val_long]): a constant
+      constructor of tag [tag] is [Vint (tag_int tag)], a primitive integer
+      (64-bit VM) is [Vint i] itself. As in the VM the value does not say
+      which one it is; typing excludes confusing them (an integer has the
+      primitive type [int], a constructor an inductive type);
     - [Vblock tag args]: a non-constant constructor, a block of tag [tag]
       (from 1) whose fields are [args]; or a product, the VM's block
       [0_[dom | codom]] (vmvalues.ml:205), i.e. [Vblock 0 [vd; vc]] with
@@ -167,6 +171,32 @@
     constant [Lval c] evaluates to the integer or block [c] stands for (the
     VM loads it from the global data).
 
+    Immediates are the VM's: a constant constructor and a primitive
+    integer (64-bit VM) are both [Vint i], as both are immediates
+    [Val_long] in the VM ([Machine/Values.v]). A constant constructor
+    [Lint tag] evaluates to [Vint (tag_int tag)]; a literal [Luint i]
+    evaluates to [Vint i] (the VM loads the immediate from the global
+    data, [Const_uint]). A match on an immediate dispatches on its
+    unsigned reading as a tag ([int_tag]). A primitive operation
+    [Lprim kn op args] evaluates its arguments, then, as the
+    [CHECK<OP>INT63] instruction (rocq_interp.c:1423-1750, [CheckPrimArgs]
+    224-236):
+    - when every argument is an immediate, it computes the result with
+      [PrimOps.prim_op_eval] ([eval_prim]): an integer is [Vint], a
+      boolean or a comparison is the constant constructor of the index of
+      [true], [false] (0, 1) or [Eq], [Lt], [Gt] (0, 1, 2) in the
+      registered inductive type ([value_of_prim_res]; [rocq_true] ...
+      [rocq_Gt] of rocq_values.h:34-41), a carry or a pair the block of
+      [C0], [C1] or [pair] holding the integers (tags 1, 2, 1:
+      [rocq_tag_C0], [rocq_tag_C1], [rocq_tag_pair]);
+    - otherwise ([is_imm]) it falls back on the application of the
+      global value of [kn] to the arguments ([eval_prim_accu]): [kn] is a
+      [Primitive] constant, without compiled body ([BCconstant],
+      [Vmbytegen.compile_constant_body]), whose global value is the
+      accumulator of [Aconst kn] ([Vmsymtable.slot_for_getglobal]), so the
+      result is that accumulator applied to the arguments.
+    An immediate that stands for a constructor never reaches an integer
+    operation, nor an integer a match: typing excludes it.
     Environments list the most recent binding first: variable [Lrel n] is
     the [n]-th element. Applying a closure to [v1 ... vk] evaluates its body
     in [rev [v1; ...; vk] ++ ρ]: the last argument is [Lrel 0]. *)
@@ -174,13 +204,36 @@
 From Stdlib Require Import List.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
+From Stdlib Require Import ZArith.
+From Corelib Require Import PrimInt63.
+From Stdlib Require Uint63.
+From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
+(** The immediate of the constant constructor of tag [tag] ([Val_int]),
+    and the tag a match reads from an immediate (unsigned). *)
+Definition tag_int (tag : nat) : int := Uint63.of_Z (Z.of_nat tag).
+Definition int_tag (i : int) : nat := Z.to_nat (Uint63.to_Z i).
+
+(** The tags of the constructors are below [2 ^ 63]: the round trip. *)
+Lemma int_tag_tag_int tag : (Z.of_nat tag < Uint63.wB)%Z -> int_tag (tag_int tag) = tag.
+Proof.
+move=> h; rw /int_tag /tag_int Uint63.of_Z_spec Z.mod_small ?Nat2Z.id //.
+split; [exact: Nat2Z.is_nonneg|exact: h].
+Qed.
+
+Lemma lt_2_62_wB t : (Z.of_nat t < 2 ^ 62)%Z -> (Z.of_nat t < Uint63.wB)%Z.
+Proof. by move=> h; apply: (Z.lt_trans _ _ _ h); vm_compute. Qed.
+
+Lemma tag_int_inj t1 t2 : (Z.of_nat t1 < Uint63.wB)%Z -> (Z.of_nat t2 < Uint63.wB)%Z ->
+  tag_int t1 = tag_int t2 -> t1 = t2.
+Proof. by move=> h1 h2 e; rw -(int_tag_tag_int _ h1) -(int_tag_tag_int _ h2) e. Qed.
+
 Inductive value : Type :=
 | Vclos (ρ : list value) (arity : nat) (body : lambda)
-| Vint (tag : nat)
+| Vint (i : int)
 | Vblock (tag : nat) (args : list value)
 | Vaccu (a : atom) (args : list value)
 | Vfix (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value)
@@ -243,8 +296,56 @@ Definition is_ctor_value (v : value) : bool :=
     for. *)
 Fixpoint value_of_sconst (c : sconst) : value :=
   match c with
-  | SCint tag => Vint tag
+  | SCint tag => Vint (tag_int tag)
   | SCblock tag args => Vblock tag (map value_of_sconst args)
+  | SCuint i => Vint i
+  end.
+
+(** An immediate of the VM ([Is_uint63], i.e. [Is_long],
+    rocq_uint63_native.h:11). *)
+Definition is_imm (v : value) : bool :=
+  match v with
+  | Vint _ => true
+  | _ => false
+  end.
+
+(** The integers of a list of values that are all immediates. *)
+Fixpoint uints_of (vs : list value) : option (list int) :=
+  match vs with
+  | [] => Some []
+  | Vint i :: vs =>
+    match uints_of vs with
+    | Some xs => Some (i :: xs)
+    | None => None
+    end
+  | _ :: _ => None
+  end.
+
+Lemma uints_of_spec vs xs : uints_of vs = Some xs -> vs = map Vint xs.
+Proof.
+  elim: vs xs => [|[] // i vs IH] xs /=; first by case=> <-.
+  by case E: (uints_of vs) => [ys|] // [<-] /=; rw (IH _ E).
+Qed.
+
+(** The value of the result of a primitive operation: [Vint], or the
+    constant constructor of the registered [bool] ([true], [false]) or
+    [comparison] ([Eq], [Lt], [Gt]), by its index (rocq_values.h:34-41),
+    or the block that the handler allocates for a [carry] or a pair: a
+    one-field block of tag [rocq_tag_C0 = 1] or [rocq_tag_C1 = 2]
+    ([AllocCarry], rocq_interp.c:240), a two-field block of tag
+    [rocq_tag_pair = 1] ([AllocPair], rocq_interp.c:241), the tags of the
+    non-constant constructors [C0], [C1], [pair] (rocq_values.h:34-36). *)
+Definition value_of_prim_res (r : prim_res) : value :=
+  match r with
+  | PRint i => Vint i
+  | PRbool true => Vint (tag_int 0)
+  | PRbool false => Vint (tag_int 1)
+  | PRcmp Eq => Vint (tag_int 0)
+  | PRcmp Lt => Vint (tag_int 1)
+  | PRcmp Gt => Vint (tag_int 2)
+  | PRcarry (C0 i) => Vblock 1 [Vint i]
+  | PRcarry (C1 i) => Vblock 2 [Vint i]
+  | PRpair (i, j) => Vblock 1 [Vint i; Vint j]
   end.
 
 Section Eval.
@@ -262,13 +363,13 @@ Inductive eval : env -> lambda -> value -> Prop :=
     apply vf vs v ->
     eval ρ (Lapp f args) v
 | eval_int ρ tag :
-    eval ρ (Lint tag) (Vint tag)
+    eval ρ (Lint tag) (Vint (tag_int tag))
 | eval_makeblock ρ tag args vs :
     eval_args ρ args vs ->
     eval ρ (Lmakeblock tag args) (Vblock tag vs)
-| eval_case_int ρ ci pt sc brs tag b v :
-    eval ρ sc (Vint tag) ->
-    nth_error (constant_branches brs) tag = Some b ->
+| eval_case_int ρ ci pt sc brs i b v :
+    eval ρ sc (Vint i) ->
+    nth_error (constant_branches brs) (int_tag i) = Some b ->
     eval ρ b v ->
     eval ρ (Lcase ci pt sc brs) v
 | eval_case_block ρ ci pt sc brs tag vs ids b v :
@@ -301,10 +402,10 @@ Inductive eval : env -> lambda -> value -> Prop :=
     eval ρ (Lproj p c) (Vaccu (Aproj (proj_arg p) (Vaccu a args)) [])
 | eval_cofix ρ init defs :
     eval ρ (Lcofix init defs) (Vcofix ρ defs init [])
-| eval_case_cofix_int ρ ci pt sc brs ρc defs i args tag b v :
+| eval_case_cofix_int ρ ci pt sc brs ρc defs i args n b v :
     eval ρ sc (Vcofix ρc defs i args) ->
-    force (Vcofix ρc defs i args) (Vint tag) ->
-    nth_error (constant_branches brs) tag = Some b ->
+    force (Vcofix ρc defs i args) (Vint n) ->
+    nth_error (constant_branches brs) (int_tag n) = Some b ->
     eval ρ b v ->
     eval ρ (Lcase ci pt sc brs) v
 | eval_case_cofix_block ρ ci pt sc brs ρc defs i args tag vs ids b v :
@@ -332,6 +433,20 @@ Inductive eval : env -> lambda -> value -> Prop :=
 | eval_const_accu ρ kn :
     G kn = Some BCconstant ->
     eval ρ (Lconst kn) (Vaccu (Aconst kn) [])
+| eval_uint ρ i :
+    eval ρ (Luint i) (Vint i)
+(** [CHECK<OP>INT63] on immediates *)
+| eval_prim ρ kn op args xs r :
+    eval_args ρ args (map Vint xs) ->
+    prim_op_eval op xs = Some r ->
+    eval ρ (Lprim kn op args) (value_of_prim_res r)
+(** [CheckPrimArgs]'s fallback: the global value of [kn] (an accumulator)
+    applied to the arguments *)
+| eval_prim_accu ρ kn op args vs :
+    eval_args ρ args vs ->
+    ~~ forallb is_imm vs ->
+    G kn = Some BCconstant ->
+    eval ρ (Lprim kn op args) (Vaccu (Aconst kn) vs)
 
 with eval_args : env -> list lambda -> list value -> Prop :=
 | eval_args_nil ρ : eval_args ρ [] []
@@ -426,6 +541,7 @@ Arguments apply_fix_exact {G}. Arguments apply_fix_grab {G}. Arguments apply_fix
 Arguments eval_cofix {G}. Arguments eval_case_cofix_int {G}.
 Arguments eval_case_cofix_block {G}. Arguments eval_case_cofix_accu {G}.
 Arguments eval_proj_cofix {G}. Arguments eval_proj_cofix_accu {G}.
+Arguments eval_uint {G}. Arguments eval_prim {G}. Arguments eval_prim_accu {G}.
 Arguments apply_cofix {G}. Arguments force_done {G}. Arguments force_cofix {G}.
 Arguments eval_mut {G}. Arguments eval_args_mut {G}. Arguments apply_mut {G}.
 Arguments force_mut {G}. Arguments eval_apply_mut {G}.

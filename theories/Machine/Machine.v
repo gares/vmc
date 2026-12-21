@@ -34,8 +34,47 @@
     ACCUMULATE, MAKESWITCHBLOCK, BRANCH, MAKEACCU, PROJ, STOP; for
     fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0, OFFSETCLOSURE1,
     OFFSETCLOSURE, PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
-    PUSHOFFSETCLOSURE; and, for cofixpoints, CLOSURECOFIX and SETFIELD
-    (on field 2 of a cofixpoint accumulator only).
+    PUSHOFFSETCLOSURE; for cofixpoints, CLOSURECOFIX and SETFIELD
+    (on field 2 of a cofixpoint accumulator only); and, for primitive
+    integers, the 30 instructions [CHECK<OP>INT63] of the operations of
+    [PrimOps.prim_op] ([Icheckint63] for the 20 binary operations with an
+    immediate result, [Icheckint63g] for the 10 others, PrimInt.v).
+    Immediates are [Vint i], [i : PrimInt63.int] (Values.v, PrimInt.v).
+    Each instruction reads them as the C does: SWITCH ([Long_val]) and
+    GRABREC ([Int_val] of the closure info) take the signed reading
+    [imm_of_int]; CONST/CONSTINT build [Val_int(n)] from the [Z] operand
+    of the code ([int_of_imm]: the code's operand becomes an [int] here);
+    [is_tailrec_switch] compares words ([PrimInt63.eqb] with [Val_true]);
+    [CHECK<OP>INT63] computes on the 63 bits ([prim_exec]). The saved
+    [rocq_extra_args] of a return frame ([Val_long]/[Long_val] in C) is
+    the stack item [SExtra], and [Vextra] once MAKESWITCHBLOCK copied it
+    into a block (a deviation, see Values.v).
+    Primitive integers (64-bit VM): an integer is an immediate [Vint i]
+    (PrimInt.v). [CHECK<OP>INT63 n] (rocq_interp.c:1423-1750, with
+    [CheckInt2], 224-236) computes [prim_exec op] when the accumulator and
+    [sp[0]] are both immediates, popping [sp[0]]; otherwise it pushes the
+    accumulator, loads the global data slot [n] (the constant of the
+    operation) and continues as APPLY2 ([goto apply2], 551-566): the
+    arguments are the old accumulator and [sp[0]], below them a return
+    frame for the next instruction, [rocq_extra_args = 1].
+    [Icheckint63g] is the same for an operation of arity [k + 1]
+    ([CheckInt1], [CheckInt3]; [goto apply1], [apply3], 527-587;
+    [rocq_extra_args = k]): on immediates it pops the [k] stack arguments
+    and its result is [prim_value r], an immediate or, for a carry or a
+    pair, a block of immediates of tag 1 or 2 ([AllocCarry],
+    [AllocPair], rocq_interp.c:240-241; [Rocq_alloc_small], which L2's
+    blocks, values without addresses, do not show).
+    Deviation: the step is stuck when one of the two arguments is a
+    [Vforeign] value. The C tests [Is_long] only, and a foreign OCaml
+    value may be an immediate word, on which it would compute; the model
+    cannot tell, so it makes the VM's assumption explicit: compiled code
+    never passes a foreign value (an atom's payload, never a value of a
+    term) to a primitive operation. The obligation is discharged by the
+    compiler's simulation (Compile/Sim.v, [sim_prim], [sim_prim_accu]:
+    the L1 values never denote a bare [Vforeign]). It is stuck for the
+    same reason on a saved count [Vextra n] (the word [Val_long(n)] of a
+    return frame that MAKESWITCHBLOCK copied into a block, Values.v),
+    which no L1 value denotes either ([is_opaque]).
 
     Cofixpoints, deviations from the C code:
     - ACCUMULATE decides by the tag of the atom whether the accumulator
@@ -59,7 +98,9 @@
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import Bool ZArith List Lia.
-From VMC.Machine Require Import Opcodes Values.
+From VMC.Spec Require Import PrimOps.
+From Corelib Require Import PrimInt63.
+From VMC.Machine Require Import Opcodes Values PrimInt.
 Import ListNotations.
 
 Open Scope Z_scope.
@@ -128,11 +169,11 @@ Definition slice (sp : stack) (k n : nat) : option stack :=
 
 (** Pops a return frame: [pc = LoadRA(sp[0]); rocq_env = sp[1];
     rocq_extra_args = Long_val(sp[2]); sp += 3] (rocq_interp.c:723-726, and
-    the same sequence in GRAB and ACCUMULATE). *)
+    the same sequence in GRAB and ACCUMULATE); the saved count is the item
+    [SExtra x] (Values.v). *)
 Definition pop_frame (sp : stack) : option (codeptr * value * nat * stack) :=
   match sp with
-  | SRetAddr ra :: SVal e :: SVal (Vint x) :: sp =>
-      if x <? 0 then None else Some (ra, e, Z.to_nat x, sp)
+  | SRetAddr ra :: SVal e :: SExtra x :: sp => Some (ra, e, x, sp)
   | _ => None
   end.
 
@@ -171,6 +212,38 @@ Definition offset_closure (v : value) (ofs : Z) : option value :=
 (** The offset of OFFSETCLOSURE n, in words: [-3n]. *)
 Definition closure_ofs (n : nat) : Z := - 3 * Z.of_nat n.
 Arguments closure_ofs : simpl never.
+
+(** An immediate ([Is_long]): what [CHECK<OP>INT63] tests. *)
+Definition is_imm (v : value) : bool := if v is Vint _ then true else false.
+
+(** A value on which [CHECK<OP>INT63] is stuck: a foreign value (see the
+    header) or a saved count [Vextra n] (Values.v), both of which may be
+    immediate words for the C. *)
+Definition is_opaque (v : value) : bool :=
+  match v with Vforeign _ | Vextra _ => true | _ => false end.
+
+(** The integers of immediates, when all the values are immediates: the
+    arguments of [CHECK<OP>INT63] after the check [CheckInt<n>()]. *)
+Fixpoint imm_ints (vs : list value) : option (list int) :=
+  match vs with
+  | [] => Some []
+  | Vint i :: vs => let* l := imm_ints vs in Some (i :: l)
+  | _ :: _ => None
+  end.
+Arguments imm_ints : simpl nomatch.
+
+(** The value of the result of an operation: an immediate (an integer, or
+    the constant constructor of a boolean or a comparison: [int_of_res]),
+    or the block that the handler allocates, of tag [rocq_tag_C0 = 1],
+    [rocq_tag_C1 = 2] ([AllocCarry]) or [rocq_tag_pair = 1] ([AllocPair])
+    (rocq_interp.c:240-241, rocq_values.h:34-36). *)
+Definition prim_value (r : prim_res) : value :=
+  match r with
+  | PRcarry (C0 i) => Vblock 1 [Vint i]
+  | PRcarry (C1 i) => Vblock 2 [Vint i]
+  | PRpair (i, j) => Vblock 1 [Vint i; Vint j]
+  | r => Vint (int_of_res r)
+  end.
 
 (** [Is_accu(v)] of GRABREC (rocq_interp.c:222): a block of tag
     [Closure_tag] (an accumulator, as the comment there says, in the
@@ -212,16 +285,31 @@ case E: pushaccmany_fill => [sp1|] //; case Ei: nth_error => [it|] // [<-] _.
 by apply: (IH _ E); rw Ei.
 Qed.
 
-(** A stack word copied into a heap block (MAKESWITCHBLOCK). *)
+(** A stack word copied into a heap block (MAKESWITCHBLOCK). The saved
+    count of a frame, the immediate [Val_long(n)] in C, becomes [Vextra n]
+    (a deviation, see [Values.stack_item]). *)
 Definition item_value (it : stack_item) : value :=
-  match it with SVal v => v | SRetAddr cp => Vretaddr cp end.
+  match it with
+  | SVal v => v
+  | SRetAddr cp => Vretaddr cp
+  | SExtra n => Vextra n
+  end.
 
 (** [Is_tailrec_switch(annot)], i.e. [Field(annot, 1) == Val_true]
     (rocq_values.h:31, OCaml's [Val_true] is [Val_int(1)]): a word
-    comparison, false for every other value of the field. *)
+    comparison, false for every other value of the field; on immediates,
+    the equality of their 63 bits. Stuck on a saved count [Vextra n],
+    whose word [Val_long(n)] the C would compare as an immediate (an
+    annotation is never one). *)
+Definition tailrec_field (f : value) : option bool :=
+  match f with
+  | Vint n => Some (PrimInt63.eqb n 1%uint63)
+  | Vextra _ => None
+  | _ => Some false
+  end.
+
 Definition is_tailrec_switch (annot : value) : option bool :=
-  let* f := field annot 1 in
-  Some (if f is Vint n then n =? 1 else false).
+  let* f := field annot 1 in tailrec_field f.
 
 (** The block saving the stack of a blocked match, built by MAKESWITCHBLOCK
     (rocq_interp.c:1279-1295) from the stack [sp] the handler starts with:
@@ -301,6 +389,14 @@ Inductive instr : Type :=
 | Iclosurecofix (nvars start : nat) (typlbls lbls : list Z)
                                  (* CLOSURECOFIX nfuncs nvars start typlbls lbls *)
 | Isetfield (n : nat)            (* SETFIELD n *)
+| Icheckint63 (op : prim_op) (n : nat)
+                                 (* CHECK<OP>INT63 n, [op] one of the twenty
+                                    of [prim_imm2]: [n] is the global data
+                                    slot of the constant of the operation *)
+| Icheckint63g (op : prim_op) (n : nat)
+                                 (* CHECK<OP>INT63 n for the ten other
+                                    operations (arity 1 or 3, or a carry or
+                                    pair result) *)
 | Istop.                         (* STOP *)
 
 (** GRAB with the signed operand [w] ([int required = *pc++]). *)
@@ -477,7 +573,16 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
         Some (Iclosurecofix nvars start typlbls lbls, p + 3 + 2 * Z.of_nat nfuncs)
     | SETFIELD => let* n := fetch_count c p in Some (Isetfield n, p + 1)
     | STOP => Some (Istop, p)
-    | _ => None
+    | o =>
+      (* CHECK<OP>INT63 n (vmemitcodes.ml:544-546) *)
+      match prim_op_of_opcode o with
+      | Some pop => let* n := fetch_count c p in Some (Icheckint63 pop n, p + 1)
+      | None =>
+        match prim_op_of_opcode_g o with
+        | Some pop => let* n := fetch_count c p in Some (Icheckint63g pop n, p + 1)
+        | None => None
+        end
+      end
     end
   end.
 
@@ -644,10 +749,13 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
          table, [nconst] offsets for the constant constructors then
          [nblock] offsets for the block tags, each relative to [p]. A block
          of tag [Closure_tag] (an accumulator) uses block entry 0
-         (vmbytegen.ml:786-787). The C code does not check the bounds. *)
+         (vmbytegen.ml:786-787). The C code does not check the bounds. An
+         immediate is read signed: [Long_val(accu)] (rocq_interp.c:1107). *)
       let* idx :=
         match accu with
-        | Vint n => if (0 <=? n) && (n <? nconst) then Some n else None
+        | Vint i =>
+            let n := imm_of_int i in
+            if (0 <=? n) && (n <? nconst) then Some n else None
         | Vblock tag _ =>
             if (0 <=? block_index tag) && (block_index tag <? nblock)
             then Some (nconst + block_index tag) else None
@@ -657,6 +765,10 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
                code, but the C code would use block entry 251 *)
             if abstract_tag <? nblock then Some (nconst + abstract_tag) else None
         | Vretaddr _ | Vforeign _ => None
+        | Vextra _ =>
+            (* a saved count [Val_long(n)]: the C would read it as an
+               immediate; never matched by compiled code *)
+            None
         | Vinfix _ _ _ | Vcodes _ =>
             (* blocks of mutually recursive closures and type vectors are
                never matched by compiled code; not modelled (the C code
@@ -682,12 +794,12 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
       Some (Continue (mkState (Cpos p) sp accu env extra σ))
   | Iconst n =>
       (* CONST0..CONST3 (rocq_interp.c:1159-1170), CONSTINT (1194-1200):
-         [accu = Val_int(n)] *)
-      Some (Continue (mkState (Cpos p) sp (Vint n) env extra σ))
+         [accu = Val_int(n)], the [Z] operand made an immediate *)
+      Some (Continue (mkState (Cpos p) sp (Vint (int_of_imm n)) env extra σ))
   | Ipushconst n =>
       (* PUSHCONST0..PUSHCONST3 (rocq_interp.c:1172-1187), PUSHCONSTINT
          falling through to CONSTINT (1189-1200) *)
-      Some (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra σ))
+      Some (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint (int_of_imm n)) env extra σ))
   | Igetglobal n =>
       (* GETGLOBAL (rocq_interp.c:961-967):
          [accu = Field(rocq_global_data, *pc)]; a slot outside the global
@@ -829,11 +941,12 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
         else
           (* skip the next RESTART and point [rocq_env] to the last
              function of the block, whose environment holds the free
-             variables: [rocq_env += Int_val(Field(rocq_env, 1)) - 2] *)
+             variables: [rocq_env += Int_val(Field(rocq_env, 1)) - 2]
+             (rocq_interp.c:777), the signed reading of the info word *)
           let* info := field env 1 in
           match info with
           | Vint ofs =>
-              let* env' := offset_closure env (ofs - 2) in
+              let* env' := offset_closure env (imm_of_int ofs - 2) in
               Some (Continue (mkState (Cpos (p + 1)) sp accu env' extra σ))
           | _ => None
           end
@@ -883,6 +996,55 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
           let* σ' := set_atom σ l a in
           Some (Continue (mkState (Cpos p) sp accu env extra σ'))
       | _, _, _ => None
+      end
+  | Icheckint63 op n =>
+      (* CHECK<OP>INT63 n (rocq_interp.c:1423-1750): [CheckInt2()] *)
+      match sp with
+      | SVal y :: sp' =>
+        match accu, y with
+        | Vint a, Vint b =>
+            (* [pc++], then the operation on the two immediates, [sp++] *)
+            Some (Continue (mkState (Cpos p) sp' (Vint (prim_exec op a b)) env extra σ))
+        | Vforeign _, _ | _, Vforeign _ | Vextra _, _ | _, Vextra _ =>
+            (* a foreign value: may be an immediate word for the C (see the
+               header); a saved count [Vextra n]: the immediate [Val_long(n)]
+               for the C (Values.v); never an argument of compiled code *)
+            None
+        | _, _ =>
+            (* [*--sp = accu; accu = Field(rocq_global_data, *pc++);
+               goto apply2] *)
+            let* g := nth_error gd n in
+            let* cp := code_val g in
+            Some (Continue (mkState cp (SVal accu :: SVal y :: frame (Cpos p) env extra ++ sp')
+                              g g 1 σ))
+        end
+      | _ => None
+      end
+  | Icheckint63g op n =>
+      (* CHECK<OP>INT63 n (rocq_interp.c:1432-1765) of an operation of
+         arity [k + 1]: [CheckInt1()], [CheckInt2()] or [CheckInt3()]
+         (rocq_interp.c:233-236) on [accu] and [sp[0] .. sp[k-1]] *)
+      let k := (prim_arity op - 1)%nat in
+      let* (ys, sp') := pop_vals k sp in
+      match imm_ints (accu :: ys) with
+      | Some xs =>
+          (* [pc++], the operation, which pops its [k] stack arguments;
+             a carry or a pair is a block the handler allocates *)
+          let* r := prim_op_eval op xs in
+          Some (Continue (mkState (Cpos p) sp' (prim_value r) env extra σ))
+      | None =>
+          if existsb is_opaque (accu :: ys) then
+            (* as for [Icheckint63]: stuck on a foreign value or a saved
+               count *)
+            None
+          else
+            (* [*--sp = accu; accu = Field(rocq_global_data, *pc++);
+               goto apply<k+1>] (rocq_interp.c:530-587): [rocq_extra_args
+               = k] *)
+            let* g := nth_error gd n in
+            let* cp := code_val g in
+            Some (Continue (mkState cp (SVal accu :: map SVal ys ++ frame (Cpos p) env extra ++ sp')
+                              g g k σ))
       end
   | Istop =>
       (* STOP (rocq_interp.c:2034-2038) *)
@@ -1032,8 +1194,8 @@ Inductive step_rel : state -> outcome -> Prop :=
       (Continue (mkState (Cpos p) sp' (Vblock tag (accu :: fs)) env extra σ))
 | SR_switch_int pc sp n env extra nconst nblock p ofs σ :
     decode c pc = Some (Iswitch nconst nblock, p) ->
-    0 <= n < nconst ->
-    fetch c (p + n) = Some ofs ->
+    0 <= imm_of_int n < nconst ->
+    fetch c (p + imm_of_int n) = Some ofs ->
     step_rel (mkState pc sp (Vint n) env extra σ)
       (Continue (mkState (Cpos (p + ofs)) sp (Vint n) env extra σ))
 | SR_switch_block pc sp tag fs env extra nconst nblock p ofs σ :
@@ -1077,11 +1239,11 @@ Inductive step_rel : state -> outcome -> Prop :=
 | SR_const pc sp accu env extra n p σ :
     decode c pc = Some (Iconst n, p) ->
     step_rel (mkState pc sp accu env extra σ)
-      (Continue (mkState (Cpos p) sp (Vint n) env extra σ))
+      (Continue (mkState (Cpos p) sp (Vint (int_of_imm n)) env extra σ))
 | SR_pushconst pc sp accu env extra n p σ :
     decode c pc = Some (Ipushconst n, p) ->
     step_rel (mkState pc sp accu env extra σ)
-      (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint n) env extra σ))
+      (Continue (mkState (Cpos p) (SVal accu :: sp) (Vint (int_of_imm n)) env extra σ))
 | SR_getglobal pc sp accu env extra n p v σ :
     decode c pc = Some (Igetglobal n, p) ->
     nth_error gd n = Some v ->
@@ -1204,7 +1366,7 @@ Inductive step_rel : state -> outcome -> Prop :=
     nth_val sp n = Some v ->
     is_accu v = false ->
     field env 1 = Some (Vint ofs) ->
-    offset_closure env (ofs - 2) = Some env' ->
+    offset_closure env (imm_of_int ofs - 2) = Some env' ->
     step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState (Cpos (p + 1)) sp accu env' extra σ))
 | SR_grabrec_accu pc sp accu env extra n p v args sp1 w sp2 rest sp3 ra e x sp4 σ :
@@ -1237,6 +1399,35 @@ Inductive step_rel : state -> outcome -> Prop :=
     offset_closure env (closure_ofs n) = Some v ->
     step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState (Cpos p) (SVal accu :: sp) v env extra σ))
+| SR_checkint63 pc sp accu env extra op n p a b σ :
+    decode c pc = Some (Icheckint63 op n, p) ->
+    accu = Vint a ->
+    step_rel (mkState pc (SVal (Vint b) :: sp) accu env extra σ)
+      (Continue (mkState (Cpos p) sp (Vint (prim_exec op a b)) env extra σ))
+| SR_checkint63_apply pc sp accu env extra op n p y g cp σ :
+    decode c pc = Some (Icheckint63 op n, p) ->
+    ~~ (is_imm accu && is_imm y) -> ~~ (is_opaque accu || is_opaque y) ->
+    nth_error gd n = Some g ->
+    code_val g = Some cp ->
+    step_rel (mkState pc (SVal y :: sp) accu env extra σ)
+      (Continue (mkState cp (SVal accu :: SVal y :: frame (Cpos p) env extra ++ sp)
+                   g g 1 σ))
+| SR_checkint63g pc sp accu env extra op n p xs ys sp' r σ :
+    decode c pc = Some (Icheckint63g op n, p) ->
+    pop_vals (prim_arity op - 1) sp = Some (ys, sp') ->
+    imm_ints (accu :: ys) = Some xs ->
+    prim_op_eval op xs = Some r ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp' (prim_value r) env extra σ))
+| SR_checkint63g_apply pc sp accu env extra op n p ys sp' g cp σ :
+    decode c pc = Some (Icheckint63g op n, p) ->
+    pop_vals (prim_arity op - 1) sp = Some (ys, sp') ->
+    imm_ints (accu :: ys) = None -> ~~ existsb is_opaque (accu :: ys) ->
+    nth_error gd n = Some g ->
+    code_val g = Some cp ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState cp (SVal accu :: map SVal ys ++ frame (Cpos p) env extra ++ sp')
+                   g g (prim_arity op - 1) σ))
 | SR_stop s p :
     decode c (st_pc s) = Some (Istop, p) ->
     step_rel s (Halt s).
@@ -1327,13 +1518,25 @@ Local Ltac solve_rule :=
   | solve [eapply SR_grabrec_partial; eauto; lia]
   | solve [eapply SR_offsetclosure; eauto; lia]
   | solve [eapply SR_pushoffsetclosure; eauto; lia]
+  | solve [eapply SR_checkint63; eauto; lia]
+  | solve [eapply SR_checkint63_apply; eauto; lia]
+  | solve [eapply SR_checkint63g; eauto; lia]
+  | solve [eapply SR_checkint63g_apply; eauto; lia]
   | solve [eapply SR_stop; eauto; lia] ].
 
 Lemma step_complete c gd s o : step c gd s = Some o -> step_rel c gd s o.
 Proof.
 case: s => pc sp accu env extra σ; rw /step /=.
 case Hd: decode => [[i p]|] //=.
-by case: i Hd => * /=; destr_hyp; bool_to_prop; subst; solve_rule.
+case: i Hd; try by move=> * /=; destr_hyp; bool_to_prop; subst; solve_rule.
+(* CHECK<OP>INT63 of the other operations *)
+move=> op n Hd; cbn -[imm_ints pop_vals prim_op_eval existsb].
+case Ep: pop_vals => [[ys sp']|] //=.
+case Ei: imm_ints => [xs|] /=.
+- case Er: prim_op_eval => [r|] //= -[<-]. exact: SR_checkint63g Hd Ep Ei Er.
+- case Eo: (is_opaque accu || existsb is_opaque ys) => //.
+  case Eg: nth_error => [g|] //; case Ec: code_val => [cp|] // -[<-].
+  by apply: SR_checkint63g_apply Hd Ep Ei _ Eg Ec; rw /= Eo.
 Qed.
 
 Local Ltac simpl_exec :=
@@ -1345,10 +1548,19 @@ Local Ltac simpl_exec :=
 Lemma step_sound c gd s o : step_rel c gd s o -> step c gd s = Some o.
 Proof.
 case=> {s o}; last by case=> > /= Hd; rw /step Hd.
+(* CHECK<OP>INT63 of the other operations *)
+54: by move=> > Hd Ep Ei Er; rw /step Hd; cbn -[imm_ints pop_vals prim_op_eval existsb];
+  rw Ep Ei Er.
+54: move=> > Hd Ep Ei Ho Eg Ec; rw /step Hd; cbn -[imm_ints pop_vals prim_op_eval existsb].
+54: by rw Ep Ei; move: Ho => /negbTE /= ->; rw Eg Ec.
 all: move=> > Hd *; rw /step Hd; simpl_exec;
   repeat (match goal with
           | H : ?x = Some _ |- context [?x] => rw H
           | H : ?x = (_, _) |- context [?x] => rw H
+          | H : ?x = Vint _ |- _ => subst x
+          | H : is_true (~~ (is_imm ?a && is_imm ?y)),
+            H' : is_true (~~ (is_opaque ?a || is_opaque ?y)) |- _ =>
+              destruct a; destruct y; try discriminate H; try discriminate H'; clear H H'
           | |- context [if ?b then _ else _] =>
               let E := fresh "E" in destruct b eqn:E; bool_to_prop; try lia; try discriminate
           end; simpl_exec);

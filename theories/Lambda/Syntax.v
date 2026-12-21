@@ -73,11 +73,26 @@
       does when it encodes the constant as an L2 value ([Emit.value_of_sconst]),
       as the compiler does for [Lmakeblock] ([code_makeblock]). The hash
       (used by [Vmlambda]'s hash-consing of equal blocks) is not modelled:
-      sharing is not observable on immutable blocks. *)
+      sharing is not observable on immutable blocks. A field may be a
+      primitive integer ([SCuint]): [Vmlambda.as_value] accepts [Luint]
+      arguments ([is_value]), whose value is the immediate
+      [val_of_uint i].
+    - [Luint i] is a primitive integer literal, genlambda's [Luint]
+      (distinct from [Lint], a constant constructor, as in genlambda).
+    - [Lprim kn op args] is the primitive operation [op] of the constant
+      [kn] applied to exactly [prim_arity op] arguments, genlambda's
+      [Lprim] without the universe instance (only [tConst kn []] is
+      translated); the translation produces it from an application of a
+      constant of the table [PrimRed.prim_table] ([lambda_of_prim],
+      Translate.v). Only the integer operations of [PrimOps.prim_op] are
+      covered; [Lfloat], [Lstring], [Lparray] and the operations compiled
+      to OCaml calls ([Kcamlprim]) are not modelled. *)
 
 From Stdlib Require Import List.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
+From Corelib Require Import PrimInt63.
+From VMC.Spec Require Import PrimOps.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -108,7 +123,8 @@ Arguments lf_body {lambda}.
     (from 1) whose fields are structured constants. *)
 Inductive sconst : Type :=
 | SCint (tag : nat)
-| SCblock (tag : nat) (args : list sconst).
+| SCblock (tag : nat) (args : list sconst)
+| SCuint (i : int).
 
 Inductive lambda : Type :=
 | Lrel (n : nat)
@@ -146,6 +162,11 @@ Inductive lambda : Type :=
         one, the code of its type and the code of its body *)
 | Lconst (kn : kername)
     (** the global constant [kn] (empty universe instance) *)
+| Luint (i : int)
+    (** a primitive integer literal *)
+| Lprim (kn : kername) (op : prim_op) (args : list lambda)
+    (** the primitive operation [op] of the constant [kn], applied to
+        exactly [prim_arity op] arguments *)
 .
 
 Abbreviation lam_branches := (lam_branches_gen lambda).
@@ -229,7 +250,8 @@ Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) =>
                           (lift_lam k n ty, lift_lam k (#|defs| + n) bd)) defs)
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
+  | Lprim kn op args => Lprim kn op (map (lift_lam k n) args)
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
   end.
 
 (** Plain de Bruijn lifting of lambda code: adds [n] to the variables
@@ -259,6 +281,8 @@ Fixpoint liftL (n k : nat) (l : lambda) : lambda :=
   | Lcofix init defs =>
     Lcofix init (map (fun '(ty, bd) => (liftL n k ty, liftL n (k + #|defs|) bd)) defs)
   | Lconst kn => Lconst kn
+  | Luint i => Luint i
+  | Lprim kn op args => Lprim kn op (map (liftL n k) args)
   end.
 
 (** ** Compiled bodies of global constants
@@ -297,7 +321,8 @@ Fixpoint occurs (k : nat) (l : lambda) : bool :=
   | Lproj _ c => occurs k c
   | Lcofix _ defs =>
       existsb (fun '(ty, bd) => occurs k ty || occurs (#|defs| + k) bd) defs
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => false
+  | Lprim _ _ args => existsb (occurs k) args
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => false
   end.
 
 (** [Vmbytegen.skip_suffix]: drops the trailing [true]s. *)

@@ -33,6 +33,7 @@ From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Machine Require Import Opcodes Values Machine Dyn.
 From VMC.Machine Require StackCheck.
+From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -299,7 +300,7 @@ Definition sexec1 (ge : glob_env) (i : instruction) (R : regs) : option regs :=
   | Kacc n => option_map (set_accu R) (nth_val (r_sp R) n)
   | Kenvacc n => option_map (set_accu R) (field (r_env R) (2 + n))
   | Koffsetclosure n => option_map (set_accu R) (offset_closure (r_env R) (closure_ofs n))
-  | Kconst (Const_b0 k) => if is_immed k then Some (set_accu R (Vint (Z.of_nat k))) else None
+  | Kconst (Const_b0 k) => if is_immed k then Some (set_accu R (Vint (int_of_nat k))) else None
   | Kconst cst => Some (set_accu R (value_of_const ge cst))
   | Kgetglobal kn => Some (set_accu R (ge_const_val ge kn))
   | Kpop n => option_map (set_sp R) (drop n (r_sp R))
@@ -321,7 +322,7 @@ Lemma sexec1_store ge i R R' : sexec1 ge i R = Some R' -> r_store R' = r_store R
 Proof.
 case: i => //=; try by move=> >; case: (X in option_map _ X) => //= ? [<-].
 - by move=> [<-].
-- by move=> [k|?|?|?] //=; first (case: is_immed => //); move=> [<-].
+- by move=> [k|?|?|?|?] //=; first (case: is_immed => //); move=> [<-].
 - by move=> kn [<-].
 Qed.
 
@@ -349,7 +350,7 @@ Lemma sexec1_grows ge i R R' off :
 Proof.
 case: i => //=; try by move=> *; match goal with H : option_map _ ?o = Some _ |- _ => move: H; case: o => //= ? [<-] end.
 - by move=> _ [<-]; rw /rpend /=; lia.
-- by case=> [n|?|?|?] _ /=; first case: is_immed => //; case=> <-.
+- by case=> [n|?|?|?|?] _ /=; first case: is_immed => //; case=> <-.
 - by move=> ? _ [<-].
 Qed.
 
@@ -448,6 +449,7 @@ Definition dinstr (i : instruction) : option instr :=
   | Kconst (Const_b0 k) => Some (Iconst (Z.of_nat k))
   | Kconst _ => None
   | Kgetglobal _ => None
+  | Kprim _ _ => None
   | Kmakeblock n t => Some (Imakeblock n (Z.of_nat t))
   | Kpushfields n => Some (Ipushfields n)
   | Kfield n => Some (Igetfield n)
@@ -738,7 +740,7 @@ Lemma nth_val_app_r l1 l2 n :
 Proof. by move=> H; rw /nth_val nth_error_app2. Qed.
 
 Lemma nth_val_nth_error sp n v : nth_val sp n = Some v -> nth_error sp n = Some (SVal v).
-Proof. by rw /nth_val; case: nth_error => // [[w|]] // [->]. Qed.
+Proof. by rw /nth_val; case: nth_error => // [[w| |]] // [->]. Qed.
 
 Lemma app_eq_r {A} (W rest : list A) : W ++ rest = rest -> W = [].
 Proof. by move=> /(f_equal (@length _)); rw length_app; case: W => //= *; lia. Qed.
@@ -783,7 +785,7 @@ elim: j R' => [|j IH] R'.
   + by rw (_ : n - S j = n - j); first lia.
   + move: Hv. rw Esp /nth_val nth_error_app2; first lia.
     rw Hl (_ : n - j = S (n - S j)); first lia.
-    cbn [nth_error]. case Ei: (nth_error (r_sp R) (n - S j)) => [[v|]|] // _.
+    cbn [nth_error]. case Ei: (nth_error (r_sp R) (n - S j)) => [[v| |]|] // _.
     rw (skipn_nth_cons _ _ (SVal v)).
       by rw List.nth_error_firstn; case: Nat.ltb_spec => //; lia.
     rw (_ : S (n - S j) = n - j); first lia.
@@ -909,6 +911,29 @@ rw /decode Hf opcode_of_word_op /= (fetch_count_nat _ _ Hid).
 by do 2 f_equal; lia.
 Qed.
 
+(** CHECK<OP>INT63 reads the global data slot of the constant of the
+    operation. *)
+Lemma decode_checkint63 po r q : prim_imm2 po ->
+  placed q [Word (op (PrimInt.opcode_of_prim_op po)); Slot r] ->
+  exists id, nth_error gd id = Some (value_of_reloc ge r) /\
+    decode c (Cpos q) = Some (Icheckint63 po id, (q + 2)%Z).
+Proof.
+move=> Hi /= [Hf [[id [Hid Hgd]] _]]; exists id; split => //.
+rw /decode Hf opcode_of_word_op.
+by case: po {Hf} Hi => //= _; rw (fetch_count_nat _ _ Hid); do 2 f_equal; lia.
+Qed.
+
+(** The same for the ten other operations ([Icheckint63g]). *)
+Lemma decode_checkint63g po r q : ~~ prim_imm2 po ->
+  placed q [Word (op (PrimInt.opcode_of_prim_op po)); Slot r] ->
+  exists id, nth_error gd id = Some (value_of_reloc ge r) /\
+    decode c (Cpos q) = Some (Icheckint63g po id, (q + 2)%Z).
+Proof.
+move=> Hi /= [Hf [[id [Hid Hgd]] _]]; exists id; split => //.
+rw /decode Hf opcode_of_word_op.
+by case: po {Hf} Hi => //= _; rw (fetch_count_nat _ _ Hid); do 2 f_equal; lia.
+Qed.
+
 (** One fused window of straight-line instructions runs as one machine
     step with the effect [sexec] gives it. *)
 Lemma sl_exec {off} W rest q R R' :
@@ -928,7 +953,7 @@ move=> {HW} /= /andP [Hi Hstr].
 case: i Hi => //.
 - (* Kacc *)
   move=> n _ [<-] /app_eq_r -> Hits; rw /= /nth_val.
-  case Hv: nth_error => [[v|]|] //= [<-].
+  case Hv: nth_error => [[v| |]|] //= [<-].
   have [Hd _] := decode_instr (Kacc n) _ q [] erefl erefl ltac:(by rw app_nil_r).
   by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_acc Hd _; rw /nth_val Hv.
 - (* Kenvacc *)
@@ -975,7 +1000,7 @@ case: i Hi => //.
          by apply: SR_pushaccmany Hd _ Hf Hv; lia.
       -- case: Es => Eits /app_eq_r EW; subst its W2.
          rw /= /nth_val in Hex.
-         case Hv: (nth_error (SVal (r_accu R) :: r_sp R) n) Hex => [[v|]|] Hex //.
+         case Hv: (nth_error (SVal (r_accu R) :: r_sp R) n) Hex => [[v| |]|] Hex //.
          rw /= in Hex; case: Hex => <-.
          case: (Nat.eqb_spec n 0) => [En|Hn0].
          ++ subst n; move: Hv => /= [<-]; rw /= in Hits; stepdec Ipush.
@@ -1018,7 +1043,7 @@ case: i Hi => //.
       by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_pushoffsetclosure Hd Hv.
     * (* PUSHCONST, PUSHGETGLOBAL *)
       case: Es => Eits /app_eq_r EW; subst its W2.
-      case: cst Hits Hex => [k|s0|ind|v] Hits Hex.
+      case: cst Hits Hex => [k|s0|ind|v|ui] Hits Hex.
       { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
         rw /= Hk in Hex; case: Hex => <-.
         have Hd := decode_pushconst_win k q Hk Hits.
@@ -1049,7 +1074,7 @@ case: i Hi => //.
   have [Hd _] := decode_instr (Koffsetclosure n) _ q [] erefl erefl ltac:(by rw app_nil_r).
   by apply: gstar_one; last gdyn_safe_tac; to_state; apply: SR_offsetclosure Hd Hv.
 - (* Kconst *)
-  case=> [k|s0|ind|v] _ [<-] /app_eq_r -> Hits Hex.
+  case=> [k|s0|ind|v|ui] _ [<-] /app_eq_r -> Hits Hex.
   { have Hk : is_immed k by move: Hex; rw /=; case: is_immed.
     rw /= Hk in Hex; case: Hex => <-.
     have [Hd _] := decode_instr (Kconst (Const_b0 k)) _ q [] erefl (Hk : instr_ok (Kconst (Const_b0 k)))
@@ -1196,7 +1221,7 @@ case: i => //.
 - by move=> /regs_eq_false ->.
 - by move=> n /regs_eq_false ->.
 - by move=> n /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
-- by case=> [k'|s'|i'|v'] /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
+- by case=> [k'|s'|i'|v'|u'] /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
 - by move=> kn /= [E1 [E2 [E3 [_ E5]]]] _; rw /set_accu E1 E2 E3 E5.
 Qed.
 
@@ -1323,7 +1348,7 @@ Lemma accu_dead_window k :
   is_accu_dead k -> exists k1, k = k1 ++ (step1 (Kpush :: k)).2 /\ k1 <> [].
 Proof.
 destruct k as [|i0 c0]; first done.
-destruct i0 as [| n | n | | | | | | | | | | | n | | | | | cst | | | | | | | | | | kn]; try done; move=> _;
+destruct i0 as [| n | n | | | | | | | | | | | n | | | | | cst | | | | | | | | | | kn | ]; try done; move=> _;
   simpl.
 - have := push_acc_chain_suffix n c0 1.
   case: (push_acc_chain n c0 1) => nb c' [_ E]; case: (_ || _) => /=.

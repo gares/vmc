@@ -3,11 +3,12 @@
     [VmInv.eta_meta] collects the facts about [R_vm] that need the
     metatheory of conversion with eta. This file derives them from
 
-    - [EtaInv.eta_inv Σ]: three standard inversion properties of
-      eta-conversion for well-typed types (relevance, product shape,
-      injectivity and discrimination of products and applied inductive
-      types), all corollaries of Church–Rosser with eta postponement for
-      domain-erased terms (see EtaInv.v);
+    - [EtaInvPrim.eta_inv_p Σ]: two standard inversion properties of
+      eta-conversion (with the primitive rules, [=ηp]) for well-typed types
+      (typing extended with the rules, [typing_x]): product shape, injectivity and discrimination of products and applied
+      inductive types, all corollaries of Church–Rosser with eta
+      postponement for domain-erased terms (see EtaInv.v); it follows from
+      [RewMeta.eta_inv_x] ([EtaInvPrim.eta_inv_x_p]);
     - [clos_prod]: a term denoted by a closure, if well typed, has a type
       that reduces to a product. This is not about eta: it holds because a
       closure denotes only functions ([Otr.lam_like]: abstractions and
@@ -23,7 +24,7 @@
       ([VmEtaCase.case_bodies_meta_of_inv], assuming [VmInv.mono_inds]).
 
     Proved here or in VmEtaCtor.v and VmEtaSpine.v from [eta_inv] and
-    MetaRocq's metatheory: [em_relevance], [em_fun] (given [clos_prod]),
+    MetaRocq's metatheory: [em_fun] (given [clos_prod]),
     [em_ctor] ([VmEtaCtor.em_ctor_of_inv]), [em_frame_app]
     ([VmEtaSpine.em_frame_app_of_inv], through [VmEtaSpine.spine_types]:
     spine-convertible terms have eta-convertible types), and the head part
@@ -41,12 +42,18 @@ From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
   PCUICInversion PCUICConversion PCUICSR PCUICValidity.
-From VMC.Spec Require Import ConvEta EtaInv.
+From VMC.Spec Require Import ConvEta EtaInv RewRules RewTyping RewPrim RewMeta RewMetaProved EtaInvPrim.
 From VMC.Lambda Require Import Translate Otr Denote Conv VmInv VmEtaCtor VmEtaSpine ClosProd.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
 Set Default Goal Selector "!".
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section Derive.
 Context {cf : checker_flags} (Σ : global_env_ext).
@@ -55,8 +62,8 @@ Context {cf : checker_flags} (Σ : global_env_ext).
 
 (** Closures denote functions. *)
 Definition clos_prod : Prop :=
-  forall Γ t T, clos_term Σ t -> Σ ;;; Γ |- t : T ->
-    exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
+  forall Γ t T, clos_term Σ t -> Σ ;;; Γ |-x t : T ->
+    exists na A B, ∥ Σ ;;; Γ |- T ⇝p* tProd na A B ∥.
 
 (** The bodies of two matches below spine-convertible scrutinees: the
     second part of [em_frame_case]. *)
@@ -68,61 +75,65 @@ Definition case_bodies_meta : Prop :=
     forallb (fun br => is_assumption_context (bcontext br)) brs1 ->
     R_vm Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
     (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
-     ci1 = ci2 /\
+     ci_ind ci2 = ci_ind ci1 /\ ci_npar ci2 = ci_npar ci1 /\
      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
                R_vm Σ (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2).
 
 Context (wfΣ : wf Σ).
+(** The table of primitive operations is well formed ([VmInv.lam_like_type_prod]). *)
+Context (HPT : prim_table_wf Σ).
+(** The metatheory of PCUIC extended with the primitive rules (RewMeta.v). *)
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 
 (** ** [clos_prod] *)
 
 (** [VmInv.clos_term_type_prod], from [VmInv.lam_like_type_prod]. *)
 Theorem clos_prod_of_wf : clos_prod.
-Proof. exact: clos_term_type_prod. Qed.
+Proof. move=> Γ t T; exact: (clos_term_type_prod Σ wfΣ HPT Γ t T). Qed.
 
-Context (Hinv : eta_inv Σ).
+Context (Hinv : eta_inv_p Σ).
 (** monomorphic inductive types, for [em_frame_proj] and the spines with
     projections ([VmEtaSpine.spine_types]) *)
 Context (Hmono : mono_inds Σ).
 
-(** ** [em_relevance] *)
-
-Lemma em_relevance_of_inv Γ Γ2 A1 A2 s1 s2 :
-  ctx_eta Σ Γ Γ2 -> Σ ;;; Γ |- A1 : tSort s1 -> Σ ;;; Γ2 |- A2 : tSort s2 ->
-  conv_sq Σ Γ A1 A2 -> relevance_of_sort s1 = relevance_of_sort s2.
-Proof. by move=> Hc H1 H2 [H]; exact: ei_relevance _ Hinv _ _ _ _ _ _ Hc H1 H2 H. Qed.
-
 (** ** [em_fun] *)
 
-Lemma type_sort_of Δ T t : Σ ;;; Δ |- t : T -> exists s, ∥ Σ ;;; Δ |- T : tSort s ∥.
-Proof. by move=> /(validity (wfΣ := wfΣ)) [_ [s [Hs _]]]; exists s. Qed.
+Lemma type_sort_of Δ T t : Σ ;;; Δ |-x t : T -> exists s, ∥ Σ ;;; Δ |-x T : tSort s ∥.
+Proof. by move=> /(rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HPT) [_ [s [Hs _]]]; exists s. Qed.
+
+(** As [PCUICSR.type_reduction], for [⇝p*] ([RewMeta.type_reduction_x]). *)
+Lemma type_redp Δ t T U : Σ ;;; Δ |-x t : T -> Σ ;;; Δ |- T ⇝p* U -> Σ ;;; Δ |-x t : U.
+Proof.
+  move=> h r; have := @type_reduction_x prim_rules cf MB SR Σ wfΣ Δ t T U HPT h (redp_redx _ _ _ _ r).
+  exact.
+Qed.
 
 Lemma em_fun_of_inv (Hclos : clos_prod) Γ Γ2 t1 t2 T1 T2 :
-  ctx_eta Σ Γ Γ2 -> Σ ;;; Γ |- t1 : T1 -> Σ ;;; Γ2 |- t2 : T2 -> types_rel Σ Γ T1 T2 ->
+  ctx_etap Σ Γ Γ2 -> Σ ;;; Γ |-x t1 : T1 -> Σ ;;; Γ2 |-x t2 : T2 -> types_rel Σ Γ T1 T2 ->
   clos_term Σ t1 \/ clos_term Σ t2 ->
   exists na1 A1 B1 na2 A2 B2,
-    ∥ Σ ;;; Γ |- t1 : tProd na1 A1 B1 ∥ /\ ∥ Σ ;;; Γ2 |- t2 : tProd na2 A2 B2 ∥ /\
+    ∥ Σ ;;; Γ |-x t1 : tProd na1 A1 B1 ∥ /\ ∥ Σ ;;; Γ2 |-x t2 : tProd na2 A2 B2 ∥ /\
     conv_sq Σ Γ A1 A2 /\ conv_sq Σ (Γ ,, vass na1 A1) B1 B2.
 Proof.
   move=> Hc H1 H2 HT Hcl.
-  have Hp : (exists na A B, ∥ red Σ Γ T1 (tProd na A B) ∥) \/
-            (exists na A B, ∥ red Σ Γ2 T2 (tProd na A B) ∥).
+  have Hp : (exists na A B, ∥ Σ ;;; Γ |- T1 ⇝p* tProd na A B ∥) \/
+            (exists na A B, ∥ Σ ;;; Γ2 |- T2 ⇝p* tProd na A B ∥).
   { by case: Hcl => [Hc1|Hc2]; [left; exact: Hclos _ _ _ Hc1 H1|right; exact: Hclos _ _ _ Hc2 H2]. }
   case: HT => [[HT]|[s1 [s2 [E1 E2]]]]; last first.
   { subst T1 T2; exfalso.
-    by case: Hp => [[na [A [B [/red_sort]]]]|[na [A [B [/red_sort]]]]]. }
+    by case: Hp => [[na [A [B [/(red_sort Σ wfΣ HPT)]]]]|[na [A [B [/(red_sort Σ wfΣ HPT)]]]]]. }
   have [s1 [Hs1]] := type_sort_of _ _ _ H1.
   have [s2 [Hs2]] := type_sort_of _ _ _ H2.
-  have Hiff := ei_prod _ Hinv _ _ _ _ _ _ Hc Hs1 Hs2 HT.
+  have Hiff := eip_prod _ Hinv _ _ _ _ _ _ Hc Hs1 Hs2 HT.
   have [[na1 [A1 [B1 [Hr1]]]] [na2 [A2 [B2 [Hr2]]]]] :
-    (exists na A B, ∥ red Σ Γ T1 (tProd na A B) ∥) /\
-    (exists na A B, ∥ red Σ Γ2 T2 (tProd na A B) ∥).
+    (exists na A B, ∥ Σ ;;; Γ |- T1 ⇝p* tProd na A B ∥) /\
+    (exists na A B, ∥ Σ ;;; Γ2 |- T2 ⇝p* tProd na A B ∥).
   { by case: Hp => H; split => //; [exact: (proj1 Hiff) | exact: (proj2 Hiff)]. }
-  have := ei_heads _ Hinv _ _ _ _ _ _ _ _ Hc Hs1 Hs2 HT Hr1 Hr2 (th_prod _ _ _) (th_prod _ _ _).
+  have := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc Hs1 Hs2 HT Hr1 Hr2 (th_prod Σ _ _ _) (th_prod Σ _ _ _).
   move=> /eta_heads_prod [na2' [A2' [B2' [[E1 E2 E3] [HA HB]]]]]; subst na2' A2' B2'.
   exists na1, A1, B1, na2, A2, B2; split; last split => //.
-  - by constructor; exact: type_reduction H1 Hr1.
-  - by constructor; exact: type_reduction H2 Hr2.
+  - by constructor; exact: type_redp H1 Hr1.
+  - by constructor; exact: type_redp H2 Hr2.
 Qed.
 
 (** ** [em_frame_case] *)
@@ -136,13 +147,13 @@ Lemma em_frame_case_of_inv (Hcase : case_bodies_meta) Γ c1 c2 ci1 p1 brs1 ci2 p
    forallb (fun br => is_assumption_context (bcontext br)) brs1 ->
    R_vm Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) /\
    (conv_sq Σ (Γ ,,, inst_case_predicate_context p1) (preturn p1) (preturn p2) ->
-    ci1 = ci2 /\
+    ci_ind ci2 = ci_ind ci1 /\ ci_npar ci2 = ci_npar ci1 /\
     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
               R_vm Σ (Γ ,,, inst_case_branch_context p1 br1) (bbody br1) (bbody br2)) brs1 brs2)).
 Proof.
   move=> HR Ho Hs Hc.
   have [_ [_ [Hpars Hpctx]]] :=
-    em_frame_case_head Σ wfΣ Hinv Hmono _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+    em_frame_case_head Σ wfΣ HPT Hinv Hmono _ _ _ _ _ _ _ _ _ _ _ HR Hs.
   split => //; split => //.
   by move=> Ha Hb; exact: Hcase _ _ _ _ _ _ _ _ _ _ _ HR Ho Hs Hc Ha Hb.
 Qed.
@@ -163,34 +174,75 @@ Qed.
 Lemma is_ind_app_mkApps_tInd i u args : is_ind_app (mkApps (tInd i u) args).
 Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
 
-Lemma prod_ind_head T : prod_ind T -> type_head T.
+Lemma prod_ind_head T : prod_ind T -> type_head Σ T.
 Proof.
   case: T => //=; try by move=> *; constructor.
   - by move=> f a /(is_ind_app_mkApps (tApp f a)) [i [u [args ->]]]; constructor.
-  - by move=> i u _; exact: (th_ind i u []).
+  - by move=> i u _; exact: (th_ind Σ i u []).
 Qed.
 
 Lemma prod_ind_ind_app T : prod_ind T -> is_ind_app T -> prod_arity T = 0.
 Proof. by case: T. Qed.
 
+(** An applied constant (a primitive type) is not a product ending in an
+    applied inductive type. *)
+Lemma is_ind_app_const k u args : is_ind_app (mkApps (tConst k u) args) = false.
+Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
+
+Lemma prod_ind_const k u args : prod_ind (mkApps (tConst k u) args) = false.
+Proof. by induction args as [|a args _] using rev_ind => //; rw mkApps_app /= is_ind_app_const. Qed.
+
 Lemma em_prod_arity_of_inv Γ Γ2 T1 T2 s1 s2 :
-  ctx_eta Σ Γ Γ2 -> Σ ;;; Γ |- T1 : tSort s1 -> Σ ;;; Γ2 |- T2 : tSort s2 ->
+  ctx_etap Σ Γ Γ2 -> Σ ;;; Γ |-x T1 : tSort s1 -> Σ ;;; Γ2 |-x T2 : tSort s2 ->
   conv_sq Σ Γ T1 T2 -> prod_ind T1 -> prod_ind T2 -> prod_arity T1 = prod_arity T2.
 Proof.
   move: {2}(prod_arity T1) (Nat.le_refl (prod_arity T1)) => n.
   elim: n Γ Γ2 T1 T2 s1 s2 => [|n IH] Γ Γ2 T1 T2 s1 s2 Hn Hc H1 H2 [Hcv] Hp1 Hp2.
-  all: have Hh := ei_heads _ Hinv _ _ _ _ _ _ _ _ Hc H1 H2 Hcv (refl_red _ _ _) (refl_red _ _ _)
+  all: have Hh := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc H1 H2 Hcv (redp_refl _ _ _) (redp_refl _ _ _)
          (prod_ind_head _ Hp1) (prod_ind_head _ Hp2).
-  all: inversion Hh as [na1 A1 B1 na2 A2 B2 [HA] HB|i u1 u2 args1 args2 _]; subst.
+  all: inversion Hh as [na1 A1 B1 na2 A2 B2 [HA] HB|i u1 u2 args1 args2 _|k u1 u2 args1 args2 _ _];
+    subst; try by move: Hp1; rw prod_ind_const.
   - by move: Hn; rw /=; lia.
   - by rw !prod_ind_ind_app //; exact: is_ind_app_mkApps_tInd.
-  - have [_ [t1 [_ [_ HB1]]]] := typing_Prod_inv Σ wfΣ _ _ _ _ _ H1.
-    have [_ [t2 [_ [_ HB2]]]] := typing_Prod_inv Σ wfΣ _ _ _ _ _ H2.
+  - have [_ [t1 [_ HB1 _]]] := rmb_inversion_Prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT H1.
+    have [_ [t2 [_ HB2 _]]] := rmb_inversion_Prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT H2.
     rw /=; congr S.
     apply: (IH (Γ ,, vass na1 A1) (Γ2 ,, vass na2 A2) B1 B2 t1 t2) => //.
     + by move: Hn; rw /=; lia.
-    + exact: ctx_eta_cons.
+    + exact: ctx_etap_cons.
   - by rw !prod_ind_ind_app //; exact: is_ind_app_mkApps_tInd.
+Qed.
+
+(** ** [em_int_head] *)
+
+(** An applied primitive type is not a product or an applied inductive
+    type. *)
+Lemma const_pi_head k u args : pi_head (mkApps (tConst k u) args) -> False.
+Proof.
+  move E: (mkApps (tConst k u) args) => h H; case: H E => [na A B|i u' l].
+  - by case: args => [|a args] //= E; move: (f_equal isApp E); rw isApp_mkApps.
+  - by move/(f_equal decompose_app); rw !decompose_app_mkApps.
+Qed.
+
+(** [int] and a product or an applied inductive type: two type heads of
+    different kinds ([eip_heads], [int] being an applied primitive type
+    without argument). *)
+Lemma em_int_head_of_inv Γ Γ2 T1 T2 s1 s2 h1 h2 kint :
+  ctx_etap Σ Γ Γ2 -> Σ ;;; Γ |-x T1 : tSort s1 -> Σ ;;; Γ2 |-x T2 : tSort s2 ->
+  Σ ;;; Γ |- T1 =ηp T2 -> Σ ;;; Γ |- T1 ⇝p* h1 -> Σ ;;; Γ2 |- T2 ⇝p* h2 ->
+  primitive_constant Σ primInt = Some kint ->
+  (h1 = tConst kint [] /\ pi_head h2) \/ (pi_head h1 /\ h2 = tConst kint []) -> False.
+Proof.
+  move=> Hc H1 H2 HT Hr1 Hr2 Hk.
+  have Hint : type_head Σ (tConst kint []) by exact: (th_prim Σ kint [] [] (ex_intro _ primInt Hk)).
+  case=> [[E1 Hh2]|[Hh1 E2]]; subst.
+  - have := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc H1 H2 HT Hr1 Hr2 Hint (pi_head_type_head Σ _ Hh2).
+    move=> /(eta_heads_const _ _ _ _ [] _) [u2 [l2 E]]; subst h2.
+    exact: const_pi_head Hh2.
+  - have := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc H1 H2 HT Hr1 Hr2 (pi_head_type_head Σ _ Hh1) Hint.
+    case: Hh1 => [na A B|i u l].
+    + by move=> /eta_heads_prod [? [? [? [E _]]]].
+    + by move=> /eta_heads_ind [? [? [E _]]]; move: E => /(f_equal decompose_app); rw !decompose_app_mkApps.
 Qed.
 
 (** ** [eta_meta] *)
@@ -198,13 +250,15 @@ Qed.
 Theorem eta_meta_of_inv : clos_prod -> case_bodies_meta -> eta_meta Σ.
 Proof.
   move=> Hclos Hcase; split.
-  - exact: em_relevance_of_inv.
   - exact: em_fun_of_inv.
-  - exact: em_ctor_of_inv.
-  - exact: em_frame_app_of_inv.
+  - exact: (em_ctor_of_inv Σ wfΣ HPT Hinv).
+  - exact: (em_frame_app_of_inv Σ wfΣ HPT Hinv Hmono).
   - exact: em_frame_case_of_inv.
-  - exact: em_frame_proj_of_inv.
+  - exact: (em_frame_proj_of_inv Σ wfΣ HPT Hinv Hmono).
   - exact: em_prod_arity_of_inv.
+  - exact: em_int_head_of_inv.
 Qed.
 
 End Derive.
+
+End PrimTable.

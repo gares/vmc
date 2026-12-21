@@ -24,6 +24,12 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICReflect PCUICRedu
 From VMC.Lambda  Require Import Syntax Translate Optimize Ctable Otr LiftL Denote OtrInst OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
+From VMC.Spec Require Import PrimOps PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** Fresh names, as a proposition. *)
 Inductive fresh_decls : global_declarations -> Prop :=
@@ -134,29 +140,18 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
   by case: d {Hdecl Hf Edecl} => [cb|mib] /=; case: (eqb_spec k kn) => [/Hk []|_].
 split.
 - move=> k k'; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_] //; try exact: IHa.
-  move=> [E]; have Hd := Hdecl cb erefl.
-  move: E; rw /compile_constant_body.
-  case: (cst_universes cb) => //.
-  case Eb: (cst_body cb) => // [b].
-  case Ea: (alias_target b) => [k1|]; last first.
-    by case: closedu; [case: vm_lambda_of_term => [?|]|].
-  move: Eb; rw (alias_target_spec _ _ Ea) => Eb.
+    case: (eqb_spec k kn) => [->|_]; try exact: IHa; last by case.
+  move=> [/compile_constant_body_alias [k1 [Eb ->]]]; have Hd := Hdecl cb erefl.
   have Hs : sred Σ (tConst kn []) (tConst k1 []).
     move=> Γ τ; constructor; apply: red1_red.
     exact: (@red_delta _ _ _ _ _ Hd [] Eb).
-  case E1: (ccode_decls Σ rest k1) => [[m lb|k2|]|] [<-] //.
+  case E1: (ccode_decls Σ rest k1) => [[m lb|k2|]|] //.
   exact: sred_trans Hs (IHa _ _ E1).
 - move=> k m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_] //; try exact: IHd.
-  move=> [E]; have Hd := Hdecl cb erefl.
-  move: E; rw /compile_constant_body.
-  case: (cst_universes cb) => //.
-  case Eb: (cst_body cb) => // [b].
-  case Ea: (alias_target b) => //.
-  case Hcl: (closedu 0 b) => //.
-  case Ev: vm_lambda_of_term => // [lb'].
-  move=> [_ <-]; exists cb, b; do 2 split => //; split; first exact: closedu_subst_instance.
+    case: (eqb_spec k kn) => [->|_]; try exact: IHd; last by case.
+  move=> [/compile_constant_body_defined [b [_ [Eb [Hcl [Ev _]]]]]].
+  have Hd := Hdecl cb erefl.
+  exists cb, b; do 2 split => //; split; first exact: closedu_subst_instance.
   exact: (vm_lambda_otr _ _ IHa (fun k m lb H => Hsub _ _ H) _ _ Ev).
 Qed.
 
@@ -170,9 +165,37 @@ End Sound.
 
 (** ** The code names only constants that evaluate *)
 
+(** The constants of the table of primitive operations have no body
+    ([prim_table_wf]): their code is [BCconstant]. *)
+Lemma ccode_decls_nobody Σ decls kn cb :
+  lookup_global decls kn = Some (ConstantDecl cb) -> cst_body cb = None ->
+  ccode_decls Σ decls kn = Some BCconstant.
+Proof.
+elim: decls => [|[k d] decls IH] //= Hl Hb.
+case: d Hl => [cb'|mib] /=; case: (kn == k) => //.
+- by move=> [->]; rw /compile_constant_body Hb; case: cst_universes.
+- by move/IH; apply.
+- by move/IH; apply.
+Qed.
+
+Lemma prim_const_ok_ccode {cf : checker_flags} (Σ : global_env) {wfΣ : wf Σ} :
+  prim_table_wf Σ -> forall kn op, pt_op kn = Some op -> prim_const_ok (ccode Σ) kn.
+Proof.
+move=> HT kn op Hop; have [kint [cb [_ [Hd [Hb _]]]]] := @ptw_op _ Σ HT _ _ Hop.
+have Hd' : lookup_global (declarations Σ) kn = Some (ConstantDecl cb)
+  by exact: (declared_constant_to_gen (wfΣ := wfΣ) Hd).
+by rw /prim_const_ok /ccode (ccode_decls_nobody _ _ _ _ Hd' Hb).
+Qed.
+
+(** The translation uses the table [CT]; the constants it names evaluate
+    in any larger table [CTo] (for a compiled body: [CT] is the table of
+    the older constants, [CTo] the whole [ccode Σ]). *)
 Section Consts.
-Context (CT : ctable).
-Local Abbreviation ok := (consts_ok CT).
+Context (CT CTo : ctable) (Hsub : forall k bc, CT k = Some bc -> CTo k = Some bc).
+Local Abbreviation ok := (consts_ok CTo).
+(** The constants of the table of primitive operations are [BCconstant]
+    in [CTo] ([prim_const_ok_ccode] for [ccode Σ]). *)
+Context (Hprim : forall kn op, pt_op kn = Some op -> prim_const_ok CTo kn).
 
 (** A substitution whose range names only constants that evaluate. *)
 Definition sok (s : sub) : Prop := forall i, ok (s i).
@@ -239,6 +262,9 @@ elim/lambda_ind_all: l => /=.
   apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb.
 - by [].
+- by [].
+- move=> kn op args IHa k n /andP [-> Ha] /=; apply: forallb_map_F.
+  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma sok_sid : sok sid.
@@ -289,6 +315,9 @@ elim/lambda_ind_all: l => /=.
   apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb //; apply: sok_sliftn.
 - by [].
+- by [].
+- move=> kn op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_F.
+  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma ok_remove_let l : forall s, sok s -> ok l -> ok (remove_let s l).
@@ -325,6 +354,9 @@ elim/lambda_ind_all: l => /=.
   apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb //; apply: sok_sliftn.
 - by [].
+- by [].
+- move=> kn op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_F.
+  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma ok_lval_pass l : ok l -> ok (lval_pass l).
@@ -359,6 +391,10 @@ elim/lambda_ind_all: l => /=.
   apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb.
 - by [].
+- by [].
+- move=> kn op args IHa /andP [-> Ha] /=.
+  apply: forallb_map_F; apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _.
+  by move=> x Hx Hx'; apply: Hx.
 Qed.
 
 (** [simplify], with its mutual functions, by induction on the fuel. *)
@@ -411,7 +447,7 @@ Qed.
 Lemma simp_cok_S F : simp_cok F -> simp_cok (S F).
 Proof.
 move=> [IH1 [IH2 IH3]]; split; [|split].
-- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|v|init defs|p c|init defs|kn] Hs
+- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|v|init defs|p c|init defs|kn|i|kn op args] Hs
     /= Hl //.
   + by rw ok_mkLlam; apply: IH1 => //; apply: sok_sliftn.
   + by move: Hl => /andP [Hf Ha]; apply: IH2 => //; apply: aok_pair.
@@ -433,10 +469,12 @@ move=> [IH1 [IH2 IH3]]; split; [|split].
   + apply: forallb_map_F.
     apply: (Forall_forallb_impl _ _ _ Hl) => -[ty bd] /= /andP [Ht Hb].
     by rw IH1 // IH1 //; apply: sok_sliftn.
+  + move: Hl => /andP [-> Ha] /=.
+    by apply: forallb_map_F; apply: (Forall_forallb_impl _ _ _ Ha) => x; apply: IH1.
 - move=> sf f args Hs Hf Ha.
   have Hdef : ok (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
     by rw ok_mkLapp IH1 //=; apply: ok_map_args Ha => s a; apply: IH1.
-  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind|d c|na d b|v|init defs|p c|init defs|kn]
+  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind|d c|na d b|v|init defs|p c|init defs|kn|i|kn op a']
     Hf Hdef; try exact: Hdef.
   + rw /=; have := Hs i; case: (sf i) => //= *;
       try (rw ok_mkLapp; apply/andP; split => //; by apply: ok_map_args Ha => s a; apply: IH1).
@@ -465,10 +503,10 @@ Proof. by elim: F => [|F IH]; [exact: simp_cok_0 | exact: simp_cok_S]. Qed.
 
 (** [get_alias] returns a constant that evaluates. *)
 Lemma get_alias_const_ok fuel kn kn' m :
-  get_alias CT fuel kn = Some (kn', m) -> const_ok CT kn'.
+  get_alias CT fuel kn = Some (kn', m) -> const_ok CTo kn'.
 Proof.
 elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k|]|] //.
-1-3,5: by move=> [<- _]; rw /const_ok E.
+all: try by move=> [<- _]; rw /const_ok (Hsub _ _ E).
 by move/IH.
 Qed.
 
@@ -500,6 +538,16 @@ case: ifP => // _.
 case E: (lambda_of_branches ctors brs (map Some lbs)) => [[cs' bs']|] // + /andP [Hlb Hlbs].
 have /andP [H1 H2] := IH _ _ _ _ E Hlbs.
 by case: (_ =? 0) => -[<- <-] /=; rw Hlb H1 H2.
+Qed.
+
+Lemma ok_lambda_of_prim kn op las :
+  prim_const_ok CTo kn -> forallb ok las -> ok (lambda_of_prim kn op las).
+Proof.
+move=> Hk Hl; rw /lambda_of_prim; case: Nat.compare.
+- by rw /= Hk.
+- rw ok_mkLapp /= Hk Hl; by case: op.
+- rw ok_mkLapp /= Hk /=.
+  by move: Hl; rw -{1}(firstn_skipn (prim_arity op) las) forallb_app.
 Qed.
 
 (** The translation, by induction on the size of the term. *)
@@ -594,7 +642,11 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     rw Ht Hb /=.
     by apply: IHm Em => d' Hd'; apply: Hin; right.
   exact: H Ed.
-- move=> kn args kn' mask las Ea Eargs IHs _.
+- by [].
+- move=> kn op args las Hop Eargs _ IHargs.
+  apply: ok_lambda_of_prim; first exact: Hprim Hop.
+  by apply: IHargs Eargs; rw size_mkApps /=; lia.
+- move=> kn args kn' mask las _ Ea Eargs IHs _.
   rw ok_mkLapp /= (get_alias_const_ok _ _ _ _ Ea) /=.
   apply: opt_list_ok Eargs.
   apply: Forall_mask_args => [l0 [<-] //|].
@@ -607,7 +659,7 @@ Lemma lot_consts Σ t l : lambda_of_term Σ CT t = Some l -> ok l.
 Proof. exact: lot_consts_size (Nat.lt_succ_diag_r (size t)). Qed.
 
 (** The code the VM runs. *)
-Theorem vm_lambda_consts Σ t l : vm_lambda_of_term Σ CT t = Some l -> ok l.
+Theorem vm_lambda_consts_in Σ t l : vm_lambda_of_term Σ CT t = Some l -> ok l.
 Proof.
 rw /vm_lambda_of_term; case E: (lambda_of_term Σ CT t) => [l0|] //= [<-].
 rw /vm_lambda /optimize; apply: ok_remove_let sok_sid _.
@@ -616,6 +668,11 @@ by apply: ok_lval_pass; apply: lot_consts E.
 Qed.
 
 End Consts.
+
+Theorem vm_lambda_consts CT :
+  (forall kn op, pt_op kn = Some op -> prim_const_ok CT kn) ->
+  forall Σ t l, vm_lambda_of_term Σ CT t = Some l -> consts_ok CT l.
+Proof. by move=> Hprim; apply: (vm_lambda_consts_in CT CT (fun _ _ H => H) Hprim). Qed.
 
 (** A larger table keeps the constants that evaluate. *)
 Lemma consts_ok_mono CT CT' l :
@@ -652,27 +709,31 @@ move=> Hsub; elim/lambda_ind_all: l => /=.
   by move: (proj1 (forallb_forall _ _) Hd _ Hx) => /= /andP [/Ht -> /Hb ->].
 - move=> kn; rw /const_ok.
   by case E: (CT kn) => [[m b|k|]|] //= _; rw (Hsub _ _ E).
+- by [].
+- move=> kn op args IHa /andP [Hk Ha]; apply/andP; split.
+    by move: Hk; rw /prim_const_ok; case E: (CT kn) => [bc|] //; case: bc E => // E _; rw (Hsub _ _ E).
+  apply/forallb_forall => x Hx.
+  apply: (proj1 (Forall_forall _ _) IHa x Hx).
+  exact: (proj1 (forallb_forall _ _) Ha x Hx).
 Qed.
 
 (** The compiled bodies of [ccode Σ] name only constants that evaluate:
     a body was translated with the table of the older constants, whose
     entries are entries of [ccode Σ]. *)
 Theorem ccode_consts {cf : checker_flags} (Σ : global_env) :
-  wf Σ -> forall kn m b, ccode Σ kn = Some (BCdefined m b) -> consts_ok (ccode Σ) b.
+  wf Σ -> prim_table_wf Σ ->
+  forall kn m b, ccode Σ kn = Some (BCdefined m b) -> consts_ok (ccode Σ) b.
 Proof.
-move=> wfΣ kn m b E.
+move=> wfΣ HPT kn m b E.
 have [pre [cb [rest [Edecl [_ Ebc]]]]] := ccode_decls_lookup _ _ _ _ E.
 have Hf : fresh_decls ((pre ++ [(kn, ConstantDecl cb)]) ++ rest).
   by rw -app_assoc /=; rw -Edecl; apply: wf_fresh_decls.
-apply: (consts_ok_mono (ccode_decls Σ rest)).
+have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc.
   move=> k bc Ek; rw /ccode Edecl.
   have := ccode_decls_app Σ (pre ++ [(kn, ConstantDecl cb)]) rest k bc Hf Ek.
   by rw -app_assoc.
-move: Ebc; rw /compile_constant_body.
-case: (cst_universes cb) => //.
-case: (cst_body cb) => // body.
-case: (alias_target body) => [k1|] //.
-case: closedu => //.
-by case Ev: vm_lambda_of_term => [lb|] // [_ ->]; apply: vm_lambda_consts Ev.
+move: Ebc => /esym /compile_constant_body_defined [body [_ [_ [_ [Ev _]]]]].
+exact: (vm_lambda_consts_in _ _ Hsub (@prim_const_ok_ccode _ Σ wfΣ HPT) _ _ _ Ev).
 Qed.
 
+End PrimTable.

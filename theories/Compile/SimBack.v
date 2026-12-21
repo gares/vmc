@@ -117,8 +117,9 @@
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
-From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Import Opcodes Values Machine PrimInt.
 From VMC.Lambda Require Import Syntax.
+From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -133,7 +134,7 @@ Module L := VMC.Lambda.Eval.
 (** No rule of [eval_ok] applies to a match on [v]. *)
 Definition no_branch (brs : lam_branches) (v : L.value) : Prop :=
   match v with
-  | L.Vint tag => nth_error (constant_branches brs) tag = None
+  | L.Vint n => nth_error (constant_branches brs) (L.int_tag n) = None
   | L.Vblock tag vs =>
       tag = 0 \/
       match nth_error (nonconstant_branches brs) (tag - 1) with
@@ -182,8 +183,8 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
     eval_ok G ρ sc v -> no_branch brs v -> wrong G sl ρ (Lcase ci pt sc brs)
 | w_case_slot ρ ci pt sc brs v :
     eval_ok G ρ sc v -> slot sl v -> wrong G sl ρ (Lcase ci pt sc brs)
-| w_case_int ρ ci pt sc brs tag b :
-    eval_ok G ρ sc (L.Vint tag) -> nth_error (constant_branches brs) tag = Some b ->
+| w_case_int ρ ci pt sc brs n b :
+    eval_ok G ρ sc (L.Vint n) -> nth_error (constant_branches brs) (L.int_tag n) = Some b ->
     wrong G sl ρ b -> wrong G sl ρ (Lcase ci pt sc brs)
 | w_case_block ρ ci pt sc brs tag vs ids b :
     eval_ok G ρ sc (L.Vblock tag vs) -> 0 < tag ->
@@ -214,9 +215,9 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
 | w_case_cofix_slot ρ ci pt sc brs v0 v :
     eval_ok G ρ sc v0 -> L.is_cofix v0 -> force_ok G v0 v -> slot sl v ->
     wrong G sl ρ (Lcase ci pt sc brs)
-| w_case_cofix_int ρ ci pt sc brs v0 tag b :
-    eval_ok G ρ sc v0 -> L.is_cofix v0 -> force_ok G v0 (L.Vint tag) ->
-    nth_error (constant_branches brs) tag = Some b ->
+| w_case_cofix_int ρ ci pt sc brs v0 n b :
+    eval_ok G ρ sc v0 -> L.is_cofix v0 -> force_ok G v0 (L.Vint n) ->
+    nth_error (constant_branches brs) (L.int_tag n) = Some b ->
     wrong G sl ρ b -> wrong G sl ρ (Lcase ci pt sc brs)
 | w_case_cofix_block ρ ci pt sc brs v0 tag vs ids b :
     eval_ok G ρ sc v0 -> L.is_cofix v0 -> force_ok G v0 (L.Vblock tag vs) -> 0 < tag ->
@@ -230,6 +231,13 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
 | w_proj_cofix_slot ρ p c v0 v :
     eval_ok G ρ c v0 -> L.is_cofix v0 -> force_ok G v0 v -> slot sl v ->
     wrong G sl ρ (Lproj p c)
+(** An operation on primitive integers: an argument goes wrong; or some
+    argument is not an immediate and [kn] is not a constant without body
+    in [G] (no rule of [eval_ok] applies). *)
+| w_prim_args ρ kn op args : wrong_args G sl ρ args -> wrong G sl ρ (Lprim kn op args)
+| w_prim_const ρ kn op args vs :
+    eval_args_ok G ρ args vs -> ~~ forallb L.is_imm vs -> G kn <> Some BCconstant ->
+    wrong G sl ρ (Lprim kn op args)
 
 with wrong_args (G : ctable) (sl : nat -> Prop) : L.env -> list lambda -> Prop :=
 | wa_head ρ l ls : wrong G sl ρ l -> wrong_args G sl ρ (l :: ls)
@@ -429,6 +437,15 @@ apply: eval_sl_all_mut.
   by match goal with Hn : forall _ _, _ <> _ |- _ => exact: Hn _ _ Hg end.
 - move=> ρ kn Hg H; inversion H; subst.
   by match goal with Hn : _ <> Some BCconstant |- _ => exact: Hn Hg end.
+- by move=> ρ i H; inversion H.
+- move=> ρ kn op args xs r Ha IHa Hr H; inversion H; subst; first [ by [] | by case: IHa | idtac ];
+    have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst;
+    first [ by match goal with Hn : forall _, _ <> _ |- _ => exact: Hn _ erefl end
+          | by match goal with Hn : is_true (~~ _) |- _ => rw forallb_is_imm_Vint in Hn end ].
+- move=> ρ kn op args vs Ha IHa Hi Hg H; inversion H; subst; first [ by [] | by case: IHa | idtac ];
+    have E := Hda _ _ _ (Hoa _ _ _ Ha) _ ltac:(eassumption); subst;
+    first [ by match goal with Hn : is_true (forallb _ _) |- _ => rw Hn in Hi end
+          | by match goal with Hn : _ <> Some BCconstant |- _ => exact: Hn Hg end ].
 - by move=> ρ init defs H; inversion H.
 - (* a match on a cofixpoint forced to a constant constructor *)
   move=> ρ ci pt sc brs ρc defs i args tag b v Hs IHs Hf IHf Hb _ IHb H; inversion H; subst => //;
@@ -548,7 +565,8 @@ Proof.
 apply: eval_ok_all_mut;
 [> c sl_rel | c sl_lam | c sl_app | c sl_int | c sl_makeblock | c sl_case_int | c sl_case_block
  | c sl_case_accu | c sl_sort | c sl_inductive | c sl_prod | c sl_let | c sl_val | c sl_fix
- | c sl_proj | c sl_proj_accu | c sl_const | c sl_const_accu | c sl_cofix | c sl_case_cofix_int
+ | c sl_proj | c sl_proj_accu | c sl_const | c sl_const_accu
+ | c sl_uint | c sl_prim | c sl_prim_accu | c sl_cofix | c sl_case_cofix_int
  | c sl_case_cofix_block | c sl_case_cofix_accu | c sl_proj_cofix | c sl_proj_cofix_accu
  | c sl_args_nil | c sl_args_cons
  | c sl_apply_exact | c sl_apply_partial | c sl_apply_over | c sl_apply_accu | c sl_apply_fix_partial
@@ -857,9 +875,9 @@ Qed.
 
 (** The rules of [eval_sl] and of [wrong] for a match and a projection,
     whether their argument is a cofixpoint (forced) or not. *)
-Lemma case_int_sl ρ ci pt sc brs v0 tag b v :
-  eval_sl sl ρ sc v0 -> force_sl sl v0 (L.Vint tag) ->
-  nth_error (constant_branches brs) tag = Some b -> eval_sl sl ρ b v ->
+Lemma case_int_sl ρ ci pt sc brs v0 n b v :
+  eval_sl sl ρ sc v0 -> force_sl sl v0 (L.Vint n) ->
+  nth_error (constant_branches brs) (L.int_tag n) = Some b -> eval_sl sl ρ b v ->
   eval_sl sl ρ (Lcase ci pt sc brs) v.
 Proof.
 move=> Hc Hf Hb Hv; inversion Hf; subst; first exact: sl_case_int Hc Hb Hv.
@@ -914,9 +932,9 @@ move=> Hc Hf Hn; inversion Hf; subst; first exact: (w_case_slot _ _ _ _ _ _ Hc H
 exact: (w_case_cofix_slot _ _ _ _ _ _ _ Hc erefl Hf Hn).
 Qed.
 
-Lemma wrong_case_int ρ ci pt sc brs v0 tag b :
-  eval_ok ρ sc v0 -> force_ok v0 (L.Vint tag) ->
-  nth_error (constant_branches brs) tag = Some b -> wrong sl ρ b ->
+Lemma wrong_case_int ρ ci pt sc brs v0 n b :
+  eval_ok ρ sc v0 -> force_ok v0 (L.Vint n) ->
+  nth_error (constant_branches brs) (L.int_tag n) = Some b -> wrong sl ρ b ->
   wrong sl ρ (Lcase ci pt sc brs).
 Proof.
 move=> Hc Hf Hb Hw; inversion Hf; subst; first exact: (w_case_int _ _ _ _ _ _ _ Hc Hb Hw).
@@ -1120,7 +1138,7 @@ Lemma back_proj n ρ p cx :
 Proof.
 move=> IHforce IHc Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv
   Hsi Hnp Htr Hsh Hfin.
-have Hwc : wf_lam #|ρ| cx := Hwf.
+have Hwc : wf_lam #|ρ| cx by move: Hwf => /= /andP [].
 have Hc0 := Hc.
 move: Hc0 => /= Hc0; apply bind_inv in Hc0 as [[] [st1 [E1 Hc0]]].
 have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
@@ -1169,8 +1187,8 @@ have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Le
   case_spec _ _ _ _ _ _ _ _ _ _ _ Hwf Hc Hok.
 have Hpsw : ~~ pop_head code_sw.
   by case: Hshape => [[? [_ [_ [_ [_ ->]]]]]|[? [? [? [_ [_ [_ [-> _]]]]]]]].
-move: (Hwf) => /andP [/andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb]
-  Hwnb] _].
+move: (Hwf) => /andP [/andP [/andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb]
+  Hwnb] _] _].
 rw /last_non_constant_constructor_tag in Hnb.
 have [La _] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Oka.
 have Hrd : ret_drop code_sw = None.
@@ -1217,24 +1235,29 @@ have Hshb : forall L ct Rb', r_sp Rb' = L ++ r_sp Rb -> r_extra Rb' = r_extra Rb
     by split => //; split => //; lia.
   - exists [], (Cpos (lpos l)), (r_env R), (r_extra R), (r_sp R), L.
     by rw E1 Esp E2 Ex /=; split => //; split => //; lia. }
-case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|tag|tag vs|a args|ρc defs i args|ρc defs i args] Hv1 Hokf
+case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc defs i args] Hv1 Hokf
   Hnc1 Hvw //.
 - (* a closure: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
-- (* a constant constructor *)
+- (* an immediate: the constant constructor of its tag; the tag is below
+     the number of constant branches, so its immediate is the tag *)
+  set tag := L.int_tag n0.
   case Hb: (nth_error (constant_branches brs) tag) => [b|]; last first.
     by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf Hb).
-  have Ew : w = Vint (Z.of_nat tag) by inversion Hvw.
+  have Etag : imm_of_int n0 = Z.of_nat tag.
+    by apply: imm_of_int_int_tag; have := nth_error_Some_length Hb; move: Hnc; lia.
+  have Ew : w = Vint n0 by inversion Hvw.
   clear Hacc; subst w.
-  have Hacc : r_accu Rb = Vint (Z.of_nat tag) by case: Hmd.
+  have Hacc : r_accu Rb = Vint n0 by case: Hmd.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [Le1 [Le2 [Hcomp [HA HX]]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
   have Hjump : Dyn.gstar (off:=off) c gd (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos l)) Rb).
     apply: Dyn.gstar_one; last by eapply Dyn.gdyn_at; [exact: Hd|move=> t /=; rw Hacc|pend].
-    have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) (r_store Rb).
+    have -> : Rb = mkRegs (r_sp Rb) (Vint n0) (r_env Rb) (r_extra Rb) (r_store Rb).
       by case: (Rb) Hacc => ? ? ? ? ? /= ->.
     rw /at_pc /= (_ : lpos l = lpos lsw + 2 + (lpos l - (lpos lsw + 2)))%Z; first lia.
-    apply: SR_switch_int Hd _ (Htc _ _ Hl); lia.
+    have Hf := Htc _ _ Hl; rw -Etag in Hf.
+    apply: SR_switch_int Hd _ Hf; rw Etag; lia.
   have Hm2 : matchk aux (at_pc (Cpos (lpos l)) Rb) Rb.
     apply: (branch_at (Kswitch lc lb :: Klabel lacc ::
                        Kmakeswitchblock typ lsw annot sz :: branch :: A) l X aux (lpos lsw) Rb _ HX
@@ -1968,6 +1991,14 @@ Qed.
 
 (** *** The converse simulation *)
 
+(** Immediates are integers. *)
+Lemma imm_ints vs : forallb L.is_imm vs -> exists xs, vs = map L.Vint xs.
+Proof.
+elim: vs => [|v vs IH] /=; first by exists [].
+case: v => // i /IH [xs ->]; by exists (i :: xs).
+Qed.
+
+
 Lemma back_args_of n ls :
   Forall (fun t => forall ρ, B_eval n ρ t) ls -> forall ρ, B_args n ρ ls.
 Proof.
@@ -1983,7 +2014,7 @@ Proof.
 move=> Hb Hfo.
 elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   |ci pt sc brs _ IHsc IHc IHb|s0|ind|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx
-  |init defs _|kn] ρ.
+  |init defs _|kn|ui|kn op args IHargs] ρ.
 - move=> Hnw W1 r sz cont code st st' FV tt s R _ /Nat.ltb_lt Hk *.
   have [v Hv] : exists v, nth_error ρ k = Some v.
     by case E: (nth_error ρ k) => [v|]; [exists v|move/nth_error_None: E; lia].
@@ -2036,6 +2067,36 @@ elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   + by exfalso; apply: Hnw; apply: w_const => [m b|]; rw Eg.
   + by eexists; apply: sl_const_accu.
   + by exfalso; apply: Hnw; apply: w_const => [m b|]; rw Eg.
+- (* an integer literal *)
+  by move=> *; eexists; apply: sl_uint.
+- (* an operation on primitive integers: the arguments evaluate as in
+     [back_makeblock_gen] ([comp_args]); then either all are integers
+     ([sl_prim]), or some is not an immediate ([sl_prim_accu], or
+     [w_prim_const] when the constant is not a [BCconstant]) *)
+  move=> Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
+    Hfin.
+  move: Hwf => /= /andP [/Nat.eqb_eq Hlen Hwa].
+  have Hnargs : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_prim_args.
+  have {}Hc : bind (set_max_stack_size sz) (fun _ =>
+      comp_args (fun a sz cont => compile_lam ge r a sz cont) args sz (Kprim op kn :: cont)) st =
+      (code, st') by [].
+  apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+  have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+  move: Hc; rw comp_args_loop => Hc.
+  have Ed : sz + (#|args| - 1) - (0 + #|args| - 1) = sz by lia.
+  have [vs Hvs] := back_args_of _ _ IHargs ρ Hnargs W1 r _ 0 _ code st1 st' FV tt s R HW Hwa
+    ltac:(move=> E; have := prim_arity_pos op; rw -Hlen E /=; lia) Hc Hok1 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm
+    ltac:(by rw Ed) Hsi erefl erefl Hfin.
+  have Hvs_ok := ok_of_args_sl _ _ _ Hvs.
+  case Hi: (forallb L.is_imm vs).
+  + have [xs Exs] := imm_ints _ Hi; subst vs.
+    have [r0 Hr] : exists r0, prim_op_eval op xs = Some r0.
+      by apply: prim_op_eval_total; rw -Hlen (eval_args_sl_length _ _ _ Hvs) length_map.
+    by eexists; apply: sl_prim Hvs Hr.
+  + have Hni : ~~ forallb L.is_imm vs by rw Hi.
+    case Eg: (G kn) => [[m b|kn'|]|];
+      try by exfalso; apply: Hnw; apply: (w_prim_const _ _ _ _ _ _ _ Hvs_ok Hni); rw Eg => -[=].
+    by eexists; apply: sl_prim_accu Hvs Hni Eg.
 Qed.
 
 Lemma back_level n :

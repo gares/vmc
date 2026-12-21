@@ -13,6 +13,7 @@
 From Stdlib Require Import List ZArith Arith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
+From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -23,16 +24,26 @@ Open Scope nat_scope.
 (** ** Side conditions on terms *)
 
 (** A pre-built constant: immediate constant tags, non-empty blocks of
-    tag at least 1 (any tag: [Emit.block_val] nests the blocks of the tags
-    from 245 on). *)
+    tag at least 1 ([Emit.block_val] nests the blocks of the tags from 245
+    on, with the integer [tag - 245] in field 0, which is immediate as for
+    [Lmakeblock]: [Vmlambda.as_value] does not check it, but genlambda
+    only translates the constructors of an inductive type with at most
+    [2 ^ 24 + 244] non-constant constructors,
+    [Vmerrors.check_compilable_ind], genlambda.ml:626, so the tag of a
+    block is at most [2 ^ 24 + 245]). *)
 Fixpoint wf_sconst (c : sconst) : bool :=
   match c with
   | SCint tag => is_immed tag
   | SCblock tag args =>
-      (1 <=? tag) && (0 <? #|args|) && forallb wf_sconst args
+      (1 <=? tag) && is_immed (tag - last_non_constant_constructor_tag) &&
+      (0 <? #|args|) && forallb wf_sconst args
+  | SCuint _ => true
   end.
 
-(** The side conditions of the simulation (Sim.v). A local definition
+(** The side conditions of the simulation (Sim.v), the checks on the
+    lambda code that the compiler is given (README.theorems.md lists them
+    with the checks on the emitted code, and the lines of Rocq that check
+    each bound or truncate silently). A local definition
     [Llet na d b] may have any definition, a variable included: the
     emitter then fuses the ACC of the definition, the PUSH of the let and
     the first ACC of the body into a PUSHACCMANY window that reads the
@@ -65,7 +76,16 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
       (Z.of_nat (S #|nonconstant_branches brs| - last_non_constant_constructor_tag) <? 2 ^ 24)%Z &&
       forallb (wf_lam n) (constant_branches brs) &&
       forallb (fun '(ids, b) => wf_lam (#|ids| + n) b) (nonconstant_branches brs) &&
-      wf_lam n pt
+      wf_lam n pt &&
+      (* the arity of a constructor with arguments is the operand of the
+         PUSHFIELDS of its branch, a 32-bit word of the code (out_int,
+         vmemitcodes.ml:322-323, 533-534, which keeps its low 32 bits),
+         [ar] for a tag below 245, [ar + 1] for a larger tag (the nested
+         block also holds the tag); genlambda takes it from the reloc
+         table (genlambda.ml:718-735), whose arities the conversion test
+         reads back from the annotation of a stuck match; the check bounds
+         the larger operand [ar + 1] *)
+      forallb (fun '(ids, _) => (Z.of_nat (S #|ids|) <? 2 ^ 31)%Z) (nonconstant_branches brs)
   | Lsort _ | Lind _ => true
   | Lprod d c => wf_lam n d && wf_lam n c
   | Llet _ d b => wf_lam n d && wf_lam (S n) b
@@ -75,14 +95,27 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
          enclosing scope, the bodies under the [#|defs|] functions (a body
          need not be an abstraction, nor bind the recursive argument:
          [add_grabrec] emits [GRAB -1] for a body with a let-in before its
-         first lambda) *)
+         first lambda); the number of functions is a 32-bit word of the
+         code (CLOSUREREC, [out_int], vmemitcodes.ml:322-323, 493, which
+         keeps its low 32 bits: a larger count would be truncated), read
+         back by GRABREC from the info word [3 (n - j) - 1] of a function
+         as an [Int_val] *)
       (init <? #|defs|) &&
-      forallb (fun d => wf_lam n (lf_type d) && wf_lam (#|defs| + n) (lf_body d)) defs
-  | Lproj _ c => wf_lam n c
+      forallb (fun d => wf_lam n (lf_type d) && wf_lam (#|defs| + n) (lf_body d)) defs &&
+      (Z.of_nat #|defs| <? 2 ^ 31)%Z
+  (* the index is a 32-bit word of the code (PROJ, [out_int],
+     vmemitcodes.ml:322-323), read back from the [ATOM_PROJ_TAG] block of
+     a stuck projection as an [Int_val] *)
+  | Lproj p c => (Z.of_nat (proj_arg p) <? 2 ^ 31)%Z && wf_lam n c
   | Lcofix init defs =>
       (init <? #|defs|) &&
       forallb (fun '(ty, bd) => wf_lam n ty && wf_lam (#|defs| + n) bd) defs
   | Lconst _ => true
+  | Luint _ => true
+  (* [CHECK<OP>INT63] takes its arguments in [accu] and [sp[0]]: the
+     translation applies the operation to exactly its arity
+     ([Translate.lambda_of_prim]) *)
+  | Lprim _ op args => (#|args| =? prim_arity op) && forallb (wf_lam n) args
   end.
 
 (** The body under the abstraction of a function of a block of
@@ -117,10 +150,13 @@ Lemma lambda_ind' (P : lambda -> Prop) :
      Forall (fun d => P d.1 /\ P d.2 /\ P (snd (decompose_Llam d.2))) defs ->
      P (Lcofix init defs)) ->
   (forall kn, P (Lconst kn)) ->
+  (forall i, P (Luint i)) ->
+  (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn].
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn
+             |i|kn op args].
 - exact: Hrel.
 - exact: Hlam (IH b).
 - apply: Happ (IH f) _.
@@ -177,15 +213,20 @@ fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|in
                    (F l)
              end) defs).
 - exact: Hconst.
+- exact: Huint.
+- apply: Hprim.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
 Qed.
 
 (** Induction on structured constants, with a hypothesis on every field. *)
 Lemma sconst_ind' (P : sconst -> Prop) :
   (forall t, P (SCint t)) ->
   (forall t args, Forall P args -> P (SCblock t args)) ->
+  (forall i, P (SCuint i)) ->
   forall c, P c.
 Proof.
-move=> Hint Hblock; fix IH 1 => -[t|t args]; first exact: Hint.
+move=> Hint Hblock Huint; fix IH 1 => -[t|t args|i]; first exact: Hint; last exact: Huint.
 apply: Hblock; elim: args => [|a args IHa]; constructor; [exact: IH|exact: IHa].
 Qed.
 
@@ -706,7 +747,7 @@ elim: defs => [|[rk ty bd] defs IH] H /=; first exact: mono_ret.
 have Hb := H (mk_lfixdef rk ty bd) (or_introl erefl); rw /= in Hb.
 apply: mono_bind => [|_]; first exact: mono_set_max.
 apply: mono_bind => [|c1].
-  by case: bd Hb {H} => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?] Hb; exact: Hb.
+  by case: bd Hb {H} => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?|?|? ? ?] Hb; exact: Hb.
 apply: mono_bind => [|mx]; first exact: mono_get_max.
 apply: mono_bind => [|lbl]; first exact: mono_new_label.
 apply: mono_bind => [|_]; first exact: mono_push_fun.
@@ -835,6 +876,11 @@ elim/lambda_ind': t r sz cont.
   split; first by exists []; rw F2.
   by split; [exists fs; rw Fu2 Efs Fu0|lia].
 - by move=> kn r sz cont /=; mono_tac.
+- by move=> i r sz cont /=; rw /compile_structured_constant; mono_tac.
+- move=> kn op args IHargs r sz cont /=.
+  apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
+  by move=> st x st'; rw comp_args_loop; apply: mono_args_loop => a d c' Ha;
+     move: IHargs => /Forall_forall /(_ a Ha).
 Qed.
 
 End Mono.
@@ -1144,6 +1190,14 @@ elim/lambda_ind': t r sz cont st code st'.
   exact: sfx_comp (sfx_app Y _) (sfx_cons _ _).
 - move=> kn r sz cont st code st' /= H.
   by binv H; move: H => [= <- _]; exact: sfx_cons.
+- move=> i r sz cont st code st' /= H; rw /compile_structured_constant in H.
+  by binv H; binv H; move: H => [= <- _]; exact: sfx_cons.
+- move=> kn op args /Forall_forall IHargs r sz cont st code st' /= H; binv H.
+  have Ha : forall a d c st code st', In a args ->
+      compile_lam env r a d c st = (code, st') -> sfx c code.
+    by move=> a d c0 t0 cd t1 Ha; exact: IHargs a Ha r d c0 t0 cd t1.
+  apply: sfx_comp _ (sfx_cons _ _).
+  rw comp_args_loop in H; exact: args_loop_sfx _ _ _ _ _ _ _ _ Ha H.
 Qed.
 
 (** Free variables of a function body are in its scope. *)
@@ -1421,7 +1475,7 @@ elim/lambda_ind': t r sz cont B.
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
 - move=> ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb r sz cont B Hwf.
   rw compile_lam_case; simpl in Hwf.
-  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc _] _] /forallb_forall Hc] /forallb_forall Hb] Hpt].
+  move: Hwf => /andP [/andP [/andP [/andP [/andP [/andP [Hsc _] _] /forallb_forall Hc] /forallb_forall Hb] Hpt] _].
   have {}Hsc : forall sz cont, pres (Pfv B) (compile_lam env r sc sz cont).
     by move=> sz' cont'; exact: IHsc.
   have {}Hpt : forall sz cont, pres (Pfv B) (compile_lam env r pt sz cont).
@@ -1455,7 +1509,7 @@ elim/lambda_ind': t r sz cont B.
   exact: IHd.
 - move=> c r sz cont B _ /=; rw /compile_structured_constant.
   by apply: pres_keep; keep_tac.
-- move=> init defs /Forall_forall IH r sz cont B /= /andP [_ /forallb_forall Hdefs] st code st'.
+- move=> init defs /Forall_forall IH r sz cont B /= /andP [/andP [_ /forallb_forall Hdefs] _] st code st'.
   move=> /compile_lam_fix_inv [lts [lbs [s0 [s01 [s1 [s2 [F0 [_ [_ [Et [Eb [F2 [_ [_ Ec]]]]]]]]]]]]]] HB.
   set n := nb_stack r + (#|pos_rec r| + B).
   have HT : forall d, In d defs ->
@@ -1475,7 +1529,7 @@ elim/lambda_ind': t r sz cont B.
   have H2 := pres_fix_body_loop (Pfv n) #|defs| defs HB' _ _ _ Eb H1.
   apply: (compile_fv_pres _ _ _ _ B _ _ _ _ Ec); first exact: H2.
   by rw F2.
-- move=> p c IHc r sz cont B /= Hc.
+- move=> p c IHc r sz cont B /= /andP [_ Hc].
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   exact: IHc.
 - move=> init defs /Forall_forall IH r sz cont B /= /andP [_ /forallb_forall Hdefs] st code st'.
@@ -1502,6 +1556,13 @@ elim/lambda_ind': t r sz cont B.
 - move=> kn r sz cont B /= _.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   by apply: pres_keep; exact: keep_ret.
+- move=> i r sz cont B _ /=; rw /compile_structured_constant.
+  by apply: pres_keep; keep_tac.
+- move=> kn op args /Forall_forall IHargs r sz cont B /= /andP [_ /forallb_forall Hargs].
+  have Ha : forall a d c, In a args -> pres (Pfv B) (compile_lam env r a d c).
+    by move=> a d c Ha; apply: IHargs => //; exact: Hargs.
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
 Qed.
 
 Lemma compile_lam_scope r t sz cont st code st' B :
@@ -1600,7 +1661,7 @@ move=> Hr; elim/lambda_ind': t n sz cont st code st'.
   by rw comp_args_loop => H; apply: args_loop_head H; [exact: Ha|left].
 - move=> ci pt sc brs _ IHsc _ _ n sz cont st code st' Hwf.
   rw compile_lam_case => H; simpl in Hwf.
-  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc _] _] _] _] _].
+  move: Hwf => /andP [/andP [/andP [/andP [/andP [/andP [Hsc _] _] _] _] _] _].
   do 2 binv H; do 8 binv H; destruct b as [kr|lr]; cbv beta iota in H; do 7 binv H.
   all: exact: IHsc _ _ _ _ _ _ Hsc H.
 - move=> s n sz cont st code st' _ /=; rw /compile_structured_constant => H.
@@ -1616,13 +1677,22 @@ move=> Hr; elim/lambda_ind': t n sz cont st code st'.
 - move=> init defs _ n sz cont st code st' _.
   move=> /compile_lam_fix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
   by apply: compile_fv_head Hr _ Ec; exists (Kclosurerec (size (cs_fv s1)) init lts lbs), cont.
-- move=> p c IHc n sz cont st code st' /= Hc H; binv H.
+- move=> p c IHc n sz cont st code st' /= /andP [_ Hc] H; binv H.
   exact: IHc _ _ _ _ _ _ Hc H.
 - move=> init defs _ n sz cont st code st' _.
   move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
   by apply: compile_fv_head Hr _ Ec; exists (Kclosurecofix (size (cs_fv s1)) init lts lbs), cont.
 - move=> kn n sz cont st code st' _ /= H; binv H; move: H => [= <- _].
   by exists (Kgetglobal kn), cont.
+- move=> i n sz cont st code st' /= Hi; rw /compile_structured_constant => H.
+  by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_uint i)), cont.
+- move=> kn op args /Forall_forall IHargs n sz cont st code st' /=.
+  move=> /andP [/Nat.eqb_eq Hn /forallb_forall Hargs] H; binv H.
+  have Ha : forall a d c st code st', In a args ->
+      compile_lam env r a d c st = (code, st') -> head_ok code.
+    by move=> a d c t0 cd t1 Ha; exact: IHargs a Ha n d c t0 cd t1 (Hargs a Ha).
+  have Hne : args <> [] by move=> Ea; move: Hn; rw Ea; clear; case: op.
+  by move: H; rw comp_args_loop => H; apply: args_loop_head H; [exact: Ha|left].
 Qed.
 
 Lemma length_set_nth {A} (l : list A) n a : #|set_nth l n a| = #|l|.
@@ -1924,7 +1994,7 @@ have [Le_a Hok_a] := mono_set_max _ _ _ _ Ea Hok.
 have Ma : cs_max sa = 0 by move: Ea => [= <-].
 have [Le_b Hok_b] : st_le sa sb /\ fv_ok sb.
   move: Eb; clear -Hok_a.
-  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?] Eb; cbv beta iota in Eb;
+  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?|?|? ? ?] Eb; cbv beta iota in Eb;
     exact: compile_lam_mono env _ _ _ _ _ _ _ Eb Hok_a.
 move: Ec => [= Emx Esc]; subst mx sc.
 have [Le_d Hok_d] := mono_new_label _ _ _ Ed Hok_b.
@@ -1993,7 +2063,7 @@ Lemma compile_lam_fix_spec n cenv init defs sz cont st code st' :
            (cs_funs s2)).
 Proof.
 move=> Hwf Hok E.
-move: Hwf => /= /andP [_ /forallb_forall Hdefs].
+move: Hwf => /= /andP [/andP [_ /forallb_forall Hdefs] _].
 have [lts [lbs [s0 [s01 [s1 [s2 [F0 [Fu0 [L0 [Et [Eb [F2 [Fu2 [L2 Ec]]]]]]]]]]]]]] :=
   compile_lam_fix_inv _ _ _ _ _ _ _ _ _ E.
 have Hok0 : fv_ok s0 by rw /fv_ok F0.

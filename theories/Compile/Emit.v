@@ -40,6 +40,10 @@
       inductive as a foreign value named by the compilation environment
       ([ge_sort_key], [ge_ind_key], Bytegen.v). The global data of a
       pre-built value ([Lval]) is the block it stands for.
+    - [Kprim op kn] emits the opcode [CHECK<OP>INT63] of [op]
+      ([PrimInt.opcode_of_prim_op], [Vmemitcodes.check_prim_op]) and the
+      relocation [Reloc_getglobal kn] of the constant (its global data is
+      the closure called when an argument is not an immediate).
     - [Kgetglobal kn] (a global constant) emits [GETGLOBAL] (or
       [PUSHGETGLOBAL] after [Kpush]) with the relocation
       [Reloc_getglobal kn], shared by all occurrences of [kn] as in
@@ -49,7 +53,7 @@
 From Stdlib Require Import List ZArith Arith Bool.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
-From VMC.Machine Require Import Opcodes Values.
+From VMC.Machine Require Import Opcodes Values PrimInt.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -164,6 +168,9 @@ Definition emit_instr (i : instruction) : list item :=
   | Kensurestackcapacity size => [Word (op ENSURESTACKCAPACITY); Zn size]
   | Kproj n => [Word (op PROJ); Zn n]
   | Kgetglobal kn => [Word (op GETGLOBAL); Slot (Reloc_getglobal kn)]
+  | Kprim o kn =>
+      (* [out env (check_prim_op op); slot_for_getglobal env q] *)
+      [Word (op (opcode_of_prim_op o)); Slot (Reloc_getglobal kn)]
   | Kstop => [Word (op STOP)]
   end.
 
@@ -304,15 +311,18 @@ Definition to_memory (segments : list bytecodes) : list Z * list reloc_info :=
     [Const_ind ind] are accumulators of atoms [Asort s], [Aind ind] and no
     argument ([Vmvalues.obj_of_atom]), whose OCaml payload is named by the
     compilation environment [ge]; [Const_val c] is the pre-built block
-    ([value_of_sconst]); [Reloc_getglobal kn] is what the linker puts in
+    ([value_of_sconst]); [Const_uint i] is the immediate [i]
+    ([Vmvalues.val_of_uint]: never emitted as a
+    [CONSTINT], vmemitcodes.ml:467-473, but loaded by GETGLOBAL);
+    [Reloc_getglobal kn] is what the linker puts in
     the slot of [kn], [ge_const_val ge kn]. *)
 Definition value_of_reloc_table (t : reloc_table) : value :=
-  Vblock 0 (map (fun '(tag, ar) => Vblock 0 [Vint (Z.of_nat tag); Vint (Z.of_nat ar)]) t).
+  Vblock 0 (map (fun '(tag, ar) => Vblock 0 [Vint (int_of_nat tag); Vint (int_of_nat ar)]) t).
 
 Definition value_of_annot (a : annot_switch) : value :=
   Vblock 0 [value_of_reloc_table (rtbl a);
-            Vint (if tailcall a then 1 else 0);
-            Vint (Z.of_nat (max_stack_size a))].
+            Vint (if tailcall a then 1%uint63 else 0%uint63);
+            Vint (int_of_nat (max_stack_size a))].
 
 (** The representation of a constructor with fields: the block of tag
     [t] below [last_non_constant_constructor_tag]; above, the block of
@@ -321,7 +331,7 @@ Definition value_of_annot (a : annot_switch) : value :=
 Definition block_val (t : nat) (ws : list value) : value :=
   if (t <? last_non_constant_constructor_tag)%nat then Vblock (Z.of_nat t) ws
   else Vblock (Z.of_nat last_non_constant_constructor_tag)
-         (Vint (Z.of_nat (t - last_non_constant_constructor_tag)) :: ws).
+         (Vint (int_of_nat (t - last_non_constant_constructor_tag)) :: ws).
 
 (** [block_val t ws] is a block of tag at most 245: closes a goal with a
     hypothesis that equates it with another kind of value. *)
@@ -336,16 +346,18 @@ Ltac block_val_absurd :=
     nested as [code_makeblock] nests them ([block_val]). *)
 Fixpoint value_of_sconst (c : sconst) : value :=
   match c with
-  | SCint t => Vint (Z.of_nat t)
+  | SCint t => Vint (int_of_nat t)
+  | SCuint i => Vint i
   | SCblock t args => block_val t (map value_of_sconst args)
   end.
 
 Definition value_of_const (ge : glob_env) (c : structured_constant) : value :=
   match c with
-  | Const_b0 t => Vint (Z.of_nat t)
+  | Const_b0 t => Vint (int_of_nat t)
   | Const_sort s => accu_of (atom_sort (ge_sort_key ge s)) []
   | Const_ind ind => accu_of (atom_ind (ge_ind_key ge ind)) []
   | Const_val v => value_of_sconst v
+  | Const_uint i => Vint i
   end.
 
 Definition value_of_reloc (ge : glob_env) (r : reloc_info) : value :=

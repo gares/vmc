@@ -44,7 +44,7 @@ Definition blk (tag : nat) (args : list lambda) : lambda := Lmakeblock tag args.
 Definition annot_v (tailcall : bool) (mss : Z) : value :=
   Vblock 0 [Vblock 0 [Vblock 0 [Vint 0; Vint 0]; Vblock 0 [Vint 1; Vint 1];
                       Vblock 0 [Vint 2; Vint 2]];
-            Vint (if tailcall then 1 else 0); Vint mss].
+            Vint (if tailcall then 1%uint63 else 0%uint63); Vint (int_of_imm mss)].
 
 (** Runs a compiled program with [rocq_env] holding [fvs]. *)
 Definition run_prog (p : program) (fvs : list value) : option outcome :=

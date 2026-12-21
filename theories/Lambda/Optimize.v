@@ -9,8 +9,9 @@
     - [lval_pass]: the [as_value] case of [Genlambda.makeblock], as a
       bottom-up pass after [lambda_of_term] (Translate.v), which builds
       [Lmakeblock] where genlambda's [makeblock] may build [Lval]: a block
-      whose (translated) arguments are all constant constructors ([Lint])
-      or pre-built values ([Lval]) becomes [Lval]. [lambda_of_term] builds
+      whose (translated) arguments are all constant constructors ([Lint]),
+      integer literals ([Luint], [Vmlambda.is_value]) or pre-built values
+      ([Lval]) becomes [Lval]. [lambda_of_term] builds
       [Lmakeblock] only where [makeblock] does (a fully applied
       constructor), besides the bodies of eta-expanded constructors
       ([expand_constructor]), whose arguments are variables and so never
@@ -49,6 +50,7 @@ From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst.
 From MetaRocq.PCUIC Require Import PCUICAst.
+From VMC.Spec Require Import PrimRed.
 From VMC.Lambda Require Import Syntax Translate.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -61,6 +63,7 @@ Definition get_value (l : lambda) : option sconst :=
   match l with
   | Lint tag => Some (SCint tag)
   | Lval c => Some c
+  | Luint i => Some (SCuint i)
   | _ => None
   end.
 
@@ -93,7 +96,8 @@ Fixpoint lval_pass (l : lambda) : lambda :=
   | Lproj p c => Lproj p (lval_pass c)
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) => (lval_pass ty, lval_pass bd)) defs)
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
+  | Lprim kn op args => Lprim kn op (map lval_pass args)
+  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
   end.
 
 (** ** Lifting and substitution *)
@@ -134,7 +138,8 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
   | Lproj p c => Lproj p (csubst s c)
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) => (csubst s ty, csubst (sliftn #|defs| s) bd)) defs)
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
+  | Lprim kn op args => Lprim kn op (map (csubst s) args)
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
   end.
 
 (** ** [Genlambda.simplify]
@@ -148,7 +153,7 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
 (** [Genlambda.can_subst]: [Lint] is excluded in OCaml too ("TODO"). *)
 Definition can_subst (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lconst _ => true
+  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lconst _ | Luint _ => true
   | _ => false
   end.
 
@@ -183,7 +188,8 @@ Fixpoint simplify (F : nat) (s : sub) (l : lambda) {struct F} : lambda :=
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) =>
                           (simplify F s ty, simplify F (sliftn #|defs| s) bd)) defs)
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
+  | Lprim kn op args => Lprim kn op (map (simplify F s) args)
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
   end
   end
 
@@ -230,7 +236,7 @@ with reduce_lapp (F : nat) (sf : sub) (lids : list aname) (body : lambda) (args 
     argument. *)
 Fixpoint lsize (l : lambda) : nat :=
   match l with
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => 1
+  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => 1
   | Llam _ b => S (lsize b)
   | Lapp f args => S (lsize f + list_sum (map (fun a => S (lsize a)) args))
   | Lmakeblock _ args => S (list_sum (map (fun a => S (lsize a)) args))
@@ -244,6 +250,7 @@ Fixpoint lsize (l : lambda) : nat :=
   | Lproj _ c => S (lsize c)
   | Lcofix _ defs =>
       S (list_sum (map (fun '(ty, bd) => S (lsize ty) + S (lsize bd)) defs))
+  | Lprim _ _ args => S (list_sum (map (fun a => S (lsize a)) args))
   end.
 
 Definition vm_fuel (l : lambda) : nat := 4 * lsize l + 4.
@@ -258,7 +265,7 @@ Definition vm_fuel (l : lambda) : nat := 4 * lsize l + 4.
 Fixpoint occurrence (k : nat) (kind : bool) (l : lambda) : option bool :=
   match l with
   | Lrel n => if n =? k then (if kind then Some false else None) else Some kind
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => Some kind
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => Some kind
   | Lprod d c =>
       match occurrence k kind d with Some kind => occurrence k kind c | None => None end
   | Llam ids b =>
@@ -272,7 +279,7 @@ Fixpoint occurrence (k : nat) (kind : bool) (l : lambda) : option bool :=
             args (Some kind)
       | None => None
       end
-  | Lmakeblock _ args =>
+  | Lmakeblock _ args | Lprim _ _ args =>
       fold_left (fun r a => match r with Some kind => occurrence k kind a | None => None end)
         args (Some kind)
   | Lcase _ t a (mk_lam_branches cs bs) =>
@@ -337,8 +344,10 @@ Definition occur_once (l : lambda) : bool :=
 (** [Genlambda.is_value] (not [Vmlambda.is_value]) *)
 Definition is_value (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ | Lcofix _ _ | Lconst _ => true
-  | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ | Lproj _ _ => false
+  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ | Lcofix _ _ | Lconst _
+  | Luint _ => true
+  | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ | Lproj _ _
+  | Lprim _ _ _ => false
   end.
 
 (** [Genlambda.remove_let]: removes a [let] whose variable occurs at most
@@ -366,7 +375,8 @@ Fixpoint remove_let (s : sub) (l : lambda) : lambda :=
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) =>
                           (remove_let s ty, remove_let (sliftn #|defs| s) bd)) defs)
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => l
+  | Lprim kn op args => Lprim kn op (map (remove_let s) args)
+  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
   end.
 
 (** ** [Genlambda.optimize] and [Vmlambda.lambda_of_constr] *)
@@ -377,5 +387,6 @@ Definition optimize (l : lambda) : lambda :=
 Definition vm_lambda (l : lambda) : lambda := optimize (lval_pass l).
 
 (** The lambda term the VM compiles for [t]. *)
-Definition vm_lambda_of_term (Σ : global_env) (CT : ctable) (t : term) : option lambda :=
+Definition vm_lambda_of_term `{PT : prim_table} (Σ : global_env) (CT : ctable) (t : term)
+    : option lambda :=
   option_map vm_lambda (lambda_of_term Σ CT t).

@@ -13,6 +13,7 @@
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
+From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax Eval.
 From VMC.Compile Require Import Bytegen Sim.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -35,12 +36,12 @@ Fixpoint eval_ok_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value
       | Some vs, Some vf => apply_ok_fun n vf vs
       | _, _ => None
       end
-    | Lint tag => Some (Vint tag)
+    | Lint tag => Some (Vint (tag_int tag))
     | Lmakeblock tag args => option_map (Vblock tag) (eval_ok_args_fun n ρ args)
     | Lcase ci pt sc brs =>
       match eval_ok_fun n ρ sc with
-      | Some (Vint tag) =>
-        match nth_error (constant_branches brs) tag with
+      | Some (Vint i) =>
+        match nth_error (constant_branches brs) (int_tag i) with
         | Some b => eval_ok_fun n ρ b
         | None => None
         end
@@ -82,6 +83,25 @@ Fixpoint eval_ok_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value
       | Some (BCdefined _ b) => eval_ok_fun n [] b
       | Some BCconstant => Some (Vaccu (Aconst kn) [])
       | _ => None
+      end
+    | Luint i => Some (Vint i)
+    | Lprim kn op args =>
+      match eval_ok_args_fun n ρ args with
+      | Some vs =>
+        match uints_of vs with
+        | Some xs =>
+          match prim_op_eval op xs with
+          | Some r => Some (value_of_prim_res r)
+          | None => None
+          end
+        | None =>
+          if forallb is_imm vs then None
+          else match G kn with
+               | Some BCconstant => Some (Vaccu (Aconst kn) vs)
+               | _ => None
+               end
+        end
+      | None => None
       end
     end
   end
@@ -154,7 +174,7 @@ Lemma eval_ok_fun_sound_all n :
 Proof.
 elim: n => [|n [IHe [IHa IHp]]]; first by split; [|split].
 split; [|split].
-- move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c|init defs|kn] v /=.
+- move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c|init defs|kn|i|kn op args] v /=.
   + by move=> H; constructor.
   + by case=> <-; constructor.
   + case Ea: eval_ok_args_fun => [vs|] //; case Ef: eval_ok_fun => [vf|] // Hp.
@@ -183,6 +203,15 @@ split; [|split].
   + case Eg: (G kn) => [[m b|kn'|]|] //.
     * by move/IHe => H; apply: ok_const Eg H.
     * by case=> <-; apply: ok_const_accu.
+  + by case=> <-; constructor.
+  + case Ea: (eval_ok_args_fun n ρ args) => [vs|] //.
+    case Eu: (uints_of vs) => [xs|].
+    * rw (uints_of_spec _ _ Eu) in Ea.
+      case Er: (prim_op_eval op xs) => [r|] // [<-].
+      by apply: ok_prim Er; apply: IHa.
+    * case: ifP => // Hi.
+      case Eg: (G kn) => [[]|] // [<-].
+      by apply: ok_prim_accu Eg; [apply: IHa | rw Hi].
 - move=> ρ [|l ls] vs /=; first by case=> <-; constructor.
   case El: eval_ok_fun => [v|] //; case Els: eval_ok_args_fun => [vs'|] // [<-].
   by constructor; auto.

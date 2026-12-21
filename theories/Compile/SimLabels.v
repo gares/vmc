@@ -837,8 +837,8 @@ elim/lambda_ind': t n r sz cont st code st'.
   rw comp_args_loop in H; exact: args_loop_CL _ _ _ _ _ _ _ _ Ha H.
 - move=> ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb n r sz cont st code st' Hr Hwf.
   simpl in Hwf.
-  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc _] _] /forallb_forall Hc]
-                             /forallb_forall Hb] Hpt].
+  move: Hwf => /andP [/andP [/andP [/andP [/andP [/andP [Hsc _] _] /forallb_forall Hc]
+                             /forallb_forall Hb] Hpt] _].
   move=> H; apply: (fun a b c d => compile_lam_case_CL _ _ _ _ _ _ _ _ _ _ Hr a b c d H).
   + by move=> sz' cont' t0 cd t1; exact: IHpt _ _ _ _ _ _ _ Hr Hpt.
   + by move=> sz' cont' t0 cd t1; exact: IHsc _ _ _ _ _ _ _ Hr Hsc.
@@ -869,7 +869,7 @@ elim/lambda_ind': t n r sz cont st code st'.
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kconst _] _ _ erefl).
 - move=> init defs /Forall_forall IH n r sz cont st code st' Hr.
-  move=> /= /andP [_ /forallb_forall Hdefs] H.
+  move=> /= /andP [/andP [_ /forallb_forall Hdefs] _] H.
   have [lts [lbs [s0 [s01 [s1 [s2 [F0 [Fu0 [L0 [Et [Eb [F2 [Fu2 [L2 Ec]]]]]]]]]]]]]] :=
     compile_lam_fix_inv _ _ _ _ _ _ _ _ _ H.
   apply: CL_comp (compile_fv_CL _ _ _ _ _ _ _ Hr Ec) _.
@@ -888,7 +888,7 @@ elim/lambda_ind': t n r sz cont st code st'.
   have H01 := CL_comp _ _ _ _ _ _ HB HT.
   exact: CL_funs [Kclosurerec _ _ _ _] cont _ _
     (CL_st _ _ _ _ _ _ (esym Fu0) (esym L0) Fu2 L2 H01) erefl.
-- move=> p c IHc n r sz cont st code st' Hr /= Hc H; binv H.
+- move=> p c IHc n r sz cont st code st' Hr /= /andP [_ Hc] H; binv H.
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   apply: CL_comp (IHc _ _ _ _ _ _ _ Hr Hc H) _.
   exact: (CL_app [Kproj _] _ _ erefl).
@@ -915,6 +915,18 @@ elim/lambda_ind': t n r sz cont st code st'.
 - move=> kn n r sz cont st code st' _ _ /= H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kgetglobal _] _ _ erefl).
+- move=> i n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
+  binv H; binv H; move: H => [<- <-].
+  apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
+  exact: (CL_app [Kconst _] _ _ erefl).
+- move=> kn op args /Forall_forall IHargs n r sz cont st code st' Hr /=.
+  move=> /andP [_ /forallb_forall Hargs] H; binv H.
+  have Ha : forall a d c st code st', In a args ->
+      compile_lam env r a d c st = (code, st') -> CL c code st st'.
+    by move=> a d c t0 cd t1 Ha; exact: IHargs a Ha n r d c t0 cd t1 Hr (Hargs a Ha).
+  apply: CL_pre E (kfl_set_max_stack_size _) _.
+  apply: CL_comp (CL_app [Kprim _ _] _ _ erefl).
+  rw comp_args_loop in H; exact: args_loop_CL _ _ _ _ _ _ _ _ Ha H.
 Qed.
 
 (** The code [compile_lam] prepends to (the live part of) its continuation,
