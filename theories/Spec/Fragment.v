@@ -1,33 +1,41 @@
-(** * The primitive-free fragment
+(** * The fragment
 
-    The main theorems only talk about terms that contain no
-    primitive value and no primitive constant.  This file defines that fragment
-    as a boolean (hence decidable) predicate on PCUIC terms, lifts it to local
-    contexts and global environments, and proves that it is stable under
-    [lift], [subst], [subst_instance] and one-step reduction [red1].
+    The main theorems only talk about terms that contain no primitive
+    value and no primitive constant other than the primitive integers and
+    the operations on them that the table of [PrimRed.v] lists. This file
+    defines that fragment as a boolean (hence decidable) predicate on
+    PCUIC terms, lifts it to local contexts and global environments, and
+    proves that it is stable under [lift], [subst], [subst_instance] and
+    one-step reduction [red1].
 
     ** How MetaRocq represents primitives
 
     - Primitive {e values} (int63, float64, string literals and persistent
-      arrays) are the term constructor [tPrim].  They are excluded everywhere.
+      arrays) are the term constructor [tPrim]. Integer literals
+      ([tPrim (primInt; primIntModel i)]) are in the fragment; the others
+      are excluded everywhere.
     - Primitive {e types} ([int], [float], [string], [array]) are ordinary
       axioms of the global environment whose names are registered in its
       retroknowledge ([Environment.primitive_constant], which [type_Prim] in
-      [PCUICTyping] uses to type [tPrim]).  References [tConst kn _] to these
-      names are excluded: see [is_primitive_kn].
-    - Primitive {e operations} ([Uint63.add], …) have no representation of
-      their own: TemplateRocq quotes a [Primitive] constant body as an axiom
-      (a [constant_body] with [cst_body = None]; see
-      [template-rocq/src/quoter.ml], [warn_primitive_turned_into_axiom]).  In
-      a MetaRocq environment they cannot be told apart from user axioms, so
-      the fragment cannot single them out from [Σ] alone.  The predicate is
-      therefore parameterised by a set [excl] of excluded constant names: the
-      fragment instantiates it with the retroknowledge names, and a later
-      layer can add the names Rocq declares as [Primitive] (known to the
-      compiler model) without changing any lemma here.  Since the fragment
-      has no [tPrim] (in terms and in the environment), a primitive
-      operation can only be applied to variables, axioms or stuck terms;
-      whether that needs excluding as well is left to the compiler model.
+      [PCUICTyping] uses to type [tPrim]). References [tConst kn _] to the
+      names of [float], [string] and [array] are excluded (see
+      [is_primitive_kn]); [int] is in the fragment.
+    - Primitive {e operations} ([PrimInt63.add], …) have no representation
+      of their own: TemplateRocq quotes a [Primitive] constant body as an
+      axiom (a [constant_body] with [cst_body = None]; see
+      [template-rocq/src/quoter.ml], [warn_primitive_turned_into_axiom]).
+      In a MetaRocq environment they cannot be told apart from user axioms.
+      The operations of the table [PrimRed.prim_table] (the integer
+      operations of [PrimOps.prim_op]) are in the fragment: the model
+      compiles them as Rocq does ([Lprim], [CHECK<OP>INT63]). The other
+      [Primitive] constants (the integer operations not yet modelled,
+      floats, strings, arrays) are compiled by Rocq to instructions the
+      model does not have, so they must be excluded, but only the caller
+      knows their names. The predicate is therefore parameterised by a set
+      [excl] of excluded constant names: the fragment instantiates it with
+      the retroknowledge names of [float], [string] and [array], and a
+      later layer can add the names Rocq declares as [Primitive] outside
+      the table without changing any lemma here.
 
     The predicate also checks the terms of case contexts ([pcontext],
     [bcontext]): they hold types, and let-bodies that [red1] can unfold. *)
@@ -60,10 +68,16 @@ Fixpoint prim_free_t (t : term) : bool :=
     forallb (test_branch prim_free_t prim_free_t) brs
   | tProj _ c => prim_free_t c
   | tFix mfix _ | tCoFix mfix _ => forallb (test_def prim_free_t prim_free_t) mfix
-  | tPrim _ => false
+  | tPrim p => match prim_val_tag p with primInt => true | _ => false end
   end.
 
 Local Abbreviation pf := prim_free_t.
+
+(** The [tPrim] case of the induction proofs below: mapping a function on
+    a primitive value keeps its tag. *)
+Local Ltac prim_case :=
+  match goal with p : PCUICPrimitive.prim_val term |- _ =>
+    by destruct p as [? []] end.
 
 (** Local contexts: every type and let-body is in the fragment. *)
 Definition prim_free_ctx (Γ : context) : bool := test_context pf Γ.
@@ -165,6 +179,7 @@ Proof.
     by rw /test_def /= hty hbd.
   - apply: forallb_map_eq X _ => d [hty hbd].
     by rw /test_def /= hty hbd.
+  - prim_case.
 Qed.
 
 Lemma prim_free_subst s k t :
@@ -189,6 +204,7 @@ Proof.
     by rw /test_def /= => /andP[/hty -> /hbd ->].
   - apply: forallb_map_impl X _ => d [hty hbd].
     by rw /test_def /= => /andP[/hty -> /hbd ->].
+  - prim_case.
 Qed.
 
 Lemma prim_free_subst1 b k t : pf b -> pf t -> pf (subst1 b k t).
@@ -208,6 +224,7 @@ Proof.
     by rw /test_def /= hty hbd.
   - apply: forallb_map_eq X _ => d [hty hbd].
     by rw /test_def /= hty hbd.
+  - prim_case.
 Qed.
 
 (** ** Contexts *)
@@ -411,18 +428,19 @@ End PrimFree.
 
 (** ** The fragment of the main theorems
 
-    The excluded constants are the primitive types registered in the
-    retroknowledge of [Σ]. *)
+    The excluded constants are the primitive types other than [int]
+    registered in the retroknowledge of [Σ]. *)
 
 Definition is_primitive_kn Σ (kn : kername) : bool :=
   existsb (fun p => primitive_constant Σ p == Some kn)
-    [primInt; primFloat; primString; primArray].
+    [primFloat; primString; primArray].
 
 Definition fragment_term Σ : term -> bool := prim_free_t (is_primitive_kn Σ).
 Definition fragment_ctx Σ : context -> bool := prim_free_ctx (is_primitive_kn Σ).
 Definition fragment_env Σ : bool := prim_free_env (is_primitive_kn Σ) Σ.
 
-Lemma fragment_tPrim Σ p : fragment_term Σ (tPrim p) = false.
+Lemma fragment_tPrim Σ p :
+  fragment_term Σ (tPrim p) = match prim_val_tag p with primInt => true | _ => false end.
 Proof. by []. Qed.
 
 Lemma fragment_tConst Σ kn (ui : Instance.t) :

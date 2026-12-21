@@ -10,15 +10,16 @@
     [convSpecη] ([ConvEta.v]), which MetaRocq does not provide, as one
     record of hypotheses, [eta_inv]:
 
-    - [ei_relevance]: eta-convertible types have sorts of the same
-      relevance;
     - [ei_prod]: of two eta-convertible types, one reduces to a product
       if and only if the other does;
     - [ei_heads]: injectivity and discrimination of type heads up to eta:
       two eta-convertible types that reduce to products have eta-convertible
       domains and codomains; that reduce to applied inductive types, the
-      same inductive type and eta-convertible arguments; a product is not
-      eta-convertible to an applied inductive type.
+      same inductive type and eta-convertible arguments; the same for
+      applied primitive types ([int], later [float] and [array]: rigid
+      constants without body, treated as inductive types); heads of
+      different kinds (product, applied inductive type, applied primitive
+      type) are not eta-convertible.
 
     Each side is a type ([T : tSort s]) in its own context, [Γ] and [Γ2],
     which differ only in the types of assumptions, up to eta ([ctx_eta]):
@@ -26,7 +27,7 @@
 
     ** Why they hold, and why they are not proved here
 
-    All three are corollaries of one standard fact, Church–Rosser for
+    Both are corollaries of one standard fact, Church–Rosser for
     beta(iota, delta, zeta, ...)+eta, which fails on Church-style terms
     with untyped eta ([fun x : A => (fun y : B => y) x] reduces to
     [fun y : B => y] by eta and to [fun x : A => x] by beta; Nederpelt
@@ -48,14 +49,11 @@
     1993; Geuvers and Werner, LICS 1994) for normalizing PTSs, through
     subject reduction for eta. With cumulativity, subject reduction for eta
     fails ([fun x : Type@{i} => f x] with [f : Type@{j} -> C], [i < j]),
-    so the domain-erased route is the one that applies to PCUIC; the
-    relevance statement additionally needs the relevance of the sort of a
-    type to be invariant under these steps (beta steps by subject
-    reduction; eta steps since the relevance of a type is that of the
-    codomain of its products, of its inductive type, or of the sort at the
-    end of the type of its head variable, none of which an eta step
-    changes). A proof in Rocq means redoing
-    MetaRocq's confluence development ([PCUICParallelReduction],
+    so the domain-erased route is the one that applies to PCUIC. (That
+    eta-convertible types have sorts of the same relevance is not among
+    them: it is not a consequence of confluence on erased terms, and
+    [=η] does not compare relevance annotations, ConvEta.v.) A proof in
+    Rocq means redoing MetaRocq's confluence development ([PCUICParallelReduction],
     [PCUICConfluence], several thousand lines) for erased terms with eta,
     plus the eta-postponement and lifting arguments: out of the scope of
     the VM proof.
@@ -109,30 +107,47 @@ Proof. by move=> [H]; rw (All2_fold_length H). Qed.
 
 (** ** Type heads *)
 
-(** The heads that the inversion lemmas are about. *)
+(** A primitive type of [Σ]: the constant registered for a primitive
+    tag ([primitive_constant]: [int] now, [float] and [array] later). *)
+Definition prim_type_const (k : kername) : Prop :=
+  exists tag, primitive_constant Σ tag = Some k.
+
+(** The heads that the inversion lemmas are about: products, applied
+    inductive types, and applied primitive types ([mkApps (tConst k u)
+    args] with [k] a primitive type: no argument for [int] and [float],
+    one for [array]). A primitive type is treated as an inductive type:
+    it is declared without body ([primitive_invariants]) and no rule of
+    the extended reduction has it at the head of its left-hand side, so
+    it is rigid; and eta cannot relate it to a product, since its
+    eta-expansions are abstractions, which are not types. *)
 Inductive type_head : term -> Prop :=
 | th_prod na A B : type_head (tProd na A B)
-| th_ind i u args : type_head (mkApps (tInd i u) args).
+| th_ind i u args : type_head (mkApps (tInd i u) args)
+| th_prim k u args : prim_type_const k -> type_head (mkApps (tConst k u) args).
 
 (** Two type heads related up to eta: the same constructor with
     eta-convertible parts (the codomains in the context extended with the
-    left-hand domain). Universe instances are not related (the
-    inductive types of the VM's fragment are monomorphic). *)
+    left-hand domain); two applied primitive types are related as two
+    applied inductive types (the same constant, eta-convertible
+    arguments). Universe instances are not related (the inductive types
+    of the VM's fragment are monomorphic, and so are [int] and [float];
+    the instance of [array] is that of its element type). Heads of
+    different kinds are never related. *)
 Inductive eta_heads (Γ : context) : term -> term -> Prop :=
 | eh_prod na1 A1 B1 na2 A2 B2 :
     ∥ Σ ;;; Γ |- A1 =η A2 ∥ -> ∥ Σ ;;; Γ ,, vass na1 A1 |- B1 =η B2 ∥ ->
     eta_heads Γ (tProd na1 A1 B1) (tProd na2 A2 B2)
 | eh_ind i u1 u2 args1 args2 :
     Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =η a2 ∥) args1 args2 ->
-    eta_heads Γ (mkApps (tInd i u1) args1) (mkApps (tInd i u2) args2).
+    eta_heads Γ (mkApps (tInd i u1) args1) (mkApps (tInd i u2) args2)
+| eh_prim k u1 u2 args1 args2 :
+    prim_type_const k ->
+    Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =η a2 ∥) args1 args2 ->
+    eta_heads Γ (mkApps (tConst k u1) args1) (mkApps (tConst k u2) args2).
 
 (** ** The hypotheses *)
 
 Record eta_inv : Prop := {
-  (** eta-convertible types have sorts of the same relevance *)
-  ei_relevance Γ Γ2 A1 A2 s1 s2 :
-    ctx_eta Γ Γ2 -> Σ ;;; Γ |- A1 : tSort s1 -> Σ ;;; Γ2 |- A2 : tSort s2 ->
-    Σ ;;; Γ |- A1 =η A2 -> relevance_of_sort s1 = relevance_of_sort s2;
   (** of two eta-convertible types, one reduces to a product if and only
       if the other does *)
   ei_prod Γ Γ2 T1 T2 s1 s2 :
@@ -140,8 +155,8 @@ Record eta_inv : Prop := {
     Σ ;;; Γ |- T1 =η T2 ->
     (exists na1 A1 B1, ∥ red Σ Γ T1 (tProd na1 A1 B1) ∥) <->
     (exists na2 A2 B2, ∥ red Σ Γ2 T2 (tProd na2 A2 B2) ∥);
-  (** injectivity and discrimination of products and applied inductive
-      types up to eta *)
+  (** injectivity and discrimination of products, applied inductive
+      types and applied primitive types up to eta *)
   ei_heads Γ Γ2 T1 T2 s1 s2 h1 h2 :
     ctx_eta Γ Γ2 -> Σ ;;; Γ |- T1 : tSort s1 -> Σ ;;; Γ2 |- T2 : tSort s2 ->
     Σ ;;; Γ |- T1 =η T2 -> red Σ Γ T1 h1 -> red Σ Γ2 T2 h2 ->
