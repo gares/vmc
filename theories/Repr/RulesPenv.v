@@ -6,6 +6,7 @@
     the environment block instead of the stack. *)
 From refinedc.typing Require Import typing.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model ModelSlice ModelExt ModelExt2 ModelY ModelFix ModelSwitch Types Rules RulesStack
   RulesSlice RulesClosure RulesExt RulesExt2.
 Local Open Scope Z_scope.

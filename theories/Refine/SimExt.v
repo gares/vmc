@@ -20,6 +20,7 @@ From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require GC.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim.
 Local Open Scope Z_scope.
 
@@ -31,13 +32,6 @@ Lemma nth_val_app_r l1 l2 n : M.nth_val (l1 ++ l2) (length l1 + n) = M.nth_val l
 Proof.
   rw /M.nth_val !nth_error_lookup lookup_app_r; last lia.
   by have -> : (length l1 + n - length l1 = n)%nat by lia.
-Qed.
-
-Lemma Forall2_drop_le {A B} {P : A → B → Prop} {l k m n} :
-  Forall2 P l (drop m k) → (m ≤ n)%nat → Forall2 P (drop (n - m) l) (drop n k).
-Proof.
-  move=> H Hle. rw {2}(_ : n = m + (n - m))%nat; last lia.
-  rw -drop_drop. exact: Forall2_drop.
 Qed.
 
 Section sim_ext.

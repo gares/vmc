@@ -31,6 +31,7 @@ From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model ModelCofix.
 From VMC.Repr Require GC.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimExt SimFix SimSwitch.
 Local Open Scope Z_scope.
 
@@ -177,7 +178,7 @@ Section sim_cofix.
       - move=> b' Hb'. exact: HR Hw Hb'.
       - exact: repr_val_weaken Hsub0 Hv. }
     have Hh1bt : h1 !! bt = Some BT.
-    { rw Eh1. apply/GC.restrict_lookup. split; first exact: lookup_insert_eq.
+    { rw Eh1. apply/map_lookup_filter_Some. split; first exact: lookup_insert_eq.
       apply: (HR (WPtr bt)) => //. rw /RR. by left. }
     (* the new blocks *)
     move: Hnd => /NoDup_app [Hnda [Hdis1 /NoDup_app [Hndf [Hdis2 Hndx]]]].
@@ -254,7 +255,7 @@ Section sim_cofix.
     { apply: Forall2_app; last apply: Forall2_app.
       - apply/(Forall2_fmap Vref WPtr). apply: Forall2_same_length_lookup_2; first by rw length_seq Hlas.
         move=> j l b /lookup_seq [-> _] Hb. apply: RRef. exact: Hm'_new Hb.
-      - apply: (GC.Forall2_mem_impl _ (λ w, w ∈ RR)).
+      - apply: (Forall2_mem_impl _ (λ w, w ∈ RR)).
         + apply: Forall2_impl; first exact: Hfs. move=> v w Hv Hw. exact: T Hw Hv.
         + move=> w Hw. apply: Hstk. exact: subseteq_take _ _ _ Hw.
       - constructor; last done. apply: RCodes.
@@ -303,7 +304,7 @@ Section sim_cofix.
     split; first done. split.
     - split=> //=.
       + rw /n. lia.
-      + apply: (GC.Forall2_mem_impl _ (λ w, w ∈ RR)).
+      + apply: (Forall2_mem_impl _ (λ w, w ∈ RR)).
         * apply: Forall2_impl; first exact: Hsp'. case=> [v|cp|xn] w //= Hv Hw; first exact: T Hw Hv. all: exact: Hv.
         * move=> w Hw. apply: Hstk. exact: subseteq_drop _ _ _ Hw.
       + apply: RRef. exact: Hm'_new Hba.

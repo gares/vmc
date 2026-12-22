@@ -45,6 +45,7 @@ From VMC.Machine Require Import Opcodes Values Capacity StackCheck.
 From VMC.Machine Require Machine PrimInt.
 From VMC.Repr Require Import Model ModelExt ModelCofix ModelInt63.
 From VMC.Repr Require Types Loop LoopCofix Int63Words.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimExt SimFix SimSwitch SimCofix Progress Boundary Safe
   SafeCofix SimInt63Ret.
 Local Open Scope Z_scope.
@@ -597,7 +598,7 @@ Section sim_int63.
       case Ew: (int63_exec_g pop (PrimInt.imm_of_int i :: bs)) => [n'|t ns].
       + eexists _, op, _. split; first done. split; first exact Hf. right.
         exact: hi_int_g Hpop Hlb Hstk Ew.
-      + have [b Hb] := fresh_blk h.
+      + have [b Hb] := fresh_key h.
         eexists _, op, _. split; first done. split; first exact Hf. right.
         exact: hi_alloc_g Hpop Hlb Hstk Ew Hb.
     (* the call of the constant: [hi_apply_g] *)

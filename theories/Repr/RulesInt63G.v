@@ -5,6 +5,7 @@ From Stdlib Require Import ssreflect Utf8.
 From stdpp Require Import relations.
 From VMC.Spec Require Import PrimOps.
 From VMC.Machine Require Import Opcodes PrimInt.
+From VMC.Util Require Import Arith StdppLists.
 From VMC.Repr Require Import Model ModelSlice ModelFix ModelInt63 RulesInt63Spec RulesInt63GSpec Types Rules
   RulesSlice RulesClosure RulesInt63.
 Local Open Scope Z_scope.
@@ -84,20 +85,8 @@ Proof. move=> H. rw /long_val. apply: odd_shiftr1. by rw odd_s64. Qed.
 Lemma w64_w64 z : w64 (w64 z) = w64 z.
 Proof. by rw /w64 Zmod_mod. Qed.
 
-Lemma shiftl_mod_idemp a s : 0 ≤ s → (Z.shiftl (a mod 2 ^ 64) s) mod 2 ^ 64 = (Z.shiftl a s) mod 2 ^ 64.
-Proof. move=> Hs. rw !Z.shiftl_mul_pow2 //. by rw Zmult_mod_idemp_l. Qed.
-
-Lemma odd_lor_r a b : Z.odd b = true → Z.odd (Z.lor a b) = true.
-Proof. move=> H. by rw -Z.bit0_odd Z.lor_spec !Z.bit0_odd H Bool.orb_true_r. Qed.
-
-Lemma eqb_0_r x : 0 = x → (x =? 0) = true.
-Proof. by move=> <-. Qed.
-
-Lemma eqb_0_r_false x : 0 ≠ x → (x =? 0) = false.
-Proof. move=> H. apply/Z.eqb_neq. by move=> E; apply: H. Qed.
-
 Ltac int63g_odd :=
-  repeat first [ done | rw odd_w64 | rw odd_val_long | apply: odd_lor_r
+  repeat first [ done | rw odd_w64 | rw odd_val_long | apply: VMC.Util.Arith.odd_lor_r
                | match goal with |- context [if ?c then _ else _] => case: c end
                | rw /uint63_zero ].
 
@@ -150,8 +139,8 @@ Ltac int63g_bits :=
   rw ?Zmod_mod;
   repeat (int63g_masks;
     match goal with
-    | H : 0 = Z.land ?x ?m |- context [Z.land ?x ?m =? 0] => rw (eqb_0_r _ H)
-    | H : 0 ≠ Z.land ?x ?m |- context [Z.land ?x ?m =? 0] => rw (eqb_0_r_false _ H)
+    | H : 0 = Z.land ?x ?m |- context [Z.land ?x ?m =? 0] => rw (VMC.Util.Arith.eqb_0_r _ H)
+    | H : 0 ≠ Z.land ?x ?m |- context [Z.land ?x ?m =? 0] => rw (VMC.Util.Arith.eqb_0_r_false _ H)
     end; cbv beta iota zeta);
   vm_compute; reflexivity.
 
@@ -166,7 +155,7 @@ Ltac int63g_addmuldiv :=
               |by move/Z.compare_lt_iff: H]);
     case: (Z.leb_spec 64 s) => ?; [lia|]
   end;
-  f_equal; f_equal; [rw shiftl_mod_idemp; [done|lia] | rw (Z.mod_small (63 - _)) //; lia].
+  f_equal; f_equal; [rw VMC.Util.Arith.shiftl_mod_idemp; [done|lia] | rw (Z.mod_small (63 - _)) //; lia].
 
 (** [uint63_addmuldiv] when [shiftby >= 64]. *)
 Ltac int63g_addmuldiv0 :=
@@ -178,8 +167,8 @@ Ltac int63g_addmuldiv0 :=
 Ltac int63g_step0 :=
   unfold head0_step, tail0_step in *; cbn [fst snd] in *;
   repeat match goal with
-  | H : 0 = Z.land ?x ?m |- context [Z.land ?x ?m =? 0] => rw (eqb_0_r _ H)
-  | H : 0 ≠ Z.land ?x ?m |- context [Z.land ?x ?m =? 0] => rw (eqb_0_r_false _ H)
+  | H : 0 = Z.land ?x ?m |- context [Z.land ?x ?m =? 0] => rw (VMC.Util.Arith.eqb_0_r _ H)
+  | H : 0 ≠ Z.land ?x ?m |- context [Z.land ?x ?m =? 0] => rw (VMC.Util.Arith.eqb_0_r_false _ H)
   | H : Z.land ?x ?m = 0 |- context [Z.land ?x ?m =? 0] => rw H
   | H : Z.land ?x ?m ≠ 0 |- context [Z.land ?x ?m =? 0] => rw (proj2 (Z.eqb_neq _ _) H)
   end; cbn [fst snd];
@@ -381,7 +370,7 @@ Ltac int63g_arith :=
 
 (** ** The parts of the handlers *)
 
-Ltac int63g_alloc_side := rw ?carry_c_true; done.
+Ltac int63g_alloc_side := rw ?VMC.Util.StdppLists.carry_c_true; done.
 
 Ltac int63g_body_side :=
   unfold word_int in *;
@@ -464,7 +453,7 @@ Ltac int63g_run :=
 
 (** The side conditions of [step_CHECK<OP>INT63]. *)
 Ltac int63g_step_side :=
-  int63_words; cbn [word_int] in *; rw ?carry_c_true;
+  int63_words; cbn [word_int] in *; rw ?VMC.Util.StdppLists.carry_c_true;
   first
   [ match goal with H : ¬ _ → ?P |- ?P => apply: H; simpl; tauto end
   | (eexists; split_and!; first [reflexivity | lia])

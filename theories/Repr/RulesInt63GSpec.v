@@ -47,9 +47,6 @@ Proof.
     match goal with |- WRblock (if ?c then _ else _) _ = _ => by case: c end.
 Qed.
 
-Lemma carry_c_true (b : bool) : bool_decide (bool_to_Z b ≠ 0) = b.
-Proof. by case: b. Qed.
-
 (** The pairs: a block of tag 1 with two fields. *)
 Lemma pair_shape pop args :
   pop = Int63mulc ∨ pop = Int63diveucl ∨ pop = Int63div21 →

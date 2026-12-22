@@ -19,30 +19,13 @@
 From Stdlib Require Import ssreflect.
 From Stdlib Require Import ZArith Lia.
 From Stdlib Require Uint63.
+From VMC.Util Require Import Arith.
 From VMC.Repr Require Import ModelInt63.
 Local Open Scope Z_scope.
 
 Local Abbreviation U := Uint63Axioms.to_Z.
 
 (** ** [head0] *)
-
-(** The mask of the top [64 - j] bits of a 64-bit word. *)
-Lemma land_hi_mask x j : 0 <= x < 2 ^ 64 -> 0 <= j ->
-  2 ^ 64 - 2 ^ j = Z.ldiff (Z.ones 64) (Z.ones j) ->
-  (Z.land x (2 ^ 64 - 2 ^ j) =? 0) = (x <? 2 ^ j).
-Proof.
-  move=> Hx Hj ->.
-  have -> : Z.land x (Z.ldiff (Z.ones 64) (Z.ones j)) =
-            Z.ldiff (Z.land x (Z.ones 64)) (Z.ones j).
-  { apply: Z.bits_inj' => n Hn. rw Z.land_spec !Z.ldiff_spec Z.land_spec.
-    by case: (Z.testbit x n); case: (Z.testbit (Z.ones 64) n). }
-  rw Z.land_ones // Z.mod_small // Z.ldiff_ones_r // Z.shiftl_mul_pow2 // Z.shiftr_div_pow2 //.
-  have Hp : 0 < 2 ^ j by apply: Z.pow_pos_nonneg; lia.
-  case: Z.ltb_spec => H.
-  - by rw Z.div_small; lia.
-  - have : 1 <= x / 2 ^ j by apply: Z.div_le_lower_bound; lia.
-    case: Z.eqb_spec => //; nia.
-Qed.
 
 (** The step of [k]: [if (!(x & mask)) { x <<= k; r += k; }]. *)
 Lemma head0_step_spec m w k x r : 1 <= k -> 2 * k <= 64 ->
@@ -92,13 +75,13 @@ Qed.
 
 Lemma w_head0 x : uint63_head0_word (2 * U x + 1) = 2 * U (PrimInt63.head0 x) + 1.
 Proof.
-  have Hx := U_bounded x.
+  have Hx := uint63_bounded x.
   have [r [-> [B R]]] := head0_word_spec (2 * U x + 1) ltac:(lia).
   (* [r = 63 - log2 (2 * U x + 1)] *)
   have L : Z.log2 ((2 * U x + 1) * 2 ^ r) = 63
     by apply: Z.log2_unique; [lia|rw /Z.succ /=; lia].
   rw Z.log2_mul_pow2 in L; try lia.
-  have Hh := U_bounded (PrimInt63.head0 x).
+  have Hh := uint63_bounded (PrimInt63.head0 x).
   case: (Z.eq_dec (U x) 0) => H0.
   - have Ex : x = Uint63Axioms.of_Z 0 by apply: Uint63.to_Z_inj; rw H0.
     rw Ex. have -> : U (PrimInt63.head0 (Uint63Axioms.of_Z 0)) = 63 by vm_compute.
@@ -137,25 +120,9 @@ Proof.
   - lia.
 Qed.
 
-(** An odd number times [2^r]: [r] is determined. *)
-Lemma odd_pow2_unique a b r t : 0 <= r -> 0 <= t -> a mod 2 <> 0 -> b mod 2 <> 0 ->
-  a * 2 ^ r = b * 2 ^ t -> r = t.
-Proof.
-  have Hsub : forall a b r t, 0 <= r -> r < t -> a * 2 ^ r = b * 2 ^ t -> a mod 2 = 0.
-  { move=> a' b' r' t' Hr Hrt E.
-    have Et : 2 ^ t' = 2 ^ (Z.succ (t' - r' - 1) + r') by f_equal; lia.
-    rw Et Z.pow_add_r ?Z.pow_succ_r in E; try lia.
-    rw (Z.mul_comm 2) Z.mul_assoc in E.
-    apply Z.mul_cancel_r in E; last by apply: Z.pow_nonzero; lia.
-    rw E Z.mul_assoc Z.mod_mul //. }
-  move=> Hr Ht Ha Hb E. case: (Z.lt_total r t) => [H|[//|H]].
-  - by have := Hsub _ _ _ _ Hr H E.
-  - by have := Hsub _ _ _ _ Ht H (eq_sym E).
-Qed.
-
 Lemma w_tail0 x : uint63_tail0_word (2 * U x + 1) = 2 * U (PrimInt63.tail0 x) + 1.
 Proof.
-  have Hx := U_bounded x. rw /uint63_tail0_word uint63_of_value_pat.
+  have Hx := uint63_bounded x. rw /uint63_tail0_word uint63_of_value_pat.
   case: (Z.eq_dec (U x) 0) => H0.
   - (* [tail0 0 = 63] *)
     have Ex : x = Uint63Axioms.of_Z 0 by apply: Uint63.to_Z_inj; rw H0.
@@ -175,7 +142,7 @@ Proof.
     case: (tail0_step _ 1 _) => x6 r6 [E6 [B6 [P6 R6]]]. rw /= in E6 B6 P6 R6.
     (* [U x = x6 * 2^r6] with [x6] odd *)
     have [y [Hy Ey]] := Uint63Axioms.tail0_spec x ltac:(lia).
-    have Ht := U_bounded (PrimInt63.tail0 x).
+    have Ht := uint63_bounded (PrimInt63.tail0 x).
     have -> : r6 = U (PrimInt63.tail0 x)
       by apply: (odd_pow2_unique x6 (2 * y + 1)) => //; lia.
     exact: pat_U.
@@ -183,17 +150,10 @@ Qed.
 
 (** ** [addmuldiv] *)
 
-Lemma lor_pat a b : Z.lor (2 * a) (2 * b + 1) = 2 * Z.lor a b + 1.
-Proof.
-  apply: Z.bits_inj' => n Hn.
-  rw Z.lor_spec testbit_even // !testbit_pat // Z.lor_spec.
-  by case: (n =? 0).
-Qed.
-
 Lemma w_addmuldiv p x y : uint63_addmuldiv_word (2 * U p + 1) (2 * U x + 1) (2 * U y + 1) =
   2 * U (PrimInt63.addmuldiv p x y) + 1.
 Proof.
-  have Hp := U_bounded p. have Hx := U_bounded x. have Hy := U_bounded y.
+  have Hp := uint63_bounded p. have Hx := uint63_bounded x. have Hy := uint63_bounded y.
   rw Uint63Axioms.addmuldiv_def_spec /Uint63Axioms.addmuldiv_def Uint63.lor_spec'
     Uint63Axioms.lsl_spec Uint63Axioms.lsr_spec Uint63Axioms.sub_spec wB_eq.
   have -> : U Uint63Axioms.digits = 63 by [].

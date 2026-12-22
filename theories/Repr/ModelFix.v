@@ -5,6 +5,7 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model ModelSlice ModelExt ModelY.
 Local Open Scope Z_scope.
 
@@ -199,10 +200,6 @@ Lemma is_accu_word_arg h w b :
 Proof.
   case: w => //= b'. case E: (h !! b') => [bl|] //= _ Ht. exists bl. split; [done|exact: Ht].
 Qed.
-
-Lemma drop_args3 {A} (l1 : list A) y l2 l3 n :
-  n = (length l1 + S (length l2))%nat → drop n (l1 ++ y :: l2 ++ l3) = l3.
-Proof. move=> ->. elim: l1 => [|a l1 IH] /=; [by rw drop_app_length|exact IH]. Qed.
 
 Section pre_grabrec.
   Context (prog : list Z) (acc : Z) (gdp : iroots).

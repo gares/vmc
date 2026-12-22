@@ -59,6 +59,7 @@ From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine CodeBound.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require ModelExt.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimExt SimSwitch SimFix.
 Local Open Scope Z_scope.
 
@@ -189,21 +190,6 @@ Definition l2_nocofix (op : opcode) (s : M.state) : Prop :=
 Definition l2_extra (s : M.state) : Prop := Z.of_nat (M.st_extra s) ≤ tagged_max.
 
 (** ** Facts about represented stacks and values, in the L2 → L3 direction *)
-
-Lemma fresh_blk (h : gmap blk block) : ∃ b, h !! b = None.
-Proof. exists (fresh (dom h)). apply/not_elem_of_dom. exact: is_fresh. Qed.
-
-Lemma fresh_blk5 (h : gmap blk block) :
-  ∃ b1 b2 b3 b4 b5, NoDup [b1; b2; b3; b4; b5] ∧ Forall (λ b, h !! b = None) [b1; b2; b3; b4; b5].
-Proof.
-  have [l [Hl [Hnd Hf]]] : ∃ l, length l = 5%nat ∧ NoDup l ∧ ∀ b, b ∈ l → h !! b = None.
-  { exists (fresh_list 5 (dom h)). split; first exact: length_fresh_list.
-    split; first exact: NoDup_fresh_list.
-    move=> b Hb. apply/not_elem_of_dom. exact: fresh_list_is_fresh Hb. }
-  case: l Hl Hnd Hf => [|b1 [|b2 [|b3 [|b4 [|b5 [|? ?]]]]]] //= _ Hnd Hf.
-  exists b1, b2, b3, b4, b5. split=> //. apply/Forall_forall => b Hb.
-  exact: Hf.
-Qed.
 
 Lemma opcode_of_number_inv n op : opcode_of_number n = Some op → opcode_number op = n.
 Proof.
@@ -378,12 +364,6 @@ Section progress.
     exists c => pc stk a e x. move: Hc'. by rw /closure_code.
   Qed.
 
-  Lemma lookup_sig {A} (l : list A) i : (i < length l)%nat → {w | l !! i = Some w}.
-  Proof.
-    move=> H. case E: (l !! i) => [w|]; first by exists w.
-    exfalso. move/lookup_ge_None_1: E. lia.
-  Qed.
-
   Local Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
     cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta.
@@ -473,11 +453,11 @@ Section progress.
         inversion Hst4 as [|? e3 ? st5 He3 Hst5]; subst.
         inversion Hst5 as [|? x3 ? stk3 Hx3 Hst6]; subst.
         clear Hst4 Hst5. case: x3 Hx3 => // ? /= ->.
-        have [b1 Hb1] := fresh_blk h.
+        have [b1 Hb1] := fresh_key h.
         set H1 := <[b1 := Block Closure_tag (WCode (pc + 1) :: WInt 2 :: e :: sa)]> h.
-        have [b2 Hb2] := fresh_blk H1.
+        have [b2 Hb2] := fresh_key H1.
         set H2 := <[b2 := Block Atom_fix_tag [w; WPtr b1]]> H1.
-        have [b3 Hb3] := fresh_blk H2.
+        have [b3 Hb3] := fresh_key H2.
         eexists. apply: (hy_grabrec_accu prog acc_pc gdp pc _ _ _ _ _ (Z.of_nat (length args)) w sa sr c e3
                            (Z.of_nat x2) stk3 b1 b2 b3 H1 H2).
         all: first [exact Hop | exact: collect_id | eassumption | done | (rw ?length_map in Lsr; lia)].
@@ -496,7 +476,7 @@ Section progress.
       case Ep: M.pop_vals => [[args sp1]|] //. case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] //= [<-] /=.
       case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => _ Hst1.
       case: (frame_inv _ _ _ _ _ _ _ Hst1 Ef) => c [e3 [rest Hd]].
-      have [b Hb] := fresh_blk h.
+      have [b Hb] := fresh_key h.
       eexists. apply: (hy_grabrec_partial prog acc_pc gdp pc _ _ _ _ _ (Z.of_nat n) b c e3 (Z.of_nat x2) rest Hop).
       all: first [eassumption | lia | (have E : Z.to_nat (1 + Z.of_nat extra) = S extra by lia); by rw E].
   Qed.
@@ -526,9 +506,9 @@ Section progress.
     have Hlen : (Z.to_nat (p + 1 + 3 + 2 * Z.of_nat nf) ≤ length prog)%nat.
     { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (ModelExt.operand_inv _ _ _ Hw) => _ Hl.
       have := lookup_lt_Some _ _ _ Hl. lia. }
-    have [bt Hbt] := fresh_blk h.
+    have [bt Hbt] := fresh_key h.
     set h1 := <[bt := Block Abstract_tag (WCode <$> lbls_at prog (p + 1 + 3) (Z.to_nat (Z.of_nat nf)))]> h.
-    have [bc Hbc] := fresh_blk h1.
+    have [bc Hbc] := fresh_key h1.
     eexists. apply: (hy_closurerec prog acc_pc gdp (p + 1) _ _ _ _ _ (Z.of_nat nf) (Z.of_nat nv) (Z.of_nat st)
                        bt bc h1).
     all: first [ exact (fetch_count_inv _ _ _ Hnf) | exact (fetch_count_inv _ _ _ Hnv)
@@ -560,7 +540,7 @@ Section progress.
     case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => _ Hst1.
     case: (frame_inv _ _ _ _ _ _ _ Hst1 Ef) => c [e3 [rest Hd]].
     have [w Hw] : is_Some (abl.(blk_fields) !! Z.to_nat (Z.of_nat k)) by apply/lookup_lt_is_Some; exact: Hlen Ec.
-    have [b Hb] := fresh_blk h.
+    have [b Hb] := fresh_key h.
     eexists. apply: (hy_makeaccu prog acc_pc gdp _ _ _ _ _ _ _ ba abl w b c e3 (Z.of_nat x2) rest Ec);
       [lia|lia|exact Eat|exact Hba|exact Hw| |exact Hb].
     have -> : Z.to_nat (Z.of_nat extra + 1) = S extra by lia. exact Hd.
@@ -615,7 +595,7 @@ Section progress.
     - case: (sfield_inv _ _ _ _ _ _ Hsi Ha Eat Hni) => b [[tg fs] [wf [Ea [Hb [Hwf Hr]]]]]. subst a.
       have := is_accu_block _ _ _ _ _ Hsi Ha Hb. rw Eacc /= => E; symmetry in E; move/Z.eqb_eq: E => Etg. subst tg.
       have Htw := word_tag_of _ _ _ _ _ Hsi Hr Et (proj1 (proj2 (Hat Eacc _ Eat))).
-      have [b1 [b2 [b3 [b4 [b5 [Hnd Hfr]]]]]] := fresh_blk5 h.
+      have [b1 [b2 [b3 [b4 [b5 [Hnd Hfr]]]]]] := fresh_keys5 h.
       move: Hnd Hfr. rw !NoDup_cons !Forall_cons !not_elem_of_cons => - [[N12 _] _] [F1 [F2 _]].
       eexists. apply: (hy_proj_accu prog acc_pc gdp _ _ _ _ _ _ (Z.of_nat k) b fs wf t b1 b2 Ec);
         try eassumption; [lia|done].
@@ -690,9 +670,9 @@ Section progress.
     - (* RESTART *) clr; simpl_exec; case: env He => // cp info [|e0 args] He //; fin; inversion He as [| | |? ? ? be c ws Hbe Hc Hfs ?| | | | | | |]; subst; inversion Hfs as [|? e3 ? ws' He0 Hfs']; subst; eexists; hX; eapply hx_restart; [reflexivity|exact Hbe].
     - (* GRAB *) clr; simpl_exec; case Ew: M.fetch => [w|] //; rw fetch_operand in Ew; rw ?/M.grab_instr; case: (Z.ltb_spec w 0) => Hw0 /=;
       first by fin; eexists; hA; apply: (h_grab_enough prog _ _ _ _ _ _ w Ew); lia.
-      move: Ew; rw -[w in Some w](Z2Nat.id w); last lia; move: (Z.to_nat w) => req Ec; case: (Nat.leb_spec req extra) => Hr /=; [ fin; eexists; hA; apply: (h_grab_enough prog _ _ _ _ _ _ (Z.of_nat req) Ec); lia | case Ep: M.pop_vals => [[args sp1]|] //; case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => _ Hst1; case: (frame_inv _ _ _ _ _ _ _ Hst1 Ef) => c [e3 [rest Hd]]; have [b Hb] := fresh_blk h; eexists; hA; apply: (h_grab_partial prog _ _ _ _ _ _ (Z.of_nat req) b c e3 (Z.of_nat x2) rest Ec); [lia|lia| |exact Hb]; (have -> : Z.to_nat (1 + Z.of_nat extra) = S extra by lia); exact Hd ].
+      move: Ew; rw -[w in Some w](Z2Nat.id w); last lia; move: (Z.to_nat w) => req Ec; case: (Nat.leb_spec req extra) => Hr /=; [ fin; eexists; hA; apply: (h_grab_enough prog _ _ _ _ _ _ (Z.of_nat req) Ec); lia | case Ep: M.pop_vals => [[args sp1]|] //; case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => _ Hst1; case: (frame_inv _ _ _ _ _ _ _ Hst1 Ef) => c [e3 [rest Hd]]; have [b Hb] := fresh_key h; eexists; hA; apply: (h_grab_partial prog _ _ _ _ _ _ (Z.of_nat req) b c e3 (Z.of_nat x2) rest Ec); [lia|lia| |exact Hb]; (have -> : Z.to_nat (1 + Z.of_nat extra) = S extra by lia); exact Hd ].
     - (* GRABREC *) case Ec: M.fetch_count => [n|] //=; move=> Hex; have := progress_grabrec _ _ _ _ _ _ _ _ _ _ _ _ Ec Hsi Hst Ha He Hl Hex; case: o {Hex} => // s' [σ' Hh]; eexists; hY; exact Hh.
-    - (* CLOSURE *) clr; simpl_exec; case Ec: M.fetch_count => [nv|] //; case Eo: M.fetch => [ofs|] //; case Ep: M.pop_vals => [[fvs sp1]|] //; fin; fcount Ec; rw fetch_operand in Eo; have Hst' : Forall2 (repr_item m h) (if nv is O then sp else SVal accu :: sp) (if bool_decide (0 < Z.of_nat nv) then a :: stk else stk); [ destruct nv; [rw bool_decide_false; [done|lia] | rw bool_decide_true; [by constructor|lia]] | ]; case: (pop_vals_le _ _ _ _ _ _ Hst' Ep) => Hnv _; have [b Hb] := fresh_blk h; eexists; hA; apply: (h_closure prog _ _ _ _ _ _ (Z.of_nat nv) ofs b Ec Eo); [lia| |exact Hb]; by rw Nat2Z.id.
+    - (* CLOSURE *) clr; simpl_exec; case Ec: M.fetch_count => [nv|] //; case Eo: M.fetch => [ofs|] //; case Ep: M.pop_vals => [[fvs sp1]|] //; fin; fcount Ec; rw fetch_operand in Eo; have Hst' : Forall2 (repr_item m h) (if nv is O then sp else SVal accu :: sp) (if bool_decide (0 < Z.of_nat nv) then a :: stk else stk); [ destruct nv; [rw bool_decide_false; [done|lia] | rw bool_decide_true; [by constructor|lia]] | ]; case: (pop_vals_le _ _ _ _ _ _ Hst' Ep) => Hnv _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_closure prog _ _ _ _ _ _ (Z.of_nat nv) ofs b Ec Eo); [lia| |exact Hb]; by rw Nat2Z.id.
     - (* CLOSUREREC *) clr; case E1: M.fetch_count => [nf|] //=; case E2: M.fetch_count => [nv|] //=; case E3: M.fetch_count => [st|] //=; case E4: M.fetch_labels => [typl|] //=; case E5: M.fetch_labels => [lbls|] //=; move=> Hex; have := progress_closurerec p sp accu env extra sto stk a e h _ _ _ _ _ _ E1 E2 E3 E4 E5 Hst Ha Hex; case: o {Hex} => // s' [σ' Hh]; eexists; hY; exact Hh.
     - (* CLOSURECOFIX *) by case: Hnc.
     - (* OFFSETCLOSURE0 *) clr; simpl_exec; case Eo: M.offset_closure => [v|] //; fin; eexists; hY; exact: hy_offsetclosure0.
@@ -703,11 +683,11 @@ Section progress.
     - (* PUSHOFFSETCLOSURE *) clr; simpl_exec; case Ec: M.fetch_count => [n|] //; case Eo: M.offset_closure => [v|] //; fin; fcount Ec; case: (offset_closure_inv _ _ _ _ _ He Eo) => be [k [bl [-> [Hk [Hbe [Hlt Hr]]]]]]; rw closure_ofs_eq in Hr; eexists; hY; apply: (hy_pushoffsetclosure prog acc_pc gdp _ _ _ _ _ _ (Z.of_nat n) be k bl Ec); [done|exact Hbe|lia|lia].
     - (* GETGLOBAL *) clr; simpl_exec; case Ec: M.fetch_count => [n|] //; case Eg: nth_error => [v|] //; fin; fcount Ec; (have Hg : field (Vblock default_tag gd) n = Some v by []); case: (field_inv _ _ _ _ _ Hgd Hg ltac:(by move=> ???)) => bg [gbl [w [Egdp [Hbg [Hw _]]]]]; eexists; hY; apply: (hy_getglobal prog acc_pc gdp _ _ _ _ _ _ (Z.of_nat n) bg gbl w Ec); [lia|exact Egdp|exact Hbg|rw Nat2Z.id; exact Hw].
     - (* PUSHGETGLOBAL *) clr; simpl_exec; case Ec: M.fetch_count => [n|] //; case Eg: nth_error => [v|] //; fin; fcount Ec; (have Hg : field (Vblock default_tag gd) n = Some v by []); case: (field_inv _ _ _ _ _ Hgd Hg ltac:(by move=> ???)) => bg [gbl [w [Egdp [Hbg [Hw _]]]]]; eexists; hY; apply: (hy_pushgetglobal prog acc_pc gdp _ _ _ _ _ _ (Z.of_nat n) bg gbl w Ec); [lia|exact Egdp|exact Hbg|rw Nat2Z.id; exact Hw].
-    - (* MAKEBLOCK *) clr; simpl_exec; case Ec: M.fetch_count => [[|k]|] //; case Et: M.fetch => [tag|] //; fcount Ec; rw fetch_operand in Et; case: (_ && _) => //; [ fin; eexists; hA; exact: h_makeblock_0 Ec Et | case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_blk h; eexists; hA; apply: (h_makeblock prog _ _ _ _ _ _ (Z.of_nat (S k)) tag b Ec Et); [lia|lia|exact Hb] ].
-    - (* MAKEBLOCK1 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_blk h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK1 1%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
-    - (* MAKEBLOCK2 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_blk h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK2 2%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
-    - (* MAKEBLOCK3 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_blk h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK3 3%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
-    - (* MAKEBLOCK4 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_blk h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK4 4%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
+    - (* MAKEBLOCK *) clr; simpl_exec; case Ec: M.fetch_count => [[|k]|] //; case Et: M.fetch => [tag|] //; fcount Ec; rw fetch_operand in Et; case: (_ && _) => //; [ fin; eexists; hA; exact: h_makeblock_0 Ec Et | case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock prog _ _ _ _ _ _ (Z.of_nat (S k)) tag b Ec Et); [lia|lia|exact Hb] ].
+    - (* MAKEBLOCK1 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK1 1%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
+    - (* MAKEBLOCK2 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK2 2%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
+    - (* MAKEBLOCK3 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK3 3%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
+    - (* MAKEBLOCK4 *) clr; simpl_exec; case Et: M.fetch => [tag|] //; rw fetch_operand in Et; case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp1]|] //; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => Hk _; have [b Hb] := fresh_key h; eexists; hA; apply: (h_makeblock_n prog MAKEBLOCK4 4%nat _ _ _ _ _ _ tag b); [mem|exact Et|simpl; lia|exact Hb].
     - (* SWITCH *) simpl_exec; case Ew: M.fetch => [w|] //; rw fetch_operand in Ew; case: Hl => /(_ _ Ew) Hw0 _; rw (sizes_mod prog prog_int32 _ _ Ew Hw0); inversion Ha as [n0|t|t fs b ws Hb Hfs ?|cp info env' b c ws Hb Hc Hfs ?|k|cp b c Hb Hc ?|cp c Hc| | |l b Hlb|]; subst; simpl_exec => //; [ (* integer *) case: (_ && _) => //; case Eo: M.fetch => [ofs|] //; fin; rw fetch_operand in Eo; eexists; hA; exact: (h_switch_int prog _ _ _ _ _ _ w (imm_of_int n0) ofs Ew eq_refl Eo) | (* atom *) case: (_ && _) => //; case Eo: M.fetch => [ofs|] //; fin; rw fetch_operand Z.add_assoc in Eo; eexists; hA; exact: (h_switch_atom prog _ _ _ _ _ _ w t _ ofs Ew Hw0 eq_refl (block_index_idx t) Eo) | (* block *) case: (_ && _) => //; case Eo: M.fetch => [ofs|] //; fin; rw fetch_operand Z.add_assoc in Eo; eexists; hA; exact: (h_switch_block prog _ _ _ _ _ _ w b t ws _ ofs Ew Hw0 eq_refl Hb (block_index_idx t) Eo) | (* closure: block entry 0 *) case: (0 <? _) => //; case Eo: M.fetch => [ofs|] //; fin; rw fetch_operand in Eo; eexists; hA; apply: (h_switch_block prog _ _ _ _ _ _ w b Closure_tag _ 0 ofs Ew Hw0 eq_refl Hb); [by rw bool_decide_true|by rw Z.add_0_r] | (* bytecode wrapper: block entry [abstract_tag] *) case: (_ <? _) => //; case Eo: M.fetch => [ofs|] //; fin; rw fetch_operand Z.add_assoc in Eo; eexists; hA; apply: (h_switch_block prog _ _ _ _ _ _ w b abstract_tag _ abstract_tag ofs Ew Hw0 eq_refl Hb); [by rw bool_decide_false|exact Eo] | (* cell: block entry 0 *) have [cl [wa [ws [_ [Hb _]]]]] := si_cell _ _ _ _ _ Hsi _ _ Hlb; case: (0 <? _) => //; case Eo: M.fetch => [ofs|] //; fin; rw fetch_operand in Eo; eexists; hA; apply: (h_switch_block prog _ _ _ _ _ _ w b Closure_tag _ 0 ofs Ew Hw0 eq_refl Hb); [by rw bool_decide_true|by rw Z.add_0_r] ].
     - (* PUSHFIELDS *) simpl_exec; case Ec: M.fetch_count => [n|] //; case Evs: M.fields_from => [vs|] //; fin; fcount Ec; have Hn := (proj1 Hl) _ Ec; case: (fields_from_last _ _ _ _ Evs) => [|u Hu]; first lia; case: (field_inv _ _ _ _ _ Ha Hu (proj2 Hl)) => b [bl [w [-> [Hb [Hw _]]]]]; eexists; hX; apply: (hx_pushfields prog _ _ _ _ _ _ (Z.of_nat n) b bl Ec); [lia|done|exact Hb|]; rw Nat2Z.id; have := lookup_lt_Some _ _ _ Hw; lia.
     - (* GETFIELD0 *) simpl_exec; case Ev: sfield => [v|] //; fin; case: (sfield_inv _ _ _ _ _ _ Hsi Ha Ev Hl) => b [bl [w [-> [Hb [Hw _]]]]]; eexists; hX; apply: (hx_getfield_n _ GETFIELD0 0%nat _ _ _ _ _ _ b bl w); [mem|done|exact Hb|exact Hw].
@@ -734,8 +714,8 @@ Section progress.
     - (* PUSHCONST2 *) clr; simpl_exec; fin; eexists; hX; apply: (hx_pushconst_n _ PUSHCONST2 2); mem.
     - (* PUSHCONST3 *) clr; simpl_exec; fin; eexists; hX; apply: (hx_pushconst_n _ PUSHCONST3 3); mem.
     - (* PUSHCONSTINT *) clr; simpl_exec; case Eo: M.fetch => [n|] //; fin; rw fetch_operand in Eo; eexists; hX; exact: hx_pushconstint Eo.
-    - (* ACCUMULATE *) clr; simpl_exec; case Ecw: closure_words => [[[cp0 info0] fs0]|] //; have [be [benv [Ee Hbe]]] := closure_words_inv _ _ _ _ _ Hsi He Ecw; case Ep: M.pop_vals => [[args sp1]|] //; case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] //; case Eal: alloc_accu => [v' sto']; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => _ Hst1; case: (frame_inv _ _ _ _ _ _ _ Hst1 Ef) => c' [e3 [rest Hd]]; have [b Hb] := fresh_blk h; eexists; hA; apply: (h_accumulate prog _ _ _ _ _ _ be _ b c' e3 (Z.of_nat x2) rest Ee Hbe); [lia| |exact Hb]; (have -> : Z.to_nat (Z.of_nat extra + 1) = S extra by lia); exact Hd.
-    - (* MAKESWITCHBLOCK *) simpl_exec; case E1: M.fetch => [tofs|] //; case E2: M.fetch => [sofs|] //; case E3: M.fetch_count => [an|] //; case E4: M.fetch_count => [z|] //; case Eat: sfield => [atom|] //; case Et: tag_of => [t|] //; have [Ht6 Ht7] := Hnc _ Eat _ Et; (have -> : (t =? atom_cofix_tag) = false by apply/Z.eqb_neq); (have -> : (t =? atom_cofixevaluated_tag) = false by apply/Z.eqb_neq); case Eg: nth_error => [a2|] //; case Es: M.saved_stack => [sv2|] //; fin; have Hannot := proj2 (proj2 (proj2 Hl)) _ E3; rw fetch_operand in E1; rw fetch_operand in E2; fcount E3; fcount E4; case: (sfield_inv _ _ _ _ _ _ Hsi Ha Eat (proj1 (proj2 (proj2 Hl)))) => bm [[tm fm] [atw [-> [Hbm [Hatw Hat]]]]]; have Htw := word_tag_of _ _ _ _ _ Hsi Hat Et (proj1 (proj2 ((proj1 (proj2 Hl)) _ Eat))); (have Hg : field (Vblock default_tag gd) an = Some a2 by []); case: (field_inv _ _ _ _ _ Hgd Hg ltac:(by move=> ???)) => bg [gbl [aw [Egdp [Hbg [Haw Ha2]]]]]; have [sv [h1 Hsave]] : ∃ sv h1, save_stack h aw stk z sv h1; [ destruct z as [|z]; [ exists (WAtom 0), h; exact: ss_atom | move: Es; rw /M.saved_stack /M.is_tailrec_switch; case Ef1: (field a2 1) => [u|] //=; case Etc: M.tailrec_field => [tc|] //=; case Esl: M.slice => [ws|] // _; case: (field_inv _ _ _ _ _ Ha2 Ef1 (Hannot _ Eg)) => ba [abl [f1 [Eaw [Hba [Hf1 Hu]]]]]; have Hofs := saved_ofs_repr _ _ _ _ _ _ Hu (λ k E, gd_tailcall _ _ k Eg (eq_trans Ef1 (f_equal Some E))) Etc; case: (slice_inv _ _ _ _ Esl) => Ews Hlen; have [bs Hbs] := fresh_blk h; have Hl1 := Forall2_length _ _ _ Hst; eexists _, _; apply: (ss_block h aw stk (S z) ba abl f1 bs); [lia|exact Eaw|exact Hba|exact Hf1| |exact Hbs]; rw Hofs; rw Ews length_take length_drop in Hlen; lia ] | ]; have [bt [bw [bz [ba [bc [Hnd Hfr]]]]]] := fresh_blk5 h1; eexists; hY; apply: (hy_makeswitchblock prog acc_pc gdp _ _ _ _ _ _ tofs sofs (Z.of_nat an) (Z.of_nat z) bm tm fm atw t bg gbl aw sv h1 bt bw bz ba bc E1 E2 E3 E4); [lia|lia|done|exact Hbm|exact Hatw|exact Htw|exact Ht6|exact Ht7|exact Egdp|exact Hbg |rw Nat2Z.id; exact Haw|rw Nat2Z.id; exact Hsave|exact Hnd|exact Hfr].
+    - (* ACCUMULATE *) clr; simpl_exec; case Ecw: closure_words => [[[cp0 info0] fs0]|] //; have [be [benv [Ee Hbe]]] := closure_words_inv _ _ _ _ _ Hsi He Ecw; case Ep: M.pop_vals => [[args sp1]|] //; case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] //; case Eal: alloc_accu => [v' sto']; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => _ Hst1; case: (frame_inv _ _ _ _ _ _ _ Hst1 Ef) => c' [e3 [rest Hd]]; have [b Hb] := fresh_key h; eexists; hA; apply: (h_accumulate prog _ _ _ _ _ _ be _ b c' e3 (Z.of_nat x2) rest Ee Hbe); [lia| |exact Hb]; (have -> : Z.to_nat (Z.of_nat extra + 1) = S extra by lia); exact Hd.
+    - (* MAKESWITCHBLOCK *) simpl_exec; case E1: M.fetch => [tofs|] //; case E2: M.fetch => [sofs|] //; case E3: M.fetch_count => [an|] //; case E4: M.fetch_count => [z|] //; case Eat: sfield => [atom|] //; case Et: tag_of => [t|] //; have [Ht6 Ht7] := Hnc _ Eat _ Et; (have -> : (t =? atom_cofix_tag) = false by apply/Z.eqb_neq); (have -> : (t =? atom_cofixevaluated_tag) = false by apply/Z.eqb_neq); case Eg: nth_error => [a2|] //; case Es: M.saved_stack => [sv2|] //; fin; have Hannot := proj2 (proj2 (proj2 Hl)) _ E3; rw fetch_operand in E1; rw fetch_operand in E2; fcount E3; fcount E4; case: (sfield_inv _ _ _ _ _ _ Hsi Ha Eat (proj1 (proj2 (proj2 Hl)))) => bm [[tm fm] [atw [-> [Hbm [Hatw Hat]]]]]; have Htw := word_tag_of _ _ _ _ _ Hsi Hat Et (proj1 (proj2 ((proj1 (proj2 Hl)) _ Eat))); (have Hg : field (Vblock default_tag gd) an = Some a2 by []); case: (field_inv _ _ _ _ _ Hgd Hg ltac:(by move=> ???)) => bg [gbl [aw [Egdp [Hbg [Haw Ha2]]]]]; have [sv [h1 Hsave]] : ∃ sv h1, save_stack h aw stk z sv h1; [ destruct z as [|z]; [ exists (WAtom 0), h; exact: ss_atom | move: Es; rw /M.saved_stack /M.is_tailrec_switch; case Ef1: (field a2 1) => [u|] //=; case Etc: M.tailrec_field => [tc|] //=; case Esl: M.slice => [ws|] // _; case: (field_inv _ _ _ _ _ Ha2 Ef1 (Hannot _ Eg)) => ba [abl [f1 [Eaw [Hba [Hf1 Hu]]]]]; have Hofs := saved_ofs_repr _ _ _ _ _ _ Hu (λ k E, gd_tailcall _ _ k Eg (eq_trans Ef1 (f_equal Some E))) Etc; case: (slice_inv _ _ _ _ Esl) => Ews Hlen; have [bs Hbs] := fresh_key h; have Hl1 := Forall2_length _ _ _ Hst; eexists _, _; apply: (ss_block h aw stk (S z) ba abl f1 bs); [lia|exact Eaw|exact Hba|exact Hf1| |exact Hbs]; rw Hofs; rw Ews length_take length_drop in Hlen; lia ] | ]; have [bt [bw [bz [ba [bc [Hnd Hfr]]]]]] := fresh_keys5 h1; eexists; hY; apply: (hy_makeswitchblock prog acc_pc gdp _ _ _ _ _ _ tofs sofs (Z.of_nat an) (Z.of_nat z) bm tm fm atw t bg gbl aw sv h1 bt bw bz ba bc E1 E2 E3 E4); [lia|lia|done|exact Hbm|exact Hatw|exact Htw|exact Ht6|exact Ht7|exact Egdp|exact Hbg |rw Nat2Z.id; exact Haw|rw Nat2Z.id; exact Hsave|exact Hnd|exact Hfr].
     - (* MAKEACCU *) by case: Hl.
     - (* SUBSTINSTANCE *) simpl_exec; by move=> E; discriminate E.
     - (* BRANCH *) clr; simpl_exec; case Eo: M.fetch => [ofs|] //; fin; rw fetch_operand in Eo; eexists; hY; exact: hy_branch Eo.
@@ -815,7 +795,7 @@ Section progress.
     case Eal: alloc_accu => [v' sto']. fin.
     case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => _ Hst1.
     case: (frame_inv _ _ _ _ _ _ _ Hst1 Ef) => c' [e3 [rest Hd]].
-    have [b Hb] := fresh_blk h.
+    have [b Hb] := fresh_key h.
     eexists. apply: (h_accumulate prog _ _ _ _ _ _ be _ b c' e3 (Z.of_nat x2) rest Ee Hbe);
       [lia| |exact Hb].
     have -> : Z.to_nat (Z.of_nat extra + 1) = S extra by lia. exact Hd.

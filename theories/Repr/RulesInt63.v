@@ -20,6 +20,7 @@ From Stdlib Require Import ssreflect Utf8.
 From stdpp Require Import relations.
 From VMC.Spec Require Import PrimOps.
 From VMC.Machine Require Import Opcodes PrimInt.
+From VMC.Util Require Import Arith.
 From VMC.Repr Require Import Model ModelSlice ModelFix ModelInt63 RulesInt63Spec Types Rules RulesSlice
   RulesClosure.
 Local Open Scope Z_scope.
@@ -35,9 +36,6 @@ Definition word_low (w : word) : Z := if c_long w then 1 else 0.
     handlers (vm_int63.h). *)
 Definition word_range (w : word) : Prop :=
   ∀ n, w = WInt n → min_int i64 ≤ 2 * n + 1 ≤ max_int i64.
-
-Lemma Z_land_1 (z : Z) : Z.land z 1 = z `mod` 2.
-Proof. change 1 with (Z.ones 1). by rw Z.land_ones. Qed.
 
 Section low.
   Context `{!typeG Σ}.
@@ -169,9 +167,6 @@ End wrap.
 
 (** ** Arithmetic *)
 
-Lemma land_low63 z : Z.land z 9223372036854775807 = z `mod` 9223372036854775808.
-Proof. change 9223372036854775807 with (Z.ones 63). by rw Z.land_ones. Qed.
-
 (** The bounds of the integer types and the powers of 2 as numbers. *)
 Ltac int63_consts :=
   try change (min_int i64) with (-9223372036854775808) in *;
@@ -184,8 +179,8 @@ Ltac int63_consts :=
   try change (2 ^ 63) with 9223372036854775808 in *.
 
 Ltac int63_rw_land :=
-  repeat match goal with H : context [Z.land _ 9223372036854775807] |- _ => rw land_low63 in H end;
-  rw ?land_low63.
+  repeat match goal with H : context [Z.land _ 9223372036854775807] |- _ => rw VMC.Util.Arith.land_low63 in H end;
+  rw ?VMC.Util.Arith.land_low63.
 
 (** Case analyses on the comparisons of [s64]. *)
 Ltac int63_cases :=
@@ -215,38 +210,25 @@ Global Hint Extern 5 (LiEntails _ _ (li_tactic vm_refine _)) =>
 
     [int63_exec_val]: the C value of the result, [2 * r + 1], is the
     signed reading of the 64-bit pattern [uint63_word], which is odd. *)
-Lemma odd_mod2 z : Z.odd z = (z mod 2 =? 1).
-Proof.
-  rw Zmod_odd. by case: (Z.odd z).
-Qed.
-
 Lemma odd_w64 z : Z.odd (w64 z) = Z.odd z.
-Proof. rw !odd_mod2 /w64. f_equal. lia. Qed.
-
-Lemma odd_lor1 z : Z.odd (Z.lor z 1) = true.
-Proof. by rw -!Z.bit0_odd Z.lor_spec Bool.orb_true_r. Qed.
+Proof. rw !Zodd_mod /w64. f_equal. lia. Qed.
 
 Lemma odd_val_long n : Z.odd (val_long n) = true.
-Proof. rw /val_long odd_w64 !odd_mod2. apply/Z.eqb_eq. lia. Qed.
+Proof. rw /val_long odd_w64 !Zodd_mod. apply/Z.eqb_eq. lia. Qed.
 
 Lemma uint63_word_odd op x y : Z.odd x = true → Z.odd y = true → Z.odd (uint63_word op x y) = true.
 Proof.
-  move=> Hx Hy. have Hx' := Hx. have Hy' := Hy. rw odd_mod2 in Hx'. rw odd_mod2 in Hy'.
+  move=> Hx Hy. have Hx' := Hx. have Hy' := Hy. rw Zodd_mod in Hx'. rw Zodd_mod in Hy'.
   move/Z.eqb_eq: Hx' => Hx'. move/Z.eqb_eq: Hy' => Hy'.
   case: op => /=; rw ?odd_w64 ?odd_val_long ?odd_lor1 //.
   all: repeat match goal with |- context [if ?c then _ else _] => case: c end; rw ?odd_w64 ?odd_val_long ?odd_lor1 //.
-  all: try (rw odd_mod2; apply/Z.eqb_eq; lia).
+  all: try (rw Zodd_mod; apply/Z.eqb_eq; lia).
   all: rw -!Z.bit0_odd ?Z.lor_spec ?Z.lxor_spec ?Z.land_spec ?Bool.orb_true_r // !Z.bit0_odd Hx ?Hy //.
 Qed.
 
 Lemma odd_s64 z : Z.odd (s64 z) = Z.odd z.
 Proof.
-  rw /s64. case: (_ <? _); rw ?odd_w64 //. rw !odd_mod2 /w64. f_equal. lia.
-Qed.
-
-Lemma odd_shiftr1 z : Z.odd z = true → 2 * Z.shiftr z 1 + 1 = z.
-Proof.
-  move=> H. rw Z.shiftr_div_pow2 // odd_mod2 in H *. move/Z.eqb_eq: H. lia.
+  rw /s64. case: (_ <? _); rw ?odd_w64 //. rw !Zodd_mod /w64. f_equal. lia.
 Qed.
 
 Lemma int63_exec_val op a b :
@@ -306,73 +288,10 @@ Proof.
   exact: s64_small.
 Qed.
 
-Lemma int63_odd_pred n : ((2 * n + 1) mod 2 ^ 64 - 1) mod 2 ^ 64 = (2 * n + 1) mod 2 ^ 64 - 1.
-Proof.
-  apply: Z.mod_small. have := Z.mod_pos_bound (2 * n + 1) (2 ^ 64).
-  have : (2 * n + 1) mod 2 ^ 64 ≠ 0; last lia.
-  move=> E. have := Z.div_mod (2 * n + 1) (2 ^ 64). rw E. lia.
-Qed.
-
 Lemma int63_s64_odd n : - 2 ^ 63 ≤ 2 * n + 1 < 2 ^ 63 → s64 ((2 * n + 1) mod 2 ^ 64) = 2 * n + 1.
 Proof. exact: s64_small. Qed.
 
-Lemma int63_quot_u x y :
-  Z.quot ((x mod 2 ^ 64) / 2) ((y mod 2 ^ 64) / 2) = ((x mod 2 ^ 64) / 2) / ((y mod 2 ^ 64) / 2).
-Proof.
-  have := Z.mod_pos_bound x (2 ^ 64). have := Z.mod_pos_bound y (2 ^ 64). move=> Hy Hx.
-  have [->|Hb] : (y mod 2 ^ 64) / 2 = 0 ∨ 0 < (y mod 2 ^ 64) / 2.
-  { have := Z.div_pos (y mod 2 ^ 64) 2. lia. }
-  - by rw Zdiv_0_r; case: (_ / 2).
-  - apply: Z.quot_div_nonneg => //. apply: Z.div_pos; lia.
-Qed.
-
-Lemma int63_rem_u x y :
-  Z.rem ((x mod 2 ^ 64) / 2) ((y mod 2 ^ 64) / 2) = ((x mod 2 ^ 64) / 2) mod ((y mod 2 ^ 64) / 2).
-Proof.
-  have := Z.mod_pos_bound x (2 ^ 64). have := Z.mod_pos_bound y (2 ^ 64). move=> Hy Hx.
-  have [->|Hb] : (y mod 2 ^ 64) / 2 = 0 ∨ 0 < (y mod 2 ^ 64) / 2.
-  { have := Z.div_pos (y mod 2 ^ 64) 2. lia. }
-  - by rw Z.mod_0_r; case: (_ / 2).
-  - apply: Z.rem_mod_nonneg => //. apply: Z.div_pos; lia.
-Qed.
-
-Lemma int63_div_range a b : 0 ≤ a → 0 < b → 0 ≤ a / b ≤ a.
-Proof.
-  move=> Ha Hb. split; first exact: Z.div_pos. apply: Z.div_le_upper_bound => //. nia.
-Qed.
-
-Lemma int63_quot_range a b : b ≠ 0 → Z.abs (Z.quot a b) ≤ Z.abs a.
-Proof.
-  move=> Hb. rw -Z.quot_abs //. rw Z.quot_div_nonneg; [|lia|lia].
-  have := int63_div_range (Z.abs a) (Z.abs b). lia.
-Qed.
-
-Lemma int63_rem_range a b : b ≠ 0 → Z.abs (Z.rem a b) < Z.abs b ∧ Z.abs (Z.rem a b) ≤ Z.abs a.
-Proof.
-  move=> Hb. split; first exact: Z.rem_bound_abs.
-  rw -Z.rem_abs //. rw Z.rem_mod_nonneg; [|lia|lia].
-  have := Z.mod_le (Z.abs a) (Z.abs b). have := Z.mod_pos_bound (Z.abs a) (Z.abs b). lia.
-Qed.
-
-Lemma int63_half x : (2 * x + 1) / 2 = x.
-Proof. rw Z.add_comm Z.mul_comm Z.div_add //. Qed.
-
 Ltac int63_is_num t := lazymatch t with Zpos _ => idtac | Zneg _ => idtac | Z0 => idtac end.
-
-Lemma int63_lor1 x : Z.lor x 1 = x + 1 - x mod 2.
-Proof.
-  have -> : x + 1 - x mod 2 = 2 * (x / 2) + 1 by have := Z.div_mod x 2; lia.
-  apply: Z.bits_inj' => n Hn. rw Z.lor_spec.
-  case: (Z.eq_dec n 0) => [->|Hn0].
-  - rw Z.testbit_odd_0 /=. by rw Bool.orb_true_r.
-  - have -> : Z.testbit 1 n = false by rw Z.bits_above_log2 // Z.log2_1; lia.
-    rw Bool.orb_false_r.
-    have Hp : 0 ≤ n - 1 by lia.
-    have E : n = Z.succ (n - 1) by lia.
-    rw E Z.testbit_odd_succ //.
-    have -> : x / 2 = Z.shiftr x 1 by rw Z.shiftr_div_pow2.
-    rw Z.shiftr_spec //.
-Qed.
 
 (** The arithmetic hypotheses, put back into the goal for the unconditional
     rewrites. *)
@@ -417,7 +336,7 @@ Ltac int63_norm :=
   | |- context [Z.lnot ?x] => rw (Z.lnot_eq_pred_opp x)
   end;
   repeat match goal with
-  | |- context [Z.lor ?x 1] => rw (int63_lor1 x)
+  | |- context [Z.lor ?x 1] => rw (VMC.Util.Arith.int63_lor1 x)
   end;
   repeat match goal with
   | |- context [Z.shiftl ?x ?n] => rw (Z.shiftl_mul_pow2 x n); [|lia]
@@ -431,12 +350,12 @@ Ltac int63_norm :=
   | |- context [s64 ((2 * ?n + 1) mod 2 ^ 64)] => is_var n; rw (int63_s64_odd n); [|int63_consts; lia]
   end;
   repeat match goal with
-  | |- context [(2 * ?x + 1) / 2] => rw (int63_half x)
+  | |- context [(2 * ?x + 1) / 2] => rw (VMC.Util.Arith.int63_half x)
   end;
   repeat match goal with
-  | |- context [((2 * ?n + 1) mod 2 ^ 64 - 1) mod 2 ^ 64] => rw (int63_odd_pred n)
-  | |- context [Z.quot ((?x mod 2 ^ 64) / 2) ((?y mod 2 ^ 64) / 2)] => rw (int63_quot_u x y)
-  | |- context [Z.rem ((?x mod 2 ^ 64) / 2) ((?y mod 2 ^ 64) / 2)] => rw (int63_rem_u x y)
+  | |- context [((2 * ?n + 1) mod 2 ^ 64 - 1) mod 2 ^ 64] => rw (VMC.Util.Arith.int63_odd_pred n)
+  | |- context [Z.quot ((?x mod 2 ^ 64) / 2) ((?y mod 2 ^ 64) / 2)] => rw (VMC.Util.Arith.int63_quot_u x y)
+  | |- context [Z.rem ((?x mod 2 ^ 64) / 2) ((?y mod 2 ^ 64) / 2)] => rw (VMC.Util.Arith.int63_rem_u x y)
   end;
   intros;
   int63_consts;
@@ -446,16 +365,16 @@ Ltac int63_gen_nonlin :=
   repeat match goal with
   | |- context [Z.div ?a ?b] =>
       tryif int63_is_num b then fail else
-      (try (let H := fresh "Hq" in have H := int63_div_range a b ltac:(lia) ltac:(lia)); let x := fresh "q" in set (x := Z.div a b) in *; clearbody x)
+      (try (let H := fresh "Hq" in have H := VMC.Util.Arith.int63_div_range a b ltac:(lia) ltac:(lia)); let x := fresh "q" in set (x := Z.div a b) in *; clearbody x)
   | |- context [Z.modulo ?a ?b] =>
       tryif int63_is_num b then fail else
       (try (let H := fresh "Hq" in have H := Z.mod_pos_bound a b ltac:(lia)); let x := fresh "q" in set (x := Z.modulo a b) in *; clearbody x)
   | |- context [Z.quot ?a ?b] =>
       tryif int63_is_num b then fail else
-      (try (let H := fresh "Hq" in have H := int63_quot_range a b ltac:(lia)); let x := fresh "q" in set (x := Z.quot a b) in *; clearbody x)
+      (try (let H := fresh "Hq" in have H := VMC.Util.Arith.int63_quot_range a b ltac:(lia)); let x := fresh "q" in set (x := Z.quot a b) in *; clearbody x)
   | |- context [Z.rem ?a ?b] =>
       tryif int63_is_num b then fail else
-      (try (let H := fresh "Hq" in have H := int63_rem_range a b ltac:(lia)); let x := fresh "q" in set (x := Z.rem a b) in *; clearbody x)
+      (try (let H := fresh "Hq" in have H := VMC.Util.Arith.int63_rem_range a b ltac:(lia)); let x := fresh "q" in set (x := Z.rem a b) in *; clearbody x)
   | |- context [Z.pow 2 ?n] =>
       tryif int63_is_num n then fail else
       (try (let H := fresh "Hq" in have H := Z.pow_pos_nonneg 2 n ltac:(lia) ltac:(lia)); let x := fresh "p" in set (x := Z.pow 2 n) in *; clearbody x)

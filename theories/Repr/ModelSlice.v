@@ -3,6 +3,7 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model.
 Local Open Scope Z_scope.
 
@@ -59,9 +60,6 @@ Proof.
   - split_and! => //; lia.
   - split_and! => //; try lia. move=> _. split; [lia|]. by do 4 eexists.
 Qed.
-
-Lemma bool_decide_gt0 (n : Z) : bool_decide (n > 0) = bool_decide (0 < n).
-Proof. apply bool_decide_ext. lia. Qed.
 
 Section closure.
   Context (prog : list Z).

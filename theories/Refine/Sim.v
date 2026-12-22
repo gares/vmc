@@ -34,13 +34,11 @@ From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr.
 Local Open Scope Z_scope.
 
 (** ** Facts about the L2 helper functions *)
-
-Lemma nth_error_lookup {A} (l : list A) n : nth_error l n = l !! n.
-Proof. by elim: l n => [|x l IH] [|n] //=. Qed.
 
 Lemma fetch_operand c i : M.fetch c i = operand c i.
 Proof.

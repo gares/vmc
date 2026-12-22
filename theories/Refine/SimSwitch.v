@@ -38,17 +38,11 @@ From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require GC.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimExt SimFix.
 Local Open Scope Z_scope.
 
 (** ** Heaps only grow in a handler step *)
-
-Lemma insert_fresh_sub (h h' : gmap blk block) b bl :
-  h ⊆ h' → h !! b = None → h ⊆ <[b := bl]> h'.
-Proof.
-  move=> Hs Hb. apply/map_subseteq_spec => b0 bl0 H0.
-  rw lookup_insert_ne; last congruence. exact: lookup_weaken H0 Hs.
-Qed.
 
 Lemma handler_heap_sub prog op σ σ' : handler prog op σ σ' → st_heap σ ⊆ st_heap σ'.
 Proof. case=> /= *; try reflexivity; by apply: insert_subseteq. Qed.
@@ -65,7 +59,7 @@ Lemma switch_heap_sub (h1 : gmap blk block) bt bw bz ba bc blt blw blz bla blc :
   h1 ⊆ <[bc := blc]> (<[ba := bla]> (<[bz := blz]> (<[bw := blw]> (<[bt := blt]> h1)))).
 Proof.
   rw !Forall_cons => -[? [? [? [? [? _]]]]].
-  do 5 (apply: insert_fresh_sub; last done). reflexivity.
+  do 5 (apply: insert_fresh_subseteq; last done). reflexivity.
 Qed.
 
 (** The heap grows in a handler step, except at the collections inside the

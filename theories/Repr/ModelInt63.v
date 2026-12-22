@@ -35,6 +35,7 @@
 From Stdlib Require Import ssreflect.
 From Stdlib Require Import ZArith Lia.
 From Stdlib Require Uint63 Sint63.
+From VMC.Util Require Import Arith.
 From stdpp Require Import base list gmap relations.
 From VMC.Spec Require Import PrimOps.
 From VMC.Machine Require Import Opcodes Capacity PrimInt.
@@ -142,16 +143,6 @@ Section int63_exec_prim.
 Local Abbreviation U := Uint63Axioms.to_Z.
 Local Abbreviation S := Sint63Axioms.to_Z.
 
-Lemma wB_eq : Uint63Axioms.wB = 2 ^ 63.
-Proof. reflexivity. Qed.
-
-Lemma U_bounded x : 0 <= U x < 2 ^ 63.
-Proof. rw -wB_eq. exact: Uint63.to_Z_bounded. Qed.
-
-(** [Long_val] of an odd pattern. *)
-Lemma shiftr_odd k : Z.shiftr (2 * k + 1) 1 = k.
-Proof. rw Z.shiftr_div_pow2 // Z.pow_1_r (Z.mul_comm 2) Z.div_add_l //=. lia. Qed.
-
 (** [(uint64_t)(2k + 1)] is the pattern of [k mod 2^63]. *)
 Lemma w64_odd k : w64 (2 * k + 1) = 2 * (k mod 2 ^ 63) + 1.
 Proof.
@@ -165,32 +156,20 @@ Proof. move=> H. exact: Z.mod_small. Qed.
 
 (** The signed reading is the immediate of the integer. *)
 Lemma S_imm x : S x = imm_of_int x.
-Proof.
-  rw Sint63.to_Z_cmodwB /Sint63.cmod /imm_of_int wB_eq.
-  have -> : 2 ^ 63 / 2 = 2 ^ 62 by [].
-  have := U_bounded x. case: Z.ltb_spec => H Hb.
-  - rw Z.mod_small; lia.
-  - rw -(Z.mod_unique (U x + 2 ^ 62) (2 ^ 63) 1 (U x - 2 ^ 63 + 2 ^ 62)); lia.
-Qed.
-
-Lemma S_bounded x : - 2 ^ 62 <= S x < 2 ^ 62.
-Proof. rw S_imm /imm_of_int. have := U_bounded x. case: Z.ltb_spec; lia. Qed.
-
-Lemma U_of_S x : U x = S x mod 2 ^ 63.
-Proof. by rw -wB_eq Sint63.to_Z_mod_Uint63to_Z. Qed.
+Proof. by rw sint63_uint63 /imm_of_int. Qed.
 
 Lemma pat_U x : val_long (U x) = 2 * U x + 1.
-Proof. rw /val_long w64_odd Z.mod_small //. exact: U_bounded. Qed.
+Proof. rw /val_long w64_odd Z.mod_small //. exact: uint63_bounded. Qed.
 
 (** The pattern of an integer from its signed reading. *)
 Lemma pat_S x v : S x = v → val_long v = 2 * U x + 1.
-Proof. move=> <-. by rw /val_long w64_odd -U_of_S. Qed.
+Proof. move=> <-. by rw /val_long w64_odd -uint63_sint63_mod. Qed.
 
 Lemma pat_S' x v : S x = v → w64 (2 * v + 1) = 2 * U x + 1.
 Proof. exact: pat_S. Qed.
 
 Lemma w64_pat x : w64 (2 * U x + 1) = 2 * U x + 1.
-Proof. have := U_bounded x. move=> ?. apply: w64_small. lia. Qed.
+Proof. have := uint63_bounded x. move=> ?. apply: w64_small. lia. Qed.
 
 Lemma s64_pat x : s64 (2 * U x + 1) = 2 * S x + 1.
 Proof.
@@ -209,15 +188,6 @@ Proof. by rw /long_val s64_pat shiftr_odd S_imm. Qed.
 
 Lemma zero_pat x : (2 * U x + 1 =? uint63_zero) = (U x =? 0).
 Proof. rw /uint63_zero. do 2 case: Z.eqb_spec; lia. Qed.
-
-(** Bits of an odd pattern. *)
-Lemma testbit_pat k n : 0 <= n →
-  Z.testbit (2 * k + 1) n = if n =? 0 then true else Z.testbit k (n - 1).
-Proof.
-  move=> Hn. case: Z.eqb_spec => [->|H]; first exact: Z.testbit_odd_0.
-  have E : n = Z.succ (n - 1) by lia.
-  rw {1}E Z.testbit_odd_succ //. lia.
-Qed.
 
 (** *** One lemma per operation *)
 
@@ -254,7 +224,7 @@ Qed.
 Lemma m1_pat y : (2 * U y + 1 =? uint63_m1) = (S y =? -1).
 Proof.
   have -> : uint63_m1 = 2 ^ 64 - 1 by [].
-  rw S_imm /imm_of_int. have := U_bounded y.
+  rw S_imm /imm_of_int. have := uint63_bounded y.
   case: Z.ltb_spec => ? ?; do 2 case: Z.eqb_spec; lia.
 Qed.
 
@@ -263,14 +233,11 @@ Definition min_int63 : PrimInt63.int := Sint63Axioms.min_int.
 Lemma divs_min_m1 : PrimInt63.divs min_int63 (Uint63Axioms.of_Z (-1)) = min_int63.
 Proof. vm_compute. reflexivity. Qed.
 
-Lemma S_of_U0 y : U y = 0 → S y = 0.
-Proof. move=> H. by rw S_imm /imm_of_int H. Qed.
-
 Lemma w_divs x y : uint63_word Int63divs (2 * U x + 1) (2 * U y + 1) = 2 * U (PrimInt63.divs x y) + 1.
 Proof.
   rw /= zero_pat m1_pat !int63_of_value_pat. case: Z.eqb_spec => H0.
   { (* division by zero *)
-    have Hy := S_of_U0 _ H0. rw H0 -(pat_S (PrimInt63.divs x y) 0) //.
+    have Hy := sint63_uint63_0 _ H0. rw H0 -(pat_S (PrimInt63.divs x y) 0) //.
     rw Sint63Axioms.div_spec; last by right; rw Hy.
     rw Hy. by case: (S x). }
   case: Z.eqb_spec => Hm1.
@@ -280,7 +247,7 @@ Proof.
       have -> : y = Uint63Axioms.of_Z (-1) by apply: Sint63.to_Z_inj; rw Hm1; vm_compute.
       rw divs_min_m1 /min_int63. vm_compute. reflexivity.
     + have -> : 2 - (2 * U x + 1) = 2 * (- U x) + 1 by lia.
-      rw w64_odd (U_of_S x) -(Z.sub_0_l (S x mod 2 ^ 63)) Zminus_mod_idemp_r Z.sub_0_l.
+      rw w64_odd (uint63_sint63_mod x) -(Z.sub_0_l (S x mod 2 ^ 63)) Zminus_mod_idemp_r Z.sub_0_l.
       rw -/(w64 _) -w64_odd. apply: pat_S'.
       rw Sint63Axioms.div_spec; last by left; rw Sint63.to_Z_min wB_eq; lia.
       by rw Hm1 (Z.quot_opp_r (S x) 1) // Z.quot_1_r.
@@ -291,36 +258,8 @@ Lemma w_mods x y : uint63_word Int63mods (2 * U x + 1) (2 * U y + 1) = 2 * U (Pr
 Proof.
   rw /= zero_pat !int63_of_value_pat. case: Z.eqb_spec => H0.
   - have -> // : PrimInt63.mods x y = x.
-    apply: Sint63.to_Z_inj. rw Sint63Axioms.mod_spec (S_of_U0 _ H0). by case: (S x).
+    apply: Sint63.to_Z_inj. rw Sint63Axioms.mod_spec (sint63_uint63_0 _ H0). by case: (S x).
   - apply: pat_S. exact: Sint63Axioms.mod_spec.
-Qed.
-
-Lemma testbit_even k n : 0 <= n →
-  Z.testbit (2 * k) n = if n =? 0 then false else Z.testbit k (n - 1).
-Proof.
-  move=> Hn. case: Z.eqb_spec => [->|H]; first exact: Z.testbit_even_0.
-  have E : n = Z.succ (n - 1) by lia.
-  rw {1}E Z.testbit_even_succ //. lia.
-Qed.
-
-Lemma testbit_one n : 0 <= n → Z.testbit 1 n = (n =? 0).
-Proof. move=> Hn. have := testbit_pat 0 n Hn. rw Z.testbit_0_l /=. by case: (n =? 0). Qed.
-
-Lemma lor_even_1 k : Z.lor (2 * k) 1 = 2 * k + 1.
-Proof.
-  apply: Z.bits_inj' => n Hn. rw Z.lor_spec testbit_even // testbit_one // testbit_pat //.
-  case: (n =? 0) => //=. exact: orb_false_r.
-Qed.
-
-(** [(x >> s) | 1] on the pattern of [k], for [Uint63_lsr] and [Uint63_asr]. *)
-Lemma shiftr_or1 k s : 0 <= s → Z.lor (Z.shiftr (2 * k + 1) s) 1 = 2 * Z.shiftr k s + 1.
-Proof.
-  move=> Hs. apply: Z.bits_inj' => n Hn.
-  rw Z.lor_spec Z.shiftr_spec // testbit_one // (testbit_pat _ n) //.
-  case: (Z.eqb_spec n 0) => [_|Hn0]; first exact: orb_true_r.
-  have h1 : 0 <= n + s by lia. have h2 : 0 <= n - 1 by lia.
-  rw orb_false_r testbit_pat // Z.shiftr_spec //=.
-  case: Z.eqb_spec => [?|_]; first lia. f_equal; lia.
 Qed.
 
 Lemma w_lxor x y : uint63_word Int63lxor (2 * U x + 1) (2 * U y + 1) = 2 * U (PrimInt63.lxor x y) + 1.
@@ -342,15 +281,9 @@ Proof.
   rw Z.land_spec !testbit_pat // Z.land_spec. by case: (n =? 0).
 Qed.
 
-Lemma shift_pat y : (2 * U y + 1 <? 127) = (U y <? 63).
-Proof. by do 2 case: Z.ltb_spec; lia. Qed.
-
-Lemma pow_ge63 s : 63 <= s → 2 ^ 63 <= 2 ^ s.
-Proof. move=> H. apply: Z.pow_le_mono_r; lia. Qed.
-
 Lemma w_lsl x y : uint63_word Int63lsl (2 * U x + 1) (2 * U y + 1) = 2 * U (PrimInt63.lsl x y) + 1.
 Proof.
-  rw /= shift_pat Uint63Axioms.lsl_spec wB_eq. have := U_bounded y => Hy.
+  rw /= shift_pat Uint63Axioms.lsl_spec wB_eq. have := uint63_bounded y => Hy.
   case: Z.ltb_spec => H.
   - have -> : 2 * U x + 1 - 1 = 2 * U x by lia.
     have E64 : 2 ^ 64 = 2 * 2 ^ 63 by [].
@@ -365,24 +298,21 @@ Qed.
 
 Lemma w_lsr x y : uint63_word Int63lsr (2 * U x + 1) (2 * U y + 1) = 2 * U (PrimInt63.lsr x y) + 1.
 Proof.
-  rw /= shift_pat Uint63Axioms.lsr_spec. have := U_bounded y => Hy. have := U_bounded x => Hx.
+  rw /= shift_pat Uint63Axioms.lsr_spec. have := uint63_bounded y => Hy. have := uint63_bounded x => Hx.
   have Hy0 : 0 <= U y by lia.
   case: Z.ltb_spec => H.
   - by rw uint63_of_value_pat shiftr_or1 // Z.shiftr_div_pow2.
   - rw /uint63_zero Z.div_small //. have := pow_ge63 _ H. lia.
 Qed.
 
-Lemma S_small y : U y < 2 ^ 62 → S y = U y.
-Proof. move=> H. rw S_imm /imm_of_int. by case: Z.ltb_spec; lia. Qed.
-
 Lemma w_asr x y : uint63_word Int63asr (2 * U x + 1) (2 * U y + 1) = 2 * U (PrimInt63.asr x y) + 1.
 Proof.
-  rw /= shift_pat !s64_pat. have := U_bounded y => Hy. have := S_bounded x => Hx.
+  rw /= shift_pat !s64_pat. have := uint63_bounded y => Hy. have := sint63_bounded x => Hx.
   have Hy0 : 0 <= U y by lia.
   case: Z.ltb_spec => H.
   - rw uint63_of_value_pat shiftr_or1 //. apply: pat_S'.
     have HS : U y < 2 ^ 62 by lia.
-    by rw Sint63Axioms.asr_spec (S_small y) // Z.shiftr_div_pow2.
+    by rw Sint63Axioms.asr_spec (sint63_small y) // Z.shiftr_div_pow2.
   - have Hw : (if (0 <=? 2 * S x + 1) || (2 * S y + 1 <? 0) then uint63_zero else uint63_m1)
               = val_long (if (0 <=? 2 * S x + 1) || (2 * S y + 1 <? 0) then 0 else -1).
     { by case: (_ || _). }
@@ -475,7 +405,7 @@ Qed.
 Lemma imm_of_res_range r : tagged_min ≤ imm_of_res r ≤ tagged_max.
 Proof.
   rw /tagged_min /tagged_max. case: r => [i|[]|[]|c|p] /=; try lia.
-  rw -S_imm. have := S_bounded i. lia.
+  rw -S_imm. have := sint63_bounded i. lia.
 Qed.
 
 (** The handlers compute what L2 computes ([prim_exec2], Machine/PrimInt.v:

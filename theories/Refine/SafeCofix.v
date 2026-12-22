@@ -40,6 +40,7 @@ From VMC.Machine Require Import Opcodes Values Capacity StackCheck.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model ModelExt ModelCofix.
 From VMC.Repr Require Types Loop LoopCofix.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimExt SimFix SimSwitch SimCofix Progress Boundary Safe.
 Local Open Scope Z_scope.
 
@@ -81,14 +82,6 @@ Lemma op_cofix_cases prog op :
   (∀ p s, ¬ l2_instr_co prog op p s) ∨
   ((∀ s, l2_nocofix op s) ∧ (∀ σ, c_ok_z prog op σ)).
 Proof. case: op; first [by do 5 right | by do 4 right; left=> ? ? /= [] | tauto]. Qed.
-
-Lemma fresh_blks (h : gmap blk block) k :
-  ∃ l, length l = k ∧ NoDup l ∧ Forall (λ b, h !! b = None) l.
-Proof.
-  exists (fresh_list k (dom h)). split; first exact: length_fresh_list.
-  split; first exact: NoDup_fresh_list.
-  apply/Forall_forall => b Hb. apply/not_elem_of_dom. exact: fresh_list_is_fresh Hb.
-Qed.
 
 Section safe_cofix.
   Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
@@ -363,9 +356,9 @@ Section safe_cofix.
       have Hlen : (Z.to_nat (p + 1 + 3 + 2 * Z.of_nat nf) ≤ length prog)%nat.
       { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (ModelExt.operand_inv _ _ _ Hw) => _ Hl'.
         have := lookup_lt_Some _ _ _ Hl'. lia. }
-      have [bt Hbt] := fresh_blk h.
+      have [bt Hbt] := fresh_key h.
       set BT := Block Abstract_tag (WCode <$> lbls_at prog (p + 1 + 3) (Z.to_nat (Z.of_nat nf))).
-      have [bs [Hbl [Hbnd Hbfr]]] := fresh_blks (<[bt := BT]> h) (nf + (nf + nf)).
+      have [bs [Hbl [Hbnd Hbfr]]] := fresh_keys (<[bt := BT]> h) (nf + (nf + nf)).
       set bas := take nf bs. set bfs := take nf (drop nf bs). set bxs := drop nf (drop nf bs).
       have Ebs : bs = bas ++ bfs ++ bxs by rw /bas /bfs /bxs !take_drop.
       have Hlas : length bas = Z.to_nat (Z.of_nat nf) by rw /bas length_take; lia.
