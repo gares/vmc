@@ -6,11 +6,23 @@
     program of twenty thousand words. The versions below find the labels in
     a binary tree and compute the segments once. They are equal to the
     originals ([to_memory_fast_ok], [compile_program_fast_ok]), and no
-    statement mentions them: only computations use them. *)
+    statement mentions them: only computations use them.
 
-From Stdlib Require Import List ZArith FMapPositive.
+    The last section gives [to_memory_tr], the version of [to_memory] that
+    the extracted compiler runs (tools/vmcompiler): every recursion on the
+    items or on the code is a tail call (no stack overflow on large terms),
+    and the relocation table is hashed (no quadratic search). It is equal
+    to [to_memory] ([to_memory_tr_ok]). *)
+
+From Stdlib Require Import List ZArith NArith FMapPositive.
+From Stdlib.Strings Require Import Byte.
+From MetaRocq.Utils Require Import utils bytestring.
+From MetaRocq.Common Require Import BasicAst Kernames.
+From VMC.Machine Require Import Opcodes.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
+(* [eqb_reloc_info_eq] *)
+From VMC.Compile Require SimProgram.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -81,3 +93,254 @@ Definition compile_program_fast (env : glob_env) (lam : lambda) : program :=
 
 Theorem compile_program_fast_ok env lam : compile_program_fast env lam = compile_program env lam.
 Proof. by rw /compile_program_fast /compile_program to_memory_fast_ok. Qed.
+
+(** ** Tail calls and a hashed relocation table
+
+    [emit_rev], [label_map_tr] and [assemble_tr] are [emit], [label_map]
+    and [assemble_with] with accumulators: each recursive call is a tail
+    call, so that the extracted code runs in constant stack. The relocation
+    table [rtable] keeps the relocations met so far (newest first, and
+    their number) and, in a [PositiveMap] indexed by [hash_reloc], the
+    identifier of each one: [Emit.enter] searches the whole list, as
+    [Vmemitcodes.enter] searches its hash table. Since [eqb_reloc_info] is
+    Leibniz equality, a relocation can only be found in the bucket of its
+    own hash; the hash itself can be any function. *)
+
+Fixpoint emit_rev (fuel : nat) (insns : bytecodes) (acc : list item) : list item :=
+  match fuel with
+  | O => acc
+  | S fuel =>
+  match insns with
+  | [] => acc
+  | Kpush :: Kacc n :: c =>
+      let '(nb, c') := push_acc_chain n c 1 in
+      if (3 <=? nb)%nat || ((2 <=? nb)%nat && (7 <? n)%nat) then
+        emit_rev fuel c' (rev_append [Word (op PUSHACCMANY); Zn n; Zn nb] acc)
+      else
+        emit_rev fuel c (rev_append
+          (if (n =? 0)%nat then [Word (op PUSH)]
+           else if (n <? 8)%nat then [Word (op PUSHACC1 + Z.of_nat n - 1)]
+           else [Word (op PUSHACC); Zn n]) acc)
+  | Kpush :: Kenvacc n :: c =>
+      let '(nb, c') := push_envacc_chain n c 1 in
+      if (3 <=? nb)%nat || ((2 <=? nb)%nat && (3 <? n)%nat) then
+        emit_rev fuel c' (rev_append [Word (op PUSHENVACCMANY); Zn (n + 1 - nb); Zn nb] acc)
+      else
+        emit_rev fuel c (rev_append
+          (if (n <=? 3)%nat then [Word (op PUSHENVACC0 + Z.of_nat n)]
+           else [Word (op PUSHENVACC); Zn n]) acc)
+  | Kpush :: Koffsetclosure ofs :: c =>
+      emit_rev fuel c (rev_append
+        (if (ofs <=? 1)%nat then [Word (op PUSHOFFSETCLOSURE0 + Z.of_nat ofs)]
+         else [Word (op PUSHOFFSETCLOSURE); Zn ofs]) acc)
+  | Kpush :: Kgetglobal kn :: c =>
+      emit_rev fuel c (rev_append [Word (op PUSHGETGLOBAL); Slot (Reloc_getglobal kn)] acc)
+  | Kpush :: Kconst cst :: c =>
+      emit_rev fuel c (rev_append
+        (match cst with
+         | Const_b0 i =>
+             if is_immed i then
+               if (i <=? 3)%nat then [Word (op PUSHCONST0 + Z.of_nat i)]
+               else [Word (op PUSHCONSTINT); Zn i]
+             else [Word (op PUSHGETGLOBAL); Slot (Reloc_const (Const_b0 i))]
+         | _ => [Word (op PUSHGETGLOBAL); Slot (Reloc_const cst)]
+         end) acc)
+  | Kpushfields 1 :: c =>
+      if is_accu_dead c then emit_rev fuel (Kpush :: c) (rev_append [Word (op GETFIELD0)] acc)
+      else emit_rev fuel c (rev_append (emit_instr (Kpushfields 1)) acc)
+  | Kpop n :: Kjump :: c => emit_rev fuel c (rev_append [Word (op RETURN); Zn n] acc)
+  | i :: c => emit_rev fuel c (rev_append (emit_instr i) acc)
+  end
+  end.
+
+Lemma emit_rev_ok fuel insns acc : emit_rev fuel insns acc = rev_append (emit fuel insns) acc.
+Proof.
+elim: fuel insns acc => [|fuel IH] [|i c] acc //.
+have E L c' acc' : emit_rev fuel c' (rev_append L acc') = rev_append (L ++ emit fuel c') acc'.
+  by rw IH !rev_append_rev rev_app_distr app_assoc.
+(* both sides take the same branches: unfold one step and split every match *)
+cbn [emit_rev emit].
+by repeat match goal with |- context [match ?x with _ => _ end] => destruct x end; rw ?E.
+Qed.
+
+(** The items of the segments, newest first. *)
+Definition items_rev (segments : list bytecodes) : list item :=
+  fold_left (fun acc seg => emit_rev (2 * #|seg| + 1)%nat seg acc) segments [].
+
+Lemma items_rev_ok segments :
+  rev_append (items_rev segments) [] = concat (map emit_code segments).
+Proof.
+have H acc : rev_append (fold_left (fun acc seg => emit_rev (2 * #|seg| + 1)%nat seg acc) segments acc) [] =
+  rev_append acc [] ++ concat (map emit_code segments).
+  elim: segments acc => [|s segs IH] acc /=; first by rw app_nil_r.
+  rw IH emit_rev_ok -/(emit_code s) !rev_append_rev !app_nil_r rev_app_distr rev_involutive.
+  by rw app_assoc.
+exact: H.
+Qed.
+
+(** [label_map] with an accumulator: a label is added only if it is not
+    there yet, so that the first definition counts, as in [label_map]. *)
+Fixpoint label_map_tr (pos : Z) (its : list item) (m : PM.t Z) : PM.t Z :=
+  match its with
+  | [] => m
+  | Ldef l :: its =>
+      let k := Pos.of_succ_nat l in
+      label_map_tr pos its (match PM.find k m with Some _ => m | None => PM.add k pos m end)
+  | it :: its => label_map_tr (pos + item_size it) its m
+  end.
+
+Lemma label_map_tr_ok its pos m k :
+  PM.find k (label_map_tr pos its m) =
+  match PM.find k m with Some p => Some p | None => PM.find k (label_map pos its) end.
+Proof.
+elim: its pos m => [|it its IH] pos m /=; first by rw PM.gempty; case: PM.find.
+case: it => [w|l b|l|r] /=; rw IH //.
+case: (Pos.eq_dec k (Pos.of_succ_nat l)) => [->|N].
+- by case E: (PM.find _ m) => [p|]; rw ?E ?PM.gss.
+- by case: (PM.find (Pos.of_succ_nat l) m) => [p|]; rw ?PM.gso.
+Qed.
+
+Corollary find_label_tr_ok its l :
+  find_label (label_map_tr 0 its (PM.empty Z)) l = assoc_label l (label_positions 0 its).
+Proof. by rw -find_label_ok /find_label label_map_tr_ok PM.gempty. Qed.
+
+(** The hash of a relocation: any function would do (see above); this one
+    reads the fields that tell relocations apart cheaply. *)
+Definition hmix (h x : N) : N := ((h * 31 + x) mod 1073741824)%N.
+
+Definition hash_sconst (c : sconst) : N :=
+  match c with
+  | SCint n => hmix 1 (N.of_nat n)
+  | SCblock t args => hmix (hmix 2 (N.of_nat t)) (N.of_nat #|args|)
+  end.
+
+Fixpoint hash_bytes (h : N) (s : String.t) : N :=
+  match s with
+  | String.EmptyString => h
+  | String.String b s => hash_bytes (hmix h (Byte.to_N b)) s
+  end.
+
+Definition hash_reloc (r : reloc_info) : positive :=
+  N.succ_pos
+    match r with
+    | Reloc_annot a =>
+        fold_left (fun h '(t, ar) => hmix (hmix h (N.of_nat t)) (N.of_nat ar)) (rtbl a)
+          (hmix (hmix 3 (if tailcall a then 1 else 0)) (N.of_nat (max_stack_size a)))
+    | Reloc_const (Const_b0 t) => hmix 4 (N.of_nat t)
+    | Reloc_const (Const_sort _) => 5
+    | Reloc_const (Const_ind ind) => hmix 6 (N.of_nat (inductive_ind ind))
+    | Reloc_const (Const_val c) => hmix 7 (hash_sconst c)
+    | Reloc_getglobal kn => hash_bytes 8 kn.2
+    end%N.
+
+Record rtable := mk_rtable {
+  rt_rev : list reloc_info;                    (* the relocations, newest first *)
+  rt_size : nat;                               (* their number *)
+  rt_buckets : PM.t (list (reloc_info * nat)) }. (* by hash: each with its identifier *)
+
+Definition rt_empty : rtable := mk_rtable [] 0 (PM.empty _).
+
+Fixpoint find_bucket (r : reloc_info) (b : list (reloc_info * nat)) : option nat :=
+  match b with
+  | [] => None
+  | (r', i) :: b => if eqb_reloc_info r r' then Some i else find_bucket r b
+  end.
+
+Definition rt_find (r : reloc_info) (t : rtable) : option nat :=
+  match PM.find (hash_reloc r) (rt_buckets t) with
+  | Some b => find_bucket r b
+  | None => None
+  end.
+
+(** [Emit.enter] *)
+Definition rt_enter (r : reloc_info) (t : rtable) : nat * rtable :=
+  match rt_find r t with
+  | Some i => (i, t)
+  | None =>
+      let h := hash_reloc r in
+      let b := match PM.find h (rt_buckets t) with Some b => b | None => [] end in
+      (rt_size t, mk_rtable (r :: rt_rev t) (S (rt_size t)) (PM.add h ((r, rt_size t) :: b) (rt_buckets t)))
+  end.
+
+(** [t] represents the list [tbl] of [Emit.enter]. *)
+Definition rt_inv (t : rtable) (tbl : list reloc_info) : Prop :=
+  rev_append (rt_rev t) [] = tbl /\ rt_size t = #|tbl| /\
+  forall r, rt_find r t = find_reloc r tbl 0.
+
+Lemma rt_inv_empty : rt_inv rt_empty [].
+Proof. by split=> //; split=> // r; rw /rt_find PM.gempty. Qed.
+
+Lemma find_reloc_app r tbl r0 i : find_reloc r (tbl ++ [r0]) i =
+  match find_reloc r tbl i with
+  | Some j => Some j
+  | None => if eqb_reloc_info r r0 then Some (i + #|tbl|)%nat else None
+  end.
+Proof.
+elim: tbl i => [|r' tbl IH] i /=; first by rw Nat.add_0_r.
+by case: eqb_reloc_info => //; rw IH Nat.add_succ_r.
+Qed.
+
+Lemma rt_enter_ok r t tbl : rt_inv t tbl ->
+  (rt_enter r t).1 = (enter r tbl).1 /\ rt_inv (rt_enter r t).2 (enter r tbl).2.
+Proof.
+move=> [Hrev [Hsize Hfind]]; rw /rt_enter /enter -Hfind.
+case F: (rt_find r t) => [i|] //=.
+split; first by rw Hsize.
+rw /rt_inv /=; split; first by rw rev_append_rev -Hrev rev_append_rev app_nil_r.
+split; first by rw length_app Hsize /= Nat.add_1_r.
+move=> r'; rw find_reloc_app -Hfind {1}/rt_find /=.
+case: (Pos.eq_dec (hash_reloc r') (hash_reloc r)) => [Eh|Nh].
+- rw Eh PM.gss /=; case E: eqb_reloc_info.
+  + by move/SimProgram.eqb_reloc_info_eq: E => ->; rw F Hsize.
+  + by rw /rt_find Eh; case: PM.find => [b|] //=; case: find_bucket.
+- rw PM.gso //; case E: eqb_reloc_info.
+  + by move/SimProgram.eqb_reloc_info_eq: E Nh => ->.
+  + by rw /rt_find; case: PM.find => [b|] //; case: find_bucket.
+Qed.
+
+(** [assemble_with] with accumulators: the words and the word positions of
+    the relocation slots, newest first. The positions are for the glue of
+    tools/vmcompiler, which gives them to Rocq ([Vmemitcodes.of_words]). *)
+Fixpoint assemble_tr (lpos : label -> Z) (pos : Z) (its : list item) (t : rtable)
+    (ws : list Z) (slots : list Z) : list Z * rtable * list Z :=
+  match its with
+  | [] => (ws, t, slots)
+  | Word w :: its => assemble_tr lpos (pos + 1) its t (w :: ws) slots
+  | Lref l back :: its => assemble_tr lpos (pos + 1) its t ((lpos l - (pos - back)) :: ws) slots
+  | Ldef _ :: its => assemble_tr lpos pos its t ws slots
+  | Slot r :: its =>
+      let '(id, t) := rt_enter r t in
+      assemble_tr lpos (pos + 1) its t (Z.of_nat id :: ws) (pos :: slots)
+  end.
+
+Lemma assemble_tr_ok lpos pos its t tbl ws slots : rt_inv t tbl ->
+  let '(ws', tbl') := assemble_with lpos pos its tbl in
+  let '(ws2, t2, _) := assemble_tr lpos pos its t ws slots in
+  ws2 = rev_append ws' ws /\ rt_inv t2 tbl'.
+Proof.
+elim: its pos t tbl ws slots => [|it its IH] pos t tbl ws slots Ht //=.
+case: it => [w|l b|l|r] /=.
+- by move: (IH (pos + 1) t tbl (w :: ws) slots Ht); case: assemble_with.
+- by move: (IH (pos + 1) t tbl ((lpos l - (pos - b)) :: ws) slots Ht); case: assemble_with.
+- exact: IH.
+- move: (rt_enter_ok r t tbl Ht); case: rt_enter => id t' /=; case: enter => id' tbl' /= [-> Ht'].
+  by move: (IH (pos + 1) t' tbl' (Z.of_nat id' :: ws) (pos :: slots) Ht'); case: assemble_with.
+Qed.
+
+(** [to_memory], and the word positions of the relocation slots. *)
+Definition to_memory_tr (segments : list bytecodes) : list Z * list reloc_info * list Z :=
+  let its := rev_append (items_rev segments) [] in
+  let m := label_map_tr 0 its (PM.empty Z) in
+  let '(ws, t, slots) := assemble_tr (find_label m) 0 its rt_empty [] [] in
+  (rev_append ws [], rev_append (rt_rev t) [], rev_append slots []).
+
+Theorem to_memory_tr_ok segments :
+  let '(ws, relocs, _) := to_memory_tr segments in (ws, relocs) = to_memory segments.
+Proof.
+rw /to_memory_tr items_rev_ok /to_memory.
+set its := concat _; set lpos := find_label _.
+rw -(assemble_with_ok lpos _ its (find_label_tr_ok its)).
+move: (assemble_tr_ok lpos 0 its rt_empty [] [] [] rt_inv_empty).
+case: assemble_with => ws' tbl'; case: assemble_tr => [[ws2 t2] sl] [-> [Hrev _]].
+by rw Hrev !rev_append_rev !app_nil_r rev_involutive.
+Qed.

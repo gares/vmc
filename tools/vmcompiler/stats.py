@@ -58,8 +58,8 @@ def summary(path):
               " the glue %.3f s), Rocq's %.3f s: %.1fx"
               % (n["t_model"], n["t_core"], n["t_model"] - n["t_core"], n["t_stock"],
                  n["t_model"] / n["t_stock"]))
-        print("  the extracted code: Bytegen.compile %.3f s, Emit.to_memory %.3f s,"
-              " Emit.emit_code again (the glue's slot positions) %.3f s"
+        print("  the extracted code: Bytegen.compile %.3f s, FastEmit.to_memory_tr %.3f s,"
+              " conversion of the words %.3f s"
               % (n["t_bytegen"], n["t_tomem"], n["t_slots"]))
         print("allocated memory: extracted %.1f MB, Rocq's %.1f MB: %.1fx"
               % (n["a_model"] / 1e6, n["a_stock"] / 1e6, n["a_model"] / n["a_stock"]))

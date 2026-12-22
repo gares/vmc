@@ -28,7 +28,7 @@ diff -ru a/kernel/vmbytegen.ml b/kernel/vmbytegen.ml
    CWarnings.create ~name:"bytecode-compiler-failed-compilation" ~category:CWarnings.CoreCategories.bytecode_compiler
 diff -ru a/kernel/vmemitcodes.ml b/kernel/vmemitcodes.ml
 --- a/kernel/vmemitcodes.ml	2026-12-22 18:00:42.415610900 +0100
-+++ b/kernel/vmemitcodes.ml	2026-12-22 18:01:01.554303300 +0100
++++ b/kernel/vmemitcodes.ml	2026-12-22 19:40:57.110640324 +0100
 @@ -642,21 +642,12 @@
  | BCconstant -> BCconstant
  | BCuncompiled -> BCuncompiled
@@ -108,7 +108,7 @@ diff -ru a/kernel/vmemitcodes.ml b/kernel/vmemitcodes.ml
 +  let n = Array.length words in
 +  let buf = Bytes.create (4 * n) in
 +  Array.iteri (fun i w -> Bytes.set_int32_le buf (4 * i) (Int32.of_int w)) words;
-+  finish fv buf (4 * n) (List.map (fun p -> 4 * p) slots) relocs
++  finish fv buf (4 * n) (List.rev (List.rev_map (fun p -> 4 * p) slots)) relocs
 +
 +(* VMC: whether two results of [to_memory] are the same code with the
 +   same relocations. *)

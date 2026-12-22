@@ -26,10 +26,10 @@ replaced.
 
 | File | Contents |
 |---|---|
-| `Extract.v` | Extracts `Bytegen.compile`, `Emit.to_memory` and `Emit.emit_code` to `vmc_compiler.ml`. Besides `ExtrOcamlBasic`, it loads the Stdlib's `ExtrOcamlNatInt` and `ExtrOcamlZInt`, which map `nat` and `Z` and their operations to OCaml's `int`. These mappings are trusted. |
+| `Extract.v` | Extracts `Bytegen.compile` and `FastEmit.to_memory_tr` to `vmc_compiler.ml`. `to_memory_tr` is `Emit.to_memory` with tail calls and a hashed relocation table, and it also returns the positions of the relocation slots; [theories/Compile/FastEmit.v](../../theories/Compile/FastEmit.v) proves it equal to `Emit.to_memory` (`to_memory_tr_ok`). Besides `ExtrOcamlBasic`, it loads the Stdlib's `ExtrOcamlNatInt` and `ExtrOcamlZInt`, which map `nat` and `Z` and their operations to OCaml's `int`, and maps `Pos.of_succ_nat` to the successor on `int`. These mappings are trusted. |
 | `dune` | The `rocq.extraction` stanza for `Extract.v`. The root `dune build` does not build it; `scripts/vmbuild.sh` does. |
-| `vmcglue.ml` | The glue, copied into Rocq's `kernel/`. `Vmcglue.compile` translates Rocq's lambda term to the model's (as the differential tests do, [../difftest/plugin/vmcdiff.ml](../difftest/plugin/vmcdiff.ml)), runs the extracted compiler, and maps its words and relocations back to Rocq's data with `Vmemitcodes.of_words`. Terms outside the model (primitive integers, floats, arrays and strings, universe polymorphism, evars, section variables) go to Rocq's compiler. |
-| `nat/Extract.v`, `nat/dune` | The same extraction, but `nat` and `Z` stay inductive types. |
+| `vmcglue.ml` | The glue, copied into Rocq's `kernel/`. `Vmcglue.compile` translates Rocq's lambda term to the model's (as the differential tests do, [../difftest/plugin/vmcdiff.ml](../difftest/plugin/vmcdiff.ml)), runs the extracted compiler, and maps its words, relocations and slot positions back to Rocq's data with `Vmemitcodes.of_words`. Terms outside the model (primitive integers, floats, arrays and strings, universe polymorphism, evars, section variables) go to Rocq's compiler. |
+| `nat/Extract.v`, `nat/dune` | The same extraction, but `nat` and `Z` stay inductive types, with no mapping. |
 | `RESULTS.md` | The results of the test-suite in `check` mode, of the time and memory of the compilation, and of the microbenchmarks. |
 | `stats.py` | Sums the files written by `VMC_COMPILER_STATS`: terms compiled by each compiler, reasons, time and memory. |
 | `vmcnum_int.ml`, `vmcnum_nat.ml` | The conversions between OCaml's `int` and the extracted numbers, one file for each extraction. |

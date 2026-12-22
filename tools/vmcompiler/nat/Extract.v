@@ -5,8 +5,8 @@
     scripts/vmbuild.sh, to measure the cost of these numbers. *)
 
 From Stdlib Require Import Extraction ExtrOcamlBasic.
-From VMC.Compile Require Import Bytecodes Bytegen Emit.
+From VMC.Compile Require Import Bytecodes Bytegen Emit FastEmit.
 
 Extraction Language OCaml.
 
-Extraction "vmc_compiler.ml" Bytegen.compile Emit.to_memory Emit.emit_code.
+Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_tr.

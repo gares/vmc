@@ -9,5 +9,5 @@ measure what the mapping to OCaml's `int` saves.
 
 | File | Contents |
 |---|---|
-| `Extract.v` | Extracts `Bytegen.compile`, `Emit.to_memory` and `Emit.emit_code` to `vmc_compiler.ml`, with `ExtrOcamlBasic` only. |
+| `Extract.v` | Extracts `Bytegen.compile` and `FastEmit.to_memory_tr` to `vmc_compiler.ml`, with `ExtrOcamlBasic` only. |
 | `dune` | The `rocq.extraction` stanza for `Extract.v`. |

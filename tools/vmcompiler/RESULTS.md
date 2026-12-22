@@ -79,6 +79,38 @@ these builds differ from the switch's because the kernel's OCaml code
 differs, so the switch's MathComp does not load. Compiling it would need
 Stdlib, MathComp and the Four Color library compiled again on the build.
 
+## With the faster emitter (`FastEmit.to_memory_tr`)
+
+The extraction now uses `FastEmit.to_memory_tr` instead of `Emit.to_memory`.
+It is the same function (`to_memory_tr_ok`, proved, no axiom), written with
+tail calls only and with the relocation table hashed into a `PositiveMap`
+of buckets. It also returns the positions of the relocation slots, so the
+glue no longer calls `Emit.emit_code` a second time. The `int` extraction
+also maps `Pos.of_succ_nat` (the successor, defined by recursion on its
+argument) to `n + 1`.
+
+| Workload | Rocq's compiler | extracted, `int` | extracted, unary `nat` |
+|---|---|---|---|
+| `success/cbn2.v` alone | 0.31 s, 784 MB | 3.1 s (10x), 5.6 GB (7.1x); was 422 s | |
+| whole test-suite (2376 files) | 1.36 s, 1.8 GB | 11.7 s (8.6x), 12 GB (6.6x) | 18.1 s (76x), 45 GB (164x), without the 2 files of `cbn2.v` |
+
+On `cbn2.v` the time of the extracted code splits into `Bytegen.compile`
+0.89 s, `to_memory_tr` 1.89 s and the conversion of the words 0.10 s. The
+slowest term now takes 0.43 s (Rocq's compiler: 0.03 s); it took 53 s.
+
+With the `int` extraction, all 2376 files of the test-suite pass in `check`
+mode with the default stack of 8 MB, with the same results as stock Rocq.
+With unary numbers, the two files `cbn2.v` reach the time limit of the test
+(600 s); the other 2374 pass.
+
+The whole test-suite now includes the three files that overflowed the stack
+before, so its numbers are not comparable with the ones of the previous
+section. The time of a compiler is measured in a process where the other
+compiler also runs, so the garbage collector's work can be charged to
+either: Rocq's compiler measured 1.36 s here and 0.24 s on the run with
+unary numbers (without `cbn2.v`, whose two files account for 1.57 GB of its
+allocation). Take the time ratios as orders of magnitude.
+
 ## Microbenchmarks
 
 `RUNS=5 scripts/vmbench.sh extracted-nat extracted hybrid-regs vmc-nat vmc`,

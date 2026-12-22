@@ -4,7 +4,8 @@
    [compile env lam stock] compiles the lambda term [lam] (Rocq's
    [Vmlambda.lambda_of_constr], after [Genlambda.optimize]) with the model:
    the term is translated to the model's IR (theories/Lambda/Syntax.v),
-   compiled by [Bytegen.compile] and laid out by [Emit.to_memory]; the
+   compiled by [Bytegen.compile] and laid out by [FastEmit.to_memory_tr]
+   ([Emit.to_memory] with tail calls and a hashed relocation table); the
    words and relocations are then given to Rocq's [Vmemitcodes.of_words],
    which builds the same data as [Vmemitcodes.to_memory]. The translation
    is the one of the differential tests (tools/difftest/plugin/vmcdiff.ml).
@@ -48,11 +49,11 @@ let n_stock = ref 0
 let t_model = ref 0. and t_stock = ref 0.
 let a_model = ref 0. and a_stock = ref 0.
 let worst = ref (0., 0.)
-(* the part of [t_model] spent in the extracted code itself (Bytegen.compile,
-   Emit.to_memory and Emit.emit_code), the rest being the glue *)
+(* the part of [t_model] spent in the extracted code itself (Bytegen.compile
+   and FastEmit.to_memory_tr), the rest being the glue *)
 let t_core = ref 0.
-(* [t_core] split: Bytegen.compile, Emit.to_memory, the glue's scan of the
-   slots (Emit.emit_code again) *)
+(* [t_core] split: Bytegen.compile, FastEmit.to_memory_tr, the conversion
+   of the words and slots *)
 let t_bytegen = ref 0. and t_tomem = ref 0. and t_slots = ref 0.
 let outside : (string, int ref) Hashtbl.t = Hashtbl.create 17
 
@@ -259,19 +260,12 @@ let model_compile ctx (lam : M.lambda) =
   let t0 = Sys.time () in
   let cp = M.compile ge lam in
   let t1 = Sys.time () in
-  let code, relocs = M.to_memory cp.M.cp_segments in
+  let (code, relocs), slots = M.to_memory_tr cp.M.cp_segments in
   let t2 = Sys.time () in
-  let words = Array.of_list (List.map int_of_z code) in
-  (* the word positions of the relocation slots, from the items that
-     [Emit.to_memory] places ([Emit.item_size]) *)
-  let slots =
-    let items = List.concat_map M.emit_code cp.M.cp_segments in
-    let rec go pos acc = function
-      | [] -> List.rev acc
-      | M.Ldef _ :: its -> go pos acc its
-      | M.Slot _ :: its -> go (pos + 1) (pos :: acc) its
-      | (M.Word _ | M.Lref _) :: its -> go (pos + 1) acc its in
-    go 0 [] items in
+  (* no List.map: OCaml's is not a tail call, and the code can be long *)
+  let words = Array.of_list code in
+  let words = Array.map int_of_z words in
+  let slots = List.rev (List.rev_map int_of_z slots) in
   let t3 = Sys.time () in
   t_core := !t_core +. (t3 -. t0);
   t_bytegen := !t_bytegen +. (t1 -. t0);
