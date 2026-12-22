@@ -28,10 +28,12 @@
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICCasesContexts PCUICWeakeningTyp
   PCUICRedTypeIrrelevance PCUICOnFreeVars.
+From VMC.Spec Require Import ConvEta.
 From VMC.Compile Require Import Sim SimBack Progress.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote OtrInst ConvLift Conv Canonical
   OptimizeCorrect VmInv VmEta CtableSound.

@@ -31,6 +31,7 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require StdppLists.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Values Machine.
@@ -281,9 +282,6 @@ move=> Hfw Hvs Ha.
 have [v [_ Hv]] := Forall2_lookup_r _ _ _ _ _ Hvs Ha.
 exact: repr_not_code Hfw Hv erefl.
 Qed.
-
-Lemma nth_err_lookup {A} (l : list A) i : nth_error l i = l !! i.
-Proof. by elim: l i => [|x l IH] [|i] //=. Qed.
 
 Lemma repr_cps_self ps : Forall2 (Repr.repr_cp acc) (map Values.Cpos ps) ps.
 Proof. by elim: ps => [|p ps IH] /=; constructor. Qed.
@@ -625,8 +623,8 @@ have Hj : j < #|defs| by apply/nth_error_Some; rw Hd.
 have [ids' [b1 [l [st [body [st' [mx [Hd' [Hl [_ [_ [_ [_ [q0 Hpl]]]]]]]]]]]]]] :=
   (proj1 (proj2 (proj2 Hfc))) _ _ Hd.
 rw Hdec in Hd'; case: Hd' => ? ?; subst ids' b1.
-have Hcj : cs !! j = Some (prog_lpos ge (rs_lam R) l) by rw -nth_err_lookup Ecs nth_error_map Hl.
-have [bj [Ew Hbj]] := Hbs _ _ _ Hcj ltac:(by rw -nth_err_lookup).
+have Hcj : cs !! j = Some (prog_lpos ge (rs_lam R) l) by rw -StdppLists.nth_error_lookup Ecs nth_error_map Hl.
+have [bj [Ew Hbj]] := Hbs _ _ _ Hcj ltac:(by rw -StdppLists.nth_error_lookup).
 subst w.
 split.
 - (* arity 0: GRAB after the RESTART at [l + 2] *)
@@ -652,7 +650,7 @@ split.
   { split; first by rw length_map; lia.
     move=> j0 Hj0.
     have [p Ep] : is_Some (ps !! j0) by apply: lookup_lt_is_Some_2; lia.
-    exists p, (p + 1)%Z; split; first by rw nth_error_map nth_err_lookup Ep.
+    exists p, (p + 1)%Z; split; first by rw nth_error_map StdppLists.nth_error_lookup Ep.
     split; first exact: makeaccu_decode (Hps _ _ Ep).
     split; first by right; lia.
     (* the operand of MAKEACCU is a 32-bit word of the code *)

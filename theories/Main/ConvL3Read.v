@@ -92,14 +92,6 @@ Section Aux.
 (* without stdpp's coercion [Is_true]: ssreflect's [is_true] is the one in use *)
 Import -(coercions) stdpp.base stdpp.list.
 
-(** [l !!! i] of an element found by [nth_error]. *)
-Lemma lookup_total_nth (cs : list Z) i c :
-  nth_error cs i = Some c -> stdpp.base.lookup_total i cs = c.
-Proof.
-move=> H; apply: list_lookup_total_correct; move: H.
-by elim: cs i => [|x cs IH] [|i] //=; exact: IH.
-Qed.
-
 End Aux.
 
 (** The fields [whd_val] reads in the block of a constructor of tag [tag]

@@ -33,6 +33,7 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICLiftSubst PCUICWeakeningTyp PCUICGeneration.
 From VMC.Machine Require Values Machine PrimInt.
@@ -51,6 +52,7 @@ From VMC.Main Require VrelMono.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 From stdpp Require fin_maps.
+From VMC.Util Require StdppLists.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 
@@ -236,7 +238,7 @@ have Hkbd : consts_ok (ccode Σ) bd.
 have Hlen := Forall2_length Hρ.
 (* the environment of the bodies, at depth [K + n] *)
 set ρ' := List.rev (fresh K n) ++ ρ.
-set σ' := List.rev (Translate.rels n) ++ map (lift0 n) σ.
+set σ' := List.rev (ConvEta.rels n) ++ map (lift0 n) σ.
 have Hρ' : Forall2 (den Σ (K + n)) ρ' σ'.
   apply: Forall2_app; first exact: Forall2_rev (den_fresh Σ K n).
   exact: den_lift_all.
@@ -565,27 +567,6 @@ Definition body_ok (R : rside) sl X h K w v : Prop :=
   (rreads ge R sl X h w v /\ vready Σ sl K v /\ exists ρ n b, v = Vclos ρ n b) \/
   closure_arity3 (rs_side ge R) h w = Some 0%Z.
 
-Lemma Forall2_of_nth {A B} (P : A -> B -> Prop) l1 l2 :
-  #|l1| = #|l2| -> (forall j a b, nth_error l1 j = Some a -> nth_error l2 j = Some b -> P a b) ->
-  Forall2 P l1 l2.
-Proof.
-elim: l1 l2 => [|a l1 IH] [|b l2] //= [Hl] H; constructor.
-- exact: H 0 _ _ erefl erefl.
-- by apply: IH => // j; exact: H (S j).
-Qed.
-
-Lemma Forall2_build2 {A B C} (Q1 : A -> C -> Prop) (Q2 : B -> C -> Prop) la lb :
-  #|la| = #|lb| ->
-  (forall j a b, nth_error la j = Some a -> nth_error lb j = Some b -> exists c, Q1 a c /\ Q2 b c) ->
-  exists lc, Forall2 Q1 la lc /\ Forall2 Q2 lb lc.
-Proof.
-elim: la lb => [|a la IH] [|b lb] //=.
-- by move=> _ _; exists [].
-- move=> [Hl] H; have [c [H1 H2]] := H 0 _ _ erefl erefl.
-  have [lc [F1 F2]] := IH lb Hl (fun j => H (S j)).
-  by exists (c :: lc); split; constructor.
-Qed.
-
 #[local] Abbreviation TCm := (fun ρ t v => eval_ok ρ t v /\ machine_cofixtype gem Σ ρ t v).
 #[local] Abbreviation CBm := (fun ρ d v => cofix_body_ok Σ ρ d v /\ machine_cofix_body gem Σ ρ d v).
 
@@ -668,7 +649,7 @@ have [a [w [o [Ha Hw]]]] := Hcfs j cfj Hj.
 rw Nat.add_comm /= in Ha.
 have [x [Hx Hxa]] : exists x, nth_error (map Values.Vref (seq l0 n) ++ fvs ++ [Values.Vcodes tcs]) j
     = Some x /\ rrepr R X h x a.
-  rw -Repr.nth_error_lookup_repr in Ha.
+  rw -StdppLists.nth_error_lookup in Ha.
   have [x [Hx Hxa]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ha Hws.
   by exists x.
 move: Hx; rw nth_error_app1 ?length_map ?length_seq // nth_error_map nth_error_seq.
@@ -701,7 +682,7 @@ Lemma current_cofix_index (R : rside) sl X h cw fs tcs3 cfs n l0 fvs tcs lbls ws
   current_cofix3 cw cfs i -> #|cfs| = n -> i = i1.
 Proof.
 move=> Hs Hrc Efs Hws Hblk Hlen Hlb [Hi _] Hcn.
-have Hin : i < n by rw -Hcn; move: Hi; rw -Repr.nth_error_lookup_repr => /nth_error_Some_length.
+have Hin : i < n by rw -Hcn; move: Hi; rw -StdppLists.nth_error_lookup => /nth_error_Some_length.
 have [lbi [Hlbi Hxi]] := cofix_cfs_reads R sl X h cw fs tcs3 cfs n l0 fvs tcs lbls _ _ ws i cw
   Hs Hrc Efs Hws Hblk Hlen Hi Hin.
 have [b Eb] : exists b, cw = Model.WPtr b by destruct Hrc; eexists; eassumption.
@@ -922,7 +903,7 @@ split => //; split => //; split.
   have [cfj [Ecfj [c [Hc Hmcb]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hbd.
   have Hj : j < #|defs| by apply: nth_error_Some_length Ed.
   have [lbj [Hlbj Hxj]] := cofix_cfs_reads R sl X h cw fs tcs3 cfs #|defs| l0 fvs tcs lbls _ _ ws j cfj
-    Hs Hrc Efs Hws Hblk Hll ltac:(by rw -Repr.nth_error_lookup_repr) Hj.
+    Hs Hrc Efs Hws Hblk Hll ltac:(by rw -StdppLists.nth_error_lookup) Hj.
   have Ec := code_of_clos _ _ _ _ _ _ _ _ Hxj Hc; subst c.
   rw Hl3 in Hmcb.
   have [Hnw Hready] := cofix_body_reentry Σ wfΣ Hmk HPT sl k ρ defs i1 args j ty bd Hct Ed.
