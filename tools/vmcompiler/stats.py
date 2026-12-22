@@ -21,6 +21,9 @@ def summary(path):
     worst = (0.0, 0.0)
     top = 0
     procs = 0
+    prof = {}
+    for k in ("bytegen", "emit", "labels", "assemble"):
+        prof[k] = [0.0, 0.0]
     with open(path) as f:
         for line in f:
             procs += 1
@@ -47,6 +50,10 @@ def summary(path):
                         worst = w
                 elif key == "top_heap":
                     top = max(top, int(v[0]))
+                elif key == "profile":
+                    for i in range(0, len(v) - 2, 3):
+                        prof[v[i]][0] += float(v[i + 1])
+                        prof[v[i]][1] += float(v[i + 2])
                 elif key == "outside":
                     outside[rest.partition(" ")[2]] += int(v[0])
     print("== %s (%d processes)" % (path, procs))
@@ -64,6 +71,10 @@ def summary(path):
         print("allocated memory: extracted %.1f MB, Rocq's %.1f MB: %.1fx"
               % (n["a_model"] / 1e6, n["a_stock"] / 1e6, n["a_model"] / n["a_stock"]))
         print("slowest term for the extracted compiler: %.4f s (Rocq's: %.4f s)" % worst)
+    if any(t for t, _ in prof.values()):
+        print("profile of the extracted code (VMC_COMPILER_PROFILE; time, allocated):")
+        for k, (t, a) in prof.items():
+            print("  %-9s %8.3f s %10.1f MB" % (k, t, a / 1e6))
     print("largest peak heap of a process: %.1f MB" % (top / 1e6))
 
 

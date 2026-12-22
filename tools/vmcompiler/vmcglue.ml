@@ -55,6 +55,25 @@ let t_core = ref 0.
 (* [t_core] split: Bytegen.compile, FastEmit.to_memory_tr, the conversion
    of the words and slots *)
 let t_bytegen = ref 0. and t_tomem = ref 0. and t_slots = ref 0.
+
+(* With VMC_COMPILER_PROFILE set (and VMC_COMPILER_STATS), the CPU time and
+   the allocated bytes of each phase of the extracted compiler:
+   Bytegen.compile, then the three passes of FastEmit.to_memory_tr run
+   again separately (emission, label map, assembly), only to be measured.
+   Appended to the stats line as "profile NAME TIME BYTES ...". *)
+let profiling = Sys.getenv_opt "VMC_COMPILER_PROFILE" <> None
+let prof : (string, (float * float) ref) Hashtbl.t = Hashtbl.create 7
+let prof_order = ["bytegen"; "emit"; "labels"; "assemble"]
+let measure name f =
+  if not profiling then f () else begin
+    let a0 = Gc.allocated_bytes () and t0 = Sys.time () in
+    let r = f () in
+    let t1 = Sys.time () and a1 = Gc.allocated_bytes () in
+    (match Hashtbl.find_opt prof name with
+     | Some c -> let (t, a) = !c in c := (t +. (t1 -. t0), a +. (a1 -. a0))
+     | None -> Hashtbl.add prof name (ref (t1 -. t0, a1 -. a0)));
+    r
+  end
 let outside : (string, int ref) Hashtbl.t = Hashtbl.create 17
 
 (* one line per process, appended to the file $VMC_COMPILER_STATS:
@@ -70,6 +89,12 @@ let () =
           Printf.fprintf oc "model %d\tstock %d\ttime %.6f %.6f\tcore %.6f\tsplit %.6f %.6f %.6f\talloc %.0f %.0f\tworst %.6f %.6f\ttop_heap %d%s\n"
             !n_model !n_stock !t_model !t_stock !t_core !t_bytegen !t_tomem !t_slots !a_model !a_stock (fst !worst) (snd !worst) top
             (Hashtbl.fold (fun r n acc -> Printf.sprintf "%s\toutside %d %s" acc !n r) outside "");
+          if profiling then
+            Printf.fprintf oc "profile%s\n"
+              (String.concat "" (List.map (fun n ->
+                   match Hashtbl.find_opt prof n with
+                   | Some c -> Printf.sprintf " %s %.6f %.0f" n (fst !c) (snd !c)
+                   | None -> "") prof_order));
           close_out oc
         end)
 
@@ -258,8 +283,16 @@ let model_compile ctx (lam : M.lambda) =
     M.ge_link = [];
     M.ge_makeaccu = nat_of_int 0 } in
   let t0 = Sys.time () in
-  let cp = M.compile ge lam in
+  let cp = measure "bytegen" (fun () -> M.compile ge lam) in
   let t1 = Sys.time () in
+  (* the profiling reruns are not counted in [t_core] *)
+  if profiling then begin
+    let segs = cp.M.cp_segments in
+    let its = measure "emit" (fun () -> M.rev_append (M.items_rev segs) []) in
+    let m = measure "labels" (fun () -> M.label_map_tr 0 its M.PM.empty) in
+    ignore (measure "assemble" (fun () -> M.assemble_tr (M.find_label m) 0 its M.rt_empty [] []))
+  end;
+  let t1b = Sys.time () in
   let (code, relocs), slots = M.to_memory_tr cp.M.cp_segments in
   let t2 = Sys.time () in
   (* no List.map: OCaml's is not a tail call, and the code can be long *)
@@ -267,9 +300,9 @@ let model_compile ctx (lam : M.lambda) =
   let words = Array.map int_of_z words in
   let slots = List.rev (List.rev_map int_of_z slots) in
   let t3 = Sys.time () in
-  t_core := !t_core +. (t3 -. t0);
+  t_core := !t_core +. (t1 -. t0) +. (t3 -. t1b);
   t_bytegen := !t_bytegen +. (t1 -. t0);
-  t_tomem := !t_tomem +. (t2 -. t1);
+  t_tomem := !t_tomem +. (t2 -. t1b);
   t_slots := !t_slots +. (t3 -. t2);
   let reloc = function
     | M.Reloc_annot a ->

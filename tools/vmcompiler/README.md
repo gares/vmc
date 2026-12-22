@@ -48,7 +48,11 @@ The environment variable `VMC_COMPILER` chooses the compiler at run time:
 
 With `VMC_COMPILER_STATS` set to a file name, each Rocq process appends one
 line to that file at exit. The line says how many terms each compiler
-compiled, and why the extracted compiler did not compile the others.
+compiled, and why the extracted compiler did not compile the others. With
+`VMC_COMPILER_PROFILE` also set, the line also gives the time and the
+allocated memory of each phase of the extracted code (`Bytegen.compile`,
+then the emission, the map of the labels and the assembly of
+`to_memory_tr`, run a second time only to be measured).
 
 There are two extractions. `Extract.v` maps `nat` and `Z` to OCaml's `int`
 (variants `extracted` and `vmc`). `nat/Extract.v` keeps them as unary and

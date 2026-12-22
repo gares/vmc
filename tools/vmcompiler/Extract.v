@@ -23,4 +23,9 @@ Extraction Language OCaml.
 Extract Constant PosDef.Pos.of_succ_nat => "(fun n -> n + 1)".
 Extract Constant BinPos.Pos.of_succ_nat => "(fun n -> n + 1)".
 
+(** The operations of the state monad of [Bytegen] are inlined, so that
+    the extracted code does not build a closure at each step. *)
+Extraction Inline Bytegen.ret Bytegen.bind Bytegen.get_fv Bytegen.set_fv Bytegen.get_max
+  Bytegen.set_max Bytegen.new_label Bytegen.push_fun Bytegen.set_max_stack_size.
+
 Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_tr.

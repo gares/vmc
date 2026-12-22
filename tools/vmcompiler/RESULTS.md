@@ -111,6 +111,40 @@ either: Rocq's compiler measured 1.36 s here and 0.24 s on the run with
 unary numbers (without `cbn2.v`, whose two files account for 1.57 GB of its
 allocation). Take the time ratios as orders of magnitude.
 
+## Where the time and the memory go
+
+With `VMC_COMPILER_PROFILE=1` the glue measures each phase of the extracted
+code separately: `Bytegen.compile`, then the three passes of
+`to_memory_tr` (emission of the items, map of the labels, assembly), run a
+second time only to be measured. On `success/cbn2.v` (`int` extraction):
+
+| Phase | time | allocated |
+|---|---|---|
+| `Bytegen.compile` | 1.30 s | 2628 MB |
+| emission (`items_rev`) | 0.82 s | 921 MB |
+| map of the labels (`label_map_tr`) | 0.67 s | 882 MB |
+| assembly (`assemble_tr`) | 0.44 s | 309 MB |
+| Rocq's whole compiler, for comparison | 0.29 s | 784 MB |
+
+`Bytegen.compile` is written in a state monad, and the extracted code
+built a closure and a new state at each step. `Extract.v` now inlines the
+operations of the monad (`Extraction Inline`), which changes no definition
+and no proof. After that, on the same file:
+
+| Phase | time | allocated |
+|---|---|---|
+| `Bytegen.compile` | 0.33 s | 801 MB |
+| emission | 0.62 s | 921 MB |
+| map of the labels | 0.73 s | 882 MB |
+| assembly | 0.49 s | 309 MB |
+
+`Bytegen.compile` alone now costs about as much as the whole of Rocq's
+compiler; the rest is the emitter. The map of the labels allocates because
+each insertion into the `PositiveMap` copies a path of the tree; Rocq
+writes the position of a label into an array. The emission builds the list
+of items, which Rocq does not build: it writes the words into a buffer
+directly.
+
 ## Microbenchmarks
 
 `RUNS=5 scripts/vmbench.sh extracted-nat extracted hybrid-regs vmc-nat vmc`,
