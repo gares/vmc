@@ -9,7 +9,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith Lia.
 From Stdlib Require Uint63 Sint63.
 
-Open Scope Z_scope.
+Local Open Scope Z_scope.
 
 (** ** Bits *)
 
