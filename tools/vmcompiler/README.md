@@ -30,7 +30,8 @@ replaced.
 | `dune` | The `rocq.extraction` stanza for `Extract.v`. The root `dune build` does not build it; `scripts/vmbuild.sh` does. |
 | `vmcglue.ml` | The glue, copied into Rocq's `kernel/`. `Vmcglue.compile` translates Rocq's lambda term to the model's (as the differential tests do, [../difftest/plugin/vmcdiff.ml](../difftest/plugin/vmcdiff.ml)), runs the extracted compiler, and maps its words and relocations back to Rocq's data with `Vmemitcodes.of_words`. Terms outside the model (primitive integers, floats, arrays and strings, universe polymorphism, evars, section variables) go to Rocq's compiler. |
 | `nat/Extract.v`, `nat/dune` | The same extraction, but `nat` and `Z` stay inductive types. |
-| `RESULTS.md` | The results of the test-suite in `check` mode and of the microbenchmarks. |
+| `RESULTS.md` | The results of the test-suite in `check` mode, of the time and memory of the compilation, and of the microbenchmarks. |
+| `stats.py` | Sums the files written by `VMC_COMPILER_STATS`: terms compiled by each compiler, reasons, time and memory. |
 | `vmcnum_int.ml`, `vmcnum_nat.ml` | The conversions between OCaml's `int` and the extracted numbers, one file for each extraction. |
 | `rocq-kernel.patch` | The patch to Rocq's `kernel/`. In `vmlambda.ml`, each pre-built value records whether it is made of constructors only: an immediate in a value is either a constant constructor or a primitive integer, and only `Vmlambda` knows which. In `vmbytegen.ml`, `compile` calls `Vmcglue.compile`, with Rocq's own compiler as the fallback. In `vmemitcodes.ml`, `to_memory` is split so that `of_words` can build the same data from given words, and `equal_patches` compares two results. |
 

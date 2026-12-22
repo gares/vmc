@@ -29,6 +29,56 @@ given the model a term outside its IR. The patch of `kernel/vmlambda.ml` now
 records, for each pre-built value, whether it is made of constructors only,
 and the glue sends the other terms to Rocq's compiler.
 
+## The time and memory of the compilation
+
+In `check` mode the glue compiles each term with both compilers in the
+same process. It measures the CPU time (`Sys.time`) and the allocated memory
+(`Gc.allocated_bytes`) of each compiler on the terms both compile
+(`VMC_COMPILER_STATS`, summed by `stats.py`). The time of the extracted
+compiler includes the glue; the table also gives the part spent in the
+extracted code itself. The two extractions ran separately, so Rocq's
+compiler has two measures on the whole test-suite; the ratios are to the
+measure of the same run.
+
+| Workload | Terms | Rocq's compiler | extracted, `int` | extracted, unary `nat` |
+|---|---|---|---|---|
+| VM test-suite (169 files) | 3812 | 0.016 s, 24 MB | 0.097 s (5.9x), 103 MB (4.3x) | 0.773 s (46x), 503 MB (21x) |
+| whole test-suite (2376 files, without the 3 below) | about 30300 | 0.14–0.18 s, 179–216 MB | 1.04 s (5.7x), 840 MB (3.9x) | 104 s (724x), 2375 MB (13x) |
+| `success/cbn2.v` alone | 164 | 0.44 s, 784 MB | 422 s (950x), 6075 MB (7.7x) | |
+
+On the whole test-suite, the slowest term took 0.32 s with `int` (Rocq's
+compiler: 0.03 s) and 89 s with unary numbers (Rocq's compiler: 0.0015 s).
+With unary numbers the file `success/SchemeEquality.v` hits the time limit
+of the test (it compiles in 3.5 s with `int`).
+
+The extracted compiler is slower than Rocq's in every case, and its cost
+grows faster than the size of the term. On `cbn2.v` (a `decide equality` on
+a large mutual inductive type), the split of the 422 s is:
+`Bytegen.compile` 1.2 s, `Emit.to_memory` 420 s, and the glue's second call
+to `Emit.emit_code` (for the positions of the relocation slots) 1.3 s. The
+cost is in the second pass of the emitter (`Emit.assemble`), which uses two
+linear searches where Rocq uses constant-time tables: `assoc_label` looks
+up every label reference in an association list of all the labels (Rocq: an
+array), and `find_reloc` compares every relocation slot with all the earlier
+relocations, with a deep equality (Rocq: a hash table). Both are quadratic
+in the size of the code. `Bytegen.compile` itself is within a factor of 3 of
+the whole of Rocq's compiler.
+
+Three files of the whole test-suite (`success/SchemeEquality.v`,
+`success/cbn2.v`, `output/cbn2.v`) overflow the stack of 8 MB with both
+extractions: the extracted functions on lists (e.g. `Emit.assemble`,
+`Emit.emit`) recurse once per word or instruction, where Rocq's emitter
+writes into a buffer in a loop. With `ulimit -s unlimited` the three files
+compile, and the code is the same as Rocq's (`check` mode). The other 2373
+files pass, with the same results as stock Rocq.
+
+The Four Color Theorem cannot be compiled on these builds against the
+switch's libraries: a `.vo` file records the digest of each OCaml plugin it
+loads (e.g. `Ltac.vo` that of `rocq-runtime.plugins.ltac`), the plugins of
+these builds differ from the switch's because the kernel's OCaml code
+differs, so the switch's MathComp does not load. Compiling it would need
+Stdlib, MathComp and the Four Color library compiled again on the build.
+
 ## Microbenchmarks
 
 `RUNS=5 scripts/vmbench.sh extracted-nat extracted hybrid-regs vmc-nat vmc`,
@@ -61,8 +111,8 @@ constants of the file):
 | nat_fib.v | 0.888 | 0.892 (1.00) | 0.893 (1.01) | 0.953 (1.07) | 0.952 (1.07) | 0.938 (1.06) |
 | open_terms.v | 0.827 | 0.853 (1.03) | 0.809 (0.98) | 0.826 (1.00) | 0.828 (1.00) | 0.804 (0.97) |
 
-On these workloads the compiler does not show: the extracted compiler, with
-either extraction of the numbers, is within the noise of Rocq's (the runs of
-each file vary by 2–10%), and `vmc` is within the noise of `hybrid-regs`.
-The time goes to running the code, not to compiling it. The terms are small,
-so these benchmarks do not measure the compiler on large terms.
+These workloads measure the code that the VM runs, not the compiler: their
+terms are small and their time goes to running the code, so the extracted
+compiler, with either extraction of the numbers, is within the noise of
+Rocq's (the runs of each file vary by 2–10%), and `vmc` is within the noise
+of `hybrid-regs`. The section above measures the compiler.

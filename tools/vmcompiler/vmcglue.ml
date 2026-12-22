@@ -20,7 +20,8 @@
    - [stock]: Rocq's compiler only.
    With VMC_COMPILER_STATS set to a file, the process appends to it at exit
    how many terms each compiler compiled, and why the model did not compile
-   the others. *)
+   the others; in check mode also the CPU time and the allocated bytes of
+   each compiler on the terms both compile, and its peak heap. *)
 
 module M = Vmc_compiler
 
@@ -41,6 +42,18 @@ let mode = lazy (
 
 let n_model = ref 0
 let n_stock = ref 0
+(* in check mode, on the terms that both compile: CPU seconds and
+   allocated bytes of each compiler, and the term on which the model took
+   longest (its time, Rocq's time) *)
+let t_model = ref 0. and t_stock = ref 0.
+let a_model = ref 0. and a_stock = ref 0.
+let worst = ref (0., 0.)
+(* the part of [t_model] spent in the extracted code itself (Bytegen.compile,
+   Emit.to_memory and Emit.emit_code), the rest being the glue *)
+let t_core = ref 0.
+(* [t_core] split: Bytegen.compile, Emit.to_memory, the glue's scan of the
+   slots (Emit.emit_code again) *)
+let t_bytegen = ref 0. and t_tomem = ref 0. and t_slots = ref 0.
 let outside : (string, int ref) Hashtbl.t = Hashtbl.create 17
 
 (* one line per process, appended to the file $VMC_COMPILER_STATS:
@@ -52,7 +65,9 @@ let () =
     at_exit (fun () ->
         if !n_model + !n_stock > 0 then begin
           let oc = open_out_gen [Open_append; Open_creat; Open_wronly] 0o644 file in
-          Printf.fprintf oc "model %d\tstock %d%s\n" !n_model !n_stock
+          let top = (Gc.quick_stat ()).Gc.top_heap_words * (Sys.word_size / 8) in
+          Printf.fprintf oc "model %d\tstock %d\ttime %.6f %.6f\tcore %.6f\tsplit %.6f %.6f %.6f\talloc %.0f %.0f\tworst %.6f %.6f\ttop_heap %d%s\n"
+            !n_model !n_stock !t_model !t_stock !t_core !t_bytegen !t_tomem !t_slots !a_model !a_stock (fst !worst) (snd !worst) top
             (Hashtbl.fold (fun r n acc -> Printf.sprintf "%s\toutside %d %s" acc !n r) outside "");
           close_out oc
         end)
@@ -241,8 +256,11 @@ let model_compile ctx (lam : M.lambda) =
     M.ge_const_val = (fun _ -> M.Vint Vmcnum.z0);
     M.ge_link = [];
     M.ge_makeaccu = nat_of_int 0 } in
+  let t0 = Sys.time () in
   let cp = M.compile ge lam in
+  let t1 = Sys.time () in
   let code, relocs = M.to_memory cp.M.cp_segments in
+  let t2 = Sys.time () in
   let words = Array.of_list (List.map int_of_z code) in
   (* the word positions of the relocation slots, from the items that
      [Emit.to_memory] places ([Emit.item_size]) *)
@@ -254,10 +272,23 @@ let model_compile ctx (lam : M.lambda) =
       | M.Slot _ :: its -> go (pos + 1) (pos :: acc) its
       | (M.Word _ | M.Lref _) :: its -> go (pos + 1) acc its in
     go 0 [] items in
+  let t3 = Sys.time () in
+  t_core := !t_core +. (t3 -. t0);
+  t_bytegen := !t_bytegen +. (t1 -. t0);
+  t_tomem := !t_tomem +. (t2 -. t1);
+  t_slots := !t_slots +. (t3 -. t2);
   let reloc = function
     | M.Reloc_annot a ->
+      (* Rocq's relocation table of the inductive type itself (as
+         [Vmbytegen] puts it in the annotation): the same data, and the same
+         sharing in the .vo files *)
+      let rtbl = Array.of_list (List.map (fun (t, a) -> int_of_nat t, int_of_nat a) a.M.rtbl) in
+      let rtbl =
+        match List.find_opt (fun ind -> rtbl_of ctx ind = rtbl) ctx.inds with
+        | Some ind -> rtbl_of ctx ind
+        | None -> rtbl in
       Vmemitcodes.Reloc_annot
-        { Vmvalues.rtbl = Array.of_list (List.map (fun (t, a) -> int_of_nat t, int_of_nat a) a.M.rtbl);
+        { Vmvalues.rtbl;
           tailcall = a.M.tailcall; max_stack_size = int_of_nat a.M.max_stack_size }
     | M.Reloc_const (M.Const_b0 t) -> Vmemitcodes.Reloc_const (Vmvalues.Const_b0 (int_of_nat t))
     | M.Reloc_const (M.Const_sort s) ->
@@ -291,10 +322,18 @@ let compile env lam stock =
      | r -> incr n_model; r
      | exception Outside why -> failwith ("VMC_COMPILER=strict: the term is outside the model: " ^ why))
   | Check ->
-    let s = stock () in
-    (match model () with
-     | r ->
+    let measure f =
+      let a0 = Gc.allocated_bytes () and t0 = Sys.time () in
+      let r = f () in
+      let t1 = Sys.time () and a1 = Gc.allocated_bytes () in
+      r, t1 -. t0, a1 -. a0 in
+    let s, ts, as_ = measure stock in
+    (match measure model with
+     | r, tm, am ->
        incr n_model;
+       t_model := !t_model +. tm; t_stock := !t_stock +. ts;
+       a_model := !a_model +. am; a_stock := !a_stock +. as_;
+       if tm > fst !worst then worst := (tm, ts);
        if not (Vmemitcodes.equal_patches r s) then
          failwith "VMC_COMPILER=check: the model's code differs from Rocq's";
        r
