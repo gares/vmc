@@ -15,6 +15,7 @@
     to [to_memory] ([to_memory_tr_ok]). *)
 
 From Stdlib Require Import List ZArith NArith FMapPositive.
+From Stdlib Require PArray Uint63.
 From Stdlib.Strings Require Import Byte.
 From MetaRocq.Utils Require Import utils bytestring.
 From MetaRocq.Common Require Import BasicAst Kernames.
@@ -327,19 +328,131 @@ case: it => [w|l b|l|r] /=.
   by move: (IH (pos + 1) t' tbl' (Z.of_nat id' :: ws) (pos :: slots) Ht'); case: assemble_with.
 Qed.
 
+(** The positions of the labels in a primitive array, as
+    [Vmemitcodes.define_label] keeps them in an OCaml array: [label_arr_tr]
+    writes [pos + 1] at the index of each label not met yet (0: not
+    defined), so that the first definition counts. The array has
+    [max_label its 0] cells (1 + the largest label defined); if that is
+    more than [PArray.max_length], [label_pos] falls back to the map of
+    [label_map_tr]. *)
+Definition label_index (l : label) : PrimInt63.int := Uint63.of_Z (Z.of_nat l).
+
+Fixpoint max_label (its : list item) (acc : nat) : nat :=
+  match its with
+  | [] => acc
+  | Ldef l :: its => max_label its (Nat.max acc (S l))
+  | _ :: its => max_label its acc
+  end.
+
+Fixpoint label_arr_tr (pos : Z) (its : list item) (a : PArray.array Z) : PArray.array Z :=
+  match its with
+  | [] => a
+  | Ldef l :: its =>
+      let i := label_index l in
+      label_arr_tr pos its (if (PArray.get a i =? 0)%Z then PArray.set a i (pos + 1) else a)
+  | it :: its => label_arr_tr (pos + item_size it) its a
+  end.
+
+Definition find_label_arr (n : nat) (a : PArray.array Z) (l : label) : Z :=
+  if (l <? n)%nat then
+    let v := PArray.get a (label_index l) in if (v =? 0)%Z then 0 else v - 1
+  else 0.
+
+Definition label_pos (its : list item) : label -> Z :=
+  let n := max_label its 0 in
+  if (Z.of_nat n <=? Uint63.to_Z PArray.max_length)%Z then
+    find_label_arr n (label_arr_tr 0 its (PArray.make (label_index n) 0))
+  else find_label (label_map_tr 0 its (PM.empty Z)).
+
+Lemma max_label_acc its acc : (acc <= max_label its acc)%nat.
+Proof.
+elim: its acc => [|it its IH] acc //=.
+case: it => [w|l b|l|r] //; apply: Nat.le_trans (IH _); lia.
+Qed.
+
+Lemma max_label_def its acc l : In (Ldef l) its -> (l < max_label its acc)%nat.
+Proof.
+elim: its acc => [|it its IH] acc //= [->|/IH H] /=.
+- apply: Nat.lt_le_trans (max_label_acc _ _); lia.
+- by case: it.
+Qed.
+
+Lemma label_index_spec l :
+  (Z.of_nat l < Uint63.wB)%Z -> Uint63.to_Z (label_index l) = Z.of_nat l.
+Proof. by move=> H; rw /label_index Uint63.of_Z_spec Z.mod_small //; lia. Qed.
+
+Lemma label_arr_tr_ok pos its a l :
+  (0 <= pos)%Z ->
+  (forall l', In (Ldef l') its -> PrimInt63.ltb (label_index l') (PArray.length a) = true) ->
+  (forall l', In (Ldef l') its -> label_index l' = label_index l -> l' = l) ->
+  let v := PArray.get (label_arr_tr pos its a) (label_index l) in
+  (if (v =? 0)%Z then 0 else v - 1) =
+  let w := PArray.get a (label_index l) in
+  if (w =? 0)%Z then assoc_label l (label_positions pos its) else w - 1.
+Proof.
+elim: its pos a => [|it its IH] pos a /= Hpos Hlen Hinj.
+  by case: (_ =? 0)%Z.
+have Hinj' l' : In (Ldef l') its -> label_index l' = label_index l -> l' = l.
+  by move=> H; apply: Hinj; right.
+have Hlen' l' : In (Ldef l') its -> PrimInt63.ltb (label_index l') (PArray.length a) = true.
+  by move=> H; apply: Hlen; right.
+case: it Hlen Hinj => [w|l' b|l'|r] /= Hlen Hinj; try (rw IH //; lia).
+case E: (PArray.get a (label_index l') =? 0)%Z.
+- case: (Nat.eq_dec l l') => [El|N].
+  + subst l'; rw IH //; first by move=> l'' H; rw PArray.length_set; apply: Hlen'.
+    rw /= PArray.get_set_same; first by apply: Hlen; left.
+    move: E => /Z.eqb_eq ->; rw Nat.eqb_refl /=.
+    have /Z.eqb_neq -> : (pos + 1 <> 0)%Z by lia.
+    lia.
+  + rw IH //; first by move=> l'' H; rw PArray.length_set; apply: Hlen'.
+    rw /= PArray.get_set_other; first by move=> /(Hinj l' (or_introl erefl)) /esym.
+    by have /Nat.eqb_neq -> := N; case: (_ =? 0)%Z.
+- rw IH //; case F: (PArray.get a (label_index l) =? 0)%Z; rw /= F //.
+  case: (Nat.eqb_spec l l') => [El|//]; by move: E; rw -El F.
+Qed.
+
+Lemma assoc_label_undef pos its l :
+  (forall l', In (Ldef l') its -> l' <> l) -> assoc_label l (label_positions pos its) = 0%Z.
+Proof.
+elim: its pos => [|it its IH] pos //= H.
+have H' l' : In (Ldef l') its -> l' <> l by move=> ?; apply: H; right.
+case: it H => [w|l' b|l'|r] /= H; try exact: IH.
+case: (Nat.eqb_spec l l') => [El|_]; last exact: IH.
+by case: (H l' (or_introl erefl)).
+Qed.
+
+Lemma label_pos_ok its l : label_pos its l = assoc_label l (label_positions 0 its).
+Proof.
+rw /label_pos; case: ifP => [/Z.leb_le Hn|_]; last exact: find_label_tr_ok.
+have Hdef l' : In (Ldef l') its -> (l' < max_label its 0)%nat by exact: max_label_def.
+move: Hdef Hn; set n := max_label its 0 => Hdef Hn.
+have Hmax : Uint63.to_Z PArray.max_length = 4194303%Z by [].
+have HwB : (4194303 < Uint63.wB)%Z by [].
+have Hidx m : (m <= n)%nat -> Uint63.to_Z (label_index m) = Z.of_nat m.
+  by move=> Hm; apply: label_index_spec; lia.
+rw /find_label_arr; case: (Nat.ltb_spec l n) => Hl; last first.
+  by rw assoc_label_undef // => l' /Hdef; lia.
+have Hlen : PArray.length (PArray.make (label_index n) 0%Z) = label_index n.
+  rw PArray.length_make; have -> // : PrimInt63.leb (label_index n) PArray.max_length = true.
+  by apply/Uint63.leb_spec; rw Hidx ?Hmax; lia.
+move: (label_arr_tr_ok 0 its (PArray.make (label_index n) 0%Z) l) => /=.
+rw PArray.get_make /= => -> //.
+- move=> l' /Hdef H; rw Hlen; apply/Uint63.ltb_spec; rw !Hidx; lia.
+- move=> l' /Hdef H /(f_equal Uint63.to_Z); rw !Hidx; lia.
+Qed.
+
 (** [to_memory], and the word positions of the relocation slots. *)
 Definition to_memory_tr (segments : list bytecodes) : list Z * list reloc_info * list Z :=
   let its := rev_append (items_rev segments) [] in
-  let m := label_map_tr 0 its (PM.empty Z) in
-  let '(ws, t, slots) := assemble_tr (find_label m) 0 its rt_empty [] [] in
+  let '(ws, t, slots) := assemble_tr (label_pos its) 0 its rt_empty [] [] in
   (rev_append ws [], rev_append (rt_rev t) [], rev_append slots []).
 
 Theorem to_memory_tr_ok segments :
   let '(ws, relocs, _) := to_memory_tr segments in (ws, relocs) = to_memory segments.
 Proof.
 rw /to_memory_tr items_rev_ok /to_memory.
-set its := concat _; set lpos := find_label _.
-rw -(assemble_with_ok lpos _ its (find_label_tr_ok its)).
+set its := concat _; set lpos := label_pos _.
+rw -(assemble_with_ok lpos _ its (label_pos_ok its)).
 move: (assemble_tr_ok lpos 0 its rt_empty [] [] [] rt_inv_empty).
 case: assemble_with => ws' tbl'; case: assemble_tr => [[ws2 t2] sl] [-> [Hrev _]].
 by rw Hrev !rev_append_rev !app_nil_r rev_involutive.

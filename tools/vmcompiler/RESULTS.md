@@ -145,6 +145,53 @@ writes the position of a label into an array. The emission builds the list
 of items, which Rocq does not build: it writes the words into a buffer
 directly.
 
+Two more changes followed. First, the map of the labels is now an array:
+`FastEmit.label_pos` finds the largest label, writes the position of each
+label into a primitive array (`PArray`) and reads it back, and falls back
+on the `PositiveMap` if the labels do not fit in an array
+(`label_pos_ok`). Second, `Extract.v` now maps the operations on `nat`
+that `ExtrOcamlNatInt` misses: the Stdlib defines them in `Nat` and
+copies them into `PeanoNat.Nat`, and the extraction maps only the names
+it is given. Before this, `Nat.max` was the recursive function on unary
+numbers, and finding the largest label took 173 s on `cbn2.v`.
+
+On `success/cbn2.v` (`int` extraction), the passes measured separately:
+
+| Phase | time | allocated |
+|---|---|---|
+| `Bytegen.compile` | 0.25 s | 801 MB |
+| emission (`items_rev`) | 0.97 s | 921 MB |
+| largest label (`max_label`) | 0.04 s | 0 MB |
+| array of the labels (`label_arr_tr`) | 0.06 s | 90 MB |
+| `label_pos` as a whole | 0.11 s | 90 MB |
+| assembly (`assemble_tr`) | 0.16 s | 309 MB |
+
+Without the profiling, over 3 runs, the extracted compiler takes 1.8 s
+(5.8x Rocq's 0.31 s) and allocates 2.9 GB (3.7x Rocq's 784 MB): it took
+3.1 s and 5.6 GB before these two changes. The emission of the items is
+now most of the time.
+
+On the whole test-suite (`VMC_COMPILER=check scripts/vmtest.sh all`), with
+the same caveat on the time of Rocq's compiler as above:
+
+| Workload | Rocq's compiler | extracted, `int` | extracted, unary `nat` |
+|---|---|---|---|
+| whole test-suite (2376 files) | 1.37 s, 1.8 GB | 6.8 s (5.0x), 6.4 GB (3.5x); was 11.7 s, 12 GB | 19.1 s (91x), 54 GB (201x), without the 2 files of `cbn2.v` |
+
+With the `int` extraction all 2376 files pass, with the same results as
+stock Rocq; the output of four files differs only in the paths and times
+that they print. With unary numbers the two files `cbn2.v` still reach the
+time limit, and the other 2374 pass. Its slowest term takes 15 s, and
+almost all its time is in `to_memory_tr` (17.3 s of 19 s): the arithmetic
+on positions in unary numbers.
+
+We also tried an emitter that does not build the list of all the items:
+each pass (largest label, array of the labels, assembly) folds its step
+function over the items while it emits them. It was proved equal to
+`Emit.to_memory`, but it was slower: 2.1 s and 4.3 GB on `cbn2.v`,
+against 1.8 s and 2.9 GB, because each pass emits the items again and the
+generic fold allocates a list and a tuple at each step. It is not kept.
+
 ## Microbenchmarks
 
 `RUNS=5 scripts/vmbench.sh extracted-nat extracted hybrid-regs vmc-nat vmc`,

@@ -22,7 +22,7 @@ def summary(path):
     top = 0
     procs = 0
     prof = {}
-    for k in ("bytegen", "emit", "labels", "assemble"):
+    for k in ("bytegen", "emit", "maxlabel", "labelarr", "labels", "assemble"):
         prof[k] = [0.0, 0.0]
     with open(path) as f:
         for line in f:
@@ -52,6 +52,7 @@ def summary(path):
                     top = max(top, int(v[0]))
                 elif key == "profile":
                     for i in range(0, len(v) - 2, 3):
+                        prof.setdefault(v[i], [0.0, 0.0])
                         prof[v[i]][0] += float(v[i + 1])
                         prof[v[i]][1] += float(v[i + 2])
                 elif key == "outside":
