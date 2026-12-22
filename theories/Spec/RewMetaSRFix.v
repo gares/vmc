@@ -50,6 +50,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICInduction
 From VMC.Spec Require Import RewRules RewTyping RewTypingInv RewTypingClosed RewEvar
   RewPar RewParConfl RewConfluence RewMeta RewMetaCumul RewMetaSubst RewMetaSubstTyp
   RewMetaProved RewMetaCtxConv RewMetaCtxInst RewMetaWfUniv RewMetaSR.
+From VMC.Util Require Import Lists.
 
 Set Default Goal Selector "!".
 
@@ -214,28 +215,6 @@ Qed.
 End WfFix.
 
 (** ** Lists changed at one position *)
-
-Lemma OnOne2_map_option_out {A B} (f : A -> option B) (P : A -> A -> Type) l l' inds :
-  OnOne2 P l l' -> (forall x y, P x y -> forall i, f x = Some i -> f y = Some i) ->
-  map_option_out (map f l) = Some inds -> map_option_out (map f l') = Some inds.
-Proof.
-  move=> o hP; elim: o inds => [x y tl p|x tl tl' _ ih] inds /=.
-  - by case ex: (f x) => [i|] //=; rw (hP _ _ p _ ex).
-  - case: (f x) => [i|] //; case E: (map_option_out (map f tl)) => [l0|] // [<-].
-    by rw (ih _ E).
-Qed.
-
-Lemma OnOne2_map_eq {A B} (g : A -> B) (P : A -> A -> Type) l l' :
-  OnOne2 P l l' -> (forall x y, P x y -> g x = g y) -> map g l = map g l'.
-Proof. by move=> o hP; elim: o => [x y tl p|x tl tl' _ ih] /=; [rw (hP _ _ p)|rw ih]. Qed.
-
-Lemma OnOne2_forallb {A} (p : A -> bool) (P : A -> A -> Type) l l' :
-  OnOne2 P l l' -> (forall x y, P x y -> p x -> p y) -> forallb p l -> forallb p l'.
-Proof.
-  move=> o hP; elim: o => [x y tl q|x tl tl' _ ih] /= /andP[h1 h2]; apply/andP; split => //.
-  - exact: hP q h1.
-  - exact: ih.
-Qed.
 
 Section WfFixList.
 Context `{R : rew_rules} {cf : checker_flags} (HR : rew_rules_ok R).

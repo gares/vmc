@@ -27,6 +27,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewPar RewConfluence RewParConfl RewMetaRename RewMetaCumulWs RewEvar RewMetaInv
      EtaDefs EtaBasic EtaConfl EtaPostponeBase EtaPostponeSpine EtaPostponeHead.
 From Equations Require Import Equations.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -53,20 +54,6 @@ Lemma hsafe_redx Σ Δ M M' : hsafe Σ Δ M -> Σ ;;; Δ |- M ⇝x* M' -> hsafe 
 Proof. by move=> h hr M'' hr'; apply: h; exact: rt_trans hr hr'. Qed.
 
 (** ** Lists *)
-
-Lemma All2_trip {A B C D} (P : A -> B -> Type) (Q : A -> C -> Type) (S : B -> Type)
-    (T : B -> D -> Type) (U : C -> D -> Type) l l' l2 :
-  All2 P l l' -> All2 Q l l2 -> All S l' ->
-  (forall a b c, P a b -> Q a c -> S b -> ∑ d, T b d × U c d) ->
-  ∑ l3, All2 T l' l3 × All2 U l2 l3.
-Proof.
-  move=> h; elim: h l2 => [|a b l0 l0' r _ ih] l2 hq hs hf.
-  - by depelim hq; exists []; split; constructor.
-  - depelim hq; depelim hs.
-    have [d [hT hU]] := hf _ _ _ r q s.
-    have [l3 [h1 h2]] := ih _ hq hs hf.
-    by exists (d :: l3); split; constructor.
-Qed.
 
 Lemma asafe_list {A} Σ (F : list A -> term) (g : A -> term) l :
   (forall l1 a l2, l = l1 ++ a :: l2 -> ∑ se, F l = fill_hole (g a) se) ->
@@ -289,22 +276,6 @@ Proof. by move=> h; apply: on_free_vars_lift0; apply: on_free_vars_impl h. Qed.
 
 Lemma red1_redx (Σ : global_env) Γ t u : red1 Σ Γ t u -> Σ ;;; Γ |- t ⇝x* u.
 Proof. by move=> h; apply: rt_step; apply: red1x_red1. Qed.
-
-Lemma OnOne2_px {A} (R1 P T S : A -> A -> Type) (Qa Qb : A -> Type) l1 l1' l2 :
-  OnOne2 R1 l1 l1' -> All2 P l1 l2 -> All Qa l1 -> All Qb l2 ->
-  (forall x, S x x) -> (forall a b, P a b -> T a b) ->
-  (forall a a' b, R1 a a' -> P a b -> Qa a -> Qb b -> ∑ b', S b b' × T a' b') ->
-  ∑ l2', All2 S l2 l2' × All2 T l1' l2'.
-Proof.
-  move=> h; elim: h l2 => [a a' l r|a l l' _ ih] l2 hp ha hb hS hT hst;
-    depelim hp; depelim ha; depelim hb.
-  - have [b' [h1 h2]] := hst _ _ _ r p q q0.
-    exists (b' :: l'); split; constructor => //.
-    + exact: All2_refl.
-    + exact: All2_mapr hp.
-  - have [l2' [h1 h2]] := ih _ hp ha hb hS hT hst.
-    by exists (y :: l2'); split; constructor => //; exact: hT.
-Qed.
 
 Lemma crel_app_cpx Γ Δ X Y : crel Γ Δ -> cpx X Y -> crel (Γ ,,, X) (Δ ,,, Y).
 Proof.

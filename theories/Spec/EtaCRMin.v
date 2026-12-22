@@ -30,8 +30,9 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
      PCUICSigmaCalculus PCUICOnFreeVars PCUICUnivSubst PCUICTyping PCUICReduction PCUICEquality
      PCUICWeakeningConv.
 From Equations.Type Require Import Relation Relation_Properties.
-From VMC.Spec Require Import RewRules RewPar RewParConfl RewEvar RewMetaCumulWsErase
+From VMC.Spec Require Import ConvEta RewRules RewPar RewParConfl RewEvar RewMetaCumulWsErase
      EtaDefs EtaBasic EtaPattern EtaCommuteStr EtaCommute.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -49,7 +50,7 @@ Proof.
     prew Σ (rename f t) (rename f u))) h => /=; try by move=> *; constructor.
   - move=> kn ui args args' u0 a hr f; rw rename_mkApps_rp /=.
     apply: (prew_rule _ _ _ _ (map (rename f) args')).
-    + by apply: All2_map_prew a _ => x y [_ ih]; exact: ih.
+    + by apply: All2_map_both a _ => x y [_ ih]; exact: ih.
     + have h1 := hinst Σ (ren f) _ _ hr.
       by rw -(rename_inst f u0) -(rename_inst f (mkApps _ _)) rename_mkApps_rp /= in h1.
   - by move=> na A A' B B' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
@@ -59,19 +60,19 @@ Proof.
   - by move=> f f' a a' [_ ih1] [_ ih2] g; constructor; [exact: ih1|exact: ih2].
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs f.
     apply: prew_case => /=.
-    + by apply: All2_map_prew hpar _ => x y [_ ih]; exact: ih.
+    + by apply: All2_map_both hpar _ => x y [_ ih]; exact: ih.
     + by rw hu.
     + by [].
     + by rw hctx; exact: ihr.
     + exact: ihc.
-    + apply: All2_map_prew hbrs _ => x y [e [_ ih]] /=; rw e.
+    + apply: All2_map_both hbrs _ => x y [e [_ ih]] /=; rw e.
       by split; [|exact: ih].
   - by move=> p c c' [_ ih] f; constructor; exact: ih.
   - move=> mfix mfix' idx a f; constructor; rw (All2_length a).
-    apply: All2_map_prew a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> mfix mfix' idx a f; constructor; rw (All2_length a).
-    apply: All2_map_prew a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> p p' hp f; constructor.
     by apply: onPrims_map_prew hp _ => x y [_ ih]; exact: ih.
@@ -96,7 +97,7 @@ Proof.
     try by move=> *; constructor.
   - move=> kn ui args args' u0 a hr σ τ hστ; rw noevar_mkApps inst_mkApps /= => hn.
     apply: (prew_rule _ _ _ _ (map (inst τ) args')).
-    + apply: All2_map_prew (All2_forallb_l _ _ _ _ a hn) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ a hn) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
     + by have := hinst Σ τ _ _ hr; rw inst_mkApps /=.
   - by move=> n σ τ hστ.
@@ -112,27 +113,29 @@ Proof.
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs σ τ hστ
       /andP[/andP[/andP[/andP[hp _] hr] hc] hb].
     apply: prew_case => /=.
-    + apply: All2_map_prew (All2_forallb_l _ _ _ _ hpar hp) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hpar hp) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
     + by rw hu.
     + by [].
     + by rw hctx; apply: ihr => //; exact: prew_up_gen.
     + exact: ihc.
-    + apply: All2_map_prew (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
       by rw e; split; [|apply: ih => //; exact: prew_up_gen].
   - by move=> p c c' [_ ih] σ τ hστ h; constructor; exact: ih.
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
-    apply: All2_map_prew (All2_forallb_l _ _ _ _ a hm) _ => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
+    apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
+      => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
     by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up_gen|]].
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
-    apply: All2_map_prew (All2_forallb_l _ _ _ _ a hm) _ => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
+    apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
+      => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
     by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up_gen|]].
   - move=> p p' hp σ τ hστ; case: hp => [i|f|s|a a' hu [_ ihd] [_ iht] hv] /= hn.
     1-3: by do 2 constructor.
     move: hn => /andP[/andP[h1 h2] h3]; do 2 constructor => //=.
     + exact: ihd.
     + exact: iht.
-    + apply: All2_map_prew (All2_forallb_l _ _ _ _ hv h3) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hv h3) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
 Qed.
 
@@ -185,10 +188,6 @@ Proof.
 Qed.
 
 End Patterns.
-
-Lemma All2_concat_gen {A B} (P : A -> B -> Type) xss xss' :
-  All2 (All2 P) xss xss' -> All2 P (concat xss) (concat xss').
-Proof. by elim=> [|xs xs' l l' h _ ih] //=; exact: All2_app. Qed.
 
 Lemma lift_rpat_fill n k p xs : #|xs| = rpat_arity p ->
   lift n k (rpat_fill p xs) = rpat_fill p (map (lift n k) xs).
@@ -271,16 +270,6 @@ Fixpoint lams (k : nat) (t : term) : term :=
   | 0 => t
   | S k => tLambda eta_ann eta_dom (lams k t)
   end.
-
-(** [#k-1 … #0]. *)
-Fixpoint rels (k : nat) : list term :=
-  match k with
-  | 0 => []
-  | S k => tRel k :: rels k
-  end.
-
-Lemma length_rels k : #|rels k| = k.
-Proof. by elim: k => //= k ->. Qed.
 
 Lemma erase_dom_lams k t : erase_dom (lams k t) = lams k (erase_dom t).
 Proof. by elim: k => //= k ->. Qed.
@@ -560,7 +549,7 @@ Proof.
     move: hr'; rw mkApps_lift_rels /xss' (map2_app _ _ _ _ _ l1 l2).
     by rw ef2 (map_lift_rpat_fill _ _ _ _ hiy').
   - apply: prew_lams; apply: (prew_subst_gen rmin_hinst) => //; last exact: prew_refl.
-    apply: All2_concat_gen; apply: All2_app.
+    apply: All2_concat; apply: All2_app.
     + apply: All2_map; eapply All2_impl; [exact hall|] => xs xs' h.
       apply: All2_map; eapply All2_impl; [exact h|] => x x' hx.
       exact: (prew_lift_gen rmin_hinst).

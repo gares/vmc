@@ -96,6 +96,7 @@ From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
      PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec
      PCUICWellScopedCumulativity PCUICConversion PCUICPosition.
+From VMC.Util Require Import Lists.
 
 Set Default Goal Selector "!".
 
@@ -144,16 +145,15 @@ Inductive convSpecη {cf : checker_flags} (Σ : global_env_ext) (Γ : context) :
 Notation " Σ ;;; Γ |- t =η u " := (@convSpecη _ Σ Γ t u)
   (at level 50, Γ, t, u at next level) : type_scope.
 
-(** Splitting a pointwise relation through an intermediate list. *)
-Lemma All2_split {A B C} (S : A -> C -> Type) (R1 : A -> B -> Type)
-    (R2 : B -> C -> Type) l l' :
-  (forall x x', S x x' -> {y : B & R1 x y × R2 y x'}) ->
-  All2 S l l' -> {m : list B & All2 R1 l m × All2 R2 m l'}.
-Proof.
-  move=> hS; elim=> [|x x' l1 l1' /hS [y [h1 h2]] _ [m [hm1 hm2]]].
-  - by exists []; split; constructor.
-  - by exists (y :: m); split; constructor.
-Qed.
+(** [#k-1 … #0]. *)
+Fixpoint rels (k : nat) : list term :=
+  match k with
+  | 0 => []
+  | S k => tRel k :: rels k
+  end.
+
+Lemma length_rels k : #|rels k| = k.
+Proof. by elim: k => //= k ->. Qed.
 
 Section ConvSpecEta.
 Context {cf : checker_flags} (Σ : global_env_ext).

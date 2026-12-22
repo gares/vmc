@@ -19,6 +19,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar RewMetaCumulWsErase RewMetaRed RewConfluence
      EtaDefs EtaBasic EtaConfl EtaPattern.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -131,10 +132,6 @@ Proof.
   by rw !(simpl_subst [tRel 0] _ 0 0) // !lift0_p.
 Qed.
 
-Lemma map_fix_All2 {A} (f : A -> A) l l' :
-  All2 (fun x y => f x = x -> f y = y) l l' -> map f l = l -> map f l' = l'.
-Proof. by elim=> //= x y l1 l2 h _ ih [/h -> /ih ->]. Qed.
-
 Lemma peta_tVar_inv i u : peta (tVar i) u -> u = tVar i.
 Proof. by move=> h; depelim h. Qed.
 
@@ -177,15 +174,6 @@ End Eta1.
 
 
 (** ** Equality up to universes and the erasure *)
-
-Lemma All_All2_map {A B} (f : A -> B) (P : A -> Type) (Q : B -> B -> Type) (Rl : A -> A -> Type)
-    l l' :
-  All P l -> All2 Rl l l' -> (forall x y, P x -> Rl x y -> Q (f x) (f y)) ->
-  All2 Q (map f l) (map f l').
-Proof.
-  move=> hP h hf; elim: h hP => //= x y l1 l2 r _ ih hP; depelim hP.
-  constructor; [exact: hf|exact: ih].
-Qed.
 
 Lemma eq_term_upto_univ_erase_dom (Σ : global_env) cu cs pb napp t u :
   eq_term_upto_univ_napp Σ cu cs pb napp t u ->
@@ -362,10 +350,6 @@ Proof.
   rw /ctx_er /erase_dom_ctx /map_context map_map; apply: map_ext => -[na [b|] ty] //=.
   by rw /body_er /= erase_dom_idem.
 Qed.
-
-Lemma map_cst_length {A B} (c : B) (l : list A) (l' : list A) :
-  #|l| = #|l'| -> map (fun _ => c) l = map (fun _ => c) l'.
-Proof. by elim: l l' => [|x l ih] [|x' l'] //= [/ih ->]. Qed.
 
 Lemma ctx_er_fix_context_alt l l' : #|l| = #|l'| -> ctx_er (fix_context_alt l) (fix_context_alt l').
 Proof.

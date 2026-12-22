@@ -48,6 +48,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduct
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewTypingClosed RewMetaRename RewMetaSubst
   RewMetaRenameTyp RewMetaWeak RewMetaCumul RewMeta RewMetaProved.
+From VMC.Util Require Import Lists.
 
 Set Default Goal Selector "!".
 
@@ -57,14 +58,6 @@ Context `{R : rew_rules} {cf : checker_flags} (HR : rew_rules_ok R).
 (** [Γ'] is smaller than [Γ] (comparisons in the prefixes of [Γ']). *)
 Definition cumul_ctx_x (pb : conv_pb) (Σ : global_env_ext) : context -> context -> Type :=
   cumul_pb_context cumulSpecx pb Σ.
-
-Lemma All2_fb {A : Type} (p q : A -> bool) (Q S : A -> A -> Type) l l' :
-  All2 Q l l' -> forallb p l -> forallb q l' ->
-  (forall x y, Q x y -> p x -> q y -> S x y) -> All2 S l l'.
-Proof.
-  move=> a; elim: a => //= x y l0 l0' r _ ih /andP[h1 h2] /andP[h3 h4] h.
-  by constructor; [exact: h|exact: ih].
-Qed.
 
 Lemma cumul_decls_x_refl pb (Σ : global_env_ext) Γ Γ' d :
   cumul_pb_decls cumulSpecx pb Σ Γ Γ' d d.

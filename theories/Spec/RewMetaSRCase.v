@@ -31,6 +31,7 @@ From Equations.Prop Require Import DepElim.
 From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewTypingInv RewTypingClosed
   RewMeta RewMetaCumul RewMetaSubst RewMetaSubstTyp RewMetaValidity RewMetaProved
   RewMetaCtxConv RewMetaSR RewMetaSpine RewMetaCtxInst RewMetaWfUniv.
+From VMC.Util Require Import Lists.
 
 Set Default Goal Selector "!".
 
@@ -42,31 +43,6 @@ Context (Σ : global_env_ext) {wfΣ : wf Σ} (HE : rew_env Σ).
 Let HR := rm_ok MB.
 
 (** ** Branches *)
-
-(** As [PCUICSR.OnOne2_All2i_All2i]. *)
-Lemma OnOne2_All2i_All2i_x {A B : Type} {l1 l2 : list A} {l3 : list B} {R1 : A -> A -> Type}
-    {R2 R3 : nat -> B -> A -> Type} {n} :
-  OnOne2 R1 l1 l2 -> All2i R2 n l3 l1 ->
-  (forall n x y, R2 n x y -> R3 n x y) ->
-  (forall n x y z, R1 x y -> R2 n z x -> R3 n z y) ->
-  All2i R3 n l3 l2.
-Proof.
-  move=> o; elim: o n l3 => [x y l r|x l l' _ ih] n l3 a h1 h2; depelim a; constructor.
-  - by apply: (h2 _ _ _ _ r); assumption.
-  - exact: All2i_impl a h1.
-  - by apply: h1; assumption.
-  - by apply: ih.
-Qed.
-
-Lemma OnOne2_Forall2_x {A B : Type} {l1 l2 : list A} {l3 : list B} {R1 : A -> A -> Type}
-    {P : B -> A -> Prop} :
-  OnOne2 R1 l1 l2 -> Forall2 P l3 l1 ->
-  (forall x y z, R1 x y -> P z x -> P z y) -> Forall2 P l3 l2.
-Proof.
-  move=> o; elim: o l3 => [x y l r|x l l' _ ih] l3 a h; inversion a; subst; constructor => //.
-  - by apply: (h _ _ _ r); assumption.
-  - by apply: ih.
-Qed.
 
 Lemma sr_case_brs_x : sr_case_brs_hyp Σ.
 Proof.

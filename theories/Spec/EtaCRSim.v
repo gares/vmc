@@ -22,7 +22,7 @@ From MetaRocq.Common Require Import config Primitive Environment.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
      PCUICSigmaCalculus PCUICOnFreeVars PCUICTyping PCUICReduction PCUICPosition.
 From Equations.Type Require Import Relation Relation_Properties.
-From VMC.Spec Require Import RewRules RewParConfl RewMetaCumulWs EtaDefs EtaBasic EtaPattern
+From VMC.Spec Require Import ConvEta RewRules RewParConfl RewMetaCumulWs EtaDefs EtaBasic EtaPattern
      EtaCommuteStr EtaCommute EtaDom EtaCRMin.
 Import ListNotations.
 

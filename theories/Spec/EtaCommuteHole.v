@@ -18,13 +18,10 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar EtaDefs EtaBasic EtaConfl EtaCommutePeta.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
-
-Lemma map_app_cons_id {A} (f : A -> A) l1 x l2 :
-  map f (l1 ++ x :: l2) = l1 ++ x :: l2 -> [× map f l1 = l1, f x = x & map f l2 = l2].
-Proof. by elim: l1 => [|y l1 ih] /= [e1 e2]; [|case: (ih e2) => -> -> ->]; rw ?e1. Qed.
 
 Definition get_arr (t : term) : option (array_model term) :=
   match t with
@@ -89,18 +86,6 @@ Proof.
 Qed.
 
 (** ** The parallel reducts of a frame *)
-
-Lemma All2_app_cons_inv {A B} (P : A -> B -> Type) l1 x l2 l' :
-  All2 P (l1 ++ x :: l2) l' ->
-  ∑ l1' x' l2', [× l' = l1' ++ x' :: l2', All2 P l1 l1', P x x' & All2 P l2 l2'].
-Proof.
-  elim: l1 l' => [|y l1 ih] l' /= h.
-  - inversion h as [|? x' ? l2' hx hl]; subst.
-    by exists [], x', l2'.
-  - inversion h as [|? y' ? l'' hy hl]; subst.
-    have [l1' [x' [l2' [-> h1 hx h2]]]] := ih _ hl.
-    by exists (y' :: l1'), x', l2'; split => //; constructor.
-Qed.
 
 Lemma peta_array_inv arr t :
   peta (tPrim (primArray; primArrayModel arr)) t ->

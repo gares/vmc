@@ -15,6 +15,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
      PCUICOnFreeVars PCUICTyping PCUICReduction PCUICPosition PCUICCases.
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewEvar EtaDefs EtaBasic EtaConfl.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -177,7 +178,7 @@ Proof.
   move=> a hm; rw /unfold_fix; case E: (nth_error mfix idx) => [d|] //= [<- <-].
   have [d' [-> [_ [hb [_ er]]]]] := All2_nth_error_Some _ _ a E.
   eexists; split; first by rw er.
-  have hd : noevar (dbody d) by move: (forallb_nth_error_some _ _ _ _ hm E) => /andP[].
+  have hd : noevar (dbody d) by move: (nth_error_forallb E hm) => /andP[].
   apply: peta_subst_proof => //.
   rw /fix_subst (All2_length a).
   by apply: peta_fix_subst_aux => i; constructor.
@@ -191,7 +192,7 @@ Proof.
   move=> a hm; rw /unfold_cofix; case E: (nth_error mfix idx) => [d|] //= [<- <-].
   have [d' [-> [_ [hb [_ er]]]]] := All2_nth_error_Some _ _ a E.
   eexists; split; first by rw er.
-  have hd : noevar (dbody d) by move: (forallb_nth_error_some _ _ _ _ hm E) => /andP[].
+  have hd : noevar (dbody d) by move: (nth_error_forallb E hm) => /andP[].
   apply: peta_subst_proof => //.
   rw /cofix_subst (All2_length a).
   elim: #|mfix'| => [|n ih] /=; constructor => //; exact: peta_cofix.
@@ -211,21 +212,14 @@ Proof.
   - by move=> f f' a a' [_ h1] [_ h2]; constructor.
   - move=> ci [pars u ctx ret] [pars' u' ctx' ret'] c c' brs brs' /= hp hu hc [_ hr] [_ hcc] hb.
     subst; apply: peta_case => //=.
-    + by apply: (All2_map_peta _ _ _ _ _ _ hp) => x y [].
-    + by apply: (All2_map_peta _ _ _ _ _ _ hb) => x y [e [_ h]]; split => //=; rw e.
+    + by apply: (All2_map_both _ _ _ _ _ _ hp) => x y [].
+    + by apply: (All2_map_both _ _ _ _ _ _ hb) => x y [e [_ h]]; split => //=; rw e.
   - by move=> p c c' [_ h]; constructor.
-  - move=> mfix mfix' idx a; constructor; apply: (All2_map_peta _ _ _ _ _ _ a).
+  - move=> mfix mfix' idx a; constructor; apply: (All2_map_both _ _ _ _ _ _ a).
     by move=> x y [[_ h1] [[_ h2] [e1 e2]]]; rw /erase_def /=; split; [|split].
-  - move=> mfix mfix' idx a; constructor; apply: (All2_map_peta _ _ _ _ _ _ a).
+  - move=> mfix mfix' idx a; constructor; apply: (All2_map_both _ _ _ _ _ _ a).
     by move=> x y [[_ h1] [[_ h2] [e1 e2]]]; rw /erase_def /=; split; [|split].
   - by move=> p p' h; constructor; apply: (onPrims_map_peta _ _ _ _ _ h) => x y [].
-Qed.
-
-Lemma All2_map_id {A} (f : A -> A) (P : A -> A -> Type) l l' :
-  All2 P l l' -> (forall x y, P x y -> f x = x -> f y = y) -> map f l = l -> map f l' = l'.
-Proof.
-  move=> a hf; elim: a => //= x y l0 l0' hxy _ ih [e1 e2].
-  by rw (hf _ _ hxy e1) (ih e2).
 Qed.
 
 (** [peta] keeps erased terms erased. *)

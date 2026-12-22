@@ -26,6 +26,7 @@ From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewMetaCumulWs EtaDefs EtaBasic EtaConfl EtaPattern
      EtaPostponeBase EtaPostponeSpine EtaPostponeLift EtaPostponeGen.
 From VMC.Spec Require EtaCRMin EtaCRSim.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -190,40 +191,26 @@ Proof.
     + by move=> f f' a a' [_ h1] [_ h2]; apply: ppar_app; [exact: h1|exact: h2].
     + move=> ci p p' c c' brs brs' hpar hu hctx [_ hret] [_ hc] hbrs.
       apply: ppar_case => //=.
-      * by apply: All2_map_peta hpar _ => x y [_ h]; exact: h.
+      * by apply: All2_map_both hpar _ => x y [_ h]; exact: h.
       * rw hctx; exact: hret.
-      * apply: All2_map_peta hbrs _ => x y [e [_ h]] /=; split => //.
+      * apply: All2_map_both hbrs _ => x y [e [_ h]] /=; split => //.
         rw e; exact: h.
     + by move=> pr c c' [_ h]; apply: ppar_proj; exact: h.
     + move=> mfix mfix' idx a; apply: ppar_fix; rw (All2_length a).
-      apply: All2_map_peta a _ => x y [[_ h1] [[_ h2] e]] /=.
+      apply: All2_map_both a _ => x y [[_ h1] [[_ h2] e]] /=.
       by split; [exact: h1|split; [exact: h2|]].
     + move=> mfix mfix' idx a; apply: ppar_cofix; rw (All2_length a).
-      apply: All2_map_peta a _ => x y [[_ h1] [[_ h2] e]] /=.
+      apply: All2_map_both a _ => x y [[_ h1] [[_ h2] e]] /=.
       by split; [exact: h1|split; [exact: h2|]].
     + move=> p p' o; apply: ppar_prim.
       case: o => [i|f0|s|a a' hu [_ hd] [_ ht] hv] /=; try by constructor.
       constructor => //=.
-      by apply: All2_map_peta hv _ => x y [_ h]; exact: h.
+      by apply: All2_map_both hv _ => x y [_ h]; exact: h.
 Qed.
 
 End Par.
 
 (** ** Lists *)
-
-Lemma All2_trip3 {A B C D E} (P : A -> B -> Type) (Q : A -> C -> Type) (S : B -> Type)
-    (T : B -> D -> Type) (U : D -> E -> Type) (V : C -> E -> Type) l l' l2 :
-  All2 P l l' -> All2 Q l l2 -> All S l' ->
-  (forall a b c, P a b -> Q a c -> S b -> ∑ d e, [× T b d, U d e & V c e]) ->
-  ∑ l3 l4, [× All2 T l' l3, All2 U l3 l4 & All2 V l2 l4].
-Proof.
-  move=> h; elim: h l2 => [|a b l0 l0' r _ ih] l2 hq hs hf.
-  - by depelim hq; exists [], []; split; constructor.
-  - depelim hq; depelim hs.
-    have [d [e [hT hU hV]]] := hf _ _ _ r q s.
-    have [l3 [l4 [h1 h2 h3]]] := ih _ hq hs hf.
-    by exists (d :: l3), (e :: l4); split; constructor.
-Qed.
 
 (** ** Instances of patterns *)
 
@@ -271,7 +258,7 @@ Qed.
 (** ** An auxiliary step at the head *)
 
 Lemma aux_head (Σ : global_env) j : rew_env Σ -> forall N r M, 0 < j ->
-  rew_step Σ (mkApps (lift0 j N) (EtaCRMin.rels j)) r -> px N M -> asafe Σ M ->
+  rew_step Σ (mkApps (lift0 j N) (ConvEta.rels j)) r -> px N M -> asafe Σ M ->
   ∑ M1 M', [× aredx Σ M M1, radd Σ M1 M' & px (EtaCRMin.lams j r) M'].
 Proof.
   move=> henv; elim: j => [|j ih] N r M hj hst hp hs; first lia.
@@ -297,10 +284,10 @@ Proof.
       * by rw length_map (All2_length hy').
       * exact: All2_length hi2.
       * apply: hall; apply: All2_app => //.
-        by rw -[ps1]map_id; apply: All2_map_peta hy' _ => x y e; rw length_map.
+        by rw -[ps1]map_id; apply: All2_map_both hy' _ => x y e; rw length_map.
     + rw er; apply: px_lams; apply: px_subst (px_refl r0); rw !concat_app; apply: All2_app.
-      * apply: All2_concat_px; apply: All2_map_peta hx _ => x y h.
-        by apply: All2_map_peta h _ => a c hc; exact: px_lift.
+      * apply: All2_concat_px; apply: All2_map_both hx _ => x y h.
+        by apply: All2_map_both h _ => a c hc; exact: px_lift.
       * by apply: All2_refl => x; exact: px_refl.
   - (* the expansion reduces to a lambda: the step goes on under it *)
     have hsb := asafe_lambda _ _ _ _ (asafe_aredx _ _ _ hs rm).

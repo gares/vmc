@@ -25,6 +25,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import PrimOps ConvEta CumulEta PrimRed RewRules RewEvar RewMetaCumulWsErase.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -180,14 +181,6 @@ Lemma mkApps_cofix_const mfix idx args kn ui l :
   mkApps (tCoFix mfix idx) args = mkApps (tConst kn ui) l -> False.
 Proof. by move/mkApps_const_head; rw decompose_app_mkApps. Qed.
 
-Lemma lits_cases' {A} (ys : list A) :
-  (ys = []) + ∑ ys0 y, ys = ys0 ++ [y].
-Proof.
-  elim/list_rect: ys => [|y ys [->|[ys0 [y' ->]]]]; first by left.
-  - by right; exists [], y.
-  - by right; exists (y :: ys0), y'.
-Qed.
-
 Lemma lits_cases (ys : list PrimInt63.int) :
   (ys = []) + ∑ ys0 y, ys = ys0 ++ [y].
 Proof.
@@ -209,12 +202,12 @@ Proof. by case. Qed.
 
 Lemma mkApps_fix_tInt mfix idx args i : mkApps (tFix mfix idx) args = tInt i -> False.
 Proof.
-  case: (lits_cases' args) => [->|[l [a ->]]] //; by rw mkApps_app.
+  case: (nil_or_snoc args) => [->|[l [a ->]]] //; by rw mkApps_app.
 Qed.
 
 Lemma mkApps_fix_tConst mfix idx args kn ui : mkApps (tFix mfix idx) args = tConst kn ui -> False.
 Proof.
-  case: (lits_cases' args) => [->|[l [a ->]]] //; by rw mkApps_app.
+  case: (nil_or_snoc args) => [->|[l [a ->]]] //; by rw mkApps_app.
 Qed.
 
 Ltac lit_absurd :=

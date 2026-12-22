@@ -79,6 +79,7 @@ From MetaRocq.Common Require Import Universes.
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewEvar RewPar RewParConfl RewConfluence RewTyping
      RewTypingClosed RewMeta RewMetaRed RewMetaRename.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -95,7 +96,7 @@ Proof.
     prew Σ (inst σ t) (inst σ u))) h => /=; try by move=> *; constructor.
   - move=> kn ui args args' u0 a hr σ; rw inst_mkApps /=.
     apply: (prew_rule _ _ _ _ (map (inst σ) args')).
-    + by apply: All2_map_prew a _ => x y [_ ih]; exact: ih.
+    + by apply: All2_map_both a _ => x y [_ ih]; exact: ih.
     + by have := rr_inst HR Σ σ _ _ hr; rw inst_mkApps /=.
   - by move=> n σ; exact: prew_refl.
   - by move=> na A A' B B' [_ ih1] [_ ih2] σ; constructor; [exact: ih1|exact: ih2].
@@ -105,24 +106,24 @@ Proof.
   - by move=> f f' a a' [_ ih1] [_ ih2] σ; constructor; [exact: ih1|exact: ih2].
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs σ.
     apply: prew_case => /=.
-    + by apply: All2_map_prew hpar _ => x y [_ ih]; exact: ih.
+    + by apply: All2_map_both hpar _ => x y [_ ih]; exact: ih.
     + by rw hu.
     + by [].
     + by rw hctx; exact: ihr.
     + exact: ihc.
-    + apply: All2_map_prew hbrs _ => x y [e [_ ih]] /=; rw e.
+    + apply: All2_map_both hbrs _ => x y [e [_ ih]] /=; rw e.
       by split; [|exact: ih].
   - by move=> p c c' [_ ih] σ; constructor; exact: ih.
   - move=> mfix mfix' idx a σ; constructor; rw (All2_length a).
-    apply: All2_map_prew a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> mfix mfix' idx a σ; constructor; rw (All2_length a).
-    apply: All2_map_prew a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> p p' hp σ; case: hp => [i|f|s|a a' hu [_ ihd] [_ iht] hv] /=.
     1-3: by do 2 constructor.
     do 2 constructor => //=.
-    all: first [exact: ihd|exact: iht|by apply: All2_map_prew hv _ => x y [_ ih]; exact: ih].
+    all: first [exact: ihd|exact: iht|by apply: All2_map_both hv _ => x y [_ ih]; exact: ih].
 Qed.
 
 (** A rule step under a context, instantiated, is a sequence of rule
@@ -274,14 +275,6 @@ Qed.
 
 Section CumulInst.
 Context `{R : rew_rules} {cf : checker_flags} (HR : rew_rules_ok R).
-
-Lemma All2_map_fb {A : Type} (p q : A -> bool) (Q S : A -> A -> Type) (f g : A -> A) l l' :
-  All2 Q l l' -> forallb p l -> forallb q l' ->
-  (forall x y, Q x y -> p x -> q y -> S (f x) (g y)) -> All2 S (map f l) (map g l').
-Proof.
-  move=> a; elim: a => //= x y l0 l0' r _ ih /andP[h1 h2] /andP[h3 h4] h.
-  by constructor; [exact: h|exact: ih].
-Qed.
 
 Lemma is_open_term_app (Γ Δ : context) (t : term) :
   is_open_term (Γ ,,, Δ) t = on_free_vars (shiftnP #|Δ| (shiftnP #|Γ| xpred0)) t.
@@ -575,7 +568,7 @@ Proof.
     prew Σ (subst_instance ui t) (subst_instance ui u))) h => /=; try by move=> *; constructor.
   - move=> kn ui0 args args' u0 a hr; rw subst_instance_mkApps /=.
     apply: (prew_rule _ _ _ _ (map (subst_instance ui) args')).
-    + by apply: All2_map_prew a _ => x y [_ ih].
+    + by apply: All2_map_both a _ => x y [_ ih].
     + by have := rr_subst_instance HR Σ ui _ _ hr; rw subst_instance_mkApps.
   - by move=> na A A' B B' [_ ih1] [_ ih2]; constructor.
   - by move=> na A A' b b' [_ ih1] [_ ih2]; constructor.
@@ -583,23 +576,23 @@ Proof.
   - by move=> f f' a a' [_ ih1] [_ ih2]; constructor.
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs.
     apply: prew_case => /=.
-    + by apply: All2_map_prew hpar _ => x y [_ ih].
+    + by apply: All2_map_both hpar _ => x y [_ ih].
     + by rw hu.
     + by rw hctx.
     + exact: ihr.
     + exact: ihc.
-    + by apply: All2_map_prew hbrs _ => x y [e [_ ih]] /=; rw e.
+    + by apply: All2_map_both hbrs _ => x y [e [_ ih]] /=; rw e.
   - by move=> p c c' [_ ih]; constructor.
   - move=> mfix mfix' idx a; constructor.
-    apply: All2_map_prew a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [|split].
   - move=> mfix mfix' idx a; constructor.
-    apply: All2_map_prew a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [|split].
   - move=> p p' hp; case: hp => [i|f|s|a a' hu [_ ihd] [_ iht] hv] /=.
     1-3: by do 2 constructor.
     do 2 constructor => //=; first by rw hu.
-    all: first [exact: ihd|exact: iht|by apply: All2_map_prew hv _ => x y [_ ih]].
+    all: first [exact: ihd|exact: iht|by apply: All2_map_both hv _ => x y [_ ih]].
 Qed.
 
 Lemma rew1_subst_instance (Σ : global_env) Γ Δ ui t u :
@@ -668,7 +661,7 @@ Proof.
       eapply cmp_global_instance_impl_same_napp; try eapply hu; eauto.
       * now apply eq_universe_subst_instance.
       * now apply compare_universe_subst_instance.
-    + by apply: All2_map_prew a _ => x y [_ ih].
+    + by apply: All2_map_both a _ => x y [_ ih].
   - (* Construct *)
     move=> Γ pb i k u0 u' args args' hu a; rw !subst_instance_mkApps /=.
     apply: cumulx_Construct.
@@ -676,7 +669,7 @@ Proof.
       eapply cmp_global_instance_impl_same_napp; try eapply hu; eauto.
       * now apply eq_universe_subst_instance.
       * now apply compare_universe_subst_instance.
-    + by apply: All2_map_prew a _ => x y [_ ih].
+    + by apply: All2_map_both a _ => x y [_ ih].
   - (* Sort *)
     move=> Γ pb s s' hs; apply: cumulx_Sort.
     exact: (compare_sort_subst_instance pb univs u hv _ _ hs).
@@ -686,7 +679,7 @@ Proof.
     now apply compare_universe_subst_instance.
   - (* Evar *)
     move=> Γ pb e args args' a; apply: cumulx_Evar.
-    by apply: All2_map_prew a _ => x y [_ ih].
+    by apply: All2_map_both a _ => x y [_ ih].
   - (* App *)
     by move=> Γ pb t t' w w' [_ ih1] [_ ih2]; apply: cumulx_App.
   - (* Lambda *)
@@ -699,23 +692,23 @@ Proof.
     move=> Γ pb indn p p' c c' brs brs' [hpar [hu [hctx [_ ihret]]]] [_ ihc] hbrs.
     apply: cumulx_Case => //.
     + split; [|split; [|split]].
-      * by apply: All2_map_prew hpar _ => x y [_ ih].
+      * by apply: All2_map_both hpar _ => x y [_ ih].
       * apply precompose_subst_instance; eapply cmp_universe_instance_impl; last exact: hu.
         now apply compare_universe_subst_instance.
       * exact: hctx.
       * by rw subst_instance_app inst_case_predicate_context_subst_instance in ihret.
-    + apply: All2_map_prew hbrs _ => br br' [e [_ ihb]]; split => //=.
+    + apply: All2_map_both hbrs _ => br br' [e [_ ihb]]; split => //=.
       by rw subst_instance_app inst_case_branch_context_subst_instance in ihb.
   - (* Proj *)
     by move=> Γ pb p c c' [_ ih]; apply: cumulx_Proj.
   - (* Fix *)
     move=> Γ pb mfix mfix' idx a; apply: cumulx_Fix.
-    apply: All2_map_prew a _ => d d' [[_ ih1] [[_ ih2] [er ena]]].
+    apply: All2_map_both a _ => d d' [[_ ih1] [[_ ih2] [er ena]]].
     rw subst_instance_app fix_context_subst_instance in ih2.
     by split; [|split].
   - (* CoFix *)
     move=> Γ pb mfix mfix' idx a; apply: cumulx_CoFix.
-    apply: All2_map_prew a _ => d d' [[_ ih1] [[_ ih2] [er ena]]].
+    apply: All2_map_both a _ => d d' [[_ ih1] [[_ ih2] [er ena]]].
     rw subst_instance_app fix_context_subst_instance in ih2.
     by split; [|split].
   - (* Prim *)
@@ -723,7 +716,7 @@ Proof.
     case: hp => [i|f|s|a a' hu [_ ihd] [_ iht] hvl] /=; try by constructor.
     constructor => //=.
     + exact: (compare_universe_subst_instance Conv _ _ u hv _ _ hu).
-    + by apply: All2_map_prew hvl _ => x y [_ ih].
+    + by apply: All2_map_both hvl _ => x y [_ ih].
   - (* beta *)
     by move=> *; rw /= subst_instance_subst; apply: cumulx_beta.
   - (* zeta *)

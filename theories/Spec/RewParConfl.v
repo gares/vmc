@@ -15,6 +15,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewPar.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -28,14 +29,6 @@ Lemma mkApps_tConst_inj kn ui args kn' ui' args' :
   mkApps (tConst kn ui) args = mkApps (tConst kn' ui') args' ->
   [/\ kn = kn', ui = ui' & args = args'].
 Proof. by move=> h; have [[-> ->] ->] := mkApps_eq_inj h erefl erefl. Qed.
-
-Lemma All2_snoc_inv_l {A B} (P : A -> B -> Type) l x r :
-  All2 P (l ++ [x]) r -> ∑ r' y, [× r = r' ++ [y], All2 P l r' & P x y].
-Proof.
-  move=> /All2_app_inv_l [r1 [r2 [-> [h1 h2]]]].
-  inversion h2 as [|? y ? r3 hxy h3]; subst; inversion h3; subst.
-  by exists r1, y.
-Qed.
 
 Lemma All2_prew_refl (Σ : global_env) l : All2 (prew Σ) l l.
 Proof. by apply: All2_refl => x; exact: prew_refl. Qed.
@@ -65,18 +58,6 @@ Qed.
 
 Definition prew_dia (Σ : global_env) t t1 :=
   forall t2, prew Σ t t2 -> ∑ v, prew Σ t1 v × prew Σ t2 v.
-
-Lemma All2_diamond {A} (Rel : A -> A -> Type) l l1 l2 :
-  All2 (fun x x1 => forall x2, Rel x x2 -> ∑ x3, Rel x1 x3 × Rel x2 x3) l l1 ->
-  All2 Rel l l2 -> ∑ l3, All2 Rel l1 l3 × All2 Rel l2 l3.
-Proof.
-  move=> h; elim: h l2 => [|x x1 l0 l1' hx _ ih] l2 h2.
-  - by inversion h2; exists []; split; constructor.
-  - inversion h2 as [|? x2 ? l2' hx2 hl2]; subst.
-    have [x3 [h13 h23]] := hx _ hx2.
-    have [l3 [h13' h23']] := ih _ hl2.
-    by exists (x3 :: l3); split; constructor.
-Qed.
 
 Lemma prew_dia_All2 (Σ : global_env) l l1 l2 :
   All2 (fun x y => prew Σ x y × prew_dia Σ x y) l l1 -> All2 (prew Σ) l l2 ->
@@ -481,34 +462,6 @@ Proof.
 Qed.
 
 (** ** Confluence *)
-
-Section Diamond.
-Context {A : Type} (Rel : A -> A -> Type).
-Hypothesis dia : forall t t1 t2, Rel t t1 -> Rel t t2 -> ∑ v, Rel t1 v × Rel t2 v.
-
-Lemma diamond_strip t t1 t2 :
-  Rel t t1 -> clos_refl_trans Rel t t2 -> ∑ v, clos_refl_trans Rel t1 v × Rel t2 v.
-Proof.
-  move=> h1 h2; elim: h2 t1 h1 => [x y h|x|x y z _ ih1 _ ih2] t1 h1.
-  - have [v [? ?]] := dia _ _ _ h1 h; by exists v; split => //; apply: rt_step.
-  - by exists t1; split => //; apply: rt_refl.
-  - have [v1 [h1v1 hyv1]] := ih1 _ h1.
-    have [v2 [hv1v2 hzv2]] := ih2 _ hyv1.
-    by exists v2; split => //; apply: rt_trans h1v1 hv1v2.
-Qed.
-
-Lemma diamond_confl t u v :
-  clos_refl_trans Rel t u -> clos_refl_trans Rel t v ->
-  ∑ w, clos_refl_trans Rel u w × clos_refl_trans Rel v w.
-Proof.
-  move=> h; elim: h v => [x y h|x|x y z _ ih1 _ ih2] v hv.
-  - have [w [? ?]] := diamond_strip _ _ _ h hv; by exists w; split => //; apply: rt_step.
-  - by exists v; split => //; apply: rt_refl.
-  - have [w1 [hyw1 hvw1]] := ih1 _ hv.
-    have [w2 [hzw2 hw1w2]] := ih2 _ hyw1.
-    by exists w2; split => //; apply: rt_trans hvw1 hw1w2.
-Qed.
-End Diamond.
 
 (** The rules alone are confluent. *)
 Lemma rews_confluent (HR : rew_rules_ok R) (Σ : global_env) Γ t u v :

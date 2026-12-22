@@ -19,8 +19,10 @@ From MetaRocq.Common Require Import config Primitive Environment.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
      PCUICTyping PCUICReduction PCUICPosition PCUICCases.
 From Equations.Type Require Import Relation Relation_Properties.
-From VMC.Spec Require Import RewRules RewEvar RewPar RewParConfl RewConfluence RewMetaCumulWs EtaDefs EtaBasic EtaPattern
+From VMC.Spec Require Import ConvEta RewRules RewEvar RewPar RewParConfl RewConfluence
+    RewMetaCumulWs EtaDefs EtaBasic EtaPattern
      EtaCommuteView EtaCommuteStr EtaDom EtaCRMin.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".

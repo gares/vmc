@@ -31,6 +31,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewConfluence RewParConfl RewMetaRed EtaDefs EtaBasic
      EtaConfl EtaDom.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -65,15 +66,6 @@ Proof.
 Qed.
 
 (** ** Strengthening: the terms equal to a lifted term are lifted terms *)
-
-Lemma All2_img_all {A B C : Type} (P : A -> Type) (Q : B -> C -> Type) (F : A -> B)
-    (G : C -> C) l l' :
-  All P l -> All2 Q (map F l) l' -> (forall a b, P a -> Q (F a) b -> b = G b) ->
-  l' = map G l'.
-Proof.
-  move=> hP; elim: hP l' => {l} [|a l pa _ ih] l' h hG /=; inversion h; subst => //=.
-  by rw -(hG _ _ pa X) -ih.
-Qed.
 
 Lemma ren_shift k f g u :
   rename (fun x => shiftn k f (shiftn k g x)) u = rename (shiftn k (fun x => f (g x))) u.
@@ -139,14 +131,6 @@ Proof.
     by rw rename_cancel //; exact: unlift_cancel.
 Qed.
 
-Lemma All2_split_mid {A B} (P : A -> B -> Type) l1 x l2 l' :
-  All2 P (l1 ++ x :: l2) l' ->
-  ∑ l1' x' l2', [× l' = l1' ++ x' :: l2', All2 P l1 l1', P x x' & All2 P l2 l2'].
-Proof.
-  move=> /All2_app_inv_l [r1 [r2 [-> [h1 h2]]]]; depelim h2.
-  by do 3 eexists; split; eauto.
-Qed.
-
 (** ** One-step simulations under stacks *)
 
 Section Sim.
@@ -191,7 +175,7 @@ Proof.
   - move=> [[l1 [na b ra|na ty ra]] l2] idx h /=;
       have [m' [-> hm]] := eq_napp_fix_l _ _ _ _ _ _ _ _ h;
       have [l1' [[na' ty' b' ra'] [l2' [-> h1 /= [et [eb [er en]]] h2]]]] :=
-        All2_split_mid _ _ _ _ _ hm.
+        All2_app_cons_inv _ _ _ _ _ hm.
     + have [u1 [r1 e1]] := hQ _ et.
       exists (tFix (l1' ++ {| dname := na'; dtype := u1; dbody := b'; rarg := ra' |} :: l2') idx).
       split; first exact: (HRel (Fix (l1', def_hole_type na' b' ra', l2') idx) _ _ r1).
@@ -206,7 +190,7 @@ Proof.
   - move=> [[l1 [na b ra|na ty ra]] l2] idx h /=;
       have [m' [-> hm]] := eq_napp_cofix_l _ _ _ _ _ _ _ _ h;
       have [l1' [[na' ty' b' ra'] [l2' [-> h1 /= [et [eb [er en]]] h2]]]] :=
-        All2_split_mid _ _ _ _ _ hm.
+        All2_app_cons_inv _ _ _ _ _ hm.
     + have [u1 [r1 e1]] := hQ _ et.
       exists (tCoFix (l1' ++ {| dname := na'; dtype := u1; dbody := b'; rarg := ra' |} :: l2') idx).
       split; first exact: (HRel (CoFix (l1', def_hole_type na' b' ra', l2') idx) _ _ r1).
@@ -219,7 +203,7 @@ Proof.
       have [p' [c' [brs' [-> [hpar [hui [hctx hret]]] hc hb]]]] :=
         eq_napp_case_l _ _ _ _ _ _ _ _ _ _ h;
       case: p' hpar hui hctx hret => pars' ui' ctx' ret' /= hpar hui hctx hret.
-    + have [l1' [x' [l2' [-> h1 hx h2]]]] := All2_split_mid _ _ _ _ _ hpar.
+    + have [l1' [x' [l2' [-> h1 hx h2]]]] := All2_app_cons_inv _ _ _ _ _ hpar.
       have [u1 [r1 e1]] := hQ _ hx.
       exists (tCase ci {| pparams := l1' ++ u1 :: l2'; puinst := ui'; pcontext := ctx';
         preturn := ret' |} c' brs'); split.
@@ -236,7 +220,7 @@ Proof.
     by exists (tCase ci p' u1 brs'); split; [exact: (HRel (Case_discr ci p' brs') _ _ r1)|constructor].
   - move=> ci p c [[l1 [bctx]] l2] h /=.
     have [p' [c' [brs' [-> hp hc hb]]]] := eq_napp_case_l _ _ _ _ _ _ _ _ _ _ h.
-    have [l1' [[bctx' bb'] [l2' [-> h1 /= [ectx eb] h2]]]] := All2_split_mid _ _ _ _ _ hb.
+    have [l1' [[bctx' bb'] [l2' [-> h1 /= [ectx eb] h2]]]] := All2_app_cons_inv _ _ _ _ _ hb.
     have [u1 [r1 e1]] := hQ _ eb.
     exists (tCase ci p' c' (l1' ++ {| bcontext := bctx'; bbody := u1 |} :: l2')); split.
     + exact: (HRel (Case_branch ci p' c' (l1', branch_hole_body bctx', l2')) _ _ r1).
@@ -284,7 +268,7 @@ Proof.
     + by constructor; constructor.
   - move=> l bef aft d ty h; have [p' [-> hp]] := eq_napp_prim_l _ _ _ _ _ _ _ h; depelim hp.
     case: a' e e0 e1 a0 => l' ty' d' v' /= e e0 e1 a0.
-    have [l1' [x' [l2' [-> h1 hx h2]]]] := All2_split_mid _ _ _ _ _ a0.
+    have [l1' [x' [l2' [-> h1 hx h2]]]] := All2_app_cons_inv _ _ _ _ _ a0.
     have [u1 [r1 e2]] := hQ _ hx.
     exists (tPrim (primArray; primArrayModel {| array_universe := l'; array_type := ty';
       array_default := d'; array_value := l1' ++ u1 :: l2' |})); split.

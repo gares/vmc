@@ -21,6 +21,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar RewParConfl EtaDefs EtaBasic.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -99,18 +100,13 @@ End Ind.
 
 (** ** Renaming and lifting *)
 
-Lemma All2_map_peta {A B C D : Type} (P : A -> B -> Type) (Q : C -> D -> Type)
-  (g : A -> C) (h : B -> D) l l' :
-  All2 P l l' -> (forall x y, P x y -> Q (g x) (h y)) -> All2 Q (map g l) (map h l').
-Proof. by move=> a hgh; elim: a => [|x y l0 l0' r _ ih] /=; constructor => //; exact: hgh. Qed.
-
 Lemma onPrims_map_peta (P : term -> term -> Type) g h p p' :
   onPrims P eq p p' -> (forall x y, P x y -> peta (g x) (h y)) ->
   onPrims peta eq (map_prim g p) (map_prim h p').
 Proof.
   case=> [i|f|s|a a' hu hd ht hv] hgh /=; constructor => //=; try exact: hgh.
   all: try by rw hu.
-  all: exact: All2_map_peta hv hgh.
+  all: exact: All2_map_both hv hgh.
 Qed.
 
 Lemma peta_rename f t u : peta t u -> peta (rename f t) (rename f u).
@@ -125,19 +121,19 @@ Proof.
   - by move=> f f' a a' [_ ih1] [_ ih2] g; constructor; [exact: ih1|exact: ih2].
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs f.
     apply: peta_case => /=.
-    + by apply: All2_map_peta hpar _ => x y [_ ih]; exact: ih.
+    + by apply: All2_map_both hpar _ => x y [_ ih]; exact: ih.
     + by rw hu.
     + by [].
     + by rw hctx; exact: ihr.
     + exact: ihc.
-    + apply: All2_map_peta hbrs _ => x y [e [_ ih]] /=; rw e.
+    + apply: All2_map_both hbrs _ => x y [e [_ ih]] /=; rw e.
       by split; [|exact: ih].
   - by move=> p c c' [_ ih] f; constructor; exact: ih.
   - move=> mfix mfix' idx a f; constructor; rw (All2_length a).
-    apply: All2_map_peta a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> mfix mfix' idx a f; constructor; rw (All2_length a).
-    apply: All2_map_peta a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> p p' hp f; constructor.
     by apply: onPrims_map_peta hp _ => x y [_ ih]; exact: ih.
@@ -176,13 +172,6 @@ Proof.
   move=> e; rw -(rename_cancel (lift_renaming 1 0) Nat.pred x) //.
   rw -(rename_cancel (lift_renaming 1 0) Nat.pred y) //.
   by rw -!lift_rename e.
-Qed.
-
-Lemma All2_img {A B C : Type} (P : B -> C -> Type) (F : A -> B) (G : C -> C) l l' :
-  All2 P (map F l) l' -> (forall a b, P (F a) b -> b = G b) -> l' = map G l'.
-Proof.
-  move=> h hG; elim: l l' h => [|a l ih] l' h /=; inversion h; subst => //=.
-  by rw -(hG _ _ X) -ih.
 Qed.
 
 Definition ren_img (x u : term) : Type :=
@@ -684,13 +673,6 @@ Qed.
 
 (** ** Existential variables and scoping *)
 
-Lemma All2_forallb_impl {A B} (P : A -> B -> Type) (p : A -> bool) (q : B -> bool) l l' :
-  All2 P l l' -> (forall x y, P x y -> p x -> q y) -> forallb p l -> forallb q l'.
-Proof.
-  move=> h hpq; elim: h => [|x y l0 l0' r _ ih] //= /andP[h1 h2].
-  by rw (hpq _ _ r h1) ih.
-Qed.
-
 Lemma peta_noevar_proof t u : peta t u -> noevar t -> noevar u.
 Proof.
   move: t u; apply: (peta_rect_all (fun t u => noevar t -> noevar u)) => //=.
@@ -768,10 +750,6 @@ Proof.
   exact: peta_rename.
 Qed.
 
-Lemma All2_forallb_l {A B} (P : A -> B -> Type) (p : A -> bool) l l' :
-  All2 P l l' -> forallb p l -> All2 (fun x y => P x y × p x) l l'.
-Proof. by elim=> [|x y l0 l0' r _ ih] //= /andP[h1 h2]; constructor => //; exact: ih. Qed.
-
 (** On terms without existential variables: [peta] does not reduce under
     [tEvar], so [inst σ] and [inst τ] of an existential variable would not
     be related. *)
@@ -796,27 +774,29 @@ Proof.
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs σ τ hστ
       /andP[/andP[/andP[/andP[hp _] hr] hc] hb].
     apply: peta_case => /=.
-    + apply: All2_map_peta (All2_forallb_l _ _ _ _ hpar hp) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hpar hp) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
     + by rw hu.
     + by [].
     + by rw hctx; apply: ihr => //; exact: peta_up.
     + exact: ihc.
-    + apply: All2_map_peta (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
       by rw e; split; [|apply: ih => //; exact: peta_up].
   - by move=> p c c' [_ ih] σ τ hστ h; constructor; exact: ih.
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
-    apply: All2_map_peta (All2_forallb_l _ _ _ _ a hm) _ => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
+    apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
+      => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
     by split; [exact: ih1|split; [apply: ih2 => //; exact: peta_up|]].
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
-    apply: All2_map_peta (All2_forallb_l _ _ _ _ a hm) _ => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
+    apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
+      => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
     by split; [exact: ih1|split; [apply: ih2 => //; exact: peta_up|]].
   - move=> p p' hp σ τ hστ; case: hp => [i|f|s|a a' hu [_ ihd] [_ iht] hv] /= hn.
     1-3: by do 2 constructor.
     move: hn => /andP[/andP[h1 h2] h3]; do 2 constructor => //=.
     + exact: ihd.
     + exact: iht.
-    + apply: All2_map_peta (All2_forallb_l _ _ _ _ hv h3) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hv h3) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
 Qed.
 

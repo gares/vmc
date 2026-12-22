@@ -68,7 +68,7 @@ Proof.
     case E: (nth_error s (n - #|Δ|)) => [b|].
     + have [b' [E' r]] := All2_nth_error_Some _ _ a E.
       rw E'; apply: redx_weaken0 => //.
-      exact: forallb_nth_error_some hs E.
+      exact: nth_error_forallb E hs.
     + rw (All2_nth_error_None _ a E) (All2_length a); exact: rt_refl.
   - by [].
   - move/andP: hn => [h1 h2]; apply: redx_prod; first exact: IHA.

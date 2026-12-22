@@ -46,6 +46,7 @@ From MetaRocq.Common Require Import config Primitive.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive
      PCUICLiftSubst PCUICUnivSubst PCUICCases PCUICInduction PCUICOnOne
      PCUICReduction.
+From VMC.Util Require Import Lists.
 
 Set Default Goal Selector "!".
 Implicit Types (Σ : global_env) (Γ Δ : context) (t u : term).
@@ -154,30 +155,19 @@ Qed.
 
 (** ** Stability under lifting, substitution and universe instantiation *)
 
-Lemma forallb_map_eq {A} (f : A -> A) (P : A -> Type) (p : A -> bool) l :
-  All P l -> (forall x, P x -> p (f x) = p x) -> forallb p (map f l) = forallb p l.
-Proof. move=> hl hf; rw forallb_map; exact: All_forallb_eq_forallb hl hf. Qed.
-
-Lemma forallb_map_impl {A} (f : A -> A) (P : A -> Type) (p : A -> bool) l :
-  All P l -> (forall x, P x -> p x -> p (f x)) -> forallb p l -> forallb p (map f l).
-Proof.
-  move=> hl hf; elim: hl => [|x l' hx _ IH] //= /andP[px pl].
-  by rw hf // IH.
-Qed.
-
 Lemma prim_free_lift n k t : pf (lift n k t) = pf t.
 Proof.
   induction t in n, k |- * using term_forall_list_ind => //=;
     try by rw ?IHt ?IHt1 ?IHt2 ?IHt3.
-  - exact: forallb_map_eq X _.
+  - exact: All_forallb_map_eq X _.
   - case: X => [hpars [_ hret]].
-    rw /test_predicate /= hret IHt (forallb_map_eq _ _ _ _ hpars) //.
+    rw /test_predicate /= hret IHt (All_forallb_map_eq _ _ _ _ hpars) //.
     congr (_ && _).
-    apply: forallb_map_eq X0 _ => br [_ hb].
+    apply: All_forallb_map_eq X0 _ => br [_ hb].
     by rw /test_branch /= hb.
-  - apply: forallb_map_eq X _ => d [hty hbd].
+  - apply: All_forallb_map_eq X _ => d [hty hbd].
     by rw /test_def /= hty hbd.
-  - apply: forallb_map_eq X _ => d [hty hbd].
+  - apply: All_forallb_map_eq X _ => d [hty hbd].
     by rw /test_def /= hty hbd.
   - prim_case.
 Qed.
@@ -192,17 +182,17 @@ Proof.
            | apply: IHt ].
   - move=> _; case: ifP => _ //; case E: nth_error => [b|] //=.
     rw prim_free_lift; exact: nth_error_forallb E hs.
-  - by apply: forallb_map_impl X _ => x hx; apply: hx.
+  - by apply: All_forallb_map_impl X _ => x hx; apply: hx.
   - case: X => [hpars [_ hret]].
     move=> /andP[/andP[hp hc] hbrs]; move: hp.
     rw /test_predicate /= => /andP[/andP[hpars' hctx] hr].
-    rw hctx IHt // hret // (forallb_map_impl _ _ _ _ hpars) //=.
+    rw hctx IHt // hret // (All_forallb_map_impl _ _ pf pf _ hpars) //=.
     { by move=> x hx; apply: hx. }
-    apply: forallb_map_impl X0 _ hbrs => br [_ hb].
+    apply: All_forallb_map_impl X0 _ hbrs => br [_ hb].
     by rw /test_branch /= => /andP[-> /hb ->].
-  - apply: forallb_map_impl X _ => d [hty hbd].
+  - apply: All_forallb_map_impl X _ => d [hty hbd].
     by rw /test_def /= => /andP[/hty -> /hbd ->].
-  - apply: forallb_map_impl X _ => d [hty hbd].
+  - apply: All_forallb_map_impl X _ => d [hty hbd].
     by rw /test_def /= => /andP[/hty -> /hbd ->].
   - prim_case.
 Qed.
@@ -214,15 +204,15 @@ Lemma prim_free_subst_instance (ui : Instance.t) t : pf (subst_instance ui t) = 
 Proof.
   induction t using term_forall_list_ind => //=;
     try by rw ?IHt ?IHt1 ?IHt2 ?IHt3.
-  - exact: forallb_map_eq X _.
+  - exact: All_forallb_map_eq X _.
   - case: X => [hpars [hctx hret]].
-    rw /test_predicate /= hret IHt (forallb_map_eq _ _ _ _ hpars) //.
+    rw /test_predicate /= hret IHt (All_forallb_map_eq _ _ _ _ hpars) //.
     congr (_ && _).
-    apply: forallb_map_eq X0 _ => br [_ hb].
+    apply: All_forallb_map_eq X0 _ => br [_ hb].
     by rw /test_branch /= hb.
-  - apply: forallb_map_eq X _ => d [hty hbd].
+  - apply: All_forallb_map_eq X _ => d [hty hbd].
     by rw /test_def /= hty hbd.
-  - apply: forallb_map_eq X _ => d [hty hbd].
+  - apply: All_forallb_map_eq X _ => d [hty hbd].
     by rw /test_def /= hty hbd.
   - prim_case.
 Qed.
@@ -338,14 +328,6 @@ Proof.
 Qed.
 
 (** ** Preservation by reduction *)
-
-Lemma OnOne2_forallb {A} (P : A -> A -> Type) (p : A -> bool) l l' :
-  OnOne2 P l l' -> (forall x y, P x y -> p x -> p y) -> forallb p l -> forallb p l'.
-Proof.
-  move=> h hP; elim: h => [x y tl hxy|x tl tl' _ IH] /= /andP[hx htl].
-  - by rw (hP _ _ hxy hx) htl.
-  - by rw hx IH.
-Qed.
 
 Lemma prim_free_red1 Σ Γ t u :
   prim_free_env Σ -> red1 Σ Γ t u -> prim_free_ctx Γ -> pf t -> pf u.

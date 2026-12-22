@@ -29,21 +29,12 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
      BDStrengthening.
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewEvar ConvEtaWeak EtaDefs EtaBasic EtaCommuteView.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
 
 (** ** Frames of lifted terms *)
-
-Lemma map_eq_split {A B} (f : A -> B) l l1 x l2 :
-  map f l = l1 ++ x :: l2 ->
-  ∑ l1' x' l2', [× l = l1' ++ x' :: l2', l1 = map f l1', x = f x' & l2 = map f l2'].
-Proof.
-  elim: l1 l => [|y l1 ih] [|z l] //= [e1 e2].
-  - by exists [], z, l; subst.
-  - have [l1' [x' [l2' [-> -> -> ->]]]] := ih _ e2.
-    by exists (z :: l1'), x', l2'; subst.
-Qed.
 
 Definition get_arr (t : term) : option (array_model term) :=
   match t with

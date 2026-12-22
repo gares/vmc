@@ -21,6 +21,7 @@ From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewMetaCumulWs EtaDefs EtaPostponeGen EtaPostponeGenSimHead
      EtaPostponeGenSubst.
 From VMC.Spec Require EtaCRMin.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -110,7 +111,7 @@ Proof.
   apply: (vr_redx_l Σ _ _ _ _ hred2).
   move: ho1; rw on_free_vars_mkApps => /andP [_ ho1].
   have hs := rpat_fills_open _ _ _ hi0 ho1.
-  have ha' : All2 (vr Σ Δ) (concat xss0) (concat xss) by exact: EtaCRMin.All2_concat_gen.
+  have ha' : All2 (vr Σ Δ) (concat xss0) (concat xss) by exact: All2_concat.
   move: (concat xss0) (concat xss) hs ha' ho2 => s s' hs ha' ho2.
   set Ξ := repeat vdom #|s|.
   have hsub : untyped_subslet Δ s Ξ.

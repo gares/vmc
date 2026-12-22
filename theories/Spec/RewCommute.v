@@ -33,6 +33,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewPar RewParConfl RewEvar.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -41,13 +42,6 @@ Section Commute.
 Context `{R : rew_rules} {cf : checker_flags}.
 
 (** ** Lists and applications *)
-
-Lemma rev_rect' {A} (P : list A -> Type) :
-  P [] -> (forall x l, P l -> P (l ++ [x])) -> forall l, P l.
-Proof.
-  move=> h0 hs l; rw -[l]List.rev_involutive.
-  by elim: (List.rev l) => //= x l' ih; apply: hs.
-Qed.
 
 Lemma mkApps_tConst_eq kn ui kn' ui' l l' :
   mkApps (tConst kn ui) l = mkApps (tConst kn' ui') l' -> [/\ kn = kn', ui = ui' & l = l'].
@@ -73,7 +67,7 @@ Lemma tApp_mkApps_tConst f a kn ui args :
   tApp f a = mkApps (tConst kn ui) args ->
   ∑ args0, (args = args0 ++ [a]) × (f = mkApps (tConst kn ui) args0).
 Proof.
-  elim/(@rev_rect' term): args => // x l _; rw mkApps_app /= => -[-> ->].
+  elim/(@MRList.rev_ind term): args => // x l _; rw mkApps_app /= => -[-> ->].
   by exists l.
 Qed.
 
@@ -103,37 +97,6 @@ Proof.
   - by depelim h'; constructor; [eapply red_trans; eauto|eauto].
 Qed.
 
-(** One step on one list element, the other elements related by a
-    reflexive relation. *)
-Lemma All2_cons_l {A B} {P : A -> B -> Type} x l l2 :
-  All2 P (x :: l) l2 -> ∑ y l', (l2 = y :: l') × P x y × All2 P l l'.
-Proof. by move=> h; depelim h; do 2 eexists; split; [reflexivity|split; eassumption]. Qed.
-
-Lemma OnOne2_commute {A} {Q Pr Rd : A -> A -> Type} (N : A -> bool) {l l1 l2} :
-  OnOne2 Q l l1 -> All2 Pr l l2 -> forallb N l ->
-  (forall x y z, N x -> Q x y -> Pr x z -> ∑ w, Pr y w × Rd z w) ->
-  (forall x, Rd x x) ->
-  ∑ l3, All2 Pr l1 l3 × All2 Rd l2 l3.
-Proof.
-  move=> h; elim: h l2 => {l l1} [x y l hq|x l l' _ ih] l2 h2 /= /andP[hx hl] hstep hrefl.
-  - have [z [l2' [-> [hp hl2]]]] := All2_cons_l _ _ _ h2.
-    have [w [hw1 hw2]] := hstep _ _ _ hx hq hp.
-    exists (w :: l2'); split; constructor => //.
-    by elim: l2' {hl2} => [|a l2' ih]; constructor.
-  - have [z [l2' [-> [hp hl2]]]] := All2_cons_l _ _ _ h2.
-    have [l3 [h1 h3]] := ih _ hl2 hl hstep hrefl.
-    by exists (z :: l3); split; constructor.
-Qed.
-
-Lemma All2_singleton_l {A B} {P : A -> B -> Type} x l :
-  All2 P [x] l -> ∑ y, (l = [y]) × P x y.
-Proof.
-  case: l => [|y [|z l]] h.
-  - by depelim h.
-  - by exists y; split => //; depelim h.
-  - by depelim h; depelim h.
-Qed.
-
 (** ** Symbols *)
 
 Definition no_body (Σ : global_env) kn :=
@@ -154,7 +117,7 @@ Lemma red1_mkApps_tConst (Σ : global_env) Γ kn ui l u :
   no_body Σ kn -> red1 Σ Γ (mkApps (tConst kn ui) l) u ->
   ∑ l', (u = mkApps (tConst kn ui) l') × OnOne2 (red1 Σ Γ) l l'.
 Proof.
-  move=> nb; elim/(@rev_rect' term): l u => [|x l ih] u /=.
+  move=> nb; elim/(@MRList.rev_ind term): l u => [|x l ih] u /=.
   - move E: (tConst kn ui) => t h; case: h E => //.
     + move=> mfix idx args narg fn _ _ /esym E.
       case: (mkApps_fix_tConst _ _ _ _ _ [] E).
@@ -201,10 +164,6 @@ Proof. by apply: on_free_vars_ext; exact: shiftnP_xpredT. Qed.
 
 Lemma fvT_shiftI k t : on_free_vars (shiftnP k xpredT) t -> on_free_vars xpredT t.
 Proof. by rw fvT_shift. Qed.
-
-Lemma forallb_andb2 {A} (f g : A -> bool) l :
-  forallb f l -> forallb g l -> forallb (fun x => f x && g x) l.
-Proof. by elim: l => //= x l ih /andP[-> h1] /andP[-> h2]; exact: ih. Qed.
 
 Lemma ctxT_shift k Δ : on_free_vars_ctx (shiftnP k xpredT) Δ = on_free_vars_ctx xpredT Δ.
 Proof.
@@ -353,10 +312,6 @@ Definition fixrel (Σ : global_env) (d d' : def term) : Type :=
   prew Σ d.(dtype) d'.(dtype) × prew Σ d.(dbody) d'.(dbody) ×
   (d.(dname) = d'.(dname)) × (d.(rarg) = d'.(rarg)).
 
-Lemma All2_forallb_impl {A B} (P : A -> B -> Type) (f : A -> bool) (g : B -> bool) l l' :
-  All2 P l l' -> (forall x y, P x y -> f x -> g y) -> forallb f l -> forallb g l'.
-Proof. by move=> h hfg; elim: h => //= x y l0 l0' hxy _ ih /andP[/(hfg _ _ hxy) -> /ih]. Qed.
-
 Lemma ctxT_fix (HR : rew_rules_ok R) (Σ : global_env) mfix mfix' :
   All2 (fixrel Σ) mfix mfix' ->
   forallb (test_def (on_free_vars xpredT) (on_free_vars (shiftnP #|mfix| xpredT))) mfix ->
@@ -459,7 +414,7 @@ Lemma c_iota Γ ci c u args p brs br :
 Proof.
   move=> hbr hlen /= /andP[/andP[/andP[/andP[hnp _] _] _] hnbrs] _ Γ' t2 _ hΓ
     /prew_tCase_inv [p' [c' [brs' [-> hpar [hu hctx] [hret hc] hbrs]]]].
-  move/andP: (forallb_nth_error_some _ _ _ _ hnbrs hbr) => [hnc hnb].
+  move/andP: (nth_error_forallb hbr hnbrs) => [hnc hnb].
   have [args' [-> hargs]] := prew_mkApps_construct_inv _ _ _ _ _ _ hc.
   have [br' [hbr' [ectx hbody]]] := All2_nth_error_Some _ _ hbrs hbr.
   exists (iota_red ci.(ci_npar) p' args' br'); split.

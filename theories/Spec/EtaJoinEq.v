@@ -21,6 +21,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
      PCUICInduction PCUICPosition PCUICCases PCUICWeakeningEnvTyp PCUICClosed.
 From Equations Require Import Equations.
 From VMC.Spec Require Import ConvEta ConvEtaWeak RewRules RewEvar EtaDefs EtaJoinCongr EtaJoinCmp.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".

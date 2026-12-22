@@ -41,6 +41,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From MetaRocq.PCUIC Require PCUICOnFreeVarsConv.
 From VMC.Spec Require Import RewRules RewEvar RewConfluence RewMetaRed RewMetaInv RewMetaRename
   RewMetaSubst RewMetaCumulWsErase.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -115,15 +116,6 @@ move=> l1o l1 l2 l2' e h1 h2; elim: h2 l1o l1 e h1 => [|x y m m' r _ ih] l1o l1 
   by apply: All2_app => //; constructor.
 Qed.
 
-Lemma All2_mid {A} (P Q1 Q2 : A -> A -> Type) l l' :
-  (forall a a', P a a' -> ∑ b, Q1 a b × Q2 b a') -> All2 P l l' ->
-  ∑ m, All2 Q1 l m × All2 Q2 m l'.
-Proof.
-move=> h; elim=> [|x y l0 l0' r _ [m [h1 h2]]]; first by exists []; split; constructor.
-have [b [hb1 hb2]] := h _ _ r.
-by exists (b :: m); split; constructor.
-Qed.
-
 Lemma redx_fix_congr_gen (isfix : bool) Γ mfix mfix1 idx :
   All2 (fun d d1 => [× dname d = dname d1, rarg d = rarg d1,
       Σ ;;; Γ |- dtype d ⇝x* dtype d1 &
@@ -137,7 +129,7 @@ pose Q1 d b := [× dname b = dname d, dtype b = dtype d, rarg b = rarg d &
 pose Q2 b d1 := [× dname b = dname d1, dbody b = dbody d1, rarg b = rarg d1 &
     @redx R Σ Γ (dtype b) (dtype d1)].
 have [m [a1 a2]] : ∑ m, All2 Q1 mfix m × All2 Q2 m mfix1.
-{ apply: (All2_mid _ _ _ _ _ _ a) => d d1 [e1 e2 h1 h2].
+{ apply: (All2_split _ _ _ _ _ _ a) => d d1 [e1 e2 h1 h2].
   by exists {| dname := dname d; dtype := dtype d; dbody := dbody d1; rarg := rarg d |}. }
 apply: rt_trans.
 - apply: (redx_chain Γ (fun l0 => (if isfix then tFix else tCoFix) l0 idx) _ _ _ _ a1).
@@ -265,17 +257,6 @@ Qed.
 Lemma joinx_compare Γ pb t u :
   compare_term Σ (global_ext_constraints Σ) pb t u -> joinx Γ pb t u.
 Proof. by move=> c; exists t, u; split => //; exact: rt_refl. Qed.
-
-(** Lists of joinable terms, and lists of joinable pairs. *)
-Lemma All2_pairs {A} (P : A -> A -> Type) (Q1 Q2 Q3 : A -> A -> Type) l l' :
-  (forall a a', P a a' -> ∑ b b', [× Q1 a b, Q2 a' b' & Q3 b b']) -> All2 P l l' ->
-  ∑ m m', [× All2 Q1 l m, All2 Q2 l' m' & All2 Q3 m m'].
-Proof.
-move=> h; elim=> [|x y l0 l0' r _ [m [m' [h1 h2 h3]]]].
-- by exists [], []; split; constructor.
-- have [b [b' [hb1 hb2 hb3]]] := h _ _ r.
-  by exists (b :: m), (b' :: m'); split; constructor.
-Qed.
 
 Lemma All2_joinx Γ pb l l' : All2 (joinx Γ pb) l l' ->
   ∑ m m', [× All2 (redx Σ Γ) l m, All2 (redx Σ Γ) l' m' &
@@ -489,24 +470,6 @@ Proof. by rw erase_ctx_length; exact: on_free_vars_erase_evars. Qed.
 Lemma closed_erase Γ : is_closed_context Γ -> is_closed_context (erase_ctx Γ).
 Proof. exact: on_free_vars_ctx_erase_ctx. Qed.
 
-Lemma forallb_All2_both {A} (Q1 Q2 : A -> A -> Type) (p q r : A -> bool) l m l' :
-  All2 Q1 l m -> All2 Q2 m l' -> forallb p l -> forallb q l' ->
-  (forall x y z, Q1 x y -> Q2 y z -> p x -> q z -> r y) -> forallb r m.
-Proof.
-move=> a; elim: a l' => [|x y l0 m0 h1 _ ih] [|z l'] //= a2; inversion a2; subst.
-move=> /andP[hx hl] /andP[hz hl'] h; rw (h _ _ _ h1 X hx hz) /=.
-exact: ih X0 hl hl' h.
-Qed.
-
-Lemma All2_forallb2 {A} (Q : A -> A -> Type) (p q : A -> bool) l l' :
-  All2 Q l l' -> forallb p l -> forallb q l' ->
-  All2 (fun x y => Q x y × p x × q y) l l'.
-Proof.
-elim=> [|x y l0 l0' h _ ih]; first by constructor.
-move=> /= /andP[hx hl] /andP[hy hl'].
-by constructor; [exact: (h, (hx, hy))|exact: ih].
-Qed.
-
 #[local] Abbreviation E := erase_evars.
 
 (** The image of a derivation by the erasure: its intermediate terms have
@@ -598,7 +561,7 @@ move=> h; apply: (cumulSpecx_rect_all Σ (fun Γ pb t u => is_closed_context Γ 
   pose Q2 (b br' : branch term) :=
     (eq_context_upto_names (bcontext b) (bcontext br') × (bbody b = bbody br'))%type.
   have [brs1 [a1 a2]] : ∑ brs1, All2 Q1 brs brs1 × All2 Q2 brs1 brs'.
-  { apply: (All2_mid _ _ _ _ _ _ (All2_forallb2 _ _ _ _ _ hbrs hbrsA hbrsB)).
+  { apply: (All2_split _ _ _ _ _ _ (All2_forallb_lr _ _ _ _ _ hbrs hbrsA hbrsB)).
     move=> br br' [[e [_ ih]] [/andP[hc1 hb1] /andP[_ hb2]]].
     exists {| bcontext := bcontext br; bbody := bbody br' |}; split => //=.
     split => //; split => //; split => //; split => //.

@@ -19,23 +19,12 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules EtaDefs EtaBasic EtaConfl EtaPostponeBase EtaPostponeSpine.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
 
 (** ** Lists *)
-
-Lemma All2_set {A B} (P : A -> B -> Type) (Q : B -> B -> Type) l l' k a x' :
-  All2 P l l' -> nth_error l k = Some a -> P a x' -> (forall y, Q y y) ->
-  (forall x, nth_error l' k = Some x -> Q x x') ->
-  ∑ l'', [× All2 P l l'', All2 Q l' l'' & nth_error l'' k = Some x'].
-Proof.
-  move=> h; elim: h k => [|a0 b0 l0 l0' r rs ih] [|k] //=.
-  - move=> [<-] hp hq hk; exists (x' :: l0'); split => //;
-      constructor => //; [exact: (hk _ erefl)|exact: All2_refl].
-  - move=> e hp hq hk; have [l'' [h1 h2 h3]] := ih k e hp hq hk.
-    by exists (b0 :: l''); split => //; constructor.
-Qed.
 
 (** ** Fixpoints *)
 
