@@ -579,6 +579,7 @@ Every directory of the development has a `README.md` with one line per file.
 
 | Layer | Directory |
 |---|---|
+| Generic lemmas on lists and integers, shared by all layers | [theories/Util/](theories/Util/README.md) |
 | L0: specification extensions | [theories/Spec/](theories/Spec/README.md) |
 | L1: λ-IR, accumulator semantics, conversion | [theories/Lambda/](theories/Lambda/README.md) |
 | L2: abstract machine | [theories/Machine/](theories/Machine/README.md) |
