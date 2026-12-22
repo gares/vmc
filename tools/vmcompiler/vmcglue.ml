@@ -1,0 +1,305 @@
+(* The bytecode compiler of Rocq replaced by the extracted compiler model of
+   VMC (theories/Compile/, extracted to Vmc_compiler by Extract.v).
+
+   [compile env lam stock] compiles the lambda term [lam] (Rocq's
+   [Vmlambda.lambda_of_constr], after [Genlambda.optimize]) with the model:
+   the term is translated to the model's IR (theories/Lambda/Syntax.v),
+   compiled by [Bytegen.compile] and laid out by [Emit.to_memory]; the
+   words and relocations are then given to Rocq's [Vmemitcodes.of_words],
+   which builds the same data as [Vmemitcodes.to_memory]. The translation
+   is the one of the differential tests (tools/difftest/plugin/vmcdiff.ml).
+
+   [stock ()] is Rocq's own compiler. The environment variable
+   VMC_COMPILER chooses what runs:
+   - [model] (the default): the model; Rocq's compiler for the terms
+     outside the model's IR (primitive integers, floats, arrays and strings,
+     universe-polymorphic constants and inductive types, evars, section
+     variables);
+   - [strict]: the model only; a term outside its IR is an error;
+   - [check]: both; any difference between the two results is an error;
+   - [stock]: Rocq's compiler only.
+   With VMC_COMPILER_STATS set to a file, the process appends to it at exit
+   how many terms each compiler compiled, and why the model did not compile
+   the others. *)
+
+module M = Vmc_compiler
+
+exception Outside of string
+
+type mode = Model | Strict | Check | Stock
+
+let mode = lazy (
+  match Sys.getenv_opt "VMC_COMPILER" with
+  | None | Some ("" | "model") -> Model
+  | Some "strict" -> Strict
+  | Some "check" -> Check
+  | Some "stock" -> Stock
+  | Some m -> failwith ("VMC_COMPILER: unknown mode " ^ m ^ " (model, strict, check or stock)"))
+
+(* ------------------------------------------------------------------------ *)
+(* Statistics *)
+
+let n_model = ref 0
+let n_stock = ref 0
+let outside : (string, int ref) Hashtbl.t = Hashtbl.create 17
+
+(* one line per process, appended to the file $VMC_COMPILER_STATS:
+   "model N", "stock N", then "outside N REASON" for each reason *)
+let () =
+  match Sys.getenv_opt "VMC_COMPILER_STATS" with
+  | None | Some "" -> ()
+  | Some file ->
+    at_exit (fun () ->
+        if !n_model + !n_stock > 0 then begin
+          let oc = open_out_gen [Open_append; Open_creat; Open_wronly] 0o644 file in
+          Printf.fprintf oc "model %d\tstock %d%s\n" !n_model !n_stock
+            (Hashtbl.fold (fun r n acc -> Printf.sprintf "%s\toutside %d %s" acc !n r) outside "");
+          close_out oc
+        end)
+
+(* ------------------------------------------------------------------------ *)
+(* Numbers *)
+
+(* The conversions of numbers, for the extraction in use: [nat] and [Z] as
+   inductive types (vmcnum_nat.ml) or as OCaml's [int] (vmcnum_int.ml) *)
+let nat_of_int = Vmcnum.nat_of_int
+let int_of_nat = Vmcnum.int_of_nat
+let int_of_z = Vmcnum.int_of_z
+
+(* ------------------------------------------------------------------------ *)
+(* Rocq's lambda terms -> the model's IR *)
+
+let anon : M.aname = { M.binder_name = M.NAnon; M.binder_relevance = M.Relevant }
+
+(* The inductive types, sorts, constants and structured values of one
+   compilation, numbered by order of appearance: the model only compares
+   them for equality (the sharing of relocations); the glue maps the
+   numbers back to Rocq's objects in the relocations. Equality is the one
+   of Rocq's relocation table ([Vmemitcodes.eq_reloc_info]: user names). *)
+type ctx = {
+  env : Environ.env;
+  mutable inds : Names.inductive list;
+  mutable sorts : (Sorts.t * M.Sort.t) list;
+  mutable consts : Names.Constant.t list;
+  mutable vals : (M.sconst * Vmvalues.structured_values) list;
+}
+
+let index eq ctx_get ctx_set x =
+  let rec find k = function
+    | [] -> ctx_set (ctx_get () @ [x]); k
+    | y :: l -> if eq x y then k else find (k + 1) l in
+  find 0 (ctx_get ())
+
+let ind_index ctx ind =
+  index Names.Ind.UserOrd.equal (fun () -> ctx.inds) (fun l -> ctx.inds <- l) ind
+
+let model_ind ctx ind : M.inductive =
+  { M.inductive_mind = (M.MPfile [], M.String.EmptyString);
+    M.inductive_ind = nat_of_int (ind_index ctx ind) }
+
+let rtbl_of ctx ind =
+  let mib = Environ.lookup_mind (fst ind) ctx.env in
+  mib.Declarations.mind_packets.(snd ind).Declarations.mind_reloc_tbl
+
+(* MetaRocq's byte strings: [Byte.byte] is extracted as a variant with 256
+   constant constructors, in order, i.e. the immediates 0..255. *)
+let bytestring (s : string) : M.String.t =
+  let rec go i = if i >= String.length s then M.String.EmptyString
+    else M.String.String ((Obj.magic (Char.code s.[i]) : M.byte), go (i + 1)) in
+  go 0
+
+let rec string_of_bytestring = function
+  | M.String.EmptyString -> ""
+  | M.String.String (b, s) -> String.make 1 (Char.chr (Obj.magic b : int)) ^ string_of_bytestring s
+
+let model_const ctx c : M.kername =
+  let k = index Names.Constant.UserOrd.equal (fun () -> ctx.consts) (fun l -> ctx.consts <- l) c in
+  (M.MPfile [], bytestring (string_of_int k))
+
+(* Sorts as MetaRocq quotes them: [Set] is [Type] of the level [lzero], a
+   universe is the set of its level expressions (a sorted list, kept
+   canonical with [LevelExprSet.Raw.add]); named levels by their name. *)
+let model_level (l : Univ.Level.t) : M.Level.t =
+  if Univ.Level.is_set l then M.Level.Coq_lzero
+  else match Univ.Level.var_index l with
+    | Some n -> M.Level.Coq_lvar (nat_of_int n)
+    | None -> M.Level.Coq_level (bytestring (Univ.Level.to_string l))
+
+let model_universe (u : Univ.Universe.t) : M.Universe.t =
+  List.fold_left (fun acc (l, k) -> M.LevelExprSet.Raw.add (model_level l, nat_of_int k) acc)
+    [] (Univ.Universe.repr u)
+
+let model_sort ctx (s : Sorts.t) : M.Sort.t =
+  let ms = match s with
+    | Sorts.SProp -> M.Sort.Coq_sSProp
+    | Sorts.Prop -> M.Sort.Coq_sProp
+    | Sorts.Set -> M.Sort.Coq_sType (model_universe Univ.Universe.type0)
+    | Sorts.Type u -> M.Sort.Coq_sType (model_universe u)
+    | Sorts.GSort _ | Sorts.VSort _ -> raise (Outside "sort with a quality variable") in
+  (* two Rocq sorts with the same model sort would share a relocation *)
+  (match List.find_opt (fun (_, ms') -> ms' = ms) ctx.sorts with
+   | Some (s', _) when not (Sorts.equal s s') -> raise (Outside "sorts with the same model sort")
+   | Some _ -> ()
+   | None -> ctx.sorts <- ctx.sorts @ [s, ms]);
+  ms
+
+(* The structured constant of a pre-built block ([Vmlambda.as_value]), with
+   logical tags (Syntax.v's [sconst]): a constructor with tag [t >= 245] is
+   a block of tag 245 whose field 0 is [t - 245] (as [Vmbytegen.nest_block]),
+   un-nested here. *)
+let rec sconst_of (v : Obj.t) : M.sconst =
+  if Obj.is_int v then M.SCint (nat_of_int (Obj.obj v))
+  else if Obj.tag v < Obj.no_scan_tag then
+    let fields = List.init (Obj.size v) (fun i -> Obj.field v i) in
+    let tag, args =
+      match Obj.tag v, fields with
+      | t, f0 :: args when t = Obj.last_non_constant_constructor_tag && Obj.is_int f0 ->
+        t + (Obj.obj f0 : int), args
+      | t, _ when t = Obj.last_non_constant_constructor_tag -> raise (Outside "ill-formed nested block")
+      | t, args -> t, args in
+    M.SCblock (nat_of_int tag, List.map sconst_of args)
+  else raise (Outside "value of a primitive type")
+
+let model_val ctx v =
+  let c = sconst_of (Obj.repr v) in
+  (match List.assoc_opt c ctx.vals with
+   | Some v' when not (Vmvalues.eq_structured_constant (Const_val v) (Const_val v')) ->
+     raise (Outside "values with the same model value")
+   | Some _ -> ()
+   | None -> ctx.vals <- ctx.vals @ [c, v]);
+  c
+
+let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
+  let tm = to_model ctx in
+  let tms a = List.map tm (Array.to_list a) in
+  match Genlambda.node l with
+  | Genlambda.Lrel (_, n) -> M.Lrel (nat_of_int (n - 1))
+  | Genlambda.Llam (ids, body) -> M.Llam (List.map (fun _ -> anon) (Array.to_list ids), tm body)
+  | Genlambda.Lapp (f, args) -> M.Lapp (tm f, tms args)
+  | Genlambda.Lint tag -> M.Lint (nat_of_int tag)
+  | Genlambda.Lmakeblock (_, tag, args) -> M.Lmakeblock (nat_of_int tag, tms args)
+  | Genlambda.Lval v ->
+    (* an immediate in a value is a constant constructor or a primitive
+       integer: only [Vmlambda] knows which *)
+    if not (Vmlambda.lval_constructors_only v) then
+      raise (Outside "value with a primitive integer, float or string");
+    M.Lval (model_val ctx (Vmlambda.get_lval v))
+  | Genlambda.Lcase ((ci, rtbl, _), typ, a, brs) ->
+    let ind = ci.Constr.ci_ind in
+    if rtbl <> rtbl_of ctx ind then raise (Outside "case with a foreign relocation table");
+    let ci' = { M.ci_ind = model_ind ctx ind; M.ci_npar = nat_of_int ci.Constr.ci_npar;
+                M.ci_relevance = M.Relevant } in
+    let pt = tm typ in
+    let brs' = {
+      M.constant_branches = tms brs.Genlambda.constant_branches;
+      M.nonconstant_branches =
+        List.map (fun (ids, b) -> List.map (fun _ -> anon) (Array.to_list ids), tm b)
+          (Array.to_list brs.Genlambda.nonconstant_branches) } in
+    M.Lcase (ci', pt, tm a, brs')
+  | Genlambda.Lsort s -> M.Lsort (model_sort ctx s)
+  | Genlambda.Lind (ind, u) ->
+    if not (UVars.Instance.is_empty u) then raise (Outside "universe-polymorphic inductive type");
+    M.Lind (model_ind ctx ind)
+  | Genlambda.Lprod (dom, codom) -> M.Lprod (tm dom, tm codom)
+  | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
+  | Genlambda.Lvar _ -> raise (Outside "section variable")
+  | Genlambda.Levar _ -> raise (Outside "evar")
+  | Genlambda.Lconst (kn, u) ->
+    if not (UVars.Instance.is_empty u) then raise (Outside "universe-polymorphic constant");
+    M.Lconst (model_const ctx kn)
+  | Genlambda.Lproj (p, c) ->
+    M.Lproj ({ M.proj_ind = model_ind ctx (Names.Projection.Repr.inductive p);
+               M.proj_npars = nat_of_int (Names.Projection.Repr.npars p);
+               M.proj_arg = nat_of_int (Names.Projection.Repr.arg p) }, tm c)
+  | Genlambda.Lprim _ -> raise (Outside "primitive operation")
+  | Genlambda.Lfix ((rec_args, _inds, init), (_names, types, bodies)) ->
+    M.Lfix (nat_of_int init,
+            List.init (Array.length bodies) (fun i ->
+                { M.lf_rarg = nat_of_int rec_args.(i);
+                  M.lf_type = tm types.(i); M.lf_body = tm bodies.(i) }))
+  | Genlambda.Lcofix (init, (_names, types, bodies)) ->
+    M.Lcofix (nat_of_int init,
+              List.init (Array.length bodies) (fun i -> (tm types.(i), tm bodies.(i))))
+  | Genlambda.Lparray _ -> raise (Outside "primitive array")
+  | Genlambda.Luint _ -> raise (Outside "primitive integer")
+  | Genlambda.Lfloat _ -> raise (Outside "primitive float")
+  | Genlambda.Lstring _ -> raise (Outside "primitive string")
+
+(* ------------------------------------------------------------------------ *)
+(* The model's code -> Rocq's [to_patch] *)
+
+let model_compile ctx (lam : M.lambda) =
+  let ge = {
+    M.ge_rtbl = (fun ind ->
+        let ind = List.nth ctx.inds (int_of_nat ind.M.inductive_ind) in
+        List.map (fun (t, a) -> nat_of_int t, nat_of_int a) (Array.to_list (rtbl_of ctx ind)));
+    (* the other fields are read by [Emit.globals] and [Emit.image_segments]
+       only, not by [Bytegen.compile] *)
+    M.ge_sort_key = (fun _ -> nat_of_int 0);
+    M.ge_ind_key = (fun _ -> nat_of_int 0);
+    M.ge_const_key = (fun _ -> nat_of_int 0);
+    M.ge_const_val = (fun _ -> M.Vint Vmcnum.z0);
+    M.ge_link = [];
+    M.ge_makeaccu = nat_of_int 0 } in
+  let cp = M.compile ge lam in
+  let code, relocs = M.to_memory cp.M.cp_segments in
+  let words = Array.of_list (List.map int_of_z code) in
+  (* the word positions of the relocation slots, from the items that
+     [Emit.to_memory] places ([Emit.item_size]) *)
+  let slots =
+    let items = List.concat_map M.emit_code cp.M.cp_segments in
+    let rec go pos acc = function
+      | [] -> List.rev acc
+      | M.Ldef _ :: its -> go pos acc its
+      | M.Slot _ :: its -> go (pos + 1) (pos :: acc) its
+      | (M.Word _ | M.Lref _) :: its -> go (pos + 1) acc its in
+    go 0 [] items in
+  let reloc = function
+    | M.Reloc_annot a ->
+      Vmemitcodes.Reloc_annot
+        { Vmvalues.rtbl = Array.of_list (List.map (fun (t, a) -> int_of_nat t, int_of_nat a) a.M.rtbl);
+          tailcall = a.M.tailcall; max_stack_size = int_of_nat a.M.max_stack_size }
+    | M.Reloc_const (M.Const_b0 t) -> Vmemitcodes.Reloc_const (Vmvalues.Const_b0 (int_of_nat t))
+    | M.Reloc_const (M.Const_sort s) ->
+      Vmemitcodes.Reloc_const (Vmvalues.Const_sort (fst (List.find (fun (_, s') -> s' = s) ctx.sorts)))
+    | M.Reloc_const (M.Const_ind ind) ->
+      Vmemitcodes.Reloc_const (Vmvalues.Const_ind (List.nth ctx.inds (int_of_nat ind.M.inductive_ind)))
+    | M.Reloc_const (M.Const_val c) -> Vmemitcodes.Reloc_const (Vmvalues.Const_val (List.assoc c ctx.vals))
+    | M.Reloc_getglobal (_, kn) ->
+      Vmemitcodes.Reloc_getglobal (List.nth ctx.consts (int_of_string (string_of_bytestring kn))) in
+  let fv = Array.of_list (List.map (fun i -> Vmbytecodes.FVrel (int_of_nat i)) cp.M.cp_fv) in
+  Vmemitcodes.of_words fv words slots (List.map reloc relocs)
+
+(* ------------------------------------------------------------------------ *)
+
+let compile env lam stock =
+  let model () =
+    let ctx = { env; inds = []; sorts = []; consts = []; vals = [] } in
+    model_compile ctx (to_model ctx lam) in
+  match Lazy.force mode with
+  | Stock -> incr n_stock; stock ()
+  | Model ->
+    (match model () with
+     | r -> incr n_model; r
+     | exception Outside why ->
+       incr n_stock;
+       (match Hashtbl.find_opt outside why with
+        | Some n -> incr n | None -> Hashtbl.add outside why (ref 1));
+       stock ())
+  | Strict ->
+    (match model () with
+     | r -> incr n_model; r
+     | exception Outside why -> failwith ("VMC_COMPILER=strict: the term is outside the model: " ^ why))
+  | Check ->
+    let s = stock () in
+    (match model () with
+     | r ->
+       incr n_model;
+       if not (Vmemitcodes.equal_patches r s) then
+         failwith "VMC_COMPILER=check: the model's code differs from Rocq's";
+       r
+     | exception Outside why ->
+       incr n_stock;
+       (match Hashtbl.find_opt outside why with
+        | Some n -> incr n | None -> Hashtbl.add outside why (ref 1));
+       s)

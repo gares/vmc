@@ -1,0 +1,57 @@
+# tools/vmcompiler
+
+This directory replaces the bytecode compiler of Rocq by the compiler that
+VMC proves correct ([theories/Compile/](../../theories/Compile/)), extracted
+to OCaml. The script [scripts/vmbuild.sh](../../scripts/vmbuild.sh) uses it
+for two variants:
+
+- `extracted`: Rocq's own interpreter, with the extracted compiler;
+- `vmc`: the verified interpreter (as `hybrid-regs`), with the extracted
+  compiler.
+
+The proved compiler works on its own data types: the lambda terms of
+[theories/Lambda/Syntax.v](../../theories/Lambda/Syntax.v), with MetaRocq's
+names, and it returns a list of words and a list
+of relocations. Rocq's compiler works on Rocq's lambda terms
+(`Genlambda.lambda`) and returns a compressed byte string with its
+relocations (`Vmemitcodes.to_patch`). A small glue module translates between
+the two. The glue is not proved correct: it is part of the trusted base of
+this build, together with the extraction and its mappings of numbers.
+It makes no compilation decision. It only renames data, and its
+`check` mode compares its result with Rocq's on every term.
+
+Rocq still produces the lambda term (`Vmlambda.lambda_of_constr` and
+`Genlambda.optimize`). Only the step from the lambda term to the bytecode is
+replaced.
+
+| File | Contents |
+|---|---|
+| `Extract.v` | Extracts `Bytegen.compile`, `Emit.to_memory` and `Emit.emit_code` to `vmc_compiler.ml`. Besides `ExtrOcamlBasic`, it loads the Stdlib's `ExtrOcamlNatInt` and `ExtrOcamlZInt`, which map `nat` and `Z` and their operations to OCaml's `int`. These mappings are trusted. |
+| `dune` | The `rocq.extraction` stanza for `Extract.v`. The root `dune build` does not build it; `scripts/vmbuild.sh` does. |
+| `vmcglue.ml` | The glue, copied into Rocq's `kernel/`. `Vmcglue.compile` translates Rocq's lambda term to the model's (as the differential tests do, [../difftest/plugin/vmcdiff.ml](../difftest/plugin/vmcdiff.ml)), runs the extracted compiler, and maps its words and relocations back to Rocq's data with `Vmemitcodes.of_words`. Terms outside the model (primitive integers, floats, arrays and strings, universe polymorphism, evars, section variables) go to Rocq's compiler. |
+| `nat/Extract.v`, `nat/dune` | The same extraction, but `nat` and `Z` stay inductive types. |
+| `RESULTS.md` | The results of the test-suite in `check` mode and of the microbenchmarks. |
+| `vmcnum_int.ml`, `vmcnum_nat.ml` | The conversions between OCaml's `int` and the extracted numbers, one file for each extraction. |
+| `rocq-kernel.patch` | The patch to Rocq's `kernel/`. In `vmlambda.ml`, each pre-built value records whether it is made of constructors only: an immediate in a value is either a constant constructor or a primitive integer, and only `Vmlambda` knows which. In `vmbytegen.ml`, `compile` calls `Vmcglue.compile`, with Rocq's own compiler as the fallback. In `vmemitcodes.ml`, `to_memory` is split so that `of_words` can build the same data from given words, and `equal_patches` compares two results. |
+
+## Modes
+
+The environment variable `VMC_COMPILER` chooses the compiler at run time:
+
+| Value | Behaviour |
+|---|---|
+| `model` (default) | The extracted compiler. Rocq's compiler for the terms outside the model. |
+| `strict` | The extracted compiler only. A term outside the model is an error. |
+| `check` | Both compilers. Any difference in the code or in the relocations is an error. |
+| `stock` | Rocq's compiler only. |
+
+With `VMC_COMPILER_STATS` set to a file name, each Rocq process appends one
+line to that file at exit. The line says how many terms each compiler
+compiled, and why the extracted compiler did not compile the others.
+
+There are two extractions. `Extract.v` maps `nat` and `Z` to OCaml's `int`
+(variants `extracted` and `vmc`). `nat/Extract.v` keeps them as unary and
+binary inductive types, with no trusted mapping (variants `extracted-nat`
+and `vmc-nat`). The glue reads its conversions of numbers from
+`vmcnum_int.ml` or `vmcnum_nat.ml`, copied into Rocq's `kernel/` as
+`vmcnum.ml`.
