@@ -30,6 +30,7 @@
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+From VMC.Util Require Import ListsStd.
 Import ListNotations.
 
 Open Scope Z_scope.
@@ -187,14 +188,10 @@ move=> /andP [Ha Hargs]. case: is_cofix_atom => -[<- <-] /=; last by rw Hcp Ha H
 by rw forallb_app Hσ /= /cb /= Ha Hargs.
 Qed.
 
-Lemma skipn_nth_error (A : Type) (l : list A) n x :
-  nth_error l n = Some x -> skipn n l = x :: skipn (S n) l.
-Proof. elim: n l => [|n IH] [|y l] //=; [by case=> ->|exact: IH]. Qed.
-
 Lemma set_atom_cb σ l a σ' : forallb cb σ -> vb a -> set_atom σ l a = Some σ' -> forallb cb σ'.
 Proof.
 move=> Hσ Ha. rw /set_atom. case E: nth_error => [cl|] // [<-].
-move: Hσ. rw -{1}(firstn_skipn l σ) (skipn_nth_error _ _ _ _ E).
+move: Hσ. rw -{1}(firstn_skipn l σ) (skipn_nth_error_cons _ _ _ E).
 rw !forallb_app /= /cb /= => /andP [-> /andP [/andP [_ ->] ->]]. by rw Ha.
 Qed.
 

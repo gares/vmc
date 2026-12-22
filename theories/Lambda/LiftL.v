@@ -20,7 +20,9 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduct
 From VMC.Lambda Require Import Syntax Translate Otr.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
+From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed.
+From VMC.Util Require Import Lists.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -79,34 +81,22 @@ Proof. by move=> H E; move: (nth_error_forallb E H); case: d {E} => ty bd /= /an
 (** Induction on lambda code, with the nested lists ([Otr.lambda_ind_all]). *)
 Abbreviation lambda_ind' := lambda_ind_all.
 
-Lemma map_id_Forall {A} (f : A -> A) l :
-  Forall (fun x => f x = x) l -> map f l = l.
-Proof. by elim=> //= x l' Hx _ IH; rw Hx IH. Qed.
-
-Lemma Forall_map_id {A} (f : A -> A) l :
-  map f l = l -> Forall (fun x => f x = x) l.
-Proof. elim: l => //= x l IH [Hx /IH]; by constructor. Qed.
-
-Lemma map_fix_Forall {A} (P : A -> Prop) (Q : A -> bool) (f : A -> A) l :
-  Forall (fun x => Q x -> f x = x) l -> forallb Q l -> map f l = l.
-Proof. by elim=> //= x l' Hx _ IH /andP [/Hx -> /IH ->]. Qed.
-
 Lemma liftL_closed n k k' l : closedL k l -> k <= k' -> liftL n k' l = l.
 Proof.
 elim/lambda_ind': l k k' => /=.
 - move=> i k k' /Nat.ltb_spec0 Hi Hk; case: Nat.ltb_spec => //; lia.
 - move=> ids b IH k k' Hb Hk; f_equal; apply: IH Hb _; lia.
 - move=> f args IHf IHa k k' /andP [Hf Ha] Hk; rw (IHf k k') //; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Ha).
+  apply: (map_fix_Forall _ _ _ _ Ha).
   apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
 - by [].
 - move=> tag args IHa k k' Ha Hk; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Ha).
+  apply: (map_fix_Forall _ _ _ _ Ha).
   apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
 - move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs k k' /= /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs] Hk.
   rw (IHpt k k') // (IHsc k k') //.
-  rw (map_fix_Forall (fun _ => True) _ _ _ _ Hcs); first by apply: (Forall_impl IHcs) => x Hx Hc; exact: Hx Hc Hk.
-  rw (map_fix_Forall (fun _ => True) _ _ _ _ Hbs) //.
+  rw (map_fix_Forall _ _ _ _ Hcs); first by apply: (Forall_impl IHcs) => x Hx Hc; exact: Hx Hc Hk.
+  rw (map_fix_Forall _ _ _ _ Hbs) //.
   apply: (Forall_impl IHbs) => -[ids b] /= Hx Hc; rw (Hx (k + #|ids|) (k' + #|ids|)) //; lia.
 - by [].
 - by [].
@@ -114,26 +104,19 @@ elim/lambda_ind': l k k' => /=.
 - move=> na d b IHd IHb k k' /andP [Hd Hb] Hk; rw (IHd k k') // (IHb (S k) (S k')) //; lia.
 - by [].
 - move=> init defs IH k k' Hc Hk; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Hc).
+  apply: (map_fix_Forall _ _ _ _ Hc).
   apply: (Forall_impl IH) => -[r ty bd] /= [Hty Hbd] /andP [H1 H2].
   rw (Hty k k') // (Hbd (k + #|defs|) (k' + #|defs|)) //; lia.
 - by move=> p c IHc k k' Hc Hk; rw (IHc k k').
 - move=> init defs IH k k' Hc Hk; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Hc).
+  apply: (map_fix_Forall _ _ _ _ Hc).
   apply: (Forall_impl IH) => -[ty bd] /= [Hty Hbd] /andP [H1 H2].
   rw (Hty k k') // (Hbd (k + #|defs|) (k' + #|defs|)) //; lia.
 - by [].
 - by [].
 - move=> kn op args IHa k k' Ha Hk; f_equal.
-  apply: (map_fix_Forall (fun _ => True) _ _ _ _ Ha).
+  apply: (map_fix_Forall _ _ _ _ Ha).
   apply: (Forall_impl IHa) => x Hx Hc; exact: Hx Hc Hk.
-Qed.
-
-Lemma forallb_Forall2 {A} (P Q : A -> Prop) (b : A -> bool) l :
-  Forall P l -> Forall Q l -> (forall x, P x -> Q x -> b x) -> forallb b l.
-Proof.
-move=> HP; elim: HP => //= x l' Hx _ IH HQ H; inversion HQ; subst.
-by rw (H x) //= IH.
 Qed.
 
 Lemma closedL_liftL1 k l : liftL 1 k l = l -> closedL k l.
@@ -141,32 +124,32 @@ Proof.
 elim/lambda_ind': l k => /=.
 - move=> i k [] ; case: Nat.ltb_spec => //= H E; lia.
 - by move=> ids b IH k [/IH].
-- move=> f args IHf IHa k [/IHf -> /Forall_map_id Ha] /=.
-  by apply: (forallb_Forall2 _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
+- move=> f args IHf IHa k [/IHf -> /forall_map_id_spec Ha] /=.
+  by apply: (Forall_and_forallb _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
 - by [].
-- move=> tag args IHa k [/Forall_map_id Ha].
-  by apply: (forallb_Forall2 _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
-- move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs k [/IHpt -> /IHsc -> /Forall_map_id Hcs /Forall_map_id Hbs] /=.
+- move=> tag args IHa k [/forall_map_id_spec Ha].
+  by apply: (Forall_and_forallb _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
+- move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs k [/IHpt -> /IHsc -> /forall_map_id_spec Hcs /forall_map_id_spec Hbs] /=.
   apply/andP; split.
-  + by apply: (forallb_Forall2 _ _ _ _ IHcs Hcs) => x H1 H2; apply: H1.
-  + apply: (forallb_Forall2 _ _ _ _ IHbs Hbs) => -[ids b] /= H1 H2; apply: H1.
+  + by apply: (Forall_and_forallb _ _ _ _ IHcs Hcs) => x H1 H2; apply: H1.
+  + apply: (Forall_and_forallb _ _ _ _ IHbs Hbs) => -[ids b] /= H1 H2; apply: H1.
     by case: H2.
 - by [].
 - by [].
 - by move=> d c IHd IHc k [/IHd -> /IHc ->].
 - by move=> na d b IHd IHb k [/IHd -> /IHb ->].
 - by [].
-- move=> init defs IH k [/Forall_map_id Hd].
-  apply: (forallb_Forall2 _ _ _ _ IH Hd) => -[r ty bd] /= [H1 H2] [E1 E2].
+- move=> init defs IH k [/forall_map_id_spec Hd].
+  apply: (Forall_and_forallb _ _ _ _ IH Hd) => -[r ty bd] /= [H1 H2] [E1 E2].
   by rw (H1 _ E1) (H2 _ E2).
 - by move=> p c IHc k [/IHc].
-- move=> init defs IH k [/Forall_map_id Hd].
-  apply: (forallb_Forall2 _ _ _ _ IH Hd) => -[ty bd] /= [H1 H2] [E1 E2].
+- move=> init defs IH k [/forall_map_id_spec Hd].
+  apply: (Forall_and_forallb _ _ _ _ IH Hd) => -[ty bd] /= [H1 H2] [E1 E2].
   by rw (H1 _ E1) (H2 _ E2).
 - by [].
 - by [].
-- move=> kn op args IHa k [/Forall_map_id Ha].
-  by apply: (forallb_Forall2 _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
+- move=> kn op args IHa k [/forall_map_id_spec Ha].
+  by apply: (Forall_and_forallb _ _ _ _ IHa Ha) => x H1 H2; apply: H1.
 Qed.
 
 Lemma liftL_mkLlam n k ids l :
@@ -202,9 +185,9 @@ Lemma liftL_expand_constructor n k tag np a :
 Proof. apply: (liftL_closed _ 0) => //; [exact: closedL_expand_constructor | lia]. Qed.
 
 Lemma opt_list_map_option_map {A B} (f : A -> B) l :
-  opt_list (map (option_map f) l) = option_map (map f) (opt_list l).
+  map_option_out (map (option_map f) l) = option_map (map f) (map_option_out l).
 Proof.
-elim: l => [|[a|] l IH] //=; rw IH; by case: (opt_list l).
+elim: l => [|[a|] l IH] //=; rw IH; by case: (map_option_out l).
 Qed.
 
 Lemma makeblock_lift n k tag np a args :
@@ -222,7 +205,7 @@ Proof.
 rw /lambda_of_construct; case: (lookup_constructor Σ ind c) => [[[mib oib] cdecl]|] //.
 rw length_map; case: ifP => _.
   rw -map_skipn opt_list_map_option_map.
-  case: (opt_list _) => [args|] //=; exact: makeblock_lift.
+  case: (map_option_out _) => [args|] //=; exact: makeblock_lift.
 exact: (makeblock_lift _ _ _ _ _ []).
 Qed.
 
@@ -421,10 +404,10 @@ Lemma lambda_of_const_lift Σ CT n k kn u la :
   option_map (liftL n k) (lambda_of_const Σ CT kn u la).
 Proof.
 rw /lambda_of_const; case: u => [|? ?] //; case: pt_op => [op|].
-  rw opt_list_map_option_map; case: opt_list => [las|] //=.
+  rw opt_list_map_option_map; case: map_option_out => [las|] //=.
   by rw lambda_of_prim_lift.
 case: get_alias => [[kn' mask]|] //.
-rw mask_args_lift opt_list_map_option_map; case: opt_list => [las|] //=.
+rw mask_args_lift opt_list_map_option_map; case: map_option_out => [las|] //=.
 by rw liftL_mkLapp.
 Qed.
 
@@ -435,7 +418,7 @@ Local Abbreviation lot := (lambda_of_term Σ CT).
 Lemma spine_default h la :
   ~~ isApp h -> ~~ isConstruct h -> ~~ isConst h ->
   lambda_of_spine Σ CT h la =
-  match lot h, opt_list la with
+  match lot h, map_option_out la with
   | Some lf, Some las => Some (Lapp lf las)
   | _, _ => None
   end.
@@ -449,7 +432,7 @@ Lemma spine_default_lift n k h la :
 Proof.
 move=> Ha Hc Hk E.
 rw (spine_default h) // spine_default ?E ?opt_list_map_option_map; try by case: h Ha Hc Hk E.
-case: (lot h) => [lf|] //=; by case: (opt_list la).
+case: (lot h) => [lf|] //=; by case: (map_option_out la).
 Qed.
 
 (** The translation commutes with lifting: the translation of a term
@@ -469,7 +452,7 @@ Definition C4 n t := forall k k' T,
 Lemma spine_eta_default d h la :
   ~~ isApp h -> ~~ isConstruct h -> ~~ isConst h ->
   lambda_of_spine_eta Σ CT d h la =
-  match lot h, opt_list la with
+  match lot h, map_option_out la with
   | Some lf, Some las => Some (Lapp (liftL d 0 lf) las)
   | _, _ => None
   end.
@@ -481,7 +464,7 @@ Proof.
 move=> Ha Hc Hk E k d la.
 rw (spine_eta_default d h) // spine_eta_default ?E ?opt_list_map_option_map;
   try by case: h Ha Hc Hk E.
-case: (lot h) => [lf|] //=; case: (opt_list la) => [las|] //=.
+case: (lot h) => [lf|] //=; case: (map_option_out la) => [las|] //=.
 by rw (liftL_liftL n d lf 0 k) //; lia.
 Qed.
 

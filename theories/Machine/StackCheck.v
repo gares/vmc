@@ -108,6 +108,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Spec Require Import PrimOps.
 From VMC.Machine Require Import Opcodes Values Machine Capacity.
+From VMC.Util Require Import ListsStd.
 Import ListNotations.
 
 Open Scope Z_scope.
@@ -640,13 +641,10 @@ apply: (proj1 (Forall_forall _ _) HP). rw -(firstn_skipn (first + 1 - k) (firstn
 apply: in_or_app. by right.
 Qed.
 
-Lemma forallb_nth_error A (f : A -> bool) l n x : forallb f l -> nth_error l n = Some x -> f x.
+#[local] Lemma forallb_nth_error A (f : A -> bool) l n x : forallb f l -> nth_error l n = Some x -> f x.
 Proof. move=> /forallb_forall H E. exact: H _ (nth_error_In _ _ E). Qed.
 
-Lemma forallb_firstn A (f : A -> bool) n l : forallb f l -> forallb f (firstn n l).
-Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
-
-Lemma forallb_skipn A (f : A -> bool) n l : forallb f l -> forallb f (skipn n l).
+#[local] Lemma forallb_skipn A (f : A -> bool) n l : forallb f l -> forallb f (skipn n l).
 Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
 
 (** The words of a cell of the store. *)

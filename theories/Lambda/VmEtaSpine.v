@@ -53,6 +53,7 @@ Import ListNotations.
 
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimRed.
+From VMC.Util Require Import Lists.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -386,13 +387,6 @@ move E: (mkApps (tConst k u1) l1) => h1 H; case: H E => [? ? ? ? ? ? _ _|? ? ? ?
 - by move=> /mkApps_eq_inj [//|//|[-> _] _]; exists u2', l2'.
 Qed.
 
-Lemma Forall2_skipn {A B} (R : A -> B -> Prop) n l l' :
-  Forall2 R l l' -> Forall2 R (skipn n l) (skipn n l').
-Proof.
-move=> H; elim: H n => [|x y l0 l0' Hxy H IH] [|n] /=; try by constructor.
-exact: IH.
-Qed.
-
 (** Scoping of the parts of a match. *)
 Lemma open_case_parts (Γ : context) ci p c brs :
   is_open_term Γ (tCase ci p c brs) ->
@@ -701,7 +695,7 @@ elim: Hsc T1 T2 => {c1 c2}.
     exact: (rmb_typing_wf_local MB Σ (wfΣ := wfΣ) _ _ _ HPT H2).
   split; first by constructor.
   split; first by constructor.
-  exact: (Forall2_at _ _ _ _ _ _ Htys Hn1 Hn2).
+  exact: (Forall2_nth_error _ _ _ Htys Hn1 Hn2).
 - (* cofixpoints: as fixpoints *)
   move=> m1 m2 i Htys _ T1 T2 H1 H2.
   have [d1 [Hg1 Hn1 Hty1 Hbd1 Hwf1 Hc1]] := rmb_inversion_CoFix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT H1.
@@ -713,7 +707,7 @@ elim: Hsc T1 T2 => {c1 c2}.
     exact: (rmb_typing_wf_local MB Σ (wfΣ := wfΣ) _ _ _ HPT H2).
   split; first by constructor.
   split; first by constructor.
-  exact: (Forall2_at _ _ _ _ _ _ Htys Hn1 Hn2).
+  exact: (Forall2_nth_error _ _ _ Htys Hn1 Hn2).
 - (* projections: the types of the projections of eta-convertible
      arguments of eta-convertible applied record types *)
   move=> p c1 c2 Hsc IH T1 T2 H1 H2.

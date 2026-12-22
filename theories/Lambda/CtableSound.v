@@ -25,6 +25,7 @@ From VMC.Lambda  Require Import Syntax Translate Optimize Ctable Otr LiftL Denot
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 From VMC.Spec Require Import PrimOps PrimRed.
+From VMC.Util Require Import Lists.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -200,21 +201,6 @@ Context (Hprim : forall kn op, pt_op kn = Some op -> prim_const_ok CTo kn).
 (** A substitution whose range names only constants that evaluate. *)
 Definition sok (s : sub) : Prop := forall i, ok (s i).
 
-Lemma forallb_map_F {A B} (p : B -> bool) (f : A -> B) (l : list A) :
-  Forall (fun x => p (f x)) l -> forallb p (map f l).
-Proof. by elim=> //= x l' -> _ ->. Qed.
-
-Lemma Forall_forallb {A} (p : A -> bool) l : forallb p l -> Forall (fun x => p x) l.
-Proof. by elim: l => //= x l IH /andP [Hx /IH]; constructor. Qed.
-
-Lemma Forall_forallb_impl {A} (p : A -> bool) (Q : A -> Prop) l :
-  forallb p l -> (forall x, p x -> Q x) -> Forall Q l.
-Proof. by move=> H HQ; apply/Forall_forall => x Hx; apply: HQ; apply: (proj1 (forallb_forall _ _) H). Qed.
-
-Lemma Forall_and_impl {A} (P Q R : A -> Prop) l :
-  Forall P l -> Forall Q l -> (forall x, P x -> Q x -> R x) -> Forall R l.
-Proof. by move=> HP HQ H; elim: HP HQ => // x l' Hx _ IH /Forall_cons_iff [Hq Hl]; constructor; auto. Qed.
-
 Lemma ok_mkLlam ids l : ok (mkLlam ids l) = ok l.
 Proof. by case: ids => // id ids; case: l. Qed.
 
@@ -237,34 +223,34 @@ elim/lambda_ind_all: l => /=.
 - by move=> i k n _; case: (n <=? i).
 - by move=> ids b IH k n Hb; rw ok_mkLlam; apply: IH.
 - move=> f args IHf IHa k n /andP [Hf Ha]; rw ok_mkLapp IHf //=.
-  apply: forallb_map_F; apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _.
+  apply: forallb_map_Forall; apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _.
   by move=> x Hx Hx'; apply: Hx.
 - by [].
-- move=> tag args IHa k n Ha; apply: forallb_map_F.
-  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
+- move=> tag args IHa k n Ha; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 - move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs k n /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs].
   rw IHpt // IHsc //=; apply/andP; split.
-  + apply: forallb_map_F; apply: Forall_and_impl IHcs (Forall_forallb _ _ Hcs) _.
+  + apply: forallb_map_Forall; apply: Forall_and_impl IHcs (proj2 (forallb_Forall _ _) Hcs) _.
     by move=> x Hx Hx'; apply: Hx.
-  + apply: forallb_map_F.
-    apply: Forall_and_impl IHbs (Forall_forallb _ _ Hbs) _ => -[ids b] /= Hx Hx'.
+  + apply: forallb_map_Forall.
+    apply: Forall_and_impl IHbs (proj2 (forallb_Forall _ _) Hbs) _ => -[ids b] /= Hx Hx'.
     exact: Hx.
 - by [].
 - by [].
 - by move=> d c IHd IHc k n /andP [Hd Hc]; rw IHd // IHc.
 - by move=> na d b IHd IHb k n /andP [Hd Hb]; rw IHd // IHb.
 - by [].
-- move=> init defs IH k n Hd; apply: forallb_map_F.
-  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+- move=> init defs IH k n Hd; apply: forallb_map_Forall.
+  apply: Forall_and_impl IH (proj2 (forallb_Forall _ _) Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb.
 - by move=> p c IH k n Hc; apply: IH.
-- move=> init defs IH k n Hd; apply: forallb_map_F.
-  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+- move=> init defs IH k n Hd; apply: forallb_map_Forall.
+  apply: Forall_and_impl IH (proj2 (forallb_Forall _ _) Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb.
 - by [].
 - by [].
-- move=> kn op args IHa k n /andP [-> Ha] /=; apply: forallb_map_F.
-  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
+- move=> kn op args IHa k n /andP [-> Ha] /=; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma sok_sid : sok sid.
@@ -289,17 +275,17 @@ elim/lambda_ind_all: l => /=.
 - by move=> i s Hs _.
 - by move=> ids b IH s Hs Hb; rw ok_mkLlam; apply: IH => //; apply: sok_sliftn.
 - move=> f args IHf IHa s Hs /andP [Hf Ha]; rw ok_mkLapp IHf //=.
-  apply: forallb_map_F; apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _.
+  apply: forallb_map_Forall; apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _.
   by move=> x Hx Hx'; apply: Hx.
 - by [].
-- move=> tag args IHa s Hs Ha; apply: forallb_map_F.
-  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
+- move=> tag args IHa s Hs Ha; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 - move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs s Hs /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs].
   rw IHpt // IHsc //=; apply/andP; split.
-  + apply: forallb_map_F; apply: Forall_and_impl IHcs (Forall_forallb _ _ Hcs) _.
+  + apply: forallb_map_Forall; apply: Forall_and_impl IHcs (proj2 (forallb_Forall _ _) Hcs) _.
     by move=> x Hx Hx'; apply: Hx.
-  + apply: forallb_map_F.
-    apply: Forall_and_impl IHbs (Forall_forallb _ _ Hbs) _ => -[ids b] /= Hx Hx'.
+  + apply: forallb_map_Forall.
+    apply: Forall_and_impl IHbs (proj2 (forallb_Forall _ _) Hbs) _ => -[ids b] /= Hx Hx'.
     by apply: Hx => //; apply: sok_sliftn.
 - by [].
 - by [].
@@ -307,17 +293,17 @@ elim/lambda_ind_all: l => /=.
 - move=> na d b IHd IHb s Hs /andP [Hd Hb]; rw IHd // IHb //.
   exact: sok_slift.
 - by [].
-- move=> init defs IH s Hs Hd; apply: forallb_map_F.
-  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+- move=> init defs IH s Hs Hd; apply: forallb_map_Forall.
+  apply: Forall_and_impl IH (proj2 (forallb_Forall _ _) Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb //; apply: sok_sliftn.
 - by move=> p c IH s Hs Hc; apply: IH.
-- move=> init defs IH s Hs Hd; apply: forallb_map_F.
-  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+- move=> init defs IH s Hs Hd; apply: forallb_map_Forall.
+  apply: Forall_and_impl IH (proj2 (forallb_Forall _ _) Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb //; apply: sok_sliftn.
 - by [].
 - by [].
-- move=> kn op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_F.
-  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
+- move=> kn op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma ok_remove_let l : forall s, sok s -> ok l -> ok (remove_let s l).
@@ -326,17 +312,17 @@ elim/lambda_ind_all: l => /=.
 - by move=> i s Hs _.
 - by move=> ids b IH s Hs Hb; rw ok_mkLlam; apply: IH => //; apply: sok_sliftn.
 - move=> f args IHf IHa s Hs /andP [Hf Ha]; rw ok_mkLapp IHf //=.
-  apply: forallb_map_F; apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _.
+  apply: forallb_map_Forall; apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _.
   by move=> x Hx Hx'; apply: Hx.
 - by [].
-- move=> tag args IHa s Hs Ha; apply: forallb_map_F.
-  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
+- move=> tag args IHa s Hs Ha; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 - move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs s Hs /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs].
   rw IHpt // IHsc //=; apply/andP; split.
-  + apply: forallb_map_F; apply: Forall_and_impl IHcs (Forall_forallb _ _ Hcs) _.
+  + apply: forallb_map_Forall; apply: Forall_and_impl IHcs (proj2 (forallb_Forall _ _) Hcs) _.
     by move=> x Hx Hx'; apply: Hx.
-  + apply: forallb_map_F.
-    apply: Forall_and_impl IHbs (Forall_forallb _ _ Hbs) _ => -[ids b] /= Hx Hx'.
+  + apply: forallb_map_Forall.
+    apply: Forall_and_impl IHbs (proj2 (forallb_Forall _ _) Hbs) _ => -[ids b] /= Hx Hx'.
     by apply: Hx => //; apply: sok_sliftn.
 - by [].
 - by [].
@@ -346,17 +332,17 @@ elim/lambda_ind_all: l => /=.
   case: (_ && _); first by apply: IHb => //; apply: sok_scons.
   by rw /= Hd' IHb //; apply: sok_slift.
 - by [].
-- move=> init defs IH s Hs Hd; apply: forallb_map_F.
-  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+- move=> init defs IH s Hs Hd; apply: forallb_map_Forall.
+  apply: Forall_and_impl IH (proj2 (forallb_Forall _ _) Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb //; apply: sok_sliftn.
 - by move=> p c IH s Hs Hc; apply: IH.
-- move=> init defs IH s Hs Hd; apply: forallb_map_F.
-  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+- move=> init defs IH s Hs Hd; apply: forallb_map_Forall.
+  apply: Forall_and_impl IH (proj2 (forallb_Forall _ _) Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb //; apply: sok_sliftn.
 - by [].
 - by [].
-- move=> kn op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_F.
-  by apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _ => x Hx Hx'; apply: Hx.
+- move=> kn op args IHa s Hs /andP [-> Ha] /=; apply: forallb_map_Forall.
+  by apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _ => x Hx Hx'; apply: Hx.
 Qed.
 
 Lemma ok_lval_pass l : ok l -> ok (lval_pass l).
@@ -365,35 +351,35 @@ elim/lambda_ind_all: l => /=.
 - by [].
 - by move=> ids b IH Hb; apply: IH.
 - move=> f args IHf IHa /andP [Hf Ha]; rw IHf //=.
-  apply: forallb_map_F; apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _.
+  apply: forallb_map_Forall; apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _.
   by move=> x Hx Hx'; apply: Hx.
 - by [].
 - move=> tag args IHa Ha; case: as_value => [c|] //=.
-  apply: forallb_map_F; apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _.
+  apply: forallb_map_Forall; apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _.
   by move=> x Hx Hx'; apply: Hx.
 - move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs].
   rw IHpt // IHsc //=; apply/andP; split.
-  + apply: forallb_map_F; apply: Forall_and_impl IHcs (Forall_forallb _ _ Hcs) _.
+  + apply: forallb_map_Forall; apply: Forall_and_impl IHcs (proj2 (forallb_Forall _ _) Hcs) _.
     by move=> x Hx Hx'; apply: Hx.
-  + apply: forallb_map_F.
-    apply: Forall_and_impl IHbs (Forall_forallb _ _ Hbs) _ => -[ids b] /= Hx Hx'.
+  + apply: forallb_map_Forall.
+    apply: Forall_and_impl IHbs (proj2 (forallb_Forall _ _) Hbs) _ => -[ids b] /= Hx Hx'.
     exact: Hx.
 - by [].
 - by [].
 - by move=> d c IHd IHc /andP [Hd Hc]; rw IHd // IHc.
 - by move=> na d b IHd IHb /andP [Hd Hb]; rw IHd // IHb.
 - by [].
-- move=> init defs IH Hd; apply: forallb_map_F.
-  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+- move=> init defs IH Hd; apply: forallb_map_Forall.
+  apply: Forall_and_impl IH (proj2 (forallb_Forall _ _) Hd) _ => -[r ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb.
 - by move=> p c IH Hc; apply: IH.
-- move=> init defs IH Hd; apply: forallb_map_F.
-  apply: Forall_and_impl IH (Forall_forallb _ _ Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
+- move=> init defs IH Hd; apply: forallb_map_Forall.
+  apply: Forall_and_impl IH (proj2 (forallb_Forall _ _) Hd) _ => -[ty bd] /= [Ht Hb] /andP [Ht' Hb'].
   by rw Ht // Hb.
 - by [].
 - by [].
 - move=> kn op args IHa /andP [-> Ha] /=.
-  apply: forallb_map_F; apply: Forall_and_impl IHa (Forall_forallb _ _ Ha) _.
+  apply: forallb_map_Forall; apply: Forall_and_impl IHa (proj2 (forallb_Forall _ _) Ha) _.
   by move=> x Hx Hx'; apply: Hx.
 Qed.
 
@@ -451,26 +437,26 @@ move=> [IH1 [IH2 IH3]]; split; [|split].
     /= Hl //.
   + by rw ok_mkLlam; apply: IH1 => //; apply: sok_sliftn.
   + by move: Hl => /andP [Hf Ha]; apply: IH2 => //; apply: aok_pair.
-  + by apply: forallb_map_F; apply: (Forall_forallb_impl _ _ _ Hl) => x; apply: IH1.
+  + by apply: forallb_map_Forall; apply: (forallb_Forall' _ _ _ Hl) => x; apply: IH1.
   + move: Hl => /andP [/andP [/andP [Hpt Hsc] Hcs] Hbs].
     rw IH1 // IH1 //=; apply/andP; split.
-    * by apply: forallb_map_F; apply: (Forall_forallb_impl _ _ _ Hcs) => x; apply: IH1.
-    * apply: forallb_map_F.
-      apply: (Forall_forallb_impl _ _ _ Hbs) => -[ids b] /= Hb.
+    * by apply: forallb_map_Forall; apply: (forallb_Forall' _ _ _ Hcs) => x; apply: IH1.
+    * apply: forallb_map_Forall.
+      apply: (forallb_Forall' _ _ _ Hbs) => -[ids b] /= Hb.
       by apply: IH1 => //; apply: sok_sliftn.
   + by move: Hl => /andP [Hd Hc]; rw IH1 // IH1.
   + move: Hl => /andP [Hd Hb]; have Hd' := IH1 _ _ Hs Hd.
     case: can_subst; first by apply: IH1 => //; apply: sok_scons.
     by rw /= Hd' IH1 //; apply: sok_slift.
-  + apply: forallb_map_F.
-    apply: (Forall_forallb_impl _ _ _ Hl) => -[r ty bd] /= /andP [Ht Hb].
+  + apply: forallb_map_Forall.
+    apply: (forallb_Forall' _ _ _ Hl) => -[r ty bd] /= /andP [Ht Hb].
     by rw IH1 // IH1 //; apply: sok_sliftn.
   + by apply: IH1.
-  + apply: forallb_map_F.
-    apply: (Forall_forallb_impl _ _ _ Hl) => -[ty bd] /= /andP [Ht Hb].
+  + apply: forallb_map_Forall.
+    apply: (forallb_Forall' _ _ _ Hl) => -[ty bd] /= /andP [Ht Hb].
     by rw IH1 // IH1 //; apply: sok_sliftn.
   + move: Hl => /andP [-> Ha] /=.
-    by apply: forallb_map_F; apply: (Forall_forallb_impl _ _ _ Ha) => x; apply: IH1.
+    by apply: forallb_map_Forall; apply: (forallb_Forall' _ _ _ Ha) => x; apply: IH1.
 - move=> sf f args Hs Hf Ha.
   have Hdef : ok (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
     by rw ok_mkLapp IH1 //=; apply: ok_map_args Ha => s a; apply: IH1.
@@ -511,11 +497,11 @@ by move/IH.
 Qed.
 
 Lemma opt_list_ok xs las :
-  Forall (fun o => forall l, o = Some l -> ok l) xs -> opt_list xs = Some las -> forallb ok las.
+  Forall (fun o => forall l, o = Some l -> ok l) xs -> map_option_out xs = Some las -> forallb ok las.
 Proof.
 elim: xs las => [|o xs IH] las H /=; first by case=> <-.
 case: o H => [l|] // /Forall_cons_iff [Hl Hxs].
-case E: (opt_list xs) => [ls|] // [<-] /=.
+case E: (map_option_out xs) => [ls|] // [<-] /=.
 by rw (Hl _ erefl) (IH _ Hxs E).
 Qed.
 

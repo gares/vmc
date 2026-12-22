@@ -122,7 +122,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive.
 From Corelib Require Import PrimInt63.
-From VMC.Spec Require Import PrimOps PrimRed.
+From VMC.Spec Require Import PrimOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -153,13 +153,6 @@ Definition cstr_arities (oib : one_inductive_body) : list nat :=
   map cstr_arity (ind_ctors oib).
 
 (** ** Helpers *)
-
-Fixpoint opt_list {A} (l : list (option A)) : option (list A) :=
-  match l with
-  | [] => Some []
-  | Some x :: l => match opt_list l with Some l => Some (x :: l) | None => None end
-  | None :: _ => None
-  end.
 
 Definition is_assumption_context (Γ : context) : bool :=
   forallb (fun d => match decl_body d with None => true | Some _ => false end) Γ.
@@ -211,7 +204,7 @@ Definition lambda_of_construct (ind : inductive) (c : nat)
     let npars := ind_npars mib in
     let tag := ctor_tag (cstr_arities oib) c in
     if npars <? #|largs| then
-      match opt_list (skipn npars largs) with
+      match map_option_out (skipn npars largs) with
       | Some args => makeblock tag 0 (cstr_arity cdecl) args
       | None => None
       end
@@ -297,11 +290,11 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
   match u with
   | [] =>
     match pt_op kn with
-    | Some op => option_map (lambda_of_prim kn op) (opt_list largs)
+    | Some op => option_map (lambda_of_prim kn op) (map_option_out largs)
     | None =>
     match get_alias #|declarations Σ| kn with
     | Some (kn', mask) =>
-      match opt_list (mask_args mask largs) with
+      match map_option_out (mask_args mask largs) with
       | Some las => Some (mkLapp (Lconst kn') las)
       | None => None
       end
@@ -339,12 +332,7 @@ Definition cofix_eta_ok (d : def term) : bool :=
 
 (** ** [Reduction.eta_expand], syntactically
 
-    [rels n] = [[tRel (n-1); ...; tRel 0]]: [eta_args]. *)
-Fixpoint rels (n : nat) : list term :=
-  match n with
-  | 0 => []
-  | S n => tRel n :: rels n
-  end.
+    [rels n] = [[tRel (n-1); ...; tRel 0]] (Spec/ConvEta.v): [eta_args]. *)
 
 (** The binder names of the leading products of [T], and the abstraction
     of [body] over them ([it_mkLambda_or_LetIn body ctxt], [ctxt] being
@@ -388,7 +376,7 @@ Fixpoint spine_eta_gen (n : nat) (f : term) (largs : list (option lambda)) : opt
   | tConstruct ind c _ => lambda_of_construct ind c largs
   | tConst kn u => lambda_of_const kn u largs
   | _ =>
-    match rec f, opt_list largs with
+    match rec f, map_option_out largs with
     | Some lf, Some las => Some (Lapp (liftL n 0 lf) las)
     | _, _ => None
     end
@@ -444,7 +432,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
       | tConstruct ind c _ => lambda_of_construct ind c largs
       | tConst kn u => lambda_of_const kn u largs
       | _ =>
-        match lambda_of_term f, opt_list largs with
+        match lambda_of_term f, map_option_out largs with
         | Some lf, Some las => Some (Lapp lf las)
         | _, _ => None
         end
@@ -522,7 +510,7 @@ Fixpoint lambda_of_spine (f : term) (largs : list (option lambda)) : option lamb
   | tConstruct ind c _ => lambda_of_construct Σ ind c largs
   | tConst kn u => lambda_of_const Σ CT kn u largs
   | _ =>
-    match lot f, opt_list largs with
+    match lot f, map_option_out largs with
     | Some lf, Some las => Some (Lapp lf las)
     | _, _ => None
     end
@@ -630,7 +618,7 @@ Qed.
 Lemma lot_mkApps_other h args :
   ~~ isApp h -> ~~ isConstruct h -> ~~ isConst h -> args <> [] ->
   lot (mkApps h args) =
-  match lot h, opt_list (map lot args) with
+  match lot h, map_option_out (map lot args) with
   | Some lf, Some las => Some (Lapp lf las)
   | _, _ => None
   end.
@@ -644,15 +632,15 @@ Definition isLlam (l : lambda) : bool :=
   match l with Llam _ _ => true | _ => false end.
 
 Lemma opt_list_map_Forall2 {A B} (f : A -> option B) l l' :
-  opt_list (map f l) = Some l' -> Forall2 (fun a b => f a = Some b) l l'.
+  map_option_out (map f l) = Some l' -> Forall2 (fun a b => f a = Some b) l l'.
 Proof.
   elim: l l' => [|a l IH] l' /=; first by case=> <-.
-  case E: (f a) => [b|] //; case E': (opt_list _) => [l''|] // [<-].
+  case E: (f a) => [b|] //; case E': (map_option_out _) => [l''|] // [<-].
   constructor => //; exact: IH.
 Qed.
 
 Lemma Forall2_opt_list_map {A B} (f : A -> option B) l l' :
-  Forall2 (fun a b => f a = Some b) l l' -> opt_list (map f l) = Some l'.
+  Forall2 (fun a b => f a = Some b) l l' -> map_option_out (map f l) = Some l'.
 Proof. by elim=> //= a b l1 l2 -> _ ->. Qed.
 
 Lemma expand_constructor_eq tag k a :
@@ -740,7 +728,7 @@ Inductive lot_spec : term -> lambda -> Prop :=
 | ls_const kn args kn' mask las :
     pt_op kn = None ->
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
-    opt_list (mask_args mask (map lot args)) = Some las ->
+    map_option_out (mask_args mask (map lot args)) = Some las ->
     lot_spec (mkApps (tConst kn []) args) (mkLapp (Lconst kn') las).
 
 Lemma lookup_constructor_inductive ind c mib oib cdecl :
@@ -760,7 +748,7 @@ Proof.
   case E: (lookup_constructor Σ ind c) => [[[mib oib] cdecl]|] //.
   have Hi : ctor_info ind c mib oib cdecl (ctor_tag (cstr_arities oib) c) by [].
   rw length_map; case: Nat.ltb_spec => Hlt.
-  - rw -map_skipn; case Eo: (opt_list _) => [las|] // .
+  - rw -map_skipn; case Eo: (map_option_out _) => [las|] // .
     have Hl := opt_list_map_Forall2 _ _ _ Eo.
     have Hlen : #|las| = #|args| - ind_npars mib.
       by rw -(Forall2_length Hl) length_skipn.
@@ -833,15 +821,15 @@ Proof.
   - case Hk: (isConst h).
     { case: h Hh Hk => // kn u _ _; rw lot_mkApps_const /lambda_of_const.
       case: u => //; case Ep: (pt_op kn) => [op|].
-      * case E: (opt_list _) => [las|] // [<-].
+      * case E: (map_option_out _) => [las|] // [<-].
         by apply: ls_prim => //; apply: opt_list_map_Forall2.
       * case E: (get_alias _ _ _) => [[kn' mask]|] //.
-        by case E': (opt_list _) => // [las] [<-]; exact: ls_const Ep E E'. }
+        by case E': (map_option_out _) => // [las] [<-]; exact: ls_const Ep E E'. }
     case Hc: (isConstruct h).
     + case: h Hh Hc Hk => // ind c u _ _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.
     + rw lot_mkApps_other //; first (by rw Hc); first by rw Hk.
-      case Eh: (lot h) => [lf|] //; case Eo: (opt_list _) => [las|] // [<-].
+      case Eh: (lot h) => [lf|] //; case Eo: (map_option_out _) => [las|] // [<-].
       apply: ls_app => //; first (by rw Hc); first by rw Hk.
       exact: opt_list_map_Forall2.
 Qed.

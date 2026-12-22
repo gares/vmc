@@ -123,6 +123,7 @@ From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Open Scope nat_scope.
@@ -489,9 +490,9 @@ apply: eval_sl_all_mut.
 - move=> ρ n b vs1 vs2 v1 v Hne1 Hn Hne2 Hb IHb Hp IHa H; inversion H; subst;
     try solve [done|lia|len_contra].
   + match goal with E : _ ++ _ = _ ++ _ |- _ =>
-      have [E1 E2] := app_split_len _ _ _ _ E ltac:(congruence) end; subst; exact: IHb.
+      have [E1 E2] := app_inj_length_l _ _ _ _ E ltac:(congruence) end; subst; exact: IHb.
   + match goal with E : _ ++ _ = _ ++ _ |- _ =>
-      have [E1 E2] := app_split_len _ _ _ _ E ltac:(congruence) end; subst.
+      have [E1 E2] := app_inj_length_l _ _ _ _ E ltac:(congruence) end; subst.
     have E := Hde _ _ _ (Ho _ _ _ Hb) _ ltac:(eassumption); subst; exact: IHa.
 - move=> a args vs Hne H; inversion H; subst.
   by match goal with Hf : ~ is_fun _ |- _ => exact (Hf I) end.
@@ -973,7 +974,7 @@ Definition B_eval (n : nat) (ρ : L.env) (t : lambda) : Prop :=
   ~ wrong sl ρ t ->
   forall W1 r sz cont code st st' FV tt s R, wle W W1 ->
     wf_lam #|ρ| t -> compile_lam ge r t sz cont st = (code, st') -> fv_ok st ->
-    prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
+    is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
     cenv_ok r sz tt -> matchk code s R -> env_relW W1 ρ r sz FV R -> store_invW W1 (r_store R) -> npops cont <= sz ->
     (forall k, tail_ret cont = Some k -> k = sz) -> shape_ok cont R ->
     fin n s -> exists v, eval_sl sl ρ t v.
@@ -983,7 +984,7 @@ Definition B_args (n : nat) (ρ : L.env) (ls : list lambda) : Prop :=
   forall W1 r base i c0 code st st' FV tt s R, wle W W1 ->
     forallb (wf_lam #|ρ|) ls -> ls <> [] ->
     args_loop (compile_lam ge r) base i ls c0 st = (code, st') -> fv_ok st ->
-    prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
+    is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
     i + #|ls| - 1 <= base ->
     cenv_ok r (base - (i + #|ls| - 1)) tt -> matchk code s R ->
     env_relW W1 ρ r (base - (i + #|ls| - 1)) FV R -> store_invW W1 (r_store R) ->
@@ -1012,7 +1013,7 @@ Lemma back_makeblock_gen n ρ tag args W1 r sz cont code st st' FV tt s R :
   B_args n ρ args -> ~ wrong_args sl ρ args -> wle W W1 ->
   0 < #|args| -> forallb (wf_lam #|ρ|) args ->
   compile_lam ge r (Lmakeblock tag args) sz cont st = (code, st') -> fv_ok st ->
-  prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
+  is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
   cenv_ok r sz tt -> matchk code s R -> env_relW W1 ρ r sz FV R ->
   store_invW W1 (r_store R) -> fin n s ->
   exists vs, eval_args_sl sl ρ args vs.
@@ -1329,7 +1330,7 @@ Lemma app_prefix_back n ρ f args W1 r d K cf st1 st2 code st3 FV tt s R :
   wf_lam #|ρ| f -> forallb (wf_lam #|ρ|) args -> args <> [] ->
   compile_lam ge r f (d + #|args|) K st1 = (cf, st2) ->
   args_loop (compile_lam ge r) (d + (#|args| - 1)) 0 args (Kpush :: cf) st2 = (code, st3) ->
-  fv_ok st1 -> prefix (rev (fv_rev (cs_fv st3))) FV ->
+  fv_ok st1 -> is_prefix (rev (fv_rev (cs_fv st3))) FV ->
   Funs (cs_funs st3) ->
   cenv_ok r d tt -> matchk code s R -> env_relW W1 ρ r d FV R -> store_invW W1 (r_store R) ->
   ret_drop K = None -> ~~ pop_head K -> fin n s ->
@@ -1509,7 +1510,7 @@ Lemma body_pre W1 N pr b p FVT envv ρ0 vsall wsall extras ra e x rest a σ :
   exists st body st' s' R',
     Dyn.gstar (off:=off) c gd (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a σ) s' /\
     compile_lam ge (fenv N pr) b N [Kreturn N] st = (body, st') /\ fv_ok st /\
-    prefix (rev (fv_rev (cs_fv st'))) FVT /\ Funs (cs_funs st') /\
+    is_prefix (rev (fv_rev (cs_fv st'))) FVT /\ Funs (cs_funs st') /\
     cenv_ok (fenv N pr) N 0 /\ matchk body s' R' /\
     env_relW W1 (List.rev vsall ++ ρ0) (fenv N pr) N FVT R' /\ shape_ok [Kreturn N] R' /\
     r_store R' = σ.
@@ -2162,7 +2163,7 @@ Definition B_eval_ok (n : nat) (ρ : L.env) (t : lambda) : Prop :=
   ~ wrong noslot ρ t ->
   forall W1 r sz cont code st st' FV tt s R, wle W W1 ->
     wf_lam #|ρ| t -> compile_lam ge r t sz cont st = (code, st') -> fv_ok st ->
-    prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
+    is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
     cenv_ok r sz tt -> matchk code s R -> env_relW W1 ρ r sz FV R -> store_invW W1 (r_store R) -> npops cont <= sz ->
     (forall k, tail_ret cont = Some k -> k = sz) -> shape_ok cont R ->
     fin n s -> exists v, eval_ok ρ t v.
@@ -2172,7 +2173,7 @@ Definition B_args_ok (n : nat) (ρ : L.env) (ls : list lambda) : Prop :=
   forall W1 r base i c0 code st st' FV tt s R, wle W W1 ->
     forallb (wf_lam #|ρ|) ls -> ls <> [] ->
     args_loop (compile_lam ge r) base i ls c0 st = (code, st') -> fv_ok st ->
-    prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
+    is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
     i + #|ls| - 1 <= base ->
     cenv_ok r (base - (i + #|ls| - 1)) tt -> matchk code s R ->
     env_relW W1 ρ r (base - (i + #|ls| - 1)) FV R -> store_invW W1 (r_store R) ->
@@ -2224,7 +2225,7 @@ Variable (G : ctable).
 Theorem compile_program_terminates_ext ρ sp a envv x s' c gd lpos W σ :
   wf_lam #|ρ| lam -> ~ wrong G noslot ρ lam ->
   let P := compile_program ge lam in
-  prefix (pg_code P) c -> prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
   (forall l, In l (prog_labels ge lam) -> lpos l = prog_lpos ge lam l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->

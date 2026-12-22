@@ -92,8 +92,11 @@ From VMC.Lambda Require Import Syntax Translate Eval Otr OtrInst Ctable Canonica
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 From MetaRocq.PCUIC Require Import PCUICPosition.
+From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Spec Require RewTypingInv.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Arith.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -208,7 +211,7 @@ Local Abbreviation lot := (lambda_of_term Σ CT).
 Lemma map_lot_rels n : map lot (rels n) = map Some (Lrels n).
 Proof. by elim: n => //= n ->. Qed.
 
-Lemma opt_list_map_Some {A} (l : list A) : opt_list (map Some l) = Some l.
+Lemma opt_list_map_Some {A} (l : list A) : map_option_out (map Some l) = Some l.
 Proof. by elim: l => //= a l ->. Qed.
 
 Lemma lot_ctor_full ind c u mib oib cdecl tag args :
@@ -284,12 +287,6 @@ case: ifP => // _; case E: (lambda_of_branches _ _ _) => [[cs' bs']|] //.
 have H := IH _ _ _ _ E.
 case: (cstr_arity cd =? 0) => -[<- <-]; constructor; rw /=; auto.
 all: by elim: H => [|x l Hx _ IHl]; constructor => //=; case: Hx; auto.
-Qed.
-
-Lemma Forall2_map_Some {A B} (f : A -> option B) l l' :
-  map f l = map Some l' -> Forall2 (fun a b => f a = Some b) l l'.
-Proof.
-elim: l l' => [|a l IH] [|b l'] //= [E1 E2]; constructor => //; exact: IH.
 Qed.
 
 (** [lambda_of_term] gives code for the term it translates: [lot_otr], in
@@ -519,13 +516,6 @@ Qed.
 
 (** ** Fixpoints *)
 
-(** The first [n] elements of related lists are related. *)
-Lemma Forall2_firstn {A B} (R : A -> B -> Prop) n l l' :
-  Forall2 R l l' -> Forall2 R (firstn n l) (firstn n l').
-Proof.
-move=> H; elim: H n => [|x y l1 l2 Hxy _ IH] [|n] /=; constructor => //; exact: IH.
-Qed.
-
 Lemma isConstruct_app_ctor ind c u l : isConstruct_app (mkApps (tConstruct ind c u) l).
 Proof. by rw /isConstruct_app decompose_app_mkApps. Qed.
 
@@ -629,7 +619,7 @@ Definition dargs (D : nat -> bool) (vs : list value) (ts : list term) : Prop :=
 Lemma dargs_Forall2 vs ts : Forall2 denote vs ts -> dargs (fun _ => false) vs ts.
 Proof.
 move=> H; split; first exact: Forall2_length H.
-by move=> i v t Hv Ht; exact: Forall2_nth2 H Hv Ht.
+by move=> i v t Hv Ht; exact: Forall2_nth_error H Hv Ht.
 Qed.
 
 Lemma dargs_nodead D vs ts : dargs D vs ts -> (forall i, i < #|vs| -> D i = false) ->
@@ -689,9 +679,6 @@ Qed.
 Definition junk_sub (D : nat -> bool) (k : nat) (ts : list term) (w : nat) (j : nat) : term :=
   if (j <? k) && D (k - 1 - j) then lift0 w (nth (k - 1 - j) ts (tRel 0)) else tRel j.
 
-Lemma nth_of_error {A} (l : list A) n x d : nth_error l n = Some x -> nth n l d = x.
-Proof. by elim: l n => [|a l IH] [|n] //=; [case|exact: IH]. Qed.
-
 Lemma inst_lift0_consn_ids l u : inst (l ⋅n ids) (lift0 #|l| u) = u.
 Proof.
 rw lift0_inst inst_assoc (inst_ext _ ids) ?subst_ids //.
@@ -717,7 +704,7 @@ case: (Nat.ltb_spec j k) => Hj /=.
   have [t Et] : exists t, nth_error ts (k - 1 - j) = Some t.
     by case E: (nth_error ts (k - 1 - j)) => [t|]; [exists t|move/nth_error_None: E; lia].
   case ED: (D (k - 1 - j)) => /=.
-  + rw -Hl inst_lift0_consn_ids (nth_of_error _ _ _ _ Et) /subst_consn.
+  + rw -Hl inst_lift0_consn_ids (nth_error_nth _ _ _ Et) /subst_consn.
     by rw nth_error_app1 ?List.length_rev ?Hk // Hn Et.
   + rw /subst_consn !nth_error_app1 ?List.length_rev ?length_dsubst ?Hk //.
     by rw Hnd Hn nth_error_dsubst Et /= ED.
@@ -881,7 +868,7 @@ Qed.
 Lemma margs_of_Forall2 Σ m args las : Forall2 (otr Σ) args las -> margs Σ m args las.
 Proof.
 move=> H; split; first exact: Forall2_length H.
-by move=> i a l Ha Hl; left; exact: Forall2_nth2 H Ha Hl.
+by move=> i a l Ha Hl; left; exact: Forall2_nth_error H Ha Hl.
 Qed.
 
 Lemma mask_keep_nil i : mask_keep [] i = true.
@@ -941,14 +928,14 @@ Proof. by move=> [/lookup_constructor_inductive [-> ->] ->]. Qed.
 Lemma ctor_tag_int_tag ars c :
   (Z.of_nat #|ars| < 2 ^ 62)%Z -> int_tag (tag_int (ctor_tag ars c)) = ctor_tag ars c.
 Proof using.
-move=> h; apply: int_tag_tag_int; apply: lt_2_62_wB.
+move=> h; apply: int_tag_tag_int; apply: Util.Arith.lt_2_62_wB.
 by have := ctor_tag_le ars c; lia.
 Qed.
 
 Lemma ctor_info_int_tag ind c mib oib cdecl tag :
   ctor_info Σ ind c mib oib cdecl tag -> int_tag (tag_int tag) = tag.
 Proof using CB.
-by move=> /ctor_info_bounded h; apply: int_tag_tag_int; apply: lt_2_62_wB.
+by move=> /ctor_info_bounded h; apply: int_tag_tag_int; apply: Util.Arith.lt_2_62_wB.
 Qed.
 
 (** A substitutive reduction step of the source keeps it well typed. *)
@@ -963,14 +950,6 @@ Qed.
 Lemma red_sq_trans a b c :
   ∥ Σ ;;; Γ |- a ⇝* b ∥ -> ∥ Σ ;;; Γ |- b ⇝* c ∥ -> ∥ Σ ;;; Γ |- a ⇝* c ∥.
 Proof. by move=> [H1] [H2]; constructor; apply: red_trans H1 H2. Qed.
-
-Lemma nth_error_Forall2_l {A B} (R : A -> B -> Prop) l l' n a :
-  Forall2 R l l' -> nth_error l n = Some a -> exists b, nth_error l' n = Some b /\ R a b.
-Proof.
-move=> H; elim: H n => [|x y l1 l2 Hxy _ IH] [|n] //=.
-- by move=> [<-]; exists y.
-- exact: IH.
-Qed.
 
 (** Unfolding a fixpoint applied to a constructor in its recursive
     argument ([red_fix]): the term it denotes reduces to the body of the
@@ -1249,9 +1228,6 @@ rw Eop -Hlen in Hsp'.
 exact: prim_spine_args _ _ _ _ _ _ _ (ex_intro _ kn (ex_intro _ op Hop)) Hk hRk Hsp' Hr Hd.
 Qed.
 
-Lemma nth_zeros c l : Forall (fun a => a = 0) l -> nth c l 0 = 0.
-Proof. by move=> H; elim: H c => [|a l' -> _ IH] [|c] //=; case: c. Qed.
-
 Lemma count_const_zeros c l :
   Forall (fun a => a = 0) l -> c <= #|l| -> count_const (firstn c l) = c.
 Proof.
@@ -1457,7 +1433,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
     move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
     rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
@@ -1484,7 +1460,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
       branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
     move: Hnth; rw /= Htag Hbs => -[_ ?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1593,7 +1569,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
     move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
     rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
@@ -1622,7 +1598,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
       branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
     move: Hnth; rw /= Htag Hbs => -[_ ?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ).
       by apply: Forall2_app => //; apply: Forall2_rev.

@@ -70,14 +70,12 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction.
-From VMC.Spec Require Import PrimOps PrimRed.
+From VMC.Spec Require Import PrimOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax Translate Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 Local Open Scope sigma_scope.
-
-Lemma length_rels n : #|rels n| = n.
-Proof. by elim: n => //= n ->. Qed.
 
 Lemma rels_add p q : rels (p + q) = map (lift0 q) (rels p) ++ rels q.
 Proof. by elim: p => //= p ->; rw Nat.add_comm. Qed.
@@ -437,14 +435,6 @@ move=> H; remember (Lapp f ls) as l eqn:E; induction H; try discriminate.
 - case: E => <- <-; left; exists h, args; split => //; exact: sred_refl.
 - case: E => <- <-; right; exists kn, kn', m, lb, args; split; first exact: sred_refl.
   by do 4 (split => //).
-Qed.
-
-Lemma Forall2_of_nth {A B} (R : A -> B -> Prop) l1 l2 :
-  #|l1| = #|l2| -> (forall i a b, nth_error l1 i = Some a -> nth_error l2 i = Some b -> R a b) ->
-  Forall2 R l1 l2.
-Proof.
-elim: l1 l2 => [|a l1 IH] [|b l2] //= [Hlen] H; constructor; first exact: (H 0).
-by apply: IH => // i; exact: (H (S i)).
 Qed.
 
 (** A masked application with no dummy argument is an application. *)

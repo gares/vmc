@@ -37,6 +37,7 @@ From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Open Scope nat_scope.
@@ -145,14 +146,6 @@ Definition need (l : bytecodes) : nat :=
   | _ => S (2 * #|l|)
   end.
 
-Lemma list_len_ind {A} (P : list A -> Prop) :
-  (forall l, (forall l', #|l'| < #|l| -> P l') -> P l) -> forall l, P l.
-Proof.
-move=> H l; have [n Hn] : exists n, #|l| < n by exists (S #|l|).
-elim: n l Hn => [|n IH] l Hl; first lia.
-by apply: H => l' Hl'; apply: IH; lia.
-Qed.
-
 Lemma push_acc_chain_suffix n c nb :
   let '(nb', c') := push_acc_chain n c nb in
   nb <= nb' /\ c = concat (repeat [Kpush; Kacc n] (nb' - nb)) ++ c'.
@@ -186,9 +179,6 @@ case: (push_envacc_chain n c (S nb)) => nb' c' /= [Hle [Hmax ->]]; split; first 
 split; first lia.
 by have -> : nb' - nb = S (nb' - S nb) by lia.
 Qed.
-
-Lemma length_concat_app {A} (l : list (list A)) c : #|c| <= #|concat l ++ c|.
-Proof. rw length_app; lia. Qed.
 
 (** The code after a window is a suffix of the code (except for the
     [Kpushfields 1] rule, which continues on [Kpush :: c]). *)
@@ -742,13 +732,6 @@ Proof. by move=> H; rw /nth_val nth_error_app2. Qed.
 Lemma nth_val_nth_error sp n v : nth_val sp n = Some v -> nth_error sp n = Some (SVal v).
 Proof. by rw /nth_val; case: nth_error => // [[w| |]] // [->]. Qed.
 
-Lemma app_eq_r {A} (W rest : list A) : W ++ rest = rest -> W = [].
-Proof. by move=> /(f_equal (@length _)); rw length_app; case: W => //= *; lia. Qed.
-
-Lemma concat_repeat_S {A} (x : list A) j :
-  concat (repeat x (S j)) = concat (repeat x j) ++ x.
-Proof. by rw (_ : S j = j + 1) ?repeat_app ?concat_app /= ?app_nil_r //; lia. Qed.
-
 Lemma sexec_rep_acc n j R R' :
   sexec (concat (repeat [Kpush; Kacc n] (S j))) R = Some R' ->
   pushaccmany_fill n j (SVal (r_accu R) :: r_sp R) = Some (r_sp R') /\
@@ -763,10 +746,6 @@ elim: j R' => [|j IH] R'.
   rw /=; case Hv': nth_val => [v|] //= [<-] /=.
   by rw Hf /= (nth_val_nth_error _ _ _ Hv) Hv'.
 Qed.
-
-Lemma skipn_nth_cons {A} (l : list A) k x :
-  nth_error l k = Some x -> skipn k l = x :: skipn (S k) l.
-Proof. elim: l k => [|y l IH] [|k] //=; [by case=> ->|exact: IH]. Qed.
 
 (** The words the fused [Kpush; Kacc n] pairs read below the pushed ones
     are values: those PUSHACCMANY copies ([StackCheck.pam_ok]). *)
@@ -786,7 +765,7 @@ elim: j R' => [|j IH] R'.
   + move: Hv. rw Esp /nth_val nth_error_app2; first lia.
     rw Hl (_ : n - j = S (n - S j)); first lia.
     cbn [nth_error]. case Ei: (nth_error (r_sp R) (n - S j)) => [[v| |]|] // _.
-    rw (skipn_nth_cons _ _ (SVal v)).
+    rw (skipn_nth_error_cons _ _ (SVal v)).
       by rw List.nth_error_firstn; case: Nat.ltb_spec => //; lia.
     rw (_ : S (n - S j) = n - j); first lia.
     constructor; [by exists v|exact: Hprev].
@@ -822,12 +801,6 @@ Qed.
 Local Arguments op : simpl never.
 Local Arguments Z.add : simpl never.
 Local Arguments Z.sub : simpl never.
-
-Lemma cons_neq {A} (x : A) l : x :: l <> l.
-Proof. by move=> /(f_equal (@length _)) /=; lia. Qed.
-
-Lemma app_cons_neq {A} (W : list A) x l : W ++ x :: l <> l.
-Proof. by move=> /(f_equal (@length _)); rw length_app /=; lia. Qed.
 
 Lemma regs_eta R : R = mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R) (r_store R).
 Proof. by case: R. Qed.

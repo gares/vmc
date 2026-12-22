@@ -56,6 +56,7 @@ Import ListNotations.
 
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimRed.
+From VMC.Util Require Import Lists.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -252,17 +253,6 @@ exact: Forall2_rev.
 Qed.
 
 (** ** [case_bodies_meta] *)
-
-Lemma All2i_zip {A B C} (R1 : nat -> A -> B -> Type) (R2 : nat -> A -> C -> Type)
-    (Q : B -> Type) (P : B -> C -> Prop) n l a b :
-  All2i R1 n l a -> All2i R2 n l b -> All Q a ->
-  (forall i x y z, R1 i x y -> R2 i x z -> Q y -> P y z) -> Forall2 P a b.
-Proof.
-move=> H1; elim: H1 b => [n0|n0 x y l' a' Hxy _ IH] b H2 HQ HP.
-- by inversion H2; constructor.
-- inversion H2 as [|? ? z ? b' Hxz H2']; subst; inversion HQ as [|? ? Hy HQ']; subst.
-  by constructor; [exact: HP _ _ _ _ Hxy b' Hy | exact: IH Hxz HQ' HP].
-Qed.
 
 Context (Hmono : mono_inds Σ) (Hinv : eta_inv_p Σ).
 (** The table of primitive operations is well formed (Spec/PrimRed.v), and

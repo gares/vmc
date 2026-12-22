@@ -69,7 +69,7 @@ Definition get_value (l : lambda) : option sconst :=
 
 (** [Vmlambda.as_value]: [Some] if all the arguments are values. *)
 Definition as_value (tag : nat) (args : list lambda) : option sconst :=
-  match opt_list (map get_value args) with
+  match map_option_out (map get_value args) with
   | Some cs => Some (SCblock tag cs)
   | None => None
   end.

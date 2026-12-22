@@ -38,8 +38,10 @@ From VMC.Machine Require Import Values Machine.
 From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect.
+From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Section Typed.
@@ -188,7 +190,7 @@ Proof.
     have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
     move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
     rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
@@ -219,7 +221,7 @@ Proof.
     have Hok : #|ids| = #|vs|.
       by rw -Hids List.length_rev length_map Hlen Ha.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -316,7 +318,7 @@ Proof.
     have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
     move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
     rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
@@ -349,7 +351,7 @@ Proof.
     have Hok : #|ids| = #|vs|.
       by rw -Hids List.length_rev length_map Hlen Ha.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ).
       by apply: Forall2_app => //; apply: Forall2_rev.

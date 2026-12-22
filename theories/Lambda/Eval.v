@@ -224,9 +224,6 @@ move=> h; rw /int_tag /tag_int Uint63.of_Z_spec Z.mod_small ?Nat2Z.id //.
 split; [exact: Nat2Z.is_nonneg|exact: h].
 Qed.
 
-Lemma lt_2_62_wB t : (Z.of_nat t < 2 ^ 62)%Z -> (Z.of_nat t < Uint63.wB)%Z.
-Proof. by move=> h; apply: (Z.lt_trans _ _ _ h); vm_compute. Qed.
-
 Lemma tag_int_inj t1 t2 : (Z.of_nat t1 < Uint63.wB)%Z -> (Z.of_nat t2 < Uint63.wB)%Z ->
   tag_int t1 = tag_int t2 -> t1 = t2.
 Proof. by move=> h1 h2 e; rw -(int_tag_tag_int _ h1) -(int_tag_tag_int _ h2) e. Qed.

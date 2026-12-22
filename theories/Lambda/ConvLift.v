@@ -36,7 +36,9 @@ From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote Optimize 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 From MetaRocq.PCUIC Require Import PCUICPosition.
+From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+From VMC.Util Require Import Lists.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -119,10 +121,6 @@ Proof. by case: r => [i|[]|[]|[]|[]]. Qed.
 
 Lemma is_imm_ren f v : is_imm (ren_val f v) = is_imm v.
 Proof. by case: v. Qed.
-
-Lemma map_rev_app (f : value -> value) vs ρ :
-  map f (List.rev vs ++ ρ) = List.rev (map f vs) ++ map f ρ.
-Proof. by rw map_app map_rev. Qed.
 
 Lemma ren_sconst f c : ren_val f (value_of_sconst c) = value_of_sconst c.
 Proof.
@@ -289,14 +287,6 @@ with atom_codeok (a : atom) : bool :=
   | Aproj _ acc => codeok acc
   | Arel _ | Asort _ | Aind _ | Aconst _ => true
   end.
-
-Lemma forallb_map_eq {A} (p : A -> bool) (h : A -> A) l :
-  Forall (fun x => p (h x) = p x) l -> forallb p (map h l) = forallb p l.
-Proof. by elim=> //= x l' -> _ ->. Qed.
-
-Lemma forallb_impl_Forall {A} (p q : A -> bool) l :
-  Forall (fun x => p x -> q x) l -> forallb p l -> forallb q l.
-Proof. by elim=> //= x l' Hx _ IH /andP [/Hx -> /IH]. Qed.
 
 Lemma codeok_ren_all f :
   (forall v, codeok (ren_val f v) = codeok v) /\
@@ -527,14 +517,8 @@ Qed.
 Lemma codeok_sconst c : codeok (value_of_sconst c).
 Proof.
 elim/sconst_ind_all: c => //= tag args IH.
-by rw forallb_map; apply: (forallb_Forall2 _ _ _ _ IH IH) => x H _.
+by rw forallb_map; apply: (Forall_and_forallb _ _ _ _ IH IH) => x H _.
 Qed.
-
-Lemma forallb_firstn {A} (p : A -> bool) n l : forallb p l -> forallb p (firstn n l).
-Proof. by elim: l n => [|x l IH] [|n] //= /andP [-> H]; apply: IH. Qed.
-
-Lemma forallb_skipn {A} (p : A -> bool) n l : forallb p l -> forallb p (skipn n l).
-Proof. by elim: l n => [|x l IH] [|n] //= /andP [_ H]; apply: IH. Qed.
 
 Lemma length_fix_vals ρ defs n : #|fix_vals ρ defs n| = n.
 Proof. by elim: n => //= n ->. Qed.
@@ -909,7 +893,7 @@ apply: eval_apply_mut.
   have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
   move: (Hnth); rw Eit /= Htag Hcs => -[?]; subst lb.
   move: Hlb; rw nth_error_map => Hlb.
-  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
   move: Hlb; rw Hlb' => -[?]; subst lb'.
   have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
   rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
@@ -936,7 +920,7 @@ apply: eval_apply_mut.
     branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
   move: (Hnth); rw /= Htag Hbs => -[Eids ?]; subst lb.
   move: Hlb; rw nth_error_map => Hlb.
-  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
   move: Hlb; rw Hlb' => -[?]; subst lb'.
   have Hρ' : Forall2 (denote Σ) (List.rev vs ++ ρ) (List.rev ts ++ σ).
     by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1011,7 +995,7 @@ apply: eval_apply_mut.
   have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
   move: (Hnth); rw Eit /= Htag Hcs => -[?]; subst lb.
   move: Hlb; rw nth_error_map => Hlb.
-  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
   move: Hlb; rw Hlb' => -[?]; subst lb'.
   have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
   rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
@@ -1042,7 +1026,7 @@ apply: eval_apply_mut.
     branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
   move: (Hnth); rw /= Htag Hbs => -[Eids ?]; subst lb.
   move: Hlb; rw nth_error_map => Hlb.
-  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
   move: Hlb; rw Hlb' => -[?]; subst lb'.
   have Hρ' : Forall2 (denote Σ) (List.rev vs ++ ρ) (List.rev ts ++ σ).
     by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1291,7 +1275,7 @@ Proof. by move=> Hk; apply: (levels_lt_mono_all k k' Hk).1. Qed.
 Lemma levels_sconst k c : levels_lt k (value_of_sconst c).
 Proof.
 elim/sconst_ind_all: c => //= tag args IH.
-by rw forallb_map; apply: (forallb_Forall2 _ _ _ _ IH IH) => x H _.
+by rw forallb_map; apply: (Forall_and_forallb _ _ _ _ IH IH) => x H _.
 Qed.
 
 Lemma levels_fix_env k ρ defs :
@@ -1581,13 +1565,6 @@ case: lt => //= ns' b; rw length_app /=.
 by rw (_ : k + S (#|ns| + #|ns'|) = k + S #|ns| + #|ns'|); first lia.
 Qed.
 
-Lemma forallb_Forall_and {A} (P : A -> Prop) (b : A -> bool) (Q : A -> Prop) l :
-  Forall P l -> forallb b l -> (forall x, P x -> b x -> Q x) -> Forall Q l.
-Proof.
-move=> HP; elim: HP => //= x l' Hx _ IH /andP [Hb Hl] H.
-by constructor; [apply: H | apply: IH].
-Qed.
-
 Section OtrClosed.
 Context (Σ : global_env).
 
@@ -1608,7 +1585,7 @@ elim/lambda_ind_otr: l.
     [kn [kn' [m [lb [targs [Hr [Ef [Hs [Ec [Hne [Hlen Hm]]]]]]]]]]]].
   + apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps.
     apply: o_app; [by move=> E; apply: Hne; case: (targs) E | exact: IHf k σ h Hσ Hf Hh |].
-    by rw -(map_id args); apply: Forall2_map2 Hargs _.
+    by rw -(map_id args); apply: Forall2_map_Forall Hargs _.
   + subst f; apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps /=.
     apply: o_mask (sred_inst _ σ _ _ Hs) Ec _ _ _; first by case: (targs) Hne.
     * by rw length_map.

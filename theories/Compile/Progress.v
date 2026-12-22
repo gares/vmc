@@ -107,7 +107,9 @@ From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize
   ConvLift Conv Canonical VmEta VmInv ClosProd.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
+From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+From VMC.Util Require Import Lists.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -163,28 +165,21 @@ Fixpoint closedK (k : nat) (l : lambda) : bool :=
   | Lprim kn _ args => prim_const_ok G kn && forallb (closedK k) args
   end.
 
-Lemma forallb_and_split {A} (f h : A -> bool) l :
-  forallb (fun x => f x && h x) l = forallb f l && forallb h l.
-Proof. by elim: l => //= x l ->; case: (f x); case: (h x); case: (forallb f l). Qed.
-
-Lemma forallb_ext_F {A} (f h : A -> bool) l : Forall (fun x => f x = h x) l -> forallb f l = forallb h l.
-Proof. by elim=> //= x l' -> _ ->. Qed.
-
 Lemma closedK_spec l : forall k, closedK k l = closedL k l && consts_ok l.
 Proof.
 elim/lambda_ind_all: l => /=.
 - by move=> n k; rw andbT.
 - by move=> ids b IH k; rw IH.
 - move=> f args IHf IHa k; rw IHf.
-  rw (forallb_ext_F _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
+  rw (forallb_ext_Forall _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
   rw forallb_and_split; bcase.
 - by [].
 - move=> tag args IHa k.
-  rw (forallb_ext_F _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
+  rw (forallb_ext_Forall _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
   by rw forallb_and_split.
 - move=> ci pt sc [cs bs] IHpt IHsc IHcs IHbs k; move: IHcs IHbs => /= IHcs IHbs.
   rw IHpt IHsc.
-  rw (forallb_ext_F _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHcs (fun x H => H k))).
+  rw (forallb_ext_Forall _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHcs (fun x H => H k))).
   have -> : forallb (fun '(ids, b) => closedK (k + #|ids|) b) bs =
             forallb (fun '(ids, b) => closedL (k + #|ids|) b) bs &&
             forallb (fun '(_, b) => consts_ok b) bs.
@@ -199,7 +194,7 @@ elim/lambda_ind_all: l => /=.
   have -> : forallb (fun '(mk_lfixdef _ ty bd) => closedK k ty && closedK (k + #|defs|) bd) defs =
             forallb (fun '(mk_lfixdef _ ty bd) => (closedL k ty && consts_ok ty) &&
                        (closedL (k + #|defs|) bd && consts_ok bd)) defs.
-    apply: forallb_ext_F; apply: (Forall_impl IH) => -[r ty bd] /= [Ht Hb].
+    apply: forallb_ext_Forall; apply: (Forall_impl IH) => -[r ty bd] /= [Ht Hb].
     by rw Ht Hb.
   move: (k + #|defs|) => m.
   by elim: defs {IH} => //= -[r ty bd] l -> /=; bcase.
@@ -208,14 +203,14 @@ elim/lambda_ind_all: l => /=.
   have -> : forallb (fun '(ty, bd) => closedK k ty && closedK (k + #|defs|) bd) defs =
             forallb (fun '(ty, bd) => (closedL k ty && consts_ok ty) &&
                        (closedL (k + #|defs|) bd && consts_ok bd)) defs.
-    apply: forallb_ext_F; apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb].
+    apply: forallb_ext_Forall; apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb].
     by rw Ht Hb.
   move: (k + #|defs|) => m.
   by elim: defs {IH} => //= -[ty bd] l -> /=; bcase.
 - by [].
 - by [].
 - move=> kn op args IHa k.
-  rw (forallb_ext_F _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
+  rw (forallb_ext_Forall _ (fun x => closedL k x && consts_ok x) _ (Forall_impl IHa (fun x H => H k))).
   rw forallb_and_split; bcase.
 Qed.
 
@@ -276,7 +271,7 @@ Proof. by rw forallb_map_eq //; apply/Forall_forall => v _; apply: fixok_ren. Qe
 Lemma fixok_sconst c : fixok (value_of_sconst c).
 Proof.
 elim/sconst_ind_all: c => //= tag args IH.
-by rw forallb_map; apply: (forallb_Forall2 _ _ _ _ IH IH) => x H _.
+by rw forallb_map; apply: (Forall_and_forallb _ _ _ _ IH IH) => x H _.
 Qed.
 
 Lemma fixok_fix_env ρ defs : forallb fixok ρ -> consts_defs defs -> forallb fixok (fix_env ρ defs).
@@ -303,10 +298,6 @@ Proof.
 move=> H Hn; have := nth_error_forallb Hn H.
 by case: d {Hn} => r ty bd /= /andP [_ Hbd] /(consts_decompose _ _ _ Hbd).
 Qed.
-
-Lemma forallb_rev_app {A} (p : A -> bool) vs ρ :
-  forallb p (List.rev vs ++ ρ) = forallb p vs && forallb p ρ.
-Proof. by rw forallb_app forallb_rev. Qed.
 
 (** Evaluation keeps [fixok], given that the compiled bodies of the
     constants name only constants that evaluate. *)
@@ -1305,7 +1296,7 @@ apply: wrong_all_mut.
   have [br [lb [Hbr [Hlb [Hcs' Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
   move: Hnth Hcb; rw /= Htag Hcs' => -[?] Hcb; subst lb.
   move: Hlb; rw nth_error_map => Hlb.
-  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
   move: Hlb; rw Hlb' => -[?]; subst lb'.
   have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
   rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
@@ -1333,7 +1324,7 @@ apply: wrong_all_mut.
     branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
   move: Hnth Hcb; rw /= Htag Hbs => -[_ ?] Hcb; subst lb.
   move: Hlb; rw nth_error_map => Hlb.
-  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
   move: Hlb; rw Hlb' => -[?]; subst lb'.
   have Hρ' : Forall2 denote (map Rv (List.rev vs ++ ρ)) (List.rev ts ++ σ).
     by rw map_rev_app; apply: Forall2_app => //; apply: Forall2_rev.
@@ -1460,7 +1451,7 @@ apply: wrong_all_mut.
   have [br [lb [Hbr [Hlb [Hcs' Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
   move: Hnth Hcb; rw /= Htag Hcs' => -[?] Hcb; subst lb.
   move: Hlb; rw nth_error_map => Hlb.
-  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
   move: Hlb; rw Hlb' => -[?]; subst lb'.
   have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
   rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
@@ -1489,7 +1480,7 @@ apply: wrong_all_mut.
     branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
   move: Hnth Hcb; rw /= Htag Hbs => -[_ ?] Hcb; subst lb.
   move: Hlb; rw nth_error_map => Hlb.
-  have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+  have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
   move: Hlb; rw Hlb' => -[?]; subst lb'.
   have Hρ' : Forall2 denote (map Rv (List.rev vs ++ ρ)) (List.rev ts ++ σ).
     by rw map_rev_app; apply: Forall2_app => //; apply: Forall2_rev.

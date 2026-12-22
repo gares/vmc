@@ -305,6 +305,7 @@ From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize
 From MetaRocq.PCUIC Require PCUICArities.
 From VMC.Lambda Require Canonical.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
@@ -2218,47 +2219,6 @@ Proof.
   by rw -(test_context_k_upto _ _ _ _ Hbr) H1 -(All2_length Hbr) H2 IH.
 Qed.
 
-Lemma Forall2_nth_impl {A B} (P Q : A -> B -> Prop) (l1 : list A) (l2 : list B) :
-  Forall2 P l1 l2 ->
-  (forall n x y, nth_error l1 n = Some x -> nth_error l2 n = Some y -> P x y -> Q x y) ->
-  Forall2 Q l1 l2.
-Proof.
-  elim=> [|x y l1' l2' Hxy _ IH] H; constructor.
-  - exact: (H 0).
-  - by apply: IH => n; exact: (H (S n)).
-Qed.
-
-Lemma All2_of_nth {A B} (P : A -> B -> Type) (l1 : list A) (l2 : list B) :
-  #|l1| = #|l2| ->
-  (forall n x y, nth_error l1 n = Some x -> nth_error l2 n = Some y -> ∥ P x y ∥) ->
-  ∥ All2 P l1 l2 ∥.
-Proof.
-  elim: l1 l2 => [|x l1 IH] [|y l2] //= Hl H; try lia.
-  have [Pxy] := H 0 x y erefl erefl.
-  have [IHl] := IH l2 ltac:(lia) (fun n => H (S n)).
-  by constructor; constructor.
-Qed.
-
-Lemma nth_error_map2' {A B C} (f : A -> B -> C) l1 l2 n x y :
-  nth_error l1 n = Some x -> nth_error l2 n = Some y -> nth_error (map2 f l1 l2) n = Some (f x y).
-Proof.
-  elim: l1 l2 n => [|a l1 IH] [|b l2] [|n] //=.
-  - by move=> [<-] [<-].
-  - exact: IH.
-Qed.
-
-Lemma nth_error_map2_inv {A B C} (f : A -> B -> C) l1 l2 n x :
-  nth_error (map2 f l1 l2) n = Some x ->
-  exists a b, nth_error l1 n = Some a /\ nth_error l2 n = Some b /\ x = f a b.
-Proof.
-  elim: l1 l2 n => [|a l1 IH] [|b l2] [|n] //=; first by move=> [<-]; exists a, b.
-  exact: IH.
-Qed.
-
-Lemma length_map2_eq {A B C} (f : A -> B -> C) l1 l2 :
-  #|l1| = #|l2| -> #|map2 f l1 l2| = #|l1|.
-Proof. by elim: l1 l2 => [|a l1 IH] [|b l2] //= [/IH ->]. Qed.
-
 Lemma eq_context_upto_names_sym (Γ Δ : context) :
   eq_context_upto_names Γ Δ -> eq_context_upto_names Δ Γ.
 Proof.
@@ -2395,7 +2355,7 @@ Proof.
     move=> n x y Hx; rw /brs2''.
     case Ez: (nth_error brs2' n) => [z|]; last first.
       by move/nth_error_Some_length: Hx; move/nth_error_None: Ez; lia.
-    rw (nth_error_map2' _ _ _ _ _ _ Ez (map_nth_error _ _ _ Hx)) => -[<-].
+    rw (nth_error_map2 _ _ _ _ _ _ Ez (map_nth_error _ _ _ Hx)) => -[<-].
     have [Hb] := Hbrs n x z Hx Ez.
     by constructor; split. }
   have [Hcb] : ∥ All2 (fun br br' => eq_context_upto_names (bcontext br) (bcontext br') ×
@@ -2477,22 +2437,6 @@ Proof. by []. Qed.
 
 Lemma length_msub σ mfix : #|msub σ mfix| = #|mfix|.
 Proof. exact: length_map. Qed.
-
-Lemma Forall2_of_nth {A B} (P : A -> B -> Prop) (l1 : list A) (l2 : list B) :
-  #|l1| = #|l2| ->
-  (forall n x y, nth_error l1 n = Some x -> nth_error l2 n = Some y -> P x y) ->
-  Forall2 P l1 l2.
-Proof.
-  elim: l1 l2 => [|x l1 IH] [|y l2] //= Hl H; try lia.
-  by constructor; [exact: (H 0) | apply: IH => [|n]; [lia | exact: (H (S n))]].
-Qed.
-
-Lemma Forall2_at {A B} (P : A -> B -> Prop) l1 l2 n x y :
-  Forall2 P l1 l2 -> nth_error l1 n = Some x -> nth_error l2 n = Some y -> P x y.
-Proof.
-  move=> H; elim: H n => [|x' y' l1' l2' Hxy _ IH] [|n] //=; first by move=> [<-] [<-].
-  exact: IH.
-Qed.
 
 Lemma ok_Vfix k ρ defs i args :
   ok k (Vfix ρ defs i args) = forallb (ok k) ρ && closed_defs #|ρ| defs && forallb (ok k) args.
@@ -2696,8 +2640,8 @@ Proof.
     { case E: (nth_error m2 j) => [y|]; first by exists y.
       by move/nth_error_None: E; have := nth_error_Some_length Ex; lia. }
     rw (nth_rename_defs _ _ _ _ _ Ex Ey) in Ey'; case: Ey' => <-.
-    have [Ht] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
-    have [Hb] := Forall2_at _ _ _ _ _ _ Hbconv Ex Ey.
+    have [Ht] := Forall2_nth_error _ _ _ Htypes Ex Ey.
+    have [Hb] := Forall2_nth_error _ _ _ Hbconv Ex Ey.
     have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[Hr1 _] [Hr2 _]]]]]]]]]]]] := parts _ _ _ Ex Ey.
     subst x y.
     constructor; split => //=.
@@ -2987,8 +2931,8 @@ Proof.
         R (Ξ ,,, fix_context m1) (eta_prod (lift0 #|m1| (dtype d1)) (dbody d1))
           (eta_prod (lift0 #|m2| (dtype d2)) (dbody d2))) m1 m2.
     { apply: Forall2_of_nth => // j x y Ex Ey; split.
-      - exact: Forall2_at _ _ _ _ _ _ Hbods Ex Ey.
-      - exact: Forall2_at _ _ _ _ _ _ Hetas Ex Ey. }
+      - exact: Forall2_nth_error _ _ _ Hbods Ex Ey.
+      - exact: Forall2_nth_error _ _ _ Hetas Ex Ey. }
     apply: (Forall2_nth_impl _ _ _ _ Hboth) => j x y Ex Ey [HRb HR12].
     have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[_ [Hbd1 Hk1]] [_ [Hbd2 Hk2]]]]]]]]]]]]] :=
       parts _ _ _ Ex Ey.
@@ -3045,9 +2989,9 @@ Proof.
     { case E: (nth_error m2 j) => [y|]; first by exists y.
       by move/nth_error_None: E; have := nth_error_Some_length Ex; lia. }
     rw (nth_rename_defs _ _ _ _ _ Ex Ey) in Ey'; case: Ey' => <-.
-    have [Ht] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
-    have [Hb] := Forall2_at _ _ _ _ _ _ Hbconv Ex Ey.
-    have Ha := Forall2_at _ _ _ _ _ _ Hars Ex Ey.
+    have [Ht] := Forall2_nth_error _ _ _ Htypes Ex Ey.
+    have [Hb] := Forall2_nth_error _ _ _ Hbconv Ex Ey.
+    have Ha := Forall2_nth_error _ _ _ Hars Ex Ey.
     have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[_ [_ Hk1]] [_ [_ Hk2]]]]]]]]]]]]] :=
       parts _ _ _ Ex Ey.
     subst x y.
