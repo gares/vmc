@@ -373,6 +373,76 @@ What it means for VMC:
 - **Conclusion:** stay on MetaRocq. Look again when injectivity is proved and template polymorphism is supported.
 - **The other direction:** Rocq4All has no conversion by bytecode yet and names `vm_compute` among the missing features. The verified VM could be used there.
 
+### Faster extracted compiler (branch `extracted-compiler`, plan of 2026-12-22)
+
+State: with the `int` extraction, the extracted compiler takes 5.0x Rocq's
+compile time and 3.5x its memory on the whole test-suite (check mode), and
+5.8x and 3.7x on `success/cbn2.v`. Profile on `cbn2.v`: emission of the
+items 0.97 s / 921 MB, `Bytegen.compile` 0.25 s / 801 MB, assembly
+0.16 s / 309 MB, labels 0.11 s / 90 MB; Rocq's whole compiler takes
+0.31 s / 784 MB. Measure each step with
+`VMC_COMPILER=check VMC_COMPILER_PROFILE=1 VMC_COMPILER_STATS=FILE` on
+`cbn2.v`, plus 3 runs without the profile, and summarize the results with
+`tools/vmcompiler/stats.py`.
+
+Where the gap comes from (compared with `vmemitcodes.ml`): Rocq writes
+each word once, into a `Bytes` buffer, and allocates nothing per word. The
+extracted code turns each word into a boxed `Word` item, a list cell, an
+int in a list, and finally an array cell. `emit_instr` builds a small list
+for each instruction, and `rev_append` then copies it. Rocq handles labels
+in one pass with back-patching; the extracted code makes three more passes.
+Its relocation table is persistent, where Rocq's is a mutable `Hashtbl`.
+Its opcodes are computed at run time, as `Z.of_nat (opcode_number o)`.
+`Bytegen` allocates a new 4-field state record at each update.
+
+Steps, cheapest proof first. Measure after each one, and keep a step only
+if it is faster:
+
+- [ ] **Emit the items in reverse directly.** Add
+  `emit_instr_rev i acc`, which conses the items of `i` onto `acc` in
+  reverse, with `emit_instr_rev i acc = rev_append (emit_instr i) acc`.
+  Use it in `emit_rev`, which avoids one list per instruction. Do the
+  same for the peephole cases of `emit_rev`, which call `rev_append` on
+  literal lists.
+- [ ] **Make the opcodes constants.** `op o` is
+  `Z.of_nat (opcode_number o)`, computed at each use. Options: make
+  `Extraction Inline` reduce `op` applied to a constructor, or define
+  the opcodes as `Z` constants proved equal to `op o`, or map `op` with
+  `Extract Constant`, which would be trusted (prefer the first two).
+- [ ] **Cheaper `Z` operations in the extraction.** Map `Z.max`/`Z.min`
+  to integer comparisons instead of `Stdlib.max`, which compares any
+  type, and `Z.eqb`/`Z.leb`/`Z.ltb` to `(=)`/`(<=)`/`(<)` on `int`. Check
+  the other definitions on the hot path in the extracted
+  `vmc_compiler.ml` for any that `ExtrOcamlZInt` misses (as `PeanoNat.Nat` was missed).
+- [ ] **Drop the fuel of `emit_rev`, or make it cheap.** `items_rev`
+  computes `2 * length seg + 1` for each segment. Use well-founded
+  recursion on the length of the list (e.g. `Fix` with `lt_wf`, or
+  `Program Fixpoint`, checked to extract without residue), or a fuel
+  that costs nothing (e.g. computed once from the total length).
+- [ ] **One pass for emission and assembly, with back-patching (largest
+  step, real proof).** As `vmemitcodes.ml`: a label is either defined
+  (its position) or undefined (the list of positions to patch), and
+  forward references are patched when the label is defined. A
+  functional version: emit the words into a `PArray` that grows by
+  doubling (or into a list, with a list of patches applied at the end),
+  with a `PArray` of label states. The proof states that the final words
+  are those of `Emit.to_memory`, by an invariant relating the patches
+  that are left to the labels not yet defined. Removes the list of
+  items, the three label passes and the conversion of the list of
+  words; the glue would then build Rocq's buffer from the array.
+- [ ] **A mutable relocation table?** Only if the profile still shows
+  the table (309 MB for assembly now includes it). It would be a
+  persistent `PArray` of buckets indexed by the hash, or a trusted
+  mapping to `Hashtbl`: discuss the trusted base with the user first.
+- [ ] **`Bytegen`'s state.** Only if `Bytegen.compile` becomes the main
+  cost: avoid rebuilding the record when `cs_max` does not change (the
+  extracted code already returns `s` in that case, so check what is
+  left), or split the state into separate arguments.
+- [ ] After the kept steps: rerun the whole test-suite in check mode on
+  `extracted` and `extracted-nat`, and update
+  `tools/vmcompiler/RESULTS.md`, the READMEs (`tools/vmcompiler`,
+  `theories/Compile`) and the list of trusted mappings.
+
 ## Working conventions
 
 - **Progress reports every 10 minutes** while work is running: what was done, what is in progress, and any blockers.
