@@ -307,3 +307,26 @@ terms are small and their time goes to running the code, so the extracted
 compiler, with either extraction of the numbers, is within the noise of
 Rocq's (the runs of each file vary by 2–10%), and `vmc` is within the noise
 of `hybrid-regs`. The section above measures the compiler.
+
+## With primitive integers in the model
+
+The model now covers primitive integers and their 30 operations
+(`Luint`, `Lprim`, `Kprim`, `Const_uint`), so the glue translates them
+and the extracted compiler compiles 41313 of the terms of the
+test-suite, against 30754 before; 1995 terms remain outside the model
+(section variables, floats, strings, arrays, universe polymorphism).
+On the whole test-suite in `check` mode (`int` extraction):
+
+| Workload | Rocq's compiler | extracted, `int` | extracted, unary `nat` |
+|---|---|---|---|
+| whole test-suite (2376 files) | 1.57 s, 1.9 GB | 5.5 s (3.5x), 4.6 GB (2.4x) | 19.4 s (77x), 55 GB (174x), without the 2 files of `cbn2.v` |
+
+All 2376 files pass with the `int` extraction (the same four output
+differences in paths and times); with unary numbers the two files
+`cbn2.v` reach the time limit and the other 2374 pass.
+
+The code that runs is the same, so the time of `vm_compute` does not
+change (`RUNS=5 scripts/vmbench.sh extracted`, median of 5 runs, ratio
+to stock): binary 1.00, church 0.99, int63 0.98, list_sort 1.00,
+nat_fib 1.00, open_terms 1.00.
+

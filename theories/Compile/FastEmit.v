@@ -19,7 +19,7 @@ From Stdlib Require PArray Uint63.
 From Stdlib.Strings Require Import Byte.
 From MetaRocq.Utils Require Import utils bytestring.
 From MetaRocq.Common Require Import BasicAst Kernames.
-From VMC.Machine Require Import Opcodes.
+From VMC.Machine Require Import Opcodes PrimInt.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 (* [eqb_reloc_info_eq] *)
@@ -165,6 +165,7 @@ Definition emit_instr_rev (i : instruction) (acc : list item) : list item :=
   | Kensurestackcapacity size => Zn size :: Word (op ENSURESTACKCAPACITY) :: acc
   | Kproj n => Zn n :: Word (op PROJ) :: acc
   | Kgetglobal kn => Slot (Reloc_getglobal kn) :: Word (op GETGLOBAL) :: acc
+  | Kprim o kn => Slot (Reloc_getglobal kn) :: Word (op (opcode_of_prim_op o)) :: acc
   | Kstop => Word (op STOP) :: acc
   end.
 
@@ -281,10 +282,15 @@ Proof. by rw -find_label_ok /find_label label_map_tr_ok PM.gempty. Qed.
     reads the fields that tell relocations apart cheaply. *)
 Definition hmix (h x : N) : N := ((h * 31 + x) mod 1073741824)%N.
 
+(** The low 30 bits of a primitive integer. *)
+Definition hash_uint (i : PrimInt63.int) : N :=
+  Z.to_N (Uint63.to_Z (PrimInt63.land i 1073741823%uint63)).
+
 Definition hash_sconst (c : sconst) : N :=
   match c with
   | SCint n => hmix 1 (N.of_nat n)
   | SCblock t args => hmix (hmix 2 (N.of_nat t)) (N.of_nat #|args|)
+  | SCuint i => hmix 10 (hash_uint i)
   end.
 
 Fixpoint hash_bytes (h : N) (s : String.t) : N :=
@@ -303,6 +309,7 @@ Definition hash_reloc (r : reloc_info) : positive :=
     | Reloc_const (Const_sort _) => 5
     | Reloc_const (Const_ind ind) => hmix 6 (N.of_nat (inductive_ind ind))
     | Reloc_const (Const_val c) => hmix 7 (hash_sconst c)
+    | Reloc_const (Const_uint i) => hmix 9 (hash_uint i)
     | Reloc_getglobal kn => hash_bytes 8 kn.2
     end%N.
 
@@ -674,6 +681,8 @@ Fixpoint emit1 (fuel : nat) (insns : bytecodes) (pos : Z) (ws : list Z)
           emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PROJ) :: ws) ds (ps) rt (sl)
       | Kgetglobal kn =>
           let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op GETGLOBAL) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
+      | Kprim o kn =>
+          let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op (opcode_of_prim_op o)) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
       | Kstop =>
           emit1 fuel c (pos + 1) ((op STOP) :: ws) ds (ps) rt (sl)
       end

@@ -191,8 +191,21 @@ let model_sort ctx (s : Sorts.t) : M.Sort.t =
    logical tags (Syntax.v's [sconst]): a constructor with tag [t >= 245] is
    a block of tag 245 whose field 0 is [t - 245] (as [Vmbytegen.nest_block]),
    un-nested here. *)
+let max_small_tag = 1 lsl 16
+
 let rec sconst_of (v : Obj.t) : M.sconst =
-  if Obj.is_int v then M.SCint (nat_of_int (Obj.obj v))
+  if Obj.is_int v then
+    (* an immediate field: a constant constructor ([Lint tag]) or a
+       primitive integer ([Luint i], whose value [Vmvalues.val_of_uint i]
+       is the immediate [i]), which the value does not distinguish: read
+       as a tag when small, as an integer otherwise (unary [nat]s of large
+       integers would not fit in memory), as the differential tests do
+       (tools/difftest/plugin/vmcdiff.ml). Either way it is the same
+       machine word, and the relocation maps back to the original value
+       ([ctx.vals]). *)
+    let n : int = Obj.obj v in
+    if 0 <= n && n < max_small_tag then M.SCint (nat_of_int n)
+    else M.SCuint (Uint63.of_int n)
   else if Obj.tag v < Obj.no_scan_tag then
     let fields = List.init (Obj.size v) (fun i -> Obj.field v i) in
     let tag, args =
@@ -213,6 +226,24 @@ let model_val ctx v =
    | None -> ctx.vals <- ctx.vals @ [c, v]);
   c
 
+(* The operations of the model ([PrimOps.prim_op]): the 30 operations on
+   primitive integers of [CPrimitives.t]. *)
+let model_prim_op (op : CPrimitives.t) : M.prim_op =
+  match op with
+  | CPrimitives.Int63add -> M.Int63add | Int63sub -> M.Int63sub | Int63mul -> M.Int63mul
+  | Int63div -> M.Int63div | Int63mod -> M.Int63mod
+  | Int63divs -> M.Int63divs | Int63mods -> M.Int63mods
+  | Int63lxor -> M.Int63lxor | Int63lor -> M.Int63lor | Int63land -> M.Int63land
+  | Int63lsl -> M.Int63lsl | Int63lsr -> M.Int63lsr | Int63asr -> M.Int63asr
+  | Int63eq -> M.Int63eq | Int63lt -> M.Int63lt | Int63le -> M.Int63le
+  | Int63lts -> M.Int63lts | Int63les -> M.Int63les
+  | Int63compare -> M.Int63compare | Int63compares -> M.Int63compares
+  | Int63addc -> M.Int63addc | Int63subc -> M.Int63subc
+  | Int63addCarryC -> M.Int63addCarryC | Int63subCarryC -> M.Int63subCarryC
+  | Int63mulc -> M.Int63mulc | Int63diveucl -> M.Int63diveucl | Int63div21 -> M.Int63div21
+  | Int63head0 -> M.Int63head0 | Int63tail0 -> M.Int63tail0 | Int63addMulDiv -> M.Int63addMulDiv
+  | _ -> raise (Outside "primitive operation on floats, arrays or strings")
+
 let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   let tm = to_model ctx in
   let tms a = List.map tm (Array.to_list a) in
@@ -222,12 +253,7 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Lapp (f, args) -> M.Lapp (tm f, tms args)
   | Genlambda.Lint tag -> M.Lint (nat_of_int tag)
   | Genlambda.Lmakeblock (_, tag, args) -> M.Lmakeblock (nat_of_int tag, tms args)
-  | Genlambda.Lval v ->
-    (* an immediate in a value is a constant constructor or a primitive
-       integer: only [Vmlambda] knows which *)
-    if not (Vmlambda.lval_constructors_only v) then
-      raise (Outside "value with a primitive integer, float or string");
-    M.Lval (model_val ctx (Vmlambda.get_lval v))
+  | Genlambda.Lval v -> M.Lval (model_val ctx (Vmlambda.get_lval v))
   | Genlambda.Lcase ((ci, rtbl, _), typ, a, brs) ->
     let ind = ci.Constr.ci_ind in
     if rtbl <> rtbl_of ctx ind then raise (Outside "case with a foreign relocation table");
@@ -255,7 +281,12 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lproj ({ M.proj_ind = model_ind ctx (Names.Projection.Repr.inductive p);
                M.proj_npars = nat_of_int (Names.Projection.Repr.npars p);
                M.proj_arg = nat_of_int (Names.Projection.Repr.arg p) }, tm c)
-  | Genlambda.Lprim _ -> raise (Outside "primitive operation")
+  | Genlambda.Lprim ((kn, u), op, args) ->
+    (* the constant genlambda keeps is the one of the term, before
+       [get_alias] (genlambda.ml:772-776) *)
+    if not (UVars.Instance.is_empty u) then
+      raise (Outside "primitive operation with a universe instance");
+    M.Lprim (model_const ctx kn, model_prim_op op, tms args)
   | Genlambda.Lfix ((rec_args, _inds, init), (_names, types, bodies)) ->
     M.Lfix (nat_of_int init,
             List.init (Array.length bodies) (fun i ->
@@ -265,7 +296,7 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lcofix (nat_of_int init,
               List.init (Array.length bodies) (fun i -> (tm types.(i), tm bodies.(i))))
   | Genlambda.Lparray _ -> raise (Outside "primitive array")
-  | Genlambda.Luint _ -> raise (Outside "primitive integer")
+  | Genlambda.Luint i -> M.Luint i
   | Genlambda.Lfloat _ -> raise (Outside "primitive float")
   | Genlambda.Lstring _ -> raise (Outside "primitive string")
 
@@ -289,7 +320,7 @@ let model_compile ctx (lam : M.lambda) =
     M.ge_sort_key = (fun _ -> nat_of_int 0);
     M.ge_ind_key = (fun _ -> nat_of_int 0);
     M.ge_const_key = (fun _ -> nat_of_int 0);
-    M.ge_const_val = (fun _ -> M.Vint Vmcnum.z0);
+    M.ge_const_val = (fun _ -> M.Vint (Uint63.of_int 0));
     M.ge_link = [];
     M.ge_makeaccu = nat_of_int 0 } in
   let t0 = Sys.time () in
@@ -336,6 +367,7 @@ let model_compile ctx (lam : M.lambda) =
     | M.Reloc_const (M.Const_ind ind) ->
       Vmemitcodes.Reloc_const (Vmvalues.Const_ind (List.nth ctx.inds (int_of_nat ind.M.inductive_ind)))
     | M.Reloc_const (M.Const_val c) -> Vmemitcodes.Reloc_const (Vmvalues.Const_val (List.assoc c ctx.vals))
+    | M.Reloc_const (M.Const_uint i) -> Vmemitcodes.Reloc_const (Vmvalues.Const_uint i)
     | M.Reloc_getglobal (_, kn) ->
       Vmemitcodes.Reloc_getglobal (List.nth ctx.consts (int_of_string (string_of_bytestring kn))) in
   let fv = Array.of_list (List.map (fun i -> Vmbytecodes.FVrel (int_of_nat i)) cp.M.cp_fv) in
