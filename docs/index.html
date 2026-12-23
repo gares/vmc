@@ -245,21 +245,36 @@ code of the interpreter.
   as before. The verified compiler itself is still slower than Rocq's.
   We are working on its speed.
 </p>
-<div class="hbars" role="img" aria-label="Time and memory to compile all the terms of Rocq's test-suite to bytecode: Rocq's compiler 1.57 seconds and 1.9 GB, the verified compiler 5.5 seconds and 4.6 GB.">
-  <div class="hrow"><span class="hlabel">Rocq's compiler, time</span><span class="htrack"><span class="hbar" style="width:26.2%;background:var(--s1)"></span></span><span class="hval">1.57 s</span></div>
-  <div class="hrow"><span class="hlabel">Verified compiler, time</span><span class="htrack"><span class="hbar" style="width:91.7%;background:var(--s3)"></span></span><span class="hval">5.5 s (3.5×)</span></div>
-  <div class="hrow"><span class="hlabel">Rocq's compiler, memory allocated</span><span class="htrack"><span class="hbar" style="width:38%;background:var(--s1)"></span></span><span class="hval">1.9 GB</span></div>
-  <div class="hrow"><span class="hlabel">Verified compiler, memory allocated</span><span class="htrack"><span class="hbar" style="width:92%;background:var(--s3)"></span></span><span class="hval">4.6 GB (2.4×)</span></div>
+<div class="hbars" role="img" aria-label="Time and memory to compile all the terms of Rocq's test-suite to bytecode, relative to Rocq's compiler. Time: 3.7 times with the code in a list, 2.8 times with the code in a write-once array. Memory: 1.9 GB for Rocq's compiler, 4.6 GB with a list, 4.1 GB with an array.">
+  <div class="hrow"><span class="hlabel">Rocq's compiler, time</span><span class="htrack"><span class="hbar" style="width:25%;background:var(--s1)"></span></span><span class="hval">1×</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, list, time</span><span class="htrack"><span class="hbar" style="width:92.5%;background:var(--s3)"></span></span><span class="hval">3.7×</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, array, time</span><span class="htrack"><span class="hbar" style="width:70%;background:var(--s3)"></span></span><span class="hval">2.8×</span></div>
+  <div class="hrow"><span class="hlabel">Rocq's compiler, memory allocated</span><span class="htrack"><span class="hbar" style="width:37.6%;background:var(--s1)"></span></span><span class="hval">1.9 GB</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, list, memory</span><span class="htrack"><span class="hbar" style="width:91.2%;background:var(--s3)"></span></span><span class="hval">4.6 GB (2.4×)</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, array, memory</span><span class="htrack"><span class="hbar" style="width:82.6%;background:var(--s3)"></span></span><span class="hval">4.1 GB (2.2×)</span></div>
 </div>
 <p class="muted">
-  CPU time and memory allocated by the bytecode compiler alone, summed
-  over the 41,313 terms of Rocq's test-suite that both compilers compile.
-  Lower is better. The verified compiler is extracted with
-  <code>nat</code> mapped to OCaml's <code>int</code>. Its first version
-  took 422 s on one file that Rocq's compiler compiles in 0.4 s. The
-  current one takes about 1.4 s there: its emitter is written for speed,
-  and proved equal to the one in the theorem. With unary
-  numbers, which trust no mapping, it is 77 times slower.
+  CPU time and memory allocated by the bytecode compiler alone, over the
+  41,284 terms of Rocq's test-suite that both compilers compile, relative to
+  Rocq's compiler. Lower is better. Median of 3 runs. These numbers are
+  provisional: the machine was busy, and we will measure again. Two files
+  take about 90% of the time and give all the gain; on the others the
+  verified compiler takes 1.75 times the time of Rocq's with the list, and
+  1.9 times with the array.
+</p>
+<p>
+  <strong>A functional program that writes in place.</strong> The first
+  versions built the code as a list and reversed it at the end, because a
+  functional program cannot write in a buffer. The compiler now writes the
+  code in an array, from the first cell to the last, and each cell once. It
+  does so through a small interface, a monad, that never gives the array to
+  the program. So no program can use an old version of the array, and
+  the extraction can replace it by an OCaml array that is changed in place. In
+  Rocq the program is still a pure function, and we prove that it gives the
+  same code as the compiler of the theorem. That the OCaml array behaves as the one
+  in Rocq is tested and trusted, not proved.
+  <a href="https://github.com/gares/vmc/blob/main/theories/Util/WriteOnceArray.v">The
+  interface and its proof</a>.
 </p>
 
 <h2 id="gaps">Gaps</h2>
