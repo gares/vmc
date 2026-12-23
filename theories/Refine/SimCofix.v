@@ -102,7 +102,7 @@ Section sim_cofix.
 
   Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
-    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
+    cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count M.fetch_labels
@@ -159,7 +159,7 @@ Section sim_cofix.
         have [k ->] : ∃ k, Z.to_nat nv = S k by exists (Z.to_nat nv - 1)%nat; lia.
         by constructor. }
     case Ep: M.pop_vals => [[fvs sp']|] // [<-].
-    case: (pop_vals_inv _ _ _ _ Ep) => Esp Hl.
+    case: (M.pop_vals_inv _ _ _ _ Ep) => Esp Hl.
     rw Esp in Hst'. case: (repr_stack_app acc_pc fw _ _ _ _ Hst'); rw Hl => Hfs Hsp'.
     set n := Z.to_nat nf in Hlas Hlfs Hlxs Ellen *.
     set fvs3 := take (Z.to_nat nv) stk' in Hfs *.

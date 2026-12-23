@@ -242,7 +242,7 @@ Section sim_switch.
       have Hu := field_repr' _ _ _ _ _ _ _ Ha Hba Hf1 Ef.
       case Etc: M.tailrec_field => [tc|] //=.
       have Hofs := saved_ofs_repr _ _ _ _ Hu (λ k E, Hnf k (eq_trans Ef (f_equal Some E))) Etc.
-      case Es: M.slice => [ws|] // [<-]. case: (slice_inv _ _ _ _ Es) => -> _.
+      case Es: M.slice => [ws|] // [<-]. case: (M.slice_inv _ _ _ _ Es) => -> _.
       rw -Hofs.
       apply: RBlock; first exact: lookup_insert_eq.
       apply: (repr_vals_weaken (insert_subseteq _ _ _ Hbs)). apply: repr_items_vals.
@@ -252,7 +252,7 @@ Section sim_switch.
 
   Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
-    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
+    cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count

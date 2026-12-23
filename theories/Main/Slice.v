@@ -178,7 +178,7 @@ Definition const_gd_ok (ge : glob_env) : Prop :=
 (** ** ACCUMULATE in the runs of compiled code
 
     The L2–L3 refinement of ACCUMULATE (Refine/Sim.v) assumes
-    [Sim.accu_env_ok] of its environment: a cell of the store, or an
+    [Dyn.accu_env_ok] of its environment: a cell of the store, or an
     immutable accumulator whose atom is not a cofixpoint atom. In a run
     of compiled code the environment of ACCUMULATE is the accumulator
     being applied, which the simulation relates to an L1 accumulator
@@ -199,8 +199,8 @@ Definition const_gd_ok (ge : glob_env) : Prop :=
     The statements below ([_accu_ok]) say it for each kind of run of
     this directory, with the hypotheses of the simulation of that run. *)
 
-(** [Sim.accu_ok] from [Dyn.dyn], whose ACCUMULATE condition
-    ([Dyn.accu_env_ok]) is [Sim.accu_env_ok]. *)
+(** [Sim.accu_ok] from [Dyn.dyn], whose ACCUMULATE condition is
+    [Dyn.accu_env_ok]. *)
 Lemma accu_ok_of_dyn c gd s0 :
   (forall s, star c gd s0 s -> Dyn.dyn c s) -> VMC.Refine.Sim.accu_ok c gd s0.
 Proof. by move=> H s Hs p Hd; exact: (H s Hs _ _ Hd). Qed.
@@ -287,7 +287,7 @@ Local Abbreviation eval := (eval (ccode Σ)).
     [s'], which the final L3 state represents for a location map [m']
     (the cells of the store of [s'] included, [Repr.rs_store]) and whose
     accumulator [r] represents; provided L2 is safe from [s] and every
-    ACCUMULATE of the run meets [Sim.accu_env_ok].
+    ACCUMULATE of the run meets [Dyn.accu_env_ok].
 
     [ld m h] is what the step relation needs of the heap besides
     [repr_state], kept along the run: nothing for [vm_step], the loaded

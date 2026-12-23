@@ -88,13 +88,13 @@ move: (step_sound _ _ _ _ Ho); rw /step Hpc.
 case Hd: decode => [[i p']|] // _.
 have := Hdy i p'; rw Hpc => /(_ Hd) Hdi.
 have Hco : Dyn.co_args_code prog s.
-{ move: Hd Hdi; rw /decode Hf StackCheck.opcode_of_word_number'.
+{ move: Hd Hdi; rw /decode Hf opcode_of_word_number.
   case: Hops => -> /=;
   repeat (case: fetch_count => [?|] //=); repeat (case: fetch => [?|] //=);
   move=> [<- _] /=; [move=> [_ [_ H]] | move=> [_ [_ [_ H]]]]; exact: H. }
 move=> atom args H1 H2 H3.
 case: (Hco _ _ H1 H2 H3) => [->|[q Hq]] /=; first lia.
-have := Boundary.small_fetch' _ Hs _ _ Hq. lia.
+have := Boundary.small_fetch _ Hs _ _ Hq. lia.
 Qed.
 
 (** The conditions of the cofixpoint handlers that L2 does not check
@@ -136,7 +136,7 @@ case: op Hop Ha => Hop Ha /=; rw /SafeCofix.l2_instr_co //; try (apply: Ha; by [
 1-30: have [o Ho] := Hsafe s Hst; move: (step_sound _ _ _ _ Ho); rw /step Hpc;
   case Hd: decode => [[i p']|] // _; have Hdi := Hdyn s Hst i p'; rw Hpc in Hdi;
   have {}Hdi := Hdi Hd; move: Hd;
-  rw /decode VMC.Refine.Sim.fetch_operand Hop StackCheck.opcode_of_word_number' /=;
+  rw /decode VMC.Refine.Sim.fetch_operand Hop opcode_of_word_number /=;
   case E: fetch_count => [k|] //= [Ei _]; subst i;
   first [(split; [move=> n Hn; have := Boundary.count_op _ _ _ _ E Hn; lia | exact: Hdi])
         |(move=> n Hn; have := Boundary.count_op _ _ _ _ E Hn; lia)].
@@ -145,7 +145,7 @@ move: (step_sound _ _ _ _ Ho); rw /step Hpc.
 case Hd: decode => [[i p']|] // _.
 have := Hc _ Hp; rw /CodeBound.lcheck Hd.
 have Hf : fetch prog p = Some (Z.of_nat (Opcodes.opcode_number Opcodes.CLOSURECOFIX)) by rw VMC.Refine.Sim.fetch_operand.
-move: Hd; rw /decode Hf StackCheck.opcode_of_word_number' /=.
+move: Hd; rw /decode Hf opcode_of_word_number /=.
 case E1: fetch_count => [nf|] //=. case E2: fetch_count => [nv|] //=.
 case E3: fetch_count => [st|] //=. case E4: fetch_labels => [tl|] //=.
 case E5: fetch_labels => [ls|] //= [<- _] [_ [Htl Hls]].

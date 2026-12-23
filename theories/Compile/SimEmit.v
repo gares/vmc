@@ -355,31 +355,11 @@ Proof. by do 4 (split => //); right. Qed.
 (** ** Opcodes *)
 
 Lemma opcode_of_word_op o : opcode_of_word (op o) = Some o.
-Proof.
-rw /opcode_of_word /op.
-have -> : (Z.of_nat (opcode_number o) <? 0)%Z = false by apply/Z.ltb_ge; lia.
-by rw Nat2Z.id opcode_of_number_number.
-Qed.
+Proof. exact: opcode_of_word_number. Qed.
 
 (** A word that decodes as an opcode is that opcode's number. *)
 Lemma opcode_of_word_inv w o : opcode_of_word w = Some o -> w = op o.
-Proof.
-rw /opcode_of_word /op; case: Z.ltb_spec => // Hw H.
-have E : forallb (fun k => match opcode_of_number k with
-                           | Some o => Nat.eqb (opcode_number o) k | None => true end)
-           (seq 0 opcode_count) = true by vm_compute.
-have Hlt : (Z.to_nat w < opcode_count)%nat.
-  by rw -all_opcodes_length; apply/nth_error_Some; move: H; rw /opcode_of_number => ->.
-move/forallb_forall: E => /(_ (Z.to_nat w)); rw in_seq H => /(_ ltac:(lia)) /Nat.eqb_eq ->.
-lia.
-Qed.
-
-Lemma opcode_of_word_nat k : opcode_of_word (Z.of_nat k) = opcode_of_number k.
-Proof.
-rw /opcode_of_word.
-have -> : (Z.of_nat k <? 0)%Z = false by apply/Z.ltb_ge; lia.
-by rw Nat2Z.id.
-Qed.
+Proof. exact: opcode_of_word_number_inv. Qed.
 
 Lemma opcode_of_word_add o k :
   opcode_of_word (op o + Z.of_nat k) = opcode_of_number (opcode_number o + k).
@@ -705,9 +685,6 @@ Qed.
 
 (** ** Straight-line windows *)
 
-Lemma star_one s s' : step_rel c gd s (Continue s') -> star c gd s s'.
-Proof. by move=> H; apply: (star_step _ _ _ _ _ H); apply: star_refl. Qed.
-
 Lemma slice_0 sp k : slice sp k 0 = Some [].
 Proof. done. Qed.
 
@@ -724,10 +701,6 @@ Qed.
 
 Lemma slice_length sp k m l : slice sp k m = Some l -> #|l| = m.
 Proof. by rw /slice; case: Nat.eqb_spec => // ? [<-]. Qed.
-
-Lemma nth_val_app_r l1 l2 n :
-  #|l1| <= n -> nth_val (l1 ++ l2) n = nth_val l2 (n - #|l1|).
-Proof. by move=> H; rw /nth_val nth_error_app2. Qed.
 
 Lemma nth_val_nth_error sp n v : nth_val sp n = Some v -> nth_error sp n = Some (SVal v).
 Proof. by rw /nth_val; case: nth_error => // [[w| |]] // [->]. Qed.
@@ -1354,7 +1327,7 @@ have Hgen : forall m, step1 (Kpushfields m :: k) = (emit_instr (Kpushfields m), 
   move=> m -> /= Hpl Hfs'.
   have [Hd Hq] := decode_instr ge c gd lpos (Kpushfields m) _ q _ erefl erefl Hpl.
   exists (at_pc (Cpos (q + isize (emit_instr (Kpushfields m)))) (set_sp R (map SVal fs ++ r_sp R))).
-  split; first by apply: star_one; apply: SR_pushfields Hd Hfs'.
+  split; first by apply: step_star; apply: SR_pushfields Hd Hfs'.
   by apply: matchk_at => //; move: Hpd; rw /rpend /= length_app; lia.
 clear H; case: n Hfs => [|[|n']] Hfs.
 1: by move=> Hpl; apply: (Hgen 0 erefl Hpl Hfs).
@@ -1367,7 +1340,7 @@ move: Hfs; rw /=; case Hf: (field (r_accu R) 0) => [f|] //= [<-].
 have Hdec : decode c (Cpos q) = Some (Igetfield 0, (q + 1)%Z).
   by rw /decode Hw opcode_of_word_op.
 exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
-  by apply: star_one; apply: SR_getfield Hdec (sfield_field _ _ _ _ Hf).
+  by apply: step_star; apply: SR_getfield Hdec (sfield_field _ _ _ _ Hf).
 exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
 split => //; split => //; split.
   by move=> _; apply: accu_dead_window.

@@ -128,7 +128,7 @@ Lemma decode_checkint63 prog op pop p :
     end.
 Proof.
   move=> Hf Hpop. rw /M.decode; cbn beta iota. rw fetch_operand Hf; cbn beta iota.
-  rw opcode_of_word_number; cbn beta iota zeta.
+  rw M.opcode_of_word_number; cbn beta iota zeta.
   case: M.fetch_count => [n|]; case: op Hf Hpop => // _ [<-] //.
 Qed.
 
@@ -141,18 +141,8 @@ Lemma decode_checkint63g prog op pop p :
     end.
 Proof.
   move=> Hf Hpop. rw /M.decode; cbn beta iota. rw fetch_operand Hf; cbn beta iota.
-  rw opcode_of_word_number; cbn beta iota zeta.
+  rw M.opcode_of_word_number; cbn beta iota zeta.
   case: M.fetch_count => [n|]; case: op Hf Hpop => // _ [<-] //.
-Qed.
-
-Lemma imm_ints_vint i vs :
-  M.imm_ints (Vint i :: vs) = match M.imm_ints vs with Some l => Some (i :: l) | None => None end.
-Proof. by rw /M.imm_ints -/M.imm_ints. Qed.
-
-Lemma imm_ints_opaque vs xs : M.imm_ints vs = Some xs → existsb M.is_opaque vs = false.
-Proof.
-  elim: vs xs => [|[i|||||||||] vs IH] xs //. rw imm_ints_vint.
-  case E: (M.imm_ints vs) => [ys|] // _. exact: IH E.
 Qed.
 
 (** The fallback of the check: not two immediates, no foreign value and
@@ -221,14 +211,14 @@ Section sim_int63.
     case: (repr_val_wint _ _ _ H3) => [[i [Ev En]]|Ho].
     2: { right. move: Ho. rw /=. by case: (M.is_opaque v). }
     subst v n. case: (IH _ H5) => [[xs [Exs ->]]|Ho]; last by right; rw /= Ho.
-    left. exists (i :: xs). split=> //. by rw imm_ints_vint Exs.
+    left. exists (i :: xs). split=> //. by rw M.imm_ints_vint Exs.
   Qed.
 
   Lemma imm_ints_long {m} h vs ws xs : Forall2 (repr_val m h) vs ws → M.imm_ints vs = Some xs →
     forallb is_long ws = true.
   Proof using Type.
     elim: vs ws xs => [|v vs IH] [|w ws] xs H //; inversion H; subst.
-    case: v H3 {H} => // i /repr_val_vint ->. rw imm_ints_vint /=.
+    case: v H3 {H} => // i /repr_val_vint ->. rw M.imm_ints_vint /=.
     case E: (M.imm_ints vs) => [ys|] //= _. exact: IH H5 E.
   Qed.
 
@@ -236,7 +226,7 @@ Section sim_int63.
     ws = map WInt (map PrimInt.imm_of_int xs).
   Proof using Type.
     elim: vs ws xs => [|v vs IH] [|w ws] xs H; inversion H; subst; first by case=> <-.
-    case: v H3 {H} => // i /repr_val_vint ->. rw imm_ints_vint.
+    case: v H3 {H} => // i /repr_val_vint ->. rw M.imm_ints_vint.
     case E: (M.imm_ints vs) => [ys|] // [<-]. by rw /= (IH _ _ H5 E).
   Qed.
 
@@ -246,7 +236,7 @@ Section sim_int63.
     elim: vs ws => [|v vs IH] [|w ws] H //; inversion H; subst.
     case: w H3 {H} => [a|?|?|?|?|? ?] Hv //=.
     case: (repr_val_wint _ _ _ Hv) => [[i [-> _]]|Ho].
-    - rw imm_ints_vint /=. case E: (M.imm_ints vs) => [ys|] //= _. exact: IH H5 E.
+    - rw M.imm_ints_vint /=. case E: (M.imm_ints vs) => [ys|] //= _. exact: IH H5 E.
     - move: Ho => /=. by case: (M.is_opaque v).
   Qed.
 
@@ -277,12 +267,12 @@ Section sim_int63.
   Proof using Type.
     move=> Himm Hlen Hst Ha. rw /M.exec -/M.exec.
     case Ep: M.pop_vals => [[ys sp']|] //.
-    case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+    case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
     case: (repr_stack_app acc_pc fw _ _ _ _ Hst).
     rw Hl -Hlen -(length_map WInt bs) take_app_length drop_app_length => Hys Hrest.
     have Hall : Forall2 (repr_val m h) (accu :: ys) (map WInt (a :: bs)) by constructor.
     case: (imm_ints_words _ _ _ Hall) => [[xs [Exs Ens]]|Ho].
-    2: { case Ei: M.imm_ints => [xs|]; last by rw Ho. by rw (imm_ints_opaque _ _ Ei) in Ho. }
+    2: { case Ei: M.imm_ints => [xs|]; last by rw Ho. by rw (M.imm_ints_opaque _ _ Ei) in Ho. }
     rw Exs. case Er: PrimOps.prim_op_eval => [r|] // [<-].
     exists sp', r. split; first done. split; first done.
     have Hpos := PrimOps.prim_arity_pos pop.
@@ -395,7 +385,7 @@ Section sim_int63.
     (* the call of the constant *)
     - subst x. rw (fetch_count_of _ _ _ Hn Hn0); cbn beta iota. rw /M.exec -/M.exec.
       case Ep: M.pop_vals => [[ys2 sp']|] //.
-      case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+      case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
       case: (repr_stack_app acc_pc fw _ _ _ _ Hst).
       rw Hl -Hlen take_app_length drop_app_length => Hys Hrest.
       have Hall : Forall2 (repr_val m h) (accu :: ys2) (accu3 :: ys) by constructor.
@@ -506,8 +496,8 @@ Section sim_int63.
     case: (M.st_pc s) => [p|]; last by right.
     case Ew: (operand prog p) => [w|]; last by right=> op p' [<-]; rw Ew.
     case Eo: (M.opcode_of_word w) => [op|]; last first.
-    { right=> op' p' [<-]. rw Ew => -[E]. by rw E opcode_of_word_number in Eo. }
-    have Ew' := opcode_of_word_inv _ _ Eo. subst w.
+    { right=> op' p' [<-]. rw Ew => -[E]. by rw E M.opcode_of_word_number in Eo. }
+    have Ew' := M.opcode_of_word_number_inv _ _ Eo. subst w.
     case Ep: (PrimInt.prim_op_of_opcode op) => [pop|].
     - left. by exists op, pop, p.
     - right=> op' p' [<-]. rw Ew => -[/Nat2Z.inj E]. by rw -(opcode_number_inj _ _ E).
@@ -523,8 +513,8 @@ Section sim_int63.
     case: (M.st_pc s) => [p|]; last by right.
     case Ew: (operand prog p) => [w|]; last by right=> op p' [<-]; rw Ew.
     case Eo: (M.opcode_of_word w) => [op|]; last first.
-    { right=> op' p' [<-]. rw Ew => -[E]. by rw E opcode_of_word_number in Eo. }
-    have Ew' := opcode_of_word_inv _ _ Eo. subst w.
+    { right=> op' p' [<-]. rw Ew => -[E]. by rw E M.opcode_of_word_number in Eo. }
+    have Ew' := M.opcode_of_word_number_inv _ _ Eo. subst w.
     case Ep: (PrimInt.prim_op_of_opcode_g op) => [pop|].
     - left. by exists op, pop, p.
     - right=> op' p' [<-]. rw Ew => -[/Nat2Z.inj E]. by rw -(opcode_number_inj _ _ E).
@@ -582,7 +572,7 @@ Section sim_int63.
     move: Hstep. rw /M.step; cbn [M.st_pc]. rw (decode_checkint63g _ _ _ _ Hf Hpop).
     case En: (M.fetch_count prog (p + 1)) => [n|] //; cbn beta iota. rw /M.exec -/M.exec.
     case Ep: M.pop_vals => [[ys sp']|] //.
-    case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+    case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
     case: (repr_stack_app acc_pc fw _ _ _ _ Hst). rw Hl => Hys Hrest.
     have Hall : Forall2 (repr_val m h) (accu :: ys) (a :: take (PrimOps.prim_arity pop - 1) stk)
       by constructor.
@@ -730,12 +720,12 @@ Section sim_int63.
     move: Hstep. rw /M.step; cbn [M.st_pc]. rw (decode_checkint63g _ _ _ _ Hop Hpop).
     case En: (M.fetch_count prog (p + 1)) => [n|] //; cbn beta iota. rw /M.exec -/M.exec.
     case Ep: M.pop_vals => [[ys sp']|] //.
-    case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+    case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
     case: (repr_stack_app acc_pc fw _ _ _ _ Hst). rw Hl => Hys Hrest.
     move=> Hexe.
     (* no foreign value: the step is not stuck *)
     have Hnf : existsb M.is_opaque (accu :: ys) = false.
-    { case Ei: M.imm_ints Hexe => [xs|]; first by move=> _; exact: imm_ints_opaque Ei.
+    { case Ei: M.imm_ints Hexe => [xs|]; first by move=> _; exact: M.imm_ints_opaque Ei.
       by case: existsb. }
     have Hn := fetch_count_inv _ _ _ En.
     split; first (exists (Z.of_nat n); split; [done|]).
@@ -892,7 +882,7 @@ Section sim_int63.
         ∃ nvars start typlbls lbls, i = M.Iclosurecofix nvars start typlbls lbls ∧
           length lbls = Z.to_nat nf.
       { move: Hd. rw Epc /M.decode; cbn beta iota. rw fetch_operand -Hpc Hop; cbn beta iota.
-        rw opcode_of_word_number; cbn beta iota zeta.
+        rw M.opcode_of_word_number; cbn beta iota zeta.
         case Enf: M.fetch_count => [nfn|] //; cbn beta iota zeta.
         case: M.fetch_count => [nvn|] //; cbn beta iota zeta.
         case: M.fetch_count => [stn|] //; cbn beta iota zeta.

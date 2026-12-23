@@ -232,7 +232,7 @@ Section sim_fix.
 
   Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
-    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
+    cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
 
   Ltac split_mem H :=
     move/list_elem_of_In: H => /= H;
@@ -339,15 +339,12 @@ Section sim_fix.
   Qed.
 
   (** ** OFFSETCLOSURE0/1/n, PUSHOFFSETCLOSURE0/1/n *)
-  Lemma offset_closure_0 v v' : M.offset_closure v 0 = Some v' → v' = v.
-  Proof. rw /M.offset_closure /=. case: v => //= *; congruence. Qed.
-
   Lemma refine_offsetclosure0 {m} pc stk accu3 env3 x h :
     refines m OFFSETCLOSURE0 (St pc stk accu3 env3 x h) (St pc stk env3 env3 x h).
   Proof.
     move=> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
-    case Ev: M.offset_closure => [v|] // [<-]. rw (offset_closure_0 _ _ Ev).
+    case Ev: M.offset_closure => [v|] // [<-]. rw (M.offset_closure_0 _ _ Ev).
     eexists _, m; split; first done. split; last done. by split.
   Qed.
 
@@ -356,7 +353,7 @@ Section sim_fix.
   Proof.
     move=> pc2 sp accu env extra sto o /= Hpc Hst Ha He Hx Hsi Hstep.
     start Hpc Hstep Hf. move: Hstep; dec Hf; simpl_exec. rw /M.closure_ofs /=.
-    case Ev: M.offset_closure => [v|] // [<-]. rw (offset_closure_0 _ _ Ev).
+    case Ev: M.offset_closure => [v|] // [<-]. rw (M.offset_closure_0 _ _ Ev).
     eexists _, m; split; first done. split; last done. split => //=. by constructor.
   Qed.
 
@@ -456,8 +453,8 @@ Section sim_fix.
     have -> : (Z.to_nat rp <=? extra)%nat = false by apply Nat.leb_gt; lia.
     case Ep: M.pop_vals => [[args sp1]|] //.
     case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] // [<-].
-    case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
-    case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (pop_frame_inv _ _ _ _ _ Ef).
+    case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+    case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (M.pop_frame_inv _ _ _ _ _ Ef).
     move=> Hargs /(repr_frame acc_pc fw) [Hra [He2 [-> Hsp2]]].
     have Hnb : not_cell m b := store_inv_fresh _ _ _ _ _ _ Hsi Hb.
     eexists _, m; split; first done. split; last by move=> v r _; exact: repr_val_weaken Hsub.
@@ -492,8 +489,8 @@ Section sim_fix.
     move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
     case Ep: M.pop_vals => [[args sp1]|] //.
     case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] // [<-].
-    case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
-    case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (pop_frame_inv _ _ _ _ _ Ef).
+    case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+    case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (M.pop_frame_inv _ _ _ _ _ Ef).
     move=> Hargs /(repr_frame acc_pc fw) [Hra [He2 [-> Hsp2]]].
     have Hnb : not_cell m b := store_inv_fresh _ _ _ _ _ _ Hsi Hb.
     eexists _, m; split; first done. split; last by move=> v r _; exact: repr_val_weaken Hsub.
@@ -541,10 +538,10 @@ Section sim_fix.
     case Ep2: M.pop_vals => [[ws1 sp2]|] //.
     case Ep3: M.pop_vals => [[rest2 sp3]|] //.
     case Ef: M.pop_frame => [[[[ra e2] x2] sp4]|] // [<-].
-    case: (pop_vals_inv _ _ _ _ Ep1) => ? Hl1; subst sp.
-    case: (pop_vals_inv _ _ _ _ Ep2) => ? Hl2; subst sp1.
-    case: (pop_vals_inv _ _ _ _ Ep3) => ? Hl3; subst sp2.
-    rw (pop_frame_inv _ _ _ _ _ Ef) in Hst.
+    case: (M.pop_vals_inv _ _ _ _ Ep1) => ? Hl1; subst sp.
+    case: (M.pop_vals_inv _ _ _ _ Ep2) => ? Hl2; subst sp1.
+    case: (M.pop_vals_inv _ _ _ _ Ep3) => ? Hl3; subst sp2.
+    rw (M.pop_frame_inv _ _ _ _ _ Ef) in Hst.
     case: (repr_stack_app _ _ _ _ Hst). rw Hl1 -Hla take_app_length drop_app_length => Hargs Hst1.
     clear Ep1 Ep2 Ep3 Ef Ev Hst. case: ws1 Hl2 Hst1 => [|v1 [|? ?]] // _ Hst1. inversion Hst1 as [|? ? ? ? _ Hst2]; subst.
     have Er : (extra - Z.to_nat rp)%nat = length rest by lia.
@@ -651,7 +648,7 @@ Section sim_fix.
         have [k ->] : ∃ k, Z.to_nat nv = S k by exists (Z.to_nat nv - 1)%nat; lia.
         by constructor. }
     case Ep: M.pop_vals => [[fvs sp']|] // [<-].
-    case: (pop_vals_inv _ _ _ _ Ep) => Esp Hl.
+    case: (M.pop_vals_inv _ _ _ _ Ep) => Esp Hl.
     rw Esp in Hst'. case: (repr_stack_app _ _ _ _ Hst'); rw Hl => Hfs Hsp'.
     set BT := Block Abstract_tag (WCode <$> lbls_at prog (pc + 3) (Z.to_nat nf)).
     set BC := Block Closure_tag _.

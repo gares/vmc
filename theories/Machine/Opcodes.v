@@ -595,3 +595,23 @@ Proof. reflexivity. Qed.
 Lemma opcode_of_number_number (o : opcode) :
   opcode_of_number (opcode_number o) = Some o.
 Proof. destruct o; reflexivity. Qed.
+
+Lemma opcode_number_inj (o1 o2 : opcode) : opcode_number o1 = opcode_number o2 -> o1 = o2.
+Proof.
+  intros E. pose proof (opcode_of_number_number o1) as H.
+  rewrite E, opcode_of_number_number in H. now injection H.
+Qed.
+
+Lemma opcode_of_number_inv (n : nat) (o : opcode) :
+  opcode_of_number n = Some o -> opcode_number o = n.
+Proof.
+  intros H.
+  assert (Hn : n < opcode_count).
+  { rewrite <- all_opcodes_length. apply nth_error_Some.
+    unfold opcode_of_number in H. now rewrite H. }
+  assert (Hall : forallb (fun i => match opcode_of_number i with
+                                  | Some o => Nat.eqb (opcode_number o) i | None => true end)
+                   (seq 0 opcode_count) = true) by (vm_compute; reflexivity).
+  rewrite forallb_forall in Hall. specialize (Hall n). rewrite in_seq, H in Hall.
+  apply Nat.eqb_eq, Hall. split; [apply Nat.le_0_l | exact Hn].
+Qed.

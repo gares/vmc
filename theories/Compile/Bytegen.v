@@ -83,7 +83,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes.
-From VMC.Machine Require Values.
+From VMC.Machine Require Values Capacity.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 
@@ -91,7 +91,6 @@ Import ListNotations.
 Definition last_non_constant_constructor_tag : nat := 245.
 
 (** [Vmbytegen.Config] *)
-Definition stack_threshold : nat := 256.
 Definition stack_safety_margin : nat := 15.
 
 (** ** Environments *)
@@ -187,7 +186,7 @@ Definition set_max_stack_size (stack_size : nat) : M unit :=
     function. *)
 Definition ensure_stack_capacity (max_stack : nat) (code : bytecodes) : bytecodes :=
   let used_safe := max_stack + stack_safety_margin in
-  if stack_threshold <? used_safe then Kensurestackcapacity used_safe :: code
+  if Capacity.stack_threshold <? used_safe then Kensurestackcapacity used_safe :: code
   else code.
 
 (** Runs [m] with a fresh [in_env] and [max_stack_size] (the new [ref]s of

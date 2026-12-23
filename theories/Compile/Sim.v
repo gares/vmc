@@ -2029,28 +2029,10 @@ Qed.
 Lemma norm_star s s' : norm s s' -> Machine.star c gd s s'.
 Proof.
 rw /norm; case: (decode c (st_pc s)) => [[i p]|]; last by move=> ->; apply: Machine.star_refl.
-case: i => *; first [by subst; apply: Machine.star_refl | by apply: SimEmit.star_one].
+case: i => *; first [by subst; apply: Machine.star_refl | by apply: Machine.step_star].
 Qed.
 
 (** ** Entering functions *)
-
-Lemma pop_vals_map vs sp : pop_vals #|vs| (map SVal vs ++ sp) = Some (vs, sp).
-Proof.
-elim: vs => [|v vs IH] //.
-change (match pop_vals #|vs| (map SVal vs ++ sp) with
-        | Some (vs', sp') => Some (v :: vs', sp') | None => None end = Some (v :: vs, sp)).
-by rw IH.
-Qed.
-
-Lemma pop_vals_app vs1 vs2 sp :
-  pop_vals #|vs1| (map SVal (vs1 ++ vs2) ++ sp) = Some (vs1, map SVal vs2 ++ sp).
-Proof.
-elim: vs1 => [|v vs IH] //.
-change (match pop_vals #|vs| (map SVal (vs ++ vs2) ++ sp) with
-        | Some (vs', sp') => Some (v :: vs', sp') | None => None end =
-        Some (v :: vs, map SVal vs2 ++ sp)).
-by rw IH.
-Qed.
 
 (** The code at [q] is not RESTART or ACCUMULATE: [norm] does not move. *)
 Definition plain (q : Z) : Prop :=
@@ -2074,11 +2056,6 @@ Proof. by rw /plain => ->; case: d. Qed.
 
 Lemma grab_plain q w p : decode c (Cpos q) = Some (grab_instr w, p) -> plain q.
 Proof. by move=> H; apply: plain_decode H _ _; rw /grab_instr; case: (w <? 0)%Z. Qed.
-
-Lemma grab_instr_pos n : grab_instr (Z.of_nat (S n) - 1) = Igrab n.
-Proof.
-by rw /grab_instr; case: Z.ltb_spec => H; [lia|congr Igrab; lia].
-Qed.
 
 (** The layout of a function's code segment. *)
 Lemma add_grab_layout n lbl X q :
@@ -2303,12 +2280,6 @@ move=> Hwf Hd; move: Hwf => /= /andP [/andP [_ /forallb_forall H] _].
 have /andP [_ Hb] := H _ (nth_error_In _ _ Hd).
 case Eb: (decompose_Llam (lf_body d)) => [ids b].
 by exists ids, b; split => //; apply: wf_lam_decompose Hb Eb.
-Qed.
-
-Lemma nth_val_map l stk n : n < #|l| -> nth_val (map SVal l ++ stk) n = nth_error l n.
-Proof.
-move=> Hn; rw /nth_val nth_error_app1 ?length_map // nth_error_map.
-by case: (nth_error l n).
 Qed.
 
 Lemma fixv_code_val lbls fvs tcs i l :

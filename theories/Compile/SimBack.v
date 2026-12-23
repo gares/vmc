@@ -664,11 +664,6 @@ Lemma star_inv s s' :
   star c gd s s' -> s = s' \/ exists s1, step_rel c gd s (Continue s1) /\ star c gd s1 s'.
 Proof. by case=> [s0|s0 s1 s2 H1 H2]; [left|right; exists s1]. Qed.
 
-Lemma gstar_inv s s' :
-  Dyn.gstar (off:=off) c gd s s' ->
-  s = s' \/ exists s1, step_rel c gd s (Continue s1) /\ Dyn.gdyn off c s /\ Dyn.gstar (off:=off) c gd s1 s'.
-Proof. by case=> [s0|s0 s1 s2 H1 Hd H2]; [left|right; exists s1]. Qed.
-
 Lemma fin_of_star s s' : star c gd s s' -> final s' -> exists n, fin n s.
 Proof.
 elim=> [s0|s0 s1 s2 Hst _ IH] Hf; first by exists 0; apply: fin_end.
@@ -1929,7 +1924,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     + have [_ [Hdg Hpl2]] := H2 HN.
       have [s2 [Hs2 Hm2]] := ens_step _ _ _ R1 Hpl2 ltac:(pend).
       exists s2; split => //.
-      rw (_ : #|ids| + 1 = S #|ids|) ?(grab_instr_pos lpos ak sl) in Hdg; first lia.
+      rw (_ : #|ids| + 1 = S #|ids|) ?grab_instr_pos in Hdg; first lia.
       apply: (Dyn.gstar_step _ _ _ _ _ _ _ Hs2); last by eapply Dyn.gdyn_safe; [exact: Hdg| |pend].
       rw /at_pc /R1 /= (_ : 0 = #|cell_args cl| - #|ids|); first lia.
       by apply: SR_grab Hdg _; lia. }
@@ -1945,7 +1940,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     exact: wf_cofix_def Hwf Ed Eb.
   (* the call is at least a step: the stack grows *)
   have [m [Em Hfm]] : exists m, n = S m /\ fin m s2.
-    case: (gstar_inv _ _ _ _ Hs1) => [E|[s1' [Hst [Hdy Hs']]]].
+    case: (Dyn.gstar_inv _ _ _ _ Hs1) => [E|[s1' [Hst [Hdy Hs']]]].
       have := f_equal (fun s => #|st_sp s|) E.
       by rw /= /sp1 /stk /= !length_app length_map /=; lia.
     exact: fin_step_star Hfin Hst Hdy (Dyn.gstar_trans _ _ _ _ _ Hs' Hs2).

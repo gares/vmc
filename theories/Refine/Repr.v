@@ -568,16 +568,6 @@ Section repr.
     apply: RRef. exact: lookup_insert_eq.
   Qed.
 
-  (** ACCUMULATE that leaves the store unchanged builds an immutable
-      accumulator. *)
-  Lemma alloc_accu_same (st : store) cp info fs v :
-    alloc_accu st cp info fs = (v, st) → v = Vclos cp info fs.
-  Proof.
-    rw /alloc_accu. case: fs => [|a args]; first by case.
-    case: is_cofix_atom; last by case.
-    case=> _ /(f_equal (@length _)). rw length_app /=. lia.
-  Qed.
-
   (** ** Blocks of mutually recursive closures *)
 
   (** A field of the block ([rec_field], Values.v) is represented by the

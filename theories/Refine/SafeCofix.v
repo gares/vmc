@@ -185,7 +185,7 @@ Section safe_cofix.
 
   Local Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
-    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta.
+    cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count M.fetch_labels
@@ -240,7 +240,7 @@ Section safe_cofix.
       case Ef: (M.fetch prog p) => [w|]; last by move=> /= E; discriminate E.
       case Eo: (M.opcode_of_word w) => [op|]; last by move=> /= E; discriminate E.
       move=> _.
-      exists op. rw -fetch_operand Ef. by rw (opcode_of_word_inv _ _ Eo). }
+      exists op. rw -fetch_operand Ef. by rw (M.opcode_of_word_number_inv _ _ Eo). }
     have Hop' : ∀ op' p', Cpos p = Cpos p' → operand prog p' = Some (Z.of_nat (opcode_number op')) →
                 op' = op.
     { move=> op' p' [<-]. rw Hf => -[/Nat2Z.inj E]. by rw (opcode_number_inj _ _ E). }
@@ -351,7 +351,7 @@ Section safe_cofix.
       { destruct nv; [rw bool_decide_false; [done|lia] | rw bool_decide_true; [by constructor|lia]]. }
       have Hnvl : (Z.to_nat (Z.of_nat nv) ≤
                    length (if bool_decide (0 < Z.of_nat nv)%Z then a :: stk else stk))%nat.
-      { have := Forall2_length _ _ _ Hst'. case: (pop_vals_inv _ _ _ _ Ep) => -> <-.
+      { have := Forall2_length _ _ _ Hst'. case: (M.pop_vals_inv _ _ _ _ Ep) => -> <-.
         rw length_app length_map. lia. }
       have Hlen : (Z.to_nat (p + 1 + 3 + 2 * Z.of_nat nf) ≤ length prog)%nat.
       { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (ModelExt.operand_inv _ _ _ Hw) => _ Hl'.
@@ -617,7 +617,7 @@ Section safe_cofix.
         ∃ nvars start typlbls lbls, i = M.Iclosurecofix nvars start typlbls lbls ∧
           length lbls = Z.to_nat nf.
       { move: Hd. rw Epc /M.decode; cbn beta iota. rw fetch_operand -Hpc Hop; cbn beta iota.
-        rw opcode_of_word_number; cbn beta iota zeta.
+        rw M.opcode_of_word_number; cbn beta iota zeta.
         case Enf: M.fetch_count => [nfn|] //; cbn beta iota zeta.
         case: M.fetch_count => [nvn|] //; cbn beta iota zeta.
         case: M.fetch_count => [stn|] //; cbn beta iota zeta.

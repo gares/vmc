@@ -540,28 +540,6 @@ case E: field => [w|] //. case E': fields_from => [ws|] // [<-] /=.
 rw (field_ok _ _ _ Hv E). exact: IH E'.
 Qed.
 
-Lemma pop_vals_S n v sp :
-  pop_vals (S n) (SVal v :: sp) =
-  match pop_vals n sp with Some (vs, sp) => Some (v :: vs, sp) | None => None end.
-Proof. reflexivity. Qed.
-
-Lemma pop_vals_inv n sp vs sp' : pop_vals n sp = Some (vs, sp') -> sp = map SVal vs ++ sp' /\ length vs = n.
-Proof.
-elim: n sp vs sp' => [|n IH] sp vs sp'; first by case=> <- <-.
-case: sp => [|[v|ra|xx] sp] //. rw pop_vals_S.
-case E: (pop_vals n sp) => [[vs1 sp1]|] // [<- <-]. case: (IH _ _ _ E) => -> <-. done.
-Qed.
-
-Lemma drop_inv n sp sp' : drop n sp = Some sp' -> sp' = skipn n sp /\ (n <= length sp)%nat.
-Proof. rw /drop. case: Nat.leb_spec => // H [<-]. done. Qed.
-
-Lemma pop_frame_inv sp ra e x sp' :
-  pop_frame sp = Some (ra, e, x, sp') ->
-  sp = SRetAddr ra :: SVal e :: SExtra x :: sp'.
-Proof.
-by case: sp => [|[v|ra'|?] [|[e'|?|?] [|[?|?|x'] sp]]] //= [<- <- <- <-].
-Qed.
-
 Lemma ret_ok_cap ra h x c : ret_ok T ra h x c -> (h + margin <= c)%nat.
 Proof. rw /ret_ok. case: ra => [q [r [_ Hc]]|]; lia. Qed.
 
@@ -1302,18 +1280,12 @@ End run.
 
 (** ** The ghost capacity by opcode (as in the L3 run, Repr/Loop.v) *)
 
-Lemma opcode_of_word_number' op : opcode_of_word (Z.of_nat (opcode_number op)) = Some op.
-Proof.
-rw /opcode_of_word. have -> : (Z.of_nat (opcode_number op) <? 0) = false by apply Z.ltb_ge; lia.
-by rw Nat2Z.id opcode_of_number_number.
-Qed.
-
 Lemma decode_check_bump c p op i p' n n' cap :
   fetch c p = Some (Z.of_nat (opcode_number op)) -> decode c (Cpos p) = Some (i, p') ->
   instr_bump i n n' cap = check_bump op (if fetch c (p + 1) is Some sz then sz else 0) n n' cap /\
   (i = Irestart -> op = RESTART).
 Proof.
-move=> Hf. rw /decode Hf opcode_of_word_number'.
+move=> Hf. rw /decode Hf opcode_of_word_number.
 destruct op; cbn iota beta zeta;
   repeat match goal with
          | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
@@ -1329,7 +1301,7 @@ Lemma decode_force c p op i p' n n' :
   fetch c p = Some (Z.of_nat (opcode_number op)) -> decode c (Cpos p) = Some (i, p') ->
   is_force i n n' = true -> op = MAKESWITCHBLOCK \/ op = PROJ.
 Proof.
-move=> Hf. rw /decode Hf opcode_of_word_number'.
+move=> Hf. rw /decode Hf opcode_of_word_number.
 destruct op; cbn iota beta zeta;
   repeat match goal with
          | |- context [fetch_count ?c ?q] => destruct (fetch_count c q); cbn iota beta zeta
