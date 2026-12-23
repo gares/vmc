@@ -204,6 +204,12 @@ Inductive wrong (G : ctable) (sl : nat -> Prop) : L.env -> lambda -> Prop :=
 | w_const ρ kn :
     (forall m b, G kn <> Some (BCdefined m b)) -> G kn <> Some BCconstant ->
     wrong G sl ρ (Lconst kn [])
+(** The closure of the body of a polymorphic constant goes wrong on the
+    instance, following [ok_const_inst]. *)
+| w_const_inst ρ kn u mask b vf u' :
+    G kn = Some (BCdefined_poly #|u| mask b) -> eval_ok G [] (mkLlam [anonR] b) vf ->
+    L.inst_eval (L.cur_inst ρ) u = Some u' -> wrong_apply G sl vf [L.Vuinst u'] ->
+    wrong G sl ρ (Lconst kn u)
 (** A match or a projection whose argument is a cofixpoint: forcing it
     goes wrong ([wrong_force]), or the forced value is one on which the
     match or the projection goes wrong as above. ([no_branch] and
@@ -323,7 +329,7 @@ Arguments w_proj_slot {G sl}. Arguments wa_head {G sl}. Arguments wa_tail {G sl}
 Arguments wap_notfun {G sl}. Arguments wap_exact {G sl}. Arguments wap_over_body {G sl}.
 Arguments wap_over {G sl}. Arguments wap_fix_nodef {G sl}. Arguments wap_fix_rarg {G sl}.
 Arguments wap_fix_slot {G sl}. Arguments wap_fix_exact {G sl}. Arguments wap_fix_over_body {G sl}.
-Arguments wap_fix_over {G sl}. Arguments w_const {G sl}.
+Arguments wap_fix_over {G sl}. Arguments w_const {G sl}. Arguments w_const_inst {G sl}.
 Arguments w_case_force {G sl}. Arguments w_case_cofix_nomatch {G sl}.
 Arguments w_case_cofix_slot {G sl}. Arguments w_case_cofix_int {G sl}.
 Arguments w_case_cofix_block {G sl}. Arguments w_proj_force {G sl}.
@@ -387,6 +393,28 @@ Ltac nw_abs :=
 
 (** An evaluation does not go wrong: [~ wrong sl] (L1 progress) is
     implied by L1 termination without inspecting slots. *)
+Lemma wrong_poly_inst G sl b vf u' :
+  eval_ok G [] (mkLlam [anonR] b) vf -> wrong_apply G sl vf [L.Vuinst u'] ->
+  wrong G sl [L.Vuinst u'] (poly_inst_body b).
+Proof.
+rw mkLlam_anon /poly_inst_body => Hf; inversion Hf; subst => Hw.
+case: (decompose_Llam b) Hw => [[|id ids] body] /= Hw; inversion Hw; subst => //=.
+all: try by case: H.
+all: try by match goal with E : _ ++ _ = [_], H1 : _ <> [], H2 : _ <> [] |- _ =>
+  move: E H1 H2; clear; case: vs1 vs2 => [|? [|? ?]] [|? ?] end.
+all: match goal with E : _ ++ _ = [_], H1 : #|_| = _, H2 : _ <> [] |- _ =>
+  by move: E H1 H2; clear; case: vs1 vs2 => [|? [|? ?]] [|? ?] end.
+Qed.
+
+Lemma not_wrong_const_inst G sl ρ kn u mask b u' :
+  u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
+  ~ wrong G sl [L.Vuinst u'] (poly_inst_body b) -> ~ wrong G sl ρ (Lconst kn u).
+Proof.
+move=> Hu Hg Hi Hn H; inversion H; subst; first by case: Hu.
+rw Hg in H2; rw Hi in H5; case: H2 => E1 E2; case: H5 => E3; subst.
+exact: Hn (wrong_poly_inst _ _ _ _ _ H3 H6).
+Qed.
+
 Lemma eval_sl_not_wrong_all G sl :
   (forall ρ t v, eval_sl G sl ρ t v -> ~ wrong G sl ρ t) /\
   (forall ρ ts vs, eval_args_sl G sl ρ ts vs -> ~ wrong_args G sl ρ ts) /\
@@ -434,9 +462,9 @@ apply: eval_sl_all_mut.
                  move: Hn'; rw /no_field Hn => -[|//]; lia end ].
 - by move=> ρ p c a args Hs IHs Hns H; inversion H; subst => //;
     have E := Hde _ _ _ (Ho _ _ _ Hs) _ ltac:(eassumption); subst; nw_abs.
-- move=> ρ kn m b v Hg _ H; inversion H; subst.
+- move=> ρ kn m b v Hg _ H; inversion H; subst; [|congruence].
   by match goal with Hn : forall _ _, _ <> _ |- _ => exact: Hn _ _ Hg end.
-- move=> ρ kn Hg H; inversion H; subst.
+- move=> ρ kn Hg H; inversion H; subst; [|congruence].
   by match goal with Hn : _ <> Some BCconstant |- _ => exact: Hn Hg end.
 - by move=> ρ i H; inversion H.
 - move=> ρ kn op args xs r Ha IHa Hr H; inversion H; subst; first [ by [] | by case: IHa | idtac ];
@@ -485,8 +513,8 @@ apply: eval_sl_all_mut.
     have E2 := Hdf _ _ _ (Hof _ _ Hf) ltac:(eassumption); try discriminate E2; subst; nw_abs.
 - by move=> ρ s0 ι _ _ H; inversion H.
 - by move=> ρ ind u u' _ _ H; inversion H.
-- by move=> ρ kn u m b vf u' v Hu _ _ _ _ H; inversion H; subst; case: Hu.
-- by move=> ρ kn u u' Hu _ _ H; inversion H; subst; case: Hu.
+- by move=> ρ kn u m b u' v Hu Hg Hi _ IHb; exact: not_wrong_const_inst Hu Hg Hi IHb.
+- by move=> ρ kn u u' Hu Hg _ H; inversion H; subst; [case: Hu|congruence].
 - by move=> ρ H; inversion H.
 - by move=> ρ l ls v vs _ IHl _ IHls H; inversion H; subst.
 - move=> ρ n b vs v Hne Hn _ IHb H; inversion H; subst; first [done|lia|len_contra].
@@ -573,7 +601,11 @@ apply: eval_ok_all_mut;
  | c sl_proj | c sl_proj_accu | c sl_const | c sl_const_accu
  | c sl_uint | c sl_prim | c sl_prim_accu | c sl_cofix | c sl_case_cofix_int
  | c sl_case_cofix_block | c sl_case_cofix_accu | c sl_proj_cofix | c sl_proj_cofix_accu
- | c sl_sort_inst | c sl_inductive_inst | c sl_const_inst | c sl_const_accu_inst
+ | c sl_sort_inst | c sl_inductive_inst
+ | (move=> ρ kn u mask b vf u' v Hu Hk Hf _ Hi _ IHa Hnw;
+    apply: (sl_const_inst _ _ _ _ _ _ _ _ Hu Hk Hi); apply: (poly_inst_ok_sl _ _ _ _ _ _ Hf (IHa _)) => Hw;
+    apply: Hnw; exact: w_const_inst Hk Hf Hi Hw)
+ | c sl_const_accu_inst
  | c sl_args_nil | c sl_args_cons
  | c sl_apply_exact | c sl_apply_partial | c sl_apply_over | c sl_apply_accu | c sl_apply_fix_partial
  | c sl_apply_fix_accu | c sl_apply_fix_exact | c sl_apply_fix_grab | c sl_apply_fix_over

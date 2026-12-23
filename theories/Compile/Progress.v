@@ -1168,6 +1168,22 @@ have [σ' [M [Hρ' [HM [HcM EM]]]]] :=
 by exists ι, σ', M; split => //; rw map_rev_app.
 Qed.
 
+(* INTERFACE: to prove *)
+(** The closure of the body of a well-typed polymorphic constant does not
+    go wrong on its instance ([SimBack.w_const_inst]), given the motive of
+    [wrong_apply] for that closure. *)
+Lemma const_inst_not_wrong ρ kn u mask b vf u' ι t σ :
+  ccode Σ kn = Some (BCdefined_poly #|u| mask b) -> eval_ok [] (mkLlam [anonR] b) vf ->
+  L.inst_eval (L.cur_inst ρ) u = Some u' ->
+  (forall t ts D d, denote (Rv vf) t -> dargs Σ D (map Rv [L.Vuinst u']) ts ->
+     (forall i, D i -> vdead vf i) -> (forall i, D i -> denote (Vint (tag_int 0)) d) ->
+     wt (mkApps t ts) -> [L.Vuinst u'] <> [] -> codeok vf -> forallb codeok [L.Vuinst u'] ->
+     fixok vf -> forallb fixok [L.Vuinst u'] -> False) ->
+  otr t (Lconst kn u) -> inst_env Σ (map Rv ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) -> closedK #|ρ| (Lconst kn u) -> forallb codeok ρ ->
+  forallb fixok ρ -> False.
+Proof. Admitted.
+
 (** The main induction, in any instance ([inst_env], as
     [Denote.eval_sound_gen]). The motives follow [eval_sound_gen];
     besides typing, they carry the scoping of the code ([closedL],
@@ -1343,6 +1359,9 @@ apply: wrong_all_mut.
   move=> ρ kn Hnd Hnc ι t σ Ho _ Hcl Hwt /=; rw /const_ok => Hk _ _.
   move: Hk; case E: (ccode Σ kn) => [[m b|kn'||nu m b]|] //= _; try solve [exact: Hnd _ _ E | exact: Hnc E].
   exact: const_poly_noinst E Ho Hcl Hwt.
+- (* the closure of the body of a polymorphic constant on its instance *)
+  move=> ρ kn u mask b vf u' Hk Hvf Hi _ IH ι t σ Ho Hρ Hcl Hwt Hck Hcρ Hfρ.
+  exact: (const_inst_not_wrong ρ kn u mask b vf u' ι t σ Hk Hvf Hi IH Ho Hρ Hcl Hwt Hck Hcρ Hfρ).
 - (* forcing the scrutinee of a match goes wrong *)
   move=> ρ ci pt sc brs v Hsv _ IH ι t σ Ht Hρ Hc0 Hwt0 /= /andP [/andP [/andP [_ Hsc] _] _] Hc Hf.
   have [p [c [tbrs [mib [oib [lbs [cs [bs [_ [Ec Hcsc _ Hws Hwc]]]]]]]]]] := case_inv Σ wfΣ HPT Γ _ _ _ _ _ _ _ Ht Hc0 Hwt0.

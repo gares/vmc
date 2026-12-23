@@ -380,6 +380,14 @@ Definition slot (sl : nat -> Prop) (v : L.value) : Prop :=
 
 Definition noslot : nat -> Prop := fun _ => False.
 
+(** The value of [mkLlam [anonR] b] applied to an instance is the value of
+    [poly_inst_body b] in the environment of the instance. *)
+Definition poly_inst_body (b : lambda) : lambda :=
+  match decompose_Llam b with
+  | ([], body) => body
+  | (ids, body) => Llam ids body
+  end.
+
 Section EvalSl.
 Context (G : ctable).
 
@@ -484,11 +492,10 @@ Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
 | sl_inductive_inst ρ ind u u' :
     u <> [] -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
     eval_sl sl ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u'])
-| sl_const_inst ρ kn u mask b vf u' v :
+| sl_const_inst ρ kn u mask b u' v :
     u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) ->
-    eval_ok G [] (mkLlam [anonR] b) vf ->
     L.inst_eval (L.cur_inst ρ) u = Some u' ->
-    apply_ok G vf [L.Vuinst u'] v ->
+    eval_sl sl [L.Vuinst u'] (poly_inst_body b) v ->
     eval_sl sl ρ (Lconst kn u) v
 | sl_const_accu_inst ρ kn u u' :
     u <> [] -> G kn = Some BCconstant ->
@@ -602,6 +609,34 @@ Context (G : ctable).
 #[local] Abbreviation force_ok := (force_ok G).
 #[local] Abbreviation force_sl := (force_sl G).
 
+Lemma mkLlam_anon b :
+  mkLlam [anonR] b = Llam (anonR :: (decompose_Llam b).1) (decompose_Llam b).2.
+Proof. by case: b. Qed.
+
+Lemma poly_inst_ok_sl sl b vf u' v :
+  eval_ok [] (mkLlam [anonR] b) vf -> apply_sl sl vf [L.Vuinst u'] v ->
+  eval_sl sl [L.Vuinst u'] (poly_inst_body b) v.
+Proof.
+rw mkLlam_anon /poly_inst_body => Hf Ha; inversion Hf; subst.
+case: (decompose_Llam b) Ha => [[|id ids] body] /= Ha; inversion Ha; subst => //=.
+- by move: H5 => /= Hl; lia.
+- by move: H3 H5 H2; clear; case: vs1 vs2 => [|? [|? ?]] [|? ?].
+- by rw (_ : S #|ids| = #|id :: ids|) //; exact: sl_lam.
+- by move: H3 H5 H2; clear; case: vs1 vs2 => [|? [|? ?]] [|? ?].
+Qed.
+
+Lemma poly_inst_sl_ok b u' v :
+  eval_ok [L.Vuinst u'] (poly_inst_body b) v ->
+  exists vf, eval_ok [] (mkLlam [anonR] b) vf /\ apply_ok vf [L.Vuinst u'] v.
+Proof.
+rw mkLlam_anon /poly_inst_body => Hb; eexists; split; first exact: ok_lam.
+case: (decompose_Llam b) Hb => [[|id ids] body] /= Hb.
+- exact: ok_apply_exact.
+- inversion Hb; subst.
+  have := ok_apply_partial [] (S (S #|ids|)) body [L.Vuinst u'] ltac:(done) ltac:(simpl; lia).
+  by move=> /(_ G).
+Qed.
+
 Lemma eval_ok_sl_all :
   (forall ρ t v, eval_ok ρ t v -> eval_sl noslot ρ t v) /\
   (forall ρ ts vs, eval_args_ok ρ ts vs -> eval_args_sl noslot ρ ts vs) /\
@@ -609,7 +644,9 @@ Lemma eval_ok_sl_all :
   (forall v w, force_ok v w -> force_sl noslot v w).
 Proof.
 have Hn : forall v, ~ slot noslot v by move=> v [n [_ []]].
-apply: eval_ok_all_mut; by econstructor; eauto.
+apply: eval_ok_all_mut; try by econstructor; eauto.
+move=> ρ kn u mask b vf u' v Hu Hk Hf _ Hi _ Ha.
+by apply: sl_const_inst Hu Hk Hi _; exact: poly_inst_ok_sl Hf Ha.
 Qed.
 
 Lemma eval_ok_sl :
@@ -626,7 +663,11 @@ Lemma eval_sl_ok_all sl :
   (forall ρ ts vs, eval_args_sl sl ρ ts vs -> eval_args_ok ρ ts vs) /\
   (forall f vs v, apply_sl sl f vs v -> apply_ok f vs v) /\
   (forall v w, force_sl sl v w -> force_ok v w).
-Proof. apply: eval_sl_all_mut; by econstructor; eauto. Qed.
+Proof.
+apply: eval_sl_all_mut; try by econstructor; eauto.
+move=> ρ kn u mask b u' v Hu Hk Hi _ /poly_inst_sl_ok [vf [Hf Ha]].
+exact: ok_const_inst Hu Hk Hf Hi Ha.
+Qed.
 
 Lemma eval_sl_ok sl :
   (forall ρ t v, eval_sl sl ρ t v -> eval_ok ρ t v) /\
@@ -6402,10 +6443,10 @@ Proof. by move=> Hu W' HW md r sz cont code st st' FV tt s R Hmd /= /Nat.eqb_spe
 (* INTERFACE: to prove *)
 (** A constant applied to a universe instance ([compile_constant] with no
     argument). *)
-Lemma sim_const_inst ρ kn u mask b vf u' v :
+Lemma sim_const_inst ρ kn u mask b u' v :
   const_slots -> u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) ->
-  eval_ok [] (mkLlam [anonR] b) vf -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
-  apply_ok vf [L.Vuinst u'] v -> P_evalA ρ (Lconst kn u) v.
+  L.inst_eval (L.cur_inst ρ) u = Some u' ->
+  P_evalA [L.Vuinst u'] (poly_inst_body b) v -> P_evalA ρ (Lconst kn u) v.
 Proof. Admitted.
 
 (* INTERFACE: to prove *)
