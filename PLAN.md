@@ -404,17 +404,17 @@ if it is faster:
   Use it in `emit_rev`, which avoids one list per instruction. Do the
   same for the peephole cases of `emit_rev`, which call `rev_append` on
   literal lists.
-- [ ] **Make the opcodes constants.** `op o` is
+- [x] **Make the opcodes constants.** Tried (`Extraction Inline Emit.op Opcodes.opcode_number`, `Z.of_nat` mapped to the identity): no gain on `cbn2.v` (5.3x against 5.4x, the same allocation); OCaml already folds them. Reverted, so no new trusted mapping. `op o` is
   `Z.of_nat (opcode_number o)`, computed at each use. Options: make
   `Extraction Inline` reduce `op` applied to a constructor, or define
   the opcodes as `Z` constants proved equal to `op o`, or map `op` with
   `Extract Constant`, which would be trusted (prefer the first two).
-- [ ] **Cheaper `Z` operations in the extraction.** Map `Z.max`/`Z.min`
+- [x] **Cheaper `Z` operations in the extraction.** Not needed: on the hot path (`emit_rev`, `assemble_tr`, `label_arr_tr`) the operations are `Z.add`/`Z.sub`, already `+`/`-`; `Z.of_nat` was mapped in the previous try with no gain; `Z.eqb` runs once per label. Map `Z.max`/`Z.min`
   to integer comparisons instead of `Stdlib.max`, which compares any
   type, and `Z.eqb`/`Z.leb`/`Z.ltb` to `(=)`/`(<=)`/`(<)` on `int`. Check
   the other definitions on the hot path in the extracted
   `vmc_compiler.ml` for any that `ExtrOcamlZInt` misses (as `PeanoNat.Nat` was missed).
-- [ ] **Drop the fuel of `emit_rev`, or make it cheap.** `items_rev`
+- [x] **Drop the fuel of `emit_rev`, or make it cheap.** Skipped: one integer decrement per instruction and one `length` per segment, below the noise. `items_rev`
   computes `2 * length seg + 1` for each segment. Use well-founded
   recursion on the length of the list (e.g. `Fix` with `lt_wf`, or
   `Program Fixpoint`, checked to extract without residue), or a fuel
