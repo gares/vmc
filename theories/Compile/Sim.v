@@ -6303,12 +6303,97 @@ have -> : (0 <=? Z.of_nat n)%Z = true by apply/Z.leb_le; lia.
 by rw Nat2Z.id nth_error_map En.
 Qed.
 
-(* INTERFACE: to prove *)
-(** An open sort: its atom applied to the current instance. *)
+(** An open sort: its atom applied to the current instance (the code of
+    [Lsort] in [Bound] mode, an application of the sort constant to the
+    instance). *)
 Lemma sim_sort_inst ρ s0 ι :
   L.cur_inst ρ = Some ι -> Universes.closedu_sort 0 s0 = false ->
   P_evalA ρ (Lsort s0) (L.Vaccu (L.Asort s0) [L.Vuinst ι]).
-Proof. Admitted.
+Proof.
+move=> Ei Hs0 V HV md r sz cont code st st' FV t0 s R Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp _.
+destruct md as [|nu]; first by move: Hwf; rw /= Hs0.
+apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+move: Hc; rw /= Hs0 /comp_app /=.
+set wa := value_of_const ge (Const_sort s0).
+have Hva : vrelW V (L.Vaccu (L.Asort s0) []) wa by apply: vr_accu; [exact: ar_sort|constructor].
+have Hfi : Forall2 (vrelW V) [L.Vuinst ι] [inst_val ι] by constructor; [exact: vr_uinst|constructor].
+have IHapp := sim_apply_accu (L.Asort s0) [] [L.Vuinst ι] ltac:(discriminate).
+have Hnps := npops_sp _ _ _ _ _ _ Henv Hnp.
+have [cp Ewf] := vrel_code_val (W:=V) _ _ Hva ltac:(done).
+have Hpre_run : forall K st2 code2 st3,
+    comp_args (compile_sort_instance r) [tt] sz (Kpush :: Kconst (Const_sort s0) :: K) st2
+      = (code2, st3) -> fv_ok st2 -> is_prefix (rev (fv_rev (cs_fv st3))) FV -> matchk code2 s R ->
+    exists s1, star s s1 /\
+      matchk K s1 (mkRegs (map SVal [inst_val ι] ++ r_sp R) wa (r_env R) (r_extra R) (r_store R)).
+{ move=> K st2 code2 st3 Ea Hok2 Hpre3 Hm2.
+  rw comp_args_loop /= /compile_sort_instance Nat.add_0_r Nat.sub_0_r in Ea.
+  apply bind_inv in Ea as [c1 [st4 [Ea Eb]]]; case: Eb => Ec1 Est; subst code2 st4.
+  apply bind_inv in Ea as [[] [st5 [Ea1 Ea]]].
+  apply bind_inv in Ea as [ki [st6 [Ea2 Ea]]]; case: Ea => Ec Est6; subst c1 st6.
+  have [_ Hok5] := mono_set_max_stack_size _ _ _ _ Ea1 Hok2.
+  have [ι' [Ei' Hx]] := pos_instance_run _ _ _ _ _ _ _ _ Henv.2.2.2.2 Hok5 Ea2 Hpre3.
+  rw Ei in Ei'; case: Ei' => Eι; subst ι'.
+  have [s1 [Hs1 Hm1]] := advance _ _ _ _ _ _ _ _ _ Hm2 (pos_instance_grows _ _ _ _ _ Ea2) Hx.
+  have [s2 [Hs2 Hm2']] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl.
+  have [s3 [Hs3 Hm3]] := advance _ _ _ _ _ _ _ _ _ Hm2' erefl
+    (erefl : sexec1 (Kconst (Const_sort s0)) _ = Some (set_accu _ wa)).
+  exists s3; split; last exact: Hm3.
+  by apply: star_trans Hs1 (star_trans _ _ _ _ _ Hs2 Hs3). }
+case Etc: (is_tailcall cont) => [k|] Hc.
+- (* tail call: APPTERM *)
+  apply bind_inv in Hc as [cf [st2 [Ec Ea]]].
+  move: Ec; rw /compile_structured_constant => Ec.
+  apply bind_inv in Ec as [[] [st2' [Ec1 Ec2]]]; case: Ec2 => Ecf Est; subst cf st2.
+  have [_ Hok2] := mono_set_max_stack_size _ _ _ _ Ec1 Hok1.
+  have [s1 [Hs1 Hm1]] := Hpre_run _ _ _ _ Ea Hok2 Hpre Hm.
+  rw /PostW (is_tailcall_ret _ _ Etc) => extras ra e x rest Hfx [L [E1' [E2' E3']]].
+  have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl ltac:(by apply/Nat.leb_le; lia).
+  subst s1.
+  have [s2 Hn2] := norm_entry (W:=V) _ _ wa ([inst_val ι] ++ extras) ra e x rest (r_store R) Hva ltac:(done)
+    ltac:(discriminate) Hsi.
+  have [V2 [w [s3 [HV2 [Hs3 [Hvw Hd3]]]]]] :=
+    IHapp V HV wa [inst_val ι] extras ra e x rest wa (r_store R) s2 (or_introl Hva) Hfi Hfx Hsi Hn2.
+  exists V2, w, s3; split => //; split => //.
+  apply: (star_trans _ _ _ _ _ Hs1).
+  apply: (star_step _ _ _ _ _ _
+            (star_trans _ _ _ _ _ (norm_gstar (W:=V) _ _ _ _ _ _ _ Hva Hn2) Hs3)); last gsafe.
+  have -> : entry wa wa ([inst_val ι] ++ extras) (frame ra e x ++ rest) (r_store R) =
+            mkState cp (map SVal [inst_val ι] ++ map SVal extras ++ frame ra e x ++ rest) wa wa
+                    (r_extra R + 0) (r_store R).
+    by rw /entry Ewf map_app -app_assoc length_app E3' /=; congr mkState; lia.
+  have Hp : pop_vals 1 (map SVal [inst_val ι] ++ r_sp R) = Some ([inst_val ι], r_sp R) by [].
+  rw /at_pc /=; apply: SR_appterm Hd _ Hp _ _.
+  + lia.
+  + rw E1' (_ : k + 1 - 1 = k); first lia.
+    rw drop_app; first lia.
+    by rw -E2' skipn_all.
+  + by rw Ewf.
+- (* APPLY1 *)
+  apply bind_inv in Hc as [cf [st2 [Ec Ea]]].
+  move: Ec; rw /compile_structured_constant => Ec.
+  apply bind_inv in Ec as [[] [st2' [Ec1 Ec2]]]; case: Ec2 => Ecf Est; subst cf st2.
+  have [_ Hok2] := mono_set_max_stack_size _ _ _ _ Ec1 Hok1.
+  have [s1 [Hs1 Hm1]] := Hpre_run _ _ _ _ Ea Hok2 Hpre Hm.
+  have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl
+    ltac:(by apply/andP; split; apply/Nat.leb_le; lia).
+  subst s1.
+  set p := (q + isize (emit_instr (Kshort_apply 1)))%Z in Hd Hpl.
+  have [s2 Hn2] := norm_entry (W:=V) _ _ wa ([inst_val ι] ++ []) (Cpos p) (r_env R) (r_extra R)
+    (r_sp R) (r_store R) Hva ltac:(done) ltac:(discriminate) Hsi.
+  have [V2 [w [s3 [HV2 [Hs3 [Hvw [Es3 Hsi3]]]]]]] :=
+    IHapp V HV wa [inst_val ι] [] (Cpos p) (r_env R) (r_extra R) (r_sp R) wa (r_store R) s2
+      (or_introl Hva) Hfi ltac:(done) Hsi Hn2.
+  move: (st_store s3) Es3 Hsi3 => σ3 Es3 Hsi3; subst s3.
+  apply: (PostW_pre_regs V V2 _ _ _ (at_pc (Cpos p) (mkRegs (r_sp R) w (r_env R) (r_extra R) σ3)) _
+            (mkRegs (r_sp R) w (r_env R) (r_extra R) σ3) HV2) => //.
+    apply: (star_trans _ _ _ _ _ Hs1).
+    apply: (star_step _ _ _ _ _ _
+              (star_trans _ _ _ _ _ (norm_gstar (W:=V) _ _ _ _ _ _ _ Hva Hn2) Hs3)); last gsafe.
+    rw /entry Ewf app_nil_r /at_pc.
+    by apply: SR_apply_short Hd _ Ewf; exact: (pop_vals_map [inst_val ι] _).
+  by apply: finish; [at_code|exact: Hvw|exact: Hsi3|exact: Hnps].
+Qed.
 
 Lemma sim_ind_inst ρ ind u u' :
   u <> [] -> P_evalA ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u']).
