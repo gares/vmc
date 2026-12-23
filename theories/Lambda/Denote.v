@@ -1069,6 +1069,28 @@ Lemma inst_term_ind ι ind u u' : inst_eval ι u = Some u' ->
   inst_term ι (tInd ind (Instance.of_level_instance u)) = tInd ind (Instance.of_level_instance u').
 Proof. case: ι => [w|] /=; last by case=> <-. by move=> /inst_eval_subst ->. Qed.
 
+(** Universe instances do not change the shape of a type, and commute
+    with the expansion along it. *)
+Lemma prod_arity_inst_term ι T : prod_arity (inst_term ι T) = prod_arity T.
+Proof. by case: ι => //= u; elim: T => //= *; congr S. Qed.
+
+Lemma prod_ind_inst_term ι T : prod_ind (inst_term ι T) = prod_ind T.
+Proof.
+  case: ι => //= u.
+  have Hia x : is_ind_app (subst_instance (Instance.of_level_instance u) x) = is_ind_app x.
+    by elim: x => //= f IHf.
+  by elim: T => //= *; rw ?Hia.
+Qed.
+
+Lemma inst_term_prod_lams ι T X : inst_term ι (prod_lams T X) = prod_lams (inst_term ι T) (inst_term ι X).
+Proof. by case: ι => //= u; elim: T X => //= na A _ B IH X; rw -IH. Qed.
+
+Lemma inst_term_eta_prod ι T t : inst_term ι (eta_prod T t) = eta_prod (inst_term ι T) (inst_term ι t).
+Proof.
+  rw /eta_prod prod_arity_inst_term; case: (prod_arity T) => [|d] //.
+  by rw inst_term_prod_lams inst_term_mkApps inst_term_rels inst_term_lift.
+Qed.
+
 Lemma map_subst_inst σ ι ts :
   map (subst σ 0 ∘ inst_term ι) ts = map (subst σ 0) (map (inst_term ι) ts).
 Proof. by rw map_map. Qed.
@@ -1247,35 +1269,6 @@ Lemma subst_saturate_inst ι t ts σ :
   subst (List.rev ts ++ σ) 0 (inst_term ι (mkApps (lift0 #|ts| t) (rels #|ts|))) =
   mkApps (subst σ 0 (inst_term ι t)) ts.
 Proof. by rw inst_term_mkApps inst_term_lift inst_term_rels subst_saturate_gen. Qed.
-
-Lemma closedn_lift_rels k n t : closedn k t -> closedn (n + k) (mkApps (lift0 n t) (rels n)).
-Proof.
-move=> Ht; rw closedn_mkApps; apply/andP; split.
-- by have := closedn_lift n k 0 t Ht; rw Nat.add_comm.
-- have : forall r, r <= n + k -> forallb (closedn (n + k)) (rels r).
-    by elim=> //= r IH Hr; rw IH; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
-  by apply; lia.
-Qed.
-
-Lemma test_branches_nth p k brs c br :
-  test_branches_k p closedn k brs -> nth_error brs c = Some br ->
-  closedn (#|bcontext br| + k) (bbody br).
-Proof.
-elim: brs c => [|br0 brs IH] [|c] //= /andP [/andP [_ H0] Hr]; first by case=> <-.
-exact: IH.
-Qed.
-
-Lemma closedn_fix_nth k mfix i j d : closedn k (tFix mfix i) -> nth_error mfix j = Some d ->
-  closedn (#|mfix| + k) (dbody d).
-Proof.
-move=> /= /forallb_forall H Hn; by have /andP [_] := H _ (nth_error_In _ _ Hn).
-Qed.
-
-Lemma closedn_cofix_nth k mfix i j d : closedn k (tCoFix mfix i) -> nth_error mfix j = Some d ->
-  closedn (#|mfix| + k) (dbody d).
-Proof.
-move=> /= /forallb_forall H Hn; by have /andP [_] := H _ (nth_error_In _ _ Hn).
-Qed.
 
 Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
@@ -1463,13 +1456,6 @@ Proof using wfΣ HPT SR.
     by apply: sq_red1p; exact: red_zeta.
 Qed.
 
-Lemma sred_closedn k t t1 : sred Σ t t1 -> closedn k t -> closedn k t1.
-Proof using wfΣ.
-move=> H Ht; have [Hr] := H [] ids; rw !subst_ids in Hr.
-rw closedP_on_free_vars in Ht; rw closedP_on_free_vars.
-exact: (@PCUICClosedTyp.red_on_free_vars _ _ _ _ _ _ wfΣ Hr Ht erefl).
-Qed.
-
 (** A substitutive reduction step of the source, run in an instance. *)
 Lemma sred_inst_wt σ ι t t1 :
   sred Σ t t1 -> (ι = None \/ closedn #|σ| t) -> wt (subst σ 0 (inst_term ι t)) ->
@@ -1477,21 +1463,7 @@ Lemma sred_inst_wt σ ι t t1 :
   ∥ Σ ;;; Γ |- subst σ 0 (inst_term ι t) ⇝p* subst σ 0 (inst_term ι t1) ∥.
 Proof.
 move=> Hs Hc Hw; have [H1 H2] := sred_wtp σ _ _ (sred_inst_term _ ι _ _ Hs) Hw.
-split => //; case: Hc => [->|Hc]; [by left|right; exact: sred_closedn Hs Hc].
-Qed.
-
-Lemma let_split_closedn k t a u :
-  let_split t a u -> closedn k t -> closedn k a /\ closedn (S k) u.
-Proof.
-have Hl1 x : closedn k x -> closedn (S k) (lift0 1 x).
-  by move=> Hx; have := closedn_lift 1 k 0 x Hx; rw Nat.add_1_r.
-have Hl l : forallb (closedn k) l -> forallb (closedn (S k)) (map (lift0 1) l).
-  move=> H; rw forallb_map; apply: forallb_impl_Forall H.
-  by apply/Forall_forall => x _; apply: Hl1.
-case=> {t a u} [h pre a post|na a A b args]; rw /letbody !closedn_mkApps.
-- rw !forallb_app /= => /andP [Hh /andP [Hpre /andP [Ha Hpost]]].
-  by rw Hl1 // !Hl.
-- by move=> /= /andP [/andP [/andP [Ha _] Hb] Hargs]; rw Hb Hl.
+split => //; case: Hc => [->|Hc]; [by left|right; exact: sred_closedn _ wfΣ _ _ _ Hs Hc].
 Qed.
 
 (** [fix_unfold_red], in any instance. *)

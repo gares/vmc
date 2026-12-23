@@ -32,6 +32,7 @@ Import ListNotations.
 From VMC.Spec Require Import PrimOps PrimRed.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
+From VMC.Util Require Import PcuicUniv.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -115,29 +116,6 @@ have Hk : k <> kn by move=> Ek; subst kn; apply: (Hn d); left.
 move: Hf => /= Hf; inversion Hf as [|? ? ? Hf' _]; subst.
 have IH' := IH Hf' (fun d' Hin => Hn d' (or_intror Hin)).
 by case: d {Hf Hn} => [cb'|mib] /=; case: (eqb_spec k kn) => [/Hk []|_].
-Qed.
-
-(** The identity instance of a universe context, instantiated by an
-    instance of its size, is that instance. *)
-Lemma subst_instance_abstract u univs : #|u| = #|abstract_instance univs| ->
-  subst_instance u (Instance.of_level_instance (abstract_instance univs)) = u.
-Proof.
-case: univs => [|[names cs]] /=; first by case: u.
-rw /UContext.instance /= mapi_length => H.
-rw /subst_instance /subst_instance_instance /Instance.of_level_instance map_map map_mapi mapi_unfold.
-apply: PCUICUnivSubstitutionConv.unfold_eq; split => // i h.
-have -> : subst_instance_universe u (Universe.of_level (Level.lvar i)) =
-          subst_instance_level_expr u (LevelExpr.make (Level.lvar i)).
-  exact: PCUICUnivSubstitutionConv.subst_instance_universe_make'.
-rw PCUICUnivSubstitutionConv.subst_instance_level_expr_make /= PCUICUnivSubstitutionConv.plus_0.
-by case: nth_error_spec => //; lia.
-Qed.
-
-Lemma length_abstract_instance_poly univs : 0 < #|abstract_instance univs| ->
-  exists names cstrs, univs = Polymorphic_ctx (names, cstrs) /\ #|abstract_instance univs| = #|names|.
-Proof.
-case: univs => [|[names cs]] /=; first by move=> /= H; lia.
-by move=> _; exists names, cs; rw /UContext.instance /= mapi_length.
 Qed.
 
 Section Sound.

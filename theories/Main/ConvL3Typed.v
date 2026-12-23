@@ -291,7 +291,7 @@ split.
     rw inst_term_eta_prod inst_term_lift eta_prod_subst ?prod_ind_inst_term //.
     exact: (VmInv.eta_prod_typing Σ wfΣ HPT).
   have Hice : iclosed ι (n + #|σ|) (Translate.eta_prod (lift0 n (dtype dd)) (dbody dd)).
-    move: Hict Hicb; case: (ι) => //= _ Hct' Hcb'; apply: closedn_eta_prod => //.
+    move: Hict Hicb; case: (ι) => //= _ Hct' Hcb'; apply: Translate.closedn_eta_prod => //.
     by rw Nat.add_comm; exact: PCUICClosed.closedn_lift.
   have [c [Hr [Hd Hok]]] := cofix_body_den_gen Σ wfΣ Hcc Hmk HPT Ξ' K n ρ σ ι _ (ty, bd) vb HΞ' Hρ Hoρ
     Hclb Hot Hice (cofix_body_of_ok Σ _ _ _ Hvb) (wt_in_of _ _ _ (iswelltyped_x Hty')).

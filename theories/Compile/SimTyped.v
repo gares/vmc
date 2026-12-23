@@ -43,6 +43,7 @@ From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 (** ** Matches run in a universe instance *)

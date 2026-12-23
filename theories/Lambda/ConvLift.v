@@ -41,53 +41,6 @@ From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaP
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
 
-(** ** Lifting closed instantiated terms (generic PCUIC facts) *)
-
-Section LiftClosed.
-Context (n k : nat) (u : Instance.t).
-
-Lemma lift_subst_closedn j σ x :
-  closedn (#|σ| + j) x -> lift n (j + k) (subst σ j x) = subst (map (lift n k) σ) j x.
-Proof.
-move=> Hx; rw distr_lift_subst_rec lift_closed //.
-by apply: (closed_upwards _ Hx); lia.
-Qed.
-
-Lemma lift_subst_inst_closedn j σ x :
-  closedn (#|σ| + j) x ->
-  lift n (j + k) (subst σ j (subst_instance u x)) = subst (map (lift n k) σ) j (subst_instance u x).
-Proof. by move=> Hx; apply: lift_subst_closedn; rw closedn_subst_instance. Qed.
-
-Lemma map_lift_inst_closedn K K' l :
-  forallb (closedn K) l -> K <= K' -> map (lift n K') (map (subst_instance u) l) = map (subst_instance u) l.
-Proof.
-move=> Hl HK; elim: l Hl => //= x l IH /andP [Hx Hl]; rw IH // lift_closed //.
-by rw closedn_subst_instance; apply: (closed_upwards _ Hx); lia.
-Qed.
-
-Lemma lift_pred_inst_closedn K K' (p : predicate term) :
-  test_predicate_k (fun _ => true) closedn K p -> K <= K' ->
-  map_predicate_k id (lift n) K'
-    (map_predicate (subst_instance u) (subst_instance u) (subst_instance u) id p) =
-  map_predicate (subst_instance u) (subst_instance u) (subst_instance u) id p.
-Proof.
-case: p => pars pu ctx ret; rw /test_predicate_k /map_predicate_k /map_predicate /=.
-move=> /andP [/andP [Hpars _] Hret] HK; f_equal; first exact: map_lift_inst_closedn Hpars HK.
-by rw lift_closed // closedn_subst_instance; apply: (closed_upwards _ Hret); lia.
-Qed.
-
-Lemma lift_brs_inst_closedn K K' (p : predicate term) (brs : list (branch term)) :
-  test_branches_k p closedn K brs -> K <= K' ->
-  map_branches_k (lift n) id K' (map (map_branch (subst_instance u) id) brs) =
-  map (map_branch (subst_instance u) id) brs.
-Proof.
-move=> Hb HK; elim: brs Hb => //= -[ctx b] brs IH /andP [/andP [_ Hc] Hbs].
-rw /map_branch_k /map_branch /= IH // lift_closed //.
-by rw closedn_subst_instance; apply: (closed_upwards _ Hc); rw /=; lia.
-Qed.
-
-End LiftClosed.
-
 (** ** The current instance at the end of an environment *)
 
 Definition inst_slot (ι : option (list Level.t)) : env := if ι is Some u then [Vuinst u] else [].
@@ -2322,13 +2275,6 @@ Qed.
 Section OtrClosedn.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 
-Lemma sred_closedn k t t1 : sred Σ t t1 -> closedn k t -> closedn k t1.
-Proof.
-move=> H Ht; have [Hr] := H [] ids; rw !subst_ids in Hr.
-rw closedP_on_free_vars in Ht; rw closedP_on_free_vars.
-exact: (@PCUICClosedTyp.red_on_free_vars _ _ _ _ _ _ wfΣ Hr Ht erefl).
-Qed.
-
 Lemma closedn_body k n B :
   0 < n -> closedn (S k) B -> closedn (k + n) (mkApps (lift0 (n - 1) B) (rels (n - 1))).
 Proof.
@@ -2340,27 +2286,12 @@ move=> Hn HB; rw closedn_mkApps; apply/andP; split.
   by apply; lia.
 Qed.
 
-(** The two parts of a closed term with an [Llet] as code. *)
-Lemma let_split_closedn k t a u :
-  let_split t a u -> closedn k t -> closedn k a /\ closedn (S k) u.
-Proof.
-have Hl1 x : closedn k x -> closedn (S k) (lift0 1 x).
-  by move=> Hx; have := closedn_lift 1 k 0 x Hx; rw Nat.add_1_r.
-have Hl l : forallb (closedn k) l -> forallb (closedn (S k)) (map (lift0 1) l).
-  move=> H; rw forallb_map; apply: forallb_impl_Forall H.
-  by apply/Forall_forall => x _; apply: Hl1.
-case=> {t a u} [h pre a post|na a A b args]; rw /letbody !closedn_mkApps.
-- rw !forallb_app /= => /andP [Hh /andP [Hpre /andP [Ha Hpost]]].
-  by rw Hl1 // !Hl.
-- by move=> /= /andP [/andP [/andP [Ha _] Hb] Hargs]; rw Hb Hl.
-Qed.
-
 (** Code for a term closed under [k] is closed under [k]. *)
 Lemma otr_closedn l : forall k t, otr Σ t l -> closedn k t -> closedL k l.
 Proof.
 elim/lambda_ind_otr: l.
 - move=> n k t /otr_Lrel_inv Hr Ht.
-  by have := sred_closedn _ _ _ Hr Ht.
+  by have := sred_closedn _ wfΣ _ _ _ Hr Ht.
 - move=> ns b IH k t /otr_Llam_inv [Hn H] Ht /=.
   apply: IH H _; rw closedn_mkApps; apply/andP; split.
   + by have := closedn_lift #|ns| k 0 t Ht.
@@ -2369,11 +2300,11 @@ elim/lambda_ind_otr: l.
     by apply; lia.
 - move=> f args IHf IHa k t /otr_Lapp_inv_gen [[h [targs [Hr [_ [Hh Ha]]]]]|
     [kn [kn' [uc [m [lb [targs [Hr [Ef [_ [_ [_ [Hlen Hm]]]]]]]]]]]]] Ht /=.
-  + move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps => /andP [Hch Hcargs].
+  + move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_mkApps => /andP [Hch Hcargs].
     rw (IHf _ _ Hh Hch) /=.
     elim: Ha IHa Hcargs => //= x y l l' Hxy _ IH /Forall_cons_iff [Hy IHl] /andP [Hx Hl].
     by rw (Hy _ _ Hxy Hx) (IH IHl Hl).
-  + subst f; move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps => /andP [_ Hcargs] /=.
+  + subst f; move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_mkApps => /andP [_ Hcargs] /=.
     apply/forallb_forall => l Hl.
     have [i Hi] := In_nth_error _ _ Hl.
     have [a Ha] : exists a, nth_error targs i = Some a.
@@ -2385,14 +2316,14 @@ elim/lambda_ind_otr: l.
 - by [].
 - move=> tag args IHa k t
     /otr_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [Hr [_ [_ [_ [_ Ha]]]]]]]]]]]]] Ht /=.
-  move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps forallb_app => /andP [_ /andP [_ Hcargs]].
+  move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_mkApps forallb_app => /andP [_ /andP [_ Hcargs]].
   elim: Ha IHa Hcargs => //= x y l l' Hxy _ IH /Forall_cons_iff [Hy IHl] /andP [Hx Hl].
   by rw (Hy _ _ Hxy Hx) (IH IHl Hl).
 - move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs k t
     /otr_Lcase_inv [p [c [brs [mib [oib [lt [ns [lbs [cs' [bs'
       [Hr [Hc [_ [_ [_ [Hlt [Hns [Ept [Hlbs [Eb Ebrs]]]]]]]]]]]]]]]]]]]] Ht.
   case: Ebrs => ? ?; subst cs' bs'.
-  move: (sred_closedn _ _ _ Hr Ht) => /= /andP [/andP [Hp Hcc] Hbrs].
+  move: (sred_closedn _ wfΣ _ _ _ Hr Ht) => /= /andP [/andP [Hp Hcc] Hbrs].
   move: Hp; rw /test_predicate_k => /andP [_ Hret].
   rw (IHsc _ _ Hc Hcc) andbT.
   have Hpt : closedL k pt.
@@ -2411,16 +2342,16 @@ elim/lambda_ind_otr: l.
 - by [].
 - by [].
 - move=> d c IHd IHc IHb k t /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn [_ HB]]]]]]]]]] Ht.
-  subst c; move: (sred_closedn _ _ _ Hr Ht) => /= /andP [HcA HcB].
+  subst c; move: (sred_closedn _ wfΣ _ _ _ Hr Ht) => /= /andP [HcA HcB].
   rw (IHd _ _ HA HcA) /=.
   apply: (IHb _ _ erefl _ _ HB).
   exact: closedn_body.
 - move=> na d b IHd IHb k t /otr_Llet_inv [t1 [a [u [Hr [Hsp [Ha Hb]]]]]] Ht /=.
-  have [Hca Hcu] := let_split_closedn _ _ _ _ Hsp (sred_closedn _ _ _ Hr Ht).
+  have [Hca Hcu] := let_split_closedn _ _ _ _ Hsp (sred_closedn _ wfΣ _ _ _ Hr Ht).
   by rw (IHd _ _ Ha Hca) /=; apply: IHb Hb Hcu.
 - by [].
 - move=> init defs IH k t /otr_Lfix_inv [mfix [Hr Hd]] Ht /=.
-  move: (sred_closedn _ _ _ Hr Ht) => /= Hc.
+  move: (sred_closedn _ wfΣ _ _ _ Hr Ht) => /= Hc.
   rw (Forall2_length Hd) in Hc; move: #|defs| Hc => m.
   rw /otr_defs in Hd.
   elim: Hd IH => //= d [r ty bd] mfix' defs' /= [_ [Hty Hbd]] _ IHd
@@ -2429,10 +2360,10 @@ elim/lambda_ind_otr: l.
   have Hcb' : closedn (k + m) (dbody d) by rw Nat.add_comm.
   by rw (IHt _ _ Hty Hct) (IHb _ _ Hbd Hcb') /=; apply: IHd.
 - move=> p c IHc k t /otr_Lproj_inv [tc [Hr Hc]] Ht /=.
-  move: (sred_closedn _ _ _ Hr Ht) => /= Htc.
+  move: (sred_closedn _ wfΣ _ _ _ Hr Ht) => /= Htc.
   exact: IHc _ _ Hc Htc.
 - move=> init defs IH k t /otr_Lcofix_inv [mfix [Hr Hd]] Ht /=.
-  move: (sred_closedn _ _ _ Hr Ht) => /= Hc.
+  move: (sred_closedn _ wfΣ _ _ _ Hr Ht) => /= Hc.
   rw (Forall2_length Hd) in Hc; move: #|defs| Hc => m.
   rw /otr_cofix_defs in Hd.
   elim: Hd IH => //= d [ty bd] mfix' defs' /= [Hty [[ns [x [E [_ Hx]]]] _]] _ IHd
@@ -2449,7 +2380,7 @@ elim/lambda_ind_otr: l.
 - by [].
 - by [].
 - move=> kn op args IH k t /otr_Lprim_inv [targs [Hr [_ [_ Hargs]]]] Ht /=.
-  move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps => /andP [_].
+  move: (sred_closedn _ wfΣ _ _ _ Hr Ht); rw closedn_mkApps => /andP [_].
   elim: Hargs IH => //= a l targs' ls Hal _ IHl /Forall_cons_iff [IHh IHt] /andP [Ha Hl].
   by rw (IHh _ _ Hal Ha) (IHl IHt Hl).
 Qed.

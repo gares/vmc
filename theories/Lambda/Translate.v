@@ -120,7 +120,7 @@ From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
-  PCUICSigmaCalculus PCUICSize.
+  PCUICSigmaCalculus PCUICSize PCUICClosed.
 From Corelib Require Import PrimInt63.
 From VMC.Spec Require Import PrimOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax.
@@ -466,6 +466,27 @@ Qed.
 
 Lemma eta_prod_0 T t : prod_arity T = 0 -> eta_prod T t = t.
 Proof. by rw /eta_prod => ->. Qed.
+
+Lemma closedn_lift_rels k n t : closedn k t -> closedn (n + k) (mkApps (lift0 n t) (rels n)).
+Proof.
+move=> Ht; rw closedn_mkApps; apply/andP; split.
+- by have := closedn_lift n k 0 t Ht; rw Nat.add_comm.
+- have : forall r, r <= n + k -> forallb (closedn (n + k)) (rels r).
+    by elim=> //= r IH Hr; rw IH; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
+  by apply; lia.
+Qed.
+
+Lemma closedn_prod_lams T : forall k X, closedn k T -> closedn (prod_arity T + k) X -> closedn k (prod_lams T X).
+Proof.
+  elim: T => //= na A _ B IH k X /andP [HA HB] HX.
+  by rw HA /=; apply: IH => //; rw (_ : prod_arity B + S k = S (prod_arity B + k)) //; lia.
+Qed.
+
+Lemma closedn_eta_prod k T t : closedn k T -> closedn k t -> closedn k (eta_prod T t).
+Proof.
+  rw /eta_prod => HT Ht; case E: (prod_arity T) => [|d] //.
+  by apply: closedn_prod_lams => //; rw E; exact: closedn_lift_rels.
+Qed.
 
 Lemma is_ind_app_mkApps t : is_ind_app t -> exists i u args, t = mkApps (tInd i u) args.
 Proof.
