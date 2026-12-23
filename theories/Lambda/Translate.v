@@ -4,7 +4,7 @@
     (rocq/kernel/genlambda.ml) on the fragment: [tRel], [tLambda],
     [tLetIn], [tApp], [tConstruct], [tCase] (with its return predicate),
     [tSort], [tInd], [tProd], [tFix], [tCoFix], [tProj] (genlambda's
-    [Lproj (Projection.repr p, c)]) and [tConst kn []]. It returns [None]
+    [Lproj (Projection.repr p, c)]) and [tConst kn u]. It returns [None]
     outside the fragment. [CT] is the table of the compiled bodies of
     the constants of the environment ([ctable], Syntax.v; the
     [const_body_code] that genlambda reads with [get_alias]).
@@ -31,7 +31,7 @@
       (vmbytegen.ml:993-1000, [Ctable.compile_constant_body]): e.g.
       [Definition myadd := add] is a defined constant whose code is the
       eta-expansion of [add]. The universe instance
-      must be empty, as for the other constants.
+      must be empty.
     - An integer literal [tPrim (primInt; primIntModel i)] is
       [Luint i] (genlambda.ml:760); the other primitive values are out of
       the fragment ([None]).
@@ -62,11 +62,10 @@
       such branches with [lam_lift], and translates the let-ins of a
       predicate context as [Llet]); and a let-in among the leading
       products of the type of a cofixpoint ([tCoFix] below).
-    - [tInd] is translated only with an empty universe instance (the
-      universe-polymorphic case passes the instance as an argument in
-      [vmbytegen.ml]); [tSort] is translated as is: the compiler is the
-      [Global] (universe-monomorphic) case of [vmbytegen.ml], where every
-      sort is a closed constant.
+    - [tInd] is translated only with an empty universe instance
+      (universe-polymorphic inductive types are not covered); [tSort] is
+      translated as is, and [tConst kn u] keeps its instance, as a list of
+      levels ([Lconst kn lu], [lambda_of_const]).
     - An over-applied constructor (more arguments than parameters plus
       arity) is rejected; genlambda builds an over-full block. Such a term is
       ill-typed.
@@ -119,7 +118,7 @@
 
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
-From MetaRocq.Common Require Import BasicAst Kernames.
+From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
   PCUICSigmaCalculus PCUICSize.
 From Corelib Require Import PrimInt63.
@@ -182,6 +181,47 @@ Definition prim_int_of (p : prim_val term) : option int :=
   | primIntModel i => Some i
   | _ => None
   end.
+
+(** ** Universe instances
+
+    A Rocq instance is an array of levels; MetaRocq's instances are lists
+    of universes, the levels being the universes [Universe.of_level l]. *)
+Definition level_of_universe (s : Universe.t) : option Level.t :=
+  match LevelExprSet.elements s with
+  | [(l, _)] => if ReflectEq.eqb s (Universe.of_level l) then Some l else None
+  | _ => None
+  end.
+
+Definition levels_of_instance (u : Instance.t) : option (list Level.t) :=
+  map_option_out (map level_of_universe u).
+
+Lemma level_of_universe_spec s l : level_of_universe s = Some l -> s = Universe.of_level l.
+Proof.
+rw /level_of_universe; case: LevelExprSet.elements => [|[l' n] [|? ?]] //.
+by case: eqb_spec => // -> [<-].
+Qed.
+
+Lemma level_of_universe_of_level l : level_of_universe (Universe.of_level l) = Some l.
+Proof. by rw /level_of_universe /=; case: eqb_spec. Qed.
+
+Lemma levels_of_instance_spec u lu :
+  levels_of_instance u = Some lu -> u = Instance.of_level_instance lu.
+Proof.
+elim: u lu => [|s u IH] lu /=; first by case=> <-.
+rw /levels_of_instance /=; case E: (level_of_universe s) => [l|] //.
+case E': (map_option_out _) => [lu'|] // [<-].
+by rw (level_of_universe_spec _ _ E) (IH lu' E').
+Qed.
+
+Lemma levels_of_instance_of_level lu :
+  levels_of_instance (Instance.of_level_instance lu) = Some lu.
+Proof.
+rw /levels_of_instance; elim: lu => //= l lu IH.
+by rw level_of_universe_of_level IH.
+Qed.
+
+Lemma length_levels_of_instance u lu : levels_of_instance u = Some lu -> #|lu| = #|u|.
+Proof. by move/levels_of_instance_spec ->; rw /Instance.of_level_instance length_map. Qed.
 
 Section Translation.
 Context `{PT : prim_table} (Σ : global_env) (CT : ctable).
@@ -265,7 +305,10 @@ Definition lambda_of_case (ci : case_info) (p : predicate term) (brs : list (bra
     of compiled bodies and returns the constant reached and the mask of
     its used parameters ([BCdefined]; empty for [BCconstant]). Deviation:
     the arguments of a universe-polymorphic constant ([BCdefined_poly])
-    are not masked, where genlambda masks them too. The chain of
+    are not masked, where genlambda masks them too (with the mask of the
+    parameters of the body, which follow the instance); the code is the
+    same up to these dummies, and [Otr.o_mask], the rule for erased
+    arguments, is stated for monomorphic bodies. The chain of
     aliases is bounded by the number of declarations of [Σ] (an alias
     names an earlier constant); on a longer chain the translation fails. *)
 Fixpoint get_alias (fuel : nat) (kn : kername) : option (kername * list bool) :=
@@ -287,27 +330,41 @@ Fixpoint get_alias (fuel : nat) (kn : kername) : option (kername * list bool) :=
 Definition mask_args (mask : list bool) (largs : list (option lambda)) : list (option lambda) :=
   mapi (fun i a => if mask_keep mask i then a else Some (Lint 0)) largs.
 
+(** The size of the universe instance of a constant of [Σ]: the number of
+    variables of its universe context ([consistent_instance]). *)
+Definition const_inst_size (kn : kername) : option nat :=
+  match lookup_env Σ kn with
+  | Some (ConstantDecl cb) => Some #|abstract_instance (cst_universes cb)|
+  | _ => None
+  end.
+
 (** The [Const] case of [Genlambda.lambda_of_app], given the translations
     [largs] of the arguments: [Lconst] of the constant after its aliases,
-    applied to the arguments it uses and to dummies ([mask_args]). Only the
-    empty universe instance is translated. *)
+    with the universe instance, applied to the arguments it uses and to
+    dummies ([mask_args]). A primitive operation has the empty instance.
+    Deviation: the instance must be a list of levels ([levels_of_instance];
+    Rocq's instances always are) of the size of the universe context of
+    the constant; the kernel relies on typing for the size, which the
+    delta reduction of an alias to its target needs. *)
 Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option lambda))
     : option lambda :=
-  match u with
-  | [] =>
-    match pt_op kn with
-    | Some op => option_map (lambda_of_prim kn op) (map_option_out largs)
-    | None =>
-    match get_alias #|declarations Σ| kn with
-    | Some (kn', mask) =>
-      match map_option_out (mask_args mask largs) with
-      | Some las => Some (mkLapp (Lconst kn' []) las)
-      | None => None
-      end
-    | None => None
+  match pt_op kn with
+  | Some op =>
+    match u with
+    | [] => option_map (lambda_of_prim kn op) (map_option_out largs)
+    | _ => None
     end
+  | None =>
+    match levels_of_instance u, const_inst_size kn, get_alias #|declarations Σ| kn with
+    | Some lu, Some n, Some (kn', mask) =>
+      if n =? #|u| then
+        match map_option_out (mask_args mask largs) with
+        | Some las => Some (mkLapp (Lconst kn' lu) las)
+        | None => None
+        end
+      else None
+    | _, _, _ => None
     end
-  | _ => None
   end.
 
 (** The numbers of leading abstractions and of leading products of a
@@ -835,11 +892,12 @@ Inductive lot_spec : term -> lambda -> Prop :=
     pt_op kn = Some op ->
     Forall2 (fun a l => lot a = Some l) args las ->
     lot_spec (mkApps (tConst kn []) args) (lambda_of_prim kn op las)
-| ls_const kn args kn' mask las :
+| ls_const kn lu args kn' mask las :
     pt_op kn = None ->
+    const_inst_size Σ kn = Some #|lu| ->
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
     map_option_out (mask_args mask (map lot args)) = Some las ->
-    lot_spec (mkApps (tConst kn []) args) (mkLapp (Lconst kn' []) las).
+    lot_spec (mkApps (tConst kn (Instance.of_level_instance lu)) args) (mkLapp (Lconst kn' lu) las).
 
 Lemma lot_construct_spec ind c u args l :
   lambda_of_construct Σ ind c (map lot args) = Some l ->
@@ -895,11 +953,13 @@ Proof.
     + move=> na d A b _ /=.
       case Ed: (lot d) => [ld|] //; case Eb: (lot b) => [lb|] // [<-].
       exact: ls_letin.
-    + move=> kn [|? ?] _ //=.
+    + move=> kn u _ /=; rw /lambda_of_const.
       case Ep: (pt_op kn) => [op|].
-      * by case=> <-; apply: (ls_prim _ _ [] []).
-      * case E: (get_alias _ _ _) => [[kn' mask]|] // [<-].
-        exact: (ls_const _ [] _ _ [] Ep E).
+      * by case: u => // -[<-]; apply: (ls_prim _ _ [] []).
+      * case El: (levels_of_instance u) => [lu|] //; case Es: (const_inst_size _ _) => [n|] //.
+        case E: (get_alias _ _ _) => [[kn' mask]|] //; case: Nat.eqb_spec => // En [<-].
+        rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ [] _ _ [] Ep _ E) => //.
+        by rw (length_levels_of_instance _ _ El) Es En.
     + by move=> ind [|? ?] _ //= [<-]; constructor.
     + by move=> ind c u _; exact: (lot_construct_spec _ _ _ []).
     + move=> ci p c brs _; rw (lot_tCase _ _ ci p c brs).
@@ -921,11 +981,14 @@ Proof.
       by case: m => //= i [<-]; exact: ls_uint.
   - case Hk: (isConst h).
     { case: h Hh Hk => // kn u _ _; rw lot_mkApps_const /lambda_of_const.
-      case: u => //; case Ep: (pt_op kn) => [op|].
-      * case E: (map_option_out _) => [las|] // [<-].
+      case Ep: (pt_op kn) => [op|].
+      * case: u => //; case E: (map_option_out _) => [las|] // [<-].
         by apply: ls_prim => //; apply: opt_list_map_Forall2.
-      * case E: (get_alias _ _ _) => [[kn' mask]|] //.
-        by case E': (map_option_out _) => // [las] [<-]; exact: ls_const Ep E E'. }
+      * case El: (levels_of_instance u) => [lu|] //; case Es: (const_inst_size _ _) => [n|] //.
+        case E: (get_alias _ _ _) => [[kn' mask]|] //; case: Nat.eqb_spec => // En.
+        case E': (map_option_out _) => // [las] [<-].
+        rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ _ _ _ _ Ep _ E E').
+        by rw (length_levels_of_instance _ _ El) Es En. }
     case Hc: (isConstruct h).
     + case: h Hh Hc Hk => // ind c u _ _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.
