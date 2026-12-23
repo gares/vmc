@@ -3,7 +3,8 @@
     The table of compiled constants [tab], written by hand: addition of
     natural numbers (a fixpoint), a function that calls it, two constants
     whose bodies need evaluation (a partial application of the fixpoint
-    and a full application), a constant without body and an alias. The
+    and a full application), a constant without body and an alias; then
+    universe-polymorphic constants ([ptab]). The
     loader of Link.v computes their values, and [link_check] accepts them,
     so that the hypotheses of the main theorems on the constants hold for
     the programs that use them. *)
@@ -100,4 +101,30 @@ Proof. by vm_compute. Qed.
 Example bad_order :
   let tab' := List.rev tab in
   link_check 100 100 ge0 tab' (load_vals 100 ge0 tab' prog) 0 prog = false.
+Proof. by vm_compute. Qed.
+
+(** Universe-polymorphic constants (one universe variable): the identity,
+    and a function that applies it to its argument at its own instance.
+    Their slots hold the closures of their bodies. *)
+Definition ptab : ctab :=
+  [ (kn "papp", Some (BCdefined_poly 1 []
+       (Llam [x] (Lapp (Lconst (kn "pid") [Level.lvar 0]) [Lrel 0]))));
+    (kn "pid", Some (BCdefined_poly 1 [] (Llam [x] (Lrel 0)))) ] ++ tab.
+
+Definition pvals : list (kername * value) := Eval vm_compute in load_vals 100 ge0 ptab prog.
+
+Example poly_check : link_check 100 100 ge0 ptab pvals 0 prog.
+Proof. by vm_compute. Qed.
+
+Example poly_slots ak :
+  let ge := link_env ge0 ptab pvals in
+  let P := compile_program ge prog in
+  const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge prog) ak noslot (ctab_get ptab) [].
+Proof. exact: link_check_slots poly_check ak. Qed.
+
+(** A body whose universe variables are not those of its constant is
+    rejected. *)
+Example poly_open :
+  let ptab' := (kn "bad", Some (BCdefined_poly 1 [] (Llam [x] (Lconst (kn "pid") [Level.lvar 1])))) :: ptab in
+  link_check 100 100 ge0 ptab' (load_vals 100 ge0 ptab' prog) 0 prog = false.
 Proof. by vm_compute. Qed.

@@ -395,7 +395,8 @@ compilation) and on the emitted code (after).
 | a block of fixpoints has fewer than `2^31` functions | `wf_lam` (`Lfix`) | CLOSUREREC, `out_int`, `vmemitcodes.ml:493` (silent truncation) |
 | a projection index is below `2^31` | `wf_lam` (`Lproj`) | PROJ, `out_int`, `vmemitcodes.ml:541` (silent truncation) |
 | a primitive operation has exactly its arity | `wf_lam` (`Lprim`) | by construction, `genlambda.ml:577` (`lambda_of_prim`) |
-| the code names no universe instance and its sorts no universe variable (the proofs do not cover the compilation of universe-polymorphic code yet) | `wf_lam` (`Lsort`, `Lind`, `Lconst`) | none: a restriction of the proofs, not a bound of Rocq |
+| the program and the bodies of monomorphic constants name no universe instance and their sorts no universe variable; in the body of a universe-polymorphic constant with `nu` variables, the universe variables of sorts and of the instances of constants are below `nu`; no inductive type has an instance (universe-polymorphic inductive types are outside the fragment) | `wf_lamM md` (`Lsort`, `Lind`, `Lconst`): `wf_lam` in `Global` mode, `wf_lamM (Bound nu)` for the body of a polymorphic constant under its leading abstractions (`SimCompile.link_ok`) | none: a restriction of the proofs, not a bound of Rocq |
+| a polymorphic constant has between 1 and `2^62` universe variables (its instance is an OCaml array; a constant with none is compiled as a monomorphic one) | `SimCompile.link_ok`, in `Link.link_check` | the length of an OCaml array, `Sys.max_array_length`; `vmbytegen.ml:944-956` |
 | the branches of a match are in the shape of the compiler | `StaticSyn.wf_branches`, `kok` (SWITCH sizes) | by construction (`vmbytegen.ml`); the SWITCH assertion, `vmemitcodes.ml:523-526` |
 | every word of the emitted code is a 32-bit integer (every `out_int` operand fits: GRAB, GRABREC, MAKEBLOCK, APPLY, ...; the operand of the MAKEACCU of a function slot) | `Slice.prog_int32` (`side_ok`) | `out_int`, `vmemitcodes.ml:322-323`; `rocq_fix_code.c:75` (silent truncation) |
 | every word of the emitted code is below `2^29` in absolute value (the C's `int` arithmetic on operands: numbers of free variables, arguments, stack slots, label offsets, SWITCH sizes) | `Boundary.prog_small` | none: the C's `int` sums of operands would overflow (`rocq_interp.c`) |
@@ -687,7 +688,9 @@ them; the next one says how each is tested.
     decoded from a word that represents `Emit.level_val ge l` is `l`); the free variables of `Γ` (`fv_loaded`); the global data
     slot of each constant (`const_slots`, which
     [Compile/Link.v](theories/Compile/Link.v) checks by computation for a
-    given table of constants and program); and the
+    given table of constants and program, polymorphic constants included:
+    the check also asks that the instance of a polymorphic constant, an
+    OCaml array, has at most `2^62` levels); and the
     code fragments `stop` and `popstop_code n` (`POP n; STOP`) of `vm.ml`
     (`so_stop`, `so_popstop`). The real VM allocates them outside the
     program; `compile_program` puts them at the end of the code image, for

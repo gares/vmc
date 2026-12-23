@@ -251,6 +251,7 @@ Progress is tracked by ticking the boxes below in `PLAN.md`; each ticked box is 
   - [ ] Interface: L1 syntax with instances (`Lconst kn u`, `Lind ind u`), `eval` with an instance register, `Vuinst`, the compiler's `Bound` mode and `Ksubstinstance`, L2 `Isubstinstance`, the memory reading of an instance, the C handler's specification, the statements
   - [ ] Translation, denotation (`eval_sound` with an instance), compiler, L2/L3/C handler
   - [ ] Simulation, conversion (L1 and words), main theorems: first version done
+    - [x] Linking of polymorphic constants (`Link.link_check` accepts them: `SimCompile.link_ok` checks `wf_lamM (Bound nu)` on the body under its abstractions and `0 < nu <= 2^62`; `Link.runs_poly` gives the polymorphic clause of `const_slotsW`)
   - [ ] Non-cumulative polymorphic inductives
 
 **Out of scope for now:** primitive arrays and strings (`CHECKCAMLCALL*`); cumulative inductive types; SProp proof irrelevance; native compute; 32-bit uint63 emulation; completeness.

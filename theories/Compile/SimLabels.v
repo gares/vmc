@@ -787,8 +787,74 @@ all: have Hfm' : cs_funs s10 = (fcode :: fsT) ++ cs_funs s1 by rw Fle Hfm.
   exact: CL_comp (const_loop_CL _ _ Kjump _ _ _ _ _ _ erefl Hc' E11) Hc0.
 Qed.
 
-Lemma compile_lam_CL n r t sz cont st code st' :
-  rec_ok r -> wf_lam n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st'.
+Lemma comp_app_CL {A B} (cf : A -> nat -> bytecodes -> M bytecodes)
+    (ca : B -> nat -> bytecodes -> M bytecodes) f args sz cont st code st' :
+  (forall sz cont st code st', cf f sz cont st = (code, st') -> CL cont code st st') ->
+  (forall a d c st code st', In a args -> ca a d c st = (code, st') -> CL c code st st') ->
+  comp_app cf ca f args sz cont st = (code, st') -> CL cont code st st'.
+Proof.
+move=> Hf Ha; rw /comp_app; case: (#|args| =? 0) => H; first exact: Hf H.
+case: (is_tailcall cont) H => [k|] H.
+  binv H; rw comp_args_loop in H.
+  apply: CL_comp (args_loop_CL _ _ _ _ _ _ _ _ Ha H) _.
+  apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
+  apply: CL_comp (Hf _ _ _ _ _ E) _.
+  exact: CL_comp (CL_app [Kappterm _ _] _ _ erefl) (CL_dd _ _ _ _ (CL_refl _ _)).
+case: (#|args| <=? 4) H => H.
+  binv H; rw comp_args_loop in H.
+  apply: CL_comp (args_loop_CL _ _ _ _ _ _ _ _ Ha H) _.
+  apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
+  apply: CL_comp (Hf _ _ _ _ _ E) _.
+  exact: (CL_app [Kshort_apply _] _ _ erefl).
+binv H; binv H; binv H; move: H => [<- <-]; rw comp_args_loop in E1.
+apply: CL_comp (CL_app [Kpush_retaddr _] _ _ erefl) _.
+apply: CL_comp (args_loop_CL _ _ _ _ _ _ _ _ Ha E1) _.
+apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
+apply: CL_comp (Hf _ _ _ _ _ E0) _.
+exact: CL_comp (CL_app [Kapply _] _ _ erefl) (label_code_CL _ _ _ _ _ E).
+Qed.
+
+Lemma compile_structured_constant_CL sc sz cont st code st' :
+  compile_structured_constant sc sz cont st = (code, st') -> CL cont code st st'.
+Proof.
+rw /compile_structured_constant => H; binv H; move: H => [<- <-].
+apply: CL_pre E (kfl_set_max_stack_size _) _; exact: (CL_app [Kconst _] _ _ erefl).
+Qed.
+
+Lemma compile_instance_CL r u sz cont st code st' :
+  compile_instance env r u sz cont st = (code, st') -> CL cont code st st'.
+Proof.
+rw /compile_instance => H; binv H; apply: CL_pre E (kfl_set_max_stack_size _) _.
+case: is_toplevel_inst H => H.
+  binv H; move: H => [<- <-]; have Hk := entry_nolabel _ (pos_instance_entry _ _ _ _ _ E).
+  by apply: CL_pre E (kfl_pos_instance _ _) _; exact: (CL_app [_]).
+case: is_closed_inst H => H; first exact: compile_structured_constant_CL H.
+binv H; move: H => [<- <-]; have Hk := entry_nolabel _ (pos_instance_entry _ _ _ _ _ E).
+apply: CL_pre E (kfl_pos_instance _ _) _.
+by apply: (CL_app [_; _]); rw deflabels_cons Hk.
+Qed.
+
+Lemma compile_sort_instance_CL r a sz cont st code st' :
+  compile_sort_instance r a sz cont st = (code, st') -> CL cont code st st'.
+Proof.
+rw /compile_sort_instance => H; binv H; apply: CL_pre E (kfl_set_max_stack_size _) _.
+binv H; move: H => [<- <-]; have Hk := entry_nolabel _ (pos_instance_entry _ _ _ _ _ E).
+by apply: CL_pre E (kfl_pos_instance _ _) _; exact: (CL_app [_]).
+Qed.
+
+Lemma compile_constant_CL r kn u args sz cont st code st' :
+  (forall a d c st code st', In a args -> a d c st = (code, st') -> CL c code st st') ->
+  compile_constant env r kn u args sz cont st = (code, st') -> CL cont code st st'.
+Proof.
+rw /compile_constant => Ha H; binv H; apply: CL_pre E (kfl_set_max_stack_size _) _.
+apply: comp_app_CL H.
+- by move=> sz' c' t0 cd t1 [<- <-]; exact: (CL_app [_]).
+- move=> a d c t0 cd t1 /= [<-|Hin]; first exact: compile_instance_CL.
+  exact: Ha.
+Qed.
+
+Lemma compile_lam_CL {md} n r t sz cont st code st' :
+  rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st'.
 Proof.
 elim/lambda_ind_decompose: t n r sz cont st code st'.
 - move=> m n r sz cont st code st' Hr _ /= H; binv H; binv H; move: H => [<- <-].
@@ -811,30 +877,15 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   simpl in L0; apply: fresh_app (fresh_one _); by rw /= L1 -L0.
 - move=> f args IHf /Forall_forall IHargs n r sz cont st code st' Hr /=.
   move=> /andP [/andP [_ Hf] /forallb_forall Hargs] H; binv H.
-  rw (const_head_wf _ _ Hf) in H.
   have Ha : forall a d c st code st', In a args ->
       compile_lam env r a d c st = (code, st') -> CL c code st st'.
     by move=> a d c t0 cd t1 Ha; exact: IHargs a Ha n r d c t0 cd t1 Hr (Hargs a Ha).
   apply: CL_pre E (kfl_set_max_stack_size _) _.
-  move: H; rw /comp_app; case: (#|args| =? 0) => H; first exact: IHf _ _ _ _ _ _ _ Hr Hf H.
-  case: (is_tailcall cont) H => [k|] H.
-    binv H; rw comp_args_loop in H.
-    apply: CL_comp (args_loop_CL _ _ _ _ _ _ _ _ Ha H) _.
-    apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
-    apply: CL_comp (IHf _ _ _ _ _ _ _ Hr Hf E) _.
-    exact: CL_comp (CL_app [Kappterm _ _] _ _ erefl) (CL_dd _ _ _ _ (CL_refl _ _)).
-  case: (#|args| <=? 4) H => H.
-    binv H; rw comp_args_loop in H.
-    apply: CL_comp (args_loop_CL _ _ _ _ _ _ _ _ Ha H) _.
-    apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
-    apply: CL_comp (IHf _ _ _ _ _ _ _ Hr Hf E) _.
-    exact: (CL_app [Kshort_apply _] _ _ erefl).
-  binv H; binv H; binv H; move: H => [<- <-]; rw comp_args_loop in E1.
-  apply: CL_comp (CL_app [Kpush_retaddr _] _ _ erefl) _.
-  apply: CL_comp (args_loop_CL _ _ _ _ _ _ _ _ Ha E1) _.
-  apply: CL_comp (CL_app [Kpush] _ _ erefl) _.
-  apply: CL_comp (IHf _ _ _ _ _ _ _ Hr Hf E0) _.
-  exact: CL_comp (CL_app [Kapply _] _ _ erefl) (label_code_CL _ _ _ _ _ E).
+  case: (const_head f) H => [[kn u]|] H.
+  + apply: compile_constant_CL H => a d c t0 cd t1 /in_map_iff [a' [<- Hin]].
+    exact: Ha a' d c t0 cd t1 Hin.
+  + apply: comp_app_CL H; last exact: Ha.
+    by move=> sz' c' t0 cd t1; exact: IHf _ _ _ _ _ _ _ Hr Hf.
 - move=> tag n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
   binv H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
@@ -858,10 +909,11 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   + by move=> b Hb' sz' cont' t0 cd t1; apply: IHc Hb' _ _ _ _ _ _ _ Hr (Hc _ Hb').
   + by move=> ids b Hib r' sz' cont' t0 cd t1 Hr'; apply: (IHb _ Hib (#|ids| + n)) => //;
       exact: (Hb _ Hib).
-- move=> s n r sz cont st code st' _ /= Hs; rw (closed_sort_wf _ _ Hs) /compile_structured_constant => H.
-  binv H; binv H; move: H => [<- <-].
-  apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
-  exact: (CL_app [Kconst _] _ _ erefl).
+- move=> s n r sz cont st code st' _ /= _ H; binv H.
+  apply: CL_pre E (kfl_set_max_stack_size _) _.
+  case: closed_sort H => H; first exact: compile_structured_constant_CL H.
+  apply: comp_app_CL H; first by move=> ? ? ? ? ?; exact: compile_structured_constant_CL.
+  by move=> a d c t0 cd t1 _; exact: compile_sort_instance_CL.
 - move=> ind [|l u] n r sz cont st code st' _ //= _; rw /compile_structured_constant => H.
   binv H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
@@ -925,9 +977,11 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   have H01 := CL_comp _ _ _ _ _ _ HB HT.
   exact: CL_funs [Kclosurecofix _ _ _ _] cont _ _
     (CL_st _ _ _ _ _ _ (esym Fu0) (esym L0) Fu2 L2 H01) erefl.
-- move=> kn [|l u] n r sz cont st code st' _ //= _ H; binv H; move: H => [<- <-].
-  apply: CL_pre E (kfl_set_max_stack_size _) _.
-  exact: (CL_app [Kgetglobal _] _ _ erefl).
+- move=> kn [|l u] n r sz cont st code st' _ /= _ H; binv H.
+  + move: H => [<- <-]; apply: CL_pre E (kfl_set_max_stack_size _) _.
+    exact: (CL_app [Kgetglobal _] _ _ erefl).
+  + apply: CL_pre E (kfl_set_max_stack_size _) _.
+    by apply: compile_constant_CL H.
 - move=> i n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
   binv H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
@@ -945,8 +999,8 @@ Qed.
 (** The code [compile_lam] prepends to (the live part of) its continuation,
     and the function codes it pushes, define distinct labels, all allocated
     during the compilation. *)
-Lemma compile_lam_labels n r t sz cont st code st' :
-  rec_ok r -> wf_lam n t -> compile_lam env r t sz cont st = (code, st') ->
+Lemma compile_lam_labels {md} n r t sz cont st code st' :
+  rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') ->
   exists X fs, code = X ++ discard_dead_code cont /\ cs_funs st' = fs ++ cs_funs st /\
     NoDup (deflabels X ++ concat (map deflabels fs)) /\
     Forall (fun l => cs_lbl st <= l < cs_lbl st') (deflabels X ++ concat (map deflabels fs)).
@@ -971,8 +1025,8 @@ Qed.
 
 (** The labels of a compilation from the label [lbl] are distinct and in
     [[lbl, lbl')], [lbl'] the label counter after it. *)
-Lemma compile_at_labels n lbl lam :
-  wf_lam n lam ->
+Lemma compile_at_labels {md} n lbl lam :
+  wf_lamM md n lam ->
   lbl <= (compile_at env lbl lam).2 /\ NoDup (concat (map deflabels (compile_at env lbl lam).1)) /\
   Forall (fun l => lbl <= l < (compile_at env lbl lam).2)
     (concat (map deflabels (compile_at env lbl lam).1)).
@@ -984,17 +1038,60 @@ have [X [fs [-> [Ff [ND FA]]]]] := compile_lam_labels _ empty_comp_env _ _ _ _ _
 by rw deflabels_esc deflabels_app Ff /= !app_nil_r.
 Qed.
 
+Lemma compile_poly_lam_CL {md} lam st code st' :
+  wf_lamM md #|(decompose_Llam lam).1| (decompose_Llam lam).2 ->
+  compile_poly_lam env lam st = (code, st') -> CL [Kstop] code st st'.
+Proof.
+rw /compile_poly_lam; case: (decompose_Llam lam) => [ids b] /= Hwf H; do 3 binv H.
+apply: CL_comp (compile_fv_CL _ _ _ _ _ _ _ _ H) _; first done.
+have [t0 [t1 [Em [F0 [L0 [F1 L1]]]]]] := in_new_function_st _ _ _ _ _ _ E0.
+have [fs [L [Ff [[X [EX PX]] RL]]]] := compile_lam_CL _ (comp_env_fun_univs #|ids|) _ _ _ _ _ _ erefl Hwf Em.
+move: E => [= Ex0 Es0]; move: E1 => [= _ Es2]; subst.
+exists (add_grab (S #|ids|) (cs_lbl st) (ensure_stack_capacity n (X ++ dd [Kreturn (S #|ids|)])) :: fs),
+  (L ++ [cs_lbl st]).
+split; first by rw /= F1 Ff F0.
+split.
+  apply: Lab_perm (Lab_app [Kclosure (cs_lbl st) (size v)] [Kstop] (_ :: fs)) _.
+  rw /= deflabels_add_grab deflabels_esc deflabels_app /= app_nil_r.
+  apply: Permutation_trans (perm_skip _ PX) _; exact: Permutation_cons_append.
+simpl in L0; apply: fresh_app (fresh_one _); by rw /= L1 -L0.
+Qed.
+
+Lemma compile_poly_at_labels {md} lbl lam :
+  wf_lamM md #|(decompose_Llam lam).1| (decompose_Llam lam).2 ->
+  lbl <= (compile_poly_at env lbl lam).2 /\
+  NoDup (concat (map deflabels (compile_poly_at env lbl lam).1)) /\
+  Forall (fun l => lbl <= l < (compile_poly_at env lbl lam).2)
+    (concat (map deflabels (compile_poly_at env lbl lam).1)).
+Proof.
+move=> Hwf; rw /compile_poly_at.
+case E: (compile_poly_lam env lam (mk_cstate empty_fv 0 [] lbl)) => [code st] /=.
+have [fs [L [Ff [[X [EX PX]] [Hle [ND FA]]]]]] := compile_poly_lam_CL _ _ _ _ Hwf E.
+rw EX deflabels_esc deflabels_app Ff /= !app_nil_r.
+split => //; split.
+  exact: Permutation_NoDup (Permutation_sym PX) ND.
+exact: Permutation_Forall (Permutation_sym PX) FA.
+Qed.
+
+End Labels.
+
 (** The labels of the linked bodies, from the label [lbl], are distinct and
     at least [lbl]. *)
-Lemma link_labels lbl bs :
+Lemma link_labels env lbl bs :
   Forall link_ok bs ->
   NoDup (concat (map deflabels (link_segments env lbl bs))) /\
   Forall (fun l => lbl <= l) (concat (map deflabels (link_segments env lbl bs))).
 Proof.
 elim: bs lbl => [|[[kn md] b] bs IH] lbl /=; first by split; constructor.
-move=> /Forall_cons_iff [[Emd Hb] Hbs]; simpl in Emd, Hb; subst md.
-have [Hle [ND FA]] := compile_at_labels 0 lbl b Hb.
-rw /compile_link_at; case E: compile_at Hle ND FA => [segs lbl'] /= Hle ND FA.
+move=> /Forall_cons_iff [Hb Hbs].
+have [Hle [ND FA]] : lbl <= (compile_link_at env lbl md b).2 /\
+    NoDup (concat (map deflabels (compile_link_at env lbl md b).1)) /\
+    Forall (fun l => lbl <= l < (compile_link_at env lbl md b).2)
+      (concat (map deflabels (compile_link_at env lbl md b).1)).
+{ move: Hb; rw /link_ok /=; case: md => [|[|nu]] /=; first exact: compile_at_labels.
+  - by [].
+  - by move=> /andP [_ Hw]; exact: compile_poly_at_labels _ _ _ Hw. }
+case E: compile_link_at Hle ND FA => [segs lbl'] /= Hle ND FA.
 have [ND' FA'] := IH lbl' Hbs.
 rw map_app concat_app; split.
 - apply: NoDup_app => // x Hx1 Hx2.
@@ -1006,13 +1103,13 @@ Qed.
 
 (** The labels of the code image are distinct (the bodies of [ge_link]
     well scoped). *)
-Theorem image_labels n lam :
+Theorem image_labels env n lam :
   wf_lam n lam -> Forall link_ok (ge_link env) ->
   NoDup (concat (map deflabels (image_segments env lam))).
 Proof.
 move=> Hwf Hl; rw /image_segments map_app concat_app.
-have [ND FA] := link_labels (next_label env lam) _ Hl.
-have Ht := compile_at_labels n 0 lam Hwf.
+have [ND FA] := link_labels env (next_label env lam) _ Hl.
+have Ht := compile_at_labels env n 0 lam Hwf.
 have E : compile_at env 0 lam = (cp_segments (compile env lam), next_label env lam).
   by rw /compile_at /compile /next_label /init_cstate; case: compile_lam.
 rw E /= in Ht; case: Ht => _ [NDt FAt].
@@ -1020,4 +1117,3 @@ apply: NoDup_app => // x Hx1 Hx2.
 move: FAt => /Forall_forall /(_ x Hx1); move: FA => /Forall_forall /(_ x Hx2); lia.
 Qed.
 
-End Labels.

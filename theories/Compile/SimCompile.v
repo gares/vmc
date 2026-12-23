@@ -134,8 +134,46 @@ case: t => //= *; match goal with E : (_, _) = (_, _) |- _ => case: E => <- <- e
 by match goal with H : is_true (_ && _) |- _ => case/andP: H end.
 Qed.
 
-(** A linked body that the proofs cover: a closed monomorphic body. *)
-Definition link_ok (kb : kername * uinstance * lambda) : Prop := kb.1.2 = Global /\ wf_lam 0 kb.2.
+Lemma wf_lamM_mono md t : forall n n', n <= n' -> wf_lamM md n t -> wf_lamM md n' t.
+Proof.
+have Hfa : forall (A : Type) (f g : A -> bool) l,
+    (forall x, In x l -> f x -> g x) -> forallb f l -> forallb g l.
+{ move=> A f g l H /forallb_forall Hf; apply/forallb_forall => x Hx; exact: H x Hx (Hf x Hx). }
+elim/lambda_ind_decompose: t => [i|ids b IH|f args IHf /Forall_forall IHa|tag
+  |tag args /Forall_forall IHa|ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb|s|ind u
+  |d c IHd IHc|na d b IHd IHb|c|init defs /Forall_forall IH|p c IHc|init defs /Forall_forall IH
+  |kn u|i|kn op args /Forall_forall IHa] n n' Hn /=; try done.
+- by move=> /Nat.ltb_lt Hi; apply/Nat.ltb_lt; lia.
+- by move=> /andP [-> /IH H] /=; apply: H; lia.
+- move=> /andP [/andP [-> /IHf -> //] Has] /=; apply: (Hfa _ _ _ _ _ Has) => a Ha; exact: IHa.
+- move=> /andP [-> Has]; apply: (Hfa _ _ _ _ _ Has) => a Ha; exact: IHa.
+- move=> /andP [/andP [/andP [/andP [/andP [/andP [/IHsc -> // -> ] ->] Hc] Hb] /IHpt -> //] ->].
+  rw /= !andbT; apply/andP; split; first by apply: (Hfa _ _ _ _ _ Hc) => a Ha; exact: IHc.
+  apply: (Hfa _ _ _ _ _ Hb) => -[ids b] Hib; apply: IHb Hib _ _ _; lia.
+- by move=> /andP [/IHd -> // /IHc ->].
+- by move=> /andP [/IHd -> // /IHb ->] //; lia.
+- move=> /andP [/andP [-> Hds] ->]; rw andbT /=.
+  apply: (Hfa _ _ _ _ _ Hds) => d Hd /andP [/(proj1 (IH d Hd)) -> //].
+  move=> /(proj1 (proj2 (IH d Hd))) -> //; lia.
+- by move=> /andP [-> /IHc ->].
+- move=> /andP [-> Hds].
+  apply: (Hfa _ _ _ _ _ Hds) => -[ty bd] Hd /andP [/(proj1 (IH _ Hd)) -> //].
+  move=> /(proj1 (proj2 (IH _ Hd))) -> //; lia.
+- move=> /andP [-> Has]; apply: (Hfa _ _ _ _ _ Has) => a Ha; exact: IHa.
+Qed.
+
+(** A linked body that the proofs cover: a closed monomorphic body, or
+    the body of a polymorphic constant with [nu] universe variables
+    ([Bound nu], [0 < nu]), closed under its leading abstractions
+    ([compile_poly_lam]). The instance is an OCaml array of [nu] levels:
+    [nu] is at most [2^62]. *)
+Definition link_ok (kb : kername * uinstance * lambda) : bool :=
+  match kb.1.2 with
+  | Global => wf_lam 0 kb.2
+  | Bound nu =>
+      (0 <? nu) && (Z.of_nat nu <=? 2 ^ 62)%Z &&
+      wf_lamM (Bound nu) #|(decompose_Llam kb.2).1| (decompose_Llam kb.2).2
+  end.
 
 Lemma const_head_wf n f : wf_lam n f -> const_head f = None.
 Proof. by case: f => //= kn [|l u]. Qed.
