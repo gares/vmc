@@ -30,6 +30,7 @@
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck.
+From VMC.Util Require Import ListsStd.
 Import ListNotations.
 
 Open Scope Z_scope.
@@ -187,14 +188,10 @@ move=> /andP [Ha Hargs]. case: is_cofix_atom => -[<- <-] /=; last by rw Hcp Ha H
 by rw forallb_app Hσ /= /cb /= Ha Hargs.
 Qed.
 
-Lemma skipn_nth_error (A : Type) (l : list A) n x :
-  nth_error l n = Some x -> skipn n l = x :: skipn (S n) l.
-Proof. elim: n l => [|n IH] [|y l] //=; [by case=> ->|exact: IH]. Qed.
-
 Lemma set_atom_cb σ l a σ' : forallb cb σ -> vb a -> set_atom σ l a = Some σ' -> forallb cb σ'.
 Proof.
 move=> Hσ Ha. rw /set_atom. case E: nth_error => [cl|] // [<-].
-move: Hσ. rw -{1}(firstn_skipn l σ) (skipn_nth_error _ _ _ _ E).
+move: Hσ. rw -{1}(firstn_skipn l σ) (skipn_nth_error_cons _ _ _ E).
 rw !forallb_app /= /cb /= => /andP [-> /andP [/andP [_ ->] ->]]. by rw Ha.
 Qed.
 
@@ -539,6 +536,18 @@ elim/value_ind: v => //=.
 - move=> [q|] info fs IH //= H. exact: vbs_mono.
 - move=> cps fs IH i /andP [Hc H]. apply/andP. split; last exact: vbs_mono.
   elim: cps Hc => [|[q|] cps IHc] /=; [by move=> *|by []|by move=> /IHc ->].
+Qed.
+
+(** A value with no pointer into the code passes the stack check. *)
+Lemma v_ok_nocode T v : vb (fun _ => false) v -> v_ok T v.
+Proof.
+have Hl fs : list_all value (fun v => vb (fun _ => false) v -> v_ok T v) fs ->
+    forallb (vb (fun _ => false)) fs -> forallb (v_ok T) fs.
+{ by elim=> {fs} [|w Hw fs _ IH] //= /andP [/Hw -> /IH ->]. }
+elim/value_ind: v => //=.
+- by move=> [q|] info fs IH //=; exact: Hl _ IH.
+- move=> cps fs IH i /andP [Hc H]; apply/andP; split; last exact: Hl _ IH H.
+  by elim: cps Hc => [|[q|] cps IHc] //=.
 Qed.
 
 Lemma cb_mono (B : Z -> bool) cl : cb (fun _ => false) cl -> cb B cl.

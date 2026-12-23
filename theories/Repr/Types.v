@@ -80,6 +80,9 @@ Definition vm_aligned (L : vmlay) : Prop :=
     (Refine/Safe.v, [l2_pending]). *)
 Definition stack_max : Z := 2 ^ 61.
 
+Lemma stack_max_tagged : stack_max < tagged_max.
+Proof. unfold stack_max, tagged_max. by vm_compute. Qed.
+
 (** Number of free words below [sp]. A definition (not unfolded by [simpl]),
     so that Lithium can instantiate the stack of a [vm_state] by unification. *)
 Definition stack_free (L : vmlay) (ws : list word) : nat := (vl_cap L - length ws)%nat.

@@ -40,34 +40,6 @@ Context `{R : rew_rules} {cf : checker_flags} (MB : rew_meta R) (HT : rew_rules_
 
 Let HR : rew_rules_ok R := rm_ok MB.
 
-(** A reduct of a sort is the sort. *)
-Lemma redx_sort (Σ : global_env) Γ s u : rew_env Σ -> Σ ;;; Γ |- tSort s ⇝x* u -> u = tSort s.
-Proof.
-  move=> hE.
-  have h1 : forall Γ0 t u, Σ ;;; Γ0 |- t ⇝x u -> t = tSort s -> False.
-  { move=> Γ0 t u0; elim=> {Γ0 t u0} [Γ0 t u0 h|Γ0 t u0 h|Γ0 π t u0 _ ih] e; subst.
-    - by depelim h; solve_discr.
-    - have [kn [ui [args [cb [e _ _]]]]] := rr_head HR Σ _ _ hE h.
-      by case: args e => [|a l] //= /(f_equal isApp); rw isApp_mkApps.
-    - case: π e ih => [|se π] /= e ih; first by apply: ih.
-      have hz : forall π0 x, zipc x π0 = tSort s -> x = tSort s.
-      { elim=> [|se0 π0 ihπ] x //= /ihπ.
-        by case: se0 => //=; repeat match goal with x : mfix_hole |- _ => destruct x as [[? []] ?]
-          | x : branches_hole |- _ => destruct x as [[? []] ?]
-          | x : predicate_hole |- _ => destruct x end. }
-      by move/hz: e; case: se. }
-  move=> h; move E: (tSort s) h => x h; elim: h E => [y z h|y|y z w _ ih1 _ ih2] E; subst.
-  - by case: (h1 _ _ _ h erefl).
-  - by [].
-  - by move: (ih1 erefl) ih2 => -> /(_ erefl).
-Qed.
-
-Lemma pres_let_bodies_refl Γ : All2_fold (fun _ _ => pres_let_bodies) Γ Γ.
-Proof.
-  elim: Γ => [|d Γ ih]; constructor => //.
-  by rw /pres_let_bodies; case: (decl_body d).
-Qed.
-
 Section Gen.
 Context (Σ : global_env_ext) {wfΣ : wf Σ} (hE : rew_env Σ).
 
@@ -84,7 +56,7 @@ Proof.
   move=> hM hv M1' r.
   have [hΓ ho _] := typing_x_closed Σ Γ M _ hE hM.
   apply: safe_all_safe.
-  apply: (vr_safe_all_proof MB HT HE Σ Γ Γ M M1' T hE (pres_let_bodies_refl Γ) hM).
+  apply: (vr_safe_all_proof MB HT HE Σ Γ Γ M M1' T hE (PCUICRedTypeIrrelevance.pres_let_bodies_ctx_refl Γ) hM).
   exact: vr_redx_gen hv r.
 Qed.
 
@@ -94,7 +66,7 @@ Proof.
   case: hv E hT => {Γ T t} [Γ T m u r' r hr ha _ _|Γ T M0 M1 hr c] E hT.
   - have hm := rsr_subject_reduction (rew_sr_proof MB HT) Σ wfΣ Γ T m _ hE hT hr.
     have [na2 [D2 [B2 r2]]] := re_aux_prod HE Σ Γ m _ _ wfΣ hE hm ha.
-    by move: (redx_sort Σ Γ s _ hE r2).
+    by move: (RewMetaRed.invert_redx_sort_gen HR Σ Γ s _ hE r2).
   - subst M1; move E': (tLambda na A b) c => t c.
     case: c E' hr => // na0 A0 A1 b0 b1 _ _ _ hr.
     have hm := rsr_subject_reduction (rew_sr_proof MB HT) Σ wfΣ Γ T _ _ hE hT hr.

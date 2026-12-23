@@ -200,7 +200,7 @@ Qed.
 
 (** [t] has an auxiliary rule: [t #j-1 … #0] is a rule redex, [j > 0]. *)
 Definition auxh (Σ : global_env) (t u : term) : Type :=
-  ∑ j r, [× 0 < j, rew_step Σ (mkApps (lift0 j t) (EtaCRMin.rels j)) r &
+  ∑ j r, [× 0 < j, rew_step Σ (mkApps (lift0 j t) (ConvEta.rels j)) r &
     u = EtaCRMin.lams j r].
 
 Lemma auxh_eta_rule Σ t u : auxh Σ t u -> eta_rule Σ t u.
@@ -253,7 +253,7 @@ Inductive ppar (H : term -> term -> Type) : term -> term -> Type :=
 
 (** The replacement of a subterm [m] by [λ^j. r] when [m #j-1 … #0 ⇝ r]. *)
 Definition raddh (Σ : global_env) (m u : term) : Type :=
-  ∑ j r, [× 0 < j, rew_step Σ (mkApps (lift0 j m) (EtaCRMin.rels j)) r &
+  ∑ j r, [× 0 < j, rew_step Σ (mkApps (lift0 j m) (ConvEta.rels j)) r &
     u = EtaCRMin.lams j r].
 
 Definition radd (Σ : global_env) := ppar (raddh Σ).

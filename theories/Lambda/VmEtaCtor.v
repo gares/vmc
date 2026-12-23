@@ -36,6 +36,8 @@ Import ListNotations.
 
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimRed.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -63,10 +65,6 @@ elim=> {t u}.
 Qed.
 
 Local Abbreviation HE := (prim_env HPT).
-
-Lemma typing_spine_x_nil_cumul Γ ty T :
-  typing_spine_x Σ Γ ty [] T -> ws_cumul_pb_x Cumul Σ Γ ty T.
-Proof. by move=> h; inversion h. Qed.
 
 (** The type of a fully applied constructor reduces to its inductive type
     applied to arguments that start with (convertible) parameters. *)
@@ -99,7 +97,7 @@ set Δ := subst_context _ 0 _ in hsp.
 have Hca : #|args| = context_assumptions Δ.
 { by rw /Δ; len; rw Hlen (cstr_args_length onc) (onNpars onmind) Nat.add_comm. }
 rw -(app_nil_r args) in hsp.
-have [sub /typing_spine_x_nil_cumul] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hca hsp.
+have [sub /spine_nil_inv] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hca hsp.
 rw subst_mkApps /= => Hc.
 have [u' [l' [Hr _ _]]] := rmb_Ind_l_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hc.
 exists u', l'; split => //.
@@ -136,12 +134,6 @@ move=> Hab; elim: Hab c d => [|x y a' b' Hxy _ IH] c d.
   constructor; apply: (convηp_trans _ _ _ y _ HΓ Hy (ws_conv_η _ _ _ Hxy)).
   apply: (convηp_trans _ _ _ z _ HΓ Hz Hyz).
   by apply: convηp_sym; exact: ws_conv_η.
-Qed.
-
-Lemma Forall2_firstn {A B} (R : A -> B -> Prop) n l l' :
-  Forall2 R l l' -> Forall2 R (firstn n l) (firstn n l').
-Proof.
-by elim: n l l' => [|n IH] l l' /=; [constructor|case=> [|x y {}l {}l' Hxy H] /=; constructor; auto].
 Qed.
 
 Context (Hinv : eta_inv_p Σ).

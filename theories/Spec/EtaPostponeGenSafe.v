@@ -22,6 +22,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewTyping RewMeta RewMetaProved RewMetaSRAll EtaDefs EtaSafe
      EtaSafeTyped EtaPostponeGen.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -31,14 +32,6 @@ Abbreviation pres := (All2_fold (fun _ _ => pres_let_bodies)).
 Lemma pres_app Δ Δ' X : pres Δ Δ' -> pres (Δ ,,, X) (Δ' ,,, X).
 Proof.
 move=> h; elim: X => [|[na [b|] ty] X ih] //=; constructor => //.
-Qed.
-
-Lemma All2_forallb_split {A B} (P : A -> B -> Type) (f : B -> bool) l l' :
-  All2 P l l' -> (forall l1 x l2 y, l = l1 ++ x :: l2 -> P x y -> f y) -> forallb f l'.
-Proof.
-elim=> [|x y l0 l0' hxy _ ih] //= h.
-rw (h [] x l0 y erefl hxy) /=; apply: ih => l1 x' l2 y' e.
-exact: h (x :: l1) x' l2 y' (f_equal _ e).
 Qed.
 
 Section Gather.

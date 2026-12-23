@@ -71,7 +71,7 @@
       constructors of [value]. *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From Stdlib Require Import ZArith List.
+From Stdlib Require Import ZArith List Lia.
 From Corelib Require Import PrimInt63.
 From VMC.Machine Require Export PrimInt.
 Import ListNotations.
@@ -153,6 +153,17 @@ Definition rec_field (n : nat) (env : list value) (a : nat) : option value :=
     if (a mod 3 =? 1)%nat then Some (Vint (int_of_nat ((n - a / 3) * 3 - 1)%nat)) else None
   else nth_error env (a - (3 * n - 1))%nat.
 
+Lemma rec_field_info n e j :
+  (j < n)%nat -> rec_field n e (3 * j + 1) = Some (Vint (int_of_nat ((n - j) * 3 - 1))).
+Proof.
+move=> Hj. rw /rec_field.
+have -> : (3 * j + 1 <? 3 * n - 1)%nat = true by apply/Nat.ltb_lt; lia.
+have E3 : (3 * j + 1 = 1 + j * 3)%nat by lia.
+have Em : Nat.modulo (3 * j + 1) 3 = 1%nat by rw E3 Nat.Div0.mod_add.
+have Ed : Nat.div (3 * j + 1) 3 = j by rw E3 Nat.div_add.
+by rw Em Ed.
+Qed.
+
 (** [Field(v, i)]. Field 0 of a closure is its raw code pointer, which is
     not a value; field 0 of a [Vcode] is a raw code pointer too. The
     fields of a cofixpoint accumulator [Vref l] are in the store: see
@@ -181,6 +192,10 @@ Definition tag_of (v : value) : option Z :=
   | Vref _ => Some closure_tag
   | _ => None
   end.
+
+(** A value with a field has a tag. *)
+Lemma field_tag_of v k u : field v k = Some u -> exists t, tag_of v = Some t.
+Proof. case: v => //= *; by eexists. Qed.
 
 (** ** Atoms and accumulators *)
 
@@ -299,6 +314,16 @@ Definition alloc_accu (σ : store) (cp : codeptr) (info : Z) (fs : list value)
       else (Vclos cp info fs, σ)
   | [] => (Vclos cp info fs, σ)
   end.
+
+(** ACCUMULATE that leaves the store unchanged builds an immutable
+    accumulator. *)
+Lemma alloc_accu_same (st : store) cp info fs v :
+  alloc_accu st cp info fs = (v, st) -> v = Vclos cp info fs.
+Proof.
+rw /alloc_accu. case: fs => [|a args]; first by case.
+case: is_cofix_atom; last by case.
+case=> _ /(f_equal (@length _)). rw length_app /=. lia.
+Qed.
 
 (** Overwrites the atom of the cell [l]. *)
 Definition set_atom (σ : store) (l : nat) (a : value) : option store :=

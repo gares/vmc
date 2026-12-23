@@ -174,6 +174,8 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOnFreeVars
   PCUICTyping.
@@ -323,45 +325,6 @@ Lemma eval_ok_ren_all G f :
   (forall g vs v, apply_ok G g vs v ->
      apply_ok G (ren_val f g) (map (ren_val f) vs) (ren_val f v)).
 Proof. by have [H1 [H2 [H3 _]]] := eval_ok_ren_all4 G f. Qed.
-
-Lemma ren_val_id_all :
-  (forall v, ren_val (fun l => l) v = v) /\ (forall a, ren_atom (fun l => l) a = a).
-Proof.
-have Hl (l : list Eval.value) :
-    Forall (fun v => ren_val (fun l => l) v = v) l -> map (ren_val (fun l => l)) l = l.
-  by elim=> //= x l' -> _ ->.
-apply: value_atom_ind => //=.
-- by move=> ρ m b /Hl ->.
-- by move=> tag vs /Hl ->.
-- by move=> a vs -> /Hl ->.
-- by move=> ρ defs i args /Hl -> /Hl ->.
-- by move=> ρ defs i args /Hl -> /Hl ->.
-- by move=> acc ci ρ pt brs -> /Hl ->.
-- by move=> acc ρ defs i args -> /Hl -> /Hl ->.
-- by move=> n acc ->.
-Qed.
-
-(** [reindex k] is an involution on values whose levels are below [k]. *)
-Lemma reindex_invol k v : levels_lt k v -> reindex k (reindex k v) = v.
-Proof.
-move=> Hv; rw /reindex (ren_comp_all _ _).1.
-have [H _] := ren_ext_lt_all k ((fun l => k - S l) \o (fun l => k - S l)) (fun l => l)
-  ltac:(move=> l Hl /=; lia).
-by rw (H _ Hv) (ren_val_id_all.1 v).
-Qed.
-
-Lemma reindex_invol_list k ρ :
-  forallb (levels_lt k) ρ -> map (reindex k) (map (reindex k) ρ) = ρ.
-Proof. by elim: ρ => //= v ρ IH /andP [/reindex_invol -> /IH ->]. Qed.
-
-Lemma length_rel_env k : #|rel_env k| = k.
-Proof. by rw /rel_env List.length_rev length_fresh. Qed.
-
-Lemma levels_rel_env k : forallb (levels_lt k) (rel_env k).
-Proof.
-have := ok_fresh k 0 k (Nat.le_refl k).
-by rw /rel_env forallb_rev ok_split => /andP [].
-Qed.
 
 Section VMConv.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).

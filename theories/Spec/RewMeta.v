@@ -268,11 +268,6 @@ Proof. by move=> HE ht h; apply: (rsr_subject_reduction SR Σ wfΣ Γ t u T HE _
 
 (** ** Helpers on [ws_cumul_pb_x] *)
 
-(** Scoping. *)
-Lemma ws_x_open {Σ : global_env_ext} pb Γ t u : ws_cumul_pb_x pb Σ Γ t u ->
-  [/\ is_closed_context Γ, is_open_term Γ t & is_open_term Γ u].
-Proof. by case=> [? ? HΓ Ht Hu _|? ? ? HΓ Ht Hu _ _ _|? ? ? HΓ Ht Hu _ _ _]; split. Qed.
-
 (** Symmetry of conversion. *)
 Lemma ws_x_sym {Σ : global_env_ext} Γ t u : ws_cumul_pb_x Conv Σ Γ t u -> ws_cumul_pb_x Conv Σ Γ u t.
 Proof.
@@ -281,9 +276,6 @@ elim=> {t u} [t u hΓ ht hu hc|t u v hΓ ht hu hv r _ IH|t u v hΓ ht hu hv _ IH
 - exact: wsx_red_r IH r.
 - exact: wsx_red_l r IH.
 Qed.
-
-Lemma All2_fold_pres_refl Γ : All2_fold (fun _ _ => pres_let_bodies) Γ Γ.
-Proof. by elim: Γ => [|[na [b|] ty] Γ IH]; constructor. Qed.
 
 (** As [EnvironmentTyping.isTypeRel_isType]. *)
 Lemma isTypeRel_x_isType_x (Σ : global_env_ext) Γ T r : isTypeRel_x Σ Γ T r -> isType_x Σ Γ T.

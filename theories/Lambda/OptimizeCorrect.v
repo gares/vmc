@@ -23,8 +23,11 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
   PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICTyping PCUICSize.
 From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable LiftL OtrInst Denote.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 Local Open Scope sigma_scope.
+From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimOps PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
@@ -77,14 +80,14 @@ elim/lambda_ind_all: l.
 - by move=> i k n s H /=; rw H; case: (n <=? i).
 - by move=> ns b IH k n s H /=; rw (IH k (#|ns| + n) (sliftn #|ns| s)) //; apply: sliftn_lift_spec.
 - move=> f args IHf IHa k n s H /=; rw (IHf k n s H); f_equal.
-  by apply: map_ext_F; apply: (Forall_impl IHa) => a Ha; apply: Ha.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => a Ha; apply: Ha.
 - by [].
 - move=> tag args IHa k n s H /=; f_equal.
-  by apply: map_ext_F; apply: (Forall_impl IHa) => a Ha; apply: Ha.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => a Ha; apply: Ha.
 - move=> ci pt sc [cs bs] IHpt IHsc /= IHcs IHbs k n s H.
   rw (IHpt k n s H) (IHsc k n s H); f_equal; f_equal.
-  + by apply: map_ext_F; apply: (Forall_impl IHcs) => a Ha; apply: Ha.
-  + apply: map_ext_F; apply: (Forall_impl IHbs) => -[ids b] /= Hb; f_equal.
+  + by apply: map_ext_Forall; apply: (Forall_impl IHcs) => a Ha; apply: Ha.
+  + apply: map_ext_Forall; apply: (Forall_impl IHbs) => -[ids b] /= Hb; f_equal.
     by apply: Hb; apply: sliftn_lift_spec.
 - by [].
 - by [].
@@ -93,18 +96,18 @@ elim/lambda_ind_all: l.
   exact: (sliftn_lift_spec k n s H 1).
 - by [].
 - move=> init defs IH k n s H /=; f_equal.
-  apply: map_ext_F; apply: (Forall_impl IH) => -[r ty bd] /= [Ht Hb].
+  apply: map_ext_Forall; apply: (Forall_impl IH) => -[r ty bd] /= [Ht Hb].
   rw (Ht k n s H) (Hb k (#|defs| + n) (sliftn #|defs| s)) //.
   exact: sliftn_lift_spec.
 - by move=> p c IHc k n s H /=; rw (IHc k n s H).
 - move=> init defs IH k n s H /=; f_equal.
-  apply: map_ext_F; apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb].
+  apply: map_ext_Forall; apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb].
   rw (Ht k n s H) (Hb k (#|defs| + n) (sliftn #|defs| s)) //.
   exact: sliftn_lift_spec.
 - by [].
 - by [].
 - move=> kn op args IHa k n s H /=; f_equal.
-  by apply: map_ext_F; apply: (Forall_impl IHa) => a Ha; apply: Ha.
+  by apply: map_ext_Forall; apply: (Forall_impl IHa) => a Ha; apply: Ha.
 Qed.
 
 Lemma csubst_otr_gen l : forall s σ t, csg s σ -> otr Σ t l -> otr Σ (inst σ t) (csubst s l).
@@ -162,7 +165,7 @@ Qed.
 Lemma lift_otr k t l : otr Σ t l -> otr Σ (lift0 k t) (lift_lam k 0 l).
 Proof.
 move=> H; have Hs : forall i, (fun i => Lrel (k + i)) i = Lrel (if 0 <=? i then k + i else i) by [].
-rw (lift_lam_csubst l k 0 _ Hs) lift0_inst.
+rw (lift_lam_csubst l k 0 _ Hs) PCUICInstConv.lift0_inst.
 apply: csubst_otr_gen H => j i.
 rw (sliftn_lift_spec k 0 _ Hs) Upn_shiftk Nat.add_0_r.
 by case: (j <=? i); apply: o_rel.
@@ -246,7 +249,7 @@ apply: o_lam; first by rw /=; lia.
   by have := lam_like_rels _ _ 1 _ (otr_Llam_like _ _ _ _ Ht); rw /= ?Nat.sub_0_r.
 have E : mkApps (lift0 (S #|lids|) (tApp (lift0 1 t) (tRel 0))) (rels (S #|lids|)) =
   mkApps (lift0 (S (S #|lids|)) t) (rels (S (S #|lids|))).
-  exact: (mkApps_lift_rels t 1 (S (S #|lids|)) ltac:(lia)).
+  exact: (mkApps_lift_rels_add t 1 (S (S #|lids|)) ltac:(lia)).
 exact: (eq_rect_r (fun x => otr Σ x body) H E).
 Qed.
 
@@ -529,13 +532,13 @@ Qed.
 (** ** [lval_pass] *)
 
 Lemma values_sval targs las cs :
-  Forall2 (otr Σ) targs las -> opt_list (map get_value las) = Some cs ->
+  Forall2 (otr Σ) targs las -> map_option_out (map get_value las) = Some cs ->
   exists targs1, Forall2 (sred Σ) targs targs1 /\ Forall2 (sval_term Σ) targs1 cs.
 Proof.
 move=> H; elim: H cs => [|A la targs' las' HA _ IH] cs /=.
   by case=> <-; exists []; split; constructor.
 case Ev: (get_value la) => [v|] //.
-case Eo: (opt_list (map get_value las')) => [vs|] // [<-].
+case Eo: (map_option_out (map get_value las')) => [vs|] // [<-].
 have [targs1 [Hr Hs]] := IH _ Eo.
 have [A1 [HrA HsA]] : exists A1, sred Σ A A1 /\ sval_term Σ A1 v.
 { case: la Ev HA => //= [tag|c|i] [<-].
@@ -555,7 +558,7 @@ elim/lambda_ind_otr: l.
 - move=> f args IHf IHa t /otr_Lapp_inv_gen [[h [targs [Hr [Hne [Hh Ha]]]]]|
     [kn [kn' [m [lb [targs [Hr [Ef [Hk [Ec [Hne Hm]]]]]]]]]]] /=.
   + apply: o_red Hr _; apply: o_app Hne (IHf _ Hh) _.
-    rw -(map_id targs); apply: Forall2_map2 Ha _.
+    rw -(map_id targs); apply: Forall2_map_Forall Ha _.
     by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
   + subst f; apply: o_red Hr _; apply: otr_mask_intro Hk Ec Hne _.
     have := margs_inst ids m targs args lval_pass Hm erefl.
@@ -567,10 +570,10 @@ elim/lambda_ind_otr: l.
 - move=> tag args IHa t
     /otr_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [Hr [Hi [Hp [Hl [Hpos Ha]]]]]]]]]]]]] /=.
   have Ha' : Forall2 (otr Σ) targs (map lval_pass args).
-    rw -(map_id targs); apply: Forall2_map2 Ha _.
+    rw -(map_id targs); apply: Forall2_map_Forall Ha _.
     by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
   apply: o_red Hr _; rw /as_value.
-  case Eo: (opt_list (map get_value (map lval_pass args))) => [cs|].
+  case Eo: (map_option_out (map get_value (map lval_pass args))) => [cs|].
   + have [targs1 [Hr1 Hs1]] := values_sval _ _ _ Ha' Eo.
     apply: o_red (sred_mkApps _ _ _ (pars ++ targs) (pars ++ targs1) (sred_refl _ _) _) _.
       by apply: Forall2_app => //; apply: Forall2_sred_refl.
@@ -596,13 +599,13 @@ elim/lambda_ind_otr: l.
   by apply: o_red Hr _; apply: o_let Hsp _ _; [apply: IHd | apply: IHb].
 - by [].
 - move=> init defs IH t /otr_Lfix_inv [mfix [Hr Hd]] /=.
-  apply: o_red Hr _; apply: o_fix; rw -(map_id mfix); apply: Forall2_map2 Hd _.
+  apply: o_red Hr _; apply: o_fix; rw -(map_id mfix); apply: Forall2_map_Forall Hd _.
   apply: (Forall_impl IH) => -[r ty bd] /= [Ht Hb] d [Er [HT HB]].
   by split => //; split; [apply: Ht | apply: Hb].
 - move=> p c IHc t /otr_Lproj_inv [tc [Hr Hc]] /=.
   by apply: o_red Hr _; apply: o_proj; apply: IHc.
 - move=> init defs IH t /otr_Lcofix_inv [mfix [Hr Hd]] /=.
-  apply: o_red Hr _; apply: o_cofix; rw -(map_id mfix); apply: Forall2_map2 Hd _.
+  apply: o_red Hr _; apply: o_cofix; rw -(map_id mfix); apply: Forall2_map_Forall Hd _.
   apply: (Forall_impl IH) => -[ty bd] /= [Ht Hb] d [HT [[ns [x [E [Hn HB]]]] Hok]].
   split; [by apply: Ht | split => //].
   exists ns, (lval_pass x); split; first by rw E lval_pass_mkLlam.
@@ -611,7 +614,7 @@ elim/lambda_ind_otr: l.
 - by [].
 - move=> kn op args IHa t /otr_Lprim_inv [targs [Hr [Hop [Hl Ha]]]] /=.
   apply: o_red Hr _; apply: o_prim Hop _ _; first exact: Hl.
-  rw -(map_id targs); apply: Forall2_map2 Ha _.
+  rw -(map_id targs); apply: Forall2_map_Forall Ha _.
   by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
 Qed.
 
@@ -620,20 +623,6 @@ Qed.
     [lambda_of_term] gives code for the term it translates (moved here
     from Denote.v; proved by induction on the size of the term, which
     reaches the bodies of fixpoints). *)
-
-Lemma In_list_size {A} (f : A -> nat) x l : In x l -> f x <= list_size f l.
-Proof. by elim: l => //= y l IH [<-|/IH]; lia. Qed.
-
-Lemma size_pos t : 0 < size t.
-Proof. by case: t => *; rw /=; lia. Qed.
-
-Lemma Forall2_In_impl {A B} (R R' : A -> B -> Prop) xs ys :
-  (forall x y, In x xs -> R x y -> R' x y) -> Forall2 R xs ys -> Forall2 R' xs ys.
-Proof.
-move=> H HR; elim: HR H => [|x y xs' ys' Hxy _ IH] H; constructor.
-- by apply: H => //; left.
-- by apply: IH => x' y' Hi; apply: H; right.
-Qed.
 
 End Passes.
 

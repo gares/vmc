@@ -33,6 +33,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewPar RewParConfl RewEvar.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -41,24 +43,6 @@ Section Commute.
 Context `{R : rew_rules} {cf : checker_flags}.
 
 (** ** Lists and applications *)
-
-Lemma rev_rect' {A} (P : list A -> Type) :
-  P [] -> (forall x l, P l -> P (l ++ [x])) -> forall l, P l.
-Proof.
-  move=> h0 hs l; rw -[l]List.rev_involutive.
-  by elim: (List.rev l) => //= x l' ih; apply: hs.
-Qed.
-
-Lemma mkApps_tConst_eq kn ui kn' ui' l l' :
-  mkApps (tConst kn ui) l = mkApps (tConst kn' ui') l' -> [/\ kn = kn', ui = ui' & l = l'].
-Proof. by move=> /mkApps_eq_inj [] // [-> ->] ->. Qed.
-
-Lemma mkApps_fix_tConst mfix idx args kn ui l :
-  mkApps (tFix mfix idx) args <> mkApps (tConst kn ui) l.
-Proof.
-  move=> e; have := mkApps_eq_inj e.
-  by move=> /(_ isT isT) [e1 _]; discriminate e1.
-Qed.
 
 (** A head that is neither an application nor a symbol is not a symbol
     application. *)
@@ -69,14 +53,6 @@ Proof.
   by move=> /hc.
 Qed.
 
-Lemma tApp_mkApps_tConst f a kn ui args :
-  tApp f a = mkApps (tConst kn ui) args ->
-  ∑ args0, (args = args0 ++ [a]) × (f = mkApps (tConst kn ui) args0).
-Proof.
-  elim/(@rev_rect' term): args => // x l _; rw mkApps_app /= => -[-> ->].
-  by exists l.
-Qed.
-
 Lemma tApp_mkApps_tConst_false f a kn ui args :
   ~~ isApp f -> (forall kn' ui', f <> tConst kn' ui') ->
   tApp f a = mkApps (tConst kn ui) args -> False.
@@ -85,53 +61,12 @@ Proof.
   exact: mkApps_tConst_neq hf hc e.
 Qed.
 
-Lemma prew_mkApps (Σ : global_env) f f' l l' :
-  prew Σ f f' -> All2 (prew Σ) l l' -> prew Σ (mkApps f l) (mkApps f' l').
-Proof.
-  move=> hf hl; elim: hl f f' hf => //= x y l0 l0' h _ ih f f' hf.
-  by apply: ih; apply: prew_app.
-Qed.
-
-Lemma All2_red_refl (Σ : global_env) Γ l : All2 (red Σ Γ) l l.
-Proof. by elim: l => [|x l ih]; constructor. Qed.
-
 Lemma All2_red_trans (Σ : global_env) Γ l l' l'' :
   All2 (red Σ Γ) l l' -> All2 (red Σ Γ) l' l'' -> All2 (red Σ Γ) l l''.
 Proof.
   move=> h; elim: h l'' => [|x y l0 l0' r _ ih] l'' h'.
   - by depelim h'; constructor.
   - by depelim h'; constructor; [eapply red_trans; eauto|eauto].
-Qed.
-
-(** One step on one list element, the other elements related by a
-    reflexive relation. *)
-Lemma All2_cons_l {A B} {P : A -> B -> Type} x l l2 :
-  All2 P (x :: l) l2 -> ∑ y l', (l2 = y :: l') × P x y × All2 P l l'.
-Proof. by move=> h; depelim h; do 2 eexists; split; [reflexivity|split; eassumption]. Qed.
-
-Lemma OnOne2_commute {A} {Q Pr Rd : A -> A -> Type} (N : A -> bool) {l l1 l2} :
-  OnOne2 Q l l1 -> All2 Pr l l2 -> forallb N l ->
-  (forall x y z, N x -> Q x y -> Pr x z -> ∑ w, Pr y w × Rd z w) ->
-  (forall x, Rd x x) ->
-  ∑ l3, All2 Pr l1 l3 × All2 Rd l2 l3.
-Proof.
-  move=> h; elim: h l2 => {l l1} [x y l hq|x l l' _ ih] l2 h2 /= /andP[hx hl] hstep hrefl.
-  - have [z [l2' [-> [hp hl2]]]] := All2_cons_l _ _ _ h2.
-    have [w [hw1 hw2]] := hstep _ _ _ hx hq hp.
-    exists (w :: l2'); split; constructor => //.
-    by elim: l2' {hl2} => [|a l2' ih]; constructor.
-  - have [z [l2' [-> [hp hl2]]]] := All2_cons_l _ _ _ h2.
-    have [l3 [h1 h3]] := ih _ hl2 hl hstep hrefl.
-    by exists (z :: l3); split; constructor.
-Qed.
-
-Lemma All2_singleton_l {A B} {P : A -> B -> Type} x l :
-  All2 P [x] l -> ∑ y, (l = [y]) × P x y.
-Proof.
-  case: l => [|y [|z l]] h.
-  - by depelim h.
-  - by exists y; split => //; depelim h.
-  - by depelim h; depelim h.
 Qed.
 
 (** ** Symbols *)
@@ -143,7 +78,7 @@ Lemma rew_step_no_body (HR : rew_rules_ok R) (Σ : global_env) {wfΣ : wf Σ} kn
   rew_env Σ -> rew_step Σ (mkApps (tConst kn ui) args) u -> no_body Σ kn.
 Proof.
   move=> henv hr cb hcb.
-  have [kn' [ui' [args' [cb' [/mkApps_tConst_eq [<- _ _] hd hb]]]]] := rr_head HR _ _ _ henv hr.
+  have [kn' [ui' [args' [cb' [/mkApps_tConst_inj [<- _ _] hd hb]]]]] := rr_head HR _ _ _ henv hr.
   have e := declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) hd)
     (declared_constant_to_gen (wfΣ := wfΣ) hcb).
   by rw -e.
@@ -154,10 +89,10 @@ Lemma red1_mkApps_tConst (Σ : global_env) Γ kn ui l u :
   no_body Σ kn -> red1 Σ Γ (mkApps (tConst kn ui) l) u ->
   ∑ l', (u = mkApps (tConst kn ui) l') × OnOne2 (red1 Σ Γ) l l'.
 Proof.
-  move=> nb; elim/(@rev_rect' term): l u => [|x l ih] u /=.
+  move=> nb; elim/(@MRList.rev_ind term): l u => [|x l ih] u /=.
   - move E: (tConst kn ui) => t h; case: h E => //.
     + move=> mfix idx args narg fn _ _ /esym E.
-      case: (mkApps_fix_tConst _ _ _ _ _ [] E).
+      case: (mkApps_fix_const _ _ _ _ _ [] E).
     + by move=> c decl body isdecl u0 hb [ec _]; subst c; rw (nb _ isdecl) in hb.
   - rw mkApps_app /=; move E: (tApp _ x) => t h; case: h E => //.
     + move=> na A b a [e _].
@@ -165,7 +100,7 @@ Proof.
         (fun _ _ => ltac:(discriminate)) (esym e)).
     + move=> mfix idx args narg fn _ _ E.
       rw -[tApp _ _](mkApps_app _ l [x]) in E.
-      case: (mkApps_fix_tConst _ _ _ _ _ _ (esym E)).
+      case: (mkApps_fix_const _ _ _ _ _ _ (esym E)).
     + move=> M1 N1 M2 h [eM eN]; subst M1 M2.
       have [l' [-> hl]] := ih _ h.
       exists (l' ++ [x]); rw mkApps_app; split => //.
@@ -196,15 +131,8 @@ Qed.
     are well formed; they are kept by MetaRocq's reduction and by
     parallel rule steps. *)
 
-Lemma fvT_shift k t : on_free_vars (shiftnP k xpredT) t = on_free_vars xpredT t.
-Proof. by apply: on_free_vars_ext; exact: shiftnP_xpredT. Qed.
-
 Lemma fvT_shiftI k t : on_free_vars (shiftnP k xpredT) t -> on_free_vars xpredT t.
-Proof. by rw fvT_shift. Qed.
-
-Lemma forallb_andb2 {A} (f g : A -> bool) l :
-  forallb f l -> forallb g l -> forallb (fun x => f x && g x) l.
-Proof. by elim: l => //= x l ih /andP[-> h1] /andP[-> h2]; exact: ih. Qed.
+Proof. by rw ofv_shift. Qed.
 
 Lemma ctxT_shift k Δ : on_free_vars_ctx (shiftnP k xpredT) Δ = on_free_vars_ctx xpredT Δ.
 Proof.
@@ -227,14 +155,14 @@ Proof. by move=> h1 h2; rw on_free_vars_ctx_app h1 ctxT_shift h2. Qed.
 Lemma ctxT_vass Γ na A :
   on_free_vars_ctx xpredT Γ -> on_free_vars xpredT A -> on_free_vars_ctx xpredT (Γ ,, vass na A).
 Proof.
-  by move=> h hA; rw on_free_vars_ctx_snoc h /on_free_vars_decl /test_decl /= fvT_shift hA.
+  by move=> h hA; rw on_free_vars_ctx_snoc h /on_free_vars_decl /test_decl /= ofv_shift hA.
 Qed.
 
 Lemma ctxT_vdef Γ na d A :
   on_free_vars_ctx xpredT Γ -> on_free_vars xpredT d -> on_free_vars xpredT A ->
   on_free_vars_ctx xpredT (Γ ,, vdef na d A).
 Proof.
-  by move=> h hd hA; rw on_free_vars_ctx_snoc h /on_free_vars_decl /test_decl /= !fvT_shift hA hd.
+  by move=> h hd hA; rw on_free_vars_ctx_snoc h /on_free_vars_decl /test_decl /= !ofv_shift hA hd.
 Qed.
 
 Lemma red_fvT (Σ : global_env) {wfΣ : wf Σ} Γ t u :
@@ -258,7 +186,7 @@ Lemma ctxT_inst_case (HR : rew_rules_ok R) (Σ : global_env) Γ pars pars' ui ct
   on_free_vars_ctx xpredT (Γ ,,, inst_case_context pars' ui ctx).
 Proof.
   move=> hΓ hp hc ha; apply: on_free_vars_ctx_inst_case_context => //.
-  - by have := All2_prew_fvT HR _ _ _ ha hp; apply: forallb_impl => x _; rw fvT_shift.
+  - by have := All2_prew_fvT HR _ _ _ ha hp; apply: forallb_impl => x _; rw ofv_shift.
   - by rw -(All2_length ha) -test_context_k_closed_on_free_vars_ctx.
 Qed.
 
@@ -353,10 +281,6 @@ Definition fixrel (Σ : global_env) (d d' : def term) : Type :=
   prew Σ d.(dtype) d'.(dtype) × prew Σ d.(dbody) d'.(dbody) ×
   (d.(dname) = d'.(dname)) × (d.(rarg) = d'.(rarg)).
 
-Lemma All2_forallb_impl {A B} (P : A -> B -> Type) (f : A -> bool) (g : B -> bool) l l' :
-  All2 P l l' -> (forall x y, P x y -> f x -> g y) -> forallb f l -> forallb g l'.
-Proof. by move=> h hfg; elim: h => //= x y l0 l0' hxy _ ih /andP[/(hfg _ _ hxy) -> /ih]. Qed.
-
 Lemma ctxT_fix (HR : rew_rules_ok R) (Σ : global_env) mfix mfix' :
   All2 (fixrel Σ) mfix mfix' ->
   forallb (test_def (on_free_vars xpredT) (on_free_vars (shiftnP #|mfix| xpredT))) mfix ->
@@ -364,10 +288,10 @@ Lemma ctxT_fix (HR : rew_rules_ok R) (Σ : global_env) mfix mfix' :
 Proof.
   move=> h hw; apply: on_free_vars_fix_context; apply: forallb_All.
   have {}hw : forallb (test_def (on_free_vars xpredT) (on_free_vars xpredT)) mfix.
-  { by move: hw; apply: forallb_impl => d _; rw /test_def fvT_shift. }
+  { by move: hw; apply: forallb_impl => d _; rw /test_def ofv_shift. }
   have -> : #|mfix'| = #|mfix| by rw (All2_length h).
   move: hw; apply: (All2_forallb_impl _ _ _ _ _ h) => d d' [ht [hb _]] /andP[hwt hwb].
-  by rw /test_def fvT_shift (prew_on_free_vars HR _ _ _ _ ht hwt) (prew_on_free_vars HR _ _ _ _ hb hwb).
+  by rw /test_def ofv_shift (prew_on_free_vars HR _ _ _ _ ht hwt) (prew_on_free_vars HR _ _ _ _ hb hwb).
 Qed.
 
 Lemma prew_mkApps_fix_inv (Σ : global_env) mfix idx args t :
@@ -406,9 +330,6 @@ Proof.
   depelim h.
   by exists a'; split.
 Qed.
-
-Lemma rr (Σ : global_env) Γ t : red Σ Γ t t.
-Proof. exact: rt_refl. Qed.
 
 (** ** The cases of [red1_prew] *)
 
@@ -459,7 +380,7 @@ Lemma c_iota Γ ci c u args p brs br :
 Proof.
   move=> hbr hlen /= /andP[/andP[/andP[/andP[hnp _] _] _] hnbrs] _ Γ' t2 _ hΓ
     /prew_tCase_inv [p' [c' [brs' [-> hpar [hu hctx] [hret hc] hbrs]]]].
-  move/andP: (forallb_nth_error_some _ _ _ _ hnbrs hbr) => [hnc hnb].
+  move/andP: (nth_error_forallb hbr hnbrs) => [hnc hnb].
   have [args' [-> hargs]] := prew_mkApps_construct_inv _ _ _ _ _ _ hc.
   have [br' [hbr' [ectx hbody]]] := All2_nth_error_Some _ _ hbrs hbr.
   exists (iota_red ci.(ci_npar) p' args' br'); split.
@@ -533,7 +454,7 @@ Proof.
   move=> _ ih /= /andP[hnM _] /andP[hwM _] Γ' t2 hwΓ hΓ /prew_tLambda_inv [M2 [N2 [-> hM hN]]].
   have [v [hv hr]] := ih hnM hwM _ _ hwΓ hΓ hM.
   exists (tLambda na v N2); split; first exact: prew_lambda.
-  exact: red_abs hr (rr _ _ _).
+  exact: red_abs hr (refl_red _ _ _).
 Qed.
 
 Lemma c_abs_r Γ na M M' N :
@@ -545,7 +466,7 @@ Proof.
   have hwΓ2 := ctxT_vass Γ' na N2 hwΓ (prew_on_free_vars HR _ _ _ _ hN hwN).
   have [v [hv hr]] := ih hnM hwM _ _ hwΓ2 (prew_ctx_vass Σ _ _ na na N N2 hΓ) hM.
   exists (tLambda na N2 v); split; first exact: prew_lambda.
-  exact: red_abs (rr _ _ _) hr.
+  exact: red_abs (refl_red _ _ _) hr.
 Qed.
 
 Lemma c_letin_def Γ na b t b' r :
@@ -554,7 +475,7 @@ Proof.
   move=> _ ih /= /andP[/andP[hnb _] _] /and3P[hwb _ _] Γ' t2 hwΓ hΓ /prew_tLetIn_inv [d2 [A2 [b2 [-> hd hA hb]]]].
   have [v [hv hr]] := ih hnb hwb _ _ hwΓ hΓ hd.
   exists (tLetIn na v A2 b2); split; first exact: prew_letin.
-  exact: red_letin hr (rr _ _ _) (rr _ _ _).
+  exact: red_letin hr (refl_red _ _ _) (refl_red _ _ _).
 Qed.
 
 Lemma c_letin_ty Γ na b t b' r :
@@ -563,7 +484,7 @@ Proof.
   move=> _ ih /= /andP[/andP[_ hnt] _] /and3P[_ hwt _] Γ' t2 hwΓ hΓ /prew_tLetIn_inv [d2 [A2 [b2 [-> hd hA hb]]]].
   have [v [hv hr]] := ih hnt hwt _ _ hwΓ hΓ hA.
   exists (tLetIn na d2 v b2); split; first exact: prew_letin.
-  exact: red_letin (rr _ _ _) hr (rr _ _ _).
+  exact: red_letin (refl_red _ _ _) hr (refl_red _ _ _).
 Qed.
 
 Lemma c_letin_body Γ na b t b' r :
@@ -576,7 +497,7 @@ Proof.
     (prew_on_free_vars HR _ _ _ _ hA hwA).
   have [v [hv hr]] := ih hnb hwb _ _ hwΓ2 (prew_ctx_vdef Σ _ _ na na b d2 t A2 hΓ hd) hb.
   exists (tLetIn na d2 A2 v); split; first exact: prew_letin.
-  exact: red_letin (rr _ _ _) (rr _ _ _) hr.
+  exact: red_letin (refl_red _ _ _) (refl_red _ _ _) hr.
 Qed.
 
 Lemma c_case_param Γ ci p params' c brs :
@@ -587,7 +508,7 @@ Proof.
     /prew_tCase_inv [p2 [c2 [brs2 [-> hpar [hu hctx] [hret hc] hbrs]]]].
   have [pars3 [h1 h2]] := OnOne2_commute (fun x => noevar x && on_free_vars xpredT x) h hpar
     (forallb_andb2 _ _ _ hnp hwp)
-    (fun x y z hn hq hp => hq.2 (andP hn).1 (andP hn).2 _ _ hwΓ hΓ hp) (rr Σ Γ').
+    (fun x y z hn hq hp => hq.2 (andP hn).1 (andP hn).2 _ _ hwΓ hΓ hp) (refl_red Σ Γ').
   exists (tCase ci (set_pparams p2 pars3) c2 brs2); split.
   - exact: prew_case.
   - exact: red_case_pars.
@@ -654,7 +575,7 @@ Proof.
     have [v [hv hr]] := ih hnx hwx _ _ hwΓ2 hΓ2 hz.
     exists {| bcontext := bcontext z; bbody := v |}; split; split => //=.
     by rw -ey. }
-  have [brs3 [h1 h2]] := OnOne2_commute _ h hbrs (forallb_andb2 _ _ _ hnb hwb) hstep (fun z => (rr _ _ _, erefl)).
+  have [brs3 [h1 h2]] := OnOne2_commute _ h hbrs (forallb_andb2 _ _ _ hnb hwb) hstep (fun z => (refl_red _ _ _, erefl)).
   exists (tCase ci p2 c2 brs3); split.
   - exact: prew_case.
   - exact: red_case_brs.
@@ -675,7 +596,7 @@ Proof.
   move=> _ ih /= /andP[hn _] /andP[hw _] Γ' t2 hwΓ hΓ /prew_tProd_inv [A2 [B2 [-> hA hB]]].
   have [v [hv hr]] := ih hn hw _ _ hwΓ hΓ hA.
   exists (tProd na v B2); split; first exact: prew_prod.
-  exact: red_prod hr (rr _ _ _).
+  exact: red_prod hr (refl_red _ _ _).
 Qed.
 
 Lemma c_prod_r Γ na M2 N2 M1 :
@@ -687,7 +608,7 @@ Proof.
   have hwΓ2 := ctxT_vass Γ' na A2 hwΓ (prew_on_free_vars HR _ _ _ _ hA hwA).
   have [v [hv hr]] := ih hn hw _ _ hwΓ2 (prew_ctx_vass Σ _ _ na na M1 A2 hΓ) hB.
   exists (tProd na A2 v); split; first exact: prew_prod.
-  exact: red_prod (rr _ _ _) hr.
+  exact: red_prod (refl_red _ _ _) hr.
 Qed.
 
 Lemma c_evar Γ ev l l' :
@@ -714,7 +635,7 @@ Proof.
     - by rw -eb.
     - by rw -en.
     - by rw -er. }
-  have [mfix3 [h1 h2]] := OnOne2_commute _ h hm (forallb_andb2 _ _ _ hn hw) hstep (fun z => (rr _ _ _, erefl)).
+  have [mfix3 [h1 h2]] := OnOne2_commute _ h hm (forallb_andb2 _ _ _ hn hw) hstep (fun z => (refl_red _ _ _, erefl)).
   exists (tFix mfix3 idx); split; first exact: prew_fix.
   exact: red_fix_ty.
 Qed.
@@ -746,7 +667,7 @@ Proof.
     - by rw -et.
     - by rw -en.
     - by rw -er. }
-  have [mfix3 [h1 h2]] := OnOne2_commute _ h hm (forallb_andb2 _ _ _ hn hw) hstep (fun z => (rr _ _ _, erefl)).
+  have [mfix3 [h1 h2]] := OnOne2_commute _ h hm (forallb_andb2 _ _ _ hn hw) hstep (fun z => (refl_red _ _ _, erefl)).
   exists (tFix mfix3 idx); split; first exact: prew_fix.
   exact: red_fix_body.
 Qed.
@@ -771,7 +692,7 @@ Proof.
     - by rw -eb.
     - by rw -en.
     - by rw -er. }
-  have [mfix3 [h1 h2]] := OnOne2_commute _ h hm (forallb_andb2 _ _ _ hn hw) hstep (fun z => (rr _ _ _, erefl)).
+  have [mfix3 [h1 h2]] := OnOne2_commute _ h hm (forallb_andb2 _ _ _ hn hw) hstep (fun z => (refl_red _ _ _, erefl)).
   exists (tCoFix mfix3 idx); split; first exact: prew_cofix.
   exact: red_cofix_ty.
 Qed.
@@ -803,7 +724,7 @@ Proof.
     - by rw -et.
     - by rw -en.
     - by rw -er. }
-  have [mfix3 [h1 h2]] := OnOne2_commute _ h hm (forallb_andb2 _ _ _ hn hw) hstep (fun z => (rr _ _ _, erefl)).
+  have [mfix3 [h1 h2]] := OnOne2_commute _ h hm (forallb_andb2 _ _ _ hn hw) hstep (fun z => (refl_red _ _ _, erefl)).
   exists (tCoFix mfix3 idx); split; first exact: prew_cofix.
   exact: red_cofix_body.
 Qed.
@@ -816,7 +737,7 @@ Proof.
   move=> h /= /andP[_ hn] /andP[/andP[hw _] _] Γ' t2 hwΓ hΓ /prew_array_inv [arr' [-> [eu hd ht hv]]].
   have [vals [h1 h2]] := OnOne2_commute (fun x => noevar x && on_free_vars xpredT x) h hv
     (forallb_andb2 _ _ _ hn hw)
-    (fun x y z hn hq hp => hq.2 (andP hn).1 (andP hn).2 _ _ hwΓ hΓ hp) (rr Σ Γ').
+    (fun x y z hn hq hp => hq.2 (andP hn).1 (andP hn).2 _ _ hwΓ hΓ hp) (refl_red Σ Γ').
   exists (tPrim (primArray; primArrayModel (set_array_value arr' vals))); split.
   - by apply: prew_prim; constructor.
   - exact: red_primArray_value.
@@ -857,7 +778,7 @@ Proof.
     /prew_tApp_inv [[f' [a' [-> hf ha]]]|[kn [ui [args [args2 [E ha hr]]]]]].
   - have [v [hv hr]] := ih hn1 hw1 _ _ hwΓ hΓ hf.
     exists (tApp v a'); split; first exact: prew_app.
-    exact: red_app hr (rr _ _ _).
+    exact: red_app hr (refl_red _ _ _).
   - have [args0 [eargs eM]] := tApp_mkApps_tConst _ _ _ _ _ E; subst args M1.
     have nb := rew_step_no_body (wfΣ := wfΣ) HR Σ _ _ _ _ henv hr.
     have [r1 [r2 [er [ha0 ha1]]]] := All2_app_inv_l _ _ _ _ _ _ ha; subst args2.
@@ -868,11 +789,11 @@ Proof.
     have [l3 [ev hl3]] := red_mkApps_tConst _ _ _ _ _ _ nb hrv; subst v.
     have hlt : #|args0'| < #|r1 ++ [a2]|.
     { rw length_app /= -(All2_length ha0) -(OnOne2_length hl); lia. }
-    have [args3 [/mkApps_tConst_eq [_ _ e3] hp3]] :=
+    have [args3 [/mkApps_tConst_inj [_ _ e3] hp3]] :=
       prew_mkApps_tConst_inv HR Σ kn ui ui args0' (r1 ++ [a2]) t2 _ hr hlt hv.
     subst args3.
     have hall : All2 (red Σ Γ') (r1 ++ [a2]) (l3 ++ [a2]).
-    { apply: All2_app => //; apply: All2_cons; [exact: rr|exact: All2_nil]. }
+    { apply: All2_app => //; apply: All2_cons; [exact: refl_red|exact: All2_nil]. }
     have hwa : forallb (on_free_vars xpredT) (r1 ++ [a2]).
     { apply: (All2_prew_fvT HR _ _ _ ha).
       have hw1' : on_free_vars xpredT (mkApps (tConst kn ui) args0) := hw1.
@@ -895,7 +816,7 @@ Proof.
     /prew_tApp_inv [[f' [a' [-> hf ha]]]|[kn [ui [args [args2 [E ha hr]]]]]].
   - have [v [hv hr]] := ih hn2 hw2 _ _ hwΓ hΓ ha.
     exists (tApp f' v); split; first exact: prew_app.
-    exact: red_app (rr _ _ _) hr.
+    exact: red_app (refl_red _ _ _) hr.
   - have [args0 [eargs eM]] := tApp_mkApps_tConst _ _ _ _ _ E; subst args M1.
     have [r1 [r2 [er [ha0 ha1]]]] := All2_app_inv_l _ _ _ _ _ _ ha; subst args2.
     have [a2 [er2 hM2]] := All2_singleton_l _ _ ha1; subst r2.
@@ -975,7 +896,7 @@ Proof.
   move=> henv hΣ hΓ hwΓ hn hw h; elim: h hn hw t2 => {t t1}.
   - move=> x y h hn hw t2 hp.
     exact: (red1_prew (wfΣ := wfΣ) HR Σ Γ Γ x y t2 henv hn hw hwΓ h (prew_ctx_refl Σ Γ) hp).
-  - by move=> x _ _ t2 hp; exists t2; split => //; exact: rr.
+  - by move=> x _ _ t2 hp; exists t2; split => //; exact: refl_red.
   - move=> x y z hxy ih1 _ ih2 hn hw t2 hp.
     have [v1 [hv1 hr1]] := ih1 hn hw _ hp.
     have [v2 [hv2 hr2]] := ih2 (red_noevar Σ Γ x y hΣ hΓ hn hxy)

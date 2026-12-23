@@ -40,6 +40,7 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Values.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require Types.
 From VMC.Refine Require Import Repr.
@@ -69,10 +70,6 @@ Definition restrict (R : gset blk) (σ : state) : state :=
   St (st_pc σ) (st_stack σ) (st_accu σ) (st_env σ) (st_extra σ)
      (filter (λ kv, kv.1 ∈ R) (st_heap σ)).
 
-Lemma restrict_lookup (R : gset blk) (h : gmap blk block) b bl :
-  filter (λ kv : blk * block, kv.1 ∈ R) h !! b = Some bl ↔ h !! b = Some bl ∧ b ∈ R.
-Proof. exact: map_lookup_filter_Some. Qed.
-
 Lemma restrict_subseteq R σ : st_heap (restrict R σ) ⊆ st_heap σ.
 Proof. exact: map_filter_subseteq. Qed.
 
@@ -95,22 +92,6 @@ Section restrict.
   Context (acc_pc : Z) (fw : nat → word).
   Local Abbreviation repr_val := (repr_val acc_pc fw).
 
-  Lemma Forall2_mem_impl {A B} (P : A → B → Prop) (C : B → Prop) xs ys :
-    Forall2 (λ x y, C y → P x y) xs ys → (∀ y, y ∈ ys → C y) → Forall2 P xs ys.
-  Proof.
-    elim=> [|x y xs' ys' Hxy _ IH] HC; constructor.
-    - apply: Hxy. apply: HC. by left.
-    - apply: IH => y' Hy'. apply: HC. by right.
-  Qed.
-
-  (** The same, from a relation [P] that holds on the whole list. *)
-  Lemma Forall2_tr {A B} (C : B → Prop) (P Q : A → B → Prop) vs us :
-    (∀ v u, C u → P v u → Q v u) → (∀ u, u ∈ us → C u) → Forall2 P vs us → Forall2 Q vs us.
-  Proof.
-    move=> F Hk Hvs. apply: (Forall2_mem_impl _ C) Hk.
-    apply: Forall2_impl Hvs _ => v u Hv Hc. exact: F Hc Hv.
-  Qed.
-
   (** Removing blocks outside a closed set [R] keeps the values whose root
       word points into [R]. *)
   Lemma repr_val_restrict m h R v w :
@@ -123,23 +104,23 @@ Section restrict.
     - by constructor.
     - by constructor.
     - have HbR : b ∈ R by exact: Hw.
-      apply: RBlock; [by apply/restrict_lookup| |exact: not_cell_restrict].
+      apply: RBlock; [by apply/map_lookup_filter_Some| |exact: not_cell_restrict].
       apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
       move=> w' Hw' b' ?. exact: HR HbR Hb Hw' _.
     - have HbR : b ∈ R by exact: Hw.
-      apply: RClos => //; [by apply/restrict_lookup| |exact: not_cell_restrict].
+      apply: RClos => //; [by apply/map_lookup_filter_Some| |exact: not_cell_restrict].
       apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
       move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. by right; right.
     - constructor. move: Hk Hw. case: (fw k) => //= b [[bl [Hb Ht]] Hn] Hw.
       split; last exact: not_cell_restrict.
-      exists bl. split=> //. apply/restrict_lookup. split=> //. exact: Hw.
-    - apply: RCode => //; last exact: not_cell_restrict. apply/restrict_lookup. split=> //. exact: Hw.
+      exists bl. split=> //. apply/map_lookup_filter_Some. split=> //. exact: Hw.
+    - apply: RCode => //; last exact: not_cell_restrict. apply/map_lookup_filter_Some. split=> //. exact: Hw.
     - by constructor.
     - have HbR : b ∈ R by apply: Hw; rw /ptr_word; case_bool_decide.
-      apply: RInfix => //; [by apply/restrict_lookup| |exact: not_cell_restrict].
+      apply: RInfix => //; [by apply/map_lookup_filter_Some| |exact: not_cell_restrict].
       apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)); first exact: IH.
       move=> w' Hw' b' ?. apply: (HR _ _ _ _ HbR Hb) => //. apply/elem_of_app. by right.
-    - apply: RCodes => //; last exact: not_cell_restrict. apply/restrict_lookup. split=> //. exact: Hw.
+    - apply: RCodes => //; last exact: not_cell_restrict. apply/map_lookup_filter_Some. split=> //. exact: Hw.
     - apply: RRef. apply/restrict_locs_lookup. split=> //. exact: Hw.
     - by constructor.
   Qed.
@@ -154,7 +135,7 @@ Section restrict.
     - move=> l1 l2 b /restrict_locs_lookup [H1 _] /restrict_locs_lookup [H2 _]. exact: Hi H1 H2.
     - move=> l b /restrict_locs_lookup [Hl HbR].
       case: (Hc _ _ Hl) => c [wa [ws [Hn [Hb [Ha Hws]]]]]. exists c, wa, ws.
-      split=> //. split; first by apply/restrict_lookup.
+      split=> //. split; first by apply/map_lookup_filter_Some.
       split.
       + apply: repr_val_restrict => // b' Hb'. apply: (HR _ _ _ _ HbR Hb) Hb'. by right; right; left.
       + apply: (Forall2_mem_impl _ (λ w, ∀ b, word_blk w = Some b → b ∈ R)).
@@ -296,14 +277,14 @@ Section concrete.
       + by rw Ha HCa fwd_conc.
       + by rw He HCe fwd_conc.
       + by rw Hx.
-      + move=> b bl /restrict_lookup [Hb /HR [_ Hlive]].
+      + move=> b bl /map_lookup_filter_Some [Hb /HR [_ Hlive]].
         rw (Hmove _ _ Hlive (HCh1 _ _ Hb)) /fwd_block /conc_block /=.
         by rw fwd_conc_list.
       + move=> a' cb' /Hnew [a [Hlive [<- [cb Ha']]]].
         case: (HCh2 _ _ Ha') => b [Eb Hb]. subst a. exists b. split=> //.
-        case: Hb => bl Hb. exists bl. apply/restrict_lookup. split=> //. apply/HR. split; [by exists bl|done].
-      + move=> b1 b2 [bl1 /restrict_lookup [Hb1 /HR [_ Hl1]]]
-                     [bl2 /restrict_lookup [Hb2 /HR [_ Hl2]]] /= E.
+        case: Hb => bl Hb. exists bl. apply/map_lookup_filter_Some. split=> //. apply/HR. split; [by exists bl|done].
+      + move=> b1 b2 [bl1 /map_lookup_filter_Some [Hb1 /HR [_ Hl1]]]
+                     [bl2 /map_lookup_filter_Some [Hb2 /HR [_ Hl2]]] /= E.
         apply: HCinj; [by exists bl1|by exists bl2|]. exact: Hfinj.
     - by rw Hrs fwd_conc_list.
   Qed.
@@ -314,10 +295,10 @@ Section concrete.
     wf_ptrs (restrict R σ) lw.
   Proof.
     move=> HR Hroots [Hr Hf]. split.
-    - move=> w b Hw Hb. case: (Hr _ _ Hw Hb) => bl Hbl. exists bl. apply/restrict_lookup.
+    - move=> w b Hw Hb. case: (Hr _ _ Hw Hb) => bl Hbl. exists bl. apply/map_lookup_filter_Some.
       split=> //. exact: Hroots Hw Hb.
-    - move=> b bl /restrict_lookup [Hb HbR] w b' Hw Hb'.
-      case: (Hf _ _ Hb _ _ Hw Hb') => bl' Hbl'. exists bl'. apply/restrict_lookup.
+    - move=> b bl /map_lookup_filter_Some [Hb HbR] w b' Hw Hb'.
+      case: (Hf _ _ Hb _ _ Hw Hb') => bl' Hbl'. exists bl'. apply/map_lookup_filter_Some.
       split=> //. exact: HR HbR Hb Hw Hb'.
   Qed.
 

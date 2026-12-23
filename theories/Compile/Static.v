@@ -32,6 +32,7 @@ From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile SimLabels SimProgram StaticSyn.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Open Scope nat_scope.
@@ -967,7 +968,7 @@ Qed.
     [ge_const_val]). *)
 Lemma vb_sconst B v : vb B (value_of_sconst v).
 Proof.
-elim/sconst_ind': v => [t|t args IH|ui] //=; last first.
+elim/sconst_ind_all: v => [t|t args IH|ui] //=; last first.
 have Hargs : forallb (vb B) (map value_of_sconst args).
 { elim: args IH => [|a args IHa] //= /Forall_cons_iff [-> /IHa ->]. done. }
 by rw /block_val; case: Nat.ltb => /=; rw Hargs.

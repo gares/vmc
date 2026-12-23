@@ -129,6 +129,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import ConvEta CumulEta ConvEtaWeak.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -804,9 +805,6 @@ Qed.
 Lemma pbη_pbηx pb Σ Γ t u : pbη pb Σ Γ t u -> pbηx pb Σ Γ t u.
 Proof. by case: pb => /=; [exact: convSpecη_convSpecηx | exact: cumulSpecη_cumulSpecηx]. Qed.
 
-Lemma is_open_term_closedn_x Γ t : is_open_term Γ t = closedn #|Γ| t.
-Proof. by rw closedP_on_free_vars; apply: on_free_vars_ext => i; rw closedP_shiftnP. Qed.
-
 (** Extended reduction keeps well-scopedness ([rr_on_free_vars] for the
     head rule; otherwise as [PrimRed.red1p_open]). *)
 Lemma red1x_open (HR : rew_rules_ok R) Σ {wfΣ : wf Σ} Γ t u :
@@ -820,7 +818,7 @@ Proof.
     have ht' : is_open_term (Γ ,,, stack_context π) t.
     { by rw length_app -(on_free_vars_ext _ _ _ (shiftnP_add _ _ _)). }
     have := ih hΓ' ht'; move: ht.
-    rw !is_open_term_closedn_x !closedn_zip length_app => /andP[-> _] /=.
+    rw !is_open_term_closedn !closedn_zip length_app => /andP[-> _] /=.
     by rw Nat.add_comm.
 Qed.
 
@@ -831,5 +829,9 @@ Proof.
   - exact: (red1x_open HR Σ Γ x y h hΓ hx).
   - exact: ih2 (ih1 hx).
 Qed.
+
+Lemma ws_x_open {Σ : global_env_ext} pb Γ t u : ws_cumul_pb_x pb Σ Γ t u ->
+  [/\ is_closed_context Γ, is_open_term Γ t & is_open_term Γ u].
+Proof. by case=> [? ? HΓ Ht Hu _|? ? ? HΓ Ht Hu _ _ _|? ? ? HΓ Ht Hu _ _ _]; split. Qed.
 
 End Facts.

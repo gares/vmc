@@ -39,6 +39,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewPar RewParConfl RewCommute RewConfluence RewMetaRed.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -48,14 +49,6 @@ Section Inj.
 Context `{R : rew_rules} {cf : checker_flags}.
 Variable (HR : rew_rules_ok R).
 
-
-Lemma open_prod_inv (Γ : context) na A B :
-  is_open_term Γ (tProd na A B) -> is_open_term Γ A × is_open_term (Γ ,, vass na A) B.
-Proof. by rw /= shiftnP_add => /andP[h1 h2]; split. Qed.
-
-Lemma open_mkApps_inv (Γ : context) f args :
-  is_open_term Γ (mkApps f args) -> forallb (is_open_term Γ) args.
-Proof. by rw on_free_vars_mkApps => /andP[]. Qed.
 
 Lemma All2_red_compare_ws (Σ : global_env_ext) {wfΣ : wf Σ} Γ l l1 l2 :
   is_closed_context Γ -> forallb (is_open_term Γ) l -> forallb (is_open_term Γ) l2 ->
@@ -91,7 +84,7 @@ Lemma Prod_l_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb na A B T :
       ws_cumul_pb_x Conv Σ Γ A A' & ws_cumul_pb_x pb Σ (Γ ,, vass na A) B B'].
 Proof.
 move=> hE h.
-have [hΓ hP hT] := ws_open _ _ _ _ _ h.
+have [hΓ hP hT] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [A1 [B1 [? hA hB]]] := invert_redx_prod HR Σ (wfΣ := wfΣ) Γ na A B v hE hv; subst v.
 have ov' := redx_open HR Σ (wfΣ := wfΣ) Γ T v' hΓ hT hv'.
@@ -112,7 +105,7 @@ Lemma Prod_r_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb na A B T :
       ws_cumul_pb_x Conv Σ Γ A' A & ws_cumul_pb_x pb Σ (Γ ,, vass na A) B' B].
 Proof.
 move=> hE h.
-have [hΓ hT hP] := ws_open _ _ _ _ _ h.
+have [hΓ hT hP] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [A1 [B1 [? hA hB]]] := invert_redx_prod HR Σ (wfΣ := wfΣ) Γ na A B v' hE hv'; subst v'.
 have ov := redx_open HR Σ (wfΣ := wfΣ) Γ T v hΓ hT hv.
@@ -133,7 +126,7 @@ Lemma Prod_Prod_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb na na' A A' B B
       ws_cumul_pb_x pb Σ (Γ ,, vass na' A') B B'].
 Proof.
 move=> hE h.
-have [hΓ hP hP'] := ws_open _ _ _ _ _ h.
+have [hΓ hP hP'] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [A1 [B1 [? hA hB]]] := invert_redx_prod HR Σ (wfΣ := wfΣ) Γ na A B v hE hv; subst v.
 have [A2 [B2 [? hA' hB']]] := invert_redx_prod HR Σ (wfΣ := wfΣ) Γ na' A' B' v' hE hv';
@@ -156,7 +149,7 @@ Lemma Ind_l_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb ind u args T :
       All2 (ws_cumul_pb_x Conv Σ Γ) args args'].
 Proof.
 move=> hE h.
-have [hΓ hI hT] := ws_open _ _ _ _ _ h.
+have [hΓ hI hT] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [args1 [? ha]] := invert_redx_mkApps_tInd HR Σ (wfΣ := wfΣ) Γ ind u args v hE hv; subst v.
 have ov' := redx_open HR Σ (wfΣ := wfΣ) Γ T v' hΓ hT hv'.
@@ -175,7 +168,7 @@ Lemma Ind_r_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb ind u args T :
       All2 (ws_cumul_pb_x Conv Σ Γ) args' args].
 Proof.
 move=> hE h.
-have [hΓ hT hI] := ws_open _ _ _ _ _ h.
+have [hΓ hT hI] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [args1 [? ha]] := invert_redx_mkApps_tInd HR Σ (wfΣ := wfΣ) Γ ind u args v' hE hv';
   subst v'.

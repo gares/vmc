@@ -19,6 +19,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
      PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec PCUICEquality
      PCUICInduction PCUICCases PCUICSigmaCalculus.
 From VMC.Spec Require Import RewRules RewEvar.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -37,28 +38,6 @@ Definition erase_mfix (mfix : mfixpoint term) : mfixpoint term :=
   map (map_def erase_evars erase_evars) mfix.
 
 (** ** Helpers on lists and contexts *)
-
-Lemma ee_forallb_map {A B} (P : A -> Type) (f : A -> B) (q : B -> bool) l :
-  All P l -> (forall x, P x -> q (f x)) -> forallb q (map f l).
-Proof. by move=> h hf; elim: h => //= x l' hx _ ->; rw (hf _ hx). Qed.
-
-Lemma ee_forallb_map_impl {A B} (P : A -> Type) (f : A -> B) (p : A -> bool) (q : B -> bool) l :
-  All P l -> (forall x, P x -> p x -> q (f x)) -> forallb p l -> forallb q (map f l).
-Proof.
-  move=> h hf; elim: h => //= x l' hx _ ih /andP[h1 h2].
-  by rw (hf _ hx h1) ih.
-Qed.
-
-Lemma ee_map_id {A} (P : A -> Type) (f : A -> A) (p : A -> bool) l :
-  All P l -> (forall x, P x -> p x -> f x = x) -> forallb p l -> map f l = l.
-Proof.
-  move=> h hf; elim: h => //= x l' hx _ ih /andP[h1 h2].
-  by rw (hf _ hx h1) ih.
-Qed.
-
-Lemma ee_map_ext {A B} (P : A -> Type) (f g : A -> B) l :
-  All P l -> (forall x, P x -> f x = g x) -> map f l = map g l.
-Proof. by move=> h hf; elim: h => //= x l' hx _ ->; rw (hf _ hx). Qed.
 
 Lemma ee_test_decl_map (P : term -> Type) (f : term -> term) (p q : term -> bool) d :
   ondecl P d -> (forall t, P t -> p t -> q (f t)) -> test_decl p d -> test_decl q (map_decl f d).
@@ -107,16 +86,16 @@ Proof.
   - by move=> g a -> ->.
   - move=> ci p [hpar [hctx hret]] c hc brs hbrs.
     rw /map_branches hret hc /= !andbT; apply/andP; split; first (apply/andP; split).
-    + exact: (ee_forallb_map _ _ _ _ hpar (fun x h => h)).
+    + exact: (All_forallb_map _ _ _ _ hpar (fun x h => h)).
     + exact: (ee_test_context_map _ _ _ _ _ hctx (fun x h _ => h) (ee_test_context_xpredT _)).
-    + apply: (ee_forallb_map _ _ _ _ hbrs) => br [h1 h2] /=; rw h2 andbT.
+    + apply: (All_forallb_map _ _ _ _ hbrs) => br [h1 h2] /=; rw h2 andbT.
       exact: (ee_test_context_map _ _ _ _ _ h1 (fun x h _ => h) (ee_test_context_xpredT _)).
-  - move=> m n hm; apply: (ee_forallb_map _ _ _ _ hm) => d [h1 h2].
+  - move=> m n hm; apply: (All_forallb_map _ _ _ _ hm) => d [h1 h2].
     by rw /test_def /= h1 h2.
-  - move=> m n hm; apply: (ee_forallb_map _ _ _ _ hm) => d [h1 h2].
+  - move=> m n hm; apply: (All_forallb_map _ _ _ _ hm) => d [h1 h2].
     by rw /test_def /= h1 h2.
   - move=> [? []] //= a [h1 [h2 h3]]; rw h1 h2 /=.
-    exact: (ee_forallb_map _ _ _ _ h3 (fun x h => h)).
+    exact: (All_forallb_map _ _ _ _ h3 (fun x h => h)).
 Qed.
 
 Lemma erase_evars_noevar t : noevar t -> erase_evars t = t.
@@ -129,17 +108,19 @@ Proof.
   - move=> ci [pars u ctx ret] /= [hpar [hctx hret]] c hc brs hbrs.
     move=> /andP[/andP[/andP[/andP[hp hcx] hr] hcc] hb].
     rw /map_predicate /map_branches /= hc // hret //.
-    rw (ee_map_id _ _ _ _ hpar (fun x h => h) hp).
+    rw (All_forallb_map_id _ _ _ _ hpar (fun x h => h) hp).
     rw (ee_map_context_id _ _ _ _ hctx (fun x h => h) hcx).
-    rw (ee_map_id _ _ _ _ hbrs _ hb) // => -[bctx bbod] [h1 h2] /andP[e1 e2] /=.
+    rw (All_forallb_map_id _ _ _ _ hbrs _ hb) // => -[bctx bbod] [h1 h2] /andP[e1 e2] /=.
     by rw /map_branch /= (h2 e2) (ee_map_context_id _ _ _ _ h1 (fun x h => h) e1).
   - by move=> pr c ihc hc; rw ihc.
-  - move=> m n hm h; congr (tFix _ _); apply: (ee_map_id _ _ _ _ hm _ h) => -[na ty bo ra] [h1 h2].
+  - move=> m n hm h; congr (tFix _ _); apply: (All_forallb_map_id _ _ _ _ hm _ h)
+    => -[na ty bo ra] [h1 h2].
     by rw /test_def /map_def /= => /andP[e1 e2]; rw h1 // h2.
-  - move=> m n hm h; congr (tCoFix _ _); apply: (ee_map_id _ _ _ _ hm _ h) => -[na ty bo ra] [h1 h2].
+  - move=> m n hm h; congr (tCoFix _ _); apply: (All_forallb_map_id _ _ _ _ hm _ h)
+    => -[na ty bo ra] [h1 h2].
     by rw /test_def /map_def /= => /andP[e1 e2]; rw h1 // h2.
   - move=> [? []] //= a [h1 [h2 h3]] /andP[/andP[e1 e2] e3].
-    rw /mapu_array_model /= h1 // h2 // (ee_map_id _ _ _ _ h3 (fun x h => h) e3).
+    rw /mapu_array_model /= h1 // h2 // (All_forallb_map_id _ _ _ _ h3 (fun x h => h) e3).
     by case: a {h1 h2 h3 e1 e2 e3}.
 Qed.
 
@@ -192,19 +173,19 @@ Proof.
   - by move=> g a ihg iha P /andP[hg ha]; rw ihg // iha.
   - move=> ci p [hpar [hctx hret]] c hc brs hbrs P /and5P[h1 h2 h3 h4 h5].
     rw /map_branches ?length_map ?map_context_length; apply/and5P; split.
-    + exact: (ee_forallb_map_impl _ _ _ _ _ hpar (fun x h => h P) h1).
+    + exact: (All_forallb_map_impl _ _ _ _ _ hpar (fun x h => h P) h1).
     + exact: hret.
     + exact: (ee_test_context_k_map _ _ _ _ _ hctx (fun k t h => h _) h3).
     + exact: hc.
-    + apply: (ee_forallb_map_impl _ _ _ _ _ hbrs _ h5) => br [hb1 hb2] /andP[e1 e2] /=.
+    + apply: (All_forallb_map_impl _ _ _ _ _ hbrs _ h5) => br [hb1 hb2] /andP[e1 e2] /=.
       rw ?map_context_length ?length_map (ee_test_context_k_map _ _ _ _ _ hb1 (fun k t h => h _) e1) /=.
       exact: hb2.
-  - move=> m n hm P; rw length_map; apply: (ee_forallb_map_impl _ _ _ _ _ hm) => d [h1 h2].
+  - move=> m n hm P; rw length_map; apply: (All_forallb_map_impl _ _ _ _ _ hm) => d [h1 h2].
     by rw /test_def /= => /andP[e1 e2]; rw h1 // h2.
-  - move=> m n hm P; rw length_map; apply: (ee_forallb_map_impl _ _ _ _ _ hm) => d [h1 h2].
+  - move=> m n hm P; rw length_map; apply: (All_forallb_map_impl _ _ _ _ _ hm) => d [h1 h2].
     by rw /test_def /= => /andP[e1 e2]; rw h1 // h2.
   - move=> [? []] //= a [h1 [h2 h3]] P /andP[/andP[e1 e2] e3].
-    by rw (ee_forallb_map_impl _ _ _ _ _ h3 (fun x h => h P) e1) h2 // h1.
+    by rw (All_forallb_map_impl _ _ _ _ _ h3 (fun x h => h P) e1) h2 // h1.
 Qed.
 
 Lemma on_free_vars_decl_erase P d :
@@ -236,20 +217,20 @@ Proof.
   - by move=> g a ihg iha k; rw ihg iha.
   - move=> ci [pars u ctx ret] /= [hpar [hctx hret]] c hc brs hbrs k.
     rw /map_predicate_k /map_predicate /map_branches /= hc ?map_context_length ?length_map hret !map_map.
-    rw (ee_map_ext _ (fun x => erase_evars (lift n k x)) (fun x => lift n k (erase_evars x)) _
+    rw (All_map_ext _ (fun x => erase_evars (lift n k x)) (fun x => lift n k (erase_evars x)) _
           hpar (fun x h => h k)).
-    congr (tCase _ _ _ _); apply: (ee_map_ext _ _ _ _ hbrs) => -[bctx bbod] [_ h].
+    congr (tCase _ _ _ _); apply: (All_map_ext _ _ _ _ hbrs) => -[bctx bbod] [_ h].
     by rw /map_branch_k /map_branch /= ?map_context_length ?length_map h.
   - by move=> pr c ihc k; rw ihc.
   - move=> m idx hm k; rw length_map !map_map; congr (tFix _ _).
-    apply: (ee_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
+    apply: (All_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
     by rw /map_def /= h1 h2.
   - move=> m idx hm k; rw length_map !map_map; congr (tCoFix _ _).
-    apply: (ee_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
+    apply: (All_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
     by rw /map_def /= h1 h2.
   - move=> [? []] //= a [h1 [h2 h3]] k.
     rw /mapu_array_model /= h1 h2 !map_map.
-    by rw (ee_map_ext _ (fun x => erase_evars (lift n k x)) (fun x => lift n k (erase_evars x)) _
+    by rw (All_map_ext _ (fun x => erase_evars (lift n k x)) (fun x => lift n k (erase_evars x)) _
           h3 (fun x h => h k)).
 Qed.
 
@@ -265,20 +246,20 @@ Proof.
   - by move=> g a ihg iha k; rw ihg iha.
   - move=> ci [pars u ctx ret] /= [hpar [hctx hret]] c hc brs hbrs k.
     rw /map_predicate_k /map_predicate /map_branches /= hc ?map_context_length ?length_map hret !map_map.
-    rw (ee_map_ext _ (fun x => erase_evars (subst s k x))
+    rw (All_map_ext _ (fun x => erase_evars (subst s k x))
           (fun x => subst (map erase_evars s) k (erase_evars x)) _ hpar (fun x h => h k)).
-    congr (tCase _ _ _ _); apply: (ee_map_ext _ _ _ _ hbrs) => -[bctx bbod] [_ h].
+    congr (tCase _ _ _ _); apply: (All_map_ext _ _ _ _ hbrs) => -[bctx bbod] [_ h].
     by rw /map_branch_k /map_branch /= ?map_context_length ?length_map h.
   - by move=> pr c ihc k; rw ihc.
   - move=> m idx hm k; rw length_map !map_map; congr (tFix _ _).
-    apply: (ee_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
+    apply: (All_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
     by rw /map_def /= h1 h2.
   - move=> m idx hm k; rw length_map !map_map; congr (tCoFix _ _).
-    apply: (ee_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
+    apply: (All_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
     by rw /map_def /= h1 h2.
   - move=> [? []] //= a [h1 [h2 h3]] k.
     rw /mapu_array_model /= h1 h2 !map_map.
-    by rw (ee_map_ext _ (fun x => erase_evars (subst s k x))
+    by rw (All_map_ext _ (fun x => erase_evars (subst s k x))
           (fun x => subst (map erase_evars s) k (erase_evars x)) _ h3 (fun x h => h k)).
 Qed.
 
@@ -293,20 +274,20 @@ Proof.
   - by move=> g a ihg iha; rw ihg iha.
   - move=> ci [pars v ctx ret] /= [hpar [hctx hret]] c hc brs hbrs.
     rw /map_predicate /map_branches /= hc hret !map_map.
-    rw (ee_map_ext _ (fun x => erase_evars (subst_instance_constr_aux u x))
+    rw (All_map_ext _ (fun x => erase_evars (subst_instance_constr_aux u x))
           (fun x => subst_instance_constr_aux u (erase_evars x)) _ hpar (fun x h => h)).
-    congr (tCase _ _ _ _); apply: (ee_map_ext _ _ _ _ hbrs) => -[bctx bbod] [_ h].
+    congr (tCase _ _ _ _); apply: (All_map_ext _ _ _ _ hbrs) => -[bctx bbod] [_ h].
     by rw /map_branch /= h.
   - by move=> pr c ihc; rw ihc.
   - move=> m idx hm; rw !map_map; congr (tFix _ _).
-    apply: (ee_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
+    apply: (All_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
     by rw /map_def /= h1 h2.
   - move=> m idx hm; rw !map_map; congr (tCoFix _ _).
-    apply: (ee_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
+    apply: (All_map_ext _ _ _ _ hm) => -[na ty bo ra] [h1 h2].
     by rw /map_def /= h1 h2.
   - move=> [? []] //= a [h1 [h2 h3]].
     rw /mapu_array_model /= h1 h2 !map_map.
-    by rw (ee_map_ext _ (fun x => erase_evars (subst_instance_constr_aux u x))
+    by rw (All_map_ext _ (fun x => erase_evars (subst_instance_constr_aux u x))
           (fun x => subst_instance_constr_aux u (erase_evars x)) _ h3 (fun x h => h)).
 Qed.
 

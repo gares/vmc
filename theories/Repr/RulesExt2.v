@@ -11,6 +11,9 @@
     missing word closes one slot of the gap. *)
 From refinedc.typing Require Import typing.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import StdppLists.
+(* Named by the annotations of c/src/vm_ext.h. *)
+Export VMC.Util.StdppLists(lookup_total_eq_Some).
 From VMC.Repr Require Import Model ModelSlice ModelExt ModelExt2 Types Rules RulesStack RulesSlice RulesExt.
 Set Default Proof Using "Type".
 Local Open Scope Z_scope.
@@ -366,23 +369,6 @@ Lemma drop_pushaccmany_stk_eq first size a stk n ws :
   n = (Z.to_nat size - 1)%nat → ws = a :: stk → drop n (pushaccmany_stk first size a stk) = ws.
 Proof. move=> -> ->. exact: drop_pushaccmany_stk. Qed.
 
-(** PUSHFIELDS and RESTART: the [k]-th copied field. *)
-Lemma insert_take_app {A} (l stk : list A) N p w :
-  (p < N)%nat → (N ≤ length l)%nat → l !! p = Some w → <[p := w]> (take N l ++ stk) = take N l ++ stk.
-Proof. move=> ? ? ?. apply: list_insert_id. rw lookup_app_l ?length_take; [|lia]. by rw lookup_take_lt. Qed.
-
-Lemma insert_drop_app {A} (l stk : list A) N p w :
-  (p + N < length l)%nat → l !! (N + p)%nat = Some w → <[p := w]> (drop N l ++ stk) = drop N l ++ stk.
-Proof. move=> ? ?. apply: list_insert_id. rw lookup_app_l ?length_drop; [|lia]. by rw lookup_drop. Qed.
-
-Lemma drop_app_len {A} (l1 l2 : list A) n : n = length l1 → drop n (l1 ++ l2) = l2.
-Proof. move=> ->. by rw drop_app_length. Qed.
-Lemma drop_app_cons_len {A} (l1 l2 : list A) x n : n = S (length l1) → drop n (l1 ++ x :: l2) = l2.
-Proof. move=> ->. have -> : S (length l1) = (length l1 + 1)%nat by lia. by rw -drop_drop drop_app_length. Qed.
-Lemma lookup_total_eq_Some {A} `{!Inhabited A} (l : list A) i j :
-  i = j → (j < length l)%nat → l !! i = Some (l !!! j).
-Proof. move=> -> ?. by apply: list_lookup_lookup_total_lt. Qed.
-
 (** ** Side conditions of the four handlers *)
 Ltac vg_arith := vm_compare_to_inequalities; vm_gap_total_lookups_rewrite; vm_env_fields_rewrite; autorewrite with vg_len in *; vm_bounds_lia.
 
@@ -391,8 +377,8 @@ Ltac vg_ws :=
   vm_gap_total_lookups_rewrite; vm_env_fields_rewrite;
   first [ apply: slide_ws_step; vm_gap_lia
         | apply: pushaccmany_stk_step; vm_gap_lia
-        | apply: insert_take_app; [vm_gap_lia|vm_gap_lia|vm_lookup_lia]
-        | apply: insert_drop_app; [vm_gap_lia|vm_lookup_lia] ].
+        | apply: VMC.Util.StdppLists.insert_take_app; [vm_gap_lia|vm_gap_lia|vm_lookup_lia]
+        | apply: VMC.Util.StdppLists.insert_drop_app; [vm_gap_lia|vm_lookup_lia] ].
 
 Ltac vg_tys :=
   lazymatch goal with
@@ -406,7 +392,7 @@ Ltac vg_tys :=
   | |- tys_le (stack_tys _ _) (stack_gap_tys _ _ ?J _) =>
       apply: tys_le_eq; try (have -> : J = 0%nat by lia);
       apply: stack_tys_gap_entry; vm_gap_total_lookups_rewrite; vm_env_fields_rewrite;
-      first [ apply: drop_app_len; vm_gap_lia | apply: drop_app_cons_len; vm_gap_lia | vm_gap_lia ]
+      first [ apply: drop_app_length'; vm_gap_lia | apply: VMC.Util.StdppLists.drop_app_cons_len; vm_gap_lia | vm_gap_lia ]
   (* loop step *)
   | |- tys_le (stack_gap_tys _ _ _ _) (stack_gap_tys _ _ _ _) =>
       apply: tys_le_gap_eq; [vg_ws|vm_gap_lia|vm_gap_lia]
@@ -430,7 +416,7 @@ Ltac vg_handler :=
       apply: hx_restart_env; [eassumption|vm_gap_lia|vm_lookup_lia|vm_env_fields_rewrite; lia]
   | |- handler_x _ PUSHACCMANY _ _ =>
       apply: hx_pushaccmany_lookup; [lia|eassumption|vm_lookup_lia|lia|lia|lia|];
-      apply: lookup_total_eq_Some; vm_gap_lia
+      apply: VMC.Util.StdppLists.lookup_total_eq_Some; vm_gap_lia
   end.
 
 Ltac vm_gap_side :=

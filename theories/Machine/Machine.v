@@ -177,6 +177,69 @@ Definition pop_frame (sp : stack) : option (codeptr * value * nat * stack) :=
   | _ => None
   end.
 
+Lemma opcode_of_word_number op : opcode_of_word (Z.of_nat (opcode_number op)) = Some op.
+Proof.
+rw /opcode_of_word. have -> : (Z.of_nat (opcode_number op) <? 0) = false by apply Z.ltb_ge; lia.
+by rw Nat2Z.id opcode_of_number_number.
+Qed.
+
+Lemma opcode_of_word_number_inv w op : opcode_of_word w = Some op -> w = Z.of_nat (opcode_number op).
+Proof. rw /opcode_of_word. case: Z.ltb_spec => // Hw /opcode_of_number_inv ->. lia. Qed.
+
+Lemma opcode_of_word_nat k : opcode_of_word (Z.of_nat k) = opcode_of_number k.
+Proof.
+rw /opcode_of_word. have -> : (Z.of_nat k <? 0) = false by apply/Z.ltb_ge; lia.
+by rw Nat2Z.id.
+Qed.
+
+Lemma nth_val_app_r l1 l2 n :
+  (length l1 <= n)%nat -> nth_val (l1 ++ l2) n = nth_val l2 (n - length l1).
+Proof. by move=> H; rw /nth_val nth_error_app2. Qed.
+
+Lemma nth_val_app_add l1 l2 n : nth_val (l1 ++ l2) (length l1 + n) = nth_val l2 n.
+Proof. rw nth_val_app_r; first lia. by have -> : (length l1 + n - length l1 = n)%nat by lia. Qed.
+
+Lemma nth_val_map l stk n :
+  (n < length l)%nat -> nth_val (map SVal l ++ stk) n = nth_error l n.
+Proof.
+move=> Hn; rw /nth_val nth_error_app1 ?length_map // nth_error_map.
+by case: (nth_error l n).
+Qed.
+
+Lemma pop_vals_S n v sp :
+  pop_vals (S n) (SVal v :: sp) =
+  match pop_vals n sp with Some (vs, sp) => Some (v :: vs, sp) | None => None end.
+Proof. reflexivity. Qed.
+
+Lemma pop_vals_inv n sp vs sp' :
+  pop_vals n sp = Some (vs, sp') -> sp = map SVal vs ++ sp' /\ length vs = n.
+Proof.
+elim: n sp vs sp' => [|n IH] sp vs sp'; first by case=> <- <-.
+case: sp => [|[v|ra|xx] sp] //. rw pop_vals_S.
+case E: (pop_vals n sp) => [[vs1 sp1]|] // [<- <-]. case: (IH _ _ _ E) => -> <-. done.
+Qed.
+
+Lemma pop_vals_map vs sp : pop_vals (length vs) (map SVal vs ++ sp) = Some (vs, sp).
+Proof. by elim: vs => [|v vs IH] //=; rw pop_vals_S IH. Qed.
+
+Lemma pop_vals_app vs1 vs2 sp :
+  pop_vals (length vs1) (map SVal (vs1 ++ vs2) ++ sp) = Some (vs1, map SVal vs2 ++ sp).
+Proof. by rw map_app -app_assoc pop_vals_map. Qed.
+
+Lemma drop_inv n sp sp' : drop n sp = Some sp' -> sp' = skipn n sp /\ (n <= length sp)%nat.
+Proof. rw /drop. case: Nat.leb_spec => // H [<-]. done. Qed.
+
+Lemma slice_inv sp k n l :
+  slice sp k n = Some l -> l = firstn n (skipn k sp) /\ length l = n.
+Proof. rw /slice. case: Nat.eqb_spec => // ? [<-]. by split. Qed.
+
+Lemma pop_frame_inv sp ra e x sp' :
+  pop_frame sp = Some (ra, e, x, sp') ->
+  sp = SRetAddr ra :: SVal e :: SExtra x :: sp'.
+Proof.
+by case: sp => [|[v|ra'|?] [|[e'|?|?] [|[?|?|x'] sp]]] //= [<- <- <- <-].
+Qed.
+
 (** The SWITCH index of a block tag: [Closure_tag] (accumulators) is mapped
     to 0 (rocq_interp.c:1051-1052). *)
 Definition block_index (tag : Z) : Z := if tag =? closure_tag then 0 else tag.
@@ -209,6 +272,9 @@ Definition offset_closure (v : value) (ofs : Z) : option value :=
     | _ => None
     end.
 
+Lemma offset_closure_0 v v' : offset_closure v 0 = Some v' -> v' = v.
+Proof. rw /offset_closure /=. case: v => //= *; congruence. Qed.
+
 (** The offset of OFFSETCLOSURE n, in words: [-3n]. *)
 Definition closure_ofs (n : nat) : Z := - 3 * Z.of_nat n.
 Arguments closure_ofs : simpl never.
@@ -232,6 +298,16 @@ Fixpoint imm_ints (vs : list value) : option (list int) :=
   end.
 Arguments imm_ints : simpl nomatch.
 
+Lemma imm_ints_vint i vs :
+  imm_ints (Vint i :: vs) = match imm_ints vs with Some l => Some (i :: l) | None => None end.
+Proof. by rw /imm_ints -/imm_ints. Qed.
+
+Lemma imm_ints_opaque vs xs : imm_ints vs = Some xs -> existsb is_opaque vs = false.
+Proof.
+elim: vs xs => [|[i|||||||||] vs IH] xs //. rw imm_ints_vint.
+case E: (imm_ints vs) => [ys|] // _. exact: IH E.
+Qed.
+
 (** The value of the result of an operation: an immediate (an integer, or
     the constant constructor of a boolean or a comparison: [int_of_res]),
     or the block that the handler allocates, of tag [rocq_tag_C0 = 1],
@@ -251,6 +327,14 @@ Definition prim_value (r : prim_res) : value :=
 Definition is_accu (v : value) : bool :=
   if tag_of v is Some t then t =? closure_tag else false.
 
+Lemma proj_tag_of accu k :
+  (is_accu accu = true \/ (is_accu accu = false /\ exists v, field accu k = Some v)) ->
+  exists t, tag_of accu = Some t.
+Proof.
+case=> [|[_ [v Hv]]]; last exact: field_tag_of Hv.
+rw /is_accu. case: tag_of => [t|] // _. by exists t.
+Qed.
+
 (** [Field(v, k) .. Field(v, k+n-1)]. *)
 Fixpoint fields_from (v : value) (k n : nat) : option (list value) :=
   match n with
@@ -260,6 +344,17 @@ Fixpoint fields_from (v : value) (k n : nat) : option (list value) :=
       let* xs := fields_from v (S k) n in
       Some (x :: xs)
   end.
+
+Lemma fields_from_last v k n vs :
+  fields_from v k n = Some vs -> (0 < n)%nat -> exists u, field v (k + n - 1) = Some u.
+Proof.
+move=> + Hn. elim: n Hn k vs => [|n IH] Hn k vs; first lia.
+rw /=. case Ef: field => [u|] //. case Er: fields_from => [us|] // _.
+case: n IH Hn Er => [|n] IH Hn Er.
+- exists u. by rw Nat.add_1_r Nat.sub_1_r.
+- case: (IH ltac:(lia) _ _ Er) => u' Hu'. exists u'.
+  by have -> : (k + S (S n) - 1 = S k + S n - 1)%nat by lia.
+Qed.
 
 (** The loop of PUSHACCMANY, from the stack [sp] after
     [sp[size - 1] = accu]: each of its [k] iterations writes the slot just
@@ -402,6 +497,11 @@ Inductive instr : Type :=
 (** GRAB with the signed operand [w] ([int required = *pc++]). *)
 Definition grab_instr (w : Z) : instr :=
   if w <? 0 then Igrabneg (Z.to_nat (- w)) else Igrab (Z.to_nat w).
+
+Lemma grab_instr_pos n : grab_instr (Z.of_nat (S n) - 1) = Igrab n.
+Proof.
+by rw /grab_instr; case: Z.ltb_spec => H; [lia|congr Igrab; lia].
+Qed.
 
 (** The [n] label operands at [p], each relative to the first one
     ([pc + pc[i]] with [pc] at the first operand, rocq_interp.c:856-870). *)
@@ -1591,6 +1691,9 @@ Proof. by move=> /step_sound H1 /step_sound; rw H1 => -[]. Qed.
 Lemma star_trans c gd s1 s2 s3 :
   star c gd s1 s2 -> star c gd s2 s3 -> star c gd s1 s3.
 Proof. by elim=> // > H _ IH /IH; apply: star_step H. Qed.
+
+Lemma step_star c gd s s' : step_rel c gd s (Continue s') -> star c gd s s'.
+Proof. by move=> H; apply: (star_step _ _ _ _ _ H); apply: star_refl. Qed.
 
 (** A halted run is a sequence of steps ending on a STOP. *)
 Lemma run_halt fuel c gd s s' :

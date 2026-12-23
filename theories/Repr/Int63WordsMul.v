@@ -11,6 +11,7 @@
 From Stdlib Require Import ssreflect.
 From Stdlib Require Import ZArith Lia.
 From Stdlib Require Uint63.
+From VMC.Util Require Import Arith.
 From VMC.Repr Require Import ModelInt63.
 Local Open Scope Z_scope.
 
@@ -62,8 +63,8 @@ Lemma w_mulc x y: uint63_mulc_word (2 * U x + 1) (2 * U y + 1) =
   (2 * U (fst (PrimInt63.mulc x y)) + 1, 2 * U (snd (PrimInt63.mulc x y)) + 1).
 Proof.
   have Hm := Uint63Axioms.mulc_spec x y. rw wB_eq in Hm.
-  have := U_bounded (fst (PrimInt63.mulc x y)). have := U_bounded (snd (PrimInt63.mulc x y)).
-  have := U_bounded x. have := U_bounded y. move: Hm.
+  have := uint63_bounded (fst (PrimInt63.mulc x y)). have := uint63_bounded (snd (PrimInt63.mulc x y)).
+  have := uint63_bounded x. have := uint63_bounded y. move: Hm.
   rw /uint63_mulc_word !uint63_of_value_pat.
   move: (U (fst _)) (U (snd _)) (U x) (U y) => H L a b Hm Hb Ha HL HH.
   (* the 32-bit halves [x = hx * 2^32 + lx] *)

@@ -35,8 +35,8 @@
     program is resolved by its first definition), the whole image when the
     bodies satisfy [wf_lam] ([image_placed], [SimLabels.image_labels]).
     The theorems with suffix [_ext] run the program inside any code [c]
-    and global data [gd] that extend the image's ([prefix (pg_code P) c],
-    [prefix (pg_globals P) gd]), with any label positions [lpos] that
+    and global data [gd] that extend the image's ([is_prefix (pg_code P) c],
+    [is_prefix (pg_globals P) gd]), with any label positions [lpos] that
     agree with the image's on its labels ([prog_labels]). The theorems
     without suffix are the special case of the image itself. *)
 
@@ -50,6 +50,7 @@ From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile SimLabels Sim.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Open Scope nat_scope.
@@ -136,7 +137,7 @@ Qed.
 
 Lemma eqb_sconst_eq c1 c2 : eqb_sconst c1 c2 -> c1 = c2.
 Proof.
-elim/sconst_ind': c1 c2 => [t1|t1 a1 IH|i1] [t2|t2 a2|i2] //=; first by move=> /Nat.eqb_eq ->.
+elim/sconst_ind_all: c1 c2 => [t1|t1 a1 IH|i1] [t2|t2 a2|i2] //=; first by move=> /Nat.eqb_eq ->.
   move=> /andP [/Nat.eqb_eq -> Ha]; congr SCblock.
   elim: a1 a2 IH Ha => [|x1 a1 IHa] [|x2 a2] //= /Forall_cons_iff [Hx IH] /andP [/Hx -> /IHa ->] //.
 by move=> /Uint63Axioms.eqb_correct ->.
@@ -322,19 +323,19 @@ case: it => [w|l bk|l|r] /= Hl.
 - by case=> H1 H2; split => //; apply: IH H2.
 Qed.
 
-Lemma fetch_prefix c c' q w : prefix c c' -> fetch c q = Some w -> fetch c' q = Some w.
+Lemma fetch_prefix c c' q w : is_prefix c c' -> fetch c q = Some w -> fetch c' q = Some w.
 Proof.
 move=> [rest ->]; rw /fetch; case: Z.ltb => //.
 by move=> H; rw nth_error_app1 //; apply: nth_error_Some_length H.
 Qed.
 
 Lemma nth_error_prefix {A} (l l' : list A) i x :
-  prefix l l' -> nth_error l i = Some x -> nth_error l' i = Some x.
+  is_prefix l l' -> nth_error l i = Some x -> nth_error l' i = Some x.
 Proof. by move=> [rest ->] H; rw nth_error_app1 //; apply: nth_error_Some_length H. Qed.
 
 (** Placement in a code and global data extending the program's. *)
 Lemma placed_prefix ge c c' gd gd' lpos q its :
-  prefix c c' -> prefix gd gd' ->
+  is_prefix c c' -> is_prefix gd gd' ->
   placed ge c gd lpos q its -> placed ge c' gd' lpos q its.
 Proof.
 move=> Hc Hg; elim: its q => [|it its IH] q //=.
@@ -347,12 +348,6 @@ case: it => [w|l bk|l|r] /=.
 Qed.
 
 (** ** The whole program *)
-
-Lemma prefix_app_l {A} (l1 l2 l : list A) : prefix (l1 ++ l2) l -> prefix l1 l.
-Proof. by move=> [l3 ->]; exists (l2 ++ l3); rw app_assoc. Qed.
-
-Lemma prefix_refl {A} (l : list A) : prefix l l.
-Proof. by exists []; rw app_nil_r. Qed.
 
 Lemma star_halt_det c gd s s1 s' :
   star c gd s s1 -> star c gd s s' -> step_rel c gd s' (Halt s') -> star c gd s1 s'.
@@ -448,7 +443,7 @@ Qed.
     label positions agreeing with the image's on its labels. *)
 Lemma program_placed_ext n code relocs c gd lpos :
   wf_lam n lam -> to_memory (image_segments ge lam) = (code, relocs) ->
-  prefix code c -> prefix (globals ge relocs) gd ->
+  is_prefix code c -> is_prefix (globals ge relocs) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   placed ge c gd lpos 0 term_items.
 Proof.
@@ -468,7 +463,7 @@ Qed.
 Theorem compile_program_run_ext off ρ v sp a envv x c gd lpos W σ :
   x <= #|sp| + off -> wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
   let P := compile_program ge lam in
-  prefix (pg_code P) c -> prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -535,7 +530,7 @@ Qed.
 Theorem compile_program_correct_ext ρ v sp a envv x c gd lpos W σ :
   wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
   let P := compile_program ge lam in
-  prefix (pg_code P) c -> prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -576,7 +571,7 @@ Qed.
 Theorem compile_program_dyn_ext ρ v sp a envv x c gd lpos W σ :
   wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
   let P := compile_program ge lam in
-  prefix (pg_code P) c -> prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -612,7 +607,7 @@ Qed.
 Theorem compile_program_pending_ext ρ v sp a envv x c gd lpos W σ :
   x <= #|sp| -> wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
   let P := compile_program ge lam in
-  prefix (pg_code P) c -> prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->
@@ -650,7 +645,7 @@ Qed.
 Theorem compile_program_safe_ext ρ v sp a envv x c gd lpos W σ :
   wf_lam #|ρ| lam -> eval_ok G ρ lam v ->
   let P := compile_program ge lam in
-  prefix (pg_code P) c -> prefix (pg_globals P) gd ->
+  is_prefix (pg_code P) c -> is_prefix (pg_globals P) gd ->
   (forall l, In l prog_labels -> lpos l = prog_lpos l) ->
   const_slotsW ge c gd lpos ak noslot G W ->
   store_invW ge c gd lpos ak noslot G W σ ->

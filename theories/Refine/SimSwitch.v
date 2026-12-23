@@ -38,26 +38,11 @@ From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require GC.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimExt SimFix.
 Local Open Scope Z_scope.
 
 (** ** Heaps only grow in a handler step *)
-
-Lemma insert_fresh_sub (h h' : gmap blk block) b bl :
-  h ⊆ h' → h !! b = None → h ⊆ <[b := bl]> h'.
-Proof.
-  move=> Hs Hb. apply/map_subseteq_spec => b0 bl0 H0.
-  rw lookup_insert_ne; last congruence. exact: lookup_weaken H0 Hs.
-Qed.
-
-Lemma handler_heap_sub prog op σ σ' : handler prog op σ σ' → st_heap σ ⊆ st_heap σ'.
-Proof. case=> /= *; try reflexivity; by apply: insert_subseteq. Qed.
-
-Lemma handler_x_heap_sub prog op σ σ' : handler_x prog op σ σ' → st_heap σ ⊆ st_heap σ'.
-Proof. case=> /= *; reflexivity. Qed.
-
-Lemma save_stack_sub h a stk n sv h1 : save_stack h a stk n sv h1 → h ⊆ h1.
-Proof. case=> [|*]; [reflexivity|by apply: insert_subseteq]. Qed.
 
 (** The blocks allocated by MAKESWITCHBLOCK after the saved stack. *)
 Lemma switch_heap_sub (h1 : gmap blk block) bt bw bz ba bc blt blw blz bla blc :
@@ -65,7 +50,7 @@ Lemma switch_heap_sub (h1 : gmap blk block) bt bw bz ba bc blt blw blz bla blc :
   h1 ⊆ <[bc := blc]> (<[ba := bla]> (<[bz := blz]> (<[bw := blw]> (<[bt := blt]> h1)))).
 Proof.
   rw !Forall_cons => -[? [? [? [? [? _]]]]].
-  do 5 (apply: insert_fresh_sub; last done). reflexivity.
+  do 5 (apply: insert_fresh_subseteq; last done). reflexivity.
 Qed.
 
 (** The heap grows in a handler step, except at the collections inside the
@@ -248,7 +233,7 @@ Section sim_switch.
       have Hu := field_repr' _ _ _ _ _ _ _ Ha Hba Hf1 Ef.
       case Etc: M.tailrec_field => [tc|] //=.
       have Hofs := saved_ofs_repr _ _ _ _ Hu (λ k E, Hnf k (eq_trans Ef (f_equal Some E))) Etc.
-      case Es: M.slice => [ws|] // [<-]. case: (slice_inv _ _ _ _ Es) => -> _.
+      case Es: M.slice => [ws|] // [<-]. case: (M.slice_inv _ _ _ _ Es) => -> _.
       rw -Hofs.
       apply: RBlock; first exact: lookup_insert_eq.
       apply: (repr_vals_weaken (insert_subseteq _ _ _ Hbs)). apply: repr_items_vals.
@@ -258,7 +243,7 @@ Section sim_switch.
 
   Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
-    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
+    cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count

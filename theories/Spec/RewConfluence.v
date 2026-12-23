@@ -10,7 +10,7 @@
     ([RewParConfl.rews_confluent]), and the two commute
     ([RewCommute.red_rews_commute]). The union [red ∪ rews] then has the
     diamond property, hence its closure is confluent
-    ([diamond_confluent]). The terms, the context and the bodies of the
+    ([diamond_confl_inv]). The terms, the context and the bodies of the
     environment have no existential variable ([RewRules.noevar]):
     otherwise a beta step can move a rule redex under a [tEvar], where
     MetaRocq's [red1] reduces but no stack, hence no rule step, reaches. *)
@@ -24,47 +24,12 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewPar RewParConfl RewEvar RewCommute.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
 
 (** ** A relation with the diamond property is confluent *)
-
-Section Diamond.
-Context {A : Type} (T : A -> A -> Type) (I : A -> Type).
-Hypothesis hI : forall x y, I x -> T x y -> I y.
-Hypothesis hdiam : forall x y z, I x -> T x y -> T x z -> ∑ w, T y w × T z w.
-
-Lemma clos_rt_inv x y : I x -> clos_refl_trans T x y -> I y.
-Proof.
-  move=> + h; elim: h => [x0 y0 h|x0|x0 y0 z0 _ ih1 _ ih2] hx //.
-  - exact: hI hx h.
-  - exact: ih2 (ih1 hx).
-Qed.
-
-Lemma diamond_strip x y z : I x -> T x y -> clos_refl_trans T x z ->
-  ∑ w, clos_refl_trans T y w × T z w.
-Proof.
-  move=> hx hy hz; elim: hz y hx hy => {x z} [x z h|x|x z1 z2 h1 ih1 _ ih2] y hx hy.
-  - have [w [h1 h2]] := hdiam _ _ _ hx hy h; exists w; split => //; exact: rt_step.
-  - by exists y; split; [exact: rt_refl|].
-  - have [w1 [hw1 hz1]] := ih1 _ hx hy.
-    have [w2 [hw2 hz2]] := ih2 _ (clos_rt_inv _ _ hx h1) hz1.
-    by exists w2; split => //; exact: rt_trans hw1 hw2.
-Qed.
-
-Lemma diamond_confluent x y z : I x -> clos_refl_trans T x y -> clos_refl_trans T x z ->
-  ∑ w, clos_refl_trans T y w × clos_refl_trans T z w.
-Proof.
-  move=> hx hy; elim: hy z hx => {x y} [x y h|x|x y1 y2 h1 ih1 _ ih2] z hx hz.
-  - have [w [h1 h2]] := diamond_strip _ _ _ hx h hz; exists w; split => //; exact: rt_step.
-  - by exists z; split; [|exact: rt_refl].
-  - have [w1 [hw1 hz1]] := ih1 _ hx hz.
-    have [w2 [hw2 hz2]] := ih2 _ (clos_rt_inv _ _ hx h1) hw1.
-    by exists w2; split => //; exact: rt_trans hz1 hz2.
-Qed.
-
-End Diamond.
 
 Section Confluence.
 Context `{R : rew_rules} {cf : checker_flags}.
@@ -147,7 +112,7 @@ Proof.
     - have [w [h1 h2]] := rews_confluent HR Σ Γ x y z hR hy hz.
       by exists w; split; right. }
   have ht' : I t by rw /I ht hte.
-  have [w [h1 h2]] := diamond_confluent T I hI hdiam _ _ _ ht' (redxT _ _ hu) (redxT _ _ hv).
+  have [w [h1 h2]] := diamond_confl_inv T I hI hdiam _ _ _ ht' (redxT _ _ hu) (redxT _ _ hv).
   by exists w; split; apply: Tsredx.
 Qed.
 

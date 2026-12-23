@@ -123,7 +123,7 @@ Proof.
     /peta_tCase_inv [p' [c' [brs' [-> hp [hu _] [_ hc] hbrs]]]].
   have [args' [-> ha]] := peta_mkApps_atom_inv (tConstruct ci.(ci_ind) c u) _ _ isT hc.
   have [[bc' bb'] [hbr' [/= ebc hb]]] := All2_nth_error_Some _ _ hbrs hbr.
-  have /andP[hnc hnbb] := forallb_nth_error_some _ _ _ _ hnb hbr.
+  have /andP[hnc hnbb] := nth_error_forallb hbr hnb.
   apply: (commP_red1 _ _ _ (iota_red ci.(ci_npar) p' args' {| bcontext := bc'; bbody := bb' |})).
   - exact: peta_iota_red.
   - apply: head1_red1; apply: h_iota => //.

@@ -45,6 +45,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICReflect.
 From VMC.Spec Require Import PrimRed.
 From VMC.Lambda Require Import Syntax Translate Optimize.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 (** The table of primitive operations ([PrimRed.prim_table]) is read by
@@ -215,13 +216,6 @@ case E: (skip_suffix_aux l) IH => [l'|] /= IH.
 - by move=> -[|j] //=.
 - case: b => /= -[|j] //=.
   by rw IH; case: j.
-Qed.
-
-Lemma nth_map_seq (f : nat -> bool) s n i :
-  nth i (map f (seq s n)) true = if i <? n then f (s + i) else true.
-Proof.
-elim: n s i => [|n IH] s [|i] //=; first by rw Nat.add_0_r.
-by rw IH Nat.add_succ_r.
 Qed.
 
 (** An erased parameter of a compiled body does not occur in it. *)

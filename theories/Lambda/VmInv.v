@@ -161,6 +161,8 @@ Import ListNotations.
 
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimOps PrimRed.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -917,11 +919,11 @@ Proof.
     split; first exact: (typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hs1).
     split => //; have := typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hs2; by rw Hlc. }
   apply: Forall2_of_nth => // j x y Ex Ey.
-  have [Hcv] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
+  have [Hcv] := Forall2_nth_error _ _ _ Htypes Ex Ey.
   have := All_nth_error _ _ _ _ _ Hbd1 Ex => /= -[Hb1 _].
   have := All_nth_error _ _ _ _ _ Hbd2 Ey => /= -[Hb2 _].
   have Hcl := typing_x_closed_context (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hb1.
-  have [Ho1 [Ho2 _]] := Forall2_at _ _ _ _ _ _ Hopen Ex Ey.
+  have [Ho1 [Ho2 _]] := Forall2_nth_error _ _ _ Hopen Ex Ey.
   exists (Γ2 ,,, fix_context m2), (lift0 #|fix_context m1| (dtype x)), (lift0 #|fix_context m2| (dtype y)).
   split; first exact: ctx_eta_fix.
   split; first by constructor.
@@ -993,11 +995,11 @@ Proof.
       split; first exact: (typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hs1).
       split => //; have := typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hs2; by rw Hlc. }
     apply: Forall2_of_nth => // j x y Ex Ey.
-    have [Hcv] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
+    have [Hcv] := Forall2_nth_error _ _ _ Htypes Ex Ey.
     have := All_nth_error _ _ _ _ _ Hbd1 Ex => /= -[Hb1 _].
     have := All_nth_error _ _ _ _ _ Hbd2 Ey => /= -[Hb2 _].
     have Hcl := typing_x_closed_context (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ Hb1.
-    have [Ho1 [Ho2 _]] := Forall2_at _ _ _ _ _ _ Hopen Ex Ey.
+    have [Ho1 [Ho2 _]] := Forall2_nth_error _ _ _ Hopen Ex Ey.
     rw !fix_context_length in Hb1 Hb2.
     split; [exact: ctx_eta_fix | by constructor | by constructor |].
     rw -Hlen -(fix_context_length m1).
@@ -1011,7 +1013,7 @@ Proof.
       by split; [|split]; [constructor..|right; exists s1, s2]. }
     move=> Htypes.
     apply: Forall2_of_nth => // j x y Ex Ey.
-    have [Hce Hb1 Hb2 Hcvl] := Forall2_at _ _ _ _ _ _ (Hbodies Hlen Htypes) Ex Ey.
+    have [Hce Hb1 Hb2 Hcvl] := Forall2_nth_error _ _ _ (Hbodies Hlen Htypes) Ex Ey.
     exists (Γ2 ,,, fix_context m2), (lift0 #|m1| (dtype x)), (lift0 #|m2| (dtype y)).
     by split => //; split => //; split => //; left.
   - move=> Htypes; apply: (Forall2_nth_impl _ _ _ _ Htypes) => j x y Ex Ey Hxy Hp1 Hp2.

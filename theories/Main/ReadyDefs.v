@@ -38,6 +38,7 @@
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICTyping.
 From VMC.Compile Require Import Sim SimBack Progress.
@@ -138,7 +139,7 @@ Proof. by elim: n k => //= n IH k; rw IH. Qed.
 Lemma swok_sconst c : swok (value_of_sconst c).
 Proof.
 elim/sconst_ind_all: c => //= tag args IH.
-by rw forallb_map; apply: (forallb_Forall2 _ _ _ _ IH IH) => x H _.
+by rw forallb_map; apply: (Forall_and_forallb _ _ _ _ IH IH) => x H _.
 Qed.
 
 Lemma swok_fix_vals ρ defs n :
@@ -147,12 +148,6 @@ Proof. by move=> H Hd; elim: n => //= n ->; rw H Hd andbT /=; case: nth_error. Q
 
 Lemma swok_fix_env ρ defs : forallb swok ρ -> consts_defs defs -> forallb swok (fix_env ρ defs).
 Proof. by move=> H Hd; rw /fix_env forallb_app H andbT; apply: swok_fix_vals. Qed.
-
-Lemma forallb_firstn_l {A} (p : A -> bool) n l : forallb p l -> forallb p (firstn n l).
-Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
-
-Lemma forallb_skipn_l {A} (p : A -> bool) n l : forallb p l -> forallb p (skipn n l).
-Proof. by rw -{1}(firstn_skipn n l) forallb_app => /andP []. Qed.
 
 Lemma swok_clos ρ n b : swok (Vclos ρ n b) = forallb swok ρ && consts_ok b.
 Proof. by []. Qed.
@@ -247,7 +242,7 @@ apply: eval_ok_all_mut.
 - move=> ρ defs i args vs d a aargs _ _ Ha; rw swok_vfix => /andP [/andP [/andP [H1 H2] _] Hcd] H3.
   have H4 : forallb swok (args ++ vs) by rw forallb_app H2 H3.
   have /= -> := nth_error_forallb Ha H4.
-  by rw H1 Hcd (forallb_firstn_l _ _ _ H4) (forallb_skipn_l _ _ _ H4).
+  by rw H1 Hcd (forallb_firstn _ _ _ H4) (forallb_skipn _ _ _ H4).
 - move=> ρ defs i args vs d ids b vr v _ Hd Hb _ _ _ _ IHb; rw swok_vfix =>
     /andP [/andP [/andP [H1 H2] _] Hcd] H3.
   apply: IHb; last exact: consts_body _ _ _ _ _ _ Hcd Hd Hb.

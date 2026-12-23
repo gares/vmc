@@ -63,6 +63,12 @@ Open Scope Z_scope.
 
 Definition op (o : opcode) : Z := Z.of_nat (opcode_number o).
 
+Lemma op_inj o1 o2 : op o1 = op o2 -> o1 = o2.
+Proof.
+rw /op => /Nat2Z.inj E; have := opcode_of_number_number o1.
+by rw E opcode_of_number_number => -[].
+Qed.
+
 (** Relocations of the slice ([Vmemitcodes.reloc_info]). *)
 Inductive reloc_info :=
 | Reloc_annot (a : annot_switch)

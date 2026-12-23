@@ -20,25 +20,9 @@ From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model.
 From VMC.Repr Require GC.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim.
 Local Open Scope Z_scope.
-
-Lemma slice_inv sp k n l :
-  M.slice sp k n = Some l → l = take n (drop k sp) ∧ length l = n.
-Proof. rw /M.slice. case: Nat.eqb_spec => // ? [<-]. by split. Qed.
-
-Lemma nth_val_app_r l1 l2 n : M.nth_val (l1 ++ l2) (length l1 + n) = M.nth_val l2 n.
-Proof.
-  rw /M.nth_val !nth_error_lookup lookup_app_r; last lia.
-  by have -> : (length l1 + n - length l1 = n)%nat by lia.
-Qed.
-
-Lemma Forall2_drop_le {A B} {P : A → B → Prop} {l k m n} :
-  Forall2 P l (drop m k) → (m ≤ n)%nat → Forall2 P (drop (n - m) l) (drop n k).
-Proof.
-  move=> H Hle. rw {2}(_ : n = m + (n - m))%nat; last lia.
-  rw -drop_drop. exact: Forall2_drop.
-Qed.
 
 Section sim_ext.
   Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word).
@@ -99,7 +83,7 @@ Section sim_ext.
 
   Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
-    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
+    cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
 
   Ltac split_mem H :=
     move/list_elem_of_In: H => /= H;
@@ -173,7 +157,7 @@ Section sim_ext.
     (* POP *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      case Ed: M.drop => [sp1|] // [<-]. case: (drop_inv _ _ _ Ed) => -> _.
+      case Ed: M.drop => [sp1|] // [<-]. case: (M.drop_inv _ _ _ Ed) => -> _.
       same. split => //=. exact: Forall2_drop.
     (* ENVACC0..ENVACC3 *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ Hop] _]; last first.
@@ -217,8 +201,8 @@ Section sim_ext.
       simpl_exec.
       case Ep: M.pop_vals => [[args sp1]|] //.
       case Ed: M.drop => [sp2|] //. case Ec: M.code_val => [cp|] // [<-].
-      case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
-      case: (drop_inv _ _ _ Ed) => ? _; subst sp2.
+      case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+      case: (M.drop_inv _ _ _ Ed) => ? _; subst sp2.
       case: (repr_stack_app _ _ _ _ Hst); rw Hl => Hargs Hsp1.
       same; split => //=.
       + exact: (code_val_repr _ _ _ _ _ _ (Hsi : store_inv m (st_heap (St _ _ _ _ _ h)) _) Hc Ha Ec).
@@ -237,8 +221,8 @@ Section sim_ext.
       simpl_exec;
       (case Ep: M.pop_vals => [[args sp1]|] //;
        case Ed: M.drop => [sp2|] //; case Ec: M.code_val => [cp|] // [<-];
-       case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp;
-       case: (drop_inv _ _ _ Ed) => ? _; subst sp2;
+       case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp;
+       case: (M.drop_inv _ _ _ Ed) => ? _; subst sp2;
        case: (repr_stack_app _ _ _ _ Hst); rw Hl => Hargs Hsp1;
        same; split => //=;
        [ exact: (code_val_repr _ _ _ _ _ _ (Hsi : store_inv m (st_heap (St _ _ _ _ _ h)) _) Hc Ha Ec)

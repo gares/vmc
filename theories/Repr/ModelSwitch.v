@@ -15,6 +15,7 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model ModelSlice.
 Local Open Scope Z_scope.
 
@@ -41,16 +42,6 @@ Proof.
   - move=> [Hw Hws] w' b /elem_of_cons [->|Hb] Eb; [exact: Hw | exact: Hws].
 Qed.
 
-Lemma roots_in_app R ws1 ws2 : roots_in R (ws1 ++ ws2) ↔ roots_in R ws1 ∧ roots_in R ws2.
-Proof.
-  split.
-  - move=> H; split=> w b Hw Hb; apply: (H w) => //; apply elem_of_app; by [left|right].
-  - move=> [H1 H2] w b /elem_of_app [Hw|Hw] Hb; [exact: H1 Hw Hb | exact: H2 Hw Hb].
-Qed.
-
-Lemma roots_in_inter R1 R2 ws : roots_in R1 ws → roots_in R2 ws → roots_in (R1 ∩ R2) ws.
-Proof. move=> H1 H2 w b Hw Hb. apply elem_of_intersection. split; [exact: H1 Hw Hb | exact: H2 Hw Hb]. Qed.
-
 Lemma roots_in_main R a e stk g :
   wIn R a → wIn R e → roots_in R stk → wIn R (ir_gdata g) → wIn R (ir_atoms g) →
   roots_in R (a :: e :: stk ++ ir_list g).
@@ -64,18 +55,9 @@ Lemma closed_field H R b bl w :
   heap_closed H R → b ∈ R → H !! b = Some bl → w ∈ bl.(blk_fields) → wIn R w.
 Proof. move=> Hc Hb Hl Hw b' Ew. exact: Hc b bl w b' Hb Hl Hw Ew. Qed.
 
-(** A kept block is unchanged. *)
-Lemma kept (R : gset blk) (H : gmap blk block) b :
-  b ∈ R → filter (λ kv, kv.1 ∈ R) H !! b = H !! b.
-Proof.
-  move=> Hb. case E: (H !! b) => [bl|].
-  - exact: map_lookup_filter_Some_2.
-  - apply map_lookup_filter_None_2. by left.
-Qed.
-
 Lemma word_tag_kept (R : gset blk) (h : gmap blk block) w :
   wIn R w → word_tag (filter (λ kv, kv.1 ∈ R) h) w = word_tag h w.
-Proof. case: w => //= b Hb. by rw kept //; apply: Hb. Qed.
+Proof. case: w => //= b Hb. by rw map_filter_elem_lookup //; apply: Hb. Qed.
 
 (** A sequence of insertions, the last inserted first. *)
 Definition ins (L : list (blk * block)) (m : gmap blk block) : gmap blk block :=
@@ -110,19 +92,6 @@ Proof.
   rw map_filter_insert_True //. by rw IH.
 Qed.
 
-Lemma filter_inter (S R : gset blk) (H : gmap blk block) :
-  filter (λ kv, kv.1 ∈ R) (filter (λ kv, kv.1 ∈ S) H) = filter (λ kv, kv.1 ∈ S ∩ R) H.
-Proof.
-  rw map_filter_filter. apply map_filter_ext=> i x _ /=. rw elem_of_intersection. tauto.
-Qed.
-
-Lemma filter_inter_None (S R : gset blk) (H : gmap blk block) k :
-  filter (λ kv, kv.1 ∈ S) H !! k = None → filter (λ kv, kv.1 ∈ S ∩ R) H !! k = None.
-Proof.
-  move=> /map_lookup_filter_None [Hk|Hk]; apply map_lookup_filter_None; [by left|right].
-  move=> x Hx /= /elem_of_intersection [HS _]. exact: Hk x Hx HS.
-Qed.
-
 (** The heap [hk] after a run of collections and allocations from [H]:
     one collection of [H] (kept set [S]), then the allocations [L], at
     names fresh in the collected heap and pairwise distinct. *)
@@ -146,7 +115,7 @@ Proof.
   { apply: ins_lookup_None. by rw -Ehk. }
   split; [|split; [|split]].
   - rw Ehk -ins_cons ins_filter; first by constructor.
-    by rw filter_inter.
+    by rw map_filter_inter.
   - move=> b bl' w b' /elem_of_intersection [HbS HbR] Hb Hw Hb'.
     apply elem_of_intersection. split; first exact: HcS b bl' w b' HbS Hb Hw Hb'.
     apply: (HcR b bl' w b' HbR) Hb'; last exact: Hw.
@@ -155,8 +124,8 @@ Proof.
     { move=> HbL. move: (proj1 (Forall_forall _ _) Hfr b HbL). by rw Hf. }
     have Hhk : hk !! b = Some bl' by rw Ehk ins_lookup_notin.
     rw lookup_insert_ne //. move=> E. subst n. by rw Hhk in Hn.
-  - rw /= Forall_cons. split; first exact: filter_inter_None.
-    apply: (Forall_impl _ _ _ Hfr) => k. exact: filter_inter_None.
+  - rw /= Forall_cons. split; first exact: map_filter_inter_None.
+    apply: (Forall_impl _ _ _ Hfr) => k. exact: map_filter_inter_None.
   - by constructor.
 Qed.
 
@@ -164,39 +133,12 @@ Lemma Inv_collect H S L hk ws :
   Inv H S L hk → roots_in S ws → collect ws H (filter (λ kv, kv.1 ∈ S) H).
 Proof. move=> [_ [Hc _]] Hr. by exists S. Qed.
 
-Lemma nodup_final (x1 x2 x3 x4 x5 : blk) :
-  NoDup [x1; x2; x3; x4] → x5 ∉ [x1; x2; x3; x4] → NoDup [x4; x3; x2; x1; x5].
-Proof.
-  rw !NoDup_cons !not_elem_of_cons => - [[H12 [H13 [H14 _]]] [[H23 [H24 _]] [[H34 _] _]]]
-    [H51 [H52 [H53 [H54 _]]]].
-  do !split; try apply not_elem_of_nil; try constructor; congruence.
-Qed.
-
-Lemma nodup_final5 (x1 x2 x3 x4 y x5 : blk) :
-  NoDup [x1; x2; x3; x4; y] → x5 ∉ [x1; x2; x3; x4; y] →
-  NoDup [x4; x3; x2; x1; x5] ∧ y ∉ [x4; x3; x2; x1; x5].
-Proof.
-  move=> H1 H2. rw !NoDup_cons !not_elem_of_cons in H1 H2 |- *.
-  intuition (try congruence; try apply: not_elem_of_nil; try constructor).
-Qed.
-
-Lemma Fcons {X} (P : X → Prop) x l : P x → Forall P l → Forall P (x :: l).
-Proof. by constructor. Qed.
-
-Lemma fresh_ins (m : gmap blk block) y bl l :
-  Forall (λ b, m !! b = None) l → y ∉ l → Forall (λ b, <[y:=bl]> m !! b = None) l.
-Proof.
-  move=> /Forall_forall H Hy. apply Forall_forall => b Hb.
-  apply lookup_insert_None. split; first exact: H.
-  move=> E. subst y. contradiction.
-Qed.
-
 Lemma transfer (S : gset blk) h bm tm fm atom :
   heap_closed h S → bm ∈ S → h !! bm = Some (Block tm fm) → fm !! 2%nat = Some atom →
   filter (λ kv, kv.1 ∈ S) h !! bm = Some (Block tm fm) ∧
   word_tag (filter (λ kv, kv.1 ∈ S) h) atom = word_tag h atom.
 Proof.
-  move=> Hc Hb Hl Ha. split; first by rw kept.
+  move=> Hc Hb Hl Ha. split; first by rw map_filter_elem_lookup.
   apply: word_tag_kept. apply: (closed_field _ _ _ _ _ Hc Hb Hl).
   exact: list_elem_of_lookup_2 Ha.
 Qed.
@@ -275,7 +217,7 @@ Proof.
   have Wa6 : wIn R6 a := closed_field _ _ _ _ a Hc6 bat6 Hat6 ltac:(elem).
   have bz6 : bz ∈ R6 := Wbz6 bz eq_refl.
   have Hz5' : h5 !! bz = Some (Block Default_tag [WPtr bt; WPtr bw; an; sv; e]).
-  { by rw E5 kept. }
+  { by rw E5 map_filter_elem_lookup. }
   have Hz6 : <[bat := Block Atom_switch_tag [a; WPtr bz]]> h5 !! bz =
              Some (Block Default_tag [WPtr bt; WPtr bw; an; sv; e]).
   { rw lookup_insert_ne //. move=> E. by rw E Hz5' in Hbat. }
@@ -294,12 +236,12 @@ Proof.
     { move=> R HR. apply: (Forall_impl _ _ _ HL0) => b Hb. apply: HR. by rw Hb. }
     have I3 := Inv_step _ _ _ _ _ _ _ _ I2 Hbt Hc3 E3 bt3 (F _ Ws3).
     have I4 := Inv_step _ _ _ _ _ _ _ _ I3 Hbw Hc4 E4 bw4
-      (Fcons (λ b, b ∈ R4) _ _ (Wbt4 _ eq_refl) (F _ Ws4)).
+      (List.Forall_cons (λ b, b ∈ R4) _ _ (Wbt4 _ eq_refl) (F _ Ws4)).
     have I5 := Inv_step _ _ _ _ _ _ _ _ I4 Hbz Hc5 E5 bz5
-      (Fcons (λ b, b ∈ R5) _ _ (Wbw5 _ eq_refl) (Fcons (λ b, b ∈ R5) _ _ (Wbt5 _ eq_refl) (F _ Ws5))).
+      (List.Forall_cons (λ b, b ∈ R5) _ _ (Wbw5 _ eq_refl) (List.Forall_cons (λ b, b ∈ R5) _ _ (Wbt5 _ eq_refl) (F _ Ws5))).
     exact: (Inv_step _ _ _ _ _ _ _ _ I5 Hbat Hc6 E6 bat6
-      (Fcons (λ b, b ∈ R6) _ _ bz6 (Fcons (λ b, b ∈ R6) _ _ (Wbw6 _ eq_refl)
-        (Fcons (λ b, b ∈ R6) _ _ (Wbt6 _ eq_refl) (F _ Ws6))))). }
+      (List.Forall_cons (λ b, b ∈ R6) _ _ bz6 (List.Forall_cons (λ b, b ∈ R6) _ _ (Wbw6 _ eq_refl)
+        (List.Forall_cons (λ b, b ∈ R6) _ _ (Wbt6 _ eq_refl) (F _ Ws6))))). }
   have [Hz|Hz] : sz = 0 ∨ 0 < sz by lia.
   - (* no saved stack *)
     case: (Hsz0 Hz) => Esv EH1. subst sz sv H1.
@@ -317,7 +259,7 @@ Proof.
       rw -Eg /ir_list; do 2 apply list_elem_of_further; apply elem_of_app; right; elem. }
     have [Hbm0 Hat0] := transfer _ _ _ _ _ _ HclS bmS Hbm Hatom.
     have Htag0 : word_tag (filter (λ kv, kv.1 ∈ RR) h) atom = Some t by rw Hat0.
-    have Hbg0 : filter (λ kv, kv.1 ∈ RR) h !! bg = Some gbl by rw kept.
+    have Hbg0 : filter (λ kv, kv.1 ∈ RR) h !! bg = Some gbl by rw map_filter_elem_lookup.
     have Hfr' : Forall (λ n, filter (λ kv, kv.1 ∈ RR) h !! n = None) [bat; bz; bw; bt] := Hfr.
     have Hnd' : NoDup [bat; bz; bw; bt] := Hnd.
     have Hbc' := Hbc. rw E6' in Hbc'.
@@ -336,7 +278,7 @@ Proof.
     subst H1 saved.
     have bs2 : bs ∈ R2 := Ws2 bs ltac:(by rw Esv).
     have I2 := Inv_step _ _ _ _ _ _ _ _ (Inv_start _ _ _ Hc1 E1) Hbs Hc2 E2 bs2 (List.Forall_nil _).
-    have I6 := key _ _ I2 (Fcons (λ b, sv = WPtr b) _ _ Esv (List.Forall_nil _)).
+    have I6 := key _ _ I2 (List.Forall_cons (λ b, sv = WPtr b) _ _ Esv (List.Forall_nil _)).
     set RR := ((R1 ∩ R2 ∩ R3 ∩ R4 ∩ R5 ∩ R6) : gset blk).
     have HrS : roots_in RR (a :: e :: stk ++ ir_list g).
     { rw /RR. repeat apply roots_in_inter; by apply roots_in_main. }
@@ -350,10 +292,10 @@ Proof.
       rw -Eg /ir_list; do 2 apply list_elem_of_further; apply elem_of_app; right; elem. }
     have [Hbm0 Hat0] := transfer _ _ _ _ _ _ HclS bmS Hbm Hatom.
     have Htag0 : word_tag (filter (λ kv, kv.1 ∈ RR) h) atom = Some t by rw Hat0.
-    have Hbg0 : filter (λ kv, kv.1 ∈ RR) h !! bg = Some gbl by rw kept.
+    have Hbg0 : filter (λ kv, kv.1 ∈ RR) h !! bg = Some gbl by rw map_filter_elem_lookup.
     have baS : ba ∈ RR.
     { exact: (closed_field _ _ _ _ an HclS bgS Hbg (list_elem_of_lookup_2 _ _ _ Han) ba ltac:(by rw Ean)). }
-    have Hba0 : filter (λ kv, kv.1 ∈ RR) h !! ba = Some abl by rw kept.
+    have Hba0 : filter (λ kv, kv.1 ∈ RR) h !! ba = Some abl by rw map_filter_elem_lookup.
     have Hfr' : Forall (λ n, filter (λ kv, kv.1 ∈ RR) h !! n = None) [bat; bz; bw; bt; bs] := Hfr.
     have Hnd' : NoDup [bat; bz; bw; bt; bs] := Hnd.
     have Hbc' := Hbc. rw E6' in Hbc'.
@@ -364,7 +306,7 @@ Proof.
     rw E6' !ins_cons ins_nil. subst sv.
     apply: hy_makeswitchblock; try eassumption.
     + apply: ss_block => //. lia.
-    + apply: fresh_ins => //. rw !Forall_cons. by do !split.
+    + apply: Forall_insert_None => //. rw !Forall_cons. by do !split.
 Qed.
 
 (** The C sequence of PROJ on an accumulator (rocq_interp.c:1154-1196,

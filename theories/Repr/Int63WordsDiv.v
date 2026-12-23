@@ -15,6 +15,7 @@
 From Stdlib Require Import ssreflect.
 From Stdlib Require Import ZArith Lia.
 From Stdlib Require Uint63.
+From VMC.Util Require Import Arith.
 From VMC.Repr Require Import ModelInt63.
 Local Open Scope Z_scope.
 
@@ -102,7 +103,7 @@ Lemma w_div21_lt xh xl y : U xh < U y ->
    2 * U (snd (PrimInt63.diveucl_21 xh xl y)) + 1).
 Proof.
   move=> Hlt. have Hs := Uint63Axioms.diveucl_21_spec xh xl y. rw wB_eq in Hs.
-  have Hxh := U_bounded xh. have Hxl := U_bounded xl. have Hy := U_bounded y.
+  have Hxh := uint63_bounded xh. have Hxl := uint63_bounded xl. have Hy := uint63_bounded y.
   rw /uint63_div21_word !w64_pat. case: Z.leb_spec => H0; first lia.
   rw !uint63_of_value_pat div21_loop_spec; try lia.
   have -> : Z.of_nat 63 = 63 by [].

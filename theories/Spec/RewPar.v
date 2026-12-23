@@ -26,6 +26,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -107,6 +109,13 @@ Qed.
 
 End Ind.
 
+Lemma prew_mkApps (Σ : global_env) f f' l l' :
+  prew Σ f f' -> All2 (prew Σ) l l' -> prew Σ (mkApps f l) (mkApps f' l').
+Proof.
+  move=> hf hl; elim: hl f f' hf => //= x y l0 l0' h _ ih f f' hf.
+  by apply: ih; apply: prew_app.
+Qed.
+
 (** ** Contexts *)
 
 (** Two declarations whose bodies are related by [prew] (types are
@@ -127,12 +136,6 @@ Proof.
 Qed.
 
 (** ** Inversion *)
-
-Lemma mkApps_tApp_shape f a l : ∑ g b, mkApps (tApp f a) l = tApp g b.
-Proof.
-  elim: l f a => [|x l ih] f a /=; first by exists f, a.
-  exact: ih.
-Qed.
 
 (** A symbol application that is not an application is the symbol. *)
 Lemma mkApps_notApp f args t : mkApps f args = t -> ~~ isApp t -> (args = []) * (f = t).
@@ -247,15 +250,6 @@ Proof.
   by have [g [b ->]] := mkApps_tApp_shape (tConst kn ui) a l.
 Qed.
 
-Lemma mkApps_snoc_decompose f args a kn ui args0 :
-  ~~ isApp f -> tApp (mkApps f args) a = mkApps (tConst kn ui) args0 ->
-  (f = tConst kn ui) * (args ++ [a] = args0).
-Proof.
-  move=> hf E.
-  have E' : mkApps f (args ++ [a]) = mkApps (tConst kn ui) args0 by rw mkApps_app.
-  by have := f_equal decompose_app E'; rw !decompose_app_mkApps // => -[-> ->].
-Qed.
-
 (** An application whose head is neither an application nor a symbol
     (e.g. a constructor, a [fix], a [cofix], a [λ]) is reduced by
     congruence only. *)
@@ -309,33 +303,31 @@ Qed.
 
 (** ** Renaming and substitution *)
 
-Lemma All2_map_prew {A B C D : Type} (P : A -> B -> Type) (Q : C -> D -> Type)
-  (g : A -> C) (h : B -> D) l l' :
-  All2 P l l' -> (forall x y, P x y -> Q (g x) (h y)) -> All2 Q (map g l) (map h l').
-Proof. by move=> a hgh; elim: a => [|x y l0 l0' r _ ih] /=; constructor => //; exact: hgh. Qed.
-
 Lemma onPrims_map_prew (Σ : global_env) (P : term -> term -> Type) g h p p' :
   onPrims P eq p p' -> (forall x y, P x y -> prew Σ (g x) (h y)) ->
   onPrims (prew Σ) eq (map_prim g p) (map_prim h p').
 Proof.
   case=> [i|f|s|a a' hu hd ht hv] hgh /=; constructor => //=; try exact: hgh.
   all: try by rw hu.
-  all: exact: All2_map_prew hv hgh.
+  all: exact: All2_map_both hv hgh.
 Qed.
 
-Lemma rename_mkApps_rp f t l : rename f (mkApps t l) = mkApps (rename f t) (map (rename f) l).
-Proof. by elim: l t => [|a l ih] t //=; rw ih. Qed.
+(** Renaming and substitution from the stability of the rules under
+    substitution ([rr_inst]) alone. *)
 
-Lemma prew_rename (HR : rew_rules_ok R) (Σ : global_env) f t u :
+Section PrewGen.
+Hypothesis hinst : forall Σ σ t u, rew_step Σ t u -> rew_step Σ (inst σ t) (inst σ u).
+
+Lemma prew_rename_gen (Σ : global_env) f t u :
   prew Σ t u -> prew Σ (rename f t) (rename f u).
 Proof.
   move=> h; move: f; apply: (prew_rect_all Σ (fun t u => forall f,
     prew Σ (rename f t) (rename f u))) h => /=; try by move=> *; constructor.
-  - move=> kn ui args args' u0 a hr f; rw rename_mkApps_rp /=.
+  - move=> kn ui args args' u0 a hr f; rw PCUICRenameConv.rename_mkApps /=.
     apply: (prew_rule _ _ _ _ (map (rename f) args')).
-    + by apply: All2_map_prew a _ => x y [_ ih]; exact: ih.
-    + have h1 := rr_inst HR Σ (ren f) _ _ hr.
-      by rw -(rename_inst f u0) -(rename_inst f (mkApps _ _)) rename_mkApps_rp /= in h1.
+    + by apply: All2_map_both a _ => x y [_ ih]; exact: ih.
+    + have h1 := hinst Σ (ren f) _ _ hr.
+      by rw -(rename_inst f u0) -(rename_inst f (mkApps _ _)) PCUICRenameConv.rename_mkApps /= in h1.
   - by move=> na A A' B B' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
   - by move=> na A A' b b' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
   - by move=> na d d' A A' b b' [_ ih1] [_ ih2] [_ ih3] f; constructor;
@@ -343,43 +335,36 @@ Proof.
   - by move=> f f' a a' [_ ih1] [_ ih2] g; constructor; [exact: ih1|exact: ih2].
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs f.
     apply: prew_case => /=.
-    + by apply: All2_map_prew hpar _ => x y [_ ih]; exact: ih.
+    + by apply: All2_map_both hpar _ => x y [_ ih]; exact: ih.
     + by rw hu.
     + by [].
     + by rw hctx; exact: ihr.
     + exact: ihc.
-    + apply: All2_map_prew hbrs _ => x y [e [_ ih]] /=; rw e.
+    + apply: All2_map_both hbrs _ => x y [e [_ ih]] /=; rw e.
       by split; [|exact: ih].
   - by move=> p c c' [_ ih] f; constructor; exact: ih.
   - move=> mfix mfix' idx a f; constructor; rw (All2_length a).
-    apply: All2_map_prew a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> mfix mfix' idx a f; constructor; rw (All2_length a).
-    apply: All2_map_prew a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> p p' hp f; constructor.
     by apply: onPrims_map_prew hp _ => x y [_ ih]; exact: ih.
 Qed.
 
-Lemma prew_lift (HR : rew_rules_ok R) (Σ : global_env) n k t u :
+Lemma prew_lift_gen (Σ : global_env) n k t u :
   prew Σ t u -> prew Σ (lift n k t) (lift n k u).
-Proof. by move=> h; rw !lift_rename; exact: prew_rename. Qed.
+Proof. by move=> h; rw !lift_rename; exact: prew_rename_gen. Qed.
 
-Lemma prew_up (HR : rew_rules_ok R) (Σ : global_env) k σ τ :
+Lemma prew_up_gen (Σ : global_env) k σ τ :
   (forall i, prew Σ (σ i) (τ i)) -> forall i, prew Σ (up k σ i) (up k τ i).
 Proof.
   move=> h i; rw /up; case: (k <=? i); last exact: prew_refl.
-  exact: prew_rename.
+  exact: prew_rename_gen.
 Qed.
 
-Lemma All2_forallb_l {A B} (P : A -> B -> Type) (p : A -> bool) l l' :
-  All2 P l l' -> forallb p l -> All2 (fun x y => P x y × p x) l l'.
-Proof. by elim=> [|x y l0 l0' r _ ih] //= /andP[h1 h2]; constructor => //; exact: ih. Qed.
-
-(** Substitution, on terms without existential variables: [prew] does
-    not reduce under [tEvar] (no stack reaches there), so [inst σ] and
-    [inst τ] of an existential variable would not be related. *)
-Lemma prew_inst (HR : rew_rules_ok R) (Σ : global_env) σ τ t u :
+Lemma prew_inst_gen (Σ : global_env) σ τ t u :
   (forall i, prew Σ (σ i) (τ i)) -> noevar t -> prew Σ t u -> prew Σ (inst σ t) (inst τ u).
 Proof.
   move=> + + h; move: σ τ; apply: (prew_rect_all Σ (fun t u => forall σ τ,
@@ -387,54 +372,81 @@ Proof.
     try by move=> *; constructor.
   - move=> kn ui args args' u0 a hr σ τ hστ; rw noevar_mkApps inst_mkApps /= => hn.
     apply: (prew_rule _ _ _ _ (map (inst τ) args')).
-    + apply: All2_map_prew (All2_forallb_l _ _ _ _ a hn) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ a hn) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
-    + by have := rr_inst HR Σ τ _ _ hr; rw inst_mkApps /=.
+    + by have := hinst Σ τ _ _ hr; rw inst_mkApps /=.
   - by move=> n σ τ hστ.
   - by [].
   - by move=> na A A' B B' [_ ih1] [_ ih2] σ τ hστ /andP[h1 h2]; constructor;
-      [exact: ih1|apply: ih2 => //; exact: prew_up].
+      [exact: ih1|apply: ih2 => //; exact: prew_up_gen].
   - by move=> na A A' b b' [_ ih1] [_ ih2] σ τ hστ /andP[h1 h2]; constructor;
-      [exact: ih1|apply: ih2 => //; exact: prew_up].
+      [exact: ih1|apply: ih2 => //; exact: prew_up_gen].
   - by move=> na d d' A A' b b' [_ ih1] [_ ih2] [_ ih3] σ τ hστ /andP[/andP[h1 h2] h3];
-      constructor; [exact: ih1|exact: ih2|apply: ih3 => //; exact: prew_up].
+      constructor; [exact: ih1|exact: ih2|apply: ih3 => //; exact: prew_up_gen].
   - by move=> f f' a a' [_ ih1] [_ ih2] σ τ hστ /andP[h1 h2]; constructor;
       [exact: ih1|exact: ih2].
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs σ τ hστ
       /andP[/andP[/andP[/andP[hp _] hr] hc] hb].
     apply: prew_case => /=.
-    + apply: All2_map_prew (All2_forallb_l _ _ _ _ hpar hp) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hpar hp) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
     + by rw hu.
     + by [].
-    + by rw hctx; apply: ihr => //; exact: prew_up.
+    + by rw hctx; apply: ihr => //; exact: prew_up_gen.
     + exact: ihc.
-    + apply: All2_map_prew (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
-      by rw e; split; [|apply: ih => //; exact: prew_up].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
+      by rw e; split; [|apply: ih => //; exact: prew_up_gen].
   - by move=> p c c' [_ ih] σ τ hστ h; constructor; exact: ih.
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
-    apply: All2_map_prew (All2_forallb_l _ _ _ _ a hm) _ => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
-    by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up|]].
+    apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
+      => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
+    by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up_gen|]].
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
-    apply: All2_map_prew (All2_forallb_l _ _ _ _ a hm) _ => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
-    by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up|]].
+    apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
+      => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
+    by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up_gen|]].
   - move=> p p' hp σ τ hστ; case: hp => [i|f|s|a a' hu [_ ihd] [_ iht] hv] /= hn.
     1-3: by do 2 constructor.
     move: hn => /andP[/andP[h1 h2] h3]; do 2 constructor => //=.
     + exact: ihd.
     + exact: iht.
-    + apply: All2_map_prew (All2_forallb_l _ _ _ _ hv h3) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hv h3) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
 Qed.
 
-Lemma prew_subst (HR : rew_rules_ok R) (Σ : global_env) s s' k t u :
+Lemma prew_subst_gen (Σ : global_env) s s' k t u :
   All2 (prew Σ) s s' -> noevar t -> prew Σ t u -> prew Σ (subst s k t) (subst s' k u).
 Proof.
-  move=> hs hn h; rw !subst_inst_aux; apply: (prew_inst HR) hn h; apply: (prew_up HR) => i.
+  move=> hs hn h; rw !subst_inst_aux; apply: prew_inst_gen hn h; apply: prew_up_gen => i.
   rw /subst_fn (All2_length hs); case E: (nth_error s i) => [x|].
   - by have [x' [-> hx]] := All2_nth_error_Some _ _ hs E.
   - by rw (All2_nth_error_None _ hs E); exact: prew_refl.
 Qed.
+
+End PrewGen.
+
+Lemma prew_rename (HR : rew_rules_ok R) (Σ : global_env) f t u :
+  prew Σ t u -> prew Σ (rename f t) (rename f u).
+Proof. exact: prew_rename_gen (rr_inst HR) Σ f t u. Qed.
+
+Lemma prew_lift (HR : rew_rules_ok R) (Σ : global_env) n k t u :
+  prew Σ t u -> prew Σ (lift n k t) (lift n k u).
+Proof. exact: prew_lift_gen (rr_inst HR) Σ n k t u. Qed.
+
+Lemma prew_up (HR : rew_rules_ok R) (Σ : global_env) k σ τ :
+  (forall i, prew Σ (σ i) (τ i)) -> forall i, prew Σ (up k σ i) (up k τ i).
+Proof. exact: prew_up_gen (rr_inst HR) Σ k σ τ. Qed.
+
+(** Substitution, on terms without existential variables: [prew] does
+    not reduce under [tEvar] (no stack reaches there), so [inst σ] and
+    [inst τ] of an existential variable would not be related. *)
+Lemma prew_inst (HR : rew_rules_ok R) (Σ : global_env) σ τ t u :
+  (forall i, prew Σ (σ i) (τ i)) -> noevar t -> prew Σ t u -> prew Σ (inst σ t) (inst τ u).
+Proof. exact: prew_inst_gen (rr_inst HR) Σ σ τ t u. Qed.
+
+Lemma prew_subst (HR : rew_rules_ok R) (Σ : global_env) s s' k t u :
+  All2 (prew Σ) s s' -> noevar t -> prew Σ t u -> prew Σ (subst s k t) (subst s' k u).
+Proof. exact: prew_subst_gen (rr_inst HR) Σ s s' k t u. Qed.
 
 Lemma prew_subst10 (HR : rew_rules_ok R) (Σ : global_env) a a' t u :
   prew Σ a a' -> noevar t -> prew Σ t u -> prew Σ (t {0 := a}) (u {0 := a'}).
@@ -499,7 +511,7 @@ Proof.
   move=> a hm; rw /unfold_fix; case E: (nth_error mfix idx) => [d|] //= [<- <-].
   have [d' [-> [_ [hb [_ er]]]]] := All2_nth_error_Some _ _ a E.
   eexists; split; first by rw er.
-  have hd : noevar (dbody d) by move: (forallb_nth_error_some _ _ _ _ hm E) => /andP[].
+  have hd : noevar (dbody d) by move: (nth_error_forallb E hm) => /andP[].
   apply: (prew_subst HR) => //.
   rw /fix_subst (All2_length a).
   by apply: prew_fix_subst_aux => i; constructor.
@@ -514,7 +526,7 @@ Proof.
   move=> a hm; rw /unfold_cofix; case E: (nth_error mfix idx) => [d|] //= [<- <-].
   have [d' [-> [_ [hb [_ er]]]]] := All2_nth_error_Some _ _ a E.
   eexists; split; first by rw er.
-  have hd : noevar (dbody d) by move: (forallb_nth_error_some _ _ _ _ hm E) => /andP[].
+  have hd : noevar (dbody d) by move: (nth_error_forallb E hm) => /andP[].
   apply: (prew_subst HR) => //.
   rw /cofix_subst (All2_length a).
   elim: #|mfix'| => [|n ih] /=; constructor => //; exact: prew_cofix.

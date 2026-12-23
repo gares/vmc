@@ -120,11 +120,14 @@
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
+  PCUICSigmaCalculus PCUICSize.
 From Corelib Require Import PrimInt63.
-From VMC.Spec Require Import PrimOps PrimRed.
+From VMC.Spec Require Import PrimOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 (** ** Constructor tags ([mind_reloc_tbl], kernel/indtypes.ml)
@@ -153,13 +156,6 @@ Definition cstr_arities (oib : one_inductive_body) : list nat :=
   map cstr_arity (ind_ctors oib).
 
 (** ** Helpers *)
-
-Fixpoint opt_list {A} (l : list (option A)) : option (list A) :=
-  match l with
-  | [] => Some []
-  | Some x :: l => match opt_list l with Some l => Some (x :: l) | None => None end
-  | None :: _ => None
-  end.
 
 Definition is_assumption_context (Γ : context) : bool :=
   forallb (fun d => match decl_body d with None => true | Some _ => false end) Γ.
@@ -211,7 +207,7 @@ Definition lambda_of_construct (ind : inductive) (c : nat)
     let npars := ind_npars mib in
     let tag := ctor_tag (cstr_arities oib) c in
     if npars <? #|largs| then
-      match opt_list (skipn npars largs) with
+      match map_option_out (skipn npars largs) with
       | Some args => makeblock tag 0 (cstr_arity cdecl) args
       | None => None
       end
@@ -297,11 +293,11 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
   match u with
   | [] =>
     match pt_op kn with
-    | Some op => option_map (lambda_of_prim kn op) (opt_list largs)
+    | Some op => option_map (lambda_of_prim kn op) (map_option_out largs)
     | None =>
     match get_alias #|declarations Σ| kn with
     | Some (kn', mask) =>
-      match opt_list (mask_args mask largs) with
+      match map_option_out (mask_args mask largs) with
       | Some las => Some (mkLapp (Lconst kn') las)
       | None => None
       end
@@ -339,12 +335,7 @@ Definition cofix_eta_ok (d : def term) : bool :=
 
 (** ** [Reduction.eta_expand], syntactically
 
-    [rels n] = [[tRel (n-1); ...; tRel 0]]: [eta_args]. *)
-Fixpoint rels (n : nat) : list term :=
-  match n with
-  | 0 => []
-  | S n => tRel n :: rels n
-  end.
+    [rels n] = [[tRel (n-1); ...; tRel 0]] (Spec/ConvEta.v): [eta_args]. *)
 
 (** The binder names of the leading products of [T], and the abstraction
     of [body] over them ([it_mkLambda_or_LetIn body ctxt], [ctxt] being
@@ -372,6 +363,119 @@ Fixpoint eta_expand_syn (T t : term) : term :=
   | _, _ => eta_prod T t
   end.
 
+(** ** Facts on the shapes of types *)
+
+Lemma lam_arity_lift n k t : lam_arity (lift n k t) = lam_arity t.
+Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
+
+Lemma prod_arity_lift n k t : prod_arity (lift n k t) = prod_arity t.
+Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
+
+Lemma prod_names_lift n k t : prod_names (lift n k t) = prod_names t.
+Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
+
+Lemma length_prod_names t : #|prod_names t| = prod_arity t.
+Proof. by elim: t => //= na A _ b ->. Qed.
+
+Lemma is_ind_app_lift n k t : is_ind_app (lift n k t) = is_ind_app t.
+Proof. by elim: t k => //= m k; case: (_ <=? _). Qed.
+
+Lemma prod_ind_lift n k t : prod_ind (lift n k t) = prod_ind t.
+Proof.
+  elim: t k => //=;
+    try solve [by move=> m k; case: (_ <=? _) | by move=> *; exact: is_ind_app_lift].
+Qed.
+
+Lemma prod_arity_size T : prod_arity T + prod_arity T < size T.
+Proof.
+elim: T; try (by move=> *; exact: size_pos).
+by move=> na A _ B IH /=; have := size_pos A; lia.
+Qed.
+
+Lemma prod_lams_0 T X : prod_arity T = 0 -> prod_lams T X = X.
+Proof. by case: T. Qed.
+
+(** One product at a time. *)
+Lemma eta_prod_S na A B t :
+  eta_prod (tProd na A B) t = tLambda na A (eta_prod B (tApp (lift0 1 t) (tRel 0))).
+Proof.
+rw /eta_prod /=; case E: (prod_arity B) => [|d]; first by rw prod_lams_0.
+rw /= (simpl_lift t 1 0 (S d) 0); try lia.
+by rw Nat.add_0_r (_ : S d + 1 = S (S d)); first lia.
+Qed.
+
+Lemma eta_prod_0 T t : prod_arity T = 0 -> eta_prod T t = t.
+Proof. by rw /eta_prod => ->. Qed.
+
+Lemma is_ind_app_mkApps t : is_ind_app t -> exists i u args, t = mkApps (tInd i u) args.
+Proof.
+  elim: t => //= [f IH a _ /IH [i [u [args ->]]]|i u _].
+  - by exists i, u, (args ++ [a]); rw mkApps_app.
+  - by exists i, u, [].
+Qed.
+
+Lemma is_ind_app_mkApps_tInd i u args : is_ind_app (mkApps (tInd i u) args).
+Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
+
+Lemma prod_ind_ind_app T : prod_ind T -> is_ind_app T -> prod_arity T = 0.
+Proof. by case: T. Qed.
+
+(** An applied constant (a primitive type) is not a product ending in an
+    applied inductive type. *)
+Lemma is_ind_app_const k u args : is_ind_app (mkApps (tConst k u) args) = false.
+Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
+
+Lemma prod_ind_const k u args : prod_ind (mkApps (tConst k u) args) = false.
+Proof. by induction args as [|a args _] using rev_ind => //; rw mkApps_app /= is_ind_app_const. Qed.
+
+(** A type that is a sequence of products ending in an applied inductive
+    type keeps this shape, and its number of products, under
+    instantiation: so does the [rarg] condition of a cofixpoint. *)
+Lemma is_ind_app_inst σ t : is_ind_app t -> is_ind_app (inst σ t).
+Proof. by elim: t => //= t IH u _; exact: IH. Qed.
+
+Lemma prod_ind_inst σ t : prod_ind t -> prod_ind (inst σ t).
+Proof.
+elim: t σ => //=.
+- by move=> na A _ B IH σ; exact: IH.
+- by move=> t _ u _ σ; exact: is_ind_app_inst.
+Qed.
+
+Lemma prod_arity_inst σ t : prod_ind t -> prod_arity (inst σ t) = prod_arity t.
+Proof. by elim: t σ => //= na A _ B IH σ /IH ->. Qed.
+
+(** The expansion along a type of the fragment commutes with
+    instantiation. *)
+Lemma eta_prod_inst T : forall σ t, prod_ind T ->
+  inst σ (eta_prod T t) = eta_prod (inst σ T) (inst σ t).
+Proof.
+elim: T; try (by move=> * /=; rw !eta_prod_0 // prod_arity_inst).
+move=> na A _ B IHB σ t Hp; rw /= in Hp.
+rw eta_prod_S [inst σ (tLambda _ _ _)]/= [inst σ (tProd _ _ _)]/= eta_prod_S IHB //.
+by rw /= (inst_up 1 σ (lift0 1 t)) -liftn_inst /up.
+Qed.
+
+(** The type of a cofixpoint of the fragment keeps its shape and its
+    number of products under substitution. *)
+Lemma prod_ind_subst σ T : prod_ind T -> prod_ind (subst σ 0 T).
+Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_ind_inst. Qed.
+
+Lemma prod_arity_subst σ T : prod_ind T -> prod_arity (subst σ 0 T) = prod_arity T.
+Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_arity_inst. Qed.
+
+Lemma prod_ind_split T : prod_ind T ->
+  exists Δ ind u args, T = it_mkProd_or_LetIn Δ (mkApps (tInd ind u) args) /\
+    context_assumptions Δ = prod_arity T.
+Proof.
+elim: T => //=.
+- move=> na A _ B IH /IH [Δ [ind [u [args [-> E]]]]].
+  exists (Δ ++ [vass na A]), ind, u, args; split; first by rw it_mkProd_or_LetIn_app.
+  by rw context_assumptions_app /= E; lia.
+- move=> f _ a _ H; have [i [u [args E]]] := is_ind_app_mkApps (tApp f a) H.
+  by exists [], i, u, args.
+- by move=> ind u _; exists [], ind, u, [].
+Qed.
+
 (** The translation of [eta_expand_syn T t], given the translation [rec]
     of the subterms of [t] ([lambda_of_term] is structural, and the
     expanded term is not a subterm). [spine_eta_gen n f largs] is the
@@ -388,7 +492,7 @@ Fixpoint spine_eta_gen (n : nat) (f : term) (largs : list (option lambda)) : opt
   | tConstruct ind c _ => lambda_of_construct ind c largs
   | tConst kn u => lambda_of_const kn u largs
   | _ =>
-    match rec f, opt_list largs with
+    match rec f, map_option_out largs with
     | Some lf, Some las => Some (Lapp (liftL n 0 lf) las)
     | _, _ => None
     end
@@ -444,7 +548,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
       | tConstruct ind c _ => lambda_of_construct ind c largs
       | tConst kn u => lambda_of_const kn u largs
       | _ =>
-        match lambda_of_term f, opt_list largs with
+        match lambda_of_term f, map_option_out largs with
         | Some lf, Some las => Some (Lapp lf las)
         | _, _ => None
         end
@@ -522,7 +626,7 @@ Fixpoint lambda_of_spine (f : term) (largs : list (option lambda)) : option lamb
   | tConstruct ind c _ => lambda_of_construct Σ ind c largs
   | tConst kn u => lambda_of_const Σ CT kn u largs
   | _ =>
-    match lot f, opt_list largs with
+    match lot f, map_option_out largs with
     | Some lf, Some las => Some (Lapp lf las)
     | _, _ => None
     end
@@ -532,6 +636,9 @@ Lemma lot_tApp f a : lot (tApp f a) = lambda_of_spine f [lot a].
 Proof.
   rw /=; move: [lot a]; elim: f => //= g IHg b _ l; exact: IHg.
 Qed.
+
+Lemma map_lot_rels n : map lot (rels n) = map Some (Lrels n).
+Proof. by elim: n => //= n ->. Qed.
 
 (** The translation of the functions of a block of fixpoints. *)
 Fixpoint lambda_of_fixdefs (ds : list (def term)) : option (list lfixdef) :=
@@ -630,7 +737,7 @@ Qed.
 Lemma lot_mkApps_other h args :
   ~~ isApp h -> ~~ isConstruct h -> ~~ isConst h -> args <> [] ->
   lot (mkApps h args) =
-  match lot h, opt_list (map lot args) with
+  match lot h, map_option_out (map lot args) with
   | Some lf, Some las => Some (Lapp lf las)
   | _, _ => None
   end.
@@ -642,18 +749,6 @@ End Unfold.
 
 Definition isLlam (l : lambda) : bool :=
   match l with Llam _ _ => true | _ => false end.
-
-Lemma opt_list_map_Forall2 {A B} (f : A -> option B) l l' :
-  opt_list (map f l) = Some l' -> Forall2 (fun a b => f a = Some b) l l'.
-Proof.
-  elim: l l' => [|a l IH] l' /=; first by case=> <-.
-  case E: (f a) => [b|] //; case E': (opt_list _) => [l''|] // [<-].
-  constructor => //; exact: IH.
-Qed.
-
-Lemma Forall2_opt_list_map {A B} (f : A -> option B) l l' :
-  Forall2 (fun a b => f a = Some b) l l' -> opt_list (map f l) = Some l'.
-Proof. by elim=> //= a b l1 l2 -> _ ->. Qed.
 
 Lemma expand_constructor_eq tag k a :
   0 < k + a ->
@@ -740,17 +835,8 @@ Inductive lot_spec : term -> lambda -> Prop :=
 | ls_const kn args kn' mask las :
     pt_op kn = None ->
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
-    opt_list (mask_args mask (map lot args)) = Some las ->
+    map_option_out (mask_args mask (map lot args)) = Some las ->
     lot_spec (mkApps (tConst kn []) args) (mkLapp (Lconst kn') las).
-
-Lemma lookup_constructor_inductive ind c mib oib cdecl :
-  lookup_constructor Σ ind c = Some (mib, oib, cdecl) ->
-  lookup_inductive Σ ind = Some (mib, oib) /\ nth_error (ind_ctors oib) c = Some cdecl.
-Proof.
-  rw /lookup_constructor /lookup_constructor_gen /lookup_inductive.
-  case: (lookup_inductive_gen _ ind) => [[mib' oib']|] //.
-  case E: nth_error => [cd|] // [? ? ?]; subst; by rw E.
-Qed.
 
 Lemma lot_construct_spec ind c u args l :
   lambda_of_construct Σ ind c (map lot args) = Some l ->
@@ -760,7 +846,7 @@ Proof.
   case E: (lookup_constructor Σ ind c) => [[[mib oib] cdecl]|] //.
   have Hi : ctor_info ind c mib oib cdecl (ctor_tag (cstr_arities oib) c) by [].
   rw length_map; case: Nat.ltb_spec => Hlt.
-  - rw -map_skipn; case Eo: (opt_list _) => [las|] // .
+  - rw -map_skipn; case Eo: (map_option_out _) => [las|] // .
     have Hl := opt_list_map_Forall2 _ _ _ Eo.
     have Hlen : #|las| = #|args| - ind_npars mib.
       by rw -(Forall2_length Hl) length_skipn.
@@ -833,15 +919,15 @@ Proof.
   - case Hk: (isConst h).
     { case: h Hh Hk => // kn u _ _; rw lot_mkApps_const /lambda_of_const.
       case: u => //; case Ep: (pt_op kn) => [op|].
-      * case E: (opt_list _) => [las|] // [<-].
+      * case E: (map_option_out _) => [las|] // [<-].
         by apply: ls_prim => //; apply: opt_list_map_Forall2.
       * case E: (get_alias _ _ _) => [[kn' mask]|] //.
-        by case E': (opt_list _) => // [las] [<-]; exact: ls_const Ep E E'. }
+        by case E': (map_option_out _) => // [las] [<-]; exact: ls_const Ep E E'. }
     case Hc: (isConstruct h).
     + case: h Hh Hc Hk => // ind c u _ _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.
     + rw lot_mkApps_other //; first (by rw Hc); first by rw Hk.
-      case Eh: (lot h) => [lf|] //; case Eo: (opt_list _) => [las|] // [<-].
+      case Eh: (lot h) => [lf|] //; case Eo: (map_option_out _) => [las|] // [<-].
       apply: ls_app => //; first (by rw Hc); first by rw Hk.
       exact: opt_list_map_Forall2.
 Qed.
@@ -860,10 +946,6 @@ Proof. by rw /ctor_tag /=; case: (nth c ars 0 =? 0); case: (a =? 0). Qed.
 Lemma ctor_tag_block ars c :
   nth c ars 0 <> 0 -> ctor_tag ars c = S (ctor_tag ars c - 1).
 Proof. by rw /ctor_tag; case: Nat.eqb_spec => //= _ _; lia. Qed.
-
-Lemma nth_map_arity ctors c cdecl :
-  nth_error ctors c = Some cdecl -> nth c (map cstr_arity ctors) 0 = cstr_arity cdecl.
-Proof. by move=> H; apply: nth_error_nth; rw nth_error_map H. Qed.
 
 Lemma branches_const ctors brs lbs cs bs c cdecl :
   lambda_of_branches ctors brs lbs = Some (cs, bs) ->

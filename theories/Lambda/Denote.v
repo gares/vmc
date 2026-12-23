@@ -92,8 +92,12 @@ From VMC.Lambda Require Import Syntax Translate Eval Otr OtrInst Ctable Canonica
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 From MetaRocq.PCUIC Require Import PCUICPosition.
+From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Spec Require RewTypingInv.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
+From VMC.Util Require Arith.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -169,14 +173,6 @@ End Denotation.
 
 (** ** Substitution lemmas *)
 
-Lemma subst_rels ts σ : map (subst (List.rev ts ++ σ) 0) (rels #|ts|) = ts.
-Proof.
-  elim: ts σ => //= t ts IH σ.
-  rw -app_assoc IH /= Nat.sub_0_r nth_error_app2; first by rw List.length_rev.
-  rw List.length_rev Nat.sub_diag /=.
-  by rw lift0_p.
-Qed.
-
 Lemma subst_lift_app ts σ x :
   subst (List.rev ts ++ σ) 0 (lift0 #|ts| x) = subst σ 0 x.
 Proof.
@@ -205,10 +201,7 @@ Section Lot.
 Context (Σ : global_env) (CT : ctable).
 Local Abbreviation lot := (lambda_of_term Σ CT).
 
-Lemma map_lot_rels n : map lot (rels n) = map Some (Lrels n).
-Proof. by elim: n => //= n ->. Qed.
-
-Lemma opt_list_map_Some {A} (l : list A) : opt_list (map Some l) = Some l.
+Lemma opt_list_map_Some {A} (l : list A) : map_option_out (map Some l) = Some l.
 Proof. by elim: l => //= a l ->. Qed.
 
 Lemma lot_ctor_full ind c u mib oib cdecl tag args :
@@ -284,12 +277,6 @@ case: ifP => // _; case E: (lambda_of_branches _ _ _) => [[cs' bs']|] //.
 have H := IH _ _ _ _ E.
 case: (cstr_arity cd =? 0) => -[<- <-]; constructor; rw /=; auto.
 all: by elim: H => [|x l Hx _ IHl]; constructor => //=; case: Hx; auto.
-Qed.
-
-Lemma Forall2_map_Some {A B} (f : A -> option B) l l' :
-  map f l = map Some l' -> Forall2 (fun a b => f a = Some b) l l'.
-Proof.
-elim: l l' => [|a l IH] [|b l'] //= [E1 E2]; constructor => //; exact: IH.
 Qed.
 
 (** [lambda_of_term] gives code for the term it translates: [lot_otr], in
@@ -519,21 +506,11 @@ Qed.
 
 (** ** Fixpoints *)
 
-(** The first [n] elements of related lists are related. *)
-Lemma Forall2_firstn {A B} (R : A -> B -> Prop) n l l' :
-  Forall2 R l l' -> Forall2 R (firstn n l) (firstn n l').
-Proof.
-move=> H; elim: H n => [|x y l1 l2 Hxy _ IH] [|n] /=; constructor => //; exact: IH.
-Qed.
-
-Lemma isConstruct_app_ctor ind c u l : isConstruct_app (mkApps (tConstruct ind c u) l).
-Proof. by rw /isConstruct_app decompose_app_mkApps. Qed.
-
 (** The term a constructor value denotes is a constructor application,
     or an integer literal (an immediate also denotes its literal). *)
 Lemma denote_ctor_term Σ v t :
   denote Σ v t -> is_ctor_value v -> isConstruct_app t \/ exists n, t = tInt n.
-Proof. by case=> //= *; [left; apply: isConstruct_app_ctor..|right; eexists]. Qed.
+Proof. by case=> //= *; [left; apply: isConstruct_app_mkApps_construct..|right; eexists]. Qed.
 
 (** The functions of a block of fixpoints denote the functions of the
     substituted block. *)
@@ -629,7 +606,7 @@ Definition dargs (D : nat -> bool) (vs : list value) (ts : list term) : Prop :=
 Lemma dargs_Forall2 vs ts : Forall2 denote vs ts -> dargs (fun _ => false) vs ts.
 Proof.
 move=> H; split; first exact: Forall2_length H.
-by move=> i v t Hv Ht; exact: Forall2_nth2 H Hv Ht.
+by move=> i v t Hv Ht; exact: Forall2_nth_error H Hv Ht.
 Qed.
 
 Lemma dargs_nodead D vs ts : dargs D vs ts -> (forall i, i < #|vs| -> D i = false) ->
@@ -689,12 +666,9 @@ Qed.
 Definition junk_sub (D : nat -> bool) (k : nat) (ts : list term) (w : nat) (j : nat) : term :=
   if (j <? k) && D (k - 1 - j) then lift0 w (nth (k - 1 - j) ts (tRel 0)) else tRel j.
 
-Lemma nth_of_error {A} (l : list A) n x d : nth_error l n = Some x -> nth n l d = x.
-Proof. by elim: l n => [|a l IH] [|n] //=; [case|exact: IH]. Qed.
-
 Lemma inst_lift0_consn_ids l u : inst (l ⋅n ids) (lift0 #|l| u) = u.
 Proof.
-rw lift0_inst inst_assoc (inst_ext _ ids) ?subst_ids //.
+rw PCUICInstConv.lift0_inst inst_assoc (inst_ext _ ids) ?subst_ids //.
 exact: subst_consn_shiftn.
 Qed.
 
@@ -717,7 +691,7 @@ case: (Nat.ltb_spec j k) => Hj /=.
   have [t Et] : exists t, nth_error ts (k - 1 - j) = Some t.
     by case E: (nth_error ts (k - 1 - j)) => [t|]; [exists t|move/nth_error_None: E; lia].
   case ED: (D (k - 1 - j)) => /=.
-  + rw -Hl inst_lift0_consn_ids (nth_of_error _ _ _ _ Et) /subst_consn.
+  + rw -Hl inst_lift0_consn_ids (nth_error_nth _ _ _ Et) /subst_consn.
     by rw nth_error_app1 ?List.length_rev ?Hk // Hn Et.
   + rw /subst_consn !nth_error_app1 ?List.length_rev ?length_dsubst ?Hk //.
     by rw Hnd Hn nth_error_dsubst Et /= ED.
@@ -779,7 +753,7 @@ have <- : subst (List.rev (dsubst D d ts) ++ σ0) 0 (inst σX Y) = mkApps (subst
 apply: den_clos; first by apply: Forall2_app => //; apply: Forall2_rev; exact: dargs_denote Hd Hdd.
 - lia.
 - apply: lam_like_inst; exact: lam_like_rels.
-- rw mkApps_lift_inst /Y mkApps_lift_rels; first lia.
+- rw mkApps_lift_inst /Y mkApps_lift_rels_add; first lia.
   apply: otr_inst_occ (idp_up _ _ _ (junk_sub_idp D k ts (k + #|σ0|))) _ Hb => j Hj.
   rw /shiftP; case: (Nat.ltb_spec j (n - k)) => Hjk; [by left|right].
   apply/negP => /andP [/Nat.ltb_spec0 Hjn HDj].
@@ -881,11 +855,8 @@ Qed.
 Lemma margs_of_Forall2 Σ m args las : Forall2 (otr Σ) args las -> margs Σ m args las.
 Proof.
 move=> H; split; first exact: Forall2_length H.
-by move=> i a l Ha Hl; left; exact: Forall2_nth2 H Ha Hl.
+by move=> i a l Ha Hl; left; exact: Forall2_nth_error H Ha Hl.
 Qed.
-
-Lemma mask_keep_nil i : mask_keep [] i = true.
-Proof. by case: i. Qed.
 
 (** The code of an application: an application, or a masked application
     of a constant. *)
@@ -926,9 +897,6 @@ Proof.
   elim=> [|x y l l' [Hxy] _ [IH]]; constructor; by constructor.
 Qed.
 
-Lemma All2_red_refl ts : All2 (red Σ Γ) ts ts.
-Proof. by elim: ts => [|t ts IH]; constructor => //; apply: refl_red. Qed.
-
 Lemma ctor_info_inductive ind c mib oib cdecl tag :
   ctor_info Σ ind c mib oib cdecl tag ->
   lookup_inductive Σ ind = Some (mib, oib) /\ nth_error (ind_ctors oib) c = Some cdecl /\
@@ -941,14 +909,14 @@ Proof. by move=> [/lookup_constructor_inductive [-> ->] ->]. Qed.
 Lemma ctor_tag_int_tag ars c :
   (Z.of_nat #|ars| < 2 ^ 62)%Z -> int_tag (tag_int (ctor_tag ars c)) = ctor_tag ars c.
 Proof using.
-move=> h; apply: int_tag_tag_int; apply: lt_2_62_wB.
+move=> h; apply: int_tag_tag_int; apply: Util.Arith.lt_2_62_wB.
 by have := ctor_tag_le ars c; lia.
 Qed.
 
 Lemma ctor_info_int_tag ind c mib oib cdecl tag :
   ctor_info Σ ind c mib oib cdecl tag -> int_tag (tag_int tag) = tag.
 Proof using CB.
-by move=> /ctor_info_bounded h; apply: int_tag_tag_int; apply: lt_2_62_wB.
+by move=> /ctor_info_bounded h; apply: int_tag_tag_int; apply: Util.Arith.lt_2_62_wB.
 Qed.
 
 (** A substitutive reduction step of the source keeps it well typed. *)
@@ -963,14 +931,6 @@ Qed.
 Lemma red_sq_trans a b c :
   ∥ Σ ;;; Γ |- a ⇝* b ∥ -> ∥ Σ ;;; Γ |- b ⇝* c ∥ -> ∥ Σ ;;; Γ |- a ⇝* c ∥.
 Proof. by move=> [H1] [H2]; constructor; apply: red_trans H1 H2. Qed.
-
-Lemma nth_error_Forall2_l {A B} (R : A -> B -> Prop) l l' n a :
-  Forall2 R l l' -> nth_error l n = Some a -> exists b, nth_error l' n = Some b /\ R a b.
-Proof.
-move=> H; elim: H n => [|x y l1 l2 Hxy _ IH] [|n] //=.
-- by move=> [<-]; exists y.
-- exact: IH.
-Qed.
 
 (** Unfolding a fixpoint applied to a constructor in its recursive
     argument ([red_fix]): the term it denotes reduces to the body of the
@@ -1052,64 +1012,26 @@ Qed.
     The facts of Spec/PrimRed.v about [⇝p*], in the squashed form the
     soundness statement uses. *)
 
-Lemma sq_redp {a b} : ∥ Σ ;;; Γ |- a ⇝* b ∥ -> ∥ Σ ;;; Γ |- a ⇝p* b ∥.
-Proof. by move=> [H]; constructor; apply: red_redp. Qed.
-
-Lemma sq_red1p {a b} : red1 Σ Γ a b -> ∥ Σ ;;; Γ |- a ⇝p* b ∥.
-Proof. by move=> H; apply: sq_redp; constructor; apply: red1_red. Qed.
-
-Lemma sq_redp_refl t : ∥ Σ ;;; Γ |- t ⇝p* t ∥.
-Proof. by constructor; apply: redp_refl. Qed.
-
-Lemma redp_sq_trans {a b c} :
-  ∥ Σ ;;; Γ |- a ⇝p* b ∥ -> ∥ Σ ;;; Γ |- b ⇝p* c ∥ -> ∥ Σ ;;; Γ |- a ⇝p* c ∥.
-Proof. by move=> [H1] [H2]; constructor; apply: redp_trans H1 H2. Qed.
+Local Abbreviation sq_redp := (sq_redp Σ Γ).
+Local Abbreviation sq_red1p := (sq_red1p Σ Γ).
+Local Abbreviation sq_redp_refl := (sq_redp_refl Σ Γ).
+Local Abbreviation redp_sq_trans := (redp_sq_trans Σ Γ).
+Local Abbreviation redp_fill := (redp_fill Σ Γ).
+Local Abbreviation redp_case_c_sq := (redp_case_c_sq Σ Γ).
+Local Abbreviation redp_proj_c_sq := (redp_proj_c_sq Σ Γ).
+Local Abbreviation redp_prod_l := (redp_prod_l Σ Γ).
+Local Abbreviation redp_mkApps_sq := (redp_mkApps_sq Σ Γ).
+Local Abbreviation Forall2_sq_redp_refl := (Forall2_sq_redp_refl Σ Γ).
+Local Abbreviation redp_mkApps_f_sq := (redp_mkApps_f_sq Σ Γ).
 
 (** Subject reduction for [⇝p*] ([RewMeta.welltyped_x_redp]). *)
-Lemma wt_redp {t u} : wt t -> ∥ Σ ;;; Γ |- t ⇝p* u ∥ -> wt u.
+Lemma wt_redp_sq {t u} : wt t -> ∥ Σ ;;; Γ |- t ⇝p* u ∥ -> wt u.
 Proof. by move=> H Hr; exact: (welltyped_x_redp Σ HPT Γ t u H Hr). Qed.
 
 Lemma sred_wtp σ t t1 :
   sred Σ t t1 -> wt (subst σ 0 t) ->
   wt (subst σ 0 t1) /\ ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* subst σ 0 t1 ∥.
 Proof. by move=> Hs Hwt; have [H1 H2] := sred_wt _ _ _ Hs Hwt; split => //; apply: sq_redp. Qed.
-
-(** Congruence under one context entry that binds no variable. *)
-Lemma redp_fill se t u :
-  stack_entry_context se = [] ->
-  ∥ Σ ;;; Γ |- t ⇝p* u ∥ -> ∥ Σ ;;; Γ |- fill_hole t se ⇝p* fill_hole u se ∥.
-Proof.
-move=> Hse [H]; constructor.
-have := redp_ctx Σ Γ [se] t u; rw /stack_context /= Hse /=; apply; exact: H.
-Qed.
-
-Lemma redp_case_c ci p c c' brs :
-  ∥ Σ ;;; Γ |- c ⇝p* c' ∥ -> ∥ Σ ;;; Γ |- tCase ci p c brs ⇝p* tCase ci p c' brs ∥.
-Proof. exact: (redp_fill (Case_discr ci p brs)). Qed.
-
-Lemma redp_proj_c p c c' :
-  ∥ Σ ;;; Γ |- c ⇝p* c' ∥ -> ∥ Σ ;;; Γ |- tProj p c ⇝p* tProj p c' ∥.
-Proof. exact: (redp_fill (Proj p)). Qed.
-
-Lemma redp_prod_l na A A' B :
-  ∥ Σ ;;; Γ |- A ⇝p* A' ∥ -> ∥ Σ ;;; Γ |- tProd na A B ⇝p* tProd na A' B ∥.
-Proof. exact: (redp_fill (Prod_l na B)). Qed.
-
-Lemma redp_mkApps f f' l l' :
-  ∥ Σ ;;; Γ |- f ⇝p* f' ∥ -> Forall2 (fun a a' => ∥ Σ ;;; Γ |- a ⇝p* a' ∥) l l' ->
-  ∥ Σ ;;; Γ |- mkApps f l ⇝p* mkApps f' l' ∥.
-Proof.
-move=> Hf Hl; elim: Hl f f' Hf => {l l'} [|a a' l l' Ha _ IH] f f' Hf //=.
-apply: IH; apply: redp_sq_trans (redp_fill (App_l a) _ _ erefl Hf) _.
-exact: (redp_fill (App_r f') _ _ erefl Ha).
-Qed.
-
-Lemma Forall2_sq_redp_refl l : Forall2 (fun a a' => ∥ Σ ;;; Γ |- a ⇝p* a' ∥) l l.
-Proof. by elim: l => [|a l IH]; constructor => //; apply: sq_redp_refl. Qed.
-
-Lemma redp_mkApps_f l {f f'} :
-  ∥ Σ ;;; Γ |- f ⇝p* f' ∥ -> ∥ Σ ;;; Γ |- mkApps f l ⇝p* mkApps f' l ∥.
-Proof. by move=> H; apply: redp_mkApps H (Forall2_sq_redp_refl l). Qed.
 
 (** The evaluation of an [Llet], on the term: the bound subterm reduces
     to [a'] (its value), which replaces the variable in the rest; nothing
@@ -1123,13 +1045,13 @@ Proof using wfΣ HPT SR.
   have Hls l : map (subst (a' :: σ) 0) (map (lift0 1) l) = map (subst σ 0) l.
     by rw map_map; apply: map_ext.
   suff Hr : ∥ @redp PT Σ Γ (subst σ 0 t) (subst (a' :: σ) 0 u) ∥.
-    by split => //; exact: wt_redp Hwt Hr.
+    by split => //; exact: wt_redp_sq Hwt Hr.
   case: Hsp Ha {Hwt} => {t a u} [h pre a post|na a A b args] Ha.
   - rw /letbody !subst_mkApps !map_app /= Hl lift0_p !Hls.
-    apply: redp_mkApps; first exact: sq_redp_refl.
+    apply: redp_mkApps_sq; first exact: sq_redp_refl.
     apply: Forall2_app; first exact: Forall2_sq_redp_refl.
     by constructor; [exact: Ha | exact: Forall2_sq_redp_refl].
-  - rw !subst_mkApps Hls; apply: redp_mkApps_f; rw /=.
+  - rw !subst_mkApps Hls; apply: redp_mkApps_f_sq; rw /=.
     apply: redp_sq_trans (redp_fill (LetIn_bd na (subst σ 0 A) (subst σ 1 b)) _ _ erefl Ha) _.
     have -> : subst (a' :: σ) 0 b = subst10 a' (subst σ 1 b) by exact: (subst_app_simpl [a'] σ 0 b).
     by apply: sq_red1p; exact: red_zeta.
@@ -1248,9 +1170,6 @@ have Eop : (cst_type cb)@[[]] = Nat.iter (PrimOps.prim_arity op) (tProd na (tCon
 rw Eop -Hlen in Hsp'.
 exact: prim_spine_args _ _ _ _ _ _ _ (ex_intro _ kn (ex_intro _ op Hop)) Hk hRk Hsp' Hr Hd.
 Qed.
-
-Lemma nth_zeros c l : Forall (fun a => a = 0) l -> nth c l 0 = 0.
-Proof. by move=> H; elim: H c => [|a l' -> _ IH] [|c] //=; case: c. Qed.
 
 Lemma count_const_zeros c l :
   Forall (fun a => a = 0) l -> c <= #|l| -> count_const (firstn c l) = c.
@@ -1410,10 +1329,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [ts' [D [Hargs [Hvs HD]]]] := IHargs _ _ _ Eargs Hρ Hwargs.
     have [tf [Hf Hdf]] := IHf _ _ Eh Hρ Hwh.
     have Hred : ∥ Σ ;;; Γ |- subst σ 0 (mkApps h targs) ⇝p* mkApps tf ts' ∥.
-      by rw subst_mkApps; apply: redp_mkApps.
+      by rw subst_mkApps; apply: redp_mkApps_sq.
     have [d HDd] := HDm.
     have [HD1 HD2] := HDd D HD.
-    have [t' [Ht' Hd]] := IHapp _ _ _ _ Hdf Hvs HD1 HD2 (wt_redp Hwt Hred).
+    have [t' [Ht' Hd]] := IHapp _ _ _ _ Hdf Hvs HD1 HD2 (wt_redp_sq Hwt Hred).
     exists t'; split => //; apply: redp_sq_trans Hr0 _.
     exact: redp_sq_trans Hred Ht'.
   - (* Lint *)
@@ -1433,7 +1352,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     exists (mkApps (tConstruct ind c u) (map (subst σ 0) pars ++ ts')); split.
       apply: redp_sq_trans Hr0 _.
       rw subst_mkApps map_app /=.
-      by apply: redp_mkApps; [apply: sq_redp_refl | apply: Forall2_app => //; apply: Forall2_sq_redp_refl].
+      by apply: redp_mkApps_sq; [apply: sq_redp_refl | apply: Forall2_app => //; apply: Forall2_sq_redp_refl].
     have Hlen : cstr_arity cdecl = #|vs|.
       by rw -Ha -(length_map (subst σ 0) targs) (Forall2_length Hargs) (Forall2_length Hvs).
     apply: den_block; eauto; [by rw length_map | lia].
@@ -1446,8 +1365,8 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [tc [Hc Hdc]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
     have Hred : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: redp_case_c Hc.
-    have Hwc := wt_redp Hwt Hred.
+      exact: redp_case_c_sq Hc.
+    have Hwc := wt_redp_sq Hwt Hred.
     inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | ]; subst; last first.
       by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
     pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
@@ -1457,11 +1376,11 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
     move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
     rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
-    have [t' [Ht' Hd]] := IHb _ _ Eb Hρ (wt_redp Hwc (sq_red1p Hiota)).
+    have [t' [Ht' Hd]] := IHb _ _ Eb Hρ (wt_redp_sq Hwc (sq_red1p Hiota)).
     exists t'; split => //; apply: redp_sq_trans Hr0 _.
     by apply: redp_sq_trans Hred _; apply: redp_sq_trans (sq_red1p Hiota) Ht'.
   - (* Lcase on a block *)
@@ -1473,8 +1392,8 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [tc [Hc Hdc]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
     have Hred : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: redp_case_c Hc.
-    have Hwc := wt_redp Hwt Hred.
+      exact: redp_case_c_sq Hc.
+    have Hwc := wt_redp_sq Hwt Hred.
     inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | ]; subst;
       last by lia.
     pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
@@ -1484,7 +1403,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
       branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
     move: Hnth; rw /= Htag Hbs => -[_ ?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1492,7 +1411,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
                    (map_branches_k (subst σ) id 0 tbrs) ⇝ subst (List.rev ts ++ σ) 0 (bbody br).
       apply: iota_subst => //; last by rw Hnpar.
       by rw Hlen Ha (Forall2_length Hvs).
-    have [t' [Ht' Hd]] := IHb _ _ Eb Hρ' (wt_redp Hwc (sq_red1p Hiota)).
+    have [t' [Ht' Hd]] := IHb _ _ Eb Hρ' (wt_redp_sq Hwc (sq_red1p Hiota)).
     exists t'; split => //; apply: redp_sq_trans Hr0 _.
     by apply: redp_sq_trans Hred _; apply: redp_sq_trans (sq_red1p Hiota) Ht'.
   - (* Lcase on an accumulator *)
@@ -1503,7 +1422,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [Hwt Hr0] := sred_wtp _ _ _ Hs Hwt0.
     have [tc [Hc Hdc]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
     exists (tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs)).
-    split; first by apply: redp_sq_trans Hr0 _; apply: redp_case_c Hc.
+    split; first by apply: redp_sq_trans Hr0 _; apply: redp_case_c_sq Hc.
     apply: (den_accu _ _ [] _ []) => //.
     by apply: da_switch; eauto.
   - (* Lsort *)
@@ -1547,8 +1466,8 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     move=> {}ρ p c tag vs {}v _ IHc Hnth t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0.
     have [Hwt Hr0] := sred_wtp _ _ _ Hs Hwt0.
     have [tc [Hc Hdc]] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt).
-    have Hred : ∥ Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝p* tProj p tc ∥ by apply: redp_proj_c.
-    have Hwc := wt_redp Hwt Hred.
+    have Hred : ∥ Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝p* tProj p tc ∥ by apply: redp_proj_c_sq.
+    have Hwc := wt_redp_sq Hwt Hred.
     inversion Hdc as [| | ind c' u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
                      | vd A ρ' σ' n b na B0 | | | | ]; subst.
     + have [Hind [Hc0 [Hnp _]]] := welltyped_proj_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ _ Hwc Hi.1; subst.
@@ -1564,7 +1483,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [Hwt Hr0] := sred_wtp _ _ _ Hs Hwt0.
     have [tc [Hc Hdc]] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt).
     exists (tProj p tc); split.
-      by apply: redp_sq_trans Hr0 _; apply: redp_proj_c.
+      by apply: redp_sq_trans Hr0 _; apply: redp_proj_c_sq.
     by apply: (den_accu _ _ [] _ []) => //; apply: da_proj.
   - (* Lcofix *)
     move=> {}ρ init defs t σ /otr_Lcofix_inv [mfix [Hs Hd]] Hρ Hwt.
@@ -1580,10 +1499,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [tc0 [Hc0 Hdc0]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
     have Hred0 : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: redp_case_c Hc0.
-    have [tc [Hfc Hdc]] := (IHf _ Hdc0).1 _ _ _ (wt_redp Hwt Hred0).
+      exact: redp_case_c_sq Hc0.
+    have [tc [Hfc Hdc]] := (IHf _ Hdc0).1 _ _ _ (wt_redp_sq Hwt Hred0).
     have Hred := redp_sq_trans Hred0 Hfc.
-    have Hwc := wt_redp Hwt Hred.
+    have Hwc := wt_redp_sq Hwt Hred.
     inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | ]; subst; last first.
       by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
     pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
@@ -1593,11 +1512,11 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
     move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
     rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
-    have [t' [Ht' Hd]] := IHb _ _ Eb Hρ (wt_redp Hwc (sq_red1p Hiota)).
+    have [t' [Ht' Hd]] := IHb _ _ Eb Hρ (wt_redp_sq Hwc (sq_red1p Hiota)).
     exists t'; split => //; apply: redp_sq_trans Hr0 _.
     by apply: redp_sq_trans Hred _; apply: redp_sq_trans (sq_red1p Hiota) Ht'.
   - (* Lcase on a cofixpoint forced to a block *)
@@ -1609,10 +1528,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [tc0 [Hc0 Hdc0]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
     have Hred0 : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: redp_case_c Hc0.
-    have [tc [Hfc Hdc]] := (IHf _ Hdc0).1 _ _ _ (wt_redp Hwt Hred0).
+      exact: redp_case_c_sq Hc0.
+    have [tc [Hfc Hdc]] := (IHf _ Hdc0).1 _ _ _ (wt_redp_sq Hwt Hred0).
     have Hred := redp_sq_trans Hred0 Hfc.
-    have Hwc := wt_redp Hwt Hred.
+    have Hwc := wt_redp_sq Hwt Hred.
     inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | ]; subst;
       last by lia.
     pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
@@ -1622,7 +1541,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
       branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
     move: Hnth; rw /= Htag Hbs => -[_ ?]; subst lb.
     move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := nth_error_Forall2_l _ _ _ _ _ Elbs Hbr.
+    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
     move: Hlb; rw Hlb' => -[?]; subst lb'.
     have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ).
       by apply: Forall2_app => //; apply: Forall2_rev.
@@ -1630,7 +1549,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
                    (map_branches_k (subst σ) id 0 tbrs) ⇝ subst (List.rev ts ++ σ) 0 (bbody br).
       apply: iota_subst => //; last by rw Hnpar.
       by rw Hlen Ha (Forall2_length Hvs).
-    have [t' [Ht' Hd]] := IHb _ _ Eb Hρ' (wt_redp Hwc (sq_red1p Hiota)).
+    have [t' [Ht' Hd]] := IHb _ _ Eb Hρ' (wt_redp_sq Hwc (sq_red1p Hiota)).
     exists t'; split => //; apply: redp_sq_trans Hr0 _.
     by apply: redp_sq_trans Hred _; apply: redp_sq_trans (sq_red1p Hiota) Ht'.
   - (* Lcase on a cofixpoint forced to an accumulator *)
@@ -1642,8 +1561,8 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [tc0 [Hc0 Hdc0]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
     have Hred0 : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
                   tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: redp_case_c Hc0.
-    have [tc [Hfc Hdc]] := (IHf _ Hdc0).1 _ _ _ (wt_redp Hwt Hred0).
+      exact: redp_case_c_sq Hc0.
+    have [tc [Hfc Hdc]] := (IHf _ Hdc0).1 _ _ _ (wt_redp_sq Hwt Hred0).
     have Hred := redp_sq_trans Hred0 Hfc.
     exists (tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs)).
     split; first by apply: redp_sq_trans Hr0 _.
@@ -1653,10 +1572,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     move=> {}ρ p c ρc defs i args tag vs {}v _ IHc _ IHf Hnth t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0.
     have [Hwt Hr0] := sred_wtp _ _ _ Hs Hwt0.
     have [tc1 [Hc1 Hdc1]] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt).
-    have Hred1 : ∥ Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝p* tProj p tc1 ∥ by apply: redp_proj_c.
-    have [tc [Hfc Hdc]] := (IHf _ Hdc1).2 _ (wt_redp Hwt Hred1).
+    have Hred1 : ∥ Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝p* tProj p tc1 ∥ by apply: redp_proj_c_sq.
+    have [tc [Hfc Hdc]] := (IHf _ Hdc1).2 _ (wt_redp_sq Hwt Hred1).
     have Hred := redp_sq_trans Hred1 Hfc.
-    have Hwc := wt_redp Hwt Hred.
+    have Hwc := wt_redp_sq Hwt Hred.
     inversion Hdc as [| | ind c' u pars ? ts mib oib cdecl ? Hi Hp Ha Hpos Hvs
                      | vd A ρ' σ' n b na B0 | | | | ]; subst.
     + have [Hind [Hc0 [Hnp _]]] := welltyped_proj_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ _ Hwc Hi.1; subst.
@@ -1671,8 +1590,8 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     move=> {}ρ p c ρc defs i args a aargs _ IHc _ IHf t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hwt0.
     have [Hwt Hr0] := sred_wtp _ _ _ Hs Hwt0.
     have [tc1 [Hc1 Hdc1]] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt).
-    have Hred1 : ∥ Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝p* tProj p tc1 ∥ by apply: redp_proj_c.
-    have [tc [Hfc Hdc]] := (IHf _ Hdc1).2 _ (wt_redp Hwt Hred1).
+    have Hred1 : ∥ Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝p* tProj p tc1 ∥ by apply: redp_proj_c_sq.
+    have [tc [Hfc Hdc]] := (IHf _ Hdc1).2 _ (wt_redp_sq Hwt Hred1).
     have Hred := redp_sq_trans Hred1 Hfc.
     exists (tProj p tc); split.
       by apply: redp_sq_trans Hr0 _.
@@ -1685,7 +1604,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
       have Hd : red1 Σ Γ (tConst kn []) (subst_instance [] body) by exact: (@red_delta _ _ _ _ _ Hdecl [] Hbody).
       by apply: sq_red1p; move: Hd; rw Hu.
     have Hwb : wt (subst [] 0 body).
-      by rw subst_empty; apply: wt_redp Hwt Hδ.
+      by rw subst_empty; apply: wt_redp_sq Hwt Hδ.
     have [t' [Ht' Hd]] := IHb _ _ Hb (Forall2_nil _) Hwb.
     exists t'; split => //; apply: redp_sq_trans Hr0 _.
     by apply: redp_sq_trans Hδ _; rw subst_empty in Ht'.
@@ -1714,7 +1633,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
       by apply: (prim_res_denote _ (PrimOps.prim_res_kind_of op));
         [exists kn, op | exact: PrimOps.prim_op_eval_kind Hev].
     apply: redp_sq_trans Hr0 _; rw subst_mkApps /=.
-    apply: redp_sq_trans (redp_mkApps _ _ _ _ (sq_redp_refl _) Hargs) _.
+    apply: redp_sq_trans (redp_mkApps_sq _ _ _ _ (sq_redp_refl _) Hargs) _.
     by constructor; apply: prim_step_redp; apply: prim_step_intro Hop Hev.
   - (* Lprim, fallback: the accumulator of the constant applied to the
        arguments *)
@@ -1728,7 +1647,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
       by apply: dargs_nodead Hvs' _ => i _; case ED: (D i) => //; move: (HD i ED); rw mask_keep_nil.
     exists (mkApps (tConst kn []) ts'); split.
       apply: redp_sq_trans Hr0 _; rw subst_mkApps /=.
-      exact: redp_mkApps (sq_redp_refl _) Hargs.
+      exact: redp_mkApps_sq (sq_redp_refl _) Hargs.
     by apply: den_accu => //; apply: da_const.
   - (* no arguments *)
     move=> {}ρ ts σ m [Hlen _] _ _; case: ts Hlen => // _.
@@ -1781,10 +1700,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     rw -EM in Hwt1.
     have [t1 [Ht1 Hd1]] := IHb _ _ HM Hρ' Hwt1.
     rw EM in Ht1.
-    have Hred2 := redp_mkApps_f ts2 Ht1.
+    have Hred2 := redp_mkApps_f_sq ts2 Ht1.
     have [t' [Ht' Hd']] := IHapp _ _ (fun _ => false) d Hd1 (dargs_Forall2 _ _ _ Hvs2)
       (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
-      (wt_redp Hwt Hred2).
+      (wt_redp_sq Hwt Hred2).
     exists t'; split => //; exact: redp_sq_trans Hred2 Ht'.
   - (* application of an accumulator *)
     move=> a args vs Hne t ts D d Hden /dargs_nodead Hvs HD _ _.
@@ -1844,7 +1763,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     + by apply: Forall2_app => //; apply: Forall2_rev.
     + lia.
     + exact: lam_like_rels.
-    + by rw mkApps_lift_rels //; lia.
+    + by rw mkApps_lift_rels_add //; lia.
   - (* unfolding of a fixpoint, with more arguments than its body *)
     move=> {}ρ defs i args vs vs1 vs2 d ids b vr v1 {}v Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2
       _ IHb _ IHapp t ts D d0 Hden /dargs_nodead Hvs HD _ Hwt.
@@ -1862,10 +1781,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     rw -subst_saturate_gen Hn' Hlen1 in Hwt1.
     have [t1 [Ht1 Hd1]] := IHb _ _ Hb Hρ' Hwt1.
     rw -Hlen1 -Hn' subst_saturate_gen in Ht1.
-    have Hred2 := redp_mkApps_f ts2 Ht1.
+    have Hred2 := redp_mkApps_f_sq ts2 Ht1.
     have [t' [Ht' Hd']] := IHapp _ _ (fun _ => false) d0 Hd1 (dargs_Forall2 _ _ _ Hvs2)
       (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
-      (wt_redp Hwt' Hred2).
+      (wt_redp_sq Hwt' Hred2).
     exists t'; split => //; apply: redp_sq_trans (sq_redp Hr) _; rw mkApps_app.
     exact: redp_sq_trans Hred2 Ht'.
   - (* application of a cofixpoint: accumulation *)
@@ -1892,26 +1811,26 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     split => [ci p brs Hwt|p Hwt].
     + have Hstep : Σ ;;; Γ |- tCase ci p (mkApps (tCoFix mfix' i) ts') brs ⇝
                      tCase ci p (mkApps (subst σ' 0 t0) ts') brs by exact: red_cofix_case Hunf.
-      have Hwt1 := wt_redp Hwt (sq_red1p Hstep).
+      have Hwt1 := wt_redp_sq Hwt (sq_red1p Hstep).
       pose proof (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt1) as Hws.
       rw -E in Hws.
       have [t1 [Ht1 Hd1]] := IHb _ _ Hb Hρ' Hws.
       rw E in Ht1.
       have Hred2 : ∥ Σ ;;; Γ |- tCase ci p (mkApps (subst σ' 0 t0) ts') brs ⇝p* tCase ci p t1 brs ∥.
-        exact: redp_case_c Ht1.
-      have [t' [Ht' Hd']] := (IHf _ Hd1).1 _ _ _ (wt_redp Hwt1 Hred2).
+        exact: redp_case_c_sq Ht1.
+      have [t' [Ht' Hd']] := (IHf _ Hd1).1 _ _ _ (wt_redp_sq Hwt1 Hred2).
       exists t'; split => //.
       by apply: redp_sq_trans (sq_red1p Hstep) _; apply: redp_sq_trans Hred2 Ht'.
     + have Hstep : Σ ;;; Γ |- tProj p (mkApps (tCoFix mfix' i) ts') ⇝
                      tProj p (mkApps (subst σ' 0 t0) ts') by exact: red_cofix_proj Hunf.
-      have Hwt1 := wt_redp Hwt (sq_red1p Hstep).
+      have Hwt1 := wt_redp_sq Hwt (sq_red1p Hstep).
       pose proof (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt1) as Hws.
       rw -E in Hws.
       have [t1 [Ht1 Hd1]] := IHb _ _ Hb Hρ' Hws.
       rw E in Ht1.
       have Hred2 : ∥ Σ ;;; Γ |- tProj p (mkApps (subst σ' 0 t0) ts') ⇝p* tProj p t1 ∥.
-        exact: redp_proj_c Ht1.
-      have [t' [Ht' Hd']] := (IHf _ Hd1).2 _ (wt_redp Hwt1 Hred2).
+        exact: redp_proj_c_sq Ht1.
+      have [t' [Ht' Hd']] := (IHf _ Hd1).2 _ (wt_redp_sq Hwt1 Hred2).
       exists t'; split => //.
       by apply: redp_sq_trans (sq_red1p Hstep) _; apply: redp_sq_trans Hred2 Ht'.
 Qed.

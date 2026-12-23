@@ -90,9 +90,6 @@ Qed.
 
 (** ** Reading accumulators *)
 
-Lemma noslot_not' v : ~ slot noslot v.
-Proof. by move=> [? [_ []]]. Qed.
-
 (** Inversions of the representation of a block and of a payload. *)
 Lemma rrepr_block (R : rside) X h t vs b :
   rrepr R X h (Values.Vblock t vs) (Model.WPtr b) ->

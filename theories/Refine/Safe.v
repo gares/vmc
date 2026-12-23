@@ -47,13 +47,6 @@ Local Open Scope Z_scope.
     opcodes of the loop ([Loop.loop_ops]) are those with an L3 handler. *)
 Abbreviation vm_safe_full := Loop.vm_safe_full.
 
-Lemma handler_full_op prog acc gdp op σ σ' : handler_full prog acc gdp op σ σ' → op ∈ Loop.loop_ops.
-Proof.
-  rw /Loop.loop_ops. case=> [[H|H]|H]; inversion H; subst;
-    repeat match goal with Hm : (_, _) ∈ _ |- _ => mem_inv Hm end;
-    repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
-Qed.
-
 (** The L3 handlers of MAKESWITCHBLOCK and PROJ keep the stack (the L3
     model does not force cofixpoints). *)
 Lemma handler_full_keep prog acc gdp op σ σ' :
@@ -89,9 +82,6 @@ Definition l2_ok (prog : list Z) (gd : list value) (s : M.state) : Prop :=
 Definition l2_pending (s : M.state) : Prop :=
   ∀ q, M.st_pc s = Cpos q → (M.st_extra s ≤ length (M.st_sp s))%nat.
 
-Lemma stack_max_tagged : Types.stack_max < tagged_max.
-Proof. rw /Types.stack_max /tagged_max. by vm_compute. Qed.
-
 Section safe.
   Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
@@ -113,7 +103,7 @@ Section safe.
       have [H1 H2] := decode_check_bump _ _ _ _ _ n n' c Hop Hd.
       split; first exact: H1. split; first exact: H2. exact: decode_force Hop Hd.
     - case: Hd => <- _. move: Hop. rw prog_acc => -[/Nat2Z.inj E].
-      have <- : ACCUMULATE = op by apply: Loop.opcode_number_inj.
+      have <- : ACCUMULATE = op by apply: opcode_number_inj.
       by split.
   Qed.
 
@@ -205,7 +195,7 @@ Section safe.
     have := progress prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hrs Hgds Hl Hnc Ho.
     case: o Ho => s' Ho /=; last by left.
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
-    split; first exact: handler_full_op Hh.
+    split; first exact: Loop.handler_full_op Hh.
     split; first exact Hop. split; first exact Hh.
     split; last (split; [exact: Hnext Hop | exact: Hpcn Hop]).
     clear Hnext Hpcn.
@@ -213,7 +203,7 @@ Section safe.
     case: s Hs Hl Hnc Hpd Ho Hrs Hcs Hcap {Hok Hpend} => pc2 sp accu env extra sto Hs Hl Hnc Hpd Ho [/= Hpc Hst Ha He Ex Hsi] _ Hcap. subst x.
     case: pc2 Hpc Hs Hl Hnc Hpd Ho => [p|] /= Hpc Hs Hl Hnc Hpd Ho; subst pc.
     - have Hx : l2_extra (M.mkState (Cpos p) sp accu env extra sto).
-      { have := Hpd _ eq_refl. have := stack_max_tagged. rw /l2_extra /=. move: Hcap Hb. rw /margin /=. lia. }
+      { have := Hpd _ eq_refl. have := Types.stack_max_tagged. rw /l2_extra /=. move: Hcap Hb. rw /margin /=. lia. }
       have Hnext : ∃ o', M.step prog gd s' = Some o'.
       { have Hs' := M.star_trans _ _ _ _ _ Hs (M.star_step _ _ _ _ _ (M.step_complete _ _ _ _ Ho)
                                                   (M.star_refl _ _ _)).

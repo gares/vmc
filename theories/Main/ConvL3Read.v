@@ -92,14 +92,6 @@ Section Aux.
 (* without stdpp's coercion [Is_true]: ssreflect's [is_true] is the one in use *)
 Import -(coercions) stdpp.base stdpp.list.
 
-(** [l !!! i] of an element found by [nth_error]. *)
-Lemma lookup_total_nth (cs : list Z) i c :
-  nth_error cs i = Some c -> stdpp.base.lookup_total i cs = c.
-Proof.
-move=> H; apply: list_lookup_total_correct; move: H.
-by elim: cs i => [|x cs IH] [|i] //=; exact: IH.
-Qed.
-
 End Aux.
 
 (** The fields [whd_val] reads in the block of a constructor of tag [tag]
@@ -146,6 +138,9 @@ move=> [Ht [ids [b [Hb <-]]]].
 have := Har _ _ (nth_error_In _ _ Hb).
 have := nth_error_Some_length Hb; lia.
 Qed.
+
+Lemma rtbl_fits_tag rt tag ar : rtbl_fits rt -> In (tag, ar) rt -> (Z.of_nat tag < 2 ^ 62)%Z.
+Proof. by move=> /Forall_forall H /H []. Qed.
 
 (** ** L1 readiness of a value for the comparison *)
 
@@ -383,6 +378,17 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (d : w
 (** The table of a switch annotation as [read_annot] decodes it. *)
 Definition rtbl_z (rt : reloc_table) : list (Z * Z) :=
   map (fun p => (Z.of_nat p.1, Z.of_nat p.2)) rt.
+
+Lemma rtbl_z_inj rt1 rt2 : rtbl_z rt1 = rtbl_z rt2 -> rt1 = rt2.
+Proof.
+elim: rt1 rt2 => [|[t1 a1] rt1 IH] [|[t2 a2] rt2] //= [Et Ea /IH ->].
+by rw (Nat2Z.inj _ _ Et) (Nat2Z.inj _ _ Ea).
+Qed.
+
+Lemma rtbl_z_cons rt t a rt' :
+  (t, a) :: rt' = rtbl_z rt ->
+  exists lt la lrt, rt = (lt, la) :: lrt /\ t = Z.of_nat lt /\ a = Z.of_nat la /\ rt' = rtbl_z lrt.
+Proof. by case: rt => [|[lt la] lrt] //= [-> -> ->]; exists lt, la, lrt. Qed.
 
 (** The table as the immediates of the annotation read. *)
 Definition rtbl_imm (rt : reloc_table) : list (Z * Z) :=

@@ -9,6 +9,7 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import ListsStd.
 From VMC.Machine Require Import Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim.
 From VMC.Lambda Require Eval.
@@ -17,15 +18,6 @@ From VMC.Main Require Import World.
 Import ListNotations.
 
 Module L := VMC.Lambda.Eval.
-
-(** [Forall2_impl] as a transparent fixpoint, so that the guard checker
-    sees through it in the nested recursion below. *)
-Fixpoint F2map {A B : Type} (R R' : A -> B -> Prop) (f : forall a b, R a b -> R' a b)
-    (l1 : list A) (l2 : list B) (H : Forall2 R l1 l2) {struct H} : Forall2 R' l1 l2 :=
-  match H in Forall2 _ l1 l2 return Forall2 R' l1 l2 with
-  | Forall2_nil => @Forall2_nil _ _ R'
-  | Forall2_cons x y l l' Hxy Hl => @Forall2_cons _ _ R' x y l l' (f x y Hxy) (F2map R R' f l l' Hl)
-  end.
 
 Section Mono.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).

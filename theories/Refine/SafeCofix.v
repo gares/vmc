@@ -40,6 +40,7 @@ From VMC.Machine Require Import Opcodes Values Capacity StackCheck.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model ModelExt ModelCofix.
 From VMC.Repr Require Types Loop LoopCofix.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimExt SimFix SimSwitch SimCofix Progress Boundary Safe.
 Local Open Scope Z_scope.
 
@@ -81,14 +82,6 @@ Lemma op_cofix_cases prog op :
   (∀ p s, ¬ l2_instr_co prog op p s) ∨
   ((∀ s, l2_nocofix op s) ∧ (∀ σ, c_ok_z prog op σ)).
 Proof. case: op; first [by do 5 right | by do 4 right; left=> ? ? /= [] | tauto]. Qed.
-
-Lemma fresh_blks (h : gmap blk block) k :
-  ∃ l, length l = k ∧ NoDup l ∧ Forall (λ b, h !! b = None) l.
-Proof.
-  exists (fresh_list k (dom h)). split; first exact: length_fresh_list.
-  split; first exact: NoDup_fresh_list.
-  apply/Forall_forall => b Hb. apply/not_elem_of_dom. exact: fresh_list_is_fresh Hb.
-Qed.
 
 Section safe_cofix.
   Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word) (gdp : iroots).
@@ -192,7 +185,7 @@ Section safe_cofix.
 
   Local Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
-    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta.
+    cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta.
 
   Local Ltac simpl_exec :=
     cbn -[M.pop_vals M.nth_val M.slice M.drop M.pop_frame M.fetch M.fetch_count M.fetch_labels
@@ -247,7 +240,7 @@ Section safe_cofix.
       case Ef: (M.fetch prog p) => [w|]; last by move=> /= E; discriminate E.
       case Eo: (M.opcode_of_word w) => [op|]; last by move=> /= E; discriminate E.
       move=> _.
-      exists op. rw -fetch_operand Ef. by rw (opcode_of_word_inv _ _ Eo). }
+      exists op. rw -fetch_operand Ef. by rw (M.opcode_of_word_number_inv _ _ Eo). }
     have Hop' : ∀ op' p', Cpos p = Cpos p' → operand prog p' = Some (Z.of_nat (opcode_number op')) →
                 op' = op.
     { move=> op' p' [<-]. rw Hf => -[/Nat2Z.inj E]. by rw (opcode_number_inj _ _ E). }
@@ -358,14 +351,14 @@ Section safe_cofix.
       { destruct nv; [rw bool_decide_false; [done|lia] | rw bool_decide_true; [by constructor|lia]]. }
       have Hnvl : (Z.to_nat (Z.of_nat nv) ≤
                    length (if bool_decide (0 < Z.of_nat nv)%Z then a :: stk else stk))%nat.
-      { have := Forall2_length _ _ _ Hst'. case: (pop_vals_inv _ _ _ _ Ep) => -> <-.
+      { have := Forall2_length _ _ _ Hst'. case: (M.pop_vals_inv _ _ _ _ Ep) => -> <-.
         rw length_app length_map. lia. }
       have Hlen : (Z.to_nat (p + 1 + 3 + 2 * Z.of_nat nf) ≤ length prog)%nat.
-      { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (ModelExt.operand_inv _ _ _ Hw) => _ Hl'.
+      { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (operand_inv _ _ _ Hw) => _ Hl'.
         have := lookup_lt_Some _ _ _ Hl'. lia. }
-      have [bt Hbt] := fresh_blk h.
+      have [bt Hbt] := fresh_key h.
       set BT := Block Abstract_tag (WCode <$> lbls_at prog (p + 1 + 3) (Z.to_nat (Z.of_nat nf))).
-      have [bs [Hbl [Hbnd Hbfr]]] := fresh_blks (<[bt := BT]> h) (nf + (nf + nf)).
+      have [bs [Hbl [Hbnd Hbfr]]] := fresh_keys (<[bt := BT]> h) (nf + (nf + nf)).
       set bas := take nf bs. set bfs := take nf (drop nf bs). set bxs := drop nf (drop nf bs).
       have Ebs : bs = bas ++ bfs ++ bxs by rw /bas /bfs /bxs !take_drop.
       have Hlas : length bas = Z.to_nat (Z.of_nat nf) by rw /bas length_take; lia.
@@ -588,14 +581,14 @@ Section safe_cofix.
       have := rs_pc _ _ _ _ Hr''. case: (M.st_pc s'') => [q|] /= -> Hd.
       - move: Hd. rw /M.decode /M.fetch. case: Z.ltb_spec => Hq //=.
         case E: nth_error => [w|] //= _. split; first lia. apply/nth_error_Some. by rw E.
-      - case: (ModelExt.operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
+      - case: (operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
     have Hprog := progress_co _ _ _ Hrs Hgds (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Ho.
     clear Href.
     case: o Ho Hprog => s' Ho /=; last by left.
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split.
     { case: (Hh) => [Hf|Hz].
-      - apply/elem_of_app. left. exact: handler_full_op Hf.
+      - apply/elem_of_app. left. exact: Loop.handler_full_op Hf.
       - rw /LoopCofix.loop_ops_co /Loop.loop_ops. apply/elem_of_app.
         inversion Hz; subst;
           first [solve [left; repeat (first [apply list_elem_of_here | apply list_elem_of_further])]
@@ -611,7 +604,7 @@ Section safe_cofix.
       + apply: (progress_c_ok_co _ _ _ _ Hrs Hop _ _ Ho Hnx).
         * move=> p' Hp'. have ? : p' = p by congruence. subst p'. rw Hpc in Hop.
           split; [exact: Hl _ _ Epc Hop | exact: Hco _ _ Epc Hop].
-        * have := Hpd _ Epc. have := stack_max_tagged. rw /l2_extra. move: Hcap Hb. rw /margin. lia.
+        * have := Hpd _ Epc. have := Types.stack_max_tagged. rw /l2_extra. move: Hcap Hb. rw /margin. lia.
       + have Eop : op = ACCUMULATE.
         { move: Hop. rw Hpc prog_acc => -[E]. apply: opcode_number_inj. apply: Nat2Z.inj. by rw E. }
         subst op. by split.
@@ -624,7 +617,7 @@ Section safe_cofix.
         ∃ nvars start typlbls lbls, i = M.Iclosurecofix nvars start typlbls lbls ∧
           length lbls = Z.to_nat nf.
       { move: Hd. rw Epc /M.decode; cbn beta iota. rw fetch_operand -Hpc Hop; cbn beta iota.
-        rw opcode_of_word_number; cbn beta iota zeta.
+        rw M.opcode_of_word_number; cbn beta iota zeta.
         case Enf: M.fetch_count => [nfn|] //; cbn beta iota zeta.
         case: M.fetch_count => [nvn|] //; cbn beta iota zeta.
         case: M.fetch_count => [stn|] //; cbn beta iota zeta.

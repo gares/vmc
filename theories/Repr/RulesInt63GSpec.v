@@ -47,9 +47,6 @@ Proof.
     match goal with |- WRblock (if ?c then _ else _) _ = _ => by case: c end.
 Qed.
 
-Lemma carry_c_true (b : bool) : bool_decide (bool_to_Z b ≠ 0) = b.
-Proof. by case: b. Qed.
-
 (** The pairs: a block of tag 1 with two fields. *)
 Lemma pair_shape pop args :
   pop = Int63mulc ∨ pop = Int63diveucl ∨ pop = Int63div21 →
@@ -94,14 +91,6 @@ Inductive prim_apply3 (prog : list Z) (gdp : iroots) : state → state → Prop 
 
 Definition i_run_g (prog : list Z) (acc : Z) (gdp : iroots) (op : opcode) (σ σ2 : state) : Prop :=
   ∃ σa σb, rtc (gc_step_full gdp) σ σa ∧ handler_i prog acc gdp op σa σb ∧ rtc (gc_step_full gdp) σb σ2.
-
-(** A collection whose roots contain those of a state, up to immediates. *)
-Lemma collect_imm ws ws' h h' :
-  collect ws h h' → (∀ w b, w ∈ ws' → word_blk w = Some b → w ∈ ws) → collect ws' h h'.
-Proof.
-  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw Hb. apply: (HR w b) => //.
-  exact: Hsub Hw Hb.
-Qed.
 
 Lemma i_run_g_int prog acc gdp op pop pc a bs rest e x h n :
   prim_op_of_opcode_g op = Some pop → length bs = (prim_arity pop - 1)%nat →

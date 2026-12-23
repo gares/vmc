@@ -257,7 +257,7 @@ Qed.
     (see [Slice.compile_program_accu_ok]); without L1 termination, from
     the L1 progress hypotheses of the lemmas above, as
     [Slice.compile_program_accu_ok_nw]: a run to an ACCUMULATE that fails
-    [Sim.accu_env_ok] is finished for the lemmas above ([SimBack.final]),
+    [Dyn.accu_env_ok] is finished for the lemmas above ([SimBack.final]),
     so L1 evaluates, and the run of the forward simulation, which passes
     through the same state, meets [Dyn.dyn] there. That run halts at the
     code of [stop] and [popstop] ([stop_at], [popstop_at]: the run of the

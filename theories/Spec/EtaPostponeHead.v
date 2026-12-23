@@ -19,23 +19,13 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules EtaDefs EtaBasic EtaConfl EtaPostponeBase EtaPostponeSpine.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
 
 (** ** Lists *)
-
-Lemma All2_set {A B} (P : A -> B -> Type) (Q : B -> B -> Type) l l' k a x' :
-  All2 P l l' -> nth_error l k = Some a -> P a x' -> (forall y, Q y y) ->
-  (forall x, nth_error l' k = Some x -> Q x x') ->
-  ∑ l'', [× All2 P l l'', All2 Q l' l'' & nth_error l'' k = Some x'].
-Proof.
-  move=> h; elim: h k => [|a0 b0 l0 l0' r rs ih] [|k] //=.
-  - move=> [<-] hp hq hk; exists (x' :: l0'); split => //;
-      constructor => //; [exact: (hk _ erefl)|exact: All2_refl].
-  - move=> e hp hq hk; have [l'' [h1 h2 h3]] := ih k e hp hq hk.
-    by exists (b0 :: l''); split => //; constructor.
-Qed.
 
 (** ** Fixpoints *)
 
@@ -284,9 +274,6 @@ Lemma aredx_fix Σ mfix idx args narg fn :
   aredx Σ (mkApps (tFix mfix idx) args) (mkApps fn args).
 Proof. by move=> hu hc Γ; apply: rt_step; apply: red1x_red1; exact: red_fix hu hc. Qed.
 
-Lemma isConstruct_app_mkApps_construct i k u l : isConstruct_app (mkApps (tConstruct i k u) l).
-Proof. by rw /isConstruct_app decompose_app_mkApps. Qed.
-
 Lemma px_fix_spine Σ mfix mfix' idx args ms narg fn m :
   unfold_fix mfix idx = Some (narg, fn) -> is_constructor narg args ->
   aredx Σ m (mkApps (tFix mfix' idx) ms) -> pxdefs mfix mfix' -> All2 px args ms -> asafe Σ m ->
@@ -322,7 +309,7 @@ Qed.
 (** The recursive argument of a fixpoint redex at an expansion reduces to
     a constructor application ([px_discr]); an eta-expanded fixpoint
     redex reduces by induction on the lambdas of its spine. *)
-Lemma px_head_fix Σ n mfix idx args narg fn m : lams m <= n ->
+Lemma px_head_fix Σ n mfix idx args narg fn m : spine_lams m <= n ->
   unfold_fix mfix idx = Some (narg, fn) -> is_constructor narg args ->
   px (mkApps (tFix mfix idx) args) m -> asafe Σ m ->
   ∑ m', aredx Σ m m' × px (mkApps fn args) m'.
@@ -340,7 +327,7 @@ Proof.
   have hb' : px (mkApps (tFix (map (map_def (rename f) (rename (shiftn #|mfix| f))) mfix) idx)
     (map (rename f) args ++ [tRel 0])) b.
   { by rw mkApps_app /=; move: hb; rw lift_rename rename_mkApps. }
-  have hlb : lams b <= n by lia.
+  have hlb : spine_lams b <= n by lia.
   have [b' [rb pb]] := ih _ _ _ _ _ _ hlb hu2 hc2 hb' hs'.
   exists (tLambda na A b'); split; first exact: aredx_trans r (aredx_lambda _ _ _ _ _ rb).
   apply: px_eta; by rw lift_rename rename_mkApps; rw mkApps_app in pb.

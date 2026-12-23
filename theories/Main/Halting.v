@@ -61,7 +61,7 @@ Context `{PT : prim_table}.
     For the machine with the cofixpoint handlers ([ModelInt63.vm_step_pi], which contains [ModelCofix.vm_step_co];
     a run of [Model.vm_step_full] is one, [ModelCofix.rtc_vm_step_full_co]),
     from a state with any store and location map. Without L2 safety, every
-    ACCUMULATE of the L2 run must still meet [Sim.accu_env_ok]
+    ACCUMULATE of the L2 run must still meet [Dyn.accu_env_ok]
     ([Sim.accu_ok]: [Slice.compile_program_accu_ok_nw] for compiled code). *)
 
 Section Final.

@@ -54,6 +54,7 @@ From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit FastEmit SimEmit SimCompile SimLabels Sim SimProgram.
 From VMC.Compile Require Import StaticSyn Static EvalFun.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Open Scope nat_scope.

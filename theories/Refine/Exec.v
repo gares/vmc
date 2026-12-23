@@ -16,6 +16,7 @@ From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes.
 From VMC.Machine Require Machine.
 From VMC.Repr Require Import Model ModelCofix.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Sim Progress.
 Local Open Scope Z_scope.
 
@@ -392,9 +393,6 @@ Definition exec_op (op : opcode) (σ : state) : option state :=
 
 (** [(op, n) ∈ l], for a concrete list. *)
 Local Ltac in_list := repeat first [apply: list_elem_of_here | apply: list_elem_of_further].
-Lemma guard_bind_inv {A} (P : Prop) `{!Decision P} (f : P → option A) r :
-  guard P ≫= f = Some r → ∃ p, f p = Some r.
-Proof. case_guard => //= Hf. by eexists. Qed.
 (** The tests in front succeed. *)
 Local Ltac guards :=
   repeat match goal with

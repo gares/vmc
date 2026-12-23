@@ -66,6 +66,7 @@ From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Values.
 From VMC.Machine Require Machine.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model.
 Local Open Scope Z_scope.
 
@@ -425,9 +426,6 @@ Section repr.
 
   (** ** Reading and writing the cells *)
 
-  Lemma nth_error_lookup_repr {A} (l : list A) n : nth_error l n = l !! n.
-  Proof. by elim: l n => [|x l IH] [|n] //=. Qed.
-
   (** The words of the accumulator block of a cell, or of an immutable
       closure ([closure_words], Values.v): what ACCUMULATE copies. *)
   Lemma closure_words_repr m h st v b cp info fs :
@@ -480,7 +478,7 @@ Section repr.
     have Hext := repr_ext_set_cell _ h _ _
       (Block Closure_tag (<[2%nat := wa]> (WCode acc_pc :: WInt closure_info :: wa0 :: ws))) Hl.
     split; first exact: si_inj Hs.
-    move=> l' b' Hl'. rw nth_error_lookup_repr -insert_take_drop //.
+    move=> l' b' Hl'. rw nth_error_lookup -insert_take_drop //.
     case: (decide (l' = l)) => [E|N].
     - subst l'. move: Hl'; rw Hl => -[<-].
       exists (mkCell a (cell_args c)), wa, ws. rw list_lookup_insert_eq // lookup_insert_eq /=.
@@ -488,7 +486,7 @@ Section repr.
       eapply Forall2_impl; first exact Hws. exact: Hext.
     - have [c' [wa' [ws' [Hn' [Hb'' [Ha' Hws']]]]]] := si_cell _ _ _ Hs _ _ Hl'.
       exists c', wa', ws'. rw list_lookup_insert_ne; first by move=> E; apply: N.
-      rw -nth_error_lookup_repr. split=> //.
+      rw -nth_error_lookup. split=> //.
       split. { rw lookup_insert_ne // => E. subst b'. apply: N. exact: si_inj Hs _ _ _ Hl' Hl. }
       split; first exact: Hext.
       eapply Forall2_impl; first exact Hws'. exact: Hext.
@@ -524,14 +522,14 @@ Section repr.
       + rw !lookup_insert_ne //. exact: si_inj Hs _ _ _.
     - move=> l b0. rw /m'. case: (decide (length st = l)) => [<-|N].
       + rw lookup_insert_eq => -[<-]. exists (mkCell a args), wa, ws.
-        rw nth_error_lookup_repr list_lookup_middle // /h' lookup_insert_eq /=.
+        rw nth_error_lookup list_lookup_middle // /h' lookup_insert_eq /=.
         split=> //. split=> //. split; first exact: Hext.
         eapply Forall2_impl; first exact Hws. exact: Hext.
       + rw lookup_insert_ne // => Hl.
         have [c [wa' [ws' [Hn [Hb' [Ha' Hws']]]]]] := si_cell _ _ _ Hs _ _ Hl.
         exists c, wa', ws'. split.
-        { rw nth_error_lookup_repr lookup_app_l; first by apply/nth_error_Some; rw Hn.
-          by rw -nth_error_lookup_repr. }
+        { rw nth_error_lookup lookup_app_l; first by apply/nth_error_Some; rw Hn.
+          by rw -nth_error_lookup. }
         split; first exact: lookup_weaken Hb' Hh.
         split; first exact: Hext.
         eapply Forall2_impl; first exact Hws'. exact: Hext.
@@ -570,16 +568,6 @@ Section repr.
     apply: RRef. exact: lookup_insert_eq.
   Qed.
 
-  (** ACCUMULATE that leaves the store unchanged builds an immutable
-      accumulator. *)
-  Lemma alloc_accu_same (st : store) cp info fs v :
-    alloc_accu st cp info fs = (v, st) → v = Vclos cp info fs.
-  Proof.
-    rw /alloc_accu. case: fs => [|a args]; first by case.
-    case: is_cofix_atom; last by case.
-    case=> _ /(f_equal (@length _)). rw length_app /=. lia.
-  Qed.
-
   (** ** Blocks of mutually recursive closures *)
 
   (** A field of the block ([rec_field], Values.v) is represented by the
@@ -604,7 +592,7 @@ Section repr.
         move: Hl31; rw En => Hlc.
         have h1 : ((length cs - a / 3) * 3 - 1 <= 3 * length cs)%nat by lia.
         lia.
-    - rw nth_error_lookup_repr => Hu.
+    - rw nth_error_lookup => Hu.
       have [w Hw] := Forall2_lookup_l _ _ _ _ _ Hws Hu.
       exists w. have Hl : (length (rec_funs cs) ≤ a)%nat by rw length_rec_funs; lia.
       rw lookup_app_r // length_rec_funs. exact Hw.
@@ -623,12 +611,12 @@ Section repr.
       try by move: E; rw /ptr_word; case_bool_decide.
     all: rw /= in E |- *.
     - move: E; rw /ptr_word; case_bool_decide as Hk0 => // -[?]; subst.
-      move: Hb; rw Hb' => -[<-] /=. rw nth_error_lookup_repr => Hu.
+      move: Hb; rw Hb' => -[<-] /=. rw nth_error_lookup => Hu.
       have [w [Hw ?]] := Forall2_lookup_l _ _ _ _ _ Hfs Hu. exists w. by split.
     - move: E; rw /ptr_word; case_bool_decide as Hk0 => // -[?]; subst.
       move: Hb; rw Hb' => -[<-] /=. case: n => [|[|n]] //=.
       + move=> [<-]. eexists; split; first done. by constructor.
-      + rw nth_error_lookup_repr => Hu.
+      + rw nth_error_lookup => Hu.
         have [w [Hw ?]] := Forall2_lookup_l _ _ _ _ _ Hfs Hu. exists w. by split.
     - case: (ptr_word_inj _ _ _ _ (eq_sym E)) => ??; subst.
       move: Hb; rw Hb' => -[<-] /= Hu.
@@ -654,7 +642,7 @@ Section repr.
     case: n => [|[|[|n]]] //=.
     - move=> [<-]. eexists; split; first done. by constructor.
     - move=> [<-]. by exists wa.
-    - rw nth_error_lookup_repr => Hu.
+    - rw nth_error_lookup => Hu.
       have [w [Hw ?]] := Forall2_lookup_l _ _ _ _ _ Hws Hu. by exists w.
   Qed.
 

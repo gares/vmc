@@ -269,7 +269,7 @@ Proof.
   - (* Rel *)
     move=> Γ' _ n decl hn hΓ'; rw noevar_lift.
     move: hΓ'; rw noevar_ctx_forallb => hΓ'.
-    by move: (forallb_nth_error_some _ _ _ _ hΓ' hn); rw /test_decl => /andP [].
+    by move: (nth_error_forallb hn hΓ'); rw /test_decl => /andP [].
   - by [].
   - by [].
   - (* Lambda *)

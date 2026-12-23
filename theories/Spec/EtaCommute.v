@@ -40,28 +40,12 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewEvar RewParConfl ConvEtaWeak EtaDefs EtaBasic
      EtaConfl EtaCommuteView EtaCommuteStr EtaCommutePeta EtaCommuteHole EtaCommuteHead.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
 
 (** ** Applications *)
-
-Lemma lift_mkApps_tConst_inv n k t kn ui l :
-  lift n k t = mkApps (tConst kn ui) l -> ∑ l', t = mkApps (tConst kn ui) l'.
-Proof.
-  elim/(@rev_ind term): l t => [|a l ih] t /=.
-  - by case: t => //= kn' ui' [-> ->]; exists [].
-  - rw mkApps_app /=; case: t => //= f a' [/ih [l' ->] _].
-    by exists (l' ++ [a']); rw mkApps_app.
-Qed.
-
-Lemma tApp_mkApps_tConst_inv f a kn ui args :
-  tApp f a = mkApps (tConst kn ui) args ->
-  ∑ args0, (args = args0 ++ [a]) × (f = mkApps (tConst kn ui) args0).
-Proof.
-  elim/(@rev_ind term): args => // x l _; rw mkApps_app /= => -[-> ->].
-  by exists l.
-Qed.
 
 (** A fixpoint step at an application to [tRel 0] is a fixpoint step of
     the function: [tRel 0] is not a constructor. *)
@@ -87,10 +71,10 @@ Lemma eta_rule_lhs t r : eta_rule Σ t r -> ∑ kn ui args, t = mkApps (tConst k
 Proof.
   elim=> {t r} [na D t r hr|na D t r _ [kn [ui [args e]]]].
   - have [kn [ui [args e]]] := rew_step_lhs HR Σ _ _ HΣ hr.
-    have [args0 [_ e0]] := tApp_mkApps_tConst_inv _ _ _ _ _ e.
+    have [args0 [_ e0]] := tApp_mkApps_tConst _ _ _ _ _ e.
     have [l' ->] := lift_mkApps_tConst_inv _ _ _ _ _ _ e0.
     by exists kn, ui, l'.
-  - have [args0 [_ e0]] := tApp_mkApps_tConst_inv _ _ _ _ _ e.
+  - have [args0 [_ e0]] := tApp_mkApps_tConst _ _ _ _ _ e.
     have [l' ->] := lift_mkApps_tConst_inv _ _ _ _ _ _ e0.
     by exists kn, ui, l'.
 Qed.

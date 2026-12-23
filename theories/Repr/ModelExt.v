@@ -38,14 +38,6 @@ End appterm.
 
 (** ** Preconditions of the C specifications (c/src/vm_ext.h), derived from
     the handler relation and [c_ok]. Used by the dispatch loop. *)
-Section pre.
-  Context (prog : list Z).
-
-  Lemma operand_inv i n : operand prog i = Some n → 0 ≤ i ∧ prog !! Z.to_nat i = Some n.
-  Proof. rw /operand. case_bool_decide; [move=> ?; by split|done]. Qed.
-
-
-End pre.
 
 (** Decompose a membership in a small table of [(opcode, n)] pairs. *)
 Ltac mem_inv H :=

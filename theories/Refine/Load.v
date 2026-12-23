@@ -35,9 +35,10 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values.
-From VMC.Machine Require Machine CodeBound.
+From VMC.Machine Require Machine CodeBound Dyn.
 From VMC.Repr Require Import Model ModelCofix.
 From VMC.Repr Require Loop.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix Exec.
 Local Open Scope Z_scope.
 
@@ -462,7 +463,7 @@ Proof.
   by split.
 Qed.
 
-(** Decides [accu_env_ok]. *)
+(** Decides [Dyn.accu_env_ok]. *)
 Definition accu_envb (env : value) : bool :=
   match env with
   | Vclos _ _ [] => false
@@ -470,7 +471,7 @@ Definition accu_envb (env : value) : bool :=
   | _ => true
   end.
 
-Lemma accu_envb_ok env : accu_envb env = true → accu_env_ok env.
+Lemma accu_envb_ok env : accu_envb env = true → Dyn.accu_env_ok env.
 Proof.
   move=> H cp info fs Ee. move: H. rw Ee.
   case: fs {Ee} => [|a args] // /Bool.negb_true_iff H. by exists a, args.
@@ -643,7 +644,7 @@ Proof.
   have Eop op' p' : Cpos p = Cpos p' → operand prog p' = Some (Z.of_nat (opcode_number op')) →
       op' = op ∧ p' = p.
   { move=> [<-] Hop. split=> //.
-    move: Ef Eo. rw fetch_operand Hop => -[<-]. by rw opcode_of_word_number => -[]. }
+    move: Ef Eo. rw fetch_operand Hop => -[<-]. by rw M.opcode_of_word_number => -[]. }
   split=> //. split; [|split].
   - move=> op' p' /Eop H /H [-> ->]. exact: l2_instrb_ok.
   - move=> op' p' /Eop H /H [-> ->]. exact: l2_instr_cob_ok.

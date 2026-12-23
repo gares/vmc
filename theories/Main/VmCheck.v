@@ -450,9 +450,3 @@ move: E; rw /lookup_env -lookup_global_None; apply.
 exact: (in_map fst _ _ Hd).
 Qed.
 
-(** The table [no_prims] has no operation: it agrees with any environment. *)
-Lemma no_prims_wf (Σ : global_env) : @prim_table_wf no_prims Σ.
-Proof.
-have Hn : ~ @pt_has_op no_prims by move=> [kn [op E]].
-by split=> [kint /Hn|kn op|kint /Hn|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]].
-Qed.

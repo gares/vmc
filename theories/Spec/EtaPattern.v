@@ -15,7 +15,7 @@
       that keep the literals literals. *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
-From Stdlib Require Import List.
+From Stdlib Require Import List Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config Primitive Environment.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst.
@@ -108,6 +108,53 @@ Qed.
 
 Lemma All2_peta_concat xss xss' : All2 (All2 peta) xss xss' -> All2 peta (concat xss) (concat xss').
 Proof. by elim=> [|xs xs' l l' h _ ih] //=; exact: All2_app. Qed.
+
+Lemma lift_rpat_fill n k p xs : #|xs| = rpat_arity p ->
+  lift n k (rpat_fill p xs) = rpat_fill p (map (lift n k) xs).
+Proof. by case: p => [|i|f|u m] /=; case: xs => [|x [|y xs]] //=. Qed.
+
+Lemma map_lift_rpat_fill n k ps xss : rpat_inst ps xss ->
+  map (lift n k) (map2 rpat_fill ps xss) = map2 rpat_fill ps (map (map (lift n k)) xss).
+Proof.
+  elim=> [|p ps' xs xss' e _ ih] //=.
+  by rw ih (lift_rpat_fill _ _ _ _ e).
+Qed.
+
+Lemma rpat_ntrail_split K ps : K <= rpat_ntrail ps -> ∑ ps1, ps = ps1 ++ repeat rp_var K.
+Proof.
+  rw /rpat_ntrail => h.
+  suff [qs e] : ∑ qs, List.rev ps = repeat rp_var K ++ qs.
+  { exists (List.rev qs); rw -(rev_involutive ps) e rev_app_distr.
+    by rw rev_repeat. }
+  elim: K (List.rev ps) h => [|K ih] [|p qs] //= h.
+  - by exists [].
+  - by exists (p :: qs).
+  - lia.
+  - case: p h => //= h; [|lia..].
+    have [qs' ->] := ih qs ltac:(lia).
+    by exists qs'.
+Qed.
+
+Lemma rpat_inst_repeat_var K xss : rpat_inst (repeat rp_var K) xss ->
+  ∑ ys, xss = map (fun x => [x]) ys × map2 rpat_fill (repeat rp_var K) xss = ys.
+Proof.
+  elim: K xss => [|K ih] xss /= h.
+  - by inversion h; subst; exists [].
+  - inversion h as [|? xs ? xss0 e hl]; subst; clear h.
+    move: e hl; case: xs => [|x [|? ?]] // _ hl.
+    have [ys [-> e]] := ih _ hl.
+    by exists (x :: ys); split => //=; rw e.
+Qed.
+
+Lemma rpat_inst_repeat_var_map K ys : #|ys| = K ->
+  rpat_inst (repeat rp_var K) (map (fun x => [x]) ys).
+Proof.
+  elim: K ys => [|K ih] [|y ys] //= e; first by constructor.
+  by constructor => //; apply: ih; lia.
+Qed.
+
+Lemma map2_rpat_fill_var ys : map2 rpat_fill (repeat rp_var #|ys|) (map (fun x => [x]) ys) = ys.
+Proof. by elim: ys => //= y ys ->. Qed.
 
 (** ** The consequences *)
 

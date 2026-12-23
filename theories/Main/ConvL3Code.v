@@ -41,12 +41,6 @@ Qed.
 Lemma is_op_fetch c q o : is_op c q o = true <-> Machine.fetch c q = Some (op o).
 Proof. by rw /is_op operand_fetch stdpp.decidable.bool_decide_eq_true. Qed.
 
-Lemma op_inj o1 o2 : op o1 = op o2 -> o1 = o2.
-Proof.
-rw /op => /Nat2Z.inj E; have := opcode_of_number_number o1.
-by rw E opcode_of_number_number => -[].
-Qed.
-
 Lemma is_op_fetch_false c q o o' :
   Machine.fetch c q = Some (op o) -> o <> o' -> is_op c q o' = false.
 Proof.

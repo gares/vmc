@@ -55,6 +55,7 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Arith.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
 From VMC.Spec Require Import ConvEta CumulEta.
@@ -244,7 +245,7 @@ case: (Nat.ltb_spec tag1 245) => H1; case: (Nat.ltb_spec tag2 245) => H2 Em Ha; 
         match goal with H : is_true (xorb _ _) |- _ => rw /= in H end.
     have Hb1' : (Z.of_nat (tag1 - 245) < 2 ^ 62)%Z by lia.
     have Hb2' : (Z.of_nat (tag2 - 245) < 2 ^ 62)%Z by lia.
-    by have := tag_int_inj _ _ (lt_2_62_wB _ Hb1') (lt_2_62_wB _ Hb2') Ei; lia.
+    by have := tag_int_inj _ _ (VMC.Util.Arith.lt_2_62_wB _ Hb1') (VMC.Util.Arith.lt_2_62_wB _ Hb2') Ei; lia.
   by subst tag2; apply: cww_block.
 Qed.
 
@@ -459,7 +460,7 @@ exact: (proj1 (SimBack.back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ' b Hnw
   ltac:(by []) (SimBack.shape_none (cont_cofix 0) _ erefl) (SimBack.fin_star _ _ _ _ _ Hn Hs2).
 Qed.
 
-(** Every ACCUMULATE of that run meets [Sim.accu_env_ok], when the body,
+(** Every ACCUMULATE of that run meets [Dyn.accu_env_ok], when the body,
     if it has no parameters, does not go wrong. *)
 Lemma cofix_body_back_accu_ok ρ k defs i lbls tcs FVT fvs j ty bd lb rels stop rest σ :
   cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->

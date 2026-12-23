@@ -47,7 +47,7 @@ Variable (G : ctable).
 (** An L3 run of the program of [R] from a state representing [s0] (for
     the location map of the snapshot [X]) that reaches [final] gives an L2
     run from [s0] that stops, when every ACCUMULATE of the L2 run meets
-    [Sim.accu_env_ok]. *)
+    [Dyn.accu_env_ok]. *)
 Lemma run_final (R : rside) X σ0 σ1 r s0 :
   side_ok ge D G R -> Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) σ0 s0 ->
   rgd ge R X (Model.st_heap σ0) ->

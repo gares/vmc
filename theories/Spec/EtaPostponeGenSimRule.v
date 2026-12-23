@@ -21,6 +21,8 @@ From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewMetaCumulWs EtaDefs EtaPostponeGen EtaPostponeGenSimHead
      EtaPostponeGenSubst.
 From VMC.Spec Require EtaCRMin.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -110,7 +112,7 @@ Proof.
   apply: (vr_redx_l Σ _ _ _ _ hred2).
   move: ho1; rw on_free_vars_mkApps => /andP [_ ho1].
   have hs := rpat_fills_open _ _ _ hi0 ho1.
-  have ha' : All2 (vr Σ Δ) (concat xss0) (concat xss) by exact: EtaCRMin.All2_concat_gen.
+  have ha' : All2 (vr Σ Δ) (concat xss0) (concat xss) by exact: All2_concat.
   move: (concat xss0) (concat xss) hs ha' ho2 => s s' hs ha' ho2.
   set Ξ := repeat vdom #|s|.
   have hsub : untyped_subslet Δ s Ξ.
@@ -119,7 +121,7 @@ Proof.
   { rw /= on_free_vars_ctx_app hΔ /= /Ξ; elim: #|s| => [|n ih] //=.
     by rw on_free_vars_ctx_snoc ih. }
   have hr : is_open_term (Δ ,,, Ξ ,,, []) r.
-  { move: ho2; rw !is_open_term_closedn_x /= length_app /Ξ repeat_length => ho2.
+  { move: ho2; rw !is_open_term_closedn /= length_app /Ξ repeat_length => ho2.
     by have := closedn_subst_eq' s #|Δ| 0 r; rw Nat.add_0_r Nat.add_comm; apply. }
   move: (vr_subst_proof HR Σ (wfΣ := wfΣ) hE Δ Ξ [] s s' r r hsub hs hΞ hr ha' (vr_refl _ _ _)).
   by rw subst_context_nil.
