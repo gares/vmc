@@ -161,7 +161,8 @@ Definition dec : odec := mk_odec
      match unkey 1 cs k with Some c => if key 1 cs c =? k then Some c else None | None => None end)
   (fun w => unkey 2 ids (word_key w))
   (fun w => let k := word_key w in
-     if k =? 3 then Some sSProp else if k =? 7 then Some sProp else unkey 2 ss k).
+     if k =? 3 then Some sSProp else if k =? 7 then Some sProp else unkey 2 ss k)
+  (fun _ _ => None).
 
 (** [M] is the number of MAKEACCU fragments: the conversion test can
     compare fixpoints below the level [M] ([ge_makeaccu]). *)

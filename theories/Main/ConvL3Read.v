@@ -36,7 +36,8 @@
       [RelKey] (2)), the decoder reads
       OCaml's [RelKey n] (a block of tag 2 holding the immediate [n],
       vmvalues.ml:96-99: the payloads of the atom table that MAKEACCU
-      reads) as [n] ([so_rel_blk]), and no foreign word is a code
+      reads) as [n] ([so_rel_blk]), a level of a universe instance
+      ([Emit.level_val]) as that level ([so_level]), and no foreign word is a code
       pointer ([so_fw_code]: OCaml values never are; it bounds the number
       of functions of a block of fixpoints by the code pointers among its
       fields), and the linking of the global constants: the loaded
@@ -63,7 +64,8 @@
     - [whd_reads], [atom_reads], [zip_reads] (with the fixpoints [W3fix],
       [Z3fix] and the levels [A3rel] of MAKEACCU closures; a variable atom
       reads as a foreign key or as the structural [RelKey n] of the atom
-      table): the head normal forms of
+      table; a sort applied to an instance word, [A3sort_inst], as the
+      instantiated sort): the head normal forms of
       Refine/ConvL3.v read as the L1 values, atoms and zippers of
       Lambda/Conv.v. *)
 
@@ -76,6 +78,7 @@ From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Import ConvL3.
+From VMC.Repr Require Import ModelInst.
 From VMC.Main Require Import Slice VrelMono Reentry ReentrySwitch.
 From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
@@ -259,6 +262,15 @@ Definition rsnap (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) : Prop :=
 Lemma rsnap_gd (R : rside) sl X h : rsnap R sl X h -> rgd R X h.
 Proof. exact: si_gd. Qed.
 
+(** A word that reads as [v] and has the layout of an instance
+    ([inst_words]) is the instance [Sim.inst_val u] of an L1 instance
+    [v = Vuinst u]. *)
+(* INTERFACE: to prove *)
+Lemma rreads_inst (R : rside) sl X h w v q ws :
+  rsnap R sl X h -> rreads R sl X h w v -> inst_words h w = Some (q, ws) ->
+  exists u, v = Vuinst u /\ Forall2 (fun l wl => rrepr R X h (level_val ge l) wl) u ws.
+Proof. Admitted.
+
 (** The result [r] of a re-entry, in the final heap [h1] of its run,
     reads as [v] in a snapshot [X'] of [h1] whose world extends that of
     the snapshot [X] the run started from. *)
@@ -278,6 +290,8 @@ Record side_ok (R : rside) : Prop := {
   so_fw_code : forall key c, rs_fw R key <> Model.WCode c;
   so_ind : forall ind i, dec_ind D (rs_fw R (ge_ind_key ge ind)) = Some i -> i = ind;
   so_sort : forall s s', dec_sort D (rs_fw R (ge_sort_key ge s)) = Some s' -> s' = s;
+  so_level : forall m h l w l', Repr.repr_val (rs_acc R) (rs_fw R) m h (level_val ge l) w ->
+    dec_level D h w = Some l' -> l' = l;
   so_const_norel : forall h kn n, dec_rel D h (rs_fw R (ge_const_key ge kn)) <> Some n;
   so_const : forall h kn c, dec_const D h (rs_fw R (ge_const_key ge kn)) = Some c -> c = kn;
   so_const_key : forall h key c, dec_const D h (rs_fw R key) = Some c -> key = ge_const_key ge c;
@@ -309,9 +323,47 @@ Definition atom_reads (R : rside) (h : heap) (a3 : atom3) (a : atom) : Prop :=
   | A3rel z, Arel n => z = Z.of_nat n
   | A3ind p, Aind ind => p = rs_fw R (ge_ind_key ge ind)
   | A3sort p, Asort s => p = rs_fw R (ge_sort_key ge s)
+  | A3sort_inst p w, Asort s' =>
+      exists s u q ws, p = rs_fw R (ge_sort_key ge s) /\
+        s' = subst_instance (Instance.of_level_instance u) s /\ inst_words h w = Some (q, ws) /\
+        Forall2 (fun l wl => exists m, Repr.repr_val (rs_acc R) (rs_fw R) m h (level_val ge l) wl) u ws
   | A3id p, Aconst kn => p = rs_fw R (ge_const_key ge kn)
   | _, _ => False
   end.
+
+(** The levels of an instance word read as those of the L1 instance. *)
+Lemma dec_levels_reads (R : rside) h u ws ls :
+  side_ok R ->
+  Forall2 (fun l wl => exists m, Repr.repr_val (rs_acc R) (rs_fw R) m h (level_val ge l) wl) u ws ->
+  dec_levels (dec_level D) h ws = Some ls -> ls = u.
+Proof.
+move=> Hok H; elim: H ls => [|l wl u' ws' [m Hl] _ IH] ls /=; first by case.
+case E: (dec_level D h wl) => [l'|] //; case E': (dec_levels _ h ws') => [ls'|] // [<-].
+by rw (so_level _ Hok _ _ _ _ _ Hl E) (IH _ E').
+Qed.
+
+(** A word that reads as [v] and decodes as the instance [ls] is
+    [Vuinst ls]. *)
+Lemma rreads_dec_inst (R : rside) sl X h w v ls :
+  side_ok R -> rsnap R sl X h -> rreads R sl X h w v ->
+  dec_inst (dec_level D) h w = Some ls -> v = Vuinst ls.
+Proof.
+move=> Hok Hs Hr; rw /dec_inst; case E: (inst_words h w) => [[q ws]|] // Hd.
+have [u [-> Hl]] := rreads_inst R sl X h w v q ws Hs Hr E.
+congr Vuinst; symmetry; apply: (dec_levels_reads R h u ws ls Hok _ Hd).
+by elim: Hl => [|l wl ? ? H _ IH]; constructor => //; exists (sn_m X).
+Qed.
+
+(** A sort atom reads as the sort [vconv.ml] decodes. *)
+Lemma atom_reads_sort (R : rside) h a a' s :
+  side_ok R -> atom_reads R h a a' -> sort3 D h a s -> a' = Asort s.
+Proof.
+move=> Hok + Hs; case: Hs => [p s0 Hp|p w s0 ls Hp Hi]; case: a' => //= s'.
+- by move=> E; subst p; rw (so_sort _ Hok _ _ Hp).
+- move=> [s1 [u [q [ws [Ep [-> [Hiw Hl]]]]]]]; subst p.
+  rw (so_sort _ Hok _ _ Hp).
+  by move: Hi; rw /dec_inst Hiw => /(dec_levels_reads _ _ _ _ _ Hok Hl) ->.
+Qed.
 
 (** The level a variable atom reads as is the one [vconv.ml] decodes. *)
 Lemma atom_reads_rel (R : rside) h a l n :
@@ -402,5 +454,17 @@ by rw IH !PrimInt.imm_of_int_nat //; lia.
 Qed.
 
 End Side.
+
+(** [inst_conv3] with the comparison of sorts of [Σ] is the equality of
+    the instances in its constraints. *)
+Lemma inst_conv3_cmp {cf : checker_flags} (Σ : global_env_ext) u1 u2 :
+  inst_conv3 (compare_sort Σ) u1 u2 ->
+  PCUICEquality.cmp_universe_instance (compare_universe Σ Conv)
+    (Instance.of_level_instance u1) (Instance.of_level_instance u2).
+Proof.
+rw /inst_conv3 /PCUICEquality.cmp_universe_instance /Instance.of_level_instance.
+elim=> [|l1 l2 v1 v2 H _ IH] //=.
+by constructor => //; rw -compare_sort_type.
+Qed.
 
 End PrimTable.
