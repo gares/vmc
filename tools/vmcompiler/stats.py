@@ -22,7 +22,7 @@ def summary(path):
     top = 0
     procs = 0
     prof = {}
-    for k in ("bytegen", "emit", "maxlabel", "labelarr", "labels", "assemble"):
+    for k in ("bytegen", "maxlabel", "emit1", "finish", "emit", "labelarr", "labels", "assemble"):
         prof[k] = [0.0, 0.0]
     with open(path) as f:
         for line in f:
@@ -66,7 +66,7 @@ def summary(path):
               " the glue %.3f s), Rocq's %.3f s: %.1fx"
               % (n["t_model"], n["t_core"], n["t_model"] - n["t_core"], n["t_stock"],
                  n["t_model"] / n["t_stock"]))
-        print("  the extracted code: Bytegen.compile %.3f s, FastEmit.to_memory_tr %.3f s,"
+        print("  the extracted code: Bytegen.compile %.3f s, FastEmit.to_memory_one %.3f s,"
               " conversion of the words %.3f s"
               % (n["t_bytegen"], n["t_tomem"], n["t_slots"]))
         print("allocated memory: extracted %.1f MB, Rocq's %.1f MB: %.1fx"

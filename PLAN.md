@@ -419,8 +419,8 @@ if it is faster:
   recursion on the length of the list (e.g. `Fix` with `lt_wf`, or
   `Program Fixpoint`, checked to extract without residue), or a fuel
   that costs nothing (e.g. computed once from the total length).
-- [ ] **One pass for emission and assembly, with back-patching (largest
-  step, real proof).** As `vmemitcodes.ml`: a label is either defined
+- [x] **One pass for emission and assembly, with back-patching (largest
+  step, real proof).** Done (`FastEmit.to_memory_one`, `to_memory_one_ok'`; words in a reversed list, patches applied by `finish` while reversing): `cbn2.v` 1.65 s / 2.7 GB → 1.38 s / 2.15 GB; whole test-suite 5.0x / 3.5x → 3.7x / 2.6x. As `vmemitcodes.ml`: a label is either defined
   (its position) or undefined (the list of positions to patch), and
   forward references are patched when the label is defined. A
   functional version: emit the words into a `PArray` that grows by

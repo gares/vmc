@@ -4,9 +4,10 @@
    [compile env lam stock] compiles the lambda term [lam] (Rocq's
    [Vmlambda.lambda_of_constr], after [Genlambda.optimize]) with the model:
    the term is translated to the model's IR (theories/Lambda/Syntax.v),
-   compiled by [Bytegen.compile] and laid out by [FastEmit.to_memory_tr]
-   ([Emit.to_memory] with tail calls, the positions of the labels in an
-   array and a hashed relocation table); the
+   compiled by [Bytegen.compile] and laid out by [FastEmit.to_memory_one]
+   ([Emit.to_memory] in one pass over the instructions, with
+   back-patching, the positions of the labels in an array and a hashed
+   relocation table); the
    words and relocations are then given to Rocq's [Vmemitcodes.of_words],
    which builds the same data as [Vmemitcodes.to_memory]. The translation
    is the one of the differential tests (tools/difftest/plugin/vmcdiff.ml).
@@ -51,22 +52,21 @@ let t_model = ref 0. and t_stock = ref 0.
 let a_model = ref 0. and a_stock = ref 0.
 let worst = ref (0., 0.)
 (* the part of [t_model] spent in the extracted code itself (Bytegen.compile
-   and FastEmit.to_memory_tr), the rest being the glue *)
+   and FastEmit.to_memory_one), the rest being the glue *)
 let t_core = ref 0.
-(* [t_core] split: Bytegen.compile, FastEmit.to_memory_tr, the conversion
+(* [t_core] split: Bytegen.compile, FastEmit.to_memory_one, the conversion
    of the words and slots *)
 let t_bytegen = ref 0. and t_tomem = ref 0. and t_slots = ref 0.
 
 (* With VMC_COMPILER_PROFILE set (and VMC_COMPILER_STATS), the CPU time and
    the allocated bytes of each phase of the extracted compiler:
-   Bytegen.compile, then the passes of FastEmit.to_memory_tr run again
-   separately (emission of the items, largest label, array of the labels,
-   label_pos as a whole,
-   assembly), only to be measured.
+   Bytegen.compile, then the passes of FastEmit.to_memory_one run again
+   separately (largest label, the pass over the instructions, the final
+   reversal with the patches), only to be measured.
    Appended to the stats line as "profile NAME TIME BYTES ...". *)
 let profiling = Sys.getenv_opt "VMC_COMPILER_PROFILE" <> None
 let prof : (string, (float * float) ref) Hashtbl.t = Hashtbl.create 7
-let prof_order = ["bytegen"; "emit"; "maxlabel"; "labelarr"; "labels"; "assemble"]
+let prof_order = ["bytegen"; "maxlabel"; "emit1"; "finish"]
 let measure name f =
   if not profiling then f () else begin
     let a0 = Gc.allocated_bytes () and t0 = Sys.time () in
@@ -291,15 +291,15 @@ let model_compile ctx (lam : M.lambda) =
   (* the profiling reruns are not counted in [t_core] *)
   if profiling then begin
     let segs = cp.M.cp_segments in
-    let its = measure "emit" (fun () -> M.rev_append (M.items_rev segs) []) in
-    let n = measure "maxlabel" (fun () -> M.max_label its (nat_of_int 0)) in
-    ignore (measure "labelarr" (fun () ->
-        M.label_arr_tr Vmcnum.z0 its (M.make (M.label_index n) Vmcnum.z0)));
-    let lpos = measure "labels" (fun () -> let f = M.label_pos its in ignore (f (nat_of_int 0)); f) in
-    ignore (measure "assemble" (fun () -> M.assemble_tr lpos Vmcnum.z0 its M.rt_empty [] []))
+    let n = measure "maxlabel" (fun () -> M.max_label_code segs) in
+    let (((((pos, ws), lab), ps), rt), sl) = measure "emit1" (fun () ->
+        M.emit_segs segs Vmcnum.z0 [] (M.make (M.label_index n) Vmcnum.z0) [] M.rt_empty []) in
+    ignore (measure "finish" (fun () ->
+        (M.finish (M.find_label_arr n lab) ws ps (Vmcnum.zpred pos) [],
+         M.rev_append rt.M.rt_rev [], M.rev_append sl [])))
   end;
   let t1b = Sys.time () in
-  let (code, relocs), slots = M.to_memory_tr cp.M.cp_segments in
+  let (code, relocs), slots = M.to_memory_one cp.M.cp_segments in
   let t2 = Sys.time () in
   (* no List.map: OCaml's is not a tail call, and the code can be long *)
   let words = Array.of_list code in

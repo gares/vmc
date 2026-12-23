@@ -20,4 +20,4 @@ Extraction NoInline PrimArray.array.
 Extraction Inline Bytegen.ret Bytegen.bind Bytegen.get_fv Bytegen.set_fv Bytegen.get_max
   Bytegen.set_max Bytegen.new_label Bytegen.push_fun Bytegen.set_max_stack_size.
 
-Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_tr.
+Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_one.

@@ -200,6 +200,37 @@ peephole cases: before, each instruction built a small list that
 0.48 s / 687 MB (profiled), and the whole extracted compiler from 1.8 s /
 2.9 GB (5.8x) to 1.65 s / 2.7 GB (5.4x), over 3 runs without the profile.
 
+Finally `FastEmit.to_memory_one` does the work of `to_memory_tr` in one
+pass over the instructions, as `Vmemitcodes.emit` does: `emit1` mirrors
+`emit_rev` case by case, but advances the state of the assembly directly
+(position, words, array of the labels, relocation table, slots), passed
+as separate arguments so that the extracted code allocates nothing per
+word but its cons. A reference to a label is written as 0 and recorded
+as a patch (a record of its position, label and offset); `finish` writes
+the offsets while it reverses the words. `to_memory_one_ok'` proves it
+equal to `Emit.to_memory`, with the same axioms as `to_memory_tr_ok` (the
+primitive integers and arrays). On `cbn2.v`, over 3 runs:
+
+| | time | allocated |
+|---|---|---|
+| `to_memory_tr` | 1.07 s | 1.9 GB (the whole compiler: 2.7 GB) |
+| `to_memory_one` | 0.82 s | 1.35 GB (the whole compiler: 2.15 GB) |
+| the whole extracted compiler | 1.65 s → 1.38 s | 2.7 GB → 2.15 GB |
+
+Profiled: the largest label 0.13 s, the pass over the instructions
+0.39 s / 534 MB, `finish` 0.31 s / 248 MB, `Bytegen.compile` 0.28 s / 801
+MB. Sampling the allocations of the pass (OCaml's `Gc.Memprof`) gives:
+the references of the tables of `Kswitch` and `Kclosurerec` about a
+quarter, the relocation table about a fifth, the array of the labels
+77 MB (each `Parray.set` allocates two blocks), the rest the words.
+
+On the whole test-suite (`int` extraction), all 2376 files pass in
+`check` mode, with the same four output differences in paths and times:
+
+| Workload | Rocq's compiler | extracted, `int` |
+|---|---|---|
+| whole test-suite (2376 files) | 1.74 s, 1.8 GB | 6.4 s (3.7x), 4.8 GB (2.6x); was 6.8 s (5.0x), 6.4 GB |
+
 ## Microbenchmarks
 
 `RUNS=5 scripts/vmbench.sh extracted-nat extracted hybrid-regs vmc-nat vmc`,

@@ -1,10 +1,11 @@
 (** Extraction of the compiler model (theories/Compile/) for the Rocq
     build whose bytecode compiler is the extracted one (README.md):
     [Bytegen.compile] (the instructions of a lambda term) and
-    [FastEmit.to_memory_tr] (their words, relocations and the positions of
-    the relocation slots): [to_memory_tr] is [Emit.to_memory]
-    ([FastEmit.to_memory_tr_ok]) with tail calls, the positions of the
-    labels in a primitive array and a hashed relocation table.
+    [FastEmit.to_memory_one] (their words, relocations and the positions of
+    the relocation slots): [to_memory_one] is [Emit.to_memory]
+    ([FastEmit.to_memory_one_ok']) computed in one pass over the
+    instructions with back-patching, the positions of the labels in a
+    primitive array and a hashed relocation table.
 
     Besides [ExtrOcamlBasic] (bool, list, prod, option, sumbool as OCaml's
     own types), the Stdlib's [ExtrOcamlNatInt] and [ExtrOcamlZInt] map
@@ -67,4 +68,4 @@ Extract Constant FastEmit.label_index => "Uint63.of_int".
 Extraction Inline Bytegen.ret Bytegen.bind Bytegen.get_fv Bytegen.set_fv Bytegen.get_max
   Bytegen.set_max Bytegen.new_label Bytegen.push_fun Bytegen.set_max_stack_size.
 
-Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_tr.
+Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_one.
