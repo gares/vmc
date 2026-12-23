@@ -447,7 +447,7 @@ if it is faster:
 ### Extracted conversion test (branch `extracted-conversion`, 2026-12-23)
 
 - [x] **Run `ConvL3Check.cv` as Rocq's VM conversion test.** `tools/vmconv/`: `int` extraction of `cv`, glue `vmcconv.ml` from the oracles of `conv3diff.ml` (no cross-check), patch of `vconv.ml`, in the variant `vmc`; `VMC_CONV=model|check|stock`, `VMC_CONV_STATS`. Test-suite in `check` mode: 2376/2376, 481 tests (421 answered by the checker, 60 stuck: atoms outside the model, unread values), no disagreement. Workloads (`tools/vmconv/bench/`): no cost on reflection and small lemmas; 5.4x Rocq's test on closed data (`big_list`), 24x on open terms (`open_list`, 3000 elements); memory grows with the whole comparison (the glue keeps every block it numbered). Fixed on the way: `gen_hybrid.py`'s one-file modes clashed with `vm_int63.c`'s copies of `uint63_*`.
-- [ ] **A checker on OCaml values.** Make the blocks abstract in `ConvL3Check.v` (equality and reading only), so that the glue passes OCaml values and needs no table: removes the memory growth and most of the allocation.
+- [x] **A checker on OCaml values.** Done: `current_cofix_c` takes the equality of words as a parameter `weqb` (reflecting `=`), `blk` is extracted as `Obj.t` (the OCaml type checker confirms that nothing computes on names of blocks), the glue passes the blocks themselves, with physical equality as `weqb`; `cargs` compares the last pair by a tail call (stack overflow on 20000-element lists). `big_list` 4.4x, `open_list` (20000) 4.3x, peak memory as Rocq's test; test-suite in `check` mode 2376/2376, conv3diff 0 DIFF, `assumptions.sh` ok, no step over 2 s.
 
 ## Working conventions
 

@@ -29,58 +29,72 @@ processes:
 When the checker stops, Rocq's test answers. Each time both answered,
 they gave the same answer.
 
-These tests are small: the checker takes 13 ms in all (the slowest
-test 1.6 ms) and allocates 15 MB, against 0.8 ms and 0.5 MB for Rocq's
+These tests are small: the checker takes 10 ms in all (the slowest
+test 1.2 ms) and allocates 14 MB, against 0.9 ms and 0.5 MB for Rocq's
 test.
+
+The differential test of the checker (`scripts/conv3diff.sh -r switch`,
+which uses the same checker with numbered blocks) still finds no DIFF
+on any of its corpus files, after the changes below; the only KNOWN
+case is the one its README describes.
 
 ## Workloads
 
 The four files of `bench/`, compiled with `rocq c` on the `vmc` build,
 with `VMC_CONV=stock` (Rocq's test) and `VMC_CONV=model` (the checker).
 The time of `Qed` and the peak memory of the process are medians of 3
-runs.
-The time and the allocation of the two tests on the same values come
+runs. The time and the allocation of the two tests on the same values come
 from one run in `check` mode (`VMC_CONV_STATS`).
 
 | Workload | `Qed`, Rocq's test | `Qed`, checker | Rocq's test alone | checker alone | peak memory, Rocq's / checker |
 |---|---|---|---|---|---|
-| `reflect.v` | 0.30 s | 0.30 s | – | 24 µs | 317 MB / 317 MB |
-| `big_list.v` | 0.16 s | 0.94 s | 0.17 s, 0.29 GB | 0.94 s (5.4x), 2.7 GB (9.4x) | 356 MB / 916 MB |
-| `open_list.v` | 0.17 s | 2.67 s | 0.11 s, 0.29 GB | 2.69 s (24x), 2.8 GB (9.5x) | 358 MB / 918 MB |
-| `many.v` (whole file) | 1.87 s | 1.89 s | – | 31 ms for the 2000 tests | 492 MB / 491 MB |
+| `reflect.v` | 0.30 s | 0.30 s | – | 19 µs | 317 MB / 317 MB |
+| `big_list.v` | 0.16 s | 0.51 s | 0.11 s, 0.29 GB | 0.49 s (4.4x), 2.2 GB (7.5x) | 355 MB / 356 MB |
+| `open_list.v` (20000 elements) | 5.07 s | 19.6 s | 4.7 s, 12.8 GB | 20.1 s (4.3x), 96.6 GB (7.5x) | 372 MB / 367 MB |
+| `many.v` (whole file) | 1.81 s | 1.82 s | – | 12 ms for the 2000 tests | 491 MB / 491 MB |
 
 When the conversion is a small part of the work, as in proofs by
 reflection, where the comparison is `true` against `true`, the checker
 costs nothing measurable. When the comparison is the work, the checker
-is 5 times slower than Rocq's test on closed data and 24 times slower on
-open terms.
+takes about 4.4 times the time of Rocq's test and allocates 7.5 times
+its memory, on closed data as on open terms. Its peak memory is the
+same as with Rocq's test.
 
-## Where the time and the memory go
+## How the checker reads the heap
 
-The checker names blocks by numbers (the `blk` of the memory model), not
-by OCaml pointers. So the glue gives a number to each block that the
-checker meets, and keeps the block in a table until the end of the test.
-That table is a GC root, because the collector moves blocks. Then:
+The checker of `ConvL3Check.v` names blocks with the type `blk` of the
+memory model. The extraction makes this type `Obj.t`, so a pointer word
+holds the OCaml block itself. This is possible because the checker does
+not compute with the names of blocks: it only passes them to `look` and
+to the primitives. Two changes to the checker made this so; both keep
+its proof of soundness:
 
-- **Memory grows with the whole size of the comparison.** Rocq's test
-  keeps only the values that are still in use. The glue keeps every block
-  it has read, and every result of the interpreter. On `open_list.v` with
-  20000 elements instead of 3000, Rocq's test takes 4.5 s and the checker
-  runs out of memory. Rocq's test itself is quadratic on this workload.
-- **Each reading allocates.** The checker reads a block as a list of
-  model words, and each field that is a pointer gets a new number.
-- **The first version was much slower.** It kept the reading of each
-  block in a hash table, as the differential test does, and searched
-  the closures it had met in a list. `big_list.v` took 18.3 s instead
-  of 0.94 s, and `open_list.v` with 20000 elements ran out of memory after
-  169 s instead of 28 s. Reading a block again is correct, because the
-  checker reads nothing that changes. The closures are now found by the
-  address of their code, which is not in the OCaml heap.
+- `current_cofix_c` compares words with a parameter `weqb`, assumed to
+  reflect the equality of words. Before, it used a decidable equality,
+  which compares the names of blocks as numbers. In the build, `weqb` is
+  OCaml's physical equality, as in `vconv.ml`.
+- `cargs` compares the last pair of fields of two blocks by a tail call.
+  With 20000 elements in a list, the OCaml stack overflowed before.
 
-A checker that worked on OCaml values directly would avoid the table.
-For that, the type of blocks would have to be abstract in the checker,
-with only equality and the reading of a block. That is a change to
-`ConvL3Check.v` and to its proof of soundness.
+The OCaml compiler checks the first point: an operation on numbers
+applied to an `Obj.t` would not type-check.
+
+The first two versions of the glue gave a number to each block the
+checker met, and kept the block in a table until the end of the test.
+That table is a GC root, because the collector moves blocks. So memory
+grew with the whole size of the comparison, and each reading allocated
+more. The figures of those versions, with `open_list.v` at 3000
+elements:
+
+| Version | `big_list.v`, checker alone | `open_list.v` (3000), checker alone | `open_list.v` (20000) |
+|---|---|---|---|
+| numbers, with a cache of the readings | 18.3 s | – | out of memory after 169 s |
+| numbers, without the cache | 0.94 s (5.4x), peak 916 MB | 2.69 s (24x), peak 918 MB | out of memory after 28 s |
+| OCaml blocks | 0.49 s (4.4x), peak 356 MB | 0.63 s (5.8x), peak 358 MB | 20.1 s (4.3x), peak 367 MB |
+
+The remaining cost is in the readings: the checker reads each block as
+a list of model words, which allocates a list cell and a word for each
+field. Rocq's test reads the fields in place.
 
 ## A fix to the one-file build modes
 

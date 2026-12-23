@@ -38,47 +38,21 @@ module M = Vmc_conv
 (* ------------------------------------------------------------------------ *)
 (* The live heap as a model heap
 
-   A block met by the checker gets an identity, and the table [objs] keeps
-   the OCaml value: it is a GC root, so the value stays alive and is
-   updated when the collector moves it. A block is read each time the
-   checker looks it up (no cache: the only write to an existing block,
-   the memoisation of a forced cofixpoint, changes nothing the checker
-   reads). A closure has one identity: [current_cofix_c] compares the
-   closure of a cofixpoint with the closures of its block as words, where
-   vconv.ml uses physical equality; the closures met are kept by the
-   address of their code, which is outside the OCaml heap and does not
-   move. *)
+   The extraction names a block by the OCaml block itself ([blk] is
+   [Obj.t], tools/vmconv/Extract.v): a word [WPtr o] holds the block [o],
+   and [WInfix (o, k)] the start [o] of a block of mutually recursive
+   closures and the offset [k] of the function, never the inner pointer.
+   The collector sees these values like any other, so nothing is kept
+   alive longer than in [Vconv]. [look] reads a block each time the
+   checker asks: the only write to an existing block, the memoisation of a
+   forced cofixpoint, changes nothing the checker reads. Two words are
+   equal ([weqb], used by [current_cofix_c]) when they are the same
+   integer, the same block, or the same function of the same block:
+   OCaml's physical equality, as in vconv.ml's [current_cofix]. *)
 
-let objs : Obj.t array ref = ref (Array.make 1024 (Obj.repr 0))
-let nobjs = ref 0
 let atoms : (int, Obj.t) Hashtbl.t = Hashtbl.create 16
-let closure_ids : (nativeint, int list) Hashtbl.t = Hashtbl.create 64
-
-let reset_heap () =
-  if Array.length !objs > 1024 then objs := Array.make 1024 (Obj.repr 0)
-  else Array.fill !objs 0 (Array.length !objs) (Obj.repr 0);
-  nobjs := 0; Hashtbl.reset closure_ids
-
-let register_new (o : Obj.t) : int =
-  if !nobjs + 1 >= Array.length !objs then begin
-    let a = Array.make (2 * Array.length !objs) (Obj.repr 0) in
-    Array.blit !objs 0 a 0 (Array.length !objs); objs := a
-  end;
-  incr nobjs; (!objs).(!nobjs) <- o; !nobjs
-
-let register (o : Obj.t) : int =
-  if Obj.tag o = Obj.closure_tag then
-    let key = Obj.raw_field o 0 in
-    let ids = Option.default [] (Hashtbl.find_opt closure_ids key) in
-    match List.find_opt (fun i -> (!objs).(i) == o) ids with
-    | Some i -> i
-    | None -> let i = register_new o in Hashtbl.replace closure_ids key (i :: ids); i
-  else register_new o
 
 exception Glue of string
-
-let obj_of_blk (b : int) : Obj.t =
-  if b < 1 || b > !nobjs then raise (Glue "unknown block") else (!objs).(b)
 
 (* A code address as a model code index: OCaml's opcode_t is int32_t. *)
 let code_index (addr : nativeint) : int =
@@ -92,14 +66,14 @@ let word_of_obj (o : Obj.t) : M.word =
   end
   else if Obj.tag o = Obj.infix_tag then
     let off = Obj.size o in
-    M.WInfix (register (Obj.add_offset o (Int32.of_int (- off * 8))), off)
-  else M.WPtr (register o)
+    M.WInfix (Obj.add_offset o (Int32.of_int (- off * 8)), off)
+  else M.WPtr o
 
 let obj_of_word (w : M.word) : Obj.t =
   match w with
   | M.WInt n -> Obj.repr n
-  | M.WPtr b -> obj_of_blk b
-  | M.WInfix (b, k) -> Obj.add_offset (obj_of_blk b) (Int32.of_int (8 * k))
+  | M.WPtr o -> o
+  | M.WInfix (o, k) -> Obj.add_offset o (Int32.of_int (8 * k))
   | M.WAtom t -> Hashtbl.find atoms t
   | M.WCode _ | M.WRet _ -> raise (Glue "a code word is not a value")
 
@@ -126,8 +100,14 @@ let block_of_obj (o : Obj.t) : M.block =
     else List.init size (fun i -> word_of_obj (Obj.field o i)) in
   { M.blk_tag = tag; M.blk_fields = fields }
 
-let look () (b : int) : M.block option =
-  if b < 1 || b > !nobjs then None else Some (block_of_obj (!objs).(b))
+let look () (o : Obj.t) : M.block option = Some (block_of_obj o)
+
+let weqb (w1 : M.word) (w2 : M.word) : bool =
+  match w1, w2 with
+  | M.WInt a, M.WInt b | M.WAtom a, M.WAtom b | M.WCode a, M.WCode b | M.WRet a, M.WRet b -> a = b
+  | M.WPtr a, M.WPtr b -> a == b
+  | M.WInfix (a, k), M.WInfix (b, l) -> a == b && k = l
+  | _ -> false
 
 external int_tcode : Obj.t -> int -> int = "rocq_int_tcode"
 let code_ptr = Obj.new_block Obj.abstract_tag 1
@@ -310,7 +290,6 @@ let fuel = max_int / 2
    [Vconv] compares them, threading the state; an error of the universe
    comparison ([Error (Some e)]) is raised with [fail], as [Vconv] does. *)
 let model_conv env pb k v1 v2 (st, check) (fail : 'err -> 'r) =
-  reset_heap ();
   let state = ref st in
   let univ_err = ref None in
   let sort_convb mpb s1 s2 =
@@ -325,9 +304,8 @@ let model_conv env pb k v1 v2 (st, check) (fail : 'err -> 'r) =
     try
       let w1 = result v1 and w2 = result v2 in
       M.cv look dec_rel (dec_const env) (Environ.QConstant.equal env) (dec_ind env)
-        (Environ.QInd.equal env) dec_sort sort_convb ops ops fuel mpb k () w1 () w2
+        (Environ.QInd.equal env) dec_sort sort_convb ops ops weqb fuel mpb k () w1 () w2
     with Glue _ -> M.VStuck M.SOracle in
-  reset_heap ();
   match r with
   | M.VConv -> Conv !state
   | M.VNot -> (match !univ_err with Some e -> fail e | None -> NotConv)

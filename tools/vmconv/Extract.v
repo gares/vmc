@@ -28,4 +28,13 @@ Extract Constant PeanoNat.Nat.mul => "( * )".
 Extract Constant PeanoNat.Nat.max => "(fun (n : int) m -> if n < m then m else n)".
 Extract Constant PeanoNat.Nat.min => "(fun (n : int) m -> if n < m then n else m)".
 
+(** The names of blocks are the OCaml blocks themselves: the glue gives
+    the checker the values of the live heap, and needs no table of
+    names. This is possible because the checker does not compute with
+    the names of blocks: it only passes them to [look] and to the
+    primitives, and compares words with its parameter [weqb] (physical
+    equality in the glue). The OCaml compiler checks it: any operation of
+    [positive] applied to a name would not type-check against [Obj.t]. *)
+Extract Constant VMC.Repr.Model.blk => "Obj.t".
+
 Extraction "vmc_conv.ml" cv mk_sideops.

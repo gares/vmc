@@ -7,5 +7,5 @@ Fixpoint map (f : nat -> nat) (l : list nat) : list nat :=
 Definition pred2 (x y : nat) : nat := match x with 0 => y | S z => z end.
 
 Lemma open_list : forall x : nat,
-  map (fun y => pred2 x y) (seq 0 3000) = map (pred2 x) (seq 0 3000).
-Proof. Time vm_cast_no_check (fun x : nat => eq_refl (map (pred2 x) (seq 0 3000))). Time Qed.
+  map (fun y => pred2 x y) (seq 0 20000) = map (pred2 x) (seq 0 20000).
+Proof. Time vm_cast_no_check (fun x : nat => eq_refl (map (pred2 x) (seq 0 20000))). Time Qed.

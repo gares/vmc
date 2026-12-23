@@ -465,15 +465,16 @@ Definition read_cofix_c (code : Z → option Z) (n : nat) (h : H) (cf : word)
 
 End Readers.
 
-Local Instance word_eq_dec : EqDecision word.
-Proof. solve_decision. Defined.
-
-(** [current_cofix3]: the first position of [cf] in [cfs] (OCaml's
-    physical equality on the closures is the equality of words). *)
-Fixpoint current_cofix_c (cf : word) (cfs : list word) : option nat :=
+(** [current_cofix3]: the first position of [cf] in [cfs]. The equality
+    of words [weqb] is a parameter, so that the checker never computes on
+    the names of blocks ([blk]) themselves: the Rocq build of
+    tools/vmconv extracts [blk] as OCaml's [Obj.t], the blocks
+    themselves, and [weqb] is OCaml's physical equality there, as in
+    [current_cofix]. *)
+Fixpoint current_cofix_c (weqb : word → word → bool) (cf : word) (cfs : list word) : option nat :=
   match cfs with
   | [] => None
-  | cf' :: cfs => if bool_decide (cf' = cf) then Some 0%nat else S <$> current_cofix_c cf cfs
+  | cf' :: cfs => if weqb cf' cf then Some 0%nat else S <$> current_cofix_c weqb cf cfs
   end.
 
 (** [check_fix]'s recursive arguments: the operands of the GRABREC of the
@@ -558,7 +559,7 @@ Context {H Cst I Srt : Type} (look : H → blk → option block).
 Context (dec_rel : H → word → option nat) (dec_const : H → word → option Cst)
   (const_eqb : Cst → Cst → bool) (dec_ind : word → option I) (ind_eqb : I → I → bool)
   (dec_sort : word → option Srt) (sort_convb : conv_pb → Srt → Srt → bool).
-Context (O1 O2 : sideops H).
+Context (O1 O2 : sideops H) (weqb : word → word → bool).
 
 Definition rt_eqb (rt1 rt2 : list (Z * Z)) : bool := bool_decide (rt1 = rt2).
 
@@ -879,6 +880,10 @@ with cargs (n k : nat) (h1 : H) (ws1 : list word) (h2 : H) (ws2 : list word) {st
   | S n =>
       match ws1, ws2 with
       | [], [] => VConv
+      (* the last pair by a tail call: the depth of the OCaml stack does
+         not grow along the last field of blocks, such as the tails of
+         lists *)
+      | [w1], [w2] => cv n Conv k h1 w1 h2 w2
       | w1 :: ws1, w2 :: ws2 => vseq (cv n Conv k h1 w1 h2 w2) (λ _, cargs n k h1 ws1 h2 ws2)
       | _, _ => VNot
       end
@@ -920,7 +925,7 @@ with ccofix (n k : nat) (h1 : H) (cf1 : word) (h2 : H) (cf2 : word) {struct n} :
   | S n =>
       match read_cofix_c look (so_code O1) n h1 cf1, read_cofix_c look (so_code O2) n h2 cf2 with
       | Some (fs1, tcs1, cfs1), Some (fs2, tcs2, cfs2) =>
-          match current_cofix_c cf1 cfs1, current_cofix_c cf2 cfs2 with
+          match current_cofix_c weqb cf1 cfs1, current_cofix_c weqb cf2 cfs2 with
           | Some i1, Some i2 =>
               if (i1 =? i2)%nat && (length tcs1 =? length tcs2)%nat then
                 match fix_types_c O1 h1 cf1 tcs1, cofix_runs_c O1 h1 k fs1 (length tcs1) cfs1,
@@ -1011,6 +1016,8 @@ Record oracles_ok (S : side) (O : sideops heap) : Prop := {
 Context (O1 O2 : sideops heap).
 Hypothesis O1_ok : oracles_ok S1 O1.
 Hypothesis O2_ok : oracles_ok S2 O2.
+Context (weqb : word → word → bool).
+Hypothesis weqb_spec : ∀ w1 w2, reflect (w1 = w2) (weqb w1 w2).
 
 (** *** The readers *)
 
@@ -1300,12 +1307,13 @@ Proof.
   move=> j cfj /Hi. by rw Nat.add_0_l.
 Qed.
 
-Lemma current_cofix_c_sound cf cfs i : current_cofix_c cf cfs = Some i → current_cofix3 cf cfs i.
+Lemma current_cofix_c_sound cf cfs i :
+  current_cofix_c weqb cf cfs = Some i → current_cofix3 cf cfs i.
 Proof.
   elim: cfs i => [|cf' cfs IH] i //=.
-  case_bool_decide as E.
+  case: weqb_spec => E.
   - move=> [<-]. subst cf'. split => // j Hj. lia.
-  - case R: (current_cofix_c cf cfs) => [i'|] //= [<-]. have [Hi Hlt] := IH _ R.
+  - case R: (current_cofix_c weqb cf cfs) => [i'|] //= [<-]. have [Hi Hlt] := IH _ R.
     split => //. case=> [|j] Hj /=; first by move=> [?].
     apply: Hlt. lia.
 Qed.
@@ -1470,18 +1478,18 @@ Lemma rt_eqb_sound rt1 rt2 : rt_eqb rt1 rt2 = true → rt1 = rt2.
 Proof. rw /rt_eqb. by case_bool_decide. Qed.
 
 (** The checker, instantiated on [gmap] heaps and the decoders of [D]. *)
-Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
 Abbreviation CBRANCHES :=
-  (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CCOFIX := (ccofix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+  (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CCOFIX := (ccofix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
 
 Theorem conv3_check_sound n :
   (∀ pb k h1 w1 h2 w2, CV n pb k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2) ∧
@@ -1582,9 +1590,10 @@ Proof.
       exact: cb3_cons Hba1 Hba2 Has1 Has2 Hc Hb.
   - (* cargs *)
     move=> k h1 ws1 h2 ws2 /=.
-    case: ws1 => [|w1 ws1]; case: ws2 => [|w2 ws2] //=.
-    + move=> _. exact: ca3_nil.
-    + move=> /vseq_conv /= [/IHv H1 /IHg H2]. exact: ca3_cons.
+    case: ws1 => [|w1 [|w1' ws1]]; case: ws2 => [|w2 [|w2' ws2]] //=;
+      first [ move=> _; exact: ca3_nil
+            | move=> /IHv H1; apply: ca3_cons H1 _; exact: ca3_nil
+            | move=> /vseq_conv /= [/IHv H1 /IHg H2]; exact: ca3_cons ].
   - (* cfix *)
     move=> k h1 f1 h2 f2 /=.
     case R1: (read_fix_c _ h1 f1) => [r1|] //=; case R2: (read_fix_c _ h2 f2) => [r2|] //=.
@@ -1604,8 +1613,8 @@ Proof.
     move=> k h1 cf1 h2 cf2 /=.
     case R1: (read_cofix_c _ _ n h1 cf1) => [[[fs1 tcs1] cfs1]|] //=.
     case R2: (read_cofix_c _ _ n h2 cf2) => [[[fs2 tcs2] cfs2]|] //=.
-    case I1: (current_cofix_c cf1 cfs1) => [i1|] //=.
-    case I2: (current_cofix_c cf2 cfs2) => [i2|] //=.
+    case I1: (current_cofix_c weqb cf1 cfs1) => [i1|] //=.
+    case I2: (current_cofix_c weqb cf2 cfs2) => [i2|] //=.
     case: ifP => // /andP [/Nat.eqb_spec Ei /Nat.eqb_spec Hl]. subst i2.
     case T1: (fix_types_c O1 h1 cf1 tcs1) => [tys1|] //=.
     case B1: (cofix_runs_c _ O1 h1 k fs1 _ cfs1) => [bds1|] //=.
