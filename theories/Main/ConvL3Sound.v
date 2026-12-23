@@ -106,8 +106,9 @@ Lemma whd_val3_reads (R : rside) X h w v k d :
   conv_ready Σ k v ->
   whd_val3 (rs_side ge R) h w d -> whd_reads ge R noslot X h d v.
 Proof.
-move=> Hok Hs Hr Hy Hd; apply: (whd_val3_reads_gen ge D (ccode Σ) R noslot X h w v d Hok Hs Hr _ Hd).
-by move=> la args Ev; subst v; exact: ready_scrut Hy.
+move=> Hok Hs Hr Hy Hd; apply: (whd_val3_reads_gen ge D (ccode Σ) R noslot X h w v d Hok Hs Hr _ _ Hd).
+- by move=> la args Ev; subst v; exact: ready_scrut Hy.
+- by move=> u Ev; subst v; inversion Hy.
 Qed.
 
 (** [apply_whd3]: one fresh variable, the eta case. *)
@@ -410,8 +411,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   case: z1 Hza1 Hc' Hy1 => //= vs1 Hv1 Hc' Hy1; case: z2 Hza2 Hc' Hy2 => //= vs2 Hv2 Hc' Hy2.
   inversion Hv1 as [|? v1 ? vargs1 Hr1 Hrs1]; subst; clear Hv1.
   inversion Hv2 as [|? v2 ? vargs2 Hr2 Hrs2]; subst; clear Hv2.
-  have E1 := @rreads_dec_inst PT ge1 D (ccode Σ) R1 noslot X1 h1 _ _ _ HR1 Hs1 Hr1 Hi1.
-  have E2 := @rreads_dec_inst PT ge2 D (ccode Σ) R2 noslot X2 h2 _ _ _ HR2 Hs2 Hr2 Hi2; subst.
+  have E1 := rreads_dec_inst ge1 D (ccode Σ) R1 noslot X1 h1 _ _ _ HR1 Hs1 Hr1 Hi1.
+  have E2 := rreads_dec_inst ge2 D (ccode Σ) R2 noslot X2 h2 _ _ _ HR2 Hs2 Hr2 Hi2; subst.
   inversion Hy1 as [|? ? Hya1 Hys1]; inversion Hy2 as [|? ? Hya2 Hys2]; subst.
   apply: caw_const_inst => //; first exact: inst_conv3_cmp.
   + exact: (IHs X1 X2).

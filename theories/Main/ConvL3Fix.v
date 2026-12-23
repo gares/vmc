@@ -800,7 +800,7 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
     first by inversion Hp.
   inversion Hp as [|? ? ? ? Hz Hn]; subst; inversion Hn; subst; clear Hp Hn.
   case: z Hz => //= vs Hz; inversion Hz as [|? va ? ? Hva Hn']; inversion Hn'; subst.
-  have [u [-> Hl]] := rreads_inst ge D G R sl X h _ _ _ _ Hsn Hva Hiw.
+  have [u [-> Hl]] := rreads_inst ge G R sl X h _ _ _ _ Hsn Hva Hiw.
   split => //=; exists s, u, q, ws; do 3 (split => //).
   by elim: Hl => [|l wl ? ? H _ IH]; constructor => //; exists (sn_m X).
 - move: Hsh => [wacc [xz [a1 [z1 [Ez [Hacc [Hwacc [Hxz Hsw]]]]]]]].
@@ -828,21 +828,14 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   + by constructor.
 Qed.
 
-(* INTERFACE: to prove. Not provable as stated: an instance word has the
-   layout of a product ([wv_prod]); the callers must exclude [Vuinst]. *)
-Lemma whd_val3_reads_uinst (R : rside) sl X h w u d :
-  side_ok ge D G R -> rsnap ge G R sl X h -> rreads ge R sl X h w (Vuinst u) ->
-  whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d (Vuinst u).
-Proof. Admitted.
-
 Lemma whd_val3_reads_gen (R : rside) sl X h w v d :
   side_ok ge D G R -> rsnap ge G R sl X h -> rreads ge R sl X h w v ->
-  (forall la args, v = Vaccu la args -> scrut_ok sl la) ->
+  (forall la args, v = Vaccu la args -> scrut_ok sl la) -> (forall u, v <> Vuinst u) ->
   whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d v.
 Proof.
-move=> Hok Hs Hrd Hsc Hw; have [x [Hx Hv]] := Hrd.
+move=> Hok Hs Hrd Hsc Hni Hw; have [x [Hx Hv]] := Hrd.
 have [Kacc Aacc] := fetch_kind_acc _ _ (so_acc _ _ _ _ Hok).
-case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv Hsc Hrd.
+case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv Hsc Hrd Hni.
 - (* a closure *)
   have [p [info [env Ex]]] := vrel_clos_shape ge R sl X ρ n b x Hv. subst x.
   have [ρ' [n' [b' [Ev [Hn [Hacc [Hk _]]]]]]] := vrel_clos_pos ge R sl X h _ p info env w Hv Hx
@@ -1089,7 +1082,7 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv
     exists ρ, defs, i, args; split => //.
     have Hra := reads_of ge R sl X h _ _ _ Hargs Hws.
     by case: (args1) Hra => [|w0 ws0] Hra /=; [inversion Hra|].
-- exact: whd_val3_reads_uinst Hok Hs Hrd Hw.
+- by case: (Hni _ erefl).
 Qed.
 
 End Reads.
