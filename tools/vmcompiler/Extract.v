@@ -1,11 +1,13 @@
 (** Extraction of the compiler model (theories/Compile/) for the Rocq
     build whose bytecode compiler is the extracted one (README.md):
     [Bytegen.compile] (the instructions of a lambda term) and
-    [FastEmit.to_memory_one] (their words, relocations and the positions of
-    the relocation slots): [to_memory_one] is [Emit.to_memory]
-    ([FastEmit.to_memory_one_ok']) computed in one pass over the
-    instructions with back-patching, the positions of the labels in a
-    primitive array and a hashed relocation table.
+    [WriteEmit.to_memory_wo] (their words, relocations and the positions of
+    the relocation slots): [to_memory_wo] is [Emit.to_memory]
+    ([WriteEmit.to_memory_wo_ok']) computed in one pass over the
+    instructions with back-patching, the words written in order in a
+    write-once array, the positions of the labels in a primitive array and a
+    hashed relocation table. [FastEmit.to_memory_one] is the same function
+    with the words in a list, for comparison (VMC_EMITTER=list).
 
     Besides [ExtrOcamlBasic] (bool, list, prod, option, sumbool as OCaml's
     own types), the Stdlib's [ExtrOcamlNatInt] and [ExtrOcamlZInt] map
@@ -15,7 +17,8 @@
 
 From Stdlib Require Import Extraction ExtrOcamlBasic ExtrOcamlNatInt ExtrOcamlZInt PArith PeanoNat
   ExtrOCamlInt63 ExtrOCamlPArray.
-From VMC.Compile Require Import Bytecodes Bytegen Emit FastEmit.
+From VMC.Util Require Import WriteOnceArray.
+From VMC.Compile Require Import Bytecodes Bytegen Emit FastEmit WriteEmit.
 
 Extraction Language OCaml.
 
@@ -58,6 +61,8 @@ Extract Constant PeanoNat.Nat.modulo => "(fun n m -> if m = 0 then n else n mod 
     the kernel's [Uint63] and [Parray] by [ExtrOCamlInt63] and
     [ExtrOCamlPArray]. *)
 Extract Constant FastEmit.label_index => "Uint63.of_int".
+(** The same for the position of a word. *)
+Extract Constant WriteEmit.word_index => "Uint63.of_int".
 
 (** The operations of the state monad of [Bytegen] are inlined, so that
     the extracted code does not build a closure at each step: the
@@ -68,4 +73,15 @@ Extract Constant FastEmit.label_index => "Uint63.of_int".
 Extraction Inline Bytegen.ret Bytegen.bind Bytegen.get_fv Bytegen.set_fv Bytegen.get_max
   Bytegen.set_max Bytegen.new_label Bytegen.push_fun Bytegen.set_max_stack_size.
 
-Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_one.
+(** The array of [WriteEmit.to_memory_wo] (Util/WriteOnceArray.v) is a mutable
+    array, the OCaml module [Wobuf] (tools/writeonce/wobuf/wobuf.ml). Trusted:
+    see tools/writeonce/README.md. The monad is inlined. *)
+Extract Constant Cells.t "'a" => "'a Wobuf.t".
+Extract Constant Cells.make => "Wobuf.make".
+Extract Constant Cells.push => "Wobuf.push".
+Extract Constant Cells.length => "Wobuf.length".
+Extract Constant Cells.read => "Wobuf.read".
+Extract Constant Cells.to_array => "Wobuf.to_array".
+Extraction Inline Writer.ret Writer.bind Writer.push Writer.length Writer.read Writer.run.
+
+Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_one WriteEmit.to_memory_wo.

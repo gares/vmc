@@ -330,3 +330,56 @@ change (`RUNS=5 scripts/vmbench.sh extracted`, median of 5 runs, ratio
 to stock): binary 1.00, church 0.99, int63 0.98, list_sort 1.00,
 nat_fib 1.00, open_terms 1.00.
 
+## With the words in a write-once array (2026-12-23)
+
+The extraction now uses `WriteEmit.to_memory_wo`. It is the same function as
+`FastEmit.to_memory_one` (`to_memory_wo_ok`, proved), but it writes the words
+in order in an array, where `to_memory_one` builds a list and reverses it.
+The array is the monad of `theories/Util/WriteOnceArray.v`, mapped to a
+mutable OCaml array ([tools/writeonce](../writeonce/README.md)).
+
+The numbers of this section compare the two emitters in the same Rocq build
+(`VMC_EMITTER=list` or `array`), over the whole test-suite in `check` mode with
+the `int` extraction. Each cell is the median of 3 runs. In two of them the two
+emitters ran side by side; in the other they overlapped only in part. **They are
+provisional**: other work ran on the machine, the time of the same compiler
+varied by up to a factor of 2 between runs, and all the benchmarks will be
+done again. Compare the ratios to Rocq's compiler, measured in the same
+processes. The allocated memory does not vary.
+
+| Time, ratio to Rocq's compiler | list | array |
+|---|---|---|
+| whole test-suite (2376 files) | 3.7x (3.7–3.9) | **2.8x** (2.5–2.9) |
+| the two files `cbn2.v` | 4.1x (4.1–4.3) | **3.0x** (2.6–3.1) |
+| all the other files | 1.75x (1.7–1.8) | 1.9x (1.85–2.0) |
+
+| Allocated memory | Rocq's compiler | list | array |
+|---|---|---|---|
+| whole test-suite | 1.88 GB | 4.56 GB (2.4x) | 4.13 GB (2.2x) |
+| the two files `cbn2.v` | 1.57 GB | 4.04 GB (2.6x) | 3.64 GB (2.3x) |
+| all the other files | 0.31 GB | 0.52 GB (1.7x) | 0.49 GB (1.6x) |
+
+- **The two files `cbn2.v` are about 90% of the time of the extracted compiler
+  on the test-suite**, so they decide the total. The gain is there.
+- **On the other files the array is not faster, and may be slightly slower.**
+  Their terms are small. For each term the array emitter estimates the size,
+  allocates the array and copies it.
+- `success/cbn2.v` alone, 3 runs of each emitter in alternation on one core:
+  3.4 s against 2.5 s in total (3.9x and 2.5x Rocq's compiler). The emitter
+  goes from 2.1 s to 1.7 s, the conversion of the words to bytes from 0.10 s to
+  0.02 s, and `Bytegen.compile`, whose code is the same, from 0.77 s to 0.38 s.
+  A likely reason for the last one is that the garbage collector has fewer
+  live lists to copy; we did not check it.
+
+All 2376 files pass in `check` mode with both emitters, with the same results as
+stock Rocq (the same four output differences in paths and times). The extracted
+compiler compiles 41,284 terms and Rocq's compiler 1995.
+
+With unary numbers (`extracted-nat`), 2374 files pass; the two files `cbn2.v` do
+not finish within the time limit, as before. The estimate of the size is
+computed in `Z`: with a unary number its conversion overflowed the stack on
+these two files.
+
+What is left in the emitter: the relocation table is persistent, and the array
+of the labels and the patches of the final array use `PArray.set`, which allocates
+at each write.

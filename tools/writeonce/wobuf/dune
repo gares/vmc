@@ -1,0 +1,4 @@
+(library
+ (name wobuf)
+ (ocamlopt_flags :standard -O3)
+ (libraries rocq-runtime.kernel))

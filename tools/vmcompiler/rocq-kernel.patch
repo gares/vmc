@@ -104,10 +104,10 @@ diff -ru a/kernel/vmemitcodes.ml b/kernel/vmemitcodes.ml
 +(* VMC: the data of [to_memory] for code emitted elsewhere (by the
 +   extracted compiler of VMC): its words, the word positions of its
 +   relocation slots, in order, and its relocations, by identifier. *)
-+let of_words fv words slots relocs =
-+  let n = List.length words in
++let of_words fv n iter slots relocs =
 +  let buf = Bytes.create (4 * n) in
-+  List.iteri (fun i w -> Bytes.set_int32_le buf (4 * i) (Int32.of_int w)) words;
++  let set i w = Bytes.set_int32_le buf (4 * i) (Int32.of_int w) in
++  let () = iter set in
 +  finish fv buf (4 * n) (List.rev (List.rev_map (fun p -> 4 * p) slots)) relocs
 +
 +(* VMC: whether two results of [to_memory] are the same code with the
@@ -127,11 +127,11 @@ diff -ru a/kernel/vmemitcodes.mli b/kernel/vmemitcodes.mli
  
  val to_memory : fv -> bytecodes -> to_patch * patches
 +
-+(** VMC: [of_words fv words slots relocs] is the result of [to_memory] for
-+    the code [words] (one 32-bit word each), whose relocation slots are at
++(** VMC: [of_words fv n iter slots relocs] is the result of [to_memory] for a
++    code of [n] 32-bit words ([iter f]: [f i w] on each), whose slots are at
 +    the word positions [slots] (in order) and hold the identifiers of the
 +    relocations [relocs] (by identifier). *)
-+val of_words : fv -> int list -> int list -> reloc_info list -> to_patch * patches
++val of_words : fv -> int -> ((int -> int -> unit) -> unit) -> int list -> reloc_info list -> to_patch * patches
 +
 +(** VMC: the same code, the same free variables and the same relocations. *)
 +val equal_patches : to_patch * patches -> to_patch * patches -> bool

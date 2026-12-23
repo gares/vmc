@@ -105,6 +105,8 @@ case "$variant" in extracted*|vmc*)
   done
   cp "$repo/tools/vmcompiler/vmcglue.ml" "$src/kernel/vmcglue.ml"
   cp "$repo/tools/vmcompiler/vmcnum_$num.ml" "$src/kernel/vmcnum.ml"
+  # the write-once array of the emitter
+  { echo '[@@@warning "-a"]'; cat "$repo/tools/writeonce/wobuf/wobuf.ml"; } > "$src/kernel/wobuf.ml"
   patch -d "$src" -p1 < "$repo/tools/vmcompiler/rocq-kernel.patch" ;;
 esac
 

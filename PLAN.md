@@ -442,6 +442,7 @@ if it is faster:
   `extracted` and `extracted-nat`, and update
   `tools/vmcompiler/RESULTS.md`, the READMEs (`tools/vmcompiler`,
   `theories/Compile`) and the list of trusted mappings.
+- [x] **Write the words in place.** Done (`Util/WriteOnceArray.v`, `Compile/WriteEmit.v`): a write-once array behind a sealed monad, inlined and mapped to a mutable OCaml array at extraction. Whole test-suite 3.7x → 2.8x in the same build (provisional, busy machine), all of it on the two files `cbn2.v`; on the small terms 1.75x → 1.9x. To do: measure again on an idle machine; keep the list, or reuse the array, for small terms.
 
 ## Working conventions
 
