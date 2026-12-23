@@ -1630,7 +1630,8 @@ Definition store_invW (W : world) (σ : store) : Prop := Forall2 (cell_okW W σ)
     ([BCconstant]), [Vmvalues.val_of_constant kn], the accumulator of the
     atom [Aid (ConstKey kn)]. For a polymorphic one ([BCdefined_poly],
     with universe variables), the closure that [compile_poly_at] builds,
-    whose first parameter is the instance. The value of a defined constant may hold
+    whose first parameter is the instance, an OCaml array of [nu] levels:
+    [nu] is at most [2^62]. The value of a defined constant may hold
     cofixpoint accumulators: the hypothesis is stated in a world (the one
     of the store the run starts with), and holds in the larger ones. *)
 Definition const_slotsW (W : world) : Prop := forall kn,
@@ -1638,6 +1639,7 @@ Definition const_slotsW (W : world) : Prop := forall kn,
      exists v, eval_ok [] b v /\ vrelW W v (ge_const_val ge kn)) /\
   (G kn = Some BCconstant -> ge_const_val ge kn = accu_of (atom_id (ge_const_key ge kn)) []) /\
   (forall nu m b, G kn = Some (BCdefined_poly nu m b) -> 0 < nu ->
+     (Z.of_nat nu <= 2 ^ 62)%Z /\
      exists lbl, ge_const_val ge kn = Vclos (Cpos (lpos lbl)) closure_info [] /\
        poly_code nu #|(decompose_Llam b).1| (decompose_Llam b).2 lbl).
 
@@ -6546,11 +6548,66 @@ Proof. by move=> Hu W' HW md r sz cont code st st' FV tt s R Hmd /= /Nat.eqb_spe
 (* INTERFACE: to prove *)
 (** A constant applied to a universe instance ([compile_constant] with no
     argument). *)
+Lemma inst_eval_length ι u u' : L.inst_eval ι u = Some u' -> #|u'| = #|u|.
+Proof.
+case: ι => [ι|[<-] //] /=; elim: u u' => [|l u IH] u' /=; first by case=> <-.
+case: L.subst_level => // l'; case E: map_option_out => [lr|] //= [<-] /=.
+by rw (IH _ E).
+Qed.
+
 Lemma sim_const_inst ρ kn u mask b u' v :
   const_slots -> u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) ->
   L.inst_eval (L.cur_inst ρ) u = Some u' ->
+  eval_ok [L.Vuinst u'] (poly_inst_body b) v ->
   P_evalA [L.Vuinst u'] (poly_inst_body b) v -> P_evalA ρ (Lconst kn u) v.
-Proof. Admitted.
+Proof.
+move=> Hcs Hu Hg Hi Hev IH V HV md r sz cont code st st' FV t0 s R Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp _.
+destruct md as [|nu0].
+  by move: Hwf => /= /Nat.eqb_spec /length_zero_iff_nil.
+have Hpos : 0 < #|u| by case: (u) Hu => [|? ?] /=; [done|lia].
+have [Hb [lbl [Ewa Hpc]]] := (Hcs kn).2.2 _ _ _ Hg Hpos.
+have Hmd' : mode_ok (Bound #|u|) [L.Vuinst u'] by exists u'; rw (inst_eval_length _ _ _ Hi).
+case: u Hu Hi Hwf Hc Hg Hpos Hb Hpc Hmd' => [//|l u] _ Hi Hwf Hc Hg Hpos Hb Hpc Hmd'.
+apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+move: Hc; rw /compile_constant => Hc.
+apply bind_inv in Hc as [[] [st2 [E2 Hc]]].
+have [_ Hok2] := mono_set_max_stack_size _ _ _ _ E2 Hok1.
+move: Hc; rw /comp_app /=.
+set wa := ge_const_val ge kn.
+have Ewf : code_val wa = Some (Cpos (lpos lbl)) by rw /wa Ewa.
+have Hwu : Forall2 (vrelW V) [L.Vuinst u'] [inst_val u'] by constructor; [exact: vr_uinst|constructor].
+have Happ : forall extras ra e x rest, (extras <> [] -> is_fun v) ->
+    exists V2 w' s3, wle V V2 /\
+      star (entry wa wa ([inst_val u'] ++ extras) (frame ra e x ++ rest) (r_store R)) s3 /\
+      retrelW V2 extras v w' /\ done_retW V2 v w' extras ra e x rest s3.
+{ move=> extras ra e x rest Hfx.
+  have -> : entry wa wa ([inst_val u'] ++ extras) (frame ra e x ++ rest) (r_store R) =
+            at_fun (lpos lbl) wa ([inst_val u'] ++ extras) (frame ra e x ++ rest) wa (r_store R).
+    by rw /entry Ewf.
+  move: IH Hev Hpc; rw /poly_inst_body; case: (decompose_Llam b) => [[|id ids] body] /= IH Hev Hpc.
+  - apply: (call_poly_body (W:=V) _ 0 body lbl wa [L.Vuinst u'] [inst_val u'] extras ra e x rest wa v
+              (r_store R) (IH V HV) Hpc Hmd' Hwu erefl Hfx Hsi).
+  - inversion Hev; subst.
+    have Hvr : vrelW V (L.Vclos [L.Vuinst u'] #|id :: ids| body)
+        (Vclos (Cpos (lpos lbl - 1)) closure_info (wa :: [inst_val u'])).
+    { rw /wa Ewa.
+      apply: (vr_partial (Bound (S #|u|)) [] (S #|ids|) body [L.Vuinst u'] lbl [] [] [inst_val u']).
+      all: first [ by right; exists (S #|u|), (S #|ids|); split => //; split => //=; lia
+                 | match goal with |- is_true (wf_lamM _ ?n _) =>
+                     have -> : n = S (S #|ids|) by simpl; lia end; exact: poly_wf Hpc
+                 | by move=> [|q] j
+                 | exact: (univ_fv_nil [] [])
+                 | exact: Hmd' | exact: Hwu | done | lia ]. }
+    have [w' [s' [Hs' [Hvw Hd]]]] := poly_partial_ret (W:=V) _ _ _ _ wa [L.Vuinst u'] [inst_val u'] extras
+      ra e x rest wa _ (r_store R) Hpc Hwu ltac:(done) ltac:(simpl; lia) Hvr Hsi.
+    by exists V, w', s'; split; first exact: wle_refl. }
+have Hnps := npops_sp _ _ _ _ _ _ Henv Hnp.
+case Etc: (is_tailcall cont) => [k|] Hc.
+all: apply bind_inv in Hc as [cf [st3 [Ec Ea]]]; case: Ec => Ecf Est; subst cf st3;
+  have [s1 [Hs1 Hm1]] := const_inst_prefix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Henv.2.2.2.2 Hok2 Ea Hpre Hi Hm;
+  apply: (app1_post V cont _ s s1 R wa (inst_val u') _ Ewf Hnps Happ Hs1); by rw Etc.
+Qed.
 
 (* INTERFACE: to prove *)
 Lemma sim_const_accu_inst ρ kn u u' :
