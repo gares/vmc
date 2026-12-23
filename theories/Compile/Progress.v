@@ -152,7 +152,7 @@ Fixpoint closedK (k : nat) (l : lambda) : bool :=
   | Lcase ci pt sc brs =>
     closedK k pt && closedK k sc && forallb (closedK k) (constant_branches brs) &&
     forallb (fun '(ids, b) => closedK (k + #|ids|) b) (nonconstant_branches brs)
-  | Lsort _ | Lind _ => true
+  | Lsort _ | Lind _ _ => true
   | Lprod d c => closedK k d && closedK k c
   | Llet _ d b => closedK k d && closedK (S k) b
   | Lval _ => true
@@ -161,7 +161,7 @@ Fixpoint closedK (k : nat) (l : lambda) : bool :=
   | Lproj _ c => closedK k c
   | Lcofix _ defs =>
     forallb (fun '(ty, bd) => closedK k ty && closedK (k + #|defs|) bd) defs
-  | Lconst kn => const_ok kn
+  | Lconst kn _ => const_ok kn
   | Luint _ => true
   | Lprim kn _ args => prim_const_ok G kn && forallb (closedK k) args
   end.
@@ -1127,7 +1127,7 @@ apply: wrong_all_mut.
     case: Hvs => Hl _; move: (Forall2_length Hargs') Hl.
     by rw !length_map Evs /= => -> ->.
   have [d HD12] : exists d, (forall i, D i -> vdead vf i) /\ (forall i, D i -> denote (Vint (tag_int 0)) d).
-  { case: HDm => [Em|[kn' [lb [Ef Ec]]]].
+  { case: HDm => [Em|[kn' [uc [lb [Ef Ec]]]]].
     + subst m; exists (tRel 0); split => i /HD; by rw mask_keep_nil.
     + subst f; have Hfe := (eval_ok_eval (ccode Σ)).1 _ _ _ Hfv.
       case: Hmk => [Hnm|[d Hd]].

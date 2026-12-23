@@ -102,7 +102,7 @@ Proof. by case: F. Qed.
 Lemma lval_pass_nonlam l :
   (forall ns b, l <> Llam ns b) -> forall ns b, lval_pass l <> Llam ns b.
 Proof.
-case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn|i|kn op args] H ns' b' //=.
+case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op args] H ns' b' //=.
 - by case: (H ns b).
 - by case: (as_value tag (map lval_pass args)).
 Qed.
@@ -136,7 +136,7 @@ Lemma lambda_ind_otr (P : lambda -> Prop) :
      Forall P (constant_branches brs) ->
      Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
   (forall s, P (Lsort s)) ->
-  (forall ind, P (Lind ind)) ->
+  (forall ind u, P (Lind ind u)) ->
   (forall d c, P d -> P c -> (forall ns b, c = Llam ns b -> P b) -> P (Lprod d c)) ->
   (forall na d b, P d -> P b -> P (Llet na d b)) ->
   (forall c, P (Lval c)) ->
@@ -144,7 +144,7 @@ Lemma lambda_ind_otr (P : lambda -> Prop) :
   (forall p c, P c -> P (Lproj p c)) ->
   (forall init defs, Forall (fun d => P d.1 /\ forall ns x, d.2 = mkLlam ns x -> P x) defs ->
      P (Lcofix init defs)) ->
-  (forall kn, P (Lconst kn)) ->
+  (forall kn u, P (Lconst kn u)) ->
   (forall i, P (Luint i)) ->
   (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
   forall t, P t.
@@ -164,7 +164,7 @@ elim/lambda_ind_all.
   + by move=> ns lt E; subst pt; apply: mkLlam_P Hlam _ _ IHpt IHpt'.
   + by apply: (Forall_impl IHb (fun _ => proj1)).
 - by move=> s; split => // ? ? E.
-- by move=> ind; split => // ? ? E.
+- by move=> ind u; split => // ? ? E.
 - by move=> d c [IHd _] [IHc IHc']; split => [|? ? E] //; apply: Hprod.
 - by move=> na d b [IHd _] [IHb _]; split => [|? ? E] //; apply: Hlet.
 - by move=> c; split => // ? ? E.
@@ -174,7 +174,7 @@ elim/lambda_ind_all.
 - move=> init defs IH; split => [|? ? E] //; apply: Hcofix.
   apply: (Forall_impl IH) => d [[H1 _] [H2 H2']]; split => // ns x E.
   by rw E in H2 H2'; apply: mkLlam_P Hlam _ _ H2 H2'.
-- by move=> kn; split => // ? ? E.
+- by move=> kn u; split => // ? ? E.
 - by move=> i; split => // ? ? E.
 - by move=> kn op args /Hf IH; split => [|? ? E] //; apply: Hprim.
 Qed.
@@ -281,7 +281,7 @@ have Hne : args <> [] by inversion Ha.
 have [[f' [a' Ef]]|Hna] : (exists f' a', f = Lapp f' a') \/ (forall f' a', f <> Lapp f' a').
   by case: f {Hf}; eauto; right.
 - subst f; case/otr_Lapp_inv_gen: Hf => [[h' [targs [Hr [Hne' [Hh Hargs]]]]]|
-    [kn [kn' [m [lb [targs [Hr [Ef [Hs [Ec [Hne' Hm]]]]]]]]]]].
+    [kn [kn' [uc [m [lb [targs [Hr [Ef [Hs [Ec [Hne' Hm]]]]]]]]]]]].
   + apply: o_red (sred_mkApps_f _ _ _ args Hr) _; rw -mkApps_app /=.
     apply: o_app Hh _; first by case: (targs) Hne'.
     exact: Forall2_app.
@@ -319,10 +319,10 @@ Qed.
 Lemma otr_Lsort_inst σ t s : otr Σ t (Lsort s) -> otr Σ (inst σ t) (Lsort s).
 Proof. by move/otr_Lsort_inv => Hr; apply: o_red (sred_inst _ σ _ _ Hr) _; apply: o_sort. Qed.
 
-Lemma otr_Lind_inst σ t ind : otr Σ t (Lind ind) -> otr Σ (inst σ t) (Lind ind).
+Lemma otr_Lind_inst σ t ind u : otr Σ t (Lind ind u) -> otr Σ (inst σ t) (Lind ind u).
 Proof. by move/otr_Lind_inv => Hr; apply: o_red (sred_inst _ σ _ _ Hr) _; apply: o_ind. Qed.
 
-Lemma otr_Lconst_inst σ t kn : otr Σ t (Lconst kn) -> otr Σ (inst σ t) (Lconst kn).
+Lemma otr_Lconst_inst σ t kn u : otr Σ t (Lconst kn u) -> otr Σ (inst σ t) (Lconst kn u).
 Proof. by move/otr_Lconst_inv => Hr; apply: o_red (sred_inst _ σ _ _ Hr) _; apply: o_const. Qed.
 
 Lemma otr_Lrel_inst σ t n l : otr Σ t (Lrel n) -> otr Σ (σ n) l -> otr Σ (inst σ t) l.
@@ -340,17 +340,17 @@ Qed.
 Lemma otr_Lapp_inst σ t f args f' g :
   otr Σ t (Lapp f args) -> (forall T, otr Σ T f -> otr Σ (inst σ T) f') ->
   Forall (fun a => forall T, otr Σ T a -> otr Σ (inst σ T) (g a)) args ->
-  (forall kn, f = Lconst kn -> f' = Lconst kn) -> g (Lint 0) = Lint 0 ->
+  (forall kn u, f = Lconst kn u -> f' = Lconst kn u) -> g (Lint 0) = Lint 0 ->
   otr Σ (inst σ t) (mkLapp f' (map g args)).
 Proof.
 case/otr_Lapp_inv_gen => [[h [targs [Hr [Hne [Hh Ha]]]]]|
-  [kn [kn' [m [lb [targs [Hr [Ef [Hs [Ec [Hne [Hlen Hm]]]]]]]]]]]] Hf Hg Hc Hd.
+  [kn [kn' [u [m [lb [targs [Hr [Ef [Hs [Ec [Hne [Hlen Hm]]]]]]]]]]]]] Hf Hg Hc Hd.
 - apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps.
   by apply: otr_mkLapp; [apply: Hf | apply: Forall2_map_Forall Ha Hg].
-- apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps (Hc _ Ef) /=.
+- apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps (Hc _ _ Ef) /=.
   have Hne' : map g args <> [].
     by case: (args) Hlen; case: (targs) Hne => //= ? ? ? [].
-  have -> : mkLapp (Lconst kn') (map g args) = Lapp (Lconst kn') (map g args).
+  have -> : mkLapp (Lconst kn' u) (map g args) = Lapp (Lconst kn' u) (map g args).
     by case: (map g args) Hne'.
   apply: o_mask (sred_inst _ σ _ _ Hs) Ec _ _ _ => //.
   + by case: (targs) Hne.
@@ -656,7 +656,7 @@ elim/lambda_ind_otr: l.
   have IHa' : Forall (fun a => forall T, otr Σ T a -> otr Σ (inst σ T) a) args.
     by apply: (Forall_and_impl _ _ _ _ IHa Hoa) => a Ha' Hc T HT; exact: Ha' P σ T Hσ Hc HT.
   case/otr_Lapp_inv_gen => [[h [targs [Hr [Hne [Hh Hargs]]]]]|
-    [kn [kn' [m [lb [targs [Hr [Ef [Hs [Ec [Hne [Hlen Hm]]]]]]]]]]]].
+    [kn [kn' [uc [m [lb [targs [Hr [Ef [Hs [Ec [Hne [Hlen Hm]]]]]]]]]]]]].
   + apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps.
     apply: o_app; [by move=> E; apply: Hne; case: (targs) E | |].
       have Hof : occ P f by move=> i Hi; apply: Ho; rw /= Hi.
@@ -697,7 +697,7 @@ elim/lambda_ind_otr: l.
   + apply: (Forall_and_impl _ _ _ _ IHbs Hbs) => -[ids b] /= Ha' Hc T HT.
     exact: (Ha' _ _ T (idp_up _ _ _ Hσ)) Hc HT.
 - by move=> so P σ t _ _; apply: otr_Lsort_inst.
-- by move=> ind P σ t _ _; apply: otr_Lind_inst.
+- by move=> ind u P σ t _ _; apply: otr_Lind_inst.
 - move=> d c IHd IHc IHb P σ t Hσ Ho
     /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn [HBl HB]]]]]]]]]]; subst c.
   apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=.
@@ -746,7 +746,7 @@ elim/lambda_ind_otr: l.
   split => [T HT|ns x T E HT]; first exact: Ht P σ T Hσ Hot HT.
   rw E in Hob.
   exact: (Hb _ _ E _ _ T (idp_up _ _ _ (idp_up _ _ _ Hσ)) (occ_mkLlam _ _ _ Hob) HT).
-- by move=> kn P σ t _ _; apply: otr_Lconst_inst.
+- by move=> kn u P σ t _ _; apply: otr_Lconst_inst.
 - by move=> i P σ t _ _; apply: otr_Luint_inst.
 - move=> kn op args IHa P σ t Hσ Ho H.
   rw -(map_id args); apply: otr_Lprim_inst H _.

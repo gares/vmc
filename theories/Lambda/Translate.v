@@ -298,7 +298,7 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
     match get_alias #|declarations Σ| kn with
     | Some (kn', mask) =>
       match map_option_out (mask_args mask largs) with
-      | Some las => Some (mkLapp (Lconst kn') las)
+      | Some las => Some (mkLapp (Lconst kn' []) las)
       | None => None
       end
     | None => None
@@ -568,7 +568,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
     | None => None
     end
   | tSort s => Some (Lsort s)
-  | tInd ind [] => Some (Lind ind)
+  | tInd ind [] => Some (Lind ind [])
   | tProd na A B =>
     match lambda_of_term A, lambda_of_term B with
     | Some ld, Some lc => Some (Lprod ld (Llam [na] lc))
@@ -811,7 +811,7 @@ Inductive lot_spec : term -> lambda -> Prop :=
     lambda_of_branches (ind_ctors oib) brs (map (fun br => lot (bbody br)) brs) = Some (cs, bs) ->
     lot_spec (tCase ci p c brs) (Lcase ci pt lc (mk_lam_branches cs bs))
 | ls_sort s : lot_spec (tSort s) (Lsort s)
-| ls_ind ind : lot_spec (tInd ind []) (Lind ind)
+| ls_ind ind : lot_spec (tInd ind []) (Lind ind [])
 | ls_prod na A B ld lc :
     lot A = Some ld -> lot B = Some lc ->
     lot_spec (tProd na A B) (Lprod ld (Llam [na] lc))
@@ -836,7 +836,7 @@ Inductive lot_spec : term -> lambda -> Prop :=
     pt_op kn = None ->
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
     map_option_out (mask_args mask (map lot args)) = Some las ->
-    lot_spec (mkApps (tConst kn []) args) (mkLapp (Lconst kn') las).
+    lot_spec (mkApps (tConst kn []) args) (mkLapp (Lconst kn' []) las).
 
 Lemma lot_construct_spec ind c u args l :
   lambda_of_construct Σ ind c (map lot args) = Some l ->

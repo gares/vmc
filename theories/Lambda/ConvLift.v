@@ -373,7 +373,7 @@ Inductive eval_ar : env -> lambda -> value -> Prop :=
 | ear_sort ρ s :
     eval_ar ρ (Lsort s) (Vaccu (Asort s) [])
 | ear_inductive ρ ind :
-    eval_ar ρ (Lind ind) (Vaccu (Aind ind) [])
+    eval_ar ρ (Lind ind []) (Vaccu (Aind ind) [])
 | ear_prod ρ dom codom vd vc :
     eval_ar ρ dom vd -> eval_ar ρ codom vc ->
     eval_ar ρ (Lprod dom codom) (Vblock 0 [vd; vc])
@@ -420,10 +420,10 @@ Inductive eval_ar : env -> lambda -> value -> Prop :=
     eval_ar ρ (Lproj p c) (Vaccu (Aproj (proj_arg p) (Vaccu a aargs)) [])
 | ear_const ρ kn mask b v :
     G kn = Some (BCdefined mask b) -> eval_ar [] b v ->
-    eval_ar ρ (Lconst kn) v
+    eval_ar ρ (Lconst kn []) v
 | ear_const_accu ρ kn :
     G kn = Some BCconstant ->
-    eval_ar ρ (Lconst kn) (Vaccu (Aconst kn) [])
+    eval_ar ρ (Lconst kn []) (Vaccu (Aconst kn) [])
 | ear_uint ρ i :
     eval_ar ρ (Luint i) (Vint i)
 | ear_prim ρ kn op args xs r :
@@ -818,11 +818,11 @@ apply: eval_apply_mut.
       exists d, forall D, (forall i, D i -> mask_keep m i = false) ->
         (forall i, D i -> vdead vf i) /\ (forall i, D i -> denote Σ (Vint (tag_int 0)) d).
   { case/otr_Lapp_inv_gen: Ht => [[h [targs [Hs [_ [Eh Eargs]]]]]|
-      [kn [kn' [m [lb [targs [Hs [Ef [Hk [Ec [_ Hm]]]]]]]]]]].
+      [kn [kn' [uc [m [lb [targs [Hs [Ef [Hk [Ec [_ Hm]]]]]]]]]]]].
     + exists h, targs, []; do 3 (split; first by [|exact: margs_of_Forall2]).
       by exists (tRel 0) => D HD; split => i /HD; rw mask_keep_nil.
-    + subst f; exists (tConst kn []), targs, m; split => //.
-      split; first exact: (o_red _ _ _ _ Hk (o_const _ _)).
+    + subst f; exists (tConst kn (Instance.of_level_instance uc)), targs, m; split => //.
+      split; first exact: (o_red _ _ _ _ Hk (o_const _ _ _)).
       split => //.
       case: Hmk => [Hnm|[d Hd]].
       * have Em := Hnm _ _ _ Ec; subst m.
@@ -1550,7 +1550,7 @@ elim/lambda_ind_otr: l.
   have IHa' : Forall (fun a => forall T, otr Σ T a -> otr Σ (inst σ T) a) args.
     by apply: (forallb_Forall_and _ _ _ _ IHa Ha) => a Ha' Hc T HT; exact: Ha' k σ T Hσ Hc HT.
   case/otr_Lapp_inv_gen: H => [[h [targs [Hr [Hne [Hh Hargs]]]]]|
-    [kn [kn' [m [lb [targs [Hr [Ef [Hs [Ec [Hne [Hlen Hm]]]]]]]]]]]].
+    [kn [kn' [uc [m [lb [targs [Hr [Ef [Hs [Ec [Hne [Hlen Hm]]]]]]]]]]]]].
   + apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps.
     apply: o_app; [by move=> E; apply: Hne; case: (targs) E | exact: IHf k σ h Hσ Hf Hh |].
     by rw -(map_id args); apply: Forall2_map_Forall Hargs _.
@@ -1580,7 +1580,7 @@ elim/lambda_ind_otr: l.
   + apply: (forallb_Forall_and _ _ _ _ IHbs Hbs) => -[ids b] /= Ha' Hc T HT.
     by apply: (Ha' (#|ids| + k) _ T (idk_up _ _ _ Hσ)) HT; rw Nat.add_comm.
 - by move=> so k σ t _ _; apply: otr_Lsort_inst.
-- by move=> ind k σ t _ _; apply: otr_Lind_inst.
+- by move=> ind uind k σ t _ _; apply: otr_Lind_inst.
 - move=> d c IHd IHc IHb k σ t Hσ /= /andP [Hd Hc]
     /otr_Lprod_inv_body [na [A [B [ns [b [Hr [HA [Ec [Hn [HBl HB]]]]]]]]]]; subst c.
   apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=.
@@ -1613,7 +1613,7 @@ elim/lambda_ind_otr: l.
   apply: (Hb _ _ E (#|ns| + (#|defs| + k)) _ T (idk_up _ _ _ (idk_up _ _ _ Hσ))) HT.
   rw (_ : #|ns| + (#|defs| + k) = k + #|defs| + #|ns|); first lia.
   by apply: closedL_mkLlam_inv; rw -E.
-- by move=> kn k σ t _ _; apply: otr_Lconst_inst.
+- by move=> kn ukn k σ t _ _; apply: otr_Lconst_inst.
 - by move=> i k σ t _ _; apply: otr_Luint_inst.
 - move=> kn op args IHa k σ t Hσ /= Ha H.
   rw -(map_id args); apply: otr_Lprim_inst H _.
@@ -1975,7 +1975,7 @@ elim/lambda_ind_otr: l.
       by elim=> //= r IHr Hr; rw IHr; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
     by apply; lia.
 - move=> f args IHf IHa k t /otr_Lapp_inv_gen [[h [targs [Hr [_ [Hh Ha]]]]]|
-    [kn [kn' [m [lb [targs [Hr [Ef [_ [_ [_ [Hlen Hm]]]]]]]]]]]] Ht /=.
+    [kn [kn' [uc [m [lb [targs [Hr [Ef [_ [_ [_ [Hlen Hm]]]]]]]]]]]]] Ht /=.
   + move: (sred_closedn _ _ _ Hr Ht); rw closedn_mkApps => /andP [Hch Hcargs].
     rw (IHf _ _ Hh Hch) /=.
     elim: Ha IHa Hcargs => //= x y l l' Hxy _ IH /Forall_cons_iff [Hy IHl] /andP [Hx Hl].

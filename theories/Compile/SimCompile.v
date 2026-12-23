@@ -86,7 +86,8 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
          reads back from the annotation of a stuck match; the check bounds
          the larger operand [ar + 1] *)
       forallb (fun '(ids, _) => (Z.of_nat (S #|ids|) <? 2 ^ 31)%Z) (nonconstant_branches brs)
-  | Lsort _ | Lind _ => true
+  | Lsort _ => true
+  | Lind _ u => #|u| =? 0
   | Lprod d c => wf_lam n d && wf_lam n c
   | Llet _ d b => wf_lam n d && wf_lam (S n) b
   | Lval c => wf_sconst c
@@ -110,7 +111,7 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
   | Lcofix init defs =>
       (init <? #|defs|) &&
       forallb (fun '(ty, bd) => wf_lam n ty && wf_lam (#|defs| + n) bd) defs
-  | Lconst _ => true
+  | Lconst _ u => #|u| =? 0
   | Luint _ => true
   (* [CHECK<OP>INT63] takes its arguments in [accu] and [sp[0]]: the
      translation applies the operation to exactly its arity
@@ -656,7 +657,7 @@ elim: defs => [|[rk ty bd] defs IH] H /=; first exact: mono_ret.
 have Hb := H (mk_lfixdef rk ty bd) (or_introl erefl); rw /= in Hb.
 apply: mono_bind => [|_]; first exact: mono_set_max.
 apply: mono_bind => [|c1].
-  by case: bd Hb {H} => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?|?|? ? ?] Hb; exact: Hb.
+  by case: bd Hb {H} => [?|? ?|? ?|?|? ?|? ? ? ?|?|? ?|? ?|? ? ?|?|? ?|? ?|? ?|? ?|?|? ? ?] Hb; exact: Hb.
 apply: mono_bind => [|mx]; first exact: mono_get_max.
 apply: mono_bind => [|lbl]; first exact: mono_new_label.
 apply: mono_bind => [|_]; first exact: mono_push_fun.
@@ -745,7 +746,7 @@ elim/lambda_ind_decompose: t r sz cont.
     | exact: mono_alloc_labels | exact: IHsc | exact: IHpt
     | exact: mono_const_loop | exact: mono_block_loop ].
 - by move=> s r sz cont /=; rw /compile_structured_constant; mono_tac.
-- by move=> ind r sz cont /=; rw /compile_structured_constant; mono_tac.
+- by move=> ind uind r sz cont /=; rw /compile_structured_constant; mono_tac.
 - move=> d c IHd IHc r sz cont /=.
   apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
   apply: mono_bind => [|c1]; first exact: IHd.
@@ -784,7 +785,7 @@ elim/lambda_ind_decompose: t r sz cont.
   have [_ [[fs Efs] Ll]] := st_le_trans _ _ _ Le1 Le2.
   split; first by exists []; rw F2.
   by split; [exists fs; rw Fu2 Efs Fu0|lia].
-- by move=> kn r sz cont /=; mono_tac.
+- by move=> kn ukn r sz cont /=; mono_tac.
 - by move=> i r sz cont /=; rw /compile_structured_constant; mono_tac.
 - move=> kn op args IHargs r sz cont /=.
   apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
@@ -1075,7 +1076,7 @@ elim/lambda_ind_decompose: t r sz cont st code st'.
   all: exact: sfx_comp (label_code_sfx' _ _ _ _ _ E16) (sfx_app [_; _; _] _).
 - move=> s r sz cont st code st' /= H; rw /compile_structured_constant in H.
   by binv H; binv H; move: H => [= <- _]; exact: sfx_cons.
-- move=> ind r sz cont st code st' /= H; rw /compile_structured_constant in H.
+- move=> ind uind r sz cont st code st' /= H; rw /compile_structured_constant in H.
   by binv H; binv H; move: H => [= <- _]; exact: sfx_cons.
 - move=> d c IHd IHc r sz cont st code st' /= H; binv H; binv H.
   apply: sfx_comp (IHc _ _ _ _ _ _ H) _.
@@ -1097,7 +1098,7 @@ elim/lambda_ind_decompose: t r sz cont st code st'.
   move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
   have [Y ->] := compile_fv_sfx _ _ _ _ _ _ _ Ec.
   exact: sfx_comp (sfx_app Y _) (sfx_cons _ _).
-- move=> kn r sz cont st code st' /= H.
+- move=> kn ukn r sz cont st code st' /= H.
   by binv H; move: H => [= <- _]; exact: sfx_cons.
 - move=> i r sz cont st code st' /= H; rw /compile_structured_constant in H.
   by binv H; binv H; move: H => [= <- _]; exact: sfx_cons.
@@ -1406,7 +1407,7 @@ elim/lambda_ind_decompose: t r sz cont B.
     | (apply: pres_keep; keep_tac; fail) ].
 - move=> s r sz cont B _ /=; rw /compile_structured_constant.
   by apply: pres_keep; keep_tac.
-- move=> ind r sz cont B _ /=; rw /compile_structured_constant.
+- move=> ind uind r sz cont B _ /=; rw /compile_structured_constant.
   by apply: pres_keep; keep_tac.
 - move=> d c IHd IHc r sz cont B /= /andP [Hd Hc].
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
@@ -1462,7 +1463,7 @@ elim/lambda_ind_decompose: t r sz cont B.
   have H2 := pres_cofix_body_loop (Pfv n) #|defs| defs HB' _ _ _ Eb H1.
   apply: (compile_fv_pres _ _ _ _ B _ _ _ _ Ec); first exact: H2.
   by rw F2.
-- move=> kn r sz cont B /= _.
+- move=> kn ukn r sz cont B /= _.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   by apply: pres_keep; exact: keep_ret.
 - move=> i r sz cont B _ /=; rw /compile_structured_constant.
@@ -1575,7 +1576,7 @@ move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
   all: exact: IHsc _ _ _ _ _ _ Hsc H.
 - move=> s n sz cont st code st' _ /=; rw /compile_structured_constant => H.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_sort s)), cont.
-- move=> ind n sz cont st code st' _ /=; rw /compile_structured_constant => H.
+- move=> ind uind n sz cont st code st' _ /=; rw /compile_structured_constant => H.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_ind ind)), cont.
 - move=> d c _ IHc n sz cont st code st' /= /andP [_ Hc] H; binv H; binv H.
   exact: IHc _ _ _ _ _ _ Hc H.
@@ -1591,7 +1592,7 @@ move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
 - move=> init defs _ n sz cont st code st' _.
   move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
   by apply: compile_fv_head Hr _ Ec; exists (Kclosurecofix (size (cs_fv s1)) init lts lbs), cont.
-- move=> kn n sz cont st code st' _ /= H; binv H; move: H => [= <- _].
+- move=> kn ukn n sz cont st code st' _ /= H; binv H; move: H => [= <- _].
   by exists (Kgetglobal kn), cont.
 - move=> i n sz cont st code st' /= Hi; rw /compile_structured_constant => H.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_uint i)), cont.
@@ -1903,7 +1904,7 @@ have [Le_a Hok_a] := mono_set_max _ _ _ _ Ea Hok.
 have Ma : cs_max sa = 0 by move: Ea => [= <-].
 have [Le_b Hok_b] : st_le sa sb /\ fv_ok sb.
   move: Eb; clear -Hok_a.
-  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?|?|? ? ?] Eb; cbv beta iota in Eb;
+  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|? ?|? ?|? ? ?|?|? ?|? ?|? ?|? ?|?|? ? ?] Eb; cbv beta iota in Eb;
     exact: compile_lam_mono env _ _ _ _ _ _ _ Eb Hok_a.
 move: Ec => [= Emx Esc]; subst mx sc.
 have [Le_d Hok_d] := mono_new_label _ _ _ Ed Hok_b.

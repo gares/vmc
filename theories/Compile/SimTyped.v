@@ -132,11 +132,11 @@ Proof.
         exists d, forall D, (forall i, D i -> mask_keep m i = false) ->
           (forall i, D i -> vdead vf i) /\ (forall i, D i -> denote (Vint (tag_int 0)) d).
     { case/otr_Lapp_inv_gen: Ht => [[h [targs [Hs [_ [Eh Eargs]]]]]|
-        [kn [kn' [m [lb [targs [Hs [Ef [Hk [Ec [_ Hm]]]]]]]]]]].
+        [kn [kn' [uc [m [lb [targs [Hs [Ef [Hk [Ec [_ Hm]]]]]]]]]]]].
       + exists h, targs, []; do 3 (split; first by [|exact: margs_of_Forall2]).
         by exists (tRel 0) => D HD; split => i /HD; rw mask_keep_nil.
-      + subst f; exists (tConst kn []), targs, m; split => //.
-        split; first exact: (o_red _ _ _ _ Hk (o_const _ _)).
+      + subst f; exists (tConst kn (Instance.of_level_instance uc)), targs, m; split => //.
+        split; first exact: (o_red _ _ _ _ Hk (o_const _ _ _)).
         split => //.
         case: Hmk => [Hnm|[d Hd]].
         * have Em := Hnm _ _ _ Ec; subst m.

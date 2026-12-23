@@ -188,7 +188,7 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
 | ok_sort ρ s :
     eval_ok ρ (Lsort s) (L.Vaccu (L.Asort s) [])
 | ok_inductive ρ ind :
-    eval_ok ρ (Lind ind) (L.Vaccu (L.Aind ind) [])
+    eval_ok ρ (Lind ind []) (L.Vaccu (L.Aind ind) [])
 | ok_prod ρ dom codom vd vc :
     eval_ok ρ dom vd -> eval_ok ρ codom vc ->
     eval_ok ρ (Lprod dom codom) (L.Vblock 0 [vd; vc])
@@ -208,10 +208,10 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
     eval_ok ρ (Lproj p c) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a args)) [])
 | ok_const ρ kn mask b v :
     G kn = Some (BCdefined mask b) -> eval_ok [] b v ->
-    eval_ok ρ (Lconst kn) v
+    eval_ok ρ (Lconst kn []) v
 | ok_const_accu ρ kn :
     G kn = Some BCconstant ->
-    eval_ok ρ (Lconst kn) (L.Vaccu (L.Aconst kn) [])
+    eval_ok ρ (Lconst kn []) (L.Vaccu (L.Aconst kn) [])
 | ok_uint ρ i :
     eval_ok ρ (Luint i) (L.Vint i)
 | ok_prim ρ kn op args xs r :
@@ -397,7 +397,7 @@ Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
 | sl_sort ρ s :
     eval_sl sl ρ (Lsort s) (L.Vaccu (L.Asort s) [])
 | sl_inductive ρ ind :
-    eval_sl sl ρ (Lind ind) (L.Vaccu (L.Aind ind) [])
+    eval_sl sl ρ (Lind ind []) (L.Vaccu (L.Aind ind) [])
 | sl_prod ρ dom codom vd vc :
     eval_sl sl ρ dom vd -> eval_sl sl ρ codom vc ->
     eval_sl sl ρ (Lprod dom codom) (L.Vblock 0 [vd; vc])
@@ -417,10 +417,10 @@ Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
     eval_sl sl ρ (Lproj p c) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a args)) [])
 | sl_const ρ kn mask b v :
     G kn = Some (BCdefined mask b) -> eval_ok G [] b v ->
-    eval_sl sl ρ (Lconst kn) v
+    eval_sl sl ρ (Lconst kn []) v
 | sl_const_accu ρ kn :
     G kn = Some BCconstant ->
-    eval_sl sl ρ (Lconst kn) (L.Vaccu (L.Aconst kn) [])
+    eval_sl sl ρ (Lconst kn []) (L.Vaccu (L.Aconst kn) [])
 | sl_uint ρ i :
     eval_sl sl ρ (Luint i) (L.Vint i)
 | sl_prim ρ kn op args xs r :
@@ -5750,7 +5750,7 @@ apply: (finish_step _ _ _ _ _ _ _ Hs Hm' _ Hinv (npops_sp _ _ _ _ _ _ Henv Hnp))
 by apply: vr_accu; [exact: ar_sort|constructor].
 Qed.
 
-Lemma sim_ind ρ ind : P_evalA ρ (Lind ind) (L.Vaccu (L.Aind ind) []).
+Lemma sim_ind ρ ind : P_evalA ρ (Lind ind []) (L.Vaccu (L.Aind ind) []).
 Proof.
 move=> W' HW r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp _.
 apply bind_inv in Hc as [[] [st1 [_ Hc]]].
@@ -5771,7 +5771,7 @@ Qed.
     is the value of [Lconst kn] by determinism of [eval_ok]. *)
 
 Lemma sim_getglobal ρ kn v :
-  vrelW W v (ge_const_val ge kn) -> P_evalA ρ (Lconst kn) v.
+  vrelW W v (ge_const_val ge kn) -> P_evalA ρ (Lconst kn []) v.
 Proof.
 move=> Hvw W' HW r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp _.
 apply bind_inv in Hc as [[] [st1 [_ Hc]]].
@@ -5783,7 +5783,7 @@ exact: vrelW_mono HW Hvw.
 Qed.
 
 Lemma sim_const ρ kn m b v :
-  const_slots -> G kn = Some (BCdefined m b) -> eval_ok [] b v -> P_evalA ρ (Lconst kn) v.
+  const_slots -> G kn = Some (BCdefined m b) -> eval_ok [] b v -> P_evalA ρ (Lconst kn []) v.
 Proof.
 move=> Hcs Hg Hb; have [v' [Hv' Hvw]] := (Hcs kn).1 _ _ Hg.
 have E := (eval_ok_det G).1 _ _ _ Hb _ Hv'; subst v'.
@@ -5791,7 +5791,7 @@ exact: sim_getglobal.
 Qed.
 
 Lemma sim_const_accu ρ kn :
-  const_slots -> G kn = Some BCconstant -> P_evalA ρ (Lconst kn) (L.Vaccu (L.Aconst kn) []).
+  const_slots -> G kn = Some BCconstant -> P_evalA ρ (Lconst kn []) (L.Vaccu (L.Aconst kn) []).
 Proof.
 move=> Hcs Hg; apply: sim_getglobal; rw ((Hcs kn).2 Hg).
 by apply: vr_accu; [exact: ar_const|constructor].
@@ -6398,7 +6398,7 @@ have [Le_b Hok_b] := mono_new_label _ _ _ Eb Hok_a.
 have [Le_c Hok_c] := mono_set_max_stack_size _ _ _ _ Ec Hok_b.
 have [Le_d Hok_d] : st_le sc sd /\ fv_ok sd.
   move: Ed; clear -Hok_c.
-  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?|?|? ? ?] Ed; cbv beta iota in Ed;
+  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|? ?|? ?|? ? ?|?|? ?|? ?|? ?|? ?|?|? ? ?] Ed; cbv beta iota in Ed;
     exact: compile_lam_mono ge _ _ _ _ _ _ _ Ed Hok_c.
 move: Ee => [= Emx Ese]; subst mx se.
 have [Le_f Hok_f] := mono_push_fun _ _ _ _ Ef Hok_d.
@@ -6495,7 +6495,7 @@ have [Le_b Hok_b] := mono_new_label _ _ _ Eb Hok_a.
 have [Le_c Hok_c] := mono_set_max_stack_size _ _ _ _ Ec Hok_b.
 have [Le_d Hok_d] : st_le sc sd /\ fv_ok sd.
   move: Ed; clear -Hok_c.
-  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|?|? ?|? ? ?|?|? ?|? ?|? ?|?|?|? ? ?] Ed; cbv beta iota in Ed;
+  by case: bd => [?|? ?|? ?|?|? ?|? ? ? ?|?|? ?|? ?|? ? ?|?|? ?|? ?|? ?|? ?|?|? ? ?] Ed; cbv beta iota in Ed;
     exact: compile_lam_mono ge _ _ _ _ _ _ _ Ed Hok_c.
 move: Ee => [= Emx Ese]; subst mx se.
 have [Le_f Hok_f] := mono_push_fun _ _ _ _ Ef Hok_d.

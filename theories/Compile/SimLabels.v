@@ -849,7 +849,7 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   binv H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kconst _] _ _ erefl).
-- move=> ind n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
+- move=> ind uind n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
   binv H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kconst _] _ _ erefl).
@@ -912,7 +912,7 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   have H01 := CL_comp _ _ _ _ _ _ HB HT.
   exact: CL_funs [Kclosurecofix _ _ _ _] cont _ _
     (CL_st _ _ _ _ _ _ (esym Fu0) (esym L0) Fu2 L2 H01) erefl.
-- move=> kn n r sz cont st code st' _ _ /= H; binv H; move: H => [<- <-].
+- move=> kn ukn n r sz cont st code st' _ _ /= H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kgetglobal _] _ _ erefl).
 - move=> i n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.

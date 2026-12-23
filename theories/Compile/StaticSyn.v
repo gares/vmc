@@ -37,7 +37,7 @@ Open Scope nat_scope.
 (** Non-constant branches bind at least one variable. *)
 Fixpoint wf_branches (t : lambda) : bool :=
   match t with
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ => true
+  | Lrel _ | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ => true
   | Llam _ b => wf_branches b
   | Lapp f args => wf_branches f && forallb wf_branches args
   | Lmakeblock _ args => forallb wf_branches args
@@ -496,7 +496,7 @@ elim/lambda_ind_decompose: t r sz cont n.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.
-- move=> ind r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
+- move=> ind uind r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.
@@ -566,7 +566,7 @@ elim/lambda_ind_decompose: t r sz cont n.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   apply: hk_compile_fv => //; constructor => //.
   by rw /kok Hlts Hlbs Nat.eqb_refl.
-- move=> kn r sz cont n Hr _ _ Hc /=.
+- move=> kn ukn r sz cont n Hr _ _ Hc /=.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.
 - move=> i r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.

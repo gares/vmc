@@ -46,7 +46,9 @@
       as the type has products, code for the body applied to the
       variables of these binders ([cofix_body_code]; evaluation forces a
       cofixpoint applied to that many arguments, Eval.v);
-    - [Lconst kn] is code for [tConst kn []] ([o_const]): what it stands
+    - [Lind ind u] and [Lconst kn u] are code for [tInd ind u] and
+      [tConst kn u] ([o_ind], [o_const]), the level instance [u] read as
+      a PCUIC instance ([Instance.of_level_instance]); what a constant stands
       for is in the table [ccode Σ] of the compiled bodies of [Σ]
       (Ctable.v), which evaluation reads (Eval.v); aliases are code for
       the constant they name by delta reduction ([o_red]);
@@ -280,7 +282,7 @@ Inductive otr : term -> lambda -> Prop :=
     lambda_of_branches (ind_ctors oib) brs (map Some lbs) = Some (cs, bs) ->
     otr (tCase ci p c brs) (Lcase ci (mkLlam ns lt) lc (mk_lam_branches cs bs))
 | o_sort s : otr (tSort s) (Lsort s)
-| o_ind ind : otr (tInd ind []) (Lind ind)
+| o_ind ind u : otr (tInd ind (Instance.of_level_instance u)) (Lind ind u)
 | o_prod na A B ld ids b :
     otr A ld -> 0 < #|ids| -> lam_like (#|ids| - 1) B ->
     otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b ->
@@ -302,18 +304,18 @@ Inductive otr : term -> lambda -> Prop :=
     Forall2 (fun d ld => otr (dtype d) ld.1 /\ cofix_body_code otr d ld.2 /\ cofix_rarg_ok d)
       mfix defs ->
     otr (tCoFix mfix i) (Lcofix i defs)
-| o_const kn : otr (tConst kn []) (Lconst kn)
+| o_const kn u : otr (tConst kn (Instance.of_level_instance u)) (Lconst kn u)
 (** genlambda's erasure of unused parameters ([Translate.mask_args]): an
     application of a constant [kn] (an alias of [kn'], [o_red]) whose
     compiled body has the mask [m] ([ccode Σ], Ctable.v); an argument at a
     position the mask erases may be the dummy [Lint 0] instead of code for
     the argument ([margs]). *)
-| o_mask kn kn' m lb args las :
-    sred Σ (tConst kn []) (tConst kn' []) -> ccode Σ kn' = Some (BCdefined m lb) ->
+| o_mask kn kn' u m lb args las :
+    sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) -> ccode Σ kn' = Some (BCdefined m lb) ->
     args <> [] -> #|args| = #|las| ->
     (forall i a l, nth_error args i = Some a -> nth_error las i = Some l ->
        otr a l \/ (mask_keep m i = false /\ l = Lint 0)) ->
-    otr (mkApps (tConst kn []) args) (Lapp (Lconst kn') las)
+    otr (mkApps (tConst kn (Instance.of_level_instance u)) args) (Lapp (Lconst kn' u) las)
 | o_uint i : otr (tInt i) (Luint i)
 (** a primitive operation applied to as many arguments as its arity *)
 | o_prim kn op args las :
@@ -377,16 +379,16 @@ Qed.
 
 Lemma otr_Lapp_inv_gen t f ls : otr t (Lapp f ls) ->
   (exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls) \/
-  (exists kn kn' m lb args, sred Σ t (mkApps (tConst kn []) args) /\ f = Lconst kn' /\
-     sred Σ (tConst kn []) (tConst kn' []) /\ ccode Σ kn' = Some (BCdefined m lb) /\
+  (exists kn kn' u m lb args, sred Σ t (mkApps (tConst kn (Instance.of_level_instance u)) args) /\ f = Lconst kn' u /\
+     sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) /\ ccode Σ kn' = Some (BCdefined m lb) /\
      args <> [] /\ margs m args ls).
 Proof.
 move=> H; remember (Lapp f ls) as l eqn:E; induction H; try discriminate.
-- case: (IHotr E) => [[h [args [Hr Hrest]]]|[kn [kn' [m [lb [args [Hr Hrest]]]]]]].
+- case: (IHotr E) => [[h [args [Hr Hrest]]]|[kn [kn' [u [m [lb [args [Hr Hrest]]]]]]]].
   + by left; exists h, args; split => //; apply: sred_trans H Hr.
-  + by right; exists kn, kn', m, lb, args; split => //; apply: sred_trans H Hr.
+  + by right; exists kn, kn', u, m, lb, args; split => //; apply: sred_trans H Hr.
 - case: E => <- <-; left; exists h, args; split => //; exact: sred_refl.
-- case: E => <- <-; right; exists kn, kn', m, lb, args; split; first exact: sred_refl.
+- case: E => <- <-; right; exists kn, kn', u, m, lb, args; split; first exact: sred_refl.
   by do 4 (split => //).
 Qed.
 
@@ -408,20 +410,20 @@ Qed.
 
 Lemma otr_Lapp_inv_nomask t f ls :
   otr t (Lapp f ls) ->
-  (forall kn' m lb, f = Lconst kn' -> ccode Σ kn' = Some (BCdefined m lb) -> m = []) ->
+  (forall kn' u m lb, f = Lconst kn' u -> ccode Σ kn' = Some (BCdefined m lb) -> m = []) ->
   exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls.
 Proof.
-move=> /otr_Lapp_inv_gen [//|[kn [kn' [m [lb [args [Hr [Ef [Hs [Ec [Hne Hm]]]]]]]]]]] Hnm.
-have Em := Hnm _ _ _ Ef Ec; subst m f.
-exists (tConst kn []), args; split => //; split => //; split; first exact: o_red Hs (o_const _).
+move=> /otr_Lapp_inv_gen [//|[kn [kn' [u [m [lb [args [Hr [Ef [Hs [Ec [Hne Hm]]]]]]]]]]]] Hnm.
+have Em := Hnm _ _ _ _ Ef Ec; subst m f.
+exists (tConst kn (Instance.of_level_instance u)), args; split => //; split => //; split; first exact: o_red Hs (o_const _ _).
 exact: margs_nil.
 Qed.
 
-Lemma otr_Lconst_inv t kn : otr t (Lconst kn) -> sred Σ t (tConst kn []).
+Lemma otr_Lconst_inv t kn u : otr t (Lconst kn u) -> sred Σ t (tConst kn (Instance.of_level_instance u)).
 Proof.
-move=> H; remember (Lconst kn) as l eqn:E; induction H; try discriminate.
+move=> H; remember (Lconst kn u) as l eqn:E; induction H; try discriminate.
 - exact: sred_trans H (IHotr E).
-- by case: E => ->; apply: sred_refl.
+- by case: E => -> ->; apply: sred_refl.
 Qed.
 
 Lemma otr_Lint_inv t tag : otr t (Lint tag) ->
@@ -494,11 +496,11 @@ move=> H; remember (Lsort s) as l eqn:E; induction H; try discriminate.
 - by case: E => ->; apply: sred_refl.
 Qed.
 
-Lemma otr_Lind_inv t ind : otr t (Lind ind) -> sred Σ t (tInd ind []).
+Lemma otr_Lind_inv t ind u : otr t (Lind ind u) -> sred Σ t (tInd ind (Instance.of_level_instance u)).
 Proof.
-move=> H; remember (Lind ind) as l eqn:E; induction H; try discriminate.
+move=> H; remember (Lind ind u) as l eqn:E; induction H; try discriminate.
 - exact: sred_trans H (IHotr E).
-- by case: E => ->; apply: sred_refl.
+- by case: E => -> ->; apply: sred_refl.
 Qed.
 
 Lemma otr_Lprod_inv_body t ld lc : otr t (Lprod ld lc) ->

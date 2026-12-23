@@ -97,7 +97,7 @@ Fixpoint lval_pass (l : lambda) : lambda :=
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) => (lval_pass ty, lval_pass bd)) defs)
   | Lprim kn op args => Lprim kn op (map lval_pass args)
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
+  | Lrel _ | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end.
 
 (** ** Lifting and substitution *)
@@ -139,7 +139,7 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
   | Lcofix init defs =>
       Lcofix init (map (fun '(ty, bd) => (csubst s ty, csubst (sliftn #|defs| s) bd)) defs)
   | Lprim kn op args => Lprim kn op (map (csubst s) args)
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
+  | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end.
 
 (** ** [Genlambda.simplify]
@@ -153,7 +153,7 @@ Fixpoint csubst (s : sub) (l : lambda) : lambda :=
 (** [Genlambda.can_subst]: [Lint] is excluded in OCaml too ("TODO"). *)
 Definition can_subst (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lconst _ | Luint _ => true
+  | Lrel _ | Lval _ | Lsort _ | Lind _ _ | Lconst _ _ | Luint _ => true
   | _ => false
   end.
 
@@ -189,7 +189,7 @@ Fixpoint simplify (F : nat) (s : sub) (l : lambda) {struct F} : lambda :=
       Lcofix init (map (fun '(ty, bd) =>
                           (simplify F s ty, simplify F (sliftn #|defs| s) bd)) defs)
   | Lprim kn op args => Lprim kn op (map (simplify F s) args)
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
+  | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end
   end
 
@@ -236,7 +236,7 @@ with reduce_lapp (F : nat) (sf : sub) (lids : list aname) (body : lambda) (args 
     argument. *)
 Fixpoint lsize (l : lambda) : nat :=
   match l with
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => 1
+  | Lrel _ | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => 1
   | Llam _ b => S (lsize b)
   | Lapp f args => S (lsize f + list_sum (map (fun a => S (lsize a)) args))
   | Lmakeblock _ args => S (list_sum (map (fun a => S (lsize a)) args))
@@ -265,7 +265,7 @@ Definition vm_fuel (l : lambda) : nat := 4 * lsize l + 4.
 Fixpoint occurrence (k : nat) (kind : bool) (l : lambda) : option bool :=
   match l with
   | Lrel n => if n =? k then (if kind then Some false else None) else Some kind
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => Some kind
+  | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => Some kind
   | Lprod d c =>
       match occurrence k kind d with Some kind => occurrence k kind c | None => None end
   | Llam ids b =>
@@ -344,7 +344,7 @@ Definition occur_once (l : lambda) : bool :=
 (** [Genlambda.is_value] (not [Vmlambda.is_value]) *)
 Definition is_value (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lval _ | Lsort _ | Lind _ | Lint _ | Llam _ _ | Lfix _ _ | Lcofix _ _ | Lconst _
+  | Lrel _ | Lval _ | Lsort _ | Lind _ _ | Lint _ | Llam _ _ | Lfix _ _ | Lcofix _ _ | Lconst _ _
   | Luint _ => true
   | Lprod _ _ | Llet _ _ _ | Lapp _ _ | Lcase _ _ _ _ | Lmakeblock _ _ | Lproj _ _
   | Lprim _ _ _ => false
@@ -376,7 +376,7 @@ Fixpoint remove_let (s : sub) (l : lambda) : lambda :=
       Lcofix init (map (fun '(ty, bd) =>
                           (remove_let s ty, remove_let (sliftn #|defs| s) bd)) defs)
   | Lprim kn op args => Lprim kn op (map (remove_let s) args)
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
+  | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end.
 
 (** ** [Genlambda.optimize] and [Vmlambda.lambda_of_constr] *)

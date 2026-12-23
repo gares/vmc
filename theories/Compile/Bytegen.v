@@ -504,7 +504,7 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
 
   | Lint i => compile_structured_constant (Const_b0 i) sz cont
 
-  | Lind ind => compile_structured_constant (Const_ind ind) sz cont
+  | Lind ind _ => compile_structured_constant (Const_ind ind) sz cont
 
   | Lsort s => compile_structured_constant (Const_sort s) sz cont
 
@@ -516,7 +516,7 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
       (* the operations of [PrimOps.prim_op] are not [caml_prim]s *)
       comp_args (fun a sz cont => compile_lam cenv a sz cont) args sz (Kprim op kn :: cont)
 
-  | Lconst kn =>
+  | Lconst kn _ =>
       (* [compile_constant] with no argument, i.e. [compile_get_global]
          with an empty instance (see the header) *)
       ret (Kgetglobal kn :: cont)

@@ -61,7 +61,7 @@ Qed.
 
 (** ** A closed program: [c 2 3] *)
 
-Definition p_add : program := compile_program (ge_add 16) (Lapp (Lconst kc) [nat_l 2; nat_l 3]).
+Definition p_add : program := compile_program (ge_add 16) (Lapp (Lconst kc []) [nat_l 2; nat_l 3]).
 
 (** The global datum of [c] is the value of its linked body, whose code
     ([CLOSUREREC]) is at 16. *)
@@ -81,7 +81,7 @@ Proof. by apply: (returnsb_ok 200); vm_compute. Qed.
     accumulator of a blocked fixpoint. The names of the atoms are foreign
     values. *)
 Definition p_accu : program :=
-  compile_program (ge_add 12) (Lapp (Lconst kc) [nat_l 2; blk 1 [Lrel 0]]).
+  compile_program (ge_add 12) (Lapp (Lconst kc []) [nat_l 2; blk 1 [Lrel 0]]).
 
 Example p_accu_returns :
   returns p_accu [acc 0]
@@ -92,7 +92,7 @@ Proof. by apply: (returnsb_ok 200); vm_compute. Qed.
 (** ** A longer code image: 2068 words, 1000 recursive calls *)
 
 Definition p_long : program :=
-  compile_program (ge_add 2010) (Lapp (Lconst kc) [nat_l 2; nat_l 1000]).
+  compile_program (ge_add 2010) (Lapp (Lconst kc []) [nat_l 2; nat_l 1000]).
 
 Example p_long_returns : returns p_long [] (nat_v 1002).
 Proof. by apply: (returnsb_ok (2 ^ 14)); vm_compute. Qed.

@@ -167,7 +167,7 @@ Definition prim_const_ok (G : ctable) (kn : kername) : bool :=
 
 Fixpoint consts_ok (G : ctable) (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Luint _ => true
+  | Lrel _ | Lint _ | Lsort _ | Lind _ _ | Lval _ | Luint _ => true
   | Llam _ b => consts_ok G b
   | Lapp f args => consts_ok G f && forallb (consts_ok G) args
   | Lmakeblock _ args => forallb (consts_ok G) args
@@ -181,7 +181,7 @@ Fixpoint consts_ok (G : ctable) (l : lambda) : bool :=
   | Lproj _ c => consts_ok G c
   | Lcofix _ defs =>
     forallb (fun '(ty, bd) => consts_ok G ty && consts_ok G bd) defs
-  | Lconst kn => const_ok G kn
+  | Lconst kn _ => const_ok G kn
   | Lprim kn _ args => prim_const_ok G kn && forallb (consts_ok G) args
   end.
 

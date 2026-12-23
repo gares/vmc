@@ -24,11 +24,12 @@
       component is, as in genlambda, the code of the return type: the
       translation of the return predicate, an abstraction over the indices
       and the matched term ([Inductive.expand_case]).
-    - [Lsort] and [Lind] carry PCUIC's [sort] and [inductive]; [Lind] has no
-      universe instance: only inductive types with an empty instance are
-      translated (Translate.v), for which [vmbytegen.ml] emits the closed
-      constant [Const_ind] (the universe-polymorphic case passes the
-      instance as an argument, not modelled).
+    - [Lsort] and [Lind] carry PCUIC's [sort] and [inductive]. The
+      universe instance of [Lind] and [Lconst] ([pinductive],
+      [pconstant]) is a list of levels (MetaRocq's [Level.t], whose
+      [lvar n] is Rocq's [Var n]): a Rocq instance also has an array of
+      sort qualities, always empty here (MetaRocq has no sort
+      polymorphism).
     - [Llet] carries an [aname] for genlambda's [Name.t binder_annot]; the
       translation (Translate.v) never produces it: it comes from
       [Genlambda.simplify] (Optimize.v), which turns the beta-redexes whose
@@ -55,10 +56,7 @@
       ([Kproj (Projection.Repr.arg p)]), only the index [proj_arg p] is
       used by the compiler and the evaluation, the rest relates the code
       to PCUIC's [tProj].
-    - [Lconst kn] has no universe instance: only [tConst kn []] is
-      translated (Translate.v); the universe-polymorphic case of
-      [vmbytegen.ml] ([compile_get_global] with a non-empty instance,
-      [Ksubstinstance]) is not modelled. As in genlambda, the node names
+    - As in genlambda, [Lconst kn u] names
       the constant after [get_alias] (never a [BCalias] constant); what
       the constant stands for (its compiled body, or an accumulator) is in
       the table [ctable] of the compiled bodies of the global environment
@@ -144,8 +142,8 @@ Inductive lambda : Type :=
         argument being [Lrel 0] *)
 | Lsort (s : sort)
     (** a sort *)
-| Lind (ind : inductive)
-    (** an inductive type (empty universe instance) *)
+| Lind (ind : inductive) (u : list Level.t)
+    (** an inductive type at the universe instance [u] *)
 | Lprod (dom codom : lambda)
     (** a product; as in genlambda, [codom] is the abstraction
         [Llam [na] B] of the codomain [B] (built without merging) *)
@@ -160,8 +158,8 @@ Inductive lambda : Type :=
 | Lcofix (init : nat) (defs : list (lambda * lambda))
     (** the cofixpoint [init] of a block of mutual cofixpoints: for each
         one, the code of its type and the code of its body *)
-| Lconst (kn : kername)
-    (** the global constant [kn] (empty universe instance) *)
+| Lconst (kn : kername) (u : list Level.t)
+    (** the global constant [kn] at the universe instance [u] *)
 | Luint (i : int)
     (** a primitive integer literal *)
 | Lprim (kn : kername) (op : prim_op) (args : list lambda)
@@ -249,20 +247,20 @@ Lemma lambda_ind_all (P : lambda -> Prop) :
   (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
      Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
   (forall s, P (Lsort s)) ->
-  (forall ind, P (Lind ind)) ->
+  (forall ind u, P (Lind ind u)) ->
   (forall d c, P d -> P c -> P (Lprod d c)) ->
   (forall na d b, P d -> P b -> P (Llet na d b)) ->
   (forall c, P (Lval c)) ->
   (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
   (forall p c, P c -> P (Lproj p c)) ->
   (forall init defs, Forall (fun d => P d.1 /\ P d.2) defs -> P (Lcofix init defs)) ->
-  (forall kn, P (Lconst kn)) ->
+  (forall kn u, P (Lconst kn u)) ->
   (forall i, P (Luint i)) ->
   (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
   forall t, P t.
 Proof.
 move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind u|d c|na d b|c|init defs|p c|init defs|kn u
              |i|kn op args].
 - exact: Hrel.
 - exact: Hlam (IH b).
@@ -317,7 +315,7 @@ Lemma lambda_ind_decompose (P : lambda -> Prop) :
   (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
      Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
   (forall s, P (Lsort s)) ->
-  (forall ind, P (Lind ind)) ->
+  (forall ind u, P (Lind ind u)) ->
   (forall d c, P d -> P c -> P (Lprod d c)) ->
   (forall na d b, P d -> P b -> P (Llet na d b)) ->
   (forall c, P (Lval c)) ->
@@ -328,13 +326,13 @@ Lemma lambda_ind_decompose (P : lambda -> Prop) :
   (forall init defs,
      Forall (fun d => P d.1 /\ P d.2 /\ P (snd (decompose_Llam d.2))) defs ->
      P (Lcofix init defs)) ->
-  (forall kn, P (Lconst kn)) ->
+  (forall kn u, P (Lconst kn u)) ->
   (forall i, P (Luint i)) ->
   (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
   forall t, P t.
 Proof.
 move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind u|d c|na d b|c|init defs|p c|init defs|kn u
              |i|kn op args].
 - exact: Hrel.
 - exact: Hlam (IH b).
@@ -422,7 +420,7 @@ Fixpoint lift_lam (k n : nat) (l : lambda) : lambda :=
       Lcofix init (map (fun '(ty, bd) =>
                           (lift_lam k n ty, lift_lam k (#|defs| + n) bd)) defs)
   | Lprim kn op args => Lprim kn op (map (lift_lam k n) args)
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => l
+  | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => l
   end.
 
 (** Plain de Bruijn lifting of lambda code: adds [n] to the variables
@@ -441,7 +439,7 @@ Fixpoint liftL (n k : nat) (l : lambda) : lambda :=
       (mk_lam_branches (map (liftL n k) (constant_branches brs))
          (map (fun '(ids, b) => (ids, liftL n (k + #|ids|) b)) (nonconstant_branches brs)))
   | Lsort s => Lsort s
-  | Lind ind => Lind ind
+  | Lind ind u => Lind ind u
   | Lprod d c => Lprod (liftL n k d) (liftL n k c)
   | Llet na d b => Llet na (liftL n k d) (liftL n (S k) b)
   | Lval c => Lval c
@@ -451,7 +449,7 @@ Fixpoint liftL (n k : nat) (l : lambda) : lambda :=
   | Lproj p c => Lproj p (liftL n k c)
   | Lcofix init defs =>
     Lcofix init (map (fun '(ty, bd) => (liftL n k ty, liftL n (k + #|defs|) bd)) defs)
-  | Lconst kn => Lconst kn
+  | Lconst kn u => Lconst kn u
   | Luint i => Luint i
   | Lprim kn op args => Lprim kn op (map (liftL n k) args)
   end.
@@ -493,7 +491,7 @@ Fixpoint occurs (k : nat) (l : lambda) : bool :=
   | Lcofix _ defs =>
       existsb (fun '(ty, bd) => occurs k ty || occurs (#|defs| + k) bd) defs
   | Lprim _ _ args => existsb (occurs k) args
-  | Lint _ | Lsort _ | Lind _ | Lval _ | Lconst _ | Luint _ => false
+  | Lint _ | Lsort _ | Lind _ _ | Lval _ | Lconst _ _ | Luint _ => false
   end.
 
 (** [Vmbytegen.skip_suffix]: drops the trailing [true]s. *)

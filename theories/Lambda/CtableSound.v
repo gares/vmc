@@ -434,7 +434,7 @@ Qed.
 Lemma simp_cok_S F : simp_cok F -> simp_cok (S F).
 Proof.
 move=> [IH1 [IH2 IH3]]; split; [|split].
-- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|v|init defs|p c|init defs|kn|i|kn op args] Hs
+- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind uI|d c|na d b|v|init defs|p c|init defs|kn uC|i|kn op args] Hs
     /= Hl //.
   + by rw ok_mkLlam; apply: IH1 => //; apply: sok_sliftn.
   + by move: Hl => /andP [Hf Ha]; apply: IH2 => //; apply: aok_pair.
@@ -461,7 +461,7 @@ move=> [IH1 [IH2 IH3]]; split; [|split].
 - move=> sf f args Hs Hf Ha.
   have Hdef : ok (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
     by rw ok_mkLapp IH1 //=; apply: ok_map_args Ha => s a; apply: IH1.
-  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind|d c|na d b|v|init defs|p c|init defs|kn|i|kn op a']
+  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind uI|d c|na d b|v|init defs|p c|init defs|kn uC|i|kn op a']
     Hf Hdef; try exact: Hdef.
   + rw /=; have := Hs i; case: (sf i) => //= *;
       try (rw ok_mkLapp; apply/andP; split => //; by apply: ok_map_args Ha => s a; apply: IH1).
@@ -694,7 +694,7 @@ move=> Hsub; elim/lambda_ind_all: l => /=.
 - move=> init defs IH Hd; apply/forallb_forall => -[ty bd] Hx.
   have [Ht Hb] := proj1 (Forall_forall _ _) IH _ Hx.
   by move: (proj1 (forallb_forall _ _) Hd _ Hx) => /= /andP [/Ht -> /Hb ->].
-- move=> kn; rw /const_ok.
+- move=> kn ukn; rw /const_ok.
   by case E: (CT kn) => [[m b|k|]|] //= _; rw (Hsub _ _ E).
 - by [].
 - move=> kn op args IHa /andP [Hk Ha]; apply/andP; split.

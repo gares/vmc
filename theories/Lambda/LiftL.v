@@ -44,7 +44,7 @@ Fixpoint closedL (k : nat) (l : lambda) : bool :=
   | Lcase ci pt sc brs =>
     closedL k pt && closedL k sc && forallb (closedL k) (constant_branches brs) &&
     forallb (fun '(ids, b) => closedL (k + #|ids|) b) (nonconstant_branches brs)
-  | Lsort _ | Lind _ => true
+  | Lsort _ | Lind _ _ => true
   | Lprod d c => closedL k d && closedL k c
   | Llet _ d b => closedL k d && closedL (S k) b
   | Lval _ => true
@@ -53,7 +53,7 @@ Fixpoint closedL (k : nat) (l : lambda) : bool :=
   | Lproj _ c => closedL k c
   | Lcofix _ defs =>
     forallb (fun '(ty, bd) => closedL k ty && closedL (k + #|defs|) bd) defs
-  | Lconst _ => true
+  | Lconst _ _ => true
   end.
 
 Definition closed_brs (k : nat) (brs : lam_branches) : bool :=

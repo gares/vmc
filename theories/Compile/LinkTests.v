@@ -37,23 +37,23 @@ Definition kn (s : ident) : kername := (MPfile [], s).
 
 (** [fix add n m := match m with 0 => n | S p => S (add n p) end]. *)
 Definition add_lam : lambda :=
-  Lfix 0 [mk_lfixdef 1 (Lind nat_ind0)
-    (Llam [x; x] (Lcase nat_ci (Llam [x] (Lind nat_ind0)) (Lrel 0)
+  Lfix 0 [mk_lfixdef 1 (Lind nat_ind0 [])
+    (Llam [x; x] (Lcase nat_ci (Llam [x] (Lind nat_ind0 [])) (Lrel 0)
        (mk_lam_branches [Lrel 1] [([x], Lmakeblock 1 [Lapp (Lrel 3) [Lrel 2; Lrel 0]])])))].
 
 (** The newest constant first, as [ctab_of] gives it. *)
 Definition tab : ctab :=
-  [ (kn "six", Some (BCdefined [] (Lapp (Lconst (kn "double")) [Lval (nat_s 3)])));
+  [ (kn "six", Some (BCdefined [] (Lapp (Lconst (kn "double") []) [Lval (nat_s 3)])));
     (kn "plus", Some (BCalias (kn "add")));
-    (kn "add_two", Some (BCdefined [] (Lapp (Lconst (kn "add")) [Lval (nat_s 2)])));
-    (kn "double", Some (BCdefined [] (Llam [x] (Lapp (Lconst (kn "add")) [Lrel 0; Lrel 0]))));
+    (kn "add_two", Some (BCdefined [] (Lapp (Lconst (kn "add") []) [Lval (nat_s 2)])));
+    (kn "double", Some (BCdefined [] (Llam [x] (Lapp (Lconst (kn "add") []) [Lrel 0; Lrel 0]))));
     (kn "axiom", Some BCconstant);
     (kn "add", Some (BCdefined [] add_lam));
     (kn "nat", None) ].
 
 (** [add_two (double six)] *)
 Definition prog : lambda :=
-  Lapp (Lconst (kn "add_two")) [Lapp (Lconst (kn "double")) [Lconst (kn "six")]].
+  Lapp (Lconst (kn "add_two") []) [Lapp (Lconst (kn "double") []) [Lconst (kn "six") []]].
 
 Definition vals : list (kername * value) := Eval vm_compute in load_vals 100 ge0 tab prog.
 Definition ge : glob_env := link_env ge0 tab vals.
@@ -86,14 +86,14 @@ Proof. exact: link_check_link_wf prog_check. Qed.
 
 (** The same values serve another program whose code has the same size. *)
 Definition prog2 : lambda :=
-  Lapp (Lconst (kn "double")) [Lapp (Lconst (kn "add_two")) [Lconst (kn "six")]].
+  Lapp (Lconst (kn "double") []) [Lapp (Lconst (kn "add_two") []) [Lconst (kn "six") []]].
 
 Example prog2_check : link_check 100 100 ge0 tab vals 0 prog2.
 Proof. by vm_compute. Qed.
 
 (** A wrong value is rejected: the values of a program whose code has
     another size. *)
-Example other_size : link_check 100 100 ge0 tab vals 0 (Lconst (kn "six")) = false.
+Example other_size : link_check 100 100 ge0 tab vals 0 (Lconst (kn "six") []) = false.
 Proof. by vm_compute. Qed.
 
 (** So is a body that uses a constant linked after it. *)

@@ -763,8 +763,8 @@ Qed.
 
 (** The value of a constant applied with dummies: a closure, whose
     unused parameters are the erased positions of its mask. *)
-Lemma mask_vdead ρ kn m lb vf i :
-  eval (ccode Σ) ρ (Lconst kn) vf -> ccode Σ kn = Some (BCdefined m lb) ->
+Lemma mask_vdead ρ kn u m lb vf i :
+  eval (ccode Σ) ρ (Lconst kn u) vf -> ccode Σ kn = Some (BCdefined m lb) ->
   mask_keep m i = false -> vdead vf i.
 Proof.
 move=> He Ec; have Em := ccode_mask _ _ _ _ Ec; subst m.
@@ -862,15 +862,15 @@ Qed.
     of a constant. *)
 Lemma lapp_mask Σ t f args : otr Σ t (Lapp f args) ->
   exists h targs m, sred Σ t (mkApps h targs) /\ targs <> [] /\ otr Σ h f /\ margs Σ m targs args /\
-    (m = [] \/ exists kn' lb, f = Lconst kn' /\ ccode Σ kn' = Some (BCdefined m lb)).
+    (m = [] \/ exists kn' uc lb, f = Lconst kn' uc /\ ccode Σ kn' = Some (BCdefined m lb)).
 Proof.
 case/otr_Lapp_inv_gen => [[h [targs [Hs [Hne [Eh Eargs]]]]]|
-  [kn [kn' [m [lb [targs [Hs [Ef [Hk [Ec [Hne Hm]]]]]]]]]]].
+  [kn [kn' [uc [m [lb [targs [Hs [Ef [Hk [Ec [Hne Hm]]]]]]]]]]]].
 - exists h, targs, []; do 4 (split => //); first exact: margs_of_Forall2.
   by left.
-- subst f; exists (tConst kn []), targs, m; split => //; split => //.
-  split; first exact: (o_red _ _ _ _ Hk (o_const _ _)).
-  by split => //; right; exists kn', lb.
+- subst f; exists (tConst kn (Instance.of_level_instance uc)), targs, m; split => //; split => //.
+  split; first exact: (o_red _ _ _ _ Hk (o_const _ _ _)).
+  by split => //; right; exists kn', uc, lb.
 Qed.
 
 Section Sound.
@@ -1313,10 +1313,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
         exists d, forall D, (forall i, D i -> mask_keep m i = false) ->
           (forall i, D i -> vdead vf i) /\ (forall i, D i -> denote (Vint (tag_int 0)) d).
     { case/otr_Lapp_inv_gen: Ht => [[h [targs [Hs [_ [Eh Eargs]]]]]|
-        [kn [kn' [m [lb [targs [Hs [Ef [Hk [Ec [_ Hm]]]]]]]]]]].
+        [kn [kn' [uc [m [lb [targs [Hs [Ef [Hk [Ec [_ Hm]]]]]]]]]]]].
       + exists h, targs, []; do 3 (split; first by [|exact: margs_of_Forall2]).
         by exists (tRel 0) => D HD; split => i /HD; rw mask_keep_nil.
-      + subst f; exists (tConst kn []), targs, m; split => //; split; first exact: (o_red _ _ _ _ Hk (o_const _ _)).
+      + subst f; exists (tConst kn (Instance.of_level_instance uc)), targs, m; split => //; split; first exact: (o_red _ _ _ _ Hk (o_const _ _ _)).
         split => //.
         case: Hmk => [Hnm|[d Hd]].
         * have Em := Hnm _ _ _ Ec; subst m.

@@ -433,7 +433,7 @@ Inductive eval : env -> lambda -> value -> Prop :=
 | eval_sort ρ s :
     eval ρ (Lsort s) (Vaccu (Asort s) [])
 | eval_inductive ρ ind :
-    eval ρ (Lind ind) (Vaccu (Aind ind) [])
+    eval ρ (Lind ind []) (Vaccu (Aind ind) [])
 | eval_prod ρ dom codom vd vc :
     eval ρ dom vd -> eval ρ codom vc ->
     eval ρ (Lprod dom codom) (Vblock 0 [vd; vc])
@@ -479,10 +479,10 @@ Inductive eval : env -> lambda -> value -> Prop :=
     eval ρ (Lproj p c) (Vaccu (Aproj (proj_arg p) (Vaccu a aargs)) [])
 | eval_const ρ kn mask b v :
     G kn = Some (BCdefined mask b) -> eval [] b v ->
-    eval ρ (Lconst kn) v
+    eval ρ (Lconst kn []) v
 | eval_const_accu ρ kn :
     G kn = Some BCconstant ->
-    eval ρ (Lconst kn) (Vaccu (Aconst kn) [])
+    eval ρ (Lconst kn []) (Vaccu (Aconst kn) [])
 | eval_uint ρ i :
     eval ρ (Luint i) (Vint i)
 (** [CHECK<OP>INT63] on immediates *)
