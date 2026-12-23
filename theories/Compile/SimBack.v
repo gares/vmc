@@ -1567,7 +1567,6 @@ move=> k [<-]; exists extras, ra, e, x, rest, (map SVal wsall).
 by rw /R' /= map_app -app_assoc length_map length_app; split => //; split => //; lia.
 Qed.
 
-(* INTERFACE: to prove *)
 (** The entry of the closure of the body of a polymorphic constant
     ([body_pre], in [comp_env_fun_univs m]). *)
 Lemma poly_body_pre W1 nu m b lbl envv vsall wsall extras ra e x rest a σ :
@@ -1580,7 +1579,29 @@ Lemma poly_body_pre W1 nu m b lbl envv vsall wsall extras ra e x rest a σ :
     cenv_ok (comp_env_fun_univs m) (S m) 0 /\ matchk body s' R' /\
     env_relW W1 (List.rev vsall) (comp_env_fun_univs m) (S m) [] R' /\ shape_ok [Kreturn (S m)] R' /\
     r_store R' = σ.
-Proof. Admitted.
+Proof.
+move=> Hpc Hmd Hf HN.
+move: Hpc => [st [body [st' [mx [E0 [Eb [EF [[q Hpl] [Hfuns Hwf]]]]]]]]].
+have [s' [Hs Hm]] := grab_enter (off:=off) ge c gd lpos ak sl _ _ _ _ _ envv (wsall ++ extras)
+  (frame ra e x ++ rest) a σ Hpl ltac:(lia) ltac:(rw length_app; lia).
+have Henv := poly_env_rel (off:=off) ge c gd lpos ak sl W1 nu m vsall wsall
+  (map SVal extras ++ frame ra e x ++ rest) a envv (#|wsall ++ extras| - S m) σ Hmd Hf HN
+  ltac:(rw !length_app !length_map; lia).
+rw app_assoc -map_app in Henv.
+exists st, body, st', s', (mkRegs (map SVal (wsall ++ extras) ++ frame ra e x ++ rest) a envv
+  (#|wsall ++ extras| - S m) σ).
+split; first exact: Hs.
+split; first exact: Eb.
+split; first by rw /fv_ok E0.
+split; first by rw EF; exists [].
+split; first exact: Hfuns.
+split; first exact: cenv_ok_univs.
+split; first exact: Hm.
+split; first exact: Henv.
+split => //.
+move=> k [<-]; exists extras, ra, e, x, rest, (map SVal wsall).
+by rw /= map_app -app_assoc length_map length_app; split => //; split => //; lia.
+Qed.
 
 
 Lemma vrel_clos_pos W1 ρ m b w : vrelW W1 (L.Vclos ρ m b) w -> 0 < m.
