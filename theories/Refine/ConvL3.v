@@ -20,7 +20,7 @@
     of that run. In the real VM there is one heap, which runs allocate
     into and the OCaml collector shrinks; but the blocks reachable from a
     word are never written after their initialisation (no handler writes
-    to an existing block, [SimSwitch.handler_full_heap_sub]) and the OCaml
+    to an existing block, [Model.handler_heap_sub]) and the OCaml
     collector keeps every value the OCaml code still holds (the pending
     arguments of [conv_val] are OCaml roots), so the graph reachable from
     a pending word is the same in the heap it was read from and in the

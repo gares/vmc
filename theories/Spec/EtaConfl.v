@@ -66,14 +66,6 @@ Proof. by move=> h; rw !lift_rename; exact: peta_rename. Qed.
 
 (** ** The parallel reducts of a renamed term are renamed terms *)
 
-Lemma rename_img f g t : (forall i, g (f i) = i) ->
-  rename (f ∘ g) (rename f t) = rename f t.
-Proof. by move=> h; rw PCUICRenameConv.rename_compose; apply: rename_ext => i /=; rw h. Qed.
-
-Lemma rename_shiftn_comp k f g u :
-  rename (shiftn k f ∘ shiftn k g) u = rename (shiftn k (f ∘ g)) u.
-Proof. exact: rename_ext (shiftn_compose k f g) u. Qed.
-
 Definition ren_img (x u : term) : Type :=
   forall f g t, (forall i, g (f i) = i) -> x = rename f t -> u = rename (f ∘ g) u.
 

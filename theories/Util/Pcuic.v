@@ -85,6 +85,14 @@ Proof.
 move=> h; rw rename_compose (rename_ext (g ∘ f) ren_id) //; exact: rename_ren_id.
 Qed.
 
+Lemma rename_img f g t : (forall i, g (f i) = i) ->
+  rename (f ∘ g) (rename f t) = rename f t.
+Proof. by move=> h; rw PCUICRenameConv.rename_compose; apply: rename_ext => i /=; rw h. Qed.
+
+Lemma rename_shiftn_comp k f g u :
+  rename (shiftn k f ∘ shiftn k g) u = rename (shiftn k (f ∘ g)) u.
+Proof. exact: rename_ext (shiftn_compose k f g) u. Qed.
+
 Lemma shiftn_cancel k f g : (forall i, g (f i) = i) -> forall i, shiftn k g (shiftn k f i) = i.
 Proof.
 move=> h i; have := shiftn_compose k g f i; rw /= => ->.
