@@ -1093,6 +1093,20 @@ Proof.
   - by rw length_map.
 Qed.
 
+Lemma iclosed_closedn ι n t : iclosed ι n t -> ι = None \/ closedn n t.
+Proof. by case: ι => [?|] /=; [right|left]. Qed.
+
+Lemma iclosed_lift ι n k t : iclosed ι k t -> iclosed ι k (lift n k t).
+Proof. by case: ι => //= _ Hc; rw lift_closed. Qed.
+
+Lemma otr_lift_ienv k ρ σ ι j m s b :
+  ienv k ρ σ ι -> closedL (m + #|ρ|) b -> otr Σ s b -> iclosed ι (m + #|σ|) s ->
+  otr Σ (lift j (m + #|σ|) s) b.
+Proof.
+  case: ι => [u|] /= Hρ Hb Hs Hc; first by rw lift_closed.
+  by apply: otr_lift Hs; rw -(Forall2_length Hρ).
+Qed.
+
 (** Scoping. *)
 
 Lemma red_open Γ t u :
@@ -1263,6 +1277,26 @@ Proof.
   by constructor; [exact: den_lift | exact: IH].
 Qed.
 
+Lemma ienv_fresh k j ρ σ ι : ienv k ρ σ ι -> forallb (ok k) ρ ->
+  ienv (k + j) (List.rev (fresh k j) ++ ρ) (List.rev (rels j) ++ map (lift0 j) σ) ι.
+Proof.
+  case: ι => [u [ρ' [-> Hρ]]|Hρ] Hoρ /=.
+  - exists (List.rev (fresh k j) ++ ρ'); rw app_assoc; split => //.
+    apply: Forall2_app; first exact: Forall2_rev (den_fresh k j).
+    by apply: den_lift_all Hρ _; move: Hoρ; rw forallb_app => /andP [].
+  - apply: Forall2_app; first exact: Forall2_rev (den_fresh k j).
+    exact: den_lift_all.
+Qed.
+
+Lemma ok_fresh_env k j ρ : forallb (ok k) ρ -> forallb (ok (k + j)) (List.rev (fresh k j) ++ ρ).
+Proof.
+  move=> Hoρ; rw forallb_app forallb_rev ok_fresh //.
+  by apply: forallb_ok_mono Hoρ; lia.
+Qed.
+
+Lemma length_peel_env j σ : #|List.rev (rels j) ++ map (lift0 j) σ| = j + #|σ|.
+Proof. by rw length_app List.length_rev length_rels length_map. Qed.
+
 (** ** Going under one binder by eta *)
 
 Lemma eta_step Ξ K v1 v2 w1 w2 c1 c2 :
@@ -1296,40 +1330,41 @@ Qed.
 
 (** ** Peeling the binders of a closure whose source is known *)
 
-Lemma peel_body Γ Δ k j ρ σ n b t w :
+Lemma peel_body Γ Δ k j ρ σ ι n b t w :
   #|Γ| = k -> #|Δ| = j -> 0 < j <= n ->
-  Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL (n + #|ρ|) b ->
+  ienv k ρ σ ι -> forallb (ok k) ρ -> closedL (n + #|ρ|) b ->
   otr Σ (mkApps (lift0 (n - j) t) (rels (n - j))) b -> lam_like Σ (n - j) t ->
+  iclosed ι (j + #|σ|) t ->
   apply (Vclos ρ n b) (fresh k j) w ->
-  (n = j -> wt_in (Γ ,,, Δ) (subst σ j t)) ->
-  exists c, ∥ redp Σ (Γ ,,, Δ) (subst σ j t) c ∥ /\ den (k + j) w c /\ ok (k + j) w.
+  (n = j -> wt_in (Γ ,,, Δ) (subst σ j (inst_term ι t))) ->
+  exists c, ∥ redp Σ (Γ ,,, Δ) (subst σ j (inst_term ι t)) c ∥ /\ den (k + j) w c /\ ok (k + j) w.
 Proof.
-  move=> HΓ HΔ Hj Hρ Hoρ Hb Ht HL Ha Hwt.
-  have Hlen := Forall2_length Hρ.
-  have Hb' : closedL (n + #|σ|) b by rw -Hlen.
-  have Es := otr_lift Σ j (n + #|σ|) _ _ Hb' Ht.
+  move=> HΓ HΔ Hj Hρ Hoρ Hb Ht HL Hic Ha Hwt.
+  have Hict : iclosed ι (n + #|σ|) (mkApps (lift0 (n - j) t) (rels (n - j))).
+    case: (ι) Hic => //= _ Hc.
+    by rw (_ : n + #|σ| = (n - j) + (j + #|σ|)); [lia | exact: closedn_lift_rels].
+  have Es := otr_lift_ienv k ρ σ ι j n _ b Hρ Hb Ht Hict.
   rw lift_mkApps map_lift_rels in Es; first lia.
   rw (_ : n + #|σ| = j + #|σ| + (n - j)) in Es; first lia.
   rw -(permute_lift t j (j + #|σ|) (n - j) 0 (Nat.le_0_l _)) in Es.
-  have Esub := subst_peel σ j 0 t; rw /= in Esub.
-  have Hρ' : Forall2 (den (k + j)) (List.rev (fresh k j) ++ ρ) (List.rev (rels j) ++ map (lift0 j) σ).
-    apply: Forall2_app; first exact: Forall2_rev (den_fresh k j).
-    exact: den_lift_all.
-  have Hoρ' : forallb (ok (k + j)) (List.rev (fresh k j) ++ ρ).
-    rw forallb_app forallb_rev ok_fresh //.
-    by apply: forallb_ok_mono Hoρ; lia.
+  have Esub := subst_peel σ j 0 (inst_term ι t); rw /= -inst_term_lift in Esub.
+  have Hρ' := ienv_fresh k j ρ σ ι Hρ Hoρ.
+  have Hoρ' := ok_fresh_env k j ρ Hoρ.
+  have Hic' := iclosed_lift ι j (j + #|σ|) t Hic.
   case/apply_clos_inv: Ha => [[_ [Hl He]]|[[_ [Hl ->]]|[vs1 [vs2 [v1 [E [_ [Hl1 [Hne _]]]]]]]]].
   - rw length_fresh in Hl; subst n.
     move: Es; rw Nat.sub_diag /= lift0_p => Es.
-    have := eval_den (Γ ,,, Δ) (k + j) _ _ _ (lift j (j + #|σ|) t) _ He Es Hρ' Hoρ' _ _.
+    have := eval_den_inst (Γ ,,, Δ) (k + j) _ _ _ (lift j (j + #|σ|) t) _ ι He Es Hρ' Hoρ' _ _ _.
     rw Esub; apply => //.
     + by rw length_app List.length_rev length_fresh.
+    + by rw length_peel_env.
     + exact: Hwt.
   - rw length_fresh in Hl *.
-    exists (subst σ j t); split; first by constructor; apply: redp_refl.
+    exists (subst σ j (inst_term ι t)); split; first by constructor; apply: redp_refl.
     split.
-    + rw /den /reindex /= -Esub.
-      apply: den_clos; [exact/Forall2_den_reindex | lia | exact: lam_like_lift HL | exact: Es].
+    + rw /den -Esub.
+      apply: den_clos_gen; [exact: ienv_inst_env Hρ' | lia | exact: lam_like_lift HL | exact: Es |].
+      by apply: iclosed_closedn; rw length_peel_env.
     + move: Hoρ'; rw ok_split => /andP [Hc Hl'].
       rw /ok /= Hc Hl' /= andbT.
       by apply: closedL_up Hb _; rw length_app List.length_rev length_fresh; lia.
@@ -1722,60 +1757,35 @@ Proof.
   all: by apply Forall2_den_reindex.
 Qed.
 
-(** A value of an environment ending with an instance does not denote
-    the image by [reindex] of a value of an environment that has none. *)
-Ltac inst_absurd :=
-  match goal with
-  | E : map _ ?ρ = _ ++ [Vuinst _], Hn : context [has_inst ?w] |- _ =>
-      match w with context [ρ] =>
-        by move: (f_equal cur_inst E) Hn; rw cur_inst_ren cur_inst_snoc /= => -> end
-  | E : _ ++ [Vuinst _] = map _ ?ρ, Hn : context [has_inst ?w] |- _ =>
-      match w with context [ρ] =>
-        by move: (f_equal cur_inst E) Hn; rw cur_inst_ren cur_inst_snoc /= => <- end
-  end.
-
-(* INTERFACE: to prove *)
-(** [prod_sound] for products built in an instance ([den_prod_inst]). *)
-Lemma prod_sound_inst pb k vd1 vc1 vd2 vc2 :
-  has_inst (Vblock 0 [vd1; vc1]) || has_inst (Vblock 0 [vd2; vc2]) ->
-  P_val Conv k vd1 vd2 -> P_fun pb k vc1 vc2 -> P_val pb k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2]).
-Proof. Admitted.
+Lemma den_prod_inv k vd vc T :
+  den k (Vblock 0 [vd; vc]) T ->
+  exists ρ n b na A σ ι B0, vc = Vclos ρ n b /\ T = tProd na A (subst σ 1 (inst_term ι B0)) /\
+    den k vd A /\ ienv k ρ σ ι /\ 0 < n /\ lam_like Σ (n - 1) B0 /\
+    otr Σ (mkApps (lift0 (n - 1) B0) (rels (n - 1))) b /\ iclosed ι (S #|σ|) B0.
+Proof.
+  rw /den /reindex /=.
+  case: vc => [ρ n b|?|? ?|? ?|? ? ? ?|? ? ? ?|?] H; inversion H; subst;
+    try (by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
+      move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end).
+  - by exists ρ, n, b, na, A, σ, None, B0; do 3 (split => //); split; [exact/Forall2_den_reindex|].
+  - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ σ |- _ =>
+      exists ρ, n, b, na, A, σ, (Some u), B0; do 3 (split => //); split; first exact: ienv_of_den (esym E) Hρ end.
+    by [].
+Qed.
 
 Lemma prod_sound pb k vd1 vc1 vd2 vc2 :
   P_val Conv k vd1 vd2 -> P_fun pb k vc1 vc2 -> P_val pb k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2]).
 Proof.
-  case Hni: (has_inst (Vblock 0 [vd1; vc1]) || has_inst (Vblock 0 [vd2; vc2])).
-    exact: prod_sound_inst Hni.
-  move/norP: Hni => [HnI1 HnI2].
   move=> [_ Hsd] [Hpc Hsc]; split; first exact: can_peel_nonclos.
   move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block /= !andbT => /andP [Hod1 Hoc1] /andP [Hod2 Hoc2] _ _ Hd1 Hd2 HR12.
-  (* the codomains are closures *)
-  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 HnI1 => [ρ1 n1 b1|?|? ?|? ?|? ? ? ?|? ? ? ?|?] Hpc Hsc Hoc1 Hd1 HnI1;
-    rw /den /reindex /= in Hd1; inversion Hd1; subst;
-    try (by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
-      move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end);
-    try inst_absurd.
-  case: vc2 Hpc Hsc Hoc2 Hd2 HnI2 => [ρ2 n2 b2|?|? ?|? ?|? ? ? ?|? ? ? ?|?] Hpc Hsc Hoc2 Hd2 HnI2;
-    rw /den /reindex /= in Hd2; inversion Hd2; subst;
-    try (by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
-      move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end);
-    try inst_absurd.
-  move=> HΞ.
-  match goal with
-  | H1 : denote _ (ren_val _ vd1) ?A1, H2 : denote _ (ren_val _ vd2) ?A2,
-    E1 : Forall2 (denote _) (map _ ρ1) ?σ1, E2 : Forall2 (denote _) (map _ ρ2) ?σ2,
-    B1 : otr _ (mkApps (lift0 (n1 - 1) ?B01) _) b1, B2 : otr _ (mkApps (lift0 (n2 - 1) ?B02) _) b2,
-    L1 : lam_like _ (n1 - 1) ?B01, L2 : lam_like _ (n2 - 1) ?B02,
-    N1 : 0 < n1, N2 : 0 < n2 |- _ =>
-      rename H1 into HdA1; rename H2 into HdA2; rename E1 into Hρ1; rename E2 into Hρ2;
-      rename B1 into Hb1; rename B2 into Hb2; rename N1 into Hn1; rename N2 into Hn2;
-      rename L1 into HL1; rename L2 into HL2
-  end.
-  move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
-  match goal with |- pb_sq _ _ (tProd ?na1 ?A1 (subst ?σ1 1 ?B01)) (tProd ?na2 ?A2 (subst ?σ2 1 ?B02)) =>
-    set BB1 := subst σ1 1 B01 in HR12 *; set BB2 := subst σ2 1 B02 in HR12 * end.
+  have [ρ1 [n1 [b1 [na1 [A1 [σ1 [ι1 [B01 [E1 [Et1 [HdA1 [Hρ1 [Hn1 [HL1 [Hb1 Hic1]]]]]]]]]]]]]]] :=
+    den_prod_inv _ _ _ _ Hd1.
+  have [ρ2 [n2 [b2 [na2 [A2 [σ2 [ι2 [B02 [E2 [Et2 [HdA2 [Hρ2 [Hn2 [HL2 [Hb2 Hic2]]]]]]]]]]]]]]] :=
+    den_prod_inv _ _ _ _ Hd2.
+  subst vc1 vc2 t1 t2.
+  set BB1 := subst σ1 1 (inst_term ι1 B01) in HR12 *; set BB2 := subst σ2 1 (inst_term ι2 B02) in HR12 *.
   have [HRA HRB] := inv_prod _ _ HR _ _ _ _ _ _ _ HR12.
   have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
   (* domains *)
@@ -1790,13 +1800,13 @@ Proof.
   have Hoρ2 : forallb (ok k) ρ2 by rw ok_split Hcρ2 Hlρ2.
   have [HwB1 HwB2] := inv_wt _ _ HR _ _ _ HRB.
   match goal with |- pb_sq _ _ (tProd ?na1 _ _) _ =>
-  have [c1 [Hr1 [Hc1 Hoc1]]] := peel_body Ξ [vass na1 _] k 1 ρ1 _ n1 b1 _ w1 HΞ erefl
-    ltac:(lia) Hρ1 Hoρ1 Hcb1 Hb1 HL1 Ha1 (fun _ => HwB1);
-  have [c2 [Hr2 [Hc2 Hoc2]]] := peel_body Ξ [vass na1 _] k 1 ρ2 _ n2 b2 _ w2 HΞ erefl
-    ltac:(lia) Hρ2 Hoρ2 Hcb2 Hb2 HL2 Ha2 (fun _ => HwB2) end.
+  have [c1 [Hr1 [Hc1 Hoc1]]] := peel_body Ξ [vass na1 _] k 1 ρ1 _ _ n1 b1 _ w1 HΞ erefl
+    ltac:(lia) Hρ1 Hoρ1 Hcb1 Hb1 HL1 Hic1 Ha1 (fun _ => HwB1);
+  have [c2 [Hr2 [Hc2 Hoc2]]] := peel_body Ξ [vass na1 _] k 1 ρ2 _ _ n2 b2 _ w2 HΞ erefl
+    ltac:(lia) Hρ2 Hoρ2 Hcb2 Hb2 HL2 Hic2 Ha2 (fun _ => HwB2) end.
   have HRc := inv_red _ _ HR _ _ _ _ _ HRB Hr1 Hr2.
   have [HΞA [HsB1 HsB2]] := inv_scope _ _ HR _ _ _ HRB.
-  have Hc12 : pb_sq pb (Ξ ,, vass na A) c1 c2.
+  have Hc12 : pb_sq pb (Ξ ,, vass na1 A1) c1 c2.
     apply: (Hsc 1 _ w1 w2 c1 c2 _ _ _ _ _ Hoc1 Hoc2 Hc1 Hc2 HRc
               (fun _ H => cod_not_clos _ _ _ _ _ _ _ _ HR12 Hr1 Hc1 (proj1 H))).
     all: try first [ by rw /= HΞ; lia
@@ -2306,44 +2316,41 @@ Qed.
 
 (** ** Matches *)
 
-Lemma eval_under Ξ' k j ρ σ b t w :
-  #|Ξ'| = k + j -> Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL (j + #|ρ|) b ->
-  otr Σ t b -> eval (List.rev (fresh k j) ++ ρ) b w -> wt_in Ξ' (subst σ j t) ->
-  exists c, ∥ redp Σ Ξ' (subst σ j t) c ∥ /\ den (k + j) w c /\ ok (k + j) w.
+Lemma eval_under Ξ' k j ρ σ ι b t w :
+  #|Ξ'| = k + j -> ienv k ρ σ ι -> forallb (ok k) ρ -> closedL (j + #|ρ|) b ->
+  otr Σ t b -> iclosed ι (j + #|σ|) t -> eval (List.rev (fresh k j) ++ ρ) b w ->
+  wt_in Ξ' (subst σ j (inst_term ι t)) ->
+  exists c, ∥ redp Σ Ξ' (subst σ j (inst_term ι t)) c ∥ /\ den (k + j) w c /\ ok (k + j) w.
 Proof.
-  move=> HΞ Hρ Hoρ Hb Et He Hwt.
-  have Hlen := Forall2_length Hρ.
-  have Es : otr Σ (lift j (j + #|σ|) t) b.
-    by apply: otr_lift Et; rw -Hlen.
-  have Esub := subst_peel σ j 0 t; rw /= in Esub.
-  have Hρ' : Forall2 (den (k + j)) (List.rev (fresh k j) ++ ρ) (List.rev (rels j) ++ map (lift0 j) σ).
-    apply: Forall2_app; first exact: Forall2_rev (den_fresh k j).
-    exact: den_lift_all.
-  have Hoρ' : forallb (ok (k + j)) (List.rev (fresh k j) ++ ρ).
-    rw forallb_app forallb_rev ok_fresh //.
-    by apply: forallb_ok_mono Hoρ; lia.
-  have := eval_den Ξ' (k + j) _ _ _ (lift j (j + #|σ|) t) _ He Es Hρ' Hoρ' _ _.
+  move=> HΞ Hρ Hoρ Hb Et Hic He Hwt.
+  have Es := otr_lift_ienv k ρ σ ι j j t b Hρ Hb Et Hic.
+  have Esub := subst_peel σ j 0 (inst_term ι t); rw /= -inst_term_lift in Esub.
+  have := eval_den_inst Ξ' (k + j) _ _ _ (lift j (j + #|σ|) t) _ ι He Es
+    (ienv_fresh k j ρ σ ι Hρ Hoρ) (ok_fresh_env k j ρ Hoρ) _ _ _.
   rw Esub; apply => //.
-  by rw length_app List.length_rev length_fresh.
+  - by rw length_app List.length_rev length_fresh.
+  - by rw length_peel_env; exact: iclosed_lift.
 Qed.
 
-Lemma pred_side Ξ k ρ σ p ns lt vt Δ :
-  #|Ξ| = k -> #|Δ| = #|pcontext p| -> Forall2 (den k) ρ σ -> forallb (ok k) ρ ->
+Lemma pred_side_gen Ξ k ρ σ ι p ns lt vt Δ :
+  #|Ξ| = k -> #|Δ| = #|pcontext p| -> ienv k ρ σ ι -> forallb (ok k) ρ ->
   closedL #|ρ| (mkLlam ns lt) ->
-  otr Σ (preturn p) lt -> #|ns| = #|pcontext p| -> eval ρ (mkLlam ns lt) vt ->
-  wt_in (Ξ ,,, Δ) (subst σ #|pcontext p| (preturn p)) ->
+  otr Σ (preturn p) lt -> #|ns| = #|pcontext p| -> iclosed ι (#|pcontext p| + #|σ|) (preturn p) ->
+  eval ρ (mkLlam ns lt) vt ->
+  wt_in (Ξ ,,, Δ) (subst σ #|pcontext p| (inst_term ι (preturn p))) ->
   ok k vt /\
-  ((#|pcontext p| = 0 /\ exists c, ∥ redp Σ (Ξ ,,, Δ) (subst σ 0 (preturn p)) c ∥ /\ den k vt c) \/
+  ((#|pcontext p| = 0 /\ exists c, ∥ redp Σ (Ξ ,,, Δ) (subst σ 0 (inst_term ι (preturn p))) c ∥ /\ den k vt c) \/
    (exists n b, vt = Vclos ρ n b /\ 0 < #|pcontext p| <= n /\
      forall v', apply vt (fresh k #|pcontext p|) v' ->
-       exists c, ∥ redp Σ (Ξ ,,, Δ) (subst σ #|pcontext p| (preturn p)) c ∥ /\
+       exists c, ∥ redp Σ (Ξ ,,, Δ) (subst σ #|pcontext p| (inst_term ι (preturn p))) c ∥ /\
          den (k + #|pcontext p|) v' c /\ ok (k + #|pcontext p|) v')).
 Proof.
-  move=> HΞ HΔ Hρ Hoρ Hcl Elt Hns He Hwt.
+  move=> HΞ HΔ Hρ Hoρ Hcl Elt Hns Hic He Hwt.
   case: (Nat.eq_dec #|pcontext p| 0) => Hj.
   - have En : ns = [] by apply/length_zero_iff_nil; rw Hns.
-    subst ns; rw /= in He Hcl.
-    have [c [Hr [Hd Hok]]] := eval_den (Ξ ,,, Δ) k ρ lt vt (preturn p) σ He Elt Hρ Hoρ Hcl ltac:(by rw -Hj).
+    subst ns; rw /= in He Hcl; rw Hj /= in Hic.
+    have [c [Hr [Hd Hok]]] := eval_den_inst (Ξ ,,, Δ) k ρ lt vt (preturn p) σ ι He Elt Hρ Hoρ Hcl Hic
+      ltac:(by rw -Hj).
     by split => //; left; split => //; exists c.
   - have [ids [b [Ept' [Hle [Hpeel HL]]]]] : exists ids b, mkLlam ns lt = Llam ids b /\
         #|pcontext p| <= #|ids| /\
@@ -2366,8 +2373,24 @@ Proof.
     split => //; right; exists #|ids|, b; split => //; split; first lia.
     move=> v' Ha.
     have Hcl' : closedL (#|ids| + #|ρ|) b by move: Hcl => /=; rw Nat.add_comm.
-    apply: (peel_body Ξ Δ k #|pcontext p| ρ σ #|ids| b (preturn p) v' HΞ HΔ _ Hρ Hoρ Hcl' Hpeel HL Ha) => //.
+    apply: (peel_body Ξ Δ k #|pcontext p| ρ σ ι #|ids| b (preturn p) v' HΞ HΔ _ Hρ Hoρ Hcl' Hpeel HL Hic Ha) => //.
     lia.
+Qed.
+
+Lemma pred_side Ξ k ρ σ p ns lt vt Δ :
+  #|Ξ| = k -> #|Δ| = #|pcontext p| -> Forall2 (den k) ρ σ -> forallb (ok k) ρ ->
+  closedL #|ρ| (mkLlam ns lt) ->
+  otr Σ (preturn p) lt -> #|ns| = #|pcontext p| -> eval ρ (mkLlam ns lt) vt ->
+  wt_in (Ξ ,,, Δ) (subst σ #|pcontext p| (preturn p)) ->
+  ok k vt /\
+  ((#|pcontext p| = 0 /\ exists c, ∥ redp Σ (Ξ ,,, Δ) (subst σ 0 (preturn p)) c ∥ /\ den k vt c) \/
+   (exists n b, vt = Vclos ρ n b /\ 0 < #|pcontext p| <= n /\
+     forall v', apply vt (fresh k #|pcontext p|) v' ->
+       exists c, ∥ redp Σ (Ξ ,,, Δ) (subst σ #|pcontext p| (preturn p)) c ∥ /\
+         den (k + #|pcontext p|) v' c /\ ok (k + #|pcontext p|) v')).
+Proof.
+  move=> HΞ HΔ Hρ Hoρ Hcl Elt Hns.
+  exact: (pred_side_gen Ξ k ρ σ None p ns lt vt Δ HΞ HΔ Hρ Hoρ Hcl Elt Hns erefl).
 Qed.
 
 Lemma lambda_of_branches_ctx ctors tbrs lbs cs bs :
@@ -2378,6 +2401,47 @@ Proof.
   case: ifP => // /andP [Hass /Nat.eqb_spec Hlen].
   case E: (lambda_of_branches ctors brs lbs) => [[cs' bs']|] // _.
   by constructor; [split | exact: IH E].
+Qed.
+
+Lemma branch_side_gen Ξ' k ρ σ ι ctors tbrs lbs cs bs c cdecl br w :
+  (Z.of_nat #|ctors| < 2 ^ 62)%Z ->
+  lambda_of_branches ctors tbrs (map Some lbs) = Some (cs, bs) ->
+  Forall2 (fun br lb => otr Σ (bbody br) lb) tbrs lbs ->
+  nth_error ctors c = Some cdecl -> nth_error tbrs c = Some br ->
+  run_switch ρ (mk_lam_branches cs bs)
+    (branch_arg k (ctor_tag (map cstr_arity ctors) c) (cstr_arity cdecl)) w ->
+  ienv k ρ σ ι -> forallb (ok k) ρ -> closed_brs #|ρ| (mk_lam_branches cs bs) ->
+  #|Ξ'| = k + cstr_arity cdecl -> iclosed ι (cstr_arity cdecl + #|σ|) (bbody br) ->
+  wt_in Ξ' (subst σ (cstr_arity cdecl) (inst_term ι (bbody br))) ->
+  exists t', ∥ redp Σ Ξ' (subst σ (cstr_arity cdecl) (inst_term ι (bbody br))) t' ∥ /\
+    den (k + cstr_arity cdecl) w t' /\ ok (k + cstr_arity cdecl) w.
+Proof.
+  move=> Hct Hb Hlbs Hc Hbr Hrs Hρ Hoρ /andP [Hclc Hclb] HΞ Hic Hwt.
+  have Hotr lb : nth_error (map Some lbs) c = Some (Some lb) -> otr Σ (bbody br) lb.
+    rw nth_error_map => E.
+    have [lb' [E' Hb']] := Forall2_nth_error_Some c br Hlbs Hbr.
+    by move: E; rw E' => -[<-].
+  case: (Nat.eq_dec (cstr_arity cdecl) 0) => Ha.
+  - have [br' [lb [Hbr' [Hlb [Hcs _]]]]] := branches_const _ _ _ _ _ _ _ Hb Hc Ha.
+    move: Hbr'; rw Hbr => -[?]; subst br'.
+    have Elb := Hotr _ Hlb.
+    move: Hrs; rw /branch_arg Ha /= => Hrs.
+    inversion Hrs as [n b0 ? Hnth He|]; subst.
+    move: Hnth; rw ctor_tag_int_tag ?length_map //= Hcs => -[?]; subst b0.
+    move: HΞ Hwt Hic; rw Ha Nat.add_0_r => HΞ Hwt Hic.
+    apply: (eval_den_inst Ξ' k ρ lb w (bbody br) σ ι He Elb Hρ Hoρ _ Hic Hwt).
+    have Hall := forallb_All _ _ Hclc.
+    exact: (All_nth_error _ _ _ _ _ Hall Hcs).
+  - have [br' [lb [Hbr' [Hlb [Hbs [Hass Hlen]]]]]] := branches_block _ _ _ _ _ _ _ Hb Hc Ha.
+    move: Hbr'; rw Hbr => -[?]; subst br'.
+    have Elb := Hotr _ Hlb.
+    move: Hrs; rw /branch_arg (proj2 (Nat.eqb_neq _ _) Ha) => Hrs.
+    inversion Hrs as [|tag vs ids b0 ? Htag Hnth He]; subst.
+    move: Hnth; rw /= Hbs => -[? ?]; subst ids b0.
+    apply: (eval_under Ξ' k _ ρ σ ι lb (bbody br) w HΞ Hρ Hoρ _ Elb Hic He Hwt).
+    have Hall := forallb_All _ _ Hclb.
+    move: (All_nth_error _ _ _ _ _ Hall Hbs) => /=.
+    by rw List.length_rev length_map Hlen Nat.add_comm.
 Qed.
 
 Lemma branch_side Ξ' k ρ σ ctors tbrs lbs cs bs c cdecl br w :
@@ -2393,32 +2457,8 @@ Lemma branch_side Ξ' k ρ σ ctors tbrs lbs cs bs c cdecl br w :
   exists t', ∥ redp Σ Ξ' (subst σ (cstr_arity cdecl) (bbody br)) t' ∥ /\
     den (k + cstr_arity cdecl) w t' /\ ok (k + cstr_arity cdecl) w.
 Proof.
-  move=> Hct Hb Hlbs Hc Hbr Hrs Hρ Hoρ /andP [Hclc Hclb] HΞ Hwt.
-  have Hotr lb : nth_error (map Some lbs) c = Some (Some lb) -> otr Σ (bbody br) lb.
-    rw nth_error_map => E.
-    have [lb' [E' Hb']] := Forall2_nth_error_Some c br Hlbs Hbr.
-    by move: E; rw E' => -[<-].
-  case: (Nat.eq_dec (cstr_arity cdecl) 0) => Ha.
-  - have [br' [lb [Hbr' [Hlb [Hcs _]]]]] := branches_const _ _ _ _ _ _ _ Hb Hc Ha.
-    move: Hbr'; rw Hbr => -[?]; subst br'.
-    have Elb := Hotr _ Hlb.
-    move: Hrs; rw /branch_arg Ha /= => Hrs.
-    inversion Hrs as [n b0 ? Hnth He|]; subst.
-    move: Hnth; rw ctor_tag_int_tag ?length_map //= Hcs => -[?]; subst b0.
-    move: HΞ Hwt; rw Ha Nat.add_0_r => HΞ Hwt.
-    apply: (eval_den Ξ' k ρ lb w (bbody br) σ He Elb Hρ Hoρ _ Hwt).
-    have Hall := forallb_All _ _ Hclc.
-    exact: (All_nth_error _ _ _ _ _ Hall Hcs).
-  - have [br' [lb [Hbr' [Hlb [Hbs [Hass Hlen]]]]]] := branches_block _ _ _ _ _ _ _ Hb Hc Ha.
-    move: Hbr'; rw Hbr => -[?]; subst br'.
-    have Elb := Hotr _ Hlb.
-    move: Hrs; rw /branch_arg (proj2 (Nat.eqb_neq _ _) Ha) => Hrs.
-    inversion Hrs as [|tag vs ids b0 ? Htag Hnth He]; subst.
-    move: Hnth; rw /= Hbs => -[? ?]; subst ids b0.
-    apply: (eval_under Ξ' k _ ρ σ lb (bbody br) w HΞ Hρ Hoρ _ Elb He Hwt).
-    have Hall := forallb_All _ _ Hclb.
-    move: (All_nth_error _ _ _ _ _ Hall Hbs) => /=.
-    by rw List.length_rev length_map Hlen Nat.add_comm.
+  move=> Hct Hb Hlbs Hc Hbr Hrs Hρ Hoρ Hcl HΞ.
+  exact: (branch_side_gen Ξ' k ρ σ None _ _ _ _ _ _ _ _ _ Hct Hb Hlbs Hc Hbr Hrs Hρ Hoρ Hcl HΞ).
 Qed.
 
 Definition set_pctx (p : predicate term) (pctx : context) : predicate term :=
@@ -2454,8 +2494,42 @@ Qed.
 
 
 
+Lemma pinst_pcontext ι p : pcontext (pinst ι p) = pcontext p.
+Proof. by case: ι. Qed.
+
+Lemma pinst_preturn ι p : preturn (pinst ι p) = inst_term ι (preturn p).
+Proof. by case: ι. Qed.
+
+Lemma brsinst_nth ι brs c br : nth_error brs c = Some br ->
+  exists br', nth_error (brsinst ι brs) c = Some br' /\ bcontext br' = bcontext br /\
+    bbody br' = inst_term ι (bbody br).
+Proof. exact: inst_brs_nth. Qed.
+
+Lemma brsinst_nth_inv ι brs c br' : nth_error (brsinst ι brs) c = Some br' ->
+  exists br, nth_error brs c = Some br /\ bcontext br' = bcontext br /\
+    bbody br' = inst_term ι (bbody br).
+Proof.
+  case E: (nth_error brs c) => [br|] H.
+  - have [br'' [E' [H1 H2]]] := brsinst_nth ι _ _ _ E.
+    by move: H; rw E' => -[<-]; exists br.
+  - exfalso; move/nth_error_None: E; move/nth_error_Some_length: H.
+    by case: ι => [u|] /=; rw ?length_map; lia.
+Qed.
+
+Lemma iclosed_preturn ι n p brs :
+  (if ι is Some _ then test_predicate_k (fun _ => true) closedn n p && test_branches_k p closedn n brs
+   else true) -> iclosed ι (#|pcontext p| + n) (preturn p).
+Proof. by case: ι => //= _ /andP [/andP [_ ->]]. Qed.
+
+Lemma iclosed_bbody ι n p brs c br :
+  (if ι is Some _ then test_predicate_k (fun _ => true) closedn n p && test_branches_k p closedn n brs
+   else true) -> nth_error brs c = Some br -> iclosed ι (#|bcontext br| + n) (bbody br).
+Proof.
+  case: ι => //= _ /andP [_ H] E.
+  by have /andP [_ ->] := All_nth_error _ _ _ _ _ (forallb_All _ _ H) E.
+Qed.
+
 (** The frame of a stuck match. *)
-(* INTERFACE: to prove *)
 Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 ι1 p1 ns1 lt1 tbrs1 mib1 oib1 lbs1 cs1 bs1
     ci2 ρ2 σ2 ι2 p2 ns2 lt2 tbrs2 mib2 oib2 lbs2 cs2 bs2 vt1 vt2 :
   #|Ξ| = k ->
@@ -2489,7 +2563,154 @@ Lemma case_frame_sound Ξ k c1 c2 o1 o2 ci1 ρ1 σ1 ι1 p1 ns1 lt1 tbrs1 mib1 oi
                (map_branches_k (subst σ1) id 0 (brsinst ι1 tbrs1)))
             (tCase ci2 (map_predicate_k id (subst σ2) 0 (pinst ι2 p2)) c2
                (map_branches_k (subst σ2) id 0 (brsinst ι2 tbrs2))).
-Proof. Admitted.
+Proof.
+  move=> HΞ Hρ1 Hi1 Hn1 Hpa1 Hlt1 Hns1 Hlbs1 Hb1 Hic1 Hρ2 Hi2 Hn2 Hlt2 Hns2 Hlbs2 Hb2 Hic2
+    Hoρ1 Hpt1 Hbr1 Hoρ2 Hpt2 Hbr2 He1 He2 [Hcp Hst] HPb Hrg Hc Ho HR12.
+  set p1' := map_predicate_k id (subst σ1) 0 (pinst ι1 p1) in HR12 *.
+  set p2' := map_predicate_k id (subst σ2) 0 (pinst ι2 p2) in HR12 *.
+  set brs1' := map_branches_k (subst σ1) id 0 (brsinst ι1 tbrs1) in HR12 *.
+  set brs2' := map_branches_k (subst σ2) id 0 (brsinst ι2 tbrs2) in HR12 *.
+  have [Eu [Hpars [[Hpctx] Hbodies]]] :=
+    inv_frame _ _ HR Ξ c1 c2 (F_case ci1 p1' brs1') (F_case ci2 p2' brs2') o1 o2 HR12 Ho Hrg Hc.
+  have [HRret HRbrs] : R (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2') /\
+    (conv_sq (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2') ->
+     ci_ind ci2 = ci_ind ci1 /\ ci_npar ci2 = ci_npar ci1 /\
+     Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
+               R (Ξ ,,, inst_case_branch_context p1' br1) (bbody br1) (bbody br2)) brs1' brs2').
+  { apply: Hbodies; first by rw /p1' /= pinst_pcontext.
+    rw /brs1' forallb_map /=.
+    apply: Forall_forallb; last by move=> br; exact: id.
+    case: (ι1) => [u|] /=; [apply/Forall_map|];
+      apply: (Forall2_Forall_right (lambda_of_branches_ctx _ _ _ _ _ Hb1)); by move=> cd br []. }
+  have [HΞc [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
+  have Ho1 : is_open_term Ξ (tCase ci1 p1' c1 brs1') := open_zip_inner _ _ o1 Hs1.
+  have Ho2 : is_open_term Ξ (tCase ci2 p2' c2 brs2') := open_zip_inner _ _ o2 Hs2.
+  (* return types *)
+  have Hret : conv_sq (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2').
+  { set Δ := inst_case_predicate_context p1'.
+    have Hj1 : #|Δ| = #|pcontext p1| by rw /Δ inst_case_predicate_context_length /p1' /= pinst_pcontext.
+    have Hj2 : #|pcontext p2| = #|pcontext p1|.
+      by move: (All2_length Hpctx); rw /p1' /p2' /= !pinst_pcontext.
+    have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HRret.
+    have [HΞΔ [Hsr1 Hsr2]] := inv_scope _ _ HR _ _ _ HRret.
+    move: Hw1 Hw2 Hsr1 Hsr2 HRret; rw /p1' /p2' /= !Nat.add_0_r !pinst_pcontext !pinst_preturn
+      => Hw1 Hw2 Hsr1 Hsr2 HRret.
+    have [Hovt1 Hside1] := pred_side_gen Ξ k ρ1 σ1 ι1 p1 ns1 lt1 vt1 Δ HΞ Hj1 Hρ1 Hoρ1 Hpt1 Hlt1 Hns1
+      (iclosed_preturn _ _ _ _ Hic1) He1 Hw1.
+    have [Hovt2 Hside2] := pred_side_gen Ξ k ρ2 σ2 ι2 p2 ns2 lt2 vt2 Δ HΞ ltac:(by rw Hj2) Hρ2 Hoρ2 Hpt2
+      Hlt2 Hns2 (iclosed_preturn _ _ _ _ Hic2) He2 Hw2.
+    have HΞΔl : #|Ξ ,,, Δ| = k + #|pcontext p1| by rw app_context_length Hj1 HΞ Nat.add_comm.
+    case: Hside1 => [[Hz1 [c1' [Hr1 Hd1]]]|[n1 [b1 [Evt1 [Hn1' Hap1]]]]];
+    case: Hside2 => [[Hz2 [c2' [Hr2 Hd2]]]|[n2 [b2 [Evt2 [Hn2' Hap2]]]]]; try lia.
+    - rw Hz1 in Hr1 Hsr1 HRret HΞΔl; rw Hz2 in Hr2 Hsr2 HRret.
+      rw Hz1 Hz2.
+      apply: (conv_red_both _ _ _ c1' c2' HΞΔ Hsr1 Hsr2 Hr1 Hr2).
+      apply: (Hst 0 (Ξ ,,, Δ) vt1 vt2) => //; rw ?Nat.add_0_r //; try by left.
+      exact: inv_red _ _ HR _ _ _ _ _ HRret Hr1 Hr2.
+    - subst vt1 vt2.
+      have [v1' [v2' [Ha1 Ha2]]] := peel_exists k #|pcontext p1| _ _ _ _ _ _ Hcp ltac:(lia).
+      have [c1' [Hr1 [Hd1 Hov1]]] := Hap1 v1' Ha1.
+      rw Hj2 in Hap2 Hsr2 HRret *.
+      have [c2' [Hr2 [Hd2 Hov2]]] := Hap2 v2' Ha2.
+      apply: (conv_red_both _ _ _ c1' c2' HΞΔ Hsr1 Hsr2 Hr1 Hr2).
+      apply: (Hst #|pcontext p1| (Ξ ,,, Δ) v1' v2') => //.
+      + by right; exists ρ1, n1, b1; split => //; split => //; lia.
+      + by right; exists ρ2, n2, b2; split => //; split => //; lia.
+      + exact: inv_red _ _ HR _ _ _ _ _ HRret Hr1 Hr2. }
+  (* the case annotations, then the branches *)
+  have [Ei [En {}HRbrs]] := HRbrs Hret.
+  move: Hi2; rw Ei Hi1 => -[? ?]; subst mib2 oib2.
+  have Hctx1 := lambda_of_branches_ctx _ _ _ _ _ Hb1.
+  have Hctx2 := lambda_of_branches_ctx _ _ _ _ _ Hb2.
+  have Hbrs : forall n br1 br2, nth_error brs1' n = Some br1 -> nth_error brs2' n = Some br2 ->
+      conv_sq (Ξ ,,, inst_case_branch_context p1' br1) (bbody br1) (bbody br2).
+  { move=> n br1 br2; rw /brs1' /brs2' !nth_error_map.
+    case E1': (nth_error (brsinst ι1 tbrs1) n) => [b1'|] // [<-].
+    case E2': (nth_error (brsinst ι2 tbrs2) n) => [b2'|] // [<-].
+    have [b1 [E1 [Ec1 Eb1]]] := brsinst_nth_inv _ _ _ _ E1'.
+    have [b2 [E2 [Ec2 Eb2]]] := brsinst_nth_inv _ _ _ _ E2'.
+    have [cdecl [Ec [Hl1 _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ E1 Hctx1.
+    have [cdecl' [Ec' [Hl2 _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ E2 Hctx2.
+    rw Ec in Ec'; case: Ec' => ?; subst cdecl'.
+    have Hrt : nth_error (rtbl Σ ci1) n = Some (ctor_tag (cstr_arities oib1) n, cstr_arity cdecl).
+      by rw /rtbl Hi1 nth_error_mapi /cstr_arities nth_error_map Ec.
+    have [w1 [w2 [Hrs1 [Hrs2 [_ Hsw]]]]] := HPb _ _ _ Hrt.
+    have [br1' [Ebr1' [_ HRb]]] : exists br, nth_error brs2' n = Some br /\
+        ∥ eq_context_upto_names (bcontext (map_branch_k (subst σ1) id 0 b1')) (bcontext br) ∥ /\
+        R (Ξ ,,, inst_case_branch_context p1' (map_branch_k (subst σ1) id 0 b1'))
+          (bbody (map_branch_k (subst σ1) id 0 b1')) (bbody br).
+      apply: (Forall2_nth_error_Some n _ HRbrs).
+      by rw /brs1' nth_error_map E1'.
+    move: Ebr1'; rw /brs2' nth_error_map E2' => -[?]; subst br1'.
+    have [Hwb1 Hwb2] := inv_wt _ _ HR _ _ _ HRb.
+    have [HΞb [Hsb1 Hsb2]] := inv_scope _ _ HR _ _ _ HRb.
+    move: Hwb1 Hwb2 Hsb1 Hsb2 HRb; rw /= !Nat.add_0_r Ec1 Ec2 Eb1 Eb2 Hl1 Hl2 => Hwb1 Hwb2 Hsb1 Hsb2 HRb.
+    set Ξ' := Ξ ,,, inst_case_branch_context p1' (map_branch_k (subst σ1) id 0 b1')
+      in Hwb1 Hwb2 Hsb1 Hsb2 HRb HΞb *.
+    have HΞ' : #|Ξ'| = k + cstr_arity cdecl.
+      by rw /Ξ' app_context_length inst_case_branch_context_length /= Ec1 Hl1 HΞ Nat.add_comm.
+    have Hc1 := iclosed_bbody _ _ _ _ _ _ Hic1 E1; rw Hl1 in Hc1.
+    have Hc2 := iclosed_bbody _ _ _ _ _ _ Hic2 E2; rw Hl2 in Hc2.
+    have [t1' [Hr1 [Hd1 Hov1]]] := branch_side_gen Ξ' k ρ1 σ1 ι1 _ _ _ _ _ _ _ _ w1 (CB _ _ _ Hi1)
+      Hb1 Hlbs1 Ec E1 Hrs1 Hρ1 Hoρ1 Hbr1 HΞ' Hc1 Hwb1.
+    have [t2' [Hr2 [Hd2 Hov2]]] := branch_side_gen Ξ' k ρ2 σ2 ι2 _ _ _ _ _ _ _ _ w2 (CB _ _ _ Hi1)
+      Hb2 Hlbs2 Ec E2 Hrs2 Hρ2 Hoρ2 Hbr2 HΞ' Hc2 Hwb2.
+    apply: (conv_red_both _ _ _ t1' t2' HΞb Hsb1 Hsb2 Hr1 Hr2).
+    apply: (Hsw 0 Ξ' w1 w2) => //; rw ?Nat.add_0_r //; try by left.
+    exact: inv_red _ _ HR _ _ _ _ _ HRb Hr1 Hr2. }
+  (* the middle term: the right-hand side with the binder contexts of the left-hand side *)
+  have Hlb : #|brs1'| = #|brs2'| by rw (Forall2_length HRbrs).
+  have [Hbctx] : ∥ All2 (fun br b => eq_context_upto_names (bcontext br) b) brs2' (map bcontext brs1') ∥.
+  { apply: All2_of_nth; first by rw length_map Hlb.
+    move=> n x y Hx; rw nth_error_map.
+    case Ey: (nth_error brs1' n) => [z|] //= [<-].
+    have [x' [Ex' [[Hup] _]]] := Forall2_nth_error_Some n z HRbrs Ey.
+    rw Ex' in Hx; case: Hx => <-.
+    by constructor; exact: eq_context_upto_names_sym. }
+  set p2'' := set_pctx p2' (pcontext p1').
+  set brs2'' := map2 set_bctx brs2' (map bcontext brs1').
+  have HoM : is_open_term Ξ (tCase ci1 p2'' c2 brs2'').
+    exact: open_case_upto _ _ _ _ _ _ _ Ho2 (eq_context_upto_names_sym _ _ Hpctx) Hbctx.
+  have [Hparams] := Forall2_conv_All2 _ _ _ Hpars.
+  have [Hbrs_all] : ∥ All2 (fun br br' => bcontext br' = bcontext br ×
+      Σ ;;; Ξ ,,, inst_case_branch_context p1' br |- bbody br =ηp bbody br') brs1' brs2'' ∥.
+  { apply: All2_of_nth; first by rw /brs2'' length_map2_eq // length_map.
+    move=> n x y Hx; rw /brs2''.
+    case Ez: (nth_error brs2' n) => [z|]; last first.
+      by move/nth_error_Some_length: Hx; move/nth_error_None: Ez; lia.
+    rw (nth_error_map2 _ _ _ _ _ _ Ez (map_nth_error _ _ _ Hx)) => -[<-].
+    have [Hb] := Hbrs n x z Hx Ez.
+    by constructor; split. }
+  have [Hcb] : ∥ All2 (fun br br' => eq_context_upto_names (bcontext br) (bcontext br') ×
+      Σ ;;; Ξ ,,, inst_case_branch_context p2'' br ⊢ bbody br ≤s[Conv] bbody br') brs2'' brs2' ∥.
+  { apply: All2_of_nth; first by rw /brs2'' length_map2_eq // length_map.
+    move=> n x y Hx Ey.
+    have [a [b [Ea [Eb Exy]]]] := nth_error_map2_inv set_bctx brs2' (map bcontext brs1') n x Hx.
+    subst x.
+    move: Ea; rw Ey => -[?]; subst a.
+    move: Eb; rw nth_error_map; case Eb1: (nth_error brs1' n) => [br1|] //= [<-].
+    have [y' [Ey' [[Hup] _]]] := Forall2_nth_error_Some n br1 HRbrs Eb1.
+    move: Ey'; rw Ey => -[?]; subst y'.
+    by constructor; split => //; apply: cumul_Refl. }
+  split; last first.
+  { apply: sc_case => //.
+    apply: (Forall2_nth_impl _ _ _ _ HRbrs) => n br1 br2 E1 E2 [Hctx _].
+    by split => //; exact: Hbrs E1 E2. }
+  case: Hret => Hret; case: Hc => Hc.
+  apply: (conv_trans _ _ (tCase ci1 p2'' c2 brs2'') _ HΞc HoM).
+  { constructor; apply: convSpecηp_Case => //. }
+  (* the relevance of the match, as [=η] allows ([relevance_Case]) *)
+  apply: (conv_trans _ _ (tCase ci1 p2' c2 brs2') _ HΞc Ho2); last first.
+  { by constructor; apply: convηp_eta; apply: convη_rel; constructor. }
+  - constructor; apply: convηp_eta; apply: convη_spec; apply: cumul_Case.
+    + split; first by apply: All2_refl => x; apply: cumul_Refl.
+      split; first by reflexivity.
+      split; first exact: Hpctx.
+      exact: cumul_Refl.
+    + exact: cumul_Refl.
+    + exact: Hcb.
+Qed.
+
 
 Lemma stack_switch_sound k ci1 ρ1 pt1 brs1 stk1 ci2 ρ2 pt2 brs2 stk2 vt1 vt2 :
   eval ρ1 pt1 vt1 -> eval ρ2 pt2 vt2 -> P_val Conv k vt1 vt2 ->
@@ -2561,34 +2782,43 @@ Qed.
 (** The body of a function of a block, closed over fresh variables for the
     functions of the block ([fix_bodies], [mk_fix_body]), denotes the body
     of the substituted fixpoint, in the context of the functions. *)
+Lemma fix_body_den_gen k n ρ σ ι t l ids b :
+  ienv k ρ σ ι -> forallb (ok k) ρ -> closedL (#|ρ| + n) l ->
+  otr Σ t l -> iclosed ι (n + #|σ|) t -> decompose_Llam l = (ids, b) -> 0 < #|ids| ->
+  den (k + n) (Vclos (List.rev (fresh k n) ++ ρ) #|ids| b) (subst σ n (inst_term ι t)) /\
+  ok (k + n) (Vclos (List.rev (fresh k n) ++ ρ) #|ids| b).
+Proof.
+  move=> Hρ Hoρ Hl Ht Hic Hdec Hm.
+  have Hb := otr_decompose_inv Σ _ _ _ _ Ht Hdec.
+  have Hcb : closedL (#|ρ| + n + #|ids|) b := closedL_decompose _ _ _ _ Hl Hdec.
+  have Hcb' : closedL (n + #|ids| + #|ρ|) b by rw (_ : n + #|ids| + #|ρ| = #|ρ| + n + #|ids|) //; lia.
+  have Hict : iclosed ι (n + #|ids| + #|σ|) (mkApps (lift0 #|ids| t) (rels #|ids|)).
+    case: (ι) Hic => //= _ Hc.
+    by rw (_ : n + #|ids| + #|σ| = #|ids| + (n + #|σ|)); [lia | exact: closedn_lift_rels].
+  have Es := otr_lift_ienv k ρ σ ι n _ _ _ Hρ Hcb' Hb Hict.
+  rw (_ : n + #|ids| + #|σ| = n + #|σ| + #|ids|) in Es; first lia.
+  rw lift_mkApps map_lift_rels in Es; first lia.
+  rw -(permute_lift t n (n + #|σ|) #|ids| 0 (Nat.le_0_l _)) in Es.
+  have Esub := subst_peel σ n 0 (inst_term ι t); rw /= -inst_term_lift in Esub.
+  have Hρ' := ienv_fresh k n ρ σ ι Hρ Hoρ.
+  have Hoρ' := ok_fresh_env k n ρ Hoρ.
+  split.
+  - rw /den -Esub.
+    apply: den_clos_gen; [exact: ienv_inst_env Hρ' | exact: Hm | | exact: Es |].
+    + exact: lam_like_lift (otr_decompose_like _ _ _ _ _ Ht Hdec).
+    + by apply: iclosed_closedn; rw length_peel_env; exact: iclosed_lift.
+  - move: Hoρ'; rw ok_split => /andP [Hc Hl'].
+    rw /ok /= Hc Hl' /= andbT.
+    by apply: closedL_up Hcb _; rw length_app List.length_rev length_fresh; lia.
+Qed.
+
 Lemma fix_body_den k n ρ σ t l ids b :
   Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL (#|ρ| + n) l ->
   otr Σ t l -> decompose_Llam l = (ids, b) -> 0 < #|ids| ->
   den (k + n) (Vclos (List.rev (fresh k n) ++ ρ) #|ids| b) (subst σ n t) /\
   ok (k + n) (Vclos (List.rev (fresh k n) ++ ρ) #|ids| b).
 Proof.
-  move=> Hρ Hoρ Hl Ht Hdec Hm.
-  have Hlen := Forall2_length Hρ.
-  have Hb := otr_decompose_inv Σ _ _ _ _ Ht Hdec.
-  have Hcb : closedL (#|ρ| + n + #|ids|) b := closedL_decompose _ _ _ _ Hl Hdec.
-  have Hcb' : closedL (n + #|σ| + #|ids|) b by rw -Hlen (_ : n + #|ρ| = #|ρ| + n) //; lia.
-  have Es := otr_lift Σ n (n + #|σ| + #|ids|) _ _ Hcb' Hb.
-  rw lift_mkApps map_lift_rels in Es; first lia.
-  rw -(permute_lift t n (n + #|σ|) #|ids| 0 (Nat.le_0_l _)) in Es.
-  have Esub := subst_peel σ n 0 t; rw /= in Esub.
-  have Hρ' : Forall2 (den (k + n)) (List.rev (fresh k n) ++ ρ) (List.rev (rels n) ++ map (lift0 n) σ).
-    apply: Forall2_app; first exact: Forall2_rev (den_fresh k n).
-    exact: den_lift_all.
-  have Hoρ' : forallb (ok (k + n)) (List.rev (fresh k n) ++ ρ).
-    rw forallb_app forallb_rev ok_fresh //.
-    by apply: forallb_ok_mono Hoρ; lia.
-  split.
-  - rw /den /reindex /= -Esub.
-    apply: den_clos; [exact/Forall2_den_reindex | exact: Hm | | exact: Es].
-    exact: lam_like_lift (otr_decompose_like _ _ _ _ _ Ht Hdec).
-  - move: Hoρ'; rw ok_split => /andP [Hc Hl'].
-    rw /ok /= Hc Hl' /= andbT.
-    by apply: closedL_up Hcb _; rw length_app List.length_rev length_fresh; lia.
+  move=> Hρ Hoρ Hl Ht; exact: (fix_body_den_gen k n ρ σ None t l ids b Hρ Hoρ Hl Ht erefl).
 Qed.
 
 (** The binder names of [m1] on the block [m2]. *)
@@ -2653,17 +2883,27 @@ Lemma nth_fix_bodies k ρ defs j d :
   nth_error (fix_bodies k ρ defs) j = Some (fix_body_val (List.rev (fresh k #|defs|) ++ ρ) d).
 Proof. by move=> H; rw /fix_bodies nth_error_map H. Qed.
 
-(* INTERFACE: to prove *)
-(** [fix_sound] for blocks built in an instance. *)
-Lemma fix_sound_inst k ρ1 defs1 ρ2 defs2 vts1 vts2 :
-  map lf_rarg defs1 = map lf_rarg defs2 ->
-  Forall2 (fun d vt => eval ρ1 (lf_type d) vt) defs1 vts1 ->
-  Forall2 (fun d vt => eval ρ2 (lf_type d) vt) defs2 vts2 ->
-  Forall2 (P_val Conv k) vts1 vts2 ->
-  Forall2 (P_val Conv (k + #|defs1|)) (fix_bodies k ρ1 defs1) (fix_bodies k ρ2 defs2) ->
-  forall Ξ σ1 σ2 ι1 ι2 mfix1 mfix2 i, isSome ι1 || isSome ι2 ->
-  sound_fix_at k ρ1 defs1 ρ2 defs2 Ξ σ1 σ2 ι1 ι2 mfix1 mfix2 i.
-Proof. Admitted.
+Lemma length_minst ι mfix : #|minst ι mfix| = #|mfix|.
+Proof. by case: ι => //= u; rw length_map. Qed.
+
+Lemma minst_nth_inv ι mfix j d' : nth_error (minst ι mfix) j = Some d' ->
+  exists d, nth_error mfix j = Some d /\
+    d' = {| dname := dname d; dtype := inst_term ι (dtype d); dbody := inst_term ι (dbody d);
+            rarg := rarg d |}.
+Proof.
+  case: ι => [u|] /=.
+  - rw nth_error_map; case: (nth_error mfix j) => [d|] //= [<-].
+    by exists d.
+  - by move=> ->; exists d'; case: d'.
+Qed.
+
+Lemma iclosed_fix_nth ι k mfix i j d : iclosed ι k (tFix mfix i) -> nth_error mfix j = Some d ->
+  iclosed ι k (dtype d) && iclosed ι (#|mfix| + k) (dbody d).
+Proof. by case: ι => //= _ H E; exact: All_nth_error _ _ _ _ _ (forallb_All _ _ H) E. Qed.
+
+Lemma iclosed_cofix_nth ι k mfix i j d : iclosed ι k (tCoFix mfix i) -> nth_error mfix j = Some d ->
+  iclosed ι k (dtype d) && iclosed ι (#|mfix| + k) (dbody d).
+Proof. by case: ι => //= _ H E; exact: All_nth_error _ _ _ _ _ (forallb_All _ _ H) E. Qed.
 
 Lemma fix_sound k ρ1 defs1 ρ2 defs2 vts1 vts2 :
   map lf_rarg defs1 = map lf_rarg defs2 ->
@@ -2674,29 +2914,29 @@ Lemma fix_sound k ρ1 defs1 ρ2 defs2 vts1 vts2 :
   sound_fix k ρ1 defs1 ρ2 defs2.
 Proof.
   move=> Hr Ht1 Ht2 HPt HPb Ξ σ1 σ2 ι1 ι2 mfix1 mfix2 i.
-  case Hι: (isSome ι1 || isSome ι2).
-    exact: (fix_sound_inst _ _ _ _ _ _ _ Hr Ht1 Ht2 HPt HPb _ _ _ _ _ _ _ _ Hι).
-  case: ι1 ι2 Hι => [?|] [?|] // _.
-  move=> HΞ Hρ1 Hρ2 _ _ Hd1 Hd2 Ho1 Ho2 Hc1 Hc2 HΞc Hop1 Hop2 Hfr.
-  change (minst None ?m) with m in *.
+  move=> HΞ Hρ1 Hρ2 Hic1 Hic2 Hd1 Hd2 Ho1 Ho2 Hc1 Hc2 HΞc Hop1 Hop2 Hfr.
   set n := #|defs1|.
   have Hn2 : #|defs2| = n by rw /n -(length_map lf_rarg defs1) Hr length_map.
   have Hm1 : #|mfix1| = n := Forall2_length Hd1.
   have Hm2 : #|mfix2| = n by rw (Forall2_length Hd2).
-  set m1 := msub σ1 mfix1; set m2 := msub σ2 mfix2.
-  have Hlm : #|m1| = #|m2| by rw /m1 /m2 !length_msub Hm1 Hm2.
+  set m1 := msub σ1 (minst ι1 mfix1); set m2 := msub σ2 (minst ι2 mfix2).
+  have Hlm : #|m1| = #|m2| by rw /m1 /m2 !length_msub !length_minst Hm1 Hm2.
   have [HRt Hbod] := Hfr Hlm.
   (* the j-th parts of both sides *)
   have parts : forall j x y, nth_error m1 j = Some x -> nth_error m2 j = Some y ->
       exists dd1 dd2 ld1 ld2, nth_error mfix1 j = Some dd1 /\ nth_error mfix2 j = Some dd2 /\
         nth_error defs1 j = Some ld1 /\ nth_error defs2 j = Some ld2 /\
-        x = map_def (subst σ1 0) (subst σ1 (#|mfix1| + 0)) dd1 /\
-        y = map_def (subst σ2 0) (subst σ2 (#|mfix2| + 0)) dd2 /\
+        x = {| dname := dname dd1; dtype := subst σ1 0 (inst_term ι1 (dtype dd1));
+               dbody := subst σ1 n (inst_term ι1 (dbody dd1)); rarg := rarg dd1 |} /\
+        y = {| dname := dname dd2; dtype := subst σ2 0 (inst_term ι2 (dtype dd2));
+               dbody := subst σ2 n (inst_term ι2 (dbody dd2)); rarg := rarg dd2 |} /\
         (rarg dd1 = lf_rarg ld1 /\ otr Σ (dtype dd1) (lf_type ld1) /\ otr Σ (dbody dd1) (lf_body ld1)) /\
         (rarg dd2 = lf_rarg ld2 /\ otr Σ (dtype dd2) (lf_type ld2) /\ otr Σ (dbody dd2) (lf_body ld2)).
-  { move=> j x y; rw /m1 /m2 /msub !nth_error_map.
-    case E1: (nth_error mfix1 j) => [dd1|] //= [<-].
-    case E2: (nth_error mfix2 j) => [dd2|] //= [<-].
+  { move=> j x y; rw /m1 /m2 /msub !nth_error_map !length_minst Hm1 Hm2 !Nat.add_0_r.
+    case E1': (nth_error (minst ι1 mfix1) j) => [dd1'|] //= [<-].
+    case E2': (nth_error (minst ι2 mfix2) j) => [dd2'|] //= [<-].
+    have [dd1 [E1 ->]] := minst_nth_inv _ _ _ _ E1'.
+    have [dd2 [E2 ->]] := minst_nth_inv _ _ _ _ E2'.
     have [ld1 [El1 H1]] := Forall2_nth_error_Some _ _ Hd1 E1.
     have [ld2 [El2 H2]] := Forall2_nth_error_Some _ _ Hd2 E2.
     by exists dd1, dd2, ld1, ld2. }
@@ -2712,10 +2952,12 @@ Proof.
     rw Ev2 in Ev2'; case: Ev2' => ?; subst vt2'.
     have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
     have [_ [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
-    have [t1' [Hr1 [Hdt1 Hot1]]] := eval_den Ξ k ρ1 _ _ _ σ1 Hev1 Hty1 Hρ1 Ho1
-      (proj1 (closed_defs_nth _ _ _ _ Hc1 El1)) Hw1.
-    have [t2' [Hr2 [Hdt2 Hot2]]] := eval_den Ξ k ρ2 _ _ _ σ2 Hev2 Hty2 Hρ2 Ho2
-      (proj1 (closed_defs_nth _ _ _ _ Hc2 El2)) Hw2.
+    have /andP [Hct1 _] := iclosed_fix_nth _ _ _ _ _ _ Hic1 E1.
+    have /andP [Hct2 _] := iclosed_fix_nth _ _ _ _ _ _ Hic2 E2.
+    have [t1' [Hr1 [Hdt1 Hot1]]] := eval_den_inst Ξ k ρ1 _ _ _ σ1 ι1 Hev1 Hty1 Hρ1 Ho1
+      (proj1 (closed_defs_nth _ _ _ _ Hc1 El1)) Hct1 Hw1.
+    have [t2' [Hr2 [Hdt2 Hot2]]] := eval_den_inst Ξ k ρ2 _ _ _ σ2 ι2 Hev2 Hty2 Hρ2 Ho2
+      (proj1 (closed_defs_nth _ _ _ _ Hc2 El2)) Hct2 Hw2.
     have HR' := inv_red _ _ HR _ _ _ _ _ HR12 Hr1 Hr2.
     apply: (conv_red_both _ _ _ _ _ HΞc Hs1 Hs2 Hr1 Hr2).
     apply: (HPv 0 Ξ vt1 vt2) => //; rw ?Nat.add_0_r //; by left. }
@@ -2726,7 +2968,7 @@ Proof.
   { apply: (Forall2_nth_impl _ _ _ _ Hbods) => j x y Ex Ey HR12.
     have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[_ [_ Hb1]] [_ [_ Hb2]]]]]]]]]]]]] :=
       parts _ _ _ Ex Ey.
-    subst x y; rw /= in HR12 *; rw Hm1 Hm2 !Nat.add_0_r in HR12 *.
+    subst x y; rw /= in HR12 *.
     have Ef1 := nth_fix_bodies k ρ1 defs1 j ld1 El1.
     have Ef2 := nth_fix_bodies k ρ2 defs2 j ld2 El2.
     rw -/n Hn2 in Ef1 Ef2.
@@ -2742,15 +2984,17 @@ Proof.
     have Hmin : 0 < Nat.min #|ids1| #|ids2|.
     { move: (apply_nonnil _ _ _ Ha1).
       by case E: (Nat.min #|ids1| #|ids2|) => [|m] //= _; lia. }
-    have [Hden1 Hok1] := fix_body_den k n ρ1 σ1 _ _ _ _ Hρ1 Ho1
-      (proj2 (closed_defs_nth _ _ _ _ Hc1 El1)) Hb1 Edc1 ltac:(lia).
+    have /andP [_ Hcb1] := iclosed_fix_nth _ _ _ _ _ _ Hic1 E1; rw Hm1 in Hcb1.
+    have /andP [_ Hcb2] := iclosed_fix_nth _ _ _ _ _ _ Hic2 E2; rw Hm2 in Hcb2.
+    have [Hden1 Hok1] := fix_body_den_gen k n ρ1 σ1 ι1 _ _ _ _ Hρ1 Ho1
+      (proj2 (closed_defs_nth _ _ _ _ Hc1 El1)) Hb1 Hcb1 Edc1 ltac:(lia).
     have Hc2' : closedL (#|ρ2| + n) (lf_body ld2) by rw -Hn2; exact: (proj2 (closed_defs_nth _ _ _ _ Hc2 El2)).
-    have [Hden2 Hok2] := fix_body_den k n ρ2 σ2 _ _ _ _ Hρ2 Ho2 Hc2' Hb2 Edc2 ltac:(lia).
+    have [Hden2 Hok2] := fix_body_den_gen k n ρ2 σ2 ι2 _ _ _ _ Hρ2 Ho2 Hc2' Hb2 Hcb2 Edc2 ltac:(lia).
     have H := HPv.2 0 (Ξ ,,, fix_context m1) _ _ _ _.
     rw !Nat.add_0_r in H.
     apply: (H _ _ _ _ _ (or_introl (conj erefl erefl)) (or_introl (conj erefl erefl)) Hok1 Hok2 Hok1 Hok2
               Hden1 Hden2 HR12).
-    by rw length_app fix_context_length /m1 length_msub HΞ Hm1; lia. }
+    by rw length_app fix_context_length /m1 length_msub length_minst HΞ Hm1; lia. }
   (* the fixpoints: first the binder names of the left-hand block *)
   set m2' := rename_defs m1 m2.
   have Hop2' : is_open_term Ξ (tFix m2' i) by exact: open_rename_defs.
@@ -2865,20 +3109,65 @@ Definition sound_cofix (k : nat) (ρ1 : env) (defs1 : list (lambda * lambda)) (�
     [fix_body_den]; its value for a body without, [eval_under]), denotes a
     reduct of the body of the substituted cofixpoint, in the context of
     the cofixpoints of the block. *)
+Lemma cofix_body_den_gen Ξ' k n ρ σ ι t d vb :
+  #|Ξ'| = k + n -> ienv k ρ σ ι -> forallb (ok k) ρ -> closedL (#|ρ| + n) d.2 ->
+  otr Σ t d.2 -> iclosed ι (n + #|σ|) t ->
+  cofix_body_val (ccode Σ) (List.rev (fresh k n) ++ ρ) d vb ->
+  wt_in Ξ' (subst σ n (inst_term ι t)) ->
+  exists c, ∥ redp Σ Ξ' (subst σ n (inst_term ι t)) c ∥ /\ den (k + n) vb c /\ ok (k + n) vb.
+Proof.
+  move=> HΞ Hρ Hoρ Hcl Ht Hic Hv Hwt.
+  inversion Hv as [ty bd ids b Hdec Hne|ty bd b v Hdec He]; subst; rw /= in Hcl Ht.
+  - have Hm : 0 < #|ids| by case: (ids) Hne => //= *; lia.
+    have [Hden Hok] := fix_body_den_gen k n ρ σ ι _ _ _ _ Hρ Hoρ Hcl Ht Hic Hdec Hm.
+    by exists (subst σ n (inst_term ι t)); split; first by constructor; apply: redp_refl.
+  - have Hb := otr_decompose_inv Σ _ _ _ _ Ht Hdec; rw /= lift0_p in Hb.
+    have Hcb := closedL_decompose _ _ _ _ Hcl Hdec; rw /= Nat.add_0_r Nat.add_comm in Hcb.
+    exact: (eval_under _ _ _ _ _ ι _ _ _ HΞ Hρ Hoρ Hcb Hb Hic He Hwt).
+Qed.
+
 Lemma cofix_body_den Ξ' k n ρ σ t d vb :
   #|Ξ'| = k + n -> Forall2 (den k) ρ σ -> forallb (ok k) ρ -> closedL (#|ρ| + n) d.2 ->
   otr Σ t d.2 -> cofix_body_val (ccode Σ) (List.rev (fresh k n) ++ ρ) d vb ->
   wt_in Ξ' (subst σ n t) ->
   exists c, ∥ redp Σ Ξ' (subst σ n t) c ∥ /\ den (k + n) vb c /\ ok (k + n) vb.
 Proof.
-  move=> HΞ Hρ Hoρ Hcl Ht Hv Hwt.
-  inversion Hv as [ty bd ids b Hdec Hne|ty bd b v Hdec He]; subst; rw /= in Hcl Ht.
-  - have Hm : 0 < #|ids| by case: (ids) Hne => //= *; lia.
-    have [Hden Hok] := fix_body_den k n ρ σ _ _ _ _ Hρ Hoρ Hcl Ht Hdec Hm.
-    by exists (subst σ n t); split; first by constructor; apply: redp_refl.
-  - have Hb := otr_decompose_inv Σ _ _ _ _ Ht Hdec; rw /= lift0_p in Hb.
-    have Hcb := closedL_decompose _ _ _ _ Hcl Hdec; rw /= Nat.add_0_r Nat.add_comm in Hcb.
-    exact: eval_under HΞ Hρ Hoρ Hcb Hb He Hwt.
+  move=> HΞ Hρ Hoρ Hcl Ht.
+  exact: (cofix_body_den_gen Ξ' k n ρ σ None t d vb HΞ Hρ Hoρ Hcl Ht erefl).
+Qed.
+
+(** Universe instances do not change the shape of a type, and commute
+    with the expansion along it. *)
+Lemma prod_arity_inst_term ι T : prod_arity (inst_term ι T) = prod_arity T.
+Proof. by case: ι => //= u; elim: T => //= *; congr S. Qed.
+
+Lemma prod_ind_inst_term ι T : prod_ind (inst_term ι T) = prod_ind T.
+Proof.
+  case: ι => //= u.
+  have Hia x : is_ind_app (subst_instance (Instance.of_level_instance u) x) = is_ind_app x.
+    by elim: x => //= f IHf.
+  by elim: T => //= *; rw ?Hia.
+Qed.
+
+Lemma inst_term_prod_lams ι T X : inst_term ι (prod_lams T X) = prod_lams (inst_term ι T) (inst_term ι X).
+Proof. by case: ι => //= u; elim: T X => //= na A _ B IH X; rw -IH. Qed.
+
+Lemma inst_term_eta_prod ι T t : inst_term ι (eta_prod T t) = eta_prod (inst_term ι T) (inst_term ι t).
+Proof.
+  rw /eta_prod prod_arity_inst_term; case: (prod_arity T) => [|d] //.
+  by rw inst_term_prod_lams inst_term_mkApps inst_term_rels inst_term_lift.
+Qed.
+
+Lemma closedn_prod_lams T : forall k X, closedn k T -> closedn (prod_arity T + k) X -> closedn k (prod_lams T X).
+Proof.
+  elim: T => //= na A _ B IH k X /andP [HA HB] HX.
+  by rw HA /=; apply: IH => //; rw (_ : prod_arity B + S k = S (prod_arity B + k)) //; lia.
+Qed.
+
+Lemma closedn_eta_prod k T t : closedn k T -> closedn k t -> closedn k (eta_prod T t).
+Proof.
+  rw /eta_prod => HT Ht; case E: (prod_arity T) => [|d] //.
+  by apply: closedn_prod_lams => //; rw E; exact: closedn_lift_rels.
 Qed.
 
 (** Changing the binder annotations of a block of cofixpoints
@@ -3026,20 +3315,6 @@ Qed.
     the [rarg]s are the numbers of products of the types
     ([Translate.cofix_rarg_ok]), equal for convertible types
     ([inv_cofix]); then [convSpecη_CoFix]. *)
-(* INTERFACE: to prove *)
-(** [cofix_sound] for blocks built in an instance. *)
-Lemma cofix_sound_inst k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 :
-  #|defs1| = #|defs2| ->
-  Forall2 (fun d vt => eval ρ1 d.1 vt) defs1 vts1 ->
-  Forall2 (fun d vt => eval ρ2 d.1 vt) defs2 vts2 ->
-  Forall2 (P_val Conv k) vts1 vts2 ->
-  Forall2 (cofix_body_val (ccode Σ) (List.rev (fresh k #|defs1|) ++ ρ1)) defs1 vbs1 ->
-  Forall2 (cofix_body_val (ccode Σ) (List.rev (fresh k #|defs2|) ++ ρ2)) defs2 vbs2 ->
-  Forall2 (P_val Conv (k + #|defs1|)) vbs1 vbs2 ->
-  forall Ξ σ1 σ2 ι1 ι2 mfix1 mfix2 i, isSome ι1 || isSome ι2 ->
-  sound_cofix_at k ρ1 defs1 ρ2 defs2 Ξ σ1 σ2 ι1 ι2 mfix1 mfix2 i.
-Proof. Admitted.
-
 Lemma cofix_sound k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 :
   #|defs1| = #|defs2| ->
   Forall2 (fun d vt => eval ρ1 d.1 vt) defs1 vts1 ->
@@ -3051,29 +3326,29 @@ Lemma cofix_sound k ρ1 defs1 ρ2 defs2 vts1 vts2 vbs1 vbs2 :
   sound_cofix k ρ1 defs1 ρ2 defs2.
 Proof.
   move=> Hl Ht1 Ht2 HPt Hb1 Hb2 HPb Ξ σ1 σ2 ι1 ι2 mfix1 mfix2 i.
-  case Hι: (isSome ι1 || isSome ι2).
-    exact: (cofix_sound_inst _ _ _ _ _ _ _ _ _ Hl Ht1 Ht2 HPt Hb1 Hb2 HPb _ _ _ _ _ _ _ _ Hι).
-  case: ι1 ι2 Hι => [?|] [?|] // _.
-  move=> HΞ Hρ1 Hρ2 _ _ Hd1 Hd2 Ho1 Ho2 Hc1 Hc2 HΞc Hop1 Hop2 Hfr Har Heta.
-  change (minst None ?m) with m in *.
+  move=> HΞ Hρ1 Hρ2 Hic1 Hic2 Hd1 Hd2 Ho1 Ho2 Hc1 Hc2 HΞc Hop1 Hop2 Hfr Har Heta.
   set n := #|defs1|.
   have Hn2 : #|defs2| = n by rw -Hl.
   have Hm1 : #|mfix1| = n := Forall2_length Hd1.
   have Hm2 : #|mfix2| = n by rw (Forall2_length Hd2).
-  set m1 := msub σ1 mfix1; set m2 := msub σ2 mfix2.
-  have Hlm : #|m1| = #|m2| by rw /m1 /m2 !length_msub Hm1 Hm2.
+  set m1 := msub σ1 (minst ι1 mfix1); set m2 := msub σ2 (minst ι2 mfix2).
+  have Hlm : #|m1| = #|m2| by rw /m1 /m2 !length_msub !length_minst Hm1 Hm2.
   have [HRt Hbod] := Hfr Hlm.
   (* the j-th parts of both sides *)
   have parts : forall j x y, nth_error m1 j = Some x -> nth_error m2 j = Some y ->
       exists dd1 dd2 ld1 ld2, nth_error mfix1 j = Some dd1 /\ nth_error mfix2 j = Some dd2 /\
         nth_error defs1 j = Some ld1 /\ nth_error defs2 j = Some ld2 /\
-        x = map_def (subst σ1 0) (subst σ1 (#|mfix1| + 0)) dd1 /\
-        y = map_def (subst σ2 0) (subst σ2 (#|mfix2| + 0)) dd2 /\
+        x = {| dname := dname dd1; dtype := subst σ1 0 (inst_term ι1 (dtype dd1));
+               dbody := subst σ1 n (inst_term ι1 (dbody dd1)); rarg := rarg dd1 |} /\
+        y = {| dname := dname dd2; dtype := subst σ2 0 (inst_term ι2 (dtype dd2));
+               dbody := subst σ2 n (inst_term ι2 (dbody dd2)); rarg := rarg dd2 |} /\
         (otr Σ (dtype dd1) ld1.1 /\ cofix_body_code (otr Σ) dd1 ld1.2 /\ cofix_rarg_ok dd1) /\
         (otr Σ (dtype dd2) ld2.1 /\ cofix_body_code (otr Σ) dd2 ld2.2 /\ cofix_rarg_ok dd2).
-  { move=> j x y; rw /m1 /m2 /msub !nth_error_map.
-    case E1: (nth_error mfix1 j) => [dd1|] //= [<-].
-    case E2: (nth_error mfix2 j) => [dd2|] //= [<-].
+  { move=> j x y; rw /m1 /m2 /msub !nth_error_map !length_minst Hm1 Hm2 !Nat.add_0_r.
+    case E1': (nth_error (minst ι1 mfix1) j) => [dd1'|] //= [<-].
+    case E2': (nth_error (minst ι2 mfix2) j) => [dd2'|] //= [<-].
+    have [dd1 [E1 ->]] := minst_nth_inv _ _ _ _ E1'.
+    have [dd2 [E2 ->]] := minst_nth_inv _ _ _ _ E2'.
     have [ld1 [El1 H1]] := Forall2_nth_error_Some _ _ Hd1 E1.
     have [ld2 [El2 H2]] := Forall2_nth_error_Some _ _ Hd2 E2.
     by exists dd1, dd2, ld1, ld2. }
@@ -3089,10 +3364,12 @@ Proof.
     rw Ev2 in Ev2'; case: Ev2' => ?; subst vt2'.
     have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
     have [_ [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
-    have [t1' [Hr1 [Hdt1 Hot1]]] := eval_den Ξ k ρ1 _ _ _ σ1 Hev1 Hty1 Hρ1 Ho1
-      (proj1 (closed_cofix_defs_nth _ _ _ _ Hc1 El1)) Hw1.
-    have [t2' [Hr2 [Hdt2 Hot2]]] := eval_den Ξ k ρ2 _ _ _ σ2 Hev2 Hty2 Hρ2 Ho2
-      (proj1 (closed_cofix_defs_nth _ _ _ _ Hc2 El2)) Hw2.
+    have /andP [Hct1 _] := iclosed_cofix_nth _ _ _ _ _ _ Hic1 E1.
+    have /andP [Hct2 _] := iclosed_cofix_nth _ _ _ _ _ _ Hic2 E2.
+    have [t1' [Hr1 [Hdt1 Hot1]]] := eval_den_inst Ξ k ρ1 _ _ _ σ1 ι1 Hev1 Hty1 Hρ1 Ho1
+      (proj1 (closed_cofix_defs_nth _ _ _ _ Hc1 El1)) Hct1 Hw1.
+    have [t2' [Hr2 [Hdt2 Hot2]]] := eval_den_inst Ξ k ρ2 _ _ _ σ2 ι2 Hev2 Hty2 Hρ2 Ho2
+      (proj1 (closed_cofix_defs_nth _ _ _ _ Hc2 El2)) Hct2 Hw2.
     have HR' := inv_red _ _ HR _ _ _ _ _ HR12 Hr1 Hr2.
     apply: (conv_red_both _ _ _ _ _ HΞc Hs1 Hs2 Hr1 Hr2).
     apply: (HPv 0 Ξ vt1 vt2) => //; rw ?Nat.add_0_r //; by left. }
@@ -3113,10 +3390,12 @@ Proof.
     have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[_ [Hbd1 Hk1]] [_ [Hbd2 Hk2]]]]]]]]]]]]] :=
       parts _ _ _ Ex Ey.
     move: (Hk1) (Hk2) => /andP [Hp1 _] /andP [Hp2 _].
+    have Hp1' : prod_ind (inst_term ι1 (dtype dd1)) by rw prod_ind_inst_term.
+    have Hp2' : prod_ind (inst_term ι2 (dtype dd2)) by rw prod_ind_inst_term.
     have [HΞ'c [Hsb1 Hsb2]] := inv_scope _ _ HR _ _ _ HRb.
     subst x y; rw /= in HR12 Hsb1 Hsb2 *.
-    rw /m1 /m2 !length_msub Hm1 Hm2 !Nat.add_0_r -!eta_prod_subst // in HR12.
-    rw Hm1 Hm2 !Nat.add_0_r in Hsb1 Hsb2 *.
+    rw /m1 /m2 !length_msub !length_minst Hm1 Hm2 -!eta_prod_subst // -!inst_term_lift
+      -!inst_term_eta_prod in HR12.
     have Hot1 : otr Σ (eta_prod (lift0 n (dtype dd1)) (dbody dd1)) ld1.2.
       by apply: cofix_body_code_eta Hbd1; rw prod_arity_lift.
     have Hot2 : otr Σ (eta_prod (lift0 n (dtype dd2)) (dbody dd2)) ld2.2.
@@ -3129,23 +3408,31 @@ Proof.
     have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
     have [_ [Hs1 Hs2]] := inv_scope _ _ HR _ _ _ HR12.
     have HΞ' : #|Ξ ,,, fix_context m1| = k + n.
-      by rw length_app fix_context_length /m1 length_msub HΞ Hm1; lia.
+      by rw length_app fix_context_length /m1 length_msub length_minst HΞ Hm1; lia.
     have Hcl1 : closedL (#|ρ1| + n) ld1.2 := proj2 (closed_cofix_defs_nth _ _ _ _ Hc1 El1).
     have Hcl2 : closedL (#|ρ2| + n) ld2.2.
       by rw -Hn2; exact: (proj2 (closed_cofix_defs_nth _ _ _ _ Hc2 El2)).
-    have [c1 [Hr1 [Hdn1 Hok1]]] := cofix_body_den _ k n ρ1 σ1 _ _ _ HΞ' Hρ1 Ho1 Hcl1 Hot1 Hcb1 Hw1.
-    have [c2 [Hr2 [Hdn2 Hok2]]] := cofix_body_den _ k n ρ2 σ2 _ _ _ HΞ' Hρ2 Ho2 Hcl2 Hot2 Hcb2 Hw2.
+    have Hic1' : iclosed ι1 (n + #|σ1|) (eta_prod (lift0 n (dtype dd1)) (dbody dd1)).
+      have := iclosed_cofix_nth _ _ _ _ _ _ Hic1 E1; rw Hm1.
+      case: (ι1) => //= _ /andP [HcT HcB]; apply: closedn_eta_prod => //.
+      by rw Nat.add_comm; exact: PCUICClosed.closedn_lift.
+    have Hic2' : iclosed ι2 (n + #|σ2|) (eta_prod (lift0 n (dtype dd2)) (dbody dd2)).
+      have := iclosed_cofix_nth _ _ _ _ _ _ Hic2 E2; rw Hm2.
+      case: (ι2) => //= _ /andP [HcT HcB]; apply: closedn_eta_prod => //.
+      by rw Nat.add_comm; exact: PCUICClosed.closedn_lift.
+    have [c1 [Hr1 [Hdn1 Hok1]]] := cofix_body_den_gen _ k n ρ1 σ1 ι1 _ _ _ HΞ' Hρ1 Ho1 Hcl1 Hot1 Hic1' Hcb1 Hw1.
+    have [c2 [Hr2 [Hdn2 Hok2]]] := cofix_body_den_gen _ k n ρ2 σ2 ι2 _ _ _ HΞ' Hρ2 Ho2 Hcl2 Hot2 Hic2' Hcb2 Hw2.
     have HR' := inv_red _ _ HR _ _ _ _ _ HR12 Hr1 Hr2.
     have Hce : conv_sq (Ξ ,,, fix_context m1)
-        (subst σ1 n (eta_prod (lift0 n (dtype dd1)) (dbody dd1)))
-        (subst σ2 n (eta_prod (lift0 n (dtype dd2)) (dbody dd2))).
+        (subst σ1 n (inst_term ι1 (eta_prod (lift0 n (dtype dd1)) (dbody dd1))))
+        (subst σ2 n (inst_term ι2 (eta_prod (lift0 n (dtype dd2)) (dbody dd2)))).
     { apply: (conv_red_both _ _ _ _ _ HΞ'c Hs1 Hs2 Hr1 Hr2).
       have H := HPv.2 0 (Ξ ,,, fix_context m1) vb1 vb2 c1 c2.
       rw !Nat.add_0_r in H.
       exact: (H HΞ' (or_introl (conj erefl erefl)) (or_introl (conj erefl erefl))
                 Hok1 Hok2 Hok1 Hok2 Hdn1 Hdn2 HR'). }
     (* back to the bodies, by eta *)
-    move: Hce Hs1 Hs2; rw !eta_prod_subst // => Hce Hs1 Hs2.
+    move: Hce Hs1 Hs2; rw !inst_term_eta_prod !inst_term_lift !eta_prod_subst // => Hce Hs1 Hs2.
     apply: (conv_trans _ _ _ _ HΞ'c Hs1).
       by apply: conv_sym; apply: eta_prod_conv.
     apply: (conv_trans _ _ _ _ HΞ'c Hs2) => //.
@@ -3173,8 +3460,8 @@ Proof.
     subst x y.
     constructor; split => //=.
     move: Hk1 Hk2 Ha => /andP [Hp1 /Nat.eqb_spec ->] /andP [Hp2 /Nat.eqb_spec ->] /=.
-    rw !prod_arity_subst // => Ha.
-    by symmetry; apply: Ha; exact: prod_ind_subst. }
+    rw !prod_arity_subst ?prod_ind_inst_term // !prod_arity_inst_term => Ha.
+    by symmetry; apply: Ha; apply: prod_ind_subst; rw prod_ind_inst_term. }
   constructor; apply: convSpecηp_CoFix => //.
 Qed.
 
