@@ -4575,6 +4575,13 @@ Definition P_applyA (f : L.value) (vs : list L.value) (v : L.value) : Prop :=
 Definition P_forceA (v w : L.value) : Prop :=
   forall W', wle W W' -> P_forceW W' v w.
 
+(** The value of a polymorphic constant applied to an instance is the
+    value of its body in the instance: the simulation of that body. *)
+Definition P_headA (ρ : L.env) (t : lambda) (v : L.value) : Prop :=
+  forall kn u mask b u', t = Lconst kn u -> u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) ->
+    L.inst_eval (L.cur_inst ρ) u = Some u' ->
+    eval_ok [L.Vuinst u'] (poly_inst_body b) v /\ P_evalA [L.Vuinst u'] (poly_inst_body b) v.
+
 
 (** ** Matches *)
 
@@ -5373,17 +5380,17 @@ Qed.
 Lemma sim_app_const ρ f args vf vs v kn u :
   const_head f = Some (kn, u) ->
   eval_args_ok ρ args vs -> P_argsA ρ args vs -> eval_ok ρ f vf -> P_evalA ρ f vf ->
-  apply_ok vf vs v -> P_applyA vf vs v ->
+  P_headA ρ f vf -> apply_ok vf vs v -> P_applyA vf vs v ->
   P_evalA ρ (Lapp f args) v.
 Proof. Admitted.
 
 Lemma sim_app_gen ρ f args vf vs v :
   eval_args_ok ρ args vs -> P_argsA ρ args vs -> eval_ok ρ f vf -> P_evalA ρ f vf ->
-  apply_ok vf vs v -> P_applyA vf vs v ->
+  P_headA ρ f vf -> apply_ok vf vs v -> P_applyA vf vs v ->
   P_evalA ρ (Lapp f args) v.
 Proof.
-move=> Ha IHa Hf IHf Hp IHp; case Eh: (const_head f) => [[kn u]|].
-- exact: sim_app_const Eh Ha IHa Hf IHf Hp IHp.
+move=> Ha IHa Hf IHf Hh Hp IHp; case Eh: (const_head f) => [[kn u]|].
+- exact: sim_app_const Eh Ha IHa Hf IHf Hh Hp IHp.
 - exact: sim_app Eh Ha IHa IHf Hp IHp.
 Qed.
 
@@ -8296,9 +8303,28 @@ Theorem sim_sl :
   (forall v w, force_sl sl v w -> P_forceA v w).
 Proof.
 move=> Hcs.
-apply: (eval_sl_all_mut G sl (fun ρ t v _ => P_evalA ρ t v) (fun ρ ts vs _ => P_argsA ρ ts vs)
+suff H : (forall ρ t v, eval_sl sl ρ t v -> P_evalA ρ t v /\ P_headA ρ t v) /\
+  (forall ρ ts vs, eval_args_sl sl ρ ts vs -> P_argsA ρ ts vs) /\
+  (forall f vs v, apply_sl sl f vs v -> P_applyA f vs v) /\
+  (forall v w, force_sl sl v w -> P_forceA v w).
+  by case: H => H1 H2; split => // ρ t v /H1 [].
+apply: (eval_sl_all_mut G sl (fun ρ t v _ => P_evalA ρ t v /\ P_headA ρ t v)
+  (fun ρ ts vs _ => P_argsA ρ ts vs)
   (fun f vs v _ => P_applyA f vs v) (fun v w _ => P_forceA v w)).
-all: intros; first [ by eapply sim_force_cofix; eauto | idtac ]; repeat match goal with
+all: intros; repeat match goal with H : _ /\ P_headA _ _ _ |- _ => destruct H end.
+all: try match goal with |- _ /\ P_headA _ _ _ =>
+  split; last first;
+  [ move=> kn0 u0 mask0 b0 u1 E0 Hu0 Hg0 Hi0;
+    first [ discriminate E0
+          | by case: E0 => ? ?; subst; first [done | congruence]
+          | case: E0 => ? ?; subst;
+            match goal with
+            | Hg : G _ = Some (BCdefined_poly _ _ _), Hi : L.inst_eval _ _ = Some _ |- _ =>
+                rw Hg in Hg0; rw Hi in Hi0; case: Hg0 => ? ?; case: Hi0 => ?; subst;
+                split; [exact: (proj1 (eval_sl_ok G sl) _ _ _ ltac:(eassumption))|done]
+            end ]
+  | ] end.
+all: first [ by eapply sim_force_cofix; eauto | idtac ]; repeat match goal with
   | E : eval_sl _ ?ρ ?t _, H : P_evalA ?ρ ?t _ |- _ =>
       move: (proj1 (eval_sl_ok G sl) _ _ _ E) => ?; clear E
   | E : eval_args_sl _ _ _ _ |- _ => move: (proj1 (proj2 (eval_sl_ok G sl)) _ _ _ E) => ?; clear E
