@@ -1919,9 +1919,188 @@ Lemma whd_accu_eq a args stk :
   end.
 Proof. by case: a => //= [[]|[]|? []]. Qed.
 
-(* INTERFACE: to prove *)
+Lemma den_uinst k u t : den k (Vuinst u) t -> False.
+Proof. by move=> H; inversion H. Qed.
+
+Lemma stack_den_uinst k u args stk st : stack_den k (Zapp (Vuinst u :: args) :: stk) st -> False.
+Proof.
+  move=> H; inversion H as [|? ts ? ? Hts|  | |]; subst.
+  inversion Hts; subst; apply: den_uinst; eassumption.
+Qed.
+
+Lemma push_args_den k args ts stk st :
+  Forall2 (den k) args ts -> stack_den k stk st -> stack_den k (push_args args stk) (map F_app ts ++ st).
+Proof. by case=> // *; constructor => //; constructor. Qed.
+
+Lemma push_args_ok k args stk :
+  forallb (ok k) args -> stack_ok k stk -> stack_ok k (push_args args stk).
+Proof. by case: args => //= v vs Ha Hs; rw Ha Hs. Qed.
+
+(** The denotation of an accumulator: an atom applied to arguments, or
+    a sort, inductive type or constant applied to an instance. *)
+Lemma whd_pre k a args t :
+  den k (Vaccu a args) t ->
+  (exists h0 ts, atom_den k a h0 /\ t = mkApps h0 ts /\ Forall2 (den k) args ts) \/
+  (exists u args' ts, args = Vuinst u :: args' /\ Forall2 (den k) args' ts /\
+     ((exists s, a = Asort s /\ t = mkApps (tSort (subst_instance (Instance.of_level_instance u) s)) ts) \/
+      (exists ind, a = Aind ind /\ t = mkApps (tInd ind (Instance.of_level_instance u)) ts) \/
+      (exists kn, a = Aconst kn /\ t = mkApps (tConst kn (Instance.of_level_instance u)) ts))).
+Proof.
+  rw /den /reindex /= => Hd.
+  inversion Hd as [| | | |a0 ? h0 ts Ha Hts E1 E2| | | | | | | |s u args0 ts Hts E1 E2|ind u args0 ts Hts E1 E2|kn u args0 ts Hts E1 E2].
+  - left; exists h0, ts; split => //; split => //; exact/Forall2_den_reindex.
+  - right; clear Hd; case: args H => [|v args'] //= [Ev Ea].
+    case: v Ev => //= ? [<-].
+    exists u, args', ts; split => //; split; first by apply/Forall2_den_reindex; rw -Ea.
+    by case: a E1 => //= ? [<-]; left; eexists.
+  - right; clear Hd; case: args H => [|v args'] //= [Ev Ea].
+    case: v Ev => //= ? [<-].
+    exists u, args', ts; split => //; split; first by apply/Forall2_den_reindex; rw -Ea.
+    by case: a E1 => //= ? [<-]; right; left; eexists.
+  - right; clear Hd; case: args H => [|v args'] //= [Ev Ea].
+    case: v Ev => //= ? [<-].
+    exists u, args', ts; split => //; split; first by apply/Forall2_den_reindex; rw -Ea.
+    by case: a E1 => //= ? [<-]; right; right; eexists.
+Qed.
+
 Lemma whd_accu_den k : forall a args, whd_stmt k a args.
-Proof. Admitted.
+Proof.
+  have okargs a args : ok k (Vaccu a args) -> forallb (ok k) args.
+    by rw /ok /= ok_split => /andP [/andP [_ ->] /andP [_ ->]].
+  have simple a args : (forall a' args' ci ρ pt brs, a <> Aswitch (Vaccu a' args') ci ρ pt brs) ->
+      (forall a' args' ρ defs i fargs, a <> Afix (Vaccu a' args') ρ defs i fargs) ->
+      (forall a' args' n, a <> Aproj n (Vaccu a' args')) ->
+      whd_stmt k a args.
+  { move=> Hna Hnf Hnp stk h stk' t st Ew Hd Hok Hst Hsok.
+    have Hoa := okargs _ _ Hok.
+    move: Ew; have -> : whd_accu a args stk =
+        match a with Asort s => whd_sort s (push_args args stk) | _ => (a, push_args args stk) end.
+      rw whd_accu_eq.
+      case: a Hna Hnf Hnp {Hd Hok} => // [[]|[]|? []] //= *;
+        by exfalso; match goal with
+          | H : forall _ _ _ _ _ _, _ <> _ |- _ => eapply H; reflexivity
+          | H : forall _ _ _, _ <> _ |- _ => eapply H; reflexivity end.
+    move=> Ew.
+    case: (whd_pre _ _ _ _ Hd) => [[h0 [ts [Ha [-> Hts]]]]|[u [args' [ts [Eargs [Hts Hcase]]]]]].
+    - have Hst1 := push_args_den _ _ _ _ _ Hts Hst.
+      have Hsok1 := push_args_ok _ _ _ Hoa Hsok.
+      have Hz : zip (mkApps h0 ts) st = zip h0 (map F_app ts ++ st) by rw zip_app zip_apps.
+      case: a Ew Ha {Hna Hnf Hnp Hd Hok} => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] /= Ew Ha;
+        try (case: Ew => <- <-; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom).
+      move: Ew Hst1 Hsok1; case: (push_args args stk) => [|z stk0];
+        first by case=> <- <- *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
+      case: z => [[|v vs]|? ? ? ?|? ? ? ?|?];
+        try by case=> <- <- *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
+      case: v => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u];
+        try by case=> <- <- *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
+      by move=> _ /stack_den_uinst.
+    - subst args; move: Hoa => /= Hoa'.
+      have Hst1 := push_args_den _ _ _ _ _ Hts Hst.
+      have Hsok1 := push_args_ok _ _ _ Hoa' Hsok.
+      case: Hcase => [[s [Ea ->]]|[[ind [Ea ->]]|[kn [Ea ->]]]]; subst a; move: Ew => /= [<- <-].
+      + exists (tSort (subst_instance (Instance.of_level_instance u) s)), (map F_app ts ++ st).
+        split; first by apply: hd_atom => //; constructor.
+        by split => //; rw zip_app zip_apps.
+      + exists (tInd ind (Instance.of_level_instance u)), (map F_app ts ++ st).
+        split; first exact: hd_ind_inst.
+        by split; [rw /= Hoa' Hsok | rw zip_app zip_apps].
+      + exists (tConst kn (Instance.of_level_instance u)), (map F_app ts ++ st).
+        split; first exact: hd_const_inst.
+        by split; [rw /= Hoa' Hsok | rw zip_app zip_apps]. }
+  apply: (proj2 (value_atom_ind
+    (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _ _ _)) => //.
+  - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
+  - by move=> n args; apply: simple.
+  - move=> acc ci ρ pt brs IHacc _ args.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc;
+      try by apply: simple.
+    move=> stk h stk' t st Ew Hd Hok Hst Hsok.
+    have Hoa := okargs _ _ Hok.
+    case: (whd_pre _ _ _ _ Hd) => [[h0 [ts [Ha [-> Hts]]]]|[? [? [? [_ [_ [[? [? _]]|[[? [? _]]|[? [? _]]]]]]]]]] //.
+    have Hst1 := push_args_den _ _ _ _ _ Hts Hst.
+    have Hsok1 := push_args_ok _ _ _ Hoa Hsok.
+    move: Ew; rw whd_accu_eq => Ew.
+    move: Ha; rw /atom_den /= => Ha.
+    move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcpt] Hcbrs] _]
+                             /andP [/andP [Hlacc Hlρ] _]].
+    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb
+                    | | | | | |? tacc ? ? u σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb Hcp Hcb|];
+      subst.
+    + have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
+      have := IHacc a' args' erefl _ h stk' tacc
+        (F_case ci (map_predicate_k id (subst σ) 0 (pinst None p))
+           (map_branches_k (subst σ) id 0 (brsinst None tbrs)) :: map F_app ts ++ st)
+        Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+      rw -zip_apps -zip_app; apply.
+      * by apply: (sd_switch _ _ _ _ None _ _ mib oib lt ns lbs).
+      * by rw /= Hsok1 ok_split Hcρ Hlρ Hcpt Hcbrs.
+    + match goal with E : _ ++ [Vuinst _] = map _ ρ |- _ =>
+        have Hρ' := ienv_of_den _ _ _ _ _ (esym E) Hρ end.
+      have := IHacc a' args' erefl _ h stk' tacc
+        (F_case ci (map_predicate_k id (subst σ) 0 (pinst (Some u) p))
+           (map_branches_k (subst σ) id 0 (brsinst (Some u) tbrs)) :: map F_app ts ++ st)
+        Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+      rw -zip_apps -zip_app; apply.
+      * apply: (sd_switch _ _ _ _ (Some u) _ _ mib oib lt ns lbs) => //.
+        by rw Hcp Hcb.
+      * by rw /= Hsok1 ok_split Hcρ Hlρ Hcpt Hcbrs.
+  - by move=> s args; apply: simple.
+  - by move=> ind args; apply: simple.
+  - (* a fixpoint stuck on an accumulator: the [Zfix] zipper *)
+    move=> acc ρ defs i fargs IHacc _ _ args.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc;
+      try by apply: simple.
+    move=> stk h stk' t st Ew Hd Hok Hst Hsok.
+    have Hoa := okargs _ _ Hok.
+    case: (whd_pre _ _ _ _ Hd) => [[h0 [ts [Ha [-> Hts]]]]|[? [? [? [_ [_ [[? [? _]]|[[? [? _]]|[? [? _]]]]]]]]]] //.
+    have Hst1 := push_args_den _ _ _ _ _ Hts Hst.
+    have Hsok1 := push_args_ok _ _ _ Hoa Hsok.
+    move: Ew; rw whd_accu_eq => Ew.
+    move: Ha; rw /atom_den /= => Ha.
+    move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcd] Hcf] _]
+                             /andP [/andP [/andP [Hlacc Hlρ] Hlf] _]].
+    inversion Ha as [| | | |? tacc ? σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl| | | |
+                     ? tacc ? u σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl Hclf]; subst.
+    + have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
+      have Hfs' : Forall2 (den k) fargs tfs by apply Forall2_den_reindex.
+      have := IHacc a' args' erefl _ h stk' tacc
+        (F_fix (subst σ 0 (inst_term None (tFix mfix i))) tfs :: map F_app ts ++ st)
+        Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+      rw -zip_apps -zip_app; apply.
+      * apply: (sd_fix _ _ _ None _ _ _ d) => //.
+        by move: Hl; rw length_map.
+      * by rw /= Hsok1 /ok /= Hcρ Hcd Hcf Hlρ Hlf.
+    + match goal with E : _ ++ [Vuinst _] = map _ ρ |- _ =>
+        have Hρ' := ienv_of_den _ _ _ _ _ (esym E) Hρ end.
+      have Hfs' : Forall2 (den k) fargs tfs by apply Forall2_den_reindex.
+      have := IHacc a' args' erefl _ h stk' tacc
+        (F_fix (subst σ 0 (inst_term (Some u) (tFix mfix i))) tfs :: map F_app ts ++ st)
+        Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+      rw -zip_apps -zip_app; apply.
+      * apply: (sd_fix _ _ _ (Some u) _ _ _ d) => //.
+        by move: Hl; rw length_map.
+      * by rw /= Hsok1 /ok /= Hcρ Hcd Hcf Hlρ Hlf.
+  - (* a projection stuck on an accumulator: the [Zproj] zipper *)
+    move=> n acc IHacc args.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc;
+      try by apply: simple.
+    move=> stk h stk' t st Ew Hd Hok Hst Hsok.
+    have Hoa := okargs _ _ Hok.
+    case: (whd_pre _ _ _ _ Hd) => [[h0 [ts [Ha [-> Hts]]]]|[? [? [? [_ [_ [[? [? _]]|[[? [? _]]|[? [? _]]]]]]]]]] //.
+    have Hst1 := push_args_den _ _ _ _ _ Hts Hst.
+    have Hsok1 := push_args_ok _ _ _ Hoa Hsok.
+    move: Ew; rw whd_accu_eq => Ew.
+    move: Ha; rw /atom_den /= => Ha.
+    inversion Ha as [| | | | |? tacc p Hacc| | |]; subst.
+    move: Hok; rw /ok /= => /andP [/andP [Hcacc _] /andP [Hlacc _]].
+    have := IHacc a' args' erefl _ h stk' tacc (F_proj p :: map F_app ts ++ st)
+      Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+    rw -zip_apps -zip_app; apply.
+    + by constructor.
+    + by rw /= Hsok1.
+  - by move=> kn args; apply: simple.
+Qed.
 
 (** A sort is never applied nor matched in a well-typed term. *)
 Lemma wt_zip_inner Γ c st : welltyped_x Σ Γ (zip c st) -> welltyped_x Σ Γ c.
@@ -2029,15 +2208,6 @@ Lemma conv_stack_uinst_r k u args stk stk1 : conv_stack Σ k stk1 (Zapp (Vuinst 
 Proof.
   move=> H; inversion H as [|? ? ? ? ? Ha| | |]; subst.
   inversion Ha as [|? ? ? ? ? Hv]; subst; inversion Hv; subst; apply: conv_whd_uinst_r; eassumption.
-Qed.
-
-Lemma den_uinst k u t : den k (Vuinst u) t -> False.
-Proof. by move=> H; inversion H. Qed.
-
-Lemma stack_den_uinst k u args stk st : stack_den k (Zapp (Vuinst u :: args) :: stk) st -> False.
-Proof.
-  move=> H; inversion H as [|? ts ? ? Hts|  | |]; subst.
-  inversion Hts; subst; apply: den_uinst; eassumption.
 Qed.
 
 Lemma atom_sound_eq pb k a stk1 stk2 :
