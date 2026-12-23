@@ -775,7 +775,8 @@ Lemma whd_accu3_reads_gen (R : rside) sl X h w stk3 a3 stk3' :
   Forall2 (zip_reads ge R sl X h) stk3' (whd_accu la args stk).2.
 Proof.
 move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
-       |b f0 f1 ba args3 s3 p Hb Hba Hnil|b f0 f1 ba args3 s3 a' z a0 s3' Hb Hba _ IH
+       |b f0 f1 ba args3 s3 p Hb Hba Hnil|b f0 f1 ba args3 s3 p wi [q ws] Hb Hba Hst Hiw
+       |b f0 f1 ba args3 s3 a' z a0 s3' Hb Hba _ IH
        |b f0 f1 ba args3 s3 a' bf fc fi f fargs a0 s3' Hb Hba Hbf _ IH
        |b f0 f1 ba args3 s3 np a' a0 s3' Hb Hba _ IH]
   la args x stk Hx Hv Hni Hsc Hs;
@@ -793,6 +794,15 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   move: Hp; rw /push_args; case: (match args with [] => stk | _ :: _ => Zapp args :: stk end) => [|? ?] Hp;
     last by inversion Hp.
   by split => //; exact: Hp.
+- (* a sort applied to an instance *)
+  case: Hsh => ->. rw Hst in Hp.
+  move: Hp; rw /push_args; case: (match args with [] => stk | _ :: _ => Zapp args :: stk end) => [|z st] Hp;
+    first by inversion Hp.
+  inversion Hp as [|? ? ? ? Hz Hn]; subst; inversion Hn; subst; clear Hp Hn.
+  case: z Hz => //= vs Hz; inversion Hz as [|? va ? ? Hva Hn']; inversion Hn'; subst.
+  have [u [-> Hl]] := rreads_inst ge D G R sl X h _ _ _ _ Hsn Hva Hiw.
+  split => //=; exists s, u, q, ws; do 3 (split => //).
+  by elim: Hl => [|l wl ? ? H _ IH]; constructor => //; exists (sn_m X).
 - move: Hsh => [wacc [xz [a1 [z1 [Ez [Hacc [Hwacc [Hxz Hsw]]]]]]]].
   case: Ez => ? ?; subst a1 z1.
   move: Hsc => /= [Hns Hsc'].
@@ -1059,7 +1069,8 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv
   + (* [whd_accu] reads no cofixpoint atom *)
     exfalso.
     inversion Hwa as [b2 f0 f2 ba2 args2 stk2 p2 Hb2 Hba2|b2 f0 f2 ba2 args2 stk2 p2 Hb2 Hba2
-       |b2 f0 f2 ba2 args2 stk2 p2 Hb2 Hba2 _|b2 f0 f2 ba2 args2 stk2 a2 z2 a3 stk3 Hb2 Hba2 _
+       |b2 f0 f2 ba2 args2 stk2 p2 Hb2 Hba2 _|b2 f0 f2 ba2 args2 stk2 p2 wi2 qws2 Hb2 Hba2 _ _
+       |b2 f0 f2 ba2 args2 stk2 a2 z2 a3 stk3 Hb2 Hba2 _
        |b2 f0 f2 ba2 args2 stk2 a2 bf fc fi f2' fargs a3 stk3 Hb2 Hba2 _ _
        |b2 f0 f2 ba2 args2 stk2 n2 a2 a3 stk3 Hb2 Hba2 _]; subst;
       move: Hb2; rw Hb => -[*]; subst; move: Hba2; rw Hbat => -[Et' _]; subst; lia.

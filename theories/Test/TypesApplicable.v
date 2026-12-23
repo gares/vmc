@@ -224,7 +224,7 @@ Proof. vm_cast_no_check (@eq_refl _ ConvL3Check.VNot). Qed.
     does not know the level of one of them. *)
 Definition dec_without (l : nat) : odec :=
   mk_odec (fun h w => if dec_rel D h w is Some n then if n =? l then None else Some n else None)
-    (dec_const D) (dec_ind D) (dec_sort D).
+    (dec_const D) (dec_ind D) (dec_sort D) (dec_level D).
 
 Example test_needs_variables :
   List.map (fun l => run_test (dec_without l) Cumul (makeaccu_pos P1) (makeaccu_pos P2)) [0; 1] =

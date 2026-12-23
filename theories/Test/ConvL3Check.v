@@ -613,7 +613,7 @@ Definition id_key_c (h : H) (a : atom3) : option (key3 Cst) :=
       | None, None => None
       end
   | A3rel m => if 0 <=? m then Some (K3rel (Z.to_nat m)) else None
-  | A3ind _ | A3sort _ => None
+  | A3ind _ | A3sort _ | A3sort_inst _ _ => None
   end.
 
 (** Two [Aid] atoms (vconv.ml:153-169): [equiv_id_key] on the decoded
@@ -820,6 +820,7 @@ with catom (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (a1 : atom3) (s1 : list z
           end
       | A3ind _, (A3id _ | A3rel _ | A3sort _) | (A3id _ | A3rel _), (A3ind _ | A3sort _)
       | A3sort _, (A3id _ | A3rel _ | A3ind _) => VNot
+      | A3sort_inst _ _, _ | _, A3sort_inst _ _ => VStuck SDec
       end
   end
 
@@ -1414,7 +1415,7 @@ Qed.
 
 Lemma id_key_c_rel h a r : id_key_c (dec_rel D) (dec_const D) h a = Some (K3rel r) → id_level3 D h a r.
 Proof.
-  case: a => [p|p|p|m] //=.
+  case: a => [p|p|p|p ?|m] //=.
   - case: (dec_rel D h p) (@il_key D h p) => [n|] Hk; first by case=> <-; exact: Hk.
     by case: (dec_const D h p).
   - case: ifP => // /Z.leb_le Hm [<-]. rw -{1}(Z2Nat.id m Hm). exact: il_rel.
@@ -1423,7 +1424,7 @@ Qed.
 Lemma id_key_c_const h a c :
   id_key_c (dec_rel D) (dec_const D) h a = Some (K3const c) → ∃ p, a = A3id p ∧ dec_const D h p = Some c.
 Proof.
-  case: a => [p|p|p|m] //=; last by case: ifP.
+  case: a => [p|p|p|p ?|m] //=; last by case: ifP.
   case: (dec_rel D h p) => // ; case E: (dec_const D h p) => [c'|] // [<-].
   by exists p.
 Qed.
@@ -1541,7 +1542,7 @@ Proof.
                 |exact: Hm|exact: Ha1|exact: Ha2|exact: H].
   - (* catom *)
     move=> pb k h1 a1 s1 h2 a2 s2 /=.
-    case: a1 => [p1|p1|p1|m1]; case: a2 => [p2|p2|p2|m2] //=;
+    case: a1 => [p1|p1|p1|p1 q1|m1]; case: a2 => [p2|p2|p2|p2 q2|m2] //=;
       try (move=> /cid_c_sound; apply; exact: IHs).
     + case D1: (dec_ind D p1) => [i1|] //=; case D2: (dec_ind D p2) => [i2|] //=.
       case: ifP => // /andP [/ind_eqb_sound Ei Hcs] /IHs H. subst i2.

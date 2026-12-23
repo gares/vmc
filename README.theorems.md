@@ -683,7 +683,8 @@ them; the next one says how each is tested.
     what Rocq's `Vmsymtable` loads, i.e. the reloc tables of matches are
     those of `Σ`'s inductive types (`Hrtbl1`, `Hrtbl2`); the foreign keys of
     sorts, inductive types and constants, and the decoding of atom payloads
-    (`side_ok`); the free variables of `Γ` (`fv_loaded`); the global data
+    and of the levels of universe instances (`side_ok`; `so_level`: a level
+    decoded from a word that represents `Emit.level_val ge l` is `l`); the free variables of `Γ` (`fv_loaded`); the global data
     slot of each constant (`const_slots`, which
     [Compile/Link.v](theories/Compile/Link.v) checks by computation for a
     given table of constants and program); and the

@@ -57,7 +57,7 @@ From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Util Require Arith.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec PCUICEquality.
 From VMC.Spec Require Import ConvEta CumulEta.
 From VMC.Machine Require Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
@@ -149,6 +149,12 @@ with conv_atom_with : conv_pb -> nat -> atom -> list zipper -> atom -> list zipp
 | caw_sort pb k s1 s2 stk1 stk2 :
     compare_sort Σ pb s1 s2 ->
     conv_atom_with pb k (Asort s1) stk1 (Asort s2) stk2
+| caw_const_inst pb k kn u1 args1 stk1 u2 args2 stk2 :
+    compare_stack (Zapp (Vuinst u1 :: args1) :: stk1) (Zapp (Vuinst u2 :: args2) :: stk2) ->
+    cmp_universe_instance (compare_universe Σ Conv)
+      (Instance.of_level_instance u1) (Instance.of_level_instance u2) ->
+    conv_stack_with k stk1 stk2 -> conv_args_with k args1 args2 ->
+    conv_atom_with pb k (Aconst kn) (Zapp (Vuinst u1 :: args1) :: stk1) (Aconst kn) (Zapp (Vuinst u2 :: args2) :: stk2)
 
 with conv_stack_with : nat -> list zipper -> list zipper -> Prop :=
 | csw_nil k : conv_stack_with k [] []

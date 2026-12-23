@@ -164,7 +164,8 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
         and POP n; STOP fragments ([Popstop.stop_pos_at],
         [Popstop.popstop_pos_at]), and its words are int32;
       - the decoder [D] of atom payloads reads what the loader wrote:
-        a variable's key as its level, a constant's key as the constant;
+        a variable's key as its level, a constant's key as the constant,
+        a level of a universe instance as that level ([so_level]);
       - the global-data slot of each constant holds the value of its
         compiled body ([const_slots]), whose field 1 is a value of the
         VM, not OCaml data ([const_gd_ok]). *)
