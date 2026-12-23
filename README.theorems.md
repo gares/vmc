@@ -567,6 +567,10 @@ same for `Fix`, `FourColor` and `Types`), by `vm_safe_check` and
   environment of a program that has this problem.
 - No test has a cofixpoint, a local definition in the context, or a pair of
   sorts other than equal sorts and `Set` below a `Type`.
+- No test has a universe-polymorphic constant: the theorems do not apply to
+  a term that uses one, since `wf_lam` admits a constant with a non-empty
+  instance only inside a polymorphic body
+  ([Test/UnivApplicable.v](theories/Test/UnivApplicable.v)).
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.
