@@ -725,13 +725,26 @@ case: ι => [ι|[<-]] //=; elim: u u' => [|l u IH] u' /=; first by case=> <-.
 by case: subst_level => // l'; case E: map_option_out => [u''|] // [<-] /=; rw (IH _ E).
 Qed.
 
-(* INTERFACE: to prove *)
+Lemma universe_plus_0 x : Universe.plus 0 x = x.
+Proof.
+apply/Universe.equal_exprsets => e; rw spec_plus.
+by split => [[x' [H ->]]|H]; [case: x' H|exists e; case: e H].
+Qed.
+
 (** The instance computed is PCUIC's substitution of the current instance
     into [u] ([subst_instance], on the universes of the levels). *)
 Lemma inst_eval_subst ι u u' : inst_eval (Some ι) u = Some u' ->
   Instance.of_level_instance u' =
   subst_instance (Instance.of_level_instance ι) (Instance.of_level_instance u).
-Proof. Admitted.
+Proof.
+elim: u u' => [|l u IH] u' /=; first by case=> <-.
+case E: subst_level => [l'|] //; case E2: map_option_out => [u''|] // [<-].
+rw /= (IH _ E2); congr cons.
+rw /subst_instance_universe /Universe.of_level Universe.concat_map_singleton.
+rw /subst_instance_level_expr /= universe_plus_0.
+case: l E => [|s|n] /= E; [by case: E => <-|by case: E => <-|].
+by rw /Instance.of_level_instance nth_error_map E.
+Qed.
 
 Lemma cur_inst_cons2 v w ρ : cur_inst (v :: w :: ρ) = cur_inst (w :: ρ).
 Proof. by case: v. Qed.
