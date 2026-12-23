@@ -375,6 +375,11 @@ All 2376 files pass in `check` mode with both emitters, with the same results as
 stock Rocq (the same four output differences in paths and times). The extracted
 compiler compiles 41,284 terms and Rocq's compiler 1995.
 
+With unary numbers (`extracted-nat`), 2374 files pass; the two files `cbn2.v` do
+not finish within the time limit, as before. The estimate of the size is
+computed in `Z`: with a unary number its conversion overflowed the stack on
+these two files.
+
 What is left in the emitter: the relocation table is persistent, and the array
 of the labels and the patches of the final array use `PArray.set`, which allocates
 at each write.

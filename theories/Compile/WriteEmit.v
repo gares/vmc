@@ -208,9 +208,11 @@ Definition size_instr (i : instruction) : nat :=
   | Kswitch tbl_const tbl_block => 2 + (#|tbl_const| + #|tbl_block|)
   | _ => 2
   end.
-Fixpoint size_seg (seg : bytecodes) (n : nat) : nat :=
-  match seg with [] => n | i :: seg => size_seg seg (size_instr i + n) end.
-Fixpoint size_bound (segs : list bytecodes) (n : nat) : nat :=
+(* in [Z]: with unary numbers, [Z.of_nat] on the size of a large code
+   overflows the stack *)
+Fixpoint size_seg (seg : bytecodes) (n : Z) : Z :=
+  match seg with [] => n | i :: seg => size_seg seg (Z.of_nat (size_instr i) + n) end.
+Fixpoint size_bound (segs : list bytecodes) (n : Z) : Z :=
   match segs with [] => n | seg :: segs => size_bound segs (size_seg seg n) end.
 
 (** The index of the word at a position. *)
@@ -235,11 +237,11 @@ Definition to_memory_wo (segments : list bytecodes)
   let fallback := fun _ : unit =>
     let '(ws, relocs, slots) := to_memory_one segments in (inr ws, relocs, slots) in
   let n := size_bound segments 0 in
-  if Z.of_nat n <=? max_len then
+  if (0 <=? n) && (n <=? max_len) then
     let '((pos, ds, ps, rt, sl), a) :=
-      Writer.run (label_index n) 0 (emit_segsM segments 0 [] [] rt_empty []) in
+      Writer.run (word_index n) 0 (emit_segsM segments 0 [] [] rt_empty []) in
     let nl := max_defs ds 0 in
-    if (pos <=? Z.of_nat n) && (Z.of_nat nl <=? max_len) then
+    if (pos <=? n) && (Z.of_nat nl <=? max_len) then
       let lab := fill_labels (rev_append ds []) (PArray.make (label_index nl) 0) in
       (inl (patch_words (find_label_arr nl lab) ps a), rev_append (rt_rev rt) [], rev_append sl [])
     else fallback tt
@@ -381,12 +383,12 @@ Qed.
 Lemma max_len_ok : Uint63.to_Z PArray.max_length = max_len.
 Proof. by []. Qed.
 
-Lemma room_index n : Z.of_nat n <= max_len -> Z.of_nat (room (label_index n)) = Z.of_nat n.
+Lemma room_index n : 0 <= n <= max_len -> Z.of_nat (room (word_index n)) = n.
 Proof.
-move=> H; have Hn : Uint63.to_Z (label_index n) = Z.of_nat n.
-  by apply: label_index_spec; apply: Z.le_lt_trans H _.
-have E : PrimInt63.leb (label_index n) PArray.max_length = true.
-  by apply/Uint63.leb_spec; rw Hn max_len_ok.
+move=> H; have Hn : Uint63.to_Z (word_index n) = n.
+  by rw /word_index Uint63.of_Z_spec Z.mod_small //; move: H; rw /max_len /Uint63.wB /=; lia.
+have E : PrimInt63.leb (word_index n) PArray.max_length = true.
+  by apply/Uint63.leb_spec; rw Hn max_len_ok; lia.
 by rw /room E Cells.nat_ofK.
 Qed.
 
@@ -399,18 +401,18 @@ Theorem to_memory_wo_ok segments :
   (words_list ws, relocs, slots) = to_memory_one segments.
 Proof.
 rw /to_memory_wo; set n := size_bound segments 0.
-case: Z.leb_spec => Hn; last by case: to_memory_one => [[? ?] ?].
+case: ifP => [/andP [/Z.leb_le Hn0 /Z.leb_le Hn]|_]; last by case: to_memory_one => [[? ?] ?].
 have := emit_segsM_ok segments 0 [] [] [] rt_empty [].
 have := fold_estep_patches (concat (map emit_code segments)) 0 [] [] [] rt_empty [] erefl I.
 rw -emit_segs_ok.
 case E: emit_segs => [[[[[pos ws] ds] ps] rt] sl] [Hw Hps] [w [Hm /= Hr]].
-have := run_appends (label_index n) 0 _ _ _ Hm.
+have := run_appends (word_index n) 0 _ _ _ Hm.
 case: Writer.run => st a /= [-> Ha].
 case: ifP => [/andP [/Z.leb_le Hp Hl]|_]; last by case: to_memory_one => [[? ?] ?].
 rw /to_memory_one E max_len_ok Hl /=; congr (_, _, _).
 have Hw' : #|w| = #|ws| by rw Hr rev_append_rev app_nil_r List.length_rev.
 have {}Ha : elements a = rev ws.
-  rw Ha; first by have := room_index n Hn; lia.
+  rw Ha; first by have := room_index n (conj Hn0 Hn); lia.
   by rw Hr rev_append_rev app_nil_r rev_involutive.
 rw (patch_words_ok _ _ _ pos) //; first by rw -length_elements Ha List.length_rev Hw; lia.
 rw Ha; move: (find_label_arr _ _) => lpos.
