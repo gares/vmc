@@ -380,10 +380,11 @@ Lemma lambda_of_const_lift Σ CT n k kn u la :
   lambda_of_const Σ CT kn u (map (option_map (liftL n k)) la) =
   option_map (liftL n k) (lambda_of_const Σ CT kn u la).
 Proof.
-rw /lambda_of_const; case: u => [|? ?] //; case: pt_op => [op|].
-  rw opt_list_map_option_map; case: map_option_out => [las|] //=.
+rw /lambda_of_const; case: pt_op => [op|].
+  case: u => [|? ?] //; rw opt_list_map_option_map; case: map_option_out => [las|] //=.
   by rw lambda_of_prim_lift.
-case: get_alias => [[kn' mask]|] //.
+case: levels_of_instance => [lu|] //; case: const_inst_size => [sz|] //.
+case: get_alias => [[kn' mask]|] //; case: (_ =? _) => //.
 rw mask_args_lift opt_list_map_option_map; case: map_option_out => [las|] //=.
 by rw liftL_mkLapp.
 Qed.

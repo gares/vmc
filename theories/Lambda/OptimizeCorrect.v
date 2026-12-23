@@ -627,13 +627,16 @@ Qed.
 End Passes.
 
 (** The table of compiled bodies used by the translation: its aliases
-    unfold to the constant they name ([alias_ok]). [no_masks]: no compiled
+    unfold to the constant they name, with any instance of the size of
+    the universe context of the alias, which is also the size of the
+    universe context of the constant named ([alias_ok]). [no_masks]: no compiled
     body has an unused parameter (the translation never erases an
     argument); it is a special case of [Denote.masks_ok], no longer a
     hypothesis of the theorems: the erasure is code ([o_mask]) and its
     evaluation is sound ([Denote.eval_sound_wt]). *)
 Definition alias_ok (Σ : global_env) (CT : ctable) : Prop :=
-  forall k k', CT k = Some (BCalias k') -> sred Σ (tConst k []) (tConst k' []).
+  forall k k', CT k = Some (BCalias k') -> forall u, const_inst_size Σ k = Some #|u| ->
+    sred Σ (tConst k u) (tConst k' u) /\ const_inst_size Σ k' = Some #|u|.
 
 Definition no_masks (CT : ctable) : Prop :=
   forall k m lb, CT k = Some (BCdefined m lb) -> m = [].
@@ -653,16 +656,18 @@ Section Lot.
 Context (Σ : global_env) (CT : ctable) (Halias : alias_ok Σ CT)
   (Hsub : forall k m lb, CT k = Some (BCdefined m lb) -> ccode Σ k = Some (BCdefined m lb)).
 
-Lemma get_alias_sred fuel kn kn' m :
-  get_alias CT fuel kn = Some (kn', m) -> sred Σ (tConst kn []) (tConst kn' []) /\
+Lemma get_alias_sred fuel kn kn' m u :
+  get_alias CT fuel kn = Some (kn', m) -> const_inst_size Σ kn = Some #|u| ->
+  sred Σ (tConst kn u) (tConst kn' u) /\
     (m = [] \/ exists lb, ccode Σ kn' = Some (BCdefined m lb)).
 Proof.
-elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k||nu m0 lb]|] //.
+elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k||nu m0 lb]|] // + Hn.
 - by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub E].
 - by move=> [<- <-]; split; [apply: sred_refl | left].
 - by move=> [<- <-]; split; [apply: sred_refl | left].
 - by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub E].
-- by move=> /IH [H Hm]; split => //; apply: sred_trans (Halias _ _ E) H.
+- have [Hs Hk] := Halias _ _ E u Hn.
+  by move=> /IH /(_ Hk) [H Hm]; split => //; apply: sred_trans Hs H.
 - by move=> [<- <-]; split; [apply: sred_refl | left].
 - by move=> [<- <-]; split; [apply: sred_refl | left].
 Qed.
@@ -810,9 +815,11 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     * apply: o_prim Hop _ (Forall2_firstn _ _ _ _ Hargs).
       by rw length_firstn; lia.
     * exact: Forall2_skipn Hargs.
-- move=> kn args kn' mask las _ Ea Eargs IHs IHargs.
-  have [Hs Hm] := get_alias_sred _ _ _ _ Ea.
-  have Hc : otr Σ (tConst kn []) (Lconst kn' []) by apply: o_red Hs (o_const _ _ []).
+- move=> kn lu args kn' mask las _ En Ea Eargs IHs IHargs.
+  have [Hs Hm] := get_alias_sred _ _ _ _ (Instance.of_level_instance lu) Ea
+    ltac:(by rw /Instance.of_level_instance length_map).
+  have Hc : otr Σ (tConst kn (Instance.of_level_instance lu)) (Lconst kn' lu)
+    by apply: o_red Hs (o_const _ _ lu).
   case: Hm => [Em|[lb Ec]].
   + subst mask; move: Eargs; rw mask_args_nil => /opt_list_map_Forall2 Eargs.
     case: las Eargs => [|la las] Eargs.
@@ -826,7 +833,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     case: las Hlen HF Eargs => [|la las] Hlen HF Eargs.
     * by case: (args) Hlen => // _; exact: Hc.
     * have Hne : args <> [] by case: (args) Hlen.
-      apply: (otr_mask_intro Σ _ _ [] _ _ _ _ Hs Ec Hne); split => // i a l Ha Hl.
+      apply: (otr_mask_intro Σ _ _ lu _ _ _ _ Hs Ec Hne); split => // i a l Ha Hl.
       have [x [Hx Ex]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hl HF.
       move: Hx; rw /mask_args nth_error_mapi nth_error_map Ha /= => -[Hx]; rw -Hx in Ex.
       case: (mask_keep mask i) Ex => Ex; [left|by right; split => //; case: Ex].
