@@ -260,6 +260,15 @@ def function_definitions(sources):
     return defs
 
 
+def clashing_functions(sources, upstream_h):
+    """The functions that both the verified .c files and upstream's header
+    define (vm_int63.c's copies of rocq_uint63_native.h's helpers)."""
+    rx = r"^(?:static )?(?:void|value|int) \*?(\w+)\([^()]*\) \{"
+    mine = set(m.group(1) for src in sources for m in re.finditer(rx, src, re.M))
+    theirs = set(m.group(1) for m in re.finditer(rx, upstream_h, re.M))
+    return sorted(mine & theirs)
+
+
 def defined_macros(sources):
     names = []
     for src in sources:
@@ -372,7 +381,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         ] + [protos[f] for f in sorted(protos)]
         tstatic = ""
     else:
-        defs, macros, digest = inline
+        defs, macros, digest, clashes = inline
         head = [
             "",
             "/* ==== VMC %s (tools/vmbuild/gen_hybrid.py) ====" % mode,
@@ -386,6 +395,15 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "   macros of the verified headers are saved before and restored after",
             "   the #include: upstream's code keeps OCaml's definitions. */",
             "",
+        ]
+        if clashes:
+            head += [
+                "/* vm_int63.c defines its own copies of functions that upstream's",
+                "   rocq_uint63_native.h, #included above, also defines: they are",
+                "   renamed here, and only here, so that the verified handlers call",
+                "   the verified copies and upstream's code keeps its own. */",
+            ] + ["#define %s vmc_%s" % (n, n) for n in clashes]
+        head += [
             "struct vm_state;",
             "%s value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);" % VMC_INLINE,
             "%s void rocq_check_stack(struct vm_state *s);" % VMC_INLINE,
@@ -399,6 +417,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         head += ['#include "%s"' % f for f in VERIFIED_C]
         head += ["#undef %s" % m for m in macros]
         head += ['#pragma pop_macro("%s")' % m for m in macros]
+        head += ["#undef %s" % n for n in clashes]
         head += [
             "",
             "_Static_assert(sizeof(struct vm_state) == 7 * sizeof(value), \"struct vm_state layout\");",
@@ -720,7 +739,7 @@ def main():
             h.update(rd(a.verified, f).encode())
         verified_texts = [rd(a.verified, f) for f in VERIFIED_FILES]
         inline = (function_definitions(sources), defined_macros(verified_texts),
-                  h.hexdigest())
+                  h.hexdigest(), clashing_functions(sources, rd(a.upstream, "rocq_uint63_native.h")))
     rooted = set()
     if a.mode in FIELD_MODES:
         gd, at = root_readers([rd(a.verified, f) for f in VERIFIED_FILES], table)

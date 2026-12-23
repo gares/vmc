@@ -444,6 +444,11 @@ if it is faster:
   `theories/Compile`) and the list of trusted mappings.
 - [x] **Write the words in place.** Done (`Util/WriteOnceArray.v`, `Compile/WriteEmit.v`): a write-once array behind a sealed monad, inlined and mapped to a mutable OCaml array at extraction. Whole test-suite 3.7x → 2.8x in the same build (provisional, busy machine), all of it on the two files `cbn2.v`; on the small terms 1.75x → 1.9x. To do: measure again on an idle machine; keep the list, or reuse the array, for small terms.
 
+### Extracted conversion test (branch `extracted-conversion`, 2026-12-23)
+
+- [x] **Run `ConvL3Check.cv` as Rocq's VM conversion test.** `tools/vmconv/`: `int` extraction of `cv`, glue `vmcconv.ml` from the oracles of `conv3diff.ml` (no cross-check), patch of `vconv.ml`, in the variant `vmc`; `VMC_CONV=model|check|stock`, `VMC_CONV_STATS`. Test-suite in `check` mode: 2376/2376, 481 tests (421 answered by the checker, 60 stuck: atoms outside the model, unread values), no disagreement. Workloads (`tools/vmconv/bench/`): no cost on reflection and small lemmas; 5.4x Rocq's test on closed data (`big_list`), 24x on open terms (`open_list`, 3000 elements); memory grows with the whole comparison (the glue keeps every block it numbered). Fixed on the way: `gen_hybrid.py`'s one-file modes clashed with `vm_int63.c`'s copies of `uint63_*`.
+- [ ] **A checker on OCaml values.** Make the blocks abstract in `ConvL3Check.v` (equality and reading only), so that the glue passes OCaml values and needs no table: removes the memory growth and most of the allocation.
+
 ## Working conventions
 
 - **Progress reports every 10 minutes** while work is running: what was done, what is in progress, and any blockers.

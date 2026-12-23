@@ -1,0 +1,15 @@
+--- a/kernel/vconv.ml	2026-12-23 14:24:54.687338270 +0100
++++ b/kernel/vconv.ml	2026-12-23 14:24:54.696913130 +0100
+@@ -250,7 +250,11 @@
+     let (state, check) = univs in
+     let v1 = val_of_constr env sigma t1 in
+     let v2 = val_of_constr env sigma t2 in
+-    Result.Ok (pi1 (conv_val env cv_pb (nb_rel env) v1 v2 (state, check, box)))
++    (* VMC: the extracted conversion test (Vmcconv), chosen by VMC_CONV *)
++    let k = nb_rel env in
++    let rocq () = pi1 (conv_val env cv_pb k v1 v2 (state, check, box)) in
++    Result.Ok (Vmcconv.run env cv_pb k v1 v2 (state, check) box.fail rocq
++                 (fun () -> raise NotConvertible) (fun s -> s))
+   with
+   | NotConvertible -> Result.Error None
+   | Error e -> Result.Error (Some e)

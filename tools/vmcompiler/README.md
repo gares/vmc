@@ -7,7 +7,8 @@ for two variants:
 
 - `extracted`: Rocq's own interpreter, with the extracted compiler;
 - `vmc`: the verified interpreter (as `hybrid-regs`), with the extracted
-  compiler.
+  compiler and the extracted conversion test
+  ([../vmconv/](../vmconv/README.md)).
 
 The proved compiler works on its own data types: the lambda terms of
 [theories/Lambda/Syntax.v](../../theories/Lambda/Syntax.v), with MetaRocq's
