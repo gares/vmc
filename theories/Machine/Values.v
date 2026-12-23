@@ -224,6 +224,36 @@ Definition atom_sort (k : nat) : value := Vblock atom_type_tag [Vforeign k].
 Definition proj_atom (n : nat) (acc : value) : value :=
   Vblock atom_proj_tag [Vint (int_of_nat n); acc].
 
+(** ** Universe instances
+
+    A universe instance [UVars.Instance.t = Quality.t array * Level.t array]
+    (uVars.ml:98) is the OCaml pair block of tag 0 holding its two arrays;
+    an empty array is the static [Atom(0)], i.e. [Vblock default_tag []].
+    MetaRocq has no sort qualities: the quality array is always empty. A
+    level is an opaque OCaml value [Vforeign k]. The one thing the VM learns
+    about a level (through the OCaml callback of SUBSTINSTANCE) is whether
+    it is a bound variable [Level.Var i]; the model fixes the encoding of
+    that information in the key: the key [var_level_key i] (odd) is
+    [Level.Var i], an even key is any other level ([level_var]). The
+    compiler names levels accordingly. *)
+Definition inst_block (levels : list value) : value :=
+  Vblock default_tag [Vblock default_tag []; Vblock default_tag levels].
+
+Definition level_var (k : nat) : option nat :=
+  if Nat.odd k then Some (Nat.div2 k) else None.
+
+Definition var_level_key (i : nat) : nat := S (2 * i).
+Definition glob_level_key (j : nat) : nat := 2 * j.
+
+Lemma level_var_var i : level_var (var_level_key i) = Some i.
+Proof.
+rw /level_var /var_level_key Nat.odd_succ Nat.even_mul /=.
+congr Some. exact: (Nat.div2_succ_double i).
+Qed.
+
+Lemma level_var_glob j : level_var (glob_level_key j) = None.
+Proof. by rw /level_var /glob_level_key Nat.odd_mul. Qed.
+
 (** An accumulator: atom [a] applied to [args]. *)
 Definition accu_of (a : value) (args : list value) : value :=
   Vclos Caccumulate closure_info (a :: args).

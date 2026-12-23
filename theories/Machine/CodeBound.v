@@ -499,6 +499,15 @@ case: i Hd Hex Hok => /=.
     have Hg := gd_vb _ _ Eg.
     constructor=> //=; first exact: code_val_vb Hg Ec.
     by rw Ha ibs_vals Hys /= Hok He Hs.
+(* Isubstinstance: the new instance holds levels of [accu] and of the
+   global data *)
+- move=> n Hd. case Eg: nth_error => [g|] //. case Ei: inst_levels => [li|] //.
+  case Eu: inst_levels => [lu|] //. case Er: subst_inst_levels => [lr|] // [<-] Hok.
+  constructor=> //=. have Hg := gd_vb _ _ Eg.
+  move: Ha Hg; rw (inst_levels_inv _ _ Ei) (inst_levels_inv _ _ Eu) /= !andbT => Hli Hlu.
+  apply/forallb_forall => x /(subst_inst_levels_in _ _ _ _ Er) [] Hx.
+  + exact: (proj1 (forallb_forall _ _) Hli _ Hx).
+  + exact: (proj1 (forallb_forall _ _) Hlu _ Hx).
 (* Istop *)
 - done.
 Qed.

@@ -35,7 +35,8 @@
     fixpoints, CLOSUREREC, GRABREC, OFFSETCLOSURE0, OFFSETCLOSURE1,
     OFFSETCLOSURE, PUSHOFFSETCLOSURE0, PUSHOFFSETCLOSURE1,
     PUSHOFFSETCLOSURE; for cofixpoints, CLOSURECOFIX and SETFIELD
-    (on field 2 of a cofixpoint accumulator only); and, for primitive
+    (on field 2 of a cofixpoint accumulator only); SUBSTINSTANCE, for
+    universe instances (Values.v); and, for primitive
     integers, the 30 instructions [CHECK<OP>INT63] of the operations of
     [PrimOps.prim_op] ([Icheckint63] for the 20 binary operations with an
     immediate result, [Icheckint63g] for the 10 others, PrimInt.v).
@@ -434,6 +435,63 @@ Definition switch_accu (accu : value) (typlbl swlbl : Z) (annot saved env : valu
                   [Vcode (Cpos typlbl); Vcode (Cpos swlbl); annot; saved; env] in
   accu_of (Vblock atom_switch_tag [accu; zipper]) [].
 
+(** The levels of an instance block with no qualities (Values.v). *)
+Definition inst_levels (v : value) : option (list value) :=
+  match v with
+  | Vblock t [Vblock tq []; Vblock tl ls] =>
+      if (t =? default_tag) && (tq =? default_tag) && (tl =? default_tag)
+      then Some ls else None
+  | _ => None
+  end.
+
+(** [UVars.subst_instance_level] (uVars.ml:228-231) by the levels [li]:
+    the variable [Level.Var i] becomes [li.(i)], any other level is kept;
+    [None] where OCaml raises [Invalid_argument] (index out of bounds). *)
+Definition subst_level (li : list value) (l : value) : option value :=
+  match l with
+  | Vforeign k =>
+      match level_var k with
+      | Some i => nth_error li i
+      | None => Some l
+      end
+  | _ => None
+  end.
+
+(** The levels of [UVars.subst_instance_instance (_, li) (_, lu)]
+    (uVars.ml:246-250). *)
+Fixpoint subst_inst_levels (li lu : list value) : option (list value) :=
+  match lu with
+  | [] => Some []
+  | l :: lu =>
+      let* l' := subst_level li l in
+      let* lr := subst_inst_levels li lu in
+      Some (l' :: lr)
+  end.
+
+Lemma inst_levels_inv v ls : inst_levels v = Some ls -> v = inst_block ls.
+Proof.
+rw /inst_levels; case: v => // t [|q [|l [|//]]] //.
+all: case: q => // tq [|//]; try case: l => //.
+1: by [].
+move=> tl ls'.
+by case: Z.eqb_spec => // ->; case: Z.eqb_spec => // ->; case: Z.eqb_spec => //= -> [<-].
+Qed.
+
+Lemma inst_levels_block ls : inst_levels (inst_block ls) = Some ls.
+Proof. by []. Qed.
+
+(** The substituted levels come from the two instances. *)
+Lemma subst_inst_levels_in li lu lr x :
+  subst_inst_levels li lu = Some lr -> In x lr -> In x li \/ In x lu.
+Proof.
+elim: lu lr => [|l lu IH] lr /=; first by case=> <-.
+case El: subst_level => [l'|] //; case Er: subst_inst_levels => [lr'|] // [<-] /= [<-|Hx].
+- move: El; rw /subst_level; case: l => // k; case: level_var => [i|] Ei.
+  + by left; exact: (nth_error_In li i Ei).
+  + by case: Ei => <-; right; left.
+- by case: (IH _ Er Hx) => H; [left|right; right].
+Qed.
+
 (** ** Decoding *)
 
 (** Decoded instructions of the slice. Several opcodes decode to the same
@@ -492,6 +550,8 @@ Inductive instr : Type :=
                                  (* CHECK<OP>INT63 n for the ten other
                                     operations (arity 1 or 3, or a carry or
                                     pair result) *)
+| Isubstinstance (n : nat)       (* SUBSTINSTANCE n: [n] is the global data
+                                    slot of the instance to substitute *)
 | Istop.                         (* STOP *)
 
 (** GRAB with the signed operand [w] ([int required = *pc++]). *)
@@ -672,6 +732,9 @@ Definition decode (c : code) (pc : codeptr) : option (instr * Z) :=
         let* lbls := fetch_labels c (p + 3 + Z.of_nat nfuncs) 0 nfuncs in
         Some (Iclosurecofix nvars start typlbls lbls, p + 3 + 2 * Z.of_nat nfuncs)
     | SETFIELD => let* n := fetch_count c p in Some (Isetfield n, p + 1)
+    | SUBSTINSTANCE =>
+        (* [Field(rocq_global_data, *pc++)] (rocq_interp.c:1404-1412) *)
+        let* n := fetch_count c p in Some (Isubstinstance n, p + 1)
     | STOP => Some (Istop, p)
     | o =>
       (* CHECK<OP>INT63 n (vmemitcodes.ml:544-546) *)
@@ -1146,6 +1209,17 @@ Definition exec (c : code) (gd : list value) (i : instr) (p : Z) (s : state)
             Some (Continue (mkState cp (SVal accu :: map SVal ys ++ frame (Cpos p) env extra ++ sp')
                               g g k σ))
       end
+  | Isubstinstance n =>
+      (* SUBSTINSTANCE (rocq_interp.c:1404-1412): [accu =
+         rocq_subst_instance(accu, Field(rocq_global_data, *pc++))], the
+         OCaml [UVars.subst_instance_instance accu gd[n]]; the saved and
+         restored [rocq_env] leaves the stack unchanged. Stuck where OCaml
+         raises (a variable out of range): the VM does not return. *)
+      let* g := nth_error gd n in
+      let* li := inst_levels accu in
+      let* lu := inst_levels g in
+      let* lr := subst_inst_levels li lu in
+      Some (Continue (mkState (Cpos p) sp (inst_block lr) env extra σ))
   | Istop =>
       (* STOP (rocq_interp.c:2034-2038) *)
       Some (Halt s)
@@ -1528,6 +1602,14 @@ Inductive step_rel : state -> outcome -> Prop :=
     step_rel (mkState pc sp accu env extra σ)
       (Continue (mkState cp (SVal accu :: map SVal ys ++ frame (Cpos p) env extra ++ sp')
                    g g (prim_arity op - 1) σ))
+| SR_substinstance pc sp accu env extra n p g li lu lr σ :
+    decode c pc = Some (Isubstinstance n, p) ->
+    nth_error gd n = Some g ->
+    inst_levels accu = Some li ->
+    inst_levels g = Some lu ->
+    subst_inst_levels li lu = Some lr ->
+    step_rel (mkState pc sp accu env extra σ)
+      (Continue (mkState (Cpos p) sp (inst_block lr) env extra σ))
 | SR_stop s p :
     decode c (st_pc s) = Some (Istop, p) ->
     step_rel s (Halt s).
@@ -1622,6 +1704,7 @@ Local Ltac solve_rule :=
   | solve [eapply SR_checkint63_apply; eauto; lia]
   | solve [eapply SR_checkint63g; eauto; lia]
   | solve [eapply SR_checkint63g_apply; eauto; lia]
+  | solve [eapply SR_substinstance; eauto; lia]
   | solve [eapply SR_stop; eauto; lia] ].
 
 Lemma step_complete c gd s o : step c gd s = Some o -> step_rel c gd s o.
@@ -1643,6 +1726,7 @@ Local Ltac simpl_exec :=
   cbn -[pop_vals nth_val slice drop pop_frame fetch field sfield accu_args closure_words
         alloc_accu set_atom fields_from tag_of is_accu proj_atom
         saved_stack switch_accu atom_cofix_tag atom_cofixevaluated_tag
+        inst_levels subst_inst_levels
         abstract_tag Nat.leb Nat.ltb Z.leb Z.ltb Z.eqb].
 
 Lemma step_sound c gd s o : step_rel c gd s o -> step c gd s = Some o.
