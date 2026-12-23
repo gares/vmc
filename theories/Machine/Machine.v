@@ -444,17 +444,31 @@ Definition inst_levels (v : value) : option (list value) :=
   | _ => None
   end.
 
-(** [UVars.subst_instance_level] (uVars.ml:228-231) by the levels [li]:
-    the variable [Level.Var i] becomes [li.(i)], any other level is kept;
-    [None] where OCaml raises [Invalid_argument] (index out of bounds). *)
-Definition subst_level (li : list value) (l : value) : option value :=
+(** [Level.var_index] (univ.ml) of the level [l], read on its [data]
+    field: [Some (Some n)] for [Var n], [Some None] for another level
+    ([Set], [Level g]); [None] where the model cannot tell. *)
+Definition level_index (l : value) : option (option Z) :=
   match l with
-  | Vforeign k =>
-      match level_var k with
-      | Some i => nth_error li i
-      | None => Some l
+  | Vblock _ [_; d] =>
+      match d with
+      | Vint _ => Some None
+      | Vblock t fs =>
+          if t =? var_level_tag then
+            match fs with [Vint n] => Some (Some (imm_of_int n)) | _ => None end
+          else Some None
+      | _ => None
       end
   | _ => None
+  end.
+
+(** [UVars.subst_instance_level] (uVars.ml:228-231) by the levels [li]:
+    the variable [Var n] becomes [li.(n)], any other level is kept; [None]
+    where OCaml raises [Invalid_argument] (index out of bounds). *)
+Definition subst_level (li : list value) (l : value) : option value :=
+  match level_index l with
+  | Some (Some n) => if 0 <=? n then nth_error li (Z.to_nat n) else None
+  | Some None => Some l
+  | None => None
   end.
 
 (** The levels of [UVars.subst_instance_instance (_, li) (_, lu)]
@@ -486,9 +500,9 @@ Lemma subst_inst_levels_in li lu lr x :
 Proof.
 elim: lu lr => [|l lu IH] lr /=; first by case=> <-.
 case El: subst_level => [l'|] //; case Er: subst_inst_levels => [lr'|] // [<-] /= [<-|Hx].
-- move: El; rw /subst_level; case: l => // k; case: level_var => [i|] Ei.
-  + by left; exact: (nth_error_In li i Ei).
-  + by case: Ei => <-; right; left.
+- move: El; rw /subst_level; case: level_index => [[n|]|] //.
+  + case: (0 <=? n) => // Ei. by left; exact: (nth_error_In li _ Ei).
+  + by case=> <-; right; left.
 - by case: (IH _ Er Hx) => H; [left|right; right].
 Qed.
 
