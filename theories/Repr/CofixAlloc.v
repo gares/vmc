@@ -62,16 +62,10 @@ Definition funs_inv (acc : Z) (cs : list Z) (fvs : list word) (bt : blk) (bas : 
 
 (** ** Collections *)
 
-Lemma collect_sub_c ws ws' h h' :
-  collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
-Proof.
-  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw. apply: HR. by apply: Hsub.
-Qed.
-
 Lemma cinv_start ws0 ws h0 H :
   collect ws h0 H → (∀ w, w ∈ ws0 → w ∈ ws) → cinv ws0 h0 ∅ H.
 Proof.
-  move=> Hc Hs. exists H. split; first exact: collect_sub_c Hc Hs.
+  move=> Hc Hs. exists H. split; first exact: collect_sub Hc Hs.
   split; [exact: map_disjoint_empty_l|by rw map_empty_union].
 Qed.
 
@@ -464,10 +458,10 @@ Proof.
   move=> Hnf Hnv Hst Hnf0 Hnv0 Hst0 Hlen Hnvl Hcol Hbt [bfs [bxs [new [Hlf [Hlx [Hkb [Hnd [Hok Hc]]]]]]]] Hlb Eba.
   have [hold [Hch [Hdj EH]]] := Hc.
   exists h2. eexists. split_and!.
-  - apply: rtc_once. split; last done. apply: (collect_sub_c _ _ _ _ Hcol) => w.
+  - apply: rtc_once. split; last done. apply: (collect_sub _ _ _ _ Hcol) => w.
     rw /= /stk'. case: (bool_decide _); rw !elem_of_cons !elem_of_app ?elem_of_cons; tauto.
   - apply: (hz_closurecofix _ _ _ pc stk accu env x h2 nf nv st bt hold bas bfs bxs ba) => //.
-    + apply: (collect_sub_c _ _ _ _ Hch) => w. rw !elem_of_cons !elem_of_app !elem_of_cons. tauto.
+    + apply: (collect_sub _ _ _ _ Hch) => w. rw !elem_of_cons !elem_of_app !elem_of_cons. tauto.
     + apply Forall_forall => b Hb.
       have Hb' : b ∈ bas ∨ b ∈ bfs ∨ b ∈ bxs by rw -!elem_of_app.
       have [bl Hl] := funs_ok_dom _ _ _ _ _ _ _ _ _ b Hok Hb'.

@@ -42,16 +42,6 @@ Proof.
   - move=> [Hw Hws] w' b /elem_of_cons [->|Hb] Eb; [exact: Hw | exact: Hws].
 Qed.
 
-Lemma roots_in_app R ws1 ws2 : roots_in R (ws1 ++ ws2) ↔ roots_in R ws1 ∧ roots_in R ws2.
-Proof.
-  split.
-  - move=> H; split=> w b Hw Hb; apply: (H w) => //; apply elem_of_app; by [left|right].
-  - move=> [H1 H2] w b /elem_of_app [Hw|Hw] Hb; [exact: H1 Hw Hb | exact: H2 Hw Hb].
-Qed.
-
-Lemma roots_in_inter R1 R2 ws : roots_in R1 ws → roots_in R2 ws → roots_in (R1 ∩ R2) ws.
-Proof. move=> H1 H2 w b Hw Hb. apply elem_of_intersection. split; [exact: H1 Hw Hb | exact: H2 Hw Hb]. Qed.
-
 Lemma roots_in_main R a e stk g :
   wIn R a → wIn R e → roots_in R stk → wIn R (ir_gdata g) → wIn R (ir_atoms g) →
   roots_in R (a :: e :: stk ++ ir_list g).

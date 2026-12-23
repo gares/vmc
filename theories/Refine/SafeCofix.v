@@ -354,7 +354,7 @@ Section safe_cofix.
       { have := Forall2_length _ _ _ Hst'. case: (M.pop_vals_inv _ _ _ _ Ep) => -> <-.
         rw length_app length_map. lia. }
       have Hlen : (Z.to_nat (p + 1 + 3 + 2 * Z.of_nat nf) ≤ length prog)%nat.
-      { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (ModelExt.operand_inv _ _ _ Hw) => _ Hl'.
+      { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (operand_inv _ _ _ Hw) => _ Hl'.
         have := lookup_lt_Some _ _ _ Hl'. lia. }
       have [bt Hbt] := fresh_key h.
       set BT := Block Abstract_tag (WCode <$> lbls_at prog (p + 1 + 3) (Z.to_nat (Z.of_nat nf))).
@@ -581,14 +581,14 @@ Section safe_cofix.
       have := rs_pc _ _ _ _ Hr''. case: (M.st_pc s'') => [q|] /= -> Hd.
       - move: Hd. rw /M.decode /M.fetch. case: Z.ltb_spec => Hq //=.
         case E: nth_error => [w|] //= _. split; first lia. apply/nth_error_Some. by rw E.
-      - case: (ModelExt.operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
+      - case: (operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
     have Hprog := progress_co _ _ _ Hrs Hgds (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Ho.
     clear Href.
     case: o Ho Hprog => s' Ho /=; last by left.
     move=> [op [σ' [Hop Hh]]]. right. exists op, σ'.
     split.
     { case: (Hh) => [Hf|Hz].
-      - apply/elem_of_app. left. exact: handler_full_op Hf.
+      - apply/elem_of_app. left. exact: Loop.handler_full_op Hf.
       - rw /LoopCofix.loop_ops_co /Loop.loop_ops. apply/elem_of_app.
         inversion Hz; subst;
           first [solve [left; repeat (first [apply list_elem_of_here | apply list_elem_of_further])]
@@ -604,7 +604,7 @@ Section safe_cofix.
       + apply: (progress_c_ok_co _ _ _ _ Hrs Hop _ _ Ho Hnx).
         * move=> p' Hp'. have ? : p' = p by congruence. subst p'. rw Hpc in Hop.
           split; [exact: Hl _ _ Epc Hop | exact: Hco _ _ Epc Hop].
-        * have := Hpd _ Epc. have := stack_max_tagged. rw /l2_extra. move: Hcap Hb. rw /margin. lia.
+        * have := Hpd _ Epc. have := Types.stack_max_tagged. rw /l2_extra. move: Hcap Hb. rw /margin. lia.
       + have Eop : op = ACCUMULATE.
         { move: Hop. rw Hpc prog_acc => -[E]. apply: opcode_number_inj. apply: Nat2Z.inj. by rw E. }
         subst op. by split.

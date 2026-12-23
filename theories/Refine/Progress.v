@@ -300,19 +300,6 @@ Section progress.
       split_and!; try done; try lia; rw /= length_app length_rec_funs; lia.
   Qed.
 
-  (** A collection that frees nothing. *)
-  Lemma collect_id ws h : collect ws h h.
-  Proof.
-    exists (dom h ∪ list_to_set (omap word_blk (ws ++ (map_to_list h ≫= λ kv, blk_fields kv.2)))).
-    split_and!.
-    - move=> w b Hw Hb. apply elem_of_union_r, elem_of_list_to_set, list_elem_of_omap.
-      exists w. split=> //. apply elem_of_app. by left.
-    - move=> b bl w b' _ Hbl Hw Hb'. apply elem_of_union_r, elem_of_list_to_set, list_elem_of_omap.
-      exists w. split=> //. apply elem_of_app. right. apply list_elem_of_bind.
-      exists (b, bl). split=> //. exact/elem_of_map_to_list.
-    - symmetry. apply map_filter_id => b bl Hb /=. apply elem_of_union_l, elem_of_dom. by eexists.
-  Qed.
-
   Lemma fetch_count_inv c q k : M.fetch_count c q = Some k → operand c q = Some (Z.of_nat k).
   Proof.
     rw /M.fetch_count fetch_operand. case: operand => [w|] //=.
@@ -479,7 +466,7 @@ Section progress.
     { destruct nv; [rw bool_decide_false; [done|lia] | rw bool_decide_true; [by constructor|lia]]. }
     case: (pop_vals_le _ _ _ _ _ _ Hst' Ep) => Hnvl _.
     have Hlen : (Z.to_nat (p + 1 + 3 + 2 * Z.of_nat nf) ≤ length prog)%nat.
-    { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (ModelExt.operand_inv _ _ _ Hw) => _ Hl.
+    { have [w Hw] := Hin (nf - 1)%nat ltac:(lia). case: (operand_inv _ _ _ Hw) => _ Hl.
       have := lookup_lt_Some _ _ _ Hl. lia. }
     have [bt Hbt] := fresh_key h.
     set h1 := <[bt := Block Abstract_tag (WCode <$> lbls_at prog (p + 1 + 3) (Z.to_nat (Z.of_nat nf)))]> h.

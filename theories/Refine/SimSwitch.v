@@ -44,15 +44,6 @@ Local Open Scope Z_scope.
 
 (** ** Heaps only grow in a handler step *)
 
-Lemma handler_heap_sub prog op σ σ' : handler prog op σ σ' → st_heap σ ⊆ st_heap σ'.
-Proof. case=> /= *; try reflexivity; by apply: insert_subseteq. Qed.
-
-Lemma handler_x_heap_sub prog op σ σ' : handler_x prog op σ σ' → st_heap σ ⊆ st_heap σ'.
-Proof. case=> /= *; reflexivity. Qed.
-
-Lemma save_stack_sub h a stk n sv h1 : save_stack h a stk n sv h1 → h ⊆ h1.
-Proof. case=> [|*]; [reflexivity|by apply: insert_subseteq]. Qed.
-
 (** The blocks allocated by MAKESWITCHBLOCK after the saved stack. *)
 Lemma switch_heap_sub (h1 : gmap blk block) bt bw bz ba bc blt blw blz bla blc :
   Forall (λ b, h1 !! b = None) [bt; bw; bz; ba; bc] →

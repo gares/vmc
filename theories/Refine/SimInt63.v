@@ -774,7 +774,7 @@ Section sim_int63.
   Proof using Type.
     rw /loop_ops_pi. case=> [Hh|Hi]; apply/elem_of_app.
     - left. case: Hh => [Hf|Hz].
-      + apply/elem_of_app. left. exact: handler_full_op Hf.
+      + apply/elem_of_app. left. exact: Loop.handler_full_op Hf.
       + rw /LoopCofix.loop_ops_co /Loop.loop_ops. apply/elem_of_app.
         inversion Hz; subst;
           first [solve [left; repeat (first [apply list_elem_of_here | apply list_elem_of_further])]
@@ -844,7 +844,7 @@ Section sim_int63.
       have := rs_pc _ _ _ _ Hr''. case: (M.st_pc s'') => [q|] /= -> Hd.
       - move: Hd. rw /M.decode /M.fetch. case: Z.ltb_spec => Hq //=.
         case E: nth_error => [w|] //= _. split; first lia. apply/nth_error_Some. by rw E.
-      - case: (ModelExt.operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
+      - case: (operand_inv _ _ _ prog_acc) => ? Hla. split; [done|exact: lookup_lt_Some Hla]. }
     have Hprog := progress_pi _ _ _ Hrs Hgds (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Ho.
     clear Href.
     case: o Ho Hprog => s' Ho /=; last by left.
@@ -862,7 +862,7 @@ Section sim_int63.
         { move: Hop. rw Hpc prog_acc => -[E]. apply: opcode_number_inj. apply: Nat2Z.inj. by rw E. }
         subst op. split; first by split. split; [by move=> [? E] | by move=> ? E]. }
       have Hx : l2_extra s.
-      { have := Hpd _ Epc. have := stack_max_tagged. rw /l2_extra. move: Hcap Hb. rw /margin. lia. }
+      { have := Hpd _ Epc. have := Types.stack_max_tagged. rw /l2_extra. move: Hcap Hb. rw /margin. lia. }
       case Epop: (PrimInt.prim_op_of_opcode op) => [pop|].
       + apply: (progress_c_ok_i _ _ _ _ _ Hrs Hop Epop Hx _ Ho).
         have := Hco op _ Epc. rw -Hpc => /(_ Hop). rw /l2_instr_pi Epop. by case.

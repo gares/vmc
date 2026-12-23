@@ -267,9 +267,6 @@ Section pre_closurerec.
 End pre_closurerec.
 
 (** ** The three cases of GRABREC in the shape of the C (c/src/vm_fix.c) *)
-Lemma is_accu_word_collect ws h h' w : collect ws h h' → w ∈ ws → is_accu_word h' w = is_accu_word h w.
-Proof. case: w => //= b Hc Hw. by rw (collect_root _ _ _ _ Hc Hw). Qed.
-
 Section grabrec_c.
   Context (prog : list Z) (acc : Z) (gdp : iroots).
 
@@ -353,12 +350,3 @@ Section closurerec_c.
       (St pc' (drop (Z.to_nat nv) stk') (ptr_word bc k) env x (<[bc := Block Closure_tag fs]> h1)).
   Proof. move=> ? ? ? ? ? ? ? -> ? ? Hc ? -> E1 -> -> ->. subst p1. by apply: hy_closurerec. Qed.
 End closurerec_c.
-
-Lemma length_lbls_at prog p n : length (lbls_at prog p n) = n.
-Proof. by rw /lbls_at length_fmap length_seq. Qed.
-
-Lemma lbls_at_lookup prog p n k : (k < n)%nat → lbls_at prog p n !! k = Some (lbl_at prog p k).
-Proof. move=> Hk. by rw /lbls_at list_lookup_fmap lookup_seq_lt. Qed.
-
-Lemma lbls_at_lookup_total prog p n k : (k < n)%nat → lbls_at prog p n !!! k = lbl_at prog p k.
-Proof. move=> Hk. by rw list_lookup_total_alt lbls_at_lookup. Qed.

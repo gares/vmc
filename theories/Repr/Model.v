@@ -32,6 +32,9 @@ Inductive word :=
 
 Global Instance word_inhabited : Inhabited word := populate (WInt 0).
 
+Lemma fmap_code_inj (l1 l2 : list Z) : WCode <$> l1 = WCode <$> l2 → l1 = l2.
+Proof. by elim: l1 l2 => [|x l1 IH] [|y l2] //= [-> /IH ->]. Qed.
+
 (** A pointer to field [k] of block [b]: [WPtr b] for [k = 0], an interior
     pointer otherwise. The result of the pointer arithmetic of CLOSUREREC,
     GRABREC and OFFSETCLOSURE, so that the same address has one word. *)
@@ -344,6 +347,12 @@ Inductive handler_x (prog : list Z) : opcode → state → state → Prop :=
     operand prog pc = Some n →
     handler_x prog PUSHCONSTINT (St pc stk accu env x h) (St (pc + 1) (accu :: stk) (WInt n) env x h).
 
+Lemma handler_heap_sub prog op σ σ' : handler prog op σ σ' → st_heap σ ⊆ st_heap σ'.
+Proof. case=> /= *; try reflexivity; by apply: insert_subseteq. Qed.
+
+Lemma handler_x_heap_sub prog op σ σ' : handler_x prog op σ σ' → st_heap σ ⊆ st_heap σ'.
+Proof. case=> /= *; reflexivity. Qed.
+
 Definition handler_all (prog : list Z) (op : opcode) (σ σ' : state) : Prop :=
   handler prog op σ σ' ∨ handler_x prog op σ σ'.
 
@@ -370,6 +379,56 @@ Definition heap_closed (h : gmap blk block) (R : gset blk) : Prop :=
 (** [h'] is what is left of [h] after a collection with roots [ws]. *)
 Definition collect (ws : list word) (h h' : gmap blk block) : Prop :=
   ∃ R, roots_in R ws ∧ heap_closed h R ∧ h' = filter (λ kv, kv.1 ∈ R) h.
+
+Lemma roots_in_app R ws1 ws2 : roots_in R (ws1 ++ ws2) ↔ roots_in R ws1 ∧ roots_in R ws2.
+Proof.
+  split.
+  - move=> H; split=> w b Hw Hb; apply: (H w) => //; apply elem_of_app; by [left|right].
+  - move=> [H1 H2] w b /elem_of_app [Hw|Hw] Hb; [exact: H1 Hw Hb | exact: H2 Hw Hb].
+Qed.
+
+Lemma roots_in_inter R1 R2 ws : roots_in R1 ws → roots_in R2 ws → roots_in (R1 ∩ R2) ws.
+Proof. move=> H1 H2 w b Hw Hb. apply elem_of_intersection. split; [exact: H1 Hw Hb | exact: H2 Hw Hb]. Qed.
+
+(** A collection keeps the blocks of the roots. *)
+Lemma collect_root_word ws h h2 w b : collect ws h h2 → w ∈ ws → word_blk w = Some b → h2 !! b = h !! b.
+Proof.
+  move=> [R [HR [_ ->]]] Hw Hb. have ? := HR w b Hw Hb.
+  case E: (h !! b) => [bl|].
+  - apply map_lookup_filter_Some. split; [done|]. done.
+  - apply map_lookup_filter_None. by left.
+Qed.
+
+Lemma collect_root ws h h2 b : collect ws h h2 → WPtr b ∈ ws → h2 !! b = h !! b.
+Proof. move=> Hc Hb. exact: collect_root_word Hc Hb eq_refl. Qed.
+
+(** A collection whose roots contain those of [ws'], up to immediates. *)
+Lemma collect_imm ws ws' h h' :
+  collect ws h h' → (∀ w b, w ∈ ws' → word_blk w = Some b → w ∈ ws) → collect ws' h h'.
+Proof.
+  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw Hb. apply: (HR w b) => //.
+  exact: Hsub Hw Hb.
+Qed.
+
+(** Roots given in another order or with repetitions. *)
+Lemma collect_sub ws ws' h h' :
+  collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
+Proof.
+  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw. apply: HR. by apply: Hsub.
+Qed.
+
+(** A collection that frees nothing. *)
+Lemma collect_id ws h : collect ws h h.
+Proof.
+  exists (dom h ∪ list_to_set (omap word_blk (ws ++ (map_to_list h ≫= λ kv, blk_fields kv.2)))).
+  split_and!.
+  - move=> w b Hw Hb. apply elem_of_union_r, elem_of_list_to_set, list_elem_of_omap.
+    exists w. split=> //. apply elem_of_app. by left.
+  - move=> b bl w b' _ Hbl Hw Hb'. apply elem_of_union_r, elem_of_list_to_set, list_elem_of_omap.
+    exists w. split=> //. apply elem_of_app. right. apply list_elem_of_bind.
+    exists (b, bl). split=> //. exact/elem_of_map_to_list.
+  - symmetry. apply map_filter_id => b bl Hb /=. apply elem_of_union_l, elem_of_dom. by eexists.
+Qed.
 
 Definition st_roots (σ : state) : list word := σ.(st_accu) :: σ.(st_env) :: σ.(st_stack).
 
@@ -419,6 +478,22 @@ Definition rec_funs (cs : list Z) : list word :=
 Definition lbl_at (prog : list Z) (p : Z) (j : nat) : Z := p + prog !!! Z.to_nat (p + Z.of_nat j).
 Definition lbls_at (prog : list Z) (p : Z) (n : nat) : list Z := lbl_at prog p <$> seq 0 n.
 
+Lemma lbl_at_val prog p k idx y :
+  prog !! idx = Some y → 0 ≤ p → idx = (Z.to_nat p + k)%nat → lbl_at prog p k = p + y.
+Proof.
+  move=> Hy Hp Ei. rw /lbl_at. have -> : Z.to_nat (p + Z.of_nat k) = idx by lia.
+  by rw list_lookup_total_alt Hy.
+Qed.
+
+Lemma length_lbls_at prog p n : length (lbls_at prog p n) = n.
+Proof. by rw /lbls_at length_fmap length_seq. Qed.
+
+Lemma lbls_at_lookup prog p n k : (k < n)%nat → lbls_at prog p n !! k = Some (lbl_at prog p k).
+Proof. move=> Hk. by rw /lbls_at list_lookup_fmap lookup_seq_lt. Qed.
+
+Lemma lbls_at_lookup_total prog p n k : (k < n)%nat → lbls_at prog p n !!! k = lbl_at prog p k.
+Proof. move=> Hk. by rw list_lookup_total_alt lbls_at_lookup. Qed.
+
 (** [Is_accu(w)] of GRABREC (rocq_interp.c:222: [Is_block(w) &&
     Tag_val(w) == Closure_tag]) on the words it is used on: an integer is
     not a block; a pointer is an accumulator if its block has
@@ -431,6 +506,9 @@ Definition is_accu_word (h : gmap blk block) (w : word) : option bool :=
   | WPtr b => (λ bl, bool_decide (bl.(blk_tag) = Closure_tag)) <$> h !! b
   | _ => None
   end.
+
+Lemma is_accu_word_collect ws h h' w : collect ws h h' → w ∈ ws → is_accu_word h' w = is_accu_word h w.
+Proof. case: w => //= b Hc Hw. by rw (collect_root _ _ _ _ Hc Hw). Qed.
 
 Lemma ptr_word_inj b k b' k' : ptr_word b k = ptr_word b' k' → b = b' ∧ k = k'.
 Proof. rw /ptr_word. by do 2 case_bool_decide => //; [move=> [->]|move=> [-> ->]]; subst. Qed.
@@ -566,6 +644,9 @@ Definition c_ok (prog : list Z) (op : opcode) (σ : state) : Prop :=
 (** ** Handler lemmas in the shape used by the C specifications *)
 Lemma operand_lookup (prog : list Z) i n : 0 ≤ i → prog !! Z.to_nat i = Some n → operand prog i = Some n.
 Proof. rw /operand => ? ?. by rw bool_decide_true. Qed.
+
+Lemma operand_inv prog i n : operand prog i = Some n → 0 ≤ i ∧ prog !! Z.to_nat i = Some n.
+Proof. rw /operand. by case_bool_decide. Qed.
 (** [done], also from the lookup in the bytecode to [operand]. *)
 Ltac operand_done := first [done | eapply operand_lookup; eassumption].
 
@@ -719,6 +800,9 @@ Inductive save_stack (h : gmap blk block) (a : word) (stk : list word) :
     (saved_ofs f1 + sz ≤ length stk)%nat → h !! bs = None →
     save_stack h a stk sz (WPtr bs)
       (<[bs := Block Default_tag (take sz (drop (saved_ofs f1) stk))]> h).
+
+Lemma save_stack_sub h a stk n sv h1 : save_stack h a stk n sv h1 → h ⊆ h1.
+Proof. case=> [|*]; [reflexivity|by apply: insert_subseteq]. Qed.
 
 (** The [CAMLparam] roots of [rocq_interprete] that the handlers read:
     [rocq_global_data] and [rocq_atom_tbl], fixed for a run. *)
@@ -992,6 +1076,13 @@ Lemma gc_step_full_gc_step gdp σ σ' : gc_step_full gdp σ σ' → gc_step σ �
 Proof.
   move=> [[R [Hr [Hc Eh]]] Eσ]. split=> //. exists R. split=> // w b Hw.
   apply: Hr. by apply/elem_of_app; left.
+Qed.
+
+(** Collections keep everything but the heap. *)
+Lemma gc_rtc_eq gdp σ σ' : rtc (gc_step_full gdp) σ σ' → σ' = with_heap σ σ'.(st_heap).
+Proof.
+  elim=> [σa|σa σb σc [_ Eb] _ ->]; first by case: σa.
+  rw Eb. by case: σa {Eb}.
 Qed.
 
 Lemma step_all_step_full prog acc gdp σ σ' : step_all prog σ σ' → step_full prog acc gdp σ σ'.

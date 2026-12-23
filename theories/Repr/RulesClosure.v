@@ -83,7 +83,7 @@ Ltac closure_side :=
 Ltac closure_collection_step :=
   apply: rtc_once; split; [rw /st_roots /=|reflexivity];
   match goal with H : collect _ _ _ |- _ =>
-    apply: (collect_roots_sub _ _ _ _ H); move=> w;
+    apply: (collect_sub _ _ _ _ H); move=> w;
     try match goal with |- context [if ?c then _ else _] => destruct c end; set_solver end.
 
 (** [handler_closure'] with the optional push decided (the two branches of

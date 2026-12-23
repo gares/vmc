@@ -30,6 +30,13 @@ Definition loop_ops : list opcode :=
    CLOSUREREC; GRABREC; OFFSETCLOSURE0; OFFSETCLOSURE1; OFFSETCLOSURE;
    PUSHOFFSETCLOSURE0; PUSHOFFSETCLOSURE1; PUSHOFFSETCLOSURE].
 
+Lemma handler_full_op prog acc gdp op σ σ' : handler_full prog acc gdp op σ σ' → op ∈ loop_ops.
+Proof.
+  rw /loop_ops. case=> [ [H|H] | H ]; inversion H; subst;
+    repeat match goal with Hm : (_, _) ∈ _ |- _ => mem_inv Hm end;
+    repeat (first [apply list_elem_of_here | apply list_elem_of_further]).
+Qed.
+
 (** The run of the full machine with a ghost stack capacity
     (Machine/Capacity.v): a handler step of [op] from [σ] (at the opcode)
     raises the capacity [c] by [check_bump] (the stack checks after APPLY(n)
@@ -76,12 +83,6 @@ Definition vm_safe_full := vm_safe_full_aux.(unseal).
 Lemma vm_safe_full_unseal : @vm_safe_full = @vm_safe_full_def.
 Proof. exact: vm_safe_full_aux.(seal_eq). Qed.
 
-
-
-Lemma opcode_number_inj o1 o2 : opcode_number o1 = opcode_number o2 → o1 = o2.
-Proof.
-  move=> H. have := opcode_of_number_number o1. rw H opcode_of_number_number. by case.
-Qed.
 
 
 (** ** Preconditions of the slice handlers (the [requires] of their C
