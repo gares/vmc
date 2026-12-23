@@ -201,6 +201,16 @@ move=> Hρ Hoρ; apply: Forall2_app; first exact: Forall2_rev (den_fresh Σ K j)
 exact: den_lift_all.
 Qed.
 
+(* INTERFACE: to prove *)
+Lemma sw_type_reentry_inst K ci ρ pt brs :
+  cur_inst ρ <> None ->
+  sw_typed Σ sl K ci ρ pt brs ->
+  ~ wrong sl ρ pt /\
+  (forall vt, eval_ok ρ pt vt ->
+     (typed_at Σ sl K vt /\ ok K vt /\ fixok vt /\ swok vt) \/
+     (exists n b, vt = Vclos ρ n b /\ clos_typed Σ sl K ρ n b)).
+Proof using wfΣ Hmk HPT CB MB SR. Admitted.
+
 Theorem sw_type_reentry K ci ρ pt brs :
   sw_typed Σ sl K ci ρ pt brs ->
   ~ wrong sl ρ pt /\
@@ -208,8 +218,11 @@ Theorem sw_type_reentry K ci ρ pt brs :
      (typed_at Σ sl K vt /\ ok K vt /\ fixok vt /\ swok vt) \/
      (exists n b, vt = Vclos ρ n b /\ clos_typed Σ sl K ρ n b)).
 Proof.
-move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
-  [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [Hwt Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+case Hι: (cur_inst ρ) => [u|]; first by move=> Hsw; apply: sw_type_reentry_inst Hsw; rw Hι.
+move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [ρ0 [ι [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
+  [Eρ [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [_ [Hwt Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+have Eι := cur_inst_slot_den _ _ _ _ ι Hρ; rw -Eρ Hι in Eι; subst ι.
+move: Eρ; rw /= app_nil_r => Eρ; subst ρ0; rw inst_pred_None inst_brs_None in Hwt.
 have [mdecl [idecl [ps [_ [[Hret] _]]]]] := sw_inv _ _ _ _ _ Hwt.
 set Δ := inst_case_predicate_context _ in Hret.
 have HslΔ : slots_ok Σ sl (Ξ ,,, Δ).
@@ -247,15 +260,27 @@ case: (Nat.eq_dec #|pcontext p| 0) => Hj.
   have Hcl : closedL (#|ns| + #|ρ|) lt by move: Hpt => /=; rw Nat.add_comm.
   split => //.
   split; first exact: Hkpt.
-  exists (Ξ ,,, Δ), (List.rev (rels #|ns|) ++ map (lift0 #|ns|) σ),
+  exists (Ξ ,,, Δ), ρ, None, (List.rev (rels #|ns|) ++ map (lift0 #|ns|) σ),
     (lift #|ns| (#|ns| + #|σ|) (preturn p)).
+  split; first by rw /= app_nil_r.
   split; first by rw app_context_length HΔ HΞ -Hns; lia.
   split; first exact: env_under.
   split; first by apply: otr_lift Hlt; rw -(Forall2_length Hρ).
+  split; first by left.
   have := subst_peel σ #|ns| 0 (preturn p); rw /= => ->.
   split; first by rw Hns; exact: iswelltyped_x Hret.
   by rw Hns -HΔ /app_context skipn_all_app.
 Qed.
+
+(* INTERFACE: to prove *)
+Lemma sw_branch_reentry_inst K ci ρ pt brs tag ar :
+  cur_inst ρ <> None ->
+  sw_typed Σ sl K ci ρ pt brs -> In (tag, ar) (Conv.rtbl Σ ci) ->
+  switch_safe sl ρ brs (branch_arg K tag ar) /\
+  (0 < ar -> 0 < tag <= #|nonconstant_branches brs|) /\
+  (forall w, run_switch_ok ρ brs (branch_arg K tag ar) w ->
+     typed_at Σ sl (K + ar) w /\ ok (K + ar) w /\ fixok w /\ swok w).
+Proof using wfΣ Hmk HPT CB MB SR. Admitted.
 
 Theorem sw_branch_reentry K ci ρ pt brs tag ar :
   sw_typed Σ sl K ci ρ pt brs -> In (tag, ar) (Conv.rtbl Σ ci) ->
@@ -264,8 +289,11 @@ Theorem sw_branch_reentry K ci ρ pt brs tag ar :
   (forall w, run_switch_ok ρ brs (branch_arg K tag ar) w ->
      typed_at Σ sl (K + ar) w /\ ok (K + ar) w /\ fixok w /\ swok w).
 Proof.
-move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
-  [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [Hwt Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+case Hι: (cur_inst ρ) => [u|]; first by move=> Hsw; apply: sw_branch_reentry_inst Hsw; rw Hι.
+move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [ρ0 [ι [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
+  [Eρ [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [_ [Hwt Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+have Eι := cur_inst_slot_den _ _ _ _ ι Hρ; rw -Eρ Hι in Eι; subst ι.
+move: Eρ; rw /= app_nil_r => Eρ; subst ρ0; rw inst_pred_None inst_brs_None in Hwt.
 rw /rtbl Hi => Hin; have [c' Hc'] := In_nth_error _ _ Hin.
 move: Hc'; rw nth_error_mapi /cstr_arities nth_error_map.
 case Ec: (nth_error (ind_ctors oib) c') => [cdecl|] //= [<- <-].
@@ -341,11 +369,19 @@ split; last split; last first.
     * by rw forallb_rev_app fixok_fresh.
 Qed.
 
+(* INTERFACE: to prove *)
+Lemma sw_typed_weaken_inst K j ci ρ pt brs :
+  cur_inst ρ <> None -> sw_typed Σ sl K ci ρ pt brs -> sw_typed Σ sl (K + j) ci ρ pt brs.
+Proof using wfΣ HPT MB. Admitted.
+
 Lemma sw_typed_weaken K j ci ρ pt brs :
   sw_typed Σ sl K ci ρ pt brs -> sw_typed Σ sl (K + j) ci ρ pt brs.
 Proof.
-move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
-  [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [[T HT] Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+case Hι: (cur_inst ρ) => [u|]; first by move=> Hsw; apply: sw_typed_weaken_inst Hsw; rw Hι.
+move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [ρ0 [ι [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
+  [Eρ [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [_ [[T HT] Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+have Eι := cur_inst_slot_den _ _ _ _ ι Hρ; rw -Eρ Hι in Eι; subst ι.
+move: Eρ; rw /= app_nil_r => Eρ; subst ρ0; rw inst_pred_None inst_brs_None in HT.
 have Hlen := Forall2_length Hρ.
 subst pt brs.
 split; first by apply: forallb_ok_mono Hoρ; lia.
@@ -355,8 +391,9 @@ have Hlbs' : Forall2 (fun br lb => otr Σ (bbody br) lb) (map_branches_k (lift j
   elim: Hlbs Hcl => {Hlob} [|br lb brs' lbs' Hbr _ IH] Hcl /=; first by constructor.
   inversion Hcl as [|? ? ? ? Hc Hcl']; subst; constructor; last exact: IH.
   by rw /=; apply: otr_lift Hbr; rw -Hlen Nat.add_comm. }
-exists (Ξ ,,, sprop_ctx j), (map (lift0 j) σ), (map_predicate_k id (lift j) #|σ| p),
+exists (Ξ ,,, sprop_ctx j), ρ, None, (map (lift0 j) σ), (map_predicate_k id (lift j) #|σ| p),
   (map_branches_k (lift j) id #|σ| tbrs), mib, oib, lt, ns, lbs, cs, bs, (lift0 j c).
+split; first by rw /= app_nil_r.
 split; first by rw app_context_length sprop_ctx_length HΞ; lia.
 split; first exact: den_lift_all.
 do 3 (split => //).
@@ -366,6 +403,8 @@ split.
 do 2 (split => //).
 split; first by rw lob_map_ctx.
 do 2 (split => //).
+split; first by left.
+rw inst_pred_None inst_brs_None.
 split; last by apply: slots_ok_app => //; exact: wf_local_x_closed (wf_local_x_sprop _ _ (typed_ctx_wf_local _ _ _ HT)).
 exists (lift0 j T).
 have := rmb_weakening MB Σ (wfΣ := wfΣ) Ξ (sprop_ctx j) _ _ HPT (wf_local_x_sprop _ _ (typed_ctx_wf_local _ _ _ HT)) HT.

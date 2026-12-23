@@ -88,6 +88,16 @@ Qed.
 
 End LiftClosed.
 
+(** ** The current instance at the end of an environment *)
+
+Definition inst_slot (ι : option (list Level.t)) : env := if ι is Some u then [Vuinst u] else [].
+
+Lemma inst_pred_None p : inst_pred None p = p.
+Proof. by []. Qed.
+
+Lemma inst_brs_None brs : inst_brs None brs = brs.
+Proof. by []. Qed.
+
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
 Section PrimTable.
@@ -790,6 +800,12 @@ Arguments eval_ar_eval_all {G}. Arguments eval_ar_eval {G}. Arguments apply_ar_a
 Arguments force_ar_force {G}.
 Arguments eval_codeok_all {G}. Arguments eval_codeok {G}. Arguments apply_codeok {G}.
 Arguments force_codeok {G}.
+
+Lemma cur_inst_slot Σ ρv σ ι : Forall2 (denote Σ) ρv σ -> cur_inst (ρv ++ inst_slot ι) = ι.
+Proof. by case: ι => [u|] H /=; [exact: cur_inst_snoc | rw app_nil_r; exact: denote_cur_inst H]. Qed.
+
+Lemma inst_env_slot Σ ρv σ ι : Forall2 (denote Σ) ρv σ -> inst_env Σ (ρv ++ inst_slot ι) σ ι.
+Proof. by case: ι => [u|] H /=; [exists ρv | rw app_nil_r]. Qed.
 
 (** Typed evaluations respect arities: an evaluation covered by the
     hypotheses of [eval_sound] is an [eval_ar] evaluation. The proof

@@ -327,29 +327,43 @@ Definition slots_ok (sl : nat -> Prop) (Ξ : context) : Prop :=
 Definition typed_at (sl : nat -> Prop) (K : nat) (v : value) : Prop :=
   exists Ξ t, #|Ξ| = K /\ den Σ K v t /\ welltyped_x Σ Ξ t /\ slots_ok sl Ξ.
 
+Lemma cur_inst_slot_den K ρv σ ι : Forall2 (den Σ K) ρv σ -> cur_inst (ρv ++ inst_slot ι) = ι.
+Proof.
+move=> /Forall2_den_reindex H; have := cur_inst_slot _ _ _ ι H.
+by rw -(cur_inst_ren (fun l => K - S l) (ρv ++ _)) map_app; case: ι.
+Qed.
+
 (** The closure [Vclos ρ n b] applied to [n] fresh variables runs code for
-    a term well typed in a context of length [K + n]. *)
+    a term well typed in a context of length [K + n]. The environment is
+    [ρv], followed by the current instance [ι] if any ([inst_slot]); in an
+    instance the term is instantiated by [ι] and closed by [σ]
+    ([Denote.den_clos_inst]). *)
 Definition clos_typed (sl : nat -> Prop) (K : nat) (ρ : env) (n : nat) (b : lambda) : Prop :=
   0 < n /\ forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL (n + #|ρ|) b /\
   consts_ok (ccode Σ) b /\
-  exists Ξ σ t, #|Ξ| = K + n /\ Forall2 (den Σ (K + n)) (List.rev (fresh K n) ++ ρ) σ /\
-    otr Σ t b /\ welltyped_x Σ Ξ (subst σ 0 t) /\ slots_ok sl (skipn n Ξ).
+  exists Ξ ρv ι σ t, ρ = ρv ++ inst_slot ι /\ #|Ξ| = K + n /\
+    Forall2 (den Σ (K + n)) (List.rev (fresh K n) ++ ρv) σ /\
+    otr Σ t b /\ (ι = None \/ closedn #|σ| t) /\
+    welltyped_x Σ Ξ (subst σ 0 (inst_term ι t)) /\ slots_ok sl (skipn n Ξ).
 
 (** [ρ], [pt], [brs] are the environment, the return-type code and the
-    branches of a well-typed match ([Denote.da_switch]). *)
+    branches of a well-typed match ([Denote.da_switch], [Denote.da_switch_inst]
+    in an instance [ι], as in [clos_typed]). *)
 Definition sw_typed (sl : nat -> Prop) (K : nat) (ci : case_info) (ρ : env) (pt : lambda)
     (brs : lam_branches) : Prop :=
   forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL #|ρ| pt /\
   closed_brs #|ρ| brs /\ consts_ok (ccode Σ) pt /\ consts_brs (ccode Σ) brs /\
-  exists Ξ σ p tbrs mib oib lt ns lbs cs bs c,
-    #|Ξ| = K /\ Forall2 (den Σ K) ρ σ /\
+  exists Ξ ρv ι σ p tbrs mib oib lt ns lbs cs bs c,
+    ρ = ρv ++ inst_slot ι /\ #|Ξ| = K /\ Forall2 (den Σ K) ρv σ /\
     lookup_inductive Σ (ci_ind ci) = Some (mib, oib) /\ ci_npar ci = ind_npars mib /\
     is_assumption_context (pcontext p) /\ otr Σ (preturn p) lt /\ #|ns| = #|pcontext p| /\
     Forall2 (fun br lb => otr Σ (bbody br) lb) tbrs lbs /\
     lambda_of_branches (ind_ctors oib) tbrs (map Some lbs) = Some (cs, bs) /\
     pt = mkLlam ns lt /\ brs = mk_lam_branches cs bs /\
+    (ι = None \/ test_predicate_k (fun _ => true) closedn #|σ| p && test_branches_k p closedn #|σ| tbrs) /\
     welltyped_x Σ Ξ
-      (tCase ci (map_predicate_k id (subst σ) 0 p) c (map_branches_k (subst σ) id 0 tbrs)) /\
+      (tCase ci (map_predicate_k id (subst σ) 0 (inst_pred ι p)) c
+         (map_branches_k (subst σ) id 0 (inst_brs ι tbrs))) /\
     slots_ok sl Ξ.
 
 (** A block of fixpoints, possibly applied to [args] (fewer than its

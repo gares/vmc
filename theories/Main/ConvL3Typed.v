@@ -950,8 +950,8 @@ Qed.
 Lemma sw_typed_rtbl_brs sl K ci ρ pt brs :
   sw_typed Σ sl K ci ρ pt brs -> rtbl_brs (Conv.rtbl Σ ci) brs.
 Proof.
-move=> [_ [_ [_ [_ [_ [_ [_ [Ξ [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
-  [_ [_ [Hi [_ [_ [_ [_ [_ [Hlob [_ [Ebrs _]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
+move=> [_ [_ [_ [_ [_ [_ [_ [Ξ [_ [_ [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
+  [_ [_ [_ [Hi [_ [_ [_ [_ [_ [Hlob [_ [Ebrs _]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
 subst brs => tag ar; rw /rtbl Hi => /(In_nth_error _ _) [c'].
 rw nth_error_mapi /Translate.cstr_arities nth_error_map.
 case Ec: (nth_error (ind_ctors oib) c') => [cdecl|] //= [<- <-].
