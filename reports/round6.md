@@ -2,7 +2,7 @@
 
 *2026-12-19 to 2026-12-23. The theorems, the compiler and the verified C now cover Rocq's primitive integers and their 30 operations. The assumption on conversion with η is now proved. Pull requests #15 and #16, by Benjamin Grégoire.*
 
-**State of the two pull requests.** #15 is in `main`. #16 was merged into the branch `prim-int`, not into `main`: `main` does not have it yet. The two together give exactly the files of `prim-int`, on which CI passed on 2026-12-23. In this report, "after #16" means that branch.
+Both are in `main`. #16 was first merged into the branch of #15, and reached `main` with #17. The numbers below are those of `main` after #17 (`a979583`).
 
 ## Result
 
@@ -38,23 +38,25 @@ Three statements that were first assumed turned out to be false. They were corre
 
 Lines of Rocq in `theories/`, and of C in `c/src`.
 
-| | Before | After #15 | After #16 |
-|---|---|---|---|
-| Util | – | – | 1,482 |
-| Spec | 1,444 | 35,241 | 34,337 |
-| Lambda | 16,287 | 18,057 | 17,671 |
-| Compile | 22,032 | 22,939 | 22,516 |
-| Machine | 5,126 | 5,777 | 5,909 |
-| Refine | 8,320 | 9,474 | 9,263 |
-| Repr | 11,321 | 15,096 | 14,764 |
-| Main | 12,656 | 13,309 | 13,175 |
-| **Total without tests** | **77,186** | **119,893** | **119,117** |
-| Test | 4,427 | 4,512 | 4,512 |
-| C code / headers | 2,629 / 3,199 | 3,825 / 4,330 | 3,825 / 4,330 |
+| | Before | Now |
+|---|---|---|
+| Util | – | 1,482 |
+| Spec | 1,444 | 34,337 |
+| Lambda | 16,287 | 17,671 |
+| Compile | 22,032 | 22,516 |
+| Machine | 5,126 | 5,909 |
+| Refine | 8,320 | 9,263 |
+| Repr | 11,321 | 14,764 |
+| Main | 12,656 | 13,175 |
+| **Total without tests** | **77,186** | **119,117** |
+| Test | 4,427 | 4,512 |
+| C code / headers | 2,629 / 3,199 | 3,825 / 4,330 |
+
+#15 alone brought the total to 119,893 lines; the clean-up of #16 removes 776.
 
 ## Checks
 
-- **CI** passed on #15 and on #16: all the proofs, and the generated C proofs are the committed ones.
+- **CI** passed on #15 and on #16: all the proofs, and the generated C proofs are the committed ones. The proofs and the C code of `main` are the same files as those checked for #16.
 - **Reported by the pull requests, not run again for this report:**
   - 29 theorems checked for their axioms, all in the trusted base;
   - compiler against Rocq's: 468 terms, 467 identical, 1 skipped;
@@ -90,6 +92,5 @@ The commits of #16 made on 23 December are not counted: the telemetry in the rep
 
 ## Next
 
-- Bring #16 into `main`.
 - Apply the main theorem to a program with integers.
 - Correct the text listed above, and measure again.
