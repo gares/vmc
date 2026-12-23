@@ -3884,7 +3884,82 @@ rw (_ : (Z.of_nat (S m) - 1 = Z.of_nat (S (S m - 1)) - 1)%Z) ?grab_instr_pos in 
 exact: partial_ret_dec Hd1 Hd2 Hf Hne Hlt.
 Qed.
 
-(* INTERFACE: to prove *)
+(** Entering the code of [add_grab N lbl] with all the arguments. *)
+Lemma grab_enter N lbl mx body q envv args stk a σ :
+  placed q (emit_code (add_grab N lbl (ensure_stack_capacity mx body))) -> 0 < N -> N <= #|args| ->
+  exists s', star (at_fun (lpos lbl) envv args stk a σ) s' /\
+    matchk body s' (mkRegs (map SVal args ++ stk) a envv (#|args| - N) σ).
+Proof.
+move=> Hpl HN Hle.
+have Ha : 0 < #|args| by lia.
+have [H1 H2] := add_grab_layout _ _ _ _ Hpl.
+case: (Nat.eq_dec N 1) => HN1.
+- subst N.
+  have [s' [Hs Hm]] := ens_step _ _ _
+    (mkRegs (map SVal args ++ stk) a envv (#|args| - 1) σ) (H1 erefl) ltac:(pend).
+  by exists s'.
+- have [_ [Hd Hpl2]] := H2 HN1.
+  set R := mkRegs (map SVal args ++ stk) a envv (#|args| - N) σ.
+  have [s' [Hs Hm]] := ens_step _ _ _ R Hpl2 ltac:(pend).
+  exists s'; split => //.
+  apply: (star_step _ _ _ _ _ _ Hs); last first.
+    eapply gdyn_safe; [eassumption|by rw /grab_instr; case: Z.ltb|pend].
+  rw /R; clear R Hs Hm; destruct N as [|N]; first lia.
+  rw grab_instr_pos in Hd; rw /at_fun /at_pc /=.
+  rw (_ : #|args| - S N = #|args| - 1 - N); first lia.
+  by apply: SR_grab Hd _; lia.
+Qed.
+
+Lemma cenv_ok_univs m : cenv_ok (comp_env_fun_univs m) (S m) 0.
+Proof.
+split; first by rw /= length_add_param /= Nat.add_0_r.
+move=> i pos /=; rw nth_add_param; case: Nat.ltb_spec => Hi; last by rw nth_error_nil.
+by move=> [<-]; lia.
+Qed.
+
+(** The current instance of the environment of the body of a polymorphic
+    constant is its first argument. *)
+Lemma cur_inst_rev_cons v vs ι : L.cur_inst (List.rev (v :: vs)) = Some ι -> v = L.Vuinst ι.
+Proof. by rw /= L.cur_inst_app //; case: v => //= u [->]. Qed.
+
+(** The environment at the entry of the body of a polymorphic constant. *)
+Lemma poly_env_rel nu m vsall wsall stk a envv x σ :
+  mode_ok (Bound nu) (List.rev vsall) -> Forall2 vrel vsall wsall -> #|wsall| = S m ->
+  S m + x <= #|map SVal wsall ++ stk| + off ->
+  env_rel (List.rev vsall) (comp_env_fun_univs m) (S m) []
+    (mkRegs (map SVal wsall ++ stk) a envv x σ).
+Proof.
+move=> [ι [Ei _]] Hf HN Hx.
+have Hlv : #|vsall| = S m by rw (Forall2_length Hf).
+split; first by move: Hx; rw /= !length_app !length_map; lia.
+split; [|split; [|split]].
+- move=> i Hi; rw /= in Hi.
+  have [v0 Hv0] : exists v0, nth_error vsall (m - i) = Some v0.
+    case E: (nth_error vsall (m - i)) => [v0|]; first by exists v0.
+    by move/nth_error_None: E; lia.
+  have [w0 [Hw0 Hvw]] := Forall2_nth_error_Some _ _ Hf Hv0.
+  exists (S i), v0, w0; split.
+    by rw /= nth_add_param; case: Nat.ltb_spec => H; [rw Nat.add_0_r|lia].
+  split.
+    have Hi' : i < #|List.rev vsall| by rw List.length_rev; lia.
+    rw List.nth_error_rev Hlv; case: Nat.ltb_spec => H; last lia.
+    by rw (_ : S m - S i = m - i); first lia.
+  split => //.
+  rw (_ : S m - S i = m - i); first lia.
+  have Hi2 : m - i < #|map SVal wsall| by rw length_map; lia.
+  by rw /nth_val (nth_error_app1 _ _ Hi2) nth_error_map Hw0.
+- by move=> j /= Hj; lia.
+- by move=> q j; rw nth_error_nil.
+- split; last by move=> q; rw nth_error_nil.
+  move=> _; split; first by rw /=; lia.
+  exists ι; split => //.
+  case: vsall wsall Hf Hlv Ei {Hx HN} => [|v vs] [|w ws] Hf //= _ Ei; try by inversion Hf.
+  have Ev := cur_inst_rev_cons _ _ _ Ei; subst v.
+  inversion Hf; subst.
+  match goal with H : vrelW _ (L.Vuinst _) _ |- _ => inversion H; subst end.
+  by rw (_ : S m - m - 1 = 0); first lia.
+Qed.
+
 (** Calling the closure of the body of a polymorphic constant on its
     instance and its [m] other arguments ([call_body], in
     [comp_env_fun_univs m]). *)
@@ -3895,7 +3970,24 @@ Lemma call_poly_body nu m b lbl envv vsall wsall extras ra e x rest a v σ :
   exists W' w s',
     wle W W' /\ star (at_fun (lpos lbl) envv (wsall ++ extras) (frame ra e x ++ rest) a σ) s' /\
     retrelW W' extras v w /\ done_retW W' v w extras ra e x rest s'.
-Proof. Admitted.
+Proof.
+move=> IH Hpc Hmd Hf HN Hfx Hσ.
+have Hpc' := Hpc.
+move: Hpc' => [st [body [st' [mx [E0 [Eb [EF [[q Hpl] [Hfuns Hwf]]]]]]]]].
+have [s' [Hs Hm]] := grab_enter _ _ _ _ _ envv (wsall ++ extras) (frame ra e x ++ rest) a σ Hpl
+  ltac:(lia) ltac:(rw length_app; lia).
+have Hlv : #|vsall| = S m by rw (Forall2_length Hf).
+have Henv := poly_env_rel nu m vsall wsall (map SVal extras ++ frame ra e x ++ rest) a envv
+  (#|wsall ++ extras| - S m) σ Hmd Hf HN ltac:(rw !length_app !length_map; lia).
+rw app_assoc -map_app in Henv.
+have := IH (Bound nu) (comp_env_fun_univs m) (S m) [Kreturn (S m)] body st st' [] 0 s' _ Hmd
+  ltac:(by rw List.length_rev Hlv) Eb ltac:(by rw /fv_ok E0) ltac:(by rw EF; exists [])
+  Hfuns (cenv_ok_univs m) Hm Henv Hσ ltac:(exact: npops0) ltac:(by move=> k [<-]).
+rw /PostW /= => H.
+have [W' [w [s'' [Hle [Hs' [Hvw Hd]]]]]] := H extras ra e x rest Hfx
+  ltac:(exists (map SVal wsall); rw /= map_app -app_assoc length_map length_app; split => //; lia).
+by exists W', w, s''; do 2 (split => //); apply: star_trans Hs Hs'.
+Qed.
 
 
 (** The environment of the body of a cofixpoint of a block whose
