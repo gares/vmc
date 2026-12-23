@@ -33,7 +33,7 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
-From VMC.Machine Require Import Opcodes Values Machine.
+From VMC.Machine Require Import Opcodes Values Machine PrimInt.
 From VMC.Machine Require Dyn.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram SimBack.
 From VMC.Lambda Require Import Syntax.
@@ -44,8 +44,15 @@ From VMC.Refine Require Sim.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
 
 Module L := VMC.Lambda.Eval.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
+
 
 Section Back.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
@@ -110,7 +117,7 @@ have [typ [p [r [sz [FV [lc [lb [rest' [Etc [_ [Hst [Hrec [Hfv [_ [_ [_ [Hsz Hsc
   arel_switch ge c gd lpos ak sl W _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [_ [_ [Htyp _]]]]]]]]]] := Hsc.
 have [st1 [tcode [st2 [mx [Ok1 [[Hpre Hfuns] [Ecomp Hpl]]]]]]] := Htyp.
-move: Hwf => /andP [_ Hwpt].
+move: Hwf => /andP [/andP [_ Hwpt] _].
 set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0 σ.
 have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _).
 have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ r sz FV R :=
@@ -142,7 +149,7 @@ have [n Hn] := fin_of_star _ _ _ _ Hs Hfin.
 have [typ [p [r [sz [FV [lc [lb [rest' [_ [Ecp [Hst [Hrec [Hfv [Hpl [Hlc [Hlb [Hsz Hsc]]]]]]]]]]]]]]]]] :=
   arel_switch ge c gd lpos ak sl W _ _ _ _ _ _ _ _ Har Hz.
 have [sc [an [branch [szb [Hwf [Hcenv [Hj [Ean [Hmode [_ [Hcb [Hbb _]]]]]]]]]]]] := Hsc.
-move: Hwf => /andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb] Hwnb] _].
+move: Hwf => /andP [/andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb] Hwnb] _] _].
 have Etc : tc = tailcall an by move: Htc; rw Ean tailrec_annot => -[<-].
 have [Hd [Htcs [Htbs _]]] := decode_switch ge c gd lpos lc lb _ _
   ltac:(rw Hlb /last_non_constant_constructor_tag; lia)
@@ -183,19 +190,24 @@ have Htr : forall ct k, tail_ret (branch :: ct) = Some k -> k = szb.
 have Hnp : forall ct, npops (branch :: ct) = 0 by case: Hbr => -> ct.
 have Ha0 : forall ct, add_pop 0 (branch :: ct) = branch :: ct by case: Hbr => -> ct.
 move: Hn; rw Es0 Ecp => Hn.
-case: a Hsafe Ha => [ρa m ba|tag|tag vs|a0 args0|ρa defs i args0|ρa defs i args0] Hsafe Ha //=.
-- (* a constant constructor *)
+case: a Hsafe Ha => [ρa m ba|n0|tag vs|a0 args0|ρa defs i args0|ρa defs i args0] Hsafe Ha //=.
+- (* a constant constructor: its tag is below the number of constant
+     branches, its immediate is the tag *)
   have [b [Hb Hnwb]] := Hsafe.
-  have Ew : warg = Vint (Z.of_nat tag) by inversion Ha.
+  set tag := L.int_tag n0 in Hb.
+  have Etag : imm_of_int n0 = Z.of_nat tag.
+    by apply: imm_of_int_int_tag; have := nth_error_Some_length Hb; move: Hnc; lia.
+  have Ew : warg = Vint n0 by inversion Ha.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [[Hpre Hfuns] [Hcomp [HA HX]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
   have Hjump : Dyn.gstar (off:=0) c gd (at_pc (Cpos p) Rb) (at_pc (Cpos (lpos l)) Rb).
     apply: Dyn.gstar_one; last by eapply Dyn.gdyn_at; [exact: Hd|move=> t /=; rw Hrb Ew|rw /Dyn.pending /= Hxb; lia].
-    have -> : Rb = mkRegs (r_sp Rb) (Vint (Z.of_nat tag)) (r_env Rb) (r_extra Rb) σ.
+    have -> : Rb = mkRegs (r_sp Rb) (Vint n0) (r_env Rb) (r_extra Rb) σ.
       by case: (Rb) Hrb Ew Hstb => ? ? ? ? ? /= -> -> ->.
     have -> : lpos l = (p + 2 + (lpos l - (p + 2)))%Z by lia.
     rw /at_pc /=.
-    apply: SR_switch_int Hd _ (Htcs _ _ Hl); lia.
+    apply: SR_switch_int Hd _ _; first by rw Etag; lia.
+    rw Etag. exact: Htcs _ _ Hl.
   have Hm2 : matchk aux (at_pc (Cpos (lpos l)) Rb) Rb.
     by apply: (branch_at (off:=0) ge c gd lpos (Kswitch lc lb :: A) l X aux p Rb _ HX); [rw /= -HA|rw /rpend Hxb; lia].
   have Hwb : wf_lam #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
@@ -297,3 +309,5 @@ exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.
 
 End Back.
+
+End PrimTable.

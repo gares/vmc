@@ -74,7 +74,7 @@ Lemma pop_vals_inv n sp vs sp' :
   M.pop_vals n sp = Some (vs, sp') → sp = map SVal vs ++ sp' ∧ length vs = n.
 Proof.
   elim: n sp vs => [|n IH] sp vs; first by case=> <- <-.
-  case: sp => [|[v|cp] sp] //.
+  case: sp => [|[v|cp|?] sp] //.
   change (M.pop_vals (S n) (SVal v :: sp)) with
     (match M.pop_vals n sp with Some (vs, sp) => Some (v :: vs, sp) | None => None end).
   case E: M.pop_vals => [[vs1 sp1]|] // [<- ?]; subst.
@@ -92,11 +92,9 @@ Qed.
 
 Lemma pop_frame_inv sp ra e x sp' :
   M.pop_frame sp = Some (ra, e, x, sp') →
-  sp = SRetAddr ra :: SVal e :: SVal (Vint (Z.of_nat x)) :: sp'.
+  sp = SRetAddr ra :: SVal e :: SExtra x :: sp'.
 Proof.
-  rw /M.pop_frame. repeat case_match => //; subst.
-  match goal with H : (_ <? 0) = false |- _ => move/Z.ltb_ge: H => ? end.
-  case=> <- <- <- <-. by rw Z2Nat.id.
+  rw /M.pop_frame. repeat case_match => //; subst. by case=> <- <- <- <-.
 Qed.
 
 Lemma drop_inv n sp sp' : M.drop n sp = Some sp' → sp' = drop n sp ∧ (n ≤ length sp)%nat.
@@ -145,13 +143,13 @@ Section sim.
   Qed.
 
   Lemma repr_frame {m} h ra e x sp c e3 x3 rest :
-    Forall2 (repr_item m h) (SRetAddr ra :: SVal e :: SVal (Vint x) :: sp)
+    Forall2 (repr_item m h) (SRetAddr ra :: SVal e :: SExtra x :: sp)
       (WRet c :: e3 :: WInt x3 :: rest) →
-    repr_cp ra c ∧ repr_val m h e e3 ∧ x3 = x ∧ Forall2 (repr_item m h) sp rest.
+    repr_cp ra c ∧ repr_val m h e e3 ∧ x3 = Z.of_nat x ∧ Forall2 (repr_item m h) sp rest.
   Proof.
     move=> H. inversion_clear H as [|? ? ? ? Hra H1].
     inversion_clear H1 as [|? ? ? ? He H2]. inversion_clear H2 as [|? ? ? ? Hx H3].
-    by inversion Hx.
+    by [].
   Qed.
 
   Lemma code_val_repr {m} σ st v w c cp :
@@ -160,7 +158,7 @@ Section sim.
     repr_cp cp c.
   Proof.
     move=> Hsi + Hv.
-    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc|cps env i b cs ws Hb Hcs Hws Hi| |l b Hl];
+    inversion Hv as [| |? ? ? ? Hb|? ? ? ? ? ? Hb Hc| |? ? ? Hb Hc|? ? Hc|cps env i b cs ws Hb Hcs Hws Hi| |l b Hl|];
       subst => //=.
     - rw /closure_code Hb. by move=> [<-] [<-].
     - move=> /closure_code_inv [b' [k [bl [/ptr_word_inj [<- <-] [_ [Hb' Hf]]]]]] Hcp.
@@ -347,7 +345,7 @@ Section sim.
        [ exact: (code_val_repr _ _ _ _ _ _ (Hsi : store_inv m (st_heap (St _ _ _ _ _ h)) _) Hc Ha Ec)
        | apply: Forall2_app; first exact/repr_stack_vals;
          (constructor; first done); (constructor; first done);
-         (constructor; [exact: RInt|done]) ]).
+         (constructor; [by rw /=|done]) ]).
     (* GRAB, enough arguments *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hreq /M.grab_instr.
@@ -405,7 +403,7 @@ Section sim.
       move: Hstep; dec Hf. rw fetch_operand Hsz; simpl_exec.
       rw (sizes_mod _ _ Hsz Hsz0).
       inversion Ha as [| |t fs' b' ws Hb' Hfs Hnc|cp info env' b' c' ws Hb' Hc' Hfs Hnc|k Ek
-                      |cp b' c' Hb' Hc' Hnc|cp c' Hc'|? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|l b' Hl];
+                      |cp b' c' Hb' Hc' Hnc|cp c' Hc'|? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|l b' Hl|];
         subst; simpl_exec => //.
       + move: Hb; rw Hb' => -[? _]; subst. rw -block_index_idx in Hofs.
         case: (_ && _) => //. rw fetch_operand Hofs; simpl_exec => -[<-].

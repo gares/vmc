@@ -319,7 +319,7 @@ Definition code_const : code :=
 Example constants :
   run 100 code_const [] (init (Vint 7) [])
   = halted 15 [Vint 3; Vint 2; Vint 1; Vint 42; Vint 3; Vint 2; Vint 1; Vint 0]
-      (Vint (-5)).
+      (Vint (int_of_imm (-5))).
 Proof. by vm_compute. Qed.
 
 (** ** 8. Fields: PUSHFIELDS (rocq_interp.c:1065-1072), GETFIELD0,
@@ -460,7 +460,8 @@ Proof. by vm_compute. Qed.
 (** Tail match, as the [match] inside a branch of an outer non-tail match:
     the local variables ([sz = 4]) are one variable and the return frame
     pushed for the outer match, which is copied into the saved stack
-    (return address as [Vretaddr]). The global data slot is 1. *)
+    (return address as [Vretaddr], saved count as [Vextra]). The global
+    data slot is 1. *)
 Definition code_sw_tail : code :=
   [ op SWITCH; 1 * 256 + 2  (* 0: 1 constant, 2 block entries  *)
   ; 3                       (* 2: constant 0 -> 5              *)
@@ -485,7 +486,7 @@ Example makeswitchblock_tail :
       (accu_of (Vblock atom_switch_tag
                   [acc0; Vblock 0 [Vcode (Cpos 15); Vcode (Cpos 0); annot_tail;
                                    Vblock 0 [Vint 100; Vretaddr (Cpos 16);
-                                             Vint 7; Vint 0];
+                                             Vint 7; Vextra 0];
                                    Vint 0]]) []).
 Proof. by vm_compute. Qed.
 

@@ -28,15 +28,22 @@ From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimEmit SimCompile Sim SimProgram.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63.
 From VMC.Refine Require Repr.
 From VMC.Main Require Import Slice VrelMono Reentry.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
 
 Module L := VMC.Lambda.Eval.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
+
 
 (** [Vm.reduce_fix]'s run of the type code [tc] in the environment [et]
     (vm.ml:93-95): accumulator [crazy_val], no extra argument, the stack
@@ -62,7 +69,7 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 Lemma wf_fix_type n i defs j d :
   wf_lam n (Lfix i defs) -> nth_error defs j = Some d -> wf_lam n (lf_type d).
 Proof.
-move=> /= /andP [_ /forallb_forall H] Hd.
+move=> /= /andP [/andP [_ /forallb_forall H] _] Hd.
 by have /andP [Ht _] := H _ (nth_error_In _ _ Hd).
 Qed.
 
@@ -261,7 +268,7 @@ Theorem fixtype_reentry_l3 sl lam gdp X ρ defs i lbls tcs FVT fvs j d tc v rest
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
                (fixtype_state tc (fixv (prog_lpos ge lam) lbls fvs tcs (#|defs| - 1)) rest
                   (sn_sto X)))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
@@ -301,7 +308,7 @@ Theorem cofixtype_reentry_l3 sl lam gdp X ρ defs i lbls tcs FVT fvs l0 lb j ty 
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0
                (fixtype_state tc (cofix_clos (prog_lpos ge lam) #|defs| l0 fvs tcs lb) rest
                   (sn_sto X)))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
@@ -324,3 +331,5 @@ exact: (snap_inv_final ge ak acc_pc fw G lam gdp sl (sn_W X) W' m' σ1 s' HW
 Qed.
 
 End L3.
+
+End PrimTable.

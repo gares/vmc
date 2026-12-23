@@ -9,7 +9,8 @@
 # string). Exits 1 and lists the offending axioms otherwise.
 #
 # Usage: scripts/assumptions.sh [-v]     (-v: also print every axiom found)
-# Environment: MEM_LIMIT_KB (default 20000000), TIMEOUT_SECS (default 180).
+# Environment: MEM_LIMIT_KB (default 20000000), TIMEOUT_SECS (default 900, for
+# the whole run; each command stops after 180 s).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,9 +24,9 @@ verbose=0; [ "${1:-}" = -v ] && verbose=1
 theorems='
 Main.Slice            slice_theorem_full
 Main.SliceSafe        vm_safe_full_compiled
-Main.SliceSafe        vm_safe_co_compiled
+Main.SliceSafe        vm_safe_pi_compiled
 Main.Main             side_pre
-Main.Main             side_pre_co
+Main.Main             side_pre_pi
 Main.VmSafe           vm_ran_safe_open
 Main.VmSafe           vm_ran_safe
 Main.VmSafe           vm_safe_check_open
@@ -53,7 +54,7 @@ Test.SafeApplicable   Types.safe2
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).
-allowed='^(FunctionalExtensionality\.functional_extensionality_dep|PCUICTyping\.guard_checking|PCUICGuardCondition\.guard_checking_correct|Prim(Int63|Float|String|StringAxioms|Array)\.[A-Za-z0-9_]+|Uint63Axioms\.[A-Za-z0-9_]+|FloatAxioms\.[A-Za-z0-9_]+|SpecFloat\.[A-Za-z0-9_]+)$'
+allowed='^(FunctionalExtensionality\.functional_extensionality_dep|PCUICTyping\.guard_checking|PCUICGuardCondition\.guard_checking_correct|Prim(Int63|Float|String|StringAxioms|Array)\.[A-Za-z0-9_]+|(Uint63Axioms|Sint63Axioms)\.[A-Za-z0-9_]+|FloatAxioms\.[A-Za-z0-9_]+|SpecFloat\.[A-Za-z0-9_]+|PrimOps\.diveucl_21_ge)$'
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
@@ -63,8 +64,8 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 } > "$tmp/Audit.v"
 
 (cd "$tmp" && . "$here/memcap.sh" &&
-  timeout "${TIMEOUT_SECS:-180}" opam exec --switch="$switch" -- \
-    rocq c -R "$build" VMC Audit.v) > "$tmp/out" 2>&1 || {
+  timeout "${TIMEOUT_SECS:-900}" opam exec --switch="$switch" -- \
+    rocq c -set "Default Timeout=180" -R "$build" VMC Audit.v) > "$tmp/out" 2>&1 || {
   echo "assumptions: rocq failed:"; cat "$tmp/out"; exit 2; }
 
 # Axiom names: lines "Name : type" at column 0; "Closed under the global context"

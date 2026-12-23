@@ -66,7 +66,7 @@ From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Lambda Require Import Syntax.
 From VMC.Lambda Require Eval.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63.
 From VMC.Refine Require Repr.
 From VMC.Refine Require Sim SimFull.
 From VMC.Main Require Import Slice VrelMono.
@@ -74,6 +74,12 @@ From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** ** The code fragments and the states *)
 
@@ -172,21 +178,21 @@ have E := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs3 Hs Hh) Hh3.
 by subst s3; exists m'.
 Qed.
 
-(** The same for the L3 machine with cofixpoints [vm_step_co], from a
+(** The same for the L3 machine with cofixpoints and primitive integers [vm_step_pi], from a
     state whose heap loads the global data at [gdp] (hence for
-    [vm_step_full], the C loop's postcondition:
-    [ModelCofix.rtc_vm_step_full_co]). *)
+    [vm_step_full]: [ModelCofix.rtc_vm_step_full_co]); [vm_step_pi] is
+    the machine of the C loop's postcondition. *)
 Lemma l3_co_of_l2_halt prog gd gdp s0 s' m σ0 σ1 r :
   prog_acc acc_pc prog -> prog_int32 prog ->
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
   star prog gd s0 s' -> step_rel prog gd s' (Halt s') -> VMC.Refine.Sim.accu_ok prog gd s0 ->
   Repr.repr_state acc_pc fw m σ0 s0 -> repr_gd acc_pc fw gd gdp m (Model.st_heap σ0) ->
-  relations.rtc (ModelCofix.vm_step_co prog acc_pc gdp) σ0 σ1 -> Model.final prog σ1 r ->
+  relations.rtc (ModelInt63.vm_step_pi prog acc_pc gdp) σ0 σ1 -> Model.final prog σ1 r ->
   exists m', Repr.repr_state acc_pc fw m' σ1 s' /\ repr_gd acc_pc fw gd gdp m' (Model.st_heap σ1) /\
     Repr.repr_val acc_pc fw m' (Model.st_heap σ1) (st_accu s') r.
 Proof.
 move=> Hacc H32 Htc Hs Hh Hok Hload Hgd Hrun Hfin.
-exact: (l3_of_l2_halt _ _ _ _ _ _ _ _ _ _ (vm_step_co_runs_refine acc_pc fw prog gd gdp Hacc H32 Htc)
+exact: (l3_of_l2_halt _ _ _ _ _ _ _ _ _ _ (vm_step_pi_runs_refine acc_pc fw prog gd gdp Hacc H32 Htc)
   Hs Hh Hok Hload Hgd Hrun Hfin).
 Qed.
 
@@ -325,7 +331,7 @@ Theorem apply_reentry_sl_l3 sl lam gdp X f vs v wf ws stop rest σ0 σ1 r
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0 (apply_state stop wf ws rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp sl X' (Model.st_heap σ1) /\
@@ -357,7 +363,7 @@ Theorem apply_reentry_l3 lam gdp X f vs v wf ws stop rest σ0 σ1 r
     (Hprog_acc : prog_acc acc_pc (pg_code P))
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw (sn_m X) σ0 (apply_state stop wf ws rest (sn_sto X)))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X' w, wle (sn_W X) (sn_W X') /\
     snap_inv ge ak acc_pc fw G lam gdp noslot X' (Model.st_heap σ1) /\
@@ -369,3 +375,5 @@ exact: (apply_reentry_sl_l3 noslot lam gdp X f vs v wf ws stop rest σ0 σ1 r Hs
 Qed.
 
 End ApplyL3.
+
+End PrimTable.

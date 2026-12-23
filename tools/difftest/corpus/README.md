@@ -14,12 +14,13 @@ commands:
 
 Each command prints a verdict for the code: EXACT, OK, SKIP or DIFF. It also
 prints a verdict for the optimiser: the port of the optimiser in the model is
-compared with Rocq's `Genlambda.optimize`. For a term with a cofixpoint, a
-third line (`[translation]`) compares Rocq's code with the code of the
-model's own translation of the unexpanded term (`vm_code_of_term`):
-EXACT, OK, OUTSIDE (outside the fragment of `Translate.v`), KNOWN (the
-documented `whd_all` deviation of the eta-expansion of cofixpoint bodies)
-or DIFF. The results are in
+compared with Rocq's `Genlambda.optimize`. For a term with a cofixpoint, an
+integer literal or a primitive operation, a third line (`[translation]`)
+compares Rocq's code with the code of the model's own translation of the
+quoted term (`vm_code_of_term`, with the table of primitive operations
+filled from Rocq's environment): EXACT, OK, OUTSIDE (outside the fragment
+of `Translate.v`), KNOWN (the documented `whd_all` deviation of the
+eta-expansion of cofixpoint bodies) or DIFF. The results are in
 [../RESULTS.md](../RESULTS.md).
 
 | File | Contents |
@@ -33,3 +34,5 @@ or DIFF. The results are in
 | `Proj.v` | Corpus 7. Primitive projections (`Lproj`, compiled to PROJ) of constructors, of variables and of accumulators. |
 | `BigTags.v` | Corpus 8. An inductive type with 300 non-constant constructors and 6 constant ones (the output of [scripts/gen-bigind.sh](../../../scripts/gen-bigind.sh)). It covers constant blocks built in advance, constructors applied to variables, eta-expanded constructors and matches, around the tags 244, 245, 246 and 299: tags of 245 and more are nested blocks, and a match switches on their field 0. |
 | `CoFix.v` | Corpus 9. Cofixpoints (`Lcofix`), which compile to CLOSURECOFIX, a GRAB of the forced accumulator and the parameters, and the update of the accumulator (MAKEBLOCK 2 7, SETFIELD 2). It covers cofixpoints with and without arguments, mutual and nested ones, free variables, forcing by a match, a coinductive type with primitive projections, bodies that genlambda eta-expands and types that are constants unfolding to products. The last 17 terms are for the test of the model's own translation (the `[translation]` lines): bodies that need the eta-expansion, bodies that Rocq's expansion reduces (`whd_all`: redexes, constants, a match on a constructor, a cast), types with parameters and a type that is a redex. |
+| `Int63.v` | Corpus 10. Primitive integers: literals (`Luint`, a GETGLOBAL of a `uint` relocation) and the 20 binary operations of `PrimOps.prim_op` (`Lprim`, compiled to CHECK<OP>INT63 and the slot of the constant), with literal arguments (also 0, 1, 2^62, 2^63-1, division by zero, shifts by 0, 62, 63, 64 and more, `divs min_int (-1)`), variables and axioms as arguments, partial applications (`expand_prim`), operations in branches, scrutinees, return types, fixpoints, cofixpoints and projections, pre-built blocks holding integers, an alias of a primitive operation and a `Register Inline` constant, and two of the ten other operations (`head0`, `addc`). |
+| `Int63Carry.v` | Corpus 11. The ten other operations on primitive integers: carries (`addc`, `subc`, `addcarryc`, `subcarryc`), pairs (`mulc`, `diveucl`, `diveucl_21`), one argument (`head0`, `tail0`) and three (`diveucl_21`, `addmuldiv`), with literal arguments (corner cases: division by zero, `diveucl_21` overflow, `head0 0`, shifts by 64), variables and axioms (the fallback with APPLY1, APPLY2, APPLY3), partial applications, matches and projections on the results. |

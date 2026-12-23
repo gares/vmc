@@ -136,8 +136,8 @@
       [sw_stk] then [push_ra (popstop_code #|sw_stk|)] otherwise; then
       [interprete sw_code arg sw_env 0]). The VM stack below is empty:
       vconv.ml calls the interpreter from OCaml, never from inside a run.
-      [run3] runs the C loop ([vm_step_full], collections included) to
-      [final] (STOP).
+      [run3] runs the machine with primitive integers ([vm_step_pi],
+      collections included) to [final] (STOP).
     - Fresh variables ([rel_accu], [Vmvalues.val_of_rel k],
       vmvalues.ml:456-463, built by [obj_of_atom], vmvalues.ml:402-408):
       the accumulator [Closure_tag | accumulate | Val_int 2 | atom] whose
@@ -259,7 +259,7 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model ModelCofix.
+From VMC.Repr Require Import Model ModelCofix ModelInt63.
 Local Open Scope Z_scope.
 
 Abbreviation heap := (gmap blk block).
@@ -610,17 +610,20 @@ Definition branch_st (sw : vswitch3) (tc : bool) (ps : Z) (arg : word) (h : heap
   else St (s3_code sw) (ra_words ps ++ s3_stk sw) arg (s3_env sw) 0 h.
 
 (** [interprete] from [σ0] returns [r]; [h1] is the heap at STOP. The
-    machine is the one with cofixpoints ([vm_step_co], Repr/ModelCofix.v):
-    a re-entry may build and force cofixpoints. *)
+    machine is the one with cofixpoints and primitive integers
+    ([vm_step_pi], Repr/ModelInt63.v): a re-entry may build and force
+    cofixpoints, and compute on integers. *)
 Definition run3 (σ0 : state) (h1 : heap) (r : word) : Prop :=
-  ∃ σ1, rtc (vm_step_co (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
+  ∃ σ1, rtc (vm_step_pi (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
     final (sd_prog Sd) σ1 r ∧ st_heap σ1 = h1.
 
 (** A run of the full machine is a run. *)
 Lemma run3_full (σ0 : state) (h1 : heap) (r : word) :
   (∃ σ1, rtc (vm_step_full (sd_prog Sd) (sd_acc Sd) (sd_gdp Sd)) σ0 σ1 ∧
      final (sd_prog Sd) σ1 r ∧ st_heap σ1 = h1) → run3 σ0 h1 r.
-Proof. move=> [σ1 [Hr H]]. exists σ1. split=> //. exact: rtc_vm_step_full_co. Qed.
+Proof.
+  move=> [σ1 [Hr H]]. exists σ1. split=> //. exact: rtc_vm_step_co_pi (rtc_vm_step_full_co _ _ _ _ _ Hr).
+Qed.
 
 (** [vf] applied to the [m > 0] fresh variables [k .. k + m - 1]. *)
 Inductive apply_fresh3 (h : heap) (vf : word) (k m : nat) : heap → word → Prop :=

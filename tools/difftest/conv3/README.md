@@ -235,9 +235,11 @@ The corpus has five parts:
   script only replaces the `Declare ML Module` line.
 - Also from convdiff: `ConstPairs.v` (16 pairs: defined constants, axioms
   and opaque constants, applied or not), `ProjPairs.v` (11 pairs),
-  `CumulPairs.v` (91 pairs), `BigPairs.v` (84 pairs) and `CoFixPairs.v`
+  `CumulPairs.v` (91 pairs), `BigPairs.v` (84 pairs) `CoFixPairs.v`
   (53 pairs: cofixpoints compared, applied, forced by a match or a
-  primitive projection, eta, sorts). They also run unchanged.
+  primitive projection, eta, sorts) and `Int63Pairs.v` (66 pairs:
+  primitive integers, whose operations run in the real interpreter). They
+  also run unchanged.
 - `Conv3Pairs.v` (61 pairs), written for the word-level readers:
   - closures: partial applications built by GRAB (with the code
     `RESTART; GRAB`), closures with an environment, closures of different

@@ -119,6 +119,22 @@ project's `_RocqProject`, `_CoqProject` or `dune-project`, so build the project
 before opening files with it. Steps and `Qed`s are stopped after 180 s
 (`ROCQ_STEP_TIMEOUT`, `ROCQ_QED_TIMEOUT` in `.mcp.json`).
 
+Claude Code starts one process per server name, shared by every agent of the
+session, and a server holds a single proof session whose load path is fixed by
+the first file it opens. Proof agents working in parallel, each in its own git
+worktree, therefore each need a server of their own: the agent types
+`rocq-prover-1` to `rocq-prover-4` ([.claude/agents/](.claude/agents/)) each
+declare one (`rocq-own-1` to `rocq-own-4`), and run at most one at a time per
+type. Their way of working is [.claude/rocq-prover-recipe.md](.claude/rocq-prover-recipe.md).
+From a worktree, which has no `_opam`, `scripts/rocq-mcp.sh` uses the switch of
+the main checkout.
+
+A fresh worktree has no `_build`: seed it from a built checkout of nearby
+sources with `flock <lockfile> scripts/seed-build.sh SOURCE_CHECKOUT` (a
+copy-on-write clone, a second and no disk space on APFS), after which
+`dune build` recompiles only the files that differ instead of the whole
+project.
+
 ### Building and checking
 
 The repository root is both the dune project (Rocq development in `theories/`,
@@ -155,10 +171,10 @@ default alias to `theories/` and `c/`) nor of `scripts/check.sh`.
 
 | Path | What it is |
 |---|---|
-| `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program`, `Optimize.optimize` and, for `scripts/convdiff.sh`, `vm_lambda_of_term`, `ConvFun.conv_closed_fun` and builders of PCUIC environments and matches, to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
-| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml`, `convdiff.ml` and `trdiff.ml` (the model's own translation of cofixpoints and lets, below) and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` (the pair is tested for both conversion problems, CONV and CUMUL) and `VMCConvSummary.` (fails if any pair is `DISAGREE` for either problem) |
-| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, shared relocations, and the terms where `remove_let` yields a let of a variable; `let` in types, nested fixpoints and the bodies of constants, `Pmul` of Stdlib's `setoid_ring`), `Fix.v` (fixpoints), `Consts.v` (global constants, and constants unfolded by genlambda because of `Register Inline`), `Proj.v` (primitive projections), `CoFix.v` (cofixpoints), `BigTags.v` (an inductive type with 300 non-constant and 6 constant constructors: blocks, constructors and matches around the tags 244, 245, 246 and 299) |
-| `tools/difftest/conv/` | Pairs for `scripts/convdiff.sh`: `ConvPairs.v` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types, local definitions; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760), `FixPairs.v`, `ConstPairs.v`, `ProjPairs.v`, `CumulPairs.v` (cumulativity: sorts, codomains, and the positions compared for CONV) and `BigPairs.v` (constructors of tag 245 and more, with constant constructors) and `CoFixPairs.v` (cofixpoints: equal, different bodies, types, indices or blocks, applied, forced by a match or a projection, against their unfolding, eta, sorts) |
+| `tools/difftest/model/` | `Extract.v`: extraction of `Bytegen.compile`, `Emit.to_memory`, `Emit.compile_program`, `Optimize.optimize` and, for `scripts/convdiff.sh`, `vm_lambda_of_term` (with the table of primitive operations, `vm_prim_table`; primitive integers extracted as the kernel's `Uint63.t`), `ConvFun.conv_closed_fun` and builders of PCUIC environments and matches, to one OCaml file, `vmc_model.ml` (dune `rocq.extraction`; only `ExtrOcamlBasic`, so `nat` and `Z` are extracted as inductives and the code computes exactly what the Rocq definitions compute) |
+| `tools/difftest/plugin/` | Rocq plugin `vmc.difftest-plugin` (the dune package `vmc`, declared in [dune-project](dune-project)): the extracted model plus the drivers `vmcdiff.ml`, `convdiff.ml` and `trdiff.ml` (the model's own translation of cofixpoints, lets and primitive integers, below) and the commands `VMCDiff "name" term.`, `VMCDiffOpen n "name" term.` (the first `n` binders of `term` become free variables), `VMCDiffSummary.` (fails if any test is `DIFF`, for the code or for the optimiser), `VMCConv "name" t1 with t2.` (the pair is tested for both conversion problems, CONV and CUMUL) and `VMCConvSummary.` (fails if any pair is `DISAGREE` for either problem) |
+| `tools/difftest/corpus/` | `Tests.v` (well-typed analogues of `theories/Compile/Tests.v`), `TestSuite.v` (terms from `rocq/test-suite/` in the model's fragment), `Types.v` (sorts, inductive types, products, dependent matches and matches returning types), `Lets.v` (`Llet`, `Lval`, β-redexes, the cases of `simplify`/`remove_let`, shared relocations, and the terms where `remove_let` yields a let of a variable; `let` in types, nested fixpoints and the bodies of constants, `Pmul` of Stdlib's `setoid_ring`), `Fix.v` (fixpoints), `Consts.v` (global constants, and constants unfolded by genlambda because of `Register Inline`), `Proj.v` (primitive projections), `CoFix.v` (cofixpoints), `BigTags.v` (an inductive type with 300 non-constant and 6 constant constructors: blocks, constructors and matches around the tags 244, 245, 246 and 299), `Int63.v` (primitive integers: literals and the 20 binary operations, compiled to CHECK<OP>INT63, with literal, variable and axiom arguments, corner cases, partial applications, in matches, fixpoints and blocks), `Int63Carry.v` (the ten other integer operations: carries, pairs, one or three arguments) |
+| `tools/difftest/conv/` | Pairs for `scripts/convdiff.sh`: `ConvPairs.v` (β, ι, stuck matches on variables, η on the fly, products, sorts and universes, inductive types, local definitions; not convertible: constructors, variables, sorts, inductive types, products, branches; ill-typed pairs the VM accepts; out-of-fragment pairs; extended constructor tags, rocq-prover/rocq#22760), `FixPairs.v`, `ConstPairs.v`, `ProjPairs.v`, `CumulPairs.v` (cumulativity: sorts, codomains, and the positions compared for CONV) and `BigPairs.v` (constructors of tag 245 and more, with constant constructors) and `CoFixPairs.v` (cofixpoints: equal, different bodies, types, indices or blocks, applied, forced by a match or a projection, against their unfolding, eta, sorts) and `Int63Pairs.v` (primitive integers: literals against computed literals, corner cases, booleans and comparisons, stuck operations, eta, an alias of an operation, ill-typed pairs of an integer and a constant constructor) and `Int63CarryPairs.v` (the ten other integer operations) |
 | `tools/difftest/upstream/pushaccmany.v` | Plain Rocq file (no plugin) reproducing the Rocq 9.3.0 VM soundness bug the proof found (PUSHACCMANY reading unwritten stack slots; proof of `False` accepted by `rocq c`, rejected by `rocqchk`); upstream issue rocq-prover/rocq#22930, fixed by #22931 (in 9.2.1, 9.3.1 and 9.4, not in 9.3.0); the target, 9.3.1, and so the verified C copy, have the fix (`c/DISCREPANCIES.md`, row 137, a deviation from 9.3.0 only) |
 
 For each term, the real side runs `Vmbytegen.compile` (what `vm_compute`
@@ -170,7 +186,10 @@ translates the lambda term that Rocq compiled (`Vmlambda.lambda_of_constr`,
 after `Genlambda.optimize`) to the model's IR (0-based indices; match return
 types, `Lsort`, `Lind` with an empty universe instance, `Lprod`, `Llet`,
 and `Lval` as the structured constant `sconst` of its pre-built block, read
-back from the OCaml value with tags of 245 and more un-nested) and runs
+back from the OCaml value with tags of 245 and more un-nested, an immediate
+field read as a constructor tag below 2^16 and as an integer above; `Luint`;
+`Lprim` of the 30 integer operations of `PrimOps.prim_op`, with the
+constant genlambda keeps) and runs
 the extracted compiler. The model's `glob_env` is built from the term: the
 relocation table of an inductive type (`ge_rtbl`) is the one of its
 declaration (`mind_reloc_tbl`, as genlambda's case annotation); inductive
@@ -185,7 +204,8 @@ relocation slots their contents; the code of return types is compared like
 the rest. Verdicts: `EXACT` (same words, same relocations), `OK` (same
 listing after the normalisations it lists), `SKIP` (genlambda produced a
 node outside the model's IR, with the deviation it corresponds to: `Lind`
-of a universe-polymorphic inductive type; `Lconst`), `DIFF` (unexplained).
+of a universe-polymorphic inductive type or `Lconst` of a
+universe-polymorphic constant), `DIFF` (unexplained).
 
 Each term is also a test of the optimiser port (`theories/Lambda/Optimize.v`):
 the plugin takes genlambda's lambda term before `Genlambda.optimize`
@@ -203,13 +223,19 @@ wrongly (`tools/difftest/upstream/pushaccmany.v`); Rocq 9.3.1, the target, and
 so the verified C copy, have the upstream fix (rocq-prover/rocq#22931), so the
 proofs cover these terms.
 For each term with a cofixpoint or a `let`, itself or in the body of a
-transparent constant it names, a third verdict (the line
+transparent constant it names, an integer literal or a primitive
+operation, a third verdict (the line
 `[vmcdiff] name [translation]: ...`, `trdiff.ml`) tests the model's own
 translation, which the comparison above does not use (genlambda's term
 has the cofixpoint bodies already eta-expanded by Rocq, its `Llet`s and
-the masks of its constants): the unexpanded term is quoted to PCUIC as for `scripts/convdiff.sh` (`CoFix`
+the masks of its constants, and the primitive operations already
+translated by `lambda_of_prim`): the unexpanded term is quoted to PCUIC as for `scripts/convdiff.sh` (`CoFix`
 to `tCoFix`, each `rarg` the number of products of the type, as
-MetaRocq's quoter sets it), translated by the extracted `vm_code_of_term`
+MetaRocq's quoter sets it; an integer literal to `tPrim`; a constant
+whose body is `Primitive op` to an axiom, as TemplateRocq quotes it,
+entered in the table of primitive operations together with the inductive
+types the kernel registered as `kernel.ind_bool` and `kernel.ind_cmp`),
+translated by the extracted `vm_code_of_term`
 and compiled, and the code is compared with Rocq's: `EXACT`, `OK`,
 `OUTSIDE` (a cofixpoint outside `Translate.cofix_eta_ok`, a construct
 the quoting rejects, or a constant marked `Register Inline`), `KNOWN` (different code, and Rocq's
@@ -221,12 +247,15 @@ summary line for them.
 `-v` prints the raw and normalised listings of both sides for the tests that differ; with the environment variable `VMC_DIFFTEST_LISTING` set, for every test. In a git worktree
 the script uses the main checkout's `_opam/` (run the build with
 `--root` the worktree, as the script does). Current corpus, on the
-switch's Rocq 9.3.1: 358 terms in
-nine files, 357 `EXACT`, 1 `SKIP` (a universe-polymorphic
-`Lind`), 0 `DIFF`; optimiser: 357 same (60 changed by the pass), 1 `SKIP`,
+switch's Rocq 9.3.1: 468 terms in
+eleven files, 467 `EXACT`, 1 `SKIP` (a universe-polymorphic
+`Lind`), 0 `DIFF`; optimiser: 467 same (71 changed by the pass), 1 `SKIP`,
 0 `DIFF`; 9 terms with a `HAZARD` (all in `Lets.v`, 7 with a
 `PUSHACCMANY` that 9.3.0's interpreter executes wrongly); translation of
-cofixpoints and lets: 130 terms, 115 `EXACT`, 9 `OUTSIDE`, 6 `KNOWN`, 0 `DIFF`. Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
+cofixpoints and lets: 130 terms, 115 `EXACT`, 9 `OUTSIDE`, 6 `KNOWN`, 0 `DIFF`;
+translation of primitive integers: `Int63.v` 78 terms, 76 `EXACT`, 1
+`OK`, 1 `OUTSIDE` (a `Register Inline` constant), 0 `DIFF`; `Int63Carry.v`
+31 terms, 31 `EXACT`. Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
 
 ### Differential test of the conversion test (`scripts/convdiff.sh`)
 
@@ -279,15 +308,19 @@ with an extended constructor tag, >= 245, with arguments: Rocq 9.3.0's
 which is in 9.3.1 and which the model mirrors: it no longer occurs since
 the switch runs 9.3.1; also the `Vm.decompose_vfun2` anomaly on a fixpoint
 body without a leading lambda, in 9.3.0 and 9.3.1), `SKIP` (outside the fragment: casts,
-primitive values, universe polymorphism, let-ins in constructor arguments
+floats, strings and arrays, primitive operations outside the 30 of `PrimOps.prim_op`, universe polymorphism, let-ins in constructor arguments
 or indices, cofixpoints outside `Translate.cofix_eta_ok`, e.g. with a type
 that is a constant), `DISAGREE` (unexplained; counted as a failure). Current results
-on the switch's Rocq 9.3.1: 388 pairs in seven files, each for both problems;
+on the switch's Rocq 9.3.1: 388 pairs in the seven files before `Int63Pairs.v`, each for both problems;
 CONV: 386 `AGREE` (182 convertible, 204 not convertible), 1 `KNOWN`
 (`fix_let_before` of `FixPairs.v`, the anomaly), 1 `SKIP`
 (`cofix_const_type` of `CoFixPairs.v`); CUMUL: 386 `AGREE`
 (210 convertible, 176 not convertible), the same `KNOWN` and `SKIP`; 0
-`DISAGREE` (per-file results in
+`DISAGREE`; `Int63Pairs.v` (66 pairs, with the conversion model's
+integer cases): 66 `AGREE` for each problem, among them 4 ill-typed
+pairs of an integer and a constant constructor of the same immediate,
+which `Vconv` and the model both accept (equal immediates);
+`Int63CarryPairs.v` (28 pairs): 28 `AGREE` for each problem (per-file results in
 [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md)).
 
 ### Word-level differential test of the conversion test (`scripts/conv3diff.sh`)
@@ -348,7 +381,7 @@ switch's Rocq (also 9.3.1 at the same pin, threaded code) when it is not built.
 
 | Command | What it does |
 |---|---|
-| `scripts/vmbuild.sh [stock\|hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp\|audit]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py) (`stock`: upstream's, unchanged), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` and the verified files it compiled (`vm_*.c`, `vm_*.h` in `_build`) are `c/src`'s (in the `audit` variant, apart from the lines it adds, which end in `/* VMC audit */`), and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build-931` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`). The variant `audit` is `hybrid-regs` with a check: every instruction that still runs Rocq's own code (`SUBSTINSTANCE`, primitive integers and floats; the cofixpoint instructions `CLOSURECOFIX`, `SETFIELD` and the cofixpoint cases of `MAKESWITCHBLOCK` and `PROJ` are verified) stops the process with `VMC AUDIT: unverified code executed: NAME`. A file that compiles on this build ran only verified handlers |
+| `scripts/vmbuild.sh [stock\|hybrid\|switch\|hybrid-lto\|hybrid-inline\|hybrid-nosync\|hybrid-regs\|hybrid-regs-env\|hybrid-regs-pcsp\|audit]` | Copies `rocq/` (the main checkout's) to `$VMBUILD/rocq-<variant>`, generates its `kernel/byterun` with [tools/vmbuild/gen_hybrid.py](tools/vmbuild/gen_hybrid.py) (`stock`: upstream's, unchanged), then `./configure -release -relocatable -native-compiler no` (as the opam package), `make dunestrap`, `dune build -p rocq-runtime,rocq-core`, `dune install --prefix $VMBUILD/prefix-<variant>`; checks that the build's `rocq_instruct.h`/`rocq_arity.h` and the verified files it compiled (`vm_*.c`, `vm_*.h` in `_build`) are `c/src`'s (in the `audit` variant, apart from the lines it adds, which end in `/* VMC audit */`), and writes the C warnings of the VM's files (`-Wall -Wextra`) to `$VMBUILD/cwarn-<variant>.log`. `VMBUILD` defaults to `../vmc-build-931` next to the main checkout, `JOBS` to half the CPUs; about 15 minutes with 6 jobs (incremental after the first build; a new variant starts from a copy of `rocq-hybrid-nosync`'s, `rocq-hybrid`'s or `rocq-switch`'s `_build`: under a minute from `rocq-hybrid-nosync`'s). Run heavy builds one at a time (other agents: under the shared `flock`). The variant `audit` is `hybrid-regs` with a check: every instruction that still runs Rocq's own code (`SUBSTINSTANCE`, floats, and the `CHECKCAMLCALL*` of arrays and strings; the thirty `CHECK<OP>INT63` of primitive integers (`vm_int63.c`) and the cofixpoint instructions `CLOSURECOFIX`, `SETFIELD` and the cofixpoint cases of `MAKESWITCHBLOCK` and `PROJ` are verified) stops the process with `VMC AUDIT: unverified code executed: NAME`. A file that compiles on this build ran only verified handlers |
 | `scripts/vmtest.sh [vm\|all] [VARIANT...]` | The test-suite files of `rocq/` (9.3.1) on stock Rocq (`$VMBUILD/prefix-stock`, else the switch's) and on the builds ([tools/vmbuild/vmtest.py](tools/vmbuild/vmtest.py)): each installation gets its own copy of `test-suite/` (prerequisites compiled first), every file is compiled as the test-suite's Makefile does (`rocq c -q -R prerequisite TestSuite` + the file's `coq-prog-args`), pass = exit 0 (`failure/`: nonzero), and the outputs are compared (timings and installation paths masked). Set `vm`: `success/vm_*.v`, the files of `success/`, `bugs/`, `bugs-nocoqchk/`, `output/`, `failure/` using `vm_compute`, `vm_cast`, `<:` or `native_compute` (no native compiler: it runs the VM), and `primitive/*/`; set `all`: every file of these directories. Then `tools/difftest/upstream/pushaccmany.v` on each. Results in `$VMBUILD/test/` |
 | `scripts/vmbench.sh [VARIANT...]` | Median of 5 runs (`RUNS`) of the `Time Eval vm_compute` of each [tools/vmbuild/bench/](tools/vmbuild/bench/) file, stock vs builds, same flags ([tools/vmbuild/vmbench.py](tools/vmbuild/vmbench.py)); checks the results are equal. `WORKLOADS="binary church"` runs only the named files |
 | `scripts/vmbench-fourcolor.sh [VARIANT...]` | Times the compilation of the Four Color Theorem on each build (default: `stock switch hybrid-regs`). It needs the package `coq-fourcolor` in the switch: `opam install --switch=. coq-fourcolor` (about 10 minutes; it adds MathComp 2.6 and Hierarchy Builder). The script fetches the package's sources into `$VMBUILD/fourcolor-src` and compiles every file again on each build, against the copy installed in the switch, so the files can be compiled in parallel (`JOBS`, default 4). It reports the median over `RUNS` runs (default 3) of the total CPU time, and of the CPU time of the `job*.v` files, which are the ones that run the VM ([tools/vmbuild/fcbench.py](tools/vmbuild/fcbench.py)). Each build uses its own Corelib (`-coqlib` of the build: `rocq c` runs the `rocqworker` found next to the coqlib, and that program contains the VM) and the switch's other compiled libraries and plugins: this works because the builds differ from the switch's Rocq only in the C code of the VM. `RUNS=1 scripts/vmbench-fourcolor.sh audit` checks that the Four Color Theorem runs only verified handlers: it fails if one file stops |
@@ -451,6 +484,16 @@ the switch's Rocq; `scripts/conv3diff.sh -r hybrid` unchanged (570 pairs,
 1138 `AGREE`, 2 `KNOWN`, 0 `DIFF`); on `audit`, 103 of the 169 files pass and
 the 66 others stop on primitive integers, floats, arrays or strings
 (`CHECK*`) or `SUBSTINSTANCE`, none on a cofixpoint instruction.
+With the 20 `CHECK<OP>INT63` handlers of primitive integers verified
+(`vm_int63.c`, 2026-12-19; `$VMBUILD` = `../vmc-build-int63`): VM set
+169/169 on `hybrid`, outputs equal to stock's; on `audit`, 37 opcodes still
+stop the process (57 before), and 135 of the 169 files pass. Of the 27 files
+of `primitive/uint63/`, the 16 that use only those operations pass; the 11
+others stop on `CHECKADDCINT63`, `CHECKADDCARRYCINT63`, `CHECKSUBCINT63`,
+`CHECKSUBCARRYCINT63`, `CHECKMULCINT63`, `CHECKADDMULDIVINT63`,
+`CHECKDIVEUCLINT63`, `CHECKDIV21INT63`, `CHECKHEAD0INT63` or
+`CHECKTAIL0INT63`. These ten handlers were verified next (`vm_int63.c`,
+2026-12-20): no integer instruction stops `audit` any more.
 
 ### Continuous integration
 
@@ -477,6 +520,8 @@ without a commit; the next run then rebuilds the switch.
 | `papers/gregoire-these-2003.pdf` | B. Grégoire, *Compilation des termes de preuves : un (nouveau) mariage entre Coq et OCaml*, PhD thesis, 2003 (converted from the author's PostScript) |
 | `papers/leroy-zinc-tr117-1990.pdf` | X. Leroy, *The ZINC experiment*, INRIA TR 117, 1990 (scanned, no text layer) |
 | `papers/gregoire-leroy-icfp02-strong-reduction.pdf` | Grégoire and Leroy, *A compiled implementation of strong reduction*, ICFP 2002 |
+| `papers/main_popl.pdf` | Gilbert, Cockx, Sozeau and Tabareau, *Definitional Proof-Irrelevance without K*, POPL 2019 (relevance marks); downloaded by hand from HAL, hal-01859964, which refuses scripted downloads |
+| `papers/2019IMTA0169_Gilbert-Gaetan.pdf` | G. Gilbert, *A type theory with definitional proof-irrelevance*, PhD thesis, IMT Atlantique, 2019 (thesis 2019IMTA0169); downloaded by hand from HAL |
 
 ## Tracking Claude Code prompts and token usage
 

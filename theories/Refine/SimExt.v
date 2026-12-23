@@ -249,7 +249,7 @@ Section sim_ext.
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf; simpl_exec.
       inversion He as [| |? ? ? ? ? ? ?|cp info env' b' c' ws Hb' Hc' Hfs Hnc| |? ? ? ? ? ?|? ? ?
-                      |? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|? ? ?];
+                      |? ? ? ? ? ? ? ? ? ? ?|? ? ? ? ? ?|? ? ?|];
         subst => //=.
       move: Hbe; rw Hb' => -[? ? ? ?]; subst.
       inversion Hfs as [|e2 e3 args2 args3 He2 Hargs]; subst.
@@ -288,11 +288,12 @@ Section sim_ext.
     (* CONSTINT *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hn; simpl_exec => -[<-].
-      same. split => //=. constructor.
+      same. split => //=. apply: repr_val_imm. have := operand_int32 _ prog_int32 _ _ Hn. lia.
     (* PUSHCONSTINT *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw fetch_operand Hn; simpl_exec => -[<-].
-      same. split => //=; by constructor.
+      same. split => //=; first by constructor.
+      apply: repr_val_imm. have := operand_int32 _ prog_int32 _ _ Hn. lia.
   Qed.
 
   (** ** One step, slice and further handlers *)

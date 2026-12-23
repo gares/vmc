@@ -7,16 +7,21 @@
 
     Not copied, because the slice never emits them: [Kclosurecofix]
     (cofixpoints), [Ksubstinstance] (universes), [Ksetfield],
-    [Kbranch] (only emitted for primitives), [Kprim], [Kcamlprim].
+    [Kbranch] (only emitted for primitives), [Kcamlprim].
+    [Kprim] is restricted to the operations on primitive integers of
+    [PrimOps.prim_op]. 
     [Ksequence] is not an instruction here: the compiled program is kept as
     the list of its code segments (main code, then the function codes), see
     Bytegen.v. Structured constants are [Const_b0] (constant
     constructors), [Const_sort] and [Const_ind] (closed sorts and
-    inductive types) and [Const_val] (pre-built blocks). *)
+    inductive types), [Const_val] (pre-built blocks) and [Const_uint]
+    (primitive integers). *)
 
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
+From Corelib Require PrimInt63.
+From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -43,7 +48,8 @@ Inductive structured_constant :=
 | Const_b0 (tag : nat)
 | Const_sort (s : sort)
 | Const_ind (ind : inductive)
-| Const_val (c : sconst).
+| Const_val (c : sconst)
+| Const_uint (i : PrimInt63.int).
 
 (** [Vmbytecodes.instruction], restricted to the slice. The comments are
     those of vmbytecodes.mli. *)
@@ -80,7 +86,9 @@ Inductive instruction :=
 | Kstop
 | Kensurestackcapacity (n : nat)
 | Kproj (n : nat)                         (* index of the projected field *)
-| Kgetglobal (kn : kername)               (* accu = the global data of constant kn *).
+| Kgetglobal (kn : kername)               (* accu = the global data of constant kn *)
+| Kprim (op : prim_op) (kn : kername)     (* CHECK<OP>INT63: the operation on accu and
+                                             sp[0], or the call of constant kn *).
 
 Abbreviation bytecodes := (list instruction).
 
@@ -96,6 +104,7 @@ Definition eqb_reloc_table (t1 t2 : reloc_table) : bool :=
 Fixpoint eqb_sconst (c1 c2 : sconst) : bool :=
   match c1, c2 with
   | SCint t1, SCint t2 => t1 =? t2
+  | SCuint i1, SCuint i2 => PrimInt63.eqb i1 i2
   | SCblock t1 a1, SCblock t2 a2 =>
       (t1 =? t2) &&
       (fix eqs (a1 a2 : list sconst) : bool :=
@@ -114,6 +123,7 @@ Definition eqb_structured_constant (c1 c2 : structured_constant) : bool :=
   | Const_sort s1, Const_sort s2 => eqb s1 s2
   | Const_ind i1, Const_ind i2 => eqb i1 i2
   | Const_val v1, Const_val v2 => eqb_sconst v1 v2
+  | Const_uint i1, Const_uint i2 => PrimInt63.eqb i1 i2
   | _, _ => false
   end.
 

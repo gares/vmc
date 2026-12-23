@@ -46,7 +46,7 @@
       field 1 ([so_const_gd], [Slice.const_gd_ok]). The two sides
       may have different environments [ge]. (The reloc table
       of every switch annotation is the one of its inductive type in
-      [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_rtbl].)
+      [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_annot].)
     - [conv_ready Σ k v]: the L1 value [v] is a value of the fragment the
       L3 model reads (no fixpoint; every stuck match is stuck on an
       accumulator), and every
@@ -71,7 +71,7 @@ From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst.
-From VMC.Machine Require Values Machine.
+From VMC.Machine Require Values Machine PrimInt.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram.
 From VMC.Repr Require Model.
 From VMC.Refine Require Repr.
@@ -81,6 +81,12 @@ From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section Aux.
 (* without stdpp's coercion [Is_true]: ssreflect's [is_true] is the one in use *)
@@ -102,7 +108,44 @@ End Aux.
     tag it reads is [Nat.min tag 245]. *)
 Definition nest_fields (tag : nat) (vs : list value) : list value :=
   if tag <? last_non_constant_constructor_tag then vs
-  else Vint (tag - last_non_constant_constructor_tag) :: vs.
+  else Vint (tag_int (tag - last_non_constant_constructor_tag)) :: vs.
+
+(** ** The reloc table of a match and its branches *)
+
+(** The branches [brs] of a match are those of the reloc table [rt] of
+    its inductive type: genlambda builds one branch per constructor, at
+    its tag, with the arity of the constructor for a constructor with
+    arguments (genlambda.ml:718-735; [Translate.branches_const],
+    [Translate.branches_block]). *)
+Definition rtbl_brs (rt : reloc_table) (brs : lam_branches) : Prop :=
+  forall tag ar, In (tag, ar) rt ->
+    if ar =? 0 then tag < #|constant_branches brs|
+    else 0 < tag /\ exists ids b,
+      nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) /\ #|ids| = ar.
+
+(** The tags and arities of a reloc table fit the VM's 63-bit immediates,
+    in which the annotation of a match holds them ([value_of_reloc_table]):
+    they then read back as themselves ([rtbl_imm_z]). *)
+Definition rtbl_fits (rt : reloc_table) : Prop :=
+  Forall (fun p => (Z.of_nat p.1 < 2 ^ 62 /\ Z.of_nat p.2 < 2 ^ 62)%Z) rt.
+
+(** The compiler's checks on the code of a match ([SimCompile.wf_lam]:
+    the numbers of entries of SWITCH, the operands of PUSHFIELDS) bound
+    the reloc table of its inductive type. *)
+Lemma rtbl_fits_brs rt brs :
+  rtbl_brs rt brs ->
+  (Z.of_nat #|constant_branches brs| < 2 ^ 24)%Z ->
+  (Z.of_nat (S #|nonconstant_branches brs| - last_non_constant_constructor_tag) < 2 ^ 24)%Z ->
+  (forall ids b, In (ids, b) (nonconstant_branches brs) -> (Z.of_nat (S #|ids|) < 2 ^ 31)%Z) ->
+  rtbl_fits rt.
+Proof.
+move=> Hrb Hnc Hnb Har; apply/Forall_forall => -[tag ar] /Hrb /=.
+rw /last_non_constant_constructor_tag in Hnb.
+case: Nat.eqb_spec => [->|_]; first lia.
+move=> [Ht [ids [b [Hb <-]]]].
+have := Har _ _ (nth_error_In _ _ Hb).
+have := nth_error_Some_length Hb; lia.
+Qed.
 
 (** ** L1 readiness of a value for the comparison *)
 
@@ -140,6 +183,7 @@ with atom_ready : nat -> atom -> Prop :=
        exists w, run_switch_ok ρ brs (branch_arg k tag ar) w) ->
     (forall tag ar w, In (tag, ar) (Conv.rtbl Σ ci) ->
        run_switch_ok ρ brs (branch_arg k tag ar) w -> conv_ready (k + ar) w) ->
+    rtbl_brs (Conv.rtbl Σ ci) brs ->
     atom_ready k (Aswitch (Vaccu a args) ci ρ pt brs)
 (** a projection stuck on a ready accumulator: [Zproj] holds an index
     only, nothing is re-entered *)
@@ -154,7 +198,8 @@ Definition switch_ready (k : nat) (ci : case_info) (ρ : env) (pt : lambda) (brs
   (forall tag ar, In (tag, ar) (Conv.rtbl Σ ci) ->
      exists w, run_switch_ok ρ brs (branch_arg k tag ar) w) /\
   (forall tag ar w, In (tag, ar) (Conv.rtbl Σ ci) ->
-     run_switch_ok ρ brs (branch_arg k tag ar) w -> conv_ready (k + ar) w).
+     run_switch_ok ρ brs (branch_arg k tag ar) w -> conv_ready (k + ar) w) /\
+  rtbl_brs (Conv.rtbl Σ ci) brs.
 
 Definition zip_ready (k : nat) (z : zipper) : Prop :=
   match z with
@@ -310,11 +355,13 @@ Definition zip_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (z3 : 
 
 Definition whd_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (d : whd3) (v : value) : Prop :=
   match d with
-  | W3const n => v = Vint (Z.to_nat n) /\ (0 <= n)%Z
+  (* An immediate reads as the L1 immediate of its 63 bits
+     ([Sim.vr_int]): a constant constructor or a primitive integer. *)
+  | W3const n => exists i, v = Vint i /\ n = PrimInt.imm_of_int i
   | W3prod dw cw =>
       exists vd vc, v = Vblock 0 [vd; vc] /\ rreads R sl X h dw vd /\ rreads R sl X h cw vc
   | W3block t fs =>
-      exists tag vs, v = Vblock tag vs /\ 0 < tag /\
+      exists tag vs, v = Vblock tag vs /\ 0 < tag /\ (Z.of_nat tag < 2 ^ 62)%Z /\
         t = Z.of_nat (Nat.min tag last_non_constant_constructor_tag) /\
         Forall2 (rreads R sl X h) fs (nest_fields tag vs)
   | W3fun f => rreads R sl X h f v /\ exists ρ n b, v = Vclos ρ n b
@@ -337,4 +384,17 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (d : w
 Definition rtbl_z (rt : reloc_table) : list (Z * Z) :=
   map (fun p => (Z.of_nat p.1, Z.of_nat p.2)) rt.
 
+(** The table as the immediates of the annotation read. *)
+Definition rtbl_imm (rt : reloc_table) : list (Z * Z) :=
+  map (fun p => (PrimInt.imm_of_int (PrimInt.int_of_nat p.1),
+                 PrimInt.imm_of_int (PrimInt.int_of_nat p.2))) rt.
+
+Lemma rtbl_imm_z rt : rtbl_fits rt -> rtbl_imm rt = rtbl_z rt.
+Proof.
+elim=> [|[t a] rt' /= [Ht Ha] _ IH] //=.
+by rw IH !PrimInt.imm_of_int_nat //; lia.
+Qed.
+
 End Side.
+
+End PrimTable.

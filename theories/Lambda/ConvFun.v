@@ -61,10 +61,16 @@ From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
-From VMC.Spec Require Import ConvEta CumulEta.
+From Stdlib Require Uint63Axioms.
+From VMC.Spec Require Import ConvEta CumulEta PrimOps PrimRed RewRules RewPrim RewMeta RewMetaProved.
 From VMC.Lambda  Require Import Syntax Eval Optimize Ctable Denote OtrInst OptimizeCorrect Conv.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** ** Evaluation with fuel *)
 
@@ -86,7 +92,7 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       | Some vs, Some vf => apply_fun n vf vs
       | _, _ => None
       end
-    | Lint tag => Some (Vint tag)
+    | Lint tag => Some (Vint (tag_int tag))
     | Lmakeblock tag args =>
       match eval_args_fun n ρ args with
       | Some vs => Some (Vblock tag vs)
@@ -94,8 +100,8 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       end
     | Lcase ci pt sc brs =>
       match eval_fun n ρ sc with
-      | Some (Vint tag) =>
-        match nth_error (constant_branches brs) tag with
+      | Some (Vint i) =>
+        match nth_error (constant_branches brs) (int_tag i) with
         | Some b => eval_fun n ρ b
         | None => None
         end
@@ -110,8 +116,8 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       | Some (Vcofix ρc defs i args) =>
         (* the cofixpoint is forced, then the match goes on *)
         match force_fun n (Vcofix ρc defs i args) with
-        | Some (Vint tag) =>
-          match nth_error (constant_branches brs) tag with
+        | Some (Vint i) =>
+          match nth_error (constant_branches brs) (int_tag i) with
           | Some b => eval_fun n ρ b
           | None => None
           end
@@ -159,6 +165,25 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       | Some (BCdefined _ b) => eval_fun n [] b
       | Some BCconstant => Some (Vaccu (Aconst kn) [])
       | _ => None
+      end
+    | Luint i => Some (Vint i)
+    | Lprim kn op args =>
+      match eval_args_fun n ρ args with
+      | Some vs =>
+        match uints_of vs with
+        | Some xs =>
+          match prim_op_eval op xs with
+          | Some r => Some (value_of_prim_res r)
+          | None => None
+          end
+        | None =>
+          if forallb is_imm vs then None
+          else match G kn with
+               | Some BCconstant => Some (Vaccu (Aconst kn) vs)
+               | _ => None
+               end
+        end
+      | None => None
       end
     end
   end
@@ -262,8 +287,8 @@ with force_fun (n : nat) (v : value) {struct n} : option value :=
 (** [Vm.apply_switch]: the dispatch of a match on a constructor value. *)
 Definition run_switch_fun (n : nat) (ρ : env) (brs : lam_branches) (v : value) : option value :=
   match v with
-  | Vint tag =>
-    match nth_error (constant_branches brs) tag with
+  | Vint i =>
+    match nth_error (constant_branches brs) (int_tag i) with
     | Some b => eval_fun n ρ b
     | None => None
     end
@@ -285,7 +310,7 @@ Lemma eval_fun_sound_all n :
 Proof.
   elim: n => [|n [IHe [IHa [IHp IHf]]]]; first by (split; [|split; [|split]]) => ? ? ? /=.
   split; [|split; [|split]].
-  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c|init defs|kn] v /=.
+  - move=> ρ [i|ids b|f args|tag|tag args|ci pt sc brs|s|ind|dom codom|na d b|c|init defs|p c|init defs|kn|ui|kn op args] v /=.
     + by move=> H; constructor.
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] //.
@@ -295,14 +320,14 @@ Proof.
     + case Ea: (eval_args_fun n ρ args) => [vs|] // [<-].
       by constructor; auto.
     + case Es: (eval_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs]|] //.
-      * case Eb: (nth_error _ tag) => [b|] // Hb.
+      * case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
         by econstructor; eauto.
       * case: (Nat.ltb_spec 0 tag) => // Ht.
         case Eb: (nth_error _ (tag - 1)) => [[ids b]|] // Hb.
         by eapply eval_case_block; eauto.
       * by case=> <-; constructor; auto.
       * case Ef: (force_fun n _) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?]|] //.
-        -- case Eb: (nth_error _ tag) => [b|] // Hb.
+        -- case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
            by eapply eval_case_cofix_int; eauto.
         -- case: (Nat.ltb_spec 0 tag) => // Ht.
            case Eb: (nth_error _ (tag - 1)) => [[ids b]|] // Hb.
@@ -327,6 +352,15 @@ Proof.
     + case Eg: (G kn) => [[m b|kn'|]|] //.
       * by move/IHe => H; apply: eval_const Eg H.
       * by case=> <-; apply: eval_const_accu.
+    + by case=> <-; constructor.
+    + case Ea: (eval_args_fun n ρ args) => [vs|] //.
+      case Eu: (uints_of vs) => [xs|].
+      * rw (uints_of_spec _ _ Eu) in Ea.
+        case Er: (prim_op_eval op xs) => [r|] // [<-].
+        by apply: eval_prim Er; apply: IHa.
+      * case: ifP => // Hi.
+        case Eg: (G kn) => [[]|] // [<-].
+        by apply: eval_prim_accu Eg; [apply: IHa | rw Hi].
   - move=> ρ [|l ls] vs /=; first by case=> <-; constructor.
     case El: (eval_fun n ρ l) => [v|] //.
     case Els: (eval_args_fun n ρ ls) => [vs'|] // [<-].
@@ -411,7 +445,7 @@ Lemma run_switch_fun_sound n ρ brs v w :
   run_switch_fun n ρ brs v = Some w -> run_switch G ρ brs v w.
 Proof.
   case: v => [ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?] //=.
-  - case Eb: (nth_error _ tag) => [b|] // Hb.
+  - case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
     by econstructor; eauto using eval_fun_sound.
   - case: (Nat.ltb_spec 0 tag) => // Ht.
     case Eb: (nth_error _ (tag - 1)) => [[ids b]|] // Hb.
@@ -527,7 +561,7 @@ with conv_whd_fun (n : nat) (pb : conv_pb) (k : nat) (v1 v2 : value) {struct n} 
       else if (t1 =? t2) && (#|vs1| =? #|vs2|) then conv_args_fun n k vs1 vs2
       else Some false
     | Vclos _ _ _, Vclos _ _ _ => conv_fun_fun n Conv k v1 v2
-    | Vint t1, Vint t2 => Some (t1 =? t2)
+    | Vint i1, Vint i2 => Some (PrimInt63.eqb i1 i2)
     | Vaccu a1 args1, Vaccu a2 args2 =>
       let '(h1, stk1) := whd_accu a1 args1 [] in
       let '(h2, stk2) := whd_accu a2 args2 [] in
@@ -762,7 +796,9 @@ Proof.
     case: v1 Heta => [ρ1 n1 b1|t1|t1 vs1|a1 args1|ρ1 d1 i1 fa1|ρ1 d1 i1 fa1];
       case: v2 => [ρ2 n2 b2|t2|t2 vs2|a2 args2|ρ2 d2 i2 fa2|ρ2 d2 i2 fa2] //= Heta; try exact: (Heta isT).
     + by move/IHf => H; constructor.
-    + by case: (Nat.eqb_spec t1 t2) => // <- _; constructor.
+    + (* [Int.equal] on the immediates, the primitive equality of the
+         kernel on 63-bit integers *)
+      by case=> /Uint63Axioms.eqb_correct <-; constructor.
     + clear Heta; case: (Nat.eqb_spec t1 0) => [->|Ht1]; case: (Nat.eqb_spec t2 0) => [->|Ht2] //=.
       * case: vs1 => [|vd1 [|vc1 []]] //; case: vs2 => [|vd2 [|vc2 []]] //.
         by case/seq_true => /IHv H1 /IHf H2; constructor.
@@ -888,16 +924,21 @@ Qed.
 
 (** Hence, with [Conv.conv_term_sound]: a [Some true] of the executable
     test on the code of two closed terms that the VM may compare
-    ([vm_inv]) implies [pbη pb]: [=η] for [Conv], [≤η] for [Cumul]. *)
+    ([vm_inv]) implies [pbηp pb]: [=ηp] for [Conv], [≤ηp] for [Cumul]
+    (conversion extended with the primitive operations, Spec/PrimRed.v). *)
 Corollary conv_term_fun_sound {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ)
     (R : context -> term -> term -> Prop) (HR : vm_inv Σ R)
     (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok Σ)
+    (HPT : prim_table_wf Σ) {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}
+    {CB : ctors_bounded Σ}
     (sort_cmpb : conv_pb -> sort -> sort -> bool) pb fuel t1 t2 l1 l2 :
   (forall pb s1 s2, sort_cmpb pb s1 s2 -> compare_sort Σ pb s1 s2) ->
   vm_lambda_of_term Σ (ccode Σ) t1 = Some l1 -> vm_lambda_of_term Σ (ccode Σ) t2 = Some l2 ->
   R [] t1 t2 -> conv_closed_fun Σ (ccode Σ) sort_cmpb pb fuel l1 l2 = Some true ->
-  ∥ pbη pb Σ [] t1 t2 ∥.
+  ∥ pbηp pb Σ [] t1 t2 ∥.
 Proof.
   move=> Hs E1 E2 HR12 /(conv_closed_fun_sound _ _ _ _ _ _ Hs) [v1 [v2 [H1 [H2 H]]]].
-  exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk pb [] t1 t2 l1 l2 v1 v2).
+  exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk HPT pb [] t1 t2 l1 l2 v1 v2).
 Qed.
+
+End PrimTable.

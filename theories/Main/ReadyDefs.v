@@ -46,6 +46,12 @@ From VMC.Main Require Import ReentrySwitch.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** ** Stuck matches are stuck on accumulators
 
@@ -205,6 +211,9 @@ apply: eval_ok_all_mut.
 - by move=> ρ p c a args _ IHc H /= Hc; rw andbT; exact: IHc H Hc.
 - by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG _ _ _ Hg).
 - by move=> *.
+- by move=> *.
+- by move=> ρ kn op args xs [i|[]|[]|[]|[]] *.
+- by move=> ρ kn op args vs _ IHa _ _ H /= /andP [_ Ha]; exact: IHa H Ha.
 - by move=> ρ init defs H /= Hd; rw H Hd andbT /=; case: nth_error.
 - move=> ρ ci pt sc brs ρc defs i args tag b v _ IHsc _ IHf Hnth _ IHb H
     /= /andP [/andP [/andP [_ Hsc] Hcs] _].
@@ -277,7 +286,7 @@ Lemma run_switch_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> con
     ρ brs a v :
   run_switch_ok G ρ brs a v -> forallb swok ρ -> consts_brs brs -> swok a -> swok v.
 Proof.
-move=> Hrs Hρ Hcb; move: Hcb; rw /ReadyDefs.consts_brs => /andP [Hcs Hbs]; move: Hrs.
+move=> Hrs Hρ Hcb; move: Hcb; rw /consts_brs => /andP [Hcs Hbs]; move: Hrs.
 case=> [tag b v' Hb He|tag vs ids b v' _ Hb _ He] Ha.
 - exact: (eval_ok_swok HG).1 _ _ _ He Hρ (nth_error_forallb Hb Hcs).
 - apply: (eval_ok_swok HG).1 _ _ _ He _ (nth_error_forallb Hb Hbs).
@@ -291,7 +300,7 @@ End Swok.
 Definition switch_safe (G : ctable) (sl : nat -> Prop) (ρ : env) (brs : lam_branches) (a : value)
     : Prop :=
   match a with
-  | Vint tag => exists b, nth_error (constant_branches brs) tag = Some b /\ ~ wrong G sl ρ b
+  | Vint n => exists b, nth_error (constant_branches brs) (int_tag n) = Some b /\ ~ wrong G sl ρ b
   | Vblock tag vs =>
       0 < tag /\ exists ids b, nth_error (nonconstant_branches brs) (tag - 1) = Some (ids, b) /\
         #|ids| = #|vs| /\ ~ wrong G sl (List.rev vs ++ ρ) b
@@ -315,7 +324,7 @@ Definition slots_ok (sl : nat -> Prop) (Ξ : context) : Prop :=
 
 (** [v] denotes at depth [K] a term well typed in a context of length [K]. *)
 Definition typed_at (sl : nat -> Prop) (K : nat) (v : value) : Prop :=
-  exists Ξ t, #|Ξ| = K /\ den Σ K v t /\ welltyped Σ Ξ t /\ slots_ok sl Ξ.
+  exists Ξ t, #|Ξ| = K /\ den Σ K v t /\ welltyped_x Σ Ξ t /\ slots_ok sl Ξ.
 
 (** The closure [Vclos ρ n b] applied to [n] fresh variables runs code for
     a term well typed in a context of length [K + n]. *)
@@ -323,7 +332,7 @@ Definition clos_typed (sl : nat -> Prop) (K : nat) (ρ : env) (n : nat) (b : lam
   0 < n /\ forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL (n + #|ρ|) b /\
   consts_ok (ccode Σ) b /\
   exists Ξ σ t, #|Ξ| = K + n /\ Forall2 (den Σ (K + n)) (List.rev (fresh K n) ++ ρ) σ /\
-    otr Σ t b /\ welltyped Σ Ξ (subst σ 0 t) /\ slots_ok sl (skipn n Ξ).
+    otr Σ t b /\ welltyped_x Σ Ξ (subst σ 0 t) /\ slots_ok sl (skipn n Ξ).
 
 (** [ρ], [pt], [brs] are the environment, the return-type code and the
     branches of a well-typed match ([Denote.da_switch]). *)
@@ -338,7 +347,7 @@ Definition sw_typed (sl : nat -> Prop) (K : nat) (ci : case_info) (ρ : env) (pt
     Forall2 (fun br lb => otr Σ (bbody br) lb) tbrs lbs /\
     lambda_of_branches (ind_ctors oib) tbrs (map Some lbs) = Some (cs, bs) /\
     pt = mkLlam ns lt /\ brs = mk_lam_branches cs bs /\
-    welltyped Σ Ξ
+    welltyped_x Σ Ξ
       (tCase ci (map_predicate_k id (subst σ) 0 p) c (map_branches_k (subst σ) id 0 tbrs)) /\
     slots_ok sl Ξ.
 
@@ -394,3 +403,5 @@ with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
 | ard_const kn : aready sl K (Aconst kn).
 
 End Ready.
+
+End PrimTable.

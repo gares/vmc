@@ -4,30 +4,36 @@
     TypesApplicable.v to two types with variables: on each side, the C loop
     starts from the memory state [mem1.2] (or [mem2.2])
     that the loader builds, and returns ([ran1], [ran2]). This file proves
-    that the precondition of the loop, [LoopCofix.vm_safe_co], holds of
+    that the precondition of the loop, [ModelInt63.vm_safe_pi], holds of
     these same states ([safe1], [safe2]), for any initial stack capacity of
     at least 256 words, the number that [rocq_interprete] makes free before
     it calls the loop. The checks of the code are computed
     ([ProgCheck.code_check]), and so are those of the linker and of the
     loader ([link1], [load1], shared with [ran1]).
 
-    One hypothesis is left, [wf Σ], which these files have too: the
-    typing of the terms follows from it.
+    Two hypotheses are left, which these files have too: [wf Σ], from
+    which the typing of the terms follows, and [rew_guard prim_rules].
 
     This is about the calls on the two terms. The calls that the conversion
     test makes when it applies a closure or runs a branch are not covered. *)
 
+(* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
+Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
 From VMC.Compile Require Import Emit FastEmit.
-From VMC.Repr Require Import LoopCofix.
+From VMC.Repr Require Import ModelInt63.
 From VMC.Refine Require Import ProgCheck.
 From VMC.Main Require Import VmSafe.
 From VMC.Test Require TopApplicable TypesApplicable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Spec Require Import PrimRed RewRules RewPrim RewMeta.
+From VMC.Spec Require Import RewMetaSRAll.
+Set Warnings "already-declared-rewrite-hint-db".
 
 #[local] Existing Instance default_checker_flags.
+#[local] Existing Instance no_prims.
 Local Open Scope nat_scope.
 
 (** The normaliser of the [ring] tactic, and [true]. *)
@@ -40,22 +46,26 @@ Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 Lemma code2 : code_check (pg_code P2) (pg_globals P2) = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Theorem safe1 : wf Σ ->
-  forall cap, 256 <= cap -> vm_safe_co (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
+Theorem safe1 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
 Proof.
-move=> wfΣ; have [σ1 [r [m [Hran _]]]] := ran1.
-refine (vm_safe_check Σ wfΣ masks cs ids [] 0 ge1 P1 ring_term bool_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+have [σ1 [r [m [Hran _]]]] := ran1.
+refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids [] 0 ge1 P1 ring_term bool_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2
   σ1 r (ring_typed wfΣ) eq_refl _ link1 load1 _ _ code1 Hran).
 - exact: compile_program_fast_ok.
 - exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ true).
 Qed.
 
-Theorem safe2 : wf Σ ->
-  forall cap, 256 <= cap -> vm_safe_co (pg_code P2) (accumulate_pos P2) mem2.1 cap mem2.2.
+Theorem safe2 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code P2) (accumulate_pos P2) mem2.1 cap mem2.2.
 Proof.
-move=> wfΣ; have [σ1 [r [m [Hran _]]]] := ran2.
-refine (vm_safe_check Σ wfΣ masks cs ids [] 0 ge2 P2 true_term bool_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+have [σ1 [r [m [Hran _]]]] := ran2.
+refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids [] 0 ge2 P2 true_term bool_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2
   σ1 r (true_typed wfΣ) eq_refl _ link2 load2 _ _ code2 Hran).
 - exact: compile_program_fast_ok.
 - exact: surjective_pairing.
@@ -74,22 +84,24 @@ Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 Lemma code2 : code_check (pg_code P2) (pg_globals P2) = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Theorem safe1 : wf Σ ->
-  forall cap, 256 <= cap -> vm_safe_co (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
+Theorem safe1 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
 Proof.
-move=> wfΣ.
-refine (vm_safe_check Σ wfΣ masks cs ids [] M ge1 P1 f_term fun_type lam1 tab vals1 200 fuel M mem1.1 mem1.2
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids [] M ge1 P1 f_term fun_type lam1 tab vals1 200 fuel M mem1.1 mem1.2
   fin1 _ (f_typed wfΣ) eq_refl _ link1 load1 _ _ code1 ran1).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ mem1).
 - vm_cast_no_check (@eq_refl _ true).
 Qed.
 
-Theorem safe2 : wf Σ ->
-  forall cap, 256 <= cap -> vm_safe_co (pg_code P2) (accumulate_pos P2) mem2.1 cap mem2.2.
+Theorem safe2 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code P2) (accumulate_pos P2) mem2.1 cap mem2.2.
 Proof.
-move=> wfΣ.
-refine (vm_safe_check Σ wfΣ masks cs ids [] M ge2 P2 g_term fun_type lam2 tab vals2 200 fuel M mem2.1 mem2.2
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids [] M ge2 P2 g_term fun_type lam2 tab vals2 200 fuel M mem2.1 mem2.2
   fin2 _ (g_typed wfΣ) eq_refl _ link2 load2 _ _ code2 ran2).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ mem2).
@@ -108,22 +120,26 @@ Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 Lemma code2 : code_check (pg_code P2) (pg_globals P2) = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Theorem safe1 : wf Σ ->
-  forall cap, 256 <= cap -> vm_safe_co (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
+Theorem safe1 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
 Proof.
-move=> wfΣ; have [σ1 [r [m [Hran _]]]] := ran1.
-refine (vm_safe_check Σ wfΣ masks cs ids [] 0 ge1 P1 cf_term bool_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+have [σ1 [r [m [Hran _]]]] := ran1.
+refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids [] 0 ge1 P1 cf_term bool_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2
   σ1 r (cf_typed wfΣ) eq_refl _ link1 load1 _ _ code1 Hran).
 - exact: compile_program_fast_ok.
 - exact: surjective_pairing.
 - vm_cast_no_check (@eq_refl _ true).
 Qed.
 
-Theorem safe2 : wf Σ ->
-  forall cap, 256 <= cap -> vm_safe_co (pg_code P2) (accumulate_pos P2) mem2.1 cap mem2.2.
+Theorem safe2 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code P2) (accumulate_pos P2) mem2.1 cap mem2.2.
 Proof.
-move=> wfΣ; have [σ1 [r [m [Hran _]]]] := ran2.
-refine (vm_safe_check Σ wfΣ masks cs ids [] 0 ge2 P2 true_term bool_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+have [σ1 [r [m [Hran _]]]] := ran2.
+refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids [] 0 ge2 P2 true_term bool_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2
   σ1 r (true_typed wfΣ) eq_refl _ link2 load2 _ _ code2 Hran).
 - exact: compile_program_fast_ok.
 - exact: surjective_pairing.
@@ -143,11 +159,12 @@ Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 Lemma code2 : code_check (pg_code P2) (pg_globals P2) = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
-Theorem safe1 : wf Σ ->
-  forall cap, 256 <= cap -> vm_safe_co (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
+Theorem safe1 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
 Proof.
-move=> wfΣ.
-refine (vm_safe_check_open Σ wfΣ masks cs ids ss M ge1 P1 Γ t1 (tSort s_types) lam1 tab vals1 200 fuel M env1
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+refine (vm_safe_check_open Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids ss M ge1 P1 Γ t1 (tSort s_types) lam1 tab vals1 200 fuel M env1
   mem1.1 mem1.2 fin1 _ (t1_typed wfΣ) eq_refl _ link1 fv1 _ load1 _ _ code1 ran1).
 - exact: compile_program_fast_ok.
 - by [].
@@ -155,11 +172,12 @@ refine (vm_safe_check_open Σ wfΣ masks cs ids ss M ge1 P1 Γ t1 (tSort s_types
 - vm_cast_no_check (@eq_refl _ true).
 Qed.
 
-Theorem safe2 : wf Σ ->
-  forall cap, 256 <= cap -> vm_safe_co (pg_code P2) (accumulate_pos P2) mem2.1 cap mem2.2.
+Theorem safe2 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code P2) (accumulate_pos P2) mem2.1 cap mem2.2.
 Proof.
-move=> wfΣ.
-refine (vm_safe_check_open Σ wfΣ masks cs ids ss M ge2 P2 Γ t2 (tSort s_types) lam2 tab vals2 200 fuel M env2
+move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+refine (vm_safe_check_open Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids ss M ge2 P2 Γ t2 (tSort s_types) lam2 tab vals2 200 fuel M env2
   mem2.1 mem2.2 fin2 _ (t2_typed wfΣ) eq_refl _ link2 fv2 _ load2 _ _ code2 ran2).
 - exact: compile_program_fast_ok.
 - by [].

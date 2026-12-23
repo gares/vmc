@@ -13,8 +13,28 @@
       mask of its compiled body marks unused are replaced by the dummy
       [Lint 0], untranslated ([mask_args]). Constants marked
       [Register Inline] ([const_inline_code]), which genlambda unfolds,
-      do not exist in MetaRocq's environments; primitive constants are out
-      of the fragment.
+      do not exist in MetaRocq's environments.
+    - A constant of the table of primitive operations
+      ([PrimRed.prim_table], an implicit argument of the translation: the
+      [Primitive op] bodies that genlambda reads, which MetaRocq's
+      environments do not have) is translated as genlambda's
+      [lambda_of_prim] (genlambda.ml:566-586): with exactly
+      [prim_arity op] arguments, [Lprim kn op args]; with more, [Lprim] on
+      the first ones applied to the others; with fewer (or none), the
+      eta-expansion [expand_prim] ([Llam] over [Lprim] of the
+      variables) applied to them. genlambda tests [Primitive] after
+      [get_alias]; the port tests the table first, which is the same under
+      [PrimRed.prim_table_wf]: a primitive constant has no body, so it is
+      [BCconstant] and [get_alias] returns it itself, and no alias leads to
+      a primitive constant, since [Vmbytegen.compile_constant_body]
+      compiles a body that names one instead of making it an alias
+      (vmbytegen.ml:993-1000, [Ctable.compile_constant_body]): e.g.
+      [Definition myadd := add] is a defined constant whose code is the
+      eta-expansion of [add]. The universe instance
+      must be empty, as for the other constants.
+    - An integer literal [tPrim (primInt; primIntModel i)] is
+      [Luint i] (genlambda.ml:760); the other primitive values are out of
+      the fragment ([None]).
 
     Known gaps and deviations:
     - The IR produced here is genlambda's before its pre-built values
@@ -100,7 +120,9 @@
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive.
+From Corelib Require Import PrimInt63.
+From VMC.Spec Require Import PrimOps PrimRed.
 From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -142,8 +164,31 @@ Fixpoint opt_list {A} (l : list (option A)) : option (list A) :=
 Definition is_assumption_context (Γ : context) : bool :=
   forallb (fun d => match decl_body d with None => true | Some _ => false end) Γ.
 
+(** ** Primitive operations ([Genlambda.lambda_of_prim]) *)
+
+(** [Genlambda.expand_prim]: the eta-expansion of a primitive operation
+    of arity [arity]. *)
+Definition expand_prim (kn : kername) (op : prim_op) (arity : nat) : lambda :=
+  Llam (repeat anonR arity) (Lprim kn op (Lrels arity)).
+
+(** [Genlambda.lambda_of_prim], on the translated arguments. *)
+Definition lambda_of_prim (kn : kername) (op : prim_op) (args : list lambda) : lambda :=
+  let arity := prim_arity op in
+  match Nat.compare #|args| arity with
+  | Eq => Lprim kn op args
+  | Gt => mkLapp (Lprim kn op (firstn arity args)) (skipn arity args)
+  | Lt => mkLapp (expand_prim kn op arity) args
+  end.
+
+(** The integer of an integer literal. *)
+Definition prim_int_of (p : prim_val term) : option int :=
+  match p.π2 with
+  | primIntModel i => Some i
+  | _ => None
+  end.
+
 Section Translation.
-Context (Σ : global_env) (CT : ctable).
+Context `{PT : prim_table} (Σ : global_env) (CT : ctable).
 
 (** [Genlambda.makeblock], without the inductive type and the [Lval]
     optimisation: [nparams] parameters are still expected, [args]
@@ -251,6 +296,9 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
     : option lambda :=
   match u with
   | [] =>
+    match pt_op kn with
+    | Some op => option_map (lambda_of_prim kn op) (opt_list largs)
+    | None =>
     match get_alias #|declarations Σ| kn with
     | Some (kn', mask) =>
       match opt_list (mask_args mask largs) with
@@ -258,6 +306,7 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
       | None => None
       end
     | None => None
+    end
     end
   | _ => None
   end.
@@ -454,6 +503,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
     | Some defs => Some (Lcofix i defs)
     | None => None
     end
+  | tPrim p => option_map Luint (prim_int_of p)
   | _ => None
   end.
 
@@ -462,7 +512,7 @@ End Translation.
 (** ** Unfolding lemmas *)
 
 Section Unfold.
-Context (Σ : global_env) (CT : ctable).
+Context `{PT : prim_table} (Σ : global_env) (CT : ctable).
 Local Abbreviation lot := (lambda_of_term Σ CT).
 
 (** The spine traversal of [lambda_of_term], as a top-level function. *)
@@ -500,18 +550,7 @@ Lemma lot_tFix mfix i :
   | Some defs => Some (Lfix i defs)
   | None => None
   end.
-Proof.
-  rw /=; suff -> : (fix go (ds : list (def term)) : option (list lfixdef) :=
-      match ds with
-      | [] => Some []
-      | d :: ds =>
-        match lot (dtype d), lot (dbody d), go ds with
-        | Some lt, Some lb, Some lds => Some (mk_lfixdef (rarg d) lt lb :: lds)
-        | _, _, _ => None
-        end
-      end) mfix = lambda_of_fixdefs mfix by [].
-  by elim: mfix => //= d ds ->.
-Qed.
+Proof. by []. Qed.
 
 (** The translation of the body of a cofixpoint ([cofix_body_gen] on
     the translation). *)
@@ -537,19 +576,7 @@ Lemma lot_tCoFix mfix i :
   | Some defs => Some (Lcofix i defs)
   | None => None
   end.
-Proof.
-  rw /=; suff -> : (fix go (ds : list (def term)) : option (list (lambda * lambda)) :=
-      match ds with
-      | [] => Some []
-      | d :: ds =>
-        match lot (dtype d), lambda_of_cofix_body (dbody d) (dtype d), go ds with
-        | Some lt, Some lb, Some lds =>
-            if cofix_eta_ok d then Some ((lt, lb) :: lds) else None
-        | _, _, _ => None
-        end
-      end) mfix = lambda_of_cofixdefs mfix by [].
-  by elim: mfix => //= d ds ->.
-Qed.
+Proof. by []. Qed.
 
 Lemma lot_tCase ci p c brs :
   lot (tCase ci p c brs) =
@@ -637,7 +664,7 @@ Proof.
 Qed.
 
 Section Spec.
-Context (Σ : global_env) (CT : ctable).
+Context `{PT : prim_table} (Σ : global_env) (CT : ctable).
 Local Abbreviation lot := (lambda_of_term Σ CT).
 
 (** [ctor_info Σ ind c mib oib cdecl tag]: constructor [c] of [ind] is
@@ -705,7 +732,13 @@ Inductive lot_spec : term -> lambda -> Prop :=
 | ls_cofix mfix i defs :
     lambda_of_cofixdefs Σ CT mfix = Some defs ->
     lot_spec (tCoFix mfix i) (Lcofix i defs)
+| ls_uint i : lot_spec (tInt i) (Luint i)
+| ls_prim kn op args las :
+    pt_op kn = Some op ->
+    Forall2 (fun a l => lot a = Some l) args las ->
+    lot_spec (mkApps (tConst kn []) args) (lambda_of_prim kn op las)
 | ls_const kn args kn' mask las :
+    pt_op kn = None ->
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
     opt_list (mask_args mask (map lot args)) = Some las ->
     lot_spec (mkApps (tConst kn []) args) (mkLapp (Lconst kn') las).
@@ -774,8 +807,10 @@ Proof.
       case Ed: (lot d) => [ld|] //; case Eb: (lot b) => [lb|] // [<-].
       exact: ls_letin.
     + move=> kn [|? ?] _ //=.
-      case E: (get_alias _ _ _) => [[kn' mask]|] // [<-].
-      exact: (ls_const _ [] _ _ [] E).
+      case Ep: (pt_op kn) => [op|].
+      * by case=> <-; apply: (ls_prim _ _ [] []).
+      * case E: (get_alias _ _ _) => [[kn' mask]|] // [<-].
+        exact: (ls_const _ [] _ _ [] Ep E).
     + by move=> ind [|? ?] _ //= [<-]; constructor.
     + by move=> ind c u _; exact: (lot_construct_spec _ _ _ []).
     + move=> ci p c brs _; rw (lot_tCase _ _ ci p c brs).
@@ -793,10 +828,15 @@ Proof.
     + move=> mfix i _; rw lot_tCoFix.
       case E: (lambda_of_cofixdefs _ _ _) => [defs|] // [<-].
       exact: ls_cofix.
+    + move=> [tg m] _ /=; rw /prim_int_of /=.
+      by case: m => //= i [<-]; exact: ls_uint.
   - case Hk: (isConst h).
-      case: h Hh Hk => // kn u _ _; rw lot_mkApps_const /lambda_of_const.
-      case: u => // ; case E: (get_alias _ _ _) => [[kn' mask]|] //.
-      by case E': (opt_list _) => // [las] [<-]; exact: ls_const E E'.
+    { case: h Hh Hk => // kn u _ _; rw lot_mkApps_const /lambda_of_const.
+      case: u => //; case Ep: (pt_op kn) => [op|].
+      * case E: (opt_list _) => [las|] // [<-].
+        by apply: ls_prim => //; apply: opt_list_map_Forall2.
+      * case E: (get_alias _ _ _) => [[kn' mask]|] //.
+        by case E': (opt_list _) => // [las] [<-]; exact: ls_const Ep E E'. }
     case Hc: (isConstruct h).
     + case: h Hh Hc Hk => // ind c u _ _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.

@@ -2,7 +2,8 @@
 
     A port of rocq/kernel/vmbytegen.ml on the lambda IR
     ([Lrel], [Llam], [Lapp], [Lint], [Lmakeblock], [Lcase], [Lsort],
-    [Lind], [Lprod], [Llet], [Lval], [Lfix], [Lproj], [Lconst],
+    [Lind], [Lprod], [Llet], [Lval], [Lfix], [Lproj], [Lconst], [Luint],
+    [Lprim],
     theories/Lambda/Syntax.v). Each
     definition names the OCaml function it
     mirrors; the code follows the OCaml one statement by statement.
@@ -509,6 +510,12 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
   | Lsort s => compile_structured_constant (Const_sort s) sz cont
 
   | Lval v => compile_structured_constant (Const_val v) sz cont
+
+  | Luint i => compile_structured_constant (Const_uint i) sz cont
+
+  | Lprim kn op args =>
+      (* the operations of [PrimOps.prim_op] are not [caml_prim]s *)
+      comp_args (fun a sz cont => compile_lam cenv a sz cont) args sz (Kprim op kn :: cont)
 
   | Lconst kn =>
       (* [compile_constant] with no argument, i.e. [compile_get_global]

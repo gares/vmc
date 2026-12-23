@@ -10,3 +10,4 @@
 -Q _build/default/c/src/proofs/vm_cofix vmc.c.src.vm_cofix
 -Q _build/default/c/src/proofs/vm_force vmc.c.src.vm_force
 -Q _build/default/c/src/proofs/vm_loop vmc.c.src.vm_loop
+-Q _build/default/c/src/proofs/vm_int63 vmc.c.src.vm_int63

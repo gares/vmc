@@ -26,11 +26,14 @@
     part shows that the environments of [Fix] and [FourColor] are rejected
     as they are quoted, without [SetUniv.set_levels]. *)
 
+(* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
+Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Template Require Import All ReflectAst.
 From MetaRocq.Utils Require Import utils.
 From VMC.Test Require Import SetUniv TopApplicable.
 From VMC.Test Require TypesApplicable.
 From Stdlib Require Import List ssreflect.
+Set Warnings "already-declared-rewrite-hint-db".
 Import ListNotations MonadNotation.
 
 (** The body of the constants without a body. No theorem uses it. *)

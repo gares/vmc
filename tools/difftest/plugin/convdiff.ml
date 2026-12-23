@@ -69,6 +69,8 @@ type qctx = {
   mutable minds : (Names.MutInd.t * M.kername) list;   (* inductive blocks met *)
   mutable qconsts : (Names.Constant.t * M.kername * M.term0 option) list;
     (* constants met, oldest first: a body names only older constants *)
+  mutable qprims : (M.kername * M.prim_op) list;
+    (* the primitive operations among them ([Primitive op] bodies) *)
 }
 
 let kername_of (mind : Names.MutInd.t) : M.kername =
@@ -110,8 +112,11 @@ let model_env q : M.PCUICEnvironment.global_env_ext =
 
 (* A constant is named by its kernel name; its body (if transparent and
    monomorphic) is quoted when the constant is first met, so that the
-   constants it names come before it. Polymorphic, primitive and symbol
-   constants are outside the model. *)
+   constants it names come before it. A primitive operation
+   ([Primitive op], one of the 30 of [PrimOps.prim_op]) is quoted as
+   TemplateRocq quotes it, an axiom (no body), and entered in the table of
+   primitive operations ([prim_table]). Polymorphic and symbol constants,
+   and the other primitive operations, are outside the model. *)
 let cofix_rarg (ty : Constr.t) : int =
   Context.Rel.nhyps (fst (Term.decompose_prod_decls ty))
 
@@ -126,7 +131,11 @@ let rec register_const q (c : Names.Constant.t) : M.kername =
     let body = match cb.const_body with
       | Def b -> Some (quote q b)
       | Undef _ | OpaqueDef _ -> None
-      | Primitive _ -> raise (Outside "primitive constant")
+      | Primitive op ->
+        let mop = Vmcdiff.model_prim_op op in
+        let kn = (M.MPfile [], bytestring (Names.Constant.to_string c)) in
+        q.qprims <- q.qprims @ [kn, mop];
+        None
       | Symbol _ -> raise (Outside "symbol") in
     let kn = (M.MPfile [], bytestring (constant_string c)) in
     q.qconsts <- q.qconsts @ [c, kn, body];
@@ -175,7 +184,43 @@ and quote q (c : Constr.t) : M.term0 =
     M.TCoFix (List.init (Array.length tys) (fun j ->
         { M.dname = anon; M.dtype = quote q tys.(j); M.dbody = quote q bds.(j);
           M.rarg = nat_of_int (cofix_rarg tys.(j)) }), nat_of_int i)
-  | Int _ | Float _ | String _ | Array _ -> raise (Outside "primitive value")
+  | Int i -> M.TPrim (M.ExistT (M.PrimInt, M.PrimIntModel i))
+  | Float _ | String _ | Array _ -> raise (Outside "primitive value (float, string or array)")
+
+(* The table of primitive operations ([PrimRed.prim_table]), filled from
+   Rocq's environment: the constants met whose body is [Primitive op]
+   ([qprims]), the inductive types the kernel registered for the results
+   of the comparisons, carries and pairs ([Retroknowledge.retro_bool],
+   [retro_cmp], [retro_carry], [retro_pair]: [Register ... as
+   kernel.ind_bool], [kernel.ind_cmp], [kernel.ind_carry],
+   [kernel.ind_pair]) and the type of the integers ([retro_int63], named
+   as [register_const] names constants). When one of these is not
+   registered, its slot holds a dummy name that no term names. *)
+let prim_table q : M.prim_table =
+  let rk = Environ.retroknowledge q.vctx.env in
+  let dummy = { M.inductive_mind = (M.MPfile [], M.String.EmptyString); M.inductive_ind = M.O } in
+  let reg = function Some ((ind, _) : Names.constructor) -> model_inductive q ind | None -> dummy in
+  let b = reg (Option.map fst rk.Retroknowledge.retro_bool) in
+  let c = reg (Option.map (fun (eq, _, _) -> eq) rk.Retroknowledge.retro_cmp) in
+  let ca = reg (Option.map fst rk.Retroknowledge.retro_carry) in
+  let pa = reg rk.Retroknowledge.retro_pair in
+  let ki = match rk.Retroknowledge.retro_int63 with
+    | Some c -> (M.MPfile [], bytestring (Names.Constant.to_string c))
+    | None -> (M.MPfile [], M.String.EmptyString) in
+  M.vm_prim_table q.qprims b c ki ca pa
+
+(* Whether a term names a primitive integer (a literal or a primitive
+   operation): such a term is also translated by the model itself
+   (trdiff.ml). *)
+let rec has_prim env (c : Constr.t) : bool =
+  (match Constr.kind c with
+   | Constr.Int _ -> true
+   | Constr.Const (kn, _) ->
+     (match (Environ.lookup_constant kn env).Declarations.const_body with
+      | Declarations.Primitive _ -> true
+      | _ -> false)
+   | _ -> false)
+  || Constr.fold (fun b c -> b || has_prim env c) false c
 
 (* ------------------------------------------------------------------------ *)
 (* The three sides *)
@@ -208,8 +253,9 @@ let real_side pb env t1 t2 : answer =
 
 let model_side pb q t1 t2 : answer * M.lambda * M.lambda =
   let p1 = quote q t1 and p2 = quote q t2 in
+  let pt = prim_table q in
   let sigma = model_env q in
-  let lam p = match M.vm_code_of_term (fst sigma) p with
+  let lam p = match M.vm_code_of_term pt (fst sigma) p with
     | Some l -> l
     | None -> raise (Outside "vm_lambda_of_term rejects it (Translate.v)") in
   let l1 = lam p1 and l2 = lam p2 in
@@ -221,7 +267,7 @@ let model_side pb q t1 t2 : answer * M.lambda * M.lambda =
                  (univs, Conversion.checked_universes)) with
     | Result.Ok _ -> true
     | Result.Error _ -> false in
-  let ans = match M.vm_conv_closed sigma sort_cmpb (model_pb pb) (nat_of_int fuel) l1 l2 with
+  let ans = match M.vm_conv_closed pt sigma sort_cmpb (model_pb pb) (nat_of_int fuel) l1 l2 with
     | Some true -> Conv
     | Some false -> NotConv
     | None -> NoAnswer "out of fuel or stuck" in
@@ -290,7 +336,8 @@ type verdict =
 let results : (Conversion.conv_pb * string * verdict) list ref = ref []
 
 let check pb name env sigma t1 t2 =
-  let q = { vctx = { env; inds = []; sorts = []; consts = [] }; minds = []; qconsts = [] } in
+  let q = { vctx = { env; inds = []; sorts = []; consts = [] }; minds = []; qconsts = [];
+            qprims = [] } in
   let details = ref Pp.(mt ()) in
   let verdict =
     try

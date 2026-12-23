@@ -118,11 +118,10 @@ Proof. by case: pb => /=; [exact: convSpecη_Prod_r | exact: cumulSpecη_Prod_r]
 Lemma pbη_Prod pb Γ na na' A A' B B' :
   is_closed_context Γ ->
   is_open_term Γ (tProd na A B) -> is_open_term Γ (tProd na' A' B') ->
-  eq_binder_annot na na' ->
   Σ ;;; Γ |- A =η A' -> pbη pb Σ (Γ ,, vass na A) B B' ->
   pbη pb Σ Γ (tProd na A B) (tProd na' A' B').
 Proof.
-  move=> hΓ /= /andP[hA hB] /andP[hA' hB'] hna h1 h2.
+  move=> hΓ /= /andP[hA hB] /andP[hA' hB'] h1 h2.
   apply: (pbη_trans _ _ _ (tProd na A B') _ hΓ).
   { by rw /= hA hB'. }
   { exact: pbη_Prod_r. }

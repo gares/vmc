@@ -81,6 +81,12 @@ type instr = { pos : int; name : string; ops : operand list }
 
 exception Disasm of string
 
+(* The opcodes CHECK<OP>INT63 (vmemitcodes.ml:380-410, [check_prim_op]),
+   each followed by one relocation slot. *)
+let is_check_int63 name =
+  let n = String.length name in
+  n > 10 && String.sub name 0 5 = "CHECK" && String.sub name (n - 5) 5 = "INT63"
+
 let disassemble (words : int array) (slot : int -> string) : instr list =
   let names, arities = Lazy.force opcodes in
   let n = Array.length words in
@@ -99,6 +105,10 @@ let disassemble (words : int array) (slot : int -> string) : instr list =
       | "MAKESWITCHBLOCK" ->
         [Typ (p + 1 + word (p + 1)); lab (p + 2); Slot (slot (p + 3)); Int (word (p + 4))], p + 5
       | "GETGLOBAL" | "PUSHGETGLOBAL" -> [Slot (slot (p + 1))], p + 2
+      | _ when is_check_int63 name ->
+        (* vmemitcodes.ml:544-546: the opcode, then the slot of the
+           constant ([slot_for_getglobal]) *)
+        [Slot (slot (p + 1))], p + 2
       | "SWITCH" ->
         let sizes = word (p + 1) in
         let lenb = sizes land 0xFF and lenc = sizes lsr 8 in
@@ -159,7 +169,7 @@ type nonsubst_reloc =
   | SReloc_Const_b0 of int
   | SReloc_Const_univ_instance of Obj.t
   | SReloc_Const_val of Vmvalues.structured_values
-  | SReloc_Const_uint of Obj.t
+  | SReloc_Const_uint of Uint63.t
   | SReloc_Const_float of Obj.t
   | SReloc_Const_string of Obj.t
   | SReloc_annot of Vmvalues.annot_switch
@@ -249,7 +259,7 @@ let real_reloc_string env tp_reloc = function
     | SReloc_Const_sort s -> "sort " ^ sort_string s
     | SReloc_Const_evar _ -> "evar"
     | SReloc_Const_univ_instance _ -> "univ_instance"
-    | SReloc_Const_uint _ -> "uint"
+    | SReloc_Const_uint i -> "uint " ^ Uint63.to_string i
     | SReloc_Const_float _ -> "float"
     | SReloc_Const_string _ -> "string"
     | SReloc_caml_prim _ -> "caml_prim"
@@ -371,12 +381,23 @@ let model_sort ctx (s : Sorts.t) : M.Sort.t =
     ctx.sorts <- ctx.sorts @ [s, ms];
   ms
 
+let max_small_tag = 1 lsl 16
+
 (* The structured constant of a pre-built block ([Vmlambda.as_value]), with
    logical tags (Syntax.v's [sconst]): a constructor with tag [t >= 245] is
    a block of tag 245 whose field 0 is [t - 245] (as [Vmbytegen.nest_block]),
    un-nested here. *)
 let rec sconst_of (v : Obj.t) : M.sconst =
-  if Obj.is_int v then M.SCint (nat_of_int (Obj.obj v))
+  if Obj.is_int v then
+    (* an immediate field: a constant constructor ([Lint tag]) or a
+       primitive integer ([Luint i], [Vmvalues.val_of_uint i] is the
+       immediate [i] on 64 bits), which the value does not distinguish;
+       read as a tag when small, as an integer otherwise (unary [nat]s of
+       large integers would not fit in memory). Both print as the same
+       immediate ([sconst_string]) and are the same machine word. *)
+    let n : int = Obj.obj v in
+    if 0 <= n && n < max_small_tag then M.SCint (nat_of_int n)
+    else M.SCuint (Uint63.of_int n)
   else if Obj.tag v < Obj.no_scan_tag then
     let fields = List.init (Obj.size v) (fun i -> Obj.field v i) in
     let tag, args =
@@ -392,6 +413,7 @@ let rec sconst_of (v : Obj.t) : M.sconst =
    for tags >= 245), printed as [sv_string] prints the real one. *)
 let rec sconst_string = function
   | M.SCint n -> string_of_int (int_of_nat n)
+  | M.SCuint i -> string_of_int (Obj.magic (Obj.repr i) : int) (* the immediate, as [sv_string] *)
   | M.SCblock (t, args) ->
     let t = int_of_nat t in
     let fields = List.map sconst_string args in
@@ -400,6 +422,25 @@ let rec sconst_string = function
       else Obj.last_non_constant_constructor_tag,
            string_of_int (t - Obj.last_non_constant_constructor_tag) :: fields in
     Printf.sprintf "%d{%s}" t (String.concat "," fields)
+
+(* The operations of the model ([PrimOps.prim_op]): the 30 operations on
+   primitive integers of [CPrimitives.t]. *)
+let model_prim_op (op : CPrimitives.t) : M.prim_op =
+  match op with
+  | CPrimitives.Int63add -> M.Int63add | Int63sub -> M.Int63sub | Int63mul -> M.Int63mul
+  | Int63div -> M.Int63div | Int63mod -> M.Int63mod
+  | Int63divs -> M.Int63divs | Int63mods -> M.Int63mods
+  | Int63lxor -> M.Int63lxor | Int63lor -> M.Int63lor | Int63land -> M.Int63land
+  | Int63lsl -> M.Int63lsl | Int63lsr -> M.Int63lsr | Int63asr -> M.Int63asr
+  | Int63eq -> M.Int63eq | Int63lt -> M.Int63lt | Int63le -> M.Int63le
+  | Int63lts -> M.Int63lts | Int63les -> M.Int63les
+  | Int63compare -> M.Int63compare | Int63compares -> M.Int63compares
+  | Int63addc -> M.Int63addc | Int63subc -> M.Int63subc
+  | Int63addCarryC -> M.Int63addCarryC | Int63subCarryC -> M.Int63subCarryC
+  | Int63mulc -> M.Int63mulc | Int63diveucl -> M.Int63diveucl | Int63div21 -> M.Int63div21
+  | Int63head0 -> M.Int63head0 | Int63tail0 -> M.Int63tail0 | Int63addMulDiv -> M.Int63addMulDiv
+  | op -> raise (Outside ("primitive operation " ^ CPrimitives.to_string op
+                          ^ " (not one of the 30 of PrimOps.prim_op)"))
 
 let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   let tm = to_model ctx in
@@ -448,7 +489,12 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lproj ({ M.proj_ind = model_ind ctx (Names.Projection.Repr.inductive p);
                M.proj_npars = nat_of_int (Names.Projection.Repr.npars p);
                M.proj_arg = nat_of_int (Names.Projection.Repr.arg p) }, tm c)
-  | Genlambda.Lprim _ -> raise (Outside "Lprim")
+  | Genlambda.Lprim ((kn, u), op, args) ->
+    (* the constant genlambda keeps is the one of the term, before
+       [get_alias] (genlambda.ml:772-776) *)
+    if not (UVars.Instance.is_empty u) then
+      raise (Outside "Lprim with a universe instance");
+    M.Lprim (model_const ctx kn, model_prim_op op, tms args)
   | Genlambda.Lfix ((rec_args, _inds, init), (_names, types, bodies)) ->
     (* the names and the inductive types of the recursive arguments are
        dropped (Syntax.v); the bodies are under the [ndef] recursive
@@ -464,7 +510,7 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lcofix (nat_of_int init,
               List.init (Array.length bodies) (fun i -> (tm types.(i), tm bodies.(i))))
   | Genlambda.Lparray _ -> raise (Outside "Lparray")
-  | Genlambda.Luint _ -> raise (Outside "Luint")
+  | Genlambda.Luint i -> M.Luint i
   | Genlambda.Lfloat _ -> raise (Outside "Lfloat")
   | Genlambda.Lstring _ -> raise (Outside "Lstring")
 
@@ -483,7 +529,7 @@ let model_compile ctx (lam : M.lambda) : compiled =
     (* the payload name of a [ConstKey] atom and the linked value of a
        slot: read by [Emit.globals] only, not by the code *)
     M.ge_const_key = (fun _ -> M.O);
-    M.ge_const_val = (fun _ -> M.Vint0 M.Z0);
+    M.ge_const_val = (fun _ -> M.Vint0 (Uint63.of_int 0));
     (* the bodies the model links after the term: not compared here *)
     M.ge_link = [];
     (* the fragments after the program: not compared either *)
@@ -501,6 +547,7 @@ let model_compile ctx (lam : M.lambda) : compiled =
     | M.Reloc_const (M.Const_ind ind) ->
       "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive ctx.env (ind_of ind))
     | M.Reloc_const (M.Const_val c) -> "val " ^ sconst_string c
+    | M.Reloc_const (M.Const_uint i) -> "uint " ^ Uint63.to_string i
     | M.Reloc_getglobal (_, kn) ->
       let k = int_of_string (string_of_bytestring kn) in
       "global " ^ constant_string (List.nth ctx.consts k) in
@@ -589,6 +636,8 @@ let rec pp_mlam (l : M.lambda) : string =
            Printf.sprintf "%s := %s" (pp_mlam ty) (pp_mlam bd)) defs))
   | M.Lproj (p, c) -> Printf.sprintf "(proj %d %s)" (int_of_nat p.M.proj_arg) (pp_mlam c)
   | M.Lconst (_, kn) -> "const:" ^ string_of_bytestring kn
+  | M.Luint i -> "uint:" ^ Uint63.to_string i
+  | M.Lprim ((_, kn), _, a) -> Printf.sprintf "(prim %s %s)" (string_of_bytestring kn) (args a)
 
 (* The optimiser: the extracted [Optimize.optimize] on the term before
    optimisation, against [Genlambda.optimize]. *)
@@ -622,8 +671,9 @@ let rec let_of_var (l : M.lambda) : bool =
   match l with
   | M.Llet (_, M.Lrel _, _) -> true
   | M.Llet (_, d, b) -> let_of_var d || let_of_var b
-  | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ | M.Lconst _ -> false
+  | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ | M.Lconst _ | M.Luint _ -> false
   | M.Llam (_, b) -> let_of_var b
+  | M.Lprim (_, _, a) -> any a
   | M.Lapp (f, a) -> let_of_var f || any a
   | M.Lmakeblock (_, a) -> any a
   | M.Lcase (_, pt, sc, brs) ->

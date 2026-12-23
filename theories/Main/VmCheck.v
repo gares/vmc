@@ -35,18 +35,26 @@
     theorems hold for any lists, but the conversion test recognises the
     listed names only. *)
 
+(* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
+Set Warnings "-already-declared-rewrite-hint-db".
 From Stdlib Require Import List ZArith Lia PeanoNat.
 From MetaRocq.Utils Require Import utils.
-From MetaRocq.Common Require Import config BasicAst Kernames.
+From MetaRocq.Common Require Import config BasicAst Kernames Primitive.
 From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Values Machine.
+From VMC.Machine Require Import PrimInt.
 From VMC.Compile Require Import Bytecodes Emit Bytegen SimCompile Sim SimProgram Link.
-From VMC.Repr Require Model.
+From VMC.Repr Require Model ModelInt63.
 From VMC.Refine Require Repr Load Exec.
 From VMC.Refine Require Import ConvL3.
 From VMC.Lambda Require Import Syntax Translate Optimize Denote Ctable CtableSound VmInv Conv.
 From VMC.Main Require Import Slice Reentry ConvL3Read World Top VmRan Popstop.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Spec Require Import PrimRed EtaDefs.
+Set Warnings "already-declared-rewrite-hint-db".
+
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section Keys.
 Variables (cs : list kername) (ids : list inductive) (ss : list sort).
@@ -248,7 +256,7 @@ Definition fv_val (k : nat) (v : fv_elem) : Values.value :=
   let '(FVrel j) := v in Values.accu_of (Values.atom_id (4 * (k - j))) [].
 Definition fv_env (k : nat) (fvs : list fv_elem) : Values.value :=
   Values.Vblock Values.default_tag
-    (Values.Vint 0 :: Values.Vint Values.closure_info :: map (fv_val k) fvs).
+    (Values.Vint 0 :: Values.Vint (int_of_imm Values.closure_info) :: map (fv_val k) fvs).
 
 Lemma nth_error_fresh k n i : i < n -> nth_error (fresh k n) i = Some (fresh_var (k + i)).
 Proof.
@@ -352,6 +360,7 @@ split => //.
   by split; [exact: Hfv|split; [exact: store_invW_snap0|]].
 - exact: (side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ _ gdp Htab Hlink Hload
     (stop_pos_at _ _) (popstop_pos_at _ _)).
+- exact: ModelInt63.rtc_vm_step_co_pi.
 Qed.
 
 (** The two theorems for a closed term: the machine environment is the
@@ -395,6 +404,8 @@ exact: (vm_ran_exec_open M Σ ge P [] t lam tab vals efuel fuel N _ gdp σ0 σ1 
 Qed.
 End Keys.
 
+End PrimTable.
+
 (** Inductive types without universe polymorphism, by computation. *)
 Definition mono_check (Σ : global_env) : bool :=
   forallb (fun d => match d.2 with
@@ -407,3 +418,41 @@ move=> /forallb_forall H ind mdecl idecl [Hin _]; move: (H _ Hin) => /=.
 by case: PCUICEnvironment.ind_universes.
 Qed.
 
+(** Fewer than [2 ^ 62] constructors per inductive type, by computation. *)
+Definition ctors_check (Σ : global_env) : bool :=
+  forallb (fun d => match d.2 with
+    | PCUICEnvironment.InductiveDecl m =>
+        forallb (fun o => Z.of_nat #|PCUICEnvironment.ind_ctors o| <? 2 ^ 62)%Z
+          (PCUICEnvironment.ind_bodies m)
+    | _ => true end) (PCUICEnvironment.declarations Σ).
+
+Lemma ctors_check_ok (Σ : global_env_ext) : ctors_check Σ.1 -> ctors_bounded Σ.
+Proof.
+move=> /forallb_forall H ind mib oib /lookup_inductive_declared_gen /PCUICTyping.declared_inductive_from_gen [Hin Hn].
+by move: (H _ Hin) => /= /forallb_forall /(_ _ (nth_error_In _ _ Hn)) /Z.ltb_lt.
+Qed.
+
+(** Every registered primitive type is undeclared, by computation:
+    MetaRocq quotes the registration of the primitive types with a
+    program, but not their declarations when the program does not use
+    them. *)
+Definition prims_undeclared (Σ : global_env) : bool :=
+  forallb (fun tag => if primitive_constant Σ tag is Some k then
+      if lookup_env Σ k is None then true else false else true)
+    [primInt; primFloat; primString; primArray].
+
+Lemma prims_undeclared_ok (Σ : global_env_ext) : prims_undeclared Σ.1 -> prim_consts_wf Σ.
+Proof.
+move=> /forallb_forall H tag k cdecl Hk Hd.
+have /H : In tag [primInt; primFloat; primString; primArray] by clear Hk Hd; case: tag => /=; auto.
+rw Hk; case E: (lookup_env _ _) => // _; exfalso.
+move: E; rw /lookup_env -lookup_global_None; apply.
+exact: (in_map fst _ _ Hd).
+Qed.
+
+(** The table [no_prims] has no operation: it agrees with any environment. *)
+Lemma no_prims_wf (Σ : global_env) : @prim_table_wf no_prims Σ.
+Proof.
+have Hn : ~ @pt_has_op no_prims by move=> [kn [op E]].
+by split=> [kint /Hn|kn op|kint /Hn|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]].
+Qed.

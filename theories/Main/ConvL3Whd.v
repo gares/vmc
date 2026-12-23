@@ -19,6 +19,12 @@ From VMC.Lambda Require Import Syntax Eval Conv Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section Whd.
 Context {cf : checker_flags} (Σ : global_env_ext).
@@ -66,7 +72,7 @@ Lemma rrepr_clos (R : rside) X h p info env w :
   rrepr R X h (Values.Vclos (Values.Cpos p) info env) w ->
   closure_of h w = Some (p, 2 + length env).
 Proof.
-move=> H; inversion H as [| | |cp info' env' b c ws Hb Hc Hws| | | | | |]; subst.
+move=> H; inversion H as [| | |cp info' env' b c ws Hb Hc Hws| | | | | | |]; subst.
 rw /closure_of Hb stdpp.decidable.bool_decide_eq_true_2 //=.
 move: Hc => /= ->. by have -> := Forall2_length Hws.
 Qed.
@@ -126,7 +132,7 @@ Proof.
 rw /rs_vrel => Hx Hv Hni Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | |]; subst;
   last by case: (Hni _ _ _ erefl).
 move: Hx; rw /rrepr /Values.accu_of => Hx.
-inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | |]; subst.
+inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | |]; subst.
 move: Hb'; rw Hb => -[*]; subst.
 inversion Hws as [|? ? ? ? Hwa Hrest]; subst.
 exists wa; split => //; split => //. exact: reads_of Hargs Hrest.
@@ -157,7 +163,7 @@ Definition atom_shape (R : rside) sl (X : snap) (h : heap) (la : atom) (T : Z) (
 Lemma atom_shape_of (R : rside) sl X h la wa ba T fs :
   rs_arel ge R sl (sn_W X) la wa -> rrepr R X h wa (Model.WPtr ba) ->
   base.lookup ba h = Some (Model.Block T fs) -> atom_shape R sl X h la T fs.
-Proof.
+Proof using Type.
 move=> Ha Hr Hb; inversion Ha; subst;
   move/rrepr_block: Hr => [ws0 [Hb' Hws]]; move: Hb'; rw Hb => -[-> ->] /=.
 - inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
@@ -172,15 +178,17 @@ move=> Ha Hr Hb; inversion Ha; subst;
 - (* [Aid (RelKey n)] of the atom table: the payload is a block of tag 2 *)
   inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil; subst.
   split => //; right.
-  inversion Hf as [| |? ? bk ws1 Hbk Hfs| | | | | | |]; subst.
+  inversion Hf as [| |? ? bk ws1 Hbk Hfs| | | | | | | |]; subst.
   inversion Hfs as [|? ? ? ? Hi Hnil1]; subst. inversion Hnil1; subst. inversion Hi; subst.
-  by exists bk.
+  (* the level, an operand of MAKEACCU, is below [2 ^ 31]: its immediate
+     reads back as itself *)
+  exists bk; split => //. rw -(PrimInt.imm_of_int_nat n); [exact: Hbk|lia].
 - inversion Hws as [|? ? ? ? Hf Hnil]; subst. inversion Hnil as [|? ? ? ? Hz Hnil']; subst.
   inversion Hnil'; subst. split => //. by do 4 eexists; eauto.
 - (* a fixpoint stuck on its recursive argument: GRABREC's [ATOM_FIX_TAG] block *)
   inversion Hws as [|? a' ? ? Hacc Hnil]; subst. inversion Hnil as [|? z ? ? Hz Hnil']; subst.
   inversion Hnil'; subst. split => //.
-  inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | | |]; subst.
+  inversion Hz as [| | |cp info env bf c0 ws1 Hbf Hc0 Hws1| | | | | | |]; subst.
   inversion Hws1 as [|? wf ? fargs Hwf Hfargs]; subst.
   exists wacc, a', bf, c0, Values.closure_info, wf, fargs; split => //.
   split; first by match goal with H : vrelW _ _ _ _ _ _ _ acc wacc |- _ => exact: H end.
@@ -192,6 +200,8 @@ move=> Ha Hr Hb; inversion Ha; subst;
 - (* a projection stuck on an accumulator: PROJ's [ATOM_PROJ_TAG] block *)
   inversion Hws as [|? wn ? ? Hn Hnil]; subst. inversion Hnil as [|? a' ? ? Hacc Hnil']; subst.
   inversion Hnil'; subst. inversion Hn; subst. split => //.
+  (* the index, an operand of PROJ, is below [2 ^ 31] *)
+  rw PrimInt.imm_of_int_nat; last lia.
   by exists wacc, a'.
 Qed.
 
@@ -202,3 +212,5 @@ Lemma push_reads (R : rside) sl X h args3 args stk3 stk :
 Proof. by case=> [|w v ws vs Hwv Hwsvs] Hs //=; constructor => //=; constructor. Qed.
 
 End Whd.
+
+End PrimTable.

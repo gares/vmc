@@ -27,7 +27,8 @@ BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
   dune            (hybrid) upstream's, plus a foreign_stubs stanza compiling
                   the verified files.
   vm_slice.c vm_slice.h vm_ext.c vm_ext.h vm_fix.c vm_fix.h vm_cofix.c
-  vm_cofix.h vm_force.c vm_force.h vm_loop.c vm_state.h vm_runtime.h
+  vm_cofix.h vm_force.c vm_force.h vm_int63.c vm_int63.h vm_loop.c
+  vm_state.h vm_runtime.h
                   copied unchanged.
   refinedc.h      (hybrid) copied unchanged (rocq_instruct.h and
                   rocq_arity.h are not copied: dune generates them, and the
@@ -45,9 +46,10 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  -flto (an env stanza in Rocq's root dune file, written
                  from ROOT_DUNE_IN to ROOT_DUNE_OUT), so that GCC can inline
                  the step functions of vm_slice.c / vm_ext.c / vm_fix.c /
-                 vm_cofix.c / vm_force.c into rocq_interprete at link time.
+                 vm_cofix.c / vm_force.c / vm_int63.c into rocq_interprete at
+                 link time.
   hybrid-inline  one translation unit: rocq_interp.c #includes vm_slice.c,
-                 vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c and vm_loop.c (the macros
+                 vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c, vm_int63.c and vm_loop.c (the macros
                  they define are saved and
                  restored around the #include with push_macro/pop_macro,
                  so upstream's code keeps OCaml's). Every function they
@@ -90,9 +92,10 @@ same verified sources (compiled unchanged) and the same glue semantics:
 
 Mode audit is hybrid-regs, plus a check that no code outside the verified
 handlers runs: every opcode whose case still runs upstream's handler (the
-opcodes the verified dispatch loop does not handle: SUBSTINSTANCE,
-primitive integers and floats; cofixpoints, CLOSURECOFIX, SETFIELD and the
-cofixpoint cases of MAKESWITCHBLOCK and PROJ are verified) first call
+opcodes the verified dispatch loop does not handle: SUBSTINSTANCE, floats,
+and the CHECKCAMLCALL* of arrays and strings; the thirty CHECK<OP>INT63 of
+vm_int63.c, CLOSURECOFIX, SETFIELD and the cofixpoint cases of
+MAKESWITCHBLOCK and PROJ are verified) first call
 vmc_audit_unverified, which prints "VMC AUDIT: unverified code executed: NAME"
 on stderr and aborts. A proof that compiles on this build ran only verified
 handlers. The inserted lines end in the comment VMC_AUDIT_MARK, so that
@@ -108,8 +111,8 @@ import sys
 
 # The verified files (c/src) the builds compile; VERIFIED_C are the .c files,
 # in the order of their #include (hybrid-inline and after).
-VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c", "vm_cofix.c", "vm_force.c", "vm_loop.c"]
-VERIFIED_FILES = VERIFIED_C + ["vm_slice.h", "vm_ext.h", "vm_fix.h", "vm_cofix.h", "vm_force.h", "vm_state.h",
+VERIFIED_C = ["vm_slice.c", "vm_ext.c", "vm_fix.c", "vm_cofix.c", "vm_force.c", "vm_int63.c", "vm_loop.c"]
+VERIFIED_FILES = VERIFIED_C + ["vm_slice.h", "vm_ext.h", "vm_fix.h", "vm_cofix.h", "vm_force.h", "vm_int63.h", "vm_state.h",
                                "vm_runtime.h"]
 
 
@@ -357,7 +360,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "/* ==== VMC hybrid (tools/vmbuild/gen_hybrid.py) ====",
             "   The machine state of the verified handlers (c/src/vm_state.h, RefinedC",
             "   annotations removed; same declaration otherwise), the verified step",
-            "   functions (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c,",
+            "   functions (c/src/vm_slice.c, vm_ext.c, vm_fix.c, vm_cofix.c, vm_force.c, vm_int63.c,",
             "   compiled unchanged in their own translation units), and the trusted",
             "   functions they call, implemented here with upstream's own macros",
             "   (caml_alloc_shr, caml_initialize and caml_modify are OCaml's). */",
@@ -374,7 +377,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "",
             "/* ==== VMC %s (tools/vmbuild/gen_hybrid.py) ====" % mode,
             "   The verified handlers and loop (c/src/vm_slice.c, vm_ext.c, vm_fix.c,",
-            "   vm_cofix.c, vm_force.c, vm_loop.c; sha256 of the verified files: %s)" % digest,
+            "   vm_cofix.c, vm_force.c, vm_int63.c, vm_loop.c; sha256 of the verified files: %s)" % digest,
             "   are #included below, in this translation unit, unchanged. Their",
             "   functions and the trusted functions are first declared static inline",
             "   always_inline, so that they are inlined into rocq_interprete as",
@@ -531,7 +534,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "  CAMLxparamN(vmc_at_root, 1);\n"), 1)
 
     out, pos, done = [], 0, []
-    for m in re.finditer(r"Instruct\((\w+)\)\s*\{", text):
+    for m in re.finditer(r"Instruct\s*\((\w+)\)\s*\{", text):
         op = m.group(1)
         if m.start() < pos or op not in table:
             continue

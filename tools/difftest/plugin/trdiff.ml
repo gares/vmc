@@ -1,7 +1,17 @@
-(* Differential test of the model's own translation of cofixpoints and
-   local definitions (theories/Lambda/Translate.v), run by VMCDiff on every
-   term that contains a cofixpoint or a [let], itself or in the body of a
-   transparent constant it names (transitively), after vmcdiff.ml's test.
+(* Differential test of the model's own translation of cofixpoints, of
+   local definitions and of primitive integers (theories/Lambda/Translate.v),
+   run by VMCDiff on every term that contains a cofixpoint or a [let],
+   itself or in the body of a transparent constant it names (transitively),
+   an integer literal or a primitive operation, after vmcdiff.ml's test.
+
+   Primitive integers: vmcdiff.ml translates genlambda's [Luint] and
+   [Lprim] (built by [lambda_of_prim], [expand_prim]); here the model's
+   own [lambda_of_term] translates the quoted literals ([tPrim]) and the
+   applications of the constants of the table of primitive operations,
+   filled from Rocq's environment ([Convdiff.prim_table]: the constants
+   with a [Primitive op] body, quoted as axioms as TemplateRocq does, and
+   the registered [bool] and [comparison]); its [lambda_of_prim] and
+   [expand_prim] are compared with genlambda's through the code.
 
    vmcdiff.ml compiles genlambda's lambda term, in which the bodies of the
    cofixpoints are already eta-expanded by [Reduction.eta_expand]
@@ -135,7 +145,7 @@ let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
   let rec go (l : M.lambda) : M.lambda =
     let gos = List.map go in
     match l with
-    | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lval _ -> l
+    | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lval _ | M.Luint _ -> l
     | M.Llam (ids, b) -> M.Llam (ids, go b)
     | M.Lapp (f, a) -> M.Lapp (go f, gos a)
     | M.Lmakeblock (t, a) -> M.Lmakeblock (t, gos a)
@@ -152,6 +162,7 @@ let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
     | M.Lcofix (i, defs) -> M.Lcofix (i, List.map (fun (t, b) -> go t, go b) defs)
     | M.Lproj (p, c) -> M.Lproj ({ p with M.proj_ind = ind p.M.proj_ind }, go c)
     | M.Lconst kn -> M.Lconst (const kn)
+    | M.Lprim (kn, op, a) -> M.Lprim (const kn, op, gos a)
   in
   go l
 
@@ -164,21 +175,22 @@ let results : (string * tverdict) list ref = ref []
 
 let check name nopen (c : Constr.t) =
   let env = Global.env () in
-  if exists_unfolding env is_tested c then begin
+  if exists_unfolding env is_tested c || Convdiff.has_prim env c then begin
     let ctx_rel, body = Term.decompose_lambda_n_decls nopen c in
     let env = Environ.push_rel_context ctx_rel env in
     let kinds = classify env body in
     let outside = List.mem `Outside kinds and whd = List.mem `Whd kinds in
     let q = { Convdiff.vctx = { env; inds = []; sorts = []; consts = [] };
-              minds = []; qconsts = [] } in
+              minds = []; qconsts = []; qprims = [] } in
     let details = ref (Pp.mt ()) in
     let verdict =
       try
         if exists_unfolding env (is_inlined env) body then
           raise (Outside "a constant marked Register Inline");
         let p = Convdiff.quote q body in
+        let pt = Convdiff.prim_table q in
         let sigma = Convdiff.model_env q in
-        match M.vm_code_of_term (fst sigma) p with
+        match M.vm_code_of_term pt (fst sigma) p with
         | None when outside ->
           TOutside "a cofixpoint whose type is not syntactic products ending in an applied \
                     inductive type, or whose body has more abstractions (cofix_eta_ok)"
@@ -221,14 +233,14 @@ let check name nopen (c : Constr.t) =
                          ++ (if ismt !details then mt () else fnl () ++ !details))
   end
 
-(* Prints the summary line (if a cofixpoint or a let was met) and returns the
-   names of the failed tests. *)
+(* Prints the summary line (if a cofixpoint, a let or a primitive integer was
+   met) and returns the names of the failed tests. *)
 let summary () : string list =
   let l = List.rev !results in
   if l <> [] then begin
     let count f = List.length (List.filter (fun (_, v) -> f v) l) in
     Feedback.msg_notice (Pp.str (Printf.sprintf
-      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints or lets: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all deviation), %d unexplained differences"
+      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints, lets or primitive integers: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all deviation), %d unexplained differences"
       (List.length l)
       (count (function TExact -> true | _ -> false))
       (count (function TOk -> true | _ -> false))

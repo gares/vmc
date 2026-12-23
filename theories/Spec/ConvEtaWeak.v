@@ -239,6 +239,21 @@ Proof.
       by rw lift_context_app.
 Qed.
 
+(** ** Lifting a change of annotations *)
+
+Lemma relevance_step_lift n k t u :
+  relevance_step t u -> relevance_step (lift n k t) (lift n k u).
+Proof.
+  case=> [na na' A b|na na' A B|na na' b B b'|ci ci' p c brs e1 e2
+         |mfix mfix' idx h|mfix mfix' idx h] /=; try by constructor.
+  - rw -(All2_length h); constructor.
+    apply: All2_map; apply: (All2_impl h) => d d' [e1 e2 e3].
+    by rw /relevance_def /= e1 e2 e3.
+  - rw -(All2_length h); constructor.
+    apply: All2_map; apply: (All2_impl h) => d d' [e1 e2 e3].
+    by rw /relevance_def /= e1 e2 e3.
+Qed.
+
 (** ** Weakening *)
 
 Section Weakening.
@@ -251,8 +266,8 @@ Lemma convSpecη_weakening Γ Γ' Δ t u :
   Σ ;;; Γ ,,, Γ' ,,, lift_context #|Γ'| 0 Δ |- lift #|Γ'| #|Δ| t =η lift #|Γ'| #|Δ| u.
 Proof.
   move=> hΓ' hΔ ht hu h; move: hΔ ht hu; move eΞ: (Γ ,,, Δ) h => Ξ h.
-  elim: h Δ eΞ => {Ξ t u} [Ξ t u hs|Ξ na A t|Ξ t u _ ih|Ξ t u v hcl hmid _ ih1 _ ih2
-                          |Ξ π t u _ ih] Δ eΞ; subst Ξ => hΔ ht hu.
+  elim: h Δ eΞ => {Ξ t u} [Ξ t u hs|Ξ na A t|Ξ t u hr|Ξ t u _ ih
+                          |Ξ t u v hcl hmid _ ih1 _ ih2|Ξ π t u _ ih] Δ eΞ; subst Ξ => hΔ ht hu.
   - (* convSpec: MetaRocq's weakening, through the algorithmic conversion *)
     apply: convη_spec; apply: cumulAlgo_cumulSpec.
     apply: weakening_ws_cumul_pb => //.
@@ -260,6 +275,7 @@ Proof.
   - (* eta: [lift] commutes with [lift0 1] *)
     rw /= -Nat.add_1_r -(permute_lift t #|Γ'| #|Δ| 1 0); last exact: convη_eta.
     exact: Nat.le_0_l.
+  - by apply: convη_rel; apply: relevance_step_lift.
   - by apply: convη_sym; apply: ih.
   - apply: (convη_trans _ _ _ (lift #|Γ'| #|Δ| u)).
     + exact: is_closed_context_lift.

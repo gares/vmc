@@ -17,6 +17,12 @@ From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable LiftL.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 Local Open Scope sigma_scope.
+From VMC.Spec Require Import PrimRed.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** ** Sigma calculus (more in Otr.v) *)
 
@@ -104,7 +110,7 @@ Proof. by case: F. Qed.
 Lemma lval_pass_nonlam l :
   (forall ns b, l <> Llam ns b) -> forall ns b, lval_pass l <> Llam ns b.
 Proof.
-case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn] H ns' b' //=.
+case: l => [n|ns b|f a|t|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn|i|kn op args] H ns' b' //=.
 - by case: (H ns b).
 - by case: (as_value tag (map lval_pass args)).
 Qed.
@@ -147,9 +153,11 @@ Lemma lambda_ind_otr (P : lambda -> Prop) :
   (forall init defs, Forall (fun d => P d.1 /\ forall ns x, d.2 = mkLlam ns x -> P x) defs ->
      P (Lcofix init defs)) ->
   (forall kn, P (Lconst kn)) ->
+  (forall i, P (Luint i)) ->
+  (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
   forall t, P t.
 Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
 suff H : forall l, P l /\ forall ns b, l = Llam ns b -> P b by move=> l; case: (H l).
 have Hf : forall l, Forall (fun l => P l /\ forall ns b, l = Llam ns b -> P b) l -> Forall P l.
   by move=> l H; apply: (Forall_impl H (fun _ => proj1)).
@@ -175,6 +183,8 @@ elim/lambda_ind_all.
   apply: (Forall_impl IH) => d [[H1 _] [H2 H2']]; split => // ns x E.
   by rw E in H2 H2'; apply: mkLlam_P Hlam _ _ H2 H2'.
 - by move=> kn; split => // ? ? E.
+- by move=> i; split => // ? ? E.
+- by move=> kn op args /Hf IH; split => [|? ? E] //; apply: Hprim.
 Qed.
 
 Lemma map_ext_F {A B} (f g : A -> B) l : Forall (fun x => f x = g x) l -> map f l = map g l.
@@ -323,7 +333,7 @@ Qed.
 
 Lemma sval_term_inst σ t c : sval_term Σ t c -> sval_term Σ (inst σ t) c.
 Proof.
-elim/sconst_ind_all: c t => [tag|tag cs IH] t H; inversion H; subst.
+elim/sconst_ind_all: c t => [tag|tag cs IH|i] t H; inversion H; subst; last exact: sv_uint.
 - rw inst_mkApps /=; apply: sv_int; eauto; by rw length_map.
 - rw inst_mkApps map_app /=; apply: sv_block; eauto; rw ?length_map //.
   match goal with H : Forall2 _ _ _ |- _ => elim: H IH => [|a c0 l l' Ha _ IHl] IH end.
@@ -388,6 +398,20 @@ case/otr_Lapp_inv_gen => [[h [targs [Hr [Hne [Hh Ha]]]]]|
     case El: (nth_error args i) => [l0|] //= [<-].
     case: (Hm i a0 l0 Ea El) => [Ho|[Hk ->]]; last by right.
     left; move/Forall_forall: Hg; apply => //; exact: nth_error_In El.
+Qed.
+
+Lemma otr_Luint_inst σ t i : otr Σ t (Luint i) -> otr Σ (inst σ t) (Luint i).
+Proof. by move/otr_Luint_inv => Hr; apply: o_red (sred_inst _ σ _ _ Hr) _; exact: o_uint. Qed.
+
+Lemma otr_Lprim_inst σ t kn op args g :
+  otr Σ t (Lprim kn op args) ->
+  Forall (fun a => forall T, otr Σ T a -> otr Σ (inst σ T) (g a)) args ->
+  otr Σ (inst σ t) (Lprim kn op (map g args)).
+Proof.
+move/otr_Lprim_inv => [targs [Hr [Hop [Hl Hargs]]]] Hg.
+apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps /=.
+apply: o_prim Hop _ _; first by rw length_map.
+exact: Forall2_map2 Hargs Hg.
 Qed.
 
 Lemma otr_Lmakeblock_inst σ t tag args g :
@@ -795,6 +819,13 @@ elim/lambda_ind_otr: l.
   rw E in Hob.
   exact: (Hb _ _ E _ _ T (idp_up _ _ _ (idp_up _ _ _ Hσ)) (occ_mkLlam _ _ _ Hob) HT).
 - by move=> kn P σ t _ _; apply: otr_Lconst_inst.
+- by move=> i P σ t _ _; apply: otr_Luint_inst.
+- move=> kn op args IHa P σ t Hσ Ho H.
+  rw -(map_id args); apply: otr_Lprim_inst H _.
+  have Hoa : Forall (occ P) args by apply: occ_list => i Hi; apply: Ho.
+  by apply: (Forall_both _ _ _ _ IHa Hoa) => a Ha' Hc T HT; exact: Ha' P σ T Hσ Hc HT.
 Qed.
 
 End Passes.
+
+End PrimTable.

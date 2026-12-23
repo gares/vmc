@@ -3,6 +3,14 @@
     conversion test (theories/Lambda/ConvFun.v) for the differential tests
     against Rocq's bytecode compiler and Rocq's [Vconv] (tools/difftest/).
 
+    Primitive integers ([PrimInt63.int]) are extracted as OCaml's [int]
+    holding the 63-bit value ([Uint63.t] of the 64-bit kernel; the plugin
+    converts with [Uint63.of_int]/[to_int] without arithmetic). Only the
+    type and literals are needed by the translation and the compiler; the
+    operations ([PrimInt63.add], ...) are mapped to Rocq's own [Uint63]
+    functions, which are the kernel's reduction of the primitives
+    ([CPrimitivesRed]), for the evaluation of the conversion model.
+
     Only [ExtrOcamlBasic] is used (bool, list, prod, option, sumbool as
     OCaml's own types): [nat] and [Z] stay unary/binary inductives, so the
     extracted code computes exactly what the Rocq definitions compute. *)
@@ -11,6 +19,8 @@ From Stdlib Require Import Extraction ExtrOcamlBasic List.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes Environment.
 From MetaRocq.PCUIC Require Import PCUICAst.
+From Corelib Require Import PrimInt63.
+From VMC.Spec Require Import PrimOps PrimRed.
 From VMC.Lambda Require Import Syntax Optimize Ctable Conv ConvFun.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 Import ListNotations.
@@ -60,10 +70,20 @@ Definition pcuic_env (decls : list (kername * nat * list (list nat)))
         map (fun '(kn, npars, bodies) => (kn, InductiveDecl (vm_mib npars bodies))) decls;
       retroknowledge := Retroknowledge.empty |}, Monomorphic_ctx).
 
+(** The table of primitive operations ([PrimRed.prim_table]): the plugin
+    fills it from Rocq's environment (the constants whose body is
+    [Primitive op], the inductive types registered as [kernel.ind_bool],
+    [kernel.ind_cmp], [kernel.ind_carry] and [kernel.ind_pair], and the
+    type registered as [num.int63.type], in the retroknowledge). *)
+Definition vm_prim_table (ops : list (kername * prim_op)) (b c : inductive) (ki : kername)
+    (ca pa : inductive) : prim_table :=
+  {| pt_op := fun kn => option_map snd (find (fun '(kn', _) => eq_kername kn kn') ops);
+     pt_bool := b; pt_cmp := c; pt_int := ki; pt_carry := ca; pt_pair := pa |}.
+
 (** The code the VM runs for [t], with the compiled bodies of the
-    constants of [Σ] ([Ctable.ccode]). *)
-Definition vm_code_of_term (Σ : global_env) (t : term) : option lambda :=
-  vm_lambda_of_term Σ (ccode Σ) t.
+    constants of [Σ] ([Ctable.ccode]) and the table [PT]. *)
+Definition vm_code_of_term (PT : prim_table) (Σ : global_env) (t : term) : option lambda :=
+  @vm_lambda_of_term PT Σ (@ccode PT Σ) t.
 
 Definition vm_assum (na : aname) : context_decl := vass na dummy_type.
 
@@ -80,12 +100,51 @@ Definition vm_case (ind : inductive) (npar : nat) (params : list term) (pctx : l
     flags, for the conversion problem [pb] ([Conv] or [Cumul], as
     [Vconv.vm_conv_gen]'s [cv_pb]); [sort_cmpb pb] compares two sorts for
     the problem [pb]. *)
-Definition vm_conv_closed (Σ : global_env_ext) (sort_cmpb : conv_pb -> sort -> sort -> bool)
+Definition vm_conv_closed (PT : prim_table) (Σ : global_env_ext) (sort_cmpb : conv_pb -> sort -> sort -> bool)
     (pb : conv_pb) (fuel : nat) (l1 l2 : lambda) : option bool :=
-  @conv_closed_fun default_checker_flags Σ (ccode Σ) sort_cmpb pb fuel l1 l2.
+  @conv_closed_fun default_checker_flags Σ (@ccode PT Σ) sort_cmpb pb fuel l1 l2.
 
 Extraction Language OCaml.
 
+(** Primitive integers: the type and the operations of the kernel's
+    [Uint63] (rocq/kernel/uint63_63.ml), what the kernel reduces the
+    primitives with. *)
+Extract Constant PrimInt63.int => "Uint63.t".
+Extraction Inline PrimInt63.int.
+Extract Constant PrimInt63.add => "Uint63.add".
+Extract Constant PrimInt63.sub => "Uint63.sub".
+Extract Constant PrimInt63.mul => "Uint63.mul".
+Extract Constant PrimInt63.div => "Uint63.div".
+Extract Constant PrimInt63.mod => "Uint63.rem".
+Extract Constant PrimInt63.divs => "Uint63.divs".
+Extract Constant PrimInt63.mods => "Uint63.rems".
+Extract Constant PrimInt63.lxor => "Uint63.l_xor".
+Extract Constant PrimInt63.lor => "Uint63.l_or".
+Extract Constant PrimInt63.land => "Uint63.l_and".
+Extract Constant PrimInt63.lsl => "Uint63.l_sl".
+Extract Constant PrimInt63.lsr => "Uint63.l_sr".
+Extract Constant PrimInt63.asr => "Uint63.a_sr".
+Extract Constant PrimInt63.eqb => "Uint63.equal".
+Extract Constant PrimInt63.ltb => "Uint63.lt".
+Extract Constant PrimInt63.leb => "Uint63.le".
+Extract Constant PrimInt63.ltsb => "Uint63.lts".
+Extract Constant PrimInt63.lesb => "Uint63.les".
+Extract Constant PrimInt63.compare => "(fun x y -> let c = Uint63.compare x y in if c = 0 then Eq else if c < 0 then Lt else Gt)".
+Extract Constant PrimInt63.compares => "(fun x y -> let c = Uint63.compares x y in if c = 0 then Eq else if c < 0 then Lt else Gt)".
+(* the carries are those of [Uint63] (uint63.mli:93), the pairs OCaml's
+   ([ExtrOcamlBasic]) *)
+Extract Inductive CarryType.carry => "Uint63.carry" ["Uint63.C0" "Uint63.C1"].
+Extract Constant PrimInt63.addc => "Uint63.addc".
+Extract Constant PrimInt63.addcarryc => "Uint63.addcarryc".
+Extract Constant PrimInt63.subc => "Uint63.subc".
+Extract Constant PrimInt63.subcarryc => "Uint63.subcarryc".
+Extract Constant PrimInt63.mulc => "Uint63.mulc".
+Extract Constant PrimInt63.diveucl => "Uint63.diveucl".
+Extract Constant PrimInt63.diveucl_21 => "Uint63.div21".
+Extract Constant PrimInt63.addmuldiv => "Uint63.addmuldiv".
+Extract Constant PrimInt63.head0 => "Uint63.head0".
+Extract Constant PrimInt63.tail0 => "Uint63.tail0".
+
 Extraction "vmc_model.ml" Bytegen.compile Emit.to_memory Emit.compile_program
   Optimize.optimize
-  pcuic_env vm_case vm_code_of_term vm_conv_closed eval_fun rtbl.
+  pcuic_env vm_case vm_prim_table vm_code_of_term vm_conv_closed eval_fun rtbl.

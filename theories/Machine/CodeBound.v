@@ -49,7 +49,7 @@ Fixpoint vb (v : value) : bool :=
   end.
 
 Definition ib (it : stack_item) : bool :=
-  match it with SVal v => vb v | SRetAddr cp => cp_ok cp end.
+  match it with SVal v => vb v | SRetAddr cp => cp_ok cp | SExtra _ => true end.
 
 Definition cb (cl : cell) : bool := vb (cell_atom cl) && forallb vb (cell_args cl).
 
@@ -101,7 +101,7 @@ Proof. elim: n sp => [|n IH] [|it sp] //= /andP [_ H]. exact: IH. Qed.
 
 Lemma nth_val_vb sp n v : forallb ib sp -> nth_val sp n = Some v -> vb v.
 Proof.
-rw /nth_val => /forallb_forall H. case E: nth_error => [[w|]|] // [<-].
+rw /nth_val => /forallb_forall H. case E: nth_error => [[w| |]|] // [<-].
 exact: (H _ (nth_error_In _ _ E)).
 Qed.
 
@@ -155,7 +155,7 @@ Proof. move=> /pop_frame_inv -> /= /andP [Hra /andP [He Hs]]. done. Qed.
 Lemma sfield_vb σ v n w : forallb cb σ -> vb v -> sfield σ v n = Some w -> vb w.
 Proof.
 move=> /forallb_forall Hσ.
-case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l] Hv; try exact: field_vb Hv.
+case: v => [k|t fs|cp info fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_vb Hv.
 move=> /=. case E: nth_error => [cl|] //.
 move: (Hσ _ (nth_error_In _ _ E)) => /andP [Hat Hargs].
 case: n => [|[|n]] // => [[<-]//|E'].
@@ -278,7 +278,7 @@ Lemma binv_setfield q p sp accu env extra σ n s' :
   binv s'.
 Proof.
 move=> [/= _ Ha He Hs Hst] Hp.
-case: accu Ha => // l _. case: n => [|[|[|n]]] //. case: sp Hs => [|[a|ra] sp] //= /andP [Hva Hs].
+case: accu Ha => // l _. case: n => [|[|[|n]]] //. case: sp Hs => [|[a|ra|?] sp] //= /andP [Hva Hs].
 case E: set_atom => [σ'|] // [<-]. constructor=> //=. exact: set_atom_cb Hst Hva E.
 Qed.
 
@@ -474,6 +474,34 @@ case: i Hd Hex Hok => /=.
 - move=> n Hd Hx Hok.
   have Hinv0 : binv (mkState (Cpos q) sp accu env extra σ) by split.
   exact: binv_setfield Hinv0 Hok Hx.
+(* Icheckint63 *)
+- move=> op n Hd. case: sp Hs => [|[y|ra|?] sp] //= Hs.
+  move: Hs => /andP [Hy Hs].
+  have Hcall : forall g cp, nth_error gd n = Some g -> code_val g = Some cp -> B p ->
+      binv (mkState cp (SVal accu :: SVal y :: frame (Cpos p) env extra ++ sp) g g 1 σ).
+  { move=> g cp Eg Ec Hok. have Hg := gd_vb _ _ Eg.
+    constructor=> //=; first exact: code_val_vb Hg Ec.
+    by rw Ha Hy Hok He Hs. }
+  have Hfall : (match nth_error gd n with
+                 | Some g => match code_val g with
+                             | Some cp => Some (Continue (mkState cp (SVal accu :: SVal y :: frame (Cpos p) env extra ++ sp) g g 1 σ))
+                             | None => None end
+                 | None => None end) = Some (Continue s') -> B p -> binv s'.
+  { case Eg: nth_error => [g|] //; case Ec: code_val => [cp|] // [<-] Hok; exact: Hcall Eg Ec Hok. }
+  (* a foreign argument: stuck *)
+  by destruct accu; destruct y; try exact: Hfall; try done; case=> <- Hok; constructor.
+(* Icheckint63g: the result (an immediate or a block of immediates) has
+   no code pointer; the call of the constant pushes a frame for [p] *)
+- move=> op n Hd. case Ep: pop_vals => [[ys sp1]|] // Hx Hok.
+  case: (pop_vals_inv _ _ _ _ Ep) => Esp _. subst sp. clear Ep.
+  move: Hs. rw ibs_vals => /andP [Hys Hs].
+  case: imm_ints Hx => [xs|].
+  + case: (VMC.Spec.PrimOps.prim_op_eval _ _) => [r0|] // [<-]. constructor=> //=.
+    by case: (r0) => //= [[]|[]].
+  + case: ifP => // _. case Eg: nth_error => [g|] //. case Ec: code_val => [cp|] // [<-].
+    have Hg := gd_vb _ _ Eg.
+    constructor=> //=; first exact: code_val_vb Hg Ec.
+    by rw Ha ibs_vals Hys /= Hok He Hs.
 (* Istop *)
 - done.
 Qed.
@@ -524,7 +552,7 @@ Proof.
 case: s => pc sp accu env extra σ [/= Ha [He [Hs Hst]]] -> Hq. constructor=> //=.
 - exact: vb_mono.
 - exact: vb_mono.
-- elim: sp Hs => [|[v|[q'|]] sp IH] /=; [by move=> *| |by []|by move=> /IH ->].
+- elim: sp Hs => [|[v|[q'|]|?] sp IH] /=; [by move=> *| |by []|by move=> /IH ->|by move=> /IH ->].
   move=> /andP [H1 /IH ->]. by rw (vb_mono B v H1).
 - elim: σ Hst => [|cl σ IH] //= /andP [/(cb_mono B) -> /IH ->] //.
 Qed.

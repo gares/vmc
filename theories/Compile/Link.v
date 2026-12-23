@@ -47,6 +47,8 @@ From MetaRocq.Common Require Import BasicAst Kernames Environment.
 From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Import Opcodes Values Machine.
 From VMC.Machine Require CodeBound Dyn.
+From Stdlib Require Uint63.
+From VMC.Spec Require Import PrimRed.
 From VMC.Lambda Require Import Syntax Ctable.
 From VMC.Lambda Require Eval.
 From VMC.Compile Require Import Bytecodes Bytegen Emit FastEmit SimEmit SimCompile SimLabels Sim SimProgram.
@@ -77,7 +79,7 @@ Definition eqb_list {A} (f : A -> A -> bool) : list A -> list A -> bool :=
 
 Fixpoint eqb_val (v w : value) : bool :=
   match v, w with
-  | Vint a, Vint b => (a =? b)%Z
+  | Vint a, Vint b => PrimInt63.eqb a b
   | Vblock t fs, Vblock t' fs' => (t =? t')%Z && eqb_list eqb_val fs fs'
   | Vclos p i fs, Vclos p' i' fs' => eqb_codeptr p p' && (i =? i')%Z && eqb_list eqb_val fs fs'
   | Vcode p, Vcode p' | Vretaddr p, Vretaddr p' => eqb_codeptr p p'
@@ -86,6 +88,7 @@ Fixpoint eqb_val (v w : value) : bool :=
       eqb_list eqb_codeptr cps cps' && eqb_list eqb_val fs fs' && (i =? i')
   | Vcodes cps, Vcodes cps' => eqb_list eqb_codeptr cps cps'
   | Vref l, Vref l' => l =? l'
+  | Vextra n, Vextra n' => n =? n'
   | _, _ => false
   end.
 
@@ -100,10 +103,10 @@ Proof.
 have Hl : forall fs fs', Forall (fun x => forall y, eqb_val x y -> x = y) fs ->
     eqb_list eqb_val fs fs' -> fs = fs'.
 { move=> fs fs' H; elim: H fs' => [|x l Hx _ IH] [|y fs'] //= /andP [/Hx -> /IH ->] //. }
-destruct v as [a|t fs|p i fs|p|p|k|cps fs i|cps|l];
-  destruct w as [a'|t' fs'|p' i' fs'|p'|p'|k'|cps' fs' i'|cps'|l'];
+destruct v as [a|t fs|p i fs|p|p|k|cps fs i|cps|l|n];
+  destruct w as [a'|t' fs'|p' i' fs'|p'|p'|k'|cps' fs' i'|cps'|l'|n'];
   move=> //= H.
-- by move/Z.eqb_eq: H => ->.
+- by rw (Uint63.eqb_correct _ _ H).
 - move/andP: H => [/Z.eqb_eq -> H]; congr Vblock; apply: Hl H.
   by clear -eqb_val_eq; induction fs; constructor; auto.
 - move/andP: H => [/andP [/eqb_codeptr_eq -> /Z.eqb_eq ->] H]; congr Vclos; apply: Hl H.
@@ -114,6 +117,7 @@ destruct v as [a|t fs|p i fs|p|p|k|cps fs i|cps|l];
 - move/andP: H => [/andP [/eqb_codeptrs_eq -> H] /Nat.eqb_eq ->]; congr Vinfix; apply: Hl H.
   by clear -eqb_val_eq; induction fs; constructor; auto.
 - by rw (eqb_codeptrs_eq _ _ H).
+- by move/Nat.eqb_eq: H => ->.
 - by move/Nat.eqb_eq: H => ->.
 Qed.
 
@@ -133,6 +137,9 @@ Fixpoint ctab_get (tab : ctab) : ctable :=
   | (kn, o) :: tab => fun kn' => if eqb kn' kn then o else ctab_get tab kn'
   end.
 
+Section CtabOf.
+Context `{PT : prim_table}.
+
 Fixpoint ctab_decls (Σ : global_env) (decls : global_declarations) : ctab :=
   match decls with
   | [] => []
@@ -150,6 +157,8 @@ rw /ctab_of /ccode; elim: (declarations Σ) => [|[kn [cb|mib]] decls IH] //=.
 - by rw IH.
 - by rw IH.
 Qed.
+
+End CtabOf.
 
 Lemma ctab_get_In tab kn o : ctab_get tab kn = Some o -> In kn (map fst tab).
 Proof.
@@ -522,7 +531,7 @@ apply: (link_slots fuel ge lam ak (ctab_get tab) n H1 _ _ _ (evals_fun_ok _ _ _ 
 Qed.
 
 (** The same for the table of a global environment [Σ]. *)
-Corollary link_check_ccode (Σ : global_env) ak : ctab_of Σ = tab ->
+Corollary link_check_ccode `{PT : prim_table} (Σ : global_env) ak : ctab_of Σ = tab ->
   const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) [].
 Proof. by move=> E; rw -ctab_of_ccode E; exact: link_check_slots. Qed.
 

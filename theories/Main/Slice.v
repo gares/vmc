@@ -118,19 +118,20 @@
     ([VMC]), so that lemma cannot be
     imported here. The link is therefore stated at the level of the
     postcondition: [Hrun] and [Hfinal] are two of its pure conjuncts
-    ([{rtc (vm_step_co (vl_prog L0) acc0 (vl_gdp L0)) σ0 σ1}],
+    ([{rtc (vm_step_pi (vl_prog L0) acc0 (vl_gdp L0)) σ0 σ1}],
     [{final (vl_prog L0) σ1 a}]), and the result [a] is the word [r]: the
-    loop's run is the [ModelCofix.vm_step_co] run of [slice_theorem_co].
-    Calling the function also needs its precondition [LoopCofix.vm_safe_co
-    (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) σ0] (Repr/LoopCofix.v: L3
-    progress within [loop_ops_co], stack capacity, [c_ok]); that is a
-    hypothesis of the C function, not of this theorem, discharged from L2
-    safety by Refine/SafeCofix.v's [vm_safe_co_of_l2]
-    (Main/SliceSafe.v's [vm_safe_co_compiled]). The precondition
-    [vm_safe_full] of the machine without cofixpoints (Repr/Loop.v)
-    implies it ([LoopCofix.vm_safe_full_co]), and the loop's run is then
-    also a run of [vm_step_full] ([LoopCofix.reach_full]), the run of
-    [slice_theorem_full]. *)
+    loop's run is a [ModelInt63.vm_step_pi] run, the run of
+    [slice_theorem_co].
+    Calling the function also needs its precondition [ModelInt63.vm_safe_pi
+    (vl_prog L0) acc0 (vl_gdp L0) (vl_cap L0) σ0] (Repr/ModelInt63.v,
+    Repr/LoopInt63.v: L3 progress within [loop_ops_pi], stack capacity,
+    [c_ok_pi]); that is a hypothesis of the C function, not of this
+    theorem, discharged from L2 safety by Refine/SimInt63.v's
+    [vm_safe_pi_of_l2] (Main/SliceSafe.v's [vm_safe_pi_compiled]). The
+    precondition [vm_safe_full] of the machine without cofixpoints
+    (Repr/Loop.v) implies it ([LoopInt63.vm_safe_full_pi]), and the
+    loop's run is then also a run of [vm_step_full]
+    ([LoopInt63.reach_pi_full]), the run of [slice_theorem_full]. *)
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
@@ -143,13 +144,19 @@ From VMC.Compile Require SimBack.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize OtrInst OptimizeCorrect
   CtableSound.
 From VMC.Machine Require Opcodes Dyn.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63.
 From VMC.Refine Require Repr.
-From VMC.Refine Require Sim SimExt SimSwitch SimFull SimCofix.
+From VMC.Refine Require Sim SimExt SimSwitch SimFull SimCofix SimInt63.
 From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** A run from a halted state stays there. *)
 Lemma star_from_halt c gd s s' :
@@ -262,7 +269,11 @@ End AccuOk.
 Section Slice.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 (** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
-Context (Hmk : masks_ok Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ}.
+(** The metatheory of PCUIC extended with the primitive rules (RewMeta.v),
+    in which the proofs type the reducts of the term. *)
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Hypothesis (Hgdc : const_gd_ok ge).
 Local Abbreviation eval := (eval (ccode Σ)).
@@ -343,17 +354,18 @@ Theorem slice_gen (ld : Repr.locmap -> mheap -> Prop)
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W' v w /\
     store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W'
       (st_store s') /\
-    ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+    ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
-have Hcc := ccode_soundness Σ wfΣ.
-have Halias := ccode_alias_ok Σ wfΣ.
+have Hcc := @ccode_soundness PT _ Σ wfΣ.
+have Halias := @ccode_alias_ok PT _ Σ wfΣ.
+pose proof (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) as HtypedX.
 have [[W' [w [s2 [HW [Hs2 [Hvw [Hsto2 [Ew Hh2]]]]]]]] Hsafe] :=
   compile_program_correct_typed Σ wfΣ Γ ge ak
-  Hcc Halias Hmk t σ T lam ρ v sp a envv x W sto Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
+  Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) t σ T lam ρ v sp a envv x W sto Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
 have Hsafe' : Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
-have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc Hmk _ _ _ _ _ _ Hterm
-  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst Htyped.
+have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) _ _ _ _ _ _ Hterm
+  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst HtypedX.
 have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
   Hsto Hfv.
 have [s3 [m' [Hs3 [Hh3 [Hr3 [Hld3 Hv3]]]]]] := Hrefine _ _ _ _ _ Hload Hld Hrun Hfinal Hsafe' Hacc.
@@ -361,8 +373,8 @@ have E : s2 = s3.
   exact: star_from_halt (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
 subst s3.
 have [t' [Hred Hden]] :=
-  eval_sound_otr Σ wfΣ Γ Hcc Hmk ρ lam v t σ T Hterm (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst
-    Htyped.
+  eval_sound_otr Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) ρ lam v t σ T Hterm
+    (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst HtypedX.
 subst w; exists W', m', s2, (st_accu s2), t'.
 by do 10 (split => //).
 Qed.
@@ -403,7 +415,7 @@ Theorem slice_theorem t σ T lam ρ v sp a envv x W sto m σ0 σ1 r
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W' v w /\
     store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W'
       (st_store s') /\
-    ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+    ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 have [W' [m' [s' [w [t' [HW [Hs [Hh [Ew [Hr [_ H]]]]]]]]]]] :=
   slice_gen (fun _ _ => True) Model.vm_step t σ T lam ρ v sp a envv x W sto m σ0 σ1 r
@@ -457,7 +469,7 @@ Corollary slice_closed t T lam v sp a envv x W sto m σ0 σ1 r
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W' v w /\
     store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W'
       (st_store s') /\
-    ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
+    ∥ Σ ;;; Γ |- t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
 have := slice_theorem t [] T lam [] v sp a envv x W sto m σ0 σ1 r Htrans (Forall2_nil _) Htyped'
@@ -479,20 +491,24 @@ Qed.
     [Caccumulate], see [prog_acc]); and [gdp], the roots
     ([rocq_global_data], [rocq_atom_tbl]), a free parameter.
 
+    [ModelInt63.vm_step_pi prog acc gdp] adds to [vm_step_co] the handlers
+    of the operations on primitive integers ([handler_i]).
+
     A run of [vm_step_full] is a run of [vm_step_co]
-    ([ModelCofix.rtc_vm_step_full_co]): the theorems are proved for
-    [vm_step_co] ([slice_theorem_co]), the machine of the C loop
-    [rocq_interprete_slice] (its postcondition gives a run of
-    [vm_step_co]), and stated again for [vm_step_full]
+    ([ModelCofix.rtc_vm_step_full_co]), which is a run of [vm_step_pi]
+    ([ModelInt63.rtc_vm_step_co_pi]): the theorems are proved for
+    [vm_step_pi] ([slice_theorem_co], which keeps its name), the machine
+    of the C loop [rocq_interprete_slice] (its postcondition gives a run
+    of [vm_step_pi]), and stated again for [vm_step_full]
     ([slice_theorem_full]), the runs of the loop under the precondition
     [vm_safe_full] of the machine without cofixpoints
-    ([LoopCofix.reach_full]). A run of [vm_step_full] to [final] never
+    ([LoopInt63.reach_pi_full]). A run of [vm_step_full] to [final] never
     builds nor forces a cofixpoint (it would stop at the instruction),
     but it may start with a store of cells and apply their
     accumulators.
 
     Their run refinements ([SimSwitch.vm_run_full_refine],
-    [SimCofix.vm_run_co_refine]) have two hypotheses besides those of
+    [SimCofix.vm_run_co_refine], [SimInt63.vm_run_pi_refine]) have two hypotheses besides those of
     [vm_step]:
     - [repr_gd m h]: [gdp] points to a block representing the global data
       [pg_globals P], for the location map [m] of the state. It is stated
@@ -511,10 +527,10 @@ Lemma globals_tailcall relocs i a k :
   nth_error (globals ge relocs) i = Some a -> field a 1 <> Some (Vforeign k).
 Proof.
 rw /globals nth_error_map.
-case: nth_error => [[ann|[t|s|ind|v]|kn]|] //= [<-] //.
+case: nth_error => [[ann|[t|s|ind|v|ui]|kn]|] //= [<-] //.
 have Hv c : Some (Emit.value_of_sconst c) <> Some (Vforeign k).
-  by case: c => [t|tag args] //=; rw /Emit.block_val; case: Nat.ltb.
-case: v => [t|tag args] //=; rw /Emit.block_val; case: Nat.ltb => /=.
+  by case: c => [t|tag args|ui] //=; rw /Emit.block_val; case: Nat.ltb.
+case: v => [t|tag args|ui] //=; rw /Emit.block_val; case: Nat.ltb => /=.
 - by case: args => [|c1 [|c args]] //= E; exact: Hv c E.
 - by case: args => [|c args] //= E; exact: Hv c E.
 Qed.
@@ -542,14 +558,14 @@ Qed.
 Definition repr_gd (gd : list Values.value) (gdp : Model.iroots) (m : Repr.locmap) h : Prop :=
   SimSwitch.repr_gd gd acc_pc fw gdp m h.
 
-Lemma vm_step_co_runs_refine prog gd gdp :
+Lemma vm_step_pi_runs_refine prog gd gdp :
   prog_acc prog -> prog_int32 prog ->
   (forall i a k, nth_error gd i = Some a -> field a 1 <> Some (Vforeign k)) ->
-  runs_refine (repr_gd gd gdp) (fun prog => ModelCofix.vm_step_co prog acc_pc gdp) prog gd.
+  runs_refine (repr_gd gd gdp) (fun prog => ModelInt63.vm_step_pi prog acc_pc gdp) prog gd.
 Proof.
 move=> Hacc H32 Htc m σ0 σ1 s r Hr Hgd Hrun Hfin Hsafe Hok.
 have [s' [m' [Hs [Hr' Hgd']]]] :=
-  SimCofix.vm_star_co_refine prog gd acc_pc fw gdp Hacc H32 Htc σ0 σ1 s Hr Hgd Hrun Hsafe Hok.
+  SimInt63.vm_star_pi_refine prog gd acc_pc fw gdp Hacc H32 Htc σ0 σ1 s Hr Hgd Hrun Hsafe Hok.
 have [Hh Hv] := VMC.Refine.Sim.final_refine prog gd acc_pc fw Hacc _ _ _ Hr' Hfin.
 by exists s', m'.
 Qed.
@@ -560,11 +576,12 @@ Lemma vm_step_full_runs_refine prog gd gdp :
   runs_refine (repr_gd gd gdp) (fun prog => Model.vm_step_full prog acc_pc gdp) prog gd.
 Proof.
 move=> Hacc H32 Htc m σ0 σ1 s r Hr Hgd Hrun.
-exact: (vm_step_co_runs_refine prog gd gdp Hacc H32 Htc m σ0 σ1 s r Hr Hgd
-  (ModelCofix.rtc_vm_step_full_co _ _ _ _ _ Hrun)).
+exact: (vm_step_pi_runs_refine prog gd gdp Hacc H32 Htc m σ0 σ1 s r Hr Hgd
+  (ModelInt63.rtc_vm_step_co_pi _ _ _ _ _ (ModelCofix.rtc_vm_step_full_co _ _ _ _ _ Hrun))).
 Qed.
 
-(** The slice theorem for the machine with cofixpoints [vm_step_co], the
+(** The slice theorem for the machine with cofixpoints and primitive
+    integers [vm_step_pi] (it contains [vm_step_co]), the
     postcondition of the C loop [rocq_interprete_slice]: it covers every
     opcode the compiler emits for the fragment, cofixpoints included. Besides the hypotheses of [slice_theorem]: [Hgd], the global
     data are loaded at [gdp] in the initial heap. The conclusion gives
@@ -585,7 +602,7 @@ Theorem slice_theorem_co gdp t σ T lam ρ v sp a envv x W sto m σ0 σ1 r
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
     (Hgd : repr_gd (pg_globals P) gdp m (Model.st_heap σ0))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists W' m' s' w t',
     wle W W' /\
@@ -596,18 +613,18 @@ Theorem slice_theorem_co gdp t σ T lam ρ v sp a envv x W sto m σ0 σ1 r
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W' v w /\
     store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W'
       (st_store s') /\
-    ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+    ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
-exact: (slice_gen (repr_gd (pg_globals P) gdp) (fun prog => ModelCofix.vm_step_co prog acc_pc gdp)
+exact: (slice_gen (repr_gd (pg_globals P) gdp) (fun prog => ModelInt63.vm_step_pi prog acc_pc gdp)
   t σ T lam ρ v sp a envv x W sto m σ0 σ1 r Htrans Hsubst Htyped Hwf_lam Hterm Hfv Hcs Hsto
-  (vm_step_co_runs_refine _ _ gdp Hprog_acc Hprog_int32 (compile_program_tailcall lam))
+  (vm_step_pi_runs_refine _ _ gdp Hprog_acc Hprog_int32 (compile_program_tailcall lam))
   Hload Hgd Hrun Hfinal).
 Qed.
 
 (** The same for the runs of [vm_step_full], the machine without the
     cofixpoint handlers: the runs of the C loop [rocq_interprete_slice]
     (c/src/vm_loop.c) started under [vm_safe_full]
-    ([LoopCofix.reach_full]). *)
+    ([LoopInt63.reach_pi_full]). *)
 Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x W sto m σ0 σ1 r
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hsubst : Forall2 (denote Σ) ρ σ)
@@ -633,11 +650,11 @@ Theorem slice_theorem_full gdp t σ T lam ρ v sp a envv x W sto m σ0 σ1 r
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W' v w /\
     store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W'
       (st_store s') /\
-    ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+    ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 exact: (slice_theorem_co gdp t σ T lam ρ v sp a envv x W sto m σ0 σ1 r Htrans Hsubst Htyped
   Hwf_lam Hterm Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd
-  (ModelCofix.rtc_vm_step_full_co _ _ _ _ _ Hrun) Hfinal).
+  (ModelInt63.rtc_vm_step_co_pi _ _ _ _ _ (ModelCofix.rtc_vm_step_full_co _ _ _ _ _ Hrun)) Hfinal).
 Qed.
 
 Corollary slice_closed_co gdp t T lam v sp a envv x W sto m σ0 σ1 r
@@ -652,7 +669,7 @@ Corollary slice_closed_co gdp t T lam v sp a envv x W sto m σ0 σ1 r
     (Hsto : store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W sto)
     (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
     (Hgd : repr_gd (pg_globals P) gdp m (Model.st_heap σ0))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists W' m' s' w t',
     wle W W' /\
@@ -663,7 +680,7 @@ Corollary slice_closed_co gdp t T lam v sp a envv x W sto m σ0 σ1 r
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W' v w /\
     store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W'
       (st_store s') /\
-    ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
+    ∥ Σ ;;; Γ |- t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
 have := slice_theorem_co gdp t [] T lam [] v sp a envv x W sto m σ0 σ1 r Htrans (Forall2_nil _)
@@ -695,10 +712,10 @@ Corollary slice_closed_full gdp t T lam v sp a envv x W sto m σ0 σ1 r
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot W' v w /\
     store_invW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) W'
       (st_store s') /\
-    ∥ Σ ;;; Γ |- t ⇝* t' ∥ /\ denote Σ v t'.
+    ∥ Σ ;;; Γ |- t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 exact: (slice_closed_co gdp t T lam v sp a envv x W sto m σ0 σ1 r Htrans Htyped Hwf_lam Hterm
-  Hprog_acc Hprog_int32 Hcs Hsto Hload Hgd (ModelCofix.rtc_vm_step_full_co _ _ _ _ _ Hrun) Hfinal).
+  Hprog_acc Hprog_int32 Hcs Hsto Hload Hgd (ModelInt63.rtc_vm_step_co_pi _ _ _ _ _ (ModelCofix.rtc_vm_step_full_co _ _ _ _ _ Hrun)) Hfinal).
 Qed.
 
 End Slice.
@@ -754,3 +771,5 @@ move=> HW Hcs Hsto Hr Hgd; split => //=.
 Qed.
 
 End Snap.
+
+End PrimTable.

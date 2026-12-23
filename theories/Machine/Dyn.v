@@ -38,7 +38,13 @@
       [alloc_accu] makes the result a cell exactly when the atom is a
       cofixpoint atom, and the C has a single heap block for both, so an
       immutable closure with a cofixpoint atom would have to be a cell
-      already (Refine/Sim.v, whose [Sim.accu_env_ok] is this condition).
+      already (Refine/Sim.v, whose [Sim.accu_env_ok] is this condition);
+    - CHECK<OP>INT63: neither [accu] nor [sp[0]] is a return address
+      [Vretaddr] (a stack word that MAKESWITCHBLOCK copied into a block):
+      the C tests [Is_long], which holds of a return address, an odd
+      word (Repr/ModelInt63.v, [c_ok_i]); the arguments of an operation
+      are values of terms, and no L1 value is related to a return
+      address (Compile/Sim.v, [vrel_not_retaddr]).
 
     The atom of MAKESWITCHBLOCK and PROJ is read in the store when the
     accumulator is a cofixpoint accumulator ([sfield]). The cofixpoint
@@ -55,6 +61,7 @@
     ([gstar_halt_dyn]) and [pending] ([gstar_halt_pending]). *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
+From VMC.Spec Require Import PrimOps.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck.
 Import ListNotations.
 
@@ -104,6 +111,12 @@ Definition dyn_instr (c : code) (i : instr) (p : Z) (s : state) : Prop :=
          fetch c q = Some (Z.of_nat (length cps))) /\
       (rp <= st_extra s -> forall v, nth_val (st_sp s) rp = Some v -> rec_arg_ok v)%nat
   | Iaccumulate => accu_env_ok (st_env s)
+  | Icheckint63 _ _ =>
+      (forall cp, st_accu s <> Vretaddr cp) /\ (forall cp sp, st_sp s <> SVal (Vretaddr cp) :: sp)
+  (* the [prim_arity op] arguments are not return addresses *)
+  | Icheckint63g op _ =>
+      (forall cp, st_accu s <> Vretaddr cp) /\
+      (forall cp, ~ In (SVal (Vretaddr cp)) (firstn (prim_arity op - 1) (st_sp s)))
   | _ => True
   end.
 
@@ -114,7 +127,7 @@ Definition dyn (c : code) (s : state) : Prop :=
 Definition danger (i : instr) : bool :=
   match i with
   | Ipushaccmany _ _ | Iswitch _ _ | Ipushfields _ | Igetfield _ | Irestart
-  | Imakeswitchblock _ _ _ _ | Iproj _ | Igrabrec _ | Iaccumulate => true
+  | Imakeswitchblock _ _ _ _ | Iproj _ | Igrabrec _ | Iaccumulate | Icheckint63 _ _ | Icheckint63g _ _ => true
   | _ => false
   end.
 

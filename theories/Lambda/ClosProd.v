@@ -15,7 +15,11 @@
       part.
     - [ctor_partial_type_prod]: the type of a constructor is an
       [it_mkProd_or_LetIn] over its parameters and arguments, with
-      [ind_npars + cstr_arity] assumptions (as in [VmEtaCtor.ctor_type_ind]). *)
+      [ind_npars + cstr_arity] assumptions (as in [VmEtaCtor.ctor_type_ind]).
+
+    The terms are typed in PCUIC extended with rewrite rules
+    ([RewTyping.typing_x]), with the metatheory [RewMeta.rew_meta]
+    ([MB], used through the lemmas of RewMetaProved.v); reduction is the extended one ([⇝x*]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
@@ -25,6 +29,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
   PCUICWellScopedCumulativity PCUICClosedTyp PCUICInversion
   PCUICConversion PCUICSR PCUICValidity PCUICSpine PCUICInductiveInversion
   PCUICArities PCUICGlobalEnv PCUICWeakeningEnvTyp.
+From VMC.Spec Require Import RewRules RewTyping RewMeta RewMetaProved.
 From VMC.Lambda Require Import Translate.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
@@ -32,15 +37,16 @@ Import ListNotations.
 Set Default Goal Selector "!".
 
 Section ClosureTypes.
-Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context `{R : rew_rules} {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context {MB : rew_meta R} (HE : rew_env Σ).
 
 Lemma lambda_type_prod Γ na A b T :
-  Σ ;;; Γ |- tLambda na A b : T ->
-  exists na' A' B', ∥ red Σ Γ T (tProd na' A' B') ∥.
+  Σ ;;; Γ |-x tLambda na A b : T ->
+  exists na' A' B', ∥ Σ ;;; Γ |- T ⇝x* tProd na' A' B' ∥.
 Proof.
-move=> /(inversion_Lambda Σ wfΣ) [B [_ [_ Hc]]].
-have [na' [A' [B' [Hr _ _ _]]]] := ws_cumul_pb_Prod_l_inv (wfΣ := wfΣ) Hc.
-by exists na', A', B'; constructor; exact: closed_red_red Hr.
+move=> /(rmb_inversion_Lambda MB Σ (wfΣ := wfΣ) _ _ _ _ _ HE) [B [_ _ Hc]].
+have [na' [A' [B' [Hr _ _ _]]]] := rmb_Prod_l_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hc.
+by exists na', A', B'; constructor.
 Qed.
 
 (** A context with more than [n] assumptions splits around an assumption
@@ -59,45 +65,46 @@ case: (lt_dec n (context_assumptions Δ)) => Hn.
 Qed.
 
 Lemma typing_spine_partial_prod Γ Δ C args T :
-  typing_spine Σ Γ (it_mkProd_or_LetIn Δ C) args T ->
+  typing_spine_x Σ Γ (it_mkProd_or_LetIn Δ C) args T ->
   #|args| < context_assumptions Δ ->
-  ∑ na A B, Σ ;;; Γ ⊢ T ⇝ tProd na A B.
+  ∑ na A B, Σ ;;; Γ |- T ⇝x* tProd na A B.
 Proof.
 move=> hsp Hlt.
 have [Δin [na [A [Δout [E Hout]]]]] := context_split_assum _ _ Hlt.
 move: hsp; rw E it_mkProd_or_LetIn_app /= -(app_nil_r args) => hsp.
-have [sub [_ hsp']] := typing_spine_inv (wfΣ := wfΣ) (esym Hout) hsp.
+have [sub hsp'] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE (esym Hout) hsp.
 move: hsp'; rw /= => hsp'.
-have Hc : Σ ;;; Γ ⊢ tProd na (subst0 sub A)
-  (subst sub 1 (it_mkProd_or_LetIn Δin C)) ≤ T by inversion hsp'.
-have [na' [A' [B' [Hr _ _ _]]]] := ws_cumul_pb_Prod_l_inv (wfΣ := wfΣ) Hc.
+have Hc : ws_cumul_pb_x Cumul Σ Γ (tProd na (subst0 sub A)
+  (subst sub 1 (it_mkProd_or_LetIn Δin C))) T by inversion hsp'.
+have [na' [A' [B' [Hr _ _ _]]]] := rmb_Prod_l_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hc.
 by exists na', A', B'.
 Qed.
 
 Lemma ctor_partial_type_prod Γ ind c u args mib oib cdecl tag T :
   ctor_info Σ ind c mib oib cdecl tag ->
   #|args| < ind_npars mib + cstr_arity cdecl ->
-  Σ ;;; Γ |- mkApps (tConstruct ind c u) args : T ->
-  exists na A B, ∥ red Σ Γ T (tProd na A B) ∥.
+  Σ ;;; Γ |-x mkApps (tConstruct ind c u) args : T ->
+  exists na A B, ∥ Σ ;;; Γ |- T ⇝x* tProd na A B ∥.
 Proof.
 move=> [Hl _] Hlen Ht.
 have Hd := declared_constructor_from_gen
   (lookup_constructor_declared_gen (id := (ind, c)) Hl).
-have Hv := validity (wfΣ := wfΣ) Ht.
-have [A [s' [HC [_ hsp]]]] := inversion_mkApps_direct (wfΣ := wfΣ) Hv Ht.
-have [mdecl' [idecl' [cdecl' [wfΓ [declc' [cu cum]]]]]] := inversion_Construct Σ wfΣ HC.
+have [A [HC hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HE Ht.
+have [mdecl' [idecl' [cdecl' [wfΓ declc' cu cum]]]] :=
+  rmb_inversion_Construct MB Σ (wfΣ := wfΣ) _ _ _ _ _ HE HC.
 have [? [? ?]] := declared_constructor_inj
   (@declared_constructor_to_gen _ _ _ _ _ _ _ _ wfΣ Hd)
   (@declared_constructor_to_gen _ _ _ _ _ _ _ _ wfΣ declc').
 subst mdecl' idecl' cdecl'.
-have {}hsp := typing_spine_strengthen (wfΣ := wfΣ) hsp _
-  (validity (wfΣ := wfΣ) (type_Construct _ _ _ _ _ _ _ _ wfΓ declc' cu)) cum.
+have {}hsp := rmb_typing_spine_strengthen MB Σ (wfΣ := wfΣ) _ _ _ _ _ HE hsp
+  (rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HE
+    (@typeg_Construct _ cumulx Σ _ _ _ _ _ _ _ wfΓ declc' cu)) cum.
 have [[onmind _] [? [_ onc]]] := on_declared_constructor Hd.
 rw /type_of_constructor onc.(cstr_eq) -it_mkProd_or_LetIn_app
   PCUICUnivSubst.subst_instance_it_mkProd_or_LetIn subst_it_mkProd_or_LetIn in hsp.
 have [na [A' [B Hr]]] := typing_spine_partial_prod _ _ _ _ _ hsp
   ltac:(by len; rw (cstr_args_length onc) (onNpars onmind); lia).
-by exists na, A', B; constructor; exact: closed_red_red Hr.
+by exists na, A', B; constructor.
 Qed.
 
 End ClosureTypes.

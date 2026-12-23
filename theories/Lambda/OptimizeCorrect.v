@@ -25,6 +25,12 @@ From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable LiftL O
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 Local Open Scope sigma_scope.
+From VMC.Spec Require Import PrimOps PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 Section Passes.
 Context (Σ : global_env).
@@ -96,6 +102,9 @@ elim/lambda_ind_all: l.
   rw (Ht k n s H) (Hb k (#|defs| + n) (sliftn #|defs| s)) //.
   exact: sliftn_lift_spec.
 - by [].
+- by [].
+- move=> kn op args IHa k n s H /=; f_equal.
+  by apply: map_ext_F; apply: (Forall_impl IHa) => a Ha; apply: Ha.
 Qed.
 
 Lemma csubst_otr_gen l : forall s σ t, csg s σ -> otr Σ t l -> otr Σ (inst σ t) (csubst s l).
@@ -145,6 +154,9 @@ elim/lambda_ind_otr: l.
   + by rw E (op_mkLlam csubst csubst_Llam).
   + by apply: (Hb _ _ E) HT; do 2 apply: csg_up.
 - by move=> kn s σ t _; apply: otr_Lconst_inst.
+- by move=> i s σ t _; apply: otr_Luint_inst.
+- move=> kn op args IHa s σ t Hs H; apply: otr_Lprim_inst H _.
+  by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
 Qed.
 
 Lemma lift_otr k t l : otr Σ t l -> otr Σ (lift0 k t) (lift_lam k 0 l).
@@ -323,7 +335,7 @@ Lemma simplify_S_otr s σ t l :
   compat s σ -> otr Σ t l -> otr Σ (inst σ t) (simplify (S F) s l).
 Proof.
 case: IH => [IH1 [IH2 _]]; case: IHp => [IHp1 _].
-move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|c|init defs|p c|init defs|kn] H /=.
+move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|c|init defs|p c|init defs|kn|i|kn op args] H /=.
 - exact: otr_Lrel_inst H (Hs n).
 - apply: otr_mkLlam; apply: otr_Llam_inst H _ => T HT.
   by apply: IH1 HT; apply: compat_sliftn.
@@ -367,6 +379,9 @@ move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na
   apply/Forall_forall => d _; split => [T HT|ns x T -> HT]; first by apply: IH1 Hs HT.
   by apply: simplify_mkLlam_otr HT; apply: compat_sliftn.
 - exact: otr_Lconst_inst H.
+- exact: otr_Luint_inst H.
+- apply: otr_Lprim_inst H _.
+  by apply/Forall_forall => a _ T HT; apply: IH1 Hs HT.
 Qed.
 
 Lemma simplify_app_S_otr sf σ t f args As :
@@ -379,10 +394,10 @@ have Hargs : Forall2 (otr Σ) As (map (fun '(s, a) => simplify F s a) args).
 have Hdef : forall f, otr Σ t f ->
     otr Σ (mkApps (inst σ t) As) (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
   by move=> f' Hf; apply: otr_mkLapp Hargs; apply: IH1 Hs Hf.
-case: f H => [n|ns b|f0 args0|tag|tag a0|ci pt sc brs|so|ind|d c|na d b|c|init defs|p c|init defs|kn] H /=;
+case: f H => [n|ns b|f0 args0|tag|tag a0|ci pt sc brs|so|ind|d c|na d b|c|init defs|p c|init defs|kn|i|kn op a0] H /=;
   try exact: Hdef H.
 - have Hn : otr Σ (inst σ t) (sf n) := otr_Lrel_inst _ _ _ _ H (Hs n).
-  case E: (sf n) => [m|ns b|f' a'|tg|tg a'|ci pt sc brs|so|ind|d c|na d b|c|init defs|p c|init defs|kn];
+  case E: (sf n) => [m|ns b|f' a'|tg|tg a'|ci pt sc brs|so|ind|d c|na d b|c|init defs|p c|init defs|kn|i|kn op a'];
     rw E in Hn;
     try exact: otr_mkLapp Hn Hargs.
   have := IH3 sid ids (inst σ t) ns b args As compat_id (lstate_Llam _ _ _ Hn) HA.
@@ -506,6 +521,9 @@ elim/lambda_ind_otr: l.
   + by rw E (op_mkLlam remove_let remove_let_Llam).
   + by apply: (Hb _ _ E) HT; do 2 apply: compat_sliftn.
 - by move=> kn s σ t _; apply: otr_Lconst_inst.
+- by move=> i s σ t _; apply: otr_Luint_inst.
+- move=> kn op args IHa s σ t Hs H; apply: otr_Lprim_inst H _.
+  by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
 Qed.
 
 (** ** [lval_pass] *)
@@ -520,10 +538,11 @@ case Ev: (get_value la) => [v|] //.
 case Eo: (opt_list (map get_value las')) => [vs|] // [<-].
 have [targs1 [Hr Hs]] := IH _ Eo.
 have [A1 [HrA HsA]] : exists A1, sred Σ A A1 /\ sval_term Σ A1 v.
-{ case: la Ev HA => //= [tag|c] [<-].
+{ case: la Ev HA => //= [tag|c|i] [<-].
   - move/otr_Lint_inv => [ind [c [u [pars [mib [oib [cdecl [Hr' [Hi [Hp Ha]]]]]]]]]].
     by eexists; split; [exact: Hr' | apply: sv_int Hi Hp Ha].
-  - by move/otr_Lval_inv. }
+  - by move/otr_Lval_inv.
+  - by move/otr_Luint_inv => Hr'; eexists; split; [exact: Hr' | apply: sv_uint]. }
 by exists (A1 :: targs1); split; constructor.
 Qed.
 
@@ -589,6 +608,11 @@ elim/lambda_ind_otr: l.
   exists ns, (lval_pass x); split; first by rw E lval_pass_mkLlam.
   by split => //; apply: (Hb _ _ E).
 - by [].
+- by [].
+- move=> kn op args IHa t /otr_Lprim_inv [targs [Hr [Hop [Hl Ha]]]] /=.
+  apply: o_red Hr _; apply: o_prim Hop _ _; first exact: Hl.
+  rw -(map_id targs); apply: Forall2_map2 Ha _.
+  by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
 Qed.
 
 (** ** The translation
@@ -761,7 +785,41 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
   have : size (dtype d) + size (dbody d) <= def_size size d by [].
   have := prod_arity_size (dtype d).
   by move=> ? ? ?; split => [l' E|u l' Hu E]; apply: IHs E; rw /= /mfixpoint_size; lia.
-- move=> kn args kn' mask las Ea Eargs IHs IHargs.
+- by move=> i _ _; apply: o_uint.
+- move=> kn op args las Hop Eargs _ IHargs.
+  have Hargs : Forall2 (otr Σ) args las.
+    by apply: IHargs Eargs; rw size_mkApps /=; lia.
+  have Hl := Forall2_length Hargs.
+  rw /lambda_of_prim.
+  case: (Nat.compare_spec #|las| (prim_arity op)) => Hc.
+  + have Ha : #|args| = prim_arity op by lia.
+    exact: o_prim Hop Ha Hargs.
+  + (* too few arguments: the eta-expansion [expand_prim] *)
+    have He : otr Σ (tConst kn []) (expand_prim kn op (prim_arity op)).
+    { apply: o_lam; rw /= ?repeat_length.
+      - lia.
+      - by apply: (ll_prim Σ _ kn op [] Hop); rw /prim_arity /=; lia.
+      - have H := o_prim Σ kn op _ _ Hop (length_rels (prim_arity op)) (Forall2_otr_rels Σ (prim_arity op)).
+        exact: H. }
+    clear Eargs IHargs. case: las Hl Hargs Hc => [|la las'] Hl Hargs Hc.
+    * by case: args Hl Hargs => // _ _; exact: He.
+    * case: args Hl Hargs => // a args' _ Hargs.
+      have -> : mkLapp (expand_prim kn op (prim_arity op)) (la :: las') =
+                Lapp (expand_prim kn op (prim_arity op)) (la :: las') by [].
+      by apply: o_app.
+  + (* too many arguments: the operation, applied to the rest *)
+    rw -(firstn_skipn (prim_arity op) args) mkApps_app.
+    have Hne : skipn (prim_arity op) las <> [].
+      by move=> E; have := length_skipn (prim_arity op) las; rw E /=; lia.
+    have -> : mkLapp (Lprim kn op (firstn (prim_arity op) las)) (skipn (prim_arity op) las) =
+              Lapp (Lprim kn op (firstn (prim_arity op) las)) (skipn (prim_arity op) las).
+      by case: (skipn _ _) Hne.
+    apply: o_app.
+    * by move=> E; have := length_skipn (prim_arity op) args; rw E /=; lia.
+    * apply: o_prim Hop _ (Forall2_firstn _ _ _ _ Hargs).
+      by rw length_firstn; lia.
+    * exact: Forall2_skipn Hargs.
+- move=> kn args kn' mask las _ Ea Eargs IHs IHargs.
   have [Hs Hm] := get_alias_sred _ _ _ _ Ea.
   have Hc : otr Σ (tConst kn []) (Lconst kn') by apply: o_red Hs (o_const _ _).
   case: Hm => [Em|[lb Ec]].
@@ -807,13 +865,22 @@ Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 
 Context (Hcc : ccode_sound Σ) (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok Σ).
+Context (HPT : prim_table_wf Σ).
+(** The metatheory of PCUIC extended with the primitive rules (RewMeta.v):
+    the source term is typed by MetaRocq, evaluation keeps it typed in
+    the extended system. *)
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
+Context {CB : ctors_bounded Σ}.
 
 Theorem eval_sound ρ l v t σ T :
   eval (ccode Σ) ρ l v -> lambda_of_term Σ (ccode Σ) t = Some l -> Forall2 (denote Σ) ρ σ ->
   Σ ;;; Γ |- subst σ 0 t : T ->
-  exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝* t' ∥ /\ denote Σ v t'.
+  exists t', ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
-by move=> He /(lot_otr _ _ Halias (fun _ _ _ H => H)) Hl; apply: (eval_sound_otr Σ wfΣ Γ Hcc Hmk) He Hl.
+by move=> He /(lot_otr _ _ Halias (fun _ _ _ H => H)) Hl Hρ HT;
+  apply: (eval_sound_otr Σ wfΣ Γ Hcc Hmk HPT) He Hl Hρ (typing_typing_x _ _ _ _ HT).
 Qed.
 
 End Sound.
+
+End PrimTable.

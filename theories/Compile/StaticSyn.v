@@ -50,6 +50,8 @@ Fixpoint wf_branches (t : lambda) : bool :=
   | Lfix _ defs => forallb (fun d => wf_branches (lf_type d) && wf_branches (lf_body d)) defs
   | Lproj _ c => wf_branches c
   | Lcofix _ defs => forallb (fun '(ty, bd) => wf_branches ty && wf_branches bd) defs
+  | Luint _ => true
+  | Lprim _ _ args => forallb wf_branches args
   end.
 
 (** The instructions of compiled code outside function headers. *)
@@ -441,7 +443,7 @@ elim/lambda_ind': t r sz cont n.
   exact: hk_comp_args.
 - move=> ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb r sz cont n Hr Hwf Bwf Hc.
   rw compile_lam_case; simpl in Hwf, Bwf.
-  move: Hwf => /andP [/andP [/andP [/andP [/andP [Hsc Hz] Hnnc] /forallb_forall Hcb] /forallb_forall Hnb] Hpt].
+  move: Hwf => /andP [/andP [/andP [/andP [/andP [/andP [Hsc Hz] Hnnc] /forallb_forall Hcb] /forallb_forall Hnb] Hpt] _].
   move: Bwf => /andP [/andP [/andP [Bpt Bsc] /forallb_forall Bcb] /forallb_forall Bnb].
   have Hcl : forall sz b, In b (constant_branches brs) -> forall cont, KO cont ->
       hk (compile_lam env r b sz cont) (fun c => KO c).
@@ -513,7 +515,7 @@ elim/lambda_ind': t r sz cont n.
   by apply: hk_ret; constructor.
 - move=> init defs /Forall_forall IH r sz cont n Hr Hwf Bwf Hc.
   rw compile_lam_fix; simpl in Hwf, Bwf.
-  move: Hwf Bwf => /andP [_ /forallb_forall Hdefs] /forallb_forall Bdefs.
+  move: Hwf Bwf => /andP [/andP [_ /forallb_forall Hdefs] _] /forallb_forall Bdefs.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _; cbv beta zeta.
   eapply hk_bind; first exact: hk_kf kf_get_fv. move=> fv0 _.
   eapply hk_bind; first exact: hk_kf kf_get_max. move=> max0 _.
@@ -535,7 +537,7 @@ elim/lambda_ind': t r sz cont n.
   eapply hk_bind; first exact: hk_kf (kf_set_max _). move=> _ _.
   apply: hk_compile_fv => //; constructor => //.
   by rw /kok Hlts Hlbs Nat.eqb_refl.
-- move=> p c IHc r sz cont n Hr /= Hc' Bc Hk.
+- move=> p c IHc r sz cont n Hr /= /andP [_ Hc'] Bc Hk.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: (IHc r _ _ n Hr Hc' Bc); constructor.
 - move=> init defs /Forall_forall IH r sz cont n Hr Hwf Bwf Hc.
@@ -567,6 +569,16 @@ elim/lambda_ind': t r sz cont n.
 - move=> kn r sz cont n Hr _ _ Hc /=.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.
+- move=> i r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: hk_ret; constructor.
+- move=> kn op args /Forall_forall IHargs r sz cont n Hr /=.
+  move=> /andP [_ /forallb_forall Hargs] /forallb_forall Bargs Hc.
+  have Ha : forall a d c, In a args -> KO c -> hk (compile_lam env r a d c) (fun c => KO c).
+    by move=> a d c Ha Hc'; exact: (IHargs a Ha r d c n Hr (Hargs a Ha) (Bargs a Ha) Hc').
+  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  by apply: hk_comp_args => //; constructor.
 Qed.
 
 End Kok.

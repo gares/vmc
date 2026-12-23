@@ -6,7 +6,8 @@
 
       [tLambda na A (tApp (lift0 1 t) (tRel 0)) ≡ t],
 
-    under symmetry, transitivity, and one generic congruence rule for
+    and under changes of relevance annotations ([relevance_step], rule
+    [convη_rel]), under symmetry, transitivity, and one generic congruence rule for
     one-hole contexts:
 
       [Σ ;;; Γ ,,, stack_context π |- t =η u  ->
@@ -57,6 +58,28 @@
       (eta-expand one side, then beta-reduce).  Decided with the user: keep
       it untyped, faithful to the VM; the main theorem assumes [t] and [u]
       well-typed, where this domain irrelevance is harmless.
+    - {b Relevance annotations are not compared (decided with the user).}
+      [convSpec] compares the relevances of binders and of matches
+      ([eq_binder_annot] in [cumul_Prod], [cumul_Lambda], [cumul_LetIn],
+      [cumul_Fix], [cumul_CoFix]; the same [case_info] in [cumul_Case]).
+      Rocq's kernel does not: its conversion ignores the annotation of
+      the second binder of two products, lambdas or blocks of
+      (co)fixpoints, and compares only the inductive type of two matches
+      (rocq/kernel/conversion.ml:566, 554, 701, 721 and 852), and neither does
+      the VM, whose values carry no annotation. Proving that two
+      convertible well-typed types have sorts of the same relevance needs
+      more than confluence up to the erasure of domains and annotations
+      (a normalization argument; Gilbert's thesis, "A type theory with
+      definitional proof-irrelevance", 2019, gets it from a logical
+      relation, §4.3.3, and calls the marks "inferrable data" without
+      proof for Coq; see README.theorems.md), so the relation includes the rule
+      [convη_rel], which changes the annotations at the head of a term
+      ([relevance_step]): the binder annotations of [tLambda], [tProd],
+      [tLetIn], [tFix] and [tCoFix], and the [ci_relevance] of [tCase].
+      With the congruence rule, any annotation in a term can be changed.
+      The binder contexts of a match ([pcontext], [bcontext]) are not
+      positions: the typing of the match fixes their annotations from its
+      inductive type.
     - {b Well-scoped transitivity.}  As MetaRocq's [cumul_Trans], the
       transitivity rule requires [is_closed_context Γ] and that the middle
       term be well-scoped in [Γ] ([is_open_term Γ u]); this keeps the
@@ -76,6 +99,26 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
 
 Set Default Goal Selector "!".
 
+(** [relevance_step t u]: [u] is [t] with other annotations at its head:
+    the binder annotation (name and relevance) of a [tLambda], [tProd] or
+    [tLetIn], those of the functions of a [tFix] or [tCoFix], or the
+    relevance of a [tCase] ([ci_relevance]; same inductive type and number
+    of parameters). *)
+Definition relevance_def (d d' : def term) : Prop :=
+  [/\ d'.(dtype) = d.(dtype), d'.(dbody) = d.(dbody) & d'.(rarg) = d.(rarg)].
+
+Inductive relevance_step : term -> term -> Type :=
+| relevance_Lambda na na' A t : relevance_step (tLambda na A t) (tLambda na' A t)
+| relevance_Prod na na' A B : relevance_step (tProd na A B) (tProd na' A B)
+| relevance_LetIn na na' b B t : relevance_step (tLetIn na b B t) (tLetIn na' b B t)
+| relevance_Case ci ci' p c brs :
+    ci'.(ci_ind) = ci.(ci_ind) -> ci'.(ci_npar) = ci.(ci_npar) ->
+    relevance_step (tCase ci p c brs) (tCase ci' p c brs)
+| relevance_Fix mfix mfix' idx :
+    All2 relevance_def mfix mfix' -> relevance_step (tFix mfix idx) (tFix mfix' idx)
+| relevance_CoFix mfix mfix' idx :
+    All2 relevance_def mfix mfix' -> relevance_step (tCoFix mfix idx) (tCoFix mfix' idx).
+
 Inductive convSpecη {cf : checker_flags} (Σ : global_env_ext) (Γ : context) :
   term -> term -> Type :=
 | convη_spec t u :
@@ -83,6 +126,9 @@ Inductive convSpecη {cf : checker_flags} (Σ : global_env_ext) (Γ : context) :
     convSpecη Σ Γ t u
 | convη_eta na A t :
     convSpecη Σ Γ (tLambda na A (tApp (lift0 1 t) (tRel 0))) t
+| convη_rel t u :
+    relevance_step t u ->
+    convSpecη Σ Γ t u
 | convη_sym t u :
     convSpecη Σ Γ t u ->
     convSpecη Σ Γ u t
@@ -191,35 +237,33 @@ Qed.
 Lemma convSpecη_Lambda Γ na na' A A' t t' :
   is_closed_context Γ ->
   is_open_term Γ (tLambda na A t) -> is_open_term Γ (tLambda na' A' t') ->
-  eq_binder_annot na na' ->
   Σ ;;; Γ |- A =η A' -> Σ ;;; Γ ,, vass na A |- t =η t' ->
   Σ ;;; Γ |- tLambda na A t =η tLambda na' A' t'.
 Proof.
-  move=> hΓ /= /andP[hA _] /andP[hA' ht'] hna h1 h2.
+  move=> hΓ /= /andP[hA _] /andP[hA' ht'] h1 h2.
   apply: (convSpecη_trans _ _ (tLambda na A t') _ hΓ).
   { by rw /= hA ht'. }
   { exact: convSpecη_Lambda_bd. }
   apply: (convSpecη_trans _ _ (tLambda na A' t') _ hΓ).
   { by rw /= hA' ht'. }
   { exact: convSpecη_Lambda_ty. }
-  by apply: convη_spec; apply: cumul_Lambda => //; apply: cumul_Refl.
+  exact: convη_rel (relevance_Lambda _ _ _ _).
 Qed.
 
 Lemma convSpecη_Prod Γ na na' A A' B B' :
   is_closed_context Γ ->
   is_open_term Γ (tProd na A B) -> is_open_term Γ (tProd na' A' B') ->
-  eq_binder_annot na na' ->
   Σ ;;; Γ |- A =η A' -> Σ ;;; Γ ,, vass na A |- B =η B' ->
   Σ ;;; Γ |- tProd na A B =η tProd na' A' B'.
 Proof.
-  move=> hΓ /= /andP[hA _] /andP[hA' hB'] hna h1 h2.
+  move=> hΓ /= /andP[hA _] /andP[hA' hB'] h1 h2.
   apply: (convSpecη_trans _ _ (tProd na A B') _ hΓ).
   { by rw /= hA hB'. }
   { exact: convSpecη_Prod_r. }
   apply: (convSpecη_trans _ _ (tProd na A' B') _ hΓ).
   { by rw /= hA' hB'. }
   { exact: convSpecη_Prod_l. }
-  by apply: convη_spec; apply: cumul_Prod => //; apply: cumul_Refl.
+  exact: convη_rel (relevance_Prod _ _ _ _).
 Qed.
 
 (** Changing the elements of a list one by one, from left to right.  [Q]

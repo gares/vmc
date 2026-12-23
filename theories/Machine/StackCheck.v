@@ -106,6 +106,7 @@
       [accumulate]. *)
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith List Lia.
+From VMC.Spec Require Import PrimOps.
 From VMC.Machine Require Import Opcodes Values Machine Capacity.
 Import ListNotations.
 
@@ -190,6 +191,15 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
           (length lbls + 2 <=? r.1)%nat && (length lbls + 2 <=? r.2)%nat &&
           succ_le T p' (- Z.of_nat (nvars - 1)) r && forallb (entry_ok T) lbls
       | Isetfield _ => succ_le T p' (- 1) r
+      (* CHECK<OP>INT63: pops its second argument when it computes; else
+         pushes [accu] and a return frame (for [p'], where both arguments
+         are popped) and enters the closure of the constant after the
+         check of APPLY2 *)
+      | Icheckint63 _ _ => (4 <=? r.1)%nat && (4 <=? r.2)%nat && succ_le T p' (- 1) r
+      (* the other operations: pop their [prim_arity op - 1] stack
+         arguments, or call the constant as APPLY1 / APPLY2 / APPLY3 *)
+      | Icheckint63g op _ =>
+          (4 <=? r.1)%nat && (4 <=? r.2)%nat && succ_le T p' (- Z.of_nat (prim_arity op - 1)) r
       end
     end
   end.
@@ -275,6 +285,8 @@ Section sweep.
           then omax (Some (length lbls + 2, length lbls + 2)%nat) (sl p' (- Z.of_nat (nvars - 1)))
           else None
       | Isetfield _ => sl p' (- 1)
+      | Icheckint63 _ _ => omax (Some (4, 4)%nat) (sl p' (- 1))
+      | Icheckint63g op _ => omax (Some (4, 4)%nat) (sl p' (- Z.of_nat (prim_arity op - 1)))
       end
     end.
 End sweep.
@@ -331,7 +343,7 @@ Section values.
     end.
 
   Definition item_ok (it : stack_item) : bool :=
-    match it with SVal v => v_ok v | SRetAddr _ => true end.
+    match it with SVal v => v_ok v | SRetAddr _ | SExtra _ => true end.
 
   (** The values of a cell of the store. *)
   Definition cell_ok (cl : cell) : bool :=
@@ -353,6 +365,9 @@ Definition instr_bump (i : instr) (n n' c : nat) : nat :=
   | Imakeswitchblock _ _ _ _ | Iproj _ =>
       (* forcing a cofixpoint (the only case where the stack grows): the
          check of APPLY *)
+      if (n <? n')%nat then Nat.max c (n' + stack_threshold) else c
+  | Icheckint63 _ _ | Icheckint63g _ _ =>
+      (* the call of the constant (the stack grows): the check of APPLY<k> *)
       if (n <? n')%nat then Nat.max c (n' + stack_threshold) else c
   | _ => c
   end.
@@ -396,13 +411,13 @@ Arguments ret_ok : simpl never.
 (** The [rocq_extra_args] saved in a frame, given the words below its
     return address. *)
 Definition saved_extra (sp : stack) : nat :=
-  match sp with _ :: SVal (Vint x) :: _ => Z.to_nat x | _ => 0%nat end.
+  match sp with _ :: SExtra x :: _ => x | _ => 0%nat end.
 
 (** Every return address of the stack, when popped with its frame. *)
 Fixpoint frames_ok (T : table) (sp : stack) (c : nat) : Prop :=
   match sp with
   | [] => True
-  | SVal _ :: sp => frames_ok T sp c
+  | SVal _ :: sp | SExtra _ :: sp => frames_ok T sp c
   | SRetAddr ra :: sp => ret_ok T ra (length sp - 2) (saved_extra sp) c /\ frames_ok T sp c
   end.
 
@@ -468,7 +483,7 @@ Proof. rw /ret_ok. case: ra => [q [r [Hr Hc]]|] => [Hc'|Hc Hc']; [exists r; spli
 
 Lemma frames_ok_mono sp c c' : frames_ok T sp c -> (c <= c')%nat -> frames_ok T sp c'.
 Proof.
-elim: sp => [|[v|ra] sp IH] //= [H1 H2] Hc.
+elim: sp => [|[v|ra|xx] sp IH] //= [H1 H2] Hc.
 split; [exact: ret_ok_mono H1 Hc | exact: IH].
 Qed.
 
@@ -477,12 +492,12 @@ Proof. by elim: vs. Qed.
 
 Lemma frames_ok_skipn n sp c : frames_ok T sp c -> frames_ok T (skipn n sp) c.
 Proof.
-elim: n sp => [|n IH] [|[v|ra] sp] //= H; apply: IH => //. by case: H.
+elim: n sp => [|n IH] [|[v|ra|xx] sp] //= H; apply: IH => //. by case: H.
 Qed.
 
 Lemma frames_ok_frame ra e x sp c :
   frames_ok T (frame ra e x ++ sp) c <-> ret_ok T ra (length sp) x c /\ frames_ok T sp c.
-Proof. rw /frame /= Nat2Z.id. have -> : (length sp - 0 = length sp)%nat by lia. done. Qed.
+Proof. rw /frame /=. have -> : (length sp - 0 = length sp)%nat by lia. done. Qed.
 
 Lemma items_ok_vals vs sp : forallb (item_ok T) (map SVal vs ++ sp) = forallb (v_ok T) vs && forallb (item_ok T) sp.
 Proof. elim: vs => //= v vs ->. by rw andbA. Qed.
@@ -496,7 +511,7 @@ Proof. done. Qed.
 
 Lemma nth_val_ok sp n v : forallb (item_ok T) sp -> nth_val sp n = Some v -> v_ok T v.
 Proof.
-rw /nth_val => /forallb_forall H. case E: nth_error => [[w|]|] // [<-].
+rw /nth_val => /forallb_forall H. case E: nth_error => [[w| |]|] // [<-].
 exact: (H _ (nth_error_In _ _ E)).
 Qed.
 
@@ -532,7 +547,7 @@ Proof. reflexivity. Qed.
 Lemma pop_vals_inv n sp vs sp' : pop_vals n sp = Some (vs, sp') -> sp = map SVal vs ++ sp' /\ length vs = n.
 Proof.
 elim: n sp vs sp' => [|n IH] sp vs sp'; first by case=> <- <-.
-case: sp => [|[v|ra] sp] //. rw pop_vals_S.
+case: sp => [|[v|ra|xx] sp] //. rw pop_vals_S.
 case E: (pop_vals n sp) => [[vs1 sp1]|] // [<- <-]. case: (IH _ _ _ E) => -> <-. done.
 Qed.
 
@@ -541,10 +556,9 @@ Proof. rw /drop. case: Nat.leb_spec => // H [<-]. done. Qed.
 
 Lemma pop_frame_inv sp ra e x sp' :
   pop_frame sp = Some (ra, e, x, sp') ->
-  sp = SRetAddr ra :: SVal e :: SVal (Vint (Z.of_nat x)) :: sp'.
+  sp = SRetAddr ra :: SVal e :: SExtra x :: sp'.
 Proof.
-case: sp => [|[v|ra'] [|[e'|?] [|[[x'| | | | | | | |]|?] sp]]] //=.
-case: Z.ltb_spec => // Hx [<- <- <- <-]. by rw Z2Nat.id.
+by case: sp => [|[v|ra'|?] [|[e'|?|?] [|[?|?|x'] sp]]] //= [<- <- <- <-].
 Qed.
 
 Lemma ret_ok_cap ra h x c : ret_ok T ra h x c -> (h + margin <= c)%nat.
@@ -590,7 +604,7 @@ Lemma pop_frame_ok sp ra e x sp' c :
   ret_ok T ra (length sp') x c /\ frames_ok T sp' c /\ v_ok T e /\ forallb (item_ok T) sp'.
 Proof.
 move=> /pop_frame_inv -> /= [H1 H2] /andP [He Hs].
-move: H1. rw Nat2Z.id. have -> : (length sp' - 0 = length sp')%nat by lia.
+move: H1. have -> : (length sp' - 0 = length sp')%nat by lia.
 done.
 Qed.
 
@@ -645,7 +659,7 @@ Proof. by move=> Hσ E; have /andP [] := forallb_nth_error _ _ _ _ _ Hσ E. Qed.
 Lemma sfield_ok σ v n w :
   forallb (cell_ok T) σ -> v_ok T v -> sfield σ v n = Some w -> v_ok T w.
 Proof.
-move=> Hσ. case: v => [k|t fs|cp i fs|cp|cp|k|cps fs j|cps|l] Hv; try exact: field_ok Hv.
+move=> Hσ. case: v => [k|t fs|cp i fs|cp|cp|k|cps fs j|cps|l|xn] Hv; try exact: field_ok Hv.
 rw /sfield. case E: nth_error => [cl|] //. have [Hat Hargs] := cell_words_ok _ _ _ Hσ E.
 case: n => [|[|n]] // => [[<-]//|E'].
 apply: (forallb_nth_error _ _ (cell_atom cl :: cell_args cl) _ _ _ E'). by rw /= Hat.
@@ -778,7 +792,7 @@ Lemma inv_setfield q p sp accu env extra σ cap r n s' :
   inv T s' cap.
 Proof.
 move=> Hr Hc Hok [/= _ Hfr Ha He Hs Hst].
-case: accu Ha => // l Ha. case: n => [|[|[|n]]] //. case: sp Hc Hfr Hs => [|[a|ra] sp] // Hc /= Hfr /andP [Hva Hs].
+case: accu Ha => // l Ha. case: n => [|[|[|n]]] //. case: sp Hc Hfr Hs => [|[a|ra|?] sp] // Hc /= Hfr /andP [Hva Hs].
 case E: set_atom => [σ'|] // [<-].
 constructor=> //=; last exact: set_atom_ok Hst Hva E.
 apply: (succ_le_ret _ _ _ _ (S (length sp)) _ _ _ Hok _ Hc). lia.
@@ -796,7 +810,7 @@ have Hfin : forall idx, 0 <= idx < nc + nb ->
     exists idx ofs, 0 <= idx < nc + nb /\ fetch c (p + idx) = Some ofs /\
       s' = mkState (Cpos (p + ofs)) sp accu env extra σ.
 { move=> idx Hi. case Eo: fetch => [ofs|] // [<-]. by exists idx, ofs. }
-case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps|l] Hfin //=.
+case: accu Hfin => [n|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn] Hfin //=.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /andP [/Z.leb_le H1 /Z.ltb_lt H2]. apply: Hfin. lia.
 - case: ifP => // /Z.ltb_lt H. apply: Hfin. lia.
@@ -900,7 +914,7 @@ case: i Hd Hex Hok Hplain => /=.
 - move=> ra Hd [<-] /andP [Hok1 Hok2] Hp. apply: Hp => //.
   constructor=> //=; [| |by rw He Hs].
   + apply: succ_le0_ret Hok1 _ Hc. rw /frame /=. lia.
-  + rw Nat2Z.id Nat.sub_0_r. split=> //. apply: succ_le_ret Hok2 _ Hc. lia.
+  + rw Nat.sub_0_r. split=> //. apply: succ_le_ret Hok2 _ Hc. lia.
 (* Iapply *)
 - move=> [|n] Hd //. case E: code_val => [cp|] // [<-] _ _.
   have Hc0 : (length sp + margin <= cap)%nat by lia.
@@ -1128,6 +1142,80 @@ case: i Hd Hex Hok Hplain => /=.
 - move=> n Hd Hx Hok Hp. apply: Hp => //.
   have Hinv0 : inv T (mkState (Cpos q) sp accu env extra σ) cap by split=> //; rw /ret_ok; exists r.
   exact: (inv_setfield _ _ _ _ _ _ _ _ _ _ _ Hr Hc Hok Hinv0 Hx).
+(* Icheckint63 *)
+- move=> op n Hd Hx /andP [/andP [H1 H2] Hok] Hp.
+  have {}H1 : (4 <= r.1)%nat by move: H1; case: (r.1) => [|[|[|[|?]]]] //= _; lia.
+  have {}H2 : (4 <= r.2)%nat by move: H2; case: (r.2) => [|[|[|[|?]]]] //= _; lia.
+  clear Hsw Hpam Hp. case: sp Hfr Hs Hc Hx => [|[y|ra|?] sp] //= Hfr /andP [Hy Hs] Hc Hx.
+  have Hpk : (4 <= pick r extra)%nat by case: (extra).
+  (* the call of the constant: as APPLY2 after pushing [accu] *)
+  have Hfb : forall g cp, nth_error gd n = Some g -> code_val g = Some cp ->
+      let s' := mkState cp (SVal accu :: SVal y :: frame (Cpos p) env extra ++ sp) g g 1 σ in
+      (Icheckint63 op n <> Irestart -> false = false ->
+         (length (st_sp s') + margin <= cap)%nat) /\
+      inv T s' (if (S (length sp) <? length (st_sp s'))%nat
+                then Nat.max cap (length (st_sp s') + stack_threshold) else cap).
+  { move=> g cp E Ec /=.
+    have Hg : v_ok T g := proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E).
+    have -> : (S (length sp) <? S (S (S (S (S (length sp))))))%nat = true
+      by apply/Nat.ltb_lt; lia.
+    split=> [_ _|]; first by lia.
+    constructor=> //=.
+    - apply: code_ok_ret; [exact: code_val_ok Hg Ec | exact: Nat.le_max_r].
+    - rw Nat.sub_0_r. split; last by apply: frames_ok_mono Hfr _; lia.
+      apply: ret_ok_mono; last by apply: Nat.le_max_l.
+      apply: (succ_le_ret _ _ _ _ (S (length sp))) Hok _ Hc. lia.
+    - by rw Ha Hy He Hs. }
+  have Hfb' : (if nth_error gd n is Some g then
+                 if code_val g is Some cp then
+                   Some (Continue (mkState cp (SVal accu :: SVal y :: frame (Cpos p) env extra ++ sp)
+                                     g g 1 σ))
+                 else None
+               else None) = Some (Continue s') ->
+      (Icheckint63 op n <> Irestart -> false = false ->
+         (length (st_sp s') + margin <= cap)%nat) /\
+      inv T s' (if (S (length sp) <? length (st_sp s'))%nat
+                then Nat.max cap (length (st_sp s') + stack_threshold) else cap).
+  { case E: nth_error => [g|] //. case Ec: code_val => [cp|] // [<-]. exact: Hfb E Ec. }
+  clear Hfb.
+  case: accu Ha Hx Hfb' => [a|t fs|cp i fs|cp|cp|k|cps fs i|cps|l|xn] Ha Hx Hfb;
+    case: y Hy Hx Hfb => [b|t2 fs2|cp2 i2 fs2|cp2|cp2|k2|cps2 fs2 i2|cps2|l2|xn2] Hy Hx Hfb;
+    try exact: Hfb Hx; try (cbn in Hx; discriminate Hx).
+  (* the computation: pops the second argument *)
+  case: Hx => <- /=.
+  have -> : (S (length sp) <? length sp)%nat = false by apply/Nat.ltb_ge; lia.
+  split=> [_ _|]; first by lia.
+  constructor=> //=. apply: (succ_le_ret _ _ _ _ (S (length sp))) Hok _ Hc. lia.
+(* Icheckint63g: pops its [prim_arity op - 1] stack arguments, or calls
+   the constant as APPLY1/2/3 *)
+- move=> op n Hd Hx /andP [/andP [H1 H2] Hok] _.
+  have {}H1 : (4 <= r.1)%nat by move: H1; case: (r.1) => [|[|[|[|?]]]] //= _; lia.
+  have {}H2 : (4 <= r.2)%nat by move: H2; case: (r.2) => [|[|[|[|?]]]] //= _; lia.
+  have Hpk : (4 <= pick r extra)%nat by case: (extra).
+  clear Hsw Hpam Hd.
+  case Ep: pop_vals Hx => [[ys sp1]|] // Hx.
+  case: (pop_vals_inv _ _ _ _ Ep) => Esp Hl. subst sp. clear Ep.
+  move: Hfr Hs Hc. rw frames_ok_vals items_ok_vals length_app length_map => Hfr /andP [Hys Hs] Hc.
+  case: imm_ints Hx => [xs|].
+  + (* the computation: the result is an immediate or a block of immediates *)
+    case: prim_op_eval => [r0|] // [<-] /=.
+    have -> : (length ys + length sp1 <? length sp1)%nat = false by apply/Nat.ltb_ge; lia.
+    split=> [_ _|]; first by lia.
+    constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
+    by case: (r0) => //= [[]|[]].
+  + (* the call of the constant: as APPLY<k+1> after pushing [accu] *)
+    case: ifP => // _. case E: nth_error => [g|] //. case Ec: code_val => [cp|] // [<-] /=.
+    have Hg : v_ok T g := proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E).
+    rw length_app length_map /=.
+    have -> : (length ys + length sp1 <? S (length ys + S (S (S (length sp1)))))%nat = true
+      by apply/Nat.ltb_lt; lia.
+    split=> [_ _|]; first by lia.
+    constructor=> //=.
+    * apply: code_ok_ret; [exact: code_val_ok Hg Ec | rw length_app length_map /=; exact: Nat.le_max_r].
+    * rw frames_ok_vals. apply/frames_ok_frame. split; last by apply: frames_ok_mono Hfr _; lia.
+      apply: ret_ok_mono; last by apply: Nat.le_max_l.
+      apply: succ_le_ret Hok _ Hc. lia.
+    * by rw Ha items_ok_vals Hys /= He Hs.
 (* Istop *)
 - done.
 Qed.

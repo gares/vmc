@@ -2,7 +2,7 @@
 
     A step towards [Top.vm_conv_sound], the theorem to review. Its later
     versions (ConvM.v, HaltingTyped.v, MainL3.v, MainL3Typed.v) build on
-    [vm_conv_sound]; [side_pre] proves the precondition of the C loop.
+    [vm_conv_sound]; [side_pre_pi] proves the precondition of the C loop.
 
     The target: for a well-formed [Σ] and [t1], [t2] well typed in
     [Γ], if the modelled VM conversion test, run on the bytecode that the
@@ -24,7 +24,7 @@
       [gdpi];
     - run by the verified C loop [rocq_interprete_slice] to a final state
       [σ1i] with result word [ri]: [Hruni] and [Hfinali] are the two pure
-      conjuncts of the loop's postcondition (Repr/Loop.v), as in
+      conjuncts of the loop's postcondition (Repr/LoopInt63.v), as in
       [Slice.slice_theorem_full];
 
     and the conversion test accepts the two results: [Hconv] says that
@@ -33,7 +33,7 @@
     ([reads]: [repr_val] from the word to an L2 value, [vrel] from the L1
     value to it). Under the relation [R] of [Conv.vm_inv] ("the VM may
     compare [t1] and [t2] in [Γ]"), the conclusion is
-    [∥ pbη pb Σ Γ t1 t2 ∥].
+    [∥ pbηp pb Σ Γ t1 t2 ∥].
 
     ** Composition
 
@@ -105,7 +105,8 @@
       static checks cover their code (it holds when no body is linked).
     - [Hwf1], [Hwf2] ([wf_lam #|Γ| li]): the compiler's side conditions
       (immediate constant tags, sizes that fit the operands of SWITCH,
-      scoping); to be derived from the well-formedness of the inductive
+      fewer than [2 ^ 31] functions in a block of fixpoints, projection
+      indices below [2 ^ 31], scoping); to be derived from the well-formedness of the inductive
       declarations of [Σ] and the translation.
     - [Hterm1], [Hterm2] (L1 termination, [exists v, eval (ccode Σ) (rel_env #|Γ|) li v]):
       the simulation goes forward only. To be discharged by the converse
@@ -124,7 +125,7 @@
       C array [vl_prog], a check on the concrete program): the hypotheses
       of the L3 → L2 refinement (Refine/Sim.v).
     - [Hruni], [Hfinali]: the C loop's postcondition. Calling the loop
-      needs its precondition [vm_safe_full]; [side_pre] derives it for
+      needs its precondition [vm_safe_pi]; [side_pre_pi] derives it for
       each side, given the static stack check of the compiled code
       ([StackCheck.stack_ok], decidable), the stack-capacity invariant of
       the loaded state ([StackCheck.inv], e.g. by [StackCheck.inv_init]:
@@ -182,7 +183,8 @@ From VMC.Machine Require StackCheck CodeBound.
 From VMC.Compile Require Import Bytecodes Bytegen Emit SimCompile Sim SimProgram SimTyped.
 From VMC.Lambda  Require Import Syntax Translate Eval Otr Denote Optimize OtrInst OptimizeCorrect
   ConvLift Conv Ctable CtableSound.
-From VMC.Repr Require Model ModelCofix LoopCofix.
+From VMC.Repr Require Model ModelCofix ModelInt63 LoopCofix.
+From VMC.Refine Require SimInt63.
 From VMC.Refine Require Repr Safe SafeCofix Boundary.
 From VMC.Compile Require StaticSyn Static.
 From VMC.Refine Require Sim SimFull.
@@ -193,6 +195,12 @@ From stdpp Require relations.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 Import ListNotations.
+From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
+
+(** The table of primitive operations (Spec/PrimRed.v) is a parameter of
+    the translation and of every statement on it. *)
+Section PrimTable.
+Context `{PT : prim_table}.
 
 (** ** Renaming the free-variable levels of an [eval_ok] evaluation
 
@@ -230,6 +238,16 @@ apply: eval_ok_all_mut => /=.
 - move=> ρ p c a args _ IH; exact: ok_proj_accu IH.
 - move=> ρ kn m b v Hk _ IH; exact: ok_const Hk IH.
 - move=> ρ kn Hk; exact: ok_const_accu.
+- by move=> ρ i; exact: ok_uint.
+- move=> ρ kn op args xs r _ IHa Hr /=.
+  have E : map (ren_val f) (map Vint xs) = map Vint xs by elim: (xs) => //= x xs' ->.
+  rw E in IHa.
+  have -> : ren_val f (value_of_prim_res r) = value_of_prim_res r by case: (r) => [?|[]|[]|[]|[]].
+  exact: ok_prim IHa Hr.
+- move=> ρ kn op args vs _ IHa Hi Hg; apply: ok_prim_accu IHa _ Hg.
+  have -> : forallb is_imm (map (ren_val f) vs) = forallb is_imm vs.
+    by elim: (vs) => //= v vs' ->; case: v.
+  exact: Hi.
 - by move=> *; apply: ok_cofix.
 - move=> ρ ci pt sc brs ρc defs i args tag b v _ IHsc _ IHf Hnth _ IHb.
   exact: ok_case_cofix_int IHsc IHf Hnth IHb.
@@ -348,7 +366,9 @@ Qed.
 Section VMConv.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 (** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
-Context (Hmk : masks_ok Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variable (ge : glob_env).
 (** The global data of the constants ([Slice.const_gd_ok]). *)
 Hypothesis (Hgdc : const_gd_ok ge).
@@ -370,8 +390,8 @@ have Ht : subst (List.rev (rels #|Γ|)) 0 t = t.
   by have := subst_ids_lift #|Γ| 0 t; rw /= (lift_closed _ _ _ Hc).
 have Hρ : Forall2 (denote Σ) (map (reindex #|Γ|) (rel_env #|Γ|)) (List.rev (rels #|Γ|)).
   apply/Forall2_den_reindex; apply: Forall2_rev; exact: (den_fresh _ 0 #|Γ|).
-have HT' : Σ ;;; Γ' |- subst (List.rev (rels #|Γ|)) 0 t : T by rw Ht.
-have Hok := eval_ok_of_typed Σ wfΣ Γ' Hcc Hmk _ _ _ _ _ _ (eval_reindex #|Γ| _ _ _ He) El Hρ HT'.
+have HT' := HT; rw -{1}Ht in HT'.
+have Hok := eval_ok_of_typed Σ wfΣ Γ' Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) _ _ _ _ _ _ (eval_reindex #|Γ| _ _ _ He) El Hρ HT'.
 have Hlρ := levels_rel_env #|Γ|.
 have := (eval_ok_ren_all (ccode Σ) (fun l => #|Γ| - S l)).1 _ _ _ Hok.
 rw -/(reindex #|Γ| _) (reindex_invol _ _ (eval_levels _ _ _ _ He Hlρ)).
@@ -392,7 +412,7 @@ Definition reads (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word) (gdp : 
   exists w, Repr.repr_val acc_pc fw (sn_m X) h w r /\
     vrelW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (sn_W X) v w.
 
-(** [slice_gen]'s argument for [vm_step_co], from [eval_ok] (rather than
+(** [slice_gen]'s argument for [vm_step_pi], from [eval_ok] (rather than
     from typing under an index-based substitution). The run starts with
     the store [sto] in the world [W]; the result is read in a snapshot of
     the final heap whose world extends [W]. *)
@@ -407,7 +427,7 @@ Lemma side_reads ak acc_pc fw gdp lam ρ v sp a envv x W sto m σ0 σ1 r
     (Hprog_int32 : prog_int32 (pg_code P))
     (Hload : Repr.repr_state acc_pc fw m σ0 (mkState (Cpos 0) sp a envv x sto))
     (Hgd : repr_gd acc_pc fw (pg_globals P) gdp m (Model.st_heap σ0))
-    (Hrun : relations.rtc (ModelCofix.vm_step_co (pg_code P) acc_pc gdp) σ0 σ1)
+    (Hrun : relations.rtc (ModelInt63.vm_step_pi (pg_code P) acc_pc gdp) σ0 σ1)
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists X, wle W (sn_W X) /\ reads ak acc_pc fw gdp lam X (Model.st_heap σ1) r v.
 Proof.
@@ -419,7 +439,7 @@ have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) s
 have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
   Hsto Hfv.
 have [s3 [m' [Hs3 [Hh3 [Hr3 [Hgd3 Hv3]]]]]] :=
-  vm_step_co_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
+  vm_step_pi_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
     (compile_program_tailcall ge Hgdc lam) _ _ _ _ _ Hload Hgd Hrun Hfinal Hsafe' Hacc.
 have E : s2 = s3 := star_from_halt _ _ _ _ (star_halt_det _ _ _ _ _ Hs3 Hs2 Hh2) Hh3.
 subst s3 w; exists (mk_snap W' (st_store s2) m'); split => //.
@@ -428,8 +448,9 @@ split; first exact: (snap_inv_final ge ak acc_pc fw (ccode Σ) lam gdp noslot W 
 by exists (st_accu s2).
 Qed.
 
-(** The hypothesis of a loop with the cofixpoint handlers
-    ([LoopCofix.vm_safe_co], Repr/LoopCofix.v) for one side, up to the
+(** The hypothesis of a loop with the cofixpoint handlers and the
+    handlers of primitive integers ([ModelInt63.vm_safe_pi],
+    Repr/ModelInt63.v) for one side, up to the
     stack check ([StackCheck.stack_ok]) and hypotheses on the loaded
     state: the static part of [Safe.l2_ok] holds
     at the instruction boundaries of compiled code, given
@@ -439,7 +460,7 @@ Qed.
     ([compile_program_dyn], [compile_program_pending]), the bound on the arguments of a forced
     cofixpoint accumulator ([SliceSafe.co_args_ok]) among them: the loop
     can be called on the loaded program. *)
-Theorem side_pre_co Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
+Theorem side_pre_pi Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
     (Hwf_lam : wf_lam #|Γ| lam)
@@ -459,7 +480,7 @@ Theorem side_pre_co Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) sp a envv x sto) cap)
     (Hnocode : CodeBound.nocode (mkState (Cpos 0) sp a envv x sto))
     (Hx0 : (x <= length sp)%nat) :
-  LoopCofix.vm_safe_co (pg_code P) acc_pc gdp cap σ0.
+  ModelInt63.vm_safe_pi (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
 have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) He Hwt Ho.
@@ -477,19 +498,25 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
   move=> s Hs q _.
   exact: compile_program_pending ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs.
-have Hco := l2_co_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
+have Hco := l2_pi_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
   (CodeBound.binv_nocode _ _ 0 Hnocode erefl (Static.bset_0 ge lam)) Hsafe' Hdyn.
-exact: (SafeCofix.vm_safe_co_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
-          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
-          Hstk Hinit Hl2 Hpend Hco Hacc).
+apply: (SimInt63.vm_safe_pi_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
+          (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd).
+- exact: Hsafe'.
+- exact: Hstk.
+- exact: Hinit.
+- exact: Hl2.
+- exact: Hpend.
+- exact: Hco.
+- exact: Hacc.
 Qed.
 
-(** The precondition of the C loop as it is today ([vm_safe_full],
-    Repr/Loop.v: no cofixpoint handler): the same, for a run that
-    executes no cofixpoint instruction ([Hnocofix],
-    [Safe.l2_nocofix_ok]). *)
+(** The precondition [vm_safe_full] of the loop without cofixpoint
+    handlers (Repr/Loop.v), which implies the one of the C loop
+    ([LoopInt63.vm_safe_full_pi]): the same, for a run that executes no
+    cofixpoint instruction ([Hnocofix], [Safe.l2_nocofix_ok]). *)
 Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
     (Hwt : wt_in Σ Γ t) (Ho : is_open_term Γ t)
     (Htrans : vm_lambda_of_term Σ (ccode Σ) t = Some lam)
@@ -544,7 +571,9 @@ End VMConv.
     size of the program (Top.v). *)
 Section VMConvSides.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
-Context (Hmk : masks_ok Σ).
+Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
+Context {CB : ctors_bounded Σ}.
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
 Let Hcc := ccode_soundness Σ wfΣ.
@@ -580,9 +609,9 @@ Theorem vm_conv_sound pb Γ t1 t2 l1 l2
     (Hgd1 : repr_gd acc1 fw1 (pg_globals P1) gdp1 m1 (Model.st_heap σ01))
     (Hgd2 : repr_gd acc2 fw2 (pg_globals P2) gdp2 m2 (Model.st_heap σ02))
     (* the postcondition of the loop with the cofixpoint handlers, on each side *)
-    (Hrun1 : relations.rtc (ModelCofix.vm_step_co (pg_code P1) acc1 gdp1) σ01 σ11)
+    (Hrun1 : relations.rtc (ModelInt63.vm_step_pi (pg_code P1) acc1 gdp1) σ01 σ11)
     (Hfinal1 : Model.final (pg_code P1) σ11 r1)
-    (Hrun2 : relations.rtc (ModelCofix.vm_step_co (pg_code P2) acc2 gdp2) σ02 σ12)
+    (Hrun2 : relations.rtc (ModelInt63.vm_step_pi (pg_code P2) acc2 gdp2) σ02 σ12)
     (Hfinal2 : Model.final (pg_code P2) σ12 r2)
     (* the conversion test accepts the values of the terms read from the results *)
     (Hconv : forall v1 v2 X1 X2,
@@ -590,14 +619,14 @@ Theorem vm_conv_sound pb Γ t1 t2 l1 l2
        reads Σ ge1 ak1 acc1 fw1 gdp1 l1 X1 (Model.st_heap σ11) r1 v1 ->
        reads Σ ge2 ak2 acc2 fw2 gdp2 l2 X2 (Model.st_heap σ12) r2 v2 ->
        conv_val Σ pb #|Γ| v1 v2) :
-  ∥ pbη pb Σ Γ t1 t2 ∥.
+  ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
 have [_ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
 have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
 have [v1 He1] := Hterm1; have [v2 He2] := Hterm2.
-have Hok1 := eval_ok_rel_env Σ wfΣ Hmk Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans1)
+have Hok1 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans1)
   He1 Hw1 Ho1.
-have Hok2 := eval_ok_rel_env Σ wfΣ Hmk Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans2)
+have Hok2 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans2)
   He2 Hw2 Ho2.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.
@@ -605,8 +634,10 @@ have [X1 [_ Hr1]] := side_reads Σ ge1 Hgdc1 ak1 acc1 fw1 gdp1 l1 _ v1 sp1 a1 en
   Hwf1' Hok1 Hfv1 Hcs1 Hsto1 Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1.
 have [X2 [_ Hr2]] := side_reads Σ ge2 Hgdc2 ak2 acc2 fw2 gdp2 l2 _ v2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   Hwf2' Hok2 Hfv2 Hcs2 Hsto2 Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2.
-exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk pb Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
+exact: (conv_term_sound Σ wfΣ R HR Hcc Halias Hmk HPT pb Γ t1 t2 l1 l2 v1 v2 Htrans1 Htrans2 He1 He2 HR12
   (Hconv _ _ _ _ He1 He2 Hr1 Hr2)).
 Qed.
 
 End VMConvSides.
+
+End PrimTable.
