@@ -621,12 +621,16 @@ them; the next one says how each is tested.
   check by reading, and they are tested against the real code.
 - **The OCaml runtime is specified, not verified.**
   - The functions the interpreter calls (`rocq_alloc_small`, `caml_alloc_shr`,
-    `caml_initialize`, `caml_modify`, `rocq_check_stack`, `rocq_ensure_stack`)
-    have trusted RefinedC specifications in
+    `caml_initialize`, `caml_modify`, `rocq_check_stack`, `rocq_ensure_stack`,
+    `rocq_subst_instance_vm`) have trusted RefinedC specifications in
     [c/src/vm_state.h](c/src/vm_state.h). `caml_modify`, the write of a field
     of a block (CLOSURECOFIX and SETFIELD), is specified as a plain
     assignment: the generational collector (its remembered set) is not
-    modelled.
+    modelled. `rocq_subst_instance_vm`, the OCaml callback of SUBSTINSTANCE
+    (`UVars.subst_instance_instance`), is specified on the OCaml layout of
+    universe instances ([Repr/ModelInst.v](theories/Repr/ModelInst.v),
+    `subst_result`); an out-of-range universe variable, on which OCaml raises
+    an exception, is excluded by its precondition.
   - An allocation may run a garbage collection, which can move blocks in
     memory. The trusted model of this moving collector is in
     [Repr/GC.v](theories/Repr/GC.v). It follows the approach of

@@ -816,7 +816,7 @@ Section code.
   |}.
 
   (* Definition of function [dispatch_9]. *)
-  Definition impl_dispatch_9 (global_rocq_bad_opcode global_step_ACCUMULATE global_step_BRANCH global_step_MAKEACCU global_step_MAKESWITCHBLOCK : loc): function := {|
+  Definition impl_dispatch_9 (global_rocq_bad_opcode global_step_ACCUMULATE global_step_BRANCH global_step_MAKEACCU global_step_MAKESWITCHBLOCK global_step_SUBSTINSTANCE : loc): function := {|
     f_args := [
       ("s", void*);
       ("op", it_layout i32)
@@ -832,15 +832,17 @@ Section code.
             <[ 79 := 0%nat ]> $
             <[ 80 := 1%nat ]> $
             <[ 81 := 2%nat ]> $
-            <[ 83 := 3%nat ]> ∅
+            <[ 83 := 3%nat ]> $
+            <[ 82 := 4%nat ]> ∅
           )
           (
             (Goto "#2") ::
             (Goto "#3") ::
             (Goto "#4") ::
-            (Goto "#5") :: []
+            (Goto "#5") ::
+            (Goto "#6") :: []
           )
-          (Goto "#6")
+          (Goto "#7")
       ]> $
       <[ "#1" :=
         Return (VOID)
@@ -862,10 +864,14 @@ Section code.
         Goto "#1"
       ]> $
       <[ "#6" :=
-        expr: (Call (global_rocq_bad_opcode) [@{expr}  ]) ;
+        expr: (Call (global_step_SUBSTINSTANCE) [@{expr} use{PtrOp} ("s") ]) ;
         Goto "#1"
       ]> $
       <[ "#7" :=
+        expr: (Call (global_rocq_bad_opcode) [@{expr}  ]) ;
+        Goto "#1"
+      ]> $
+      <[ "#8" :=
         Goto "#1"
       ]> $∅
     )%E

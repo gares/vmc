@@ -21,7 +21,8 @@ BYTERUN is upstream's kernel/byterun (read only), CSRC the verified copy
                   whose upstream handler ends in goto check_stack); the
                   trusted functions of c/src/vm_state.h are implemented
                   with upstream's macros (Rocq_alloc_small, CHECK_STACK,
-                  the check_stack block).
+                  the check_stack block, Setup_for_caml_call around
+                  rocq_subst_instance).
   rocq_fix_code.c upstream's, with THREADED_CODE off (the opcodes in the
                   bytecode stay opcode numbers, as the switch expects).
   dune            (hybrid) upstream's, plus a foreign_stubs stanza compiling
@@ -69,7 +70,8 @@ same verified sources (compiled unchanged) and the same glue semantics:
                  verified step and never copied back. Sound for the
                  handlers that read them only before their first call
                  that may collect (GETGLOBAL, PUSHGETGLOBAL, and
-                 MAKESWITCHBLOCK before rocq_makeswitchblock_save;
+                 MAKESWITCHBLOCK before rocq_makeswitchblock_save,
+                 SUBSTINSTANCE before rocq_subst_instance_vm;
                  GD_BEFORE_ALLOC, checked by hand). Every other handler
                  that reads one of them (root_readers, through its
                  helpers: today MAKEACCU, which reads atom_tbl after its
@@ -92,10 +94,10 @@ same verified sources (compiled unchanged) and the same glue semantics:
 
 Mode audit is hybrid-regs, plus a check that no code outside the verified
 handlers runs: every opcode whose case still runs upstream's handler (the
-opcodes the verified dispatch loop does not handle: SUBSTINSTANCE, floats,
-and the CHECKCAMLCALL* of arrays and strings; the thirty CHECK<OP>INT63 of
-vm_int63.c, CLOSURECOFIX, SETFIELD and the cofixpoint cases of
-MAKESWITCHBLOCK and PROJ are verified) first call
+opcodes the verified dispatch loop does not handle: floats, and the
+CHECKCAMLCALL* of arrays and strings; the thirty CHECK<OP>INT63 of
+vm_int63.c, CLOSURECOFIX, SETFIELD, SUBSTINSTANCE and the cofixpoint cases
+of MAKESWITCHBLOCK and PROJ are verified) first call
 vmc_audit_unverified, which prints "VMC AUDIT: unverified code executed: NAME"
 on stderr and aborts. A proof that compiles on this build ran only verified
 handlers. The inserted lines end in the comment VMC_AUDIT_MARK, so that
@@ -282,10 +284,11 @@ VMC_INLINE = "static inline __attribute__((always_inline))"
 # Field modes: the opcodes whose handler reads the struct's global_data
 # (rocq_global_data) and that were checked by hand to read it only before
 # their first call that may run a collection (rocq_alloc_small,
-# caml_alloc_shr, rocq_check_stack): they run on the unrooted struct.
+# caml_alloc_shr, rocq_check_stack, rocq_subst_instance_vm): they run on the
+# unrooted struct.
 # Every other handler reading global_data or atom_tbl (found by
 # root_readers) runs on a second struct whose two fields are GC roots.
-GD_BEFORE_ALLOC = ["GETGLOBAL", "PUSHGETGLOBAL", "MAKESWITCHBLOCK"]
+GD_BEFORE_ALLOC = ["GETGLOBAL", "PUSHGETGLOBAL", "MAKESWITCHBLOCK", "SUBSTINSTANCE"]
 # Experiments (environment variable VMC_GLUE, comma-separated): rootall
 # (field modes: no second struct, the struct's atom_tbl registered as a
 # root);
@@ -390,6 +393,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "%s value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);" % VMC_INLINE,
             "%s void rocq_check_stack(struct vm_state *s);" % VMC_INLINE,
             "%s void rocq_ensure_stack(struct vm_state *s, int size);" % VMC_INLINE,
+            "%s value rocq_subst_instance_vm(struct vm_state *s, value tosubst);" % VMC_INLINE,
         ]
         for ret, name, params in defs:
             st = "static" if name.startswith("dispatch") or name == "rocq_interprete_slice" else VMC_INLINE
@@ -465,6 +469,16 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         "/* CHECK_STACK(size) (rocq_interp.c:103-109). */",
         tstatic + "void rocq_ensure_stack(struct vm_state *s, int size) {",
         "  CHECK_STACK(size);",
+        "}",
+        "",
+        "/* The body of SUBSTINSTANCE around its call (rocq_interp.c:1408-1411). */",
+        tstatic + "value rocq_subst_instance_vm(struct vm_state *s, value tosubst) {",
+        "  value vmc_result;",
+        "  Setup_for_caml_call;",
+        "  vmc_result = rocq_subst_instance(accu, tosubst);",
+        "  Restore_after_caml_call;",
+        "  Handle_potential_exception(vmc_result);",
+        "  return vmc_result;",
         "}",
         "",
     ] + ["#undef %s" % n for n in names] + [""] + sync + [

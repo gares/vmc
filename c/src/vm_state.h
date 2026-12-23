@@ -11,6 +11,7 @@
 //@rc::import ModelClosure from VMC.Repr
 /* ModelFix: grabrec_arg, in the specification of rocq_is_accu. */
 //@rc::import ModelFix from VMC.Repr
+//@rc::import ModelInst from VMC.Repr
 //@rc::import RulesClosure from VMC.Repr (for proofs only)
 //@rc::import RulesStack from VMC.Repr (for proofs only)
 //@rc::import RulesFix from VMC.Repr (for proofs only)
@@ -80,6 +81,41 @@ vm_state {
               "[block_hdr (addr_of (vmlay_set_addr L A) b) n t]",
               "[addr_of (vmlay_set_addr L A) b ◁ₗ uninit (mk_array_layout value_ly (truncn n))]")]]
 value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);
+
+/* Trusted specification of the body of SUBSTINSTANCE around its OCaml
+   call (rocq_interp.c:1408-1411): Setup_for_caml_call (env pushed on the VM
+   stack, rocq_sp = sp), rocq_subst_instance(accu, tosubst) (rocq_interp.c:
+   275-283: caml_callback2_exn of the OCaml UVars.subst_instance_instance,
+   uVars.ml:246-250), Restore_after_caml_call, Handle_potential_exception.
+
+   Trusted: the OCaml function reads the instances accu and tosubst
+   (Repr/ModelInst.v: inst_words; no qualities) and the data field of the
+   levels of tosubst (wsubst_levels: Level.var_index); it may allocate and
+   run collections, whose roots are those of Model.gc_step_full (its two
+   arguments are accu, a root, and a field of rocq_global_data; env is on
+   the VM stack), as for rocq_alloc_small (same rooting discipline: the
+   layout changes to vmlay_set_addr L A); it returns tosubst itself when no
+   level changes (Array.Smart.map, physical equality of the level words),
+   otherwise a fresh pair block [quality array of tosubst; fresh level
+   array] (subst_result); it changes no existing block and does not
+   re-enter the VM. A variable index out of range raises Invalid_argument:
+   the VM does not return (rocq_sp = rocq_stack_high; caml_raise); the
+   precondition that the substitution is defined (wsubst_levels = Some lr)
+   excludes that case. One stack word must be free for env. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc", "wu : word")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>", "wu @ vmword<L>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ qi li qu lu lr, inst_words h a = Some (qi, li) ∧ inst_words h wu = Some (qu, lu) ∧\
+                  wsubst_levels h li lu = Some lr}",
+               "{(1 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "h1 : {gmap blk block}", "w : word", "h2 : {gmap blk block}")]]
+[[rc::returns("w @ vmword<{vmlay_set_addr L A}>")]]
+[[rc::ensures("own p : {(vmlay_set_addr L A, pc0, stk, a, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St pc0 stk a e x h2)]",
+              "{collect (a :: e :: stk ++ ir_list (vl_gdp L)) h h1}",
+              "{subst_result h h1 a wu w h2}")]]
+value rocq_subst_instance_vm(struct vm_state *s, value tosubst);
 
 /* rocq_interp.c:261-262 */
 #define StoreRA(p) ((value)(p) + 1)

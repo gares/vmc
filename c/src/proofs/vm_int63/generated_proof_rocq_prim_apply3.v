@@ -9,6 +9,7 @@ From VMC.Repr Require Import ModelSlice.
 From VMC.Repr Require Import StatePtr.
 From VMC.Repr Require Import ModelClosure.
 From VMC.Repr Require Import ModelFix.
+From VMC.Repr Require Import ModelInst.
 From VMC.Repr Require Import ModelFix.
 From VMC.Spec Require Import PrimOps.
 From VMC.Repr Require Import ModelInt63.

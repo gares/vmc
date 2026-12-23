@@ -27,6 +27,7 @@ generated_proof_rocq_proj_default.v
 generated_proof_rocq_proj_enter.v
 generated_proof_rocq_proj_force.v
 generated_proof_rocq_proj_frame.v
+generated_proof_rocq_subst_instance_vm.v
 generated_proof_step_APPTERM.v
 generated_proof_step_APPTERM1.v
 generated_proof_step_APPTERM2.v
@@ -75,3 +76,4 @@ generated_proof_step_PUSHFIELDS.v
 generated_proof_step_PUSHGETGLOBAL.v
 generated_proof_step_PUSH_RETADDR.v
 generated_proof_step_RESTART.v
+generated_proof_step_SUBSTINSTANCE.v

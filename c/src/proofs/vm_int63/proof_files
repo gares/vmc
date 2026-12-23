@@ -53,6 +53,7 @@ generated_proof_rocq_pop_frame.v
 generated_proof_rocq_prim_apply1.v
 generated_proof_rocq_prim_apply2.v
 generated_proof_rocq_prim_apply3.v
+generated_proof_rocq_subst_instance_vm.v
 generated_proof_rocq_tail0_step.v
 generated_proof_rocq_u64_of_value.v
 generated_proof_rocq_uint63_div.v
