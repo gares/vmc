@@ -740,6 +740,7 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 #[local] Abbreviation env_relW := (env_relW (off:=off) ge c gd lpos ak sl).
 #[local] Abbreviation store_invW := (store_invW ge c gd lpos ak sl G).
 #[local] Abbreviation body_at := (body_at ge c gd lpos).
+#[local] Abbreviation gmode := (gmode ge).
 #[local] Abbreviation env_at := (env_at ge c gd lpos ak sl).
 #[local] Abbreviation sim := (sim_sl (off:=off) ge c gd lpos ak sl G W Hcs).
 #[local] Abbreviation compile_lam_makeblock := (compile_lam_makeblock ge).
@@ -971,8 +972,8 @@ Qed.
     diverge. *)
 Definition B_eval (n : nat) (ρ : L.env) (t : lambda) : Prop :=
   ~ wrong sl ρ t ->
-  forall W1 r sz cont code st st' FV tt s R, wle W W1 ->
-    wf_lam #|ρ| t -> compile_lam ge r t sz cont st = (code, st') -> fv_ok st ->
+  forall W1 md r sz cont code st st' FV tt s R, wle W W1 -> mode_ok md ρ ->
+    wf_lamM md #|ρ| t -> compile_lam (gmode md) r t sz cont st = (code, st') -> fv_ok st ->
     is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
     cenv_ok r sz tt -> matchk code s R -> env_relW W1 ρ r sz FV R -> store_invW W1 (r_store R) -> npops cont <= sz ->
     (forall k, tail_ret cont = Some k -> k = sz) -> shape_ok cont R ->
@@ -980,9 +981,9 @@ Definition B_eval (n : nat) (ρ : L.env) (t : lambda) : Prop :=
 
 Definition B_args (n : nat) (ρ : L.env) (ls : list lambda) : Prop :=
   ~ wrong_args sl ρ ls ->
-  forall W1 r base i c0 code st st' FV tt s R, wle W W1 ->
-    forallb (wf_lam #|ρ|) ls -> ls <> [] ->
-    args_loop (compile_lam ge r) base i ls c0 st = (code, st') -> fv_ok st ->
+  forall W1 md r base i c0 code st st' FV tt s R, wle W W1 -> mode_ok md ρ ->
+    forallb (wf_lamM md #|ρ|) ls -> ls <> [] ->
+    args_loop (compile_lam (gmode md) r) base i ls c0 st = (code, st') -> fv_ok st ->
     is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
     i + #|ls| - 1 <= base ->
     cenv_ok r (base - (i + #|ls| - 1)) tt -> matchk code s R ->
@@ -1008,16 +1009,16 @@ Definition B_force (n : nat) (v : L.value) : Prop :=
 
 (** *** Blocks and argument lists *)
 
-Lemma back_makeblock_gen n ρ tag args W1 r sz cont code st st' FV tt s R :
+Lemma back_makeblock_gen {md} n ρ tag args W1 r sz cont code st st' FV tt s R :
   B_args n ρ args -> ~ wrong_args sl ρ args -> wle W W1 ->
-  0 < #|args| -> forallb (wf_lam #|ρ|) args ->
-  compile_lam ge r (Lmakeblock tag args) sz cont st = (code, st') -> fv_ok st ->
+  0 < #|args| -> mode_ok md ρ -> forallb (wf_lamM md #|ρ|) args ->
+  compile_lam (gmode md) r (Lmakeblock tag args) sz cont st = (code, st') -> fv_ok st ->
   is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
   cenv_ok r sz tt -> matchk code s R -> env_relW W1 ρ r sz FV R ->
   store_invW W1 (r_store R) -> fin n s ->
   exists vs, eval_args_sl sl ρ args vs.
 Proof.
-move=> IHargs Hnw HW Hn Hwa Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hfin.
+move=> IHargs Hnw HW Hn Hmd Hwa Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hfin.
 rw compile_lam_makeblock in Hc.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
 apply bind_inv in Hc as [c1 [st2 [E2 Hc]]].
@@ -1029,44 +1030,44 @@ have [Hrd1 Hpc1] : ret_drop c1 = None /\ ~~ pop_head c1.
 move: Hc; rw (_ : (#|args| =? 0) = false); first by apply/Nat.eqb_neq; lia.
 rw comp_args_loop => Hc.
 have Ed : sz + (#|args| - 1) - (0 + #|args| - 1) = sz by lia.
-exact: (IHargs Hnw W1 r _ 0 _ code st2 st' FV tt s R HW Hwa
+exact: (IHargs Hnw W1 md r _ 0 _ code st2 st' FV tt s R HW Hmd Hwa
   ltac:(move=> E; rw E /= in Hn; lia) Hc Hok2 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm
   ltac:(by rw Ed) Hsi Hrd1 Hpc1 Hfin).
 Qed.
 
 Lemma back_args_cons n ρ l ls : B_eval n ρ l -> B_args n ρ ls -> B_args n ρ (l :: ls).
 Proof.
-move=> IHl IHls Hnw W1 r base i c0 code st st' FV tt s R HW Hwf _ Hloop Hok Hpre Hfuns Hle Hcenv
+move=> IHl IHls Hnw W1 md r base i c0 code st st' FV tt s R HW Hmd Hwf _ Hloop Hok Hpre Hfuns Hle Hcenv
   Hm Henv Hsi Hrd Hpc0 Hfin.
 have Hnl : ~ wrong sl ρ l by move=> H; apply: Hnw; apply: wa_head.
 have Hnls : ~ wrong_args sl ρ ls by move=> H; apply: Hnw; apply: wa_tail.
 clear Hnw.
 have Hpc : ~~ pop_head (if i =? 0 then c0 else Kpush :: c0) by case: (i =? 0).
 move: Hwf => /= /andP [Hwl Hwls].
-have {}Hloop : bind (compile_lam ge r l (base - i) (if i =? 0 then c0 else Kpush :: c0))
-    (fun c => args_loop (compile_lam ge r) base (S i) ls c) st = (code, st') by [].
+have {}Hloop : bind (compile_lam (gmode md) r l (base - i) (if i =? 0 then c0 else Kpush :: c0))
+    (fun c => args_loop (compile_lam (gmode md) r) base (S i) ls c) st = (code, st') by [].
 apply bind_inv in Hloop as [c1 [st1 [E1 E2]]].
-have [Hle1 Hok1] := compile_lam_mono ge _ _ _ _ _ _ _ E1 Hok.
-have [Hle2 _] := mono_args_loop (compile_lam ge r) base (S i) ls c1
-  (fun a d c _ => compile_lam_mono ge r a d c) _ _ _ E2 Hok1.
+have [Hle1 Hok1] := compile_lam_mono _ _ _ _ _ _ _ _ E1 Hok.
+have [Hle2 _] := mono_args_loop (compile_lam (gmode md) r) base (S i) ls c1
+  (fun a d c _ => compile_lam_mono _ r a d c) _ _ _ E2 Hok1.
 case: ls Hnls IHls Hwls E2 Hle Hcenv Henv Hle2 => [|l' ls'] Hnls IHls Hwls E2 Hle Hcenv Henv Hle2.
 - move: E2 => [Ec Es]; subst c1 st1.
   have Ed : base - (i + #|[l]| - 1) = base - i by rw /=; lia.
   rw Ed in Hcenv Henv.
-  have [v Hv] := IHl Hnl W1 r (base - i) _ code st st' FV tt s R HW Hwl E1 Hok Hpre Hfuns Hcenv
+  have [v Hv] := IHl Hnl W1 md r (base - i) _ code st st' FV tt s R HW Hmd Hwl E1 Hok Hpre Hfuns Hcenv
     Hm Henv Hsi (npops0 _ _ Hpc) (tail_ret_none _ _ Hrd) (shape_none _ _ Hrd) Hfin.
   by exists [v]; constructor => //; constructor.
 - set ls := l' :: ls'.
   have Hpc1 : ~~ pop_head c1.
     have Hrok := env_rel_rec_ok ge c gd lpos ak sl _ _ _ _ _ _ Henv.
-    by have [i1 [k1 [-> Hi1]]] := compile_lam_head ge _ _ _ _ _ _ _ _ Hrok Hwl E1; case: i1 Hi1.
+    by have [i1 [k1 [-> Hi1]]] := compile_lam_head _ _ _ _ _ _ _ _ _ Hrok Hwl E1; case: i1 Hi1.
   have Hle' : S i + #|ls| - 1 <= base by rw /= in Hle *; lia.
   have Ed : S i + #|ls| - 1 = i + #|l :: ls| - 1 by rw /=; lia.
-  have [vs Hvs] := IHls Hnls W1 r base (S i) c1 code st1 st' FV tt s R HW Hwls ltac:(discriminate)
+  have [vs Hvs] := IHls Hnls W1 md r base (S i) c1 code st1 st' FV tt s R HW Hmd Hwls ltac:(discriminate)
     E2 Hok1 Hpre Hfuns Hle' ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi erefl Hpc1 Hfin.
   have Hlen := eval_args_sl_length _ _ _ Hvs.
-  have [W2 [w1 [ws1 [s1 [HW2 [Hs1 [Hf1 [Hsi1 Hm1]]]]]]]] := (proj1 (proj2 sim)) _ _ _ Hvs W1 HW r
-    base (S i) c1 code st1 st' FV tt s R Hwls ltac:(discriminate) E2 Hok1 Hpre Hfuns Hle'
+  have [W2 [w1 [ws1 [s1 [HW2 [Hs1 [Hf1 [Hsi1 Hm1]]]]]]]] := (proj1 (proj2 sim)) _ _ _ Hvs W1 HW md r
+    base (S i) c1 code st1 st' FV tt s R Hmd Hwls ltac:(discriminate) E2 Hok1 Hpre Hfuns Hle'
     ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi erefl Hpc1.
   rw /= in Hm1.
   have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl.
@@ -1074,8 +1075,8 @@ case: ls Hnls IHls Hwls E2 Hle Hcenv Henv Hle2 => [|l' ls'] Hnls IHls Hwls E2 Hl
   have Ed' : base - i = base - (i + #|l :: ls| - 1) + #|map SVal (w1 :: ws1)|.
     by rw length_map /= -Hlw; move: Hle; rw /= => Hle0; lia.
   have Henv1 := env_mono _ _ _ _ _ _ _ HW2 Henv.
-  have [v Hv] := IHl Hnl W2 r (base - i) _ c1 st st1 FV (tt + #|map SVal (w1 :: ws1)|) s2 _
-    (wle_trans _ _ _ HW HW2) Hwl E1
+  have [v Hv] := IHl Hnl W2 md r (base - i) _ c1 st st1 FV (tt + #|map SVal (w1 :: ws1)|) s2 _
+    (wle_trans _ _ _ HW HW2) Hmd Hwl E1
     Hok (prefix_le _ _ _ Hle2 Hpre) (funs_le _ _ Hle2 Hfuns)
     ltac:(rw Ed'; exact: cenv_ok_push Hcenv) Hm2
     ltac:(by rw Ed'; apply: (env_rel_push W2 _ _ _ _ R _ (map SVal (w1 :: ws1)) _ Hcenv _ _ _ Henv1))
@@ -1089,20 +1090,20 @@ Qed.
 Lemma back_let n ρ na d b :
   (forall ρ, B_eval n ρ d) -> (forall ρ, B_eval n ρ b) -> B_eval n ρ (Llet na d b).
 Proof.
-move=> IHd IHb Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi
+move=> IHd IHb Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi
   Hnp Htr Hsh Hfin.
 move: Hwf => /= /andP [Hwd Hwb].
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
 apply bind_inv in Hc as [cb [st2 [E2 E3]]].
 have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
-have [Le2 Hok2] := compile_lam_mono ge _ _ _ _ _ _ _ E2 Hok1.
-have [Le3 _] := compile_lam_mono ge _ _ _ _ _ _ _ E3 Hok2.
+have [Le2 Hok2] := compile_lam_mono _ _ _ _ _ _ _ _ E2 Hok1.
+have [Le3 _] := compile_lam_mono _ _ _ _ _ _ _ _ E3 Hok2.
 (* the definition evaluates *)
-have [vd Hd] := IHd ρ (fun H => Hnw (w_let_def _ _ _ _ H)) W1 r sz (Kpush :: cb) code st2 st' FV
-  tt s R HW Hwd E3 Hok2 Hpre Hfuns Hcenv Hm Henv Hsi ltac:(exact: npops0)
+have [vd Hd] := IHd ρ (fun H => Hnw (w_let_def _ _ _ _ H)) W1 md r sz (Kpush :: cb) code st2 st' FV
+  tt s R HW Hmd Hwd E3 Hok2 Hpre Hfuns Hcenv Hm Henv Hsi ltac:(exact: npops0)
   (tail_ret_none (Kpush :: cb) sz erefl) (shape_none (Kpush :: cb) R erefl) Hfin.
 (* where the machine is then *)
-have := (proj1 sim) _ _ _ Hd W1 HW r sz (Kpush :: cb) code st2 st' FV tt s R Hwd E3 Hok2 Hpre
+have := (proj1 sim) _ _ _ Hd W1 HW md r sz (Kpush :: cb) code st2 st' FV tt s R Hmd Hwd E3 Hok2 Hpre
   Hfuns Hcenv Hm Henv Hsi ltac:(exact: npops0) (tail_ret_none (Kpush :: cb) sz erefl).
 rw /PostW /= => -[W2 [w [s1 [HW2 [Hs1 [Hvw [Hsi1 Hm1]]]]]]].
 have [s2 [Hs2 Hm2]] := advance ge c gd lpos _ _ _ _ _ Hm1 erefl erefl.
@@ -1120,8 +1121,8 @@ have Hsh2 : shape_ok (add_pop 1 cont) R2.
   exists extras, ra, e, x, rest, (SVal w :: L); rw /R2 /= F1 F3; split => //; split => //=; lia.
 (* the body evaluates *)
 have [v Hv] := IHb (vd :: ρ) (fun H => Hnw (w_let_body _ _ _ _ _ (ok_of_sl _ _ _ Hd) H))
-  W2 (push_local sz r) (S sz)
-  (add_pop 1 cont) cb st1 st2 FV 0 s2 R2 (wle_trans _ _ _ HW HW2) Hwb E2 Hok1
+  W2 md (push_local sz r) (S sz)
+  (add_pop 1 cont) cb st1 st2 FV 0 s2 R2 (wle_trans _ _ _ HW HW2) (mode_ok_app _ [vd] _ Hmd) Hwb E2 Hok1
   (prefix_le _ _ _ Le3 Hpre)
   (funs_le _ _ Le3 Hfuns) (cenv_ok_local _ _ _ Hcenv) Hm2' Henv2 Hsi1 Hnp2 Htr2 Hsh2
   (fin_star _ _ _ _ _ Hfin (Dyn.gstar_trans _ _ _ _ _ Hs1 Hs2)).
@@ -1136,20 +1137,20 @@ Qed.
 Lemma back_proj n ρ p cx :
   (forall v, B_force n v) -> (forall ρ, B_eval n ρ cx) -> B_eval n ρ (Lproj p cx).
 Proof.
-move=> IHforce IHc Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv
+move=> IHforce IHc Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv
   Hsi Hnp Htr Hsh Hfin.
-have Hwc : wf_lam #|ρ| cx by move: Hwf => /= /andP [].
+have Hwc : wf_lamM md #|ρ| cx by move: Hwf => /= /andP [].
 have Hc0 := Hc.
 move: Hc0 => /= Hc0; apply bind_inv in Hc0 as [[] [st1 [E1 Hc0]]].
 have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
-have [v Hv] := IHc ρ (fun H => Hnw (w_proj_arg _ _ _ H)) W1 r sz (Kproj (proj_arg p) :: cont) code
-  st1 st' FV tt s R HW Hwc Hc0 Hok1 Hpre Hfuns Hcenv Hm Henv Hsi ltac:(exact: npops0)
+have [v Hv] := IHc ρ (fun H => Hnw (w_proj_arg _ _ _ H)) W1 md r sz (Kproj (proj_arg p) :: cont) code
+  st1 st' FV tt s R HW Hmd Hwc Hc0 Hok1 Hpre Hfuns Hcenv Hm Henv Hsi ltac:(exact: npops0)
   (tail_ret_none (Kproj (proj_arg p) :: cont) sz erefl)
   (shape_none (Kproj (proj_arg p) :: cont) R erefl) Hfin.
 have Hokv := ok_of_sl _ _ _ Hv.
 (* the machine is at PROJ, where the value is forced *)
 have [W2 [w [q [σ2 [HW2 [Hs2 [Hvw [Hsi2 [Hd Hpl]]]]]]]]] :=
-  proj_entry W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ ((proj1 sim) _ _ _ Hv W1 HW) Hwf Hc Hok Hpre Hfuns
+  proj_entry W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ ((proj1 sim) _ _ _ Hv W1 HW) Hmd Hwf Hc Hok Hpre Hfuns
     Hcenv Hm Henv Hsi.
 have Hfp := proj_sforce_point _ _ _ Hd ltac:(rw /=; lia).
 have Hnwf : ~ wrong_force sl v by move=> H; apply: Hnw; exact: (w_proj_force _ _ _ _ Hokv H).
@@ -1180,7 +1181,7 @@ Lemma back_case n ρ ci pt sc brs :
      forall ρ, B_eval n ρ b) ->
   B_eval n ρ (Lcase ci pt sc brs).
 Proof.
-move=> IHforce IHsc IHc IHb Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv
+move=> IHforce IHsc IHc IHb Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv
   Hm Henv Hsi Hnp Htr Hsh Hfin.
 have [code_sw [st_a [lsw [lc [lb [lacc [typ [annot [c3 [branch [szb [Ec [Oka [Lea [Hshape
   [Hlc [Hlb [H0 [Hcb [Hbb [Htyp [Htail _]]]]]]]]]]]]]]]]]]]]]] :=
@@ -1190,45 +1191,45 @@ have Hpsw : ~~ pop_head code_sw.
 move: (Hwf) => /andP [/andP [/andP [/andP [/andP [/andP [Hwsc /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] Hwcb]
   Hwnb] _] _].
 rw /last_non_constant_constructor_tag in Hnb.
-have [La _] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Oka.
+have [La _] := compile_lam_mono _ _ _ _ _ _ _ _ Ec Oka.
 have Hrd : ret_drop code_sw = None.
   by case: Hshape => [[? [_ [_ [_ [_ ->]]]]]|[? [? [? [_ [_ [_ [-> _]]]]]]]].
 have Hblb : (Z.of_nat #|lb| < 256)%Z by rw Hlb /last_non_constant_constructor_tag; lia.
 have Hblc : (Z.of_nat #|lc| < 2 ^ 24)%Z by rw Hlc; exact: Hnc.
 (* the scrutinee evaluates *)
-have [vsc Hsc] := IHsc ρ (fun H => Hnw (w_case_scrut _ _ _ _ _ H)) W1 r sz code_sw code st_a st'
-  FV tt s R HW Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv Hsi (npops0 _ _ Hpsw) (tail_ret_none _ _ Hrd)
+have [vsc Hsc] := IHsc ρ (fun H => Hnw (w_case_scrut _ _ _ _ _ H)) W1 md r sz code_sw code st_a st'
+  FV tt s R HW Hmd Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv Hsi (npops0 _ _ Hpsw) (tail_ret_none _ _ Hrd)
   (shape_none _ _ Hrd) Hfin.
 have Hoksc := ok_of_sl _ _ _ Hsc.
 (* the machine is at the SWITCH, where the value is forced *)
-have [V1 [w0 [Rb0 [HV1 [Hs0 [Hvw0 [Hplsw0 [Hmd0 Hsib0]]]]]]]] :=
+have [V1 [w0 [Rb0 [HV1 [Hs0 [Hvw0 [Hplsw0 [Hmode0 Hsib0]]]]]]]] :=
   case_force W W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ((proj1 sim) _ _ _ Hsc)
-    (force_refl vsc) HW Hshape Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv Hsi Hblb Hblc H0.
-have Hacc0 : r_accu Rb0 = w0 by case: Hmd0.
+    (force_refl vsc) HW Hshape Hmd Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv Hsi Hblb Hblc H0.
+have Hacc0 : r_accu Rb0 = w0 by case: Hmode0.
 have Hfp := switch_sforce_point _ _ _ _ _ _ _ _ Hplsw0 Hblb Hblc H0.
 have Hnwf : ~ wrong_force sl vsc.
   by move=> H; apply: Hnw; exact: (w_case_force _ _ _ _ _ _ Hoksc H).
 have [v1 Hv1] := IHforce vsc Hnwf V1 (Cpos (lpos lsw)) Rb0 (wle_trans _ _ _ HW HV1) Hfp
-  (mode_rpend ge c gd lpos ak sl _ _ _ _ _ _ _ _ Hmd0 ltac:(pend)) ltac:(by rw Hacc0) Hsib0 (fin_star _ _ _ _ _ Hfin Hs0).
+  (mode_rpend ge c gd lpos ak sl _ _ _ _ _ _ _ _ Hmode0 ltac:(pend)) ltac:(by rw Hacc0) Hsib0 (fin_star _ _ _ _ _ Hfin Hs0).
 have Hokf := force_sl_ok G sl _ _ Hv1.
 have Hnc1 := force_sl_not_cofix _ _ _ _ Hv1.
 (* the machine is back at the SWITCH with the forced value *)
-have [V2 [w [Rb [HV2 [Hs2 [Hvw [Hplsw [Hmd Hsib]]]]]]]] :=
+have [V2 [w [Rb [HV2 [Hs2 [Hvw [Hplsw [Hmode Hsib]]]]]]]] :=
   case_force W W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ((proj1 sim) _ _ _ Hsc)
-    ((proj2 (proj2 (proj2 sim))) _ _ Hv1) HW Hshape Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv Hsi
+    ((proj2 (proj2 (proj2 sim))) _ _ Hv1) HW Hshape Hmd Hwsc Ec Oka Hpre Hfuns Hcenv Hm Henv Hsi
     Hblb Hblc H0.
 have HW2 : wle W V2 := wle_trans _ _ _ HW HV2.
 have Henv2 : env_relW V2 ρ r sz FV (set_store R (r_store Rb)) := env_mono _ _ _ _ _ _ _ HV2 Henv.
-have Hacc : r_accu Rb = w by case: Hmd.
+have Hacc : r_accu Rb = w by case: Hmode.
 have [Hd [Htc [Htb _]]] := decode_switch ge c gd lpos lc lb _ _ Hblb Hblc
   (switch_placed _ _ _ _ Hplsw).
-have [Hcb' Heb] := branch_env V2 _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcenv Henv2.
+have [Hcb' Heb] := branch_env V2 _ _ _ _ _ _ _ _ _ _ _ _ Hmode Hcenv Henv2.
 have Hfin2 : fin n (at_pc (Cpos (lpos lsw)) Rb) := fin_star _ _ _ _ _ Hfin Hs2.
 (* the stack shape at the end of a branch *)
 have Hshb : forall L ct Rb', r_sp Rb' = L ++ r_sp Rb -> r_extra Rb' = r_extra Rb ->
     shape_ok (add_pop #|L| (branch :: ct)) Rb'.
 { move=> L ct Rb' E1 E2 k.
-  case: (Hmd) => _ [_ [[k0 [Ek [Eb [_ [_ [Esp Ex]]]]]]|[l [Eb [_ [_ [Esp [Ex _]]]]]]]];
+  case: (Hmode) => _ [_ [[k0 [Ek [Eb [_ [_ [Esp Ex]]]]]]|[l [Eb [_ [_ [Esp [Ex _]]]]]]]];
     subst branch; rw ret_drop_add_pop /= => -[<-]; rw /= in Esp Ex.
   - have [extras [ra [e [x [rest [L0 [F1 [F2 F3]]]]]]]] := Hsh _ Ek.
     exists extras, ra, e, x, rest, (L ++ L0); rw E1 Esp /= F1 -app_assoc length_app E2 Ex /= F3.
@@ -1248,7 +1249,7 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc def
     by apply: imm_of_int_int_tag; have := nth_error_Some_length Hb; move: Hnc; lia.
   have Ew : w = Vint n0 by inversion Hvw.
   clear Hacc; subst w.
-  have Hacc : r_accu Rb = Vint n0 by case: Hmd.
+  have Hacc : r_accu Rb = Vint n0 by case: Hmode.
   have [l [A [ct [st1 [aux [st2 [X [Hl [Ok1 [Le1 [Le2 [Hcomp [HA HX]]]]]]]]]]]]] := Hcb _ _ Hb.
   have Hlt : tag < #|lc| by rw Hlc; apply: nth_error_Some_length Hb.
   have Hjump : Dyn.gstar (off:=off) c gd (at_pc (Cpos (lpos lsw)) Rb) (at_pc (Cpos (lpos l)) Rb).
@@ -1263,16 +1264,16 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc def
                        Kmakeswitchblock typ lsw annot sz :: branch :: A) l X aux (lpos lsw) Rb _ HX
              ltac:(pend)).
     by move: Hplsw; rw HA.
-  have Hwb : wf_lam #|ρ| b.
+  have Hwb : wf_lamM md #|ρ| b.
     by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
   have Lst2 := st_le_trans _ _ _ Le2 La.
   have := Hshb [] ct Rb erefl erefl.
-  rw (_ : #|@nil stack_item| = 0) // (mode_branch _ _ _ _ _ _ _ _ Hmd ct) => Hsh0.
+  rw (_ : #|@nil stack_item| = 0) // (mode_branch _ _ _ _ _ _ _ _ Hmode ct) => Hsh0.
   have [v Hv] := IHc _ _ Hb ρ
-    (fun H => Hnw (wrong_case_int _ _ _ _ _ _ _ _ Hoksc Hokf Hb H)) V2 r szb
-    (branch :: ct) aux st1 st2 FV 0 _ Rb HW2 Hwb Hcomp Ok1 (prefix_le _ _ _ Lst2 Hpre)
-    (funs_le _ _ Lst2 Hfuns) Hcb' Hm2 Heb Hsib (npops0 _ _ (mode_nopop _ _ _ _ _ _ _ _ Hmd ct))
-    (mode_tail0 _ _ _ _ _ _ _ _ Hmd Htail Htr ct) Hsh0 (fin_star _ _ _ _ _ Hfin2 Hjump).
+    (fun H => Hnw (wrong_case_int _ _ _ _ _ _ _ _ Hoksc Hokf Hb H)) V2 md r szb
+    (branch :: ct) aux st1 st2 FV 0 _ Rb HW2 Hmd Hwb Hcomp Ok1 (prefix_le _ _ _ Lst2 Hpre)
+    (funs_le _ _ Lst2 Hfuns) Hcb' Hm2 Heb Hsib (npops0 _ _ (mode_nopop _ _ _ _ _ _ _ _ Hmode ct))
+    (mode_tail0 _ _ _ _ _ _ _ _ Hmode Htail Htr ct) Hsh0 (fin_star _ _ _ _ _ Hfin2 Hjump).
   by exists v; apply: case_int_sl Hsc Hv1 Hb Hv.
 - (* a block *)
   have Hnb0 : ~ no_branch brs (L.Vblock tag vs).
@@ -1285,7 +1286,7 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc def
   have [ws [Ew [Hvsne Hf]]] := vrel_block_inv _ _ _ _ _ _ _ _ _ _ Hvw.
   have Hwsne : ws <> [] by move=> Ew'; move: Hf; rw Ew'; inversion 1; subst; exact: Hvsne.
   clear Hacc; subst w.
-  have Hacc : r_accu Rb = block_val tag ws by case: Hmd.
+  have Hacc : r_accu Rb = block_val tag ws by case: Hmode.
   have [le [Hle [Hnest Hbb']]] := Hbb.
   have [ct [st1 [aux [st2 [Ok1 [Le1 [Le2 [Hcomp Hent]]]]]]]] := Hbb' _ _ _ Hb.
   rw (_ : S (tag - 1) = tag) in Hent; first lia.
@@ -1296,7 +1297,7 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc def
     Hent.
   have [s3 [Hs3 Hm3]] := switch_block_run (off:=off) ge c gd lpos ak sl _ _ _ _ _ _ _ _ ws Rb Hplsw Hblc Hblb
     H3 H4 H5 Hacc (esym Hlen) Hwsne ltac:(pend).
-  have Hwb : wf_lam #|List.rev vs ++ ρ| b.
+  have Hwb : wf_lamM md #|List.rev vs ++ ρ| b.
     rw length_app List.length_rev -Hids.
     by move: Hwnb => /forallb_forall /(_ _ (nth_error_In _ _ Hb)).
   have Lst2 := st_le_trans _ _ _ Le2 La.
@@ -1307,10 +1308,10 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc def
   rw length_map -Hlen in Hsh1.
   have [v Hv] := IHb _ _ _ Hb (List.rev vs ++ ρ)
     (fun H => Hnw (wrong_case_block _ _ _ _ _ _ _ _ _ _ Hoksc Hokf Htag0 Hb Hids H))
-    V2 (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ HW2 Hwb Hcomp Ok1
+    V2 md (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ HW2 (mode_ok_app _ _ _ Hmd) Hwb Hcomp Ok1
     (prefix_le _ _ _ Lst2 Hpre) (funs_le _ _ Lst2 Hfuns) (cenv_ok_param _ _ _ Hcb') Hm3 Henv' Hsib
-    (Nat.le_trans _ _ _ (mode_npops _ _ _ _ _ _ _ _ Hmd _ _) (Nat.le_add_l _ _))
-    (mode_tail _ _ _ _ _ _ _ _ Hmd Htail Htr _ _) Hsh1
+    (Nat.le_trans _ _ _ (mode_npops _ _ _ _ _ _ _ _ Hmode _ _) (Nat.le_add_l _ _))
+    (mode_tail _ _ _ _ _ _ _ _ Hmode Htail Htr _ _) Hsh1
     (fin_star _ _ _ _ _ Hfin2 Hs3).
   by exists v; apply: case_block_sl Hsc Hv1 Htag0 Hb Hids Hv.
 - (* an accumulator *)
@@ -1326,35 +1327,35 @@ Qed.
 
 (** *** Applications *)
 
-Lemma app_prefix_back n ρ f args W1 r d K cf st1 st2 code st3 FV tt s R :
+Lemma app_prefix_back {md} n ρ f args W1 r d K cf st1 st2 code st3 FV tt s R :
   B_args n ρ args -> B_eval n ρ f -> ~ wrong_args sl ρ args -> ~ wrong sl ρ f -> wle W W1 ->
-  wf_lam #|ρ| f -> forallb (wf_lam #|ρ|) args -> args <> [] ->
-  compile_lam ge r f (d + #|args|) K st1 = (cf, st2) ->
-  args_loop (compile_lam ge r) (d + (#|args| - 1)) 0 args (Kpush :: cf) st2 = (code, st3) ->
+  mode_ok md ρ -> wf_lamM md #|ρ| f -> forallb (wf_lamM md #|ρ|) args -> args <> [] ->
+  compile_lam (gmode md) r f (d + #|args|) K st1 = (cf, st2) ->
+  args_loop (compile_lam (gmode md) r) (d + (#|args| - 1)) 0 args (Kpush :: cf) st2 = (code, st3) ->
   fv_ok st1 -> is_prefix (rev (fv_rev (cs_fv st3))) FV ->
   Funs (cs_funs st3) ->
   cenv_ok r d tt -> matchk code s R -> env_relW W1 ρ r d FV R -> store_invW W1 (r_store R) ->
   ret_drop K = None -> ~~ pop_head K -> fin n s ->
   exists vf vs, eval_args_sl sl ρ args vs /\ eval_sl sl ρ f vf.
 Proof.
-move=> IHargs IHf Hnargs Hnf HW Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi Hrd Hpk Hfin.
-have [Hle2 Hok2] := compile_lam_mono ge _ _ _ _ _ _ _ Ec Hok1.
-have [Hle3 _] := mono_args_loop (compile_lam ge r) _ 0 args _
-  (fun a d c _ => compile_lam_mono ge r a d c) _ _ _ Ea Hok2.
+move=> IHargs IHf Hnargs Hnf HW Hmd Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi Hrd Hpk Hfin.
+have [Hle2 Hok2] := compile_lam_mono _ _ _ _ _ _ _ _ Ec Hok1.
+have [Hle3 _] := mono_args_loop (compile_lam (gmode md) r) _ 0 args _
+  (fun a d c _ => compile_lam_mono _ r a d c) _ _ _ Ea Hok2.
 have Hn : 1 <= #|args| by case: (args) Hne => //= *; lia.
 have Ed : d + (#|args| - 1) - (0 + #|args| - 1) = d by lia.
-have [vs Hargs] := IHargs Hnargs W1 r _ 0 _ code st2 st3 FV tt s R HW Hwa Hne Ea Hok2 Hpre Hfuns
+have [vs Hargs] := IHargs Hnargs W1 md r _ 0 _ code st2 st3 FV tt s R HW Hmd Hwa Hne Ea Hok2 Hpre Hfuns
   ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi erefl isT Hfin.
 have Hlen := eval_args_sl_length _ _ _ Hargs.
-have [W2 [w [ws [s1 [HW2 [Hs1 [Hf1 [Hsi1 Hm1]]]]]]]] := (proj1 (proj2 sim)) _ _ _ Hargs W1 HW r _
-  0 _ code st2 st3 FV tt s R Hwa Hne Ea Hok2 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm
+have [W2 [w [ws [s1 [HW2 [Hs1 [Hf1 [Hsi1 Hm1]]]]]]]] := (proj1 (proj2 sim)) _ _ _ Hargs W1 HW md r _
+  0 _ code st2 st3 FV tt s R Hmd Hwa Hne Ea Hok2 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm
   ltac:(by rw Ed) Hsi erefl isT.
 rw /= in Hm1.
 have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl.
 have Hlw : #|args| = #|map SVal (w :: ws)| by rw length_map Hlen (Forall2_length Hf1).
 have Henv1 := env_mono _ _ _ _ _ _ _ HW2 Henv.
-have [vf Hvf] := IHf Hnf W2 r (d + #|args|) K cf st1 st2 FV (tt + #|args|) s2 _
-  (wle_trans _ _ _ HW HW2) Hwf Ec Hok1
+have [vf Hvf] := IHf Hnf W2 md r (d + #|args|) K cf st1 st2 FV (tt + #|args|) s2 _
+  (wle_trans _ _ _ HW HW2) Hmd Hwf Ec Hok1
   (prefix_le _ _ _ Hle3 Hpre) (funs_le _ _ Hle3 Hfuns)
   ltac:(exact: cenv_ok_push Hcenv) Hm2
   ltac:(by rw Hlw; apply: (env_rel_push W2 _ _ _ _ R _ (map SVal (w :: ws)) _ Hcenv _ _ _ Henv1))
@@ -1367,7 +1368,7 @@ Lemma back_app n ρ f args :
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
   B_eval n ρ f -> B_args n ρ args -> B_eval n ρ (Lapp f args).
 Proof.
-move=> IHapp IHf IHargs Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm
+move=> IHapp IHf IHargs Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm
   Henv Hsi Hnp _ Hsh Hfin.
 have Hnargs : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_app_args.
 have Hnf : ~ wrong sl ρ f by move=> H; apply: Hnw; apply: w_app_f.
@@ -1384,14 +1385,14 @@ case Etc: (is_tailcall cont) => [k|] Hc.
 - (* tail call: APPTERM *)
   apply bind_inv in Hc as [cf [st2 [Ec Ea]]]; rw comp_args_loop in Ea.
   have [vf [vs [Hargs Hvf]]] := app_prefix_back n ρ f args W1 r sz _ cf st1 st2 code st' FV tt s R
-    IHargs IHf Hnargs Hnf HW Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi erefl isT Hfin.
+    IHargs IHf Hnargs Hnf HW Hmd Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi erefl isT Hfin.
   have Hnapp : ~ wrong_apply sl vf vs.
     by move=> H; apply: Hnw; apply: w_app (ok_of_args_sl _ _ _ Hargs) (ok_of_sl _ _ _ Hvf) H.
   have Hfun := not_wrong_fun _ _ Hnapp.
   have [V1 [wf [ws [s1 [σ1 [HV1 [Hs1 [Hvfw [Hf [Hlw [Hsi1 Hm1]]]]]]]]]]] :=
     app_prefix W W1 _ _ _ _ _ _ sz _ _ _ _ _ _ _ _ _ _
       ((proj1 (proj2 sim)) _ _ _ Hargs) ((proj1 sim) _ _ _ Hvf) HW (ok_of_args_sl _ _ _ Hargs)
-      Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi erefl isT.
+      Hmd Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi erefl isT.
   have [extras [ra [e [x [rest [L [E1' [E2' E3']]]]]]]] := Hsh _ (is_tailcall_ret _ _ Etc).
   have [cp Ewf] := vrel_fun _ _ _ Hvfw Hfun.
   have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl ltac:(by apply/Nat.leb_le; lia).
@@ -1424,7 +1425,7 @@ case Etc: (is_tailcall cont) => [k|] Hc.
   + (* short application: APPLY1..4 *)
     apply bind_inv in Hc as [cf [st2 [Ec Ea]]]; rw comp_args_loop in Ea.
     have [vf [vs [Hargs Hvf]]] := app_prefix_back n ρ f args W1 r sz _ cf st1 st2 code st' FV tt s
-      R IHargs IHf Hnargs Hnf HW Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi erefl isT
+      R IHargs IHf Hnargs Hnf HW Hmd Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi erefl isT
       Hfin.
     have Hnapp : ~ wrong_apply sl vf vs.
       by move=> H; apply: Hnw; apply: w_app (ok_of_args_sl _ _ _ Hargs) (ok_of_sl _ _ _ Hvf) H.
@@ -1432,7 +1433,7 @@ case Etc: (is_tailcall cont) => [k|] Hc.
     have [V1 [wf [ws [s1 [σ1 [HV1 [Hs1 [Hvfw [Hf [Hlw [Hsi1 Hm1]]]]]]]]]]] :=
       app_prefix W W1 _ _ _ _ _ _ sz _ _ _ _ _ _ _ _ _ _
         ((proj1 (proj2 sim)) _ _ _ Hargs) ((proj1 sim) _ _ _ Hvf) HW (ok_of_args_sl _ _ _ Hargs)
-        Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi erefl isT.
+        Hmd Hwf Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi erefl isT.
     have [cp Ewf] := vrel_fun _ _ _ Hvfw Hfun.
     have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl
       ltac:(by apply/andP; split; apply/Nat.leb_le; lia).
@@ -1471,7 +1472,7 @@ case Etc: (is_tailcall cont) => [k|] Hc.
       by apply: Dyn.gstar_one; [apply: SR_push_retaddr Hd|eapply Dyn.gdyn_safe; [exact: Hd| |pend]].
     have Hm0 := code_at _ _ R' Hpl ltac:(pend).
     have [vf [vs [Hargs Hvf]]] := app_prefix_back n ρ f args W1 r (sz + 3) _ cf st2 st3 ca st' FV 0
-      _ R' IHargs IHf Hnargs Hnf HW Hwf Hwa Hne Ec Ea Hok2 Hpre Hfuns Hcenv' Hm0 Henv' Hsi erefl
+      _ R' IHargs IHf Hnargs Hnf HW Hmd Hwf Hwa Hne Ec Ea Hok2 Hpre Hfuns Hcenv' Hm0 Henv' Hsi erefl
       isT (fin_star _ _ _ _ _ Hfin Hs0).
     have Hnapp : ~ wrong_apply sl vf vs.
       by move=> H; apply: Hnw; apply: w_app (ok_of_args_sl _ _ _ Hargs) (ok_of_sl _ _ _ Hvf) H.
@@ -1479,7 +1480,7 @@ case Etc: (is_tailcall cont) => [k|] Hc.
     have [V1 [wf [ws [s1 [σ1 [HV1 [Hs1 [Hvfw [Hf [Hlw [Hsi1 Hm1]]]]]]]]]]] :=
       app_prefix W W1 _ _ _ _ _ _ (sz + 3) _ _ _ _ _ _ _ _ _ _
         ((proj1 (proj2 sim)) _ _ _ Hargs) ((proj1 sim) _ _ _ Hvf) HW (ok_of_args_sl _ _ _ Hargs)
-        Hwf Hwa Hne Ec Ea Hok2 Hpre Hfuns Hcenv' Hm0 Henv' Hsi erefl isT.
+        Hmd Hwf Hwa Hne Ec Ea Hok2 Hpre Hfuns Hcenv' Hm0 Henv' Hsi erefl isT.
     have [cp Ewf] := vrel_fun _ _ _ Hvfw Hfun.
     have [q1 [Eq1 [Hd1 Hpl1]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl erefl.
     subst s1.
@@ -1505,18 +1506,18 @@ Qed.
 
 (** The state at the start of a function body, with all the arguments
     (the first half of [call_body]). *)
-Lemma body_pre W1 N pr b p FVT envv ρ0 vsall wsall extras ra e x rest a σ :
-  body_at N pr b p FVT -> env_at W1 ρ0 pr envv FVT ->
+Lemma body_pre {md} W1 N pr b p FVT envv ρ0 vsall wsall extras ra e x rest a σ :
+  body_at md N pr b p FVT -> env_at W1 ρ0 pr envv FVT ->
   Forall2 (vrelW W1) vsall wsall -> #|wsall| = N -> wsall ++ extras <> [] ->
   exists st body st' s' R',
     Dyn.gstar (off:=off) c gd (at_fun p envv (wsall ++ extras) (frame ra e x ++ rest) a σ) s' /\
-    compile_lam ge (fenv N pr) b N [Kreturn N] st = (body, st') /\ fv_ok st /\
+    compile_lam (gmode md) (fenv N pr) b N [Kreturn N] st = (body, st') /\ fv_ok st /\
     is_prefix (rev (fv_rev (cs_fv st'))) FVT /\ Funs (cs_funs st') /\
     cenv_ok (fenv N pr) N 0 /\ matchk body s' R' /\
     env_relW W1 (List.rev vsall ++ ρ0) (fenv N pr) N FVT R' /\ shape_ok [Kreturn N] R' /\
     r_store R' = σ.
 Proof.
-move=> Hba [Hpr HFV] Hf HN Hne.
+move=> Hba [Hpr [HFV HU]] Hf HN Hne.
 have [st [body [st' [s' [Hok [Eb [Hpre [Hfuns [Hs Hm]]]]]]]]] :=
   fun_enter _ _ _ _ _ envv (wsall ++ extras) (frame ra e x ++ rest) a σ Hba
     ltac:(rw length_app; lia) Hne.
@@ -1525,7 +1526,7 @@ set R' := mkRegs (map SVal (wsall ++ extras) ++ frame ra e x ++ rest) a envv
             (#|wsall ++ extras| - N) σ.
 have Henv : env_relW W1 (List.rev vsall ++ ρ0) (fenv N pr) N FVT R'.
 { split; first by rw /= length_app length_map length_app; lia.
-  split; [|split].
+  split; [|split; [|split]].
   - move=> i Hi; rw /= in Hi.
     have [v0 Hv0] : exists v0, nth_error vsall (N - 1 - i) = Some v0.
       case E: (nth_error vsall (N - 1 - i)) => [v0|]; first by exists v0.
@@ -1549,7 +1550,9 @@ have Henv : env_relW W1 (List.rev vsall ++ ρ0) (fenv N pr) N FVT R'.
   - move=> q j Hq; have [Hj [v0 [w0 [Hv0 [Hw0 Hvw]]]]] := HFV q j Hq.
     split => //; exists v0, w0; split; last by split.
     rw /= nth_error_app2 List.length_rev; first lia.
-    by rw (_ : N + #|pr| + j - 1 - #|vsall| = #|pr| + j - 1); first lia. }
+    by rw (_ : N + #|pr| + j - 1 - #|vsall| = #|pr| + j - 1); first lia.
+  - split => // q Hq; have [ι [Ei Hι]] := HU q Hq.
+    by exists ι; split => //; exact: cur_inst_app_some. }
 exists st, body, st', s', R'.
 split; first exact: Hs.
 split; first exact: Eb.
@@ -1567,7 +1570,7 @@ Qed.
 Lemma vrel_clos_pos W1 ρ m b w : vrelW W1 (L.Vclos ρ m b) w -> 0 < m.
 Proof.
 move=> H; inversion H; subst; try lia.
-match goal with Hfc : fun_code _ _ _ _ _ _ _ _ |- _ =>
+match goal with Hfc : fun_code _ _ _ _ _ _ _ _ _ |- _ =>
   by case: Hfc => [? [? [? [? [_ [_ [_ [_ [_ ?]]]]]]]]] end.
 Qed.
 
@@ -1575,9 +1578,11 @@ Qed.
     recursive argument needs. *)
 Lemma vrel_fix_inv W1 ρ defs i args w :
   vrelW W1 (L.Vfix ρ defs i args) w ->
-  wf_lam #|ρ| (Lfix i defs) /\ forall d, nth_error defs i = Some d -> #|args| <= lf_rarg d.
+  exists md, mode_ok md ρ /\ wf_lamM md #|ρ| (Lfix i defs) /\
+    forall d, nth_error defs i = Some d -> #|args| <= lf_rarg d.
 Proof.
-move=> H; inversion H; subst; split => // d0 Hd0; first by rw /=; lia.
+move=> H; inversion H; subst;
+  (eexists; split; [eassumption|split; [eassumption|move=> d0 Hd0]]); first by rw /=; lia.
 match goal with Hd : nth_error ?ds ?j = Some ?d1, Hr : _ <= lf_rarg ?d1 |- _ =>
   by rw Hd in Hd0; case: Hd0 => <- end.
 Qed.
@@ -1592,7 +1597,7 @@ move=> IHm IHe Hnw Hne W1 wf ws extras ra e x rest a σ s HW Hvf0 Hf Hsi Hnorm H
 have Hvf := frel_vrel ge c gd lpos ak sl G _ _ _ _ Hvf0 erefl.
 have Hwne : ws <> [].
   by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil; rw (Forall2_length Hf).
-have [Hwf Hargs] := vrel_fix_inv _ _ _ _ _ _ Hvf.
+have [md0 [Hmo0 [Hwf Hargs]]] := vrel_fix_inv _ _ _ _ _ _ Hvf.
 have [d Hd] : exists d, nth_error defs i = Some d.
   case E: (nth_error defs i) => [d|]; first by exists d.
   by exfalso; apply: Hnw; apply: wap_fix_nodef.
@@ -1612,7 +1617,7 @@ case Ector: (L.is_ctor_value vr); last first.
   by eexists; apply: sl_apply_fix_accu Hne Hd Hnth Hns.
 have Hctor : L.is_ctor_value vr by rw Ector.
 have [ids [b [Hb _]]] := wf_fix_def _ _ _ _ _ Hwf Hd.
-have [pr [p [envv [FVT [wsall [Hs1 [Hall [Hba [Hwb [Henv _]]]]]]]]]] :=
+have [md [pr [p [envv [FVT [wsall [Hs1 [Hall [Hba [Hmo [Hwb [Henv _]]]]]]]]]]]] :=
   fix_unfold_entry W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm Hd Hb Hnth Hctor.
 have Hdyn1 := fix_unfold_dyn (off:=off) ge c gd lpos ak sl W1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne
   Hnorm Hd Hb Hnth Hctor.
@@ -1626,10 +1631,10 @@ case: (Nat.lt_trichotomy #|args ++ vs| #|ids|) => [Hlt|[Heq|Hgt]].
   have [st [body [st' [s' [R' [Hs' [Eb [Hok [Hpre [Hfuns [Hcenv [Hm [Henv' [Hsh Hst]]]]]]]]]]]]]] :=
     body_pre W1 #|ids| pr b p FVT envv (L.fix_env ρ defs) (args ++ vs) wsall extras ra e x rest a
       σ Hba Henv Hall ltac:(by rw -(Forall2_length Hall)) (ne_app_l _ _ Hwall).
-  have Hwb' : wf_lam #|List.rev (args ++ vs) ++ L.fix_env ρ defs| b.
+  have Hwb' : wf_lamM md #|List.rev (args ++ vs) ++ L.fix_env ρ defs| b.
     by rw length_app List.length_rev Heq.
   have [v Hv] := IHe _ _ (fun H => Hnw (wap_fix_exact _ _ _ _ _ _ _ _ _ Hd Hb Hnth Hctor Heq H))
-    W1 (fenv #|ids| pr) #|ids| [Kreturn #|ids|] body st st' FVT 0 s' R' HW Hwb' Eb Hok Hpre Hfuns
+    W1 md (fenv #|ids| pr) #|ids| [Kreturn #|ids|] body st st' FVT 0 s' R' HW (mode_ok_app _ _ _ Hmo) Hwb' Eb Hok Hpre Hfuns
     Hcenv Hm Henv' ltac:(by rw Hst) (npops0 [Kreturn #|ids|] #|ids| isT) ltac:(by move=> k0 [<-])
     Hsh (fin_star _ _ _ _ _ Hfin (Dyn.gstar_trans _ _ _ _ _ Hs Hs')).
   by exists v; apply: sl_apply_fix_exact Hne Hd Hb Hnth Hctor Heq Hv.
@@ -1651,11 +1656,11 @@ case: (Nat.lt_trichotomy #|args ++ vs| #|ids|) => [Hlt|[Heq|Hgt]].
   have [st [body [st' [s' [R' [Hs' [Eb [Hok [Hpre [Hfuns [Hcenv [Hm [Henv' [Hsh Hst]]]]]]]]]]]]]] :=
     body_pre W1 #|ids| pr b p FVT envv (L.fix_env ρ defs) vs1 ws1 ((w2 :: ws2) ++ extras) ra e x
       rest a σ Hba Henv Hf1 Hlw1 (ne_app_r _ _ (ne_cons_app _ _ _)).
-  have Hwb' : wf_lam #|List.rev vs1 ++ L.fix_env ρ defs| b.
+  have Hwb' : wf_lamM md #|List.rev vs1 ++ L.fix_env ρ defs| b.
     by rw length_app List.length_rev Hl1.
   have [v1 Hv1] := IHe _ _
     (fun H => Hnw (wap_fix_over_body _ _ _ _ _ _ _ _ _ _ _ Hd Hb Hnth Hctor Evs Hl1 Hne2 H))
-    W1 (fenv #|ids| pr) #|ids| [Kreturn #|ids|] body st st' FVT 0 s' R' HW Hwb' Eb Hok Hpre Hfuns
+    W1 md (fenv #|ids| pr) #|ids| [Kreturn #|ids|] body st st' FVT 0 s' R' HW (mode_ok_app _ _ _ Hmo) Hwb' Eb Hok Hpre Hfuns
     Hcenv Hm Henv' ltac:(by rw Hst) (npops0 [Kreturn #|ids|] #|ids| isT) ltac:(by move=> k0 [<-])
     Hsh (fin_star _ _ _ _ _ Hfin (Dyn.gstar_trans _ _ _ _ _ Hs Hs')).
   have Hnw2 : ~ wrong_apply sl v1 vs2.
@@ -1664,7 +1669,7 @@ case: (Nat.lt_trichotomy #|args ++ vs| #|ids|) => [Hlt|[Heq|Hgt]].
   have Hfun1 := not_wrong_fun _ _ Hnw2.
   have [V1 [w1 [s1 [HV1 [Hs2 [_ [a1 [σ1 [Hsi1 [Hvw1 Hn1]]]]]]]]]] :=
     call_body W1 #|ids| pr b p FVT envv (L.fix_env ρ defs) vs1
-      ws1 ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1 W1 HW) Hba Hwb Henv
+      ws1 ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1 W1 HW) Hba Hmo Hwb Henv
       Hf1 Hlw1 (fun _ => Hfun1) (ne_app_r _ _ (ne_cons_app _ _ _)) Hsi.
   have [m [Em Hfm]] := fin_plus _ _ _ _ _ _ Hfin (Dyn.gstar_refl _ _ _) Hs1 Hdyn1.
   have [v Hv] := IHm m Em v1 vs2 Hnw2 Hne2 V1 w1 (w2 :: ws2)
@@ -1705,19 +1710,19 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
 - (* exact application: the body *)
   case: (clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm); last first.
     (* the body of a cofixpoint ([mk_cofix_body]) *)
-    move=> [N [lb [envv [ls [ρ0 [vs0 [ws0 [Hcb [Hf0 [Eρ [EN [Hn0 Es]]]]]]]]]]]].
+    move=> [md [N [lb [envv [ls [ρ0 [vs0 [ws0 [Hcb [Hf0 [Eρ [EN [Hn0 Es]]]]]]]]]]]]].
     subst s ρ.
     have HN : #|ws0 ++ ws| = N.
       by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf) EN; lia.
-    have [r [FVT [st [body [st' [s2 [Hs2 [Hcomp [Hok [Hpre [Hfuns [Hcenv [Hwfb [Hm Henv']]]]]]]]]]]]]] :=
+    have [r [FVT [st [body [st' [s2 [Hs2 [Hcomp [Hok [Hpre [Hfuns [Hcenv [Hmo [Hwfb [Hm Henv']]]]]]]]]]]]]]] :=
       cofix_body_pre W1 ρ0 N b lb envv ls (vs0 ++ vs) (ws0 ++ ws) extras (frame ra e x ++ rest) a σ
         Hcb (Forall2_app Hf0 Hf) HN.
-    rw List.rev_app_distr -app_assoc in Henv' Hwfb.
-    have [v Hv] := IHe _ _ (fun H => Hnw (wap_exact _ _ _ _ Heq H)) W1 r (N + 1) (cont_cofix N)
-      body st st' FVT 1 s2 _ HW Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv' Hsi
+    rw List.rev_app_distr -app_assoc in Henv' Hmo Hwfb.
+    have [v Hv] := IHe _ _ (fun H => Hnw (wap_exact _ _ _ _ Heq H)) W1 md r (N + 1) (cont_cofix N)
+      body st st' FVT 1 s2 _ HW Hmo Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv' Hsi
       (Nat.le_0_l _) ltac:(by []) (shape_none (cont_cofix N) _ erefl) (fin_star _ _ _ _ _ Hfin Hs2).
     by exists v; apply: sl_apply_exact.
-  move=> [N [pr [p [FVT [envv [ρ0 [vs0 [ws0 [Hba [Hwf [Henv [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]]]]].
+  move=> [md [N [pr [p [FVT [envv [ρ0 [vs0 [ws0 [Hba [Hmo [Hwf [Henv [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]]]]]]].
   subst s ρ.
   have HN : #|ws0 ++ ws| = N.
     by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf) EN; lia.
@@ -1725,10 +1730,10 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
     body_pre W1 N pr b p FVT envv ρ0 (vs0 ++ vs) (ws0 ++ ws) extras ra e x rest a σ Hba Henv
       (Forall2_app Hf0 Hf) HN (ne_app_l _ _ (ne_app_r _ _ Hwne)).
   rw List.rev_app_distr -app_assoc in Henv'.
-  have Hwb : wf_lam #|List.rev vs ++ List.rev vs0 ++ ρ0| b.
+  have Hwb : wf_lamM md #|List.rev vs ++ List.rev vs0 ++ ρ0| b.
     by rw !length_app !List.length_rev (_ : #|vs| + (#|vs0| + #|ρ0|) = N + #|ρ0|) //; lia.
-  have [v Hv] := IHe _ _ (fun H => Hnw (wap_exact _ _ _ _ Heq H)) W1 (fenv N pr) N [Kreturn N]
-    body st st' FVT 0 s' R' HW Hwb Eb Hok Hpre Hfuns Hcenv Hm Henv' ltac:(by rw Hst)
+  have [v Hv] := IHe _ _ (fun H => Hnw (wap_exact _ _ _ _ Heq H)) W1 md (fenv N pr) N [Kreturn N]
+    body st st' FVT 0 s' R' HW ltac:(by do 2 apply: mode_ok_app) Hwb Eb Hok Hpre Hfuns Hcenv Hm Henv' ltac:(by rw Hst)
     (npops0 [Kreturn N] N isT)
     ltac:(by move=> k0 [<-]) Hsh (fin_star _ _ _ _ _ Hfin Hs').
   by exists v; apply: sl_apply_exact.
@@ -1746,16 +1751,16 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
   rw -app_assoc in Hnorm.
   case: (clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf1 Hw1 Hnorm); last first.
     (* the body of a cofixpoint ([mk_cofix_body]) *)
-    move=> [N [lb [envv [ls [ρ0 [vs0 [ws0 [Hcb [Hf0 [Eρ [EN [Hn0 Es]]]]]]]]]]]].
+    move=> [md [N [lb [envv [ls [ρ0 [vs0 [ws0 [Hcb [Hf0 [Eρ [EN [Hn0 Es]]]]]]]]]]]]].
     subst s ρ.
     have HN : #|ws0 ++ ws1| = N.
       by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf1) EN; lia.
-    have [r [FVT [st [body [st' [s2 [Hs2 [Hcomp [Hok [Hpre [Hfuns [Hcenv [Hwfb [Hm Henv']]]]]]]]]]]]]] :=
+    have [r [FVT [st [body [st' [s2 [Hs2 [Hcomp [Hok [Hpre [Hfuns [Hcenv [Hmo [Hwfb [Hm Henv']]]]]]]]]]]]]]] :=
       cofix_body_pre W1 ρ0 N b lb envv ls (vs0 ++ vs1) (ws0 ++ ws1) ((w2 :: ws2) ++ extras)
         (frame ra e x ++ rest) a σ Hcb (Forall2_app Hf0 Hf1) HN.
-    rw List.rev_app_distr -app_assoc in Henv' Hwfb.
-    have [v1 Hv1] := IHe _ _ (fun H => Hnw (wap_over_body _ _ _ _ _ Hl1 Hne2 H)) W1 r (N + 1)
-      (cont_cofix N) body st st' FVT 1 s2 _ HW Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv' Hsi
+    rw List.rev_app_distr -app_assoc in Henv' Hmo Hwfb.
+    have [v1 Hv1] := IHe _ _ (fun H => Hnw (wap_over_body _ _ _ _ _ Hl1 Hne2 H)) W1 md r (N + 1)
+      (cont_cofix N) body st st' FVT 1 s2 _ HW Hmo Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv' Hsi
       (Nat.le_0_l _) ltac:(by []) (shape_none (cont_cofix N) _ erefl) (fin_star _ _ _ _ _ Hfin Hs2).
     have Hnw2 : ~ wrong_apply sl v1 vs2.
       by move=> H; apply: Hnw; apply: wap_over Hl1 Hne2 (ok_of_sl _ _ _ Hv1) H.
@@ -1769,7 +1774,7 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
       e x rest a1 σ1 s1 (wle_trans _ _ _ HW HV1) Hvw1 (vrels_mono _ _ _ _ HV1 Hf2) Hsi1 Hn1
       (fin_star _ _ _ _ _ Hfin Hs1).
     by exists v; apply: sl_apply_over Hv1 Hv.
-  move=> [N [pr [p [FVT [envv [ρ0 [vs0 [ws0 [Hba [Hwf [Henv [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]]]]].
+  move=> [md [N [pr [p [FVT [envv [ρ0 [vs0 [ws0 [Hba [Hmo [Hwf [Henv [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]]]]]]].
   subst s ρ.
   have HN : #|ws0 ++ ws1| = N.
     by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf1) EN; lia.
@@ -1777,10 +1782,10 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
     body_pre W1 N pr b p FVT envv ρ0 (vs0 ++ vs1) (ws0 ++ ws1) ((w2 :: ws2) ++ extras) ra e x rest
       a σ Hba Henv (Forall2_app Hf0 Hf1) HN (ne_app_r _ _ (ne_cons_app _ _ _)).
   rw List.rev_app_distr -app_assoc in Henv'.
-  have Hwb : wf_lam #|List.rev vs1 ++ List.rev vs0 ++ ρ0| b.
+  have Hwb : wf_lamM md #|List.rev vs1 ++ List.rev vs0 ++ ρ0| b.
     by rw !length_app !List.length_rev (_ : #|vs1| + (#|vs0| + #|ρ0|) = N + #|ρ0|) //; lia.
-  have [v1 Hv1] := IHe _ _ (fun H => Hnw (wap_over_body _ _ _ _ _ Hl1 Hne2 H)) W1 (fenv N pr) N
-    [Kreturn N] body st st' FVT 0 s' R' HW Hwb Eb Hok Hpre Hfuns Hcenv Hm Henv' ltac:(by rw Hst)
+  have [v1 Hv1] := IHe _ _ (fun H => Hnw (wap_over_body _ _ _ _ _ Hl1 Hne2 H)) W1 md (fenv N pr) N
+    [Kreturn N] body st st' FVT 0 s' R' HW ltac:(by do 2 apply: mode_ok_app) Hwb Eb Hok Hpre Hfuns Hcenv Hm Henv' ltac:(by rw Hst)
     (npops0 [Kreturn N] N isT) ltac:(by move=> k0 [<-]) Hsh (fin_star _ _ _ _ _ Hfin Hs').
   have Hnw2 : ~ wrong_apply sl v1 vs2.
     by move=> H; apply: Hnw; apply: wap_over Hl1 Hne2 (ok_of_sl _ _ _ Hv1) H.
@@ -1788,7 +1793,7 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
   have Hv1' : eval_sl sl (List.rev (vs0 ++ vs1) ++ ρ0) b v1 by rw List.rev_app_distr -app_assoc.
   have [V1 [w1 [s1 [HV1 [Hs1 [_ [a1 [σ1 [Hsi1 [Hvw1 Hn1]]]]]]]]]] :=
     call_body W1 N pr b p FVT envv ρ0 (vs0 ++ vs1) (ws0 ++ ws1)
-      ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1' W1 HW) Hba Hwf Henv
+      ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1' W1 HW) Hba Hmo Hwf Henv
       (Forall2_app Hf0 Hf1) HN (fun _ => Hfun1) (ne_app_r _ _ (ne_cons_app _ _ _)) Hsi.
   have [v Hv] := IHk v1 vs2 ltac:(rw length_app in Hk; lia) Hnw2 Hne2 V1 w1 (w2 :: ws2) extras ra
     e x rest a1 σ1 s1 (wle_trans _ _ _ HW HV1) Hvw1 (vrels_mono _ _ _ _ HV1 Hf2) Hsi1 Hn1
@@ -1884,7 +1889,7 @@ move=> IHe IHf v Hnw W1 rp R HW [Hfp Hfps] HpR Hvw Hsi Hfin.
 case Ec: (L.is_cofix v); last by exists v; apply: sl_force_done.
 case: v Ec Hnw Hvw => // ρ defs i args _ Hnw Hvw.
 have [l [Ea Hl]] := vrel_cofix_inv ge c gd lpos ak sl _ _ _ _ _ _ Hvw.
-have [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [Hfa [Hcc [Hwf [HFV [Hcyc [Hlb Hat]]]]]]]]]]]]]] :=
+have [md [cl [lbls [FVT [fvs [tcs [l0 [lb [Hcl [Hfa [Hcc [Hmo [Hwf [HFV [Huf [Hcyc [Hlb Hat]]]]]]]]]]]]]]]]] :=
   cell_cofix ge c gd lpos ak sl G _ _ _ _ _ _ _ Hsi Hl.
 case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
 - (* evaluated: the memoised value is the value of the body *)
@@ -1936,12 +1941,12 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
       by apply: SR_grab Hdg _; lia. }
   have Henv1 : env_relW W1 (List.rev args ++ L.cofix_env ρ defs) (comp_env_cofix #|defs| #|ids|)
                  (#|ids| + 1) FVT R1.
-    by rw -Hlen; apply: (cofix_body_env ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hcc HFV Hcyc Hfa); pend.
+    by rw -Hlen; apply: (cofix_body_env ge c gd lpos ak sl _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hcc HFV Huf Hcyc Hfa); pend.
   have Hcenv1 : cenv_ok (comp_env_cofix #|defs| #|ids|) (#|ids| + 1) 1.
     split; first by rw /= length_add_param /= Nat.add_0_r.
     move=> k pos /=; rw nth_add_param; case: Nat.ltb_spec => Hk; last by rw nth_error_nil.
     by move=> [<-]; lia.
-  have Hwfb : wf_lam #|List.rev args ++ L.cofix_env ρ defs| b.
+  have Hwfb : wf_lamM md #|List.rev args ++ L.cofix_env ρ defs| b.
     rw length_app List.length_rev /L.cofix_env length_app L.length_cofix_vals Hlen.
     exact: wf_cofix_def Hwf Ed Eb.
   (* the call is at least a step: the stack grows *)
@@ -1951,19 +1956,21 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
       by rw /= /sp1 /stk /= !length_app length_map /=; lia.
     exact: fin_step_star Hfin Hst Hdy (Dyn.gstar_trans _ _ _ _ _ Hs' Hs2).
   (* the body evaluates *)
-  have [v Hv] := IHe m Em _ _ (fun H => Hnw (wfo_body _ _ _ _ _ _ _ _ Ed Eb Hlen H)) W1
+  have Hmob : mode_ok md (List.rev args ++ L.cofix_env ρ defs).
+    by rw /L.cofix_env; do 2 apply: mode_ok_app.
+  have [v Hv] := IHe m Em _ _ (fun H => Hnw (wfo_body _ _ _ _ _ _ _ _ Ed Eb Hlen H)) W1 md
     (comp_env_cofix #|defs| #|ids|) (#|ids| + 1) (cont_cofix #|ids|) body st st' FVT 1 s2 R1 HW
-    Hwfb Hcomp Hok Hpre Hfuns Hcenv1 Hm2 Henv1 Hsi (Nat.le_0_l _) ltac:(by [])
+    Hmob Hwfb Hcomp Hok Hpre Hfuns Hcenv1 Hm2 Henv1 Hsi (Nat.le_0_l _) ltac:(by [])
     (shape_none (cont_cofix #|ids|) R1 erefl) Hfm.
   (* where the machine is then: its value is memoised *)
-  have := (proj1 sim) _ _ _ Hv W1 HW (comp_env_cofix #|defs| #|ids|) (#|ids| + 1)
-    (cont_cofix #|ids|) body st st' FVT 1 s2 R1 Hwfb Hcomp Hok Hpre Hfuns Hcenv1 Hm2 Henv1 Hsi
+  have := (proj1 sim) _ _ _ Hv W1 HW md (comp_env_cofix #|defs| #|ids|) (#|ids| + 1)
+    (cont_cofix #|ids|) body st st' FVT 1 s2 R1 Hmob Hwfb Hcomp Hok Hpre Hfuns Hcenv1 Hm2 Henv1 Hsi
     (Nat.le_0_l _) ltac:(by []).
   rw /PostW /= => -[W2 [wr [s3 [HW2 [Hs3 [Hvr [Hinv1 Hm3]]]]]]].
   set σ3 := st_store s3 in Hinv1 Hm3.
   have Hl1 := wle_nth _ _ _ _ HW2 Hl.
-  have [cl3 [lbls3 [FVT3 [fvs3 [tcs3 [l03 [lb3
-      [Hcl3 [Hfa3 [Hcc3 [Hwf3 [HFV3 [Hcyc3 [Hlb3 [Hat3 Hbl3]]]]]]]]]]]]]]] :=
+  have [md3 [cl3 [lbls3 [FVT3 [fvs3 [tcs3 [l03 [lb3
+      [Hcl3 [Hfa3 [Hcc3 [Hmo3 [Hwf3 [HFV3 [Huf3 [Hcyc3 [Hlb3 [Hat3 Hbl3]]]]]]]]]]]]]]]]]] :=
     cell_cofix_block ge c gd lpos ak sl G _ _ _ _ _ _ _ Hinv1 Hl1.
   set clos3 := cofix_clos lpos #|defs| l03 fvs3 tcs3 lb3 in Hat3.
   have [t3 [fs3 Hat3']] : exists t fs, cell_atom cl3 = Vblock t (clos3 :: fs).
@@ -1975,7 +1982,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
   have Hinv4 : store_invW W2 σ4.
     have Hca : atom_clos blk = atom_clos (cell_atom cl3) by rw Hat3'.
     apply: (store_invW_set ge c gd lpos ak sl G _ _ _ _ _ _ _ Hinv1 Hl1 Hcl3 Hca _ Hset).
-    left; exists ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 7 (split => //).
+    left; exists md3, ρ, defs, i, args, lbls3, FVT3, fvs3, tcs3, l03, lb3; do 9 (split => //).
     split; last by apply: cofix_block_sto Hbl3; exact: sto_le_set Hcl3 Hca Hset.
     right; exists v, wr; split => //; split => //.
     exists ρ, defs, i, args, ty, bd, ids, b; do 4 (split => //).
@@ -2005,7 +2012,7 @@ Lemma back_args_of n ls :
   Forall (fun t => forall ρ, B_eval n ρ t) ls -> forall ρ, B_args n ρ ls.
 Proof.
 elim=> [|l ls0 Hl _ IH] ρ.
-- by move=> _ W1 r base i c0 code st st' FV tt s R _ _ Hne; case: Hne.
+- by move=> _ W1 md r base i c0 code st st' FV tt s R _ Hmd _ Hne; case: Hne.
 - exact: back_args_cons (Hl ρ) (IH ρ).
 Qed.
 
@@ -2017,29 +2024,29 @@ move=> Hb Hfo.
 elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   |ci pt sc brs _ IHsc IHc IHb|s0|ind uI|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx
   |init defs _|kn uC|ui|kn op args IHargs] ρ.
-- move=> Hnw W1 r sz cont code st st' FV tt s R _ /Nat.ltb_lt Hk *.
+- move=> Hnw W1 md r sz cont code st st' FV tt s R _ Hmd /Nat.ltb_lt Hk *.
   have [v Hv] : exists v, nth_error ρ k = Some v.
     by case E: (nth_error ρ k) => [v|]; [exists v|move/nth_error_None: E; lia].
   by exists v; apply: sl_rel.
 - by move=> *; eexists; apply: sl_lam.
 - exact: back_app n ρ f args Hb (IHf ρ) (back_args_of _ _ IHargs ρ).
 - by move=> *; eexists; apply: sl_int.
-- move=> Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
+- move=> Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
     Hfin.
   move: Hwf => /andP [/andP [_ /Nat.ltb_lt Hn] Hwa].
   have [vs Hvs] := back_makeblock_gen n ρ tag args W1 r sz cont code st st' FV tt s R
-    (back_args_of _ _ IHargs ρ) (fun H => Hnw (w_makeblock _ _ _ H)) HW Hn Hwa Hc Hok Hpre
+    (back_args_of _ _ IHargs ρ) (fun H => Hnw (w_makeblock _ _ _ H)) HW Hn Hmd Hwa Hc Hok Hpre
     Hfuns Hcenv Hm Henv Hsi Hfin.
   by eexists; apply: sl_makeblock Hvs.
 - apply: (back_case _ _ _ _ _ _ Hfo IHsc).
   + move=> t b Hb'; move: IHc => /Forall_forall; apply; exact: nth_error_In Hb'.
   + by move=> t ids b Hb'; move: IHb => /Forall_forall /(_ _ (nth_error_In _ _ Hb')).
-- move=> _ W1 r sz cont code st st' FV tt s R _ Hs *.
+- move=> _ W1 md r sz cont code st st' FV tt s R _ Hmd Hs *.
   by eexists; apply: sl_sort; apply: L.closedu_is_closed_sort.
-- move=> _ W1 r sz cont code st st' FV tt s R _ /Nat.eqb_spec /length_zero_iff_nil -> *.
+- move=> _ W1 md r sz cont code st st' FV tt s R _ Hmd /Nat.eqb_spec /length_zero_iff_nil -> *.
   by eexists; apply: sl_inductive.
 - (* a product: the code of a block of the domain and the codomain *)
-  move=> Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
+  move=> Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
     Hfin.
   move: Hwf => /= /andP [Hwd Hwc].
   rw compile_lam_prod in Hc.
@@ -2049,7 +2056,7 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
     by inversion Ht'.
   have [vs Hvs] := back_makeblock_gen n ρ 0 [d; cd] W1 r sz cont code st st' FV tt s R
     (back_args_of _ _ (Forall_cons _ IHd (Forall_cons _ IHcd (Forall_nil _))) ρ) Hnargs HW
-    ltac:(rw /=; lia)
+    ltac:(rw /=; lia) Hmd
     ltac:(by rw /= Hwd Hwc) Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hfin.
   inversion Hvs as [|? ? ? vd ? Hd' Hvs']; subst.
   inversion Hvs' as [|? ? ? vc ? Hc' Hvs'']; subst.
@@ -2064,7 +2071,7 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   by move=> *; eexists; apply: sl_cofix.
 - (* a constant: its global data slot (GETGLOBAL); a defined constant
      evaluates by the linking hypothesis *)
-  move=> Hnw W1 r sz cont code st st' FV tt s R _ /Nat.eqb_spec /length_zero_iff_nil ? *; subst uC.
+  move=> Hnw W1 md r sz cont code st st' FV tt s R _ Hmd /Nat.eqb_spec /length_zero_iff_nil ? *; subst uC.
   case Eg: (G kn) => [[m b|kn'||nu m b]|].
   + have [v [Hv _]] := (Hcs kn).1 _ _ Eg.
     by exists v; apply: sl_const Eg Hv.
@@ -2078,18 +2085,18 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
      [back_makeblock_gen] ([comp_args]); then either all are integers
      ([sl_prim]), or some is not an immediate ([sl_prim_accu], or
      [w_prim_const] when the constant is not a [BCconstant]) *)
-  move=> Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
+  move=> Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
     Hfin.
   move: Hwf => /= /andP [/Nat.eqb_eq Hlen Hwa].
   have Hnargs : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_prim_args.
   have {}Hc : bind (set_max_stack_size sz) (fun _ =>
-      comp_args (fun a sz cont => compile_lam ge r a sz cont) args sz (Kprim op kn :: cont)) st =
+      comp_args (fun a sz cont => compile_lam (gmode md) r a sz cont) args sz (Kprim op kn :: cont)) st =
       (code, st') by [].
   apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
   have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
   move: Hc; rw comp_args_loop => Hc.
   have Ed : sz + (#|args| - 1) - (0 + #|args| - 1) = sz by lia.
-  have [vs Hvs] := back_args_of _ _ IHargs ρ Hnargs W1 r _ 0 _ code st1 st' FV tt s R HW Hwa
+  have [vs Hvs] := back_args_of _ _ IHargs ρ Hnargs W1 md r _ 0 _ code st1 st' FV tt s R HW Hmd Hwa
     ltac:(move=> E; have := prim_arity_pos op; rw -Hlen E /=; lia) Hc Hok1 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm
     ltac:(by rw Ed) Hsi erefl erefl Hfin.
   have Hvs_ok := ok_of_args_sl _ _ _ Hvs.
@@ -2161,12 +2168,13 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak noslot G W).
 #[local] Abbreviation vrelW := (vrelW ge c gd lpos ak noslot).
 #[local] Abbreviation env_relW := (env_relW (off:=off) ge c gd lpos ak noslot).
 #[local] Abbreviation store_invW := (store_invW ge c gd lpos ak noslot G).
+#[local] Abbreviation gmode := (gmode ge).
 
 (** The motives of [back_sl] for [noslot], concluding [eval_ok]. *)
 Definition B_eval_ok (n : nat) (ρ : L.env) (t : lambda) : Prop :=
   ~ wrong noslot ρ t ->
-  forall W1 r sz cont code st st' FV tt s R, wle W W1 ->
-    wf_lam #|ρ| t -> compile_lam ge r t sz cont st = (code, st') -> fv_ok st ->
+  forall W1 md r sz cont code st st' FV tt s R, wle W W1 -> mode_ok md ρ ->
+    wf_lamM md #|ρ| t -> compile_lam (gmode md) r t sz cont st = (code, st') -> fv_ok st ->
     is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
     cenv_ok r sz tt -> matchk code s R -> env_relW W1 ρ r sz FV R -> store_invW W1 (r_store R) -> npops cont <= sz ->
     (forall k, tail_ret cont = Some k -> k = sz) -> shape_ok cont R ->
@@ -2174,9 +2182,9 @@ Definition B_eval_ok (n : nat) (ρ : L.env) (t : lambda) : Prop :=
 
 Definition B_args_ok (n : nat) (ρ : L.env) (ls : list lambda) : Prop :=
   ~ wrong_args noslot ρ ls ->
-  forall W1 r base i c0 code st st' FV tt s R, wle W W1 ->
-    forallb (wf_lam #|ρ|) ls -> ls <> [] ->
-    args_loop (compile_lam ge r) base i ls c0 st = (code, st') -> fv_ok st ->
+  forall W1 md r base i c0 code st st' FV tt s R, wle W W1 -> mode_ok md ρ ->
+    forallb (wf_lamM md #|ρ|) ls -> ls <> [] ->
+    args_loop (compile_lam (gmode md) r) base i ls c0 st = (code, st') -> fv_ok st ->
     is_prefix (rev (fv_rev (cs_fv st'))) FV -> Funs (cs_funs st') ->
     i + #|ls| - 1 <= base ->
     cenv_ok r (base - (i + #|ls| - 1)) tt -> matchk code s R ->
@@ -2198,14 +2206,14 @@ Theorem back n :
 Proof.
 have [H1 [H2 H3]] := back_sl (off:=off) ge c gd lpos ak noslot G W Hcs n.
 split; [|split].
-- move=> ρ t Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp
+- move=> ρ t Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp
     Htr Hsh Hfin.
-  have [v Hv] := H1 ρ t Hnw W1 r sz cont code st st' FV tt s R HW Hwf Hc Hok Hpre Hfuns Hcenv Hm
+  have [v Hv] := H1 ρ t Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm
     Henv Hsi Hnp Htr Hsh Hfin.
   by exists v; apply: ok_of_sl Hv.
-- move=> ρ ls Hnw W1 r base i c0 code st st' FV tt s R HW Hwf Hne Hl Hok Hpre Hfuns Hle Hcenv Hm
+- move=> ρ ls Hnw W1 md r base i c0 code st st' FV tt s R HW Hmd Hwf Hne Hl Hok Hpre Hfuns Hle Hcenv Hm
     Henv Hsi Hrd Hpc Hfin.
-  have [vs Hvs] := H2 ρ ls Hnw W1 r base i c0 code st st' FV tt s R HW Hwf Hne Hl Hok Hpre Hfuns
+  have [vs Hvs] := H2 ρ ls Hnw W1 md r base i c0 code st st' FV tt s R HW Hmd Hwf Hne Hl Hok Hpre Hfuns
     Hle Hcenv Hm Henv Hsi Hrd Hpc Hfin.
   by exists vs; apply: ok_of_args_sl Hvs.
 - move=> f vs Hnw Hne W1 wf ws extras ra e x rest a σ s HW Hvf Hf Hsi Hn Hfin.
@@ -2258,11 +2266,15 @@ have Henv : env_relW (off:=x) ge c gd lpos ak noslot W ρ empty_comp_env 0 (List
   split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.
   split; first by rw /rec_relW /= => j Hj; lia.
-  move=> q j Hq; split; last exact: HFV.
-  have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
-  by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
-exact: (proj1 (back ge c gd lpos ak G W Hcs n)) ρ lam Hnw W
-  empty_comp_env 0 [Kstop] code0 init_cstate st _ 0 s1 R (wle_refl _) Hwf Ecl erefl
+  split.
+    move=> q j Hq; split; last exact: HFV.
+    have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+    by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+  split => // q Hq.
+  have Hin : In FVuniv (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+  by move: Hscope => /Forall_forall /(_ _ Hin).
+exact: (proj1 (back ge c gd lpos ak G W Hcs n)) ρ lam Hnw W Global
+  empty_comp_env 0 [Kstop] code0 init_cstate st _ 0 s1 R (wle_refl _) I Hwf Ecl erefl
   ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
   ltac:(by split => // i pos; rw nth_error_nil) Hm1 Henv Hσ (le_n 0)
   (tail_ret_none [Kstop] 0 erefl) (shape_none [Kstop] R erefl)

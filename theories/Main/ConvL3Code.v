@@ -227,8 +227,8 @@ Qed.
 
 (** The code of a function of arity 1 starts with none of the opcodes of
     [entry_free] ([Sim.fun_entry_decode]). *)
-Lemma fun_entry_free n b lbl FVT m :
-  fun_code ge c gd lpos n b lbl FVT -> wf_lam (n + m) b -> n = 1 -> entry_free c (lpos lbl).
+Lemma fun_entry_free {md} n b lbl FVT m :
+  fun_code ge c gd lpos md n b lbl FVT -> wf_lamM md (n + m) b -> n = 1 -> entry_free c (lpos lbl).
 Proof.
 move=> [st [body [st' [mx [_ [Hc [_ [[q Hpl] _]]]]]]]] Hwf En.
 have [H1 _] := add_grab_layout ge c gd lpos id noslot _ _ _ _ Hpl.
@@ -236,22 +236,22 @@ have {}Hpl := H1 En; move: Hpl; rw /ensure_stack_capacity; case: Nat.ltb => Hpl.
 - move: Hpl; rw SimEmit.emit_code_step SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
   move: Hpl; cbn [emit_instr SimEmit.placed Zn] => -[Hf _].
   exact: fetch_entry_free Hf _ _ _ _ _.
-- have [i [k [Eb Hi]]] := compile_lam_head ge _ (comp_env_fun n) _ _ _ _ _ _ isT Hwf Hc.
+- have [i [k [Eb Hi]]] := compile_lam_head _ _ (comp_env_fun n) _ _ _ _ _ _ isT Hwf Hc.
   by rw Eb in Hpl; apply: entry_instr_free Hi Hpl.
 Qed.
 
 (** The body of a function of a block of fixpoints, after its
     [ensure_stack_capacity], starts with none of the opcodes of
     [entry_free]. *)
-Lemma fix_body_entry_free ndef N b sz st body st' mx q m :
-  compile_lam ge (comp_env_fix ndef N) b sz [Kreturn sz] st = (body, st') -> wf_lam m b ->
+Lemma fix_body_entry_free {env md} ndef N b sz st body st' mx q m :
+  compile_lam env (comp_env_fix ndef N) b sz [Kreturn sz] st = (body, st') -> wf_lamM md m b ->
   SimEmit.placed ge c gd lpos q (emit_code (ensure_stack_capacity mx body)) -> entry_free c q.
 Proof.
 move=> Hc Hwf; rw /ensure_stack_capacity; case: Nat.ltb => Hpl.
 - move: Hpl; rw SimEmit.emit_code_step SimEmit.step1_ctrl // => /SimEmit.placed_app [Hpl _].
   move: Hpl; cbn [emit_instr SimEmit.placed Zn] => -[Hf _].
   exact: fetch_entry_free Hf _ _ _ _ _.
-- have [i [k [Eb Hi]]] := compile_lam_head ge _ (comp_env_fix ndef N) _ _ _ _ _ _ (rec_ok_fix _ _) Hwf Hc.
+- have [i [k [Eb Hi]]] := compile_lam_head _ _ (comp_env_fix ndef N) _ _ _ _ _ _ (rec_ok_fix _ _) Hwf Hc.
   by rw Eb in Hpl; apply: entry_instr_free Hi Hpl.
 Qed.
 
@@ -273,7 +273,7 @@ Proof.
 rw /rs_vrel /rrepr => Hv Hr Hnofix.
 inversion Hv; subst; try block_val_absurd.
 - (* vr_clos *)
-  match goal with H : fun_code _ _ _ _ _ _ _ _, H' : is_true (wf_lam _ _) |- _ =>
+  match goal with H : fun_code _ _ _ _ _ _ _ _ _, H' : is_true (wf_lamM _ _ _) |- _ =>
     rename H into Hf; rename H' into Hwf end.
   have [? [? [? [? [_ [_ [_ [[q Hpl] [_ Hn]]]]]]]]] := Hf.
   exists ρ, n, b; do 2 split => //.
@@ -287,7 +287,7 @@ inversion Hv; subst; try block_val_absurd.
     rw /is_accumulate HA /kind_of_closure HG /closure_arity HR HG operand_fetch Ha.
     by do 2 split => //; congr Some; lia.
 - (* vr_partial *)
-  match goal with H : fun_code _ _ _ _ _ _ _ _ |- _ => rename H into Hf end.
+  match goal with H : fun_code _ _ _ _ _ _ _ _ _ |- _ => rename H into Hf end.
   match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
   match goal with H : vs <> [] |- _ => rename H into Hvs end.
   have [? [? [? [? [_ [_ [_ [[q Hpl] [_ Hn]]]]]]]]] := Hf.
@@ -311,7 +311,7 @@ inversion Hv; subst; try block_val_absurd.
 - (* vr_fix_partial *) by exfalso; apply: Hnofix.
 - (* vr_fix_grab: GRAB in a fixpoint body, the closure of the RESTART at
      [lbl + 2] *)
-  match goal with H : fix_code _ _ _ _ _ _ _ _ |- _ => rename H into Hfc end.
+  match goal with H : fix_code _ _ _ _ _ _ _ _ _ |- _ => rename H into Hfc end.
   match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
   match goal with H : vs <> [] |- _ => rename H into Hvs end.
   match goal with
@@ -340,9 +340,9 @@ inversion Hv; subst; try block_val_absurd.
   by do 2 split => //; congr Some; lia.
 - (* vr_fix_body: the body closure of [mk_fix_body]'s copy, the RESTART at
      [lbl + 2] *)
-  match goal with H : fix_code _ _ _ _ _ _ _ _ |- _ => rename H into Hfc end.
+  match goal with H : fix_code _ _ _ _ _ _ _ _ _ |- _ => rename H into Hfc end.
   match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
-  match goal with H : is_true (wf_lam _ (Lfix _ _)) |- _ => rename H into Hwfx end.
+  match goal with H : is_true (wf_lamM _ _ (Lfix _ _)) |- _ => rename H into Hwfx end.
   match goal with
   | Hd : nth_error _ _ = Some ?d, Hl : nth_error _ _ = Some ?l, Hdec : decompose_Llam _ = (?ids, _) |- _ =>
       have [ids' [b' [l' [st [body [st' [mx [Hd' [Hl' [_ [Hcomp [_ [_ [q Hpl]]]]]]]]]]]]]] :=
@@ -384,7 +384,7 @@ inversion Hv; subst; try block_val_absurd.
     by do 2 (split => //); congr Some; lia.
 - (* vr_cofix_body: the body closure of [mk_cofix_body], the RESTART
      before the GRAB of the body *)
-  match goal with H : cofix_code _ _ _ _ _ _ _ _ |- _ => rename H into Hcc end.
+  match goal with H : cofix_code _ _ _ _ _ _ _ _ _ |- _ => rename H into Hcc end.
   match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
   match goal with
   | Hd : nth_error _ _ = Some (?ty, ?bd), Hl : nth_error _ _ = Some ?l,

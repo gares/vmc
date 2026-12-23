@@ -51,12 +51,13 @@ Fixpoint wf_sconst (c : sconst) : bool :=
     (Llet x (Lrel 0) (Lrel 0)))] emits CONST0; PUSHACCMANY 0 3), which the
     VM executes correctly with the upstream fix of PUSHACCMANY
     (rocq-prover/rocq PR #22931, in Rocq 9.3.1, the target; Rocq 9.3.0 read
-    unwritten slots there). *)
-Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
+    unwritten slots there). [md] is the universe mode the code is compiled
+    in ([Bytegen.uinstance]). *)
+Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
   match t with
   | Lrel i => i <? n
-  | Llam ids b => (0 <? #|ids|) && wf_lam (#|ids| + n) b
-  | Lapp f args => (0 <? #|args|) && wf_lam n f && forallb (wf_lam n) args
+  | Llam ids b => (0 <? #|ids|) && wf_lamM md (#|ids| + n) b
+  | Lapp f args => (0 <? #|args|) && wf_lamM md n f && forallb (wf_lamM md n) args
   | Lint tag => is_immed tag
   | Lmakeblock tag args =>
       (* a block of tag 245 or more is nested ([nest_block]): its code
@@ -64,19 +65,19 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
          which is an immediate operand of the instruction under the same
          condition (for a tag below 245 the integer is 0) *)
       (1 <=? tag) && is_immed (tag - last_non_constant_constructor_tag) &&
-      (0 <? #|args|) && forallb (wf_lam n) args
+      (0 <? #|args|) && forallb (wf_lamM md n) args
   | Lcase ci pt sc brs =>
       (* the sizes word of SWITCH has 24 bits for the number of constant
          entries (vmemitcodes.ml:523-532): those of the match, and those
          of the nested switch on the constructors with arguments of tag
          245 and more, [Kswitch lbl_eblocks [||]], which has
          [S #|nonconstant_branches brs| - 245] constant entries *)
-      wf_lam n sc &&
+      wf_lamM md n sc &&
       (Z.of_nat #|constant_branches brs| <? 2 ^ 24)%Z &&
       (Z.of_nat (S #|nonconstant_branches brs| - last_non_constant_constructor_tag) <? 2 ^ 24)%Z &&
-      forallb (wf_lam n) (constant_branches brs) &&
-      forallb (fun '(ids, b) => wf_lam (#|ids| + n) b) (nonconstant_branches brs) &&
-      wf_lam n pt &&
+      forallb (wf_lamM md n) (constant_branches brs) &&
+      forallb (fun '(ids, b) => wf_lamM md (#|ids| + n) b) (nonconstant_branches brs) &&
+      wf_lamM md n pt &&
       (* the arity of a constructor with arguments is the operand of the
          PUSHFIELDS of its branch, a 32-bit word of the code (out_int,
          vmemitcodes.ml:322-323, 533-534, which keeps its low 32 bits),
@@ -88,8 +89,8 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
       forallb (fun '(ids, _) => (Z.of_nat (S #|ids|) <? 2 ^ 31)%Z) (nonconstant_branches brs)
   | Lsort s => Universes.closedu_sort 0 s
   | Lind _ u => #|u| =? 0
-  | Lprod d c => wf_lam n d && wf_lam n c
-  | Llet _ d b => wf_lam n d && wf_lam (S n) b
+  | Lprod d c => wf_lamM md n d && wf_lamM md n c
+  | Llet _ d b => wf_lamM md n d && wf_lamM md (S n) b
   | Lval c => wf_sconst c
   | Lfix init defs =>
       (* the function [init] is in the block; the types are code in the
@@ -102,27 +103,29 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
          back by GRABREC from the info word [3 (n - j) - 1] of a function
          as an [Int_val] *)
       (init <? #|defs|) &&
-      forallb (fun d => wf_lam n (lf_type d) && wf_lam (#|defs| + n) (lf_body d)) defs &&
+      forallb (fun d => wf_lamM md n (lf_type d) && wf_lamM md (#|defs| + n) (lf_body d)) defs &&
       (Z.of_nat #|defs| <? 2 ^ 31)%Z
   (* the index is a 32-bit word of the code (PROJ, [out_int],
      vmemitcodes.ml:322-323), read back from the [ATOM_PROJ_TAG] block of
      a stuck projection as an [Int_val] *)
-  | Lproj p c => (Z.of_nat (proj_arg p) <? 2 ^ 31)%Z && wf_lam n c
+  | Lproj p c => (Z.of_nat (proj_arg p) <? 2 ^ 31)%Z && wf_lamM md n c
   | Lcofix init defs =>
       (init <? #|defs|) &&
-      forallb (fun '(ty, bd) => wf_lam n ty && wf_lam (#|defs| + n) bd) defs
+      forallb (fun '(ty, bd) => wf_lamM md n ty && wf_lamM md (#|defs| + n) bd) defs
   | Lconst _ u => #|u| =? 0
   | Luint _ => true
   (* [CHECK<OP>INT63] takes its arguments in [accu] and [sp[0]]: the
      translation applies the operation to exactly its arity
      ([Translate.lambda_of_prim]) *)
-  | Lprim _ op args => (#|args| =? prim_arity op) && forallb (wf_lam n) args
+  | Lprim _ op args => (#|args| =? prim_arity op) && forallb (wf_lamM md n) args
   end.
+
+Abbreviation wf_lam := (wf_lamM Global).
 
 (** The body under the abstraction of a function of a block of
     fixpoints ([decompose_Llam]). *)
-Lemma wf_lam_decompose n t ids b :
-  wf_lam n t -> decompose_Llam t = (ids, b) -> wf_lam (#|ids| + n) b.
+Lemma wf_lam_decompose {md} n t ids b :
+  wf_lamM md n t -> decompose_Llam t = (ids, b) -> wf_lamM md (#|ids| + n) b.
 Proof.
 case: t => //= *; match goal with E : (_, _) = (_, _) |- _ => case: E => <- <- end => //.
 by match goal with H : is_true (_ && _) |- _ => case/andP: H end.
@@ -131,7 +134,7 @@ Qed.
 (** A linked body that the proofs cover: a closed monomorphic body. *)
 Definition link_ok (kb : kername * uinstance * lambda) : Prop := kb.1.2 = Global /\ wf_lam 0 kb.2.
 
-Lemma const_head_wf n f : wf_lam n f -> const_head f = None.
+Lemma const_head_wf {md} n f : wf_lamM md n f -> const_head f = None.
 Proof. by case: f => //= kn [|l u]. Qed.
 
 Lemma closed_sort_wf md s : Universes.closedu_sort 0 s -> closed_sort md s = true.
@@ -1450,8 +1453,8 @@ Qed.
 
 (** The free variables of compiled code are in scope (the table is
     extended with variables in [1, B]). *)
-Lemma compile_lam_pres r t sz cont B :
-  wf_lam (nb_stack r + (#|pos_rec r| + B)) t -> pres (Pfv B) (compile_lam env r t sz cont).
+Lemma compile_lam_pres {md} r t sz cont B :
+  wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> pres (Pfv B) (compile_lam env r t sz cont).
 Proof.
 elim/lambda_ind_decompose: t r sz cont B.
 - move=> n r sz cont B /= /Nat.ltb_lt Hn.
@@ -1508,7 +1511,7 @@ elim/lambda_ind_decompose: t r sz cont B.
       pres (Pfv B) (block_loop env r sz' branch le lb c 0 (nonconstant_branches brs)).
     move=> sz' branch le lb c; apply: pres_block_loop => ids b Hb' cont'.
     apply: (IHb (ids, b)) => //=.
-    have := Hb _ Hb'; rw /=; congr (wf_lam _ _ = true); rw /=; lia.
+    have := Hb _ Hb'; rw /=; congr (wf_lamM _ _ _ = true); rw /=; lia.
   repeat first
     [ progress cbv beta iota zeta
     | apply: pres_bind; [|move=> ?]
@@ -1544,7 +1547,7 @@ elim/lambda_ind_decompose: t r sz cont B.
     case Ebd: (decompose_Llam bd) IHb => [ids b] /= IHb.
     exists ids, b; split => //; apply: IHb.
     rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
-    by congr (wf_lam _ _ = true); rw /n; lia.
+    by congr (wf_lamM _ _ _ = true); rw /n; lia.
   have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
   have H1 := pres_fix_type_loop (Pfv n) defs HT _ _ _ Et H0.
   have H2 := pres_fix_body_loop (Pfv n) #|defs| defs HB' _ _ _ Eb H1.
@@ -1568,7 +1571,7 @@ elim/lambda_ind_decompose: t r sz cont B.
     case Ebd: (decompose_Llam bd) IHb => [ids b] /= IHb.
     exists ids, b; split => //; apply: IHb.
     rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
-    by congr (wf_lam _ _ = true); rw /n; lia.
+    by congr (wf_lamM _ _ _ = true); rw /n; lia.
   have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
   have H1 := pres_cofix_type_loop (Pfv n) #|defs| defs HT _ _ _ Et H0.
   have H2 := pres_cofix_body_loop (Pfv n) #|defs| defs HB' _ _ _ Eb H1.
@@ -1586,8 +1589,8 @@ elim/lambda_ind_decompose: t r sz cont B.
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
 Qed.
 
-Lemma compile_lam_scope r t sz cont st code st' B :
-  wf_lam (nb_stack r + (#|pos_rec r| + B)) t -> compile_lam env r t sz cont st = (code, st') ->
+Lemma compile_lam_scope {md} r t sz cont st code st' B :
+  wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> compile_lam env r t sz cont st = (code, st') ->
   Forall (fv_in B) (fv_rev (cs_fv st)) -> Forall (fv_in B) (fv_rev (cs_fv st')).
 Proof. by move=> Hwf H HQ; exact: (compile_lam_pres r t sz cont B Hwf _ _ _ H HQ). Qed.
 
@@ -1654,8 +1657,8 @@ move=> E; binv E; apply: IH E => [a' d c' st1 code1 st1' Ha|]; first by apply: H
 by right; apply: H E0; left.
 Qed.
 
-Lemma compile_lam_head n r t sz cont st code st' :
-  rec_ok r -> wf_lam n t -> compile_lam env r t sz cont st = (code, st') ->
+Lemma compile_lam_head {md} n r t sz cont st code st' :
+  rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') ->
   exists i k, code = i :: k /\ entry_instr i.
 Proof.
 move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
@@ -1943,9 +1946,9 @@ Proof. by case. Qed.
 (** The loop over the types: the type of function [j] is compiled from a
     state [st1] (with a maximal stack size reset to 0) to a state [st2],
     and its code, labelled with the [j]-th label of [lts], is pushed. *)
-Lemma fix_type_loop_spec n defs st lts st' :
+Lemma fix_type_loop_spec {md} n defs st lts st' :
   fix_type_loop env defs st = (lts, st') -> fv_ok st ->
-  (forall d, In d defs -> wf_lam n (lf_type d)) ->
+  (forall d, In d defs -> wf_lamM md n (lf_type d)) ->
   #|lts| = #|defs| /\ st_le st st' /\ fv_ok st' /\
   forall j d, nth_error defs j = Some d ->
     exists l st1 tcode st2,
@@ -2063,8 +2066,8 @@ Qed.
     [fv_rev FV] (positions in the table are kept), the function codes of
     [st2] are among those of [s2], and the free variables of [st1] are in
     [1, n]. *)
-Lemma compile_lam_fix_spec n cenv init defs sz cont st code st' :
-  wf_lam n (Lfix init defs) -> fv_ok st ->
+Lemma compile_lam_fix_spec {md} n cenv init defs sz cont st code st' :
+  wf_lamM md n (Lfix init defs) -> fv_ok st ->
   compile_lam env cenv (Lfix init defs) sz cont st = (code, st') ->
   exists lts lbs FV s2,
     #|lts| = #|defs| /\ #|lbs| = #|defs| /\
@@ -2094,7 +2097,7 @@ move: Hwf => /= /andP [/andP [_ /forallb_forall Hdefs] _].
 have [lts [lbs [s0 [s01 [s1 [s2 [F0 [Fu0 [L0 [Et [Eb [F2 [Fu2 [L2 Ec]]]]]]]]]]]]]] :=
   compile_lam_fix_inv _ _ _ _ _ _ _ _ _ E.
 have Hok0 : fv_ok s0 by rw /fv_ok F0.
-have Hwt : forall d, In d defs -> wf_lam n (lf_type d).
+have Hwt : forall d, In d defs -> wf_lamM md n (lf_type d).
   by move=> [rk ty bd] Hd; have /= /andP [] := Hdefs _ Hd.
 have [Hlt [Le01 [Hok01 Ht]]] := fix_type_loop_spec _ _ _ _ _ Et Hok0 Hwt.
 have [Hlb [Le1 [Hok1 Hb]]] := fix_body_loop_spec _ _ _ _ _ Eb Hok01.
@@ -2108,7 +2111,7 @@ have HB : forall d, In d defs -> exists ids b, decompose_Llam (lf_body d) = (ids
   case Ebd: (decompose_Llam bd) => [ids b].
   exists ids, b; split => //; apply: compile_lam_pres.
   rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
-  by congr (wf_lam _ _ = true); lia.
+  by congr (wf_lamM _ _ _ = true); lia.
 have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
 have H1 := pres_fix_body_loop _ _ _ HB _ _ _ Eb (pres_fix_type_loop _ _ HT _ _ _ Et H0).
 have Le02 : st_le st s2.

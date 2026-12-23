@@ -195,8 +195,9 @@ move=> Ha Hr Hb; inversion Ha; subst;
   split; first by match goal with H : vrelW _ _ _ _ _ _ _ acc wacc |- _ => exact: H end.
   do 2 (split => //); split.
   + eexists; split; first exact: Hwf.
-    match goal with Hfc : fix_code _ _ _ _ _ _ _ _, Hwl : is_true (wf_lam _ (Lfix _ _)) |- _ =>
-      by apply: Sim.vr_fix (Hfc) (Hwl) _ end.
+    match goal with Hfc : fix_code _ _ _ _ _ _ _ _ _, Hmo : mode_ok _ _,
+                    Hwl : is_true (wf_lamM _ _ (Lfix _ _)), Huf : univ_fv _ _ _ _ |- _ =>
+      by apply: Sim.vr_fix (Hfc) (Hmo) (Hwl) _ (Huf) end.
   + match goal with Ha : Forall2 _ args ws |- _ => exact: reads_of R sl X h _ _ _ Ha Hfargs end.
 - (* a projection stuck on an accumulator: PROJ's [ATOM_PROJ_TAG] block *)
   inversion Hws as [|? wn ? ? Hn Hnil]; subst. inversion Hnil as [|? a' ? ? Hacc Hnil']; subst.

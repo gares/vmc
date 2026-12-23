@@ -493,11 +493,15 @@ have Henv : env_relW (off:=off) ge c gd lpos ak noslot W ρ empty_comp_env 0 (Li
   split; first by split; [rw /=; lia|exact: Hx].
   split; first by move=> i /= Hi; lia.
   split; first by rw /rec_relW /= => j Hj; lia.
-  move=> q j Hq; split; last exact: HFV.
-  have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
-  by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
-have := (proj1 (sim ge c gd lpos ak G W Hcs)) _ _ _ Hev empty_comp_env 0 [Kstop]
-  code0 init_cstate st _ 0 s1 R Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
+  split.
+    move=> q j Hq; split; last exact: HFV.
+    have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+    by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+  split => // q Hq.
+  have Hin : In FVuniv (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+  by move: Hscope => /Forall_forall /(_ _ Hin).
+have := (proj1 (sim ge c gd lpos ak G W Hcs)) _ _ _ Hev Global empty_comp_env 0 [Kstop]
+  code0 init_cstate st _ 0 s1 R I Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
   ltac:(by split => // i pos; rw nth_error_nil) Hm1 Henv Hσ (le_n 0)
   (tail_ret_none [Kstop] 0 erefl).
 rw /PostW /= => -[W' [w [s2 [HW [Hs2 [Hvw [Hσ2 Hm2]]]]]]].
