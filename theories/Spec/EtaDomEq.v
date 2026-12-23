@@ -32,6 +32,7 @@ From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewConfluence RewParConfl RewMetaRed EtaDefs EtaBasic
      EtaConfl EtaDom.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -126,7 +127,7 @@ Lemma eq_lift_inv (Σ : global_env) cu cs pb napp n k w v :
   ∑ w', (v = lift n k w') × eq_term_upto_univ_napp Σ cu cs pb napp w w'.
 Proof.
   rw lift_rename => h; exists (rename (unlift n k) v); split.
-  - rw lift_rename ren_comp; exact: eq_ren_img _ _ _ _ _ _ _ _ _ (unlift_cancel n k) h.
+  - rw lift_rename PCUICRenameConv.rename_compose; exact: eq_ren_img _ _ _ _ _ _ _ _ _ (unlift_cancel n k) h.
   - have := eq_term_upto_univ_rename _ _ _ _ _ _ _ (unlift n k) h.
     by rw rename_cancel //; exact: unlift_cancel.
 Qed.

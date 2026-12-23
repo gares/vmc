@@ -16,6 +16,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
 From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable LiftL.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 Local Open Scope sigma_scope.
 From VMC.Spec Require Import ConvEta.
@@ -27,9 +28,6 @@ Section PrimTable.
 Context `{PT : prim_table}.
 
 (** ** Sigma calculus (more in Otr.v) *)
-
-Lemma inst_lift1_cons σ a x : inst (a ⋅ σ) (lift0 1 x) = inst σ x.
-Proof. by rw lift1_inst_shift inst_assoc. Qed.
 
 Lemma let_inst σ a h pre post :
   inst (a ⋅ σ) (letbody h pre post) = mkApps (inst σ h) (map (inst σ) pre ++ a :: map (inst σ) post).
@@ -49,14 +47,6 @@ Qed.
 Lemma letbody_app h pre post As :
   letbody h pre (post ++ As) = mkApps (letbody h pre post) (map (lift0 1) As).
 Proof. by rw /letbody -mkApps_app map_app -app_assoc. Qed.
-
-Lemma app_cons_inst σ A t As :
-  mkApps (inst σ t) (A :: As) = mkApps (inst (A ⋅ σ) (tApp (lift0 1 t) (tRel 0))) As.
-Proof. by rw /= inst_lift1_cons. Qed.
-
-Lemma app_up_inst σ t :
-  inst (⇑ σ) (tApp (lift0 1 t) (tRel 0)) = tApp (lift0 1 (inst σ t)) (tRel 0).
-Proof. by rw /= lift1_inst. Qed.
 
 (** ** Lambda terms *)
 
@@ -188,18 +178,6 @@ elim/lambda_ind_all.
 - by move=> i; split => // ? ? E.
 - by move=> kn op args /Hf IH; split => [|? ? E] //; apply: Hprim.
 Qed.
-
-Lemma inst_up n σ t : inst (up n σ) t = inst (⇑^n σ) t.
-Proof. exact: (inst_ext _ _ up_Upn t). Qed.
-
-Lemma inst_Upn0 σ t : inst (⇑^0 σ) t = inst σ t.
-Proof. exact: (inst_ext _ _ (Upn_0 σ) t). Qed.
-
-Lemma inst_Upn1 σ t : inst (⇑^1 σ) t = inst (⇑ σ) t.
-Proof. exact: (inst_ext _ _ (Upn_1 σ) t). Qed.
-
-Lemma inst_Upn_Upn m n σ t : inst (⇑^m (⇑^n σ)) t = inst (⇑^(m + n) σ) t.
-Proof. exact: (inst_ext _ _ (fun i => esym (Upn_Upn m n σ i)) t). Qed.
 
 (** The branches of a match, rebuilt after a pass on the branch bodies. *)
 Lemma lob_map ctors brs lbs cs bs (f : branch term -> branch term) (g : nat -> lambda -> lambda)

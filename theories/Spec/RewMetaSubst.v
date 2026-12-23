@@ -80,6 +80,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewEvar RewPar RewParConfl RewConfluence RewTyping
      RewTypingClosed RewMeta RewMetaRed RewMetaRename.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -276,14 +277,6 @@ Qed.
 Section CumulInst.
 Context `{R : rew_rules} {cf : checker_flags} (HR : rew_rules_ok R).
 
-Lemma is_open_term_app (Γ Δ : context) (t : term) :
-  is_open_term (Γ ,,, Δ) t = on_free_vars (shiftnP #|Δ| (shiftnP #|Γ| xpred0)) t.
-Proof. by rw length_app; apply: on_free_vars_ext => i; rw shiftnP_add. Qed.
-
-Lemma is_open_term_snoc (Γ : context) (d : context_decl) (t : term) :
-  is_open_term (Γ ,, d) t = on_free_vars (shiftnP 1 (shiftnP #|Γ| xpred0)) t.
-Proof. exact: is_open_term_app Γ [d] t. Qed.
-
 Lemma forallb_inst_open (Γ Δ : context) σ (l : list term) :
   closed_subst Γ σ Δ -> is_closed_context Γ -> forallb (is_open_term Γ) l ->
   forallb (is_open_term Δ) (map (inst σ) l).
@@ -372,16 +365,16 @@ Proof.
     apply: ih2.
     + by apply: (closed_subst_up_vass hσ); exact: inst_is_open_term hσ hΓ hty.
     + by rw on_free_vars_ctx_snoc hΓ /on_free_vars_decl /test_decl /= hty.
-    + by rw is_open_term_snoc.
-    + by rw is_open_term_snoc.
+    + by rw is_open_term_snoc_shiftnP.
+    + by rw is_open_term_snoc_shiftnP.
   - (* Prod *)
     move=> Γ pb na na' a a' b b' e [_ ih1] [_ ih2] Δ σ hσ hΓ /= /andP[ha hb] /andP[ha' hb'].
     apply: cumulx_Prod => //; first exact: ih1.
     apply: ih2.
     + by apply: (closed_subst_up_vass hσ); exact: inst_is_open_term hσ hΓ ha.
     + by rw on_free_vars_ctx_snoc hΓ /on_free_vars_decl /test_decl /= ha.
-    + by rw is_open_term_snoc.
-    + by rw is_open_term_snoc.
+    + by rw is_open_term_snoc_shiftnP.
+    + by rw is_open_term_snoc_shiftnP.
   - (* LetIn *)
     move=> Γ pb na na' t t' ty ty' u u' e [_ ih1] [_ ih2] [_ ih3] Δ σ hσ hΓ
       /= /and3P[ht hty hu] /and3P[ht' hty' hu'].
@@ -389,8 +382,8 @@ Proof.
     apply: ih3.
     + by apply: (closed_subst_up_vdef hσ); exact: inst_is_open_term hσ hΓ _.
     + exact: on_free_vars_ctx_snoc_def hΓ ht hty.
-    + by rw is_open_term_snoc.
-    + by rw is_open_term_snoc.
+    + by rw is_open_term_snoc_shiftnP.
+    + by rw is_open_term_snoc_shiftnP.
   - (* Case *)
     move=> Γ pb indn p p' c c' brs brs' [hpar [hu [hctx [_ ihret]]]] [_ ihc] hbrs Δ σ hσ hΓ
       /= /and5P[hpA hretA hctxA hcA hbrsA] /and5P[hpB hretB hctxB hcB hbrsB].

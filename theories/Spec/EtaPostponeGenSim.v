@@ -20,6 +20,7 @@ From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules EtaDefs EtaBasic EtaPostponeGen EtaPostponeGenSubst
      EtaPostponeGenSimHead EtaPostponeGenSimRule
      EtaCommuteView ConvEtaWeak.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -286,7 +287,7 @@ Proof.
         have hcl : is_closed_context (Δ ,, vdom) by rw on_free_vars_ctx_snoc hΔ.
         have hm0 := redx_open HR Σ (wfΣ := wfΣ) Δ M m hΔ hM hm.
         have ho : is_open_term (Δ ,, vdom) (tApp (lift0 1 m) (tRel 0)).
-        { move: hm0; rw !is_open_term_closedn_x /= andbT -Nat.add_1_r => hm0.
+        { move: hm0; rw !is_open_term_closedn /= andbT -Nat.add_1_r => hm0.
           exact: PCUICClosed.closedn_lift. }
         have hr0 := redx_open HR Σ (wfΣ := wfΣ) _ _ _ hcl ho hr.
         apply: vr_reg hm ha hr _; apply: (ih _ _ hcl hr0 _ hb).

@@ -26,6 +26,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import ConvEta ConvEtaWeak RewRules RewEvar RewMetaInv EtaDefs EtaBasic
      EtaConfl EtaCommuteView EtaCommuteStr EtaJoinCongr EtaJoinEq.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -103,19 +104,19 @@ Proof.
     have he := is_open_term_erase_dom _ _ ht.
     move: (ht) => /= /andP[hA hB].
     apply: convSpecηx_Prod => //; first exact: ihA.
-    apply: ihB => //; [exact: closed_vass|exact: open_snoc].
+    apply: ihB => //; [exact: closed_vass|exact: PCUICSR.is_open_term_snoc].
   - move=> na A ihA b ihb Γ hΓ ht /andP[nA nb].
     move: (ht) => /= /andP[hA hb].
     have hmid : is_open_term Γ (tLambda na A (erase_dom b)).
     { by rw /= hA /= on_free_vars_erase_dom. }
     apply: (convSpecηx_trans _ _ _ _ _ hΓ hmid).
-    + apply: convSpecηx_Lambda_bd; apply: ihb => //; [exact: closed_vass|exact: open_snoc].
+    + apply: convSpecηx_Lambda_bd; apply: ihb => //; [exact: closed_vass|exact: PCUICSR.is_open_term_snoc].
     + exact: convηx_lambda_dom.
   - move=> na d ihd A ihA b ihb Γ hΓ ht /andP[/andP[nd nA] nb].
     have he := is_open_term_erase_dom _ _ ht.
     move: (ht) => /= /and3P[hd hA hb].
     apply: convSpecηx_LetIn => //; [exact: ihd|exact: ihA|].
-    apply: ihb => //; [exact: closed_vdef|exact: open_snoc].
+    apply: ihb => //; [exact: closed_vdef|exact: PCUICSR.is_open_term_snoc].
   - move=> f a ihf iha Γ hΓ ht /andP[nf na].
     have he := is_open_term_erase_dom _ _ ht.
     move: (ht) => /= /andP[hf ha].
@@ -175,7 +176,7 @@ Lemma open_fill_hole (Γ : context) t t' se :
   is_open_term Γ (fill_hole t se) -> is_open_term (Γ ,,, stack_entry_context se) t' ->
   is_open_term Γ (fill_hole t' se).
 Proof.
-  rw !is_open_term_closedn_x !closedn_fill_hole length_app => /andP[_ ->].
+  rw !is_open_term_closedn !closedn_fill_hole length_app => /andP[_ ->].
   by rw Nat.add_comm => ->.
 Qed.
 

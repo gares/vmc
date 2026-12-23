@@ -47,6 +47,7 @@ From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewTypingInv RewTyp
   RewMeta RewMetaRed RewMetaCumul RewMetaSubst RewMetaSubstTyp RewMetaWeak RewMetaSpine
   RewMetaCtxInst RewMetaInd RewMetaWfUniv RewMetaValidityCase RewMetaValidity RewMetaProved RewMetaCtxConv RewMetaSR.
 From VMC.Spec Require RewMetaProjCumul.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -282,7 +283,7 @@ Proof.
     + rw !(subst_app_simpl [_] l 0 t) /=.
       refine (@convx_subst10 R cf Σ pb Γ {| binder_name := nAnon; binder_relevance := Relevant |}
         b (subst l 1 t) a b hΓ _ ha hb hab).
-      rw /= hb /= -(is_open_term_snoc Γ (vass {| binder_name := nAnon;
+      rw /= hb /= -(is_open_term_snoc_shiftnP Γ (vass {| binder_name := nAnon;
         binder_relevance := Relevant |} b)) -is_open_term_closed /=.
       by rw Nat.add_1_r in ht1.
     + rw (subst_cons_lift b l t) (subst_cons_lift b l' t) -(All2_length hall).
@@ -495,7 +496,7 @@ Proof.
   set na := {| binder_name := nAnon; binder_relevance := Relevant |}.
   refine (@convx_subst10 R cf Σ Cumul Γ na (mkApps (tInd (proj_ind p) u) args) _ c' c hΓ _ _ _
     (@red1x_conv_sym R cf Σ Conv Γ c c' r)).
-  - rw /= hIo /= -(is_open_term_snoc Γ (vass na (mkApps (tInd (proj_ind p) u) args))).
+  - rw /= hIo /= -(is_open_term_snoc_shiftnP Γ (vass na (mkApps (tInd (proj_ind p) u) args))).
     rw -is_open_term_closed /=.
     move: hT; rw -is_open_term_closed => hT.
     have := closedn_subst_eq' [c] #|Γ| 0 (subst (List.rev args) 1 P).

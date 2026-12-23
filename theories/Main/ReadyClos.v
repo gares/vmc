@@ -30,6 +30,7 @@
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICWeakeningTyp PCUICValidity

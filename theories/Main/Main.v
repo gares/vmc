@@ -175,6 +175,7 @@
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOnFreeVars
   PCUICTyping.

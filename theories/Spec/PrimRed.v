@@ -132,6 +132,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import PrimOps ConvEta CumulEta ConvEtaWeak.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -439,9 +440,6 @@ Proof.
 Qed.
 
 (** ** Scoping *)
-
-Lemma is_open_term_closedn Γ t : is_open_term Γ t = closedn #|Γ| t.
-Proof. by rw closedP_on_free_vars; apply: on_free_vars_ext => i; rw closedP_shiftnP. Qed.
 
 (** Extended reduction keeps well-scopedness: [red1_on_free_vars] for
     [red1], closed results for [prim_step], and, for the context rule,

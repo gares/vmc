@@ -71,20 +71,6 @@ Proof.
   move=> h hl; have := erase_fill_hole _ _ x h hl; rw h => /esym; exact: fill_hole_inj.
 Qed.
 
-(** ** Sizes *)
-
-Lemma size_fill_hole t se : size t < size (fill_hole t se).
-Proof.
-  case: se => /=; try lia.
-  1,2: move=> [[m1 [na bo ra|na ty ra]] m2] _ /=;
-    by rw /mfixpoint_size list_size_app /= /def_size /=; lia.
-  - move=> _ [p1 p2 u ctx ret|pars u ctx] c brs; rw /predicate_size /= ?list_size_app /=; lia.
-  - move=> _ p c [[b1 [bc]] b2]; rw list_size_app /= /branch_size /=; lia.
-  - by move=> *; cbn; lia.
-  - by move=> *; cbn; lia.
-  - by move=> *; cbn; rw list_size_app /=; lia.
-Qed.
-
 (** ** The parallel reducts of a frame *)
 
 Lemma peta_array_inv arr t :

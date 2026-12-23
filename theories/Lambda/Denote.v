@@ -96,6 +96,7 @@ From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Spec Require RewTypingInv.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From VMC.Util Require Arith.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
@@ -516,14 +517,11 @@ Qed.
 
 (** ** Fixpoints *)
 
-Lemma isConstruct_app_ctor ind c u l : isConstruct_app (mkApps (tConstruct ind c u) l).
-Proof. by rw /isConstruct_app decompose_app_mkApps. Qed.
-
 (** The term a constructor value denotes is a constructor application,
     or an integer literal (an immediate also denotes its literal). *)
 Lemma denote_ctor_term Σ v t :
   denote Σ v t -> is_ctor_value v -> isConstruct_app t \/ exists n, t = tInt n.
-Proof. by case=> //= *; [left; apply: isConstruct_app_ctor..|right; eexists]. Qed.
+Proof. by case=> //= *; [left; apply: isConstruct_app_mkApps_construct..|right; eexists]. Qed.
 
 (** The functions of a block of fixpoints denote the functions of the
     substituted block. *)
@@ -681,7 +679,7 @@ Definition junk_sub (D : nat -> bool) (k : nat) (ts : list term) (w : nat) (j : 
 
 Lemma inst_lift0_consn_ids l u : inst (l ⋅n ids) (lift0 #|l| u) = u.
 Proof.
-rw lift0_inst inst_assoc (inst_ext _ ids) ?subst_ids //.
+rw PCUICInstConv.lift0_inst inst_assoc (inst_ext _ ids) ?subst_ids //.
 exact: subst_consn_shiftn.
 Qed.
 
@@ -912,9 +910,6 @@ Lemma Forall2_red_All2 ts ts' :
 Proof.
   elim=> [|x y l l' [Hxy] _ [IH]]; constructor; by constructor.
 Qed.
-
-Lemma All2_red_refl ts : All2 (red Σ Γ) ts ts.
-Proof. by elim: ts => [|t ts IH]; constructor => //; apply: refl_red. Qed.
 
 Lemma ctor_info_inductive ind c mib oib cdecl tag :
   ctor_info Σ ind c mib oib cdecl tag ->

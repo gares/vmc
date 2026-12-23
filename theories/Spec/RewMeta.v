@@ -282,9 +282,6 @@ elim=> {t u} [t u hΓ ht hu hc|t u v hΓ ht hu hv r _ IH|t u v hΓ ht hu hv _ IH
 - exact: wsx_red_l r IH.
 Qed.
 
-Lemma All2_fold_pres_refl Γ : All2_fold (fun _ _ => pres_let_bodies) Γ Γ.
-Proof. by elim: Γ => [|[na [b|] ty] Γ IH]; constructor. Qed.
-
 (** As [EnvironmentTyping.isTypeRel_isType]. *)
 Lemma isTypeRel_x_isType_x (Σ : global_env_ext) Γ T r : isTypeRel_x Σ Γ T r -> isType_x Σ Γ T.
 Proof. exact: lift_sorting_forget_rel. Qed.

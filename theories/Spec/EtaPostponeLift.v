@@ -28,6 +28,7 @@ From VMC.Spec Require Import RewRules RewPar RewConfluence RewParConfl RewMetaRe
      EtaDefs EtaBasic EtaConfl EtaPostponeBase EtaPostponeSpine EtaPostponeHead.
 From Equations Require Import Equations.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -267,9 +268,6 @@ Proof.
 Qed.
 
 (** ** MetaRocq's steps *)
-
-Lemma ofv_shift n t : on_free_vars (shiftnP n xpredT) t = on_free_vars xpredT t.
-Proof. exact: on_free_vars_ext (shiftnP_xpredT n). Qed.
 
 Lemma ofv_lift0 t : on_free_vars xpredT t -> on_free_vars xpredT (lift0 1 t).
 Proof. by move=> h; apply: on_free_vars_lift0; apply: on_free_vars_impl h. Qed.

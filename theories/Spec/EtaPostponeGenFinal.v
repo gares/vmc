@@ -62,12 +62,6 @@ Proof.
   - by move: (ih1 erefl) ih2 => -> /(_ erefl).
 Qed.
 
-Lemma pres_let_bodies_refl Γ : All2_fold (fun _ _ => pres_let_bodies) Γ Γ.
-Proof.
-  elim: Γ => [|d Γ ih]; constructor => //.
-  by rw /pres_let_bodies; case: (decl_body d).
-Qed.
-
 Section Gen.
 Context (Σ : global_env_ext) {wfΣ : wf Σ} (hE : rew_env Σ).
 
@@ -84,7 +78,7 @@ Proof.
   move=> hM hv M1' r.
   have [hΓ ho _] := typing_x_closed Σ Γ M _ hE hM.
   apply: safe_all_safe.
-  apply: (vr_safe_all_proof MB HT HE Σ Γ Γ M M1' T hE (pres_let_bodies_refl Γ) hM).
+  apply: (vr_safe_all_proof MB HT HE Σ Γ Γ M M1' T hE (PCUICRedTypeIrrelevance.pres_let_bodies_ctx_refl Γ) hM).
   exact: vr_redx_gen hv r.
 Qed.
 

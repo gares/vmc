@@ -37,6 +37,7 @@ Import ListNotations.
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimRed.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)

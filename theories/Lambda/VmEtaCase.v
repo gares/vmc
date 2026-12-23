@@ -57,6 +57,7 @@ Import ListNotations.
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimRed.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -123,7 +124,7 @@ apply: (conv_subst_args Σ wfΣ) => //.
 - rw forallb_rev forallb_map; apply: forallb_impl Ho1 => t _; exact: Hlift.
 - rw forallb_rev forallb_map; apply: forallb_impl Ho2 => t _; exact: Hlift.
 - rw on_free_vars_rename; apply: on_free_vars_impl HX => i.
-  rw /= /shiftnP /perm_ren !length_app List.length_rev length_map dummy_ctx_length Ek.
+  rw /= /shiftnP /perm_ren !length_app List.length_rev length_map sprop_ctx_length Ek.
   repeat case: (Nat.ltb_spec _ _) => //=; lia.
 Qed.
 
@@ -273,7 +274,7 @@ have [T1' H1'] := typing_zip_inner Σ wfΣ HPT _ (tCase {| ci_ind := ind; ci_npa
 have [T2' H2'] := typing_zip_inner Σ wfΣ HPT _ (tCase {| ci_ind := ind; ci_npar := np1; ci_relevance := r2 |} p2 c2 brs2) o2 _ H2.
 have HΓ := typing_x_closed_context (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ H1'.
 have Ho1 := typing_x_open_term (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ H1'.
-have Ho2 := open_len _ _ _ Hl (typing_x_open_term (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ H2').
+have Ho2 := is_open_term_length Hl (typing_x_open_term (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ H2').
 have [Hp1 Hx1 Hr1 _] := open_case_parts _ _ _ _ _ Ho1.
 have [Hp2 Hx2 Hr2 _] := open_case_parts _ _ _ _ _ Ho2.
 move: Ho1 => /= /and5P [_ _ _ _ Hbo1].
@@ -331,7 +332,7 @@ left; rw /case_branch_type -Eu.
 apply: (conv_branch_type _ _ _ _ _ _ _ _ _ _ _ _ _ _ decli Hn1 Hm HΔ Hpars Hp1 Hp2 Hpo1 Hpo2 Hptm).
 - exact: (typing_x_open_term (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ Hs1).
 - move: (typing_x_open_term (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ Hs2); rw /case_branch_type -Eu.
-  apply: open_len.
+  apply: is_open_term_length.
   by rw !length_app !inst_case_branch_context_length Hl (All2_length He).
 Qed.
 

@@ -27,6 +27,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -128,12 +129,6 @@ Proof.
 Qed.
 
 (** ** Inversion *)
-
-Lemma mkApps_tApp_shape f a l : ∑ g b, mkApps (tApp f a) l = tApp g b.
-Proof.
-  elim: l f a => [|x l ih] f a /=; first by exists f, a.
-  exact: ih.
-Qed.
 
 (** A symbol application that is not an application is the symbol. *)
 Lemma mkApps_notApp f args t : mkApps f args = t -> ~~ isApp t -> (args = []) * (f = t).
@@ -248,15 +243,6 @@ Proof.
   by have [g [b ->]] := mkApps_tApp_shape (tConst kn ui) a l.
 Qed.
 
-Lemma mkApps_snoc_decompose f args a kn ui args0 :
-  ~~ isApp f -> tApp (mkApps f args) a = mkApps (tConst kn ui) args0 ->
-  (f = tConst kn ui) * (args ++ [a] = args0).
-Proof.
-  move=> hf E.
-  have E' : mkApps f (args ++ [a]) = mkApps (tConst kn ui) args0 by rw mkApps_app.
-  by have := f_equal decompose_app E'; rw !decompose_app_mkApps // => -[-> ->].
-Qed.
-
 (** An application whose head is neither an application nor a symbol
     (e.g. a constructor, a [fix], a [cofix], a [λ]) is reduced by
     congruence only. *)
@@ -319,19 +305,16 @@ Proof.
   all: exact: All2_map_both hv hgh.
 Qed.
 
-Lemma rename_mkApps_rp f t l : rename f (mkApps t l) = mkApps (rename f t) (map (rename f) l).
-Proof. by elim: l t => [|a l ih] t //=; rw ih. Qed.
-
 Lemma prew_rename (HR : rew_rules_ok R) (Σ : global_env) f t u :
   prew Σ t u -> prew Σ (rename f t) (rename f u).
 Proof.
   move=> h; move: f; apply: (prew_rect_all Σ (fun t u => forall f,
     prew Σ (rename f t) (rename f u))) h => /=; try by move=> *; constructor.
-  - move=> kn ui args args' u0 a hr f; rw rename_mkApps_rp /=.
+  - move=> kn ui args args' u0 a hr f; rw PCUICRenameConv.rename_mkApps /=.
     apply: (prew_rule _ _ _ _ (map (rename f) args')).
     + by apply: All2_map_both a _ => x y [_ ih]; exact: ih.
     + have h1 := rr_inst HR Σ (ren f) _ _ hr.
-      by rw -(rename_inst f u0) -(rename_inst f (mkApps _ _)) rename_mkApps_rp /= in h1.
+      by rw -(rename_inst f u0) -(rename_inst f (mkApps _ _)) PCUICRenameConv.rename_mkApps /= in h1.
   - by move=> na A A' B B' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
   - by move=> na A A' b b' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
   - by move=> na d d' A A' b b' [_ ih1] [_ ih2] [_ ih3] f; constructor;

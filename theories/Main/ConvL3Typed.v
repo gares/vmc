@@ -34,6 +34,7 @@
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICLiftSubst PCUICWeakeningTyp PCUICGeneration.
 From VMC.Machine Require Values Machine PrimInt.
@@ -928,7 +929,7 @@ case: Nat.eqb_spec => Ha.
 - have [br0 [lb0 [_ [_ [Hcs _]]]]] := Translate.branches_const _ _ _ _ _ _ _ Hlob Ec Ha.
   exact: nth_error_Some_length Hcs.
 - have [br0 [lb0 [_ [_ [Hbs [_ Hlen]]]]]] := Translate.branches_block _ _ _ _ _ _ _ Hlob Ec Ha.
-  split; first by rw /Translate.ctor_tag (Translate.nth_map_arity _ _ _ Ec); case: Nat.eqb_spec => // ?; lia.
+  split; first by rw /Translate.ctor_tag (nth_map_arity _ _ _ Ec); case: Nat.eqb_spec => // ?; lia.
   exists (List.rev (map decl_name (bcontext br0))), lb0; split => //.
   by rw List.length_rev length_map.
 Qed.

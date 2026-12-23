@@ -110,6 +110,7 @@ Import ListNotations.
 From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -2012,7 +2013,7 @@ Theorem vm_not_wrong_x Γ t T lam :
 Proof.
 move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) El HT Hk.
 have Hc : closedn #|Γ| t.
-  rw -is_open_term_closedn_x.
+  rw -is_open_term_closedn.
   exact: (typing_x_open_term (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ HT).
 have Ht : subst (List.rev (rels #|Γ|)) 0 t = t.
   by have := subst_ids_lift #|Γ| 0 t; rw /= (lift_closed _ _ _ Hc).

@@ -53,6 +53,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewTypingInv RewTypingClosed
   RewMeta RewMetaCumul RewMetaSubst RewMetaSubstTyp RewMetaValidity RewMetaProved
   RewMetaCtxConv.
+From VMC.Util Require Import Pcuic.
 
 Set Default Goal Selector "!".
 
@@ -206,14 +207,6 @@ Proof.
   move=> ht hu hc; have [_ [s [hs _]]] := rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HE ht.
   exact: (@typeg_Cumul _ cumulx Σ Γ u X T s hu hs hc).
 Qed.
-
-Lemma open_prod Γ na A B : is_open_term Γ A -> is_open_term (Γ ,, vass na A) B ->
-  is_open_term Γ (tProd na A B).
-Proof. by move=> hA hB; rw /= hA /= -(is_open_term_snoc Γ (vass na A)). Qed.
-
-Lemma open_letin Γ na b B A : is_open_term Γ b -> is_open_term Γ B ->
-  is_open_term (Γ ,, vdef na b B) A -> is_open_term Γ (tLetIn na b B A).
-Proof. by move=> hb hB hA; rw /= hb hB /= -(is_open_term_snoc Γ (vdef na b B)). Qed.
 
 Lemma red1x_conv {Γ t u} : Σ ;;; Γ |- t ⇝x u -> Σ ;;; Γ ⊢ t ≤x[Conv] u.
 Proof. exact: red1x_convx. Qed.

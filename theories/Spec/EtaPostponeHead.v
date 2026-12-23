@@ -20,6 +20,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules EtaDefs EtaBasic EtaConfl EtaPostponeBase EtaPostponeSpine.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -272,9 +273,6 @@ Lemma aredx_fix Σ mfix idx args narg fn :
   unfold_fix mfix idx = Some (narg, fn) -> is_constructor narg args ->
   aredx Σ (mkApps (tFix mfix idx) args) (mkApps fn args).
 Proof. by move=> hu hc Γ; apply: rt_step; apply: red1x_red1; exact: red_fix hu hc. Qed.
-
-Lemma isConstruct_app_mkApps_construct i k u l : isConstruct_app (mkApps (tConstruct i k u) l).
-Proof. by rw /isConstruct_app decompose_app_mkApps. Qed.
 
 Lemma px_fix_spine Σ mfix mfix' idx args ms narg fn m :
   unfold_fix mfix idx = Some (narg, fn) -> is_constructor narg args ->

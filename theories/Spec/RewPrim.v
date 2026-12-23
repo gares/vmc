@@ -26,6 +26,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import PrimOps ConvEta CumulEta PrimRed RewRules RewEvar RewMetaCumulWsErase.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -169,31 +170,11 @@ Lemma mkApps_lits_snoc kn ui ys y :
   tApp (mkApps (tConst kn ui) (map (fun i => tInt i) ys)) (tInt y).
 Proof. by rw map_app mkApps_app. Qed.
 
-Lemma mkApps_const_head kn ui l t :
-  t = mkApps (tConst kn ui) l -> (decompose_app t).1 = tConst kn ui.
-Proof. by move=> ->; rw decompose_app_mkApps. Qed.
-
-Lemma mkApps_fix_const mfix idx args kn ui l :
-  mkApps (tFix mfix idx) args = mkApps (tConst kn ui) l -> False.
-Proof. by move/mkApps_const_head; rw decompose_app_mkApps. Qed.
-
-Lemma mkApps_cofix_const mfix idx args kn ui l :
-  mkApps (tCoFix mfix idx) args = mkApps (tConst kn ui) l -> False.
-Proof. by move/mkApps_const_head; rw decompose_app_mkApps. Qed.
-
-Lemma lits_cases (ys : list PrimInt63.int) :
-  (ys = []) + ∑ ys0 y, ys = ys0 ++ [y].
-Proof.
-  elim/list_rect: ys => [|y ys [->|[ys0 [y' ->]]]]; first by left.
-  - by right; exists [], y.
-  - by right; exists (y :: ys0), y'.
-Qed.
-
 Lemma app_lits_inv kn ui ys X Y :
   tApp X Y = mkApps (tConst kn ui) (map (fun i => tInt i) ys) ->
   ∑ ys0 y, [× ys = ys0 ++ [y], X = mkApps (tConst kn ui) (map (fun i => tInt i) ys0) & Y = tInt y].
 Proof.
-  case: (lits_cases ys) => [->|[ys0 [y ->]]] //.
+  case: (nil_or_snoc ys) => [->|[ys0 [y ->]]] //.
   by rw mkApps_lits_snoc => - [-> ->]; exists ys0, y.
 Qed.
 
@@ -201,11 +182,6 @@ Lemma tPrim_array_int a i : tPrim (primArray; primArrayModel a) = tInt i -> Fals
 Proof. by case. Qed.
 
 Lemma mkApps_fix_tInt mfix idx args i : mkApps (tFix mfix idx) args = tInt i -> False.
-Proof.
-  case: (nil_or_snoc args) => [->|[l [a ->]]] //; by rw mkApps_app.
-Qed.
-
-Lemma mkApps_fix_tConst mfix idx args kn ui : mkApps (tFix mfix idx) args = tConst kn ui -> False.
 Proof.
   case: (nil_or_snoc args) => [->|[l [a ->]]] //; by rw mkApps_app.
 Qed.
@@ -220,7 +196,7 @@ Lemma fill_hole_lits t c kn ui ys :
   (∑ ys0, (t = mkApps (tConst kn ui) (map (fun i => tInt i) ys0)) × (S #|ys0| = #|ys|)) +
   (∑ i, t = tInt i).
 Proof.
-  case: (lits_cases ys) => [->|[ys0 [y ->]]]; first by case: c.
+  case: (nil_or_snoc ys) => [->|[ys0 [y ->]]]; first by case: c.
   rw mkApps_lits_snoc length_app /= Nat.add_1_r.
   case: c => //=.
   - by move=> v [-> _]; left; exists ys0.

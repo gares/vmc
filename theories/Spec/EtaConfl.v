@@ -22,6 +22,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar RewParConfl EtaDefs EtaBasic.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -145,34 +146,13 @@ Proof. by move=> h; rw !lift_rename; exact: peta_rename. Qed.
 
 (** ** The parallel reducts of a renamed term are renamed terms *)
 
-Lemma ren_comp f g t : rename f (rename g t) = rename (f ∘ g) t.
-Proof. exact: rename_compose. Qed.
-
-Lemma rename_cancel f g t : (forall i, g (f i) = i) -> rename g (rename f t) = t.
-Proof.
-  move=> h; rw ren_comp (rename_ext (g ∘ f) ren_id) //; exact: rename_ren_id.
-Qed.
-
 Lemma rename_img f g t : (forall i, g (f i) = i) ->
   rename (f ∘ g) (rename f t) = rename f t.
-Proof. by move=> h; rw ren_comp; apply: rename_ext => i /=; rw h. Qed.
-
-Lemma shiftn_cancel k f g : (forall i, g (f i) = i) -> forall i, shiftn k g (shiftn k f i) = i.
-Proof.
-  move=> h i; have := shiftn_compose k g f i; rw /= => ->.
-  rw (shiftn_ext k (g ∘ f) id) //; exact: shiftn_id.
-Qed.
+Proof. by move=> h; rw PCUICRenameConv.rename_compose; apply: rename_ext => i /=; rw h. Qed.
 
 Lemma rename_shiftn_comp k f g u :
   rename (shiftn k f ∘ shiftn k g) u = rename (shiftn k (f ∘ g)) u.
 Proof. exact: rename_ext (shiftn_compose k f g) u. Qed.
-
-Lemma lift0_inj x y : lift0 1 x = lift0 1 y -> x = y.
-Proof.
-  move=> e; rw -(rename_cancel (lift_renaming 1 0) Nat.pred x) //.
-  rw -(rename_cancel (lift_renaming 1 0) Nat.pred y) //.
-  by rw -!lift_rename e.
-Qed.
 
 Definition ren_img (x u : term) : Type :=
   forall f g t, (forall i, g (f i) = i) -> x = rename f t -> u = rename (f ∘ g) u.
@@ -181,7 +161,7 @@ Lemma peta_rename_img x u : peta x u -> ren_img x u.
 Proof.
   apply: (peta_rect_all ren_img).
   - move=> na A s s' [_ ih] f g [] //= na0 A0 [] //= c0 r0 hfg [ena eA ec er].
-    apply: (ih f g (rename g s) hfg); apply: lift0_inj.
+    apply: (ih f g (rename g s) hfg); apply: lift01_inj.
     rw -(rename_shiftn f 1 (rename g s)) -(rename_shiftn g 1 s) ec.
     rw (rename_cancel (shiftn 1 f) (shiftn 1 g) c0) //; exact: shiftn_cancel.
   - by move=> n f g t hfg ->; rw rename_img.
@@ -238,7 +218,7 @@ Lemma peta_rename_inv f g t u : (forall i, g (f i) = i) -> peta (rename f t) u -
   (u = rename f (rename g u)) × peta t (rename g u).
 Proof.
   move=> hfg h; split.
-  - by rw ren_comp; exact: peta_rename_img h f g t hfg erefl.
+  - by rw PCUICRenameConv.rename_compose; exact: peta_rename_img h f g t hfg erefl.
   - by have := peta_rename g _ _ h; rw rename_cancel.
 Qed.
 
@@ -256,13 +236,6 @@ Lemma peta_lift_inv n k t u : peta (lift n k t) u ->
 Proof.
   rw lift_rename => h; have [e h'] := peta_rename_inv _ _ _ _ (unlift_cancel n k) h.
   by exists (rename (unlift n k) u); rw lift_rename.
-Qed.
-
-Lemma lift_inj n k x y : lift n k x = lift n k y -> x = y.
-Proof.
-  rw !lift_rename => e.
-  rw -(rename_cancel _ _ x (unlift_cancel n k)) -(rename_cancel _ _ y (unlift_cancel n k)).
-  by rw e.
 Qed.
 
 (** ** Inversion *)
@@ -699,12 +672,6 @@ Proof.
     by apply: (All2_forallb_impl _ _ _ _ _ hv _ h3) => x y [_ ih].
 Qed.
 
-Lemma on_free_vars_lift01 P t : on_free_vars (shiftnP 1 P) (lift0 1 t) -> on_free_vars P t.
-Proof.
-  rw lift_rename on_free_vars_rename; apply: on_free_vars_impl => i /=.
-  by rw /shiftnP /lift_renaming /= Nat.sub_0_r.
-Qed.
-
 Lemma peta_on_free_vars_proof P t u : peta t u -> on_free_vars P t -> on_free_vars P u.
 Proof.
   move=> h; move: P; apply: (peta_rect_all (fun t u => forall P,
@@ -739,9 +706,6 @@ Proof.
 Qed.
 
 (** ** Substitution *)
-
-Lemma inst_up1_lift0 σ t : inst (up 1 σ) (lift0 1 t) = lift0 1 (inst σ t).
-Proof. by rw !lift0_rename !rename_inst; sigma. Qed.
 
 Lemma peta_up k σ τ :
   (forall i, peta (σ i) (τ i)) -> forall i, peta (up k σ i) (up k τ i).

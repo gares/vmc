@@ -22,6 +22,7 @@ From VMC.Spec Require Import RewRules RewMetaCumulWs EtaDefs EtaPostponeGen EtaP
      EtaPostponeGenSubst.
 From VMC.Spec Require EtaCRMin.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -120,7 +121,7 @@ Proof.
   { rw /= on_free_vars_ctx_app hΔ /= /Ξ; elim: #|s| => [|n ih] //=.
     by rw on_free_vars_ctx_snoc ih. }
   have hr : is_open_term (Δ ,,, Ξ ,,, []) r.
-  { move: ho2; rw !is_open_term_closedn_x /= length_app /Ξ repeat_length => ho2.
+  { move: ho2; rw !is_open_term_closedn /= length_app /Ξ repeat_length => ho2.
     by have := closedn_subst_eq' s #|Δ| 0 r; rw Nat.add_0_r Nat.add_comm; apply. }
   move: (vr_subst_proof HR Σ (wfΣ := wfΣ) hE Δ Ξ [] s s' r r hsub hs hΞ hr ha' (vr_refl _ _ _)).
   by rw subst_context_nil.

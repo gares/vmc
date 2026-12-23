@@ -33,6 +33,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import ConvEta RewRules RewPar RewParConfl RewEvar RewMetaCumulWsErase
      EtaDefs EtaBasic EtaPattern EtaCommuteStr EtaCommute.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -48,11 +49,11 @@ Lemma prew_rename_gen (Σ : global_env) f t u :
 Proof.
   move=> h; move: f; apply: (prew_rect_all Σ (fun t u => forall f,
     prew Σ (rename f t) (rename f u))) h => /=; try by move=> *; constructor.
-  - move=> kn ui args args' u0 a hr f; rw rename_mkApps_rp /=.
+  - move=> kn ui args args' u0 a hr f; rw PCUICRenameConv.rename_mkApps /=.
     apply: (prew_rule _ _ _ _ (map (rename f) args')).
     + by apply: All2_map_both a _ => x y [_ ih]; exact: ih.
     + have h1 := hinst Σ (ren f) _ _ hr.
-      by rw -(rename_inst f u0) -(rename_inst f (mkApps _ _)) rename_mkApps_rp /= in h1.
+      by rw -(rename_inst f u0) -(rename_inst f (mkApps _ _)) PCUICRenameConv.rename_mkApps /= in h1.
   - by move=> na A A' B B' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
   - by move=> na A A' b b' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
   - by move=> na d d' A A' b b' [_ ih1] [_ ih2] [_ ih3] f; constructor;
@@ -277,14 +278,8 @@ Proof. by elim: k => //= k ->. Qed.
 Lemma map_erase_rels k : map erase_dom (rels k) = rels k.
 Proof. by elim: k => //= k ->. Qed.
 
-Lemma inst_up_lift0 k σ t : inst (up k σ) (lift0 k t) = lift0 k (inst σ t).
-Proof. by rw !lift0_rename !rename_inst; sigma. Qed.
-
 Lemma in_rels k x : In x (rels k) -> exists i, x = tRel i /\ i < k.
 Proof. elim: k => //= k ih [<-|/ih [i [-> h]]]; [exists k|exists i]; split => //; lia. Qed.
-
-Lemma up_lt k σ i : i < k -> up k σ i = tRel i.
-Proof. by rw /up => h; case: (Nat.leb_spec k i) => //; lia. Qed.
 
 Lemma map_inst_up_rels k σ : map (inst (up k σ)) (rels k) = rels k.
 Proof.

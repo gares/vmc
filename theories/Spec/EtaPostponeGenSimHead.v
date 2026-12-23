@@ -18,6 +18,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewTyping RewMeta RewMetaSubst RewMetaCumulWs EtaDefs
      EtaBasic EtaPostponeBase EtaPostponeGen EtaPostponeGenSubst.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -169,12 +170,12 @@ Proof using All.
       by apply: rt_step; apply: red1x_red1; exact: red_beta.
     + by repeat constructor.
     + exact: on_free_vars_ctx_snoc_ass.
-    + by rw is_open_term_snoc.
+    + by rw is_open_term_snoc_shiftnP.
   - subst na t.
     have hom := ro Δ f _ hΔ hof hf.
     have hcl : is_closed_context (Δ ,, vdom) by apply: on_free_vars_ctx_snoc_ass.
     have hoapp : is_open_term (Δ ,, vdom) (tApp (lift0 1 m) (tRel 0)).
-    { rw (is_open_term_snoc Δ vdom) /=; apply/andP; split; last done.
+    { rw (is_open_term_snoc_shiftnP Δ vdom) /=; apply/andP; split; last done.
       by apply: on_free_vars_lift0; rw addnP_shiftnP. }
     have hor' := ro _ _ _ hcl hoapp hr.
     apply: vr_redx_l (vr_subst1_proof HR Σ (wfΣ := wfΣ) hE Δ vdom a0 a r' b _ hoa hcl hor' ha hv).
@@ -194,7 +195,7 @@ Proof using All.
   - by apply: rt_trans hM0 _; apply: rt_step; apply: red1x_red1; exact: red_zeta.
   - by have := untyped_cons_let_def Δ [] [] na' d0 A0 (untyped_emptyslet _); rw subst_empty.
   - exact: on_free_vars_ctx_snoc_def.
-  - by rw is_open_term_snoc.
+  - by rw is_open_term_snoc_shiftnP.
 Qed.
 
 Lemma vr_rel_proof Δ' i body : cvr Σ Δ Δ' ->

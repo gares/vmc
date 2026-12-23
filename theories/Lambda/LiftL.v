@@ -23,6 +23,7 @@ Import ListNotations.
 From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -708,13 +709,10 @@ Proof. by rw -lambda_of_cofix_body_eq eta_expand_syn_code_lift. Qed.
 Lemma list_size_rels d : list_size size (rels d) = d + d.
 Proof. by elim: d => //= d ->; lia. Qed.
 
-Lemma size_gt0 t : 0 < size t.
-Proof. by case: t => *; rw /=; lia. Qed.
-
 Lemma prod_arity_size T : prod_arity T + prod_arity T < size T.
 Proof.
-elim: T; try (by move=> *; exact: size_gt0).
-by move=> na A _ B IH /=; have := size_gt0 A; lia.
+elim: T; try (by move=> *; exact: size_pos).
+by move=> na A _ B IH /=; have := size_pos A; lia.
 Qed.
 
 (** The code of the body [t] of a cofixpoint of type [T]: one abstraction

@@ -24,6 +24,7 @@ From VMC.Spec Require Import RewRules RewTyping RewMeta RewMetaSubst RewMetaCumu
      EtaPostponeGenSimRule.
 From VMC.Spec Require EtaCRMin EtaCRSim.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -188,7 +189,7 @@ Proof.
   have hΞ : is_closed_context (Γ' ,,, repeat vdom #|s'| ,,, []).
   { by rw /= on_free_vars_ctx_app hΓ' hQ4. }
   have hr : is_open_term (Γ' ,,, repeat vdom #|s'| ,,, []) rr.
-  { move: ho2; rw !is_open_term_closedn_x /= length_app hQ3 => ho2.
+  { move: ho2; rw !is_open_term_closedn /= length_app hQ3 => ho2.
     by have := PCUICClosed.closedn_subst_eq' s' #|Γ'| 0 rr; rw Nat.add_0_r Nat.add_comm; apply. }
   move: (vr_subst_proof HR Σ (wfΣ := wfΣ) hE Γ' _ [] s' s rr rr hsub hs hΞ hr ha' (vr_refl _ _ _)).
   by rw subst_context_nil.
@@ -266,17 +267,17 @@ Proof.
     + move=> ho _; depelim c.
       move: ho => /= /andP[hoA hoB]; apply: hvc; constructor; first exact: p.2 hΔ hoA _ hA.
       apply: p0.2 hB; first exact: on_free_vars_ctx_snoc_ass.
-      by rw is_open_term_snoc.
+      by rw is_open_term_snoc_shiftnP.
     + move=> ho _; depelim c.
       move: ho => /= /andP[hoA hoB]; apply: hvc; constructor; first exact: p.2 hΔ hoA _ hA.
       apply: p0.2 hb; first exact: on_free_vars_ctx_snoc_ass.
-      by rw is_open_term_snoc.
+      by rw is_open_term_snoc_shiftnP.
     + move=> ho _; depelim c.
       move: ho => /= /and3P[hod hoA hob]; apply: hvc; constructor.
       * exact: p.2 hΔ hod _ hd.
       * exact: p0.2 hΔ hoA _ hA.
       * apply: p1.2 hb; first exact: on_free_vars_ctx_snoc_def.
-        by rw is_open_term_snoc.
+        by rw is_open_term_snoc_shiftnP.
     + move=> ho _; depelim c.
       move: ho => /= /andP[hof hoa]; apply: hvc; constructor.
       * exact: p.2 hΔ hof _ hf.

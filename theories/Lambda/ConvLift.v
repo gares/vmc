@@ -39,6 +39,7 @@ From MetaRocq.PCUIC Require Import PCUICPosition.
 From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -1727,25 +1728,6 @@ Lemma Forall2_denote_lift (l : list value) ts :
 Proof.
 move=> HP H2; elim: H2 HP => //= v t l' ts' Hd _ IH HP /andP [Hc Hl].
 inversion HP; subst; constructor; auto.
-Qed.
-
-Lemma lift_subst_pred σ p :
-  map_predicate_k id (lift n) 0 (map_predicate_k id (subst σ) 0 p) =
-  map_predicate_k id (subst (map (lift0 n) σ)) 0 (map_predicate_k id (lift n) #|σ| p).
-Proof.
-case: p => [pars u ctx ret]; rw /map_predicate_k /=; f_equal.
-- rw !map_map; apply: map_ext => x; by rw distr_lift_subst Nat.add_0_r.
-- rw !Nat.add_0_r; have := distr_lift_subst_rec ret σ n #|ctx| 0.
-  by rw !Nat.add_0_r.
-Qed.
-
-Lemma lift_subst_brs σ (brs : list (branch term)) :
-  map_branches_k (lift n) id 0 (map_branches_k (subst σ) id 0 brs) =
-  map_branches_k (subst (map (lift0 n) σ)) id 0 (map_branches_k (lift n) id #|σ| brs).
-Proof.
-rw !map_map; apply: map_ext => -[ctx b]; rw /map_branch_k /=; f_equal.
-rw !Nat.add_0_r; have := distr_lift_subst_rec b σ n #|ctx| 0.
-by rw !Nat.add_0_r.
 Qed.
 
 Definition lift_ok (v : value) : Prop :=

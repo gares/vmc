@@ -26,6 +26,7 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 From VMC.Spec Require Import PrimOps PrimRed.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)

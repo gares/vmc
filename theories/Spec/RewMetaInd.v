@@ -47,6 +47,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewTyping RewTypingClosed RewTypingInv
      RewMeta RewMetaRed RewMetaInj RewMetaInv RewMetaCumul RewMetaSpine.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".

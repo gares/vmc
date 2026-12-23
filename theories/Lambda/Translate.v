@@ -125,6 +125,8 @@ From Corelib Require Import PrimInt63.
 From VMC.Spec Require Import PrimOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 (** ** Constructor tags ([mind_reloc_tbl], kernel/indtypes.ml)
@@ -631,18 +633,6 @@ End Unfold.
 Definition isLlam (l : lambda) : bool :=
   match l with Llam _ _ => true | _ => false end.
 
-Lemma opt_list_map_Forall2 {A B} (f : A -> option B) l l' :
-  map_option_out (map f l) = Some l' -> Forall2 (fun a b => f a = Some b) l l'.
-Proof.
-  elim: l l' => [|a l IH] l' /=; first by case=> <-.
-  case E: (f a) => [b|] //; case E': (map_option_out _) => [l''|] // [<-].
-  constructor => //; exact: IH.
-Qed.
-
-Lemma Forall2_opt_list_map {A B} (f : A -> option B) l l' :
-  Forall2 (fun a b => f a = Some b) l l' -> map_option_out (map f l) = Some l'.
-Proof. by elim=> //= a b l1 l2 -> _ ->. Qed.
-
 Lemma expand_constructor_eq tag k a :
   0 < k + a ->
   expand_constructor tag k a = Llam (repeat anonR (k + a)) (expand_body tag a).
@@ -730,15 +720,6 @@ Inductive lot_spec : term -> lambda -> Prop :=
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
     map_option_out (mask_args mask (map lot args)) = Some las ->
     lot_spec (mkApps (tConst kn []) args) (mkLapp (Lconst kn') las).
-
-Lemma lookup_constructor_inductive ind c mib oib cdecl :
-  lookup_constructor Σ ind c = Some (mib, oib, cdecl) ->
-  lookup_inductive Σ ind = Some (mib, oib) /\ nth_error (ind_ctors oib) c = Some cdecl.
-Proof.
-  rw /lookup_constructor /lookup_constructor_gen /lookup_inductive.
-  case: (lookup_inductive_gen _ ind) => [[mib' oib']|] //.
-  case E: nth_error => [cd|] // [? ? ?]; subst; by rw E.
-Qed.
 
 Lemma lot_construct_spec ind c u args l :
   lambda_of_construct Σ ind c (map lot args) = Some l ->
@@ -848,10 +829,6 @@ Proof. by rw /ctor_tag /=; case: (nth c ars 0 =? 0); case: (a =? 0). Qed.
 Lemma ctor_tag_block ars c :
   nth c ars 0 <> 0 -> ctor_tag ars c = S (ctor_tag ars c - 1).
 Proof. by rw /ctor_tag; case: Nat.eqb_spec => //= _ _; lia. Qed.
-
-Lemma nth_map_arity ctors c cdecl :
-  nth_error ctors c = Some cdecl -> nth c (map cstr_arity ctors) 0 = cstr_arity cdecl.
-Proof. by move=> H; apply: nth_error_nth; rw nth_error_map H. Qed.
 
 Lemma branches_const ctors brs lbs cs bs c cdecl :
   lambda_of_branches ctors brs lbs = Some (cs, bs) ->

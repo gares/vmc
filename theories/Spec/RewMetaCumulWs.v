@@ -42,6 +42,7 @@ From MetaRocq.PCUIC Require PCUICOnFreeVarsConv.
 From VMC.Spec Require Import RewRules RewEvar RewConfluence RewMetaRed RewMetaInv RewMetaRename
   RewMetaSubst RewMetaCumulWsErase.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -401,7 +402,7 @@ have h : All2 pres_let_bodies (fix_context mfix) (fix_context mfix').
   { move=> n m; elim: m n => [|d m ih] n [|d' m'] //= [e'].
     by constructor; [exact: tt|exact: ih]. }
   exact: gen. }
-elim: h => [|x y l l' r _ ih] /=; [exact: All2_fold_pres_refl'|by constructor].
+elim: h => [|x y l l' r _ ih] /=; [exact: PCUICRedTypeIrrelevance.pres_let_bodies_ctx_refl|by constructor].
 Qed.
 
 Lemma joinx_Fix_gen (isfix : bool) Γ pb mfix mfix' idx :
@@ -516,15 +517,15 @@ move=> h; apply: (cumulSpecx_rect_all Σ (fun Γ pb t u => is_closed_context Γ 
   apply: joinx_Lambda => //; first exact: ih1.
   have := ih2; rw erase_ctx_snoc; apply.
   + by rw on_free_vars_ctx_snoc hΓ /on_free_vars_decl /test_decl /= hty.
-  + by rw is_open_term_snoc.
-  + by rw is_open_term_snoc.
+  + by rw is_open_term_snoc_shiftnP.
+  + by rw is_open_term_snoc_shiftnP.
 - (* Prod *)
   move=> Γ pb na na' a a' b b' e [_ ih1] [_ ih2] hΓ /= /andP[ha hb] /andP[ha' hb'].
   apply: joinx_Prod => //; first exact: ih1.
   have := ih2; rw erase_ctx_snoc; apply.
   + by rw on_free_vars_ctx_snoc hΓ /on_free_vars_decl /test_decl /= ha.
-  + by rw is_open_term_snoc.
-  + by rw is_open_term_snoc.
+  + by rw is_open_term_snoc_shiftnP.
+  + by rw is_open_term_snoc_shiftnP.
 - (* LetIn: through [tLetIn na t ty u'] *)
   move=> Γ pb na na' t t' ty ty' u u' e [_ ih1] [_ ih2] [_ ih3] hΓ
     /= /and3P[ht hty hu] /and3P[ht' hty' hu'].
@@ -538,8 +539,8 @@ move=> h; apply: (cumulSpecx_rect_all Σ (fun Γ pb t u => is_closed_context Γ 
   + exact: noevar_erase_evars.
   + apply: joinx_LetIn_body; have := ih3; rw erase_ctx_snoc; apply.
     * exact: on_free_vars_ctx_snoc_def hΓ ht hty.
-    * by rw is_open_term_snoc.
-    * by rw is_open_term_snoc.
+    * by rw is_open_term_snoc_shiftnP.
+    * by rw is_open_term_snoc_shiftnP.
   + by apply: joinx_LetIn_head => //; [exact: ih1|exact: ih2].
 - (* Case: through the predicate and branch bodies of the right-hand
      side under the contexts of the left-hand side *)

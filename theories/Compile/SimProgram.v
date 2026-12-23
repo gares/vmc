@@ -349,12 +349,6 @@ Qed.
 
 (** ** The whole program *)
 
-Lemma prefix_app_l {A} (l1 l2 l : list A) : is_prefix (l1 ++ l2) l -> is_prefix l1 l.
-Proof. by move=> [l3 ->]; exists (l2 ++ l3); rw app_assoc. Qed.
-
-Lemma prefix_refl {A} (l : list A) : is_prefix l l.
-Proof. by exists []; rw app_nil_r. Qed.
-
 Lemma star_halt_det c gd s s1 s' :
   star c gd s s1 -> star c gd s s' -> step_rel c gd s' (Halt s') -> star c gd s1 s'.
 Proof.

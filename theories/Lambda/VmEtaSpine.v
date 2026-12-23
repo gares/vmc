@@ -54,6 +54,7 @@ Import ListNotations.
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimRed.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -66,15 +67,6 @@ Context (HPT : prim_table_wf Σ) {MB : rew_meta prim_rules} {SR : rew_sr prim_ru
 Local Abbreviation conv_sq := (conv_sq Σ).
 
 (** ** Helpers on contexts and substitutions *)
-
-Lemma subst_it_mkLambda_or_LetIn n k ctx t :
-  subst n k (it_mkLambda_or_LetIn ctx t) =
-  it_mkLambda_or_LetIn (subst_context n k ctx) (subst n (#|ctx| + k) t).
-Proof.
-elim: ctx n k t => [|d ctx IH] n k t //=.
-rw subst_context_snoc /= IH /snoc /=.
-by case: d => [na [b|] ty].
-Qed.
 
 (** One-position congruence under a context of binders. *)
 Lemma convSpecη_it_mkLambda_body Γ Δ t u :
@@ -95,49 +87,31 @@ apply: IH; case: d H => [na [b|] ty] H /=.
 - by apply: (convηp_ctx _ _ [Lambda_bd na ty]).
 Qed.
 
-(** [n] assumptions, of a closed type that does not matter. *)
-Definition dummy_ctx (n : nat) : context := repeat (vass (mkBindAnn nAnon Relevant) (tSort sProp)) n.
-
-Lemma dummy_ctx_length n : #|dummy_ctx n| = n.
-Proof. exact: repeat_length. Qed.
-
-Lemma dummy_ctx_assumptions n : context_assumptions (dummy_ctx n) = n.
-Proof. by elim: n => //= n ->. Qed.
-
-Lemma dummy_ctx_assumption_context n : assumption_context (dummy_ctx n).
-Proof. by elim: n => [|n IH] /=; constructor. Qed.
-
-Lemma dummy_ctx_closed Γ n : is_closed_context Γ -> is_closed_context (Γ ,,, dummy_ctx n).
-Proof.
-move=> HΓ; elim: n => [|n IH] //=.
-by rw on_free_vars_ctx_snoc IH.
-Qed.
-
 (** Substitution of eta-convertible terms, by the beta trick:
     [subst0 (rev s1) N] ←β* [mkApps (λ^n. N) s1] =η [mkApps (λ^n. N) s2] →β*
     [subst0 (rev s2) N]. *)
 Lemma conv_subst_args Γ s1 s2 N :
   is_closed_context Γ -> Forall2 (conv_sq Γ) s1 s2 ->
   forallb (is_open_term Γ) s1 -> forallb (is_open_term Γ) s2 ->
-  is_open_term (Γ ,,, dummy_ctx #|s1|) N ->
+  is_open_term (Γ ,,, sprop_ctx #|s1|) N ->
   conv_sq Γ (subst0 (List.rev s1) N) (subst0 (List.rev s2) N).
 Proof.
 move=> HΓ H12 Ho1 Ho2 HN.
 have Hl : #|s2| = #|s1| by elim: H12 => //= ? ? ? ? _ _ ->.
-set L := it_mkLambda_or_LetIn (dummy_ctx #|s1|) N.
+set L := it_mkLambda_or_LetIn (sprop_ctx #|s1|) N.
 have HL : is_open_term Γ L.
 { rw /L on_free_vars_it_mkLambda_or_LetIn.
-  move: (dummy_ctx_closed Γ #|s1| HΓ); rw on_free_vars_ctx_app => /andP [_ ->] /=.
+  move: (sprop_ctx_closed Γ #|s1| HΓ); rw on_free_vars_ctx_app => /andP [_ ->] /=.
   by move: HN; rw length_app shiftnP_add. }
 have Hred : forall s, #|s| = #|s1| -> forallb (is_open_term Γ) s ->
     is_open_term Γ (mkApps L s) /\ ∥ red Σ Γ (mkApps L s) (subst0 (List.rev s) N) ∥.
 { move=> s Hs Hos; split; first by rw on_free_vars_mkApps HL.
   constructor.
-  rw -(expand_lets_assumption_context (dummy_ctx #|s1|) N); first exact: dummy_ctx_assumption_context.
+  rw -(expand_lets_assumption_context (sprop_ctx #|s1|) N); first exact: sprop_ctx_assumption_context.
   apply: red_betas0 => //.
-  - by rw dummy_ctx_assumptions.
+  - by rw sprop_ctx_assumptions.
   - by rw is_open_term_closed.
-  - by rw is_closed_ctx_closed; exact: dummy_ctx_closed. }
+  - by rw is_closed_ctx_closed; exact: sprop_ctx_closed. }
 have [Hop1 Hr1] := Hred s1 erefl Ho1.
 have [Hop2 Hr2] := Hred s2 Hl Ho2.
 case: Hr1 => Hr1; case: Hr2 => Hr2.
@@ -353,9 +327,6 @@ elim: Γ n => [|d' Γ IH] [|n] //=.
   exact: IH H Hn.
 Qed.
 
-Lemma open_len (Γ Γ' : context) t : #|Γ'| = #|Γ| -> is_open_term Γ' t -> is_open_term Γ t.
-Proof. by move=> E; rw E. Qed.
-
 (** Inversion of [eta_heads]. *)
 Lemma eta_heads_prod Γ na1 A1 B1 h2 :
   eta_headsp Σ Γ (tProd na1 A1 B1) h2 ->
@@ -447,8 +418,8 @@ Proof.
 move=> Hlb HΓ H.
 have Hl := All2_fold_length Hlb.
 have [_ Ht Hu] := ws_x_open _ _ _ _ H.
-have {}Ht := open_len _ _ _ Hl Ht.
-have {}Hu := open_len _ _ _ Hl Hu.
+have {}Ht := is_open_term_length Hl Ht.
+have {}Hu := is_open_term_length Hl Hu.
 have [v [v' [r1 r2 Hc]]] := rmb_ws_red MB Σ (wfΣ := wfΣ) _ _ _ _ HPT H.
 have r1' := redx_redp _ _ _ _ (rmb_context_pres_let_bodies_redx MB Σ _ _ _ _ Hlb r1).
 have r2' := redx_redp _ _ _ _ (rmb_context_pres_let_bodies_redx MB Σ _ _ _ _ Hlb r2).
@@ -462,7 +433,7 @@ Qed.
 Lemma ws_conv_sq Γ t u : ws_cumul_pb_x Conv Σ Γ t u -> conv_sq Γ t u.
 Proof.
 move=> H; have [HΓ _ _] := ws_x_open _ _ _ _ H.
-exact: ws_conv_sq_lb (All2_fold_pres_refl Γ) HΓ H.
+exact: ws_conv_sq_lb (PCUICRedTypeIrrelevance.pres_let_bodies_ctx_refl Γ) HΓ H.
 Qed.
 
 (** [A ≡ A1 =η A2 ≡ A'], the last conversion in [Γ2]. *)
@@ -475,7 +446,7 @@ have Hl := All2_fold_length Hlb.
 have [_ Ho1 _] := ws_x_open _ _ _ _ H1.
 have [_ Ho2 _] := ws_x_open _ _ _ _ H2.
 apply: (conv_trans Σ Γ _ A1 _ HΓ Ho1); first by apply: conv_sym; exact: ws_conv_sq.
-apply: (conv_trans Σ Γ _ A2 _ HΓ (open_len _ _ _ Hl Ho2)) => //.
+apply: (conv_trans Σ Γ _ A2 _ HΓ (is_open_term_length Hl Ho2)) => //.
 exact: ws_conv_sq_lb Hlb HΓ H2.
 Qed.
 
@@ -555,7 +526,7 @@ elim: Hsc T1 T2 => {c1 c2}.
       (ctx_eta_nth _ _ _ _ _ Hcf Hn1 Hn2).
     rw /app_context firstn_skipn firstn_length_le //; apply => //.
     * exact: closed_ctx_nth HΓ Hn1.
-    * apply: open_len (closed_ctx_nth _ _ _ HΓ2 Hn2).
+    * apply: is_open_term_length (closed_ctx_nth _ _ _ HΓ2 Hn2).
       by rw !length_skipn Hl.
   + have [wf1 ws1 Hc1] := rmb_inversion_Sort MB Σ (wfΣ := wfΣ) _ _ _ HPT H1.
     have [wf2 ws2 Hc2] := rmb_inversion_Sort MB Σ (wfΣ := wfΣ) _ _ _ HPT H2.
@@ -640,8 +611,8 @@ elim: Hsc T1 T2 => {c1 c2}.
   have [_ Hao1 _] := tcl _ _ _ Ha1.
   have [_ Hao2 _] := tcl _ _ _ Ha2.
   apply: (conv_subst1 _ na1 A1) => //.
-  + by apply: open_len HB2; rw /= Hl.
-  + exact: open_len Hao2.
+  + by apply: is_open_term_length HB2; rw /= Hl.
+  + exact: is_open_term_length Hao2.
 - (* matches: the predicates, then the indices and the scrutinees *)
   move=> ci1 ci2 p1 p2 c1 c2 brs1 brs2 Ei _ Hsc IH Eu Hpars [Hpctx] Hret Hbrs T1 T2 H1 H2.
   have [HΓ Hs1 _] := tcl _ _ _ H1.
@@ -656,18 +627,18 @@ elim: Hsc T1 T2 => {c1 c2}.
   do 2 (split; first by constructor).
   have [_ _ Ho1] := tcl _ _ _ Ht1.
   have [_ _ Ho2] := tcl _ _ _ Ht2.
-  have {}Ho2 := open_len _ _ _ Hl Ho2.
+  have {}Ho2 := is_open_term_length Hl Ho2.
   destruct D1 as [ps1 ? pctx1 ? ? ? cpc1 ? ? ? ? scrut1 ? ptm1 ? ?].
   destruct D2 as [ps2 ? pctx2 ? ? ? cpc2 ? ? ? ? scrut2 ? ptm2 ? ?].
   rw (PCUICCasesContexts.inst_case_predicate_context_eq cpc1) in Ho1 *.
   rw (PCUICCasesContexts.inst_case_predicate_context_eq cpc2) in Ho2 *.
   apply: mkApps_conv => //.
   { have [Hp1 Hx1 Hr1 _] := open_case_parts _ _ _ _ _ Hs1.
-    have [Hp2 Hx2 Hr2 _] := open_case_parts _ _ _ _ _ (open_len _ _ _ Hl Hs2).
+    have [Hp2 Hx2 Hr2 _] := open_case_parts _ _ _ _ _ (is_open_term_length Hl Hs2).
     exact: conv_ptm. }
   have [_ Hco1 _] := tcl _ _ _ scrut1.
   have [_ Hco2 _] := tcl _ _ _ scrut2.
-  have {}Hco2 := open_len _ _ _ Hl Hco2.
+  have {}Hco2 := is_open_term_length Hl Hco2.
   apply: Forall2_app; last first.
   { constructor; last constructor. exact: spine_conv_conv. }
   (* the indices: the scrutinee types reduce to eta-convertible applied
@@ -742,8 +713,8 @@ elim: Hsc T1 T2 => {c1 c2}.
   have Hargs : Forall2 (conv_sq Γ) args1 args2 by exact: (chain_ws Γ Γ2 _ l1 l2).
   have [_ Hco1 Hto1] := tcl _ _ _ Hc1.
   have [_ Hco2 Hto2] := tcl _ _ _ Hc2.
-  have {}Hco2 := open_len _ _ _ Hl Hco2.
-  have {}Hto2 := open_len _ _ _ Hl Hto2.
+  have {}Hco2 := is_open_term_length Hl Hco2.
+  have {}Hto2 := is_open_term_length Hl Hto2.
   move: Hto1 Hto2; rw !on_free_vars_mkApps /= => Hao1 Hao2.
   have := conv_subst_args Γ (args1 ++ [c1]) (args2 ++ [c2]) (proj_type pdecl)@[[]] HΓ.
   rw !List.rev_app_distr /=; apply.
@@ -752,7 +723,7 @@ elim: Hsc T1 T2 => {c1 c2}.
   + by rw forallb_app Hao2 /= Hco2.
   + rw length_app /= Nat.add_1_r Hn1.
     have Hcl := declared_projection_closed (wfΣ := wfΣ) Hd1.
-    rw -is_open_term_closed /app_context length_app dummy_ctx_length.
+    rw -is_open_term_closed /app_context length_app sprop_ctx_length.
     apply: (@closed_upwards (S (ind_npars mdecl))); first by rw closedn_subst_instance.
     lia.
 Qed.

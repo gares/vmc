@@ -83,6 +83,12 @@ Qed.
 Lemma In_list_size {A} (f : A -> nat) x l : In x l -> f x <= list_size f l.
 Proof. by elim: l => //= y l IH [<-|/IH]; lia. Qed.
 
+Lemma prefix_app_l {A} (l1 l2 l : list A) : is_prefix (l1 ++ l2) l -> is_prefix l1 l.
+Proof. by move=> [l3 ->]; exists (l2 ++ l3); rw app_assoc. Qed.
+
+Lemma prefix_refl {A} (l : list A) : is_prefix l l.
+Proof. by exists []; rw app_nil_r. Qed.
+
 (** ** [nth_error], [nth], [firstn], [skipn], [seq], [map2] *)
 
 Lemma nth_error_firstn_lt {A} (l : list A) n i : i < n -> nth_error (firstn n l) i = nth_error l i.
@@ -258,6 +264,18 @@ elim: la lb => [|a la IH] [|b lb] //=.
   have [lc [F1 F2]] := IH lb Hl (fun j => H (S j)).
   by exists (c :: lc); split; constructor.
 Qed.
+
+Lemma opt_list_map_Forall2 {A B} (f : A -> option B) l l' :
+  map_option_out (map f l) = Some l' -> Forall2 (fun a b => f a = Some b) l l'.
+Proof.
+elim: l l' => [|a l IH] l' /=; first by case=> <-.
+case E: (f a) => [b|] //; case E': (map_option_out _) => [l''|] // [<-].
+constructor => //; exact: IH.
+Qed.
+
+Lemma Forall2_opt_list_map {A B} (f : A -> option B) l l' :
+  Forall2 (fun a b => f a = Some b) l l' -> map_option_out (map f l) = Some l'.
+Proof. by elim=> //= a b l1 l2 -> _ ->. Qed.
 
 (** ** [All] and [All2] *)
 

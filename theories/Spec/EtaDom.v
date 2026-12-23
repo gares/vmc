@@ -20,6 +20,7 @@ From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar RewMetaCumulWsErase RewMetaRed RewConfluence
      EtaDefs EtaBasic EtaConfl EtaPattern.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -125,12 +126,6 @@ Proof.
 Qed.
 
 (** ** Parallel eta keeps erased terms erased *)
-
-Lemma lift01_inj t u : lift0 1 t = lift0 1 u -> t = u.
-Proof.
-  move=> e; have := f_equal (subst [tRel 0] 0) e.
-  by rw !(simpl_subst [tRel 0] _ 0 0) // !lift0_p.
-Qed.
 
 Lemma peta_tVar_inv i u : peta (tVar i) u -> u = tVar i.
 Proof. by move=> h; depelim h. Qed.

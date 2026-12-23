@@ -49,6 +49,7 @@ From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewTypingClosed RewMetaRename RewMetaSubst
   RewMetaRenameTyp RewMetaWeak RewMetaCumul RewMeta RewMetaProved.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 Set Default Goal Selector "!".
 
@@ -79,14 +80,6 @@ Proof. by apply: All2_fold_refl => Δ0 d; exact: cumul_decls_x_refl. Qed.
 Lemma convx_pb (Σ : global_env_ext) Γ pb t u :
   Σ ;;; Γ ⊢ t ≤x[Conv] u -> Σ ;;; Γ ⊢ t ≤x[pb] u.
 Proof. by move=> h; apply: cumulx_Sym; apply: cumulx_Sym. Qed.
-
-Lemma is_open_term_length {Γ Γ' : context} {t} :
-  #|Γ| = #|Γ'| -> is_open_term Γ t -> is_open_term Γ' t.
-Proof. by move=> e; rw e. Qed.
-
-Lemma closed_context_snoc_vass Γ na t :
-  is_closed_context Γ -> is_open_term Γ t -> is_closed_context (Γ ,, vass na t).
-Proof. by move=> hΓ ht; rw on_free_vars_ctx_snoc hΓ /on_free_vars_decl /test_decl /= ht. Qed.
 
 (** Weakening from the suffix [skipn (S n) Γ'] to [Γ']. *)
 Lemma cumulx_weaken_nth (Σ : global_env_ext) {wfΣ : wf Σ} pb Γ' n A B :
@@ -198,20 +191,20 @@ Proof.
     apply: cumulx_Lambda => //; first exact: ih1.
     apply: ih2 => //.
     + by constructor => //; exact: cumul_decls_x_refl.
-    + exact: closed_context_snoc_vass.
-    + by apply: closed_context_snoc_vass => //; exact: is_open_term_length el hty.
-    + by rw is_open_term_snoc.
-    + by rw is_open_term_snoc.
+    + exact: closed_vass.
+    + by apply: closed_vass => //; exact: is_open_term_length el hty.
+    + by rw is_open_term_snoc_shiftnP.
+    + by rw is_open_term_snoc_shiftnP.
   - (* Prod *)
     move=> Γ pb na na' a a' b b' e [_ ih1] [_ ih2] Γ' hc hΓ hΓ' /= /andP[ha hb] /andP[ha' hb'].
     have el := esym (All2_fold_length hc).
     apply: cumulx_Prod => //; first exact: ih1.
     apply: ih2 => //.
     + by constructor => //; exact: cumul_decls_x_refl.
-    + exact: closed_context_snoc_vass.
-    + by apply: closed_context_snoc_vass => //; exact: is_open_term_length el ha.
-    + by rw is_open_term_snoc.
-    + by rw is_open_term_snoc.
+    + exact: closed_vass.
+    + by apply: closed_vass => //; exact: is_open_term_length el ha.
+    + by rw is_open_term_snoc_shiftnP.
+    + by rw is_open_term_snoc_shiftnP.
   - (* LetIn *)
     move=> Γ pb na na' t t' ty ty' u u' e [_ ih1] [_ ih2] [_ ih3] Γ' hc hΓ hΓ'
       /= /and3P[ht hty hu] /and3P[ht' hty' hu'].
@@ -221,8 +214,8 @@ Proof.
     + by constructor => //; exact: cumul_decls_x_refl.
     + exact: on_free_vars_ctx_snoc_def hΓ ht hty.
     + by apply: on_free_vars_ctx_snoc_def hΓ' _ _; rw -el.
-    + by rw is_open_term_snoc.
-    + by rw is_open_term_snoc.
+    + by rw is_open_term_snoc_shiftnP.
+    + by rw is_open_term_snoc_shiftnP.
   - (* Case *)
     move=> Γ pb indn p p' c c' brs brs' [hpar [hu [hctx [_ ihret]]]] [_ ihc] hbrs Γ' hc hΓ hΓ'
       /= /and5P[hpA hretA hctxA hcA hbrsA] /and5P[hpB hretB hctxB hcB hbrsB].

@@ -16,6 +16,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewPar.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -24,11 +25,6 @@ Section ParConfl.
 Context `{R : rew_rules} {cf : checker_flags}.
 
 (** ** Auxiliary facts *)
-
-Lemma mkApps_tConst_inj kn ui args kn' ui' args' :
-  mkApps (tConst kn ui) args = mkApps (tConst kn' ui') args' ->
-  [/\ kn = kn', ui = ui' & args = args'].
-Proof. by move=> h; have [[-> ->] ->] := mkApps_eq_inj h erefl erefl. Qed.
 
 Lemma All2_prew_refl (Σ : global_env) l : All2 (prew Σ) l l.
 Proof. by apply: All2_refl => x; exact: prew_refl. Qed.

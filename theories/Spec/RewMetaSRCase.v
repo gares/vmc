@@ -32,6 +32,7 @@ From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewTypingInv RewTyp
   RewMeta RewMetaCumul RewMetaSubst RewMetaSubstTyp RewMetaValidity RewMetaProved
   RewMetaCtxConv RewMetaSR RewMetaSpine RewMetaCtxInst RewMetaWfUniv.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 Set Default Goal Selector "!".
 

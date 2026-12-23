@@ -27,6 +27,7 @@ From VMC.Spec Require Import RewRules RewMetaCumulWs EtaDefs EtaBasic EtaConfl E
      EtaPostponeBase EtaPostponeSpine EtaPostponeLift EtaPostponeGen.
 From VMC.Spec Require EtaCRMin EtaCRSim.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -214,15 +215,6 @@ End Par.
 
 (** ** Instances of patterns *)
 
-Lemma lift_mkApps_tConst_inv n k t kn ui l : lift n k t = mkApps (tConst kn ui) l ->
-  ∑ l', (t = mkApps (tConst kn ui) l') × (l = map (lift n k) l').
-Proof.
-  elim/(@rev_ind term): l t => [|a l ih] t /=.
-  - by case: t => //= ? ? [-> ->]; exists [].
-  - rw mkApps_app /=; case: t => //= f a0 [/ih [l' [-> ->]] <-].
-    by exists (l' ++ [a0]); rw mkApps_app map_app.
-Qed.
-
 Lemma rpat_split ps xss l1 l2 : rpat_inst ps xss -> map2 rpat_fill ps xss = l1 ++ l2 ->
   ∑ ps1 ps2 xss1 xss2, [× ps = ps1 ++ ps2, xss = xss1 ++ xss2, rpat_inst ps1 xss1,
     rpat_inst ps2 xss2, map2 rpat_fill ps1 xss1 = l1 & map2 rpat_fill ps2 xss2 = l2].
@@ -245,7 +237,7 @@ Lemma auxh_inst Σ σ t u : auxh Σ t u -> auxh Σ t.[σ] u.[σ].
 Proof.
   move=> [j [r [hj h ->]]]; exists j, r.[up j σ]; split => //.
   - have := rr_inst HR Σ (up j σ) _ _ h.
-    by rw inst_mkApps EtaCRMin.inst_up_lift0 EtaCRMin.map_inst_up_rels.
+    by rw inst_mkApps inst_up_lift0 EtaCRMin.map_inst_up_rels.
   - exact: EtaCRMin.inst_lams.
 Qed.
 
@@ -263,8 +255,8 @@ Lemma aux_head (Σ : global_env) j : rew_env Σ -> forall N r M, 0 < j ->
 Proof.
   move=> henv; elim: j => [|j ih] N r M hj hst hp hs; first lia.
   have [kn [ui [ps [xss [r0 [E er hi _ hall]]]]]] := re_pattern HE Σ _ _ henv hst.
-  have [l0 e0] := EtaCRSim.mkApps_tConst_prefix _ _ _ _ _ E.
-  have [args [eN el0]] := lift_mkApps_tConst_inv _ _ _ _ _ _ e0; subst N l0.
+  have [l0 e0] := mkApps_tConst_prefix _ _ _ _ _ E.
+  have [args [eN el0]] := lift_mkApps_tConst_inv_args _ _ _ _ _ _ e0; subst N l0.
   move: E; rw EtaCRMin.mkApps_lift_rels => /mkApps_eq_inj /(_ erefl erefl) [_ E].
   have [ps1 [ps2 [xss1 [xss2 [eps exs hi1 hi2 E1 E2]]]]] := rpat_split _ _ _ _ hi (esym E).
   subst ps xss.

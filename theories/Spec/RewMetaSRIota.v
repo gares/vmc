@@ -13,6 +13,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduct
   PCUICInductives PCUICContextSubst PCUICContexts PCUICSubstitution PCUICUnivSubst
   PCUICWellScopedCumulativity PCUICConversion PCUICArities PCUICSpine PCUICInductiveInversion
   PCUICSR PCUICValidity PCUICCasesContexts PCUICConvCumInversion.
+From VMC.Util Require Import Pcuic.
 (* Only [PCUICExpandLetsCorrectness.expand_lets_comm] is used; the module
    redeclares hint databases. *)
 Set Warnings "-already-declared-rewrite-hint-db".

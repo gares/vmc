@@ -74,6 +74,7 @@ From VMC.Spec Require Import PrimOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax Translate Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 Local Open Scope sigma_scope.
 
@@ -81,24 +82,6 @@ Lemma rels_add p q : rels (p + q) = map (lift0 q) (rels p) ++ rels q.
 Proof. by elim: p => //= p ->; rw Nat.add_comm. Qed.
 
 (** ** Instantiation of fresh variables *)
-
-Lemma lift0_inst n t : lift0 n t = inst (↑^n) t.
-Proof. by rw lift0_rename rename_inst; apply: inst_ext; apply: ren_shiftk. Qed.
-
-Lemma lift1_inst_shift t : lift0 1 t = inst ↑ t.
-Proof. by rw lift0_inst; apply: inst_ext => i. Qed.
-
-Lemma liftn_inst n σ t : lift0 n (inst σ t) = inst (⇑^n σ) (lift0 n t).
-Proof.
-rw !lift0_inst !inst_assoc; apply: inst_ext => i.
-by rw (shiftn_Upn n σ i).
-Qed.
-
-Lemma lift1_inst σ t : lift0 1 (inst σ t) = inst (⇑ σ) (lift0 1 t).
-Proof. by rw liftn_inst; apply: inst_ext; apply: Upn_1. Qed.
-
-Lemma Upn_lt n σ i : i < n -> (⇑^n σ) i = tRel i.
-Proof. by move=> H; rw -(@up_Upn n σ i) /up; case: Nat.leb_spec => //; lia. Qed.
 
 Lemma Upn_ids n : ⇑^n ids =1 ids.
 Proof.
@@ -112,12 +95,6 @@ Proof. by rw (inst_ext _ _ (Upn_ids n)) subst_ids. Qed.
 Lemma Upn_shift j i : (⇑^j ↑) i = tRel (if j <=? i then S i else i).
 Proof.
 rw -(@up_Upn j ↑ i) /up; case: Nat.leb_spec => H //=.
-cbn; f_equal; lia.
-Qed.
-
-Lemma Upn_shiftk j k i : (⇑^j (↑^k)) i = tRel (if j <=? i then k + i else i).
-Proof.
-rw -(@up_Upn j (↑^k) i) /up; case: Nat.leb_spec => H //=.
 cbn; f_equal; lia.
 Qed.
 
@@ -148,7 +125,7 @@ Qed.
 
 Lemma inst_lift0_consn l σ t : inst (List.rev l ⋅n σ) (lift0 #|l| t) = inst σ t.
 Proof.
-rw lift0_inst inst_assoc; apply: inst_ext.
+rw PCUICInstConv.lift0_inst inst_assoc; apply: inst_ext.
 by apply: subst_consn_shiftn; rw List.length_rev.
 Qed.
 
@@ -670,15 +647,6 @@ by move=> na A _ B IHB t; rw eta_prod_S /=; apply: ll_lam.
 Qed.
 
 (** ** Functions of [n] arguments *)
-
-Lemma subst10_inst_up σ a b : subst10 a (inst (up 1 σ) b) = inst (a ⋅ σ) b.
-Proof.
-have -> : inst (up 1 σ) b = inst (⇑ σ) b.
-  by apply: inst_ext => i; rw (up_Upn i) (Upn_1 σ i).
-rw /subst1 subst_inst inst_assoc; apply: inst_ext => -[|i].
-  by rw /subst_compose /= ?Upn_0 /=; sigma.
-by rw /subst_compose /= ?Upn_0 /=; sigma; rw /subst_compose inst_assoc; sigma.
-Qed.
 
 (** The general form: a function of [n] arguments, instantiated and
     applied to [k] arguments, is a function of [n - k]. *)

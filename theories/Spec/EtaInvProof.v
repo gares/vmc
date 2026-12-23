@@ -33,6 +33,7 @@ From VMC.Spec Require Import ConvEta EtaInv PrimRed RewRules RewTyping RewPrim R
      RewMetaProved RewPar RewParConfl RewCommute RewConfluence RewMetaRed RewMetaInj RewMetaInv
      RewTypingClosed RewMetaSRAll RewEvar EtaDefs EtaBasic EtaConfl EtaDom EtaJoin EtaJoinBack
      EtaPostponeGenFinal.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -41,15 +42,6 @@ Section Proof.
 Context `{R : rew_rules} {cf : checker_flags}.
 
 (** ** The left-hand sides of the auxiliary rules *)
-
-Lemma lift_mkApps_tConst_inv n k t kn ui l :
-  lift n k t = mkApps (tConst kn ui) l -> ∑ l', t = mkApps (tConst kn ui) l'.
-Proof.
-  elim/(@rev_ind term): l t => [|a l ih] t /=.
-  - case: t => //= kn' ui' [-> ->]; by exists [].
-  - rw mkApps_app /=; case: t => //= f x [ef _]; have [l' ->] := ih _ ef.
-    by exists (l' ++ [x]); rw mkApps_app.
-Qed.
 
 Lemma app_lift_tConst_inv t kn ui args :
   tApp (lift0 1 t) (tRel 0) = mkApps (tConst kn ui) args ->
@@ -252,7 +244,7 @@ Lemma xes_vass_irr (Σ : global_env_ext) Γ na A na0 A0 t u :
   xes Σ (Γ ,, vass na A) t u -> xes Σ (Γ ,, vass na0 A0) t u.
 Proof.
   apply: xes_pres_let_bodies.
-  by constructor; [exact: All2_fold_pres_refl'|exact: tt].
+  by constructor; [exact: PCUICRedTypeIrrelevance.pres_let_bodies_ctx_refl|exact: tt].
 Qed.
 
 Lemma xe1_prod_inv (HR : rew_rules_ok R) (HE : rew_rules_eta R) (Σ : global_env_ext) Γ na A B T :
@@ -300,10 +292,6 @@ Proof.
   elim=> [|d d' Γ0 Γ0' _ IH [Eb _]]; constructor => //.
   by rw /pres_let_bodies -Eb; case: (decl_body d).
 Qed.
-
-Lemma is_open_term_length (Γ Γ' : context) t :
-  #|Γ| = #|Γ'| -> is_open_term Γ t -> is_open_term Γ' t.
-Proof. by move=> e; rw !is_open_term_closedn_x e. Qed.
 
 Lemma redx_convηx (HR : rew_rules_ok R) (Σ : global_env_ext) {wfΣ : wf Σ} Γ t u :
   is_closed_context Γ -> is_open_term Γ t -> Σ ;;; Γ |- t ⇝x* u -> Σ ;;; Γ |- t =ηx u.
@@ -480,8 +468,8 @@ Proof.
   have [_ nh2 _] := typing_x_noevar Σ Γ2 h2 _ th2'.
   have [_ oT2 _] := typing_x_closed Σ Γ2 T2 _ hE ht2.
   have hl := esym (ctx_eta_x_length _ _ _ hc).
-  have {}oh2 := is_open_term_length _ _ _ hl oh2.
-  have {}oT2 := is_open_term_length _ _ _ hl oT2.
+  have {}oh2 := is_open_term_length hl oh2.
+  have {}oT2 := is_open_term_length hl oT2.
   have r2' := context_pres_let_bodies_redx Σ Γ2 Γ T2 h2 (ctx_eta_x_pres_sym _ _ _ hc) r2.
   have conv : Σ ;;; Γ |- h1 =ηx h2.
   { apply: (convηx_trans Σ Γ h1 T1 h2 hΓ oT1).
@@ -510,7 +498,7 @@ Proof.
   have [_ oT2 _] := typing_x_closed Σ Γ2 T2 _ hE ht2.
   have [_ nT2 _] := typing_x_noevar Σ Γ2 T2 _ ht2.
   have hl := esym (ctx_eta_x_length _ _ _ hc).
-  have {}oT2 := is_open_term_length _ _ _ hl oT2.
+  have {}oT2 := is_open_term_length hl oT2.
   split.
   - move=> [na1 [A1 [B1 [r1]]]].
     have tp := rsr_subject_reduction SR Σ wfΣ Γ T1 _ _ hE ht1 r1.
@@ -529,7 +517,7 @@ Proof.
     have tp := rsr_subject_reduction SR Σ wfΣ Γ2 T2 _ _ hE ht2 r2.
     have [_ op _] := typing_x_closed Σ Γ2 _ _ hE tp.
     have [_ np _] := typing_x_noevar Σ Γ2 _ _ tp.
-    have {}op := is_open_term_length _ _ _ hl op.
+    have {}op := is_open_term_length hl op.
     have r2' := context_pres_let_bodies_redx Σ Γ2 Γ T2 _ (ctx_eta_x_pres_sym _ _ _ hc) r2.
     have conv : Σ ;;; Γ |- T1 =ηx tProd na2 A2 B2.
     { exact: (convηx_trans Σ Γ T1 T2 _ hΓ oT2 hconv (redx_convηx HR Σ Γ _ _ hΓ oT2 r2')). }

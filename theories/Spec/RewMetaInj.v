@@ -39,6 +39,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewPar RewParConfl RewCommute RewConfluence RewMetaRed.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -48,14 +49,6 @@ Section Inj.
 Context `{R : rew_rules} {cf : checker_flags}.
 Variable (HR : rew_rules_ok R).
 
-
-Lemma open_prod_inv (Γ : context) na A B :
-  is_open_term Γ (tProd na A B) -> is_open_term Γ A × is_open_term (Γ ,, vass na A) B.
-Proof. by rw /= shiftnP_add => /andP[h1 h2]; split. Qed.
-
-Lemma open_mkApps_inv (Γ : context) f args :
-  is_open_term Γ (mkApps f args) -> forallb (is_open_term Γ) args.
-Proof. by rw on_free_vars_mkApps => /andP[]. Qed.
 
 Lemma All2_red_compare_ws (Σ : global_env_ext) {wfΣ : wf Σ} Γ l l1 l2 :
   is_closed_context Γ -> forallb (is_open_term Γ) l -> forallb (is_open_term Γ) l2 ->

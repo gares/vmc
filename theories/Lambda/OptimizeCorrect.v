@@ -24,6 +24,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
 From VMC.Lambda Require Import Syntax Translate Eval Optimize Otr Ctable LiftL OtrInst Denote.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 Local Open Scope sigma_scope.
 From VMC.Spec Require Import ConvEta.
@@ -164,7 +165,7 @@ Qed.
 Lemma lift_otr k t l : otr Σ t l -> otr Σ (lift0 k t) (lift_lam k 0 l).
 Proof.
 move=> H; have Hs : forall i, (fun i => Lrel (k + i)) i = Lrel (if 0 <=? i then k + i else i) by [].
-rw (lift_lam_csubst l k 0 _ Hs) lift0_inst.
+rw (lift_lam_csubst l k 0 _ Hs) PCUICInstConv.lift0_inst.
 apply: csubst_otr_gen H => j i.
 rw (sliftn_lift_spec k 0 _ Hs) Upn_shiftk Nat.add_0_r.
 by case: (j <=? i); apply: o_rel.
@@ -622,9 +623,6 @@ Qed.
     [lambda_of_term] gives code for the term it translates (moved here
     from Denote.v; proved by induction on the size of the term, which
     reaches the bodies of fixpoints). *)
-
-Lemma size_pos t : 0 < size t.
-Proof. by case: t => *; rw /=; lia. Qed.
 
 End Passes.
 

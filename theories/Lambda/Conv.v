@@ -306,6 +306,7 @@ From MetaRocq.PCUIC Require PCUICArities.
 From VMC.Lambda Require Canonical.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
@@ -3162,9 +3163,6 @@ Qed.
     level [k - 1 - i], as [Vmsymtable.slot_for_fv] builds it
     ([val_of_rel (nb_rel env - i)], with 1-based [i]). *)
 Definition rel_env (k : nat) : env := List.rev (fresh 0 k).
-
-Lemma closedn_open (Γ : context) (t : term) : is_open_term Γ t -> closedn #|Γ| t.
-Proof. by rw closedP_on_free_vars (on_free_vars_ext _ _ _ (closedP_shiftnP _)). Qed.
 
 Lemma eval_term Γ t l v :
   otr Σ t l -> eval (rel_env #|Γ|) l v -> wt_in Γ t -> is_open_term Γ t ->

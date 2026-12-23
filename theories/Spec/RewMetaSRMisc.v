@@ -36,6 +36,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewTypingInv RewTypingClosed
   RewMeta RewMetaCumul RewMetaSubst RewMetaSubstTyp RewMetaValidity RewMetaProved
   RewMetaCtxConv RewMetaSR.
+From VMC.Util Require Import Pcuic.
 
 Set Default Goal Selector "!".
 
@@ -197,11 +198,6 @@ Proof.
   exact: simpl_subst_k.
 Qed.
 
-(** A context of [k] assumptions, to state the scoping of a term under
-    [k] substituted variables. *)
-Definition dummy_ctx (k : nat) : context :=
-  repeat (vass {| binder_name := nAnon; binder_relevance := Relevant |} (tSort sProp)) k.
-
 Lemma red_projs_inst Γ ind npars k c c' Z :
   is_closed_context Γ -> is_open_term Γ c -> is_open_term Γ c' ->
   (forall q, red1 Σ Γ (tProj q c) (tProj q c')) ->
@@ -209,21 +205,21 @@ Lemma red_projs_inst Γ ind npars k c c' Z :
   red Σ Γ (subst0 (projs_inst ind npars k c) Z) (subst0 (projs_inst ind npars k c') Z).
 Proof.
   move=> hΓ hc hc' hr hZ.
-  have hD : is_closed_context (Γ ,,, dummy_ctx k).
+  have hD : is_closed_context (Γ ,,, sprop_ctx k).
   { rw on_free_vars_ctx_app hΓ /=.
     elim: k {hZ} => [|k ih] //=.
-    by rw /dummy_ctx /= -/(dummy_ctx k) on_free_vars_ctx_snoc ih. }
-  have hlen : #|dummy_ctx k| = k by rw /dummy_ctx repeat_length.
-  have hs : untyped_subslet Γ (projs_inst ind npars k c) (dummy_ctx k).
+    by rw /sprop_ctx /= -/(sprop_ctx k) on_free_vars_ctx_snoc ih. }
+  have hlen : #|sprop_ctx k| = k by rw /sprop_ctx repeat_length.
+  have hs : untyped_subslet Γ (projs_inst ind npars k c) (sprop_ctx k).
   { clear hD hlen hZ.
     by elim: k => [|k ih] /=; [exact: untyped_emptyslet|exact: untyped_cons_let_ass]. }
   have hr' : red_terms Σ Γ (projs_inst ind npars k c) (projs_inst ind npars k c').
   { clear hD hlen hZ hs.
     elim: k => [|k ih] /=; constructor => //.
     by split => //=; exact: red1_red (hr _). }
-  have hZ' : is_open_term (Γ ,,, dummy_ctx k) Z by move: hZ; rw length_app hlen Nat.add_comm.
+  have hZ' : is_open_term (Γ ,,, sprop_ctx k) Z by move: hZ; rw length_app hlen Nat.add_comm.
   exact: (PCUICWellScopedCumulativity.clrel_rel
-    (closed_red_red_subst0 (Γ := Γ) (Δ := dummy_ctx k) hD hr' hs hZ')).
+    (closed_red_red_subst0 (Γ := Γ) (Δ := sprop_ctx k) hD hr' hs hZ')).
 Qed.
 
 (** The type of a projection, with the projected term changed into
@@ -263,8 +259,8 @@ Proof.
     apply: closedn_subst; first exact: closedn_extended_subst.
     rw extended_subst_length.
     apply: (closed_upwards _ cl1); lia. }
-  have hlk : #|dummy_ctx k| = k by rw /dummy_ctx repeat_length.
-  have := @on_free_vars_subst Γ (dummy_ctx k) (List.rev args) _ _ _.
+  have hlk : #|sprop_ctx k| = k by rw /sprop_ctx repeat_length.
+  have := @on_free_vars_subst Γ (sprop_ctx k) (List.rev args) _ _ _.
   rw hlk; apply; first by rw forallb_rev.
   rw List.length_rev hlen hnp.
   have := closedn_on_free_vars (P := shiftnP #|Γ| xpred0) cl2.

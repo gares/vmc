@@ -23,12 +23,13 @@
       [branches_block]); its value is [typed_at] ([Conv.branch_side]).
     - [sw_typed_weaken]: [sw_typed] survives going under binders, by
       MetaRocq's weakening with [j] assumptions of type [Prop] and the
-      lifting of the substitution ([ConvLift.lift_subst_pred],
+      lifting of the substitution ([lift_subst_pred],
       [lift_subst_brs]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICCasesContexts PCUICWeakeningTyp
@@ -76,24 +77,12 @@ Proof. by rw /branch_arg; case: (ar =? 0) => //=; exact: swok_fresh. Qed.
 
 (** ** Contexts *)
 
-(** [n] assumptions of type [Prop]. *)
-Definition sprop_ctx (n : nat) : context :=
-  repeat (vass (mkBindAnn nAnon Relevant) (tSort sProp)) n.
-
-Lemma sprop_ctx_length n : #|sprop_ctx n| = n.
-Proof. exact: repeat_length. Qed.
-
 Lemma ctx_lb_refl Γ : ctx_lb Γ Γ.
 Proof. by constructor; elim: Γ => [|d Γ IH]; constructor => //; reflexivity. Qed.
 
 Lemma wt_in_of {cf : checker_flags} (Σ : global_env_ext) Γ t :
   welltyped_x Σ Γ t -> wt_in Σ Γ t.
 Proof. by move=> H; exists Γ; split => //; exact: ctx_lb_refl. Qed.
-
-Lemma lift_tCase j ci p c brs :
-  lift0 j (tCase ci p c brs) =
-  tCase ci (map_predicate_k id (lift j) 0 p) (lift0 j c) (map_branches_k (lift j) id 0 brs).
-Proof. by []. Qed.
 
 Section Switch.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).

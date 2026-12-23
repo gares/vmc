@@ -24,6 +24,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import ConvEta RewRules RewParConfl RewMetaCumulWs EtaDefs EtaBasic EtaPattern
      EtaCommuteStr EtaCommute EtaDom EtaCRMin.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -52,15 +53,6 @@ Proof.
   have e : (lift0 1 (mkApps (tConst kn ui) pre)).[subst_fn [b]] = mkApps (tConst kn ui) pre.
   { rw -(inst_ext _ _ (PCUICInstConv.up_0 _)) -subst_inst_aux; exact: simpl_subst_k. }
   by rw e /up Nat.leb_refl Nat.sub_diag /= lift0_rename.
-Qed.
-
-Lemma mkApps_tConst_prefix f l kn ui args :
-  mkApps f l = mkApps (tConst kn ui) args -> ∑ l0, f = mkApps (tConst kn ui) l0.
-Proof.
-  elim/(@rev_ind term): l f args => [|a l ih] f args /=; first by move=> ->; exists args.
-  rw mkApps_app /=.
-  elim/(@rev_ind term): args => [|a' args' _] //=; rw mkApps_app /= => -[e _].
-  exact: ih e.
 Qed.
 
 Lemma erase_dom_zipc x y π :

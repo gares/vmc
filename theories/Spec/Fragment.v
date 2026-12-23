@@ -116,13 +116,6 @@ Proof.
   by rw IH /= andbA.
 Qed.
 
-Lemma test_context_app (p : term -> bool) Γ Δ :
-  test_context p (Γ ,,, Δ) = test_context p Γ && test_context p Δ.
-Proof.
-  elim: Δ => [|d Δ IH] /=; first by rw andbT.
-  by rw IH andbA.
-Qed.
-
 Lemma test_context_nth_error (p : term -> bool) Γ n d :
   test_context p Γ -> nth_error Γ n = Some d -> test_decl p d.
 Proof.
