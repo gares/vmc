@@ -629,7 +629,7 @@ Lemma int_app_typed_false Γ i a ts T :
 Proof.
 move=> Ht.
 have [A [HP hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Ht.
-have [na [B [C Hc]]] := typing_spine_cons_prod Σ _ _ _ _ _ hsp.
+have [na [B [C Hc]]] := spine_cons_inv Σ _ _ _ _ _ hsp.
 have [prim_ty [cdecl [_ _ Hdecl Hinv _ Hcum]]] := rmb_inversion_Prim MB Σ (wfΣ := wfΣ) _ _ _ HPT HP.
 have Hc2 := rmb_ws_trans_typed MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT HP Hcum Hc.
 have [na' [A' [B' [Hr _ _ _]]]] := rmb_Prod_r_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT Hc2.

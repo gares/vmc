@@ -45,10 +45,6 @@ Section CanonicalForms.
 Context `{R : rew_rules} {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context {MB : rew_meta R} (HE : rew_env Σ).
 
-Lemma typing_spine_cons_prod Γ ty a l T :
-  typing_spine_x Σ Γ ty (a :: l) T -> ∑ na A B, ws_cumul_pb_x Cumul Σ Γ ty (tProd na A B).
-Proof. by move=> h; inversion h; do 3 eexists; eassumption. Qed.
-
 Lemma typing_spine_over_prod Γ Δ C args T :
   typing_spine_x Σ Γ (it_mkProd_or_LetIn Δ C) args T ->
   context_assumptions Δ < #|args| ->
@@ -61,7 +57,7 @@ have Hl : #|firstn (context_assumptions Δ) args| = context_assumptions Δ.
 have [sub hsp'] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hl hsp.
 move: hsp'; case E: (skipn _ args) => [|a rest] hsp'.
 - by move: (f_equal (@length _) E); rw length_skipn /=; lia.
-- have [na [A [B Hc]]] := typing_spine_cons_prod _ _ _ _ _ hsp'.
+- have [na [A [B Hc]]] := spine_cons_inv Σ _ _ _ _ _ hsp'.
   by exists sub, na, A, B.
 Qed.
 
@@ -95,10 +91,6 @@ eexists _, _; split; first exact: hsp.
 by len; rw (cstr_args_length onc) (onNpars onmind) Nat.add_comm.
 Qed.
 
-Lemma typing_spine_nil_cumul Γ ty T :
-  typing_spine_x Σ Γ ty [] T -> ws_cumul_pb_x Cumul Σ Γ ty T.
-Proof. by move=> h; inversion h. Qed.
-
 Lemma ctor_full_type_ind Γ ind c u args mib oib cdecl tag T :
   ctor_info Σ ind c mib oib cdecl tag ->
   #|args| = ind_npars mib + cstr_arity cdecl ->
@@ -109,7 +101,7 @@ move=> Hc Hlen Ht.
 have [Δ [X [hsp HΔ]]] := ctor_spine _ _ _ _ _ _ _ _ _ _ Hc Ht.
 have Hl : #|args| = context_assumptions Δ by rw HΔ.
 rw -(app_nil_r args) in hsp.
-have [sub /typing_spine_nil_cumul] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hl hsp.
+have [sub /spine_nil_inv] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hl hsp.
 rw subst_mkApps /= => Hcum.
 have [u' [l' [Hr _ _]]] := rmb_Ind_l_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hcum.
 by exists u', l'; constructor.
@@ -132,7 +124,7 @@ Proof.
 move=> Ht.
 have [A0 [HP hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HE Ht.
 have [s1 [s2 [_ _ Hs]]] := rmb_inversion_Prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ HE HP.
-have [na' [A' [B' Hc]]] := typing_spine_cons_prod _ _ _ _ _ hsp.
+have [na' [A' [B' Hc]]] := spine_cons_inv Σ _ _ _ _ _ hsp.
 exact: (rmb_sort_prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE
   (rmb_ws_trans_typed MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE HP Hs Hc)).
 Qed.
@@ -143,7 +135,7 @@ Proof.
 move=> Ht.
 have [A0 [HP hsp]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HE Ht.
 have [_ _ Hs] := rmb_inversion_Sort MB Σ (wfΣ := wfΣ) _ _ _ HE HP.
-have [na' [A' [B' Hc]]] := typing_spine_cons_prod _ _ _ _ _ hsp.
+have [na' [A' [B' Hc]]] := spine_cons_inv Σ _ _ _ _ _ hsp.
 exact: (rmb_sort_prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE
   (rmb_ws_trans_typed MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE HP Hs Hc)).
 Qed.

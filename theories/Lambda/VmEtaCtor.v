@@ -66,10 +66,6 @@ Qed.
 
 Local Abbreviation HE := (prim_env HPT).
 
-Lemma typing_spine_x_nil_cumul Γ ty T :
-  typing_spine_x Σ Γ ty [] T -> ws_cumul_pb_x Cumul Σ Γ ty T.
-Proof. by move=> h; inversion h. Qed.
-
 (** The type of a fully applied constructor reduces to its inductive type
     applied to arguments that start with (convertible) parameters. *)
 Lemma ctor_type_ind Γ i c u args T mib oib cd :
@@ -101,7 +97,7 @@ set Δ := subst_context _ 0 _ in hsp.
 have Hca : #|args| = context_assumptions Δ.
 { by rw /Δ; len; rw Hlen (cstr_args_length onc) (onNpars onmind) Nat.add_comm. }
 rw -(app_nil_r args) in hsp.
-have [sub /typing_spine_x_nil_cumul] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hca hsp.
+have [sub /spine_nil_inv] := rmb_typing_spine_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hca hsp.
 rw subst_mkApps /= => Hc.
 have [u' [l' [Hr _ _]]] := rmb_Ind_l_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HE Hc.
 exists u', l'; split => //.
