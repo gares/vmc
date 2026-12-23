@@ -237,7 +237,7 @@ Lemma auxh_inst Σ σ t u : auxh Σ t u -> auxh Σ t.[σ] u.[σ].
 Proof.
   move=> [j [r [hj h ->]]]; exists j, r.[up j σ]; split => //.
   - have := rr_inst HR Σ (up j σ) _ _ h.
-    by rw inst_mkApps inst_up_lift0 EtaCRMin.map_inst_up_rels.
+    by rw inst_mkApps inst_up_lift0 ConvEta.map_inst_up_rels.
   - exact: EtaCRMin.inst_lams.
 Qed.
 

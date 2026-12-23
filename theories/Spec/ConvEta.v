@@ -95,8 +95,10 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
      PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec
-     PCUICWellScopedCumulativity PCUICConversion PCUICPosition.
+     PCUICWellScopedCumulativity PCUICConversion PCUICPosition PCUICInduction
+     PCUICSigmaCalculus.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 
 Set Default Goal Selector "!".
 
@@ -154,6 +156,99 @@ Fixpoint rels (k : nat) : list term :=
 
 Lemma length_rels k : #|rels k| = k.
 Proof. by elim: k => //= k ->. Qed.
+
+Section Rels.
+Local Open Scope sigma_scope.
+
+Lemma rels_add p q : rels (p + q) = map (lift0 q) (rels p) ++ rels q.
+Proof. by elim: p => //= p ->; rw Nat.add_comm. Qed.
+
+Lemma in_rels k x : In x (rels k) -> exists i, x = tRel i /\ i < k.
+Proof. elim: k => //= k ih [<-|/ih [i [-> h]]]; [exists k|exists i]; split => //; lia. Qed.
+
+Lemma list_size_rels d : list_size PCUICSize.size (rels d) = d + d.
+Proof. by elim: d => //= d ->; lia. Qed.
+
+Lemma nth_error_rev_rels j i : i < j -> nth_error (List.rev (rels j)) i = Some (tRel i).
+Proof.
+  elim: j i => [|j IH] i Hi /=; first lia.
+  case: (Nat.lt_ge_cases i j) => H.
+  - by rw nth_error_app1 ?List.length_rev ?length_rels // IH.
+  - have -> : i = j by lia.
+    by rw nth_error_app2 List.length_rev length_rels // Nat.sub_diag.
+Qed.
+
+Lemma map_lift_rels n k r : r <= k -> map (lift n k) (rels r) = rels r.
+Proof.
+elim: r => //= r IH H; rw (IH ltac:(lia)).
+by case: Nat.leb_spec => //; lia.
+Qed.
+
+Lemma subst_rels_ge s k n : n <= k -> map (subst s k) (rels n) = rels n.
+Proof.
+elim: n => //= n IH Hn; rw IH; first lia.
+by case: (Nat.leb_spec k n) => //; lia.
+Qed.
+
+Lemma subst_rels ts σ : map (subst (List.rev ts ++ σ) 0) (rels #|ts|) = ts.
+Proof.
+  elim: ts σ => //= t ts IH σ.
+  rw -app_assoc IH /= Nat.sub_0_r nth_error_app2; first by rw List.length_rev.
+  rw List.length_rev Nat.sub_diag /=.
+  by rw lift0_p.
+Qed.
+
+Lemma subst_ids_lift j k t : subst (List.rev (rels j)) k (lift j (k + j) t) = t.
+Proof.
+  induction t in k |- * using term_forall_list_ind; simpl; eauto;
+    try (f_equal; rewrite -> ?map_map_compose, ?compose_on_snd, ?compose_map_def,
+                  ?length_map, ?Nat.add_assoc, ?map_predicate_map_predicate; solve_all).
+  case: (Nat.leb_spec (k + j) n) => H1.
+  - rw (_ : (k <=? j + n) = true); first by apply/Nat.leb_spec0; lia.
+    rw (proj2 (nth_error_None _ _)); first by rw List.length_rev length_rels; lia.
+    by rw List.length_rev length_rels; congr tRel; lia.
+  - case: (Nat.leb_spec k n) => H2 //.
+    rw nth_error_rev_rels; first lia.
+    by rw /=; congr tRel; lia.
+Qed.
+
+Lemma map_subst_instance_rels u k : map (subst_instance u) (rels k) = rels k.
+Proof. by elim: k => //= k ->. Qed.
+
+Lemma on_free_vars_rels P k : forallb (on_free_vars (shiftnP k P)) (rels k).
+Proof.
+  apply/forallb_forall => x /in_rels [i [-> h]] /=; rw /shiftnP.
+  by case: (Nat.ltb_spec i k) => //; lia.
+Qed.
+
+Lemma inst_rels n σ : map (inst (⇑^n σ)) (rels n) = rels n.
+Proof.
+suff H : forall k, k <= n -> map (inst (⇑^n σ)) (rels k) = rels k by apply: H.
+elim=> [|k IH] Hk //=.
+rw IH; first lia.
+by rw Upn_lt //; lia.
+Qed.
+
+Lemma map_inst_up_rels k σ : map (inst (up k σ)) (rels k) = rels k.
+Proof.
+  rw -{2}(map_id (rels k)); apply: map_ext_in => x /in_rels [i [-> h]] /=.
+  exact: up_lt.
+Qed.
+
+Lemma inst_rels_consn l σ : map (inst (List.rev l ⋅n σ)) (rels #|l|) = l.
+Proof.
+elim: l σ => //= x l IH σ.
+have E t : inst ((List.rev l ++ [x]) ⋅n σ) t = inst (List.rev l ⋅n (x ⋅ σ)) t.
+{ apply: inst_ext => i; rw (subst_consn_app i) /subst_consn.
+  case: (nth_error _ _) => //; case: (_ - _) => [|k] //=.
+  by case: k => [|k] /=. }
+have -> : map (inst ((List.rev l ++ [x]) ⋅n σ)) (rels #|l|) = l.
+{ rw -[RHS](IH (x ⋅ σ)); apply: map_ext => t; exact: E. }
+rw (subst_consn_app #|l|) subst_consn_ge List.length_rev // Nat.sub_diag.
+by rw /subst_consn.
+Qed.
+
+End Rels.
 
 Section ConvSpecEta.
 Context {cf : checker_flags} (Σ : global_env_ext).

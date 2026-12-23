@@ -278,15 +278,6 @@ Proof. by elim: k => //= k ->. Qed.
 Lemma map_erase_rels k : map erase_dom (rels k) = rels k.
 Proof. by elim: k => //= k ->. Qed.
 
-Lemma in_rels k x : In x (rels k) -> exists i, x = tRel i /\ i < k.
-Proof. elim: k => //= k ih [<-|/ih [i [-> h]]]; [exists k|exists i]; split => //; lia. Qed.
-
-Lemma map_inst_up_rels k σ : map (inst (up k σ)) (rels k) = rels k.
-Proof.
-  rw -{2}(map_id (rels k)); apply: map_ext_in => x /in_rels [i [-> h]] /=.
-  exact: up_lt.
-Qed.
-
 Lemma inst_lams k σ t : inst σ (lams k t) = lams k (inst (up k σ) t).
 Proof.
   elim: k σ => [|k ih] σ /=.
@@ -297,9 +288,6 @@ Qed.
 
 Lemma subst_instance_lams u k t : subst_instance u (lams k t) = lams k (subst_instance u t).
 Proof. by elim: k => //= k ih; rw -ih. Qed.
-
-Lemma map_subst_instance_rels u k : map (subst_instance u) (rels k) = rels k.
-Proof. by elim: k => //= k ->. Qed.
 
 Lemma erase_evars_lams k t : erase_evars (lams k t) = lams k (erase_evars t).
 Proof. by elim: k => //= k ->. Qed.
@@ -320,12 +308,6 @@ Proof.
   - by move: h; rw shiftnP0.
   - apply: ih; move: h; apply: on_free_vars_impl => i.
     by rw shiftnP_add Nat.add_1_r.
-Qed.
-
-Lemma on_free_vars_rels P k : forallb (on_free_vars (shiftnP k P)) (rels k).
-Proof.
-  apply/forallb_forall => x /in_rels [i [-> h]] /=; rw /shiftnP.
-  by case: (Nat.ltb_spec i k) => //; lia.
 Qed.
 
 Lemma mkApps_lift_rels k kn ui args :
