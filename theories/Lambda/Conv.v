@@ -1087,7 +1087,7 @@ Proof.
   move: Hok; rw ok_split => /andP [Hc Hl].
   rw /ok (eval_levels k _ _ _ He Hl) andbT -(codeok_ren (fun l => k - S l)).
   apply: (eval_codeok _ _ _ (ccode_closed Σ wfΣ Hcc)
-    ((eval_wt_ar_inst_all Σ wfΣ Γ' Hcc Hmk HPT).1 _ _ _ He' ι s σ El Hρ (iswelltyped_x HT))).
+    ((eval_wt_ar_inst_all Σ wfΣ Γ' Hcc Hmk HPT).1 _ _ _ He' ι s σ El Hρ Hic' (iswelltyped_x HT))).
   - rw forallb_map; apply: forallb_impl_Forall Hc.
     by apply/Forall_forall => x _; rw /reindex codeok_ren.
   - by rw length_map.
