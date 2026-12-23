@@ -536,23 +536,25 @@ Qed.
     the instructions, as [Vmemitcodes.emit] does, without building the list
     of the items. [emit1] mirrors [emit_rev] case by case, but instead of
     consing items it advances the state of the assembly directly: the
-    position [pos], the words [ws] (newest first), the array [lab] of the
-    positions of the labels (as [label_arr_tr]), the relocation table [rt]
-    and the positions of the slots [sl] (as [assemble_tr]). The state is
-    passed as separate arguments, so that the extracted code allocates
-    nothing per word but the cons of the word. A reference to a label is
-    emitted as 0 and recorded in the list of patches [ps] (its position,
-    the label and its [back]), as [Vmemitcodes.out_label_with_orig] records
-    the references to labels not defined yet; [finish] then writes the
-    offsets while it reverses the words. The array of the labels has one
-    cell per label up to the largest [Klabel] of the code
-    ([max_label_code]); if that is more than [PArray.max_length],
-    [to_memory_one] falls back to [to_memory_tr]. *)
+    position [pos], the words [ws] (newest first), the definitions of the
+    labels [ds] (newest first), the relocation table [rt] and the positions
+    of the slots [sl] (as [assemble_tr]). The state is passed as separate
+    arguments, so that the extracted code allocates nothing per word but
+    the cons of the word. A reference to a label is emitted as 0 and
+    recorded in the list of patches [ps] (its position, the label and its
+    [back]), as [Vmemitcodes.out_label_with_orig] records the references to
+    labels not defined yet. After the pass, the definitions fill an array
+    of the positions of the labels (as [label_arr_tr]), with one cell per
+    label up to the largest one defined, and [finish] writes the offsets
+    while it reverses the words. If there are more labels than
+    [PArray.max_length], [to_memory_one] falls back to [to_memory_tr]. *)
 
 (** A patch: the position of a reference, its label and its [back] (one
     OCaml block, where a triple would be two). *)
 Record patch := mk_patch { p_pos : Z; p_label : label; p_back : Z }.
-Definition estate : Type := Z * list Z * PArray.array Z * list patch * rtable * list Z.
+(** A definition of a label, at a position. *)
+Record ldef := mk_ldef { d_label : label; d_pos : Z }.
+Definition estate : Type := Z * list Z * list ldef * list patch * rtable * list Z.
 
 (** [label_arr_tr]'s update for [Ldef l] at [pos]. *)
 Definition set_label (lab : PArray.array Z) (l : label) (pos : Z) : PArray.array Z :=
@@ -569,130 +571,139 @@ Fixpoint put_table (lbls : list label) (k : nat) (pos : Z) (ws : list Z) (ps : l
   end.
 
 Fixpoint emit1 (fuel : nat) (insns : bytecodes) (pos : Z) (ws : list Z)
-    (lab : PArray.array Z) (ps : list patch) (rt : rtable) (sl : list Z) : estate :=
+    (ds : list ldef) (ps : list patch) (rt : rtable) (sl : list Z) : estate :=
   match fuel with
-  | O => (pos, ws, lab, ps, rt, sl)
+  | O => (pos, ws, ds, ps, rt, sl)
   | S fuel =>
   match insns with
-  | [] => (pos, ws, lab, ps, rt, sl)
+  | [] => (pos, ws, ds, ps, rt, sl)
   | Kpush :: Kacc n :: c =>
       let '(nb, c') := push_acc_chain n c 1 in
       if (3 <=? nb)%nat || ((2 <=? nb)%nat && (7 <? n)%nat) then
-        emit1 fuel c' (pos + 3) (Z.of_nat (nb) :: Z.of_nat (n) :: (op PUSHACCMANY) :: ws) lab (ps) rt (sl)
-      else if (n =? 0)%nat then emit1 fuel c (pos + 1) ((op PUSH) :: ws) lab (ps) rt (sl)
-      else if (n <? 8)%nat then emit1 fuel c (pos + 1) ((op PUSHACC1 + Z.of_nat n - 1) :: ws) lab (ps) rt (sl)
-      else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PUSHACC) :: ws) lab (ps) rt (sl)
+        emit1 fuel c' (pos + 3) (Z.of_nat (nb) :: Z.of_nat (n) :: (op PUSHACCMANY) :: ws) ds (ps) rt (sl)
+      else if (n =? 0)%nat then emit1 fuel c (pos + 1) ((op PUSH) :: ws) ds (ps) rt (sl)
+      else if (n <? 8)%nat then emit1 fuel c (pos + 1) ((op PUSHACC1 + Z.of_nat n - 1) :: ws) ds (ps) rt (sl)
+      else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PUSHACC) :: ws) ds (ps) rt (sl)
   | Kpush :: Kenvacc n :: c =>
       let '(nb, c') := push_envacc_chain n c 1 in
       if (3 <=? nb)%nat || ((2 <=? nb)%nat && (3 <? n)%nat) then
-        emit1 fuel c' (pos + 3) (Z.of_nat (nb) :: Z.of_nat (n + 1 - nb) :: (op PUSHENVACCMANY) :: ws) lab (ps) rt (sl)
-      else if (n <=? 3)%nat then emit1 fuel c (pos + 1) ((op PUSHENVACC0 + Z.of_nat n) :: ws) lab (ps) rt (sl)
-      else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PUSHENVACC) :: ws) lab (ps) rt (sl)
+        emit1 fuel c' (pos + 3) (Z.of_nat (nb) :: Z.of_nat (n + 1 - nb) :: (op PUSHENVACCMANY) :: ws) ds (ps) rt (sl)
+      else if (n <=? 3)%nat then emit1 fuel c (pos + 1) ((op PUSHENVACC0 + Z.of_nat n) :: ws) ds (ps) rt (sl)
+      else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PUSHENVACC) :: ws) ds (ps) rt (sl)
   | Kpush :: Koffsetclosure ofs :: c =>
-      if (ofs <=? 1)%nat then emit1 fuel c (pos + 1) ((op PUSHOFFSETCLOSURE0 + Z.of_nat ofs) :: ws) lab (ps) rt (sl)
-      else emit1 fuel c (pos + 2) (Z.of_nat (ofs) :: (op PUSHOFFSETCLOSURE) :: ws) lab (ps) rt (sl)
+      if (ofs <=? 1)%nat then emit1 fuel c (pos + 1) ((op PUSHOFFSETCLOSURE0 + Z.of_nat ofs) :: ws) ds (ps) rt (sl)
+      else emit1 fuel c (pos + 2) (Z.of_nat (ofs) :: (op PUSHOFFSETCLOSURE) :: ws) ds (ps) rt (sl)
   | Kpush :: Kgetglobal kn :: c =>
-      let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op PUSHGETGLOBAL) :: ws) lab (ps) rt1 ((pos + 1) :: sl)
+      let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op PUSHGETGLOBAL) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
   | Kpush :: Kconst cst :: c =>
       match cst with
       | Const_b0 i =>
           if is_immed i then
-            if (i <=? 3)%nat then emit1 fuel c (pos + 1) ((op PUSHCONST0 + Z.of_nat i) :: ws) lab (ps) rt (sl)
-            else emit1 fuel c (pos + 2) (Z.of_nat (i) :: (op PUSHCONSTINT) :: ws) lab (ps) rt (sl)
-          else let '(id, rt1) := rt_enter (Reloc_const (Const_b0 i)) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op PUSHGETGLOBAL) :: ws) lab (ps) rt1 ((pos + 1) :: sl)
-      | _ => let '(id, rt1) := rt_enter (Reloc_const cst) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op PUSHGETGLOBAL) :: ws) lab (ps) rt1 ((pos + 1) :: sl)
+            if (i <=? 3)%nat then emit1 fuel c (pos + 1) ((op PUSHCONST0 + Z.of_nat i) :: ws) ds (ps) rt (sl)
+            else emit1 fuel c (pos + 2) (Z.of_nat (i) :: (op PUSHCONSTINT) :: ws) ds (ps) rt (sl)
+          else let '(id, rt1) := rt_enter (Reloc_const (Const_b0 i)) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op PUSHGETGLOBAL) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
+      | _ => let '(id, rt1) := rt_enter (Reloc_const cst) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op PUSHGETGLOBAL) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
       end
   | Kpushfields 1 :: c =>
-      if is_accu_dead c then emit1 fuel (Kpush :: c) (pos + 1) ((op GETFIELD0) :: ws) lab (ps) rt (sl)
-      else emit1 fuel c (pos + 2) (Z.of_nat (1) :: (op PUSHFIELDS) :: ws) lab (ps) rt (sl)
+      if is_accu_dead c then emit1 fuel (Kpush :: c) (pos + 1) ((op GETFIELD0) :: ws) ds (ps) rt (sl)
+      else emit1 fuel c (pos + 2) (Z.of_nat (1) :: (op PUSHFIELDS) :: ws) ds (ps) rt (sl)
   | Kpop n :: Kjump :: c =>
-      emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op RETURN) :: ws) lab (ps) rt (sl)
+      emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op RETURN) :: ws) ds (ps) rt (sl)
   | i :: c =>
       match i with
       | Klabel lbl =>
-          emit1 fuel c pos ws (set_label lab lbl pos) ps rt sl
+          emit1 fuel c pos ws (mk_ldef lbl pos :: ds) ps rt sl
       | Kacc n =>
-          (if (n <? 8)%nat then emit1 fuel c (pos + 1) ((op ACC0 + Z.of_nat n) :: ws) lab (ps) rt (sl) else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op ACC) :: ws) lab (ps) rt (sl))
+          (if (n <? 8)%nat then emit1 fuel c (pos + 1) ((op ACC0 + Z.of_nat n) :: ws) ds (ps) rt (sl) else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op ACC) :: ws) ds (ps) rt (sl))
       | Kenvacc n =>
-          (if (n <=? 3)%nat then emit1 fuel c (pos + 1) ((op ENVACC0 + Z.of_nat n) :: ws) lab (ps) rt (sl) else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op ENVACC) :: ws) lab (ps) rt (sl))
+          (if (n <=? 3)%nat then emit1 fuel c (pos + 1) ((op ENVACC0 + Z.of_nat n) :: ws) ds (ps) rt (sl) else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op ENVACC) :: ws) ds (ps) rt (sl))
       | Koffsetclosure ofs =>
-          (if (ofs <=? 1)%nat then emit1 fuel c (pos + 1) ((op OFFSETCLOSURE0 + Z.of_nat ofs) :: ws) lab (ps) rt (sl) else emit1 fuel c (pos + 2) (Z.of_nat (ofs) :: (op OFFSETCLOSURE) :: ws) lab (ps) rt (sl))
+          (if (ofs <=? 1)%nat then emit1 fuel c (pos + 1) ((op OFFSETCLOSURE0 + Z.of_nat ofs) :: ws) ds (ps) rt (sl) else emit1 fuel c (pos + 2) (Z.of_nat (ofs) :: (op OFFSETCLOSURE) :: ws) ds (ps) rt (sl))
       | Kpush =>
-          emit1 fuel c (pos + 1) ((op PUSH) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 1) ((op PUSH) :: ws) ds (ps) rt (sl)
       | Kpop n =>
-          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op POP) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op POP) :: ws) ds (ps) rt (sl)
       | Kpush_retaddr lbl =>
-          emit1 fuel c (pos + 2) (0 :: (op PUSH_RETADDR) :: ws) lab (mk_patch (pos + 1) lbl 0 :: ps) rt (sl)
+          emit1 fuel c (pos + 2) (0 :: (op PUSH_RETADDR) :: ws) ds (mk_patch (pos + 1) lbl 0 :: ps) rt (sl)
       | Kshort_apply n =>
-          emit1 fuel c (pos + 1) ((op APPLY1 + Z.of_nat n - 1) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 1) ((op APPLY1 + Z.of_nat n - 1) :: ws) ds (ps) rt (sl)
       | Kapply n =>
-          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op APPLY) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op APPLY) :: ws) ds (ps) rt (sl)
       | Kappterm n sz =>
-          (if (n <? 4)%nat then emit1 fuel c (pos + 2) (Z.of_nat (sz) :: (op APPTERM1 + Z.of_nat n - 1) :: ws) lab (ps) rt (sl) else emit1 fuel c (pos + 3) (Z.of_nat (sz) :: Z.of_nat (n) :: (op APPTERM) :: ws) lab (ps) rt (sl))
+          (if (n <? 4)%nat then emit1 fuel c (pos + 2) (Z.of_nat (sz) :: (op APPTERM1 + Z.of_nat n - 1) :: ws) ds (ps) rt (sl) else emit1 fuel c (pos + 3) (Z.of_nat (sz) :: Z.of_nat (n) :: (op APPTERM) :: ws) ds (ps) rt (sl))
       | Kreturn n =>
-          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op RETURN) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op RETURN) :: ws) ds (ps) rt (sl)
       | Kjump =>
-          emit1 fuel c (pos + 2) ((0) :: (op RETURN) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) ((0) :: (op RETURN) :: ws) ds (ps) rt (sl)
       | Krestart =>
-          emit1 fuel c (pos + 1) ((op RESTART) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 1) ((op RESTART) :: ws) ds (ps) rt (sl)
       | Kgrab n =>
-          emit1 fuel c (pos + 2) ((n) :: (op GRAB) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) ((n) :: (op GRAB) :: ws) ds (ps) rt (sl)
       | Kgrabrec rec_arg =>
-          emit1 fuel c (pos + 2) (Z.of_nat (rec_arg) :: (op GRABREC) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) (Z.of_nat (rec_arg) :: (op GRABREC) :: ws) ds (ps) rt (sl)
       | Kclosure lbl n =>
-          emit1 fuel c (pos + 3) (0 :: Z.of_nat (n) :: (op CLOSURE) :: ws) lab (mk_patch (pos + 2) lbl 0 :: ps) rt (sl)
+          emit1 fuel c (pos + 3) (0 :: Z.of_nat (n) :: (op CLOSURE) :: ws) ds (mk_patch (pos + 2) lbl 0 :: ps) rt (sl)
       | Kclosurerec nfv init lbl_types lbl_bodies =>
-          let '(pos1, ws1, ps1) := put_table lbl_types 0 (pos + 4) (Z.of_nat (init) :: Z.of_nat (nfv) :: Z.of_nat (#|lbl_bodies|) :: (op CLOSUREREC) :: ws) (ps) in let '(pos2, ws2, ps2) := put_table lbl_bodies 0 pos1 ws1 ps1 in emit1 fuel c pos2 ws2 lab ps2 rt (sl)
+          let '(pos1, ws1, ps1) := put_table lbl_types 0 (pos + 4) (Z.of_nat (init) :: Z.of_nat (nfv) :: Z.of_nat (#|lbl_bodies|) :: (op CLOSUREREC) :: ws) (ps) in let '(pos2, ws2, ps2) := put_table lbl_bodies 0 pos1 ws1 ps1 in emit1 fuel c pos2 ws2 ds ps2 rt (sl)
       | Kclosurecofix nfv init lbl_types lbl_bodies =>
-          let '(pos1, ws1, ps1) := put_table lbl_types 0 (pos + 4) (Z.of_nat (init) :: Z.of_nat (nfv) :: Z.of_nat (#|lbl_bodies|) :: (op CLOSURECOFIX) :: ws) (ps) in let '(pos2, ws2, ps2) := put_table lbl_bodies 0 pos1 ws1 ps1 in emit1 fuel c pos2 ws2 lab ps2 rt (sl)
+          let '(pos1, ws1, ps1) := put_table lbl_types 0 (pos + 4) (Z.of_nat (init) :: Z.of_nat (nfv) :: Z.of_nat (#|lbl_bodies|) :: (op CLOSURECOFIX) :: ws) (ps) in let '(pos2, ws2, ps2) := put_table lbl_bodies 0 pos1 ws1 ps1 in emit1 fuel c pos2 ws2 ds ps2 rt (sl)
       | Kconst cst =>
           match cst with
           | Const_b0 i =>
               if is_immed i then
-                if (i <=? 3)%nat then emit1 fuel c (pos + 1) ((op CONST0 + Z.of_nat i) :: ws) lab (ps) rt (sl)
-                else emit1 fuel c (pos + 2) (Z.of_nat (i) :: (op CONSTINT) :: ws) lab (ps) rt (sl)
-              else let '(id, rt1) := rt_enter (Reloc_const (Const_b0 i)) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op GETGLOBAL) :: ws) lab (ps) rt1 ((pos + 1) :: sl)
-          | _ => let '(id, rt1) := rt_enter (Reloc_const cst) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op GETGLOBAL) :: ws) lab (ps) rt1 ((pos + 1) :: sl)
+                if (i <=? 3)%nat then emit1 fuel c (pos + 1) ((op CONST0 + Z.of_nat i) :: ws) ds (ps) rt (sl)
+                else emit1 fuel c (pos + 2) (Z.of_nat (i) :: (op CONSTINT) :: ws) ds (ps) rt (sl)
+              else let '(id, rt1) := rt_enter (Reloc_const (Const_b0 i)) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op GETGLOBAL) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
+          | _ => let '(id, rt1) := rt_enter (Reloc_const cst) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op GETGLOBAL) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
           end
       | Kmakeblock n t =>
-          (if (0 <? n)%nat && (n <? 4)%nat then emit1 fuel c (pos + 2) (Z.of_nat (t) :: (op MAKEBLOCK1 + Z.of_nat n - 1) :: ws) lab (ps) rt (sl) else emit1 fuel c (pos + 3) (Z.of_nat (t) :: Z.of_nat (n) :: (op MAKEBLOCK) :: ws) lab (ps) rt (sl))
+          (if (0 <? n)%nat && (n <? 4)%nat then emit1 fuel c (pos + 2) (Z.of_nat (t) :: (op MAKEBLOCK1 + Z.of_nat n - 1) :: ws) ds (ps) rt (sl) else emit1 fuel c (pos + 3) (Z.of_nat (t) :: Z.of_nat (n) :: (op MAKEBLOCK) :: ws) ds (ps) rt (sl))
       | Kmakeswitchblock typlbl swlbl annot sz =>
-          let '(id, rt1) := rt_enter (Reloc_annot annot) rt in emit1 fuel c (pos + 5) (Z.of_nat (sz) :: Z.of_nat id :: 0 :: 0 :: (op MAKESWITCHBLOCK) :: ws) lab (mk_patch (pos + 2) swlbl 0 :: mk_patch (pos + 1) typlbl 0 :: ps) rt1 ((pos + 3) :: sl)
+          let '(id, rt1) := rt_enter (Reloc_annot annot) rt in emit1 fuel c (pos + 5) (Z.of_nat (sz) :: Z.of_nat id :: 0 :: 0 :: (op MAKESWITCHBLOCK) :: ws) ds (mk_patch (pos + 2) swlbl 0 :: mk_patch (pos + 1) typlbl 0 :: ps) rt1 ((pos + 3) :: sl)
       | Kswitch tbl_const tbl_block =>
-          let '(pos1, ws1, ps1) := put_table tbl_const 0 (pos + 2) ((Z.of_nat #|tbl_block| + 256 * Z.of_nat #|tbl_const|) :: (op SWITCH) :: ws) (ps) in let '(pos2, ws2, ps2) := put_table tbl_block #|tbl_const| pos1 ws1 ps1 in emit1 fuel c pos2 ws2 lab ps2 rt (sl)
+          let '(pos1, ws1, ps1) := put_table tbl_const 0 (pos + 2) ((Z.of_nat #|tbl_block| + 256 * Z.of_nat #|tbl_const|) :: (op SWITCH) :: ws) (ps) in let '(pos2, ws2, ps2) := put_table tbl_block #|tbl_const| pos1 ws1 ps1 in emit1 fuel c pos2 ws2 ds ps2 rt (sl)
       | Kpushfields n =>
-          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PUSHFIELDS) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PUSHFIELDS) :: ws) ds (ps) rt (sl)
       | Kfield n =>
-          (if (n <=? 1)%nat then emit1 fuel c (pos + 1) ((op GETFIELD0 + Z.of_nat n) :: ws) lab (ps) rt (sl) else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op GETFIELD) :: ws) lab (ps) rt (sl))
+          (if (n <=? 1)%nat then emit1 fuel c (pos + 1) ((op GETFIELD0 + Z.of_nat n) :: ws) ds (ps) rt (sl) else emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op GETFIELD) :: ws) ds (ps) rt (sl))
       | Ksetfield n =>
-          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op SETFIELD) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op SETFIELD) :: ws) ds (ps) rt (sl)
       | Kensurestackcapacity size =>
-          emit1 fuel c (pos + 2) (Z.of_nat (size) :: (op ENSURESTACKCAPACITY) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) (Z.of_nat (size) :: (op ENSURESTACKCAPACITY) :: ws) ds (ps) rt (sl)
       | Kproj n =>
-          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PROJ) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 2) (Z.of_nat (n) :: (op PROJ) :: ws) ds (ps) rt (sl)
       | Kgetglobal kn =>
-          let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op GETGLOBAL) :: ws) lab (ps) rt1 ((pos + 1) :: sl)
+          let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op GETGLOBAL) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
       | Kstop =>
-          emit1 fuel c (pos + 1) ((op STOP) :: ws) lab (ps) rt (sl)
+          emit1 fuel c (pos + 1) ((op STOP) :: ws) ds (ps) rt (sl)
       end
   end
   end.
 
 
-Fixpoint emit_segs (segs : list bytecodes) (pos : Z) (ws : list Z) (lab : PArray.array Z)
+Fixpoint emit_segs (segs : list bytecodes) (pos : Z) (ws : list Z) (ds : list ldef)
     (ps : list patch) (rt : rtable) (sl : list Z) : estate :=
   match segs with
-  | [] => (pos, ws, lab, ps, rt, sl)
+  | [] => (pos, ws, ds, ps, rt, sl)
   | seg :: segs =>
-      let '(pos, ws, lab, ps, rt, sl) := emit1 (2 * #|seg| + 1)%nat seg pos ws lab ps rt sl in
-      emit_segs segs pos ws lab ps rt sl
+      let '(pos, ws, ds, ps, rt, sl) := emit1 (2 * #|seg| + 1)%nat seg pos ws ds ps rt sl in
+      emit_segs segs pos ws ds ps rt sl
   end.
 
-(** 1 + the largest label defined by a [Klabel] of the code. *)
-Definition max_label_code (segments : list bytecodes) : nat :=
-  fold_left (fun n seg =>
-    fold_left (fun n i => match i with Klabel l => Nat.max n (S l) | _ => n end) seg n)
-    segments 0%nat.
+(** 1 + the largest label defined ([max_label] on the definitions). *)
+Fixpoint max_defs (ds : list ldef) (acc : nat) : nat :=
+  match ds with
+  | [] => acc
+  | d :: ds => max_defs ds (Nat.max acc (S (d_label d)))
+  end.
+
+(** The array of the positions of the labels, from their definitions
+    oldest first ([label_arr_tr] on the definitions). *)
+Fixpoint fill_labels (ds : list ldef) (lab : PArray.array Z) : PArray.array Z :=
+  match ds with
+  | [] => lab
+  | d :: ds => fill_labels ds (set_label lab (d_label d) (d_pos d))
+  end.
 
 (** The words, oldest first: [ws] holds the words from position [p] down
     to 0, newest first, and [ps] the patches of the references among
@@ -711,47 +722,47 @@ Fixpoint finish (lpos : label -> Z) (ws : list Z) (ps : list patch) (p : Z) (acc
   end.
 
 Definition to_memory_one (segments : list bytecodes) : list Z * list reloc_info * list Z :=
-  let n := max_label_code segments in
+  let '(pos, ws, ds, ps, rt, sl) := emit_segs segments 0 [] [] [] rt_empty [] in
+  let n := max_defs ds 0 in
   if (Z.of_nat n <=? Uint63.to_Z PArray.max_length)%Z then
-    let '(pos, ws, lab, ps, rt, sl) :=
-      emit_segs segments 0 [] (PArray.make (label_index n) 0) [] rt_empty [] in
+    let lab := fill_labels (rev_append ds []) (PArray.make (label_index n) 0) in
     (finish (find_label_arr n lab) ws ps (pos - 1) [], rev_append (rt_rev rt) [], rev_append sl [])
   else to_memory_tr segments.
 
 (** The specification of [emit1]: the fold of one step of the assembly
     over the items that [emit] produces. *)
 Definition estep (st : estate) (it : item) : estate :=
-  let '(pos, ws, lab, ps, rt, sl) := st in
+  let '(pos, ws, ds, ps, rt, sl) := st in
   match it with
-  | Word w => (pos + 1, w :: ws, lab, ps, rt, sl)
-  | Lref l back => (pos + 1, 0 :: ws, lab, mk_patch pos l back :: ps, rt, sl)
-  | Ldef l => (pos, ws, set_label lab l pos, ps, rt, sl)
-  | Slot r => let '(id, rt1) := rt_enter r rt in (pos + 1, Z.of_nat id :: ws, lab, ps, rt1, pos :: sl)
+  | Word w => (pos + 1, w :: ws, ds, ps, rt, sl)
+  | Lref l back => (pos + 1, 0 :: ws, ds, mk_patch pos l back :: ps, rt, sl)
+  | Ldef l => (pos, ws, mk_ldef l pos :: ds, ps, rt, sl)
+  | Slot r => let '(id, rt1) := rt_enter r rt in (pos + 1, Z.of_nat id :: ws, ds, ps, rt1, pos :: sl)
   end.
 
 (** [put_table] folds [estep] over the references of a table. *)
-Lemma put_table_ok lbls first i pos ws lab ps rt sl :
+Lemma put_table_ok lbls first i pos ws ds ps rt sl :
   fold_left estep (mapi_rec (fun i l => Lref l (Z.of_nat (first + i))) lbls i)
-    (pos, ws, lab, ps, rt, sl) =
-  let '(pos', ws', ps') := put_table lbls (first + i) pos ws ps in (pos', ws', lab, ps', rt, sl).
+    (pos, ws, ds, ps, rt, sl) =
+  let '(pos', ws', ps') := put_table lbls (first + i) pos ws ps in (pos', ws', ds, ps', rt, sl).
 Proof.
 elim: lbls i pos ws ps => [|l lbls IH] i pos ws ps //=.
 by rw IH Nat.add_succ_r.
 Qed.
 
-Lemma out_table_ok lbls first pos ws lab ps rt sl :
-  fold_left estep (out_table lbls first) (pos, ws, lab, ps, rt, sl) =
-  let '(pos', ws', ps') := put_table lbls first pos ws ps in (pos', ws', lab, ps', rt, sl).
+Lemma out_table_ok lbls first pos ws ds ps rt sl :
+  fold_left estep (out_table lbls first) (pos, ws, ds, ps, rt, sl) =
+  let '(pos', ws', ps') := put_table lbls first pos ws ps in (pos', ws', ds, ps', rt, sl).
 Proof. by rw /out_table /mapi put_table_ok Nat.add_0_r. Qed.
 
-Lemma emit1_ok fuel insns pos ws lab ps rt sl :
-  emit1 fuel insns pos ws lab ps rt sl = fold_left estep (emit fuel insns) (pos, ws, lab, ps, rt, sl).
+Lemma emit1_ok fuel insns pos ws ds ps rt sl :
+  emit1 fuel insns pos ws ds ps rt sl = fold_left estep (emit fuel insns) (pos, ws, ds, ps, rt, sl).
 Proof.
 have E2 p : p + 1 + 1 = p + 2 by lia.
 have E3 p : p + 1 + 1 + 1 = p + 3 by lia.
 have E4 p : p + 1 + 1 + 1 + 1 = p + 4 by lia.
 have E5 p : p + 1 + 1 + 1 + 1 + 1 = p + 5 by lia.
-elim: fuel insns pos ws lab ps rt sl => [|fuel IH] [|i c] pos ws lab ps rt sl //.
+elim: fuel insns pos ws ds ps rt sl => [|fuel IH] [|i c] pos ws ds ps rt sl //.
 (* as in [emit_rev_ok]: both sides take the same branches; the tables and
    the relocations are handled after the items are folded. The first two
    instructions are split before [emit1] is unfolded: unfolded on a
@@ -768,13 +779,13 @@ all: try (case: put_table => [[p1 w1] q1]; rw out_table_ok; case: put_table => [
 all: exact: IH.
 Qed.
 
-Lemma emit_segs_ok segs pos ws lab ps rt sl :
-  emit_segs segs pos ws lab ps rt sl =
-  fold_left estep (concat (map emit_code segs)) (pos, ws, lab, ps, rt, sl).
+Lemma emit_segs_ok segs pos ws ds ps rt sl :
+  emit_segs segs pos ws ds ps rt sl =
+  fold_left estep (concat (map emit_code segs)) (pos, ws, ds, ps, rt, sl).
 Proof.
-elim: segs pos ws lab ps rt sl => [|seg segs IH] pos ws lab ps rt sl //=.
+elim: segs pos ws ds ps rt sl => [|seg segs IH] pos ws ds ps rt sl //=.
 rw emit1_ok fold_left_app /emit_code.
-case: (fold_left estep _ _) => [[[[[pos' ws'] lab'] ps'] rt'] sl'].
+case: (fold_left estep _ _) => [[[[[pos' ws'] ds'] ps'] rt'] sl'].
 exact: IH.
 Qed.
 
@@ -805,27 +816,36 @@ case: ps => [|[q l b] ps] //= /Forall_cons_iff [/= Hq _].
 by have /Z.eqb_neq -> : q <> pos by lia.
 Qed.
 
+(** The definitions of the labels of the items, oldest first. *)
+Fixpoint ldefs_at (pos : Z) (its : list item) : list ldef :=
+  match its with
+  | [] => []
+  | Ldef l :: its => mk_ldef l pos :: ldefs_at pos its
+  | it :: its => ldefs_at (pos + item_size it) its
+  end.
+
 (** The fold of [estep] computes what [assemble_tr] computes, with the
-    references patched afterwards, and the array of [label_arr_tr]. *)
-Lemma fold_estep_ok lpos its pos ws lab ps rt sl :
+    references patched afterwards, and conses the definitions of the
+    labels. *)
+Lemma fold_estep_ok lpos its pos ws ds ps rt sl :
   Forall (fun q => p_pos q < pos) ps ->
-  let '(pos', ws', lab', ps', rt', sl') := fold_left estep its (pos, ws, lab, ps, rt, sl) in
+  let '(pos', ws', ds', ps', rt', sl') := fold_left estep its (pos, ws, ds, ps, rt, sl) in
   let '(wsA, tA, slA) := assemble_tr lpos pos its rt (patched lpos ws ps (pos - 1)) sl in
   patched lpos ws' ps' (pos' - 1) = wsA /\ rt' = tA /\ sl' = slA /\
-  lab' = label_arr_tr pos its lab.
+  ds' = rev_append (ldefs_at pos its) ds.
 Proof.
-elim: its pos ws lab ps rt sl => [|it its IH] pos ws lab ps rt sl Hps; first by [].
+elim: its pos ws ds ps rt sl => [|it its IH] pos ws ds ps rt sl Hps; first by [].
 have Hps' : Forall (fun q => p_pos q < pos + 1) ps.
   by apply: (Forall_impl Hps) => q /=; lia.
 case: it => [w|l b|l|r] /=.
-- by move: (IH (pos + 1) (w :: ws) lab ps rt sl Hps'); rw Z.add_simpl_r patched_cons.
+- by move: (IH (pos + 1) (w :: ws) ds ps rt sl Hps'); rw Z.add_simpl_r patched_cons.
 - have Hps2 : Forall (fun q => p_pos q < pos + 1) (mk_patch pos l b :: ps).
     by constructor => //=; lia.
-  move: (IH (pos + 1) (0 :: ws) lab (mk_patch pos l b :: ps) rt sl Hps2).
+  move: (IH (pos + 1) (0 :: ws) ds (mk_patch pos l b :: ps) rt sl Hps2).
   by rw Z.add_simpl_r /= Z.eqb_refl.
 - exact: IH.
 - case: rt_enter => id rt1.
-  by move: (IH (pos + 1) (Z.of_nat id :: ws) lab ps rt1 (pos :: sl) Hps');
+  by move: (IH (pos + 1) (Z.of_nat id :: ws) ds ps rt1 (pos :: sl) Hps');
     rw Z.add_simpl_r patched_cons.
 Qed.
 
@@ -837,110 +857,44 @@ case: it => [w|l b|l|r] /=; rw ?H ?IH //.
 by case: rt_enter => id t'; rw IH.
 Qed.
 
-(** The labels: an [Ldef l] of the items comes from a [Klabel l] of the
-    code. *)
-Lemma push_acc_chain_sub n c nb x : In x (push_acc_chain n c nb).2 -> In x c.
+Lemma max_defs_acc ds a : max_defs ds a = Nat.max a (max_defs ds 0).
 Proof.
-elim: {c}(S #|c|) {-2}c (Nat.lt_succ_diag_r #|c|) nb => [|k IH] c Hc nb; first lia.
-case: c Hc => [|i c] //= Hc; case: i Hc => // Hc; case: c Hc => [|j c] //= Hc.
-case: j Hc => // j Hc; case: (j =? n)%nat => //= /IH H.
-by right; right; apply: H => /=; lia.
+elim: ds a => [|d ds IH] a /=; first lia.
+rw IH (IH (S (d_label d))); lia.
 Qed.
 
-Lemma push_envacc_chain_sub n c nb x : In x (push_envacc_chain n c nb).2 -> In x c.
+Lemma max_defs_rev_append ds acc a :
+  max_defs (rev_append ds acc) a = max_defs ds (max_defs acc a).
 Proof.
-elim: {c}(S #|c|) {-2}c (Nat.lt_succ_diag_r #|c|) nb => [|k IH] c Hc nb; first lia.
-case: c Hc => [|i c] //= Hc; case: i Hc => // Hc; case: c Hc => [|j c] //= Hc.
-case: j Hc => // j Hc; case: (_ && _) => //= /IH H.
-by right; right; apply: H => /=; lia.
+elim: ds acc a => [|d ds IH] acc a //=.
+rw IH /=; congr max_defs; rw max_defs_acc (max_defs_acc acc a); lia.
 Qed.
 
-Lemma out_table_ldef lbls first l : ~ In (Ldef l) (out_table lbls first).
-Proof.
-rw /out_table /mapi; elim: lbls 0%nat => [|l' lbls IH] i //= [] //; exact: IH.
-Qed.
+Lemma max_defs_ldefs pos its a : max_defs (ldefs_at pos its) a = max_label its a.
+Proof. by elim: its pos a => [|[w|l b|l|r] its IH] pos a //=. Qed.
 
-Lemma emit_ldef fuel insns l : In (Ldef l) (emit fuel insns) -> In (Klabel l) insns.
-Proof.
-elim: fuel insns => [|fuel IH] [|i c] //.
-cbn [emit].
-(* split every match; the chains keep the code they skip *)
-repeat (match goal with |- context [match ?x with _ => _ end] =>
-  lazymatch x with
-  | push_acc_chain ?n ?c ?k => move: (push_acc_chain_sub n c k); destruct x
-  | push_envacc_chain ?n ?c ?k => move: (push_envacc_chain_sub n c k); destruct x
-  | _ => destruct x end end; cbn [emit_instr]).
-all: rw ?in_app_iff; cbn [In out_label Zn].
-all: try (move=> Hsub /= [|]; [intuition discriminate | move=> /IH /Hsub; cbn; tauto]).
-all: try (move=> [|]; [intuition (try discriminate; exfalso; apply: out_table_ldef; eassumption)
-                      | move=> /IH; cbn; tauto]).
-all: try (lazymatch goal with |- (forall _, _) -> _ => move=> _ end).
-all: case=> [H|/IH /= H]; rw /Zn in H; intuition congruence.
-Qed.
-
-Definition klabel_max (n : nat) (i : instruction) : nat :=
-  match i with Klabel l => Nat.max n (S l) | _ => n end.
-
-Lemma klabel_max_ge seg n : (n <= fold_left klabel_max seg n)%nat.
-Proof.
-elim: seg n => [|i seg IH] n //=.
-apply: Nat.le_trans (IH _); case: i => //= *; lia.
-Qed.
-
-Lemma klabel_max_in seg l n : In (Klabel l) seg -> (l < fold_left klabel_max seg n)%nat.
-Proof.
-elim: seg n => [|i seg IH] n //= [->|/IH //].
-apply: Nat.lt_le_trans (klabel_max_ge _ _) => /=; lia.
-Qed.
-
-Lemma max_label_code_ok segs seg l n : In seg segs -> In (Klabel l) seg ->
-  (l < fold_left (fun n seg => fold_left klabel_max seg n) segs n)%nat.
-Proof.
-have Hge segs' m : (m <= fold_left (fun n seg => fold_left klabel_max seg n) segs' m)%nat.
-  elim: segs' m => [|s segs' IH] m //=; exact: Nat.le_trans (klabel_max_ge s m) (IH _).
-elim: segs n => [|s segs IH] n //= [->|Hs] Hl; last exact: IH.
-exact: Nat.lt_le_trans (klabel_max_in _ _ n Hl) (Hge _ _).
-Qed.
-
-(** [label_pos_ok], for an array of [n] cells. *)
-Lemma find_label_arr_ok its n l :
-  (forall l', In (Ldef l') its -> (l' < n)%nat) ->
-  (Z.of_nat n <= Uint63.to_Z PArray.max_length)%Z ->
-  find_label_arr n (label_arr_tr 0 its (PArray.make (label_index n) 0)) l =
-  assoc_label l (label_positions 0 its).
-Proof.
-move=> Hdef Hn.
-have Hmax : Uint63.to_Z PArray.max_length = 4194303%Z by [].
-have HwB : (4194303 < Uint63.wB)%Z by [].
-have Hidx m : (m <= n)%nat -> Uint63.to_Z (label_index m) = Z.of_nat m.
-  by move=> Hm; apply: label_index_spec; lia.
-rw /find_label_arr; case: (Nat.ltb_spec l n) => Hl; last first.
-  by rw assoc_label_undef // => l' /Hdef; lia.
-have Hlen : PArray.length (PArray.make (label_index n) 0%Z) = label_index n.
-  rw PArray.length_make; have -> // : PrimInt63.leb (label_index n) PArray.max_length = true.
-  by apply/Uint63.leb_spec; rw Hidx ?Hmax; lia.
-move: (label_arr_tr_ok 0 its (PArray.make (label_index n) 0%Z) l) => /=.
-rw PArray.get_make /= => -> //.
-- move=> l' /Hdef H; rw Hlen; apply/Uint63.ltb_spec; rw !Hidx; lia.
-- move=> l' /Hdef H /(f_equal Uint63.to_Z); rw !Hidx; lia.
-Qed.
+Lemma fill_labels_ldefs pos its lab :
+  fill_labels (ldefs_at pos its) lab = label_arr_tr pos its lab.
+Proof. by elim: its pos lab => [|[w|l b|l|r] its IH] pos lab //=. Qed.
 
 Theorem to_memory_one_ok segments : to_memory_one segments = to_memory_tr segments.
 Proof.
-rw /to_memory_one; case: ifP => [/Z.leb_le Hn|_] //.
-rw emit_segs_ok /to_memory_tr items_rev_ok.
-set its := concat _; set n := max_label_code segments.
-case E: (fold_left estep its _) => [[[[[pos ws] lab] ps] rt] sl].
-have := fold_estep_ok (find_label_arr n lab) its 0 [] (PArray.make (label_index n) 0) [] rt_empty []
-  (Forall_nil _).
+rw /to_memory_one emit_segs_ok.
+set its := concat _.
+case E: (fold_left estep its _) => [[[[[pos ws] ds] ps] rt] sl].
+set n := max_defs ds 0; set lab := fill_labels _ _.
+have := fold_estep_ok (find_label_arr n lab) its 0 [] [] [] rt_empty [] (Forall_nil _).
 rw E.
-have Hdef l : In (Ldef l) its -> (l < n)%nat.
-  move=> /in_concat [its' [/in_map_iff [seg [<- Hseg]] /emit_ldef Hl]].
-  exact: max_label_code_ok Hseg Hl.
-case A: assemble_tr => [[wsA tA] slA] [Hw [-> [-> Hlab]]].
+case A: assemble_tr => [[wsA tA] slA] [Hw [Ht [Hs Hds]]].
+have Hn : n = max_label its 0.
+  by rw /n Hds max_defs_rev_append /= max_defs_ldefs.
+have Hlab : lab = label_arr_tr 0 its (PArray.make (label_index n) 0).
+  by rw /lab Hds -!rev_alt rev_involutive fill_labels_ldefs.
+case: ifP => [Hle|_] //.
+rw /to_memory_tr items_rev_ok -/its.
 move: A; rw (assemble_tr_ext _ (label_pos its)) => [l|->].
-  by rw Hlab label_pos_ok; apply: find_label_arr_ok.
-by rw finish_patched Hw.
+  by rw /label_pos -Hn Hle Hlab.
+by rw finish_patched Hw Ht Hs.
 Qed.
 
 Corollary to_memory_one_ok' segments :

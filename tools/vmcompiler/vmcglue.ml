@@ -61,12 +61,12 @@ let t_bytegen = ref 0. and t_tomem = ref 0. and t_slots = ref 0.
 (* With VMC_COMPILER_PROFILE set (and VMC_COMPILER_STATS), the CPU time and
    the allocated bytes of each phase of the extracted compiler:
    Bytegen.compile, then the passes of FastEmit.to_memory_one run again
-   separately (largest label, the pass over the instructions, the final
-   reversal with the patches), only to be measured.
+   separately (the pass over the instructions; the array of the labels
+   and the final reversal with the patches), only to be measured.
    Appended to the stats line as "profile NAME TIME BYTES ...". *)
 let profiling = Sys.getenv_opt "VMC_COMPILER_PROFILE" <> None
 let prof : (string, (float * float) ref) Hashtbl.t = Hashtbl.create 7
-let prof_order = ["bytegen"; "maxlabel"; "emit1"; "finish"]
+let prof_order = ["bytegen"; "emit1"; "finish"]
 let measure name f =
   if not profiling then f () else begin
     let a0 = Gc.allocated_bytes () and t0 = Sys.time () in
@@ -274,9 +274,16 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
 
 let model_compile ctx (lam : M.lambda) =
   let ge = {
-    M.ge_rtbl = (fun ind ->
-        let ind = List.nth ctx.inds (int_of_nat ind.M.inductive_ind) in
-        List.map (fun (t, a) -> nat_of_int t, nat_of_int a) (Array.to_list (rtbl_of ctx ind)));
+    (* the table of an inductive type is built once per term, as the
+       compiler asks for it at each match on that type *)
+    M.ge_rtbl = (let cache = Hashtbl.create 7 in fun ind ->
+        let i = int_of_nat ind.M.inductive_ind in
+        match Hashtbl.find_opt cache i with
+        | Some l -> l
+        | None ->
+          let l = List.map (fun (t, a) -> nat_of_int t, nat_of_int a)
+              (Array.to_list (rtbl_of ctx (List.nth ctx.inds i))) in
+          Hashtbl.add cache i l; l);
     (* the other fields are read by [Emit.globals] and [Emit.image_segments]
        only, not by [Bytegen.compile] *)
     M.ge_sort_key = (fun _ -> nat_of_int 0);
@@ -291,10 +298,11 @@ let model_compile ctx (lam : M.lambda) =
   (* the profiling reruns are not counted in [t_core] *)
   if profiling then begin
     let segs = cp.M.cp_segments in
-    let n = measure "maxlabel" (fun () -> M.max_label_code segs) in
-    let (((((pos, ws), lab), ps), rt), sl) = measure "emit1" (fun () ->
-        M.emit_segs segs Vmcnum.z0 [] (M.make (M.label_index n) Vmcnum.z0) [] M.rt_empty []) in
+    let (((((pos, ws), ds), ps), rt), sl) = measure "emit1" (fun () ->
+        M.emit_segs segs Vmcnum.z0 [] [] [] M.rt_empty []) in
     ignore (measure "finish" (fun () ->
+        let n = M.max_defs ds (nat_of_int 0) in
+        let lab = M.fill_labels (M.rev_append ds []) (M.make (M.label_index n) Vmcnum.z0) in
         (M.finish (M.find_label_arr n lab) ws ps (Vmcnum.zpred pos) [],
          M.rev_append rt.M.rt_rev [], M.rev_append sl [])))
   end;
@@ -302,8 +310,7 @@ let model_compile ctx (lam : M.lambda) =
   let (code, relocs), slots = M.to_memory_one cp.M.cp_segments in
   let t2 = Sys.time () in
   (* no List.map: OCaml's is not a tail call, and the code can be long *)
-  let words = Array.of_list code in
-  let words = Array.map int_of_z words in
+  let words = Vmcnum.int_list_of_z_list code in
   let slots = List.rev (List.rev_map int_of_z slots) in
   let t3 = Sys.time () in
   t_core := !t_core +. (t1 -. t0) +. (t3 -. t1b);

@@ -5,3 +5,4 @@ let int_of_nat (n : int) : int = n
 let int_of_z (n : int) : int = n
 let z0 = 0
 let zpred z = z - 1
+let int_list_of_z_list (l : int list) : int list = l

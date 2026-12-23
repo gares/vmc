@@ -430,15 +430,15 @@ if it is faster:
   that are left to the labels not yet defined. Removes the list of
   items, the three label passes and the conversion of the list of
   words; the glue would then build Rocq's buffer from the array.
-- [ ] **A mutable relocation table?** Only if the profile still shows
+- [x] **A mutable relocation table?** Not done: about a fifth of the allocation of the pass on `cbn2.v` (sampled with `Gc.Memprof`), and it would add a trusted mapping. Instead: the label definitions are collected in a list during the pass (no `Parray.set` and no separate pass for the largest label), the glue caches the constructor tables, and `of_words` takes the word list: whole test-suite 3.7x / 2.6x → 3.6x / 2.5x (5.7 s → 5.6 s, with a busier machine). Only if the profile still shows
   the table (309 MB for assembly now includes it). It would be a
   persistent `PArray` of buckets indexed by the hash, or a trusted
   mapping to `Hashtbl`: discuss the trusted base with the user first.
-- [ ] **`Bytegen`'s state.** Only if `Bytegen.compile` becomes the main
+- [x] **`Bytegen`'s state.** Not done: `Bytegen.compile` takes about as long as Rocq's whole compiler (1.2 s against 1.6 s on the test-suite); the remaining quadratic part is `set_nth` on the labels of the branches (65 MB on `cbn2.v`), which would change the verified model. Only if `Bytegen.compile` becomes the main
   cost: avoid rebuilding the record when `cs_max` does not change (the
   extracted code already returns `s` in that case, so check what is
   left), or split the state into separate arguments.
-- [ ] After the kept steps: rerun the whole test-suite in check mode on
+- [x] After the kept steps: rerun the whole test-suite in check mode on
   `extracted` and `extracted-nat`, and update
   `tools/vmcompiler/RESULTS.md`, the READMEs (`tools/vmcompiler`,
   `theories/Compile`) and the list of trusted mappings.

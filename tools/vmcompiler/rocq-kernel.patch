@@ -1,6 +1,6 @@
 diff -ru a/kernel/vmbytegen.ml b/kernel/vmbytegen.ml
---- a/kernel/vmbytegen.ml	2026-12-22 18:00:42.411446729 +0100
-+++ b/kernel/vmbytegen.ml	2026-12-22 18:01:08.712513004 +0100
+--- a/kernel/vmbytegen.ml	2026-12-22 18:00:42.411446809 +0100
++++ b/kernel/vmbytegen.ml	2026-12-22 18:01:08.712512969 +0100
 @@ -933,6 +933,9 @@
    | Global -> true
    | Bound univ -> UVars.eq_sizes (0, 0) univ
@@ -27,8 +27,8 @@ diff -ru a/kernel/vmbytegen.ml b/kernel/vmbytegen.ml
  let warn_compile_error =
    CWarnings.create ~name:"bytecode-compiler-failed-compilation" ~category:CWarnings.CoreCategories.bytecode_compiler
 diff -ru a/kernel/vmemitcodes.ml b/kernel/vmemitcodes.ml
---- a/kernel/vmemitcodes.ml	2026-12-22 18:00:42.415610900 +0100
-+++ b/kernel/vmemitcodes.ml	2026-12-22 19:40:57.110640324 +0100
+--- a/kernel/vmemitcodes.ml	2026-12-22 18:00:42.415610790 +0100
++++ b/kernel/vmemitcodes.ml	2026-12-23 10:29:37.724625604 +0100
 @@ -642,21 +642,12 @@
  | BCconstant -> BCconstant
  | BCuncompiled -> BCuncompiled
@@ -105,9 +105,9 @@ diff -ru a/kernel/vmemitcodes.ml b/kernel/vmemitcodes.ml
 +   extracted compiler of VMC): its words, the word positions of its
 +   relocation slots, in order, and its relocations, by identifier. *)
 +let of_words fv words slots relocs =
-+  let n = Array.length words in
++  let n = List.length words in
 +  let buf = Bytes.create (4 * n) in
-+  Array.iteri (fun i w -> Bytes.set_int32_le buf (4 * i) (Int32.of_int w)) words;
++  List.iteri (fun i w -> Bytes.set_int32_le buf (4 * i) (Int32.of_int w)) words;
 +  finish fv buf (4 * n) (List.rev (List.rev_map (fun p -> 4 * p) slots)) relocs
 +
 +(* VMC: whether two results of [to_memory] are the same code with the
@@ -120,8 +120,8 @@ diff -ru a/kernel/vmemitcodes.ml b/kernel/vmemitcodes.ml
 +  && positions tp1.tp_pos = positions tp2.tp_pos
 +  && CArray.equal eq_reloc_info (relocs tp1 pl1) (relocs tp2 pl2)
 diff -ru a/kernel/vmemitcodes.mli b/kernel/vmemitcodes.mli
---- a/kernel/vmemitcodes.mli	2026-12-22 18:00:42.419514763 +0100
-+++ b/kernel/vmemitcodes.mli	2026-12-22 18:01:01.554344636 +0100
+--- a/kernel/vmemitcodes.mli	2026-12-22 18:00:42.419514656 +0100
++++ b/kernel/vmemitcodes.mli	2026-12-23 10:29:37.724671460 +0100
 @@ -33,3 +33,12 @@
  val subst_body_code : Mod_subst.substitution -> 'a pbody_code -> 'a pbody_code
  
@@ -131,13 +131,13 @@ diff -ru a/kernel/vmemitcodes.mli b/kernel/vmemitcodes.mli
 +    the code [words] (one 32-bit word each), whose relocation slots are at
 +    the word positions [slots] (in order) and hold the identifiers of the
 +    relocations [relocs] (by identifier). *)
-+val of_words : fv -> int array -> int list -> reloc_info list -> to_patch * patches
++val of_words : fv -> int list -> int list -> reloc_info list -> to_patch * patches
 +
 +(** VMC: the same code, the same free variables and the same relocations. *)
 +val equal_patches : to_patch * patches -> to_patch * patches -> bool
 diff -ru a/kernel/vmlambda.ml b/kernel/vmlambda.ml
---- a/kernel/vmlambda.ml	2026-12-22 18:12:27.317107277 +0100
-+++ b/kernel/vmlambda.ml	2026-12-22 18:13:38.958585794 +0100
+--- a/kernel/vmlambda.ml	2026-12-22 18:12:27.317107200 +0100
++++ b/kernel/vmlambda.ml	2026-12-22 18:13:38.958585739 +0100
 @@ -3,10 +3,13 @@
  open Genlambda
  open Vmvalues
@@ -203,8 +203,8 @@ diff -ru a/kernel/vmlambda.ml b/kernel/vmlambda.ml
    let check_inductive (_, i) mb =
      let { mind_typename=name; mind_nb_args; mind_nb_constant; _ } = mb.mind_packets.(i) in
 diff -ru a/kernel/vmlambda.mli b/kernel/vmlambda.mli
---- a/kernel/vmlambda.mli	2026-12-22 18:12:27.317133789 +0100
-+++ b/kernel/vmlambda.mli	2026-12-22 18:12:27.327077844 +0100
+--- a/kernel/vmlambda.mli	2026-12-22 18:12:27.317133903 +0100
++++ b/kernel/vmlambda.mli	2026-12-22 18:12:27.327077865 +0100
 @@ -15,6 +15,10 @@
  type lambda = lval Genlambda.lambda
  

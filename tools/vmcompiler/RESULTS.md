@@ -231,6 +231,45 @@ On the whole test-suite (`int` extraction), all 2376 files pass in
 |---|---|---|
 | whole test-suite (2376 files) | 1.74 s, 1.8 GB | 6.4 s (3.7x), 4.8 GB (2.6x); was 6.8 s (5.0x), 6.4 GB |
 
+Three more changes:
+
+- The pass no longer writes into the array of the labels: it collects
+  the definitions of the labels in a list, and the array is built after
+  the pass from that list, which is short. This removes the first pass
+  over the instructions that found the largest label (about a tenth of
+  the time of the extracted code over the test-suite).
+- The glue builds the table of the constructors of an inductive type once
+  per term: `Bytegen.compile` asks for it at each match on that type, and
+  the glue rebuilt it each time (100 MB on `cbn2.v`).
+- `Vmemitcodes.of_words` (the kernel patch) takes the list of the words
+  and writes them into the buffer in one pass, without an intermediate
+  array.
+
+On the whole test-suite (`int` extraction), all 2376 files pass in
+`check` mode; with unary numbers the two files `cbn2.v` still reach the
+time limit and the other 2374 pass:
+
+| Workload | Rocq's compiler | extracted, `int` | extracted, unary `nat` |
+|---|---|---|---|
+| whole test-suite (2376 files) | 1.57 s, 1.8 GB | 5.6 s (3.6x), 4.5 GB (2.5x) | 21.5 s (96x), 54 GB (201x), without the 2 files of `cbn2.v` |
+
+On `cbn2.v` the extracted compiler takes 3.9x the time of Rocq's and
+2.6x its memory (2.0 GB). The machine was busier during these last runs
+(Rocq's compiler took 0.57 s instead of 0.31-0.36 s), so only the ratios
+are comparable with the numbers above.
+
+What is left, on the whole test-suite: `Bytegen.compile` takes about as
+long as Rocq's whole compiler (1.2 s against 1.6 s); `to_memory_one` takes
+3.2 s, about half in the pass and half in `finish`, which reverses the
+list of the words. The rest of the difference with Rocq's emitter is the
+representation: the words are a list, built in reverse and reversed, where
+Rocq writes them once into a buffer, and the relocation table is
+persistent. Writing into a primitive array would not help: Rocq's
+`Parray.set` allocates two blocks at each write, more than a cons.
+`Bytegen` keeps the labels of the branches of a match in a list updated by
+position (`set_nth`), which is quadratic in the number of constructors,
+where Rocq uses an array; this costs 65 MB on `cbn2.v`.
+
 ## Microbenchmarks
 
 `RUNS=5 scripts/vmbench.sh extracted-nat extracted hybrid-regs vmc-nat vmc`,
