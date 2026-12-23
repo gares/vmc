@@ -112,6 +112,7 @@ From VMC.Spec Require Import ConvEta.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
+From VMC.Lambda Require CtableSound.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -1202,6 +1203,39 @@ case: (mkLlam1_cases b) Hvf => [[ids [b' [Eb ->]]]|->] Hvf; inversion Hvf; subst
   by rw lift0_p.
 Qed.
 
+(** A constant with an instance that is neither a polymorphic constant
+    with as many universe variables nor an accumulator is not well typed
+    ([SimBack.w_const_inst_none]): the instance of a well-typed constant
+    has the size of its universe context. *)
+Lemma const_inst_noeval kn u ι t σ :
+  u <> [] -> (forall mask b, ccode Σ kn <> Some (BCdefined_poly #|u| mask b)) ->
+  ccode Σ kn <> Some BCconstant -> const_ok (ccode Σ) kn -> otr t (Lconst kn u) -> (ι = None \/ closedn #|σ| t) ->
+  wt (subst σ 0 (inst_term ι t)) -> False.
+Proof.
+move=> Hu Hnp Hnc Hk /otr_Lconst_inv Hs Hc0 Hwt0.
+have [_ [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+have [u'' [Eu Hl]] : exists u'', inst_term ι (tConst kn (Instance.of_level_instance u)) = tConst kn u'' /\
+    #|u''| = #|u|.
+  case: ι {Hc0 Hwt0 Hwt} => [w|] /=; eexists; split; try reflexivity;
+    by rw /Instance.of_level_instance ?length_map.
+move: Hwt; rw Eu => Hwt.
+move: Hwt => /= [T /(rmb_inversion_Const MB Σ (wfΣ := wfΣ) _ _ _ _ HPT) [cb' [_ Hd' Hcons _]]].
+have Hlen := consistent_instance_length Hcons.
+have Hu0 : #|u| <> 0 by case: (u) Hu.
+move: Hk; rw /const_ok; case E: (ccode Σ kn) => [[m b|kn'||nu m b]|] //= _.
+- have [pre [cb [rest [_ [Hl0 Ebc]]]]] := CtableSound.ccode_decls_lookup _ _ _ _ E.
+  have [b0 [H0 _]] := compile_constant_body_defined _ _ _ _ _ (esym Ebc).
+  have := declared_constant_to_gen (wfΣ := wfΣ) Hd'.
+  rw /declared_constant_gen /lookup_env Hl0 => -[Ec]; subst cb'.
+  by move: Hlen; rw H0 Hl.
+- have [decl [body [names [cstrs [Hdecl [_ [Hun [Hn _]]]]]]]] := Hcc.2 _ _ _ _ E.
+  have E' := declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) Hd')
+    (declared_constant_to_gen (wfΣ := wfΣ) Hdecl); subst cb'.
+  move: Hcons; rw /consistent_instance_ext Hun /= => -[_ [Hl' _]].
+  have Enu : nu = #|u| by rw -Hn -Hl Hl'.
+  by rw Enu in E; exact: (Hnp m b E).
+Qed.
+
 (** The main induction, in any instance ([inst_env], as
     [Denote.eval_sound_gen]). The motives follow [eval_sound_gen];
     besides typing, they carry the scoping of the code ([closedL],
@@ -1385,6 +1419,9 @@ apply: wrong_all_mut.
 - (* the closure of the body of a polymorphic constant on its instance *)
   move=> ρ kn u mask b vf u' Hk Hvf Hi _ IH ι t σ Ho Hρ Hcl Hwt _ _ _.
   exact: const_inst_not_wrong Hk Hvf Hi (fun n b' t' E => IH.2 n b' u' t' E erefl) Ho Hρ Hcl Hwt.
+- (* a constant with an instance that does not evaluate *)
+  move=> ρ kn u Hu Hnp Hnc ι t σ Ho _ Hcl Hwt /= Hk _ _.
+  exact: const_inst_noeval Hu Hnp Hnc Hk Ho Hcl Hwt.
 - (* forcing the scrutinee of a match goes wrong *)
   move=> ρ ci pt sc brs v Hsv _ IH ι t σ Ht Hρ Hc0 Hwt0 /= /andP [/andP [/andP [_ Hsc] _] _] Hc Hf.
   have [p [c [tbrs [mib [oib [lbs [cs [bs [_ [Ec Hcsc _ Hws Hwc]]]]]]]]]] := case_inv Σ wfΣ HPT Γ _ _ _ _ _ _ _ Ht Hc0 Hwt0.
