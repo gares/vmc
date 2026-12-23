@@ -5799,8 +5799,63 @@ apply: (finish_step _ _ _ _ _ _ _ Hs Hm' _ Hinv (npops_sp _ _ _ _ _ _ Henv Hnp))
 by apply: vr_accu; [exact: ar_sort|constructor].
 Qed.
 
-(** The instance rules are excluded by [wf_lam]: the compiler is not
-    given universe-polymorphic code yet. *)
+(** ** Universe instances
+
+    The value of an instance [ι] is the OCaml instance of its levels
+    ([Emit.level_val]). In the body of a polymorphic constant
+    ([ge_univ ge = Bound nu]), the current instance [L.cur_inst ρ] has
+    [nu] levels and lies below the arguments of the constant
+    ([toplevel_univs r]) or in the closure environment, at the position
+    of [FVuniv] in the table [FV] ([univ_relW]). [wf_lam] still excludes
+    open sorts and non-empty instances, so [sim] does not use these
+    statements: covering the instance rules needs [env_relW] to include
+    [univ_relW] and [vrelW] to relate [L.Vuinst ι] to [inst_val ι], the
+    accumulators applied to an instance, and the closures of polymorphic
+    bodies. *)
+Definition inst_val (ι : list Universes.Level.t) : value := inst_block (map (level_val ge) ι).
+
+Definition univ_relW (ρ : L.env) (r : comp_env) (sz : nat) (FV : list fv_elem) (R : regs)
+    : Prop :=
+  match ge_univ ge with
+  | Global => L.cur_inst ρ = None
+  | Bound nu => exists ι, L.cur_inst ρ = Some ι /\ #|ι| = nu /\
+      (toplevel_univs r -> nth_val (r_sp R) (sz - arity r - 1) = Some (inst_val ι)) /\
+      (forall q, nth_error FV q = Some FVuniv -> field (r_env R) (2 + offset r + q) = Some (inst_val ι))
+  end.
+
+Lemma inst_levels_val ι : inst_levels (inst_val ι) = Some (map (level_val ge) ι).
+Proof. by []. Qed.
+
+(** The instruction of [pos_instance] loads the current instance. *)
+Lemma pos_instance_run ρ r sz FV R nu st k st' :
+  ge_univ ge = Bound nu -> univ_relW ρ r sz FV R -> fv_ok st ->
+  pos_instance r sz st = (k, st') -> is_prefix (rev (fv_rev (cs_fv st'))) FV ->
+  exists ι, L.cur_inst ρ = Some ι /\ sexec1 k R = Some (set_accu R (inst_val ι)).
+Proof.
+move=> Eu; rw /univ_relW Eu => -[ι [Ei [_ [Ht Hf]]]] Hok Hk [FV' EFV]; exists ι; split => //.
+move: Hk; rw /pos_instance; case Et: toplevel_univs.
+  by move=> [<- _] /=; rw (Ht Et).
+rw /bind /get_fv /=; case Ef: find_at => [p|] /= [<- Es]; subst st'.
+- have Hn := find_rev_nth _ _ _ Ef.
+  have Hq : nth_error FV p = Some FVuniv.
+    by rw EFV rev_eq nth_error_app1 //; apply: nth_error_Some_length Hn.
+  by have /= -> := Hf _ Hq.
+- have Hq : nth_error FV (size (cs_fv st)) = Some FVuniv.
+    rw EFV rev_eq /= nth_error_app1.
+      by rw length_app /=; move: Hok; rw /fv_ok List.length_rev; lia.
+    rw nth_error_app2; move: Hok; rw /fv_ok ?List.length_rev => ->; first lia.
+    by rw Nat.sub_diag.
+  by have /= -> := Hf _ Hq.
+Qed.
+
+(** SUBSTINSTANCE on the values of the instances computes the value of
+    [L.inst_eval]. *)
+Lemma subst_inst_levels_val ι u u' :
+  L.inst_eval (Some ι) u = Some u' ->
+  subst_inst_levels (map (level_val ge) ι) (map (level_val ge) u) = Some (map (level_val ge) u').
+Proof. (* INTERFACE: to prove; needs the indices of the level variables below 2^62 *) Admitted.
+
+(** The instance rules are excluded by [wf_lam]. *)
 Lemma sim_sort_inst ρ s0 ι :
   Universes.closedu_sort 0 s0 = false -> P_evalA ρ (Lsort s0) (L.Vaccu (L.Asort s0) [L.Vuinst ι]).
 Proof. by move=> Hs W' HW r sz cont code st st' FV tt s R; rw /= Hs. Qed.
