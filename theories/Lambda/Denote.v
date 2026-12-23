@@ -105,6 +105,21 @@ From VMC.Util Require Arith.
 Section PrimTable.
 Context `{PT : prim_table}.
 
+(** The term at the position of the instance slot of an environment, in
+    a substitution that goes past it ([isubst]): a term that no well-typed
+    term contains (an existential variable), so that code for a
+    well-typed term never reads the slot. *)
+Definition ipoison : term := tEvar 0 [].
+
+(** [isubst σ1 σ]: the substitution of an environment that ends with an
+    instance, whose other values denote [σ1]: [σ1] itself, or [σ1] followed
+    by [ipoison] at the instance slot and by any terms. These terms stand
+    for the parameters of a universe-polymorphic body that its code does
+    not read (the arguments genlambda erases): they are substituted
+    after the instance, which does not apply to them. *)
+Definition isubst (σ1 σ : list term) : Prop :=
+  σ = σ1 \/ exists σ2, σ = σ1 ++ ipoison :: σ2.
+
 Section Denotation.
 Context (Σ : global_env).
 
@@ -146,23 +161,23 @@ Inductive denote : value -> term -> Prop :=
 (** Values created in the body of a universe-polymorphic constant: their
     environment ends with the instance [u] (Eval.v, [cur_inst]), and they
     denote the term of their code instantiated by [u]. The term is closed
-    by [σ]: its code never reads the instance slot of the environment. *)
-| den_clos_inst ρ u σ t n b :
-    Forall2 denote ρ σ -> 0 < n -> lam_like Σ n t -> otr Σ (mkApps (lift0 n t) (rels n)) b ->
-    closedn #|σ| t ->
+    by [σ], the substitution of the environment ([isubst]). *)
+| den_clos_inst ρ u σ1 σ t n b :
+    Forall2 denote ρ σ1 -> isubst σ1 σ -> 0 < n -> lam_like Σ n t ->
+    otr Σ (mkApps (lift0 n t) (rels n)) b -> closedn #|σ| t ->
     denote (Vclos (ρ ++ [Vuinst u]) n b) (subst σ 0 (subst_instance (Instance.of_level_instance u) t))
-| den_prod_inst vd A ρ u σ n b na B0 :
-    denote vd A -> Forall2 denote ρ σ -> 0 < n -> lam_like Σ (n - 1) B0 ->
+| den_prod_inst vd A ρ u σ1 σ n b na B0 :
+    denote vd A -> Forall2 denote ρ σ1 -> isubst σ1 σ -> 0 < n -> lam_like Σ (n - 1) B0 ->
     otr Σ (mkApps (lift0 (n - 1) B0) (rels (n - 1))) b -> closedn (S #|σ|) B0 ->
     denote (Vblock 0 [vd; Vclos (ρ ++ [Vuinst u]) n b])
       (tProd na A (subst σ 1 (subst_instance (Instance.of_level_instance u) B0)))
-| den_fix_inst ρ u σ mfix defs i args ts :
-    Forall2 denote ρ σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
+| den_fix_inst ρ u σ1 σ mfix defs i args ts :
+    Forall2 denote ρ σ1 -> isubst σ1 σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
     closedn #|σ| (tFix mfix i) ->
     denote (Vfix (ρ ++ [Vuinst u]) defs i args)
       (mkApps (subst σ 0 (subst_instance (Instance.of_level_instance u) (tFix mfix i))) ts)
-| den_cofix_inst ρ u σ mfix defs i args ts :
-    Forall2 denote ρ σ -> otr_cofix_defs Σ mfix defs -> Forall2 denote args ts ->
+| den_cofix_inst ρ u σ1 σ mfix defs i args ts :
+    Forall2 denote ρ σ1 -> isubst σ1 σ -> otr_cofix_defs Σ mfix defs -> Forall2 denote args ts ->
     closedn #|σ| (tCoFix mfix i) ->
     denote (Vcofix (ρ ++ [Vuinst u]) defs i args)
       (mkApps (subst σ 0 (subst_instance (Instance.of_level_instance u) (tCoFix mfix i))) ts)
@@ -205,9 +220,9 @@ with denote_atom : atom -> term -> Prop :=
 | da_proj acc t p :
     denote acc t -> denote_atom (Aproj (proj_arg p) acc) (tProj p t)
 | da_const kn : denote_atom (Aconst kn) (tConst kn [])
-| da_switch_inst acc t ci ρ u σ p brs mib oib lt ns lbs cs bs :
+| da_switch_inst acc t ci ρ u σ1 σ p brs mib oib lt ns lbs cs bs :
     denote acc t ->
-    Forall2 denote ρ σ ->
+    Forall2 denote ρ σ1 -> isubst σ1 σ ->
     lookup_inductive Σ (ci_ind ci) = Some (mib, oib) ->
     ci_npar ci = ind_npars mib ->
     is_assumption_context (pcontext p) -> otr Σ (preturn p) lt -> #|ns| = #|pcontext p| ->
@@ -221,8 +236,8 @@ with denote_atom : atom -> term -> Prop :=
                       (subst_instance (Instance.of_level_instance u)) id p)) t
          (map_branches_k (subst σ) id 0
             (map (map_branch (subst_instance (Instance.of_level_instance u)) id) brs)))
-| da_fix_inst acc tacc ρ u σ mfix defs i args ts d :
-    denote acc tacc -> Forall2 denote ρ σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
+| da_fix_inst acc tacc ρ u σ1 σ mfix defs i args ts d :
+    denote acc tacc -> Forall2 denote ρ σ1 -> isubst σ1 σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
     nth_error defs i = Some d -> #|args| = lf_rarg d -> closedn #|σ| (tFix mfix i) ->
     denote_atom (Afix acc (ρ ++ [Vuinst u]) defs i args)
       (mkApps (subst σ 0 (subst_instance (Instance.of_level_instance u) (tFix mfix i))) (ts ++ [tacc])).
@@ -239,11 +254,12 @@ Qed.
 
 (** An environment and the substitution it denotes, with its current
     instance [ι] ([cur_inst]): with an instance, the environment ends
-    with it and the rest denotes the substitution. *)
+    with it and the rest denotes the substitution, possibly extended past
+    the instance slot ([isubst]). *)
 Definition inst_env Σ (ρ : env) (σ : list term) (ι : option (list Level.t)) : Prop :=
   match ι with
   | None => Forall2 (denote Σ) ρ σ
-  | Some u => exists ρ', ρ = ρ' ++ [Vuinst u] /\ Forall2 (denote Σ) ρ' σ
+  | Some u => exists ρ' σ1, ρ = ρ' ++ [Vuinst u] /\ Forall2 (denote Σ) ρ' σ1 /\ isubst σ1 σ
   end.
 
 (** The term of code run in the current instance [ι]: instantiated. *)
@@ -255,7 +271,7 @@ Definition inst_term (ι : option (list Level.t)) (t : term) : term :=
 
 Lemma inst_env_cur Σ ρ σ ι : inst_env Σ ρ σ ι -> cur_inst ρ = ι.
 Proof.
-case: ι => [u [ρ' [-> _]]|]; first exact: cur_inst_snoc.
+case: ι => [u [ρ' [σ1 [-> _]]]|]; first exact: cur_inst_snoc.
 exact: denote_cur_inst.
 Qed.
 
@@ -666,8 +682,7 @@ Definition ccode_sound (Σ : global_env) : Prop :=
     positions ([Translate.mask_args], [o_mask]). The dummy evaluates to
     [Vint (tag_int 0)], which the body never reads: its parameter does not occur in
     the code of the body ([body_mask]). [vdead f i]: the argument [i] of
-    the closure [f] is such an unused parameter (only monomorphic bodies
-    have masks, so [f] is not built in an instance). [dargs D vs ts]: the
+    the closure [f] is such an unused parameter. [dargs D vs ts]: the
     arguments [vs] denote the terms [ts], except at the positions [D],
     where they are the dummy.
 
@@ -687,7 +702,7 @@ Local Abbreviation otr := (otr Σ).
 
 Definition vdead (f : value) (i : nat) : bool :=
   match f with
-  | Vclos ρ n b => (i <? n) && (~~ isSome (cur_inst ρ) && ~~ occurs (n - 1 - i) b)
+  | Vclos ρ n b => (i <? n) && ~~ occurs (n - 1 - i) b
   | _ => false
   end.
 
@@ -822,7 +837,7 @@ split; first by apply: Forall2_app => //; apply: Forall2_rev; exact: dargs_denot
 split.
 - apply: otr_inst_occ (junk_sub_idp D n ts (n + #|σ0|)) _ Hb => j Hj.
   apply/negP => /andP [/Nat.ltb_spec0 Hjn HDj].
-  move: (HD _ HDj) => /= /andP [_ /andP [_]].
+  move: (HD _ HDj) => /= /andP [_].
   by rw (_ : n - 1 - (n - 1 - j) = j) ?Hj //; lia.
 - by rw junk_subst // -Hts subst_saturate_gen.
 Qed.
@@ -850,22 +865,30 @@ apply: den_clos; first by apply: Forall2_app => //; apply: Forall2_rev; exact: d
   apply: otr_inst_occ (idp_up _ _ _ (junk_sub_idp D k ts (k + #|σ0|))) _ Hb => j Hj.
   rw /shiftP; case: (Nat.ltb_spec j (n - k)) => Hjk; [by left|right].
   apply/negP => /andP [/Nat.ltb_spec0 Hjn HDj].
-  move: (HD _ HDj) => /= /andP [_ /andP [_]].
+  move: (HD _ HDj) => /= /andP [_].
   by rw (_ : n - 1 - (k - 1 - (j - (n - k))) = j) ?Hj //; lia.
 Qed.
 
 (** The value of a constant applied with dummies: a closure, whose
     unused parameters are the erased positions of its mask. *)
 Lemma mask_vdead ρ kn u m lb vf i :
-  eval (ccode Σ) ρ (Lconst kn u) vf -> ccode Σ kn = Some (BCdefined m lb) ->
+  eval (ccode Σ) ρ (Lconst kn u) vf -> masked_code (ccode Σ) kn m lb ->
   mask_keep m i = false -> vdead vf i.
 Proof.
-move=> He Ec; have Em := ccode_mask _ _ _ _ Ec; subst m.
+move=> He Ec; have Em := masked_code_mask _ _ _ _ Ec; subst m.
 move=> /body_mask_dead [ids [b [Elb [Hi Ho]]]]; subst lb.
-inversion He; subst; try congruence.
-match goal with H : ccode Σ kn = Some (BCdefined _ _) |- _ => rw Ec in H; case: H => _ ? ; subst end.
-match goal with H : eval _ [] (Llam _ _) _ |- _ => inversion H; subst end.
-by rw /= Ho andbT; apply/Nat.ltb_spec0.
+case: Ec => [Ec|[nu Ec]]; inversion He; subst; try congruence.
+- match goal with H : ccode Σ kn = Some (BCdefined _ _) |- _ => rw Ec in H; case: H => _ ? ; subst end.
+  match goal with H : eval _ [] (Llam _ _) _ |- _ => inversion H; subst end.
+  by rw /= Ho andbT; apply/Nat.ltb_spec0.
+- match goal with H : ccode Σ kn = Some (BCdefined_poly _ _ _) |- _ => rw Ec in H; case: H => _ _ ? ; subst end.
+  match goal with H : eval _ [] (mkLlam _ _) _ |- _ => inversion H; subst end.
+  match goal with H : apply _ _ [_] _ |- _ => inversion H; subst end; rw /= in Hi.
+  + match goal with H : #|[_]| = S _ |- _ => move: H => /= [?]; lia end.
+  + rw /= Nat.sub_0_r Ho andbT; exact/Nat.ltb_spec0.
+  + match goal with H : _ ++ _ = [_] |- _ => move: H end.
+    move=> /(f_equal (@length _)); rw length_app /=.
+    destruct vs2; [congruence|move=> /=; lia].
 Qed.
 
 End Junk.
@@ -874,7 +897,7 @@ End Junk.
     parameters: either no compiled body has a mask, or [Σ] has a constant
     constructor of tag 0, whose terms [Vint (tag_int 0)] (the dummy) denotes. *)
 Definition masks_ok (Σ : global_env) : Prop :=
-  (forall k m lb, ccode Σ k = Some (BCdefined m lb) -> m = []) \/ exists d, denote Σ (Vint (tag_int 0)) d.
+  (forall k m lb, masked_code (ccode Σ) k m lb -> m = []) \/ exists d, denote Σ (Vint (tag_int 0)) d.
 
 (** The inductive types of [Σ] have fewer than [2 ^ 62] constructors, so
     that the tags of their constructors ([ctor_tag], at most the number of
@@ -936,7 +959,7 @@ by apply: den_int Hi _ Ha; rw repeat_length.
 Qed.
 
 Lemma masks_ok_dummy Σ m kn lb (D : nat -> bool) :
-  masks_ok Σ -> ccode Σ kn = Some (BCdefined m lb) -> (forall i, D i -> mask_keep m i = false) ->
+  masks_ok Σ -> masked_code (ccode Σ) kn m lb -> (forall i, D i -> mask_keep m i = false) ->
   exists d, forall i, D i -> denote Σ (Vint (tag_int 0)) d.
 Proof.
 move=> [Hnm|[d Hd]] Ec HD; last by exists d.
@@ -955,7 +978,7 @@ Qed.
     of a constant. *)
 Lemma lapp_mask Σ t f args : otr Σ t (Lapp f args) ->
   exists h targs m, sred Σ t (mkApps h targs) /\ targs <> [] /\ otr Σ h f /\ margs Σ m targs args /\
-    (m = [] \/ exists kn' uc lb, f = Lconst kn' uc /\ ccode Σ kn' = Some (BCdefined m lb)).
+    (m = [] \/ exists kn' uc lb, f = Lconst kn' uc /\ masked_code (ccode Σ) kn' m lb).
 Proof.
 case/otr_Lapp_inv_gen => [[h [targs [Hs [Hne [Eh Eargs]]]]]|
   [kn [kn' [uc [m [lb [targs [Hs [Ef [Hk [Ec [Hne Hm]]]]]]]]]]]].
@@ -1099,19 +1122,62 @@ End InstTerm.
 
 (** ** Environments with an instance *)
 
+Lemma isubst_refl σ : isubst σ σ.
+Proof. by left. Qed.
+
+Lemma isubst_app ts σ1 σ : isubst σ1 σ -> isubst (ts ++ σ1) (ts ++ σ).
+Proof. by case=> [->|[σ2 ->]]; [left|right; exists σ2; rw app_assoc]. Qed.
+
+Lemma isubst_map f σ1 σ : f ipoison = ipoison -> isubst σ1 σ -> isubst (map f σ1) (map f σ).
+Proof. by move=> Hf [->|[σ2 ->]]; [left|right; exists (map f σ2); rw map_app /= Hf]. Qed.
+
+Lemma isubst_length σ1 σ : isubst σ1 σ -> #|σ1| <= #|σ|.
+Proof. by case=> [->|[σ2 ->]] //; rw length_app /=; lia. Qed.
+
+Lemma isubst_nth σ1 σ n : isubst σ1 σ -> n < #|σ1| -> nth_error σ n = nth_error σ1 n.
+Proof. by case=> [->|[σ2 ->]] // Hn; rw nth_error_app1. Qed.
+
+Lemma isubst_slot σ1 σ t : isubst σ1 σ -> nth_error σ #|σ1| = Some t -> t = ipoison.
+Proof.
+case=> [->|[σ2 ->]]; first by rw (proj2 (nth_error_None _ _)).
+by rw nth_error_app2 // Nat.sub_diag => -[<-].
+Qed.
+
 Lemma inst_env_app Σ vs ts ρ σ ι :
   Forall2 (denote Σ) vs ts -> inst_env Σ ρ σ ι -> inst_env Σ (vs ++ ρ) (ts ++ σ) ι.
 Proof.
 case: ι => [u|] /= Hv; last exact: Forall2_app.
-by move=> [ρ' [-> Hρ]]; exists (vs ++ ρ'); rw app_assoc; split => //; exact: Forall2_app.
+move=> [ρ' [σ1 [-> [Hρ Hs]]]]; exists (vs ++ ρ'), (ts ++ σ1); rw app_assoc.
+by split => //; split; [exact: Forall2_app|exact: isubst_app].
 Qed.
 
-Lemma inst_env_nth Σ ρ σ ι n v : inst_env Σ ρ σ ι -> (ι = None \/ n < #|σ|) ->
-  nth_error ρ n = Some v -> exists t, nth_error σ n = Some t /\ denote Σ v t.
+Lemma inst_env_nil Σ u : inst_env Σ [Vuinst u] [] (Some u).
+Proof. by exists [], []; split => //; split; [constructor|left]. Qed.
+
+Lemma inst_env_length Σ ρ σ ι : inst_env Σ ρ σ ι -> ι = None -> #|ρ| = #|σ|.
+Proof. by case: ι => // Hρ _; exact: Forall2_length Hρ. Qed.
+
+(** A value of the environment denotes the term of the substitution at
+    its position, except at the instance slot, where the substitution has
+    [ipoison]. *)
+Lemma inst_env_nth_gen Σ ρ σ ι n v : inst_env Σ ρ σ ι -> (ι = None \/ n < #|σ|) ->
+  nth_error ρ n = Some v -> exists t, nth_error σ n = Some t /\ (t = ipoison \/ denote Σ v t).
 Proof.
-case: ι => [u|] /=; last by move=> Hρ _ Hn; exact: Forall2_nth_error_Some _ _ Hρ Hn.
-move=> [ρ' [-> Hρ]] [//|Hn]; rw nth_error_app1; first by rw (Forall2_length Hρ).
-by move=> Hv; exact: Forall2_nth_error_Some _ _ Hρ Hv.
+case: ι => [u|] /=; last first.
+  move=> Hρ _ Hn; have [t [Ht Hd]] := Forall2_nth_error_Some _ _ Hρ Hn.
+  by exists t; split => //; right.
+move=> [ρ' [σ1 [-> [Hρ Hs]]]] [//|Hn] Hv.
+have [t Et] : exists t, nth_error σ n = Some t.
+  by case E: (nth_error σ n) => [t|]; [exists t|move/nth_error_None: E; lia].
+exists t; split => //.
+have Hl := Forall2_length Hρ.
+case: (Nat.ltb_spec n #|ρ'|) => Hn'.
+- right; move: Hv; rw nth_error_app1 // => Hv.
+  have [t' [Et' Hd]] := Forall2_nth_error_Some _ _ Hρ Hv.
+  by move: Et; rw (isubst_nth _ _ _ Hs) -?Hl // Et' => -[<-].
+- left; have En : n = #|σ1|.
+    by move: Hv => /nth_error_Some_length; rw length_app /=; lia.
+  by subst n; exact: isubst_slot Hs Et.
 Qed.
 
 Lemma den_clos_gen Σ ρ σ ι t n b :
@@ -1119,7 +1185,7 @@ Lemma den_clos_gen Σ ρ σ ι t n b :
   (ι = None \/ closedn #|σ| t) -> denote Σ (Vclos ρ n b) (subst σ 0 (inst_term ι t)).
 Proof.
 case: ι => [u|] /=; last by move=> *; apply: den_clos.
-by move=> [ρ' [-> Hρ]] Hn Hl Hb [//|Hc]; apply: den_clos_inst.
+by move=> [ρ' [σ1 [-> [Hρ Hs]]]] Hn Hl Hb [//|Hc]; apply: den_clos_inst Hρ Hs _ _ _ _.
 Qed.
 
 Lemma den_prod_gen Σ vd A ρ σ ι n b na B0 :
@@ -1128,7 +1194,7 @@ Lemma den_prod_gen Σ vd A ρ σ ι n b na B0 :
   denote Σ (Vblock 0 [vd; Vclos ρ n b]) (tProd na A (subst σ 1 (inst_term ι B0))).
 Proof.
 case: ι => [u|] /=; last by move=> *; apply: den_prod.
-by move=> Hd [ρ' [-> Hρ]] Hn Hl Hb [//|Hc]; apply: den_prod_inst.
+by move=> Hd [ρ' [σ1 [-> [Hρ Hs]]]] Hn Hl Hb [//|Hc]; apply: den_prod_inst Hd Hρ Hs _ _ _ _.
 Qed.
 
 Lemma den_fix_gen Σ ρ σ ι mfix defs i args ts :
@@ -1137,7 +1203,7 @@ Lemma den_fix_gen Σ ρ σ ι mfix defs i args ts :
   denote Σ (Vfix ρ defs i args) (mkApps (subst σ 0 (inst_term ι (tFix mfix i))) ts).
 Proof.
 case: ι => [u|] /=; last by move=> *; apply: den_fix.
-by move=> [ρ' [-> Hρ]] Hd Ha [//|Hc]; apply: den_fix_inst.
+by move=> [ρ' [σ1 [-> [Hρ Hs]]]] Hd Ha [//|Hc]; apply: den_fix_inst Hρ Hs _ _ _.
 Qed.
 
 Lemma den_cofix_gen Σ ρ σ ι mfix defs i args ts :
@@ -1146,7 +1212,7 @@ Lemma den_cofix_gen Σ ρ σ ι mfix defs i args ts :
   denote Σ (Vcofix ρ defs i args) (mkApps (subst σ 0 (inst_term ι (tCoFix mfix i))) ts).
 Proof.
 case: ι => [u|] /=; last by move=> *; apply: den_cofix.
-by move=> [ρ' [-> Hρ]] Hd Ha [//|Hc]; apply: den_cofix_inst.
+by move=> [ρ' [σ1 [-> [Hρ Hs]]]] Hd Ha [//|Hc]; apply: den_cofix_inst Hρ Hs _ _ _.
 Qed.
 
 Lemma da_switch_gen Σ acc t ci ρ σ ι p brs mib oib lt ns lbs cs bs :
@@ -1161,7 +1227,7 @@ Lemma da_switch_gen Σ acc t ci ρ σ ι p brs mib oib lt ns lbs cs bs :
        (map_branches_k (subst σ) id 0 (inst_brs ι brs))).
 Proof.
 case: ι => [u|] /=; last by move=> *; apply: da_switch; eauto.
-move=> Hd [ρ' [-> Hρ]] Hi Hn Ha Hlt Hns Hb Hlb [//|/andP [Hcp Hcb]].
+move=> Hd [ρ' [σ1 [-> [Hρ Hs]]]] Hi Hn Ha Hlt Hns Hb Hlb [//|/andP [Hcp Hcb]].
 by apply: da_switch_inst; eassumption.
 Qed.
 Lemma da_fix_gen Σ acc tacc ρ σ ι mfix defs i args ts d :
@@ -1170,7 +1236,7 @@ Lemma da_fix_gen Σ acc tacc ρ σ ι mfix defs i args ts d :
   denote_atom Σ (Afix acc ρ defs i args) (mkApps (subst σ 0 (inst_term ι (tFix mfix i))) (ts ++ [tacc])).
 Proof.
 case: ι => [u|] /=; last by move=> *; eapply da_fix; eassumption.
-by move=> Hd [ρ' [-> Hρ]] Hdefs Ha Hn Hl [//|Hc]; eapply da_fix_inst; eassumption.
+by move=> Hd [ρ' [σ1 [-> [Hρ Hs]]]] Hdefs Ha Hn Hl [//|Hc]; eapply da_fix_inst; eassumption.
 Qed.
 
 Lemma mkLlam1_cases b :
@@ -1214,7 +1280,7 @@ Lemma denote_clos_inv ρ n b t : denote (Vclos ρ n b) t ->
     t = subst σ0 0 (inst_term ι t0).
 Proof.
 move=> H; inversion H; subst; first by exists None, σ, t0; do !split => //; left.
-by exists (Some u), σ, t0; do !split => //; [exists ρ0|right].
+by exists (Some u), σ, t0; do !split => //; [exists ρ0, σ1|right].
 Qed.
 
 Lemma denote_fix_inv ρ defs i args t : denote (Vfix ρ defs i args) t ->
@@ -1223,7 +1289,7 @@ Lemma denote_fix_inv ρ defs i args t : denote (Vfix ρ defs i args) t ->
     t = mkApps (subst σ0 0 (inst_term ι (tFix mfix i))) ts0.
 Proof.
 move=> H; inversion H; subst; first by exists None, σ, mfix, ts; do !split => //; left.
-by exists (Some u), σ, mfix, ts; do !split => //; [exists ρ0|right].
+by exists (Some u), σ, mfix, ts; do !split => //; [exists ρ0, σ1|right].
 Qed.
 
 Lemma denote_cofix_inv ρ defs i args t : denote (Vcofix ρ defs i args) t ->
@@ -1232,7 +1298,7 @@ Lemma denote_cofix_inv ρ defs i args t : denote (Vcofix ρ defs i args) t ->
     t = mkApps (subst σ0 0 (inst_term ι (tCoFix mfix i))) ts0.
 Proof.
 move=> H; inversion H; subst; first by exists None, σ, mfix, ts; do !split => //; left.
-by exists (Some u), σ, mfix, ts; do !split => //; [exists ρ0|right].
+by exists (Some u), σ, mfix, ts; do !split => //; [exists ρ0, σ1|right].
 Qed.
 
 Lemma fix_env_denote_gen ρ σ ι mfix defs :
@@ -1269,6 +1335,163 @@ Lemma subst_saturate_inst ι t ts σ :
   subst (List.rev ts ++ σ) 0 (inst_term ι (mkApps (lift0 #|ts| t) (rels #|ts|))) =
   mkApps (subst σ 0 (inst_term ι t)) ts.
 Proof. by rw inst_term_mkApps inst_term_lift inst_term_rels subst_saturate_gen. Qed.
+
+(** ** Erased parameters in an instance
+
+    In an instance, the real argument at an erased position cannot be put
+    in the term of the code, as [junk_sub] does: the instance would apply
+    to it. The variable of the erased parameter is renamed past the
+    instance slot ([junk_ren]), where the substitution of the environment
+    has the real arguments ([isubst]). *)
+Section JunkInst.
+Context (Σ : global_env).
+Local Abbreviation denote := (denote Σ).
+Local Abbreviation otr := (otr Σ).
+
+Definition junk_ren (D : nat -> bool) (k N : nat) (j : nat) : nat :=
+  if (j <? k) && D (k - 1 - j) then N + j else j.
+
+Lemma junk_ren_subst D d k σe ts X :
+  #|ts| = k -> closedn (k + #|σe|) X ->
+  subst (List.rev (dsubst D d ts) ++ σe ++ List.rev ts) 0 (rename (junk_ren D k (k + #|σe|)) X) =
+  subst (List.rev ts ++ σe) 0 X.
+Proof.
+move=> Hk Hc; rw !subst_inst rename_inst inst_assoc.
+apply: PCUICInstConv.inst_ext_closed Hc => j Hj.
+rw /subst_compose /ren /junk_ren !Upn_0 /subst_consn /=.
+have Hl : #|List.rev (dsubst D d ts)| = k by rw List.length_rev length_dsubst.
+case: (Nat.ltb_spec j k) => Hjk /=.
+- have Hn : nth_error (List.rev ts) j = nth_error ts (k - 1 - j).
+    by rw List.nth_error_rev Hk; case: Nat.ltb_spec => H; [f_equal; lia|lia].
+  have Hnd : nth_error (List.rev (dsubst D d ts)) j = nth_error (dsubst D d ts) (k - 1 - j).
+    by rw List.nth_error_rev length_dsubst Hk; case: Nat.ltb_spec => H; [f_equal; lia|lia].
+  have [t Et] : exists t, nth_error ts (k - 1 - j) = Some t.
+    by case E: (nth_error ts (k - 1 - j)) => [t|]; [exists t|move/nth_error_None: E; lia].
+  rw (nth_error_app1 (List.rev ts)) ?List.length_rev ?Hk // Hn Et.
+  case ED: (D (k - 1 - j)) => /=.
+  + rw nth_error_app2 Hl; first lia.
+    rw nth_error_app2; first lia.
+    by rw (_ : k + #|σe| + j - k - #|σe| = j); [lia|rw Hn Et].
+  + by rw nth_error_app1 ?Hl // Hnd nth_error_dsubst Et /= ED.
+- rw nth_error_app2 Hl // nth_error_app1; first lia.
+  rw (nth_error_app2 (List.rev ts)) List.length_rev Hk //.
+  by case E: (nth_error σe (j - k)) => [t|] //; move/nth_error_None: E; lia.
+Qed.
+
+
+Lemma junk_ren_idp D k N :
+  idp (fun j => ~~ ((j <? k) && D (k - 1 - j))) (ren (junk_ren D k N)).
+Proof.
+move=> m i; rw /shiftP => -[Hi|Hi]; first by rw Upn_lt.
+rw -(@up_Upn m _ i) /up; case: Nat.leb_spec => // Hm.
+rw /ren /junk_ren; move: Hi; case: andP => // _ _ /=.
+by rw /ren; f_equal; lia.
+Qed.
+
+
+Lemma junk_ren_closedn D k m X : closedn (k + m) X ->
+  closedn (k + m + k) (rename (junk_ren D k (k + m)) X).
+Proof.
+rw !on_free_vars_closedn PCUICOnFreeVarsConv.on_free_vars_rename => H.
+apply: on_free_vars_impl H => j; rw /shiftnP /= /junk_ren !orbF => /Nat.ltb_spec0 Hj.
+apply/Nat.ltb_spec0; case: Nat.ltb_spec => /= H; [case: (D _)|]; lia.
+Qed.
+
+
+Lemma isubst_extend σ1 σ t : isubst σ1 σ -> closedn #|σ| t ->
+  exists σ2, #|σ| <= #|σ1 ++ ipoison :: σ2| /\ subst σ 0 t = subst (σ1 ++ ipoison :: σ2) 0 t.
+Proof.
+case=> [->|[σ2 ->]] Hc; last by exists σ2.
+exists []; rw length_app /=; split; first lia.
+by rw subst_app_simpl /= (subst_closedn _ _ _ Hc).
+Qed.
+
+
+Lemma clos_exact_junk_gen ρ σ0 ι t0 n b vs ts D d :
+  inst_env Σ ρ σ0 ι -> (ι = None \/ closedn #|σ0| t0) -> otr (mkApps (lift0 n t0) (rels n)) b ->
+  #|vs| = n -> dargs Σ D vs ts -> (forall i, D i -> vdead (Vclos ρ n b) i) ->
+  (forall i, D i -> denote (Vint (tag_int 0)) d) ->
+  exists σ' M, inst_env Σ (List.rev vs ++ ρ) σ' ι /\ otr M b /\ (ι = None \/ closedn #|σ'| M) /\
+    subst σ' 0 (inst_term ι M) = mkApps (subst σ0 0 (inst_term ι t0)) ts.
+Proof.
+move=> Hρ Hc Hb Hn Hd HD Hdd.
+case: ι Hρ Hc => [u|] Hρ Hc; last first.
+  have [σ' [M [H1 [H2 H3]]]] := clos_exact_junk Σ _ _ _ _ _ _ _ _ d Hρ Hb Hn Hd HD Hdd.
+  by exists σ', M; do 3 (split => //); left.
+case: Hc => [//|Hc].
+move: Hρ => [ρ' [σ1 [-> [Hρ Hs]]]].
+have Hts : #|ts| = n by move: (Hd) => [Hlen _]; lia.
+set U := Instance.of_level_instance u.
+have Hci : closedn #|σ0| (subst_instance U t0) by rw closedn_subst_instance.
+have [σ2 [Hle Eσ]] := isubst_extend _ _ _ Hs Hci.
+set σe := σ1 ++ ipoison :: σ2 in Hle Eσ.
+set Y := mkApps (lift0 n t0) (rels n).
+have HcY : closedn (n + #|σe|) Y by apply: closedn_lift_rels; exact: closed_upwards Hc Hle.
+exists (List.rev (dsubst D d ts) ++ σe ++ List.rev ts), (rename (junk_ren D n (n + #|σe|)) Y).
+split.
+  exists (List.rev vs ++ ρ'), (List.rev (dsubst D d ts) ++ σ1); split; first by rw app_assoc.
+  split; first by apply: Forall2_app => //; apply: Forall2_rev; exact: dargs_denote Hd Hdd.
+  by right; exists (σ2 ++ List.rev ts); rw /σe -!app_assoc.
+split.
+  rw rename_inst; apply: otr_inst_occ (junk_ren_idp D n _) _ Hb => j Hj.
+  apply/negP => /andP [/Nat.ltb_spec0 Hjn HDj].
+  move: (HD _ HDj) => /= /andP [_].
+  by rw (_ : n - 1 - (n - 1 - j) = j) ?Hj //; lia.
+split.
+  right; have -> : #|List.rev (dsubst D d ts) ++ σe ++ List.rev ts| = n + #|σe| + n.
+    by rw !(length_app _ (_ ++ _)) length_app !List.length_rev length_dsubst Hts; lia.
+  exact: junk_ren_closedn D n #|σe| Y HcY.
+have HcY' : closedn (n + #|σe|) (subst_instance U Y) by rw closedn_subst_instance.
+have := junk_ren_subst D d n σe ts _ Hts HcY'.
+rw PCUICRenameConv.rename_subst_instance => /= ->.
+rw /Y -Hts.
+have := subst_saturate_inst (Some u) t0 ts σe; rw /= => ->.
+by rw Eσ.
+Qed.
+
+
+Lemma clos_partial_junk_gen ρ σ0 ι t0 n b vs ts D d :
+  inst_env Σ ρ σ0 ι -> (ι = None \/ closedn #|σ0| t0) -> lam_like Σ n t0 ->
+  otr (mkApps (lift0 n t0) (rels n)) b ->
+  #|vs| < n -> dargs Σ D vs ts -> (forall i, D i -> vdead (Vclos ρ n b) i) ->
+  (forall i, D i -> denote (Vint (tag_int 0)) d) ->
+  denote (Vclos (List.rev vs ++ ρ) (n - #|vs|) b) (mkApps (subst σ0 0 (inst_term ι t0)) ts).
+Proof.
+move=> Hρ Hc Hl Hb Hlt Hd HD Hdd.
+case: ι Hρ Hc => [u|] Hρ Hc; last exact: clos_partial_junk Hρ Hl Hb Hlt Hd HD Hdd.
+case: Hc => [//|Hc].
+move: Hρ => [ρ' [σ1 [-> [Hρ Hs]]]].
+set k := #|vs|.
+have Hts : #|ts| = k by move: (Hd) => [Hlen _]; rw /k; lia.
+set U := Instance.of_level_instance u.
+have Hci : closedn #|σ0| (subst_instance U t0) by rw closedn_subst_instance.
+have [σ2 [Hle Eσ]] := isubst_extend _ _ _ Hs Hci.
+set σe := σ1 ++ ipoison :: σ2 in Hle Eσ.
+set Y := mkApps (lift0 k t0) (rels k).
+have HcY : closedn (k + #|σe|) Y by apply: closedn_lift_rels; exact: closed_upwards Hc Hle.
+have HcY' : closedn (k + #|σe|) (subst_instance U Y) by rw closedn_subst_instance.
+have E := junk_ren_subst D d k σe ts _ Hts HcY'.
+rw PCUICRenameConv.rename_subst_instance /Y -Hts in E.
+have := subst_saturate_inst (Some u) t0 ts σe; rw /= => E'.
+rw /= Eσ -E' -E Hts app_assoc rename_inst.
+apply: (den_clos_inst _ _ _ (List.rev (dsubst D d ts) ++ σ1)).
+- by apply: Forall2_app Hρ; apply: Forall2_rev; exact: dargs_denote Hd Hdd.
+- by right; exists (σ2 ++ List.rev ts); rw /σe -!app_assoc.
+- lia.
+- apply: lam_like_inst; exact: lam_like_rels.
+- rw mkApps_lift_inst mkApps_lift_rels_add; first lia.
+  apply: otr_inst_occ (idp_up _ _ _ (junk_ren_idp D k (k + #|σe|))) _ Hb => j Hj.
+  rw /shiftP; case: (Nat.ltb_spec j (n - k)) => Hjk; [by left|right].
+  apply/negP => /andP [/Nat.ltb_spec0 Hjn HDj].
+  move: (HD _ HDj) => /= /andP [_].
+  by rw (_ : n - 1 - (k - 1 - (j - (n - k))) = j) ?Hj //; lia.
+- have -> : #|List.rev (dsubst D d ts) ++ σe ++ List.rev ts| = k + #|σe| + k.
+    by rw !(length_app _ (_ ++ _)) length_app !List.length_rev length_dsubst Hts; lia.
+  rw -rename_inst; exact: junk_ren_closedn D k #|σe| _ HcY.
+Qed.
+
+
+End JunkInst.
 
 Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
@@ -1464,6 +1687,24 @@ Lemma sred_inst_wt σ ι t t1 :
 Proof.
 move=> Hs Hc Hw; have [H1 H2] := sred_wtp σ _ _ (sred_inst_term _ ι _ _ Hs) Hw.
 split => //; case: Hc => [->|Hc]; [by left|right; exact: sred_closedn _ wfΣ _ _ _ Hs Hc].
+Qed.
+
+Lemma wt_ipoison : ~ wt ipoison.
+Proof. by case=> T /(typing_x_noevar_term Σ). Qed.
+
+(** The value of a variable read by code for a well-typed term: not the
+    instance slot. *)
+Lemma inst_env_nth_wt ρ σ ι t n v :
+  inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) -> sred Σ t (tRel n) ->
+  wt (subst σ 0 (inst_term ι t)) -> nth_error ρ n = Some v ->
+  exists t', nth_error σ n = Some t' /\ denote v t'.
+Proof.
+move=> Hρ Hc Hs Hwt Hn.
+have [Hc1 [Hw _]] := sred_inst_wt _ _ _ _ Hs Hc Hwt.
+have Hlt : ι = None \/ n < #|σ| by case: Hc1 => [->|/= /Nat.ltb_spec0]; [left|right].
+have [t' [Ht' [Ep|Hd]]] := inst_env_nth_gen _ _ _ _ _ _ Hρ Hlt Hn; last by exists t'.
+subst t'; move: Hw; rw inst_term_rel /= Nat.sub_0_r Ht' lift0_p.
+by move/wt_ipoison.
 Qed.
 
 (** [fix_unfold_red], in any instance. *)
@@ -1790,9 +2031,7 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
   - (* Lrel *)
     move=> {}ρ n {}v Hn ι t σ /otr_Lrel_inv Hs Hρ Hc Hwt.
     have [Hc1 [_ Hr]] := sred_inst_wt _ _ _ _ Hs Hc Hwt.
-    have [t' [Ht' Hd]] : exists t', nth_error σ n = Some t' /\ denote v t'.
-      apply: inst_env_nth Hρ _ Hn.
-      by case: Hc1 => [->|/= /Nat.ltb_spec0]; [left|right].
+    have [t' [Ht' Hd]] := inst_env_nth_wt _ _ _ _ _ _ Hρ Hc Hs Hwt Hn.
     exists t'; split => //; apply: redp_sq_trans Hr _; constructor.
     by rw inst_term_rel /= Nat.sub_0_r Ht' lift0_p; apply: redp_refl.
   - (* Llam *)
@@ -2303,47 +2542,25 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     move=> {}ρ n b vs {}v Hne Hlen Hev IHb; split; last first.
       move=> n0 b0 u t0 [Eρ En Eb] Evs Hl Hb0 Hc Hw; subst ρ n0 b0 vs.
       move: Hlen => /= Hn; subst n; rw /= lift0_p in Hb0.
-      have Hρ1 : inst_env Σ (List.rev [Vuinst u] ++ []) [] (Some u) by exists [].
-      have [t' [Ht' Hd]] := IHb (Some u) t0 [] Hb0 Hρ1 (or_intror Hc) ltac:(by rw subst_empty).
+      have [t' [Ht' Hd]] := IHb (Some u) t0 [] Hb0 (inst_env_nil Σ u) (or_intror Hc)
+        ltac:(by rw subst_empty).
       by exists t'; split => //; rw subst_empty in Ht'.
     move=> t ts D d Hden Hvs HD Hd Hwt; subst n.
     have [ι [σ0 [t0 [Hρ [Hn [Hl [Hb [Hc0 Et]]]]]]]] := denote_clos_inv _ _ _ _ _ Hden; subst t.
-    clear Hden; case: ι Hρ Hc0 Hwt => [u|] Hρ Hc0 Hwt.
-    + have Hvs' : Forall2 denote vs ts.
-        apply: dargs_nodead Hvs _ => i _; case ED: (D i) => //.
-        by move: (HD _ ED); rw /= (inst_env_cur _ _ _ _ Hρ) andbF.
-      have Hts : #|ts| = #|vs| by rw (Forall2_length Hvs').
-      have Hρ' : inst_env Σ (List.rev vs ++ ρ) (List.rev ts ++ σ0) (Some u).
-        by apply: inst_env_app Hρ; apply: Forall2_rev.
-      have Hc' : Some u = None \/ closedn #|List.rev ts ++ σ0| (mkApps (lift0 #|vs| t0) (rels #|vs|)).
-        right; case: Hc0 => [//|Hc0]; rw length_app List.length_rev Hts; exact: closedn_lift_rels.
-      have E := subst_saturate_inst (Some u) t0 ts σ0; rw Hts in E.
-      rw -E in Hwt *.
-      exact: IHb _ _ _ Hb Hρ' Hc' Hwt.
-    + have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk _ _ _ _ _ _ _ _ _ d Hρ Hb erefl Hvs HD Hd.
-      change (inst_term None t0) with t0 in Hwt |- *.
-      rw -EM in Hwt *.
-      exact: IHb None _ _ HM Hρ' (or_introl erefl) Hwt.
+    have [σ' [M [Hρ' [HM [HcM EM]]]]] :=
+      clos_exact_junk_gen _ _ _ _ _ _ _ _ _ _ d Hρ Hc0 Hb erefl Hvs HD Hd.
+    rw -EM in Hwt *.
+    exact: IHb _ _ _ HM Hρ' HcM Hwt.
   - (* partial application of a closure *)
     move=> {}ρ n b vs Hne Hlt; split; last first.
       move=> n0 b0 u t0 [Eρ En Eb] Evs Hl Hb0 Hc Hw; subst ρ n0 b0 vs; rw /= in Hlt.
       exists (subst_instance (Instance.of_level_instance u) t0); split; first exact: sq_redp_refl.
-      have := den_clos_inst Σ [] u [] t0 (n - 1) b (Forall2_nil _) ltac:(lia) Hl Hb0 Hc.
+      have := den_clos_inst Σ [] u [] [] t0 (n - 1) b (Forall2_nil _) (isubst_refl _) ltac:(lia) Hl Hb0 Hc.
       by rw subst_empty => H; exact: H.
     move=> t ts D d Hden Hvs HD Hd Hwt.
     have [ι [σ0 [t0 [Hρ [Hn [Hl [Hb [Hc0 Et]]]]]]]] := denote_clos_inv _ _ _ _ _ Hden; subst t.
     exists (mkApps (subst σ0 0 (inst_term ι t0)) ts); split; first by exact: sq_redp_refl.
-    clear Hwt Hden; case: ι Hρ Hc0 => [u|] Hρ Hc0; last exact: clos_partial_junk Hρ Hl Hb Hlt Hvs HD Hd.
-    have Hvs' : Forall2 denote vs ts.
-      apply: dargs_nodead Hvs _ => i _; case ED: (D i) => //.
-      by move: (HD _ ED); rw /= (inst_env_cur _ _ _ _ Hρ) andbF.
-    have Hts : #|ts| = #|vs| by rw (Forall2_length Hvs').
-    rw -subst_saturate_inst Hts; apply: den_clos_gen.
-    + by apply: inst_env_app Hρ; apply: Forall2_rev.
-    + lia.
-    + exact: lam_like_rels.
-    + by rw mkApps_lift_rels_add //; lia.
-    + case: Hc0 => [//|Hc0]; right; rw length_app List.length_rev Hts; exact: closedn_lift_rels.
+    exact: clos_partial_junk_gen Hρ Hc0 Hl Hb Hlt Hvs HD Hd.
   - (* over-application of a closure *)
     move=> {}ρ n b vs1 vs2 v1 {}v Hne1 Hlen Hne2 Hev1 IHb Happ IHapp; split; last first.
       move=> n0 b0 u t0 _ /(f_equal (@length _)); rw length_app /=.
@@ -2359,22 +2576,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
     have [t1 [Ht1 Hd1]] : exists t1,
         ∥ Σ ;;; Γ |- mkApps (subst σ0 0 (inst_term ι t0)) ts1 ⇝p* t1 ∥ /\ denote v1 t1.
-    { clear Hden; case: ι Hρ Hc0 Hwt Hwt1 => [u|] Hρ Hc0 Hwt Hwt1.
-      + have Hvs1' : Forall2 denote vs1 ts1.
-          apply: dargs_nodead Hvs1 _ => i _; case ED: (D i) => //.
-          by move: (HD _ ED); rw /= (inst_env_cur _ _ _ _ Hρ) andbF.
-        have Hts : #|ts1| = n by rw -(Forall2_length Hvs1').
-        have Hρ' : inst_env Σ (List.rev vs1 ++ ρ) (List.rev ts1 ++ σ0) (Some u).
-          by apply: inst_env_app Hρ; apply: Forall2_rev.
-        have Hc' : Some u = None \/ closedn #|List.rev ts1 ++ σ0| (mkApps (lift0 n t0) (rels n)).
-          right; case: Hc0 => [//|Hc0]; rw length_app List.length_rev Hts; exact: closedn_lift_rels.
-        have E := subst_saturate_inst (Some u) t0 ts1 σ0; rw Hts in E.
-        rw -E in Hwt1 *.
-        exact: IHb _ _ _ Hb Hρ' Hc' Hwt1.
-      + have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk _ _ _ _ _ _ _ _ _ d Hρ Hb Hlen Hvs1 HD1 Hd.
-        change (inst_term None t0) with t0 in Hwt1 |- *.
-        rw -EM in Hwt1 *.
-        exact: IHb None _ _ HM Hρ' (or_introl erefl) Hwt1. }
+    { have [σ' [M [Hρ' [HM [HcM EM]]]]] :=
+        clos_exact_junk_gen _ _ _ _ _ _ _ _ _ _ d Hρ Hc0 Hb Hlen Hvs1 HD1 Hd.
+      rw -EM in Hwt1 *.
+      exact: IHb _ _ _ HM Hρ' HcM Hwt1. }
     have Hred2 := redp_mkApps_f_sq ts2 Ht1.
     have [t' [Ht' Hd']] := IHapp.1 _ _ (fun _ => false) d Hd1 (dargs_Forall2 _ _ _ Hvs2)
       (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
@@ -2395,10 +2600,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     move=> t ts D d0 Hden /dargs_nodead Hvs HD _ _.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | ? u σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs
+    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | ? u σ1 σ0 mfix ? ? ? ts0 Hρ Hs Hdefs Hargs
                        | | | | ]; subst;
       (eexists; split; [exact: sq_redp_refl|]);
-      rw -mkApps_app; [apply: den_fix => // | apply: den_fix_inst => //]; exact: Forall2_app.
+      rw -mkApps_app; [apply: den_fix => // | apply: (den_fix_inst _ _ _ σ1) => //]; exact: Forall2_app.
   - (* a fixpoint stuck on an accumulator *)
     move=> {}ρ defs i args vs d a aargs Hne Hd Hnth; split; last by move=> ? ? ? ?; discriminate.
     move=> t ts D d0 Hden Hdv HD Hdd Hwt.
@@ -2484,10 +2689,10 @@ Proof using wfΣ Hcc Hmk HPT MB SR CB.
     move=> t ts D d0 Hden /dargs_nodead Hvs HD _ _.
     have {}Hvs : Forall2 denote vs ts.
       by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | ? u σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs
+    inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | ? u σ1 σ0 mfix ? ? ? ts0 Hρ Hs Hdefs Hargs
                        | | | ]; subst;
       (eexists; split; [exact: sq_redp_refl|]);
-      rw -mkApps_app; [apply: den_cofix => // | apply: den_cofix_inst => //]; exact: Forall2_app.
+      rw -mkApps_app; [apply: den_cofix => // | apply: (den_cofix_inst _ _ _ σ1) => //]; exact: Forall2_app.
   - (* forcing a value that is not a cofixpoint *)
     move=> v _ t Hd; split => [ci p brs _|p _]; exists t; split => //;
       by exact: sq_redp_refl.

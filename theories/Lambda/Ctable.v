@@ -269,6 +269,20 @@ Qed.
 Lemma ccode_poly_pos Σ k nu m lb : ccode Σ k = Some (BCdefined_poly nu m lb) -> 0 < nu.
 Proof. by move/ccode_decls_poly => []. Qed.
 
+(** The constant [kn] of the table [G] has a compiled body [lb] with the
+    mask [m], monomorphic or universe-polymorphic: genlambda erases the
+    arguments of both ([Genlambda.get_alias] returns the mask of any
+    [BCdefined] body). *)
+Definition masked_code (G : ctable) (kn : kername) (m : list bool) (lb : lambda) : Prop :=
+  G kn = Some (BCdefined m lb) \/ exists nu, G kn = Some (BCdefined_poly nu m lb).
+
+Lemma masked_code_sub (G G' : ctable) k m lb :
+  (forall k bc, G k = Some bc -> G' k = Some bc) -> masked_code G k m lb -> masked_code G' k m lb.
+Proof. by move=> H [E|[nu E]]; [left|right; exists nu]; apply: H. Qed.
+
+Lemma masked_code_mask Σ k m lb : masked_code (ccode Σ) k m lb -> m = body_mask lb.
+Proof. by case=> [/ccode_mask|[nu /ccode_decls_poly []]]. Qed.
+
 (** [Vmbytegen.skip_suffix] keeps the positions that are not [true]. *)
 Lemma nth_skip_suffix l i : nth i (skip_suffix l) true = nth i l true.
 Proof.

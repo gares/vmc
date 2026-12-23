@@ -473,27 +473,15 @@ Proof.
     move=> {}ρ n b vs {}v Hne Hlen Hev IHb; split; last first.
       move=> n0 b0 u t0 [Eρ En Eb] Evs Hl Hb0 Hc Hw; subst ρ n0 b0 vs.
       move: Hlen => /= Hn; subst n; rw /= lift0_p in Hb0.
-      have Hρ1 : inst_env Σ (List.rev [Vuinst u] ++ []) [] (Some u) by exists [].
-      exact: ok_apply_exact Hne erefl (IHb (Some u) t0 [] Hb0 Hρ1 (or_intror Hc) ltac:(by rw subst_empty)).
+      exact: ok_apply_exact Hne erefl
+        (IHb (Some u) t0 [] Hb0 (inst_env_nil Σ u) (or_intror Hc) ltac:(by rw subst_empty)).
     move=> t ts D d Hden Hvs HD Hd Hwt; subst n.
     apply: ok_apply_exact Hne erefl _.
     have [ι [σ0 [t0 [Hρ [Hn [Hl [Hb [Hc0 Et]]]]]]]] := denote_clos_inv _ _ _ _ _ Hden; subst t.
-    clear Hden; case: ι Hρ Hc0 Hwt => [u|] Hρ Hc0 Hwt.
-    + have Hvs' : Forall2 denote vs ts.
-        apply: dargs_nodead Hvs _ => i _; case ED: (D i) => //.
-        by move: (HD _ ED); rw /= (inst_env_cur _ _ _ _ Hρ) andbF.
-      have Hts : #|ts| = #|vs| by rw (Forall2_length Hvs').
-      have Hρ' : inst_env Σ (List.rev vs ++ ρ) (List.rev ts ++ σ0) (Some u).
-        by apply: inst_env_app Hρ; apply: Forall2_rev.
-      have Hc' : Some u = None \/ closedn #|List.rev ts ++ σ0| (mkApps (lift0 #|vs| t0) (rels #|vs|)).
-        right; case: Hc0 => [//|Hc0]; rw length_app List.length_rev Hts; exact: closedn_lift_rels.
-      have E := subst_saturate_inst (Some u) t0 ts σ0; rw Hts in E.
-      rw -E in Hwt.
-      exact: IHb _ _ _ Hb Hρ' Hc' Hwt.
-    + have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk _ _ _ _ _ _ _ _ _ d Hρ Hb erefl Hvs HD Hd.
-      change (inst_term None t0) with t0 in Hwt.
-      rw -EM in Hwt.
-      exact: IHb None _ _ HM Hρ' (or_introl erefl) Hwt.
+    have [σ' [M [Hρ' [HM [HcM EM]]]]] :=
+      clos_exact_junk_gen _ _ _ _ _ _ _ _ _ _ d Hρ Hc0 Hb erefl Hvs HD Hd.
+    rw -EM in Hwt.
+    exact: IHb _ _ _ HM Hρ' HcM Hwt.
   - (* partial application of a closure *)
     move=> {}ρ n b vs Hne Hlt; split; first by move=> *; exact: ok_apply_partial.
     by move=> *; exact: ok_apply_partial.
@@ -512,23 +500,10 @@ Proof.
     have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
     have [Okb [t1 [Ht1 Hd1]]] : eval_ok (List.rev vs1 ++ ρ) b v1 /\ exists t1,
         ∥ Σ ;;; Γ |- mkApps (subst σ0 0 (inst_term ι t0)) ts1 ⇝p* t1 ∥ /\ denote v1 t1.
-    { clear Hden; case: ι Hρ Hc0 Hwt Hwt1 => [u|] Hρ Hc0 Hwt Hwt1.
-      + have Hvs1' : Forall2 denote vs1 ts1.
-          apply: dargs_nodead Hvs1 _ => i _; case ED: (D i) => //.
-          by move: (HD _ ED); rw /= (inst_env_cur _ _ _ _ Hρ) andbF.
-        have Hts : #|ts1| = n by rw -(Forall2_length Hvs1').
-        have Hρ' : inst_env Σ (List.rev vs1 ++ ρ) (List.rev ts1 ++ σ0) (Some u).
-          by apply: inst_env_app Hρ; apply: Forall2_rev.
-        have Hc' : Some u = None \/ closedn #|List.rev ts1 ++ σ0| (mkApps (lift0 n t0) (rels n)).
-          right; case: Hc0 => [//|Hc0]; rw length_app List.length_rev Hts; exact: closedn_lift_rels.
-        have E := subst_saturate_inst (Some u) t0 ts1 σ0; rw Hts in E.
-        rw -E in Hwt1 *.
-        by split; [exact: IHb _ _ _ Hb Hρ' Hc' Hwt1 | exact: S1 _ _ _ Hev1 _ _ _ Hb Hρ' Hc' Hwt1].
-      + have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk _ _ _ _ _ _ _ _ _ d Hρ Hb Hlen Hvs1 HD1 Hd.
-        change (inst_term None t0) with t0 in Hwt1 |- *.
-        rw -EM in Hwt1 *.
-        split; first exact: IHb None _ _ HM Hρ' (or_introl erefl) Hwt1.
-        exact: S1 _ _ _ Hev1 None _ _ HM Hρ' (or_introl erefl) Hwt1. }
+    { have [σ' [M [Hρ' [HM [HcM EM]]]]] :=
+        clos_exact_junk_gen _ _ _ _ _ _ _ _ _ _ d Hρ Hc0 Hb Hlen Hvs1 HD1 Hd.
+      rw -EM in Hwt1 *.
+      by split; [exact: IHb _ _ _ HM Hρ' HcM Hwt1 | exact: S1 _ _ _ Hev1 _ _ _ HM Hρ' HcM Hwt1]. }
     have Hred2 := rappf ts2 Ht1.
     exact: ok_apply_over Hne1 Hlen Hne2 Okb (IHapp.1 _ _ (fun _ => false) d Hd1 (dargs_Forall2 _ _ _ Hvs2)
       (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H)) (wtr Hwt Hred2)).

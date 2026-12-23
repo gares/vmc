@@ -20,17 +20,13 @@
 
    Verdicts: [EXACT], [OK] (as in vmcdiff.ml), [ALIAS] / [CONSTANT] (Rocq
    does not compile the body; only [ctable] is compared), [OUTSIDE] (the
-   quoting rejects the body), [KNOWN] (for [ctable]: a different mask or
-   code, and the body applies a universe-polymorphic constant to an
-   argument its mask marks unused, which genlambda replaces by a dummy and
-   the model's translation keeps: the deviation of [Translate.get_alias]),
-   [DIFF] (counted as a failure). *)
+   quoting rejects the body), [DIFF] (counted as a failure). *)
 
 open Names
 module M = Vmc_model
 open Vmcdiff
 
-type bverdict = BExact | BOk | BNone of string | BOutside of string | BKnown of string | BDiff of string
+type bverdict = BExact | BOk | BNone of string | BOutside of string | BDiff of string
 
 let results : (string * bverdict * bverdict * overdict) list ref = ref []
 
@@ -128,10 +124,6 @@ let check name (c : Constant.t) =
     | Disasm msg -> BDiff ("disassembly failed: " ^ msg)
     | Failure msg -> BDiff msg
     | e when CErrors.noncritical e -> BDiff ("exception: " ^ Pp.string_of_ppcmds (CErrors.print e)) in
-  let tv = match tv, body with
-    | BDiff r, Some b when Trdiff.masked_poly_call env b && (r = "different code" || String.starts_with ~prefix:"masks:" r) ->
-      BKnown (Trdiff.known_mask_deviation ^ ": " ^ r)
-    | _ -> tv in
   results := (name, bv, tv, ov) :: !results;
   let open Pp in
   let pv = function
@@ -139,7 +131,6 @@ let check name (c : Constant.t) =
     | BOk -> str "OK (labels and relocation identifiers compared symbolically)"
     | BNone s -> str s
     | BOutside s -> str "OUTSIDE (" ++ str s ++ str ")"
-    | BKnown s -> str "KNOWN (" ++ str s ++ str ")"
     | BDiff s -> str "DIFF (" ++ str s ++ str ")" in
   let po = match ov with
     | OSame true -> str "optimize: same"
@@ -165,7 +156,7 @@ let summary () : string list =
     let count f = List.length (List.filter f l) in
     let is_diff = function BDiff _ -> true | _ -> false in
     Feedback.msg_notice (Pp.str (Printf.sprintf
-      "[vmcdiff] SUMMARY [body]: %d constants: code %d exact, %d ok, %d not compiled by Rocq (alias or constant), %d outside, %d differences; ctable %d exact, %d ok, %d outside, %d known (polymorphic masks), %d differences; optimize %d differences"
+      "[vmcdiff] SUMMARY [body]: %d constants: code %d exact, %d ok, %d not compiled by Rocq (alias or constant), %d outside, %d differences; ctable %d exact, %d ok, %d outside, %d differences; optimize %d differences"
       (List.length l)
       (count (fun (_, b, _, _) -> b = BExact)) (count (fun (_, b, _, _) -> b = BOk))
       (count (fun (_, b, _, _) -> match b with BNone _ -> true | _ -> false))
@@ -173,7 +164,6 @@ let summary () : string list =
       (count (fun (_, b, _, _) -> is_diff b))
       (count (fun (_, _, t, _) -> t = BExact)) (count (fun (_, _, t, _) -> t = BOk))
       (count (fun (_, _, t, _) -> match t with BOutside _ -> true | _ -> false))
-      (count (fun (_, _, t, _) -> match t with BKnown _ -> true | _ -> false))
       (count (fun (_, _, t, _) -> is_diff t))
       (count (fun (_, _, _, o) -> match o with ODiff _ -> true | _ -> false))))
   end;

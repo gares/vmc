@@ -1138,7 +1138,7 @@ Qed.
 Lemma app_inst_inv ι σ t f args :
   otr t (Lapp f args) -> (ι = None \/ closedn #|σ| t) -> wt (subst σ 0 (inst_term ι t)) ->
   exists h targs m, [/\ otr h f, margs Σ m targs args, targs <> [],
-    m = [] \/ (exists kn' uc lb, f = Lconst kn' uc /\ ccode Σ kn' = Some (BCdefined m lb)) &
+    m = [] \/ (exists kn' uc lb, f = Lconst kn' uc /\ masked_code (ccode Σ) kn' m lb) &
     [/\ ι = None \/ closedn #|σ| h, ι = None \/ forallb (closedn #|σ|) targs,
         wt (subst σ 0 (inst_term ι h)), Forall wt (map (subst σ 0 ∘ inst_term ι) targs) &
         wt (mkApps (subst σ 0 (inst_term ι h)) (map (subst σ 0 ∘ inst_term ι) targs))]].
@@ -1163,20 +1163,9 @@ Lemma clos_body_gen ρ n b vs t ts D d :
 Proof.
 move=> /= Hden Hlen Hvs HD Hd.
 have [ι [σ0 [t0 [Hρ [Hn [Hl [Hb [Hc0 Et]]]]]]]] := denote_clos_inv _ _ _ _ _ Hden; subst t.
-clear Hden; case: ι Hρ Hc0 => [u|] Hρ Hc0.
-- have Hvs' : Forall2 denote (map Rv vs) ts.
-    apply: dargs_nodead Hvs _ => i _; case ED: (D i) => //.
-    by move: (HD _ ED); rw /= -(cur_inst_ren g) (inst_env_cur _ _ _ _ Hρ) andbF.
-  have Hts : #|ts| = n by rw -(Forall2_length Hvs') length_map.
-  exists (Some u), (List.rev ts ++ σ0), (mkApps (lift0 n t0) (rels n)); split => //.
-  + by rw map_rev_app; apply: inst_env_app Hρ; apply: Forall2_rev.
-  + right; case: Hc0 => [//|Hc0]; rw length_app List.length_rev Hts; exact: closedn_lift_rels.
-  + by rw -Hts subst_saturate_inst.
-- have HD' : forall i, D i -> vdead (Vclos (map Rv ρ) n b) i.
-    by move=> i Hi; move: (HD i Hi); rw /vdead cur_inst_ren.
-  have [σ' [M [Hρ' [HM EM]]]] :=
-    clos_exact_junk Σ _ _ _ _ _ (map Rv vs) _ _ d Hρ Hb ltac:(by rw length_map) Hvs HD' Hd.
-  by exists None, σ', M; split => //; [rw map_rev_app|left].
+have [σ' [M [Hρ' [HM [HcM EM]]]]] :=
+  clos_exact_junk_gen Σ _ _ _ _ _ _ (map Rv vs) _ _ d Hρ Hc0 Hb ltac:(by rw length_map) Hvs HD Hd.
+by exists ι, σ', M; split => //; rw map_rev_app.
 Qed.
 
 (** The main induction, in any instance ([inst_env], as

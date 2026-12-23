@@ -208,7 +208,7 @@ Lemma inst_pred_preturn ι p : preturn (inst_pred ι p) = inst_term ι (preturn 
 Proof. by case: ι. Qed.
 
 Lemma ienv_slot K ρv σ ι : Forall2 (den Σ K) ρv σ -> ienv Σ K (ρv ++ inst_slot ι) σ ι.
-Proof. by case: ι => [u|] H /=; [exists ρv | rw app_nil_r]. Qed.
+Proof. by case: ι => [u|] H /=; [exists ρv, σ; do 2 split => //; left | rw app_nil_r]. Qed.
 
 Lemma sw_iclosed ι (σ : list term) p tbrs :
   (ι = None \/ test_predicate_k (fun _ => true) closedn #|σ| p && test_branches_k p closedn #|σ| tbrs) ->
@@ -242,7 +242,7 @@ Proof.
 move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [ρv [ι [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
   [Eρ [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [Hic [Hwt Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
 have [Hicp _] := sw_iclosed _ _ _ _ Hic.
-have Hie : ienv Σ K ρ σ ι by rw Eρ; exact: ienv_slot.
+have Hie : ienv Σ K ρ σ ι by rw Eρ; exact: denv_slot.
 have Hoρv : forallb (ok K) ρv by move: Hoρ; rw Eρ forallb_app => /andP [].
 have [mdecl [idecl [ps [_ [[Hret] _]]]]] := sw_inv _ _ _ _ _ Hwt.
 set Δ := inst_case_predicate_context _ in Hret.
@@ -286,7 +286,7 @@ case: (Nat.eq_dec #|pcontext p| 0) => Hj.
     (lift #|ns| (#|ns| + #|σ|) (preturn p)).
   split; first exact: Eρ.
   split; first by rw app_context_length HΔ HΞ -Hns; lia.
-  split; first exact: env_under.
+  split; first exact: denv_fresh.
   rw Hns in Hcl *.
   split; first exact: otr_lift_ienv Hie Hcl Hlt Hicp.
   split.
@@ -307,7 +307,7 @@ Proof.
 move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [ρv [ι [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
   [Eρ [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [Hic [Hwt Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
 have [_ Hicb] := sw_iclosed _ _ _ _ Hic.
-have Hie : ienv Σ K ρ σ ι by rw Eρ; exact: ienv_slot.
+have Hie : ienv Σ K ρ σ ι by rw Eρ; exact: denv_slot.
 rw /rtbl Hi => Hin; have [c' Hc'] := In_nth_error _ _ Hin.
 move: Hc'; rw nth_error_mapi /cstr_arities nth_error_map.
 case Ec: (nth_error (ind_ctors oib) c') => [cdecl|] //= [<- <-].
@@ -392,7 +392,6 @@ Lemma sw_typed_weaken K j ci ρ pt brs :
 Proof.
 move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [ρ0 [ι [σ [p [tbrs [mib [oib [lt [ns [lbs [cs [bs [c
   [Eρ [HΞ [Hρ [Hi [Hnp [Hass [Hlt [Hns [Hlbs [Hlob [Ept [Ebrs [Hic [[T HT] Hsl]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]].
-have Hlen := Forall2_length Hρ.
 have Hw := wf_local_x_sprop _ j (typed_ctx_wf_local _ _ _ HT).
 have Hsl' : slots_ok Σ sl (Ξ ,,, sprop_ctx j) by apply: slots_ok_app => //; exact: wf_local_x_closed Hw.
 have HT' := rmb_weakening MB Σ (wfΣ := wfΣ) Ξ (sprop_ctx j) _ _ HPT Hw HT.
@@ -400,18 +399,19 @@ move: HT'; rw sprop_ctx_length lift_tCase lift_subst_pred lift_subst_brs => HT'.
 subst pt brs.
 split; first by apply: forallb_ok_mono Hoρ; lia.
 do 6 (split => //).
-case: ι Eρ Hic HT HT' => [u|] Eρ Hic HT HT'.
+case: ι Eρ Hρ Hic HT HT' => [u|] Eρ Hρ Hic HT HT'.
 - case: Hic => [//|Hcl]; move: (Hcl) => /andP [Hclp Hclb].
   exists (Ξ ,,, sprop_ctx j), ρ0, (Some u), (map (lift0 j) σ), p, tbrs, mib, oib, lt, ns, lbs, cs, bs,
     (lift0 j c).
   split => //.
   split; first by rw app_context_length sprop_ctx_length HΞ; lia.
-  split; first by apply: den_lift_all Hρ _; move: Hoρ; rw Eρ forallb_app => /andP [].
+  split; first by apply: denv_lift Hρ _; move: Hoρ; rw Eρ forallb_app => /andP [].
   do 10 (split => //).
     by right; rw length_map.
   split => //; exists (lift0 j T).
   by move: HT'; rw /= (lift_pred_inst_closedn j _ #|σ| #|σ| p Hclp) // (lift_brs_inst_closedn j _ #|σ| #|σ| p tbrs Hclb).
 - move: Eρ; rw /= app_nil_r => Eρ; subst ρ0; rw inst_pred_None inst_brs_None in HT'.
+  have Hlen := Forall2_length Hρ.
   have Hlbs' : Forall2 (fun br lb => otr Σ (bbody br) lb) (map_branches_k (lift j) id #|σ| tbrs) lbs.
   { have Hcl := lob_closed _ _ _ _ _ #|ρ| Hlob Hbrs.
     elim: Hlbs Hcl => {Hlob} [|br lb brs' lbs' Hbr _ IH] Hcl /=; first by constructor.

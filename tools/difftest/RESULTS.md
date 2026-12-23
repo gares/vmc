@@ -56,8 +56,8 @@ cofixpoints satisfy `cofix_eta_ok`. A term that names a constant marked
 | `Consts.v` | 3 | 1 | 2 (`Register Inline`) | 0 | **0** |
 | `Proj.v` | 1 | 1 | 0 | 0 | **0** |
 | `TestSuite.v` | 1 | 1 | 0 | 0 | **0** |
-| `Univ.v` | 4 | 3 | 0 | 1 (polymorphic mask) | **0** |
-| **Total** | **134** | **118** | **9** | **7** | **0** |
+| `Univ.v` | 4 | 4 | 0 | 0 | **0** |
+| **Total** | **134** | **119** | **9** | **6** | **0** |
 
 Constants are printed by their canonical name on both sides, as MetaRocq
 quotes them: a constant included by a module has several user names
@@ -238,18 +238,14 @@ constant `c`, Rocq's `Vmbytegen.compile_constant_body`, with the model:
   optimiser 0 DIFF;
 - `ctable`: the model's own decision (`Ctable.ccode` on the quoted
   environment: alias, constant, `BCdefined`, `BCdefined_poly nu`, mask,
-  and the code of its own translation): **31 EXACT, 1 OUTSIDE (a match on
-  a polymorphic inductive type), 18 KNOWN, 0 DIFF**.
+  and the code of its own translation): **49 EXACT, 1 OUTSIDE (a match on
+  a polymorphic inductive type), 0 DIFF**.
 
-KNOWN: each of the 18 bodies applies a polymorphic constant to an argument
-its mask marks unused (`pid@{u} A x`, `A` unused). genlambda replaces the
-argument by the dummy `Lint 0` (`PUSHCONST0`), the model's translation
-keeps it (`PUSHACC`), and so the mask of the calling body differs too.
-This is the deviation documented at `Translate.get_alias`
-(`BCdefined_poly` gives the empty mask). The same deviation makes
-`let_pid` KNOWN in the `[translation]` lines. The bodies whose calls use
-every argument (`pT_id`, `pT_g`, `pT2_perm`, `pT2_mixed`, `pT2_inner`)
-are EXACT for `ctable` too.
+18 of these bodies apply a polymorphic constant to an argument its mask
+marks unused (`pid@{u} A x`, `A` unused): as genlambda, the model's
+translation replaces the argument by the dummy `Lint 0` (`PUSHCONST0`),
+since `Translate.get_alias` gives the mask of `BCdefined_poly` too; so
+does `let_pid` in the `[translation]` lines, EXACT.
 
 ## What the new terms cover
 
