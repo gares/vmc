@@ -5849,11 +5849,21 @@ rw /bind /get_fv /=; case Ef: find_at => [p|] /= [<- Es]; subst st'.
 Qed.
 
 (** SUBSTINSTANCE on the values of the instances computes the value of
-    [L.inst_eval]. *)
+    [L.inst_eval]. The index [n] of a variable [Var n] is an OCaml [int]
+    and the instance [ι] an OCaml array: [ι] has at most [2^62] levels. *)
 Lemma subst_inst_levels_val ι u u' :
-  L.inst_eval (Some ι) u = Some u' ->
+  (Z.of_nat #|ι| <= 2 ^ 62)%Z -> L.inst_eval (Some ι) u = Some u' ->
   subst_inst_levels (map (level_val ge) ι) (map (level_val ge) u) = Some (map (level_val ge) u').
-Proof. (* INTERFACE: to prove; needs the indices of the level variables below 2^62 *) Admitted.
+Proof.
+move=> Hb; rw /L.inst_eval; elim: u u' => [|l u IH] u' /=; first by case=> <-.
+case El: L.subst_level => [l'|] //=; case Eu: map_option_out => [lr|] //= [<-] /=.
+rw (IH _ Eu) /=.
+case: l El => [|s|n] /=; [by case=> <-|by case=> <-|move=> En].
+have Hn : (n < #|ι|)%nat by apply: nth_error_Some_length En.
+rw /subst_level /= imm_of_int_nat; first lia.
+have -> : (0 <=? Z.of_nat n)%Z = true by apply/Z.leb_le; lia.
+by rw Nat2Z.id nth_error_map En.
+Qed.
 
 (** The instance rules are excluded by [wf_lam]. *)
 Lemma sim_sort_inst ρ s0 ι :
