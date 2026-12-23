@@ -133,7 +133,11 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
         end
       | _ => None
       end
-    | Lsort s => Some (Vaccu (Asort s) [])
+    | Lsort s =>
+      match cur_inst ρ with
+      | Some ι => Some (Vaccu (Asort s) (if closedu_sort 0 s then [] else [Vuinst ι]))
+      | None => Some (Vaccu (Asort s) [])
+      end
     | Lind ind [] => Some (Vaccu (Aind ind) [])
     | Lind _ (_ :: _) => None
     | Lprod dom codom =>
@@ -321,21 +325,23 @@ Proof.
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] // [<-].
       by constructor; auto.
-    + case Es: (eval_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs]|] //.
+    + case Es: (eval_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs|?]|] //.
       * case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
         by econstructor; eauto.
       * case: (Nat.ltb_spec 0 tag) => // Ht.
         case Eb: (nth_error _ (tag - 1)) => [[ids b]|] // Hb.
         by eapply eval_case_block; eauto.
       * by case=> <-; constructor; auto.
-      * case Ef: (force_fun n _) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?]|] //.
+      * case Ef: (force_fun n _) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?|?]|] //.
         -- case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
            by eapply eval_case_cofix_int; eauto.
         -- case: (Nat.ltb_spec 0 tag) => // Ht.
            case Eb: (nth_error _ (tag - 1)) => [[ids b]|] // Hb.
            by eapply eval_case_cofix_block; eauto.
         -- by case=> <-; eapply eval_case_cofix_accu; eauto.
-    + by case=> <-; constructor.
+    + case Ei: (cur_inst ρ) => [ι|] [<-]; last by apply: eval_sort; rw Ei.
+      case Es: (closedu_sort 0 s); last exact: eval_sort_inst Ei Es.
+      by apply: eval_sort; rw Ei /= Es.
     + by case: uI => // -[<-]; constructor.
     + case Ed: (eval_fun n ρ dom) => [vd|] //.
       case Ec: (eval_fun n ρ codom) => [vc|] // [<-].
@@ -344,14 +350,14 @@ Proof.
       by econstructor; eauto.
     + by case=> <-; constructor.
     + by case=> <-; constructor.
-    + case Ec: (eval_fun n ρ c) => [[? ? ?|?|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs]|] //.
+    + case Ec: (eval_fun n ρ c) => [[? ? ?|?|tag vs|a args|? ? ? ?|ρc cdefs ci' cargs|?]|] //.
       * by move=> H; apply: eval_proj (IHe _ _ _ Ec) H.
       * by case=> <-; apply: eval_proj_accu; apply: IHe.
-      * case Ef: (force_fun n _) => [[? ? ?|?|tag vs|a args|? ? ? ?|? ? ? ?]|] //.
+      * case Ef: (force_fun n _) => [[? ? ?|?|tag vs|a args|? ? ? ?|? ? ? ?|?]|] //.
         -- by move=> H; apply: eval_proj_cofix (IHe _ _ _ Ec) (IHf _ _ Ef) H.
         -- by case=> <-; apply: eval_proj_cofix_accu (IHe _ _ _ Ec) (IHf _ _ Ef).
     + by case=> <-; constructor.
-    + case: uC => //; case Eg: (G kn) => [[m b|kn'|]|] //.
+    + case: uC => //; case Eg: (G kn) => [[m b|kn'||? ? ?]|] //.
       * by move/IHe => H; apply: eval_const Eg H.
       * by case=> <-; apply: eval_const_accu.
     + by case=> <-; constructor.
@@ -370,7 +376,7 @@ Proof.
   - move=> f vs v /=.
     case: (Nat.eqb_spec #|vs| 0) => //= Hl0.
     have Hne : vs <> [] by move=> E; apply: Hl0; rw E.
-    case: f => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args] //.
+    case: f => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args|?] //.
     + case: (Nat.eqb_spec #|vs| k) => [Hk H|Hk].
         by apply: apply_exact; auto.
       case: (Nat.ltb_spec #|vs| k) => [Hlt [<-]|Hge].
@@ -414,7 +420,7 @@ Proof.
         have E3 : skipn #|ids| (args ++ vs) <> [].
           by move=> E; have := length_skipn #|ids| (args ++ vs); rw E /=; lia.
         exact: apply_fix_over Hne Ed Hb En Hc E1 E2 E3 (IHe _ _ _ Eb) Hp.
-      case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?|? ? ? ?] En Hfix //=.
+      case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?|? ? ? ?|?] En Hfix //=.
       * by case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb.
       * case: (Nat.ltb_spec 0 tag) => //= Ht.
         case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb => /=.
@@ -425,8 +431,8 @@ Proof.
       case: (Nat.leb_spec #|args ++ vs| #|ids|) => // Hl [<-].
       exact: apply_cofix Hne Ed Eb Hl.
   - move=> v w /=.
-    case: v => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args].
-    1-5: by case=> <-; apply: force_done.
+    case: v => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args|?].
+    1-5,7: by case=> <-; apply: force_done.
     case Ed: (nth_error defs i) => [[ty bd]|] //.
     case Eb: (decompose_Llam bd) => [ids b].
     case: (Nat.eqb_spec #|args| #|ids|) => // Hl.
@@ -446,7 +452,7 @@ Proof. exact: (proj2 (proj2 (proj2 (eval_fun_sound_all n)))). Qed.
 Lemma run_switch_fun_sound n ρ brs v w :
   run_switch_fun n ρ brs v = Some w -> run_switch G ρ brs v w.
 Proof.
-  case: v => [ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?] //=.
+  case: v => [ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?|?] //=.
   - case Eb: (nth_error _ (int_tag tag)) => [b|] // Hb.
     by econstructor; eauto using eval_fun_sound.
   - case: (Nat.ltb_spec 0 tag) => // Ht.
@@ -795,8 +801,8 @@ Proof.
       case E2: (apply_fun n v2 _) => [w2|] // H.
       by apply: (cw_eta _ _ _ _ _ w1 w2) => //; [exact: apply_fun_sound' E1|
                                               exact: apply_fun_sound' E2|exact: IHv]. }
-    case: v1 Heta => [ρ1 n1 b1|t1|t1 vs1|a1 args1|ρ1 d1 i1 fa1|ρ1 d1 i1 fa1];
-      case: v2 => [ρ2 n2 b2|t2|t2 vs2|a2 args2|ρ2 d2 i2 fa2|ρ2 d2 i2 fa2] //= Heta; try exact: (Heta isT).
+    case: v1 Heta => [ρ1 n1 b1|t1|t1 vs1|a1 args1|ρ1 d1 i1 fa1|ρ1 d1 i1 fa1|?];
+      case: v2 => [ρ2 n2 b2|t2|t2 vs2|a2 args2|ρ2 d2 i2 fa2|ρ2 d2 i2 fa2|?] //= Heta; try exact: (Heta isT).
     + by move/IHf => H; constructor.
     + (* [Int.equal] on the immediates, the primitive equality of the
          kernel on 63-bit integers *)
@@ -817,7 +823,7 @@ Proof.
       case: (Nat.eqb_spec i1 i2) => // <-.
       by case/seq_true => /IHc H1 /IHargs H2; constructor.
   - (* conv_fun *)
-    move=> pb k [ρ1 n1 b1|||||] // [ρ2 n2 b2|||||] //=.
+    move=> pb k [ρ1 n1 b1||||||] // [ρ2 n2 b2||||||] //=.
     case E1: (apply_fun n _ _) => [w1|] //.
     case E2: (apply_fun n _ _) => [w2|] // H.
     by apply: (cf_fun _ _ _ _ _ _ _ _ _ w1 w2);

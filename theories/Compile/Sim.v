@@ -186,6 +186,7 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
     eval_ok ρ sc (L.Vaccu a args) ->
     eval_ok ρ (Lcase ci pt sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) [])
 | ok_sort ρ s :
+    L.is_closed_sort (L.cur_inst ρ) s ->
     eval_ok ρ (Lsort s) (L.Vaccu (L.Asort s) [])
 | ok_inductive ρ ind :
     eval_ok ρ (Lind ind []) (L.Vaccu (L.Aind ind) [])
@@ -249,6 +250,22 @@ Inductive eval_ok : L.env -> lambda -> L.value -> Prop :=
     eval_ok ρ c (L.Vcofix ρc defs i args) ->
     force_ok (L.Vcofix ρc defs i args) (L.Vaccu a aargs) ->
     eval_ok ρ (Lproj p c) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a aargs)) [])
+| ok_sort_inst ρ s ι :
+    L.cur_inst ρ = Some ι -> Universes.closedu_sort 0 s = false ->
+    eval_ok ρ (Lsort s) (L.Vaccu (L.Asort s) [L.Vuinst ι])
+| ok_inductive_inst ρ ind u u' :
+    u <> [] -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
+    eval_ok ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u'])
+| ok_const_inst ρ kn u mask b vf u' v :
+    u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) ->
+    eval_ok [] (mkLlam [anonR] b) vf ->
+    L.inst_eval (L.cur_inst ρ) u = Some u' ->
+    apply_ok vf [L.Vuinst u'] v ->
+    eval_ok ρ (Lconst kn u) v
+| ok_const_accu_inst ρ kn u u' :
+    u <> [] -> G kn = Some BCconstant ->
+    L.inst_eval (L.cur_inst ρ) u = Some u' ->
+    eval_ok ρ (Lconst kn u) (L.Vaccu (L.Aconst kn) [L.Vuinst u'])
 
 with eval_args_ok : L.env -> list lambda -> list L.value -> Prop :=
 | ok_args_nil ρ : eval_args_ok ρ [] []
@@ -336,6 +353,8 @@ Arguments ok_apply_fix_exact {G}. Arguments ok_apply_fix_grab {G}. Arguments ok_
 Arguments ok_cofix {G}. Arguments ok_case_cofix_int {G}. Arguments ok_case_cofix_block {G}.
 Arguments ok_case_cofix_accu {G}. Arguments ok_proj_cofix {G}. Arguments ok_proj_cofix_accu {G}.
 Arguments ok_apply_cofix {G}. Arguments ok_force_done {G}. Arguments ok_force_cofix {G}.
+Arguments ok_sort_inst {G}. Arguments ok_inductive_inst {G}. Arguments ok_const_inst {G}.
+Arguments ok_const_accu_inst {G}.
 Arguments eval_ok_mut {G}. Arguments eval_args_ok_mut {G}. Arguments apply_ok_mut {G}.
 Arguments force_ok_mut {G}.
 
@@ -395,6 +414,7 @@ Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
     eval_sl sl ρ sc (L.Vaccu a args) -> ~ slot sl (L.Vaccu a args) ->
     eval_sl sl ρ (Lcase ci pt sc brs) (L.Vaccu (L.Aswitch (L.Vaccu a args) ci ρ pt brs) [])
 | sl_sort ρ s :
+    L.is_closed_sort (L.cur_inst ρ) s ->
     eval_sl sl ρ (Lsort s) (L.Vaccu (L.Asort s) [])
 | sl_inductive ρ ind :
     eval_sl sl ρ (Lind ind []) (L.Vaccu (L.Aind ind) [])
@@ -458,6 +478,22 @@ Inductive eval_sl (sl : nat -> Prop) : L.env -> lambda -> L.value -> Prop :=
     eval_sl sl ρ c (L.Vcofix ρc defs i args) ->
     force_sl sl (L.Vcofix ρc defs i args) (L.Vaccu a aargs) -> ~ slot sl (L.Vaccu a aargs) ->
     eval_sl sl ρ (Lproj p c) (L.Vaccu (L.Aproj (proj_arg p) (L.Vaccu a aargs)) [])
+| sl_sort_inst ρ s ι :
+    L.cur_inst ρ = Some ι -> Universes.closedu_sort 0 s = false ->
+    eval_sl sl ρ (Lsort s) (L.Vaccu (L.Asort s) [L.Vuinst ι])
+| sl_inductive_inst ρ ind u u' :
+    u <> [] -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
+    eval_sl sl ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u'])
+| sl_const_inst ρ kn u mask b vf u' v :
+    u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) ->
+    eval_ok G [] (mkLlam [anonR] b) vf ->
+    L.inst_eval (L.cur_inst ρ) u = Some u' ->
+    apply_ok G vf [L.Vuinst u'] v ->
+    eval_sl sl ρ (Lconst kn u) v
+| sl_const_accu_inst ρ kn u u' :
+    u <> [] -> G kn = Some BCconstant ->
+    L.inst_eval (L.cur_inst ρ) u = Some u' ->
+    eval_sl sl ρ (Lconst kn u) (L.Vaccu (L.Aconst kn) [L.Vuinst u'])
 
 with eval_args_sl (sl : nat -> Prop) : L.env -> list lambda -> list L.value -> Prop :=
 | sl_args_nil ρ : eval_args_sl sl ρ [] []
@@ -545,6 +581,8 @@ Arguments sl_apply_fix_exact {G}. Arguments sl_apply_fix_grab {G}. Arguments sl_
 Arguments sl_cofix {G}. Arguments sl_case_cofix_int {G}. Arguments sl_case_cofix_block {G}.
 Arguments sl_case_cofix_accu {G}. Arguments sl_proj_cofix {G}. Arguments sl_proj_cofix_accu {G}.
 Arguments sl_apply_cofix {G}. Arguments sl_force_done {G}. Arguments sl_force_cofix {G}.
+Arguments sl_sort_inst {G}. Arguments sl_inductive_inst {G}. Arguments sl_const_inst {G}.
+Arguments sl_const_accu_inst {G}.
 Arguments eval_sl_mut {G}. Arguments eval_args_sl_mut {G}. Arguments apply_sl_mut {G}.
 Arguments force_sl_mut {G}.
 
@@ -705,7 +743,9 @@ apply: eval_ok_all_mut.
 - move=> ρ ci pt sc brs a args _ IHs v' H; inversion H; subst;
     have E := IHs _ ltac:(eassumption); try discriminate E.
   by case: E => ? ?; subst.
-- by move=> ρ s0 v' H; inversion H.
+- move=> ρ s0 Hs v' H; inversion H; subst => //.
+  by match goal with E : L.cur_inst _ = _, E' : Universes.closedu_sort _ _ = _ |- _ =>
+    move: Hs; rw /L.is_closed_sort E E' end.
 - by move=> ρ ind v' H; inversion H.
 - move=> ρ d cd vd vc _ IHd _ IHc v' H; inversion H; subst.
   by rw (IHd _ ltac:(eassumption)) (IHc _ ltac:(eassumption)).
@@ -743,6 +783,12 @@ apply: eval_ok_all_mut.
   by congruence.
 - by move=> ρ p c ρc defs i args a aargs _ IHs _ IHf v' H; inversion H; subst;
     cofix_det IHs IHf.
+- move=> ρ s0 ι Hi Hs v' H; inversion H; subst; unify_eqs => //.
+  by match goal with E : is_true (L.is_closed_sort _ _) |- _ => move: E; rw /L.is_closed_sort Hi Hs end.
+- by move=> ρ ind u u' Hu Hi v' H; inversion H; subst; unify_eqs.
+- move=> ρ kn u m b vf u' v Hu Hg _ IHf Hi _ IHp v' H; inversion H; subst => //; unify_eqs => //.
+  have E := IHf _ ltac:(eassumption); subst; exact: IHp.
+- by move=> ρ kn u u' Hu Hg Hi v' H; inversion H; subst; unify_eqs.
 - by move=> ρ vs' H; inversion H.
 - move=> ρ l ls v vs _ IHl _ IHls vs' H; inversion H; subst.
   by rw (IHl _ ltac:(eassumption)) (IHls _ ltac:(eassumption)).
@@ -5750,6 +5796,19 @@ apply: (finish_step _ _ _ _ _ _ _ Hs Hm' _ Hinv (npops_sp _ _ _ _ _ _ Henv Hnp))
 by apply: vr_accu; [exact: ar_sort|constructor].
 Qed.
 
+(** The instance rules are excluded by [wf_lam]: the compiler is not
+    given universe-polymorphic code yet. *)
+Lemma sim_sort_inst ρ s0 ι :
+  Universes.closedu_sort 0 s0 = false -> P_evalA ρ (Lsort s0) (L.Vaccu (L.Asort s0) [L.Vuinst ι]).
+Proof. by move=> Hs W' HW r sz cont code st st' FV tt s R; rw /= Hs. Qed.
+
+Lemma sim_ind_inst ρ ind u u' :
+  u <> [] -> P_evalA ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u']).
+Proof. by move=> Hu W' HW r sz cont code st st' FV tt s R /= /Nat.eqb_spec /length_zero_iff_nil. Qed.
+
+Lemma sim_const_inst ρ kn u v : u <> [] -> P_evalA ρ (Lconst kn u) v.
+Proof. by move=> Hu W' HW r sz cont code st st' FV tt s R /= /Nat.eqb_spec /length_zero_iff_nil. Qed.
+
 Lemma sim_ind ρ ind : P_evalA ρ (Lind ind []) (L.Vaccu (L.Aind ind) []).
 Proof.
 move=> W' HW r sz cont code st st' FV tt s R Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv Hinv Hnp _.
@@ -7426,7 +7485,9 @@ all: intros; first [ by eapply sim_force_cofix; eauto | idtac ]; repeat match go
   | by eapply sim_case_cofix_block; eauto | by eapply sim_case_cofix_accu; eauto
   | by eapply sim_proj_cofix; eauto | by eapply sim_proj_cofix_accu; eauto
   | by eapply sim_apply_cofix; eauto | by eapply sim_force_done; eauto
-  | by eapply sim_force_cofix; eauto ].
+  | by eapply sim_force_cofix; eauto
+  | by eapply sim_sort_inst; eauto | by eapply sim_ind_inst; eauto
+  | by eapply sim_const_inst; eauto ].
 Qed.
 
 End Rel.

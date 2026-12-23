@@ -56,7 +56,7 @@ Fixpoint eval_ok_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value
       | Some (Vaccu a args) => Some (Vaccu (Aswitch (Vaccu a args) ci ρ pt brs) [])
       | _ => None
       end
-    | Lsort s => Some (Vaccu (Asort s) [])
+    | Lsort s => if is_closed_sort (cur_inst ρ) s then Some (Vaccu (Asort s) []) else None
     | Lind ind [] => Some (Vaccu (Aind ind) [])
     | Lind _ (_ :: _) => None
     | Lprod dom codom =>
@@ -183,14 +183,14 @@ split; [|split].
     exact: ok_app (IHa _ _ _ Ea) (IHe _ _ _ Ef) (IHp _ _ _ Hp).
   + by case=> <-; constructor.
   + by case Ea: eval_ok_args_fun => [vs|] //= [<-]; constructor; apply: IHa.
-  + case Es: (eval_ok_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?]|] //.
+  + case Es: (eval_ok_fun n ρ sc) => [[ρ' k b'|tag|tag vs|a args|? ? ? ?|? ? ? ?|?]|] //.
     * case Eb: nth_error => [b|] // Hb.
       exact: ok_case_int (IHe _ _ _ Es) Eb (IHe _ _ _ Hb).
     * case: (Nat.ltb_spec 0 tag) => // Ht.
       case Eb: nth_error => [[ids b]|] //; case: Nat.eqb_spec => // Hl Hb.
       exact: ok_case_block (IHe _ _ _ Es) Ht Eb Hl (IHe _ _ _ Hb).
     * by case=> <-; constructor; apply: IHe.
-  + by case=> <-; constructor.
+  + by case: ifP => // Hs [<-]; constructor.
   + by case: uI => // -[<-]; constructor.
   + case Ed: (eval_ok_fun n ρ dom) => [vd|] //; case Ec: eval_ok_fun => [vc|] // [<-].
     by constructor; apply: IHe.
@@ -198,11 +198,11 @@ split; [|split].
     exact: ok_let (IHe _ _ _ Ed) (IHe _ _ _ Hb).
   + by case=> <-; constructor.
   + by case=> <-; constructor.
-  + case Ec: eval_ok_fun => [[? ? ?|?|tag vs|a args|? ? ? ?|? ? ? ?]|] //.
+  + case Ec: eval_ok_fun => [[? ? ?|?|tag vs|a args|? ? ? ?|? ? ? ?|?]|] //.
     * case: ifP => // /Nat.ltb_spec0 Ht H; exact: ok_proj (IHe _ _ _ Ec) Ht H.
     * by case=> <-; apply: ok_proj_accu; apply: IHe.
   + by case=> <-; constructor.
-  + case: uC => //; case Eg: (G kn) => [[m b|kn'|]|] //.
+  + case: uC => //; case Eg: (G kn) => [[m b|kn'||? ? ?]|] //.
     * by move/IHe => H; apply: ok_const Eg H.
     * by case=> <-; apply: ok_const_accu.
   + by case=> <-; constructor.
@@ -220,7 +220,7 @@ split; [|split].
 - move=> f vs v /=.
   case: (Nat.eqb_spec #|vs| 0) => //= Hl0.
   have Hne : vs <> [] by move=> E; apply: Hl0; rw E.
-  case: f => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args] //.
+  case: f => [ρ k b|tag|tag args|a args|ρ defs i args|ρ defs i args|?] //.
   + case: (Nat.eqb_spec #|vs| k) => [Hk H|Hk]; first by apply: ok_apply_exact; auto.
     case: (Nat.ltb_spec #|vs| k) => [Hlt [<-]|Hge]; first exact: ok_apply_partial.
     case: (Nat.eqb_spec k 0) => //= Hk0.
@@ -259,7 +259,7 @@ split; [|split].
       have E3 : skipn #|ids| (args ++ vs) <> [].
         by move=> E; have := length_skipn #|ids| (args ++ vs); rw E /=; lia.
       exact: ok_apply_fix_over Hne Ed Hb En Hc E1 E2 E3 (IHe _ _ _ Eb) Hp. }
-    case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?|? ? ? ?] En Hfix //=.
+    case: vr En Hfix => [? ? ?|tag|tag vs'|a aargs|? ? ? ?|? ? ? ?|?] En Hfix //=.
     * by case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb.
     * case: (Nat.ltb_spec 0 tag) => //= Ht.
       case Eb: (decompose_Llam (lf_body d)) => [ids b]; apply: Hfix Eb => /=.

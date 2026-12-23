@@ -177,7 +177,7 @@ Definition links (tab : ctab) : list (kername * lambda) :=
 Lemma links_spec tab kn b : In (kn, b) (links tab) <-> exists m, ctab_get tab kn = Some (BCdefined m b).
 Proof.
 rw /links in_flat_map; split.
-- move=> [[k o] [_ H]]; move: H; case E: (ctab_get tab k) => [[m b'|k'|]|] //= [[<- <-]|//].
+- move=> [[k o] [_ H]]; move: H; case E: (ctab_get tab k) => [[m b'|k'||nu m b']|] //= [[<- <-]|//].
   by exists m.
 - move=> [m E]; have /in_map_iff [[k o] [/= Ek Hin]] := ctab_get_In _ _ _ E; subst k.
   by exists (kn, o); split; [apply/in_rev; rw rev_involutive|rw E; left].
@@ -351,7 +351,7 @@ Proof. by move=> ->. Qed.
 (** ** Correctness *)
 
 Lemma before_sub G pre kn bc : before G pre kn = Some bc -> G kn = Some bc.
-Proof. by rw /before; case: (G kn) => [[m b|k|]|] //; case: existsb. Qed.
+Proof. by rw /before; case: (G kn) => [[m b|k||nu m b]|] //; case: existsb. Qed.
 
 Lemma star_halt_eq c gd s s1 s2 :
   star c gd s s1 -> step_rel c gd s1 (Halt s1) -> star c gd s s2 -> step_rel c gd s2 (Halt s2) ->
@@ -448,11 +448,11 @@ have [m0 Hg] := Hin2 kn b (or_introl erefl).
 rw -app_assoc /=.
 have Hstep : const_slotsW ge c gd lpos ak noslot (before G (kn :: pre)) [].
 { move=> kn'; have [H1 H2] := Hcs kn'; split; last first.
-    move=> E; apply: H2; move: E; rw /before; case: (G kn') => [[? ?|?|]|] //=.
+    move=> E; apply: H2; move: E; rw /before; case: (G kn') => [[? ?|?||? ? ?]|] //=.
     by case: ifP.
   move=> m b' E; have Eg := before_sub _ _ _ _ E.
   have Hmono : forall k bc, before G pre k = Some bc -> before G (kn :: pre) k = Some bc.
-  { move=> k bc; rw /before; case: (G k) => [[? ?|?|]|] //=.
+  { move=> k bc; rw /before; case: (G k) => [[? ?|?||? ? ?]|] //=.
     by case: existsb => //; rw orb_true_r. }
   case: (eqb_spec kn' kn) => [E'|Hne].
   - subst kn'; move: Eg; rw Hg => -[_ <-].
@@ -487,7 +487,7 @@ have Hpl : placed ge (pg_code P) (pg_globals P) (prog_lpos ge lam) 0 (prog_items
   exact: placed_prefix (ex_intro _ (static_code _ _) erefl) (prefix_refl _). }
 move: Hpl; rw prog_items_app => /placed_app [_]; rw Z.add_0_l => /link_starts_placed Hpl.
 have H0 : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (before G []) [].
-{ move=> kn; split; first by move=> m b; rw /before; case: (G kn) => [[? ?|?|]|].
+{ move=> kn; split; first by move=> m b; rw /before; case: (G kn) => [[? ?|?||? ? ?]|].
   by move=> /before_sub; exact: Hax. }
 have := slots_from _ _ _ _ _ ak G _ [] _ _ _ Hwfl Hpl Hr Hev H0.
 move=> /(_ ltac:(by move=> kn m b E _; apply/Hlk; exists m) ltac:(by move=> kn b /Hlk)) H kn.
@@ -550,7 +550,7 @@ have H : get_val vals kn = Vint 0 \/ In (kn, get_val vals kn) vals.
 { elim: vals => [|[k v] l IH] /=; first by left.
   case: (eqb_spec kn k) => [->|_]; first by right; left.
   by case: IH; [left|right; right]. }
-by rw /ge /=; case: (ctab_get tab kn) => [[? ?|?|]|]; first [by right | by left; eexists].
+by rw /ge /=; case: (ctab_get tab kn) => [[? ?|?||? ? ?]|]; first [by right | by left; eexists].
 Qed.
 
 (** The field 1 of the value of a constant is not OCaml data:

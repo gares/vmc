@@ -199,7 +199,44 @@
     operation, nor an integer a match: typing excludes it.
     Environments list the most recent binding first: variable [Lrel n] is
     the [n]-th element. Applying a closure to [v1 ... vk] evaluates its body
-    in [rev [v1; ...; vk] ++ ρ]: the last argument is [Lrel 0]. *)
+    in [rev [v1; ...; vk] ++ ρ]: the last argument is [Lrel 0].
+
+    Universe instances. [Vuinst u] is the VM's instance block
+    ([UVars.Instance.t], with an empty array of qualities), which only
+    [SUBSTINSTANCE] and the conversion test inspect. The body of a
+    universe-polymorphic constant ([BCdefined_poly nu mask b]) is compiled
+    to a closure of arity one more than the abstraction of [b] whose first
+    parameter is the instance ([Vmbytegen.compile], [Bound] mode): its
+    value is that of [mkLlam [anonR] b] in the empty environment, and in
+    the body the instance is the last element of the environment, below
+    the parameters, as on the VM's stack ([pos_instance] at the top
+    level, [Kacc (sz - arity - 1)]). Closures, fixpoints, cofixpoints and
+    matches capture their whole environment, hence the instance, as the
+    VM captures it as the free variable [FUniv]. The current instance is
+    thus [cur_inst ρ], the last element of [ρ] when it is an instance; it
+    is [None] in the code compiled in [Global] mode (the terms compiled
+    for conversion and the monomorphic bodies, evaluated in environments
+    of accumulators and in the empty environment). With it:
+    - [Lsort s] is the sort atom with no argument when [s] has no
+      universe variable or the mode is [Global] ([is_closed_sort]), else
+      the atom applied to the current instance ([vmbytegen.ml:601-613]),
+      the substitution being done by the readback;
+    - [Lind ind u] with [u] non-empty is the atom [Aind ind] applied to
+      the instance [inst_eval (cur_inst ρ) u] ([compile_instance]);
+    - [Lconst kn u] with [u] non-empty applies the global value of [kn]
+      to that instance ([compile_constant]): the closure above for a
+      polymorphic constant, whose body is evaluated anew at each
+      application (no cache, as in the VM), or the accumulator of
+      [Aconst kn] ([BCconstant]), whose argument 0 is the instance.
+    [inst_eval ι u] is the instance [compile_instance] computes, in one
+    function for its three cases ([subst_instance_instance], the two
+    shortcuts being cases of it, [inst_eval_toplevel] and
+    [inst_eval_closed]). Deviations: a variable of [u] out of the range
+    of the current instance, on which [SUBSTINSTANCE] raises an OCaml
+    exception, is stuck; so is a polymorphic constant applied to an
+    instance whose length is not the size of its universe context, and
+    a monomorphic one applied to a non-empty instance (both ill-typed:
+    [consistent_instance_ext]); the VM would run the body. *)
 
 From Stdlib Require Import List.
 From MetaRocq.Utils Require Import utils.
@@ -235,6 +272,7 @@ Inductive value : Type :=
 | Vaccu (a : atom) (args : list value)
 | Vfix (ρ : list value) (defs : list lfixdef) (i : nat) (args : list value)
 | Vcofix (ρ : list value) (defs : list (lambda * lambda)) (i : nat) (args : list value)
+| Vuinst (u : list Level.t)
 with atom : Type :=
 | Arel (n : nat)
 | Aswitch (acc : value) (ci : case_info) (ρ : list value) (pt : lambda) (brs : lam_branches)
@@ -245,6 +283,43 @@ with atom : Type :=
 | Aconst (kn : kername).
 
 Abbreviation env := (list value).
+
+(** The current universe instance: the last element of the environment
+    when it is an instance (see the header). *)
+Fixpoint cur_inst (ρ : env) : option (list Level.t) :=
+  match ρ with
+  | [] => None
+  | [Vuinst u] => Some u
+  | _ :: ρ => cur_inst ρ
+  end.
+
+(** [Vmbytegen.is_closed_sort] (no sort qualities): in [Global] mode
+    ([None]) every sort is closed. *)
+Definition is_closed_sort (ι : option (list Level.t)) (s : sort) : bool :=
+  match ι with
+  | None => true
+  | Some _ => closedu_sort 0 s
+  end.
+
+Lemma closedu_is_closed_sort ι s : closedu_sort 0 s -> is_closed_sort ι s.
+Proof. by case: ι. Qed.
+
+(** [UVars.subst_instance_level], partial: a variable out of the range of
+    the instance has no value (the VM raises [Invalid_argument]). *)
+Definition subst_level (ι : list Level.t) (l : Level.t) : option Level.t :=
+  match l with
+  | Level.lvar n => nth_error ι n
+  | _ => Some l
+  end.
+
+(** The instance that [Vmbytegen.compile_instance] computes for [u] in
+    the current instance [ι]: [u] itself in [Global] mode, else
+    [UVars.subst_instance_instance ι u]. *)
+Definition inst_eval (ι : option (list Level.t)) (u : list Level.t) : option (list Level.t) :=
+  match ι with
+  | None => Some u
+  | Some ι => map_option_out (map (subst_level ι) u)
+  end.
 
 (** The functions of a block of mutual fixpoints: [fix_vals ρ defs n] is
     [[Vfix ρ defs (n-1) []; ...; Vfix ρ defs 0 []]], PCUIC's [fix_subst]
@@ -431,9 +506,16 @@ Inductive eval : env -> lambda -> value -> Prop :=
     eval ρ sc (Vaccu a args) ->
     eval ρ (Lcase ci pt sc brs) (Vaccu (Aswitch (Vaccu a args) ci ρ pt brs) [])
 | eval_sort ρ s :
+    is_closed_sort (cur_inst ρ) s ->
     eval ρ (Lsort s) (Vaccu (Asort s) [])
+| eval_sort_inst ρ s ι :
+    cur_inst ρ = Some ι -> closedu_sort 0 s = false ->
+    eval ρ (Lsort s) (Vaccu (Asort s) [Vuinst ι])
 | eval_inductive ρ ind :
     eval ρ (Lind ind []) (Vaccu (Aind ind) [])
+| eval_inductive_inst ρ ind u u' :
+    u <> [] -> inst_eval (cur_inst ρ) u = Some u' ->
+    eval ρ (Lind ind u) (Vaccu (Aind ind) [Vuinst u'])
 | eval_prod ρ dom codom vd vc :
     eval ρ dom vd -> eval ρ codom vc ->
     eval ρ (Lprod dom codom) (Vblock 0 [vd; vc])
@@ -483,6 +565,17 @@ Inductive eval : env -> lambda -> value -> Prop :=
 | eval_const_accu ρ kn :
     G kn = Some BCconstant ->
     eval ρ (Lconst kn []) (Vaccu (Aconst kn) [])
+(** a polymorphic constant: its closure applied to the instance *)
+| eval_const_inst ρ kn u mask b vf u' v :
+    u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) ->
+    eval [] (mkLlam [anonR] b) vf ->
+    inst_eval (cur_inst ρ) u = Some u' ->
+    apply vf [Vuinst u'] v ->
+    eval ρ (Lconst kn u) v
+| eval_const_accu_inst ρ kn u u' :
+    u <> [] -> G kn = Some BCconstant ->
+    inst_eval (cur_inst ρ) u = Some u' ->
+    eval ρ (Lconst kn u) (Vaccu (Aconst kn) [Vuinst u'])
 | eval_uint ρ i :
     eval ρ (Luint i) (Vint i)
 (** [CHECK<OP>INT63] on immediates *)
@@ -581,6 +674,8 @@ End Eval.
 Arguments eval_rel {G}. Arguments eval_lam {G}. Arguments eval_app {G}.
 Arguments eval_int {G}. Arguments eval_makeblock {G}. Arguments eval_case_int {G}.
 Arguments eval_case_block {G}. Arguments eval_case_accu {G}. Arguments eval_sort {G}.
+Arguments eval_sort_inst {G}. Arguments eval_inductive_inst {G}. Arguments eval_const_inst {G}.
+Arguments eval_const_accu_inst {G}.
 Arguments eval_inductive {G}. Arguments eval_prod {G}. Arguments eval_let {G}.
 Arguments eval_val {G}. Arguments eval_fix {G}. Arguments eval_proj {G}.
 Arguments eval_proj_accu {G}. Arguments eval_const {G}. Arguments eval_const_accu {G}.
@@ -599,3 +694,66 @@ Arguments force_mut {G}. Arguments eval_apply_mut {G}.
 (** Forcing gives a value that is not a cofixpoint. *)
 Lemma force_not_cofix G v w : force G v w -> is_cofix w = false.
 Proof. by elim. Qed.
+
+(** ** The instance of [compile_instance] *)
+
+(** The identity instance of a universe context of size [n]
+    ([is_toplevel_inst], [is_univ_copy]): [[Var 0; ...; Var (n-1)]]. *)
+Definition level_vars (n : nat) : list Level.t := map Level.lvar (seq 0 n).
+
+Lemma inst_eval_closed ι u : closedu_level_instance 0 u -> inst_eval ι u = Some u.
+Proof.
+case: ι => // ι; elim: u => //= l u IH /andP [Hl /IH].
+by case: l Hl => //= [|s] _; case: map_option_out => // ? [->].
+Qed.
+
+Lemma inst_eval_toplevel ι : inst_eval (Some ι) (level_vars #|ι|) = Some ι.
+Proof.
+rw /= /level_vars map_map.
+suff H : forall l n, List.skipn n ι = l ->
+    map_option_out (map (fun i => subst_level ι (Level.lvar i)) (seq n #|l|)) = Some l.
+  exact: (H ι 0 (List.skipn_0 _)).
+elim=> [|x l IH] n Hs //=.
+have Hx : nth_error ι n = Some x by rw -(Nat.add_0_r n) -(List.nth_error_skipn) Hs.
+have Hs' : List.skipn (S n) ι = l by rw (_ : S n = 1 + n) // -List.skipn_skipn Hs.
+by rw Hx (IH _ Hs').
+Qed.
+
+Lemma inst_eval_length ι u u' : inst_eval ι u = Some u' -> #|u'| = #|u|.
+Proof.
+case: ι => [ι|[<-]] //=; elim: u u' => [|l u IH] u' /=; first by case=> <-.
+by case: subst_level => // l'; case E: map_option_out => [u''|] // [<-] /=; rw (IH _ E).
+Qed.
+
+(* INTERFACE: to prove *)
+(** The instance computed is PCUIC's substitution of the current instance
+    into [u] ([subst_instance], on the universes of the levels). *)
+Lemma inst_eval_subst ι u u' : inst_eval (Some ι) u = Some u' ->
+  Instance.of_level_instance u' =
+  subst_instance (Instance.of_level_instance ι) (Instance.of_level_instance u).
+Proof. Admitted.
+
+Lemma cur_inst_cons2 v w ρ : cur_inst (v :: w :: ρ) = cur_inst (w :: ρ).
+Proof. by case: v. Qed.
+
+Lemma cur_inst_snoc ρ u : cur_inst (ρ ++ [Vuinst u]) = Some u.
+Proof. elim: ρ => //= v ρ IH; rw IH; case: ρ IH => //=; by case: v. Qed.
+
+Lemma cur_inst_app ρ1 ρ2 : ρ2 <> [] -> cur_inst (ρ1 ++ ρ2) = cur_inst ρ2.
+Proof.
+move=> Hne; elim: ρ1 => //= v ρ1 ->.
+by case: ρ1 => [|w ρ1] /=; case: ρ2 Hne => // x ρ2 _; case: v.
+Qed.
+
+(** The values built in an instance: their environment ends with it. *)
+Definition has_inst (v : value) : bool :=
+  match v with
+  | Vclos ρ _ _ | Vfix ρ _ _ _ | Vcofix ρ _ _ _ | Vblock 0 [_; Vclos ρ _ _] => isSome (cur_inst ρ)
+  | _ => false
+  end.
+
+Definition atom_has_inst (a : atom) : bool :=
+  match a with
+  | Aswitch _ _ ρ _ _ | Afix _ ρ _ _ _ => isSome (cur_inst ρ)
+  | _ => false
+  end.

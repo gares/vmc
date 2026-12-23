@@ -58,7 +58,7 @@ case=> [tag b v Hb He|tag vs ids b v Ht Hb _ He].
 - exact: rs_block Ht Hb ((eval_ok_eval G).1 _ _ _ He).
 Qed.
 
-Lemma run_switch_ok_fixok G (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok G b)
+Lemma run_switch_ok_fixok G (HG : consts_bodies G)
     ρ brs a v :
   run_switch_ok G ρ brs a v -> forallb (fixok G) ρ -> consts_brs G brs -> fixok G a -> fixok G v.
 Proof.

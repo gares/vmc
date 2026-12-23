@@ -78,6 +78,7 @@ apply: value_atom_ind.
 - by move=> a args IHa _ k a' args' [Ea Eargs]; subst; apply: IHa.
 - by move=> ρ defs i args _ _ k a args'.
 - by move=> ρ defs i args _ _ k a args'.
+- by move=> u k a args.
 - by [].
 - move=> acc ci ρ pt brs IHacc _ k args Hr.
   inversion Hr as [| | |? ? ? Ha _ _]; subst.

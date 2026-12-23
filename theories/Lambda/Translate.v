@@ -263,7 +263,9 @@ Definition lambda_of_case (ci : case_info) (p : predicate term) (brs : list (bra
 
 (** [Genlambda.get_alias]: follows the aliases ([BCalias]) of the table
     of compiled bodies and returns the constant reached and the mask of
-    its used parameters ([BCdefined]; empty for [BCconstant]). The chain of
+    its used parameters ([BCdefined]; empty for [BCconstant]). Deviation:
+    the arguments of a universe-polymorphic constant ([BCdefined_poly])
+    are not masked, where genlambda masks them too. The chain of
     aliases is bounded by the number of declarations of [Σ] (an alias
     names an earlier constant); on a longer chain the translation fails. *)
 Fixpoint get_alias (fuel : nat) (kn : kername) : option (kername * list bool) :=
@@ -274,6 +276,7 @@ Fixpoint get_alias (fuel : nat) (kn : kername) : option (kername * list bool) :=
     | S fuel => get_alias fuel kn'
     end
   | Some (BCdefined mask _) => Some (kn, mask)
+  | Some (BCdefined_poly _ _ _) => Some (kn, [])
   | Some BCconstant => Some (kn, [])
   | None => None
   end.

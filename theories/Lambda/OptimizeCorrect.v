@@ -657,11 +657,13 @@ Lemma get_alias_sred fuel kn kn' m :
   get_alias CT fuel kn = Some (kn', m) -> sred Σ (tConst kn []) (tConst kn' []) /\
     (m = [] \/ exists lb, ccode Σ kn' = Some (BCdefined m lb)).
 Proof.
-elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k|]|] //.
+elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k||nu m0 lb]|] //.
 - by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub E].
+- by move=> [<- <-]; split; [apply: sred_refl | left].
 - by move=> [<- <-]; split; [apply: sred_refl | left].
 - by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub E].
 - by move=> /IH [H Hm]; split => //; apply: sred_trans (Halias _ _ E) H.
+- by move=> [<- <-]; split; [apply: sred_refl | left].
 - by move=> [<- <-]; split; [apply: sred_refl | left].
 Qed.
 

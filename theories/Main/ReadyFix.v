@@ -69,6 +69,7 @@ Proof. by move=> [_ [_]]; rw swok_vfix => /andP [_]. Qed.
 
 (** What [fix_typed] gives: the denotation and typing of the block. *)
 Lemma fix_typed_inv K ρ defs i args :
+  cur_inst ρ = None ->
   fix_typed Σ sl K ρ defs i args ->
   exists Ξ σ mfix ts, #|Ξ| = K /\ Forall2 (den Σ K) ρ σ /\ otr_defs Σ mfix defs /\
     Forall2 (den Σ K) args ts /\ den Σ K (Vfix ρ defs i args) (mkApps (tFix (msub σ mfix) i) ts) /\
@@ -76,9 +77,11 @@ Lemma fix_typed_inv K ρ defs i args :
     slots_ok Σ sl Ξ /\ forallb (ok K) ρ /\ closed_defs #|ρ| defs /\ forallb (ok K) args /\
     forallb swok ρ /\ forallb swok args.
 Proof.
-move=> [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho]]; rw swok_vfix => /andP [/andP [/andP [Hsρ Hsa] _] _].
+move=> Hni [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho]]; rw swok_vfix => /andP [/andP [/andP [Hsρ Hsa] _] _].
 move: Hd; rw /den /reindex /= => Hd.
-inversion Hd as [| | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs| |]; subst.
+inversion Hd as [| | | | |? σ mfix ? ? ? ts Hρ Hdefs Hargs| | | | | | | | |]; subst.
+2: by exfalso; match goal with E : _ ++ [Vuinst _] = map _ ρ |- _ => move: (f_equal cur_inst E) end;
+    rw cur_inst_ren cur_inst_snoc Hni.
 move: Ho; rw ok_Vfix => /andP [/andP [Hoρ Hcd] Hoa].
 exists Ξ, σ, mfix, ts.
 split => //; split; first exact: (Forall2_den_reindex Σ _ ρ σ).2.
@@ -86,13 +89,21 @@ split => //; split; first exact: (Forall2_den_reindex Σ _ args ts).2.
 by do 8 (split => //).
 Qed.
 
+(* INTERFACE: to prove *)
+Lemma fix_type_reentry_inst K ρ defs i args j d :
+  cur_inst ρ <> None ->
+  fix_typed Σ sl K ρ defs i args -> nth_error defs j = Some d ->
+  ~ wrong sl ρ (lf_type d) /\ (forall vt, eval_ok ρ (lf_type d) vt -> vready Σ sl K vt).
+Proof using wfΣ Hmk HPT MB SR. Admitted.
+
 Theorem fix_type_reentry K ρ defs i args j d :
   fix_typed Σ sl K ρ defs i args -> nth_error defs j = Some d ->
   ~ wrong sl ρ (lf_type d) /\ (forall vt, eval_ok ρ (lf_type d) vt -> vready Σ sl K vt).
 Proof.
+case Hni: (cur_inst ρ) => [u0|]; first by apply: (fix_type_reentry_inst K ρ defs i args j d); rw Hni.
 move=> Hft Hj.
 have [Ξ [σ [mfix [ts [HK [Hρ [Hdefs [Hargs [_ [HT [Hsl [Hoρ [Hcd [Hoa [Hsρ Hsa]]]]]]]]]]]]]]] :=
-  fix_typed_inv _ _ _ _ _ Hft.
+  fix_typed_inv _ _ _ _ _ Hni Hft.
 have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ HPT _ _ HT.
 have [_ [_ _ Hty _ _ _]] := rmb_inversion_Fix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HF.
 have [dd [Hdd [_ [Hot _]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hj Hdefs.
@@ -121,14 +132,23 @@ split.
   + exact: (eval_ok_swok _ Hccons).1 _ _ _ He Hsρ Hkty.
 Qed.
 
+(* INTERFACE: to prove *)
+Lemma fix_body_ready_inst K ρ defs i args j d ids b :
+  cur_inst ρ <> None ->
+  fix_typed Σ sl K ρ defs i args -> nth_error defs j = Some d ->
+  decompose_Llam (lf_body d) = (ids, b) -> 0 < #|ids| ->
+  vready Σ (slots_fix sl K #|defs|) (K + #|defs|) (Vclos (List.rev (fresh K #|defs|) ++ ρ) #|ids| b).
+Proof using wfΣ HPT MB SR. Admitted.
+
 Theorem fix_body_ready K ρ defs i args j d ids b :
   fix_typed Σ sl K ρ defs i args -> nth_error defs j = Some d ->
   decompose_Llam (lf_body d) = (ids, b) -> 0 < #|ids| ->
   vready Σ (slots_fix sl K #|defs|) (K + #|defs|) (Vclos (List.rev (fresh K #|defs|) ++ ρ) #|ids| b).
 Proof.
+case Hni: (cur_inst ρ) => [u0|]; first by apply: (fix_body_ready_inst K ρ defs i args j d ids b); rw Hni.
 move=> Hft Hj Hdec Hpos.
 have [Ξ [σ [mfix [ts [HK [Hρ [Hdefs [Hargs [_ [HT [Hsl [Hoρ [Hcd [Hoa [Hsρ Hsa]]]]]]]]]]]]]]] :=
-  fix_typed_inv _ _ _ _ _ Hft.
+  fix_typed_inv _ _ _ _ _ Hni Hft.
 set n := #|defs|.
 have Hm : #|mfix| = n := Forall2_length Hdefs.
 have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ HPT _ _ HT.
@@ -153,14 +173,23 @@ apply: typed_vready => //.
 - exact: swok_fixok.
 Qed.
 
+(* INTERFACE: to prove *)
+Lemma fix_eta_reentry_inst K ρ defs i args :
+  cur_inst ρ <> None ->
+  fix_typed Σ sl K ρ defs i args ->
+  ~ wrong_apply sl (Vfix ρ defs i args) [fresh_var K] /\
+  (forall w, apply_ok (Vfix ρ defs i args) [fresh_var K] w -> vready Σ sl (S K) w).
+Proof using wfΣ Hmk HPT MB SR. Admitted.
+
 Theorem fix_eta_reentry K ρ defs i args :
   fix_typed Σ sl K ρ defs i args ->
   ~ wrong_apply sl (Vfix ρ defs i args) [fresh_var K] /\
   (forall w, apply_ok (Vfix ρ defs i args) [fresh_var K] w -> vready Σ sl (S K) w).
 Proof.
+case Hni: (cur_inst ρ) => [u0|]; first by apply: (fix_eta_reentry_inst K ρ defs i args); rw Hni.
 move=> Hft; have [_ [Hof Hsf]] := Hft.
 have [Ξ [σ [mfix [ts [HK [Hρ [Hdefs [Hargs [Hdf [[T HT] [Hsl [Hoρ [Hcd [Hoa [Hsρ Hsa]]]]]]]]]]]]]]] :=
-  fix_typed_inv _ _ _ _ _ Hft.
+  fix_typed_inv _ _ _ _ _ Hni Hft.
 (* the block has fewer arguments than its recursive argument needs *)
 have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ HPT _ _ (iswelltyped_x HT).
 have [decl [_ Hi _ _ _ _]] := rmb_inversion_Fix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HF.

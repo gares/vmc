@@ -79,6 +79,7 @@ Fixpoint swok (G : ctable) (v : value) : bool :=
     forallb (swok G) ρ && forallb (swok G) args &&
     (if nth_error defs i is Some d then #|args| <=? cofix_ar d.2 else true) &&
     forallb (fun '(ty, bd) => consts_ok G ty && consts_ok G bd) defs
+  | Vuinst _ => true
   end
 with atom_swok (G : ctable) (a : atom) : bool :=
   match a with
@@ -169,7 +170,7 @@ move=> H Hd; rw /cofix_env forallb_app H andbT.
 by elim: #|defs| => //= n ->; rw H Hd andbT /=; case: nth_error.
 Qed.
 
-Lemma eval_ok_swok_all (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
+Lemma eval_ok_swok_all (HG : consts_bodies G) :
   (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> consts_ok l -> swok v) /\
   (forall ρ ls vs, eval_args_ok ρ ls vs -> forallb swok ρ -> forallb consts_ok ls ->
      forallb swok vs) /\
@@ -204,7 +205,7 @@ apply: eval_ok_all_mut.
   by rw H; case: nth_error.
 - by move=> ρ p c tag vs v _ IHc _ Hn H /= Hc; exact: nth_error_forallb Hn (IHc H Hc).
 - by move=> ρ p c a args _ IHc H /= Hc; rw andbT; exact: IHc H Hc.
-- by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG _ _ _ Hg).
+- by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG.1 _ _ _ Hg).
 - by move=> *.
 - by move=> *.
 - by move=> ρ kn op args xs [i|[]|[]|[]|[]] *.
@@ -224,6 +225,11 @@ apply: eval_ok_all_mut.
 - move=> ρ p c ρc defs i args tag vs v _ IHc _ IHf _ Hn H /= Hc.
   exact: nth_error_forallb Hn (IHf (IHc H Hc)).
 - by move=> ρ p c ρc defs i args a aargs _ IHc _ IHf H /= Hc; rw andbT; exact: IHf (IHc H Hc).
+- by move=> *.
+- by move=> *.
+- move=> ρ kn u m b vf u' v _ Hg _ IHf _ _ IHp _ _.
+  by apply: IHp => //; apply: IHf => //; rw consts_ok_mkLlam; exact: HG.2 _ _ _ _ Hg.
+- by move=> *.
 - by move=> *.
 - move=> ρ l ls v vs _ IHl _ IHls H /= /andP [Hl Hls].
   by rw (IHl H Hl) (IHls H Hls).
@@ -270,14 +276,14 @@ Qed.
 
 (** Evaluation keeps [swok], given code and compiled bodies that name only
     constants that evaluate. *)
-Lemma eval_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
+Lemma eval_ok_swok (HG : consts_bodies G) :
   (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> consts_ok l -> swok v) /\
   (forall ρ ls vs, eval_args_ok ρ ls vs -> forallb swok ρ -> forallb consts_ok ls ->
      forallb swok vs) /\
   (forall f vs v, apply_ok f vs v -> swok f -> forallb swok vs -> swok v).
 Proof. by have [H1 [H2 [H3 _]]] := eval_ok_swok_all HG. Qed.
 
-Lemma run_switch_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b)
+Lemma run_switch_ok_swok (HG : consts_bodies G)
     ρ brs a v :
   run_switch_ok G ρ brs a v -> forallb swok ρ -> consts_brs brs -> swok a -> swok v.
 Proof.
@@ -381,6 +387,7 @@ Inductive vready (sl : nat -> Prop) (K : nat) : value -> Prop :=
 | rd_cofix ρ defs i args :
     cofix_typed sl K ρ defs i args -> (forall v, In v args -> vready sl K v) ->
     vready sl K (Vcofix ρ defs i args)
+| rd_uinst u : vready sl K (Vuinst u)
 with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
 | ard_rel n : aready sl K (Arel n)
 | ard_sort s : aready sl K (Asort s)

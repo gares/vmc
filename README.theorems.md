@@ -395,6 +395,7 @@ compilation) and on the emitted code (after).
 | a block of fixpoints has fewer than `2^31` functions | `wf_lam` (`Lfix`) | CLOSUREREC, `out_int`, `vmemitcodes.ml:493` (silent truncation) |
 | a projection index is below `2^31` | `wf_lam` (`Lproj`) | PROJ, `out_int`, `vmemitcodes.ml:541` (silent truncation) |
 | a primitive operation has exactly its arity | `wf_lam` (`Lprim`) | by construction, `genlambda.ml:577` (`lambda_of_prim`) |
+| the code names no universe instance and its sorts no universe variable (the proofs do not cover the compilation of universe-polymorphic code yet) | `wf_lam` (`Lsort`, `Lind`, `Lconst`) | none: a restriction of the proofs, not a bound of Rocq |
 | the branches of a match are in the shape of the compiler | `StaticSyn.wf_branches`, `kok` (SWITCH sizes) | by construction (`vmbytegen.ml`); the SWITCH assertion, `vmemitcodes.ml:523-526` |
 | every word of the emitted code is a 32-bit integer (every `out_int` operand fits: GRAB, GRABREC, MAKEBLOCK, APPLY, ...; the operand of the MAKEACCU of a function slot) | `Slice.prog_int32` (`side_ok`) | `out_int`, `vmemitcodes.ml:322-323`; `rocq_fix_code.c:75` (silent truncation) |
 | every word of the emitted code is below `2^29` in absolute value (the C's `int` arithmetic on operands: numbers of free variables, arguments, stack slots, label offsets, SWITCH sizes) | `Boundary.prog_small` | none: the C's `int` sums of operands would overflow (`rocq_interp.c`) |

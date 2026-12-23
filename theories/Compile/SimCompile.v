@@ -86,7 +86,7 @@ Fixpoint wf_lam (n : nat) (t : lambda) : bool :=
          reads back from the annotation of a stuck match; the check bounds
          the larger operand [ar + 1] *)
       forallb (fun '(ids, _) => (Z.of_nat (S #|ids|) <? 2 ^ 31)%Z) (nonconstant_branches brs)
-  | Lsort _ => true
+  | Lsort s => Universes.closedu_sort 0 s
   | Lind _ u => #|u| =? 0
   | Lprod d c => wf_lam n d && wf_lam n c
   | Llet _ d b => wf_lam n d && wf_lam (S n) b

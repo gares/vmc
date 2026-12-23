@@ -653,6 +653,10 @@ Proof. by rw lift_rename rename_inst; apply: lam_like_inst. Qed.
 Lemma lam_like_subst s k n t : lam_like n t -> lam_like n (subst s k t).
 Proof. by rw subst_inst; apply: lam_like_inst. Qed.
 
+(* INTERFACE: to prove *)
+Lemma lam_like_subst_instance u n t : lam_like n t -> lam_like n (subst_instance u t).
+Proof. Admitted.
+
 Lemma lam_like_mkApps n t args : lam_like n t -> lam_like (n - #|args|) (mkApps t args).
 Proof. by move=> H; have := lam_like_inst_mkApps _ _ H ids args; rw subst_ids. Qed.
 

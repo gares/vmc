@@ -190,7 +190,7 @@ have Htr : forall ct k, tail_ret (branch :: ct) = Some k -> k = szb.
 have Hnp : forall ct, npops (branch :: ct) = 0 by case: Hbr => -> ct.
 have Ha0 : forall ct, add_pop 0 (branch :: ct) = branch :: ct by case: Hbr => -> ct.
 move: Hn; rw Es0 Ecp => Hn.
-case: a Hsafe Ha => [ρa m ba|n0|tag vs|a0 args0|ρa defs i args0|ρa defs i args0] Hsafe Ha //=.
+case: a Hsafe Ha => [ρa m ba|n0|tag vs|a0 args0|ρa defs i args0|ρa defs i args0|?] Hsafe Ha //=.
 - (* a constant constructor: its tag is below the number of constant
      branches, its immediate is the tag *)
   have [b [Hb Hnwb]] := Hsafe.

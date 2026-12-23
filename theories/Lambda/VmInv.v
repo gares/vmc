@@ -464,9 +464,10 @@ Lemma clos_term_type_prod Γ t T :
   clos_term Σ t -> Σ ;;; Γ |-x t : T -> exists na A B, ∥ Σ ;;; Γ |- T ⇝p* tProd na A B ∥.
 Proof.
   move=> [ρ [n [b Hd]]] HT.
-  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | | | |]; subst.
-  case: n Hn HL Hd => [|n] Hn HL Hd; first lia.
-  exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ HL) HT.
+  inversion Hd as [? σ t0 ? ? _ Hn HL _| | | | | | | |? u σ t0 ? ? _ Hn HL _| | | | | |]; subst.
+  all: case: n Hn HL Hd => [|n] Hn HL Hd; first lia.
+  - exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ HL) HT.
+  - exact: lam_like_type_prod _ _ _ _ (lam_like_subst _ _ _ _ _ (lam_like_subst_instance _ _ _ _ HL)) HT.
 Qed.
 
 (** As [PCUICConversion.invert_red_sort], for [⇝p*]

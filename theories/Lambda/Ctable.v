@@ -151,8 +151,9 @@ Definition ccode (Σ : global_env) : ctable := ccode_decls Σ (declarations Σ).
 
 (** ** Constants that evaluate
 
-    L1 evaluates [Lconst kn] only when [kn] is defined ([BCdefined]) or an
-    accumulator ([BCconstant]) in the table [G]: an alias or a missing
+    L1 evaluates [Lconst kn u] only when [kn] is defined ([BCdefined],
+    [BCdefined_poly], with an instance of its size) or an accumulator
+    ([BCconstant]) in the table [G]: an alias or a missing
     constant is stuck ([SimBack.w_const]). The translation names only such
     constants ([get_alias]); [consts_ok G l] says the code [l] does
     ([CtableSound.vm_lambda_consts], [CtableSound.ccode_consts]). The
@@ -160,7 +161,10 @@ Definition ccode (Σ : global_env) : ctable := ccode_decls Σ (declarations Σ).
     accumulator ([BCconstant], [prim_const_ok]): the fallback of the
     operation applies it ([Eval.eval_prim_accu]). *)
 Definition const_ok (G : ctable) (kn : kername) : bool :=
-  match G kn with Some (BCdefined _ _) | Some BCconstant => true | _ => false end.
+  match G kn with
+  | Some (BCdefined _ _) | Some (BCdefined_poly _ _ _) | Some BCconstant => true
+  | _ => false
+  end.
 
 Definition prim_const_ok (G : ctable) (kn : kername) : bool :=
   match G kn with Some BCconstant => true | _ => false end.
@@ -184,6 +188,15 @@ Fixpoint consts_ok (G : ctable) (l : lambda) : bool :=
   | Lconst kn _ => const_ok G kn
   | Lprim kn _ args => prim_const_ok G kn && forallb (consts_ok G) args
   end.
+
+(** The compiled bodies of a table name only constants of the table that
+    evaluate. *)
+Definition consts_bodies (G : ctable) : Prop :=
+  (forall kn m b, G kn = Some (BCdefined m b) -> consts_ok G b) /\
+  (forall kn nu m b, G kn = Some (BCdefined_poly nu m b) -> consts_ok G b).
+
+Lemma consts_ok_mkLlam G ids b : consts_ok G (mkLlam ids b) = consts_ok G b.
+Proof. by case: ids => // ? ?; case: b. Qed.
 
 (** The functions of a block of fixpoints. *)
 Definition consts_defs (G : ctable) (defs : list lfixdef) : bool :=

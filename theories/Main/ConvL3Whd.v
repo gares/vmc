@@ -44,11 +44,11 @@ have Hs' : Forall (zip_ready Σ k) (match args with [] => stk | _ :: _ => Zapp a
   inversion Hr; subst. assumption.
 inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hargs.
 clear Hr; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' //=.
-- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
+- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
   all: inversion Ha; subst.
   apply: IH => //. constructor => //.
 - by inversion Ha.
-- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
+- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
   all: inversion Ha; subst.
   by apply: IH => //; constructor.
 Qed.

@@ -793,7 +793,7 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
 - move: Hsh => [wacc [xz [a1 [z1 [Ez [Hacc [Hwacc [Hxz Hsw]]]]]]]].
   case: Ez => ? ?; subst a1 z1.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + constructor => //=. by exists (Vaccu a'' args''), wacc, xz.
@@ -801,7 +801,7 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   case: Efs => ? ?; subst a1 bf'.
   move: Hbf; rw Hbf' => H; injection H => *; subst.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + by constructor.
@@ -809,7 +809,7 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   move: Hsh => [wacc [a1 [Efs [Hacc Hwacc]]]].
   case: Efs => En ?; subst a1 np.
   move: Hsc => /= [Hns Hsc'].
-  destruct acc as [| | |a'' args''| |]; try by case: Hsc'.
+  destruct acc as [| | |a'' args''| | |]; try by case: Hsc'.
   apply: (IH a'' args'' wacc) => //.
   + exact: vrel_accu_not_infix ge R sl X _ _ _ Hacc Hns.
   + by constructor.
@@ -822,7 +822,7 @@ Lemma whd_val3_reads_gen (R : rside) sl X h w v d :
 Proof.
 move=> Hok Hs Hrd Hsc Hw; have [x [Hx Hv]] := Hrd.
 have [Kacc Aacc] := fetch_kind_acc _ _ (so_acc _ _ _ _ Hok).
-case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args] Hv Hsc Hrd.
+case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv Hsc Hrd.
 - (* a closure *)
   have [p [info [env Ex]]] := vrel_clos_shape ge R sl X ρ n b x Hv. subst x.
   have [ρ' [n' [b' [Ev [Hn [Hacc [Hk _]]]]]]] := vrel_clos_pos ge R sl X h _ p info env w Hv Hx
@@ -1068,6 +1068,7 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args] Hv H
     exists ρ, defs, i, args; split => //.
     have Hra := reads_of ge R sl X h _ _ _ Hargs Hws.
     by case: (args1) Hra => [|w0 ws0] Hra /=; [inversion Hra|].
+- by inversion Hv.
 Qed.
 
 End Reads.

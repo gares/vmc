@@ -463,11 +463,20 @@ Fixpoint liftL (n k : nat) (l : lambda) : lambda :=
     ([BCconstant]: axioms, opaque constants, and constants left
     uncompiled, [BCuncompiled], which the linker treats alike,
     [Vmsymtable.slot_for_getglobal]). A [ctable] is the [const_body_code]
-    field of every constant of the environment. *)
+    field of every constant of the environment.
+
+    [BCdefined_poly nu mask code] is a defined constant whose universe
+    context has [nu > 0] universes: [Vmbytegen.compile] compiles [code]
+    in the [Bound nu] mode, to a closure of arity one more than the
+    abstraction of [code] whose first parameter is the universe instance
+    ([full_arity]). Upstream has one [BCdefined] for both, the mode being
+    in the compiled code; the model records it here, its code being the
+    lambda term. *)
 Inductive body_code :=
 | BCdefined (mask : list bool) (code : lambda)
 | BCalias (kn : kername)
-| BCconstant.
+| BCconstant
+| BCdefined_poly (nu : nat) (mask : list bool) (code : lambda).
 
 Definition ctable := kername -> option body_code.
 

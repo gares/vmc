@@ -147,7 +147,7 @@ split.
   have Hs : sred Σ (tConst kn []) (tConst k1 []).
     move=> Γ τ; constructor; apply: red1_red.
     exact: (@red_delta _ _ _ _ _ Hd [] Eb).
-  case E1: (ccode_decls Σ rest k1) => [[m lb|k2|]|] //.
+  case E1: (ccode_decls Σ rest k1) => [[m lb|k2||nu m lb]|] //.
   exact: sred_trans Hs (IHa _ _ E1).
 - move=> k m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
     case: (eqb_spec k kn) => [->|_]; try exact: IHd; last by case.
@@ -160,8 +160,18 @@ Qed.
 Theorem ccode_alias_ok : alias_ok Σ (ccode Σ).
 Proof. by have [H _] := ccode_inv [] (declarations Σ) erefl; exact: H. Qed.
 
+(* INTERFACE: to prove *)
+(** The compiled bodies of the universe-polymorphic constants. *)
+Lemma ccode_poly_soundness kn nu m lb : ccode Σ kn = Some (BCdefined_poly nu m lb) ->
+  exists decl b names cstrs, declared_constant Σ kn decl /\ cst_body decl = Some b /\
+    cst_universes decl = Polymorphic_ctx (names, cstrs) /\ #|names| = nu /\ otr Σ b lb.
+Proof. Admitted.
+
 Theorem ccode_soundness : ccode_sound Σ.
-Proof. by have [_ H] := ccode_inv [] (declarations Σ) erefl; exact: H. Qed.
+Proof.
+split; last exact: ccode_poly_soundness.
+by have [_ H] := ccode_inv [] (declarations Σ) erefl; exact: H.
+Qed.
 
 End Sound.
 
@@ -492,7 +502,7 @@ Proof. by elim: F => [|F IH]; [exact: simp_cok_0 | exact: simp_cok_S]. Qed.
 Lemma get_alias_const_ok fuel kn kn' m :
   get_alias CT fuel kn = Some (kn', m) -> const_ok CTo kn'.
 Proof.
-elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k|]|] //.
+elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k||nu m0 lb]|] //.
 all: try by move=> [<- _]; rw /const_ok (Hsub _ _ E).
 by move/IH.
 Qed.
@@ -695,7 +705,7 @@ move=> Hsub; elim/lambda_ind_all: l => /=.
   have [Ht Hb] := proj1 (Forall_forall _ _) IH _ Hx.
   by move: (proj1 (forallb_forall _ _) Hd _ Hx) => /= /andP [/Ht -> /Hb ->].
 - move=> kn ukn; rw /const_ok.
-  by case E: (CT kn) => [[m b|k|]|] //= _; rw (Hsub _ _ E).
+  by case E: (CT kn) => [[m b|k||nu m b]|] //= _; rw (Hsub _ _ E).
 - by [].
 - move=> kn op args IHa /andP [Hk Ha]; apply/andP; split.
     by move: Hk; rw /prim_const_ok; case E: (CT kn) => [bc|] //; case: bc E => // E _; rw (Hsub _ _ E).
@@ -707,7 +717,7 @@ Qed.
 (** The compiled bodies of [ccode Σ] name only constants that evaluate:
     a body was translated with the table of the older constants, whose
     entries are entries of [ccode Σ]. *)
-Theorem ccode_consts {cf : checker_flags} (Σ : global_env) :
+Lemma ccode_consts_mono {cf : checker_flags} (Σ : global_env) :
   wf Σ -> prim_table_wf Σ ->
   forall kn m b, ccode Σ kn = Some (BCdefined m b) -> consts_ok (ccode Σ) b.
 Proof.
@@ -722,5 +732,15 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
 move: Ebc => /esym /compile_constant_body_defined [body [_ [_ [_ [Ev _]]]]].
 exact: (vm_lambda_consts_in _ _ Hsub (@prim_const_ok_ccode _ Σ wfΣ HPT) _ _ _ Ev).
 Qed.
+
+(* INTERFACE: to prove *)
+Lemma ccode_consts_poly {cf : checker_flags} (Σ : global_env) :
+  wf Σ -> prim_table_wf Σ ->
+  forall kn nu m b, ccode Σ kn = Some (BCdefined_poly nu m b) -> consts_ok (ccode Σ) b.
+Proof. Admitted.
+
+Theorem ccode_consts {cf : checker_flags} (Σ : global_env) :
+  wf Σ -> prim_table_wf Σ -> consts_bodies (ccode Σ).
+Proof. by move=> wfΣ HPT; split; [exact: ccode_consts_mono|exact: ccode_consts_poly]. Qed.
 
 End PrimTable.

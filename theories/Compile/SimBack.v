@@ -142,7 +142,7 @@ Definition no_branch (brs : lam_branches) (v : L.value) : Prop :=
       | Some (ids, _) => #|ids| <> #|vs|
       | None => True
       end
-  | L.Vclos _ _ _ | L.Vfix _ _ _ _ => True
+  | L.Vclos _ _ _ | L.Vfix _ _ _ _ | L.Vuinst _ => True
   | L.Vaccu _ _ | L.Vcofix _ _ _ _ => False
   end.
 
@@ -420,7 +420,7 @@ apply: eval_sl_all_mut.
           | by case: E => ? ?; subst; apply: IHb; congruence ].
 - by move=> ρ ci pt sc brs a args Hs IHs Hns H; inversion H; subst => //;
     have E := Hde _ _ _ (Ho _ _ _ Hs) _ ltac:(eassumption); try discriminate E; subst; nw_abs.
-- by move=> ρ s0 H; inversion H.
+- by move=> ρ s0 _ H; inversion H.
 - by move=> ρ ind H; inversion H.
 - by move=> ρ d cd vd vc _ IHd _ IHc H; inversion H; subst.
 - move=> ρ na d b vd v Hd IHd _ IHb H; inversion H; subst => //.
@@ -483,6 +483,10 @@ apply: eval_sl_all_mut.
     have E := Hde _ _ _ (Ho _ _ _ Hs) _ ltac:(eassumption); try discriminate E; subst;
     try nw_abs;
     have E2 := Hdf _ _ _ (Hof _ _ Hf) ltac:(eassumption); try discriminate E2; subst; nw_abs.
+- by move=> ρ s0 ι _ _ H; inversion H.
+- by move=> ρ ind u u' _ _ H; inversion H.
+- by move=> ρ kn u m b vf u' v Hu _ _ _ _ H; inversion H; subst; case: Hu.
+- by move=> ρ kn u u' Hu _ _ H; inversion H; subst; case: Hu.
 - by move=> ρ H; inversion H.
 - by move=> ρ l ls v vs _ IHl _ IHls H; inversion H; subst.
 - move=> ρ n b vs v Hne Hn _ IHb H; inversion H; subst; first [done|lia|len_contra].
@@ -569,6 +573,7 @@ apply: eval_ok_all_mut;
  | c sl_proj | c sl_proj_accu | c sl_const | c sl_const_accu
  | c sl_uint | c sl_prim | c sl_prim_accu | c sl_cofix | c sl_case_cofix_int
  | c sl_case_cofix_block | c sl_case_cofix_accu | c sl_proj_cofix | c sl_proj_cofix_accu
+ | c sl_sort_inst | c sl_inductive_inst | c sl_const_inst | c sl_const_accu_inst
  | c sl_args_nil | c sl_args_cons
  | c sl_apply_exact | c sl_apply_partial | c sl_apply_over | c sl_apply_accu | c sl_apply_fix_partial
  | c sl_apply_fix_accu | c sl_apply_fix_exact | c sl_apply_fix_grab | c sl_apply_fix_over
@@ -1154,7 +1159,7 @@ have Hokf := force_sl_ok G sl _ _ Hv1.
 have Hnc := force_sl_not_cofix _ _ _ _ Hv1.
 have Hnf : ~ no_field (proj_arg p) v1.
   by move=> H; apply: Hnw; exact: wrong_proj_nofield Hokv Hokf H.
-case: v1 Hv1 Hokf Hnc Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args|ρ' defs i args] Hv1 Hokf Hnc
+case: v1 Hv1 Hokf Hnc Hnf => [ρ' k b|tag|tag vs|a args|ρ' defs i args|ρ' defs i args|?] Hv1 Hokf Hnc
   Hnf //; try by case: Hnf.
 - case E: (nth_error vs (proj_arg p)) => [v'|]; last by case: Hnf; right.
   have Ht : tag < last_non_constant_constructor_tag.
@@ -1230,7 +1235,7 @@ have Hshb : forall L ct Rb', r_sp Rb' = L ++ r_sp Rb -> r_extra Rb' = r_extra Rb
     by split => //; split => //; lia.
   - exists [], (Cpos (lpos l)), (r_env R), (r_extra R), (r_sp R), L.
     by rw E1 Esp E2 Ex /=; split => //; split => //; lia. }
-case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc defs i args] Hv1 Hokf
+case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc defs i args|?] Hv1 Hokf
   Hnc1 Hvw //.
 - (* a closure: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
@@ -1314,6 +1319,8 @@ case: v1 Hv1 Hokf Hnc1 Hvw => [ρc m bc|n0|tag vs|a args|ρc defs i args|ρc def
     by move=> H; apply: Hnw; exact: (wrong_case_slot _ _ _ _ _ _ _ Hoksc Hokf H).
   by eexists; apply: case_accu_sl Hsc Hv1 Hns.
 - (* a fixpoint: no branch *)
+  by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
+- (* an instance: no branch *)
   by exfalso; apply: Hnw; exact: (wrong_case_nomatch _ _ _ _ _ _ _ Hoksc Hokf I).
 Qed.
 
@@ -1596,7 +1603,7 @@ have [vr Hnth] : exists vr, nth_error (args ++ vs) (lf_rarg d) = Some vr.
   case E: (nth_error (args ++ vs) (lf_rarg d)) => [vr|]; first by exists vr.
   by move/nth_error_None: E; lia.
 case Ector: (L.is_ctor_value vr); last first.
-  case: vr Hnth Ector => [ρ1 m1 b1|t1|t1 vs1|a1 aargs|ρ1 defs1 i1 args1|ρ1 defs1 i1 args1] Hnth
+  case: vr Hnth Ector => [ρ1 m1 b1|t1|t1 vs1|a1 aargs|ρ1 defs1 i1 args1|ρ1 defs1 i1 args1|?] Hnth
     Ector;
     try (by exfalso; apply: Hnw; exact: (wap_fix_rarg _ _ _ _ _ _ _ Hd Hnth Ector)).
   (* not a bare slot: GRABREC would unfold on it *)
@@ -1675,7 +1682,7 @@ move: {2}#|vs| (le_n #|vs|) => k Hk.
 elim: k f vs Hk => [|k IHk] f vs Hk.
   move=> _ Hne; exfalso.
   by case: vs Hk Hne => [|v0 vs0] /= Hk Hne; [case: Hne|lia].
-case: f => [ρ m b|tag|tag vs0|a0 args0|ρf defs i args0|ρf defs i args0].
+case: f => [ρ m b|tag|tag vs0|a0 args0|ρf defs i args0|ρf defs i args0|?].
 5: exact: back_apply_fix IHm IHe.
 5: { (* a cofixpoint: within its arity, more arguments in a new cell *)
   move=> Hnw Hne *.
@@ -2027,7 +2034,8 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
 - apply: (back_case _ _ _ _ _ _ Hfo IHsc).
   + move=> t b Hb'; move: IHc => /Forall_forall; apply; exact: nth_error_In Hb'.
   + by move=> t ids b Hb'; move: IHb => /Forall_forall /(_ _ (nth_error_In _ _ Hb')).
-- by move=> *; eexists; apply: sl_sort.
+- move=> _ W1 r sz cont code st st' FV tt s R _ Hs *.
+  by eexists; apply: sl_sort; apply: L.closedu_is_closed_sort.
 - move=> _ W1 r sz cont code st st' FV tt s R _ /Nat.eqb_spec /length_zero_iff_nil -> *.
   by eexists; apply: sl_inductive.
 - (* a product: the code of a block of the domain and the codomain *)
@@ -2057,11 +2065,12 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
 - (* a constant: its global data slot (GETGLOBAL); a defined constant
      evaluates by the linking hypothesis *)
   move=> Hnw W1 r sz cont code st st' FV tt s R _ /Nat.eqb_spec /length_zero_iff_nil ? *; subst uC.
-  case Eg: (G kn) => [[m b|kn'|]|].
+  case Eg: (G kn) => [[m b|kn'||nu m b]|].
   + have [v [Hv _]] := (Hcs kn).1 _ _ Eg.
     by exists v; apply: sl_const Eg Hv.
   + by exfalso; apply: Hnw; apply: w_const => [m b|]; rw Eg.
   + by eexists; apply: sl_const_accu.
+  + by exfalso; apply: Hnw; apply: w_const => [m' b'|]; rw Eg.
   + by exfalso; apply: Hnw; apply: w_const => [m b|]; rw Eg.
 - (* an integer literal *)
   by move=> *; eexists; apply: sl_uint.
@@ -2090,7 +2099,7 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
       by apply: prim_op_eval_total; rw -Hlen (eval_args_sl_length _ _ _ Hvs) length_map.
     by eexists; apply: sl_prim Hvs Hr.
   + have Hni : ~~ forallb L.is_imm vs by rw Hi.
-    case Eg: (G kn) => [[m b|kn'|]|];
+    case Eg: (G kn) => [[m b|kn'||nu m b]|];
       try by exfalso; apply: Hnw; apply: (w_prim_const _ _ _ _ _ _ _ Hvs_ok Hni); rw Eg => -[=].
     by eexists; apply: sl_prim_accu Hvs Hni Eg.
 Qed.

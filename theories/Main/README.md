@@ -29,7 +29,7 @@ theorems and how they differ.
 | [ConvL3Back.v](ConvL3Back.v) | Proves that these runs give evaluations of the lambda code. |
 | [ConvL3Sound.v](ConvL3Sound.v) | Proves that `conv3` implies `conv_val_m` (`conv3_refines`); the reloc table of a ready stuck match fits the immediates (`arel_rtbl_fits`). |
 | [ConvL3Typed.v](ConvL3Typed.v) | The same for values of well-typed terms, without the extra hypothesis that the values are ready (`conv3_refines_typed`); for two blocks of cofixpoints (`ccofix3_typed`), the cofixpoint found by comparing closures is the one of the L1 values (`current_cofix_index`, from `Sim.cofix_block`) and each body run is the machine's run read in the snapshot extended with the self accumulator (`cofix_body_run`). The reloc table of a typed stuck match: its branches are those of the table (`sw_typed_rtbl_brs`), which fits the immediates (`arel_rtbl_fits_typed`). |
-| [ReadyDefs.v](ReadyDefs.v) | Defines when a value is ready for the test (`vready`; immediates are, `rd_int`): every run of the machine that the test may start can be done. |
+| [ReadyDefs.v](ReadyDefs.v) | Defines when a value is ready for the test (`vready`; immediates and universe instances are, `rd_int`, `rd_uinst`): every run of the machine that the test may start can be done. |
 | [ReadyClos.v](ReadyClos.v) | Proves that applying a typed closure to a fresh variable makes progress, and that the values of typed terms are ready. |
 | [ReadySwitch.v](ReadySwitch.v) | The same for a typed match that is stuck. |
 | [ReadyFix.v](ReadyFix.v) | The same for a typed block of fixpoints. |

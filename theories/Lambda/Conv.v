@@ -1570,8 +1570,8 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ * => _ _ _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ HR12.
-  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 tag1 Hi1 Hp1 Ha1 | | | | | | i1']; subst;
-  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 tag2 Hi2 Hp2 Ha2 | | | | | | i2']; subst => HΞ HR12.
+  inversion Hd1 as [| i1 c1 u1 pars1 mib1 oib1 cd1 tag1 Hi1 Hp1 Ha1 | | | | | | i1' | | | | | | |]; subst;
+  inversion Hd2 as [| i2 c2 u2 pars2 mib2 oib2 cd2 tag2 Hi2 Hp2 Ha2 | | | | | | i2' | | | | | | |]; subst => HΞ HR12.
   - have Et : tag1 = tag2.
       rw -(ctor_info_int_tag Σ _ _ _ _ _ _ Hi1) -(ctor_info_int_tag Σ _ _ _ _ _ _ Hi2).
       by match goal with E : tag_int _ = tag_int _ |- _ => rw E end.
@@ -1592,32 +1592,56 @@ Proof.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2; move: HΞ.
-  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | | | |]; subst;
-    last by lia.
-  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | | | |]; subst;
-    last by lia.
+  inversion Hd1 as [| | i1 c1 u1 pars1 ? ts1 mib1 oib1 cd1 ? Hi1 Hp1 Ha1 Hpos1 Hts1 | ? ? ? ? ? ? E1 | | | | | | | | | | |]; subst;
+    try by lia.
+  inversion Hd2 as [| | i2 c2 u2 pars2 ? ts2 mib2 oib2 cd2 ? Hi2 Hp2 Ha2 Hpos2 Hts2 | ? ? ? ? ? ? E2 | | | | | | | | | | |]; subst;
+    try by lia.
   move=> HΞ; rw length_map in Ha1; rw length_map in Ha2.
   apply: (ctor_sound Ξ k i1 c1 u1 pars1 vs1 i2 c2 u2 pars2 vs2 ts1 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag
             HP HΞ Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 _ _ Ho1 Ho2 HR12).
   all: by apply Forall2_den_reindex.
 Qed.
 
+(** A value of an environment ending with an instance does not denote
+    the image by [reindex] of a value of an environment that has none. *)
+Ltac inst_absurd :=
+  match goal with
+  | E : map _ ?ρ = _ ++ [Vuinst _], Hn : context [has_inst ?w] |- _ =>
+      match w with context [ρ] =>
+        by move: (f_equal cur_inst E) Hn; rw cur_inst_ren cur_inst_snoc /= => -> end
+  | E : _ ++ [Vuinst _] = map _ ?ρ, Hn : context [has_inst ?w] |- _ =>
+      match w with context [ρ] =>
+        by move: (f_equal cur_inst E) Hn; rw cur_inst_ren cur_inst_snoc /= => <- end
+  end.
+
+(* INTERFACE: to prove *)
+(** [prod_sound] for products built in an instance ([den_prod_inst]). *)
+Lemma prod_sound_inst pb k vd1 vc1 vd2 vc2 :
+  has_inst (Vblock 0 [vd1; vc1]) || has_inst (Vblock 0 [vd2; vc2]) ->
+  P_val Conv k vd1 vd2 -> P_fun pb k vc1 vc2 -> P_val pb k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2]).
+Proof. Admitted.
+
 Lemma prod_sound pb k vd1 vc1 vd2 vc2 :
   P_val Conv k vd1 vd2 -> P_fun pb k vc1 vc2 -> P_val pb k (Vblock 0 [vd1; vc1]) (Vblock 0 [vd2; vc2]).
 Proof.
+  case Hni: (has_inst (Vblock 0 [vd1; vc1]) || has_inst (Vblock 0 [vd2; vc2])).
+    exact: prod_sound_inst Hni.
+  move/norP: Hni => [HnI1 HnI2].
   move=> [_ Hsd] [Hpc Hsc]; split; first exact: can_peel_nonclos.
   move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
   case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
   rw Nat.add_0_r in HΞ *; rw ok_block ok_block /= !andbT => /andP [Hod1 Hoc1] /andP [Hod2 Hoc2] _ _ Hd1 Hd2 HR12.
   (* the codomains are closures *)
-  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 => [ρ1 n1 b1|?|? ?|? ?|? ? ? ?|? ? ? ?] Hpc Hsc Hoc1 Hd1;
+  move: HΞ; case: vc1 Hpc Hsc Hoc1 Hd1 HnI1 => [ρ1 n1 b1|?|? ?|? ?|? ? ? ?|? ? ? ?|?] Hpc Hsc Hoc1 Hd1 HnI1;
     rw /den /reindex /= in Hd1; inversion Hd1; subst;
-    try by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
-      move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end.
-  case: vc2 Hpc Hsc Hoc2 Hd2 => [ρ2 n2 b2|?|? ?|? ?|? ? ? ?|? ? ? ?] Hpc Hsc Hoc2 Hd2;
+    try (by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
+      move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end);
+    try inst_absurd.
+  case: vc2 Hpc Hsc Hoc2 Hd2 HnI2 => [ρ2 n2 b2|?|? ?|? ?|? ? ? ?|? ? ? ?|?] Hpc Hsc Hoc2 Hd2 HnI2;
     rw /den /reindex /= in Hd2; inversion Hd2; subst;
-    try by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
-      move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end.
+    try (by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
+      move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end);
+    try inst_absurd.
   move=> HΞ.
   match goal with
   | H1 : denote _ (ren_val _ vd1) ?A1, H2 : denote _ (ren_val _ vd2) ?A2,
@@ -1739,8 +1763,32 @@ Fixpoint stack_ok (k : nat) (stk : list zipper) : bool :=
   | Zproj _ :: stk => stack_ok k stk
   end.
 
+(** No instance along the spine of the accumulator [Vaccu a args]
+    ([den_sort_inst], [den_ind_inst], [den_const_inst]). *)
+Definition args_noinst (args : list value) : bool :=
+  if args is Vuinst _ :: _ then false else true.
+
+Fixpoint atom_noinst (a : atom) : bool :=
+  match a with
+  | Aswitch (Vaccu a' args') _ ρ _ _ | Afix (Vaccu a' args') ρ _ _ _ =>
+    ~~ isSome (cur_inst ρ) && args_noinst args' && atom_noinst a'
+  | Aproj _ (Vaccu a' args') => args_noinst args' && atom_noinst a'
+  | _ => true
+  end.
+
+Definition accu_noinst (a : atom) (args : list value) : bool :=
+  args_noinst args && atom_noinst a.
+
+Ltac env_inst_absurd :=
+  match goal with
+  | E : _ ++ [Vuinst _] = map _ ?ρ, Hn : context [cur_inst ?ρ] |- _ =>
+      by move: (f_equal cur_inst E) Hn; rw cur_inst_ren cur_inst_snoc /= => <-
+  | E : map _ ?ρ = _ ++ [Vuinst _], Hn : context [cur_inst ?ρ] |- _ =>
+      by move: (f_equal cur_inst E) Hn; rw cur_inst_ren cur_inst_snoc /= => ->
+  end.
+
 Definition whd_stmt k a args : Prop :=
-  forall stk h stk' t st, whd_accu a args stk = (h, stk') ->
+  forall stk h stk' t st, accu_noinst a args -> whd_accu a args stk = (h, stk') ->
   den k (Vaccu a args) t -> ok k (Vaccu a args) -> stack_den k stk st -> stack_ok k stk ->
   exists th st', atom_den k h th /\ stack_den k stk' st' /\ stack_ok k stk' /\ zip t st = zip th st'.
 
@@ -1758,15 +1806,19 @@ Lemma whd_accu_eq a args stk :
 Proof. by case: a => //= [[]|[]|? []]. Qed.
 
 Lemma whd_pre k a args t stk st :
+  args_noinst args ->
   den k (Vaccu a args) t -> ok k (Vaccu a args) -> stack_den k stk st -> stack_ok k stk ->
   exists h0 ts, atom_den k a h0 /\ t = mkApps h0 ts /\
     stack_den k (push_args args stk) (map F_app ts ++ st) /\ stack_ok k (push_args args stk).
 Proof.
-  rw /den /reindex /= => Hd /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]] Hst Hsok.
-  inversion Hd as [| | | |a0 ? h0 ts Ha Hts| | |]; subst.
+  rw /den /reindex /= => Hni Hd /andP [/= /andP [Hca Hcargs] /andP [Hla Hlargs]] Hst Hsok.
+  have {}Hni : args_noinst (map (ren_val (fun l => k - S l)) args).
+    by case: args Hni {Hd Hcargs Hlargs} => [|[]].
+  inversion Hd as [| | | |a0 ? h0 ts Ha Hts| | | | | | | | | |]; subst;
+    try by match goal with E : _ :: _ = map _ _ |- _ => move: Hni; rw -E end.
   have Hts' : Forall2 (den k) args ts by apply Forall2_den_reindex.
   exists h0, ts; split => //; split => //.
-  case: args Hts' {Hd Hts} Hcargs Hlargs => [|x xs] Hts' Hcargs Hlargs.
+  case: args Hts' {Hd Hts Hni} Hcargs Hlargs => [|x xs] Hts' Hcargs Hlargs.
   - by inversion Hts'.
   - split; first by constructor.
     change (forallb (ok k) (x :: xs) && stack_ok k stk).
@@ -1779,8 +1831,8 @@ Proof.
       (forall a' args' ρ defs i fargs, a <> Afix (Vaccu a' args') ρ defs i fargs) ->
       (forall a' args' n, a <> Aproj n (Vaccu a' args')) ->
       whd_stmt k a args.
-  { move=> Hna Hnf Hnp stk h stk' t st Ew Hd Hok Hst Hsok.
-    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
+  { move=> Hna Hnf Hnp stk h stk' t st /andP [Hni _] Ew Hd Hok Hst Hsok.
+    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hni Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq.
     have -> : match a with
               | Aswitch (Vaccu a' args') ci ρ pt brs => whd_accu a' args' (Zswitch ci ρ pt brs :: push_args args stk)
@@ -1795,22 +1847,24 @@ Proof.
     by rw zip_app zip_apps. }
   apply: (proj2 (value_atom_ind
     (fun v => forall a args, v = Vaccu a args -> whd_stmt k a args)
-    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _ _)) => //.
+    (fun a => forall args, whd_stmt k a args) _ _ _ _ _ _ _ _ _ _ _ _ _ _)) => //.
   - by move=> a vs Ha _ a' args [<- <-]; exact: Ha.
   - by move=> n args; apply: simple.
   - move=> acc ci ρ pt brs IHacc _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
-    move=> stk h stk' t st Ew Hd Hok Hst Hsok.
-    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc; try by apply: simple.
+    move=> stk h stk' t st /andP [Hni Hni'] Ew Hd Hok Hst Hsok.
+    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hni Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb | | | | |]; subst.
+    move: Hni' => /andP [/andP [Hni0 Hni1] Hni2].
+    inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb | | | | | | |]; subst;
+      try env_inst_absurd.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcpt] Hcbrs] _]
                              /andP [/andP [Hlacc Hlρ] _]].
     have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
     have := IHacc a' args' erefl _ h stk' tacc
       (F_case ci (map_predicate_k id (subst σ) 0 p) (map_branches_k (subst σ) id 0 tbrs) :: map F_app ts ++ st)
-      Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+      ltac:(by apply/andP) Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
     rw -zip_apps -zip_app; apply.
     + by apply: (sd_switch _ _ _ _ _ _ mib oib lt ns lbs).
     + by rw /= Hsok1 ok_split Hcρ Hlρ Hcpt Hcbrs.
@@ -1818,34 +1872,37 @@ Proof.
   - by move=> ind args; apply: simple.
   - (* a fixpoint stuck on an accumulator: the [Zfix] zipper *)
     move=> acc ρ defs i fargs IHacc _ _ args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
-    move=> stk h stk' t st Ew Hd Hok Hst Hsok.
-    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc; try by apply: simple.
+    move=> stk h stk' t st /andP [Hni Hni'] Ew Hd Hok Hst Hsok.
+    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hni Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [| | | |? tacc ? σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl| |]; subst.
+    move: Hni' => /andP [/andP [Hni0 Hni1] Hni2].
+    inversion Ha as [| | | |? tacc ? σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl| | | |]; subst;
+      try env_inst_absurd.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcd] Hcf] _]
                              /andP [/andP [/andP [Hlacc Hlρ] Hlf] _]].
     have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
     have Hfs' : Forall2 (den k) fargs tfs by apply Forall2_den_reindex.
     have := IHacc a' args' erefl _ h stk' tacc
       (F_fix (subst σ 0 (tFix mfix i)) tfs :: map F_app ts ++ st)
-      Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+      ltac:(by apply/andP) Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
     rw -zip_apps -zip_app; apply.
     + apply: (sd_fix _ _ _ _ _ _ d) => //.
       by move: Hl; rw length_map.
     + by rw /= Hsok1 /ok /= Hcρ Hcd Hcf Hlρ Hlf.
   - (* a projection stuck on an accumulator: the [Zproj] zipper *)
     move=> n acc IHacc args.
-    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'] eqn:Eacc; try by apply: simple.
-    move=> stk h stk' t st Ew Hd Hok Hst Hsok.
-    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hd Hok Hst Hsok.
+    destruct acc as [ρ' n' b'|tag|tag vs|a' args'|ρ' defs' i' fargs'|ρ' defs' i' fargs'|uacc] eqn:Eacc; try by apply: simple.
+    move=> stk h stk' t st /andP [Hni Hni'] Ew Hd Hok Hst Hsok.
+    have [h0 [ts [Ha [-> [Hst1 Hsok1]]]]] := whd_pre _ _ _ _ _ _ Hni Hd Hok Hst Hsok.
     move: Ew; rw whd_accu_eq => Ew.
     move: Ha; rw /atom_den /= => Ha.
-    inversion Ha as [| | | | |? tacc p Hacc|]; subst.
+    inversion Ha as [| | | | |? tacc p Hacc| | |]; subst.
+    move: Hni' => /andP [Hni1 Hni2].
     move: Hok; rw /ok /= => /andP [/andP [Hcacc _] /andP [Hlacc _]].
     have := IHacc a' args' erefl _ h stk' tacc (F_proj p :: map F_app ts ++ st)
-      Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
+      ltac:(by apply/andP) Ew Hacc ltac:(by apply/andP; split; [exact: Hcacc | exact: Hlacc]) _ _.
     rw -zip_apps -zip_app; apply.
     + by constructor.
     + by rw /= Hsok1.
@@ -2576,16 +2633,31 @@ Qed.
 
 (** [cw_fix]: the fixpoints, then the arguments, below the fixpoint
     heads ([sc_fix]). *)
+(* INTERFACE: to prove *)
+(** [fix_app_sound] for fixpoints built in an instance. *)
+Lemma fix_app_sound_inst k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
+  has_inst (Vfix ρ1 defs1 i args1) || has_inst (Vfix ρ2 defs2 i args2) ->
+  sound_fix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val Conv k) args1 args2 -> #|Ξ| = k ->
+  ok k (Vfix ρ1 defs1 i args1) -> ok k (Vfix ρ2 defs2 i args2) ->
+  den k (Vfix ρ1 defs1 i args1) t1 -> den k (Vfix ρ2 defs2 i args2) t2 ->
+  R Ξ t1 t2 -> conv_sq Ξ t1 t2.
+Proof. Admitted.
+
 Lemma fix_app_sound k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
   sound_fix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val Conv k) args1 args2 -> #|Ξ| = k ->
   ok k (Vfix ρ1 defs1 i args1) -> ok k (Vfix ρ2 defs2 i args2) ->
   den k (Vfix ρ1 defs1 i args1) t1 -> den k (Vfix ρ2 defs2 i args2) t2 ->
   R Ξ t1 t2 -> conv_sq Ξ t1 t2.
 Proof.
+  case Hni: (has_inst (Vfix ρ1 defs1 i args1) || has_inst (Vfix ρ2 defs2 i args2)).
+    exact: fix_app_sound_inst Hni.
+  move/norP: Hni => [HnI1 HnI2].
   move=> Hsf HP HΞ; rw !ok_Vfix => /andP [/andP [Hoρ1 Hc1] Hoa1] /andP [/andP [Hoρ2 Hc2] Hoa2] Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2.
-  inversion Hd1 as [| | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1 | |]; subst.
-  inversion Hd2 as [| | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2 | |]; subst.
+  inversion Hd1 as [| | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1 | | | | | | | | |]; subst;
+    try inst_absurd.
+  inversion Hd2 as [| | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2 | | | | | | | | |]; subst;
+    try inst_absurd.
   move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
   move/Forall2_den_reindex: Hts1 => Hts1; move/Forall2_den_reindex: Hts2 => Hts2.
   rw !subst_tFix in HR12 *.
@@ -2689,13 +2761,22 @@ Qed.
 (** A cofixpoint value applied to [ts] in a well-typed application: its
     body abstracts at least as many arguments as the value and [ts]
     have. *)
+(* INTERFACE: to prove *)
+Lemma cofix_den_app_le_inst Γ ρ defs i args t ts :
+  has_inst (Vcofix ρ defs i args) ->
+  denote Σ (Vcofix ρ defs i args) t -> welltyped_x Σ Γ (mkApps t ts) ->
+  exists ty bd, nth_error defs i = Some (ty, bd) /\
+    #|args| + #|ts| <= #|(decompose_Llam bd).1|.
+Proof. Admitted.
+
 Lemma cofix_den_app_le Γ ρ defs i args t ts :
   denote Σ (Vcofix ρ defs i args) t -> welltyped_x Σ Γ (mkApps t ts) ->
   exists ty bd, nth_error defs i = Some (ty, bd) /\
     #|args| + #|ts| <= #|(decompose_Llam bd).1|.
 Proof.
 move=> Hden.
-inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs|]; subst.
+inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | | | | | |]; subst;
+  last by apply: (cofix_den_app_le_inst Γ) Hden; rw /= cur_inst_snoc.
 rw -mkApps_app subst_tCoFix => -[T HT].
 have [[Th HTh] _] := welltyped_mkApps_inv Σ wfΣ Γ HPT _ _ (iswelltyped_x HT).
 have [decl [_ Hn _ _ _ _]] := rmb_inversion_CoFix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HTh.
@@ -2902,16 +2983,31 @@ Qed.
 
 (** [cw_cofix]: the cofixpoints, then the arguments, below the cofixpoint
     heads ([sc_cofix]). *)
+(* INTERFACE: to prove *)
+(** [cofix_app_sound] for cofixpoints built in an instance. *)
+Lemma cofix_app_sound_inst k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
+  has_inst (Vcofix ρ1 defs1 i args1) || has_inst (Vcofix ρ2 defs2 i args2) ->
+  sound_cofix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val Conv k) args1 args2 -> #|Ξ| = k ->
+  ok k (Vcofix ρ1 defs1 i args1) -> ok k (Vcofix ρ2 defs2 i args2) ->
+  den k (Vcofix ρ1 defs1 i args1) t1 -> den k (Vcofix ρ2 defs2 i args2) t2 ->
+  R Ξ t1 t2 -> conv_sq Ξ t1 t2.
+Proof. Admitted.
+
 Lemma cofix_app_sound k ρ1 defs1 i args1 ρ2 defs2 args2 Ξ t1 t2 :
   sound_cofix k ρ1 defs1 ρ2 defs2 -> Forall2 (P_val Conv k) args1 args2 -> #|Ξ| = k ->
   ok k (Vcofix ρ1 defs1 i args1) -> ok k (Vcofix ρ2 defs2 i args2) ->
   den k (Vcofix ρ1 defs1 i args1) t1 -> den k (Vcofix ρ2 defs2 i args2) t2 ->
   R Ξ t1 t2 -> conv_sq Ξ t1 t2.
 Proof.
+  case Hni: (has_inst (Vcofix ρ1 defs1 i args1) || has_inst (Vcofix ρ2 defs2 i args2)).
+    exact: cofix_app_sound_inst Hni.
+  move/norP: Hni => [HnI1 HnI2].
   move=> Hsf HP HΞ; rw !ok_Vcofix => /andP [/andP [Hoρ1 Hc1] Hoa1] /andP [/andP [Hoρ2 Hc2] Hoa2] Hd1 Hd2 HR12.
   rw /den /reindex /= in Hd1 Hd2.
-  inversion Hd1 as [| | | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1|]; subst.
-  inversion Hd2 as [| | | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2|]; subst.
+  inversion Hd1 as [| | | | | | ? σ1 mfix1 ? ? ? ts1 Hρ1 Hdf1 Hts1| | | | | | | |]; subst;
+    try inst_absurd.
+  inversion Hd2 as [| | | | | | ? σ2 mfix2 ? ? ? ts2 Hρ2 Hdf2 Hts2| | | | | | | |]; subst;
+    try inst_absurd.
   move/Forall2_den_reindex: Hρ1 => Hρ1; move/Forall2_den_reindex: Hρ2 => Hρ2.
   move/Forall2_den_reindex: Hts1 => Hts1; move/Forall2_den_reindex: Hts2 => Hts2.
   rw !subst_tCoFix in HR12 *.
@@ -2965,6 +3061,15 @@ Qed.
 
 (** ** Soundness of the conversion test *)
 
+(* INTERFACE: to prove *)
+(** The conversion of accumulators that hold an instance ([accu_noinst]). *)
+Lemma accu_sound_inst pb k a1 args1 a2 args2 h1 stk1 h2 stk2 :
+  ~~ (accu_noinst a1 args1 && accu_noinst a2 args2) ->
+  whd_accu a1 args1 [] = (h1, stk1) -> whd_accu a2 args2 [] = (h2, stk2) ->
+  conv_atom Σ pb k h1 stk1 h2 stk2 -> sound_atom pb k h1 stk1 h2 stk2 ->
+  P_val pb k (Vaccu a1 args1) (Vaccu a2 args2).
+Proof. Admitted.
+
 Theorem conv_sound_all :
   (forall pb k v1 v2, conv_val Σ pb k v1 v2 -> P_val pb k v1 v2) /\
   (forall pb k v1 v2, conv_whd Σ pb k v1 v2 -> P_val pb k v1 v2) /\
@@ -2996,12 +3101,17 @@ Proof.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
     rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
     exact: cofix_app_sound IHf IHa HΞ Ho1 Ho2 Hd1 Hd2 HR12.
-  - move=> pb k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 _ IH; split; first exact: can_peel_nonclos.
+  - move=> pb k a1 args1 a2 args2 h1 stk1 h2 stk2 E1 E2 Hca IH.
+    case Hni: (accu_noinst a1 args1 && accu_noinst a2 args2); last first.
+      by apply: accu_sound_inst E1 E2 Hca IH; rw Hni.
+    move/andP: Hni => [Hni1 Hni2]; split; first exact: can_peel_nonclos.
     move=> j Ξ v1' v2' t1 t2 HΞ Hp1 Hp2.
     case/peel_nonclos: Hp1 => // Ej ->; subst j; case/peel_nonclos: Hp2 => // _ ->.
     rw Nat.add_0_r in HΞ * => Ho1 Ho2 _ _ Hd1 Hd2 HR12.
-    have [th1 [st1 [Ha1 [Hst1 [Hos1 Ez1]]]]] := whd_accu_den k a1 args1 [] _ _ _ [] E1 Hd1 Ho1 (sd_nil _) erefl.
-    have [th2 [st2 [Ha2 [Hst2 [Hos2 Ez2]]]]] := whd_accu_den k a2 args2 [] _ _ _ [] E2 Hd2 Ho2 (sd_nil _) erefl.
+    have [th1 [st1 [Ha1 [Hst1 [Hos1 Ez1]]]]] :=
+      whd_accu_den k a1 args1 [] _ _ _ [] Hni1 E1 Hd1 Ho1 (sd_nil _) erefl.
+    have [th2 [st2 [Ha2 [Hst2 [Hos2 Ez2]]]]] :=
+      whd_accu_den k a2 args2 [] _ _ _ [] Hni2 E2 Hd2 Ho2 (sd_nil _) erefl.
     rw /= in Ez1 Ez2; rw Ez1 Ez2 in HR12 *.
     exact: IH.
   - by move=> pb k v1 v2 w1 w2 Hx Ha1 Ha2 _ IH; apply: P_val_conv; exact: eta_whd_sound IH.
