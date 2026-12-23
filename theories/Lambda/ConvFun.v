@@ -38,7 +38,9 @@
     by a boolean parameter [sort_cmpb pb] standing for
     [compare_sort Σ pb] (checked against the universe constraints: Rocq's
     own [Conversion.sort_cmp_universes pb], the kernel's universe check
-    that [Vconv] calls, trusted separately). The deviations of [Conv.v] from [vconv.ml] (no physical
+    that [Vconv] calls, trusted separately); the instances of two
+    polymorphic constants are compared level by level through it
+    ([inst_cmpb]). The deviations of [Conv.v] from [vconv.ml] (no physical
     equality shortcut, order of the fresh variables of [decompose_vfun2],
     fragment) are inherited.
 
@@ -60,7 +62,7 @@
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICEquality.
 From Stdlib Require Uint63Axioms.
 From VMC.Spec Require Import ConvEta CumulEta PrimOps PrimRed RewRules RewPrim RewMeta RewMetaProved.
 From VMC.Lambda  Require Import Syntax Eval Optimize Ctable Denote OtrInst OptimizeCorrect Conv.
@@ -542,6 +544,13 @@ Local Abbreviation apply_fun := (apply_fun G).
 Local Abbreviation eval_types_fun := (eval_types_fun G).
 Local Abbreviation run_switch_fun := (run_switch_fun G).
 
+(** Equality of two universe instances in the constraints
+    ([Conversion.convert_instances ~flex:false]), level by level, through
+    the comparison of sorts: [Type@{l1}] and [Type@{l2}] are equal exactly
+    when [l1] and [l2] are. *)
+Definition inst_cmpb (u1 u2 : list Level.t) : bool :=
+  forallb2 (fun l1 l2 => sort_cmpb Conv (sType (Universe.of_level l1)) (sType (Universe.of_level l2))) u1 u2.
+
 (** [Vmvalues.check_switch]: same reloc table. *)
 Definition check_switch_fun (ci1 ci2 : case_info) : bool :=
   if list_eq_dec pair_eq_dec (rtbl Σ ci1) (rtbl Σ ci2) then true else false.
@@ -667,7 +676,15 @@ with conv_atom_fun (n : nat) (pb : conv_pb) (k : nat) (a1 : atom) (stk1 : list z
       else Some false
     | Asort s1, Asort s2 => Some (sort_cmpb pb s1 s2)
     | Aconst c1, Aconst c2 =>
-      if (c1 == c2) && compare_stack stk1 stk2 then conv_stack_fun n k stk1 stk2
+      if (c1 == c2) && compare_stack stk1 stk2 then
+        match stk1, stk2 with
+        | Zapp (Vuinst u1 :: args1) :: stk1', Zapp (Vuinst u2 :: args2) :: stk2' =>
+          (* a polymorphic constant: [convert_instances], then
+             [conv_arguments ~from:1] after [conv_stack] *)
+          if inst_cmpb u1 u2 then conv_stack_fun n k stk1' stk2' &&& conv_args_fun n k args1 args2
+          else Some false
+        | _, _ => conv_stack_fun n k stk1 stk2
+        end
       else Some false
     | Aswitch _ _ _ _ _, _ | _, Aswitch _ _ _ _ _ => None
     | Afix _ _ _ _ _, _ | _, Afix _ _ _ _ _ =>
@@ -763,6 +780,15 @@ Lemma eval_types_fun_sound' n ρ defs vts :
   Forall2 (fun d vt => Eval.eval (ccode Σ) ρ (lf_type d) vt) defs vts.
 Proof. by rw -HG; exact: eval_types_fun_sound. Qed.
 
+Lemma inst_cmpb_sound u1 u2 :
+  inst_cmpb u1 u2 ->
+  cmp_universe_instance (compare_universe Σ Conv) (Instance.of_level_instance u1) (Instance.of_level_instance u2).
+Proof.
+  rw /inst_cmpb /cmp_universe_instance /Instance.of_level_instance.
+  elim: u1 u2 => [|l1 u1 IH] [|l2 u2] //= /andP [/sort_cmpb_sound H /IH].
+  by constructor => //; rw -compare_sort_type.
+Qed.
+
 Lemma seq_true (x y : option bool) : (x &&& y) = Some true -> x = Some true /\ y = Some true.
 Proof. by case: x => [[]|]. Qed.
 
@@ -847,8 +873,20 @@ Proof.
       case Hc: (compare_stack s1 s2) => //= /IHs H.
       by constructor; rw ?Hc.
     + case: (eqb_spec c1 c2) => //= <-.
-      case Hc: (compare_stack s1 s2) => //= /IHs H.
-      by constructor; rw ?Hc.
+      case Hc: (compare_stack s1 s2) => //=.
+      have Hd : forall s1 s2, compare_stack s1 s2 ->
+          conv_stack_fun n k s1 s2 = Some true -> conv_atom Σ pb k (Aconst c1) s1 (Aconst c1) s2.
+        by move=> ? ? Hc' /IHs H; constructor; rw ?Hc'.
+      move: Hc; case: s1 => [|z1 s1]; first exact: Hd.
+      case: z1 => [args1|? ? ? ?|? ? ? ?|?]; try exact: Hd.
+      case: args1 => [|v1 args1]; first exact: Hd.
+      case: v1 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u1]; try exact: Hd.
+      case: s2 => [|z2 s2]; first exact: Hd.
+      case: z2 => [args2|? ? ? ?|? ? ? ?|?]; try exact: Hd.
+      case: args2 => [|v2 args2]; first exact: Hd.
+      case: v2 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u2]; try exact: Hd.
+      move=> Hc; case Hu: (inst_cmpb _ _) => //; case/seq_true => /IHs H1 /IHargs H2.
+      exact: ca_const_inst Hc (inst_cmpb_sound _ _ Hu) H1 H2.
   - (* conv_stack *)
     move=> k [|[args1|ρ1 d1 i1 a1|ci1 ρ1 pt1 brs1|n1] s1]
              [|[args2|ρ2 d2 i2 a2|ci2 ρ2 pt2 brs2|n2] s2] //=.

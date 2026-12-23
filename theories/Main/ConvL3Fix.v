@@ -789,7 +789,10 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
 - (* a constant: [Aid (ConstKey kn)] *)
   case: Hsh => ->. by split => //; exact: Hp.
 - case: Hsh => ->. by split => //; exact: Hp.
-- case: Hsh => ->. rw Hnil in Hp. by split => //; exact: Hp.
+- case: Hsh => ->. rw Hnil in Hp.
+  move: Hp; rw /push_args; case: (match args with [] => stk | _ :: _ => Zapp args :: stk end) => [|? ?] Hp;
+    last by inversion Hp.
+  by split => //; exact: Hp.
 - move: Hsh => [wacc [xz [a1 [z1 [Ez [Hacc [Hwacc [Hxz Hsw]]]]]]]].
   case: Ez => ? ?; subst a1 z1.
   move: Hsc => /= [Hns Hsc'].
