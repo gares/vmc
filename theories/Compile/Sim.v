@@ -5373,6 +5373,61 @@ case Etc: (is_tailcall cont) => [k|] Hc.
     * by have := (npops_sp _ _ _ _ _ _ Henv Hnp).2; rw /rpend /=; lia.
 Qed.
 
+
+
+(** The call of the closure of the body of a polymorphic constant on the
+    instance and arguments, when the L1 value of the constant applied to
+    the instance is then applied to the arguments. *)
+Lemma poly_call V nu b lbl u' vf vs ws v :
+  wle W V -> poly_code nu #|(decompose_Llam b).1| (decompose_Llam b).2 lbl ->
+  mode_ok (Bound nu) [L.Vuinst u'] -> Forall2 (vrelW V) vs ws -> vs <> [] ->
+  eval_ok [L.Vuinst u'] (poly_inst_body b) vf -> P_evalA [L.Vuinst u'] (poly_inst_body b) vf ->
+  apply_ok vf vs v -> P_applyA vf vs v ->
+  forall σ, store_invW V σ ->
+  forall extras ra e x rest, (extras <> [] -> is_fun v) ->
+    let wa := Vclos (Cpos (lpos lbl)) closure_info [] in
+    exists V2 w' s3, wle V V2 /\
+      star (entry wa wa ((inst_val u' :: ws) ++ extras) (frame ra e x ++ rest) σ) s3 /\
+      retrelW V2 extras v w' /\ done_retW V2 v w' extras ra e x rest s3.
+Proof.
+move=> HV Hpc Hmd Hf Hne Hev IH Happ IHapp σ Hsi extras ra e x rest Hfx wa.
+have Hwne : ws <> [] by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil; exact: Forall2_length Hf.
+have Hwu : Forall2 (vrelW V) [L.Vuinst u'] [inst_val u'] by constructor; [exact: vr_uinst|constructor].
+have -> : entry wa wa ((inst_val u' :: ws) ++ extras) (frame ra e x ++ rest) σ =
+          at_fun (lpos lbl) wa ([inst_val u'] ++ (ws ++ extras)) (frame ra e x ++ rest) wa σ by [].
+move: IH Hev Hpc; rw /poly_inst_body; case: (decompose_Llam b) => [[|id ids] body] /= IH Hev Hpc.
+  case: ws Hf Hwne => [//|w2 ws2] Hf _.
+  have [V1 [w1 [s1 [HV1 [Hs1 [_ [a1 [σ1 [Hsi1 [Hvw1 Hn1]]]]]]]]]] :=
+    call_poly_body (W:=V) nu 0 body lbl wa [L.Vuinst u'] [inst_val u'] ((w2 :: ws2) ++ extras)
+      ra e x rest wa vf σ (IH V HV) Hpc Hmd Hwu erefl (fun _ => apply_ok_fun _ _ _ Happ) Hsi.
+  have [V2 [w [s2 [HV2 [Hs2 [Hvw Hd]]]]]] := IHapp V1 (wle_trans _ _ _ HV HV1) w1 (w2 :: ws2) extras
+    ra e x rest a1 σ1 s1 Hvw1 (Forall2_vrelW_mono _ _ _ _ HV1 Hf) Hfx Hsi1 Hn1.
+  exists V2, w, s2; split; first exact: wle_trans HV1 HV2.
+  by split => //; apply: star_trans Hs1 Hs2.
+inversion Hev; subst.
+set wp := Vclos (Cpos (lpos lbl - 1)) closure_info (wa :: [inst_val u']).
+have Hvr : vrelW V (L.Vclos [L.Vuinst u'] #|id :: ids| body) wp.
+{ apply: (vr_partial (Bound nu) [] (S #|ids|) body [L.Vuinst u'] lbl [] [] [inst_val u']).
+  all: first [ by right; exists nu, (S #|ids|); split => //; split => //=; lia
+             | match goal with |- is_true (wf_lamM _ ?n _) =>
+                 have -> : n = S (S #|ids|) by simpl; lia end; exact: poly_wf Hpc
+             | by move=> [|q] j
+             | exact: (univ_fv_nil [] [])
+             | exact: Hmd | exact: Hwu | done | lia ]. }
+move: Hpc => [st [bd [st' [mx [_ [_ [_ [[q Hpl] _]]]]]]]].
+have [_ H2] := add_grab_layout _ _ _ _ Hpl.
+have [Hd1 _] := H2 ltac:(lia).
+have Hn : norm (entry wa wp (ws ++ extras) (frame ra e x ++ rest) σ)
+               (at_fun (lpos lbl) wa ([inst_val u'] ++ (ws ++ extras)) (frame ra e x ++ rest) wa σ).
+{ rw /norm (_ : st_pc (entry wa wp (ws ++ extras) (frame ra e x ++ rest) σ) = Cpos (lpos lbl - 1)) // Hd1.
+  have H := SR_restart c gd (Cpos (lpos lbl - 1)) (map SVal (ws ++ extras) ++ frame ra e x ++ rest) wa
+    (Cpos (lpos lbl - 1)) closure_info wa [inst_val u'] (#|ws ++ extras| - 1) (lpos lbl) σ Hd1.
+  have E : #|[inst_val u'] ++ ws ++ extras| - 1 = #|ws ++ extras| - 1 + #|[inst_val u']|.
+    by case: (ws) Hwne => //= *; lia.
+  rw /at_fun E; exact: H. }
+exact: (IHapp V HV wp ws extras ra e x rest wa σ _ (or_introl Hvr) Hf Hfx Hsi Hn).
+Qed.
+
 (* INTERFACE: to prove *)
 (** An application of a constant to a universe instance and arguments
     ([compile_constant]): one APPLY of the constant to the instance and the
@@ -6088,6 +6143,26 @@ exists a1, σ; split => //; split; first by left; apply: vr_accu Har (Forall2_ap
 rw /accu_of (_ : (wa :: ws0) ++ ws ++ y :: ys = (wa :: ws0 ++ ws) ++ y :: ys).
   by rw /= app_assoc.
 by apply: accu_entry.
+Qed.
+
+(** The call of an accumulator on arguments. *)
+Lemma appn_accu V a wa vs ws cp :
+  wle W V -> vrelW V (L.Vaccu a []) wa -> Forall2 (vrelW V) vs ws -> vs <> [] ->
+  code_val wa = Some cp ->
+  forall σ, store_invW V σ ->
+  forall extras ra e x rest, (extras <> [] -> is_fun (L.Vaccu a vs)) ->
+    exists V2 w' s3, wle V V2 /\
+      star (entry wa wa (ws ++ extras) (frame ra e x ++ rest) σ) s3 /\
+      retrelW V2 extras (L.Vaccu a vs) w' /\ done_retW V2 (L.Vaccu a vs) w' extras ra e x rest s3.
+Proof.
+move=> HV Hva Hf Hne Ewf σ Hsi extras ra e x rest Hfx.
+have Hwne : ws <> [] by move=> E; subst ws; apply: Hne; apply/length_zero_iff_nil; exact: Forall2_length Hf.
+have [s2 Hn2] := norm_entry (W:=V) _ _ wa (ws ++ extras) ra e x rest σ Hva ltac:(done)
+  ltac:(by case: (ws) Hwne) Hsi.
+have [V2 [w' [s3 [HV2 [Hs3 [Hvw Hd3]]]]]] :=
+  sim_apply_accu a [] vs Hne V HV wa ws extras ra e x rest wa σ s2 (or_introl Hva) Hf Hfx Hsi Hn2.
+exists V2, w', s3; split => //; split => //.
+exact: star_trans (norm_gstar (W:=V) _ _ _ _ _ _ _ Hva Hn2) Hs3.
 Qed.
 
 (** ** Applying fixpoints *)
