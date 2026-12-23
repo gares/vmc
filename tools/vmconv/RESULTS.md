@@ -136,3 +136,43 @@ defines (`uint63_addmuldiv`, `uint63_head0`, `uint63_tail0`,
 renames the verified copies with `#define` around the `#include` of the
 verified files. The verified handlers then call the verified copies, and
 Rocq's own code keeps its own.
+
+## Where the time goes, and three fixes
+
+A CPU profile of the checker alone and of Rocq's test alone (the program
+counter sampled every millisecond of CPU time, in the process of
+`rocqworker`) explains most of the difference. On `open_list` (20000
+elements) the checker took 19.2 s and Rocq's test 4.6 s. Almost no time is
+spent in the interpreter: each element is a match stuck on the variable,
+which keeps its argument, a unary number of size up to 20000. So the test
+mostly compares chains of blocks with one field, about 2·10⁸ of them.
+
+1. **The compiler flags.** With Rocq's flags (`-O3 -unbox-closures`),
+   flambda gives the mutually recursive functions of the checker one
+   environment of about 60 values: the parameters of `cv` and the fields of
+   the two records of oracles. Every call copies all of them to the stack,
+   and these copies took 80% of the time of `cwhd`. The checker and its
+   heap readers are now a library of their own in Rocq's `kernel/`,
+   compiled with `-Oclassic` (`kernel-vmcconv.dune`): 19.2 s became 10.5 s.
+2. **The tag of a block.** OCaml 4.14's `Obj.tag` is a C function that
+   first looks the pointer up in the page table. This takes half of the
+   time of Rocq's own test, and 20% of the checker's, which read it three
+   times per block. The checker now reads it with a C stub of its own
+   (`vmcheap_stubs.c`, the header's tag, with no lookup), once per block.
+   The comparisons of integers (`Z.eqb` and the others) are now OCaml's,
+   instead of a walk on the bits of the numbers.
+3. **Reading by position.** `cv` now compares two blocks of plain tags
+   field by field, by position (`cfields` in `ConvL3Check.v`), with no
+   list of the fields and no value built for the block. The extraction
+   maps the tag, the size and the field `i` of a block to functions that
+   read the OCaml block in place.
+
+| Workload | checker before | checker after | Rocq's test |
+|---|---|---|---|
+| `open_list` (20000) | 19.2 s | 6.0 s | 4.6 s |
+| `big_list` (time of `Qed`) | 0.49 s | 0.20 s | 0.17 s |
+
+These times come from one run each, on a machine with other work (load
+about 3): they are indicative. The test-suite in `check` mode passes
+(2376 files; the same 481 tests and answers), with the compiler in `check`
+mode too, and `scripts/conv3diff.sh -r switch` reports 0 DIFF.

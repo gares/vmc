@@ -1,7 +1,0 @@
-; Extraction of the word-level conversion checker (theories/Test/ConvL3Check.v)
-; for the Rocq build that uses it (scripts/vmbuild.sh vmc).
-(rocq.extraction
- (prelude Extract)
- (extracted_modules vmc_conv)
- (theories Stdlib ExtLib Ltac2 Equations MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC
-  stdpp iris caesium lithium refinedc.typing refinedc.typing.automation RecordUpdate VMC))

@@ -39,7 +39,7 @@ module M = Vmc_conv
 (* The live heap as a model heap
 
    The extraction names a block by the OCaml block itself ([blk] is
-   [Obj.t], tools/vmconv/Extract.v), and a word is an OCaml value
+   [Obj.t], tools/extraction/Extract.v), and a word is an OCaml value
    (vmcheap.ml): [WPtr o] is the block [o], and [WInfix (o, k)] a box
    holding the start [o] of a block of mutually recursive closures and the
    offset [k] of the function, never the inner pointer.
@@ -364,6 +364,55 @@ let () =
       List.iteri (fun i (k, n) -> if i < 25 then
                      Printf.eprintf "  %5.1f%%  %s\n" (100. *. float n /. float (max total 1)) k) l)
 
+(* With [VMC_CONV_PROF] set, the CPU time of each test is sampled: every
+   millisecond of CPU time a signal records the OCaml call stack, and the
+   samples are counted by the function on top of the stack ("self") and by
+   every function on the stack ("total"), separately for the checker and for
+   Rocq's own test. The counts are printed on stderr at exit. Time spent in C
+   (the bytecode interpreter, the garbage collector) is counted when the
+   signal is handled, at the next OCaml function or loop. *)
+let prof = match Sys.getenv_opt "VMC_CONV_PROF" with None | Some "" -> false | _ -> true
+let prof_phase = ref ""
+let prof_self : (string, int) Hashtbl.t = Hashtbl.create 64
+let prof_total : (string, int) Hashtbl.t = Hashtbl.create 64
+let prof_bump tbl k = Hashtbl.replace tbl k (1 + Option.default 0 (Hashtbl.find_opt tbl k))
+let prof_sample _ =
+  if !prof_phase <> "" then begin
+    let bt = Printexc.get_callstack 200 in
+    match Printexc.backtrace_slots bt with
+    | None -> prof_bump prof_self (!prof_phase ^ " ?")
+    | Some slots ->
+      (* slot 0 is this handler *)
+      let seen = Hashtbl.create 16 in
+      Array.iteri (fun i s ->
+          if i > 0 then begin
+            let n = match Printexc.Slot.name s with Some n -> n | None -> "?" in
+            if i = 1 then prof_bump prof_self (!prof_phase ^ " " ^ n);
+            if not (Hashtbl.mem seen n) then begin
+              Hashtbl.add seen n (); prof_bump prof_total (!prof_phase ^ " " ^ n) end
+          end) slots;
+      prof_bump prof_total (!prof_phase ^ " (all)")
+  end
+let with_prof phase f =
+  if not prof then f () else begin
+    prof_phase := phase;
+    match f () with
+    | r -> prof_phase := ""; r
+    | exception e -> prof_phase := ""; raise e
+  end
+let () =
+  if prof then begin
+    Sys.set_signal Sys.sigprof (Sys.Signal_handle prof_sample);
+    ignore (Unix.setitimer Unix.ITIMER_PROF { Unix.it_interval = 0.001; it_value = 0.001 });
+    at_exit (fun () ->
+        let dump title tbl =
+          let l = List.sort (fun (_, a) (_, b) -> compare b a)
+              (Hashtbl.fold (fun k n l -> (k, n) :: l) tbl []) in
+          Printf.eprintf "VMC_CONV_PROF %s (samples of 1 ms):\n" title;
+          List.iteri (fun i (k, n) -> if i < 40 then Printf.eprintf "  %6d  %s\n" n k) l in
+        dump "self" prof_self; dump "total" prof_total)
+  end
+
 (* [run env pb k v1 v2 st fail rocq]: the test that [VMC_CONV] chooses;
    [rocq ()] is [Vconv]'s, with the same state: it returns the new state
    or raises. [result_of_rocq] runs it and tells its answer, for [check]. *)
@@ -381,8 +430,10 @@ let run env pb k v1 v2 st fail (rocq : unit -> 'a) (not_conv : unit -> 'a) (conv
   | Check ->
     incr n_tests;
     let m = measure t_model a_model t_max_model (fun () ->
-        try `A (model_conv env pb k v1 v2 st fail) with e -> `E e) in
-    let r = measure t_rocq a_rocq t_max_rocq (fun () -> try `A (rocq ()) with e -> `E e) in
+        with_prof "checker" (fun () ->
+            try `A (model_conv env pb k v1 v2 st fail) with e -> `E e)) in
+    let r = measure t_rocq a_rocq t_max_rocq (fun () ->
+        with_prof "rocq" (fun () -> try `A (rocq ()) with e -> `E e)) in
     let model_says = match m with
       | `A (Conv _) -> incr n_conv; "convertible"
       | `A NotConv -> incr n_not; "not convertible"

@@ -1,5 +1,5 @@
 (* The bytecode compiler of Rocq replaced by the extracted compiler model of
-   VMC (theories/Compile/, extracted to Vmc_compiler by Extract.v).
+   VMC (theories/Compile/, extracted to Vmc_compiler by tools/extraction/Extract.v).
 
    [compile env lam stock] compiles the lambda term [lam] (Rocq's
    [Vmlambda.lambda_of_constr], after [Genlambda.optimize]) with the model:

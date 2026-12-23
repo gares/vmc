@@ -1,4 +1,4 @@
-; The extraction of ../Extract.v with unary and binary numbers.
+; The extraction of the compiler of ../../extraction/Extract.v with unary and binary numbers.
 ; Used by the variants extracted-nat and vmc-nat of scripts/vmbuild.sh.
 (rocq.extraction
  (prelude Extract)

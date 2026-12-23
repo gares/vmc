@@ -13,3 +13,14 @@
    with
    | NotConvertible -> Result.Error None
    | Error e -> Result.Error (Some e)
+--- a/kernel/dune	2026-12-23 16:31:30.518167624 +0100
++++ b/kernel/dune	2026-12-23 16:31:30.518686015 +0100
+@@ -5,7 +5,7 @@
+  (wrapped false)
+  (modules_without_implementation values declarations entries)
+  (modules (:standard \ genOpcodeFiles uint63_31 uint63_63 float64_31 float64_63))
+- (libraries boot lib coqrun dynlink))
++ (libraries boot lib coqrun dynlink vmcconvlib))
+ 
+ ; used by dune coq mode
+ (deprecated_library_name

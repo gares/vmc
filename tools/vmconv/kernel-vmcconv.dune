@@ -1,0 +1,13 @@
+; Copied by scripts/vmbuild.sh (variant vmc) as kernel/vmcconv/dune, with
+; vmc_conv.ml (extracted by tools/extraction/Extract.v), vmcheap.ml and
+; vmcheap_stubs.c.
+; The extracted conversion checker gets its own library so that it can be
+; compiled with -Oclassic: with Rocq's -O3 -unbox-closures, flambda gives
+; the mutually recursive functions of the checker one environment of about
+; 60 values, which each call copies to the stack (twice as slow).
+(library
+ (name vmcconvlib)
+ (public_name rocq-runtime.vmcconvlib)
+ (wrapped false)
+ (foreign_stubs (language c) (names vmcheap_stubs))
+ (ocamlopt_flags (:standard -Oclassic)))

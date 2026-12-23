@@ -1,5 +1,5 @@
 (* The conversions of numbers for the extraction with [nat] and [Z] as
-   OCaml's [int] (Extract.v): copied as vmcnum.ml. *)
+   OCaml's [int] (tools/extraction/Extract.v): copied as vmcnum.ml. *)
 let nat_of_int (n : int) : int = n
 let int_of_nat (n : int) : int = n
 let int_of_z (n : int) : int = n
