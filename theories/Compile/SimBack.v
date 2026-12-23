@@ -743,7 +743,7 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 #[local] Abbreviation case_spec := (case_spec ge lpos ak sl).
 #[local] Abbreviation nth_add_param := (nth_add_param lpos ak sl).
 #[local] Abbreviation ens_step := (ens_step (off:=off) ge c gd lpos).
-#[local] Abbreviation code_at := (code_at (off:=off) ge c gd lpos).
+#[local] Abbreviation code_at := (matchk_at (off:=off) ge c gd lpos).
 #[local] Abbreviation branch_at := (branch_at (off:=off) ge c gd lpos).
 #[local] Abbreviation branch_env := (branch_env ge c gd lpos ak sl).
 #[local] Abbreviation app_prefix := (app_prefix ge c gd lpos ak sl G).
@@ -776,7 +776,6 @@ Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 #[local] Abbreviation cenv_ok_fenv := (cenv_ok_fenv lpos ak sl).
 #[local] Abbreviation norm_star := (norm_star c gd).
 #[local] Abbreviation norm_gstar := (norm_gstar (off:=off) ge c gd lpos ak sl).
-#[local] Abbreviation length_add_param := (length_add_param).
 #[local] Abbreviation matchk_dec := (Sim.matchk_dec ge c gd lpos).
 #[local] Abbreviation ctrl_dec := (ctrl_dec ge c gd lpos).
 #[local] Abbreviation ret_exec := (ret_exec ge c gd lpos ak sl).
@@ -1936,7 +1935,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     move=> k pos /=; rw nth_add_param; case: Nat.ltb_spec => Hk; last by rw nth_error_nil.
     by move=> [<-]; lia.
   have Hwfb : wf_lam #|List.rev args ++ L.cofix_env ρ defs| b.
-    rw length_app List.length_rev /L.cofix_env length_app cofix_vals_length Hlen.
+    rw length_app List.length_rev /L.cofix_env length_app L.length_cofix_vals Hlen.
     exact: wf_cofix_def Hwf Ed Eb.
   (* the call is at least a step: the stack grows *)
   have [m [Em Hfm]] : exists m, n = S m /\ fin m s2.
@@ -2008,7 +2007,7 @@ Lemma back_eval n :
   forall t ρ, B_eval n ρ t.
 Proof.
 move=> Hb Hfo.
-elim/lambda_ind' => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
+elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   |ci pt sc brs _ IHsc IHc IHb|s0|ind|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx
   |init defs _|kn|ui|kn op args IHargs] ρ.
 - move=> Hnw W1 r sz cont code st st' FV tt s R _ /Nat.ltb_lt Hk *.

@@ -395,7 +395,7 @@ Lemma compile_lam_kok r t sz cont n :
   KO (pos_rec r) -> wf_lam n t -> wf_branches t -> KO cont ->
   hk (compile_lam env r t sz cont) (fun c => KO c).
 Proof.
-elim/lambda_ind': t r sz cont n.
+elim/lambda_ind_decompose: t r sz cont n.
 - move=> m r sz cont n Hr _ _ Hc /=.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   eapply hk_bind; first exact: hk_pos_rel. move=> k Hk.

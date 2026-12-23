@@ -65,15 +65,15 @@ Local Abbreviation wt := (welltyped_x Σ Γ).
 (** Short names for the facts of Denote.v on [⇝p*] and typing. *)
 Local Abbreviation sound := (eval_sound_wt Σ wfΣ Γ Hcc Hmk HPT).
 Local Abbreviation sredp := (@sred_wtp _ _ Σ wfΣ Γ HPT SR).
-Local Abbreviation wtr := (@wt_redp _ _ Σ wfΣ Γ HPT SR _ _).
+Local Abbreviation wtr := (@wt_redp_sq _ _ Σ wfΣ Γ HPT SR _ _).
 Local Abbreviation rtr := (@redp_sq_trans _ Σ Γ _ _ _).
 Local Abbreviation r1p := (@sq_red1p _ Σ Γ _ _).
 Local Abbreviation rrefl := (sq_redp_refl Σ Γ _).
 Local Abbreviation rrefls := (Forall2_sq_redp_refl Σ Γ _).
-Local Abbreviation rcase := (redp_case_c Σ Γ _ _ _ _ _).
-Local Abbreviation rproj := (redp_proj_c Σ Γ _ _ _).
-Local Abbreviation rapps := (redp_mkApps Σ Γ _ _ _ _).
-Local Abbreviation rappf l := (@redp_mkApps_f _ Σ Γ l _ _).
+Local Abbreviation rcase := (redp_case_c_sq Σ Γ _ _ _ _ _).
+Local Abbreviation rproj := (redp_proj_c_sq Σ Γ _ _ _).
+Local Abbreviation rapps := (redp_mkApps_sq Σ Γ _ _ _ _).
+Local Abbreviation rappf l := (@redp_mkApps_f_sq _ Σ Γ l _ _).
 Local Abbreviation sqp := (@sq_redp _ Σ Γ _ _).
 
 (** A block of a record type is not nested: a record has one constructor,
@@ -559,7 +559,7 @@ Proof.
     + by apply: Forall2_app => //; apply: Forall2_rev.
     + lia.
     + exact: lam_like_rels.
-    + by rw mkApps_lift_rels //; lia.
+    + by rw mkApps_lift_rels_add //; lia.
   - (* unfolding of a fixpoint, with more arguments than its body *)
     move=> {}ρ defs i args vs vs1 vs2 d ids b vr v1 {}v Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2
       _ IHb _ IHapp t ts D d0 Hden /dargs_nodead Hvs HD _ Hwt.

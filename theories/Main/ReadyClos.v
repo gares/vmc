@@ -626,7 +626,7 @@ Theorem clos_reentry K ρ n b m :
 Proof.
 move=> Hc Hm Hmn.
 have [Hn [Hoρ [Hfρ [Hsρ [Hb [Hkb [Ξ [σ [t [HΞ [Hσ [Ht [[T HT] Hsl]]]]]]]]]]]]] := Hc.
-pose proof (slots_ok_skipn Σ wfΣ HPT (MB := MB) sl Ξ n (typing_x_closed Σ wfΣ HPT (MB := MB) _ _ _ HT) Hsl) as HslΞ.
+pose proof (slots_ok_skipn Σ wfΣ HPT (MB := MB) sl Ξ n (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ HT) Hsl) as HslΞ.
 have Hoe : forallb (ok (K + n)) (List.rev (fresh K n) ++ ρ).
   rw forallb_rev_app ok_fresh /=; last lia.
   apply: forallb_ok_mono Hoρ; lia.

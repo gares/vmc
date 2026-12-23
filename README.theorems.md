@@ -534,7 +534,7 @@ two variables `P : nat -> Set` and `n : nat`:
 | The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, [Refine/Exec.v](theories/Refine/Exec.v)) |
 | The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
 | `masks_ok`, `ctors_bounded`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
-| `prim_consts_wf Σ`, `prim_table_wf Σ` | computed on the environments as MetaRocq quotes them: they register the primitive types but do not declare them (`VmCheck.prims_undeclared_ok`); the table `no_prims` has no operation (`VmCheck.no_prims_wf`) |
+| `prim_consts_wf Σ`, `prim_table_wf Σ` | computed on the environments as MetaRocq quotes them: they register the primitive types but do not declare them (`VmCheck.prims_undeclared_ok`); the table `no_prims` has no operation (`PrimRed.no_prims_wf`) |
 | Both terms, or both types, are well typed | follows from `wf Σ` |
 | `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)) |
 | `rew_guard prim_rules` | **assumed** (see [What is trusted](#what-is-trusted)) |

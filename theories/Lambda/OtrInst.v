@@ -256,7 +256,7 @@ subst b; have -> : mkLlam (na :: ns) (Llam ns2 b2) = Llam ((na :: ns) ++ ns2) b2
 have [Hn2 H2] := otr_Llam_inv _ _ _ _ H1.
 apply: o_lam; first by rw length_app; lia.
   by rw length_app; apply: ll_app (otr_Llam_like _ _ _ _ H) (otr_Llam_like _ _ _ _ H1).
-have := mkApps_lift_rels t #|na :: ns| (#|na :: ns| + #|ns2|) ltac:(lia).
+have := mkApps_lift_rels_add t #|na :: ns| (#|na :: ns| + #|ns2|) ltac:(lia).
 have -> : #|na :: ns| + #|ns2| - #|na :: ns| = #|ns2| by lia.
 by rw length_app => <-.
 Qed.
@@ -421,7 +421,7 @@ case: ns Hx => [|na ns] Hx.
     have El : #|ids| = #|na :: ns| + #|ns2| by rw -Ei /= length_app.
     have [Hn2 H2] := otr_Llam_inv _ _ _ _ Hx.
     split; first by rw El; lia.
-    have E := mkApps_lift_rels (dbody d) #|na :: ns| (#|na :: ns| + #|ns2|) ltac:(lia).
+    have E := mkApps_lift_rels_add (dbody d) #|na :: ns| (#|na :: ns| + #|ns2|) ltac:(lia).
     rw (_ : #|na :: ns| + #|ns2| - #|na :: ns| = #|ns2|) in E; first lia.
     by rw El -E.
   + by rw mkLlam_nonlam // => -[<- <-].
@@ -442,7 +442,7 @@ case: (Llam_dec x) => [[ns2 [b2 E]]|Hnl].
   split.
     have -> : #|(na :: ns) ++ ns2| - 1 = #|ns| - 0 + #|ns2| by rw length_app /=; lia.
     exact: ll_app HB (otr_Llam_like _ _ _ _ Hx).
-  have := mkApps_lift_rels B (#|ns| - 0) (#|ns| - 0 + #|ns2|) ltac:(lia).
+  have := mkApps_lift_rels_add B (#|ns| - 0) (#|ns| - 0 + #|ns2|) ltac:(lia).
   rw (_ : #|ns| - 0 + #|ns2| - (#|ns| - 0) = #|ns2|); first lia.
   move=> E; move: H2; rw E => H2.
   have E2 : #|(na :: ns) ++ ns2| - 1 = #|ns| - 0 + #|ns2| by rw length_app /=; lia.
@@ -537,33 +537,6 @@ Lemma otr_Lproj_inst σ t p c (g : lambda -> lambda) :
 Proof.
 move/otr_Lproj_inv => [tc [Hr Hc]] Hg.
 by apply: o_red (sred_inst _ σ _ _ Hr) _; rw /=; apply: o_proj; apply: Hg.
-Qed.
-
-(** A type that is a sequence of products ending in an applied inductive
-    type keeps this shape, and its number of products, under
-    instantiation: so does the [rarg] condition of a cofixpoint. *)
-Lemma is_ind_app_inst σ t : is_ind_app t -> is_ind_app (inst σ t).
-Proof. by elim: t => //= t IH u _; exact: IH. Qed.
-
-Lemma prod_ind_inst σ t : prod_ind t -> prod_ind (inst σ t).
-Proof.
-elim: t σ => //=.
-- by move=> na A _ B IH σ; exact: IH.
-- by move=> t _ u _ σ; exact: is_ind_app_inst.
-Qed.
-
-Lemma prod_arity_inst σ t : prod_ind t -> prod_arity (inst σ t) = prod_arity t.
-Proof. by elim: t σ => //= na A _ B IH σ /IH ->. Qed.
-
-(** The expansion along a type of the fragment commutes with
-    instantiation. *)
-Lemma eta_prod_inst T : forall σ t, prod_ind T ->
-  inst σ (eta_prod T t) = eta_prod (inst σ T) (inst σ t).
-Proof.
-elim: T; try (by move=> * /=; rw !eta_prod_0 // prod_arity_inst).
-move=> na A _ B IHB σ t Hp; rw /= in Hp.
-rw eta_prod_S [inst σ (tLambda _ _ _)]/= [inst σ (tProd _ _ _)]/= eta_prod_S IHB //.
-by rw /= (inst_up 1 σ (lift0 1 t)) -liftn_inst /up.
 Qed.
 
 Lemma cofix_rarg_ok_inst σ1 σ2 d :

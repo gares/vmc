@@ -78,9 +78,6 @@ From VMC.Util Require Import Pcuic.
 Import ListNotations.
 Local Open Scope sigma_scope.
 
-Lemma rels_add p q : rels (p + q) = map (lift0 q) (rels p) ++ rels q.
-Proof. by elim: p => //= p ->; rw Nat.add_comm. Qed.
-
 (** ** Instantiation of fresh variables *)
 
 Lemma Upn_ids n : ⇑^n ids =1 ids.
@@ -98,30 +95,9 @@ rw -(@up_Upn j ↑ i) /up; case: Nat.leb_spec => H //=.
 cbn; f_equal; lia.
 Qed.
 
-Lemma inst_rels n σ : map (inst (⇑^n σ)) (rels n) = rels n.
-Proof.
-suff H : forall k, k <= n -> map (inst (⇑^n σ)) (rels k) = rels k by apply: H.
-elim=> [|k IH] Hk //=.
-rw IH; first lia.
-by rw Upn_lt //; lia.
-Qed.
-
 Lemma mkApps_lift_inst n σ t :
   mkApps (lift0 n (inst σ t)) (rels n) = inst (⇑^n σ) (mkApps (lift0 n t) (rels n)).
 Proof. by rw inst_mkApps inst_rels liftn_inst. Qed.
-
-Lemma inst_rels_consn l σ : map (inst (List.rev l ⋅n σ)) (rels #|l|) = l.
-Proof.
-elim: l σ => //= x l IH σ.
-have E t : inst ((List.rev l ++ [x]) ⋅n σ) t = inst (List.rev l ⋅n (x ⋅ σ)) t.
-  apply: inst_ext => i; rw (subst_consn_app i) /subst_consn.
-  case: (nth_error _ _) => //; case: (_ - _) => [|k] //=.
-  by case: k => [|k] /=.
-have -> : map (inst ((List.rev l ++ [x]) ⋅n σ)) (rels #|l|) = l.
-  rw -[RHS](IH (x ⋅ σ)); apply: map_ext => t; exact: E.
-rw (subst_consn_app #|l|) subst_consn_ge List.length_rev // Nat.sub_diag.
-by rw /subst_consn.
-Qed.
 
 Lemma inst_lift0_consn l σ t : inst (List.rev l ⋅n σ) (lift0 #|l| t) = inst σ t.
 Proof.
@@ -585,7 +561,7 @@ Qed.
 
 (** ** Abstractions *)
 
-Lemma mkApps_lift_rels t k n :
+Lemma mkApps_lift_rels_add t k n :
   k <= n ->
   mkApps (lift0 (n - k) (mkApps (lift0 k t) (rels k))) (rels (n - k)) =
   mkApps (lift0 n t) (rels n).
@@ -609,23 +585,6 @@ have -> : mkApps (lift0 (S n) (tLambda na A t)) (rels (S n)) =
   mkApps (tApp (tLambda na (lift0 (S n) A) (lift (S n) 1 t)) (tRel n)) (rels n) by [].
 rw -(subst10_lift_rel n t); apply: sred_mkApps_f; exact: sred_beta.
 Qed.
-
-(** ** The eta-expansion of the body of a cofixpoint ([Translate.eta_prod]) *)
-
-Lemma prod_lams_0 T X : prod_arity T = 0 -> prod_lams T X = X.
-Proof. by case: T. Qed.
-
-(** One product at a time. *)
-Lemma eta_prod_S na A B t :
-  eta_prod (tProd na A B) t = tLambda na A (eta_prod B (tApp (lift0 1 t) (tRel 0))).
-Proof.
-rw /eta_prod /=; case E: (prod_arity B) => [|d]; first by rw prod_lams_0.
-rw /= (simpl_lift t 1 0 (S d) 0); try lia.
-by rw Nat.add_0_r (_ : S d + 1 = S (S d)); first lia.
-Qed.
-
-Lemma eta_prod_0 T t : prod_arity T = 0 -> eta_prod T t = t.
-Proof. by rw /eta_prod => ->. Qed.
 
 (** The expansion applied to (at least) the variables of its
     abstractions reduces to the term applied to them. *)
@@ -777,85 +736,6 @@ exact: o_red (sred_lam_rels na A B (#|ids| - 1)) Hb.
 Qed.
 
 End Otr.
-
-(** ** Induction principles for nested types *)
-
-Lemma sconst_ind_all (P : sconst -> Prop) :
-  (forall t, P (SCint t)) -> (forall t args, Forall P args -> P (SCblock t args)) ->
-  (forall i, P (SCuint i)) ->
-  forall c, P c.
-Proof.
-move=> Hi Hb Hu; fix IH 1 => -[t|t args|i]; first exact: Hi; last exact: Hu.
-apply: Hb.
-exact: ((fix F l : Forall P l :=
-           match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
-Qed.
-
-Lemma lambda_ind_all (P : lambda -> Prop) :
-  (forall n, P (Lrel n)) ->
-  (forall ids b, P b -> P (Llam ids b)) ->
-  (forall f args, P f -> Forall P args -> P (Lapp f args)) ->
-  (forall tag, P (Lint tag)) ->
-  (forall tag args, Forall P args -> P (Lmakeblock tag args)) ->
-  (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
-     Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
-  (forall s, P (Lsort s)) ->
-  (forall ind, P (Lind ind)) ->
-  (forall d c, P d -> P c -> P (Lprod d c)) ->
-  (forall na d b, P d -> P b -> P (Llet na d b)) ->
-  (forall c, P (Lval c)) ->
-  (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
-  (forall p c, P c -> P (Lproj p c)) ->
-  (forall init defs, Forall (fun d => P d.1 /\ P d.2) defs -> P (Lcofix init defs)) ->
-  (forall kn, P (Lconst kn)) ->
-  (forall i, P (Luint i)) ->
-  (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
-  forall t, P t.
-Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn
-             |i|kn op args].
-- exact: Hrel.
-- exact: Hlam (IH b).
-- apply: Happ (IH f) _.
-  exact: ((fix F l : Forall P l :=
-             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
-- exact: Hint.
-- apply: Hmb.
-  exact: ((fix F l : Forall P l :=
-             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
-- apply: Hcase (IH pt) (IH sc) _ _.
-  + exact: ((fix F l : Forall P l :=
-               match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) cs).
-  + exact: ((fix F (l : list (list aname * lambda)) : Forall (fun p => P p.2) l :=
-               match l with
-               | [] => Forall_nil _
-               | a :: l => Forall_cons _ (IH a.2) (F l)
-               end) bs).
-- exact: Hsort.
-- exact: Hind.
-- exact: Hprod (IH d) (IH c).
-- exact: Hlet (IH d) (IH b).
-- exact: Hval.
-- apply: Hfix.
-  exact: ((fix F (l : list lfixdef) : Forall (fun d => P (lf_type d) /\ P (lf_body d)) l :=
-             match l with
-             | [] => Forall_nil _
-             | a :: l => Forall_cons _ (conj (IH (lf_type a)) (IH (lf_body a))) (F l)
-             end) defs).
-- exact: Hproj (IH c).
-- apply: Hcofix.
-  exact: ((fix F (l : list (lambda * lambda)) : Forall (fun d => P d.1 /\ P d.2) l :=
-             match l with
-             | [] => Forall_nil _
-             | a :: l => Forall_cons _ (conj (IH a.1) (IH a.2)) (F l)
-             end) defs).
-- exact: Hconst.
-- exact: Huint.
-- apply: Hprim.
-  exact: ((fix F l : Forall P l :=
-             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
-Qed.
 
 (** ** Pre-built values *)
 

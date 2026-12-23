@@ -146,6 +146,28 @@ Qed.
 Lemma is_cofix_ren f v : is_cofix (ren_val f v) = is_cofix v.
 Proof. by case: v. Qed.
 
+Lemma is_ctor_value_ren g v : is_ctor_value (ren_val g v) = is_ctor_value v.
+Proof. by case: v. Qed.
+
+Lemma ren_val_id_all :
+  (forall v, ren_val id v = v) /\ (forall a, ren_atom id a = a).
+Proof.
+have Hl (l : list value) : Forall (fun v => ren_val id v = v) l -> map (ren_val id) l = l.
+  by move=> H; rw -[RHS]map_id; apply: map_ext_Forall.
+apply: value_atom_ind => //=.
+- by move=> ρ n b /Hl ->.
+- by move=> tag vs /Hl ->.
+- by move=> a vs -> /Hl ->.
+- by move=> ρ defs i args /Hl -> /Hl ->.
+- by move=> ρ defs i args /Hl -> /Hl ->.
+- by move=> acc ci ρ pt brs -> /Hl ->.
+- by move=> acc ρ defs i args -> /Hl -> /Hl ->.
+- by move=> n acc ->.
+Qed.
+
+Lemma map_ren_val_id ρ : map (ren_val id) ρ = ρ.
+Proof. by rw -[RHS]map_id; apply: map_ext => v; apply: ren_val_id_all.1. Qed.
+
 (** Evaluation in a table [G] of compiled bodies of constants. *)
 Section EvalG.
 Context (G : ctable).
@@ -521,16 +543,6 @@ elim/sconst_ind_all: c => //= tag args IH.
 by rw forallb_map; apply: (Forall_and_forallb _ _ _ _ IH IH) => x H _.
 Qed.
 
-Lemma length_fix_vals ρ defs n : #|fix_vals ρ defs n| = n.
-Proof. by elim: n => //= n ->. Qed.
-
-Lemma length_fix_env ρ defs : #|fix_env ρ defs| = #|defs| + #|ρ|.
-Proof. by rw /fix_env length_app length_fix_vals. Qed.
-
-Lemma forallb_fix_vals (p : value -> bool) ρ defs n :
-  (forall j, p (Vfix ρ defs j [])) -> forallb p (fix_vals ρ defs n).
-Proof. by move=> H; elim: n => //= n ->; rw H. Qed.
-
 (** The code of a function of a block of fixpoints, unfolded, is scoped by
     the environment of the bodies. *)
 Lemma closedL_decompose k l ids b :
@@ -548,16 +560,6 @@ rw /fix_env forallb_app Hρ andbT length_app length_fix_vals; apply/andP; split.
 - by apply: forallb_fix_vals => j /=; rw Hρ Hd.
 - by move: Hc; rw (_ : #|ρ| + #|defs| + #|ids| = #|ids| + (#|defs| + #|ρ|)) //; lia.
 Qed.
-
-Lemma length_cofix_vals ρ defs n : #|cofix_vals ρ defs n| = n.
-Proof. by elim: n => //= n ->. Qed.
-
-Lemma length_cofix_env ρ defs : #|cofix_env ρ defs| = #|defs| + #|ρ|.
-Proof. by rw /cofix_env length_app length_cofix_vals. Qed.
-
-Lemma forallb_cofix_vals (p : value -> bool) ρ defs n :
-  (forall j, p (Vcofix ρ defs j [])) -> forallb p (cofix_vals ρ defs n).
-Proof. by move=> H; elim: n => //= n ->; rw H. Qed.
 
 Lemma codeok_cofix_clos ρ defs i args ty bd ids b :
   codeok (Vcofix ρ defs i args) -> nth_error defs i = Some (ty, bd) ->
@@ -727,37 +729,11 @@ Local Abbreviation wt := (welltyped_x Σ Γ).
 Lemma wt_redp t u : wt t -> Σ ;;; Γ |- t ⇝p* u -> wt u.
 Proof. by move=> Hw H; apply: (redp_welltyped_x Σ HPT Γ t u H Hw). Qed.
 
-Lemma redp_hole se t u : stack_entry_context se = [] ->
-  Σ ;;; Γ |- t ⇝p* u -> Σ ;;; Γ |- fill_hole t se ⇝p* fill_hole u se.
-Proof.
-move=> Hse H; apply: (redp_ctx Σ Γ [se] t u).
-by rw /stack_context /= Hse.
-Qed.
-
-Lemma redp_case_c ci p c c' brs : Σ ;;; Γ |- c ⇝p* c' ->
-  Σ ;;; Γ |- tCase ci p c brs ⇝p* tCase ci p c' brs.
-Proof. exact: (redp_hole (Case_discr ci p brs)). Qed.
-
-Lemma redp_proj_c p c c' : Σ ;;; Γ |- c ⇝p* c' -> Σ ;;; Γ |- tProj p c ⇝p* tProj p c'.
-Proof. exact: (redp_hole (Proj p)). Qed.
-
-Lemma redp_mkApps_f f f' l : Σ ;;; Γ |- f ⇝p* f' -> Σ ;;; Γ |- mkApps f l ⇝p* mkApps f' l.
-Proof.
-elim: l f f' => [|a l IH] f f' H //=; apply: IH.
-exact: (redp_hole (App_l a)).
-Qed.
-
-Lemma redp_mkApps f f' l l' : Σ ;;; Γ |- f ⇝p* f' ->
-  Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝p* t' ∥) l l' -> ∥ Σ ;;; Γ |- mkApps f l ⇝p* mkApps f' l' ∥.
-Proof.
-move=> Hf Hl; elim: Hl f f' Hf => [|a a' l0 l0' [Ha] _ IH] f f' Hf /=; first by constructor.
-apply: IH; apply: (redp_trans Σ Γ _ (tApp f' a)).
-- exact: (redp_hole (App_l a)).
-- exact: (redp_hole (App_r f')).
-Qed.
-
-Lemma Forall2_redp_refl l : Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝p* t' ∥) l l.
-Proof. by elim: l => // a l IH; constructor => //; constructor; apply: redp_refl. Qed.
+Local Abbreviation redp_hole := (redp_hole Σ Γ).
+Local Abbreviation redp_case_c := (redp_case_c Σ Γ).
+Local Abbreviation redp_proj_c := (redp_proj_c Σ Γ).
+Local Abbreviation redp_mkApps_f := (redp_mkApps_f Σ Γ).
+Local Abbreviation redp_mkApps := (redp_mkApps Σ Γ).
 Local Abbreviation eval := (eval (ccode Σ)).
 Local Abbreviation eval_args := (eval_args (ccode Σ)).
 Local Abbreviation apply := (apply (ccode Σ)).
@@ -1419,9 +1395,6 @@ inversion 1; subst; eexists; (split; first by eassumption).
   right; right; do 3 eexists; do 4 (split; first by eassumption); eassumption.
 Qed.
 
-Lemma map_Vint_inj xs ys : map Vint xs = map Vint ys -> xs = ys.
-Proof. by elim: xs ys => [|x xs IH] [|y ys] //= [-> /IH ->]. Qed.
-
 Lemma forallb_imm_int xs : forallb is_imm (map Vint xs).
 Proof. by elim: xs. Qed.
 
@@ -1518,12 +1491,6 @@ Proof. move=> H; exact: (eval_det_all.2.2.2 _ _ H). Qed.
 End EvalDet.
 
 (** ** Lifting a denotation *)
-
-Lemma map_lift_rels n k r : r <= k -> map (lift n k) (rels r) = rels r.
-Proof.
-elim: r => //= r IH H; rw (IH ltac:(lia)).
-by case: Nat.leb_spec => //; lia.
-Qed.
 
 Lemma closedL_expand_body K tag a : 0 < a -> closedL K (expand_body tag a) -> a <= K.
 Proof.
@@ -1899,6 +1866,19 @@ apply: value_atom_ind => //=.
 - by move=> acc ρ defs i args Hacc /Hl H1 /Hl H2 /andP [/andP [/Hacc -> /H1 ->] /H2 ->].
 - by move=> m acc Hacc /Hacc ->.
 Qed.
+
+(** [reindex k] is an involution on values whose levels are below [k]. *)
+Lemma reindex_invol k v : levels_lt k v -> reindex k (reindex k v) = v.
+Proof.
+move=> Hv; rw /reindex (ren_comp_all _ _).1.
+have [H _] := ren_ext_lt_all k ((fun l => k - S l) \o (fun l => k - S l)) (fun l => l)
+  ltac:(move=> l Hl /=; lia).
+by rw (H _ Hv) (ren_val_id_all.1 v).
+Qed.
+
+Lemma reindex_invol_list k ρ :
+  forallb (levels_lt k) ρ -> map (reindex k) (map (reindex k) ρ) = ρ.
+Proof. by elim: ρ => //= v ρ IH /andP [/reindex_invol -> /IH ->]. Qed.
 
 Lemma reindex_add k n v :
   levels_lt k v -> reindex (k + n) v = ren_val (Nat.add n) (reindex k v).

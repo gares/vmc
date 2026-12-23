@@ -79,12 +79,9 @@ Lemma closed_cofix_defs_nth k defs i d :
   closedL k d.1 /\ closedL (k + #|defs|) d.2.
 Proof. by move=> H E; move: (nth_error_forallb E H); case: d {E} => ty bd /= /andP. Qed.
 
-(** Induction on lambda code, with the nested lists ([Otr.lambda_ind_all]). *)
-Abbreviation lambda_ind' := lambda_ind_all.
-
 Lemma liftL_closed n k k' l : closedL k l -> k <= k' -> liftL n k' l = l.
 Proof.
-elim/lambda_ind': l k k' => /=.
+elim/lambda_ind_all: l k k' => /=.
 - move=> i k k' /Nat.ltb_spec0 Hi Hk; case: Nat.ltb_spec => //; lia.
 - move=> ids b IH k k' Hb Hk; f_equal; apply: IH Hb _; lia.
 - move=> f args IHf IHa k k' /andP [Hf Ha] Hk; rw (IHf k k') //; f_equal.
@@ -122,7 +119,7 @@ Qed.
 
 Lemma closedL_liftL1 k l : liftL 1 k l = l -> closedL k l.
 Proof.
-elim/lambda_ind': l k => /=.
+elim/lambda_ind_all: l k => /=.
 - move=> i k [] ; case: Nat.ltb_spec => //= H E; lia.
 - by move=> ids b IH k [/IH].
 - move=> f args IHf IHa k [/IHf -> /forall_map_id_spec Ha] /=.
@@ -244,7 +241,7 @@ Qed.
 Lemma liftL_lift_lam n m b : forall j K, j <= K ->
   liftL n (K + m) (lift_lam m j b) = lift_lam m j (liftL n K b).
 Proof.
-elim/lambda_ind': b => /=.
+elim/lambda_ind_all: b => /=.
 - move=> i j K HK; case: Nat.leb_spec => Hj /=; case: Nat.ltb_spec => Hi /=.
   all: case: Nat.ltb_spec => Hi' /=; try lia.
   all: try (case: Nat.leb_spec => Hj' /=; try lia).
@@ -292,7 +289,7 @@ Qed.
 Lemma liftL_liftL n m b : forall j K, j <= K ->
   liftL n (K + m) (liftL m j b) = liftL m j (liftL n K b).
 Proof.
-elim/lambda_ind': b => /=.
+elim/lambda_ind_all: b => /=.
 - move=> i j K HK; case: (Nat.ltb_spec i j) => Hj /=; case: (Nat.ltb_spec i K) => Hi /=.
   all: case: Nat.ltb_spec => Hi' /=; try lia.
   all: try (case: Nat.ltb_spec => Hj' /=; try lia).
@@ -351,27 +348,6 @@ Proof.
 elim: mfix defs => [|d mfix IH] defs /=; first by case=> <-.
 case: (lambda_of_term Σ CT (dtype d)) => // lt; case: (lambda_of_cofix_body Σ CT (dbody d) (dtype d)) => // lb.
 by case E: (lambda_of_cofixdefs Σ CT mfix) => [lds|] //; case: ifP => // _ [<-] /=; rw (IH _ E).
-Qed.
-
-Lemma lam_arity_lift n k t : lam_arity (lift n k t) = lam_arity t.
-Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
-
-Lemma prod_arity_lift n k t : prod_arity (lift n k t) = prod_arity t.
-Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
-
-Lemma prod_names_lift n k t : prod_names (lift n k t) = prod_names t.
-Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
-
-Lemma length_prod_names t : #|prod_names t| = prod_arity t.
-Proof. by elim: t => //= na A _ b ->. Qed.
-
-Lemma is_ind_app_lift n k t : is_ind_app (lift n k t) = is_ind_app t.
-Proof. by elim: t k => //= m k; case: (_ <=? _). Qed.
-
-Lemma prod_ind_lift n k t : prod_ind (lift n k t) = prod_ind t.
-Proof.
-  elim: t k => //=;
-    try solve [by move=> m k; case: (_ <=? _) | by move=> *; exact: is_ind_app_lift].
 Qed.
 
 (** The constant case of the translation commutes with lifting (the
@@ -626,9 +602,6 @@ Local Abbreviation lot := (lambda_of_term Σ CT).
 Lemma mkLlam_cons1 na ns x : mkLlam [na] (mkLlam ns x) = mkLlam (na :: ns) x.
 Proof. by case: ns => [|a l] //; case: x. Qed.
 
-Lemma map_lot_rels n : map lot (rels n) = map Some (Lrels n).
-Proof. by elim: n => //= n ->. Qed.
-
 (** The lifted spine is the spine of the lifted term. *)
 Lemma lambda_of_spine_eta_eq d t la :
   lambda_of_spine_eta Σ CT d t la = lambda_of_spine Σ CT (lift0 d t) la.
@@ -705,15 +678,6 @@ Qed.
 Lemma lambda_of_cofix_body_lift_eq n t T :
   lambda_of_cofix_body Σ CT t T = lot (eta_expand_syn (lift0 n T) t).
 Proof. by rw -lambda_of_cofix_body_eq eta_expand_syn_code_lift. Qed.
-
-Lemma list_size_rels d : list_size size (rels d) = d + d.
-Proof. by elim: d => //= d ->; lia. Qed.
-
-Lemma prod_arity_size T : prod_arity T + prod_arity T < size T.
-Proof.
-elim: T; try (by move=> *; exact: size_pos).
-by move=> na A _ B IH /=; have := size_pos A; lia.
-Qed.
 
 (** The code of the body [t] of a cofixpoint of type [T]: one abstraction
     over the [prod_arity T] products of [T] of the code of a term [u], to

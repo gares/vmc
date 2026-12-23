@@ -187,17 +187,6 @@ move=> + H1; elim: H1 s2 l2 => [|z1 lz1 s1' l1' Hz1 _ IH] s2 l2 Hc H2.
   exact: compare_zip_reads Hz Hz1 Hz2.
 Qed.
 
-Lemma rtbl_z_inj rt1 rt2 : rtbl_z rt1 = rtbl_z rt2 -> rt1 = rt2.
-Proof.
-elim: rt1 rt2 => [|[t1 a1] rt1 IH] [|[t2 a2] rt2] //= [Et Ea /IH ->].
-by rw (Nat2Z.inj _ _ Et) (Nat2Z.inj _ _ Ea).
-Qed.
-
-Lemma rtbl_z_cons rt t a rt' :
-  (t, a) :: rt' = rtbl_z rt ->
-  exists lt la lrt, rt = (lt, la) :: lrt /\ t = Z.of_nat lt /\ a = Z.of_nat la /\ rt' = rtbl_z lrt.
-Proof. by case: rt => [|[lt la] lrt] //= [-> -> ->]; exists lt, la, lrt. Qed.
-
 (** The reloc table of a ready stuck match fits the VM's immediates: its
     branches are those of the table ([switch_ready]), which the compiler's
     checks on the code of the match bound ([ConvL3Reentry.arel_switch_wf]). *)
@@ -208,9 +197,6 @@ Proof.
 move=> Har [_ [_ [_ [_ Hrb]]]]; have [Hnc [Hnb Har']] := arel_switch_wf ge _ _ _ _ _ _ _ _ _ Har.
 exact: rtbl_fits_brs Hrb Hnc Hnb Har'.
 Qed.
-
-Lemma rtbl_fits_tag rt tag ar : rtbl_fits rt -> In (tag, ar) rt -> (Z.of_nat tag < 2 ^ 62)%Z.
-Proof. by move=> /Forall_forall H /H []. Qed.
 
 End Side.
 

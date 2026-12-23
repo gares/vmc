@@ -227,6 +227,177 @@ Definition decompose_Llam (l : lambda) : list aname * lambda :=
   | _ => ([], l)
   end.
 
+(** ** Induction principles for nested types *)
+
+Lemma sconst_ind_all (P : sconst -> Prop) :
+  (forall t, P (SCint t)) -> (forall t args, Forall P args -> P (SCblock t args)) ->
+  (forall i, P (SCuint i)) ->
+  forall c, P c.
+Proof.
+move=> Hi Hb Hu; fix IH 1 => -[t|t args|i]; first exact: Hi; last exact: Hu.
+apply: Hb.
+exact: ((fix F l : Forall P l :=
+           match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+Qed.
+
+Lemma lambda_ind_all (P : lambda -> Prop) :
+  (forall n, P (Lrel n)) ->
+  (forall ids b, P b -> P (Llam ids b)) ->
+  (forall f args, P f -> Forall P args -> P (Lapp f args)) ->
+  (forall tag, P (Lint tag)) ->
+  (forall tag args, Forall P args -> P (Lmakeblock tag args)) ->
+  (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
+     Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
+  (forall s, P (Lsort s)) ->
+  (forall ind, P (Lind ind)) ->
+  (forall d c, P d -> P c -> P (Lprod d c)) ->
+  (forall na d b, P d -> P b -> P (Llet na d b)) ->
+  (forall c, P (Lval c)) ->
+  (forall init defs, Forall (fun d => P (lf_type d) /\ P (lf_body d)) defs -> P (Lfix init defs)) ->
+  (forall p c, P c -> P (Lproj p c)) ->
+  (forall init defs, Forall (fun d => P d.1 /\ P d.2) defs -> P (Lcofix init defs)) ->
+  (forall kn, P (Lconst kn)) ->
+  (forall i, P (Luint i)) ->
+  (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
+  forall t, P t.
+Proof.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn
+             |i|kn op args].
+- exact: Hrel.
+- exact: Hlam (IH b).
+- apply: Happ (IH f) _.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- exact: Hint.
+- apply: Hmb.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- apply: Hcase (IH pt) (IH sc) _ _.
+  + exact: ((fix F l : Forall P l :=
+               match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) cs).
+  + exact: ((fix F (l : list (list aname * lambda)) : Forall (fun p => P p.2) l :=
+               match l with
+               | [] => Forall_nil _
+               | a :: l => Forall_cons _ (IH a.2) (F l)
+               end) bs).
+- exact: Hsort.
+- exact: Hind.
+- exact: Hprod (IH d) (IH c).
+- exact: Hlet (IH d) (IH b).
+- exact: Hval.
+- apply: Hfix.
+  exact: ((fix F (l : list lfixdef) : Forall (fun d => P (lf_type d) /\ P (lf_body d)) l :=
+             match l with
+             | [] => Forall_nil _
+             | a :: l => Forall_cons _ (conj (IH (lf_type a)) (IH (lf_body a))) (F l)
+             end) defs).
+- exact: Hproj (IH c).
+- apply: Hcofix.
+  exact: ((fix F (l : list (lambda * lambda)) : Forall (fun d => P d.1 /\ P d.2) l :=
+             match l with
+             | [] => Forall_nil _
+             | a :: l => Forall_cons _ (conj (IH a.1) (IH a.2)) (F l)
+             end) defs).
+- exact: Hconst.
+- exact: Huint.
+- apply: Hprim.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+Qed.
+
+(** [lambda_ind_all], with also a hypothesis on the body under the
+    abstraction of each function of a block ([decompose_Llam]). *)
+Lemma lambda_ind_decompose (P : lambda -> Prop) :
+  (forall n, P (Lrel n)) ->
+  (forall ids b, P b -> P (Llam ids b)) ->
+  (forall f args, P f -> Forall P args -> P (Lapp f args)) ->
+  (forall tag, P (Lint tag)) ->
+  (forall tag args, Forall P args -> P (Lmakeblock tag args)) ->
+  (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
+     Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
+  (forall s, P (Lsort s)) ->
+  (forall ind, P (Lind ind)) ->
+  (forall d c, P d -> P c -> P (Lprod d c)) ->
+  (forall na d b, P d -> P b -> P (Llet na d b)) ->
+  (forall c, P (Lval c)) ->
+  (forall init defs,
+     Forall (fun d => P (lf_type d) /\ P (lf_body d) /\ P (snd (decompose_Llam (lf_body d)))) defs ->
+     P (Lfix init defs)) ->
+  (forall p c, P c -> P (Lproj p c)) ->
+  (forall init defs,
+     Forall (fun d => P d.1 /\ P d.2 /\ P (snd (decompose_Llam d.2))) defs ->
+     P (Lcofix init defs)) ->
+  (forall kn, P (Lconst kn)) ->
+  (forall i, P (Luint i)) ->
+  (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
+  forall t, P t.
+Proof.
+move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
+fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn
+             |i|kn op args].
+- exact: Hrel.
+- exact: Hlam (IH b).
+- apply: Happ (IH f) _.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- exact: Hint.
+- apply: Hmb.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+- apply: Hcase (IH pt) (IH sc) _ _.
+  + exact: ((fix F l : Forall P l :=
+               match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) cs).
+  + exact: ((fix F (l : list (list aname * lambda)) : Forall (fun p => P p.2) l :=
+               match l with
+               | [] => Forall_nil _
+               | a :: l => Forall_cons _ (IH a.2) (F l)
+               end) bs).
+- exact: Hsort.
+- exact: Hind.
+- exact: Hprod (IH d) (IH c).
+- exact: Hlet (IH d) (IH b).
+- exact: Hval.
+- apply: Hfix.
+  (* the body of a function is compiled under its abstraction: the
+     hypothesis is also given for the body of [Llam] *)
+  exact: ((fix F (l : list lfixdef) : Forall (fun d => P (lf_type d) /\ P (lf_body d) /\
+                                         P (snd (decompose_Llam (lf_body d)))) l :=
+             match l with
+             | [] => Forall_nil _
+             | a :: l =>
+                 Forall_cons _
+                   (conj (IH (lf_type a))
+                      (conj (IH (lf_body a))
+                         (match lf_body a as t return lf_body a = t -> P (snd (decompose_Llam t)) with
+                          | Llam _ b => fun _ => IH b
+                          | _ => fun E => eq_rect _ P (IH (lf_body a)) _ E
+                          end erefl)))
+                   (F l)
+             end) defs).
+- exact: Hproj (IH c).
+- apply: Hcofix.
+  exact: ((fix F (l : list (lambda * lambda)) : Forall (fun d => P d.1 /\ P d.2 /\
+                                         P (snd (decompose_Llam d.2))) l :=
+             match l with
+             | [] => Forall_nil _
+             | a :: l =>
+                 Forall_cons _
+                   (conj (IH a.1)
+                      (conj (IH a.2)
+                         (match a.2 as t return a.2 = t -> P (snd (decompose_Llam t)) with
+                          | Llam _ b => fun _ => IH b
+                          | _ => fun E => eq_rect _ P (IH a.2) _ E
+                          end erefl)))
+                   (F l)
+             end) defs).
+- exact: Hconst.
+- exact: Huint.
+- apply: Hprim.
+  exact: ((fix F l : Forall P l :=
+             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
+Qed.
+
 (** [lam_exlift (el_liftn n (el_shft k el_id))] ([Genlambda.lam_lift k]
     for [n = 0]): adds [k] to the variables [>= n]. Like every OCaml
     function built on [map_lam_with_binders], it rebuilds abstractions and
@@ -352,3 +523,6 @@ Definition body_mask (lam : lambda) : list bool :=
     [mask] is kept ([Genlambda.lambda_of_app]: positions past the mask are
     kept). *)
 Definition mask_keep (mask : list bool) (i : nat) : bool := nth i mask true.
+
+Lemma mask_keep_nil i : mask_keep [] i = true.
+Proof. by case: i. Qed.

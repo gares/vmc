@@ -120,7 +120,8 @@
 From Stdlib Require Import List PeanoNat.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
+  PCUICSigmaCalculus PCUICSize.
 From Corelib Require Import PrimInt63.
 From VMC.Spec Require Import PrimOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax.
@@ -362,6 +363,119 @@ Fixpoint eta_expand_syn (T t : term) : term :=
   | _, _ => eta_prod T t
   end.
 
+(** ** Facts on the shapes of types *)
+
+Lemma lam_arity_lift n k t : lam_arity (lift n k t) = lam_arity t.
+Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
+
+Lemma prod_arity_lift n k t : prod_arity (lift n k t) = prod_arity t.
+Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
+
+Lemma prod_names_lift n k t : prod_names (lift n k t) = prod_names t.
+Proof. by elim: t k => //= na A _ b IH k; rw IH. Qed.
+
+Lemma length_prod_names t : #|prod_names t| = prod_arity t.
+Proof. by elim: t => //= na A _ b ->. Qed.
+
+Lemma is_ind_app_lift n k t : is_ind_app (lift n k t) = is_ind_app t.
+Proof. by elim: t k => //= m k; case: (_ <=? _). Qed.
+
+Lemma prod_ind_lift n k t : prod_ind (lift n k t) = prod_ind t.
+Proof.
+  elim: t k => //=;
+    try solve [by move=> m k; case: (_ <=? _) | by move=> *; exact: is_ind_app_lift].
+Qed.
+
+Lemma prod_arity_size T : prod_arity T + prod_arity T < size T.
+Proof.
+elim: T; try (by move=> *; exact: size_pos).
+by move=> na A _ B IH /=; have := size_pos A; lia.
+Qed.
+
+Lemma prod_lams_0 T X : prod_arity T = 0 -> prod_lams T X = X.
+Proof. by case: T. Qed.
+
+(** One product at a time. *)
+Lemma eta_prod_S na A B t :
+  eta_prod (tProd na A B) t = tLambda na A (eta_prod B (tApp (lift0 1 t) (tRel 0))).
+Proof.
+rw /eta_prod /=; case E: (prod_arity B) => [|d]; first by rw prod_lams_0.
+rw /= (simpl_lift t 1 0 (S d) 0); try lia.
+by rw Nat.add_0_r (_ : S d + 1 = S (S d)); first lia.
+Qed.
+
+Lemma eta_prod_0 T t : prod_arity T = 0 -> eta_prod T t = t.
+Proof. by rw /eta_prod => ->. Qed.
+
+Lemma is_ind_app_mkApps t : is_ind_app t -> exists i u args, t = mkApps (tInd i u) args.
+Proof.
+  elim: t => //= [f IH a _ /IH [i [u [args ->]]]|i u _].
+  - by exists i, u, (args ++ [a]); rw mkApps_app.
+  - by exists i, u, [].
+Qed.
+
+Lemma is_ind_app_mkApps_tInd i u args : is_ind_app (mkApps (tInd i u) args).
+Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
+
+Lemma prod_ind_ind_app T : prod_ind T -> is_ind_app T -> prod_arity T = 0.
+Proof. by case: T. Qed.
+
+(** An applied constant (a primitive type) is not a product ending in an
+    applied inductive type. *)
+Lemma is_ind_app_const k u args : is_ind_app (mkApps (tConst k u) args) = false.
+Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
+
+Lemma prod_ind_const k u args : prod_ind (mkApps (tConst k u) args) = false.
+Proof. by induction args as [|a args _] using rev_ind => //; rw mkApps_app /= is_ind_app_const. Qed.
+
+(** A type that is a sequence of products ending in an applied inductive
+    type keeps this shape, and its number of products, under
+    instantiation: so does the [rarg] condition of a cofixpoint. *)
+Lemma is_ind_app_inst σ t : is_ind_app t -> is_ind_app (inst σ t).
+Proof. by elim: t => //= t IH u _; exact: IH. Qed.
+
+Lemma prod_ind_inst σ t : prod_ind t -> prod_ind (inst σ t).
+Proof.
+elim: t σ => //=.
+- by move=> na A _ B IH σ; exact: IH.
+- by move=> t _ u _ σ; exact: is_ind_app_inst.
+Qed.
+
+Lemma prod_arity_inst σ t : prod_ind t -> prod_arity (inst σ t) = prod_arity t.
+Proof. by elim: t σ => //= na A _ B IH σ /IH ->. Qed.
+
+(** The expansion along a type of the fragment commutes with
+    instantiation. *)
+Lemma eta_prod_inst T : forall σ t, prod_ind T ->
+  inst σ (eta_prod T t) = eta_prod (inst σ T) (inst σ t).
+Proof.
+elim: T; try (by move=> * /=; rw !eta_prod_0 // prod_arity_inst).
+move=> na A _ B IHB σ t Hp; rw /= in Hp.
+rw eta_prod_S [inst σ (tLambda _ _ _)]/= [inst σ (tProd _ _ _)]/= eta_prod_S IHB //.
+by rw /= (inst_up 1 σ (lift0 1 t)) -liftn_inst /up.
+Qed.
+
+(** The type of a cofixpoint of the fragment keeps its shape and its
+    number of products under substitution. *)
+Lemma prod_ind_subst σ T : prod_ind T -> prod_ind (subst σ 0 T).
+Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_ind_inst. Qed.
+
+Lemma prod_arity_subst σ T : prod_ind T -> prod_arity (subst σ 0 T) = prod_arity T.
+Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_arity_inst. Qed.
+
+Lemma prod_ind_split T : prod_ind T ->
+  exists Δ ind u args, T = it_mkProd_or_LetIn Δ (mkApps (tInd ind u) args) /\
+    context_assumptions Δ = prod_arity T.
+Proof.
+elim: T => //=.
+- move=> na A _ B IH /IH [Δ [ind [u [args [-> E]]]]].
+  exists (Δ ++ [vass na A]), ind, u, args; split; first by rw it_mkProd_or_LetIn_app.
+  by rw context_assumptions_app /= E; lia.
+- move=> f _ a _ H; have [i [u [args E]]] := is_ind_app_mkApps (tApp f a) H.
+  by exists [], i, u, args.
+- by move=> ind u _; exists [], ind, u, [].
+Qed.
+
 (** The translation of [eta_expand_syn T t], given the translation [rec]
     of the subterms of [t] ([lambda_of_term] is structural, and the
     expanded term is not a subterm). [spine_eta_gen n f largs] is the
@@ -522,6 +636,9 @@ Lemma lot_tApp f a : lot (tApp f a) = lambda_of_spine f [lot a].
 Proof.
   rw /=; move: [lot a]; elim: f => //= g IHg b _ l; exact: IHg.
 Qed.
+
+Lemma map_lot_rels n : map lot (rels n) = map Some (Lrels n).
+Proof. by elim: n => //= n ->. Qed.
 
 (** The translation of the functions of a block of fixpoints. *)
 Fixpoint lambda_of_fixdefs (ds : list (def term)) : option (list lfixdef) :=

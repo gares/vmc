@@ -278,7 +278,7 @@ exists s'; split.
 by rw Es'; apply: SR_stop; exact: Hq.
 Qed.
 
-(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
+(** Every ACCUMULATE of that run meets [Dyn.accu_env_ok]
     ([Slice.compile_program_accu_ok]). *)
 Lemma apply_reentry_accu_ok f vs v wf ws stop rest σ :
   apply_sl sl f vs v -> vrel W f wf -> Forall2 (vrel W) vs ws -> store_inv W σ ->

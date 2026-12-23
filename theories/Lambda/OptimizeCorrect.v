@@ -249,7 +249,7 @@ apply: o_lam; first by rw /=; lia.
   by have := lam_like_rels _ _ 1 _ (otr_Llam_like _ _ _ _ Ht); rw /= ?Nat.sub_0_r.
 have E : mkApps (lift0 (S #|lids|) (tApp (lift0 1 t) (tRel 0))) (rels (S #|lids|)) =
   mkApps (lift0 (S (S #|lids|)) t) (rels (S (S #|lids|))).
-  exact: (mkApps_lift_rels t 1 (S (S #|lids|)) ltac:(lia)).
+  exact: (mkApps_lift_rels_add t 1 (S (S #|lids|)) ltac:(lia)).
 exact: (eq_rect_r (fun x => otr Σ x body) H E).
 Qed.
 

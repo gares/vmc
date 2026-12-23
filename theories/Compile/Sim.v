@@ -667,9 +667,6 @@ Ltac cofix_det IHs IHf :=
   have E2 := IHf _ ltac:(eassumption); try discriminate E2;
   injection E2; intros; subst.
 
-Lemma map_Vint_inj xs ys : map L.Vint xs = map L.Vint ys -> xs = ys.
-Proof. by elim: xs ys => [|x xs IH] [|y ys] //= [-> /IH ->]. Qed.
-
 Lemma forallb_is_imm_Vint xs : forallb L.is_imm (map L.Vint xs) = true.
 Proof. by elim: xs. Qed.
 
@@ -727,7 +724,7 @@ apply: eval_ok_all_mut.
 - by move=> ρ i v' H; inversion H.
 - move=> ρ kn op args xs r _ IHa Hr v' H; inversion H; subst;
     have E := IHa _ ltac:(eassumption); subst.
-  + by have E' := map_Vint_inj _ _ E; subst; congruence.
+  + by have E' := L.map_Vint_inj _ _ E; subst; congruence.
   + by match goal with H : is_true (~~ _) |- _ => rw forallb_is_imm_Vint in H end.
 - move=> ρ kn op args vs _ IHa Hi Hg v' H; inversion H; subst;
     have E := IHa _ ltac:(eassumption); subst => //.
@@ -972,6 +969,12 @@ Definition fun_code (n : nat) (b : lambda) (lbl : label) (FVT : list fv_elem) : 
 Definition cenv_ok (r : comp_env) (sz t : nat) : Prop :=
   #|in_stack r| = nb_stack r /\
   forall i pos, nth_error (in_stack r) i = Some pos -> 1 <= pos /\ pos + t <= sz.
+
+Lemma cenv_ok_fix_type : cenv_ok comp_env_fix_type 0 0.
+Proof. by split => // -[|i] pos. Qed.
+
+Lemma cenv_ok_cofix_type n : cenv_ok (comp_env_cofix_type n) 0 0.
+Proof. by split => // -[|i] pos. Qed.
 
 (** The facts about the compiler state after compiling a subterm that
     [P_eval] needs: its free variables are a prefix of the table [FV] of
@@ -1923,8 +1926,7 @@ Definition pops_ok (cont : bytecodes) (R : regs) : Prop :=
 Lemma pops0 cont R : ~~ pop_head cont -> rpend off R -> pops_ok cont R.
 Proof. by move=> H HR; rw /pops_ok npops_nopop //; split; [lia|exact: HR]. Qed.
 
-Lemma code_at q k R : placed q (emit_code k) -> rpend off R -> matchk k (at_pc (Cpos q) R) R.
-Proof. exact: matchk_at. Qed.
+#[local] Abbreviation code_at := (matchk_at (off:=off) ge c gd lpos).
 
 (** [SimEmit.pend_core], with the environments, continuations and stack
     shapes of the context. *)
@@ -2230,34 +2232,6 @@ case: (Nat.eq_dec n 1) => [En|Hn].
 Qed.
 
 (** ** Blocks of mutually recursive closures *)
-
-Lemma fix_vals_length ρ defs n : #|L.fix_vals ρ defs n| = n.
-Proof. by elim: n => //= n ->. Qed.
-
-Lemma fix_vals_nth ρ defs n j :
-  j < n -> nth_error (L.fix_vals ρ defs n) j = Some (L.Vfix ρ defs (n - 1 - j) []).
-Proof.
-elim: n j => [|n IH] j Hj; first lia.
-case: j Hj => [|j] Hj /=; first by do 2 f_equal; lia.
-by rw IH; [lia|do 2 f_equal; lia].
-Qed.
-
-Lemma fix_env_length ρ defs : #|L.fix_env ρ defs| = #|defs| + #|ρ|.
-Proof. by rw /L.fix_env length_app fix_vals_length. Qed.
-
-Lemma fix_env_nth_rec ρ defs j :
-  j < #|defs| -> nth_error (L.fix_env ρ defs) j = Some (L.Vfix ρ defs (#|defs| - 1 - j) []).
-Proof.
-move=> Hj; rw /L.fix_env nth_error_app1 ?fix_vals_length //.
-exact: fix_vals_nth.
-Qed.
-
-Lemma fix_env_nth_fv ρ defs j :
-  nth_error (L.fix_env ρ defs) (#|defs| + j) = nth_error ρ j.
-Proof.
-rw /L.fix_env nth_error_app2 fix_vals_length; first lia.
-by rw (_ : #|defs| + j - #|defs| = j); first lia.
-Qed.
 
 (** The number of functions of a block, written as a 32-bit word of the
     code by [vmemitcodes.ml] ([out_int], 322-323, 493), is below [2 ^ 31]
@@ -3050,13 +3024,6 @@ case: l IH Hc Hj => [|d l] IH Hc Hj.
 Qed.
 
 (** ** Function entry *)
-Lemma add_param_eq n sz l : add_param n sz l = map (fun i => S i + sz) (seq 0 n) ++ l.
-Proof.
-elim: n l => [|n IH] l //.
-by rw (_ : add_param (S n) sz l = add_param n sz ((S n + sz) :: l)) // IH seq_S map_app
-  -app_assoc.
-Qed.
-
 Lemma nth_add_param n sz l i :
   nth_error (add_param n sz l) i = if i <? n then Some (S i + sz) else nth_error l (i - n).
 Proof.
@@ -3065,9 +3032,6 @@ rw add_param_eq; case: Nat.ltb_spec => Hi.
   by rw nth_error_map nth_error_seq //; case: Nat.ltb_spec => //; lia.
 - by rw nth_error_app2 length_map length_seq.
 Qed.
-
-Lemma length_add_param n sz l : #|add_param n sz l| = n + #|l|.
-Proof. by rw add_param_eq length_app length_map length_seq. Qed.
 
 
 (** The compilation environment of a function body of arity [N]:
@@ -3263,12 +3227,12 @@ split; last split.
   case: H3 => [[EN [_ Hpl3]]|[_ [Hd3 Hpl3]]]; first by left.
   right; rw (_ : (lpos l + 3 - 1 = lpos l + 2)%Z); first lia.
   by rw (_ : (lpos l + 3 + 2 = lpos l + 5)%Z); first lia.
-- by rw fix_env_length.
+- by rw L.length_fix_env.
 - split.
   + move=> j; rw length_map length_seq => Hj.
     split; first by rw nth_error_map nth_error_seq; case: Nat.ltb_spec => //; lia.
     exists (L.Vfix ρ defs (#|defs| - 1 - j) []), (fixv lbls fvs tcs (#|defs| - 1 - j)).
-    split; first exact: fix_env_nth_rec.
+    split; first exact: L.fix_env_nth_rec.
     split; first by rw -Hlen; apply: fixv_offset; lia.
     apply: vr_fix Hfc _ HFV.
     by apply: wf_fix_other Hwf _; lia.
@@ -3276,7 +3240,7 @@ split; last split.
     have [v0 [w0 [Hv0 [Hw0 Hvw]]]] := HFV q0 j Hq.
     exists v0, w0; split.
       rw length_map length_seq (_ : #|defs| + j - 1 = #|defs| + (j - 1)); first lia.
-      by rw fix_env_nth_fv.
+      by rw L.fix_env_nth_fv.
     split => //; rw -Hlen fixv_field_env; first lia.
     by rw nth_error_app1; [exact: nth_error_Some_length Hw0|exact: Hw0].
 Qed.
@@ -3299,7 +3263,7 @@ have Hi := wf_fix_init _ _ _ Hwf.
 have Hn : 0 < #|defs| by lia.
 split; last split.
 - exact: Hba.
-- by rw length_app slot_env_length -fix_env_length.
+- by rw length_app slot_env_length -L.length_fix_env.
 - split.
   + move=> j; rw length_map length_seq => Hj.
     split; first by rw nth_error_map nth_error_seq; case: Nat.ltb_spec => //; lia.
@@ -6104,7 +6068,7 @@ Qed.
     related to the value of the constant. *)
 Lemma vrel_sconst W0 sc : wf_sconst sc -> vrelW W0 (L.value_of_sconst sc) (value_of_sconst sc).
 Proof.
-elim/sconst_ind': sc => [t Ht|t args IH|i _] /=; last exact: vr_int.
+elim/sconst_ind_all: sc => [t Ht|t args IH|i _] /=; last exact: vr_int.
   exact: vr_int.
 move=> /andP [/andP [/andP [_ /is_immed_nest_bound Ht] /Nat.ltb_lt Hn] Hargs].
 apply: vr_block => //; first by move=> /map_eq_nil E; move: Hn; rw E /=; lia.
@@ -6275,17 +6239,6 @@ split => //.
 exact: (eval_ok_det G).1 _ _ _ Hr _ ((eval_sl_ok G sl).1 _ _ _ Hv).
 Qed.
 
-Lemma cofix_vals_length ρ defs n : #|L.cofix_vals ρ defs n| = n.
-Proof. by elim: n => //= n ->. Qed.
-
-Lemma cofix_vals_nth ρ defs n j :
-  j < n -> nth_error (L.cofix_vals ρ defs n) j = Some (L.Vcofix ρ defs (n - 1 - j) []).
-Proof.
-elim: n j => [|n IH] [|j] Hj /=; try lia.
-- by congr (Some (L.Vcofix _ _ _ _)); lia.
-- by rw IH; [lia|congr (Some (L.Vcofix _ _ _ _)); lia].
-Qed.
-
 (** The environment of the body of a cofixpoint, entered on the forced
     accumulator [Vref l] and its arguments, with the closure of the body
     as environment: the arguments on the stack, the accumulators of the
@@ -6322,7 +6275,7 @@ split; [|split].
   exists (L.Vcofix ρ defs (#|defs| - 1 - j) []), (Vref (l0 + (#|defs| - 1 - j))); split.
     rw nth_error_app2 List.length_rev; first lia.
     rw (_ : #|args| + j - #|args| = j); first lia.
-    by rw /L.cofix_env nth_error_app1 ?cofix_vals_length // cofix_vals_nth.
+    by rw /L.cofix_env nth_error_app1 ?L.length_cofix_vals // L.cofix_vals_nth.
   split; first by apply: vr_cofix; apply: Hcyc; lia.
   right; rw /= length_map length_seq; split; first by rw nth_error_map_seq.
   split => //.
@@ -6332,7 +6285,7 @@ split; [|split].
   have [v0 [w0 [H1 [H2 H3]]]] := HFV q j Hq.
   exists v0, w0; split.
     rw /= length_map length_seq nth_error_app2 List.length_rev; first lia.
-    rw /L.cofix_env nth_error_app2 cofix_vals_length; first lia.
+    rw /L.cofix_env nth_error_app2 L.length_cofix_vals; first lia.
     by rw -H1; congr (nth_error _ _); lia.
   split => //.
   rw /= nth_error_app2 length_map length_seq; first lia.
@@ -7003,7 +6956,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     move=> k pos /=; rw nth_add_param; case: Nat.ltb_spec => Hk; last by rw nth_error_nil.
     by move=> [<-]; lia.
   have Hwfb : wf_lam #|List.rev args ++ L.cofix_env ρ defs| b.
-    rw length_app List.length_rev /L.cofix_env length_app cofix_vals_length Hlen.
+    rw length_app List.length_rev /L.cofix_env length_app L.length_cofix_vals Hlen.
     exact: wf_cofix_def Hwf Hd Hb.
   have := IH W' HW (comp_env_cofix #|defs| #|ids|) (#|ids| + 1) (cont_cofix #|ids|) body st st' FVT 1
     s2 R1 Hwfb Hcomp Hok Hpre Hfuns Hcenv1 Hm2 Henv1 Hinv (Nat.le_0_l _) ltac:(by []).

@@ -137,7 +137,7 @@ Qed.
 
 Lemma eqb_sconst_eq c1 c2 : eqb_sconst c1 c2 -> c1 = c2.
 Proof.
-elim/sconst_ind': c1 c2 => [t1|t1 a1 IH|i1] [t2|t2 a2|i2] //=; first by move=> /Nat.eqb_eq ->.
+elim/sconst_ind_all: c1 c2 => [t1|t1 a1 IH|i1] [t2|t2 a2|i2] //=; first by move=> /Nat.eqb_eq ->.
   move=> /andP [/Nat.eqb_eq -> Ha]; congr SCblock.
   elim: a1 a2 IH Ha => [|x1 a1 IHa] [|x2 a2] //= /Forall_cons_iff [Hx IH] /andP [/Hx -> /IHa ->] //.
 by move=> /Uint63Axioms.eqb_correct ->.

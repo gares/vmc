@@ -40,7 +40,7 @@
       cofixpoint of the fragment is [n] products ending in an applied
       inductive type ([Translate.prod_ind]) and the code of its body
       abstracts these [n] products ([Otr.cofix_body_code]); it is applied
-      to at most [n] arguments ([cofix_app_le]); matched or projected, it
+      to at most [n] arguments ([Conv.cofix_args_le]); matched or projected, it
       has an applied inductive type, hence exactly [n] arguments
       ([cofix_ind_arity]), and its body applied to the [n] variables is
       not a function, so its code abstracts exactly [n]
@@ -437,30 +437,8 @@ Proof. exact: (eval_ok_ar_all4 G).2.2.2. Qed.
 
 (** ** Renaming keeps the shape of values *)
 
-Lemma is_ctor_value_ren g v : is_ctor_value (ren_val g v) = is_ctor_value v.
-Proof. by case: v. Qed.
-
 Lemma no_unfold_ren g v : no_unfold (ren_val g v) -> no_unfold v.
 Proof. by case: v. Qed.
-
-Lemma ren_val_id_all :
-  (forall v, ren_val id v = v) /\ (forall a, ren_atom id a = a).
-Proof.
-have Hl (l : list value) : Forall (fun v => ren_val id v = v) l -> map (ren_val id) l = l.
-  by move=> H; rw -[RHS]map_id; apply: map_ext_Forall.
-apply: value_atom_ind => //=.
-- by move=> ρ n b /Hl ->.
-- by move=> tag vs /Hl ->.
-- by move=> a vs -> /Hl ->.
-- by move=> ρ defs i args /Hl -> /Hl ->.
-- by move=> ρ defs i args /Hl -> /Hl ->.
-- by move=> acc ci ρ pt brs -> /Hl ->.
-- by move=> acc ρ defs i args -> /Hl -> /Hl ->.
-- by move=> n acc ->.
-Qed.
-
-Lemma map_ren_val_id ρ : map (ren_val id) ρ = ρ.
-Proof. by rw -[RHS]map_id; apply: map_ext => v; apply: ren_val_id_all.1. Qed.
 
 (** ** Typing of cofixpoints
 
@@ -482,19 +460,6 @@ Lemma ind_cred_prod Γ ind u iargs na A B :
 Proof.
 move=> Hcr; have [args' [E _ _]] := invert_red_mkApps_tInd (wfΣ := wfΣ) _ _ Hcr.
 by destruct args' as [|x l _] using rev_ind => //; rw mkApps_app in E.
-Qed.
-
-Lemma prod_ind_it_mkProd T : prod_ind T ->
-  exists Δ ind u args, T = it_mkProd_or_LetIn Δ (mkApps (tInd ind u) args) /\
-    context_assumptions Δ = prod_arity T.
-Proof.
-elim: T => //=.
-- move=> na A _ B IH /IH [Δ [ind [u [args [-> E]]]]].
-  exists (Δ ++ [vass na A]), ind, u, args; split; first by rw it_mkProd_or_LetIn_app.
-  by rw context_assumptions_app /= E; lia.
-- move=> f _ a _ H; have [i [u [args E]]] := is_ind_app_mkApps (tApp f a) H.
-  by exists [], i, u, args.
-- by move=> ind u _; exists [], ind, u, [].
 Qed.
 
 (** A term whose type is [n] products ending in an applied inductive
@@ -520,7 +485,7 @@ elim: T => //=.
     exact: (@typeg_Rel _ cumulx Σ (Δ ,, vass na A) 0 (vass na A) Hwf erefl).
   have := type_App'_x (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _ _ _ _ Hw Hr.
   rw /subst1 subst_rel0_lift_id => Ha.
-  have E := mkApps_lift_rels t 1 (S (prod_arity B)) ltac:(lia).
+  have E := mkApps_lift_rels_add t 1 (S (prod_arity B)) ltac:(lia).
   rw (_ : S (prod_arity B) - 1 = prod_arity B) in E; first lia.
   apply: (IH _ _ _ Ha Hp).
   suff -> : mkApps (lift0 (prod_arity B) (tApp (lift0 1 t) (tRel 0))) (rels (prod_arity B)) =
@@ -530,12 +495,6 @@ elim: T => //=.
   exact: (Hbase (tApp f a) _ _ _ Hl Ht Hp).
 - move=> ind u Δ k t Ht _; rw lift0_id => Hl.
   exact: (Hbase (tInd ind u) _ _ _ Hl Ht erefl).
-Qed.
-
-Lemma subst_rels_ge s k n : n <= k -> map (subst s k) (rels n) = rels n.
-Proof.
-elim: n => //= n IH Hn; rw IH; first lia.
-by case: (Nat.leb_spec k n) => //; lia.
 Qed.
 
 Lemma cofix_ar_mkLlam ns x : cofix_ar (mkLlam ns x) = #|ns| + cofix_ar x.
@@ -569,21 +528,8 @@ by rw Hn.
 Qed.
 
 (** A cofixpoint is applied to at most as many arguments as its type has
-    products. *)
-Lemma cofix_app_le Γ mfix i d ts T :
-  nth_error mfix i = Some d -> prod_ind (dtype d) ->
-  Σ ;;; Γ |-x mkApps (tCoFix mfix i) ts : T -> #|ts| <= prod_arity (dtype d).
-Proof.
-move=> Hn Hp Ht; have [Hwf HT hsp _] := cofix_spine _ _ _ _ _ _ Hn Ht.
-have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_it_mkProd _ Hp.
-case: (le_lt_dec #|ts| (prod_arity (dtype d))) => // Hgt.
-move: hsp; rw E => hsp.
-have [sub [na [A [B Hc]]]] := Canonical.typing_spine_over_prod Σ wfΣ (prim_env HPT) _ _ _ _ _ hsp ltac:(lia).
-by move: Hc; rw subst_mkApps /= => /(rmb_ind_prod MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ _ _ HPT).
-Qed.
-
-(** It has an applied inductive type only with exactly as many, and that
-    type is coinductive. *)
+    products ([Conv.cofix_args_le]); it has an applied inductive type only
+    with exactly as many, and that type is coinductive. *)
 Lemma cofix_ind_arity Γ mfix i d ts ind u iargs :
   nth_error mfix i = Some d -> prod_ind (dtype d) ->
   Σ ;;; Γ |-x mkApps (tCoFix mfix i) ts : mkApps (tInd ind u) iargs ->
@@ -591,8 +537,8 @@ Lemma cofix_ind_arity Γ mfix i d ts ind u iargs :
   check_recursivity_kind (lookup_env Σ) (inductive_mind ind) CoFinite.
 Proof.
 move=> Hn Hp Ht; have [Hwf HT hsp _] := cofix_spine _ _ _ _ _ _ Hn Ht.
-have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_it_mkProd _ Hp.
-have Hle := cofix_app_le _ _ _ _ _ _ Hn Hp Ht.
+have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_split _ Hp.
+have Hle := cofix_args_le Σ wfΣ HPT (MB := MB) _ _ _ _ _ _ Hn Hp Ht.
 have Hlen : #|ts| = prod_arity (dtype d).
 { case: (le_lt_dec (prod_arity (dtype d)) #|ts|) => [|Hlt]; first lia.
   move: hsp; rw E => hsp.
@@ -647,7 +593,7 @@ have Hpi' : prod_ind (dtype (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd)
 have Har : prod_arity (dtype (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd)) = #|ns|.
   by rw Hns; exact: prod_arity_subst.
 exists ty, bd; split => //; split.
-- case: Hwt => T HT; have := cofix_app_le _ _ _ _ _ _ Hn' Hpi' HT.
+- case: Hwt => T HT; have := cofix_args_le Σ wfΣ HPT (MB := MB) _ _ _ _ _ _ Hn' Hpi' HT.
   by rw Har length_app -(Forall2_length Hargs) Ear; lia.
 - move=> ind u iargs HT.
   have [Hlen Hco] := cofix_ind_arity _ _ _ _ _ _ _ _ Hn' Hpi' HT.
@@ -674,48 +620,9 @@ End CofixTyping.
     arguments is not well typed (the case of an immediate that denotes a
     literal in [wap_notfun]). *)
 
-(** A context [π] that turns a term into a constant is empty. *)
-Lemma zipc_tConst t π kn u : zipc t π = tConst kn u -> π = [].
-Proof.
-elim: π t => [//|se π IH] t /= E.
-by have Hπ := IH _ E; subst π; move: E; case: se.
-Qed.
-
-Lemma mkApps_cons_tConst f a l kn u : mkApps f (a :: l) <> tConst kn u.
-Proof. by elim: l f a => [|b l IH] f a //=; apply: IH. Qed.
-
 Section IntApp.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (HPT : prim_table_wf Σ).
 Context {MB : rew_meta prim_rules}.
-
-Lemma red1x_axiom Γ kn cdecl u :
-  declared_constant Σ kn cdecl -> cst_body cdecl = None ->
-  (forall u', rew_step (rew_rules := prim_rules) Σ (tConst kn []) u' -> False) ->
-  Σ ;;; Γ |- tConst kn [] ⇝x u -> False.
-Proof.
-move=> Hd Hb Hr H; move E: (tConst kn []) H => t H.
-elim: H E => {Γ t u} [Γ0 t u Hr1|Γ0 t u Hs|Γ0 π t' u' _ IH] E.
-- subst t; inversion Hr1; subst;
-    try (match goal with H : mkApps _ ?l = tConst _ _ |- _ =>
-      by destruct l; [move: H => /= | case: (mkApps_cons_tConst _ _ _ _ _ H)] end).
-  have Hdd := declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) Hd)
-    (declared_constant_to_gen (wfΣ := wfΣ) isdecl).
-  congruence.
-- by subst t; exact: Hr _ Hs.
-- have Hπ := zipc_tConst _ _ _ _ (esym E); subst π.
-  exact: IH E.
-Qed.
-
-Lemma redx_axiom Γ kn cdecl t T :
-  declared_constant Σ kn cdecl -> cst_body cdecl = None ->
-  (forall u', rew_step (rew_rules := prim_rules) Σ (tConst kn []) u' -> False) ->
-  Σ ;;; Γ |- t ⇝x* T -> t = tConst kn [] -> T = tConst kn [].
-Proof.
-move=> Hd Hb Hr H; elim: H => [x y Hxy|x|x y z _ IH1 _ IH2] E.
-- by subst x; case: (red1x_axiom _ _ _ _ Hd Hb Hr Hxy).
-- by [].
-- by apply: IH2; apply: IH1.
-Qed.
 
 Lemma int_app_typed_false Γ i a ts T :
   Σ ;;; Γ |-x mkApps (tInt i) (a :: ts) : T -> False.
@@ -728,10 +635,7 @@ have Hc2 := rmb_ws_trans_typed MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT HP Hcum Hc.
 have [na' [A' [B' [Hr _ _ _]]]] := rmb_Prod_r_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT Hc2.
 move: Hr; rw prim_type_equation_1 => Hr.
 have [_ Hb _] := Hinv.
-have Hnr : forall u', rew_step (rew_rules := prim_rules) Σ (tConst prim_ty []) u' -> False.
-{ move=> u' Hs; inversion Hs as [kn op xs r _ Hev E]; clear Hs.
-  by move: Hev E; case: xs => [|x xs] //= _; apply: mkApps_cons_tConst. }
-by have := redx_axiom _ _ _ _ _ Hdecl Hb Hnr Hr erefl.
+by have := VmInv.redx_axiom Σ wfΣ _ _ _ _ Hdecl Hb Hr.
 Qed.
 
 End IntApp.
@@ -769,16 +673,16 @@ Local Abbreviation denote := (denote Σ).
 Local Abbreviation otr := (otr Σ).
 Local Abbreviation wt := (welltyped_x Σ Γ).
 Local Abbreviation Rv := (ren_val g).
-(** Short names for the facts of Denote.v on [⇝p*] and typing. *)
+(** Short names for the facts on [⇝p*] and typing. *)
 Local Abbreviation sredp := (@Denote.sred_wtp _ _ Σ wfΣ Γ HPT SR).
-Local Abbreviation wtr := (@Denote.wt_redp _ _ Σ wfΣ Γ HPT SR _ _).
-Local Abbreviation r1p := (@Denote.sq_red1p _ Σ Γ _ _).
-Local Abbreviation rrefl := (Denote.sq_redp_refl Σ Γ _).
-Local Abbreviation rrefls := (Denote.Forall2_sq_redp_refl Σ Γ _).
-Local Abbreviation rcase := (Denote.redp_case_c Σ Γ _ _ _ _ _).
-Local Abbreviation rproj := (Denote.redp_proj_c Σ Γ _ _ _).
-Local Abbreviation rapps := (Denote.redp_mkApps Σ Γ _ _ _ _).
-Local Abbreviation rappf l := (@Denote.redp_mkApps_f _ Σ Γ l _ _).
+Local Abbreviation wtr := (@Denote.wt_redp_sq _ _ Σ wfΣ Γ HPT SR _ _).
+Local Abbreviation r1p := (@sq_red1p _ Σ Γ _ _).
+Local Abbreviation rrefl := (sq_redp_refl Σ Γ _).
+Local Abbreviation rrefls := (Forall2_sq_redp_refl Σ Γ _).
+Local Abbreviation rcase := (redp_case_c_sq Σ Γ _ _ _ _ _).
+Local Abbreviation rproj := (redp_proj_c_sq Σ Γ _ _ _).
+Local Abbreviation rapps := (redp_mkApps_sq Σ Γ _ _ _ _).
+Local Abbreviation rappf l := (@redp_mkApps_f_sq _ Σ Γ l _ _).
 
 (** What a successful sub-evaluation gives: soundness, and the
     invariants of its value. *)
@@ -1914,7 +1818,7 @@ Proof. by move=> H; apply: forallb_impl_Forall; apply: (Forall_impl H) => l Hl; 
 (** The side conditions of the compiler include scoping. *)
 Lemma wf_lam_closedL l : forall n, wf_lam n l -> closedL n l.
 Proof.
-elim/lambda_ind': l => /=.
+elim/lambda_ind_decompose: l => /=.
 - done.
 - by move=> ids b IH n /andP [_ H]; rw Nat.add_comm; apply: IH.
 - by move=> f args IHf IHa n /andP [/andP [_ Hf] Ha]; rw IHf //= forallb_wf_closed.
