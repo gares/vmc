@@ -93,4 +93,3 @@ The commits of #16 made on 23 December are not counted: the telemetry in the rep
 - Bring #16 into `main`.
 - Apply the main theorem to a program with integers.
 - Correct the text listed above, and measure again.
-- Rebase the work on the extracted compiler (branch `extracted-compiler`), since the compiler changed.
