@@ -157,7 +157,72 @@ Definition subst_result (h h1 : gmap blk block) (a wu w : word) (h2 : gmap blk b
      (lr ≠ lu ∧ ∃ bp bl, w = WPtr bp ∧ h1 !! bp = None ∧ h1 !! bl = None ∧ bp ≠ bl ∧
         h2 = <[bp := Block 0 [qu; WPtr bl]]> (<[bl := Block 0 lr]> h1))).
 
-(* INTERFACE: to prove *)
+(** ** The readers survive a collection
+
+    [R] is the set of blocks kept by a collection from [h] to [h1]: closed
+    under the fields in [h], and the same in [h1]. *)
+Definition kept_in (R : gset blk) (w : word) : Prop := ∀ b, word_blk w = Some b → b ∈ R.
+
+Lemma collect_kept ws h h1 :
+  collect ws h h1 →
+  ∃ R, (∀ w, w ∈ ws → kept_in R w) ∧ heap_closed h R ∧ ∀ b, b ∈ R → h1 !! b = h !! b.
+Proof.
+  move=> [R [HR [Hc ->]]]. exists R. split_and!.
+  - move=> w Hw b Hb. exact: HR Hw Hb.
+  - done.
+  - move=> b Hb. case E: (h !! b) => [bl|].
+    + by apply map_lookup_filter_Some.
+    + apply map_lookup_filter_None. by left.
+Qed.
+
+Lemma kept_field R h b t ws w :
+  heap_closed h R → b ∈ R → h !! b = Some (Block t ws) → w ∈ ws → kept_in R w.
+Proof. move=> Hc Hb Hh Hw b' Hb'. exact: Hc Hb Hh Hw Hb'. Qed.
+
+Section Kept.
+Context (R : gset blk) (h h1 : gmap blk block).
+Context (Hc : heap_closed h R) (Hk : ∀ b, b ∈ R → h1 !! b = h !! b).
+
+Lemma warray_kept w ws :
+  kept_in R w → warray h w = Some ws → warray h1 w = Some ws ∧ ∀ w', w' ∈ ws → kept_in R w'.
+Proof.
+  case: w => //=.
+  - move=> b Hw. have Hb := Hw b eq_refl. rw (Hk b Hb).
+    case E: (h !! b) => [[t fs]|] //. case: bool_decide => // -[<-]. split=> // w'.
+    exact: kept_field Hc Hb E.
+  - move=> t _. case: bool_decide => // -[<-]. split=> // w' /elem_of_nil [].
+Qed.
+
+Lemma inst_words_kept w q ls :
+  kept_in R w → inst_words h w = Some (q, ls) →
+  inst_words h1 w = Some (q, ls) ∧ ∀ l, l ∈ ls → kept_in R l.
+Proof.
+  case: w => //= b Hw. have Hb := Hw b eq_refl. rw (Hk b Hb).
+  case E: (h !! b) => [[t fs]|] //.
+  case: fs E => [|q' [|l' [|]]] // E. case: bool_decide => //.
+  have Hq := kept_field _ _ _ _ _ q' Hc Hb E ltac:(set_solver).
+  have Hl := kept_field _ _ _ _ _ l' Hc Hb E ltac:(set_solver).
+  case Eq: (warray h q') => [[|]|] //. case El: (warray h l') => [ls'|] // [<- <-].
+  have [-> _] := warray_kept _ _ Hq Eq. have [-> ?] := warray_kept _ _ Hl El. done.
+Qed.
+
+Lemma wlevel_index_kept l : kept_in R l → wlevel_index h1 l = wlevel_index h l.
+Proof.
+  case: l => //= b Hw. have Hb := Hw b eq_refl. rw (Hk b Hb).
+  case E: (h !! b) => [[t fs]|] //.
+  case: fs E => [|x [|d [|]]] // E. case: d E => // bd E.
+  have Hd := kept_field _ _ _ _ _ (WPtr bd) Hc Hb E ltac:(set_solver).
+  by rw (Hk bd (Hd bd eq_refl)).
+Qed.
+
+Lemma wsubst_levels_kept li lu :
+  (∀ l, l ∈ lu → kept_in R l) → wsubst_levels h1 li lu = wsubst_levels h li lu.
+Proof.
+  elim: lu => //= l lu IH Hl. rw /wsubst_level wlevel_index_kept; first by apply: Hl; set_solver.
+  rw IH // => l' ?. apply: Hl. set_solver.
+Qed.
+End Kept.
+
 (** The C handler: a collection (with the roots of [gc_step_full]), then
     the step of [handler_u]. The words read are those of blocks reachable
     from the roots, which the collection keeps. *)
@@ -166,7 +231,22 @@ Lemma subst_result_step prog gdp pc stk a e x h h1 w h2 n bg gbl wu :
   gbl.(blk_fields) !! Z.to_nat n = Some wu →
   collect (a :: e :: stk ++ ir_list gdp) h h1 → subst_result h h1 a wu w h2 →
   handler_u prog gdp SUBSTINSTANCE (St pc stk a e x h1) (St (pc + 1) stk w e x h2).
-Proof. Admitted.
+Proof.
+  move=> Hn Hn0 Hg Hb Hf Hcol [qi [li [qu [lu [lr [Ha [Hu [Hs Hr]]]]]]]].
+  have [R [HR [Hc Hk]]] := collect_kept _ _ _ Hcol.
+  have Hgk : kept_in R (WPtr bg).
+  { apply: HR. rw -Hg /ir_list. set_solver. }
+  have Hb1 : h1 !! bg = Some gbl by rw (Hk bg (Hgk bg eq_refl)).
+  have Hwu : kept_in R wu.
+  { case: gbl Hb Hf Hb1 => t fs Hb Hf _ /=. apply: (kept_field _ _ _ _ _ _ Hc (Hgk bg eq_refl) Hb).
+    exact: list_elem_of_lookup_2 Hf. }
+  have [Ha1 _] := inst_words_kept _ _ _ Hc Hk _ _ _ (HR a ltac:(set_solver)) Ha.
+  have [Hu1 Hlu] := inst_words_kept _ _ _ Hc Hk _ _ _ Hwu Hu.
+  have Hs1 : wsubst_levels h1 li lu = Some lr by rw (wsubst_levels_kept _ _ _ Hc Hk li lu Hlu).
+  case: Hr => [[? [-> ->]]|[Hne [bp [bl [-> [Hp [Hl [Hpl ->]]]]]]]].
+  - subst lr. exact: hu_same Hn Hn0 Hg Hb1 Hf Ha1 Hu1 Hs1.
+  - exact: hu_fresh Hn Hn0 Hg Hb1 Hf Ha1 Hu1 Hs1 Hne Hp Hl Hpl.
+Qed.
 
 (** The postcondition of [step_SUBSTINSTANCE] (c/src/vm_ext.h). *)
 Lemma handler_u_of_call prog gdp pc stk a e x h h1 w h2 n bg gbl wu :
