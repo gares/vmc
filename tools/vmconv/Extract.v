@@ -37,4 +37,18 @@ Extract Constant PeanoNat.Nat.min => "(fun (n : int) m -> if n < m then n else m
     [positive] applied to a name would not type-check against [Obj.t]. *)
 Extract Constant VMC.Repr.Model.blk => "Obj.t".
 
+(** Words and blocks are OCaml values (tools/vmconv/vmcheap.ml): an
+    integer word is the immediate, a pointer word the block, an atom the
+    static atom, and only code pointers, return addresses and inner
+    pointers are boxed; a block is the heap block itself, whose fields are
+    listed when the checker takes it apart. So reading a block of the heap
+    copies nothing. Trusted, as the other mappings: [Vmcheap.match_word]
+    must tell the six kinds of words apart, which it does because the
+    boxes hold a marker that no block of the heap holds, and
+    [Vmcheap.match_block] must list the fields as the model reads them. *)
+Extract Inductive VMC.Repr.Model.word => "Obj.t"
+  ["Vmcheap.wint" "Vmcheap.wptr" "Vmcheap.watom" "Vmcheap.wcode" "Vmcheap.wret" "Vmcheap.winfix"]
+  "Vmcheap.match_word".
+Extract Inductive VMC.Repr.Model.block => "Obj.t" ["Vmcheap.mk_block"] "Vmcheap.match_block".
+
 Extraction "vmc_conv.ml" cv mk_sideops.

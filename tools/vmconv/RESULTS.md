@@ -96,6 +96,34 @@ The remaining cost is in the readings: the checker reads each block as
 a list of model words, which allocates a list cell and a word for each
 field. Rocq's test reads the fields in place.
 
+## Less allocation in the readers
+
+`VMC_CONV_MEMPROF=1` samples the allocations of the checker. On
+`big_list.v` the glue made two thirds of them: for each block read, a
+copy of the block as a record (3 words) in a `Some` (2 words), a list of
+its fields (3 words per field) and a box for each pointer field (2
+words). The checker itself allocates `Some (W3block (t, fs))` (5 words).
+
+`Extract.v` now extracts the model's words and blocks to `Obj.t`, with
+the functions of `vmcheap.ml`: an integer word is the immediate, a
+pointer word the block, and a block the heap block itself, whose fields
+are listed when the checker takes it apart. The proofs do not change.
+
+| Workload | Rocq's test | checker before | checker now |
+|---|---|---|---|
+| `big_list.v`, allocated | 0.29 GB | 2.16 GB (7.5x) | 1.44 GB (5.0x) |
+| `open_list.v` (20000), allocated | 12.8 GB | 96.6 GB (7.5x) | 64.5 GB (5.0x) |
+
+What is left for each block read is the list of its fields, the `Some`
+of `look` and the checker's `Some (W3block (t, fs))`: they come from the
+types of the checker and of `conv3`, which take the fields of a block as
+a list.
+
+Representing only the words in this way, and keeping the copy of the
+block, saved 13% of the allocation: the copy is most of the cost. The
+test-suite in `check` mode still passes (2376 files, the same 481 tests
+and answers).
+
 ## A fix to the one-file build modes
 
 The modes of `tools/vmbuild/gen_hybrid.py` that put the verified files in

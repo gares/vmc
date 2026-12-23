@@ -26,7 +26,8 @@ dispatches with a `switch`.
 |---|---|
 | `Extract.v` | Extracts `ConvL3Check.cv` to `vmc_conv.ml`, with the Stdlib's `ExtrOcamlNatInt` and `ExtrOcamlZInt` (`nat`, `positive`, `N` and `Z` as OCaml's `int`) and the same mappings for the canonical names that these files miss. The mappings are trusted. The names of blocks (`blk`) are extracted as `Obj.t`, the OCaml blocks themselves. The checker never computes with a name of block: it passes it to `look` and to the primitives, and compares words only with its parameter `weqb`. The OCaml compiler checks this, because an operation on `positive` applied to an `Obj.t` would not type-check. |
 | `dune` | The `rocq.extraction` stanza for `Extract.v`. The root `dune build` does not build it; `scripts/vmbuild.sh` does. |
-| `vmcconv.ml` | The glue, copied into Rocq's `kernel/`. It reads the live OCaml heap as model words: a pointer word holds the OCaml block itself, so the collector sees it as any other value, and nothing is kept alive longer than by Rocq's test. The equality of words (`weqb`) is OCaml's physical equality on blocks, as in `vconv.ml`. It decodes the atoms (variables, monomorphic constants and inductive types, sorts, compared as `Vconv` compares them, with the same universe state), and runs the interpreter for the re-entries after vm.ml's set-up of the stack. It also chooses the test (`VMC_CONV`) and writes the statistics (`VMC_CONV_STATS`). |
+| `vmcheap.ml` | The representation of the model's words and blocks in the build: `Extract.v` extracts both types to `Obj.t` with its constructors and match functions. An integer word is the immediate, a pointer word the block, an atom the static atom; code pointers, return addresses and inner pointers are small boxes holding a marker that no block of the heap holds. A block is the heap block itself, whose fields are listed as words when the checker takes it apart. So reading the heap copies no block and boxes no integer or pointer. Copied into Rocq's `kernel/`. |
+| `vmcconv.ml` | The glue, copied into Rocq's `kernel/`. Its `look` gives the checker the heap block itself (`vmcheap.ml`), so the collector sees the words as any other value, and nothing is kept alive longer than by Rocq's test. The equality of words (`weqb`) is OCaml's physical equality on blocks, as in `vconv.ml`. It decodes the atoms (variables, monomorphic constants and inductive types, sorts, compared as `Vconv` compares them, with the same universe state), and runs the interpreter for the re-entries after vm.ml's set-up of the stack. It also chooses the test (`VMC_CONV`) and writes the statistics (`VMC_CONV_STATS`). |
 | `rocq-kernel.patch` | The patch to Rocq's `kernel/vconv.ml`: `vm_conv_gen` calls `Vmcconv.run`, with Rocq's `conv_val` as the fallback. |
 | `bench/` | Workloads for the conversion test: `reflect.v` (one comparison after a long computation), `big_list.v` (two closed lists of 3000 unary numbers), `open_list.v` (two lists of 20000 elements stuck on a variable), `many.v` (2000 small lemmas). |
 | `RESULTS.md` | The results of the test-suite in `check` mode, and the measurements of the workloads. |
@@ -44,7 +45,9 @@ The environment variable `VMC_CONV` chooses the test at run time:
 With `VMC_CONV_STATS` set to a file name, each Rocq process appends one
 line to that file at exit: the number of tests, the answers of the
 checker, why it stopped, and the CPU time and the allocated memory of
-each test.
+each test. With `VMC_CONV_MEMPROF` set, the allocations of the checker
+are sampled (`Gc.Memprof`), and their shares by allocating function and
+caller are printed on stderr at exit.
 
 ## What is trusted
 

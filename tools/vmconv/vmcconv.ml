@@ -39,9 +39,10 @@ module M = Vmc_conv
 (* The live heap as a model heap
 
    The extraction names a block by the OCaml block itself ([blk] is
-   [Obj.t], tools/vmconv/Extract.v): a word [WPtr o] holds the block [o],
-   and [WInfix (o, k)] the start [o] of a block of mutually recursive
-   closures and the offset [k] of the function, never the inner pointer.
+   [Obj.t], tools/vmconv/Extract.v), and a word is an OCaml value
+   (vmcheap.ml): [WPtr o] is the block [o], and [WInfix (o, k)] a box
+   holding the start [o] of a block of mutually recursive closures and the
+   offset [k] of the function, never the inner pointer.
    The collector sees these values like any other, so nothing is kept
    alive longer than in [Vconv]. [look] reads a block each time the
    checker asks: the only write to an existing block, the memoisation of a
@@ -50,64 +51,36 @@ module M = Vmc_conv
    integer, the same block, or the same function of the same block:
    OCaml's physical equality, as in vconv.ml's [current_cofix]. *)
 
-let atoms : (int, Obj.t) Hashtbl.t = Hashtbl.create 16
-
 exception Glue of string
 
-(* A code address as a model code index: OCaml's opcode_t is int32_t. *)
-let code_index (addr : nativeint) : int =
-  if Nativeint.rem addr 4n <> 0n then raise (Glue "misaligned code pointer");
-  Nativeint.to_int (Nativeint.div addr 4n)
+let code_index = Vmcheap.code_index
 
-let word_of_obj (o : Obj.t) : M.word =
-  if Obj.is_int o then M.WInt (Obj.obj o : int)
-  else if Obj.size o = 0 then begin
-    Hashtbl.replace atoms (Obj.tag o) o; M.WAtom (Obj.tag o)
-  end
-  else if Obj.tag o = Obj.infix_tag then
-    let off = Obj.size o in
-    M.WInfix (Obj.add_offset o (Int32.of_int (- off * 8)), off)
-  else M.WPtr o
+(* Words are OCaml values (vmcheap.ml): an immediate, a block of the heap
+   and a static atom are their own words; [view] tells the kinds apart
+   where the glue needs it (not on the path of the readers). *)
+type view = Int of int | Ptr of Obj.t | Atom of int | Code of int | Ret of int | Infix of Obj.t * int
+let view (w : Obj.t) : view =
+  Vmcheap.match_word (fun n -> Int n) (fun o -> Ptr o) (fun t -> Atom t)
+    (fun c -> Code c) (fun c -> Ret c) (fun o k -> Infix (o, k)) w
 
-let obj_of_word (w : M.word) : Obj.t =
-  match w with
-  | M.WInt n -> Obj.repr n
-  | M.WPtr o -> o
-  | M.WInfix (o, k) -> Obj.add_offset o (Int32.of_int (8 * k))
-  | M.WAtom t -> Hashtbl.find atoms t
-  | M.WCode _ | M.WRet _ -> raise (Glue "a code word is not a value")
+let word_of_obj = Vmcheap.word_of_obj
 
-let int_word (r : nativeint) : M.word = M.WInt (Nativeint.to_int (Nativeint.shift_right r 1))
+let obj_of_word (w : Obj.t) : Obj.t =
+  if not (Vmcheap.is_box w) then w
+  else match view w with
+    | Infix (o, k) -> Obj.add_offset o (Int32.of_int (8 * k))
+    | _ -> raise (Glue "a code word is not a value")
 
-(* The fields of a block as model words; see conv3diff.ml. *)
-let block_of_obj (o : Obj.t) : M.block =
-  let tag = Obj.tag o and size = Obj.size o in
-  let fields =
-    if tag = Obj.closure_tag then begin
-      let info = Obj.raw_field o 1 in
-      let startenv =
-        Nativeint.to_int (Nativeint.shift_right_logical (Nativeint.shift_left info 8) 9) in
-      List.init size (fun i ->
-          if i < startenv && i mod 3 = 0 then M.WCode (code_index (Obj.raw_field o i))
-          else if i < startenv then int_word (Obj.raw_field o i)
-          else word_of_obj (Obj.field o i))
-    end
-    else if tag = Obj.abstract_tag then
-      List.init size (fun i ->
-          let r = Obj.raw_field o i in
-          if Nativeint.logand r 1n = 0n then M.WCode (code_index r) else int_word r)
-    else if tag >= Obj.no_scan_tag then List.init size (fun _ -> M.WInt 0)
-    else List.init size (fun i -> word_of_obj (Obj.field o i)) in
-  { M.blk_tag = tag; M.blk_fields = fields }
+(* A block is the heap block itself (vmcheap.ml): no copy. *)
+let look () (o : Obj.t) : Obj.t option = Some o
 
-let look () (o : Obj.t) : M.block option = Some (block_of_obj o)
-
-let weqb (w1 : M.word) (w2 : M.word) : bool =
-  match w1, w2 with
-  | M.WInt a, M.WInt b | M.WAtom a, M.WAtom b | M.WCode a, M.WCode b | M.WRet a, M.WRet b -> a = b
-  | M.WPtr a, M.WPtr b -> a == b
-  | M.WInfix (a, k), M.WInfix (b, l) -> a == b && k = l
-  | _ -> false
+let weqb (w1 : Obj.t) (w2 : Obj.t) : bool =
+  w1 == w2 ||
+  (Obj.is_block w1 && Obj.is_block w2 && Vmcheap.is_box w1 && Vmcheap.is_box w2 &&
+   match view w1, view w2 with
+   | Code a, Code b | Ret a, Ret b -> a = b
+   | Infix (a, k), Infix (b, l) -> a == b && k = l
+   | _ -> false)
 
 external int_tcode : Obj.t -> int -> int = "rocq_int_tcode"
 let code_ptr = Obj.new_block Obj.abstract_tag 1
@@ -120,10 +93,9 @@ let code (c : int) : int option =
 
 (* OCaml's [id_key] (vmvalues.ml), read by its tag: [ConstKey] 0 and
    [VarKey] 1 hold a block, [RelKey] 2 and [EvarKey] 3 an immediate. *)
-let dec_key (p : M.word) : Vmvalues.id_key option =
-  match p with
-  | M.WPtr _ ->
-    let o = obj_of_word p in
+let dec_key (p : Obj.t) : Vmvalues.id_key option =
+  match view p with
+  | Ptr o ->
     if Obj.size o <> 1 then None
     else (match Obj.tag o with
         | 0 | 1 when Obj.is_block (Obj.field o 0) -> Some (Obj.obj o : Vmvalues.id_key)
@@ -131,12 +103,12 @@ let dec_key (p : M.word) : Vmvalues.id_key option =
         | _ -> None)
   | _ -> None
 
-let dec_rel () (p : M.word) : int option =
+let dec_rel () (p : Obj.t) : int option =
   match dec_key p with
   | Some (Vmvalues.RelKey n) -> Some n
   | _ -> None
 
-let dec_const env () (p : M.word) : Names.Constant.t option =
+let dec_const env () (p : Obj.t) : Names.Constant.t option =
   match dec_key p with
   | Some (Vmvalues.ConstKey c) ->
     if UVars.AbstractContext.is_constant (Environ.constant_context env c) then Some c else None
@@ -145,10 +117,9 @@ let dec_const env () (p : M.word) : Names.Constant.t option =
 (* A universe-polymorphic inductive type is outside the model: its
    instance is the first argument, which [Vconv] compares with the
    universe constraints. *)
-let dec_ind env (p : M.word) : Names.inductive option =
-  match p with
-  | M.WPtr _ ->
-    let o = obj_of_word p in
+let dec_ind env (p : Obj.t) : Names.inductive option =
+  match view p with
+  | Ptr o ->
     if Obj.tag o = 0 && Obj.size o = 2 && Obj.is_int (Obj.field o 1) then
       let (mi, _) as ind = (Obj.obj o : Names.inductive) in
       let mib = Environ.lookup_mind mi env in
@@ -157,15 +128,15 @@ let dec_ind env (p : M.word) : Names.inductive option =
     else None
   | _ -> None
 
-let dec_sort (p : M.word) : Sorts.t option =
-  match p with M.WPtr _ -> Some (Obj.obj (obj_of_word p) : Sorts.t) | _ -> None
+let dec_sort (p : Obj.t) : Sorts.t option =
+  match view p with Ptr o -> Some (Obj.obj o : Sorts.t) | _ -> None
 
 (* ------------------------------------------------------------------------ *)
 (* The re-entries into the interpreter *)
 
 let oracle f = try f () with Glue _ | Not_found | Invalid_argument _ | Failure _ -> None
 
-let result (v : Vmvalues.values) : M.word = word_of_obj (Obj.repr v)
+let result (v : Vmvalues.values) : Obj.t = word_of_obj (Obj.repr v)
 
 external push_ra : Vmvalues.tcode -> unit = "rocq_push_ra"
 external push_vstack : Vmvalues.vstack -> int -> unit = "rocq_push_vstack"
@@ -183,8 +154,8 @@ let tcode_of_index (c : int) : Vmvalues.tcode =
   Obj.set_raw_field b 0 (Nativeint.mul 4n (Nativeint.of_int c));
   Obj.obj b
 
-let value (w : M.word) : Vmvalues.values = Obj.obj (obj_of_word w)
-let vstack (ws : M.word list) : Vmvalues.vstack = Array.of_list (List.map value ws)
+let value (w : Obj.t) : Vmvalues.values = Obj.obj (obj_of_word w)
+let vstack (ws : Obj.t list) : Vmvalues.vstack = Array.of_list (List.map value ws)
 
 let fresh () k m =
   oracle (fun () -> Some ((), List.init m (fun i -> result (Vmvalues.val_of_rel (k + i)))))
@@ -197,10 +168,10 @@ type field = Raw of nativeint | Val of Obj.t
 let alloc () t ws =
   oracle (fun () ->
       if t = Obj.closure_tag then begin
-        let fs = List.map (function
-            | M.WCode c -> Raw (Nativeint.mul 4n (Nativeint.of_int c))
-            | M.WInt n -> Val (Obj.repr n)
-            | w -> Val (obj_of_word w)) ws in
+        let fs = List.map (fun w -> match view w with
+            | Code c -> Raw (Nativeint.mul 4n (Nativeint.of_int c))
+            | Int n -> Val (Obj.repr n)
+            | _ -> Val (obj_of_word w)) ws in
         let n = List.length fs in
         if n < 2 then None
         else begin
@@ -305,7 +276,7 @@ let model_conv env pb k v1 v2 (st, check) (fail : 'err -> 'r) =
       let w1 = result v1 and w2 = result v2 in
       M.cv look dec_rel (dec_const env) (Environ.QConstant.equal env) (dec_ind env)
         (Environ.QInd.equal env) dec_sort sort_convb ops ops weqb fuel mpb k () w1 () w2
-    with Glue _ -> M.VStuck M.SOracle in
+    with Glue _ | Failure _ -> M.VStuck M.SOracle in
   match r with
   | M.VConv -> Conv !state
   | M.VNot -> (match !univ_err with Some e -> fail e | None -> NotConv)
@@ -355,6 +326,44 @@ let () =
           close_out oc
         end)
 
+(* With [VMC_CONV_MEMPROF] set, the allocations of the checker are
+   sampled ([Gc.Memprof]) and counted by the function that made them and
+   its caller; the counts (in words) are printed on stderr at exit. A tool
+   to find what to make cheaper, not a measure: sampling slows the run. *)
+let memprof = match Sys.getenv_opt "VMC_CONV_MEMPROF" with None | Some "" -> false | _ -> true
+let mp_rate = 1e-4
+let mp_counts : (string, int) Hashtbl.t = Hashtbl.create 64
+let frame_name bt i =
+  match Printexc.backtrace_slots bt with
+  | None -> "?"
+  | Some slots ->
+    if i >= Array.length slots then "-" else
+      match Printexc.Slot.location slots.(i), Printexc.Slot.name slots.(i) with
+      | _, Some n -> n
+      | Some l, None -> Printf.sprintf "%s:%d" l.Printexc.filename l.Printexc.line_number
+      | None, None -> "?"
+let mp_track (info : Gc.Memprof.allocation) =
+  let key = frame_name info.Gc.Memprof.callstack 0 ^ " <- " ^ frame_name info.Gc.Memprof.callstack 1 in
+  Hashtbl.replace mp_counts key
+    (info.Gc.Memprof.n_samples + Option.default 0 (Hashtbl.find_opt mp_counts key));
+  None
+let with_memprof f =
+  if not memprof then f () else begin
+    Gc.Memprof.start ~sampling_rate:mp_rate ~callstack_size:2
+      { Gc.Memprof.null_tracker with alloc_minor = mp_track; alloc_major = mp_track };
+    match f () with
+    | r -> Gc.Memprof.stop (); r
+    | exception e -> Gc.Memprof.stop (); raise e
+  end
+let () =
+  if memprof then at_exit (fun () ->
+      let l = List.sort (fun (_, a) (_, b) -> compare b a)
+          (Hashtbl.fold (fun k n l -> (k, n) :: l) mp_counts []) in
+      let total = List.fold_left (fun t (_, n) -> t + n) 0 l in
+      Printf.eprintf "VMC_CONV_MEMPROF: %.0f words sampled in all\n" (float total /. mp_rate);
+      List.iteri (fun i (k, n) -> if i < 25 then
+                     Printf.eprintf "  %5.1f%%  %s\n" (100. *. float n /. float (max total 1)) k) l)
+
 (* [run env pb k v1 v2 st fail rocq]: the test that [VMC_CONV] chooses;
    [rocq ()] is [Vconv]'s, with the same state: it returns the new state
    or raises. [result_of_rocq] runs it and tells its answer, for [check]. *)
@@ -363,7 +372,7 @@ let run env pb k v1 v2 st fail (rocq : unit -> 'a) (not_conv : unit -> 'a) (conv
   | Stock -> rocq ()
   | Model ->
     incr n_tests;
-    (match measure t_model a_model t_max_model (fun () -> model_conv env pb k v1 v2 st fail) with
+    (match measure t_model a_model t_max_model (fun () -> with_memprof (fun () -> model_conv env pb k v1 v2 st fail)) with
      | Conv s -> incr n_conv; conv s
      | NotConv -> incr n_not; not_conv ()
      | Stuck why ->

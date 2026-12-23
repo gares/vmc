@@ -121,6 +121,7 @@ case "$variant" in vmc)
     { echo '[@@@warning "-a"]'; cat "$repo/_build/default/tools/vmconv/$f"; } > "$src/kernel/$f"
   done
   cp "$repo/tools/vmconv/vmcconv.ml" "$src/kernel/vmcconv.ml"
+  cp "$repo/tools/vmconv/vmcheap.ml" "$src/kernel/vmcheap.ml"
   patch -d "$src" -p1 < "$repo/tools/vmconv/rocq-kernel.patch" ;;
 esac
 
