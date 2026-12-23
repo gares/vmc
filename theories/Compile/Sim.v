@@ -6485,6 +6485,58 @@ move=> Ewf Hnps Happ Hs1; case Etc: (is_tailcall cont) => [k|] Hm1.
   by apply: finish; [at_code|exact: Hvw|exact: Hsi3|exact: Hnps].
 Qed.
 
+(** The end of the code of an application to the arguments [ws] (at most
+    four, or a tail call) of the function [wa], given the run of the call. *)
+Lemma appn_post V cont v s s1 R wa ws cp :
+  code_val wa = Some cp -> pops_ok cont R -> ws <> [] ->
+  (forall extras ra e x rest, (extras <> [] -> is_fun v) ->
+     exists V2 w' s3, wle V V2 /\
+       star (entry wa wa (ws ++ extras) (frame ra e x ++ rest) (r_store R)) s3 /\
+       retrelW V2 extras v w' /\ done_retW V2 v w' extras ra e x rest s3) ->
+  star s s1 ->
+  (if is_tailcall cont is None then #|ws| <= 4 else True) ->
+  matchk (if is_tailcall cont is Some k then Kappterm #|ws| (k + #|ws|) :: discard_dead_code cont
+          else Kshort_apply #|ws| :: cont)
+    s1 (mkRegs (map SVal ws ++ r_sp R) wa (r_env R) (r_extra R) (r_store R)) ->
+  PostW V cont v s R.
+Proof.
+move=> Ewf Hnps Hne Happ Hs1; have Hn : 1 <= #|ws| by case: (ws) Hne => //= *; lia.
+case Etc: (is_tailcall cont) => [k|] Hle Hm1.
+- rw /PostW (is_tailcall_ret _ _ Etc) => extras ra e x rest Hfx [L [E1' [E2' E3']]].
+  have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl ltac:(by apply/Nat.leb_le; lia).
+  subst s1.
+  have [V2 [w' [s3 [HV2 [Hs3 [Hvw Hd3]]]]]] := Happ extras ra e x rest Hfx.
+  exists V2, w', s3; split => //; split => //.
+  apply: (star_trans _ _ _ _ _ Hs1).
+  apply: (star_step _ _ _ _ _ _ Hs3); last gsafe.
+  case Ews: #|ws| Hn Hd => [|n'] Hn Hd; first lia.
+  have -> : entry wa wa (ws ++ extras) (frame ra e x ++ rest) (r_store R) =
+            mkState cp (map SVal ws ++ map SVal extras ++ frame ra e x ++ rest) wa wa
+                    (r_extra R + n') (r_store R).
+    by rw /entry Ewf map_app -app_assoc length_app E3' Ews; congr mkState; lia.
+  have Hp : pop_vals (S n') (map SVal ws ++ r_sp R) = Some (ws, r_sp R) by rw -Ews pop_vals_map.
+  rw /at_pc /=; apply: SR_appterm Hd _ Hp _ _.
+  + lia.
+  + rw E1' (_ : k + S n' - S n' = k); first lia.
+    rw drop_app; first lia.
+    by rw -E2' skipn_all.
+  + by rw Ewf.
+- have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl
+    ltac:(by apply/andP; split; apply/Nat.leb_le; lia).
+  subst s1.
+  set p := (q + isize (emit_instr (Kshort_apply #|ws|)))%Z in Hd Hpl.
+  have [V2 [w' [s3 [HV2 [Hs3 [Hvw [Es3 Hsi3]]]]]]] :=
+    Happ [] (Cpos p) (r_env R) (r_extra R) (r_sp R) ltac:(done).
+  move: (st_store s3) Es3 Hsi3 => σ3 Es3 Hsi3; subst s3.
+  apply: (PostW_pre_regs V V2 _ _ _ (at_pc (Cpos p) (mkRegs (r_sp R) w' (r_env R) (r_extra R) σ3)) _
+            (mkRegs (r_sp R) w' (r_env R) (r_extra R) σ3) HV2) => //.
+    apply: (star_trans _ _ _ _ _ Hs1).
+    apply: (star_step _ _ _ _ _ _ Hs3); last gsafe.
+    rw /entry Ewf app_nil_r /at_pc.
+    by apply: SR_apply_short Hd _ Ewf; exact: (pop_vals_map ws _).
+  by apply: finish; [at_code|exact: Hvw|exact: Hsi3|exact: Hnps].
+Qed.
+
 (** The call of an accumulator on one argument. *)
 Lemma app1_accu V a wa w va cp :
   wle W V -> vrelW V (L.Vaccu a []) wa -> vrelW V va w -> code_val wa = Some cp ->
