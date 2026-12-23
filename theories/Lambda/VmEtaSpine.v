@@ -261,6 +261,9 @@ move=> HΓ + + H; elim: H => {c1 c2}.
 - (* projections *)
   move=> p c1 c2 _ IH /= Hc1 Hc2.
   have [Hc] := IH Hc1 Hc2; constructor; exact: convSpecηp_Proj.
+- (* polymorphic constants *)
+  move=> kn u1 u2 Hu _ _.
+  by constructor; apply: convηp_eta; apply: convη_spec; apply: cumul_Const.
 Qed.
 
 (** [inversion_Case], keeping the typing at the type the rule gives. *)
@@ -726,6 +729,20 @@ elim: Hsc T1 T2 => {c1 c2}.
     rw -is_open_term_closed /app_context length_app sprop_ctx_length.
     apply: (@closed_upwards (S (ind_npars mdecl))); first by rw closedn_subst_instance.
     lia.
+- (* polymorphic constants: the declared type in the two instances *)
+  move=> kn u1 u2 Hu T1 T2 H1 H2.
+  have [decl1 [wf1 Hd1 Hu1 Hc1]] := rmb_inversion_Const MB Σ (wfΣ := wfΣ) _ _ _ _ HPT H1.
+  have [decl2 [wf2 Hd2 Hu2 Hc2]] := rmb_inversion_Const MB Σ (wfΣ := wfΣ) _ _ _ _ HPT H2.
+  have ? := declared_constant_inj _ _ (declared_constant_to_gen (wfΣ := wfΣ) Hd1)
+    (declared_constant_to_gen (wfΣ := wfΣ) Hd2).
+  subst decl2.
+  have Ht1 : Σ ;;; Γ |-x tConst kn u1 : subst_instance u1 (cst_type decl1) by apply: typeg_Const; eauto.
+  have Ht2 : Σ ;;; Γ2 |-x tConst kn u2 : subst_instance u2 (cst_type decl1) by apply: typeg_Const; eauto.
+  exists (subst_instance u1 (cst_type decl1)), (subst_instance u2 (cst_type decl1)).
+  do 4 (split; first by constructor).
+  have [HΓ _ Ho1] := tcl _ _ _ Ht1; have [_ _ Ho2] := tcl _ _ _ Ht2.
+  apply: compare_conv => //; first exact: is_open_term_length Hl Ho2.
+  by apply: PCUICUnivSubstitutionConv.eq_term_upto_univ_subst_instance; tc.
 Qed.
 
 (** ** [em_frame_app] *)

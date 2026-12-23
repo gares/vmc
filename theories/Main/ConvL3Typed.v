@@ -355,6 +355,10 @@ clear Hr Hargs; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
   have [Hr' [_ Hsw]] := aready_switch_inv _ _ _ _ _ _ _ Ha.
   by apply: IH => //; constructor.
+- move: Hs'; case: (match args with [] => stk | _ :: _ => Zapp args :: stk end)
+    => [|[[|[] args0]|? ? ? ?|? ? ? ?|?] stk0] //= Hs'.
+  move=> H; inversion H as [|? ? Hz Hst]; subst.
+  clear H; case: stk0 Hz => [|v vs] Hz //=; constructor => // w Hw; apply: Hz; by right.
 - case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
   have [Hr' [_ [Hft Hfa]]] := aready_fix_inv _ _ _ _ _ _ _ Ha.
   by apply: IH => //; constructor.
