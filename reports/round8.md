@@ -1,6 +1,6 @@
 # VMC, round 8: the verified compiler writes its code in an array
 
-*2026-12-23. The verified bytecode compiler, extracted to OCaml, built the code as a linked list and reversed it. It now writes each word once, in order, in a mutable array. The Rocq code stays purely functional, and the proof that it is the compiler of the main theorem still holds. Branch `write-once-emitter`, on top of pull request #18.*
+*2026-12-23. The verified bytecode compiler, extracted to OCaml, built the code as a linked list and reversed it. It now writes each word once, in order, in a mutable array. The Rocq code stays purely functional, and the proof that it is the compiler of the main theorem still holds. Branch `write-once-emitter`, pull request #19, after #18.*
 
 ## Result
 
