@@ -285,9 +285,10 @@ code of the interpreter.
   proof by reflection, which compares <code>true</code> with
   <code>true</code> after a long computation, there is no difference: the
   time is in the interpreter. On larger terms, where comparing the two
-  values is the work, the verified test is between 4 and 5 times slower
-  than Rocq's, and uses the same peak memory. We are working on its
-  speed.
+  values is the work, the verified test takes about 1.3 times as long as
+  Rocq's, with the same peak memory. It used to be between 4 and 5 times
+  slower: most of the difference came from how OCaml compiled the
+  extracted code, and from reading the fields of a block as a list.
 </p>
 
 <h2 id="gaps">Gaps</h2>
