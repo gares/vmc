@@ -144,21 +144,25 @@ Inductive denote : value -> term -> Prop :=
 | den_uint i : denote (Vint i) (tInt i)
 (** Values created in the body of a universe-polymorphic constant: their
     environment ends with the instance [u] (Eval.v, [cur_inst]), and they
-    denote the term of their code instantiated by [u]. *)
+    denote the term of their code instantiated by [u]. The term is closed
+    by [σ]: its code never reads the instance slot of the environment. *)
 | den_clos_inst ρ u σ t n b :
     Forall2 denote ρ σ -> 0 < n -> lam_like Σ n t -> otr Σ (mkApps (lift0 n t) (rels n)) b ->
+    closedn #|σ| t ->
     denote (Vclos (ρ ++ [Vuinst u]) n b) (subst σ 0 (subst_instance (Instance.of_level_instance u) t))
 | den_prod_inst vd A ρ u σ n b na B0 :
     denote vd A -> Forall2 denote ρ σ -> 0 < n -> lam_like Σ (n - 1) B0 ->
-    otr Σ (mkApps (lift0 (n - 1) B0) (rels (n - 1))) b ->
+    otr Σ (mkApps (lift0 (n - 1) B0) (rels (n - 1))) b -> closedn (S #|σ|) B0 ->
     denote (Vblock 0 [vd; Vclos (ρ ++ [Vuinst u]) n b])
       (tProd na A (subst σ 1 (subst_instance (Instance.of_level_instance u) B0)))
 | den_fix_inst ρ u σ mfix defs i args ts :
     Forall2 denote ρ σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
+    closedn #|σ| (tFix mfix i) ->
     denote (Vfix (ρ ++ [Vuinst u]) defs i args)
       (mkApps (subst σ 0 (subst_instance (Instance.of_level_instance u) (tFix mfix i))) ts)
 | den_cofix_inst ρ u σ mfix defs i args ts :
     Forall2 denote ρ σ -> otr_cofix_defs Σ mfix defs -> Forall2 denote args ts ->
+    closedn #|σ| (tCoFix mfix i) ->
     denote (Vcofix (ρ ++ [Vuinst u]) defs i args)
       (mkApps (subst σ 0 (subst_instance (Instance.of_level_instance u) (tCoFix mfix i))) ts)
 (** The atoms applied to an instance ([Vmvalues.whd_accu] substitutes it
@@ -208,6 +212,7 @@ with denote_atom : atom -> term -> Prop :=
     is_assumption_context (pcontext p) -> otr Σ (preturn p) lt -> #|ns| = #|pcontext p| ->
     Forall2 (fun br lb => otr Σ (bbody br) lb) brs lbs ->
     lambda_of_branches (ind_ctors oib) brs (map Some lbs) = Some (cs, bs) ->
+    test_predicate_k (fun _ => true) closedn #|σ| p -> test_branches_k p closedn #|σ| brs ->
     denote_atom (Aswitch acc ci (ρ ++ [Vuinst u]) (mkLlam ns lt) (mk_lam_branches cs bs))
       (tCase ci (map_predicate_k id (subst σ) 0
                    (map_predicate (subst_instance (Instance.of_level_instance u))
@@ -217,7 +222,7 @@ with denote_atom : atom -> term -> Prop :=
             (map (map_branch (subst_instance (Instance.of_level_instance u)) id) brs)))
 | da_fix_inst acc tacc ρ u σ mfix defs i args ts d :
     denote acc tacc -> Forall2 denote ρ σ -> otr_defs Σ mfix defs -> Forall2 denote args ts ->
-    nth_error defs i = Some d -> #|args| = lf_rarg d ->
+    nth_error defs i = Some d -> #|args| = lf_rarg d -> closedn #|σ| (tFix mfix i) ->
     denote_atom (Afix acc (ρ ++ [Vuinst u]) defs i args)
       (mkApps (subst σ 0 (subst_instance (Instance.of_level_instance u) (tFix mfix i))) (ts ++ [tacc])).
 
