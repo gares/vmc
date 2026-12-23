@@ -5428,27 +5428,6 @@ have Hn : norm (entry wa wp (ws ++ extras) (frame ra e x ++ rest) σ)
 exact: (IHapp V HV wp ws extras ra e x rest wa σ _ (or_introl Hvr) Hf Hfx Hsi Hn).
 Qed.
 
-(* INTERFACE: to prove *)
-(** An application of a constant to a universe instance and arguments
-    ([compile_constant]): one APPLY of the constant to the instance and the
-    arguments. *)
-Lemma sim_app_const ρ f args vf vs v kn u :
-  const_head f = Some (kn, u) ->
-  eval_args_ok ρ args vs -> P_argsA ρ args vs -> eval_ok ρ f vf -> P_evalA ρ f vf ->
-  P_headA ρ f vf -> apply_ok vf vs v -> P_applyA vf vs v ->
-  P_evalA ρ (Lapp f args) v.
-Proof. Admitted.
-
-Lemma sim_app_gen ρ f args vf vs v :
-  eval_args_ok ρ args vs -> P_argsA ρ args vs -> eval_ok ρ f vf -> P_evalA ρ f vf ->
-  P_headA ρ f vf -> apply_ok vf vs v -> P_applyA vf vs v ->
-  P_evalA ρ (Lapp f args) v.
-Proof.
-move=> Ha IHa Hf IHf Hh Hp IHp; case Eh: (const_head f) => [[kn u]|].
-- exact: sim_app_const Eh Ha IHa Hf IHf Hh Hp IHp.
-- exact: sim_app Eh Ha IHa IHf Hp IHp.
-Qed.
-
 Lemma sim_int ρ tag : P_evalA ρ (Lint tag) (L.Vint (L.tag_int tag)).
 Proof.
 move=> V HV md r sz cont code st st' FV tt s R Hmd Hwf /= Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp _.
@@ -6742,6 +6721,94 @@ all: apply bind_inv in Hc as [cf [st3 [Ec Ea]]]; case: Ec => Ecf Est; subst cf s
   have [s1 [Hs1 Hm1]] := const_inst_prefix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Henv.2.2.2.2 Hok2 Ea Hpre Hi Hm;
   apply: (app1_post V cont _ s s1 R wa (inst_val u') _ Ewf Hnps Happ Hs1); by rw Etc.
 Qed.
+
+Lemma args_loop_shift2 {A} (comp : A -> nat -> bytecodes -> M bytecodes) base i l k0 st :
+  args_loop comp base (S (S i)) l k0 st = args_loop comp (base - 1) (S i) l k0 st.
+Proof.
+elim: l i k0 st => [|a l IH] i k0 st //=.
+rw (_ : base - S (S i) = base - 1 - S i); first lia.
+by rw /bind; case: (comp a _ _ _) => c' st'; rw IH.
+Qed.
+
+Lemma args_loop_shift {A} (comp : A -> nat -> bytecodes -> M bytecodes) base l k0 st :
+  args_loop comp base 1 l k0 st =
+  args_loop comp (base - 1) 0 l (if l is [] then k0 else Kpush :: k0) st.
+Proof.
+case: l => [|a l] //=; rw (_ : base - 1 = base - 1 - 0); first lia.
+rw !Nat.sub_0_r /bind; case: (comp a (base - 1) (Kpush :: k0) st) => c' st'.
+exact: args_loop_shift2.
+Qed.
+
+Lemma args_loop_map {A} (comp : A -> nat -> bytecodes -> M bytecodes) base i l k0 st :
+  args_loop (fun a sz cont => a sz cont) base i (map (fun a sz cont => comp a sz cont) l) k0 st =
+  args_loop comp base i l k0 st.
+Proof.
+elim: l i k0 st => [|a l IH] i k0 st //=.
+by rw /bind; case: (comp a _ _ _) => c' st'; rw IH.
+Qed.
+
+(** Evaluating the arguments, then the instance, then the constant, of
+    [compile_constant] with arguments. *)
+Lemma const_args_prefix V nu ρ args vs r d kn u u' K ci st1 st2 code st3 FV tt s R :
+  P_argsA ρ args vs -> wle W V -> eval_args_ok ρ args vs ->
+  mode_ok (Bound nu) ρ -> forallb (wf_lamM (Bound nu) #|ρ|) args -> args <> [] ->
+  compile_instance (gmode (Bound nu)) r u (d + #|args|) (Kpush :: Kgetglobal kn :: K) st1 = (ci, st2) ->
+  args_loop (compile_lam (gmode (Bound nu)) r) (d + (#|args| - 1)) 0 args (Kpush :: ci) st2 = (code, st3) ->
+  fv_ok st1 -> is_prefix (rev (fv_rev (cs_fv st3))) FV -> Funs (cs_funs st3) ->
+  cenv_ok r d tt -> matchk code s R -> env_relW V ρ r d FV R -> store_invW V (r_store R) ->
+  L.inst_eval (L.cur_inst ρ) u = Some u' ->
+  exists V' ws s' σ', wle V V' /\ star s s' /\ Forall2 (vrelW V') vs ws /\
+    #|ws| = #|args| /\ store_invW V' σ' /\
+    matchk K s' (mkRegs (map SVal (inst_val u' :: ws) ++ r_sp R) (ge_const_val ge kn) (r_env R)
+                  (r_extra R) σ').
+Proof.
+move=> IHargs HV Hargs Hmd Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi Hi.
+have [Hle2 Hok2] := mono_compile_instance _ _ _ _ _ _ _ _ Ec Hok1.
+have [Hle3 _] := mono_args_loop (compile_lam (gmode (Bound nu)) r) _ 0 args _
+  (fun a d c _ => compile_lam_mono _ r a d c) _ _ _ Ea Hok2.
+have Hlen := eval_args_ok_length _ _ _ Hargs.
+have Hn : 1 <= #|args| by case: (args) Hne => //= *; lia.
+have Ed : d + (#|args| - 1) - (0 + #|args| - 1) = d by lia.
+have [V1 [w [ws [s1 [HV1 [Hs1 [Hf1 [Hsi1 Hm1]]]]]]]] := IHargs V HV (Bound nu) r _ 0 _ code st2 st3 FV tt s R
+  Hmd Hwa Hne Ea Hok2 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi erefl isT.
+rw /= in Hm1.
+have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl.
+have Hlw : #|args| = #|map SVal (w :: ws)| by rw length_map Hlen (Forall2_length Hf1).
+have Henv1 := env_relW_mono _ _ _ _ _ _ _ HV1 Henv.
+set R2 := set_sp _ _ in Hm2.
+have Henv2 : env_relW V1 ρ r (d + #|args|) FV R2.
+  by rw Hlw; apply: (env_rel_push (W:=V1) _ _ _ _ R R2 (map SVal (w :: ws)) _ Hcenv erefl erefl (le_n _) Henv1).
+have [s3 [Hs3 Hm3]] := compile_instance_run _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Henv2.2.2.2.2 Hok1 Ec
+  (prefix_le _ _ _ Hle3 Hpre) Hi Hm2.
+have [s4 [Hs4 Hm4]] := advance _ _ _ _ _ _ _ _ _ Hm3 erefl erefl.
+have [s5 [Hs5 Hm5]] := advance _ _ _ _ _ _ _ _ _ Hm4 erefl erefl.
+exists V1, (w :: ws), s5, (st_store s1); split => //; split.
+  by apply: star_trans Hs1 (star_trans _ _ _ _ _ Hs2 (star_trans _ _ _ _ _ Hs3 (star_trans _ _ _ _ _ Hs4 Hs5))).
+split => //; split; first by rw Hlw length_map.
+by split => //; exact: Hm5.
+Qed.
+
+(* INTERFACE: to prove *)
+(** An application of a constant to a universe instance and arguments
+    ([compile_constant]): one APPLY of the constant to the instance and the
+    arguments. *)
+Lemma sim_app_const ρ f args vf vs v kn u :
+  const_head f = Some (kn, u) ->
+  eval_args_ok ρ args vs -> P_argsA ρ args vs -> eval_ok ρ f vf -> P_evalA ρ f vf ->
+  P_headA ρ f vf -> apply_ok vf vs v -> P_applyA vf vs v ->
+  P_evalA ρ (Lapp f args) v.
+Proof. Admitted.
+
+Lemma sim_app_gen ρ f args vf vs v :
+  eval_args_ok ρ args vs -> P_argsA ρ args vs -> eval_ok ρ f vf -> P_evalA ρ f vf ->
+  P_headA ρ f vf -> apply_ok vf vs v -> P_applyA vf vs v ->
+  P_evalA ρ (Lapp f args) v.
+Proof.
+move=> Ha IHa Hf IHf Hh Hp IHp; case Eh: (const_head f) => [[kn u]|].
+- exact: sim_app_const Eh Ha IHa Hf IHf Hh Hp IHp.
+- exact: sim_app Eh Ha IHa IHf Hp IHp.
+Qed.
+
 
 (* INTERFACE: to prove *)
 Lemma sim_const_accu_inst ρ kn u u' :
