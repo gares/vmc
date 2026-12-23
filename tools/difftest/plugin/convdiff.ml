@@ -328,22 +328,6 @@ let same_type env sigma t1 t2 =
   || (EConstr.isSort sigma (Reductionops.whd_all env sigma ty1)
       && EConstr.isSort sigma (Reductionops.whd_all env sigma ty2))
 
-(* A constant with a universe instance in the model's code. *)
-let rec has_poly_const (l : M.lambda) : bool =
-  let any = List.exists has_poly_const in
-  match l with
-  | M.Lconst (_, _ :: _) -> true
-  | M.Lrel _ | M.Lint _ | M.Lsort _ | M.Lind _ | M.Lval _ | M.Lconst _ | M.Luint _ -> false
-  | M.Llam (_, b) | M.Lproj (_, b) -> has_poly_const b
-  | M.Lapp (f, a) -> has_poly_const f || any a
-  | M.Lmakeblock (_, a) | M.Lprim (_, _, a) -> any a
-  | M.Lcase (_, pt, sc, brs) ->
-    has_poly_const pt || has_poly_const sc || any brs.M.constant_branches
-    || List.exists (fun (_, b) -> has_poly_const b) brs.M.nonconstant_branches
-  | M.Lprod (d, c) | M.Llet (_, d, c) -> has_poly_const d || has_poly_const c
-  | M.Lfix (_, defs) -> List.exists (fun d -> has_poly_const d.M.lf_type || has_poly_const d.M.lf_body) defs
-  | M.Lcofix (_, defs) -> List.exists (fun (t, b) -> has_poly_const t || has_poly_const b) defs
-
 (* ------------------------------------------------------------------------ *)
 (* Tests *)
 
@@ -390,13 +374,8 @@ let check pb name env sigma t1 t2 =
                fixed by PR #22811, mirrored by the model)"
       | _ ->
         show ();
-        let why = match model with
-          | NoAnswer _ when has_poly_const l1 || has_poly_const l2 ->
-            " (the code applies a constant to a universe instance, which ConvFun.eval_fun \
-             does not evaluate: its case [Lconst _ (_ :: _)] is [None])"
-          | _ -> "" in
-        Disagree (Printf.sprintf "Vconv: %s, model: %s, standard conversion: %s%s"
-                    (string_of_answer real) (string_of_answer model) (string_of_answer refc) why)
+        Disagree (Printf.sprintf "Vconv: %s, model: %s, standard conversion: %s"
+                    (string_of_answer real) (string_of_answer model) (string_of_answer refc))
     with
     | Outside what -> Skip what
     | Failure msg -> Disagree msg

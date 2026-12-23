@@ -345,11 +345,9 @@ integer cases): 66 `AGREE` for each problem, among them 4 ill-typed
 pairs of an integer and a constant constructor of the same immediate,
 which `Vconv` and the model both accept (equal immediates);
 `Int63CarryPairs.v` (28 pairs): 28 `AGREE` for each problem;
-`UnivPairs.v` (67 pairs): 2 `SKIP` (a polymorphic inductive type) and 65
-`DISAGREE` for each problem, all with no answer from the model:
-`ConvFun.eval_fun` does not evaluate a constant with a universe instance
-(its case `Lconst _ (_ :: _)` is `None`), so the run fails on this file
-until it does (per-file results in
+`UnivPairs.v` (67 pairs): 65 `AGREE` (CONV: 40 convertible, 25 not;
+CUMUL: 49, 16) and 2 `SKIP` (a polymorphic inductive type) for each
+problem (per-file results in
 [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md)).
 
 ### Word-level differential test of the conversion test (`scripts/conv3diff.sh`)

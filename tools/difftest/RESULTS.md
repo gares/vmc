@@ -327,9 +327,8 @@ Rocq's `Vconv` against the executable conversion model (`ConvFun.v`), on
 the switch's Rocq 9.3.1 (2026-12-21). Every pair `t1 with t2` is tested for
 both conversion problems: CONV (`Vconv.vm_conv_gen CONV` against the model
 with `Conv`) and CUMUL (`t1 <= t2`: `Vconv.vm_conv_gen CUMUL` against the
-model with `Cumul`). **Verdict: 0 DISAGREE outside `UnivPairs.v`**, for
-both problems; `UnivPairs.v` (2026-12-23): 65 DISAGREE for each problem
-(below).
+model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems
+(`UnivPairs.v`: 2026-12-23).
 
 CONV:
 
@@ -344,8 +343,8 @@ CONV:
 | `CoFixPairs.v` | 53 | 52 (30, 22; 3) | 0 | 1 | **0** |
 | `Int63Pairs.v` | 66 | 66 (51, 15; 5) | 0 | 0 | **0** |
 | `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
-| `UnivPairs.v` | 67 | 0 | 0 | 2 | **65** |
-| **Total** | **549** | **480** (257, 223; 15) | **1** | **3** | **65** |
+| `UnivPairs.v` | 67 | 65 (40, 25; 2) | 0 | 2 | **0** |
+| **Total** | **549** | **545** (297, 248; 17) | **1** | **3** | **0** |
 
 CUMUL:
 
@@ -360,18 +359,23 @@ CUMUL:
 | `CoFixPairs.v` | 53 | 52 (31, 21; 3) | 0 | 1 | **0** |
 | `Int63Pairs.v` | 66 | 66 (53, 13; 5) | 0 | 0 | **0** |
 | `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
-| `UnivPairs.v` | 67 | 0 | 0 | 2 | **65** |
-| **Total** | **549** | **480** (287, 193; 15) | **1** | **3** | **65** |
+| `UnivPairs.v` | 67 | 65 (49, 16; 2) | 0 | 2 | **0** |
+| **Total** | **549** | **545** (336, 209; 17) | **1** | **3** | **0** |
 
 - `UnivPairs.v` (2026-12-23): polymorphic axioms at equal, different and
   constrained-equal universes, sorts produced in polymorphic bodies,
   cumulativity on them, polymorphic constants unfolding to equal values.
-  Every pair but the two on a polymorphic inductive type (SKIP) is a
-  DISAGREE: the model gives no answer, because `ConvFun.eval_fun` does not
-  evaluate a constant with a universe instance (its case
-  `Lconst _ (_ :: _)` is `None`, theories/Lambda/ConvFun.v), while
-  `Eval.v` has the rules `eval_const_inst` and `eval_const_accu_inst`.
-  Vconv and the standard conversion agree on every pair.
+  CONV: 65 AGREE (40 convertible, 25 not), CUMUL: 65 AGREE (49, 16),
+  2 SKIP (a polymorphic inductive type) for each. Flagged: `sort_under_diff`
+  and `unfold_head_inst` (the two terms do not have the same type). The
+  pairs exercise the comparison of instances (`inst_cmpb`: `pax@{Set}`
+  against `pax@{g}` is not convertible, `pax@{g}` against `pax@{h}` is,
+  under `h = g`) and the instantiation of the sort accumulators of
+  polymorphic bodies (`ptype@{g}` against `Type@{h}`). Before
+  `ConvFun.eval_fun` evaluated constants with a universe instance (the
+  rules `eval_const_inst` and `eval_const_accu_inst` of `Eval.v`), the
+  model gave no answer on the 65 pairs. Vconv and the standard conversion
+  agree on every pair.
 
 - `Int63CarryPairs.v` (2026-12-20): the ten other operations (carries,
   pairs, one or three arguments); 28 pairs, CONV and CUMUL: 28 AGREE (24
