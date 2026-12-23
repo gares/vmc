@@ -1580,7 +1580,7 @@ apply: wrong_all_mut.
   move: Hden => /= Hden.
   inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | |  | | | | | | |]; subst; try inst_absurd.
   have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs) _ _ d Hρ Hb
-    ltac:(by rw length_map) Hvs HD Hd.
+    ltac:(by rw length_map) Hvs (fun i Hi => ltac:(by move: (HD i Hi); rw /vdead cur_inst_ren)) Hd.
   rw -map_rev_app in Hρ'.
   rw -EM in Hwt.
   apply: IH _ _ HM Hρ' Hwt _ _ _.
@@ -1598,7 +1598,7 @@ apply: wrong_all_mut.
   move: Hden => /= Hden.
   inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | |  | | | | | | |]; subst; try inst_absurd.
   have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs1) _ _ d Hρ Hb
-    ltac:(by rw length_map) Hvs1 HD Hd.
+    ltac:(by rw length_map) Hvs1 (fun i Hi => ltac:(by move: (HD i Hi); rw /vdead cur_inst_ren)) Hd.
   rw -map_rev_app in Hρ'.
   move: Hwt; rw mkApps_app => Hwt.
   have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
@@ -1621,7 +1621,7 @@ apply: wrong_all_mut.
   move: Hden => /= Hden.
   inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | |  | | | | | | |]; subst; try inst_absurd.
   have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ (map Rv vs1) _ _ d Hρ Hb
-    ltac:(by rw length_map) Hvs1 HD Hd.
+    ltac:(by rw length_map) Hvs1 (fun i Hi => ltac:(by move: (HD i Hi); rw /vdead cur_inst_ren)) Hd.
   rw -map_rev_app in Hρ'.
   move: Hwt; rw mkApps_app => Hwt.
   have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
