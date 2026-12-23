@@ -6658,9 +6658,6 @@ Lemma sim_ind_inst ρ ind u u' :
   u <> [] -> P_evalA ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u']).
 Proof. by move=> Hu W' HW md r sz cont code st st' FV tt s R Hmd /= /Nat.eqb_spec /length_zero_iff_nil. Qed.
 
-(* INTERFACE: to prove *)
-(** A constant applied to a universe instance ([compile_constant] with no
-    argument). *)
 Lemma inst_eval_length ι u u' : L.inst_eval ι u = Some u' -> #|u'| = #|u|.
 Proof.
 case: ι => [ι|[<-] //] /=; elim: u u' => [|l u IH] u' /=; first by case=> <-.
@@ -6668,6 +6665,8 @@ case: L.subst_level => // l'; case E: map_option_out => [lr|] //= [<-] /=.
 by rw (IH _ E).
 Qed.
 
+(** A constant applied to a universe instance ([compile_constant] with no
+    argument). *)
 Lemma sim_const_inst ρ kn u mask b u' v :
   const_slots -> u <> [] -> G kn = Some (BCdefined_poly #|u| mask b) ->
   L.inst_eval (L.cur_inst ρ) u = Some u' ->
@@ -6892,8 +6891,48 @@ case Etc: (is_tailcall cont) => [k|] Hc.
               (Hcall V1 (wle_trans _ _ _ HV HV1) ws Hf1 σ1 Hsi1) Hs1); first by rw Etc /= Hlw; lia.
     by rw Etc /= Hlw -Ewa; exact: Hm1.
   + (* long application: PUSH_RETADDR ... APPLY *)
-    admit.
-Admitted.
+    apply bind_inv in Hc as [[lbl cont1] [st2 [El Hc]]]; cbv beta iota zeta in Hc.
+    apply bind_inv in Hc as [cf [st3 [Ec Hc]]]; case: Ec => Ecf Est; subst cf st3.
+    apply bind_inv in Hc as [ca [st4 [Ea Hc]]]; move: Hc => [Ecode Est]; subst code st4.
+    have [_ Hok2] := mono_label_code _ _ _ _ El Hok1'.
+    have [q [Eq [Hd Hpl]]] := matchk_dec _ _ _ _ _ Hm erefl erefl erefl.
+    subst s.
+    set p := (q + isize (emit_instr (Kpush_retaddr lbl)))%Z in Hd Hpl.
+    set R' := mkRegs (frame (Cpos (lpos lbl)) (r_env R) (r_extra R) ++ r_sp R) (r_accu R)
+                     (r_env R) 0 (r_store R).
+    have Hcenv' : cenv_ok r (sz + 3) 0.
+      by apply: cenv_ok_le (cenv_ok_push _ _ _ 3 Hcenv); lia.
+    have Henv' : env_relW V ρ r (sz + 3) FV R'.
+      exact: (env_rel_push (W:=V) _ _ _ _ R R' (frame (Cpos (lpos lbl)) (r_env R) (r_extra R)) _ Hcenv
+               erefl erefl (Nat.le_0_l _) Henv).
+    have [ci [st5 [Eci Ea']]] := const_code_split (Bound nu0) r u args (sz + 3) _ st2 ca st' Hne Ea.
+    have [V1 [ws [s1 [σ1 [HV1 [Hs1 [Hf1 [Hlw [Hsi1 Hm1]]]]]]]]] :=
+      const_args_prefix V nu0 ρ args vs r (sz + 3) kn u u' _ ci st2 st5 ca st' FV 0 _ R'
+        IHargs HV Hargs Hmd Hwa Hne Eci Ea' Hok2 Hpre Hfuns Hcenv' (code_at _ _ R' Hpl ltac:(pend))
+        Henv' Hsi Hi.
+    rw Ewa in Hm1.
+    have [q1 [Eq1 [Hd1 Hpl1]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl erefl.
+    subst s1.
+    have [V2 [w [s3 [HV2 [Hs3 [Hvw [Es3 Hsi3]]]]]]] :=
+      Hcall V1 (wle_trans _ _ _ HV HV1) ws Hf1 σ1 Hsi1 [] (Cpos (lpos lbl)) (r_env R) (r_extra R)
+        (r_sp R) ltac:(done).
+    move: (st_store s3) Es3 Hsi3 => σ3 Es3 Hsi3; subst s3.
+    apply: (PostW_pre_regs V V2 _ _ _
+              (at_pc (Cpos (lpos lbl)) (mkRegs (r_sp R) w (r_env R) (r_extra R) σ3)) _
+              (mkRegs (r_sp R) w (r_env R) (r_extra R) σ3) (wle_trans _ _ _ HV1 HV2)) => //.
+      apply: star_step; [by apply: SR_push_retaddr Hd| |gsafe].
+      apply: (star_trans _ _ _ _ _ Hs1).
+      apply: (star_step _ _ _ _ _ _ Hs3); last gsafe.
+      rw /entry Ewf app_nil_r /at_pc /= ?Nat.sub_0_r Hlw.
+      exact: SR_apply Hd1 Ewf.
+    apply: finish; [|exact: Hvw|exact: Hsi3|exact: Hnps].
+    apply: matchk_at.
+    move: Hpl1; case: (label_code_sfx _ _ _ _ _ El) => [->|[-> [c' Ec']]].
+    * by rw emit_code_step /= => -[<-].
+    * move=> Hp; have := Hp; rw {1}Ec' emit_code_step /= => -[El' _].
+      by rw El'.
+    * by have := (npops_sp _ _ _ _ _ _ Henv Hnp).2; rw /rpend /=; lia.
+Qed.
 
 Lemma sim_app_gen ρ f args vf vs v :
   const_slots -> eval_args_ok ρ args vs -> P_argsA ρ args vs -> eval_ok ρ f vf -> P_evalA ρ f vf ->
@@ -6906,7 +6945,6 @@ move=> Hcs Ha IHa Hf IHf Hh Hp IHp; case Eh: (const_head f) => [[kn u]|].
 Qed.
 
 
-(* INTERFACE: to prove *)
 Lemma sim_const_accu_inst ρ kn u u' :
   const_slots -> u <> [] -> G kn = Some BCconstant -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
   P_evalA ρ (Lconst kn u) (L.Vaccu (L.Aconst kn) [L.Vuinst u']).
