@@ -2926,36 +2926,49 @@ Qed.
 (** A cofixpoint value applied to [ts] in a well-typed application: its
     body abstracts at least as many arguments as the value and [ts]
     have. *)
-(* INTERFACE: to prove *)
-Lemma cofix_den_app_le_inst Γ ρ defs i args t ts :
-  has_inst (Vcofix ρ defs i args) ->
-  denote Σ (Vcofix ρ defs i args) t -> welltyped_x Σ Γ (mkApps t ts) ->
-  exists ty bd, nth_error defs i = Some (ty, bd) /\
-    #|args| + #|ts| <= #|(decompose_Llam bd).1|.
-Proof. Admitted.
-
 Lemma cofix_den_app_le Γ ρ defs i args t ts :
   denote Σ (Vcofix ρ defs i args) t -> welltyped_x Σ Γ (mkApps t ts) ->
   exists ty bd, nth_error defs i = Some (ty, bd) /\
     #|args| + #|ts| <= #|(decompose_Llam bd).1|.
 Proof.
+have Hia (U : Instance.t) x : is_ind_app (subst_instance U x) = is_ind_app x.
+  by elim: x => //= f IHf.
+have Hpi (U : Instance.t) x : prod_ind (subst_instance U x) = prod_ind x.
+  by elim: x => //= *; rw ?Hia.
+have Hpa (U : Instance.t) x : prod_arity (subst_instance U x) = prod_arity x.
+  by elim: x => //= *; congr S.
 move=> Hden.
-inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | | | | | |]; subst;
-  last by apply: (cofix_den_app_le_inst Γ) Hden; rw /= cur_inst_snoc.
-rw -mkApps_app subst_tCoFix => -[T HT].
-have [[Th HTh] _] := welltyped_mkApps_inv Σ wfΣ Γ HPT _ _ (iswelltyped_x HT).
-have [decl [_ Hn _ _ _ _]] := rmb_inversion_CoFix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HTh.
-move: Hn; rw /msub nth_error_map; case Hdd: (nth_error mfix i) => [dd|] //= _.
-have [[ty bd] [Hnd [_ [Hbd /andP [Hpi _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
-have [ns [x [/= Ebd [Hns _]]]] := Hbd.
-exists ty, bd; split => //.
-have Hn' : nth_error (msub σ0 mfix) i = Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd).
-  by rw /msub nth_error_map Hdd.
-have := cofix_args_le _ _ _ _ _ _ Hn' (prod_ind_subst σ0 _ Hpi) HT.
-have Hns' : #|ns| <= #|(decompose_Llam bd).1|.
-{ rw Ebd; move: Ebd Hns => _ _; case: ns => [|a ns] /=; first lia.
-  by case: x => * /=; rw ?length_app /=; lia. }
-by rw /= prod_arity_subst // -Hns length_app -(Forall2_length Hargs); lia.
+inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | |
+                   ? u σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs Hcl| | | |]; subst.
+all: rw -mkApps_app; try change (subst_instance _ (tCoFix mfix i)) with (tCoFix (minst (Some u) mfix) i).
+all: rw subst_tCoFix => -[T HT].
+all: have [[Th HTh] _] := welltyped_mkApps_inv Σ wfΣ Γ HPT _ _ (iswelltyped_x HT).
+all: have [decl [_ Hn _ _ _ _]] := rmb_inversion_CoFix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HTh.
+all: move: Hn; rw /msub ?/minst nth_error_map ?nth_error_map; case Hdd: (nth_error mfix i) => [dd|] //= _.
+- have [[ty bd] [Hnd [_ [Hbd /andP [Hpi0 _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
+  have [ns [x [/= Ebd [Hns _]]]] := Hbd.
+  exists ty, bd; split => //.
+  have Hn' : nth_error (msub σ0 mfix) i = Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd).
+    by rw /msub nth_error_map Hdd.
+  have := cofix_args_le _ _ _ _ _ _ Hn' (prod_ind_subst σ0 _ Hpi0) HT.
+  have Hns' : #|ns| <= #|(decompose_Llam bd).1|.
+  { rw Ebd; move: Ebd Hns => _ _; case: ns => [|a ns] /=; first lia.
+    by case: x => * /=; rw ?length_app /=; lia. }
+  by rw /= prod_arity_subst // -Hns length_app -(Forall2_length Hargs); lia.
+- have [[ty bd] [Hnd [_ [Hbd /andP [Hpi0 _]]]]] := Forall2_nth_error_Some _ _ H0 Hdd.
+  have [ns [x [/= Ebd [Hns _]]]] := Hbd.
+  exists ty, bd; split => //.
+  set U := Instance.of_level_instance u.
+  set m := minst (Some u) mfix.
+  set dd' := map_def (subst_instance U) (subst_instance U) dd.
+  have Hn' : nth_error (msub σ m) i = Some (map_def (subst σ 0) (subst σ (#|m| + 0)) dd').
+    by rw /msub /m /= !nth_error_map Hdd.
+  have Hpi1 : prod_ind (dtype dd') by rw /= Hpi.
+  have := cofix_args_le _ _ _ _ _ _ Hn' (prod_ind_subst σ _ Hpi1) HT.
+  have Hns' : #|ns| <= #|(decompose_Llam bd).1|.
+  { rw Ebd; move: Ebd Hns => _ _; case: ns => [|a ns] /=; first lia.
+    by case: x => * /=; rw ?length_app /=; lia. }
+  by rw /= prod_arity_subst // Hpa -Hns length_app -(Forall2_length H1); lia.
 Qed.
 
 (** A cofixpoint that has all its arguments, applied to one more, is ill
