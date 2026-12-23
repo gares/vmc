@@ -1365,10 +1365,11 @@ by exists vf, vs.
 Qed.
 
 Lemma back_app n ρ f args :
+  const_head f = None ->
   (forall m, n = S m -> forall f vs, B_apply m f vs) ->
   B_eval n ρ f -> B_args n ρ args -> B_eval n ρ (Lapp f args).
 Proof.
-move=> IHapp IHf IHargs Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm
+move=> Hch IHapp IHf IHargs Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm
   Henv Hsi Hnp _ Hsh Hfin.
 have Hnargs : ~ wrong_args sl ρ args by move=> H; apply: Hnw; apply: w_app_args.
 have Hnf : ~ wrong sl ρ f by move=> H; apply: Hnw; apply: w_app_f.
@@ -1377,7 +1378,7 @@ have Hne : args <> [] by move=> E; rw E /= in Hn; lia.
 have Hvne : forall vs, eval_args_sl sl ρ args vs -> vs <> [].
   move=> vs /eval_args_sl_length Hl E; subst vs; apply: Hne.
   by apply/length_zero_iff_nil.
-rw compile_lam_app in Hc; first exact: const_head_wf Hwf.
+rw compile_lam_app in Hc; first exact: Hch.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
 have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
 move: Hc; rw /comp_app (_ : (#|args| =? 0) = false); first by apply/Nat.eqb_neq; lia.
@@ -2097,6 +2098,21 @@ elim=> [|l ls0 Hl _ IH] ρ.
 - exact: back_args_cons (Hl ρ) (IH ρ).
 Qed.
 
+(* INTERFACE: to prove *)
+(** A constant applied to a universe instance and arguments
+    ([compile_constant]). *)
+Lemma back_app_const n ρ f args kn u :
+  const_head f = Some (kn, u) ->
+  (forall m, n = S m -> forall f vs, B_apply m f vs) ->
+  B_args n ρ args -> B_eval n ρ (Lapp f args).
+Proof. Admitted.
+
+(* INTERFACE: to prove *)
+(** A constant applied to a universe instance. *)
+Lemma back_const_inst n ρ kn u :
+  u <> [] -> (forall m, n = S m -> forall f vs, B_apply m f vs) -> B_eval n ρ (Lconst kn u).
+Proof. Admitted.
+
 Lemma back_eval n :
   (forall m, n = S m -> forall f vs, B_apply m f vs) -> (forall v, B_force n v) ->
   forall t ρ, B_eval n ρ t.
@@ -2110,7 +2126,9 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
     by case E: (nth_error ρ k) => [v|]; [exists v|move/nth_error_None: E; lia].
   by exists v; apply: sl_rel.
 - by move=> *; eexists; apply: sl_lam.
-- exact: back_app n ρ f args Hb (IHf ρ) (back_args_of _ _ IHargs ρ).
+- case Eh: (const_head f) => [[kn u]|].
+    exact: back_app_const n ρ f args kn u Eh Hb (back_args_of _ _ IHargs ρ).
+  exact: back_app n ρ f args Eh Hb (IHf ρ) (back_args_of _ _ IHargs ρ).
 - by move=> *; eexists; apply: sl_int.
 - move=> Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
     Hfin.
@@ -2123,7 +2141,10 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   + move=> t b Hb'; move: IHc => /Forall_forall; apply; exact: nth_error_In Hb'.
   + by move=> t ids b Hb'; move: IHb => /Forall_forall /(_ _ (nth_error_In _ _ Hb')).
 - move=> _ W1 md r sz cont code st st' FV tt s R _ Hmd Hs *.
-  by eexists; apply: sl_sort; apply: L.closedu_is_closed_sort.
+  case Hs0: (Universes.closedu_sort 0 s0).
+    by eexists; apply: sl_sort; apply: L.closedu_is_closed_sort.
+  destruct md as [|nu]; first by move: Hs; rw /= Hs0.
+  by case: Hmd => ι [Ei _]; eexists; apply: sl_sort_inst Ei Hs0.
 - move=> _ W1 md r sz cont code st st' FV tt s R _ Hmd /Nat.eqb_spec /length_zero_iff_nil -> *.
   by eexists; apply: sl_inductive.
 - (* a product: the code of a block of the domain and the codomain *)
@@ -2152,7 +2173,9 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   by move=> *; eexists; apply: sl_cofix.
 - (* a constant: its global data slot (GETGLOBAL); a defined constant
      evaluates by the linking hypothesis *)
-  move=> Hnw W1 md r sz cont code st st' FV tt s R _ Hmd /Nat.eqb_spec /length_zero_iff_nil ? *; subst uC.
+  case: uC => [|l u]; last first.
+    by apply: back_const_inst Hb.
+  move=> Hnw W1 md r sz cont code st st' FV tt s R _ Hmd _ *.
   case Eg: (G kn) => [[m b|kn'||nu m b]|].
   + have [v [Hv _]] := (Hcs kn).1 _ _ Eg.
     by exists v; apply: sl_const Eg Hv.

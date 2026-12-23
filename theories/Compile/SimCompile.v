@@ -87,7 +87,10 @@ Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
          reads back from the annotation of a stuck match; the check bounds
          the larger operand [ar + 1] *)
       forallb (fun '(ids, _) => (Z.of_nat (S #|ids|) <? 2 ^ 31)%Z) (nonconstant_branches brs)
-  | Lsort s => Universes.closedu_sort 0 s
+  (* in the body of a polymorphic constant ([Bound nu]), the universe
+     variables of a sort or of the instance of a constant are those of the
+     constant *)
+  | Lsort s => Universes.closedu_sort (if md is Bound nu then nu else 0) s
   | Lind _ u => #|u| =? 0
   | Lprod d c => wf_lamM md n d && wf_lamM md n c
   | Llet _ d b => wf_lamM md n d && wf_lamM md (S n) b
@@ -112,7 +115,7 @@ Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
   | Lcofix init defs =>
       (init <? #|defs|) &&
       forallb (fun '(ty, bd) => wf_lamM md n ty && wf_lamM md (#|defs| + n) bd) defs
-  | Lconst _ u => #|u| =? 0
+  | Lconst _ u => if md is Bound nu then Universes.closedu_level_instance nu u else #|u| =? 0
   | Luint _ => true
   (* [CHECK<OP>INT63] takes its arguments in [accu] and [sp[0]]: the
      translation applies the operation to exactly its arity
@@ -134,7 +137,7 @@ Qed.
 (** A linked body that the proofs cover: a closed monomorphic body. *)
 Definition link_ok (kb : kername * uinstance * lambda) : Prop := kb.1.2 = Global /\ wf_lam 0 kb.2.
 
-Lemma const_head_wf {md} n f : wf_lamM md n f -> const_head f = None.
+Lemma const_head_wf n f : wf_lam n f -> const_head f = None.
 Proof. by case: f => //= kn [|l u]. Qed.
 
 Lemma closed_sort_wf md s : Universes.closedu_sort 0 s -> closed_sort md s = true.
@@ -1222,8 +1225,18 @@ elim/lambda_ind_decompose: t r sz cont st code st'.
 Qed.
 
 (** Free variables of a function body are in its scope. *)
-Definition fv_in (B : nat) (d : fv_elem) : Prop :=
-  match d with FVrel j => 1 <= j <= B | FVuniv => False end.
+(** A free variable in scope: a variable in [1, B], or the current
+    instance when [U] holds. *)
+Definition fv_in (U : bool) (B : nat) (d : fv_elem) : Prop :=
+  match d with FVrel j => 1 <= j <= B | FVuniv => U end.
+
+(** Code compiled in [Bound] mode may take the current instance as a free
+    variable, except at the top level of a polymorphic body, where it is
+    a stack slot. *)
+Definition isB (md : uinstance) : bool := if md is Bound _ then true else false.
+
+Definition univ_ok (md : uinstance) (r : comp_env) (U : bool) : bool :=
+  if md is Bound _ then toplevel_univs r || U else true.
 
 (** Computations that keep, or preserve a property of, the free variables. *)
 Definition keep_fv {A} (m : M A) : Prop :=
@@ -1327,13 +1340,13 @@ move=> Hm Hf st b st' /(bind_inv m f) [a [st1 [E1 E2]]] H.
 exact: Hf _ _ _ E1 _ _ _ E2 (Hm _ _ _ E1 H).
 Qed.
 
-Definition Pfv (B : nat) (e : vm_env) : Prop := Forall (fv_in B) (fv_rev e).
+Definition Pfv (U : bool) (B : nat) (e : vm_env) : Prop := Forall (fv_in U B) (fv_rev e).
 
 (** The variables of a function body are numbered: the stack variables
     ([nb_stack]), then the functions of its block of fixpoints
     ([pos_rec]), then its free variables, in [1, B]. *)
-Lemma pos_rel_pres i r sz B :
-  1 <= i <= nb_stack r + (#|pos_rec r| + B) -> pres (Pfv B) (pos_rel i r sz).
+Lemma pos_rel_pres i r sz U B :
+  1 <= i <= nb_stack r + (#|pos_rec r| + B) -> pres (Pfv U B) (pos_rel i r sz).
 Proof.
 move=> Hi st a st'; rw /pos_rel; case: (Nat.leb_spec i (nb_stack r)) => Hle.
   by move=> [_ <-].
@@ -1343,18 +1356,31 @@ rw /bind /get_fv /=; case: find_at => [p [_ <-]|[_ <-]] // H.
 by constructor => //=; lia.
 Qed.
 
-Lemma compile_fv_pres r l sz cont B :
-  Forall (fv_in (nb_stack r + (#|pos_rec r| + B))) l -> pres (Pfv B) (compile_fv r l sz cont).
+Lemma pos_instance_pres r sz U B : toplevel_univs r || U -> pres (Pfv U B) (pos_instance r sz).
 Proof.
-elim: l sz cont => [|[i|] [|fv l] IH] sz cont /=; first by move=> _; apply: pres_keep; exact: keep_ret.
-all: try by move=> /Forall_cons_iff [[] _].
-- move=> /Forall_cons_iff [Hi _].
-  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+move=> HU st a st'; rw /pos_instance; case Et: toplevel_univs; first by move=> [_ <-].
+rw Et /= in HU; rw /bind /get_fv /=; case: find_at => [p [_ <-]|[_ <-]] // H.
+by constructor.
+Qed.
+
+Lemma compile_fv_pres r l sz cont U U' B :
+  Forall (fv_in U' (nb_stack r + (#|pos_rec r| + B))) l -> (U' -> toplevel_univs r || U) ->
+  pres (Pfv U B) (compile_fv r l sz cont).
+Proof.
+move=> Hl HU; elim: l sz cont Hl => [|[i|] [|fv l] IH] sz cont /=;
+  first by move=> _; apply: pres_keep; exact: keep_ret.
+all: move=> /Forall_cons_iff [Hi Hl].
+- apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   rw /compile_fv_elem; apply: pres_bind => [|k]; first exact: pos_rel_pres.
   by apply: pres_keep; exact: keep_ret.
-- move=> /Forall_cons_iff [Hi Hl].
-  apply: pres_bind => [|c]; first exact: IH.
+- apply: pres_bind => [|c]; first exact: IH.
   rw /compile_fv_elem; apply: pres_bind => [|k]; first exact: pos_rel_pres.
+  by apply: pres_keep; exact: keep_ret.
+- apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  rw /compile_fv_elem; apply: pres_bind => [|k]; first by apply: pos_instance_pres; exact: HU.
+  by apply: pres_keep; exact: keep_ret.
+- apply: pres_bind => [|c]; first exact: IH.
+  rw /compile_fv_elem; apply: pres_bind => [|k]; first by apply: pos_instance_pres; exact: HU.
   by apply: pres_keep; exact: keep_ret.
 Qed.
 
@@ -1451,32 +1477,91 @@ apply: pres_bind => [|lbls]; last by apply: pres_keep; exact: keep_ret.
 by apply: IH => d Hd; apply: H; right.
 Qed.
 
-(** The free variables of compiled code are in scope (the table is
-    extended with variables in [1, B]). *)
-Lemma compile_lam_pres {md} r t sz cont B :
-  wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> pres (Pfv B) (compile_lam env r t sz cont).
+Lemma pres_comp_app Q {A B'} (cf : A -> nat -> bytecodes -> M bytecodes)
+    (ca : B' -> nat -> bytecodes -> M bytecodes) f args sz cont :
+  (forall d c, pres Q (cf f d c)) -> (forall a d c, In a args -> pres Q (ca a d c)) ->
+  pres Q (comp_app cf ca f args sz cont).
 Proof.
-elim/lambda_ind_decompose: t r sz cont B.
-- move=> n r sz cont B /= /Nat.ltb_lt Hn.
+move=> Hf Ha; rw /comp_app; case: Nat.eqb; first exact: Hf.
+case: is_tailcall => [k|].
+  apply: pres_bind => [|c]; first exact: Hf.
+  by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
+case: Nat.leb.
+  apply: pres_bind => [|c]; first exact: Hf.
+  by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
+apply: pres_bind => [|[lbl cont1]]; first by apply: pres_keep; exact: keep_label_code.
+apply: pres_bind => [|c]; first exact: Hf.
+apply: pres_bind => [|c']; last by apply: pres_keep; exact: keep_ret.
+by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
+Qed.
+
+Lemma pres_compile_instance r u sz cont U B :
+  toplevel_univs r || U -> pres (Pfv U B) (compile_instance env r u sz cont).
+Proof.
+move=> HU; rw /compile_instance.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+case: is_toplevel_inst; last case: is_closed_inst.
+- apply: pres_bind => [|k]; first exact: pos_instance_pres.
+  by apply: pres_keep; exact: keep_ret.
+- by rw /compile_structured_constant; apply: pres_keep; keep_tac.
+- apply: pres_bind => [|k]; first exact: pos_instance_pres.
+  by apply: pres_keep; exact: keep_ret.
+Qed.
+
+Lemma pres_compile_constant r kn u args sz cont U B :
+  toplevel_univs r || U -> (forall a d c, In a args -> pres (Pfv U B) (a d c)) ->
+  pres (Pfv U B) (compile_constant env r kn u args sz cont).
+Proof.
+move=> HU Ha; rw /compile_constant.
+apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+apply: pres_comp_app => [d c|a d c /= [<-|Hin]]; first by apply: pres_keep; exact: keep_ret.
+- exact: pres_compile_instance.
+- exact: Ha.
+Qed.
+
+Lemma const_head_some f kn u : const_head f = Some (kn, u) -> f = Lconst kn u /\ u <> [].
+Proof. by case: f => //= kn' [|l u'] // [<- <-]. Qed.
+
+(** The free variables of compiled code are in scope (the table is
+    extended with variables in [1, B], and with the current instance
+    when [U] allows it, [univ_ok]). *)
+Lemma compile_lam_pres {md} r t sz cont U B :
+  wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> univ_ok md r U ->
+  pres (Pfv U B) (compile_lam env r t sz cont).
+Proof.
+have HUf : forall n, univ_ok md (comp_env_fun n) (isB md) by destruct md.
+have HUx : forall n m, univ_ok md (comp_env_fix n m) (isB md) by destruct md.
+have HUt : univ_ok md comp_env_fix_type (isB md) by destruct md.
+have HUc : forall n m, univ_ok md (comp_env_cofix n m) (isB md) by destruct md.
+have HUct : forall n, univ_ok md (comp_env_cofix_type n) (isB md) by destruct md.
+have HUo : forall r U, univ_ok md r U -> isB md -> toplevel_univs r || U.
+  by move=> r0 U0; destruct md.
+elim/lambda_ind_decompose: t r sz cont U B.
+- move=> n r sz cont U B /= /Nat.ltb_lt Hn _.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|k]; first by apply: pos_rel_pres; lia.
   by apply: pres_keep; exact: keep_ret.
-- move=> ids b IH r sz cont B /= /andP [_ Hwf].
+- move=> ids b IH r sz cont U B /= /andP [_ Hwf] HU.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|lbl]; first by apply: pres_keep; exact: keep_new_label.
   apply: pres_bind_inv => [|st0 [[cf fv] mx] st1 Ein]; first by apply: pres_keep; exact: keep_in_new_function.
   have [s0 [s1 [Em [E0 E1]]]] := in_new_function_inv _ _ _ _ _ _ Ein.
-  have Hfv : Pfv (nb_stack r + (#|pos_rec r| + B)) fv.
+  have Hfv : Pfv (isB md) (nb_stack r + (#|pos_rec r| + B)) fv.
     rw -E1; apply: (IH (comp_env_fun #|ids|) #|ids| [Kreturn #|ids|]
-                      (nb_stack r + (#|pos_rec r| + B)) Hwf _ _ _ Em).
+                      (isB md) (nb_stack r + (#|pos_rec r| + B)) Hwf (HUf _) _ _ _ Em).
     by rw E0.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_push_fun.
-  exact: compile_fv_pres.
-- move=> f args IHf /Forall_forall IHargs r sz cont B /= /andP [/andP [_ Hf]] /forallb_forall Hargs.
+  by apply: (compile_fv_pres _ _ _ _ _ (isB md)); [exact: Hfv|exact: HUo].
+- move=> f args IHf /Forall_forall IHargs r sz cont U B /= /andP [/andP [_ Hf]] /forallb_forall Hargs HU.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
-  rw (const_head_wf _ _ Hf).
-  have Ha : forall a d c, In a args -> pres (Pfv B) (compile_lam env r a d c).
+  have Ha : forall a d c, In a args -> pres (Pfv U B) (compile_lam env r a d c).
     by move=> a d c Ha; apply: IHargs => //; exact: Hargs.
+  case Eh: (const_head f) => [[kn u]|].
+    have [Ef Hu] := const_head_some _ _ _ Eh; subst f.
+    have HU' : toplevel_univs r || U.
+      destruct md => //; destruct u as [|l u]; [by case: Hu|by move: Hf].
+    apply: pres_compile_constant => // a d c /in_map_iff [a0 [<- Hin]].
+    by apply: IHargs => //; exact: Hargs.
   rw /comp_app; case: Nat.eqb; first exact: IHf.
   case: is_tailcall => [k|].
     apply: pres_bind => [|c]; first exact: IHf.
@@ -1488,27 +1573,27 @@ elim/lambda_ind_decompose: t r sz cont B.
   apply: pres_bind => [|c]; first exact: IHf.
   apply: pres_bind => [|c']; last by apply: pres_keep; exact: keep_ret.
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
-- move=> tag r sz cont B _ /=; rw /compile_structured_constant.
+- move=> tag r sz cont U B _ _ /=; rw /compile_structured_constant.
   by apply: pres_keep; keep_tac.
-- move=> tag args /Forall_forall IHargs r sz cont B /= /andP [_ /forallb_forall Hargs].
-  have Ha : forall a d c, In a args -> pres (Pfv B) (compile_lam env r a d c).
+- move=> tag args /Forall_forall IHargs r sz cont U B /= /andP [_ /forallb_forall Hargs] HU.
+  have Ha : forall a d c, In a args -> pres (Pfv U B) (compile_lam env r a d c).
     by move=> a d c Ha; apply: IHargs => //; exact: Hargs.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|c]; first by apply: pres_keep; exact: keep_code_makeblock.
   case: Nat.eqb; first by apply: pres_keep; exact: keep_ret.
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
-- move=> ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb r sz cont B Hwf.
+- move=> ci pt sc brs IHpt IHsc /Forall_forall IHc /Forall_forall IHb r sz cont U B Hwf HU.
   rw compile_lam_case; simpl in Hwf.
   move: Hwf => /andP [/andP [/andP [/andP [/andP [/andP [Hsc _] _] /forallb_forall Hc] /forallb_forall Hb] Hpt] _].
-  have {}Hsc : forall sz cont, pres (Pfv B) (compile_lam env r sc sz cont).
+  have {}Hsc : forall sz cont, pres (Pfv U B) (compile_lam env r sc sz cont).
     by move=> sz' cont'; exact: IHsc.
-  have {}Hpt : forall sz cont, pres (Pfv B) (compile_lam env r pt sz cont).
+  have {}Hpt : forall sz cont, pres (Pfv U B) (compile_lam env r pt sz cont).
     by move=> sz' cont'; exact: IHpt.
-  have {}Hc : forall sz' branch c, pres (Pfv B) (const_loop env r sz' branch c (constant_branches brs)).
+  have {}Hc : forall sz' branch c, pres (Pfv U B) (const_loop env r sz' branch c (constant_branches brs)).
     move=> sz' branch c; apply: pres_const_loop => b Hb' cont'.
     by apply: IHc => //; exact: Hc.
   have {}Hb : forall sz' branch le lb c,
-      pres (Pfv B) (block_loop env r sz' branch le lb c 0 (nonconstant_branches brs)).
+      pres (Pfv U B) (block_loop env r sz' branch le lb c 0 (nonconstant_branches brs)).
     move=> sz' branch le lb c; apply: pres_block_loop => ids b Hb' cont'.
     apply: (IHb (ids, b)) => //=.
     have := Hb _ Hb'; rw /=; congr (wf_lamM _ _ _ = true); rw /=; lia.
@@ -1519,80 +1604,99 @@ elim/lambda_ind_decompose: t r sz cont B.
     | exact: Hsc | exact: Hpt | exact: Hc | exact: Hb
     | (apply: pres_keep; exact: keep_alloc_labels)
     | (apply: pres_keep; keep_tac; fail) ].
-- move=> s r sz cont B /= Hs; rw (closed_sort_wf _ _ Hs) /compile_structured_constant.
+- move=> s r sz cont U B /= Hs HU.
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  destruct md as [|nu].
+    by rw (closed_sort_wf _ _ Hs) /compile_structured_constant; apply: pres_keep; keep_tac.
+  case: closed_sort; first by rw /compile_structured_constant; apply: pres_keep; keep_tac.
+  apply: pres_comp_app => [d c|[] d c _].
+    by rw /compile_structured_constant; apply: pres_keep; keep_tac.
+  rw /compile_sort_instance.
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_bind => [|k]; first exact: pos_instance_pres.
+  by apply: pres_keep; exact: keep_ret.
+- move=> ind [|l u] r sz cont U B //= _ _; rw /compile_structured_constant.
   by apply: pres_keep; keep_tac.
-- move=> ind [|l u] r sz cont B //= _; rw /compile_structured_constant.
-  by apply: pres_keep; keep_tac.
-- move=> d c IHd IHc r sz cont B /= /andP [Hd Hc].
+- move=> d c IHd IHc r sz cont U B /= /andP [Hd Hc] HU.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|c1]; first exact: IHd.
   exact: IHc.
-- move=> na d b IHd IHb r sz cont B /= /andP [Hd Hb].
+- move=> na d b IHd IHb r sz cont U B /= /andP [Hd Hb] HU.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|cb]; first exact: (IHb (push_local sz r)).
   exact: IHd.
-- move=> c r sz cont B _ /=; rw /compile_structured_constant.
+- move=> c r sz cont U B _ _ /=; rw /compile_structured_constant.
   by apply: pres_keep; keep_tac.
-- move=> init defs /Forall_forall IH r sz cont B /= /andP [/andP [_ /forallb_forall Hdefs] _] st code st'.
+- move=> init defs /Forall_forall IH r sz cont U B /= /andP [/andP [_ /forallb_forall Hdefs] _] HU st code st'.
   move=> /compile_lam_fix_inv [lts [lbs [s0 [s01 [s1 [s2 [F0 [_ [_ [Et [Eb [F2 [_ [_ Ec]]]]]]]]]]]]]] HB.
   set n := nb_stack r + (#|pos_rec r| + B).
   have HT : forall d, In d defs ->
-      pres (Pfv n) (compile_lam env comp_env_fix_type (lf_type d) 0 [Kstop]).
+      pres (Pfv (isB md) n) (compile_lam env comp_env_fix_type (lf_type d) 0 [Kstop]).
     move=> [rk ty bd] Hd; have := Hdefs _ Hd; have [/= IHt _] := IH _ Hd.
     by move=> /andP [Ht _]; apply: IHt.
   have HB' : forall d, In d defs -> exists ids b, decompose_Llam (lf_body d) = (ids, b) /\
-      pres (Pfv n) (compile_lam env (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|]).
+      pres (Pfv (isB md) n) (compile_lam env (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|]).
     move=> [rk ty bd] Hd; have [_ [_ /= IHb]] := IH _ Hd.
     have /= /andP [_ Hbd] := Hdefs _ Hd.
     case Ebd: (decompose_Llam bd) IHb => [ids b] /= IHb.
-    exists ids, b; split => //; apply: IHb.
+    exists ids, b; split => //; apply: IHb; last exact: HUx.
     rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
     by congr (wf_lamM _ _ _ = true); rw /n; lia.
-  have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
-  have H1 := pres_fix_type_loop (Pfv n) defs HT _ _ _ Et H0.
-  have H2 := pres_fix_body_loop (Pfv n) #|defs| defs HB' _ _ _ Eb H1.
-  apply: (compile_fv_pres _ _ _ _ B _ _ _ _ Ec); first exact: H2.
-  by rw F2.
-- move=> p c IHc r sz cont B /= /andP [_ Hc].
+  have H0 : Pfv (isB md) n (cs_fv s0) by rw F0; constructor.
+  have H1 := pres_fix_type_loop (Pfv (isB md) n) defs HT _ _ _ Et H0.
+  have H2 := pres_fix_body_loop (Pfv (isB md) n) #|defs| defs HB' _ _ _ Eb H1.
+  apply: (compile_fv_pres _ _ _ _ U (isB md) B _ _ _ _ _ Ec); [exact: H2|exact: HUo|by rw F2].
+- move=> p c IHc r sz cont U B /= /andP [_ Hc] HU.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   exact: IHc.
-- move=> init defs /Forall_forall IH r sz cont B /= /andP [_ /forallb_forall Hdefs] st code st'.
+- move=> init defs /Forall_forall IH r sz cont U B /= /andP [_ /forallb_forall Hdefs] HU st code st'.
   move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [F0 [_ [_ [Et [Eb [F2 [_ [_ Ec]]]]]]]]]]]]]] HB.
   set n := nb_stack r + (#|pos_rec r| + B).
   have HT : forall d, In d defs ->
-      pres (Pfv n) (compile_lam env (comp_env_cofix_type #|defs|) d.1 0 [Kstop]).
+      pres (Pfv (isB md) n) (compile_lam env (comp_env_cofix_type #|defs|) d.1 0 [Kstop]).
     move=> [ty bd] Hd; have := Hdefs _ Hd; have [/= IHt _] := IH _ Hd.
     by move=> /andP [Ht _]; apply: IHt.
   have HB' : forall d, In d defs -> exists ids b, decompose_Llam d.2 = (ids, b) /\
-      pres (Pfv n) (compile_lam env (comp_env_cofix #|defs| #|ids|) b (#|ids| + 1)
+      pres (Pfv (isB md) n) (compile_lam env (comp_env_cofix #|defs| #|ids|) b (#|ids| + 1)
                       (cont_cofix #|ids|)).
     move=> [ty bd] Hd; have [_ [_ /= IHb]] := IH _ Hd.
     have /= /andP [_ Hbd] := Hdefs _ Hd.
     case Ebd: (decompose_Llam bd) IHb => [ids b] /= IHb.
-    exists ids, b; split => //; apply: IHb.
+    exists ids, b; split => //; apply: IHb; last exact: HUc.
     rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
     by congr (wf_lamM _ _ _ = true); rw /n; lia.
-  have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
-  have H1 := pres_cofix_type_loop (Pfv n) #|defs| defs HT _ _ _ Et H0.
-  have H2 := pres_cofix_body_loop (Pfv n) #|defs| defs HB' _ _ _ Eb H1.
-  apply: (compile_fv_pres _ _ _ _ B _ _ _ _ Ec); first exact: H2.
-  by rw F2.
-- move=> kn [|l u] r sz cont B //= _.
+  have H0 : Pfv (isB md) n (cs_fv s0) by rw F0; constructor.
+  have H1 := pres_cofix_type_loop (Pfv (isB md) n) #|defs| defs HT _ _ _ Et H0.
+  have H2 := pres_cofix_body_loop (Pfv (isB md) n) #|defs| defs HB' _ _ _ Eb H1.
+  apply: (compile_fv_pres _ _ _ _ U (isB md) B _ _ _ _ _ Ec); [exact: H2|exact: HUo|by rw F2].
+- move=> kn [|l u] r sz cont U B /= Hu HU.
+    apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+    by apply: pres_keep; exact: keep_ret.
+  destruct md as [|nu] => //.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
-  by apply: pres_keep; exact: keep_ret.
-- move=> i r sz cont B _ /=; rw /compile_structured_constant.
+  by apply: pres_compile_constant.
+- move=> i r sz cont U B _ _ /=; rw /compile_structured_constant.
   by apply: pres_keep; keep_tac.
-- move=> kn op args /Forall_forall IHargs r sz cont B /= /andP [_ /forallb_forall Hargs].
-  have Ha : forall a d c, In a args -> pres (Pfv B) (compile_lam env r a d c).
+- move=> kn op args /Forall_forall IHargs r sz cont U B /= /andP [_ /forallb_forall Hargs] HU.
+  have Ha : forall a d c, In a args -> pres (Pfv U B) (compile_lam env r a d c).
     by move=> a d c Ha; apply: IHargs => //; exact: Hargs.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
 Qed.
 
-Lemma compile_lam_scope {md} r t sz cont st code st' B :
-  wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> compile_lam env r t sz cont st = (code, st') ->
-  Forall (fv_in B) (fv_rev (cs_fv st)) -> Forall (fv_in B) (fv_rev (cs_fv st')).
-Proof. by move=> Hwf H HQ; exact: (compile_lam_pres r t sz cont B Hwf _ _ _ H HQ). Qed.
+Lemma compile_lam_scopeU {md} r t sz cont st code st' U B :
+  wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> univ_ok md r U ->
+  compile_lam env r t sz cont st = (code, st') ->
+  Forall (fv_in U B) (fv_rev (cs_fv st)) -> Forall (fv_in U B) (fv_rev (cs_fv st')).
+Proof. by move=> Hwf HU H HQ; exact: (compile_lam_pres r t sz cont U B Hwf HU _ _ _ H HQ). Qed.
+
+(** Code compiled in [Global] mode has no instance among its free variables. *)
+Lemma compile_lam_scope r t sz cont st code st' B :
+  wf_lam (nb_stack r + (#|pos_rec r| + B)) t -> compile_lam env r t sz cont st = (code, st') ->
+  Forall (fv_in false B) (fv_rev (cs_fv st)) -> Forall (fv_in false B) (fv_rev (cs_fv st')).
+Proof.
+by move=> Hwf H HQ; exact: (compile_lam_scopeU r t sz cont st code st' false B Hwf erefl H HQ).
+Qed.
 
 (** The first instruction of compiled code (never a label, RESTART, ...). *)
 Definition entry_instr (i : instruction) : bool :=
@@ -1657,6 +1761,39 @@ move=> E; binv E; apply: IH E => [a' d c' st1 code1 st1' Ha|]; first by apply: H
 by right; apply: H E0; left.
 Qed.
 
+Lemma comp_app_head {A B'} (cf : A -> nat -> bytecodes -> M bytecodes)
+    (ca : B' -> nat -> bytecodes -> M bytecodes) f args sz cont st code st' :
+  args <> [] -> (forall a d c st code st', In a args -> ca a d c st = (code, st') -> head_ok code) ->
+  comp_app cf ca f args sz cont st = (code, st') -> head_ok code.
+Proof.
+move=> Hne Ha; rw /comp_app.
+have -> : (#|args| =? 0) = false by apply/Nat.eqb_neq => /length_zero_iff_nil.
+case: (is_tailcall cont) => [k|] H.
+  by binv H; rw comp_args_loop in H; apply: args_loop_head H; [exact: Ha|left].
+case: (#|args| <=? 4) H => H.
+  by binv H; rw comp_args_loop in H; apply: args_loop_head H; [exact: Ha|left].
+by binv H; binv H; binv H; move: H => [= <- _]; exists (Kpush_retaddr l), x0.
+Qed.
+
+Lemma compile_instance_head r u sz cont st code st' :
+  compile_instance env r u sz cont st = (code, st') -> head_ok code.
+Proof.
+rw /compile_instance => H; binv H.
+case: is_toplevel_inst H => H; [|case: is_closed_inst H => H].
+- by binv H; move: H => [= <- _]; exists x0, cont; split => //; exact: pos_instance_entry E0.
+- by rw /compile_structured_constant in H; binv H; move: H => [= <- _]; exists (Kconst (Const_univ_instance u)), cont.
+- by binv H; move: H => [= <- _]; exists x0, (Ksubstinstance u :: cont); split => //; exact: pos_instance_entry E0.
+Qed.
+
+Lemma compile_constant_head r kn u args sz cont st code st' :
+  (forall a d c st code st', In a args -> a d c st = (code, st') -> head_ok code) ->
+  compile_constant env r kn u args sz cont st = (code, st') -> head_ok code.
+Proof.
+move=> Ha; rw /compile_constant => H; binv H.
+apply: comp_app_head H => // a d c st0 cd st1 /= [<-|Hin]; first exact: compile_instance_head.
+exact: Ha.
+Qed.
+
 Lemma compile_lam_head {md} n r t sz cont st code st' :
   rec_ok r -> wf_lamM md n t -> compile_lam env r t sz cont st = (code, st') ->
   exists i k, code = i :: k /\ entry_instr i.
@@ -1668,11 +1805,13 @@ move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
   by apply: compile_fv_head Hr _ H; exists (Kclosure x0 (size v)), cont.
 - move=> f args _ /Forall_forall IHargs n sz cont st code st' /=.
   move=> /andP [/andP [/Nat.ltb_lt Hn Hf0] /forallb_forall Hargs] H; binv H.
-  rw (const_head_wf _ _ Hf0) in H.
   have Ha : forall a d c st code st', In a args ->
       compile_lam env r a d c st = (code, st') -> head_ok code.
     by move=> a d c t0 cd t1 Ha; exact: IHargs a Ha n d c t0 cd t1 (Hargs a Ha).
   have Hne : args <> [] by move=> Ea; move: Hn; rw Ea /=; lia.
+  case Eh: (const_head f) H => [[kn u]|] H.
+    apply: compile_constant_head H => a d c st0 cd st1 /in_map_iff [a0 [<- Hin]].
+    exact: Ha.
   move: H; rw /comp_app; have -> : (#|args| =? 0) = false by apply/Nat.eqb_neq; lia.
   case: (is_tailcall cont) => [k|] H.
     by binv H; rw comp_args_loop in H; apply: args_loop_head H; [exact: Ha|left].
@@ -1694,8 +1833,12 @@ move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
   move: Hwf => /andP [/andP [/andP [/andP [/andP [/andP [Hsc _] _] _] _] _] _].
   do 2 binv H; do 8 binv H; destruct b as [kr|lr]; cbv beta iota in H; do 7 binv H.
   all: exact: IHsc _ _ _ _ _ _ Hsc H.
-- move=> s n sz cont st code st' /= Hs; rw (closed_sort_wf _ _ Hs) /compile_structured_constant => H.
-  by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_sort s)), cont.
+- move=> s n sz cont st code st' /= Hs H; binv H.
+  case: closed_sort H => H.
+    by rw /compile_structured_constant in H; binv H; move: H => [= <- _]; exists (Kconst (Const_sort s)), cont.
+  apply: comp_app_head H => // -[] d c st0 cd st1 _ H.
+  rw /compile_sort_instance in H; binv H; binv H; move: H => [= <- _].
+  by exists x1, c; split => //; exact: pos_instance_entry E1.
 - move=> ind [|l u] n sz cont st code st' //= _; rw /compile_structured_constant => H.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_ind ind)), cont.
 - move=> d c _ IHc n sz cont st code st' /= /andP [_ Hc] H; binv H; binv H.
@@ -1712,8 +1855,9 @@ move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
 - move=> init defs _ n sz cont st code st' _.
   move=> /compile_lam_cofix_inv [lts [lbs [s0 [s01 [s1 [s2 [_ [_ [_ [_ [_ [_ [_ [_ Ec]]]]]]]]]]]]]].
   by apply: compile_fv_head Hr _ Ec; exists (Kclosurecofix (size (cs_fv s1)) init lts lbs), cont.
-- move=> kn [|l u] n sz cont st code st' //= _ H; binv H; move: H => [= <- _].
-  by exists (Kgetglobal kn), cont.
+- move=> kn [|l u] n sz cont st code st' /= _ H; binv H.
+    by move: H => [= <- _]; exists (Kgetglobal kn), cont.
+  by apply: compile_constant_head H => a d c st0 cd st1 [].
 - move=> i n sz cont st code st' /= Hi; rw /compile_structured_constant => H.
   by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_uint i)), cont.
 - move=> kn op args /Forall_forall IHargs n sz cont st code st' /=.
@@ -2071,13 +2215,13 @@ Lemma compile_lam_fix_spec {md} n cenv init defs sz cont st code st' :
   compile_lam env cenv (Lfix init defs) sz cont st = (code, st') ->
   exists lts lbs FV s2,
     #|lts| = #|defs| /\ #|lbs| = #|defs| /\
-    size FV = #|fv_rev FV| /\ Forall (fv_in n) (fv_rev FV) /\
+    size FV = #|fv_rev FV| /\ Forall (fv_in (isB md) n) (fv_rev FV) /\
     cs_fv s2 = cs_fv st /\ fv_ok s2 /\ st_le st s2 /\ st_le s2 st' /\
     compile_fv cenv (fv_rev FV) sz (Kclosurerec (size FV) init lts lbs :: cont) s2 = (code, st') /\
     forall j d, nth_error defs j = Some d ->
       (exists l st1 tcode st2,
          nth_error lts j = Some l /\ fv_ok st1 /\ cs_max st1 = 0 /\
-         Forall (fv_in n) (fv_rev (cs_fv st1)) /\
+         Forall (fv_in (isB md) n) (fv_rev (cs_fv st1)) /\
          compile_lam env comp_env_fix_type (lf_type d) 0 [Kstop] st1 = (tcode, st2) /\
          (exists new, fv_rev FV = new ++ fv_rev (cs_fv st2)) /\
          (exists fs, cs_funs s2 = fs ++ cs_funs st2) /\
@@ -2085,7 +2229,7 @@ Lemma compile_lam_fix_spec {md} n cenv init defs sz cont st code st' :
       (exists ids b l st1 body st2,
          decompose_Llam (lf_body d) = (ids, b) /\
          nth_error lbs j = Some l /\ fv_ok st1 /\ cs_max st1 = 0 /\
-         Forall (fv_in n) (fv_rev (cs_fv st1)) /\
+         Forall (fv_in (isB md) n) (fv_rev (cs_fv st1)) /\
          compile_lam env (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|] st1 = (body, st2) /\
          (exists new, fv_rev FV = new ++ fv_rev (cs_fv st2)) /\
          (exists fs, cs_funs s2 = fs ++ cs_funs st2) /\
@@ -2103,16 +2247,16 @@ have [Hlt [Le01 [Hok01 Ht]]] := fix_type_loop_spec _ _ _ _ _ Et Hok0 Hwt.
 have [Hlb [Le1 [Hok1 Hb]]] := fix_body_loop_spec _ _ _ _ _ Eb Hok01.
 (* the shared table is in scope *)
 have HT : forall d, In d defs ->
-    pres (Pfv n) (compile_lam env comp_env_fix_type (lf_type d) 0 [Kstop]).
-  by move=> d Hd; apply: compile_lam_pres; exact: Hwt.
+    pres (Pfv (isB md) n) (compile_lam env comp_env_fix_type (lf_type d) 0 [Kstop]).
+  by move=> d Hd; apply: (compile_lam_pres (md:=md)); [exact: Hwt|destruct md].
 have HB : forall d, In d defs -> exists ids b, decompose_Llam (lf_body d) = (ids, b) /\
-    pres (Pfv n) (compile_lam env (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|]).
+    pres (Pfv (isB md) n) (compile_lam env (comp_env_fix #|defs| #|ids|) b #|ids| [Kreturn #|ids|]).
   move=> [rk ty bd] Hd; have /= /andP [_ Hbd] := Hdefs _ Hd.
   case Ebd: (decompose_Llam bd) => [ids b].
-  exists ids, b; split => //; apply: compile_lam_pres.
+  exists ids, b; split => //; apply: (compile_lam_pres (md:=md)); last by destruct md.
   rw /= length_map length_seq; move: (wf_lam_decompose _ _ _ _ Hbd Ebd).
   by congr (wf_lamM _ _ _ = true); lia.
-have H0 : Pfv n (cs_fv s0) by rw F0; constructor.
+have H0 : Pfv (isB md) n (cs_fv s0) by rw F0; constructor.
 have H1 := pres_fix_body_loop _ _ _ HB _ _ _ Eb (pres_fix_type_loop _ _ HT _ _ _ Et H0).
 have Le02 : st_le st s2.
   have [_ [[fs Efs] Ll]] := st_le_trans _ _ _ Le01 Le1.
@@ -2120,7 +2264,7 @@ have Le02 : st_le st s2.
   by split; [exists fs; rw Fu2 Efs Fu0|lia].
 have Hok2 : fv_ok s2 by rw /fv_ok F2.
 have [Le2' _] := mono_compile_fv _ _ _ _ _ _ _ Ec Hok2.
-have Hsuf : forall st1, st_le st1 s1 -> Forall (fv_in n) (fv_rev (cs_fv st1)).
+have Hsuf : forall st1, st_le st1 s1 -> Forall (fv_in (isB md) n) (fv_rev (cs_fv st1)).
   by move=> st1 /st_le_fv [new E1]; move: H1; rw /Pfv E1 => /Forall_app [].
 have Hfs : forall st1, st_le st1 s1 -> exists fs, cs_funs s2 = fs ++ cs_funs st1.
   by move=> st1 [_ [[fs Efs] _]]; exists fs; rw Fu2 Efs.
