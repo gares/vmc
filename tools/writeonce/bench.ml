@@ -2,8 +2,8 @@
    element, median of RUNS batches of at least 25 ms. *)
 
 module P = Wo_pure
-module V = Wo_versioned.Wo_mut
-module L = Wo_linear.Wo_mut
+module M = Wo_mut
+module N = Wo_noinline
 
 let runs = 7
 let batch = 0.025
@@ -43,34 +43,32 @@ let by_hand n =
 
 let () =
   let sizes = [ 100; 10_000; 1_000_000 ] in
+  let o = Obj.repr in
   List.iter (fun n ->
     let s = i n in
-    table "Write integers, then to_array" n [
-      "list, reversed", (fun () -> Obj.repr (P.ints_list n));
-      "list, reversed, copied to an array", (fun () -> Obj.repr (Array.of_list (P.ints_list n)));
-      "PArray.set, no copy", (fun () -> Obj.repr (P.ints_pa n s));
-      "WriteOnce, proved (persistent)", (fun () -> Obj.repr (P.ints_wo n s));
-      "WriteOnce, versioned", (fun () -> Obj.repr (V.ints_wo n s));
-      "WriteOnce, linear", (fun () -> Obj.repr (L.ints_wo n s));
-      "WriteOnce, versioned, room for 2n", (fun () -> Obj.repr (V.ints_wo n (i (2 * n))));
-      "WriteOnce, linear, room for 2n", (fun () -> Obj.repr (L.ints_wo n (i (2 * n))));
-      "OCaml loop by hand, copied", (fun () -> Obj.repr (by_hand n)) ]) sizes;
+    table "Write integers" n [
+      "list, reversed", (fun () -> o (P.ints_list n));
+      "`PArray.set`, no copy", (fun () -> o (P.ints_pa n s));
+      "monad, persistent array", (fun () -> o (P.ints_wo n s));
+      "monad, mutable array, not inlined", (fun () -> o (N.ints_wo n s));
+      "monad, mutable array, inlined", (fun () -> o (M.ints_wo n s));
+      "the same, room for 2n", (fun () -> o (M.ints_wo n (i (2 * n))));
+      "OCaml loop by hand, copied", (fun () -> o (by_hand n)) ]) sizes;
   List.iter (fun n ->
     let s = i n in
-    table "Write allocated elements, then to_array" n [
-      "list, reversed", (fun () -> Obj.repr (P.boxed_list n));
-      "list, reversed, copied to an array", (fun () -> Obj.repr (Array.of_list (P.boxed_list n)));
-      "PArray.set, no copy", (fun () -> Obj.repr (P.boxed_pa n s));
-      "WriteOnce, proved (persistent)", (fun () -> Obj.repr (P.boxed_wo n s));
-      "WriteOnce, versioned", (fun () -> Obj.repr (V.boxed_wo n s));
-      "WriteOnce, linear", (fun () -> Obj.repr (L.boxed_wo n s)) ]) sizes;
+    table "Write allocated elements" n [
+      "list, reversed", (fun () -> o (P.boxed_list n));
+      "`PArray.set`, no copy", (fun () -> o (P.boxed_pa n s));
+      "monad, persistent array", (fun () -> o (P.boxed_wo n s));
+      "monad, mutable array, not inlined", (fun () -> o (N.boxed_wo n s));
+      "monad, mutable array, inlined", (fun () -> o (M.boxed_wo n s)) ]) sizes;
   let n = 10_000 in
-  let s = i n and z = i 0 in
-  let p = P.fill_wo n z (P.WriteOnce.make s z) and pa = P.ints_pa n s in
-  let v = V.fill_wo n z (Wo_versioned.Wobuf.make s z) in
-  let l = L.fill_wo n z (Wo_linear.Wobuf.make s z) in
-  table "Read all the cells" n [
-    "PArray.get", (fun () -> Obj.repr (P.sum_pa n z pa z));
-    "WriteOnce, proved (persistent)", (fun () -> Obj.repr (P.sum_wo n z p z));
-    "WriteOnce, versioned", (fun () -> Obj.repr (V.sum_wo n z v z));
-    "WriteOnce, linear", (fun () -> Obj.repr (L.sum_wo n z l z)) ]
+  let s = i n in
+  table "Ask for the length before each write" n [
+    "monad, persistent array", (fun () -> o (P.pos_wo n s));
+    "monad, mutable array, not inlined", (fun () -> o (N.pos_wo n s));
+    "monad, mutable array, inlined", (fun () -> o (M.pos_wo n s)) ];
+  table "Write integers, then read them all" n [
+    "monad, persistent array", (fun () -> o (P.fill_sum n s));
+    "monad, mutable array, not inlined", (fun () -> o (N.fill_sum n s));
+    "monad, mutable array, inlined", (fun () -> o (M.fill_sum n s)) ]

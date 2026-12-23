@@ -158,7 +158,7 @@ restricts dune to `theories/` and `c/`, so the upstream trees are not built.
 | `scripts/difftest.sh` | Differential test of the compiler model against Rocq's bytecode compiler (below) |
 | `scripts/convdiff.sh` | Differential test of the conversion test model against Rocq's `Vconv` (below) |
 | `scripts/conv3diff.sh` | Differential test of the L3 conversion model (`conv3`) on the words of real VM values against `Vconv`, inside a `scripts/vmbuild.sh` Rocq (below) |
-| `scripts/writeonce-bench.sh [--test]` | Extract the write-once arrays of `theories/Util/WriteOnceArray.v` to mutable arrays, test them against the proved implementation and run the microbenchmark ([tools/writeonce/](tools/writeonce/README.md), about 20 s; `--test`: only the test) |
+| `scripts/writeonce-bench.sh [--test]` | Extract the write-once arrays of `theories/Util/WriteOnceArray.v` to a mutable array, test it against the array of the proofs and run the microbenchmark ([tools/writeonce/](tools/writeonce/README.md), about 30 s; `--test`: only the test) |
 | `scripts/gen-bigind.sh [NAME]` | Print the inductive type with 300 non-constant and 6 constant constructors that `tools/difftest/conv/BigPairs.v` and `tools/difftest/corpus/BigTags.v` hold a copy of |
 | `scripts/gen-opcodes.sh` | Regenerate `theories/Machine/Opcodes.v` and `c/src/rocq_instruct.h`, `c/src/rocq_arity.h` from `rocq/kernel/genOpcodeFiles.ml` |
 

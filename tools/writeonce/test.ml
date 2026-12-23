@@ -1,60 +1,48 @@
-(* Compares the mutable arrays with the extracted proved implementation, on
-   random sequences of operations. [versioned] is tested on trees of
-   versions (pushes on old versions included), [linear] on linear uses. *)
-
-module V = Wo_versioned.Wobuf
-module L = Wo_linear.Wobuf
-module P = Wo_pure.WriteOnce
+(* Compares the two extractions on mutable arrays with the extraction on the
+   array of the proofs, on random programs of the monad. *)
 
 let i = Uint63.of_int
-let fail fmt = Printf.ksprintf failwith fmt
-
-type 'b ops = {
-  length : 'b -> Uint63.t; capacity : 'b -> Uint63.t; default : 'b -> int;
-  get : 'b -> Uint63.t -> int; to_array : 'b -> int Parray.t }
-
-let v = { length = V.length; capacity = V.capacity; default = V.default; get = V.get; to_array = V.to_array }
-let l = { length = L.length; capacity = L.capacity; default = L.default; get = L.get; to_array = L.to_array }
-
-let same what o (p : int P.t) b =
-  let eq name x y = if x <> y then fail "%s: %s differs" what name in
-  eq "length" (P.length p) (o.length b);
-  eq "capacity" (P.capacity p) (o.capacity b);
-  eq "default" (P.default p) (o.default b);
-  let n = snd (Uint63.to_int2 (P.length p)) in
-  for k = 0 to n - 1 do eq "get" (P.get p (i k)) (o.get b (i k)) done;
-  eq "to_array" (Parray.to_array (P.to_array p)) (Parray.to_array (o.to_array b))
 
 let () =
   Random.init 42;
-  let forks = ref 0 and full = ref 0 in
-  for _ = 1 to 3000 do
+  let pushes_full = ref 0 and unwritten = ref 0 in
+  for _ = 1 to 20000 do
     let cap = Random.int 12 in
-    (* versions.(k): the k-th version made, in both implementations *)
-    let versions = ref [| (P.make (i cap) (-1), V.make (i cap) (-1)) |] in
-    for _ = 1 to 25 do
-      let n = Array.length !versions in
-      let k = if Random.bool () then n - 1 else Random.int n in
-      let x = Random.int 1000 in
-      let p, b = !versions.(k) in
-      if k < n - 1 then incr forks;
-      if P.length p = P.capacity p then incr full;
-      versions := Array.append !versions [| (P.push p x, V.push b x) |]
-    done;
-    (* after all the pushes: no version was damaged by the others *)
-    Array.iter (fun (p, b) -> same "versioned" v p b) !versions;
-    let p = ref (P.make (i cap) (-1)) and b = ref (L.make (i cap) (-1)) in
-    for _ = 1 to Random.int 20 do
-      let x = Random.int 1000 in
-      p := P.push !p x; b := L.push !b x; same "linear" l !p !b
-    done
+    let ops = List.init (Random.int 30) (fun _ ->
+      match Random.int 4 with
+      | 0 | 1 -> `Push (Random.int 1000) | 2 -> `Length | _ -> `Read (Random.int 14 - 1)) in
+    let obs (r, a) = (r, Parray.to_array a) in
+    let p = obs (Wo_pure.run_ops (i cap) (i 7) (List.map (function
+      | `Push x -> Wo_pure.Push (i x) | `Length -> Wo_pure.Length | `Read k -> Wo_pure.Read (i k)) ops)) in
+    let m = obs (Wo_mut.run_ops (i cap) (i 7) (List.map (function
+      | `Push x -> Wo_mut.Push (i x) | `Length -> Wo_mut.Length | `Read k -> Wo_mut.Read (i k)) ops)) in
+    let n = obs (Wo_noinline.run_ops (i cap) (i 7) (List.map (function
+      | `Push x -> Wo_noinline.Push (i x) | `Length -> Wo_noinline.Length | `Read k -> Wo_noinline.Read (i k)) ops)) in
+    if p <> m then failwith "wo_mut differs";
+    if p <> n then failwith "wo_noinline differs";
+    if List.length (List.filter (function `Push _ -> true | _ -> false) ops) > cap then incr pushes_full;
+    if List.mem None (fst p) then incr unwritten
   done;
-  (* sizes over the maximum, and floats (never stored unboxed) *)
+  (* the readings are done where the program does them *)
+  let expected = ((i 0, None), (i 1, Some (i 5))) in
+  assert (fst (Wo_pure.order (i 3) (i 5)) = expected);
+  assert (fst (Wo_mut.order (i 3) (i 5)) = expected);
+  assert (fst (Wo_noinline.order (i 3) (i 5)) = expected);
+  (* the programs of the benchmark *)
+  List.iter (fun n ->
+    let s = i n in
+    let a = Parray.to_array in
+    let ints = a (Wo_pure.ints_pa n s) and boxed = a (Wo_pure.boxed_pa n s) in
+    assert (a (Wo_pure.ints_wo n s) = ints && a (Wo_mut.ints_wo n s) = ints && a (Wo_noinline.ints_wo n s) = ints);
+    assert (a (Wo_pure.pos_wo n s) = ints && a (Wo_mut.pos_wo n s) = ints && a (Wo_noinline.pos_wo n s) = ints);
+    assert (a (Wo_pure.boxed_wo n s) = boxed && a (Wo_mut.boxed_wo n s) = boxed && a (Wo_noinline.boxed_wo n s) = boxed);
+    let sum = i (n * (n - 1) / 2) in
+    assert (Wo_pure.fill_sum n s = sum && Wo_mut.fill_sum n s = sum && Wo_noinline.fill_sum n s = sum))
+    [ 0; 1; 100; 10_000 ];
+  (* a size over the maximum; floats are never stored unboxed *)
   let huge = Uint63.sub (i 0) (i 1) in
-  assert (P.capacity (P.make huge 0) = V.capacity (V.make huge 0));
-  assert (P.capacity (P.make huge 0) = L.capacity (L.make huge 0));
-  let f = V.push (V.push (V.make (i 3) 0.5) 1.5) 2.5 in
-  assert (V.get f (i 1) = 2.5 && Parray.get (V.to_array f) (i 0) = 1.5 && Parray.get (V.to_array f) (i 2) = 0.5);
-  let f = L.push (L.push (L.make (i 3) 0.5) 1.5) 2.5 in
-  assert (L.get f (i 1) = 2.5 && Parray.get (L.to_array f) (i 0) = 1.5 && Parray.get (L.to_array f) (i 2) = 0.5);
-  Printf.printf "same results (%d pushes on old versions, %d on full arrays)\n" !forks !full
+  assert (Wo_mut.ints_wo 5 huge |> Parray.to_array = (Wo_pure.ints_wo 5 huge |> Parray.to_array));
+  let f = Wobuf.(to_array (push (push (make (i 3) 0.5) 1.5) 2.5)) in
+  assert (Parray.get f (i 0) = 1.5 && Parray.get f (i 1) = 2.5 && Parray.get f (i 2) = 0.5);
+  Printf.printf "same results (20000 programs: %d write to a full array, %d read a cell that is not written)\n"
+    !pushes_full !unwritten

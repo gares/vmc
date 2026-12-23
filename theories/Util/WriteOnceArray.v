@@ -1,314 +1,330 @@
 (** * Write-once arrays
 
-    An array that is filled from the first cell to the last, each cell
-    being written exactly once. It is a primitive array ([PArray]) paired
-    with a primitive integer, the number of the cells written so far.
+    An array that is filled from the first cell to the last, each cell being
+    written exactly once: a primitive array ([PArray]) paired with a
+    primitive integer, the number of the cells written so far.
 
-    - [push] writes the next cell; there is no other way to write.
-    - [get] asks for a proof that the cell is written. The value given to
-      [make] to fill the array can never be read through it.
-    - [to_array] copies the written cells to a primitive array. It is meant
-      to be called once, at the end.
+    The interface is a monad, [WRITER]. A program of type [M E A] writes
+    elements of type [E] and returns a value of type [A]:
+    - [push] writes the next cell; there is no other way to write;
+    - [read] gives [None] for a cell that is not written, so the value that
+      fills the array at its creation cannot be read;
+    - [run] creates the array, runs a program on it, and copies the cells
+      written to a primitive array, at the very end.
 
-    Primitive arrays are persistent: each [PArray.set] allocates, so that
-    the old version of the array can still be read. Here it is not needed: a
-    cell that is written never changes, so the old versions can share one
-    mutable array with the new one. The extraction can therefore replace this
-    module by a mutable array ([tools/writeonce/], which also measures it).
-    The module type [WRITE_ONCE] is what such an implementation is trusted to
-    satisfy; [WriteOnce] proves it for the pair.
-
-    One case needs care: two [push]es on the same version, which write the same
-    cell twice. The specification allows it (the results are two different
-    arrays), so a mutable implementation must detect it and copy, or its
-    users must be known not to do it. *)
+    The array itself is never a value of the program, and [M] is abstract
+    outside the module [Writer]. So the array is used linearly: no program
+    can keep an old version and write to it again. The extraction can
+    therefore replace the persistent array by a mutable one
+    ([tools/writeonce/], which also measures it): it replaces the module
+    [Cells] below, which only [Writer] may use. *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import ZArith Lia List.
 From Stdlib Require Import Uint63.
 From Stdlib Require PArray.
+Import ListNotations.
 
 Local Open Scope uint63_scope.
 
-Module Type WRITE_ONCE.
-  Parameter t : Type -> Type.
+(** ** Arrays as lists *)
 
-  (** [make n d]: no cell is written, there is room for [n] cells (at most
-      [PArray.max_length]). [d] fills the cells and is the default value of
-      the result of [to_array]. *)
-  Parameter make : forall {A}, int -> A -> t A.
-  Parameter default : forall {A}, t A -> A.
-  Parameter capacity : forall {A}, t A -> int.
-  (** The number of the cells written. *)
-  Parameter length : forall {A}, t A -> int.
+Definition nat_of (i : int) : nat := Z.to_nat (to_Z i).
+Definition int_of (k : nat) : int := of_Z (Z.of_nat k).
+
+(** The first [n] cells, and all the cells, of a primitive array. *)
+Definition cells_upto {E} (a : PArray.array E) (n : nat) : list E :=
+  map (fun k => PArray.get a (int_of k)) (seq 0 n).
+Definition elements {E} (a : PArray.array E) : list E :=
+  cells_upto a (nat_of (PArray.length a)).
+
+(** The number of cells of [PArray.make n d]. *)
+Definition room (n : int) : nat :=
+  nat_of (if n <=? PArray.max_length then n else PArray.max_length).
+
+(** ** The interface *)
+
+Module Type WRITER.
+  (** Programs that write elements of type [E] and return an [A]. *)
+  Parameter M : Type -> Type -> Type.
+
+  Parameter ret : forall {E A}, A -> M E A.
+  Parameter bind : forall {E A B}, M E A -> (A -> M E B) -> M E B.
   (** Writes the next cell. As [PArray.set], it does nothing out of bounds,
       i.e. if the array is full. *)
-  Parameter push : forall {A}, t A -> A -> t A.
-  Parameter get : forall {A} (b : t A) (i : int), (i <? length b) = true -> A.
-  Parameter to_array : forall {A}, t A -> PArray.array A.
+  Parameter push : forall {E}, E -> M E unit.
+  (** The number of the cells written. *)
+  Parameter length : forall {E}, M E int.
+  Parameter read : forall {E}, int -> M E (option E).
+  (** [run n d m] runs [m] on a new array with room for [n] cells (at most
+      [PArray.max_length]). [d] is the default value of the result. *)
+  Parameter run : forall {E A}, int -> E -> M E A -> A * PArray.array E.
+
+  (** [implements m g]: on an array with room for [c] cells where the list
+      [l] is written, [m] returns the value and leaves the list [g c l]. *)
+  Parameter implements : forall {E A}, M E A -> (nat -> list E -> A * list E) -> Prop.
 
   Section Specs.
-  Context {A : Type}.
-  Implicit Types (b : t A) (x d : A) (i n : int).
+  Context {E A B : Type}.
 
-  Axiom length_capacity : forall b, (length b <=? capacity b) = true.
-  Axiom capacity_max : forall b, (capacity b <=? PArray.max_length) = true.
+  Axiom implements_ext : forall (m : M E A) g h,
+    (forall c l, g c l = h c l) -> implements m g -> implements m h.
+  Axiom implements_ret : forall a : A,
+    implements (ret (E := E) a) (fun _ l => (a, l)).
+  Axiom implements_bind : forall (m : M E A) (f : A -> M E B) g h,
+    implements m g -> (forall a, implements (f a) (h a)) ->
+    implements (bind m f) (fun c l => let (a, l') := g c l in h a c l').
+  Axiom implements_push : forall x : E,
+    implements (push x) (fun c l => (tt, if (List.length l <? c)%nat then l ++ [x] else l)).
+  Axiom implements_length :
+    implements (E := E) length (fun _ l => (int_of (List.length l), l)).
+  Axiom implements_read : forall i,
+    implements (E := E) (read i) (fun _ l => (nth_error l (nat_of i), l)).
 
-  Axiom default_make : forall n d, default (make n d) = d.
-  Axiom length_make : forall n d, length (make n d) = 0.
-  Axiom capacity_make : forall n d,
-    capacity (make n d) = if n <=? PArray.max_length then n else PArray.max_length.
-
-  Axiom default_push : forall b x, default (push b x) = default b.
-  Axiom capacity_push : forall b x, capacity (push b x) = capacity b.
-  Axiom push_full : forall b x, (length b <? capacity b) = false -> push b x = b.
-  Axiom length_push : forall b x,
-    (length b <? capacity b) = true -> length (push b x) = length b + 1.
-
-  (** The cell just written, and the older ones, which do not change. *)
-  Axiom get_push_new : forall b x H, (length b <? capacity b) = true ->
-    get (push b x) (length b) H = x.
-  Axiom get_push_old : forall b x i H H', get (push b x) i H = get b i H'.
-
-  Axiom default_to_array : forall b, PArray.default (to_array b) = default b.
-  Axiom length_to_array : forall b, PArray.length (to_array b) = length b.
-  Axiom get_to_array : forall b i H, PArray.get (to_array b) i = get b i H.
+  Axiom run_ok : forall n d (m : M E A) g, implements m g ->
+    fst (run n d m) = fst (g (room n) []) /\
+    elements (snd (run n d m)) = snd (g (room n) []) /\
+    PArray.default (snd (run n d m)) = d.
   End Specs.
-End WRITE_ONCE.
+End WRITER.
 
-(** ** The implementation on primitive arrays *)
+(** ** The array
 
-Module WriteOnce <: WRITE_ONCE.
+    Only for [Writer], and for the extraction, which replaces [t], [make],
+    [push], [length], [read] and [to_array] by operations on a mutable array.
 
-  Record buffer (A : Type) := Buffer { cells : PArray.array A; written : int }.
-  Arguments Buffer {A}.
-  Arguments cells {A}.
-  Arguments written {A}.
+    [length] and [read] also return the array. In Rocq this is useless, but
+    the extraction may move a pure computation after the next one; since the
+    next operation takes the array that they return, it cannot be a [push]
+    that runs before the reading. *)
+
+Module Cells.
+  Record buffer (E : Type) := Cells { cells : PArray.array E; written : int }.
+  Arguments Cells {E}.
+  Arguments cells {E}.
+  Arguments written {E}.
+  (* a definition, so that the extraction can replace it *)
   Definition t := buffer.
 
-  Definition make {A} (n : int) (d : A) : t A := Buffer (PArray.make n d) 0.
-  Definition default {A} (b : t A) : A := PArray.default (cells b).
-  Definition capacity {A} (b : t A) : int := PArray.length (cells b).
-
-  (** [written b] is never above the capacity. The test avoids a proof of
-      it in the record, which [vm_compute] would build at each [push]. *)
-  Definition length {A} (b : t A) : int :=
-    if written b <=? capacity b then written b else capacity b.
-
-  Definition push {A} (b : t A) (x : A) : t A :=
-    let n := length b in
-    if n <? capacity b then Buffer (PArray.set (cells b) n x) (n + 1) else b.
-
-  Definition get {A} (b : t A) (i : int) (_ : (i <? length b) = true) : A :=
-    PArray.get (cells b) i.
+  Definition make {E} (n : int) (d : E) : t E := Cells (PArray.make n d) 0.
+  Definition push {E} (b : t E) (x : E) : t E :=
+    if written b <? PArray.length (cells b)
+    then Cells (PArray.set (cells b) (written b) x) (written b + 1) else b.
+  Definition length {E} (b : t E) : int * t E := (written b, b).
+  Definition read {E} (b : t E) (i : int) : option E * t E :=
+    (if i <? written b then Some (PArray.get (cells b) i) else None, b).
 
   (** Copies [k] cells, from cell [i]. *)
-  Fixpoint copy_cells {A} (k : nat) (i : int) (src dst : PArray.array A) : PArray.array A :=
+  Fixpoint copy {E} (k : nat) (i : int) (src dst : PArray.array E) : PArray.array E :=
     match k with
     | O => dst
-    | S k => copy_cells k (i + 1) src (PArray.set dst i (PArray.get src i))
+    | S k => copy k (i + 1) src (PArray.set dst i (PArray.get src i))
     end.
+  Definition to_array {E} (b : t E) : PArray.array E :=
+    copy (nat_of (written b)) 0 (cells b)
+      (PArray.make (written b) (PArray.default (cells b))).
 
-  Definition to_array {A} (b : t A) : PArray.array A :=
-    copy_cells (Z.to_nat (to_Z (length b))) 0 (cells b)
-      (PArray.make (length b) (default b)).
+  Section Proofs.
+  Context {E : Type}.
+  Implicit Types (b : t E) (a src dst : PArray.array E) (x d : E) (i n : int).
 
-  Section Specs.
-  Context {A : Type}.
-  Implicit Types (b : t A) (x d : A) (i n : int).
+  Definition ok b : Prop := (to_Z (written b) <= to_Z (PArray.length (cells b)))%Z.
+  Definition contents b : list E := cells_upto (cells b) (nat_of (written b)).
+  Definition capacity b : nat := nat_of (PArray.length (cells b)).
 
-  Lemma length_capacity b : (length b <=? capacity b) = true.
+  Lemma nat_ofK i : Z.of_nat (nat_of i) = to_Z i.
+  Proof. by rw /nat_of Z2Nat.id //; case: (to_Z_bounded i). Qed.
+
+  Lemma int_of_spec k n : (Z.of_nat k <= to_Z n)%Z -> to_Z (int_of k) = Z.of_nat k.
+  Proof. by move=> H; rw /int_of of_Z_spec Z.mod_small //; have := to_Z_bounded n; lia. Qed.
+
+  Lemma int_ofK i : int_of (nat_of i) = i.
+  Proof. by apply: to_Z_inj; rw (int_of_spec _ i) nat_ofK //; lia. Qed.
+
+  Lemma succ_spec i n : (to_Z i < to_Z n)%Z -> to_Z (i + 1) = (to_Z i + 1)%Z.
   Proof.
-  rw /length; case E: (written b <=? capacity b) => //.
-  by apply/leb_spec; lia.
-  Qed.
-
-  Lemma capacity_max b : (capacity b <=? PArray.max_length) = true.
-  Proof. exact: PArray.leb_length. Qed.
-
-  Lemma default_make n d : default (make n d) = d.
-  Proof. exact: PArray.default_make. Qed.
-
-  Lemma length_make n d : length (make n d) = 0.
-  Proof.
-  rw /length /=; have -> // : (0 <=? capacity (make n d)) = true.
-  by apply/leb_spec; case: (to_Z_bounded (capacity (make n d))).
-  Qed.
-
-  Lemma capacity_make n d :
-    capacity (make n d) = if n <=? PArray.max_length then n else PArray.max_length.
-  Proof. exact: PArray.length_make. Qed.
-
-  Lemma default_push b x : default (push b x) = default b.
-  Proof. by rw /push; case: ifP => // _; exact: PArray.default_set. Qed.
-
-  Lemma capacity_push b x : capacity (push b x) = capacity b.
-  Proof. by rw /push; case: ifP => // _; exact: PArray.length_set. Qed.
-
-  Lemma push_full b x : (length b <? capacity b) = false -> push b x = b.
-  Proof. by rw /push => ->. Qed.
-
-  Lemma succ_spec i n : (i <? n) = true -> to_Z (i + 1) = (to_Z i + 1)%Z.
-  Proof.
-  move=> /ltb_spec H; rw add_spec to_Z_1 Z.mod_small //.
+  move=> H; rw add_spec to_Z_1 Z.mod_small //.
   by have := to_Z_bounded i; have := to_Z_bounded n; lia.
   Qed.
 
-  Lemma length_push b x :
-    (length b <? capacity b) = true -> length (push b x) = length b + 1.
+  Lemma length_contents b : List.length (contents b) = nat_of (written b).
+  Proof. by rw /contents /cells_upto length_map length_seq. Qed.
+
+  Lemma cells_upto_ext a a' n :
+    (forall i, (to_Z i < to_Z n)%Z -> PArray.get a i = PArray.get a' i) ->
+    cells_upto a (nat_of n) = cells_upto a' (nat_of n).
   Proof.
-  move=> H; rw {1}/length capacity_push /push H /=.
-  have -> // : (length b + 1 <=? capacity b) = true.
-  by apply/leb_spec; rw (succ_spec _ _ H); move/ltb_spec: H; lia.
+  move=> H; apply: map_ext_in => k /in_seq Hk; apply: H.
+  by have := nat_ofK n => Hn; rw (int_of_spec _ n); lia.
   Qed.
 
-  Lemma get_push_new b x H :
-    (length b <? capacity b) = true -> get (push b x) (length b) H = x.
-  Proof. by move=> Hb; rw /get /push Hb /= PArray.get_set_same. Qed.
+  Lemma make_ok n d : ok (make n d).
+  Proof. by rw /ok /make to_Z_0; case: (to_Z_bounded (PArray.length (PArray.make n d))). Qed.
 
-  Lemma get_push_old b x i H H' : get (push b x) i H = get b i H'.
+  Lemma capacity_make n d : capacity (make n d) = room n.
+  Proof. by rw /capacity /make PArray.length_make. Qed.
+
+  Lemma push_spec b x : ok b ->
+    ok (push b x) /\ capacity (push b x) = capacity b /\
+    PArray.default (cells (push b x)) = PArray.default (cells b) /\
+    contents (push b x) =
+      if (List.length (contents b) <? capacity b)%nat then contents b ++ [x] else contents b.
   Proof.
-  rw /get /push; case: ifP => //= _; apply: PArray.get_set_other => E.
-  by move/ltb_spec: H'; rw E; lia.
+  move=> Hb; rw length_contents /capacity /push.
+  have Hw := nat_ofK (written b); have Hl := nat_ofK (PArray.length (cells b)).
+  case E1: (written b <? PArray.length (cells b)); move/ltbP: E1 => E1; last first.
+    by have -> : (nat_of (written b) <? nat_of (PArray.length (cells b)))%nat = false
+      by apply/Nat.ltb_ge; lia.
+  have -> : (nat_of (written b) <? nat_of (PArray.length (cells b)))%nat = true
+    by apply/Nat.ltb_lt; lia.
+  have Hs := succ_spec _ _ E1.
+  rw /ok /contents /= PArray.length_set PArray.default_set; split; first by rw Hs; lia.
+  split=> //; split=> //.
+  have -> : nat_of (written b + 1) = S (nat_of (written b)).
+    by have := nat_ofK (written b + 1); lia.
+  rw {1}/cells_upto seq_S map_app /= int_ofK PArray.get_set_same; first by apply/ltb_spec.
+  congr (_ ++ _); apply: cells_upto_ext => i Hi.
+  by apply: PArray.get_set_other => H; move: Hi; rw H; lia.
   Qed.
 
-  Lemma copy_cells_length k i (src dst : PArray.array A) :
-    PArray.length (copy_cells k i src dst) = PArray.length dst.
+  Lemma read_spec b i : fst (read b i) = nth_error (contents b) (nat_of i).
+  Proof.
+  have Hw := nat_ofK (written b); have Hi := nat_ofK i.
+  rw /read /contents /cells_upto nth_error_map nth_error_seq /=.
+  case E1: (i <? written b); move/ltbP: E1 => E1.
+  - have -> : (nat_of i <? nat_of (written b))%nat = true by apply/Nat.ltb_lt; lia.
+    by rw /= int_ofK.
+  - by have -> : (nat_of i <? nat_of (written b))%nat = false by apply/Nat.ltb_ge; lia.
+  Qed.
+
+  Lemma copy_length k i src dst : PArray.length (copy k i src dst) = PArray.length dst.
   Proof. by elim: k i dst => //= k IH i dst; rw IH PArray.length_set. Qed.
 
-  Lemma copy_cells_default k i (src dst : PArray.array A) :
-    PArray.default (copy_cells k i src dst) = PArray.default dst.
+  Lemma copy_default k i src dst : PArray.default (copy k i src dst) = PArray.default dst.
   Proof. by elim: k i dst => //= k IH i dst; rw IH PArray.default_set. Qed.
 
-  Lemma copy_cells_get k i (src dst : PArray.array A) j :
+  Lemma copy_get k i src dst j :
     (to_Z i + Z.of_nat k = to_Z (PArray.length dst))%Z ->
     (to_Z j < to_Z (PArray.length dst))%Z ->
-    PArray.get (copy_cells k i src dst) j =
+    PArray.get (copy k i src dst) j =
     if (to_Z i <=? to_Z j)%Z then PArray.get src j else PArray.get dst j.
   Proof.
   elim: k i dst => [|k IH] i dst Hk Hj /=.
     by case: Z.leb_spec => //; lia.
-  have Hi : (i <? PArray.length dst) = true by apply/ltb_spec; lia.
+  have Hi : (to_Z i < to_Z (PArray.length dst))%Z by lia.
   have Hs := succ_spec _ _ Hi.
   rw IH ?PArray.length_set ?Hs //; first lia.
   case: (Z.leb_spec (to_Z i) (to_Z j)) => H1; case: Z.leb_spec => H2 //; try lia.
   - have -> : j = i by apply: to_Z_inj; lia.
-    exact: PArray.get_set_same.
-  - by apply: PArray.get_set_other => E; move: H1; rw E; lia.
+    by apply: PArray.get_set_same; apply/ltb_spec.
+  - by apply: PArray.get_set_other => H; move: H1; rw H; lia.
   Qed.
 
-  Lemma length_cells b d : PArray.length (PArray.make (length b) d) = length b.
+  Lemma to_array_spec b : ok b ->
+    elements (to_array b) = contents b /\
+    PArray.default (to_array b) = PArray.default (cells b).
   Proof.
-  rw PArray.length_make; have -> // : (length b <=? PArray.max_length) = true.
-  apply/leb_spec; move/leb_spec: (length_capacity b); move/leb_spec: (capacity_max b); lia.
+  move=> Hb; rw /to_array copy_default PArray.default_make; split=> //.
+  have L : PArray.length (PArray.make (written b) (PArray.default (cells b))) = written b.
+    rw PArray.length_make; have -> // : (written b <=? PArray.max_length) = true.
+    apply/leb_spec; move/leb_spec: (PArray.leb_length _ (cells b)); move: Hb; rw /ok; lia.
+  rw /elements copy_length L; apply: cells_upto_ext => i Hi.
+  rw copy_get ?L ?nat_ofK ?to_Z_0 //.
+  by case: Z.leb_spec => //; have := to_Z_bounded i; lia.
   Qed.
+  End Proofs.
+End Cells.
 
-  Lemma default_to_array b : PArray.default (to_array b) = default b.
-  Proof. by rw /to_array copy_cells_default PArray.default_make. Qed.
+(** ** The monad *)
 
-  Lemma length_to_array b : PArray.length (to_array b) = length b.
-  Proof. by rw /to_array copy_cells_length length_cells. Qed.
+Module Writer : WRITER.
+  Definition M (E A : Type) : Type := Cells.t E -> A * Cells.t E.
 
-  Lemma get_to_array b i H : PArray.get (to_array b) i = get b i H.
-  Proof.
-  have B := to_Z_bounded (length b); have Bi := to_Z_bounded i.
-  rw /to_array copy_cells_get ?length_cells ?to_Z_0; first by rw Z2Nat.id; lia.
-    exact/ltb_spec.
-  by case: Z.leb_spec => //; lia.
-  Qed.
-  End Specs.
-End WriteOnce.
+  Definition ret {E A} (a : A) : M E A := fun b => (a, b).
+  Definition bind {E A B} (m : M E A) (f : A -> M E B) : M E B :=
+    fun b => let (a, b) := m b in f a b.
+  Definition push {E} (x : E) : M E unit := fun b => (tt, Cells.push b x).
+  Definition length {E} : M E int := fun b => Cells.length b.
+  Definition read {E} (i : int) : M E (option E) := fun b => Cells.read b i.
+  Definition run {E A} (n : int) (d : E) (m : M E A) : A * PArray.array E :=
+    let (a, b) := m (Cells.make n d) in (a, Cells.to_array b).
 
-(** ** Writing a list
-
-    Only from the specification, so for any implementation. *)
-
-Module WriteList (W : WRITE_ONCE).
-
-  Fixpoint push_list {A} (l : list A) (b : W.t A) : W.t A :=
-    match l with
-    | nil => b
-    | x :: l => push_list l (W.push b x)
-    end.
+  Definition implements {E A} (m : M E A) (g : nat -> list E -> A * list E) : Prop :=
+    forall b, Cells.ok b ->
+      Cells.ok (snd (m b)) /\ Cells.capacity (snd (m b)) = Cells.capacity b /\
+      PArray.default (Cells.cells (snd (m b))) = PArray.default (Cells.cells b) /\
+      g (Cells.capacity b) (Cells.contents b) = (fst (m b), Cells.contents (snd (m b))).
 
   Section Specs.
-  Context {A : Type}.
-  Implicit Types (b : W.t A) (l : list A).
+  Context {E A B : Type}.
 
-  Definition has_room b l : Prop :=
-    (to_Z (W.length b) + Z.of_nat (List.length l) <= to_Z (W.capacity b))%Z.
+  Lemma implements_ext (m : M E A) g h :
+    (forall c l, g c l = h c l) -> implements m g -> implements m h.
+  Proof. by move=> H Hm b /Hm; rw H. Qed.
 
-  Lemma has_room_cons b x l : has_room b (x :: l) ->
-    (W.length b <? W.capacity b) = true /\
-    to_Z (W.length (W.push b x)) = (to_Z (W.length b) + 1)%Z /\
-    has_room (W.push b x) l.
+  Lemma implements_ret (a : A) : implements (ret (E := E) a) (fun _ l => (a, l)).
+  Proof. by []. Qed.
+
+  Lemma implements_bind (m : M E A) (f : A -> M E B) g h :
+    implements m g -> (forall a, implements (f a) (h a)) ->
+    implements (bind m f) (fun c l => let (a, l') := g c l in h a c l').
   Proof.
-  rw /has_room /= => H.
-  have Hb : (W.length b <? W.capacity b) = true by apply/ltb_spec; lia.
-  have E : to_Z (W.length (W.push b x)) = (to_Z (W.length b) + 1)%Z.
-    rw W.length_push // add_spec to_Z_1 Z.mod_small //.
-    by have := to_Z_bounded (W.length b); have := to_Z_bounded (W.capacity b); lia.
-  by rw E W.capacity_push; split=> //; split=> //; lia.
+  move=> Hm Hf b /Hm; rw /bind; case: (m b) => a b' /= [Hb' [Hc [Hd ->]]].
+  by have [H1 [H2 [H3 H4]]] := Hf a b' Hb'; rw -Hc -Hd.
   Qed.
 
-  Lemma length_push_list l b : has_room b l ->
-    to_Z (W.length (push_list l b)) = (to_Z (W.length b) + Z.of_nat (List.length l))%Z.
-  Proof.
-  elim: l b => [|x l IH] b /=; first by lia.
-  by move=> /has_room_cons [_ [E H]]; rw IH // E; lia.
-  Qed.
+  Lemma implements_push (x : E) :
+    implements (push x) (fun c l => (tt, if (List.length l <? c)%nat then l ++ [x] else l)).
+  Proof. by move=> b /(Cells.push_spec b x) [H1 [H2 [H3 H4]]]; rw /= H4. Qed.
 
-  Lemma get_push_list_old l b i H H' : W.get (push_list l b) i H = W.get b i H'.
-  Proof.
-  elim: l b H H' => [|x l IH] b /= H H'.
-    by rw (Eqdep_dec.UIP_dec Bool.bool_dec H H').
-  have H1 : (i <? W.length (W.push b x)) = true.
-    case E: (W.length b <? W.capacity b); last by rw W.push_full.
-    rw W.length_push //; apply/ltb_spec; rw add_spec to_Z_1.
-    move/ltb_spec: H'; move/ltb_spec: E.
-    have := to_Z_bounded (W.capacity b); have := to_Z_bounded (W.length b) => ? ? ? ?.
-    by rw Z.mod_small; lia.
-  by rw (IH _ H H1); exact: W.get_push_old.
-  Qed.
+  Lemma implements_length :
+    implements (E := E) length (fun _ l => (int_of (List.length l), l)).
+  Proof. by move=> b Hb; rw Cells.length_contents Cells.int_ofK. Qed.
 
-  Lemma get_push_list l b i d H : has_room b l ->
-    (to_Z (W.length b) <= to_Z i)%Z ->
-    W.get (push_list l b) i H = List.nth (Z.to_nat (to_Z i - to_Z (W.length b))) l d.
-  Proof.
-  elim: l b H => [|x l IH] b /= H Hr Hi.
-    by move/ltb_spec: (H); lia.
-  have [Hb [E Hr']] := has_room_cons _ _ _ Hr.
-  case: (Z.eq_dec (to_Z i) (to_Z (W.length b))) => Hi'.
-  - rw Hi' Z.sub_diag /=; have Ei : i = W.length b by apply: to_Z_inj.
-    move: H; rw Ei => H.
-    have H1 : (W.length b <? W.length (W.push b x)) = true by apply/ltb_spec; lia.
-    by rw (get_push_list_old _ _ _ H H1) W.get_push_new.
-  - have Hi1 : (to_Z (W.length (W.push b x)) <= to_Z i)%Z by rw E; lia.
-    rw (IH _ H Hr' Hi1) E.
-    by have -> : Z.to_nat (to_Z i - to_Z (W.length b)) =
-      S (Z.to_nat (to_Z i - (to_Z (W.length b) + 1))) by lia.
-  Qed.
+  Lemma implements_read i :
+    implements (E := E) (read i) (fun _ l => (nth_error l (nat_of i), l)).
+  Proof. by move=> b Hb; rw -Cells.read_spec. Qed.
 
-  (** The array built from a list that fits in it has the elements of the
-      list, in order. *)
-  Definition of_list (n : int) (d : A) (l : list A) : PArray.array A :=
-    W.to_array (push_list l (W.make n d)).
-
-  Theorem of_list_ok n d l :
-    (to_Z n <= to_Z PArray.max_length)%Z -> (Z.of_nat (List.length l) <= to_Z n)%Z ->
-    to_Z (PArray.length (of_list n d l)) = Z.of_nat (List.length l) /\
-    forall i, (to_Z i < Z.of_nat (List.length l))%Z ->
-      PArray.get (of_list n d l) i = List.nth (Z.to_nat (to_Z i)) l d.
+  Lemma run_ok n d (m : M E A) g : implements m g ->
+    fst (run n d m) = fst (g (room n) []) /\
+    elements (snd (run n d m)) = snd (g (room n) []) /\
+    PArray.default (snd (run n d m)) = d.
   Proof.
-  move=> Hn Hl.
-  have Hr : has_room (W.make n d) l.
-    rw /has_room W.length_make W.capacity_make to_Z_0.
-    by have -> : (n <=? PArray.max_length) = true by apply/leb_spec.
-  have E := length_push_list _ _ Hr; rw W.length_make to_Z_0 Z.add_0_l in E.
-  split=> [|i Hi]; first by rw W.length_to_array.
-  have H : (i <? W.length (push_list l (W.make n d))) = true by apply/ltb_spec; lia.
-  rw (W.get_to_array _ _ H) (get_push_list _ _ _ d) // W.length_make to_Z_0 ?Z.sub_0_r //.
-  by have := to_Z_bounded i; lia.
+  move=> /(_ _ (Cells.make_ok n d)); rw Cells.capacity_make /run.
+  have -> : Cells.contents (Cells.make n d) = [] by [].
+  case: (m _) => a b /= [Hb [_ [Hd ->]]] /=.
+  have [-> ->] := Cells.to_array_spec b Hb.
+  by rw Hd PArray.default_make.
   Qed.
   End Specs.
-End WriteList.
+End Writer.
+
+(** ** Writing a list *)
+
+Fixpoint write_list {E} (l : list E) : Writer.M E unit :=
+  match l with
+  | [] => Writer.ret tt
+  | x :: l => Writer.bind (Writer.push x) (fun _ => write_list l)
+  end.
+
+Lemma write_list_implements E (l : list E) :
+  Writer.implements (write_list l) (fun c l0 => (tt, l0 ++ firstn (c - List.length l0)%nat l)).
+Proof.
+elim: l => [|x l IH] /=.
+  apply: Writer.implements_ext (Writer.implements_ret tt) => c l0.
+  by rw firstn_nil app_nil_r.
+apply: Writer.implements_ext (Writer.implements_bind _ _ _ _ (Writer.implements_push x) (fun _ => IH)).
+move=> c l0 /=; case: Nat.ltb_spec => H.
+- have -> : (c - List.length l0 = S (c - List.length (l0 ++ [x])))%nat by rw length_app /=; lia.
+  by rw /= -app_assoc.
+- by have -> : (c - List.length l0 = 0)%nat by lia.
+Qed.
+
+(** The array written from a list that fits in it has the elements of the
+    list, in order. *)
+Theorem run_write_list E n (d : E) (l : list E) : (List.length l <= room n)%nat ->
+  elements (snd (Writer.run n d (write_list l))) = l.
+Proof.
+move=> H; have [_ [-> _]] := Writer.run_ok n d _ _ (write_list_implements _ l).
+by rw /= Nat.sub_0_r firstn_all2.
+Qed.

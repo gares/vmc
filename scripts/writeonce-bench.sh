@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Extracts the write-once arrays (theories/Util/WriteOnceArray.v), tests the
-# mutable implementations of tools/writeonce/ against the proved one, and runs
-# the microbenchmark (about 20 s; run it on an idle machine).
+# mutable array of tools/writeonce/ against the array of the proofs, and runs
+# the microbenchmark (about 30 s; run it on an idle machine).
 # Usage: scripts/writeonce-bench.sh [--test]   (--test: only the test)
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

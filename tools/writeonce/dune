@@ -2,21 +2,22 @@
 ; Built only on request (scripts/writeonce-bench.sh).
 (rocq.extraction
  (prelude Extract)
- (extracted_modules wo_pure wo_mut)
+ (extracted_modules wo_pure wo_mut wo_noinline)
  ; the theories VMC depends on (theories/dune)
  (theories Stdlib ExtLib Ltac2 Equations MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC
   MetaRocq.Template MetaRocq.TemplatePCUIC
   stdpp iris caesium lithium refinedc.typing refinedc.typing.automation RecordUpdate VMC))
 
 (library
- (name wo_pure)
- (modules wo_pure)
+ (name wo_extracted)
+ (wrapped false)
+ (modules wo_pure wo_mut wo_noinline)
  (flags :standard -w -a)
  (ocamlopt_flags :standard -O3)
- (libraries rocq-runtime.kernel))
+ (libraries rocq-runtime.kernel wobuf))
 
 (executables
  (names test bench)
  (modules test bench)
  (ocamlopt_flags :standard -O3)
- (libraries unix rocq-runtime.kernel wo_pure wo_versioned wo_linear))
+ (libraries unix rocq-runtime.kernel wo_extracted))
