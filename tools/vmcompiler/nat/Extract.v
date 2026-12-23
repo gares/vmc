@@ -1,4 +1,4 @@
-(** The extraction of ../Extract.v, but with [nat] and [Z] kept as unary
+(** The extraction of the compiler of ../../extraction/Extract.v, but with [nat] and [Z] kept as unary
     and binary inductive types: the extracted code computes exactly what
     the Rocq definitions compute, with no trusted mapping of numbers (only
     [ExtrOcamlBasic], and the primitive integers and arrays mapped to the
@@ -16,7 +16,7 @@ Extraction Language OCaml.
     abbreviation instead. *)
 Extraction NoInline PrimArray.array.
 
-(** As in ../Extract.v: the operations of the state monad of [Bytegen] are
+(** As in ../../extraction/Extract.v: the operations of the state monad of [Bytegen] are
     inlined. *)
 Extraction Inline Bytegen.ret Bytegen.bind Bytegen.get_fv Bytegen.set_fv Bytegen.get_max
   Bytegen.set_max Bytegen.new_label Bytegen.push_fun Bytegen.set_max_stack_size.

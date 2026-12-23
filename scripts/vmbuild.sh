@@ -33,10 +33,12 @@
 #           on this build ran only verified handlers
 #   extracted  upstream's interpreter (as stock), but the bytecode compiler
 #           is the compiler of theories/Compile/, extracted to OCaml
-#           (tools/vmcompiler: the extraction, the glue to Rocq's data and
-#           the patch of kernel/vmbytegen.ml and kernel/vmemitcodes.ml)
-#   vmc     hybrid-regs and the extracted compiler: both the compiler and
-#           the interpreter are the verified ones
+#           (tools/extraction: the extraction; tools/vmcompiler: the glue
+#           to Rocq's data and the patch of kernel/vmbytegen.ml and
+#           kernel/vmemitcodes.ml)
+#   vmc     hybrid-regs, the extracted compiler and the extracted
+#           conversion test (tools/vmconv): the compiler, the interpreter
+#           and the conversion test are the verified ones
 #   extracted-nat, vmc-nat  as extracted and vmc, but the numbers of the
 #           extracted compiler are unary/binary inductive types instead of
 #           OCaml's int (tools/vmcompiler/nat)
@@ -96,7 +98,7 @@ else
 fi
 
 case "$variant" in extracted*|vmc*)
-  case "$variant" in *-nat) xdir=tools/vmcompiler/nat; num=nat ;; *) xdir=tools/vmcompiler; num=int ;; esac
+  case "$variant" in *-nat) xdir=tools/vmcompiler/nat; num=nat ;; *) xdir=tools/extraction; num=int ;; esac
   echo "== kernel: the extracted compiler ($xdir)"
   (cd "$repo" && run dune build --display=quiet --root "$repo" "$xdir/vmc_compiler.ml") 2>&1 \
     | grep -v -e 'extraction-reserved-identifier' -e 'is reserved for the' || true
@@ -108,6 +110,24 @@ case "$variant" in extracted*|vmc*)
   # the write-once array of the emitter
   { echo '[@@@warning "-a"]'; cat "$repo/tools/writeonce/wobuf/wobuf.ml"; } > "$src/kernel/wobuf.ml"
   patch -d "$src" -p1 < "$repo/tools/vmcompiler/rocq-kernel.patch" ;;
+esac
+
+# The variant vmc also runs the extracted conversion test (tools/vmconv),
+# which reads code words as opcode numbers: it needs unthreaded bytecode.
+case "$variant" in vmc)
+  echo "== kernel: the extracted conversion test (tools/vmconv)"
+  (cd "$repo" && run dune build --display=quiet --root "$repo" tools/extraction/vmc_conv.ml) 2>&1 \
+    | grep -v -e 'extraction-reserved-identifier' -e 'is reserved for the' || true
+  # the checker and its heap readers: a library of their own (kernel/vmcconv),
+  # compiled with other flags (tools/vmconv/kernel-vmcconv.dune)
+  mkdir -p "$src/kernel/vmcconv"
+  for f in vmc_conv.ml vmc_conv.mli; do
+    { echo '[@@@warning "-a"]'; cat "$repo/_build/default/tools/extraction/$f"; } > "$src/kernel/vmcconv/$f"
+  done
+  cp "$repo/tools/vmconv/vmcheap.ml" "$repo/tools/vmconv/vmcheap_stubs.c" "$src/kernel/vmcconv/"
+  cp "$repo/tools/vmconv/kernel-vmcconv.dune" "$src/kernel/vmcconv/dune"
+  cp "$repo/tools/vmconv/vmcconv.ml" "$src/kernel/vmcconv.ml"
+  patch -d "$src" -p1 < "$repo/tools/vmconv/rocq-kernel.patch" ;;
 esac
 
 cd "$src"

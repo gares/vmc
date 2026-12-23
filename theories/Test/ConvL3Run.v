@@ -118,13 +118,20 @@ Proof.
   exact: Nat.le_0_l.
 Qed.
 
+(** The equality of words of [current_cofix_c]. *)
+Local Instance word_eq_dec : EqDecision word.
+Proof. solve_decision. Defined.
+Definition word_eqb (w1 w2 : word) : bool := bool_decide (w1 = w2).
+Lemma word_eqb_spec w1 w2 : reflect (w1 = w2) (word_eqb w1 w2).
+Proof. rw /word_eqb. case_bool_decide; by constructor. Qed.
+
 (** The conversion test on two words, in [n] steps of the checker and runs
     of at most [fuel] steps. *)
 Definition conv3_run (D : odec) (relw : nat → word) (S1 S2 : side) (ma1 ma2 : nat → option Z)
     (n fuel : nat) (pb : conv_pb) (k : nat) (h1 : heap) (w1 : word) (h2 : heap) (w2 : word) : verdict :=
   cv lookup_heap (dec_rel D) (dec_const D) ReflectEq.eqb (dec_ind D) ReflectEq.eqb (dec_sort D)
     sort_leb
-    (run_ops relw S1 ma1 fuel) (run_ops relw S2 ma2 fuel) n pb k h1 w1 h2 w2.
+    (run_ops relw S1 ma1 fuel) (run_ops relw S2 ma2 fuel) word_eqb n pb k h1 w1 h2 w2.
 
 Theorem conv3_run_sound (sort_conv : conv_pb → sort → sort → Prop) D relw S1 S2 ma1 ma2
     n fuel pb k h1 w1 h2 w2 :
@@ -139,4 +146,5 @@ Proof.
   - by move=> i1 i2; case: ReflectEq.eqb_spec.
   - exact: run_ops_ok.
   - exact: run_ops_ok.
+  - exact: word_eqb_spec.
 Qed.

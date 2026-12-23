@@ -252,12 +252,31 @@ def gen_fix_code(fix_c):
 def function_definitions(sources):
     """[(ret, name, params)] of the top-level function definitions of the
     verified .c files (unindented `ret name(params) {`; `ret` may be a
-    pointer, as `value *rocq_closurerec_funs(...)`)."""
+    pointer, as `value *rocq_closurerec_funs(...)`). Every one must be found:
+    a function left out is not declared always_inline, and GCC may keep it
+    as a call (rocq_u64_of_value, which returns uint64_t, was missed, and
+    its 72 calls made the primitive integers 1.22x slower than switch)."""
     defs = []
     for src in sources:
-        for m in re.finditer(r"^(void|value|int)( \*| )(\w+)\(([^()]*)\) \{", src, re.M):
+        for m in re.finditer(r"^(void|value|int|uint64_t)( \*| )(\w+)\(([^()]*)\) \{", src, re.M):
             defs.append((m.group(1) + m.group(2).rstrip(), m.group(3), m.group(4)))
+    # any other unindented definition `type name(params) {` that is not
+    # static: a return type that the pattern above does not know
+    names = {d[1] for d in defs}
+    for src in sources:
+        for m in re.finditer(r"^(?!static\b)[A-Za-z_][\w ]*?[ *](\w+)\([^()]*\) \{", src, re.M):
+            if m.group(1) not in names:
+                sys.exit("gen_hybrid.py: unknown return type in the definition of %s" % m.group(1))
     return defs
+
+
+def clashing_functions(sources, upstream_h):
+    """The functions that both the verified .c files and upstream's header
+    define (vm_int63.c's copies of rocq_uint63_native.h's helpers)."""
+    rx = r"^(?:static )?(?:void|value|int) \*?(\w+)\([^()]*\) \{"
+    mine = set(m.group(1) for src in sources for m in re.finditer(rx, src, re.M))
+    theirs = set(m.group(1) for m in re.finditer(rx, upstream_h, re.M))
+    return sorted(mine & theirs)
 
 
 def defined_macros(sources):
@@ -372,7 +391,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         ] + [protos[f] for f in sorted(protos)]
         tstatic = ""
     else:
-        defs, macros, digest = inline
+        defs, macros, digest, clashes = inline
         head = [
             "",
             "/* ==== VMC %s (tools/vmbuild/gen_hybrid.py) ====" % mode,
@@ -386,6 +405,15 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
             "   macros of the verified headers are saved before and restored after",
             "   the #include: upstream's code keeps OCaml's definitions. */",
             "",
+        ]
+        if clashes:
+            head += [
+                "/* vm_int63.c defines its own copies of functions that upstream's",
+                "   rocq_uint63_native.h, #included above, also defines: they are",
+                "   renamed here, and only here, so that the verified handlers call",
+                "   the verified copies and upstream's code keeps its own. */",
+            ] + ["#define %s vmc_%s" % (n, n) for n in clashes]
+        head += [
             "struct vm_state;",
             "%s value rocq_alloc_small(struct vm_state *s, mlsize_t wosize, tag_t tag);" % VMC_INLINE,
             "%s void rocq_check_stack(struct vm_state *s);" % VMC_INLINE,
@@ -399,6 +427,7 @@ def gen_interp(interp, mode, table=None, protos=None, struct=None, regs=None,
         head += ['#include "%s"' % f for f in VERIFIED_C]
         head += ["#undef %s" % m for m in macros]
         head += ['#pragma pop_macro("%s")' % m for m in macros]
+        head += ["#undef %s" % n for n in clashes]
         head += [
             "",
             "_Static_assert(sizeof(struct vm_state) == 7 * sizeof(value), \"struct vm_state layout\");",
@@ -720,7 +749,7 @@ def main():
             h.update(rd(a.verified, f).encode())
         verified_texts = [rd(a.verified, f) for f in VERIFIED_FILES]
         inline = (function_definitions(sources), defined_macros(verified_texts),
-                  h.hexdigest())
+                  h.hexdigest(), clashing_functions(sources, rd(a.upstream, "rocq_uint63_native.h")))
     rooted = set()
     if a.mode in FIELD_MODES:
         gd, at = root_readers([rd(a.verified, f) for f in VERIFIED_FILES], table)

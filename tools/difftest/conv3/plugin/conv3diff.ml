@@ -280,6 +280,10 @@ let feature f =
 
 let budget = ref 0
 
+(* The equality of words of [current_cofix_c]: the blocks are numbered and
+   a closure has one number ([register]), so it is the equality of words. *)
+let weqb (w1 : M.word) (w2 : M.word) : bool = w1 = w2
+
 let rec crosscheck depth (o : Obj.t) =
   if depth > 0 && !budget > 0 then begin
     decr budget; incr checked;
@@ -457,7 +461,7 @@ and crosscheck_cofix depth (vcf : Vmvalues.vcofix) (cf3 : M.word) =
     let nf = Array.length tys in
     if List.length tcs <> nf then mismatch "cofixpoint: number of cofixpoints"
     else List.iteri (fun i c -> if c <> tcode_index tys.(i) then mismatch "cofixpoint: type code") tcs;
-    (match M.current_cofix_c cf3 cfs with
+    (match M.current_cofix_c weqb cf3 cfs with
      | Some i when int_of_nat i = Vmvalues.current_cofix vcf -> ()
      | _ -> mismatch "cofixpoint: current_cofix");
     if not (same cf3 (Obj.repr (Vmvalues.cofix_env vcf))) then mismatch "cofixpoint: environment";
@@ -687,7 +691,7 @@ let model_side pb env sigma t1 t2 : M.verdict =
     let key = Printf.sprintf "%s %s" (string_of_pb (rocq_pb mpb)) (if r then "accepted" else "rejected") in
     Hashtbl.replace sort_pbs key (1 + (match Hashtbl.find_opt sort_pbs key with Some n -> n | None -> 0));
     r in
-  M.cv look dec_rel (dec_const env) const_eqb dec_ind ind_eqb dec_sort sort_convb ops ops nfuel
+  M.cv look dec_rel (dec_const env) const_eqb dec_ind ind_eqb dec_sort sort_convb ops ops weqb nfuel
     (model_pb pb) M.O () w1 () w2
 
 (* Does the Rocq under test have the [Vmvalues.branch_arg] of Rocq 9.3.0

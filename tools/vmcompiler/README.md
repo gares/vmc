@@ -7,7 +7,8 @@ for two variants:
 
 - `extracted`: Rocq's own interpreter, with the extracted compiler;
 - `vmc`: the verified interpreter (as `hybrid-regs`), with the extracted
-  compiler.
+  compiler and the extracted conversion test
+  ([../vmconv/](../vmconv/README.md)).
 
 The proved compiler works on its own data types: the lambda terms of
 [theories/Lambda/Syntax.v](../../theories/Lambda/Syntax.v), with MetaRocq's
@@ -20,16 +21,17 @@ this build, together with the extraction and its mappings of numbers.
 It makes no compilation decision. It only renames data, and its
 `check` mode compares its result with Rocq's on every term.
 
+The extraction itself is in [../extraction/](../extraction/README.md),
+shared with the conversion test.
+
 Rocq still produces the lambda term (`Vmlambda.lambda_of_constr` and
 `Genlambda.optimize`). Only the step from the lambda term to the bytecode is
 replaced.
 
 | File | Contents |
 |---|---|
-| `Extract.v` | Extracts `Bytegen.compile` and `WriteEmit.to_memory_wo` to `vmc_compiler.ml`. `to_memory_wo` is `Emit.to_memory` computed in one pass over the instructions, as Rocq's `Vmemitcodes.emit` does: it writes the words in order in a write-once array, records the definitions of the labels and the references to them, then writes the offset of each reference at the end (back-patching) from a primitive array of the positions of the labels, and uses a hashed relocation table; it also returns the positions of the relocation slots. [theories/Compile/WriteEmit.v](../../theories/Compile/WriteEmit.v) proves that it gives the same words and relocations (`to_memory_wo_ok'`). The write-once array ([theories/Util/WriteOnceArray.v](../../theories/Util/WriteOnceArray.v)) is mapped to a mutable OCaml array, [tools/writeonce/wobuf/wobuf.ml](../writeonce/wobuf/wobuf.ml): this mapping is trusted (see [tools/writeonce/README.md](../writeonce/README.md)). `FastEmit.to_memory_one`, which builds a list of the words, is extracted too, for comparison. Besides `ExtrOcamlBasic`, it loads the Stdlib's `ExtrOcamlNatInt` and `ExtrOcamlZInt`, which map `nat` and `Z` and their operations to OCaml's `int`, and `ExtrOCamlInt63` and `ExtrOCamlPArray`, which map primitive integers and arrays to the kernel's `Uint63` and `Parray`. It adds the same mappings for the names that these files miss (`Nat.add`, `Nat.max`, … and their copies in `PeanoNat.Nat`, `Pos.of_succ_nat`), and maps `FastEmit.label_index` and `WriteEmit.word_index` to `Uint63.of_int`. These mappings are trusted. It also inlines the state monad of `Bytegen` and the monad of the write-once array (`Extraction Inline`). |
-| `dune` | The `rocq.extraction` stanza for `Extract.v`. The root `dune build` does not build it; `scripts/vmbuild.sh` does. |
 | `vmcglue.ml` | The glue, copied into Rocq's `kernel/`. `Vmcglue.compile` translates Rocq's lambda term to the model's (as the differential tests do, [../difftest/plugin/vmcdiff.ml](../difftest/plugin/vmcdiff.ml)), runs the extracted compiler, and maps its words, relocations and slot positions back to Rocq's data with `Vmemitcodes.of_words`. Primitive integers and their 30 operations are in the model. Terms outside it (floats, arrays and strings, universe polymorphism, evars, section variables) go to Rocq's compiler. An immediate inside a pre-built value can be a constant constructor or a primitive integer, which the value does not tell apart: the glue reads it as a constructor when it is below 2^16 and as an integer otherwise. Both are the same machine word, and the relocation maps back to the original value. |
-| `nat/Extract.v`, `nat/dune` | The same extraction, but `nat` and `Z` stay inductive types: the only mappings are those of the primitive integers and arrays, and that of the write-once array. |
+| `nat/Extract.v`, `nat/dune` | The extraction of the compiler of [../extraction/Extract.v](../extraction/Extract.v), but `nat` and `Z` stay inductive types: the only mappings are those of the primitive integers and arrays, and that of the write-once array. |
 | `RESULTS.md` | The results of the test-suite in `check` mode, of the time and memory of the compilation, and of the microbenchmarks. |
 | `stats.py` | Sums the files written by `VMC_COMPILER_STATS`: terms compiled by each compiler, reasons, time and memory. |
 | `vmcnum_int.ml`, `vmcnum_nat.ml` | The conversions between OCaml's `int` and the extracted numbers, one file for each extraction. |
@@ -57,7 +59,7 @@ then the two emitters, `list` and `array`, run again only to be measured).
 `WriteEmit.to_memory_wo`) or `list` (`FastEmit.to_memory_one`). They give the
 same words.
 
-There are two extractions. `Extract.v` maps `nat` and `Z` to OCaml's `int`
+There are two extractions. [../extraction/Extract.v](../extraction/Extract.v) maps `nat` and `Z` to OCaml's `int`
 (variants `extracted` and `vmc`). `nat/Extract.v` keeps them as unary and
 binary inductive types, with no trusted mapping of numbers (variants `extracted-nat`
 and `vmc-nat`). The glue reads its conversions of numbers from

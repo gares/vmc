@@ -1,5 +1,5 @@
 (* The conversions of numbers for the extraction with [nat] and [Z] as
-   inductive types (Extract.v with NUMBERS=nat): copied as vmcnum.ml. *)
+   inductive types (tools/vmcompiler/nat/Extract.v): copied as vmcnum.ml. *)
 module M = Vmc_compiler
 let rec nat_of_int n = if n <= 0 then M.O else M.S (nat_of_int (n - 1))
 let int_of_nat n =

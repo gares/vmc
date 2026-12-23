@@ -89,6 +89,15 @@ Record fixblk := mk_fixblk {
   fb_tcodes : list Z;
   fb_info : Z }.
 
+(** The tag, the number of fields and the field [i] of a block. The
+    checker reads blocks of plain tags with these functions, by position:
+    the extraction maps them to functions that read the OCaml block in
+    place (tools/vmconv/vmcheap.ml), with no list of its fields. *)
+Definition block_tag (bl : block) : Z := match bl with Block t _ => t end.
+Definition block_size (bl : block) : nat := match bl with Block _ fs => length fs end.
+Definition block_field (bl : block) (i : nat) : word :=
+  match bl with Block _ fs => default (WInt 0) (fs !! i) end.
+
 Section Readers.
 Context {H : Type} (look : H → blk → option block).
 
@@ -288,6 +297,18 @@ Definition whd_val_c (code : Z → option Z) (n : nat) (h : H) (w : word) : opti
   | _ => None
   end.
 
+(** A pointer to a block that [whd_val_c] reads as [W3block]: a block of
+    a plain tag. *)
+Definition plain_block_c (h : H) (w : word) : option block :=
+  match w with
+  | WPtr b =>
+      match look h b with
+      | Some bl => if plain_tagb (block_tag bl) then Some bl else None
+      | None => None
+      end
+  | _ => None
+  end.
+
 (** [block_fields]. *)
 Definition block_fields_c (h : H) (w : word) : option (list word) :=
   match w with
@@ -465,15 +486,16 @@ Definition read_cofix_c (code : Z → option Z) (n : nat) (h : H) (cf : word)
 
 End Readers.
 
-Local Instance word_eq_dec : EqDecision word.
-Proof. solve_decision. Defined.
-
-(** [current_cofix3]: the first position of [cf] in [cfs] (OCaml's
-    physical equality on the closures is the equality of words). *)
-Fixpoint current_cofix_c (cf : word) (cfs : list word) : option nat :=
+(** [current_cofix3]: the first position of [cf] in [cfs]. The equality
+    of words [weqb] is a parameter, so that the checker never computes on
+    the names of blocks ([blk]) themselves: the Rocq build of
+    tools/vmconv extracts [blk] as OCaml's [Obj.t], the blocks
+    themselves, and [weqb] is OCaml's physical equality there, as in
+    [current_cofix]. *)
+Fixpoint current_cofix_c (weqb : word → word → bool) (cf : word) (cfs : list word) : option nat :=
   match cfs with
   | [] => None
-  | cf' :: cfs => if bool_decide (cf' = cf) then Some 0%nat else S <$> current_cofix_c cf cfs
+  | cf' :: cfs => if weqb cf' cf then Some 0%nat else S <$> current_cofix_c weqb cf cfs
   end.
 
 (** [check_fix]'s recursive arguments: the operands of the GRABREC of the
@@ -558,7 +580,7 @@ Context {H Cst I Srt : Type} (look : H → blk → option block).
 Context (dec_rel : H → word → option nat) (dec_const : H → word → option Cst)
   (const_eqb : Cst → Cst → bool) (dec_ind : word → option I) (ind_eqb : I → I → bool)
   (dec_sort : word → option Srt) (sort_convb : conv_pb → Srt → Srt → bool).
-Context (O1 O2 : sideops H).
+Context (O1 O2 : sideops H) (weqb : word → word → bool).
 
 Definition rt_eqb (rt1 rt2 : list (Z * Z)) : bool := bool_decide (rt1 = rt2).
 
@@ -748,10 +770,18 @@ Fixpoint cv (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (w1 : word) (h2 : H) (w2
   match n with
   | O => VStuck SFuel
   | S n =>
-      match whd_val_c look (so_code O1) n h1 w1, whd_val_c look (so_code O2) n h2 w2 with
-      | Some d1, Some d2 => cwhd n pb k h1 d1 h2 d2
-      | None, _ => VStuck (SRead w1)
-      | _, None => VStuck (SRead w2)
+      match plain_block_c look h1 w1, plain_block_c look h2 w2 with
+      (* two blocks of plain tags, the case [W3block] of [cwhd]: their
+         fields are compared by position, with no list of them *)
+      | Some bl1, Some bl2 =>
+          if (block_tag bl1 =? block_tag bl2) && (block_size bl1 =? block_size bl2)%nat
+          then cfields n k h1 bl1 h2 bl2 0 else VNot
+      | _, _ =>
+          match whd_val_c look (so_code O1) n h1 w1, whd_val_c look (so_code O2) n h2 w2 with
+          | Some d1, Some d2 => cwhd n pb k h1 d1 h2 d2
+          | None, _ => VStuck (SRead w1)
+          | _, None => VStuck (SRead w2)
+          end
       end
   end
 
@@ -879,6 +909,10 @@ with cargs (n k : nat) (h1 : H) (ws1 : list word) (h2 : H) (ws2 : list word) {st
   | S n =>
       match ws1, ws2 with
       | [], [] => VConv
+      (* the last pair by a tail call: the depth of the OCaml stack does
+         not grow along the last field of blocks, such as the tails of
+         lists *)
+      | [w1], [w2] => cv n Conv k h1 w1 h2 w2
       | w1 :: ws1, w2 :: ws2 => vseq (cv n Conv k h1 w1 h2 w2) (λ _, cargs n k h1 ws1 h2 ws2)
       | _, _ => VNot
       end
@@ -920,7 +954,7 @@ with ccofix (n k : nat) (h1 : H) (cf1 : word) (h2 : H) (cf2 : word) {struct n} :
   | S n =>
       match read_cofix_c look (so_code O1) n h1 cf1, read_cofix_c look (so_code O2) n h2 cf2 with
       | Some (fs1, tcs1, cfs1), Some (fs2, tcs2, cfs2) =>
-          match current_cofix_c cf1 cfs1, current_cofix_c cf2 cfs2 with
+          match current_cofix_c weqb cf1 cfs1, current_cofix_c weqb cf2 cfs2 with
           | Some i1, Some i2 =>
               if (i1 =? i2)%nat && (length tcs1 =? length tcs2)%nat then
                 match fix_types_c O1 h1 cf1 tcs1, cofix_runs_c O1 h1 k fs1 (length tcs1) cfs1,
@@ -960,6 +994,21 @@ with cfuns (n k : nat) (h1 : H) (fs1 : list word) (h2 : H) (fs2 : list word) {st
       | f1 :: fs1, f2 :: fs2 => vseq (cfun n Conv k h1 f1 h2 f2) (λ _, cfuns n k h1 fs1 h2 fs2)
       | _, _ => VNot
       end
+  end
+
+(** [conv_args3] on the fields of two blocks of the same size, from the
+    field [i] on, read by position. *)
+with cfields (n k : nat) (h1 : H) (bl1 : block) (h2 : H) (bl2 : block) (i : nat) {struct n} : verdict :=
+  match n with
+  | O => VStuck SFuel
+  | S n =>
+      if (S i <? block_size bl1)%nat then
+        vseq (cv n Conv k h1 (block_field bl1 i) h2 (block_field bl2 i))
+          (λ _, cfields n k h1 bl1 h2 bl2 (S i))
+      else if (S i =? block_size bl1)%nat then
+        (* the last field by a tail call, as in [cargs] *)
+        cv n Conv k h1 (block_field bl1 i) h2 (block_field bl2 i)
+      else VConv
   end.
 
 End Check.
@@ -1011,6 +1060,8 @@ Record oracles_ok (S : side) (O : sideops heap) : Prop := {
 Context (O1 O2 : sideops heap).
 Hypothesis O1_ok : oracles_ok S1 O1.
 Hypothesis O2_ok : oracles_ok S2 O2.
+Context (weqb : word → word → bool).
+Hypothesis weqb_spec : ∀ w1 w2, reflect (w1 = w2) (weqb w1 w2).
 
 (** *** The readers *)
 
@@ -1094,6 +1145,33 @@ Proof.
       * case Hp: (plain_tagb t) => //=; move=> [<-]. apply: wv_block; [exact: Hb|exact: plain_tagb_sound].
   - move=> [<-]. by constructor.
 Qed.
+
+(** A block of a plain tag, read by [plain_block_c], is what [whd_val_c]
+    reads as [W3block]. *)
+Lemma plain_block_c_whd code n h w bl :
+  plain_block_c lookup_heap h w = Some bl →
+  whd_val_c lookup_heap code n h w = Some (W3block (blk_tag bl) (blk_fields bl)).
+Proof.
+  case: w => // b. rw /plain_block_c /whd_val_c.
+  case: (lookup_heap h b) => [[t fs]|] //=.
+  case Hp: (plain_tagb t) => // - [<-] /=.
+  move: Hp; rw /plain_tagb.
+  case: (Z.eqb_spec t 0) => //= _. by case: (Z.eqb_spec t Closure_tag).
+Qed.
+
+(** The fields of a block from the field [i] on, read by position. *)
+Lemma drop_block_field bl i :
+  (i < block_size bl)%nat → drop i (blk_fields bl) = block_field bl i :: drop (S i) (blk_fields bl).
+Proof.
+  case: bl => t fs /=. elim: fs i => [|x fs IH] [|i] /= Hi; try lia; first by [].
+  rw IH //; lia.
+Qed.
+
+Lemma block_size_length bl : block_size bl = length (blk_fields bl).
+Proof. by case: bl. Qed.
+
+Lemma block_tag_blk_tag bl : block_tag bl = blk_tag bl.
+Proof. by case: bl. Qed.
 
 Lemma whd_val_c_fun S (O : sideops heap) n h w f :
   so_code O = operand (sd_prog S) →
@@ -1300,12 +1378,13 @@ Proof.
   move=> j cfj /Hi. by rw Nat.add_0_l.
 Qed.
 
-Lemma current_cofix_c_sound cf cfs i : current_cofix_c cf cfs = Some i → current_cofix3 cf cfs i.
+Lemma current_cofix_c_sound cf cfs i :
+  current_cofix_c weqb cf cfs = Some i → current_cofix3 cf cfs i.
 Proof.
   elim: cfs i => [|cf' cfs IH] i //=.
-  case_bool_decide as E.
+  case: weqb_spec => E.
   - move=> [<-]. subst cf'. split => // j Hj. lia.
-  - case R: (current_cofix_c cf cfs) => [i'|] //= [<-]. have [Hi Hlt] := IH _ R.
+  - case R: (current_cofix_c weqb cf cfs) => [i'|] //= [<-]. have [Hi Hlt] := IH _ R.
     split => //. case=> [|j] Hj /=; first by move=> [?].
     apply: Hlt. lia.
 Qed.
@@ -1470,18 +1549,20 @@ Lemma rt_eqb_sound rt1 rt2 : rt_eqb rt1 rt2 = true → rt1 = rt2.
 Proof. rw /rt_eqb. by case_bool_decide. Qed.
 
 (** The checker, instantiated on [gmap] heaps and the decoders of [D]. *)
-Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
 Abbreviation CBRANCHES :=
-  (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CCOFIX := (ccofix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+  (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CCOFIX := (ccofix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
+Abbreviation CFIELDS :=
+  (cfields lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2 weqb).
 
 Theorem conv3_check_sound n :
   (∀ pb k h1 w1 h2 w2, CV n pb k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2) ∧
@@ -1497,17 +1578,26 @@ Theorem conv3_check_sound n :
   (∀ k h1 f1 h2 f2, CFIX n k h1 f1 h2 f2 = VConv → conv_fix3 sort_conv D S1 S2 k h1 f1 h2 f2) ∧
   (∀ k h1 cf1 h2 cf2, CCOFIX n k h1 cf1 h2 cf2 = VConv → conv_cofix3 sort_conv D S1 S2 k h1 cf1 h2 cf2) ∧
   (∀ k tys1 tys2, CTYS n k tys1 tys2 = VConv → conv_tys3 sort_conv D S1 S2 k tys1 tys2) ∧
-  (∀ k h1 fs1 h2 fs2, CFUNS n k h1 fs1 h2 fs2 = VConv → conv_funs3 sort_conv D S1 S2 k h1 fs1 h2 fs2).
+  (∀ k h1 fs1 h2 fs2, CFUNS n k h1 fs1 h2 fs2 = VConv → conv_funs3 sort_conv D S1 S2 k h1 fs1 h2 fs2) ∧
+  (∀ k h1 bl1 h2 bl2 i,
+     CFIELDS n k h1 bl1 h2 bl2 i = VConv → block_size bl1 = block_size bl2 →
+     conv_args3 sort_conv D S1 S2 k h1 (drop i (blk_fields bl1)) h2 (drop i (blk_fields bl2))).
 Proof.
   have Hc1 := ok_code _ _ O1_ok. have Hc2 := ok_code _ _ O2_ok.
-  elim: n => [|n [IHv [IHw [IHf [IHa [IHs [IHb [IHg [IHx [IHc [IHt IHfs]]]]]]]]]]].
+  elim: n => [|n [IHv [IHw [IHf [IHa [IHs [IHb [IHg [IHx [IHc [IHt [IHfs IHi]]]]]]]]]]]].
   { by repeat split; move=> *. }
   repeat split.
   - (* cv *)
     move=> pb k h1 w1 h2 w2 /=.
-    case E1: (whd_val_c _ _ n h1 w1) => [d1|] //=.
-    case E2: (whd_val_c _ _ n h2 w2) => [d2|] //= /IHw H.
-    apply: c3_whd; [exact: whd_val_c_sound Hc1 E1|exact: whd_val_c_sound Hc2 E2|exact: H].
+    case P1: (plain_block_c lookup_heap h1 w1) => [bl1|];
+      case P2: (plain_block_c lookup_heap h2 w2) => [bl2|].
+    { case: ifP => // /andP [/Z.eqb_spec Et /Nat.eqb_spec Es] /IHi /(_ Es) H.
+      apply: c3_whd; [exact: whd_val_c_sound Hc1 (plain_block_c_whd _ n _ _ _ P1)
+                     |exact: whd_val_c_sound Hc2 (plain_block_c_whd _ n _ _ _ P2)|].
+      rw -!block_tag_blk_tag Et. exact: cw3_block. }
+    all: case E1: (whd_val_c _ _ n h1 w1) => [d1|] //=.
+    all: case E2: (whd_val_c _ _ n h2 w2) => [d2|] //= /IHw H.
+    all: apply: c3_whd; [exact: whd_val_c_sound Hc1 E1|exact: whd_val_c_sound Hc2 E2|exact: H].
   - (* cwhd *)
     move=> pb k h1 d1 h2 d2 /=.
     case: d1 => [a1 c1|f1|i1|t1 fs1|w1 a1 s1|w1 f1 [a1|]|w1 f1 [a1|]];
@@ -1582,9 +1672,10 @@ Proof.
       exact: cb3_cons Hba1 Hba2 Has1 Has2 Hc Hb.
   - (* cargs *)
     move=> k h1 ws1 h2 ws2 /=.
-    case: ws1 => [|w1 ws1]; case: ws2 => [|w2 ws2] //=.
-    + move=> _. exact: ca3_nil.
-    + move=> /vseq_conv /= [/IHv H1 /IHg H2]. exact: ca3_cons.
+    case: ws1 => [|w1 [|w1' ws1]]; case: ws2 => [|w2 [|w2' ws2]] //=;
+      first [ move=> _; exact: ca3_nil
+            | move=> /IHv H1; apply: ca3_cons H1 _; exact: ca3_nil
+            | move=> /vseq_conv /= [/IHv H1 /IHg H2]; exact: ca3_cons ].
   - (* cfix *)
     move=> k h1 f1 h2 f2 /=.
     case R1: (read_fix_c _ h1 f1) => [r1|] //=; case R2: (read_fix_c _ h2 f2) => [r2|] //=.
@@ -1604,8 +1695,8 @@ Proof.
     move=> k h1 cf1 h2 cf2 /=.
     case R1: (read_cofix_c _ _ n h1 cf1) => [[[fs1 tcs1] cfs1]|] //=.
     case R2: (read_cofix_c _ _ n h2 cf2) => [[[fs2 tcs2] cfs2]|] //=.
-    case I1: (current_cofix_c cf1 cfs1) => [i1|] //=.
-    case I2: (current_cofix_c cf2 cfs2) => [i2|] //=.
+    case I1: (current_cofix_c weqb cf1 cfs1) => [i1|] //=.
+    case I2: (current_cofix_c weqb cf2 cfs2) => [i2|] //=.
     case: ifP => // /andP [/Nat.eqb_spec Ei /Nat.eqb_spec Hl]. subst i2.
     case T1: (fix_types_c O1 h1 cf1 tcs1) => [tys1|] //=.
     case B1: (cofix_runs_c _ O1 h1 k fs1 _ cfs1) => [bds1|] //=.
@@ -1629,6 +1720,24 @@ Proof.
     case: fs1 => [|f1 fs1]; case: fs2 => [|f2 fs2] //=.
     + move=> _. exact: cfs3_nil.
     + move=> /vseq_conv /= [/IHf H1 /IHfs H2]. exact: cfs3_cons.
+  - (* cfields *)
+    move=> k h1 bl1 h2 bl2 i /= + Es.
+    have L1 := block_size_length bl1. have L2 := block_size_length bl2.
+    case: (Nat.ltb_spec (S i) (block_size bl1)) => Hl.
+    + move=> /vseq_conv /= [/IHv H1 /IHi /(_ Es) H2].
+      rw (drop_block_field bl1 i) 1?(drop_block_field bl2 i) /=; [exact: ca3_cons|lia|lia].
+    + case Hz: (block_size bl1) => [|m] /=.
+      { move=> _. rw (drop_ge (blk_fields bl1) i) 1?(drop_ge (blk_fields bl2) i); try lia.
+        exact: ca3_nil. }
+      case: (Nat.eqb_spec i m) => He.
+      * (* the last field *)
+        move=> /IHv H1.
+        have Hb1 : (i < block_size bl1)%nat by lia. have Hb2 : (i < block_size bl2)%nat by lia.
+        rw (drop_block_field bl1 i Hb1) (drop_block_field bl2 i Hb2) (drop_ge (blk_fields bl1) (S i))
+           1?(drop_ge (blk_fields bl2) (S i)); try lia.
+        apply: ca3_cons H1 _. exact: ca3_nil.
+      * move=> _. rw (drop_ge (blk_fields bl1) i) 1?(drop_ge (blk_fields bl2) i); try lia.
+        exact: ca3_nil.
 Qed.
 
 (** The entry point: the comparison of two words. *)
