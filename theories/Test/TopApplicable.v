@@ -8,7 +8,7 @@
     VM, the compiler, the loader and the conversion test is proved, by
     computation (Main/VmCheck.v). The table of primitive operations is
     [no_prims], which has none: it agrees with any environment
-    ([VmCheck.no_prims_wf]). The environments are used as MetaRocq quotes
+    ([PrimRed.no_prims_wf]). The environments are used as MetaRocq quotes
     them: they register the primitive types ([int], [float], [string],
     [array]) but do not declare them, since the programs do not use them,
     and satisfy [prim_consts_wf] by computation

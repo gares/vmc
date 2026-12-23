@@ -127,109 +127,6 @@ case: t => //= *; match goal with E : (_, _) = (_, _) |- _ => case: E => <- <- e
 by match goal with H : is_true (_ && _) |- _ => case/andP: H end.
 Qed.
 
-(** ** Induction on terms *)
-
-Lemma lambda_ind' (P : lambda -> Prop) :
-  (forall n, P (Lrel n)) ->
-  (forall ids b, P b -> P (Llam ids b)) ->
-  (forall f args, P f -> Forall P args -> P (Lapp f args)) ->
-  (forall tag, P (Lint tag)) ->
-  (forall tag args, Forall P args -> P (Lmakeblock tag args)) ->
-  (forall ci pt sc brs, P pt -> P sc -> Forall P (constant_branches brs) ->
-     Forall (fun p => P p.2) (nonconstant_branches brs) -> P (Lcase ci pt sc brs)) ->
-  (forall s, P (Lsort s)) ->
-  (forall ind, P (Lind ind)) ->
-  (forall d c, P d -> P c -> P (Lprod d c)) ->
-  (forall na d b, P d -> P b -> P (Llet na d b)) ->
-  (forall c, P (Lval c)) ->
-  (forall init defs,
-     Forall (fun d => P (lf_type d) /\ P (lf_body d) /\ P (snd (decompose_Llam (lf_body d)))) defs ->
-     P (Lfix init defs)) ->
-  (forall p c, P c -> P (Lproj p c)) ->
-  (forall init defs,
-     Forall (fun d => P d.1 /\ P d.2 /\ P (snd (decompose_Llam d.2))) defs ->
-     P (Lcofix init defs)) ->
-  (forall kn, P (Lconst kn)) ->
-  (forall i, P (Luint i)) ->
-  (forall kn op args, Forall P args -> P (Lprim kn op args)) ->
-  forall t, P t.
-Proof.
-move=> Hrel Hlam Happ Hint Hmb Hcase Hsort Hind Hprod Hlet Hval Hfix Hproj Hcofix Hconst Huint Hprim.
-fix IH 1 => -[n|ids b|f args|tag|tag args|ci pt sc [cs bs]|s|ind|d c|na d b|c|init defs|p c|init defs|kn
-             |i|kn op args].
-- exact: Hrel.
-- exact: Hlam (IH b).
-- apply: Happ (IH f) _.
-  exact: ((fix F l : Forall P l :=
-             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
-- exact: Hint.
-- apply: Hmb.
-  exact: ((fix F l : Forall P l :=
-             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
-- apply: Hcase (IH pt) (IH sc) _ _.
-  + exact: ((fix F l : Forall P l :=
-               match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) cs).
-  + exact: ((fix F (l : list (list aname * lambda)) : Forall (fun p => P p.2) l :=
-               match l with
-               | [] => Forall_nil _
-               | a :: l => Forall_cons _ (IH a.2) (F l)
-               end) bs).
-- exact: Hsort.
-- exact: Hind.
-- exact: Hprod (IH d) (IH c).
-- exact: Hlet (IH d) (IH b).
-- exact: Hval.
-- apply: Hfix.
-  (* the body of a function is compiled under its abstraction: the
-     hypothesis is also given for the body of [Llam] *)
-  exact: ((fix F (l : list lfixdef) : Forall (fun d => P (lf_type d) /\ P (lf_body d) /\
-                                         P (snd (decompose_Llam (lf_body d)))) l :=
-             match l with
-             | [] => Forall_nil _
-             | a :: l =>
-                 Forall_cons _
-                   (conj (IH (lf_type a))
-                      (conj (IH (lf_body a))
-                         (match lf_body a as t return lf_body a = t -> P (snd (decompose_Llam t)) with
-                          | Llam _ b => fun _ => IH b
-                          | _ => fun E => eq_rect _ P (IH (lf_body a)) _ E
-                          end erefl)))
-                   (F l)
-             end) defs).
-- exact: Hproj (IH c).
-- apply: Hcofix.
-  exact: ((fix F (l : list (lambda * lambda)) : Forall (fun d => P d.1 /\ P d.2 /\
-                                         P (snd (decompose_Llam d.2))) l :=
-             match l with
-             | [] => Forall_nil _
-             | a :: l =>
-                 Forall_cons _
-                   (conj (IH a.1)
-                      (conj (IH a.2)
-                         (match a.2 as t return a.2 = t -> P (snd (decompose_Llam t)) with
-                          | Llam _ b => fun _ => IH b
-                          | _ => fun E => eq_rect _ P (IH a.2) _ E
-                          end erefl)))
-                   (F l)
-             end) defs).
-- exact: Hconst.
-- exact: Huint.
-- apply: Hprim.
-  exact: ((fix F l : Forall P l :=
-             match l with [] => Forall_nil _ | a :: l => Forall_cons _ (IH a) (F l) end) args).
-Qed.
-
-(** Induction on structured constants, with a hypothesis on every field. *)
-Lemma sconst_ind' (P : sconst -> Prop) :
-  (forall t, P (SCint t)) ->
-  (forall t args, Forall P args -> P (SCblock t args)) ->
-  (forall i, P (SCuint i)) ->
-  forall c, P c.
-Proof.
-move=> Hint Hblock Huint; fix IH 1 => -[t|t args|i]; first exact: Hint; last exact: Huint.
-apply: Hblock; elim: args => [|a args IHa]; constructor; [exact: IH|exact: IHa].
-Qed.
-
 (** ** The compiler state *)
 
 Definition fv_ok (st : cstate) : Prop := size (cs_fv st) = #|fv_rev (cs_fv st)|.
@@ -656,6 +553,18 @@ refine (conj _ (conj _ (conj _ (conj Ee (conj Ef (conj _ (conj _ (conj _ H))))))
 all: by rw /= ?Fvg ?Fg ?Lg ?Fva ?Fa ?La.
 Qed.
 
+(** ** The parameters of a function ([add_param]) *)
+
+Lemma add_param_eq n sz l : add_param n sz l = map (fun i => S i + sz) (seq 0 n) ++ l.
+Proof.
+elim: n l => [|n IH] l //.
+by rw (_ : add_param (S n) sz l = add_param n sz ((S n + sz) :: l)) // IH seq_S map_app
+  -app_assoc.
+Qed.
+
+Lemma length_add_param n sz l : #|add_param n sz l| = n + #|l|.
+Proof. by rw add_param_eq length_app length_map length_seq. Qed.
+
 (** ** Monotonicity of the compiler state *)
 
 Arguments mono {A} m : simpl never.
@@ -788,7 +697,7 @@ Qed.
 
 Lemma compile_lam_mono r t sz cont : mono (compile_lam env r t sz cont).
 Proof.
-elim/lambda_ind': t r sz cont.
+elim/lambda_ind_decompose: t r sz cont.
 - by move=> n r sz cont /=; mono_tac.
 - move=> ids b IH r sz cont /=.
   apply: mono_bind => [|_]; first exact: mono_set_max_stack_size.
@@ -1104,7 +1013,7 @@ Qed.
 Lemma compile_lam_sfx r t sz cont st code st' :
   compile_lam env r t sz cont st = (code, st') -> sfx cont code.
 Proof.
-elim/lambda_ind': t r sz cont st code st'.
+elim/lambda_ind_decompose: t r sz cont st code st'.
 - move=> n r sz cont st code st' /= H; binv H; binv H.
   by move: H => [= <- _]; exact: sfx_cons.
 - move=> ids b _ r sz cont st code st' /= H; do 4 binv H.
@@ -1433,7 +1342,7 @@ Qed.
 Lemma compile_lam_pres r t sz cont B :
   wf_lam (nb_stack r + (#|pos_rec r| + B)) t -> pres (Pfv B) (compile_lam env r t sz cont).
 Proof.
-elim/lambda_ind': t r sz cont B.
+elim/lambda_ind_decompose: t r sz cont B.
 - move=> n r sz cont B /= /Nat.ltb_lt Hn.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|k]; first by apply: pos_rel_pres; lia.
@@ -1632,7 +1541,7 @@ Lemma compile_lam_head n r t sz cont st code st' :
   rec_ok r -> wf_lam n t -> compile_lam env r t sz cont st = (code, st') ->
   exists i k, code = i :: k /\ entry_instr i.
 Proof.
-move=> Hr; elim/lambda_ind': t n sz cont st code st'.
+move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
 - move=> m n sz cont st code st' _ /= H; binv H; binv H; move: H => [= <- _].
   by exists x0, cont; split => //; exact: pos_rel_entry Hr E0.
 - move=> ids b _ n sz cont st code st' _ /= H; do 4 binv H.

@@ -14,6 +14,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
      PCUICOnFreeVars PCUICTyping PCUICReduction PCUICCumulativitySpec
      PCUICWellScopedCumulativity PCUICConversion PCUICPosition.
 From VMC.Spec Require Import ConvEta RewRules.
+From VMC.Util Require Import Lists.
 
 Set Default Goal Selector "!".
 

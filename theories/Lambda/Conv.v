@@ -305,6 +305,8 @@ From VMC.Lambda  Require Import Syntax Translate Eval Otr Ctable Denote Optimize
 From MetaRocq.PCUIC Require PCUICArities.
 From VMC.Lambda Require Canonical.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
@@ -639,6 +641,9 @@ Context {cf : checker_flags} (Σ : global_env_ext).
     [PCUICRedTypeIrrelevance]). *)
 Definition ctx_lb (Γ' Γ : context) : Prop := ∥ All2_fold (fun _ _ => pres_let_bodies) Γ' Γ ∥.
 
+Lemma ctx_lb_refl Γ : ctx_lb Γ Γ.
+Proof. by constructor; elim: Γ => [|d Γ IH]; constructor => //; reflexivity. Qed.
+
 (** Extended reduction does not depend on the types of the assumptions
     either ([context_pres_let_bodies_red] for [redp]). *)
 Lemma red1p_pres_let_bodies Γ Γ' t u :
@@ -885,92 +890,11 @@ Proof.
   by apply: IH; constructor.
 Qed.
 
-(** Congruences of [=ηp] (as [ConvEta.convSpecη_eta],
-    [convSpecη_Lambda_bd], [convSpecη_App], [convSpecη_Proj]). *)
-Lemma convSpecηp_eta Γ na A t :
-  Σ ;;; Γ |- tLambda na A (tApp (lift0 1 t) (tRel 0)) =ηp t.
-Proof. by apply: convηp_eta; exact: convSpecη_eta. Qed.
-
-Lemma convSpecηp_Lambda_bd Γ na A t t' :
-  Σ ;;; Γ ,, vass na A |- t =ηp t' -> Σ ;;; Γ |- tLambda na A t =ηp tLambda na A t'.
-Proof. by move=> H; apply: (convηp_ctx _ _ [Lambda_bd na A]). Qed.
-
-Lemma convSpecηp_Proj Γ p c c' :
-  Σ ;;; Γ |- c =ηp c' -> Σ ;;; Γ |- tProj p c =ηp tProj p c'.
-Proof. by move=> H; apply: (convηp_ctx _ _ [Proj p]). Qed.
-
-Lemma convSpecηp_App Γ t t' u u' :
-  is_closed_context Γ ->
-  is_open_term Γ (tApp t u) -> is_open_term Γ (tApp t' u') ->
-  Σ ;;; Γ |- t =ηp t' -> Σ ;;; Γ |- u =ηp u' ->
-  Σ ;;; Γ |- tApp t u =ηp tApp t' u'.
-Proof.
-  move=> hΓ /= /andP[_ hu] /andP[ht' _] h1 h2.
-  apply: (convηp_trans _ _ _ (tApp t' u) _ hΓ).
-  - by rw /= ht' hu.
-  - by apply: (convηp_ctx _ _ [App_l u]).
-  - by apply: (convηp_ctx _ _ [App_r t']).
-Qed.
-
-Lemma convSpecηp_Fix Γ mfix mfix' idx :
-  is_closed_context Γ ->
-  is_open_term Γ (tFix mfix idx) -> is_open_term Γ (tFix mfix' idx) ->
-  All2 (fun d d' => [× d'.(dname) = d.(dname), d'.(rarg) = d.(rarg),
-     Σ ;;; Γ |- d.(dtype) =ηp d'.(dtype) &
-     Σ ;;; Γ ,,, fix_context mfix |- d.(dbody) =ηp d'.(dbody)]) mfix mfix' ->
-  Σ ;;; Γ |- tFix mfix idx =ηp tFix mfix' idx.
-Proof. exact: (VMC.Spec.PrimRed.convSpecηp_Fix Σ). Qed.
-
-Lemma convSpecηp_CoFix Γ mfix mfix' idx :
-  is_closed_context Γ ->
-  is_open_term Γ (tCoFix mfix idx) -> is_open_term Γ (tCoFix mfix' idx) ->
-  All2 (fun d d' => [× d'.(dname) = d.(dname), d'.(rarg) = d.(rarg),
-     Σ ;;; Γ |- d.(dtype) =ηp d'.(dtype) &
-     Σ ;;; Γ ,,, fix_context mfix |- d.(dbody) =ηp d'.(dbody)]) mfix mfix' ->
-  Σ ;;; Γ |- tCoFix mfix idx =ηp tCoFix mfix' idx.
-Proof. exact: (VMC.Spec.PrimRed.convSpecηp_CoFix Σ). Qed.
-
-Lemma convSpecηp_Case Γ ci p p' c c' brs brs' :
-  is_closed_context Γ ->
-  is_open_term Γ (tCase ci p c brs) -> is_open_term Γ (tCase ci p' c' brs') ->
-  p'.(puinst) = p.(puinst) -> p'.(pcontext) = p.(pcontext) ->
-  All2 (convSpecηp Σ Γ) p.(pparams) p'.(pparams) ->
-  Σ ;;; Γ ,,, inst_case_predicate_context p |- p.(preturn) =ηp p'.(preturn) ->
-  Σ ;;; Γ |- c =ηp c' ->
-  All2 (fun br br' => br'.(bcontext) = br.(bcontext) ×
-     Σ ;;; Γ ,,, inst_case_branch_context p br |- br.(bbody) =ηp br'.(bbody))
-    brs brs' ->
-  Σ ;;; Γ |- tCase ci p c brs =ηp tCase ci p' c' brs'.
-Proof. exact: (VMC.Spec.PrimRed.convSpecηp_Case Σ). Qed.
-
 End Inv.
 
 (** ** Soundness *)
 
 (** Substitution facts for going under binders. *)
-
-Lemma nth_error_rev_rels j i : i < j -> nth_error (List.rev (rels j)) i = Some (tRel i).
-Proof.
-  elim: j i => [|j IH] i Hi /=; first lia.
-  case: (Nat.lt_ge_cases i j) => H.
-  - by rw nth_error_app1 ?List.length_rev ?length_rels // IH.
-  - have -> : i = j by lia.
-    by rw nth_error_app2 List.length_rev length_rels // Nat.sub_diag.
-Qed.
-
-Lemma subst_ids_lift j k t : subst (List.rev (rels j)) k (lift j (k + j) t) = t.
-Proof.
-  induction t in k |- * using term_forall_list_ind; simpl; eauto;
-    try (f_equal; rewrite -> ?map_map_compose, ?compose_on_snd, ?compose_map_def,
-                  ?length_map, ?Nat.add_assoc, ?map_predicate_map_predicate; solve_all).
-  case: (Nat.leb_spec (k + j) n) => H1.
-  - rw (_ : (k <=? j + n) = true); first by apply/Nat.leb_spec0; lia.
-    rw (proj2 (nth_error_None _ _)); first by rw List.length_rev length_rels; lia.
-    by rw List.length_rev length_rels; congr tRel; lia.
-  - case: (Nat.leb_spec k n) => H2 //.
-    rw nth_error_rev_rels; first lia.
-    by rw /=; congr tRel; lia.
-Qed.
 
 (** Running a body under [j] fresh variables: the environment
     [rev (fresh k j) ++ ρ] denotes [rev (rels j) ++ map (lift0 j) σ], and
@@ -2218,47 +2142,6 @@ Proof.
   by rw -(test_context_k_upto _ _ _ _ Hbr) H1 -(All2_length Hbr) H2 IH.
 Qed.
 
-Lemma Forall2_nth_impl {A B} (P Q : A -> B -> Prop) (l1 : list A) (l2 : list B) :
-  Forall2 P l1 l2 ->
-  (forall n x y, nth_error l1 n = Some x -> nth_error l2 n = Some y -> P x y -> Q x y) ->
-  Forall2 Q l1 l2.
-Proof.
-  elim=> [|x y l1' l2' Hxy _ IH] H; constructor.
-  - exact: (H 0).
-  - by apply: IH => n; exact: (H (S n)).
-Qed.
-
-Lemma All2_of_nth {A B} (P : A -> B -> Type) (l1 : list A) (l2 : list B) :
-  #|l1| = #|l2| ->
-  (forall n x y, nth_error l1 n = Some x -> nth_error l2 n = Some y -> ∥ P x y ∥) ->
-  ∥ All2 P l1 l2 ∥.
-Proof.
-  elim: l1 l2 => [|x l1 IH] [|y l2] //= Hl H; try lia.
-  have [Pxy] := H 0 x y erefl erefl.
-  have [IHl] := IH l2 ltac:(lia) (fun n => H (S n)).
-  by constructor; constructor.
-Qed.
-
-Lemma nth_error_map2' {A B C} (f : A -> B -> C) l1 l2 n x y :
-  nth_error l1 n = Some x -> nth_error l2 n = Some y -> nth_error (map2 f l1 l2) n = Some (f x y).
-Proof.
-  elim: l1 l2 n => [|a l1 IH] [|b l2] [|n] //=.
-  - by move=> [<-] [<-].
-  - exact: IH.
-Qed.
-
-Lemma nth_error_map2_inv {A B C} (f : A -> B -> C) l1 l2 n x :
-  nth_error (map2 f l1 l2) n = Some x ->
-  exists a b, nth_error l1 n = Some a /\ nth_error l2 n = Some b /\ x = f a b.
-Proof.
-  elim: l1 l2 n => [|a l1 IH] [|b l2] [|n] //=; first by move=> [<-]; exists a, b.
-  exact: IH.
-Qed.
-
-Lemma length_map2_eq {A B C} (f : A -> B -> C) l1 l2 :
-  #|l1| = #|l2| -> #|map2 f l1 l2| = #|l1|.
-Proof. by elim: l1 l2 => [|a l1 IH] [|b l2] //= [/IH ->]. Qed.
-
 Lemma eq_context_upto_names_sym (Γ Δ : context) :
   eq_context_upto_names Γ Δ -> eq_context_upto_names Δ Γ.
 Proof.
@@ -2395,7 +2278,7 @@ Proof.
     move=> n x y Hx; rw /brs2''.
     case Ez: (nth_error brs2' n) => [z|]; last first.
       by move/nth_error_Some_length: Hx; move/nth_error_None: Ez; lia.
-    rw (nth_error_map2' _ _ _ _ _ _ Ez (map_nth_error _ _ _ Hx)) => -[<-].
+    rw (nth_error_map2 _ _ _ _ _ _ Ez (map_nth_error _ _ _ Hx)) => -[<-].
     have [Hb] := Hbrs n x z Hx Ez.
     by constructor; split. }
   have [Hcb] : ∥ All2 (fun br br' => eq_context_upto_names (bcontext br) (bcontext br') ×
@@ -2477,22 +2360,6 @@ Proof. by []. Qed.
 
 Lemma length_msub σ mfix : #|msub σ mfix| = #|mfix|.
 Proof. exact: length_map. Qed.
-
-Lemma Forall2_of_nth {A B} (P : A -> B -> Prop) (l1 : list A) (l2 : list B) :
-  #|l1| = #|l2| ->
-  (forall n x y, nth_error l1 n = Some x -> nth_error l2 n = Some y -> P x y) ->
-  Forall2 P l1 l2.
-Proof.
-  elim: l1 l2 => [|x l1 IH] [|y l2] //= Hl H; try lia.
-  by constructor; [exact: (H 0) | apply: IH => [|n]; [lia | exact: (H (S n))]].
-Qed.
-
-Lemma Forall2_at {A B} (P : A -> B -> Prop) l1 l2 n x y :
-  Forall2 P l1 l2 -> nth_error l1 n = Some x -> nth_error l2 n = Some y -> P x y.
-Proof.
-  move=> H; elim: H n => [|x' y' l1' l2' Hxy _ IH] [|n] //=; first by move=> [<-] [<-].
-  exact: IH.
-Qed.
 
 Lemma ok_Vfix k ρ defs i args :
   ok k (Vfix ρ defs i args) = forallb (ok k) ρ && closed_defs #|ρ| defs && forallb (ok k) args.
@@ -2696,8 +2563,8 @@ Proof.
     { case E: (nth_error m2 j) => [y|]; first by exists y.
       by move/nth_error_None: E; have := nth_error_Some_length Ex; lia. }
     rw (nth_rename_defs _ _ _ _ _ Ex Ey) in Ey'; case: Ey' => <-.
-    have [Ht] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
-    have [Hb] := Forall2_at _ _ _ _ _ _ Hbconv Ex Ey.
+    have [Ht] := Forall2_nth_error _ _ _ Htypes Ex Ey.
+    have [Hb] := Forall2_nth_error _ _ _ Hbconv Ex Ey.
     have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[Hr1 _] [Hr2 _]]]]]]]]]]]] := parts _ _ _ Ex Ey.
     subst x y.
     constructor; split => //=.
@@ -2786,14 +2653,6 @@ Proof.
   by elim: m1 m2 H => [|d1 m1 IH] [|d2 m2] //= [/IH H]; constructor.
 Qed.
 
-(** The type of a cofixpoint of the fragment keeps its shape and its
-    number of products under substitution. *)
-Lemma prod_ind_subst σ T : prod_ind T -> prod_ind (subst σ 0 T).
-Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_ind_inst. Qed.
-
-Lemma prod_arity_subst σ T : prod_ind T -> prod_arity (subst σ 0 T) = prod_arity T.
-Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_arity_inst. Qed.
-
 (** ** Eta on a cofixpoint that has all its arguments ([cw_eta_cofix])
 
     Typing excludes the pair: a cofixpoint of the fragment is applied to
@@ -2801,23 +2660,6 @@ Proof. by rw PCUICSigmaCalculus.subst_inst; exact: prod_arity_inst. Qed.
     abstracts at least as many ([Otr.cofix_body_code]), so a cofixpoint
     with all the arguments of its body applied to one more is ill typed;
     [inv_eta] and [inv_wt] would make it well typed. *)
-
-Lemma prod_ind_split T : prod_ind T ->
-  exists Δ ind u args, T = it_mkProd_or_LetIn Δ (mkApps (tInd ind u) args) /\
-    context_assumptions Δ = prod_arity T.
-Proof.
-have Hia t : is_ind_app t -> exists i u args, t = mkApps (tInd i u) args.
-{ elim: t => //= [f IH a _ /IH [i [u [args ->]]]|i u _].
-  - by exists i, u, (args ++ [a]); rw mkApps_app.
-  - by exists i, u, []. }
-elim: T => //=.
-- move=> na A _ B IH /IH [Δ [ind [u [args [-> E]]]]].
-  exists (Δ ++ [vass na A]), ind, u, args; split; first by rw it_mkProd_or_LetIn_app.
-  by rw context_assumptions_app /= E; lia.
-- move=> f _ a _ H; have [i [u [args E]]] := Hia (tApp f a) H.
-  by exists [], i, u, args.
-- by move=> ind u _; exists [], ind, u, [].
-Qed.
 
 Lemma cofix_spine_type Γ mfix i d ts T :
   nth_error mfix i = Some d -> Σ ;;; Γ |-x mkApps (tCoFix mfix i) ts : T ->
@@ -2987,8 +2829,8 @@ Proof.
         R (Ξ ,,, fix_context m1) (eta_prod (lift0 #|m1| (dtype d1)) (dbody d1))
           (eta_prod (lift0 #|m2| (dtype d2)) (dbody d2))) m1 m2.
     { apply: Forall2_of_nth => // j x y Ex Ey; split.
-      - exact: Forall2_at _ _ _ _ _ _ Hbods Ex Ey.
-      - exact: Forall2_at _ _ _ _ _ _ Hetas Ex Ey. }
+      - exact: Forall2_nth_error _ _ _ Hbods Ex Ey.
+      - exact: Forall2_nth_error _ _ _ Hetas Ex Ey. }
     apply: (Forall2_nth_impl _ _ _ _ Hboth) => j x y Ex Ey [HRb HR12].
     have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[_ [Hbd1 Hk1]] [_ [Hbd2 Hk2]]]]]]]]]]]]] :=
       parts _ _ _ Ex Ey.
@@ -3045,9 +2887,9 @@ Proof.
     { case E: (nth_error m2 j) => [y|]; first by exists y.
       by move/nth_error_None: E; have := nth_error_Some_length Ex; lia. }
     rw (nth_rename_defs _ _ _ _ _ Ex Ey) in Ey'; case: Ey' => <-.
-    have [Ht] := Forall2_at _ _ _ _ _ _ Htypes Ex Ey.
-    have [Hb] := Forall2_at _ _ _ _ _ _ Hbconv Ex Ey.
-    have Ha := Forall2_at _ _ _ _ _ _ Hars Ex Ey.
+    have [Ht] := Forall2_nth_error _ _ _ Htypes Ex Ey.
+    have [Hb] := Forall2_nth_error _ _ _ Hbconv Ex Ey.
+    have Ha := Forall2_nth_error _ _ _ Hars Ex Ey.
     have [dd1 [dd2 [ld1 [ld2 [E1 [E2 [El1 [El2 [Ex' [Ey' [[_ [_ Hk1]] [_ [_ Hk2]]]]]]]]]]]]] :=
       parts _ _ _ Ex Ey.
     subst x y.
@@ -3219,8 +3061,14 @@ Qed.
     ([val_of_rel (nb_rel env - i)], with 1-based [i]). *)
 Definition rel_env (k : nat) : env := List.rev (fresh 0 k).
 
-Lemma closedn_open (Γ : context) (t : term) : is_open_term Γ t -> closedn #|Γ| t.
-Proof. by rw closedP_on_free_vars (on_free_vars_ext _ _ _ (closedP_shiftnP _)). Qed.
+Lemma length_rel_env k : #|rel_env k| = k.
+Proof. by rw /rel_env List.length_rev length_fresh. Qed.
+
+Lemma levels_rel_env k : forallb (levels_lt k) (rel_env k).
+Proof.
+have := ok_fresh k 0 k (Nat.le_refl k).
+by rw /rel_env forallb_rev ok_split => /andP [].
+Qed.
 
 Lemma eval_term Γ t l v :
   otr Σ t l -> eval (rel_env #|Γ|) l v -> wt_in Γ t -> is_open_term Γ t ->

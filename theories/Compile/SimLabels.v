@@ -778,7 +778,7 @@ Qed.
 Lemma compile_lam_CL n r t sz cont st code st' :
   rec_ok r -> wf_lam n t -> compile_lam env r t sz cont st = (code, st') -> CL cont code st st'.
 Proof.
-elim/lambda_ind': t n r sz cont st code st'.
+elim/lambda_ind_decompose: t n r sz cont st code st'.
 - move=> m n r sz cont st code st' Hr _ /= H; binv H; binv H; move: H => [<- <-].
   have Hk := entry_nolabel _ (pos_rel_entry _ _ _ _ _ _ Hr E0).
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_pos_rel _ _ _) _.

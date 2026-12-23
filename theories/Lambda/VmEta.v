@@ -164,33 +164,12 @@ Qed.
     products of eta-convertible codomains, and a product is not
     eta-convertible to an applied inductive type. *)
 
-Lemma is_ind_app_mkApps t : is_ind_app t -> exists i u args, t = mkApps (tInd i u) args.
-Proof.
-  elim: t => //= [f IH a _ /IH [i [u [args ->]]]|i u _].
-  - by exists i, u, (args ++ [a]); rw mkApps_app.
-  - by exists i, u, [].
-Qed.
-
-Lemma is_ind_app_mkApps_tInd i u args : is_ind_app (mkApps (tInd i u) args).
-Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
-
 Lemma prod_ind_head T : prod_ind T -> type_head Σ T.
 Proof.
   case: T => //=; try by move=> *; constructor.
   - by move=> f a /(is_ind_app_mkApps (tApp f a)) [i [u [args ->]]]; constructor.
   - by move=> i u _; exact: (th_ind Σ i u []).
 Qed.
-
-Lemma prod_ind_ind_app T : prod_ind T -> is_ind_app T -> prod_arity T = 0.
-Proof. by case: T. Qed.
-
-(** An applied constant (a primitive type) is not a product ending in an
-    applied inductive type. *)
-Lemma is_ind_app_const k u args : is_ind_app (mkApps (tConst k u) args) = false.
-Proof. by induction args as [|a args IH] using rev_ind => //; rw mkApps_app. Qed.
-
-Lemma prod_ind_const k u args : prod_ind (mkApps (tConst k u) args) = false.
-Proof. by induction args as [|a args _] using rev_ind => //; rw mkApps_app /= is_ind_app_const. Qed.
 
 Lemma em_prod_arity_of_inv Γ Γ2 T1 T2 s1 s2 :
   ctx_etap Σ Γ Γ2 -> Σ ;;; Γ |-x T1 : tSort s1 -> Σ ;;; Γ2 |-x T2 : tSort s2 ->

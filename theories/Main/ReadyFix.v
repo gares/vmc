@@ -21,6 +21,7 @@
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
   PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICValidity PCUICGeneration.
@@ -146,7 +147,7 @@ have Hsw : swok (Vclos (List.rev (fresh K n) ++ ρ) #|ids| b).
 apply: typed_vready => //.
 - exists Ξ', (subst σ n (dbody dd)); split => //; split => //; split; first exact: iswelltyped_x Hb.
   move=> m [Hsm|[Hm1 Hm2]].
-  + exact: (slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ _ (typing_x_closed Σ wfΣ HPT (MB := MB) _ _ _ Hb) Hsl m Hsm).
+  + exact: (slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ _ (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ Hb) Hsl m Hsm).
   + rw HΞ'; split; first lia.
     rw /Ξ'; apply: (fix_slots_prod (MB := MB) Σ _ _ _ _ _ wfΣ HPT HF); rw length_msub Hm; lia.
 - exact: swok_fixok.
@@ -174,7 +175,7 @@ have [na [A [B [Hred]]]] := fix_partial_type_prod Σ wfΣ (prim_env HPT) Ξ _ i 
 have Happ := app_rel0_typed Σ wfΣ HPT (MB := MB) _ _ _ _ _ (type_reduction_x (MB := MB) (SR := SR) (wfΣ := wfΣ) Σ _ _ _ _ HPT HT Hred).
 set Ξ' := Ξ ,, vass na A in Happ.
 have HΞ' : #|Ξ'| = S K by rw /Ξ' /= HK.
-have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ [vass na A] (typing_x_closed Σ wfΣ HPT (MB := MB) _ _ _ Happ) Hsl.
+have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ [vass na A] (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ Happ) Hsl.
 (* the denotations at depth [S K] *)
 have /andP [Hcf Hlf] := Hof.
 have Hdf' : den Σ (S K) (Vfix ρ defs i args) (lift0 1 (mkApps (tFix (msub σ mfix) i) ts)).

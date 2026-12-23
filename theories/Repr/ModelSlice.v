@@ -3,6 +3,7 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model.
 Local Open Scope Z_scope.
 
@@ -44,9 +45,6 @@ Ltac vm_inv H :=
          repeat (apply elem_of_cons in Hm as [Hm|Hm]; [discriminate Hm|]);
          by apply elem_of_nil in Hm end).
 
-Lemma operand_Some prog i n : operand prog i = Some n → 0 ≤ i ∧ prog !! Z.to_nat i = Some n.
-Proof. rw /operand. by case_bool_decide. Qed.
-
 (** The preconditions of the C handlers ([c/src/vm_slice.c]). *)
 Lemma pre_GRAB prog pc0 stk a e x h σ' :
   handler prog GRAB (St pc0 stk a e x h) σ' → c_ok prog GRAB (St pc0 stk a e x h) →
@@ -55,13 +53,10 @@ Lemma pre_GRAB prog pc0 stk a e x h σ' :
 Proof.
   move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hpc Hx. vm_inv Hh;
     match goal with H : operand prog _ = Some ?r |- _ =>
-      case: (operand_Some _ _ _ H) => _ Hr; exists r end.
+      case: (operand_inv _ _ _ H) => _ Hr; exists r end.
   - split_and! => //; lia.
   - split_and! => //; try lia. move=> _. split; [lia|]. by do 4 eexists.
 Qed.
-
-Lemma bool_decide_gt0 (n : Z) : bool_decide (n > 0) = bool_decide (0 < n).
-Proof. apply bool_decide_ext. lia. Qed.
 
 Section closure.
   Context (prog : list Z).
@@ -88,7 +83,7 @@ Lemma pre_CLOSURE prog pc0 stk a e x h σ' :
 Proof.
   move=> Hh Hc. rw /c_ok /= in Hc. vm_inv Hh.
   match goal with H1 : operand prog _ = Some ?n, H2 : operand prog (_ + 1) = Some ?o |- _ =>
-    case: (Hc n o H1 H2) => ??; case: (operand_Some _ _ _ H1) => ??; case: (operand_Some _ _ _ H2) => ??;
+    case: (Hc n o H1 H2) => ??; case: (operand_inv _ _ _ H1) => ??; case: (operand_inv _ _ _ H2) => ??;
     exists n, o end.
   rw bool_decide_gt0. split_and! => //; cbv zeta in *; lia.
 Qed.
@@ -111,23 +106,6 @@ Arguments env_fields : simpl never.
 Lemma env_fields_ptr_word h b k bl :
   h !! b = Some bl → env_fields h (ptr_word b k) = drop (Z.to_nat k) bl.(blk_fields).
 Proof. move=> Hb. rw /ptr_word. case_bool_decide as E; rw /env_fields /= Hb //. subst k. by rw drop_0. Qed.
-
-(** A collection keeps the blocks of the roots. *)
-Lemma collect_root_word ws h h2 w b : collect ws h h2 → w ∈ ws → word_blk w = Some b → h2 !! b = h !! b.
-Proof.
-  move=> [R [HR [_ ->]]] Hw Hb. have ? := HR w b Hw Hb.
-  case E: (h !! b) => [bl|].
-  - apply map_lookup_filter_Some. split; [done|]. done.
-  - apply map_lookup_filter_None. by left.
-Qed.
-
-Lemma collect_root ws h h2 b : collect ws h h2 → WPtr b ∈ ws → h2 !! b = h !! b.
-Proof.
-  move=> [R [HR [_ ->]]] Hb. have ? := HR (WPtr b) b Hb eq_refl.
-  case E: (h !! b) => [bl|].
-  - apply map_lookup_filter_Some. split; [done|]. done.
-  - apply map_lookup_filter_None. by left.
-Qed.
 
 Lemma pre_ACCUMULATE prog pc0 stk a e x h σ' :
   handler prog ACCUMULATE (St pc0 stk a e x h) σ' →
@@ -163,7 +141,7 @@ Proof.
   move=> Hh Hc. rw /c_ok /= in Hc. vm_inv Hh;
     match goal with H1 : operand prog _ = Some ?n, H2 : operand prog (_ + 1) = Some ?t |- _ =>
       let Ht := fresh "Ht" in
-      have Ht := Hc t H2; case: (operand_Some _ _ _ H1) => ??; case: (operand_Some _ _ _ H2) => ??;
+      have Ht := Hc t H2; case: (operand_inv _ _ _ H1) => ??; case: (operand_inv _ _ _ H2) => ??;
       exists n, t end; (split; [done|]); (split; [done|]); simpl; lia.
 Qed.
 

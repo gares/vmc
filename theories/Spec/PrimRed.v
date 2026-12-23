@@ -131,6 +131,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import PrimOps ConvEta CumulEta ConvEtaWeak.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -299,6 +301,13 @@ Definition redp (Σ : global_env) (Γ : context) : term -> term -> Type :=
 
 End Table.
 
+(** The table [no_prims] has no operation: it agrees with any environment. *)
+Lemma no_prims_wf (Σ : global_env) : @prim_table_wf no_prims Σ.
+Proof.
+have Hn : ~ @pt_has_op no_prims by move=> [kn [op E]].
+by split=> [kint /Hn|kn op|kint /Hn|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]|[kn [op [E _]]]].
+Qed.
+
 Notation " Σ ;;; Γ |- t ⇝p u " := (red1p Σ Γ t u)
   (at level 50, Γ, t, u at next level) : type_scope.
 Notation " Σ ;;; Γ |- t ⇝p* u " := (redp Σ Γ t u)
@@ -405,6 +414,79 @@ Proof.
   - exact: rt_trans ih1 ih2.
 Qed.
 
+(** Congruences under one context entry that binds no variable. *)
+Lemma redp_hole Γ se t u : stack_entry_context se = [] ->
+  Σ ;;; Γ |- t ⇝p* u -> Σ ;;; Γ |- fill_hole t se ⇝p* fill_hole u se.
+Proof.
+move=> Hse H; apply: (redp_ctx Γ [se] t u).
+by rw /stack_context /= Hse.
+Qed.
+
+Lemma redp_case_c Γ ci p c c' brs : Σ ;;; Γ |- c ⇝p* c' ->
+  Σ ;;; Γ |- tCase ci p c brs ⇝p* tCase ci p c' brs.
+Proof. exact: (redp_hole Γ (Case_discr ci p brs)). Qed.
+
+Lemma redp_proj_c Γ p c c' : Σ ;;; Γ |- c ⇝p* c' -> Σ ;;; Γ |- tProj p c ⇝p* tProj p c'.
+Proof. exact: (redp_hole Γ (Proj p)). Qed.
+
+Lemma redp_mkApps_f Γ f f' l : Σ ;;; Γ |- f ⇝p* f' -> Σ ;;; Γ |- mkApps f l ⇝p* mkApps f' l.
+Proof.
+elim: l f f' => [|a l IH] f f' H //=; apply: IH.
+exact: (redp_hole Γ (App_l a)).
+Qed.
+
+Lemma redp_mkApps Γ f f' l l' : Σ ;;; Γ |- f ⇝p* f' ->
+  Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝p* t' ∥) l l' -> ∥ Σ ;;; Γ |- mkApps f l ⇝p* mkApps f' l' ∥.
+Proof.
+move=> Hf Hl; elim: Hl f f' Hf => [|a a' l0 l0' [Ha] _ IH] f f' Hf /=; first by constructor.
+apply: IH; apply: (redp_trans Γ _ (tApp f' a)).
+- exact: (redp_hole Γ (App_l a)).
+- exact: (redp_hole Γ (App_r f')).
+Qed.
+
+(** The same facts, squashed. *)
+Lemma sq_redp Γ {a b} : ∥ red Σ Γ a b ∥ -> ∥ Σ ;;; Γ |- a ⇝p* b ∥.
+Proof. by move=> [H]; constructor; apply: red_redp. Qed.
+
+Lemma sq_red1p Γ {a b} : red1 Σ Γ a b -> ∥ Σ ;;; Γ |- a ⇝p* b ∥.
+Proof. by move=> H; apply: sq_redp; constructor; apply: red1_red. Qed.
+
+Lemma sq_redp_refl Γ t : ∥ Σ ;;; Γ |- t ⇝p* t ∥.
+Proof. by constructor; apply: redp_refl. Qed.
+
+Lemma redp_sq_trans Γ {a b c} :
+  ∥ Σ ;;; Γ |- a ⇝p* b ∥ -> ∥ Σ ;;; Γ |- b ⇝p* c ∥ -> ∥ Σ ;;; Γ |- a ⇝p* c ∥.
+Proof. by move=> [H1] [H2]; constructor; apply: redp_trans H1 H2. Qed.
+
+Lemma redp_fill Γ se t u :
+  stack_entry_context se = [] ->
+  ∥ Σ ;;; Γ |- t ⇝p* u ∥ -> ∥ Σ ;;; Γ |- fill_hole t se ⇝p* fill_hole u se ∥.
+Proof. by move=> Hse [H]; constructor; apply: redp_hole. Qed.
+
+Lemma redp_case_c_sq Γ ci p c c' brs :
+  ∥ Σ ;;; Γ |- c ⇝p* c' ∥ -> ∥ Σ ;;; Γ |- tCase ci p c brs ⇝p* tCase ci p c' brs ∥.
+Proof. exact: (redp_fill Γ (Case_discr ci p brs)). Qed.
+
+Lemma redp_proj_c_sq Γ p c c' :
+  ∥ Σ ;;; Γ |- c ⇝p* c' ∥ -> ∥ Σ ;;; Γ |- tProj p c ⇝p* tProj p c' ∥.
+Proof. exact: (redp_fill Γ (Proj p)). Qed.
+
+Lemma redp_prod_l Γ na A A' B :
+  ∥ Σ ;;; Γ |- A ⇝p* A' ∥ -> ∥ Σ ;;; Γ |- tProd na A B ⇝p* tProd na A' B ∥.
+Proof. exact: (redp_fill Γ (Prod_l na B)). Qed.
+
+Lemma redp_mkApps_sq Γ f f' l l' :
+  ∥ Σ ;;; Γ |- f ⇝p* f' ∥ -> Forall2 (fun a a' => ∥ Σ ;;; Γ |- a ⇝p* a' ∥) l l' ->
+  ∥ Σ ;;; Γ |- mkApps f l ⇝p* mkApps f' l' ∥.
+Proof. by move=> [Hf]; apply: redp_mkApps. Qed.
+
+Lemma Forall2_sq_redp_refl Γ l : Forall2 (fun a a' => ∥ Σ ;;; Γ |- a ⇝p* a' ∥) l l.
+Proof. by elim: l => [|a l IH]; constructor => //; apply: sq_redp_refl. Qed.
+
+Lemma redp_mkApps_f_sq Γ l {f f'} :
+  ∥ Σ ;;; Γ |- f ⇝p* f' ∥ -> ∥ Σ ;;; Γ |- mkApps f l ⇝p* mkApps f' l ∥.
+Proof. by move=> [H]; constructor; apply: redp_mkApps_f. Qed.
+
 Lemma convSpecηp_refl Γ t : Σ ;;; Γ |- t =ηp t.
 Proof. by apply: convηp_eta; exact: convSpecη_refl. Qed.
 
@@ -438,9 +520,6 @@ Proof.
 Qed.
 
 (** ** Scoping *)
-
-Lemma is_open_term_closedn Γ t : is_open_term Γ t = closedn #|Γ| t.
-Proof. by rw closedP_on_free_vars; apply: on_free_vars_ext => i; rw closedP_shiftnP. Qed.
 
 (** Extended reduction keeps well-scopedness: [red1_on_free_vars] for
     [red1], closed results for [prim_step], and, for the context rule,
@@ -503,6 +582,10 @@ Lemma convSpecηp_fill Γ se t u :
   Σ ;;; Γ ,,, stack_entry_context se |- t =ηp u ->
   Σ ;;; Γ |- fill_hole t se =ηp fill_hole u se.
 Proof. by move=> h; apply: (convηp_ctx _ _ [se]) => /=; rw app_nil_r. Qed.
+
+Lemma convSpecηp_eta Γ na A t :
+  Σ ;;; Γ |- tLambda na A (tApp (lift0 1 t) (tRel 0)) =ηp t.
+Proof. by apply: convηp_eta; exact: convSpecη_eta. Qed.
 
 Lemma convSpecηp_App_l Γ t t' u :
   Σ ;;; Γ |- t =ηp t' -> Σ ;;; Γ |- tApp t u =ηp tApp t' u.

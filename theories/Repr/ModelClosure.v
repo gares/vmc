@@ -29,17 +29,17 @@ Proof.
   move=> Hh Hc. rw /c_ok /= in Hc. case: Hc => Hsz [Hat [Htag Hjmp]].
   have Hj := Hjmp _ Hh. vm_inv Hh;
     match goal with H : operand prog ?p = Some ?s |- _ => is_var p;
-      case: (operand_Some _ _ _ H) => ??; exists s; split; [done|];
+      case: (operand_inv _ _ _ H) => ??; exists s; split; [done|];
       split; [by apply: Hsz|] end.
   - (* block *)
     match goal with H : operand prog (pc0 + 1 + _ + _) = Some ?o |- _ =>
-      case: (operand_Some _ _ _ H) => ??; exists tag, fs, o end.
+      case: (operand_inv _ _ _ H) => ??; exists tag, fs, o end.
     have [? ?] : 0 ≤ tag < 256 by apply: (Htag b tag fs).
     rw /switch_idx. simpl in Hj. split_and! => //; lia.
   - (* atom *) by case: (Hat tag).
   - (* integer *)
     match goal with H : operand prog (pc0 + 1 + _) = Some ?o |- _ =>
-      case: (operand_Some _ _ _ H) => ??; exists o end.
+      case: (operand_inv _ _ _ H) => ??; exists o end.
     split_and! => //; simpl in Hj; lia.
 Qed.
 

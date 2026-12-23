@@ -252,13 +252,6 @@ Section loop.
     apply: rtc_once. exact: (capco_handler _ _ _ (St pc stk a e x h1) σ' op c Hop' Hh).
   Qed.
 
-  (** Roots given in another order or with repetitions. *)
-  Lemma collect_sub ws ws' h h' :
-    collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
-  Proof.
-    move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw. apply: HR. by apply: Hsub.
-  Qed.
-
   (** A collection after the step (the signal check of [check_stack]). *)
   Lemma reach_collect pc stk a e x h h2 m :
     reach prog acc gdp cap σ0 (St pc stk a e x h) m → collect (a :: e :: stk ++ ir_list gdp) h h2 →
@@ -393,13 +386,6 @@ Section loop.
     (check_bump ENSURESTACKCAPACITY (op_size pc) n n' m ≤ m')%nat.
   Proof. move=> Hp Hs H1 H2. rw /op_size (operand_lookup prog _ _ Hp Hs) /=. lia. Qed.
 
-  (** Collections keep everything but the heap. *)
-  Lemma gc_rtc_eq σ σ' : rtc (gc_step_full gdp) σ σ' → σ' = with_heap σ σ'.(st_heap).
-  Proof.
-    elim=> [σa|σa σb σc [_ Eb] _ ->]; first by case: σa.
-    rw Eb. by case: σa {Eb}.
-  Qed.
-
   Lemma reach_gc σ σ' m : reach prog acc gdp cap σ0 σ m → rtc (gc_step_full gdp) σ σ' →
     reach prog acc gdp cap σ0 σ' m.
   Proof.
@@ -419,7 +405,7 @@ Section loop.
     reach prog acc gdp cap σ0 σ2 m'.
   Proof.
     move=> Hr Hpc Hop [σa [σb [Ha [Hh Hb]]]] Hm Hm'.
-    have Ea := gc_rtc_eq _ _ Ha. have Eb := gc_rtc_eq _ _ Hb.
+    have Ea := gc_rtc_eq _ _ _ Ha. have Eb := gc_rtc_eq _ _ _ Hb.
     rw Ea /= in Ha Hh. have Es : σ2.(st_stack) = σb.(st_stack) by rw Eb; case: σb {Eb Hh Hb}.
     rw Es in Hm.
     have Hrb := reach_step _ _ _ _ _ _ _ _ _ _ _ Hr Hpc Hop Ha Hh Hm Hm'.

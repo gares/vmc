@@ -1,6 +1,7 @@
 (** * Lithium rules for the allocating handlers with loops (GRAB, CLOSURE,
     ACCUMULATE, MAKEBLOCK) and for SWITCH *)
 From refinedc.typing Require Import typing.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model Types Rules ModelSlice.
 Set Default Proof Using "Type".
 Local Open Scope Z_scope.
@@ -212,12 +213,6 @@ Section code_le.
 
   (** Roots with repetitions. *)
 End code_le.
-
-Lemma collect_roots_sub ws ws' h h' :
-  collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
-Proof.
-  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw. apply: HR. by apply: Hsub.
-Qed.
 
 (** Entering a copy loop: the fields written so far. *)
 Ltac vm_block_fill_start :=
@@ -437,17 +432,13 @@ Section atoms.
   Global Existing Instance subsume_intptr_vmword_atom_place_inst.
 End atoms.
 
-Lemma insert0_replicate {A} (x u : A) n :
-  (0 < n)%nat → <[0%nat := x]> (replicate n u) = x :: replicate (n - 1) u.
-Proof. case: n => [|n] ? //=; [lia|by rw Nat.sub_0_r]. Qed.
-
 (** Entering the copy loop of MAKEBLOCK: field 0 holds [accu]. *)
 Ltac vm_mb_entry :=
   vm_compare_to_inequalities; vm_same_lookups; apply: tys_le_eq; rw /blk_tys /= ?take_0 /=;
   match goal with
   | |- <[?i := ?t]> (replicate ?n ?u) = ?t :: replicate ?m ?u =>
       let E1 := fresh "E" in
-      assert (E1 : i = 0%nat) by lia; rw E1 insert0_replicate; [f_equal; f_equal; lia | lia]
+      assert (E1 : i = 0%nat) by lia; rw E1 VMC.Util.StdppLists.insert0_replicate; [f_equal; f_equal; lia | lia]
   end.
 
 (** Leaving the copy loop of MAKEBLOCK. *)

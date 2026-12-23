@@ -33,6 +33,8 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICLiftSubst PCUICWeakeningTyp PCUICGeneration.
 From VMC.Machine Require Values Machine PrimInt.
@@ -51,6 +53,7 @@ From VMC.Main Require VrelMono.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Main Require Import World.
 From stdpp Require fin_maps.
+From VMC.Util Require StdppLists.
 Import ListNotations.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 
@@ -228,7 +231,7 @@ have Hb := (All_nth_error _ _ _ _ _ Hbodies Hn).1.
 rw /= Nat.add_0_r fix_context_length length_msub Hm in Hb.
 set Ξ' := Ξ ,,, fix_context (msub σ mfix) in Hb.
 have HΞ' : #|Ξ'| = K + n by rw /Ξ' app_context_length fix_context_length length_msub Hm HK; lia.
-pose proof (typing_x_closed Σ wfΣ HPT (MB := MB) _ _ _ Hb) as Hwl.
+pose proof (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ Hb) as Hwl.
 have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ _ Hwl Hsl.
 have [_ Hclb] := LiftL.closed_cofix_defs_nth _ _ _ _ Hcd Hj; rw /= in Hclb.
 have Hkbd : consts_ok (ccode Σ) bd.
@@ -236,7 +239,7 @@ have Hkbd : consts_ok (ccode Σ) bd.
 have Hlen := Forall2_length Hρ.
 (* the environment of the bodies, at depth [K + n] *)
 set ρ' := List.rev (fresh K n) ++ ρ.
-set σ' := List.rev (Translate.rels n) ++ map (lift0 n) σ.
+set σ' := List.rev (ConvEta.rels n) ++ map (lift0 n) σ.
 have Hρ' : Forall2 (den Σ (K + n)) ρ' σ'.
   apply: Forall2_app; first exact: Forall2_rev (den_fresh Σ K n).
   exact: den_lift_all.
@@ -268,7 +271,7 @@ split.
   move=> vb Hvb.
   have /andP [Hpi _] := Hrok.
   have Hot : Otr.otr Σ (Translate.eta_prod (lift0 n (dtype dd)) (dbody dd)) bd.
-    by apply: cofix_body_code_eta Hcode; rw LiftL.prod_arity_lift.
+    by apply: cofix_body_code_eta Hcode; rw Translate.prod_arity_lift.
   have Hty' : @typing_x prim_rules _ Σ Ξ' (subst σ n (Translate.eta_prod (lift0 n (dtype dd)) (dbody dd)))
       (lift0 n (subst σ 0 (dtype dd))).
     by rw eta_prod_subst //; apply: (VmInv.eta_prod_typing Σ wfΣ HPT).
@@ -438,17 +441,17 @@ have [ns [x [Ebd [Hns Hx]]]] := Hbd.
 have Ear : cofix_ar bd = #|ns| + cofix_ar x by move: Ebd => /= ->; exact: cofix_ar_mkLlam.
 have Hn' : nth_error mfix' i = Some (map_def (subst σ0 0) (subst σ0 (#|mfix| + 0)) dd).
   by rw nth_error_map Hdd.
-have Hpi' := prod_ind_subst σ0 _ Hpi.
-have Har := prod_arity_subst σ0 _ Hpi; rw -Hns in Har.
+have Hpi' := Translate.prod_ind_subst σ0 _ Hpi.
+have Har := Translate.prod_arity_subst σ0 _ Hpi; rw -Hns in Har.
 have [_ _ hsp Hbody] := cofix_spine Σ wfΣ HPT _ _ _ _ _ _ Hn' HT.
 have Hl := Otr.lam_like_subst _ σ0 (#|mfix| + 0 + #|ns|) _ _ (otr_cofix_ar Σ _ _ Hx).
 have H0 : cofix_ar x = 0.
 { apply: (lam_like_saturated_ind Σ wfΣ HPT _ _ _ _ Hbody).
-    by rw LiftL.prod_ind_lift.
-  rw LiftL.prod_arity_lift Har /=.
-  move: Hl; rw subst_mkApps subst_rels_ge; last lia.
+    by rw Translate.prod_ind_lift.
+  rw Translate.prod_arity_lift Har /=.
+  move: Hl; rw subst_mkApps ConvEta.subst_rels_ge; last lia.
   by rw -commut_lift_subst_rec; last lia. }
-have [Δ [ind0 [u0 [args0 [E Hca]]]]] := prod_ind_it_mkProd _ Hpi'.
+have [Δ [ind0 [u0 [args0 [E Hca]]]]] := Translate.prod_ind_split _ Hpi'.
 move: hsp; rw /= E => hsp.
 have Hlt' : #|ts0| < context_assumptions Δ.
   by move: Hlt; rw Hca Har -(cofix_ar_decompose _ _ _ Hb) Ear H0 -(Forall2_length Hargs); lia.
@@ -471,7 +474,7 @@ have [na [A [B [Hred]]]] : exists na A B, ∥ Σ ;;; Ξ |- T ⇝x* tProd na A B 
 have Happ := app_rel0_typed Σ wfΣ HPT (MB := MB) _ _ _ _ _ (type_reduction_x (MB := MB) (SR := SR) (wfΣ := wfΣ) Σ _ _ _ _ HPT HT Hred).
 set Ξ' := Ξ ,, vass na A in Happ.
 have HΞ' : #|Ξ'| = S K by rw /Ξ' /= HK.
-have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ [vass na A] (typing_x_closed Σ wfΣ HPT (MB := MB) _ _ _ Happ) Hsl.
+have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ [vass na A] (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ Happ) Hsl.
 have /andP [Hcf Hlf] := Hof.
 have Hdf' : den Σ (S K) (Vcofix ρ defs i args) (lift0 1 t).
   by have := den_lift Σ K 1 _ _ Hdt Hcf Hlf; rw Nat.add_1_r.
@@ -565,27 +568,6 @@ Definition body_ok (R : rside) sl X h K w v : Prop :=
   (rreads ge R sl X h w v /\ vready Σ sl K v /\ exists ρ n b, v = Vclos ρ n b) \/
   closure_arity3 (rs_side ge R) h w = Some 0%Z.
 
-Lemma Forall2_of_nth {A B} (P : A -> B -> Prop) l1 l2 :
-  #|l1| = #|l2| -> (forall j a b, nth_error l1 j = Some a -> nth_error l2 j = Some b -> P a b) ->
-  Forall2 P l1 l2.
-Proof.
-elim: l1 l2 => [|a l1 IH] [|b l2] //= [Hl] H; constructor.
-- exact: H 0 _ _ erefl erefl.
-- by apply: IH => // j; exact: H (S j).
-Qed.
-
-Lemma Forall2_build2 {A B C} (Q1 : A -> C -> Prop) (Q2 : B -> C -> Prop) la lb :
-  #|la| = #|lb| ->
-  (forall j a b, nth_error la j = Some a -> nth_error lb j = Some b -> exists c, Q1 a c /\ Q2 b c) ->
-  exists lc, Forall2 Q1 la lc /\ Forall2 Q2 lb lc.
-Proof.
-elim: la lb => [|a la IH] [|b lb] //=.
-- by move=> _ _; exists [].
-- move=> [Hl] H; have [c [H1 H2]] := H 0 _ _ erefl erefl.
-  have [lc [F1 F2]] := IH lb Hl (fun j => H (S j)).
-  by exists (c :: lc); split; constructor.
-Qed.
-
 #[local] Abbreviation TCm := (fun ρ t v => eval_ok ρ t v /\ machine_cofixtype gem Σ ρ t v).
 #[local] Abbreviation CBm := (fun ρ d v => cofix_body_ok Σ ρ d v /\ machine_cofix_body gem Σ ρ d v).
 
@@ -668,7 +650,7 @@ have [a [w [o [Ha Hw]]]] := Hcfs j cfj Hj.
 rw Nat.add_comm /= in Ha.
 have [x [Hx Hxa]] : exists x, nth_error (map Values.Vref (seq l0 n) ++ fvs ++ [Values.Vcodes tcs]) j
     = Some x /\ rrepr R X h x a.
-  rw -Repr.nth_error_lookup_repr in Ha.
+  rw -StdppLists.nth_error_lookup in Ha.
   have [x [Hx Hxa]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ha Hws.
   by exists x.
 move: Hx; rw nth_error_app1 ?length_map ?length_seq // nth_error_map nth_error_seq.
@@ -701,7 +683,7 @@ Lemma current_cofix_index (R : rside) sl X h cw fs tcs3 cfs n l0 fvs tcs lbls ws
   current_cofix3 cw cfs i -> #|cfs| = n -> i = i1.
 Proof.
 move=> Hs Hrc Efs Hws Hblk Hlen Hlb [Hi _] Hcn.
-have Hin : i < n by rw -Hcn; move: Hi; rw -Repr.nth_error_lookup_repr => /nth_error_Some_length.
+have Hin : i < n by rw -Hcn; move: Hi; rw -StdppLists.nth_error_lookup => /nth_error_Some_length.
 have [lbi [Hlbi Hxi]] := cofix_cfs_reads R sl X h cw fs tcs3 cfs n l0 fvs tcs lbls _ _ ws i cw
   Hs Hrc Efs Hws Hblk Hlen Hi Hin.
 have [b Eb] : exists b, cw = Model.WPtr b by destruct Hrc; eexists; eassumption.
@@ -922,7 +904,7 @@ split => //; split => //; split.
   have [cfj [Ecfj [c [Hc Hmcb]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Ehr Hbd.
   have Hj : j < #|defs| by apply: nth_error_Some_length Ed.
   have [lbj [Hlbj Hxj]] := cofix_cfs_reads R sl X h cw fs tcs3 cfs #|defs| l0 fvs tcs lbls _ _ ws j cfj
-    Hs Hrc Efs Hws Hblk Hll ltac:(by rw -Repr.nth_error_lookup_repr) Hj.
+    Hs Hrc Efs Hws Hblk Hll ltac:(by rw -StdppLists.nth_error_lookup) Hj.
   have Ec := code_of_clos _ _ _ _ _ _ _ _ Hxj Hc; subst c.
   rw Hl3 in Hmcb.
   have [Hnw Hready] := cofix_body_reentry Σ wfΣ Hmk HPT sl k ρ defs i1 args j ty bd Hct Ed.
@@ -947,7 +929,7 @@ case: Nat.eqb_spec => Ha.
 - have [br0 [lb0 [_ [_ [Hcs _]]]]] := Translate.branches_const _ _ _ _ _ _ _ Hlob Ec Ha.
   exact: nth_error_Some_length Hcs.
 - have [br0 [lb0 [_ [_ [Hbs [_ Hlen]]]]]] := Translate.branches_block _ _ _ _ _ _ _ Hlob Ec Ha.
-  split; first by rw /Translate.ctor_tag (Translate.nth_map_arity _ _ _ Ec); case: Nat.eqb_spec => // ?; lia.
+  split; first by rw /Translate.ctor_tag (nth_map_arity _ _ _ Ec); case: Nat.eqb_spec => // ?; lia.
   exists (List.rev (map decl_name (bcontext br0))), lb0; split => //.
   by rw List.length_rev length_map.
 Qed.
@@ -955,16 +937,13 @@ Qed.
 (** The reloc table of a typed stuck match fits the VM's immediates: the
     compiler's checks on the code of the match bound its branches
     ([ConvL3Reentry.arel_switch_wf]). *)
-Lemma arel_rtbl_fits (R : rside) sl W sl' K acc ci ρ pt brs xa :
+Lemma arel_rtbl_fits_typed (R : rside) sl W sl' K acc ci ρ pt brs xa :
   rs_arel ge R sl W (Aswitch acc ci ρ pt brs) xa -> sw_typed Σ sl' K ci ρ pt brs ->
   rtbl_fits (Conv.rtbl Σ ci).
 Proof.
 move=> Har Hsw; have [Hnc [Hnb Har']] := arel_switch_wf ge _ _ _ _ _ _ _ _ _ Har.
 exact: rtbl_fits_brs (sw_typed_rtbl_brs _ _ _ _ _ _ Hsw) Hnc Hnb Har'.
 Qed.
-
-Lemma rtbl_fits_tag rt tag ar : rtbl_fits rt -> In (tag, ar) rt -> (Z.of_nat tag < 2 ^ 62)%Z.
-Proof. by move=> /Forall_forall H /H []. Qed.
 
 End Side.
 
@@ -1437,8 +1416,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   inversion H2 as [|? l2 ? ls2' Hz2 H2']; subst; clear H2.
   case: l1 Hz1 Hy1 => // ci1 ρ1 pt1 brs1 /= [acc1 [xacc1 [xz1 [Har1 Hrz1]]]] /Forall_cons_iff [Hsr1 Hy1].
   case: l2 Hz2 Hy2 => // ci2 ρ2 pt2 brs2 /= [acc2 [xacc2 [xz2 [Har2 Hrz2]]]] /Forall_cons_iff [Hsr2 Hy2].
-  have Hf1 := arel_rtbl_fits Σ ge1 _ _ _ _ _ _ _ _ _ _ _ Har1 Hsr1.
-  have Hf2 := arel_rtbl_fits Σ ge2 _ _ _ _ _ _ _ _ _ _ _ Har2 Hsr2.
+  have Hf1 := arel_rtbl_fits_typed Σ ge1 _ _ _ _ _ _ _ _ _ _ _ Har1 Hsr1.
+  have Hf2 := arel_rtbl_fits_typed Σ ge2 _ _ _ _ _ _ _ _ _ _ _ Har2 Hsr2.
   have Er1 := read_annot_rtbl ge1 D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1 Hrz1 Hsw1 Han1
     ltac:(by rw Hrtbl1).
   have Er2 := read_annot_rtbl ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2 Hrz2 Hsw2 Han2
@@ -1497,8 +1476,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   have [lt [la [lrt' [E [Et [Ea Ert]]]]]] := rtbl_z_cons _ _ _ _ Elrt; subst lrt tag ar.
   have Hin1 : In (lt, la) (Conv.rtbl Σ ci1) by apply: Hin; left.
   have Hin2 : In (lt, la) (Conv.rtbl Σ ci2) by rw -Ec.
-  have Htg1 := rtbl_fits_tag _ _ _ (arel_rtbl_fits Σ ge1 _ _ _ _ _ _ _ _ _ _ _ Har1 Hsr1) Hin1.
-  have Htg2 := rtbl_fits_tag _ _ _ (arel_rtbl_fits Σ ge2 _ _ _ _ _ _ _ _ _ _ _ Har2 Hsr2) Hin2.
+  have Htg1 := rtbl_fits_tag _ _ _ (arel_rtbl_fits_typed Σ ge1 _ _ _ _ _ _ _ _ _ _ _ Har1 Hsr1) Hin1.
+  have Htg2 := rtbl_fits_tag _ _ _ (arel_rtbl_fits_typed Σ ge2 _ _ _ _ _ _ _ _ _ _ _ Har2 Hsr2) Hin2.
   have [Hsafe1 [Htb1 Hres1]] := sw_branch_reentry Σ wfΣ Hmk HPT sl k ci1 ρ1 pt1 brs1 lt la Hsr1 Hin1.
   have [Hsafe2 [Htb2 Hres2]] := sw_branch_reentry Σ wfΣ Hmk HPT sl k ci2 ρ2 pt2 brs2 lt la Hsr2 Hin2.
   have [w1 Hw1] := back_branch3 ge1 D (ccode Σ) R1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR1 Har1

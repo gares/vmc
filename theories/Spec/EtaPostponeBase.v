@@ -20,6 +20,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules EtaDefs EtaBasic EtaConfl.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -141,35 +143,31 @@ Proof.
     by elim: h3 => *; constructor.
 Qed.
 
-Lemma All2_forallb_r {A B} (P : A -> B -> Type) (q : B -> bool) l l' :
-  All2 P l l' -> forallb q l' -> All2 (fun x y => P x y × q y) l l'.
-Proof. by elim=> [|x y l0 l0' r _ ih] //= /andP[h1 h2]; constructor => //; exact: ih. Qed.
-
 Lemma px_erase_l k m : px k m -> px (erase_dom k) m.
 Proof.
   apply: (px_rect_all (fun k m => px (erase_dom k) m)).
   - move=> na A k0 b _; rw /= erase_dom_lift => ih; exact: px_eta.
   - move=> k0 m0 c; apply: px_c; case: c => /=; try by move=> *; constructor.
     + move=> ev l l' a; apply: pxc_evar; rw -[l']map_id.
-      by apply: All2_map_peta a _ => x y [_ h].
+      by apply: All2_map_both a _ => x y [_ h].
     + by move=> _ na' A A' B B' [_ h1] [_ h2]; apply: pxc_prod.
     + by move=> _ na' _ A' b b' [_ h1]; apply: pxc_lambda.
     + by move=> _ na' d d' A A' b b' [_ h1] [_ h2] [_ h3]; apply: pxc_letin.
     + by move=> f f' a a' [_ h1] [_ h2]; apply: pxc_app.
     + move=> ci ci' p p' c c' brs brs' eci hpar hu hctx [_ hret] [_ hc] hbrs.
       apply: pxc_case => //=.
-      * rw -[pparams p']map_id; apply: All2_map_peta hpar _ => x y [_ h]; exact: h.
-      * rw -[brs']map_id; apply: All2_map_peta hbrs _ => x y [e [_ h]] /=.
+      * rw -[pparams p']map_id; apply: All2_map_both hpar _ => x y [_ h]; exact: h.
+      * rw -[brs']map_id; apply: All2_map_both hbrs _ => x y [e [_ h]] /=.
         by [].
     + by move=> pr c c' [_ h]; apply: pxc_proj.
     + move=> mfix mfix' idx a; apply: pxc_fix; rw -[mfix']map_id.
-      by apply: All2_map_peta a _ => x y [[_ h1] [[_ h2] e]].
+      by apply: All2_map_both a _ => x y [[_ h1] [[_ h2] e]].
     + move=> mfix mfix' idx a; apply: pxc_cofix; rw -[mfix']map_id.
-      by apply: All2_map_peta a _ => x y [[_ h1] [[_ h2] e]].
+      by apply: All2_map_both a _ => x y [[_ h1] [[_ h2] e]].
     + move=> p p' o; apply: pxc_prim.
       case: o => [i|f|s|a a' hu [_ hd] [_ ht] hv] /=; try by constructor.
       constructor => //=; rw -[array_value a']map_id.
-      by apply: All2_map_peta hv _ => x y [_ h].
+      by apply: All2_map_both hv _ => x y [_ h].
 Qed.
 
 Lemma px_erase_dom t : px (erase_dom t) t.
@@ -184,7 +182,7 @@ Proof.
     by rw /= rename_shiftn.
   - move=> k0 m0 c f; apply: px_c; case: c => /=; try by move=> *; constructor.
     + move=> ev l l' a; apply: pxc_evar.
-      by apply: All2_map_peta a _ => x y [_ h].
+      by apply: All2_map_both a _ => x y [_ h].
     + by move=> na na' A A' B B' [_ h1] [_ h2]; apply: pxc_prod.
     + by move=> na na' A A' b b' [_ h1]; apply: pxc_lambda.
     + by move=> na na' d d' A A' b b' [_ h1] [_ h2] [_ h3]; apply: pxc_letin.
@@ -192,20 +190,20 @@ Proof.
     + move=> ci ci' p p' c c' brs brs' eci hpar hu hctx [_ hret] [_ hc] hbrs.
       apply: pxc_case => //=.
       * rw /rename_predicate /map_predicate_shift /=.
-        by apply: All2_map_peta hpar _ => x y [_ h]; exact: h.
+        by apply: All2_map_both hpar _ => x y [_ h]; exact: h.
       * rw hctx; exact: hret.
-      * apply: All2_map_peta hbrs _ => x y [e [_ h]] /=; split => //.
+      * apply: All2_map_both hbrs _ => x y [e [_ h]] /=; split => //.
         rw /map_branch_shift /= e; exact: h.
     + by move=> pr c c' [_ h]; apply: pxc_proj.
     + move=> mfix mfix' idx a; apply: pxc_fix; rw (All2_length a).
-      apply: All2_map_peta a _ => x y [[_ h1] [[_ h2] e]] /=.
+      apply: All2_map_both a _ => x y [[_ h1] [[_ h2] e]] /=.
       by split; [exact: h1|split; [exact: h2|]].
     + move=> mfix mfix' idx a; apply: pxc_cofix; rw (All2_length a).
-      apply: All2_map_peta a _ => x y [[_ h1] [[_ h2] e]] /=.
+      apply: All2_map_both a _ => x y [[_ h1] [[_ h2] e]] /=.
       by split; [exact: h1|split; [exact: h2|]].
     + move=> p p' o; apply: pxc_prim.
       case: o => [i|f0|s|a a' hu [_ hd] [_ ht] hv] /=; try by constructor.
-      by constructor => //=; apply: All2_map_peta hv _ => x y [_ h]; exact: h.
+      by constructor => //=; apply: All2_map_both hv _ => x y [_ h]; exact: h.
 Qed.
 
 Lemma px_lift n k t u : px t u -> px (lift n k t) (lift n k u).
@@ -227,7 +225,7 @@ Proof.
   - move=> k0 m0 c σ τ hστ; case: c => /=; try by move=> *; apply: px_c; constructor.
     + by [].
     + move=> ev l l' a; apply: px_c; apply: pxc_evar.
-      by apply: All2_map_peta a _ => x y [_ h]; exact: h.
+      by apply: All2_map_both a _ => x y [_ h]; exact: h.
     + by move=> na na' A A' B B' [_ h1] [_ h2]; apply: px_c; apply: pxc_prod;
         [exact: h1|exact: h2 _ _ (px_up 1 _ _ hστ)].
     + by move=> na na' A A' b b' [_ h1]; apply: px_c; apply: pxc_lambda;
@@ -237,22 +235,22 @@ Proof.
     + by move=> f f' a a' [_ h1] [_ h2]; apply: px_c; apply: pxc_app; [exact: h1|exact: h2].
     + move=> ci ci' p p' c c' brs brs' eci hpar hu hctx [_ hret] [_ hc] hbrs.
       apply: px_c; apply: pxc_case => //=.
-      * by apply: All2_map_peta hpar _ => x y [_ h]; exact: h.
+      * by apply: All2_map_both hpar _ => x y [_ h]; exact: h.
       * rw hctx; exact: hret _ _ (px_up _ _ _ hστ).
       * exact: hc.
-      * apply: All2_map_peta hbrs _ => x y [e [_ h]] /=; split => //.
+      * apply: All2_map_both hbrs _ => x y [e [_ h]] /=; split => //.
         rw e; exact: h _ _ (px_up _ _ _ hστ).
     + by move=> pr c c' [_ h]; apply: px_c; apply: pxc_proj; exact: h.
     + move=> mfix mfix' idx a; apply: px_c; apply: pxc_fix; rw (All2_length a).
-      apply: All2_map_peta a _ => x y [[_ h1] [[_ h2] e]] /=.
+      apply: All2_map_both a _ => x y [[_ h1] [[_ h2] e]] /=.
       by split; [exact: h1|split; [exact: h2 _ _ (px_up _ _ _ hστ)|]].
     + move=> mfix mfix' idx a; apply: px_c; apply: pxc_cofix; rw (All2_length a).
-      apply: All2_map_peta a _ => x y [[_ h1] [[_ h2] e]] /=.
+      apply: All2_map_both a _ => x y [[_ h1] [[_ h2] e]] /=.
       by split; [exact: h1|split; [exact: h2 _ _ (px_up _ _ _ hστ)|]].
     + move=> p p' o; apply: px_c; apply: pxc_prim.
       case: o => [i|f0|s|a a' hu [_ hd] [_ ht] hv] /=; try by constructor.
       constructor => //=; [exact: hd|exact: ht|].
-      by apply: All2_map_peta hv _ => x y [_ h]; exact: h.
+      by apply: All2_map_both hv _ => x y [_ h]; exact: h.
 Qed.
 
 Lemma px_subst s s' n k m : All2 px s s' -> px k m -> px (subst s n k) (subst s' n m).
@@ -267,15 +265,6 @@ Lemma px_subst10 a a' k m : px a a' -> px k m -> px (subst10 a k) (subst10 a' m)
 Proof. by move=> ha; apply: px_subst; constructor. Qed.
 
 (** ** Eta steps of the expanded term keep [px] *)
-
-Lemma All2_join {A B C : Type} (P : A -> B -> Type) (Q : A -> C -> Type) (S : C -> B -> Type)
-    l l' l2 :
-  All2 P l l' -> All2 Q l l2 -> (forall x y z, P x y -> Q x z -> S z y) -> All2 S l2 l'.
-Proof.
-  move=> h; elim: h l2 => [|x y l0 l0' r _ ih] l2 h2 hS; inversion h2; subst; constructor.
-  - exact: hS r X.
-  - exact: ih.
-Qed.
 
 Lemma px_peta k m k' : px k m -> peta k k' -> px k' m.
 Proof.

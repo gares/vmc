@@ -20,6 +20,7 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model ModelSlice ModelSwitch ModelFix ModelCofix.
 Local Open Scope Z_scope.
 
@@ -61,16 +62,10 @@ Definition funs_inv (acc : Z) (cs : list Z) (fvs : list word) (bt : blk) (bas : 
 
 (** ** Collections *)
 
-Lemma collect_sub_c ws ws' h h' :
-  collect ws h h' → (∀ w, w ∈ ws' → w ∈ ws) → collect ws' h h'.
-Proof.
-  move=> [R [HR [Hc ->]]] Hsub. exists R. split_and! => //. move=> w b Hw. apply: HR. by apply: Hsub.
-Qed.
-
 Lemma cinv_start ws0 ws h0 H :
   collect ws h0 H → (∀ w, w ∈ ws0 → w ∈ ws) → cinv ws0 h0 ∅ H.
 Proof.
-  move=> Hc Hs. exists H. split; first exact: collect_sub_c Hc Hs.
+  move=> Hc Hs. exists H. split; first exact: collect_sub Hc Hs.
   split; [exact: map_disjoint_empty_l|by rw map_empty_union].
 Qed.
 
@@ -90,7 +85,7 @@ Proof.
       have Hhold : hold !! b = Some bl by rw Eh; apply map_lookup_filter_Some_2.
       have Hnew : new !! b = None by apply: map_disjoint_Some_r; eassumption.
       apply: (Hc2 b bl w b' Hb2) => //. by rw EH lookup_union_r.
-    + by rw Eh filter_inter.
+    + by rw Eh map_filter_inter.
   - apply: map_disjoint_weaken_r; first exact: Hd. exact: map_filter_subseteq.
   - rw EH2 EH map_filter_union //. f_equal. apply map_filter_id => b bl Hb /=.
     apply: Hn. by apply elem_of_dom_2 with bl.
@@ -146,12 +141,6 @@ Proof.
   apply list_elem_of_further, list_elem_of_further, elem_of_app. by left.
 Qed.
 
-Lemma roots_sub_main (aw e : word) (pre stk g : list word) :
-  ∀ w, w ∈ e :: stk ++ g → w ∈ aw :: e :: (pre ++ stk) ++ g.
-Proof.
-  move=> w. rw !elem_of_cons !elem_of_app. tauto.
-Qed.
-
 Lemma accus_start acc ws0 h0 : accus_inv acc ws0 h0 [] h0.
 Proof. split; [constructor|by left]. Qed.
 
@@ -166,8 +155,8 @@ Proof.
   move=> [Hnd Hc] Hcol Hb. rw app_assoc in Hcol.
   have Hc2 : cinv (e :: stk ++ g) h0 (accs_map acc bas) H2.
   { case: Hc => [[? ?]|Hc]; first subst.
-    - rw /accs_map /=. exact: cinv_start Hcol (roots_sub_main _ _ _ _ _).
-    - apply: cinv_collect Hc (roots_sub_main _ _ _ _ _) _ Hcol.
+    - rw /accs_map /=. exact: cinv_start Hcol (elem_of_cons_app_sub _ _ _ _ _).
+    - apply: cinv_collect Hc (elem_of_cons_app_sub _ _ _ _ _) _ Hcol.
       move=> R Hr _ b' /accs_map_dom Hb'. apply: (roots_stack_blk _ _ _ _ _ _ Hr).
       apply elem_of_app; left. by apply list_elem_of_fmap_2. }
   split.
@@ -202,12 +191,6 @@ Proof.
 Qed.
 
 (** ** The cofixpoints *)
-
-Lemma lookup_total_of {A} `{Inhabited A} (l : list A) j x : l !! j = Some x → l !!! j = x.
-Proof. move=> Hl. by rw list_lookup_total_alt Hl. Qed.
-
-Lemma lookup_some_total {A} `{Inhabited A} (l : list A) j : (j < length l)%nat → l !! j = Some (l !!! j).
-Proof. exact: list_lookup_lookup_total_lt. Qed.
 
 
 Lemma funs_start acc cs fvs bt bas ws0 h0 H :
@@ -252,7 +235,7 @@ Proof.
   { move=> j bx Hj. have Hjk : (j < k)%nat by rw -Hlx; exact: lookup_lt_Some Hj.
     have Hj' : bas !! j = Some (bas !!! j) by apply: list_lookup_lookup_total_lt; lia.
     have Hba : bas !!! j ∈ R by apply: HR; exact: list_elem_of_lookup_2 Hj'.
-    have Hl := Ha _ _ Hj'. rw bool_decide_true // (lookup_total_of _ _ _ Hj) in Hl.
+    have Hl := Ha _ _ Hj'. rw bool_decide_true // (list_lookup_total_correct _ _ _ Hj) in Hl.
     apply: (Hcl _ _ (WPtr bx) bx Hba (Hsub _ _ Hl)) => //=.
     apply: list_elem_of_further; apply: list_elem_of_further; exact: list_elem_of_here. }
   move=> b /Hd [Hb|[Hb|Hb]].
@@ -260,13 +243,10 @@ Proof.
   - move: Hb => /list_elem_of_lookup [j Hj].
     have Hjk : (j < k)%nat by rw -Hlf; exact: lookup_lt_Some Hj.
     have Hj' : bxs !! j = Some (bxs !!! j) by apply: list_lookup_lookup_total_lt; lia.
-    have Hl := Hx _ _ Hj'. rw (lookup_total_of _ _ _ Hj) in Hl.
+    have Hl := Hx _ _ Hj'. rw (list_lookup_total_correct _ _ _ Hj) in Hl.
     apply: (Hcl _ _ (WPtr b) b (Hbx _ _ Hj') (Hsub _ _ Hl)) => //=. exact: list_elem_of_here.
   - move: Hb => /list_elem_of_lookup [j Hj]. exact: Hbx Hj.
 Qed.
-
-Lemma some_none_ne (m : gmap blk block) b1 b2 bl : m !! b1 = Some bl → m !! b2 = None → b1 ≠ b2.
-Proof. move=> H1 H2 E. subst b2. by rw H1 in H2. Qed.
 
 (** The cofixpoint [k]: its closure, its atom, the link from its
     accumulator. *)
@@ -284,8 +264,8 @@ Proof.
   have Hnew : ∀ b, b ∈ bas ∨ b ∈ bfs ∨ b ∈ bxs → is_Some (new !! b).
   { move=> b Hb. exact: funs_ok_dom Hok Hb. }
   have [bla Hla] := Hnew ba (or_introl (list_elem_of_lookup_2 _ _ _ Hba)).
-  have Hbaf : ba ≠ bf := some_none_ne _ _ _ _ Hla Hbf.
-  have Hbax : ba ≠ bx := some_none_ne _ _ _ _ Hla Hbx.
+  have Hbaf : ba ≠ bf := lookup_Some_None_ne _ _ _ _ Hla Hbf.
+  have Hbax : ba ≠ bx := lookup_Some_None_ne _ _ _ _ Hla Hbx.
   rw /funs_ok. split_and!.
   - move=> j b Hj. case: (decide (j = k)) => [Ej|Hjk].
     + subst j. rw Hba in Hj. case: Hj => <-.
@@ -295,8 +275,8 @@ Proof.
     + have Hb_ne : ba ≠ b.
       { move=> E; subst b. apply: Hjk. exact: NoDup_lookup Hndb Hj Hba. }
       have [bl Hl] := Hnew b (or_introl (list_elem_of_lookup_2 _ _ _ Hj)).
-      have Hxb : bx ≠ b := not_eq_sym (some_none_ne _ _ _ _ Hl Hbx).
-      have Hfb : bf ≠ b := not_eq_sym (some_none_ne _ _ _ _ Hl Hbf).
+      have Hxb : bx ≠ b := not_eq_sym (lookup_Some_None_ne _ _ _ _ Hl Hbx).
+      have Hfb : bf ≠ b := not_eq_sym (lookup_Some_None_ne _ _ _ _ Hl Hbf).
       rw (lookup_insert_ne _ _ _ _ Hb_ne) (lookup_insert_ne _ _ _ _ Hxb) (lookup_insert_ne _ _ _ _ Hfb).
       rw (Ha _ _ Hj). case_bool_decide as H1; case_bool_decide as H2; try (exfalso; lia).
       * rw lookup_total_app_l //. rw -Hlx in H1. done.
@@ -307,8 +287,8 @@ Proof.
       have [bl Hl] := Hnew b (or_intror (or_introl Hbf')).
       have Hab : ba ≠ b.
       { move=> E; subst b. apply: (Hdis ba (list_elem_of_lookup_2 _ _ _ Hba)). apply elem_of_app. by left. }
-      have Hxb : bx ≠ b := not_eq_sym (some_none_ne _ _ _ _ Hl Hbx).
-      have Hfb : bf ≠ b := not_eq_sym (some_none_ne _ _ _ _ Hl Hbf).
+      have Hxb : bx ≠ b := not_eq_sym (lookup_Some_None_ne _ _ _ _ Hl Hbx).
+      have Hfb : bf ≠ b := not_eq_sym (lookup_Some_None_ne _ _ _ _ Hl Hbf).
       rw (lookup_insert_ne _ _ _ _ Hab) (lookup_insert_ne _ _ _ _ Hxb) (lookup_insert_ne _ _ _ _ Hfb).
       by rw (Hf _ _ Hj).
     + have Ej : j = k.
@@ -322,8 +302,8 @@ Proof.
       have [bl Hl] := Hnew b (or_intror (or_intror Hbx')).
       have Hab : ba ≠ b.
       { move=> E; subst b. apply: (Hdis ba (list_elem_of_lookup_2 _ _ _ Hba)). apply elem_of_app. by right. }
-      have Hxb : bx ≠ b := not_eq_sym (some_none_ne _ _ _ _ Hl Hbx).
-      have Hfb : bf ≠ b := not_eq_sym (some_none_ne _ _ _ _ Hl Hbf).
+      have Hxb : bx ≠ b := not_eq_sym (lookup_Some_None_ne _ _ _ _ Hl Hbx).
+      have Hfb : bf ≠ b := not_eq_sym (lookup_Some_None_ne _ _ _ _ Hl Hbf).
       rw (lookup_insert_ne _ _ _ _ Hab) (lookup_insert_ne _ _ _ _ Hxb) (lookup_insert_ne _ _ _ _ Hfb).
       rw (Hx _ _ Hj) lookup_total_app_l //. by rw Hlf.
     + have Ej : j = k.
@@ -372,11 +352,11 @@ Proof.
     - apply: (HR (WPtr bf)) => //. exact: list_elem_of_here.
     - apply: (funs_reach _ _ _ _ _ _ _ _ _ _ R Hok Hlf Hlx Hkb _ (Hroots _ R HR) Hcl _ Hb).
       move=> b' bl Hl. apply: (cinv_lookup _ _ _ _ _ _ Hc2).
-      have Hne : bf ≠ b' := not_eq_sym (some_none_ne _ _ _ _ Hl Hbfnew).
+      have Hne : bf ≠ b' := not_eq_sym (lookup_Some_None_ne _ _ _ _ Hl Hbfnew).
       by rw (lookup_insert_ne _ _ _ _ Hne). }
   have Hbxnew : new !! bx = None.
   { case Ebl: (new !! bx) => [bl|] //.
-    have Hne : bf ≠ bx := not_eq_sym (some_none_ne _ _ _ _ Ebl Hbfnew).
+    have Hne : bf ≠ bx := not_eq_sym (lookup_Some_None_ne _ _ _ _ Ebl Hbfnew).
     have Hl : (<[bf := cofix_clos bas fvs bt c]> new) !! bx = Some bl by rw (lookup_insert_ne _ _ _ _ Hne).
     by rw (cinv_lookup _ _ _ _ _ _ Hc3 Hl) in Hbx. }
   have Hfx : bf ≠ bx.
@@ -386,8 +366,8 @@ Proof.
   have Hla : new !! ba = Some (cofix_accu0 acc).
   { rw (proj1 Hok _ _ Hba). have -> : bool_decide (k < k)%nat = false by apply: bool_decide_eq_false_2; lia.
     done. }
-  have Hbaf : ba ≠ bf := some_none_ne _ _ _ _ Hla Hbfnew.
-  have Hbax : ba ≠ bx := some_none_ne _ _ _ _ Hla Hbxnew.
+  have Hbaf : ba ≠ bf := lookup_Some_None_ne _ _ _ _ Hla Hbfnew.
+  have Hbax : ba ≠ bx := lookup_Some_None_ne _ _ _ _ Hla Hbxnew.
   have Hc4 := cinv_insert _ _ _ _ _ (cofix_atom bf) Hc3 Hbx.
   have Hl4 : (<[bx := cofix_atom bf]> (<[bf := cofix_clos bas fvs bt c]> new)) !! ba = Some (cofix_accu0 acc).
   { by rw (lookup_insert_ne _ _ _ _ (not_eq_sym Hbax)) (lookup_insert_ne _ _ _ _ (not_eq_sym Hbaf)). }
@@ -478,10 +458,10 @@ Proof.
   move=> Hnf Hnv Hst Hnf0 Hnv0 Hst0 Hlen Hnvl Hcol Hbt [bfs [bxs [new [Hlf [Hlx [Hkb [Hnd [Hok Hc]]]]]]]] Hlb Eba.
   have [hold [Hch [Hdj EH]]] := Hc.
   exists h2. eexists. split_and!.
-  - apply: rtc_once. split; last done. apply: (collect_sub_c _ _ _ _ Hcol) => w.
+  - apply: rtc_once. split; last done. apply: (collect_sub _ _ _ _ Hcol) => w.
     rw /= /stk'. case: (bool_decide _); rw !elem_of_cons !elem_of_app ?elem_of_cons; tauto.
   - apply: (hz_closurecofix _ _ _ pc stk accu env x h2 nf nv st bt hold bas bfs bxs ba) => //.
-    + apply: (collect_sub_c _ _ _ _ Hch) => w. rw !elem_of_cons !elem_of_app !elem_of_cons. tauto.
+    + apply: (collect_sub _ _ _ _ Hch) => w. rw !elem_of_cons !elem_of_app !elem_of_cons. tauto.
     + apply Forall_forall => b Hb.
       have Hb' : b ∈ bas ∨ b ∈ bfs ∨ b ∈ bxs by rw -!elem_of_app.
       have [bl Hl] := funs_ok_dom _ _ _ _ _ _ _ _ _ b Hok Hb'.
@@ -516,7 +496,7 @@ Lemma cofix_fun_lookup ws1 h h2 bf B ws2 h3 ba bl :
 Proof.
   move=> Hc1 Hin1 Hl Hbf Hc2 Hin2.
   have Hl2 : h2 !! ba = Some bl by rw (collect_root _ _ _ _ Hc1 Hin1).
-  have Hne : bf ≠ ba := not_eq_sym (some_none_ne _ _ _ _ Hl2 Hbf).
+  have Hne : bf ≠ ba := not_eq_sym (lookup_Some_None_ne _ _ _ _ Hl2 Hbf).
   by rw (collect_root _ _ _ _ Hc2 Hin2) (lookup_insert_ne _ _ _ _ Hne).
 Qed.
 
@@ -543,7 +523,7 @@ Lemma funs_inv_accu_at acc cs fvs bt bas ws0 h0 k H ba :
   funs_inv acc cs fvs bt bas ws0 h0 k H → bas !! k = Some ba → H !! ba = Some (cofix_accu0 acc).
 Proof.
   move=> Hi Hb. have Hk := lookup_lt_Some _ _ _ Hb.
-  rw -(lookup_total_of _ _ _ Hb). exact: funs_inv_accu Hi Hk.
+  rw -(list_lookup_total_correct _ _ _ Hb). exact: funs_inv_accu Hi Hk.
 Qed.
 
 (** [funs_inv] at [k2] and [H2] from [funs_inv] at [k1] and [H1], for every

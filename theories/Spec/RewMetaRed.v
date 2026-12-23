@@ -60,20 +60,11 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewPar RewParConfl RewEvar RewCommute RewConfluence
   PrimRed RewPrim.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
 
-
-Lemma mkApps_tInd_not_prod i u args na A B : mkApps (tInd i u) args <> tProd na A B.
-Proof. by elim/(@rev_ind term): args => // a args _; rw mkApps_app. Qed.
-
-Lemma mkApps_tInd_not_sort i u args s : mkApps (tInd i u) args <> tSort s.
-Proof. by elim/(@rev_ind term): args => // a args _; rw mkApps_app. Qed.
-
-Lemma mkApps_tInd_not_tConst i u args kn ui args' :
-  mkApps (tInd i u) args <> mkApps (tConst kn ui) args'.
-Proof. by move=> /mkApps_eq_inj /(_ isT isT) [e _]. Qed.
 
 (** ** Rule steps alone; context irrelevance (no premise on the rules) *)
 
@@ -112,10 +103,6 @@ End NoHyp.
 
 Section RedMeta.
 Context `{R : rew_rules} {cf : checker_flags}.
-
-Lemma ws_open (Σ : global_env_ext) pb Γ t u : ws_cumul_pb_x pb Σ Γ t u ->
-  [/\ is_closed_context Γ, is_open_term Γ t & is_open_term Γ u].
-Proof. by case=> [? ? HΓ Ht Hu _|? ? ? HΓ Ht Hu _ _ _|? ? ? HΓ Ht Hu _ _ _]; split. Qed.
 
 
 (** ** Common reducts ([rmb_ws_red]) *)
@@ -312,9 +299,6 @@ Lemma invert_redx_mkApps_tInd (HR : rew_rules_ok R) (Σ : global_env_ext) {wfΣ 
     ∑ args', (T = mkApps (tInd ind u) args') × All2 (redx Σ Γ) args args'.
 Proof. exact: invert_redx_mkApps_tInd_gen HR Σ Γ ind u args T. Qed.
 
-Lemma All2_fold_pres_refl' Γ : All2_fold (fun _ _ => pres_let_bodies) Γ Γ.
-Proof. by elim: Γ => [|[na [b|] ty] Γ IH]; constructor. Qed.
-
 (** The product inversion changes the context of the codomain: a
     reduction of the codomain is under the reduced domain
     ([context_pres_let_bodies_redx]: reduction only depends on the
@@ -323,7 +307,7 @@ Lemma redx_vass_irr (Σ : global_env_ext) Γ na na' A A' t u :
   Σ ;;; Γ ,, vass na' A' |- t ⇝x* u -> Σ ;;; Γ ,, vass na A |- t ⇝x* u.
 Proof.
 apply: context_pres_let_bodies_redx.
-by constructor; [exact: All2_fold_pres_refl'|exact: tt].
+by constructor; [exact: PCUICRedTypeIrrelevance.pres_let_bodies_ctx_refl|exact: tt].
 Qed.
 
 (** [rmb_invert_redx_prod] *)
@@ -572,8 +556,8 @@ Lemma ws_x_trans `{R : rew_rules} {cf : checker_flags} (HR : rew_rules_ok R)
     ws_cumul_pb_x pb Σ Γ t u -> ws_cumul_pb_x pb Σ Γ u v -> ws_cumul_pb_x pb Σ Γ t v.
 Proof.
 move=> hE hΣe hΓe hue h1 h2.
-have [hΓ ht hu] := ws_open _ _ _ _ _ h1.
-have [_ _ hv] := ws_open _ _ _ _ _ h2.
+have [hΓ ht hu] := ws_x_open _ _ _ _ h1.
+have [_ _ hv] := ws_x_open _ _ _ _ h2.
 have [t1 [u1 [ht1 hu1 c1]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h1.
 have [u2 [v2 [hu2 hv2 c2]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h2.
 have [w [hw1 hw2]] := redx_confluent HR Σ (wfΣ := wfΣ) Γ u u1 u2 hE hΣe hΓe hΓ hu hue hu1 hu2.

@@ -31,6 +31,7 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require StdppLists.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Values Machine.
@@ -162,7 +163,7 @@ exact: (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ (lf_type d) Hn
   (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hn Hs1).
 Qed.
 
-(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]. *)
+(** Every ACCUMULATE of that run meets [Dyn.accu_env_ok]. *)
 Lemma fixtype_back_accu_ok ρ defs i lbls tcs FVT fvs j d tc rest σ :
   fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
   (forall q j, nth_error FVT q = Some (FVrel j) ->
@@ -270,9 +271,6 @@ move=> Hfw H E; subst w; inversion H.
 - by match goal with E : Model.ptr_word _ _ = _ |- _ => move: E end; rw /Model.ptr_word; case_bool_decide.
 Qed.
 
-Lemma fmap_code_inj (l1 l2 : list Z) : Model.WCode <$> l1 = Model.WCode <$> l2 -> l1 = l2.
-Proof. by elim: l1 l2 => [|x l1 IH] [|y l2] //= [-> /IH ->]. Qed.
-
 Lemma reprs_not_code m h vs ws a c :
   (forall key c, fw key <> Model.WCode c) -> Forall2 (Repr.repr_val acc fw m h) vs ws ->
   ws !! a <> Some (Model.WCode c).
@@ -281,9 +279,6 @@ move=> Hfw Hvs Ha.
 have [v [_ Hv]] := Forall2_lookup_r _ _ _ _ _ Hvs Ha.
 exact: repr_not_code Hfw Hv erefl.
 Qed.
-
-Lemma nth_err_lookup {A} (l : list A) i : nth_error l i = l !! i.
-Proof. by elim: l i => [|x l IH] [|i] //=. Qed.
 
 Lemma repr_cps_self ps : Forall2 (Repr.repr_cp acc) (map Values.Cpos ps) ps.
 Proof. by elim: ps => [|p ps IH] /=; constructor. Qed.
@@ -383,7 +378,7 @@ have [ws1 [ws2 [Hws1 [Hws2 Ews]]]] := List.Forall2_app_inv_l _ _ Hws; subst ws.
 inversion Hws2 as [|? wt ? ? Hwt Hnil]; subst; inversion Hnil; subst.
 inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _| |]; subst.
 move: Hlast; rw app_assoc last_snoc => -[Etv]; subst tv.
-rw Hbt in Htv; case: Htv => /fmap_code_inj Ecst; subst cst.
+rw Hbt in Htv; case: Htv => /Model.fmap_code_inj Ecst; subst cst.
 have Hlt0 : length tcs0 = length tcs1 by apply: Forall2_length Hcst.
 have Htc0 : forall j, j < #|defs| -> exists p, nth_error tcs0 j = Some (Values.Cpos p).
 { move=> j Hj; case Ed: (nth_error defs j) => [d|]; last by move/nth_error_None: Ed; lia.
@@ -522,7 +517,7 @@ have [ws3 [ws4 [Hws3 [Hws4 Ews]]]] := List.Forall2_app_inv_l _ _ Hws2; subst ws2
 inversion Hws4 as [|? wt ? ? Hwt Hnil]; subst; inversion Hnil; subst.
 inversion Hwt as [| | | | | | | |? bt cst Hbt Hcst _| |]; subst.
 move: Hlast; rw app_assoc !app_comm_cons last_snoc => -[Etv]; subst tv.
-by rw Hbt in Htv; case: Htv => /fmap_code_inj <-.
+by rw Hbt in Htv; case: Htv => /Model.fmap_code_inj <-.
 Qed.
 
 (** F3 for cofixpoints: a run of the type of the cofixpoint [j]
@@ -625,8 +620,8 @@ have Hj : j < #|defs| by apply/nth_error_Some; rw Hd.
 have [ids' [b1 [l [st [body [st' [mx [Hd' [Hl [_ [_ [_ [_ [q0 Hpl]]]]]]]]]]]]]] :=
   (proj1 (proj2 (proj2 Hfc))) _ _ Hd.
 rw Hdec in Hd'; case: Hd' => ? ?; subst ids' b1.
-have Hcj : cs !! j = Some (prog_lpos ge (rs_lam R) l) by rw -nth_err_lookup Ecs nth_error_map Hl.
-have [bj [Ew Hbj]] := Hbs _ _ _ Hcj ltac:(by rw -nth_err_lookup).
+have Hcj : cs !! j = Some (prog_lpos ge (rs_lam R) l) by rw -StdppLists.nth_error_lookup Ecs nth_error_map Hl.
+have [bj [Ew Hbj]] := Hbs _ _ _ Hcj ltac:(by rw -StdppLists.nth_error_lookup).
 subst w.
 split.
 - (* arity 0: GRAB after the RESTART at [l + 2] *)
@@ -652,7 +647,7 @@ split.
   { split; first by rw length_map; lia.
     move=> j0 Hj0.
     have [p Ep] : is_Some (ps !! j0) by apply: lookup_lt_is_Some_2; lia.
-    exists p, (p + 1)%Z; split; first by rw nth_error_map nth_err_lookup Ep.
+    exists p, (p + 1)%Z; split; first by rw nth_error_map StdppLists.nth_error_lookup Ep.
     split; first exact: makeaccu_decode (Hps _ _ Ep).
     split; first by right; lia.
     (* the operand of MAKEACCU is a 32-bit word of the code *)

@@ -5,7 +5,7 @@
     lemma [px_spine]: an eta-expansion [M] of [mkApps h args], [h]
     rigid, beta-reduces to [mkApps h' ms] with related components, or to
     a lambda [λ b] with [px (tApp (lift0 1 k) (tRel 0)) b]; by
-    induction on the number of lambdas on [M]'s head spine ([lams]).
+    induction on the number of lambdas on [M]'s head spine ([spine_lams]).
     Consequences: a safe expansion of an applied literal does not exist
     ([px_no_lit]), and a rule step at [N] is followed by steps of [M]
     ([px_head_rule]). *)
@@ -103,10 +103,10 @@ Qed.
 
 Definition isRelT (t : term) : bool := if t is tRel _ then true else false.
 
-Fixpoint lams (t : term) : nat :=
+Fixpoint spine_lams (t : term) : nat :=
   match t with
-  | tLambda _ _ b => S (lams b)
-  | tApp f _ => lams f
+  | tLambda _ _ b => S (spine_lams b)
+  | tApp f _ => spine_lams f
   | _ => 0
   end.
 
@@ -117,7 +117,7 @@ Fixpoint shd (t : term) : term :=
   | _ => t
   end.
 
-Lemma lams_subst s n t : ~~ isRelT (shd t) -> lams (subst s n t) = lams t.
+Lemma spine_lams_subst s n t : ~~ isRelT (shd t) -> spine_lams (subst s n t) = spine_lams t.
 Proof.
   elim: t n => //=.
   by move=> _ A _ t ih n h; rw ih.
@@ -154,14 +154,14 @@ Qed.
 Definition spine_res (Σ : global_env) (h : term) (args : list term) (m : term) : Type :=
   (∑ h' ms, aredx Σ m (mkApps h' ms) × pxc px h h' × All2 px args ms) +
   (∑ na A b, aredx Σ m (tLambda na A b) ×
-     px (tApp (lift0 1 (mkApps h args)) (tRel 0)) b × (lams b < lams m)).
+     px (tApp (lift0 1 (mkApps h args)) (tRel 0)) b × (spine_lams b < spine_lams m)).
 
 Lemma px_spine_step Σ h n : rigid h ->
-  (forall args m, lams m < n -> px (mkApps h args) m -> spine_res Σ h args m) ->
-  forall args m, lams m <= n -> px (mkApps h args) m -> spine_res Σ h args m.
+  (forall args m, spine_lams m < n -> px (mkApps h args) m -> spine_res Σ h args m) ->
+  forall args m, spine_lams m <= n -> px (mkApps h args) m -> spine_res Σ h args m.
 Proof.
   move=> hr IH args m hn hp; move E: (mkApps h args) hp => k hp; move: args E hn.
-  apply: (px_rect_all (fun k m => forall args, mkApps h args = k -> lams m <= n ->
+  apply: (px_rect_all (fun k m => forall args, mkApps h args = k -> spine_lams m <= n ->
     spine_res Σ h args m)) hp.
   - move=> na A k0 b hb _ args ek hn; rw /spine_res; right; exists na, A, b.
     rw ek; split; [exact: aredx_refl|split => //=; lia].
@@ -176,13 +176,13 @@ Proof.
         { by apply: All2_app => //; constructor. }
       * have hpx : px (tApp (mkApps h args0) a) (subst10 a' b).
         { rw -subst10_lift_app; exact: px_subst10. }
-        have hl' : lams (subst10 a' b) = lams b.
-        { apply: lams_subst; apply/negP => /(px_shd _ _ hb) /=.
+        have hl' : spine_lams (subst10 a' b) = spine_lams b.
+        { apply: spine_lams_subst; apply/negP => /(px_shd _ _ hb) /=.
           rw shd_lift shd_mkApps //; move: hr; rw /rigid; by case: (h). }
         have hr' : aredx Σ (tApp f' a') (subst10 a' b).
         { apply: aredx_trans (aredx_app _ _ _ _ _ r (aredx_refl _ a')) _.
           exact: aredx_beta. }
-        have hlt : lams (subst10 a' b) < n by rw hl'; move: hn => /=; lia.
+        have hlt : spine_lams (subst10 a' b) < n by rw hl'; move: hn => /=; lia.
         have hpx' : px (mkApps h (args0 ++ [a])) (subst10 a' b) by rw mkApps_app.
         case: (IH _ _ hlt hpx') => [[h' [ms [r2 [hh hms]]]]|[na2 [A2 [b2 [r2 [hb2 hl2]]]]]].
         { rw /spine_res; left; exists h', ms; split => //; exact: aredx_trans hr' r2. }
@@ -193,7 +193,7 @@ Qed.
 
 Lemma px_spine Σ h args m : rigid h -> px (mkApps h args) m -> spine_res Σ h args m.
 Proof.
-  move=> hr; move: {2}(lams m) (le_n (lams m)) => n; elim: n args m => [|n ih] args m hn.
+  move=> hr; move: {2}(spine_lams m) (le_n (spine_lams m)) => n; elim: n args m => [|n ih] args m hn.
   - by apply: px_spine_step => // ? ? ?; lia.
   - apply: px_spine_step => // args' m' hl; apply: ih; lia.
 Qed.
@@ -212,7 +212,7 @@ Proof. by move E: (tConst kn ui) => k c; case: c E => // ?? [-> ->]. Qed.
 
 (** ** No safe expansion of an applied literal *)
 
-Lemma px_no_lit Σ n p args m : lams m <= n -> args <> [] ->
+Lemma px_no_lit Σ n p args m : spine_lams m <= n -> args <> [] ->
   px (mkApps (tPrim p) args) m -> asafe Σ m -> False.
 Proof.
   elim: n p args m => [|n ih] p args m hn ha hp hs;
@@ -244,7 +244,7 @@ Proof.
     [[h' [ms [r [/pxc_tPrim_inv [p' [eh o]] hms]]]]|[na [A [b [r [hb hl]]]]]].
   - subst h'; case: ms hms r => [|? ?] hms r; last by depelim hms.
     by exists p'.
-  - exfalso; apply: (px_no_lit Σ (lams b) _ [tRel 0] b (le_n _) _ hb) => //.
+  - exfalso; apply: (px_no_lit Σ (spine_lams b) _ [tRel 0] b (le_n _) _ hb) => //.
     exact: asafe_lambda _ _ _ _ (asafe_aredx _ _ _ hs r).
 Qed.
 
@@ -292,7 +292,7 @@ Qed.
 
 (** A rule step at the reduced term is followed by steps of its safe
     expansion. *)
-Lemma px_head_rule (Σ : global_env) n kn ui args extra u m : rew_env Σ -> lams m <= n ->
+Lemma px_head_rule (Σ : global_env) n kn ui args extra u m : rew_env Σ -> spine_lams m <= n ->
   rew_step Σ (mkApps (tConst kn ui) args) u ->
   px (mkApps (tConst kn ui) (args ++ extra)) m -> asafe Σ m ->
   ∑ m', aredx Σ m m' × px (mkApps u extra) m'.
@@ -318,7 +318,7 @@ Proof.
   have hst' := rew_step_lift0 _ _ _ hst; rw lift_mkApps /= in hst'.
   have hb' : px (mkApps (tConst kn ui) (map (lift0 1) args ++ (map (lift0 1) extra ++ [tRel 0]))) b.
   { by rw app_assoc -map_app mkApps_app /= -(lift_mkApps 1 0 (tConst kn ui)). }
-  have hlb : lams b <= n by lia.
+  have hlb : spine_lams b <= n by lia.
   have [b' [rb pb]] := ih _ _ _ _ hlb hst' hb' hs'.
   exists (tLambda na A b'); split; first exact: aredx_trans r (aredx_lambda _ _ _ _ _ rb).
   apply: px_eta; by rw lift_mkApps; rw mkApps_app in pb.

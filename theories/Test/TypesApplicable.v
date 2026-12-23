@@ -24,7 +24,7 @@
     ([VmCheck.vm_ran_exec_open], [ConvL3Run.conv3_run]), and so is the
     condition [prim_consts_wf] on the primitive types, registered but not
     declared ([VmCheck.prims_undeclared_ok]); the empty table of primitive
-    operations agrees with any environment ([VmCheck.no_prims_wf]). Two
+    operations agrees with any environment ([PrimRed.no_prims_wf]). Two
     hypotheses are left, [wf Σ] and [rew_guard prim_rules]. The typing of
     both types follows from [wf Σ]. The environment is used as MetaRocq
     quotes it: it declares one universe level, [u], and no constraint.

@@ -24,6 +24,7 @@ From VMC.Spec Require Import RewRules RewTyping RewTypingClosed RewMeta RewMetaR
      RewMetaSubst EtaDefs EtaBasic EtaPostponeBase EtaPostponeGen.
 From MetaRocq.PCUIC Require PCUICParallelReductionConfluence.
 From VMC.Spec Require EtaCRMin.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -36,9 +37,9 @@ Proof.
   move=> h; elim: h σ => {m u} [na D t r h|na D t r _ ih] σ.
   - exists (tLambda na D r.[up 1 σ]); apply: er_rule.
     have := rr_inst HR Σ (up 1 σ) _ _ h.
-    by rw /= EtaCRMin.inst_up_lift0 (EtaCRMin.up_lt 1).
+    by rw /= inst_up_lift0 (up_lt 1).
   - have [u' h] := ih (up 1 σ); exists (tLambda na D u'); apply: er_eta.
-    by move: h; rw /= EtaCRMin.inst_up_lift0 (EtaCRMin.up_lt 1).
+    by move: h; rw /= inst_up_lift0 (up_lt 1).
 Qed.
 
 Lemma vdom_inst σ : map_decl (inst σ) vdom = vdom.
@@ -68,7 +69,7 @@ Proof.
     { by move=> s0; rw up_up. }
     rw !e; have ih' := ih hΞ' hp.
     clear e; case: i hi => [|j] hj.
-    + by rw !(EtaCRMin.up_lt 1) //.
+    + by rw !(up_lt 1) //.
     + have [ho hr] := ih' j ltac:(lia).
       have hu : forall s : nat -> term, up 1 s (S j) = lift0 1 (s j).
       { by move=> s0; rw /up /= Nat.sub_0_r lift0_rename. }
@@ -94,7 +95,7 @@ Proof.
     have ho : is_open_term (Γ ,, vdom) (tApp (lift0 1 m) (tRel 0)).
     { rw /= andbT; exact: (PCUICConversion.is_open_term_lift Γ [] [vdom] _ hm). }
     have hr' := redx_inst HR Σ (wfΣ := wfΣ) _ _ _ _ _ hE hσ'.2.2 hΓ' ho hr.
-    rw /= EtaCRMin.inst_up_lift0 (EtaCRMin.up_lt 1) // in hr'.
+    rw /= inst_up_lift0 (up_lt 1) // in hr'.
     have ho' : is_open_term (Γ ,, vdom) r' by exact: (redx_open HR Σ (wfΣ := wfΣ) _ _ _ hΓ' ho hr).
     apply: (vr_reg _ _ _ _ u' r'.[up 1 σ]) hM' ha' hr' _.
     apply: ih => //.

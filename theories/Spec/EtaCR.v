@@ -9,7 +9,7 @@
     erase back into [xers] ([EtaCRSim.redx_min_xers]). With eta
     ([etas_confluent_proof]) and the strip lemma of their commutation
     ([xer1_peta_proof], lifted to [xers] by [xers_peta]), the union is
-    confluent ([xes_confluent_proof], [RewConfluence.diamond_confluent]
+    confluent ([xes_confluent_proof], [diamond_confl_inv]
     on [xers] and parallel eta). The invariant: erased, no existential
     variable, scoped. *)
 
@@ -22,6 +22,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICOn
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewEvar RewConfluence RewMetaInv EtaDefs EtaBasic
      EtaDom EtaConfl EtaCommute EtaCRMin EtaCRSim EtaCRLift.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -161,7 +162,7 @@ Proof.
     - have [w [h1 h2]] := peta_diamond_proof _ _ _ hy hz.
       by exists w; split; right. }
   have ht : inv Γ t by split.
-  have [w [h1 h2]] := diamond_confluent T (inv Γ) hI hdiam _ _ _ ht (xesT _ _ hu) (xesT _ _ hv).
+  have [w [h1 h2]] := diamond_confl_inv T (inv Γ) hI hdiam _ _ _ ht (xesT _ _ hu) (xesT _ _ hv).
   by exists w; split; apply: Tsxes.
 Qed.
 

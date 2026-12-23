@@ -118,7 +118,7 @@ move=> Hpc Hp Hop [o Hst] Hdyn.
 have Hf : M.fetch prog p = Some (Z.of_nat (opcode_number op)) by rw fetch_operand.
 move: Hst. rw /M.step Hpc. case Hd: M.decode => [[i p']|] // _.
 have := Hc _ Hp. rw /lcheck Hd => Hl.
-move: Hd Hl Hdyn. rw /M.decode Hf StackCheck.opcode_of_word_number'.
+move: Hd Hl Hdyn. rw /M.decode Hf M.opcode_of_word_number.
 case: op {Hop Hf}; rw /l2_instr /l2_dyn; cbn beta iota zeta; try (by move=> _ _ ?); try by move=> *.
 - (* PUSHACC *)
   case E: M.fetch_count => [n|] // [<- _] [Hn _] _ n' Hn'. rw (count_op _ _ _ E Hn'). lia.
@@ -197,24 +197,6 @@ Section dyn.
 Context (prog : list Z) (gd : list value).
 Hypothesis Hs : prog_small prog.
 
-Lemma small_fetch' q w : M.fetch prog q = Some w → - 2 ^ 29 ≤ w < 2 ^ 29.
-Proof.
-rw fetch_operand /operand. case_bool_decide; last done. move=> Hl.
-by have := proj1 (Forall_lookup _ _) Hs _ _ Hl.
-Qed.
-
-Lemma rec_field_info n e j :
-  (j < n)%nat → rec_field n e (3 * j + 1) = Some (Vint (int_of_nat ((n - j) * 3 - 1))).
-Proof.
-move=> Hj. rw /rec_field.
-have -> : (3 * j + 1 <? 3 * n - 1)%nat = true by apply/Nat.ltb_lt; lia.
-have E3 : (3 * j + 1 = 1 + j * 3)%nat by lia.
-have Em : Nat.modulo (3 * j + 1) 3 = 1%nat by rw E3 Nat.Div0.mod_add.
-have Ed : Nat.div (3 * j + 1) 3 = j by rw E3 Nat.div_add.
-
-by rw Em Ed.
-Qed.
-
 Lemma l2_dyn_bound op p s :
   M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
   (∃ o, M.step prog gd s = Some o) → Dyn.dyn prog s → l2_dyn prog op p s.
@@ -223,7 +205,7 @@ move=> Hpc Hop [o Hst] Hdyn.
 have Hf : M.fetch prog p = Some (Z.of_nat (opcode_number op)) by rw fetch_operand.
 move: Hst. rw /M.step Hpc. case Hd: M.decode => [[i p']|] // _.
 have := Hdyn i p'. rw Hpc => /(_ Hd) Hdi.
-move: Hd Hdi. rw /M.decode Hf StackCheck.opcode_of_word_number'.
+move: Hd Hdi. rw /M.decode Hf M.opcode_of_word_number.
 case: op {Hop Hf}; rw /l2_dyn; cbn beta iota zeta; try by move=> *.
 (* SWITCH, PUSHFIELDS, GETFIELD0/1, GETFIELD, MAKESWITCHBLOCK: the same condition *)
 all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|] //=);
@@ -234,12 +216,12 @@ all: try (repeat (case: M.fetch_count => [?|] //=); repeat (case: M.fetch => [?|
           move=> [<- _] /= [H1 [H2 H3]]; split=> //; split=> //; by case: H3).
 - (* RESTART *)
   move=> [<- <-] /= H cp info fvs Ee. case: (H _ _ _ Ee) => [Hle|[w [Hw Hle]]]; first lia.
-  have := small_fetch' _ _ Hw. lia.
+  have := small_fetch _ Hs _ _ Hw. lia.
 - (* GRABREC *)
   case E: M.fetch_count => [n|] // [<- _] /= [[cps [e [j [q [Ee [Hj Hq]]]]]] Hsh].
   split.
   + move=> ofs. rw Ee /= rec_field_info // => -[<-].
-    have := small_fetch' _ _ Hq => Hb. rw imm_of_int_nat; lia.
+    have := small_fetch _ Hs _ _ Hq => Hb. rw imm_of_int_nat; lia.
   + move=> rp v Hrp Hr0 Hrx Hv.
     have Hn : rp = Z.of_nat n.
     { move: E. rw /M.fetch_count fetch_operand Hrp /=. case: Z.ltb_spec => // ? [<-]. lia. }

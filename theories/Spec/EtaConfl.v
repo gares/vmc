@@ -21,97 +21,14 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar RewParConfl EtaDefs EtaBasic.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
+From MetaRocq.PCUIC Require BDStrengthening.
 Import ListNotations.
 
 Set Default Goal Selector "!".
 
-(** ** Induction with hypotheses on the nested lists *)
-
-Section Ind.
-Context (P : term -> term -> Type).
-Let P' t u := (peta t u × P t u)%type.
-Hypothesis Heta : forall na A t t', P' t t' ->
-  P (tLambda na A (tApp (lift0 1 t) (tRel 0))) t'.
-Hypothesis Hrel : forall n, P (tRel n) (tRel n).
-Hypothesis Hvar : forall i, P (tVar i) (tVar i).
-Hypothesis Hevar : forall ev l, P (tEvar ev l) (tEvar ev l).
-Hypothesis Hsort : forall s, P (tSort s) (tSort s).
-Hypothesis Hprod : forall na A A' B B',
-  P' A A' -> P' B B' -> P (tProd na A B) (tProd na A' B').
-Hypothesis Hlambda : forall na A A' b b',
-  P' A A' -> P' b b' -> P (tLambda na A b) (tLambda na A' b').
-Hypothesis Hletin : forall na d d' A A' b b',
-  P' d d' -> P' A A' -> P' b b' -> P (tLetIn na d A b) (tLetIn na d' A' b').
-Hypothesis Happ : forall f f' a a', P' f f' -> P' a a' -> P (tApp f a) (tApp f' a').
-Hypothesis Hconst : forall kn ui, P (tConst kn ui) (tConst kn ui).
-Hypothesis Hind : forall i ui, P (tInd i ui) (tInd i ui).
-Hypothesis Hconstruct : forall i k ui, P (tConstruct i k ui) (tConstruct i k ui).
-Hypothesis Hcase : forall ci p p' c c' brs brs',
-  All2 P' p.(pparams) p'.(pparams) ->
-  p.(puinst) = p'.(puinst) -> p.(pcontext) = p'.(pcontext) ->
-  P' p.(preturn) p'.(preturn) -> P' c c' ->
-  All2 (fun br br' => (br.(bcontext) = br'.(bcontext)) × P' br.(bbody) br'.(bbody)) brs brs' ->
-  P (tCase ci p c brs) (tCase ci p' c' brs').
-Hypothesis Hproj : forall p c c', P' c c' -> P (tProj p c) (tProj p c').
-Hypothesis Hfix : forall mfix mfix' idx,
-  All2 (fun d d' => P' d.(dtype) d'.(dtype) × P' d.(dbody) d'.(dbody) ×
-    (d.(dname) = d'.(dname)) × (d.(rarg) = d'.(rarg))) mfix mfix' ->
-  P (tFix mfix idx) (tFix mfix' idx).
-Hypothesis Hcofix : forall mfix mfix' idx,
-  All2 (fun d d' => P' d.(dtype) d'.(dtype) × P' d.(dbody) d'.(dbody) ×
-    (d.(dname) = d'.(dname)) × (d.(rarg) = d'.(rarg))) mfix mfix' ->
-  P (tCoFix mfix idx) (tCoFix mfix' idx).
-Hypothesis Hprim : forall p p', onPrims P' eq p p' -> P (tPrim p) (tPrim p').
-
-Lemma peta_rect_all t u : peta t u -> P t u.
-Proof.
-  move: t u; fix aux 3 => t u [].
-  - by move=> na A t0 t' h; apply: Heta; split => //; exact: aux.
-  - exact: Hrel.
-  - exact: Hvar.
-  - exact: Hevar.
-  - exact: Hsort.
-  - by move=> na A A' B B' h1 h2; apply: Hprod; split => //; exact: aux.
-  - by move=> na A A' b b' h1 h2; apply: Hlambda; split => //; exact: aux.
-  - by move=> na d d' A A' b b' h1 h2 h3; apply: Hletin; split => //; exact: aux.
-  - by move=> f f' a a' h1 h2; apply: Happ; split => //; exact: aux.
-  - exact: Hconst.
-  - exact: Hind.
-  - exact: Hconstruct.
-  - move=> ci p p' c c' brs brs' hpar hu hctx hret hc hbrs.
-    apply: Hcase => //; try (split => //; exact: aux).
-    + elim: hpar => [|x y l l' r rs ih]; constructor => //; split => //; exact: aux.
-    + elim: hbrs => [|x y l l' [e r] rs ih]; constructor => //.
-      by split => //; split => //; exact: aux.
-  - by move=> p c c' h; apply: Hproj; split => //; exact: aux.
-  - move=> mfix mfix' idx a; apply: Hfix.
-    elim: a => [|x y l l' [r1 [r2 e]] rs ih]; constructor => //.
-    by split; [|split]; [split => //; exact: aux|split => //; exact: aux|].
-  - move=> mfix mfix' idx a; apply: Hcofix.
-    elim: a => [|x y l l' [r1 [r2 e]] rs ih]; constructor => //.
-    by split; [|split]; [split => //; exact: aux|split => //; exact: aux|].
-  - move=> p p' h; apply: Hprim.
-    case: h => [i|f|s|a a' hu hd ht hv]; constructor => //; try (split => //; exact: aux).
-    elim: hv => [|x y l l' r rs ih]; constructor => //; split => //; exact: aux.
-Qed.
-
-End Ind.
-
 (** ** Renaming and lifting *)
-
-Lemma All2_map_peta {A B C D : Type} (P : A -> B -> Type) (Q : C -> D -> Type)
-  (g : A -> C) (h : B -> D) l l' :
-  All2 P l l' -> (forall x y, P x y -> Q (g x) (h y)) -> All2 Q (map g l) (map h l').
-Proof. by move=> a hgh; elim: a => [|x y l0 l0' r _ ih] /=; constructor => //; exact: hgh. Qed.
-
-Lemma onPrims_map_peta (P : term -> term -> Type) g h p p' :
-  onPrims P eq p p' -> (forall x y, P x y -> peta (g x) (h y)) ->
-  onPrims peta eq (map_prim g p) (map_prim h p').
-Proof.
-  case=> [i|f|s|a a' hu hd ht hv] hgh /=; constructor => //=; try exact: hgh.
-  all: try by rw hu.
-  all: exact: All2_map_peta hv hgh.
-Qed.
 
 Lemma peta_rename f t u : peta t u -> peta (rename f t) (rename f u).
 Proof.
@@ -125,19 +42,19 @@ Proof.
   - by move=> f f' a a' [_ ih1] [_ ih2] g; constructor; [exact: ih1|exact: ih2].
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs f.
     apply: peta_case => /=.
-    + by apply: All2_map_peta hpar _ => x y [_ ih]; exact: ih.
+    + by apply: All2_map_both hpar _ => x y [_ ih]; exact: ih.
     + by rw hu.
     + by [].
     + by rw hctx; exact: ihr.
     + exact: ihc.
-    + apply: All2_map_peta hbrs _ => x y [e [_ ih]] /=; rw e.
+    + apply: All2_map_both hbrs _ => x y [e [_ ih]] /=; rw e.
       by split; [|exact: ih].
   - by move=> p c c' [_ ih] f; constructor; exact: ih.
   - move=> mfix mfix' idx a f; constructor; rw (All2_length a).
-    apply: All2_map_peta a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> mfix mfix' idx a f; constructor; rw (All2_length a).
-    apply: All2_map_peta a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
+    apply: All2_map_both a _ => x y [[_ ih1] [[_ ih2] [e1 e2]]] /=.
     by split; [exact: ih1|split; [exact: ih2|]].
   - move=> p p' hp f; constructor.
     by apply: onPrims_map_peta hp _ => x y [_ ih]; exact: ih.
@@ -149,42 +66,6 @@ Proof. by move=> h; rw !lift_rename; exact: peta_rename. Qed.
 
 (** ** The parallel reducts of a renamed term are renamed terms *)
 
-Lemma ren_comp f g t : rename f (rename g t) = rename (f ∘ g) t.
-Proof. exact: rename_compose. Qed.
-
-Lemma rename_cancel f g t : (forall i, g (f i) = i) -> rename g (rename f t) = t.
-Proof.
-  move=> h; rw ren_comp (rename_ext (g ∘ f) ren_id) //; exact: rename_ren_id.
-Qed.
-
-Lemma rename_img f g t : (forall i, g (f i) = i) ->
-  rename (f ∘ g) (rename f t) = rename f t.
-Proof. by move=> h; rw ren_comp; apply: rename_ext => i /=; rw h. Qed.
-
-Lemma shiftn_cancel k f g : (forall i, g (f i) = i) -> forall i, shiftn k g (shiftn k f i) = i.
-Proof.
-  move=> h i; have := shiftn_compose k g f i; rw /= => ->.
-  rw (shiftn_ext k (g ∘ f) id) //; exact: shiftn_id.
-Qed.
-
-Lemma rename_shiftn_comp k f g u :
-  rename (shiftn k f ∘ shiftn k g) u = rename (shiftn k (f ∘ g)) u.
-Proof. exact: rename_ext (shiftn_compose k f g) u. Qed.
-
-Lemma lift0_inj x y : lift0 1 x = lift0 1 y -> x = y.
-Proof.
-  move=> e; rw -(rename_cancel (lift_renaming 1 0) Nat.pred x) //.
-  rw -(rename_cancel (lift_renaming 1 0) Nat.pred y) //.
-  by rw -!lift_rename e.
-Qed.
-
-Lemma All2_img {A B C : Type} (P : B -> C -> Type) (F : A -> B) (G : C -> C) l l' :
-  All2 P (map F l) l' -> (forall a b, P (F a) b -> b = G b) -> l' = map G l'.
-Proof.
-  move=> h hG; elim: l l' h => [|a l ih] l' h /=; inversion h; subst => //=.
-  by rw -(hG _ _ X) -ih.
-Qed.
-
 Definition ren_img (x u : term) : Type :=
   forall f g t, (forall i, g (f i) = i) -> x = rename f t -> u = rename (f ∘ g) u.
 
@@ -192,7 +73,7 @@ Lemma peta_rename_img x u : peta x u -> ren_img x u.
 Proof.
   apply: (peta_rect_all ren_img).
   - move=> na A s s' [_ ih] f g [] //= na0 A0 [] //= c0 r0 hfg [ena eA ec er].
-    apply: (ih f g (rename g s) hfg); apply: lift0_inj.
+    apply: (ih f g (rename g s) hfg); apply: lift01_inj.
     rw -(rename_shiftn f 1 (rename g s)) -(rename_shiftn g 1 s) ec.
     rw (rename_cancel (shiftn 1 f) (shiftn 1 g) c0) //; exact: shiftn_cancel.
   - by move=> n f g t hfg ->; rw rename_img.
@@ -249,31 +130,16 @@ Lemma peta_rename_inv f g t u : (forall i, g (f i) = i) -> peta (rename f t) u -
   (u = rename f (rename g u)) × peta t (rename g u).
 Proof.
   move=> hfg h; split.
-  - by rw ren_comp; exact: peta_rename_img h f g t hfg erefl.
+  - by rw PCUICRenameConv.rename_compose; exact: peta_rename_img h f g t hfg erefl.
   - by have := peta_rename g _ _ h; rw rename_cancel.
-Qed.
-
-Definition unlift (n k i : nat) : nat := if i <? k then i else i - n.
-
-Lemma unlift_cancel n k i : unlift n k (lift_renaming n k i) = i.
-Proof.
-  rw /unlift /lift_renaming; case: (Nat.leb_spec k i) => h.
-  - case: (Nat.ltb_spec (n + i) k) => h'; lia.
-  - case: (Nat.ltb_spec i k) => h'; lia.
 Qed.
 
 Lemma peta_lift_inv n k t u : peta (lift n k t) u ->
   ∑ u', (u = lift n k u') × peta t u'.
 Proof.
-  rw lift_rename => h; have [e h'] := peta_rename_inv _ _ _ _ (unlift_cancel n k) h.
-  by exists (rename (unlift n k) u); rw lift_rename.
-Qed.
-
-Lemma lift_inj n k x y : lift n k x = lift n k y -> x = y.
-Proof.
-  rw !lift_rename => e.
-  rw -(rename_cancel _ _ x (unlift_cancel n k)) -(rename_cancel _ _ y (unlift_cancel n k)).
-  by rw e.
+  rw lift_rename => h; have [e h'] := peta_rename_inv (lift_renaming n k) (BDStrengthening.unlift_renaming n k) _ _
+    (BDStrengthening.lift_unlift n k) h.
+  by exists (rename (BDStrengthening.unlift_renaming n k) u); rw lift_rename.
 Qed.
 
 (** ** Inversion *)
@@ -684,13 +550,6 @@ Qed.
 
 (** ** Existential variables and scoping *)
 
-Lemma All2_forallb_impl {A B} (P : A -> B -> Type) (p : A -> bool) (q : B -> bool) l l' :
-  All2 P l l' -> (forall x y, P x y -> p x -> q y) -> forallb p l -> forallb q l'.
-Proof.
-  move=> h hpq; elim: h => [|x y l0 l0' r _ ih] //= /andP[h1 h2].
-  by rw (hpq _ _ r h1) ih.
-Qed.
-
 Lemma peta_noevar_proof t u : peta t u -> noevar t -> noevar u.
 Proof.
   move: t u; apply: (peta_rect_all (fun t u => noevar t -> noevar u)) => //=.
@@ -715,12 +574,6 @@ Proof.
     move=> a a' _ [_ ihd] [_ iht] hv /= /andP[/andP[/iht h1 /ihd h2] h3].
     rw h1 h2 /=.
     by apply: (All2_forallb_impl _ _ _ _ _ hv _ h3) => x y [_ ih].
-Qed.
-
-Lemma on_free_vars_lift01 P t : on_free_vars (shiftnP 1 P) (lift0 1 t) -> on_free_vars P t.
-Proof.
-  rw lift_rename on_free_vars_rename; apply: on_free_vars_impl => i /=.
-  by rw /shiftnP /lift_renaming /= Nat.sub_0_r.
 Qed.
 
 Lemma peta_on_free_vars_proof P t u : peta t u -> on_free_vars P t -> on_free_vars P u.
@@ -758,19 +611,12 @@ Qed.
 
 (** ** Substitution *)
 
-Lemma inst_up1_lift0 σ t : inst (up 1 σ) (lift0 1 t) = lift0 1 (inst σ t).
-Proof. by rw !lift0_rename !rename_inst; sigma. Qed.
-
 Lemma peta_up k σ τ :
   (forall i, peta (σ i) (τ i)) -> forall i, peta (up k σ i) (up k τ i).
 Proof.
   move=> h i; rw /up; case: (k <=? i); last exact: peta_refl.
   exact: peta_rename.
 Qed.
-
-Lemma All2_forallb_l {A B} (P : A -> B -> Type) (p : A -> bool) l l' :
-  All2 P l l' -> forallb p l -> All2 (fun x y => P x y × p x) l l'.
-Proof. by elim=> [|x y l0 l0' r _ ih] //= /andP[h1 h2]; constructor => //; exact: ih. Qed.
 
 (** On terms without existential variables: [peta] does not reduce under
     [tEvar], so [inst σ] and [inst τ] of an existential variable would not
@@ -796,27 +642,29 @@ Proof.
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs σ τ hστ
       /andP[/andP[/andP[/andP[hp _] hr] hc] hb].
     apply: peta_case => /=.
-    + apply: All2_map_peta (All2_forallb_l _ _ _ _ hpar hp) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hpar hp) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
     + by rw hu.
     + by [].
     + by rw hctx; apply: ihr => //; exact: peta_up.
     + exact: ihc.
-    + apply: All2_map_peta (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
       by rw e; split; [|apply: ih => //; exact: peta_up].
   - by move=> p c c' [_ ih] σ τ hστ h; constructor; exact: ih.
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
-    apply: All2_map_peta (All2_forallb_l _ _ _ _ a hm) _ => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
+    apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
+      => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
     by split; [exact: ih1|split; [apply: ih2 => //; exact: peta_up|]].
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
-    apply: All2_map_peta (All2_forallb_l _ _ _ _ a hm) _ => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
+    apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
+      => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
     by split; [exact: ih1|split; [apply: ih2 => //; exact: peta_up|]].
   - move=> p p' hp σ τ hστ; case: hp => [i|f|s|a a' hu [_ ihd] [_ iht] hv] /= hn.
     1-3: by do 2 constructor.
     move: hn => /andP[/andP[h1 h2] h3]; do 2 constructor => //=.
     + exact: ihd.
     + exact: iht.
-    + apply: All2_map_peta (All2_forallb_l _ _ _ _ hv h3) _ => x y [[_ ih] hx].
+    + apply: All2_map_both (All2_forallb_l _ _ _ _ hv h3) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
 Qed.
 

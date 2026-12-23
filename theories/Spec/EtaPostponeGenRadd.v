@@ -23,6 +23,8 @@ From VMC.Spec Require Import RewRules RewTyping RewMeta RewMetaSubst RewMetaCumu
      EtaPattern EtaPostponeBase EtaPostponeGen EtaPostponeGenSubst EtaPostponeGenSimHead
      EtaPostponeGenSimRule.
 From VMC.Spec Require EtaCRMin EtaCRSim.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -30,10 +32,6 @@ Set Default Goal Selector "!".
 Derive Signature for vrc.
 
 (** ** Patterns *)
-
-Lemma lift_rpat_fill n k p xs : #|xs| = rpat_arity p ->
-  lift n k (rpat_fill p xs) = rpat_fill p (map (lift n k) xs).
-Proof. by case: p => [|i|f|u m]; case: xs => [|x [|y xs]]. Qed.
 
 Lemma lift_rpat_fill_inv n k p xs a : #|xs| = rpat_arity p -> lift n k a = rpat_fill p xs ->
   ∑ xs1, (a = rpat_fill p xs1) × (xs = map (lift n k) xs1).
@@ -45,10 +43,6 @@ Proof.
   - case: a => // -[t pm] /= []; case: pm => //= -[u' t' d' v'] /= [].
     rw /Datatypes.id => -> <- <- <-; by exists (t' :: d' :: v').
 Qed.
-
-Lemma map_lift_map2_rpat_fill n k ps xss : rpat_inst ps xss ->
-  map (lift n k) (map2 rpat_fill ps xss) = map2 rpat_fill ps (map (map (lift n k)) xss).
-Proof. by elim=> [|p ps' xs xss' e _ ih] //=; rw ih lift_rpat_fill. Qed.
 
 (** The arguments of a left-hand side [mkApps (lift0 j m) (rels j)]. *)
 Lemma map_lift_rpat_split j args1 tl ps xss :
@@ -68,8 +62,8 @@ Proof.
 Qed.
 
 Lemma mkApps_lift_rels_const_inv j t kn ui L :
-  mkApps (lift0 j t) (EtaCRMin.rels j) = mkApps (tConst kn ui) L ->
-  ∑ args1, (t = mkApps (tConst kn ui) args1) × (L = map (lift0 j) args1 ++ EtaCRMin.rels j).
+  mkApps (lift0 j t) (ConvEta.rels j) = mkApps (tConst kn ui) L ->
+  ∑ args1, (t = mkApps (tConst kn ui) args1) × (L = map (lift0 j) args1 ++ ConvEta.rels j).
 Proof.
   have := mkApps_decompose_app t; have := decompose_app_notApp t.
   case: (decompose_app t) => h args1 /= hh ->.
@@ -86,7 +80,7 @@ Context `{R : rew_rules} {cf : checker_flags} (HR : rew_rules_ok R) (HE : rew_ru
 (** ** Nested regions *)
 
 Lemma vr_lams Σ k : forall Γ t r0 r,
-  rew_step Σ (mkApps (lift0 k t) (EtaCRMin.rels k)) r0 ->
+  rew_step Σ (mkApps (lift0 k t) (ConvEta.rels k)) r0 ->
   vr Σ (Γ ,,, repeat vdom k) r0 r -> vr Σ Γ t (EtaCRMin.lams k r).
 Proof.
   elim: k => [|k ih] Γ t r0 r /=.
@@ -148,25 +142,25 @@ Proof.
   have hi0' : rpat_inst (ps1 ++ ps2) (map (map (lift0 j)) xss0 ++ xss2).
   { by apply: All2_app => //; exact: rpat_inst_map. }
   have el0 : #|ps1| = #|map (map (lift0 j)) xss0| by rw length_map (All2_length hi0).
-  have elhs : mkApps (lift0 j m0) (EtaCRMin.rels j) =
+  have elhs : mkApps (lift0 j m0) (ConvEta.rels j) =
     mkApps (tConst kn ui) (map2 rpat_fill (ps1 ++ ps2) (map (map (lift0 j)) xss0 ++ xss2)).
   { rw /m0 lift_mkApps map2_app //.
     - exact: All2_length hi2.
-    - by rw htl map_lift_map2_rpat_fill // mkApps_app. }
+    - by rw htl map_lift_rpat_fill // mkApps_app. }
   have hstep0 := hall _ hi0'; rw -elhs in hstep0.
   apply: (vr_lams _ _ _ _ _ _ hstep0).
   set Γ' := Γ ,,, repeat vdom j.
   have [hP1 hP2 hP3 hP4] := repeat_vdom_props Γ j.
   have hΓ' : is_closed_context Γ' by rw /Γ' on_free_vars_ctx_app hΓ hP4.
-  have hrels : forallb (is_open_term Γ') (EtaCRMin.rels j).
-  { have : forall k n, k <= n -> forallb (on_free_vars (shiftnP n xpred0)) (EtaCRMin.rels k).
+  have hrels : forallb (is_open_term Γ') (ConvEta.rels j).
+  { have : forall k n, k <= n -> forallb (on_free_vars (shiftnP n xpred0)) (ConvEta.rels k).
     { elim=> [|k ih] n hk //=.
       rw ih; first lia.
       rw /shiftnP orbF andbT; apply/Nat.ltb_lt; lia. }
     apply; rw /Γ' length_app hP3; lia. }
   have hom0 : is_open_term Γ' (lift0 j m0).
   { have := PCUICConversion.is_open_term_lift Γ [] (repeat vdom j) m0 ho1; by rw /= hP3. }
-  have holhs : is_open_term Γ' (mkApps (lift0 j m0) (EtaCRMin.rels j)).
+  have holhs : is_open_term Γ' (mkApps (lift0 j m0) (ConvEta.rels j)).
   { by rw on_free_vars_mkApps hom0 hrels. }
   have ho2 := rr_on_free_vars HR Σ _ _ _ hstep0 holhs.
   have hs : forallb (is_open_term Γ') (concat (map (map (lift0 j)) xss0 ++ xss2)).
@@ -176,7 +170,7 @@ Proof.
   { rw !concat_app -!concat_map; apply: All2_app; last by apply: All2_refl => ?; exact: vr_refl.
     have hos : forallb (is_open_term Γ) (concat xss0).
     { apply: rpat_fills_open hi0 _; by move: ho1; rw on_free_vars_mkApps. }
-    move: hos; elim: (EtaCRMin.All2_concat_gen _ _ _ hxx) => [|x x' l l' hx _ ih] //=.
+    move: hos; elim: (All2_concat _ _ _ hxx) => [|x x' l l' hx _ ih] //=.
     move=> /andP[hox hol]; constructor; last exact: ih.
     have := vr_weaken_proof HR Σ (wfΣ := wfΣ) hE Γ [] (repeat vdom j) x x' hΓ hΓ' hox hx.
     by rw /= hP3. }
@@ -187,7 +181,7 @@ Proof.
   have hΞ : is_closed_context (Γ' ,,, repeat vdom #|s'| ,,, []).
   { by rw /= on_free_vars_ctx_app hΓ' hQ4. }
   have hr : is_open_term (Γ' ,,, repeat vdom #|s'| ,,, []) rr.
-  { move: ho2; rw !is_open_term_closedn_x /= length_app hQ3 => ho2.
+  { move: ho2; rw !is_open_term_closedn /= length_app hQ3 => ho2.
     by have := PCUICClosed.closedn_subst_eq' s' #|Γ'| 0 rr; rw Nat.add_0_r Nat.add_comm; apply. }
   move: (vr_subst_proof HR Σ (wfΣ := wfΣ) hE Γ' _ [] s' s rr rr hsub hs hΞ hr ha' (vr_refl _ _ _)).
   by rw subst_context_nil.
@@ -265,17 +259,17 @@ Proof.
     + move=> ho _; depelim c.
       move: ho => /= /andP[hoA hoB]; apply: hvc; constructor; first exact: p.2 hΔ hoA _ hA.
       apply: p0.2 hB; first exact: on_free_vars_ctx_snoc_ass.
-      by rw is_open_term_snoc.
+      by rw is_open_term_snoc_shiftnP.
     + move=> ho _; depelim c.
       move: ho => /= /andP[hoA hoB]; apply: hvc; constructor; first exact: p.2 hΔ hoA _ hA.
       apply: p0.2 hb; first exact: on_free_vars_ctx_snoc_ass.
-      by rw is_open_term_snoc.
+      by rw is_open_term_snoc_shiftnP.
     + move=> ho _; depelim c.
       move: ho => /= /and3P[hod hoA hob]; apply: hvc; constructor.
       * exact: p.2 hΔ hod _ hd.
       * exact: p0.2 hΔ hoA _ hA.
       * apply: p1.2 hb; first exact: on_free_vars_ctx_snoc_def.
-        by rw is_open_term_snoc.
+        by rw is_open_term_snoc_shiftnP.
     + move=> ho _; depelim c.
       move: ho => /= /andP[hof hoa]; apply: hvc; constructor.
       * exact: p.2 hΔ hof _ hf.

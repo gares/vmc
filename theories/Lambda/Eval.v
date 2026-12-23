@@ -224,9 +224,6 @@ move=> h; rw /int_tag /tag_int Uint63.of_Z_spec Z.mod_small ?Nat2Z.id //.
 split; [exact: Nat2Z.is_nonneg|exact: h].
 Qed.
 
-Lemma lt_2_62_wB t : (Z.of_nat t < 2 ^ 62)%Z -> (Z.of_nat t < Uint63.wB)%Z.
-Proof. by move=> h; apply: (Z.lt_trans _ _ _ h); vm_compute. Qed.
-
 Lemma tag_int_inj t1 t2 : (Z.of_nat t1 < Uint63.wB)%Z -> (Z.of_nat t2 < Uint63.wB)%Z ->
   tag_int t1 = tag_int t2 -> t1 = t2.
 Proof. by move=> h1 h2 e; rw -(int_tag_tag_int _ h1) -(int_tag_tag_int _ h2) e. Qed.
@@ -274,6 +271,59 @@ Fixpoint cofix_vals (ρ : env) (defs : list (lambda * lambda)) (n : nat) : env :
 (** The environment of the bodies of a block of mutual cofixpoints. *)
 Definition cofix_env (ρ : env) (defs : list (lambda * lambda)) : env :=
   cofix_vals ρ defs #|defs| ++ ρ.
+
+Lemma map_Vint_inj xs ys : map Vint xs = map Vint ys -> xs = ys.
+Proof. by elim: xs ys => [|x xs IH] [|y ys] //= [-> /IH ->]. Qed.
+
+Lemma length_fix_vals ρ defs n : #|fix_vals ρ defs n| = n.
+Proof. by elim: n => //= n ->. Qed.
+
+Lemma length_fix_env ρ defs : #|fix_env ρ defs| = #|defs| + #|ρ|.
+Proof. by rw /fix_env length_app length_fix_vals. Qed.
+
+Lemma forallb_fix_vals (p : value -> bool) ρ defs n :
+  (forall j, p (Vfix ρ defs j [])) -> forallb p (fix_vals ρ defs n).
+Proof. by move=> H; elim: n => //= n ->; rw H. Qed.
+
+Lemma fix_vals_nth ρ defs n j :
+  j < n -> nth_error (fix_vals ρ defs n) j = Some (Vfix ρ defs (n - 1 - j) []).
+Proof.
+elim: n j => [|n IH] j Hj; first lia.
+case: j Hj => [|j] Hj /=; first by do 2 f_equal; lia.
+by rw IH; [lia|do 2 f_equal; lia].
+Qed.
+
+Lemma fix_env_nth_rec ρ defs j :
+  j < #|defs| -> nth_error (fix_env ρ defs) j = Some (Vfix ρ defs (#|defs| - 1 - j) []).
+Proof.
+move=> Hj; rw /fix_env nth_error_app1 ?length_fix_vals //.
+exact: fix_vals_nth.
+Qed.
+
+Lemma fix_env_nth_fv ρ defs j :
+  nth_error (fix_env ρ defs) (#|defs| + j) = nth_error ρ j.
+Proof.
+rw /fix_env nth_error_app2 length_fix_vals; first lia.
+by rw (_ : #|defs| + j - #|defs| = j); first lia.
+Qed.
+
+Lemma length_cofix_vals ρ defs n : #|cofix_vals ρ defs n| = n.
+Proof. by elim: n => //= n ->. Qed.
+
+Lemma length_cofix_env ρ defs : #|cofix_env ρ defs| = #|defs| + #|ρ|.
+Proof. by rw /cofix_env length_app length_cofix_vals. Qed.
+
+Lemma forallb_cofix_vals (p : value -> bool) ρ defs n :
+  (forall j, p (Vcofix ρ defs j [])) -> forallb p (cofix_vals ρ defs n).
+Proof. by move=> H; elim: n => //= n ->; rw H. Qed.
+
+Lemma cofix_vals_nth ρ defs n j :
+  j < n -> nth_error (cofix_vals ρ defs n) j = Some (Vcofix ρ defs (n - 1 - j) []).
+Proof.
+elim: n j => [|n IH] [|j] Hj /=; try lia.
+- by congr (Some (Vcofix _ _ _ _)); lia.
+- by rw IH; [lia|congr (Some (Vcofix _ _ _ _)); lia].
+Qed.
 
 (** A cofixpoint accumulator: the values a match or a projection forces. *)
 Definition is_cofix (v : value) : bool :=

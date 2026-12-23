@@ -28,6 +28,7 @@
 From Stdlib Require Import ssreflect.
 From Stdlib Require Import ZArith Lia.
 From Stdlib Require Uint63.
+From VMC.Util Require Import Arith.
 From stdpp Require Import base list.
 From VMC.Spec Require Import PrimOps.
 From VMC.Machine Require Import PrimInt.
@@ -55,22 +56,10 @@ Qed.
 
 (** ** The carries *)
 
-(** The value modulo [2^63] of a sum or difference of two integers. *)
-Lemma mod63_cases z : - 2 ^ 63 <= z < 2 ^ 64 ->
-  (0 <= z < 2 ^ 63 /\ z mod 2 ^ 63 = z) \/
-  (2 ^ 63 <= z /\ z mod 2 ^ 63 = z - 2 ^ 63) \/
-  (z < 0 /\ z mod 2 ^ 63 = z + 2 ^ 63).
-Proof.
-  move=> Hz. case: (Z.ltb_spec z 0) => H0; [|case: (Z.ltb_spec z (2 ^ 63)) => H1].
-  - right; right. split=> //. symmetry. apply: (Z.mod_unique _ _ (-1)); lia.
-  - left. split; first lia. exact: Z.mod_small.
-  - right; left. split=> //. symmetry. apply: (Z.mod_unique _ _ 1); lia.
-Qed.
-
 Lemma w_addc x y : int63_word_g Int63addc [2 * U x + 1; 2 * U y + 1] =
   res_pat (PRcarry (PrimInt63.addc x y)).
 Proof.
-  have Hx := U_bounded x. have Hy := U_bounded y.
+  have Hx := uint63_bounded x. have Hy := uint63_bounded y.
   rw /int63_word_g Uint63Axioms.addc_def_spec /Uint63Axioms.addc_def w64_pat.
   have -> : w64 (2 * U x + 1 + (2 * U y + 1) - 1) = 2 * U (PrimInt63.add x y) + 1
     by rw Uint63Axioms.add_spec wB_eq -w64_odd; f_equal; lia.
@@ -82,7 +71,7 @@ Qed.
 Lemma w_addcarryc x y : int63_word_g Int63addCarryC [2 * U x + 1; 2 * U y + 1] =
   res_pat (PRcarry (PrimInt63.addcarryc x y)).
 Proof.
-  have Hx := U_bounded x. have Hy := U_bounded y.
+  have Hx := uint63_bounded x. have Hy := uint63_bounded y.
   rw /int63_word_g Uint63Axioms.addcarryc_def_spec /Uint63Axioms.addcarryc_def w64_pat.
   have Er : U (Uint63Axioms.addcarry x y) = (U x + U y + 1) mod 2 ^ 63
     by rw /Uint63Axioms.addcarry !Uint63Axioms.add_spec wB_eq Zplus_mod_idemp_l.
@@ -95,7 +84,7 @@ Qed.
 Lemma w_subc x y : int63_word_g Int63subc [2 * U x + 1; 2 * U y + 1] =
   res_pat (PRcarry (PrimInt63.subc x y)).
 Proof.
-  have Hx := U_bounded x. have Hy := U_bounded y.
+  have Hx := uint63_bounded x. have Hy := uint63_bounded y.
   rw /int63_word_g Uint63Axioms.subc_def_spec /Uint63Axioms.subc_def !w64_pat.
   have -> : w64 (2 * U x + 1 - (2 * U y + 1) + 1) = 2 * U (PrimInt63.sub x y) + 1
     by rw Uint63Axioms.sub_spec wB_eq -w64_odd; f_equal; lia.
@@ -105,7 +94,7 @@ Qed.
 Lemma w_subcarryc x y : int63_word_g Int63subCarryC [2 * U x + 1; 2 * U y + 1] =
   res_pat (PRcarry (PrimInt63.subcarryc x y)).
 Proof.
-  have Hx := U_bounded x. have Hy := U_bounded y.
+  have Hx := uint63_bounded x. have Hy := uint63_bounded y.
   rw /int63_word_g Uint63Axioms.subcarryc_def_spec /Uint63Axioms.subcarryc_def !w64_pat.
   have Er : U (PrimInt63.sub (PrimInt63.sub x y) 1) = (U x - U y - 1) mod 2 ^ 63
     by rw !Uint63Axioms.sub_spec wB_eq Zminus_mod_idemp_l.

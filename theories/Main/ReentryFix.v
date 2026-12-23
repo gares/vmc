@@ -73,9 +73,6 @@ move=> /= /andP [/andP [_ /forallb_forall H] _] Hd.
 by have /andP [Ht _] := H _ (nth_error_In _ _ Hd).
 Qed.
 
-Lemma cenv_ok_fix_type : cenv_ok comp_env_fix_type 0 0.
-Proof. by split => // -[|i] pos. Qed.
-
 (** L1 → L2 for the type of the function [j] of a block of fixpoints
     whose free variables [ρ] are represented by [fvs] (the data of
     [vr_fix], [vr_fix_partial], [vr_fix_grab], [ar_fix]). *)
@@ -134,7 +131,7 @@ have [W' [s' [HW [Hs H]]]] := fixtype_reentry_gs ρ defs i lbls tcs FVT fvs j d 
 by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
-(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
+(** Every ACCUMULATE of that run meets [Dyn.accu_env_ok]
     ([Slice.compile_program_accu_ok]). *)
 Lemma fixtype_reentry_accu_ok ρ defs i lbls tcs FVT fvs j d tc v rest σ :
   fix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lfix i defs) ->
@@ -163,9 +160,6 @@ Proof.
 move=> /= /andP [_ /forallb_forall H] Hd.
 by have /andP [Ht _] := H _ (nth_error_In _ _ Hd).
 Qed.
-
-Lemma cenv_ok_cofix_type n : cenv_ok (comp_env_cofix_type n) 0 0.
-Proof. by split => // -[|i] pos. Qed.
 
 (** The run is a run of the simulation ([Dyn.gstar]). *)
 Lemma cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ :
@@ -223,7 +217,7 @@ have [W' [s' [HW [Hs H]]]] := cofixtype_reentry_gs ρ defs i lbls tcs FVT fvs l0
 by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
-(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
+(** Every ACCUMULATE of that run meets [Dyn.accu_env_ok]
     ([Slice.compile_program_accu_ok]). *)
 Lemma cofixtype_reentry_accu_ok ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ :
   cofix_code ge c gd lpos defs lbls tcs FVT -> wf_lam #|ρ| (Lcofix i defs) ->

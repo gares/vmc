@@ -21,6 +21,8 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
      PCUICInduction PCUICPosition PCUICCases PCUICWeakeningEnvTyp PCUICClosed.
 From Equations Require Import Equations.
 From VMC.Spec Require Import ConvEta ConvEtaWeak RewRules RewEvar EtaDefs EtaJoinCongr EtaJoinCmp.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -55,9 +57,6 @@ Qed.
 
 Section Expand.
 Context `{R : rew_rules} {cf : checker_flags} (Σ : global_env_ext).
-
-Lemma is_open_term_lift1 (Γ : context) (d : context_decl) t : is_open_term Γ t -> is_open_term (Γ ,, d) (lift0 1 t).
-Proof. rw !is_open_term_closedn_x /= => h; rw -Nat.add_1_r; exact: closedn_lift. Qed.
 
 (** Two heads without free variables are related applied to some
     arguments if they are applied to [m] more. *)
@@ -106,21 +105,6 @@ Context `{R : rew_rules} {cf : checker_flags} (Σ : global_env_ext) {wfΣ : wf �
 #[local] Abbreviation Eq napp := (eq_term_upto_univ_napp (eta_variance_env Σ.1)
   (compare_universe (global_ext_constraints Σ)) (compare_sort (global_ext_constraints Σ)) Conv napp).
 
-Lemma open_snoc (Γ : context) d t :
-  on_free_vars (shiftnP 1 (shiftnP #|Γ| xpred0)) t -> is_open_term (Γ ,, d) t.
-Proof. by rw /= -(on_free_vars_ext _ _ _ (shiftnP_S _ _)). Qed.
-
-Lemma closed_vass (Γ : context) na A :
-  is_closed_context Γ -> is_open_term Γ A -> is_closed_context (Γ ,, vass na A).
-Proof. by move=> h hA; rw on_free_vars_ctx_snoc h /on_free_vars_decl /test_decl /= hA. Qed.
-
-Lemma closed_vdef (Γ : context) na d A :
-  is_closed_context Γ -> is_open_term Γ d -> is_open_term Γ A ->
-  is_closed_context (Γ ,, vdef na d A).
-Proof.
-  by move=> h hd hA; rw on_free_vars_ctx_snoc h /on_free_vars_decl /test_decl /= hd hA.
-Qed.
-
 Lemma eq_napp_construct_l pb napp i k u t :
   eq_term_upto_univ_napp (eta_variance_env Σ.1) (compare_universe (global_ext_constraints Σ))
     (compare_sort (global_ext_constraints Σ)) pb napp (tConstruct i k u) t ->
@@ -134,10 +118,6 @@ Proof. by move=> h; apply: convηx_eta; exact: convη_spec. Qed.
 (** The induction hypothesis on a subterm, at zero arguments. *)
 Definition IH0 (x : term) : Type := forall Γ y, Eq 0 x y -> is_closed_context Γ ->
   is_open_term Γ x -> is_open_term Γ y -> noevar x -> Σ ;;; Γ |- x =ηx y.
-
-Lemma open_app_ctx (Γ Δ : context) x :
-  on_free_vars (shiftnP #|Δ| (shiftnP #|Γ| xpred0)) x -> is_open_term (Γ ,,, Δ) x.
-Proof. by move=> h; rw length_app -(on_free_vars_ext _ _ _ (shiftnP_add _ _ _)). Qed.
 
 (** (Co)fixpoints: first the types and bodies, keeping the names
     ([EtaJoinCongr.convSpecηx_Fix]), then the names ([convη_rel]). *)
@@ -273,15 +253,15 @@ Proof.
     move: (hl) (hr) hn => /= /andP[hA hB] /andP[hA' hB'] /andP[nA nB].
     apply: convSpecηx_Prod => //.
     + exact: (ihA 0 A' [] Γ eA erefl hΓ hA hA' nA).
-    + exact: (ihB 0 B' [] _ eB erefl (closed_vass _ _ _ hΓ hA) (open_snoc _ _ _ hB)
-        (open_snoc _ _ _ hB') nB).
+    + exact: (ihB 0 B' [] _ eB erefl (closed_vass _ _ _ hΓ hA) (PCUICSR.is_open_term_snoc _ _ _ hB)
+        (PCUICSR.is_open_term_snoc _ _ _ hB') nB).
   - move=> na A ihA B ihB napp u args Γ /eq_napp_lambda_l [na' [A' [B' [-> _ eA eB]]]] _ hΓ.
     rw !on_free_vars_mkApps => /andP[hl _] /andP[hr _] hn; apply: hmk.
     move: (hl) (hr) hn => /= /andP[hA hB] /andP[hA' hB'] /andP[nA nB].
     apply: convSpecηx_Lambda => //.
     + exact: (ihA 0 A' [] Γ eA erefl hΓ hA hA' nA).
-    + exact: (ihB 0 B' [] _ eB erefl (closed_vass _ _ _ hΓ hA) (open_snoc _ _ _ hB)
-        (open_snoc _ _ _ hB') nB).
+    + exact: (ihB 0 B' [] _ eB erefl (closed_vass _ _ _ hΓ hA) (PCUICSR.is_open_term_snoc _ _ _ hB)
+        (PCUICSR.is_open_term_snoc _ _ _ hB') nB).
   - move=> na d ihd A ihA b ihb napp u args Γ
       /eq_napp_letin_l [na' [d' [A' [b' [-> _ ed eA eb]]]]] _ hΓ.
     rw !on_free_vars_mkApps => /andP[hl _] /andP[hr _] hn; apply: hmk.
@@ -289,8 +269,8 @@ Proof.
     apply: convSpecηx_LetIn => //.
     + exact: (ihd 0 d' [] Γ ed erefl hΓ hd hd' nd).
     + exact: (ihA 0 A' [] Γ eA erefl hΓ hA hA' nA).
-    + exact: (ihb 0 b' [] _ eb erefl (closed_vdef _ _ _ _ hΓ hd hA) (open_snoc _ _ _ hb)
-        (open_snoc _ _ _ hb') nb).
+    + exact: (ihb 0 b' [] _ eb erefl (closed_vdef _ _ _ _ hΓ hd hA) (PCUICSR.is_open_term_snoc _ _ _ hb)
+        (PCUICSR.is_open_term_snoc _ _ _ hb') nb).
   - move=> f a ihf iha napp u args Γ /eq_napp_app_l [f' [a' [-> ef ea]]] hlen hΓ hl hr
       /= /andP[nf na].
     have := hl; rw on_free_vars_mkApps => /andP[/= /andP[hf ha] hargs].

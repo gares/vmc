@@ -16,6 +16,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -60,17 +61,11 @@ Qed.
 Lemma noevar_lift n k t : noevar (lift n k t) = noevar t.
 Proof. by rw lift_rename noevar_rename. Qed.
 
-Lemma forallb_nth_error_some {A} (p : A -> bool) l i x :
-  forallb p l -> nth_error l i = Some x -> p x.
-Proof.
-  elim: l i => [|y l ih] [|i] //= /andP[hy hl]; [by case=> <-|exact: ih].
-Qed.
-
 Lemma noevar_subst s k t : forallb noevar s -> noevar t -> noevar (subst s k t).
 Proof.
   move=> hs; elim/term_forall_list_ind: t k => //=.
   - move=> n k _; case: (_ <=? _) => //; case E: nth_error => [b|] //.
-    rw noevar_lift; exact: forallb_nth_error_some hs E.
+    rw noevar_lift; exact: nth_error_forallb E hs.
   - by move=> na A ihA B ihB k /andP[hA hB]; rw ihA // ihB.
   - by move=> na A ihA B ihB k /andP[hA hB]; rw ihA // ihB.
   - by move=> na d ihd A ihA b ihb k /andP[/andP[hd hA] hb]; rw ihd // ihA // ihb.
@@ -206,7 +201,7 @@ Lemma noevar_unfold_fix mfix idx narg fn :
 Proof.
   rw /unfold_fix => h; case E: nth_error => [d|] // [_ <-].
   apply: noevar_subst; first exact: noevar_fix_subst.
-  by move: (forallb_nth_error_some _ _ _ _ h E) => /andP[].
+  by move: (nth_error_forallb E h) => /andP[].
 Qed.
 
 Lemma noevar_unfold_cofix mfix idx narg fn :
@@ -214,15 +209,7 @@ Lemma noevar_unfold_cofix mfix idx narg fn :
 Proof.
   rw /unfold_cofix => h; case E: nth_error => [d|] // [_ <-].
   apply: noevar_subst; first exact: noevar_cofix_subst.
-  by move: (forallb_nth_error_some _ _ _ _ h E) => /andP[].
-Qed.
-
-Lemma OnOne2_forallb {A} (p : A -> bool) (Q : A -> A -> Type) l l' :
-  OnOne2 Q l l' -> (forall x y, Q x y -> p x -> p y) -> forallb p l -> forallb p l'.
-Proof.
-  move=> h hQ; elim: h => [x y l0 hxy|x l0 l1 _ ih] /= /andP[h1 h2].
-  - by rw (hQ _ _ hxy h1) h2.
-  - by rw h1 ih.
+  by move: (nth_error_forallb E h) => /andP[].
 Qed.
 
 Lemma noevar_ctx_vass Γ na A : noevar_ctx Γ -> noevar A -> noevar_ctx (Γ ,, vass na A).
@@ -244,7 +231,7 @@ Proof.
   - move=> Γ i body e hΓ _; rw noevar_lift; exact: noevar_ctx_nth hΓ e.
   - move=> Γ ci c u args p brs br hn _ hΓ /= /andP[/andP[/andP[/andP[hp hctx] hr] hc] hbrs].
     move: hc; rw noevar_mkApps /= => ha.
-    move/andP: (forallb_nth_error_some _ _ _ _ hbrs hn) => [h1 h2].
+    move/andP: (nth_error_forallb hn hbrs) => [h1 h2].
     exact: noevar_iota_red.
   - move=> Γ mfix idx args narg fn hu _ hΓ; rw !noevar_mkApps /= => /andP[hm ha].
     by rw ha andbT; exact: noevar_unfold_fix hm hu.
@@ -255,7 +242,7 @@ Proof.
     by rw ha andbT; exact: noevar_unfold_cofix hm hu.
   - move=> Γ c decl body hd u hb hΓ _; rw noevar_subst_instance; exact: hΣ _ _ _ hd hb.
   - move=> Γ p args u arg hn hΓ /=; rw noevar_mkApps /= => ha.
-    exact: forallb_nth_error_some ha hn.
+    exact: nth_error_forallb hn ha.
   - by move=> Γ na M M' N _ ih hΓ /= /andP[hM hN]; rw ih.
   - move=> Γ na M M' N _ ih hΓ /= /andP[hN hM]; rw hN ih //; exact: noevar_ctx_vass.
   - by move=> Γ na b t b' r _ ih hΓ /= /andP[/andP[hb ht] hb']; rw ih // ht hb'.

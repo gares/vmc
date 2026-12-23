@@ -1,6 +1,7 @@
 (** * Lithium rules for CLOSURE and SWITCH (c/src/vm_slice.c) *)
 From refinedc.typing Require Import typing.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import Arith.
 From VMC.Repr Require Import Model Types Rules ModelSlice RulesSlice ModelClosure.
 Set Default Proof Using "Type".
 Local Open Scope Z_scope.
@@ -82,7 +83,7 @@ Ltac closure_side :=
 Ltac closure_collection_step :=
   apply: rtc_once; split; [rw /st_roots /=|reflexivity];
   match goal with H : collect _ _ _ |- _ =>
-    apply: (collect_roots_sub _ _ _ _ H); move=> w;
+    apply: (collect_sub _ _ _ _ H); move=> w;
     try match goal with |- context [if ?c then _ else _] => destruct c end; set_solver end.
 
 (** [handler_closure'] with the optional push decided (the two branches of
@@ -299,12 +300,6 @@ Section switch.
     iDestruct (big_sepM_lookup_acc _ _ _ _ Hlk with "Hh") as "[[% [Hhdr Harr]] Hclose]".
     rw !/(ty_own (array _ _))/=. iDestruct "Harr" as "(%Hly & Hb & Harr)".
     iSplit; [done|]. iApply "Hclose". iFrame. iSplit; [done|]. iFrame. done.
-  Qed.
-
-  Lemma aligned8_land1 (a : Z) : (8 | a) → Z.land a 1 = 0.
-  Proof.
-    move=> [k ->]. rw (Z.land_ones _ 1) //. change (2 ^ 1) with 2.
-    have -> : k * 8 = (k * 4) * 2 by lia. by rw Z_mod_mult.
   Qed.
 
   (** [v & 1] for a pointer to a block of the heap: blocks are aligned. *)

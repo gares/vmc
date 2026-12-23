@@ -22,8 +22,9 @@ From MetaRocq.Common Require Import config Primitive Environment.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLiftSubst
      PCUICSigmaCalculus PCUICOnFreeVars PCUICTyping PCUICReduction PCUICPosition.
 From Equations.Type Require Import Relation Relation_Properties.
-From VMC.Spec Require Import RewRules RewParConfl RewMetaCumulWs EtaDefs EtaBasic EtaPattern
+From VMC.Spec Require Import ConvEta RewRules RewParConfl RewMetaCumulWs EtaDefs EtaBasic EtaPattern
      EtaCommuteStr EtaCommute EtaDom EtaCRMin.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -54,24 +55,12 @@ Proof.
   by rw e /up Nat.leb_refl Nat.sub_diag /= lift0_rename.
 Qed.
 
-Lemma mkApps_tConst_prefix f l kn ui args :
-  mkApps f l = mkApps (tConst kn ui) args -> ∑ l0, f = mkApps (tConst kn ui) l0.
-Proof.
-  elim/(@rev_ind term): l f args => [|a l ih] f args /=; first by move=> ->; exists args.
-  rw mkApps_app /=.
-  elim/(@rev_ind term): args => [|a' args' _] //=; rw mkApps_app /= => -[e _].
-  exact: ih e.
-Qed.
-
 Lemma erase_dom_zipc x y π :
   erase_dom x = erase_dom y -> erase_dom (zipc x π) = erase_dom (zipc y π).
 Proof.
   elim: π x y => [|se π ih] x y //= e; apply: ih.
   by rw -erase_fill_hole_idem e erase_fill_hole_idem.
 Qed.
-
-Lemma erase_dom_lams k t : erase_dom (lams k t) = lams k (erase_dom t).
-Proof. by elim: k => //= k ->. Qed.
 
 (** ** Patterns ending with variables *)
 

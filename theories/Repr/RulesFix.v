@@ -523,13 +523,6 @@ Lemma crec_tys_fv' `{!typeG Σ} L cs k fvs j nv last i w :
   <[i := (w @ vmword L)%I]> (crec_tys L cs k fvs j nv last) = crec_tys L cs k fvs (S j) nv last.
 Proof. move=> ->. exact: crec_tys_fv. Qed.
 
-Lemma lbl_at_val prog p k idx y :
-  prog !! idx = Some y → 0 ≤ p → idx = (Z.to_nat p + k)%nat → lbl_at prog p k = p + y.
-Proof.
-  move=> Hy Hp Ei. rw /lbl_at. have -> : Z.to_nat (p + Z.of_nat k) = idx by lia.
-  by rw list_lookup_total_alt Hy.
-Qed.
-
 Ltac vm_lens := rw ?length_app ?length_drop ?length_fmap ?length_take ?length_fmap ?length_seq ?length_lbls_at ?length_replicate /=.
 
 (** [0 ≤ p + y ≤ length prog] for the label [p + pc[j]] read at [idx]. *)
@@ -640,7 +633,7 @@ Ltac vm_crec_post :=
   eexists; split;
   [ apply: rtc_once; split; [simpl|reflexivity];
     match goal with H : collect _ _ _ |- _ =>
-      apply: (collect_roots_sub _ _ _ _ H); move=> ?; set_solver end
+      apply: (collect_sub _ _ _ _ H); move=> ?; set_solver end
   | move=> ?; eapply handler_closurerec'; vm_crec_prem ].
 
 Ltac vm_addr_layout := apply: addr_of_has_layout; eassumption.

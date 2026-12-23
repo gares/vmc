@@ -7,6 +7,7 @@
     written, as the heap [ModelCofix.setfield_heap] of the specifications. *)
 From refinedc.typing Require Import typing.
 From VMC.Machine Require Import Opcodes.
+From VMC.Util Require Import StdppLists.
 From VMC.Repr Require Import Model ModelFix ModelCofix CofixAlloc Types Rules RulesSlice RulesFix.
 Local Open Scope Z_scope.
 Set Default Proof Using "Type".
@@ -214,34 +215,18 @@ Create Rewrite HintDb vmh_cofix_ctys.
 Ltac lithium.hooks.normalize_hook ::=
   repeat (progress (vmn_step; try (autorewrite with vmh_cofix_ctys))); exact eq_refl.
 
-Lemma lookup_mid (ws1 ws2 : list word) w w' j :
-  (ws1 ++ w :: ws2) !! j = Some w' → j = length ws1 → w' = w.
-Proof. move=> H Ej. subst j. rw lookup_app_r // Nat.sub_diag in H. by case: H. Qed.
-
-Lemma lookup_rest (ws1 ws2 : list word) w w' j k :
-  (ws1 ++ w :: ws2) !! j = Some w' → j = (length ws1 + 1 + k)%nat → ws2 !! k = Some w'.
-Proof.
-  move=> H Ej. subst j. rw lookup_app_r in H; last lia.
-  have E : (length ws1 + 1 + k - length ws1 = S k)%nat by lia.
-  by rw E in H.
-Qed.
-
-Lemma lookup_rest_cons (w : word) ws2 w' j k :
-  (w :: ws2) !! j = Some w' → j = S k → ws2 !! k = Some w'.
-Proof. move=> H Ej. by subst j. Qed.
-
 (** The copy loops of the closure of CLOSURECOFIX: the last field, then
     the free variables, then the full block. *)
 Ltac cofix_take_eq := rw ?take_0 ?app_nil_r; solve [reflexivity | apply: take_ge; lia].
 Ltac cofix_len := simpl; rw ?length_take; lia.
 
 Ltac cofix_mid w :=
-  match goal with H : (_ ++ _ :: _) !! _ = Some w |- _ => apply: (lookup_mid _ _ _ _ _ H); lia end.
+  match goal with H : (_ ++ _ :: _) !! _ = Some w |- _ => apply: (VMC.Util.StdppLists.lookup_mid _ _ _ _ _ H); lia end.
 Ltac cofix_same w := first [reflexivity | cofix_mid w].
 Ltac cofix_rest w :=
   match goal with
-  | H : (_ ++ _ :: _) !! _ = Some w |- _ => apply: (lookup_rest _ _ _ _ _ _ H)
-  | H : (_ :: _) !! _ = Some w |- _ => apply: (lookup_rest_cons _ _ _ _ _ H)
+  | H : (_ ++ _ :: _) !! _ = Some w |- _ => apply: (VMC.Util.StdppLists.lookup_rest _ _ _ _ _ _ H)
+  | H : (_ :: _) !! _ = Some w |- _ => apply: (VMC.Util.StdppLists.lookup_rest_cons _ _ _ _ _ H)
   end.
 
 Ltac cofix_blk :=
@@ -311,7 +296,7 @@ Global Hint Extern 9 (LiEntails _ _ (li_tactic (vm_find_block _ _) _)) =>
 
 Ltac cofix_ba :=
   first [ reflexivity
-        | match goal with Hb : ?bas !! _ = Some ?ba |- ?ba = ?bas !!! _ => by rw (lookup_total_of _ _ _ Hb) end ].
+        | match goal with Hb : ?bas !! _ = Some ?ba |- ?ba = ?bas !!! _ => by rw (list_lookup_total_correct _ _ _ Hb) end ].
 
 (** The postcondition of rocq_closurecofix_fun: [funs_inv_step]. *)
 Ltac cofix_fun_post :=

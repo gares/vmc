@@ -38,7 +38,7 @@
       [alloc_accu] makes the result a cell exactly when the atom is a
       cofixpoint atom, and the C has a single heap block for both, so an
       immutable closure with a cofixpoint atom would have to be a cell
-      already (Refine/Sim.v, whose [Sim.accu_env_ok] is this condition);
+      already (Refine/Sim.v assumes this condition);
     - CHECK<OP>INT63: neither [accu] nor [sp[0]] is a return address
       [Vretaddr] (a stack word that MAKESWITCHBLOCK copied into a block):
       the C tests [Is_long], which holds of a return address, an odd
@@ -188,6 +188,11 @@ Proof. elim=> // > H Hd _ IH H3. apply: gstar_step H Hd (IH H3). Qed.
 
 Lemma gstar_one s s' : step_rel c gd s (Continue s') -> gdyn off c s -> gstar s s'.
 Proof. move=> H Hd. exact: gstar_step H Hd (gstar_refl _). Qed.
+
+Lemma gstar_inv s s' :
+  gstar s s' ->
+  s = s' \/ exists s1, step_rel c gd s (Continue s1) /\ gdyn off c s /\ gstar s1 s'.
+Proof. by case=> [s0|s0 s1 s2 H1 Hd H2]; [left|right; exists s1]. Qed.
 End gstar.
 
 Lemma gstar_star {off} c gd s s' : gstar (off:=off) c gd s s' -> star c gd s s'.

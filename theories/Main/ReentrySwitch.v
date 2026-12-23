@@ -206,7 +206,7 @@ have [W' [s' [HW [Hs H]]]] := type_reentry_gs acc ci ρ pt brs wacc z sw v rest 
 by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
-(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
+(** Every ACCUMULATE of that run meets [Dyn.accu_env_ok]
     ([Slice.compile_program_accu_ok]). *)
 Lemma type_reentry_accu_ok acc ci ρ pt brs wacc z sw v rest σ :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->
@@ -391,7 +391,7 @@ have [W' [s' [HW [Hs H]]]] := branch_reentry_gs acc ci ρ pt brs wacc z sw tc st
 by exists W', s'; split => //; split; first exact: Dyn.gstar_star Hs.
 Qed.
 
-(** Every ACCUMULATE of that run meets [Sim.accu_env_ok]
+(** Every ACCUMULATE of that run meets [Dyn.accu_env_ok]
     ([Slice.compile_program_accu_ok]). *)
 Lemma branch_reentry_accu_ok acc ci ρ pt brs wacc z sw tc stop popstop a v warg rest σ :
   arel (L.Aswitch acc ci ρ pt brs) (Vblock atom_switch_tag [wacc; z]) ->

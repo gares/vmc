@@ -18,19 +18,10 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import RewRules RewEvar EtaDefs EtaBasic EtaConfl EtaCommutePeta.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Set Default Goal Selector "!".
-
-Lemma map_app_cons_id {A} (f : A -> A) l1 x l2 :
-  map f (l1 ++ x :: l2) = l1 ++ x :: l2 -> [× map f l1 = l1, f x = x & map f l2 = l2].
-Proof. by elim: l1 => [|y l1 ih] /= [e1 e2]; [|case: (ih e2) => -> -> ->]; rw ?e1. Qed.
-
-Definition get_arr (t : term) : option (array_model term) :=
-  match t with
-  | tPrim (existT _ (primArrayModel a)) => Some a
-  | _ => None
-  end.
 
 (** The stack entry of a lambda domain. *)
 Definition is_lam_ty (se : stack_entry) : bool :=
@@ -74,33 +65,7 @@ Proof.
   move=> h hl; have := erase_fill_hole _ _ x h hl; rw h => /esym; exact: fill_hole_inj.
 Qed.
 
-(** ** Sizes *)
-
-Lemma size_fill_hole t se : size t < size (fill_hole t se).
-Proof.
-  case: se => /=; try lia.
-  1,2: move=> [[m1 [na bo ra|na ty ra]] m2] _ /=;
-    by rw /mfixpoint_size list_size_app /= /def_size /=; lia.
-  - move=> _ [p1 p2 u ctx ret|pars u ctx] c brs; rw /predicate_size /= ?list_size_app /=; lia.
-  - move=> _ p c [[b1 [bc]] b2]; rw list_size_app /= /branch_size /=; lia.
-  - by move=> *; cbn; lia.
-  - by move=> *; cbn; lia.
-  - by move=> *; cbn; rw list_size_app /=; lia.
-Qed.
-
 (** ** The parallel reducts of a frame *)
-
-Lemma All2_app_cons_inv {A B} (P : A -> B -> Type) l1 x l2 l' :
-  All2 P (l1 ++ x :: l2) l' ->
-  ∑ l1' x' l2', [× l' = l1' ++ x' :: l2', All2 P l1 l1', P x x' & All2 P l2 l2'].
-Proof.
-  elim: l1 l' => [|y l1 ih] l' /= h.
-  - inversion h as [|? x' ? l2' hx hl]; subst.
-    by exists [], x', l2'.
-  - inversion h as [|? y' ? l'' hy hl]; subst.
-    have [l1' [x' [l2' [-> h1 hx h2]]]] := ih _ hl.
-    by exists (y' :: l1'), x', l2'; split => //; constructor.
-Qed.
 
 Lemma peta_array_inv arr t :
   peta (tPrim (primArray; primArrayModel arr)) t ->

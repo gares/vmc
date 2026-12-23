@@ -35,6 +35,7 @@ From VMC.Spec Require Import RewRules RewEvar RewTyping RewTypingInd RewTypingIn
   RewMeta RewMetaCumul RewMetaSubst RewMetaSubstTyp RewMetaValidity RewMetaProved
   RewMetaCtxConv RewMetaSR RewMetaSpine RewMetaCtxInst RewMetaWfUniv RewMetaRename
   RewMetaCumulWs RewMetaSRCase RewMetaWeak RewMetaInv RewMetaValidityCase.
+From VMC.Util Require Import Pcuic.
 
 Set Default Goal Selector "!".
 
@@ -68,7 +69,7 @@ Proof.
     case E: (nth_error s (n - #|Δ|)) => [b|].
     + have [b' [E' r]] := All2_nth_error_Some _ _ a E.
       rw E'; apply: redx_weaken0 => //.
-      exact: forallb_nth_error_some hs E.
+      exact: nth_error_forallb E hs.
     + rw (All2_nth_error_None _ a E) (All2_length a); exact: rt_refl.
   - by [].
   - move/andP: hn => [h1 h2]; apply: redx_prod; first exact: IHA.
@@ -403,13 +404,6 @@ Proof.
   move=> sub h hΓ; have := typing_closed_x MB Σ HE Γ _ _ _ h hΓ.
   rw app_context_assoc => hw.
   exact: (substitution_x HR RG Σ HE sub (hw wfΣ)).
-Qed.
-
-Lemma subst_it_mkLambda_or_LetIn s k Δ t :
-  subst s k (it_mkLambda_or_LetIn Δ t) =
-  it_mkLambda_or_LetIn (subst_context s k Δ) (subst s (#|Δ| + k) t).
-Proof.
-  by elim: Δ s k t => [|[na [b|] B] Δ IH] s k t //=; rw subst_context_snoc IH /=.
 Qed.
 
 Lemma predicate_eta (q : predicate term) :

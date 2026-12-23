@@ -13,6 +13,7 @@
 
 From Stdlib Require Import List PeanoNat ZArith Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require StdppLists.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst.
 From VMC.Machine Require Values Machine.
@@ -59,13 +60,6 @@ Proof. exact: snap_inv_weaken. Qed.
     another tag, or an accumulator whose atom block has tag 0 (a fresh
     variable), is not a cell. *)
 
-Lemma Forall2_nth_error_r {A B} (P : A -> B -> Prop) l1 l2 n y :
-  Forall2 P l1 l2 -> nth_error l2 n = Some y -> exists x, nth_error l1 n = Some x /\ P x y.
-Proof.
-move=> H; elim: H n => [|x y' l1' l2' Hxy _ IH] [|n] //=; first by move=> [<-]; exists x.
-exact: IH.
-Qed.
-
 Lemma rsnap_not_cell_tag (R : rside) sl X h b t ws :
   rsnap ge G R sl X h -> base.lookup b h = Some (Model.Block t ws) -> t <> Model.Closure_tag ->
   Repr.not_cell (sn_m X) b.
@@ -84,7 +78,7 @@ Proof.
 move=> Hs Hb Hba l Hl; case: (si_cells _ _ _ _ _ _ _ _ _ _ Hs) => _ Hcell.
 have [c [wa [ws [Hc [Hb' [Ha _]]]]]] := Hcell l b Hl.
 move: Hb'; rw Hb => -[*]; subst.
-have [v [_ Hok]] := Forall2_nth_error_r _ _ _ _ _ (si_sto _ _ _ _ _ _ _ _ _ _ Hs) Hc.
+have [v [_ Hok]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hc (si_sto _ _ _ _ _ _ _ _ _ _ Hs).
 case: Hok => [Hok|[_ [_ Hat]]].
 - move: Hok => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb [_ [_ [_ [_ [_ [_ [_ [Hat _]]]]]]]]]]]]]]]]]].
   case: Hat => [Ea|[r [w [Ea _]]]]; rw Ea in Ha; inversion Ha; subst;
@@ -149,7 +143,7 @@ move=> Hsi; rw /rrepr; case=> [n|t|t fs b ws Hb Hfs _|cp info env b c0 ws Hb Hc 
     by case E: (nth_error cps i) => [cp|]; [exists cp|move/nth_error_None: E; lia].
   have Hrc : Repr.repr_cp (rs_acc R) cp (stdpp.base.lookup_total i cs).
     have [c1 [Hc1 Hr]] := Forall2_nth_error_Some _ _ Hcs Hcp.
-    by rw (lookup_total_nth _ _ _ Hc1).
+    by rw (StdppLists.lookup_total_nth _ _ _ Hc1).
   have Hf := Model.rec_funs_code cs ws i Hc.
   rw /Model.ptr_word; case: stdpp.decidable.bool_decide_reflect => [E0|N0]; rw /code_of.
   + have Ei : i = 0%nat by lia.
@@ -400,11 +394,11 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
   have [xs [Hxs Hvs]] := fresh_repr _ sl X _ _ _ Hok Hs0 Hfr.
   rw Hlen Nat2Z.id in Hvs.
   exists (Values.Vblock (Z.of_nat tag) xs); split.
-    by transitivity h0 => //; apply: SimSwitch.insert_fresh_sub Hb; reflexivity.
+    by transitivity h0 => //; apply: StdppLists.insert_fresh_subseteq Hb; reflexivity.
   split.
     apply: Repr.RBlock; first exact: stdpp.fin_maps.lookup_insert_eq.
       apply: Repr.repr_vals_weaken Hxs.
-      by apply: SimSwitch.insert_fresh_sub Hb; reflexivity.
+      by apply: StdppLists.insert_fresh_subseteq Hb; reflexivity.
     exact: Hnc.
   have -> : branch_arg k tag ar = Vblock tag (fresh k ar).
     by rw /branch_arg; case: Nat.eqb_spec => //; lia.
@@ -418,13 +412,13 @@ inversion Hba as [Har|h0 ws b Har Ht Hsub Hfr Hlen Hb|h0 ws b Har Ht Hsub Hfr Hl
   have [xs [Hxs Hvs]] := fresh_repr _ sl X _ _ _ Hok Hs0 Hfr.
   rw Hlen Nat2Z.id in Hvs.
   exists (Values.Vblock 245 (Values.Vint (PrimInt.int_of_nat (tag - 245)) :: xs)); split.
-    by transitivity h0 => //; apply: SimSwitch.insert_fresh_sub Hb; reflexivity.
+    by transitivity h0 => //; apply: StdppLists.insert_fresh_subseteq Hb; reflexivity.
   split.
     apply: Repr.RBlock; first exact: stdpp.fin_maps.lookup_insert_eq.
       have -> : (Z.of_nat tag - 245 = Z.of_nat (tag - 245))%Z by lia.
       constructor; first by apply: Repr.repr_val_nat; lia.
       apply: Repr.repr_vals_weaken Hxs.
-      by apply: SimSwitch.insert_fresh_sub Hb; reflexivity.
+      by apply: StdppLists.insert_fresh_subseteq Hb; reflexivity.
     exact: Hnc.
   have -> : branch_arg k tag ar = Vblock tag (fresh k ar).
     by rw /branch_arg; case: Nat.eqb_spec => //; lia.

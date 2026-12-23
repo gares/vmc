@@ -29,10 +29,13 @@
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICWeakeningTyp PCUICValidity
   PCUICGeneration PCUICOnFreeVars.
+From VMC.Spec Require Import ConvEta.
 From VMC.Compile Require Import Sim SimBack Progress.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Denote ConvLift Conv Canonical VmEta VmInv
   OptimizeCorrect Ctable CtableSound.
@@ -276,10 +279,6 @@ elim=> //= v t vs' ts' Hd _ IH /andP [Hv Hvs].
 by constructor; [exact: den_liftk | exact: IH].
 Qed.
 
-Lemma F2rev {A B} (R : A -> B -> Prop) l l' :
-  Forall2 R l l' -> Forall2 R (List.rev l) (List.rev l').
-Proof. by elim=> //= x y l1 l2 Hxy _ IH; apply: Forall2_app => //; constructor. Qed.
-
 (** The denotations of fresh variables are determined. *)
 Lemma den_fresh_inv Σ k m ts : Forall2 (den Σ (k + m)) (fresh k m) ts -> ts = rels m.
 Proof.
@@ -328,7 +327,7 @@ have Hlen := Forall2_length Hσ.
 move: Hlen; rw length_app List.length_rev length_fresh => Hlen.
 have [σ1 [σ2 [H1 [H2 Eσ]]]] := Forall2_app_inv_l _ _ Hσ; subst σ.
 have E1 : σ1 = List.rev (rels n).
-  have := F2rev _ _ _ H1; rw List.rev_involutive (Nat.add_comm K n).
+  have := Forall2_rev _ _ _ _ _ H1; rw List.rev_involutive (Nat.add_comm K n).
   rw (Nat.add_comm n K) => /den_fresh_inv <-.
   by rw List.rev_involutive.
 subst σ1.
@@ -340,7 +339,7 @@ exists (Γ ,,, sprop_ctx j ,,, lift_context j 0 Γ'),
   (List.rev (rels n) ++ map (lift j n) σ2), (lift j (#|List.rev (rels n) ++ σ2| + n) t).
 split; first by rw !app_context_length lift_context_length sprop_ctx_length HΓ' /Γ length_skipn; lia.
 split.
-  by apply: Forall2_app; [exact: F2rev _ _ _ (den_fresh Σ (K + j) n)
+  by apply: Forall2_app; [exact: Forall2_rev _ _ _ _ _ (den_fresh Σ (K + j) n)
                          | exact: Forall2_den_liftk Σ K n j _ _ H2 Hoρ].
 split.
   apply: otr_lift Ht; apply: (closedL_up _ _ _ Hb).
@@ -627,7 +626,7 @@ Theorem clos_reentry K ρ n b m :
 Proof.
 move=> Hc Hm Hmn.
 have [Hn [Hoρ [Hfρ [Hsρ [Hb [Hkb [Ξ [σ [t [HΞ [Hσ [Ht [[T HT] Hsl]]]]]]]]]]]]] := Hc.
-pose proof (slots_ok_skipn Σ wfΣ HPT (MB := MB) sl Ξ n (typing_x_closed Σ wfΣ HPT (MB := MB) _ _ _ HT) Hsl) as HslΞ.
+pose proof (slots_ok_skipn Σ wfΣ HPT (MB := MB) sl Ξ n (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ HT) Hsl) as HslΞ.
 have Hoe : forallb (ok (K + n)) (List.rev (fresh K n) ++ ρ).
   rw forallb_rev_app ok_fresh /=; last lia.
   apply: forallb_ok_mono Hoρ; lia.

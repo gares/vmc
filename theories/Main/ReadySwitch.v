@@ -23,15 +23,18 @@
       [branches_block]); its value is [typed_at] ([Conv.branch_side]).
     - [sw_typed_weaken]: [sw_typed] survives going under binders, by
       MetaRocq's weakening with [j] assumptions of type [Prop] and the
-      lifting of the substitution ([ConvLift.lift_subst_pred],
+      lifting of the substitution ([lift_subst_pred],
       [lift_subst_brs]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
+From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICLiftSubst
   PCUICTyping PCUICInversion PCUICSR PCUICConversion PCUICCasesContexts PCUICWeakeningTyp
   PCUICRedTypeIrrelevance PCUICOnFreeVars.
+From VMC.Spec Require Import ConvEta.
 From VMC.Compile Require Import Sim SimBack Progress.
 From VMC.Lambda Require Import Syntax Translate Eval Otr Ctable Denote OtrInst ConvLift Conv Canonical
   OptimizeCorrect VmInv VmEta CtableSound.
@@ -74,24 +77,9 @@ Proof. by rw /branch_arg; case: (ar =? 0) => //=; exact: swok_fresh. Qed.
 
 (** ** Contexts *)
 
-(** [n] assumptions of type [Prop]. *)
-Definition sprop_ctx (n : nat) : context :=
-  repeat (vass (mkBindAnn nAnon Relevant) (tSort sProp)) n.
-
-Lemma sprop_ctx_length n : #|sprop_ctx n| = n.
-Proof. exact: repeat_length. Qed.
-
-Lemma ctx_lb_refl Γ : ctx_lb Γ Γ.
-Proof. by constructor; elim: Γ => [|d Γ IH]; constructor => //; reflexivity. Qed.
-
 Lemma wt_in_of {cf : checker_flags} (Σ : global_env_ext) Γ t :
   welltyped_x Σ Γ t -> wt_in Σ Γ t.
 Proof. by move=> H; exists Γ; split => //; exact: ctx_lb_refl. Qed.
-
-Lemma lift_tCase j ci p c brs :
-  lift0 j (tCase ci p c brs) =
-  tCase ci (map_predicate_k id (lift j) 0 p) (lift0 j c) (map_branches_k (lift j) id 0 brs).
-Proof. by []. Qed.
 
 Section Switch.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
@@ -137,10 +125,10 @@ apply: (typing_x_closed_context (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ (t
 by apply: (@typeg_Sort _ cumulx).
 Qed.
 
-Lemma typing_x_wf_local Γ t T : Σ ;;; Γ |-x t : T -> wf_local_x Σ Γ.
+Lemma typed_ctx_wf_local Γ t T : Σ ;;; Γ |-x t : T -> wf_local_x Σ Γ.
 Proof. exact: (rmb_typing_wf_local MB Σ (wfΣ := wfΣ) _ _ _ HPT). Qed.
 
-Lemma typing_x_closed Γ t T : Σ ;;; Γ |-x t : T -> is_closed_context Γ.
+Lemma typed_ctx_closed Γ t T : Σ ;;; Γ |-x t : T -> is_closed_context Γ.
 Proof. exact: (typing_x_closed_context (MB := MB) (wfΣ := wfΣ) Σ (prim_env HPT) _ _ _). Qed.
 
 (** ** Slots under more binders *)
@@ -225,7 +213,7 @@ move=> [Hoρ [Hfρ [Hsρ [Hpt [Hbrs [Hkpt [Hkbrs [Ξ [σ [p [tbrs [mib [oib [lt 
 have [mdecl [idecl [ps [_ [[Hret] _]]]]] := sw_inv _ _ _ _ _ Hwt.
 set Δ := inst_case_predicate_context _ in Hret.
 have HslΔ : slots_ok Σ sl (Ξ ,,, Δ).
-  by apply: slots_ok_app => //; exact: typing_x_closed Hret.
+  by apply: slots_ok_app => //; exact: typed_ctx_closed Hret.
 have HΔ : #|Δ| = #|pcontext p| by rw /Δ inst_case_predicate_context_length.
 move: Hret; rw /= Nat.add_0_r => Hret.
 have Hnl := ret_not_lam _ _ _ _ _ _ Hlt Hret.
@@ -292,7 +280,7 @@ have [T HT] : welltyped_x Σ (Ξ ,,, inst_case_branch_context (map_predicate_k i
   have := Hbt _ _ _ Ec (map_nth_error _ _ _ Hbr).
   by rw /br' /= Nat.add_0_r Hlen.
 set Ξ' := Ξ ,,, _ in HT.
-have HslΞ' : slots_ok Σ sl Ξ' by apply: slots_ok_app => //; exact: typing_x_closed HT.
+have HslΞ' : slots_ok Σ sl Ξ' by apply: slots_ok_app => //; exact: typed_ctx_closed HT.
 have HΞ' : #|Ξ'| = K + (cstr_arity cdecl).
   by rw /Ξ' app_context_length inst_case_branch_context_length /br' /= Hlen HΞ Nat.add_comm.
 have Hco : forallb codeok ρ by move: Hoρ; rw ok_split => /andP [].
@@ -378,9 +366,9 @@ split.
 do 2 (split => //).
 split; first by rw lob_map_ctx.
 do 2 (split => //).
-split; last by apply: slots_ok_app => //; exact: wf_local_x_closed (wf_local_x_sprop _ _ (typing_x_wf_local _ _ _ HT)).
+split; last by apply: slots_ok_app => //; exact: wf_local_x_closed (wf_local_x_sprop _ _ (typed_ctx_wf_local _ _ _ HT)).
 exists (lift0 j T).
-have := rmb_weakening MB Σ (wfΣ := wfΣ) Ξ (sprop_ctx j) _ _ HPT (wf_local_x_sprop _ _ (typing_x_wf_local _ _ _ HT)) HT.
+have := rmb_weakening MB Σ (wfΣ := wfΣ) Ξ (sprop_ctx j) _ _ HPT (wf_local_x_sprop _ _ (typed_ctx_wf_local _ _ _ HT)) HT.
 by rw sprop_ctx_length lift_tCase lift_subst_pred lift_subst_brs.
 Qed.
 

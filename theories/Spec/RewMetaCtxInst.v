@@ -644,17 +644,6 @@ Proof.
   - exact: (typex_spine_cons _ _ _ _ _ _ _ _ _ hty hP w hhd (IH _ w' hU')).
 Qed.
 
-(** A closed term typed by MetaRocq, in a well-formed context (as
-    [RewMetaValidity.closed_typing_x], from the rule conditions alone). *)
-Lemma closed_typing_x' Γ t T : wf_local_x Σ Γ -> Σ ;;; [] |- t : T -> Σ ;;; Γ |-x t : T.
-Proof.
-  move=> wfΓ h.
-  have ct := subject_closed (wfΣ := wfΣ) h; have cT := type_closed (wfΣ := wfΣ) h.
-  have wfΓ' : wf_local_x Σ ([] ,,, Γ) by rw app_context_nil_l.
-  have := weakening_x HR Σ (wfΣ := wfΣ) [] Γ t T HE wfΓ' (typing_typing_x Σ (wfΣ := wfΣ) _ _ _ h).
-  by rw app_context_nil_l (lift_closed _ _ _ ct) (lift_closed _ _ _ cT).
-Qed.
-
 (** As [PCUICInductives.invert_type_mkApps_ind]: the spine of an applied
     inductive type, from its declared type. *)
 Lemma invert_type_mkApps_ind_x Γ ind u args T mdecl idecl :
@@ -679,7 +668,7 @@ Proof.
     have hT : Σ ;;; [] |- tInd ind u : (ind_type idecl)@[u].
     { by econstructor; [constructor|exact decli|]. }
     have [_ [s [hs _]]] := @PCUICValidity.validity _ Σ wfΣ _ _ _ hT.
-    have hs' := closed_typing_x' _ _ _ a hs.
+    have hs' := closed_typing_x HR Σ (wfΣ := wfΣ) HE _ _ _ a hs.
     have isT : isType_x Σ Γ (ind_type idecl)@[u] := has_sort_isType_x Σ _ _ _ hs'.
     have [hΓ ho] := isType_x_open Σ (wfΣ := wfΣ) HE _ _ isT.
     exact: (typex_spine_nil _ _ _ _ isT isT (ws_x_refl Σ _ _ hΓ ho)).

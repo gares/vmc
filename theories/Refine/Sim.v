@@ -24,7 +24,7 @@
     cell of the store); the lemmas take the store invariant
     [store_inv] and give the map after the step, with [repr_ext]: the
     values represented before the step still are. ACCUMULATE needs one
-    condition on the L2 state, [accu_env_ok].
+    condition on the L2 state, [Dyn.accu_env_ok].
 
     STOP is matched by [final] ([final_refine]). The further handlers of
     Model.v ([handler_x]), [step_all], collections ([gc_step]) and runs of
@@ -32,15 +32,13 @@
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap.
 From VMC.Machine Require Import Opcodes Values.
-From VMC.Machine Require Machine.
+From VMC.Machine Require Machine Dyn.
 From VMC.Repr Require Import Model.
+From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr.
 Local Open Scope Z_scope.
 
 (** ** Facts about the L2 helper functions *)
-
-Lemma nth_error_lookup {A} (l : list A) n : nth_error l n = l !! n.
-Proof. by elim: l n => [|x l IH] [|n] //=. Qed.
 
 Lemma fetch_operand c i : M.fetch c i = operand c i.
 Proof.
@@ -50,19 +48,6 @@ Proof.
   - by rw bool_decide_true.
 Qed.
 
-Lemma opcode_of_word_number op :
-  M.opcode_of_word (Z.of_nat (opcode_number op)) = Some op.
-Proof.
-  rw /M.opcode_of_word. have -> : (Z.of_nat (opcode_number op) <? 0) = false.
-  { apply Z.ltb_ge. lia. }
-  by rw Nat2Z.id opcode_of_number_number.
-Qed.
-
-Lemma opcode_number_inj op1 op2 : opcode_number op1 = opcode_number op2 → op1 = op2.
-Proof.
-  move=> E. have := opcode_of_number_number op1. rw E opcode_of_number_number. by case.
-Qed.
-
 Lemma fetch_count_of c p w :
   operand c p = Some w → 0 ≤ w → M.fetch_count c p = Some (Z.to_nat w).
 Proof.
@@ -70,39 +55,8 @@ Proof.
   by have -> : (w <? 0) = false by apply Z.ltb_ge.
 Qed.
 
-Lemma pop_vals_inv n sp vs sp' :
-  M.pop_vals n sp = Some (vs, sp') → sp = map SVal vs ++ sp' ∧ length vs = n.
-Proof.
-  elim: n sp vs => [|n IH] sp vs; first by case=> <- <-.
-  case: sp => [|[v|cp|?] sp] //.
-  change (M.pop_vals (S n) (SVal v :: sp)) with
-    (match M.pop_vals n sp with Some (vs, sp) => Some (v :: vs, sp) | None => None end).
-  case E: M.pop_vals => [[vs1 sp1]|] // [<- ?]; subst.
-  by case: (IH _ _ E) => -> <-.
-Qed.
-
-Lemma pop_vals_app vs sp : M.pop_vals (length vs) (map SVal vs ++ sp) = Some (vs, sp).
-Proof.
-  elim: vs => [|v vs IH] //=.
-  change (M.pop_vals (S (length vs)) (SVal v :: map SVal vs ++ sp)) with
-    (match M.pop_vals (length vs) (map SVal vs ++ sp) with
-     | Some (vs, sp) => Some (v :: vs, sp) | None => None end).
-  by rw IH.
-Qed.
-
-Lemma pop_frame_inv sp ra e x sp' :
-  M.pop_frame sp = Some (ra, e, x, sp') →
-  sp = SRetAddr ra :: SVal e :: SExtra x :: sp'.
-Proof.
-  rw /M.pop_frame. repeat case_match => //; subst. by case=> <- <- <- <-.
-Qed.
-
-Lemma drop_inv n sp sp' : M.drop n sp = Some sp' → sp' = drop n sp ∧ (n ≤ length sp)%nat.
-Proof.
-  rw /M.drop. case: (Nat.leb_spec n (length sp)) => // ? [<-]. done.
-Qed.
-
-(** ACCUMULATE is applied to a cofixpoint accumulator (a cell of the
+(** ACCUMULATE needs [Dyn.accu_env_ok] of its environment: it is applied
+    to a cofixpoint accumulator (a cell of the
     store) or to an immutable accumulator whose atom is not a cofixpoint
     atom: an immutable closure whose first field is a cofixpoint atom
     would become a cell ([Values.alloc_accu]) whatever its code pointer
@@ -110,9 +64,6 @@ Qed.
     and 2, and so they must be in the L3 block: [alloc_accu_repr]). In
     the runs of compiled code a cofixpoint atom is only found in a cell
     (Compile/Sim.v: a cofixpoint applied to arguments is a new cell). *)
-Definition accu_env_ok (env : value) : Prop :=
-  ∀ cp info fs, env = Vclos cp info fs → ∃ a args, fs = a :: args ∧ is_cofix_atom a = false.
-
 Section sim.
   Context (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → word).
   Hypothesis prog_acc : operand prog acc_pc = Some (Z.of_nat (opcode_number ACCUMULATE)).
@@ -200,7 +151,7 @@ Section sim.
 
   Ltac dec Hf :=
     rw /M.step; cbn [M.st_pc]; rw /M.decode; cbn beta iota; rw fetch_operand Hf;
-    cbn beta iota; rw opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
+    cbn beta iota; rw M.opcode_of_word_number; cbn beta iota zeta; rw ?Z.sub_add.
 
   Ltac split_mem H :=
     move/list_elem_of_In: H => /= H;
@@ -224,7 +175,7 @@ Section sim.
     st_extra σ0 = Z.of_nat extra →
     store_inv m (st_heap σ0) sto →
     M.step prog gd (M.mkState pc2 sp accu env extra sto) = Some o →
-    (op = ACCUMULATE → accu_env_ok env) →
+    (op = ACCUMULATE → Dyn.accu_env_ok env) →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧
              repr_ext m (st_heap σ0) m' (st_heap σ').
   Proof.
@@ -269,7 +220,7 @@ Section sim.
         by exact: insert_subseteq.
       split_mem Hmem; move: Hstep; dec Hf; rw fetch_operand Htag; simpl_exec;
       (case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp']|] // [<-];
-       case: (pop_vals_inv _ _ _ _ Ep) => ? Hlfs; subst sp;
+       case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hlfs; subst sp;
        case: (repr_stack_app _ _ _ _ Hst); rw Hlfs => Hfs Hsp';
        grow Hsub; split => //=;
        [ exact: repr_stack_weaken Hsub Hsp'
@@ -293,7 +244,7 @@ Section sim.
       rw Ek. have -> : (S k - 1 = k)%nat by lia.
       simpl_exec. rw fetch_operand Htag; simpl_exec.
       case: (_ && _) => //; case Ep: M.pop_vals => [[fs sp']|] // [<-] Hsub.
-      case: (pop_vals_inv _ _ _ _ Ep) => ? Hlfs; subst sp.
+      case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hlfs; subst sp.
       case: (repr_stack_app _ _ _ _ Hst); rw Hlfs => Hfs Hsp'.
       grow Hsub; split => //=.
       + exact: repr_stack_weaken Hsub Hsp'.
@@ -316,7 +267,7 @@ Section sim.
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hnv Hnv0); simpl_exec.
       rw fetch_operand Hofs; simpl_exec.
       case Ep: M.pop_vals => [[fvs sp']|] // [<-].
-      case: (pop_vals_inv _ _ _ _ Ep) => Esp Hl.
+      case: (M.pop_vals_inv _ _ _ _ Ep) => Esp Hl.
       rw Esp in Hst'. case: (repr_stack_app _ _ _ _ Hst'); rw Hl => Hfs Hsp'.
       grow Hsub; split => //=.
       + exact: repr_stack_weaken Hsub Hsp'.
@@ -339,7 +290,7 @@ Section sim.
       { move: Hmem; rw Hop => /list_elem_of_In /=. intuition congruence. }
       split_mem Hmem; move: Hstep; dec Hf; simpl_exec;
       (case Ep: M.pop_vals => [[args sp']|] //; case Ec: M.code_val => [cp|] // [<-];
-       case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp;
+       case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp;
        case: (repr_stack_app _ _ _ _ Hst); rw Hl => Hargs Hsp';
        same; split => //=;
        [ exact: (code_val_repr _ _ _ _ _ _ (Hsi : store_inv m (st_heap (St _ _ _ _ _ h)) _) Hc Ha Ec)
@@ -368,8 +319,8 @@ Section sim.
       have -> : (Z.to_nat req <=? extra)%nat = false by apply Nat.leb_gt; lia.
       case Ep: M.pop_vals => [[args sp1]|] //.
       case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] // [<-].
-      case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
-      case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (pop_frame_inv _ _ _ _ _ Ef).
+      case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+      case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (M.pop_frame_inv _ _ _ _ _ Ef).
       move=> Hargs /repr_frame [Hra [He2 [-> Hsp2]]].
       grow Hsub; split => //=.
       + exact: repr_stack_weaken Hsub Hsp2.
@@ -381,7 +332,7 @@ Section sim.
     (* RETURN, over-application *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      case Ed: M.drop => [sp1|] //. case: (drop_inv _ _ _ Ed) => -> _.
+      case Ed: M.drop => [sp1|] //. case: (M.drop_inv _ _ _ Ed) => -> _.
       case: extra Hc Hx0 => [|e'] Hc Hx0 /=; first lia.
       case Ec: M.code_val => [cp|] // [<-].
       same; split => //=.
@@ -392,10 +343,10 @@ Section sim.
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
       have Ex : extra = 0%nat by lia. subst extra.
       move: Hstep; dec Hf. rw (fetch_count_of _ _ _ Hn Hn0); simpl_exec.
-      case Ed: M.drop => [sp1|] //. case: (drop_inv _ _ _ Ed) => -> _.
+      case Ed: M.drop => [sp1|] //. case: (M.drop_inv _ _ _ Ed) => -> _.
       case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] // [<-].
       move: (Forall2_drop _ _ _ (Z.to_nat n) Hst).
-      rw Hdrop (pop_frame_inv _ _ _ _ _ Ef) => /repr_frame [Hra [He2 [-> Hsp2]]].
+      rw Hdrop (M.pop_frame_inv _ _ _ _ _ Ef) => /repr_frame [Hra [He2 [-> Hsp2]]].
       same; by split.
     (* SWITCH on a pointer: a block or a closure *)
     - case: Hpc Hstep => [[-> Hf] Hstep|[_ //]].
@@ -438,7 +389,7 @@ Section sim.
     - have [p Hdec] : ∃ p, M.decode prog pc2 = Some (M.Iaccumulate, p).
       { case: Hpc => [[-> Hf]|[-> _]]; last by exists 0.
         exists (pc - 1 + 1). rw /M.decode; cbn beta iota; rw fetch_operand Hf.
-        cbn beta iota. by rw opcode_of_word_number. }
+        cbn beta iota. by rw M.opcode_of_word_number. }
       have E1 : Z.to_nat (Z.of_nat extra + 1) = S extra by lia.
       rw E1 in Hdrop *.
       move: Hstep; rw /M.step; cbn [M.st_pc]; rw Hdec; simpl_exec.
@@ -448,8 +399,8 @@ Section sim.
       case Eal: alloc_accu => [v sto'] [Eo]; subst o.
       have [c0 [ws [Hbe' [Hc0 Hfs]]]] := closure_words_repr _ _ _ _ _ _ _ _ _ _ Hsi He Ecw.
       move: Hbe; rw Hbe' => -[?]; subst benv. rw /=.
-      case: (pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
-      case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (pop_frame_inv _ _ _ _ _ Ef).
+      case: (M.pop_vals_inv _ _ _ _ Ep) => ? Hl; subst sp.
+      case: (repr_stack_app _ _ _ _ Hst); rw Hl Hdrop (M.pop_frame_inv _ _ _ _ _ Ef).
       move=> Hargs /repr_frame [Hra [He2 [-> Hsp2]]].
       have Hall : Forall2 (repr_val m h) (fs ++ args) (ws ++ take (S extra) stk)
         by apply: Forall2_app.
@@ -479,15 +430,15 @@ Section sim.
   (** ** One step *)
 
   (** L2 is deterministic: its step is the function [M.step]. *)
-  (** [accu_env_ok] at the instruction of [s], when it is ACCUMULATE. *)
+  (** [Dyn.accu_env_ok] at the instruction of [s], when it is ACCUMULATE. *)
   Definition accu_at (s : M.state) : Prop :=
-    ∀ p, M.decode prog (M.st_pc s) = Some (M.Iaccumulate, p) → accu_env_ok (M.st_env s).
+    ∀ p, M.decode prog (M.st_pc s) = Some (M.Iaccumulate, p) → Dyn.accu_env_ok (M.st_env s).
 
   Lemma pc_ok_accumulate pc2 pc : pc_ok ACCUMULATE pc2 pc → ∃ p, M.decode prog pc2 = Some (M.Iaccumulate, p).
   Proof.
     case=> [[-> Hop]|[-> _]]; last by exists 0.
     exists (pc - 1 + 1). rw /M.decode; cbn beta iota; rw fetch_operand Hop; cbn beta iota.
-    by rw opcode_of_word_number.
+    by rw M.opcode_of_word_number.
   Qed.
 
   Theorem step_refine {m} σ σ' s o :
@@ -501,9 +452,6 @@ Section sim.
     move=> Eop. subst op. have [p Hd] := pc_ok_accumulate _ _ (pc_ok_repr _ _ _ Hpc Hop).
     exact: (Hat p Hd).
   Qed.
-
-  Lemma step_rel_det s o1 o2 : M.step_rel prog gd s o1 → M.step_rel prog gd s o2 → o1 = o2.
-  Proof. move=> /M.step_sound H1 /M.step_sound H2. move: H1. by rw H2 => -[]. Qed.
 
   Corollary step_refine_rel {m} σ σ' s :
     repr_state m σ s → step prog σ σ' → (∃ o, M.step_rel prog gd s o) → accu_at s →
@@ -523,7 +471,7 @@ Section sim.
     case: s => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] [Hop ->]. split=> //.
     eapply M.SR_stop. case: pc2 Hpc => [p|] /= Hpc.
     - subst. rw /M.decode; cbn beta iota; rw fetch_operand Hop; cbn beta iota.
-      by rw opcode_of_word_number.
+      by rw M.opcode_of_word_number.
     - exfalso. move: Hop. by rw Hpc prog_acc.
   Qed.
 
@@ -532,7 +480,7 @@ Section sim.
   (** L2 never gets stuck from [s]. *)
   Definition safe (s : M.state) : Prop := ∀ s', M.star prog gd s s' → ∃ o, M.step_rel prog gd s' o.
 
-  (** Every ACCUMULATE of a run from [s] meets [accu_env_ok]. *)
+  (** Every ACCUMULATE of a run from [s] meets [Dyn.accu_env_ok]. *)
   Definition accu_ok (s : M.state) : Prop := ∀ s', M.star prog gd s s' → accu_at s'.
 
   Lemma accu_ok_step s s' : accu_ok s → M.step_rel prog gd s (M.Continue s') → accu_ok s'.

@@ -43,18 +43,6 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Spec Require Import PrimRed RewRules RewTyping RewPrim RewMeta RewMetaProved.
 Set Warnings "already-declared-rewrite-hint-db".
 
-(** A value with no pointer into the code passes the stack check. *)
-Lemma v_ok_nocode T v : CodeBound.vb (fun _ => false) v -> StackCheck.v_ok T v.
-Proof.
-have Hl fs : list_all value (fun v => CodeBound.vb (fun _ => false) v -> StackCheck.v_ok T v) fs ->
-    forallb (CodeBound.vb (fun _ => false)) fs -> forallb (StackCheck.v_ok T) fs.
-{ by elim=> {fs} [|w Hw fs _ IH] //= /andP [/Hw -> /IH ->]. }
-elim/value_ind: v => //=.
-- by move=> [q|] info fs IH //=; exact: Hl _ IH.
-- move=> cps fs IH i /andP [Hc H]; apply/andP; split; last exact: Hl _ IH H.
-  by elim: cps Hc => [|[q|] cps IHc] //=.
-Qed.
-
 Section PrimTable.
 Context `{PT : prim_table}.
 
@@ -95,7 +83,7 @@ have Hterm : exists v, Eval.eval (ccode Σ) (rel_env #|Γ|) (rs_lam R) v.
     _ Hnw Hfv Hcs Hsto (so_acc _ _ _ _ Hside) (so_int32 _ _ _ _ Hside) Hload Hgd Hrun Hfin).
   by rw length_rel_env.
 have Hinit : StackCheck.inv (StackCheck.need_table (pg_code P)) (mkState (Cpos 0) [] (Vint 0) envv 0 []) cap.
-  by apply: (StackCheck.inv_init _ _ [] _ _ 0 cap Hstk) => //; exact: v_ok_nocode.
+  by apply: (StackCheck.inv_init _ _ [] _ _ 0 cap Hstk) => //; exact: CodeBound.v_ok_nocode.
 apply: (side_pre_pi Σ wfΣ Hmk HPT ge Hgdc Γ t (rs_lam R) (rs_ak R) _ (rs_fw R) _ cap [] (Vint 0) envv 0 []
   [] Repr.no_cells σ0 _ _ Htr Hwf Hterm Hfv Hcs Hsto Hvb (so_acc _ _ _ _ Hside) Hwfb Hlk Hsmall Hload Hgd
   Hstk Hinit _).

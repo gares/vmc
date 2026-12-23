@@ -37,6 +37,7 @@ From VMC.Spec Require Import PrimOps.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytecodes Bytegen Emit.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
+From VMC.Util Require Import Lists.
 Import ListNotations.
 
 Open Scope nat_scope.
@@ -145,14 +146,6 @@ Definition need (l : bytecodes) : nat :=
   | _ => S (2 * #|l|)
   end.
 
-Lemma list_len_ind {A} (P : list A -> Prop) :
-  (forall l, (forall l', #|l'| < #|l| -> P l') -> P l) -> forall l, P l.
-Proof.
-move=> H l; have [n Hn] : exists n, #|l| < n by exists (S #|l|).
-elim: n l Hn => [|n IH] l Hl; first lia.
-by apply: H => l' Hl'; apply: IH; lia.
-Qed.
-
 Lemma push_acc_chain_suffix n c nb :
   let '(nb', c') := push_acc_chain n c nb in
   nb <= nb' /\ c = concat (repeat [Kpush; Kacc n] (nb' - nb)) ++ c'.
@@ -186,9 +179,6 @@ case: (push_envacc_chain n c (S nb)) => nb' c' /= [Hle [Hmax ->]]; split; first 
 split; first lia.
 by have -> : nb' - nb = S (nb' - S nb) by lia.
 Qed.
-
-Lemma length_concat_app {A} (l : list (list A)) c : #|c| <= #|concat l ++ c|.
-Proof. rw length_app; lia. Qed.
 
 (** The code after a window is a suffix of the code (except for the
     [Kpushfields 1] rule, which continues on [Kpush :: c]). *)
@@ -365,31 +355,11 @@ Proof. by do 4 (split => //); right. Qed.
 (** ** Opcodes *)
 
 Lemma opcode_of_word_op o : opcode_of_word (op o) = Some o.
-Proof.
-rw /opcode_of_word /op.
-have -> : (Z.of_nat (opcode_number o) <? 0)%Z = false by apply/Z.ltb_ge; lia.
-by rw Nat2Z.id opcode_of_number_number.
-Qed.
+Proof. exact: opcode_of_word_number. Qed.
 
 (** A word that decodes as an opcode is that opcode's number. *)
 Lemma opcode_of_word_inv w o : opcode_of_word w = Some o -> w = op o.
-Proof.
-rw /opcode_of_word /op; case: Z.ltb_spec => // Hw H.
-have E : forallb (fun k => match opcode_of_number k with
-                           | Some o => Nat.eqb (opcode_number o) k | None => true end)
-           (seq 0 opcode_count) = true by vm_compute.
-have Hlt : (Z.to_nat w < opcode_count)%nat.
-  by rw -all_opcodes_length; apply/nth_error_Some; move: H; rw /opcode_of_number => ->.
-move/forallb_forall: E => /(_ (Z.to_nat w)); rw in_seq H => /(_ ltac:(lia)) /Nat.eqb_eq ->.
-lia.
-Qed.
-
-Lemma opcode_of_word_nat k : opcode_of_word (Z.of_nat k) = opcode_of_number k.
-Proof.
-rw /opcode_of_word.
-have -> : (Z.of_nat k <? 0)%Z = false by apply/Z.ltb_ge; lia.
-by rw Nat2Z.id.
-Qed.
+Proof. exact: opcode_of_word_number_inv. Qed.
 
 Lemma opcode_of_word_add o k :
   opcode_of_word (op o + Z.of_nat k) = opcode_of_number (opcode_number o + k).
@@ -715,9 +685,6 @@ Qed.
 
 (** ** Straight-line windows *)
 
-Lemma star_one s s' : step_rel c gd s (Continue s') -> star c gd s s'.
-Proof. by move=> H; apply: (star_step _ _ _ _ _ H); apply: star_refl. Qed.
-
 Lemma slice_0 sp k : slice sp k 0 = Some [].
 Proof. done. Qed.
 
@@ -735,19 +702,8 @@ Qed.
 Lemma slice_length sp k m l : slice sp k m = Some l -> #|l| = m.
 Proof. by rw /slice; case: Nat.eqb_spec => // ? [<-]. Qed.
 
-Lemma nth_val_app_r l1 l2 n :
-  #|l1| <= n -> nth_val (l1 ++ l2) n = nth_val l2 (n - #|l1|).
-Proof. by move=> H; rw /nth_val nth_error_app2. Qed.
-
 Lemma nth_val_nth_error sp n v : nth_val sp n = Some v -> nth_error sp n = Some (SVal v).
 Proof. by rw /nth_val; case: nth_error => // [[w| |]] // [->]. Qed.
-
-Lemma app_eq_r {A} (W rest : list A) : W ++ rest = rest -> W = [].
-Proof. by move=> /(f_equal (@length _)); rw length_app; case: W => //= *; lia. Qed.
-
-Lemma concat_repeat_S {A} (x : list A) j :
-  concat (repeat x (S j)) = concat (repeat x j) ++ x.
-Proof. by rw (_ : S j = j + 1) ?repeat_app ?concat_app /= ?app_nil_r //; lia. Qed.
 
 Lemma sexec_rep_acc n j R R' :
   sexec (concat (repeat [Kpush; Kacc n] (S j))) R = Some R' ->
@@ -763,10 +719,6 @@ elim: j R' => [|j IH] R'.
   rw /=; case Hv': nth_val => [v|] //= [<-] /=.
   by rw Hf /= (nth_val_nth_error _ _ _ Hv) Hv'.
 Qed.
-
-Lemma skipn_nth_cons {A} (l : list A) k x :
-  nth_error l k = Some x -> skipn k l = x :: skipn (S k) l.
-Proof. elim: l k => [|y l IH] [|k] //=; [by case=> ->|exact: IH]. Qed.
 
 (** The words the fused [Kpush; Kacc n] pairs read below the pushed ones
     are values: those PUSHACCMANY copies ([StackCheck.pam_ok]). *)
@@ -786,7 +738,7 @@ elim: j R' => [|j IH] R'.
   + move: Hv. rw Esp /nth_val nth_error_app2; first lia.
     rw Hl (_ : n - j = S (n - S j)); first lia.
     cbn [nth_error]. case Ei: (nth_error (r_sp R) (n - S j)) => [[v| |]|] // _.
-    rw (skipn_nth_cons _ _ (SVal v)).
+    rw (skipn_nth_error_cons _ _ (SVal v)).
       by rw List.nth_error_firstn; case: Nat.ltb_spec => //; lia.
     rw (_ : S (n - S j) = n - j); first lia.
     constructor; [by exists v|exact: Hprev].
@@ -822,12 +774,6 @@ Qed.
 Local Arguments op : simpl never.
 Local Arguments Z.add : simpl never.
 Local Arguments Z.sub : simpl never.
-
-Lemma cons_neq {A} (x : A) l : x :: l <> l.
-Proof. by move=> /(f_equal (@length _)) /=; lia. Qed.
-
-Lemma app_cons_neq {A} (W : list A) x l : W ++ x :: l <> l.
-Proof. by move=> /(f_equal (@length _)); rw length_app /=; lia. Qed.
 
 Lemma regs_eta R : R = mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R) (r_store R).
 Proof. by case: R. Qed.
@@ -1381,7 +1327,7 @@ have Hgen : forall m, step1 (Kpushfields m :: k) = (emit_instr (Kpushfields m), 
   move=> m -> /= Hpl Hfs'.
   have [Hd Hq] := decode_instr ge c gd lpos (Kpushfields m) _ q _ erefl erefl Hpl.
   exists (at_pc (Cpos (q + isize (emit_instr (Kpushfields m)))) (set_sp R (map SVal fs ++ r_sp R))).
-  split; first by apply: star_one; apply: SR_pushfields Hd Hfs'.
+  split; first by apply: step_star; apply: SR_pushfields Hd Hfs'.
   by apply: matchk_at => //; move: Hpd; rw /rpend /= length_app; lia.
 clear H; case: n Hfs => [|[|n']] Hfs.
 1: by move=> Hpl; apply: (Hgen 0 erefl Hpl Hfs).
@@ -1394,7 +1340,7 @@ move: Hfs; rw /=; case Hf: (field (r_accu R) 0) => [f|] //= [<-].
 have Hdec : decode c (Cpos q) = Some (Igetfield 0, (q + 1)%Z).
   by rw /decode Hw opcode_of_word_op.
 exists (at_pc (Cpos (q + 1)) (set_accu R f)); split.
-  by apply: star_one; apply: SR_getfield Hdec (sfield_field _ _ _ _ Hf).
+  by apply: step_star; apply: SR_getfield Hdec (sfield_field _ _ _ _ Hf).
 exists [Kpush], (q + 1)%Z, (set_sp (set_accu R f) (SVal f :: r_sp R)).
 split => //; split => //; split.
   by move=> _; apply: accu_dead_window.

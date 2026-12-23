@@ -19,7 +19,7 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config Environment EnvironmentTyping.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICTyping
   PCUICSigmaCalculus PCUICRenameDef PCUICRenameConv PCUICOnFreeVars PCUICWeakeningConv
-  PCUICCumulativitySpec.
+  PCUICCumulativitySpec PCUICClosed PCUICClosedTyp.
 From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewMetaRenameTyp.
 
 Set Default Goal Selector "!".
@@ -73,6 +73,17 @@ Lemma weakening_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ Γ' t T :
 Proof.
   move=> HE hΓΓ' H.
   exact: (weakening_typing_x Σ (wfΣ := wfΣ) Γ [] Γ' t T HE hΓΓ' H).
+Qed.
+
+(** A MetaRocq-typed closed term, in any well-formed context. *)
+Lemma closed_typing_x (Σ : global_env_ext) {wfΣ : wf Σ} (HE : rew_env Σ) Γ t T :
+  wf_local_x Σ Γ -> Σ ;;; [] |- t : T -> Σ ;;; Γ |-x t : T.
+Proof.
+  move=> wfΓ h.
+  have ct := subject_closed (wfΣ := wfΣ) h; have cT := type_closed (wfΣ := wfΣ) h.
+  have wfΓ' : wf_local_x Σ ([] ,,, Γ) by rw app_context_nil_l.
+  have := weakening_x Σ (wfΣ := wfΣ) [] Γ t T HE wfΓ' (typing_typing_x Σ (wfΣ := wfΣ) _ _ _ h).
+  by rw app_context_nil_l (lift_closed _ _ _ ct) (lift_closed _ _ _ cT).
 Qed.
 
 End Weakening.
