@@ -259,7 +259,7 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model ModelCofix ModelInt63.
+From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63.
 Local Open Scope Z_scope.
 
 Abbreviation heap := (gmap blk block).
@@ -281,6 +281,27 @@ Record odec := mk_odec {
   dec_const : heap → word → option kername;
   dec_ind : word → option inductive;
   dec_sort : word → option sort }.
+
+(** [Vmvalues.uni_instance] (an [Obj.magic], vmvalues.ml:294): the levels
+    of an instance word without qualities ([ModelInst.inst_words]), each
+    read by the level decoder [dl]. Not used by the rules yet. *)
+Fixpoint dec_levels (dl : heap → word → option Level.t) (h : heap) (ws : list word)
+    : option (list Level.t) :=
+  match ws with
+  | [] => Some []
+  | w :: ws =>
+      match dl h w, dec_levels dl h ws with
+      | Some l, Some ls => Some (l :: ls)
+      | _, _ => None
+      end
+  end.
+
+Definition dec_inst (dl : heap → word → option Level.t) (h : heap) (w : word)
+    : option (list Level.t) :=
+  match inst_words h w with
+  | Some (_, ws) => dec_levels dl h ws
+  | None => None
+  end.
 
 (** ** Code and closures *)
 

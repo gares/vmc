@@ -168,7 +168,7 @@ Definition l2_instr (prog : list Z) (gd : list value) (op : opcode) (p : Z) (s :
     cofixpoint is a cell) is a cofixpoint atom, and does not execute
     CLOSURECOFIX or SETFIELD; nor, for the same reason, an instruction
     CHECK<OP>INT63 of primitive integers (L2 executes them; their handlers
-    are those of Repr/ModelInt63.v). The statements of this file about
+    are those of Repr/ModelInt63.v), nor SUBSTINSTANCE (Repr/ModelInst.v). The statements of this file about
     [handler_full] assume it; Refine/SafeCofix.v states progress for the
     machine with cofixpoints without it. *)
 Definition l2_nocofix (op : opcode) (s : M.state) : Prop :=
@@ -183,6 +183,8 @@ Definition l2_nocofix (op : opcode) (s : M.state) : Prop :=
   | CHECKADDINT63 | CHECKSUBINT63 | CHECKMULINT63 | CHECKDIVINT63 | CHECKMODINT63 | CHECKDIVSINT63 | CHECKMODSINT63 | CHECKLXORINT63 | CHECKLORINT63 | CHECKLANDINT63 | CHECKLSLINT63 | CHECKLSRINT63 | CHECKASRINT63 | CHECKEQINT63 | CHECKLTINT63 | CHECKLEINT63 | CHECKLTSINT63 | CHECKLESINT63 | CHECKCOMPAREINT63 | CHECKCOMPARESINT63
   | CHECKADDCINT63 | CHECKSUBCINT63 | CHECKADDCARRYCINT63 | CHECKSUBCARRYCINT63 | CHECKMULCINT63
   | CHECKDIVEUCLINT63 | CHECKDIV21INT63 | CHECKHEAD0INT63 | CHECKTAIL0INT63 | CHECKADDMULDIVINT63 => False
+  (* the handler of Repr/ModelInst.v *)
+  | SUBSTINSTANCE => False
   | _ => True
   end.
 
@@ -667,7 +669,7 @@ Section progress.
     - (* ACCUMULATE *) clr; simpl_exec; case Ecw: closure_words => [[[cp0 info0] fs0]|] //; have [be [benv [Ee Hbe]]] := closure_words_inv _ _ _ _ _ Hsi He Ecw; case Ep: M.pop_vals => [[args sp1]|] //; case Ef: M.pop_frame => [[[[ra e2] x2] sp2]|] //; case Eal: alloc_accu => [v' sto']; fin; case: (pop_vals_le _ _ _ _ _ _ Hst Ep) => _ Hst1; case: (frame_inv _ _ _ _ _ _ _ Hst1 Ef) => c' [e3 [rest Hd]]; have [b Hb] := fresh_key h; eexists; hA; apply: (h_accumulate prog _ _ _ _ _ _ be _ b c' e3 (Z.of_nat x2) rest Ee Hbe); [lia| |exact Hb]; (have -> : Z.to_nat (Z.of_nat extra + 1) = S extra by lia); exact Hd.
     - (* MAKESWITCHBLOCK *) simpl_exec; case E1: M.fetch => [tofs|] //; case E2: M.fetch => [sofs|] //; case E3: M.fetch_count => [an|] //; case E4: M.fetch_count => [z|] //; case Eat: sfield => [atom|] //; case Et: tag_of => [t|] //; have [Ht6 Ht7] := Hnc _ Eat _ Et; (have -> : (t =? atom_cofix_tag) = false by apply/Z.eqb_neq); (have -> : (t =? atom_cofixevaluated_tag) = false by apply/Z.eqb_neq); case Eg: nth_error => [a2|] //; case Es: M.saved_stack => [sv2|] //; fin; have Hannot := proj2 (proj2 (proj2 Hl)) _ E3; rw fetch_operand in E1; rw fetch_operand in E2; fcount E3; fcount E4; case: (sfield_inv _ _ _ _ _ _ Hsi Ha Eat (proj1 (proj2 (proj2 Hl)))) => bm [[tm fm] [atw [-> [Hbm [Hatw Hat]]]]]; have Htw := word_tag_of _ _ _ _ _ Hsi Hat Et (proj1 (proj2 ((proj1 (proj2 Hl)) _ Eat))); (have Hg : field (Vblock default_tag gd) an = Some a2 by []); case: (field_inv _ _ _ _ _ Hgd Hg ltac:(by move=> ???)) => bg [gbl [aw [Egdp [Hbg [Haw Ha2]]]]]; have [sv [h1 Hsave]] : ∃ sv h1, save_stack h aw stk z sv h1; [ destruct z as [|z]; [ exists (WAtom 0), h; exact: ss_atom | move: Es; rw /M.saved_stack /M.is_tailrec_switch; case Ef1: (field a2 1) => [u|] //=; case Etc: M.tailrec_field => [tc|] //=; case Esl: M.slice => [ws|] // _; case: (field_inv _ _ _ _ _ Ha2 Ef1 (Hannot _ Eg)) => ba [abl [f1 [Eaw [Hba [Hf1 Hu]]]]]; have Hofs := saved_ofs_repr _ _ _ _ _ _ Hu (λ k E, gd_tailcall _ _ k Eg (eq_trans Ef1 (f_equal Some E))) Etc; case: (M.slice_inv _ _ _ _ Esl) => Ews Hlen; have [bs Hbs] := fresh_key h; have Hl1 := Forall2_length _ _ _ Hst; eexists _, _; apply: (ss_block h aw stk (S z) ba abl f1 bs); [lia|exact Eaw|exact Hba|exact Hf1| |exact Hbs]; rw Hofs; rw Ews length_take length_drop in Hlen; lia ] | ]; have [bt [bw [bz [ba [bc [Hnd Hfr]]]]]] := fresh_keys5 h1; eexists; hY; apply: (hy_makeswitchblock prog acc_pc gdp _ _ _ _ _ _ tofs sofs (Z.of_nat an) (Z.of_nat z) bm tm fm atw t bg gbl aw sv h1 bt bw bz ba bc E1 E2 E3 E4); [lia|lia|done|exact Hbm|exact Hatw|exact Htw|exact Ht6|exact Ht7|exact Egdp|exact Hbg |rw Nat2Z.id; exact Haw|rw Nat2Z.id; exact Hsave|exact Hnd|exact Hfr].
     - (* MAKEACCU *) by case: Hl.
-    - (* SUBSTINSTANCE *) simpl_exec; by move=> E; discriminate E.
+    - (* SUBSTINSTANCE *) by case: Hnc.
     - (* BRANCH *) clr; simpl_exec; case Eo: M.fetch => [ofs|] //; fin; rw fetch_operand in Eo; eexists; hY; exact: hy_branch Eo.
     - (* CHECKADDINT63 *) by case: Hnc.
     - (* CHECKADDCINT63 *) by case: Hnc.

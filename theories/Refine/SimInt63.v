@@ -43,11 +43,11 @@ From Stdlib Require Uint63.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values Capacity StackCheck.
 From VMC.Machine Require Machine PrimInt.
-From VMC.Repr Require Import Model ModelExt ModelCofix ModelInt63.
+From VMC.Repr Require Import Model ModelExt ModelCofix ModelInst ModelInt63.
 From VMC.Repr Require Types Loop LoopCofix Int63Words.
 From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Repr Sim SimExt SimFix SimSwitch SimCofix Progress Boundary Safe
-  SafeCofix SimInt63Ret.
+  SafeCofix SimInt63Ret SimInst.
 Local Open Scope Z_scope.
 
 (** The conditions of the handlers of primitive integers that L2 does
@@ -63,6 +63,7 @@ Definition l2_instr_pi (prog : list Z) (op : opcode) (p : Z) (s : M.state) : Pro
     (∀ n, operand prog (p + 1) = Some n → 0 ≤ n) ∧ l2_noret s
   else if PrimInt.prim_op_of_opcode_g op is Some pop then
     (∀ n, operand prog (p + 1) = Some n → 0 ≤ n) ∧ l2_noret_g (PrimOps.prim_arity pop - 1) s
+  else if op is SUBSTINSTANCE then True
   else l2_instr_co prog op p s.
 
 Definition l2_pi_ok (prog : list Z) (s : M.state) : Prop :=
@@ -437,12 +438,15 @@ Section sim_int63.
     M.step prog gd s = Some o → accu_at prog s →
     ∃ s' m', o = M.Continue s' ∧ repr_state m' σ' s' ∧ repr_gd m' (st_heap σ').
   Proof.
-    move=> Hr Hgd [op [Hop [Hh|Hh]]] Hstep Hat.
+    move=> Hr Hgd [op [Hop [Hh|[Hh|Hh]]]] Hstep Hat.
     - exact: (step_co_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd
                 (ex_intro _ op (conj Hop Hh)) Hstep Hat).
     - case: s Hr Hstep {Hat} => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] Hstep.
       exact: (handler_i_refine _ _ _ Hh _ _ _ _ _ _ _ (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop)
                 Hst Ha He Hx Hgd Hs Hstep).
+    - case: s Hr Hstep {Hat} => pc2 sp accu env extra sto [/= Hpc Hst Ha He Hx Hs] Hstep.
+      exact: (handler_u_refine prog gd acc_pc fw gdp prog_acc prog_int32 _ _ _ Hh _ _ _ _ _ _ _
+                (pc_ok_repr prog acc_pc prog_acc _ _ _ Hpc Hop) Hst Ha He Hx Hgd Hs Hstep).
   Qed.
 
   Corollary step_pi_refine_rel {m} σ σ' s :
@@ -534,8 +538,21 @@ Section sim_int63.
 
   Lemma l2_instr_pi_co op p s :
     PrimInt.prim_op_of_opcode op = None → PrimInt.prim_op_of_opcode_g op = None →
-    l2_instr_pi prog op p s → l2_instr_co prog op p s.
-  Proof using Type. by rw /l2_instr_pi => -> ->. Qed.
+    op ≠ SUBSTINSTANCE → l2_instr_pi prog op p s → l2_instr_co prog op p s.
+  Proof using Type. rw /l2_instr_pi => -> ->. by case: op. Qed.
+
+  (** Whether the instruction at [pc] is SUBSTINSTANCE. *)
+  Lemma l2_inst_dec s :
+    (∃ p, M.st_pc s = Cpos p ∧ operand prog p = Some (Z.of_nat (opcode_number SUBSTINSTANCE))) ∨
+    (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
+             op ≠ SUBSTINSTANCE).
+  Proof using Type.
+    case: (M.st_pc s) => [p|]; last by right.
+    case E: (operand prog p) => [w|]; last by right=> op p' [<-]; rw E.
+    case: (Z.eq_dec w (Z.of_nat (opcode_number SUBSTINSTANCE))) => Hw.
+    - left. exists p. by subst w.
+    - right=> op p' [<-] E'. rw E in E'. case: E' => Ew Eop. subst op. exact: Hw Ew.
+  Qed.
 
   (** The stack of a check: L2's [SVal y :: sp'], L3's [w :: rest]. *)
   Lemma check_args {m} h sp stk accu a :
@@ -586,10 +603,10 @@ Section sim_int63.
       have Hstk : stk = map WInt bs ++ drop (PrimOps.prim_arity pop - 1) stk by rw -Ews take_drop.
       have Hlb : length bs = (PrimOps.prim_arity pop - 1)%nat by rw -(length_map WInt) -Ews -Hlw.
       case Ew: (int63_exec_g pop (PrimInt.imm_of_int i :: bs)) => [n'|t ns].
-      + eexists _, op, _. split; first done. split; first exact Hf. right.
+      + eexists _, op, _. split; first done. split; first exact Hf. right; left.
         exact: hi_int_g Hpop Hlb Hstk Ew.
       + have [b Hb] := fresh_key h.
-        eexists _, op, _. split; first done. split; first exact Hf. right.
+        eexists _, op, _. split; first done. split; first exact Hf. right; left.
         exact: hi_alloc_g Hpop Hlb Hstk Ew Hb.
     (* the call of the constant: [hi_apply_g] *)
     - case Eo: existsb => //.
@@ -601,7 +618,7 @@ Section sim_int63.
         => bg [gbl [wf [Egdp [Hbg [Hwf Hrw]]]]].
       have [c Hc] : ∃ c, ∀ pc stk a e x, closure_code (St pc stk a e x h) wf = Some c
         by eapply code_val_inv'; eassumption.
-      eexists _, op, _. split; first done. split; first exact Hf. right.
+      eexists _, op, _. split; first done. split; first exact Hf. right; left.
       apply: (hi_apply_g _ _ _ _ _ _ _ _ _ _ _ (Z.of_nat n) bg gbl wf c
                 (take (PrimOps.prim_arity pop - 1) stk) (drop (PrimOps.prim_arity pop - 1) stk) Hpop).
       + by rw -Hlw.
@@ -628,6 +645,10 @@ Section sim_int63.
     end.
   Proof using prog_acc prog_int32 gd_tailcall.
     move=> Hr Hgd Hl Hstep.
+    case: (l2_inst_dec s) => [[p [Epc Hf]]|Hnu].
+    { have [s' [σ' [-> Hh]]] := progress_u prog gd acc_pc fw gdp prog_acc prog_int32 _ _ _ _ Hr Hgd Epc Hf Hstep.
+      exists SUBSTINSTANCE, σ'. split; last by right; right.
+      by have := rs_pc _ _ _ _ Hr; rw Epc /= => ->. }
     case: (l2_check_dec_g s) => [[op [pop [p [Epc [Hf Hpop]]]]]|Hng].
     { have [s' [op' [σ' [-> [Hop Hh]]]]] :=
         progress_pi_g _ _ _ _ _ _ Hr Hgd Epc Hf Hpop (proj2 (Hl _ _ Epc Hf)) Hstep.
@@ -635,11 +656,12 @@ Section sim_int63.
     case: (l2_check_dec s) => [[op [pop [p [Epc [Hf Hpop]]]]]|Hn]; last first.
     { have Hp := progress_co prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
                    (λ op p E1 E2, conj (proj1 (Hl op p E1 E2))
-                      (l2_instr_pi_co _ _ _ (Hn op p E1 E2) (Hng op p E1 E2) (proj2 (Hl op p E1 E2)))) Hstep.
+                      (l2_instr_pi_co _ _ _ (Hn op p E1 E2) (Hng op p E1 E2) (Hnu op p E1 E2)
+                         (proj2 (Hl op p E1 E2)))) Hstep.
       destruct o as [s'|s']; last exact: Hp.
       case: Hp => op [σ' [Hop Hh]]. exists op, σ'. split; [exact Hop|left; exact Hh]. }
     case: σ Hr Hgd => pc stk a e x h Hr Hgd.
-    clear Hng.
+    clear Hng Hnu.
     case: s Hr Hl Hstep Epc => pc2 sp accu env extra sto Hr Hl Hstep /= Epc. subst pc2.
     case: (Hr) => /= Hpc Hst Ha He Hx Hs. subst pc x.
     move: Hstep. rw /M.step; cbn [M.st_pc]. rw (decode_checkint63 _ _ _ _ Hf Hpop).
@@ -648,7 +670,7 @@ Section sim_int63.
     move=> Hex. have [s' ?] := exec_checkint63_cont _ _ _ _ _ Hex. subst o.
     have [w [rest [? [Hy [Hst' [[a' [b' [? ?]]]|[Hni Hnl]]]]]]] :=
       check_args _ _ _ _ _ Hst Ha _ _ eq_refl; subst stk.
-    - subst a w. eexists op, _. split; first exact Hf. right.
+    - subst a w. eexists op, _. split; first exact Hf. right; left.
       by apply: hi_int; first exact: Hpop.
     - case Ff: (M.is_opaque accu || M.is_opaque y).
       { move: Hex. by rw exec_checkint63_foreign. }
@@ -660,7 +682,7 @@ Section sim_int63.
         => bg [gbl [wf [Egdp [Hbg [Hwf Hrw]]]]].
       have [c Hc] : ∃ c, ∀ pc stk a e x, closure_code (St pc stk a e x h) wf = Some c
         by eapply code_val_inv'; eassumption.
-      eexists op, _. split; first exact Hf. right.
+      eexists op, _. split; first exact Hf. right; left.
       apply: (hi_apply _ _ _ _ _ _ _ _ _ _ _ (Z.of_nat n) bg gbl wf c w rest Hpop eq_refl Hnl).
       + exact: fetch_count_inv En.
       + lia.
@@ -772,14 +794,15 @@ Section sim_int63.
   (** The opcode of a handler step is one of the loop. *)
   Lemma handler_pi_op op σ σ' : handler_pi prog acc_pc gdp op σ σ' → op ∈ loop_ops_pi.
   Proof using Type.
-    rw /loop_ops_pi. case=> [Hh|Hi]; apply/elem_of_app.
+    rw /loop_ops_pi. case=> [Hh|[Hi|Hu]]; apply/elem_of_app.
+    3: { right. apply/elem_of_app. right. rw (handler_u_op _ _ _ _ _ Hu). exact: list_elem_of_here. }
     - left. case: Hh => [Hf|Hz].
       + apply/elem_of_app. left. exact: Loop.handler_full_op Hf.
       + rw /LoopCofix.loop_ops_co /Loop.loop_ops. apply/elem_of_app.
         inversion Hz; subst;
           first [solve [left; repeat (first [apply list_elem_of_here | apply list_elem_of_further])]
                 |solve [right; repeat (first [apply list_elem_of_here | apply list_elem_of_further])]].
-    - right. rw /int63_ops.
+    - right. apply/elem_of_app. left. rw /int63_ops.
       have Hs : is_Some (PrimInt.prim_op_of_opcode op) ∨ is_Some (PrimInt.prim_op_of_opcode_g op)
         by case: Hi => *; [left|left|right|right|right]; eexists; eassumption.
       case: op Hs {Hi} => Hs; try (exfalso; case: Hs => -[? E]; discriminate E);
@@ -869,10 +892,13 @@ Section sim_int63.
       + case Epg: (PrimInt.prim_op_of_opcode_g op) => [pg|].
         { apply: (progress_c_ok_ig _ _ _ _ _ Hrs Hop Epg Hx _ Ho).
           have := Hco op _ Epc. rw -Hpc => /(_ Hop). rw /l2_instr_pi Epop Epg. by case. }
+        case: (Nat.eq_dec (opcode_number op) (opcode_number SUBSTINSTANCE)) => Eu.
+        { rw (opcode_number_inj _ _ Eu). exact: c_ok_pi_inst. }
+        have Hu : op ≠ SUBSTINSTANCE by move=> E; apply: Eu; rw E.
         split; last (split; [by move=> [? E]; rw Epop in E | by move=> ? E; rw Epg in E]).
         apply: (progress_c_ok_co prog gd acc_pc fw prog_acc prog_int32 _ _ _ _ Hrs Hop _ Hx Ho Hnx).
         move=> p' Hp'. have ? : p' = p by congruence. subst p'. rw Hpc in Hop.
-        split; [exact: Hl _ _ Epc Hop | exact: l2_instr_pi_co _ _ _ Epop Epg (Hco _ _ Epc Hop)].
+        split; [exact: Hl _ _ Epc Hop | exact: l2_instr_pi_co _ _ _ Epop Epg Hu (Hco _ _ Epc Hop)].
     - move=> ? nf Hnf. subst op.
       case Epc: (M.st_pc s) Hpc => [p|] /= Hpc; last first.
       { move: Hop. rw Hpc prog_acc => -[E].
