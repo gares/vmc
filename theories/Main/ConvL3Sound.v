@@ -62,7 +62,8 @@ Hypothesis (Hgem : const_gd_ok gem).
 Lemma ready_block k t vs : conv_ready Σ k (Vblock t vs) -> forall v, In v vs -> conv_ready Σ k v.
 Proof. by move=> H; inversion H. Qed.
 
-Lemma ready_args k a args : conv_ready Σ k (Vaccu a args) -> forall v, In v args -> conv_ready Σ k v.
+Lemma ready_args k a args :
+  conv_ready Σ k (Vaccu a args) -> forall v, In v (accu_vargs a args) -> conv_ready Σ k v.
 Proof. by move=> H; inversion H. Qed.
 
 (** The scrutinees of the stuck matches of a ready accumulator are
@@ -233,6 +234,34 @@ Let Hgd1 : const_gd_ok ge1 := so_const_gd _ _ _ _ HR1.
        (Values.Vblock Values.atom_switch_tag [xacc; xz]) /\
      rrepr R X h xz zw /\ read_switch h zw sw3 /\ read_annot h (s3_annot sw3) rt tc).
 
+(** The stacks of two constants compared without instances hold no
+    instance: [conv3] never compares an instance word. *)
+Lemma stack_ready_const k h1 s1 h2 s2 X1 X2 kn ls1 ls2 :
+  conv_stack3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) k h1 s1 h2 s2 ->
+  Forall2 (zip_reads ge1 R1 noslot X1 h1) s1 ls1 -> Forall2 (zip_reads ge2 R2 noslot X2 h2) s2 ls2 ->
+  stack_ready Σ k (Aconst kn) ls1 -> stack_ready Σ k (Aconst kn) ls2 ->
+  Forall (zip_ready Σ k) ls1 /\ Forall (zip_ready Σ k) ls2.
+Proof.
+move=> Hc H1 H2.
+have Hp : forall ls, (forall u vs ls', ls <> Zapp (Vuinst u :: vs) :: ls') ->
+    stack_ready Σ k (Aconst kn) ls -> Forall (zip_ready Σ k) ls.
+  move=> ls N H; case: ls N H => [|[[|v vs]|? ? ? ?|? ? ? ?|?] ls] N H //.
+  by case: v N H => //= u N; case: (N u vs ls).
+move=> Hy1 Hy2; split; [apply: Hp Hy1|apply: Hp Hy2]; move=> u vs ls' E; subst.
+- inversion H1 as [|z ? s1' ? Hz H1']; subst; clear H1.
+  case: z Hz Hc => //= ws Hws Hc; inversion Hws as [|w ? ws' ? Hw Hws']; subst.
+  inversion Hc as [|? ? a1 ? ? a2 ? Ha Hs| | |]; subst.
+  inversion Ha as [|? ? ? ? ? w2 ? Hw3 ?]; subst.
+  inversion Hw3 as [? ? ? ? ? ? d1 d2 Hd1 Hd2 Hcw]; subst.
+  exact: conv_whd3_not_uinst_l _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hw Hd1 Hcw u erefl.
+- inversion H2 as [|z ? s2' ? Hz H2']; subst; clear H2.
+  case: z Hz Hc => //= ws Hws Hc; inversion Hws as [|w ? ws' ? Hw Hws']; subst.
+  inversion Hc as [|? ? a1 ? ? a2 ? Ha Hs| | |]; subst.
+  inversion Ha as [|? ? w1 ? ? ? ? Hw3 ?]; subst.
+  inversion Hw3 as [? ? ? ? ? ? d1 d2 Hd1 Hd2 Hcw]; subst.
+  exact: conv_whd3_not_uinst_r _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hw Hd2 Hcw u erefl.
+Qed.
+
 Theorem conv3_refines_all :
   (forall pb k h1 w1 h2 w2, conv3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) pb k h1 w1 h2 w2 ->
    forall X1 X2 v1 v2,
@@ -260,7 +289,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
      rsnap ge1 (ccode Σ) R1 noslot X1 h1 -> rsnap ge2 (ccode Σ) R2 noslot X2 h2 ->
      atom_reads ge1 R1 h1 a1 la1 -> Forall2 (zip_reads ge1 R1 noslot X1 h1) s1 ls1 ->
      atom_reads ge2 R2 h2 a2 la2 -> Forall2 (zip_reads ge2 R2 noslot X2 h2) s2 ls2 ->
-     Forall (zip_ready Σ k) ls1 -> Forall (zip_ready Σ k) ls2 ->
+     stack_ready Σ k la1 ls1 -> stack_ready Σ k la2 ls2 ->
      conv_atom_with Σ Am Em Bm Tm TCm CBm pb k la1 ls1 la2 ls2)
   (fun k h1 s1 h2 s2 _ => forall X1 X2 ls1 ls2,
      rsnap ge1 (ccode Σ) R1 noslot X1 h1 -> rsnap ge2 (ccode Σ) R2 noslot X2 h2 ->
@@ -359,7 +388,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
 - (* ca3_ind *)
   move=> pb k h1 p1 s1 h2 p2 s2 ind Hp1 Hp2 Hc _ IH X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
     Hy1 Hy2.
-  case: la1 Ha1 => // ind1 /= E1; case: la2 Ha2 => // ind2 /= E2.
+  case: la1 Ha1 Hy1 => // ind1 /= E1 Hy1; case: la2 Ha2 Hy2 => // ind2 /= E2 Hy2.
   subst p1 p2.
   have <- := so_ind ge1 D _ R1 HR1 _ _ Hp1; have <- := so_ind ge2 D _ R2 HR2 _ _ Hp2.
   apply: caw_ind; first exact: compare_stack_reads Hc Hz1 Hz2.
@@ -367,12 +396,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
 - (* ca3_rel *)
   move=> pb k h1 p1 s1 h2 p2 s2 n Hp1 Hp2 Hc _ IH X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
     Hy1 Hy2.
-  case: la1 Ha1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn1] Ha1.
+  case: la1 Ha1 Hy1 => [l1|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn1] Ha1 Hy1.
   2-6: by case: Hp1 Ha1 => [? ? _|?] [].
   (* a constant's payload does not decode as a [RelKey] *)
   2: case: Hp1 Ha1 => [p0 n0 Hd /= Ep|? []];
        by rw Ep in Hd; case: (so_const_norel _ _ _ _ HR1 _ _ _ Hd).
-  case: la2 Ha2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn2] Ha2.
+  case: la2 Ha2 Hy2 => [l2|? ? ? ? ?|?|?|? ? ? ? ?|? ?|kn2] Ha2 Hy2.
   2-6: by case: Hp2 Ha2 => [? ? _|?] [].
   2: case: Hp2 Ha2 => [p0 n0 Hd /= Ep|? []];
        by rw Ep in Hd; case: (so_const_norel _ _ _ _ HR2 _ _ _ Hd).
@@ -381,16 +410,17 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   apply: caw_rel; first exact: compare_stack_reads Hc Hz1 Hz2.
   exact: (IH X1 X2).
 - (* ca3_const *)
-  move=> pb k h1 p1 s1 h2 p2 s2 kn Hp1 Hp2 Hc _ IH X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
+  move=> pb k h1 p1 s1 h2 p2 s2 kn Hp1 Hp2 Hc Hcs IH X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
     Hy1 Hy2.
   (* a payload that decodes as a constant reads as that constant *)
-  have -> := atom_reads_const ge1 D (ccode Σ) R1 _ _ _ _ HR1 Ha1 Hp1.
-  have -> := atom_reads_const ge2 D (ccode Σ) R2 _ _ _ _ HR2 Ha2 Hp2.
+  have E1 := atom_reads_const ge1 D (ccode Σ) R1 _ _ _ _ HR1 Ha1 Hp1.
+  have E2 := atom_reads_const ge2 D (ccode Σ) R2 _ _ _ _ HR2 Ha2 Hp2; subst la1 la2.
+  have [{}Hy1 {}Hy2] := stack_ready_const _ _ _ _ _ _ _ _ _ _ Hcs Hz1 Hz2 Hy1 Hy2.
   apply: caw_const; first exact: compare_stack_reads Hc Hz1 Hz2.
   exact: (IH X1 X2).
 - (* ca3_sort *)
   move=> pb k h1 p1 s1 h2 p2 s2 so1 so2 Hp1 Hp2 Hso X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
-    Hy1 Hy2.
+    _ _.
   case: la1 Ha1 => // s1' /= E1; case: la2 Ha2 => // s2' /= E2; subst p1 p2.
   have E1 := so_sort ge1 D _ R1 HR1 _ _ Hp1; have E2 := so_sort ge2 D _ R2 HR2 _ _ Hp2; subst.
   exact: caw_sort.
@@ -403,8 +433,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
 - (* ca3_const_inst *)
   move=> pb k h1 p1 a1 args1 s1 h2 p2 a2 args2 s2 kn ls1 ls2 Hp1 Hp2 Hc Hi1 Hi2 Hic _ IHs _ IHa
     X1 X2 la1 lz1 la2 lz2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2 Hy1 Hy2.
-  have -> := atom_reads_const ge1 D (ccode Σ) R1 _ _ _ _ HR1 Ha1 Hp1.
-  have -> := atom_reads_const ge2 D (ccode Σ) R2 _ _ _ _ HR2 Ha2 Hp2.
+  have E1 := atom_reads_const ge1 D (ccode Σ) R1 _ _ _ _ HR1 Ha1 Hp1.
+  have E2 := atom_reads_const ge2 D (ccode Σ) R2 _ _ _ _ HR2 Ha2 Hp2; subst la1 la2.
   have Hc' : compare_stack lz1 lz2 by exact: compare_stack_reads Hc Hz1 Hz2.
   inversion Hz1 as [|? z1 ? lz1' Hza1 Hzs1]; subst; clear Hz1.
   inversion Hz2 as [|? z2 ? lz2' Hza2 Hzs2]; subst; clear Hz2.
@@ -413,10 +443,11 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   inversion Hv2 as [|? v2 ? vargs2 Hr2 Hrs2]; subst; clear Hv2.
   have E1 := rreads_dec_inst ge1 D (ccode Σ) R1 noslot X1 h1 _ _ _ HR1 Hs1 Hr1 Hi1.
   have E2 := rreads_dec_inst ge2 D (ccode Σ) R2 noslot X2 h2 _ _ _ HR2 Hs2 Hr2 Hi2; subst.
+  move: Hy1 Hy2 => /= Hy1 Hy2.
   inversion Hy1 as [|? ? Hya1 Hys1]; inversion Hy2 as [|? ? Hya2 Hys2]; subst.
   apply: caw_const_inst => //; first exact: inst_conv3_cmp.
   + exact: (IHs X1 X2).
-  + by apply: (IHa X1 X2) => // v Hv; [apply: Hya1|apply: Hya2]; right.
+  + exact: (IHa X1 X2).
 - (* cs3_nil *)
   by move=> k h1 h2 X1 X2 ls1 ls2 _ _ H1 H2; inversion H1; inversion H2; subst => *; apply: csw_nil.
 - (* cs3_app *)

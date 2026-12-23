@@ -50,7 +50,8 @@
       [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_annot].)
     - [conv_ready Σ k v]: the L1 value [v] is a value of the fragment the
       L3 model reads (no fixpoint; every stuck match is stuck on an
-      accumulator), and every
+      accumulator; a universe instance only as argument 0 of the
+      accumulator of a sort or of a constant, [accu_vargs]), and every
       re-entry [vconv.ml] may make on it, and on the results, recursively,
       terminates in L1 with an [_ok] run (an evaluation respecting block
       arities, which the machine can carry out): the application of a
@@ -153,6 +154,16 @@ Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
 Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
 Local Abbreviation run_switch_ok := (run_switch_ok (ccode Σ)).
 
+(** The arguments of an accumulator that the comparison reads as values:
+    all of them, except the universe instance that is argument 0 of a
+    sort or of a polymorphic constant ([whd_accu]'s sort case,
+    [conv_arguments ~from:1]). *)
+Definition accu_vargs (a : atom) (args : list value) : list value :=
+  match a, args with
+  | Asort _, Vuinst _ :: args' | Aconst _, Vuinst _ :: args' => args'
+  | _, _ => args
+  end.
+
 CoInductive conv_ready : nat -> value -> Prop :=
 | cr_int k n : conv_ready k (Vint n)
 | cr_block k tag vs :
@@ -163,7 +174,7 @@ CoInductive conv_ready : nat -> value -> Prop :=
        conv_ready (k + m) w) ->
     conv_ready k (Vclos ρ n b)
 | cr_accu k a args :
-    atom_ready k a -> (forall v, In v args -> conv_ready k v) ->
+    atom_ready k a -> (forall v, In v (accu_vargs a args) -> conv_ready k v) ->
     (forall w, apply_ok (Vaccu a args) [fresh_var k] w -> conv_ready (S k) w) ->
     conv_ready k (Vaccu a args)
 
@@ -205,6 +216,15 @@ Definition zip_ready (k : nat) (z : zipper) : Prop :=
   | Zswitch ci ρ pt brs => switch_ready k ci ρ pt brs
   | Zfix _ _ _ _ => False
   | Zproj _ => True
+  end.
+
+(** The stack [whd_accu] returns with the head atom [a]: ready, except
+    the instance of a polymorphic constant, argument 0 of its first
+    zipper. *)
+Definition stack_ready (k : nat) (a : atom) (stk : list zipper) : Prop :=
+  match a, stk with
+  | Aconst _, Zapp (Vuinst _ :: vs) :: stk' => Forall (zip_ready k) (Zapp vs :: stk')
+  | _, _ => Forall (zip_ready k) stk
   end.
 
 End Ready.
