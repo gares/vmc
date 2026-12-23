@@ -287,10 +287,10 @@ inversion Hv; subst; try block_val_absurd.
     rw /is_accumulate HA /kind_of_closure HG /closure_arity HR HG operand_fetch Ha.
     by do 2 split => //; congr Some; lia.
 - (* vr_partial *)
-  match goal with H : fun_code _ _ _ _ _ _ _ _ _ |- _ => rename H into Hf end.
+  match goal with H : pfun_code _ _ _ _ _ _ _ _ _ _ |- _ => rename H into Hf end.
   match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
   match goal with H : vs <> [] |- _ => rename H into Hvs end.
-  have [? [? [? [? [_ [_ [_ [[q Hpl] [_ Hn]]]]]]]]] := Hf.
+  have [[q [? Hpl]] Hn] := pfun_code_placed _ _ _ _ (rs_ak R) sl _ _ _ _ _ _ Hf.
   exists (List.rev vs ++ ρ), n, b; split => //.
   have Hlen := Forall2_length Hws.
   have Hv0 : #|vs| <> 0 by move/length_zero_iff_nil.

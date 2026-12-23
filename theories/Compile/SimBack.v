@@ -1567,6 +1567,22 @@ move=> k [<-]; exists extras, ra, e, x, rest, (map SVal wsall).
 by rw /R' /= map_app -app_assoc length_map length_app; split => //; split => //; lia.
 Qed.
 
+(* INTERFACE: to prove *)
+(** The entry of the closure of the body of a polymorphic constant
+    ([body_pre], in [comp_env_fun_univs m]). *)
+Lemma poly_body_pre W1 nu m b lbl envv vsall wsall extras ra e x rest a σ :
+  poly_code ge c gd lpos nu m b lbl -> mode_ok (Bound nu) (List.rev vsall) ->
+  Forall2 (vrelW W1) vsall wsall -> #|wsall| = S m ->
+  exists st body st' s' R',
+    Dyn.gstar (off:=off) c gd (at_fun (lpos lbl) envv (wsall ++ extras) (frame ra e x ++ rest) a σ) s' /\
+    compile_lam (gmode (Bound nu)) (comp_env_fun_univs m) b (S m) [Kreturn (S m)] st = (body, st') /\
+    fv_ok st /\ is_prefix (rev (fv_rev (cs_fv st'))) [] /\ Funs (cs_funs st') /\
+    cenv_ok (comp_env_fun_univs m) (S m) 0 /\ matchk body s' R' /\
+    env_relW W1 (List.rev vsall) (comp_env_fun_univs m) (S m) [] R' /\ shape_ok [Kreturn (S m)] R' /\
+    r_store R' = σ.
+Proof. Admitted.
+
+
 Lemma vrel_clos_pos W1 ρ m b w : vrelW W1 (L.Vclos ρ m b) w -> 0 < m.
 Proof.
 move=> H; inversion H; subst; try lia.
@@ -1708,7 +1724,23 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
 - (* partial application *)
   by eexists; apply: sl_apply_partial.
 - (* exact application: the body *)
-  case: (clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm); last first.
+  case: (clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf Hwne Hnorm) => [|[|]]; revgoals.
+  { (* the body of a polymorphic constant *)
+    move=> [nu [mm [lbl [fvs [vs0 [ws0 [Hpc [Hmo [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]].
+    subst s ρ.
+    have HN : #|ws0 ++ ws| = S mm.
+      by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf) EN; lia.
+    have [st [body [st' [s' [R' [Hs' [Eb [Hok [Hpre [Hfuns [Hcenv [Hm [Henv' [Hsh Hst]]]]]]]]]]]]]] :=
+      poly_body_pre W1 nu mm b lbl (Vclos (Cpos (lpos lbl)) closure_info fvs) (vs0 ++ vs) (ws0 ++ ws) extras ra e x rest a σ Hpc
+        ltac:(by rw List.rev_app_distr; exact: mode_ok_app) (Forall2_app Hf0 Hf) HN.
+    rw List.rev_app_distr in Henv'.
+    have Hwb : wf_lamM (Bound nu) #|List.rev vs ++ List.rev vs0| b.
+      by rw length_app !List.length_rev (_ : #|vs| + #|vs0| = S mm); [lia|exact: poly_wf Hpc].
+    have [v Hv] := IHe _ _ (fun H => Hnw (wap_exact _ _ _ _ Heq H)) W1 (Bound nu)
+      (comp_env_fun_univs mm) (S mm) [Kreturn (S mm)] body st st' [] 0 s' R' HW
+      ltac:(by exact: mode_ok_app) Hwb Eb Hok Hpre Hfuns Hcenv Hm Henv' ltac:(by rw Hst)
+      (npops0 [Kreturn (S mm)] (S mm) isT) ltac:(by move=> k0 [<-]) Hsh (fin_star _ _ _ _ _ Hfin Hs').
+    by exists v; apply: sl_apply_exact. }
     (* the body of a cofixpoint ([mk_cofix_body]) *)
     move=> [md [N [lb [envv [ls [ρ0 [vs0 [ws0 [Hcb [Hf0 [Eρ [EN [Hn0 Es]]]]]]]]]]]]].
     subst s ρ.
@@ -1749,7 +1781,35 @@ case: (Nat.lt_trichotomy #|vs| m) => [Hlt|[Heq|Hgt]].
   case: ws2 Hf2 Hnorm Hwne => [|w2 ws2] Hf2 Hnorm Hwne.
     by exfalso; apply: Hne2; apply/length_zero_iff_nil; rw (Forall2_length Hf2).
   rw -app_assoc in Hnorm.
-  case: (clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf1 Hw1 Hnorm); last first.
+  case: (clos_entry W1 _ _ _ _ _ _ _ _ _ _ _ Hvf Hf1 Hw1 Hnorm) => [|[|]]; revgoals.
+  { (* the body of a polymorphic constant *)
+    move=> [nu [mm [lbl [fvs [vs0 [ws0 [Hpc [Hmo [Hf0 [Eρ [EN [Hn0 [_ Es]]]]]]]]]]]]].
+    subst s ρ.
+    have HN : #|ws0 ++ ws1| = S mm.
+      by rw length_app -(Forall2_length Hf0) -(Forall2_length Hf1) EN; lia.
+    have Hmo1 : mode_ok (Bound nu) (List.rev (vs0 ++ vs1)) by rw List.rev_app_distr; exact: mode_ok_app.
+    have [st [body [st' [s' [R' [Hs' [Eb [Hok [Hpre [Hfuns [Hcenv [Hm [Henv' [Hsh Hst]]]]]]]]]]]]]] :=
+      poly_body_pre W1 nu mm b lbl (Vclos (Cpos (lpos lbl)) closure_info fvs) (vs0 ++ vs1) (ws0 ++ ws1)
+        ((w2 :: ws2) ++ extras) ra e x rest a σ Hpc Hmo1 (Forall2_app Hf0 Hf1) HN.
+    rw List.rev_app_distr in Henv'.
+    have Hwb : wf_lamM (Bound nu) #|List.rev vs1 ++ List.rev vs0| b.
+      by rw length_app !List.length_rev (_ : #|vs1| + #|vs0| = S mm); [lia|exact: poly_wf Hpc].
+    have [v1 Hv1] := IHe _ _ (fun H => Hnw (wap_over_body _ _ _ _ _ Hl1 Hne2 H)) W1 (Bound nu)
+      (comp_env_fun_univs mm) (S mm) [Kreturn (S mm)] body st st' [] 0 s' R' HW ltac:(by exact: mode_ok_app) Hwb Eb Hok
+      Hpre Hfuns Hcenv Hm Henv' ltac:(by rw Hst)
+      (npops0 [Kreturn (S mm)] (S mm) isT) ltac:(by move=> k0 [<-]) Hsh (fin_star _ _ _ _ _ Hfin Hs').
+    have Hv1' : eval_sl sl (List.rev (vs0 ++ vs1)) b v1 by rw List.rev_app_distr.
+    have Hnw2 : ~ wrong_apply sl v1 vs2.
+      by move=> H; apply: Hnw; apply: wap_over Hl1 Hne2 (ok_of_sl _ _ _ Hv1) H.
+    have Hfun1 := not_wrong_fun _ _ Hnw2.
+    have [V1 [w1 [s1 [HV1 [Hs1 [_ [a1 [σ1 [Hsi1 [Hvw1 Hn1]]]]]]]]]] :=
+      call_poly_body (off:=off) ge c gd lpos ak sl G W1 nu mm b lbl (Vclos (Cpos (lpos lbl)) closure_info fvs)
+        (vs0 ++ vs1) (ws0 ++ ws1) ((w2 :: ws2) ++ extras) ra e x rest a v1 σ ((proj1 sim) _ _ _ Hv1' W1 HW)
+        Hpc Hmo1 (Forall2_app Hf0 Hf1) HN (fun _ => Hfun1) Hsi.
+    have [v Hv] := IHk v1 vs2 ltac:(rw length_app in Hk; lia) Hnw2 Hne2 V1 w1 (w2 :: ws2) extras ra
+      e x rest a1 σ1 s1 (wle_trans _ _ _ HW HV1) Hvw1 (vrels_mono _ _ _ _ HV1 Hf2) Hsi1 Hn1
+      (fin_star _ _ _ _ _ Hfin Hs1).
+    by exists v; apply: sl_apply_over Hv1 Hv. }
     (* the body of a cofixpoint ([mk_cofix_body]) *)
     move=> [md [N [lb [envv [ls [ρ0 [vs0 [ws0 [Hcb [Hf0 [Eρ [EN [Hn0 Es]]]]]]]]]]]]].
     subst s ρ.

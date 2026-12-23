@@ -186,6 +186,13 @@ rw /links in_flat_map; split.
   by exists (kn, o); split; [apply/in_rev; rw rev_involutive|rw E; left].
 Qed.
 
+Lemma links_poly tab kn nu m b :
+  ctab_get tab kn = Some (BCdefined_poly nu m b) -> In (kn, Bound nu, b) (links tab).
+Proof.
+move=> E; rw /links in_flat_map; have /in_map_iff [[k o] [/= Ek Hin]] := ctab_get_In _ _ _ E; subst k.
+by exists (kn, o); split; [apply/in_rev; rw rev_involutive|rw E; left].
+Qed.
+
 Definition is_global (md : uinstance) : bool := if md is Global then true else false.
 
 (** ** The linked environment
@@ -458,9 +465,9 @@ have Hvw := body_val_vrel _ _ _ _ _ _ _ _ _ _ _ _ Hwb Hev Hcs Hp Hw.
 have [m0 Hg] := Hin2 kn b (or_introl erefl).
 rw -app_assoc /=.
 have Hstep : const_slotsW ge c gd lpos ak noslot (before G (kn :: pre)) [].
-{ move=> kn'; have [H1 H2] := Hcs kn'; split; last first.
-    move=> E; apply: H2; move: E; rw /before; case: (G kn') => [[? ?|?||? ? ?]|] //=.
-    by case: ifP.
+{ move=> kn'; have [H1 [H2 H3]] := Hcs kn'; split; last split.
+  2: by move=> E; apply: H2; move: E; rw /before; case: (G kn') => [[? ?|?||? ? ?]|] //=; case: ifP.
+  2: by move=> nu m' b' /before_sub E; apply: H3; rw /before E.
   move=> m b' E; have Eg := before_sub _ _ _ _ E.
   have Hmono : forall k bc, before G pre k = Some bc -> before G (kn :: pre) k = Some bc.
   { move=> k bc; rw /before; case: (G k) => [[? ?|?||? ? ?]|] //=.
@@ -488,12 +495,13 @@ Theorem link_slots fuel (ge : glob_env) (lam : lambda) (ak : nat -> nat) (G : ct
   (forall kn b, In (kn, Global, b) (ge_link ge) <-> exists m, G kn = Some (BCdefined m b)) ->
   (forall kn, G kn = Some BCconstant ->
      ge_const_val ge kn = accu_of (atom_id (ge_const_key ge kn)) []) ->
+  (forall kn nu m b, G kn <> Some (BCdefined_poly nu m b)) ->
   evals G [] (ge_link ge) ->
   link_runs fuel ge lam ->
   let P := compile_program ge lam in
   const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G [].
 Proof.
-move=> Hwf Hwfl Hlk Hax Hev Hr P.
+move=> Hwf Hwfl Hlk Hax Hnp Hev Hr P.
 have Hpl : placed ge (pg_code P) (pg_globals P) (prog_lpos ge lam) 0 (prog_items ge lam).
 { rw /P /compile_program; case Em: to_memory => [code relocs] /=.
   have := image_placed ge lam ak _ _ _ Hwf Hwfl Em.
@@ -501,10 +509,11 @@ have Hpl : placed ge (pg_code P) (pg_globals P) (prog_lpos ge lam) 0 (prog_items
 move: Hpl; rw prog_items_app => /placed_app [_]; rw Z.add_0_l => /link_starts_placed Hpl.
 have H0 : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (before G []) [].
 { move=> kn; split; first by move=> m b; rw /before; case: (G kn) => [[? ?|?||? ? ?]|].
-  by move=> /before_sub; exact: Hax. }
+  split; first by move=> /before_sub; exact: Hax.
+  by move=> nu m b /before_sub /Hnp. }
 have := slots_from _ _ _ _ _ ak G _ [] _ _ _ Hwfl Hpl Hr Hev H0.
 move=> /(_ ltac:(by move=> kn m b E _; apply/Hlk; exists m) ltac:(by move=> kn b /Hlk)) H kn.
-have [H1 H2] := H kn; split; last by move=> /Hax.
+have [H1 _] := H kn; split; last split; [|by move=> /Hax|by move=> nu m b /Hnp].
 move=> m b E; have [|v [Hv Hvw]] := H1 m b.
 { rw /before E app_nil_r; case Ex: existsb => //.
   have /existsb_exists : exists k, In k (List.rev (map (fun kb => kb.1.1) (ge_link ge))) /\ eqb kn k.
@@ -540,11 +549,13 @@ Theorem link_check_slots ak :
   const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ctab_get tab) [].
 Proof.
 case: Hck_split => H1 H2 _ H4 H5.
-apply: (link_slots fuel ge lam ak (ctab_get tab) n H1 _ _ _ (evals_fun_ok _ _ _ _ H4) H5).
+apply: (link_slots fuel ge lam ak (ctab_get tab) n H1 _ _ _ _ (evals_fun_ok _ _ _ _ H4) H5).
 - apply/Forall_forall => kb Hkb; move/forallb_forall: H2 => /(_ _ Hkb) /andP [/andP [Hg Hw] _].
   by split => //; move: Hg; case: kb.1.2.
 - by move=> kn b; exact: links_spec.
 - by move=> kn E; rw /ge /= E.
+- move=> kn nu m b /links_poly Hin.
+  by move/forallb_forall: H2 => /(_ _ Hin) /andP [/andP [Hg _] _].
 Qed.
 
 (** The same for the table of a global environment [Σ]. *)
