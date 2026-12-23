@@ -1,7 +1,7 @@
 (* Commands of the differential tests (README.setup.md): compare the
    compiler model with Rocq's bytecode compiler on a term (VMCDiff...; on
    a term with a cofixpoint or a let, also the model's own translation of it,
-   trdiff.ml), and
+   trdiff.ml; VMCDiffBody: the compiled body of a constant, bodydiff.ml), and
    the conversion test model with Rocq's Vconv on a pair of terms
    (VMCConv...). *)
 
@@ -14,7 +14,8 @@ open Stdarg
 VERNAC COMMAND EXTEND VMCDiff CLASSIFIED AS QUERY
 | [ "VMCDiff" string(name) constr(c) ] -> { Trdiff.check name 0 (Vmcdiff.run name 0 c) }
 | [ "VMCDiffOpen" natural(n) string(name) constr(c) ] -> { Trdiff.check name n (Vmcdiff.run name n c) }
-| [ "VMCDiffSummary" ] -> { let failed = Trdiff.summary () in Vmcdiff.summary (); Trdiff.fail failed }
+| [ "VMCDiffBody" string(name) reference(r) ] -> { Bodydiff.run name r }
+| [ "VMCDiffSummary" ] -> { let failed = Trdiff.summary () @ Bodydiff.summary () in Vmcdiff.summary (); Trdiff.fail failed }
 | [ "VMCConv" string(name) constr(c1) "with" constr(c2) ] -> { Convdiff.run name c1 c2 }
 | [ "VMCConvSummary" ] -> { Convdiff.summary () }
 END

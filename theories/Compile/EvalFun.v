@@ -56,9 +56,17 @@ Fixpoint eval_ok_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value
       | Some (Vaccu a args) => Some (Vaccu (Aswitch (Vaccu a args) ci ρ pt brs) [])
       | _ => None
       end
-    | Lsort s => if is_closed_sort (cur_inst ρ) s then Some (Vaccu (Asort s) []) else None
+    | Lsort s =>
+      match cur_inst ρ with
+      | Some ι => Some (Vaccu (Asort s) (if Universes.closedu_sort 0 s then [] else [Vuinst ι]))
+      | None => Some (Vaccu (Asort s) [])
+      end
     | Lind ind [] => Some (Vaccu (Aind ind) [])
-    | Lind _ (_ :: _) => None
+    | Lind ind ((_ :: _) as u) =>
+      match inst_eval (cur_inst ρ) u with
+      | Some u' => Some (Vaccu (Aind ind) [Vuinst u'])
+      | None => None
+      end
     | Lprod dom codom =>
       match eval_ok_fun n ρ dom, eval_ok_fun n ρ codom with
       | Some vd, Some vc => Some (Vblock 0 [vd; vc])
@@ -85,7 +93,22 @@ Fixpoint eval_ok_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value
       | Some BCconstant => Some (Vaccu (Aconst kn) [])
       | _ => None
       end
-    | Lconst _ (_ :: _) => None
+    | Lconst kn ((_ :: _) as u) =>
+      match inst_eval (cur_inst ρ) u with
+      | Some u' =>
+        match G kn with
+        | Some (BCdefined_poly nu _ b) =>
+          if nu =? #|u| then
+            match eval_ok_fun n [] (mkLlam [anonR] b) with
+            | Some vf => apply_ok_fun n vf [Vuinst u']
+            | None => None
+            end
+          else None
+        | Some BCconstant => Some (Vaccu (Aconst kn) [Vuinst u'])
+        | _ => None
+        end
+      | None => None
+      end
     | Luint i => Some (Vint i)
     | Lprim kn op args =>
       match eval_ok_args_fun n ρ args with
@@ -190,8 +213,12 @@ split; [|split].
       case Eb: nth_error => [[ids b]|] //; case: Nat.eqb_spec => // Hl Hb.
       exact: ok_case_block (IHe _ _ _ Es) Ht Eb Hl (IHe _ _ _ Hb).
     * by case=> <-; constructor; apply: IHe.
-  + by case: ifP => // Hs [<-]; constructor.
-  + by case: uI => // -[<-]; constructor.
+  + case Ei: (cur_inst ρ) => [ι|] [<-]; last by apply: ok_sort; rw Ei.
+    case Es: (Universes.closedu_sort 0 s); last exact: (ok_sort_inst _ _ _ Ei Es).
+    by apply: ok_sort; rw Ei /= Es.
+  + case: uI => [|l u]; first by case=> <-; constructor.
+    case Eu: (inst_eval _ _) => [u'|] // [<-].
+    by apply: (ok_inductive_inst _ _ _ _ _ Eu).
   + case Ed: (eval_ok_fun n ρ dom) => [vd|] //; case Ec: eval_ok_fun => [vc|] // [<-].
     by constructor; apply: IHe.
   + case Ed: (eval_ok_fun n ρ d) => [vd|] // Hb.
@@ -202,9 +229,15 @@ split; [|split].
     * case: ifP => // /Nat.ltb_spec0 Ht H; exact: ok_proj (IHe _ _ _ Ec) Ht H.
     * by case=> <-; apply: ok_proj_accu; apply: IHe.
   + by case=> <-; constructor.
-  + case: uC => //; case Eg: (G kn) => [[m b|kn'||? ? ?]|] //.
-    * by move/IHe => H; apply: ok_const Eg H.
-    * by case=> <-; apply: ok_const_accu.
+  + case: uC => [|l u].
+    * case Eg: (G kn) => [[m b|kn'||? ? ?]|] //.
+      -- by move/IHe => H; apply: ok_const Eg H.
+      -- by case=> <-; apply: ok_const_accu.
+    * case Eu: (inst_eval _ _) => [u'|] //; case Eg: (G kn) => [[m b|kn'||nu m b]|] //.
+      -- by case=> <-; apply: (ok_const_accu_inst _ _ _ _ _ Eg Eu).
+      -- case: (Nat.eqb_spec nu #|l :: u|) => // Enu; subst nu.
+         case Ev: (eval_ok_fun n [] _) => [vf|] // /IHp Hp.
+         by apply: (ok_const_inst _ _ _ _ _ _ _ _ _ Eg (IHe _ _ _ Ev) Eu Hp).
   + by case=> <-; constructor.
   + case Ea: (eval_ok_args_fun n ρ args) => [vs|] //.
     case Eu: (uints_of vs) => [xs|].

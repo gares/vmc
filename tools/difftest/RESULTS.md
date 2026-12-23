@@ -23,7 +23,11 @@ own translation (`[translation]`, below).
 | `CoFix.v` | 62 | 62 | 0 | **0** | 62 (1) | 0 | 0 |
 | `Int63.v` | 79 | 79 | 0 | **0** | 79 (7) | 0 | 0 |
 | `Int63Carry.v` | 31 | 31 | 0 | **0** | 31 (4) | 0 | 0 |
-| **Total** | **468** | **467** | **1** | **0** | 467 (71) | 1 | 9 |
+| `Univ.v` | 30 | 29 | 1 | **0** | 29 (2) | 1 | 0 |
+| **Total** | **498** | **496** | **2** | **0** | 496 (73) | 2 | 9 |
+
+`Univ.v` also tests the compiled bodies of 50 constants (`[body]` lines,
+below).
 
 ## The model's own translation of cofixpoints and lets (`[translation]`)
 
@@ -52,7 +56,8 @@ cofixpoints satisfy `cofix_eta_ok`. A term that names a constant marked
 | `Consts.v` | 3 | 1 | 2 (`Register Inline`) | 0 | **0** |
 | `Proj.v` | 1 | 1 | 0 | 0 | **0** |
 | `TestSuite.v` | 1 | 1 | 0 | 0 | **0** |
-| **Total** | **130** | **115** | **9** | **6** | **0** |
+| `Univ.v` | 4 | 3 | 0 | 1 (polymorphic mask) | **0** |
+| **Total** | **134** | **118** | **9** | **7** | **0** |
 
 Constants are printed by their canonical name on both sides, as MetaRocq
 quotes them: a constant included by a module has several user names
@@ -188,15 +193,17 @@ the code and 21 of the translation, every term with `add` or `sub`.
 
 ## SKIP
 
-- **`Lind` with a universe instance, 1 term:** `ind_poly` of `Types.v`.
-  `Translate.v` rejects universe-polymorphic inductive types.
+- **`Lind` with a universe instance, 2 terms:** `ind_poly` of `Types.v`
+  and `ind_poly_type` of `Univ.v`. `Translate.v` rejects
+  universe-polymorphic inductive types.
 
 ## Global constants (`Lconst`)
 
 The model has global constants: `Lconst kn` in the
 IR, `Kgetglobal kn` in the compiler, emitted as GETGLOBAL/PUSHGETGLOBAL
 with a `Reloc_getglobal kn` relocation shared per constant. `to_model`
-maps genlambda's `Lconst (kn, u)` (empty instance) to `Lconst`, numbering
+maps genlambda's `Lconst (kn, u)` to `Lconst kn u` (the levels of `u`,
+quoted as MetaRocq quotes them; below for non-empty instances), numbering
 the constants by order of appearance; the relocations are printed back as
 the real ones (`global <name>`). The 13 former SKIPs are EXACT: the 11
 `Lconst` terms of `Consts.v` (definitions, an axiom, an opaque proof, a
@@ -205,6 +212,44 @@ arguments, `const_mask`: an argument erased by the mask of `BCdefined`,
 the dummy `Lint 0` taken from genlambda's IR, and a constant under a let)
 and `Case5`/`Case7` of `TestSuite.v` (the constant `not` in the return
 type).
+
+## Universe-polymorphic constants (`Univ.v`, 2026-12-23)
+
+Polymorphic constants called with the identity, a permuted, a closed and a
+mixed instance (`Kacc` of the instance, `Const_univ_instance`,
+SUBSTINSTANCE), partial and over-applications, constants without
+arguments, open and closed sorts in polymorphic bodies, aliases,
+polymorphic axioms, inner closures that capture the instance (`FVuniv`:
+fixpoints, matches, lambdas) and top-level terms (the `Global` mode).
+Instance relocations are printed as the model's levels on both sides
+(Rocq's through the plugin's quoting: `Set`, `Var(i)`, the name of a
+global level), SUBSTINSTANCE with its slot.
+
+Top-level terms: 30, 29 EXACT, 1 SKIP (`ind_poly_type`), optimiser 29 same.
+
+`VMCDiffBody "name" c` (`bodydiff.ml`) compares the compiled body of the
+constant `c`, Rocq's `Vmbytegen.compile_constant_body`, with the model:
+
+- `[body]`: genlambda's lambda term of the body, compiled by the
+  extracted `compile_link_at` in the mode `Link.v` uses (`Global` for a
+  monomorphic constant, `Bound nu` for `nu` universe variables, where
+  Rocq uses `Bound (0, nu)`), and its mask (`body_mask`): **50 constants,
+  45 EXACT, 5 not compiled by Rocq (3 aliases, 2 axioms), 0 DIFF**,
+  optimiser 0 DIFF;
+- `ctable`: the model's own decision (`Ctable.ccode` on the quoted
+  environment: alias, constant, `BCdefined`, `BCdefined_poly nu`, mask,
+  and the code of its own translation): **31 EXACT, 1 OUTSIDE (a match on
+  a polymorphic inductive type), 18 KNOWN, 0 DIFF**.
+
+KNOWN: each of the 18 bodies applies a polymorphic constant to an argument
+its mask marks unused (`pid@{u} A x`, `A` unused). genlambda replaces the
+argument by the dummy `Lint 0` (`PUSHCONST0`), the model's translation
+keeps it (`PUSHACC`), and so the mask of the calling body differs too.
+This is the deviation documented at `Translate.get_alias`
+(`BCdefined_poly` gives the empty mask). The same deviation makes
+`let_pid` KNOWN in the `[translation]` lines. The bodies whose calls use
+every argument (`pT_id`, `pT_g`, `pT2_perm`, `pT2_mixed`, `pT2_inner`)
+are EXACT for `ctable` too.
 
 ## What the new terms cover
 
@@ -282,7 +327,8 @@ Rocq's `Vconv` against the executable conversion model (`ConvFun.v`), on
 the switch's Rocq 9.3.1 (2026-12-21). Every pair `t1 with t2` is tested for
 both conversion problems: CONV (`Vconv.vm_conv_gen CONV` against the model
 with `Conv`) and CUMUL (`t1 <= t2`: `Vconv.vm_conv_gen CUMUL` against the
-model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems.
+model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems
+(`UnivPairs.v`: 2026-12-23).
 
 CONV:
 
@@ -297,7 +343,8 @@ CONV:
 | `CoFixPairs.v` | 53 | 52 (30, 22; 3) | 0 | 1 | **0** |
 | `Int63Pairs.v` | 66 | 66 (51, 15; 5) | 0 | 0 | **0** |
 | `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
-| **Total** | **482** | **480** (257, 223; 15) | **1** | **1** | **0** |
+| `UnivPairs.v` | 67 | 65 (40, 25; 2) | 0 | 2 | **0** |
+| **Total** | **549** | **545** (297, 248; 17) | **1** | **3** | **0** |
 
 CUMUL:
 
@@ -312,7 +359,23 @@ CUMUL:
 | `CoFixPairs.v` | 53 | 52 (31, 21; 3) | 0 | 1 | **0** |
 | `Int63Pairs.v` | 66 | 66 (53, 13; 5) | 0 | 0 | **0** |
 | `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
-| **Total** | **482** | **480** (287, 193; 15) | **1** | **1** | **0** |
+| `UnivPairs.v` | 67 | 65 (49, 16; 2) | 0 | 2 | **0** |
+| **Total** | **549** | **545** (336, 209; 17) | **1** | **3** | **0** |
+
+- `UnivPairs.v` (2026-12-23): polymorphic axioms at equal, different and
+  constrained-equal universes, sorts produced in polymorphic bodies,
+  cumulativity on them, polymorphic constants unfolding to equal values.
+  CONV: 65 AGREE (40 convertible, 25 not), CUMUL: 65 AGREE (49, 16),
+  2 SKIP (a polymorphic inductive type) for each. Flagged: `sort_under_diff`
+  and `unfold_head_inst` (the two terms do not have the same type). The
+  pairs exercise the comparison of instances (`inst_cmpb`: `pax@{Set}`
+  against `pax@{g}` is not convertible, `pax@{g}` against `pax@{h}` is,
+  under `h = g`) and the instantiation of the sort accumulators of
+  polymorphic bodies (`ptype@{g}` against `Type@{h}`). Before
+  `ConvFun.eval_fun` evaluated constants with a universe instance (the
+  rules `eval_const_inst` and `eval_const_accu_inst` of `Eval.v`), the
+  model gave no answer on the 65 pairs. Vconv and the standard conversion
+  agree on every pair.
 
 - `Int63CarryPairs.v` (2026-12-20): the ten other operations (carries,
   pairs, one or three arguments); 28 pairs, CONV and CUMUL: 28 AGREE (24

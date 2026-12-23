@@ -50,7 +50,8 @@
       [ge]: [Sim.switch_code] records it, [ConvL3Reentry.arel_switch_annot].)
     - [conv_ready Σ k v]: the L1 value [v] is a value of the fragment the
       L3 model reads (no fixpoint; every stuck match is stuck on an
-      accumulator), and every
+      accumulator; a universe instance only as argument 0 of the
+      accumulator of a sort or of a constant, [accu_vargs]), and every
       re-entry [vconv.ml] may make on it, and on the results, recursively,
       terminates in L1 with an [_ok] run (an evaluation respecting block
       arities, which the machine can carry out): the application of a
@@ -153,6 +154,16 @@ Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
 Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
 Local Abbreviation run_switch_ok := (run_switch_ok (ccode Σ)).
 
+(** The arguments of an accumulator that the comparison reads as values:
+    all of them, except the universe instance that is argument 0 of a
+    sort or of a polymorphic constant ([whd_accu]'s sort case,
+    [conv_arguments ~from:1]). *)
+Definition accu_vargs (a : atom) (args : list value) : list value :=
+  match a, args with
+  | Asort _, Vuinst _ :: args' | Aconst _, Vuinst _ :: args' => args'
+  | _, _ => args
+  end.
+
 CoInductive conv_ready : nat -> value -> Prop :=
 | cr_int k n : conv_ready k (Vint n)
 | cr_block k tag vs :
@@ -163,7 +174,7 @@ CoInductive conv_ready : nat -> value -> Prop :=
        conv_ready (k + m) w) ->
     conv_ready k (Vclos ρ n b)
 | cr_accu k a args :
-    atom_ready k a -> (forall v, In v args -> conv_ready k v) ->
+    atom_ready k a -> (forall v, In v (accu_vargs a args) -> conv_ready k v) ->
     (forall w, apply_ok (Vaccu a args) [fresh_var k] w -> conv_ready (S k) w) ->
     conv_ready k (Vaccu a args)
 
@@ -205,6 +216,15 @@ Definition zip_ready (k : nat) (z : zipper) : Prop :=
   | Zswitch ci ρ pt brs => switch_ready k ci ρ pt brs
   | Zfix _ _ _ _ => False
   | Zproj _ => True
+  end.
+
+(** The stack [whd_accu] returns with the head atom [a]: ready, except
+    the instance of a polymorphic constant, argument 0 of its first
+    zipper. *)
+Definition stack_ready (k : nat) (a : atom) (stk : list zipper) : Prop :=
+  match a, stk with
+  | Aconst _, Zapp (Vuinst _ :: vs) :: stk' => Forall (zip_ready k) (Zapp vs :: stk')
+  | _, _ => Forall (zip_ready k) stk
   end.
 
 End Ready.
@@ -262,14 +282,141 @@ Definition rsnap (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) : Prop :=
 Lemma rsnap_gd (R : rside) sl X h : rsnap R sl X h -> rgd R X h.
 Proof. exact: si_gd. Qed.
 
+(** No value related to an L1 value is an empty array of tag 0. *)
+Lemma rrepr_not_warray_nil (R : rside) sl X h v x q :
+  rsnap R sl X h -> rs_vrel R sl (sn_W X) v x -> rrepr R X h x q -> warray h q = Some [] -> False.
+Proof.
+move=> /si_cells [_ Hc] Hv Hr; rw /rrepr in Hr.
+have Hnf := vrel_not_foreign _ _ _ _ _ _ _ _ _ Hv.
+case: Hr Hv Hnf => //=.
+- move=> t Hv _; case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
+  subst t => _; apply: vrelW_not_atom0; exact: Hv.
+- move=> t fs b ws -> Hf _ Hv _; case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
+  rw decidable.bool_decide_true // => -[Ews]; subst t ws.
+  inversion Hf; subst; apply: vrelW_not_atom0; exact: Hv.
+- by move=> cp info env b c ws Hb _ _ _ _ _; rw Hb decidable.bool_decide_false.
+- by move=> cp b c Hb _ _ _ _; rw Hb decidable.bool_decide_false.
+- move=> cps env i b cs ws Hb _ _ _ _ _ _ _; rw /Model.ptr_word.
+  case: (Z.eq_dec (3 * Z.of_nat i) 0) => [E|E].
+  + by rw decidable.bool_decide_true //= Hb decidable.bool_decide_false.
+  + by rw decidable.bool_decide_false.
+- by move=> cps b cs Hb _ _ _ _; rw Hb decidable.bool_decide_false.
+- move=> l b /Hc [c [wa [ws [_ [Hb _]]]]] _ _; by rw Hb decidable.bool_decide_false.
+Qed.
+
 (** A word that reads as [v] and has the layout of an instance
     ([inst_words]) is the instance [Sim.inst_val u] of an L1 instance
     [v = Vuinst u]. *)
-(* INTERFACE: to prove *)
 Lemma rreads_inst (R : rside) sl X h w v q ws :
   rsnap R sl X h -> rreads R sl X h w v -> inst_words h w = Some (q, ws) ->
   exists u, v = Vuinst u /\ Forall2 (fun l wl => rrepr R X h (level_val ge l) wl) u ws.
-Proof. Admitted.
+Proof.
+move=> Hs [x [Hr Hv]].
+case: w Hr => // b Hr; rw /inst_words.
+case Hb: (base.lookup b h) => [[t fs]|] //; case: fs Hb => [|q0 [|l0 []]] // Hb.
+case: (Z.eq_dec t 0) => [Et|Ne]; last by rw decidable.bool_decide_false.
+subst t; rw decidable.bool_decide_true //.
+case Hq: (warray h q0) => [[|? ?]|] //; case Hl: (warray h l0) => [ls|] // -[Eq Ews]; subst q0 ls.
+have [xs [Ex Hxs]] : exists xs, x = Values.Vblock 0 xs /\ Forall2 (rrepr R X h) xs [q; l0].
+{ move: Hs => /si_cells [_ Hc]; have Hnf := vrel_not_foreign _ _ _ _ _ _ _ _ _ Hv.
+  rw /rrepr in Hr; inversion Hr; subst.
+  - by move: H0 H1; rw Hb => -[-> <-]; exists fs.
+  - by move: H0; rw Hb.
+  - by [].
+  - by move: H0; rw Hb.
+  - move: H0 H; rw /Model.ptr_word; case: decidable.bool_decide => // + [Eb]; by rw Eb Hb.
+  - by move: H0; rw Hb.
+  - by case: (Hc _ _ H1) => c [wa [ws1 [_ [+ _]]]]; rw Hb. }
+subst x; inversion Hxs as [|x0 q' xs' ws' Hx0 Hxs']; subst.
+inversion Hxs' as [|x1 l1 xs1 ws1 Hx1 Hn]; subst; inversion Hn; subst.
+rw /rs_vrel in Hv; inversion Hv as [|t vs ws2 _ Hne Hf E| | | | | | | | | | |u E]; subst.
+- exfalso; move: H; rw /block_val; case: Nat.ltb => -[Et Ews].
+  2: by move: Et; rw /last_non_constant_constructor_tag; lia.
+  subst ws2; inversion Hf as [|v0 w0 vs0 ws0 H1]; subst.
+  exact: rrepr_not_warray_nil Hs H1 Hx0 Hq.
+- exists u; split => //.
+  rw /rrepr in Hx1; inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | |]; subst.
+  + case: u H {Hv Hr Hxs Hxs' Hx1} => // _; move: Hl => /= [<-] //.
+  + move: Hl => /=; rw Hb0 /= => -[Ews]; subst ws0.
+    elim: u ws Hf0 {Hv Hr Hxs Hxs' Hx1 Hb0} => [|l u IH] ws /= Hf; inversion Hf; subst.
+    * by [].
+    * constructor => //; exact: IH.
+Qed.
+
+(** The word of an L1 instance: a block [[| |] | levels] of tag 0. *)
+Lemma rreads_uinst_layout (R : rside) sl X h w u :
+  rreads R sl X h w (Vuinst u) ->
+  exists b q l ws, w = Model.WPtr b /\ base.lookup b h = Some (Model.Block 0 [q; l]) /\
+    warray h l = Some ws.
+Proof.
+move=> [x [Hr Hv]]; rw /rs_vrel in Hv; inversion Hv; subst.
+rw /rrepr /inst_val /Values.inst_block in Hr.
+inversion Hr as [| |t fs b ws Hb Hf _ E1 E2| | | | | | | |]; subst.
+inversion Hf as [|x0 q fs0 ws0 Hx0 Hf']; subst.
+inversion Hf' as [|x1 l fs1 ws1 Hx1 Hn]; subst; inversion Hn; subst.
+exists b, q, l.
+inversion Hx1 as [|t0 E1 E2|t0 fs b0 ws0 Hb0 Hf0 _ E1 E2| | | | | | | |]; subst.
+- by exists []; split => //; split => //.
+- by exists ws0; split => //; split => //=; rw Hb0.
+Qed.
+
+(** [whd_val] reads a block of tag 0 with two fields as a product. *)
+Lemma whd_val3_tag0 S h b q l d :
+  base.lookup b h = Some (Model.Block 0 [q; l]) -> whd_val3 S h (Model.WPtr b) d -> d = W3prod q l.
+Proof.
+move=> Hb Hw; inversion Hw as [|t Hpt|b1 d1 c1 Hb1|b1 t1 fs1 Hb1 Hpt|b1 c1 fs1 Hb1 Hia Hk1
+  |b1 c1 fs1 a1 stk1 Hb1 Hia Hwa|w1 c1 Hc1 Hk1|b1 c1 f1 f fargs Hb1 Hk1|w1 c1 n1 Hc1 Hk1 Hn1
+  |b1 c1 f1 ba1 args1 t1 cf1 fa1 Hb1 Hia Hba1 Ht1]; subst.
+all: try (by move: Hb1; rw Hb => -[-> ->]).
+all: try (by move: Hb1; rw Hb => -[E1 E2]; subst; case: Hpt).
+all: try (by move: Hb1; rw Hb => -[]).
+all: by move: Hc1; rw /code_of Hb; case: (q).
+Qed.
+
+Lemma whd_val3_warray_fun S h l ws f : warray h l = Some ws -> whd_val3 S h l (W3fun f) -> False.
+Proof.
+move=> Ha Hw; inversion Hw as [| | | |b1 c1 fs1 Hb1 Hia Hk1| | | | |]; subst.
+by move: Ha; rw /= Hb1 decidable.bool_decide_false.
+Qed.
+
+(** An instance word is never compared by [conv3]: its whd is a product
+    whose codomain, the array of levels, is not a function. In the VM an
+    instance is only the argument 0 of the accumulator of a sort or of a
+    polymorphic constant, which [whd_accu] and [conv_arguments ~from:1]
+    skip. *)
+Lemma conv_whd3_not_uinst_l sc S1 S2 pb k (R : rside) sl X h1 w1 d1 h2 d2 v :
+  rreads R sl X h1 w1 v -> whd_val3 S1 h1 w1 d1 -> conv_whd3 sc D S1 S2 pb k h1 d1 h2 d2 ->
+  forall u, v <> Vuinst u.
+Proof.
+move=> Hr Hw Hc u Ev; subst v.
+have [b [q [l [ws [Ew [Hb Hl]]]]]] := rreads_uinst_layout _ _ _ _ _ _ Hr; subst w1.
+have Ed := whd_val3_tag0 _ _ _ _ _ _ Hb Hw; subst d1.
+inversion Hc; subst.
+- match goal with Hf : conv_fun3 _ _ _ _ _ _ _ _ _ _ |- _ => inversion Hf; subst end.
+  match goal with H : whd_val3 _ _ l (W3fun _) |- _ => exact: whd_val3_warray_fun Hl H end.
+- match goal with H : apply_whd3 _ _ _ _ (W3prod _ _) _ _ |- _ => inversion H end.
+Qed.
+
+Lemma conv_whd3_not_uinst_r sc S1 S2 pb k (R : rside) sl X h1 d1 h2 w2 d2 v :
+  rreads R sl X h2 w2 v -> whd_val3 S2 h2 w2 d2 -> conv_whd3 sc D S1 S2 pb k h1 d1 h2 d2 ->
+  forall u, v <> Vuinst u.
+Proof.
+move=> Hr Hw Hc u Ev; subst v.
+have [b [q [l [ws [Ew [Hb Hl]]]]]] := rreads_uinst_layout _ _ _ _ _ _ Hr; subst w2.
+have Ed := whd_val3_tag0 _ _ _ _ _ _ Hb Hw; subst d2.
+inversion Hc; subst.
+- match goal with Hf : conv_fun3 _ _ _ _ _ _ _ _ _ _ |- _ => inversion Hf; subst end.
+  match goal with H : whd_val3 _ _ l (W3fun _) |- _ => exact: whd_val3_warray_fun Hl H end.
+- match goal with H : apply_whd3 _ _ _ _ (W3prod _ _) _ _ |- _ => inversion H end.
+Qed.
+
+Lemma whd_val3_fun_not_uinst S (R : rside) sl X h w f v :
+  rreads R sl X h w v -> whd_val3 S h w (W3fun f) -> forall u, v <> Vuinst u.
+Proof.
+move=> Hr Hw u Ev; subst v.
+have [b [q [l [ws [Ew [Hb Hl]]]]]] := rreads_uinst_layout _ _ _ _ _ _ Hr; subst w.
+by have := whd_val3_tag0 _ _ _ _ _ _ Hb Hw.
+Qed.
 
 (** The result [r] of a re-entry, in the final heap [h1] of its run,
     reads as [v] in a snapshot [X'] of [h1] whose world extends that of

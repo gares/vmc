@@ -141,7 +141,11 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       | None => Some (Vaccu (Asort s) [])
       end
     | Lind ind [] => Some (Vaccu (Aind ind) [])
-    | Lind _ (_ :: _) => None
+    | Lind ind ((_ :: _) as u) =>
+      match inst_eval (cur_inst ρ) u with
+      | Some u' => Some (Vaccu (Aind ind) [Vuinst u'])
+      | None => None
+      end
     | Lprod dom codom =>
       match eval_fun n ρ dom, eval_fun n ρ codom with
       | Some vd, Some vc => Some (Vblock 0 [vd; vc])
@@ -173,7 +177,22 @@ Fixpoint eval_fun (n : nat) (ρ : env) (l : lambda) {struct n} : option value :=
       | Some BCconstant => Some (Vaccu (Aconst kn) [])
       | _ => None
       end
-    | Lconst _ (_ :: _) => None
+    | Lconst kn ((_ :: _) as u) =>
+      match inst_eval (cur_inst ρ) u with
+      | Some u' =>
+        match G kn with
+        | Some (BCdefined_poly nu _ b) =>
+          if nu =? #|u| then
+            match eval_fun n [] (mkLlam [anonR] b) with
+            | Some vf => apply_fun n vf [Vuinst u']
+            | None => None
+            end
+          else None
+        | Some BCconstant => Some (Vaccu (Aconst kn) [Vuinst u'])
+        | _ => None
+        end
+      | None => None
+      end
     | Luint i => Some (Vint i)
     | Lprim kn op args =>
       match eval_args_fun n ρ args with
@@ -344,7 +363,8 @@ Proof.
     + case Ei: (cur_inst ρ) => [ι|] [<-]; last by apply: eval_sort; rw Ei.
       case Es: (closedu_sort 0 s); last exact: eval_sort_inst Ei Es.
       by apply: eval_sort; rw Ei /= Es.
-    + by case: uI => // -[<-]; constructor.
+    + case: uI => [|l u]; first by case=> <-; constructor.
+      case Eu: (inst_eval _ _) => [u'|] // [<-]; by apply: (eval_inductive_inst _ _ _ _ _ Eu).
     + case Ed: (eval_fun n ρ dom) => [vd|] //.
       case Ec: (eval_fun n ρ codom) => [vc|] // [<-].
       by constructor; auto.
@@ -359,9 +379,15 @@ Proof.
         -- by move=> H; apply: eval_proj_cofix (IHe _ _ _ Ec) (IHf _ _ Ef) H.
         -- by case=> <-; apply: eval_proj_cofix_accu (IHe _ _ _ Ec) (IHf _ _ Ef).
     + by case=> <-; constructor.
-    + case: uC => //; case Eg: (G kn) => [[m b|kn'||? ? ?]|] //.
-      * by move/IHe => H; apply: eval_const Eg H.
-      * by case=> <-; apply: eval_const_accu.
+    + case: uC => [|l u].
+      * case Eg: (G kn) => [[m b|kn'||? ? ?]|] //.
+        -- by move/IHe => H; apply: eval_const Eg H.
+        -- by case=> <-; apply: eval_const_accu.
+      * case Eu: (inst_eval _ _) => [u'|] //; case Eg: (G kn) => [[m b|kn'||nu m b]|] //.
+        -- by case=> <-; apply: (eval_const_accu_inst _ _ _ _ _ Eg Eu).
+        -- case: (Nat.eqb_spec nu #|l :: u|) => // Enu; subst nu.
+           case Ev: (eval_fun n [] _) => [vf|] // /IHp Hp.
+           by apply: (eval_const_inst _ _ _ _ _ _ _ _ _ Eg (IHe _ _ _ Ev) Eu Hp).
     + by case=> <-; constructor.
     + case Ea: (eval_args_fun n ρ args) => [vs|] //.
       case Eu: (uints_of vs) => [xs|].

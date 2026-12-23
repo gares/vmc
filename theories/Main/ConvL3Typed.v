@@ -388,9 +388,9 @@ Qed.
 Lemma whd_val3_reads_r (R : rside) X h w v k d :
   side_ok ge D (ccode Σ) R -> rsnap ge (ccode Σ) R sl X h -> rreads ge R sl X h w v ->
   vready Σ sl k v ->
-  whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d v.
+  whd_val3 (rs_side ge R) h w d -> (forall u, v <> Vuinst u) -> whd_reads ge R sl X h d v.
 Proof.
-move=> Hok Hs Hrd Hr Hw; apply: (whd_val3_reads_gen ge D (ccode Σ) R sl X h w v d Hok Hs Hrd _ Hw).
+move=> Hok Hs Hrd Hr Hw Hni; apply: (whd_val3_reads_gen ge D (ccode Σ) R sl X h w v d Hok Hs Hrd _ Hni Hw).
 by move=> la args Ev; subst v; apply: aready_scrut; exact: (vready_accu_inv _ _ _ Hr).1.
 Qed.
 
@@ -1283,10 +1283,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   (fun k tys1 tys2 _ => P_tys k tys1 tys2)
   (fun k h1 bs1 h2 bs2 _ => P_funs k h1 bs1 h2 bs2)).
 - (* c3_whd *)
-  move=> pb k h1 w1 h2 w2 d1 d2 Hd1 Hd2 _ IH sl X1 X2 v1 v2 Hs1 Hs2 Hr1 Hr2 Hy1 Hy2.
+  move=> pb k h1 w1 h2 w2 d1 d2 Hd1 Hd2 Hc IH sl X1 X2 v1 v2 Hs1 Hs2 Hr1 Hr2 Hy1 Hy2.
   apply: cvw_whd; apply: (IH sl X1 X2) => //.
-  + exact: whd_val3_reads_r Σ ge1 D sl R1 X1 h1 w1 v1 k d1 HR1 Hs1 Hr1 Hy1 Hd1.
-  + exact: whd_val3_reads_r Σ ge2 D sl R2 X2 h2 w2 v2 k d2 HR2 Hs2 Hr2 Hy2 Hd2.
+  + exact: whd_val3_reads_r Σ ge1 D sl R1 X1 h1 w1 v1 k d1 HR1 Hs1 Hr1 Hy1 Hd1
+      (conv_whd3_not_uinst_l ge1 D _ _ _ _ _ R1 _ _ _ _ _ _ _ _ Hr1 Hd1 Hc).
+  + exact: whd_val3_reads_r Σ ge2 D sl R2 X2 h2 w2 v2 k d2 HR2 Hs2 Hr2 Hy2 Hd2
+      (conv_whd3_not_uinst_r ge2 D _ _ _ _ _ R2 _ _ _ _ _ _ _ _ Hr2 Hd2 Hc).
   + exact: whd_val3_cofix_ok Σ ge1 R1 sl X1 h1 w1 v1 d1 Hs1 Hr1 Hd1.
   + exact: whd_val3_cofix_ok Σ ge2 R2 sl X2 h2 w2 v2 d2 Hs2 Hr2 Hd2.
 - (* cw3_prod *)
@@ -1372,8 +1374,10 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
 - (* cf3 *)
   move=> pb k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH sl X1 X2 v1 v2
     Hs1 Hs2 Hr1 Hr2 Hy1 Hy2.
-  have [_ [ρ1 [n1 [b1 E1]]]] := whd_val3_reads_r Σ ge1 D sl R1 X1 h1 f1 v1 k _ HR1 Hs1 Hr1 Hy1 Hw1.
-  have [_ [ρ2 [n2 [b2 E2]]]] := whd_val3_reads_r Σ ge2 D sl R2 X2 h2 f2 v2 k _ HR2 Hs2 Hr2 Hy2 Hw2.
+  have [_ [ρ1 [n1 [b1 E1]]]] := whd_val3_reads_r Σ ge1 D sl R1 X1 h1 f1 v1 k _ HR1 Hs1 Hr1 Hy1 Hw1
+    (whd_val3_fun_not_uinst ge1 _ _ _ _ _ _ _ _ Hr1 Hw1).
+  have [_ [ρ2 [n2 [b2 E2]]]] := whd_val3_reads_r Σ ge2 D sl R2 X2 h2 f2 v2 k _ HR2 Hs2 Hr2 Hy2 Hw2
+    (whd_val3_fun_not_uinst ge2 _ _ _ _ _ _ _ _ Hr2 Hw2).
   subst v1 v2.
   have [Ea1 Hn1] := clos_arity_reads Σ ge1 D R1 sl X1 h1 f1 ρ1 n1 b1 a1 HR1 Hr1 Ha1.
   have [Ea2 Hn2] := clos_arity_reads Σ ge2 D R2 sl X2 h2 f2 ρ2 n2 b2 a2 HR2 Hr2 Ha2.
@@ -1442,8 +1446,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   case: z1 Hza1 Hc' Hy1 => //= vs1 Hv1 Hc' Hy1; case: z2 Hza2 Hc' Hy2 => //= vs2 Hv2 Hc' Hy2.
   inversion Hv1 as [|? v1 ? vargs1 Hr1 Hrs1]; subst; clear Hv1.
   inversion Hv2 as [|? v2 ? vargs2 Hr2 Hrs2]; subst; clear Hv2.
-  have E1 := @rreads_dec_inst PT ge1 D (ccode Σ) R1 sl X1 h1 _ _ _ HR1 Hs1 Hr1 Hi1.
-  have E2 := @rreads_dec_inst PT ge2 D (ccode Σ) R2 sl X2 h2 _ _ _ HR2 Hs2 Hr2 Hi2; subst.
+  have E1 := rreads_dec_inst ge1 D (ccode Σ) R1 sl X1 h1 _ _ _ HR1 Hs1 Hr1 Hi1.
+  have E2 := rreads_dec_inst ge2 D (ccode Σ) R2 sl X2 h2 _ _ _ HR2 Hs2 Hr2 Hi2; subst.
   inversion Hy1 as [|? ? Hya1 Hys1]; inversion Hy2 as [|? ? Hya2 Hys2]; subst.
   apply: caw_const_inst => //; first exact: inst_conv3_cmp.
   + exact: (IHs sl X1 X2).

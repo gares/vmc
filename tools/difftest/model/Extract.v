@@ -52,21 +52,26 @@ Definition vm_mib (npars : nat) (bodies : list (list nat)) : mutual_inductive_bo
      ind_bodies := map vm_oib bodies; ind_universes := Monomorphic_ctx;
      ind_variance := None |}.
 
-(** A monomorphic constant with the body [b] ([None]: an axiom or an
+(** A constant with [nu] universe variables (none: monomorphic; the
+    constraints are not read) and the body [b] ([None]: an axiom or an
     opaque constant); the translation reads only the body and the
     universes. *)
-Definition vm_cb (b : option term) : constant_body :=
-  {| cst_type := dummy_type; cst_body := b; cst_universes := Monomorphic_ctx;
+Definition vm_univs (nu : nat) : universes_decl :=
+  if Nat.eqb nu O then Monomorphic_ctx
+  else Polymorphic_ctx (repeat nAnon nu, UnivConstraintSet.empty).
+
+Definition vm_cb (nu : nat) (b : option term) : constant_body :=
+  {| cst_type := dummy_type; cst_body := b; cst_universes := vm_univs nu;
      cst_relevance := Relevant |}.
 
 (** [pcuic_env [(kn, npars, [arities of the constructors of each body])]
-    [(kn, body)]]: the constants are given newest first (a body names
+    [(kn, nu, body)]]: the constants are given newest first (a body names
     only older constants), after the inductive types. *)
 Definition pcuic_env (decls : list (kername * nat * list (list nat)))
-    (consts : list (kername * option term)) : global_env_ext :=
+    (consts : list (kername * nat * option term)) : global_env_ext :=
   ({| universes := ContextSet.empty;
       declarations :=
-        map (fun '(kn, b) => (kn, ConstantDecl (vm_cb b))) consts ++
+        map (fun '(kn, nu, b) => (kn, ConstantDecl (vm_cb nu b))) consts ++
         map (fun '(kn, npars, bodies) => (kn, InductiveDecl (vm_mib npars bodies))) decls;
       retroknowledge := Retroknowledge.empty |}, Monomorphic_ctx).
 
@@ -84,6 +89,10 @@ Definition vm_prim_table (ops : list (kername * prim_op)) (b c : inductive) (ki 
     constants of [Σ] ([Ctable.ccode]) and the table [PT]. *)
 Definition vm_code_of_term (PT : prim_table) (Σ : global_env) (t : term) : option lambda :=
   @vm_lambda_of_term PT Σ (@ccode PT Σ) t.
+
+(** The compiled body of the constant [kn] of [Σ] ([Ctable.ccode]). *)
+Definition vm_ccode (PT : prim_table) (Σ : global_env) (kn : kername) : option body_code :=
+  @ccode PT Σ kn.
 
 Definition vm_assum (na : aname) : context_decl := vass na dummy_type.
 
@@ -145,6 +154,6 @@ Extract Constant PrimInt63.addmuldiv => "Uint63.addmuldiv".
 Extract Constant PrimInt63.head0 => "Uint63.head0".
 Extract Constant PrimInt63.tail0 => "Uint63.tail0".
 
-Extraction "vmc_model.ml" Bytegen.compile Emit.to_memory Emit.compile_program
+Extraction "vmc_model.ml" Bytegen.compile Bytegen.compile_link_at Emit.to_memory Emit.compile_program
   Optimize.optimize
-  pcuic_env vm_case vm_prim_table vm_code_of_term vm_conv_closed eval_fun rtbl.
+  pcuic_env vm_case vm_prim_table vm_code_of_term vm_ccode vm_conv_closed eval_fun rtbl body_mask.

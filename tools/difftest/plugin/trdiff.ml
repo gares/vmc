@@ -43,6 +43,11 @@
                      syntactic expansion: the documented deviation of
                      Translate.v ([eta_expand] weak-head normalises the
                      type and the body, [whd_all]; the model does not);
+   - [KNOWN]         also: different code, and the term (or the body of a
+                     constant it names) applies a universe-polymorphic
+                     constant to an argument that its mask marks unused:
+                     genlambda erases it, the model's translation keeps it
+                     (the deviation of [Translate.get_alias]);
    - [DIFF]          anything else (counted as a failure): different code
                      while [eta_expand] is the syntactic expansion on every
                      cofixpoint, or [vm_code_of_term] rejecting a term
@@ -139,8 +144,8 @@ let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
     | Some (mind, _) -> model_ind q.Convdiff.vctx (mind, int_of_nat i.M.inductive_ind)
     | None -> failwith "renumber: unknown inductive type" in
   let const (kn : M.kername) : M.kername =
-    match List.find_opt (fun (_, kn', _) -> kn' = kn) q.Convdiff.qconsts with
-    | Some (c, _, _) -> model_const q.Convdiff.vctx c
+    match List.find_opt (fun (_, kn', _, _) -> kn' = kn) q.Convdiff.qconsts with
+    | Some (c, _, _, _) -> model_const q.Convdiff.vctx c
     | None -> failwith "renumber: unknown constant" in
   let rec go (l : M.lambda) : M.lambda =
     let gos = List.map go in
@@ -154,17 +159,46 @@ let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
                { M.constant_branches = gos brs.M.constant_branches;
                  M.nonconstant_branches =
                    List.map (fun (ids, b) -> ids, go b) brs.M.nonconstant_branches })
-    | M.Lind i -> M.Lind (ind i)
+    | M.Lind (i, u) -> M.Lind (ind i, u)
     | M.Lprod (d, c) -> M.Lprod (go d, go c)
     | M.Llet (na, d, b) -> M.Llet (na, go d, go b)
     | M.Lfix (i, defs) ->
       M.Lfix (i, List.map (fun d -> { d with M.lf_type = go d.M.lf_type; M.lf_body = go d.M.lf_body }) defs)
     | M.Lcofix (i, defs) -> M.Lcofix (i, List.map (fun (t, b) -> go t, go b) defs)
     | M.Lproj (p, c) -> M.Lproj ({ p with M.proj_ind = ind p.M.proj_ind }, go c)
-    | M.Lconst kn -> M.Lconst (const kn)
+    | M.Lconst (kn, u) -> M.Lconst (const kn, u)
     | M.Lprim (kn, op, a) -> M.Lprim (const kn, op, gos a)
   in
   go l
+
+(* The mask of the compiled body of [c] after its aliases, if it is
+   universe-polymorphic. *)
+let rec poly_mask env (c : Constant.t) : bool array option =
+  let cb = Environ.lookup_constant c env in
+  match Vmbytegen.compile_constant_body ~fail_on_error:false env cb.Declarations.const_universes
+          cb.Declarations.const_body with
+  | Vmemitcodes.BCalias c' -> poly_mask env c'
+  | Vmemitcodes.BCdefined (mask, _, _) when Declareops.constant_is_polymorphic cb -> Some mask
+  | _ -> None
+
+(* An application of a universe-polymorphic constant to an argument its
+   mask marks unused. *)
+let rec masked_poly_call env (t : Constr.t) : bool =
+  (match Constr.kind t with
+   | Constr.App (f, args) ->
+     (match Constr.kind f with
+      | Constr.Const (c, _) ->
+        (match poly_mask env c with
+         | Some m -> Array.exists Fun.id
+                       (Array.mapi (fun i b -> not b && i < Array.length args) m)
+         | None -> false)
+      | _ -> false)
+   | _ -> false)
+  || Constr.fold (fun b t -> b || masked_poly_call env t) false t
+
+let known_mask_deviation =
+  "a universe-polymorphic constant is applied to an argument its mask marks unused: \
+   genlambda erases it, the model's translation keeps it (Translate.v, get_alias)"
 
 (* ------------------------------------------------------------------------ *)
 (* Tests *)
@@ -180,7 +214,7 @@ let check name nopen (c : Constr.t) =
     let env = Environ.push_rel_context ctx_rel env in
     let kinds = classify env body in
     let outside = List.mem `Outside kinds and whd = List.mem `Whd kinds in
-    let q = { Convdiff.vctx = { env; inds = []; sorts = []; consts = [] };
+    let q = { Convdiff.vctx = { env; inds = []; sorts = []; consts = []; levels = [] };
               minds = []; qconsts = []; qprims = [] } in
     let details = ref (Pp.mt ()) in
     let verdict =
@@ -210,7 +244,9 @@ let check name nopen (c : Constr.t) =
           | Skip s -> TDiff ("unexpected skip: " ^ s)
           | Diff r ->
             details := Pp.(terms ++ fnl () ++ d);
-            if whd then
+            if exists_unfolding env (masked_poly_call env) body then
+              TKnown (known_mask_deviation ^ ": " ^ r)
+            else if whd then
               TKnown ("Rocq's Reduction.eta_expand weak-head normalises (whd_all) the type or \
                        the body of a cofixpoint, the model's eta_expand_syn does not \
                        (Translate.v, DEVIATION of the tCoFix case): " ^ r)
@@ -240,7 +276,7 @@ let summary () : string list =
   if l <> [] then begin
     let count f = List.length (List.filter (fun (_, v) -> f v) l) in
     Feedback.msg_notice (Pp.str (Printf.sprintf
-      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints, lets or primitive integers: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all deviation), %d unexplained differences"
+      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints, lets or primitive integers: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all or polymorphic mask deviations), %d unexplained differences"
       (List.length l)
       (count (function TExact -> true | _ -> false))
       (count (function TOk -> true | _ -> false))
