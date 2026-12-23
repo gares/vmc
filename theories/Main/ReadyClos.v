@@ -828,26 +828,16 @@ all: first [ by left
                destruct l; [by case: Hne | rw length_app /=; lia] end ].
 Qed.
 
-(* INTERFACE: to prove *)
-Lemma clos_reentry_inst K ρ n b m :
-  cur_inst ρ <> None ->
-  clos_typed Σ sl K ρ n b -> 0 < m -> m <= n ->
-  ~ wrong_apply sl (Vclos ρ n b) (fresh K m) /\
-  (forall w, apply_ok (Vclos ρ n b) (fresh K m) w -> vready Σ sl (K + m) w).
-Proof using wfΣ Hmk HPT MB SR. Admitted.
-
 Theorem clos_reentry K ρ n b m :
   clos_typed Σ sl K ρ n b -> 0 < m -> m <= n ->
   ~ wrong_apply sl (Vclos ρ n b) (fresh K m) /\
   (forall w, apply_ok (Vclos ρ n b) (fresh K m) w -> vready Σ sl (K + m) w).
 Proof.
 move=> Hc Hm Hmn.
-case Hι: (cur_inst ρ) => [u|]; first by apply: clos_reentry_inst => //; rw Hι.
-have [Hn [Hoρ [Hfρ [Hsρ [Hb [Hkb [Ξ [ρ0 [ι [σ [t [Eρ [HΞ [Hσ [Ht [_ [[T HT] Hsl]]]]]]]]]]]]]]]]] := Hc.
-have Eι : ι = None.
-  have [σa [σb [_ [Hσb _]]]] := Forall2_app_inv_l _ _ Hσ.
-  by have := cur_inst_slot_den _ _ _ _ ι Hσb; rw -Eρ Hι.
-subst ι; move: Eρ; rw /= app_nil_r => Eρ; subst ρ0.
+have [Hn [Hoρ [Hfρ [Hsρ [Hb [Hkb [Ξ [ρ0 [ι [σ [t [Eρ [HΞ [Hσ [Ht [Hic [[T HT] Hsl]]]]]]]]]]]]]]]]] := Hc.
+have Hie : ienv Σ (K + n) (List.rev (fresh K n) ++ ρ) σ ι.
+  by rw Eρ app_assoc; exact: ienv_slot.
+have Hicl : iclosed ι #|σ| t by case: (ι) Hic => [u [//|]|].
 move: HT; rw /= => HT.
 pose proof (slots_ok_skipn Σ wfΣ HPT (MB := MB) sl Ξ n (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ HT) Hsl) as HslΞ.
 have Hoe : forallb (ok (K + n)) (List.rev (fresh K n) ++ ρ).
@@ -860,14 +850,14 @@ have Hbe : closedL #|List.rev (fresh K n) ++ ρ| b.
   by rw length_app List.length_rev length_fresh.
 split.
 - move/wrong_apply_clos; rw length_fresh => -[|[Em Hwr]]; first lia.
-  subst m; apply: (not_wrong_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K + n - S l) Ξ _ _ t σ T _ Ht _
+  subst m; apply: (not_wrong_inst_ren Σ wfΣ Hmk HPT sl (fun l => K + n - S l) Ξ _ _ ι t σ T _ Ht _ Hic
     HT Hbe Hkb Hce Hfe Hwr).
   * exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ (K + n) HΞ HslΞ).
-  * exact: (Forall2_den_reindex Σ (K + n) _ σ).1.
+  * exact: ienv_inst_env Hie.
 - move=> w /apply_ok_clos; rw length_fresh => -[[Em He]|[[Hlt ->]|]]; last lia.
   + subst m.
-    have [t' [Hr [Hd Ho]]] := eval_den Σ wfΣ Hcc Hmk HPT Ξ (K + n) _ _ _ _ _ ((eval_ok_eval (ccode Σ)).1 _ _ _ He)
-      Ht Hσ Hoe Hbe (wt_in_of Σ _ _ (iswelltyped_x HT)).
+    have [t' [Hr [Hd Ho]]] := eval_den_inst Σ wfΣ Hcc Hmk HPT Ξ (K + n) _ _ _ _ _ ι
+      ((eval_ok_eval (ccode Σ)).1 _ _ _ He) Ht Hie Hoe Hbe Hicl (wt_in_of Σ _ _ (iswelltyped_x HT)).
     apply: typed_vready => //.
     * exists Ξ, t'; do 3 (split => //); exact: (welltyped_x_redp (SR := SR) (wfΣ := wfΣ) Σ HPT _ _ _ (iswelltyped_x HT) Hr).
     * exact: (eval_ok_fixok _ Hccons).1 _ _ _ He Hfe Hkb.
@@ -882,9 +872,9 @@ split.
     split.
       by rw length_app List.length_rev length_fresh (_ : n - m + (m + #|ρ|) = n + #|ρ|) //; lia.
     split; first exact: Hkb.
-    exists Ξ, (List.rev (fresh K m) ++ ρ), None, σ, t; split; first by rw /= app_nil_r.
+    exists Ξ, (List.rev (fresh K m) ++ ρ0), ι, σ, t; split; first by rw Eρ app_assoc.
     split; first by rw HΞ; lia.
-    split; last split; last split; last split; [|by []|by left|by exists T|].
+    split; last split; last split; last split; [|by []|exact: Hic|by exists T|].
     * have -> : K + m + (n - m) = K + n by lia.
       by rw app_assoc -List.rev_app_distr -fresh_add (_ : m + (n - m) = n) //; lia.
     * have Ew : is_closed_context (skipn (n - m) Ξ).
