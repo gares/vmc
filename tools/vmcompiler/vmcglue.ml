@@ -4,10 +4,11 @@
    [compile env lam stock] compiles the lambda term [lam] (Rocq's
    [Vmlambda.lambda_of_constr], after [Genlambda.optimize]) with the model:
    the term is translated to the model's IR (theories/Lambda/Syntax.v),
-   compiled by [Bytegen.compile] and laid out by [FastEmit.to_memory_one]
+   compiled by [Bytegen.compile] and laid out by [WriteEmit.to_memory_wo]
    ([Emit.to_memory] in one pass over the instructions, with
-   back-patching, the positions of the labels in an array and a hashed
-   relocation table); the
+   back-patching, the words written in order in an array and a hashed
+   relocation table), or by [FastEmit.to_memory_one], which builds a list of
+   the words, if VMC_EMITTER is [list]; the
    words and relocations are then given to Rocq's [Vmemitcodes.of_words],
    which builds the same data as [Vmemitcodes.to_memory]. The translation
    is the one of the differential tests (tools/difftest/plugin/vmcdiff.ml).
@@ -40,6 +41,14 @@ let mode = lazy (
   | Some "stock" -> Stock
   | Some m -> failwith ("VMC_COMPILER: unknown mode " ^ m ^ " (model, strict, check or stock)"))
 
+(* the words of the code in an array ([WriteEmit.to_memory_wo]) or in a list
+   ([FastEmit.to_memory_one]): the same words *)
+let array_emitter = lazy (
+  match Sys.getenv_opt "VMC_EMITTER" with
+  | None | Some ("" | "array") -> true
+  | Some "list" -> false
+  | Some m -> failwith ("VMC_EMITTER: unknown emitter " ^ m ^ " (array or list)"))
+
 (* ------------------------------------------------------------------------ *)
 (* Statistics *)
 
@@ -60,13 +69,12 @@ let t_bytegen = ref 0. and t_tomem = ref 0. and t_slots = ref 0.
 
 (* With VMC_COMPILER_PROFILE set (and VMC_COMPILER_STATS), the CPU time and
    the allocated bytes of each phase of the extracted compiler:
-   Bytegen.compile, then the passes of FastEmit.to_memory_one run again
-   separately (the pass over the instructions; the array of the labels
-   and the final reversal with the patches), only to be measured.
+   Bytegen.compile, then the two emitters (FastEmit.to_memory_one and
+   WriteEmit.to_memory_wo) run again, only to be measured.
    Appended to the stats line as "profile NAME TIME BYTES ...". *)
 let profiling = Sys.getenv_opt "VMC_COMPILER_PROFILE" <> None
 let prof : (string, (float * float) ref) Hashtbl.t = Hashtbl.create 7
-let prof_order = ["bytegen"; "emit1"; "finish"]
+let prof_order = ["bytegen"; "list"; "array"]
 let measure name f =
   if not profiling then f () else begin
     let a0 = Gc.allocated_bytes () and t0 = Sys.time () in
@@ -329,19 +337,22 @@ let model_compile ctx (lam : M.lambda) =
   (* the profiling reruns are not counted in [t_core] *)
   if profiling then begin
     let segs = cp.M.cp_segments in
-    let (((((pos, ws), ds), ps), rt), sl) = measure "emit1" (fun () ->
-        M.emit_segs segs Vmcnum.z0 [] [] [] M.rt_empty []) in
-    ignore (measure "finish" (fun () ->
-        let n = M.max_defs ds (nat_of_int 0) in
-        let lab = M.fill_labels (M.rev_append ds []) (M.make (M.label_index n) Vmcnum.z0) in
-        (M.finish (M.find_label_arr n lab) ws ps (Vmcnum.zpred pos) [],
-         M.rev_append rt.M.rt_rev [], M.rev_append sl [])))
+    ignore (measure "list" (fun () -> M.to_memory_one segs));
+    ignore (measure "array" (fun () -> M.to_memory_wo segs))
   end;
   let t1b = Sys.time () in
-  let (code, relocs), slots = M.to_memory_one cp.M.cp_segments in
+  let (code, relocs), slots =
+    if Lazy.force array_emitter then M.to_memory_wo cp.M.cp_segments
+    else let (l, relocs), slots = M.to_memory_one cp.M.cp_segments in (M.Inr l, relocs), slots in
   let t2 = Sys.time () in
-  (* no List.map: OCaml's is not a tail call, and the code can be long *)
-  let words = Vmcnum.int_list_of_z_list code in
+  let n, iter = match code with
+    | M.Inl a ->
+      let n = Parray.length_int a in
+      n, (fun set -> for i = 0 to n - 1 do set i (int_of_z (Parray.get a (Uint63.of_int i))) done)
+    | M.Inr l ->
+      (* no List.map: OCaml's is not a tail call, and the code can be long *)
+      let l = Vmcnum.int_list_of_z_list l in
+      List.length l, (fun set -> List.iteri set l) in
   let slots = List.rev (List.rev_map int_of_z slots) in
   let t3 = Sys.time () in
   t_core := !t_core +. (t1 -. t0) +. (t3 -. t1b);
@@ -371,7 +382,7 @@ let model_compile ctx (lam : M.lambda) =
     | M.Reloc_getglobal (_, kn) ->
       Vmemitcodes.Reloc_getglobal (List.nth ctx.consts (int_of_string (string_of_bytestring kn))) in
   let fv = Array.of_list (List.map (fun i -> Vmbytecodes.FVrel (int_of_nat i)) cp.M.cp_fv) in
-  Vmemitcodes.of_words fv words slots (List.map reloc relocs)
+  Vmemitcodes.of_words fv n iter slots (List.map reloc relocs)
 
 (* ------------------------------------------------------------------------ *)
 

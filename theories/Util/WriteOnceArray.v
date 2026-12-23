@@ -71,8 +71,9 @@ Module Type WRITER.
     (forall c l, g c l = h c l) -> implements m g -> implements m h.
   Axiom implements_ret : forall a : A,
     implements (ret (E := E) a) (fun _ l => (a, l)).
+  (** [f] only matters on the values that [m] can return. *)
   Axiom implements_bind : forall (m : M E A) (f : A -> M E B) g h,
-    implements m g -> (forall a, implements (f a) (h a)) ->
+    implements m g -> (forall a, (exists c l, fst (g c l) = a) -> implements (f a) (h a)) ->
     implements (bind m f) (fun c l => let (a, l') := g c l in h a c l').
   Axiom implements_push : forall x : E,
     implements (push x) (fun c l => (tt, if (List.length l <? c)%nat then l ++ [x] else l)).
@@ -266,11 +267,12 @@ Module Writer : WRITER.
   Proof. by []. Qed.
 
   Lemma implements_bind (m : M E A) (f : A -> M E B) g h :
-    implements m g -> (forall a, implements (f a) (h a)) ->
+    implements m g -> (forall a, (exists c l, fst (g c l) = a) -> implements (f a) (h a)) ->
     implements (bind m f) (fun c l => let (a, l') := g c l in h a c l').
   Proof.
-  move=> Hm Hf b /Hm; rw /bind; case: (m b) => a b' /= [Hb' [Hc [Hd ->]]].
-  by have [H1 [H2 [H3 H4]]] := Hf a b' Hb'; rw -Hc -Hd.
+  move=> Hm Hf b /Hm; rw /bind; case: (m b) => a b' /= [Hb' [Hc [Hd Eg]]].
+  have Ha : exists c l, fst (g c l) = a by exists (Cells.capacity b), (Cells.contents b); rw Eg.
+  by have [H1 [H2 [H3 H4]]] := Hf a Ha b' Hb'; rw Eg -Hc -Hd.
   Qed.
 
   Lemma implements_push (x : E) :
@@ -299,6 +301,56 @@ Module Writer : WRITER.
   End Specs.
 End Writer.
 
+(** ** Programs that append
+
+    [appends m a w]: [m] returns [a] and writes the elements [w], as many
+    as there is room for, whatever is written before. *)
+
+Definition appends {E A} (m : Writer.M E A) (a : A) (w : list E) : Prop :=
+  Writer.implements m (fun c l => (a, l ++ firstn (c - List.length l)%nat w)).
+
+Section Appends.
+Context {E A B : Type}.
+
+Lemma appends_ret (a : A) : appends (E := E) (Writer.ret a) a [].
+Proof.
+apply: Writer.implements_ext (Writer.implements_ret a) => c l.
+by rw firstn_nil app_nil_r.
+Qed.
+
+Lemma appends_bind (m : Writer.M E A) (f : A -> Writer.M E B) a w b w' :
+  appends m a w -> appends (f a) b w' -> appends (Writer.bind m f) b (w ++ w').
+Proof.
+move=> Hm Hf.
+have Hf' x : (exists c l, fst ((fun c l => (a, l ++ firstn (c - List.length l)%nat w)) c l) = x) ->
+    appends (f x) b w' by move=> [c [l /= <-]].
+apply: Writer.implements_ext (Writer.implements_bind _ _ _ _ Hm Hf') => c l /=.
+rw -app_assoc firstn_app length_app length_firstn.
+by have -> : (c - (List.length l + Nat.min (c - List.length l) (List.length w)) =
+  c - List.length l - List.length w)%nat by lia.
+Qed.
+
+Lemma appends_push (x : E) : appends (Writer.push x) tt [x].
+Proof.
+apply: Writer.implements_ext (Writer.implements_push x) => c l.
+case: Nat.ltb_spec => H.
+- case Ec: (c - List.length l)%nat => [|k]; first lia.
+  by rw /= firstn_nil.
+- have -> : (c - List.length l = 0)%nat by lia.
+  by rw app_nil_r.
+Qed.
+
+(** The result of [run]; the elements are those written if there is room for
+    them. *)
+Lemma run_appends n d (m : Writer.M E A) a w : appends m a w ->
+  fst (Writer.run n d m) = a /\
+  ((List.length w <= room n)%nat -> elements (snd (Writer.run n d m)) = w).
+Proof.
+move=> /(Writer.run_ok n d) [-> [-> _]]; split=> // H.
+by rw /= Nat.sub_0_r firstn_all2.
+Qed.
+End Appends.
+
 (** ** Writing a list *)
 
 Fixpoint write_list {E} (l : list E) : Writer.M E unit :=
@@ -307,24 +359,40 @@ Fixpoint write_list {E} (l : list E) : Writer.M E unit :=
   | x :: l => Writer.bind (Writer.push x) (fun _ => write_list l)
   end.
 
-Lemma write_list_implements E (l : list E) :
-  Writer.implements (write_list l) (fun c l0 => (tt, l0 ++ firstn (c - List.length l0)%nat l)).
+Lemma write_list_appends E (l : list E) : appends (write_list l) tt l.
 Proof.
-elim: l => [|x l IH] /=.
-  apply: Writer.implements_ext (Writer.implements_ret tt) => c l0.
-  by rw firstn_nil app_nil_r.
-apply: Writer.implements_ext (Writer.implements_bind _ _ _ _ (Writer.implements_push x) (fun _ => IH)).
-move=> c l0 /=; case: Nat.ltb_spec => H.
-- have -> : (c - List.length l0 = S (c - List.length (l0 ++ [x])))%nat by rw length_app /=; lia.
-  by rw /= -app_assoc.
-- by have -> : (c - List.length l0 = 0)%nat by lia.
+elim: l => [|x l IH] /=; first exact: appends_ret.
+exact: appends_bind (appends_push x) IH.
 Qed.
 
 (** The array written from a list that fits in it has the elements of the
     list, in order. *)
 Theorem run_write_list E n (d : E) (l : list E) : (List.length l <= room n)%nat ->
   elements (snd (Writer.run n d (write_list l))) = l.
+Proof. by have [_] := run_appends n d _ _ _ (write_list_appends _ l). Qed.
+
+(** ** Changing cells of the result *)
+
+(** The list [l] with [x] in place of its [k]-th element. *)
+Definition replace {E} (k : nat) (x : E) (l : list E) : list E :=
+  firstn k l ++ x :: skipn (S k) l.
+
+Lemma elements_set E (a : PArray.array E) i x : (to_Z i < to_Z (PArray.length a))%Z ->
+  elements (PArray.set a i x) = replace (nat_of i) x (elements a).
 Proof.
-move=> H; have [_ [-> _]] := Writer.run_ok n d _ _ (write_list_implements _ l).
-by rw /= Nat.sub_0_r firstn_all2.
+move=> Hi; rw /elements PArray.length_set.
+have Hl := Cells.nat_ofK (PArray.length a); have Hk := Cells.nat_ofK i.
+set n := nat_of (PArray.length a) in Hl *; set k := nat_of i in Hk *.
+have Hs : seq 0 n = seq 0 k ++ k :: seq (S k) (n - S k).
+  have E' : n = (k + S (n - S k))%nat by lia.
+  by rw {1}E' seq_app.
+have Hlen (f : nat -> E) : List.length (map f (seq 0 k)) = k by rw length_map length_seq.
+rw /replace /cells_upto Hs !map_app; cbn [map].
+rw firstn_app Hlen Nat.sub_diag firstn_O app_nil_r firstn_all2 ?Hlen //.
+rw skipn_app Hlen skipn_all2 ?Hlen; first by lia.
+have -> : (S k - k = 1)%nat by lia.
+rw /= /k Cells.int_ofK PArray.get_set_same; first by apply/ltb_spec.
+congr (_ ++ _ :: _); apply: map_ext_in => j /in_seq Hj; apply: PArray.get_set_other => H;
+  have : to_Z (int_of j) = Z.of_nat j by [apply: (Cells.int_of_spec _ (PArray.length a)); lia];
+  rw -H; lia.
 Qed.
