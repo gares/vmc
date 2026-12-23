@@ -1078,9 +1078,10 @@ Lemma eval_den_inst Γ k ρ l v s σ ι :
   closedL #|ρ| l -> iclosed ι #|σ| s -> wt_in Γ (subst σ 0 (inst_term ι s)) ->
   exists t', ∥ redp Σ Γ (subst σ 0 (inst_term ι s)) t' ∥ /\ den k v t' /\ ok k v.
 Proof.
-  move=> He El /ienv_inst_env Hρ Hok Hcl _ [Γ' [Hlb [T HT]]].
+  move=> He El /ienv_inst_env Hρ Hok Hcl Hic [Γ' [Hlb [T HT]]].
   have He' := eval_reindex k _ _ _ He.
-  have [t' [Hr Hd]] := (eval_sound_inst_all Σ wfΣ Γ' Hcc Hmk HPT).1 _ _ _ He' ι s σ El Hρ (iswelltyped_x HT).
+  have Hic' : ι = None \/ closedn #|σ| s by move: Hic; case: (ι) => [?|] /=; [right|left].
+  have [t' [Hr Hd]] := (eval_sound_inst_all Σ wfΣ Γ' Hcc Hmk HPT).1 _ _ _ He' ι s σ El Hρ Hic' (iswelltyped_x HT).
   exists t'; split; first exact: ctx_lb_red Hlb Hr.
   split => //.
   move: Hok; rw ok_split => /andP [Hc Hl].
