@@ -1,0 +1,137 @@
+diff -ru a/kernel/vmbytegen.ml b/kernel/vmbytegen.ml
+--- a/kernel/vmbytegen.ml	2026-12-22 18:00:42.411446809 +0100
++++ b/kernel/vmbytegen.ml	2026-12-22 18:01:08.712512969 +0100
+@@ -933,6 +933,9 @@
+   | Global -> true
+   | Bound univ -> UVars.eq_sizes (0, 0) univ
+   in
++  (* VMC: Rocq's compiler, as a fallback for the extracted compiler of VMC
++     (Vmcglue) *)
++  let stock () =
+     let cenv, init_code, fun_code =
+       if uclosed then
+         let cenv = empty_comp_env () in
+@@ -964,8 +967,12 @@
+     let fv = List.rev_map map_fv (!(cenv.in_env).fv_rev) in
+     dump_bytecodes init_code fun_code fv;
+     let res = init_code @ fun_code in
+-    let code, patch = to_memory (Array.of_list fv) res in
+-    mask, code, patch
++    to_memory (Array.of_list fv) res
++  in
++  (* VMC: the extracted compiler compiles the terms without universe
++     parameters (the model has none) *)
++  let code, patch = if uclosed then Vmcglue.compile env lam stock else stock () in
++  mask, code, patch
+ 
+ let warn_compile_error =
+   CWarnings.create ~name:"bytecode-compiler-failed-compilation" ~category:CWarnings.CoreCategories.bytecode_compiler
+diff -ru a/kernel/vmemitcodes.ml b/kernel/vmemitcodes.ml
+--- a/kernel/vmemitcodes.ml	2026-12-22 18:00:42.415610790 +0100
++++ b/kernel/vmemitcodes.ml	2026-12-23 10:29:37.724625604 +0100
+@@ -642,21 +642,12 @@
+ | BCconstant -> BCconstant
+ | BCuncompiled -> BCuncompiled
+ 
+-let to_memory fv code =
+-  let env = {
+-    out_buffer = Bytes.create 1024;
+-    out_position = 0;
+-    reloc_id = 0;
+-    reloc_pos = [];
+-    label_table = Array.make 16 (Label_undefined []);
+-    reloc_info = RelocTable.create 91;
+-  } in
+-  emit env code [];
+-  let code = compress_code env.out_buffer env.out_position in
++(* The code [buf] (its first [len] bytes), the byte positions of its
++   relocation slots (in order) and its relocations (sorted by identifier):
++   the data of [to_memory] (VMC: shared by [to_memory] and [of_words]). *)
++let finish fv buf len reloc_pos reloc =
++  let code = compress_code buf len in
+   let _, code = CString.hcons code in
+-  let fold reloc id accu = (id, reloc) :: accu in
+-  let reloc = RelocTable.fold fold env.reloc_info [] in
+-  let reloc = List.sort (fun (id1, _) (id2, _) -> Int.compare id1 id2) reloc in
+   let uid = ref 0 in
+   let table = ref [] in
+   let push r =
+@@ -665,7 +656,7 @@
+     let () = incr uid in
+     Reloc.SReloc_indirect id
+   in
+-  let map (_, r) =
++  let map r =
+     let open NonSubstReloc in
+     match r with
+     | Reloc_getglobal cst -> Reloc.SReloc_getglobal cst
+@@ -682,7 +673,7 @@
+     | Reloc_const (Const_string s) -> push (SReloc_Const_string s)
+   in
+   let reloc_infos = CArray.map_of_list map reloc in
+-  let positions = Positions.of_list (List.rev env.reloc_pos) in
++  let positions = Positions.of_list reloc_pos in
+   let reloc = { reloc_infos } in
+   let to_patch = {
+     tp_code = code;
+@@ -690,9 +681,43 @@
+     tp_pos = positions;
+     tp_reloc = CArray.rev_of_list !table;
+   } in
++  (to_patch, reloc)
++
++let to_memory fv code =
++  let env = {
++    out_buffer = Bytes.create 1024;
++    out_position = 0;
++    reloc_id = 0;
++    reloc_pos = [];
++    label_table = Array.make 16 (Label_undefined []);
++    reloc_info = RelocTable.create 91;
++  } in
++  emit env code [];
++  let fold reloc id accu = (id, reloc) :: accu in
++  let reloc = RelocTable.fold fold env.reloc_info [] in
++  let reloc = List.sort (fun (id1, _) (id2, _) -> Int.compare id1 id2) reloc in
+   Array.iter (fun lbl ->
+     (match lbl with
+       Label_defined _ -> assert true
+     | Label_undefined patchlist ->
+         assert (patchlist = []))) env.label_table;
+-  (to_patch, reloc)
++  finish fv env.out_buffer env.out_position (List.rev env.reloc_pos) (List.map snd reloc)
++
++(* VMC: the data of [to_memory] for code emitted elsewhere (by the
++   extracted compiler of VMC): its words, the word positions of its
++   relocation slots, in order, and its relocations, by identifier. *)
++let of_words fv words slots relocs =
++  let n = List.length words in
++  let buf = Bytes.create (4 * n) in
++  List.iteri (fun i w -> Bytes.set_int32_le buf (4 * i) (Int32.of_int w)) words;
++  finish fv buf (4 * n) (List.rev (List.rev_map (fun p -> 4 * p) slots)) relocs
++
++(* VMC: whether two results of [to_memory] are the same code with the
++   same relocations. *)
++let equal_patches (tp1, pl1) (tp2, pl2) =
++  let positions p = let l = ref [] in Positions.iter (fun i -> l := i :: !l) p; !l in
++  let relocs tp pl = Array.map (Reloc.to_reloc tp.tp_reloc) pl.reloc_infos in
++  String.equal tp1.tp_code tp2.tp_code
++  && tp1.tp_fv = tp2.tp_fv
++  && positions tp1.tp_pos = positions tp2.tp_pos
++  && CArray.equal eq_reloc_info (relocs tp1 pl1) (relocs tp2 pl2)
+diff -ru a/kernel/vmemitcodes.mli b/kernel/vmemitcodes.mli
+--- a/kernel/vmemitcodes.mli	2026-12-22 18:00:42.419514656 +0100
++++ b/kernel/vmemitcodes.mli	2026-12-23 10:29:37.724671460 +0100
+@@ -33,3 +33,12 @@
+ val subst_body_code : Mod_subst.substitution -> 'a pbody_code -> 'a pbody_code
+ 
+ val to_memory : fv -> bytecodes -> to_patch * patches
++
++(** VMC: [of_words fv words slots relocs] is the result of [to_memory] for
++    the code [words] (one 32-bit word each), whose relocation slots are at
++    the word positions [slots] (in order) and hold the identifiers of the
++    relocations [relocs] (by identifier). *)
++val of_words : fv -> int list -> int list -> reloc_info list -> to_patch * patches
++
++(** VMC: the same code, the same free variables and the same relocations. *)
++val equal_patches : to_patch * patches -> to_patch * patches -> bool

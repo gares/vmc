@@ -17,6 +17,7 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vmtest import rocq_cmd, rocq_env  # noqa: E402
@@ -37,6 +38,7 @@ def main():
     rocqs = [r.split("=", 1) for r in argv[k + 1:]]
     os.makedirs(a.work, exist_ok=True)
     times = {}
+    walls = {}  # the whole rocq c run (also compiles the constants)
     results = {}
     for f in a.files:
         base = os.path.basename(f)
@@ -46,8 +48,10 @@ def main():
                 os.makedirs(d, exist_ok=True)
                 with open(f) as src, open(os.path.join(d, base), "w") as dst:
                     dst.write(src.read())
+                t0 = time.monotonic()
                 p = subprocess.run(rocq_cmd(prefix) + ["c", "-q", base], cwd=d, env=rocq_env(prefix),
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                walls.setdefault((base, name), []).append(time.monotonic() - t0)
                 out = p.stdout.decode(errors="replace")
                 m = FIN.search(out)
                 if p.returncode != 0 or not m:
@@ -66,6 +70,16 @@ def main():
         row = "%-16s" % base
         for n in names:
             med = statistics.median(times[(base, n)])
+            row += "%10.3f (%4.2fx)" % (med, med / ref)
+        print(row)
+    print("median of %d runs, seconds (the whole rocq c run, wall clock; ratio to %s)" % (a.n, names[0]))
+    print("%-16s" % "file" + "".join("%18s" % n for n in names))
+    for f in a.files:
+        base = os.path.basename(f)
+        ref = statistics.median(walls[(base, names[0])])
+        row = "%-16s" % base
+        for n in names:
+            med = statistics.median(walls[(base, n)])
             row += "%10.3f (%4.2fx)" % (med, med / ref)
         print(row)
     print("all runs: " + "; ".join("%s/%s: %s" % (b, n, " ".join("%.3f" % t for t in ts))

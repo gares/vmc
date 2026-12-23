@@ -1,0 +1,8 @@
+; Extraction of the compiler model (theories/Compile/) to OCaml, for the
+; Rocq build that uses it (scripts/vmbuild.sh extracted).
+(rocq.extraction
+ (prelude Extract)
+ (extracted_modules vmc_compiler)
+ ; the theories VMC depends on (theories/dune)
+ (theories Stdlib ExtLib Ltac2 Equations MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC
+  stdpp iris caesium lithium refinedc.typing refinedc.typing.automation RecordUpdate VMC))
