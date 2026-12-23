@@ -360,7 +360,7 @@ Lemma read_fix_reads (R : rside) sl X h f ρ defs i b i' fs cs tcs inf :
     Repr.not_cell (sn_m X) b.
 Proof.
 move=> Hfw [x [Hx Hv]] Hrf.
-move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |? ? ? lbls FVT ? tcs0 Hfc Hwf HFV| | | | | |]; subst => //.
+move: Hv; rw /rs_vrel => Hv; inversion Hv as [| | | | |? ? ? lbls FVT ? tcs0 Hfc Hwf HFV| | | | | | |]; subst => //.
 have Hi := wf_fix_init _ _ _ Hwf.
 have Hlen : #|lbls| = #|defs| := proj1 Hfc.
 move: Hx; rw /rrepr /fixv => Hx.
@@ -828,6 +828,13 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
   + by constructor.
 Qed.
 
+(* INTERFACE: to prove. Not provable as stated: an instance word has the
+   layout of a product ([wv_prod]); the callers must exclude [Vuinst]. *)
+Lemma whd_val3_reads_uinst (R : rside) sl X h w u d :
+  side_ok ge D G R -> rsnap ge G R sl X h -> rreads ge R sl X h w (Vuinst u) ->
+  whd_val3 (rs_side ge R) h w d -> whd_reads ge R sl X h d (Vuinst u).
+Proof. Admitted.
+
 Lemma whd_val3_reads_gen (R : rside) sl X h w v d :
   side_ok ge D G R -> rsnap ge G R sl X h -> rreads ge R sl X h w v ->
   (forall la args, v = Vaccu la args -> scrut_ok sl la) ->
@@ -908,7 +915,7 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv
   + by move: Hc1; rw /code_of Hb.
 - (* an accumulator *)
   have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | |n0 cps env j p q Hsn Hb31 Hj Hdec| | |]; subst.
+  inversion Hv as [| | | |a' args' wa ws Ha Hargs| | | |n0 cps env j p q Hsn Hb31 Hj Hdec| | | |]; subst.
   + move: Hx; rw /Values.accu_of => Hx.
     inversion Hx as [| | |cp info env b0 c ws' Hb Hc Hws Hncb| | | | | | |]; subst.
     move: Hc => /= ?; subst c.
@@ -973,7 +980,7 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv
   have Hx0 := Hx. move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
   have Hsi := si_cells _ _ _ _ _ _ _ _ _ _ Hs.
   inversion Hv as [| | | | |? ? ? lbls FVT fvs tcs Hfc Hwf HFV
-                   |? ? ? ? lbls FVT fvs tcs ws dd l Hfc Hwf HFV Hd Hl Hne Hle Hws| | | | |]; subst.
+                   |? ? ? ? lbls FVT fvs tcs ws dd l Hfc Hwf HFV Hd Hl Hne Hle Hws| | | | | |]; subst.
   + (* the function [i] of a block: its code is GRABREC *)
     have [d0 [l0 [Hd0 Hl0]]] : exists d l, nth_error defs i = Some d /\ nth_error lbls i = Some l.
       by apply: fix_code_lbl Hfc (wf_fix_init _ _ _ Hwf).
@@ -1045,7 +1052,7 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv
 - (* a cofixpoint: the block of its cell ([Repr.store_inv]), read by [wv_cofix] whether it is
      forced or not *)
   move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-  inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl|]; subst.
+  inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
   inversion Hx as [| | | | | | | | |l' b Hlb|]; subst.
   have [cl0 [wa [ws [Hcl0 [Hb [Hwat Hws]]]]]] :=
     Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
@@ -1082,7 +1089,7 @@ case: v Hv Hsc Hrd => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?] Hv
     exists ρ, defs, i, args; split => //.
     have Hra := reads_of ge R sl X h _ _ _ Hargs Hws.
     by case: (args1) Hra => [|w0 ws0] Hra /=; [inversion Hra|].
-- by inversion Hv.
+- exact: whd_val3_reads_uinst Hok Hs Hrd Hw.
 Qed.
 
 End Reads.

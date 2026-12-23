@@ -1229,6 +1229,10 @@ apply: (Z.le_lt_trans _ (2147483647 + 245)); first lia.
 by vm_compute.
 Qed.
 
+(** The value of a universe instance: the OCaml array of the values of
+    its levels ([Emit.level_val]). *)
+Definition inst_val (ι : list Universes.Level.t) : value := inst_block (map (level_val ge) ι).
+
 (** ** Values
 
     A world [W] gives, for each location of the store, the L1 value its
@@ -1340,6 +1344,11 @@ Inductive vrelW (W : world) : L.value -> value -> Prop :=
     vrelW W (L.Vclos (List.rev vs ++ List.rev us ++ ρ) n b)
          (Vclos (Cpos (lpos lb - 1)) closure_info
             (Vclos (Cpos (lpos lb)) closure_info (rels ++ fvs ++ [Vcodes tcs]) :: Vref ls :: ws))
+(** A universe instance: the OCaml array of its levels, as
+    [Const_univ_instance] emits it, the argument 0 of an accumulator of
+    an open sort or of a constant without body, or of the closure of the
+    body of a polymorphic constant. *)
+| vr_uinst u : vrelW W (L.Vuinst u) (inst_val u)
 with arelW (W : world) : L.atom -> value -> Prop :=
 (** A variable: the atom [Aid (RelKey n)] whose foreign payload is the
     key [k] of level [ak k]. Its key is not the key of a constant (whose
@@ -1413,6 +1422,7 @@ Arguments vr_slot {W}.
 Arguments vr_fix_body {W}.
 Arguments vr_cofix {W}.
 Arguments vr_cofix_body {W}.
+Arguments vr_uinst {W}.
 Arguments ar_rel {W}.
 Arguments ar_sort {W}.
 Arguments ar_ind {W}.
@@ -1767,6 +1777,7 @@ Proof.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrelW_mono_fix _ _ C)))) end).
+  + by move=> u; apply: vr_uinst.
 - case: H.
   + by move=> n k Hk Hc; apply: ar_rel.
   + by move=> s; apply: ar_sort.
@@ -1801,6 +1812,28 @@ Lemma vrelW_mono_all W W' :
   wle W W' ->
   (forall v w, vrelW W v w -> vrelW W' v w) /\ (forall a w, arelW W a w -> arelW W' a w).
 Proof. by move=> Hle; split; [exact: vrelW_mono_fix|exact: arelW_mono_fix]. Qed.
+
+(** The empty block [Atom(0)] is the value of no L1 value, and a block
+    with the layout of an instance ([inst_block]) is the value of an
+    instance only: a constructor block of tag 0 has fields, and its first
+    field would be [Atom(0)]. *)
+Lemma vrelW_not_atom0 W v : ~ vrelW W v (Vblock default_tag []).
+Proof.
+move=> H; inversion H as [|t vs ws _ Hne Hf E| | | | | | | | | | |]; subst.
+move: H0; rw /block_val; case: Nat.ltb => // -[_ Ews]; subst ws.
+by move: Hne; inversion Hf.
+Qed.
+
+Lemma vrelW_inst_layout W v ls :
+  vrelW W v (Vblock default_tag [Vblock default_tag []; Vblock default_tag ls]) ->
+  exists u, v = L.Vuinst u /\ ls = map (level_val ge) u.
+Proof.
+move=> H; inversion H as [|t vs ws _ Hne Hf E| | | | | | | | | | |u E]; subst.
+- move: H0; rw /block_val; case: Nat.ltb => -[Et Ews]; last by move: Et; rw /default_tag; lia.
+  subst ws; inversion Hf as [|v0 w0 vs0 ws0 H1]; subst.
+  by case: (vrelW_not_atom0 _ _ H1).
+- by exists u.
+Qed.
 
 Lemma vrelW_mono W W' v w : wle W W' -> vrelW W v w -> vrelW W' v w.
 Proof. by move=> /vrelW_mono_all [H _]; exact: H. Qed.
@@ -2626,6 +2659,7 @@ case; cbn [entry st_pc st_env code_val].
   have [? [? [? [? [_ [_ [_ [_ [Hd1 _]]]]]]]]] :=
     cofix_body_layout _ _ _ _ _ _ _ _ _ _ Hcc Hd0 Hb Hl Hne.
   by rw Hd1 in Hd.
+- by move=> u _ cp info fs.
 Qed.
 
 (** Entering a function value: the RESTART of a partial application
@@ -2701,6 +2735,7 @@ case: i Hd; try by move=> *; subst; exact: star_refl.
     rw Hd1 in Hd; case: Hd => <-.
     right; exists (Z.of_nat #|ids|); split => //.
     rw /= -(Forall2_length Hf); lia.
+  + by move=> *.
 - (* ACCUMULATE *)
   move=> Hd H. apply: star_one H _. eapply gdyn_at; [exact: Hd| |pend].
   exact: vrel_accu_env_ok Hv Hd.
@@ -2747,7 +2782,7 @@ move=> Hv [Hc|[a0 [args0 [Ev Hns]]]].
     rw /block_val /last_non_constant_constructor_tag; case: Nat.ltb_spec => Ht.
     * by exists (Z.of_nat t), w0, ws; split=> //; lia.
     * by eexists _, _, _; split; first reflexivity.
-- subst v. inversion Hv as [| | | |? ? ? ? _ _| | | |n0 ? ? ? ? ? Hs _ _| | |]; subst.
+- subst v. inversion Hv as [| | | |? ? ? ? _ _| | | |n0 ? ? ? ? ? Hs _ _| | | |]; subst.
   + right; right. by eexists _, _, _.
   + by case: Hns; exists n0.
 Qed.
@@ -3522,7 +3557,7 @@ case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs Hfc Hwf HFV|
                ρf defs i lbls FVT fvs tcs d ids b' l n' vs0 ws0 k cps Hfc Hwf HFV Hd Hb Hl Hlen Hn0
                  Hf0 Hsl|lc ρc defsc ic argsc _|
                ρc defs i lbls FVT fvs tcs ty bd ids b' lb n' vs0 ws0 us rels ls Hcc Hwf HFV Hd Hb Hl
-                 Hlen Hn0 Hf0 Hus Hrels Hls] //.
+                 Hlen Hn0 Hf0 Hus Hrels Hls|u] //.
 - move=> [-> -> ->] Hnorm; left.
   have [Hba Hj] := fun_code_body_at _ _ _ _ _ Hfc Hwf.
   have Hn : 0 < n'.
@@ -3800,7 +3835,7 @@ case: Hvf E => [t|t vs' ws' _ _|ρ' n' b' lbl FVT fvs _ _ _|
                ρf defs' i' lbls FVT fvs tcs d ids b' l n' vs0 ws0 _ _ _ _ _ _ _ _ _ _
                |n0 cps0 env0 j0 p0 q0 _ _ _ _
                |ρs defss iis lblss FVTs fvss tcss ds idss bs ls ns vss wss ks cpss _ _ _ _ _ _ _ _ _ _
-               |lc ρc defsc ic argsc _|] //.
+               |lc ρc defsc ic argsc _| |u] //.
 - move=> [-> -> -> ->] Hnorm.
   have [d [l [Hd Hl]]] := fix_code_lbl _ _ _ _ _ Hfc (wf_fix_init _ _ _ Hwf).
   have [ids [b [l' [_ [Hl' [Hd0 _]]]]]] := fix_layout _ _ _ _ _ _ Hfc Hd _ Hwf.
@@ -3904,7 +3939,7 @@ Proof. by inversion 1. Qed.
 Lemma vrel_accu_is_accu a args w :
   vrel (L.Vaccu a args) w -> ~ slot sl (L.Vaccu a args) -> is_accu w = true.
 Proof.
-move=> H Hns; inversion H as [| | | |? ? ? ? _ _| | | |n0 ? ? ? ? ? Hs _ _| | |]; subst => //.
+move=> H Hns; inversion H as [| | | |? ? ? ? _ _| | | |n0 ? ? ? ? ? Hs _ _| | | |]; subst => //.
 by case: Hns; exists n0.
 Qed.
 
@@ -5255,7 +5290,7 @@ set σ1 := r_store Rb in Hmd Hsib.
 have Henv1 : env_relW V1 ρ r sz FV (set_store R σ1) := env_relW_mono _ _ _ _ _ _ _ HV1 Henv.
 have [wa [ws [Har [Hf Ew]]]] : exists wa ws, arelW V1 a wa /\ Forall2 (vrelW V1) args ws /\
     w = accu_of wa ws.
-  inversion Hvw as [| | | |? ? ? ? Har0 Hf0| | | |n0 ? ? ? ? ? Hs _ _| | |]; subst;
+  inversion Hvw as [| | | |? ? ? ? Har0 Hf0| | | |n0 ? ? ? ? ? Hs _ _| | | |]; subst;
     first by do 2 eexists; eauto.
   by case: Hns; exists n0.
 subst w.
@@ -5521,7 +5556,7 @@ have Hcase :
     (exists n cps env j p q, a = L.Arel n /\ args = [] /\ wf = Vinfix cps env j /\ sl n /\
        (Z.of_nat n < 2 ^ 31)%Z /\
        nth_error cps j = Some (Cpos p) /\ decode c (Cpos p) = Some (Imakeaccu n, q)).
-{ inversion Hvf as [| | | |? ? ? ? Har Hf0| | | |n0 cps0 env0 j0 p0 q0 Hsl Hb Hj Hdp| | |]; subst.
+{ inversion Hvf as [| | | |? ? ? ? Har Hf0| | | |n0 cps0 env0 j0 p0 q0 Hsl Hb Hj Hdp| | | |]; subst.
   - by left; do 2 eexists; eauto.
   - by right; exists n0, cps0, env0, j0, p0, q0. }
 case: Hcase => [[wa [ws0 [Har [Hf0 Ewf]]]]|[n [cps [env [j [p [q [En [Ea [Ewf [Hsl [Hb [Hj Hdp]]]]]]]]]]]]];
@@ -5809,10 +5844,7 @@ Qed.
     of [FVuniv] in the table [FV] ([univ_relW]). [wf_lam] still excludes
     open sorts and non-empty instances, so [sim] does not use these
     statements: covering the instance rules needs [env_relW] to include
-    [univ_relW] and [vrelW] to relate [L.Vuinst ι] to [inst_val ι], the
-    accumulators applied to an instance, and the closures of polymorphic
-    bodies. *)
-Definition inst_val (ι : list Universes.Level.t) : value := inst_block (map (level_val ge) ι).
+    [univ_relW] and the closures of polymorphic bodies. *)
 
 Definition univ_relW (ρ : L.env) (r : comp_env) (sz : nat) (FV : list fv_elem) (R : regs)
     : Prop :=
@@ -5931,7 +5963,7 @@ Lemma vrel_accu_inv W0 a args w :
   exists wa ws, arelW W0 a wa /\ Forall2 (vrelW W0) args ws /\ w = accu_of wa ws.
 Proof.
 move=> Hvw Hns.
-inversion Hvw as [| | | |? ? ? ? Har0 Hf0| | | |n0 ? ? ? ? ? Hs _ _| | |]; subst; first by do 2 eexists; eauto.
+inversion Hvw as [| | | |? ? ? ? Har0 Hf0| | | |n0 ? ? ? ? ? Hs _ _| | | |]; subst; first by do 2 eexists; eauto.
 by case: Hns; exists n0.
 Qed.
 
