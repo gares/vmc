@@ -92,23 +92,13 @@ Proof.
   by exists s1, s2.
 Qed.
 
-(** A MetaRocq-typed closed term, in any well-formed context. *)
-Lemma closed_typing_x Γ t T : wf_local_x Σ Γ -> Σ ;;; [] |- t : T -> Σ ;;; Γ |-x t : T.
-Proof.
-  move=> wfΓ h.
-  have ct := subject_closed (wfΣ := wfΣ) h; have cT := type_closed (wfΣ := wfΣ) h.
-  have wfΓ' : wf_local_x Σ ([] ,,, Γ) by rw app_context_nil_l.
-  have := weakening_x HR Σ (wfΣ := wfΣ) [] Γ t T HE wfΓ' (typing_typing_x Σ (wfΣ := wfΣ) _ _ _ h).
-  by rw app_context_nil_l (lift_closed _ _ _ ct) (lift_closed _ _ _ cT).
-Qed.
-
 (** A MetaRocq-typed closed term: its type has a well-formed sort in any
     well-formed context (MetaRocq's [validity] and [typing_wf_sort]). *)
 Lemma closed_isType_wf_x Γ t T : wf_local_x Σ Γ -> Σ ;;; [] |- t : T -> isType_wf_x Σ Γ T.
 Proof.
   move=> wfΓ h.
   have [_ [s [hs _]]] := @validity _ Σ wfΣ _ _ _ h.
-  exists s; split; first exact: closed_typing_x hs.
+  exists s; split; first exact: (closed_typing_x HR Σ (wfΣ := wfΣ) HE _ _ _ wfΓ hs).
   exact: typing_wf_sort wfΣ hs.
 Qed.
 
@@ -234,8 +224,8 @@ Proof.
       exists s; split; last exact wfl.
       change (Σ ;;; Γ' |-x tApp (tConst prim_ty [array_universe a]) (array_type a) : tSort s).
       eapply typeg_App with (A := tSort s) (B := tSort s).
-      * exact: closed_typing_x wfΓ hP.
-      * exact: closed_typing_x wfΓ h.
+      * exact: (closed_typing_x HR Σ (wfΣ := wfΣ) HE _ _ _ wfΓ hP).
+      * exact: (closed_typing_x HR Σ (wfΣ := wfΣ) HE _ _ _ wfΓ h).
       * exact hty.
   - (* Cumul *)
     move=> Γ' wfΓ t0 A B s _ _ _ dB [s' [hs _]] _.

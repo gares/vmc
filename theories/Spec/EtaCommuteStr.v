@@ -36,12 +36,6 @@ Set Default Goal Selector "!".
 
 (** ** Frames of lifted terms *)
 
-Definition get_arr (t : term) : option (array_model term) :=
-  match t with
-  | tPrim (existT _ (primArrayModel a)) => Some a
-  | _ => None
-  end.
-
 Lemma lift_tPrim_arr_inv n k a s :
   tPrim (primArray; primArrayModel a) = lift n k s ->
   ∑ a0, (s = tPrim (primArray; primArrayModel a0)) × (a = map_array_model (lift n k) a0).

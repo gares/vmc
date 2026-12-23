@@ -758,7 +758,7 @@ Proof.
       subst0 (List.rev args) (expand_lets (ind_params mdecl ,,, cstr_args cdecl) x)@[u].
     { by rw (context_subst_subst_expand_lets _ _ _ _ 0 cs0) -/(expand_lets _ _)
         (cstr_idx_expand _ _ _ _ _ clF). }
-    have [_ hmid _] := ws_open _ _ _ _ _ hi.
+    have [_ hmid _] := ws_x_open _ _ _ _ hi.
     apply: cumulx_Sym.
     apply: (cumulx_Trans _ _ _ _ _ _ hΓ hmid);
       first exact: (cumulx_Sym _ _ _ _ _ (ws_x_cumulSpecx _ _ _ _ _ hi)).

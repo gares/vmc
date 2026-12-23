@@ -272,7 +272,7 @@ Proof.
     exists (mkApps (tConst kn ui) (map2 rpat_fill ps1 yss')), (EtaCRMin.lams (S j) r'); split.
     + apply: aredx_trans rm _; apply: aredx_mkApps; [exact: aredx_refl|exact: r1].
     + apply: ppar_head; exists (S j), r'; split => //.
-      rw EtaCRMin.mkApps_lift_rels (EtaCRMin.map_lift_rpat_fill _ _ _ _ hy') -E2 -map2_app.
+      rw EtaCRMin.mkApps_lift_rels (map_lift_rpat_fill _ _ _ _ hy') -E2 -map2_app.
       * by rw length_map (All2_length hy').
       * exact: All2_length hi2.
       * apply: hall; apply: All2_app => //.

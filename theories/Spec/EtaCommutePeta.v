@@ -3,9 +3,8 @@
     Contexts related by [peta] on their let-bodies ([peta_ctx], as
     [RewPar.prew_ctx]); [peta] and MetaRocq's reducts ([peta_iota_red],
     [peta_unfold_fix], [peta_unfold_cofix], [peta_is_constructor]); the
-    parallel reducts of an application ([peta_mkApps_inv]); [peta] and the
-    domain erasure ([peta_erase_dom]: [peta] commutes with it;
-    [peta_erased]: it keeps erased terms erased). *)
+    parallel reducts of an application ([peta_mkApps_inv],
+    [peta_mkApps_atom_inv]). *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import List Lia.
@@ -199,59 +198,3 @@ Proof.
   elim: #|mfix'| => [|n ih] /=; constructor => //; exact: peta_cofix.
 Qed.
 
-(** ** The domain erasure *)
-
-Lemma peta_erase_dom t u : peta t u -> peta (erase_dom t) (erase_dom u).
-Proof.
-  move=> h; move: t u h.
-  apply: (peta_rect_all (fun t u => peta (erase_dom t) (erase_dom u))) => /=.
-  all: try by intros; constructor.
-  - by move=> _ _ t t' [_ h]; rw erase_dom_lift; constructor.
-  - by move=> _ A A' B B' [_ h1] [_ h2]; constructor.
-  - by move=> _ A A' b b' _ [_ h2]; constructor => //; constructor.
-  - by move=> _ d d' A A' b b' [_ h1] [_ h2] [_ h3]; constructor.
-  - by move=> f f' a a' [_ h1] [_ h2]; constructor.
-  - move=> ci [pars u ctx ret] [pars' u' ctx' ret'] c c' brs brs' /= hp hu hc [_ hr] [_ hcc] hb.
-    subst; apply: peta_case => //=.
-    + by apply: (All2_map_both _ _ _ _ _ _ hp) => x y [].
-    + by apply: (All2_map_both _ _ _ _ _ _ hb) => x y [e [_ h]]; split => //=; rw e.
-  - by move=> p c c' [_ h]; constructor.
-  - move=> mfix mfix' idx a; constructor; apply: (All2_map_both _ _ _ _ _ _ a).
-    by move=> x y [[_ h1] [[_ h2] [e1 e2]]]; rw /erase_def /=; split; [|split].
-  - move=> mfix mfix' idx a; constructor; apply: (All2_map_both _ _ _ _ _ _ a).
-    by move=> x y [[_ h1] [[_ h2] [e1 e2]]]; rw /erase_def /=; split; [|split].
-  - by move=> p p' h; constructor; apply: (onPrims_map_peta _ _ _ _ _ h) => x y [].
-Qed.
-
-(** [peta] keeps erased terms erased. *)
-Lemma peta_erased t u : peta t u -> erased t -> erased u.
-Proof.
-  move=> h; move: t u h.
-  apply: (peta_rect_all (fun t u => erased t -> erased u)); rw /erased /=.
-  all: try by [].
-  - move=> na A t t' [_ ih] [_ _]; rw erase_dom_lift => /lift_inj; exact: ih.
-  - by move=> na A A' B B' [_ h1] [_ h2] [-> /h1 -> /h2 ->].
-  - move=> na A A' b b' [hA _] [_ h2] [-> eA /h2 ->]; subst A.
-    by rw (peta_atom_inv _ _ hA isT).
-  - by move=> na d d' A A' b b' [_ h1] [_ h2] [_ h3] [-> /h1 -> /h2 -> /h3 ->].
-  - by move=> f f' a a' [_ h1] [_ h2] [/h1 -> /h2 ->].
-  - move=> ci [pars u ctx ret] [pars' u' ctx' ret'] c c' brs brs' /= hp hu hctx [_ hr] [_ hc] hb
-      [eci epars eret ec ebrs]; subst u' ctx'.
-    rw /map_predicate /= eci (hr eret) (hc ec).
-    rw (All2_map_id _ _ _ _ hp (fun x y h => h.2) epars).
-    rw /map_branches (All2_map_id _ _ _ _ hb _ ebrs) //.
-    move=> [bc bb] [bc' bb'] [/= <- [_ h]]; rw /map_branch /= => -[/h ->] //.
-  - by move=> p c c' [_ h] [/h ->].
-  - move=> mfix mfix' idx a [e]; congr tFix; apply: (All2_map_id _ _ _ _ a _ e).
-    move=> [na ty bo ra] [na' ty' bo' ra'] [[_ h1] [[_ h2] /= [<- <-]]].
-    by rw /erase_def /= => -[-> /h1 -> /h2 ->].
-  - move=> mfix mfix' idx a [e]; congr tCoFix; apply: (All2_map_id _ _ _ _ a _ e).
-    move=> [na ty bo ra] [na' ty' bo' ra'] [[_ h1] [[_ h2] /= [<- <-]]].
-    by rw /erase_def /= => -[-> /h1 -> /h2 ->].
-  - move=> p p' h; case: h => //= a a' hu [_ hd] [_ ht] hv; cbn.
-    move=> /(f_equal (fun t => match t with
-      | tPrim (existT _ (primArrayModel a)) => Some a | _ => None end)) /= [e].
-    move: a a' hu hd ht hv e => [au aty ad av] [au' aty' ad' av'] /= hu hd ht hv.
-    rw /map_array_model /= => -[/ht -> /hd -> ev].
-    by rw (All2_map_id _ _ _ _ hv (fun x y h => h.2) ev).
-Qed.

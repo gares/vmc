@@ -439,6 +439,13 @@ Inductive typing_spine_x (Σ : global_env_ext) (Γ : context) : term -> list ter
     typing_spine_x Σ Γ (subst10 hd B) tl B' ->
     typing_spine_x Σ Γ ty (hd :: tl) B'.
 
+Lemma spine_nil_inv Σ Γ ty T : typing_spine_x Σ Γ ty [] T -> ws_cumul_pb_x Cumul Σ Γ ty T.
+Proof. by move=> sp; inversion sp. Qed.
+
+Lemma spine_cons_inv Σ Γ ty a l T : typing_spine_x Σ Γ ty (a :: l) T ->
+  ∑ na A B, ws_cumul_pb_x Cumul Σ Γ ty (tProd na A B).
+Proof. by move=> sp; inversion sp; do 3 eexists; eassumption. Qed.
+
 (** The conversion of the environment layer: [cumulSpecx] for each
     problem. *)
 Definition cumulSpecx_pb (Σ : global_env_ext) (Γ : context) (pb : conv_pb) (t u : term) : Type :=

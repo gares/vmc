@@ -109,6 +109,13 @@ Qed.
 
 End Ind.
 
+Lemma prew_mkApps (Σ : global_env) f f' l l' :
+  prew Σ f f' -> All2 (prew Σ) l l' -> prew Σ (mkApps f l) (mkApps f' l').
+Proof.
+  move=> hf hl; elim: hl f f' hf => //= x y l0 l0' h _ ih f f' hf.
+  by apply: ih; apply: prew_app.
+Qed.
+
 (** ** Contexts *)
 
 (** Two declarations whose bodies are related by [prew] (types are
@@ -305,7 +312,13 @@ Proof.
   all: exact: All2_map_both hv hgh.
 Qed.
 
-Lemma prew_rename (HR : rew_rules_ok R) (Σ : global_env) f t u :
+(** Renaming and substitution from the stability of the rules under
+    substitution ([rr_inst]) alone. *)
+
+Section PrewGen.
+Hypothesis hinst : forall Σ σ t u, rew_step Σ t u -> rew_step Σ (inst σ t) (inst σ u).
+
+Lemma prew_rename_gen (Σ : global_env) f t u :
   prew Σ t u -> prew Σ (rename f t) (rename f u).
 Proof.
   move=> h; move: f; apply: (prew_rect_all Σ (fun t u => forall f,
@@ -313,7 +326,7 @@ Proof.
   - move=> kn ui args args' u0 a hr f; rw PCUICRenameConv.rename_mkApps /=.
     apply: (prew_rule _ _ _ _ (map (rename f) args')).
     + by apply: All2_map_both a _ => x y [_ ih]; exact: ih.
-    + have h1 := rr_inst HR Σ (ren f) _ _ hr.
+    + have h1 := hinst Σ (ren f) _ _ hr.
       by rw -(rename_inst f u0) -(rename_inst f (mkApps _ _)) PCUICRenameConv.rename_mkApps /= in h1.
   - by move=> na A A' B B' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
   - by move=> na A A' b b' [_ ih1] [_ ih2] f; constructor; [exact: ih1|exact: ih2].
@@ -340,21 +353,18 @@ Proof.
     by apply: onPrims_map_prew hp _ => x y [_ ih]; exact: ih.
 Qed.
 
-Lemma prew_lift (HR : rew_rules_ok R) (Σ : global_env) n k t u :
+Lemma prew_lift_gen (Σ : global_env) n k t u :
   prew Σ t u -> prew Σ (lift n k t) (lift n k u).
-Proof. by move=> h; rw !lift_rename; exact: prew_rename. Qed.
+Proof. by move=> h; rw !lift_rename; exact: prew_rename_gen. Qed.
 
-Lemma prew_up (HR : rew_rules_ok R) (Σ : global_env) k σ τ :
+Lemma prew_up_gen (Σ : global_env) k σ τ :
   (forall i, prew Σ (σ i) (τ i)) -> forall i, prew Σ (up k σ i) (up k τ i).
 Proof.
   move=> h i; rw /up; case: (k <=? i); last exact: prew_refl.
-  exact: prew_rename.
+  exact: prew_rename_gen.
 Qed.
 
-(** Substitution, on terms without existential variables: [prew] does
-    not reduce under [tEvar] (no stack reaches there), so [inst σ] and
-    [inst τ] of an existential variable would not be related. *)
-Lemma prew_inst (HR : rew_rules_ok R) (Σ : global_env) σ τ t u :
+Lemma prew_inst_gen (Σ : global_env) σ τ t u :
   (forall i, prew Σ (σ i) (τ i)) -> noevar t -> prew Σ t u -> prew Σ (inst σ t) (inst τ u).
 Proof.
   move=> + + h; move: σ τ; apply: (prew_rect_all Σ (fun t u => forall σ τ,
@@ -364,15 +374,15 @@ Proof.
     apply: (prew_rule _ _ _ _ (map (inst τ) args')).
     + apply: All2_map_both (All2_forallb_l _ _ _ _ a hn) _ => x y [[_ ih] hx].
       exact: ih _ _ hστ hx.
-    + by have := rr_inst HR Σ τ _ _ hr; rw inst_mkApps /=.
+    + by have := hinst Σ τ _ _ hr; rw inst_mkApps /=.
   - by move=> n σ τ hστ.
   - by [].
   - by move=> na A A' B B' [_ ih1] [_ ih2] σ τ hστ /andP[h1 h2]; constructor;
-      [exact: ih1|apply: ih2 => //; exact: prew_up].
+      [exact: ih1|apply: ih2 => //; exact: prew_up_gen].
   - by move=> na A A' b b' [_ ih1] [_ ih2] σ τ hστ /andP[h1 h2]; constructor;
-      [exact: ih1|apply: ih2 => //; exact: prew_up].
+      [exact: ih1|apply: ih2 => //; exact: prew_up_gen].
   - by move=> na d d' A A' b b' [_ ih1] [_ ih2] [_ ih3] σ τ hστ /andP[/andP[h1 h2] h3];
-      constructor; [exact: ih1|exact: ih2|apply: ih3 => //; exact: prew_up].
+      constructor; [exact: ih1|exact: ih2|apply: ih3 => //; exact: prew_up_gen].
   - by move=> f f' a a' [_ ih1] [_ ih2] σ τ hστ /andP[h1 h2]; constructor;
       [exact: ih1|exact: ih2].
   - move=> ci p p' c c' brs brs' hpar hu hctx [_ ihr] [_ ihc] hbrs σ τ hστ
@@ -382,19 +392,19 @@ Proof.
       exact: ih _ _ hστ hx.
     + by rw hu.
     + by [].
-    + by rw hctx; apply: ihr => //; exact: prew_up.
+    + by rw hctx; apply: ihr => //; exact: prew_up_gen.
     + exact: ihc.
     + apply: All2_map_both (All2_forallb_l _ _ _ _ hbrs hb) _ => x y [[e [_ ih]] /andP[_ hx]] /=.
-      by rw e; split; [|apply: ih => //; exact: prew_up].
+      by rw e; split; [|apply: ih => //; exact: prew_up_gen].
   - by move=> p c c' [_ ih] σ τ hστ h; constructor; exact: ih.
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
     apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
       => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
-    by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up|]].
+    by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up_gen|]].
   - move=> mfix mfix' idx a σ τ hστ hm; constructor; rw (All2_length a).
     apply: All2_map_both (All2_forallb_l _ _ _ _ a hm) _
       => x y [[[_ ih1] [[_ ih2] [e1 e2]]] /andP[hx1 hx2]] /=.
-    by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up|]].
+    by split; [exact: ih1|split; [apply: ih2 => //; exact: prew_up_gen|]].
   - move=> p p' hp σ τ hστ; case: hp => [i|f|s|a a' hu [_ ihd] [_ iht] hv] /= hn.
     1-3: by do 2 constructor.
     move: hn => /andP[/andP[h1 h2] h3]; do 2 constructor => //=.
@@ -404,14 +414,39 @@ Proof.
       exact: ih _ _ hστ hx.
 Qed.
 
-Lemma prew_subst (HR : rew_rules_ok R) (Σ : global_env) s s' k t u :
+Lemma prew_subst_gen (Σ : global_env) s s' k t u :
   All2 (prew Σ) s s' -> noevar t -> prew Σ t u -> prew Σ (subst s k t) (subst s' k u).
 Proof.
-  move=> hs hn h; rw !subst_inst_aux; apply: (prew_inst HR) hn h; apply: (prew_up HR) => i.
+  move=> hs hn h; rw !subst_inst_aux; apply: prew_inst_gen hn h; apply: prew_up_gen => i.
   rw /subst_fn (All2_length hs); case E: (nth_error s i) => [x|].
   - by have [x' [-> hx]] := All2_nth_error_Some _ _ hs E.
   - by rw (All2_nth_error_None _ hs E); exact: prew_refl.
 Qed.
+
+End PrewGen.
+
+Lemma prew_rename (HR : rew_rules_ok R) (Σ : global_env) f t u :
+  prew Σ t u -> prew Σ (rename f t) (rename f u).
+Proof. exact: prew_rename_gen (rr_inst HR) Σ f t u. Qed.
+
+Lemma prew_lift (HR : rew_rules_ok R) (Σ : global_env) n k t u :
+  prew Σ t u -> prew Σ (lift n k t) (lift n k u).
+Proof. exact: prew_lift_gen (rr_inst HR) Σ n k t u. Qed.
+
+Lemma prew_up (HR : rew_rules_ok R) (Σ : global_env) k σ τ :
+  (forall i, prew Σ (σ i) (τ i)) -> forall i, prew Σ (up k σ i) (up k τ i).
+Proof. exact: prew_up_gen (rr_inst HR) Σ k σ τ. Qed.
+
+(** Substitution, on terms without existential variables: [prew] does
+    not reduce under [tEvar] (no stack reaches there), so [inst σ] and
+    [inst τ] of an existential variable would not be related. *)
+Lemma prew_inst (HR : rew_rules_ok R) (Σ : global_env) σ τ t u :
+  (forall i, prew Σ (σ i) (τ i)) -> noevar t -> prew Σ t u -> prew Σ (inst σ t) (inst τ u).
+Proof. exact: prew_inst_gen (rr_inst HR) Σ σ τ t u. Qed.
+
+Lemma prew_subst (HR : rew_rules_ok R) (Σ : global_env) s s' k t u :
+  All2 (prew Σ) s s' -> noevar t -> prew Σ t u -> prew Σ (subst s k t) (subst s' k u).
+Proof. exact: prew_subst_gen (rr_inst HR) Σ s s' k t u. Qed.
 
 Lemma prew_subst10 (HR : rew_rules_ok R) (Σ : global_env) a a' t u :
   prew Σ a a' -> noevar t -> prew Σ t u -> prew Σ (t {0 := a}) (u {0 := a'}).

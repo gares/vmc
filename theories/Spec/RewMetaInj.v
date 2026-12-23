@@ -84,7 +84,7 @@ Lemma Prod_l_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb na A B T :
       ws_cumul_pb_x Conv Σ Γ A A' & ws_cumul_pb_x pb Σ (Γ ,, vass na A) B B'].
 Proof.
 move=> hE h.
-have [hΓ hP hT] := ws_open _ _ _ _ _ h.
+have [hΓ hP hT] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [A1 [B1 [? hA hB]]] := invert_redx_prod HR Σ (wfΣ := wfΣ) Γ na A B v hE hv; subst v.
 have ov' := redx_open HR Σ (wfΣ := wfΣ) Γ T v' hΓ hT hv'.
@@ -105,7 +105,7 @@ Lemma Prod_r_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb na A B T :
       ws_cumul_pb_x Conv Σ Γ A' A & ws_cumul_pb_x pb Σ (Γ ,, vass na A) B' B].
 Proof.
 move=> hE h.
-have [hΓ hT hP] := ws_open _ _ _ _ _ h.
+have [hΓ hT hP] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [A1 [B1 [? hA hB]]] := invert_redx_prod HR Σ (wfΣ := wfΣ) Γ na A B v' hE hv'; subst v'.
 have ov := redx_open HR Σ (wfΣ := wfΣ) Γ T v hΓ hT hv.
@@ -126,7 +126,7 @@ Lemma Prod_Prod_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb na na' A A' B B
       ws_cumul_pb_x pb Σ (Γ ,, vass na' A') B B'].
 Proof.
 move=> hE h.
-have [hΓ hP hP'] := ws_open _ _ _ _ _ h.
+have [hΓ hP hP'] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [A1 [B1 [? hA hB]]] := invert_redx_prod HR Σ (wfΣ := wfΣ) Γ na A B v hE hv; subst v.
 have [A2 [B2 [? hA' hB']]] := invert_redx_prod HR Σ (wfΣ := wfΣ) Γ na' A' B' v' hE hv';
@@ -149,7 +149,7 @@ Lemma Ind_l_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb ind u args T :
       All2 (ws_cumul_pb_x Conv Σ Γ) args args'].
 Proof.
 move=> hE h.
-have [hΓ hI hT] := ws_open _ _ _ _ _ h.
+have [hΓ hI hT] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [args1 [? ha]] := invert_redx_mkApps_tInd HR Σ (wfΣ := wfΣ) Γ ind u args v hE hv; subst v.
 have ov' := redx_open HR Σ (wfΣ := wfΣ) Γ T v' hΓ hT hv'.
@@ -168,7 +168,7 @@ Lemma Ind_r_inv_x (Σ : global_env_ext) {wfΣ : wf Σ} Γ pb ind u args T :
       All2 (ws_cumul_pb_x Conv Σ Γ) args' args].
 Proof.
 move=> hE h.
-have [hΓ hT hI] := ws_open _ _ _ _ _ h.
+have [hΓ hT hI] := ws_x_open _ _ _ _ h.
 have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h.
 have [args1 [? ha]] := invert_redx_mkApps_tInd HR Σ (wfΣ := wfΣ) Γ ind u args v' hE hv';
   subst v'.

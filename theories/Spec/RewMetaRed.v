@@ -104,10 +104,6 @@ End NoHyp.
 Section RedMeta.
 Context `{R : rew_rules} {cf : checker_flags}.
 
-Lemma ws_open (Σ : global_env_ext) pb Γ t u : ws_cumul_pb_x pb Σ Γ t u ->
-  [/\ is_closed_context Γ, is_open_term Γ t & is_open_term Γ u].
-Proof. by case=> [? ? HΓ Ht Hu _|? ? ? HΓ Ht Hu _ _ _|? ? ? HΓ Ht Hu _ _ _]; split. Qed.
-
 
 (** ** Common reducts ([rmb_ws_red]) *)
 
@@ -560,8 +556,8 @@ Lemma ws_x_trans `{R : rew_rules} {cf : checker_flags} (HR : rew_rules_ok R)
     ws_cumul_pb_x pb Σ Γ t u -> ws_cumul_pb_x pb Σ Γ u v -> ws_cumul_pb_x pb Σ Γ t v.
 Proof.
 move=> hE hΣe hΓe hue h1 h2.
-have [hΓ ht hu] := ws_open _ _ _ _ _ h1.
-have [_ _ hv] := ws_open _ _ _ _ _ h2.
+have [hΓ ht hu] := ws_x_open _ _ _ _ h1.
+have [_ _ hv] := ws_x_open _ _ _ _ h2.
 have [t1 [u1 [ht1 hu1 c1]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h1.
 have [u2 [v2 [hu2 hv2 c2]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ hE h2.
 have [w [hw1 hw2]] := redx_confluent HR Σ (wfΣ := wfΣ) Γ u u1 u2 hE hΣe hΓe hΓ hu hue hu1 hu2.

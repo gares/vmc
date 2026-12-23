@@ -146,7 +146,7 @@ Proof.
         by exists m2; split; [exact: aredx_trans r1 r2|exact: p2].
     (* const *)
     + move=> kn ui /prew_tConst_inv [->|hr] hs hrefl; first exact: hrefl.
-      have := px_head_rule HR HE Σ (lams (tConst kn ui)) kn ui [] [] k' (tConst kn ui) henv
+      have := px_head_rule HR HE Σ (spine_lams (tConst kn ui)) kn ui [] [] k' (tConst kn ui) henv
         (le_n _) hr (px_refl _) hs.
       by apply.
     (* case *)
@@ -367,7 +367,7 @@ Proof.
       by exists m'; split; [exact: r Δ|].
     (* fix *)
     + move=> mfix idx args narg fn hu hcn _ _ _ hs hpx.
-      have [m' [r pm]] := px_head_fix Σ (lams m) mfix idx args narg fn m (le_n _) hu hcn hpx hs.
+      have [m' [r pm]] := px_head_fix Σ (spine_lams m) mfix idx args narg fn m (le_n _) hu hcn hpx hs.
       by exists m'; split; [exact: r Δ|].
     (* cofix, case *)
     + move=> ip p mfix idx args narg fn brs hu c0 _ _ hs _.

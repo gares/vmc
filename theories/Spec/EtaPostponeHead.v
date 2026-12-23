@@ -309,7 +309,7 @@ Qed.
 (** The recursive argument of a fixpoint redex at an expansion reduces to
     a constructor application ([px_discr]); an eta-expanded fixpoint
     redex reduces by induction on the lambdas of its spine. *)
-Lemma px_head_fix Σ n mfix idx args narg fn m : lams m <= n ->
+Lemma px_head_fix Σ n mfix idx args narg fn m : spine_lams m <= n ->
   unfold_fix mfix idx = Some (narg, fn) -> is_constructor narg args ->
   px (mkApps (tFix mfix idx) args) m -> asafe Σ m ->
   ∑ m', aredx Σ m m' × px (mkApps fn args) m'.
@@ -327,7 +327,7 @@ Proof.
   have hb' : px (mkApps (tFix (map (map_def (rename f) (rename (shiftn #|mfix| f))) mfix) idx)
     (map (rename f) args ++ [tRel 0])) b.
   { by rw mkApps_app /=; move: hb; rw lift_rename rename_mkApps. }
-  have hlb : lams b <= n by lia.
+  have hlb : spine_lams b <= n by lia.
   have [b' [rb pb]] := ih _ _ _ _ _ _ hlb hu2 hc2 hb' hs'.
   exists (tLambda na A b'); split; first exact: aredx_trans r (aredx_lambda _ _ _ _ _ rb).
   apply: px_eta; by rw lift_rename rename_mkApps; rw mkApps_app in pb.

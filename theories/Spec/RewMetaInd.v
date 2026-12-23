@@ -99,7 +99,7 @@ Lemma ws_Ind_Ind_x Γ pb ind u args ind' u' args' :
   ws_cumul_pb_x pb Σ Γ (mkApps (tInd ind u) args) (mkApps (tInd ind' u') args') ->
   (ind = ind') × All2 (ws_cumul_pb_x Conv Σ Γ) args args'.
 Proof.
-  move=> h; have [hΓ h1 h2] := ws_open _ _ _ _ _ h.
+  move=> h; have [hΓ h1 h2] := ws_x_open _ _ _ _ h.
   have [v [v' [hv hv' hc]]] := ws_x_red Σ (wfΣ := wfΣ) Γ pb _ _ HE h.
   have [a1 [? ha1]] := invert_redx_mkApps_tInd HR Σ (wfΣ := wfΣ) Γ ind u args v HE hv; subst v.
   have [a2 [? ha2]] := invert_redx_mkApps_tInd HR Σ (wfΣ := wfΣ) Γ ind' u' args' v' HE hv';
@@ -113,13 +113,6 @@ Qed.
 
 (** ** Spines over an applied inductive type *)
 
-Lemma spine_nil_inv Γ ty T : typing_spine_x Σ Γ ty [] T -> ws_cumul_pb_x Cumul Σ Γ ty T.
-Proof. by move=> sp; inversion sp. Qed.
-
-Lemma spine_cons_inv Γ ty a l T : typing_spine_x Σ Γ ty (a :: l) T ->
-  ∑ na A B, ws_cumul_pb_x Cumul Σ Γ ty (tProd na A B).
-Proof. by move=> sp; inversion sp; do 3 eexists; eassumption. Qed.
-
 (** As [PCUICInductiveInversion.mkApps_ind_typing_spine]. *)
 Lemma mkApps_ind_typing_spine_x Γ Γ' ind i inst ind' i' args args' :
   typing_spine_x Σ Γ (it_mkProd_or_LetIn Γ' (mkApps (tInd ind i) args)) inst
@@ -130,10 +123,10 @@ Lemma mkApps_ind_typing_spine_x Γ Γ' ind i inst ind' i' args args' :
 Proof.
   elim/ctx_length_rev_ind: Γ' args inst => [|d Γ' IH] args inst /=.
   - case: inst => [|a inst] sp.
-    + have [-> hargs] := ws_Ind_Ind_x _ _ _ _ _ _ _ _ (spine_nil_inv _ _ _ sp).
+    + have [-> hargs] := ws_Ind_Ind_x _ _ _ _ _ _ _ _ (spine_nil_inv _ _ _ _ sp).
       exists []; split => //.
       by rw (map_ext _ id) ?map_id // => x; rw subst_empty.
-    + have [na [A [B c]]] := spine_cons_inv _ _ _ _ _ sp.
+    + have [na [A [B c]]] := spine_cons_inv _ _ _ _ _ _ sp.
       by case: (ind_prod_x HR Σ (wfΣ := wfΣ) _ _ _ _ _ _ _ _ HE c).
   - rw it_mkProd_or_LetIn_app; case: d => [na [b|] ty] /=; rw /mkProd_or_LetIn /=.
     + move/spine_letin; rw /subst1 subst_it_mkProd_or_LetIn subst_mkApps Nat.add_0_r /= => sp.
@@ -154,7 +147,7 @@ Proof.
         congr (All2 _ _ _); apply map_ext => x /=.
         by rw hl -(subst_app_simpl isub [b] 0).
     + case: inst => [|hd tl] sp.
-      * have c := spine_nil_inv _ _ _ sp.
+      * have c := spine_nil_inv _ _ _ _ sp.
         by case: (prod_ind_x HR Σ (wfΣ := wfΣ) _ _ _ _ _ _ _ _ HE c).
       * move/spine_prod: sp => [_].
         rw /subst1 subst_it_mkProd_or_LetIn subst_mkApps Nat.add_0_r /= => sp.

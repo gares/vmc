@@ -23,12 +23,6 @@ Import ListNotations.
 
 Set Default Goal Selector "!".
 
-Definition get_arr (t : term) : option (array_model term) :=
-  match t with
-  | tPrim (existT _ (primArrayModel a)) => Some a
-  | _ => None
-  end.
-
 (** The stack entry of a lambda domain. *)
 Definition is_lam_ty (se : stack_entry) : bool :=
   match se with Lambda_ty _ _ => true | _ => false end.

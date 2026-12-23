@@ -33,10 +33,6 @@ Derive Signature for vrc.
 
 (** ** Patterns *)
 
-Lemma lift_rpat_fill n k p xs : #|xs| = rpat_arity p ->
-  lift n k (rpat_fill p xs) = rpat_fill p (map (lift n k) xs).
-Proof. by case: p => [|i|f|u m]; case: xs => [|x [|y xs]]. Qed.
-
 Lemma lift_rpat_fill_inv n k p xs a : #|xs| = rpat_arity p -> lift n k a = rpat_fill p xs ->
   ∑ xs1, (a = rpat_fill p xs1) × (xs = map (lift n k) xs1).
 Proof.
@@ -47,10 +43,6 @@ Proof.
   - case: a => // -[t pm] /= []; case: pm => //= -[u' t' d' v'] /= [].
     rw /Datatypes.id => -> <- <- <-; by exists (t' :: d' :: v').
 Qed.
-
-Lemma map_lift_map2_rpat_fill n k ps xss : rpat_inst ps xss ->
-  map (lift n k) (map2 rpat_fill ps xss) = map2 rpat_fill ps (map (map (lift n k)) xss).
-Proof. by elim=> [|p ps' xs xss' e _ ih] //=; rw ih lift_rpat_fill. Qed.
 
 (** The arguments of a left-hand side [mkApps (lift0 j m) (rels j)]. *)
 Lemma map_lift_rpat_split j args1 tl ps xss :
@@ -154,7 +146,7 @@ Proof.
     mkApps (tConst kn ui) (map2 rpat_fill (ps1 ++ ps2) (map (map (lift0 j)) xss0 ++ xss2)).
   { rw /m0 lift_mkApps map2_app //.
     - exact: All2_length hi2.
-    - by rw htl map_lift_map2_rpat_fill // mkApps_app. }
+    - by rw htl map_lift_rpat_fill // mkApps_app. }
   have hstep0 := hall _ hi0'; rw -elhs in hstep0.
   apply: (vr_lams _ _ _ _ _ _ hstep0).
   set Γ' := Γ ,,, repeat vdom j.

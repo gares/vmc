@@ -26,6 +26,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICPrimitive PCUICLi
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewEvar RewMetaCumulWsErase RewMetaRed EtaDefs.
 From VMC.Util Require Import Lists.
+From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -389,6 +390,152 @@ Proof.
   - move=> [? []] /= x h; constructor; try by constructor.
     move: h => [h1 [h2 h3]]; constructor => //.
     by elim: h3 => *; constructor.
+Qed.
+
+(** The array model of a primitive array. *)
+Definition get_arr (t : term) : option (array_model term) :=
+  match t with
+  | tPrim (existT _ (primArrayModel a)) => Some a
+  | _ => None
+  end.
+
+(** ** Induction on [peta] with hypotheses on the nested lists *)
+
+Section Ind.
+Context (P : term -> term -> Type).
+Let P' t u := (peta t u × P t u)%type.
+Hypothesis Heta : forall na A t t', P' t t' ->
+  P (tLambda na A (tApp (lift0 1 t) (tRel 0))) t'.
+Hypothesis Hrel : forall n, P (tRel n) (tRel n).
+Hypothesis Hvar : forall i, P (tVar i) (tVar i).
+Hypothesis Hevar : forall ev l, P (tEvar ev l) (tEvar ev l).
+Hypothesis Hsort : forall s, P (tSort s) (tSort s).
+Hypothesis Hprod : forall na A A' B B',
+  P' A A' -> P' B B' -> P (tProd na A B) (tProd na A' B').
+Hypothesis Hlambda : forall na A A' b b',
+  P' A A' -> P' b b' -> P (tLambda na A b) (tLambda na A' b').
+Hypothesis Hletin : forall na d d' A A' b b',
+  P' d d' -> P' A A' -> P' b b' -> P (tLetIn na d A b) (tLetIn na d' A' b').
+Hypothesis Happ : forall f f' a a', P' f f' -> P' a a' -> P (tApp f a) (tApp f' a').
+Hypothesis Hconst : forall kn ui, P (tConst kn ui) (tConst kn ui).
+Hypothesis Hind : forall i ui, P (tInd i ui) (tInd i ui).
+Hypothesis Hconstruct : forall i k ui, P (tConstruct i k ui) (tConstruct i k ui).
+Hypothesis Hcase : forall ci p p' c c' brs brs',
+  All2 P' p.(pparams) p'.(pparams) ->
+  p.(puinst) = p'.(puinst) -> p.(pcontext) = p'.(pcontext) ->
+  P' p.(preturn) p'.(preturn) -> P' c c' ->
+  All2 (fun br br' => (br.(bcontext) = br'.(bcontext)) × P' br.(bbody) br'.(bbody)) brs brs' ->
+  P (tCase ci p c brs) (tCase ci p' c' brs').
+Hypothesis Hproj : forall p c c', P' c c' -> P (tProj p c) (tProj p c').
+Hypothesis Hfix : forall mfix mfix' idx,
+  All2 (fun d d' => P' d.(dtype) d'.(dtype) × P' d.(dbody) d'.(dbody) ×
+    (d.(dname) = d'.(dname)) × (d.(rarg) = d'.(rarg))) mfix mfix' ->
+  P (tFix mfix idx) (tFix mfix' idx).
+Hypothesis Hcofix : forall mfix mfix' idx,
+  All2 (fun d d' => P' d.(dtype) d'.(dtype) × P' d.(dbody) d'.(dbody) ×
+    (d.(dname) = d'.(dname)) × (d.(rarg) = d'.(rarg))) mfix mfix' ->
+  P (tCoFix mfix idx) (tCoFix mfix' idx).
+Hypothesis Hprim : forall p p', onPrims P' eq p p' -> P (tPrim p) (tPrim p').
+
+Lemma peta_rect_all t u : peta t u -> P t u.
+Proof.
+  move: t u; fix aux 3 => t u [].
+  - by move=> na A t0 t' h; apply: Heta; split => //; exact: aux.
+  - exact: Hrel.
+  - exact: Hvar.
+  - exact: Hevar.
+  - exact: Hsort.
+  - by move=> na A A' B B' h1 h2; apply: Hprod; split => //; exact: aux.
+  - by move=> na A A' b b' h1 h2; apply: Hlambda; split => //; exact: aux.
+  - by move=> na d d' A A' b b' h1 h2 h3; apply: Hletin; split => //; exact: aux.
+  - by move=> f f' a a' h1 h2; apply: Happ; split => //; exact: aux.
+  - exact: Hconst.
+  - exact: Hind.
+  - exact: Hconstruct.
+  - move=> ci p p' c c' brs brs' hpar hu hctx hret hc hbrs.
+    apply: Hcase => //; try (split => //; exact: aux).
+    + elim: hpar => [|x y l l' r rs ih]; constructor => //; split => //; exact: aux.
+    + elim: hbrs => [|x y l l' [e r] rs ih]; constructor => //.
+      by split => //; split => //; exact: aux.
+  - by move=> p c c' h; apply: Hproj; split => //; exact: aux.
+  - move=> mfix mfix' idx a; apply: Hfix.
+    elim: a => [|x y l l' [r1 [r2 e]] rs ih]; constructor => //.
+    by split; [|split]; [split => //; exact: aux|split => //; exact: aux|].
+  - move=> mfix mfix' idx a; apply: Hcofix.
+    elim: a => [|x y l l' [r1 [r2 e]] rs ih]; constructor => //.
+    by split; [|split]; [split => //; exact: aux|split => //; exact: aux|].
+  - move=> p p' h; apply: Hprim.
+    case: h => [i|f|s|a a' hu hd ht hv]; constructor => //; try (split => //; exact: aux).
+    elim: hv => [|x y l l' r rs ih]; constructor => //; split => //; exact: aux.
+Qed.
+
+End Ind.
+
+Lemma onPrims_map_peta (P : term -> term -> Type) g h p p' :
+  onPrims P eq p p' -> (forall x y, P x y -> peta (g x) (h y)) ->
+  onPrims peta eq (map_prim g p) (map_prim h p').
+Proof.
+  case=> [i|f|s|a a' hu hd ht hv] hgh /=; constructor => //=; try exact: hgh.
+  all: try by rw hu.
+  all: exact: All2_map_both hv hgh.
+Qed.
+
+(** ** The domain erasure *)
+
+Lemma peta_erase_dom t u : peta t u -> peta (erase_dom t) (erase_dom u).
+Proof.
+  move=> h; move: t u h.
+  apply: (peta_rect_all (fun t u => peta (erase_dom t) (erase_dom u))) => /=.
+  all: try by intros; constructor.
+  - by move=> _ _ t t' [_ h]; rw erase_dom_lift; constructor.
+  - by move=> _ A A' B B' [_ h1] [_ h2]; constructor.
+  - by move=> _ A A' b b' _ [_ h2]; constructor => //; constructor.
+  - by move=> _ d d' A A' b b' [_ h1] [_ h2] [_ h3]; constructor.
+  - by move=> f f' a a' [_ h1] [_ h2]; constructor.
+  - move=> ci [pars u ctx ret] [pars' u' ctx' ret'] c c' brs brs' /= hp hu hc [_ hr] [_ hcc] hb.
+    subst; apply: peta_case => //=.
+    + by apply: (All2_map_both _ _ _ _ _ _ hp) => x y [].
+    + by apply: (All2_map_both _ _ _ _ _ _ hb) => x y [e [_ h]]; split => //=; rw e.
+  - by move=> p c c' [_ h]; constructor.
+  - move=> mfix mfix' idx a; constructor; apply: (All2_map_both _ _ _ _ _ _ a).
+    by move=> x y [[_ h1] [[_ h2] [e1 e2]]]; rw /erase_def /=; split; [|split].
+  - move=> mfix mfix' idx a; constructor; apply: (All2_map_both _ _ _ _ _ _ a).
+    by move=> x y [[_ h1] [[_ h2] [e1 e2]]]; rw /erase_def /=; split; [|split].
+  - by move=> p p' h; constructor; apply: (onPrims_map_peta _ _ _ _ _ h) => x y [].
+Qed.
+
+(** ** Parallel eta keeps erased terms erased *)
+
+Lemma peta_tVar_inv i u : peta (tVar i) u -> u = tVar i.
+Proof. by move=> h; inversion h. Qed.
+
+Lemma peta_erased t u : peta t u -> erased t -> erased u.
+Proof.
+  rw /erased; elim/peta_rect_all => {t u} /=; try done.
+  - move=> na A t t' [_ ih] [_ _]; rw erase_dom_lift => /lift01_inj; exact: ih.
+  - by move=> na A A' B B' [_ ih1] [_ ih2] [-> /ih1 -> /ih2 ->].
+  - move=> na A A' b b' [hA _] [_ ih] [-> eA /ih ->].
+    by move: hA; rw -eA => /peta_tVar_inv ->.
+  - by move=> na d d' A A' b b' [_ ih1] [_ ih2] [_ ih3] [-> /ih1 -> /ih2 -> /ih3 ->].
+  - by move=> f f' a a' [_ ih1] [_ ih2] [/ih1 -> /ih2 ->].
+  - move=> ci [pars u ctx ret] [pars' u' ctx' ret'] c c' brs brs' /= hpar <- <- [_ ihr] [_ ihc] hbrs.
+    rw /map_predicate /= => -[eci epars /ihr eret /ihc ec ebrs].
+    rw -{2}eci eret ec (map_fix_All2 _ _ _ _ epars).
+    { exact: (All2_impl hpar (fun x y h => h.2)). }
+    congr (tCase _ _ _ _); move: ebrs; rw /map_branches; apply: map_fix_All2.
+    apply: (All2_impl hbrs) => -[bc bb] [bc' bb'] /= [<- [_ h]].
+    by rw /map_branch /= => -[/h ->].
+  - by move=> pr c c' [_ ih] [/ih ->].
+  - move=> mfix mfix' idx h [e]; congr (tFix _ _); move: e; apply: map_fix_All2.
+    apply: (All2_impl h) => -[na ty bo ra] [na' ty' bo' ra'] /= [[_ h1] [[_ h2] [<- <-]]].
+    by rw /erase_def /= => -[-> /h1 -> /h2 ->].
+  - move=> mfix mfix' idx h [e]; congr (tCoFix _ _); move: e; apply: map_fix_All2.
+    apply: (All2_impl h) => -[na ty bo ra] [na' ty' bo' ra'] /= [[_ h1] [[_ h2] [<- <-]]].
+    by rw /erase_def /= => -[-> /h1 -> /h2 ->].
+  - move=> p p' h; case: h => [i|f|s|a a' hu [_ hd] [_ ht] hv] //=.
+    case: a a' hu hd ht hv => [u d ty v] [u' d' ty' v'] /= <- hd ht hv.
+    rw /map_array_model /= => -[/ht -> /hd -> ev].
+    rw (map_fix_All2 _ _ _ _ ev) //; exact: (All2_impl hv (fun x y h => h.2)).
 Qed.
 
 (** ** The erased system depends on the let-bodies of the context only *)

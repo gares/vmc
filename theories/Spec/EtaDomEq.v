@@ -33,6 +33,7 @@ From VMC.Spec Require Import RewRules RewConfluence RewParConfl RewMetaRed EtaDe
      EtaConfl EtaDom.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
+From MetaRocq.PCUIC Require BDStrengthening.
 Import ListNotations.
 
 Set Default Goal Selector "!".
@@ -53,7 +54,7 @@ Proof.
   by rw nth_error_map; case: nth_error.
 Qed.
 
-Lemma cmp_global_instance_eta (Σ : global_env) cu pb gr napp napp' u u' :
+Lemma cmp_global_instance_eta_napp (Σ : global_env) cu pb gr napp napp' u u' :
   cmp_global_instance (eta_variance_env Σ) cu pb gr napp u u' ->
   cmp_global_instance (eta_variance_env Σ) cu pb gr napp' u u'.
 Proof. by rw /cmp_global_instance_gen global_variance_eta (global_variance_eta _ _ napp'). Qed.
@@ -63,7 +64,7 @@ Lemma eq_napp_eta_irr (Σ : global_env) cu cs pb napp napp' t u :
   eq_term_upto_univ_napp (eta_variance_env Σ) cu cs pb napp' t u.
 Proof.
   move=> h; elim: h napp' => {pb napp t u}; intros;
-    by constructor; eauto using cmp_global_instance_eta.
+    by constructor; eauto using cmp_global_instance_eta_napp.
 Qed.
 
 (** ** Strengthening: the terms equal to a lifted term are lifted terms *)
@@ -126,10 +127,11 @@ Lemma eq_lift_inv (Σ : global_env) cu cs pb napp n k w v :
   eq_term_upto_univ_napp Σ cu cs pb napp (lift n k w) v ->
   ∑ w', (v = lift n k w') × eq_term_upto_univ_napp Σ cu cs pb napp w w'.
 Proof.
-  rw lift_rename => h; exists (rename (unlift n k) v); split.
-  - rw lift_rename PCUICRenameConv.rename_compose; exact: eq_ren_img _ _ _ _ _ _ _ _ _ (unlift_cancel n k) h.
-  - have := eq_term_upto_univ_rename _ _ _ _ _ _ _ (unlift n k) h.
-    by rw rename_cancel //; exact: unlift_cancel.
+  rw lift_rename => h; exists (rename (BDStrengthening.unlift_renaming n k) v); split.
+  - rw lift_rename PCUICRenameConv.rename_compose; exact: eq_ren_img _ _ _ _ (lift_renaming n k) (BDStrengthening.unlift_renaming n k) _ _ _
+      (BDStrengthening.lift_unlift n k) h.
+  - have := eq_term_upto_univ_rename _ _ _ _ _ _ _ (BDStrengthening.unlift_renaming n k) h.
+    by rw rename_cancel //; exact: BDStrengthening.lift_unlift.
 Qed.
 
 (** ** One-step simulations under stacks *)

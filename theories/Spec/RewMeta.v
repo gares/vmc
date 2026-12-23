@@ -268,11 +268,6 @@ Proof. by move=> HE ht h; apply: (rsr_subject_reduction SR Σ wfΣ Γ t u T HE _
 
 (** ** Helpers on [ws_cumul_pb_x] *)
 
-(** Scoping. *)
-Lemma ws_x_open {Σ : global_env_ext} pb Γ t u : ws_cumul_pb_x pb Σ Γ t u ->
-  [/\ is_closed_context Γ, is_open_term Γ t & is_open_term Γ u].
-Proof. by case=> [? ? HΓ Ht Hu _|? ? ? HΓ Ht Hu _ _ _|? ? ? HΓ Ht Hu _ _ _]; split. Qed.
-
 (** Symmetry of conversion. *)
 Lemma ws_x_sym {Σ : global_env_ext} Γ t u : ws_cumul_pb_x Conv Σ Γ t u -> ws_cumul_pb_x Conv Σ Γ u t.
 Proof.

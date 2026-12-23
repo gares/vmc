@@ -61,13 +61,6 @@ Proof.
   exact: mkApps_tConst_neq hf hc e.
 Qed.
 
-Lemma prew_mkApps (Σ : global_env) f f' l l' :
-  prew Σ f f' -> All2 (prew Σ) l l' -> prew Σ (mkApps f l) (mkApps f' l').
-Proof.
-  move=> hf hl; elim: hl f f' hf => //= x y l0 l0' h _ ih f f' hf.
-  by apply: ih; apply: prew_app.
-Qed.
-
 Lemma All2_red_trans (Σ : global_env) Γ l l' l'' :
   All2 (red Σ Γ) l l' -> All2 (red Σ Γ) l' l'' -> All2 (red Σ Γ) l l''.
 Proof.

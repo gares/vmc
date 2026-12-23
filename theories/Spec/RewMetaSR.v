@@ -51,7 +51,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases PCUICInduct
   PCUICWeakeningEnvTyp PCUICUnivSubstitutionTyp PCUICClosedTyp PCUICOnOne.
 From Equations.Type Require Import Relation Relation_Properties.
 From VMC.Spec Require Import RewRules RewTyping RewTypingInd RewTypingInv RewTypingClosed
-  RewMeta RewMetaCumul RewMetaSubst RewMetaSubstTyp RewMetaValidity RewMetaProved
+  RewMeta RewMetaCumul RewMetaSubst RewMetaSubstTyp RewMetaWeak RewMetaValidity RewMetaProved
   RewMetaCtxConv.
 From VMC.Util Require Import Pcuic.
 

@@ -62,9 +62,6 @@ Proof.
   by rw -erase_fill_hole_idem e erase_fill_hole_idem.
 Qed.
 
-Lemma erase_dom_lams k t : erase_dom (lams k t) = lams k (erase_dom t).
-Proof. by elim: k => //= k ->. Qed.
-
 (** ** Patterns ending with variables *)
 
 Lemma rpat_fill_rel p xs i : #|xs| = rpat_arity p -> rpat_fill p xs = tRel i -> p = rp_var.

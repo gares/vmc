@@ -7,11 +7,11 @@
     reduces to a product reduces to a product
     ([postpone_prod_gen_proof], EtaPostponeGenFinal.v).
     - The auxiliary rules have a symbol at the head of their left-hand
-      side, a prefix of a rule's ([eta_rule_lhs]), so a step of the
+      side, a prefix of a rule's ([eta_rule_lhs_prefix]), so a step of the
       extended reduction with them, from a product, an applied inductive
       type or an applied symbol that no rule rewrites, is a congruence
       ([red1xp_prod_inv], [red1xp_ind_inv], [red1xp_axiom_inv]); so is an
-      eta step ([peta_mkApps_inv]). Hence the reducts of such an erased
+      eta step ([peta_mkApps_atom_inv]). Hence the reducts of such an erased
       head in the erased system are heads of the same shape, with reducts
       as components ([xes_prod_inv], [xes_ind_inv], [xes_axiom_inv]).
     - Equality up to universes relates heads of the same shape
@@ -31,7 +31,7 @@ From Equations.Type Require Import Relation Relation_Properties.
 From Equations Require Import Equations.
 From VMC.Spec Require Import ConvEta EtaInv PrimRed RewRules RewTyping RewPrim RewMeta
      RewMetaProved RewPar RewParConfl RewCommute RewConfluence RewMetaRed RewMetaInj RewMetaInv
-     RewTypingClosed RewMetaSRAll RewEvar EtaDefs EtaBasic EtaConfl EtaDom EtaJoin EtaJoinBack
+     RewTypingClosed RewMetaSRAll RewEvar EtaDefs EtaBasic EtaConfl EtaDom EtaCommutePeta EtaJoin EtaJoinBack
      EtaPostponeGenFinal.
 From VMC.Util Require Import Pcuic.
 Import ListNotations.
@@ -53,7 +53,7 @@ Qed.
 
 (** The left-hand side of an auxiliary rule is a symbol applied to
     arguments, a prefix of the left-hand side of a rule. *)
-Lemma eta_rule_lhs (HR : rew_rules_ok R) (Σ : global_env) t u :
+Lemma eta_rule_lhs_prefix (HR : rew_rules_ok R) (Σ : global_env) t u :
   rew_env Σ -> eta_rule Σ t u ->
   ∑ kn ui args args' r, (t = mkApps (tConst kn ui) args) × rew_step Σ (mkApps (tConst kn ui) args') r.
 Proof.
@@ -70,7 +70,7 @@ Lemma rewp_lhs (HR : rew_rules_ok R) (Σ : global_env) t u :
 Proof.
   move=> hE /= [h|h].
   - exact: rew_step_lhs HR Σ _ _ hE h.
-  - by have [kn [ui [args [_ [_ [e _]]]]]] := eta_rule_lhs HR Σ _ _ hE h; exists kn, ui, args.
+  - by have [kn [ui [args [_ [_ [e _]]]]]] := eta_rule_lhs_prefix HR Σ _ _ hE h; exists kn, ui, args.
 Qed.
 
 (** A symbol that no rule rewrites is rewritten by no auxiliary rule. *)
@@ -79,7 +79,7 @@ Lemma rewp_axiom (HR : rew_rules_ok R) (Σ : global_env) kn :
   forall ui args u, @rew_step (rew_rules_plus R) Σ (mkApps (tConst kn ui) args) u -> False.
 Proof.
   move=> hE hn ui args u /= [h|h]; first exact: hn h.
-  have [kn' [ui' [args' [args'' [r [e hr]]]]]] := eta_rule_lhs HR Σ _ _ hE h.
+  have [kn' [ui' [args' [args'' [r [e hr]]]]]] := eta_rule_lhs_prefix HR Σ _ _ hE h.
   move: e => /mkApps_eq_inj /(_ isT isT) [[ek eu] _]; subst kn' ui'.
   exact: hn hr.
 Qed.
@@ -159,14 +159,6 @@ Proof.
   - exact: rt_trans ih1 ih2.
 Qed.
 
-Lemma xes_erased (Σ : global_env) Γ t u : erased t -> xes Σ Γ t u -> erased u.
-Proof.
-  move=> + h; elim: h => [x y h|x|x y z _ ih1 _ ih2] hx //.
-  - case: x y / h hx => [x u0 _|x y h] hx; first exact: erased_erase_dom.
-    exact: peta_erased (eta1_peta_proof _ _ h) hx.
-  - exact: ih2 (ih1 hx).
-Qed.
-
 Lemma All2_xes_trans (Σ : global_env) Γ l l' l'' :
   All2 (xes Σ Γ) l l' -> All2 (xes Σ Γ) l' l'' -> All2 (xes Σ Γ) l l''.
 Proof.
@@ -184,17 +176,6 @@ Proof.
   move=> hE + h; elim: h => {l l'} [|x y l l' r _ ih] //= [ex el].
   constructor; last exact: ih el.
   by rw -{1}ex; exact: redxp_xes.
-Qed.
-
-Lemma peta_mkApps_inv f args u : peta_atom f -> peta (mkApps f args) u ->
-  ∑ args', (u = mkApps f args') × All2 peta args args'.
-Proof.
-  move=> hf; elim/(@rev_ind term): args u => [|a args ih] u /=.
-  - by move=> h; exists []; rw (peta_atom_inv _ _ h hf).
-  - rw mkApps_app /= => /peta_tApp_inv [f' [a' [-> h1 h2]]].
-    have [args' [-> ha]] := ih _ h1.
-    exists (args' ++ [a']); rw mkApps_app; split => //.
-    by apply: All2_app => //; constructor.
 Qed.
 
 Lemma erased_mkApps f args : ~~ isApp f -> erase_dom f = f -> erased (mkApps f args) ->
@@ -219,7 +200,7 @@ Proof.
   - have [args' [-> ha]] := hstep _ h.
     exists (map erase_dom args'); split; first by rw erase_dom_mkApps ef.
     exact: All2_redxp_xes.
-  - have [args' [-> ha]] := peta_mkApps_inv _ _ _ hf (eta1_peta_proof _ _ h).
+  - have [args' [-> ha]] := peta_mkApps_atom_inv _ _ _ hf (eta1_peta_proof _ _ h).
     exists args'; split => //.
     by apply: (All2_impl ha) => x y; apply: peta_xes.
 Qed.

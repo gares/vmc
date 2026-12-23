@@ -53,11 +53,14 @@ Proof. by case; intros; econstructor; eauto. Qed.
 Section View.
 Context `{R : rew_rules}.
 
-Section Ind.
+(** Induction with an induction hypothesis on the arguments of an
+    existential variable. *)
+Section IndEv.
 Context (Σ : global_env) (P : context -> term -> term -> Type).
 Hypothesis Hhead : forall Γ t u, head1 Σ Γ t u -> P Γ t u.
 Hypothesis Hrew : forall Γ t u, rew_step Σ t u -> P Γ t u.
-Hypothesis Hevar : forall Γ ev l l', OnOne2 (red1 Σ Γ) l l' -> P Γ (tEvar ev l) (tEvar ev l').
+Hypothesis Hevar : forall Γ ev l l', OnOne2 (fun x y => red1 Σ Γ x y × P Γ x y) l l' ->
+  P Γ (tEvar ev l) (tEvar ev l').
 Hypothesis Hse : forall Γ se t u,
   red1x Σ (Γ ,,, stack_entry_context se) t u -> P (Γ ,,, stack_entry_context se) t u ->
   P Γ (fill_hole t se) (fill_hole u se).
@@ -67,7 +70,7 @@ Let Hse1 Γ se t u :
   P Γ (fill_hole t se) (fill_hole u se).
 Proof. by move=> h; apply: Hse; apply: red1x_red1. Qed.
 
-Lemma red1_rect_se Γ t u : red1 Σ Γ t u -> P Γ t u.
+Lemma red1_rect_se_ev Γ t u : red1 Σ Γ t u -> P Γ t u.
 Proof.
   move=> h; induction h using red1_ind_all.
   all: try by apply: Hhead; econstructor; eauto.
@@ -90,7 +93,7 @@ Proof.
   - exact: (Hse1 Γ (App_r _) _ _ h IHh).
   - exact: (Hse1 Γ (Prod_l _ _) _ _ h IHh).
   - exact: (Hse1 Γ (Prod_r _ _) _ _ h IHh).
-  - by apply: Hevar; elim: X => [? ? ? [? _]|? ? ? _ ?]; constructor.
+  - exact: Hevar.
   - have [x [y [l1 [l2 [[[hr ih] ec] [e1 e2]]]]]] := OnOne2_split _ _ _ _ X; clear X; subst mfix0 mfix1.
     case: x y ec hr ih => [nx tx bx rx] [ny ty by_ ry] /= [-> -> ->] hr ih.
     exact: (Hse1 Γ (Fix (l1, def_hole_type ny by_ ry, l2) idx)).
@@ -114,10 +117,10 @@ Proof.
     exact: (Hse1 Γ (PrimArray_ty ul vals d) _ _ h ih).
 Qed.
 
-Lemma red1x_rect_se Γ t u : red1x Σ Γ t u -> P Γ t u.
+Lemma red1x_rect_se_ev Γ t u : red1x Σ Γ t u -> P Γ t u.
 Proof.
   elim=> {Γ t u} [Γ t u h|Γ t u h|Γ π t u h ih].
-  - exact: red1_rect_se.
+  - exact: red1_rect_se_ev.
   - exact: Hrew.
   - elim: π t u h ih => [|se π ihπ] t u //= h ih.
     move: h ih; rw /stack_context /= -/(stack_context π) app_context_assoc => h ih.
@@ -126,6 +129,27 @@ Proof.
       by rw /stack_context /= app_nil_r.
     + exact: Hse.
 Qed.
+
+End IndEv.
+
+Section Ind.
+Context (Σ : global_env) (P : context -> term -> term -> Type).
+Hypothesis Hhead : forall Γ t u, head1 Σ Γ t u -> P Γ t u.
+Hypothesis Hrew : forall Γ t u, rew_step Σ t u -> P Γ t u.
+Hypothesis Hevar : forall Γ ev l l', OnOne2 (red1 Σ Γ) l l' -> P Γ (tEvar ev l) (tEvar ev l').
+Hypothesis Hse : forall Γ se t u,
+  red1x Σ (Γ ,,, stack_entry_context se) t u -> P (Γ ,,, stack_entry_context se) t u ->
+  P Γ (fill_hole t se) (fill_hole u se).
+
+Let Hevar_ev Γ ev l l' : OnOne2 (fun x y => red1 Σ Γ x y × P Γ x y) l l' ->
+  P Γ (tEvar ev l) (tEvar ev l').
+Proof. by move=> h; apply: Hevar; elim: h => [? ? ? [? _]|? ? ? _ ?]; constructor. Qed.
+
+Lemma red1_rect_se Γ t u : red1 Σ Γ t u -> P Γ t u.
+Proof. exact: (red1_rect_se_ev Σ P Hhead Hevar_ev Hse Γ t u). Qed.
+
+Lemma red1x_rect_se Γ t u : red1x Σ Γ t u -> P Γ t u.
+Proof. exact: (red1x_rect_se_ev Σ P Hhead Hrew Hevar_ev Hse Γ t u). Qed.
 
 End Ind.
 

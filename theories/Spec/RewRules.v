@@ -830,4 +830,8 @@ Proof.
   - exact: ih2 (ih1 hx).
 Qed.
 
+Lemma ws_x_open {Σ : global_env_ext} pb Γ t u : ws_cumul_pb_x pb Σ Γ t u ->
+  [/\ is_closed_context Γ, is_open_term Γ t & is_open_term Γ u].
+Proof. by case=> [? ? HΓ Ht Hu _|? ? ? HΓ Ht Hu _ _ _|? ? ? HΓ Ht Hu _ _ _]; split. Qed.
+
 End Facts.

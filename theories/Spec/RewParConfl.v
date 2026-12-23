@@ -29,13 +29,6 @@ Context `{R : rew_rules} {cf : checker_flags}.
 Lemma All2_prew_refl (Σ : global_env) l : All2 (prew Σ) l l.
 Proof. by apply: All2_refl => x; exact: prew_refl. Qed.
 
-Lemma prew_mkApps (Σ : global_env) f f' l l' :
-  prew Σ f f' -> All2 (prew Σ) l l' -> prew Σ (mkApps f l) (mkApps f' l').
-Proof.
-  move=> hf hl; elim: hl f f' hf => //= x y l0 l0' hxy _ ih f f' hf.
-  by apply: ih; apply: prew_app.
-Qed.
-
 (** The left-hand side of a rule, as data. *)
 Lemma rew_step_lhs (HR : rew_rules_ok R) (Σ : global_env) t u :
   rew_env Σ -> rew_step Σ t u -> ∑ kn ui args, t = mkApps (tConst kn ui) args.
