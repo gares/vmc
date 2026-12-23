@@ -192,6 +192,14 @@ function over the items while it emits them. It was proved equal to
 against 1.8 s and 2.9 GB, because each pass emits the items again and the
 generic fold allocates a list and a tuple at each step. It is not kept.
 
+`FastEmit.emit_instr_rev` then conses the items of each instruction onto
+the accumulator directly (`emit_instr_rev_ok`: it is
+`rev_append (emit_instr i) acc`), and `emit_rev` does the same in its
+peephole cases: before, each instruction built a small list that
+`rev_append` copied. On `cbn2.v` the emission went from 0.97 s / 921 MB to
+0.48 s / 687 MB (profiled), and the whole extracted compiler from 1.8 s /
+2.9 GB (5.8x) to 1.65 s / 2.7 GB (5.4x), over 3 runs without the profile.
+
 ## Microbenchmarks
 
 `RUNS=5 scripts/vmbench.sh extracted-nat extracted hybrid-regs vmc-nat vmc`,

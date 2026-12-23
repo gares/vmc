@@ -107,6 +107,78 @@ Proof. by rw /compile_program_fast /compile_program to_memory_fast_ok. Qed.
     Leibniz equality, a relocation can only be found in the bucket of its
     own hash; the hash itself can be any function. *)
 
+(** [rev_append (emit_instr i) acc], with the items consed onto [acc]
+    directly: the extracted code builds no list per instruction. *)
+Definition emit_instr_rev (i : instruction) (acc : list item) : list item :=
+  match i with
+  | Klabel lbl => Ldef lbl :: acc
+  | Kacc n =>
+      if (n <? 8)%nat then Word (op ACC0 + Z.of_nat n) :: acc else Zn n :: Word (op ACC) :: acc
+  | Kenvacc n =>
+      if (n <=? 3)%nat then Word (op ENVACC0 + Z.of_nat n) :: acc
+      else Zn n :: Word (op ENVACC) :: acc
+  | Koffsetclosure ofs =>
+      if (ofs <=? 1)%nat then Word (op OFFSETCLOSURE0 + Z.of_nat ofs) :: acc
+      else Zn ofs :: Word (op OFFSETCLOSURE) :: acc
+  | Kpush => Word (op PUSH) :: acc
+  | Kpop n => Zn n :: Word (op POP) :: acc
+  | Kpush_retaddr lbl => out_label lbl :: Word (op PUSH_RETADDR) :: acc
+  | Kshort_apply n => Word (op APPLY1 + Z.of_nat n - 1) :: acc
+  | Kapply n => Zn n :: Word (op APPLY) :: acc
+  | Kappterm n sz =>
+      if (n <? 4)%nat then Zn sz :: Word (op APPTERM1 + Z.of_nat n - 1) :: acc
+      else Zn sz :: Zn n :: Word (op APPTERM) :: acc
+  | Kreturn n => Zn n :: Word (op RETURN) :: acc
+  | Kjump => Word 0 :: Word (op RETURN) :: acc
+  | Krestart => Word (op RESTART) :: acc
+  | Kgrab n => Word n :: Word (op GRAB) :: acc
+  | Kgrabrec rec_arg => Zn rec_arg :: Word (op GRABREC) :: acc
+  | Kclosure lbl n => out_label lbl :: Zn n :: Word (op CLOSURE) :: acc
+  | Kclosurerec nfv init lbl_types lbl_bodies =>
+      rev_append (out_table lbl_bodies 0) (rev_append (out_table lbl_types 0)
+        (Zn init :: Zn nfv :: Zn #|lbl_bodies| :: Word (op CLOSUREREC) :: acc))
+  | Kclosurecofix nfv init lbl_types lbl_bodies =>
+      rev_append (out_table lbl_bodies 0) (rev_append (out_table lbl_types 0)
+        (Zn init :: Zn nfv :: Zn #|lbl_bodies| :: Word (op CLOSURECOFIX) :: acc))
+  | Kconst (Const_b0 i) =>
+      if is_immed i then
+        if (i <=? 3)%nat then Word (op CONST0 + Z.of_nat i) :: acc
+        else Zn i :: Word (op CONSTINT) :: acc
+      else Slot (Reloc_const (Const_b0 i)) :: Word (op GETGLOBAL) :: acc
+  | Kconst c => Slot (Reloc_const c) :: Word (op GETGLOBAL) :: acc
+  | Kmakeblock n t =>
+      if (0 <? n)%nat && (n <? 4)%nat then Zn t :: Word (op MAKEBLOCK1 + Z.of_nat n - 1) :: acc
+      else Zn t :: Zn n :: Word (op MAKEBLOCK) :: acc
+  | Kmakeswitchblock typlbl swlbl annot sz =>
+      Zn sz :: Slot (Reloc_annot annot) :: out_label swlbl :: out_label typlbl
+        :: Word (op MAKESWITCHBLOCK) :: acc
+  | Kswitch tbl_const tbl_block =>
+      let lenb := #|tbl_block| in
+      let lenc := #|tbl_const| in
+      rev_append (out_table tbl_block lenc) (rev_append (out_table tbl_const 0)
+        (Word (Z.of_nat lenb + 256 * Z.of_nat lenc) :: Word (op SWITCH) :: acc))
+  | Kpushfields n => Zn n :: Word (op PUSHFIELDS) :: acc
+  | Kfield n =>
+      if (n <=? 1)%nat then Word (op GETFIELD0 + Z.of_nat n) :: acc
+      else Zn n :: Word (op GETFIELD) :: acc
+  | Ksetfield n => Zn n :: Word (op SETFIELD) :: acc
+  | Kensurestackcapacity size => Zn size :: Word (op ENSURESTACKCAPACITY) :: acc
+  | Kproj n => Zn n :: Word (op PROJ) :: acc
+  | Kgetglobal kn => Slot (Reloc_getglobal kn) :: Word (op GETGLOBAL) :: acc
+  | Kstop => Word (op STOP) :: acc
+  end.
+
+Lemma rev_append_app {A} (l1 l2 acc : list A) :
+  rev_append (l1 ++ l2) acc = rev_append l2 (rev_append l1 acc).
+Proof. by elim: l1 acc => [|x l1 IH] acc //=. Qed.
+
+Lemma emit_instr_rev_ok i acc : emit_instr_rev i acc = rev_append (emit_instr i) acc.
+Proof.
+case: i => /=; intros;
+  repeat match goal with |- context [match ?x with _ => _ end] => destruct x end;
+  by rw ?rev_append_app.
+Qed.
+
 Fixpoint emit_rev (fuel : nat) (insns : bytecodes) (acc : list item) : list item :=
   match fuel with
   | O => acc
@@ -116,52 +188,52 @@ Fixpoint emit_rev (fuel : nat) (insns : bytecodes) (acc : list item) : list item
   | Kpush :: Kacc n :: c =>
       let '(nb, c') := push_acc_chain n c 1 in
       if (3 <=? nb)%nat || ((2 <=? nb)%nat && (7 <? n)%nat) then
-        emit_rev fuel c' (rev_append [Word (op PUSHACCMANY); Zn n; Zn nb] acc)
+        emit_rev fuel c' (Zn nb :: Zn n :: Word (op PUSHACCMANY) :: acc)
       else
-        emit_rev fuel c (rev_append
-          (if (n =? 0)%nat then [Word (op PUSH)]
-           else if (n <? 8)%nat then [Word (op PUSHACC1 + Z.of_nat n - 1)]
-           else [Word (op PUSHACC); Zn n]) acc)
+        emit_rev fuel c
+          (if (n =? 0)%nat then Word (op PUSH) :: acc
+           else if (n <? 8)%nat then Word (op PUSHACC1 + Z.of_nat n - 1) :: acc
+           else Zn n :: Word (op PUSHACC) :: acc)
   | Kpush :: Kenvacc n :: c =>
       let '(nb, c') := push_envacc_chain n c 1 in
       if (3 <=? nb)%nat || ((2 <=? nb)%nat && (3 <? n)%nat) then
-        emit_rev fuel c' (rev_append [Word (op PUSHENVACCMANY); Zn (n + 1 - nb); Zn nb] acc)
+        emit_rev fuel c' (Zn nb :: Zn (n + 1 - nb) :: Word (op PUSHENVACCMANY) :: acc)
       else
-        emit_rev fuel c (rev_append
-          (if (n <=? 3)%nat then [Word (op PUSHENVACC0 + Z.of_nat n)]
-           else [Word (op PUSHENVACC); Zn n]) acc)
+        emit_rev fuel c
+          (if (n <=? 3)%nat then Word (op PUSHENVACC0 + Z.of_nat n) :: acc
+           else Zn n :: Word (op PUSHENVACC) :: acc)
   | Kpush :: Koffsetclosure ofs :: c =>
-      emit_rev fuel c (rev_append
-        (if (ofs <=? 1)%nat then [Word (op PUSHOFFSETCLOSURE0 + Z.of_nat ofs)]
-         else [Word (op PUSHOFFSETCLOSURE); Zn ofs]) acc)
+      emit_rev fuel c
+        (if (ofs <=? 1)%nat then Word (op PUSHOFFSETCLOSURE0 + Z.of_nat ofs) :: acc
+         else Zn ofs :: Word (op PUSHOFFSETCLOSURE) :: acc)
   | Kpush :: Kgetglobal kn :: c =>
-      emit_rev fuel c (rev_append [Word (op PUSHGETGLOBAL); Slot (Reloc_getglobal kn)] acc)
+      emit_rev fuel c (Slot (Reloc_getglobal kn) :: Word (op PUSHGETGLOBAL) :: acc)
   | Kpush :: Kconst cst :: c =>
-      emit_rev fuel c (rev_append
+      emit_rev fuel c
         (match cst with
          | Const_b0 i =>
              if is_immed i then
-               if (i <=? 3)%nat then [Word (op PUSHCONST0 + Z.of_nat i)]
-               else [Word (op PUSHCONSTINT); Zn i]
-             else [Word (op PUSHGETGLOBAL); Slot (Reloc_const (Const_b0 i))]
-         | _ => [Word (op PUSHGETGLOBAL); Slot (Reloc_const cst)]
-         end) acc)
+               if (i <=? 3)%nat then Word (op PUSHCONST0 + Z.of_nat i) :: acc
+               else Zn i :: Word (op PUSHCONSTINT) :: acc
+             else Slot (Reloc_const (Const_b0 i)) :: Word (op PUSHGETGLOBAL) :: acc
+         | _ => Slot (Reloc_const cst) :: Word (op PUSHGETGLOBAL) :: acc
+         end)
   | Kpushfields 1 :: c =>
-      if is_accu_dead c then emit_rev fuel (Kpush :: c) (rev_append [Word (op GETFIELD0)] acc)
-      else emit_rev fuel c (rev_append (emit_instr (Kpushfields 1)) acc)
-  | Kpop n :: Kjump :: c => emit_rev fuel c (rev_append [Word (op RETURN); Zn n] acc)
-  | i :: c => emit_rev fuel c (rev_append (emit_instr i) acc)
+      if is_accu_dead c then emit_rev fuel (Kpush :: c) (Word (op GETFIELD0) :: acc)
+      else emit_rev fuel c (emit_instr_rev (Kpushfields 1) acc)
+  | Kpop n :: Kjump :: c => emit_rev fuel c (Zn n :: Word (op RETURN) :: acc)
+  | i :: c => emit_rev fuel c (emit_instr_rev i acc)
   end
   end.
 
 Lemma emit_rev_ok fuel insns acc : emit_rev fuel insns acc = rev_append (emit fuel insns) acc.
 Proof.
 elim: fuel insns acc => [|fuel IH] [|i c] acc //.
-have E L c' acc' : emit_rev fuel c' (rev_append L acc') = rev_append (L ++ emit fuel c') acc'.
-  by rw IH !rev_append_rev rev_app_distr app_assoc.
-(* both sides take the same branches: unfold one step and split every match *)
+(* both sides take the same branches: unfold one step, split every match,
+   and push the items of the instruction onto the accumulator *)
 cbn [emit_rev emit].
-by repeat match goal with |- context [match ?x with _ => _ end] => destruct x end; rw ?E.
+by repeat match goal with |- context [match ?x with _ => _ end] => destruct x end;
+  rw ?emit_instr_rev_ok ?rev_append_app IH.
 Qed.
 
 (** The items of the segments, newest first. *)
