@@ -190,14 +190,14 @@ split; [|split].
   move=> [/compile_constant_body_defined [b [_ [Eb [Hcl [Ev _]]]]]].
   have Hd := Hdecl cb erefl.
   exists cb, b; do 2 split => //; split; first exact: closedu_subst_instance.
-  exact: (vm_lambda_otr _ _ IHa (fun k m lb H => Hsub _ _ H) _ _ Ev).
+  exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _ Ev).
 - move=> k nu m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
     case: (eqb_spec k kn) => [->|_]; try exact: IHp; last by case.
   move=> [/compile_constant_body_poly [b [En [Hpos [Eb [Ev _]]]]]].
   have Hd := Hdecl cb erefl.
   have [names [cstrs [Eu Hn]]] := length_abstract_instance_poly (cst_universes cb) ltac:(lia).
   exists cb, b, names, cstrs; do 4 (split; first by [|lia]).
-  exact: (vm_lambda_otr _ _ IHa (fun k m lb H => Hsub _ _ H) _ _ Ev).
+  exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _ Ev).
 Qed.
 
 Theorem ccode_alias_ok : alias_ok Σ (ccode Σ).

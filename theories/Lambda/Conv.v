@@ -1002,8 +1002,13 @@ Proof. by elim: vs => //= v vs ->; rw /ok; case: (codeok v); case: (levels_lt k 
 Definition ienv (k : nat) (ρ : env) (σ : list term) (ι : option (list Level.t)) : Prop :=
   match ι with
   | None => Forall2 (den k) ρ σ
-  | Some u => exists ρ', ρ = ρ' ++ [Vuinst u] /\ Forall2 (den k) ρ' σ
+  | Some u => exists ρ' σ1, ρ = ρ' ++ [Vuinst u] /\ Forall2 (den k) ρ' σ1 /\ isubst σ1 σ
   end.
+
+(** [σ] closes the values [ρv] of the environment [ρv ++ inst_slot ι]
+    ([ienv]). *)
+Definition denv (k : nat) (ι : option (list Level.t)) (ρv : env) (σ : list term) : Prop :=
+  if ι is Some _ then exists σ1, Forall2 (den k) ρv σ1 /\ isubst σ1 σ else Forall2 (den k) ρv σ.
 
 Definition iclosed (ι : option (list Level.t)) (n : nat) (t : term) : bool :=
   if ι is Some _ then closedn n t else true.
@@ -1030,14 +1035,9 @@ Qed.
 
 Lemma ienv_inst_env k ρ σ ι : ienv k ρ σ ι -> inst_env Σ (map (reindex k) ρ) σ ι.
 Proof.
-  case: ι => [u [ρ' [-> Hρ]]|/Forall2_den_reindex] //.
-  by exists (map (reindex k) ρ'); rw map_app; split => //; exact/Forall2_den_reindex.
-Qed.
-
-Lemma ienv_length k ρ σ ι : ienv k ρ σ ι -> #|ρ| = #|σ| + (if ι is Some _ then 1 else 0).
-Proof.
-  case: ι => [u [ρ' [-> Hρ]]|Hρ]; last by rw (Forall2_length Hρ) Nat.add_0_r.
-  by rw length_app (Forall2_length Hρ).
+  case: ι => [u [ρ' [σ1 [-> [Hρ Hs]]]]|/Forall2_den_reindex] //.
+  exists (map (reindex k) ρ'), σ1; rw map_app; split => //.
+  by split; [exact/Forall2_den_reindex|].
 Qed.
 
 Lemma map_reindex_snoc k ρ ρ'' u :
@@ -1049,10 +1049,11 @@ Proof.
     by rw Ew E.
 Qed.
 
-Lemma ienv_of_den k ρ ρ'' σ u :
-  map (reindex k) ρ = ρ'' ++ [Vuinst u] -> Forall2 (denote Σ) ρ'' σ -> ienv k ρ σ (Some u).
+Lemma ienv_of_den k ρ ρ'' σ1 σ u :
+  map (reindex k) ρ = ρ'' ++ [Vuinst u] -> Forall2 (denote Σ) ρ'' σ1 -> isubst σ1 σ ->
+  ienv k ρ σ (Some u).
 Proof.
-  move=> /map_reindex_snoc [ρ' [-> E]] H; exists ρ'; split => //.
+  move=> /map_reindex_snoc [ρ' [-> E]] H Hs; exists ρ', σ1; split => //; split => //.
   by apply/Forall2_den_reindex; rw E.
 Qed.
 
@@ -1264,12 +1265,31 @@ Qed.
 Lemma ienv_fresh k j ρ σ ι : ienv k ρ σ ι -> forallb (ok k) ρ ->
   ienv (k + j) (List.rev (fresh k j) ++ ρ) (List.rev (rels j) ++ map (lift0 j) σ) ι.
 Proof.
-  case: ι => [u [ρ' [-> Hρ]]|Hρ] Hoρ /=.
-  - exists (List.rev (fresh k j) ++ ρ'); rw app_assoc; split => //.
+  case: ι => [u [ρ' [σ1 [-> [Hρ Hs]]]]|Hρ] Hoρ /=.
+  - exists (List.rev (fresh k j) ++ ρ'), (List.rev (rels j) ++ map (lift0 j) σ1).
+    rw app_assoc; split => //; split; last by apply: isubst_app; exact: isubst_map.
     apply: Forall2_app; first exact: Forall2_rev (den_fresh k j).
     by apply: den_lift_all Hρ _; move: Hoρ; rw forallb_app => /andP [].
   - apply: Forall2_app; first exact: Forall2_rev (den_fresh k j).
     exact: den_lift_all.
+Qed.
+
+Lemma denv_slot k ι ρv σ : denv k ι ρv σ -> ienv k (ρv ++ inst_slot ι) σ ι.
+Proof. by case: ι => [u [σ1 [H Hs]]|H] /=; [exists ρv, σ1 | rw app_nil_r]. Qed.
+
+Lemma denv_lift k j ι ρv σ : denv k ι ρv σ -> forallb (ok k) ρv -> denv (k + j) ι ρv (map (lift0 j) σ).
+Proof.
+  case: ι => [u [σ1 [H Hs]]|H] Ho /=; last exact: den_lift_all.
+  by exists (map (lift0 j) σ1); split; [exact: den_lift_all | exact: isubst_map].
+Qed.
+
+Lemma denv_fresh k j ι ρv σ : denv k ι ρv σ -> forallb (ok k) ρv ->
+  denv (k + j) ι (List.rev (fresh k j) ++ ρv) (List.rev (rels j) ++ map (lift0 j) σ).
+Proof.
+  case: ι => [u [σ1 [H Hs]]|H] Ho /=.
+  - exists (List.rev (rels j) ++ map (lift0 j) σ1); split; last by apply: isubst_app; exact: isubst_map.
+    by apply: Forall2_app; [exact: Forall2_rev (den_fresh k j) | exact: den_lift_all].
+  - by apply: Forall2_app; [exact: Forall2_rev (den_fresh k j) | exact: den_lift_all].
 Qed.
 
 Lemma ok_fresh_env k j ρ : forallb (ok k) ρ -> forallb (ok (k + j)) (List.rev (fresh k j) ++ ρ).
@@ -1752,8 +1772,8 @@ Proof.
     try (by exfalso; match goal with H : ctor_info _ _ _ _ _ _ _, Ha : cstr_arity _ = _ |- _ =>
       move: (ctor_tag_pos _ _ _ _ _ _ H); rw Ha /= => /(_ ltac:(lia)); lia end).
   - by exists ρ, n, b, na, A, σ, None, B0; do 3 (split => //); split; [exact/Forall2_den_reindex|].
-  - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ σ |- _ =>
-      exists ρ, n, b, na, A, σ, (Some u), B0; do 3 (split => //); split; first exact: ienv_of_den (esym E) Hρ end.
+  - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ ?s1, Hs : isubst ?s1 ?s |- _ =>
+      exists ρ, n, b, na, A, s, (Some u), B0; do 3 (split => //); split; first exact: ienv_of_den (esym E) Hρ Hs end.
     by [].
 Qed.
 
@@ -2020,7 +2040,7 @@ Proof.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcpt] Hcbrs] _]
                              /andP [/andP [Hlacc Hlρ] _]].
     inversion Ha as [|? tacc ? ? σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb
-                    | | | | | |? tacc ? ? u σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hi Hn Hass Hlt Hns Hlbs Hb Hcp Hcb|];
+                    | | | | | |? tacc ? ? u σ1 σ p tbrs mib oib lt ns lbs cs bs Hacc Hρ Hs Hi Hn Hass Hlt Hns Hlbs Hb Hcp Hcb|];
       subst.
     + have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
       have := IHacc a' args' erefl _ h stk' tacc
@@ -2031,7 +2051,7 @@ Proof.
       * by apply: (sd_switch _ _ _ _ None _ _ mib oib lt ns lbs).
       * by rw /= Hsok1 ok_split Hcρ Hlρ Hcpt Hcbrs.
     + match goal with E : _ ++ [Vuinst _] = map _ ρ |- _ =>
-        have Hρ' := ienv_of_den _ _ _ _ _ (esym E) Hρ end.
+        have Hρ' := ienv_of_den _ _ _ _ _ _ (esym E) Hρ Hs end.
       have := IHacc a' args' erefl _ h stk' tacc
         (F_case ci (map_predicate_k id (subst σ) 0 (inst_pred (Some u) p))
            (map_branches_k (subst σ) id 0 (inst_brs (Some u) tbrs)) :: map F_app ts ++ st)
@@ -2056,7 +2076,7 @@ Proof.
     move: Hok; rw /ok /= => /andP [/andP [/andP [/andP [/andP [Hcacc Hcρ] Hcd] Hcf] _]
                              /andP [/andP [/andP [Hlacc Hlρ] Hlf] _]].
     inversion Ha as [| | | |? tacc ? σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl| | | |
-                     ? tacc ? u σ mfix ? ? ? tfs d Hacc Hρ Hdefs Hfs Hd' Hl Hclf]; subst.
+                     ? tacc ? u σ1 σ mfix ? ? ? tfs d Hacc Hρ Hs Hdefs Hfs Hd' Hl Hclf]; subst.
     + have Hρ' : Forall2 (den k) ρ σ by apply Forall2_den_reindex.
       have Hfs' : Forall2 (den k) fargs tfs by apply Forall2_den_reindex.
       have := IHacc a' args' erefl _ h stk' tacc
@@ -2067,7 +2087,7 @@ Proof.
         by move: Hl; rw length_map.
       * by rw /= Hsok1 /ok /= Hcρ Hcd Hcf Hlρ Hlf.
     + match goal with E : _ ++ [Vuinst _] = map _ ρ |- _ =>
-        have Hρ' := ienv_of_den _ _ _ _ _ (esym E) Hρ end.
+        have Hρ' := ienv_of_den _ _ _ _ _ _ (esym E) Hρ Hs end.
       have Hfs' : Forall2 (den k) fargs tfs by apply Forall2_den_reindex.
       have := IHacc a' args' erefl _ h stk' tacc
         (F_fix (subst σ 0 (inst_term (Some u) (tFix mfix i))) tfs :: map F_app ts ++ st)
@@ -3010,11 +3030,11 @@ Lemma den_Vfix_inv k ρ defs i args t :
     Forall2 (den k) args ts /\ t = mkApps (tFix (msub σ (inst_mfix ι mfix)) i) ts.
 Proof.
   rw /den /reindex /= => H.
-  inversion H as [| | | | | ? σ mfix ? ? ? ts Hρ Hdf Hts | | | | ? u σ mfix ? ? ? ts Hρ Hdf Hts Hcl E | | | | |]; subst.
+  inversion H as [| | | | | ? σ mfix ? ? ? ts Hρ Hdf Hts | | | | ? u σ1 σ mfix ? ? ? ts Hρ Hs Hdf Hts Hcl E | | | | |]; subst.
   - exists σ, None, mfix, ts; split; first exact/Forall2_den_reindex.
     by do 2 (split => //); split => //; exact/Forall2_den_reindex.
-  - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ σ |- _ =>
-      exists σ, (Some u), mfix, ts; split; first exact: ienv_of_den (esym E) Hρ end.
+  - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ ?s1, Hs : isubst ?s1 _ |- _ =>
+      exists σ, (Some u), mfix, ts; split; first exact: ienv_of_den (esym E) Hρ Hs end.
     by do 2 (split => //); split => //; exact/Forall2_den_reindex.
 Qed.
 
@@ -3024,11 +3044,11 @@ Lemma den_Vcofix_inv k ρ defs i args t :
     Forall2 (den k) args ts /\ t = mkApps (tCoFix (msub σ (inst_mfix ι mfix)) i) ts.
 Proof.
   rw /den /reindex /= => H.
-  inversion H as [| | | | | | ? σ mfix ? ? ? ts Hρ Hdf Hts | | | | | ? u σ mfix ? ? ? ts Hρ Hdf Hts Hcl E | | |]; subst.
+  inversion H as [| | | | | | ? σ mfix ? ? ? ts Hρ Hdf Hts | | | | | ? u σ1 σ mfix ? ? ? ts Hρ Hs Hdf Hts Hcl E | | |]; subst.
   - exists σ, None, mfix, ts; split; first exact/Forall2_den_reindex.
     by do 2 (split => //); split => //; exact/Forall2_den_reindex.
-  - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ σ |- _ =>
-      exists σ, (Some u), mfix, ts; split; first exact: ienv_of_den (esym E) Hρ end.
+  - match goal with E : _ ++ [Vuinst _] = _, Hρ : Forall2 _ _ ?s1, Hs : isubst ?s1 _ |- _ =>
+      exists σ, (Some u), mfix, ts; split; first exact: ienv_of_den (esym E) Hρ Hs end.
     by do 2 (split => //); split => //; exact/Forall2_den_reindex.
 Qed.
 
@@ -3171,7 +3191,7 @@ have Hpa (U : Instance.t) x : prod_arity (subst_instance U x) = prod_arity x.
   by elim: x => //= *; congr S.
 move=> Hden.
 inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs| | | |
-                   ? u σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs Hcl| | | |]; subst.
+                   ? u σ1 σ0 mfix ? ? ? ts0 Hρ Hs Hdefs Hargs Hcl| | | |]; subst.
 all: rw -mkApps_app; try change (subst_instance _ (tCoFix mfix i)) with (tCoFix (inst_mfix (Some u) mfix) i).
 all: rw subst_tCoFix => -[T HT].
 all: have [[Th HTh] _] := welltyped_mkApps_inv Σ wfΣ Γ HPT _ _ (iswelltyped_x HT).
@@ -3187,7 +3207,9 @@ all: move: Hn; rw /msub ?/inst_mfix nth_error_map ?nth_error_map; case Hdd: (nth
   { rw Ebd; move: Ebd Hns => _ _; case: ns => [|a ns] /=; first lia.
     by case: x => * /=; rw ?length_app /=; lia. }
   by rw /= prod_arity_subst // -Hns length_app -(Forall2_length Hargs); lia.
-- have [[ty bd] [Hnd [_ [Hbd /andP [Hpi0 _]]]]] := Forall2_nth_error_Some _ _ H0 Hdd.
+- match goal with Hd : otr_cofix_defs _ _ defs, Ha : Forall2 _ args _ |- _ =>
+    rename Hd into Hdefs; rename Ha into Hargs end.
+  have [[ty bd] [Hnd [_ [Hbd /andP [Hpi0 _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
   have [ns [x [/= Ebd [Hns _]]]] := Hbd.
   exists ty, bd; split => //.
   set U := Instance.of_level_instance u.
@@ -3200,7 +3222,7 @@ all: move: Hn; rw /msub ?/inst_mfix nth_error_map ?nth_error_map; case Hdd: (nth
   have Hns' : #|ns| <= #|(decompose_Llam bd).1|.
   { rw Ebd; move: Ebd Hns => _ _; case: ns => [|a ns] /=; first lia.
     by case: x => * /=; rw ?length_app /=; lia. }
-  by rw /= prod_arity_subst // Hpa -Hns length_app -(Forall2_length H1); lia.
+  by rw /= prod_arity_subst // Hpa -Hns length_app -(Forall2_length Hargs); lia.
 Qed.
 
 (** A cofixpoint that has all its arguments, applied to one more, is ill

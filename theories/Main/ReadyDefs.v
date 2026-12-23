@@ -342,7 +342,7 @@ Definition clos_typed (sl : nat -> Prop) (K : nat) (ρ : env) (n : nat) (b : lam
   0 < n /\ forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL (n + #|ρ|) b /\
   consts_ok (ccode Σ) b /\
   exists Ξ ρv ι σ t, ρ = ρv ++ inst_slot ι /\ #|Ξ| = K + n /\
-    Forall2 (den Σ (K + n)) (List.rev (fresh K n) ++ ρv) σ /\
+    denv Σ (K + n) ι (List.rev (fresh K n) ++ ρv) σ /\
     otr Σ t b /\ (ι = None \/ closedn #|σ| t) /\
     welltyped_x Σ Ξ (subst σ 0 (inst_term ι t)) /\ slots_ok sl (skipn n Ξ).
 
@@ -354,7 +354,7 @@ Definition sw_typed (sl : nat -> Prop) (K : nat) (ci : case_info) (ρ : env) (pt
   forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL #|ρ| pt /\
   closed_brs #|ρ| brs /\ consts_ok (ccode Σ) pt /\ consts_brs (ccode Σ) brs /\
   exists Ξ ρv ι σ p tbrs mib oib lt ns lbs cs bs c,
-    ρ = ρv ++ inst_slot ι /\ #|Ξ| = K /\ Forall2 (den Σ K) ρv σ /\
+    ρ = ρv ++ inst_slot ι /\ #|Ξ| = K /\ denv Σ K ι ρv σ /\
     lookup_inductive Σ (ci_ind ci) = Some (mib, oib) /\ ci_npar ci = ind_npars mib /\
     is_assumption_context (pcontext p) /\ otr Σ (preturn p) lt /\ #|ns| = #|pcontext p| /\
     Forall2 (fun br lb => otr Σ (bbody br) lb) tbrs lbs /\

@@ -43,11 +43,6 @@
                      syntactic expansion: the documented deviation of
                      Translate.v ([eta_expand] weak-head normalises the
                      type and the body, [whd_all]; the model does not);
-   - [KNOWN]         also: different code, and the term (or the body of a
-                     constant it names) applies a universe-polymorphic
-                     constant to an argument that its mask marks unused:
-                     genlambda erases it, the model's translation keeps it
-                     (the deviation of [Translate.get_alias]);
    - [DIFF]          anything else (counted as a failure): different code
                      while [eta_expand] is the syntactic expansion on every
                      cofixpoint, or [vm_code_of_term] rejecting a term
@@ -171,35 +166,6 @@ let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
   in
   go l
 
-(* The mask of the compiled body of [c] after its aliases, if it is
-   universe-polymorphic. *)
-let rec poly_mask env (c : Constant.t) : bool array option =
-  let cb = Environ.lookup_constant c env in
-  match Vmbytegen.compile_constant_body ~fail_on_error:false env cb.Declarations.const_universes
-          cb.Declarations.const_body with
-  | Vmemitcodes.BCalias c' -> poly_mask env c'
-  | Vmemitcodes.BCdefined (mask, _, _) when Declareops.constant_is_polymorphic cb -> Some mask
-  | _ -> None
-
-(* An application of a universe-polymorphic constant to an argument its
-   mask marks unused. *)
-let rec masked_poly_call env (t : Constr.t) : bool =
-  (match Constr.kind t with
-   | Constr.App (f, args) ->
-     (match Constr.kind f with
-      | Constr.Const (c, _) ->
-        (match poly_mask env c with
-         | Some m -> Array.exists Fun.id
-                       (Array.mapi (fun i b -> not b && i < Array.length args) m)
-         | None -> false)
-      | _ -> false)
-   | _ -> false)
-  || Constr.fold (fun b t -> b || masked_poly_call env t) false t
-
-let known_mask_deviation =
-  "a universe-polymorphic constant is applied to an argument its mask marks unused: \
-   genlambda erases it, the model's translation keeps it (Translate.v, get_alias)"
-
 (* ------------------------------------------------------------------------ *)
 (* Tests *)
 
@@ -244,9 +210,7 @@ let check name nopen (c : Constr.t) =
           | Skip s -> TDiff ("unexpected skip: " ^ s)
           | Diff r ->
             details := Pp.(terms ++ fnl () ++ d);
-            if exists_unfolding env (masked_poly_call env) body then
-              TKnown (known_mask_deviation ^ ": " ^ r)
-            else if whd then
+            if whd then
               TKnown ("Rocq's Reduction.eta_expand weak-head normalises (whd_all) the type or \
                        the body of a cofixpoint, the model's eta_expand_syn does not \
                        (Translate.v, DEVIATION of the tCoFix case): " ^ r)
@@ -276,7 +240,7 @@ let summary () : string list =
   if l <> [] then begin
     let count f = List.length (List.filter (fun (_, v) -> f v) l) in
     Feedback.msg_notice (Pp.str (Printf.sprintf
-      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints, lets or primitive integers: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all or polymorphic mask deviations), %d unexplained differences"
+      "[vmcdiff] SUMMARY [translation]: %d tests with cofixpoints, lets or primitive integers: %d exact, %d ok after normalisation, %d outside the fragment, %d known (whd_all deviation), %d unexplained differences"
       (List.length l)
       (count (function TExact -> true | _ -> false))
       (count (function TOk -> true | _ -> false))
