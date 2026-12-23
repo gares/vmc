@@ -1,0 +1,7 @@
+(copy_files ../wo_mut.ml)
+(library
+ (name wo_linear)
+ (modules wobuf wo_mut)
+ (flags :standard -w -a)
+ (ocamlopt_flags :standard -O3)
+ (libraries rocq-runtime.kernel))
