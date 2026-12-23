@@ -1376,7 +1376,7 @@ have Hne : args <> [] by move=> E; rw E /= in Hn; lia.
 have Hvne : forall vs, eval_args_sl sl ρ args vs -> vs <> [].
   move=> vs /eval_args_sl_length Hl E; subst vs; apply: Hne.
   by apply/length_zero_iff_nil.
-rw compile_lam_app in Hc.
+rw compile_lam_app in Hc; first exact: const_head_wf Hwf.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
 have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
 move: Hc; rw /comp_app (_ : (#|args| =? 0) = false); first by apply/Nat.eqb_neq; lia.

@@ -173,6 +173,7 @@ Definition emit_instr (i : instruction) : list item :=
   | Ksetfield n => [Word (op SETFIELD); Zn n]
   | Kensurestackcapacity size => [Word (op ENSURESTACKCAPACITY); Zn size]
   | Kproj n => [Word (op PROJ); Zn n]
+  | Ksubstinstance u => [Word (op SUBSTINSTANCE); Slot (Reloc_const (Const_univ_instance u))]
   | Kgetglobal kn => [Word (op GETGLOBAL); Slot (Reloc_getglobal kn)]
   | Kprim o kn =>
       (* [out env (check_prim_op op); slot_for_getglobal env q] *)
@@ -320,6 +321,7 @@ Definition to_memory (segments : list bytecodes) : list Z * list reloc_info :=
     ([value_of_sconst]); [Const_uint i] is the immediate [i]
     ([Vmvalues.val_of_uint]: never emitted as a
     [CONSTINT], vmemitcodes.ml:467-473, but loaded by GETGLOBAL);
+    [Const_univ_instance u] is the OCaml instance of [u] ([level_val]);
     [Reloc_getglobal kn] is what the linker puts in
     the slot of [kn], [ge_const_val ge kn]. *)
 Definition value_of_reloc_table (t : reloc_table) : value :=
@@ -357,6 +359,16 @@ Fixpoint value_of_sconst (c : sconst) : value :=
   | SCblock t args => block_val t (map value_of_sconst args)
   end.
 
+(** The OCaml level [l] (Values.v): its hash, and the name of a global
+    level, are the OCaml data named by [ge_level_key ge l]. *)
+Definition level_val (ge : glob_env) (l : Universes.Level.t) : value :=
+  let h := Vforeign (ge_level_key ge l) in
+  match l with
+  | Universes.Level.lzero => set_level h
+  | Universes.Level.level _ => glob_level h h
+  | Universes.Level.lvar n => var_level h n
+  end.
+
 Definition value_of_const (ge : glob_env) (c : structured_constant) : value :=
   match c with
   | Const_b0 t => Vint (int_of_nat t)
@@ -364,6 +376,7 @@ Definition value_of_const (ge : glob_env) (c : structured_constant) : value :=
   | Const_ind ind => accu_of (atom_ind (ge_ind_key ge ind)) []
   | Const_val v => value_of_sconst v
   | Const_uint i => Vint i
+  | Const_univ_instance u => inst_block (map (level_val ge) u)
   end.
 
 Definition value_of_reloc (ge : glob_env) (r : reloc_info) : value :=

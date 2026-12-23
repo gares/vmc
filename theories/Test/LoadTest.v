@@ -26,7 +26,7 @@ Open Scope Z_scope.
 Definition fix_val (p : Z) : value := Vinfix [Cpos (p + 8)] [Vcodes [Cpos (p + 54)]] 0.
 Definition ge_add_accu (M : nat) (p : Z) : glob_env :=
   mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat)
-    (fun _ => fix_val p) [(kc, add)] M.
+    (fun _ => fix_val p) [(kc, Global, add)] M (fun _ => 3%nat) Global.
 Definition ge_add : Z -> glob_env := ge_add_accu 0.
 
 (** Foreign values are integers. *)

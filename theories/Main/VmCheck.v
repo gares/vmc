@@ -167,7 +167,7 @@ Definition dec : odec := mk_odec
     compare fixpoints below the level [M] ([ge_makeaccu]). *)
 Definition genv (M : nat) (Σ : global_env_ext) : glob_env :=
   mk_glob_env (fun ind => rtbl Σ (mk_case_info ind 0 Relevant)) sort_key (key 2 ids) (key 1 cs)
-    (fun _ => Values.Vint 0) [] M.
+    (fun _ => Values.Vint 0) [] M (fun _ => 0) Global.
 
 (** The decoder reads the same level in a larger heap. *)
 Lemma dec_rel_mono h h' p n : base.subseteq h h' -> dec_rel dec h p = Some n -> dec_rel dec h' p = Some n.
@@ -253,7 +253,10 @@ Qed.
     context of length [k] is the accumulator of the level [k - j]
     ([slot_for_fv]); the context has no local definition. *)
 Definition fv_val (k : nat) (v : fv_elem) : Values.value :=
-  let '(FVrel j) := v in Values.accu_of (Values.atom_id (4 * (k - j))) [].
+  match v with
+  | FVrel j => Values.accu_of (Values.atom_id (4 * (k - j))) []
+  | FVuniv => Values.Vint 0
+  end.
 Definition fv_env (k : nat) (fvs : list fv_elem) : Values.value :=
   Values.Vblock Values.default_tag
     (Values.Vint 0 :: Values.Vint (int_of_imm Values.closure_info) :: map (fv_val k) fvs).
