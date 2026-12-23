@@ -290,7 +290,7 @@ by left; apply: H Ho; exact: nth_error_In El.
 Qed.
 
 Lemma otr_mask_intro kn kn' u m lb As las :
-  sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) -> ccode Σ kn' = Some (BCdefined m lb) -> As <> [] ->
+  sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) -> masked_code (ccode Σ) kn' m lb -> As <> [] ->
   margs Σ m As las -> otr Σ (mkApps (tConst kn (Instance.of_level_instance u)) As) (Lapp (Lconst kn' u) las).
 Proof. by move=> Hs Ec Hne [Hl Hm]; apply: o_mask Hs Ec Hne Hl Hm. Qed.
 
@@ -639,7 +639,7 @@ Definition alias_ok (Σ : global_env) (CT : ctable) : Prop :=
     sred Σ (tConst k u) (tConst k' u) /\ const_inst_size Σ k' = Some #|u|.
 
 Definition no_masks (CT : ctable) : Prop :=
-  forall k m lb, CT k = Some (BCdefined m lb) -> m = [].
+  forall k m lb, masked_code CT k m lb -> m = [].
 
 Lemma mask_args_nil largs : mask_args [] largs = largs.
 Proof.
@@ -654,22 +654,22 @@ Section Lot.
     compiled bodies it has ([Hsub]): [ccode Σ] itself, or the table of the
     older constants of [Σ] (CtableSound.v). *)
 Context (Σ : global_env) (CT : ctable) (Halias : alias_ok Σ CT)
-  (Hsub : forall k m lb, CT k = Some (BCdefined m lb) -> ccode Σ k = Some (BCdefined m lb)).
+  (Hsub : forall k m lb, masked_code CT k m lb -> masked_code (ccode Σ) k m lb).
 
 Lemma get_alias_sred fuel kn kn' m u :
   get_alias CT fuel kn = Some (kn', m) -> const_inst_size Σ kn = Some #|u| ->
   sred Σ (tConst kn u) (tConst kn' u) /\
-    (m = [] \/ exists lb, ccode Σ kn' = Some (BCdefined m lb)).
+    (m = [] \/ exists lb, masked_code (ccode Σ) kn' m lb).
 Proof.
 elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k||nu m0 lb]|] // + Hn.
-- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub E].
+- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub; left].
 - by move=> [<- <-]; split; [apply: sred_refl | left].
-- by move=> [<- <-]; split; [apply: sred_refl | left].
-- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub E].
+- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub; right; exists nu].
+- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub; left].
 - have [Hs Hk] := Halias _ _ E u Hn.
   by move=> /IH /(_ Hk) [H Hm]; split => //; apply: sred_trans Hs H.
 - by move=> [<- <-]; split; [apply: sred_refl | left].
-- by move=> [<- <-]; split; [apply: sred_refl | left].
+- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub; right; exists nu].
 Qed.
 
 Local Abbreviation lambda_of_term := (fun Σ => lambda_of_term Σ CT).

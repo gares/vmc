@@ -224,10 +224,7 @@ compared (`EXACT`, `OK`, `DIFF`; `ALIAS`/`CONSTANT` when Rocq does not
 compile the body); then `ctable:` compares the model's own decision,
 `Ctable.ccode` on the quoted environment (alias, constant, `BCdefined`,
 `BCdefined_poly nu`, the mask and the code of its own translation):
-`EXACT`, `OK`, `OUTSIDE`, `KNOWN` (the body applies a polymorphic
-constant to an argument its mask marks unused: genlambda erases it, the
-model's translation keeps it, the deviation of `Translate.get_alias`) or
-`DIFF`. The `[translation]` lines use the same `KNOWN`.
+`EXACT`, `OK`, `OUTSIDE` or `DIFF`.
 
 Each term is also a test of the optimiser port (`theories/Lambda/Optimize.v`):
 the plugin takes genlambda's lambda term before `Genlambda.optimize`
@@ -274,12 +271,12 @@ twelve files, 496 `EXACT`, 2 `SKIP` (universe-polymorphic
 `Lind`s), 0 `DIFF`; optimiser: 496 same (73 changed by the pass), 2 `SKIP`,
 0 `DIFF`; 9 terms with a `HAZARD` (all in `Lets.v`, 7 with a
 `PUSHACCMANY` that 9.3.0's interpreter executes wrongly); translation of
-cofixpoints and lets: 134 terms, 118 `EXACT`, 9 `OUTSIDE`, 7 `KNOWN`, 0 `DIFF`;
+cofixpoints and lets: 134 terms, 119 `EXACT`, 9 `OUTSIDE`, 6 `KNOWN`, 0 `DIFF`;
 translation of primitive integers: `Int63.v` 78 terms, 76 `EXACT`, 1
 `OK`, 1 `OUTSIDE` (a `Register Inline` constant), 0 `DIFF`; `Int63Carry.v`
 31 terms, 31 `EXACT`; bodies of constants (`Univ.v`): 50, code 45
-`EXACT`, 5 not compiled by Rocq (aliases, axioms), 0 `DIFF`; `ctable` 31
-`EXACT`, 1 `OUTSIDE`, 18 `KNOWN`, 0 `DIFF`. Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
+`EXACT`, 5 not compiled by Rocq (aliases, axioms), 0 `DIFF`; `ctable` 49
+`EXACT`, 1 `OUTSIDE`, 0 `DIFF`. Per-file results: [tools/difftest/RESULTS.md](tools/difftest/RESULTS.md).
 
 ### Differential test of the conversion test (`scripts/convdiff.sh`)
 

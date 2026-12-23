@@ -409,11 +409,12 @@ Inductive otr : term -> lambda -> Prop :=
 | o_const kn u : otr (tConst kn (Instance.of_level_instance u)) (Lconst kn u)
 (** genlambda's erasure of unused parameters ([Translate.mask_args]): an
     application of a constant [kn] (an alias of [kn'], [o_red]) whose
-    compiled body has the mask [m] ([ccode Σ], Ctable.v); an argument at a
+    compiled body, monomorphic or universe-polymorphic, has the mask [m]
+    ([masked_code], Ctable.v); an argument at a
     position the mask erases may be the dummy [Lint 0] instead of code for
     the argument ([margs]). *)
 | o_mask kn kn' u m lb args las :
-    sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) -> ccode Σ kn' = Some (BCdefined m lb) ->
+    sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) -> masked_code (ccode Σ) kn' m lb ->
     args <> [] -> #|args| = #|las| ->
     (forall i a l, nth_error args i = Some a -> nth_error las i = Some l ->
        otr a l \/ (mask_keep m i = false /\ l = Lint 0)) ->
@@ -482,7 +483,7 @@ Qed.
 Lemma otr_Lapp_inv_gen t f ls : otr t (Lapp f ls) ->
   (exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls) \/
   (exists kn kn' u m lb args, sred Σ t (mkApps (tConst kn (Instance.of_level_instance u)) args) /\ f = Lconst kn' u /\
-     sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) /\ ccode Σ kn' = Some (BCdefined m lb) /\
+     sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) /\ masked_code (ccode Σ) kn' m lb /\
      args <> [] /\ margs m args ls).
 Proof.
 move=> H; remember (Lapp f ls) as l eqn:E; induction H; try discriminate.
@@ -512,7 +513,7 @@ Qed.
 
 Lemma otr_Lapp_inv_nomask t f ls :
   otr t (Lapp f ls) ->
-  (forall kn' u m lb, f = Lconst kn' u -> ccode Σ kn' = Some (BCdefined m lb) -> m = []) ->
+  (forall kn' u m lb, f = Lconst kn' u -> masked_code (ccode Σ) kn' m lb -> m = []) ->
   exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls.
 Proof.
 move=> /otr_Lapp_inv_gen [//|[kn [kn' [u [m [lb [args [Hr [Ef [Hs [Ec [Hne Hm]]]]]]]]]]]] Hnm.
