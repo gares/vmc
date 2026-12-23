@@ -30,10 +30,19 @@
       maximal stack size, but the free variables ([in_env]) of the
       enclosing function, which the port gets by saving and resetting only
       [cs_max] around its compilation.
-    - [Lsort] and [Lind] are compiled as closed constants ([Const_sort],
-      [Const_ind]): the port is the [Global] universe case of OCaml (see
-      below), where [is_closed_sort] always holds, and [Lind] has no
-      universe instance (Syntax.v).
+    - Universe instances are lists of levels (no sort qualities), so
+      OCaml's [Bound (qlen, ulen)] is [Bound ulen]. OCaml's [is_closed_inst]
+      and [is_closed_sort] assert that the variables are in the instance;
+      the port returns [false] on any variable.
+    - The universe mode of the code being compiled ([glob_env.uinstance]
+      in OCaml, given to [Vmbytegen.compile]) is the field [ge_univ] of the
+      global environment: [compile] compiles a program with the mode of the
+      environment, which is [Global] for the program and its closed
+      constants ([Link.link_env]); [compile_poly] is the [Bound] case of
+      [Vmbytegen.compile], used for the bodies of polymorphic constants.
+    - OCaml's [FUniv] is the constructor [FVuniv] of [fv_elem], and its
+      position [fv_unv] is found by [find_at] as for the other free
+      variables.
     - The number of constant constructors and of constructors with
       arguments are those of the branch lists of [Lcase]; OCaml reads them
       from the inductive declaration ([mind_nb_constant], [mind_nb_args]),
@@ -48,19 +57,17 @@
       over the branches: label numbers differ, the emitted code does not
       (every such branch starts with [Kacc 0], so [label_code] always
       creates a fresh label there).
-    - [Lconst kn] (no universe instance, Syntax.v) is compiled as
+    - [Lconst kn []] is compiled as
       [Kgetglobal kn]: OCaml's [compile_constant] with no argument is
       [comp_app] with zero arguments, i.e. [compile_get_global], which
       with an empty instance only repeats [set_max_stack_size sz] and
-      emits [Kgetglobal kn]. An application [Lapp (Lconst kn) args] is
+      emits [Kgetglobal kn]. An application [Lapp (Lconst kn []) args] is
       compiled by the generic [Lapp] case: OCaml's [compile_constant]
       ([vmbytegen.ml:637]) is [comp_app] with [compile_get_global] as the
       code of the head, which is what [compile_lam] gives on [Lconst kn]
       (the same [set_max_stack_size] calls, the same code), so both paths
       agree.
-    - Only the [uclosed] case of [Vmbytegen.compile] is ported (no
-      universe instance, [env.uinstance = Global]). The mask of [compile]
-      (unused arguments) is not computed.
+    - The mask of [Vmbytegen.compile] (unused arguments) is not computed.
     - The function codes are returned as a list of code segments instead of
       [Ksequence] instructions (see Emit.v).
     - [Lfix]: as in Rocq 9.3.0/9.3.1 ([add_grabrec] included, with its
@@ -95,13 +102,21 @@ Definition stack_safety_margin : nat := 15.
 
 (** ** Environments *)
 
-(** [Vmbytegen.fv_elem], restricted to [FVrel] (no named variables, no
-    universe instance in the slice). [FVrel i] is the free de Bruijn
-    variable [i] (1-based) of a function body, relative to the function. *)
-Inductive fv_elem := FVrel (i : nat).
+(** [Vmbytegen.fv_or_univ], without named variables. [FVrel i] is the
+    free de Bruijn variable [i] (1-based) of a function body, relative to
+    the function; [FVuniv] is the universe instance ([FUniv]). *)
+Inductive fv_elem := FVrel (i : nat) | FVuniv.
 
 Definition eqb_fv_elem (a b : fv_elem) : bool :=
-  let '(FVrel i) := a in let '(FVrel j) := b in i =? j.
+  match a, b with
+  | FVrel i, FVrel j => i =? j
+  | FVuniv, FVuniv => true
+  | _, _ => false
+  end.
+
+(** [Vmbytegen.uinstance]: [Bound nu] is the mode of the body of a
+    constant with [nu] universe variables. *)
+Inductive uinstance := Global | Bound (nu : nat).
 
 (** [Vmbytegen.vm_env]: [fv_rev] lists the free variables newest first; a
     variable's position (its index in the closure environment) is the
@@ -127,8 +142,9 @@ Fixpoint find_rev (fv : fv_elem) (l : list fv_elem) : option nat :=
 Definition find_at (fv : fv_elem) (e : vm_env) : option nat := find_rev fv (fv_rev e).
 
 (** [Vmbytegen.comp_env], without the mutable fields [in_env] and
-    [max_stack_size], which live in the compiler state, and without
-    [toplevel_univs] (always [false]). [in_stack] is OCaml's [Range.t] as a
+    [max_stack_size], which live in the compiler state. [toplevel_univs]
+    holds in the body of a polymorphic constant, whose instance is its
+    first argument on the stack. [in_stack] is OCaml's [Range.t] as a
     list: the [i]-th element is the stack position of de Bruijn variable
     [i+1]. [pos_rec] gives the instructions that access the functions of
     a block of mutual fixpoints in their bodies. *)
@@ -137,7 +153,8 @@ Record comp_env := mk_comp_env {
   nb_stack : nat;
   in_stack : list nat;
   pos_rec : list instruction;
-  offset : nat }.
+  offset : nat;
+  toplevel_univs : bool }.
 
 (** ** The compiler state *)
 
@@ -210,24 +227,28 @@ Fixpoint add_param (n sz : nat) (l : list nat) : list nat :=
   end.
 
 (** [Vmbytegen.empty_comp_env] *)
-Definition empty_comp_env : comp_env := mk_comp_env 0 0 [] [] 0.
+Definition empty_comp_env : comp_env := mk_comp_env 0 0 [] [] 0 false.
 
 (** [Vmbytegen.comp_env_fun] *)
 Definition comp_env_fun (ar : nat) : comp_env :=
-  mk_comp_env ar ar (add_param ar 0 []) [] 0.
+  mk_comp_env ar ar (add_param ar 0 []) [] 0 false.
+
+(** [Vmbytegen.comp_env_fun ~univs:true] *)
+Definition comp_env_fun_univs (ar : nat) : comp_env :=
+  mk_comp_env ar ar (add_param ar 0 []) [] 0 true.
 
 (** [Vmbytegen.comp_env_fix_type] *)
-Definition comp_env_fix_type : comp_env := mk_comp_env 0 0 [] [] 0.
+Definition comp_env_fix_type : comp_env := mk_comp_env 0 0 [] [] 0 false.
 
 (** [Vmbytegen.comp_env_fix]: in the body of a function of the block, the
     function [ndef - 1 - i] of the block is reached by [Koffsetclosure i]
     from the last one. *)
 Definition comp_env_fix (ndef ar : nat) : comp_env :=
-  mk_comp_env ar ar (add_param ar 0 []) (map Koffsetclosure (seq 0 ndef)) 0.
+  mk_comp_env ar ar (add_param ar 0 []) (map Koffsetclosure (seq 0 ndef)) 0 false.
 
 (** [Vmbytegen.comp_env_cofix_type]: the environment of a cofixpoint
     closure starts with the [ndef] accumulators of the block. *)
-Definition comp_env_cofix_type (ndef : nat) : comp_env := mk_comp_env 0 0 [] [] ndef.
+Definition comp_env_cofix_type (ndef : nat) : comp_env := mk_comp_env 0 0 [] [] ndef false.
 
 (** [Vmbytegen.comp_env_cofix]: in the body of a cofixpoint of the block,
     the variable [i] of the block (the cofixpoint [ndef - 1 - i]) is the
@@ -236,7 +257,7 @@ Definition comp_env_cofix_type (ndef : nat) : comp_env := mk_comp_env 0 0 [] [] 
     free variables follow ([offset = ndef]). *)
 Definition comp_env_cofix (ndef ar : nat) : comp_env :=
   mk_comp_env ar ar (add_param ar 0 [])
-    (map (fun i => Kenvacc (ndef - 1 - i)) (seq 0 ndef)) ndef.
+    (map (fun i => Kenvacc (ndef - 1 - i)) (seq 0 ndef)) ndef false.
 
 (** [Vmvalues.cofix_evaluated_tag] *)
 Definition cofix_evaluated_tag : nat := 7.
@@ -262,11 +283,13 @@ Definition cont_cofix (ar : nat) : bytecodes :=
 (** [Vmbytegen.push_local]: a new variable on the stack at position
     [sz + 1]. *)
 Definition push_local (sz : nat) (r : comp_env) : comp_env :=
-  mk_comp_env (arity r) (S (nb_stack r)) (S sz :: in_stack r) (pos_rec r) (offset r).
+  mk_comp_env (arity r) (S (nb_stack r)) (S sz :: in_stack r) (pos_rec r) (offset r)
+    (toplevel_univs r).
 
 (** [Vmbytegen.push_param] *)
 Definition push_param (n sz : nat) (r : comp_env) : comp_env :=
-  mk_comp_env (arity r) (nb_stack r + n) (add_param n sz (in_stack r)) (pos_rec r) (offset r).
+  mk_comp_env (arity r) (nb_stack r + n) (add_param n sz (in_stack r)) (pos_rec r) (offset r)
+    (toplevel_univs r).
 
 (** ** Compilation of variables *)
 
@@ -282,6 +305,21 @@ Definition pos_rel (i : nat) (r : comp_env) (sz : nat) : M instruction :=
     | None =>
         let pos := size env in
         set_fv (push_fv db env) ;;;
+        ret (Kenvacc (offset r + pos))
+    end.
+
+(** [Vmbytegen.pos_instance]: in the body of a polymorphic constant, the
+    instance is below its [arity r] arguments; elsewhere it is a free
+    variable of the function. *)
+Definition pos_instance (r : comp_env) (sz : nat) : M instruction :=
+  if toplevel_univs r then ret (Kacc (sz - arity r - 1))
+  else
+    env <- get_fv ;;
+    match find_at FVuniv env with
+    | Some p => ret (Kenvacc (offset r + p))
+    | None =>
+        let pos := size env in
+        set_fv (push_fv FVuniv env) ;;;
         ret (Kenvacc (offset r + pos))
     end.
 
@@ -421,8 +459,10 @@ Definition comp_app {A B}
 (** [Vmbytegen.compile_fv_elem] *)
 Definition compile_fv_elem (cenv : comp_env) (fv : fv_elem) (sz : nat)
     (cont : bytecodes) : M bytecodes :=
-  let '(FVrel i) := fv in
-  k <- pos_rel i cenv sz ;; ret (k :: cont).
+  match fv with
+  | FVrel i => k <- pos_rel i cenv sz ;; ret (k :: cont)
+  | FVuniv => k <- pos_instance cenv sz ;; ret (k :: cont)
+  end.
 
 (** [Vmbytegen.compile_fv]. In [compile_fv_elem cenv fvn sz (Kpush ::
     compile_fv cenv tl (sz + 1) cont)] OCaml evaluates the argument, i.e.
@@ -456,8 +496,9 @@ Fixpoint compile_fv (cenv : comp_env) (l : list fv_elem) (sz : nat)
     must be (the value of the compiled body, or that accumulator) is a
     hypothesis of the simulation ([const_slots], Sim.v).
 
-    [ge_link] lists the constants whose compiled bodies ([BCdefined]) the
-    linker loads, with their code: [slot_for_getglobal] runs the code of
+    [ge_link] lists the constants whose compiled bodies ([BCdefined],
+    [BCdefined_poly]) the linker loads, with the universe mode of their
+    body and their code: [slot_for_getglobal] runs the code of
     such a body ([eval_to_patch]), so a value of the global data (e.g. a
     closure) may point into it. The code image of a program
     ([Emit.compile_program]) is the program's code followed by the code
@@ -469,15 +510,59 @@ Fixpoint compile_fv (cenv : comp_env) (l : list fv_elem) (sz : nat)
     table that [relaccu_code] grows when the conversion test compares
     fixpoints at a larger level. Nothing in a program bounds these levels,
     so the model leaves the number free: any comparison is finite, and
-    some number is large enough for it. *)
+    some number is large enough for it.
+
+    [ge_level_key l] names the OCaml data of the level [l] (its hash and,
+    for a global level, its name) in the global data of a closed instance
+    ([Emit.level_val]). [ge_univ] is the universe mode of the code being
+    compiled ([glob_env.uinstance]). *)
 Record glob_env := mk_glob_env {
   ge_rtbl : inductive -> reloc_table;
   ge_sort_key : sort -> nat;
   ge_ind_key : inductive -> nat;
   ge_const_key : kername -> nat;
   ge_const_val : kername -> Values.value;
-  ge_link : list (kername * lambda);
-  ge_makeaccu : nat }.
+  ge_link : list (kername * uinstance * lambda);
+  ge_makeaccu : nat;
+  ge_level_key : Level.t -> nat;
+  ge_univ : uinstance }.
+
+Definition set_univ (env : glob_env) (u : uinstance) : glob_env :=
+  mk_glob_env (ge_rtbl env) (ge_sort_key env) (ge_ind_key env) (ge_const_key env)
+    (ge_const_val env) (ge_link env) (ge_makeaccu env) (ge_level_key env) u.
+
+(** ** Universes *)
+
+Definition var_index (l : Level.t) : option nat :=
+  match l with Level.lvar n => Some n | _ => None end.
+
+Fixpoint is_level_vars (i : nat) (u : list Level.t) : bool :=
+  match u with
+  | [] => true
+  | l :: u => (var_index l == Some i) && is_level_vars (S i) u
+  end.
+
+(** [Vmbytegen.is_toplevel_inst]: [u] is the instance [Var 0, ..., Var
+    (nu - 1)] of the constant. *)
+Definition is_toplevel_inst (md : uinstance) (u : list Level.t) : bool :=
+  match md with
+  | Global => false
+  | Bound nu => (#|u| =? nu) && is_level_vars 0 u
+  end.
+
+(** [Vmbytegen.is_closed_inst] *)
+Definition is_closed_inst (md : uinstance) (u : list Level.t) : bool :=
+  match md with
+  | Global => true
+  | Bound _ => forallb (fun l => if var_index l is Some _ then false else true) u
+  end.
+
+(** [Vmbytegen.is_closed_sort] *)
+Definition closed_sort (md : uinstance) (s : sort) : bool :=
+  match md with
+  | Global => true
+  | Bound _ => closedu_sort 0 s
+  end.
 
 (** ** Matches *)
 
@@ -491,8 +576,43 @@ Fixpoint set_nth {A} (l : list A) (n : nat) (a : A) : list A :=
   | b :: l, S n => b :: set_nth l n a
   end.
 
+(** The head of an application compiled by [compile_constant]: a constant
+    with a non-empty instance. *)
+Definition const_head (f : lambda) : option (kername * list Level.t) :=
+  match f with
+  | Lconst kn ((_ :: _) as u) => Some (kn, u)
+  | _ => None
+  end.
+
 Section CompileLam.
 Context (env : glob_env).
+
+(** [Vmbytegen.compile_instance] *)
+Definition compile_instance (cenv : comp_env) (u : list Level.t) (sz : nat)
+    (cont : bytecodes) : M bytecodes :=
+  set_max_stack_size sz ;;;
+  if is_toplevel_inst (ge_univ env) u then
+    k <- pos_instance cenv sz ;; ret (k :: cont)
+  else if is_closed_inst (ge_univ env) u then
+    compile_structured_constant (Const_univ_instance u) sz cont
+  else
+    k <- pos_instance cenv sz ;; ret (k :: Ksubstinstance u :: cont).
+
+(** [Vmbytegen.compile_constant] with a non-empty instance [u]: the
+    constant is applied to the instance, then to the arguments, each given
+    by the function that compiles it ([ArgInstance], [ArgLambda]). *)
+Definition compile_constant (cenv : comp_env) (kn : kername) (u : list Level.t)
+    (args : list (nat -> bytecodes -> M bytecodes)) (sz : nat) (cont : bytecodes)
+    : M bytecodes :=
+  set_max_stack_size sz ;;;
+  comp_app (fun (_ : unit) _ cont => ret (Kgetglobal kn :: cont)) (fun a sz cont => a sz cont)
+    tt (compile_instance cenv u :: args) sz cont.
+
+(** The code of the instance of an open sort ([compile_instance] of the
+    [Lsort] case of [compile_lam]). *)
+Definition compile_sort_instance (cenv : comp_env) (_ : unit) (sz : nat)
+    (cont : bytecodes) : M bytecodes :=
+  set_max_stack_size sz ;;; k <- pos_instance cenv sz ;; ret (k :: cont).
 
 (** [Vmbytegen.compile_lam] (vmbytegen.ml:564-845), cases of the IR. *)
 Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
@@ -504,9 +624,18 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
 
   | Lint i => compile_structured_constant (Const_b0 i) sz cont
 
-  | Lind ind _ => compile_structured_constant (Const_ind ind) sz cont
+  | Lind ind [] => compile_structured_constant (Const_ind ind) sz cont
 
-  | Lsort s => compile_structured_constant (Const_sort s) sz cont
+  | Lind ind u =>
+      comp_app (fun c sz cont => compile_structured_constant c sz cont) (compile_instance cenv)
+        (Const_ind ind) [u] sz cont
+
+  | Lsort s =>
+      if closed_sort (ge_univ env) s then
+        compile_structured_constant (Const_sort s) sz cont
+      else
+        comp_app (fun c sz cont => compile_structured_constant c sz cont)
+          (compile_sort_instance cenv) (Const_sort s) [tt] sz cont
 
   | Lval v => compile_structured_constant (Const_val v) sz cont
 
@@ -516,10 +645,12 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
       (* the operations of [PrimOps.prim_op] are not [caml_prim]s *)
       comp_args (fun a sz cont => compile_lam cenv a sz cont) args sz (Kprim op kn :: cont)
 
-  | Lconst kn _ =>
+  | Lconst kn [] =>
       (* [compile_constant] with no argument, i.e. [compile_get_global]
          with an empty instance (see the header) *)
       ret (Kgetglobal kn :: cont)
+
+  | Lconst kn u => compile_constant cenv kn u [] sz cont
 
   | Llet _ def body =>
       (* OCaml evaluates the argument, the code of the body, first *)
@@ -544,8 +675,13 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
       compile_fv cenv (fv_rev fv) sz (Kclosure lbl_fun (size fv) :: cont)
 
   | Lapp f args =>
-      comp_app (compile_lam cenv) (fun a sz cont => compile_lam cenv a sz cont)
-        f args sz cont
+      match const_head f with
+      | Some (kn, u) =>
+          compile_constant cenv kn u (map (fun a sz cont => compile_lam cenv a sz cont) args) sz cont
+      | None =>
+          comp_app (compile_lam cenv) (fun a sz cont => compile_lam cenv a sz cont)
+            f args sz cont
+      end
 
   | Lmakeblock tag args =>
       let ar := #|args| in
@@ -738,8 +874,8 @@ Fixpoint compile_lam (cenv : comp_env) (lam : lambda) (sz : nat)
 
 End CompileLam.
 
-(** ** Compilation of a closed (universe-free) term:
-    [Vmbytegen.compile], [uclosed] case (vmbytegen.ml:905-916).
+(** ** Compilation of a term: [Vmbytegen.compile], [uclosed] case
+    (vmbytegen.ml:932-943), in the mode [ge_univ env].
 
     Returns the free variables of the term (the toplevel environment
     [rocq_env] must hold their values, in this order, from field 2), the
@@ -774,11 +910,39 @@ Definition compile_at (env : glob_env) (lbl : label) (lam : lambda) : list bytec
   let '(cont, st) := compile_lam env empty_comp_env lam 0 [Kstop] (mk_cstate empty_fv 0 [] lbl) in
   (ensure_stack_capacity (cs_max st) cont :: cs_funs st, cs_lbl st).
 
-Fixpoint link_segments (env : glob_env) (lbl : label) (bs : list (kername * lambda))
+(** [Vmbytegen.compile], case of a non-empty instance (vmbytegen.ml:944-956):
+    the code of a closure taking the instance, then the parameters of the
+    body. *)
+Definition compile_poly_lam (env : glob_env) (lam : lambda) : M bytecodes :=
+  let '(ids, body) := decompose_Llam lam in
+  let ar := #|ids| in
+  lbl_fun <- new_label ;;
+  '(cont_fun, fv, max_fun) <-
+    in_new_function (compile_lam env (comp_env_fun_univs ar) body (S ar) [Kreturn (S ar)]) ;;
+  push_fun (add_grab (S ar) lbl_fun (ensure_stack_capacity max_fun cont_fun)) ;;;
+  compile_fv empty_comp_env (fv_rev fv) 0 [Kclosure lbl_fun (size fv); Kstop].
+
+Definition compile_poly_at (env : glob_env) (lbl : label) (lam : lambda) : list bytecodes * label :=
+  let '(cont, st) := compile_poly_lam env lam (mk_cstate empty_fv 0 [] lbl) in
+  (ensure_stack_capacity (cs_max st) cont :: cs_funs st, cs_lbl st).
+
+(** The code of the body of a constant, in the mode [md] of its
+    universes ([Vmbytegen.compile_constant_body]): the mode of [env] for a
+    monomorphic constant. *)
+Definition compile_link_at (env : glob_env) (lbl : label) (md : uinstance) (lam : lambda)
+    : list bytecodes * label :=
+  match md with
+  | Global => compile_at env lbl lam
+  | Bound 0 => compile_at (set_univ env md) lbl lam
+  | Bound _ => compile_poly_at (set_univ env md) lbl lam
+  end.
+
+Fixpoint link_segments (env : glob_env) (lbl : label) (bs : list (kername * uinstance * lambda))
     : list bytecodes :=
   match bs with
   | [] => []
-  | (_, b) :: bs => let '(segs, lbl') := compile_at env lbl b in segs ++ link_segments env lbl' bs
+  | (_, md, b) :: bs =>
+      let '(segs, lbl') := compile_link_at env lbl md b in segs ++ link_segments env lbl' bs
   end.
 
 (** The label counter after the compilation of the program. *)

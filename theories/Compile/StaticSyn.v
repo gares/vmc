@@ -224,10 +224,20 @@ case: Nat.leb.
 by rw /bind /get_fv /=; case: find_at => [p|] [<- _].
 Qed.
 
+Lemma kf_pos_instance r sz : kf (pos_instance r sz).
+Proof. by rw /pos_instance; kf_tac. Qed.
+
+Lemma hk_pos_instance r sz : hk (pos_instance r sz) (fun k => kok k).
+Proof.
+apply: hk_kfR; first exact: kf_pos_instance.
+move=> st k st'; rw /pos_instance; case: toplevel_univs; first by move=> [<- _].
+by rw /bind /get_fv /=; case: find_at => [p|] [<- _].
+Qed.
+
 Lemma hk_compile_fv r l sz cont :
   KO (pos_rec r) -> KO cont -> hk (compile_fv r l sz cont) (fun c => KO c).
 Proof.
-move=> Hr; elim: l sz cont => [|[i] [|fv l] IH] sz cont Hc /=.
+move=> Hr; elim: l sz cont => [|[i|] [|fv l] IH] sz cont Hc /=.
 - exact: hk_ret.
 - eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   rw /compile_fv_elem; eapply hk_bind; first exact: hk_pos_rel. move=> k Hk.
@@ -235,9 +245,15 @@ move=> Hr; elim: l sz cont => [|[i] [|fv l] IH] sz cont Hc /=.
 - eapply hk_bind; first exact: IH. move=> c Hc'.
   rw /compile_fv_elem; eapply hk_bind; first exact: hk_pos_rel. move=> k Hk.
   by apply: hk_ret; constructor => //; constructor.
+- eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+  rw /compile_fv_elem; eapply hk_bind; first exact: hk_pos_instance. move=> k Hk.
+  by apply: hk_ret; constructor.
+- eapply hk_bind; first exact: IH. move=> c Hc'.
+  rw /compile_fv_elem; eapply hk_bind; first exact: hk_pos_instance. move=> k Hk.
+  by apply: hk_ret; constructor => //; constructor.
 Qed.
 
-Lemma hk_args_loop comp base i args c :
+Lemma hk_args_loop {A} (comp : A -> nat -> bytecodes -> M bytecodes) base i args c :
   (forall a d c, In a args -> KO c -> hk (comp a d c) (fun c => KO c)) ->
   KO c -> hk (args_loop comp base i args c) (fun c => KO c).
 Proof.
@@ -414,7 +430,7 @@ elim/lambda_ind_decompose: t r sz cont n.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   have Ha : forall a d c, In a args -> KO c -> hk (compile_lam env r a d c) (fun c => KO c).
     by move=> a d c Ha Hc'; exact: (IHargs a Ha r d c n Hr (Hargs a Ha) (Bargs a Ha) Hc').
-  rw /comp_app; cbv beta zeta; case: (Nat.eqb_spec #|args| 0) => Hn.
+  rw (const_head_wf _ _ Hf) /comp_app; cbv beta zeta; case: (Nat.eqb_spec #|args| 0) => Hn.
     exact: (IHf r sz cont n Hr Hf Bf Hc).
   case: is_tailcall => [k|].
     eapply hk_bind.
@@ -492,11 +508,11 @@ elim/lambda_ind_decompose: t r sz cont n.
   all: apply: (IHsc r sz _ n Hr Hsc Bsc); repeat constructor; try exact: Hca.
   all: rw /kok; cbv beta iota; rw length_set_nth Hlbb Hlb0 Hlc Hz andbT.
   all: apply/Nat.ltb_lt; rw /last_non_constant_constructor_tag; lia.
-- move=> s r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
+- move=> s r sz cont n Hr /= Hs _ Hc; rw (closed_sort_wf _ _ Hs) /compile_structured_constant.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.
-- move=> ind uind r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
+- move=> ind [|l u] r sz cont n Hr //= _ _ Hc; rw /compile_structured_constant.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.
@@ -566,7 +582,7 @@ elim/lambda_ind_decompose: t r sz cont n.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   apply: hk_compile_fv => //; constructor => //.
   by rw /kok Hlts Hlbs Nat.eqb_refl.
-- move=> kn ukn r sz cont n Hr _ _ Hc /=.
+- move=> kn [|l u] r sz cont n Hr //= _ _ Hc.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   by apply: hk_ret; constructor.
 - move=> i r sz cont n Hr _ _ Hc /=; rw /compile_structured_constant.
@@ -612,13 +628,13 @@ by split => //; split => //; apply: KO_esc.
 Qed.
 
 Lemma link_segments_ok ge lbl bs :
-  Forall (fun kb => wf_lam 0 kb.2 /\ wf_branches kb.2) bs ->
+  Forall (fun kb => link_ok kb /\ wf_branches kb.2) bs ->
   Forall (fun s => seg_ok s \/ Forall (fun i => kok i) s) (link_segments ge lbl bs).
 Proof.
-elim: bs lbl => [|[kn b] bs IH] lbl /=; first by constructor.
-move=> /Forall_cons_iff [/= [Hw Hb] Hbs].
+elim: bs lbl => [|[[kn md] b] bs IH] lbl /=; first by constructor.
+move=> /Forall_cons_iff [[[Emd Hw] Hb] Hbs]; simpl in Emd, Hw, Hb; subst md.
 have [main [funs [E [Hm Hf]]]] := compile_at_segments_ok ge lbl b 0 Hw Hb.
-case Ec: compile_at E => [segs lbl'] /= ->.
+rw /compile_link_at; case Ec: compile_at E => [segs lbl'] /= ->.
 apply: app_Forall; last exact: IH.
 constructor; first by right.
 by apply/Forall_forall => s Hs; left; move: Hf => /Forall_forall; apply.

@@ -250,6 +250,12 @@ move=> st a st'; rw /set_max_stack_size /bind /get_max.
 by case: Nat.ltb => [[_ <-]|[_ <-]].
 Qed.
 
+Lemma kfl_pos_instance r sz : kfl (pos_instance r sz).
+Proof.
+move=> st a st'; rw /pos_instance; case: toplevel_univs; first by move=> [_ <-].
+by rw /bind /get_fv /=; case: find_at => [p [_ <-]|[_ <-]].
+Qed.
+
 Lemma kfl_pos_rel i r sz : kfl (pos_rel i r sz).
 Proof.
 move=> st a st'; rw /pos_rel; case: Nat.leb; first by move=> [_ <-].
@@ -344,16 +350,22 @@ Local Ltac binv H :=
 Lemma compile_fv_CL cenv l sz cont st code st' :
   rec_ok cenv -> compile_fv cenv l sz cont st = (code, st') -> CL cont code st st'.
 Proof.
-move=> Hr; elim: l sz cont st code st' => [|[i] [|fv l] IH] sz cont st code st' /=.
+move=> Hr; elim: l sz cont st code st' => [|d [|fv l] IH] sz cont st code st' /=.
 - by case=> <- <-; exact: CL_refl.
-- move=> H; binv H; rw /compile_fv_elem in H; binv H; move: H => [<- <-].
-  have Hk := entry_nolabel _ (pos_rel_entry _ _ _ _ _ _ Hr E0).
-  apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_pos_rel _ _ _) _.
-  exact: (CL_app [_]).
-- move=> H; binv H; rw /compile_fv_elem in H; binv H; move: H => [<- <-].
-  have Hk := entry_nolabel _ (pos_rel_entry _ _ _ _ _ _ Hr E0).
-  apply: CL_comp (IH _ _ _ _ _ E); apply: CL_pre E0 (kfl_pos_rel _ _ _) _.
-  by apply: (CL_app [_; _]); rw deflabels_cons Hk.
+- move=> H; binv H; rw /compile_fv_elem in H; case: d H => [i|] H; binv H; move: H => [<- <-].
+  + have Hk := entry_nolabel _ (pos_rel_entry _ _ _ _ _ _ Hr E0).
+    apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_pos_rel _ _ _) _.
+    exact: (CL_app [_]).
+  + have Hk := entry_nolabel _ (pos_instance_entry _ _ _ _ _ E0).
+    apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_pos_instance _ _) _.
+    exact: (CL_app [_]).
+- move=> H; binv H; rw /compile_fv_elem in H; case: d H => [i|] H; binv H; move: H => [<- <-].
+  + have Hk := entry_nolabel _ (pos_rel_entry _ _ _ _ _ _ Hr E0).
+    apply: CL_comp (IH _ _ _ _ _ E); apply: CL_pre E0 (kfl_pos_rel _ _ _) _.
+    by apply: (CL_app [_; _]); rw deflabels_cons Hk.
+  + have Hk := entry_nolabel _ (pos_instance_entry _ _ _ _ _ E0).
+    apply: CL_comp (IH _ _ _ _ _ E); apply: CL_pre E0 (kfl_pos_instance _ _) _.
+    by apply: (CL_app [_; _]); rw deflabels_cons Hk.
 Qed.
 
 Lemma new_label_ret {A} (f : label -> A) st a st' :
@@ -412,7 +424,7 @@ case Em: (m _) => [a' st2] [<- _ _ <-].
 by eexists _, st2; split; first exact: Em.
 Qed.
 
-Lemma args_loop_CL comp base i args c st code st' :
+Lemma args_loop_CL {A} (comp : A -> nat -> bytecodes -> M bytecodes) base i args c st code st' :
   (forall a d c st code st', In a args -> comp a d c st = (code, st') -> CL c code st st') ->
   args_loop comp base i args c st = (code, st') -> CL c code st st'.
 Proof.
@@ -799,6 +811,7 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   simpl in L0; apply: fresh_app (fresh_one _); by rw /= L1 -L0.
 - move=> f args IHf /Forall_forall IHargs n r sz cont st code st' Hr /=.
   move=> /andP [/andP [_ Hf] /forallb_forall Hargs] H; binv H.
+  rw (const_head_wf _ _ Hf) in H.
   have Ha : forall a d c st code st', In a args ->
       compile_lam env r a d c st = (code, st') -> CL c code st st'.
     by move=> a d c t0 cd t1 Ha; exact: IHargs a Ha n r d c t0 cd t1 Hr (Hargs a Ha).
@@ -845,11 +858,11 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   + by move=> b Hb' sz' cont' t0 cd t1; apply: IHc Hb' _ _ _ _ _ _ _ Hr (Hc _ Hb').
   + by move=> ids b Hib r' sz' cont' t0 cd t1 Hr'; apply: (IHb _ Hib (#|ids| + n)) => //;
       exact: (Hb _ Hib).
-- move=> s n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
+- move=> s n r sz cont st code st' _ /= Hs; rw (closed_sort_wf _ _ Hs) /compile_structured_constant => H.
   binv H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kconst _] _ _ erefl).
-- move=> ind uind n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
+- move=> ind [|l u] n r sz cont st code st' _ //= _; rw /compile_structured_constant => H.
   binv H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kconst _] _ _ erefl).
@@ -912,7 +925,7 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   have H01 := CL_comp _ _ _ _ _ _ HB HT.
   exact: CL_funs [Kclosurecofix _ _ _ _] cont _ _
     (CL_st _ _ _ _ _ _ (esym Fu0) (esym L0) Fu2 L2 H01) erefl.
-- move=> kn ukn n r sz cont st code st' _ _ /= H; binv H; move: H => [<- <-].
+- move=> kn [|l u] n r sz cont st code st' _ //= _ H; binv H; move: H => [<- <-].
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   exact: (CL_app [Kgetglobal _] _ _ erefl).
 - move=> i n r sz cont st code st' _ _ /=; rw /compile_structured_constant => H.
@@ -974,14 +987,14 @@ Qed.
 (** The labels of the linked bodies, from the label [lbl], are distinct and
     at least [lbl]. *)
 Lemma link_labels lbl bs :
-  Forall (fun kb => wf_lam 0 kb.2) bs ->
+  Forall link_ok bs ->
   NoDup (concat (map deflabels (link_segments env lbl bs))) /\
   Forall (fun l => lbl <= l) (concat (map deflabels (link_segments env lbl bs))).
 Proof.
-elim: bs lbl => [|[kn b] bs IH] lbl /=; first by split; constructor.
-move=> /Forall_cons_iff [/= Hb Hbs].
+elim: bs lbl => [|[[kn md] b] bs IH] lbl /=; first by split; constructor.
+move=> /Forall_cons_iff [[Emd Hb] Hbs]; simpl in Emd, Hb; subst md.
 have [Hle [ND FA]] := compile_at_labels 0 lbl b Hb.
-case E: compile_at Hle ND FA => [segs lbl'] /= Hle ND FA.
+rw /compile_link_at; case E: compile_at Hle ND FA => [segs lbl'] /= Hle ND FA.
 have [ND' FA'] := IH lbl' Hbs.
 rw map_app concat_app; split.
 - apply: NoDup_app => // x Hx1 Hx2.
@@ -994,7 +1007,7 @@ Qed.
 (** The labels of the code image are distinct (the bodies of [ge_link]
     well scoped). *)
 Theorem image_labels n lam :
-  wf_lam n lam -> Forall (fun kb => wf_lam 0 kb.2) (ge_link env) ->
+  wf_lam n lam -> Forall link_ok (ge_link env) ->
   NoDup (concat (map deflabels (image_segments env lam))).
 Proof.
 move=> Hwf Hl; rw /image_segments map_app concat_app.

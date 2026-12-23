@@ -167,21 +167,26 @@ elim: tab => [|[k o'] tab IH] //=.
 by case: (eqb_spec kn k) => [->|_]; [left|move=> /IH; right].
 Qed.
 
-(** The bodies to link, the oldest first. *)
-Definition links (tab : ctab) : list (kername * lambda) :=
+(** The bodies to link, the oldest first, with the universe mode of
+    their compilation. *)
+Definition links (tab : ctab) : list (kername * uinstance * lambda) :=
   flat_map (fun '(kn, _) => match ctab_get tab kn with
-                            | Some (BCdefined _ b) => [(kn, b)]
+                            | Some (BCdefined _ b) => [(kn, Global, b)]
+                            | Some (BCdefined_poly nu _ b) => [(kn, Bound nu, b)]
                             | _ => []
                             end) (List.rev tab).
 
-Lemma links_spec tab kn b : In (kn, b) (links tab) <-> exists m, ctab_get tab kn = Some (BCdefined m b).
+Lemma links_spec tab kn b :
+  In (kn, Global, b) (links tab) <-> exists m, ctab_get tab kn = Some (BCdefined m b).
 Proof.
 rw /links in_flat_map; split.
-- move=> [[k o] [_ H]]; move: H; case E: (ctab_get tab k) => [[m b'|k'||nu m b']|] //= [[<- <-]|//].
-  by exists m.
+- move=> [[k o] [_ H]]; move: H; case E: (ctab_get tab k) => [[m b'|k'||nu m b']|] //= [E'|//].
+  all: inversion E'; subst; by exists m.
 - move=> [m E]; have /in_map_iff [[k o] [/= Ek Hin]] := ctab_get_In _ _ _ E; subst k.
   by exists (kn, o); split; [apply/in_rev; rw rev_involutive|rw E; left].
 Qed.
+
+Definition is_global (md : uinstance) : bool := if md is Global then true else false.
 
 (** ** The linked environment
 
@@ -202,18 +207,18 @@ Definition link_env (ge0 : glob_env) (tab : ctab) (vals : list (kername * value)
                | Some BCconstant => accu_of (atom_id (ge_const_key ge0 kn)) []
                | _ => get_val vals kn
                end)
-    (links tab) (ge_makeaccu ge0).
+    (links tab) (ge_makeaccu ge0) (ge_level_key ge0) Global.
 
 (** ** Running a body *)
 
 (** The positions in the image of the codes of the linked bodies, those of
     [Bytegen.link_segments] placed from [pos]. *)
-Fixpoint link_starts (env : glob_env) (lbl : label) (pos : Z) (bs : list (kername * lambda))
-    : list Z :=
+Fixpoint link_starts (env : glob_env) (lbl : label) (pos : Z)
+    (bs : list (kername * uinstance * lambda)) : list Z :=
   match bs with
   | [] => []
-  | (_, b) :: bs =>
-    let '(segs, lbl') := compile_at env lbl b in
+  | (_, md, b) :: bs =>
+    let '(segs, lbl') := compile_link_at env lbl md b in
     pos :: link_starts env lbl' (pos + isize (concat (map emit_code segs))) bs
   end.
 
@@ -264,17 +269,17 @@ Definition load_vals (fuel : nat) (ge0 : glob_env) (tab : ctab) (lam : lambda)
   let segs := image_segments ge lam in
   let '(code, relocs) := to_memory_fast segs in
   load_from fuel (code ++ static_code (max_saved segs) (ge_makeaccu ge)) relocs (globals ge relocs)
-    (combine (map fst (links tab)) (image_starts ge lam)) [].
+    (combine (map (fun kb => kb.1.1) (links tab)) (image_starts ge lam)) [].
 
 (** ** The checks *)
 
 (** The run of each body, with the global data of the image, returns the
     value in the slot of its constant. *)
 Fixpoint runs_ok (fuel : nat) (ge : glob_env) (c : code) (gd : list value)
-    (bs : list (kername * lambda)) (qs : list Z) : bool :=
+    (bs : list (kername * uinstance * lambda)) (qs : list Z) : bool :=
   match bs, qs with
   | [], [] => true
-  | (kn, _) :: bs, q :: qs =>
+  | (kn, _, _) :: bs, q :: qs =>
     (if body_val fuel c gd q is Some w then eqb_val w (ge_const_val ge kn) else false) &&
     runs_ok fuel ge c gd bs qs
   | _, _ => false
@@ -293,24 +298,25 @@ Definition before (G : ctable) (pre : list kername) : ctable := fun kn =>
 
 (** Each body evaluates, using the constants of [pre] and those before
     it in the list only. *)
-Fixpoint evals (G : ctable) (pre : list kername) (bs : list (kername * lambda)) : Prop :=
+Fixpoint evals (G : ctable) (pre : list kername) (bs : list (kername * uinstance * lambda))
+    : Prop :=
   match bs with
   | [] => True
-  | (kn, b) :: bs => (exists v, eval_ok (before G pre) [] b v) /\ evals G (kn :: pre) bs
+  | (kn, _, b) :: bs => (exists v, eval_ok (before G pre) [] b v) /\ evals G (kn :: pre) bs
   end.
 
-Fixpoint evals_fun (fuel : nat) (G : ctable) (pre : list kername) (bs : list (kername * lambda))
-    : bool :=
+Fixpoint evals_fun (fuel : nat) (G : ctable) (pre : list kername)
+    (bs : list (kername * uinstance * lambda)) : bool :=
   match bs with
   | [] => true
-  | (kn, b) :: bs =>
+  | (kn, _, b) :: bs =>
     (if eval_ok_fun (before G pre) fuel [] b is Some _ then true else false) &&
     evals_fun fuel G (kn :: pre) bs
   end.
 
 Lemma evals_fun_ok fuel G pre bs : evals_fun fuel G pre bs -> evals G pre bs.
 Proof.
-elim: bs pre => [|[kn b] bs IH] pre //= /andP [+ /IH H].
+elim: bs pre => [|[[kn md] b] bs IH] pre //= /andP [+ /IH H].
 by case E: eval_ok_fun => [v|] // _; split => //; exists v; apply: eval_ok_fun_sound E.
 Qed.
 
@@ -326,7 +332,7 @@ Definition link_check (efuel fuel : nat) (ge0 : glob_env) (tab : ctab)
   let ge := link_env ge0 tab vals in
   let sts := image_bounds ge lam in
   wf_lam n lam &&
-  forallb (fun kb => wf_lam 0 kb.2 && wf_branches kb.2) (links tab) &&
+  forallb (fun kb => is_global kb.1.2 && wf_lam 0 kb.2 && wf_branches kb.2) (links tab) &&
   forallb (fun kv => no_foreign kv.2 && CodeBound.vb (fun q => existsb (Z.eqb q) sts) kv.2) vals &&
   evals_fun efuel (ctab_get tab) [] (links tab) &&
   link_runs fuel ge lam.
@@ -338,7 +344,7 @@ Definition link_check_on (P : program) (efuel fuel : nat) (ge0 : glob_env) (tab 
   let sts := image_bounds ge lam in
   let bs := links tab in
   wf_lam n lam &&
-  forallb (fun kb => wf_lam 0 kb.2 && wf_branches kb.2) bs &&
+  forallb (fun kb => is_global kb.1.2 && wf_lam 0 kb.2 && wf_branches kb.2) bs &&
   forallb (fun kv => no_foreign kv.2 && CodeBound.vb (fun q => existsb (Z.eqb q) sts) kv.2) vals &&
   evals_fun efuel (ctab_get tab) [] bs &&
   runs_ok fuel ge (pg_code P) (pg_globals P) bs (image_starts ge lam).
@@ -365,11 +371,11 @@ Qed.
 Lemma link_starts_placed env c gd lpos bs : forall lbl pos,
   placed env c gd lpos pos (concat (map emit_code (link_segments env lbl bs))) ->
   Forall2 (fun kb q => exists lbl',
-      placed env c gd lpos q (concat (map emit_code (compile_at env lbl' kb.2).1)))
+      placed env c gd lpos q (concat (map emit_code (compile_link_at env lbl' kb.1.2 kb.2).1)))
     bs (link_starts env lbl pos bs).
 Proof.
-elim: bs => [|[kn b] bs IH] lbl pos /=; first by constructor.
-case E: (compile_at env lbl b) => [segs lbl'].
+elim: bs => [|[[kn md] b] bs IH] lbl pos /=; first by constructor.
+case E: (compile_link_at env lbl md b) => [segs lbl'].
 rw map_app concat_app => /placed_app [H1 H2]; constructor; last exact: IH H2.
 by exists lbl; rw /= E.
 Qed.
@@ -428,18 +434,19 @@ Qed.
 
 (** The slots of the constants, one after the other. *)
 Lemma slots_from fuel ge c gd lpos ak G bs : forall pre qs,
-  (forall kn m b, G kn = Some (BCdefined m b) -> In kn (map fst bs) -> In (kn, b) bs) ->
-  (forall kn b, In (kn, b) bs -> exists m, G kn = Some (BCdefined m b)) ->
-  Forall (fun kb => wf_lam 0 kb.2) bs ->
+  (forall kn m b, G kn = Some (BCdefined m b) -> In kn (map (fun kb => kb.1.1) bs) ->
+     In (kn, Global, b) bs) ->
+  (forall kn b, In (kn, Global, b) bs -> exists m, G kn = Some (BCdefined m b)) ->
+  Forall link_ok bs ->
   Forall2 (fun kb q => exists lbl,
-      placed ge c gd lpos q (concat (map emit_code (compile_at ge lbl kb.2).1))) bs qs ->
+      placed ge c gd lpos q (concat (map emit_code (compile_link_at ge lbl kb.1.2 kb.2).1))) bs qs ->
   runs_ok fuel ge c gd bs qs -> evals G pre bs ->
   const_slotsW ge c gd lpos ak noslot (before G pre) [] ->
-  const_slotsW ge c gd lpos ak noslot (before G (List.rev (map fst bs) ++ pre)) [].
+  const_slotsW ge c gd lpos ak noslot (before G (List.rev (map (fun kb => kb.1.1) bs) ++ pre)) [].
 Proof.
-elim: bs => [|[kn b] bs IH] pre qs //= Hin1 Hin2 Hwf Hpl Hr [[v Hev] Hevs] Hcs.
+elim: bs => [|[[kn md] b] bs IH] pre qs //= Hin1 Hin2 Hwf Hpl Hr [[v Hev] Hevs] Hcs.
 inversion Hpl as [|? q ? qs' [lbl Hp] Hpl']; subst.
-move/Forall_cons_iff: Hwf => /= [Hwb Hwf].
+move/Forall_cons_iff: Hwf => [[/= Emd Hwb] Hwf]; subst md.
 move: Hr => /andP [Hr Hrs].
 have Hw : body_val fuel c gd q = Some (ge_const_val ge kn).
 { by move: Hr; case: body_val => [w|] // /eqb_val_eq ->. }
@@ -460,7 +467,9 @@ have Hstep : const_slotsW ge c gd lpos ak noslot (before G (kn :: pre)) [].
   - have [|v' [Hv' Hr']] := H1 m b'; first by move: E; rw /before Eg /=; case: (eqb_spec kn' kn).
     by exists v'; split => //; apply: eval_ok_table_mono Hmono Hv'. }
 apply: (IH _ _ _ _ Hwf Hpl' Hrs Hevs Hstep).
-- move=> k m b' Ek /in_map_iff [[k' b2] [/= Ekk Hk]]; subst k'.
+- move=> k m b' Ek /in_map_iff [[[k' md2] b2] [/= Ekk Hk]]; subst k'.
+  have Hm2 : md2 = Global by move: Hwf => /Forall_forall /(_ _ Hk) [].
+  subst md2.
   by have [m' Ek'] := Hin2 _ _ (or_intror Hk); move: Ek'; rw Ek => -[_ ->].
 - by move=> k b' Hk; apply: Hin2; right.
 Qed.
@@ -471,8 +480,8 @@ Qed.
     the bodies, in the machine and in L1. *)
 Theorem link_slots fuel (ge : glob_env) (lam : lambda) (ak : nat -> nat) (G : ctable) n :
   wf_lam n lam ->
-  Forall (fun kb => wf_lam 0 kb.2) (ge_link ge) ->
-  (forall kn b, In (kn, b) (ge_link ge) <-> exists m, G kn = Some (BCdefined m b)) ->
+  Forall link_ok (ge_link ge) ->
+  (forall kn b, In (kn, Global, b) (ge_link ge) <-> exists m, G kn = Some (BCdefined m b)) ->
   (forall kn, G kn = Some BCconstant ->
      ge_const_val ge kn = accu_of (atom_id (ge_const_key ge kn)) []) ->
   evals G [] (ge_link ge) ->
@@ -494,9 +503,10 @@ move=> /(_ ltac:(by move=> kn m b E _; apply/Hlk; exists m) ltac:(by move=> kn b
 have [H1 H2] := H kn; split; last by move=> /Hax.
 move=> m b E; have [|v [Hv Hvw]] := H1 m b.
 { rw /before E app_nil_r; case Ex: existsb => //.
-  have /existsb_exists : exists k, In k (List.rev (map fst (ge_link ge))) /\ eqb kn k.
+  have /existsb_exists : exists k, In k (List.rev (map (fun kb => kb.1.1) (ge_link ge))) /\ eqb kn k.
   { exists kn; split; last exact: eqb_refl.
-    by apply/in_rev; rw rev_involutive; apply/in_map_iff; exists (kn, b); split => //; apply/Hlk; exists m. }
+    by apply/in_rev; rw rev_involutive; apply/in_map_iff; exists (kn, Global, b); split => //;
+      apply/Hlk; exists m. }
   by rw Ex. }
 by exists v; split => //; apply: eval_ok_table_mono Hv => k bc; exact: before_sub.
 Qed.
@@ -511,7 +521,8 @@ Let ge := link_env ge0 tab vals.
 Let P := compile_program ge lam.
 
 Let Hck_split :
-  [/\ wf_lam n lam, forallb (fun kb => wf_lam 0 kb.2 && wf_branches kb.2) (links tab),
+  [/\ wf_lam n lam,
+      forallb (fun kb => is_global kb.1.2 && wf_lam 0 kb.2 && wf_branches kb.2) (links tab),
       forallb (fun kv => no_foreign kv.2 && CodeBound.vb (bset ge lam) kv.2) vals,
       evals_fun efuel (ctab_get tab) [] (links tab) & link_runs fuel ge lam].
 Proof. by move: Hck => /andP [/andP [/andP [/andP [H1 H2] H3] H4] H5]. Qed.
@@ -526,7 +537,8 @@ Theorem link_check_slots ak :
 Proof.
 case: Hck_split => H1 H2 _ H4 H5.
 apply: (link_slots fuel ge lam ak (ctab_get tab) n H1 _ _ _ (evals_fun_ok _ _ _ _ H4) H5).
-- by apply/Forall_forall => kb Hkb; move/forallb_forall: H2 => /(_ _ Hkb) /andP [].
+- apply/Forall_forall => kb Hkb; move/forallb_forall: H2 => /(_ _ Hkb) /andP [/andP [Hg Hw] _].
+  by split => //; move: Hg; case: kb.1.2.
 - by move=> kn b; exact: links_spec.
 - by move=> kn E; rw /ge /= E.
 Qed.
@@ -540,7 +552,8 @@ Proof. by move=> E; rw -ctab_of_ccode E; exact: link_check_slots. Qed.
 Theorem link_check_link_wf : link_wf ge.
 Proof.
 case: Hck_split => _ H2 _ _ _; apply/Forall_forall => kb Hkb.
-by move/forallb_forall: H2 => /(_ _ Hkb) /andP [].
+move/forallb_forall: H2 => /(_ _ Hkb) /andP [/andP [Hg Hw] Hb].
+by split => //; split => //; move: Hg; case: kb.1.2.
 Qed.
 
 Let const_val_cases kn : (exists k, ge_const_val ge kn = accu_of (atom_id k) []) \/
