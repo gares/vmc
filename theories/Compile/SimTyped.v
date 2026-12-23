@@ -14,10 +14,11 @@
     is stated for the code the VM runs, [vm_lambda_of_term] (Optimize.v),
     which is code for the term ([vm_lambda_otr], OptimizeCorrect.v).
 
-    The proof follows [eval_sound_wt] (Denote.v) case by case, with motives
-    that conjoin [eval_ok] (resp. [eval_args_ok], [apply_ok]) with the
-    conclusions of [eval_sound_wt]: the reductions are needed to keep the
-    subterms well typed. In the block-match case typing fixes the matched
+    The proof ([eval_ok_of_wt_gen]) follows [eval_sound_gen] (Denote.v) case
+    by case, for code run in any universe instance ([inst_env]), and uses its
+    conclusions: the reductions are needed to keep the subterms well typed.
+    The matches are taken apart by [case_inv], [case_int_branch] and
+    [case_block_branch], also used by Progress.v. In the block-match case typing fixes the matched
     inductive type ([welltyped_case_ctor]), so the branch selected by the tag
     is the branch of the block's constructor, whose context has
     [cstr_arity] binders ([branches_block]); the block has [cstr_arity]
@@ -44,6 +45,119 @@ From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
 Import ListNotations.
 
+(** ** Matches run in a universe instance *)
+
+Section CaseInst.
+Context {cf : checker_flags} `{PT : prim_table} (Σ : global_env_ext) (wfΣ : wf Σ) (HPT : prim_table_wf Σ) (Γ : context).
+Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules} {CB : ctors_bounded Σ}.
+Local Abbreviation denote := (denote Σ).
+Local Abbreviation otr := (otr Σ).
+Local Abbreviation wt := (welltyped_x Σ Γ).
+Local Abbreviation wtr := (@Denote.wt_redp_sq _ _ Σ wfΣ Γ HPT SR _ _).
+Local Abbreviation r1p := (@sq_red1p _ Σ Γ _ _).
+Local Abbreviation rcase := (redp_case_c_sq Σ Γ _ _ _ _ _).
+
+(** The match [Lcase] run in an instance: its pieces, the scrutinee, and
+    the match on a reduct of the scrutinee. *)
+Definition case_parts ι σ ci sc brs :=
+  exists p c tbrs mib oib lbs cs bs,
+    [/\ brs = mk_lam_branches cs bs, lookup_inductive Σ (ci_ind ci) = Some (mib, oib),
+        ci_npar ci = ind_npars mib, Forall2 (fun br lb => otr (bbody br) lb) tbrs lbs &
+        lambda_of_branches (ind_ctors oib) tbrs (map Some lbs) = Some (cs, bs)] /\
+    [/\ otr c sc, ι = None \/ closedn #|σ| c, ι = None \/ test_branches_k p closedn #|σ| tbrs,
+        wt (subst σ 0 (inst_term ι c)) &
+        forall tc, ∥ Σ ;;; Γ |- subst σ 0 (inst_term ι c) ⇝p* tc ∥ ->
+          wt (tCase ci (map_predicate_k id (subst σ) 0 (inst_pred ι p)) tc
+                (map_branches_k (subst σ) id 0 (inst_brs ι tbrs)))].
+
+Lemma case_inv ι σ t ci pt sc brs :
+  otr t (Lcase ci pt sc brs) -> (ι = None \/ closedn #|σ| t) -> wt (subst σ 0 (inst_term ι t)) ->
+  case_parts ι σ ci sc brs.
+Proof.
+move=> /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
+  [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hc0 Hwt0.
+have [Hc [Hwt Hr0]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+move: Hwt; rw inst_term_case => Hwt.
+have [Hcsc Hcb] : (ι = None \/ closedn #|σ| c) /\ (ι = None \/ test_branches_k p closedn #|σ| tbrs).
+  by case: Hc => [->|/= /andP [/andP [_ ?] ?]]; [split; left|split; right].
+exists p, c, tbrs, mib, oib, lbs, cs, bs; split => //; split => //.
+- exact: (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
+- by move=> tc Htc; apply: wtr Hwt (rcase Htc).
+Qed.
+
+(** The branch of a constant constructor, and of a block. *)
+Lemma case_int_branch ι σ ci p tbrs mib oib lbs cs bs tc n b :
+  lookup_inductive Σ (ci_ind ci) = Some (mib, oib) -> ci_npar ci = ind_npars mib ->
+  Forall2 (fun br lb => otr (bbody br) lb) tbrs lbs ->
+  lambda_of_branches (ind_ctors oib) tbrs (map Some lbs) = Some (cs, bs) ->
+  (ι = None \/ test_branches_k p closedn #|σ| tbrs) ->
+  wt (tCase ci (map_predicate_k id (subst σ) 0 (inst_pred ι p)) tc
+        (map_branches_k (subst σ) id 0 (inst_brs ι tbrs))) ->
+  denote (Vint n) tc -> nth_error (constant_branches (mk_lam_branches cs bs)) (int_tag n) = Some b ->
+  exists tb, [/\ otr tb b, ι = None \/ closedn #|σ| tb & wt (subst σ 0 (inst_term ι tb))].
+Proof.
+move=> Ei Hnpar Elbs Ebr Hcb Hwc Hdc Hnth.
+inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
+  by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
+pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
+rw (ctor_info_int_tag _ _ _ _ _ _ _ Hi) in Hnth.
+have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
+move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
+have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
+move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
+move: Hlb; rw nth_error_map => Hlb.
+have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
+move: Hlb; rw Hlb' => -[?]; subst lb'.
+have [br' [Hbr' [Hctx' Hbb]]] := inst_brs_nth ι _ _ _ Hbr.
+have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 (inst_pred ι p)) c' u
+                (inst_brs ι tbrs) br' pars [] σ Hbr'.
+rw Hctx' Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
+rw Hbb in Hiota.
+exists (bbody br); split => //; last exact: wtr Hwc (r1p Hiota).
+case: Hcb => [->|H]; [by left|right].
+by have := test_branches_nth _ _ _ _ _ H Hbr; rw Hctx.
+Qed.
+
+Lemma case_block_branch ι σ ci p tbrs mib oib lbs cs bs tc tag vs ids b :
+  lookup_inductive Σ (ci_ind ci) = Some (mib, oib) -> ci_npar ci = ind_npars mib ->
+  Forall2 (fun br lb => otr (bbody br) lb) tbrs lbs ->
+  lambda_of_branches (ind_ctors oib) tbrs (map Some lbs) = Some (cs, bs) ->
+  (ι = None \/ test_branches_k p closedn #|σ| tbrs) ->
+  wt (tCase ci (map_predicate_k id (subst σ) 0 (inst_pred ι p)) tc
+        (map_branches_k (subst σ) id 0 (inst_brs ι tbrs))) ->
+  denote (Vblock tag vs) tc -> 0 < tag ->
+  nth_error (nonconstant_branches (mk_lam_branches cs bs)) (tag - 1) = Some (ids, b) ->
+  exists tb ts, [/\ otr tb b, Forall2 denote vs ts, #|ids| = #|vs|,
+    ι = None \/ closedn #|List.rev ts ++ σ| tb & wt (subst (List.rev ts ++ σ) 0 (inst_term ι tb))].
+Proof.
+move=> Ei Hnpar Elbs Ebr Hcb Hwc Hdc Htag0 Hnth.
+inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
+  try by lia.
+pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
+have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
+move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
+have [br [lb [Hbr [Hlb [Hbs [Hass' Hlen]]]]]] :=
+  branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
+move: Hnth; rw /= Htag Hbs => -[Hids ?]; subst lb.
+move: Hlb; rw nth_error_map => Hlb.
+have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
+move: Hlb; rw Hlb' => -[?]; subst lb'.
+have [br' [Hbr' [Hctx' Hbb]]] := inst_brs_nth ι _ _ _ Hbr.
+have Hiota : Σ ;;; Γ |- tCase ci (map_predicate_k id (subst σ) 0 (inst_pred ι p))
+               (mkApps (tConstruct (ci_ind ci) c' u) (pars ++ ts))
+               (map_branches_k (subst σ) id 0 (inst_brs ι tbrs))
+             ⇝ subst (List.rev ts ++ σ) 0 (inst_term ι (bbody br)).
+  rw -Hbb; apply: iota_subst; [exact: Hbr' | by rw Hctx' | | by rw Hnpar].
+  by rw Hctx' Hlen Ha (Forall2_length Hvs).
+exists (bbody br), ts; split => //; last exact: wtr Hwc (r1p Hiota).
+  by rw -Hids List.length_rev length_map Hlen Ha.
+case: Hcb => [->|H]; [by left|right].
+have := test_branches_nth _ _ _ _ _ H Hbr.
+by rw length_app List.length_rev -(Forall2_length Hvs) -Ha -Hlen.
+Qed.
+
+End CaseInst.
+
 Section Typed.
 Context {cf : checker_flags} `{PT : prim_table} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 (** The compiled bodies of the constants of [Σ] are code for their bodies
@@ -63,18 +177,12 @@ Local Abbreviation otr := (otr Σ).
 Local Abbreviation denote := (denote Σ).
 Local Abbreviation wt := (welltyped_x Σ Γ).
 (** Short names for the facts of Denote.v on [⇝p*] and typing. *)
-Local Abbreviation sound := (eval_sound_wt Σ wfΣ Γ Hcc Hmk HPT).
-Local Abbreviation sredp := (@sred_wtp _ _ Σ wfΣ Γ HPT SR).
 Local Abbreviation wtr := (@wt_redp_sq _ _ Σ wfΣ Γ HPT SR _ _).
-Local Abbreviation rtr := (@redp_sq_trans _ Σ Γ _ _ _).
 Local Abbreviation r1p := (@sq_red1p _ Σ Γ _ _).
-Local Abbreviation rrefl := (sq_redp_refl Σ Γ _).
-Local Abbreviation rrefls := (Forall2_sq_redp_refl Σ Γ _).
 Local Abbreviation rcase := (redp_case_c_sq Σ Γ _ _ _ _ _).
 Local Abbreviation rproj := (redp_proj_c_sq Σ Γ _ _ _).
 Local Abbreviation rapps := (redp_mkApps_sq Σ Γ _ _ _ _).
 Local Abbreviation rappf l := (@redp_mkApps_f_sq _ Σ Γ l _ _).
-Local Abbreviation sqp := (@sq_redp _ Σ Γ _ _).
 
 (** A block of a record type is not nested: a record has one constructor,
     so the tag of its blocks is 1 ([welltyped_proj_ctor]). This is what
@@ -90,18 +198,440 @@ rw Hi.2 Ec /ctor_tag /last_non_constant_constructor_tag /=.
 by case: Nat.eqb => /=; lia.
 Qed.
 
-(** [eval_ok] and the conclusions of [eval_sound_all] (Denote.v), by
-    mutual induction on the evaluation; forcing happens under a match or a
-    projection. *)
-(* INTERFACE: to prove *)
-(** [eval_ok_of_wt_all] for code run in an instance ([inst_env]). *)
+(** [eval_ok], by mutual induction on the evaluation, for code run in any
+    universe instance ([inst_env]); the motives are the hypotheses of
+    [Denote.eval_sound_gen], whose conclusions keep the subterms well
+    typed. Forcing happens under a match or a projection. *)
+Lemma eval_ok_of_wt_gen :
+  (forall ρ l v, eval ρ l v ->
+     forall ι t σ, otr t l -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) -> eval_ok ρ l v) /\
+  (forall ρ ls vs, eval_args ρ ls vs ->
+     forall ι ts σ m, margs Σ m ts ls -> inst_env Σ ρ σ ι ->
+     (ι = None \/ forallb (closedn #|σ|) ts) -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+     eval_args_ok ρ ls vs) /\
+  (forall f vs v, apply f vs v ->
+     (forall t ts D d, denote f t -> dargs Σ D vs ts ->
+        (forall i, D i -> vdead f i) -> (forall i, D i -> denote (Vint (tag_int 0)) d) ->
+        wt (mkApps t ts) -> apply_ok f vs v) /\
+     (forall n b u t, f = Vclos [] n b -> vs = [Vuinst u] -> lam_like Σ (n - 1) t ->
+        otr (mkApps (lift0 (n - 1) t) (rels (n - 1))) b -> closedn 0 t ->
+        wt (subst_instance (Instance.of_level_instance u) t) -> apply_ok f vs v)) /\
+  (forall v w, force (ccode Σ) v w ->
+     forall t, denote v t ->
+     (forall ci p brs, wt (tCase ci p t brs) -> force_ok (ccode Σ) v w) /\
+     (forall p, wt (tProj p t) -> force_ok (ccode Σ) v w)).
+Proof.
+  have [S1 [S2 [S3 S4]]] := eval_sound_gen Σ wfΣ Γ Hcc Hmk HPT.
+  apply: eval_apply_mut.
+  - (* Lrel *)
+    by move=> {}ρ n {}v Hn *; exact: ok_rel.
+  - (* Llam *)
+    by move=> *; exact: ok_lam.
+  - (* Lapp *)
+    move=> {}ρ f args vf vs {}v Hargs0 IHargs Hfv IHf Happ0 IHapp ι t σ Ht Hρ Hc0 Hwt0.
+    have [h [targs [m [Hs [Eh [Eargs HDm]]]]]] :
+      exists h targs m, sred Σ t (mkApps h targs) /\ otr h f /\ margs Σ m targs args /\
+        exists d, forall D : nat -> bool, (forall i, D i -> mask_keep m i = false) ->
+          (forall i, D i -> vdead vf i) /\ (forall i, D i -> denote (Vint (tag_int 0)) d).
+    { case/otr_Lapp_inv_gen: Ht => [[h [targs [Hs [_ [Eh Eargs]]]]]|
+        [kn [kn' [uc [m [lb [targs [Hs [Ef [Hk [Ec [_ Hm]]]]]]]]]]]].
+      + exists h, targs, []; do 3 (split; first by [|exact: margs_of_Forall2]).
+        by exists (tRel 0) => D HD; split => i /HD; rw mask_keep_nil.
+      + subst f; exists (tConst kn (Instance.of_level_instance uc)), targs, m; split => //.
+        split; first exact: (o_red _ _ _ _ Hk (o_const _ _ _)).
+        split => //.
+        case: Hmk => [Hnm|[d Hd]].
+        * have Em := Hnm _ _ _ Ec; subst m.
+          by exists (tRel 0) => D HD; split => i /HD; rw mask_keep_nil.
+        * exists d => D HD; split => i Hi; last exact: Hd.
+          exact: mask_vdead Hfv Ec (HD i Hi). }
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_mkApps subst_mkApps => Hwt.
+    have [Hwh Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+    have [Hch Hcargs] : (ι = None \/ closedn #|σ| h) /\ (ι = None \/ forallb (closedn #|σ|) targs).
+      by case: Hc => [->|]; [split; left|rw PCUICClosed.closedn_mkApps => /andP [? ?]; split; right].
+    rw -map_subst_inst in Hwargs.
+    have [ts' [D [Hargs [Hvs HD]]]] := S2 _ _ _ Hargs0 _ _ _ _ Eargs Hρ Hcargs Hwargs.
+    have [tf [Hf Hdf]] := S1 _ _ _ Hfv _ _ _ Eh Hρ Hch Hwh.
+    rw map_subst_inst in Hargs.
+    have Hred : ∥ Σ ;;; Γ |- mkApps (subst σ 0 (inst_term ι h)) (map (subst σ 0) (map (inst_term ι) targs))
+                  ⇝p* mkApps tf ts' ∥ by apply: rapps.
+    have [d HDd] := HDm.
+    have [HD1 HD2] := HDd D HD.
+    exact: ok_app (IHargs _ _ _ _ Eargs Hρ Hcargs Hwargs) (IHf _ _ _ Eh Hρ Hch Hwh)
+      (IHapp.1 _ _ _ _ Hdf Hvs HD1 HD2 (wtr Hwt Hred)).
+  - (* Lint *)
+    by move=> *; exact: ok_int.
+  - (* Lmakeblock *)
+    move=> {}ρ tag args vs _ IHargs ι t σ
+      /otr_Lmakeblock_inv [ind [c [u [pars [targs [mib [oib [cdecl [Hs [Hi [Hp [Ha [Hpos Eargs]]]]]]]]]]]]] Hρ Hc0 Hwt0.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_mkApps subst_mkApps !map_app.
+    have [u' ->] := inst_term_construct ι ind c u => Hwt.
+    have Hwargs : Forall wt (map (subst σ 0 ∘ inst_term ι) targs).
+      move: Hwt => /(welltyped_mkApps_inv _ wfΣ _ HPT) [_ /Forall_app [_]].
+      by rw map_subst_inst.
+    have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
+      by case: Hc => [->|]; [left|rw PCUICClosed.closedn_mkApps forallb_app => /andP [_ /andP [_ ?]]; right].
+    exact: ok_makeblock (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs).
+  - (* Lcase on a constant constructor *)
+    move=> {}ρ ci pt sc brs tag b {}v Hsc0 IHsc Hnth _ IHb ι t σ Ht Hρ Hc0 Hwt0.
+    have [p [c [tbrs [mib [oib [lbs [cs [bs [[Ebrs Ei Hnpar Elbs Ebr] [Ec Hcsc Hcb Hws Hwc]]]]]]]]]] :=
+      case_inv Σ wfΣ HPT Γ _ _ _ _ _ _ _ Ht Hc0 Hwt0; subst brs.
+    have [tc [Hcr Hdc]] := S1 _ _ _ Hsc0 _ _ _ Ec Hρ Hcsc Hws.
+    have [tb [Eb Hcbr Hwb]] :=
+      case_int_branch Σ wfΣ HPT Γ _ _ _ _ _ _ _ _ _ _ _ _ _ Ei Hnpar Elbs Ebr Hcb (Hwc _ Hcr) Hdc Hnth.
+    exact: ok_case_int (IHsc _ _ _ Ec Hρ Hcsc Hws) Hnth (IHb _ _ _ Eb Hρ Hcbr Hwb).
+  - (* Lcase on a block *)
+    move=> {}ρ ci pt sc brs tag vs ids b {}v Hsc0 IHsc Htag0 Hnth _ IHb ι t σ Ht Hρ Hc0 Hwt0.
+    have [p [c [tbrs [mib [oib [lbs [cs [bs [[Ebrs Ei Hnpar Elbs Ebr] [Ec Hcsc Hcb Hws Hwc]]]]]]]]]] :=
+      case_inv Σ wfΣ HPT Γ _ _ _ _ _ _ _ Ht Hc0 Hwt0; subst brs.
+    have [tc [Hcr Hdc]] := S1 _ _ _ Hsc0 _ _ _ Ec Hρ Hcsc Hws.
+    have [tb [ts [Eb Hvs Hok Hcbr Hwb]]] :=
+      case_block_branch Σ wfΣ HPT Γ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+        Ei Hnpar Elbs Ebr Hcb (Hwc _ Hcr) Hdc Htag0 Hnth.
+    have Hρ' : inst_env Σ (List.rev vs ++ ρ) (List.rev ts ++ σ) ι.
+      by apply: inst_env_app Hρ; apply: Forall2_rev.
+    exact: ok_case_block (IHsc _ _ _ Ec Hρ Hcsc Hws) Htag0 Hnth Hok (IHb _ _ _ Eb Hρ' Hcbr Hwb).
+  - (* Lcase on an accumulator *)
+    move=> {}ρ ci pt sc brs a args _ IHsc ι t σ Ht Hρ Hc0 Hwt0.
+    have [p [c [tbrs [mib [oib [lbs [cs [bs [_ [Ec Hcsc _ Hws _]]]]]]]]]] :=
+      case_inv Σ wfΣ HPT Γ _ _ _ _ _ _ _ Ht Hc0 Hwt0.
+    exact: ok_case_accu (IHsc _ _ _ Ec Hρ Hcsc Hws).
+  - (* Lsort *)
+    by move=> {}ρ s0 Hs *; exact: ok_sort.
+  - (* Lsort with the current instance *)
+    by move=> {}ρ s0 u0 Hi Hcl *; exact: ok_sort_inst.
+  - (* Lind *)
+    by move=> *; exact: ok_inductive.
+  - (* Lind with an instance *)
+    by move=> {}ρ ind u u' Hu Hi *; exact: ok_inductive_inst.
+  - (* Lprod: the codomain is a closure, the domain is evaluated *)
+    move=> {}ρ dom codom vd vc _ IHd Hcod _ ι t σ
+      /otr_Lprod_inv_body [na [A [B [ids [b [Hs [EA [Ec [Hn [HB Hb]]]]]]]]]] Hρ Hc0 Hwt0; subst codom.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_prod => Hwt.
+    have Hcod' := Hcod; inversion Hcod'; subst.
+    have HcA : ι = None \/ closedn #|σ| A by case: Hc => [->|/= /andP [? _]]; [left|right].
+    exact: ok_prod (IHd _ _ _ EA Hρ HcA (welltyped_prod_dom _ wfΣ _ HPT _ _ _ Hwt)) (ok_lam _ _ _).
+  - (* Llet: the definition is evaluated, then the body *)
+    move=> {}ρ na d b vd {}v Hd0 IHd _ IHb ι t σ
+      /otr_Llet_inv [t1 [a [u [Hs [Hsp [Ea Eb]]]]]] Hρ Hc0 Hwt0.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    have Hsp' := let_split_inst_term ι _ _ _ Hsp.
+    have Hwa : wt (subst σ 0 (inst_term ι a)) := let_split_wt Σ wfΣ Γ (MB := MB) HPT _ _ _ _ Hsp' Hwt.
+    have [Hca Hcu] : (ι = None \/ closedn #|σ| a) /\ (ι = None \/ closedn (S #|σ|) u).
+      by case: Hc => [->|/(let_split_closedn _ _ _ _ Hsp) [? ?]]; [split; left|split; right].
+    have [a' [Ha' Hda]] := S1 _ _ _ Hd0 _ _ _ Ea Hρ Hca Hwa.
+    have [_ Hwb] := let_split_sound Σ wfΣ Γ HPT _ _ _ _ _ Hsp' Hwt Ha'.
+    have Hρ' : inst_env Σ (vd :: ρ) (a' :: σ) ι.
+      exact: (inst_env_app _ [vd] [a'] _ _ _ (Forall2_cons _ _ Hda (Forall2_nil _)) Hρ).
+    exact: ok_let (IHd _ _ _ Ea Hρ Hca Hwa) (IHb _ _ _ Eb Hρ' Hcu Hwb).
+  - (* Lval *)
+    by move=> *; exact: ok_val.
+  - (* Lfix *)
+    by move=> *; exact: ok_fix.
+  - (* Lproj on a block *)
+    move=> {}ρ p c tag vs {}v Hc0' IHc Hnth ι t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hc0 Hwt0.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_proj => Hwt.
+    have Hws : wt (subst σ 0 (inst_term ι tc0)) := welltyped_proj_scrut _ wfΣ _ (MB := MB) HPT _ _ Hwt.
+    have [tc [Hc' Hdc]] := S1 _ _ _ Hc0' _ _ _ Ec Hρ Hc Hws.
+    have Hred : ∥ Σ ;;; Γ |- tProj p (subst σ 0 (inst_term ι tc0)) ⇝p* tProj p tc ∥ by apply: rproj.
+    exact: ok_proj (IHc _ _ _ Ec Hρ Hc Hws) (proj_tag_small _ _ _ _ (wtr Hwt Hred) Hdc) Hnth.
+  - (* Lproj on an accumulator *)
+    move=> {}ρ p c a args _ IHc ι t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hc0 Hwt0.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_proj => Hwt.
+    exact: ok_proj_accu (IHc _ _ _ Ec Hρ Hc (welltyped_proj_scrut _ wfΣ _ (MB := MB) HPT _ _ Hwt)).
+  - (* Lcofix *)
+    by move=> *; exact: ok_cofix.
+  - (* Lcase on a cofixpoint forced to a constant constructor *)
+    move=> {}ρ ci pt sc brs ρc defs i args tag b {}v Hsc0 IHsc Hf0 IHf Hnth _ IHb ι t σ Ht Hρ Hc0 Hwt0.
+    have [p [c [tbrs [mib [oib [lbs [cs [bs [[Ebrs Ei Hnpar Elbs Ebr] [Ec Hcsc Hcb Hws Hwc]]]]]]]]]] :=
+      case_inv Σ wfΣ HPT Γ _ _ _ _ _ _ _ Ht Hc0 Hwt0; subst brs.
+    have [tc0 [Hcr Hdc0]] := S1 _ _ _ Hsc0 _ _ _ Ec Hρ Hcsc Hws.
+    have Hwc0 := Hwc _ Hcr.
+    have [tc [Hfc Hdc]] := (S4 _ _ Hf0 _ Hdc0).1 _ _ _ Hwc0.
+    have Hwc' := wtr Hwc0 Hfc.
+    have [tb [Eb Hcbr Hwb]] :=
+      case_int_branch Σ wfΣ HPT Γ _ _ _ _ _ _ _ _ _ _ _ _ _ Ei Hnpar Elbs Ebr Hcb Hwc' Hdc Hnth.
+    exact: ok_case_cofix_int (IHsc _ _ _ Ec Hρ Hcsc Hws) ((IHf _ Hdc0).1 _ _ _ Hwc0) Hnth
+      (IHb _ _ _ Eb Hρ Hcbr Hwb).
+  - (* Lcase on a cofixpoint forced to a block *)
+    move=> {}ρ ci pt sc brs ρc defs i args tag vs ids b {}v Hsc0 IHsc Hf0 IHf Htag0 Hnth _ IHb
+      ι t σ Ht Hρ Hc0 Hwt0.
+    have [p [c [tbrs [mib [oib [lbs [cs [bs [[Ebrs Ei Hnpar Elbs Ebr] [Ec Hcsc Hcb Hws Hwc]]]]]]]]]] :=
+      case_inv Σ wfΣ HPT Γ _ _ _ _ _ _ _ Ht Hc0 Hwt0; subst brs.
+    have [tc0 [Hcr Hdc0]] := S1 _ _ _ Hsc0 _ _ _ Ec Hρ Hcsc Hws.
+    have Hwc0 := Hwc _ Hcr.
+    have [tc [Hfc Hdc]] := (S4 _ _ Hf0 _ Hdc0).1 _ _ _ Hwc0.
+    have Hwc' := wtr Hwc0 Hfc.
+    have [tb [ts [Eb Hvs Hok Hcbr Hwb]]] :=
+      case_block_branch Σ wfΣ HPT Γ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+        Ei Hnpar Elbs Ebr Hcb Hwc' Hdc Htag0 Hnth.
+    have Hρ' : inst_env Σ (List.rev vs ++ ρ) (List.rev ts ++ σ) ι.
+      by apply: inst_env_app Hρ; apply: Forall2_rev.
+    exact: ok_case_cofix_block (IHsc _ _ _ Ec Hρ Hcsc Hws) ((IHf _ Hdc0).1 _ _ _ Hwc0) Htag0 Hnth Hok
+      (IHb _ _ _ Eb Hρ' Hcbr Hwb).
+  - (* Lcase on a cofixpoint forced to an accumulator *)
+    move=> {}ρ ci pt sc brs ρc defs i args a aargs Hsc0 IHsc Hf0 IHf ι t σ Ht Hρ Hc0 Hwt0.
+    have [p [c [tbrs [mib [oib [lbs [cs [bs [_ [Ec Hcsc _ Hws Hwc]]]]]]]]]] :=
+      case_inv Σ wfΣ HPT Γ _ _ _ _ _ _ _ Ht Hc0 Hwt0.
+    have [tc0 [Hcr Hdc0]] := S1 _ _ _ Hsc0 _ _ _ Ec Hρ Hcsc Hws.
+    exact: ok_case_cofix_accu (IHsc _ _ _ Ec Hρ Hcsc Hws) ((IHf _ Hdc0).1 _ _ _ (Hwc _ Hcr)).
+  - (* Lproj on a cofixpoint forced to a block *)
+    move=> {}ρ p c ρc defs i args tag vs {}v Hc1 IHc Hf0 IHf Hnth ι t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hc0 Hwt0.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_proj => Hwt.
+    have Hws : wt (subst σ 0 (inst_term ι tc0)) := welltyped_proj_scrut _ wfΣ _ (MB := MB) HPT _ _ Hwt.
+    have [tc1 [Hr1 Hdc1]] := S1 _ _ _ Hc1 _ _ _ Ec Hρ Hc Hws.
+    have Hred1 : ∥ Σ ;;; Γ |- tProj p (subst σ 0 (inst_term ι tc0)) ⇝p* tProj p tc1 ∥ by apply: rproj.
+    have Hwc1 := wtr Hwt Hred1.
+    have [tc [Hfc Hdc]] := (S4 _ _ Hf0 _ Hdc1).2 _ Hwc1.
+    exact: ok_proj_cofix (IHc _ _ _ Ec Hρ Hc Hws) ((IHf _ Hdc1).2 _ Hwc1)
+      (proj_tag_small _ _ _ _ (wtr Hwc1 Hfc) Hdc) Hnth.
+  - (* Lproj on a cofixpoint forced to an accumulator *)
+    move=> {}ρ p c ρc defs i args a aargs Hc1 IHc Hf0 IHf ι t σ /otr_Lproj_inv [tc0 [Hs Ec]] Hρ Hc0 Hwt0.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_proj => Hwt.
+    have Hws : wt (subst σ 0 (inst_term ι tc0)) := welltyped_proj_scrut _ wfΣ _ (MB := MB) HPT _ _ Hwt.
+    have [tc1 [Hr1 Hdc1]] := S1 _ _ _ Hc1 _ _ _ Ec Hρ Hc Hws.
+    have Hred1 : ∥ Σ ;;; Γ |- tProj p (subst σ 0 (inst_term ι tc0)) ⇝p* tProj p tc1 ∥ by apply: rproj.
+    exact: ok_proj_cofix_accu (IHc _ _ _ Ec Hρ Hc Hws) ((IHf _ Hdc1).2 _ (wtr Hwt Hred1)).
+  - (* Lconst, defined: delta, then the evaluation of the body *)
+    move=> {}ρ kn mask b {}v Hkn _ IHb ι t σ /otr_Lconst_inv Hs Hρ Hc Hwt0.
+    have [_ [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc Hwt0.
+    move: Hwt; rw inst_term_const0 => Hwt.
+    have [decl [body [Hdecl [Hbody [Hu Hb]]]]] := Hcc.1 _ _ _ Hkn.
+    have Hδ : ∥ Σ ;;; Γ |- tConst kn [] ⇝p* body ∥.
+      have Hd : red1 Σ Γ (tConst kn []) (subst_instance [] body) by exact: (@red_delta _ _ _ _ _ Hdecl [] Hbody).
+      by apply: r1p; move: Hd; rw Hu.
+    have Hwb : wt (subst [] 0 (inst_term None body)).
+      by rw subst_empty; apply: wtr Hwt Hδ.
+    exact: ok_const Hkn (IHb None _ _ Hb (Forall2_nil _) (or_introl erefl) Hwb).
+  - (* Lconst, without compiled body *)
+    by move=> {}ρ kn Hkn *; exact: ok_const_accu.
+  - (* Lconst, polymorphic: the closure of the body applied to the instance *)
+    move=> {}ρ kn u mask b vf u' {}v Hne Hkn Hvf _ Hu0 _ IHapp ι t σ /otr_Lconst_inv Hs Hρ Hc Hwt0.
+    have [_ [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc Hwt0.
+    have Hu := Hu0.
+    move: Hu Hwt; rw (inst_env_cur _ _ _ _ Hρ) => Hu; rw (inst_term_const _ _ _ _ Hu) => Hwt.
+    have [decl [body [names [cstrs [Hdecl [Hbody [_ [_ Hb]]]]]]]] := Hcc.2 _ _ _ _ Hkn.
+    have Hδ : ∥ Σ ;;; Γ |- subst σ 0 (tConst kn (Instance.of_level_instance u')) ⇝p*
+                 subst_instance (Instance.of_level_instance u') body ∥.
+      by apply: r1p; exact: (@red_delta _ _ _ _ _ Hdecl _ Hbody).
+    have Hcb : closedn 0 body by exact: PCUICClosedTyp.declared_constant_closed_body wfΣ Hdecl Hbody.
+    have Hwb := wtr Hwt Hδ.
+    have Okvf : eval_ok [] (mkLlam [anonR] b) vf.
+      by case: (mkLlam1_cases b) (Hvf) => [[ids [b' [Eb ->]]]|->] Hvf'; inversion Hvf'; subst; exact: ok_lam.
+    apply: ok_const_inst Hne Hkn Okvf Hu0 _.
+    case: (mkLlam1_cases b) Hvf => [[ids [b' [Eb ->]]]|->] Hvf; inversion Hvf; subst.
+    + have [Hn E] := otr_Llam_inv _ _ _ _ Hb.
+      have Hl := otr_Llam_like _ _ _ _ Hb.
+      by apply: (IHapp.2 (S #|ids|) b' u' body) => //; rw /= Nat.sub_0_r.
+    + by apply: (IHapp.2 1 b u' body) => //=; [exact: ll_zero | rw lift0_p].
+  - (* Lconst with an instance, without compiled body *)
+    by move=> {}ρ kn u u' Hu Hkn Hi *; exact: ok_const_accu_inst.
+  - (* Luint *)
+    by move=> *; exact: ok_uint.
+  - (* Lprim on primitive integers *)
+    move=> {}ρ kn op args xs r _ IHargs Hev ι t σ
+      /otr_Lprim_inv [targs [Hs [Hop [Hlen Eargs]]]] Hρ Hc0 Hwt0.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_mkApps inst_term_const0 subst_mkApps -map_subst_inst => Hwt.
+    have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+    have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
+      by case: Hc => [->|]; [left|rw PCUICClosed.closedn_mkApps => /andP [_ ?]; right].
+    exact: ok_prim (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs) Hev.
+  - (* Lprim, fallback *)
+    move=> {}ρ kn op args vs _ IHargs Hni Hk ι t σ
+      /otr_Lprim_inv [targs [Hs [Hop [_ Eargs]]]] Hρ Hc0 Hwt0.
+    have [Hc [Hwt _]] := sred_inst_wt Σ wfΣ Γ HPT _ _ _ _ Hs Hc0 Hwt0.
+    move: Hwt; rw inst_term_mkApps inst_term_const0 subst_mkApps -map_subst_inst => Hwt.
+    have [_ Hwargs] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+    have Hcargs : ι = None \/ forallb (closedn #|σ|) targs.
+      by case: Hc => [->|]; [left|rw PCUICClosed.closedn_mkApps => /andP [_ ?]; right].
+    exact: ok_prim_accu (IHargs _ _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hcargs Hwargs) Hni Hk.
+  - (* no arguments *)
+    by move=> *; exact: ok_args_nil.
+  - (* arguments *)
+    move=> {}ρ l0 ls v0 vs He0 IHl _ IHls ι ts σ m [Hlen Hm] Hρ Hc Hwts.
+    case: ts Hlen Hm Hc Hwts => [//|t0 ts0] [Hlen] Hm Hc Hwts.
+    inversion Hwts as [| ? ? Hwt0 Hwts0]; subst.
+    have [Hc0 Hcs] : (ι = None \/ closedn #|σ| t0) /\ (ι = None \/ forallb (closedn #|σ|) ts0).
+      by case: Hc => [->|/= /andP [? ?]]; [split; left|split; right].
+    have Etl : forall i, mask_keep (tl m) i = mask_keep m (S i) by case: (m) => [|? ?] [|?].
+    have Hmt : margs Σ (tl m) ts0 ls.
+      by split => // i a l Ha Hl; rw Etl; exact: Hm (S i) a l Ha Hl.
+    apply: ok_args_cons; last exact: IHls _ _ _ _ Hmt Hρ Hcs Hwts0.
+    case: (Hm 0 t0 l0 erefl erefl) => [Et0|[_ El0]]; first exact: IHl _ _ _ Et0 Hρ Hc0 Hwt0.
+    by subst l0; inversion He0; exact: ok_int.
+  - (* exact application of a closure *)
+    move=> {}ρ n b vs {}v Hne Hlen Hev IHb; split; last first.
+      move=> n0 b0 u t0 [Eρ En Eb] Evs Hl Hb0 Hc Hw; subst ρ n0 b0 vs.
+      move: Hlen => /= Hn; subst n; rw /= lift0_p in Hb0.
+      have Hρ1 : inst_env Σ (List.rev [Vuinst u] ++ []) [] (Some u) by exists [].
+      exact: ok_apply_exact Hne erefl (IHb (Some u) t0 [] Hb0 Hρ1 (or_intror Hc) ltac:(by rw subst_empty)).
+    move=> t ts D d Hden Hvs HD Hd Hwt; subst n.
+    apply: ok_apply_exact Hne erefl _.
+    have [ι [σ0 [t0 [Hρ [Hn [Hl [Hb [Hc0 Et]]]]]]]] := denote_clos_inv _ _ _ _ _ Hden; subst t.
+    clear Hden; case: ι Hρ Hc0 Hwt => [u|] Hρ Hc0 Hwt.
+    + have Hvs' : Forall2 denote vs ts.
+        apply: dargs_nodead Hvs _ => i _; case ED: (D i) => //.
+        by move: (HD _ ED); rw /= (inst_env_cur _ _ _ _ Hρ) andbF.
+      have Hts : #|ts| = #|vs| by rw (Forall2_length Hvs').
+      have Hρ' : inst_env Σ (List.rev vs ++ ρ) (List.rev ts ++ σ0) (Some u).
+        by apply: inst_env_app Hρ; apply: Forall2_rev.
+      have Hc' : Some u = None \/ closedn #|List.rev ts ++ σ0| (mkApps (lift0 #|vs| t0) (rels #|vs|)).
+        right; case: Hc0 => [//|Hc0]; rw length_app List.length_rev Hts; exact: closedn_lift_rels.
+      have E := subst_saturate_inst (Some u) t0 ts σ0; rw Hts in E.
+      rw -E in Hwt.
+      exact: IHb _ _ _ Hb Hρ' Hc' Hwt.
+    + have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk _ _ _ _ _ _ _ _ _ d Hρ Hb erefl Hvs HD Hd.
+      change (inst_term None t0) with t0 in Hwt.
+      rw -EM in Hwt.
+      exact: IHb None _ _ HM Hρ' (or_introl erefl) Hwt.
+  - (* partial application of a closure *)
+    move=> {}ρ n b vs Hne Hlt; split; first by move=> *; exact: ok_apply_partial.
+    by move=> *; exact: ok_apply_partial.
+  - (* over-application of a closure *)
+    move=> {}ρ n b vs1 vs2 v1 {}v Hne1 Hlen Hne2 Hev1 IHb Happ0 IHapp; split; last first.
+      move=> n0 b0 u t0 _ /(f_equal (@length _)); rw length_app /=.
+      by case: vs1 vs2 Hne1 Hne2 {Hlen Hev1 IHb Happ0 IHapp} => [|? ?] [|? ?] //= _ _; lia.
+    move=> t ts D d Hden Hvs HD Hd.
+    have [ts1 [ts2 [Ets [Hvs1 Hvs2']]]] := dargs_app _ _ _ _ _ Hvs; subst ts => Hwt.
+    have Hvs2 : Forall2 denote vs2 ts2.
+      apply: dargs_nodead Hvs2' _ => i _; case ED: (D (#|vs1| + i)) => //.
+      by move: (HD _ ED) => /= /andP [/Nat.ltb_spec0]; lia.
+    have HD1 : forall i, D i -> vdead (Vclos ρ n b) i by [].
+    have [ι [σ0 [t0 [Hρ [Hn [Hl [Hb [Hc0 Et]]]]]]]] := denote_clos_inv _ _ _ _ _ Hden; subst t.
+    move: Hwt; rw mkApps_app => Hwt.
+    have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
+    have [Okb [t1 [Ht1 Hd1]]] : eval_ok (List.rev vs1 ++ ρ) b v1 /\ exists t1,
+        ∥ Σ ;;; Γ |- mkApps (subst σ0 0 (inst_term ι t0)) ts1 ⇝p* t1 ∥ /\ denote v1 t1.
+    { clear Hden; case: ι Hρ Hc0 Hwt Hwt1 => [u|] Hρ Hc0 Hwt Hwt1.
+      + have Hvs1' : Forall2 denote vs1 ts1.
+          apply: dargs_nodead Hvs1 _ => i _; case ED: (D i) => //.
+          by move: (HD _ ED); rw /= (inst_env_cur _ _ _ _ Hρ) andbF.
+        have Hts : #|ts1| = n by rw -(Forall2_length Hvs1').
+        have Hρ' : inst_env Σ (List.rev vs1 ++ ρ) (List.rev ts1 ++ σ0) (Some u).
+          by apply: inst_env_app Hρ; apply: Forall2_rev.
+        have Hc' : Some u = None \/ closedn #|List.rev ts1 ++ σ0| (mkApps (lift0 n t0) (rels n)).
+          right; case: Hc0 => [//|Hc0]; rw length_app List.length_rev Hts; exact: closedn_lift_rels.
+        have E := subst_saturate_inst (Some u) t0 ts1 σ0; rw Hts in E.
+        rw -E in Hwt1 *.
+        by split; [exact: IHb _ _ _ Hb Hρ' Hc' Hwt1 | exact: S1 _ _ _ Hev1 _ _ _ Hb Hρ' Hc' Hwt1].
+      + have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk _ _ _ _ _ _ _ _ _ d Hρ Hb Hlen Hvs1 HD1 Hd.
+        change (inst_term None t0) with t0 in Hwt1 |- *.
+        rw -EM in Hwt1 *.
+        split; first exact: IHb None _ _ HM Hρ' (or_introl erefl) Hwt1.
+        exact: S1 _ _ _ Hev1 None _ _ HM Hρ' (or_introl erefl) Hwt1. }
+    have Hred2 := rappf ts2 Ht1.
+    exact: ok_apply_over Hne1 Hlen Hne2 Okb (IHapp.1 _ _ (fun _ => false) d Hd1 (dargs_Forall2 _ _ _ Hvs2)
+      (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H)) (wtr Hwt Hred2)).
+  - (* application of an accumulator *)
+    move=> a args vs Hne; split; last by move=> ? ? ? ?; discriminate.
+    by move=> *; exact: ok_apply_accu.
+  - (* partial application of a fixpoint *)
+    move=> {}ρ defs i args vs d Hne Hd Hle; split; last by move=> ? ? ? ?; discriminate.
+    by move=> *; exact: ok_apply_fix_partial Hne Hd Hle.
+  - (* a fixpoint stuck on an accumulator *)
+    move=> {}ρ defs i args vs d a aargs Hne Hd Hnth; split; last by move=> ? ? ? ?; discriminate.
+    by move=> *; exact: ok_apply_fix_accu Hne Hd Hnth.
+  - (* unfolding of a fixpoint, with exactly as many arguments as its body *)
+    move=> {}ρ defs i args vs d ids b vr {}v Hne Hd Hbody Hnth Hctor Hlen Hev IHb;
+      split; last by move=> ? ? ? ?; discriminate.
+    move=> t ts D d0 Hden Hdv HD Hdd Hwt.
+    move: Hdv => /dargs_nodead Hvs.
+    have {}Hvs : Forall2 denote vs ts.
+      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
+    have [ι [σ' [t0 [ts' [Hr [Hσ' [Hc0 [Hl0 [Hb Hall]]]]]]]]] :=
+      fix_unfold_red_gen Σ wfΣ Γ HPT _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hwt Hd Hbody Hnth Hctor.
+    pose proof (welltyped_red _ wfΣ _ HPT _ _ Hwt Hr) as Hwt'.
+    have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall).
+    have Hρ' : inst_env Σ (List.rev (args ++ vs) ++ fix_env ρ defs) (List.rev ts' ++ σ') ι.
+      by apply: inst_env_app Hσ'; apply: Forall2_rev.
+    have Hc' : ι = None \/ closedn #|List.rev ts' ++ σ'| (mkApps (lift0 #|ids| t0) (rels #|ids|)).
+      case: Hc0 => [->|Hc0]; [by left|right]; rw length_app List.length_rev Hn'; exact: closedn_lift_rels.
+    rw -subst_saturate_inst Hn' in Hwt'.
+    exact: ok_apply_fix_exact Hne Hd Hbody Hnth Hctor Hlen (IHb _ _ _ Hb Hρ' Hc' Hwt').
+  - (* unfolding of a fixpoint, with fewer arguments than its body *)
+    move=> {}ρ defs i args vs d ids b vr Hne Hd Hbody Hnth Hctor Hlt; split; last by move=> ? ? ? ?; discriminate.
+    by move=> *; exact: ok_apply_fix_grab Hne Hd Hbody Hnth Hctor Hlt.
+  - (* unfolding of a fixpoint, with more arguments than its body *)
+    move=> {}ρ defs i args vs vs1 vs2 d ids b vr v1 {}v Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2
+      Hev1 IHb Happ0 IHapp; split; last by move=> ? ? ? ?; discriminate.
+    move=> t ts D d0 Hden Hdv HD Hdd Hwt.
+    move: Hdv => /dargs_nodead Hvs.
+    have {}Hvs : Forall2 denote vs ts.
+      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
+    have [ι [σ' [t0 [ts' [Hr [Hσ' [Hc0 [Hl0 [Hb Hall]]]]]]]]] :=
+      fix_unfold_red_gen Σ wfΣ Γ HPT _ _ _ _ _ _ _ _ _ _ _ Hden Hvs Hwt Hd Hbody Hnth Hctor.
+    pose proof (welltyped_red _ wfΣ _ HPT _ _ Hwt Hr) as Hwt'.
+    move: Hall; rw Heq => /Forall2_app_inv_l [ts1 [ts2 [Hvs1 [Hvs2 Ets]]]]; subst ts'.
+    have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
+    have Hρ' : inst_env Σ (List.rev vs1 ++ fix_env ρ defs) (List.rev ts1 ++ σ') ι.
+      by apply: inst_env_app Hσ'; apply: Forall2_rev.
+    have Hc' : ι = None \/ closedn #|List.rev ts1 ++ σ'| (mkApps (lift0 #|ids| t0) (rels #|ids|)).
+      case: Hc0 => [->|Hc0]; [by left|right].
+      rw length_app List.length_rev Hn' Hlen1; exact: closedn_lift_rels.
+    rw mkApps_app in Hwt'.
+    have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt'.
+    rw -subst_saturate_inst Hn' Hlen1 in Hwt1.
+    have [t1 [Ht1 Hd1]] := S1 _ _ _ Hev1 _ _ _ Hb Hρ' Hc' Hwt1.
+    rw -Hlen1 -Hn' subst_saturate_inst in Ht1.
+    have Hred2 := rappf ts2 Ht1.
+    exact: ok_apply_fix_over Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2 (IHb _ _ _ Hb Hρ' Hc' Hwt1)
+      (IHapp.1 _ _ (fun _ => false) d0 Hd1 (dargs_Forall2 _ _ _ Hvs2)
+        (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H)) (wtr Hwt' Hred2)).
+  - (* application of a cofixpoint: accumulation *)
+    move=> {}ρ defs i args vs ty0 bd0 ids0 b0 Hne Hd0 Hb0 Hle; split; last by move=> ? ? ? ?; discriminate.
+    by move=> *; exact: ok_apply_cofix Hne Hd0 Hb0 Hle.
+  - (* forcing a value that is not a cofixpoint *)
+    by move=> v Hv t Hd; split => *; exact: ok_force_done.
+  - (* forcing a cofixpoint *)
+    move=> {}ρ defs i args ty bd ids b {}v w Hd Hbody Hlen Hev IHb Hf0 IHf t Hden.
+    have [ι [mfix' [narg [σ' [t0 [ts' [Et [Hunf [Hσ' [Hc0 [Hb Hall]]]]]]]]]]] :=
+      cofix_unfold_gen Σ _ _ _ _ _ _ _ _ _ Hden Hd Hbody; subst t.
+    have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall).
+    have Hρ' : inst_env Σ (List.rev args ++ cofix_env ρ defs) (List.rev ts' ++ σ') ι.
+      by apply: inst_env_app Hσ'; apply: Forall2_rev.
+    have Hc' : ι = None \/ closedn #|List.rev ts' ++ σ'| (mkApps (lift0 #|ids| t0) (rels #|ids|)).
+      case: Hc0 => [->|Hc0]; [by left|right]; rw length_app List.length_rev Hn'; exact: closedn_lift_rels.
+    have E : subst (List.rev ts' ++ σ') 0 (inst_term ι (mkApps (lift0 #|ids| t0) (rels #|ids|))) =
+             mkApps (subst σ' 0 (inst_term ι t0)) ts' by rw -Hn' subst_saturate_inst.
+    split => [ci p brs Hwt|p Hwt].
+    + have Hstep : Σ ;;; Γ |- tCase ci p (mkApps (tCoFix mfix' i) ts') brs ⇝
+                     tCase ci p (mkApps (subst σ' 0 (inst_term ι t0)) ts') brs by exact: red_cofix_case Hunf.
+      have Hwt1 := wtr Hwt (r1p Hstep).
+      pose proof (welltyped_case_scrut _ wfΣ _ (MB := MB) HPT _ _ _ _ Hwt1) as Hws.
+      rw -E in Hws.
+      have [t1 [Ht1 Hd1]] := S1 _ _ _ Hev _ _ _ Hb Hρ' Hc' Hws.
+      rw E in Ht1.
+      exact: ok_force_cofix Hd Hbody Hlen (IHb _ _ _ Hb Hρ' Hc' Hws) ((IHf _ Hd1).1 _ _ _ (wtr Hwt1 (rcase Ht1))).
+    + have Hstep : Σ ;;; Γ |- tProj p (mkApps (tCoFix mfix' i) ts') ⇝
+                     tProj p (mkApps (subst σ' 0 (inst_term ι t0)) ts') by exact: red_cofix_proj Hunf.
+      have Hwt1 := wtr Hwt (r1p Hstep).
+      pose proof (welltyped_proj_scrut _ wfΣ _ (MB := MB) HPT _ _ Hwt1) as Hws.
+      rw -E in Hws.
+      have [t1 [Ht1 Hd1]] := S1 _ _ _ Hev _ _ _ Hb Hρ' Hc' Hws.
+      rw E in Ht1.
+      exact: ok_force_cofix Hd Hbody Hlen (IHb _ _ _ Hb Hρ' Hc' Hws) ((IHf _ Hd1).2 _ (wtr Hwt1 (rproj Ht1))).
+Qed.
+
+(** [eval_ok_of_wt_all] for code run in an instance ([inst_env]), closed
+    by its substitution there. *)
 Lemma eval_ok_of_wt_inst_all :
   (forall ρ l v, eval ρ l v ->
-     forall t σ ι, otr t l -> inst_env Σ ρ σ ι -> wt (subst σ 0 (inst_term ι t)) ->
+     forall t σ ι, otr t l -> inst_env Σ ρ σ ι -> (ι = None \/ closedn #|σ| t) ->
+     wt (subst σ 0 (inst_term ι t)) ->
      eval_ok ρ l v /\ exists t', ∥ Σ ;;; Γ |- subst σ 0 (inst_term ι t) ⇝p* t' ∥ /\ denote v t') /\
   (forall ρ ls vs, eval_args ρ ls vs ->
      forall ts σ ι m, margs Σ m ts ls ->
-     inst_env Σ ρ σ ι -> Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
+     inst_env Σ ρ σ ι -> (ι = None \/ forallb (closedn #|σ|) ts) ->
+     Forall wt (map (subst σ 0 ∘ inst_term ι) ts) ->
      eval_args_ok ρ ls vs /\
      exists ts' D, Forall2 (fun t t' => ∥ Σ ;;; Γ |- t ⇝p* t' ∥) (map (subst σ 0 ∘ inst_term ι) ts) ts' /\
                  dargs Σ D vs ts' /\ (forall i, D i -> mask_keep m i = false)) /\
@@ -117,7 +647,18 @@ Lemma eval_ok_of_wt_inst_all :
      (forall p, wt (tProj p t) ->
         force_ok (ccode Σ) v w /\
         exists t', ∥ Σ ;;; Γ |- tProj p t ⇝p* tProj p t' ∥ /\ denote w t')).
-Proof. Admitted.
+Proof.
+have [O1 [O2 [O3 O4]]] := eval_ok_of_wt_gen.
+have [S1 [S2 [S3 S4]]] := eval_sound_inst_all Σ wfΣ Γ Hcc Hmk HPT.
+split; first by move=> ρ l v He t σ ι Ht Hρ Hc Hwt; split; [exact: O1 _ _ _ He ι t σ Ht Hρ Hc Hwt
+  | exact: S1 _ _ _ He ι t σ Ht Hρ Hc Hwt].
+split; first by move=> ρ ls vs He ts σ ι m Hm Hρ Hc Hwt; split; [exact: O2 _ _ _ He ι ts σ m Hm Hρ Hc Hwt
+  | exact: S2 _ _ _ He ι ts σ m Hm Hρ Hc Hwt].
+split; first by move=> f vs v Ha t ts D d Hf Hvs HD Hd Hwt; split;
+  [exact: (O3 _ _ _ Ha).1 _ _ _ _ Hf Hvs HD Hd Hwt | exact: S3 _ _ _ Ha _ _ _ _ Hf Hvs HD Hd Hwt].
+move=> v w Hf t Hd; have [Oc Op] := O4 _ _ Hf _ Hd; have [Sc Sp] := S4 _ _ Hf _ Hd.
+by split => [ci p brs Hwt|p Hwt]; split; [exact: Oc _ _ _ Hwt|exact: Sc _ _ _ Hwt|exact: Op _ Hwt|exact: Sp _ Hwt].
+Qed.
 
 Lemma eval_ok_of_wt_all :
   (forall ρ l v, eval ρ l v ->
@@ -142,579 +683,10 @@ Lemma eval_ok_of_wt_all :
         force_ok (ccode Σ) v w /\
         exists t', ∥ Σ ;;; Γ |- tProj p t ⇝p* tProj p t' ∥ /\ denote w t')).
 Proof.
-  apply: eval_apply_mut.
-  - (* Lrel *)
-    move=> {}ρ n {}v Hn t σ E Hρ Hwt.
-    split; first exact: ok_rel.
-    exact: (sound _ _ _ (eval_rel _ _ _ Hn) _ _ E Hρ Hwt).
-  - (* Llam *)
-    move=> {}ρ ids b t σ E Hρ Hwt.
-    split; first exact: ok_lam.
-    exact: (sound _ _ _ (eval_lam _ _ _) _ _ E Hρ Hwt).
-  - (* Lapp *)
-    move=> {}ρ f args vf vs {}v _ IHargs Hfv IHf _ IHapp t σ Ht Hρ Hwt0.
-    have [h [targs [m [Hs [Eh [Eargs HDm]]]]]] :
-      exists h targs m, sred Σ t (mkApps h targs) /\ otr h f /\ margs Σ m targs args /\
-        exists d, forall D, (forall i, D i -> mask_keep m i = false) ->
-          (forall i, D i -> vdead vf i) /\ (forall i, D i -> denote (Vint (tag_int 0)) d).
-    { case/otr_Lapp_inv_gen: Ht => [[h [targs [Hs [_ [Eh Eargs]]]]]|
-        [kn [kn' [uc [m [lb [targs [Hs [Ef [Hk [Ec [_ Hm]]]]]]]]]]]].
-      + exists h, targs, []; do 3 (split; first by [|exact: margs_of_Forall2]).
-        by exists (tRel 0) => D HD; split => i /HD; rw mask_keep_nil.
-      + subst f; exists (tConst kn (Instance.of_level_instance uc)), targs, m; split => //.
-        split; first exact: (o_red _ _ _ _ Hk (o_const _ _ _)).
-        split => //.
-        case: Hmk => [Hnm|[d Hd]].
-        * have Em := Hnm _ _ _ Ec; subst m.
-          by exists (tRel 0) => D HD; split => i /HD; rw mask_keep_nil.
-        * exists d => D HD; split => i Hi; last exact: Hd.
-          exact: mask_vdead Hfv Ec (HD i Hi). }
-    have [Hwt Hr0] := sredp _ _ _ Hs Hwt0.
-    have [Hwh Hwargs] : wt (subst σ 0 h) /\ Forall wt (map (subst σ 0) targs).
-      by apply: (welltyped_mkApps_inv _ wfΣ _ HPT); rw -subst_mkApps.
-    have [Okargs [ts' [D [Hargs [Hvs HD]]]]] := IHargs _ _ _ Eargs Hρ Hwargs.
-    have [Okf [tf [Hf Hdf]]] := IHf _ _ Eh Hρ Hwh.
-    have Hred : ∥ Σ ;;; Γ |- subst σ 0 (mkApps h targs) ⇝p* mkApps tf ts' ∥.
-      by rw subst_mkApps; apply: rapps.
-    have [d HDd] := HDm; have [HD1 HD2] := HDd D HD.
-    have [Okapp [t' [Ht' Hd]]] := IHapp _ _ _ _ Hdf Hvs HD1 HD2 (wtr Hwt Hred).
-    split; first exact: ok_app Okargs Okf Okapp.
-    exists t'; split => //; apply: rtr Hr0 _.
-    exact: rtr Hred Ht'.
-  - (* Lint *)
-    move=> {}ρ tag t σ E Hρ Hwt.
-    split; first exact: ok_int.
-    exact: (sound _ _ _ (eval_int _ _) _ _ E Hρ Hwt).
-  - (* Lmakeblock *)
-    move=> {}ρ tag args vs Hev IHargs t σ E Hρ Hwt0.
-    move: (E) => /otr_Lmakeblock_inv
-      [ind [c [u [pars [targs [mib [oib [cdecl [Hs [Hi [Hp [Ha [Hpos Eargs]]]]]]]]]]]]].
-    have [Hwt _] := sredp _ _ _ Hs Hwt0.
-    have Hwargs : Forall wt (map (subst σ 0) targs).
-      move: Hwt; rw subst_mkApps map_app => /(welltyped_mkApps_inv _ wfΣ _ HPT) [_ /Forall_app []] //.
-    have [Okargs _] := IHargs _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hwargs.
-    split; first exact: ok_makeblock Okargs.
-    exact: (sound _ _ _ (eval_makeblock _ _ _ _ Hev) _ _ E Hρ Hwt0).
-  - (* Lcase on a constant constructor *)
-    move=> {}ρ ci pt sc brs tag b {}v _ IHsc Hnth _ IHb t σ
-      /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
-        [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0;
-      subst brs.
-    have [Hwt Hr0] := sredp _ _ _ Hs Hwt0.
-    have [Oksc [tc [Hc Hdc]]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
-    have Hred : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
-                  tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: rcase Hc.
-    have Hwc := wtr Hwt Hred.
-    have Hnth' := Hnth.
-    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
-      by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
-    pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
-    rw (ctor_info_int_tag _ _ _ _ _ _ _ Hi) in Hnth.
-    have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
-    move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
-    have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
-    move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
-    move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
-    move: Hlb; rw Hlb' => -[?]; subst lb'.
-    have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
-    rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
-    have [Okb [t' [Ht' Hd]]] := IHb _ _ Eb Hρ (wtr Hwc (r1p Hiota)).
-    split; first exact: ok_case_int Oksc Hnth' Okb.
-    exists t'; split => //; apply: rtr Hr0 _.
-    by apply: rtr Hred _; apply: rtr (r1p Hiota) Ht'.
-  - (* Lcase on a block *)
-    move=> {}ρ ci pt sc brs tag vs ids b {}v _ IHsc Htag0 Hnth _ IHb t σ
-      /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
-        [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0;
-      subst brs.
-    have [Hwt Hr0] := sredp _ _ _ Hs Hwt0.
-    have [Oksc [tc [Hc Hdc]]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
-    have Hred : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
-                  tCase ci (map_predicate_k id (subst σ) 0 p) tc (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: rcase Hc.
-    have Hwc := wtr Hwt Hred.
-    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
-      try by lia.
-    pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
-    have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
-    move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
-    have [br [lb [Hbr [Hlb [Hbs [Hass' Hlen]]]]]] :=
-      branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
-    have Hnth' := Hnth.
-    move: Hnth; rw /= Htag Hbs => -[Hids ?]; subst lb.
-    have Hok : #|ids| = #|vs|.
-      by rw -Hids List.length_rev length_map Hlen Ha.
-    move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
-    move: Hlb; rw Hlb' => -[?]; subst lb'.
-    have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ).
-      by apply: Forall2_app => //; apply: Forall2_rev.
-    have Hiota : Σ ;;; Γ |- tCase ci (map_predicate_k id (subst σ) 0 p) (mkApps (tConstruct (ci_ind ci) c' u) (pars ++ ts))
-                   (map_branches_k (subst σ) id 0 tbrs) ⇝ subst (List.rev ts ++ σ) 0 (bbody br).
-      apply: iota_subst => //; last by rw Hnpar.
-      by rw Hlen Ha (Forall2_length Hvs).
-    have [Okb [t' [Ht' Hd]]] := IHb _ _ Eb Hρ' (wtr Hwc (r1p Hiota)).
-    split; first exact: ok_case_block Oksc Htag0 Hnth' Hok Okb.
-    exists t'; split => //; apply: rtr Hr0 _.
-    by apply: rtr Hred _; apply: rtr (r1p Hiota) Ht'.
-  - (* Lcase on an accumulator *)
-    move=> {}ρ ci pt sc brs a args Hsc IHsc t σ E Hρ Hwt0.
-    move: (E) => /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
-        [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]].
-    have [Hwt _] := sredp _ _ _ Hs Hwt0.
-    have [Oksc _] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
-    split; first exact: ok_case_accu Oksc.
-    exact: (sound _ _ _ (eval_case_accu _ _ _ _ _ _ _ Hsc) _ _ E Hρ Hwt0).
-  - (* Lsort *)
-    move=> {}ρ s0 Hs t σ E Hρ Hwt.
-    split; first exact: ok_sort.
-    exact: (sound _ _ _ (eval_sort _ _ Hs) _ _ E Hρ Hwt).
-  - (* Lsort in an instance: not in a substitution *)
-    by move=> {}ρ s0 ι Hi _ t σ E /denote_cur_inst; rw Hi.
-  - (* Lind *)
-    move=> {}ρ ind t σ E Hρ Hwt.
-    split; first exact: ok_inductive.
-    exact: (sound _ _ _ (eval_inductive _ _) _ _ E Hρ Hwt).
-  - (* Lind with an instance *)
-    move=> {}ρ ind u u' Hu Hi t σ E Hρ Hwt.
-    split; first exact: ok_inductive_inst.
-    exact: (sound _ _ _ (eval_inductive_inst _ _ _ _ Hu Hi) _ _ E Hρ Hwt).
-  - (* Lprod: the codomain is a closure, the domain is evaluated *)
-    move=> {}ρ dom codom vd vc Hd IHd Hc _ t σ E Hρ Hwt0.
-    move: (E) => /otr_Lprod_inv_body [na [A [B [ids [b [Hs [EA [Ec [Hn [HB Hb]]]]]]]]]]; subst codom.
-    have [Hwt _] := sredp _ _ _ Hs Hwt0.
-    have Hc' := Hc; inversion Hc'; subst.
-    have [Okd _] := IHd _ _ EA Hρ (welltyped_prod_dom _ wfΣ _ HPT _ _ _ Hwt).
-    split; first exact: ok_prod Okd (ok_lam _ _ _).
-    exact: (sound _ _ _ (eval_prod _ _ _ _ _ Hd Hc) _ _ E Hρ Hwt0).
-  - (* Llet: the definition is evaluated, then the body *)
-    move=> {}ρ na d b vd {}v _ IHd _ IHb t σ
-      /otr_Llet_inv [t1 [a [u [Hs [Hsp [Ea Eb]]]]]] Hρ Hwt0.
-    have [Hwt Hr0] := sredp _ _ _ Hs Hwt0.
-    have Hwa : wt (subst σ 0 a) := let_split_wt Σ wfΣ Γ (MB := MB) HPT _ _ _ _ Hsp Hwt.
-    have [Okd [a' [Ha' Hda]]] := IHd _ _ Ea Hρ Hwa.
-    have [Hred Hwb] := let_split_sound Σ wfΣ Γ HPT _ _ _ _ _ Hsp Hwt Ha'.
-    have [Okb [t' [Ht' Hd]]] := IHb _ _ Eb (Forall2_cons _ _ Hda Hρ) Hwb.
-    split; first exact: ok_let Okd Okb.
-    exists t'; split => //; apply: rtr Hr0 _.
-    exact: rtr Hred Ht'.
-  - (* Lval *)
-    move=> {}ρ c t σ E Hρ Hwt.
-    split; first exact: ok_val.
-    exact: (sound _ _ _ (eval_val _ _) _ _ E Hρ Hwt).
-  - (* Lfix *)
-    move=> {}ρ init defs t σ E Hρ Hwt.
-    split; first exact: ok_fix.
-    exact: (sound _ _ _ (eval_fix _ _ _) _ _ E Hρ Hwt).
-  - (* Lproj on a block *)
-    move=> {}ρ p c tag vs {}v Hc IHc Hn t σ E Hρ Hwt.
-    have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
-    have [Hwt' _] := sredp _ _ _ Hs Hwt.
-    have [Okc [tc [Hr Hd]]] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt').
-    have Hred : ∥ Σ ;;; Γ |- tProj p (subst σ 0 tc0) ⇝p* tProj p tc ∥ by apply: rproj.
-    split; first exact: ok_proj Okc (proj_tag_small _ _ _ _ (wtr Hwt' Hred) Hd) Hn.
-    exact: (sound _ _ _ (eval_proj _ _ _ _ _ _ Hc Hn) _ _ E Hρ Hwt).
-  - (* Lproj on an accumulator *)
-    move=> {}ρ p c a args Hc IHc t σ E Hρ Hwt.
-    have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
-    have [Hwt' _] := sredp _ _ _ Hs Hwt.
-    have [Okc _] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt').
-    split; first exact: ok_proj_accu Okc.
-    exact: (sound _ _ _ (eval_proj_accu _ _ _ _ _ Hc) _ _ E Hρ Hwt).
-  - (* Lcofix *)
-    move=> {}ρ init defs t σ E Hρ Hwt.
-    split; first exact: ok_cofix.
-    exact: (sound _ _ _ (eval_cofix _ _ _) _ _ E Hρ Hwt).
-  - (* Lcase on a cofixpoint forced to a constant constructor *)
-    move=> {}ρ ci pt sc brs ρc defs i args tag b {}v _ IHsc _ IHf Hnth _ IHb t σ
-      /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
-        [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0;
-      subst brs.
-    have [Hwt Hr0] := sredp _ _ _ Hs Hwt0.
-    have [Oksc [tc0 [Hc0 Hdc0]]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
-    have Hred0 : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
-                  tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: rcase Hc0.
-    have [Okf [tc [Hfc Hdc]]] := (IHf _ Hdc0).1 _ _ _ (wtr Hwt Hred0).
-    have Hred := rtr Hred0 Hfc.
-    have Hwc := wtr Hwt Hred.
-    have Hnth' := Hnth.
-    inversion Hdc as [| ind c' u pars mib' oib' cdecl ? Hi Hp Ha | | | | | | | | | | | | |]; subst; last first.
-      by case: (welltyped_case_not_int _ wfΣ _ HPT _ _ _ _ Hwc).
-    pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
-    rw (ctor_info_int_tag _ _ _ _ _ _ _ Hi) in Hnth.
-    have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
-    move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
-    have [br [lb [Hbr [Hlb [Hcs Hctx]]]]] := branches_const _ _ _ _ _ _ _ Ebr Hcd Ha.
-    move: Hnth; rw /= Htag Hcs => -[?]; subst lb.
-    move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
-    move: Hlb; rw Hlb' => -[?]; subst lb'.
-    have Hiota := iota_subst Σ Γ ci (map_predicate_k id (subst σ) 0 p) c' u tbrs br pars [] σ Hbr.
-    rw Hctx app_nil_r /= in Hiota; have {}Hiota := Hiota erefl erefl ltac:(by rw Hnpar).
-    have [Okb [t' [Ht' Hd]]] := IHb _ _ Eb Hρ (wtr Hwc (r1p Hiota)).
-    split; first exact: ok_case_cofix_int Oksc Okf Hnth' Okb.
-    exists t'; split => //; apply: rtr Hr0 _.
-    by apply: rtr Hred _; apply: rtr (r1p Hiota) Ht'.
-  - (* Lcase on a cofixpoint forced to a block *)
-    move=> {}ρ ci pt sc brs ρc defs i args tag vs ids b {}v _ IHsc _ IHf Htag0 Hnth _ IHb t σ
-      /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
-        [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]] Hρ Hwt0;
-      subst brs.
-    have [Hwt Hr0] := sredp _ _ _ Hs Hwt0.
-    have [Oksc [tc0 [Hc0 Hdc0]]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
-    have Hred0 : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
-                  tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: rcase Hc0.
-    have [Okf [tc [Hfc Hdc]]] := (IHf _ Hdc0).1 _ _ _ (wtr Hwt Hred0).
-    have Hred := rtr Hred0 Hfc.
-    have Hwc := wtr Hwt Hred.
-    inversion Hdc as [| | ind c' u pars ? ts mib' oib' cdecl ? Hi Hp Ha Hpos Hvs | | | | | | | | | | | |]; subst;
-      try by lia.
-    pose proof (welltyped_case_ctor _ wfΣ _ HPT _ _ _ _ _ _ _ Hwc) as Hind; subst ind.
-    have [Ei' [Hcd Htag]] := ctor_info_inductive _ _ _ _ _ _ _ Hi.
-    move: Ei'; rw Ei => -[? ?]; subst mib' oib'.
-    have [br [lb [Hbr [Hlb [Hbs [Hass' Hlen]]]]]] :=
-      branches_block _ _ _ _ _ _ _ Ebr Hcd ltac:(rw Ha; lia).
-    have Hnth' := Hnth.
-    move: Hnth; rw /= Htag Hbs => -[Hids ?]; subst lb.
-    have Hok : #|ids| = #|vs|.
-      by rw -Hids List.length_rev length_map Hlen Ha.
-    move: Hlb; rw nth_error_map => Hlb.
-    have [lb' [Hlb' Eb]] := Forall2_nth_error_Some _ _ Elbs Hbr.
-    move: Hlb; rw Hlb' => -[?]; subst lb'.
-    have Hρ' : Forall2 denote (List.rev vs ++ ρ) (List.rev ts ++ σ).
-      by apply: Forall2_app => //; apply: Forall2_rev.
-    have Hiota : Σ ;;; Γ |- tCase ci (map_predicate_k id (subst σ) 0 p) (mkApps (tConstruct (ci_ind ci) c' u) (pars ++ ts))
-                   (map_branches_k (subst σ) id 0 tbrs) ⇝ subst (List.rev ts ++ σ) 0 (bbody br).
-      apply: iota_subst => //; last by rw Hnpar.
-      by rw Hlen Ha (Forall2_length Hvs).
-    have [Okb [t' [Ht' Hd]]] := IHb _ _ Eb Hρ' (wtr Hwc (r1p Hiota)).
-    split; first exact: ok_case_cofix_block Oksc Okf Htag0 Hnth' Hok Okb.
-    exists t'; split => //; apply: rtr Hr0 _.
-    by apply: rtr Hred _; apply: rtr (r1p Hiota) Ht'.
-  - (* Lcase on a cofixpoint forced to an accumulator *)
-    move=> {}ρ ci pt sc brs ρc defs i args a aargs Hsc IHsc Hf IHf t σ E Hρ Hwt0.
-    move: (E) => /otr_Lcase_inv [p [c [tbrs [mib [oib [lt [ns [lbs [cs [bs
-        [Hs [Ec [Ei [Hnpar [Hass [Elt [Hns [Ept [Elbs [Ebr Ebrs]]]]]]]]]]]]]]]]]]]].
-    have [Hwt Hr0] := sredp _ _ _ Hs Hwt0.
-    have [Oksc [tc0 [Hc0 Hdc0]]] := IHsc _ _ Ec Hρ (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt).
-    have Hred0 : ∥ Σ ;;; Γ |- subst σ 0 (tCase ci p c tbrs) ⇝p*
-                  tCase ci (map_predicate_k id (subst σ) 0 p) tc0 (map_branches_k (subst σ) id 0 tbrs) ∥.
-      exact: rcase Hc0.
-    have [Okf _] := (IHf _ Hdc0).1 _ _ _ (wtr Hwt Hred0).
-    split; first exact: ok_case_cofix_accu Oksc Okf.
-    exact: (sound _ _ _ (eval_case_cofix_accu _ _ _ _ _ _ _ _ _ _ _ Hsc Hf) _ _ E Hρ Hwt0).
-  - (* Lproj on a cofixpoint forced to a block *)
-    move=> {}ρ p c ρc defs i args tag vs {}v Hc IHc Hf IHf Hn t σ E Hρ Hwt0.
-    have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
-    have [Hwt _] := sredp _ _ _ Hs Hwt0.
-    have [Okc [tc1 [Hc1 Hdc1]]] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt).
-    have Hred1 : ∥ Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝p* tProj p tc1 ∥ by apply: rproj.
-    have [Okf [tc [Hfc Hdc]]] := (IHf _ Hdc1).2 _ (wtr Hwt Hred1).
-    have Hred := rtr Hred1 Hfc.
-    have Hwc := wtr Hwt Hred.
-    split; first exact: ok_proj_cofix Okc Okf (proj_tag_small _ _ _ _ Hwc Hdc) Hn.
-    exact: (sound _ _ _ (eval_proj_cofix _ _ _ _ _ _ _ _ _ _ Hc Hf Hn) _ _ E Hρ Hwt0).
-  - (* Lproj on a cofixpoint forced to an accumulator *)
-    move=> {}ρ p c ρc defs i args a aargs Hc IHc Hf IHf t σ E Hρ Hwt0.
-    have [tc0 [Hs Ec]] := otr_Lproj_inv _ _ _ _ E.
-    have [Hwt _] := sredp _ _ _ Hs Hwt0.
-    have [Okc [tc1 [Hc1 Hdc1]]] := IHc _ _ Ec Hρ (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt).
-    have Hred1 : ∥ Σ ;;; Γ |- subst σ 0 (tProj p tc0) ⇝p* tProj p tc1 ∥ by apply: rproj.
-    have [Okf _] := (IHf _ Hdc1).2 _ (wtr Hwt Hred1).
-    split; first exact: ok_proj_cofix_accu Okc Okf.
-    exact: (sound _ _ _ (eval_proj_cofix_accu _ _ _ _ _ _ _ _ _ Hc Hf) _ _ E Hρ Hwt0).
-  - (* Lconst, defined: delta, then the evaluation of the body *)
-    move=> {}ρ kn mask b {}v Hkn _ IHb t σ /otr_Lconst_inv Hs _ Hwt0.
-    have [Hwt Hr0] := sredp _ _ _ Hs Hwt0.
-    have [decl [body [Hdecl [Hbody [Hu Hb]]]]] := Hcc.1 _ _ _ Hkn.
-    have Hδ : ∥ Σ ;;; Γ |- tConst kn [] ⇝p* body ∥.
-      have Hd : red1 Σ Γ (tConst kn []) (subst_instance [] body) by exact: (@red_delta _ _ _ _ _ Hdecl [] Hbody).
-      by apply: r1p; move: Hd; rw Hu.
-    have Hwb : wt (subst [] 0 body).
-      by rw subst_empty; apply: wtr Hwt Hδ.
-    have [Okb [t' [Ht' Hd]]] := IHb _ _ Hb (Forall2_nil _) Hwb.
-    split; first exact: ok_const Hkn Okb.
-    exists t'; split => //; apply: rtr Hr0 _.
-    by apply: rtr Hδ _; rw subst_empty in Ht'.
-  - (* Lconst, without compiled body *)
-    move=> {}ρ kn Hkn t σ E Hρ Hwt.
-    split; first exact: ok_const_accu Hkn.
-    exact: (sound _ _ _ (eval_const_accu _ _ Hkn) _ _ E Hρ Hwt).
-  - (* Lconst, universe-polymorphic *)
-    move=> {}ρ kn u mask b vf u' {}v Hu Hkn Hb _ Hi Hap _ t σ E Hρ Hwt.
-    exact: (eval_ok_of_wt_inst_all.1 _ _ _ (eval_const_inst _ _ _ _ _ _ _ _ Hu Hkn Hb Hi Hap)
-      t σ None E Hρ Hwt).
-  - (* Lconst with an instance, without compiled body *)
-    move=> {}ρ kn u u' Hu Hkn Hi t σ E Hρ Hwt.
-    split; first exact: ok_const_accu_inst.
-    exact: (sound _ _ _ (eval_const_accu_inst _ _ _ _ Hu Hkn Hi) _ _ E Hρ Hwt).
-  - (* Luint *)
-    move=> {}ρ i t σ E Hρ Hwt.
-    split; first exact: ok_uint.
-    exact: (sound _ _ _ (eval_uint _ _) _ _ E Hρ Hwt).
-  - (* Lprim on primitive integers *)
-    move=> {}ρ kn op args xs r Hargs IHargs Hev t σ E Hρ Hwt0.
-    move: (E) => /otr_Lprim_inv [targs [Hs [Hop [_ Eargs]]]].
-    have [Hwt _] := sredp _ _ _ Hs Hwt0.
-    have [_ Hwargs] : wt (subst σ 0 (tConst kn [])) /\ Forall wt (map (subst σ 0) targs).
-      by apply: (welltyped_mkApps_inv _ wfΣ _ HPT); rw -subst_mkApps.
-    have [Okargs _] := IHargs _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hwargs.
-    split; first exact: ok_prim Okargs Hev.
-    exact: (sound _ _ _ (eval_prim _ _ _ _ _ _ Hargs Hev) _ _ E Hρ Hwt0).
-  - (* Lprim, fallback *)
-    move=> {}ρ kn op args vs Hargs IHargs Hni Hk t σ E Hρ Hwt0.
-    move: (E) => /otr_Lprim_inv [targs [Hs [Hop [_ Eargs]]]].
-    have [Hwt _] := sredp _ _ _ Hs Hwt0.
-    have [_ Hwargs] : wt (subst σ 0 (tConst kn [])) /\ Forall wt (map (subst σ 0) targs).
-      by apply: (welltyped_mkApps_inv _ wfΣ _ HPT); rw -subst_mkApps.
-    have [Okargs _] := IHargs _ _ [] (margs_of_Forall2 _ _ _ _ Eargs) Hρ Hwargs.
-    split; first exact: ok_prim_accu Okargs Hni Hk.
-    exact: (sound _ _ _ (eval_prim_accu _ _ _ _ _ Hargs Hni Hk) _ _ E Hρ Hwt0).
-  - (* no arguments *)
-    move=> {}ρ ts σ m [Hlen _] _ _; case: ts Hlen => // _.
-    split; first exact: ok_args_nil.
-    exists [], (fun _ => false); split; first by constructor.
-    by split; first exact: dargs_Forall2.
-  - (* arguments *)
-    move=> {}ρ l0 ls v0 vs He0 IHl _ IHls ts σ m [Hlen Hm] Hρ Hwts.
-    case: ts Hlen Hm Hwts => [//|t0 ts0] [Hlen] Hm Hwts.
-    inversion Hwts as [| ? ? Hwt0 Hwts0]; subst.
-    have Hm0 := Hm 0 t0 l0 erefl erefl.
-    have Etl : forall i, mask_keep (tl m) i = mask_keep m (S i) by case: (m) => [|? ?] [|?].
-    have Hmt : margs Σ (tl m) ts0 ls.
-      by split => // i a l Ha Hl; rw Etl; exact: Hm (S i) a l Ha Hl.
-    have [Okls [ts' [D [Hts' [[Hlen' Hds] HD]]]]] := IHls ts0 σ (tl m) Hmt Hρ Hwts0.
-    case: Hm0 => [Et0|[Hk0 El0]].
-    + have [Okl [t' [Ht' Hd]]] := IHl _ _ Et0 Hρ Hwt0.
-      split; first exact: ok_args_cons.
-      exists (t' :: ts'), (fun i => if i is S j then D j else false).
-      split; first by constructor.
-      split; last by case=> // j /HD; rw Etl.
-      split => /=; first by rw Hlen'.
-      by move=> [|i] v t /=; [move=> [<-] [<-]|exact: Hds].
-    + subst l0; split.
-        by apply: ok_args_cons Okls; inversion He0; exact: ok_int.
-      exists (subst σ 0 t0 :: ts'), (fun i => if i is S j then D j else true).
-      split; first by constructor => //; exact: rrefl.
-      split; last by case=> // j /HD; rw Etl.
-      split => /=; first by rw Hlen'.
-      move=> [|i] v t /=; last exact: Hds.
-      by move=> [<-] _; inversion He0.
-  - (* exact application of a closure *)
-    move=> {}ρ n b vs {}v Hne Hlen Hev IHb t ts D d Hden Hvs HD Hd Hwt.
-    case Hni: (cur_inst ρ) => [u0|].
-      exact: (eval_ok_of_wt_inst_all.2.2.1 _ _ _ (apply_exact _ _ _ _ _ Hne Hlen Hev)
-        _ _ _ _ Hden Hvs HD Hd Hwt).
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | | | | | | | | |]; subst;
-      try by rw cur_inst_snoc in Hni.
-    have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ _ _ _ d Hρ Hb erefl Hvs HD Hd.
-    rw -EM in Hwt *.
-    have [Okb Hres] := IHb _ _ HM Hρ' Hwt.
-    by split; first exact: ok_apply_exact.
-  - (* partial application of a closure *)
-    move=> {}ρ n b vs Hne Hlt t ts D d Hden Hvs HD Hd Hwt.
-    case Hni: (cur_inst ρ) => [u0|].
-      exact: (eval_ok_of_wt_inst_all.2.2.1 _ _ _ (apply_partial _ _ _ _ Hne Hlt)
-        _ _ _ _ Hden Hvs HD Hd Hwt).
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | | | | | | | | |]; subst;
-      try by rw cur_inst_snoc in Hni.
-    split; first exact: ok_apply_partial.
-    exists (mkApps (subst σ0 0 t0) ts); split; first exact: rrefl.
-    exact: clos_partial_junk Hρ Hl Hb Hlt Hvs HD Hd.
-  - (* over-application of a closure *)
-    move=> {}ρ n b vs1 vs2 v1 {}v Hne1 Hlen Hne2 Hev IHb Happ IHapp t ts D d Hden Hvs HD Hd.
-    case Hni: (cur_inst ρ) => [u0|].
-      exact: (eval_ok_of_wt_inst_all.2.2.1 _ _ _ (apply_over _ _ _ _ _ _ _ Hne1 Hlen Hne2 Hev Happ)
-        _ _ _ _ Hden Hvs HD Hd).
-    have [ts1 [ts2 [Ets [Hvs1 Hvs2']]]] := dargs_app _ _ _ _ _ Hvs; subst ts => Hwt.
-    have Hvs2 : Forall2 denote vs2 ts2.
-      apply: dargs_nodead Hvs2' _ => i _; case ED: (D (#|vs1| + i)) => //.
-      by move: (HD _ ED) => /= /andP [/Nat.ltb_spec0]; lia.
-    inversion Hden as [? σ0 t0 ? ? Hρ Hn Hl Hb | | | | | | | | | | | | | |]; subst;
-      try by rw cur_inst_snoc in Hni.
-    have [σ' [M [Hρ' [HM EM]]]] := clos_exact_junk Σ _ _ _ _ _ _ _ _ d Hρ Hb erefl Hvs1 HD Hd.
-    move: Hwt; rw mkApps_app => Hwt.
-    have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt.
-    rw -EM in Hwt1.
-    have [Okb [t1 [Ht1 Hd1]]] := IHb _ _ HM Hρ' Hwt1.
-    rw EM in Ht1.
-    have Hred2 := rappf ts2 Ht1.
-    have [Okapp [t' [Ht' Hd']]] := IHapp _ _ (fun _ => false) d Hd1 (dargs_Forall2 _ _ _ Hvs2)
-      (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
-      (wtr Hwt Hred2).
-    split; first exact: ok_apply_over Okb Okapp.
-    exists t'; split => //; exact: rtr Hred2 Ht'.
-  - (* application of an accumulator *)
-    move=> a args vs Hne t ts D d Hden /dargs_nodead Hvs HD _ _.
-    have {}Hvs : Forall2 denote vs ts.
-      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    split; first exact: ok_apply_accu.
-    inversion Hden as [| | | | ? ? h ts0 Ha Hts | | | | | | | | ? ? ? ts0 Hts | ? ? ? ts0 Hts
-                       | ? ? ? ts0 Hts]; subst;
-      (eexists; split; [exact: rrefl|]);
-      rw -mkApps_app; [apply: den_accu => // | apply: den_sort_inst | apply: den_ind_inst
-                       | apply: den_const_inst]; exact: Forall2_app.
-  - (* partial application of a fixpoint *)
-    move=> {}ρ defs i args vs d Hne Hd Hle t ts D d0 Hden /dargs_nodead Hvs HD _ _.
-    have {}Hvs : Forall2 denote vs ts.
-      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    split; first exact: ok_apply_fix_partial Hne Hd Hle.
-    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | ? u0 σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | |]; subst.
-    + exists (mkApps (mkApps (subst σ0 0 (tFix mfix i)) ts0) ts).
-      split; first exact: rrefl.
-      by rw -mkApps_app; apply: den_fix => //; apply: Forall2_app.
-    + exists (mkApps (mkApps (subst σ0 0 (subst_instance (Instance.of_level_instance u0) (tFix mfix i))) ts0) ts).
-      split; first exact: rrefl.
-      by rw -mkApps_app; apply: den_fix_inst => //; apply: Forall2_app.
-  - (* a fixpoint stuck on an accumulator *)
-    move=> {}ρ defs i args vs d a aargs Hne Hd Hnth t ts D d0 Hden Hvs0 HD HD0 Hwt.
-    case Hni: (cur_inst ρ) => [u0|].
-      exact: (eval_ok_of_wt_inst_all.2.2.1 _ _ _ (apply_fix_accu _ _ _ _ _ _ _ _ Hne Hd Hnth)
-        _ _ _ _ Hden Hvs0 HD HD0 Hwt).
-    move/dargs_nodead: Hvs0 => Hvs.
-    have {}Hvs : Forall2 denote vs ts.
-      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    split; first exact: ok_apply_fix_accu Hne Hd Hnth.
-    inversion Hden as [| | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | | | | |]; subst;
-      try by rw cur_inst_snoc in Hni.
-    have Hall := Forall2_app Hargs Hvs.
-    have [tacc [Htacc Hdacc]] := Forall2_nth_error_Some _ _ Hall Hnth.
-    exists (mkApps (mkApps (subst σ0 0 (tFix mfix i)) (firstn (lf_rarg d) (ts0 ++ ts) ++ [tacc]))
-              (skipn (S (lf_rarg d)) (ts0 ++ ts))).
-    split.
-      rw -!mkApps_app -app_assoc /= (firstn_skipn_middle _ _ Htacc).
-      exact: rrefl.
-    apply: den_accu; last exact: Forall2_skipn.
-    apply: da_fix Hdacc Hρ Hdefs (Forall2_firstn _ _ _ _ Hall) Hd _.
-    by apply: firstn_length_le; have := nth_error_Some_length Hnth; lia.
-  - (* unfolding of a fixpoint, with exactly as many arguments as its body *)
-    move=> {}ρ defs i args vs d ids b vr {}v Hne Hd Hbody Hnth Hctor Hlen Hev IHb t ts D d0 Hden
-      Hvs0 HD HD0 Hwt.
-    case Hni: (cur_inst ρ) => [u0|].
-      exact: (eval_ok_of_wt_inst_all.2.2.1 _ _ _
-        (apply_fix_exact _ _ _ _ _ _ _ _ _ _ Hne Hd Hbody Hnth Hctor Hlen Hev)
-        _ _ _ _ Hden Hvs0 HD HD0 Hwt).
-    move/dargs_nodead: Hvs0 => Hvs.
-    have {}Hvs : Forall2 denote vs ts.
-      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    have [σ' [t0 [ts' [Hr [Hσ' [Hl0 [Hb Hall]]]]]]] :=
-      fix_unfold_red Σ wfΣ Γ HPT _ _ _ _ _ _ _ _ _ _ _ Hni Hden Hvs Hwt Hd Hbody Hnth Hctor.
-    pose proof (welltyped_red _ wfΣ _ HPT _ _ Hwt Hr) as Hwt'.
-    have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall).
-    have Hρ' : Forall2 denote (List.rev (args ++ vs) ++ fix_env ρ defs) (List.rev ts' ++ σ').
-      by apply: Forall2_app => //; apply: Forall2_rev.
-    rw -subst_saturate_gen Hn' in Hwt'.
-    have [Okb [t' [Ht' Hd']]] := IHb _ _ Hb Hρ' Hwt'.
-    split; first exact: ok_apply_fix_exact Hne Hd Hbody Hnth Hctor Hlen Okb.
-    exists t'; split => //; apply: rtr (sqp Hr) _.
-    by rw -subst_saturate_gen Hn'.
-  - (* unfolding of a fixpoint, with fewer arguments than its body *)
-    move=> {}ρ defs i args vs d ids b vr Hne Hd Hbody Hnth Hctor Hlt t ts D d0 Hden
-      Hvs0 HD HD0 Hwt.
-    case Hni: (cur_inst ρ) => [u0|].
-      exact: (eval_ok_of_wt_inst_all.2.2.1 _ _ _
-        (apply_fix_grab _ _ _ _ _ _ _ _ _ Hne Hd Hbody Hnth Hctor Hlt)
-        _ _ _ _ Hden Hvs0 HD HD0 Hwt).
-    move/dargs_nodead: Hvs0 => Hvs.
-    have {}Hvs : Forall2 denote vs ts.
-      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    split; first exact: ok_apply_fix_grab Hne Hd Hbody Hnth Hctor Hlt.
-    have [σ' [t0 [ts' [Hr [Hσ' [Hl0 [Hb Hall]]]]]]] :=
-      fix_unfold_red Σ wfΣ Γ HPT _ _ _ _ _ _ _ _ _ _ _ Hni Hden Hvs Hwt Hd Hbody Hnth Hctor.
-    have Hn' : #|ts'| = #|args ++ vs| by rw (Forall2_length Hall).
-    exists (mkApps (subst σ' 0 t0) ts'); split; first exact: sqp Hr.
-    rw -subst_saturate_gen -Hn'; apply: den_clos.
-    + by apply: Forall2_app => //; apply: Forall2_rev.
-    + lia.
-    + exact: lam_like_rels.
-    + by rw mkApps_lift_rels_add //; lia.
-  - (* unfolding of a fixpoint, with more arguments than its body *)
-    move=> {}ρ defs i args vs vs1 vs2 d ids b vr v1 {}v Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2
-      Hev IHb Happ IHapp t ts D d0 Hden Hvs0 HD HD0 Hwt.
-    case Hni: (cur_inst ρ) => [u0|].
-      exact: (eval_ok_of_wt_inst_all.2.2.1 _ _ _
-        (apply_fix_over _ _ _ _ _ _ _ _ _ _ _ _ _ Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2 Hev Happ)
-        _ _ _ _ Hden Hvs0 HD HD0 Hwt).
-    move/dargs_nodead: Hvs0 => Hvs.
-    have {}Hvs : Forall2 denote vs ts.
-      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    have [σ' [t0 [ts' [Hr [Hσ' [Hl0 [Hb Hall]]]]]]] :=
-      fix_unfold_red Σ wfΣ Γ HPT _ _ _ _ _ _ _ _ _ _ _ Hni Hden Hvs Hwt Hd Hbody Hnth Hctor.
-    pose proof (welltyped_red _ wfΣ _ HPT _ _ Hwt Hr) as Hwt'.
-    move: Hall; rw Heq => /Forall2_app_inv_l [ts1 [ts2 [Hvs1 [Hvs2 Ets]]]]; subst ts'.
-    have Hn' : #|ts1| = #|vs1| by rw (Forall2_length Hvs1).
-    have Hρ' : Forall2 denote (List.rev vs1 ++ fix_env ρ defs) (List.rev ts1 ++ σ').
-      by apply: Forall2_app => //; apply: Forall2_rev.
-    rw mkApps_app in Hwt'.
-    have [Hwt1 _] := welltyped_mkApps_inv _ wfΣ _ HPT _ _ Hwt'.
-    rw -subst_saturate_gen Hn' Hlen1 in Hwt1.
-    have [Okb [t1 [Ht1 Hd1]]] := IHb _ _ Hb Hρ' Hwt1.
-    rw -Hlen1 -Hn' subst_saturate_gen in Ht1.
-    have Hred2 := rappf ts2 Ht1.
-    have [Okapp [t' [Ht' Hd']]] := IHapp _ _ (fun _ => false) d0 Hd1 (dargs_Forall2 _ _ _ Hvs2)
-      (fun _ H => ltac:(discriminate H)) (fun _ H => ltac:(discriminate H))
-      (wtr Hwt' Hred2).
-    split; first exact: ok_apply_fix_over Hne Hd Hbody Hnth Hctor Heq Hlen1 Hne2 Okb Okapp.
-    exists t'; split => //; apply: rtr (sqp Hr) _; rw mkApps_app.
-    exact: rtr Hred2 Ht'.
-  - (* application of a cofixpoint: accumulation *)
-    move=> {}ρ defs i args vs ty0 bd0 ids0 b0 Hne Hd0 Hb0 Hle t ts D d0 Hden /dargs_nodead Hvs HD _ _.
-    have {}Hvs : Forall2 denote vs ts.
-      by apply: Hvs => j _; case ED: (D j) => //; move: (HD _ ED).
-    split; first exact: ok_apply_cofix Hne Hd0 Hb0 Hle.
-    inversion Hden as [| | | | | | ? σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | | | | ? u0 σ0 mfix ? ? ? ts0 Hρ Hdefs Hargs | | |]; subst.
-    + exists (mkApps (mkApps (subst σ0 0 (tCoFix mfix i)) ts0) ts).
-      split; first exact: rrefl.
-      by rw -mkApps_app; apply: den_cofix => //; apply: Forall2_app.
-    + exists (mkApps (mkApps (subst σ0 0 (subst_instance (Instance.of_level_instance u0) (tCoFix mfix i))) ts0) ts).
-      split; first exact: rrefl.
-      by rw -mkApps_app; apply: den_cofix_inst => //; apply: Forall2_app.
-  - (* forcing a value that is not a cofixpoint *)
-    move=> v Hv t Hd; split => [ci p brs _|p _]; (split; first exact: ok_force_done);
-      exists t; split => //; exact: rrefl.
-  - (* forcing a cofixpoint *)
-    move=> {}ρ defs i args ty bd ids b {}v w Hd Hbody Hlen Hev IHb Hfo IHf t Hden.
-    case Hni: (cur_inst ρ) => [u0|].
-      exact: (eval_ok_of_wt_inst_all.2.2.2 _ _ (force_cofix _ _ _ _ _ _ _ _ _ _ Hd Hbody Hlen Hev Hfo)
-        _ Hden).
-    have [mfix' [narg [σ' [t0 [ts' [Et [Hunf [Hσ' [Hb Hall]]]]]]]]] :=
-      cofix_unfold Σ _ _ _ _ _ _ _ _ _ Hni Hden Hd Hbody; subst t.
-    have Hn' : #|ts'| = #|ids| by rw -(Forall2_length Hall).
-    have Hρ' : Forall2 denote (List.rev args ++ cofix_env ρ defs) (List.rev ts' ++ σ').
-      by apply: Forall2_app => //; apply: Forall2_rev.
-    have E : subst (List.rev ts' ++ σ') 0 (mkApps (lift0 #|ids| t0) (rels #|ids|)) =
-             mkApps (subst σ' 0 t0) ts' by rw -Hn' subst_saturate_gen.
-    split => [ci p brs Hwt|p Hwt].
-    + have Hstep : Σ ;;; Γ |- tCase ci p (mkApps (tCoFix mfix' i) ts') brs ⇝
-                     tCase ci p (mkApps (subst σ' 0 t0) ts') brs by exact: red_cofix_case Hunf.
-      have Hwt1 := wtr Hwt (r1p Hstep).
-      pose proof (welltyped_case_scrut _ wfΣ _ HPT _ _ _ _ Hwt1) as Hws.
-      rw -E in Hws.
-      have [Okb [t1 [Ht1 Hd1]]] := IHb _ _ Hb Hρ' Hws.
-      rw E in Ht1.
-      have Hred2 : ∥ Σ ;;; Γ |- tCase ci p (mkApps (subst σ' 0 t0) ts') brs ⇝p* tCase ci p t1 brs ∥.
-        exact: rcase Ht1.
-      have [Okf [t' [Ht' Hd']]] := (IHf _ Hd1).1 _ _ _ (wtr Hwt1 Hred2).
-      split; first exact: ok_force_cofix Hd Hbody Hlen Okb Okf.
-      exists t'; split => //.
-      by apply: rtr (r1p Hstep) _; apply: rtr Hred2 Ht'.
-    + have Hstep : Σ ;;; Γ |- tProj p (mkApps (tCoFix mfix' i) ts') ⇝
-                     tProj p (mkApps (subst σ' 0 t0) ts') by exact: red_cofix_proj Hunf.
-      have Hwt1 := wtr Hwt (r1p Hstep).
-      pose proof (welltyped_proj_scrut _ wfΣ _ HPT _ _ Hwt1) as Hws.
-      rw -E in Hws.
-      have [Okb [t1 [Ht1 Hd1]]] := IHb _ _ Hb Hρ' Hws.
-      rw E in Ht1.
-      have Hred2 : ∥ Σ ;;; Γ |- tProj p (mkApps (subst σ' 0 t0) ts') ⇝p* tProj p t1 ∥.
-        exact: rproj Ht1.
-      have [Okf [t' [Ht' Hd']]] := (IHf _ Hd1).2 _ (wtr Hwt1 Hred2).
-      split; first exact: ok_force_cofix Hd Hbody Hlen Okb Okf.
-      exists t'; split => //.
-      by apply: rtr (r1p Hstep) _; apply: rtr Hred2 Ht'.
+have [H1 [H2 H34]] := eval_ok_of_wt_inst_all.
+split; first by move=> ρ l v He t σ Ht Hρ; exact: H1 _ _ _ He t σ None Ht Hρ (or_introl erefl).
+split => //.
+by move=> ρ ls vs He ts σ m Hm Hρ; exact: H2 _ _ _ He ts σ None m Hm Hρ (or_introl erefl).
 Qed.
 
 Lemma eval_ok_of_wt ρ l v :
