@@ -180,14 +180,14 @@ code of the interpreter.
 
 <h2>How fast is it?</h2>
 <p class="headline">
-  The verified interpreter is 4% slower than Rocq's on the Four Color
+  The verified interpreter is 5% slower than Rocq's on the Four Color
   Theorem, and 2–7% slower on small programs.
 </p>
 
 <h3>The Four Color Theorem</h3>
-<div class="hbars" role="img" aria-label="CPU time to compile the Four Color Theorem: stock VM 31.8 minutes plus or minus 0.3, VMC 33.0 minutes plus or minus 0.3.">
-  <div class="hrow"><span class="hlabel">Rocq 9.3.1 stock VM (computed <code>goto</code>)</span><span class="htrack"><span class="hbar" style="width:88.4%;background:var(--s1)"></span><span class="hrange" style="left:87.9%;width:1.8%"></span></span><span class="hval">31.8 ± 0.3 min</span></div>
-  <div class="hrow"><span class="hlabel">Rocq VMC (this project)</span><span class="htrack"><span class="hbar" style="width:91.7%;background:var(--s3)"></span><span class="hrange" style="left:90.6%;width:1.7%"></span></span><span class="hval">33.0 ± 0.3 min</span></div>
+<div class="hbars" role="img" aria-label="CPU time to compile the Four Color Theorem: stock VM 30.6 minutes plus or minus 0.5, VMC 32.1 minutes plus or minus 0.5.">
+  <div class="hrow"><span class="hlabel">Rocq 9.3.1 stock VM (computed <code>goto</code>)</span><span class="htrack"><span class="hbar" style="width:85.0%;background:var(--s1)"></span><span class="hrange" style="left:84.6%;width:2.5%"></span></span><span class="hval">30.6 ± 0.5 min</span></div>
+  <div class="hrow"><span class="hlabel">Rocq VMC (this project)</span><span class="htrack"><span class="hbar" style="width:89.1%;background:var(--s3)"></span><span class="hrange" style="left:89.0%;width:2.6%"></span></span><span class="hval">32.1 ± 0.5 min</span></div>
 </div>
 <p class="muted">
   CPU time to compile the 119 files of the
@@ -197,7 +197,7 @@ code of the interpreter.
   fastest and the slowest run. The slowest run with Rocq's interpreter is
   faster than the fastest run with the verified one. 49 of the files check
   that configurations are reducible by running the virtual machine. They take
-  85% of the time; in the file we sampled, nearly all of it is spent inside
+  83% of the time; in the file we sampled, nearly all of it is spent inside
   the interpreter.
 </p>
 <p class="muted">
@@ -237,36 +237,30 @@ code of the interpreter.
   </table>
 </details>
 
-<h3>The verified compiler (optimization in progress)</h3>
+<h3>The verified compiler</h3>
 <p class="muted">
   Rocq can also be built with the verified bytecode compiler, extracted to
   OCaml, in place of its own. Both compilers produce the same code on all
   2376 files of Rocq's test-suite, so <code>vm_compute</code> runs as fast
-  as before. The verified compiler itself is still slower than Rocq's.
-  We are working on its speed.
+  as before. The verified compiler itself is slower than Rocq's.
 </p>
-<div class="hbars" role="img" aria-label="Time and memory to compile all the terms of Rocq's test-suite to bytecode, relative to Rocq's compiler. Time: 3.7 times with the code in a list, 2.8 times with the code in a write-once array. Memory: 1.9 GB for Rocq's compiler, 4.6 GB with a list, 4.1 GB with an array.">
+<div class="hbars" role="img" aria-label="Time and memory to compile all the terms of Rocq's test-suite to bytecode. The verified compiler takes 2.7 times the time of Rocq's compiler, and allocates 4.1 GB against 1.9 GB.">
   <div class="hrow"><span class="hlabel">Rocq's compiler, time</span><span class="htrack"><span class="hbar" style="width:25%;background:var(--s1)"></span></span><span class="hval">1×</span></div>
-  <div class="hrow"><span class="hlabel">Verified compiler, list, time</span><span class="htrack"><span class="hbar" style="width:92.5%;background:var(--s3)"></span></span><span class="hval">3.7×</span></div>
-  <div class="hrow"><span class="hlabel">Verified compiler, array, time</span><span class="htrack"><span class="hbar" style="width:70%;background:var(--s3)"></span></span><span class="hval">2.8×</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, time</span><span class="htrack"><span class="hbar" style="width:67.5%;background:var(--s3)"></span></span><span class="hval">2.7×</span></div>
   <div class="hrow"><span class="hlabel">Rocq's compiler, memory allocated</span><span class="htrack"><span class="hbar" style="width:37.6%;background:var(--s1)"></span></span><span class="hval">1.9 GB</span></div>
-  <div class="hrow"><span class="hlabel">Verified compiler, list, memory</span><span class="htrack"><span class="hbar" style="width:91.2%;background:var(--s3)"></span></span><span class="hval">4.6 GB (2.4×)</span></div>
-  <div class="hrow"><span class="hlabel">Verified compiler, array, memory</span><span class="htrack"><span class="hbar" style="width:82.6%;background:var(--s3)"></span></span><span class="hval">4.1 GB (2.2×)</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, memory allocated</span><span class="htrack"><span class="hbar" style="width:82.6%;background:var(--s3)"></span></span><span class="hval">4.1 GB (2.2×)</span></div>
 </div>
 <p class="muted">
   CPU time and memory allocated by the bytecode compiler alone, over the
-  41,284 terms of Rocq's test-suite that both compilers compile, relative to
-  Rocq's compiler. Lower is better. Median of 3 runs. These numbers are
-  provisional: the machine was busy, and we will measure again. Two files
-  take about 90% of the time and give all the gain; on the others the
-  verified compiler takes 1.75 times the time of Rocq's with the list, and
-  1.9 times with the array.
+  41,319 terms of Rocq's test-suite that both compilers compile, relative to
+  Rocq's compiler. Lower is better. Median of 3 runs. Two files take nearly
+  90% of the time. On the other files, where the terms are small, the
+  verified compiler takes 1.9 times the time of Rocq's.
 </p>
 <p>
-  <strong>A functional program that writes in place.</strong> The first
-  versions built the code as a list and reversed it at the end, because a
-  functional program cannot write in a buffer. The compiler now writes the
-  code in an array, from the first cell to the last, and each cell once. It
+  <strong>A functional program that writes in place.</strong> The emitter
+  of the compiler, which turns the instructions into machine words, writes
+  the code in an array, from the first cell to the last, and each cell once. It
   does so through a small interface, a monad, that never gives the array to
   the program. So no program can use an old version of the array, and
   the extraction can replace it by an OCaml array that is changed in place. In
@@ -286,9 +280,7 @@ code of the interpreter.
   <code>true</code> after a long computation, there is no difference: the
   time is in the interpreter. On larger terms, where comparing the two
   values is the work, the verified test takes about 1.3 times as long as
-  Rocq's, with the same peak memory. It used to be between 4 and 5 times
-  slower: most of the difference came from how OCaml compiled the
-  extracted code, and from reading the fields of a block as a list.
+  Rocq's, with the same peak memory.
 </p>
 
 <h2 id="gaps">Gaps</h2>
@@ -399,10 +391,10 @@ const series = [
   { key: "verified", name: "Rocq VMC (this project)", color: "var(--s3)" },
 ];
 const data = [
-  { w: "binary",     stock: 0.975, verified: 1.014 },
-  { w: "church",     stock: 0.721, verified: 0.769 },
-  { w: "list_sort",  stock: 1.559, verified: 1.654 },
-  { w: "open_terms", stock: 0.843, verified: 0.860 },
+  { w: "binary",     stock: 0.862, verified: 0.900 },
+  { w: "church",     stock: 0.681, verified: 0.727 },
+  { w: "list_sort",  stock: 1.449, verified: 1.519 },
+  { w: "open_terms", stock: 0.724, verified: 0.735 },
 ];
 
 // Table view.

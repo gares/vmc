@@ -340,18 +340,16 @@ mutable OCaml array ([tools/writeonce](../writeonce/README.md)).
 
 The numbers of this section compare the two emitters in the same Rocq build
 (`VMC_EMITTER=list` or `array`), over the whole test-suite in `check` mode with
-the `int` extraction. Each cell is the median of 3 runs. In two of them the two
-emitters ran side by side; in the other they overlapped only in part. **They are
-provisional**: other work ran on the machine, the time of the same compiler
-varied by up to a factor of 2 between runs, and all the benchmarks will be
-done again. Compare the ratios to Rocq's compiler, measured in the same
-processes. The allocated memory does not vary.
+the `int` extraction, on an idle machine. The runs of the two emitters
+alternate. Each cell is the median of 3 runs (the range in parentheses). The
+ratios are to Rocq's compiler, measured in the same processes. The allocated
+memory does not vary.
 
 | Time, ratio to Rocq's compiler | list | array |
 |---|---|---|
-| whole test-suite (2376 files) | 3.7x (3.7–3.9) | **2.8x** (2.5–2.9) |
-| the two files `cbn2.v` | 4.1x (4.1–4.3) | **3.0x** (2.6–3.1) |
-| all the other files | 1.75x (1.7–1.8) | 1.9x (1.85–2.0) |
+| whole test-suite (2376 files) | 3.5x (3.46–3.50) | **2.7x** (2.51–2.68) |
+| the two files `cbn2.v` | 3.9x (3.87–3.95) | **2.8x** (2.64–2.85) |
+| all the other files | 1.65x (1.64–1.75) | 1.9x (1.89–1.90) |
 
 | Allocated memory | Rocq's compiler | list | array |
 |---|---|---|---|
@@ -359,24 +357,27 @@ processes. The allocated memory does not vary.
 | the two files `cbn2.v` | 1.57 GB | 4.04 GB (2.6x) | 3.64 GB (2.3x) |
 | all the other files | 0.31 GB | 0.52 GB (1.7x) | 0.49 GB (1.6x) |
 
-- **The two files `cbn2.v` are about 90% of the time of the extracted compiler
-  on the test-suite**, so they decide the total. The gain is there.
-- **On the other files the array is not faster, and may be slightly slower.**
-  Their terms are small. For each term the array emitter estimates the size,
+With the array emitter, the extracted compiler takes 4.5 s on the whole
+test-suite, and Rocq's compiler 1.7 s.
+
+- **The two files `cbn2.v` are nearly 90% of the time of the extracted
+  compiler on the test-suite**, so they decide the total. The gain is there.
+- **On the other files the array is slightly slower than the list.** Their
+  terms are small. For each term the array emitter estimates the size,
   allocates the array and copies it.
-- `success/cbn2.v` alone, 3 runs of each emitter in alternation on one core:
-  3.4 s against 2.5 s in total (3.9x and 2.5x Rocq's compiler). The emitter
-  goes from 2.1 s to 1.7 s, the conversion of the words to bytes from 0.10 s to
-  0.02 s, and `Bytegen.compile`, whose code is the same, from 0.77 s to 0.38 s.
-  A likely reason for the last one is that the garbage collector has fewer
-  live lists to copy; we did not check it.
+- `success/cbn2.v` and `output/cbn2.v` alone, 3 runs of each emitter on one
+  core: the extracted compiler takes 2.0 s with the list and 1.6 s with the
+  array, against 0.61–0.67 s for Rocq's compiler (3.2x and 2.4x). It allocates
+  2.0 GB and 1.8 GB, against 0.78 GB (2.6x and 2.3x).
 
 All 2376 files pass in `check` mode with both emitters, with the same results as
 stock Rocq (the same four output differences in paths and times). The extracted
-compiler compiles 41,284 terms and Rocq's compiler 1995.
+compiler compiles 41,319 terms and Rocq's compiler 1995.
 
 With unary numbers (`extracted-nat`), 2374 files pass; the two files `cbn2.v` do
-not finish within the time limit, as before. The estimate of the size is
+not finish within the time limit, as before. On the other files the
+extracted compiler takes 24.8 s against 0.25 s for Rocq's compiler (99x), and
+allocates 54.5 GB (174x). The estimate of the size is
 computed in `Z`: with a unary number its conversion overflowed the stack on
 these two files.
 

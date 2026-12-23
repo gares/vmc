@@ -11,7 +11,10 @@ measured earlier, at 9.3.0 and with 72 verified handlers; they are kept, marked
 **In short:** compiled into the interpreter as one unit, with the machine
 registers kept in CPU registers as upstream does, the verified handlers run at
 the speed of upstream's own handlers under the same `switch` dispatch:
-0.97–1.01× at 9.3.1 with 81 verified handlers (0.96–1.03× at 9.3.0).
+0.97–1.01× at 9.3.1 with 81 verified handlers (0.96–1.03× at 9.3.0), and
+1.00–1.02× with the operations on primitive integers verified too, except on
+the workload of primitive integers, where it takes 1.07× the time of
+`switch` (see the results of 2026-12-23).
 What remains against stock Rocq is the dispatch technique. Stock uses threaded
 code (computed `goto`), and the verified code cannot. That costs 3–26%,
 depending on the workload.
@@ -88,6 +91,67 @@ the repository: `../vmc-build-931/` (9.3.1, `VMBUILD`'s default) and
 ## Results
 
 Seconds. Ratios are against `switch`, which uses the same dispatch.
+
+At 9.3.1, with the primitive integers verified (2026-12-23, idle machine;
+`vmc` is `hybrid-regs` with the extracted compiler and conversion test):
+
+| Workload | stock | switch | hybrid-regs | vmc | hybrid-regs vs stock | switch vs stock |
+|---|---|---|---|---|---|---|
+| binary | 0.86 | 0.89 | 0.90 (1.01×) | 0.91 (1.02×) | 1.04× | 1.04× |
+| church | 0.68 | 0.72 | 0.73 (1.01×) | 0.73 (1.01×) | 1.07× | 1.06× |
+| int63 | 0.38 | 0.48 | 0.51 (1.07×) | 0.50 (1.05×) | 1.34× | 1.26× |
+| list_sort | 1.45 | 1.52 | 1.52 (1.00×) | 1.52 (1.00×) | 1.05× | 1.05× |
+| nat_fib | 0.79 | 0.87 | 0.87 (1.00×) | 0.87 (1.00×) | 1.10× | 1.10× |
+| open_terms | 0.72 | 0.72 | 0.74 (1.02×) | 0.73 (1.01×) | 1.02× | 1.00× |
+
+(`RUNS=7 scripts/vmbench.sh switch hybrid-regs vmc`, medians of 7 runs.)
+
+All workloads but `int63` run at the speed of `switch`, as before. On
+`int63`, which the verified handlers of the thirty operations on primitive
+integers now run, `hybrid-regs` takes 1.07× the time of `switch`.
+
+It took 1.22× in a first run (0.57 s). The cause was in the C rewrites
+that avoid undefined behaviour (c/DISCREPANCIES.md, rows 223 and 224):
+`rocq_u64_of_value`, which converts a `value` to `uint64_t`, is a function,
+and GCC did not inline it (72 calls in `rocq_interprete`). The hybrid
+builds declare every function of the verified files `static inline
+__attribute__((always_inline))`, but `tools/vmbuild/gen_hybrid.py` found
+the functions with a pattern that knew only the return types `void`,
+`value` and `int`, so this one was left out. The pattern now knows
+`uint64_t`, and the script stops on a definition whose return type it does
+not know. The code is the same; only where the compiler puts it changes.
+The integer operations were written on a machine with Apple silicon. Its
+compiler, Apple clang, probably inlined the function by itself, since the
+results held there.
+
+**x86 and ARM, GCC and Clang.** The numbers of this file are measured on
+Intel processors with GCC (this run: an Intel Core Ultra 7 255HX, GCC 15.2).
+The authors also ran the benchmarks on Apple silicon with Apple clang, and
+the results hold there too (those numbers are not recorded here). The two
+compilers do not inline the same functions, and this matters for the cost of
+the verified code: what the C rewrites add (a conversion written as a
+function, a test that is always true) costs nothing when the compiler
+inlines and folds it, and a call in every handler when it does not, as GCC
+did above for the primitive integers before the fix. A result on one compiler is not a
+result on the other.
+
+The Four Color Theorem on the same day (`RUNS=3 JOBS=8
+scripts/vmbench-fourcolor.sh stock switch hybrid-regs`, CPU seconds, median
+of 3 runs):
+
+| Build | All files | The 49 `job*.v` files |
+|---|---|---|
+| stock | 1835.8 s | 1530.4 s |
+| switch | 1966.7 s (1.07×) | 1650.9 s (1.08×) |
+| hybrid-regs | 1924.8 s (1.05×) | 1632.4 s (1.07×) |
+
+All runs: stock 1881.3, 1835.8, 1826.7 (`job*.v`: 1569.9, 1528.1, 1530.4);
+switch 1994.5, 1966.7, 1931.4 (1683.5, 1650.9, 1639.5); hybrid-regs 1979.6,
+1924.8, 1922.4 (1671.8, 1624.7, 1632.4). The `vmc` build cannot compile it
+against the MathComp of the opam switch: its own Corelib has another digest
+("inconsistent assumptions over library Corelib.Init.Prelude").
+This run used `hybrid-regs` before the fix of the inlining of
+`rocq_u64_of_value`, which matters only for the primitive integers.
 
 At 9.3.1, 81 verified handlers (MAKEACCU included; 2026-12-14):
 
