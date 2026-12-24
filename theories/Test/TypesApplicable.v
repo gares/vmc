@@ -113,8 +113,8 @@ Definition tab : ctab := Eval vm_compute in ctab_of Σ.
 Definition cs : list kername := Eval vm_compute in List.map fst tab.
 Definition ids : list inductive := [nat_ind].
 Definition ss : list sort := [set_s; u_s].
-Definition ge0 : glob_env := genv cs ids ss M Σ.
-Definition D : odec := dec cs ids ss.
+Definition ge0 : glob_env := genv cs ids ss [] M Σ.
+Definition D : odec := dec cs ids ss [].
 
 Definition fuel : nat := 1000.
 Definition get {A} (d : A) (o : option A) : A := match o with Some a => a | None => d end.
@@ -182,7 +182,7 @@ Qed.
 (** The VM ran on both types and returned two products, blocks of tag 0. *)
 Lemma ran1 : vm_ran Σ ge1 D Γ t1 R1 mem1.2 fin1 (Model.st_accu fin1).
 Proof.
-refine (vm_ran_exec_open cs ids ss M Σ ge1 P1 Γ t1 lam1 tab vals1 200 fuel M env1 mem1.1 mem1.2 fin1
+refine (vm_ran_exec_open cs ids ss [] M Σ ge1 P1 Γ t1 lam1 tab vals1 200 fuel M env1 mem1.1 mem1.2 fin1
   eq_refl _ tab_ok _ link1 fv1 load1 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
@@ -192,7 +192,7 @@ Qed.
 
 Lemma ran2 : vm_ran Σ ge2 D Γ t2 R2 mem2.2 fin2 (Model.st_accu fin2).
 Proof.
-refine (vm_ran_exec_open cs ids ss M Σ ge2 P2 Γ t2 lam2 tab vals2 200 fuel M env2 mem2.1 mem2.2 fin2
+refine (vm_ran_exec_open cs ids ss [] M Σ ge2 P2 Γ t2 lam2 tab vals2 200 fuel M env2 mem2.1 mem2.2 fin2
   eq_refl _ tab_ok _ link2 fv2 load2 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).

@@ -7,9 +7,8 @@
     from two computations of Refine/Load.v: [load_check] (the code, the
     global data and the environment) and [run_check] (the run of the
     abstract machine). The other fields of [vm_ran] are its hypotheses.
-    The run computed is one of the machine with the cofixpoint handlers
-    ([ModelCofix.vm_step_co]); it is one of the machine with the integer
-    handlers too ([ModelInt63.rtc_vm_step_co_pi]).
+    The run computed is one of the machine with the cofixpoint, integer
+    and instance handlers ([ModelInt63.vm_step_pi]).
 
     The state [σ0] and the roots [gdp] of the global data are those that
     [Load.load_mem] computes. *)
@@ -64,7 +63,7 @@ Theorem vm_ran_load Γ t lam ak acc fw stop popstop envv N fuel s' gdp σ0
 Proof.
 have [σ1 [r [m' [[Hs [Hg HN]] [Hst [Hfin H]]]]]] := Load.load_mem_run _ _ _ fw N _ _ _ _ _ Hload Hrun Hmem.
 exists σ1, r, m'; split; last by [].
-split => //; last exact: ModelInt63.rtc_vm_step_co_pi.
+split => //.
 exists nil, (Values.Vint 0), envv, 0, snap0.
 by split; last (split; first exact: store_invW_snap0).
 Qed.
