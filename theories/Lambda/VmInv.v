@@ -552,6 +552,18 @@ End Counterexample.
 Definition noncumul_inds : Prop :=
   forall ind mdecl idecl, declared_inductive Σ.1 ind mdecl idecl -> ind_variance mdecl = None.
 
+(** The variance of a non-cumulative inductive type is [AllEqual]. *)
+Lemma cumul_Ind_univ_noncumul (Hnc : noncumul_inds) pb i n u u' :
+  cumul_Ind_univ Σ pb i n u u' -> cmp_universe_instance (compare_universe Σ Conv) u u'.
+Proof.
+rw /cumul_Ind_univ /cmp_global_instance_gen /global_variance_gen.
+case E: lookup_inductive_gen => [[mdecl idecl]|] //.
+have Hd : declared_inductive Σ.1 i mdecl idecl
+  by exact: declared_inductive_from_gen (lookup_inductive_declared_gen E).
+rw (Hnc _ _ _ Hd).
+by case: destArity => [[? ?]|] //; case: (_ <=? _).
+Qed.
+
 Definition types_rel (Γ : context) (T1 T2 : term) : Prop :=
   conv_sq Σ Γ T1 T2 \/ exists s1 s2, T1 = tSort s1 /\ T2 = tSort s2.
 

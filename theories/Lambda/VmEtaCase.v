@@ -40,7 +40,7 @@
     [conv_subst_k] is the beta trick of [VmEtaSpine.conv_subst_args]
     ([subst0 (rev s) N] for eta-convertible [s]) after weakening the
     substituted terms by [k] and renaming the [k] inner variables of the
-    term above the substituted ones ([subst_k_perm]). *)
+    term above the substituted ones ([Pcuic.subst_k_perm]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
@@ -58,48 +58,17 @@ Import ListNotations.
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimRed.
 From VMC.Util Require Import Lists.
-From VMC.Util Require Import Pcuic.
+From VMC.Util Require Import Pcuic PcuicUniv.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
 Section PrimTable.
 Context `{PT : prim_table}.
 
-(** ** Substitution below binders as a substitution at depth 0 *)
-
-(** The renaming that moves [k] inner variables above [n] outer ones. *)
-Definition perm_ren (k n : nat) (i : nat) : nat :=
-  if i <? k then n + i else if i <? k + n then i - k else i.
-
-Lemma subst_k_perm s k t :
-  subst s k t = subst0 (map (lift0 k) s) (rename (perm_ren k #|s|) t).
-Proof.
-rw subst_inst_aux subst0_inst rename_inst rename_inst_assoc.
-apply: inst_ext => i; rw /subst_compose /ren /perm_ren /up /subst_fn /=.
-case: (Nat.ltb_spec i k) => Hik.
-- have -> : (k <=? i) = false by apply/Nat.leb_spec0; lia.
-  rw subst_consn_ge; first by rw length_map; lia.
-  by rw length_map /ids; f_equal; lia.
-- have -> : (k <=? i) = true by apply/Nat.leb_spec0; lia.
-  case: (Nat.ltb_spec i (k + #|s|)) => Hin.
-  + rw subst_consn_lt; first by rw length_map; lia.
-    rw /subst_fn nth_error_map.
-    have [x Hx] : exists x, nth_error s (i - k) = Some x.
-    { by case E: nth_error => [x|]; [exists x|move/nth_error_None: E; lia]. }
-    by rw Hx /= lift0_rename.
-  + rw subst_consn_ge; first by rw length_map; lia.
-    have -> : nth_error s (i - k) = None by apply/nth_error_None; lia.
-    by rw length_map /ids /=; f_equal; lia.
-Qed.
-
 Section CaseBodies.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 
 Local Abbreviation conv_sq := (conv_sq Σ).
-
-Lemma open_ext n m P t :
-  on_free_vars (shiftnP n (shiftnP m P)) t = on_free_vars (shiftnP (n + m) P) t.
-Proof. exact: on_free_vars_ext (shiftnP_add _ _ _). Qed.
 
 (** ** Substitution of eta-convertible terms below binders
 
@@ -129,119 +98,12 @@ apply: (conv_subst_args Σ wfΣ) => //.
   repeat case: (Nat.ltb_spec _ _) => //=; lia.
 Qed.
 
-(** ** Terms equal up to universes *)
-
-Lemma open_eq_univ (Γ : context) t u :
-  eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv t u ->
-  is_open_term Γ t -> is_open_term Γ u.
-Proof. exact: PCUICConfluence.eq_term_upto_univ_napp_on_free_vars. Qed.
-
-Lemma conv_eq_univ Γ t u :
-  is_closed_context Γ -> is_open_term Γ t ->
-  eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv t u -> conv_sq Γ t u.
-Proof.
-move=> HΓ Ht Heq; constructor; apply: convηp_eta; apply: convη_spec.
-apply: cumulAlgo_cumulSpec; apply: ws_cumul_pb_compare => //.
-exact: open_eq_univ Heq Ht.
-Qed.
-
-Lemma eq_subst_instance_k s k T u1 u2 :
-  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
-  eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv (subst s k T@[u1]) (subst s k T@[u2]).
-Proof.
-move=> Hu; apply: eq_term_upto_univ_substs => //.
-- exact: PCUICUnivSubstitutionConv.eq_term_upto_univ_subst_instance.
-- by apply: All2_refl => ?; reflexivity.
-Qed.
-
-Lemma eq_inds_univ ind u1 u2 l :
-  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
-  All2 (eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv) (inds ind u1 l) (inds ind u2 l).
-Proof.
-move=> Hu; rw /inds; elim: #|l| => [|n IH] //=; constructor => //.
-by constructor; apply: cmp_instance_opt_variance.
-Qed.
-
-Lemma eq_expand_lets_k_univ Δ k t1 t2 u1 u2 :
-  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
-  eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv t1 t2 ->
-  eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv
-    (expand_lets_k Δ@[u1] k t1) (expand_lets_k Δ@[u2] k t2).
-Proof.
-move=> Hu Ht; rw /expand_lets_k -!PCUICUnivSubst.subst_instance_extended_subst
-  !context_assumptions_subst_instance !subst_instance_length.
-apply: eq_term_upto_univ_substs => //.
-- exact: eq_term_upto_univ_lift.
-- apply: All2_map; apply: All2_refl => x.
-  exact: PCUICUnivSubstitutionConv.eq_term_upto_univ_subst_instance.
-Qed.
-
-(** The type of a branch at two instances equal in the constraints. *)
-Lemma eq_branch_type_univ ind mdecl idecl pars u1 u2 bctx ptm i cdecl :
-  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
-  eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv
-    (case_branch_type_gen ind mdecl idecl pars u1 bctx ptm i cdecl).2
-    (case_branch_type_gen ind mdecl idecl pars u2 bctx ptm i cdecl).2.
-Proof.
-move=> Hu; rw /case_branch_type_gen /=.
-apply: eq_term_upto_univ_mkApps; first reflexivity.
-apply: All2_app.
-- rw !map_map; apply: All2_map; apply: All2_refl => x /=.
-  apply: eq_term_upto_univ_substs => //; last by apply: All2_refl => ?; reflexivity.
-  apply: eq_expand_lets_k_univ => //.
-  apply: eq_term_upto_univ_substs => //; last exact: eq_inds_univ.
-  exact: PCUICUnivSubstitutionConv.eq_term_upto_univ_subst_instance.
-- constructor => //; apply: eq_term_upto_univ_mkApps.
-  + by constructor; apply: cmp_instance_opt_variance.
-  + by apply: All2_refl => ?; reflexivity.
-Qed.
-
-Lemma ofv_subst_k p k s t :
-  forallb (on_free_vars p) s -> on_free_vars (shiftnP (k + #|s|) p) t ->
-  on_free_vars (shiftnP k p) (subst s k t).
-Proof.
-move=> Hs Ht; apply: on_free_vars_impl (on_free_vars_subst_gen _ p _ k _ Hs Ht) => i.
-rw /substP /shiftnP /strengthenP /=.
-case: (Nat.ltb_spec i k) => //= Hk.
-have -> : i + #|s| - (k + #|s|) = i - k by lia.
-by case: (Nat.ltb_spec _ _) => /= [|_]; [lia | case: (p (i - k))].
-Qed.
-
 (** ** Instantiated binder contexts up to eta *)
 
-Lemma inst_case_context_cons pars u d ctx :
-  inst_case_context pars u (d :: ctx) =
-  inst_case_context pars u ctx ,, subst_decl (List.rev pars) #|ctx| (subst_instance u d).
-Proof. by rw /inst_case_context subst_context_snoc; len; rw Nat.add_0_r. Qed.
-
 (** Binder contexts without let-ins, equal up to names, instantiated with
-    eta-convertible parameters (and the same universe instance). *)
-Lemma ctx_eta_inst_case Γ Γ2 pars1 pars2 u ctx1 ctx2 :
-  is_closed_context (Γ ,,, inst_case_context pars1 u ctx1) ->
-  ctx_etap Σ Γ Γ2 -> Forall2 (conv_sq Γ) pars1 pars2 ->
-  forallb (is_open_term Γ) pars1 -> forallb (is_open_term Γ) pars2 ->
-  eq_context_upto_names ctx1 ctx2 -> Translate.is_assumption_context ctx1 ->
-  on_free_vars_ctx (closedP #|pars1| xpredT) ctx1 ->
-  ctx_etap Σ (Γ ,,, inst_case_context pars1 u ctx1) (Γ2 ,,, inst_case_context pars2 u ctx2).
-Proof.
-move=> + Hc Hp Ho1 Ho2 He; elim: He => [|d1 d2 c1 c2 Hd He IH] // HΓ.
-rw !inst_case_context_cons -(All2_length He).
-move: HΓ; rw inst_case_context_cons on_free_vars_ctx_snoc => /andP [HΓ _].
-case: Hd => [na na' T Ena|na na' b T Ena] //= Ha.
-rw on_free_vars_ctx_snoc => /andP [Hc1 HT].
-have HT' : on_free_vars (shiftnP (#|c1| + #|List.rev pars1| + #|Γ|) xpred0) (subst_instance u T).
-{ move: HT; rw /on_free_vars_decl /test_decl /= on_free_vars_subst_instance List.length_rev => HT.
-  apply: on_free_vars_impl HT => i; rw /shiftnP /closedP.
-  by repeat case: (Nat.ltb_spec _ _) => //=; lia. }
-have [H] := conv_subst_k Γ (inst_case_context pars1 u c1) #|c1| (List.rev pars1) (List.rev pars2)
-  (subst_instance u T) (inst_case_context_length _ _ _) HΓ (Forall2_rev _ _ _ _ _ Hp)
-  ltac:(by rw forallb_rev) ltac:(by rw forallb_rev) HT'.
-by apply: (ctx_etap_cons Σ); [exact: IH | done | exact: H].
-Qed.
-
-(** [ctx_eta_inst_case] at two instances equal in the constraints: each
-    type is first instantiated with the other parameters, then with the
-    other instance ([eq_subst_instance_k]). *)
+    eta-convertible parameters and instances equal in the constraints:
+    each type is first instantiated with the other parameters, then with
+    the other instance ([eq_subst_instance_k]). *)
 Lemma ctx_eta_inst_case_univ Γ Γ2 pars1 pars2 u1 u2 ctx1 ctx2 :
   is_closed_context (Γ ,,, inst_case_context pars1 u1 ctx1) ->
   ctx_etap Σ Γ Γ2 -> Forall2 (conv_sq Γ) pars1 pars2 ->
@@ -268,7 +130,7 @@ have HB : is_open_term (Γ ,,, inst_case_context pars1 u1 c1) (subst (List.rev p
 have H := conv_subst_k Γ (inst_case_context pars1 u1 c1) #|c1| (List.rev pars1) (List.rev pars2)
   (subst_instance u1 T) (inst_case_context_length _ _ _) HΓ (Forall2_rev _ _ _ _ _ Hp)
   ltac:(by rw forallb_rev) ltac:(by rw forallb_rev) (HT' u1).
-have [H'] := conv_trans Σ _ _ _ _ HΓ HB H (conv_eq_univ _ _ _ HΓ HB (eq_subst_instance_k _ _ _ _ _ Hu)).
+have [H'] := conv_trans Σ _ _ _ _ HΓ HB H (conv_eq_univ Σ _ _ _ HΓ HB (eq_subst_instance_k Σ _ _ _ _ _ Hu)).
 by apply: (ctx_etap_cons Σ); [exact: IH | done | exact: H'].
 Qed.
 
@@ -372,11 +234,11 @@ Lemma conv_branch_type_univ Γ Δ ind mdecl idecl pars1 pars2 u1 u2 bctx1 bctx2 
 Proof.
 move=> decli Hn Hm HΔ Hp Ho1 Ho2 Ht1 Ht2 Ht Hu Hb1 Hb2.
 have Hu' : cmp_universe_instance (compare_universe Σ Conv) u2 u1 by symmetry.
-have HM := open_eq_univ _ _ _
-  (eq_branch_type_univ ind mdecl idecl pars2 _ _ bctx2 ptm2 i cdecl Hu') Hb2.
+have HM := PCUICConfluence.eq_term_upto_univ_napp_on_free_vars (cf := cf)
+  (eq_branch_type_univ Σ ind mdecl idecl pars2 _ _ bctx2 ptm2 i cdecl Hu') Hb2.
 apply: (conv_trans Σ _ _ _ _ HΔ HM).
 - exact: conv_branch_type.
-- by apply: conv_eq_univ => //; exact: eq_branch_type_univ.
+- by apply: (conv_eq_univ Σ) => //; exact: eq_branch_type_univ.
 Qed.
 
 (** ** [case_bodies_meta] *)
