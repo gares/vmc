@@ -238,17 +238,18 @@ Let Hgd1 : const_gd_ok ge1 := so_const_gd _ _ _ _ HR1.
 
 (** The stacks of two constants compared without instances hold no
     instance: [conv3] never compares an instance word. *)
-Lemma stack_ready_const k h1 s1 h2 s2 X1 X2 kn ls1 ls2 :
+Lemma stack_ready_const k h1 s1 h2 s2 X1 X2 a ls1 ls2 :
   conv_stack3 (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2) k h1 s1 h2 s2 ->
   Forall2 (zip_reads ge1 R1 noslot X1 h1) s1 ls1 -> Forall2 (zip_reads ge2 R2 noslot X2 h2) s2 ls2 ->
-  stack_ready Σ k (Aconst kn) ls1 -> stack_ready Σ k (Aconst kn) ls2 ->
+  stack_ready Σ k a ls1 -> stack_ready Σ k a ls2 ->
   Forall (zip_ready Σ k) ls1 /\ Forall (zip_ready Σ k) ls2.
 Proof.
 move=> Hc H1 H2.
 have Hp : forall ls, (forall u vs ls', ls <> Zapp (Vuinst u :: vs) :: ls') ->
-    stack_ready Σ k (Aconst kn) ls -> Forall (zip_ready Σ k) ls.
-  move=> ls N H; case: ls N H => [|[[|v vs]|? ? ? ?|? ? ? ?|?] ls] N H //.
-  by case: v N H => //= u N; case: (N u vs ls).
+    stack_ready Σ k a ls -> Forall (zip_ready Σ k) ls.
+  move=> ls N H; case: ls N H => [|[[|v vs]|? ? ? ?|? ? ? ?|?] ls] N H; try by case: a H.
+  case: v N H => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] N H; try by case: a H.
+  by case: (N u vs ls).
 move=> Hy1 Hy2; split; [apply: Hp Hy1|apply: Hp Hy2]; move=> u vs ls' E; subst.
 - inversion H1 as [|z ? s1' ? Hz H1']; subst; clear H1.
   case: z Hz Hc => //= ws Hws Hc; inversion Hws as [|w ? ws' ? Hw Hws']; subst.
@@ -389,11 +390,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   apply: (cfw_fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ w1 w2) HA1 HA2 _.
   exact: (IH X1' X2').
 - (* ca3_ind *)
-  move=> pb k h1 p1 s1 h2 p2 s2 ind Hp1 Hp2 Hc _ IH X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
+  move=> pb k h1 p1 s1 h2 p2 s2 ind Hp1 Hp2 Hc Hcs IH X1 X2 la1 ls1 la2 ls2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2
     Hy1 Hy2.
-  case: la1 Ha1 Hy1 => // ind1 /= E1 Hy1; case: la2 Ha2 Hy2 => // ind2 /= E2 Hy2.
+  case: la1 Ha1 Hy1 => // ind1 + Hy1 => /= E1; case: la2 Ha2 Hy2 => // ind2 + Hy2 => /= E2.
   subst p1 p2.
   have <- := so_ind ge1 D _ R1 HR1 _ _ Hp1; have <- := so_ind ge2 D _ R2 HR2 _ _ Hp2.
+  have [{}Hy1 {}Hy2] := stack_ready_const _ _ _ _ _ _ _ _ _ _ Hcs Hz1 Hz2 Hy1 Hy2.
   apply: caw_ind; first exact: compare_stack_reads Hc Hz1 Hz2.
   exact: (IH X1 X2).
 - (* ca3_rel *)
@@ -449,6 +451,25 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   move: Hy1 Hy2 => /= Hy1 Hy2.
   inversion Hy1 as [|? ? Hya1 Hys1]; inversion Hy2 as [|? ? Hya2 Hys2]; subst.
   apply: caw_const_inst => //; first exact: inst_conv3_cmp.
+  + exact: (IHs X1 X2).
+  + exact: (IHa X1 X2).
+- (* ca3_ind_inst *)
+  move=> pb k h1 p1 a1 args1 s1 h2 p2 a2 args2 s2 ind ls1 ls2 Hp1 Hp2 Hc Hi1 Hi2 Hic _ IHs _ IHa
+    X1 X2 la1 lz1 la2 lz2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2 Hy1 Hy2.
+  case: la1 Ha1 Hy1 => // ind1 /= E1 Hy1; case: la2 Ha2 Hy2 => // ind2 /= E2 Hy2.
+  subst p1 p2.
+  have <- := so_ind ge1 D _ R1 HR1 _ _ Hp1; have <- := so_ind ge2 D _ R2 HR2 _ _ Hp2.
+  have Hc' : compare_stack lz1 lz2 by exact: compare_stack_reads Hc Hz1 Hz2.
+  inversion Hz1 as [|? z1 ? lz1' Hza1 Hzs1]; subst; clear Hz1.
+  inversion Hz2 as [|? z2 ? lz2' Hza2 Hzs2]; subst; clear Hz2.
+  case: z1 Hza1 Hc' Hy1 => //= vs1 Hv1 Hc' Hy1; case: z2 Hza2 Hc' Hy2 => //= vs2 Hv2 Hc' Hy2.
+  inversion Hv1 as [|? v1 ? vargs1 Hr1 Hrs1]; subst; clear Hv1.
+  inversion Hv2 as [|? v2 ? vargs2 Hr2 Hrs2]; subst; clear Hv2.
+  have E1 := rreads_dec_inst ge1 D (ccode Σ) R1 noslot X1 h1 _ _ _ HR1 Hs1 Hr1 Hi1.
+  have E2 := rreads_dec_inst ge2 D (ccode Σ) R2 noslot X2 h2 _ _ _ HR2 Hs2 Hr2 Hi2; subst.
+  move: Hy1 Hy2 => /= Hy1 Hy2.
+  inversion Hy1 as [|? ? Hya1 Hys1]; inversion Hy2 as [|? ? Hya2 Hys2]; subst.
+  apply: caw_ind_inst => //; first exact: inst_conv3_cmp.
   + exact: (IHs X1 X2).
   + exact: (IHa X1 X2).
 - (* cs3_nil *)

@@ -774,7 +774,7 @@ move=> Hi /lot_specP Hsp; case: t l / Hsp Hi IHs IHargs {Hs IH}.
     have : size (bbody br) <= branch_size size br by rw /branch_size; lia.
     by rw /=; lia.
 - by move=> s _ _ _; apply: o_sort.
-- by move=> ind _ _ _; apply: (@o_ind _ _ _ []).
+- by move=> ind lu _ _ _; apply: o_ind.
 - move=> na A B ld lc EA EB /= /andP [HiA HiB] IHs _; apply: o_prod => //.
   + by apply: (IHs _ _ HiA _ EA); rw /=; lia.
   + exact: ll_zero.

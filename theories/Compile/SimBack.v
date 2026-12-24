@@ -2607,8 +2607,10 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
     by eexists; apply: sl_sort; apply: L.closedu_is_closed_sort.
   destruct md as [|nu]; first by move: Hs; rw /= Hs0.
   by case: Hmd => ι [Ei _]; eexists; apply: sl_sort_inst Ei Hs0.
-- move=> _ W1 md r sz cont code st st' FV tt s R _ Hmd /Nat.eqb_spec /length_zero_iff_nil -> *.
-  by eexists; apply: sl_inductive.
+- move=> _ W1 md r sz cont code st st' FV tt s R _ Hmd Hu *.
+  destruct uI as [|l u]; first by eexists; apply: sl_inductive.
+  have [u' Hi] := inst_eval_total _ _ (l :: u) Hmd Hu.
+  by eexists; apply: sl_inductive_inst Hi.
 - (* a product: the code of a block of the domain and the codomain *)
   move=> Hnw W1 md r sz cont code st st' FV tt s R HW Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi _ _ _
     Hfin.

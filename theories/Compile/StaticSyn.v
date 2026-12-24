@@ -563,10 +563,14 @@ elim/lambda_ind_decompose: t r sz cont n.
   case: closed_sort; first exact: hk_structured_constant.
   apply: hk_comp_app => //; first by move=> ? ? ?; exact: hk_structured_constant.
   by move=> ? ? ? _; exact: hk_compile_sort_instance.
-- move=> ind [|l u] r sz cont n Hr //= _ _ Hc; rw /compile_structured_constant.
+- move=> ind [|l u] r sz cont n Hr /= _ _ Hc.
+    rw /compile_structured_constant.
+    eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+    eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
+    by apply: hk_ret; constructor.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
-  eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
-  by apply: hk_ret; constructor.
+  apply: hk_comp_app => //; first by move=> ? ? ?; exact: hk_structured_constant.
+  by move=> ? ? ? /= [<-|//]; exact: hk_compile_instance.
 - move=> d c IHd IHc r sz cont n Hr /= /andP [Hd Hc'] /andP [Bd Bc] Hk.
   eapply hk_bind; first exact: hk_kf (kf_set_max_stack_size _). move=> _ _.
   eapply hk_bind; first by apply: (IHd r _ _ n Hr Hd Bd); constructor.

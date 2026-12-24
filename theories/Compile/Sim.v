@@ -6665,9 +6665,14 @@ all: apply bind_inv in Hc as [cf [st2 [Ec Ea]]]; move: Ec; rw /compile_structure
   apply: (app1_post V cont _ s s1 R wa (inst_val ι) cp Ewf Hnps Happ Hs1); by rw Etc.
 Qed.
 
+(** An inductive type applied to a universe instance: as [sim_sort_inst]
+    and [sim_const_inst] ([comp_app] of [Const_ind ind] to
+    [compile_instance u], [app1_post]). *)
+(* INTERFACE: to prove *)
 Lemma sim_ind_inst ρ ind u u' :
-  u <> [] -> P_evalA ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u']).
-Proof. by move=> Hu W' HW md r sz cont code st st' FV tt s R Hmd /= /Nat.eqb_spec /length_zero_iff_nil. Qed.
+  u <> [] -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
+  P_evalA ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u']).
+Proof. Admitted.
 
 Lemma inst_eval_length ι u u' : L.inst_eval ι u = Some u' -> #|u'| = #|u|.
 Proof.

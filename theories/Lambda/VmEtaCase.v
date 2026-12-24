@@ -2,7 +2,7 @@
 
     [case_bodies_meta_of_inv]: the hypothesis [VmEta.case_bodies_meta] (the
     return-type and branch part of [VmInv.em_frame_case]) holds under
-    [wf Σ], [VmInv.mono_inds Σ] and [EtaInvPrim.eta_inv_p Σ] (the eta
+    [wf Σ], [VmInv.noncumul_inds Σ] and [EtaInvPrim.eta_inv_p Σ] (the eta
     inversions with the primitive rules, for the extended typing, from
     [RewMeta.eta_inv_x] by [EtaInvPrim.eta_inv_x_p]), with the metatheory
     of the extended typing ([RewMeta.rew_meta], [RewMeta.rew_sr]); hence
@@ -10,17 +10,18 @@
     [VmEta.clos_prod] alone, and, [clos_prod] being proved
     ([VmEta.clos_prod_of_wf]), [eta_meta_of_inv''] from [eta_inv] alone;
     then [R_vm_vm_inv_of_inv]: [R_vm] is an invariant of the conversion
-    test ([VmInv.vm_inv]) under [wf Σ], [mono_inds Σ] and [eta_inv_p Σ]
+    test ([VmInv.vm_inv]) under [wf Σ], [noncumul_inds Σ] and [eta_inv_p Σ]
     ([R_vm_vm_inv_of_inv_x]: from [eta_inv_x]).
 
     Below two matches with spine-convertible scrutinees, [VmEtaSpine]
     gives the same inductive type, eta-convertible parameters and binder
-    contexts equal up to names; [mono_inds] gives the same (empty)
-    universe instance ([VmInv.case_instance]). Then:
+    contexts equal up to names, and universe instances equal in the
+    constraints ([VmEtaSpine.em_frame_case_inst], from [noncumul_inds]).
+    Then:
     - {b Return types.} Both are typed by sorts, in
       [Γ ,,, inst_case_predicate_context p1] and in
       [Γ2 ,,, inst_case_predicate_context p2]; these contexts are related
-      by [ctx_eta] ([ctx_eta_inst_case]): the binder context has no let-in
+      by [ctx_eta] ([ctx_eta_inst_case_univ]): the binder context has no let-in
       (the hypothesis [is_assumption_context] of [frame_rel]) and its types
       are instantiated with eta-convertible parameters below [k] binders
       ([conv_subst_k]).
@@ -28,8 +29,8 @@
       [ci_relevance] are not compared ([=η] ignores them, as Rocq's kernel
       does, Spec/ConvEta.v).
     - {b Branches.} Each body is typed by [case_branch_type] in the
-      instantiated branch context ([ctx_eta_inst_case] again); the two
-      branch types are eta-convertible ([conv_branch_type]): lifted
+      instantiated branch context ([ctx_eta_inst_case_univ] again); the two
+      branch types are eta-convertible ([conv_branch_type_univ]): lifted
       predicates ([VmEtaSpine.conv_ptm], weakening), indices of the
       constructor instantiated with the two parameter lists
       ([conv_subst_k], their scoping from the declaration:
@@ -162,6 +163,20 @@ Qed.
 
 (** ** Scoping of the indices of a branch type *)
 
+(** [ctx_eta_inst_case] at two instances equal in the constraints: the
+    types of the two contexts are, in addition, instances of the same
+    types ([eq_term_upto_univ_subst_instance]). *)
+(* INTERFACE: to prove *)
+Lemma ctx_eta_inst_case_univ Γ Γ2 pars1 pars2 u1 u2 ctx1 ctx2 :
+  is_closed_context (Γ ,,, inst_case_context pars1 u1 ctx1) ->
+  ctx_etap Σ Γ Γ2 -> Forall2 (conv_sq Γ) pars1 pars2 ->
+  forallb (is_open_term Γ) pars1 -> forallb (is_open_term Γ) pars2 ->
+  eq_context_upto_names ctx1 ctx2 -> Translate.is_assumption_context ctx1 ->
+  on_free_vars_ctx (closedP #|pars1| xpredT) ctx1 ->
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+  ctx_etap Σ (Γ ,,, inst_case_context pars1 u1 ctx1) (Γ2 ,,, inst_case_context pars2 u2 ctx2).
+Proof. Admitted.
+
 Lemma ofv_subst_k p k s t :
   forallb (on_free_vars p) s -> on_free_vars (shiftnP (k + #|s|) p) t ->
   on_free_vars (shiftnP k p) (subst s k t).
@@ -253,9 +268,28 @@ apply: conv_subst_k => //; rw ?forallb_rev //.
 exact: Forall2_rev.
 Qed.
 
+(** [conv_branch_type] at two instances equal in the constraints: the
+    indices of the constructor and the constructor itself are instantiated
+    with them ([eq_term_upto_univ_subst_instance]; [cumul_Construct] with
+    the strongest variance). *)
+(* INTERFACE: to prove *)
+Lemma conv_branch_type_univ Γ Δ ind mdecl idecl pars1 pars2 u1 u2 bctx1 bctx2 ptm1 ptm2 i cdecl :
+  declared_constructor Σ (ind, i) mdecl idecl cdecl ->
+  #|pars1| = context_assumptions (ind_params mdecl) ->
+  #|Δ| = #|cstr_args cdecl| -> is_closed_context (Γ ,,, Δ) ->
+  Forall2 (conv_sq Γ) pars1 pars2 ->
+  forallb (is_open_term Γ) pars1 -> forallb (is_open_term Γ) pars2 ->
+  is_open_term Γ ptm1 -> is_open_term Γ ptm2 -> conv_sq Γ ptm1 ptm2 ->
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
+  is_open_term (Γ ,,, Δ) (case_branch_type_gen ind mdecl idecl pars1 u1 bctx1 ptm1 i cdecl).2 ->
+  is_open_term (Γ ,,, Δ) (case_branch_type_gen ind mdecl idecl pars2 u2 bctx2 ptm2 i cdecl).2 ->
+  conv_sq (Γ ,,, Δ) (case_branch_type_gen ind mdecl idecl pars1 u1 bctx1 ptm1 i cdecl).2
+                    (case_branch_type_gen ind mdecl idecl pars2 u2 bctx2 ptm2 i cdecl).2.
+Proof. Admitted.
+
 (** ** [case_bodies_meta] *)
 
-Context (Hmono : mono_inds Σ) (Hinv : eta_inv_p Σ).
+Context (Hnc : noncumul_inds Σ) (Hinv : eta_inv_p Σ).
 (** The table of primitive operations is well formed (Spec/PrimRed.v), and
     the metatheory of PCUIC extended with its rules (RewMeta.v). *)
 Context (HPT : prim_table_wf Σ) {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
@@ -264,11 +298,10 @@ Theorem case_bodies_meta_of_inv : case_bodies_meta Σ.
 Proof.
 move=> Γ c1 c2 [ind np1 r1] p1 brs1 [ind' np2 r2] p2 brs2 o1 o2 HR _ Hs _ Ha Hb.
 have [Eind [Enp [Hpars [Hpctx]]]] :=
-  em_frame_case_head Σ wfΣ HPT Hinv Hmono _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+  em_frame_case_head Σ wfΣ HPT Hinv Hnc _ _ _ _ _ _ _ _ _ _ _ HR Hs.
+have Eu := em_frame_case_inst Σ wfΣ HPT (MB := MB) (SR := SR) Hinv Hnc _ _ _ _ _ _ _ _ _ _ _ HR Hs.
 move: Eind Enp => /= Eind Enp; subst ind' np2.
 have [Γ2 [T1 [T2 [Hc [[H1] [[H2] _]]]]]] := HR.
-have Eu : puinst p1 = puinst p2.
-{ by rw (case_instance Σ wfΣ Hmono HPT _ _ _ _ _ _ _ H1) (case_instance Σ wfΣ Hmono HPT _ _ _ _ _ _ _ H2). }
 have Hl := ctx_etap_length Σ _ _ Hc.
 have [T1' H1'] := typing_zip_inner Σ wfΣ HPT _ (tCase {| ci_ind := ind; ci_npar := np1; ci_relevance := r1 |} p1 c1 brs1) o1 _ H1.
 have [T2' H2'] := typing_zip_inner Σ wfΣ HPT _ (tCase {| ci_ind := ind; ci_npar := np1; ci_relevance := r2 |} p2 c2 brs2) o2 _ H2.
@@ -294,7 +327,7 @@ have Hn1 : #|pparams p1| = context_assumptions (ind_params mdecl).
   case: isd1 => Hm _; exact: declared_minductive_ind_npars Hm. }
 (* the return types *)
 have Hpe : ctx_etap Σ (Γ ,,, inst_case_predicate_context p1) (Γ2 ,,, inst_case_predicate_context p2).
-{ rw /inst_case_predicate_context -Eu; apply: ctx_eta_inst_case => //.
+{ rw /inst_case_predicate_context; apply: ctx_eta_inst_case_univ => //.
   exact: (typing_x_closed_context (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ pret1). }
 split.
 { exists (Γ2 ,,, inst_case_predicate_context p2), (tSort ps1), (tSort ps2).
@@ -324,21 +357,21 @@ have Hm : #|inst_case_branch_context p1 br1| = #|cstr_args cdecl|.
 have HΔ := typing_x_closed_context (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ Hs1.
 exists (Γ2 ,,, inst_case_branch_context p2 br2); do 2 eexists.
 split.
-{ rw /inst_case_branch_context -Eu; apply: ctx_eta_inst_case => //.
+{ rw /inst_case_branch_context; apply: ctx_eta_inst_case_univ => //.
   by rw -test_context_k_closed_on_free_vars_ctx. }
 split; first by constructor; exact: Hty1.
 split; first by constructor; exact: Hty2.
-left; rw /case_branch_type -Eu.
-apply: (conv_branch_type _ _ _ _ _ _ _ _ _ _ _ _ _ _ decli Hn1 Hm HΔ Hpars Hp1 Hp2 Hpo1 Hpo2 Hptm).
+left; rw /case_branch_type.
+apply: (conv_branch_type_univ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ decli Hn1 Hm HΔ Hpars Hp1 Hp2 Hpo1 Hpo2 Hptm Eu).
 - exact: (typing_x_open_term (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ Hs1).
-- move: (typing_x_open_term (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ Hs2); rw /case_branch_type -Eu.
+- move: (typing_x_open_term (MB := MB) Σ (wfΣ := wfΣ) (prim_env HPT) _ _ _ Hs2); rw /case_branch_type.
   apply: is_open_term_length.
   by rw !length_app !inst_case_branch_context_length Hl (All2_length He).
 Qed.
 
 (** [eta_meta] from [eta_inv] and [clos_prod] alone. *)
 Corollary eta_meta_of_inv' : clos_prod Σ -> eta_meta Σ.
-Proof. by move=> Hclos; exact: (eta_meta_of_inv Σ wfΣ HPT Hinv Hmono Hclos case_bodies_meta_of_inv). Qed.
+Proof. by move=> Hclos; exact: (eta_meta_of_inv Σ wfΣ HPT Hinv Hnc Hclos case_bodies_meta_of_inv). Qed.
 
 (** [eta_meta] from [eta_inv] alone: [clos_prod] holds
     ([VmEta.clos_prod_of_wf]). *)
@@ -346,21 +379,21 @@ Corollary eta_meta_of_inv'' : eta_meta Σ.
 Proof. exact: (eta_meta_of_inv' (clos_prod_of_wf Σ wfΣ HPT)). Qed.
 
 (** Hence [R_vm] is an invariant of the conversion test ([vm_inv]) under the
-    standard eta metatheory ([eta_inv]) and monomorphic inductive types:
+    standard eta metatheory ([eta_inv]) and non-cumulative inductive types:
     the hypotheses of the typed main theorem are no longer contradictory
     (before closures were restricted to functions, [vm_inv Σ R_vm] was
     false for every [Σ]). *)
 Corollary R_vm_vm_inv_of_inv : vm_inv Σ (R_vm Σ).
-Proof. exact: (R_vm_vm_inv Σ wfΣ Hmono eta_meta_of_inv'' HPT). Qed.
+Proof. exact: (R_vm_vm_inv Σ wfΣ eta_meta_of_inv'' HPT). Qed.
 
 End CaseBodies.
 
 (** The same from the hypothesis of the main theorems, [RewMeta.eta_inv_x]
     for the integer rules. *)
 Corollary R_vm_vm_inv_of_inv_x {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ)
-    (Hmono : mono_inds Σ) (Hinv : @eta_inv_x prim_rules _ Σ) (HPT : prim_table_wf Σ)
+    (Hnc : noncumul_inds Σ) (Hinv : @eta_inv_x prim_rules _ Σ) (HPT : prim_table_wf Σ)
     {MB : rew_meta prim_rules} {SR : rew_sr prim_rules} :
   vm_inv Σ (R_vm Σ).
-Proof. exact: (R_vm_vm_inv_of_inv Σ wfΣ Hmono (eta_inv_x_p Σ Hinv) HPT). Qed.
+Proof. exact: (R_vm_vm_inv_of_inv Σ wfΣ Hnc (eta_inv_x_p Σ Hinv) HPT). Qed.
 
 End PrimTable.

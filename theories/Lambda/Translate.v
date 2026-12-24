@@ -62,10 +62,9 @@
       such branches with [lam_lift], and translates the let-ins of a
       predicate context as [Llet]); and a let-in among the leading
       products of the type of a cofixpoint ([tCoFix] below).
-    - [tInd] is translated only with an empty universe instance
-      (universe-polymorphic inductive types are not covered); [tSort] is
-      translated as is, and [tConst kn u] keeps its instance, as a list of
-      levels ([Lconst kn lu], [lambda_of_const]).
+    - [tInd ind u] and [tConst kn u] keep their instances, as lists of
+      levels ([Lind ind lu], [Lconst kn lu], [lambda_of_const]); [tSort] is
+      translated as is.
     - An over-applied constructor (more arguments than parameters plus
       arity) is rejected; genlambda builds an over-full block. Such a term is
       ill-typed.
@@ -652,7 +651,7 @@ Fixpoint lambda_of_term (t : term) : option lambda :=
     | None => None
     end
   | tSort s => Some (Lsort s)
-  | tInd ind [] => Some (Lind ind [])
+  | tInd ind u => option_map (Lind ind) (levels_of_instance u)
   | tProd na A B =>
     match lambda_of_term A, lambda_of_term B with
     | Some ld, Some lc => Some (Lprod ld (Llam [na] lc))
@@ -895,7 +894,7 @@ Inductive lot_spec : term -> lambda -> Prop :=
     lambda_of_branches (ind_ctors oib) brs (map (fun br => lot (bbody br)) brs) = Some (cs, bs) ->
     lot_spec (tCase ci p c brs) (Lcase ci pt lc (mk_lam_branches cs bs))
 | ls_sort s : lot_spec (tSort s) (Lsort s)
-| ls_ind ind : lot_spec (tInd ind []) (Lind ind [])
+| ls_ind ind lu : lot_spec (tInd ind (Instance.of_level_instance lu)) (Lind ind lu)
 | ls_prod na A B ld lc :
     lot A = Some ld -> lot B = Some lc ->
     lot_spec (tProd na A B) (Lprod ld (Llam [na] lc))
@@ -982,7 +981,8 @@ Proof.
       * case El: (levels_of_instance u) => [lu|] //.
         case E: (get_alias _ _ _) => [[kn' mask]|] // [<-].
         by rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ [] _ _ [] Ep E).
-    + by move=> ind [|? ?] _ //= [<-]; constructor.
+    + move=> ind u _ /=; case El: (levels_of_instance u) => [lu|] //= [<-].
+      by rw (levels_of_instance_spec _ _ El); constructor.
     + by move=> ind c u _; exact: (lot_construct_spec _ _ _ []).
     + move=> ci p c brs _; rw (lot_tCase _ _ ci p c brs).
       case Ec: (lot c) => [lc|] //; rw /lambda_of_case.

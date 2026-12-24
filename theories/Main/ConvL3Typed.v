@@ -1436,6 +1436,24 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   apply: caw_const_inst => //; first exact: inst_conv3_cmp.
   + exact: (IHs sl X1 X2).
   + by apply: (IHa sl X1 X2) => // v Hv; [apply: Hya1|apply: Hya2]; right.
+- (* ca3_ind_inst *)
+  move=> pb k h1 p1 a1 args1 s1 h2 p2 a2 args2 s2 ind ls1 ls2 Hp1 Hp2 Hc Hi1 Hi2 Hic _ IHs _ IHa
+    sl X1 X2 la1 lz1 la2 lz2 Hs1 Hs2 Ha1 Hz1 Ha2 Hz2 Hy1 Hy2.
+  case: la1 Ha1 => // ind1 /= E1; case: la2 Ha2 => // ind2 /= E2.
+  subst p1 p2.
+  have <- := so_ind ge1 D _ R1 HR1 _ _ Hp1; have <- := so_ind ge2 D _ R2 HR2 _ _ Hp2.
+  have Hc' : compare_stack lz1 lz2 by exact: compare_stack_reads Hc Hz1 Hz2.
+  inversion Hz1 as [|? z1 ? lz1' Hza1 Hzs1]; subst; clear Hz1.
+  inversion Hz2 as [|? z2 ? lz2' Hza2 Hzs2]; subst; clear Hz2.
+  case: z1 Hza1 Hc' Hy1 => //= vs1 Hv1 Hc' Hy1; case: z2 Hza2 Hc' Hy2 => //= vs2 Hv2 Hc' Hy2.
+  inversion Hv1 as [|? v1 ? vargs1 Hr1 Hrs1]; subst; clear Hv1.
+  inversion Hv2 as [|? v2 ? vargs2 Hr2 Hrs2]; subst; clear Hv2.
+  have E1 := rreads_dec_inst ge1 D (ccode Σ) R1 sl X1 h1 _ _ _ HR1 Hs1 Hr1 Hi1.
+  have E2 := rreads_dec_inst ge2 D (ccode Σ) R2 sl X2 h2 _ _ _ HR2 Hs2 Hr2 Hi2; subst.
+  inversion Hy1 as [|? ? Hya1 Hys1]; inversion Hy2 as [|? ? Hya2 Hys2]; subst.
+  apply: caw_ind_inst => //; first exact: inst_conv3_cmp.
+  + exact: (IHs sl X1 X2).
+  + by apply: (IHa sl X1 X2) => // v Hv; [apply: Hya1|apply: Hya2]; right.
 - (* cs3_nil *)
   by move=> k h1 h2 sl X1 X2 ls1 ls2 _ _ H1 H2; inversion H1; inversion H2; subst => *; apply: csw_nil.
 - (* cs3_app *)

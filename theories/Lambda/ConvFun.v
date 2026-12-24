@@ -695,7 +695,15 @@ with conv_atom_fun (n : nat) (pb : conv_pb) (k : nat) (a1 : atom) (stk1 : list z
   | S n =>
     match a1, a2 with
     | Aind i1, Aind i2 =>
-      if (i1 == i2) && compare_stack stk1 stk2 then conv_stack_fun n k stk1 stk2
+      if (i1 == i2) && compare_stack stk1 stk2 then
+        match stk1, stk2 with
+        | Zapp (Vuinst u1 :: args1) :: stk1', Zapp (Vuinst u2 :: args2) :: stk2' =>
+          (* a polymorphic inductive type: [convert_inductives], then
+             [conv_arguments ~from:1] after [conv_stack] *)
+          if inst_cmpb u1 u2 then conv_stack_fun n k stk1' stk2' &&& conv_args_fun n k args1 args2
+          else Some false
+        | _, _ => conv_stack_fun n k stk1 stk2
+        end
       else Some false
     | Arel l1, Arel l2 =>
       if (l1 =? l2) && compare_stack stk1 stk2 then conv_stack_fun n k stk1 stk2
@@ -896,8 +904,20 @@ Proof.
       by constructor; rw ?Hc.
     + by move=> [] /sort_cmpb_sound H; constructor.
     + case: (eqb_spec i1 i2) => //= <-.
-      case Hc: (compare_stack s1 s2) => //= /IHs H.
-      by constructor; rw ?Hc.
+      case Hc: (compare_stack s1 s2) => //=.
+      have Hd : forall s1 s2, compare_stack s1 s2 ->
+          conv_stack_fun n k s1 s2 = Some true -> conv_atom Σ pb k (Aind i1) s1 (Aind i1) s2.
+        by move=> ? ? Hc' /IHs H; constructor; rw ?Hc'.
+      move: Hc; case: s1 => [|z1 s1]; first exact: Hd.
+      case: z1 => [args1|? ? ? ?|? ? ? ?|?]; try exact: Hd.
+      case: args1 => [|v1 args1]; first exact: Hd.
+      case: v1 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u1]; try exact: Hd.
+      case: s2 => [|z2 s2]; first exact: Hd.
+      case: z2 => [args2|? ? ? ?|? ? ? ?|?]; try exact: Hd.
+      case: args2 => [|v2 args2]; first exact: Hd.
+      case: v2 => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u2]; try exact: Hd.
+      move=> Hc; case Hu: (inst_cmpb _ _) => //; case/seq_true => /IHs H1 /IHargs H2.
+      exact: ca_ind_inst Hc (inst_cmpb_sound _ _ Hu) H1 H2.
     + case: (eqb_spec c1 c2) => //= <-.
       case Hc: (compare_stack s1 s2) => //=.
       have Hd : forall s1 s2, compare_stack s1 s2 ->

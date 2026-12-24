@@ -35,14 +35,14 @@ Variables (ge : glob_env) (D : odec).
     on the atom: [ar_switch] gives the readiness of the scrutinee and the
     clauses of [switch_ready]; there is no fixpoint atom; a projection
     atom only adds its index; a sort consumes its instance, a constant
-    keeps it in front of its stack). *)
+    and an inductive type keep it in front of their stack). *)
 Lemma accu_ready_gen k : forall a args stk,
   conv_ready Σ k (Vaccu a args) -> Forall (zip_ready Σ k) stk ->
   stack_ready Σ k (whd_accu a args stk).1 (whd_accu a args stk).2.
 Proof.
 have Hst : forall a' stk', Forall (zip_ready Σ k) stk' -> stack_ready Σ k a' stk'.
-  move=> a' stk' H; case: a' => [n|?????|s|ind|?????|??|kn] //.
-  case: stk' H => [|[[|[] vs]|? ? ? ?|? ? ? ?|?] stk'] H //=.
+  move=> a' stk' H; case: a' => [n|?????|s|ind|?????|??|kn] //;
+  case: stk' H => [|[[|[] vs]|? ? ? ?|? ? ? ?|?] stk'] H //=;
   move=> H0; inversion H0 as [|? ? Hz Hs0]; subst; constructor => //= v Hv; apply: Hz; by right.
 have Hpush : forall args stk, (forall v, In v args -> conv_ready Σ k v) ->
     Forall (zip_ready Σ k) stk ->
@@ -62,7 +62,10 @@ case: a Ha Hargs => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha H
   + case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
       try exact: (Hpush (_ :: _) stk Hargs Hs).
     exact: Hpush.
-- exact: Hpush Hargs Hs.
+- case: args Hargs => [|v args] Hargs /=; first exact: (Hst (Aind ind) stk Hs).
+  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+    try exact: (Hpush (_ :: _) stk Hargs Hs).
+  by constructor => //=; exact: Hargs.
 - move: Hargs => /= Hargs.
   case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
   all: by inversion Ha.

@@ -109,7 +109,8 @@
       fresh variables ([apply_varray]).
     - [conv_atom3] is [conv_atom] (vconv.ml:126-171): inductive types
       (same inductive, same stack shape [compare_stack3], stacks
-      [conv_stack3]); two [Aid] atoms, compared by [equiv_id_key]
+      [conv_stack3]; for a universe-polymorphic one, [ca3_ind_inst], the
+      instances first, as for constants); two [Aid] atoms, compared by [equiv_id_key]
       (vconv.ml:54-59) on their decoded keys: variables ([Aid (RelKey n)],
       same level: the decoded payload or the operand of a [VCaccu]
       closure, [id_level3]) and global constants ([Aid (ConstKey kn)],
@@ -908,6 +909,15 @@ with conv_atom3 : conv_pb → nat → heap → atom3 → list zip3 → heap → 
     inst_conv3 ls1 ls2 →
     conv_stack3 k h1 s1 h2 s2 → conv_args3 k h1 args1 h2 args2 →
     conv_atom3 pb k h1 (A3id p1) (Z3app (a1 :: args1) :: s1) h2 (A3id p2) (Z3app (a2 :: args2) :: s2)
+(** Two universe-polymorphic inductive types (vconv.ml:129-152, a
+    non-cumulative inductive type): as [ca3_const_inst]. *)
+| ca3_ind_inst pb k h1 p1 a1 args1 s1 h2 p2 a2 args2 s2 ind ls1 ls2 :
+    dec_ind D p1 = Some ind → dec_ind D p2 = Some ind →
+    compare_stack3 (Z3app (a1 :: args1) :: s1) (Z3app (a2 :: args2) :: s2) = true →
+    dec_inst (dec_level D) h1 a1 = Some ls1 → dec_inst (dec_level D) h2 a2 = Some ls2 →
+    inst_conv3 ls1 ls2 →
+    conv_stack3 k h1 s1 h2 s2 → conv_args3 k h1 args1 h2 args2 →
+    conv_atom3 pb k h1 (A3ind p1) (Z3app (a1 :: args1) :: s1) h2 (A3ind p2) (Z3app (a2 :: args2) :: s2)
 
 with conv_stack3 : nat → heap → list zip3 → heap → list zip3 → Prop :=
 | cs3_nil k h1 h2 : conv_stack3 k h1 [] h2 []

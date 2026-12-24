@@ -167,7 +167,7 @@ have Heh := eip_heads _ Hinv _ _ _ _ _ _ _ _ Hc Hs1 Hs2 HT
 have [Ei Hl] : i1 = i2 /\ Forall2 (fun a1 a2 => ∥ Σ ;;; Γ |- a1 =ηp a2 ∥) l1' l2'.
 { move: Heh; move E1: (mkApps (tInd i1 u1') l1') => h1.
   move E2: (mkApps (tInd i2 u2') l2') => h2 Heh.
-  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 Ha|? ? ? ? ? _ _].
+  case: Heh E1 E2 => [? ? ? ? ? ? _ _|i u1'' u2'' a1 a2 _ Ha|? ? ? ? ? _ _].
   - by move/(f_equal decompose_app); rw decompose_app_mkApps.
   - by move=> /mkApps_eq_inj [//|//|[-> _] ->] /mkApps_eq_inj [//|//|[-> _] ->].
   - by move/(f_equal decompose_app); rw !decompose_app_mkApps. }
@@ -187,14 +187,43 @@ have Hq2' : All2 (ws_cumul_pb_x Conv Σ Γ) pars2 (firstn #|pars1| l2').
 exact: chain_params Hq1 (Forall2_firstn _ _ _ _ Hl) Hq2'.
 Qed.
 
+Context (Hnc : noncumul_inds Σ).
+
+(** The universe instances of the two constructors: each is equal in the
+    constraints to the instance of the inductive type its type reduces to
+    (non-cumulativity: the variance is [AllEqual]), and these two are
+    related by [eip_heads] ([ind_inst_rel]). *)
+(* INTERFACE: to prove *)
+Lemma em_ctor_inst_of_inv Γ i1 c1 u1 pars1 ts1 i2 c2 u2 pars2 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
+  R_vm Σ Γ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)) ->
+  ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
+  #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
+  cstr_arity cd1 = #|ts1| -> cstr_arity cd2 = #|ts2| -> #|ts1| = #|ts2| ->
+  cmp_universe_instance (compare_universe Σ Conv) u1 u2.
+Proof. Admitted.
+
+(** The field [em_ctor] of [eta_meta]. *)
+Lemma em_ctor_full_of_inv Γ i1 c1 u1 pars1 ts1 i2 c2 u2 pars2 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
+  R_vm Σ Γ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)) ->
+  ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
+  #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
+  cstr_arity cd1 = #|ts1| -> cstr_arity cd2 = #|ts2| -> #|ts1| = #|ts2| ->
+  i1 = i2 /\ cmp_universe_instance (compare_universe Σ Conv) u1 u2 /\ Forall2 (conv_sq Σ Γ) pars1 pars2.
+Proof.
+move=> HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
+have [Ei Hpars] := em_ctor_of_inv _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
+split => //; split => //.
+exact: em_ctor_inst_of_inv HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
+Qed.
+
 End EmCtor.
 
-(** [em_ctor_of_inv] fills the field [em_ctor] of [eta_meta]. *)
+(** [em_ctor_full_of_inv] fills the field [em_ctor] of [eta_meta]. *)
 Goal forall {cf : checker_flags} (Σ : global_env_ext) {MB : rew_meta prim_rules}
-  {SR : rew_sr prim_rules}, wf Σ -> prim_table_wf Σ -> eta_inv_p Σ -> True.
+  {SR : rew_sr prim_rules}, wf Σ -> prim_table_wf Σ -> eta_inv_p Σ -> noncumul_inds Σ -> True.
 Proof.
-move=> cf Σ MB SR wfΣ HPT Hinv.
-by have _ := fun f a c p pa => Build_eta_meta Σ f (em_ctor_of_inv Σ wfΣ HPT Hinv) a c p pa.
+move=> cf Σ MB SR wfΣ HPT Hinv Hnc.
+by have _ := fun f a c p pa => Build_eta_meta Σ f (em_ctor_full_of_inv Σ wfΣ HPT Hinv Hnc) a c p pa.
 Qed.
 
 End PrimTable.

@@ -448,16 +448,16 @@ End Keys.
 
 End PrimTable.
 
-(** Inductive types without universe polymorphism, by computation. *)
-Definition mono_check (Σ : global_env) : bool :=
+(** Non-cumulative inductive types, by computation. *)
+Definition noncumul_check (Σ : global_env) : bool :=
   forallb (fun d => match d.2 with
-    | PCUICEnvironment.InductiveDecl m => match PCUICEnvironment.ind_universes m with Monomorphic_ctx => true | _ => false end
+    | PCUICEnvironment.InductiveDecl m => match PCUICEnvironment.ind_variance m with None => true | _ => false end
     | _ => true end) (PCUICEnvironment.declarations Σ).
 
-Lemma mono_check_ok (Σ : global_env_ext) : mono_check Σ.1 -> mono_inds Σ.
+Lemma noncumul_check_ok (Σ : global_env_ext) : noncumul_check Σ.1 -> noncumul_inds Σ.
 Proof.
 move=> /forallb_forall H ind mdecl idecl [Hin _]; move: (H _ Hin) => /=.
-by case: PCUICEnvironment.ind_universes.
+by case: PCUICEnvironment.ind_variance.
 Qed.
 
 (** Fewer than [2 ^ 62] constructors per inductive type, by computation. *)

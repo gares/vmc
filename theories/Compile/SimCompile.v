@@ -96,7 +96,7 @@ Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
          the larger operand [ar + 1] *)
       forallb (fun '(ids, _) => (Z.of_nat (S #|ids|) <? 2 ^ 31)%Z) (nonconstant_branches brs)
   | Lsort s => wf_univs md (fun nu => Universes.closedu_sort nu s)
-  | Lind _ u => #|u| =? 0
+  | Lind _ u => wf_univs md (fun nu => Universes.closedu_level_instance nu u)
   | Lprod d c => wf_lamM md n d && wf_lamM md n c
   | Llet _ d b => wf_lamM md n d && wf_lamM md (S n) b
   | Lval c => wf_sconst c
@@ -1668,8 +1668,12 @@ elim/lambda_ind_decompose: t r sz cont U B.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|k]; first exact: pos_instance_pres.
   by apply: pres_keep; exact: keep_ret.
-- move=> ind [|l u] r sz cont U B //= _ _; rw /compile_structured_constant.
-  by apply: pres_keep; keep_tac.
+- move=> ind [|l u] r sz cont U B /= Hu HU.
+    by rw /compile_structured_constant; apply: pres_keep; keep_tac.
+  apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+  apply: pres_comp_app => [d c|a d c /= [<-|//]].
+  + by rw /compile_structured_constant; apply: pres_keep; keep_tac.
+  + by apply: pres_compile_instance => //; destruct md; [right|left].
 - move=> d c IHd IHc r sz cont U B /= /andP [Hd Hc] HU.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|c1]; first exact: IHd.
@@ -1891,8 +1895,11 @@ move=> Hr; elim/lambda_ind_decompose: t n sz cont st code st'.
   apply: comp_app_head H => // -[] d c st0 cd st1 _ H.
   rw /compile_sort_instance in H; binv H; binv H; move: H => [= <- _].
   by exists x1, c; split => //; exact: pos_instance_entry E1.
-- move=> ind [|l u] n sz cont st code st' //= _; rw /compile_structured_constant => H.
-  by binv H; binv H; move: H => [= <- _]; exists (Kconst (Const_ind ind)), cont.
+- move=> ind [|l u] n sz cont st code st' /= _ H.
+    by rw /compile_structured_constant in H; binv H; binv H; move: H => [= <- _];
+      exists (Kconst (Const_ind ind)), cont.
+  binv H.
+  apply: comp_app_head H => // a d c st0 cd st1 /= [<-|//]; first exact: compile_instance_head.
 - move=> d c _ IHc n sz cont st code st' /= /andP [_ Hc] H; binv H; binv H.
   exact: IHc _ _ _ _ _ _ Hc H.
 - move=> na d b IHd _ n sz cont st code st' /= /andP [Hd _] H; binv H; binv H.

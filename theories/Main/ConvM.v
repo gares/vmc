@@ -156,6 +156,12 @@ with conv_atom_with : conv_pb -> nat -> atom -> list zipper -> atom -> list zipp
       (Instance.of_level_instance u1) (Instance.of_level_instance u2) ->
     conv_stack_with k stk1 stk2 -> conv_args_with k args1 args2 ->
     conv_atom_with pb k (Aconst kn) (Zapp (Vuinst u1 :: args1) :: stk1) (Aconst kn) (Zapp (Vuinst u2 :: args2) :: stk2)
+| caw_ind_inst pb k ind u1 args1 stk1 u2 args2 stk2 :
+    compare_stack (Zapp (Vuinst u1 :: args1) :: stk1) (Zapp (Vuinst u2 :: args2) :: stk2) ->
+    cmp_universe_instance (compare_universe Σ Conv)
+      (Instance.of_level_instance u1) (Instance.of_level_instance u2) ->
+    conv_stack_with k stk1 stk2 -> conv_args_with k args1 args2 ->
+    conv_atom_with pb k (Aind ind) (Zapp (Vuinst u1 :: args1) :: stk1) (Aind ind) (Zapp (Vuinst u2 :: args2) :: stk2)
 
 with conv_stack_with : nat -> list zipper -> list zipper -> Prop :=
 | csw_nil k : conv_stack_with k [] []
@@ -893,7 +899,7 @@ Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
-Context (Hmono : mono_inds Σ) (Heta : eta_meta Σ).
+Context (Heta : eta_meta Σ).
 
 Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
     ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
@@ -928,7 +934,7 @@ Theorem vm_conv_sound_m_typed pb Γ t1 t2 T1 T2 l1 l2
        conv_val_m ge1 Σ pb #|Γ| v1 v2) :
   ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-exact: (vm_conv_sound_m Σ wfΣ Hmk HPT ge1 ge2 Hgdc1 Hgdc2 (R_vm Σ) (R_vm_vm_inv Σ wfΣ Hmono Heta HPT) pb Γ t1 t2 l1 l2
+exact: (vm_conv_sound_m Σ wfΣ Hmk HPT ge1 ge2 Hgdc1 Hgdc2 (R_vm Σ) (R_vm_vm_inv Σ wfΣ Heta HPT) pb Γ t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   (R_vm_same_type Σ Γ t1 t2 T1 T2 Hty1 Hty2 HT) Htrans1 Htrans2 Hwf1 Hwf2 Hterm1 Hterm2 Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2
   Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
