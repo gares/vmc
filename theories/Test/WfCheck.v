@@ -1,7 +1,7 @@
 (** * Rocq's kernel accepts the environments of the tests
 
-    The theorems of TopApplicable.v, TypesApplicable.v and UnivApplicable.v
-    (and SafeApplicable.v, on the same environments) assume [wf Σ]. If
+    The theorems of TopApplicable.v, TypesApplicable.v, UnivApplicable.v
+    and PolyIndApplicable.v (and SafeApplicable.v, on the same environments) assume [wf Σ]. If
     this hypothesis were false they would say nothing, which happens easily:
     the environment that MetaRocq quotes is not always well formed
     (SetUniv.v). [wf Σ] is not proved (MetaRocq takes the guard condition as
@@ -14,7 +14,7 @@
       universes [u], [u1]; a level that it does not declare becomes one that
       does not exist, and is rejected. At the end the kernel must have added
       no constraint on them. At most two levels besides [Set], and no
-      constraint, are supported: this is enough for the five environments.
+      constraint, are supported: this is enough for the six environments.
     - A polymorphic constant is declared in a section whose universes stand
       for its levels, and quoted back: it must have the same type, body and
       universe context, up to the names of the levels. Its uses at an
@@ -22,7 +22,9 @@
     - Nothing is template polymorphic, as in MetaRocq.
     - An inductive type is quoted back, and must be the one of the
       environment: so the data that the kernel computes (sort, elimination,
-      indices, constructors) are right there too.
+      indices, constructors) are right there too. A polymorphic inductive
+      type is declared as it is, and must have the same universe context,
+      up to the names of the levels, and the same variance.
     - A constant without a body (an axiom or an opaque constant) only has its
       type checked.
 
@@ -37,7 +39,7 @@ Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Template Require Import All ReflectAst.
 From MetaRocq.Utils Require Import utils.
 From VMC.Test Require Import SetUniv TopApplicable.
-From VMC.Test Require TypesApplicable UnivApplicable.
+From VMC.Test Require TypesApplicable UnivApplicable PolyIndApplicable.
 From Stdlib Require Import List ssreflect.
 Set Warnings "already-declared-rewrite-hint-db".
 Import ListNotations MonadNotation.
@@ -260,6 +262,9 @@ Definition declare_poly (ds : list (kername * global_decl)) (i : nat) (ls : list
   | _ => Extractable.tmFail "not a constant"%bs
   end.
 
+Definition poly_ind (d : global_decl) : bool :=
+  if d is InductiveDecl {| ind_universes := Polymorphic_ctx _ |} then true else false.
+
 (** The polymorphic constants as the kernel has them, quoted back. *)
 Fixpoint quote_poly (ds : list (kername * global_decl)) : TemplateMonad (list constant_body) :=
   match ds with
@@ -287,6 +292,28 @@ Fixpoint same_consts (cs cs' : list constant_body) : bool :=
   | _, _ => false
   end.
 
+(** Two inductive types have the same universe context up to the names of
+    the levels, and the same variance. *)
+Definition same_ind_univs (m m' : mutual_inductive_body) : bool :=
+  match ind_universes m, ind_universes m' with
+  | Monomorphic_ctx, Monomorphic_ctx => true
+  | Polymorphic_ctx (ns, cs), Polymorphic_ctx (ns', cs') =>
+      Nat.eqb (List.length ns) (List.length ns') && UnivConstraintSet.equal cs cs'
+  | _, _ => false
+  end
+  && match ind_variance m, ind_variance m' with
+     | None, None => true
+     | Some v, Some v' => eqb v v'
+     | _, _ => false
+     end.
+
+Fixpoint same_ind_univs_all (ms ms' : list mutual_inductive_body) : bool :=
+  match ms, ms' with
+  | [], [] => true
+  | m :: ms, m' :: ms' => same_ind_univs m m' && same_ind_univs_all ms ms'
+  | _, _ => false
+  end.
+
 (** ** Declaring an environment *)
 
 (** After the declarations: the inductive types and the polymorphic
@@ -308,6 +335,7 @@ Definition check (Σ : global_env) (ds : list (kername * global_decl))
   supported Σ
   && eqb (List.map (fun m => view (InductiveDecl m)) back)
        (flat_map (fun d => if d.2 is InductiveDecl _ then [view d.2] else []) ds)
+  && same_ind_univs_all back (flat_map (fun d => if d.2 is InductiveDecl m then [m] else []) ds)
   && same_consts (flat_map (fun d => if d.2 is ConstantDecl c then
                               if poly_size d.2 is Some _ then [c] else [] else []) ds) pback
   && Nat.eqb (List.length ctx) 0.
@@ -397,6 +425,59 @@ MetaRocq Run (declare_range ds 11 3).
 MetaRocq Run (declare_end ds).
 Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
 End Univ.
+
+(** The one with polymorphic inductive types, as it is quoted: these are
+    declared as they are, by [tmMkInductive], and the polymorphic constants
+    in one section each. *)
+Module PolyInd.
+Definition Σ := Eval vm_compute in PolyIndApplicable.PolyInd.prog_q.1.
+MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
+Definition ds := Eval vm_compute in to_declare mp Σ.
+
+Example layout : List.map (fun d => (poly_size d.2, poly_ind d.2)) ds =
+  [(None, true); (Some 1, false); (None, false); (None, true); (Some 2, false); (Some 1, false);
+   (None, false); (None, false); (None, false); (None, false); (None, false); (Some 2, false);
+   (None, false); (None, false); (None, false); (None, false)].
+Proof. by vm_compute. Qed.
+
+MetaRocq Run (declare_range ds 0 1).
+Section Phd.
+Polymorphic Universe v0.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Prop)) (tmDefinition "phd_q"%bs)).
+#[universes(polymorphic)] Definition phd_ls := Eval vm_compute in prod_levels phd_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 1 phd_ls).
+End Phd.
+MetaRocq Run (declare_range ds 2 2).
+Section Pfrom.
+Polymorphic Universes v0 v1.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Type@{v1} -> Prop)) (tmDefinition "pfrom_q"%bs)).
+#[universes(polymorphic)] Definition pfrom_ls := Eval vm_compute in prod_levels pfrom_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 4 pfrom_ls).
+End Pfrom.
+Section Plen.
+Polymorphic Universe v0.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Prop)) (tmDefinition "plen_q"%bs)).
+#[universes(polymorphic)] Definition plen_ls := Eval vm_compute in prod_levels plen_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 5 plen_ls).
+End Plen.
+MetaRocq Run (declare_range ds 6 5).
+Section PL.
+Polymorphic Universes v0 v1.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Type@{v1} -> Prop)) (tmDefinition "pl_q"%bs)).
+#[universes(polymorphic)] Definition pl_ls := Eval vm_compute in prod_levels pl_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 11 pl_ls).
+End PL.
+MetaRocq Run (declare_range ds 12 4).
+MetaRocq Run (declare_end ds).
+Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
+
+(** The kernel's [plist] and [pbox] are polymorphic, with one level, no
+    constraint and no variance. *)
+Example poly_back : List.map (fun m => (ind_universes m, ind_variance m)) back =
+  [(Polymorphic_ctx ([nNamed "u"], UnivConstraintSet.empty), None); (Monomorphic_ctx, None);
+   (Polymorphic_ctx ([nNamed "u"], UnivConstraintSet.empty), None); (Monomorphic_ctx, None)].
+Proof. by vm_compute. Qed.
+End PolyInd.
 
 (** ** Rejected environments
 
