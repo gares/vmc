@@ -34,11 +34,17 @@ depending on the workload.
   `rocq_ensure_stack`, `realloc_rocq_stack`), and the C compiler. The full
   list is in [README.theorems.md](../README.theorems.md#what-is-trusted)
   and in `DISCREPANCIES.md`.
-- **Primitive operations** (int63, floats, arrays, strings), `SUBSTINSTANCE`
-  and the cofixpoint instructions are not verified yet. In the builds below
-  they run upstream's code. The fixpoint instructions (`CLOSUREREC`,
-  `GRABREC`, `OFFSETCLOSURE*`, `vm_fix.c`) run the verified code in the
-  9.3.1 builds, upstream's in the 9.3.0 ones.
+- **Not verified:** the primitive operations on floats, arrays and strings
+  (the `CHECK*FLOAT*` and `CHECKCAMLCALL*` instructions), which run
+  upstream's code in every build. Since the measurements below were made,
+  the cofixpoint instructions (`vm_cofix.c`, `vm_force.c`), the thirty
+  `CHECK<OP>INT63` of primitive integers (`vm_int63.c`) and `SUBSTINSTANCE`
+  (`vm_ext.c`; it calls OCaml's `UVars.subst_instance_instance` through the
+  trusted `rocq_subst_instance_vm`) were verified, and the builds run them;
+  the benchmark below was not re-run since (its workloads use none of them,
+  and the cost of the glue per instruction is the same). The fixpoint
+  instructions (`CLOSUREREC`, `GRABREC`, `OFFSETCLOSURE*`, `vm_fix.c`) run
+  the verified code in the 9.3.1 builds, upstream's in the 9.3.0 ones.
 
 ## How it is measured
 
@@ -61,6 +67,14 @@ compilation change.
   fixpoint re-entries: 8 times on a small `vm_compute` of two fixpoints, 40
   times in `tools/difftest/conv/FixPairs.v` (gdb breakpoints on
   `step_MAKEACCU` in `hybrid`, on its inlined line in `hybrid-regs`).
+- Re-run with `SUBSTINSTANCE` verified (2026-12-24, macOS arm64, `hybrid`
+  against the switch's Rocq): VM set 169/169, full test-suite 2376/2376 (4
+  output differences: load paths printed by `success/Print.v` and Ltac
+  profiler percentages); `audit` passes 149 of the 169 files, the 20 others
+  stop on floats, arrays or strings. `tools/vmbuild/tests/SubstInstance.v`
+  gives the switch's output on `hybrid` and `audit`; it runs
+  `step_SUBSTINSTANCE` 30 times (lldb breakpoint in `hybrid`'s
+  `rocqworker`).
 - All of them reject `tools/difftest/upstream/pushaccmany.v` with the correct
   `vm_compute` results; 9.3.1 has the PUSHACCMANY fix. At 9.3.0 stock and
   `switch` accepted it (proving `False`) and every verified variant rejected it.

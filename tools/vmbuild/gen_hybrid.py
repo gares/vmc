@@ -262,6 +262,27 @@ def function_definitions(sources):
     return defs
 
 
+UINT63_H = "rocq_uint63_native.h"
+
+
+def rename_upstream_duplicates(text, uint63_h, sources):
+    """Rename upstream's definitions in rocq_uint63_native.h of the functions
+    that vm_int63.c defines too (uint63_mulc, ...): rocq_interp.c includes
+    that header, so without it the build has two definitions of each (a
+    duplicate symbol in mode hybrid, a redefinition in the modes that
+    #include the verified files). Upstream's copies were used only by the
+    handlers the verified ones replace."""
+    pat = r"^(?:static )?value (\w+)\("
+    ours = {m.group(1) for src in sources for m in re.finditer(pat, src, re.M)}
+    dups = sorted(n for n in re.findall(pat, uint63_h, re.M) if n in ours)
+    inc = '#include "%s"\n' % UINT63_H
+    if text.count(inc) != 1:
+        die("%s include not found" % UINT63_H)
+    before = "".join("#define %s vmc_upstream_%s\n" % (n, n) for n in dups)
+    after = "".join("#undef %s\n" % n for n in dups)
+    return text.replace(inc, before + inc + after, 1), dups
+
+
 def defined_macros(sources):
     names = []
     for src in sources:
@@ -750,6 +771,8 @@ def main():
             rooted = set()
     text, done = gen_interp(interp, a.mode, table, protos, vm_state_struct(state_h),
                             register_macros(state_h), inline, rooted)
+    text, dups = rename_upstream_duplicates(text, rd(a.upstream, UINT63_H), sources)
+    print("gen_hybrid: upstream's %s renamed (defined by the verified files)" % " ".join(dups))
     if audit:
         text, unverified = audit_interp(text)
     wr("rocq_interp.c", text)
