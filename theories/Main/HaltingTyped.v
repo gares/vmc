@@ -85,7 +85,7 @@ Theorem slice_theorem_co_halting_typed gdp t σ T lam ρ sp a envv x W sto m σ0
       (st_store s') /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
-pose proof (not_wrong_typed Σ wfΣ HPT Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans)
+pose proof (not_wrong_typed Σ wfΣ HPT Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans)
   Hsubst (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans) Hcode Hfix) as Hsafe1.
 exact: (slice_theorem_co_halting Σ wfΣ Γ Hmk HPT ge ak acc_pc fw Hgdc gdp t σ T lam ρ sp a envv x W sto m σ0
   σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal).
@@ -122,7 +122,7 @@ Theorem slice_theorem_full_halting_typed gdp t σ T lam ρ sp a envv x W sto m �
       (st_store s') /\
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
-pose proof (not_wrong_typed Σ wfΣ HPT Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans)
+pose proof (not_wrong_typed Σ wfΣ HPT Hcc Hccons Hmk Γ ρ lam t σ T (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans)
   Hsubst (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) (wf_lam_closedL _ _ Hwf_lam) (vm_lambda_consts _ (@prim_const_ok_ccode _ _ Σ wfΣ HPT) _ _ _ Htrans) Hcode Hfix) as Hsafe1.
 exact: (slice_theorem_full_halting Σ wfΣ Γ Hmk HPT ge ak acc_pc fw Hgdc gdp t σ T lam ρ sp a envv x W sto m σ0
   σ1 r Htrans Hsubst Htyped Hwf_lam Hsafe1 Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal).

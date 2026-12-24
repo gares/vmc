@@ -717,7 +717,7 @@ Theorem compile_program_correct_typed t σ T lam ρ v sp a envv x W sto :
      exists o, step (pg_code P) (pg_globals P) s1 = Some o).
 Proof.
 move=> Hl He Hρ HT Hwf P Hcs Hsto HFV.
-pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
+pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ HT) Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
 split; first exact: compile_program_correct ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok Hcs Hsto HFV.
 exact: (proj1 (compile_program_safe ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok Hcs Hsto HFV)).
 Qed.
@@ -736,7 +736,7 @@ Theorem compile_program_dyn_typed t σ T lam ρ v sp a envv x W sto :
     Dyn.dyn (pg_code P) s1.
 Proof.
 move=> Hl He Hρ HT Hwf P Hcs Hsto HFV.
-pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
+pose proof (eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT _ _ _ _ _ _ He (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ HT) Hl) Hρ (typing_typing_x _ _ _ _ HT)) as Hok.
 exact: compile_program_dyn ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf Hok Hcs Hsto HFV.
 Qed.
 
