@@ -498,7 +498,7 @@ its proof does not answer: can they all hold for a real program, and do they
 describe what Rocq really does?
 
 **They can all hold.** Hypotheses that no program satisfies would make the
-theorem empty. Four tests apply the theorem to programs quoted by MetaRocq.
+theorem empty. Five tests apply the theorem to programs quoted by MetaRocq.
 Three of them, in [Test/TopApplicable.v](theories/Test/TopApplicable.v),
 apply `vm_conv_sound_same_type` to closed terms, for conversion:
 
@@ -527,14 +527,31 @@ two variables `P : nat -> Set` and `n : nat`:
   levels. The types are not convertible (`types_not_conv`), because of the
   sorts: the test for conversion answers no.
 
+The last, in [Test/UnivApplicable.v](theories/Test/UnivApplicable.v),
+applies both theorems to a program with universe-polymorphic constants over
+`nat`, used at the closed instances of two global levels `w`, `w'` and of
+`Set`:
+
+- `Univ.val_sound`: `twice@{w} nat S (swap@{Set w} nat S (pid@{Set} nat O))`
+  against `4`. The body of `swap` calls `twice` and `pid` at its own second
+  universe variable, and runs `SUBSTINSTANCE` for them;
+- `Univ.A_sound`, `Univ.T_sound`: the axiom `pA@{w}` against itself, and
+  `pT@{w}`, whose value is the sort `Type@{u}` of the body of `pT` at the
+  instance `w`, against `Type@{w}`. The test compares the instances of
+  polymorphic constants (`ConvL3Run.conv3_run_inst`) and answers no for
+  `pA@{w}` against `pA@{Set}` and `pA@{w'}`. The decoder reads the global
+  levels listed in `us` (`VmCheck.genv`, `VmCheck.dec`): two levels that it
+  does not list have the same word, and the test is then stuck on `pA@{w}`
+  against `pA@{w'}` (`Univ.NoLevels`).
+
 | Hypothesis | In all tests |
 |---|---|
 | Translation to lambda code and its side conditions (`vr_trans`, `vr_wf`) | computed |
 | The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks. In `types_sound` the machine environment holds the two variables (`VmCheck.fv_env`) |
 | The slot of each constant holds the value of its body (`vr_side`) | computed by a loader, then accepted by a proved checker ([Compile/Link.v](theories/Compile/Link.v)) |
 | The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
-| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, [Refine/Exec.v](theories/Refine/Exec.v)) |
-| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
+| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, `Univ`, [Refine/Exec.v](theories/Refine/Exec.v)) |
+| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, `Univ`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
 | `masks_ok`, `ctors_bounded`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
 | `prim_consts_wf Σ`, `prim_table_wf Σ` | computed on the environments as MetaRocq quotes them: they register the primitive types but do not declare them (`VmCheck.prims_undeclared_ok`); the table `no_prims` has no operation (`PrimRed.no_prims_wf`) |
 | Both terms, or both types, are well typed | follows from `wf Σ` |
@@ -546,11 +563,12 @@ compared with Rocq's own on test terms
 ([How the trusted parts are tested](#how-the-trusted-parts-are-tested)). For
 the C code, RefinedC proves that if the interpreter is called in a state that
 satisfies its precondition and returns, the run that `vr_run` and `vr_final`
-assume exists. The precondition, `vm_safe_co`, holds of the eight programs of
-these tests (two for each theorem):
+assume exists. The precondition, `vm_safe_co`, holds of the thirteen programs
+of these tests:
 [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) proves it on the
 loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
-same for `Fix`, `FourColor` and `Types`), by `vm_safe_check` and
+same for `Fix`, `FourColor` and `Types`; `Univ.safe_v`, `Univ.safe_4`,
+`Univ.safe_A`, `Univ.safe_T`, `Univ.safe_W`), by `vm_safe_check` and
 `vm_safe_check_open`. It assumes `wf Σ` and `rew_guard prim_rules`.
 
 **What this does not show:**
@@ -567,9 +585,9 @@ same for `Fix`, `FourColor` and `Types`), by `vm_safe_check` and
   environment of a program that has this problem.
 - No test has a cofixpoint, a local definition in the context, or a pair of
   sorts other than equal sorts and `Set` below a `Type`.
-- No test applies the main theorems to a term that uses a
-  universe-polymorphic constant
-  ([Test/UnivApplicable.v](theories/Test/UnivApplicable.v)).
+- The environment of `Univ` is not sent back to the kernel: MetaRocq's
+  `tmMkDefinition` declares monomorphic constants only, so WfCheck.v cannot
+  declare its polymorphic constants. Its `wf Σ` is untested.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.

@@ -51,6 +51,14 @@ Test.SafeApplicable   FourColor.safe1
 Test.SafeApplicable   FourColor.safe2
 Test.SafeApplicable   Types.safe1
 Test.SafeApplicable   Types.safe2
+Test.UnivApplicable   Univ.val_sound
+Test.UnivApplicable   Univ.A_sound
+Test.UnivApplicable   Univ.T_sound
+Test.SafeApplicable   Univ.safe_v
+Test.SafeApplicable   Univ.safe_4
+Test.SafeApplicable   Univ.safe_A
+Test.SafeApplicable   Univ.safe_T
+Test.SafeApplicable   Univ.safe_W
 '
 
 # Allowed axioms (extended regexps on the fully qualified name).
