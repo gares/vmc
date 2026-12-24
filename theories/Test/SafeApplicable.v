@@ -120,11 +120,25 @@ End Fix.
 Module FourColor.
 Import TopApplicable.FourColor.
 
+(** The two halves of [code_check] are computed apart: together they take
+    more than 2 s. *)
+Lemma small1 : prog_smallb (pg_code P1) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma stack1 : stack_ok_fast (pg_code P1) (pg_globals P1) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
 Lemma code1 : code_check (pg_code P1) (pg_globals P1) = true.
+Proof. by rw /code_check small1 stack1. Qed.
+
+Lemma small2 : prog_smallb (pg_code P2) = true.
+Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+
+Lemma stack2 : stack_ok_fast (pg_code P2) (pg_globals P2) = true.
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
 Lemma code2 : code_check (pg_code P2) (pg_globals P2) = true.
-Proof. vm_cast_no_check (@eq_refl _ true). Qed.
+Proof. by rw /code_check small2 stack2. Qed.
 
 Theorem safe1 : wf Σ -> rew_guard prim_rules ->
   forall cap, 256 <= cap -> vm_safe_pi (pg_code P1) (accumulate_pos P1) mem1.1 cap mem1.2.
