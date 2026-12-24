@@ -213,7 +213,7 @@ have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) s
 have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) t σ T lam ρ v sp a envv x W sto
   Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
 have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) _ _ _ _ _ _ Hterm
-  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst
+  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans) Hsubst
   (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped).
 have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
   Hsto Hfv.
@@ -276,7 +276,7 @@ have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) s
 have Hdyn := compile_program_dyn_typed Σ wfΣ Γ ge ak Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) t σ T lam ρ v sp a envv x W sto
   Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
 have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) _ _ _ _ _ _ Hterm
-  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst
+  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans) Hsubst
   (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped).
 have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
   Hsto Hfv.

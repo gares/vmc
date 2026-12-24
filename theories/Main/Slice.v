@@ -365,7 +365,7 @@ have [[W' [w [s2 [HW [Hs2 [Hvw [Hsto2 [Ew Hh2]]]]]]]] Hsafe] :=
 have Hsafe' : Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
 have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) _ _ _ _ _ _ Hterm
-  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst HtypedX.
+  (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans) Hsubst HtypedX.
 have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
   Hsto Hfv.
 have [s3 [m' [Hs3 [Hh3 [Hr3 [Hld3 Hv3]]]]]] := Hrefine _ _ _ _ _ Hload Hld Hrun Hfinal Hsafe' Hacc.
@@ -374,7 +374,7 @@ have E : s2 = s3.
 subst s3.
 have [t' [Hred Hden]] :=
   eval_sound_otr Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) ρ lam v t σ T Hterm
-    (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst HtypedX.
+    (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (typing_subst_insts_ok _ wfΣ _ _ _ _ Htyped) Htrans) Hsubst HtypedX.
 subst w; exists W', m', s2, (st_accu s2), t'.
 by do 10 (split => //).
 Qed.

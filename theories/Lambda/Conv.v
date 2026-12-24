@@ -3614,14 +3614,20 @@ Qed.
     the free variables of [Γ] give values that the conversion test
     accepts; if [t1] and [t2] are compared as the VM may compare them
     ([R Γ t1 t2]), then [t1 =η t2]. *)
+Lemma wt_in_insts_ok Γ t : wt_in Γ t -> insts_ok Σ t.
+Proof. by move=> [Γ' [_ [T HT]]]; exact: typing_x_insts_ok wfΣ _ _ _ HT. Qed.
+
 Theorem conv_term_sound pb Γ t1 t2 l1 l2 v1 v2 :
   vm_lambda_of_term Σ (ccode Σ) t1 = Some l1 -> vm_lambda_of_term Σ (ccode Σ) t2 = Some l2 ->
   eval (rel_env #|Γ|) l1 v1 -> eval (rel_env #|Γ|) l2 v2 ->
   R Γ t1 t2 -> conv_val Σ pb #|Γ| v1 v2 ->
   ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-by move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) E1 /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H)) E2;
-  apply: conv_term_sound_otr.
+move=> E1 E2 He1 He2 HR12; have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
+move: E1 E2 He1 He2 HR12.
+move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ _ Hw1)) E1.
+move=> /(vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ _ Hw2)) E2.
+exact: conv_term_sound_otr.
 Qed.
 
 (** The same for the unoptimised translation ([lambda_of_term]). *)
@@ -3631,7 +3637,11 @@ Corollary conv_term_sound_lot pb Γ t1 t2 l1 l2 v1 v2 :
   R Γ t1 t2 -> conv_val Σ pb #|Γ| v1 v2 ->
   ∥ pbηp pb Σ Γ t1 t2 ∥.
 Proof.
-by move=> /(lot_otr _ _ Halias (fun _ _ _ H => H)) E1 /(lot_otr _ _ Halias (fun _ _ _ H => H)) E2; apply: conv_term_sound_otr.
+move=> E1 E2 He1 He2 HR12; have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
+move: E1 E2 He1 He2 HR12.
+move=> /(lot_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ _ Hw1)) E1.
+move=> /(lot_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ _ Hw2)) E2.
+exact: conv_term_sound_otr.
 Qed.
 
 End Sound.

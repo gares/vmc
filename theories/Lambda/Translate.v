@@ -335,14 +335,31 @@ Definition const_inst_size (kn : kername) : option nat :=
   | _ => None
   end.
 
+(** Every constant of the parts of [t] that the translation reads has an
+    instance of the size of its universe context. The translation does not
+    test it, as genlambda; typing gives it
+    ([OptimizeCorrect.typing_insts_ok]), and the delta reduction of an
+    alias to its target needs it. *)
+Fixpoint insts_ok (t : term) : bool :=
+  match t with
+  | tConst kn u =>
+      match const_inst_size kn with Some n => n =? #|u| | None => false end
+  | tProd _ A B | tLambda _ A B => insts_ok A && insts_ok B
+  | tLetIn _ d A b => insts_ok d && insts_ok A && insts_ok b
+  | tApp f a => insts_ok f && insts_ok a
+  | tCase _ p c brs =>
+      insts_ok p.(preturn) && insts_ok c && forallb (fun br => insts_ok br.(bbody)) brs
+  | tProj _ c => insts_ok c
+  | tFix mfix _ | tCoFix mfix _ => forallb (fun d => insts_ok d.(dtype) && insts_ok d.(dbody)) mfix
+  | _ => true
+  end.
+
 (** The [Const] case of [Genlambda.lambda_of_app], given the translations
     [largs] of the arguments: [Lconst] of the constant after its aliases,
     with the universe instance, applied to the arguments it uses and to
     dummies ([mask_args]). A primitive operation has the empty instance.
-    Deviation: the instance must be a list of levels ([levels_of_instance];
-    Rocq's instances always are) of the size of the universe context of
-    the constant; the kernel relies on typing for the size, which the
-    delta reduction of an alias to its target needs. *)
+    The instance must be a list of levels ([levels_of_instance]; Rocq's
+    instances always are). *)
 Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option lambda))
     : option lambda :=
   match pt_op kn with
@@ -352,15 +369,13 @@ Definition lambda_of_const (kn : kername) (u : Instance.t) (largs : list (option
     | _ => None
     end
   | None =>
-    match levels_of_instance u, const_inst_size kn, get_alias #|declarations Σ| kn with
-    | Some lu, Some n, Some (kn', mask) =>
-      if n =? #|u| then
-        match map_option_out (mask_args mask largs) with
-        | Some las => Some (mkLapp (Lconst kn' lu) las)
-        | None => None
-        end
-      else None
-    | _, _, _ => None
+    match levels_of_instance u, get_alias #|declarations Σ| kn with
+    | Some lu, Some (kn', mask) =>
+      match map_option_out (mask_args mask largs) with
+      | Some las => Some (mkLapp (Lconst kn' lu) las)
+      | None => None
+      end
+    | _, _ => None
     end
   end.
 
@@ -903,7 +918,6 @@ Inductive lot_spec : term -> lambda -> Prop :=
     lot_spec (mkApps (tConst kn []) args) (lambda_of_prim kn op las)
 | ls_const kn lu args kn' mask las :
     pt_op kn = None ->
-    const_inst_size Σ kn = Some #|lu| ->
     get_alias CT #|declarations Σ| kn = Some (kn', mask) ->
     map_option_out (mask_args mask (map lot args)) = Some las ->
     lot_spec (mkApps (tConst kn (Instance.of_level_instance lu)) args) (mkLapp (Lconst kn' lu) las).
@@ -965,10 +979,9 @@ Proof.
     + move=> kn u _ /=; rw /lambda_of_const.
       case Ep: (pt_op kn) => [op|].
       * by case: u => // -[<-]; apply: (ls_prim _ _ [] []).
-      * case El: (levels_of_instance u) => [lu|] //; case Es: (const_inst_size _ _) => [n|] //.
-        case E: (get_alias _ _ _) => [[kn' mask]|] //; case: Nat.eqb_spec => // En [<-].
-        rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ [] _ _ [] Ep _ E) => //.
-        by rw (length_levels_of_instance _ _ El) Es En.
+      * case El: (levels_of_instance u) => [lu|] //.
+        case E: (get_alias _ _ _) => [[kn' mask]|] // [<-].
+        by rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ [] _ _ [] Ep E).
     + by move=> ind [|? ?] _ //= [<-]; constructor.
     + by move=> ind c u _; exact: (lot_construct_spec _ _ _ []).
     + move=> ci p c brs _; rw (lot_tCase _ _ ci p c brs).
@@ -993,11 +1006,10 @@ Proof.
       case Ep: (pt_op kn) => [op|].
       * case: u => //; case E: (map_option_out _) => [las|] // [<-].
         by apply: ls_prim => //; apply: opt_list_map_Forall2.
-      * case El: (levels_of_instance u) => [lu|] //; case Es: (const_inst_size _ _) => [n|] //.
-        case E: (get_alias _ _ _) => [[kn' mask]|] //; case: Nat.eqb_spec => // En.
+      * case El: (levels_of_instance u) => [lu|] //.
+        case E: (get_alias _ _ _) => [[kn' mask]|] //.
         case E': (map_option_out _) => // [las] [<-].
-        rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ _ _ _ _ Ep _ E E').
-        by rw (length_levels_of_instance _ _ El) Es En. }
+        by rw (levels_of_instance_spec _ _ El); apply: (ls_const _ _ _ _ _ _ Ep E E'). }
     case Hc: (isConstruct h).
     + case: h Hh Hc Hk => // ind c u _ _ _; rw lot_mkApps_construct.
       exact: lot_construct_spec.

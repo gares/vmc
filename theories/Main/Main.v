@@ -451,7 +451,7 @@ Theorem side_pre_pi Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
   ModelInt63.vm_safe_pi (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
-have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) He Hwt Ho.
+have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hwt) Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
 have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
@@ -510,7 +510,7 @@ Theorem side_pre Γ t lam ak acc_pc fw gdp cap sp a envv x W sto m σ0
   Safe.vm_safe_full (pg_code P) acc_pc gdp cap σ0.
 Proof.
 have [v He] := Hterm.
-have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) He Hwt Ho.
+have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hwt) Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
 have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
@@ -592,9 +592,9 @@ Proof.
 have [_ [Ho1 Ho2]] := inv_scope _ _ HR _ _ _ HR12.
 have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HR12.
 have [v1 He1] := Hterm1; have [v2 He2] := Hterm2.
-have Hok1 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans1)
+have Hok1 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t1 l1 v1 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hw1) Htrans1)
   He1 Hw1 Ho1.
-have Hok2 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans2)
+have Hok2 := eval_ok_rel_env Σ wfΣ Hmk HPT (CB := CB) (MB := MB) (SR := SR) Γ t2 l2 v2 (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hw2) Htrans2)
   He2 Hw2 Ho2.
 have Hwf1' : wf_lam #|rel_env #|Γ| | l1 by rw length_rel_env.
 have Hwf2' : wf_lam #|rel_env #|Γ| | l2 by rw length_rel_env.

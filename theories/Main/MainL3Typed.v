@@ -78,7 +78,8 @@ Lemma vready_top Γ t T l v :
 Proof.
 move=> HT0 Htrans He.
 pose proof (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ HT0) as HT.
-have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ) (fun _ _ _ H => H) _ _ Htrans.
+have El := vm_lambda_otr _ _ (ccode_alias_ok Σ wfΣ) (fun _ _ _ H => H) _ _
+  (typing_insts_ok _ wfΣ _ _ _ HT0) Htrans.
 have Hwt : wt_in Σ Γ t by apply: wt_in_of; exists T; exact: HT.
 have Ho : is_open_term Γ t := subject_is_open_term (wfΣ := wfΣ) HT0.
 have [t' [[Hr] [Hd Hok]]] := eval_term Σ wfΣ (ccode_soundness Σ wfΣ) Hmk HPT Γ t l v El He Hwt Ho.
