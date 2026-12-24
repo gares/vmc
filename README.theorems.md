@@ -543,6 +543,11 @@ applies both theorems to a program with universe-polymorphic constants over
   does not list have the same word, and the test is then stuck on `pA@{w}`
   against `pA@{w'}` (`Univ.NoLevels`).
 
+  Its environment is quoted from a term that uses the seven constants, not
+  from a tuple: a tuple brings the template-polymorphic `prod`, whose levels
+  the quoted environment does not declare, and `wf Σ` would be false
+  (`WfCheck.UnivTuple`).
+
 | Hypothesis | In all tests |
 |---|---|
 | Translation to lambda code and its side conditions (`vr_trans`, `vr_wf`) | computed |
@@ -554,7 +559,7 @@ applies both theorems to a program with universe-polymorphic constants over
 | `masks_ok`, `ctors_bounded`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
 | `prim_consts_wf Σ`, `prim_table_wf Σ` | computed on the environments as MetaRocq quotes them: they register the primitive types but do not declare them (`VmCheck.prims_undeclared_ok`); the table `no_prims` has no operation (`PrimRed.no_prims_wf`) |
 | Both terms, or both types, are well typed | follows from `wf Σ` |
-| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)) |
+| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)). All five are tested ([Test/WfCheck.v](theories/Test/WfCheck.v)) |
 | `rew_guard prim_rules` | **assumed** (see [What is trusted](#what-is-trusted)) |
 
 **They describe what Rocq does.** The compiler and the conversion test are
@@ -578,15 +583,16 @@ same for `Fix`, `FourColor` and `Types`; `Univ.safe_v`, `Univ.safe_4`,
   declared. The tests use `Set` in place of the levels
   ([Test/SetUniv.v](theories/Test/SetUniv.v)).
   [Test/WfCheck.v](theories/Test/WfCheck.v) sends the declarations of the
-  four environments back to Rocq's kernel, which accepts them all. This
-  trusts the quoting of MetaRocq, and that its typing rules agree with those
-  of the kernel. The main theorem does not apply directly to the quoted
+  five environments (`Ring`, `Fix`, `FourColor`, `Types`, `Univ`; those of
+  SafeApplicable.v are the same) back to Rocq's kernel, which accepts them
+  all. The polymorphic constants of `Univ` are declared in a section whose
+  universes stand for their levels, and quoted back: the kernel gives them
+  the same type, body and universe context, up to the names of the levels.
+  This trusts the quoting of MetaRocq, and that its typing rules agree with
+  those of the kernel. The main theorem does not apply directly to the quoted
   environment of a program that has this problem.
 - No test has a cofixpoint, a local definition in the context, or a pair of
   sorts other than equal sorts and `Set` below a `Type`.
-- The environment of `Univ` is not sent back to the kernel: MetaRocq's
-  `tmMkDefinition` declares monomorphic constants only, so WfCheck.v cannot
-  declare its polymorphic constants. Its `wf Σ` is untested.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.

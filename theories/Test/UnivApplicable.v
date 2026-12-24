@@ -22,9 +22,9 @@
     loader and the conversion test is proved by computation
     ([VmCheck.vm_ran_exec], [ConvL3Run.conv3_run_inst]); two are left,
     [wf Σ] and [rew_guard prim_rules]. SafeApplicable.v proves the
-    precondition of the C loop on these runs. WfCheck.v does not test this
-    environment: MetaRocq's [tmMkDefinition] declares monomorphic constants
-    only, and cannot send a polymorphic body back to the kernel. *)
+    precondition of the C loop on these runs. WfCheck.v tests [wf Σ]: Rocq's
+    kernel accepts the declarations of this environment, as it is quoted,
+    the polymorphic constants included. *)
 
 (* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
 Set Warnings "-already-declared-rewrite-hint-db".
@@ -71,7 +71,12 @@ Definition tA' : Type@{w'} := pA@{w'}.
 Definition tT : Type@{w+1} := pT@{w}.
 Definition tW : Type@{w+1} := Type@{w}.
 
-MetaRocq Quote Recursively Definition prog_q := (val_test, four, tA, tA_set, tA', tT, tW).
+(** The environment is quoted from a term that uses the seven constants,
+    not from a tuple: a tuple brings the template-polymorphic [prod], whose
+    levels the quoted environment does not declare. The types are bound by
+    [fun], not [let], whose type [Type@{w+1}] would become a new level. *)
+MetaRocq Quote Recursively Definition prog_q :=
+  (let _ := val_test in let _ := four in fun (_ : tA) (_ : tA_set) (_ : tA') (_ : tT) (_ : tW) => tt).
 MetaRocq Quote Definition val_q := val_test.
 MetaRocq Quote Definition four_q := four.
 MetaRocq Quote Definition tA_q := tA.
