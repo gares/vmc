@@ -115,7 +115,7 @@ Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
   | Lcofix init defs =>
       (init <? #|defs|) &&
       forallb (fun '(ty, bd) => wf_lamM md n ty && wf_lamM md (#|defs| + n) bd) defs
-  | Lconst _ u => if md is Bound nu then Universes.closedu_level_instance nu u else #|u| =? 0
+  | Lconst _ u => Universes.closedu_level_instance (if md is Bound nu then nu else 0) u
   | Luint _ => true
   (* [CHECK<OP>INT63] takes its arguments in [accu] and [sp[0]]: the
      translation applies the operation to exactly its arity
@@ -175,11 +175,19 @@ Definition link_ok (kb : kername * uinstance * lambda) : bool :=
       wf_lamM (Bound nu) #|(decompose_Llam kb.2).1| (decompose_Llam kb.2).2
   end.
 
-Lemma const_head_wf n f : wf_lam n f -> const_head f = None.
-Proof. by case: f => //= kn [|l u]. Qed.
-
 Lemma closed_sort_wf md s : Universes.closedu_sort 0 s -> closed_sort md s = true.
 Proof. by case: md. Qed.
+
+(** A non-empty instance with no universe variable is compiled as a
+    structured constant, in every mode. *)
+Lemma closed_inst_wf md u : u <> [] -> Universes.closedu_level_instance 0 u ->
+  is_toplevel_inst md u = false /\ is_closed_inst md u = true.
+Proof.
+case: u => [//|l u] _ /andP [Hl Hu]; case: md => [|nu] //=; split.
+- by case: l Hl => //= n; rw andbF.
+- apply/andP; split; first by case: l Hl.
+  by move: Hu; elim: u => //= l' u IH /andP [Hl' /IH ->]; case: l' Hl'.
+Qed.
 
 (** ** The compiler state *)
 
@@ -1534,9 +1542,13 @@ by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
 Qed.
 
 Lemma pres_compile_instance r u sz cont U B :
-  toplevel_univs r || U -> pres (Pfv U B) (compile_instance env r u sz cont).
+  (toplevel_univs r || U) \/ (u <> [] /\ Universes.closedu_level_instance 0 u) ->
+  pres (Pfv U B) (compile_instance env r u sz cont).
 Proof.
-move=> HU; rw /compile_instance.
+move=> [HU|[Hu Hc]]; rw /compile_instance.
+2: { have [-> ->] := closed_inst_wf (ge_univ env) _ Hu Hc.
+     apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
+     by rw /compile_structured_constant; apply: pres_keep; keep_tac. }
 apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
 case: is_toplevel_inst; last case: is_closed_inst.
 - apply: pres_bind => [|k]; first exact: pos_instance_pres.
@@ -1547,7 +1559,7 @@ case: is_toplevel_inst; last case: is_closed_inst.
 Qed.
 
 Lemma pres_compile_constant r kn u args sz cont U B :
-  toplevel_univs r || U -> (forall a d c, In a args -> pres (Pfv U B) (a d c)) ->
+  (toplevel_univs r || U) \/ (u <> [] /\ Universes.closedu_level_instance 0 u) -> (forall a d c, In a args -> pres (Pfv U B) (a d c)) ->
   pres (Pfv U B) (compile_constant env r kn u args sz cont).
 Proof.
 move=> HU Ha; rw /compile_constant.
@@ -1596,8 +1608,8 @@ elim/lambda_ind_decompose: t r sz cont U B.
     by move=> a d c Ha; apply: IHargs => //; exact: Hargs.
   case Eh: (const_head f) => [[kn u]|].
     have [Ef Hu] := const_head_some _ _ _ Eh; subst f.
-    have HU' : toplevel_univs r || U.
-      destruct md => //; destruct u as [|l u]; [by case: Hu|by move: Hf].
+    have HU' : (toplevel_univs r || U) \/ (u <> [] /\ Universes.closedu_level_instance 0 u).
+      by destruct md; [right|left].
     apply: pres_compile_constant => // a d c /in_map_iff [a0 [<- Hin]].
     by apply: IHargs => //; exact: Hargs.
   rw /comp_app; case: Nat.eqb; first exact: IHf.
@@ -1710,9 +1722,8 @@ elim/lambda_ind_decompose: t r sz cont U B.
 - move=> kn [|l u] r sz cont U B /= Hu HU.
     apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
     by apply: pres_keep; exact: keep_ret.
-  destruct md as [|nu] => //.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
-  by apply: pres_compile_constant.
+  by apply: pres_compile_constant => //; destruct md; [right|left].
 - move=> i r sz cont U B _ _ /=; rw /compile_structured_constant.
   by apply: pres_keep; keep_tac.
 - move=> kn op args /Forall_forall IHargs r sz cont U B /= /andP [_ /forallb_forall Hargs] HU.

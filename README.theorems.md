@@ -395,7 +395,7 @@ compilation) and on the emitted code (after).
 | a block of fixpoints has fewer than `2^31` functions | `wf_lam` (`Lfix`) | CLOSUREREC, `out_int`, `vmemitcodes.ml:493` (silent truncation) |
 | a projection index is below `2^31` | `wf_lam` (`Lproj`) | PROJ, `out_int`, `vmemitcodes.ml:541` (silent truncation) |
 | a primitive operation has exactly its arity | `wf_lam` (`Lprim`) | by construction, `genlambda.ml:577` (`lambda_of_prim`) |
-| the program and the bodies of monomorphic constants name no universe instance and their sorts no universe variable; in the body of a universe-polymorphic constant with `nu` variables, the universe variables of sorts and of the instances of constants are below `nu`; no inductive type has an instance (universe-polymorphic inductive types are outside the fragment) | `wf_lamM md` (`Lsort`, `Lind`, `Lconst`): `wf_lam` in `Global` mode, `wf_lamM (Bound nu)` for the body of a polymorphic constant under its leading abstractions (`SimCompile.link_ok`) | none: a restriction of the proofs, not a bound of Rocq |
+| in the program and the bodies of monomorphic constants, the instances of constants are closed (global levels and `Set`, no universe variable: the code loads them as structured constants) and the sorts have no universe variable; in the body of a universe-polymorphic constant with `nu` variables, the universe variables of sorts and of the instances of constants are below `nu`; no inductive type has an instance (universe-polymorphic inductive types are outside the fragment) | `wf_lamM md` (`Lsort`, `Lind`, `Lconst`): `wf_lam` in `Global` mode, `wf_lamM (Bound nu)` for the body of a polymorphic constant under its leading abstractions (`SimCompile.link_ok`) | none: a restriction of the proofs, not a bound of Rocq |
 | a polymorphic constant has between 1 and `2^62` universe variables (its instance is an OCaml array; a constant with none is compiled as a monomorphic one) | `SimCompile.link_ok`, in `Link.link_check` | the length of an OCaml array, `Sys.max_array_length`; `vmbytegen.ml:944-956` |
 | the branches of a match are in the shape of the compiler | `StaticSyn.wf_branches`, `kok` (SWITCH sizes) | by construction (`vmbytegen.ml`); the SWITCH assertion, `vmemitcodes.ml:523-526` |
 | every word of the emitted code is a 32-bit integer (every `out_int` operand fits: GRAB, GRABREC, MAKEBLOCK, APPLY, ...; the operand of the MAKEACCU of a function slot) | `Slice.prog_int32` (`side_ok`) | `out_int`, `vmemitcodes.ml:322-323`; `rocq_fix_code.c:75` (silent truncation) |
@@ -567,9 +567,8 @@ same for `Fix`, `FourColor` and `Types`), by `vm_safe_check` and
   environment of a program that has this problem.
 - No test has a cofixpoint, a local definition in the context, or a pair of
   sorts other than equal sorts and `Set` below a `Type`.
-- No test has a universe-polymorphic constant: the theorems do not apply to
-  a term that uses one, since `wf_lam` admits a constant with a non-empty
-  instance only inside a polymorphic body
+- No test applies the main theorems to a term that uses a
+  universe-polymorphic constant
   ([Test/UnivApplicable.v](theories/Test/UnivApplicable.v)).
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
