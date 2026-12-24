@@ -6429,14 +6429,22 @@ by rw (IH Hu); case: l Hl.
 Qed.
 
 (** The code of [compile_instance] loads the value of the instance. *)
-Lemma compile_instance_run nu ρ r sz FV R u u' K st code st' s :
-  mode_ok (Bound nu) ρ -> univ_relW ρ r sz FV R -> fv_ok st ->
-  compile_instance (gmode (Bound nu)) r u sz K st = (code, st') ->
+Lemma compile_instance_run md ρ r sz FV R u u' K st code st' s :
+  mode_ok md ρ -> isB md \/ (u <> [] /\ Universes.closedu_level_instance 0 u) ->
+  univ_relW ρ r sz FV R -> fv_ok st ->
+  compile_instance (gmode md) r u sz K st = (code, st') ->
   is_prefix (rev (fv_rev (cs_fv st'))) FV ->
   L.inst_eval (L.cur_inst ρ) u = Some u' -> matchk code s R ->
   exists s1, star s s1 /\ matchk K s1 (set_accu R (inst_val u')).
 Proof.
-move=> [ι [Ei [Hl Hb]]] Hu Hok Hc Hpre; rw Ei => Hi Hm.
+case: md => [|nu] Hmd Hcl.
+  case: Hcl => [//|[Hu Hcl]] _ _ Hc Hpre Hi Hm.
+  apply bind_inv in Hc as [[] [st1 [_ Hc]]].
+  move: Hc; have [-> ->] := closed_inst_wf (ge_univ ge) _ Hu Hcl => Hc.
+  apply bind_inv in Hc as [[] [st2 [_ Ec]]]; case: Ec => Ecode _; subst code.
+  move: Hi; rw (L.inst_eval_closed _ _ Hcl) => -[<-].
+  exact: advance Hm erefl erefl.
+move: Hmd => [ι [Ei [Hl Hb]]] Hu Hok Hc Hpre; rw Ei => Hi Hm.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
 have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
 move: Hc; case Et: is_toplevel_inst => Hc.
@@ -6470,9 +6478,10 @@ Qed.
 
 (** The code of the instance and of the constant of [compile_constant]
     with no argument. *)
-Lemma const_inst_prefix nu ρ r sz FV R kn u u' K st code st' s :
-  mode_ok (Bound nu) ρ -> univ_relW ρ r sz FV R -> fv_ok st ->
-  comp_args (fun a sz cont => a sz cont) [compile_instance (gmode (Bound nu)) r u] sz
+Lemma const_inst_prefix md ρ r sz FV R kn u u' K st code st' s :
+  mode_ok md ρ -> isB md \/ (u <> [] /\ Universes.closedu_level_instance 0 u) ->
+  univ_relW ρ r sz FV R -> fv_ok st ->
+  comp_args (fun a sz cont => a sz cont) [compile_instance (gmode md) r u] sz
     (Kpush :: Kgetglobal kn :: K) st = (code, st') ->
   is_prefix (rev (fv_rev (cs_fv st'))) FV ->
   L.inst_eval (L.cur_inst ρ) u = Some u' -> matchk code s R ->
@@ -6480,10 +6489,10 @@ Lemma const_inst_prefix nu ρ r sz FV R kn u u' K st code st' s :
     matchk K s1 (mkRegs (map SVal [inst_val u'] ++ r_sp R) (ge_const_val ge kn) (r_env R) (r_extra R)
                   (r_store R)).
 Proof.
-move=> Hmd Hu Hok Ea Hpre Hi Hm.
+move=> Hmd Hcl Hu Hok Ea Hpre Hi Hm.
 rw comp_args_loop /= Nat.add_0_r Nat.sub_0_r in Ea.
 apply bind_inv in Ea as [c1 [st4 [Ea Eb]]]; case: Eb => Ec1 Est; subst code st4.
-have [s1 [Hs1 Hm1]] := compile_instance_run _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hu Hok Ea Hpre Hi Hm.
+have [s1 [Hs1 Hm1]] := compile_instance_run _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcl Hu Hok Ea Hpre Hi Hm.
 have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl.
 have [s3 [Hs3 Hm3]] := advance _ _ _ _ _ _ _ _ _ Hm2 erefl erefl.
 exists s3; split; last exact: Hm3.
@@ -6674,12 +6683,11 @@ Lemma sim_const_inst ρ kn u mask b u' v :
   P_evalA [L.Vuinst u'] (poly_inst_body b) v -> P_evalA ρ (Lconst kn u) v.
 Proof.
 move=> Hcs Hu Hg Hi Hev IH V HV md r sz cont code st st' FV t0 s R Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp _.
-destruct md as [|nu0].
-  by move: Hwf => /= /Nat.eqb_spec /length_zero_iff_nil.
+have Hcl : isB md \/ (u <> [] /\ Universes.closedu_level_instance 0 u) by destruct md; [right|left].
 have Hpos : 0 < #|u| by case: (u) Hu => [|? ?] /=; [done|lia].
 have [Hb [lbl [Ewa Hpc]]] := (Hcs kn).2.2 _ _ _ Hg Hpos.
 have Hmd' : mode_ok (Bound #|u|) [L.Vuinst u'] by exists u'; rw (inst_eval_length _ _ _ Hi).
-case: u Hu Hi Hwf Hc Hg Hpos Hb Hpc Hmd' => [//|l u] _ Hi Hwf Hc Hg Hpos Hb Hpc Hmd'.
+case: u Hu Hi Hwf Hc Hg Hpos Hb Hpc Hmd' Hcl => [//|l u] _ Hi Hwf Hc Hg Hpos Hb Hpc Hmd' Hcl.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
 have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
 move: Hc; rw /compile_constant => Hc.
@@ -6717,7 +6725,7 @@ have Happ : forall extras ra e x rest, (extras <> [] -> is_fun v) ->
 have Hnps := npops_sp _ _ _ _ _ _ Henv Hnp.
 case Etc: (is_tailcall cont) => [k|] Hc.
 all: apply bind_inv in Hc as [cf [st3 [Ec Ea]]]; case: Ec => Ecf Est; subst cf st3;
-  have [s1 [Hs1 Hm1]] := const_inst_prefix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Henv.2.2.2.2 Hok2 Ea Hpre Hi Hm;
+  have [s1 [Hs1 Hm1]] := const_inst_prefix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcl Henv.2.2.2.2 Hok2 Ea Hpre Hi Hm;
   apply: (app1_post V cont _ s s1 R wa (inst_val u') _ Ewf Hnps Happ Hs1); by rw Etc.
 Qed.
 
@@ -6764,11 +6772,12 @@ Qed.
 
 (** Evaluating the arguments, then the instance, then the constant, of
     [compile_constant] with arguments. *)
-Lemma const_args_prefix V nu ρ args vs r d kn u u' K ci st1 st2 code st3 FV tt s R :
+Lemma const_args_prefix V md ρ args vs r d kn u u' K ci st1 st2 code st3 FV tt s R :
   P_argsA ρ args vs -> wle W V -> eval_args_ok ρ args vs ->
-  mode_ok (Bound nu) ρ -> forallb (wf_lamM (Bound nu) #|ρ|) args -> args <> [] ->
-  compile_instance (gmode (Bound nu)) r u (d + #|args|) (Kpush :: Kgetglobal kn :: K) st1 = (ci, st2) ->
-  args_loop (compile_lam (gmode (Bound nu)) r) (d + (#|args| - 1)) 0 args (Kpush :: ci) st2 = (code, st3) ->
+  mode_ok md ρ -> isB md \/ (u <> [] /\ Universes.closedu_level_instance 0 u) ->
+  forallb (wf_lamM md #|ρ|) args -> args <> [] ->
+  compile_instance (gmode md) r u (d + #|args|) (Kpush :: Kgetglobal kn :: K) st1 = (ci, st2) ->
+  args_loop (compile_lam (gmode md) r) (d + (#|args| - 1)) 0 args (Kpush :: ci) st2 = (code, st3) ->
   fv_ok st1 -> is_prefix (rev (fv_rev (cs_fv st3))) FV -> Funs (cs_funs st3) ->
   cenv_ok r d tt -> matchk code s R -> env_relW V ρ r d FV R -> store_invW V (r_store R) ->
   L.inst_eval (L.cur_inst ρ) u = Some u' ->
@@ -6777,14 +6786,14 @@ Lemma const_args_prefix V nu ρ args vs r d kn u u' K ci st1 st2 code st3 FV tt 
     matchk K s' (mkRegs (map SVal (inst_val u' :: ws) ++ r_sp R) (ge_const_val ge kn) (r_env R)
                   (r_extra R) σ').
 Proof.
-move=> IHargs HV Hargs Hmd Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi Hi.
+move=> IHargs HV Hargs Hmd Hcl Hwa Hne Ec Ea Hok1 Hpre Hfuns Hcenv Hm Henv Hsi Hi.
 have [Hle2 Hok2] := mono_compile_instance _ _ _ _ _ _ _ _ Ec Hok1.
-have [Hle3 _] := mono_args_loop (compile_lam (gmode (Bound nu)) r) _ 0 args _
+have [Hle3 _] := mono_args_loop (compile_lam (gmode md) r) _ 0 args _
   (fun a d c _ => compile_lam_mono _ r a d c) _ _ _ Ea Hok2.
 have Hlen := eval_args_ok_length _ _ _ Hargs.
 have Hn : 1 <= #|args| by case: (args) Hne => //= *; lia.
 have Ed : d + (#|args| - 1) - (0 + #|args| - 1) = d by lia.
-have [V1 [w [ws [s1 [HV1 [Hs1 [Hf1 [Hsi1 Hm1]]]]]]]] := IHargs V HV (Bound nu) r _ 0 _ code st2 st3 FV tt s R
+have [V1 [w [ws [s1 [HV1 [Hs1 [Hf1 [Hsi1 Hm1]]]]]]]] := IHargs V HV md r _ 0 _ code st2 st3 FV tt s R
   Hmd Hwa Hne Ea Hok2 Hpre Hfuns ltac:(lia) ltac:(by rw Ed) Hm ltac:(by rw Ed) Hsi erefl isT.
 rw /= in Hm1.
 have [s2 [Hs2 Hm2]] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl.
@@ -6793,7 +6802,7 @@ have Henv1 := env_relW_mono _ _ _ _ _ _ _ HV1 Henv.
 set R2 := set_sp _ _ in Hm2.
 have Henv2 : env_relW V1 ρ r (d + #|args|) FV R2.
   by rw Hlw; apply: (env_rel_push (W:=V1) _ _ _ _ R R2 (map SVal (w :: ws)) _ Hcenv erefl erefl (le_n _) Henv1).
-have [s3 [Hs3 Hm3]] := compile_instance_run _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Henv2.2.2.2.2 Hok1 Ec
+have [s3 [Hs3 Hm3]] := compile_instance_run _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcl Henv2.2.2.2.2 Hok1 Ec
   (prefix_le _ _ _ Hle3 Hpre) Hi Hm2.
 have [s4 [Hs4 Hm4]] := advance _ _ _ _ _ _ _ _ _ Hm3 erefl erefl.
 have [s5 [Hs5 Hm5]] := advance _ _ _ _ _ _ _ _ _ Hm4 erefl erefl.
@@ -6819,8 +6828,7 @@ move: Hwf => /andP [/andP [/Nat.ltb_lt Hn Hwf] Hwa].
 have Hne : args <> [] by move=> E; rw E /= in Hn; lia.
 have Hlen := eval_args_ok_length _ _ _ Hargs.
 have Hnps := npops_sp _ _ _ _ _ _ Henv Hnp.
-destruct md as [|nu0].
-  by move: Hwf => /= /Nat.eqb_spec /length_zero_iff_nil.
+have Hcl : isB md \/ (u <> [] /\ Universes.closedu_level_instance 0 u) by destruct md; [right|left].
 have Hvsne : vs <> [] by move=> E; subst vs; apply: Hne; apply/length_zero_iff_nil.
 (* the call of the constant on the instance and the arguments *)
 have [u' [wa [cp [Ewa [Ewf [Hi Hcall]]]]]] : exists u' wa cp, ge_const_val ge kn = wa /\
@@ -6854,9 +6862,9 @@ have [u' [wa [cp [Ewa [Ewf [Hi Hcall]]]]]] : exists u' wa cp, ge_const_val ge kn
     move=> V' HV' ws Hf' σ Hsi' extras ra e x rest Hfx.
     exact: (appn_accu V' (L.Aconst kn) _ (L.Vuinst _ :: vs) (inst_val _ :: ws) cp HV' (Hva V')
               (Forall2_cons _ _ (vr_uinst _) Hf') ltac:(done) Ewf σ Hsi' extras ra e x rest Hfx). }
-have Hc' : compile_lam (gmode (Bound nu0)) r (Lapp (Lconst kn u) args) sz cont st =
-    (set_max_stack_size sz ;;; compile_constant (gmode (Bound nu0)) r kn u
-       (map (fun a sz cont => compile_lam (gmode (Bound nu0)) r a sz cont) args) sz cont) st.
+have Hc' : compile_lam (gmode md) r (Lapp (Lconst kn u) args) sz cont st =
+    (set_max_stack_size sz ;;; compile_constant (gmode md) r kn u
+       (map (fun a sz cont => compile_lam (gmode md) r a sz cont) args) sz cont) st.
   by case: (u) Hu.
 rw Hc' in Hc.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
@@ -6868,10 +6876,10 @@ move: Hc; rw /comp_app /= length_map.
 case Etc: (is_tailcall cont) => [k|] Hc.
 - (* tail call: APPTERM *)
   apply bind_inv in Hc as [cf [st2 [Ec Ea]]]; case: Ec => Ecf Est; subst cf st2.
-  have [ci [st2 [Eci Ea']]] := const_code_split (Bound nu0) r u args sz _ st1' code st' Hne Ea.
+  have [ci [st2 [Eci Ea']]] := const_code_split md r u args sz _ st1' code st' Hne Ea.
   have [V1 [ws [s1 [σ1 [HV1 [Hs1 [Hf1 [Hlw [Hsi1 Hm1]]]]]]]]] :=
-    const_args_prefix V nu0 ρ args vs r sz kn u u' _ ci st1' st2 code st' FV tt s R
-      IHargs HV Hargs Hmd Hwa Hne Eci Ea' Hok1' Hpre Hfuns Hcenv Hm Henv Hsi Hi.
+    const_args_prefix V md ρ args vs r sz kn u u' _ ci st1' st2 code st' FV tt s R
+      IHargs HV Hargs Hmd Hcl Hwa Hne Eci Ea' Hok1' Hpre Hfuns Hcenv Hm Henv Hsi Hi.
   set R1 := mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R) σ1.
   apply: (PostW_pre_regs V V1 _ _ s s R R1 HV1 (star_refl _ _ _)) => //.
   apply: (appn_post V1 cont v s s1 R1 wa (inst_val u' :: ws) cp Ewf Hnps ltac:(done)
@@ -6881,10 +6889,10 @@ case Etc: (is_tailcall cont) => [k|] Hc.
   + (* short application: APPLY1..4 *)
     move/Nat.leb_le: Hle4 => Hle4.
     apply bind_inv in Hc as [cf [st2 [Ec Ea]]]; case: Ec => Ecf Est; subst cf st2.
-    have [ci [st2 [Eci Ea']]] := const_code_split (Bound nu0) r u args sz _ st1' code st' Hne Ea.
+    have [ci [st2 [Eci Ea']]] := const_code_split md r u args sz _ st1' code st' Hne Ea.
     have [V1 [ws [s1 [σ1 [HV1 [Hs1 [Hf1 [Hlw [Hsi1 Hm1]]]]]]]]] :=
-      const_args_prefix V nu0 ρ args vs r sz kn u u' _ ci st1' st2 code st' FV tt s R
-        IHargs HV Hargs Hmd Hwa Hne Eci Ea' Hok1' Hpre Hfuns Hcenv Hm Henv Hsi Hi.
+      const_args_prefix V md ρ args vs r sz kn u u' _ ci st1' st2 code st' FV tt s R
+        IHargs HV Hargs Hmd Hcl Hwa Hne Eci Ea' Hok1' Hpre Hfuns Hcenv Hm Henv Hsi Hi.
     set R1 := mkRegs (r_sp R) (r_accu R) (r_env R) (r_extra R) σ1.
     apply: (PostW_pre_regs V V1 _ _ s s R R1 HV1 (star_refl _ _ _)) => //.
     apply: (appn_post V1 cont v s s1 R1 wa (inst_val u' :: ws) cp Ewf Hnps ltac:(done)
@@ -6905,10 +6913,10 @@ case Etc: (is_tailcall cont) => [k|] Hc.
     have Henv' : env_relW V ρ r (sz + 3) FV R'.
       exact: (env_rel_push (W:=V) _ _ _ _ R R' (frame (Cpos (lpos lbl)) (r_env R) (r_extra R)) _ Hcenv
                erefl erefl (Nat.le_0_l _) Henv).
-    have [ci [st5 [Eci Ea']]] := const_code_split (Bound nu0) r u args (sz + 3) _ st2 ca st' Hne Ea.
+    have [ci [st5 [Eci Ea']]] := const_code_split md r u args (sz + 3) _ st2 ca st' Hne Ea.
     have [V1 [ws [s1 [σ1 [HV1 [Hs1 [Hf1 [Hlw [Hsi1 Hm1]]]]]]]]] :=
-      const_args_prefix V nu0 ρ args vs r (sz + 3) kn u u' _ ci st2 st5 ca st' FV 0 _ R'
-        IHargs HV Hargs Hmd Hwa Hne Eci Ea' Hok2 Hpre Hfuns Hcenv' (code_at _ _ R' Hpl ltac:(pend))
+      const_args_prefix V md ρ args vs r (sz + 3) kn u u' _ ci st2 st5 ca st' FV 0 _ R'
+        IHargs HV Hargs Hmd Hcl Hwa Hne Eci Ea' Hok2 Hpre Hfuns Hcenv' (code_at _ _ R' Hpl ltac:(pend))
         Henv' Hsi Hi.
     rw Ewa in Hm1.
     have [q1 [Eq1 [Hd1 Hpl1]]] := matchk_dec _ _ _ _ _ Hm1 erefl erefl erefl.
@@ -6950,9 +6958,8 @@ Lemma sim_const_accu_inst ρ kn u u' :
   P_evalA ρ (Lconst kn u) (L.Vaccu (L.Aconst kn) [L.Vuinst u']).
 Proof.
 move=> Hcs Hu Hg Hi V HV md r sz cont code st st' FV t0 s R Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp _.
-destruct md as [|nu].
-  by move: Hwf => /= /Nat.eqb_spec /length_zero_iff_nil.
-case: u Hu Hi Hwf Hc => [//|l u] _ Hi Hwf Hc.
+have Hcl : isB md \/ (u <> [] /\ Universes.closedu_level_instance 0 u) by destruct md; [right|left].
+case: u Hu Hi Hwf Hc Hcl => [//|l u] _ Hi Hwf Hc Hcl.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
 have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
 move: Hc; rw /compile_constant => Hc.
@@ -6967,7 +6974,7 @@ have Happ := app1_accu V _ wa (inst_val u') (L.Vuinst u') cp HV Hva (vr_uinst _)
 have Hnps := npops_sp _ _ _ _ _ _ Henv Hnp.
 case Etc: (is_tailcall cont) => [k|] Hc.
 all: apply bind_inv in Hc as [cf [st3 [Ec Ea]]]; case: Ec => Ecf Est; subst cf st3;
-  have [s1 [Hs1 Hm1]] := const_inst_prefix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Henv.2.2.2.2 Hok2 Ea Hpre Hi Hm;
+  have [s1 [Hs1 Hm1]] := const_inst_prefix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcl Henv.2.2.2.2 Hok2 Ea Hpre Hi Hm;
   apply: (app1_post V cont _ s s1 R wa (inst_val u') cp Ewf Hnps Happ Hs1); by rw Etc.
 Qed.
 
