@@ -1,6 +1,7 @@
 (** * Rocq's kernel accepts the environments of the tests
 
-    The theorems of TopApplicable.v and TypesApplicable.v assume [wf Σ]. If
+    The theorems of TopApplicable.v, TypesApplicable.v and UnivApplicable.v
+    (and SafeApplicable.v, on the same environments) assume [wf Σ]. If
     this hypothesis were false they would say nothing, which happens easily:
     the environment that MetaRocq quotes is not always well formed
     (SetUniv.v). [wf Σ] is not proved (MetaRocq takes the guard condition as
@@ -10,10 +11,14 @@
     - Each declaration gets a new name, and refers to the new names of the
       previous ones.
     - Universes: the levels that the environment declares become the fresh
-      universe [u]; a level that it does not declare becomes one that does
-      not exist, and is rejected. At the end the kernel must have added no
-      constraint on [u]. At most one level besides [Set], and no constraint,
-      are supported: this is enough for the four environments.
+      universes [u], [u1]; a level that it does not declare becomes one that
+      does not exist, and is rejected. At the end the kernel must have added
+      no constraint on them. At most two levels besides [Set], and no
+      constraint, are supported: this is enough for the five environments.
+    - A polymorphic constant is declared in a section whose universes stand
+      for its levels, and quoted back: it must have the same type, body and
+      universe context, up to the names of the levels. Its uses at an
+      instance are checked as in the kernel.
     - Nothing is template polymorphic, as in MetaRocq.
     - An inductive type is quoted back, and must be the one of the
       environment: so the data that the kernel computes (sort, elimination,
@@ -24,14 +29,15 @@
     This is a test, not a proof of [wf Σ]: it trusts the quoting of MetaRocq
     and the agreement of its typing rules with those of the kernel. The last
     part shows that the environments of [Fix] and [FourColor] are rejected
-    as they are quoted, without [SetUniv.set_levels]. *)
+    as they are quoted, without [SetUniv.set_levels], and so is the one of
+    [Univ] quoted from a tuple. *)
 
 (* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
 Set Warnings "-already-declared-rewrite-hint-db".
 From MetaRocq.Template Require Import All ReflectAst.
 From MetaRocq.Utils Require Import utils.
 From VMC.Test Require Import SetUniv TopApplicable.
-From VMC.Test Require TypesApplicable.
+From VMC.Test Require TypesApplicable UnivApplicable.
 From Stdlib Require Import List ssreflect.
 Set Warnings "already-declared-rewrite-hint-db".
 Import ListNotations MonadNotation.
@@ -40,18 +46,24 @@ Import ListNotations MonadNotation.
 Axiom any : forall T : Set, T.
 MetaRocq Quote Definition any_t := any.
 
-Universe u.
-MetaRocq Quote Definition type_u := Type@{u}.
-Definition lu : Level.t := Eval vm_compute in
-  match type_u with
-  | tSort (sType v) => match LevelExprSet.elements v with [(l, _)] => l | _ => Level.lzero end
-  | _ => Level.lzero
+(** The levels of the sorts of the domains of [A1 -> ... -> An -> Prop]. *)
+Fixpoint prod_levels (t : term) : list Level.t :=
+  match t with
+  | tProd _ (tSort (sType v)) B =>
+      match LevelExprSet.elements v with [(l, _)] => l :: prod_levels B | _ => [] end
+  | _ => []
   end.
+
+Universes u u1.
+MetaRocq Quote Definition type_us := (Type@{u} -> Type@{u1} -> Prop).
+Definition lus : list Level.t := Eval vm_compute in prod_levels type_us.
 
 (** ** New names *)
 
 Section Rename.
 Variable tbl : list (kername * kername).
+(** The new universes of the instances. *)
+Variable g : Universe.t -> Universe.t.
 
 Definition rk (k : kername) : kername :=
   match List.find (fun e => eqb e.1 k) tbl with Some e => e.2 | None => k end.
@@ -59,9 +71,9 @@ Definition ri (i : inductive) : inductive := mkInd (rk (inductive_mind i)) (indu
 
 Fixpoint ren (t : term) : term :=
   match t with
-  | tConst k i => tConst (rk k) i
-  | tInd i v => tInd (ri i) v
-  | tConstruct i n v => tConstruct (ri i) n v
+  | tConst k i => tConst (rk k) (List.map g i)
+  | tInd i v => tInd (ri i) (List.map g v)
+  | tConstruct i n v => tConstruct (ri i) n (List.map g v)
   | tEvar ev args => tEvar ev (List.map ren args)
   | tCast c k t => tCast (ren c) k (ren t)
   | tProd na A B => tProd na (ren A) (ren B)
@@ -70,7 +82,7 @@ Fixpoint ren (t : term) : term :=
   | tApp f args => tApp (ren f) (List.map ren args)
   | tCase ci p c brs =>
       tCase (mk_case_info (ri (ci_ind ci)) (ci_npar ci) (ci_relevance ci))
-        (map_predicate id ren ren p) (ren c) (List.map (map_branch ren) brs)
+        (map_predicate (List.map g) ren ren p) (ren c) (List.map (map_branch ren) brs)
   | tProj p c => tProj (mkProjection (ri (proj_ind p)) (proj_npars p) (proj_arg p)) (ren c)
   | tFix mfix i => tFix (List.map (map_def ren ren) mfix) i
   | tCoFix mfix i => tCoFix (List.map (map_def ren ren) mfix) i
@@ -128,19 +140,26 @@ Definition view (d : global_decl) :=
 
 Definition is_set (l : Level.t) : bool := eqb l Level.lzero.
 
+Definition levels (Σ : global_env) : list Level.t :=
+  List.filter (fun l => negb (is_set l)) (LevelSet.elements (universes Σ).1).
+
 Definition supported (Σ : global_env) : bool :=
-  Nat.leb (List.length (List.filter (fun l => negb (is_set l)) (LevelSet.elements (universes Σ).1))) 1
-  && UnivConstraintSet.is_empty (universes Σ).2.
+  Nat.leb (List.length (levels Σ)) (List.length lus) && UnivConstraintSet.is_empty (universes Σ).2.
+
+Definition undeclared : Level.t := Level.level "undeclared.0"%bs.
 
 (** The new name of a level: [f l], or a level that does not exist if the
-    environment does not declare [l]. *)
+    environment does not declare [l]. The variables of the polymorphic
+    constants stay. *)
 Definition new_level (f : Level.t -> Level.t) (Σ : global_env) (l : Level.t) : Level.t :=
-  if is_set l then l
-  else if LevelSet.mem l (universes Σ).1 then f l else Level.level "undeclared.0"%bs.
+  match l with
+  | Level.lzero | Level.lvar _ => l
+  | Level.level _ => if LevelSet.mem l (universes Σ).1 then f l else undeclared
+  end.
 
 (** The declarations [ds], the oldest first, with their names in the module
     [mp]: the [i]-th one gets the suffix [__i]. *)
-Fixpoint rename_all (mp : modpath) (tbl : list (kername * kername)) (i : nat)
+Fixpoint rename_all (g : Universe.t -> Universe.t) (mp : modpath) (tbl : list (kername * kername)) (i : nat)
     (ds : list (kername * global_decl)) : list (kername * global_decl) :=
   match ds with
   | [] => []
@@ -148,20 +167,28 @@ Fixpoint rename_all (mp : modpath) (tbl : list (kername * kername)) (i : nat)
       let s := ("__" ++ string_of_nat i)%bs in
       let (id, d) :=
         match d with
-        | ConstantDecl c => ((k.2 ++ s)%bs, ConstantDecl (map_constant_body (ren tbl) c))
+        | ConstantDecl c => ((k.2 ++ s)%bs, ConstantDecl (map_constant_body (ren tbl g) c))
         | InductiveDecl m =>
-            let m := ren_mind tbl s m in
+            let m := ren_mind tbl g s m in
             (match ind_bodies m with b :: _ => ind_name b | [] => s end, InductiveDecl m)
         end in
-      ((mp, id), d) :: rename_all mp ((k, (mp, id)) :: tbl) (S i) ds
+      ((mp, id), d) :: rename_all g mp ((k, (mp, id)) :: tbl) (S i) ds
   end.
 
 Definition renamed (f : Level.t -> Level.t) (mp : modpath) (Σ : global_env) : list (kername * global_decl) :=
-  rename_all mp [] 0
-    (List.rev (List.map (fun d => (d.1, map_decl_sorts (map_univ (new_level f Σ)) d.2)) (declarations Σ))).
+  let g := map_univ (new_level f Σ) in
+  rename_all g mp [] 0 (List.rev (List.map (fun d => (d.1, map_decl_sorts g d.2)) (declarations Σ))).
 
-(** The level that the environment declares becomes [u]. *)
-Definition to_declare := renamed (fun _ => lu).
+Fixpoint index (l : Level.t) (ls : list Level.t) : option nat :=
+  match ls with
+  | [] => None
+  | l' :: ls => if eqb l l' then Some 0 else option_map S (index l ls)
+  end.
+
+(** The [i]-th level that the environment declares becomes the [i]-th of
+    [lus]. *)
+Definition to_declare (mp : modpath) (Σ : global_env) :=
+  renamed (fun l => if index l (levels Σ) is Some i then nth i lus undeclared else undeclared) mp Σ.
 
 (** ** The declarations, one by one *)
 
@@ -179,6 +206,7 @@ Fixpoint declare_all (ds : list (kername * global_decl)) : TemplateMonad unit :=
   match ds with
   | [] => ret tt
   | (k, ConstantDecl c) :: ds =>
+      if cst_universes c is Polymorphic_ctx _ then tmFail ("polymorphic: " ++ k.2)%bs else
       let b := if cst_body c is Some b then b else tApp any_t [cst_type c] in
       tmMkDefinition k.2 (tCast b Cast (cst_type c)) ;; declare_all ds
   | (k, InductiveDecl m) :: ds => tmMkInductive false (entry_of m) ;; declare_all ds
@@ -192,32 +220,106 @@ Fixpoint quote_back (ds : list (kername * global_decl)) : TemplateMonad (list mu
   | (k, InductiveDecl _) :: ds => m <- tmQuoteInductive k ;; ms <- quote_back ds ;; ret (m :: ms)
   end.
 
-Definition has_u : Type@{u+1} := Type@{u}.
+Definition has_u : Type@{max(u+1, u1+1)} := Type@{u} -> Type@{u1}.
 
-Definition declare_env (ds : list (kername * global_decl)) : TemplateMonad unit :=
-  declare_all ds ;;
+(** ** Polymorphic constants
+
+    MetaRocq declares a polymorphic constant only inside a section whose
+    polymorphic universes [u0 ... un] stand for the levels of the constant.
+    [declare_poly ds i ls] declares the [i]-th declaration with the
+    variable [Level.lvar j] replaced by the [j]-th level of [ls], the names
+    of the universes of the section; closing the section makes it
+    polymorphic again. It uses the commands of MetaRocq's extractable monad,
+    which take a quoted type, and are run by a term without universes: the
+    constant then has the levels of the section and no other, and its
+    declared type, even an algebraic sort. *)
+
+Definition poly_size (d : global_decl) : option nat :=
+  match d with
+  | ConstantDecl {| cst_universes := Polymorphic_ctx (ns, _) |} => Some (List.length ns)
+  | _ => None
+  end.
+
+Definition declare_range (ds : list (kername * global_decl)) (i n : nat) : TemplateMonad unit :=
+  declare_all (firstn n (skipn i ds)).
+
+Definition declare_poly (ds : list (kername * global_decl)) (i : nat) (ls : list Level.t) :
+    Extractable.TM unit :=
+  match nth_error ds i with
+  | Some (k, ConstantDecl c) =>
+      if poly_size (ConstantDecl c) is Some n then
+        if Nat.eqb n (List.length ls) then
+          let s (t : term) : term := subst_instance (List.map Universe.of_level ls) t in
+          let decl := match cst_body c with
+            | Some b => Extractable.tmDefinition k.2 (Some (s (cst_type c))) (s b)
+            | None => Extractable.tmAxiom k.2 (s (cst_type c))
+            end in
+          Extractable.tmBind decl (fun _ => Extractable.tmReturn tt)
+        else Extractable.tmFail "wrong number of levels"%bs
+      else Extractable.tmFail "monomorphic"%bs
+  | _ => Extractable.tmFail "not a constant"%bs
+  end.
+
+(** The polymorphic constants as the kernel has them, quoted back. *)
+Fixpoint quote_poly (ds : list (kername * global_decl)) : TemplateMonad (list constant_body) :=
+  match ds with
+  | [] => ret []
+  | (k, d) :: ds =>
+      if poly_size d is Some _ then c <- tmQuoteConstant k false ;; cs <- quote_poly ds ;; ret (c :: cs)
+      else quote_poly ds
+  end.
+
+(** The same universe context up to the names of the levels, the same type
+    and the same body. *)
+Definition same_const (c c' : constant_body) : bool :=
+  match cst_universes c, cst_universes c' with
+  | Polymorphic_ctx (ns, cs), Polymorphic_ctx (ns', cs') =>
+      Nat.eqb (List.length ns) (List.length ns') && UnivConstraintSet.equal cs cs'
+  | _, _ => false
+  end
+  && eqb (string_of_term (cst_type c)) (string_of_term (cst_type c'))
+  && eqb (option_map string_of_term (cst_body c)) (option_map string_of_term (cst_body c')).
+
+Fixpoint same_consts (cs cs' : list constant_body) : bool :=
+  match cs, cs' with
+  | [], [] => true
+  | c :: cs, c' :: cs' => same_const c c' && same_consts cs cs'
+  | _, _ => false
+  end.
+
+(** ** Declaring an environment *)
+
+(** After the declarations: the inductive types and the polymorphic
+    constants quoted back, and the constraints on [lus]. *)
+Definition declare_end (ds : list (kername * global_decl)) : TemplateMonad unit :=
   ms <- quote_back ds ;; tmDefinition "back"%bs ms ;;
+  ps <- quote_poly ds ;; tmDefinition "pback"%bs ps ;;
   q <- tmQuoteRec has_u ;; ctx <- tmEval all (UnivConstraintSet.elements (universes q.1).2) ;;
   tmDefinition "ctx"%bs ctx ;; ret tt.
 
-(** What remains to be checked after [declare_env]: the inductive types are
-    the same, and the only constraint on [u] is [Set < u], which it had at
-    its declaration. *)
+Definition declare_env (ds : list (kername * global_decl)) : TemplateMonad unit :=
+  declare_all ds ;; declare_end ds.
+
+(** What remains to be checked after [declare_end]: the inductive types and
+    the polymorphic constants are the same, and the only constraints on the
+    levels of [lus] are [Set < l], which they had at their declaration. *)
 Definition check (Σ : global_env) (ds : list (kername * global_decl))
-    (back : list mutual_inductive_body) (ctx : list UnivConstraint.t) : bool :=
+    (back : list mutual_inductive_body) (pback : list constant_body) (ctx : list UnivConstraint.t) : bool :=
   supported Σ
   && eqb (List.map (fun m => view (InductiveDecl m)) back)
        (flat_map (fun d => if d.2 is InductiveDecl _ then [view d.2] else []) ds)
+  && same_consts (flat_map (fun d => if d.2 is ConstantDecl c then
+                              if poly_size d.2 is Some _ then [c] else [] else []) ds) pback
   && Nat.eqb (List.length ctx) 0.
 
-(** ** The four environments *)
+(** ** The environments *)
 
 Module Ring.
 Definition Σ := Eval vm_compute in TopApplicable.Ring.ring_q.1.
 MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
 Definition ds := Eval vm_compute in to_declare mp Σ.
 MetaRocq Run (declare_env ds).
-Example accepted : check Σ ds back ctx = true. Proof. by vm_compute. Qed.
+Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
 End Ring.
 
 Module Fix.
@@ -225,7 +327,7 @@ Definition Σ := Eval vm_compute in set_levels TopApplicable.Fix.fg_q.1.
 MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
 Definition ds := Eval vm_compute in to_declare mp Σ.
 MetaRocq Run (declare_env ds).
-Example accepted : check Σ ds back ctx = true. Proof. by vm_compute. Qed.
+Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
 End Fix.
 
 Module FourColor.
@@ -233,7 +335,7 @@ Definition Σ := Eval vm_compute in set_levels TopApplicable.FourColor.cf_q.1.
 MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
 Definition ds := Eval vm_compute in to_declare mp Σ.
 MetaRocq Run (declare_env ds).
-Example accepted : check Σ ds back ctx = true. Proof. by vm_compute. Qed.
+Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
 End FourColor.
 
 (** The one of the two types with variables, as it is quoted: [T2] has the
@@ -243,13 +345,63 @@ Definition Σ := Eval vm_compute in TypesApplicable.types_q.1.
 MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
 Definition ds := Eval vm_compute in to_declare mp Σ.
 MetaRocq Run (declare_env ds).
-Example accepted : check Σ ds back ctx = true. Proof. by vm_compute. Qed.
+Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
 End Types.
 
-(** ** As quoted, two of them are rejected
+(** The one with polymorphic constants, as it is quoted: one section for
+    each of them. *)
+Module Univ.
+Definition Σ := Eval vm_compute in UnivApplicable.Univ.prog_q.1.
+MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
+Definition ds := Eval vm_compute in to_declare mp Σ.
 
-    Here the levels keep their names, and so the constraints that they have
-    in Rocq. *)
+(** The blocks below follow this order of the declarations. *)
+Example layout : List.map (fun d => poly_size d.2) ds =
+  [Some 1; None; Some 1; Some 2; None; None; Some 1; None; None; None; Some 1; None; None; None].
+Proof. by vm_compute. Qed.
+
+Section Twice.
+Polymorphic Universe v0.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Prop)) (tmDefinition "twice_q"%bs)).
+#[universes(polymorphic)] Definition twice_ls := Eval vm_compute in prod_levels twice_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 0 twice_ls).
+End Twice.
+MetaRocq Run (declare_range ds 1 1).
+Section Pid.
+Polymorphic Universe v0.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Prop)) (tmDefinition "pid_q"%bs)).
+#[universes(polymorphic)] Definition pid_ls := Eval vm_compute in prod_levels pid_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 2 pid_ls).
+End Pid.
+Section Swap.
+Polymorphic Universes v0 v1.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Type@{v1} -> Prop)) (tmDefinition "swap_q"%bs)).
+#[universes(polymorphic)] Definition swap_ls := Eval vm_compute in prod_levels swap_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 3 swap_ls).
+End Swap.
+MetaRocq Run (declare_range ds 4 2).
+Section PA.
+Polymorphic Universe v0.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Prop)) (tmDefinition "pa_q"%bs)).
+#[universes(polymorphic)] Definition pa_ls := Eval vm_compute in prod_levels pa_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 6 pa_ls).
+End PA.
+MetaRocq Run (declare_range ds 7 3).
+Section PT.
+Polymorphic Universe v0.
+#[universes(polymorphic)] MetaRocq Run (tmBind (tmQuote (Type@{v0} -> Prop)) (tmDefinition "pt_q"%bs)).
+#[universes(polymorphic)] Definition pt_ls := Eval vm_compute in prod_levels pt_q.
+#[universes(polymorphic)] MetaRocq Run (declare_poly ds 10 pt_ls).
+End PT.
+MetaRocq Run (declare_range ds 11 3).
+MetaRocq Run (declare_end ds).
+Example accepted : check Σ ds back pback ctx = true. Proof. by vm_compute. Qed.
+End Univ.
+
+(** ** Rejected environments
+
+    In the first two the levels keep their names, and so the constraints
+    that they have in Rocq. *)
 
 Module FixQuoted.
 MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
@@ -264,3 +416,16 @@ Definition ds := Eval vm_compute in renamed id mp TopApplicable.FourColor.cf_q.1
 (* the same *)
 Fail MetaRocq Run (declare_env ds).
 End FourColorQuoted.
+
+(** The environment of [Univ] quoted from a tuple has the
+    template-polymorphic [prod], with levels that it does not declare. *)
+Module UnivTuple.
+Import UnivApplicable.Univ.
+MetaRocq Quote Recursively Definition tuple_q := (val_test, four, tA, tA_set, tA', tT, tW).
+MetaRocq Run (tmBind (tmCurrentModPath tt) (tmDefinition "mp"%bs)).
+Definition ds := Eval vm_compute in to_declare mp tuple_q.1.
+Example first_prod : option_map (fun d => d.1.2) (hd_error ds) = Some "prod__0"%bs.
+Proof. by vm_compute. Qed.
+(* a level is used but not declared *)
+Fail MetaRocq Run (declare_range ds 0 1).
+End UnivTuple.
