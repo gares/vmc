@@ -16,7 +16,7 @@
    [stock ()] is Rocq's own compiler. The environment variable
    VMC_COMPILER chooses what runs:
    - [model] (the default): the model; Rocq's compiler for the terms
-     outside the model's IR (floats, arrays and strings, universe-polymorphic
+     outside the model's IR (floats, arrays and strings, cumulative
      inductive types, sort qualities, evars, section variables);
    - [strict]: the model only; a term outside its IR is an error;
    - [check]: both; any difference between the two results is an error;
@@ -294,10 +294,11 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lcase (ci', pt, tm a, brs')
   | Genlambda.Lsort s -> M.Lsort (model_sort ctx s)
   | Genlambda.Lind (ind, u) ->
-    (* the model compiles instances of inductive types, but its semantics
-       has monomorphic inductive types only *)
-    if not (UVars.Instance.is_empty u) then raise (Outside "universe-polymorphic inductive type");
-    M.Lind (model_ind ctx ind, [])
+    (* the theorems are about environments without cumulative inductive
+       types ([noncumul_inds]) *)
+    if (Environ.lookup_mind (fst ind) ctx.env).Declarations.mind_variance <> None then
+      raise (Outside "cumulative inductive type");
+    M.Lind (model_ind ctx ind, model_instance ctx u)
   | Genlambda.Lprod (dom, codom) -> M.Lprod (tm dom, tm codom)
   | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
   | Genlambda.Lvar _ -> raise (Outside "section variable")
