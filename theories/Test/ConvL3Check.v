@@ -24,7 +24,12 @@
       [dec_const], [const_eqb], [dec_ind], [ind_eqb], [dec_sort],
       [sort_convb]; in the test: OCaml's [id_key] decoded by its tag,
       Rocq's own [Constant.t], [inductive], [Sorts.t], the kernel's
-      equalities and universe check);
+      equalities and universe check); and for universe instances, a level
+      decoder at a type [Lvl] ([dec_level]), the instantiation of a sort
+      ([subst_sort]), which constants are polymorphic ([const_poly]) and
+      the comparison of two instances ([inst_convb]; in the test:
+      [Univ.Level.t], [UVars.subst_instance_sort], the universe context
+      of the constant, [Conversion.convert_instances ~flex:false]);
     - the primitives of the re-entries into the bytecode interpreter
       ([sideops]): the fresh variables [val_of_rel k .. k + m - 1], the
       allocation of a block, and one run of the interpreter from the
@@ -72,7 +77,7 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import -(coercions) base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model.
+From VMC.Repr Require Import Model ModelInst.
 From VMC.Refine Require Import ConvL3.
 Local Open Scope Z_scope.
 
@@ -158,6 +163,54 @@ Definition plain_tagb (t : Z) : bool :=
   negb (t =? 0) && negb (t =? Closure_tag) && negb (t =? 249) && negb (t =? 252)
   && negb (t =? 253) && negb (t =? 255).
 
+(** [warray] and [inst_words]. *)
+Definition warray_c (h : H) (w : word) : option (list word) :=
+  match w with
+  | WAtom t => if bool_decide (t = 0) then Some [] else None
+  | WPtr b =>
+      match look h b with
+      | Some (Block t ws) => if bool_decide (t = 0) then Some ws else None
+      | None => None
+      end
+  | _ => None
+  end.
+
+Definition inst_words_c (h : H) (w : word) : option (word * list word) :=
+  match w with
+  | WPtr b =>
+      match look h b with
+      | Some (Block t [q; l]) =>
+          if bool_decide (t = 0) then
+            match warray_c h q, warray_c h l with
+            | Some [], Some ls => Some (q, ls)
+            | _, _ => None
+            end
+          else None
+      | _ => None
+      end
+  | _ => None
+  end.
+
+(** [dec_levels] and [dec_inst], with a level decoder [dl] at any type
+    [Lvl] of levels. *)
+Fixpoint dec_levels_c {Lvl : Type} (dl : H → word → option Lvl) (h : H) (ws : list word)
+    : option (list Lvl) :=
+  match ws with
+  | [] => Some []
+  | w :: ws =>
+      match dl h w, dec_levels_c dl h ws with
+      | Some l, Some ls => Some (l :: ls)
+      | _, _ => None
+      end
+  end.
+
+Definition dec_inst_c {Lvl : Type} (dl : H → word → option Lvl) (h : H) (w : word)
+    : option (list Lvl) :=
+  match inst_words_c h w with
+  | Some (_, ws) => dec_levels_c dl h ws
+  | None => None
+  end.
+
 (** [whd_accu3]; [n] is fuel (one unit per switch, fixpoint or projection
     atom). *)
 Fixpoint whd_accu_c (n : nat) (h : H) (w : word) (stk : list zip3) : option (atom3 * list zip3) :=
@@ -178,6 +231,8 @@ Fixpoint whd_accu_c (n : nat) (h : H) (w : word) (stk : list zip3) : option (ato
                     else if ta =? 2 then
                       match fa, push_args args stk with
                       | [p], [] => Some (A3sort p, [])
+                      | [p], [Z3app [a]] =>
+                          match inst_words_c h a with Some _ => Some (A3sort_inst p a, []) | None => None end
                       | _, _ => None
                       end
                     else if ta =? 3 then
@@ -558,6 +613,13 @@ Context {H Cst I Srt : Type} (look : H → blk → option block).
 Context (dec_rel : H → word → option nat) (dec_const : H → word → option Cst)
   (const_eqb : Cst → Cst → bool) (dec_ind : word → option I) (ind_eqb : I → I → bool)
   (dec_sort : word → option Srt) (sort_convb : conv_pb → Srt → Srt → bool).
+(** The universe instances: a level decoder at a type [Lvl] of levels, the
+    instantiation of a sort ([UVars.subst_instance_sort]), whether a
+    constant is universe-polymorphic (its universe context, which [conv3]
+    does not read: it has a rule for each answer), and the comparison of
+    two instances ([Conversion.convert_instances ~flex:false]). *)
+Context {Lvl : Type} (dec_level : H → word → option Lvl) (subst_sort : list Lvl → Srt → Srt)
+  (const_poly : Cst → bool) (inst_convb : list Lvl → list Lvl → bool).
 Context (O1 O2 : sideops H).
 
 Definition rt_eqb (rt1 rt2 : list (Z * Z)) : bool := bool_decide (rt1 = rt2).
@@ -619,16 +681,41 @@ Definition id_key_c (h : H) (a : atom3) : option (key3 Cst) :=
 (** Two [Aid] atoms (vconv.ml:153-169): [equiv_id_key] on the decoded
     keys ([ca3_rel]: the same level; [ca3_const]: the same constant), the
     same stack shape, then the stacks ([e]); a variable against a constant
-    is [NotConvertible]. *)
+    is [NotConvertible]. For a universe-polymorphic constant
+    ([ca3_const_inst]), the instances (argument 0 of the first zipper),
+    then the rest of the stacks and the other arguments ([ei]). *)
 Definition cid_c (h1 : H) (a1 : atom3) (s1 : list zip3) (h2 : H) (a2 : atom3) (s2 : list zip3)
-    (e : unit → verdict) : verdict :=
+    (e : unit → verdict) (ei : list zip3 → list zip3 → list word → list word → verdict) : verdict :=
   match id_key_c h1 a1, id_key_c h2 a2 with
   | Some (K3rel r1), Some (K3rel r2) =>
       if (r1 =? r2)%nat && compare_stack3 s1 s2 then e tt else VNot
   | Some (K3const c1), Some (K3const c2) =>
-      if const_eqb c1 c2 && compare_stack3 s1 s2 then e tt else VNot
+      if const_eqb c1 c2 && compare_stack3 s1 s2 then
+        if const_poly c1 then
+          match s1, s2 with
+          | Z3app (u1 :: args1) :: s1', Z3app (u2 :: args2) :: s2' =>
+              match dec_inst_c look dec_level h1 u1, dec_inst_c look dec_level h2 u2 with
+              | Some ls1, Some ls2 => if inst_convb ls1 ls2 then ei s1' s2' args1 args2 else VNot
+              | _, _ => VStuck SDec
+              end
+          | _, _ => VStuck SDec
+          end
+        else e tt
+      else VNot
   | Some (K3rel _), Some (K3const _) | Some (K3const _), Some (K3rel _) => VNot
   | None, _ | _, None => VStuck SDec
+  end.
+
+(** The sort of a sort atom ([sort3]). *)
+Definition sort_c (h : H) (a : atom3) : option Srt :=
+  match a with
+  | A3sort p => dec_sort p
+  | A3sort_inst p u =>
+      match dec_sort p, dec_inst_c look dec_level h u with
+      | Some s, Some ls => Some (subst_sort ls s)
+      | _, _ => None
+      end
+  | _ => None
   end.
 
 (** The types of a block of fixpoints, each run from [h]. *)
@@ -812,15 +899,15 @@ with catom (n : nat) (pb : conv_pb) (k : nat) (h1 : H) (a1 : atom3) (s1 : list z
               if ind_eqb i1 i2 && compare_stack3 s1 s2 then cstack n k h1 s1 h2 s2 else VNot
           | _, _ => VStuck SDec
           end
-      | (A3id _ | A3rel _), (A3id _ | A3rel _) => cid_c h1 a1 s1 h2 a2 s2 (λ _, cstack n k h1 s1 h2 s2)
-      | A3sort p1, A3sort p2 =>
-          match dec_sort p1, dec_sort p2 with
+      | (A3id _ | A3rel _), (A3id _ | A3rel _) =>
+          cid_c h1 a1 s1 h2 a2 s2 (λ _, cstack n k h1 s1 h2 s2)
+            (λ s1' s2' args1 args2, vseq (cstack n k h1 s1' h2 s2') (λ _, cargs n k h1 args1 h2 args2))
+      | (A3sort _ | A3sort_inst _ _), (A3sort _ | A3sort_inst _ _) =>
+          match sort_c h1 a1, sort_c h2 a2 with
           | Some so1, Some so2 => if sort_convb pb so1 so2 then VConv else VNot
           | _, _ => VStuck SDec
           end
-      | A3ind _, (A3id _ | A3rel _ | A3sort _) | (A3id _ | A3rel _), (A3ind _ | A3sort _)
-      | A3sort _, (A3id _ | A3rel _ | A3ind _) => VNot
-      | A3sort_inst _ _, _ | _, A3sort_inst _ _ => VStuck SDec
+      | _, _ => VNot
       end
   end
 
@@ -968,6 +1055,7 @@ End Check.
 (** The two helpers stay folded in the soundness proof. *)
 Arguments eta_c : simpl never.
 Arguments cid_c : simpl never.
+Arguments sort_c : simpl never.
 
 (** ** Soundness
 
@@ -985,6 +1073,12 @@ Hypothesis sort_convb_sound : ∀ pb s1 s2, sort_convb pb s1 s2 = true → sort_
     decodes the same level (the copy [mk_cofix_body3] allocates holds fresh
     variables made before it). *)
 Hypothesis dec_rel_mono : ∀ h h' p n, h ⊆ h' → dec_rel D h p = Some n → dec_rel D h' p = Some n.
+Context (const_poly : kername → bool) (inst_convb : list Level.t → list Level.t → bool).
+Hypothesis inst_convb_sound : ∀ ls1 ls2, inst_convb ls1 ls2 = true → inst_conv3 sort_conv ls1 ls2.
+
+(** [UVars.subst_instance_sort] ([sort3]). *)
+Definition subst_sort_inst (ls : list Level.t) (s : sort) : sort :=
+  subst_instance (Instance.of_level_instance ls) s.
 
 Definition lookup_heap (h : heap) (b : blk) : option block := h !! b.
 
@@ -1020,6 +1114,18 @@ Proof.
   move=> H; rw /plain_tag; repeat split; move=> E; rw E in H; by vm_compute in H.
 Qed.
 
+Lemma inst_words_c_eq h w : inst_words_c lookup_heap h w = inst_words h w.
+Proof. done. Qed.
+
+Lemma dec_levels_c_eq h ws : dec_levels_c (dec_level D) h ws = dec_levels (dec_level D) h ws.
+Proof. elim: ws => [|w ws IH] //=. by rw IH. Qed.
+
+Lemma dec_inst_c_eq h w : dec_inst_c lookup_heap (dec_level D) h w = dec_inst (dec_level D) h w.
+Proof.
+  rw /dec_inst_c /dec_inst inst_words_c_eq. case: (inst_words h w) => [[_ ws]|] //.
+  exact: dec_levels_c_eq.
+Qed.
+
 Lemma whd_accu_c_sound n h w stk a stk' :
   whd_accu_c lookup_heap n h w stk = Some (a, stk') → whd_accu3 h w stk a stk'.
 Proof.
@@ -1034,7 +1140,11 @@ Proof.
   case: (Z.eqb_spec ta 1) Hba => [->|N1] Hba.
   { case: fa Hba => [|p [|??]] Hba //= [<- <-]. exact: wa_ind. }
   case: (Z.eqb_spec ta 2) Hba => [->|N2] Hba.
-  { case: fa Hba => [|p [|??]] Hba //=. case Hp: (push_args args stk) => //=. move=> [<- <-]. exact: wa_sort. }
+  { case: fa Hba => [|p [|??]] Hba //=. case Hp: (push_args args stk) => [|z [|??]] //=.
+    - move=> [<- <-]. exact: wa_sort.
+    - case: z Hp => [[|u [|??]]|?|??|?] Hp //=. rw inst_words_c_eq.
+      case Hi: (inst_words h u) => [qws|] //= [<- <-]. exact: wa_sort_inst Hb Hba Hp Hi.
+    - by case: z Hp => [[|? [|??]]|?|??|?]. }
   case: (Z.eqb_spec ta 3) Hba => [->|N3] Hba.
   { case: fa Hba => [|wm [|a' [|??]]] Hba //; case: wm Hba => // m Hba H.
     apply: wa_proj; [exact: Hb|exact: Hba|exact: IH]. }
@@ -1279,7 +1389,8 @@ Proof.
   move=> Hc. elim: m j cfs => [|m IH] j cfs /=; first by move=> [<-].
   case E: (fs !! (j + 2)%nat) => [a|] //.
   case R: (cofix_bodies_c _ _ n h fs (S j) m) => [cfs'|] //.
-  case W: (whd_val_c _ _ n h a) => [d|] //. case: d W => // w cfj o W [<-].
+  case W: (whd_val_c _ _ n h a) => [d|] //. case: d W => [??|?|?|??|???|???|w cfj o] W; try by clear W.
+  move=> [<-].
   have [Hl Hi] := IH _ _ R. split; first by rw /= Hl.
   case=> [|i] cfi /=.
   - move=> [<-]. exists a, w, o. rw Nat.add_0_r. split; [exact: E|exact: whd_val_c_sound Hc W].
@@ -1429,19 +1540,36 @@ Proof.
   by exists p.
 Qed.
 
-Lemma cid_c_sound pb k h1 a1 s1 h2 a2 s2 e :
-  cid_c (dec_rel D) (dec_const D) const_eqb h1 a1 s1 h2 a2 s2 e = VConv →
+Lemma cid_c_sound pb k h1 a1 s1 h2 a2 s2 e ei :
+  cid_c lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_level D) const_poly inst_convb
+    h1 a1 s1 h2 a2 s2 e ei = VConv →
   (e tt = VConv → conv_stack3 sort_conv D S1 S2 k h1 s1 h2 s2) →
+  (∀ s1' s2' args1 args2, ei s1' s2' args1 args2 = VConv →
+     conv_stack3 sort_conv D S1 S2 k h1 s1' h2 s2' ∧ conv_args3 sort_conv D S1 S2 k h1 args1 h2 args2) →
   conv_atom3 sort_conv D S1 S2 pb k h1 a1 s1 h2 a2 s2.
 Proof.
-  rw /cid_c => + He.
+  rw /cid_c => + He Hei.
   case E1: (id_key_c (dec_rel D) (dec_const D) h1 a1) => [[r1|c1]|];
     case E2: (id_key_c (dec_rel D) (dec_const D) h2 a2) => [[r2|c2]|] //.
   - case: ifP => // /andP [/Nat.eqb_spec Er Hcs] /He Hs. subst r2.
     exact: ca3_rel (id_key_c_rel _ _ _ E1) (id_key_c_rel _ _ _ E2) Hcs Hs.
-  - case: ifP => // /andP [/const_eqb_sound Ec Hcs] /He Hs. subst c2.
+  - case: ifP => // /andP [/const_eqb_sound Ec Hcs]. subst c2.
     have [p1 [-> D1]] := id_key_c_const _ _ _ E1; have [p2 [-> D2]] := id_key_c_const _ _ _ E2.
-    exact: ca3_const D1 D2 Hcs Hs.
+    case: (const_poly c1); last by move=> /He Hs; exact: ca3_const D1 D2 Hcs Hs.
+    clear He. case: s1 Hcs => [|[[|u1 args1]|?|??|?] s1'] //; case: s2 => [|[[|u2 args2]|?|??|?] s2'] //= Hcs.
+    rw !dec_inst_c_eq.
+    case I1: (dec_inst _ h1 u1) => [ls1|] //; case I2: (dec_inst _ h2 u2) => [ls2|] //.
+    case: ifP => // /inst_convb_sound Hu /Hei [Hs Ha].
+    exact: ca3_const_inst D1 D2 Hcs I1 I2 Hu Hs Ha.
+Qed.
+
+Lemma sort_c_sound h a s :
+  sort_c lookup_heap (dec_sort D) (dec_level D) subst_sort_inst h a = Some s → sort3 D h a s.
+Proof.
+  case: a => [p|p|p|p u|m]; rw /sort_c //.
+  - exact: so3_sort.
+  - rw dec_inst_c_eq. case Ds: (dec_sort D p) => [s0|] //. case Di: (dec_inst _ h u) => [ls|] // [<-].
+    exact: so3_inst Ds Di.
 Qed.
 
 Lemma branch_arg_c_sound S (O : sideops heap) h k tag ar ha a :
@@ -1471,18 +1599,29 @@ Lemma rt_eqb_sound rt1 rt2 : rt_eqb rt1 rt2 = true → rt1 = rt2.
 Proof. rw /rt_eqb. by case_bool_decide. Qed.
 
 (** The checker, instantiated on [gmap] heaps and the decoders of [D]. *)
-Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+Abbreviation CV := (cv lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CWHD := (cwhd lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CFUN := (cfun lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CATOM := (catom lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CSTACK := (cstack lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
 Abbreviation CBRANCHES :=
-  (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CCOFIX := (ccofix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
-Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb O1 O2).
+  (cbranches lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CARGS := (cargs lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CFIX := (cfix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CCOFIX := (ccofix lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CTYS := (ctys lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
+Abbreviation CFUNS := (cfuns lookup_heap (dec_rel D) (dec_const D) const_eqb (dec_ind D) ind_eqb (dec_sort D) sort_convb
+  (dec_level D) subst_sort_inst const_poly inst_convb O1 O2).
 
 Theorem conv3_check_sound n :
   (∀ pb k h1 w1 h2 w2, CV n pb k h1 w1 h2 w2 = VConv → conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2) ∧
@@ -1542,14 +1681,18 @@ Proof.
                 |exact: Hm|exact: Ha1|exact: Ha2|exact: H].
   - (* catom *)
     move=> pb k h1 a1 s1 h2 a2 s2 /=.
+    have Hei : ∀ s1' s2' args1 args2,
+        vseq (CSTACK n k h1 s1' h2 s2') (λ _, CARGS n k h1 args1 h2 args2) = VConv →
+        conv_stack3 sort_conv D S1 S2 k h1 s1' h2 s2' ∧ conv_args3 sort_conv D S1 S2 k h1 args1 h2 args2.
+    { move=> s1' s2' args1 args2 /vseq_conv [/IHs ? /IHg ?]. by split. }
     case: a1 => [p1|p1|p1|p1 q1|m1]; case: a2 => [p2|p2|p2|p2 q2|m2] //=;
-      try (move=> /cid_c_sound; apply; exact: IHs).
-    + case D1: (dec_ind D p1) => [i1|] //=; case D2: (dec_ind D p2) => [i2|] //=.
-      case: ifP => // /andP [/ind_eqb_sound Ei Hcs] /IHs H. subst i2.
-      exact: ca3_ind D1 D2 Hcs H.
-    + case D1: (dec_sort D p1) => [so1|] //=; case D2: (dec_sort D p2) => [so2|] //=.
-      case: ifP => // /sort_convb_sound Hs _.
-      exact: ca3_sort D1 D2 Hs.
+      try (move=> /cid_c_sound; apply; [exact: IHs|exact: Hei]);
+      try (case E1: (sort_c _ _ _ _ h1 _) => [so1|] //=; case E2: (sort_c _ _ _ _ h2 _) => [so2|] //=;
+           case: ifP => // /sort_convb_sound Hs _;
+           exact: ca3_sort_inst (sort_c_sound _ _ _ E1) (sort_c_sound _ _ _ E2) Hs).
+    case D1: (dec_ind D p1) => [i1|] //=; case D2: (dec_ind D p2) => [i2|] //=.
+    case: ifP => // /andP [/ind_eqb_sound Ei Hcs] /IHs H. subst i2.
+    exact: ca3_ind D1 D2 Hcs H.
   - (* cstack *)
     move=> k h1 s1 h2 s2 /=.
     case: s1 => [|[a1|z1|f1 a1|m1] s1]; case: s2 => [|[a2|z2|f2 a2|m2] s2] //=.
