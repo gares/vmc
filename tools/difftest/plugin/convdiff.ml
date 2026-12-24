@@ -45,7 +45,7 @@
                    arity 0 (GRAB -1); Rocq 9.3.0 and 9.3.1 (9.4's genlambda
                    eta-expands the bodies, PR #22661);
    - [SKIP]        a term is outside the fragment (primitive values,
-                   casts, universe-polymorphic inductive types, a cofixpoint
+                   casts, cumulative inductive types, a cofixpoint
                    outside [Translate.cofix_eta_ok], ...), with the
                    reason;
    - [DISAGREE]    anything else: an unexplained difference. *)
@@ -59,8 +59,8 @@ let nat_of_int n = nat_of_int_acc M.O n
 (* ------------------------------------------------------------------------ *)
 (* Quoting a closed Rocq term to a PCUIC term, in the fragment of
    Translate.v. The binder names, the binder types of the contexts of a
-   match and the universe instances of constructors are not read by the
-   translation (only lengths and let-bodies of contexts): names are
+   match and the universe instances of constructors and matches are not
+   read by the translation (only lengths and let-bodies of contexts): names are
    anonymous, context types are placeholders ([Extract.vm_case]).
    Inductive types are named by their kernel name. *)
 
@@ -82,8 +82,11 @@ let register q (mind : Names.MutInd.t) : M.kername =
   | None ->
     let mib = Environ.lookup_mind mind q.vctx.env in
     let open Declarations in
-    if Declareops.inductive_is_polymorphic mib then
-      raise (Outside "universe-polymorphic inductive type");
+    (* universe-polymorphic inductive types are in the model when they
+       are not cumulative ([noncumul_inds]) *)
+    if mib.mind_variance <> None then raise (Outside "cumulative inductive type");
+    if fst (UVars.AbstractContext.size (Declareops.inductive_polymorphic_context mib)) <> 0 then
+      raise (Outside "inductive type polymorphic in sort qualities");
     Array.iter (fun p ->
         (* primitive records are in the model: [tProj] is translated
            ([Lproj]); the projections need nothing of the environment *)
@@ -143,6 +146,11 @@ let rec register_const q (c : Names.Constant.t) : M.kername =
     q.qconsts <- q.qconsts @ [c, kn, nu, body];
     kn
 
+(* PCUIC's instances are universes: each level [l] is quoted as the
+   universe [{(l, 0)}] ([Instance.of_level_instance]). *)
+and quote_instance q (u : UVars.Instance.t) =
+  List.map (fun l -> [l, M.O]) (model_instance q.vctx u)
+
 and quote q (c : Constr.t) : M.term0 =
   let open Constr in
   match kind c with
@@ -151,25 +159,19 @@ and quote q (c : Constr.t) : M.term0 =
   | Prod (_, a, b) -> M.TProd (anon, quote q a, quote q b)
   | Lambda (_, a, b) -> M.TLambda (anon, quote q a, quote q b)
   | App (f, args) -> Array.fold_left (fun f a -> M.TApp (f, quote q a)) (quote q f) args
-  | Ind (ind, u) ->
-    if not (UVars.Instance.is_empty u) then raise (Outside "inductive type with a universe instance");
-    M.TInd (model_inductive q ind, [])
-  | Construct ((ind, j), _) -> M.TConstruct (model_inductive q ind, nat_of_int (j - 1), [])
+  | Ind (ind, u) -> M.TInd (model_inductive q ind, quote_instance q u)
+  | Construct ((ind, j), u) ->
+    M.TConstruct (model_inductive q ind, nat_of_int (j - 1), quote_instance q u)
   | Case (ci, u, params, ((nas, ret), _), iv, d, brs) ->
-    if not (UVars.Instance.is_empty u) then raise (Outside "match with a universe instance");
     (match iv with NoInvert -> () | CaseInvert _ -> raise (Outside "match with an inversion (SProp)"));
     let ind = model_inductive q ci.ci_ind in
     let anons a = List.rev (List.map (fun _ -> anon) (Array.to_list a)) in
-    M.vm_case ind (nat_of_int ci.ci_npar) (List.map (quote q) (Array.to_list params))
+    M.vm_case ind (nat_of_int ci.ci_npar) (quote_instance q u) (List.map (quote q) (Array.to_list params))
       (anons nas) (quote q ret) (quote q d)
       (List.map (fun (bnas, b) -> anons bnas, quote q b) (Array.to_list brs))
   | LetIn (_, d, t, b) -> M.TLetIn (anon, quote q d, quote q t, quote q b)
   | Cast _ -> raise (Outside "cast")
-  | Const (c, u) ->
-    let kn = register_const q c in
-    (* PCUIC's instances are universes: each level [l] is quoted as the
-       universe [{(l, 0)}] ([Instance.of_level_instance]) *)
-    M.TConst (kn, List.map (fun l -> [l, M.O]) (model_instance q.vctx u))
+  | Const (c, u) -> M.TConst (register_const q c, quote_instance q u)
   | Var _ -> raise (Outside "section variable")
   | Evar _ | Meta _ -> raise (Outside "existential variable")
   | Proj (p, _, c) ->

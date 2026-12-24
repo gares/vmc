@@ -762,7 +762,8 @@ them; the next one says how each is tested.
     OCaml `int`s; it holds of every environment Rocq builds, whose
     instances are OCaml arrays, of length below `2^54` on 64-bit
     machines; an explicit assumption, not a restriction), `noncumul_inds Σ` (no
-    cumulative inductive type: on them Rocq's VM is not faithful to the kernel), `prim_consts_wf Σ` (every primitive type registered
+    cumulative inductive type: on them Rocq's VM is not faithful to the kernel,
+    [tools/difftest/upstream/cumulind.v](tools/difftest/upstream/README.md)), `prim_consts_wf Σ` (every primitive type registered
     in `Σ`'s retroknowledge that `Σ` declares is an axiom with the
     primitive invariants: no body, and the universes and type of `int`,
     `float`, `string` or `array`; Rocq's kernel ensures it for every
@@ -870,19 +871,27 @@ What is trusted rather than proved is checked mechanically where possible:
 - **The compiler model.** [scripts/difftest.sh](scripts/difftest.sh)
   extracts the Rocq compiler model and compares its bytecode, and its
   optimiser, with Rocq's `Vmbytegen`, `Vmemitcodes` and `Genlambda.optimize`
-  on a corpus of 358 terms ([tools/difftest/corpus/](tools/difftest/corpus/README.md)).
-  Every term the model handles gives the same code (it skips one, which is
-  universe polymorphic)
+  on a corpus of 513 terms and 62 constant bodies
+  ([tools/difftest/corpus/](tools/difftest/corpus/README.md)), universe-polymorphic
+  constants and non-cumulative universe-polymorphic inductive types included.
+  Every term the model handles gives the same code (it skips one, whose
+  inductive type is cumulative)
   ([results](tools/difftest/RESULTS.md)).
 - **The conversion models.** [scripts/convdiff.sh](scripts/convdiff.sh)
   compares an executable version of the L1 test
   ([Lambda/ConvFun.v](theories/Lambda/ConvFun.v), proved sound with respect
-  to `conv_val`) with Rocq's `Vconv` on 388 pairs of terms.
+  to `conv_val`) with Rocq's `Vconv` on 616 pairs of terms, for conversion
+  and for cumulativity.
   [scripts/conv3diff.sh](scripts/conv3diff.sh) does the same for the
   word-level test `conv3`, through its executable version
   [Test/ConvL3Check.v](theories/Test/ConvL3Check.v), against the real
-  interpreter ([results](tools/difftest/conv3/RESULTS.md)). Neither finds a
-  disagreement on Rocq 9.3.1.
+  interpreter, on 822 pairs ([results](tools/difftest/conv3/RESULTS.md)).
+  Both cover universe-polymorphic constants and non-cumulative
+  universe-polymorphic inductive types; pairs on a cumulative inductive
+  type are outside the models. Neither finds a disagreement on Rocq 9.3.1.
+  On cumulative inductive types, Rocq's VM conversion and its kernel
+  conversion disagree
+  ([tools/difftest/upstream/cumulind.v](tools/difftest/upstream/README.md)).
 - **The C rewrites.** [scripts/check-rewrites.sh](scripts/check-rewrites.sh)
   checks that every `/* ORIG: … */` comment matches the upstream source at
   the location given in `c/DISCREPANCIES.md`, and that every rewrite has an

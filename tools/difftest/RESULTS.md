@@ -1,4 +1,4 @@
-# difftest results (2026-12-21)
+# difftest results (2026-12-24)
 
 `scripts/difftest.sh` (all of `tools/difftest/corpus/*.v`): the extracted
 compiler model and optimiser against Rocq's `Vmbytegen`/`Vmemitcodes` and
@@ -14,7 +14,7 @@ own translation (`[translation]`, below).
 |---|---|---|---|---|---|---|---|
 | `Tests.v` | 24 | 24 | 0 | **0** | 24 (7) | 0 | 0 |
 | `TestSuite.v` | 31 | 31 | 0 | **0** | 31 (4) | 0 | 0 |
-| `Types.v` | 37 | 36 | 1 | **0** | 36 (2) | 1 | 0 |
+| `Types.v` | 37 | 37 | 0 | **0** | 37 (2) | 0 | 0 |
 | `Lets.v` | 78 | 78 | 0 | **0** | 78 (30) | 0 | 9 |
 | `Fix.v` | 44 | 44 | 0 | **0** | 44 (4) | 0 | 0 |
 | `Consts.v` | 28 | 28 | 0 | **0** | 28 (11) | 0 | 0 |
@@ -23,10 +23,10 @@ own translation (`[translation]`, below).
 | `CoFix.v` | 62 | 62 | 0 | **0** | 62 (1) | 0 | 0 |
 | `Int63.v` | 79 | 79 | 0 | **0** | 79 (7) | 0 | 0 |
 | `Int63Carry.v` | 31 | 31 | 0 | **0** | 31 (2) | 0 | 0 |
-| `Univ.v` | 30 | 29 | 1 | **0** | 29 (2) | 1 | 0 |
-| **Total** | **498** | **496** | **2** | **0** | 496 (71) | 2 | 9 |
+| `Univ.v` | 45 | 44 | 1 | **0** | 44 (2) | 1 | 0 |
+| **Total** | **513** | **512** | **1** | **0** | 512 (71) | 1 | 9 |
 
-`Univ.v` also tests the compiled bodies of 50 constants (`[body]` lines,
+`Univ.v` also tests the compiled bodies of 62 constants (`[body]` lines,
 below).
 
 ## The model's own translation of cofixpoints and lets (`[translation]`)
@@ -194,9 +194,11 @@ the code and 21 of the translation, every term with `add` or `sub`.
 
 ## SKIP
 
-- **`Lind` with a universe instance, 2 terms:** `ind_poly` of `Types.v`
-  and `ind_poly_type` of `Univ.v`. `Translate.v` rejects
-  universe-polymorphic inductive types.
+- **A cumulative inductive type, 1 term:** `ind_cumul` of `Univ.v`
+  (`cbox@{g} nat`). The theorems assume that no inductive type is
+  cumulative (`noncumul_inds`), so the plugin does not translate its
+  `Lind` (`to_model`); the bytecode would be the same as for a
+  non-cumulative one.
 
 ## Global constants (`Lconst`)
 
@@ -226,7 +228,8 @@ Instance relocations are printed as the model's levels on both sides
 (Rocq's through the plugin's quoting: `Set`, `Var(i)`, the name of a
 global level), SUBSTINSTANCE with its slot.
 
-Top-level terms: 30, 29 EXACT, 1 SKIP (`ind_poly_type`), optimiser 29 same.
+Top-level terms: 28, all EXACT, optimiser 28 same (the terms with
+universe-polymorphic inductive types are below).
 
 `VMCDiffBody "name" c` (`bodydiff.ml`) compares the compiled body of the
 constant `c`, Rocq's `Vmbytegen.compile_constant_body`, with the model:
@@ -234,19 +237,41 @@ constant `c`, Rocq's `Vmbytegen.compile_constant_body`, with the model:
 - `[body]`: genlambda's lambda term of the body, compiled by the
   extracted `compile_link_at` in the mode `Link.v` uses (`Global` for a
   monomorphic constant, `Bound nu` for `nu` universe variables, where
-  Rocq uses `Bound (0, nu)`), and its mask (`body_mask`): **50 constants,
-  45 EXACT, 5 not compiled by Rocq (3 aliases, 2 axioms), 0 DIFF**,
+  Rocq uses `Bound (0, nu)`), and its mask (`body_mask`): **62 constants,
+  57 EXACT, 5 not compiled by Rocq (3 aliases, 2 axioms), 0 DIFF**,
   optimiser 0 DIFF;
 - `ctable`: the model's own decision (`Ctable.ccode` on the quoted
   environment: alias, constant, `BCdefined`, `BCdefined_poly nu`, mask,
-  and the code of its own translation): **49 EXACT, 1 OUTSIDE (a match on
-  a polymorphic inductive type), 0 DIFF**.
+  and the code of its own translation): **62 EXACT, 0 OUTSIDE, 0 DIFF**.
 
 18 of these bodies apply a polymorphic constant to an argument its mask
 marks unused (`pid@{u} A x`, `A` unused): as genlambda, the model's
 translation replaces the argument by the dummy `Lint 0` (`PUSHCONST0`),
 since `Translate.get_alias` gives the mask of `BCdefined_poly` too; so
 does `let_pid` in the `[translation]` lines, EXACT.
+
+## Non-cumulative universe-polymorphic inductive types (`Univ.v`, `Types.v`, 2026-12-24)
+
+`to_model` maps genlambda's `Lind (ind, u)` to `Lind ind u` (the levels of
+`u`), and the quoting of `bodydiff.ml`/`convdiff.ml` keeps the instances
+of `tInd`, `tConstruct` and `tCase` (Translate.v reads only that of
+`tInd`). 17 top-level terms in `Univ.v`, 16 EXACT and 1 SKIP: the inductive type
+at a closed instance (`Set`, a global level), applied, partially applied
+and alone (`GETGLOBAL [univ_instance]; PUSHGETGLOBAL [ind]; APPLY1`),
+constructors fully and partially applied (no instance), a constructor
+whose argument is a type, matches (direct, through a polymorphic
+constant, with a sort in the return clause), a fixpoint over a
+polymorphic list, a primitive projection of a polymorphic record, an
+alias of the inductive type, a polymorphic constant whose body applies
+the inductive type to a bound non-identity instance (SUBSTINSTANCE), and
+two open terms (`ind_poly_type` and `ind_poly` of `Types.v`, formerly
+SKIP, are EXACT). 13 constant bodies (`[body]` and `ctable`), all EXACT
+(`body_punbox`'s `ctable`, formerly OUTSIDE, included): the identity instance
+(`pboxf`), a bound instance (`pbox_ty`, `pos_instance; SUBSTINSTANCE`), a
+closed and a global instance in a polymorphic body, constructors, matches
+(`punbox`, `pkind`: the return clause builds `Type@{Var 0}` from the
+captured instance), a fixpoint, a projection, a lambda. `ind_cumul`
+(`cbox@{g} nat`, a cumulative inductive type) is SKIP.
 
 ## What the new terms cover
 
@@ -325,7 +350,7 @@ the switch's Rocq 9.3.1 (2026-12-21). Every pair `t1 with t2` is tested for
 both conversion problems: CONV (`Vconv.vm_conv_gen CONV` against the model
 with `Conv`) and CUMUL (`t1 <= t2`: `Vconv.vm_conv_gen CUMUL` against the
 model with `Cumul`). **Verdict: 0 DISAGREE**, for both problems
-(`UnivPairs.v`: 2026-12-23).
+(`UnivPairs.v`: 2026-12-23; `PolyIndPairs.v`: 2026-12-24).
 
 CONV:
 
@@ -340,8 +365,9 @@ CONV:
 | `CoFixPairs.v` | 53 | 52 (30, 22; 3) | 0 | 1 | **0** |
 | `Int63Pairs.v` | 66 | 66 (51, 15; 5) | 0 | 0 | **0** |
 | `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
-| `UnivPairs.v` | 67 | 65 (40, 25; 2) | 0 | 2 | **0** |
-| **Total** | **549** | **545** (297, 248; 17) | **1** | **3** | **0** |
+| `UnivPairs.v` | 67 | 67 (42, 25; 2) | 0 | 0 | **0** |
+| `PolyIndPairs.v` | 67 | 64 (40, 24; 5) | 0 | 3 | **0** |
+| **Total** | **616** | **611** (339, 272; 22) | **1** | **4** | **0** |
 
 CUMUL:
 
@@ -356,14 +382,41 @@ CUMUL:
 | `CoFixPairs.v` | 53 | 52 (31, 21; 3) | 0 | 1 | **0** |
 | `Int63Pairs.v` | 66 | 66 (53, 13; 5) | 0 | 0 | **0** |
 | `Int63CarryPairs.v` | 28 | 28 (24, 4; 0) | 0 | 0 | **0** |
-| `UnivPairs.v` | 67 | 65 (49, 16; 2) | 0 | 2 | **0** |
-| **Total** | **549** | **545** (336, 209; 17) | **1** | **3** | **0** |
+| `UnivPairs.v` | 67 | 67 (51, 16; 2) | 0 | 0 | **0** |
+| `PolyIndPairs.v` | 67 | 64 (41, 23; 5) | 0 | 3 | **0** |
+| **Total** | **616** | **611** (379, 232; 22) | **1** | **4** | **0** |
 
+- `PolyIndPairs.v` (2026-12-24): non-cumulative universe-polymorphic
+  inductive types. The plugin quotes them with their instances (`tInd`,
+  `tConstruct`, `tCase`); a cumulative inductive type is SKIP. Pairs: the
+  inductive type applied, partially applied and alone, at equal,
+  constrained-equal (`h = g`), different (`g < w`, `Set`) and unrelated
+  (`x`, `y`) instances; nested, under a product and a lambda; inside
+  polymorphic bodies (the identity instance, a bound instance);
+  constructors (blocks without instance) fully and partially applied, in
+  a field; matches reduced and stuck at different but equal instances, a
+  sort in the return clause; a fixpoint over a polymorphic list; a
+  polymorphic record with primitive projections; a cumulative inductive
+  type (`cbox`, 3 SKIP). CONV: 64 AGREE (40 convertible, 24 not), CUMUL:
+  64 AGREE (41, 23). Flagged (5): `ind_head_diff`, `ind_head_unrelated`
+  and `ind_under_diff` (not convertible, the terms do not have the same
+  type), and `ctor_diff_inst` and `ctor_const_diff_inst`: constructors
+  at different instances (`PBox@{Set} nat 0` against `PBox@{g} nat 0`),
+  of different types, which `Vconv` and the model accept (blocks carry no
+  instance) and the standard conversion rejects (it compares the
+  instances of the constructors of a non-cumulative inductive type); the
+  VM compares terms of the same type, where the instances are equal.
+  `ind_poly` and `ind_poly_ctor` of `UnivPairs.v`, formerly SKIP, AGREE.
+  Mutation (not committed): `inst_cmpb` always true in the `Aind` branch
+  of `conv_atom_fun` makes the 16 pairs whose instances differ DISAGREE
+  for each problem (the model says convertible); see also
+  [conv3/RESULTS.md](conv3/RESULTS.md).
 - `UnivPairs.v` (2026-12-23): polymorphic axioms at equal, different and
   constrained-equal universes, sorts produced in polymorphic bodies,
   cumulativity on them, polymorphic constants unfolding to equal values.
   CONV: 65 AGREE (40 convertible, 25 not), CUMUL: 65 AGREE (49, 16),
-  2 SKIP (a polymorphic inductive type) for each. Flagged: `sort_under_diff`
+  2 SKIP (a polymorphic inductive type) for each; with polymorphic
+  inductive types (2026-12-24), the 2 SKIP AGREE (convertible). Flagged: `sort_under_diff`
   and `unfold_head_inst` (the two terms do not have the same type). The
   pairs exercise the comparison of instances (`inst_cmpb`: `pax@{Set}`
   against `pax@{g}` is not convertible, `pax@{g}` against `pax@{h}` is,
