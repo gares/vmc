@@ -42,12 +42,12 @@ Proof.
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
   + move=> md ρ n b vs lbl FVT fvs ws Hfc Hmo Hwf Hn Hne HFV Huf Hvs.
-    apply: vr_partial Hfc Hmo Hwf Hn Hne _ Huf (F2map _ _ vrel_mono _ _ Hvs).
+    apply: vr_partial Hfc Hmo Hwf Hn Hne _ Huf (pargs_map _ _ _ vrel_mono _ _ _ _ Hvs).
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
   + move=> a args wa ws Ha Hargs.
-    exact: vr_accu (arel_mono _ _ Ha) (F2map _ _ vrel_mono _ _ Hargs).
+    exact: vr_accu (arel_mono _ _ Ha) (F2map _ _ (fun v w (H : vrelU ge c gd lpos ak sl W v w) => match H with or_introl H => or_introl (vrel_mono _ _ H) | or_intror H => or_intror H end) _ _ Hargs).
   + move=> md ρ defs i lbls FVT fvs tcs Hfc Hmo Hwf HFV Huf; apply: vr_fix Hfc Hmo Hwf _ Huf.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
@@ -77,7 +77,6 @@ Proof.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
-  + by move=> u; exact: vr_uinst.
 - case: H.
   + by move=> n k Hk Hc; apply: ar_rel.
   + by move=> s; apply: ar_sort.

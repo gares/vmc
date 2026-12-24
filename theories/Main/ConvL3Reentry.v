@@ -171,7 +171,6 @@ move=> H; inversion H; subst.
 match goal with E : block_val _ _ = _ |- _ => move: E; rw /block_val end.
 by case: Nat.ltb_spec => Ht [<- _]; move: Ht;
   rw /Model.Closure_tag /last_non_constant_constructor_tag; lia.
-by rw /Model.Closure_tag /Values.default_tag.
 Qed.
 
 Lemma reentry_apply (R : rside) sl X h f vf k m h1 r w :

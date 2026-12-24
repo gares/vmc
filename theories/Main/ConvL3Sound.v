@@ -308,7 +308,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
      conv_branches_with Σ Am Em Bm Tm TCm CBm k ρ1 brs1 ρ2 brs2 lrt)
   (fun k h1 ws1 h2 ws2 _ => forall X1 X2 vs1 vs2,
      rsnap ge1 (ccode Σ) R1 noslot X1 h1 -> rsnap ge2 (ccode Σ) R2 noslot X2 h2 ->
-     Forall2 (rreads ge1 R1 noslot X1 h1) ws1 vs1 -> Forall2 (rreads ge2 R2 noslot X2 h2) ws2 vs2 ->
+     Forall2 (rreadsU ge1 R1 noslot X1 h1) ws1 vs1 -> Forall2 (rreadsU ge2 R2 noslot X2 h2) ws2 vs2 ->
      (forall v, In v vs1 -> conv_ready Σ k v) -> (forall v, In v vs2 -> conv_ready Σ k v) ->
      conv_args_with Σ Am Em Bm Tm TCm CBm k vs1 vs2)
   (fun _ _ _ _ _ _ => True) (fun _ _ _ _ _ _ => True) (fun _ _ _ _ => True)
@@ -333,8 +333,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   have -> : i2 = i1 by rw -(PrimInt.int_of_immK i1) -(PrimInt.int_of_immK i2) -E1 -E2.
   exact: cww_int.
 - (* cw3_block *)
-  move=> pb k h1 h2 tag fs1 fs2 _ IH X1 X2 v1 v2 Hs1 Hs2 [t1 [vs1 [-> [Ht [Hb1 [Et1 Hf1]]]]]]
-    [t2 [vs2 [-> [_ [Hb2 [Et2 Hf2]]]]]] Hy1 Hy2.
+  move=> pb k h1 h2 tag fs1 fs2 _ IH X1 X2 v1 v2 Hs1 Hs2 [t1 [vs1 [-> [Ht [Hb1 [Et1 /Forall2_rreads_U Hf1]]]]]]
+    [t2 [vs2 [-> [_ [Hb2 [Et2 /Forall2_rreads_U Hf2]]]]]] Hy1 Hy2.
   apply: conv_whd_with_nest => //; first by apply: Nat2Z.inj; rw -Et1.
   apply: (IH X1 X2) => //; rw /nest_fields.
   + case: Nat.ltb => /=; first exact: (ready_block Σ _ _ _ Hy1).
@@ -553,11 +553,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
 - (* ca3_nil *)
   by move=> k h1 h2 X1 X2 vs1 vs2 _ _ H1 H2; inversion H1; inversion H2; subst => *; apply: cargsw_nil.
 - (* ca3_cons *)
-  move=> k h1 w1 ws1 h2 w2 ws2 _ IHw _ IHws X1 X2 vs1 vs2 Hs1 Hs2 H1 H2 Hy1 Hy2.
+  move=> k h1 w1 ws1 h2 w2 ws2 Hc IHw _ IHws X1 X2 vs1 vs2 Hs1 Hs2 H1 H2 Hy1 Hy2.
   inversion H1 as [|? v1 ? vs1' Hr1 H1']; subst; clear H1.
   inversion H2 as [|? v2 ? vs2' Hr2 H2']; subst; clear H2.
   apply: cargsw_cons.
-  + by apply: (IHw X1 X2) => //; [apply: Hy1|apply: Hy2]; left.
+  + by apply: (IHw X1 X2 _ _ Hs1 Hs2 (conv3_reads_l ge1 D _ _ _ _ _ R1 _ _ _ _ _ _ _ Hr1 Hc)
+             (conv3_reads_r ge2 D _ _ _ _ _ R2 _ _ _ _ _ _ _ Hr2 Hc)); [apply: Hy1|apply: Hy2]; left.
   + by apply: (IHws X1 X2) => // v Hv; [apply: Hy1|apply: Hy2]; right.
 - (* the fixpoints and cofixpoints: none is ready *)
   by [].

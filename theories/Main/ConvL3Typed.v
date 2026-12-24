@@ -612,7 +612,7 @@ Proof.
 move=> Hs [x [Hx Hv]] Hw; case: d Hw => // w0 cf0 o Hw ρ defs i args Ev; subst v.
 inversion Hw as [| | | | | | | | |b c f1 ba args3 t cf' fa Hb Hia Hba Ht]; subst.
 move: Hv Hx; rw /rs_vrel /rrepr => Hv Hx.
-inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl| |]; subst.
+inversion Hv as [| | | | | | | | | |l ρ' defs' i' args' Hl|]; subst.
 inversion Hx as [| | | | | | | | |l' b' Hlb|]; subst.
 have [cl0 [wa [ws [Hcl0 [Hb' [Hwat Hws]]]]]] :=
   Repr.si_cell _ _ _ _ _ (si_cells _ _ _ _ _ _ _ _ _ _ Hs) _ _ Hlb.
@@ -1258,7 +1258,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
      conv_branches_with Σ Am Em Bm Tm TCm CBm k ρ1 brs1 ρ2 brs2 lrt)
   (fun k h1 ws1 h2 ws2 _ => forall sl X1 X2 vs1 vs2,
      rsnap ge1 (ccode Σ) R1 sl X1 h1 -> rsnap ge2 (ccode Σ) R2 sl X2 h2 ->
-     Forall2 (rreads ge1 R1 sl X1 h1) ws1 vs1 -> Forall2 (rreads ge2 R2 sl X2 h2) ws2 vs2 ->
+     Forall2 (rreadsU ge1 R1 sl X1 h1) ws1 vs1 -> Forall2 (rreadsU ge2 R2 sl X2 h2) ws2 vs2 ->
      (forall v, In v vs1 -> vready Σ sl k v) -> (forall v, In v vs2 -> vready Σ sl k v) ->
      conv_args_with Σ Am Em Bm Tm TCm CBm k vs1 vs2)
   (fun k h1 f1 h2 f2 _ => P_fix k h1 f1 h2 f2)
@@ -1269,9 +1269,9 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   move=> pb k h1 w1 h2 w2 d1 d2 Hd1 Hd2 Hc IH sl X1 X2 v1 v2 Hs1 Hs2 Hr1 Hr2 Hy1 Hy2.
   apply: cvw_whd; apply: (IH sl X1 X2) => //.
   + exact: whd_val3_reads_r Σ ge1 D sl R1 X1 h1 w1 v1 k d1 HR1 Hs1 Hr1 Hy1 Hd1
-      (conv_whd3_not_uinst_l ge1 D _ _ _ _ _ R1 _ _ _ _ _ _ _ _ Hr1 Hd1 Hc).
+      (rreads_not_uinst ge1 _ _ _ _ _ _ Hr1).
   + exact: whd_val3_reads_r Σ ge2 D sl R2 X2 h2 w2 v2 k d2 HR2 Hs2 Hr2 Hy2 Hd2
-      (conv_whd3_not_uinst_r ge2 D _ _ _ _ _ R2 _ _ _ _ _ _ _ _ Hr2 Hd2 Hc).
+      (rreads_not_uinst ge2 _ _ _ _ _ _ Hr2).
   + exact: whd_val3_cofix_ok Σ ge1 R1 sl X1 h1 w1 v1 d1 Hs1 Hr1 Hd1.
   + exact: whd_val3_cofix_ok Σ ge2 R2 sl X2 h2 w2 v2 d2 Hs2 Hr2 Hd2.
 - (* cw3_prod *)
@@ -1290,8 +1290,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   have -> : i2 = i1 by rw -(PrimInt.int_of_immK i1) -(PrimInt.int_of_immK i2) -E1 -E2.
   exact: cww_int.
 - (* cw3_block *)
-  move=> pb k h1 h2 tag fs1 fs2 _ IH sl X1 X2 v1 v2 Hs1 Hs2 [t1 [vs1 [-> [Ht [Hb1 [Et1 Hf1]]]]]]
-    [t2 [vs2 [-> [_ [Hb2 [Et2 Hf2]]]]]] _ _ Hy1 Hy2.
+  move=> pb k h1 h2 tag fs1 fs2 _ IH sl X1 X2 v1 v2 Hs1 Hs2 [t1 [vs1 [-> [Ht [Hb1 [Et1 /Forall2_rreads_U Hf1]]]]]]
+    [t2 [vs2 [-> [_ [Hb2 [Et2 /Forall2_rreads_U Hf2]]]]]] _ _ Hy1 Hy2.
   apply: conv_whd_with_nest => //; first by apply: Nat2Z.inj; rw -Et1.
   apply: (IH sl X1 X2) => //; rw /nest_fields.
   + case: Nat.ltb => /=; first exact: (vready_block Σ _ _ _ _ Hy1).
@@ -1337,7 +1337,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   inversion Hy1 as [| | | |? ? ? ? Hft1 Hya1| |]; inversion Hy2 as [| | | |? ? ? ? Hft2 Hya2| |]; subst.
   have [Ei Hcf] := IHfix sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2 Hf1 Hf2 Hft1 Hft2.
   subst i2; apply: cww_fix Hcf _.
-  exact: (IHargs sl X1 X2 _ _ Hs1 Hs2 Ea1 Ea2 Hya1 Hya2).
+  exact: (IHargs sl X1 X2 _ _ Hs1 Hs2 (Forall2_rreads_U ge1 _ _ _ _ _ _ Ea1) (Forall2_rreads_U ge2 _ _ _ _ _ _ Ea2) Hya1 Hya2).
 - (* cw3_cofix *)
   move=> pb k h1 w1 cf1 h2 w2 cf2 _ IHcofix sl X1 X2 v1 v2 Hs1 Hs2
     [_ [ρ1 [defs1 [i1 [args1 [E1 Ea1]]]]]] [_ [ρ2 [defs2 [i2 [args2 [E2 Ea2]]]]]] Hc1 Hc2 Hy1 Hy2.
@@ -1354,14 +1354,14 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   have [Ei Hcf] := IHcofix sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2
     (Hc1 _ _ _ _ erefl) (Hc2 _ _ _ _ erefl) Hct1 Hct2.
   subst i2; apply: cww_cofix Hcf _.
-  exact: (IHargs sl X1 X2 _ _ Hs1 Hs2 Ea1 Ea2 Hya1 Hya2).
+  exact: (IHargs sl X1 X2 _ _ Hs1 Hs2 (Forall2_rreads_U ge1 _ _ _ _ _ _ Ea1) (Forall2_rreads_U ge2 _ _ _ _ _ _ Ea2) Hya1 Hya2).
 - (* cf3 *)
   move=> pb k h1 f1 h2 f2 a1 a2 h1' r1 h2' r2 Hw1 Hw2 Ha1 Ha2 Hm Hap1 Hap2 _ IH sl X1 X2 v1 v2
     Hs1 Hs2 Hr1 Hr2 Hy1 Hy2.
   have [_ [ρ1 [n1 [b1 E1]]]] := whd_val3_reads_r Σ ge1 D sl R1 X1 h1 f1 v1 k _ HR1 Hs1 Hr1 Hy1 Hw1
-    (whd_val3_fun_not_uinst ge1 _ _ _ _ _ _ _ _ Hr1 Hw1).
+    (rreads_not_uinst ge1 _ _ _ _ _ _ Hr1).
   have [_ [ρ2 [n2 [b2 E2]]]] := whd_val3_reads_r Σ ge2 D sl R2 X2 h2 f2 v2 k _ HR2 Hs2 Hr2 Hy2 Hw2
-    (whd_val3_fun_not_uinst ge2 _ _ _ _ _ _ _ _ Hr2 Hw2).
+    (rreads_not_uinst ge2 _ _ _ _ _ _ Hr2).
   subst v1 v2.
   have [Ea1 Hn1] := clos_arity_reads Σ ge1 D R1 sl X1 h1 f1 ρ1 n1 b1 a1 HR1 Hr1 Ha1.
   have [Ea2 Hn2] := clos_arity_reads Σ ge2 D R2 sl X2 h2 f2 ρ2 n2 b2 a2 HR2 Hr2 Ha2.
@@ -1511,7 +1511,7 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
     /Forall_cons_iff [[Hft2 Hya2] Hy2].
   have [Ei Hcf] := IHfix sl X1 X2 ρ1 defs1 i1 args1 ρ2 defs2 i2 args2 Hs1 Hs2 Hf1 Hf2 Hft1 Hft2.
   subst i2; apply: csw_fix Hcf _ _.
-  + exact: (IHargs sl X1 X2 _ _ Hs1 Hs2 Ha1 Ha2 Hya1 Hya2).
+  + exact: (IHargs sl X1 X2 _ _ Hs1 Hs2 (Forall2_rreads_U ge1 _ _ _ _ _ _ Ha1) (Forall2_rreads_U ge2 _ _ _ _ _ _ Ha2) Hya1 Hya2).
   + exact: (IHs sl X1 X2 _ _ Hs1 Hs2 H1' H2' Hy1 Hy2).
 - (* cs3_proj: the same index *)
   move=> k h1 n s1 h2 s2 _ IHs sl X1 X2 ls1 ls2 Hs1 Hs2 H1 H2 Hy1 Hy2.
@@ -1556,11 +1556,12 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
 - (* ca3_nil *)
   by move=> k h1 h2 sl X1 X2 vs1 vs2 _ _ H1 H2; inversion H1; inversion H2; subst => *; apply: cargsw_nil.
 - (* ca3_cons *)
-  move=> k h1 w1 ws1 h2 w2 ws2 _ IHw _ IHws sl X1 X2 vs1 vs2 Hs1 Hs2 H1 H2 Hy1 Hy2.
+  move=> k h1 w1 ws1 h2 w2 ws2 Hc IHw _ IHws sl X1 X2 vs1 vs2 Hs1 Hs2 H1 H2 Hy1 Hy2.
   inversion H1 as [|? v1 ? vs1' Hr1 H1']; subst; clear H1.
   inversion H2 as [|? v2 ? vs2' Hr2 H2']; subst; clear H2.
   apply: cargsw_cons.
-  + by apply: (IHw sl X1 X2) => //; [apply: Hy1|apply: Hy2]; left.
+  + by apply: (IHw sl X1 X2 _ _ Hs1 Hs2 (conv3_reads_l ge1 D _ _ _ _ _ R1 _ _ _ _ _ _ _ Hr1 Hc)
+             (conv3_reads_r ge2 D _ _ _ _ _ R2 _ _ _ _ _ _ _ Hr2 Hc)); [apply: Hy1|apply: Hy2]; left.
   + by apply: (IHws sl X1 X2) => // v Hv; [apply: Hy1|apply: Hy2]; right.
 - (* cfix3 *)
   move=> k h1 f1 h2 f2 b1 i fs1 cs1 tcs1 inf1 b2 fs2 cs2 tcs2 inf2 tys1 tys2 h1' bs1 h2' bs2
