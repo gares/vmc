@@ -135,9 +135,10 @@ case: op Hop Ha => Hop Ha /=; rw /SafeCofix.l2_instr_co //; try (apply: Ha; by [
    ([Dyn.dyn]) *)
 1-30: have [o Ho] := Hsafe s Hst; move: (step_sound _ _ _ _ Ho); rw /step Hpc;
   case Hd: decode => [[i p']|] // _; have Hdi := Hdyn s Hst i p'; rw Hpc in Hdi;
-  have {}Hdi := Hdi Hd; move: Hd;
-  rw /decode VMC.Refine.Sim.fetch_operand Hop opcode_of_word_number /=;
-  case E: fetch_count => [k|] //= [Ei _]; subst i;
+  have {}Hdi := Hdi Hd; move: Hd.
+1-30: rw /decode VMC.Refine.Sim.fetch_operand.
+1-30: rw Hop opcode_of_word_number /=.
+1-30: case E: fetch_count => [k|] //= [Ei _]; subst i;
   first [(split; [move=> n Hn; have := Boundary.count_op _ _ _ _ E Hn; lia | exact: Hdi])
         |(move=> n Hn; have := Boundary.count_op _ _ _ _ E Hn; lia)].
 have [o Ho] := Hsafe s Hst.
