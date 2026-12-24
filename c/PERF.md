@@ -75,6 +75,13 @@ compilation change.
   gives the switch's output on `hybrid` and `audit`; it runs
   `step_SUBSTINSTANCE` 30 times (lldb breakpoint in `hybrid`'s
   `rocqworker`).
+- Re-run with universe-polymorphic inductive types (2026-12-24, macOS arm64,
+  every variant built in `../vmc-build-univ`, `stock` included): VM set
+  169/169 on `hybrid` with stock's outputs, 149/169 on `audit` (the same 20
+  stops); full test-suite 2376/2376 on `hybrid` (the 4 output differences
+  above). `tools/difftest/upstream/cumulind.v` and `cumulind_eq.v` are
+  accepted by `stock`, `hybrid`, `audit` and `extracted`: the disagreement of
+  `cumulind.v` is in upstream's conversion, which every build runs.
 - All of them reject `tools/difftest/upstream/pushaccmany.v` with the correct
   `vm_compute` results; 9.3.1 has the PUSHACCMANY fix. At 9.3.0 stock and
   `switch` accepted it (proving `False`) and every verified variant rejected it.

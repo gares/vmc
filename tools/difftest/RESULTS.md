@@ -10,6 +10,10 @@ versions have the same `vmbytegen.ml`, `vmemitcodes.ml` and `genlambda.ml`.
 **Verdict: 0 DIFF**, for the code, for the optimiser and for the model's
 own translation (`[translation]`, below).
 
+Re-run on 2026-12-24 after polymorphic inductive types were added to the
+extracted compiler's glue: the same counts, here and for `scripts/convdiff.sh`
+(below).
+
 | Corpus | Terms | EXACT | SKIP | DIFF | optimize: same (changed) | optimize: SKIP | HAZARD |
 |---|---|---|---|---|---|---|---|
 | `Tests.v` | 24 | 24 | 0 | **0** | 24 (7) | 0 | 0 |

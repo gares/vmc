@@ -529,6 +529,17 @@ breakpoint). `gen_hybrid.py` renames upstream's definitions in
 `rocq_uint63_native.h` of the functions that `vm_int63.c` defines too
 (`uint63_mulc`, ...): without it the link of `hybrid` fails on duplicate
 symbols.
+With universe-polymorphic inductive types in the models and in the extracted
+compiler (2026-12-24, macOS, `$VMBUILD` = `../vmc-build-univ`, every variant
+built from the same `rocq/`, `stock` included): VM set 169/169 on `hybrid`
+(outputs identical), `extracted` (one output difference: the bytecode dump of
+`success/vm_univ_poly_match.v`, printed by Rocq's compiler only) and 149/169
+on `audit` (the 20 others stop on floats, arrays or strings); all 2376 files
+pass on `hybrid` (4 output differences: profiler timings, a path) and on
+`extracted` in `check` mode (the same code as Rocq's on 44917 terms);
+`pushaccmany.v` is rejected and `cumulind.v`, `cumulind_eq.v` accepted by
+every build, as by stock; `tools/vmbuild/tests/` passes on all with stock's
+output.
 
 ### Continuous integration
 

@@ -26,6 +26,8 @@ an inductive type`), 366 inductive accumulators. `ind_poly` of
 `UnivPairs.v`, formerly OUTSIDE, AGREEs. The other files give the counts
 of the sections below, unchanged. The whole corpus: 822 pairs, 1636 AGREE,
 2 KNOWN, 6 OUTSIDE, 0 DIFF.
+Re-run on a fresh `hybrid` build (`VMBUILD=../vmc-build-univ`, same day):
+the same counts, 137728 values cross-checked.
 
 Mutations (in a scratch worktree, not committed):
 - the instance comparison of the `A3ind` branch always true (and, at L1,
