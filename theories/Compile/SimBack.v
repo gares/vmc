@@ -2583,7 +2583,7 @@ move=> Hb He Hfo.
 elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
   |ci pt sc brs _ IHsc IHc IHb|s0|ind uI|d cd IHd IHcd|na d b IHd IHb|sc|init defs _|p cx IHcx
   |init defs _|kn uC|ui|kn op args IHargs] ρ.
-- move=> Hnw W1 md r sz cont code st st' FV tt s R _ Hmd /Nat.ltb_lt Hk *.
+- move=> Hnw W1 md r sz cont code st st' FV tt s R _ Hmd /wf_rel_lt Hk *.
   have [v Hv] : exists v, nth_error ρ k = Some v.
     by case E: (nth_error ρ k) => [v|]; [exists v|move/nth_error_None: E; lia].
   by exists v; apply: sl_rel.

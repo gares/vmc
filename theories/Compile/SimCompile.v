@@ -63,7 +63,9 @@ Arguments wf_univs md closed /.
 
 Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
   match t with
-  | Lrel i => i <? n
+  (* in the body of a polymorphic constant, [n] counts the instance, the
+     last slot of the environment, which no variable reads *)
+  | Lrel i => (if md is Bound _ then S i else i) <? n
   | Llam ids b => (0 <? #|ids|) && wf_lamM md (#|ids| + n) b
   | Lapp f args => (0 <? #|args|) && wf_lamM md n f && forallb (wf_lamM md n) args
   | Lint tag => is_immed tag
@@ -130,6 +132,9 @@ Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
 
 Abbreviation wf_lam := (wf_lamM Global).
 
+Lemma wf_rel_lt md i n : ((if md is Bound _ then S i else i) <? n) -> i < n.
+Proof. by case: md => [|?] /Nat.ltb_lt; lia. Qed.
+
 (** The body under the abstraction of a function of a block of
     fixpoints ([decompose_Llam]). *)
 Lemma wf_lam_decompose {md} n t ids b :
@@ -174,7 +179,7 @@ Qed.
     variable is a monomorphic one. *)
 Definition link_ok (kb : kername * uinstance * lambda) : bool :=
   match kb.1.2 with
-  | Bound (S _ as nu) => wf_lamM (Bound nu) #|(decompose_Llam kb.2).1| (decompose_Llam kb.2).2
+  | Bound (S _ as nu) => wf_lamM (Bound nu) (S #|(decompose_Llam kb.2).1|) (decompose_Llam kb.2).2
   | _ => wf_lam 0 kb.2
   end.
 
@@ -1575,11 +1580,18 @@ Qed.
 Lemma const_head_some f kn u : const_head f = Some (kn, u) -> f = Lconst kn u /\ u <> [].
 Proof. by case: f => //= kn' [|l u'] // [<- <-]. Qed.
 
+(** The slot of the instance in the scope of code of mode [md]. *)
+Definition inst_slot (md : uinstance) : nat := if md is Bound _ then 1 else 0.
+
+Lemma wf_rel_slot md i n :
+  ((if md is Bound _ then S i else i) <? n + inst_slot md) -> i < n.
+Proof. by case: md => [|?] /Nat.ltb_lt /=; lia. Qed.
+
 (** The free variables of compiled code are in scope (the table is
     extended with variables in [1, B], and with the current instance
     when [U] allows it, [univ_ok]). *)
-Lemma compile_lam_pres {md} r t sz cont U B :
-  wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> univ_ok md r U ->
+Lemma compile_lam_pres_slot {md} r t sz cont U B :
+  wf_lamM md (nb_stack r + (#|pos_rec r| + B) + inst_slot md) t -> univ_ok md r U ->
   pres (Pfv U B) (compile_lam env r t sz cont).
 Proof.
 have HUf : forall n, univ_ok md (comp_env_fun n) (isB md) by destruct md.
@@ -1590,7 +1602,7 @@ have HUct : forall n, univ_ok md (comp_env_cofix_type n) (isB md) by destruct md
 have HUo : forall r U, univ_ok md r U -> isB md -> toplevel_univs r || U.
   by move=> r0 U0; destruct md.
 elim/lambda_ind_decompose: t r sz cont U B.
-- move=> n r sz cont U B /= /Nat.ltb_lt Hn _.
+- move=> n r sz cont U B /= /wf_rel_slot Hn _.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   apply: pres_bind => [|k]; first by apply: pos_rel_pres; lia.
   by apply: pres_keep; exact: keep_ret.
@@ -1601,7 +1613,8 @@ elim/lambda_ind_decompose: t r sz cont U B.
   have [s0 [s1 [Em [E0 E1]]]] := in_new_function_inv _ _ _ _ _ _ Ein.
   have Hfv : Pfv (isB md) (nb_stack r + (#|pos_rec r| + B)) fv.
     rw -E1; apply: (IH (comp_env_fun #|ids|) #|ids| [Kreturn #|ids|]
-                      (isB md) (nb_stack r + (#|pos_rec r| + B)) Hwf (HUf _) _ _ _ Em).
+                      (isB md) (nb_stack r + (#|pos_rec r| + B)) _ (HUf _) _ _ _ Em).
+      by move: Hwf; congr (wf_lamM _ _ _ = true); rw /=; lia.
     by rw E0.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_push_fun.
   by apply: (compile_fv_pres _ _ _ _ _ (isB md)); [exact: Hfv|exact: HUo].
@@ -1735,6 +1748,17 @@ elim/lambda_ind_decompose: t r sz cont U B.
   apply: pres_bind => [|_]; first by apply: pres_keep; exact: keep_set_max_stack_size.
   by move=> st x st'; rw comp_args_loop; apply: pres_args_loop.
 Qed.
+
+Lemma compile_lam_pres {md} r t sz cont U B :
+  wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> univ_ok md r U ->
+  pres (Pfv U B) (compile_lam env r t sz cont).
+Proof. by move=> /(wf_lamM_mono _ _ _ (nb_stack r + (#|pos_rec r| + B) + inst_slot md)) H; apply: compile_lam_pres_slot; apply: H; lia. Qed.
+
+Lemma compile_lam_scope_slot {md} r t sz cont st code st' U B :
+  wf_lamM md (nb_stack r + (#|pos_rec r| + B) + inst_slot md) t -> univ_ok md r U ->
+  compile_lam env r t sz cont st = (code, st') ->
+  Forall (fv_in U B) (fv_rev (cs_fv st)) -> Forall (fv_in U B) (fv_rev (cs_fv st')).
+Proof. by move=> Hwf HU H HQ; exact: (compile_lam_pres_slot r t sz cont U B Hwf HU _ _ _ H HQ). Qed.
 
 Lemma compile_lam_scopeU {md} r t sz cont st code st' U B :
   wf_lamM md (nb_stack r + (#|pos_rec r| + B)) t -> univ_ok md r U ->

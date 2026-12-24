@@ -681,7 +681,7 @@ by split => //; split => //; apply: KO_esc.
 Qed.
 
 Lemma compile_poly_at_segments_ok {md} ge lbl lam :
-  wf_lamM md #|(decompose_Llam lam).1| (decompose_Llam lam).2 -> wf_branches lam ->
+  wf_lamM md (S #|(decompose_Llam lam).1|) (decompose_Llam lam).2 -> wf_branches lam ->
   exists main funs, (compile_poly_at ge lbl lam).1 = main :: funs /\
     Forall (fun i => kok i) main /\ Forall seg_ok funs.
 Proof.

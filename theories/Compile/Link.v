@@ -473,7 +473,7 @@ Qed.
     ([compile_poly_at]) returns the closure of its body, of empty
     environment. *)
 Lemma poly_body_val fuel ge c gd lpos q lbl nu b w :
-  wf_lamM (Bound nu) #|(decompose_Llam b).1| (decompose_Llam b).2 ->
+  wf_lamM (Bound nu) (S #|(decompose_Llam b).1|) (decompose_Llam b).2 ->
   placed ge c gd lpos q (concat (map emit_code (compile_poly_at (set_univ ge (Bound nu)) lbl b).1)) ->
   body_val fuel c gd q = Some w ->
   exists lbl', w = Vclos (Cpos (lpos lbl')) closure_info [] /\
@@ -488,9 +488,9 @@ apply bind_inv in E as [[[bc fv] mx] [s2 [E2 E]]]; cbv beta iota zeta in E.
 apply bind_inv in E as [[] [s3 [E3 Hc]]].
 have [st0 [st1 [Eb [E0 [Ef Efun]]]]] := in_new_function_funs _ _ _ _ _ _ E2.
 have Hscope : Forall (fv_in false 0) (fv_rev (cs_fv st1)).
-  apply: (compile_lam_scopeU _ (md := Bound nu) (comp_env_fun_univs #|ids|) body (S #|ids|)
+  apply: (compile_lam_scope_slot _ (md := Bound nu) (comp_env_fun_univs #|ids|) body (S #|ids|)
     [Kreturn (S #|ids|)] st0 bc st1 false 0 _ erefl Eb); last by rw E0.
-  by rw /= Nat.add_0_r.
+  by move: Hwf; congr (wf_lamM _ _ _ = true); rw /=; lia.
 have Hfv0 : fv_rev fv = [].
   move: Hscope; rw Ef; case: (fv_rev fv) => [|d l] // /Forall_cons_iff [].
   by case: d => [j|] /=; [lia|].

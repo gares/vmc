@@ -1039,7 +1039,7 @@ by rw deflabels_esc deflabels_app Ff /= !app_nil_r.
 Qed.
 
 Lemma compile_poly_lam_CL {md} lam st code st' :
-  wf_lamM md #|(decompose_Llam lam).1| (decompose_Llam lam).2 ->
+  wf_lamM md (S #|(decompose_Llam lam).1|) (decompose_Llam lam).2 ->
   compile_poly_lam env lam st = (code, st') -> CL [Kstop] code st st'.
 Proof.
 rw /compile_poly_lam; case: (decompose_Llam lam) => [ids b] /= Hwf H; do 3 binv H.
@@ -1058,7 +1058,7 @@ simpl in L0; apply: fresh_app (fresh_one _); by rw /= L1 -L0.
 Qed.
 
 Lemma compile_poly_at_labels {md} lbl lam :
-  wf_lamM md #|(decompose_Llam lam).1| (decompose_Llam lam).2 ->
+  wf_lamM md (S #|(decompose_Llam lam).1|) (decompose_Llam lam).2 ->
   lbl <= (compile_poly_at env lbl lam).2 /\
   NoDup (concat (map deflabels (compile_poly_at env lbl lam).1)) /\
   Forall (fun l => lbl <= l < (compile_poly_at env lbl lam).2)
