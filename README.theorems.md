@@ -574,6 +574,7 @@ type `PL@{u v} A := plist@{v} A`), used at the instances `w`, `w'` and `Set`:
 | The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks. In `types_sound` the machine environment holds the two variables (`VmCheck.fv_env`) |
 | The slot of each constant holds the value of its body (`vr_side`) | computed by a loader, then accepted by a proved checker ([Compile/Link.v](theories/Compile/Link.v)) |
 | The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
+| The code is compiled in `Global` mode (`vr_mode`) | by construction: the linked environment is in this mode (`Link.link_env`) |
 | The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, `Univ`, `PolyInd`, [Refine/Exec.v](theories/Refine/Exec.v)) |
 | The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, `Univ`, `PolyInd`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
 | `masks_ok`, `ctors_bounded`, `noncumul_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |

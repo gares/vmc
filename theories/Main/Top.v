@@ -174,7 +174,11 @@ Record vm_ran (Σ : global_env_ext) (ge : glob_env) (D : odec) (Γ : context) (t
       (c/src/vm_loop.c) is an L3 run of the verified handlers and
       garbage collections from [σ0] to [σ1], where STOP returns [r]. *)
   vr_run : relations.rtc (ModelInt63.vm_step_pi (pg_code (rs_P ge R)) (rs_acc R) (rs_gdp R)) σ0 σ1;
-  vr_final : Model.final (pg_code (rs_P ge R)) σ1 r }.
+  vr_final : Model.final (pg_code (rs_P ge R)) σ1 r;
+  (** The code is compiled in the mode of the main program
+      ([~uinstance:Global], vmbytegen.ml): the universe variables of the
+      terms, those of the context of the comparison, are constants. *)
+  vr_mode : ge_univ ge = Global }.
 
 (** ** The theorem: two types, for a conversion problem [pb] *)
 
@@ -248,11 +252,13 @@ Proof.
 pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 have Heta := eta_inv_x_prim MB Σ (wfΣ := HΣ) Hprims Hpc.
 case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
-  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1]
+  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1 Hmd1]
   Hconv.
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
-  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
+  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2 Hmd2]
   Hconv.
+have GG1 : ge_global ge1 := Build_ge_global _ Hmd1.
+have GG2 : ge_global ge2 := Build_ge_global _ Hmd2.
 exact: (vm_conv_sound_l3_types Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) (UB := Hunivs) ge1 ge2 D Hnc Heta pb Γ t1 t2 s1 s2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
@@ -331,11 +337,13 @@ Proof.
 pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 have Heta := eta_inv_x_prim MB Σ (wfΣ := HΣ) Hprims Hpc.
 case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
-  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1]
+  [/= Htr1 Hwf1 [sp1 [a1 [envv1 [x1 [X1 [Hfv1 [Hsto1 [Hld1 Hgd1]]]]]]]] Hs1 Hrun1 Hfin1 Hmd1]
   Hconv.
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
-  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
+  [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2 Hmd2]
   Hconv.
+have GG1 : ge_global ge1 := Build_ge_global _ Hmd1.
+have GG2 : ge_global ge2 := Build_ge_global _ Hmd2.
 exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) (UB := Hunivs) ge1 ge2 D Hnc Heta pb Γ t1 t2 T1 T2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2

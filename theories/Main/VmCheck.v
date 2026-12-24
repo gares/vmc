@@ -373,7 +373,7 @@ have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
 have Htr : vm_lambda_of_term Σ (ccode Σ) t = Some lam.
   by rw -Htrans -Htab ctab_of_ccode.
 have [σ1 [r [m' [H [Hr _]]]]] := vm_ran_load Σ _ dec Γ t lam ak _ fw _ _
-  _ N fuel s' gdp σ0 Htr Hwf Hfv Hside Hload Hmem Hrun.
+  _ N fuel s' gdp σ0 Htr Hwf Hfv Hside Hload Hmem Hrun erefl.
 by exists σ1, r, m'.
 Qed.
 
