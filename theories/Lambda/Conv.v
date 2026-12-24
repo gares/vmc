@@ -314,10 +314,6 @@ From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
 Import ListNotations.
 
-(** Former names of Denote.v's [inst_mfix] and [length_inst_mfix]. *)
-Abbreviation minst := inst_mfix (only parsing).
-Abbreviation length_minst := length_inst_mfix (only parsing).
-
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
 Section PrimTable.
@@ -1298,9 +1294,6 @@ Proof.
   by apply: forallb_ok_mono Hoρ; lia.
 Qed.
 
-Lemma length_peel_env j σ : #|List.rev (rels j) ++ map (lift0 j) σ| = j + #|σ|.
-Proof. by rw length_app List.length_rev length_rels length_map. Qed.
-
 (** ** Going under one binder by eta *)
 
 Lemma eta_step Ξ K v1 v2 w1 w2 c1 c2 :
@@ -2001,13 +1994,13 @@ Proof.
       have Hsok1 := push_args_ok _ _ _ Hoa Hsok.
       have Hz : zip (mkApps h0 ts) st = zip h0 (map F_app ts ++ st) by rw zip_app zip_apps.
       case: a Ew Ha {Hna Hnf Hnp Hd Hok} => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] /= Ew Ha;
-        try (case: Ew => <- <-; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom).
+        try (move: Ew => /pair_equal_spec [<- <-]; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom).
       move: Ew Hst1 Hsok1; case: (push_args args stk) => [|z stk0];
         first by case=> <- <- *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
       case: z => [[|v vs]|? ? ? ?|? ? ? ?|?];
-        try by case=> <- <- *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
+        try by move=> /pair_equal_spec [<- <-] *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
       case: v => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u];
-        try by case=> <- <- *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
+        try by move=> /pair_equal_spec [<- <-] *; exists h0, (map F_app ts ++ st); split => //; exact: hd_atom.
       by move=> _ /stack_den_uinst.
     - subst args; move: Hoa => /= Hoa'.
       have Hst1 := push_args_den _ _ _ _ _ Hts Hst.
@@ -2498,23 +2491,6 @@ Qed.
 
 
 
-Lemma pinst_pcontext ι p : pcontext (inst_pred ι p) = pcontext p.
-Proof. by case: ι. Qed.
-
-Lemma pinst_preturn ι p : preturn (inst_pred ι p) = inst_term ι (preturn p).
-Proof. by case: ι. Qed.
-
-Lemma brsinst_nth_inv ι brs c br' : nth_error (inst_brs ι brs) c = Some br' ->
-  exists br, nth_error brs c = Some br /\ bcontext br' = bcontext br /\
-    bbody br' = inst_term ι (bbody br).
-Proof.
-  case E: (nth_error brs c) => [br|] H.
-  - have [br'' [E' [H1 H2]]] := inst_brs_nth ι _ _ _ E.
-    by move: H; rw E' => -[<-]; exists br.
-  - exfalso; move/nth_error_None: E; move/nth_error_Some_length: H.
-    by case: ι => [u|] /=; rw ?length_map; lia.
-Qed.
-
 Lemma iclosed_preturn ι n p brs :
   (if ι is Some _ then test_predicate_k (fun _ => true) closedn n p && test_branches_k p closedn n brs
    else true) -> iclosed ι (#|pcontext p| + n) (preturn p).
@@ -2576,7 +2552,7 @@ Proof.
      ci_ind ci2 = ci_ind ci1 /\ ci_npar ci2 = ci_npar ci1 /\
      Forall2 (fun br1 br2 => ∥ eq_context_upto_names (bcontext br1) (bcontext br2) ∥ /\
                R (Ξ ,,, inst_case_branch_context p1' br1) (bbody br1) (bbody br2)) brs1' brs2').
-  { apply: Hbodies; first by rw /p1' /= pinst_pcontext.
+  { apply: Hbodies; first by rw /p1' /= inst_pred_pcontext.
     rw /brs1' forallb_map /=.
     apply: Forall_forallb; last by move=> br; exact: id.
     case: (ι1) => [u|] /=; [apply/Forall_map|];
@@ -2587,12 +2563,12 @@ Proof.
   (* return types *)
   have Hret : conv_sq (Ξ ,,, inst_case_predicate_context p1') (preturn p1') (preturn p2').
   { set Δ := inst_case_predicate_context p1'.
-    have Hj1 : #|Δ| = #|pcontext p1| by rw /Δ inst_case_predicate_context_length /p1' /= pinst_pcontext.
+    have Hj1 : #|Δ| = #|pcontext p1| by rw /Δ inst_case_predicate_context_length /p1' /= inst_pred_pcontext.
     have Hj2 : #|pcontext p2| = #|pcontext p1|.
-      by move: (All2_length Hpctx); rw /p1' /p2' /= !pinst_pcontext.
+      by move: (All2_length Hpctx); rw /p1' /p2' /= !inst_pred_pcontext.
     have [Hw1 Hw2] := inv_wt _ _ HR _ _ _ HRret.
     have [HΞΔ [Hsr1 Hsr2]] := inv_scope _ _ HR _ _ _ HRret.
-    move: Hw1 Hw2 Hsr1 Hsr2 HRret; rw /p1' /p2' /= !Nat.add_0_r !pinst_pcontext !pinst_preturn
+    move: Hw1 Hw2 Hsr1 Hsr2 HRret; rw /p1' /p2' /= !Nat.add_0_r !inst_pred_pcontext !inst_pred_preturn
       => Hw1 Hw2 Hsr1 Hsr2 HRret.
     have [Hovt1 Hside1] := pred_side_gen Ξ k ρ1 σ1 ι1 p1 ns1 lt1 vt1 Δ HΞ Hj1 Hρ1 Hoρ1 Hpt1 Hlt1 Hns1
       (iclosed_preturn _ _ _ _ Hic1) He1 Hw1.
@@ -2626,8 +2602,8 @@ Proof.
   { move=> n br1 br2; rw /brs1' /brs2' !nth_error_map.
     case E1': (nth_error (inst_brs ι1 tbrs1) n) => [b1'|] // [<-].
     case E2': (nth_error (inst_brs ι2 tbrs2) n) => [b2'|] // [<-].
-    have [b1 [E1 [Ec1 Eb1]]] := brsinst_nth_inv _ _ _ _ E1'.
-    have [b2 [E2 [Ec2 Eb2]]] := brsinst_nth_inv _ _ _ _ E2'.
+    have [b1 [E1 [Ec1 Eb1]]] := inst_brs_nth_inv _ _ _ _ E1'.
+    have [b2 [E2 [Ec2 Eb2]]] := inst_brs_nth_inv _ _ _ _ E2'.
     have [cdecl [Ec [Hl1 _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ E1 Hctx1.
     have [cdecl' [Ec' [Hl2 _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ E2 Hctx2.
     rw Ec in Ec'; case: Ec' => ?; subst cdecl'.
@@ -2761,6 +2737,14 @@ Proof. by []. Qed.
 Lemma length_msub σ mfix : #|msub σ mfix| = #|mfix|.
 Proof. exact: length_map. Qed.
 
+Lemma nth_error_msub_inst_mfix σ ι mfix j dd : nth_error mfix j = Some dd ->
+  exists d', nth_error (msub σ (inst_mfix ι mfix)) j = Some d' /\
+    dtype d' = subst σ 0 (inst_term ι (dtype dd)) /\ dbody d' = subst σ #|mfix| (inst_term ι (dbody dd)).
+Proof.
+move=> Hdd; case: ι => [u|] /=; rw /msub ?nth_error_map Hdd /=; eexists; split; try reflexivity.
+all: by rw ?length_map Nat.add_0_r.
+Qed.
+
 Lemma ok_Vfix k ρ defs i args :
   ok k (Vfix ρ defs i args) = forallb (ok k) ρ && closed_defs #|ρ| defs && forallb (ok k) args.
 Proof.
@@ -2882,17 +2866,6 @@ Lemma nth_fix_bodies k ρ defs j d :
   nth_error (fix_bodies k ρ defs) j = Some (fix_body_val (List.rev (fresh k #|defs|) ++ ρ) d).
 Proof. by move=> H; rw /fix_bodies nth_error_map H. Qed.
 
-Lemma minst_nth_inv ι mfix j d' : nth_error (inst_mfix ι mfix) j = Some d' ->
-  exists d, nth_error mfix j = Some d /\
-    d' = {| dname := dname d; dtype := inst_term ι (dtype d); dbody := inst_term ι (dbody d);
-            rarg := rarg d |}.
-Proof.
-  case: ι => [u|] /=.
-  - rw nth_error_map; case: (nth_error mfix j) => [d|] //= [<-].
-    by exists d.
-  - by move=> ->; exists d'; case: d'.
-Qed.
-
 Lemma iclosed_fix_nth ι k mfix i j d : iclosed ι k (tFix mfix i) -> nth_error mfix j = Some d ->
   iclosed ι k (dtype d) && iclosed ι (#|mfix| + k) (dbody d).
 Proof. by case: ι => //= _ H E; exact: All_nth_error _ _ _ _ _ (forallb_All _ _ H) E. Qed.
@@ -2931,8 +2904,8 @@ Proof.
   { move=> j x y; rw /m1 /m2 /msub !nth_error_map !length_inst_mfix Hm1 Hm2 !Nat.add_0_r.
     case E1': (nth_error (inst_mfix ι1 mfix1) j) => [dd1'|] //= [<-].
     case E2': (nth_error (inst_mfix ι2 mfix2) j) => [dd2'|] //= [<-].
-    have [dd1 [E1 ->]] := minst_nth_inv _ _ _ _ E1'.
-    have [dd2 [E2 ->]] := minst_nth_inv _ _ _ _ E2'.
+    have [dd1 [E1 ->]] := nth_error_inst_mfix_inv _ _ _ _ E1'.
+    have [dd2 [E2 ->]] := nth_error_inst_mfix_inv _ _ _ _ E2'.
     have [ld1 [El1 H1]] := Forall2_nth_error_Some _ _ Hd1 E1.
     have [ld2 [El2 H2]] := Forall2_nth_error_Some _ _ Hd2 E2.
     by exists dd1, dd2, ld1, ld2. }
@@ -3311,8 +3284,8 @@ Proof.
   { move=> j x y; rw /m1 /m2 /msub !nth_error_map !length_inst_mfix Hm1 Hm2 !Nat.add_0_r.
     case E1': (nth_error (inst_mfix ι1 mfix1) j) => [dd1'|] //= [<-].
     case E2': (nth_error (inst_mfix ι2 mfix2) j) => [dd2'|] //= [<-].
-    have [dd1 [E1 ->]] := minst_nth_inv _ _ _ _ E1'.
-    have [dd2 [E2 ->]] := minst_nth_inv _ _ _ _ E2'.
+    have [dd1 [E1 ->]] := nth_error_inst_mfix_inv _ _ _ _ E1'.
+    have [dd2 [E2 ->]] := nth_error_inst_mfix_inv _ _ _ _ E2'.
     have [ld1 [El1 H1]] := Forall2_nth_error_Some _ _ Hd1 E1.
     have [ld2 [El2 H2]] := Forall2_nth_error_Some _ _ Hd2 E2.
     by exists dd1, dd2, ld1, ld2. }

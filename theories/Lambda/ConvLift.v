@@ -45,12 +45,6 @@ From VMC.Util Require Import Pcuic.
 
 Definition inst_slot (ι : option (list Level.t)) : env := if ι is Some u then [Vuinst u] else [].
 
-Lemma inst_pred_None p : inst_pred None p = p.
-Proof. by []. Qed.
-
-Lemma inst_brs_None brs : inst_brs None brs = brs.
-Proof. by []. Qed.
-
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
 Section PrimTable.
@@ -2128,17 +2122,6 @@ apply: value_atom_ind.
 - move=> kn h Hd; inversion Hd; subst => _ /=; exact: da_const.
 Qed.
 
-(** The values created in an instance ([den_clos_inst], [den_prod_inst],
-    [den_fix_inst], [den_cofix_inst]). *)
-Lemma denote_lift_inst v t :
-  denote Σ v t -> has_inst v -> codeok v -> denote Σ (r v) (lift0 n t).
-Proof. by move=> Hd _; exact: denote_lift_all.1. Qed.
-
-Lemma denote_atom_lift_inst a h :
-  denote_atom Σ a h -> atom_has_inst a -> atom_codeok a ->
-  denote_atom Σ (ren_atom (Nat.add n) a) (lift0 n h).
-Proof. by move=> Hd _; exact: denote_lift_all.2. Qed.
-
 End DenoteLift.
 
 Lemma denote_lift Σ n w t :
@@ -2256,17 +2239,6 @@ Qed.
 Section OtrClosedn.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 
-Lemma closedn_body k n B :
-  0 < n -> closedn (S k) B -> closedn (k + n) (mkApps (lift0 (n - 1) B) (rels (n - 1))).
-Proof.
-move=> Hn HB; rw closedn_mkApps; apply/andP; split.
-- have := closedn_lift (n - 1) (S k) 0 B HB.
-  by rw (_ : S k + (n - 1) = k + n); first lia.
-- have : forall r, r <= k + n -> forallb (closedn (k + n)) (rels r).
-    by elim=> //= r IH Hr; rw IH; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
-  by apply; lia.
-Qed.
-
 (** Code for a term closed under [k] is closed under [k]. *)
 Lemma otr_closedn l : forall k t, otr Σ t l -> closedn k t -> closedL k l.
 Proof.
@@ -2326,7 +2298,7 @@ elim/lambda_ind_otr: l.
   subst c; move: (sred_closedn _ wfΣ _ _ _ Hr Ht) => /= /andP [HcA HcB].
   rw (IHd _ _ HA HcA) /=.
   apply: (IHb _ _ erefl _ _ HB).
-  exact: closedn_body.
+  exact: closedn_lift_rels_pred.
 - move=> na d b IHd IHb k t /otr_Llet_inv [t1 [a [u [Hr [Hsp [Ha Hb]]]]]] Ht /=.
   have [Hca Hcu] := let_split_closedn _ _ _ _ Hsp (sred_closedn _ wfΣ _ _ _ Hr Ht).
   by rw (IHd _ _ Ha Hca) /=; apply: IHb Hb Hcu.

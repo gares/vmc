@@ -464,15 +464,6 @@ Qed.
 Lemma eta_prod_0 T t : prod_arity T = 0 -> eta_prod T t = t.
 Proof. by rw /eta_prod => ->. Qed.
 
-Lemma closedn_lift_rels k n t : closedn k t -> closedn (n + k) (mkApps (lift0 n t) (rels n)).
-Proof.
-move=> Ht; rw closedn_mkApps; apply/andP; split.
-- by have := closedn_lift n k 0 t Ht; rw Nat.add_comm.
-- have : forall r, r <= n + k -> forallb (closedn (n + k)) (rels r).
-    by elim=> //= r IH Hr; rw IH; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
-  by apply; lia.
-Qed.
-
 Lemma closedn_prod_lams T : forall k X, closedn k T -> closedn (prod_arity T + k) X -> closedn k (prod_lams T X).
 Proof.
   elim: T => //= na A _ B IH k X /andP [HA HB] HX.

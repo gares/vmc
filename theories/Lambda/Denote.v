@@ -1005,7 +1005,7 @@ Lemma inst_term_subst ι s k t :
 Proof. by case: ι => [u|] /=; [exact: subst_instance_subst|rw map_id]. Qed.
 
 Lemma inst_term_rels ι n : map (inst_term ι) (rels n) = rels n.
-Proof. by case: ι => [u|] /=; [exact: subst_instance_rels|rw map_id]. Qed.
+Proof. by case: ι => [u|] /=; [exact: map_subst_instance_rels|rw map_id]. Qed.
 
 Lemma inst_term_closedn ι k t : closedn k (inst_term ι t) = closedn k t.
 Proof. by case: ι => [u|] //=; rw closedn_subst_instance. Qed.
@@ -1061,6 +1061,26 @@ Qed.
 
 Lemma inst_pred_pparams ι p : #|pparams (inst_pred ι p)| = #|pparams p|.
 Proof. by case: ι => //= u; rw length_map. Qed.
+
+Lemma inst_pred_pcontext ι p : pcontext (inst_pred ι p) = pcontext p.
+Proof. by case: ι. Qed.
+
+Lemma inst_pred_preturn ι p : preturn (inst_pred ι p) = inst_term ι (preturn p).
+Proof. by case: ι. Qed.
+
+Lemma inst_pred_None p : inst_pred None p = p.
+Proof. by []. Qed.
+
+Lemma inst_brs_None brs : inst_brs None brs = brs.
+Proof. by []. Qed.
+
+Lemma inst_brs_nth_inv ι brs c br' : nth_error (inst_brs ι brs) c = Some br' ->
+  exists br, nth_error brs c = Some br /\ bcontext br' = bcontext br /\
+    bbody br' = inst_term ι (bbody br).
+Proof.
+case: ι => [u|] /=; last by move=> ->; exists br'.
+by rw nth_error_map; case: (nth_error brs c) => [br|] //= [<-]; exists br.
+Qed.
 
 Lemma inst_term_rel ι n : inst_term ι (tRel n) = tRel n.
 Proof. by case: ι. Qed.
@@ -1262,12 +1282,24 @@ Proof. by case: ι. Qed.
 Lemma length_inst_mfix ι mfix : #|inst_mfix ι mfix| = #|mfix|.
 Proof. by case: ι => //= u; rw length_map. Qed.
 
+Lemma nth_error_inst_mfix_map ι mfix i d : nth_error mfix i = Some d ->
+  nth_error (inst_mfix ι mfix) i = Some (map_def (inst_term ι) (inst_term ι) d).
+Proof. by case: ι => [u|] /= H; [rw nth_error_map H | rw H; case: d {H}]. Qed.
+
 Lemma nth_error_inst_mfix ι mfix i d : nth_error mfix i = Some d ->
   exists d', nth_error (inst_mfix ι mfix) i = Some d' /\ rarg d' = rarg d /\
-    dbody d' = inst_term ι (dbody d).
+    dtype d' = inst_term ι (dtype d) /\ dbody d' = inst_term ι (dbody d).
+Proof. by move=> H; eexists; split; first exact: nth_error_inst_mfix_map H. Qed.
+
+Lemma nth_error_inst_mfix_inv ι mfix j d' : nth_error (inst_mfix ι mfix) j = Some d' ->
+  exists d, nth_error mfix j = Some d /\
+    d' = {| dname := dname d; dtype := inst_term ι (dtype d); dbody := inst_term ι (dbody d);
+            rarg := rarg d |}.
 Proof.
-case: ι => [u|] /= H; last by exists d.
-by eexists; rw nth_error_map H.
+  case: ι => [u|] /=.
+  - rw nth_error_map; case: (nth_error mfix j) => [d|] //= [<-].
+    by exists d.
+  - by move=> ->; exists d'; case: d'.
 Qed.
 
 Section InstInv.
@@ -1721,7 +1753,7 @@ Proof.
 move=> Hden Hvs Hwt Hd Hbody Hnth Hctor.
 have [ι [σ0 [mfix [ts0 [Hρ [Hdefs [Hargs [Hc ?]]]]]]]] := denote_fix_inv _ _ _ _ _ _ Hden; subst t.
 have [dd [Hdd [Hrarg [_ Hbd]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
-have [dd' [Hdd' [Hr' Hb']]] := nth_error_inst_mfix ι _ _ _ Hdd.
+have [dd' [Hdd' [Hr' [_ Hb']]]] := nth_error_inst_mfix ι _ _ _ Hdd.
 have Hb := otr_decompose_inv _ _ _ _ _ Hbd Hbody.
 have Hall := Forall2_app Hargs Hvs.
 have [tr [Htr Hdr]] := Forall2_nth_error_Some _ _ Hall Hnth.
@@ -1762,7 +1794,7 @@ Proof.
 move=> Hden Hd Hbody.
 have [ι [σ0 [mfix [ts0 [Hρ [Hdefs [Hargs [Hc ?]]]]]]]] := denote_cofix_inv _ _ _ _ _ _ Hden; subst t.
 have [dd [Hdd [_ [Hbd _]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hd Hdefs.
-have [dd' [Hdd' [_ Hb']]] := nth_error_inst_mfix ι _ _ _ Hdd.
+have [dd' [Hdd' [_ [_ Hb']]]] := nth_error_inst_mfix ι _ _ _ Hdd.
 have [_ Hb] := cofix_body_code_decompose _ _ _ _ Hbd Hbody.
 rw inst_term_cofix.
 set mfix' := map (map_def (subst σ0 0) (subst σ0 (#|inst_mfix ι mfix| + 0))) (inst_mfix ι mfix).

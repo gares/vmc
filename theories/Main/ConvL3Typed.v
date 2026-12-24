@@ -163,7 +163,7 @@ Lemma cofix_typed_inv K ρ defs i args :
   cofix_typed Σ sl K ρ defs i args ->
   exists Ξ σ ι mfix ts, #|Ξ| = K /\ ienv Σ K ρ σ ι /\ iclosed ι #|σ| (tCoFix mfix i) /\
     Otr.otr_cofix_defs Σ mfix defs /\
-    welltyped_x Σ Ξ (mkApps (tCoFix (msub σ (minst ι mfix)) i) ts) /\
+    welltyped_x Σ Ξ (mkApps (tCoFix (msub σ (inst_mfix ι mfix)) i) ts) /\
     slots_ok Σ sl Ξ /\ forallb (ok K) ρ /\ LiftL.closed_cofix_defs #|ρ| defs /\ forallb swok ρ.
 Proof.
 move=> [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho Hsw]].
@@ -171,28 +171,6 @@ have [σ [ι [mfix [ts [Hρ [Hic [Hdefs [_ E]]]]]]]] := den_Vcofix_inv Σ _ _ _ 
 move: Ho; rw ok_Vcofix => /andP [/andP [Hoρ Hcd] _].
 move: Hsw => /= /andP [/andP [/andP [Hsρ _] _] _].
 by exists Ξ, σ, ι, mfix, ts; do 8 (split => //).
-Qed.
-
-Lemma msub_minst_nth σ ι mfix j dd : nth_error mfix j = Some dd ->
-  exists d', nth_error (msub σ (minst ι mfix)) j = Some d' /\
-    dtype d' = subst σ 0 (inst_term ι (dtype dd)) /\ dbody d' = subst σ #|mfix| (inst_term ι (dbody dd)).
-Proof.
-move=> Hdd; case: ι => [u|] /=; rw /msub ?nth_error_map Hdd /=; eexists; split; try reflexivity.
-all: by rw ?length_map Nat.add_0_r.
-Qed.
-
-(** L1 progress for code run in the instance [ι], at depth [K]. *)
-Lemma not_wrong_ienv K Ξ ρ l t σ ι T :
-  #|Ξ| = K -> slots_ok Σ sl Ξ ->
-  Otr.otr Σ t l -> ienv Σ K ρ σ ι -> iclosed ι #|σ| t ->
-  Σ ;;; Ξ |-x subst σ 0 (inst_term ι t) : T ->
-  closedL #|ρ| l -> consts_ok (ccode Σ) l -> forallb codeok ρ -> forallb fixok ρ ->
-  ~ wrong sl ρ l.
-Proof.
-move=> HK Hsl Ht Hρ Hic HT Hc Hk Hco Hf Hw.
-exact: (not_wrong_gen Σ wfΣ HPT Ξ (fun l => K - S l) Hcc Hmk Hccons sl
-  (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl)).1 _ _ Hw ι t σ Ht (ienv_inst_env _ _ _ _ _ Hρ)
-  (iclosed_closedn _ _ _ Hic) (iswelltyped_x HT) (closedK_intro _ _ _ Hc Hk) Hco Hf.
 Qed.
 
 Theorem cofix_type_reentry K ρ defs i args j ty bd :
@@ -204,7 +182,7 @@ have [Ξ [σ [ι [mfix [ts [HK [Hρ [Hic [Hdefs [HT [Hsl [Hoρ [Hcd Hsρ]]]]]]]]
 have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ HPT _ _ HT.
 have [decl [_ _ Hty _ _ _]] := rmb_inversion_CoFix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HF.
 have [dd [Hdd [Hot _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hj Hdefs.
-have [d' [Hn [Edt _]]] := msub_minst_nth σ ι mfix j dd Hdd.
+have [d' [Hn [Edt _]]] := nth_error_msub_inst_mfix σ ι mfix j dd Hdd.
 have [_ [s [Hs _]]] := isTypeRel_x_isType_x Σ _ _ _ (All_nth_error _ _ _ _ _ Hty Hn).
 rw /= Edt in Hs; rw /= in Hot.
 have /andP [Hict _] := iclosed_cofix_nth _ _ _ _ _ _ Hic Hdd.
@@ -213,7 +191,9 @@ have Hco : forallb codeok ρ by move: Hoρ; rw ok_split => /andP [].
 have Hfρ : forallb fixok ρ := forallb_swok_fixok _ _ Hsρ.
 have Hkty : consts_ok (ccode Σ) ty.
   by move: (nth_error_forallb Hj (cofix_typed_consts _ _ _ _ _ Hct)) => /andP [].
-split; first exact: (not_wrong_ienv K Ξ ρ ty (dtype dd) σ ι _ HK Hsl Hot Hρ Hict Hs Hcl Hkty Hco Hfρ).
+split; first exact: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) Ξ ρ ty ι (dtype dd) σ _
+  (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl) Hot (ienv_inst_env _ _ _ _ _ Hρ) (iclosed_closedn _ _ _ Hict)
+  Hs Hcl Hkty Hco Hfρ).
 move=> vt He.
 have [t' [Hr [Hd Hok]]] := eval_den_inst Σ wfΣ Hcc Hmk HPT Ξ K ρ _ vt _ σ ι
   ((eval_ok_eval (ccode Σ)).1 _ _ _ He) Hot Hρ Hoρ Hcl Hict (wt_in_of _ _ _ (iswelltyped_x Hs)).
@@ -242,12 +222,12 @@ have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ HPT _ _ HT.
 have [decl [_ _ _ Hbodies _ _]] := rmb_inversion_CoFix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HF.
 have [dd [Hdd [_ [Hcode Hrok]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hj Hdefs.
 rw /= in Hcode.
-have [d' [Hn [Edt Edb]]] := msub_minst_nth σ ι mfix j dd Hdd.
+have [d' [Hn [Edt Edb]]] := nth_error_msub_inst_mfix σ ι mfix j dd Hdd.
 have Hb := (All_nth_error _ _ _ _ _ Hbodies Hn).1.
-rw /= Edt Edb fix_context_length length_msub length_minst Hm in Hb.
-set Ξ' := Ξ ,,, fix_context (msub σ (minst ι mfix)) in Hb.
+rw /= Edt Edb fix_context_length length_msub length_inst_mfix Hm in Hb.
+set Ξ' := Ξ ,,, fix_context (msub σ (inst_mfix ι mfix)) in Hb.
 have HΞ' : #|Ξ'| = K + n.
-  by rw /Ξ' app_context_length fix_context_length length_msub length_minst Hm HK; lia.
+  by rw /Ξ' app_context_length fix_context_length length_msub length_inst_mfix Hm HK; lia.
 pose proof (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ Hb) as Hwl.
 have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ _ Hwl Hsl.
 have [_ Hclb] := LiftL.closed_cofix_defs_nth _ _ _ _ Hcd Hj; rw /= in Hclb.
@@ -274,8 +254,9 @@ split.
   have Hty' : @typing_x prim_rules _ Σ Ξ' (subst σ' 0 (inst_term ι (lift n (0 + n + #|σ|) (dbody dd))))
       (lift0 n (subst σ 0 (inst_term ι (dtype dd)))).
     by rw inst_term_lift /σ' subst_peel.
-  apply: (not_wrong_ienv (K + n) Ξ' ρ' b _ σ' ι _ HΞ' Hsl' Es Hρ' _ Hty').
-  + by rw Hlσ'; apply: iclosed_lift.
+  apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => (K + n) - S l) Ξ' ρ' b ι _ σ' _
+    (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ' (K + n) HΞ' Hsl') Es (ienv_inst_env _ _ _ _ _ Hρ') _ Hty').
+  + by apply: iclosed_closedn; rw Hlσ'; apply: iclosed_lift.
   + by rw /ρ' length_app List.length_rev length_fresh; move: Hcb; rw Nat.add_comm.
   + exact: consts_decompose Hkbd Hdec.
   + by move: Hoρ'; rw ok_split => /andP [].
@@ -455,13 +436,13 @@ have [ι [σ0 [mfix [ts0 [Hρ [Hdefs [Hargs [Hc E]]]]]]]] := denote_cofix_inv Σ
 move: HT; rw subst_inst_tCoFix => HT.
 have [dd Hdd] : exists dd, nth_error mfix i = Some dd.
 { have := cofix_wt_nth Σ wfΣ HPT (MB := MB) _ _ _ _ (iswelltyped_x HT); rw /msub nth_error_map.
-  case E: (nth_error (minst ι mfix) i) => [d|] // _.
-  by have [dd [Hdd _]] := minst_nth_inv _ _ _ _ E; exists dd. }
+  case E: (nth_error (inst_mfix ι mfix) i) => [d|] // _.
+  by have [dd [Hdd _]] := nth_error_inst_mfix_inv _ _ _ _ E; exists dd. }
 have [[ty' bd'] [Hnd [Hty [Hbd /andP [Hpi _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
 move: Hnd; rw Hd => -[? ?]; subst ty' bd'.
 have [ns [x [Ebd [Hns Hx]]]] := Hbd.
 have Ear : cofix_ar bd = #|ns| + cofix_ar x by move: Ebd => /= ->; exact: cofix_ar_mkLlam.
-have [d' [Hn' [Edt Edb]]] := msub_minst_nth σ0 ι mfix i dd Hdd.
+have [d' [Hn' [Edt Edb]]] := nth_error_msub_inst_mfix σ0 ι mfix i dd Hdd.
 have Hpi1 : Translate.prod_ind (inst_term ι (dtype dd)) by rw prod_ind_inst_term.
 have Hpi' := Translate.prod_ind_subst σ0 _ Hpi1.
 have Har := Translate.prod_arity_subst σ0 _ Hpi1; rw prod_arity_inst_term -Hns in Har.

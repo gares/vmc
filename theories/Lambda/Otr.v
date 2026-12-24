@@ -131,9 +131,6 @@ have := inst_saturate 0 l σ t; rw Nat.add_0_r lift0_id map_lift0 app_nil_r => <
 by apply: inst_ext => i; rw (Upn_0 _ i).
 Qed.
 
-Lemma subst_instance_rels u k : map (subst_instance u) (rels k) = rels k.
-Proof. by elim: k => //= k ->. Qed.
-
 (** ** Substitutive reduction *)
 
 Section Sred.
@@ -764,7 +761,7 @@ elim=> {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u' args mib oib cdecl tag H
 - exact: ll_red (sred_subst_instance _ _ _ _ Hs) IH.
 - exact: ll_lam IH.
 - by rw subst_instance_mkApps; apply: ll_ctor Hi _; rw length_map.
-- apply: ll_app IH1 _; move: IH2; by rw subst_instance_mkApps subst_instance_lift subst_instance_rels.
+- apply: ll_app IH1 _; move: IH2; by rw subst_instance_mkApps subst_instance_lift map_subst_instance_rels.
 - by rw subst_instance_mkApps; apply: ll_prim Hop _; rw length_map.
 Qed.
 

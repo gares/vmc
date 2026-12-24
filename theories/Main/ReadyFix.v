@@ -3,7 +3,7 @@
     The L3 conversion test (Refine/ConvL3.v) re-enters the machine on a
     block of fixpoints ([Vm.reduce_fix], [Vm.apply_whd]). For a block
     that is [fix_typed] (Main/ReadyDefs.v), these runs do not go wrong (L1
-    progress, [ReadySwitch.not_wrong_inst_ren]) and their results are ready:
+    progress, [Progress.not_wrong_inst_ren_sl]) and their results are ready:
     - [fix_type_reentry]: the type of each function, typed by a sort in
       the context of the block ([inversion_Fix]); its value denotes a
       reduct of it ([Conv.eval_den_inst]), hence is ready ([typed_vready]).
@@ -73,8 +73,8 @@ Lemma fix_typed_inv K ρ defs i args :
   fix_typed Σ sl K ρ defs i args ->
   exists Ξ σ ι mfix ts, #|Ξ| = K /\ ienv Σ K ρ σ ι /\ iclosed ι #|σ| (tFix mfix i) /\
     otr_defs Σ mfix defs /\ Forall2 (den Σ K) args ts /\
-    den Σ K (Vfix ρ defs i args) (mkApps (tFix (msub σ (minst ι mfix)) i) ts) /\
-    welltyped_x Σ Ξ (mkApps (tFix (msub σ (minst ι mfix)) i) ts) /\
+    den Σ K (Vfix ρ defs i args) (mkApps (tFix (msub σ (inst_mfix ι mfix)) i) ts) /\
+    welltyped_x Σ Ξ (mkApps (tFix (msub σ (inst_mfix ι mfix)) i) ts) /\
     slots_ok Σ sl Ξ /\ forallb (ok K) ρ /\ closed_defs #|ρ| defs /\ forallb (ok K) args /\
     forallb swok ρ /\ forallb swok args.
 Proof.
@@ -82,20 +82,6 @@ move=> [[Ξ [t [HK [Hd [HT Hsl]]]]] [Ho]]; rw swok_vfix => /andP [/andP [/andP [
 have [σ [ι [mfix [ts [Hρ [Hic [Hdefs [Hargs Et]]]]]]]] := den_Vfix_inv Σ _ _ _ _ _ _ Hd; subst t.
 move: Ho; rw ok_Vfix => /andP [/andP [Hoρ Hcd] Hoa].
 by exists Ξ, σ, ι, mfix, ts; do 12 (split => //).
-Qed.
-
-Lemma length_minst ι mfix : #|minst ι mfix| = #|mfix|.
-Proof. by case: ι => //= u; rw length_map. Qed.
-
-Lemma nth_error_minst ι mfix j dd : nth_error mfix j = Some dd ->
-  nth_error (minst ι mfix) j = Some (map_def (inst_term ι) (inst_term ι) dd).
-Proof. by case: ι => [u|] /= H; [rw nth_error_map H | rw H; case: dd {H}]. Qed.
-
-Lemma iclosed_fix_def ι k mfix i j dd : iclosed ι k (tFix mfix i) -> nth_error mfix j = Some dd ->
-  iclosed ι k (dtype dd) /\ iclosed ι (#|mfix| + k) (dbody dd).
-Proof.
-case: ι => //= _ /forallb_All Ha Hj.
-by have /andP [-> ->] := All_nth_error _ _ _ _ _ Ha Hj.
 Qed.
 
 Theorem fix_type_reentry K ρ defs i args j d :
@@ -108,20 +94,20 @@ have [Ξ [σ [ι [mfix [ts [HK [Hρ [Hic [Hdefs [Hargs [_ [HT [Hsl [Hoρ [Hcd [H
 have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ HPT _ _ HT.
 have [_ [_ _ Hty _ _ _]] := rmb_inversion_Fix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HF.
 have [dd [Hdd [_ [Hot _]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hj Hdefs.
-have Hn : nth_error (msub σ (minst ι mfix)) j =
+have Hn : nth_error (msub σ (inst_mfix ι mfix)) j =
     Some (map_def (subst σ 0) (subst σ (#|mfix| + 0)) (map_def (inst_term ι) (inst_term ι) dd))
-  by rw /msub nth_error_map (nth_error_minst _ _ _ _ Hdd) length_minst.
+  by rw /msub nth_error_map (nth_error_inst_mfix_map _ _ _ _ Hdd) length_inst_mfix.
 have [_ [s [Hs _]]] := isTypeRel_x_isType_x Σ _ _ _ (All_nth_error _ _ _ _ _ Hty Hn).
 rw /= in Hs.
 have [Hcl _] := closed_defs_nth _ _ _ _ Hcd Hj.
-have [Hict _] := iclosed_fix_def _ _ _ _ _ _ Hic Hdd.
+have /andP [Hict _] := iclosed_fix_nth _ _ _ _ _ _ Hic Hdd.
 have Hco : forallb codeok ρ by move: Hoρ; rw ok_split => /andP [].
 have Hfρ : forallb fixok ρ := forallb_swok_fixok _ _ Hsρ.
 have Hkty : consts_ok (ccode Σ) (lf_type d).
   by move: (nth_error_forallb Hj (fix_typed_consts _ _ _ _ _ Hft)); case: d {Hj Hot Hcl} => r ty bd
     /= /andP [].
 split.
-- apply: (not_wrong_inst_ren Σ wfΣ Hmk HPT sl (fun l => K - S l) Ξ ρ (lf_type d) ι (dtype dd) σ _ _
+- apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) Ξ ρ (lf_type d) ι (dtype dd) σ _ _
     Hot (ienv_inst_env Σ _ _ _ _ Hρ) (iclosed_closedn _ _ _ Hict) Hs Hcl Hkty Hco Hfρ).
   exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ K HK Hsl).
 - move=> vt He.
@@ -147,14 +133,14 @@ have Hm : #|mfix| = n := Forall2_length Hdefs.
 have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ HPT _ _ HT.
 have [_ [_ _ _ Hbodies _ _]] := rmb_inversion_Fix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HF.
 have [dd [Hdd [_ [_ Hob]]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hj Hdefs.
-have Hn : nth_error (msub σ (minst ι mfix)) j =
+have Hn : nth_error (msub σ (inst_mfix ι mfix)) j =
     Some (map_def (subst σ 0) (subst σ (#|mfix| + 0)) (map_def (inst_term ι) (inst_term ι) dd))
-  by rw /msub nth_error_map (nth_error_minst _ _ _ _ Hdd) length_minst.
+  by rw /msub nth_error_map (nth_error_inst_mfix_map _ _ _ _ Hdd) length_inst_mfix.
 have Hb := (All_nth_error _ _ _ _ _ Hbodies Hn).1; rw /= Nat.add_0_r Hm in Hb.
-set Ξ' := Ξ ,,, fix_context (msub σ (minst ι mfix)) in Hb.
-have HΞ' : #|Ξ'| = K + n by rw /Ξ' app_context_length fix_context_length length_msub length_minst Hm HK; lia.
+set Ξ' := Ξ ,,, fix_context (msub σ (inst_mfix ι mfix)) in Hb.
+have HΞ' : #|Ξ'| = K + n by rw /Ξ' app_context_length fix_context_length length_msub length_inst_mfix Hm HK; lia.
 have [_ Hclb] := closed_defs_nth _ _ _ _ Hcd Hj.
-have [_ Hicb] := iclosed_fix_def _ _ _ _ _ _ Hic Hdd; rw Hm in Hicb.
+have /andP [_ Hicb] := iclosed_fix_nth _ _ _ _ _ _ Hic Hdd; rw Hm in Hicb.
 have [Hden Hok] := fix_body_den_gen Σ K n ρ σ ι _ _ ids b Hρ Hoρ Hclb Hob Hicb Hdec Hpos.
 have Hsw : swok (Vclos (List.rev (fresh K n) ++ ρ) #|ids| b).
   rw swok_clos forallb_rev_app swok_fresh Hsρ /=.
@@ -164,7 +150,7 @@ apply: typed_vready => //.
   move=> m [Hsm|[Hm1 Hm2]].
   + exact: (slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ _ (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ Hb) Hsl m Hsm).
   + rw HΞ'; split; first lia.
-    rw /Ξ'; apply: (fix_slots_prod (MB := MB) Σ _ _ _ _ _ wfΣ HPT HF); rw length_msub length_minst Hm; lia.
+    rw /Ξ'; apply: (fix_slots_prod (MB := MB) Σ _ _ _ _ _ wfΣ HPT HF); rw length_msub length_inst_mfix Hm; lia.
 - exact: swok_fixok.
 Qed.
 
@@ -180,15 +166,15 @@ have [Ξ [σ [ι [mfix [ts [HK [Hρ [Hic [Hdefs [Hargs [Hdf [[T HT] [Hsl [Hoρ [
 have [[T' HF] _] := welltyped_mkApps_inv Σ wfΣ _ HPT _ _ (iswelltyped_x HT).
 have [decl [_ Hi _ _ _ _]] := rmb_inversion_Fix MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HF.
 have Hlt : i < #|mfix|.
-  by rw -(length_minst ι) -(length_msub σ); apply/nth_error_Some; rw Hi.
+  by rw -(length_inst_mfix ι) -(length_msub σ); apply/nth_error_Some; rw Hi.
 case Edd: (nth_error mfix i) => [dd|]; last by move/nth_error_None: Edd; lia.
 have [ld [Eld [Hr _]]] := Forall2_nth_error_Some _ _ Hdefs Edd.
 have Hle : #|ts| <= rarg dd.
   move: Hsf; rw swok_vfix => /andP [/andP [_]]; rw Eld Hr -(Forall2_length Hargs).
   by move/Nat.leb_le.
-have Hn : nth_error (msub σ (minst ι mfix)) i =
+have Hn : nth_error (msub σ (inst_mfix ι mfix)) i =
     Some (map_def (subst σ 0) (subst σ (#|mfix| + 0)) (map_def (inst_term ι) (inst_term ι) dd))
-  by rw /msub nth_error_map (nth_error_minst _ _ _ _ Edd) length_minst.
+  by rw /msub nth_error_map (nth_error_inst_mfix_map _ _ _ _ Edd) length_inst_mfix.
 have [na [A [B [Hred]]]] := fix_partial_type_prod Σ wfΣ (prim_env HPT) Ξ _ i _ ts T Hn Hle HT.
 have Happ := app_rel0_typed Σ wfΣ HPT (MB := MB) _ _ _ _ _ (type_reduction_x (MB := MB) (SR := SR) (wfΣ := wfΣ) Σ _ _ _ _ HPT HT Hred).
 set Ξ' := Ξ ,, vass na A in Happ.
@@ -196,7 +182,7 @@ have HΞ' : #|Ξ'| = S K by rw /Ξ' /= HK.
 have Hsl' : slots_ok Σ sl Ξ' := slots_ok_app Σ wfΣ HPT (MB := MB) sl Ξ [vass na A] (typed_ctx_closed Σ wfΣ HPT (MB := MB) _ _ _ Happ) Hsl.
 (* the denotations at depth [S K] *)
 have /andP [Hcf Hlf] := Hof.
-have Hdf' : den Σ (S K) (Vfix ρ defs i args) (lift0 1 (mkApps (tFix (msub σ (minst ι mfix)) i) ts)).
+have Hdf' : den Σ (S K) (Vfix ρ defs i args) (lift0 1 (mkApps (tFix (msub σ (inst_mfix ι mfix)) i) ts)).
   by have := den_lift Σ K 1 _ _ Hdf Hcf Hlf; rw Nat.add_1_r.
 have Hdv : Forall2 (den Σ (S K)) [fresh_var K] [tRel 0].
   by have := den_fresh Σ K 1; rw Nat.add_1_r.

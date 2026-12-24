@@ -319,15 +319,6 @@ apply: value_atom_ind.
 - move=> kn h Hd; inversion Hd; subst => _ /=; exact: da_const.
 Qed.
 
-Lemma denote_liftk_inst v t :
-  denote Σ v t -> has_inst v -> codeok v -> denote Σ (r v) (lift n k t).
-Proof. by move=> Hd _; exact: denote_liftk_all.1. Qed.
-
-Lemma denote_atom_liftk_inst a h :
-  denote_atom Σ a h -> atom_has_inst a -> atom_codeok a ->
-  denote_atom Σ (ren_atom lren a) (lift n k h).
-Proof. by move=> Hd _; exact: denote_liftk_all.2. Qed.
-
 End DenoteLiftK.
 
 (** ** Denotations at depth [K + n] of values below [K], under [j] new binders *)
@@ -509,24 +500,9 @@ move: Ho Hs => /= /andP [Hov Hovs] /andP [Hsv Hsvs] [<-|Hin].
 - exact: IH.
 Qed.
 
-Lemma map_reindex_snoc K ρ ρ0 u :
-  map (reindex K) ρ = ρ0 ++ [Vuinst u] -> exists ρv, ρ = ρv ++ [Vuinst u] /\ map (reindex K) ρv = ρ0.
-Proof.
-move=> /map_eq_app [l1 [l2 [-> [E1 E2]]]].
-case: l2 E2 => [|x [|? ?]] //= [Ex].
-by case: x Ex => //= u' [->]; exists l1.
-Qed.
-
 Lemma inst_term_sat ι n t :
   inst_term ι (mkApps (lift0 n t) (rels n)) = mkApps (lift0 n (inst_term ι t)) (rels n).
 Proof. by rw inst_term_mkApps inst_term_lift inst_term_rels. Qed.
-
-Lemma subst_inst_tFix σ ι mfix i : exists mf, subst σ 0 (inst_term ι (tFix mfix i)) = tFix mf i /\
-  forall j d, nth_error mfix j = Some d -> exists d', nth_error mf j = Some d' /\ rarg d' = rarg d.
-Proof.
-case: ι => [u|] /=; eexists; split; try reflexivity.
-all: by move=> j d Hd; rw ?nth_error_map Hd /=; eexists.
-Qed.
 
 Lemma den_clos_inv K ρ n b t : den Σ K (Vclos ρ n b) t ->
   exists ρv ι σ t0, ρ = ρv ++ inst_slot ι /\ t = subst σ 0 (inst_term ι t0) /\
@@ -779,11 +755,12 @@ apply: value_atom_ind.
     move: Hdacc; rw /den /reindex -HK => /= Hdacc.
     inversion Hdacc as [| | | |? ? h0 ts0 Hda0 Hts0| | | | | | | | | |]; subst.
     inversion Hts0; subst; inversion Hda0; subst.
-    have [mf [Emf Hmf]] := subst_inst_tFix σ ι mfix i.
-    move: Hwh; rw -mkApps_app Emf => -[T HT].
+    move: Hwh; rw -mkApps_app subst_inst_tFix => -[T HT].
     have [dd [Hdd [Hrarg _]]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hnth Hdefs.
-    have [d' [Hn' Hr']] := Hmf _ _ Hdd.
-    have Ha' : nth_error (ts ++ [tRel (#|Ξ| - S m)]) (rarg d') = Some (tRel (#|Ξ| - S m)).
+    have [d0 [Hn0 [Hr' _]]] := nth_error_inst_mfix ι _ _ _ Hdd.
+    have Hn' : nth_error (msub σ (inst_mfix ι mfix)) i = Some (map_def (subst σ 0) (subst σ (#|inst_mfix ι mfix| + 0)) d0)
+      by rw /msub nth_error_map Hn0.
+    have Ha' : nth_error (ts ++ [tRel (#|Ξ| - S m)]) (rarg d0) = Some (tRel (#|Ξ| - S m)).
       by rw Hr' Hrarg -Hlen' (Forall2_length Hdargs) nth_error_app2 // Nat.sub_diag.
     have [ind [u [iargs [Hty _]]]] := fix_rarg_ind Σ wfΣ (prim_env HPT) Ξ _ _ _ _ _ _ Hn' Ha' HT.
     exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ #|Ξ| erefl Hsl m _ _ _ Hm Hty).
@@ -816,15 +793,6 @@ apply: value_atom_ind.
 - by move=> *; exact: ard_const.
 Qed.
 
-Lemma typed_vready_inst K v :
-  has_inst v -> typed_at Σ sl K v -> ok K v -> swok v -> vready Σ sl K v.
-Proof. by move=> _; exact: (typed_vready_all K).1. Qed.
-
-Lemma typed_aready_inst K a Ξ h :
-  atom_has_inst a -> #|Ξ| = K -> slots_ok Σ sl Ξ ->
-  denote_atom Σ (ren_atom (fun l => K - S l) a) h -> welltyped_x Σ Ξ h -> atom_codeok a ->
-  atom_levels_lt K a -> atom_swok a -> aready Σ sl K a.
-Proof. by move=> _; exact: (typed_vready_all K).2. Qed.
 Theorem typed_vready K v : typed_at Σ sl K v -> ok K v -> fixok v -> swok v -> vready Σ sl K v.
 Proof. by move=> Ht Ho _; exact: (typed_vready_all K).1 v Ht Ho. Qed.
 
@@ -873,7 +841,7 @@ have Hbe : closedL #|List.rev (fresh K n) ++ ρ| b.
   by rw length_app List.length_rev length_fresh.
 split.
 - move/wrong_apply_clos; rw length_fresh => -[|[Em Hwr]]; first lia.
-  subst m; apply: (not_wrong_inst_ren Σ wfΣ Hmk HPT sl (fun l => K + n - S l) Ξ _ _ ι t σ T _ Ht _ Hic
+  subst m; apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K + n - S l) Ξ _ _ ι t σ T _ Ht _ Hic
     HT Hbe Hkb Hce Hfe Hwr).
   * exact: (slots_Hsl_K Σ wfΣ HPT (MB := MB) sl Ξ (K + n) HΞ HslΞ).
   * exact: ienv_inst_env Hie.

@@ -5,7 +5,7 @@
     branches on every constructor of the matched inductive type applied to
     fresh variables ([Vm.apply_switch], [Conv.branch_arg]). For a match
     that is [sw_typed] (Main/ReadyDefs.v), these runs do not go wrong (L1
-    progress, [Progress.not_wrong_ren]) and their results are typed again:
+    progress, [Progress.not_wrong_inst_ren_sl]) and their results are typed again:
     - [sw_type_reentry]: the return-type code. When the predicate context
       is empty it is code for the return type, a term typed by a sort in
       the context of the match; its value is [typed_at]. Otherwise it is a
@@ -201,12 +201,6 @@ move=> Hρ Hoρ; apply: Forall2_app; first exact: Forall2_rev (den_fresh Σ K j)
 exact: den_lift_all.
 Qed.
 
-Lemma inst_pred_pcontext ι p : pcontext (inst_pred ι p) = pcontext p.
-Proof. by case: ι. Qed.
-
-Lemma inst_pred_preturn ι p : preturn (inst_pred ι p) = inst_term ι (preturn p).
-Proof. by case: ι. Qed.
-
 Lemma ienv_slot K ρv σ ι : Forall2 (den Σ K) ρv σ -> ienv Σ K (ρv ++ inst_slot ι) σ ι.
 Proof. by case: ι => [u|] H /=; [exists ρv, σ; do 2 split => //; left | rw app_nil_r]. Qed.
 
@@ -217,19 +211,6 @@ Lemma sw_iclosed ι (σ : list term) p tbrs :
 Proof.
 case: ι => [u|] //= [//|/andP [/andP [_ Hret] Hbrs]]; split => // c br Hn.
 by have /andP [_ ->] := nth_error_forallb Hn Hbrs.
-Qed.
-
-(** L1 progress ([Progress.not_wrong_ren_sl]) for code run in an instance. *)
-Lemma not_wrong_inst_ren g Γ ρ l ι t σ T :
-  (forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) ->
-  otr Σ t l -> inst_env Σ (map (ren_val g) ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
-  Σ ;;; Γ |-x subst σ 0 (inst_term ι t) : T ->
-  closedL #|ρ| l -> consts_ok (ccode Σ) l -> forallb codeok ρ -> forallb fixok ρ ->
-  ~ wrong sl ρ l.
-Proof.
-move=> Hsl Ht Hρ Hic HT Hc Hk Hco Hf Hw.
-exact: (not_wrong_gen Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl).1 _ _ Hw _ _ _ Ht Hρ Hic (iswelltyped_x HT)
-  (closedK_intro _ _ _ Hc Hk) Hco Hf.
 Qed.
 
 Theorem sw_type_reentry K ci ρ pt brs :
@@ -257,7 +238,7 @@ case: (Nat.eq_dec #|pcontext p| 0) => Hj.
   subst ns pt; rw /= in Hpt *.
   move: Hret Hicp; rw Hj /= => Hret Hicp.
   split.
-  + apply: (not_wrong_inst_ren (fun l => K - S l) (Ξ ,,, Δ) ρ lt ι (preturn p) σ _ _ Hlt _ _ Hret Hpt Hkpt
+  + apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) (Ξ ,,, Δ) ρ lt ι (preturn p) σ _ _ Hlt _ _ Hret Hpt Hkpt
       Hco Hfρ).
     * by apply: slots_Hsl_K HslΔ; rw app_context_length HΔ Hj HΞ.
     * exact: ienv_inst_env Hie.
@@ -355,7 +336,7 @@ split; last split; last first.
     have Hcl : closedL #|ρ| lb := All_nth_error _ _ _ _ _ (forallb_All _ _ Hclc) Hcs.
     have Hk : consts_ok (ccode Σ) lb := nth_error_forallb Hcs Hkc.
     move: HT Hicbr; rw Ha => HT Hicbr.
-    apply: (not_wrong_inst_ren (fun l => K - S l) Ξ' ρ lb ι (bbody br) σ T _ Elb _ _ HT Hcl Hk Hco Hfρ).
+    apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => K - S l) Ξ' ρ lb ι (bbody br) σ T _ Elb _ _ HT Hcl Hk Hco Hfρ).
     * by apply: slots_Hsl_K HslΞ'; rw HΞ' Ha Nat.add_0_r.
     * exact: ienv_inst_env Hie.
     * exact: iclosed_closedn Hicbr.
@@ -375,7 +356,7 @@ split; last split; last first.
         (inst_term ι (lift (cstr_arity cdecl) ((cstr_arity cdecl) + #|σ|) (bbody br))) : T.
       by have := subst_peel σ (cstr_arity cdecl) 0 (inst_term ι (bbody br)); rw /= -inst_term_lift => ->.
     have Hk : consts_ok (ccode Σ) lb := nth_error_forallb Hbs Hkb.
-    apply: (not_wrong_inst_ren (fun l => (K + (cstr_arity cdecl)) - S l) Ξ' _ lb ι
+    apply: (not_wrong_inst_ren_sl Σ wfΣ HPT Hcc Hccons Hmk sl (fun l => (K + (cstr_arity cdecl)) - S l) Ξ' _ lb ι
       _ _ T _ _ _ _ HT'); first exact: slots_Hsl_K HslΞ'.
     * exact: otr_lift_ienv Hie Hcl Elb Hicbr.
     * exact: ienv_inst_env (ienv_fresh _ _ _ _ _ _ Hie Hoρ).

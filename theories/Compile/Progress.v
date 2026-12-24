@@ -577,24 +577,7 @@ Proof. by case: bd => *; first [apply: otr_Llam_like; eassumption | exact: ll_ze
     application has an applied inductive type, the code abstracts exactly
     as many (its body, applied to the variables of these products, is not
     a function), and the type is coinductive. *)
-Lemma is_ind_app_inst_term ι T : is_ind_app (inst_term ι T) = is_ind_app T.
-Proof. by case: ι => //= u; elim: T => //= t IH u' _; exact: IH. Qed.
-
-Lemma prod_ind_inst_term ι T : prod_ind (inst_term ι T) = prod_ind T.
-Proof.
-case: ι => //= u; elim: T => //=; try by move=> *; exact: (is_ind_app_inst_term (Some u)).
-Qed.
-
-Lemma prod_arity_inst_term ι T : prod_arity (inst_term ι T) = prod_arity T.
-Proof. by case: ι => //= u; elim: T => //= na A _ B IH; rw IH. Qed.
-
-Lemma nth_error_inst_mfix_def ι mfix i d : nth_error mfix i = Some d ->
-  exists d', nth_error (inst_mfix ι mfix) i = Some d' /\ dtype d' = inst_term ι (dtype d) /\
-    dbody d' = inst_term ι (dbody d).
-Proof. by case: ι => [u|] /= H; [eexists; rw nth_error_map H|exists d]. Qed.
-
-(** [cofix_value_facts] and [cofix_value_facts_inst], in any instance. *)
-Lemma cofix_value_facts_gen Γ ρ defs i args t ts :
+Lemma cofix_value_facts Γ ρ defs i args t ts :
   denote Σ (Vcofix ρ defs i args) t -> welltyped_x Σ Γ (mkApps t ts) ->
   exists ty bd, nth_error defs i = Some (ty, bd) /\ #|args| + #|ts| <= cofix_ar bd /\
     forall ind u iargs, Σ ;;; Γ |-x mkApps t ts : mkApps (tInd ind u) iargs ->
@@ -609,7 +592,7 @@ have [dd Hdd] : exists dd, nth_error mfix i = Some dd.
 { have := cofix_wt_nth _ _ _ _ Hwt; rw /mfix' nth_error_map.
   case E: (nth_error mfix i) => [dd|]; first by exists dd.
   by have -> : nth_error M i = None by apply/nth_error_None; rw length_inst_mfix; apply/nth_error_None. }
-have [dd' [HdM [Ety Ebo]]] := nth_error_inst_mfix_def ι _ _ _ Hdd.
+have [dd' [HdM [_ [Ety Ebo]]]] := nth_error_inst_mfix ι _ _ _ Hdd.
 have [[ty bd] [Hnd [Hty [Hbd /andP [Hpi _]]]]] := Forall2_nth_error_Some _ _ Hdefs Hdd.
 have [ns [x [Ebd [Hns Hx]]]] := Hbd.
 have Ear : cofix_ar bd = #|ns| + cofix_ar x by move: Ebd => /= ->; exact: cofix_ar_mkLlam.
@@ -636,23 +619,6 @@ exists ty, bd; split => //; split.
     by rw -commut_lift_subst_rec; first lia. }
   by move: Hlen; rw Har length_app -(Forall2_length Hargs) Ear H0; lia.
 Qed.
-
-Lemma cofix_value_facts_inst Γ ρ defs i args t ts :
-  cur_inst ρ <> None ->
-  denote Σ (Vcofix ρ defs i args) t -> welltyped_x Σ Γ (mkApps t ts) ->
-  exists ty bd, nth_error defs i = Some (ty, bd) /\ #|args| + #|ts| <= cofix_ar bd /\
-    forall ind u iargs, Σ ;;; Γ |-x mkApps t ts : mkApps (tInd ind u) iargs ->
-      cofix_ar bd = #|args| + #|ts| /\
-      check_recursivity_kind (lookup_env Σ) (inductive_mind ind) CoFinite.
-Proof. by move=> _; exact: cofix_value_facts_gen. Qed.
-
-Lemma cofix_value_facts Γ ρ defs i args t ts :
-  denote Σ (Vcofix ρ defs i args) t -> welltyped_x Σ Γ (mkApps t ts) ->
-  exists ty bd, nth_error defs i = Some (ty, bd) /\ #|args| + #|ts| <= cofix_ar bd /\
-    forall ind u iargs, Σ ;;; Γ |-x mkApps t ts : mkApps (tInd ind u) iargs ->
-      cofix_ar bd = #|args| + #|ts| /\
-      check_recursivity_kind (lookup_env Σ) (inductive_mind ind) CoFinite.
-Proof. exact: cofix_value_facts_gen. Qed.
 
 End CofixTyping.
 
@@ -829,12 +795,6 @@ case: v => [ρ n b|tag|tag vs|at0 vs|ρ defs i args|ρ defs i args|?] Hd Hf Hn H
     done.
 - by inversion Hd.
 Qed.
-
-Lemma not_ind_value_inst v a ind u iargs :
-  has_inst v ->
-  denote v a -> fixok v -> no_unfold v -> is_cofix v = false ->
-  Σ ;;; Γ |-x a : mkApps (tInd ind u) iargs -> False.
-Proof. by move=> _; exact: not_ind_value_gen. Qed.
 
 Lemma not_ind_value v a ind u iargs :
   denote v a -> fixok v -> no_unfold v -> is_cofix v = false ->
@@ -2043,6 +2003,19 @@ Theorem not_wrong_ren_sl sl g Γ ρ l t σ T :
 Proof.
 move=> Hsl Ht Hρ HT Hc Hk Hco Hf Hw.
 exact: (not_wrong_all_sl Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl).1 _ _ Hw _ _ Ht Hρ (iswelltyped_x HT)
+  (closedK_intro _ _ _ Hc Hk) Hco Hf.
+Qed.
+
+(** The same for code run in the instance [ι]. *)
+Theorem not_wrong_inst_ren_sl sl g Γ ρ l ι t σ T :
+  (forall n ind u iargs, sl n -> Σ ;;; Γ |-x tRel (g n) : mkApps (tInd ind u) iargs -> False) ->
+  otr Σ t l -> inst_env Σ (map (ren_val g) ρ) σ ι -> (ι = None \/ closedn #|σ| t) ->
+  Σ ;;; Γ |-x subst σ 0 (inst_term ι t) : T ->
+  closedL #|ρ| l -> consts_ok (ccode Σ) l -> forallb codeok ρ -> forallb fixok ρ ->
+  ~ wrong sl ρ l.
+Proof.
+move=> Hsl Ht Hρ Hic HT Hc Hk Hco Hf Hw.
+exact: (not_wrong_gen Σ wfΣ HPT Γ g Hcc Hmk Hccons sl Hsl).1 _ _ Hw _ _ _ Ht Hρ Hic (iswelltyped_x HT)
   (closedK_intro _ _ _ Hc Hk) Hco Hf.
 Qed.
 
