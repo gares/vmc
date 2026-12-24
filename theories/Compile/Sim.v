@@ -6758,11 +6758,44 @@ Qed.
 (** An inductive type applied to a universe instance: as [sim_sort_inst]
     and [sim_const_inst] ([comp_app] of [Const_ind ind] to
     [compile_instance u], [app1_post]). *)
-(* INTERFACE: to prove *)
 Lemma sim_ind_inst ρ ind u u' :
   u <> [] -> L.inst_eval (L.cur_inst ρ) u = Some u' ->
   P_evalA ρ (Lind ind u) (L.Vaccu (L.Aind ind) [L.Vuinst u']).
-Proof. Admitted.
+Proof.
+move=> Hu Hi V HV md r sz cont code st st' FV t0 s R Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp _.
+have Hcl : isB md \/ (u <> [] /\ Universes.closedu_level_instance 0 u) by destruct md; [right|left].
+case: u Hu Hi Hwf Hc Hcl => [//|l u] _ Hi Hwf Hc Hcl.
+apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
+have [_ Hok1] := mono_set_max_stack_size _ _ _ _ E1 Hok.
+move: Hc; rw /comp_app /=.
+set wa := value_of_const ge (Const_ind ind).
+have Hva : vrelW V (L.Vaccu (L.Aind ind) []) wa by apply: vr_accu; [exact: ar_ind|constructor].
+have [cp Ewf] := vrel_code_val (W:=V) _ _ Hva ltac:(done).
+have Happ := app1_accu V _ wa (inst_val u') (L.Vuinst u') cp HV Hva
+  (or_intror (ex_intro _ u' (conj erefl erefl))) Ewf _ Hsi.
+have Hnps := npops_sp _ _ _ _ _ _ Henv Hnp.
+have Hpre_run : forall K st2 code2 st3,
+    comp_args (compile_instance (gmode md) r) [l :: u] sz (Kpush :: Kconst (Const_ind ind) :: K) st2
+      = (code2, st3) -> fv_ok st2 -> is_prefix (rev (fv_rev (cs_fv st3))) FV -> matchk code2 s R ->
+    exists s1, star s s1 /\
+      matchk K s1 (mkRegs (map SVal [inst_val u'] ++ r_sp R) wa (r_env R) (r_extra R) (r_store R)).
+{ move=> K st2 code2 st3 Ea Hok2 Hpre3 Hm2.
+  rw comp_args_loop /= Nat.add_0_r Nat.sub_0_r in Ea.
+  apply bind_inv in Ea as [c1 [st4 [Ea Eb]]]; case: Eb => Ec1 Est; subst code2 st4.
+  have [s1 [Hs1 Hm1]] :=
+    compile_instance_run _ _ _ _ _ _ _ _ _ _ _ _ _ Hmd Hcl Henv.2.2.2.2 Hok2 Ea Hpre3 Hi Hm2.
+  have [s2 [Hs2 Hm2']] := advance _ _ _ _ _ _ _ _ _ Hm1 erefl erefl.
+  have [s3 [Hs3 Hm3]] := advance _ _ _ _ _ _ _ _ _ Hm2' erefl
+    (erefl : sexec1 (Kconst (Const_ind ind)) _ = Some (set_accu _ wa)).
+  exists s3; split; last exact: Hm3.
+  by apply: star_trans Hs1 (star_trans _ _ _ _ _ Hs2 Hs3). }
+case Etc: (is_tailcall cont) => [k|] Hc.
+all: apply bind_inv in Hc as [cf [st2 [Ec Ea]]]; move: Ec; rw /compile_structured_constant => Ec;
+  apply bind_inv in Ec as [[] [st2' [Ec1 Ec2]]]; case: Ec2 => Ecf Est; subst cf st2;
+  have [_ Hok2] := mono_set_max_stack_size _ _ _ _ Ec1 Hok1;
+  have [s1 [Hs1 Hm1]] := Hpre_run _ _ _ _ Ea Hok2 Hpre Hm;
+  apply: (app1_post V cont _ s s1 R wa (inst_val u') cp Ewf Hnps Happ Hs1); by rw Etc.
+Qed.
 
 Lemma inst_eval_length ι u u' : L.inst_eval ι u = Some u' -> #|u'| = #|u|.
 Proof.
