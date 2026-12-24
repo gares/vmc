@@ -400,7 +400,6 @@ Qed.
     the contexts [subst_instance u1 ctx2] and [subst_instance u2 ctx2] are
     equal up to universes ([eq_term_upto_univ_subst_instance],
     [compare_conv]). *)
-(* INTERFACE: to prove *)
 Lemma conv_inst_case_ctx_univ Γ pars1 pars2 u1 u2 ctx1 ctx2 r :
   is_closed_context Γ -> Forall2 (conv_sq Γ) pars1 pars2 ->
   forallb (is_open_term Γ) pars1 -> forallb (is_open_term Γ) pars2 ->
@@ -555,7 +554,6 @@ rw (Hnc _ _ _ Hd).
 by case: destArity => [[? ?]|] //; case: (_ <=? _).
 Qed.
 
-(* INTERFACE: to prove *)
 Lemma ind_types_inst Γ Γ2 c1 c2 U1 U2 i u1 u2 args1 args2 :
   ctx_etap Σ Γ Γ2 -> Σ ;;; Γ |-x c1 : U1 -> Σ ;;; Γ2 |-x c2 : U2 -> conv_sq Γ U1 U2 ->
   ∥ ws_cumul_pb_x Cumul Σ Γ U1 (mkApps (tInd i u1) args1) ∥ ->
@@ -582,7 +580,6 @@ Qed.
 
 (** Substitution in a term instantiated with two instances equal in the
     constraints ([eq_term_upto_univ_subst_instance], [compare_conv]). *)
-(* INTERFACE: to prove *)
 Lemma conv_subst_instance Γ s N u1 u2 :
   is_closed_context Γ -> forallb (is_open_term Γ) s -> closedn #|s| N ->
   cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
@@ -600,7 +597,6 @@ Qed.
 (** The types of a constructor at two instances equal in the constraints
     ([type_of_constructor]: the instance is also that of the inductive
     types [inds] substituted in the constructor's type). *)
-(* INTERFACE: to prove *)
 Lemma conv_type_of_constructor_inst Γ mdecl cdecl i k u1 u2 :
   is_closed_context Γ ->
   is_open_term Γ (type_of_constructor mdecl cdecl (i, k) u1) ->
