@@ -231,8 +231,7 @@ Fixpoint whd_accu_c (n : nat) (h : H) (w : word) (stk : list zip3) : option (ato
                     else if ta =? 2 then
                       match fa, push_args args stk with
                       | [p], [] => Some (A3sort p, [])
-                      | [p], [Z3app [a]] =>
-                          match inst_words_c h a with Some _ => Some (A3sort_inst p a, []) | None => None end
+                      | [p], [Z3app [a]] => Some (A3sort_inst p a, [])
                       | _, _ => None
                       end
                     else if ta =? 3 then
@@ -1142,8 +1141,7 @@ Proof.
   case: (Z.eqb_spec ta 2) Hba => [->|N2] Hba.
   { case: fa Hba => [|p [|??]] Hba //=. case Hp: (push_args args stk) => [|z [|??]] //=.
     - move=> [<- <-]. exact: wa_sort.
-    - case: z Hp => [[|u [|??]]|?|??|?] Hp //=. rw inst_words_c_eq.
-      case Hi: (inst_words h u) => [qws|] //= [<- <-]. exact: wa_sort_inst Hb Hba Hp Hi.
+    - case: z Hp => [[|u [|??]]|?|??|?] Hp //= [<- <-]. exact: wa_sort_inst Hb Hba Hp.
     - by case: z Hp => [[|? [|??]]|?|??|?]. }
   case: (Z.eqb_spec ta 3) Hba => [->|N3] Hba.
   { case: fa Hba => [|wm [|a' [|??]]] Hba //; case: wm Hba => // m Hba H.

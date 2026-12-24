@@ -207,10 +207,11 @@
       universe-polymorphic branch of [conv_atom] for inductive types is
       not modelled (no rule). [whd_accu] instantiates a sort atom applied
       to an instance at once ([type_atom_tag], vmvalues.ml:302-312); the
-      model reads the atom and the instance word ([wa_sort_inst],
-      [A3sort_inst]: an instance block, [inst_words], where OCaml trusts
-      the type) and decodes them where the sort is compared ([sort3]),
-      in the same heap.
+      model keeps the atom and the instance word, unchecked as in
+      [uni_instance]'s [Obj.magic] ([wa_sort_inst], [A3sort_inst]), and
+      decodes them where the sort is compared ([sort3]), in the same
+      heap; [subst_instance_sort] reads only the levels the sort uses,
+      the model decodes all of them ([dec_inst]).
     - {b Global constants}: [conv_atom]'s [Aid] case decides by the
       universe context of the constant ([table_key_instance]) whether the
       first argument is an instance; the model has both rules
@@ -456,10 +457,9 @@ Inductive whd_accu3 (h : heap) : word → list zip3 → atom3 → list zip3 → 
     h !! ba = Some (Block 2 [p]) → push_args args stk = [] →
     whd_accu3 h (WPtr b) stk (A3sort p) []
 (** A sort atom whose only zipper is one instance (vmvalues.ml:305-310). *)
-| wa_sort_inst b f0 f1 ba args stk p a qws :
+| wa_sort_inst b f0 f1 ba args stk p a :
     h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
     h !! ba = Some (Block 2 [p]) → push_args args stk = [Z3app [a]] →
-    inst_words h a = Some qws →
     whd_accu3 h (WPtr b) stk (A3sort_inst p a) []
 | wa_switch b f0 f1 ba args stk a' z a0 stk' :
     h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →

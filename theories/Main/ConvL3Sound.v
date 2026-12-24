@@ -339,10 +339,11 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   + case: Nat.ltb => /=; first exact: (ready_block Σ _ _ _ Hy2).
     by move=> v [<-|Hv]; [exact: cr_int|exact: (ready_block Σ _ _ _ Hy2 v Hv)].
 - (* cw3_accu *)
-  move=> pb k h1 w1 a1 s1 h2 w2 a2 s2 _ IH X1 X2 v1 v2 Hs1 Hs2
-    [_ [la1 [args1 [lh1 [ls1 [E1 [Ew1 [Ha1 Hz1]]]]]]]]
-    [_ [la2 [args2 [lh2 [ls2 [E2 [Ew2 [Ha2 Hz2]]]]]]]] Hy1 Hy2.
+  move=> pb k h1 w1 a1 s1 h2 w2 a2 s2 Hca IH X1 X2 v1 v2 Hs1 Hs2
+    [_ [la1 [args1 [lh1 [ls1 [E1 [Ew1 Hr1]]]]]]]
+    [_ [la2 [args2 [lh2 [ls2 [E2 [Ew2 Hr2]]]]]]] Hy1 Hy2.
   subst v1 v2.
+  have [/Hr1 [Ha1 Hz1] /Hr2 [Ha2 Hz2]] := conv_atom3_inst_ok D _ _ _ _ _ _ _ _ _ _ _ Hca.
   have Hs1' := accu_ready Σ _ _ _ _ _ Hy1 Ew1; have Hs2' := accu_ready Σ _ _ _ _ _ Hy2 Ew2.
   apply: cww_accu Ew1 Ew2 _.
   exact: (IH X1 X2).

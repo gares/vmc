@@ -478,6 +478,30 @@ Definition atom_reads (R : rside) (h : heap) (a3 : atom3) (a : atom) : Prop :=
   | _, _ => False
   end.
 
+(** The reading of a sort atom applied to a word is defined when the word
+    has the layout of an instance: OCaml does not check it
+    ([uni_instance] is an [Obj.magic]), [conv3] reads it where the sort is
+    compared ([sort3], [dec_inst]). *)
+Definition atom_inst_ok (h : heap) (a3 : atom3) : Prop :=
+  match a3 with
+  | A3sort_inst _ w => exists qws, inst_words h w = Some qws
+  | _ => True
+  end.
+
+Lemma sort3_inst_ok h a s : sort3 D h a s -> atom_inst_ok h a.
+Proof.
+case=> [//|p w s0 ls _]; rw /dec_inst /=.
+by case: (inst_words h w) => [qws|] // _; exists qws.
+Qed.
+
+Lemma conv_atom3_inst_ok sc S1 S2 pb k h1 a1 s1 h2 a2 s2 :
+  conv_atom3 sc D S1 S2 pb k h1 a1 s1 h2 a2 s2 -> atom_inst_ok h1 a1 /\ atom_inst_ok h2 a2.
+Proof.
+case=> //; try (by move=> * /=; split); last first.
+- by move=> _ _ ? ? _ ? ? _ ? ? H1 H2 _; split; [exact: sort3_inst_ok H1|exact: sort3_inst_ok H2].
+- by move=> ? ? ? ? ? ? ? ? ? [? ? _|?] [? ? _|?].
+Qed.
+
 (** The levels of an instance word read as those of the L1 instance. *)
 Lemma dec_levels_reads (R : rside) h u ws ls :
   side_ok R ->
@@ -561,8 +585,8 @@ Definition whd_reads (R : rside) (sl : nat -> Prop) (X : snap) (h : heap) (d : w
   | W3fun f => rreads R sl X h f v /\ exists ρ n b, v = Vclos ρ n b
   | W3accu w a stk =>
       rreads R sl X h w v /\ exists la args lh lstk, v = Vaccu la args /\
-        whd_accu la args [] = (lh, lstk) /\ atom_reads R h a lh /\
-        Forall2 (zip_reads R sl X h) stk lstk
+        whd_accu la args [] = (lh, lstk) /\
+        (atom_inst_ok h a -> atom_reads R h a lh /\ Forall2 (zip_reads R sl X h) stk lstk)
   | W3fix w f o =>
       rreads R sl X h w v /\ exists ρ defs i args, v = Vfix ρ defs i args /\
         rreads R sl X h f (Vfix ρ defs i []) /\

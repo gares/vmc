@@ -789,15 +789,16 @@ Lemma whd_accu3_reads_gen (R : rside) sl X h w stk3 a3 stk3' :
   forall la args x stk, rrepr R X h x w -> rs_vrel ge R sl (sn_W X) (Vaccu la args) x ->
   (forall cps env j, x <> Values.Vinfix cps env j) -> scrut_ok sl la ->
   Forall2 (zip_reads ge R sl X h) stk3 stk ->
+  atom_inst_ok h a3 ->
   atom_reads ge R h a3 (whd_accu la args stk).1 /\
   Forall2 (zip_reads ge R sl X h) stk3' (whd_accu la args stk).2.
 Proof.
 move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
-       |b f0 f1 ba args3 s3 p Hb Hba Hnil|b f0 f1 ba args3 s3 p wi [q ws] Hb Hba Hst Hiw
+       |b f0 f1 ba args3 s3 p Hb Hba Hnil|b f0 f1 ba args3 s3 p wi Hb Hba Hst
        |b f0 f1 ba args3 s3 a' z a0 s3' Hb Hba _ IH
        |b f0 f1 ba args3 s3 a' bf fc fi f fargs a0 s3' Hb Hba Hbf _ IH
        |b f0 f1 ba args3 s3 np a' a0 s3' Hb Hba _ IH]
-  la args x stk Hx Hv Hni Hsc Hs;
+  la args x stk Hx Hv Hni Hsc Hs Hok;
   have [wa [Ha [Hwa Hargs]]] := accu_fields ge R sl X h x b la args f0 f1 ba args3 Hx Hv Hni Hb;
   have := atom_shape_of ge R sl X h la wa ba _ _ Ha Hwa Hba;
   have Hp := push_reads ge R sl X h args3 args s3 stk Hargs Hs;
@@ -813,7 +814,7 @@ move=> Hsn; elim=> [b f0 f1 ba args3 s3 p Hb Hba|b f0 f1 ba args3 s3 p Hb Hba
     last by inversion Hp.
   by split => //; exact: Hp.
 - (* a sort applied to an instance *)
-  case: Hsh => ->. rw Hst in Hp.
+  case: Hsh => ->. rw Hst in Hp. case: Hok => -[q ws] Hiw.
   move: Hp; rw /push_args; case: (match args with [] => stk | _ :: _ => Zapp args :: stk end) => [|z st] Hp;
     first by inversion Hp.
   inversion Hp as [|? ? ? ? Hz Hn]; subst; inversion Hn; subst; clear Hp Hn.
@@ -936,11 +937,11 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
     * by move: Hb1; rw Hb => H; inversion H.
     * by move: Hb1; rw Hb => H; inversion H; subst; case: Hpt => _ [Hc0 _]; exfalso; apply: Hc0.
     * by move: Hb1; rw Hb => H; injection H => *; subst; move: Hia; rw /rs_side /= Aacc.
-    * have [H1 H2] := whd_accu3_reads_gen R sl X h _ _ _ _ Hs Hwa la args _ [] Hx0 Hv
+    * have H12 := whd_accu3_reads_gen R sl X h _ _ _ _ Hs Hwa la args _ [] Hx0 Hv
         ltac:(by move=> ????) (Hsc _ _ erefl) (Forall2_nil _).
       split; first by eexists; split; eassumption.
       exists la, args, (whd_accu la args []).1, (whd_accu la args []).2.
-      by rw -surjective_pairing.
+      by rw -surjective_pairing; split.
     * by have [Ec _] := code_of_ptr _ _ _ _ _ _ Hb Hc1; subst c1; move: Hk1; rw /rs_side /= Kacc.
     * by move: Hb1; rw Hb => H; injection H => *; subst; move: Hk1; rw /rs_side /= Kacc.
     * by have [Ec _] := code_of_ptr _ _ _ _ _ _ Hb Hc1; subst c1; move: Hk1; rw /rs_side /= Kacc.
@@ -1087,7 +1088,7 @@ case: v Hv Hsc Hrd Hni => [ρ n b|n|t vs|la args|ρ defs i args|ρ defs i args|?
   + (* [whd_accu] reads no cofixpoint atom *)
     exfalso.
     inversion Hwa as [b2 f0 f2 ba2 args2 stk2 p2 Hb2 Hba2|b2 f0 f2 ba2 args2 stk2 p2 Hb2 Hba2
-       |b2 f0 f2 ba2 args2 stk2 p2 Hb2 Hba2 _|b2 f0 f2 ba2 args2 stk2 p2 wi2 qws2 Hb2 Hba2 _ _
+       |b2 f0 f2 ba2 args2 stk2 p2 Hb2 Hba2 _|b2 f0 f2 ba2 args2 stk2 p2 wi2 Hb2 Hba2 _
        |b2 f0 f2 ba2 args2 stk2 a2 z2 a3 stk3 Hb2 Hba2 _
        |b2 f0 f2 ba2 args2 stk2 a2 bf fc fi f2' fargs a3 stk3 Hb2 Hba2 _ _
        |b2 f0 f2 ba2 args2 stk2 n2 a2 a3 stk3 Hb2 Hba2 _]; subst;
