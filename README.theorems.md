@@ -548,6 +548,15 @@ applies both theorems to a program with universe-polymorphic constants over
   the quoted environment does not declare, and `wf Σ` would be false
   (`WfCheck.UnivTuple`).
 
+  [Test/UnivVarApplicable.v](theories/Test/UnivVarApplicable.v) compares
+  terms with universe variables, as for the two sides of a polymorphic
+  definition: the same environment, with a universe context `Σv.2` of two
+  variables. In the main program the variables are constants (`Global`
+  mode). `UnivVar.A_sound`: `pA@{Var 0}` against itself; `UnivVar.T_sound`:
+  `pT@{Var 0}` against `Type@{Var 0}`; the test answers no for
+  `pA@{Var 0}` against `pA@{Var 1}`. `wf Σv` is `wf` of the environment of
+  `Univ`.
+
 The last, in [Test/PolyIndApplicable.v](theories/Test/PolyIndApplicable.v),
 applies both theorems to a program with non-cumulative universe-polymorphic
 inductive types, the list `plist@{u}` and the record `pbox@{u}` with a

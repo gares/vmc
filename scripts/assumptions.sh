@@ -54,6 +54,8 @@ Test.SafeApplicable   Types.safe2
 Test.UnivApplicable   Univ.val_sound
 Test.UnivApplicable   Univ.A_sound
 Test.UnivApplicable   Univ.T_sound
+Test.UnivVarApplicable UnivVar.A_sound
+Test.UnivVarApplicable UnivVar.T_sound
 Test.SafeApplicable   Univ.safe_v
 Test.SafeApplicable   Univ.safe_4
 Test.SafeApplicable   Univ.safe_A
