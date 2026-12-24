@@ -81,6 +81,7 @@ Context `{PT : prim_table}.
 
 Section With.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Context {UB : univs_bounded Σ}.
 Variables (A : value -> list value -> value -> Prop) (E : env -> lambda -> value -> Prop)
   (B : env -> lam_branches -> value -> value -> Prop).
 (** The types of a block of fixpoints, run in its environment
@@ -259,6 +260,7 @@ End With.
 
 Section Mono.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Context {UB : univs_bounded Σ}.
 
 (** Weakening the re-entry premises. *)
 Lemma conv_with_mono A E B T TC CB A' E' B' T' TC' CB' pb k v1 v2 :
@@ -344,6 +346,7 @@ Variables (ge : glob_env) (c : Machine.code) (gd : list Values.value) (lpos : la
   (ak : nat -> nat).
 Variable (sl : nat -> Prop).
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 Variable (W : world).
 Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
@@ -403,7 +406,7 @@ inversion Hcb as [ty' bd' ids b Hb Hne|ty' bd' b v' Hb Hev]; subst; clear Hcb.
   by rw Es'; split; first by apply: Machine.SR_stop; exact: Hq.
 - have Hcb : cofix_body_at ge c gd lpos ak sl W1 md ρ' #|@nil aname| b lb e ls.
     by exists ρ, defs, j, lbls, FVT, fvs, tcs, ty, bd, [], (fresh k #|defs|), rels.
-  have IH := (proj1 (sim_sl (off:=0) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W1 HW1.
+  have IH := (proj1 (sim_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W1 HW1.
   have [W2 [w [s' [HW2 [Hs [Hvw [Es' Hσ']]]]]]] := call_cofix_body (off:=0) ge c gd lpos ak sl G W1 ρ' 0 b lb
     e ls [] [] [] (Values.Cpos stop) val_unit 0 rest e v σ1 IH Hcb (Forall2_nil _) erefl
     (fun H => False_ind _ (H erefl)) Hσ1.
@@ -463,7 +466,7 @@ have Hst : cofix_body_state lpos stop lb rels fvs tcs rest σ =
     at_fun (lpos lb) e (Values.Vref ls :: [] ++ []) (Values.frame (Values.Cpos stop) val_unit 0 ++ rest)
       e σ1 by [].
 rw Hst in Hn.
-exact: (proj1 (SimBack.back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ' b Hnw W1 md r (0 + 1) (cont_cofix 0)
+exact: (proj1 (SimBack.back_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs n)) ρ' b Hnw W1 md r (0 + 1) (cont_cofix 0)
   body st st' FVT' 1 s2 _ HW1 Hmob Hwfb Hcomp Hok Hpre Hfuns Hcenv Hm Henv Hσ1 (Nat.le_0_l _)
   ltac:(by []) (SimBack.shape_none (cont_cofix 0) _ erefl) (SimBack.fin_star _ _ _ _ _ Hn Hs2).
 Qed.
@@ -503,6 +506,7 @@ Variable (ge : glob_env).
 Context {cf : checker_flags} (Σ : global_env_ext).
 (** The global data of the constants ([Slice.const_gd_ok]). *)
 Hypothesis (Hgdc : const_gd_ok ge).
+Context {UB : univs_bounded Σ}.
 Local Abbreviation apply_sl := (apply_sl (ccode Σ)).
 Local Abbreviation eval_sl := (eval_sl (ccode Σ)).
 Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
@@ -832,7 +836,7 @@ End Machine.
 Section VMConvM.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
@@ -885,7 +889,7 @@ End VMConvM.
 Section VMConvMTyped.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).

@@ -133,6 +133,9 @@ Definition mem2 := Load.load_mem (accumulate_pos P2) fw (pg_globals P2) 0 (Vint 
 Definition R1 : rside := mk_rside lam1 ak (accumulate_pos P1) fw mem1.1 (stop_pos P1) (popstop_pos P1).
 Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_pos P2) (popstop_pos P2).
 
+Lemma univs : univs_bounded Σ.
+Proof. apply: univs_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
 Lemma tab_ok : ctab_of Σ = tab.
 Proof. vm_cast_no_check (@eq_refl _ tab). Qed.
 
@@ -154,7 +157,7 @@ Lemma ran1 : exists σ1 r m',
   vm_ran Σ ge1 (dec cs ids [] []) [] ring_term R1 mem1.2 σ1 r /\
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids [] [] 0 Σ ge1 P1 ring_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
+refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge1 P1 ring_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
   eq_refl _ tab_ok _ link1 load1 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
@@ -166,7 +169,7 @@ Lemma ran2 : exists σ1 r m',
   vm_ran Σ ge2 (dec cs ids [] []) [] true_term R2 mem2.2 σ1 r /\
   Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids [] [] 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
+refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
   eq_refl _ tab_ok _ link2 load2 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
@@ -241,7 +244,7 @@ move=> wfΣ HRG.
 have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
 have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] ring_term true_term bool_term bool_term
-  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (ring_typed wfΣ) (true_typed wfΣ) _
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims rtbl1 rtbl2 table HRG (ring_typed wfΣ) (true_typed wfΣ) _
   Hran1 Hran2 _).
 - by reflexivity.
 - inversion Hr1; inversion Hr2; subst.
@@ -328,6 +331,9 @@ Definition fin2 : Model.state := Eval vm_compute in
 Definition R1 : rside := mk_rside lam1 ak (accumulate_pos P1) fw mem1.1 (stop_pos P1) (popstop_pos P1).
 Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_pos P2) (popstop_pos P2).
 
+Lemma univs : univs_bounded Σ.
+Proof. apply: univs_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
 Lemma tab_ok : ctab_of Σ = tab.
 Proof. vm_cast_no_check (@eq_refl _ tab). Qed.
 
@@ -348,7 +354,7 @@ Proof. vm_cast_no_check (@eq_refl _ true). Qed.
     blocks of closures. *)
 Lemma ran1 : vm_ran Σ ge1 (dec cs ids [] []) [] f_term R1 mem1.2 fin1 (Model.st_accu fin1).
 Proof.
-refine (vm_ran_exec cs ids [] [] M Σ ge1 P1 f_term lam1 tab vals1 200 fuel M mem1.1 mem1.2 fin1
+refine (vm_ran_exec cs ids [] [] M Σ (UB := univs) ge1 P1 f_term lam1 tab vals1 200 fuel M mem1.1 mem1.2 fin1
   eq_refl _ tab_ok _ link1 load1 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
@@ -358,7 +364,7 @@ Qed.
 
 Lemma ran2 : vm_ran Σ ge2 (dec cs ids [] []) [] g_term R2 mem2.2 fin2 (Model.st_accu fin2).
 Proof.
-refine (vm_ran_exec cs ids [] [] M Σ ge2 P2 g_term lam2 tab vals2 200 fuel M mem2.1 mem2.2 fin2
+refine (vm_ran_exec cs ids [] [] M Σ (UB := univs) ge2 P2 g_term lam2 tab vals2 200 fuel M mem2.1 mem2.2 fin2
   eq_refl _ tab_ok _ link2 load2 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
@@ -454,7 +460,7 @@ Theorem fix_sound : wf Σ -> rew_guard prim_rules ->
 Proof.
 move=> wfΣ HRG.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] f_term g_term fun_type fun_type
-  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (f_typed wfΣ) (g_typed wfΣ) _
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims rtbl1 rtbl2 table HRG (f_typed wfΣ) (g_typed wfΣ) _
   ran1 ran2 converted).
 by reflexivity.
 Qed.
@@ -546,6 +552,9 @@ Definition mem2 := Load.load_mem (accumulate_pos P2) fw (pg_globals P2) 0 (Vint 
 Definition R1 : rside := mk_rside lam1 ak (accumulate_pos P1) fw mem1.1 (stop_pos P1) (popstop_pos P1).
 Definition R2 : rside := mk_rside lam2 ak (accumulate_pos P2) fw mem2.1 (stop_pos P2) (popstop_pos P2).
 
+Lemma univs : univs_bounded Σ.
+Proof. apply: univs_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
 Lemma tab_ok : ctab_of Σ = tab.
 Proof. vm_cast_no_check (@eq_refl _ tab). Qed.
 
@@ -567,7 +576,7 @@ Lemma ran1 : exists σ1 r m',
   vm_ran Σ ge1 (dec cs ids [] []) [] cf_term R1 mem1.2 σ1 r /\
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids [] [] 0 Σ ge1 P1 cf_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
+refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge1 P1 cf_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
   eq_refl _ tab_ok _ link1 load1 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
@@ -579,7 +588,7 @@ Lemma ran2 : exists σ1 r m',
   vm_ran Σ ge2 (dec cs ids [] []) [] true_term R2 mem2.2 σ1 r /\
   Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids [] [] 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
+refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
   eq_refl _ tab_ok _ link2 load2 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
@@ -677,7 +686,7 @@ move=> wfΣ HRG.
 have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
 have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] cf_term true_term bool_term bool_term
-  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (cf_typed wfΣ) (true_typed wfΣ) _
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims rtbl1 rtbl2 table HRG (cf_typed wfΣ) (true_typed wfΣ) _
   Hran1 Hran2 _).
 - by reflexivity.
 - inversion Hr1; inversion Hr2; subst.

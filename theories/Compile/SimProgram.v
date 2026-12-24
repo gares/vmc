@@ -373,6 +373,7 @@ Section Program.
 Variables (ge : glob_env) (lam : lambda) (ak : nat -> nat).
 (** The compiled bodies of the global constants. *)
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 
 (** The emitted items of the code image ([Emit.compile_program]: the
     program, then the linked bodies [ge_link ge]) and its label positions;

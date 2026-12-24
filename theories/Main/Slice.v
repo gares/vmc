@@ -228,6 +228,7 @@ Proof. by move=> H Hs; apply: SimBack.dyn_not_bad; exact: H. Qed.
 
 Section AccuOk.
 Variables (ge : glob_env) (lam : lambda) (ak : nat -> nat) (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 
 (** The run need not terminate: it is enough that L1 does not go wrong
     ([SimBack.wrong]), as in [SimBack.compile_program_terminates]. *)
@@ -270,7 +271,7 @@ Section Slice.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 (** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 (** The metatheory of PCUIC extended with the primitive rules (RewMeta.v),
     in which the proofs type the reducts of the term. *)
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
@@ -361,12 +362,12 @@ have Halias := @ccode_alias_ok PT _ Σ wfΣ.
 pose proof (typing_typing_x (R := prim_rules) (wfΣ := wfΣ) _ _ _ _ Htyped) as HtypedX.
 have [[W' [w [s2 [HW [Hs2 [Hvw [Hsto2 [Ew Hh2]]]]]]]] Hsafe] :=
   compile_program_correct_typed Σ wfΣ Γ ge ak
-  Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) t σ T lam ρ v sp a envv x W sto Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
+  Hcc Halias Hmk HPT (MB := MB) (SR := SR) (CB := CB) (UB := UB) t σ T lam ρ v sp a envv x W sto Htrans Hterm Hsubst Htyped Hwf_lam Hcs Hsto Hfv.
 have Hsafe' : Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
 have Hok := eval_ok_of_typed Σ wfΣ Γ Hcc Hmk HPT (MB := MB) (SR := SR) (CB := CB) _ _ _ _ _ _ Hterm
   (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ Htrans) Hsubst HtypedX.
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
   Hsto Hfv.
 have [s3 [m' [Hs3 [Hh3 [Hr3 [Hld3 Hv3]]]]]] := Hrefine _ _ _ _ _ Hload Hld Hrun Hfinal Hsafe' Hacc.
 have E : s2 = s3.
@@ -735,6 +736,7 @@ End Slice.
     ([snap_inv_final]). *)
 Section Snap.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word) (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 Variables (lam : lambda) (gdp : Model.iroots).
 
 Record snap_inv (sl : nat -> Prop) (X : snap) (h : mheap) : Prop := {

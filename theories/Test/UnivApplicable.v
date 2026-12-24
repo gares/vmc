@@ -204,6 +204,9 @@ Ltac vm_eq := match goal with
   | |- _ = ?b => vm_cast_no_check (@eq_refl _ b)
   end.
 
+Lemma univs : univs_bounded Σ.
+Proof. apply: univs_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+
 Lemma tab_ok : ctab_of Σ = tab.
 Proof. vm_eq. Qed.
 
@@ -252,7 +255,7 @@ Lemma ran_of t lam vals mem fin :
   vm_ran Σ (ge_of vals) D [] t (R_of lam vals mem) mem.2 fin (Model.st_accu fin).
 Proof.
 move=> Ht Hl Hld Hm Hr.
-refine (vm_ran_exec cs ids ss us M Σ (ge_of vals) (P_of lam vals) t lam tab vals 200 fuel M mem.1 mem.2 fin
+refine (vm_ran_exec cs ids ss us M Σ (UB := univs) (ge_of vals) (P_of lam vals) t lam tab vals 200 fuel M mem.1 mem.2 fin
   eq_refl _ tab_ok Ht Hl Hld _ Hr).
 - exact: compile_program_fast_ok.
 - by rw -Hm -surjective_pairing.
@@ -280,7 +283,7 @@ Proof.
 set s := Load.run_check fuel (pg_code (P_of lam_v vals_v)) (pg_globals (P_of lam_v vals_v))
   (mkState (Cpos 0) nil (Vint 0) (Vint 0) 0 nil).
 have Hs : s = Some (get (mkState (Cpos 0) nil (Vint 0) (Vint 0) 0 nil) s) by vm_eq.
-refine (vm_ran_check cs ids ss us M Σ (ge_of vals_v) (P_of lam_v vals_v) t_v lam_v tab vals_v 200 fuel M
+refine (vm_ran_check cs ids ss us M Σ (UB := univs) (ge_of vals_v) (P_of lam_v vals_v) t_v lam_v tab vals_v 200 fuel M
   mem_v.1 mem_v.2 _ (nat_val 4) eq_refl _ tab_ok _ _ _ _ Hs _).
 - exact: compile_program_fast_ok.
 - vm_eq.
@@ -449,7 +452,7 @@ Theorem val_sound : wf Σ -> rew_guard prim_rules -> ∥ pbηp Conv Σ [] t_v t_
 Proof.
 move=> wfΣ HRG.
 refine (vm_conv_sound_same_type Σ (ge_of vals_v) (ge_of vals_4) D Conv [] t_v t_4
-  nat_t nat_t _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims (rtbl _) (rtbl _) table HRG
+  nat_t nat_t _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims (rtbl _) (rtbl _) table HRG
   (typed_v wfΣ) (typed_4 wfΣ) _ ran_v ran_4 (converted _ _ _ _ _ _ _ _ _ test_val)).
 by reflexivity.
 Qed.
@@ -458,7 +461,7 @@ Theorem A_sound : wf Σ -> rew_guard prim_rules -> ∥ pbηp Conv Σ [] t_A t_A 
 Proof.
 move=> wfΣ HRG.
 exact: (vm_conv_sound Σ (ge_of vals_A) (ge_of vals_A) D Conv [] t_A t_A s_w s_w
-  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims (rtbl _) (rtbl _) table HRG (typed_A wfΣ) (typed_A wfΣ)
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims (rtbl _) (rtbl _) table HRG (typed_A wfΣ) (typed_A wfΣ)
   ran_A ran_A (converted _ _ _ _ _ _ _ _ _ test_A)).
 Qed.
 
@@ -466,7 +469,7 @@ Theorem T_sound : wf Σ -> rew_guard prim_rules -> ∥ pbηp Conv Σ [] t_T t_W 
 Proof.
 move=> wfΣ HRG.
 exact: (vm_conv_sound Σ (ge_of vals_T) (ge_of vals_W) D Conv [] t_T t_W s_T s_T
-  _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims (rtbl _) (rtbl _) table HRG (typed_T wfΣ) (typed_W wfΣ)
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims (rtbl _) (rtbl _) table HRG (typed_T wfΣ) (typed_W wfΣ)
   ran_T ran_W (converted _ _ _ _ _ _ _ _ _ test_T)).
 Qed.
 

@@ -163,16 +163,14 @@ elim/lambda_ind_decompose: t => [i|ids b IH|f args IHf /Forall_forall IHa|tag
 Qed.
 
 (** A linked body that the proofs cover: a closed monomorphic body, or
-    the body of a polymorphic constant with [nu] universe variables
-    ([Bound nu], [0 < nu]), closed under its leading abstractions
-    ([compile_poly_lam]). The instance is an OCaml array of [nu] levels:
-    [nu] is at most [2^62]. *)
+    the body of a polymorphic constant with [nu > 0] universe variables
+    ([Bound nu]), closed under its leading abstractions
+    ([compile_poly_lam]). As [compile_link_at], a body with no universe
+    variable is a monomorphic one. *)
 Definition link_ok (kb : kername * uinstance * lambda) : bool :=
   match kb.1.2 with
-  | Global => wf_lam 0 kb.2
-  | Bound nu =>
-      (0 <? nu) && (Z.of_nat nu <=? 2 ^ 62)%Z &&
-      wf_lamM (Bound nu) #|(decompose_Llam kb.2).1| (decompose_Llam kb.2).2
+  | Bound (S _ as nu) => wf_lamM (Bound nu) #|(decompose_Llam kb.2).1| (decompose_Llam kb.2).2
+  | _ => wf_lam 0 kb.2
   end.
 
 Lemma closed_sort_wf md s : Universes.closedu_sort 0 s -> closed_sort md s = true.

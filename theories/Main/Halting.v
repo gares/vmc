@@ -99,6 +99,7 @@ Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word
 (** The table of compiled constant bodies, and the global data of the
     constants ([Slice.const_gd_ok]). *)
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 Hypothesis (Hgdc : const_gd_ok ge).
 
 Lemma side_eval_ok gdp lam ρ sp a envv x W sto m σ0 σ1 r
@@ -116,11 +117,11 @@ Lemma side_eval_ok gdp lam ρ sp a envv x W sto m σ0 σ1 r
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists v, eval_ok G ρ lam v.
 Proof.
-have Hok := compile_program_accu_ok_nw ge lam ak G ρ sp a envv x W sto Hwf_lam Hsafe1 Hcs Hsto Hfv.
+have Hok := compile_program_accu_ok_nw (UB := UB) ge lam ak G ρ sp a envv x W sto Hwf_lam Hsafe1 Hcs Hsto Hfv.
 have [s' [Hs' Hf']] := vm_run_co_final (pg_code P) (pg_globals P) acc_pc fw gdp Hprog_acc
   Hprog_int32 (compile_program_tailcall ge Hgdc lam) _ _ _ _ _ Hload Hgd Hrun Hfinal Hok.
-exact: compile_program_terminates ge lam ak G ρ sp a envv x s' W sto Hwf_lam Hsafe1 Hcs Hsto Hfv
-  Hs' Hf'.
+exact: (compile_program_terminates ge lam ak G ρ sp a envv x s' W sto Hwf_lam Hsafe1 Hcs Hsto Hfv
+  Hs' Hf').
 Qed.
 
 Lemma side_eval gdp lam ρ sp a envv x W sto m σ0 σ1 r
@@ -150,7 +151,7 @@ End Side.
 Section SliceHalting.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Γ : context).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Hypothesis (Hgdc : const_gd_ok ge).
@@ -272,7 +273,7 @@ End SliceHalting.
 Section VMConvHalting.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).

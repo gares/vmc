@@ -710,10 +710,10 @@ elim: bs lbl => [|[[kn md] b] bs IH] lbl /=; first by constructor.
 move=> /Forall_cons_iff [[Hw Hb] Hbs]; simpl in Hw, Hb.
 have [main [funs [E [Hm Hf]]]] : exists main funs, (compile_link_at ge lbl md b).1 = main :: funs /\
     Forall (fun i => kok i) main /\ Forall seg_ok funs.
-{ move: Hw; rw /link_ok /=; case: md => [|[|nu]] /=.
-  - by move=> Hw; exact: compile_at_segments_ok Hw Hb.
-  - by [].
-  - by move=> /andP [_ Hw]; exact: compile_poly_at_segments_ok Hw Hb. }
+{ move: Hw; rw /link_ok /=; case: md => [|[|nu]] /= Hw.
+  - exact: compile_at_segments_ok Hw Hb.
+  - exact: compile_at_segments_ok Hw Hb.
+  - exact: compile_poly_at_segments_ok Hw Hb. }
 case Ec: compile_link_at E => [segs lbl'] /= ->.
 apply: app_Forall; last exact: IH.
 constructor; first by right.

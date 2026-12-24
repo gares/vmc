@@ -241,7 +241,7 @@ Qed.
 
 (** The hypotheses of the top theorem on one side ([side_ok]), from the
     checks of the linker and of the loader. *)
-Lemma side_ok_dec M Σ tab vals lam acc stop popstop efuel fuel nfv envv gdp
+Lemma side_ok_dec M (Σ : global_env_ext) {UB : univs_bounded Σ} tab vals lam acc stop popstop efuel fuel nfv envv gdp
     (ge := link_env (genv M Σ) tab vals) (P := compile_program ge lam)
     (R := mk_rside lam ak acc fw gdp stop popstop)
     (Htab : ctab_of Σ = tab)
@@ -342,14 +342,15 @@ Lemma link_check_on_wf P efuel fuel ge0 tab vals n lam :
 Proof. by rw /link_check_on => /andP [/andP [/andP [/andP [H _] _] _] _]. Qed.
 
 (** All the hypotheses of one side ([Top.vm_ran]) for a term in a context
-    [Γ]. The run starts in the state [σ0] that the loader builds
+    [Γ], in an environment whose constants have at most [2 ^ 62] universe
+    variables ([univs_bounded], decided by [univs_check_ok]). The run starts in the state [σ0] that the loader builds
     ([Load.load_mem]), with an atom table of length [N] and the machine
     environment [envv]. The result [r] represents the value [v] that the
     abstract machine computes. [ge], [P], [v], [gdp] and [σ0] are variables
     with an equation, so that applying the theorem does not unfold a large
     program; the linker's check takes [P] ([Link.link_check_on]), not to
     compile it again. *)
-Theorem vm_ran_check_open M Σ ge P Γ t lam tab vals efuel fuel N envv gdp σ0 s' v
+Theorem vm_ran_check_open M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P Γ t lam tab vals efuel fuel N envv gdp σ0 s' v
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
@@ -366,7 +367,7 @@ Theorem vm_ran_check_open M Σ ge P Γ t lam tab vals efuel fuel N envv gdp σ0 
     Repr.repr_val (accumulate_pos P) fw m' (Model.st_heap σ1) v r.
 Proof.
 subst ge v; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P.
-have Hside := side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ _ gdp Htab Hlink Hload
+have Hside := side_ok_dec (UB := UB) M Σ tab vals lam _ _ _ efuel fuel _ _ gdp Htab Hlink Hload
   (stop_pos_at _ _) (popstop_pos_at _ _).
 have Hwf := link_check_wf _ _ _ _ _ _ _ Hlink.
 have Htr : vm_lambda_of_term Σ (ccode Σ) t = Some lam.
@@ -379,7 +380,7 @@ Qed.
 (** The same with the run computed on the memory. The conversion test needs
     [M <= N], for MAKEACCU to find its entry in the atom table. The result
     is the accumulator of the final state [σ1]. *)
-Theorem vm_ran_exec_open M Σ ge P Γ t lam tab vals efuel fuel N envv gdp σ0 σ1
+Theorem vm_ran_exec_open M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P Γ t lam tab vals efuel fuel N envv gdp σ0 σ1
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
@@ -406,7 +407,7 @@ Qed.
 
 (** The two theorems for a closed term: the machine environment is the
     integer 0. *)
-Corollary vm_ran_check M Σ ge P t lam tab vals efuel fuel N gdp σ0 s' v
+Corollary vm_ran_check M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P t lam tab vals efuel fuel N gdp σ0 s' v
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
@@ -427,7 +428,7 @@ exact: (vm_ran_check_open M Σ ge P [] t lam tab vals efuel fuel N _ gdp σ0 s' 
   Hlink Hfv Hload Hmem Hrun Hv).
 Qed.
 
-Corollary vm_ran_exec M Σ ge P t lam tab vals efuel fuel N gdp σ0 σ1
+Corollary vm_ran_exec M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P t lam tab vals efuel fuel N gdp σ0 σ1
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hge : ge = link_env (genv M Σ) tab vals) (HP : P = compile_program ge lam)
     (Htab : ctab_of Σ = tab)
@@ -471,6 +472,21 @@ Lemma ctors_check_ok (Σ : global_env_ext) : ctors_check Σ.1 -> ctors_bounded �
 Proof.
 move=> /forallb_forall H ind mib oib /lookup_inductive_declared_gen /PCUICTyping.declared_inductive_from_gen [Hin Hn].
 by move: (H _ Hin) => /= /forallb_forall /(_ _ (nth_error_In _ _ Hn)) /Z.ltb_lt.
+Qed.
+
+(** At most [2 ^ 62] universe variables per constant, by computation. *)
+Definition univs_check (Σ : global_env) : bool :=
+  forallb (fun d => match d.2 with
+    | PCUICEnvironment.ConstantDecl cb =>
+        Z.of_nat #|abstract_instance (PCUICEnvironment.cst_universes cb)| <=? 2 ^ 62
+    | _ => true end)%Z (PCUICEnvironment.declarations Σ).
+
+Lemma univs_check_ok (Σ : global_env) : univs_check Σ -> univs_bounded Σ.
+Proof.
+move=> /forallb_forall H kn cb; rw /lookup_env.
+elim: (PCUICEnvironment.declarations Σ) H => [|[k d] decls IH] H //=.
+case: (eqb_spec kn k) => [_ [Ed]|_ Hl]; last by apply: IH Hl => x Hx; apply: H; right.
+by move: (H _ (or_introl erefl)); rw /= Ed => /Z.leb_le.
 Qed.
 
 (** Every registered primitive type is undeclared, by computation:

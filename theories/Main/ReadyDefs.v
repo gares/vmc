@@ -312,6 +312,7 @@ Definition switch_safe (G : ctable) (sl : nat -> Prop) (ρ : env) (brs : lam_bra
 
 Section Ready.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Context {UB : univs_bounded Σ}.
 Local Abbreviation swok := (swok (ccode Σ)).
 Local Abbreviation fixok := (fixok (ccode Σ)).
 

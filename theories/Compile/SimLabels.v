@@ -1088,9 +1088,8 @@ have [Hle [ND FA]] : lbl <= (compile_link_at env lbl md b).2 /\
     NoDup (concat (map deflabels (compile_link_at env lbl md b).1)) /\
     Forall (fun l => lbl <= l < (compile_link_at env lbl md b).2)
       (concat (map deflabels (compile_link_at env lbl md b).1)).
-{ move: Hb; rw /link_ok /=; case: md => [|[|nu]] /=; first exact: compile_at_labels.
-  - by [].
-  - by move=> /andP [_ Hw]; exact: compile_poly_at_labels _ _ _ Hw. }
+{ move: Hb; rw /link_ok /=; case: md => [|[|nu]] /=; try exact: compile_at_labels.
+  by move=> Hw; exact: compile_poly_at_labels _ _ _ Hw. }
 case E: compile_link_at Hle ND FA => [segs lbl'] /= Hle ND FA.
 have [ND' FA'] := IH lbl' Hbs.
 rw map_app concat_app; split.

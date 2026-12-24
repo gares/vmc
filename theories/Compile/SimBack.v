@@ -833,6 +833,7 @@ Variable (sl : nat -> Prop).
 (** The compiled bodies of the global constants, and the linking
     hypothesis on their global data slots (Sim.v). *)
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 (** The world the run starts in, in which the global data are loaded;
     the motives below quantify over the larger worlds. *)
 Variable (W : world).
@@ -2356,8 +2357,8 @@ have Hk : G kn = Some BCconstant \/ exists mk b lbl, G kn = Some (BCdefined_poly
       by exfalso; apply: Hnw; apply: w_app_f; apply: w_const_inst_none => // [? ?|]; rw Eg;
         congruence.
     subst nu; right; exists mk, b.
-    have [Hb [lbl [Ewa Hpc]]] := (Hcs kn).2.2 _ _ _ Eg Hpos.
-    by exists lbl. }
+    have [lbl [Ewa Hpc]] := (Hcs kn).2.2 _ _ _ Eg Hpos.
+    by have Hb := UB _ _ _ _ Eg; exists lbl. }
 have Hacc : forall vs, eval_args_sl sl ρ args vs -> G kn = Some BCconstant ->
     exists v, eval_sl sl ρ (Lapp (Lconst kn u) args) v.
   move=> vs Hargs Eg; eexists.
@@ -2503,7 +2504,7 @@ case: (Nat.eq_dec nu #|u|) => Enu;
   last by exfalso; apply: Hnw; apply: w_const_inst_none => // [? ?|]; rw Eg; congruence.
 subst nu.
 have Hpos : 0 < #|u| by case: (u) Hu => [|? ?] /=; [done|lia].
-have [Hb [lbl [Ewa Hpc]]] := (Hcs kn).2.2 _ _ _ Eg Hpos.
+have Hb := UB _ _ _ _ Eg; have [lbl [Ewa Hpc]] := (Hcs kn).2.2 _ _ _ Eg Hpos.
 have Hmd' : mode_ok (Bound #|u|) [L.Vuinst u'].
   by exists u'; rw (inst_eval_length _ _ _ Hi).
 have Hnwa : ~ wrong_apply sl (L.Vclos [] (S #|(decompose_Llam b).1|) (decompose_Llam b).2)
@@ -2716,6 +2717,7 @@ Section Back0.
 Context {off : nat}.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 Variable (W : world).
 Hypothesis (Hcs : const_slotsW ge c gd lpos ak noslot G W).
 
@@ -2795,6 +2797,7 @@ End Back0.
 Section Program.
 Variables (ge : glob_env) (lam : lambda) (ak : nat -> nat).
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 
 (** If the machine started on the compiled program (as in
     [compile_program_correct_ext]: in a code and global data extending

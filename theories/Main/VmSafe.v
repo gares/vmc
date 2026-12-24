@@ -48,7 +48,7 @@ Context `{PT : prim_table}.
 
 Section SafeRun.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (Hmk : masks_ok Σ).
-Context (HPT : prim_table_wf Σ) {CB : ctors_bounded Σ}.
+Context (HPT : prim_table_wf Σ) {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 
 Theorem vm_ran_safe_open ge D Γ t T R N envv σ0 σ1 r cap
