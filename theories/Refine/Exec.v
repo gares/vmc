@@ -1,24 +1,31 @@
 (** * L3 as a function: running the memory-level machine in Rocq
 
-    [vm_step_co] (Repr/ModelCofix.v) is a relation: it leaves the choice of
+    [vm_step_pi] (Repr/ModelInt63.v) is a relation: it leaves the choice of
     the new blocks, and the collections, free. This file picks one run:
     each new block is the first position after all the blocks of the heap
     ([next]) and nothing is ever collected. [exec_op] runs one handler,
     [exec_run] a state to STOP, and [exec_run_ok] proves that this run is
-    one of [vm_step_co] that ends in a [final] state: by computation, it
+    one of [vm_step_pi] that ends in a [final] state: by computation, it
     gives the hypotheses about runs of the top theorem (Main/VmCheck.v),
     and those of the re-entries of the conversion test (Test/ConvRun.v).
+    SUBSTINSTANCE ([exec_substinstance]) returns the instance of the
+    global data when no level changes, as [UVars.subst_instance_instance]
+    does ([hu_same]), and a fresh pair otherwise ([hu_fresh]).
 
     Not covered ([exec_op] answers [None]): the handlers of cofixpoints
-    ([handler_z]), and whatever the relation has no case for. *)
+    ([handler_z]) and of primitive integers ([handler_i]), and whatever
+    the relation has no case for. *)
 From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes.
 From VMC.Machine Require Machine.
-From VMC.Repr Require Import Model ModelCofix.
+From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63.
 From VMC.Util Require Import StdppLists.
 From VMC.Refine Require Import Sim Progress.
 Local Open Scope Z_scope.
+
+Local Instance word_eq_dec : EqDecision word.
+Proof. solve_decision. Defined.
 
 (** ** The next block *)
 
@@ -323,6 +330,16 @@ Definition exec_grabrec (σ : state) : option state :=
     | _ => None
     end.
 
+Definition exec_substinstance (σ : state) : option state :=
+  let 'St pc stk a e x h := σ in
+  n ← opd pc; wu ← gfield h n;
+  '(_, li) ← inst_words h a; '(qu, lu) ← inst_words h wu;
+  lr ← wsubst_levels h li lu;
+  if bool_decide (lr = lu) then Some (St (pc + 1) stk wu e x h)
+  else
+    let bl := next h in let bp := Pos.succ bl in
+    Some (St (pc + 1) stk (WPtr bp) e x (<[bp := Block 0 [qu; WPtr bl]]> (<[bl := Block 0 lr]> h))).
+
 Definition exec_op (op : opcode) (σ : state) : option state :=
   let 'St pc stk a e x h := σ in
   match op with
@@ -386,6 +403,7 @@ Definition exec_op (op : opcode) (σ : state) : option state :=
   | PROJ => exec_proj σ
   | BRANCH => ofs ← opd pc; Some (St (pc + ofs) stk a e x h)
   | ENSURESTACKCAPACITY => _ ← opd pc; Some (St (pc + 1) stk a e x h)
+  | SUBSTINSTANCE => exec_substinstance σ
   | _ => None
   end.
 
@@ -714,9 +732,20 @@ Arguments exec_envacc : simpl never.
 Arguments exec_pushenvacc : simpl never.
 Arguments enter : simpl never.
 
-Theorem exec_op_ok op σ σ' : exec_op op σ = Some σ' → ok op σ σ'.
+Lemma exec_substinstance_ok σ σ' :
+  exec_substinstance σ = Some σ' → handler_u prog gdp SUBSTINSTANCE σ σ'.
 Proof.
-  case: σ => pc stk a e x h. case: op => //; rw /exec_op.
+  case: σ => pc stk a e x h /=. case E: (opd pc) => [n|] //=. case Eg: (gfield h n) => [wu|] //=.
+  have [Hn [bg [gbl [Hg [Hbg Hw]]]]] := gfield_inv _ _ _ Eg.
+  case Ea: (inst_words h a) => [[qi li]|] //=. case Eu: (inst_words h wu) => [[qu lu]|] //=.
+  case Es: (wsubst_levels h li lu) => [lr|] //=. case: bool_decide_reflect => [?|Hne] [<-].
+  - subst lr. exact: hu_same E Hn Hg Hbg Hw Ea Eu Es.
+  - apply: hu_fresh E Hn Hg Hbg Hw Ea Eu Es Hne _ _ _; [apply: next_fresh_ge; lia|exact: next_fresh|lia].
+Qed.
+
+Lemma exec_op_full op σ σ' : op ≠ SUBSTINSTANCE → exec_op op σ = Some σ' → ok op σ σ'.
+Proof.
+  case: σ => pc stk a e x h. case: op => //; move=> _; rw /exec_op.
   (* the opcodes with their own function *)
   all: lazymatch goal with
   | |- exec_acc _ _ = _ → _ => apply: exec_acc_ok; in_list
@@ -778,6 +807,12 @@ Proof.
   end.
 Qed.
 
+Theorem exec_op_ok op σ σ' : exec_op op σ = Some σ' → handler_pi prog acc gdp op σ σ'.
+Proof.
+  case: op; try by move=> H; left; left; exact: exec_op_full H.
+  move=> H. right; right. case: σ H => pc stk a e x h. exact: exec_substinstance_ok.
+Qed.
+
 (** ** Runs *)
 
 Definition exec_step (σ : state) : option state :=
@@ -794,14 +829,14 @@ Fixpoint exec_run (fuel : nat) (σ : state) : option state :=
   | S fuel => if at_stop σ then Some σ else exec_step σ ≫= exec_run fuel
   end.
 
-Lemma exec_step_ok σ σ' : exec_step σ = Some σ' → vm_step_co prog acc gdp σ σ'.
+Lemma exec_step_ok σ σ' : exec_step σ = Some σ' → vm_step_pi prog acc gdp σ σ'.
 Proof.
   rw /exec_step. case Ew: (opd (st_pc σ)) => [w|] //=. case Eo: (Machine.opcode_of_word w) => [op|] //=.
-  guards. subst w. move=> H. left. exists op. split=> //. left. exact: exec_op_ok.
+  guards. subst w. move=> H. left. exists op. split=> //. exact: exec_op_ok.
 Qed.
 
 Theorem exec_run_ok fuel σ σ' : exec_run fuel σ = Some σ' →
-  rtc (vm_step_co prog acc gdp) σ σ' ∧ final prog σ' (st_accu σ').
+  rtc (vm_step_pi prog acc gdp) σ σ' ∧ final prog σ' (st_accu σ').
 Proof.
   elim: fuel σ => [|fuel IH] σ //=. case Es: (at_stop σ).
   - move=> [<-]. split; first exact: rtc_refl. split=> //. exact: bool_decide_eq_true_1 Es.

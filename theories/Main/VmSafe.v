@@ -98,23 +98,23 @@ Qed.
     computations are shared: [Hlink], [Hload] and [Hmem]. [ge], [P], [gdp]
     and [σ0] are variables with an equation, so that applying the theorem
     does not unfold a large program. *)
-Theorem vm_safe_check_open cs ids ss M ge P Γ t T lam tab vals efuel fuel N envv gdp σ0 σ1 r
+Theorem vm_safe_check_open cs ids ss us M ge P Γ t T lam tab vals efuel fuel N envv gdp σ0 σ1 r
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hty : Σ ;;; Γ |- t : T)
-    (Hge : ge = link_env (genv cs ids ss M Σ) tab vals) (HP : P = compile_program ge lam)
-    (Hlink : link_check_on P efuel fuel (genv cs ids ss M Σ) tab vals #|Γ| lam = true)
+    (Hge : ge = link_env (genv cs ids ss us M Σ) tab vals) (HP : P = compile_program ge lam)
+    (Hlink : link_check_on P efuel fuel (genv cs ids ss us M Σ) tab vals #|Γ| lam = true)
     (Hfv : fv_loaded ge ak [] lam (rel_env #|Γ|) envv)
     (Henv : CodeBound.vb (fun _ => false) envv = true)
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) envv = true)
     (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N envv = (gdp, σ0))
     (Hwfb : StaticSyn.wf_branches lam = true)
     (Hcode : ProgCheck.code_check (pg_code P) (pg_globals P) = true)
-    (Hran : vm_ran Σ ge (dec cs ids ss) Γ t R σ0 σ1 r) :
+    (Hran : vm_ran Σ ge (dec cs ids ss us) Γ t R σ0 σ1 r) :
   forall cap, 256 <= cap -> ModelInt63.vm_safe_pi (pg_code P) (accumulate_pos P) gdp cap σ0.
 Proof.
 subst ge; move: Hlink; rw (link_check_on_ok _ _ _ _ _ _ _ _ HP) => Hlink; subst P => cap Hcap.
 have [_ [_ [_ [Hplain Hplaine]]]] := Load.load_check_ok _ _ _ _ _ Hload.
-exact: (vm_ran_safe_open _ (dec cs ids ss) Γ t T R N envv σ0 σ1 r cap Hty Hran Hfv Henv Hplain Hplaine Hmem
+exact: (vm_ran_safe_open _ (dec cs ids ss us) Γ t T R N envv σ0 σ1 r cap Hty Hran Hfv Henv Hplain Hplaine Hmem
   (link_check_vb _ _ _ _ _ _ _ Hlink) (link_check_link_wf _ _ _ _ _ _ _ Hlink) Hwfb Hcode Hcap).
 Qed.
 
@@ -137,19 +137,19 @@ exact: (vm_ran_safe_open ge D [] t T R N (Vint 0) σ0 σ1 r cap Hty Hran
   (fv_loaded_closed _ _ _ _ _ (vr_wf _ _ _ _ _ _ _ _ _ Hran)) erefl Hplain erefl Hmem Hvb Hlk Hwfb Hcode Hcap).
 Qed.
 
-Corollary vm_safe_check cs ids ss M ge P t T lam tab vals efuel fuel N gdp σ0 σ1 r
+Corollary vm_safe_check cs ids ss us M ge P t T lam tab vals efuel fuel N gdp σ0 σ1 r
     (R := mk_rside lam ak (accumulate_pos P) fw gdp (stop_pos P) (popstop_pos P))
     (Hty : Σ ;;; [] |- t : T)
-    (Hge : ge = link_env (genv cs ids ss M Σ) tab vals) (HP : P = compile_program ge lam)
-    (Hlink : link_check_on P efuel fuel (genv cs ids ss M Σ) tab vals 0 lam = true)
+    (Hge : ge = link_env (genv cs ids ss us M Σ) tab vals) (HP : P = compile_program ge lam)
+    (Hlink : link_check_on P efuel fuel (genv cs ids ss us M Σ) tab vals 0 lam = true)
     (Hload : Load.load_check fw (pg_code P) (pg_globals P) (accumulate_pos P) (Vint 0) = true)
     (Hmem : Load.load_mem (accumulate_pos P) fw (pg_globals P) N (Vint 0) = (gdp, σ0))
     (Hwfb : StaticSyn.wf_branches lam = true)
     (Hcode : ProgCheck.code_check (pg_code P) (pg_globals P) = true)
-    (Hran : vm_ran Σ ge (dec cs ids ss) [] t R σ0 σ1 r) :
+    (Hran : vm_ran Σ ge (dec cs ids ss us) [] t R σ0 σ1 r) :
   forall cap, 256 <= cap -> ModelInt63.vm_safe_pi (pg_code P) (accumulate_pos P) gdp cap σ0.
 Proof.
-exact: (vm_safe_check_open cs ids ss M ge P [] t T lam tab vals efuel fuel N (Vint 0) gdp σ0 σ1 r Hty Hge HP
+exact: (vm_safe_check_open cs ids ss us M ge P [] t T lam tab vals efuel fuel N (Vint 0) gdp σ0 σ1 r Hty Hge HP
   Hlink (fv_loaded_closed _ _ _ _ _ (link_check_on_wf _ _ _ _ _ _ _ _ Hlink)) erefl Hload Hmem Hwfb Hcode Hran).
 Qed.
 End SafeRun.

@@ -22,9 +22,10 @@
     - an integer for the names of the program: a variable, a constant of
       [cs], an inductive type of [ids], or a sort: [SProp], [Prop] or one of
       [ss] (the remainder of the key by 4 tells which; the sorts of [ss] and
-      the inductive types share one, as their atoms have different tags). A
-      constant, inductive type or sort that is not listed gets the key
-      [junk];
+      the inductive types share one, as their atoms have different tags,
+      and so do the levels of [us], which are no atom payloads: the hash
+      and the name of a level, [Emit.level_val]). A constant, inductive
+      type, sort or level that is not listed gets the key [junk];
     - the block that holds [RelKey n] in the atom table for the keys
       [relkey_key n], which name nothing in the program. MAKEACCU makes a
       variable of a comparison of fixpoints out of this block. The blocks
@@ -33,7 +34,11 @@
     [dec] reads back the integers, and these blocks when they hold
     [RelKey n]; it reads [junk] and the other blocks as nothing: the
     theorems hold for any lists, but the conversion test recognises the
-    listed names only. *)
+    listed names only. A level is read from its hash ([read_level]), but
+    [Set], whose data is an immediate, from its layout: two distinct levels
+    of [us] have distinct words, and an unlisted level other than [Set] is
+    read as nothing, so that it is never compared with another one (the
+    words of two unlisted global levels are equal). *)
 
 (* Loads [PCUICExpandLetsCorrectness], which redeclares hint databases. *)
 Set Warnings "-already-declared-rewrite-hint-db".
@@ -57,7 +62,7 @@ Section PrimTable.
 Context `{PT : prim_table}.
 
 Section Keys.
-Variables (cs : list kername) (ids : list inductive) (ss : list sort).
+Variables (cs : list kername) (ids : list inductive) (ss : list sort) (us : list Universes.Level.t).
 
 Fixpoint index {A} `{ReflectEq A} (x : A) (l : list A) : option nat :=
   match l with
@@ -151,6 +156,18 @@ case: ifP => // /andP [/andP [/Z.eqb_eq -> /Z.leb_le Hz] /Pos.eqb_eq Hb] [<-]; s
 by rw Z2Nat.id.
 Qed.
 
+(** [Level.t]: [Set] by its immediate data, another level by its hash. *)
+Definition read_level (h : ConvL3.heap) (w : Model.word) : option Universes.Level.t :=
+  match w with
+  | Model.WPtr b =>
+      match base.lookup b h with
+      | Some (Model.Block _ [hw; d]) =>
+          match d with Model.WInt _ => Some Universes.Level.lzero | _ => unkey 2 us (word_key hw) end
+      | _ => None
+      end
+  | _ => None
+  end.
+
 Definition dec : odec := mk_odec
   (fun h w => match w with
      | Model.WInt _ => let k := word_key w in if k mod 4 =? 0 then Some (k / 4) else None
@@ -162,13 +179,13 @@ Definition dec : odec := mk_odec
   (fun w => unkey 2 ids (word_key w))
   (fun w => let k := word_key w in
      if k =? 3 then Some sSProp else if k =? 7 then Some sProp else unkey 2 ss k)
-  (fun _ _ => None).
+  read_level.
 
 (** [M] is the number of MAKEACCU fragments: the conversion test can
     compare fixpoints below the level [M] ([ge_makeaccu]). *)
 Definition genv (M : nat) (Σ : global_env_ext) : glob_env :=
   mk_glob_env (fun ind => rtbl Σ (mk_case_info ind 0 Relevant)) sort_key (key 2 ids) (key 1 cs)
-    (fun _ => Values.Vint 0) [] M (fun _ => 0) Global.
+    (fun _ => Values.Vint 0) [] M (key 2 us) Global.
 
 (** The decoder reads the same level in a larger heap. *)
 Lemma dec_rel_mono h h' p n : base.subseteq h h' -> dec_rel dec h p = Some n -> dec_rel dec h' p = Some n.
@@ -202,6 +219,26 @@ rw /key => Hr; case: index => [i|] //; apply: is_relkey_mod.
 by have <- := Nat.mod_unique (4 * i + r) 4 i r ltac:(lia) ltac:(lia); lia.
 Qed.
 
+(** The level that a word of [Emit.level_val] reads as is that level. *)
+Lemma read_level_ok M Σ tab vals acc m h l w l' (ge := link_env (genv M Σ) tab vals) :
+  Repr.repr_val acc fw m h (level_val ge l) w -> read_level h w = Some l' -> l' = l.
+Proof.
+rw /ge /level_val /= /Values.set_level /Values.glob_level /Values.var_level.
+have Hb2 t a d w0 : Repr.repr_val acc fw m h (Values.Vblock t [a; d]) w0 -> exists b wa wd,
+    w0 = Model.WPtr b /\ base.lookup b h = Some (Model.Block t [wa; wd]) /\
+    Repr.repr_val acc fw m h a wa /\ Repr.repr_val acc fw m h d wd.
+  move=> H; inversion H as [| |t' fs b ws Hb Hf Hc| | | | | | | |]; subst.
+  inversion Hf as [|x y fs1 ws1 Hx Hf1]; subst; inversion Hf1 as [|x' y' fs2 ws2 Hd Hf2]; subst.
+  by inversion Hf2; subst; exists b, y, y'.
+have Hf k w0 : Repr.repr_val acc fw m h (Values.Vforeign k) w0 -> w0 = fw k by move=> H; inversion H.
+have Hu hw : hw = fw (key 2 us l) -> unkey 2 us (word_key hw) = Some l' -> l' = l.
+  by move=> ->; rw word_key_fw (key_int 2 us l ltac:(lia)); apply: unkey_key; lia.
+case: l Hu => [|s|n] Hu /Hb2 [b [wa [wd [-> [Hb [/Hf Ha Hd]]]]]]; rw /read_level Hb.
+- by inversion Hd; move=> [<-].
+- by inversion Hd; subst; apply: Hu.
+- by inversion Hd; subst; apply: Hu.
+Qed.
+
 (** The hypotheses of the top theorem on one side ([side_ok]), from the
     checks of the linker and of the loader. *)
 Lemma side_ok_dec M Σ tab vals lam acc stop popstop efuel fuel nfv envv gdp
@@ -232,6 +269,7 @@ constructor => //.
   have [Hk|Hk] := key_mod 2 ss (sType u) ltac:(lia); last by rw Hk.
   do 2 (case: Nat.eqb_spec => [E|_]; first by rw E in Hk).
   by apply: unkey_key; lia.
+- exact: read_level_ok.
 - move=> h kn n /=; have E := key_int 1 cs kn ltac:(lia).
   have Ew : word_key (Model.WInt (Z.of_nat (key 1 cs kn))) = key 1 cs kn.
     by rw -(fw_int _ E) word_key_fw E.
@@ -364,7 +402,6 @@ split => //.
   by split; [exact: Hfv|split; [exact: store_invW_snap0|]].
 - exact: (side_ok_dec M Σ tab vals lam _ _ _ efuel fuel _ _ gdp Htab Hlink Hload
     (stop_pos_at _ _) (popstop_pos_at _ _)).
-- exact: ModelInt63.rtc_vm_step_co_pi.
 Qed.
 
 (** The two theorems for a closed term: the machine environment is the

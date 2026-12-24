@@ -37,7 +37,7 @@ Definition run_st (σ : state) : option (heap * word) :=
 Lemma run_st_ok σ h r : run_st σ = Some (h, r) → run3 S σ h r.
 Proof using Type.
   rw /run_st. case E: (exec_run _ _ _ _ σ) => [σ'|] // [<- <-].
-  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ E. exists σ'. split=> //. exact: rtc_vm_step_co_pi Hr.
+  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ E. exists σ'. by split.
 Qed.
 
 (** The fresh variables of levels [k .. k + m - 1], in new blocks. *)

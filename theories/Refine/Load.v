@@ -13,16 +13,18 @@
       relation does not see. The atom table comes first, so that its blocks
       do not depend on the program;
     - [l3_run_of_l2]: if L2 halts from a represented state, the L3 machine
-      with cofixpoints has a run to a [final] state that represents the
+      with cofixpoints, primitive integers and SUBSTINSTANCE
+      ([vm_step_pi]) has a run to a [final] state that represents the
       halting one. L2 is deterministic, each of its steps is matched by an
-      L3 handler step ([SafeCofix.progress_co]), and that step leads to a
-      state that represents the next L2 state ([SimCofix.step_co_refine]).
+      L3 handler step ([SimInt63.progress_pi]), and that step leads to a
+      state that represents the next L2 state ([SimInt63.step_pi_refine]).
       This needs neither the ghost stack capacity of [vm_safe_co] nor its
       bound [stack_max]: the L3 machine has an unbounded stack. The run
       built here has no collection;
     - [run_check]: runs L2 and decides, at every state of the run, the
       conditions that the two lemmas above ask for and that L2 does not
-      check ([l2_instr], [accu_at]);
+      check ([l2_instr], [l2_instr_pi], [accu_at]); it refuses the
+      instructions of primitive integers;
     - [load_mem_run]: the whole, from two computations, [load_check] and
       [run_check]; [load_run] is the same for some loaded state. Test/LoadTest.v applies it to compiled programs whose
       global data hold a fixpoint; Main/VmRan.v puts it in the shape of
@@ -36,10 +38,10 @@ From Stdlib Require Import ssreflect.
 From stdpp Require Import base list gmap relations.
 From VMC.Machine Require Import Opcodes Values.
 From VMC.Machine Require Machine CodeBound Dyn.
-From VMC.Repr Require Import Model ModelCofix.
+From VMC.Repr Require Import Model ModelCofix ModelInt63.
 From VMC.Repr Require Loop.
 From VMC.Util Require Import StdppLists.
-From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix Exec.
+From VMC.Refine Require Import Repr Sim SimSwitch SimCofix Progress SafeCofix SimInt63 Exec.
 Local Open Scope Z_scope.
 
 (** ** Values that can be laid out in a heap without cells *)
@@ -200,13 +202,13 @@ End load.
 
 (** ** The run *)
 
-(** The conditions of [progress_co] and [step_co_refine] on an L2 state
+(** The conditions of [progress_pi] and [step_pi_refine] on an L2 state
     that L2 does not check. *)
 Definition run_side (prog : list Z) (gd : list value) (s : M.state) : Prop :=
   (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
      l2_instr prog gd op p s) ∧
   (∀ op p, M.st_pc s = Cpos p → operand prog p = Some (Z.of_nat (opcode_number op)) →
-     l2_instr_co prog op p s) ∧
+     l2_instr_pi prog op p s) ∧
   accu_at prog s.
 
 Section run.
@@ -223,7 +225,7 @@ Section run.
     repr_state acc_pc fw m σ0 s0 → repr_gd gd acc_pc fw gdp m (st_heap σ0) →
     M.star prog gd s0 s' → M.step_rel prog gd s' (M.Halt s') →
     (∀ s, M.star prog gd s0 s → run_side prog gd s) →
-    ∃ σ1 r m', rtc (vm_step_co prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    ∃ σ1 r m', rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
       repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
       repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
   Proof.
@@ -231,16 +233,16 @@ Section run.
     - have [Hl [Hco _]] := Hok s (M.star_refl _ _ _).
       exists σ, (st_accu σ), m. split; first exact: rtc_refl.
       split; last by split; [exact: rs_accu Hr|].
-      exact: (progress_co prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
+      exact: (progress_pi prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
                 (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) (M.step_sound _ _ _ _ Hhalt)).
     - have [Hl [Hco Hat]] := Hok s1 (M.star_refl _ _ _).
       have Hstep := M.step_sound _ _ _ _ H12.
       have [op [σ' [Hop Hh]]] :=
-        progress_co prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
+        progress_pi prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ Hr Hgd
           (λ op p E1 E2, conj (Hl op p E1 E2) (Hco op p E1 E2)) Hstep.
-      have Hs : step_co prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
+      have Hs : step_pi prog acc_pc gdp σ σ' := ex_intro _ op (conj Hop Hh).
       have [t [m2 [[?] [Hr2 Hgd2]]]] :=
-        step_co_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs Hstep Hat.
+        step_pi_refine prog gd acc_pc fw gdp prog_acc prog_int32 gd_tailcall _ _ _ _ Hr Hgd Hs Hstep Hat.
       subst t.
       have [σ1 [r [m' [Hrun H]]]] :=
         IH m2 σ' Hr2 Hgd2 Hhalt (λ t Ht, Hok t (M.star_step _ _ _ _ _ H12 Ht)).
@@ -317,7 +319,7 @@ Definition l2_statb (prog : list Z) (gd : list value) (op : opcode) (p : Z) : bo
   | CHECKASRINT63 | CHECKEQINT63 | CHECKLTINT63 | CHECKLEINT63 | CHECKLTSINT63 | CHECKLESINT63
   | CHECKCOMPAREINT63 | CHECKCOMPARESINT63 | CHECKADDCINT63 | CHECKSUBCINT63 | CHECKADDCARRYCINT63
   | CHECKSUBCARRYCINT63 | CHECKMULCINT63 | CHECKDIVEUCLINT63 | CHECKDIV21INT63 | CHECKHEAD0INT63
-  | CHECKTAIL0INT63 | CHECKADDMULDIVINT63 | SUBSTINSTANCE => false
+  | CHECKTAIL0INT63 | CHECKADDMULDIVINT63 => false
   | _ => true
   end.
 
@@ -448,10 +450,10 @@ Lemma co_argsb_ok s : co_argsb s = true →
     Z.of_nat (length args) ≤ 2 ^ 31 - 2.
 Proof. rw /co_argsb => + atom args E Et Ea. rw E Et Z.eqb_refl Ea. by move/Z.leb_le. Qed.
 
-Lemma l2_instr_cob_ok prog gd op p s :
+Lemma l2_instr_cob_ok prog gd op p s : op ≠ SUBSTINSTANCE →
   l2_statb prog gd op p = true → l2_codynb op s = true → l2_instr_co prog op p s.
 Proof.
-  rw /l2_statb /l2_codynb /l2_instr_co; cbv zeta. case: op => //=.
+  rw /l2_statb /l2_codynb /l2_instr_co; cbv zeta. case: op => //=; move=> _.
   all: try by move=> _; exact: co_argsb_ok.
   (* CLOSURECOFIX *)
   move=> H _ nf nv st Enf Env _.
@@ -461,6 +463,13 @@ Proof.
   have /Hj /andb_prop [/in_code_ok ? /in_code_ok ?] : List.In j (seq 0 (Z.to_nat nf))
     by apply/in_seq; lia.
   by split.
+Qed.
+
+Lemma l2_instr_pib_ok prog gd op p s :
+  l2_statb prog gd op p = true → l2_codynb op s = true → l2_instr_pi prog op p s.
+Proof.
+  case: op => Hs Hd; try by apply: (l2_instr_cob_ok _ _ _ _ s _ Hs Hd).
+  all: by move: Hs.
 Qed.
 
 (** Decides [Dyn.accu_env_ok]. *)
@@ -647,7 +656,7 @@ Proof.
     move: Ef Eo. rw fetch_operand Hop => -[<-]. by rw M.opcode_of_word_number => -[]. }
   split=> //. split; [|split].
   - move=> op' p' /Eop H /H [-> ->]. exact: l2_instrb_ok.
-  - move=> op' p' /Eop H /H [-> ->]. exact: l2_instr_cob_ok.
+  - move=> op' p' /Eop H /H [-> ->]. exact: l2_instr_pib_ok.
   - move=> q' [Ei _]. subst i. exact: accu_envb_ok.
 Qed.
 
@@ -739,7 +748,7 @@ Theorem load_mem_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat �
   ∃ σ1 r m',
     (repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
      repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size acc_pc fw gdp N (st_heap σ0)) ∧
-    rtc (vm_step_co prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
     repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
     repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
 Proof.
@@ -758,7 +767,7 @@ Corollary load_run (prog : list Z) (gd : list value) (acc_pc : Z) (fw : nat → 
   ∃ gdp σ0 σ1 r m',
     (repr_state acc_pc fw no_cells σ0 (M.mkState (Cpos 0) [] (Vint 0) envv 0 []) ∧
      repr_gd gd acc_pc fw gdp no_cells (st_heap σ0) ∧ atbl_size acc_pc fw gdp N (st_heap σ0)) ∧
-    rtc (vm_step_co prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
+    rtc (vm_step_pi prog acc_pc gdp) σ0 σ1 ∧ final prog σ1 r ∧
     repr_val acc_pc fw m' (st_heap σ1) (M.st_accu s') r ∧
     repr_state acc_pc fw m' σ1 s' ∧ repr_gd gd acc_pc fw gdp m' (st_heap σ1).
 Proof.

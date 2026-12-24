@@ -14,7 +14,7 @@ From stdpp Require Import base relations.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytegen Emit Tests.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelInt63.
 From VMC.Refine Require Import Repr SimSwitch Load.
 From VMC.Main Require Import Reentry.
 From Stdlib Require Import ssreflect.
@@ -42,7 +42,7 @@ Definition returns (P : program) (fvs : list value) (v : value) : Prop :=
   exists gdp σ0 σ1 r m,
     repr_state acc fw_nat no_cells σ0 (init_state fvs) /\
     repr_gd (pg_globals P) acc fw_nat gdp no_cells (Model.st_heap σ0) /\
-    rtc (ModelCofix.vm_step_co (pg_code P) acc gdp) σ0 σ1 /\
+    rtc (ModelInt63.vm_step_pi (pg_code P) acc gdp) σ0 σ1 /\
     Model.final (pg_code P) σ1 r /\ repr_val acc fw_nat m (Model.st_heap σ1) v r.
 
 (** The two computations, for [load_run]. *)
