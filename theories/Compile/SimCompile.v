@@ -53,6 +53,14 @@ Fixpoint wf_sconst (c : sconst) : bool :=
     (rocq-prover/rocq PR #22931, in Rocq 9.3.1, the target; Rocq 9.3.0 read
     unwritten slots there). [md] is the universe mode the code is compiled
     in ([Bytegen.uinstance]). *)
+(** The condition on the universe levels of a sort or of an instance in
+    the mode [md], given as [closed nu]: no variable from [nu] on. In the
+    body of a polymorphic constant ([Bound nu]), the variables are those
+    of the constant. *)
+Definition wf_univs (md : uinstance) (closed : nat -> bool) : bool :=
+  closed (if md is Bound nu then nu else 0).
+Arguments wf_univs md closed /.
+
 Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
   match t with
   | Lrel i => i <? n
@@ -87,10 +95,7 @@ Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
          reads back from the annotation of a stuck match; the check bounds
          the larger operand [ar + 1] *)
       forallb (fun '(ids, _) => (Z.of_nat (S #|ids|) <? 2 ^ 31)%Z) (nonconstant_branches brs)
-  (* in the body of a polymorphic constant ([Bound nu]), the universe
-     variables of a sort or of the instance of a constant are those of the
-     constant *)
-  | Lsort s => Universes.closedu_sort (if md is Bound nu then nu else 0) s
+  | Lsort s => wf_univs md (fun nu => Universes.closedu_sort nu s)
   | Lind _ u => #|u| =? 0
   | Lprod d c => wf_lamM md n d && wf_lamM md n c
   | Llet _ d b => wf_lamM md n d && wf_lamM md (S n) b
@@ -115,7 +120,7 @@ Fixpoint wf_lamM (md : uinstance) (n : nat) (t : lambda) : bool :=
   | Lcofix init defs =>
       (init <? #|defs|) &&
       forallb (fun '(ty, bd) => wf_lamM md n ty && wf_lamM md (#|defs| + n) bd) defs
-  | Lconst _ u => Universes.closedu_level_instance (if md is Bound nu then nu else 0) u
+  | Lconst _ u => wf_univs md (fun nu => Universes.closedu_level_instance nu u)
   | Luint _ => true
   (* [CHECK<OP>INT63] takes its arguments in [accu] and [sp[0]]: the
      translation applies the operation to exactly its arity
