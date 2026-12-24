@@ -542,7 +542,30 @@ Definition ge1 : glob_env := link_env ge0 tab vals1.
 Definition ge2 : glob_env := link_env ge0 tab vals2.
 Definition P1 : program := compile_program_fast ge1 lam1.
 Definition P2 : program := compile_program_fast ge2 lam2.
-Definition s1 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P1) (pg_globals P1) st0).
+(** The run on [cf_term] takes about 127000 steps, computed in two halves
+    that each take less than 2 s: [mid1] after [half] steps, then [s1]. *)
+Fixpoint run_steps (n : nat) T prog gd (s : state) : option state :=
+  match n with
+  | O => Some s
+  | S n =>
+      match Load.step_check T prog gd s with
+      | Some (Continue s') => run_steps n T prog gd s'
+      | _ => None
+      end
+  end.
+
+Lemma run_table_steps n m T prog gd s s' : run_steps n T prog gd s = Some s' ->
+  Load.run_table (n + m) T prog gd s = Load.run_table m T prog gd s'.
+Proof.
+elim: n s => [|n IH] s /=; first by case=> ->.
+by case: Load.step_check => // -[s1|s1] //; apply: IH.
+Qed.
+
+Definition half : nat := 64 * 1000.
+Definition mid1 : state := Eval vm_compute in
+  get st0 (run_steps half (Load.code_table (pg_code P1) (pg_globals P1)) (pg_code P1) (pg_globals P1) st0).
+Definition s1 : state := Eval vm_compute in
+  get st0 (Load.run_table (fuel - half) (Load.code_table (pg_code P1) (pg_globals P1)) (pg_code P1) (pg_globals P1) mid1).
 Definition s2 : state := Eval vm_compute in get st0 (Load.run_check fuel (pg_code P2) (pg_globals P2) st0).
 
 (** The memory states that the loader builds (not computed). *)
@@ -572,6 +595,18 @@ Lemma load2 : Load.load_check fw (pg_code P2) (pg_globals P2) (accumulate_pos P2
 Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
 (** The VM ran on both terms and returned [true], the integer 0. *)
+Lemma run_mid1 : run_steps half (Load.code_table (pg_code P1) (pg_globals P1)) (pg_code P1) (pg_globals P1) st0 = Some mid1.
+Proof. vm_cast_no_check (@eq_refl _ (Some mid1)). Qed.
+
+Lemma run_end1 : Load.run_table (fuel - half) (Load.code_table (pg_code P1) (pg_globals P1)) (pg_code P1) (pg_globals P1) mid1 = Some s1.
+Proof. vm_cast_no_check (@eq_refl _ (Some s1)). Qed.
+
+Lemma run1 : Load.run_check fuel (pg_code P1) (pg_globals P1) st0 = Some s1.
+Proof.
+have -> : fuel = half + (fuel - half) by vm_cast_no_check (@eq_refl _ fuel).
+by rw /Load.run_check (run_table_steps _ _ _ _ _ _ _ run_mid1) run_end1.
+Qed.
+
 Lemma ran1 : exists σ1 r m',
   vm_ran Σ ge1 (dec cs ids [] []) [] cf_term R1 mem1.2 σ1 r /\
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
@@ -581,7 +616,7 @@ refine (vm_ran_check cs ids [] [] 0 Σ (UB := univs) ge1 P1 cf_term lam1 tab val
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
 - exact: surjective_pairing.
-- vm_cast_no_check (@eq_refl _ (Some s1)).
+- exact: run1.
 Qed.
 
 Lemma ran2 : exists σ1 r m',
