@@ -3,7 +3,8 @@
 # ($VMBUILD/prefix-stock if built, else the switch's) and on the builds of
 # scripts/vmbuild.sh, and compares them
 # (tools/vmbuild/vmtest.py); then the PUSHACCMANY reproducer
-# tools/difftest/upstream/pushaccmany.v on each.
+# tools/difftest/upstream/pushaccmany.v and the files of tools/vmbuild/tests/
+# on each.
 #
 # Usage: scripts/vmtest.sh [vm|all] [VARIANT...]   (default: vm hybrid)
 # Environment: VMBUILD (as scripts/vmbuild.sh), JOBS (parallel files, default 6).
@@ -34,4 +35,17 @@ for r in "${rocqs[@]}"; do
   if (cd "$d" && "${cmd[@]}" c -q pushaccmany.v > out.log 2>&1); then verdict="accepted"; else verdict="rejected"; fi
   echo "$name: $verdict; vm_compute results: $({ grep -E '^ +=' "$d/out.log" || true; } | tr -s ' ' | paste -sd ';' -)"
   { grep -E -A1 '^File' "$d/out.log" || true; } | head -4 | sed 's/^/    /'
+done
+echo "== tools/vmbuild/tests/*.v (pass = exit 0, output compared with stock's)"
+for f in "$repo"/tools/vmbuild/tests/*.v; do
+  base="$(basename "$f" .v)"; line="$base:"
+  for r in "${rocqs[@]}"; do
+    name="${r%%=*}"; prefix="${r#*=}"
+    d="$VMBUILD/test/extra-$name"; mkdir -p "$d"; cp "$f" "$d/"
+    if [ "$prefix" = stock ]; then cmd=(rocq); else cmd=(env OCAMLPATH="$prefix/lib" "$prefix/bin/rocq"); fi
+    if (cd "$d" && "${cmd[@]}" c -q "$base.v" > "$base.log" 2>&1); then v=pass; else v=FAIL; fi
+    if [ "$name" != stock ] && ! cmp -s "$d/$base.log" "$VMBUILD/test/extra-stock/$base.log"; then v="$v, OUTPUT DIFFERS"; fi
+    line="$line $name $v;"
+  done
+  echo "$line"
 done

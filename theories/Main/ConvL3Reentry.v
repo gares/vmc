@@ -80,7 +80,7 @@ have [c [wa [ws [Hc [Hb' [Ha _]]]]]] := Hcell l b Hl.
 move: Hb'; rw Hb => -[*]; subst.
 have [v [_ Hok]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hc (si_sto _ _ _ _ _ _ _ _ _ _ Hs).
 case: Hok => [Hok|[_ [_ Hat]]].
-- move: Hok => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb [_ [_ [_ [_ [_ [_ [_ [Hat _]]]]]]]]]]]]]]]]]].
+- move: Hok => [md [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb [_ [_ [_ [_ [_ [_ [_ [_ [_ [Hat _]]]]]]]]]]]]]]]]]]]]].
   case: Hat => [Ea|[r [w [Ea _]]]]; rw Ea in Ha; inversion Ha; subst;
     unfold Values.atom_cofix_tag, Values.atom_cofixevaluated_tag in *; congruence.
 - case: Hat => [Ea|[r Ea]]; rw Ea in Ha; inversion Ha; subst;
@@ -170,6 +170,7 @@ move=> H; inversion H; subst.
 match goal with E : block_val _ _ = _ |- _ => move: E; rw /block_val end.
 by case: Nat.ltb_spec => Ht [<- _]; move: Ht;
   rw /Model.Closure_tag /last_non_constant_constructor_tag; lia.
+by rw /Model.Closure_tag /Values.default_tag.
 Qed.
 
 Lemma reentry_apply (R : rside) sl X h f vf k m h1 r w :
@@ -214,8 +215,8 @@ Lemma arel_switch_shape (R : rside) sl W acc ci ρ pt brs xacc xz :
             Values.Vblock Values.default_tag saved; envv].
 Proof.
 move=> H.
-inversion H as [| | | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc| |]; subst.
+inversion H as [| | | | |? ? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+  Hlb Hsz Hsc _ _ _| |]; subst.
 have [sc [an [branch [szb [_ [_ [_ [Ean _]]]]]]]] := Hsc.
 by exists typ, p, an, saved, envv; rw Ean.
 Qed.
@@ -231,8 +232,8 @@ Lemma arel_switch_annot (R : rside) sl W acc ci ρ pt brs xacc xz :
     Bytecodes.rtbl an = ge_rtbl ge (ci_ind ci).
 Proof.
 move=> H.
-inversion H as [| | | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc| |]; subst.
+inversion H as [| | | | |? ? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+  Hlb Hsz Hsc _ _ _| |]; subst.
 have [sc [an [branch [szb [_ [_ [_ [Ean [_ [_ [_ [_ Hrt]]]]]]]]]]]] := Hsc.
 by exists typ, p, an, saved, envv; rw Ean.
 Qed.
@@ -248,8 +249,8 @@ Lemma arel_switch_wf (R : rside) sl W acc ci ρ pt brs xa :
   forall ids b, In (ids, b) (nonconstant_branches brs) -> (Z.of_nat (S #|ids|) < 2 ^ 31)%Z.
 Proof.
 move=> H.
-inversion H as [| | | | |? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
-  Hlb Hsz Hsc| |]; subst.
+inversion H as [| | | | |? ? ? ? ? ? ? typ p annot saved envv r sz FV lc lb rest _ _ Hst Hrec Hfv Hpl Hlc
+  Hlb Hsz Hsc _ _ _| |]; subst.
 have [sc [an [branch [szb [Hwf _]]]]] := Hsc.
 move: Hwf => /= /andP [/andP [/andP [/andP [/andP [/andP [_ /Z.ltb_lt Hnc] /Z.ltb_lt Hnb] _] _] _]
   /forallb_forall Har].

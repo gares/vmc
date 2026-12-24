@@ -44,7 +44,7 @@ Fixpoint closedL (k : nat) (l : lambda) : bool :=
   | Lcase ci pt sc brs =>
     closedL k pt && closedL k sc && forallb (closedL k) (constant_branches brs) &&
     forallb (fun '(ids, b) => closedL (k + #|ids|) b) (nonconstant_branches brs)
-  | Lsort _ | Lind _ => true
+  | Lsort _ | Lind _ _ => true
   | Lprod d c => closedL k d && closedL k c
   | Llet _ d b => closedL k d && closedL (S k) b
   | Lval _ => true
@@ -53,7 +53,7 @@ Fixpoint closedL (k : nat) (l : lambda) : bool :=
   | Lproj _ c => closedL k c
   | Lcofix _ defs =>
     forallb (fun '(ty, bd) => closedL k ty && closedL (k + #|defs|) bd) defs
-  | Lconst _ => true
+  | Lconst _ _ => true
   end.
 
 Definition closed_brs (k : nat) (brs : lam_branches) : bool :=
@@ -380,10 +380,11 @@ Lemma lambda_of_const_lift Σ CT n k kn u la :
   lambda_of_const Σ CT kn u (map (option_map (liftL n k)) la) =
   option_map (liftL n k) (lambda_of_const Σ CT kn u la).
 Proof.
-rw /lambda_of_const; case: u => [|? ?] //; case: pt_op => [op|].
-  rw opt_list_map_option_map; case: map_option_out => [las|] //=.
+rw /lambda_of_const; case: pt_op => [op|].
+  case: u => [|? ?] //; rw opt_list_map_option_map; case: map_option_out => [las|] //=.
   by rw lambda_of_prim_lift.
-case: get_alias => [[kn' mask]|] //.
+case: levels_of_instance => [lu|] //; case: const_inst_size => [sz|] //.
+case: get_alias => [[kn' mask]|] //; case: (_ =? _) => //.
 rw mask_args_lift opt_list_map_option_map; case: map_option_out => [las|] //=.
 by rw liftL_mkLapp.
 Qed.

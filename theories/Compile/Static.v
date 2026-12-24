@@ -199,7 +199,7 @@ Lemma emit_instr_lcheck i q rest :
   B (q + isize (emit_instr i)) -> lcheck B gd c q.
 Proof.
 move=> Hk Hl Hp HB.
-case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|kn|po kn];
+case Ei: i Hk Hl Hp HB => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|u|kn|po kn];
   move=> Hk Hl Hp HB; try discriminate Hk.
 all: try by case: (Hl x).
 all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- _ =>
@@ -214,7 +214,7 @@ all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- 
   have [Hd _] := decode_closurecofix ge c gd lpos nf init lt lb q rest Hlen Hp.
   rw /lcheck Hd. split=> //. split; apply/forallb_forall => p /in_map_iff [l [<- _]]; exact: HBl.
 - (* Kconst *)
-  case: cst Ei Hk Hl Hp HB => [k|s|ind|v|ui] Ei Hk Hl Hp HB; last 4 first.
+  case: cst Ei Hk Hl Hp HB => [k|s|ind|v|ui|uu] Ei Hk Hl Hp HB; last 5 first.
   all: try (move: Hp HB; cbn [emit_instr] => /placed_app [Hp _] HB;
              have [id [_ Hd]] := decode_getglobal ge c gd lpos _ q Hp; by rw /lcheck Hd).
   case Hi: (is_immed k).
@@ -247,6 +247,9 @@ all: try (match goal with Hp : SimEmit.placed _ _ _ _ _ (emit_instr ?I ++ _) |- 
 - (* Kpushfields *)
   have [Hd _] := decode_instr ge c gd lpos (Kpushfields n) _ q rest erefl erefl Hp.
   move: Hk => /Nat.leb_le Hk. rw /lcheck Hd. by split.
+- (* Ksubstinstance *)
+  move: Hp HB; cbn [emit_instr] => /placed_app [Hp _] HB.
+  have [id [_ Hd]] := decode_substinstance ge c gd lpos _ q Hp. by rw /lcheck Hd.
 - (* Kgetglobal *)
   move: Hp HB; cbn [emit_instr] => /placed_app [Hp _] HB.
   have [id [_ Hd]] := decode_getglobal ge c gd lpos _ q Hp. by rw /lcheck Hd.
@@ -281,7 +284,7 @@ have Hemit : forall J, kok J -> (forall x, J <> Klabel x) ->
     placed q (emit_instr J ++ rest) -> B (q + isize (emit_instr J)) -> lcheck B gd c q.
 { move=> J HJ HJl Hp HB. exact: emit_instr_lcheck HJ HJl Hp HB. }
 case Hc: (match i with Kpush | Kpop _ | Kpushfields _ => true | _ => false end); last first.
-{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?|?||?|?|?|? ?] Hi;
+{ rw Hdef ?Hc //=. case: i Hi {Hc Hdef} => [x|?|?||?|?|?|?|? ?|?|||?|?|? ?|?|? ? ? ?|? ? ? ?|?|? ?|? ? ? ?|? ?|?|?|?||?|?|?|?|? ?] Hi;
     try by left; exists x.
   all: try discriminate Hi.
   all: move=> Hp HB; right; refine (Hemit _ Hi _ Hp HB); move=> x0 E; discriminate E. }
@@ -289,7 +292,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
 - (* Kpush *)
   case: l Hl => [|i l] Hl.
   { move=> Hp HB. right. exact: (Hemit Kpush). }
-  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|kn|po kn] Hl;
+  case: i Hl => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|u|kn|po kn] Hl;
     try by move=> Hp HB; right; exact: (Hemit Kpush).
   + (* Kacc *)
     rw /=. case: push_acc_chain => nb c'. case: (_ || _) => Hp HB; right.
@@ -308,7 +311,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
     exact: (lcheck_of_decode _ _ _ (decode_pushoffsetclosure_win ge c gd lpos n q Hp)).
   + (* Kconst *)
     move=> /= /placed_app [Hp _] HB; right.
-    case: cst Hp HB {Hl} => [k|s|ind|v|ui] Hp HB; last 3 first.
+    case: cst Hp HB {Hl} => [k|s|ind|v|ui|uu] Hp HB; last 4 first.
     all: try (have [id [_ Hd]] := decode_pushgetglobal ge c gd lpos _ q Hp;
               exact: (lcheck_of_decode _ _ _ Hd)).
     case Hk: (is_immed k) Hp HB => Hp HB.
@@ -322,7 +325,7 @@ case: i Hi Hc {Hdef} => // [_|n _|n Hi] _.
     exact: (lcheck_of_decode _ _ _ Hd).
 - (* Kpop *)
   case: l Hl => [|i l] Hl; first by move=> Hp HB; right; exact: (Hemit (Kpop n)).
-  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'|n'||n'|n'|kn'|po kn'] Hl;
+  case: i Hl => [x|n'|n'||n'|x|n'|n'|n' m|n'|||n'|n'|x n'|n'|nf init lt lb|nf init lt lb|cst|n' t|tl sl a sz|tc tb|n'|n'|n'||n'|n'|u'|kn'|po kn'] Hl;
     try by move=> Hp HB; right; exact: (Hemit (Kpop n)).
   move=> Hp HB; right. exact: (Hemit (Kreturn n)).
 - (* Kpushfields *)
@@ -377,7 +380,7 @@ Lemma step1_msb i l :
   (exists w its, (step1 (i :: l)).1 = Word w :: its /\ w <> op MAKESWITCHBLOCK) \/
   (exists tl sl a sz, i = Kmakeswitchblock tl sl a sz /\ (step1 (i :: l)).1 = emit_instr i).
 Proof.
-case: i => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|kn|po kn] Hi.
+case: i => [x|n|n||n|x|n|n|n m|n|||n|n|x n|n|nf init lt lb|nf init lt lb|cst|n t|tl sl a sz|tc tb|n|n|n||n|n|u|kn|po kn] Hi.
 all: try by left; exists x.
 all: try by right; right; exists tl, sl, a, sz.
 all: right; left; rw /step1 /emit_instr.
@@ -825,7 +828,7 @@ Qed.
 
 (** The bodies of the linked constants satisfy the compiler's side
     conditions, as the program does. *)
-Definition link_wf : Prop := Forall (fun kb => wf_lam 0 kb.2 /\ wf_branches kb.2) (ge_link ge).
+Definition link_wf : Prop := Forall (fun kb => link_ok kb /\ wf_branches kb.2) (ge_link ge).
 
 Theorem compiled_lcheck n : wf_lam n lam -> wf_branches lam -> link_wf ->
   forall q, bset q -> lcheck bset (pg_globals (compile_program ge lam)) (pg_code (compile_program ge lam)) q.
@@ -979,8 +982,9 @@ Lemma globals_vb B :
 Proof.
 move=> Hk; rw /compile_program. case: to_memory => code relocs /=.
 apply/forallb_forall => v /in_map_iff [r [<- _]].
-case: r => [a|[k|s|ind|sv|ui]|kn] //=; [|exact: vb_sconst|exact: Hk].
-rw /value_of_annot /=. rw andbT. rw /value_of_reloc_table /=.
-by elim: (rtbl a) => [|[t ar] tbl IH] //=.
+case: r => [a|[k|s|ind|sv|ui|uu]|kn] //=; [|exact: vb_sconst| |exact: Hk].
+  rw /value_of_annot /=. rw andbT. rw /value_of_reloc_table /=.
+  by elim: (rtbl a) => [|[t ar] tbl IH] //=.
+by rw andbT; elim: uu => [|[|s|n] uu IH] //=.
 Qed.
 End Program.

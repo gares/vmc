@@ -5,7 +5,8 @@
     them (rocq_interp.c:1423-1750) with the macros of rocq_uint63_native.h,
     on a 64-bit machine. A fifth inductive, [handler_i], so that
     [handler_co] (ModelCofix.v) and every relation built on it stay as they
-    are; [handler_pi], [step_pi] and [vm_step_pi] cover all five.
+    are; [handler_pi], [step_pi] and [vm_step_pi] cover all five, and the
+    handler of SUBSTINSTANCE ([handler_u], ModelInst.v).
 
     ** Representation
 
@@ -39,7 +40,7 @@ From VMC.Util Require Import Arith.
 From stdpp Require Import base list gmap relations.
 From VMC.Spec Require Import PrimOps.
 From VMC.Machine Require Import Opcodes Capacity PrimInt.
-From VMC.Repr Require Import Model ModelSlice Loop ModelCofix.
+From VMC.Repr Require Import Model ModelSlice Loop ModelCofix ModelInst.
 From VMC.Repr Require Types LoopCofix.
 Local Open Scope Z_scope.
 
@@ -650,7 +651,7 @@ Inductive handler_i (prog : list Z) (acc : Z) (gdp : iroots) : opcode → state 
 
 Definition handler_pi (prog : list Z) (acc : Z) (gdp : iroots) (op : opcode) (σ σ' : state)
     : Prop :=
-  handler_co prog acc gdp op σ σ' ∨ handler_i prog acc gdp op σ σ'.
+  handler_co prog acc gdp op σ σ' ∨ handler_i prog acc gdp op σ σ' ∨ handler_u prog gdp op σ σ'.
 
 Definition step_pi (prog : list Z) (acc : Z) (gdp : iroots) (σ σ' : state) : Prop :=
   ∃ op, operand prog σ.(st_pc) = Some (Z.of_nat (opcode_number op)) ∧
@@ -763,7 +764,7 @@ Definition int63_ops : list opcode :=
    CHECKMULCINT63; CHECKDIVEUCLINT63; CHECKDIV21INT63;
    CHECKHEAD0INT63; CHECKTAIL0INT63; CHECKADDMULDIVINT63].
 
-Definition loop_ops_pi : list opcode := LoopCofix.loop_ops_co ++ int63_ops.
+Definition loop_ops_pi : list opcode := LoopCofix.loop_ops_co ++ int63_ops ++ [SUBSTINSTANCE].
 
 (** A step that grows the stack and ends with the stack check of APPLY:
     forcing a cofixpoint, or calling the constant of an operation. *)

@@ -19,6 +19,7 @@ generated_proof_rocq_grabrec_env.v
 generated_proof_rocq_grabrec_partial.v
 generated_proof_rocq_is_accu.v
 generated_proof_rocq_pop_frame.v
+generated_proof_rocq_subst_instance_vm.v
 generated_proof_step_CLOSUREREC.v
 generated_proof_step_GRABREC.v
 generated_proof_step_OFFSETCLOSURE.v

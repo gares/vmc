@@ -180,6 +180,9 @@ Fixpoint emitM (fuel : nat) (insns : bytecodes) (pos : Z)
       | Kprim o kn =>
           let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in
             op (opcode_of_prim_op o) ;> Z.of_nat id ;> emitM fuel c (pos + 2) ds ps rt1 ((pos + 1) :: sl)
+      | Ksubstinstance u =>
+          let '(id, rt1) := rt_enter (Reloc_const (Const_univ_instance u)) rt in
+            op SUBSTINSTANCE ;> Z.of_nat id ;> emitM fuel c (pos + 2) ds ps rt1 ((pos + 1) :: sl)
       | Kstop =>
           op STOP ;> emitM fuel c (pos + 1) ds ps rt sl
       end

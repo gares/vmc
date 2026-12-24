@@ -647,6 +647,29 @@ void step_PUSHFIELDS(struct vm_state *s);
               "all: try by (try move=> ?); apply: handler_getglobal; first [eassumption|done|lia|vm_lookup_lia].")]]
 void step_GETGLOBAL(struct vm_state *s);
 
+/* accu = the instance at field n of the global data (n the operand at pc),
+   with its universe variables substituted by the levels of accu
+   (rocq_subst_instance_vm, trusted, vm_state.h). [h1] is the heap after a
+   possible collection in the callback. */
+[[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
+                 "x : Z", "h : {gmap blk block}", "p : loc")]]
+[[rc::args("p @ &own<{(L, pc0, stk, a, e, x)} @ vm_state>")]]
+[[rc::requires("[vm_mem L (St pc0 stk a e x h)]",
+               "{∃ n b bl wu, vl_operand L pc0 = Some n ∧ 0 ≤ n ∧\
+                  ir_gdata (vl_gdp L) = WPtr b ∧ h !! b = Some bl ∧ bl.(blk_fields) !! truncn n = Some wu ∧\
+                  ∃ qi li qu lu lr, inst_words h a = Some (qi, li) ∧ inst_words h wu = Some (qu, lu) ∧\
+                    wsubst_levels h li lu = Some lr}",
+               "{(1 ≤ stack_free L stk)%nat}")]]
+[[rc::exists("A : {gmap blk loc}", "w : word", "h2 : {gmap blk block}")]]
+[[rc::ensures("own p : {(vmlay_set_addr L A, pc0 + 1, stk, w, e, x)} @ vm_state",
+              "[vm_mem (vmlay_set_addr L A) (St (pc0 + 1) stk w e x h2)]",
+              "{∃ h1, gc_step_full (vl_gdp L) (St pc0 stk a e x h) (St pc0 stk a e x h1) ∧\
+                 handler_u (vl_prog L) (vl_gdp L) SUBSTINSTANCE (St pc0 stk a e x h1) (St (pc0 + 1) stk w e x h2)}")]]
+[[rc::tactics("all: try by vm_field_read.",
+              "all: try by vm_stack_lia.", "all: try by vm_normalize_lia.",
+              "all: try by eapply handler_u_of_call; eassumption.")]]
+void step_SUBSTINSTANCE(struct vm_state *s);
+
 /* Push accu, then accu = field n of the global data, where n is the operand at pc. */
 [[rc::parameters("L : vmlay", "pc0 : Z", "stk : {list word}", "a : word", "e : word",
                  "x : Z", "h : {gmap blk block}", "p : loc")]]

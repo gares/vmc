@@ -4,7 +4,7 @@ This directory holds RefinedC's proofs of [c/src/vm_ext.c](../../vm_ext.c).
 That file contains the handlers of the opcodes ENVACC*, PUSHENVACC*, POP,
 PUSHFIELDS, GETFIELD*, CONST*, PUSHCONST*, CONSTINT, PUSHCONSTINT,
 APPTERM*, PUSH_RETADDR, RESTART, PUSHACC*, ENSURESTACKCAPACITY, GETGLOBAL,
-PUSHGETGLOBAL, BRANCH and MAKEACCU, and the parts of MAKESWITCHBLOCK and
+PUSHGETGLOBAL, SUBSTINSTANCE, BRANCH and MAKEACCU, and the parts of MAKESWITCHBLOCK and
 PROJ that do not depend on cofixpoints (the handlers `step_MAKESWITCHBLOCK`
 and `step_PROJ`, which make the case on cofixpoints, are in
 [c/src/vm_force.c](../../vm_force.c)). Their specifications are in

@@ -16,9 +16,8 @@
    [stock ()] is Rocq's own compiler. The environment variable
    VMC_COMPILER chooses what runs:
    - [model] (the default): the model; Rocq's compiler for the terms
-     outside the model's IR (primitive integers, floats, arrays and strings,
-     universe-polymorphic constants and inductive types, evars, section
-     variables);
+     outside the model's IR (floats, arrays and strings, universe-polymorphic
+     inductive types, sort qualities, evars, section variables);
    - [strict]: the model only; a term outside its IR is an error;
    - [check]: both; any difference between the two results is an error;
    - [stock]: Rocq's compiler only.
@@ -132,6 +131,8 @@ type ctx = {
   env : Environ.env;
   mutable inds : Names.inductive list;
   mutable sorts : (Sorts.t * M.Sort.t) list;
+  mutable levels : (M.Level.t * Univ.Level.t) list;
+  mutable insts : (M.Level.t list * UVars.Instance.t) list;
   mutable consts : Names.Constant.t list;
   mutable vals : (M.sconst * Vmvalues.structured_values) list;
 }
@@ -170,23 +171,40 @@ let model_const ctx c : M.kername =
 
 (* Sorts as MetaRocq quotes them: [Set] is [Type] of the level [lzero], a
    universe is the set of its level expressions (a sorted list, kept
-   canonical with [LevelExprSet.Raw.add]); named levels by their name. *)
-let model_level (l : Univ.Level.t) : M.Level.t =
-  if Univ.Level.is_set l then M.Level.Coq_lzero
-  else match Univ.Level.var_index l with
-    | Some n -> M.Level.Coq_lvar (nat_of_int n)
-    | None -> M.Level.Coq_level (bytestring (Univ.Level.to_string l))
+   canonical with [LevelExprSet.Raw.add]); named levels by their name,
+   universe variables by their index. *)
+let model_level ctx (l : Univ.Level.t) : M.Level.t =
+  let ml =
+    if Univ.Level.is_set l then M.Level.Coq_lzero
+    else match Univ.Level.var_index l with
+      | Some n -> M.Level.Coq_lvar (nat_of_int n)
+      | None -> M.Level.Coq_level (bytestring (Univ.Level.to_string l)) in
+  (* the model compares levels by their quoting *)
+  (match List.assoc_opt ml ctx.levels with
+   | Some l' when not (Univ.Level.equal l l') -> raise (Outside "levels with the same model level")
+   | Some _ -> ()
+   | None -> ctx.levels <- ctx.levels @ [ml, l]);
+  ml
 
-let model_universe (u : Univ.Universe.t) : M.Universe.t =
-  List.fold_left (fun acc (l, k) -> M.LevelExprSet.Raw.add (model_level l, nat_of_int k) acc)
+let model_universe ctx (u : Univ.Universe.t) : M.Universe.t =
+  List.fold_left (fun acc (l, k) -> M.LevelExprSet.Raw.add (model_level ctx l, nat_of_int k) acc)
     [] (Univ.Universe.repr u)
+
+(* The levels of an instance (the model has no sort qualities), and the
+   instance kept for the way back of [Const_univ_instance]. *)
+let model_instance ctx (u : UVars.Instance.t) : M.Level.t list =
+  let qs, us = UVars.Instance.to_array u in
+  if qs <> [||] then raise (Outside "universe instance with sort qualities");
+  let mu = List.map (model_level ctx) (Array.to_list us) in
+  if mu <> [] && not (List.mem_assoc mu ctx.insts) then ctx.insts <- ctx.insts @ [mu, u];
+  mu
 
 let model_sort ctx (s : Sorts.t) : M.Sort.t =
   let ms = match s with
     | Sorts.SProp -> M.Sort.Coq_sSProp
     | Sorts.Prop -> M.Sort.Coq_sProp
-    | Sorts.Set -> M.Sort.Coq_sType (model_universe Univ.Universe.type0)
-    | Sorts.Type u -> M.Sort.Coq_sType (model_universe u)
+    | Sorts.Set -> M.Sort.Coq_sType (model_universe ctx Univ.Universe.type0)
+    | Sorts.Type u -> M.Sort.Coq_sType (model_universe ctx u)
     | Sorts.GSort _ | Sorts.VSort _ -> raise (Outside "sort with a quality variable") in
   (* two Rocq sorts with the same model sort would share a relocation *)
   (match List.find_opt (fun (_, ms') -> ms' = ms) ctx.sorts with
@@ -276,15 +294,16 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     M.Lcase (ci', pt, tm a, brs')
   | Genlambda.Lsort s -> M.Lsort (model_sort ctx s)
   | Genlambda.Lind (ind, u) ->
+    (* the model compiles instances of inductive types, but its semantics
+       has monomorphic inductive types only *)
     if not (UVars.Instance.is_empty u) then raise (Outside "universe-polymorphic inductive type");
-    M.Lind (model_ind ctx ind)
+    M.Lind (model_ind ctx ind, [])
   | Genlambda.Lprod (dom, codom) -> M.Lprod (tm dom, tm codom)
   | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
   | Genlambda.Lvar _ -> raise (Outside "section variable")
   | Genlambda.Levar _ -> raise (Outside "evar")
   | Genlambda.Lconst (kn, u) ->
-    if not (UVars.Instance.is_empty u) then raise (Outside "universe-polymorphic constant");
-    M.Lconst (model_const ctx kn)
+    M.Lconst (model_const ctx kn, model_instance ctx u)
   | Genlambda.Lproj (p, c) ->
     M.Lproj ({ M.proj_ind = model_ind ctx (Names.Projection.Repr.inductive p);
                M.proj_npars = nat_of_int (Names.Projection.Repr.npars p);
@@ -311,7 +330,14 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
 (* ------------------------------------------------------------------------ *)
 (* The model's code -> Rocq's [to_patch] *)
 
-let model_compile ctx (lam : M.lambda) =
+(* [univs] is the universe mode of [Vmbytegen.compile]: [None] for
+   [Global], [Some (qlen, ulen)] for [Bound (qlen, ulen)], the body of a
+   constant with [ulen] universe variables. *)
+let model_compile ctx univs (lam : M.lambda) =
+  let md = match univs with
+    | None -> M.Global
+    | Some (0, ulen) -> M.Bound (nat_of_int ulen)
+    | Some _ -> raise (Outside "constant with sort quality variables") in
   let ge = {
     (* the table of an inductive type is built once per term, as the
        compiler asks for it at each match on that type *)
@@ -330,9 +356,17 @@ let model_compile ctx (lam : M.lambda) =
     M.ge_const_key = (fun _ -> nat_of_int 0);
     M.ge_const_val = (fun _ -> M.Vint (Uint63.of_int 0));
     M.ge_link = [];
-    M.ge_makeaccu = nat_of_int 0 } in
+    M.ge_makeaccu = nat_of_int 0;
+    M.ge_level_key = (fun _ -> nat_of_int 0);
+    M.ge_univ = md } in
   let t0 = Sys.time () in
-  let cp = measure "bytegen" (fun () -> M.compile ge lam) in
+  let cp = measure "bytegen" (fun () ->
+      match univs with
+      | Some (_, ulen) when ulen > 0 ->
+        (* the closure that takes the instance ([compile_link_at], case
+           [compile_poly_at]); the body of a constant is closed *)
+        { M.cp_fv = []; M.cp_segments = fst (M.compile_link_at ge (nat_of_int 0) md lam) }
+      | _ -> M.compile ge lam) in
   let t1 = Sys.time () in
   (* the profiling reruns are not counted in [t_core] *)
   if profiling then begin
@@ -379,17 +413,26 @@ let model_compile ctx (lam : M.lambda) =
       Vmemitcodes.Reloc_const (Vmvalues.Const_ind (List.nth ctx.inds (int_of_nat ind.M.inductive_ind)))
     | M.Reloc_const (M.Const_val c) -> Vmemitcodes.Reloc_const (Vmvalues.Const_val (List.assoc c ctx.vals))
     | M.Reloc_const (M.Const_uint i) -> Vmemitcodes.Reloc_const (Vmvalues.Const_uint i)
+    | M.Reloc_const (M.Const_univ_instance u) ->
+      Vmemitcodes.Reloc_const (Vmvalues.Const_univ_instance (List.assoc u ctx.insts))
     | M.Reloc_getglobal (_, kn) ->
       Vmemitcodes.Reloc_getglobal (List.nth ctx.consts (int_of_string (string_of_bytestring kn))) in
-  let fv = Array.of_list (List.map (fun i -> Vmbytecodes.FVrel (int_of_nat i)) cp.M.cp_fv) in
+  let fv = Array.of_list (List.map (function
+      | M.FVrel i -> Vmbytecodes.FVrel (int_of_nat i)
+      (* as [Vmbytegen.compile], which asserts that the instance is not a
+         free variable of the code *)
+      | M.FVuniv -> assert false) cp.M.cp_fv) in
   Vmemitcodes.of_words fv n iter slots (List.map reloc relocs)
 
 (* ------------------------------------------------------------------------ *)
 
-let compile env lam stock =
+let compile ~univs env lam stock =
   let model () =
-    let ctx = { env; inds = []; sorts = []; consts = []; vals = [] } in
-    model_compile ctx (to_model ctx lam) in
+    let ctx = { env; inds = []; sorts = []; levels = []; insts = []; consts = []; vals = [] } in
+    if (match univs with Some (_, ulen) -> ulen > 0 | None -> false)
+    && not (Int.Set.is_empty (Genlambda.free_rels lam)) then
+      raise (Outside "universe-polymorphic body with free variables");
+    model_compile ctx univs (to_model ctx lam) in
   match Lazy.force mode with
   | Stock -> incr n_stock; stock ()
   | Model ->

@@ -84,4 +84,4 @@ Extract Constant Cells.read => "Wobuf.read".
 Extract Constant Cells.to_array => "Wobuf.to_array".
 Extraction Inline Writer.ret Writer.bind Writer.push Writer.length Writer.read Writer.run.
 
-Extraction "vmc_compiler.ml" Bytegen.compile FastEmit.to_memory_one WriteEmit.to_memory_wo.
+Extraction "vmc_compiler.ml" Bytegen.compile Bytegen.compile_link_at FastEmit.to_memory_one WriteEmit.to_memory_wo.

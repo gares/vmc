@@ -166,6 +166,7 @@ Definition emit_instr_rev (i : instruction) (acc : list item) : list item :=
   | Kproj n => Zn n :: Word (op PROJ) :: acc
   | Kgetglobal kn => Slot (Reloc_getglobal kn) :: Word (op GETGLOBAL) :: acc
   | Kprim o kn => Slot (Reloc_getglobal kn) :: Word (op (opcode_of_prim_op o)) :: acc
+  | Ksubstinstance u => Slot (Reloc_const (Const_univ_instance u)) :: Word (op SUBSTINSTANCE) :: acc
   | Kstop => Word (op STOP) :: acc
   end.
 
@@ -310,6 +311,7 @@ Definition hash_reloc (r : reloc_info) : positive :=
     | Reloc_const (Const_ind ind) => hmix 6 (N.of_nat (inductive_ind ind))
     | Reloc_const (Const_val c) => hmix 7 (hash_sconst c)
     | Reloc_const (Const_uint i) => hmix 9 (hash_uint i)
+    | Reloc_const (Const_univ_instance u) => hmix 10 (N.of_nat #|u|)
     | Reloc_getglobal kn => hash_bytes 8 kn.2
     end%N.
 
@@ -683,6 +685,8 @@ Fixpoint emit1 (fuel : nat) (insns : bytecodes) (pos : Z) (ws : list Z)
           let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op GETGLOBAL) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
       | Kprim o kn =>
           let '(id, rt1) := rt_enter (Reloc_getglobal kn) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op (opcode_of_prim_op o)) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
+      | Ksubstinstance u =>
+          let '(id, rt1) := rt_enter (Reloc_const (Const_univ_instance u)) rt in emit1 fuel c (pos + 2) (Z.of_nat id :: (op SUBSTINSTANCE) :: ws) ds (ps) rt1 ((pos + 1) :: sl)
       | Kstop =>
           emit1 fuel c (pos + 1) ((op STOP) :: ws) ds (ps) rt (sl)
       end

@@ -45,7 +45,7 @@
                    arity 0 (GRAB -1); Rocq 9.3.0 and 9.3.1 (9.4's genlambda
                    eta-expands the bodies, PR #22661);
    - [SKIP]        a term is outside the fragment (primitive values,
-                   casts, universe polymorphism, a cofixpoint
+                   casts, universe-polymorphic inductive types, a cofixpoint
                    outside [Translate.cofix_eta_ok], ...), with the
                    reason;
    - [DISAGREE]    anything else: an unexplained difference. *)
@@ -67,7 +67,7 @@ let nat_of_int n = nat_of_int_acc M.O n
 type qctx = {
   vctx : Vmcdiff.ctx;                                  (* sorts, for [model_sort] *)
   mutable minds : (Names.MutInd.t * M.kername) list;   (* inductive blocks met *)
-  mutable qconsts : (Names.Constant.t * M.kername * M.term0 option) list;
+  mutable qconsts : (Names.Constant.t * M.kername * int * M.term0 option) list;
     (* constants met, oldest first: a body names only older constants *)
   mutable qprims : (M.kername * M.prim_op) list;
     (* the primitive operations among them ([Primitive op] bodies) *)
@@ -108,26 +108,28 @@ let model_env q : M.PCUICEnvironment.global_env_ext =
           List.map nat_of_int (Array.to_list p.Declarations.mind_consnrealargs))
           mib.Declarations.mind_packets) in
       ((kn, nat_of_int mib.Declarations.mind_nparams), bodies)) q.minds)
-    (List.rev_map (fun (_, kn, b) -> (kn, b)) q.qconsts)
+    (List.rev_map (fun (_, kn, nu, b) -> ((kn, nat_of_int nu), b)) q.qconsts)
 
-(* A constant is named by its kernel name; its body (if transparent and
-   monomorphic) is quoted when the constant is first met, so that the
-   constants it names come before it. A primitive operation
+(* A constant is named by its kernel name; its body (if transparent) is
+   quoted when the constant is first met, so that the constants it names
+   come before it, with the number of its universe variables (the levels
+   [Var i] of the body are quoted to [lvar i]). A primitive operation
    ([Primitive op], one of the 30 of [PrimOps.prim_op]) is quoted as
    TemplateRocq quotes it, an axiom (no body), and entered in the table of
-   primitive operations ([prim_table]). Polymorphic and symbol constants,
-   and the other primitive operations, are outside the model. *)
+   primitive operations ([prim_table]). Constants polymorphic in sort
+   qualities, symbols and the other primitive operations are outside the
+   model. *)
 let cofix_rarg (ty : Constr.t) : int =
   Context.Rel.nhyps (fst (Term.decompose_prod_decls ty))
 
 let rec register_const q (c : Names.Constant.t) : M.kername =
-  match List.find_opt (fun (c', _, _) -> Names.Constant.CanOrd.equal c c') q.qconsts with
-  | Some (_, kn, _) -> kn
+  match List.find_opt (fun (c', _, _, _) -> Names.Constant.CanOrd.equal c c') q.qconsts with
+  | Some (_, kn, _, _) -> kn
   | None ->
     let cb = Environ.lookup_constant c q.vctx.env in
     let open Declarations in
-    if Declareops.constant_is_polymorphic cb then
-      raise (Outside "universe-polymorphic constant");
+    let qlen, nu = UVars.AbstractContext.size (Declareops.constant_polymorphic_context cb) in
+    if qlen <> 0 then raise (Outside "constant polymorphic in sort qualities");
     let body = match cb.const_body with
       | Def b -> Some (quote q b)
       | Undef _ | OpaqueDef _ -> None
@@ -138,7 +140,7 @@ let rec register_const q (c : Names.Constant.t) : M.kername =
         None
       | Symbol _ -> raise (Outside "symbol") in
     let kn = (M.MPfile [], bytestring (constant_string c)) in
-    q.qconsts <- q.qconsts @ [c, kn, body];
+    q.qconsts <- q.qconsts @ [c, kn, nu, body];
     kn
 
 and quote q (c : Constr.t) : M.term0 =
@@ -164,8 +166,10 @@ and quote q (c : Constr.t) : M.term0 =
   | LetIn (_, d, t, b) -> M.TLetIn (anon, quote q d, quote q t, quote q b)
   | Cast _ -> raise (Outside "cast")
   | Const (c, u) ->
-    if not (UVars.Instance.is_empty u) then raise (Outside "constant with a universe instance");
-    M.TConst (register_const q c, [])
+    let kn = register_const q c in
+    (* PCUIC's instances are universes: each level [l] is quoted as the
+       universe [{(l, 0)}] ([Instance.of_level_instance]) *)
+    M.TConst (kn, List.map (fun l -> [l, M.O]) (model_instance q.vctx u))
   | Var _ -> raise (Outside "section variable")
   | Evar _ | Meta _ -> raise (Outside "existential variable")
   | Proj (p, _, c) ->
@@ -260,7 +264,7 @@ let model_side pb q t1 t2 : answer * M.lambda * M.lambda =
     | None -> raise (Outside "vm_lambda_of_term rejects it (Translate.v)") in
   let l1 = lam p1 and l2 = lam p2 in
   (* sorts: back to the Rocq sorts they quote, compared as [Vconv] does *)
-  let rocq_sort s = fst (List.find (fun (_, s') -> s' = s) q.vctx.sorts) in
+  let rocq_sort s = Vmcdiff.rocq_sort q.vctx s in
   let univs = Environ.universes q.vctx.env in
   let sort_cmpb pb' s1 s2 =
     match fst (Conversion.sort_cmp_universes (rocq_pb pb') (rocq_sort s1) (rocq_sort s2)
@@ -336,7 +340,7 @@ type verdict =
 let results : (Conversion.conv_pb * string * verdict) list ref = ref []
 
 let check pb name env sigma t1 t2 =
-  let q = { vctx = { env; inds = []; sorts = []; consts = [] }; minds = []; qconsts = [];
+  let q = { vctx = { env; inds = []; sorts = []; consts = []; levels = [] }; minds = []; qconsts = [];
             qprims = [] } in
   let details = ref Pp.(mt ()) in
   let verdict =

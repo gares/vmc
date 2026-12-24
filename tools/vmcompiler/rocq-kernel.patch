@@ -11,7 +11,7 @@ diff -ru a/kernel/vmbytegen.ml b/kernel/vmbytegen.ml
      let cenv, init_code, fun_code =
        if uclosed then
          let cenv = empty_comp_env () in
-@@ -964,8 +967,12 @@
+@@ -964,8 +967,13 @@
      let fv = List.rev_map map_fv (!(cenv.in_env).fv_rev) in
      dump_bytecodes init_code fun_code fv;
      let res = init_code @ fun_code in
@@ -19,9 +19,10 @@ diff -ru a/kernel/vmbytegen.ml b/kernel/vmbytegen.ml
 -    mask, code, patch
 +    to_memory (Array.of_list fv) res
 +  in
-+  (* VMC: the extracted compiler compiles the terms without universe
-+     parameters (the model has none) *)
-+  let code, patch = if uclosed then Vmcglue.compile env lam stock else stock () in
++  (* VMC: the extracted compiler of VMC, in the universe mode of the term,
++     with Rocq's compiler as the fallback *)
++  let univs = match uinstance with Global -> None | Bound s -> Some s in
++  let code, patch = Vmcglue.compile ~univs env lam stock in
 +  mask, code, patch
  
  let warn_compile_error =

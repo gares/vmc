@@ -1020,6 +1020,29 @@ Section code.
     )%E
   |}.
 
+  (* Definition of function [step_SUBSTINSTANCE]. *)
+  Definition impl_step_SUBSTINSTANCE (global_rocq_subst_instance_vm : loc): function := {|
+    f_args := [
+      ("s", void*)
+    ];
+    f_local_vars := [
+      ("tosubst", it_layout i64)
+    ];
+    f_init := "#0";
+    f_code := (
+      <[ "#0" :=
+        "tosubst" <-{ IntOp i64 }
+          use{IntOp i64} ((UnOp (CastOp $ PtrOp) (IntOp i64) (use{IntOp i64} ((!{PtrOp} ("s")) at{struct_vm_state} "global_data"))) at_offset{it_layout i64, PtrOp, IntOp i32} (use{IntOp i32} (!{PtrOp} ((!{PtrOp} ("s")) at{struct_vm_state} "pc")))) ;
+        (!{PtrOp} ("s")) at{struct_vm_state} "pc" <-{ PtrOp }
+          (use{PtrOp} ((!{PtrOp} ("s")) at{struct_vm_state} "pc")) at_offset{it_layout i32, PtrOp, IntOp i32} (i2v 1 i32) ;
+        (!{PtrOp} ("s")) at{struct_vm_state} "accu" <-{ IntOp i64 }
+          Call (global_rocq_subst_instance_vm) [@{expr} use{PtrOp} ("s") ;
+          use{IntOp i64} ("tosubst") ] ;
+        Return (VOID)
+      ]> $∅
+    )%E
+  |}.
+
   (* Definition of function [step_PUSHGETGLOBAL]. *)
   Definition impl_step_PUSHGETGLOBAL : function := {|
     f_args := [

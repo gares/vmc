@@ -14,31 +14,34 @@
     [compile_constant_body]:
     - an axiom ([cst_body = None], also MetaRocq's opaque constants) is
       [BCconstant];
-    - a body that is a constant with the empty universe instance (the
-      monomorphic case of [is_univ_copy]) is an alias [BCalias] of that
+    - a body that is a constant with the identity universe instance of
+      the constant's own universe context ([is_univ_copy]; the empty
+      instance for a monomorphic constant) is an alias [BCalias] of that
       constant, after its own alias ([get_alias]), unless that constant is
       a primitive operation (vmbytegen.ml:998: then the body is compiled,
       as below, to the eta-expanded operation);
-    - any other body is [BCdefined]: the mask of its used parameters
-      ([body_mask]) and the code [vm_lambda_of_term] gives for it, i.e.
-      the lambda term [Vmbytegen.compile] compiles
-      ([Vmlambda.lambda_of_constr], with [Genlambda.optimize]).
+    - any other body of a constant with [nu > 0] universe variables is
+      [BCdefined_poly nu]: the mask of its used parameters ([body_mask])
+      and the code [vm_lambda_of_term] gives for it (vmbytegen.ml compiles
+      it in the [Bound] mode, as a closure that takes the instance first);
+    - any other body is [BCdefined]: the mask and the code
+      [vm_lambda_of_term] gives for it, i.e. the lambda term
+      [Vmbytegen.compile] compiles ([Vmlambda.lambda_of_constr], with
+      [Genlambda.optimize]).
 
     Deviations (on purpose):
     - a body outside the fragment of [vm_lambda_of_term] is [BCconstant],
       as the kernel's [BCuncompiled] (which the linker treats as
       [BCconstant]): the kernel would compile it, the model cannot;
-    - universe-polymorphic constants are [BCconstant] (the universe
-      instance is an extra argument of their code, [Ksubstinstance], not
-      modelled), and so is a monomorphic constant whose body has a
-      universe variable ([closedu 0 b] fails; never the case in a
-      well-formed environment): the unfolding of [tConst kn []] in PCUIC
-      is [subst_instance [] b], which is [b] for such bodies;
+    - a body of a constant without universe variables that has one
+      ([closedu 0 b] fails; never the case in a well-formed environment)
+      is [BCconstant]: the unfolding of [tConst kn []] in PCUIC is
+      [subst_instance [] b], which is [b] for the other bodies;
     - the translation reads inductive types in the whole environment
       (the kernel: in the environment of the declaration); in a
       well-formed environment the names are fresh and both agree. *)
 
-From Stdlib Require Import List PeanoNat.
+From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes Environment.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICReflect.
@@ -55,81 +58,121 @@ Import ListNotations.
 Section CTable.
 Context `{PT : prim_table}.
 
-(** The constant a body is an alias of: the body is the constant with the
-    empty universe instance ([is_univ_copy] for a monomorphic constant). *)
-Definition alias_target (b : term) : option kername :=
+(** The constant a body is an alias of ([is_univ_copy]): the body is the
+    constant with the identity instance of the universe context [univs]
+    of the constant it defines ([abstract_instance univs], [lvar i] at
+    position [i]; the empty instance for a monomorphic constant). *)
+Definition alias_target (univs : universes_decl) (b : term) : option kername :=
   match b with
-  | tConst kn [] => Some kn
+  | tConst kn u =>
+    if ReflectEq.eqb u (Instance.of_level_instance (abstract_instance univs)) then Some kn
+    else None
   | _ => None
   end.
 
-Lemma alias_target_spec b kn : alias_target b = Some kn -> b = tConst kn [].
-Proof. by case: b => // k [|? ?] // [<-]. Qed.
+Lemma alias_target_spec univs b kn : alias_target univs b = Some kn ->
+  b = tConst kn (Instance.of_level_instance (abstract_instance univs)).
+Proof. by case: b => // k u /=; case: eqb_spec => // -> [<-]. Qed.
 
 (** The compilation of a body that is not an alias ([compile] in
-    [Vmbytegen.compile_constant_body]). *)
-Definition compile_body (Σ : global_env) (CT : ctable) (body : term) : body_code :=
-  if closedu 0 body then
+    [Vmbytegen.compile_constant_body]). With a universe context of [nu > 0]
+    variables (the [Bound] mode of vmbytegen.ml:928-935), the code is
+    [BCdefined_poly nu]: it takes the instance as an extra first argument.
+    Otherwise the body is compiled as a closed term. *)
+Definition compile_body (Σ : global_env) (CT : ctable) (univs : universes_decl) (body : term)
+    : body_code :=
+  match #|abstract_instance univs| with
+  | 0 =>
+    if closedu 0 body then
+      match vm_lambda_of_term Σ CT body with
+      | Some lb => BCdefined (body_mask lb) lb
+      | None => BCconstant
+      end
+    else BCconstant
+  | S _ as nu =>
     match vm_lambda_of_term Σ CT body with
-    | Some lb => BCdefined (body_mask lb) lb
+    | Some lb => BCdefined_poly nu (body_mask lb) lb
     | None => BCconstant
     end
-  else BCconstant.
+  end.
 
 (** [Vmbytegen.compile_constant_body] on a constant of [Σ], given the
     table [CT] of the constants declared before it. As
-    vmbytegen.ml:991-1000, a body that is a constant is an alias of that
-    constant after its own alias, unless that target is a primitive
-    operation ([pt_op], the [Primitive _] body of vmbytegen.ml:998): then
-    the body is compiled, to the eta-expansion of the operation
-    ([Translate.lambda_of_prim] with no argument). *)
+    vmbytegen.ml:991-1009, a body that is a constant with the identity
+    instance ([alias_target]) is an alias of that constant after its own
+    alias, unless that target is a primitive operation ([pt_op], the
+    [Primitive _] body of vmbytegen.ml:998): then the body is compiled, to
+    the eta-expansion of the operation ([Translate.lambda_of_prim] with no
+    argument). *)
 Definition compile_constant_body (Σ : global_env) (CT : ctable) (cb : constant_body)
     : body_code :=
-  match cst_universes cb, cst_body cb with
-  | Monomorphic_ctx, Some body =>
-    match alias_target body with
+  match cst_body cb with
+  | Some body =>
+    match alias_target (cst_universes cb) body with
     | Some kn' =>
       let kn := match CT kn' with Some (BCalias k) => k | _ => kn' end in
       match pt_op kn with
       | None => BCalias kn
-      | Some _ => compile_body Σ CT body
+      | Some _ => compile_body Σ CT (cst_universes cb) body
       end
-    | None => compile_body Σ CT body
+    | None => compile_body Σ CT (cst_universes cb) body
     end
-  | _, _ => BCconstant
+  | None => BCconstant
   end.
 
-Lemma compile_body_not_alias Σ CT body k : compile_body Σ CT body <> BCalias k.
-Proof. by rw /compile_body; case: closedu => //; case: vm_lambda_of_term. Qed.
+Lemma compile_body_not_alias Σ CT univs body k : compile_body Σ CT univs body <> BCalias k.
+Proof.
+by rw /compile_body; case: #|_| => [|?]; [case: closedu => //|]; case: vm_lambda_of_term.
+Qed.
 
-(** An alias comes from a body that is a constant. *)
+(** An alias comes from a body that is a constant with the identity
+    instance. *)
 Lemma compile_constant_body_alias Σ CT cb k :
   compile_constant_body Σ CT cb = BCalias k ->
-  exists k1, cst_body cb = Some (tConst k1 []) /\
+  exists k1, cst_body cb = Some (tConst k1 (Instance.of_level_instance (abstract_instance (cst_universes cb)))) /\
     k = match CT k1 with Some (BCalias k') => k' | _ => k1 end.
 Proof.
-rw /compile_constant_body; case: (cst_universes cb) => [|?]; last by [].
-case: (cst_body cb) => [b|]; last by [].
-case Ea: (alias_target b) => [k1|]; last by move/compile_body_not_alias.
+rw /compile_constant_body; case: (cst_body cb) => [b|]; last by [].
+case Ea: (alias_target _ b) => [k1|]; last by move/compile_body_not_alias.
 case: pt_op => [?|]; first by move/compile_body_not_alias.
-by move=> [<-]; exists k1; rw (alias_target_spec _ _ Ea).
+by move=> [<-]; exists k1; rw (alias_target_spec _ _ _ Ea).
+Qed.
+
+Lemma compile_constant_body_cases Σ CT cb bc :
+  compile_constant_body Σ CT cb = bc ->
+  (exists k, bc = BCalias k) \/ bc = BCconstant \/
+  exists b, cst_body cb = Some b /\ compile_body Σ CT (cst_universes cb) b = bc.
+Proof.
+rw /compile_constant_body; case: (cst_body cb) => [b|]; last by right; left.
+case: (alias_target _ b) => [k1|]; last by right; right; exists b.
+by case: pt_op => [?|] <-; [right; right; exists b|left; eexists].
 Qed.
 
 (** A defined constant comes from a closed body that the translation
-    accepts. *)
+    accepts, in an empty universe context. *)
 Lemma compile_constant_body_defined Σ CT cb m lb :
   compile_constant_body Σ CT cb = BCdefined m lb ->
-  exists b, cst_universes cb = Monomorphic_ctx /\ cst_body cb = Some b /\
+  exists b, #|abstract_instance (cst_universes cb)| = 0 /\ cst_body cb = Some b /\
     closedu 0 b /\ vm_lambda_of_term Σ CT b = Some lb /\ m = body_mask lb.
 Proof.
-have Hc : forall b, compile_body Σ CT b = BCdefined m lb ->
-    closedu 0 b /\ vm_lambda_of_term Σ CT b = Some lb /\ m = body_mask lb.
-  move=> b; rw /compile_body; case: closedu => //.
-  by case: vm_lambda_of_term => [lb'|] // [<- <-].
-rw /compile_constant_body; case: (cst_universes cb) => [|?]; last by [].
-case: (cst_body cb) => [b|]; last by [].
-case: (alias_target b) => [k1|]; last by move/Hc => H; exists b.
-by case: pt_op => [?|] // /Hc H; exists b.
+move/compile_constant_body_cases => [[k //]|[//|[b [Eb]]]].
+rw /compile_body; case: #|_| => [|nu]; last by case: vm_lambda_of_term.
+case Ec: closedu => //; case Ev: vm_lambda_of_term => [lb'|] // [<- <-].
+by exists b.
+Qed.
+
+(** A universe-polymorphic constant comes from a body that the translation
+    accepts, in a universe context of [nu > 0] variables. *)
+Lemma compile_constant_body_poly Σ CT cb nu m lb :
+  compile_constant_body Σ CT cb = BCdefined_poly nu m lb ->
+  exists b, #|abstract_instance (cst_universes cb)| = nu /\ 0 < nu /\ cst_body cb = Some b /\
+    vm_lambda_of_term Σ CT b = Some lb /\ m = body_mask lb.
+Proof.
+move/compile_constant_body_cases => [[k //]|[//|[b [Eb]]]].
+rw /compile_body; case E: #|_| => [|nu'].
+  by case: closedu => //; case: vm_lambda_of_term.
+case Ev: vm_lambda_of_term => [lb'|] // [<- <- <-].
+by exists b; do 2 split => //; lia.
 Qed.
 
 (** The table of the declarations [decls] (newest first), translated in
@@ -151,8 +194,9 @@ Definition ccode (Σ : global_env) : ctable := ccode_decls Σ (declarations Σ).
 
 (** ** Constants that evaluate
 
-    L1 evaluates [Lconst kn] only when [kn] is defined ([BCdefined]) or an
-    accumulator ([BCconstant]) in the table [G]: an alias or a missing
+    L1 evaluates [Lconst kn u] only when [kn] is defined ([BCdefined],
+    [BCdefined_poly], with an instance of its size) or an accumulator
+    ([BCconstant]) in the table [G]: an alias or a missing
     constant is stuck ([SimBack.w_const]). The translation names only such
     constants ([get_alias]); [consts_ok G l] says the code [l] does
     ([CtableSound.vm_lambda_consts], [CtableSound.ccode_consts]). The
@@ -160,14 +204,17 @@ Definition ccode (Σ : global_env) : ctable := ccode_decls Σ (declarations Σ).
     accumulator ([BCconstant], [prim_const_ok]): the fallback of the
     operation applies it ([Eval.eval_prim_accu]). *)
 Definition const_ok (G : ctable) (kn : kername) : bool :=
-  match G kn with Some (BCdefined _ _) | Some BCconstant => true | _ => false end.
+  match G kn with
+  | Some (BCdefined _ _) | Some (BCdefined_poly _ _ _) | Some BCconstant => true
+  | _ => false
+  end.
 
 Definition prim_const_ok (G : ctable) (kn : kername) : bool :=
   match G kn with Some BCconstant => true | _ => false end.
 
 Fixpoint consts_ok (G : ctable) (l : lambda) : bool :=
   match l with
-  | Lrel _ | Lint _ | Lsort _ | Lind _ | Lval _ | Luint _ => true
+  | Lrel _ | Lint _ | Lsort _ | Lind _ _ | Lval _ | Luint _ => true
   | Llam _ b => consts_ok G b
   | Lapp f args => consts_ok G f && forallb (consts_ok G) args
   | Lmakeblock _ args => forallb (consts_ok G) args
@@ -181,9 +228,18 @@ Fixpoint consts_ok (G : ctable) (l : lambda) : bool :=
   | Lproj _ c => consts_ok G c
   | Lcofix _ defs =>
     forallb (fun '(ty, bd) => consts_ok G ty && consts_ok G bd) defs
-  | Lconst kn => const_ok G kn
+  | Lconst kn _ => const_ok G kn
   | Lprim kn _ args => prim_const_ok G kn && forallb (consts_ok G) args
   end.
+
+(** The compiled bodies of a table name only constants of the table that
+    evaluate. *)
+Definition consts_bodies (G : ctable) : Prop :=
+  (forall kn m b, G kn = Some (BCdefined m b) -> consts_ok G b) /\
+  (forall kn nu m b, G kn = Some (BCdefined_poly nu m b) -> consts_ok G b).
+
+Lemma consts_ok_mkLlam G ids b : consts_ok G (mkLlam ids b) = consts_ok G b.
+Proof. by case: ids => // ? ?; case: b. Qed.
 
 (** The functions of a block of fixpoints. *)
 Definition consts_defs (G : ctable) (defs : list lfixdef) : bool :=
@@ -201,6 +257,31 @@ Qed.
 
 Lemma ccode_mask Σ k m lb : ccode Σ k = Some (BCdefined m lb) -> m = body_mask lb.
 Proof. exact: ccode_decls_mask. Qed.
+
+(** A universe-polymorphic constant has a non-empty universe context. *)
+Lemma ccode_decls_poly Σ decls k nu m lb :
+  ccode_decls Σ decls k = Some (BCdefined_poly nu m lb) -> 0 < nu /\ m = body_mask lb.
+Proof.
+elim: decls => [|[kn [cb|mib]] decls IH] //=; case: (eqb k kn) => //.
+by move=> [/compile_constant_body_poly [b [_ [H [_ [_ ->]]]]]].
+Qed.
+
+Lemma ccode_poly_pos Σ k nu m lb : ccode Σ k = Some (BCdefined_poly nu m lb) -> 0 < nu.
+Proof. by move/ccode_decls_poly => []. Qed.
+
+(** The constant [kn] of the table [G] has a compiled body [lb] with the
+    mask [m], monomorphic or universe-polymorphic: genlambda erases the
+    arguments of both ([Genlambda.get_alias] returns the mask of any
+    [BCdefined] body). *)
+Definition masked_code (G : ctable) (kn : kername) (m : list bool) (lb : lambda) : Prop :=
+  G kn = Some (BCdefined m lb) \/ exists nu, G kn = Some (BCdefined_poly nu m lb).
+
+Lemma masked_code_sub (G G' : ctable) k m lb :
+  (forall k bc, G k = Some bc -> G' k = Some bc) -> masked_code G k m lb -> masked_code G' k m lb.
+Proof. by move=> H [E|[nu E]]; [left|right; exists nu]; apply: H. Qed.
+
+Lemma masked_code_mask Σ k m lb : masked_code (ccode Σ) k m lb -> m = body_mask lb.
+Proof. by case=> [/ccode_mask|[nu /ccode_decls_poly []]]. Qed.
 
 (** [Vmbytegen.skip_suffix] keeps the positions that are not [true]. *)
 Lemma nth_skip_suffix l i : nth i (skip_suffix l) true = nth i l true.

@@ -421,6 +421,19 @@ void step_GETGLOBAL(struct vm_state *s) {
         pc++;
 }
 
+void step_SUBSTINSTANCE(struct vm_state *s) {
+        value tosubst;
+        print_instr("SUBSTINSTANCE");
+        print_int(*pc);
+        /* ORIG: Setup_for_caml_call; */
+        /* ORIG: accu = rocq_subst_instance(accu, Field(rocq_global_data, *pc++)); */
+        tosubst = Field(rocq_global_data, *pc);
+        pc++;
+        accu = rocq_subst_instance_vm(s, tosubst);
+        /* ORIG: Restore_after_caml_call; */
+        /* ORIG: Handle_potential_exception(accu); */
+}
+
 void step_BRANCH(struct vm_state *s) {
         /* unconditional branching */
         print_instr("BRANCH");

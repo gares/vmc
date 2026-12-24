@@ -709,3 +709,21 @@ Proof. by vm_compute. Qed.
 Example offsetclosure_out_of_block :
   step [op OFFSETCLOSURE; 3; op STOP] [] (at_fix3 2) = None.
 Proof. by vm_compute. Qed.
+
+(** ** 14. SUBSTINSTANCE: [Var 1; g; Var 0] by the instance [a; b] is
+    [b; g; a]; a variable out of range is stuck. *)
+Definition lvl_a : value := glob_level (Vint 3) (Vforeign 10).
+Definition lvl_b : value := set_level (Vint 4).
+Definition lvl_g : value := glob_level (Vint 5) (Vforeign 12).
+Definition lvl_var (i : nat) : value := var_level (Vint 6) i.
+
+Example substinstance :
+  step [op SUBSTINSTANCE; 0; op STOP] [inst_block [lvl_var 1; lvl_g; lvl_var 0]]
+    (mkState (Cpos 0) [] (inst_block [lvl_a; lvl_b]) (Vint 0) 0 [])
+  = Some (Continue (mkState (Cpos 2) [] (inst_block [lvl_b; lvl_g; lvl_a]) (Vint 0) 0 [])).
+Proof. by vm_compute. Qed.
+
+Example substinstance_out_of_range :
+  step [op SUBSTINSTANCE; 0; op STOP] [inst_block [lvl_var 2]]
+    (mkState (Cpos 0) [] (inst_block [lvl_a; lvl_b]) (Vint 0) 0 []) = None.
+Proof. by vm_compute. Qed.

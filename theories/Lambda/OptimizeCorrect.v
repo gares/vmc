@@ -119,7 +119,7 @@ elim/lambda_ind_otr: l.
 - move=> f args IHf IHa s σ t Hs H; apply: otr_Lapp_inst H _ _ _ _.
   + by move=> T HT; apply: IHf.
   + by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
-  + by move=> kn ->.
+  + by move=> kn u ->.
   + by [].
 - by move=> tag s σ t _; apply: otr_Lint_inst.
 - move=> tag args IHa s σ t Hs H; apply: otr_Lmakeblock_inst H _.
@@ -133,7 +133,7 @@ elim/lambda_ind_otr: l.
   + by apply: (Forall_impl IHcs) => a Ha T HT; apply: Ha.
   + by apply: (Forall_impl IHbs) => a Ha T HT; apply: Ha HT; apply: csg_up.
 - by move=> so s σ t _; apply: otr_Lsort_inst.
-- by move=> ind s σ t _; apply: otr_Lind_inst.
+- by move=> ind u s σ t _; apply: otr_Lind_inst.
 - move=> d c IHd IHc IHb s σ t Hs H.
   apply: (otr_Lprod_inst _ _ _ _ _ _ (fun n => csubst (sliftn n s)) H).
   + by move=> T HT; apply: IHd.
@@ -156,7 +156,7 @@ elim/lambda_ind_otr: l.
   exists (csubst (sliftn #|ns| (sliftn #|defs| s)) x); split.
   + by rw E (op_mkLlam csubst csubst_Llam).
   + by apply: (Hb _ _ E) HT; do 2 apply: csg_up.
-- by move=> kn s σ t _; apply: otr_Lconst_inst.
+- by move=> kn u s σ t _; apply: otr_Lconst_inst.
 - by move=> i s σ t _; apply: otr_Luint_inst.
 - move=> kn op args IHa s σ t Hs H; apply: otr_Lprim_inst H _.
   by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
@@ -289,23 +289,23 @@ case: (Hm i a0 l0 Ea El) => [Ho|[Hk ->]]; last by right; rw Hg.
 by left; apply: H Ho; exact: nth_error_In El.
 Qed.
 
-Lemma otr_mask_intro kn kn' m lb As las :
-  sred Σ (tConst kn []) (tConst kn' []) -> ccode Σ kn' = Some (BCdefined m lb) -> As <> [] ->
-  margs Σ m As las -> otr Σ (mkApps (tConst kn []) As) (Lapp (Lconst kn') las).
+Lemma otr_mask_intro kn kn' u m lb As las :
+  sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) -> masked_code (ccode Σ) kn' m lb -> As <> [] ->
+  margs Σ m As las -> otr Σ (mkApps (tConst kn (Instance.of_level_instance u)) As) (Lapp (Lconst kn' u) las).
 Proof. by move=> Hs Ec Hne [Hl Hm]; apply: o_mask Hs Ec Hne Hl Hm. Qed.
 
 (** [simplify_app] on a constant: the default case. *)
 Definition simp (F : nat) (s : sub) (a : lambda) : lambda :=
   match F with 0 => csubst s a | S F => simplify F s a end.
 
-Lemma simplify_app_Lconst F sf kn args :
-  simplify_app F sf (Lconst kn) args = mkLapp (Lconst kn) (map (fun '(s, a) => simp F s a) args).
+Lemma simplify_app_Lconst F sf kn u args :
+  simplify_app F sf (Lconst kn u) args = mkLapp (Lconst kn u) (map (fun '(s, a) => simp F s a) args).
 Proof. by case: F => [|[|F]]. Qed.
 
 Lemma simp_Lint F s : simp F s (Lint 0) = Lint 0.
 Proof. by case: F => [|[|F]]. Qed.
 
-Lemma mkLapp_Lconst kn las : las <> [] -> mkLapp (Lconst kn) las = Lapp (Lconst kn) las.
+Lemma mkLapp_Lconst kn u las : las <> [] -> mkLapp (Lconst kn u) las = Lapp (Lconst kn u) las.
 Proof. by case: las. Qed.
 
 Section Step.
@@ -338,12 +338,12 @@ Lemma simplify_S_otr s σ t l :
   compat s σ -> otr Σ t l -> otr Σ (inst σ t) (simplify (S F) s l).
 Proof.
 case: IH => [IH1 [IH2 _]]; case: IHp => [IHp1 _].
-move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|c|init defs|p c|init defs|kn|i|kn op args] H /=.
+move=> Hs; case: l => [n|ns b|f args|tag|tag args|ci pt sc [cs bs]|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op args] H /=.
 - exact: otr_Lrel_inst H (Hs n).
 - apply: otr_mkLlam; apply: otr_Llam_inst H _ => T HT.
   by apply: IH1 HT; apply: compat_sliftn.
 - case/otr_Lapp_inv_gen: H => [[h [targs [Hr [Hne [Hh Ha]]]]]|
-    [kn [kn' [m [lb [targs [Hr [Ef [Hk [Ec [Hne Hm]]]]]]]]]]].
+    [kn [kn' [uc [m [lb [targs [Hr [Ef [Hk [Ec [Hne Hm]]]]]]]]]]]].
   + apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps.
     exact: IH2 _ _ _ _ _ _ Hs Hh (argrel_map _ _ _ _ Ha Hs).
   + subst f; apply: o_red (sred_inst _ σ _ _ Hr) _; rw inst_mkApps /= simplify_app_Lconst map_map.
@@ -397,17 +397,17 @@ have Hargs : Forall2 (otr Σ) As (map (fun '(s, a) => simplify F s a) args).
 have Hdef : forall f, otr Σ t f ->
     otr Σ (mkApps (inst σ t) As) (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
   by move=> f' Hf; apply: otr_mkLapp Hargs; apply: IH1 Hs Hf.
-case: f H => [n|ns b|f0 args0|tag|tag a0|ci pt sc brs|so|ind|d c|na d b|c|init defs|p c|init defs|kn|i|kn op a0] H /=;
+case: f H => [n|ns b|f0 args0|tag|tag a0|ci pt sc brs|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op a0] H /=;
   try exact: Hdef H.
 - have Hn : otr Σ (inst σ t) (sf n) := otr_Lrel_inst _ _ _ _ H (Hs n).
-  case E: (sf n) => [m|ns b|f' a'|tg|tg a'|ci pt sc brs|so|ind|d c|na d b|c|init defs|p c|init defs|kn|i|kn op a'];
+  case E: (sf n) => [m|ns b|f' a'|tg|tg a'|ci pt sc brs|so|ind uI|d c|na d b|c|init defs|p c|init defs|kn uC|i|kn op a'];
     rw E in Hn;
     try exact: otr_mkLapp Hn Hargs.
   have := IH3 sid ids (inst σ t) ns b args As compat_id (lstate_Llam _ _ _ Hn) HA.
   by rw subst_ids.
 - exact: IH3 Hs (lstate_Llam _ _ _ H) HA.
 - case/otr_Lapp_inv_gen: H => [[h [targs [Hr [Hne [Hh Ha]]]]]|
-    [kn [kn' [m [lb [targs [Hr [Ef [Hk [Ec [Hne Hm]]]]]]]]]]].
+    [kn [kn' [uc [m [lb [targs [Hr [Ef [Hk [Ec [Hne Hm]]]]]]]]]]]].
   + apply: o_red (sred_mkApps_f _ _ _ As (sred_inst _ σ _ _ Hr)) _.
     rw inst_mkApps -mkApps_app.
     exact: IH2 _ _ _ _ _ _ Hs Hh (Forall2_app (argrel_map _ _ _ _ Ha Hs) HA).
@@ -483,7 +483,7 @@ elim/lambda_ind_otr: l.
 - move=> f args IHf IHa s σ t Hs H; apply: otr_Lapp_inst H _ _ _ _.
   + by move=> T HT; apply: IHf.
   + by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
-  + by move=> kn ->.
+  + by move=> kn u ->.
   + by [].
 - by move=> tag s σ t _; apply: otr_Lint_inst.
 - move=> tag args IHa s σ t Hs H; apply: otr_Lmakeblock_inst H _.
@@ -497,7 +497,7 @@ elim/lambda_ind_otr: l.
   + by apply: (Forall_impl IHcs) => a Ha T HT; apply: Ha.
   + by apply: (Forall_impl IHbs) => a Ha T HT; apply: Ha HT; apply: compat_sliftn.
 - by move=> so s σ t _; apply: otr_Lsort_inst.
-- by move=> ind s σ t _; apply: otr_Lind_inst.
+- by move=> ind u s σ t _; apply: otr_Lind_inst.
 - move=> d c IHd IHc IHb s σ t Hs H.
   apply: (otr_Lprod_inst _ _ _ _ _ _ (fun n => remove_let (sliftn n s)) H).
   + by move=> T HT; apply: IHd.
@@ -523,7 +523,7 @@ elim/lambda_ind_otr: l.
   exists (remove_let (sliftn #|ns| (sliftn #|defs| s)) x); split.
   + by rw E (op_mkLlam remove_let remove_let_Llam).
   + by apply: (Hb _ _ E) HT; do 2 apply: compat_sliftn.
-- by move=> kn s σ t _; apply: otr_Lconst_inst.
+- by move=> kn u s σ t _; apply: otr_Lconst_inst.
 - by move=> i s σ t _; apply: otr_Luint_inst.
 - move=> kn op args IHa s σ t Hs H; apply: otr_Lprim_inst H _.
   by apply: (Forall_impl IHa) => a Ha T HT; apply: Ha.
@@ -556,7 +556,7 @@ elim/lambda_ind_otr: l.
 - move=> ns b IH t Ht /=; have [Hn H] := otr_Llam_inv _ _ _ _ Ht.
   by apply: o_lam Hn (otr_Llam_like _ _ _ _ Ht) _; apply: IH.
 - move=> f args IHf IHa t /otr_Lapp_inv_gen [[h [targs [Hr [Hne [Hh Ha]]]]]|
-    [kn [kn' [m [lb [targs [Hr [Ef [Hk [Ec [Hne Hm]]]]]]]]]]] /=.
+    [kn [kn' [uc [m [lb [targs [Hr [Ef [Hk [Ec [Hne Hm]]]]]]]]]]]] /=.
   + apply: o_red Hr _; apply: o_app Hne (IHf _ Hh) _.
     rw -(map_id targs); apply: Forall2_map_Forall Ha _.
     by apply: (Forall_impl IHa) => a Ha' T HT; apply: Ha'.
@@ -627,16 +627,19 @@ Qed.
 End Passes.
 
 (** The table of compiled bodies used by the translation: its aliases
-    unfold to the constant they name ([alias_ok]). [no_masks]: no compiled
+    unfold to the constant they name, with any instance of the size of
+    the universe context of the alias, which is also the size of the
+    universe context of the constant named ([alias_ok]). [no_masks]: no compiled
     body has an unused parameter (the translation never erases an
     argument); it is a special case of [Denote.masks_ok], no longer a
     hypothesis of the theorems: the erasure is code ([o_mask]) and its
     evaluation is sound ([Denote.eval_sound_wt]). *)
 Definition alias_ok (Σ : global_env) (CT : ctable) : Prop :=
-  forall k k', CT k = Some (BCalias k') -> sred Σ (tConst k []) (tConst k' []).
+  forall k k', CT k = Some (BCalias k') -> forall u, const_inst_size Σ k = Some #|u| ->
+    sred Σ (tConst k u) (tConst k' u) /\ const_inst_size Σ k' = Some #|u|.
 
 Definition no_masks (CT : ctable) : Prop :=
-  forall k m lb, CT k = Some (BCdefined m lb) -> m = [].
+  forall k m lb, masked_code CT k m lb -> m = [].
 
 Lemma mask_args_nil largs : mask_args [] largs = largs.
 Proof.
@@ -651,18 +654,22 @@ Section Lot.
     compiled bodies it has ([Hsub]): [ccode Σ] itself, or the table of the
     older constants of [Σ] (CtableSound.v). *)
 Context (Σ : global_env) (CT : ctable) (Halias : alias_ok Σ CT)
-  (Hsub : forall k m lb, CT k = Some (BCdefined m lb) -> ccode Σ k = Some (BCdefined m lb)).
+  (Hsub : forall k m lb, masked_code CT k m lb -> masked_code (ccode Σ) k m lb).
 
-Lemma get_alias_sred fuel kn kn' m :
-  get_alias CT fuel kn = Some (kn', m) -> sred Σ (tConst kn []) (tConst kn' []) /\
-    (m = [] \/ exists lb, ccode Σ kn' = Some (BCdefined m lb)).
+Lemma get_alias_sred fuel kn kn' m u :
+  get_alias CT fuel kn = Some (kn', m) -> const_inst_size Σ kn = Some #|u| ->
+  sred Σ (tConst kn u) (tConst kn' u) /\
+    (m = [] \/ exists lb, masked_code (ccode Σ) kn' m lb).
 Proof.
-elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k|]|] //.
-- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub E].
+elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k||nu m0 lb]|] // + Hn.
+- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub; left].
 - by move=> [<- <-]; split; [apply: sred_refl | left].
-- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub E].
-- by move=> /IH [H Hm]; split => //; apply: sred_trans (Halias _ _ E) H.
+- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub; right; exists nu].
+- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub; left].
+- have [Hs Hk] := Halias _ _ E u Hn.
+  by move=> /IH /(_ Hk) [H Hm]; split => //; apply: sred_trans Hs H.
 - by move=> [<- <-]; split; [apply: sred_refl | left].
+- by move=> [<- <-]; split; [apply: sred_refl | right; exists lb; apply: Hsub; right; exists nu].
 Qed.
 
 Local Abbreviation lambda_of_term := (fun Σ => lambda_of_term Σ CT).
@@ -755,7 +762,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     have : size (bbody br) <= branch_size size br by rw /branch_size; lia.
     by rw /=; lia.
 - by move=> s _ _; apply: o_sort.
-- by move=> ind _ _; apply: o_ind.
+- by move=> ind _ _; apply: (@o_ind _ _ _ []).
 - move=> na A B ld lc EA EB IHs _; apply: o_prod => //.
   + by apply: IHs EA; rw /=; lia.
   + exact: ll_zero.
@@ -808,9 +815,11 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     * apply: o_prim Hop _ (Forall2_firstn _ _ _ _ Hargs).
       by rw length_firstn; lia.
     * exact: Forall2_skipn Hargs.
-- move=> kn args kn' mask las _ Ea Eargs IHs IHargs.
-  have [Hs Hm] := get_alias_sred _ _ _ _ Ea.
-  have Hc : otr Σ (tConst kn []) (Lconst kn') by apply: o_red Hs (o_const _ _).
+- move=> kn lu args kn' mask las _ En Ea Eargs IHs IHargs.
+  have [Hs Hm] := get_alias_sred _ _ _ _ (Instance.of_level_instance lu) Ea
+    ltac:(by rw /Instance.of_level_instance length_map).
+  have Hc : otr Σ (tConst kn (Instance.of_level_instance lu)) (Lconst kn' lu)
+    by apply: o_red Hs (o_const _ _ lu).
   case: Hm => [Em|[lb Ec]].
   + subst mask; move: Eargs; rw mask_args_nil => /opt_list_map_Forall2 Eargs.
     case: las Eargs => [|la las] Eargs.
@@ -824,7 +833,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
     case: las Hlen HF Eargs => [|la las] Hlen HF Eargs.
     * by case: (args) Hlen => // _; exact: Hc.
     * have Hne : args <> [] by case: (args) Hlen.
-      apply: (otr_mask_intro Σ _ _ _ _ _ _ Hs Ec Hne); split => // i a l Ha Hl.
+      apply: (otr_mask_intro Σ _ _ lu _ _ _ _ Hs Ec Hne); split => // i a l Ha Hl.
       have [x [Hx Ex]] := Forall2_nth_error_Some_r _ _ _ _ _ _ _ Hl HF.
       move: Hx; rw /mask_args nth_error_mapi nth_error_map Ha /= => -[Hx]; rw -Hx in Ex.
       case: (mask_keep mask i) Ex => Ex; [left|by right; split => //; case: Ex].

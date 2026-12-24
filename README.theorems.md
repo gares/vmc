@@ -395,6 +395,8 @@ compilation) and on the emitted code (after).
 | a block of fixpoints has fewer than `2^31` functions | `wf_lam` (`Lfix`) | CLOSUREREC, `out_int`, `vmemitcodes.ml:493` (silent truncation) |
 | a projection index is below `2^31` | `wf_lam` (`Lproj`) | PROJ, `out_int`, `vmemitcodes.ml:541` (silent truncation) |
 | a primitive operation has exactly its arity | `wf_lam` (`Lprim`) | by construction, `genlambda.ml:577` (`lambda_of_prim`) |
+| in the program and the bodies of monomorphic constants, the instances of constants are closed (global levels and `Set`, no universe variable: the code loads them as structured constants) and the sorts have no universe variable; in the body of a universe-polymorphic constant with `nu` variables, the universe variables of sorts and of the instances of constants are below `nu`; no inductive type has an instance (universe-polymorphic inductive types are outside the fragment) | `wf_lamM md` (`Lsort`, `Lind`, `Lconst`): `wf_lam` in `Global` mode, `wf_lamM (Bound nu)` for the body of a polymorphic constant under its leading abstractions (`SimCompile.link_ok`) | none: a restriction of the proofs, not a bound of Rocq |
+| a polymorphic constant has between 1 and `2^62` universe variables (its instance is an OCaml array; a constant with none is compiled as a monomorphic one) | `SimCompile.link_ok`, in `Link.link_check` | the length of an OCaml array, `Sys.max_array_length`; `vmbytegen.ml:944-956` |
 | the branches of a match are in the shape of the compiler | `StaticSyn.wf_branches`, `kok` (SWITCH sizes) | by construction (`vmbytegen.ml`); the SWITCH assertion, `vmemitcodes.ml:523-526` |
 | every word of the emitted code is a 32-bit integer (every `out_int` operand fits: GRAB, GRABREC, MAKEBLOCK, APPLY, ...; the operand of the MAKEACCU of a function slot) | `Slice.prog_int32` (`side_ok`) | `out_int`, `vmemitcodes.ml:322-323`; `rocq_fix_code.c:75` (silent truncation) |
 | every word of the emitted code is below `2^29` in absolute value (the C's `int` arithmetic on operands: numbers of free variables, arguments, stack slots, label offsets, SWITCH sizes) | `Boundary.prog_small` | none: the C's `int` sums of operands would overflow (`rocq_interp.c`) |
@@ -496,7 +498,7 @@ its proof does not answer: can they all hold for a real program, and do they
 describe what Rocq really does?
 
 **They can all hold.** Hypotheses that no program satisfies would make the
-theorem empty. Four tests apply the theorem to programs quoted by MetaRocq.
+theorem empty. Five tests apply the theorem to programs quoted by MetaRocq.
 Three of them, in [Test/TopApplicable.v](theories/Test/TopApplicable.v),
 apply `vm_conv_sound_same_type` to closed terms, for conversion:
 
@@ -525,14 +527,31 @@ two variables `P : nat -> Set` and `n : nat`:
   levels. The types are not convertible (`types_not_conv`), because of the
   sorts: the test for conversion answers no.
 
+The last, in [Test/UnivApplicable.v](theories/Test/UnivApplicable.v),
+applies both theorems to a program with universe-polymorphic constants over
+`nat`, used at the closed instances of two global levels `w`, `w'` and of
+`Set`:
+
+- `Univ.val_sound`: `twice@{w} nat S (swap@{Set w} nat S (pid@{Set} nat O))`
+  against `4`. The body of `swap` calls `twice` and `pid` at its own second
+  universe variable, and runs `SUBSTINSTANCE` for them;
+- `Univ.A_sound`, `Univ.T_sound`: the axiom `pA@{w}` against itself, and
+  `pT@{w}`, whose value is the sort `Type@{u}` of the body of `pT` at the
+  instance `w`, against `Type@{w}`. The test compares the instances of
+  polymorphic constants (`ConvL3Run.conv3_run_inst`) and answers no for
+  `pA@{w}` against `pA@{Set}` and `pA@{w'}`. The decoder reads the global
+  levels listed in `us` (`VmCheck.genv`, `VmCheck.dec`): two levels that it
+  does not list have the same word, and the test is then stuck on `pA@{w}`
+  against `pA@{w'}` (`Univ.NoLevels`).
+
 | Hypothesis | In all tests |
 |---|---|
 | Translation to lambda code and its side conditions (`vr_trans`, `vr_wf`) | computed |
 | The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks. In `types_sound` the machine environment holds the two variables (`VmCheck.fv_env`) |
 | The slot of each constant holds the value of its body (`vr_side`) | computed by a loader, then accepted by a proved checker ([Compile/Link.v](theories/Compile/Link.v)) |
 | The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
-| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, [Refine/Exec.v](theories/Refine/Exec.v)) |
-| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
+| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, `Univ`, [Refine/Exec.v](theories/Refine/Exec.v)) |
+| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, `Univ`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
 | `masks_ok`, `ctors_bounded`, `mono_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
 | `prim_consts_wf Σ`, `prim_table_wf Σ` | computed on the environments as MetaRocq quotes them: they register the primitive types but do not declare them (`VmCheck.prims_undeclared_ok`); the table `no_prims` has no operation (`PrimRed.no_prims_wf`) |
 | Both terms, or both types, are well typed | follows from `wf Σ` |
@@ -544,11 +563,12 @@ compared with Rocq's own on test terms
 ([How the trusted parts are tested](#how-the-trusted-parts-are-tested)). For
 the C code, RefinedC proves that if the interpreter is called in a state that
 satisfies its precondition and returns, the run that `vr_run` and `vr_final`
-assume exists. The precondition, `vm_safe_co`, holds of the eight programs of
-these tests (two for each theorem):
+assume exists. The precondition, `vm_safe_co`, holds of the thirteen programs
+of these tests:
 [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) proves it on the
 loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
-same for `Fix`, `FourColor` and `Types`), by `vm_safe_check` and
+same for `Fix`, `FourColor` and `Types`; `Univ.safe_v`, `Univ.safe_4`,
+`Univ.safe_A`, `Univ.safe_T`, `Univ.safe_W`), by `vm_safe_check` and
 `vm_safe_check_open`. It assumes `wf Σ` and `rew_guard prim_rules`.
 
 **What this does not show:**
@@ -565,6 +585,9 @@ same for `Fix`, `FourColor` and `Types`), by `vm_safe_check` and
   environment of a program that has this problem.
 - No test has a cofixpoint, a local definition in the context, or a pair of
   sorts other than equal sorts and `Set` below a `Type`.
+- The environment of `Univ` is not sent back to the kernel: MetaRocq's
+  `tmMkDefinition` declares monomorphic constants only, so WfCheck.v cannot
+  declare its polymorphic constants. Its `wf Σ` is untested.
 - The loader is not compared with the real one. The values it loads are
   proved right in the model, but no test compares them with the global data
   of a running VM.
@@ -621,12 +644,16 @@ them; the next one says how each is tested.
   check by reading, and they are tested against the real code.
 - **The OCaml runtime is specified, not verified.**
   - The functions the interpreter calls (`rocq_alloc_small`, `caml_alloc_shr`,
-    `caml_initialize`, `caml_modify`, `rocq_check_stack`, `rocq_ensure_stack`)
-    have trusted RefinedC specifications in
+    `caml_initialize`, `caml_modify`, `rocq_check_stack`, `rocq_ensure_stack`,
+    `rocq_subst_instance_vm`) have trusted RefinedC specifications in
     [c/src/vm_state.h](c/src/vm_state.h). `caml_modify`, the write of a field
     of a block (CLOSURECOFIX and SETFIELD), is specified as a plain
     assignment: the generational collector (its remembered set) is not
-    modelled.
+    modelled. `rocq_subst_instance_vm`, the OCaml callback of SUBSTINSTANCE
+    (`UVars.subst_instance_instance`), is specified on the OCaml layout of
+    universe instances ([Repr/ModelInst.v](theories/Repr/ModelInst.v),
+    `subst_result`); an out-of-range universe variable, on which OCaml raises
+    an exception, is excluded by its precondition.
   - An allocation may run a garbage collection, which can move blocks in
     memory. The trusted model of this moving collector is in
     [Repr/GC.v](theories/Repr/GC.v). It follows the approach of
@@ -678,10 +705,13 @@ them; the next one says how each is tested.
     what Rocq's `Vmsymtable` loads, i.e. the reloc tables of matches are
     those of `Σ`'s inductive types (`Hrtbl1`, `Hrtbl2`); the foreign keys of
     sorts, inductive types and constants, and the decoding of atom payloads
-    (`side_ok`); the free variables of `Γ` (`fv_loaded`); the global data
+    and of the levels of universe instances (`side_ok`; `so_level`: a level
+    decoded from a word that represents `Emit.level_val ge l` is `l`); the free variables of `Γ` (`fv_loaded`); the global data
     slot of each constant (`const_slots`, which
     [Compile/Link.v](theories/Compile/Link.v) checks by computation for a
-    given table of constants and program); and the
+    given table of constants and program, polymorphic constants included:
+    the check also asks that the instance of a polymorphic constant, an
+    OCaml array, has at most `2^62` levels); and the
     code fragments `stop` and `popstop_code n` (`POP n; STOP`) of `vm.ml`
     (`so_stop`, `so_popstop`). The real VM allocates them outside the
     program; `compile_program` puts them at the end of the code image, for

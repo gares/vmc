@@ -394,6 +394,7 @@ void dispatch_9(struct vm_state *s, opcode_t op) {
       case MAKESWITCHBLOCK: step_MAKESWITCHBLOCK(s); break;
       case MAKEACCU: step_MAKEACCU(s); break;
       case BRANCH: step_BRANCH(s); break;
+      case SUBSTINSTANCE: step_SUBSTINSTANCE(s); break;
       default:
         /* ORIG: caml_failwith("Rocq VM: Fatal error: bad opcode"); */
         rocq_bad_opcode();

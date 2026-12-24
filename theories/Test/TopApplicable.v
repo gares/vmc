@@ -109,7 +109,7 @@ Definition ids : list inductive := Eval vm_compute in
   List.concat (List.map (fun d => match d.2 with
     | InductiveDecl m => mapi (fun i _ => mkInd d.1 i) (ind_bodies m)
     | _ => [] end) (declarations Σ)).
-Definition ge0 : glob_env := genv cs ids [] 0 Σ.
+Definition ge0 : glob_env := genv cs ids [] [] 0 Σ.
 
 Definition fuel : nat := 1000 * 200.
 Definition st0 : state := mkState (Cpos 0) nil (Vint 0) (Vint 0) 0 nil.
@@ -151,10 +151,10 @@ Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
 (** The VM ran on both terms and returned [true], the integer 0. *)
 Lemma ran1 : exists σ1 r m',
-  vm_ran Σ ge1 (dec cs ids []) [] ring_term R1 mem1.2 σ1 r /\
+  vm_ran Σ ge1 (dec cs ids [] []) [] ring_term R1 mem1.2 σ1 r /\
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids [] 0 Σ ge1 P1 ring_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
+refine (vm_ran_check cs ids [] [] 0 Σ ge1 P1 ring_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
   eq_refl _ tab_ok _ link1 load1 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
@@ -163,10 +163,10 @@ refine (vm_ran_check cs ids [] 0 Σ ge1 P1 ring_term lam1 tab vals1 200 fuel 0 m
 Qed.
 
 Lemma ran2 : exists σ1 r m',
-  vm_ran Σ ge2 (dec cs ids []) [] true_term R2 mem2.2 σ1 r /\
+  vm_ran Σ ge2 (dec cs ids [] []) [] true_term R2 mem2.2 σ1 r /\
   Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids [] 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
+refine (vm_ran_check cs ids [] [] 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
   eq_refl _ tab_ok _ link2 load2 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
@@ -240,7 +240,7 @@ Proof.
 move=> wfΣ HRG.
 have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
 have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
-refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids []) Conv [] ring_term true_term bool_term bool_term
+refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] ring_term true_term bool_term bool_term
   _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (ring_typed wfΣ) (true_typed wfΣ) _
   Hran1 Hran2 _).
 - by reflexivity.
@@ -303,7 +303,7 @@ Definition M : nat := 40.
 Definition tab : ctab := Eval vm_compute in ctab_of Σ.
 Definition cs : list kername := Eval vm_compute in List.map fst tab.
 Definition ids : list inductive := [nat_ind].
-Definition ge0 : glob_env := genv cs ids [] M Σ.
+Definition ge0 : glob_env := genv cs ids [] [] M Σ.
 
 Definition fuel : nat := 1000.
 Definition get {A} (d : A) (o : option A) : A := match o with Some a => a | None => d end.
@@ -346,9 +346,9 @@ Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
 (** The VM ran on both terms and returned the two fixpoints, pointers to
     blocks of closures. *)
-Lemma ran1 : vm_ran Σ ge1 (dec cs ids []) [] f_term R1 mem1.2 fin1 (Model.st_accu fin1).
+Lemma ran1 : vm_ran Σ ge1 (dec cs ids [] []) [] f_term R1 mem1.2 fin1 (Model.st_accu fin1).
 Proof.
-refine (vm_ran_exec cs ids [] M Σ ge1 P1 f_term lam1 tab vals1 200 fuel M mem1.1 mem1.2 fin1
+refine (vm_ran_exec cs ids [] [] M Σ ge1 P1 f_term lam1 tab vals1 200 fuel M mem1.1 mem1.2 fin1
   eq_refl _ tab_ok _ link1 load1 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
@@ -356,9 +356,9 @@ refine (vm_ran_exec cs ids [] M Σ ge1 P1 f_term lam1 tab vals1 200 fuel M mem1.
 - vm_cast_no_check (@eq_refl _ (Some fin1)).
 Qed.
 
-Lemma ran2 : vm_ran Σ ge2 (dec cs ids []) [] g_term R2 mem2.2 fin2 (Model.st_accu fin2).
+Lemma ran2 : vm_ran Σ ge2 (dec cs ids [] []) [] g_term R2 mem2.2 fin2 (Model.st_accu fin2).
 Proof.
-refine (vm_ran_exec cs ids [] M Σ ge2 P2 g_term lam2 tab vals2 200 fuel M mem2.1 mem2.2 fin2
+refine (vm_ran_exec cs ids [] [] M Σ ge2 P2 g_term lam2 tab vals2 200 fuel M mem2.1 mem2.2 fin2
   eq_refl _ tab_ok _ link2 load2 _ _).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
@@ -374,7 +374,7 @@ Definition relw (n : nat) : Model.word := fw (4 * n).
 (** The test on the two results, with the MAKEACCU fragments at the
     positions [ma1] and [ma2]. *)
 Definition run_test (ma1 ma2 : nat -> option Z) : ConvL3Check.verdict :=
-  ConvL3Run.conv3_run (dec cs ids []) relw (rs_side ge1 R1) (rs_side ge2 R2) ma1 ma2 100 fuel Conv 0
+  ConvL3Run.conv3_run (dec cs ids [] []) relw (rs_side ge1 R1) (rs_side ge2 R2) ma1 ma2 100 fuel Conv 0
     (Model.st_heap fin1) (Model.st_accu fin1) (Model.st_heap fin2) (Model.st_accu fin2).
 
 (** The test accepts the two fixpoints. It does not without the fragment of
@@ -387,7 +387,7 @@ Example test_needs_makeaccu :
   ConvL3Check.VStuck ConvL3Check.SOracle.
 Proof. vm_cast_no_check (@eq_refl _ (ConvL3Check.VStuck ConvL3Check.SOracle)). Qed.
 
-Lemma converted : conv3 (compare_sort Σ) (dec cs ids []) (rs_side ge1 R1) (rs_side ge2 R2) Conv 0
+Lemma converted : conv3 (compare_sort Σ) (dec cs ids [] []) (rs_side ge1 R1) (rs_side ge2 R2) Conv 0
   (Model.st_heap fin1) (Model.st_accu fin1) (Model.st_heap fin2) (Model.st_accu fin2).
 Proof.
 apply: (ConvL3Run.conv3_run_sound _ _ relw _ _ (makeaccu_pos P1) (makeaccu_pos P2) 100 fuel).
@@ -453,7 +453,7 @@ Theorem fix_sound : wf Σ -> rew_guard prim_rules ->
   ∥ pbηp Conv Σ [] f_term g_term ∥.
 Proof.
 move=> wfΣ HRG.
-refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids []) Conv [] f_term g_term fun_type fun_type
+refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] f_term g_term fun_type fun_type
   _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (f_typed wfΣ) (g_typed wfΣ) _
   ran1 ran2 converted).
 by reflexivity.
@@ -522,7 +522,7 @@ Definition ids : list inductive := Eval vm_compute in
   List.concat (List.map (fun d => match d.2 with
     | InductiveDecl m => mapi (fun i _ => mkInd d.1 i) (ind_bodies m)
     | _ => [] end) (declarations Σ)).
-Definition ge0 : glob_env := genv cs ids [] 0 Σ.
+Definition ge0 : glob_env := genv cs ids [] [] 0 Σ.
 
 Definition fuel : nat := 1000 * 1000.
 Definition st0 : state := mkState (Cpos 0) nil (Vint 0) (Vint 0) 0 nil.
@@ -564,10 +564,10 @@ Proof. vm_cast_no_check (@eq_refl _ true). Qed.
 
 (** The VM ran on both terms and returned [true], the integer 0. *)
 Lemma ran1 : exists σ1 r m',
-  vm_ran Σ ge1 (dec cs ids []) [] cf_term R1 mem1.2 σ1 r /\
+  vm_ran Σ ge1 (dec cs ids [] []) [] cf_term R1 mem1.2 σ1 r /\
   Repr.repr_val (accumulate_pos P1) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids [] 0 Σ ge1 P1 cf_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
+refine (vm_ran_check cs ids [] [] 0 Σ ge1 P1 cf_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2 s1 (Vint 0)
   eq_refl _ tab_ok _ link1 load1 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam1)).
@@ -576,10 +576,10 @@ refine (vm_ran_check cs ids [] 0 Σ ge1 P1 cf_term lam1 tab vals1 200 fuel 0 mem
 Qed.
 
 Lemma ran2 : exists σ1 r m',
-  vm_ran Σ ge2 (dec cs ids []) [] true_term R2 mem2.2 σ1 r /\
+  vm_ran Σ ge2 (dec cs ids [] []) [] true_term R2 mem2.2 σ1 r /\
   Repr.repr_val (accumulate_pos P2) fw m' (Model.st_heap σ1) (Vint 0) r.
 Proof.
-refine (vm_ran_check cs ids [] 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
+refine (vm_ran_check cs ids [] [] 0 Σ ge2 P2 true_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2 s2 (Vint 0)
   eq_refl _ tab_ok _ link2 load2 _ _ eq_refl).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ (Some lam2)).
@@ -676,7 +676,7 @@ Proof.
 move=> wfΣ HRG.
 have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
 have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
-refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids []) Conv [] cf_term true_term bool_term bool_term
+refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] cf_term true_term bool_term bool_term
   _ _ _ _ _ _ _ _ wfΣ masks ctors mono prims rtbl1 rtbl2 table HRG (cf_typed wfΣ) (true_typed wfΣ) _
   Hran1 Hran2 _).
 - by reflexivity.

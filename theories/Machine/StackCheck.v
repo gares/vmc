@@ -160,7 +160,7 @@ Definition need_ok (c : code) (T : table) (p : Z) : bool :=
     | Some (i, p') =>
       match i with
       | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _
-      | Iproj _ =>
+      | Iproj _ | Isubstinstance _ =>
           succ_le T p' 0 r
       | Imakeswitchblock _ swlbl _ _ => succ_le T p' 0 r && succ_le T swlbl 0 r
       | Ipush | Ipushacc _ | Ipushenvacc _ | Ipushconst _ | Ipushgetglobal _ => succ_le T p' 1 r
@@ -240,7 +240,7 @@ Section sweep.
     | Some (i, p') =>
       match i with
       | Iacc _ | Ienvacc _ | Igetfield _ | Iconst _ | Igetglobal _
-      | Iproj _ => sl p' 0
+      | Iproj _ | Isubstinstance _ => sl p' 0
       | Imakeswitchblock _ swlbl _ _ => omax (sl p' 0) (sl swlbl 0)
       | Ipush | Ipushacc _ | Ipushenvacc _ | Ipushconst _ | Ipushgetglobal _ => sl p' 1
       | Ipushaccmany _ n | Ipushenvaccmany _ n | Ipushfields n => sl p' (Z.of_nat n)
@@ -1192,6 +1192,15 @@ case: i Hd Hex Hok Hplain => /=.
       apply: ret_ok_mono; last by apply: Nat.le_max_l.
       apply: succ_le_ret Hok _ Hc. lia.
     * by rw Ha items_ok_vals Hys /= He Hs.
+(* Isubstinstance *)
+- move=> n Hd. case E: nth_error => [g|] //. case Ei: inst_levels => [li|] //.
+  case Eu: inst_levels => [lu|] //. case Er: subst_inst_levels => [lr|] // [<-] Hok Hp.
+  apply: Hp => //. constructor=> //=; first by apply: succ_le_ret Hok _ Hc; lia.
+  have Hg : v_ok T g := proj1 (forallb_forall _ _) Hgd _ (nth_error_In _ _ E).
+  move: Ha Hg; rw (inst_levels_inv _ _ Ei) (inst_levels_inv _ _ Eu) /= !andbT => Hli Hlu.
+  apply/forallb_forall => x /(subst_inst_levels_in _ _ _ _ Er) [] Hx.
+  + exact: (proj1 (forallb_forall _ _) Hli _ Hx).
+  + exact: (proj1 (forallb_forall _ _) Hlu _ Hx).
 (* Istop *)
 - done.
 Qed.

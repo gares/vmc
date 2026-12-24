@@ -48,7 +48,8 @@
       a global constant (OCaml's [id_key], vmvalues.ml:248-252: blocks of
       tag 2 and 0), the payload of an atom of tag 1 as an inductive type
       and of tag 2 as a sort ([None] for what is outside the fragment:
-      section variables, evars, universe-polymorphic constants). [dec_rel]
+      section variables, evars); [dec_level] reads a level of an
+      instance (a [Level.t] block, read with [dec_inst]). [dec_rel]
       and [dec_const] read in the heap of the word: the payload [RelKey n]
       is an OCaml block (tag 2, the immediate [n]), which the payloads of
       the atom table [get_atom_rel ()] that MAKEACCU reads are too
@@ -114,8 +115,13 @@
       closure, [id_level3]) and global constants ([Aid (ConstKey kn)],
       the same decoded constant, [ca3_const]: vconv's [QConstant.equal]
       compares canonical names, which is what the decoder returns), each
-      then the same stack shape and the stacks; sorts ([sort_conv],
-      stacks ignored).
+      then the same stack shape and the stacks; two universe-polymorphic
+      constants ([ca3_const_inst]): their instances, argument 0 of the
+      first zipper, decoded ([dec_inst]) and equal level by level
+      ([inst_conv3], [Conversion.convert_instances ~flex:false]), then the
+      rest of the stack and the other arguments; sorts ([sort_conv],
+      stacks ignored; a sort applied to an instance, [A3sort_inst], is
+      instantiated by the decoded instance, [sort3]).
     - [conv_stack3] is [conv_stack] (vconv.ml:173-196): arguments
       ([conv_arguments], vconv.ml:224-235: same number, pairwise); two
       stuck matches: [check_switch] (the [rtbl] of the two annotations,
@@ -196,15 +202,20 @@
       first index of [conv3], [conv_whd3], [conv_fun3] and [conv_atom3],
       passed where [vconv.ml] passes it (the codomains of products, the
       bodies of [conv_fun], sorts); everything else is compared for
-      [Conv]; sorts by [sort_conv pb]; the universe
-      polymorphic branches of [conv_atom] (an inductive type or constant
-      with a non-empty universe context) and a sort atom applied to a
-      universe instance ([whd_accu]'s [Zapp] case on [type_atom_tag]) are
-      not modelled (no rule).
-    - {b Global constants}: only monomorphic ones (the [is_constant]
-      branch of [conv_atom]'s [Aid] case: the stacks); a
-      universe-polymorphic constant is outside the fragment, its payload
-      is not decoded (see {b Universes}). The decoded keys of the two
+      [Conv]; sorts by [sort_conv pb], and the levels of two instances by
+      [sort_conv Conv] on the sorts [Type@{l}] ([inst_conv3]); the
+      universe-polymorphic branch of [conv_atom] for inductive types is
+      not modelled (no rule). [whd_accu] instantiates a sort atom applied
+      to an instance at once ([type_atom_tag], vmvalues.ml:302-312); the
+      model reads the atom and the instance word ([wa_sort_inst],
+      [A3sort_inst]: an instance block, [inst_words], where OCaml trusts
+      the type) and decodes them where the sort is compared ([sort3]),
+      in the same heap.
+    - {b Global constants}: [conv_atom]'s [Aid] case decides by the
+      universe context of the constant ([table_key_instance]) whether the
+      first argument is an instance; the model has both rules
+      ([ca3_const]: the stacks; [ca3_const_inst]: the first argument
+      decoded as an instance), without reading the context. The decoded keys of the two
       atoms are compared for equality ([equiv_id_key]); a [RelKey]
       against a [ConstKey] has no rule (vconv: [NotConvertible]).
     - {b Cofixpoints} ([Vcofix], vmvalues.ml:326-341; [conv_cofix],
@@ -259,7 +270,7 @@ From Stdlib Require Import List ZArith.
 From stdpp Require Import base list gmap relations.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From VMC.Machine Require Import Opcodes.
-From VMC.Repr Require Import Model ModelCofix ModelInt63.
+From VMC.Repr Require Import Model ModelCofix ModelInst ModelInt63.
 Local Open Scope Z_scope.
 
 Abbreviation heap := (gmap blk block).
@@ -280,7 +291,30 @@ Record odec := mk_odec {
   dec_rel : heap → word → option nat;
   dec_const : heap → word → option kername;
   dec_ind : word → option inductive;
-  dec_sort : word → option sort }.
+  dec_sort : word → option sort;
+  (** a level ([Level.t], a block [[hash; data]]) *)
+  dec_level : heap → word → option Level.t }.
+
+(** [Vmvalues.uni_instance] (an [Obj.magic], vmvalues.ml:294): the levels
+    of an instance word without qualities ([ModelInst.inst_words]), each
+    read by the level decoder [dl]. *)
+Fixpoint dec_levels (dl : heap → word → option Level.t) (h : heap) (ws : list word)
+    : option (list Level.t) :=
+  match ws with
+  | [] => Some []
+  | w :: ws =>
+      match dl h w, dec_levels dl h ws with
+      | Some l, Some ls => Some (l :: ls)
+      | _, _ => None
+      end
+  end.
+
+Definition dec_inst (dl : heap → word → option Level.t) (h : heap) (w : word)
+    : option (list Level.t) :=
+  match inst_words h w with
+  | Some (_, ws) => dec_levels dl h ws
+  | None => None
+  end.
 
 (** ** Code and closures *)
 
@@ -366,6 +400,9 @@ Inductive atom3 :=
 | A3id (p : word)      (** [Aid key], tag 0 *)
 | A3ind (p : word)     (** [Aind ind], tag 1 *)
 | A3sort (p : word)    (** [Asort s], tag 2 *)
+| A3sort_inst (p a : word)
+    (** [Asort (subst_instance_sort u s)]: the sort atom of payload [p]
+        applied to the instance word [a] *)
 | A3rel (n : Z).       (** [Aid (RelKey n)] of a closure whose code is [MAKEACCU n] ([VCaccu]) *)
 
 (** Zippers: the arguments of an accumulator (its fields from 3), and the
@@ -418,6 +455,12 @@ Inductive whd_accu3 (h : heap) : word → list zip3 → atom3 → list zip3 → 
     h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
     h !! ba = Some (Block 2 [p]) → push_args args stk = [] →
     whd_accu3 h (WPtr b) stk (A3sort p) []
+(** A sort atom whose only zipper is one instance (vmvalues.ml:305-310). *)
+| wa_sort_inst b f0 f1 ba args stk p a qws :
+    h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
+    h !! ba = Some (Block 2 [p]) → push_args args stk = [Z3app [a]] →
+    inst_words h a = Some qws →
+    whd_accu3 h (WPtr b) stk (A3sort_inst p a) []
 | wa_switch b f0 f1 ba args stk a' z a0 stk' :
     h !! b = Some (Block Closure_tag (f0 :: f1 :: WPtr ba :: args)) →
     h !! ba = Some (Block 5 [a'; z]) →
@@ -766,10 +809,23 @@ Inductive id_level3 (D : odec) (h : heap) : atom3 → nat → Prop :=
 | il_key p n : dec_rel D h p = Some n → id_level3 D h (A3id p) n
 | il_rel n : id_level3 D h (A3rel (Z.of_nat n)) n.
 
+(** The sort of a sort atom: its decoded payload, instantiated by the
+    decoded instance for [A3sort_inst] ([UVars.subst_instance_sort]). *)
+Inductive sort3 (D : odec) (h : heap) : atom3 → sort → Prop :=
+| so3_sort p s : dec_sort D p = Some s → sort3 D h (A3sort p) s
+| so3_inst p a s ls :
+    dec_sort D p = Some s → dec_inst (dec_level D) h a = Some ls →
+    sort3 D h (A3sort_inst p a) (subst_instance (Instance.of_level_instance ls) s).
+
 (** ** The comparison *)
 
 Section Conv3.
 Context (sort_conv : conv_pb → sort → sort → Prop) (D : odec) (S1 S2 : side).
+
+(** [Conversion.convert_instances ~flex:false]: equal levels, compared
+    one by one as the sorts [Type@{l}]. *)
+Definition inst_conv3 (ls1 ls2 : list Level.t) : Prop :=
+  Forall2 (λ l1 l2, sort_conv Conv (sType (Universe.of_level l1)) (sType (Universe.of_level l2))) ls1 ls2.
 
 Inductive conv3 : conv_pb → nat → heap → word → heap → word → Prop :=
 | c3_whd pb k h1 w1 h2 w2 d1 d2 :
@@ -836,6 +892,22 @@ with conv_atom3 : conv_pb → nat → heap → atom3 → list zip3 → heap → 
 | ca3_sort pb k h1 p1 s1 h2 p2 s2 so1 so2 :
     dec_sort D p1 = Some so1 → dec_sort D p2 = Some so2 → sort_conv pb so1 so2 →
     conv_atom3 pb k h1 (A3sort p1) s1 h2 (A3sort p2) s2
+(** Sorts, each possibly applied to an instance ([ca3_sort] is the case
+    without instances). *)
+| ca3_sort_inst pb k h1 a1 s1 h2 a2 s2 so1 so2 :
+    sort3 D h1 a1 so1 → sort3 D h2 a2 so2 → sort_conv pb so1 so2 →
+    conv_atom3 pb k h1 a1 s1 h2 a2 s2
+(** Two universe-polymorphic constants (vconv.ml:157-166): the same
+    constant, the same stack shape, the instances (argument 0) equal, then
+    the rest of the stack and the other arguments
+    ([conv_arguments ~from:1]). *)
+| ca3_const_inst pb k h1 p1 a1 args1 s1 h2 p2 a2 args2 s2 kn ls1 ls2 :
+    dec_const D h1 p1 = Some kn → dec_const D h2 p2 = Some kn →
+    compare_stack3 (Z3app (a1 :: args1) :: s1) (Z3app (a2 :: args2) :: s2) = true →
+    dec_inst (dec_level D) h1 a1 = Some ls1 → dec_inst (dec_level D) h2 a2 = Some ls2 →
+    inst_conv3 ls1 ls2 →
+    conv_stack3 k h1 s1 h2 s2 → conv_args3 k h1 args1 h2 args2 →
+    conv_atom3 pb k h1 (A3id p1) (Z3app (a1 :: args1) :: s1) h2 (A3id p2) (Z3app (a2 :: args2) :: s2)
 
 with conv_stack3 : nat → heap → list zip3 → heap → list zip3 → Prop :=
 | cs3_nil k h1 h2 : conv_stack3 k h1 [] h2 []

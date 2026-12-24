@@ -139,8 +139,8 @@ let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
     | Some (mind, _) -> model_ind q.Convdiff.vctx (mind, int_of_nat i.M.inductive_ind)
     | None -> failwith "renumber: unknown inductive type" in
   let const (kn : M.kername) : M.kername =
-    match List.find_opt (fun (_, kn', _) -> kn' = kn) q.Convdiff.qconsts with
-    | Some (c, _, _) -> model_const q.Convdiff.vctx c
+    match List.find_opt (fun (_, kn', _, _) -> kn' = kn) q.Convdiff.qconsts with
+    | Some (c, _, _, _) -> model_const q.Convdiff.vctx c
     | None -> failwith "renumber: unknown constant" in
   let rec go (l : M.lambda) : M.lambda =
     let gos = List.map go in
@@ -154,14 +154,14 @@ let renumber (q : Convdiff.qctx) (l : M.lambda) : M.lambda =
                { M.constant_branches = gos brs.M.constant_branches;
                  M.nonconstant_branches =
                    List.map (fun (ids, b) -> ids, go b) brs.M.nonconstant_branches })
-    | M.Lind i -> M.Lind (ind i)
+    | M.Lind (i, u) -> M.Lind (ind i, u)
     | M.Lprod (d, c) -> M.Lprod (go d, go c)
     | M.Llet (na, d, b) -> M.Llet (na, go d, go b)
     | M.Lfix (i, defs) ->
       M.Lfix (i, List.map (fun d -> { d with M.lf_type = go d.M.lf_type; M.lf_body = go d.M.lf_body }) defs)
     | M.Lcofix (i, defs) -> M.Lcofix (i, List.map (fun (t, b) -> go t, go b) defs)
     | M.Lproj (p, c) -> M.Lproj ({ p with M.proj_ind = ind p.M.proj_ind }, go c)
-    | M.Lconst kn -> M.Lconst (const kn)
+    | M.Lconst (kn, u) -> M.Lconst (const kn, u)
     | M.Lprim (kn, op, a) -> M.Lprim (const kn, op, gos a)
   in
   go l
@@ -180,7 +180,7 @@ let check name nopen (c : Constr.t) =
     let env = Environ.push_rel_context ctx_rel env in
     let kinds = classify env body in
     let outside = List.mem `Outside kinds and whd = List.mem `Whd kinds in
-    let q = { Convdiff.vctx = { env; inds = []; sorts = []; consts = [] };
+    let q = { Convdiff.vctx = { env; inds = []; sorts = []; consts = []; levels = [] };
               minds = []; qconsts = []; qprims = [] } in
     let details = ref (Pp.mt ()) in
     let verdict =

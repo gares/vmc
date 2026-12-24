@@ -37,55 +37,56 @@ Proof.
 - case: H.
   + by move=> t; apply: vr_int.
   + move=> t vs ws Ht Hne Hvs; apply: vr_block Ht Hne (F2map _ _ vrel_mono _ _ Hvs).
-  + move=> ρ n b lbl FVT fvs Hfc Hwf HFV; apply: vr_clos Hfc Hwf _.
+  + move=> md ρ n b lbl FVT fvs Hfc Hmo Hwf HFV Huf; apply: vr_clos Hfc Hmo Hwf _ Huf.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
-  + move=> ρ n b vs lbl FVT fvs ws Hfc Hwf Hn Hne HFV Hvs.
-    apply: vr_partial Hfc Hwf Hn Hne _ (F2map _ _ vrel_mono _ _ Hvs).
+  + move=> md ρ n b vs lbl FVT fvs ws Hfc Hmo Hwf Hn Hne HFV Huf Hvs.
+    apply: vr_partial Hfc Hmo Hwf Hn Hne _ Huf (F2map _ _ vrel_mono _ _ Hvs).
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
   + move=> a args wa ws Ha Hargs.
     exact: vr_accu (arel_mono _ _ Ha) (F2map _ _ vrel_mono _ _ Hargs).
-  + move=> ρ defs i lbls FVT fvs tcs Hfc Hwf HFV; apply: vr_fix Hfc Hwf _.
+  + move=> md ρ defs i lbls FVT fvs tcs Hfc Hmo Hwf HFV Huf; apply: vr_fix Hfc Hmo Hwf _ Huf.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
-  + move=> ρ defs i args lbls FVT fvs tcs ws d l Hfc Hwf HFV Hd Hl Hne Hle Hws.
-    apply: vr_fix_partial Hfc Hwf _ Hd Hl Hne Hle (F2map _ _ vrel_mono _ _ Hws).
+  + move=> md ρ defs i args lbls FVT fvs tcs ws d l Hfc Hmo Hwf HFV Huf Hd Hl Hne Hle Hws.
+    apply: vr_fix_partial Hfc Hmo Hwf _ Huf Hd Hl Hne Hle (F2map _ _ vrel_mono _ _ Hws).
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
-  + move=> ρ defs i lbls FVT fvs tcs d ids b l n vs ws Hfc Hwf HFV Hd Hb Hl Hn Hn0 Hne Hws.
-    apply: vr_fix_grab Hfc Hwf _ Hd Hb Hl Hn Hn0 Hne (F2map _ _ vrel_mono _ _ Hws).
+  + move=> md ρ defs i lbls FVT fvs tcs d ids b l n vs ws Hfc Hmo Hwf HFV Huf Hd Hb Hl Hn Hn0 Hne Hws.
+    apply: vr_fix_grab Hfc Hmo Hwf _ Huf Hd Hb Hl Hn Hn0 Hne (F2map _ _ vrel_mono _ _ Hws).
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
   + move=> n cps env j p q Hn Hb Hj Hd; exact: vr_slot (Hsl _ Hn) Hb Hj Hd.
-  + move=> ρ defs i lbls FVT fvs tcs d ids b l n vs ws k cps Hfc Hwf HFV Hd Hb Hl Hn Hn0 Hws Hs.
-    apply: vr_fix_body Hfc Hwf _ Hd Hb Hl Hn Hn0 (F2map _ _ vrel_mono _ _ Hws)
+  + move=> md ρ defs i lbls FVT fvs tcs d ids b l n vs ws k cps Hfc Hmo Hwf HFV Huf Hd Hb Hl Hn Hn0 Hws Hs.
+    apply: vr_fix_body Hfc Hmo Hwf _ Huf Hd Hb Hl Hn Hn0 (F2map _ _ vrel_mono _ _ Hws)
       (slots_code_mono _ _ _ Hs).
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
   + by move=> l ρ defs i args Hl; exact: vr_cofix.
-  + move=> ρ defs i lbls FVT fvs tcs ty bd ids b lb n vs ws us rels ls Hcc Hwf HFV Hd Hb Hl Hn Hn0
+  + move=> md ρ defs i lbls FVT fvs tcs ty bd ids b lb n vs ws us rels ls Hcc Hmo Hwf HFV Huf Hd Hb Hl Hn Hn0
       Hws Hus Hrels Hls.
-    apply: vr_cofix_body Hcc Hwf _ Hd Hb Hl Hn Hn0 (F2map _ _ vrel_mono _ _ Hws) Hus
+    apply: vr_cofix_body Hcc Hmo Hwf _ Huf Hd Hb Hl Hn Hn0 (F2map _ _ vrel_mono _ _ Hws) Hus
       (F2map _ _ vrel_mono _ _ Hrels) Hls.
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
+  + by move=> u; exact: vr_uinst.
 - case: H.
   + by move=> n k Hk Hc; apply: ar_rel.
   + by move=> s; apply: ar_sort.
   + by move=> ind; apply: ar_ind.
   + by move=> kn; apply: ar_const.
   + by move=> n Hn Hb; apply: ar_relkey Hb; apply: Hsl.
-  + move=> acc ci ρ pt brs wacc typ sw annot saved envv r sz FV lc lb rest Hacc Hsz Hst Hrec Hfv
-      Hpl Hlc Hlb Hsz' Hsc.
-    apply: ar_switch (vrel_mono _ _ Hacc) Hsz _ _ _ Hpl Hlc Hlb Hsz' Hsc.
+  + move=> md acc ci ρ pt brs wacc typ sw annot saved envv r sz FV lc lb rest Hacc Hsz Hst Hrec Hfv
+      Hpl Hlc Hlb Hsz' Hsc Hmo Hu1 Hu2.
+    apply: ar_switch (vrel_mono _ _ Hacc) Hsz _ _ _ Hpl Hlc Hlb Hsz' Hsc Hmo Hu1 Hu2.
     * exact (fun i Hi => match Hst i Hi with
         | ex_intro pos (ex_intro v0 (ex_intro w0 (conj A (conj B (conj C D))))) =>
             ex_intro _ pos (ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (conj C (vrel_mono _ _ D))))))
@@ -97,8 +98,8 @@ Proof.
     * exact (fun q j E => match Hfv q j E with
         | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
             ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
-  + move=> acc wacc ρ defs i args lbls FVT fvs tcs d l ws Hacc Hfc Hwf HFV Hd Hl Hlen Hws.
-    apply: ar_fix (vrel_mono _ _ Hacc) Hfc Hwf _ Hd Hl Hlen (F2map _ _ vrel_mono _ _ Hws).
+  + move=> md acc wacc ρ defs i args lbls FVT fvs tcs d l ws Hacc Hfc Hmo Hwf HFV Huf Hd Hl Hlen Hws.
+    apply: ar_fix (vrel_mono _ _ Hacc) Hfc Hmo Hwf _ Huf Hd Hl Hlen (F2map _ _ vrel_mono _ _ Hws).
     exact (fun q j E => match HFV q j E with
       | ex_intro v0 (ex_intro w0 (conj A (conj B C))) =>
           ex_intro _ v0 (ex_intro _ w0 (conj A (conj B (vrel_mono _ _ C)))) end).
@@ -127,13 +128,13 @@ suff F : forall (l : world) σ', Forall2 (cell_okW ge c gd lpos ak sl G W σ) l 
 move=> l σ'; elim=> [|v cl W0 σ0 Hc _ IH]; constructor; last exact: IH.
 case: Hc => [Hc|Hc]; last by right.
 left.
-move: Hc => [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb
-  [Ev [Hargs [Hcc [Hwf [HFV [HW0 [Hlb [Hat Hbl]]]]]]]]]]]]]]]]]].
-exists ρ, defs, i, args, lbls, FVT, fvs, tcs, l0, lb; split => //.
+move: Hc => [md [ρ [defs [i [args [lbls [FVT [fvs [tcs [l0 [lb
+  [Ev [Hargs [Hcc [Hmo [Hwf [HFV [Huf [HW0 [Hlb [Hat Hbl]]]]]]]]]]]]]]]]]]]]].
+exists md, ρ, defs, i, args, lbls, FVT, fvs, tcs, l0, lb; split => //.
 split; first exact: (F2map _ _ vrel_mono _ _ Hargs).
-do 2 (split => //).
+do 3 (split => //).
 split; first by move=> q j /HFV [v0 [w0 [A [B C]]]]; exists v0, w0; do 2 (split=> //); exact: vrel_mono.
-do 2 (split => //).
+do 3 (split => //).
 split; last exact: Hbl.
 case: Hat => [Hat|[r [w [Hat [Hu Hr]]]]]; [by left|right].
 by exists r, w; split; [|split; [|exact: vrel_mono]].

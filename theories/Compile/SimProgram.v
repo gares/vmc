@@ -145,12 +145,13 @@ Qed.
 
 Lemma eqb_structured_constant_eq c1 c2 : eqb_structured_constant c1 c2 -> c1 = c2.
 Proof.
-case: c1 c2 => [k1|s1|i1|v1|u1] [k2|s2|i2|v2|u2] H; try discriminate H.
+case: c1 c2 => [k1|s1|i1|v1|u1|l1] [k2|s2|i2|v2|u2|l2] H; try discriminate H.
 - by rw ((proj1 (Nat.eqb_eq k1 k2)) H).
 - by rw (eqb_eq s1 s2 H).
 - by rw (eqb_eq i1 i2 H).
 - by rw (eqb_sconst_eq v1 v2 H).
 - by rw (Uint63Axioms.eqb_correct u1 u2 H).
+- by rw (eqb_eq l1 l2 H).
 Qed.
 
 Lemma eqb_reloc_info_eq r1 r2 : eqb_reloc_info r1 r2 -> r1 = r2.
@@ -423,7 +424,7 @@ Qed.
 (** The whole code image is placed, when the linked bodies are well
     scoped (their labels are then distinct from the program's). *)
 Lemma image_placed n code relocs :
-  wf_lam n lam -> Forall (fun kb => wf_lam 0 kb.2) (ge_link ge) ->
+  wf_lam n lam -> Forall link_ok (ge_link ge) ->
   to_memory (image_segments ge lam) = (code, relocs) ->
   placed ge code (globals ge relocs) prog_lpos 0 prog_items.
 Proof.
@@ -492,11 +493,15 @@ have Henv : env_relW (off:=off) ge c gd lpos ak noslot W ρ empty_comp_env 0 (Li
   split; first by split; [rw /=; lia|exact: Hx].
   split; first by move=> i /= Hi; lia.
   split; first by rw /rec_relW /= => j Hj; lia.
-  move=> q j Hq; split; last exact: HFV.
-  have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
-  by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
-have := (proj1 (sim ge c gd lpos ak G W Hcs)) _ _ _ Hev empty_comp_env 0 [Kstop]
-  code0 init_cstate st _ 0 s1 R Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
+  split.
+    move=> q j Hq; split; last exact: HFV.
+    have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+    by move: Hscope => /Forall_forall /(_ _ Hin) /=; lia.
+  split => // q Hq.
+  have Hin : In FVuniv (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
+  by move: Hscope => /Forall_forall /(_ _ Hin).
+have := (proj1 (sim ge c gd lpos ak G W Hcs)) _ _ _ Hev Global empty_comp_env 0 [Kstop]
+  code0 init_cstate st _ 0 s1 R I Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
   ltac:(by split => // i pos; rw nth_error_nil) Hm1 Henv Hσ (le_n 0)
   (tail_ret_none [Kstop] 0 erefl).
 rw /PostW /= => -[W' [w [s2 [HW [Hs2 [Hvw [Hσ2 Hm2]]]]]]].

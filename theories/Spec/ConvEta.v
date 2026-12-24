@@ -99,6 +99,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst
      PCUICSigmaCalculus.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
+From MetaRocq.PCUIC Require PCUICClosed.
 
 Set Default Goal Selector "!".
 
@@ -214,6 +215,22 @@ Qed.
 
 Lemma map_subst_instance_rels u k : map (subst_instance u) (rels k) = rels k.
 Proof. by elim: k => //= k ->. Qed.
+
+Lemma length_peel_env j σ : #|List.rev (rels j) ++ map (lift0 j) σ| = j + #|σ|.
+Proof. by rw length_app List.length_rev length_rels length_map. Qed.
+
+Lemma closedn_lift_rels k n t : closedn k t -> closedn (n + k) (mkApps (lift0 n t) (rels n)).
+Proof.
+move=> Ht; rw PCUICClosed.closedn_mkApps; apply/andP; split.
+- by have := PCUICClosed.closedn_lift n k 0 t Ht; rw Nat.add_comm.
+- have : forall r, r <= n + k -> forallb (closedn (n + k)) (rels r).
+  + by elim=> //= r IH Hr; rw IH; [lia | rw andbT; apply/Nat.ltb_spec0; lia].
+  + by apply; lia.
+Qed.
+
+Lemma closedn_lift_rels_pred k n t :
+  0 < n -> closedn (S k) t -> closedn (k + n) (mkApps (lift0 (n - 1) t) (rels (n - 1))).
+Proof. by move=> Hn /(closedn_lift_rels _ (n - 1)); rw (_ : n - 1 + S k = k + n); first lia. Qed.
 
 Lemma on_free_vars_rels P k : forallb (on_free_vars (shiftnP k P)) (rels k).
 Proof.

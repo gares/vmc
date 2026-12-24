@@ -46,7 +46,9 @@
       as the type has products, code for the body applied to the
       variables of these binders ([cofix_body_code]; evaluation forces a
       cofixpoint applied to that many arguments, Eval.v);
-    - [Lconst kn] is code for [tConst kn []] ([o_const]): what it stands
+    - [Lind ind u] and [Lconst kn u] are code for [tInd ind u] and
+      [tConst kn u] ([o_ind], [o_const]), the level instance [u] read as
+      a PCUIC instance ([Instance.of_level_instance]); what a constant stands
       for is in the table [ccode Σ] of the compiled bodies of [Σ]
       (Ctable.v), which evaluation reads (Eval.v); aliases are code for
       the constant they name by delta reduction ([o_red]);
@@ -69,12 +71,15 @@ From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICCases
-  PCUICLiftSubst PCUICSigmaCalculus PCUICReduction.
+  PCUICLiftSubst PCUICSigmaCalculus PCUICReduction PCUICInduction PCUICUnivSubst
+  PCUICUnivSubstitutionConv PCUICInstConv PCUICClosed PCUICOnFreeVars PCUICTyping.
+From MetaRocq.PCUIC Require PCUICClosedTyp.
 From VMC.Spec Require Import PrimOps PrimRed ConvEta.
 From VMC.Lambda Require Import Syntax Translate Ctable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
+From VMC.Util Require Import PcuicUniv.
 Import ListNotations.
 Local Open Scope sigma_scope.
 
@@ -186,7 +191,72 @@ Proof. by move=> Γ τ /=; constructor; apply: red1_red; rw inst_subst10; exact:
 Lemma sred_zeta na a A B : sred (tLetIn na a A B) (subst10 a B).
 Proof. by move=> Γ τ /=; constructor; apply: red1_red; rw inst_subst10; exact: red_zeta. Qed.
 
+(** Substitutive reduction is stable under universe instances. *)
+Lemma sred_subst_instance u t t1 : sred t t1 -> sred (subst_instance u t) (subst_instance u t1).
+Proof.
+move=> H Γ τ.
+have [K1 HK1] := ufix_term t; have [K2 HK2] := ufix_term t1.
+set K := K1 + K2.
+have [N1 HN1] := inst_bound_exists t@[u]; have [N2 HN2] := inst_bound_exists t1@[u].
+set N := N1 + N2.
+(* the universe variables of [Γ] and of the terms of [τ] that matter *)
+have [M [HMΓ HMτ]] : exists M, ufix M Γ /\ forall n, n < N -> ufix M (τ n).
+{ have [MΓ HΓ] := ufix_context Γ.
+  have HG : forall n, exists M, ufix (A := context) M Γ /\
+      forall j, j < n -> ufix (A := term) M (τ j).
+    elim=> [|n [M [HM1 HM2]]]; first by exists MΓ; split => // j; lia.
+    have [Mn Hn] := ufix_term (τ n).
+    exists (M + Mn); split; first by apply: ufix_le HM1; lia.
+    move=> j Hj; case: (Nat.eq_dec j n) => [->|Hjn]; first by apply: ufix_le Hn; lia.
+    by apply: ufix_le (HM2 j _); lia.
+  exact: HG. }
+(* [s] moves the variables of [Γ] and [τ] above [K], [w] is [u] below [K]
+   and moves them back *)
+set pu := subst_instance u (idinst K).
+set w : Instance.t := pu ++ idinst M.
+set s : Instance.t := map (fun j => Universe.of_level (Level.lvar (K + j))) (seq 0 M).
+have Hpu : #|pu| = K.
+  by rw /pu /subst_instance /= /subst_instance_instance length_map /idinst length_map length_seq.
+have Ew : subst_instance w (idinst K) = pu.
+{ have Epu : pu = map (fun i => subst_instance_universe u (Universe.of_level (Level.lvar i)))
+                    (seq 0 K).
+    by rw /pu /subst_instance /= /subst_instance_instance /idinst map_map.
+  rw [in RHS]Epu /subst_instance /= /subst_instance_instance /idinst map_map.
+  apply: map_ext_in => i /in_seq Hi.
+  rw !subst_instance_lvar /w nth_error_app1 ?Hpu; first lia.
+  rw Epu nth_error_map_seq; first lia.
+  by rw subst_instance_lvar. }
+have Es : subst_instance w s = idinst M.
+{ rw /s /subst_instance /= /subst_instance_instance /idinst !map_map.
+  apply: map_ext_in => j /in_seq Hj.
+  rw subst_instance_lvar /w nth_error_app2 ?Hpu; first lia.
+  rw (_ : K + j - K = j); first lia.
+  by rw /idinst nth_error_map_seq; first lia. }
+have Et : forall x : term, ufix K x -> subst_instance w x = subst_instance u x.
+  by move=> x Hx; rw -(Hx K) // !subst_instance_two Ew.
+have [r] := H (subst_instance s Γ) (fun n => subst_instance s (τ n)).
+have := red_subst_instance_gen _ _ w _ _ r.
+rw subst_instance_two_context Es HMΓ // !subst_instance_inst.
+rw !Et; try by [apply: ufix_le HK1; rw /K; lia | apply: ufix_le HK2; rw /K; lia].
+have Eτ : forall n, n < N -> subst_instance w (subst_instance s (τ n)) = τ n.
+  by move=> n Hn; rw subst_instance_two Es (HMτ n Hn).
+rw (HN1 _ τ) ?(HN2 _ τ) => [||Hr]; try by move=> n Hn; apply: Eτ; rw /N; lia.
+by constructor.
+Qed.
+
 End Sred.
+
+Section SredClosed.
+Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+
+Lemma sred_closedn k t t1 : sred Σ t t1 -> closedn k t -> closedn k t1.
+Proof using wfΣ.
+move=> H Ht; have [Hr] := H [] ids; rw !subst_ids in Hr.
+rw closedP_on_free_vars in Ht; rw closedP_on_free_vars.
+exact: (@PCUICClosedTyp.red_on_free_vars _ _ _ _ _ _ wfΣ Hr Ht erefl).
+Qed.
+
+End SredClosed.
 
 (** ** The relation *)
 
@@ -205,6 +275,37 @@ Inductive let_split : term -> term -> term -> Prop :=
 | sp_arg h pre a post : let_split (mkApps h (pre ++ a :: post)) a (letbody h pre post)
 | sp_letin na a A b args :
     let_split (mkApps (tLetIn na a A b) args) a (mkApps b (map (lift0 1) args)).
+
+Lemma let_split_subst_instance w t a u :
+  let_split t a u -> let_split (subst_instance w t) (subst_instance w a) (subst_instance w u).
+Proof.
+case=> {t a u} [h pre a post|na a A b args].
+- rw /letbody !subst_instance_mkApps !map_app /= !map_map subst_instance_lift.
+  have E : forall l, map (fun x => subst_instance w (lift0 1 x)) l =
+                    map (lift0 1) (map (subst_instance w) l).
+    by move=> l; rw map_map; apply: map_ext => x; rw subst_instance_lift.
+  rw !E; exact: sp_arg.
+- rw !subst_instance_mkApps map_map /=.
+  have -> : map (fun x => subst_instance w (lift0 1 x)) args =
+            map (lift0 1) (map (subst_instance w) args).
+    by rw map_map; apply: map_ext => x; rw subst_instance_lift.
+  exact: sp_letin.
+Qed.
+
+(** The two parts of a closed term with an [Llet] as code. *)
+Lemma let_split_closedn k t a u :
+  let_split t a u -> closedn k t -> closedn k a /\ closedn (S k) u.
+Proof.
+have Hl1 x : closedn k x -> closedn (S k) (lift0 1 x).
+  by move=> Hx; have := closedn_lift 1 k 0 x Hx; rw Nat.add_1_r.
+have Hl l : forallb (closedn k) l -> forallb (closedn (S k)) (map (lift0 1) l).
+  move=> H; rw forallb_map; apply: forallb_impl_Forall H.
+  by apply/Forall_forall => x _; apply: Hl1.
+case=> {t a u} [h pre a post|na a A b args]; rw /letbody !closedn_mkApps.
+- rw !forallb_app /= => /andP [Hh /andP [Hpre /andP [Ha Hpost]]].
+  by rw Hl1 // !Hl.
+- by move=> /= /andP [/andP [/andP [Ha _] Hb] Hargs]; rw Hb Hl.
+Qed.
 
 Section Otr.
 Context `{PT : prim_table} (Σ : global_env).
@@ -280,7 +381,7 @@ Inductive otr : term -> lambda -> Prop :=
     lambda_of_branches (ind_ctors oib) brs (map Some lbs) = Some (cs, bs) ->
     otr (tCase ci p c brs) (Lcase ci (mkLlam ns lt) lc (mk_lam_branches cs bs))
 | o_sort s : otr (tSort s) (Lsort s)
-| o_ind ind : otr (tInd ind []) (Lind ind)
+| o_ind ind u : otr (tInd ind (Instance.of_level_instance u)) (Lind ind u)
 | o_prod na A B ld ids b :
     otr A ld -> 0 < #|ids| -> lam_like (#|ids| - 1) B ->
     otr (mkApps (lift0 (#|ids| - 1) B) (rels (#|ids| - 1))) b ->
@@ -302,18 +403,19 @@ Inductive otr : term -> lambda -> Prop :=
     Forall2 (fun d ld => otr (dtype d) ld.1 /\ cofix_body_code otr d ld.2 /\ cofix_rarg_ok d)
       mfix defs ->
     otr (tCoFix mfix i) (Lcofix i defs)
-| o_const kn : otr (tConst kn []) (Lconst kn)
+| o_const kn u : otr (tConst kn (Instance.of_level_instance u)) (Lconst kn u)
 (** genlambda's erasure of unused parameters ([Translate.mask_args]): an
     application of a constant [kn] (an alias of [kn'], [o_red]) whose
-    compiled body has the mask [m] ([ccode Σ], Ctable.v); an argument at a
+    compiled body, monomorphic or universe-polymorphic, has the mask [m]
+    ([masked_code], Ctable.v); an argument at a
     position the mask erases may be the dummy [Lint 0] instead of code for
     the argument ([margs]). *)
-| o_mask kn kn' m lb args las :
-    sred Σ (tConst kn []) (tConst kn' []) -> ccode Σ kn' = Some (BCdefined m lb) ->
+| o_mask kn kn' u m lb args las :
+    sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) -> masked_code (ccode Σ) kn' m lb ->
     args <> [] -> #|args| = #|las| ->
     (forall i a l, nth_error args i = Some a -> nth_error las i = Some l ->
        otr a l \/ (mask_keep m i = false /\ l = Lint 0)) ->
-    otr (mkApps (tConst kn []) args) (Lapp (Lconst kn') las)
+    otr (mkApps (tConst kn (Instance.of_level_instance u)) args) (Lapp (Lconst kn' u) las)
 | o_uint i : otr (tInt i) (Luint i)
 (** a primitive operation applied to as many arguments as its arity *)
 | o_prim kn op args las :
@@ -377,16 +479,16 @@ Qed.
 
 Lemma otr_Lapp_inv_gen t f ls : otr t (Lapp f ls) ->
   (exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls) \/
-  (exists kn kn' m lb args, sred Σ t (mkApps (tConst kn []) args) /\ f = Lconst kn' /\
-     sred Σ (tConst kn []) (tConst kn' []) /\ ccode Σ kn' = Some (BCdefined m lb) /\
+  (exists kn kn' u m lb args, sred Σ t (mkApps (tConst kn (Instance.of_level_instance u)) args) /\ f = Lconst kn' u /\
+     sred Σ (tConst kn (Instance.of_level_instance u)) (tConst kn' (Instance.of_level_instance u)) /\ masked_code (ccode Σ) kn' m lb /\
      args <> [] /\ margs m args ls).
 Proof.
 move=> H; remember (Lapp f ls) as l eqn:E; induction H; try discriminate.
-- case: (IHotr E) => [[h [args [Hr Hrest]]]|[kn [kn' [m [lb [args [Hr Hrest]]]]]]].
+- case: (IHotr E) => [[h [args [Hr Hrest]]]|[kn [kn' [u [m [lb [args [Hr Hrest]]]]]]]].
   + by left; exists h, args; split => //; apply: sred_trans H Hr.
-  + by right; exists kn, kn', m, lb, args; split => //; apply: sred_trans H Hr.
+  + by right; exists kn, kn', u, m, lb, args; split => //; apply: sred_trans H Hr.
 - case: E => <- <-; left; exists h, args; split => //; exact: sred_refl.
-- case: E => <- <-; right; exists kn, kn', m, lb, args; split; first exact: sred_refl.
+- case: E => <- <-; right; exists kn, kn', u, m, lb, args; split; first exact: sred_refl.
   by do 4 (split => //).
 Qed.
 
@@ -408,20 +510,20 @@ Qed.
 
 Lemma otr_Lapp_inv_nomask t f ls :
   otr t (Lapp f ls) ->
-  (forall kn' m lb, f = Lconst kn' -> ccode Σ kn' = Some (BCdefined m lb) -> m = []) ->
+  (forall kn' u m lb, f = Lconst kn' u -> masked_code (ccode Σ) kn' m lb -> m = []) ->
   exists h args, sred Σ t (mkApps h args) /\ args <> [] /\ otr h f /\ Forall2 otr args ls.
 Proof.
-move=> /otr_Lapp_inv_gen [//|[kn [kn' [m [lb [args [Hr [Ef [Hs [Ec [Hne Hm]]]]]]]]]]] Hnm.
-have Em := Hnm _ _ _ Ef Ec; subst m f.
-exists (tConst kn []), args; split => //; split => //; split; first exact: o_red Hs (o_const _).
+move=> /otr_Lapp_inv_gen [//|[kn [kn' [u [m [lb [args [Hr [Ef [Hs [Ec [Hne Hm]]]]]]]]]]]] Hnm.
+have Em := Hnm _ _ _ _ Ef Ec; subst m f.
+exists (tConst kn (Instance.of_level_instance u)), args; split => //; split => //; split; first exact: o_red Hs (o_const _ _).
 exact: margs_nil.
 Qed.
 
-Lemma otr_Lconst_inv t kn : otr t (Lconst kn) -> sred Σ t (tConst kn []).
+Lemma otr_Lconst_inv t kn u : otr t (Lconst kn u) -> sred Σ t (tConst kn (Instance.of_level_instance u)).
 Proof.
-move=> H; remember (Lconst kn) as l eqn:E; induction H; try discriminate.
+move=> H; remember (Lconst kn u) as l eqn:E; induction H; try discriminate.
 - exact: sred_trans H (IHotr E).
-- by case: E => ->; apply: sred_refl.
+- by case: E => -> ->; apply: sred_refl.
 Qed.
 
 Lemma otr_Lint_inv t tag : otr t (Lint tag) ->
@@ -494,11 +596,11 @@ move=> H; remember (Lsort s) as l eqn:E; induction H; try discriminate.
 - by case: E => ->; apply: sred_refl.
 Qed.
 
-Lemma otr_Lind_inv t ind : otr t (Lind ind) -> sred Σ t (tInd ind []).
+Lemma otr_Lind_inv t ind u : otr t (Lind ind u) -> sred Σ t (tInd ind (Instance.of_level_instance u)).
 Proof.
-move=> H; remember (Lind ind) as l eqn:E; induction H; try discriminate.
+move=> H; remember (Lind ind u) as l eqn:E; induction H; try discriminate.
 - exact: sred_trans H (IHotr E).
-- by case: E => ->; apply: sred_refl.
+- by case: E => -> ->; apply: sred_refl.
 Qed.
 
 Lemma otr_Lprod_inv_body t ld lc : otr t (Lprod ld lc) ->
@@ -650,6 +752,18 @@ Proof. by rw lift_rename rename_inst; apply: lam_like_inst. Qed.
 
 Lemma lam_like_subst s k n t : lam_like n t -> lam_like n (subst s k t).
 Proof. by rw subst_inst; apply: lam_like_inst. Qed.
+
+Lemma lam_like_subst_instance u n t : lam_like n t -> lam_like n (subst_instance u t).
+Proof.
+elim=> {n t} [t|n t t1 Hs _ IH|n na A b _ IH|n ind c u' args mib oib cdecl tag Hi Hn
+              |n m t _ IH1 _ IH2|n kn op args Hop Hn].
+- exact: ll_zero.
+- exact: ll_red (sred_subst_instance _ _ _ _ Hs) IH.
+- exact: ll_lam IH.
+- by rw subst_instance_mkApps; apply: ll_ctor Hi _; rw length_map.
+- apply: ll_app IH1 _; move: IH2; by rw subst_instance_mkApps subst_instance_lift map_subst_instance_rels.
+- by rw subst_instance_mkApps; apply: ll_prim Hop _; rw length_map.
+Qed.
 
 Lemma lam_like_mkApps n t args : lam_like n t -> lam_like (n - #|args|) (mkApps t args).
 Proof. by move=> H; have := lam_like_inst_mkApps _ _ H ids args; rw subst_ids. Qed.

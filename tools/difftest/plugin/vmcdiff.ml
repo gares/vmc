@@ -9,7 +9,9 @@
    - model side: the lambda term that the real side compiled
      ([Vmlambda.lambda_of_constr], i.e. after [Genlambda.optimize]),
      translated to the model's IR (theories/Lambda/Syntax.v: 0-based
-     indices), compiled by [Bytegen.compile] and [Emit.to_memory];
+     indices), compiled by [Bytegen.compile] (in the mode [Global], as
+     [Vmbytegen.compile] compiles a term; the bodies of constants:
+     bodydiff.ml) and [Emit.to_memory];
    - optimiser: the lambda term before [Genlambda.optimize] (genlambda's
      translation, [Genlambda.Make] instantiated as [Vmlambda] does),
      translated to the model's IR and optimised by the extracted
@@ -28,7 +30,7 @@
                    labels and relocation identifiers compared symbolically;
    - [SKIP]        the lambda term is outside the model's IR (with the
                    deviation it corresponds to, e.g. universe-polymorphic
-                   inductive types, constants);
+                   inductive types);
    - [DIFF]        an unexplained difference: a bug in the model, or an
                    undocumented deviation;
    and, for the optimiser, [optimize: same] (or [same (identity)] when the
@@ -105,6 +107,9 @@ let disassemble (words : int array) (slot : int -> string) : instr list =
       | "MAKESWITCHBLOCK" ->
         [Typ (p + 1 + word (p + 1)); lab (p + 2); Slot (slot (p + 3)); Int (word (p + 4))], p + 5
       | "GETGLOBAL" | "PUSHGETGLOBAL" -> [Slot (slot (p + 1))], p + 2
+      | "SUBSTINSTANCE" ->
+        (* vmemitcodes.ml:508-509: the slot of the instance *)
+        [Slot (slot (p + 1))], p + 2
       | _ when is_check_int63 name ->
         (* vmemitcodes.ml:544-546: the opcode, then the slot of the
            constant ([slot_for_getglobal]) *)
@@ -167,7 +172,7 @@ type nonsubst_reloc =
   | SReloc_Const_sort of Sorts.t
   | SReloc_Const_evar of Obj.t
   | SReloc_Const_b0 of int
-  | SReloc_Const_univ_instance of Obj.t
+  | SReloc_Const_univ_instance of UVars.Instance.t
   | SReloc_Const_val of Vmvalues.structured_values
   | SReloc_Const_uint of Uint63.t
   | SReloc_Const_float of Obj.t
@@ -248,6 +253,12 @@ let sort_string s = Pp.string_of_ppcmds (Sorts.raw_pr s)
    [PosDef.Pos.pred_double]) and is one constant of the model. *)
 let constant_string (c : Constant.t) = KerName.to_string (Constant.canonical c)
 
+(* A universe instance, printed as its quoting ([model_level], below) to
+   the model's levels; sort qualities are printed apart (the model has
+   none). *)
+let instance_printer : (UVars.Instance.t -> string) ref = ref (fun _ -> "?")
+let real_instance_string u = !instance_printer u
+
 let real_reloc_string env tp_reloc = function
   | SReloc_Const_ind ind -> "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive env ind)
   | SReloc_getglobal c -> "global " ^ constant_string c
@@ -258,7 +269,7 @@ let real_reloc_string env tp_reloc = function
     | SReloc_Const_val v -> "val " ^ sv_string (Obj.repr v)
     | SReloc_Const_sort s -> "sort " ^ sort_string s
     | SReloc_Const_evar _ -> "evar"
-    | SReloc_Const_univ_instance _ -> "univ_instance"
+    | SReloc_Const_univ_instance u -> "univ_instance " ^ real_instance_string u
     | SReloc_Const_uint i -> "uint " ^ Uint63.to_string i
     | SReloc_Const_float _ -> "float"
     | SReloc_Const_string _ -> "string"
@@ -271,10 +282,12 @@ type compiled = {
   fv : int list;                 (* FVrel indices *)
 }
 
-let real_compile env c : compiled =
+let rec real_compile env c : compiled =
   match Vmbytegen.compile ~fail_on_error:true env (Genlambda.empty_evars env) c with
   | None -> CErrors.user_err Pp.(str "the VM is disabled")
-  | Some (_mask, tp, pl) ->
+  | Some (_mask, tp, pl) -> real_code env tp pl
+
+and real_code env tp pl : compiled =
     check_layout (Obj.repr tp) (Obj.repr pl);
     let tp : to_patch_mirror = Obj.magic tp and pl : patches_mirror = Obj.magic pl in
     let bytes = decompress_code tp.tp_code in
@@ -318,6 +331,7 @@ type ctx = {
   mutable inds : inductive list;
   mutable sorts : (Sorts.t * M.Sort.t) list;
   mutable consts : Constant.t list;
+  mutable levels : (M.Level.t_ * Univ.Level.t) list;
 }
 
 let ind_index ctx ind =
@@ -360,26 +374,71 @@ let model_const ctx c : M.kername =
 (* Sorts as MetaRocq quotes them: [Set] is [Type] of the level [lzero], a
    universe is the set of its level expressions (a sorted list, kept
    canonical with [LevelExprSet.Raw.add]); named levels by their name. *)
-let model_level (l : Univ.Level.t) : M.Level.t =
+let model_level_of (l : Univ.Level.t) : M.Level.t =
   if Univ.Level.is_set l then M.Level.Coq_lzero
   else match Univ.Level.var_index l with
     | Some n -> M.Level.Coq_lvar (nat_of_int n)
     | None -> M.Level.Coq_level (bytestring (Univ.Level.to_string l))
 
-let model_universe (u : Univ.Universe.t) : M.Universe.t =
-  List.fold_left (fun acc (l, k) -> M.LevelExprSet.Raw.add (model_level l, nat_of_int k) acc)
+(* The levels met, for the way back ([rocq_level]). *)
+let model_level_ctx ctx (l : Univ.Level.t) : M.Level.t =
+  let ml = model_level_of l in
+  if not (List.mem_assoc ml ctx.levels) then ctx.levels <- ctx.levels @ [ml, l];
+  ml
+
+let rocq_level ctx (ml : M.Level.t) : Univ.Level.t =
+  match ml with
+  | M.Level.Coq_lzero -> Univ.Level.set
+  | M.Level.Coq_lvar n -> Univ.Level.var (int_of_nat n)
+  | M.Level.Coq_level _ ->
+    match List.assoc_opt ml ctx.levels with
+    | Some l -> l
+    | None -> failwith "rocq_level: a level the quoting did not meet"
+
+let level_string (l : M.Level.t) : string =
+  match l with
+  | M.Level.Coq_lzero -> "Set"
+  | M.Level.Coq_lvar n -> "Var(" ^ string_of_int (int_of_nat n) ^ ")"
+  | M.Level.Coq_level s -> string_of_bytestring s
+
+let model_instance_string (u : M.Level.t list) : string =
+  "@{" ^ String.concat " " (List.map level_string u) ^ "}"
+
+let () = instance_printer := (fun u ->
+    let qs, us = UVars.Instance.to_array u in
+    (if qs = [||] then "" else "qualities " ^ Pp.string_of_ppcmds (UVars.Instance.pr Sorts.raw_printer u) ^ " ")
+    ^ model_instance_string (List.map model_level_of (Array.to_list us)))
+
+(* The levels of an instance, without sort qualities (outside the model). *)
+let model_instance ctx (u : UVars.Instance.t) : M.Level.t list =
+  let qs, us = UVars.Instance.to_array u in
+  if qs <> [||] then raise (Outside "universe instance with sort qualities");
+  List.map (model_level_ctx ctx) (Array.to_list us)
+
+let model_universe ctx (u : Univ.Universe.t) : M.Universe.t =
+  List.fold_left (fun acc (l, k) -> M.LevelExprSet.Raw.add (model_level_ctx ctx l, nat_of_int k) acc)
     [] (Univ.Universe.repr u)
 
 let model_sort ctx (s : Sorts.t) : M.Sort.t =
   let ms = match s with
     | Sorts.SProp -> M.Sort.Coq_sSProp
     | Sorts.Prop -> M.Sort.Coq_sProp
-    | Sorts.Set -> M.Sort.Coq_sType (model_universe Univ.Universe.type0)
-    | Sorts.Type u -> M.Sort.Coq_sType (model_universe u)
+    | Sorts.Set -> M.Sort.Coq_sType (model_universe ctx Univ.Universe.type0)
+    | Sorts.Type u -> M.Sort.Coq_sType (model_universe ctx u)
     | Sorts.GSort _ | Sorts.VSort _ -> raise (Outside "Lsort of a sort with a quality variable") in
   if not (List.exists (fun (s', _) -> Sorts.equal s s') ctx.sorts) then
     ctx.sorts <- ctx.sorts @ [s, ms];
   ms
+
+(* The way back, for the sorts the conversion model compares (instantiated
+   sorts and the levels of instances included). *)
+let rocq_sort ctx (s : M.Sort.t) : Sorts.t =
+  match s with
+  | M.Sort.Coq_sSProp -> Sorts.sprop
+  | M.Sort.Coq_sProp -> Sorts.prop
+  | M.Sort.Coq_sType u ->
+    Sorts.sort_of_univ
+      (Univ.Universe.unrepr (List.map (fun (l, k) -> rocq_level ctx l, int_of_nat k) u))
 
 let max_small_tag = 1 lsl 16
 
@@ -469,20 +528,17 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
     if not (UVars.Instance.is_empty u) then
       raise (Outside "Lind with a universe instance (universe-polymorphic inductive type: \
                       rejected by Translate.v)");
-    M.Lind (model_ind ctx ind)
+    M.Lind (model_ind ctx ind, [])
   | Genlambda.Lprod (dom, codom) -> M.Lprod (tm dom, tm codom)
   | Genlambda.Llet (_, d, b) -> M.Llet (anon, tm d, tm b)
   | Genlambda.Lvar _ -> raise (Outside "Lvar")
   | Genlambda.Levar _ -> raise (Outside "Levar")
   | Genlambda.Lconst (kn, u) ->
     (* a global constant, after genlambda's [get_alias] (its unused
-       arguments are already the dummy [Lint 0] in the application); the
-       universe-polymorphic case ([Ksubstinstance]) is outside the model;
-       constants marked [Register Inline] are unfolded by genlambda and
-       never reach this case *)
-    if not (UVars.Instance.is_empty u) then
-      raise (Outside "Lconst with a universe instance (universe-polymorphic constant)");
-    M.Lconst (model_const ctx kn)
+       arguments are already the dummy [Lint 0] in the application), with
+       its universe instance; constants marked [Register Inline] are
+       unfolded by genlambda and never reach this case *)
+    M.Lconst (model_const ctx kn, model_instance ctx u)
   | Genlambda.Lproj (p, c) ->
     (* the projection's inductive type, number of parameters and index
        (PCUIC's [projection], Syntax.v); the compiler reads the index *)
@@ -514,7 +570,9 @@ let rec to_model ctx (l : Vmlambda.lambda) : M.lambda =
   | Genlambda.Lfloat _ -> raise (Outside "Lfloat")
   | Genlambda.Lstring _ -> raise (Outside "Lstring")
 
-let model_compile ctx (lam : M.lambda) : compiled =
+(* The model's code for [lam]: a term in the mode [Global] ([md = None]),
+   or the body of a constant in the mode [md] ([compile_link_at]). *)
+let model_compile ?md ctx (lam : M.lambda) : compiled =
   let index_of eq x l =
     let rec go k = function
       | [] -> raise (Disasm "model: unknown foreign constant")
@@ -533,8 +591,14 @@ let model_compile ctx (lam : M.lambda) : compiled =
     (* the bodies the model links after the term: not compared here *)
     M.ge_link = [];
     (* the fragments after the program: not compared either *)
-    M.ge_makeaccu = M.O } in
-  let cp = M.compile ge lam in
+    M.ge_makeaccu = M.O;
+    (* the payload names of the levels of a closed instance: read by
+       [Emit.globals] only *)
+    M.ge_level_key = (fun _ -> M.O);
+    M.ge_univ = M.Global } in
+  let cp = match md with
+    | None -> M.compile ge lam
+    | Some md -> { M.cp_fv = []; M.cp_segments = fst (M.compile_link_at ge M.O md lam) } in
   let code, relocs = M.to_memory cp.M.cp_segments in
   let words = Array.of_list (List.map int_of_z code) in
   let reloc_string = function
@@ -548,6 +612,7 @@ let model_compile ctx (lam : M.lambda) : compiled =
       "ind " ^ Pp.string_of_ppcmds (Printer.pr_inductive ctx.env (ind_of ind))
     | M.Reloc_const (M.Const_val c) -> "val " ^ sconst_string c
     | M.Reloc_const (M.Const_uint i) -> "uint " ^ Uint63.to_string i
+    | M.Reloc_const (M.Const_univ_instance u) -> "univ_instance " ^ model_instance_string u
     | M.Reloc_getglobal (_, kn) ->
       let k = int_of_string (string_of_bytestring kn) in
       "global " ^ constant_string (List.nth ctx.consts k) in
@@ -557,7 +622,7 @@ let model_compile ctx (lam : M.lambda) : compiled =
     if id < 0 || id >= Array.length relocs then
       raise (Disasm (Printf.sprintf "word %d: no relocation %d" p id));
     relocs.(id) in
-  { words; slot; slot_positions = None; fv = List.map int_of_nat cp.M.cp_fv }
+  { words; slot; slot_positions = None; fv = List.map (function M.FVrel i -> int_of_nat i | M.FVuniv -> -1) cp.M.cp_fv }
 
 (* ------------------------------------------------------------------------ *)
 (* Tests *)
@@ -621,7 +686,8 @@ let rec pp_mlam (l : M.lambda) : string =
       (String.concat " | " (List.map (fun (ids, b) ->
            Printf.sprintf "\\%d. %s" (List.length ids) (pp_mlam b)) brs.M.nonconstant_branches))
   | M.Lsort _ -> "sort"
-  | M.Lind i -> "ind" ^ string_of_int (int_of_nat i.M.inductive_ind)
+  | M.Lind (i, u) -> "ind" ^ string_of_int (int_of_nat i.M.inductive_ind)
+                     ^ (if u = [] then "" else model_instance_string u)
   | M.Lprod (d, c) -> Printf.sprintf "(prod %s %s)" (pp_mlam d) (pp_mlam c)
   | M.Llet (_, d, b) -> Printf.sprintf "(let %s in %s)" (pp_mlam d) (pp_mlam b)
   | M.Lval c -> "val:" ^ sconst_string c
@@ -635,7 +701,8 @@ let rec pp_mlam (l : M.lambda) : string =
       (String.concat "; " (List.map (fun (ty, bd) ->
            Printf.sprintf "%s := %s" (pp_mlam ty) (pp_mlam bd)) defs))
   | M.Lproj (p, c) -> Printf.sprintf "(proj %d %s)" (int_of_nat p.M.proj_arg) (pp_mlam c)
-  | M.Lconst (_, kn) -> "const:" ^ string_of_bytestring kn
+  | M.Lconst ((_, kn), u) -> "const:" ^ string_of_bytestring kn
+                             ^ (if u = [] then "" else model_instance_string u)
   | M.Luint i -> "uint:" ^ Uint63.to_string i
   | M.Lprim ((_, kn), _, a) -> Printf.sprintf "(prim %s %s)" (string_of_bytestring kn) (args a)
 
@@ -698,9 +765,10 @@ let hazards : (string * string) list ref = ref []
    difference; with VMC_DIFFTEST_LISTING, also when they agree) and the
    real code. Also used by the test of the model's own translation
    (trdiff.ml). *)
-let compare_code env ctx body (ml : M.lambda) : verdict * Pp.t * instr list =
-  let real = real_compile env body in
-  let model = model_compile ctx ml in
+let rec compare_code env ctx body (ml : M.lambda) : verdict * Pp.t * instr list =
+  compare_compiled (real_compile env body) (model_compile ctx ml)
+
+and compare_compiled (real : compiled) (model : compiled) : verdict * Pp.t * instr list =
   let rcode = disassemble real.words real.slot in
   let mcode = disassemble model.words model.slot in
   (* the disassembler finds exactly the compiler's relocation slots *)
@@ -734,7 +802,7 @@ let check name nopen (c : Constr.t) =
   let env = Global.env () in
   let ctx_rel, body = Term.decompose_lambda_n_decls nopen c in
   let env = Environ.push_rel_context ctx_rel env in
-  let ctx = { env; inds = []; sorts = []; consts = [] } in
+  let ctx = { env; inds = []; sorts = []; consts = []; levels = [] } in
   let mlam = ref None in
   let verdict, details =
     try

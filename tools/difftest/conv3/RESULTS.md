@@ -1,5 +1,36 @@
 # conv3diff results (2026-12-13; MAKEACCU rebuild, fixpoint rules and constant atoms 2026-12-14; conversion problem and large tags 2026-12-17; cofixpoint pairs and rules 2026-12-18)
 
+## Universe instances in the checker, hybrid 9.3.1, macOS (2026-12-24)
+
+The checker `cv` of `theories/Test/ConvL3Check.v` now has the rules of
+`conv3` for universe instances: `whd_accu_c` reads a sort atom applied to
+one instance (`wa_sort_inst`), two sorts each possibly applied to an
+instance are compared after instantiation (`sort_c`, `ca3_sort_inst`), and
+two universe-polymorphic constants by their instances, then the rest of
+the stacks, then the other arguments (`cid_c`, `ca3_const_inst`), in
+`Vconv`'s order. `conv3_check_sound` is proved again; it has one more
+hypothesis, `inst_convb_sound`. The plugin decodes levels and instances
+(README.md). Command: `scripts/conv3diff.sh` (default corpus, variant
+`hybrid`, built at 1ffff2b with the verified `SUBSTINSTANCE`).
+
+| Corpus | Pairs | CONV: AGREE (conv. / not) | CUMUL: AGREE (conv. / not) | KNOWN | GAP | OUTSIDE | DIFF | Values cross-checked (both problems) |
+|---|---|---|---|---|---|---|---|---|
+| `conv/UnivPairs.v` | 67 | 66 (41 / 25) | 66 (50 / 16) | 0 | 0 | 1 + 1 | **0** | 560 |
+
+The OUTSIDE pair is `ind_poly` (`pbox@{Set} nat`, a polymorphic inductive
+type). Readers: 102 sort atoms applied to an instance, 100 instances of
+constants, 8 instances in switch stacks or environments. The other files
+give the counts of the sections below, unchanged (`conv/ConvPairs.v` has
+109 pairs now: 109 AGREE for each problem, 3 flagged). The whole corpus: 755
+pairs, 1506 AGREE, 2 KNOWN, 2 OUTSIDE, 0 DIFF.
+
+Mutations: `inst_convb` always true makes 9 pairs DIFF for each problem
+(`ax_diff`, `ax_diff_rev`, `ax_diff_w`, `ax2_perm`, `ax_fun_diff`,
+`ax_fun_partial_diff`, `ax_under_diff`, `ax_alias_diff`,
+`ax_in_body_diff`: `conv3` says convertible); `subst_sort` the identity
+stops the run with the anomaly "Universe Var(0) undefined" (a sort of the
+body compared unsubstituted).
+
 ## Primitive integers, hybrid and switch 9.3.1, macOS (2026-12-19)
 
 `conv/Int63Pairs.v` runs unchanged: the checker reads an integer as an

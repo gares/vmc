@@ -35,7 +35,8 @@ Definition rtbl0 : reloc_table := [(0, 0); (1, 1); (2, 2)]%nat.
     every sort 0; every constant is named 2 and linked as the integer 7
     (section 21). *)
 Definition ge : glob_env :=
-  mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat) (fun _ => Vint 7) [] 0.
+  mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat) (fun _ => Vint 7) [] 0
+    (fun _ => 3%nat) Global.
 Definition x := anonR.
 Definition int (n : nat) : lambda := Lint n.
 Definition blk (tag : nat) (args : list lambda) : lambda := Lmakeblock tag args.
@@ -151,7 +152,7 @@ Proof. by vm_compute. Qed.
 
 Definition brs4 : lam_branches :=
   mk_lam_branches [int 0] [([x], Lrel 0); ([x; x], Lrel 1)].
-Definition pt0 : lambda := Llam [x] (Lind ind0).
+Definition pt0 : lambda := Llam [x] (Lind ind0 []).
 Definition t4 := Llam [x] (Lcase ci0 pt0 (Lrel 0) brs4).
 
 Example t4_instructions :
@@ -455,7 +456,7 @@ Proof. by vm_compute. Qed.
     in the global data (GETGLOBAL, PUSHGETGLOBAL after a push). *)
 
 Definition t13 :=
-  Lprod (Lsort sProp) (Llam [x] (Lprod (Lrel 0) (Llam [x] (Lind ind0)))).
+  Lprod (Lsort sProp) (Llam [x] (Lprod (Lrel 0) (Llam [x] (Lind ind0 [])))).
 
 Example t13_instructions :
   compile ge t13 =
@@ -609,7 +610,7 @@ Fixpoint nat_v (n : nat) : value := match n with O => Vint 0 | S n => Vblock 1 [
 Definition add_body : lambda :=
   Lcase ci0 pt0 (Lrel 0)
     (mk_lam_branches [Lrel 1] [([x], blk 1 [Lapp (Lrel 3) [Lrel 2; Lrel 0]]); ([x; x], Lrel 3)]).
-Definition add : lambda := Lfix 0 [mk_lfixdef 1 (Lind ind0) (Llam [x; x] add_body)].
+Definition add : lambda := Lfix 0 [mk_lfixdef 1 (Lind ind0 []) (Llam [x; x] add_body)].
 
 Definition t19 := Lapp add [nat_l 2; nat_l 3].
 
@@ -685,7 +686,7 @@ Definition odd_b : lambda :=
   Llam [x] (Lcase ci0 pt0 (Lrel 0)
               (mk_lam_branches [int 0] [([x], Lapp (Lrel 3) [Lrel 0]); ([x; x], int 0)])).
 Definition evenodd (i : nat) : lambda :=
-  Lfix i [mk_lfixdef 0 (Lind ind0) even_b; mk_lfixdef 0 (Lsort sProp) odd_b].
+  Lfix i [mk_lfixdef 0 (Lind ind0 []) even_b; mk_lfixdef 0 (Lsort sProp) odd_b].
 
 Example t19_evenodd_wf : SimCompile.wf_lam 1 (evenodd 0) && SimCompile.wf_lam 1 (evenodd 1).
 Proof. by vm_compute. Qed.
@@ -715,7 +716,7 @@ Definition addl_body : lambda :=
   Lcase ci0 pt0 (Lrel 0)
     (mk_lam_branches [Lrel 1] [([x], blk 1 [Lapp (Lrel 4) [Lrel 2; Lrel 0]]); ([x; x], Lrel 3)]).
 Definition addl : lambda :=
-  Lfix 0 [mk_lfixdef 1 (Lind ind0) (Llet x (int 0) (Llam [x; x] addl_body))].
+  Lfix 0 [mk_lfixdef 1 (Lind ind0 []) (Llet x (int 0) (Llam [x; x] addl_body))].
 
 Example t20_wf : SimCompile.wf_lam 0 (Lapp addl [nat_l 2; nat_l 3]) = true.
 Proof. by vm_compute. Qed.
@@ -746,7 +747,7 @@ Definition addb_body : lambda :=
   Lcase ci0 pt0 (Lrel 0)
     (mk_lam_branches [Lrel 1] [([x], blk 1 [Lapp (Lrel 4) [Lrel 3; Lrel 0]]); ([x; x], Lrel 3)]).
 Definition addb : lambda :=
-  Lfix 0 [mk_lfixdef 1 (Lind ind0) (Llam [x] (Llet x (blk 1 [Lrel 0]) (Llam [x] addb_body)))].
+  Lfix 0 [mk_lfixdef 1 (Lind ind0 []) (Llam [x] (Llet x (blk 1 [Lrel 0]) (Llam [x] addb_body)))].
 
 Example t20_between_wf : SimCompile.wf_lam 0 (Lapp addb [nat_l 2; nat_l 3]) = true.
 Proof. by vm_compute. Qed.
@@ -761,7 +762,7 @@ Proof. by vm_compute. Qed.
 
 Definition kc : kername := (MPfile [], "c").
 Definition kd : kername := (MPfile [], "d").
-Definition t21 := blk 1 [Lconst kc; Lconst kd; Lconst kc].
+Definition t21 := blk 1 [Lconst kc []; Lconst kd []; Lconst kc []].
 
 Example t21_instructions :
   compile ge t21 =

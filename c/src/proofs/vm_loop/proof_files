@@ -119,6 +119,7 @@ generated_proof_rocq_proj_default.v
 generated_proof_rocq_proj_enter.v
 generated_proof_rocq_proj_force.v
 generated_proof_rocq_proj_frame.v
+generated_proof_rocq_subst_instance_vm.v
 generated_proof_rocq_tail0_step.v
 generated_proof_rocq_u64_of_value.v
 generated_proof_rocq_uint63_div.v
@@ -237,6 +238,7 @@ generated_proof_step_RESTART.v
 generated_proof_step_RETURN.v
 generated_proof_step_SETFIELD.v
 generated_proof_step_STOP.v
+generated_proof_step_SUBSTINSTANCE.v
 generated_proof_step_SWITCH.v
 generated_proof_uint63_addmuldiv.v
 generated_proof_uint63_div21.v

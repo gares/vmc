@@ -1,7 +1,8 @@
 (** * The precondition of the C loop holds of real programs
 
-    TopApplicable.v applies the main theorem to three programs, and
-    TypesApplicable.v to two types with variables: on each side, the C loop
+    TopApplicable.v applies the main theorem to three programs,
+    TypesApplicable.v to two types with variables, and UnivApplicable.v to
+    a program with universe-polymorphic constants: on each side, the C loop
     starts from the memory state [mem1.2] (or [mem2.2])
     that the loader builds, and returns ([ran1], [ran2]). This file proves
     that the precondition of the loop, [ModelInt63.vm_safe_pi], holds of
@@ -26,7 +27,12 @@ From VMC.Compile Require Import Emit FastEmit.
 From VMC.Repr Require Import ModelInt63.
 From VMC.Refine Require Import ProgCheck.
 From VMC.Main Require Import VmSafe.
-From VMC.Test Require TopApplicable TypesApplicable.
+From VMC.Compile Require Import Link.
+From VMC.Compile Require StaticSyn.
+From VMC.Refine Require Load.
+From VMC.Main Require Import Top VmCheck.
+From VMC.Machine Require Values.
+From VMC.Test Require TopApplicable TypesApplicable UnivApplicable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Spec Require Import PrimRed RewRules RewPrim RewMeta.
 From VMC.Spec Require Import RewMetaSRAll.
@@ -52,7 +58,7 @@ Proof.
 move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 have [σ1 [r [m [Hran _]]]] := ran1.
 refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
-  cs ids [] 0 ge1 P1 ring_term bool_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2
+  cs ids [] [] 0 ge1 P1 ring_term bool_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2
   σ1 r (ring_typed wfΣ) eq_refl _ link1 load1 _ _ code1 Hran).
 - exact: compile_program_fast_ok.
 - exact: surjective_pairing.
@@ -65,7 +71,7 @@ Proof.
 move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 have [σ1 [r [m [Hran _]]]] := ran2.
 refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
-  cs ids [] 0 ge2 P2 true_term bool_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2
+  cs ids [] [] 0 ge2 P2 true_term bool_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2
   σ1 r (true_typed wfΣ) eq_refl _ link2 load2 _ _ code2 Hran).
 - exact: compile_program_fast_ok.
 - exact: surjective_pairing.
@@ -89,7 +95,7 @@ Theorem safe1 : wf Σ -> rew_guard prim_rules ->
 Proof.
 move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
-  cs ids [] M ge1 P1 f_term fun_type lam1 tab vals1 200 fuel M mem1.1 mem1.2
+  cs ids [] [] M ge1 P1 f_term fun_type lam1 tab vals1 200 fuel M mem1.1 mem1.2
   fin1 _ (f_typed wfΣ) eq_refl _ link1 load1 _ _ code1 ran1).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ mem1).
@@ -101,7 +107,7 @@ Theorem safe2 : wf Σ -> rew_guard prim_rules ->
 Proof.
 move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
-  cs ids [] M ge2 P2 g_term fun_type lam2 tab vals2 200 fuel M mem2.1 mem2.2
+  cs ids [] [] M ge2 P2 g_term fun_type lam2 tab vals2 200 fuel M mem2.1 mem2.2
   fin2 _ (g_typed wfΣ) eq_refl _ link2 load2 _ _ code2 ran2).
 - exact: compile_program_fast_ok.
 - vm_cast_no_check (@eq_refl _ mem2).
@@ -126,7 +132,7 @@ Proof.
 move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 have [σ1 [r [m [Hran _]]]] := ran1.
 refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
-  cs ids [] 0 ge1 P1 cf_term bool_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2
+  cs ids [] [] 0 ge1 P1 cf_term bool_term lam1 tab vals1 200 fuel 0 mem1.1 mem1.2
   σ1 r (cf_typed wfΣ) eq_refl _ link1 load1 _ _ code1 Hran).
 - exact: compile_program_fast_ok.
 - exact: surjective_pairing.
@@ -139,7 +145,7 @@ Proof.
 move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 have [σ1 [r [m [Hran _]]]] := ran2.
 refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
-  cs ids [] 0 ge2 P2 true_term bool_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2
+  cs ids [] [] 0 ge2 P2 true_term bool_term lam2 tab vals2 200 fuel 0 mem2.1 mem2.2
   σ1 r (true_typed wfΣ) eq_refl _ link2 load2 _ _ code2 Hran).
 - exact: compile_program_fast_ok.
 - exact: surjective_pairing.
@@ -164,7 +170,7 @@ Theorem safe1 : wf Σ -> rew_guard prim_rules ->
 Proof.
 move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 refine (vm_safe_check_open Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
-  cs ids ss M ge1 P1 Γ t1 (tSort s_types) lam1 tab vals1 200 fuel M env1
+  cs ids ss [] M ge1 P1 Γ t1 (tSort s_types) lam1 tab vals1 200 fuel M env1
   mem1.1 mem1.2 fin1 _ (t1_typed wfΣ) eq_refl _ link1 fv1 _ load1 _ _ code1 ran1).
 - exact: compile_program_fast_ok.
 - by [].
@@ -177,7 +183,7 @@ Theorem safe2 : wf Σ -> rew_guard prim_rules ->
 Proof.
 move=> wfΣ HRG; pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
 refine (vm_safe_check_open Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
-  cs ids ss M ge2 P2 Γ t2 (tSort s_types) lam2 tab vals2 200 fuel M env2
+  cs ids ss [] M ge2 P2 Γ t2 (tSort s_types) lam2 tab vals2 200 fuel M env2
   mem2.1 mem2.2 fin2 _ (t2_typed wfΣ) eq_refl _ link2 fv2 _ load2 _ _ code2 ran2).
 - exact: compile_program_fast_ok.
 - by [].
@@ -186,3 +192,50 @@ refine (vm_safe_check_open Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := p
 Qed.
 
 End Types.
+
+(** The universe-polymorphic program: [val_test] and [4], [pA@{w}], and
+    [pT@{w}] and [Type@{w}]. *)
+Module Univ.
+Import UnivApplicable.Univ.
+
+Lemma safe_of t T lam vals mem fin : wf Σ -> rew_guard prim_rules -> Σ ;;; [] |- t : T ->
+  link_check_on (P_of lam vals) 200 fuel ge0 tab vals 0 lam = true ->
+  Load.load_check fw (pg_code (P_of lam vals)) (pg_globals (P_of lam vals)) (accumulate_pos (P_of lam vals))
+    env0 = true ->
+  mem_of lam vals = mem -> StaticSyn.wf_branches lam = true ->
+  code_check (pg_code (P_of lam vals)) (pg_globals (P_of lam vals)) = true ->
+  vm_ran Σ (ge_of vals) D [] t (R_of lam vals mem) mem.2 fin (Model.st_accu fin) ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam vals)) (accumulate_pos (P_of lam vals)) mem.1 cap mem.2.
+Proof.
+move=> wfΣ HRG Hty Hl Hld Hm Hb Hc Hran.
+pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids ss us M (ge_of vals) (P_of lam vals) t T lam tab vals 200 fuel M mem.1 mem.2
+  fin _ Hty eq_refl _ Hl Hld _ Hb Hc Hran).
+- exact: compile_program_fast_ok.
+- by rw -Hm -surjective_pairing.
+Qed.
+
+Ltac safe ty ran := move=> ? ?; apply: safe_of; (assumption || exact: ran || (apply: ty; assumption) || vm_eq).
+
+Theorem safe_v : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_v vals_v)) (accumulate_pos (P_of lam_v vals_v)) mem_v.1 cap mem_v.2.
+Proof. safe typed_v ran_v. Qed.
+
+Theorem safe_4 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_4 vals_4)) (accumulate_pos (P_of lam_4 vals_4)) mem_4.1 cap mem_4.2.
+Proof. safe typed_4 ran_4. Qed.
+
+Theorem safe_A : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_A vals_A)) (accumulate_pos (P_of lam_A vals_A)) mem_A.1 cap mem_A.2.
+Proof. safe typed_A ran_A. Qed.
+
+Theorem safe_T : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_T vals_T)) (accumulate_pos (P_of lam_T vals_T)) mem_T.1 cap mem_T.2.
+Proof. safe typed_T ran_T. Qed.
+
+Theorem safe_W : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_W vals_W)) (accumulate_pos (P_of lam_W vals_W)) mem_W.1 cap mem_W.2.
+Proof. safe typed_W ran_W. Qed.
+
+End Univ.

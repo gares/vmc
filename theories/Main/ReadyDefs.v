@@ -79,6 +79,7 @@ Fixpoint swok (G : ctable) (v : value) : bool :=
     forallb (swok G) ρ && forallb (swok G) args &&
     (if nth_error defs i is Some d then #|args| <=? cofix_ar d.2 else true) &&
     forallb (fun '(ty, bd) => consts_ok G ty && consts_ok G bd) defs
+  | Vuinst _ => true
   end
 with atom_swok (G : ctable) (a : atom) : bool :=
   match a with
@@ -169,7 +170,7 @@ move=> H Hd; rw /cofix_env forallb_app H andbT.
 by elim: #|defs| => //= n ->; rw H Hd andbT /=; case: nth_error.
 Qed.
 
-Lemma eval_ok_swok_all (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
+Lemma eval_ok_swok_all (HG : consts_bodies G) :
   (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> consts_ok l -> swok v) /\
   (forall ρ ls vs, eval_args_ok ρ ls vs -> forallb swok ρ -> forallb consts_ok ls ->
      forallb swok vs) /\
@@ -204,7 +205,7 @@ apply: eval_ok_all_mut.
   by rw H; case: nth_error.
 - by move=> ρ p c tag vs v _ IHc _ Hn H /= Hc; exact: nth_error_forallb Hn (IHc H Hc).
 - by move=> ρ p c a args _ IHc H /= Hc; rw andbT; exact: IHc H Hc.
-- by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG _ _ _ Hg).
+- by move=> ρ kn m b v Hg _ IHb _ _; exact: IHb isT (HG.1 _ _ _ Hg).
 - by move=> *.
 - by move=> *.
 - by move=> ρ kn op args xs [i|[]|[]|[]|[]] *.
@@ -224,6 +225,11 @@ apply: eval_ok_all_mut.
 - move=> ρ p c ρc defs i args tag vs v _ IHc _ IHf _ Hn H /= Hc.
   exact: nth_error_forallb Hn (IHf (IHc H Hc)).
 - by move=> ρ p c ρc defs i args a aargs _ IHc _ IHf H /= Hc; rw andbT; exact: IHf (IHc H Hc).
+- by move=> *.
+- by move=> *.
+- move=> ρ kn u m b vf u' v _ Hg _ IHf _ _ IHp _ _.
+  by apply: IHp => //; apply: IHf => //; rw consts_ok_mkLlam; exact: HG.2 _ _ _ _ Hg.
+- by move=> *.
 - by move=> *.
 - move=> ρ l ls v vs _ IHl _ IHls H /= /andP [Hl Hls].
   by rw (IHl H Hl) (IHls H Hls).
@@ -270,14 +276,14 @@ Qed.
 
 (** Evaluation keeps [swok], given code and compiled bodies that name only
     constants that evaluate. *)
-Lemma eval_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b) :
+Lemma eval_ok_swok (HG : consts_bodies G) :
   (forall ρ l v, eval_ok ρ l v -> forallb swok ρ -> consts_ok l -> swok v) /\
   (forall ρ ls vs, eval_args_ok ρ ls vs -> forallb swok ρ -> forallb consts_ok ls ->
      forallb swok vs) /\
   (forall f vs v, apply_ok f vs v -> swok f -> forallb swok vs -> swok v).
 Proof. by have [H1 [H2 [H3 _]]] := eval_ok_swok_all HG. Qed.
 
-Lemma run_switch_ok_swok (HG : forall kn m b, G kn = Some (BCdefined m b) -> consts_ok b)
+Lemma run_switch_ok_swok (HG : consts_bodies G)
     ρ brs a v :
   run_switch_ok G ρ brs a v -> forallb swok ρ -> consts_brs brs -> swok a -> swok v.
 Proof.
@@ -321,29 +327,43 @@ Definition slots_ok (sl : nat -> Prop) (Ξ : context) : Prop :=
 Definition typed_at (sl : nat -> Prop) (K : nat) (v : value) : Prop :=
   exists Ξ t, #|Ξ| = K /\ den Σ K v t /\ welltyped_x Σ Ξ t /\ slots_ok sl Ξ.
 
+Lemma cur_inst_slot_den K ρv σ ι : Forall2 (den Σ K) ρv σ -> cur_inst (ρv ++ inst_slot ι) = ι.
+Proof.
+move=> /Forall2_den_reindex H; have := cur_inst_slot _ _ _ ι H.
+by rw -(cur_inst_ren (fun l => K - S l) (ρv ++ _)) map_app; case: ι.
+Qed.
+
 (** The closure [Vclos ρ n b] applied to [n] fresh variables runs code for
-    a term well typed in a context of length [K + n]. *)
+    a term well typed in a context of length [K + n]. The environment is
+    [ρv], followed by the current instance [ι] if any ([inst_slot]); in an
+    instance the term is instantiated by [ι] and closed by [σ]
+    ([Denote.den_clos_inst]). *)
 Definition clos_typed (sl : nat -> Prop) (K : nat) (ρ : env) (n : nat) (b : lambda) : Prop :=
   0 < n /\ forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL (n + #|ρ|) b /\
   consts_ok (ccode Σ) b /\
-  exists Ξ σ t, #|Ξ| = K + n /\ Forall2 (den Σ (K + n)) (List.rev (fresh K n) ++ ρ) σ /\
-    otr Σ t b /\ welltyped_x Σ Ξ (subst σ 0 t) /\ slots_ok sl (skipn n Ξ).
+  exists Ξ ρv ι σ t, ρ = ρv ++ inst_slot ι /\ #|Ξ| = K + n /\
+    denv Σ (K + n) ι (List.rev (fresh K n) ++ ρv) σ /\
+    otr Σ t b /\ (ι = None \/ closedn #|σ| t) /\
+    welltyped_x Σ Ξ (subst σ 0 (inst_term ι t)) /\ slots_ok sl (skipn n Ξ).
 
 (** [ρ], [pt], [brs] are the environment, the return-type code and the
-    branches of a well-typed match ([Denote.da_switch]). *)
+    branches of a well-typed match ([Denote.da_switch], [Denote.da_switch_inst]
+    in an instance [ι], as in [clos_typed]). *)
 Definition sw_typed (sl : nat -> Prop) (K : nat) (ci : case_info) (ρ : env) (pt : lambda)
     (brs : lam_branches) : Prop :=
   forallb (ok K) ρ /\ forallb fixok ρ /\ forallb swok ρ /\ closedL #|ρ| pt /\
   closed_brs #|ρ| brs /\ consts_ok (ccode Σ) pt /\ consts_brs (ccode Σ) brs /\
-  exists Ξ σ p tbrs mib oib lt ns lbs cs bs c,
-    #|Ξ| = K /\ Forall2 (den Σ K) ρ σ /\
+  exists Ξ ρv ι σ p tbrs mib oib lt ns lbs cs bs c,
+    ρ = ρv ++ inst_slot ι /\ #|Ξ| = K /\ denv Σ K ι ρv σ /\
     lookup_inductive Σ (ci_ind ci) = Some (mib, oib) /\ ci_npar ci = ind_npars mib /\
     is_assumption_context (pcontext p) /\ otr Σ (preturn p) lt /\ #|ns| = #|pcontext p| /\
     Forall2 (fun br lb => otr Σ (bbody br) lb) tbrs lbs /\
     lambda_of_branches (ind_ctors oib) tbrs (map Some lbs) = Some (cs, bs) /\
     pt = mkLlam ns lt /\ brs = mk_lam_branches cs bs /\
+    (ι = None \/ test_predicate_k (fun _ => true) closedn #|σ| p && test_branches_k p closedn #|σ| tbrs) /\
     welltyped_x Σ Ξ
-      (tCase ci (map_predicate_k id (subst σ) 0 p) c (map_branches_k (subst σ) id 0 tbrs)) /\
+      (tCase ci (map_predicate_k id (subst σ) 0 (inst_pred ι p)) c
+         (map_branches_k (subst σ) id 0 (inst_brs ι tbrs))) /\
     slots_ok sl Ξ.
 
 (** A block of fixpoints, possibly applied to [args] (fewer than its
@@ -381,6 +401,7 @@ Inductive vready (sl : nat -> Prop) (K : nat) : value -> Prop :=
 | rd_cofix ρ defs i args :
     cofix_typed sl K ρ defs i args -> (forall v, In v args -> vready sl K v) ->
     vready sl K (Vcofix ρ defs i args)
+| rd_uinst u : vready sl K (Vuinst u)
 with aready (sl : nat -> Prop) (K : nat) : atom -> Prop :=
 | ard_rel n : aready sl K (Arel n)
 | ard_sort s : aready sl K (Asort s)

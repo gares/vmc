@@ -21,12 +21,17 @@
      - [code c]: the 32-bit code word at address [4 c] (Rocq's own
        [rocq_int_tcode]);
      - the payload decoders: the [id_key] of an [Aid] atom decoded by its
-       tag ([RelKey n], or [ConstKey kn] of a monomorphic constant),
-       [inductive] and [Sorts.t] values, compared with
-       [Environ.QConstant.equal], [Environ.QInd.equal] and
-       [Conversion.sort_cmp_universes pb'] as [Vconv] does, where [pb'] is
-       the problem the checker has at the two sorts ([pb] at the head and
-       through codomains of products, [Conv] everywhere else);
+       tag ([RelKey n], or [ConstKey kn]), [inductive] and [Sorts.t]
+       values, compared with [Environ.QConstant.equal], [Environ.QInd.equal]
+       and [Conversion.sort_cmp_universes pb'] as [Vconv] does, where [pb']
+       is the problem the checker has at the two sorts ([pb] at the head
+       and through codomains of products, [Conv] everywhere else);
+     - the universe instances: the levels of an instance word read as
+       [Univ.Level.t] blocks, a sort instantiated by
+       [UVars.subst_instance_sort], a constant polymorphic when its
+       universe context is not empty (as [Vconv]'s
+       [table_key_instance]), two instances compared with
+       [Conversion.convert_instances ~flex:false];
      - the re-entries, built by the checker as [conv3] builds them
        ([apply_fresh3], [apply_whd3], [type_of_switch3], [branch_arg3],
        [apply_switch3], [conv_fix3]'s types and [mk_fix_body3],
@@ -65,8 +70,8 @@
                 or a cofixpoint whose block [read_cofix_c] does not read
                 ([SCofix]);
    - [OUTSIDE]  the checker stops on an atom outside the fragment
-                (a section variable, an evar or a universe-polymorphic
-                constant: [VarKey], [EvarKey], [ConstKey]);
+                (a section variable or an evar: [VarKey], [EvarKey]), or
+                on an instance it does not decode (with qualities);
    - [SKIP]     the bytecode compiler rejects a term;
    - [DIFF]     anything else, or a reader difference. *)
 
@@ -228,18 +233,40 @@ let dec_rel (_h : unit) (p : M.word) : M.nat option =
   | Some (Vmvalues.RelKey n) -> Some (nat_of_int n)
   | Some (Vmvalues.ConstKey _ | Vmvalues.VarKey _ | Vmvalues.EvarKey _) | None -> None
 
-(* A constant: [conv_atom]'s [is_constant] branch; a universe-polymorphic
-   constant (its stack starts with a universe instance) is outside [conv3]. *)
-let dec_const env (_h : unit) (p : M.word) : Names.Constant.t option =
+let dec_const (_h : unit) (p : M.word) : Names.Constant.t option =
   match dec_key p with
-  | Some (Vmvalues.ConstKey c) ->
-    if UVars.AbstractContext.is_constant (Environ.constant_context env c) then Some c else None
+  | Some (Vmvalues.ConstKey c) -> Some c
   | Some (Vmvalues.RelKey _ | Vmvalues.VarKey _ | Vmvalues.EvarKey _) | None -> None
 
-let dec_ind (p : M.word) : Names.inductive option =
+(* Is the constant universe-polymorphic? ([Vconv.table_key_instance]: its
+   stack then starts with a universe instance) *)
+let const_poly env (c : Names.Constant.t) : bool =
+  not (UVars.AbstractContext.is_constant (Environ.constant_context env c))
+
+(* A level of an instance: a [Univ.Level.t], a block [{ hash; data }]. *)
+let dec_level (_h : unit) (w : M.word) : Univ.Level.t option =
+  match obj_of_word w with
+  | o when Obj.is_block o && Obj.tag o = 0 && Obj.size o = 2 && Obj.is_int (Obj.field o 0) ->
+    Some (Obj.obj o : Univ.Level.t)
+  | _ -> None
+  | exception _ -> None
+
+(* The instance of the levels [ls], without qualities (the checker reads
+   only instances without qualities, [inst_words_c]). *)
+let instance_of_levels (ls : Univ.Level.t list) : UVars.Instance.t =
+  UVars.Instance.of_array ([||], Array.of_list ls)
+
+(* [Vmvalues.whd_accu]'s instantiation of a sort atom. *)
+let subst_sort (ls : Univ.Level.t list) (s : Sorts.t) : Sorts.t =
+  UVars.subst_instance_sort (instance_of_levels ls) s
+
+(* A universe-polymorphic inductive type is outside [conv3] (its stack
+   starts with an instance, which [ca3_ind] would compare as a value). *)
+let dec_ind env (p : M.word) : Names.inductive option =
   match obj_of_word p with
   | o when Obj.is_block o && Obj.tag o = 0 && Obj.size o = 2 && Obj.is_int (Obj.field o 1) ->
-    Some (Obj.obj o : Names.inductive)
+    let ind = (Obj.obj o : Names.inductive) in
+    if Declareops.inductive_is_polymorphic (Environ.lookup_mind (fst ind) env) then None else Some ind
   | _ -> None
 
 let dec_sort (p : M.word) : Sorts.t option = Some (Obj.obj (obj_of_word p) : Sorts.t)
@@ -280,8 +307,23 @@ let feature f =
 
 let budget = ref 0
 
+(* The sort atom of payload [p] (the field of [at]) and the instance
+   word [u], read as Rocq reads them. *)
+let same_instance (p_obj : Obj.t) (p : M.word) (u : M.word) : bool =
+  same p p_obj &&
+  (match M.dec_inst_c look dec_level () u with
+   | Some ls -> UVars.Instance.equal (instance_of_levels ls) (Vmvalues.uni_instance (Obj.obj (obj_of_word u)))
+   | None -> false)
+
+(* A universe instance met where Rocq reads values (a switch stack, an
+   environment): code reads it, [whd_val] never does. *)
+let is_instance (o : Obj.t) : bool =
+  Obj.is_block o && Obj.tag o = 0 && Obj.size o = 2 &&
+  M.dec_inst_c look dec_level () (word_of_obj o) <> None
+
 let rec crosscheck depth (o : Obj.t) =
-  if depth > 0 && !budget > 0 then begin
+  if depth > 0 && !budget > 0 && is_instance o then feature "universe instance (not a value)"
+  else if depth > 0 && !budget > 0 then begin
     decr budget; incr checked;
     let w = word_of_obj o in
     let rk = Vmvalues.whd_val (Obj.obj o) in
@@ -314,15 +356,28 @@ let rec crosscheck depth (o : Obj.t) =
                     (match ra with Some a -> string_of_int a | None -> "failure"))
     | Values.Vaccu (a, stk), Some (M.W3accu (_, a3, stk3)) ->
       let ao = Obj.repr a in
+      (* the first argument of a universe-polymorphic constant is its
+         instance, not a value *)
+      let inst_first = ref (match a with
+          | Vmvalues.Aid (Vmvalues.ConstKey c) -> const_poly (Global.env ()) c
+          | Vmvalues.Aind (mi, _) ->
+            Declareops.inductive_is_polymorphic (Environ.lookup_mind mi (Global.env ()))
+          | _ -> false) in
       feature (match a3, a with
           | M.A3id _, Vmvalues.Aid (Vmvalues.ConstKey _) -> "accumulator: constant"
           | M.A3id _, _ -> "accumulator: variable" | M.A3ind _, _ -> "accumulator: inductive type"
           | M.A3sort _, _ -> "accumulator: sort"
+          | M.A3sort_inst _, _ -> "accumulator: sort applied to an instance"
           | M.A3rel _, _ -> "accumulator: function of a fixpoint copy (MAKEACCU)");
       let atom_ok = match a3 with
         | M.A3id p -> Obj.tag ao = 0 && same p (Obj.field ao 0)
         | M.A3ind p -> Obj.tag ao = 1 && same p (Obj.field ao 0)
         | M.A3sort p -> Obj.tag ao = 2 && same p (Obj.field ao 0)
+        | M.A3sort_inst (p, u) ->
+          (* Rocq's atom is the instantiated sort, a new value *)
+          (match a, M.sort_c look dec_sort dec_level subst_sort () a3 with
+           | Vmvalues.Asort s, Some s3 -> Sorts.equal s s3 && same_instance (Obj.field (Obj.field o 2) 0) p u
+           | _ -> false)
         | M.A3rel n ->
           (* [whd_val] on a [VCaccu] closure: [Aid (RelKey (int_tcode (fun_code o) 1))] *)
           (match a with Vmvalues.Aid (Vmvalues.RelKey m) -> m = int_of_z n | _ -> false) in
@@ -335,7 +390,14 @@ let rec crosscheck depth (o : Obj.t) =
             else List.iteri (fun i w ->
                 let v = Obj.repr (Vmvalues.arg args i) in
                 if not (same w v) then bad "accumulator argument";
-                crosscheck (depth - 1) v) ws
+                if i = 0 && !inst_first then begin
+                  feature "universe instance of a constant";
+                  match M.dec_inst_c look dec_level () w with
+                  | Some ls when UVars.Instance.equal (instance_of_levels ls) (Vmvalues.uni_instance (Obj.obj v)) -> ()
+                  | _ -> bad "universe instance"
+                end
+                else crosscheck (depth - 1) v) ws;
+            inst_first := false
           | Vmvalues.Zswitch sw, M.Z3switch z ->
             feature (if sw.Vmvalues.sw_annot.Vmvalues.tailcall then "switch: tail" else "switch: non-tail");
             if Array.length sw.Vmvalues.sw_stk > 0 then feature "switch: with a stack";
@@ -687,7 +749,13 @@ let model_side pb env sigma t1 t2 : M.verdict =
     let key = Printf.sprintf "%s %s" (string_of_pb (rocq_pb mpb)) (if r then "accepted" else "rejected") in
     Hashtbl.replace sort_pbs key (1 + (match Hashtbl.find_opt sort_pbs key with Some n -> n | None -> 0));
     r in
-  M.cv look dec_rel (dec_const env) const_eqb dec_ind ind_eqb dec_sort sort_convb ops ops nfuel
+  let inst_convb ls1 ls2 =
+    match fst (Conversion.convert_instances ~flex:false (instance_of_levels ls1) (instance_of_levels ls2)
+                 (univs, Conversion.checked_universes)) with
+    | Result.Ok _ -> true
+    | Result.Error _ -> false in
+  M.cv look dec_rel dec_const const_eqb (dec_ind env) ind_eqb dec_sort sort_convb
+    dec_level subst_sort (const_poly env) inst_convb ops ops nfuel
     (model_pb pb) M.O () w1 () w2
 
 (* Does the Rocq under test have the [Vmvalues.branch_arg] of Rocq 9.3.0

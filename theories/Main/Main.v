@@ -230,7 +230,7 @@ apply: eval_ok_all_mut => /=.
   apply: ok_case_block IHsc Htag Hnth _ _; first by rw length_map.
   by rw -map_rev_app.
 - move=> ρ ci pt sc brs a args _ IHsc; exact: ok_case_accu IHsc.
-- move=> *; econstructor.
+- by move=> ρ s Hs; apply: ok_sort; rw cur_inst_ren.
 - move=> *; econstructor.
 - move=> *; econstructor; eauto.
 - move=> *; econstructor; eauto.
@@ -261,6 +261,11 @@ apply: eval_ok_all_mut => /=.
 - move=> ρ p c ρc defs i args tag vs v _ IH _ IHf Ht Hn.
   apply: ok_proj_cofix IH IHf Ht _; by rw nth_error_map Hn.
 - move=> ρ p c ρc defs i args a aargs _ IH _ IHf; exact: ok_proj_cofix_accu IH IHf.
+- by move=> ρ s ι Hi Hs; apply: ok_sort_inst => //; rw cur_inst_ren.
+- by move=> ρ ind u u' Hu Hi; apply: ok_inductive_inst => //; rw cur_inst_ren.
+- move=> ρ kn u m b vf u' v Hu Hk _ IHf Hi _ IHp.
+  by apply: (ok_const_inst _ _ _ _ _ _ _ _ Hu Hk IHf _ IHp); rw cur_inst_ren.
+- by move=> ρ kn u u' Hu Hk Hi; apply: ok_const_accu_inst => //; rw cur_inst_ren.
 - move=> *; econstructor.
 - move=> *; econstructor; eauto.
 - move=> ρ n b vs v Hne Hlen _ IH; apply: ok_apply_exact.

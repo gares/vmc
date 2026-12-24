@@ -37,7 +37,7 @@ Definition run_st (σ : state) : option (heap * word) :=
 Lemma run_st_ok σ h r : run_st σ = Some (h, r) → run3 S σ h r.
 Proof using Type.
   rw /run_st. case E: (exec_run _ _ _ _ σ) => [σ'|] // [<- <-].
-  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ E. exists σ'. split=> //. exact: rtc_vm_step_co_pi Hr.
+  have [Hr Hf] := exec_run_ok _ _ _ _ _ _ E. exists σ'. by split.
 Qed.
 
 (** The fresh variables of levels [k .. k + m - 1], in new blocks. *)
@@ -118,13 +118,53 @@ Proof.
   exact: Nat.le_0_l.
 Qed.
 
+(** Two instances: their levels pairwise, as the sorts [Type@{l}], by
+    [sort_leb Conv]. *)
+Fixpoint inst_leb (ls1 ls2 : list Level.t) : bool :=
+  match ls1, ls2 with
+  | [], [] => true
+  | l1 :: ls1, l2 :: ls2 =>
+      sort_leb Conv (sType (Universe.of_level l1)) (sType (Universe.of_level l2)) && inst_leb ls1 ls2
+  | _, _ => false
+  end.
+
+Lemma inst_leb_sound (sort_conv : conv_pb → sort → sort → Prop) :
+  (∀ pb s1 s2, sort_leb pb s1 s2 = true → sort_conv pb s1 s2) →
+  ∀ ls1 ls2, inst_leb ls1 ls2 = true → inst_conv3 sort_conv ls1 ls2.
+Proof.
+  move=> Hsort. elim=> [|l1 ls1 IH] [|l2 ls2] //= => [_|/andb_prop [H1 H2]]; constructor.
+  - exact: Hsort.
+  - exact: IH.
+Qed.
+
 (** The conversion test on two words, in [n] steps of the checker and runs
-    of at most [fuel] steps. *)
-Definition conv3_run (D : odec) (relw : nat → word) (S1 S2 : side) (ma1 ma2 : nat → option Z)
+    of at most [fuel] steps; [poly] tells the universe-polymorphic
+    constants. *)
+Definition conv3_run_inst (D : odec) (relw : nat → word) (S1 S2 : side) (ma1 ma2 : nat → option Z)
+    (poly : kername → bool)
     (n fuel : nat) (pb : conv_pb) (k : nat) (h1 : heap) (w1 : word) (h2 : heap) (w2 : word) : verdict :=
   cv lookup_heap (dec_rel D) (dec_const D) ReflectEq.eqb (dec_ind D) ReflectEq.eqb (dec_sort D)
-    sort_leb
+    sort_leb (dec_level D) subst_sort_inst poly inst_leb
     (run_ops relw S1 ma1 fuel) (run_ops relw S2 ma2 fuel) n pb k h1 w1 h2 w2.
+
+(** Without polymorphic constants. *)
+Definition conv3_run D relw S1 S2 ma1 ma2 := conv3_run_inst D relw S1 S2 ma1 ma2 (λ _, false).
+
+Theorem conv3_run_inst_sound (sort_conv : conv_pb → sort → sort → Prop) D relw S1 S2 ma1 ma2 poly
+    n fuel pb k h1 w1 h2 w2 :
+  (∀ pb s1 s2, sort_leb pb s1 s2 = true → sort_conv pb s1 s2) →
+  (∀ h h' p n, h ⊆ h' → dec_rel D h p = Some n → dec_rel D h' p = Some n) →
+  (∀ h n, dec_rel D h (relw n) = Some n) → (∀ n, ∃ z, relw n = WInt z) →
+  conv3_run_inst D relw S1 S2 ma1 ma2 poly n fuel pb k h1 w1 h2 w2 = VConv →
+  conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2.
+Proof.
+  move=> Hsort Hmono Hdec Hint. apply: cv_sound => //.
+  - by move=> c1 c2; case: ReflectEq.eqb_spec.
+  - by move=> i1 i2; case: ReflectEq.eqb_spec.
+  - exact: inst_leb_sound.
+  - exact: run_ops_ok.
+  - exact: run_ops_ok.
+Qed.
 
 Theorem conv3_run_sound (sort_conv : conv_pb → sort → sort → Prop) D relw S1 S2 ma1 ma2
     n fuel pb k h1 w1 h2 w2 :
@@ -133,10 +173,4 @@ Theorem conv3_run_sound (sort_conv : conv_pb → sort → sort → Prop) D relw 
   (∀ h n, dec_rel D h (relw n) = Some n) → (∀ n, ∃ z, relw n = WInt z) →
   conv3_run D relw S1 S2 ma1 ma2 n fuel pb k h1 w1 h2 w2 = VConv →
   conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2.
-Proof.
-  move=> Hsort Hmono Hdec Hint. apply: cv_sound => //.
-  - by move=> c1 c2; case: ReflectEq.eqb_spec.
-  - by move=> i1 i2; case: ReflectEq.eqb_spec.
-  - exact: run_ops_ok.
-  - exact: run_ops_ok.
-Qed.
+Proof. exact: conv3_run_inst_sound. Qed.

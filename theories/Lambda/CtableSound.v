@@ -2,10 +2,15 @@
 
     In a well-formed environment [Σ]:
     - [ccode_alias_ok]: an alias unfolds, by delta reduction, to the
-      constant it names ([alias_ok], OptimizeCorrect.v);
+      constant it names, with any instance of the size of its universe
+      context ([alias_ok], OptimizeCorrect.v); the size is also the one of
+      the constant named, since the body of the alias is typed
+      ([alias_body_size]);
     - [ccode_soundness]: the code of a compiled body is code ([otr]) for the
       body of its constant, which the empty universe instance leaves
-      unchanged ([ccode_sound], Denote.v);
+      unchanged when it is monomorphic; a universe-polymorphic body
+      ([BCdefined_poly nu]) has [nu] universe variables
+      ([ccode_poly_soundness]; [ccode_sound], Denote.v);
     - [ccode_consts]: a compiled body names only constants that evaluate
       ([consts_ok], Ctable.v), as does the code the VM runs for any term
       ([vm_lambda_consts]: [get_alias] returns such names, and the
@@ -20,13 +25,14 @@ From Stdlib Require Import List PeanoNat Lia.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes Environment EnvironmentTyping.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICReflect PCUICReduction PCUICTyping
-  PCUICSize PCUICUnivSubst.
+  PCUICSize PCUICUnivSubst PCUICInversion PCUICWeakeningEnvTyp.
 From VMC.Lambda  Require Import Syntax Translate Optimize Ctable Otr LiftL Denote OtrInst OptimizeCorrect.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 Import ListNotations.
 From VMC.Spec Require Import PrimOps PrimRed.
 From VMC.Util Require Import Lists.
 From VMC.Util Require Import Pcuic.
+From VMC.Util Require Import PcuicUniv.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -117,16 +123,40 @@ Context {cf : checker_flags} (Σ : global_env) (wfΣ : wf Σ).
 
 Let Hfresh := wf_fresh_decls Σ wfΣ.
 
+Lemma declared_const_inst_size kn cb : declared_constant Σ kn cb ->
+  const_inst_size Σ kn = Some #|abstract_instance (cst_universes cb)|.
+Proof.
+move=> Hd; have := declared_constant_to_gen (wfΣ := wfΣ) Hd.
+by rw /const_inst_size /declared_constant_gen => ->.
+Qed.
+
+(** The body of an alias is typed: the constant it names has a universe
+    context of the size of the identity instance. *)
+Lemma alias_body_size kn cb k1 : declared_constant Σ kn cb ->
+  cst_body cb = Some (tConst k1 (Instance.of_level_instance (abstract_instance (cst_universes cb)))) ->
+  const_inst_size Σ k1 = Some #|abstract_instance (cst_universes cb)|.
+Proof.
+move=> Hd Eb; have := on_declared_constant wfΣ Hd; rw /on_constant_decl Eb /= => H.
+have /= Ht := H.1.
+have [decl' [_ [Hd' [Hc _]]]] := @inversion_Const _ (Σ, cst_universes cb) wfΣ _ _ _ _ Ht.
+have := consistent_instance_length Hc.
+rw /Instance.of_level_instance length_map => ->.
+exact: declared_const_inst_size.
+Qed.
+
 (** The invariant, for every older part [rest] of the environment. *)
 Lemma ccode_inv pre rest : declarations Σ = pre ++ rest ->
-  (forall k k', ccode_decls Σ rest k = Some (BCalias k') -> sred Σ (tConst k []) (tConst k' [])) /\
+  alias_ok Σ (ccode_decls Σ rest) /\
   (forall k m lb, ccode_decls Σ rest k = Some (BCdefined m lb) ->
      exists decl b, declared_constant Σ k decl /\ cst_body decl = Some b /\
-       subst_instance [] b = b /\ otr Σ b lb).
+       subst_instance [] b = b /\ otr Σ b lb) /\
+  (forall k nu m lb, ccode_decls Σ rest k = Some (BCdefined_poly nu m lb) ->
+     exists decl b names cstrs, declared_constant Σ k decl /\ cst_body decl = Some b /\
+       cst_universes decl = Polymorphic_ctx (names, cstrs) /\ #|names| = nu /\ otr Σ b lb).
 Proof.
 elim: rest pre => [|[kn d] rest IH] pre Edecl; first by split.
 have Hf : fresh_decls (pre ++ (kn, d) :: rest) by rw -Edecl.
-have [IHa IHd] := IH (pre ++ [(kn, d)]) ltac:(by rw Edecl -app_assoc).
+have [IHa [IHd IHp]] := IH (pre ++ [(kn, d)]) ltac:(by rw Edecl -app_assoc).
 (* the constant [kn] is the one [Σ] declares *)
 have Hdecl : forall cb, d = ConstantDecl cb -> declared_constant Σ kn cb.
   move=> cb Ed; rw /declared_constant Edecl -Ed.
@@ -140,28 +170,50 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
     have := fresh_decls_app _ _ Hf => Hf'; inversion Hf' as [|? ? ? _ Hfr]; subst.
     exact: lookup_global_fresh Hl Hfr.
   by case: d {Hdecl Hf Edecl} => [cb|mib] /=; case: (eqb_spec k kn) => [/Hk []|_].
-split.
+split; [|split].
 - move=> k k'; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_]; try exact: IHa; last by case.
-  move=> [/compile_constant_body_alias [k1 [Eb ->]]]; have Hd := Hdecl cb erefl.
-  have Hs : sred Σ (tConst kn []) (tConst k1 []).
+    case: (eqb_spec k kn) => [->|_]; try exact: IHa; last by [].
+  move=> [/compile_constant_body_alias [k1 [Eb ->]]] u Hu; have Hd := Hdecl cb erefl.
+  rw (declared_const_inst_size _ _ Hd) in Hu; case: Hu => Hu.
+  have Hs : sred Σ (tConst kn u) (tConst k1 u).
     move=> Γ τ; constructor; apply: red1_red.
-    exact: (@red_delta _ _ _ _ _ Hd [] Eb).
-  case E1: (ccode_decls Σ rest k1) => [[m lb|k2|]|] //.
-  exact: sred_trans Hs (IHa _ _ E1).
+    have := @red_delta Σ Γ _ _ _ Hd u Eb.
+    have -> : subst_instance u (tConst k1 (Instance.of_level_instance (abstract_instance (cst_universes cb)))) =
+              tConst k1 u by rw -{2}(subst_instance_abstract u (cst_universes cb)).
+    by [].
+  have Hk1 : const_inst_size Σ k1 = Some #|u| by rw -Hu; exact: alias_body_size Hd Eb.
+  case E1: (ccode_decls Σ rest k1) => [[m lb|k2||nu m lb]|] //.
+  have [Hs' Hk2] := IHa _ _ E1 u Hk1.
+  by split => //; exact: sred_trans Hs Hs'.
 - move=> k m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_]; try exact: IHd; last by case.
+    case: (eqb_spec k kn) => [->|_]; try exact: IHd; last by [].
   move=> [/compile_constant_body_defined [b [_ [Eb [Hcl [Ev _]]]]]].
   have Hd := Hdecl cb erefl.
   exists cb, b; do 2 split => //; split; first exact: closedu_subst_instance.
-  exact: (vm_lambda_otr _ _ IHa (fun k m lb H => Hsub _ _ H) _ _ Ev).
+  exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _ Ev).
+- move=> k nu m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
+    case: (eqb_spec k kn) => [->|_]; try exact: IHp; last by [].
+  move=> [/compile_constant_body_poly [b [En [Hpos [Eb [Ev _]]]]]].
+  have Hd := Hdecl cb erefl.
+  have [names [cstrs [Eu Hn]]] := length_abstract_instance_poly (cst_universes cb) ltac:(lia).
+  exists cb, b, names, cstrs; do 4 (split; first by [|lia]).
+  exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _ Ev).
 Qed.
 
 Theorem ccode_alias_ok : alias_ok Σ (ccode Σ).
 Proof. by have [H _] := ccode_inv [] (declarations Σ) erefl; exact: H. Qed.
 
+(** The compiled bodies of the universe-polymorphic constants. *)
+Lemma ccode_poly_soundness kn nu m lb : ccode Σ kn = Some (BCdefined_poly nu m lb) ->
+  exists decl b names cstrs, declared_constant Σ kn decl /\ cst_body decl = Some b /\
+    cst_universes decl = Polymorphic_ctx (names, cstrs) /\ #|names| = nu /\ otr Σ b lb.
+Proof. by have [_ [_ H]] := ccode_inv [] (declarations Σ) erefl; exact: H. Qed.
+
 Theorem ccode_soundness : ccode_sound Σ.
-Proof. by have [_ H] := ccode_inv [] (declarations Σ) erefl; exact: H. Qed.
+Proof.
+split; last exact: ccode_poly_soundness.
+by have [_ [H _]] := ccode_inv [] (declarations Σ) erefl; exact: H.
+Qed.
 
 End Sound.
 
@@ -434,7 +486,7 @@ Qed.
 Lemma simp_cok_S F : simp_cok F -> simp_cok (S F).
 Proof.
 move=> [IH1 [IH2 IH3]]; split; [|split].
-- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind|d c|na d b|v|init defs|p c|init defs|kn|i|kn op args] Hs
+- move=> s [i|ids b|f args|tag|tag args|ci pt sc [cs bs]|so|ind uI|d c|na d b|v|init defs|p c|init defs|kn uC|i|kn op args] Hs
     /= Hl //.
   + by rw ok_mkLlam; apply: IH1 => //; apply: sok_sliftn.
   + by move: Hl => /andP [Hf Ha]; apply: IH2 => //; apply: aok_pair.
@@ -461,7 +513,7 @@ move=> [IH1 [IH2 IH3]]; split; [|split].
 - move=> sf f args Hs Hf Ha.
   have Hdef : ok (mkLapp (simplify F sf f) (map (fun '(s, a) => simplify F s a) args)).
     by rw ok_mkLapp IH1 //=; apply: ok_map_args Ha => s a; apply: IH1.
-  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind|d c|na d b|v|init defs|p c|init defs|kn|i|kn op a']
+  case: f Hf Hdef => [i|ids b|f' a'|tag|tag a'|ci pt sc brs|so|ind uI|d c|na d b|v|init defs|p c|init defs|kn uC|i|kn op a']
     Hf Hdef; try exact: Hdef.
   + rw /=; have := Hs i; case: (sf i) => //= *;
       try (rw ok_mkLapp; apply/andP; split => //; by apply: ok_map_args Ha => s a; apply: IH1).
@@ -492,9 +544,9 @@ Proof. by elim: F => [|F IH]; [exact: simp_cok_0 | exact: simp_cok_S]. Qed.
 Lemma get_alias_const_ok fuel kn kn' m :
   get_alias CT fuel kn = Some (kn', m) -> const_ok CTo kn'.
 Proof.
-elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k|]|] //.
-all: try by move=> [<- _]; rw /const_ok (Hsub _ _ E).
-by move/IH.
+elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k||nu m0 lb]|] //.
+5: by move/IH.
+all: by move=> [<- _]; rw /const_ok (Hsub _ _ E).
 Qed.
 
 Lemma opt_list_ok xs las :
@@ -633,7 +685,7 @@ move/lot_specP => Hsp; case: t l / Hsp IHs IHargs {Hs IH}.
 - move=> kn op args las Hop Eargs _ IHargs.
   apply: ok_lambda_of_prim; first exact: Hprim Hop.
   by apply: IHargs Eargs; rw size_mkApps /=; lia.
-- move=> kn args kn' mask las _ Ea Eargs IHs _.
+- move=> kn lu args kn' mask las _ _ Ea Eargs IHs _.
   rw ok_mkLapp /= (get_alias_const_ok _ _ _ _ Ea) /=.
   apply: opt_list_ok Eargs.
   apply: Forall_mask_args => [l0 [<-] //|].
@@ -694,8 +746,8 @@ move=> Hsub; elim/lambda_ind_all: l => /=.
 - move=> init defs IH Hd; apply/forallb_forall => -[ty bd] Hx.
   have [Ht Hb] := proj1 (Forall_forall _ _) IH _ Hx.
   by move: (proj1 (forallb_forall _ _) Hd _ Hx) => /= /andP [/Ht -> /Hb ->].
-- move=> kn; rw /const_ok.
-  by case E: (CT kn) => [[m b|k|]|] //= _; rw (Hsub _ _ E).
+- move=> kn ukn; rw /const_ok.
+  by case E: (CT kn) => [[m b|k||nu m b]|] //= _; rw (Hsub _ _ E).
 - by [].
 - move=> kn op args IHa /andP [Hk Ha]; apply/andP; split.
     by move: Hk; rw /prim_const_ok; case E: (CT kn) => [bc|] //; case: bc E => // E _; rw (Hsub _ _ E).
@@ -707,7 +759,7 @@ Qed.
 (** The compiled bodies of [ccode Σ] name only constants that evaluate:
     a body was translated with the table of the older constants, whose
     entries are entries of [ccode Σ]. *)
-Theorem ccode_consts {cf : checker_flags} (Σ : global_env) :
+Lemma ccode_consts_mono {cf : checker_flags} (Σ : global_env) :
   wf Σ -> prim_table_wf Σ ->
   forall kn m b, ccode Σ kn = Some (BCdefined m b) -> consts_ok (ccode Σ) b.
 Proof.
@@ -722,5 +774,25 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
 move: Ebc => /esym /compile_constant_body_defined [body [_ [_ [_ [Ev _]]]]].
 exact: (vm_lambda_consts_in _ _ Hsub (@prim_const_ok_ccode _ Σ wfΣ HPT) _ _ _ Ev).
 Qed.
+
+Lemma ccode_consts_poly {cf : checker_flags} (Σ : global_env) :
+  wf Σ -> prim_table_wf Σ ->
+  forall kn nu m b, ccode Σ kn = Some (BCdefined_poly nu m b) -> consts_ok (ccode Σ) b.
+Proof.
+move=> wfΣ HPT kn nu m b E.
+have [pre [cb [rest [Edecl [_ Ebc]]]]] := ccode_decls_lookup _ _ _ _ E.
+have Hf : fresh_decls ((pre ++ [(kn, ConstantDecl cb)]) ++ rest).
+  by rw -app_assoc /=; rw -Edecl; apply: wf_fresh_decls.
+have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc.
+  move=> k bc Ek; rw /ccode Edecl.
+  have := ccode_decls_app Σ (pre ++ [(kn, ConstantDecl cb)]) rest k bc Hf Ek.
+  by rw -app_assoc.
+move: Ebc => /esym /compile_constant_body_poly [body [_ [_ [_ [Ev _]]]]].
+exact: (vm_lambda_consts_in _ _ Hsub (@prim_const_ok_ccode _ Σ wfΣ HPT) _ _ _ Ev).
+Qed.
+
+Theorem ccode_consts {cf : checker_flags} (Σ : global_env) :
+  wf Σ -> prim_table_wf Σ -> consts_bodies (ccode Σ).
+Proof. by move=> wfΣ HPT; split; [exact: ccode_consts_mono|exact: ccode_consts_poly]. Qed.
 
 End PrimTable.

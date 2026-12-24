@@ -5,17 +5,18 @@
     (theories/Lambda/Syntax.v), plus the switch annotation
     [Vmvalues.annot_switch] (rocq/kernel/vmvalues.mli:50-53).
 
-    Not copied, because the slice never emits them: [Kclosurecofix]
-    (cofixpoints), [Ksubstinstance] (universes), [Ksetfield],
-    [Kbranch] (only emitted for primitives), [Kcamlprim].
+    Not copied, because the slice never emits them: [Kbranch] (only
+    emitted for primitives), [Kcamlprim].
     [Kprim] is restricted to the operations on primitive integers of
     [PrimOps.prim_op]. 
     [Ksequence] is not an instruction here: the compiled program is kept as
     the list of its code segments (main code, then the function codes), see
     Bytegen.v. Structured constants are [Const_b0] (constant
-    constructors), [Const_sort] and [Const_ind] (closed sorts and
-    inductive types), [Const_val] (pre-built blocks) and [Const_uint]
-    (primitive integers). *)
+    constructors), [Const_sort] and [Const_ind] (sorts and inductive
+    types), [Const_val] (pre-built blocks), [Const_uint] (primitive
+    integers) and [Const_univ_instance] (closed universe instances).
+    Universe instances have no sort qualities (MetaRocq's instances are
+    lists of levels). *)
 
 From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
@@ -42,14 +43,16 @@ Record annot_switch := mk_annot_switch {
   max_stack_size : nat }.
 
 (** [Vmvalues.structured_constant], restricted to [Const_b0] (the tag of a
-    constant constructor), [Const_sort], [Const_ind] and [Const_val] (a
-    pre-built constant block, [Lval]). *)
+    constant constructor), [Const_sort], [Const_ind], [Const_val] (a
+    pre-built constant block, [Lval]), [Const_uint] and
+    [Const_univ_instance]. *)
 Inductive structured_constant :=
 | Const_b0 (tag : nat)
 | Const_sort (s : sort)
 | Const_ind (ind : inductive)
 | Const_val (c : sconst)
-| Const_uint (i : PrimInt63.int).
+| Const_uint (i : PrimInt63.int)
+| Const_univ_instance (u : list Level.t).
 
 (** [Vmbytecodes.instruction], restricted to the slice. The comments are
     those of vmbytecodes.mli. *)
@@ -86,6 +89,8 @@ Inductive instruction :=
 | Kstop
 | Kensurestackcapacity (n : nat)
 | Kproj (n : nat)                         (* index of the projected field *)
+| Ksubstinstance (u : list Level.t)       (* accu = u with its variables substituted
+                                             by the levels of the instance accu *)
 | Kgetglobal (kn : kername)               (* accu = the global data of constant kn *)
 | Kprim (op : prim_op) (kn : kername)     (* CHECK<OP>INT63: the operation on accu and
                                              sp[0], or the call of constant kn *).
@@ -124,6 +129,7 @@ Definition eqb_structured_constant (c1 c2 : structured_constant) : bool :=
   | Const_ind i1, Const_ind i2 => eqb i1 i2
   | Const_val v1, Const_val v2 => eqb_sconst v1 v2
   | Const_uint i1, Const_uint i2 => PrimInt63.eqb i1 i2
+  | Const_univ_instance u1, Const_univ_instance u2 => eqb u1 u2
   | _, _ => false
   end.
 

@@ -33,29 +33,51 @@ Variables (ge : glob_env) (D : odec).
 (** The stack [whd_accu] builds on a ready stack is ready (by recursion
     on the atom: [ar_switch] gives the readiness of the scrutinee and the
     clauses of [switch_ready]; there is no fixpoint atom; a projection
-    atom only adds its index). *)
+    atom only adds its index; a sort consumes its instance, a constant
+    keeps it in front of its stack). *)
 Lemma accu_ready_gen k : forall a args stk,
   conv_ready Σ k (Vaccu a args) -> Forall (zip_ready Σ k) stk ->
-  Forall (zip_ready Σ k) (whd_accu a args stk).2.
+  stack_ready Σ k (whd_accu a args stk).1 (whd_accu a args stk).2.
 Proof.
+have Hst : forall a' stk', Forall (zip_ready Σ k) stk' -> stack_ready Σ k a' stk'.
+  move=> a' stk' H; case: a' => [n|?????|s|ind|?????|??|kn] //.
+  case: stk' H => [|[[|[] vs]|? ? ? ?|? ? ? ?|?] stk'] H //=.
+  move=> H0; inversion H0 as [|? ? Hz Hs0]; subst; constructor => //= v Hv; apply: Hz; by right.
+have Hpush : forall args stk, (forall v, In v args -> conv_ready Σ k v) ->
+    Forall (zip_ready Σ k) stk ->
+    Forall (zip_ready Σ k) (match args with [] => stk | _ :: _ => Zapp args :: stk end).
+  by move=> [|v args] stk H1 H2 //; constructor.
 fix IH 1 => a args stk Hr Hs.
-have Hs' : Forall (zip_ready Σ k) (match args with [] => stk | _ :: _ => Zapp args :: stk end).
-  case: args Hr => [|v args] Hr //. constructor => //=.
-  inversion Hr; subst. assumption.
-inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hargs.
-clear Hr; case: a Ha Hs' => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hs' //=.
-- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
+inversion Hr as [| | |k' a' args' Ha Hargs Happ]; subst; clear Happ Hr.
+case: a Ha Hargs => [n|acc ci ρ pt brs|s|ind|acc ρ defs i fargs|n acc|kn] Ha Hargs /=.
+- exact: Hpush Hargs Hs.
+- move: Hargs => /= Hargs.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
   all: inversion Ha; subst.
-  apply: IH => //. constructor => //.
-- by inversion Ha.
-- case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''] Ha //=.
+  by apply: IH => //; constructor => //; exact: Hpush.
+- case: args Hargs => [|v args] Hargs /=.
+  + case: stk Hs => [|[[|[] vs]|? ? ? ?|? ? ? ?|?] stk] Hs //=.
+    move=> H0; inversion H0 as [|? ? Hz Hs0]; subst; apply: Hpush => // w Hw; apply: Hz; by right.
+  + case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+      try exact: (Hpush (_ :: _) stk Hargs Hs).
+    exact: Hpush.
+- exact: Hpush Hargs Hs.
+- move: Hargs => /= Hargs.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
+  all: by inversion Ha.
+- move: Hargs => /= Hargs.
+  case: acc Ha => [ρ' n' b'|n'|t' vs'|a'' args''|ρ' defs' i' args''|ρ' defs' i' args''|?] Ha //=.
   all: inversion Ha; subst.
-  by apply: IH => //; constructor.
+  by apply: IH => //; constructor => //; exact: Hpush.
+- case: args Hargs => [|v args] Hargs /=; first exact: (Hst (Aconst kn) stk Hs).
+  case: v Hargs => [? ? ?|?|? ?|? ?|? ? ? ?|? ? ? ?|u] Hargs /=;
+    try exact: (Hpush (_ :: _) stk Hargs Hs).
+  by constructor => //=; exact: Hargs.
 Qed.
 
 Lemma accu_ready k a args lh lstk :
   conv_ready Σ k (Vaccu a args) -> whd_accu a args [] = (lh, lstk) ->
-  Forall (zip_ready Σ k) lstk.
+  stack_ready Σ k lh lstk.
 Proof.
 move=> Hr Hw. have := accu_ready_gen k a args [] Hr (Forall_nil _).
 by rw Hw.
@@ -126,7 +148,7 @@ Lemma accu_fields (R : rside) sl X h x b la args f0 f1 ba args3 :
   exists wa, rs_arel ge R sl (sn_W X) la wa /\ rrepr R X h wa (Model.WPtr ba) /\
     Forall2 (rreads ge R sl X h) args3 args.
 Proof.
-rw /rs_vrel => Hx Hv Hni Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | |]; subst;
+rw /rs_vrel => Hx Hv Hni Hb; inversion Hv as [| | | | a' args' wa ws Ha Hargs| | | | | | | |]; subst;
   last by case: (Hni _ _ _ erefl).
 move: Hx; rw /rrepr /Values.accu_of => Hx.
 inversion Hx as [| | |cp info env b' c ws' Hb' Hc Hws| | | | | | |]; subst.
@@ -191,8 +213,9 @@ move=> Ha Hr Hb; inversion Ha; subst;
   split; first by match goal with H : vrelW _ _ _ _ _ _ _ acc wacc |- _ => exact: H end.
   do 2 (split => //); split.
   + eexists; split; first exact: Hwf.
-    match goal with Hfc : fix_code _ _ _ _ _ _ _ _, Hwl : is_true (wf_lam _ (Lfix _ _)) |- _ =>
-      by apply: Sim.vr_fix (Hfc) (Hwl) _ end.
+    match goal with Hfc : fix_code _ _ _ _ _ _ _ _ _, Hmo : mode_ok _ _,
+                    Hwl : is_true (wf_lamM _ _ (Lfix _ _)), Huf : univ_fv _ _ _ _ |- _ =>
+      by apply: Sim.vr_fix (Hfc) (Hmo) (Hwl) _ (Huf) end.
   + match goal with Ha : Forall2 _ args ws |- _ => exact: reads_of R sl X h _ _ _ Ha Hfargs end.
 - (* a projection stuck on an accumulator: PROJ's [ATOM_PROJ_TAG] block *)
   inversion Hws as [|? wn ? ? Hn Hnil]; subst. inversion Hnil as [|? a' ? ? Hacc Hnil']; subst.

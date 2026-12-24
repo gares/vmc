@@ -35,7 +35,7 @@ From stdpp Require Import base list gmap relations.
 From VMC.Spec Require PrimOps.
 From VMC.Machine Require Import Opcodes Capacity PrimInt.
 From VMC.Repr Require Import Model ModelExt ModelExt2 ModelSlice ModelClosure ModelY ModelFix ModelCofix
-  Types Rules Loop LoopCofix ModelInt63 RulesInt63Spec RulesInt63GSpec.
+  Types Rules Loop LoopCofix ModelInst ModelInt63 RulesInt63Spec RulesInt63GSpec.
 Local Open Scope Z_scope.
 
 (** ** The opcodes of the checks *)
@@ -59,6 +59,18 @@ Lemma handler_i_int prog acc gdp op σ σ' :
   handler_i prog acc gdp op σ σ' →
   is_Some (prim_op_of_opcode op) ∨ is_Some (prim_op_of_opcode_g op).
 Proof. case=> *; [left|left|right|right|right]; eexists; eassumption. Qed.
+
+(** A step of [handler_u] is SUBSTINSTANCE, not a check. *)
+Lemma handler_u_not_int prog gdp op σ σ' :
+  handler_u prog gdp op σ σ' → op = SUBSTINSTANCE ∧ prim_op_of_opcode op = None ∧ prim_op_of_opcode_g op = None.
+Proof. by move=> /handler_u_op ->. Qed.
+
+Lemma handler_co_not_inst prog acc gdp op σ σ' :
+  handler_co prog acc gdp op σ σ' → op ≠ SUBSTINSTANCE.
+Proof.
+  move=> + E; subst op. case=> [ [ [H|H] | H] | H]; inversion H; subst;
+    repeat match goal with Hm : (_, _) ∈ _ |- _ => mem_inv Hm end.
+Qed.
 
 Lemma int63_ops_int op : op ∈ int63_ops → is_Some (prim_op_of_opcode op) ∨ is_Some (prim_op_of_opcode_g op).
 Proof.
@@ -177,13 +189,27 @@ Section loop.
   Lemma safe_step_pi pc stk a e x h m op :
     vm_safe_pi prog acc gdp cap σ0 → reach_pi prog acc gdp cap σ0 (St pc stk a e x h) m →
     0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number op)) → op ≠ STOP →
-    prim_op_of_opcode op = None → prim_op_of_opcode_g op = None →
+    prim_op_of_opcode op = None → prim_op_of_opcode_g op = None → op ≠ SUBSTINSTANCE →
     ∃ σ', handler_co prog acc gdp op (St (pc + 1) stk a e x h) σ' ∧ c_ok_co prog op (St (pc + 1) stk a e x h).
   Proof.
-    move=> Hs Hr Hpc Hop Hne Hp Hg.
-    case: (safe_step_gen _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne) => σ' [[Hh|Hh] [Hc _]].
+    move=> Hs Hr Hpc Hop Hne Hp Hg Hu.
+    case: (safe_step_gen _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne) => σ' [[Hh|[Hh|Hh]] [Hc _]].
     - by exists σ'.
     - destruct (handler_i_int _ _ _ _ _ _ Hh) as [[y Ey] | [y Ey]]; [by rw Hp in Ey|by rw Hg in Ey].
+    - by case: (handler_u_not_int _ _ _ _ _ Hh).
+  Qed.
+
+  (** ... as a step of [handler_u] for SUBSTINSTANCE. *)
+  Lemma safe_step_u pc stk a e x h m :
+    vm_safe_pi prog acc gdp cap σ0 → reach_pi prog acc gdp cap σ0 (St pc stk a e x h) m →
+    0 ≤ pc → prog !! Z.to_nat pc = Some (Z.of_nat (opcode_number SUBSTINSTANCE)) →
+    ∃ σ', handler_u prog gdp SUBSTINSTANCE (St (pc + 1) stk a e x h) σ'.
+  Proof.
+    move=> Hs Hr Hpc Hop.
+    case: (safe_step_gen _ _ _ _ _ _ _ SUBSTINSTANCE Hs Hr Hpc Hop ltac:(discriminate)) => σ' [[Hh|[Hh|Hh]] _].
+    - by case: (handler_co_not_inst _ _ _ _ _ _ Hh).
+    - by destruct (handler_i_int _ _ _ _ _ _ Hh) as [[y Ey] | [y Ey]]; discriminate Ey.
+    - by exists σ'.
   Qed.
 
   (** ... and as a step of [handler_i] for a check. *)
@@ -195,9 +221,10 @@ Section loop.
   Proof.
     move=> Hs Hr Hpc Hop [po Hp].
     have Hne : op ≠ STOP by move=> E; subst op; discriminate Hp.
-    case: (safe_step_gen _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne) => σ' [[Hh|Hh] [_ [Hc _]]].
+    case: (safe_step_gen _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne) => σ' [[Hh|[Hh|Hh]] [_ [Hc _]]].
     - by rw (handler_co_not_int _ _ _ _ _ _ Hh) in Hp.
     - by exists σ'.
+    - by case: (handler_u_not_int _ _ _ _ _ Hh) => _ [E _]; rw E in Hp.
   Qed.
 
   (** ... and for one of the ten other operations. *)
@@ -209,9 +236,10 @@ Section loop.
   Proof.
     move=> Hs Hr Hpc Hop [po Hp].
     have Hne : op ≠ STOP by move=> E; subst op; discriminate Hp.
-    case: (safe_step_gen _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne) => σ' [[Hh|Hh] [_ [_ Hc]]].
+    case: (safe_step_gen _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne) => σ' [[Hh|[Hh|Hh]] [_ [_ Hc]]].
     - by rw (handler_co_not_int_g _ _ _ _ _ _ Hh) in Hp.
     - by exists σ'.
+    - by case: (handler_u_not_int _ _ _ _ _ Hh) => _ [_ E]; rw E in Hp.
   Qed.
 
   (** The opcode at [pc] is not one of the loop: unreachable. *)
@@ -303,7 +331,8 @@ Section loop.
     case: (Hs _ _ Hr Hb) => _ [[/= Hf _] |[op' [σ1 [_ [/= Ho [_ [_ [_ [_ Hn]]]]]]]]].
     - exfalso. move: Hh. rw Hop' in Hf. case: Hf => /Nat2Z.inj Heq.
       have -> : op = STOP by apply: opcode_number_inj; exact Heq.
-      case=> [Hh|Hh]; last by destruct (handler_i_int _ _ _ _ _ _ Hh) as [[y Ey] | [y Ey]]; discriminate Ey.
+      case=> [Hh|[Hh|Hh]]; last (by case: (handler_u_not_int _ _ _ _ _ Hh));
+        first last; first by destruct (handler_i_int _ _ _ _ _ _ Hh) as [[y Ey] | [y Ey]]; discriminate Ey.
       destruct Hh as [[[H | H] | H] | H]; inversion H; subst;
         repeat match goal with H : (_, _) ∈ _ |- _ => mem_inv H end.
     - rw Hop' in Ho. case: Ho => /Nat2Z.inj Heq. have Eop := opcode_number_inj _ _ Heq. subst op'.
@@ -319,7 +348,8 @@ Section loop.
   Proof.
     move=> Hin Hs Hr Hpc Hop. have Hne : op ≠ STOP by case: Hin => ->.
     have Hnr : op ≠ RESTART by case: Hin => ->.
-    case: (safe_step_pi _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne ltac:(by case: Hin => ->) ltac:(by case: Hin => ->))
+    case: (safe_step_pi _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne ltac:(by case: Hin => ->) ltac:(by case: Hin => ->)
+             ltac:(by case: Hin => ->))
       => σ' [Hh _].
     have Hc := safe_next_pi _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hop Hnr Hh
       (not_forces op _ _ ltac:(by case: Hin => ->) ltac:(by case: Hin => ->)).
@@ -340,7 +370,7 @@ Section loop.
     have Hnr : op ≠ RESTART by move=> ?; subst; mem_inv Hin.
     have Hp : prim_op_of_opcode op = None by mem_inv Hin.
     have Hg : prim_op_of_opcode_g op = None by mem_inv Hin.
-    case: (safe_step_pi _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne Hp Hg) => σ' [Hh Hc].
+    case: (safe_step_pi _ _ _ _ _ _ _ op Hs Hr Hpc Hop Hne Hp Hg ltac:(by move=> ?; subst; mem_inv Hin)) => σ' [Hh Hc].
     have Hcap := safe_next_pi _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hop Hnr Hh
       (not_forces op _ _ ltac:(by move=> ?; subst; mem_inv Hin) ltac:(by move=> ?; subst; mem_inv Hin)).
     have Hpc' := safe_next_pc_pi _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hop (or_introl Hh).
@@ -437,7 +467,7 @@ Section loop.
     have Eb := gc_rtc_eq _ _ _ Hb.
     have Es : σ2.(st_stack) = σb.(st_stack) by rw Eb; case: σb {Eb Hh Hb}.
     rw Es in Hm.
-    have Hrb := reach_step_pi _ _ _ _ _ _ _ _ _ _ _ Hr Hpc Hop (rtc_refl _ _) (or_intror Hh) Hm Hm'.
+    have Hrb := reach_step_pi _ _ _ _ _ _ _ _ _ _ _ Hr Hpc Hop (rtc_refl _ _) (or_intror (or_introl Hh)) Hm Hm'.
     exact: reach_gc_pi Hrb Hb.
   Qed.
 
@@ -456,7 +486,7 @@ Section loop.
     have Ea := gc_rtc_eq _ _ _ Ha. have Eb := gc_rtc_eq _ _ _ Hb.
     rw Ea /= in Ha Hh. have Es : σ2.(st_stack) = σb.(st_stack) by rw Eb; case: σb {Eb Hh Hb}.
     rw Es in Hm.
-    have Hrb := reach_step_pi _ _ _ _ _ _ _ _ _ _ _ Hr Hpc Hop Ha (or_intror Hh) Hm Hm'.
+    have Hrb := reach_step_pi _ _ _ _ _ _ _ _ _ _ _ Hr Hpc Hop Ha (or_intror (or_introl Hh)) Hm Hm'.
     exact: reach_gc_pi Hrb Hb.
   Qed.
 
@@ -670,14 +700,16 @@ Section co.
     apply: rtc_r; first exact: Hr'.
     inversion Hst as [σa σb op c0 Hop Hh|σa σb c0 Hgc]; subst; last exact: capco_gc.
     apply: capco_handler; first exact: Hop.
-    case: Hh => Hh; first exact: Hh. exfalso.
-    have Hp : prim_op_of_opcode op <> None \/ prim_op_of_opcode_g op <> None.
-    { by destruct (handler_i_int _ _ _ _ _ _ Hh) as [[y Ey] | [y Ey]]; [left|right]; rw Ey. }
+    case: Hh => [Hh|Hh]; first exact: Hh. exfalso.
+    have Hp : (prim_op_of_opcode op <> None \/ prim_op_of_opcode_g op <> None) \/ op = SUBSTINSTANCE.
+    { case: Hh => Hh; last by right; exact: handler_u_op Hh.
+      by left; destruct (handler_i_int _ _ _ _ _ _ Hh) as [[y Ey] | [y Ey]]; [left|right]; rw Ey. }
     case: (Hs _ _ Hr' ltac:(simpl in *; lia)) => _ [ [/= Hf _] | [op' [σ1 [_ [/= Ho [Hh1 _]]]]]].
     - rw Hop in Hf. case: Hf => /Nat2Z.inj Heq.
       have E : op = STOP by apply: opcode_number_inj; exact Heq.
-      subst op. by case: Hp.
+      subst op. by case: Hp => [ [H | H] | H].
     - rw Hop in Ho. case: Ho => /Nat2Z.inj Heq. have Eop := opcode_number_inj _ _ Heq. subst op'.
+      case: Hp => [Hp|E]; last exact: handler_co_not_inst _ _ _ _ _ _ Hh1 E.
       by rw (handler_co_not_int _ _ _ _ _ _ Hh1) (handler_co_not_int_g _ _ _ _ _ _ Hh1) in Hp; case: Hp.
   Qed.
 
@@ -689,7 +721,8 @@ Section co.
     right. exists op, σ1.
     have Hpo := handler_co_not_int _ _ _ _ _ _ Hh.
     have Hco : ∀ σ'', handler_pi prog acc gdp op (Loop.fetched σ) σ'' → handler_co prog acc gdp op (Loop.fetched σ) σ''.
-    { move=> σ'' [H|H] //. destruct (handler_i_int _ _ _ _ _ _ H) as [[y Ey] | [y Ey]].
+    { move=> σ'' [H|[H|H]] //; last by case: (handler_co_not_inst _ _ _ _ _ _ Hh (handler_u_op _ _ _ _ _ H)).
+      destruct (handler_i_int _ _ _ _ _ _ H) as [[y Ey] | [y Ey]].
       - by rw Hpo in Ey.
       - by rw (handler_co_not_int_g _ _ _ _ _ _ Hh) in Ey. }
     split_and!.
@@ -762,7 +795,7 @@ Ltac vm_loop_pre_pi :=
                 let Hh := fresh "Hh" in let Hc := fresh "Hc" in let Hpc := fresh "Hpc" in
                 destruct (safe_pc_pi _ _ _ _ _ _ _ _ _ _ _ _ Hs Hr) as [Hpc _];
                 destruct (safe_step_pi _ _ _ _ _ _ _ _ _ _ _ _ CLOSURECOFIX Hs Hr Hpc Hl
-                            ltac:(discriminate) ltac:(reflexivity) ltac:(reflexivity)) as [? [Hh Hc]];
+                            ltac:(discriminate) ltac:(reflexivity) ltac:(reflexivity) ltac:(discriminate)) as [? [Hh Hc]];
                 solve [eapply pre_CLOSURECOFIX_pi; [exact Hs | exact Hr | exact Hpc | exact Hl | exact Hh | exact Hc]]
             end
           | (* capacity after the step (PUSHFIELDS, RESTART, PUSHACCMANY) *)
@@ -814,8 +847,13 @@ Ltac vm_loop_pre_pi :=
                           | solve [eapply (pre_int63_g2 _ _ _ op); [reflexivity | reflexivity | lia | exact Hh | exact Hc]]
                           | solve [eapply (pre_int63_g3 _ _ _ op); [reflexivity | reflexivity | lia | exact Hh | exact Hc]] ]
                 | None =>
+                lazymatch op with
+                | SUBSTINSTANCE =>
+                    destruct (safe_step_u _ _ _ _ _ _ _ _ _ _ _ _ Hs Hr Hpc Hl) as [? Hh];
+                    rw -?E1; solve [eapply handler_u_pre; exact Hh]
+                | _ =>
                 destruct (safe_step_pi _ _ _ _ _ _ _ _ _ _ _ _ op Hs Hr Hpc Hl ltac:(discriminate)
-                            ltac:(reflexivity) ltac:(reflexivity)) as [? [Hh Hc]];
+                            ltac:(reflexivity) ltac:(reflexivity) ltac:(discriminate)) as [? [Hh Hc]];
                 first
                   [ (* the handlers with cases in handler_z *)
                     lazymatch op with
@@ -838,6 +876,7 @@ Ltac vm_loop_pre_pi :=
                                              (or_introl (or_introl (or_intror Hh)));
                                 solve [eapply pre_BRANCH; [exact Hh | exact (proj1 Hn) | exact (proj2 Hn)]]
                             end ] ]
+                end
                 end
                 end
             end
@@ -905,6 +944,11 @@ Ltac vm_reach_step_pi :=
   | H : co_run _ _ _ ?op _ _ |- _ =>
       eapply (reach_co_run_pi _ _ _ _ _ _ _ _ _ _ _ op);
         [eassumption | vm_pc_nonneg_pi | eassumption | exact H | vm_bump_pi | vm_stack_max ]
+  | H : handler_u _ _ ?op _ _ |- _ =>
+      eapply (reach_step_pi _ _ _ _ _ _ _ _ _ _ _ _ op);
+        [eassumption | vm_pc_nonneg_pi | eassumption
+        | first [eassumption | (apply: rtc_once; eassumption) | apply: rtc_refl]
+        | right; right; exact H | vm_bump_pi | vm_stack_max ]
   | H : ∀ _ : Z, i_run _ _ _ ?op _ _ |- _ =>
       (* a check: its step, then the collections of its stack check *)
       eapply (reach_i_run _ _ _ _ _ _ _ _ _ _ _ op);

@@ -26,8 +26,8 @@
 #   hybrid-regs-pcsp  hybrid-regs, only pc and sp pinned
 #   (performance experiments, tools/vmbuild/gen_hybrid.py)
 #   audit   hybrid-regs, but every instruction that still runs upstream's
-#           code (SUBSTINSTANCE, the primitive integer operations other
-#           than CHECK<OP>INT63, floats) aborts
+#           code (the primitive integer operations other than
+#           CHECK<OP>INT63, floats) aborts
 #           the process with
 #           "VMC AUDIT: unverified code executed: NAME": a file that compiles
 #           on this build ran only verified handlers

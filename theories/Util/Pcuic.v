@@ -2,8 +2,8 @@
 
     Facts on MetaRocq's PCUIC syntax that MetaRocq does not provide:
     lifting, renaming and instantiation ([inst], [up], [⇑]), the shapes of
-    [mkApps], scoping ([is_open_term], [on_free_vars]), reduction, size,
-    and the context [sprop_ctx] of [n] assumptions of type [SProp]. *)
+    [mkApps], closed terms ([closedn]), scoping ([is_open_term],
+    [on_free_vars]), reduction, size, and the context [sprop_ctx] of [n] assumptions of type [SProp]. *)
 
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From Stdlib Require Import List PeanoNat Lia.
@@ -146,6 +146,75 @@ rw !map_map; apply: map_ext => -[ctx b]; rw /map_branch_k /=; f_equal.
 rw !Nat.add_0_r; have := distr_lift_subst_rec b σ n #|ctx| 0.
 by rw !Nat.add_0_r.
 Qed.
+
+(** ** Closed terms *)
+
+Lemma test_branches_nth p k brs c br :
+  test_branches_k p closedn k brs -> nth_error brs c = Some br ->
+  closedn (#|bcontext br| + k) (bbody br).
+Proof.
+elim: brs c => [|br0 brs IH] [|c] //= /andP [/andP [_ H0] Hr]; first by case=> <-.
+exact: IH.
+Qed.
+
+Lemma closedn_fix_nth k mfix i j d : closedn k (tFix mfix i) -> nth_error mfix j = Some d ->
+  closedn (#|mfix| + k) (dbody d).
+Proof.
+move=> /= /forallb_forall H Hn; by have /andP [_] := H _ (nth_error_In _ _ Hn).
+Qed.
+
+Lemma closedn_cofix_nth k mfix i j d : closedn k (tCoFix mfix i) -> nth_error mfix j = Some d ->
+  closedn (#|mfix| + k) (dbody d).
+Proof.
+move=> /= /forallb_forall H Hn; by have /andP [_] := H _ (nth_error_In _ _ Hn).
+Qed.
+
+(** ** Lifting closed instantiated terms *)
+
+Section LiftClosed.
+Context (n k : nat) (u : Instance.t).
+
+Lemma lift_subst_closedn j σ x :
+  closedn (#|σ| + j) x -> lift n (j + k) (subst σ j x) = subst (map (lift n k) σ) j x.
+Proof.
+move=> Hx; rw distr_lift_subst_rec lift_closed //.
+by apply: (closed_upwards _ Hx); lia.
+Qed.
+
+Lemma lift_subst_inst_closedn j σ x :
+  closedn (#|σ| + j) x ->
+  lift n (j + k) (subst σ j (subst_instance u x)) = subst (map (lift n k) σ) j (subst_instance u x).
+Proof. by move=> Hx; apply: lift_subst_closedn; rw closedn_subst_instance. Qed.
+
+Lemma map_lift_inst_closedn K K' l :
+  forallb (closedn K) l -> K <= K' -> map (lift n K') (map (subst_instance u) l) = map (subst_instance u) l.
+Proof.
+move=> Hl HK; elim: l Hl => //= x l IH /andP [Hx Hl]; rw IH // lift_closed //.
+by rw closedn_subst_instance; apply: (closed_upwards _ Hx); lia.
+Qed.
+
+Lemma lift_pred_inst_closedn K K' (p : predicate term) :
+  test_predicate_k (fun _ => true) closedn K p -> K <= K' ->
+  map_predicate_k id (lift n) K'
+    (map_predicate (subst_instance u) (subst_instance u) (subst_instance u) id p) =
+  map_predicate (subst_instance u) (subst_instance u) (subst_instance u) id p.
+Proof.
+case: p => pars pu ctx ret; rw /test_predicate_k /map_predicate_k /map_predicate /=.
+move=> /andP [/andP [Hpars _] Hret] HK; f_equal; first exact: map_lift_inst_closedn Hpars HK.
+by rw lift_closed // closedn_subst_instance; apply: (closed_upwards _ Hret); lia.
+Qed.
+
+Lemma lift_brs_inst_closedn K K' (p : predicate term) (brs : list (branch term)) :
+  test_branches_k p closedn K brs -> K <= K' ->
+  map_branches_k (lift n) id K' (map (map_branch (subst_instance u) id) brs) =
+  map (map_branch (subst_instance u) id) brs.
+Proof.
+move=> Hb HK; elim: brs Hb => //= -[ctx b] brs IH /andP [/andP [_ Hc] Hbs].
+rw /map_branch_k /map_branch /= IH // lift_closed //.
+by rw closedn_subst_instance; apply: (closed_upwards _ Hc); rw /=; lia.
+Qed.
+
+End LiftClosed.
 
 (** ** Shapes of applications *)
 

@@ -224,6 +224,27 @@ Definition atom_sort (k : nat) : value := Vblock atom_type_tag [Vforeign k].
 Definition proj_atom (n : nat) (acc : value) : value :=
   Vblock atom_proj_tag [Vint (int_of_nat n); acc].
 
+(** ** Universe instances
+
+    A universe instance [UVars.Instance.t = Quality.t array * Level.t array]
+    (uVars.ml:98) is the OCaml pair block of tag 0 holding its two arrays;
+    an empty array is the static [Atom(0)], i.e. [Vblock default_tag []].
+    MetaRocq has no sort qualities: the quality array is always empty. A
+    level [Level.t = { hash : int; data : RawLevel.t }] (univ.ml:133-135)
+    is a block of tag 0 with two fields; its [data] is [Set] (the immediate
+    [Vint 0]), [Level g] (a block of tag 0 holding the OCaml name [g]) or
+    [Var n] (a block of tag [var_level_tag] holding [Vint n]). The hash is
+    never read by the VM. *)
+Definition inst_block (levels : list value) : value :=
+  Vblock default_tag [Vblock default_tag []; Vblock default_tag levels].
+
+Definition var_level_tag : Z := 1.
+
+Definition set_level (hash : value) : value := Vblock default_tag [hash; Vint 0].
+Definition glob_level (hash g : value) : value := Vblock default_tag [hash; Vblock default_tag [g]].
+Definition var_level (hash : value) (n : nat) : value :=
+  Vblock default_tag [hash; Vblock var_level_tag [Vint (int_of_nat n)]].
+
 (** An accumulator: atom [a] applied to [args]. *)
 Definition accu_of (a : value) (args : list value) : value :=
   Vclos Caccumulate closure_info (a :: args).

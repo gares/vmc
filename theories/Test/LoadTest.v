@@ -14,7 +14,7 @@ From stdpp Require Import base relations.
 From VMC.Machine Require Import Opcodes Values Machine StackCheck.
 From VMC.Lambda Require Import Syntax.
 From VMC.Compile Require Import Bytegen Emit Tests.
-From VMC.Repr Require Model ModelCofix.
+From VMC.Repr Require Model ModelInt63.
 From VMC.Refine Require Import Repr SimSwitch Load.
 From VMC.Main Require Import Reentry.
 From Stdlib Require Import ssreflect.
@@ -26,7 +26,7 @@ Open Scope Z_scope.
 Definition fix_val (p : Z) : value := Vinfix [Cpos (p + 8)] [Vcodes [Cpos (p + 54)]] 0.
 Definition ge_add_accu (M : nat) (p : Z) : glob_env :=
   mk_glob_env (fun _ => rtbl0) (fun _ => 0%nat) (fun _ => 1%nat) (fun _ => 2%nat)
-    (fun _ => fix_val p) [(kc, add)] M.
+    (fun _ => fix_val p) [(kc, Global, add)] M (fun _ => 3%nat) Global.
 Definition ge_add : Z -> glob_env := ge_add_accu 0.
 
 (** Foreign values are integers. *)
@@ -42,7 +42,7 @@ Definition returns (P : program) (fvs : list value) (v : value) : Prop :=
   exists gdp σ0 σ1 r m,
     repr_state acc fw_nat no_cells σ0 (init_state fvs) /\
     repr_gd (pg_globals P) acc fw_nat gdp no_cells (Model.st_heap σ0) /\
-    rtc (ModelCofix.vm_step_co (pg_code P) acc gdp) σ0 σ1 /\
+    rtc (ModelInt63.vm_step_pi (pg_code P) acc gdp) σ0 σ1 /\
     Model.final (pg_code P) σ1 r /\ repr_val acc fw_nat m (Model.st_heap σ1) v r.
 
 (** The two computations, for [load_run]. *)
@@ -61,7 +61,7 @@ Qed.
 
 (** ** A closed program: [c 2 3] *)
 
-Definition p_add : program := compile_program (ge_add 16) (Lapp (Lconst kc) [nat_l 2; nat_l 3]).
+Definition p_add : program := compile_program (ge_add 16) (Lapp (Lconst kc []) [nat_l 2; nat_l 3]).
 
 (** The global datum of [c] is the value of its linked body, whose code
     ([CLOSUREREC]) is at 16. *)
@@ -81,7 +81,7 @@ Proof. by apply: (returnsb_ok 200); vm_compute. Qed.
     accumulator of a blocked fixpoint. The names of the atoms are foreign
     values. *)
 Definition p_accu : program :=
-  compile_program (ge_add 12) (Lapp (Lconst kc) [nat_l 2; blk 1 [Lrel 0]]).
+  compile_program (ge_add 12) (Lapp (Lconst kc []) [nat_l 2; blk 1 [Lrel 0]]).
 
 Example p_accu_returns :
   returns p_accu [acc 0]
@@ -92,7 +92,7 @@ Proof. by apply: (returnsb_ok 200); vm_compute. Qed.
 (** ** A longer code image: 2068 words, 1000 recursive calls *)
 
 Definition p_long : program :=
-  compile_program (ge_add 2010) (Lapp (Lconst kc) [nat_l 2; nat_l 1000]).
+  compile_program (ge_add 2010) (Lapp (Lconst kc []) [nat_l 2; nat_l 1000]).
 
 Example p_long_returns : returns p_long [] (nat_v 1002).
 Proof. by apply: (returnsb_ok (2 ^ 14)); vm_compute. Qed.
