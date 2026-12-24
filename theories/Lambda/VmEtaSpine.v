@@ -411,7 +411,19 @@ Lemma conv_inst_case_ctx_univ Γ pars1 pars2 u1 u2 ctx1 ctx2 r :
   cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
   conv_sq Γ (it_mkLambda_or_LetIn (inst_case_context pars1 u1 ctx1) r)
             (it_mkLambda_or_LetIn (inst_case_context pars2 u2 ctx2) r).
-Proof using wfΣ. Admitted.
+Proof using wfΣ.
+move=> HΓ H12 Ho1 Ho2 He Hc1 Hc2 Hr Hu.
+have Hlc : #|ctx2| = #|ctx1| by rw (All2_length He).
+have Hopen u : is_open_term Γ (it_mkLambda_or_LetIn (inst_case_context pars2 u ctx2) r).
+{ rw on_free_vars_it_mkLambda_or_LetIn inst_case_context_length Hlc Hr andbT.
+  exact: PCUICInstConv.on_free_vars_ctx_inst_case_context_nil. }
+apply: (conv_trans Σ Γ _ _ _ HΓ (Hopen u1)); first exact: conv_inst_case_ctx.
+apply: compare_conv => //; apply: eq_term_upto_univ_it_mkLambda_or_LetIn.
+- rw /inst_case_context; apply: eq_context_upto_subst_context.
+  + by apply: PCUICConfluence.eq_context_upto_univ_subst_instance => //; tc.
+  + by apply: All2_refl => ?; apply: eq_term_upto_univ_refl; tc.
+- by apply: eq_term_upto_univ_refl; tc.
+Qed.
 
 Lemma conv_ptm Γ p1 p2 :
   is_closed_context Γ ->
@@ -532,13 +544,41 @@ Qed.
     variance [AllEqual] of a non-cumulative inductive type,
     [cmp_global_instance_ind_inv]), and the two reducts are related by
     [eip_heads] ([ind_inst_rel]). *)
+Lemma cumul_Ind_univ_noncumul pb i n u u' :
+  cumul_Ind_univ Σ pb i n u u' -> cmp_universe_instance (compare_universe Σ Conv) u u'.
+Proof.
+rw /cumul_Ind_univ /cmp_global_instance_gen /global_variance_gen.
+case E: lookup_inductive_gen => [[mdecl idecl]|] //.
+have Hd : declared_inductive Σ.1 i mdecl idecl
+  by exact: declared_inductive_from_gen (lookup_inductive_declared_gen E).
+rw (Hnc _ _ _ Hd).
+by case: destArity => [[? ?]|] //; case: (_ <=? _).
+Qed.
+
 (* INTERFACE: to prove *)
 Lemma ind_types_inst Γ Γ2 c1 c2 U1 U2 i u1 u2 args1 args2 :
   ctx_etap Σ Γ Γ2 -> Σ ;;; Γ |-x c1 : U1 -> Σ ;;; Γ2 |-x c2 : U2 -> conv_sq Γ U1 U2 ->
   ∥ ws_cumul_pb_x Cumul Σ Γ U1 (mkApps (tInd i u1) args1) ∥ ->
   ∥ ws_cumul_pb_x Cumul Σ Γ2 U2 (mkApps (tInd i u2) args2) ∥ ->
   cmp_universe_instance (compare_universe Σ Conv) u1 u2.
-Proof. Admitted.
+Proof.
+move=> Hc H1 H2 HU [HC1] [HC2].
+have [ui1 [l1 [Hr1 Hu1 _]]] := rmb_Ind_r_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT HC1.
+have [ui2 [l2 [Hr2 Hu2 _]]] := rmb_Ind_r_inv MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT HC2.
+have [ui2' [l2' [E [_ Hi]]]] := eta_heads_ind _ _ _ _ _
+    (heads_of _ _ _ _ _ _ _ _ Hc H1 H2 HU (redx_redp _ _ _ _ Hr1) (redx_redp _ _ _ _ Hr2)
+      (th_ind Σ _ _ _) (th_ind Σ _ _ _)).
+move: E => /mkApps_eq_inj [//|//|[Eu] _]; subst ui2'.
+(* [I] is declared: [I@{ui1} l1] is a reduct of a type *)
+have [_ [s1 [Hs1 _]]] := rmb_validity MB Σ (wfΣ := wfΣ) _ _ _ HPT H1.
+have Ht := rsr_subject_reduction SR Σ wfΣ _ _ _ _ HPT Hs1 Hr1.
+have [A [HA _]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Ht.
+have [mdecl [idecl [_ Hd _ _]]] := rmb_inversion_Ind MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HA.
+have {}Hi := Hi _ _ Hd (Hnc _ _ _ Hd).
+have {}Hu1 := cumul_Ind_univ_noncumul _ _ _ _ _ Hu1.
+have {}Hu2 := cumul_Ind_univ_noncumul _ _ _ _ _ Hu2.
+by etransitivity; [symmetry; exact: Hu1|etransitivity; [exact: Hi|exact: Hu2]].
+Qed.
 
 (** Substitution in a term instantiated with two instances equal in the
     constraints ([eq_term_upto_univ_subst_instance], [compare_conv]). *)
@@ -547,7 +587,15 @@ Lemma conv_subst_instance Γ s N u1 u2 :
   is_closed_context Γ -> forallb (is_open_term Γ) s -> closedn #|s| N ->
   cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
   conv_sq Γ (subst0 s N@[u1]) (subst0 s N@[u2]).
-Proof using wfΣ. Admitted.
+Proof using wfΣ.
+move=> HΓ Hs HN Hu.
+have Ho u : is_open_term Γ (subst0 s N@[u]).
+{ apply: PCUICOnFreeVars.on_free_vars_subst => //.
+  apply: closedn_on_free_vars; by rw closedn_subst_instance. }
+apply: compare_conv => //; apply: eq_term_upto_univ_substs.
+- by apply: PCUICUnivSubstitutionConv.eq_term_upto_univ_subst_instance => //; tc.
+- by apply: All2_refl => ?; apply: eq_term_upto_univ_refl; tc.
+Qed.
 
 (** The types of a constructor at two instances equal in the constraints
     ([type_of_constructor]: the instance is also that of the inductive
@@ -559,7 +607,13 @@ Lemma conv_type_of_constructor_inst Γ mdecl cdecl i k u1 u2 :
   is_open_term Γ (type_of_constructor mdecl cdecl (i, k) u2) ->
   cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
   conv_sq Γ (type_of_constructor mdecl cdecl (i, k) u1) (type_of_constructor mdecl cdecl (i, k) u2).
-Proof using wfΣ. Admitted.
+Proof using wfΣ.
+move=> HΓ H1 H2 Hu; apply: compare_conv => //.
+rw /type_of_constructor; apply: eq_term_upto_univ_substs.
+- by apply: PCUICUnivSubstitutionConv.eq_term_upto_univ_subst_instance => //; tc.
+- rw /inds; elim: #|ind_bodies mdecl| => [|n IH] /=; constructor => //.
+  constructor; rw /cmp_global_instance_gen; exact: cmp_instance_opt_variance.
+Qed.
 
 (** ** Spine-convertible terms have eta-convertible types *)
 
