@@ -54,7 +54,7 @@ Import ListNotations.
 Set Default Goal Selector "!".
 From VMC.Spec Require Import PrimRed.
 From VMC.Util Require Import Lists.
-From VMC.Util Require Import Pcuic.
+From VMC.Util Require Import Pcuic PcuicUniv.
 
 (** The table of primitive operations (Spec/PrimRed.v) is a parameter of
     the translation and of every statement on it. *)
@@ -69,15 +69,6 @@ Local Abbreviation conv_sq := (conv_sq Σ).
 (** ** Helpers on contexts and substitutions *)
 
 (** One-position congruence under a context of binders. *)
-Lemma convSpecη_it_mkLambda_body Γ Δ t u :
-  Σ ;;; Γ ,,, Δ |- t =η u -> Σ ;;; Γ |- it_mkLambda_or_LetIn Δ t =η it_mkLambda_or_LetIn Δ u.
-Proof.
-elim: Δ t u => [|d Δ IH] t u //= H.
-apply: IH; case: d H => [na [b|] ty] H /=.
-- exact: (convSpecη_fill _ _ (LetIn_in na b ty)).
-- exact: convSpecη_Lambda_bd.
-Qed.
-
 Lemma convSpecηp_it_mkLambda_body Γ Δ t u :
   Σ ;;; Γ ,,, Δ |- t =ηp u -> Σ ;;; Γ |- it_mkLambda_or_LetIn Δ t =ηp it_mkLambda_or_LetIn Δ u.
 Proof.
@@ -129,6 +120,15 @@ Lemma compare_conv Γ t u :
 Proof.
 move=> HΓ Ht Hu H; constructor; apply: convηp_eta; apply: convη_spec.
 apply: cumulAlgo_cumulSpec; exact: ws_cumul_pb_compare.
+Qed.
+
+(** The same, the scoping of the right-hand side following from that of the left. *)
+Lemma conv_eq_univ Γ t u :
+  is_closed_context Γ -> is_open_term Γ t ->
+  eq_term_upto_univ Σ (compare_universe Σ) (compare_sort Σ) Conv t u -> conv_sq Γ t u.
+Proof.
+move=> HΓ Ht Heq; apply: compare_conv => //.
+exact: PCUICConfluence.eq_term_upto_univ_napp_on_free_vars Heq Ht.
 Qed.
 
 (** Binder contexts equal up to names. *)
@@ -329,16 +329,6 @@ move=> H; elim: H n => [|d d' Γ0 Γ0' _ IH [_ Ht]] [|n] //=.
 - exact: IH.
 Qed.
 
-Lemma closed_ctx_nth Γ n d :
-  is_closed_context Γ -> nth_error Γ n = Some d -> is_open_term (skipn (S n) Γ) (decl_type d).
-Proof.
-elim: Γ n => [|d' Γ IH] [|n] //=.
-- move=> H [<-]; move: H; rw -/(snoc Γ d') on_free_vars_ctx_snoc => /andP [_].
-  by case: d' => [na [b|] ty] /= /andP [].
-- move=> H Hn; move: H; rw -/(snoc Γ d') on_free_vars_ctx_snoc => /andP [H _].
-  exact: IH H Hn.
-Qed.
-
 (** Inversion of [eta_heads]. *)
 Lemma eta_heads_prod Γ na1 A1 B1 h2 :
   eta_headsp Σ Γ (tProd na1 A1 B1) h2 ->
@@ -369,18 +359,6 @@ move E: (mkApps (tConst k u1) l1) => h1 H; case: H E => [? ? ? ? ? ? _ _|? ? ? ?
 - by case: l1 => [|? ?] //= /(f_equal isApp); rw isApp_mkApps.
 - by move/(f_equal decompose_app); rw !decompose_app_mkApps.
 - by move=> /mkApps_eq_inj [//|//|[-> _] _]; exists u2', l2'.
-Qed.
-
-(** Scoping of the parts of a match. *)
-Lemma open_case_parts (Γ : context) ci p c brs :
-  is_open_term Γ (tCase ci p c brs) ->
-  [/\ forallb (is_open_term Γ) (pparams p),
-      on_free_vars_ctx (closedP #|pparams p| xpredT) (pcontext p),
-      on_free_vars (shiftnP #|pcontext p| (shiftnP #|Γ| xpred0)) (preturn p) &
-      is_open_term Γ c].
-Proof.
-case: p => pars u ctx ret /= /and5P [Hp Hr Hx Hc _]; split => //.
-by rw -test_context_k_closed_on_free_vars_ctx.
 Qed.
 
 Lemma open_inst_ptm (Γ : context) p r :
@@ -539,21 +517,8 @@ Qed.
 (** Two terms of eta-convertible types below two applied inductive types
     [I@{u1}] and [I@{u2}]: [u1] and [u2] are equal in the constraints.
     Each type reduces to an applied [I] ([rmb_Ind_r_inv]) whose instance
-    is equal to [ui] in the constraints ([cumul_Ind_univ] with the
-    variance [AllEqual] of a non-cumulative inductive type,
-    [cmp_global_instance_ind_inv]), and the two reducts are related by
-    [eip_heads] ([ind_inst_rel]). *)
-Lemma cumul_Ind_univ_noncumul pb i n u u' :
-  cumul_Ind_univ Σ pb i n u u' -> cmp_universe_instance (compare_universe Σ Conv) u u'.
-Proof.
-rw /cumul_Ind_univ /cmp_global_instance_gen /global_variance_gen.
-case E: lookup_inductive_gen => [[mdecl idecl]|] //.
-have Hd : declared_inductive Σ.1 i mdecl idecl
-  by exact: declared_inductive_from_gen (lookup_inductive_declared_gen E).
-rw (Hnc _ _ _ Hd).
-by case: destArity => [[? ?]|] //; case: (_ <=? _).
-Qed.
-
+    is equal to [ui] in the constraints ([VmInv.cumul_Ind_univ_noncumul]),
+    and the two reducts are related by [eip_heads] ([ind_inst_rel]). *)
 Lemma ind_types_inst Γ Γ2 c1 c2 U1 U2 i u1 u2 args1 args2 :
   ctx_etap Σ Γ Γ2 -> Σ ;;; Γ |-x c1 : U1 -> Σ ;;; Γ2 |-x c2 : U2 -> conv_sq Γ U1 U2 ->
   ∥ ws_cumul_pb_x Cumul Σ Γ U1 (mkApps (tInd i u1) args1) ∥ ->
@@ -573,42 +538,9 @@ have Ht := rsr_subject_reduction SR Σ wfΣ _ _ _ _ HPT Hs1 Hr1.
 have [A [HA _]] := rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HPT Ht.
 have [mdecl [idecl [_ Hd _ _]]] := rmb_inversion_Ind MB Σ (wfΣ := wfΣ) _ _ _ _ HPT HA.
 have {}Hi := Hi _ _ Hd (Hnc _ _ _ Hd).
-have {}Hu1 := cumul_Ind_univ_noncumul _ _ _ _ _ Hu1.
-have {}Hu2 := cumul_Ind_univ_noncumul _ _ _ _ _ Hu2.
+have {}Hu1 := cumul_Ind_univ_noncumul _ Hnc _ _ _ _ _ Hu1.
+have {}Hu2 := cumul_Ind_univ_noncumul _ Hnc _ _ _ _ _ Hu2.
 by etransitivity; [symmetry; exact: Hu1|etransitivity; [exact: Hi|exact: Hu2]].
-Qed.
-
-(** Substitution in a term instantiated with two instances equal in the
-    constraints ([eq_term_upto_univ_subst_instance], [compare_conv]). *)
-Lemma conv_subst_instance Γ s N u1 u2 :
-  is_closed_context Γ -> forallb (is_open_term Γ) s -> closedn #|s| N ->
-  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
-  conv_sq Γ (subst0 s N@[u1]) (subst0 s N@[u2]).
-Proof using wfΣ.
-move=> HΓ Hs HN Hu.
-have Ho u : is_open_term Γ (subst0 s N@[u]).
-{ apply: PCUICOnFreeVars.on_free_vars_subst => //.
-  apply: closedn_on_free_vars; by rw closedn_subst_instance. }
-apply: compare_conv => //; apply: eq_term_upto_univ_substs.
-- by apply: PCUICUnivSubstitutionConv.eq_term_upto_univ_subst_instance => //; tc.
-- by apply: All2_refl => ?; apply: eq_term_upto_univ_refl; tc.
-Qed.
-
-(** The types of a constructor at two instances equal in the constraints
-    ([type_of_constructor]: the instance is also that of the inductive
-    types [inds] substituted in the constructor's type). *)
-Lemma conv_type_of_constructor_inst Γ mdecl cdecl i k u1 u2 :
-  is_closed_context Γ ->
-  is_open_term Γ (type_of_constructor mdecl cdecl (i, k) u1) ->
-  is_open_term Γ (type_of_constructor mdecl cdecl (i, k) u2) ->
-  cmp_universe_instance (compare_universe Σ Conv) u1 u2 ->
-  conv_sq Γ (type_of_constructor mdecl cdecl (i, k) u1) (type_of_constructor mdecl cdecl (i, k) u2).
-Proof using wfΣ.
-move=> HΓ H1 H2 Hu; apply: compare_conv => //.
-rw /type_of_constructor; apply: eq_term_upto_univ_substs.
-- by apply: PCUICUnivSubstitutionConv.eq_term_upto_univ_subst_instance => //; tc.
-- rw /inds; elim: #|ind_bodies mdecl| => [|n IH] /=; constructor => //.
-  constructor; rw /cmp_global_instance_gen; exact: cmp_instance_opt_variance.
 Qed.
 
 (** ** Spine-convertible terms have eta-convertible types *)
@@ -641,9 +573,9 @@ elim: Hsc T1 T2 => {c1 c2}.
     have := convSpecηp_lift0 Σ wfΣ (skipn (S n) Γ) (firstn (S n) Γ) _ _ _ _ _
       (ctx_eta_nth _ _ _ _ _ Hcf Hn1 Hn2).
     rw /app_context firstn_skipn firstn_length_le //; apply => //.
-    * exact: closed_ctx_nth HΓ Hn1.
-    * apply: is_open_term_length (closed_ctx_nth _ _ _ HΓ2 Hn2).
-      by rw !length_skipn Hl.
+    * by case/andP: (PCUICContextConversionTyp.nth_error_closed_context HΓ Hn1).
+    * case/andP: (PCUICContextConversionTyp.nth_error_closed_context HΓ2 Hn2) => _.
+      by apply: is_open_term_length; rw !length_skipn Hl.
   + have [wf1 ws1 Hc1] := rmb_inversion_Sort MB Σ (wfΣ := wfΣ) _ _ _ HPT H1.
     have [wf2 ws2 Hc2] := rmb_inversion_Sort MB Σ (wfΣ := wfΣ) _ _ _ HPT H2.
     exists (tSort (Sort.super s)), (tSort (Sort.super s)).
@@ -835,7 +767,8 @@ elim: Hsc T1 T2 => {c1 c2}.
     - by apply: forallb_impl Hs1 => x _; rw is_open_term_closed.
     - rw closedn_subst_instance; apply: (@closed_upwards #|c1 :: List.rev args1|) => //; lia. }
   apply: (conv_trans Σ Γ _ (subst0 (c1 :: List.rev args1) (proj_type pdecl)@[u2]) _ HΓ HN2).
-  { exact: conv_subst_instance. }
+  { apply: conv_sym; apply: conv_eq_univ HΓ HN2 _.
+    by apply: eq_subst_instance_k; symmetry. }
   have := conv_subst_args Γ (args1 ++ [c1]) (args2 ++ [c2]) (proj_type pdecl)@[u2] HΓ.
   rw !List.rev_app_distr /=; apply.
   + by apply: Forall2_app => //; constructor => //; exact: spine_conv_conv.
@@ -889,7 +822,7 @@ elim: Hsc T1 T2 => {c1 c2}.
   exists (type_of_constructor mdecl1 cdecl1 (i, k) u1), (type_of_constructor mdecl1 cdecl1 (i, k) u2).
   do 4 (split; first by constructor).
   have [HΓ _ Ho1] := tcl _ _ _ Ht1; have [_ _ Ho2] := tcl _ _ _ Ht2.
-  exact: conv_type_of_constructor_inst (is_open_term_length Hl Ho2) Hu.
+  exact: conv_eq_univ HΓ Ho1 (eq_type_of_constructor_univ _ _ _ _ _ _ Hu).
 Qed.
 
 (** ** [em_frame_app] *)

@@ -28,10 +28,11 @@
        and through codomains of products, [Conv] everywhere else);
      - the universe instances: the levels of an instance word read as
        [Univ.Level.t] blocks, a sort instantiated by
-       [UVars.subst_instance_sort], a constant polymorphic when its
-       universe context is not empty (as [Vconv]'s
-       [table_key_instance]), two instances compared with
-       [Conversion.convert_instances ~flex:false];
+       [UVars.subst_instance_sort], a constant or an inductive type
+       polymorphic when its universe context is not empty (as [Vconv]'s
+       [table_key_instance] and [conv_atom]), two instances compared with
+       [Conversion.convert_instances ~flex:false]; a cumulative inductive
+       type is not decoded (OUTSIDE);
      - the re-entries, built by the checker as [conv3] builds them
        ([apply_fresh3], [apply_whd3], [type_of_switch3], [branch_arg3],
        [apply_switch3], [conv_fix3]'s types and [mk_fix_body3],
@@ -70,8 +71,9 @@
                 or a cofixpoint whose block [read_cofix_c] does not read
                 ([SCofix]);
    - [OUTSIDE]  the checker stops on an atom outside the fragment
-                (a section variable or an evar: [VarKey], [EvarKey]), or
-                on an instance it does not decode (with qualities);
+                (a section variable or an evar: [VarKey], [EvarKey], or
+                a cumulative inductive type), or on an instance it does
+                not decode (with qualities);
    - [SKIP]     the bytecode compiler rejects a term;
    - [DIFF]     anything else, or a reader difference. *)
 
@@ -260,14 +262,20 @@ let instance_of_levels (ls : Univ.Level.t list) : UVars.Instance.t =
 let subst_sort (ls : Univ.Level.t list) (s : Sorts.t) : Sorts.t =
   UVars.subst_instance_sort (instance_of_levels ls) s
 
-(* A universe-polymorphic inductive type is outside [conv3] (its stack
-   starts with an instance, which [ca3_ind] would compare as a value). *)
+(* A cumulative inductive type is outside [conv3] ([Vconv] compares its
+   instances with its variances). *)
 let dec_ind env (p : M.word) : Names.inductive option =
   match obj_of_word p with
   | o when Obj.is_block o && Obj.tag o = 0 && Obj.size o = 2 && Obj.is_int (Obj.field o 1) ->
     let ind = (Obj.obj o : Names.inductive) in
-    if Declareops.inductive_is_polymorphic (Environ.lookup_mind (fst ind) env) then None else Some ind
+    if (Environ.lookup_mind (fst ind) env).Declarations.mind_variance <> None then None else Some ind
   | _ -> None
+
+(* Is the inductive type universe-polymorphic? ([Vconv.conv_atom]: its
+   stack then starts with a universe instance) *)
+let ind_poly env ((mi, _) : Names.inductive) : bool =
+  not (UVars.AbstractContext.is_constant
+         (Declareops.inductive_polymorphic_context (Environ.lookup_mind mi env)))
 
 let dec_sort (p : M.word) : Sorts.t option = Some (Obj.obj (obj_of_word p) : Sorts.t)
 
@@ -356,12 +364,11 @@ let rec crosscheck depth (o : Obj.t) =
                     (match ra with Some a -> string_of_int a | None -> "failure"))
     | Values.Vaccu (a, stk), Some (M.W3accu (_, a3, stk3)) ->
       let ao = Obj.repr a in
-      (* the first argument of a universe-polymorphic constant is its
-         instance, not a value *)
+      (* the first argument of a universe-polymorphic constant or
+         inductive type is its instance, not a value *)
       let inst_first = ref (match a with
           | Vmvalues.Aid (Vmvalues.ConstKey c) -> const_poly (Global.env ()) c
-          | Vmvalues.Aind (mi, _) ->
-            Declareops.inductive_is_polymorphic (Environ.lookup_mind mi (Global.env ()))
+          | Vmvalues.Aind ind -> ind_poly (Global.env ()) ind
           | _ -> false) in
       feature (match a3, a with
           | M.A3id _, Vmvalues.Aid (Vmvalues.ConstKey _) -> "accumulator: constant"
@@ -391,7 +398,9 @@ let rec crosscheck depth (o : Obj.t) =
                 let v = Obj.repr (Vmvalues.arg args i) in
                 if not (same w v) then bad "accumulator argument";
                 if i = 0 && !inst_first then begin
-                  feature "universe instance of a constant";
+                  feature (match a with
+                      | Vmvalues.Aind _ -> "universe instance of an inductive type"
+                      | _ -> "universe instance of a constant");
                   match M.dec_inst_c look dec_level () w with
                   | Some ls when UVars.Instance.equal (instance_of_levels ls) (Vmvalues.uni_instance (Obj.obj v)) -> ()
                   | _ -> bad "universe instance"
@@ -755,7 +764,7 @@ let model_side pb env sigma t1 t2 : M.verdict =
     | Result.Ok _ -> true
     | Result.Error _ -> false in
   M.cv look dec_rel dec_const const_eqb (dec_ind env) ind_eqb dec_sort sort_convb
-    dec_level subst_sort (const_poly env) (fun _ -> false) inst_convb ops ops nfuel
+    dec_level subst_sort (const_poly env) (ind_poly env) inst_convb ops ops nfuel
     (model_pb pb) M.O () w1 () w2
 
 (* Does the Rocq under test have the [Vmvalues.branch_arg] of Rocq 9.3.0

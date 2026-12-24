@@ -96,13 +96,13 @@ Definition vm_ccode (PT : prim_table) (Σ : global_env) (kn : kername) : option 
 
 Definition vm_assum (na : aname) : context_decl := vass na dummy_type.
 
-(** [vm_case ind npar params pctx ret c brs]: the match on [c]; [pctx] and
-    the names of each branch are given innermost first (PCUIC contexts),
-    all assumptions. *)
-Definition vm_case (ind : inductive) (npar : nat) (params : list term) (pctx : list aname)
-    (ret c : term) (brs : list (list aname * term)) : term :=
+(** [vm_case ind npar u params pctx ret c brs]: the match on [c] at the
+    instance [u]; [pctx] and the names of each branch are given innermost
+    first (PCUIC contexts), all assumptions. *)
+Definition vm_case (ind : inductive) (npar : nat) (u : Instance.t) (params : list term)
+    (pctx : list aname) (ret c : term) (brs : list (list aname * term)) : term :=
   tCase {| ci_ind := ind; ci_npar := npar; ci_relevance := Relevant |}
-    {| pparams := params; puinst := []; pcontext := map vm_assum pctx; preturn := ret |}
+    {| pparams := params; puinst := u; pcontext := map vm_assum pctx; preturn := ret |}
     c (map (fun '(nas, b) => {| bcontext := map vm_assum nas; bbody := b |}) brs).
 
 (** The tested function: [conv_closed_fun] with the default checker

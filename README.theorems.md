@@ -497,7 +497,7 @@ its proof does not answer: can they all hold for a real program, and do they
 describe what Rocq really does?
 
 **They can all hold.** Hypotheses that no program satisfies would make the
-theorem empty. Five tests apply the theorem to programs quoted by MetaRocq.
+theorem empty. Six tests apply the theorem to programs quoted by MetaRocq.
 Three of them, in [Test/TopApplicable.v](theories/Test/TopApplicable.v),
 apply `vm_conv_sound_same_type` to closed terms, for conversion:
 
@@ -526,7 +526,7 @@ two variables `P : nat -> Set` and `n : nat`:
   levels. The types are not convertible (`types_not_conv`), because of the
   sorts: the test for conversion answers no.
 
-The last, in [Test/UnivApplicable.v](theories/Test/UnivApplicable.v),
+The fifth, in [Test/UnivApplicable.v](theories/Test/UnivApplicable.v),
 applies both theorems to a program with universe-polymorphic constants over
 `nat`, used at the closed instances of two global levels `w`, `w'` and of
 `Set`:
@@ -548,18 +548,38 @@ applies both theorems to a program with universe-polymorphic constants over
   the quoted environment does not declare, and `wf Σ` would be false
   (`WfCheck.UnivTuple`).
 
+The last, in [Test/PolyIndApplicable.v](theories/Test/PolyIndApplicable.v),
+applies both theorems to a program with non-cumulative universe-polymorphic
+inductive types, the list `plist@{u}` and the record `pbox@{u}` with a
+primitive projection, and polymorphic functions over them (a fixpoint
+`plen`, a match `phd`, `pfrom`, which builds a `pbox` of a `plist`, and the
+type `PL@{u v} A := plist@{v} A`), used at the instances `w`, `w'` and `Set`:
+
+- `PolyInd.val_sound`:
+  `(phd@{w} 0 (pfrom@{Set w} nat (plen@{Set} [7; 8]))).(unbox)` against `2`;
+- `PolyInd.partial_sound`: the partially applied `plist@{w}` against
+  `PL@{Set w}`, both of type `Type@{w} -> Type@{w}`;
+- `PolyInd.I_sound`, `PolyInd.PL_sound`: `plist@{w} nat` against itself,
+  and `PL@{Set w} nat`, whose body runs `SUBSTINSTANCE`, against
+  `plist@{w} nat`. The test compares the instances of polymorphic inductive
+  types (the argument `ipoly` of `ConvL3Run.conv3_run_inst`) and answers no
+  for `plist@{w} nat` against `plist@{w'} nat` and `plist@{Set} nat`.
+
+  `PolyInd.Cumul` shows that `noncumul_check` rejects an environment with a
+  cumulative inductive type.
+
 | Hypothesis | In all tests |
 |---|---|
 | Translation to lambda code and its side conditions (`vr_trans`, `vr_wf`) | computed |
 | The initial memory holds the program (`vr_load`) | a heap is constructed and proved right ([Refine/Load.v](theories/Refine/Load.v)), after computed checks. In `types_sound` the machine environment holds the two variables (`VmCheck.fv_env`) |
 | The slot of each constant holds the value of its body (`vr_side`) | computed by a loader, then accepted by a proved checker ([Compile/Link.v](theories/Compile/Link.v)) |
 | The code has `ACCUMULATE`, `STOP` and `POP n; STOP`, and names are decoded correctly (`vr_side`) | proved for any program ([Main/Popstop.v](theories/Main/Popstop.v), [Main/VmCheck.v](theories/Main/VmCheck.v)) |
-| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, `Univ`, [Refine/Exec.v](theories/Refine/Exec.v)) |
-| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, `Univ`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
+| The VM returns (`vr_run`, `vr_final`) | computed, by running the abstract machine (`Ring`, `FourColor`) or the memory model (`Fix`, `types_sound`, `Univ`, `PolyInd`, [Refine/Exec.v](theories/Refine/Exec.v)) |
+| The conversion test accepts the two results (`Hconv`) | proved: both results are `true` (`Ring`, `FourColor`); computed by a checker proved sound (`Fix`, `types_sound`, `Univ`, `PolyInd`, [Test/ConvL3Run.v](theories/Test/ConvL3Run.v)) |
 | `masks_ok`, `ctors_bounded`, `noncumul_inds`, the tables of constructors (`Hrtbl1`, `Hrtbl2`) | proved or computed |
 | `prim_consts_wf Σ`, `prim_table_wf Σ` | computed on the environments as MetaRocq quotes them: they register the primitive types but do not declare them (`VmCheck.prims_undeclared_ok`); the table `no_prims` has no operation (`PrimRed.no_prims_wf`) |
 | Both terms, or both types, are well typed | follows from `wf Σ` |
-| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)). All five are tested ([Test/WfCheck.v](theories/Test/WfCheck.v)) |
+| `wf Σ` | **assumed**: MetaRocq takes the guard condition as an axiom, so it cannot be proved for an environment with fixpoints. The environments of `Fix` and `FourColor` have `Set` in place of their universe levels ([Test/SetUniv.v](theories/Test/SetUniv.v)). All six are tested ([Test/WfCheck.v](theories/Test/WfCheck.v)) |
 | `rew_guard prim_rules` | **assumed** (see [What is trusted](#what-is-trusted)) |
 
 **They describe what Rocq does.** The compiler and the conversion test are
@@ -567,12 +587,13 @@ compared with Rocq's own on test terms
 ([How the trusted parts are tested](#how-the-trusted-parts-are-tested)). For
 the C code, RefinedC proves that if the interpreter is called in a state that
 satisfies its precondition and returns, the run that `vr_run` and `vr_final`
-assume exists. The precondition, `vm_safe_co`, holds of the thirteen programs
+assume exists. The precondition, `vm_safe_co`, holds of the twenty-one programs
 of these tests:
 [Test/SafeApplicable.v](theories/Test/SafeApplicable.v) proves it on the
 loaded states from which their runs start (`Ring.safe1`, `Ring.safe2`, and the
 same for `Fix`, `FourColor` and `Types`; `Univ.safe_v`, `Univ.safe_4`,
-`Univ.safe_A`, `Univ.safe_T`, `Univ.safe_W`), by `vm_safe_check` and
+`Univ.safe_A`, `Univ.safe_T`, `Univ.safe_W`; `PolyInd.safe_v` and seven
+others, one for each program of PolyIndApplicable.v), by `vm_safe_check` and
 `vm_safe_check_open`. It assumes `wf Σ` and `rew_guard prim_rules`.
 
 **What this does not show:**
@@ -583,11 +604,14 @@ same for `Fix`, `FourColor` and `Types`; `Univ.safe_v`, `Univ.safe_4`,
   declared. The tests use `Set` in place of the levels
   ([Test/SetUniv.v](theories/Test/SetUniv.v)).
   [Test/WfCheck.v](theories/Test/WfCheck.v) sends the declarations of the
-  five environments (`Ring`, `Fix`, `FourColor`, `Types`, `Univ`; those of
+  six environments (`Ring`, `Fix`, `FourColor`, `Types`, `Univ`, `PolyInd`; those of
   SafeApplicable.v are the same) back to Rocq's kernel, which accepts them
   all. The polymorphic constants of `Univ` are declared in a section whose
   universes stand for their levels, and quoted back: the kernel gives them
   the same type, body and universe context, up to the names of the levels.
+  The polymorphic inductive types of `PolyInd` are declared as they are:
+  quoted back, they have the same universe context, up to the names of the
+  levels, and no variance.
   This trusts the quoting of MetaRocq, and that its typing rules agree with
   those of the kernel. The main theorem does not apply directly to the quoted
   environment of a program that has this problem.
@@ -762,7 +786,8 @@ them; the next one says how each is tested.
     OCaml `int`s; it holds of every environment Rocq builds, whose
     instances are OCaml arrays, of length below `2^54` on 64-bit
     machines; an explicit assumption, not a restriction), `noncumul_inds Σ` (no
-    cumulative inductive type: on them Rocq's VM is not faithful to the kernel), `prim_consts_wf Σ` (every primitive type registered
+    cumulative inductive type: on them Rocq's VM is not faithful to the kernel,
+    [tools/difftest/upstream/cumulind.v](tools/difftest/upstream/README.md)), `prim_consts_wf Σ` (every primitive type registered
     in `Σ`'s retroknowledge that `Σ` declares is an axiom with the
     primitive invariants: no body, and the universes and type of `int`,
     `float`, `string` or `array`; Rocq's kernel ensures it for every
@@ -870,19 +895,27 @@ What is trusted rather than proved is checked mechanically where possible:
 - **The compiler model.** [scripts/difftest.sh](scripts/difftest.sh)
   extracts the Rocq compiler model and compares its bytecode, and its
   optimiser, with Rocq's `Vmbytegen`, `Vmemitcodes` and `Genlambda.optimize`
-  on a corpus of 358 terms ([tools/difftest/corpus/](tools/difftest/corpus/README.md)).
-  Every term the model handles gives the same code (it skips one, which is
-  universe polymorphic)
+  on a corpus of 513 terms and 62 constant bodies
+  ([tools/difftest/corpus/](tools/difftest/corpus/README.md)), universe-polymorphic
+  constants and non-cumulative universe-polymorphic inductive types included.
+  Every term the model handles gives the same code (it skips one, whose
+  inductive type is cumulative)
   ([results](tools/difftest/RESULTS.md)).
 - **The conversion models.** [scripts/convdiff.sh](scripts/convdiff.sh)
   compares an executable version of the L1 test
   ([Lambda/ConvFun.v](theories/Lambda/ConvFun.v), proved sound with respect
-  to `conv_val`) with Rocq's `Vconv` on 388 pairs of terms.
+  to `conv_val`) with Rocq's `Vconv` on 616 pairs of terms, for conversion
+  and for cumulativity.
   [scripts/conv3diff.sh](scripts/conv3diff.sh) does the same for the
   word-level test `conv3`, through its executable version
   [Test/ConvL3Check.v](theories/Test/ConvL3Check.v), against the real
-  interpreter ([results](tools/difftest/conv3/RESULTS.md)). Neither finds a
-  disagreement on Rocq 9.3.1.
+  interpreter, on 822 pairs ([results](tools/difftest/conv3/RESULTS.md)).
+  Both cover universe-polymorphic constants and non-cumulative
+  universe-polymorphic inductive types; pairs on a cumulative inductive
+  type are outside the models. Neither finds a disagreement on Rocq 9.3.1.
+  On cumulative inductive types, Rocq's VM conversion and its kernel
+  conversion disagree
+  ([tools/difftest/upstream/cumulind.v](tools/difftest/upstream/README.md)).
 - **The C rewrites.** [scripts/check-rewrites.sh](scripts/check-rewrites.sh)
   checks that every `/* ORIG: … */` comment matches the upstream source at
   the location given in `c/DISCREPANCIES.md`, and that every rewrite has an

@@ -32,7 +32,7 @@ From VMC.Compile Require StaticSyn.
 From VMC.Refine Require Load.
 From VMC.Main Require Import Top VmCheck.
 From VMC.Machine Require Values.
-From VMC.Test Require TopApplicable TypesApplicable UnivApplicable.
+From VMC.Test Require TopApplicable TypesApplicable UnivApplicable PolyIndApplicable.
 From Stdlib Require Import ssreflect ssrfun ssrbool.
 From VMC.Spec Require Import PrimRed RewRules RewPrim RewMeta.
 From VMC.Spec Require Import RewMetaSRAll.
@@ -239,3 +239,63 @@ Theorem safe_W : wf Σ -> rew_guard prim_rules ->
 Proof. safe typed_W ran_W. Qed.
 
 End Univ.
+
+(** The program with universe-polymorphic inductive types: the eight
+    programs of PolyIndApplicable.v, those of the negative tests
+    included. *)
+Module PolyInd.
+Import PolyIndApplicable.PolyInd.
+
+Lemma safe_of t T lam vals mem fin : wf Σ -> rew_guard prim_rules -> Σ ;;; [] |- t : T ->
+  link_check_on (P_of lam vals) 200 fuel ge0 tab vals 0 lam = true ->
+  Load.load_check fw (pg_code (P_of lam vals)) (pg_globals (P_of lam vals)) (accumulate_pos (P_of lam vals))
+    env0 = true ->
+  mem_of lam vals = mem -> StaticSyn.wf_branches lam = true ->
+  code_check (pg_code (P_of lam vals)) (pg_globals (P_of lam vals)) = true ->
+  vm_ran Σ (ge_of vals) D [] t (R_of lam vals mem) mem.2 fin (Model.st_accu fin) ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam vals)) (accumulate_pos (P_of lam vals)) mem.1 cap mem.2.
+Proof.
+move=> wfΣ HRG Hty Hl Hld Hm Hb Hc Hran.
+pose MB : rew_meta prim_rules := {| rm_ok := prim_rules_ok; rm_guard := HRG |}.
+refine (vm_safe_check Σ wfΣ masks table (CB := ctors) (UB := univs) (MB := MB) (SR := prim_rew_sr MB)
+  cs ids ss us M (ge_of vals) (P_of lam vals) t T lam tab vals 200 fuel M mem.1 mem.2
+  fin _ Hty eq_refl _ Hl Hld _ Hb Hc Hran).
+- exact: compile_program_fast_ok.
+- by rw -Hm -surjective_pairing.
+Qed.
+
+Ltac safe ty ran := move=> ? ?; apply: safe_of; (assumption || exact: ran || (apply: ty; assumption) || vm_eq).
+
+Theorem safe_v : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_v vals_v)) (accumulate_pos (P_of lam_v vals_v)) mem_v.1 cap mem_v.2.
+Proof. safe typed_v ran_v. Qed.
+
+Theorem safe_2 : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_2 vals_2)) (accumulate_pos (P_of lam_2 vals_2)) mem_2.1 cap mem_2.2.
+Proof. safe typed_2 ran_2. Qed.
+
+Theorem safe_I : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_I vals_I)) (accumulate_pos (P_of lam_I vals_I)) mem_I.1 cap mem_I.2.
+Proof. safe typed_I ran_I. Qed.
+
+Theorem safe_I' : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_I' vals_I')) (accumulate_pos (P_of lam_I' vals_I')) mem_I'.1 cap mem_I'.2.
+Proof. safe typed_I' ran_I'. Qed.
+
+Theorem safe_S : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_S vals_S)) (accumulate_pos (P_of lam_S vals_S)) mem_S.1 cap mem_S.2.
+Proof. safe typed_S ran_S. Qed.
+
+Theorem safe_PL : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_PL vals_PL)) (accumulate_pos (P_of lam_PL vals_PL)) mem_PL.1 cap mem_PL.2.
+Proof. safe typed_PL ran_PL. Qed.
+
+Theorem safe_fI : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_fI vals_fI)) (accumulate_pos (P_of lam_fI vals_fI)) mem_fI.1 cap mem_fI.2.
+Proof. safe typed_fI ran_fI. Qed.
+
+Theorem safe_fPL : wf Σ -> rew_guard prim_rules ->
+  forall cap, 256 <= cap -> vm_safe_pi (pg_code (P_of lam_fPL vals_fPL)) (accumulate_pos (P_of lam_fPL vals_fPL)) mem_fPL.1 cap mem_fPL.2.
+Proof. safe typed_fPL ran_fPL. Qed.
+
+End PolyInd.
