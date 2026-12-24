@@ -138,24 +138,24 @@ Proof.
 Qed.
 
 (** The conversion test on two words, in [n] steps of the checker and runs
-    of at most [fuel] steps; [poly] tells the universe-polymorphic
-    constants. *)
+    of at most [fuel] steps; [poly] and [ipoly] tell the
+    universe-polymorphic constants and inductive types. *)
 Definition conv3_run_inst (D : odec) (relw : nat → word) (S1 S2 : side) (ma1 ma2 : nat → option Z)
-    (poly : kername → bool)
+    (poly : kername → bool) (ipoly : inductive → bool)
     (n fuel : nat) (pb : conv_pb) (k : nat) (h1 : heap) (w1 : word) (h2 : heap) (w2 : word) : verdict :=
   cv lookup_heap (dec_rel D) (dec_const D) ReflectEq.eqb (dec_ind D) ReflectEq.eqb (dec_sort D)
-    sort_leb (dec_level D) subst_sort_inst poly inst_leb
+    sort_leb (dec_level D) subst_sort_inst poly ipoly inst_leb
     (run_ops relw S1 ma1 fuel) (run_ops relw S2 ma2 fuel) n pb k h1 w1 h2 w2.
 
-(** Without polymorphic constants. *)
-Definition conv3_run D relw S1 S2 ma1 ma2 := conv3_run_inst D relw S1 S2 ma1 ma2 (λ _, false).
+(** Without polymorphic constants or inductive types. *)
+Definition conv3_run D relw S1 S2 ma1 ma2 := conv3_run_inst D relw S1 S2 ma1 ma2 (λ _, false) (λ _, false).
 
-Theorem conv3_run_inst_sound (sort_conv : conv_pb → sort → sort → Prop) D relw S1 S2 ma1 ma2 poly
+Theorem conv3_run_inst_sound (sort_conv : conv_pb → sort → sort → Prop) D relw S1 S2 ma1 ma2 poly ipoly
     n fuel pb k h1 w1 h2 w2 :
   (∀ pb s1 s2, sort_leb pb s1 s2 = true → sort_conv pb s1 s2) →
   (∀ h h' p n, h ⊆ h' → dec_rel D h p = Some n → dec_rel D h' p = Some n) →
   (∀ h n, dec_rel D h (relw n) = Some n) → (∀ n, ∃ z, relw n = WInt z) →
-  conv3_run_inst D relw S1 S2 ma1 ma2 poly n fuel pb k h1 w1 h2 w2 = VConv →
+  conv3_run_inst D relw S1 S2 ma1 ma2 poly ipoly n fuel pb k h1 w1 h2 w2 = VConv →
   conv3 sort_conv D S1 S2 pb k h1 w1 h2 w2.
 Proof.
   move=> Hsort Hmono Hdec Hint. apply: cv_sound => //.

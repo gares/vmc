@@ -914,10 +914,15 @@ elim/lambda_ind_decompose: t n r sz cont st code st'.
   case: closed_sort H => H; first exact: compile_structured_constant_CL H.
   apply: comp_app_CL H; first by move=> ? ? ? ? ?; exact: compile_structured_constant_CL.
   by move=> a d c t0 cd t1 _; exact: compile_sort_instance_CL.
-- move=> ind [|l u] n r sz cont st code st' _ //= _; rw /compile_structured_constant => H.
-  binv H; binv H; move: H => [<- <-].
-  apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
-  exact: (CL_app [Kconst _] _ _ erefl).
+- move=> ind [|l u] n r sz cont st code st' _ /= _ H.
+    rw /compile_structured_constant in H.
+    binv H; binv H; move: H => [<- <-].
+    apply: CL_pre E (kfl_set_max_stack_size _) _; apply: CL_pre E0 (kfl_set_max_stack_size _) _.
+    exact: (CL_app [Kconst _] _ _ erefl).
+  binv H.
+  apply: CL_pre E (kfl_set_max_stack_size _) _.
+  apply: comp_app_CL H; first by move=> ? ? ? ? ?; exact: compile_structured_constant_CL.
+  by move=> a d c t0 cd t1 /= [<-|//]; exact: compile_instance_CL.
 - move=> d c IHd IHc n r sz cont st code st' Hr /= /andP [Hd Hc] H; binv H; binv H.
   apply: CL_pre E (kfl_set_max_stack_size _) _.
   apply: CL_comp (IHc _ _ _ _ _ _ _ Hr Hc H) _.

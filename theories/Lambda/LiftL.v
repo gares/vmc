@@ -521,7 +521,7 @@ all: try (by intros; apply: default_CL).
   have H3 : C3 n (tConst kn u) by move=> k d la; exact: lambda_of_const_lift.
   (split; [split; [split|] |]) => //; last exact: C4_nolam.
   by move=> k la; exact: lambda_of_const_lift.
-- move=> ind u; apply: default_CL => // k; by case: u.
+- move=> ind u; apply: default_CL => // k /=; by case: (levels_of_instance u).
 - move=> ind c u.
   have E : C1 n (tConstruct ind c u) by move=> k; exact: (lambda_of_construct_lift _ _ _ _ _ []).
   have H3 : C3 n (tConstruct ind c u) by move=> k d la; exact: lambda_of_construct_lift.

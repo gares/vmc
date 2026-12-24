@@ -266,8 +266,8 @@ apply: (masks_ok_ctor Σ nat_ind 0 m o c); last by rw -Ec.
 by split; [rw -E; vm_cast_no_check (@eq_refl _ O_decl) | rw -Eo].
 Qed.
 
-Lemma mono : mono_inds Σ.
-Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+Lemma noncumul : noncumul_inds Σ.
+Proof. apply: noncumul_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
 Lemma ctors : ctors_bounded Σ.
 Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
@@ -334,7 +334,7 @@ Theorem types_sound : wf Σ -> rew_guard prim_rules ->
 Proof.
 move=> wfΣ HRG.
 exact: (vm_conv_sound Σ ge1 ge2 D Cumul Γ t1 t2 s_types s_types
-  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims rtbl1 rtbl2 table HRG (t1_typed wfΣ) (t2_typed wfΣ)
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs noncumul prims rtbl1 rtbl2 table HRG (t1_typed wfΣ) (t2_typed wfΣ)
   ran1 ran2 converted).
 Qed.
 

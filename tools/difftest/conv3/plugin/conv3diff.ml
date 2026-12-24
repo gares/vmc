@@ -755,7 +755,7 @@ let model_side pb env sigma t1 t2 : M.verdict =
     | Result.Ok _ -> true
     | Result.Error _ -> false in
   M.cv look dec_rel dec_const const_eqb (dec_ind env) ind_eqb dec_sort sort_convb
-    dec_level subst_sort (const_poly env) inst_convb ops ops nfuel
+    dec_level subst_sort (const_poly env) (fun _ -> false) inst_convb ops ops nfuel
     (model_pb pb) M.O () w1 () w2
 
 (* Does the Rocq under test have the [Vmvalues.branch_arg] of Rocq 9.3.0

@@ -157,11 +157,11 @@ Local Abbreviation run_switch_ok := (run_switch_ok (ccode Σ)).
 
 (** The arguments of an accumulator that the comparison reads as values:
     all of them, except the universe instance that is argument 0 of a
-    sort or of a polymorphic constant ([whd_accu]'s sort case,
-    [conv_arguments ~from:1]). *)
+    sort, of a polymorphic constant or of a polymorphic inductive type
+    ([whd_accu]'s sort case, [conv_arguments ~from:1]). *)
 Definition accu_vargs (a : atom) (args : list value) : list value :=
   match a, args with
-  | Asort _, Vuinst _ :: args' | Aconst _, Vuinst _ :: args' => args'
+  | Asort _, Vuinst _ :: args' | Aconst _, Vuinst _ :: args' | Aind _, Vuinst _ :: args' => args'
   | _, _ => args
   end.
 
@@ -220,11 +220,11 @@ Definition zip_ready (k : nat) (z : zipper) : Prop :=
   end.
 
 (** The stack [whd_accu] returns with the head atom [a]: ready, except
-    the instance of a polymorphic constant, argument 0 of its first
-    zipper. *)
+    the instance of a polymorphic constant or inductive type, argument 0
+    of its first zipper. *)
 Definition stack_ready (k : nat) (a : atom) (stk : list zipper) : Prop :=
   match a, stk with
-  | Aconst _, Zapp (Vuinst _ :: vs) :: stk' => Forall (zip_ready k) (Zapp vs :: stk')
+  | (Aconst _ | Aind _), Zapp (Vuinst _ :: vs) :: stk' => Forall (zip_ready k) (Zapp vs :: stk')
   | _, _ => Forall (zip_ready k) stk
   end.
 

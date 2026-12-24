@@ -188,8 +188,8 @@ apply: (masks_ok_ctor Σ bool_ind 0 m o c); last by rw -Ec.
 by split; [rw -E; vm_cast_no_check (@eq_refl _ bool_decl) | rw -Eo].
 Qed.
 
-Lemma mono : mono_inds Σ.
-Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+Lemma noncumul : noncumul_inds Σ.
+Proof. apply: noncumul_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
 Lemma ctors : ctors_bounded Σ.
 Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
@@ -244,7 +244,7 @@ move=> wfΣ HRG.
 have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
 have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] ring_term true_term bool_term bool_term
-  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims rtbl1 rtbl2 table HRG (ring_typed wfΣ) (true_typed wfΣ) _
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs noncumul prims rtbl1 rtbl2 table HRG (ring_typed wfΣ) (true_typed wfΣ) _
   Hran1 Hran2 _).
 - by reflexivity.
 - inversion Hr1; inversion Hr2; subst.
@@ -415,8 +415,8 @@ apply: (masks_ok_ctor Σ nat_ind 0 m o c); last by rw -Ec.
 by split; [rw -E; vm_cast_no_check (@eq_refl _ O_decl) | rw -Eo].
 Qed.
 
-Lemma mono : mono_inds Σ.
-Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+Lemma noncumul : noncumul_inds Σ.
+Proof. apply: noncumul_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
 Lemma ctors : ctors_bounded Σ.
 Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
@@ -460,7 +460,7 @@ Theorem fix_sound : wf Σ -> rew_guard prim_rules ->
 Proof.
 move=> wfΣ HRG.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] f_term g_term fun_type fun_type
-  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims rtbl1 rtbl2 table HRG (f_typed wfΣ) (g_typed wfΣ) _
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs noncumul prims rtbl1 rtbl2 table HRG (f_typed wfΣ) (g_typed wfΣ) _
   ran1 ran2 converted).
 by reflexivity.
 Qed.
@@ -607,8 +607,8 @@ apply: (masks_ok_ctor Σ bool_ind 0 m o c); last by rw -Ec.
 by split; [rw -E; vm_cast_no_check (@eq_refl _ bool_decl) | rw -Eo].
 Qed.
 
-Lemma mono : mono_inds Σ.
-Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+Lemma noncumul : noncumul_inds Σ.
+Proof. apply: noncumul_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
 Lemma ctors : ctors_bounded Σ.
 Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
@@ -686,7 +686,7 @@ move=> wfΣ HRG.
 have [σ11 [r1 [m1 [Hran1 Hr1]]]] := ran1.
 have [σ12 [r2 [m2 [Hran2 Hr2]]]] := ran2.
 refine (vm_conv_sound_same_type Σ ge1 ge2 (dec cs ids [] []) Conv [] cf_term true_term bool_term bool_term
-  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims rtbl1 rtbl2 table HRG (cf_typed wfΣ) (true_typed wfΣ) _
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs noncumul prims rtbl1 rtbl2 table HRG (cf_typed wfΣ) (true_typed wfΣ) _
   Hran1 Hran2 _).
 - by reflexivity.
 - inversion Hr1; inversion Hr2; subst.

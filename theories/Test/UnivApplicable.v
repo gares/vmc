@@ -217,7 +217,7 @@ Proof. vm_eq. Qed.
 
 (** ** The checks on the environment and on the polymorphic bodies *)
 
-Example env_checks : mono_check Σ.1 && ctors_check Σ.1 && prims_undeclared Σ.1 = true.
+Example env_checks : noncumul_check Σ.1 && ctors_check Σ.1 && prims_undeclared Σ.1 = true.
 Proof. vm_eq. Qed.
 
 (** The linked bodies: [twice], [pid], [swap] and [pT], polymorphic, and
@@ -315,7 +315,7 @@ Definition run_test (D : odec) (pb : conv_pb) lam1 vals1 mem1 (fin1 : Model.stat
     (fin2 : Model.state) : ConvL3Check.verdict :=
   ConvL3Run.conv3_run_inst D relw (rs_side (ge_of vals1) (R_of lam1 vals1 mem1))
     (rs_side (ge_of vals2) (R_of lam2 vals2 mem2)) (makeaccu_pos (P_of lam1 vals1))
-    (makeaccu_pos (P_of lam2 vals2)) poly 100 fuel pb 0
+    (makeaccu_pos (P_of lam2 vals2)) poly (fun _ => false) 100 fuel pb 0
     (Model.st_heap fin1) (Model.st_accu fin1) (Model.st_heap fin2) (Model.st_accu fin2).
 
 (** Unfolding [run_test] before [conv3_run_inst] keeps the kernel from
@@ -328,7 +328,7 @@ Lemma converted pb lam1 vals1 mem1 fin1 lam2 vals2 mem2 fin2 :
     (rs_side (ge_of vals2) (R_of lam2 vals2 mem2)) pb 0
     (Model.st_heap fin1) (Model.st_accu fin1) (Model.st_heap fin2) (Model.st_accu fin2).
 Proof.
-move=> H; apply: (ConvL3Run.conv3_run_inst_sound _ D relw _ _ _ _ poly 100 fuel _ _ _ _ _ _ _ _ _ _ H).
+move=> H; apply: (ConvL3Run.conv3_run_inst_sound _ D relw _ _ _ _ poly (fun _ => false) 100 fuel _ _ _ _ _ _ _ _ _ _ H).
 - exact: ConvL3Run.sort_leb_sound.
 - exact: dec_rel_mono.
 - exact: dec_rel_int.
@@ -384,7 +384,7 @@ Definition R_n (lam : lambda) vals : rside :=
 Example test_stuck :
   ConvL3Run.conv3_run_inst Dn relw (rs_side (link_env ge0n tab vals_A) (R_n lam_A vals_A))
     (rs_side (link_env ge0n tab vals_A') (R_n lam_A' vals_A')) (makeaccu_pos (P_n lam_A vals_A))
-    (makeaccu_pos (P_n lam_A' vals_A')) poly 100 fuel Conv 0
+    (makeaccu_pos (P_n lam_A' vals_A')) poly (fun _ => false) 100 fuel Conv 0
     (Model.st_heap (fin_n lam_A)) (Model.st_accu (fin_n lam_A))
     (Model.st_heap (fin_n lam_A')) (Model.st_accu (fin_n lam_A'))
   = ConvL3Check.VStuck ConvL3Check.SDec.
@@ -402,8 +402,8 @@ apply: (masks_ok_ctor Σ nat_ind 0 m o c); last by rw -Ec.
 by split; [rw -E; vm_eq | rw -Eo].
 Qed.
 
-Lemma mono : mono_inds Σ.
-Proof. apply: mono_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
+Lemma noncumul : noncumul_inds Σ.
+Proof. apply: noncumul_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
 
 Lemma ctors : ctors_bounded Σ.
 Proof. apply: ctors_check_ok; vm_cast_no_check (@eq_refl _ true). Qed.
@@ -457,7 +457,7 @@ Theorem val_sound : wf Σ -> rew_guard prim_rules -> ∥ pbηp Conv Σ [] t_v t_
 Proof.
 move=> wfΣ HRG.
 refine (vm_conv_sound_same_type Σ (ge_of vals_v) (ge_of vals_4) D Conv [] t_v t_4
-  nat_t nat_t _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims (rtbl _) (rtbl _) table HRG
+  nat_t nat_t _ _ _ _ _ _ _ _ wfΣ masks ctors univs noncumul prims (rtbl _) (rtbl _) table HRG
   (typed_v wfΣ) (typed_4 wfΣ) _ ran_v ran_4 (converted _ _ _ _ _ _ _ _ _ test_val)).
 by reflexivity.
 Qed.
@@ -466,7 +466,7 @@ Theorem A_sound : wf Σ -> rew_guard prim_rules -> ∥ pbηp Conv Σ [] t_A t_A 
 Proof.
 move=> wfΣ HRG.
 exact: (vm_conv_sound Σ (ge_of vals_A) (ge_of vals_A) D Conv [] t_A t_A s_w s_w
-  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims (rtbl _) (rtbl _) table HRG (typed_A wfΣ) (typed_A wfΣ)
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs noncumul prims (rtbl _) (rtbl _) table HRG (typed_A wfΣ) (typed_A wfΣ)
   ran_A ran_A (converted _ _ _ _ _ _ _ _ _ test_A)).
 Qed.
 
@@ -474,7 +474,7 @@ Theorem T_sound : wf Σ -> rew_guard prim_rules -> ∥ pbηp Conv Σ [] t_T t_W 
 Proof.
 move=> wfΣ HRG.
 exact: (vm_conv_sound Σ (ge_of vals_T) (ge_of vals_W) D Conv [] t_T t_W s_T s_T
-  _ _ _ _ _ _ _ _ wfΣ masks ctors univs mono prims (rtbl _) (rtbl _) table HRG (typed_T wfΣ) (typed_W wfΣ)
+  _ _ _ _ _ _ _ _ wfΣ masks ctors univs noncumul prims (rtbl _) (rtbl _) table HRG (typed_T wfΣ) (typed_W wfΣ)
   ran_T ran_W (converted _ _ _ _ _ _ _ _ _ test_T)).
 Qed.
 

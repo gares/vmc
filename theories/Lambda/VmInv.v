@@ -4,9 +4,8 @@
     satisfying [vm_inv Σ R]; the intended instance is "well typed with
     convertible types, or both types", the situations in which Rocq's
     kernel runs the VM. This file defines that instance, [R_vm], and proves
-    [vm_inv Σ R_vm] ([R_vm_vm_inv]) from MetaRocq's metatheory, assuming
-    that the inductive types are monomorphic ([mono_inds]) and the facts
-    that need the metatheory of conversion with eta ([eta_meta]).
+    [vm_inv Σ R_vm] ([R_vm_vm_inv]) from MetaRocq's metatheory and the
+    facts that need the metatheory of conversion with eta ([eta_meta]).
 
     ** [R_vm]
 
@@ -84,11 +83,9 @@
     - [inv_eta] ([R_vm_eta]): [validity], [weakening], [type_App'] from
       [em_fun].
     - [inv_ctor] ([R_vm_ctor]): the inductive type and the parameters from
-      [em_ctor]; the constructor by injectivity of tags ([ctor_tag_inj]);
-      the universe instances are [[]] ([inversion_mkApps],
-      [inversion_Construct], [mono_inds]).
-    - [inv_frame] ([R_vm_frame]): from [em_frame_app], [em_frame_case]; the
-      universe instance of a match is [[]] ([inversion_Case], [mono_inds]).
+      [em_ctor], with universe instances equal in the constraints; the
+      constructor by injectivity of tags ([ctor_tag_inj]).
+    - [inv_frame] ([R_vm_frame]): from [em_frame_app], [em_frame_case].
       Frames of different kinds are never compared (the VM's
       [compare_stack]): [frame_rel] is trivial on them, and [em_frame_app],
       [em_frame_case] are stated on two frames of the same kind.
@@ -143,7 +140,7 @@
     code [Lapp (Lrel 1) [Lrel 0]] denoted the variable [tRel 0], so
     [em_fun] would have given a product type to [x : SProp]: [eta_meta]
     and [vm_inv Σ R_vm] were false for every [Σ].) [vm_inv Σ R_vm] now
-    follows from [wf Σ], [mono_inds Σ] and [eta_inv Σ]
+    follows from [wf Σ], [noncumul_inds Σ] and [eta_inv Σ]
     ([VmEtaCase.R_vm_vm_inv_of_inv]). *)
 
 From Stdlib Require Import List PeanoNat Lia.
@@ -544,15 +541,16 @@ End Counterexample.
 
 (** ** The remaining fields, from eta metatheory *)
 
-(** The inductive types of [Σ] are monomorphic. The L1 fragment only
-    translates inductive types without universe instance ([tInd ind []]);
-    the VM ignores instances, and [inv_ctor] and [frame_rel] ask for equal
-    instances, which fails for universe-polymorphic inductive types
-    ([@nil@{u} A] and [@nil@{v} A] have convertible types when [u = v]
-    holds in [Σ]). Deviation: universe-polymorphic inductive types are not
-    supported. *)
-Definition mono_inds : Prop :=
-  forall ind mdecl idecl, declared_inductive Σ.1 ind mdecl idecl -> ind_universes mdecl = Monomorphic_ctx.
+(** No inductive type of [Σ] is cumulative. The VM compares neither the
+    instances of constructors nor those of matches, and compares those of
+    two inductive types for equality ([Vconv.convert_inductives]); typing
+    relates the instances of constructors and matches of related types
+    only when the inductive types are non-cumulative ([inv_ctor],
+    [frame_rel], through [em_ctor] and [em_frame_case]). On cumulative
+    inductive types Rocq's VM is not faithful to the kernel. Deviation:
+    cumulative inductive types are not supported. *)
+Definition noncumul_inds : Prop :=
+  forall ind mdecl idecl, declared_inductive Σ.1 ind mdecl idecl -> ind_variance mdecl = None.
 
 Definition types_rel (Γ : context) (T1 T2 : term) : Prop :=
   conv_sq Σ Γ T1 T2 \/ exists s1 s2, T1 = tSort s1 /\ T2 = tSort s2.
@@ -576,14 +574,16 @@ Record eta_meta : Prop := {
       ∥ Σ ;;; Γ |-x t1 : tProd na1 A1 B1 ∥ /\ ∥ Σ ;;; Γ2 |-x t2 : tProd na2 A2 B2 ∥ /\
       conv_sq Σ Γ A1 A2 /\ conv_sq Σ (Γ ,, vass na1 A1) B1 B2;
   (** two full applications of constructors with related types are
-      constructors of the same inductive type with eta-convertible
-      parameters (injectivity of inductive types up to eta) *)
+      constructors of the same inductive type with universe instances equal
+      in the constraints and eta-convertible parameters (injectivity of
+      inductive types up to eta, non-cumulativity) *)
   em_ctor Γ i1 c1 u1 pars1 ts1 i2 c2 u2 pars2 ts2 mib1 oib1 cd1 mib2 oib2 cd2 tag :
     R_vm Γ (mkApps (tConstruct i1 c1 u1) (pars1 ++ ts1)) (mkApps (tConstruct i2 c2 u2) (pars2 ++ ts2)) ->
     ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
     #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
     cstr_arity cd1 = #|ts1| -> cstr_arity cd2 = #|ts2| -> #|ts1| = #|ts2| ->
-    i1 = i2 /\ Forall2 (conv_sq Σ Γ) pars1 pars2;
+    i1 = i2 /\ cmp_universe_instance (compare_universe Σ Conv) u1 u2 /\
+    Forall2 (conv_sq Σ Γ) pars1 pars2;
   (** below an application, eta-convertible rigid terms have
       eta-convertible domains (uniqueness of types up to eta for rigid
       terms); the frames of both sides have the same kind (the VM's
@@ -592,13 +592,15 @@ Record eta_meta : Prop := {
     R_vm Γ (zip c1 (F_app a1 :: o1)) (zip c2 (F_app a2 :: o2)) -> #|o1| = #|o2| ->
     spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 -> R_vm Γ a1 a2;
   (** below a match, eta-convertible rigid scrutinees have the same
-      inductive type with eta-convertible parameters, so the annotations,
+      inductive type with eta-convertible parameters, so the universe
+      instances are equal in the constraints (non-cumulativity), the annotations,
       binder contexts and (eta-convertible instantiated contexts) return
       types are comparable, and the branches once the return types are
       convertible *)
   em_frame_case Γ c1 c2 ci1 p1 brs1 ci2 p2 brs2 o1 o2 :
     R_vm Γ (zip c1 (F_case ci1 p1 brs1 :: o1)) (zip c2 (F_case ci2 p2 brs2 :: o2)) -> #|o1| = #|o2| ->
     spine_conv Σ Γ c1 c2 -> conv_sq Σ Γ c1 c2 ->
+    cmp_universe_instance (compare_universe Σ Conv) (puinst p1) (puinst p2) /\
     Forall2 (conv_sq Σ Γ) (pparams p1) (pparams p2) /\
     ∥ eq_context_upto_names (pcontext p1) (pcontext p2) ∥ /\
     (is_assumption_context (pcontext p1) ->
@@ -632,7 +634,7 @@ Record eta_meta : Prop := {
     (h1 = tConst kint [] /\ pi_head h2) \/ (pi_head h1 /\ h2 = tConst kint []) -> False }.
 
 Section Discharge.
-Context (wfΣ : wf Σ) (Hmono : mono_inds) (Heta : eta_meta).
+Context (wfΣ : wf Σ) (Heta : eta_meta).
 Context (HPT : prim_table_wf Σ).
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 
@@ -664,21 +666,6 @@ Proof.
   split; first exact: (ctx_etap_cons Σ _ _ (vass na1 A1) (vass na2 A2) Hc erefl HA).
   split; first by constructor; exact: app_ty.
   by split; [constructor; exact: app_ty | left].
-Qed.
-
-(** Monomorphic instances *)
-Lemma mono_instance mdecl ind idecl u :
-  declared_inductive Σ.1 ind mdecl idecl -> consistent_instance_ext Σ (ind_universes mdecl) u -> u = [].
-Proof.
-  move=> /Hmono E; rw E /consistent_instance_ext /consistent_instance.
-  by case: u.
-Qed.
-
-Lemma ctor_instance Δ i c u args T : Σ ;;; Δ |-x mkApps (tConstruct i c u) args : T -> u = [].
-Proof.
-  move=> /(rmb_inversion_mkApps MB Σ (wfΣ := wfΣ) _ _ _ _ HPT) [A [HC _]].
-  have [mdecl [idecl [cdecl [_ Hd Hu _]]]] := rmb_inversion_Construct MB Σ (wfΣ := wfΣ) _ _ _ _ _ HPT HC.
-  exact: mono_instance Hd.1 Hu.
 Qed.
 
 (** Constructors with the same tag and the same kind (constant or not)
@@ -741,14 +728,13 @@ Lemma R_vm_ctor Γ i1 c1 u1 pars1 ts1 i2 c2 u2 pars2 ts2 mib1 oib1 cd1 mib2 oib2
   ctor_info Σ i1 c1 mib1 oib1 cd1 tag -> ctor_info Σ i2 c2 mib2 oib2 cd2 tag ->
   #|pars1| = ind_npars mib1 -> #|pars2| = ind_npars mib2 ->
   cstr_arity cd1 = #|ts1| -> cstr_arity cd2 = #|ts2| -> #|ts1| = #|ts2| ->
-  i1 = i2 /\ c1 = c2 /\ u1 = u2 /\ Forall2 (conv_sq Σ Γ) pars1 pars2.
+  i1 = i2 /\ c1 = c2 /\ cmp_universe_instance (compare_universe Σ Conv) u1 u2 /\
+  Forall2 (conv_sq Σ Γ) pars1 pars2.
 Proof.
   move=> HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
-  have [Ei Hpars] := em_ctor Heta _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
+  have [Ei [Hu Hpars]] := em_ctor Heta _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR Hi1 Hi2 Hp1 Hp2 Ha1 Ha2 Hts.
   subst i2; split => //.
-  have [Γ2 [T1 [T2 [_ [[H1] [[H2] _]]]]]] := HR.
-  rw (ctor_instance _ _ _ _ _ _ H1) (ctor_instance _ _ _ _ _ _ H2).
-  split => //.
+  split; last by split.
   have [Eo1 [En1 Et1]] := ctor_info_inductive Σ _ _ _ _ _ _ Hi1.
   have [Eo2 [En2 Et2]] := ctor_info_inductive Σ _ _ _ _ _ _ Hi2.
   rw Eo1 in Eo2; case: Eo2 => ? ?; subst mib2 oib2.
@@ -774,14 +760,6 @@ Proof.
     by eexists; exact: Hc.
 Qed.
 
-Lemma case_instance Δ ci p c brs st T :
-  Σ ;;; Δ |-x zip (tCase ci p c brs) st : T -> puinst p = [].
-Proof.
-  move=> /typing_zip_inner [T' H].
-  have [mdecl [idecl [Hd [indices [[ps ? ? _ Hu] _]]]]] := rmb_inversion_Case MB Σ (wfΣ := wfΣ) _ _ _ _ _ _ HPT H.
-  by move=> *; exact: mono_instance Hd Hu.
-Qed.
-
 (** [inv_frame] *)
 Lemma R_vm_frame Γ c1 c2 f1 f2 o1 o2 :
   R_vm Γ (zip c1 (f1 :: o1)) (zip c2 (f2 :: o2)) -> #|o1| = #|o2| ->
@@ -790,10 +768,7 @@ Proof.
   move=> HR Ho Hr Hc.
   case: f1 HR => [a1|ci1 p1 brs1|f1 ts1|p1] HR; case: f2 HR => [a2|ci2 p2 brs2|f2 ts2|p2] HR //=.
   - exact: em_frame_app Heta _ _ _ _ _ _ _ HR Ho Hr Hc.
-  - have [Hpars [Hpctx Hbod]] := em_frame_case Heta _ _ _ _ _ _ _ _ _ _ _ HR Ho Hr Hc.
-    split => //.
-    have [Γ2 [T1 [T2 [_ [[H1] [[H2] _]]]]]] := HR.
-    by rw (case_instance _ _ _ _ _ _ _ H1) (case_instance _ _ _ _ _ _ _ H2).
+  - exact: em_frame_case Heta _ _ _ _ _ _ _ _ _ _ _ HR Ho Hr Hc.
   - exact: em_frame_proj Heta _ _ _ _ _ _ _ HR Ho Hr Hc.
 Qed.
 
