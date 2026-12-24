@@ -210,6 +210,7 @@ Variable (sl : nat -> Prop).
 (** The compiled bodies of the constants. *)
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 (** The world of the store the run starts with, and the linking
     hypothesis on the global data slots of the constants
     ([const_slotsW]). *)
@@ -247,7 +248,7 @@ have Hwne : ws ++ [] <> [].
 have [s Hn] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest σ Hf
   (apply_ok_fun _ _ _ _ Hok) Hwne Hσ.
 have [W' [w [s' [HW [Hs [Hvw Hd]]]]]] :=
-  (proj1 (proj2 (proj2 (sim_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
+  (proj1 (proj2 (proj2 (sim_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
   (Cpos stop) val_unit 0 rest wf σ s (or_introl Hf) Hvs (fun H => False_ind _ (H erefl)) Hσ Hn.
 case: Hd => Es' Hσ'.
 exists W', s'; split => //.
@@ -270,7 +271,7 @@ have Hwne : ws ++ [] <> [].
 have [s Hn] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest σ Hf
   (apply_ok_fun _ _ _ _ Hok) Hwne Hσ.
 have [W' [w [s' [HW [Hs [Hvw Hd]]]]]] :=
-  (proj1 (proj2 (proj2 (sim_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
+  (proj1 (proj2 (proj2 (sim_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs)))) _ _ _ Happ W (wle_refl W) wf ws []
   (Cpos stop) val_unit 0 rest wf σ s (or_introl Hf) Hvs (fun H => False_ind _ (H erefl)) Hσ Hn.
 case: Hd => Es' _.
 exists s'; split.
@@ -293,7 +294,7 @@ Qed.
 
 End Apply.
 
-Theorem apply_reentry ge c gd lpos ak G {UB : ctable_univs_bounded G} W f vs v wf ws stop rest σ :
+Theorem apply_reentry ge c gd lpos ak G {UB : ctable_univs_bounded G} {GG : ge_global ge} W f vs v wf ws stop rest σ :
   const_slotsW ge c gd lpos ak noslot G W ->
   apply_ok G f vs v -> vrelW ge c gd lpos ak noslot W f wf ->
   Forall2 (vrelW ge c gd lpos ak noslot W) vs ws ->
@@ -303,7 +304,7 @@ Theorem apply_reentry ge c gd lpos ak G {UB : ctable_univs_bounded G} W f vs v w
     store_invW ge c gd lpos ak noslot G W' (st_store s').
 Proof.
 move=> Hcs /((proj2 (proj2 (eval_ok_sl G))) _ _ _) Happ.
-exact: (apply_reentry_sl (UB := UB) ge c gd lpos ak noslot G W Hcs f vs v wf ws stop rest σ Happ).
+exact: (apply_reentry_sl (UB := UB) (GG := GG) ge c gd lpos ak noslot G W Hcs f vs v wf ws stop rest σ Happ).
 Qed.
 
 (** ** Applying a closure, at L3 *)
@@ -312,6 +313,7 @@ Section ApplyL3.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 Hypothesis (Hgdc : const_gd_ok ge).
 
 (** L1 → L3: the closure and its arguments come from (runs of) the
@@ -343,9 +345,9 @@ have Hcs := const_slots_mono ge _ _ _ ak noslot sl (fun n (H : noslot n) => Fals
   (si_consts _ _ _ _ _ _ _ _ _ _ Hsnap).
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsnap.
 have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
-  apply_reentry_sl (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs f vs v wf ws stop rest (sn_sto X) Happ Hf Hvs Hsto
+  apply_reentry_sl (UB := UB) (GG := GG) ge _ _ _ ak sl G (sn_W X) Hcs f vs v wf ws stop rest (sn_sto X) Happ Hf Hvs Hsto
     Hstop.
-have Hok := apply_reentry_accu_ok (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs f vs v wf ws stop rest (sn_sto X)
+have Hok := apply_reentry_accu_ok (UB := UB) (GG := GG) ge _ _ _ ak sl G (sn_W X) Hcs f vs v wf ws stop rest (sn_sto X)
   Happ Hf Hvs Hsto Hstop.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
   (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.

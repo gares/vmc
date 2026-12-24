@@ -72,6 +72,7 @@ Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
 Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env) (D : odec).
+Context {GG1 : ge_global ge1} {GG2 : ge_global ge2}.
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
 Theorem vm_conv_sound_l3 pb Γ t1 t2 l1 l2

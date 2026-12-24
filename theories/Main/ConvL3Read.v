@@ -246,6 +246,7 @@ Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies ([ccode Σ] in the main theorems). *)
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 
 Definition rs_P (R : rside) : program := compile_program ge (rs_lam R).
 Definition rs_prog (R : rside) : list Z := pg_code (rs_P R).

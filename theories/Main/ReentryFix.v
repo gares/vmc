@@ -59,6 +59,7 @@ Variable (sl : nat -> Prop).
     runs start with, and the linking hypothesis in that world. *)
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 Variable (W : world).
 Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
@@ -110,7 +111,7 @@ have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
   split => // q /Huf [ι [Ei Hw0]]; exists ι; split => //.
   rw /R; cbn [r_env offset comp_env_fix_type]; rw -Hlen (fixv_field_env lpos ak sl) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
-have := (proj1 (sim_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md comp_env_fix_type 0
+have := (proj1 (sim_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md comp_env_fix_type 0
   [Kstop] tcode st1 st2 FVT 0 s1 R Hmo
   (wf_fix_type _ _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns cenv_ok_fix_type Hm1 Henv Hσ ltac:(rw /=; lia)
   (tail_ret_none [Kstop] 0 erefl).
@@ -206,7 +207,7 @@ have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ (comp_env_cofix_type #|def
   rw nth_error_app2 E; try lia.
   rw (_ : #|defs| + q - #|defs| = q); try lia.
   by rw nth_error_app1 //; exact: nth_error_Some_length Hw0. }
-have := (proj1 (sim_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md
+have := (proj1 (sim_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md
   (comp_env_cofix_type #|defs|) 0 [Kstop] tcode st1 st2 FVT 0 s1 R Hmo
   (wf_cofix_type _ _ _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns (cenv_ok_cofix_type _) Hm1 Henv Hσ
   ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl).
@@ -259,6 +260,7 @@ Section L3.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 Hypothesis (Hgdc : const_gd_ok ge).
 
 (** L1 → L3 for the types of a block of fixpoints: every run of the
@@ -294,7 +296,7 @@ have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsnap.
 have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
   fixtype_reentry (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs md ρ defs i lbls tcs FVT fvs j d tc v rest (sn_sto X)
     Hfc Hmo Hwf HFV Huf Hd Htc Hev Hsto.
-have Hok := fixtype_reentry_accu_ok (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs md ρ defs i lbls tcs FVT fvs j d tc v
+have Hok := fixtype_reentry_accu_ok (UB := UB) (GG := GG) ge _ _ _ ak sl G (sn_W X) Hcs md ρ defs i lbls tcs FVT fvs j d tc v
   rest (sn_sto X) Hfc Hmo Hwf HFV Huf Hd Htc Hev Hsto.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
   (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.
@@ -335,7 +337,7 @@ have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsnap.
 have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
   cofixtype_reentry (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs md ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc v rest
     (sn_sto X) Hfc Hmo Hwf HFV Huf Hd Htc Hev Hsto.
-have Hok := cofixtype_reentry_accu_ok (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs md ρ defs i lbls tcs FVT fvs l0 lb
+have Hok := cofixtype_reentry_accu_ok (UB := UB) (GG := GG) ge _ _ _ ak sl G (sn_W X) Hcs md ρ defs i lbls tcs FVT fvs l0 lb
   j ty bd tc v rest (sn_sto X) Hfc Hmo Hwf HFV Huf Hd Htc Hev Hsto.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
   (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.

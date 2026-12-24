@@ -98,6 +98,7 @@ Variable (sl : nat -> Prop).
     runs start with, and the linking hypothesis in that world. *)
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 Variable (W : world).
 Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
@@ -198,7 +199,7 @@ move: Hwf => /andP [/andP [_ Hwpt] _].
 set R := mkRegs (map SVal (sw_stk sw) ++ rest) crazy_val (sw_env sw) 0 σ.
 have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _).
 have Henv : env_rel ρ r sz FV R := env_rel_saved _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv Hu1 Hu2.
-have := (proj1 (sim_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md r sz [Kpop sz; Kstop]
+have := (proj1 (sim_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md r sz [Kpop sz; Kstop]
   tcode st1 st2 FV 0 s1 R
   Hmo Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv Hσ ltac:(rw /=; lia) (tail_ret_none [Kpop sz; Kstop] sz erefl).
 rw /PostW /= => -[sp [_ [W' [w [s' [HW [Hs' [Hvw [Hσ' Hm']]]]]]]]].
@@ -352,7 +353,7 @@ rw Es0 Ecp; case: Hrun Ha => [n0 b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev] 
   have Hm2 : matchk aux (at_pc (Cpos (lpos l)) Rb) Rb.
     by apply: (branch_at (off:=0) ge c gd lpos (Kswitch lc lb :: A) l X aux p Rb _ HX); [rw /= -HA|rw /rpend Hxb; lia].
   have Hwb : wf_lamM md #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
-  have := (proj1 (sim_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md r szb (branch :: ct) aux st1 st2 FV 0 _ Rb
+  have := (proj1 (sim_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md r szb (branch :: ct) aux st1 st2 FV 0 _ Rb
     Hmo Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(by rw Hstb) ltac:(rw Hnp; lia) (Htr ct).
   rw -(Ha0 ct) => HP.
   have [W' [s' [HW [Hs' Hh]]]] := Hend _ _ _ [] ct erefl Hxb HP.
@@ -381,8 +382,8 @@ rw Es0 Ecp; case: Hrun Ha => [n0 b v0 Hb Hev|tag vs ids b v0 Htag0 Hb Hids Hev] 
     by rw (Htr _ _ E); lia.
   have Hnp' : npops (add_pop #|ids| (branch :: ct)) <= szb + #|ids|.
     by case: Hbr => -> /=; [lia|case: (_ =? 0) => /=; lia].
-  have := (proj1 (sim_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md (push_param #|ids| szb r) (szb + #|ids|) _ aux
-    st1 st2 FV 0 _ _ (mode_ok_app _ _ _ Hmo) Hwb Hcomp Ok1 Hpre Hfuns (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3
+  have := (proj1 (sim_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs)) _ _ _ Hev W (wle_refl W) md (push_param #|ids| szb r) (szb + #|ids|) _ aux
+    st1 st2 FV 0 _ _ (mode_ok_rev _ _ _ _ _ _ _ _ _ _ _ Hf Hmo) Hwb Hcomp Ok1 Hpre Hfuns (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3
     Henv' ltac:(by rw /= Hstb) Hnp' Htr'.
   rw Hlen -(length_map SVal ws) => HP.
   have [W' [s' [HW [Hs' Hh]]]] := Hend _ _ (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb HP.
@@ -425,6 +426,7 @@ Section Switch0.
 Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak : nat -> nat).
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 Variable (W : world).
 Hypothesis (Hcs : const_slotsW ge c gd lpos ak noslot G W).
 
@@ -459,6 +461,7 @@ Section SwitchL3.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 Hypothesis (Hgdc : const_gd_ok ge).
 
 (** L1 → L3 for [type_of_switch]: the accumulator of the stuck match
@@ -490,7 +493,7 @@ have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsnap.
 have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
   type_reentry_sl (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs acc ci ρ pt brs wacc z sw v rest (sn_sto X) Har Hz
     Hev Hsto.
-have Hok := type_reentry_accu_ok (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs acc ci ρ pt brs wacc z sw v rest
+have Hok := type_reentry_accu_ok (UB := UB) (GG := GG) ge _ _ _ ak sl G (sn_W X) Hcs acc ci ρ pt brs wacc z sw v rest
   (sn_sto X) Har Hz Hev Hsto.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
   (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.
@@ -528,7 +531,7 @@ have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsnap.
 have [W' [s' [HW [Hs [Hh [Hv Hsto']]]]]] :=
   branch_reentry_sl (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs acc ci ρ pt brs wacc z sw tc stop popstop
     a v warg rest (sn_sto X) Har Hz Htc Hstop Hpopstop Hrs Ha Hsto.
-have Hok := branch_reentry_accu_ok (UB := UB) ge _ _ _ ak sl G (sn_W X) Hcs acc ci ρ pt brs wacc z sw tc stop
+have Hok := branch_reentry_accu_ok (UB := UB) (GG := GG) ge _ _ _ ak sl G (sn_W X) Hcs acc ci ρ pt brs wacc z sw tc stop
   popstop a v warg rest (sn_sto X) Har Hz Htc Hstop Hpopstop Hrs Ha Hsto.
 have [m' [Hr' [Hgd' Hv']]] := l3_co_of_l2_halt acc_pc fw _ _ gdp _ _ _ _ _ _ Hprog_acc Hprog_int32
   (compile_program_tailcall ge Hgdc lam) Hs Hh Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hsnap) Hrun Hfinal.

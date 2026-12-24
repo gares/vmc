@@ -322,7 +322,7 @@ have [Hj1 Hjk] : 1 <= j <= k.
   move: Hq; rw /P /compile_program /compile.
   case Ecl: (compile_lam ge empty_comp_env lam 0 [Kstop] init_cstate) => [code0 st] /=.
   case: to_memory => [code relocs] /= Hq.
-  have := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st k Hwf Ecl
+  have := compile_lam_scope ge empty_comp_env lam 0 [Kstop] init_cstate code0 st k erefl Hwf Ecl
     ltac:(by []).
   have Hin : In (FVrel j) (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
   by move=> /Forall_forall /(_ _ Hin).
@@ -422,6 +422,7 @@ Corollary vm_ran_check M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P t la
     vm_ran Σ ge dec [] t R σ0 σ1 r /\
     Repr.repr_val (accumulate_pos P) fw m' (Model.st_heap σ1) v r.
 Proof.
+have GG : ge_global ge by rw Hge; exact: _.
 have Hfv : fv_loaded ge ak [] lam (rel_env 0) (Values.Vint 0).
   by apply: fv_loaded_closed; exact: (link_check_on_wf _ _ _ _ _ _ _ _ Hlink).
 exact: (vm_ran_check_open M Σ ge P [] t lam tab vals efuel fuel N _ gdp σ0 s' v Hge HP Htab Htrans
@@ -439,6 +440,7 @@ Corollary vm_ran_exec M (Σ : global_env_ext) {UB : univs_bounded Σ} ge P t lam
     (Hrun : Exec.exec_run (pg_code P) (accumulate_pos P) gdp fuel σ0 = Some σ1) :
   vm_ran Σ ge dec [] t R σ0 σ1 (Model.st_accu σ1).
 Proof.
+have GG : ge_global ge by rw Hge; exact: _.
 have Hfv : fv_loaded ge ak [] lam (rel_env 0) (Values.Vint 0).
   by apply: fv_loaded_closed; exact: (link_check_on_wf _ _ _ _ _ _ _ _ Hlink).
 exact: (vm_ran_exec_open M Σ ge P [] t lam tab vals efuel fuel N _ gdp σ0 σ1 Hge HP Htab Htrans

@@ -3640,6 +3640,17 @@ Definition rel_env (k : nat) : env := List.rev (fresh 0 k).
 Lemma length_rel_env k : #|rel_env k| = k.
 Proof. by rw /rel_env List.length_rev length_fresh. Qed.
 
+Lemma cur_inst_rel_env k : cur_inst (rel_env k) = None.
+Proof.
+have Hf : forall j n v, In v (fresh j n) -> exists i, v = fresh_var i.
+  move=> j n; elim: n j => [//|n IH] j v /= [<-|/IH //]; by exists j.
+have : forall v, In v (rel_env k) -> exists i, v = fresh_var i.
+  by move=> v /List.in_rev; rw List.rev_involutive; exact: Hf.
+elim: (rel_env k) => [//|v l IH] H.
+have [i ->] := H v (or_introl erefl).
+case: l IH H => [//|w l] IH H /=; apply: IH => x Hx; apply: H; right; exact: Hx.
+Qed.
+
 Lemma levels_rel_env k : forallb (levels_lt k) (rel_env k).
 Proof.
 have := ok_fresh k 0 k (Nat.le_refl k).

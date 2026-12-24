@@ -96,6 +96,7 @@ End Final.
 
 Section Side.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+Context {GG : ge_global ge}.
 (** The table of compiled constant bodies, and the global data of the
     constants ([Slice.const_gd_ok]). *)
 Variable (G : ctable).
@@ -105,6 +106,7 @@ Hypothesis (Hgdc : const_gd_ok ge).
 Lemma side_eval_ok gdp lam ρ sp a envv x W sto m σ0 σ1 r
     (Hwf_lam : wf_lam #|ρ| lam)
     (Hsafe1 : ~ wrong G noslot ρ lam)
+    (Hρ : Sim.L.cur_inst ρ = None)
     (P := compile_program ge lam)
     (Hfv : fv_loaded ge ak W lam ρ envv)
     (Hcs : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G W)
@@ -117,16 +119,17 @@ Lemma side_eval_ok gdp lam ρ sp a envv x W sto m σ0 σ1 r
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists v, eval_ok G ρ lam v.
 Proof.
-have Hok := compile_program_accu_ok_nw (UB := UB) ge lam ak G ρ sp a envv x W sto Hwf_lam Hsafe1 Hcs Hsto Hfv.
+have Hok := compile_program_accu_ok_nw (UB := UB) (GG := GG) ge lam ak G ρ sp a envv x W sto Hwf_lam Hsafe1 Hρ Hcs Hsto Hfv.
 have [s' [Hs' Hf']] := vm_run_co_final (pg_code P) (pg_globals P) acc_pc fw gdp Hprog_acc
   Hprog_int32 (compile_program_tailcall ge Hgdc lam) _ _ _ _ _ Hload Hgd Hrun Hfinal Hok.
-exact: (compile_program_terminates ge lam ak G ρ sp a envv x s' W sto Hwf_lam Hsafe1 Hcs Hsto Hfv
+exact: (compile_program_terminates ge lam ak G ρ sp a envv x s' W sto Hwf_lam Hsafe1 Hρ Hcs Hsto Hfv
   Hs' Hf').
 Qed.
 
 Lemma side_eval gdp lam ρ sp a envv x W sto m σ0 σ1 r
     (Hwf_lam : wf_lam #|ρ| lam)
     (Hsafe1 : ~ wrong G noslot ρ lam)
+    (Hρ : Sim.L.cur_inst ρ = None)
     (P := compile_program ge lam)
     (Hfv : fv_loaded ge ak W lam ρ envv)
     (Hcs : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot G W)
@@ -139,7 +142,7 @@ Lemma side_eval gdp lam ρ sp a envv x W sto m σ0 σ1 r
     (Hfinal : Model.final (pg_code P) σ1 r) :
   exists v, eval G ρ lam v.
 Proof.
-have [v Hok] := side_eval_ok gdp lam ρ sp a envv x W sto m σ0 σ1 r Hwf_lam Hsafe1 Hfv Hcs Hsto
+have [v Hok] := side_eval_ok gdp lam ρ sp a envv x W sto m σ0 σ1 r Hwf_lam Hsafe1 Hρ Hfv Hcs Hsto
   Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
 by exists v; apply: (proj1 (eval_ok_eval G)).
 Qed.
@@ -154,6 +157,7 @@ Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
 Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+Context {GG : ge_global ge}.
 Hypothesis (Hgdc : const_gd_ok ge).
 
 (** [slice_theorem_co] with L1 progress ([Hsafe1]) in place of L1
@@ -187,7 +191,7 @@ Theorem slice_theorem_co_halting gdp t σ T lam ρ sp a envv x W sto m σ0 σ1 r
     ∥ Σ ;;; Γ |- subst σ 0 t ⇝p* t' ∥ /\ denote Σ v t'.
 Proof.
 have [v He] := side_eval ge ak acc_pc fw (ccode Σ) Hgdc gdp lam ρ sp a envv x W sto m σ0 σ1 r
-  Hwf_lam Hsafe1 Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
+  Hwf_lam Hsafe1 (denote_cur_inst Σ _ _ Hsubst) Hfv Hcs Hsto Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
 have [W' [m' [s' [w [t' H]]]]] := slice_theorem_co Σ wfΣ Γ Hmk HPT ge ak acc_pc fw Hgdc gdp t σ T lam
   ρ v sp a envv x W sto m σ0 σ1 r Htrans Hsubst Htyped Hwf_lam He Hfv Hcs Hsto Hprog_acc
   Hprog_int32 Hload Hgd Hrun Hfinal.
@@ -257,7 +261,7 @@ Corollary slice_closed_co_halting gdp t T lam sp a envv x W sto m σ0 σ1 r
 Proof.
 have Htyped' : Σ ;;; Γ |- subst [] 0 t : T by rw subst_empty.
 have := slice_theorem_co_halting gdp t [] T lam [] sp a envv x W sto m σ0 σ1 r Htrans
-  (Forall2_nil _) Htyped' Hwf_lam Hsafe1 (fv_loaded_closed ge ak W lam envv Hwf_lam) Hcs Hsto
+  (Forall2_nil _) Htyped' Hwf_lam Hsafe1 (fv_loaded_closed (GG := GG) ge ak W lam envv Hwf_lam) Hcs Hsto
   Hprog_acc Hprog_int32 Hload Hgd Hrun Hfinal.
 by rw subst_empty.
 Qed.
@@ -276,6 +280,7 @@ Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
 Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
+Context {GG1 : ge_global ge1} {GG2 : ge_global ge2}.
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
 Context (R : context -> term -> term -> Prop) (HR : vm_inv Σ R).
 
@@ -322,9 +327,9 @@ exact: (vm_conv_sound Σ wfΣ Hmk HPT ge1 ge2 Hgdc1 Hgdc2 R HR pb Γ t1 t2 l1 l2
   ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2
   (side_eval ge1 ak1 acc1 fw1 (ccode Σ) Hgdc1 gdp1 l1 _ sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 Hwf1'
-     Hsafe1 Hfv1 Hcs1 Hsto1 Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1)
+     Hsafe1 (cur_inst_rel_env _) Hfv1 Hcs1 Hsto1 Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1)
   (side_eval ge2 ak2 acc2 fw2 (ccode Σ) Hgdc2 gdp2 l2 _ sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2 Hwf2'
-     Hsafe2 Hfv2 Hcs2 Hsto2 Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2)
+     Hsafe2 (cur_inst_rel_env _) Hfv2 Hcs2 Hsto2 Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2)
   Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2 Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2
   Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
 Qed.
@@ -363,7 +368,7 @@ exact: (vm_conv_sound_halting pb [] t1 t2 l1 l2
   ak1 acc1 fw1 gdp1 sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1
   ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2 Hsafe1 Hsafe2
-  (fv_loaded_closed ge1 ak1 W1 l1 envv1 Hwf1) (fv_loaded_closed ge2 ak2 W2 l2 envv2 Hwf2) Hcs1 Hcs2
+  (fv_loaded_closed (GG := GG1) ge1 ak1 W1 l1 envv1 Hwf1) (fv_loaded_closed (GG := GG2) ge2 ak2 W2 l2 envv2 Hwf2) Hcs1 Hcs2
   Hsto1 Hsto2 Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2 Hgd1 Hgd2
   Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
 Qed.
@@ -410,9 +415,9 @@ exact: (vm_conv_sound_m Σ wfΣ Hmk HPT ge1 ge2 Hgdc1 Hgdc2 R HR pb Γ t1 t2 l1 
   ak2 acc2 fw2 gdp2 sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2
   HR12 Htrans1 Htrans2 Hwf1 Hwf2
   (side_eval ge1 ak1 acc1 fw1 (ccode Σ) Hgdc1 gdp1 l1 _ sp1 a1 envv1 x1 W1 sto1 m1 σ01 σ11 r1 Hwf1'
-     Hsafe1 Hfv1 Hcs1 Hsto1 Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1)
+     Hsafe1 (cur_inst_rel_env _) Hfv1 Hcs1 Hsto1 Hprog_acc1 Hprog_int32_1 Hload1 Hgd1 Hrun1 Hfinal1)
   (side_eval ge2 ak2 acc2 fw2 (ccode Σ) Hgdc2 gdp2 l2 _ sp2 a2 envv2 x2 W2 sto2 m2 σ02 σ12 r2 Hwf2'
-     Hsafe2 Hfv2 Hcs2 Hsto2 Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2)
+     Hsafe2 (cur_inst_rel_env _) Hfv2 Hcs2 Hsto2 Hprog_acc2 Hprog_int32_2 Hload2 Hgd2 Hrun2 Hfinal2)
   Hfv1 Hfv2 Hcs1 Hcs2 Hsto1 Hsto2 Hprog_acc1 Hprog_acc2 Hprog_int32_1 Hprog_int32_2 Hload1 Hload2
   Hgd1 Hgd2 Hrun1 Hfinal1 Hrun2 Hfinal2 Hconv).
 Qed.

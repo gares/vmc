@@ -234,6 +234,9 @@ Definition link_env (ge0 : glob_env) (tab : ctab) (vals : list (kername * value)
                end)
     (links tab) (ge_makeaccu ge0) (ge_level_key ge0) Global.
 
+#[export] Instance link_env_global ge0 tab vals : ge_global (link_env ge0 tab vals) :=
+  @Build_ge_global (link_env ge0 tab vals) erefl.
+
 (** ** Running a body *)
 
 (** The positions in the image of the codes of the linked bodies, those of
@@ -415,7 +418,7 @@ Qed.
 
 (** The simulation of the run of a closed body placed at [q]
     (as [SimProgram.compile_program_run_ext], for a program at 0). *)
-Lemma body_run ge c gd lpos ak G {UB : ctable_univs_bounded G} q lbl b v :
+Lemma body_run ge c gd lpos ak G {UB : ctable_univs_bounded G} {GG : ge_global ge} q lbl b v :
   wf_lam 0 b -> eval_ok G [] b v ->
   const_slotsW ge c gd lpos ak noslot G [] ->
   placed ge c gd lpos q (concat (map emit_code (compile_at ge lbl b).1)) ->
@@ -429,7 +432,7 @@ move=> /placed_app [Hp0 Hpf].
 have Hfuns : Sim.Funs ge c gd lpos (cs_funs st) by eexists; exact: Hpf.
 set R := mkRegs [] (Vint 0) (Vint 0) 0 [].
 have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hp0 (Nat.le_refl 0).
-have Hscope := compile_lam_scope ge empty_comp_env b 0 [Kstop] _ code0 st 0 Hwf Ecl ltac:(by []).
+have Hscope := compile_lam_scope ge empty_comp_env b 0 [Kstop] _ code0 st 0 ge_global_eq Hwf Ecl ltac:(by []).
 have Henv : env_relW (off:=0) ge c gd lpos ak noslot [] [] empty_comp_env 0 (List.rev (fv_rev (cs_fv st))) R.
 { split; first by rw /=; lia.
   split; first by move=> i /= Hi; lia.
@@ -442,7 +445,7 @@ have Henv : env_relW (off:=0) ge c gd lpos ak noslot [] [] empty_comp_env 0 (Lis
   have Hin : In FVuniv (fv_rev (cs_fv st)) by apply/in_rev; apply: nth_error_In Hq.
   by move: Hscope => /Forall_forall /(_ _ Hin). }
 have := (proj1 (sim ge c gd lpos ak G [] Hcs)) _ _ _ Hev Global empty_comp_env 0 [Kstop]
-  code0 _ st _ 0 s1 R I Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
+  code0 _ st _ 0 s1 R erefl Hwf Ecl erefl ltac:(by exists []; rw rev_eq app_nil_r) Hfuns
   ltac:(by split => // i pos; rw nth_error_nil) Hm1 Henv ltac:(by constructor) (le_n 0)
   (tail_ret_none [Kstop] 0 erefl).
 rw /PostW /= => -[W' [w [s2 [HW [Hs2 [Hvw [Hσ2 Hm2]]]]]]].
@@ -454,7 +457,7 @@ Qed.
 
 (** If the run of the body returns a value and leaves no cell, this value
     is related to that of the body, in the empty world. *)
-Lemma body_val_vrel fuel ge c gd lpos ak G {UB : ctable_univs_bounded G} q lbl b v w :
+Lemma body_val_vrel fuel ge c gd lpos ak G {UB : ctable_univs_bounded G} {GG : ge_global ge} q lbl b v w :
   wf_lam 0 b -> eval_ok G [] b v ->
   const_slotsW ge c gd lpos ak noslot G [] ->
   placed ge c gd lpos q (concat (map emit_code (compile_at ge lbl b).1)) ->
@@ -489,7 +492,7 @@ apply bind_inv in E as [[] [s3 [E3 Hc]]].
 have [st0 [st1 [Eb [E0 [Ef Efun]]]]] := in_new_function_funs _ _ _ _ _ _ E2.
 have Hscope : Forall (fv_in false 0) (fv_rev (cs_fv st1)).
   apply: (compile_lam_scope_slot _ (md := Bound nu) (comp_env_fun_univs #|ids|) body (S #|ids|)
-    [Kreturn (S #|ids|)] st0 bc st1 false 0 _ erefl Eb); last by rw E0.
+    [Kreturn (S #|ids|)] st0 bc st1 false 0 (fun E => ltac:(discriminate E)) _ erefl Eb); last by rw E0.
   by move: Hwf; congr (wf_lamM _ _ _ = true); rw /=; lia.
 have Hfv0 : fv_rev fv = [].
   move: Hscope; rw Ef; case: (fv_rev fv) => [|d l] // /Forall_cons_iff [].
@@ -535,7 +538,7 @@ by apply: eval_ok_table_mono Hv => k bc; rw HG.
 Qed.
 
 (** The slots of the monomorphic constants, one after the other. *)
-Lemma slots_from fuel ge c gd lpos ak G {UB : ctable_univs_bounded G} bs : forall pre qs,
+Lemma slots_from fuel ge c gd lpos ak G {UB : ctable_univs_bounded G} {GG : ge_global ge} bs : forall pre qs,
   (forall kn m b, G kn = Some (BCdefined m b) -> In kn (map (fun kb => kb.1.1) bs) ->
      In (kn, Global, b) bs) ->
   (forall kn b, In (kn, Global, b) bs -> exists m, G kn = Some (BCdefined m b)) ->
@@ -610,7 +613,7 @@ Qed.
     first. The premises [link_runs] and [evals] are checked by running
     the bodies, in the machine and in L1. *)
 Theorem link_slots fuel (ge : glob_env) (lam : lambda) (ak : nat -> nat) (G : ctable)
-    {UB : ctable_univs_bounded G} n :
+    {UB : ctable_univs_bounded G} {GG : ge_global ge} n :
   wf_lam n lam ->
   Forall link_ok (ge_link ge) ->
   (forall kn b, In (kn, Global, b) (ge_link ge) <-> exists m, G kn = Some (BCdefined m b)) ->
@@ -639,7 +642,7 @@ have H0 : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslo
 { move=> kn; split; first by move=> m b; rw /before; case: (G kn) => [[? ?|?||? ? ?]|].
   split; first by move=> /before_sub; exact: Hax.
   by move=> nu m b /before_sub; exact: Hpoly. }
-have := slots_from (UB := UB) _ _ _ _ _ ak G _ [] _ _ _ _ Hwfl Hpl Hr Hev H0.
+have := slots_from (UB := UB) _ ge _ _ _ ak G (GG := GG) _ [] _ _ _ _ Hwfl Hpl Hr Hev H0.
 move=> /(_ ltac:(by move=> kn m b E _; apply/Hlk; exists m) ltac:(by move=> kn b /Hlk)
   ltac:(by move=> kn nu b /Hlp)) H kn.
 have [H1 _] := H kn; split; last split; [|by move=> /Hax|exact: Hpoly].

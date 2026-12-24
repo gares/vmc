@@ -38,6 +38,7 @@ Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies. *)
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 #[local] Abbreviation apply_sl := (apply_sl G).
 #[local] Abbreviation eval_sl := (eval_sl G).
 #[local] Abbreviation run_switch_sl := (run_switch_sl G).
@@ -107,7 +108,7 @@ have Hcs := rsnap_consts R sl X h0 Hs0.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs0.
 have Hne : fresh k #|ws| <> [].
   by move/(f_equal (@length _)); rw length_fresh /=; lia.
-have Hacc := apply_back_accu_ok (UB := UB) ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
+have Hacc := apply_back_accu_ok (UB := UB) (GG := GG) ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
   (rs_ak R) sl G (sn_W X) Hcs vf (fresh k #|ws|) x xs (rs_stop R) [] (sn_sto X) Hvx Hvs Hsto Hne Hnw
   (so_stop _ _ _ _ Hok).
 have [s' [Hs' Hf]] := run_final R X _ _ _ _ Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hs0) Hrun Hfin Hacc.
@@ -139,7 +140,7 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (type_st sw3 h)
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
 have Hcs := rsnap_consts R sl X h Hs.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
-have Hacc := type_back_accu_ok (UB := UB) ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
+have Hacc := type_back_accu_ok (UB := UB) (GG := GG) ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
   (rs_ak R) sl G (sn_W X) Hcs acc ci ρ pt brs xacc _ _ [] (sn_sto X) Har erefl Hsto Hnw.
 have [s' [Hs' Hf]] := run_final R X _ _ _ _ Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hs) Hrun Hfin Hacc.
 exact: (type_back ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R)) (rs_ak R)
@@ -193,7 +194,7 @@ have Hgd' : rgd ge R X (Model.st_heap (branch_st (rs_side ge R) sw3 tc ps a ha))
   by rw /branch_st; case: (tc); exact: si_gd _ _ _ _ _ _ _ _ _ _ Hsa.
 have Hcs := rsnap_consts R sl X ha Hsa.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hsa.
-have Hacc := branch_back_accu_ok (UB := UB) ge (rs_prog ge R) (pg_globals (rs_P ge R))
+have Hacc := branch_back_accu_ok (UB := UB) (GG := GG) ge (rs_prog ge R) (pg_globals (rs_P ge R))
   (prog_lpos ge (rs_lam R)) (rs_ak R) sl G (sn_W X) Hcs acc ci ρ pt brs xacc _ _ tc (rs_stop R)
   (fun _ => ps) (branch_arg k tag ar) warg [] (sn_sto X) Har erefl Htc Hsafe Hvarg Hsto
   (so_stop _ _ _ _ Hok) Hps.

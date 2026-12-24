@@ -119,6 +119,7 @@ Variable (sl : nat -> Prop).
     run starts with, and the linking hypothesis in that world. *)
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 Variable (W : world).
 Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
@@ -163,7 +164,7 @@ have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ comp_env_fix_type 0 FVT R.
   split => // q /Huf [ι [Ei Hw0]]; exists ι; split => //.
   rw /R; cbn [r_env offset comp_env_fix_type]; rw -Hlen (fixv_field_env lpos ak sl) // nth_error_app1 //.
   exact: nth_error_Some_length Hw0. }
-exact: (proj1 (back_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs n)) ρ (lf_type d) Hnw W md comp_env_fix_type 0
+exact: (proj1 (back_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs n)) ρ (lf_type d) Hnw W md comp_env_fix_type 0
   [Kstop] tcode st1 st2 FVT 0 s1 R (wle_refl W) Hmo (wf_fix_type _ _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns
   cenv_ok_fix_type Hm1 Henv Hσ ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl)
   (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hn Hs1).
@@ -183,7 +184,7 @@ move=> H1 Hmo H2 H3 Huf H4 H5 Hnw Hσ.
 apply: accu_ok_of_not_bad => s Hs Hb.
 have [v Hv] := fixtype_back md ρ defs i lbls tcs FVT fvs j d tc rest σ s H1 Hmo H2 H3 Huf H4 H5 Hnw Hσ Hs
   (SimBack.final_bad _ _ _ Hb).
-have [W' [s' [_ [Hs' [Hh _]]]]] := ReentryFix.fixtype_reentry_gs (UB := UB) ge c gd lpos ak sl G W Hcs md ρ defs i
+have [W' [s' [_ [Hs' [Hh _]]]]] := ReentryFix.fixtype_reentry_gs (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs md ρ defs i
   lbls tcs FVT fvs j d tc v rest σ H1 Hmo H2 H3 Huf H4 H5 Hv Hσ.
 exact: not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.
@@ -228,7 +229,7 @@ have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ (comp_env_cofix_type #|def
   rw nth_error_app2 E; try lia.
   rw (_ : #|defs| + q - #|defs| = q); try lia.
   by rw nth_error_app1 //; exact: nth_error_Some_length Hw0. }
-exact: (proj1 (back_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs n)) ρ ty Hnw W md (comp_env_cofix_type #|defs|) 0
+exact: (proj1 (back_sl (off:=0) (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs n)) ρ ty Hnw W md (comp_env_cofix_type #|defs|) 0
   [Kstop] tcode st1 st2 FVT 0 s1 R (wle_refl W) Hmo (wf_cofix_type _ _ _ _ _ _ _ Hwf Hd) Ec Ok1 Hpre Hfuns
   (cenv_ok_cofix_type _) Hm1 Henv Hσ ltac:(rw /=; lia) (tail_ret_none [Kstop] 0 erefl)
   (shape_none [Kstop] R erefl) (fin_star _ _ _ _ _ Hn Hs1).
@@ -247,7 +248,7 @@ move=> H1 Hmo H2 H3 Huf H4 H5 Hnw Hσ.
 apply: accu_ok_of_not_bad => s Hs Hb.
 have [v Hv] := cofixtype_back md ρ defs i lbls tcs FVT fvs l0 lb j ty bd tc rest σ s H1 Hmo H2 H3 Huf H4 H5 Hnw
   Hσ Hs (SimBack.final_bad _ _ _ Hb).
-have [W' [s' [_ [Hs' [Hh _]]]]] := ReentryFix.cofixtype_reentry_gs (UB := UB) ge c gd lpos ak sl G W Hcs md ρ defs
+have [W' [s' [_ [Hs' [Hh _]]]]] := ReentryFix.cofixtype_reentry_gs (UB := UB) (GG := GG) ge c gd lpos ak sl G W Hcs md ρ defs
   i lbls tcs FVT fvs l0 lb j ty bd tc v rest σ H1 Hmo H2 H3 Huf H4 H5 Hv Hσ.
 exact: not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.
@@ -356,6 +357,7 @@ Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies. *)
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 #[local] Abbreviation wrong := (wrong G).
 #[local] Abbreviation eval_sl := (eval_sl G).
 
@@ -498,7 +500,7 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X)
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
 have Hcs := rsnap_consts ge G R sl X h Hs.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
-have Hacc := fixtype_back_accu_ok (UB := UB) ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
+have Hacc := fixtype_back_accu_ok (UB := UB) (GG := GG) ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
   (rs_ak R) sl G (sn_W X) Hcs md ρ defs i lbls _ FVT fvs j d _ [] (sn_sto X) Hfc Hmo Hwf HFV Huf Hd Htc' Hnw
   Hsto.
 have [s' [Hs' Hf]] := run_final ge D G R X _ _ _ _ Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hs) Hrun
@@ -576,7 +578,7 @@ have Hload : Repr.repr_state (rs_acc R) (rs_fw R) (sn_m X) (fixtype_st tc cf h)
   - exact: si_cells _ _ _ _ _ _ _ _ _ _ Hs. }
 have Hcs := rsnap_consts ge G R sl X h Hs.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
-have Hacc := cofixtype_back_accu_ok (UB := UB) ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
+have Hacc := cofixtype_back_accu_ok (UB := UB) (GG := GG) ge (rs_prog ge R) (pg_globals (rs_P ge R)) (prog_lpos ge (rs_lam R))
   (rs_ak R) sl G (sn_W X) Hcs md ρ defs i lbls tcs FVT fvs l0 lb j ty bd _ [] (sn_sto X) Hcc Hmo Hwf HFV Huf Hd
   Htc' Hnw Hsto.
 have [s' [Hs' Hf]] := run_final ge D G R X _ _ _ _ Hok Hload (si_gd _ _ _ _ _ _ _ _ _ _ Hs) Hrun
@@ -785,6 +787,7 @@ Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies. *)
 Variable (G : ctable).
 Context {UB : ctable_univs_bounded G}.
+Context {GG : ge_global ge}.
 
 Lemma whd_accu3_reads_gen (R : rside) sl X h w stk3 a3 stk3' :
   rsnap ge G R sl X h ->

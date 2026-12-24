@@ -49,6 +49,7 @@ Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
 Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge : glob_env) (ak : nat -> nat) (acc_pc : Z) (fw : nat -> Model.word).
+Context {GG : ge_global ge}.
 Hypothesis (Hgdc : const_gd_ok ge).
 Let Hcc := ccode_soundness Σ wfΣ.
 Let Halias := ccode_alias_ok Σ wfΣ.
@@ -170,6 +171,7 @@ Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
 Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
+Context {GG1 : ge_global ge1} {GG2 : ge_global ge2}.
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).
 Let Hcc := ccode_soundness Σ wfΣ.
 Let Halias := ccode_alias_ok Σ wfΣ.
