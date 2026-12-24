@@ -22,9 +22,9 @@ own translation (`[translation]`, below).
 | `BigTags.v` | 38 | 38 | 0 | **0** | 38 (1) | 0 | 0 |
 | `CoFix.v` | 62 | 62 | 0 | **0** | 62 (1) | 0 | 0 |
 | `Int63.v` | 79 | 79 | 0 | **0** | 79 (7) | 0 | 0 |
-| `Int63Carry.v` | 31 | 31 | 0 | **0** | 31 (4) | 0 | 0 |
+| `Int63Carry.v` | 31 | 31 | 0 | **0** | 31 (2) | 0 | 0 |
 | `Univ.v` | 30 | 29 | 1 | **0** | 29 (2) | 1 | 0 |
-| **Total** | **498** | **496** | **2** | **0** | 496 (73) | 2 | 9 |
+| **Total** | **498** | **496** | **2** | **0** | 496 (71) | 2 | 9 |
 
 `Univ.v` also tests the compiled bodies of 50 constants (`[body]` lines,
 below).
@@ -164,7 +164,8 @@ the inductive types of `retro_bool`/`retro_cmp`): **78 terms, 76 EXACT,
 | `alias`, `alias2`, `alias_partial` | EXACT | an alias of a primitive operation, formerly a model bug (below) |
 
 `Int63Carry.v` (the ten other operations: carries, pairs, one or three
-arguments): **31 terms, 31 EXACT**, optimiser 31 same (4 changed);
+arguments): **31 terms, 31 EXACT**, optimiser 31 same (2 changed; re-run
+2026-12-24);
 translation 31 EXACT.
 
 **Fixed model bug: an alias of a primitive operation.** With
