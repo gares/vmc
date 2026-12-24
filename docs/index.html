@@ -237,11 +237,52 @@ code of the interpreter.
   </table>
 </details>
 
+<h3>The verified compiler (optimization in progress)</h3>
+<p class="muted">
+  Rocq can also be built with the verified bytecode compiler, extracted to
+  OCaml, in place of its own. Both compilers produce the same code on all
+  2376 files of Rocq's test-suite, so <code>vm_compute</code> runs as fast
+  as before. The verified compiler itself is still slower than Rocq's.
+  We are working on its speed.
+</p>
+<div class="hbars" role="img" aria-label="Time and memory to compile all the terms of Rocq's test-suite to bytecode, relative to Rocq's compiler. Time: 3.7 times with the code in a list, 2.8 times with the code in a write-once array. Memory: 1.9 GB for Rocq's compiler, 4.6 GB with a list, 4.1 GB with an array.">
+  <div class="hrow"><span class="hlabel">Rocq's compiler, time</span><span class="htrack"><span class="hbar" style="width:25%;background:var(--s1)"></span></span><span class="hval">1×</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, list, time</span><span class="htrack"><span class="hbar" style="width:92.5%;background:var(--s3)"></span></span><span class="hval">3.7×</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, array, time</span><span class="htrack"><span class="hbar" style="width:70%;background:var(--s3)"></span></span><span class="hval">2.8×</span></div>
+  <div class="hrow"><span class="hlabel">Rocq's compiler, memory allocated</span><span class="htrack"><span class="hbar" style="width:37.6%;background:var(--s1)"></span></span><span class="hval">1.9 GB</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, list, memory</span><span class="htrack"><span class="hbar" style="width:91.2%;background:var(--s3)"></span></span><span class="hval">4.6 GB (2.4×)</span></div>
+  <div class="hrow"><span class="hlabel">Verified compiler, array, memory</span><span class="htrack"><span class="hbar" style="width:82.6%;background:var(--s3)"></span></span><span class="hval">4.1 GB (2.2×)</span></div>
+</div>
+<p class="muted">
+  CPU time and memory allocated by the bytecode compiler alone, over the
+  41,284 terms of Rocq's test-suite that both compilers compile, relative to
+  Rocq's compiler. Lower is better. Median of 3 runs. These numbers are
+  provisional: the machine was busy, and we will measure again. Two files
+  take about 90% of the time and give all the gain; on the others the
+  verified compiler takes 1.75 times the time of Rocq's with the list, and
+  1.9 times with the array.
+</p>
+<p>
+  <strong>A functional program that writes in place.</strong> The first
+  versions built the code as a list and reversed it at the end, because a
+  functional program cannot write in a buffer. The compiler now writes the
+  code in an array, from the first cell to the last, and each cell once. It
+  does so through a small interface, a monad, that never gives the array to
+  the program. So no program can use an old version of the array, and
+  the extraction can replace it by an OCaml array that is changed in place. In
+  Rocq the program is still a pure function, and we prove that it gives the
+  same code as the compiler of the theorem. That the OCaml array behaves as the one
+  in Rocq is tested and trusted, not proved.
+  <a href="https://github.com/gares/vmc/blob/main/theories/Util/WriteOnceArray.v">The
+  interface and its proof</a>.
+</p>
+
 <h2 id="gaps">Gaps</h2>
 <ul class="links">
   <li>The bytecode compiler and the conversion test are OCaml code. We ported
     them to Rocq, closely following the OCaml, and the theorem is about the
-    ports. Running the extracted ports inside Rocq is future work.</li>
+    ports. Rocq can be built with the extracted compiler; running the
+    extracted conversion test inside Rocq is future work.</li>
   <li>The OCaml runtime, including the garbage collector, is described by a
     specification that we trust.</li>
   <li>The verified C is a copy of Rocq's interpreter with small rewrites.
@@ -282,10 +323,10 @@ code of the interpreter.
     Today the instructions for these run Rocq's original code, outside the
     proof. Floats need extra work, because the C semantics of the proof
     (Caesium) does not model floating-point numbers yet.</li>
-  <li><strong>Run the verified compiler.</strong> Extract the Rocq model of
-    the bytecode compiler to OCaml and use it inside Rocq in place of the
-    original compiler. The compiler would then be verified rather than a
-    trusted port.</li>
+  <li><strong>Run the verified code by default.</strong> Rocq can already
+    be built with the verified compiler, extracted to OCaml. It still needs
+    to become as fast as Rocq's compiler, and the conversion test needs to
+    be extracted in the same way.</li>
   <li><strong>Verify OCaml's virtual machine.</strong> Rocq's virtual
     machine is derived from the bytecode interpreter of OCaml, which works
     the same way. The method and much of the memory model could be

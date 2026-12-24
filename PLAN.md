@@ -380,6 +380,77 @@ What it means for VMC:
 - **Conclusion:** stay on MetaRocq. Look again when injectivity is proved and template polymorphism is supported.
 - **The other direction:** Rocq4All has no conversion by bytecode yet and names `vm_compute` among the missing features. The verified VM could be used there.
 
+### Faster extracted compiler (branch `extracted-compiler`, plan of 2026-12-22)
+
+State: with the `int` extraction, the extracted compiler takes 5.0x Rocq's
+compile time and 3.5x its memory on the whole test-suite (check mode), and
+5.8x and 3.7x on `success/cbn2.v`. Profile on `cbn2.v`: emission of the
+items 0.97 s / 921 MB, `Bytegen.compile` 0.25 s / 801 MB, assembly
+0.16 s / 309 MB, labels 0.11 s / 90 MB; Rocq's whole compiler takes
+0.31 s / 784 MB. Measure each step with
+`VMC_COMPILER=check VMC_COMPILER_PROFILE=1 VMC_COMPILER_STATS=FILE` on
+`cbn2.v`, plus 3 runs without the profile, and summarize the results with
+`tools/vmcompiler/stats.py`.
+
+Where the gap comes from (compared with `vmemitcodes.ml`): Rocq writes
+each word once, into a `Bytes` buffer, and allocates nothing per word. The
+extracted code turns each word into a boxed `Word` item, a list cell, an
+int in a list, and finally an array cell. `emit_instr` builds a small list
+for each instruction, and `rev_append` then copies it. Rocq handles labels
+in one pass with back-patching; the extracted code makes three more passes.
+Its relocation table is persistent, where Rocq's is a mutable `Hashtbl`.
+Its opcodes are computed at run time, as `Z.of_nat (opcode_number o)`.
+`Bytegen` allocates a new 4-field state record at each update.
+
+Steps, cheapest proof first. Measure after each one, and keep a step only
+if it is faster:
+
+- [x] **Emit the items in reverse directly.** Done: emission on `cbn2.v` 0.97 s / 921 MB → 0.48 s / 687 MB, whole compiler 1.8 s → 1.65 s (5.4x). Add
+  `emit_instr_rev i acc`, which conses the items of `i` onto `acc` in
+  reverse, with `emit_instr_rev i acc = rev_append (emit_instr i) acc`.
+  Use it in `emit_rev`, which avoids one list per instruction. Do the
+  same for the peephole cases of `emit_rev`, which call `rev_append` on
+  literal lists.
+- [x] **Make the opcodes constants.** Tried (`Extraction Inline Emit.op Opcodes.opcode_number`, `Z.of_nat` mapped to the identity): no gain on `cbn2.v` (5.3x against 5.4x, the same allocation); OCaml already folds them. Reverted, so no new trusted mapping. `op o` is
+  `Z.of_nat (opcode_number o)`, computed at each use. Options: make
+  `Extraction Inline` reduce `op` applied to a constructor, or define
+  the opcodes as `Z` constants proved equal to `op o`, or map `op` with
+  `Extract Constant`, which would be trusted (prefer the first two).
+- [x] **Cheaper `Z` operations in the extraction.** Not needed: on the hot path (`emit_rev`, `assemble_tr`, `label_arr_tr`) the operations are `Z.add`/`Z.sub`, already `+`/`-`; `Z.of_nat` was mapped in the previous try with no gain; `Z.eqb` runs once per label. Map `Z.max`/`Z.min`
+  to integer comparisons instead of `Stdlib.max`, which compares any
+  type, and `Z.eqb`/`Z.leb`/`Z.ltb` to `(=)`/`(<=)`/`(<)` on `int`. Check
+  the other definitions on the hot path in the extracted
+  `vmc_compiler.ml` for any that `ExtrOcamlZInt` misses (as `PeanoNat.Nat` was missed).
+- [x] **Drop the fuel of `emit_rev`, or make it cheap.** Skipped: one integer decrement per instruction and one `length` per segment, below the noise. `items_rev`
+  computes `2 * length seg + 1` for each segment. Use well-founded
+  recursion on the length of the list (e.g. `Fix` with `lt_wf`, or
+  `Program Fixpoint`, checked to extract without residue), or a fuel
+  that costs nothing (e.g. computed once from the total length).
+- [x] **One pass for emission and assembly, with back-patching (largest
+  step, real proof).** Done (`FastEmit.to_memory_one`, `to_memory_one_ok'`; words in a reversed list, patches applied by `finish` while reversing): `cbn2.v` 1.65 s / 2.7 GB → 1.38 s / 2.15 GB; whole test-suite 5.0x / 3.5x → 3.7x / 2.6x. As `vmemitcodes.ml`: a label is either defined
+  (its position) or undefined (the list of positions to patch), and
+  forward references are patched when the label is defined. A
+  functional version: emit the words into a `PArray` that grows by
+  doubling (or into a list, with a list of patches applied at the end),
+  with a `PArray` of label states. The proof states that the final words
+  are those of `Emit.to_memory`, by an invariant relating the patches
+  that are left to the labels not yet defined. Removes the list of
+  items, the three label passes and the conversion of the list of
+  words; the glue would then build Rocq's buffer from the array.
+- [x] **A mutable relocation table?** Not done: about a fifth of the allocation of the pass on `cbn2.v` (sampled with `Gc.Memprof`), and it would add a trusted mapping. Instead: the label definitions are collected in a list during the pass (no `Parray.set` and no separate pass for the largest label), the glue caches the constructor tables, and `of_words` takes the word list: whole test-suite 3.7x / 2.6x → 3.6x / 2.5x (5.7 s → 5.6 s, with a busier machine). Only if the profile still shows
+  the table (309 MB for assembly now includes it). It would be a
+  persistent `PArray` of buckets indexed by the hash, or a trusted
+  mapping to `Hashtbl`: discuss the trusted base with the user first.
+- [x] **`Bytegen`'s state.** Not done: `Bytegen.compile` takes about as long as Rocq's whole compiler (1.2 s against 1.6 s on the test-suite); the remaining quadratic part is `set_nth` on the labels of the branches (65 MB on `cbn2.v`), which would change the verified model. Only if `Bytegen.compile` becomes the main
+  cost: avoid rebuilding the record when `cs_max` does not change (the
+  extracted code already returns `s` in that case, so check what is
+  left), or split the state into separate arguments.
+- [x] After the kept steps: rerun the whole test-suite in check mode on
+  `extracted` and `extracted-nat`, and update
+  `tools/vmcompiler/RESULTS.md`, the READMEs (`tools/vmcompiler`,
+  `theories/Compile`) and the list of trusted mappings.
+- [x] **Write the words in place.** Done (`Util/WriteOnceArray.v`, `Compile/WriteEmit.v`): a write-once array behind a sealed monad, inlined and mapped to a mutable OCaml array at extraction. Whole test-suite 3.7x → 2.8x in the same build (provisional, busy machine), all of it on the two files `cbn2.v`; on the small terms 1.75x → 1.9x. To do: measure again on an idle machine; keep the list, or reuse the array, for small terms.
+
 ## Working conventions
 
 - **Progress reports every 10 minutes** while work is running: what was done, what is in progress, and any blockers.

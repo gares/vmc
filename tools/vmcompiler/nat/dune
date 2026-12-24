@@ -1,0 +1,8 @@
+; The extraction of ../Extract.v with unary and binary numbers.
+; Used by the variants extracted-nat and vmc-nat of scripts/vmbuild.sh.
+(rocq.extraction
+ (prelude Extract)
+ (extracted_modules vmc_compiler)
+ ; the theories VMC depends on (theories/dune)
+ (theories Stdlib ExtLib Ltac2 Equations MetaRocq.Utils MetaRocq.Common MetaRocq.PCUIC
+  stdpp iris caesium lithium refinedc.typing refinedc.typing.automation RecordUpdate VMC))

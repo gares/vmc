@@ -31,6 +31,15 @@
 #           the process with
 #           "VMC AUDIT: unverified code executed: NAME": a file that compiles
 #           on this build ran only verified handlers
+#   extracted  upstream's interpreter (as stock), but the bytecode compiler
+#           is the compiler of theories/Compile/, extracted to OCaml
+#           (tools/vmcompiler: the extraction, the glue to Rocq's data and
+#           the patch of kernel/vmbytegen.ml and kernel/vmemitcodes.ml)
+#   vmc     hybrid-regs and the extracted compiler: both the compiler and
+#           the interpreter are the verified ones
+#   extracted-nat, vmc-nat  as extracted and vmc, but the numbers of the
+#           extracted compiler are unary/binary inductive types instead of
+#           OCaml's int (tools/vmcompiler/nat)
 #
 # Environment: VMBUILD (work directory, default <main checkout>/../vmc-build-931:
 # the builds at the 9.3.1 pin; ../vmc-build holds the older ones, 9.3.0),
@@ -48,8 +57,8 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 main="$(cd "$repo" && cd "$(git rev-parse --git-common-dir)/.." && pwd)"
 variant="${1:-hybrid}"
 case "$variant" in
-  stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp|audit) ;;
-  *) echo "usage: $0 [stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp|audit]" >&2; exit 1 ;;
+  stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp|audit|extracted|vmc|extracted-nat|vmc-nat) ;;
+  *) echo "usage: $0 [stock|hybrid|switch|hybrid-lto|hybrid-inline|hybrid-nosync|hybrid-regs|hybrid-regs-env|hybrid-regs-pcsp|audit|extracted|vmc|extracted-nat|vmc-nat]" >&2; exit 1 ;;
 esac
 VMBUILD="${VMBUILD:-$(dirname "$main")/vmc-build-931}"
 JOBS="${JOBS:-$(( $(nproc) / 2 ))}"
@@ -74,15 +83,32 @@ if [ ! -d "$src/_build" ]; then
   done
 fi
 
-if [ "$variant" = stock ]; then
+# The interpreter of the variants with the extracted compiler.
+case "$variant" in extracted*) cmode=stock ;; vmc*) cmode=hybrid-regs ;; *) cmode="$variant" ;; esac
+if [ "$cmode" = stock ]; then
   echo "== kernel/byterun: upstream's, unchanged (stock)"
 else
-  echo "== generating kernel/byterun ($variant)"
-  python3 "$repo/tools/vmbuild/gen_hybrid.py" --mode "$variant" \
+  echo "== generating kernel/byterun ($cmode)"
+  python3 "$repo/tools/vmbuild/gen_hybrid.py" --mode "$cmode" \
     --upstream "$main/rocq/kernel/byterun" --verified "$repo/c/src" \
     --refinedc-h "$main/_opam/lib/refinedc/include/refinedc.h" \
     --out "$src/kernel/byterun" --root-dune "$main/rocq/dune" "$src/dune"
 fi
+
+case "$variant" in extracted*|vmc*)
+  case "$variant" in *-nat) xdir=tools/vmcompiler/nat; num=nat ;; *) xdir=tools/vmcompiler; num=int ;; esac
+  echo "== kernel: the extracted compiler ($xdir)"
+  (cd "$repo" && run dune build --display=quiet --root "$repo" "$xdir/vmc_compiler.ml") 2>&1 \
+    | grep -v -e 'extraction-reserved-identifier' -e 'is reserved for the' || true
+  for f in vmc_compiler.ml vmc_compiler.mli; do
+    { echo '[@@@warning "-a"]'; cat "$repo/_build/default/$xdir/$f"; } > "$src/kernel/$f"
+  done
+  cp "$repo/tools/vmcompiler/vmcglue.ml" "$src/kernel/vmcglue.ml"
+  cp "$repo/tools/vmcompiler/vmcnum_$num.ml" "$src/kernel/vmcnum.ml"
+  # the write-once array of the emitter
+  { echo '[@@@warning "-a"]'; cat "$repo/tools/writeonce/wobuf/wobuf.ml"; } > "$src/kernel/wobuf.ml"
+  patch -d "$src" -p1 < "$repo/tools/vmcompiler/rocq-kernel.patch" ;;
+esac
 
 cd "$src"
 {
@@ -104,7 +130,7 @@ cmp "$gen/rocq_instruct.h" "$repo/c/src/rocq_instruct.h"
 cmp "$gen/rocq_arity.h" "$repo/c/src/rocq_arity.h"
 # The verified files the build compiled are c/src's (not stale _build copies);
 # in the audit build, apart from the lines it adds, marked /* VMC audit */.
-case "$variant" in stock|switch) ;; *)
+case "$cmode" in stock|switch) ;; *)
   for f in $verified vm_slice.h vm_ext.h vm_fix.h vm_cofix.h vm_force.h vm_int63.h vm_state.h vm_runtime.h; do
     grep -vF '/* VMC audit */' "$gen/$f" | cmp - "$repo/c/src/$f"
   done ;;
