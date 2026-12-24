@@ -380,16 +380,21 @@ Proof.
     by exists a', y; split.
 Qed.
 
-(** The instances of two inductive types related by [compare_eta]: at
-    full application, the variance of a non-cumulative inductive type is
-    [AllEqual] ([EtaJoinEq.cmp_global_instance_eta_inv],
-    [cmp_global_instance_ind_inv]). *)
-(* INTERFACE: to prove *)
+(** The instances of two inductive types related by [compare_eta]: the
+    variance of a non-cumulative inductive type is [AllEqual] in
+    [eta_variance_env Σ], at any number of arguments. *)
 Lemma compare_eta_ind_inst (Σ : global_env_ext) {wfΣ : wf Σ} i n u1 u2 :
   cmp_global_instance (eta_variance_env Σ.1) (compare_universe (global_ext_constraints Σ)) Conv
     (IndRef i) n u1 u2 ->
   ind_inst_rel Σ i u1 u2.
-Proof. Admitted.
+Proof.
+  move=> h mdecl idecl [hm hi] hv; move: h.
+  rw /cmp_global_instance_gen /global_variance_gen /lookup_inductive_gen /lookup_minductive_gen.
+  rw EtaJoinCmp.lookup_env_eta.
+  have := declared_minductive_to_gen (wfΣ := wfΣ) hm.
+  rw /PCUICLookup.declared_minductive_gen => -> /=.
+  by rw nth_error_map hi /= hv.
+Qed.
 
 Lemma hview_compare (HR : rew_rules_ok R) (Σ : global_env_ext) {wfΣ : wf Σ} Γ h1 h2 v w :
   rew_env Σ -> is_closed_context Γ -> noevar_ctx Γ -> is_open_term Γ h1 -> is_open_term Γ h2 ->
