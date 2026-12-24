@@ -2165,7 +2165,7 @@ case: Hat => [Hat|[r [wr [Hat [Hun Hvr]]]]]; last first.
     by rw /L.cofix_env; do 2 apply: mode_ok_app.
   have [v Hv] := IHe m Em _ _ (fun H => Hnw (wfo_body _ _ _ _ _ _ _ _ Ed Eb Hlen H)) W1 md
     (comp_env_cofix #|defs| #|ids|) (#|ids| + 1) (cont_cofix #|ids|) body st st' FVT 1 s2 R1 HW
-    Hmob Hwfb Hcomp Hok Hpre Hfuns Hcenv1 Hm2 Henv1 Hsi (Nat.le_0_l _) ltac:(by [])
+    Hmob Hwfb Hcomp Hok Hpre Hfuns Hcenv1 Hm2 Henv1 Hsi (Nat.le_0_l _) ltac:(move=> k; discriminate)
     (shape_none (cont_cofix #|ids|) R1 erefl) Hfm.
   (* where the machine is then: its value is memoised *)
   have := (proj1 sim) _ _ _ Hv W1 HW md (comp_env_cofix #|defs| #|ids|) (#|ids| + 1)
@@ -2516,7 +2516,7 @@ have Hend : forall m σ1 extras ra e x rest, n = S m -> store_invW W1 σ1 ->
   rw /entry Ewf => Hfm.
   have [v Hv] := back_poly_apply m _ _ _ lbl u' [] W1 [inst_val ge u'] wa extras ra e x rest wa σ1
     (IHe m Em) (IHapp m Em) Hpc Hmd' HW
-    ltac:(by constructor; [exact: vr_uinst|constructor]) Hsi1 Hnwa Hfm.
+    ltac:(constructor; [exact: vr_uinst|constructor]) Hsi1 Hnwa Hfm.
   exists v; apply: (sl_const_inst _ _ _ _ _ _ _ _ Hu Eg Hi).
   exact: poly_inst_ok_sl _ _ _ _ _ _ (poly_clos_ok G b) Hv. }
 case: u Hu Hi Hwf Hc Eg Hpos Hb Hpc Hmd' Hnw Hnwa Hend => [//|l u] _ Hi Hwf Hc Eg Hpos Hb Hpc Hmd' Hnw
@@ -2670,7 +2670,7 @@ elim/lambda_ind_decompose => [k|ids b _|f args IHf IHargs|tag|tag args IHargs
     by eexists; apply: sl_prim Hvs Hr.
   + have Hni : ~~ forallb L.is_imm vs by rw Hi.
     case Eg: (G kn) => [[m b|kn'||nu m b]|];
-      try by exfalso; apply: Hnw; apply: (w_prim_const _ _ _ _ _ _ _ Hvs_ok Hni); rw Eg => -[=].
+      try by exfalso; apply: Hnw; apply: (w_prim_const _ _ _ _ _ _ _ Hvs_ok Hni); rw Eg; discriminate.
     by eexists; apply: sl_prim_accu Hvs Hni Eg.
 Qed.
 

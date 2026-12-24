@@ -290,7 +290,7 @@ inversion Hv; subst; try block_val_absurd.
   match goal with H : pfun_code _ _ _ _ _ _ _ _ _ _ |- _ => rename H into Hf end.
   match goal with H : Forall2 _ vs ws |- _ => rename H into Hws end.
   match goal with H : vs <> [] |- _ => rename H into Hvs end.
-  have [[q [? Hpl]] Hn] := pfun_code_placed _ _ _ _ (rs_ak R) sl _ _ _ _ _ _ Hf.
+  have [[q [? Hpl]] Hn] := pfun_code_placed _ _ _ _ _ _ _ _ _ _ Hf.
   exists (List.rev vs ++ ρ), n, b; split => //.
   have Hlen := Forall2_length Hws.
   have Hv0 : #|vs| <> 0 by move/length_zero_iff_nil.

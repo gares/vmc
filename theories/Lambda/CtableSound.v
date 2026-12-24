@@ -172,7 +172,7 @@ have Hsub : forall k bc, ccode_decls Σ rest k = Some bc -> ccode Σ k = Some bc
   by case: d {Hdecl Hf Edecl} => [cb|mib] /=; case: (eqb_spec k kn) => [/Hk []|_].
 split; [|split].
 - move=> k k'; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_]; try exact: IHa; last by case.
+    case: (eqb_spec k kn) => [->|_]; try exact: IHa; last by [].
   move=> [/compile_constant_body_alias [k1 [Eb ->]]] u Hu; have Hd := Hdecl cb erefl.
   rw (declared_const_inst_size _ _ Hd) in Hu; case: Hu => Hu.
   have Hs : sred Σ (tConst kn u) (tConst k1 u).
@@ -186,13 +186,13 @@ split; [|split].
   have [Hs' Hk2] := IHa _ _ E1 u Hk1.
   by split => //; exact: sred_trans Hs Hs'.
 - move=> k m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_]; try exact: IHd; last by case.
+    case: (eqb_spec k kn) => [->|_]; try exact: IHd; last by [].
   move=> [/compile_constant_body_defined [b [_ [Eb [Hcl [Ev _]]]]]].
   have Hd := Hdecl cb erefl.
   exists cb, b; do 2 split => //; split; first exact: closedu_subst_instance.
   exact: (vm_lambda_otr _ _ IHa (fun k m lb => masked_code_sub _ _ k m lb Hsub) _ _ Ev).
 - move=> k nu m lb; case: d Hdecl Hsub {Edecl Hf} => [cb|mib] Hdecl Hsub /=;
-    case: (eqb_spec k kn) => [->|_]; try exact: IHp; last by case.
+    case: (eqb_spec k kn) => [->|_]; try exact: IHp; last by [].
   move=> [/compile_constant_body_poly [b [En [Hpos [Eb [Ev _]]]]]].
   have Hd := Hdecl cb erefl.
   have [names [cstrs [Eu Hn]]] := length_abstract_instance_poly (cst_universes cb) ltac:(lia).
@@ -545,8 +545,8 @@ Lemma get_alias_const_ok fuel kn kn' m :
   get_alias CT fuel kn = Some (kn', m) -> const_ok CTo kn'.
 Proof.
 elim: fuel kn => [|fuel IH] kn /=; case E: (CT kn) => [[m0 lb|k||nu m0 lb]|] //.
-all: try by move=> [<- _]; rw /const_ok (Hsub _ _ E).
-by move/IH.
+5: by move/IH.
+all: by move=> [<- _]; rw /const_ok (Hsub _ _ E).
 Qed.
 
 Lemma opt_list_ok xs las :

@@ -1107,11 +1107,11 @@ Definition pfun_code (md : uinstance) (n : nat) (b : lambda) (lbl : label) (FVT 
 
 Lemma pfun_code_placed md n b lbl FVT ρ :
   pfun_code md n b lbl FVT ρ -> (exists q X, placed q (emit_code (add_grab n lbl X))) /\ 0 < n.
-Proof.
+Proof using.
 case=> [[[st [body [st' [mx [_ [_ [_ [[q Hpl] [_ Hn]]]]]]]]] _]|[nu [m [_ [-> [_ [_ Hp]]]]]]].
 - by split => //; exists q, (ensure_stack_capacity mx body).
 - have [st [body [st' [mx [_ [_ [_ [[q Hpl] _]]]]]]]] := Hp.
-  by split; [exists q, (ensure_stack_capacity mx body)|lia].
+  by split; [exists q, (ensure_stack_capacity mx body)|exact: Nat.lt_0_succ].
 Qed.
 
 (** The compilation environment: stack positions are in [1, sz - t], [t]
