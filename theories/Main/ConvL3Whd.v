@@ -28,6 +28,7 @@ Context `{PT : prim_table}.
 
 Section Whd.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Context {UB : univs_bounded Σ}.
 Variables (ge : glob_env) (D : odec).
 
 (** The stack [whd_accu] builds on a ready stack is ready (by recursion

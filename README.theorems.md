@@ -396,7 +396,6 @@ compilation) and on the emitted code (after).
 | a projection index is below `2^31` | `wf_lam` (`Lproj`) | PROJ, `out_int`, `vmemitcodes.ml:541` (silent truncation) |
 | a primitive operation has exactly its arity | `wf_lam` (`Lprim`) | by construction, `genlambda.ml:577` (`lambda_of_prim`) |
 | in the program and the bodies of monomorphic constants, the instances of constants are closed (global levels and `Set`, no universe variable: the code loads them as structured constants) and the sorts have no universe variable; in the body of a universe-polymorphic constant with `nu` variables, the universe variables of sorts and of the instances of constants are below `nu`; no inductive type has an instance (universe-polymorphic inductive types are outside the fragment) | `wf_lamM md` (`Lsort`, `Lind`, `Lconst`): `wf_lam` in `Global` mode, `wf_lamM (Bound nu)` for the body of a polymorphic constant under its leading abstractions (`SimCompile.link_ok`) | none: a restriction of the proofs, not a bound of Rocq |
-| a polymorphic constant has between 1 and `2^62` universe variables (its instance is an OCaml array; a constant with none is compiled as a monomorphic one) | `SimCompile.link_ok`, in `Link.link_check` | the length of an OCaml array, `Sys.max_array_length`; `vmbytegen.ml:944-956` |
 | the branches of a match are in the shape of the compiler | `StaticSyn.wf_branches`, `kok` (SWITCH sizes) | by construction (`vmbytegen.ml`); the SWITCH assertion, `vmemitcodes.ml:523-526` |
 | every word of the emitted code is a 32-bit integer (every `out_int` operand fits: GRAB, GRABREC, MAKEBLOCK, APPLY, ...; the operand of the MAKEACCU of a function slot) | `Slice.prog_int32` (`side_ok`) | `out_int`, `vmemitcodes.ml:322-323`; `rocq_fix_code.c:75` (silent truncation) |
 | every word of the emitted code is below `2^29` in absolute value (the C's `int` arithmetic on operands: numbers of free variables, arguments, stack slots, label offsets, SWITCH sizes) | `Boundary.prog_small` | none: the C's `int` sums of operands would overflow (`rocq_interp.c`) |
@@ -653,7 +652,14 @@ them; the next one says how each is tested.
     (`UVars.subst_instance_instance`), is specified on the OCaml layout of
     universe instances ([Repr/ModelInst.v](theories/Repr/ModelInst.v),
     `subst_result`); an out-of-range universe variable, on which OCaml raises
-    an exception, is excluded by its precondition.
+    an exception, is excluded by its precondition. That precondition is met
+    on the programs the theorems cover: the loop's precondition
+    `ModelInt63.vm_safe_pi` (`VmSafe.vm_ran_safe_open`, `Main.side_pre_pi`)
+    gives a step of SUBSTINSTANCE at every reachable state
+    (`LoopInt63.safe_step_u`), and the machine takes it on compiled code
+    (`Sim.compile_instance_run`, `Sim.subst_inst_levels_val`), whose
+    universe variables are below the length `nu` of the current instance
+    (`wf_lamM (Bound nu)`, `Sim.mode_ok`).
   - An allocation may run a garbage collection, which can move blocks in
     memory. The trusted model of this moving collector is in
     [Repr/GC.v](theories/Repr/GC.v). It follows the approach of
@@ -709,9 +715,10 @@ them; the next one says how each is tested.
     decoded from a word that represents `Emit.level_val ge l` is `l`); the free variables of `Γ` (`fv_loaded`); the global data
     slot of each constant (`const_slots`, which
     [Compile/Link.v](theories/Compile/Link.v) checks by computation for a
-    given table of constants and program, polymorphic constants included:
-    the check also asks that the instance of a polymorphic constant, an
-    OCaml array, has at most `2^62` levels); and the
+    given table of constants and program, polymorphic constants included,
+    for a table whose polymorphic constants have at most `2^62` universe
+    variables, `Syntax.ctable_univs_bounded`, which `Ctable.univs_bounded Σ`
+    gives for `ccode Σ`); and the
     code fragments `stop` and `popstop_code n` (`POP n; STOP`) of `vm.ml`
     (`so_stop`, `so_popstop`). The real VM allocates them outside the
     program; `compile_program` puts them at the end of the code image, for
@@ -742,7 +749,13 @@ them; the next one says how each is tested.
     OCaml array, of length below `2^54` on 64-bit machines, and the
     compiler is stricter still, refusing an inductive type with more than
     `2^24` constant constructors, `Vmerrors.check_compilable_ind`; it is an
-    explicit assumption, not a restriction), `mono_inds Σ` (monomorphic
+    explicit assumption, not a restriction), `univs_bounded Σ` (every
+    constant has at most `2^62` universe variables,
+    [Lambda/Ctable.v](theories/Lambda/Ctable.v): the VM passes the instance
+    of a universe-polymorphic constant as an OCaml array, indexed by
+    OCaml `int`s; it holds of every environment Rocq builds, whose
+    instances are OCaml arrays, of length below `2^54` on 64-bit
+    machines; an explicit assumption, not a restriction), `mono_inds Σ` (monomorphic
     inductive types), `prim_consts_wf Σ` (every primitive type registered
     in `Σ`'s retroknowledge that `Σ` declares is an axiom with the
     primitive invariants: no body, and the universes and type of `int`,

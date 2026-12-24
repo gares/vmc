@@ -335,7 +335,7 @@ Section VMConv.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 (** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variable (ge : glob_env).
 (** The global data of the constants ([Slice.const_gd_ok]). *)
@@ -400,11 +400,11 @@ Lemma side_reads ak acc_pc fw gdp lam ρ v sp a envv x W sto m σ0 σ1 r
   exists X, wle W (sn_W X) /\ reads ak acc_pc fw gdp lam X (Model.st_heap σ1) r v.
 Proof.
 have [W' [w [s2 [HW [Hs2 [Hvw [Hsto2 [Ew Hh2]]]]]]]] :=
-  compile_program_correct ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs Hsto Hfv.
-have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs Hsto Hfv.
+  compile_program_correct (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs Hsto Hfv.
+have [Hsafe _] := compile_program_safe (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho]; exists o; exact: step_complete.
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) ρ v sp a envv x W sto Hwf_lam Hok Hcs
   Hsto Hfv.
 have [s3 [m' [Hs3 [Hh3 [Hr3 [Hgd3 Hv3]]]]]] :=
   vm_step_pi_runs_refine acc_pc fw _ _ gdp Hprog_acc Hprog_int32
@@ -453,11 +453,11 @@ Proof.
 have [v He] := Hterm.
 have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hwt) Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
-have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have [Hsafe _] := compile_program_safe (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
-have Hdyn := compile_program_dyn ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have Hdyn := compile_program_dyn (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -465,7 +465,7 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
   move=> s Hs q _.
-  exact: compile_program_pending ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs.
+  exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs).
 have Hco := l2_pi_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -512,11 +512,11 @@ Proof.
 have [v He] := Hterm.
 have Hok := eval_ok_rel_env Γ t lam v (vm_lambda_otr _ _ Halias (fun _ _ _ H => H) _ _ (wt_in_insts_ok _ wfΣ _ _ Hwt) Htrans) He Hwt Ho.
 have Hwf : wf_lam #|rel_env #|Γ| | lam by rw length_rel_env.
-have [Hsafe _] := compile_program_safe ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have [Hsafe _] := compile_program_safe (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
 have Hsafe' : VMC.Refine.Sim.safe (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto).
   move=> s1 /Hsafe [o Ho']; exists o; exact: step_complete.
-have Hdyn := compile_program_dyn ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
-have Hacc := compile_program_accu_ok ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have Hdyn := compile_program_dyn (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
+have Hacc := compile_program_accu_ok (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) _ v sp a envv x W sto Hwf Hok Hcs Hsto Hfv.
 have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) _
   (Static.compiled_lcheck ge lam _ Hwf_lam Hwfb Hlk) (Static.bset_range ge lam) Hsmall
   (Static.globals_vb ge lam _ Hvb)
@@ -524,7 +524,7 @@ have Hl2 := Safe.l2_ok_of_bound (Static.bset ge lam) (pg_code P) (pg_globals P) 
   (Safe.l2_dyn_ok_of_dyn _ _ _ Hsmall Hsafe' Hdyn).
 have Hpend : forall s, star (pg_code P) (pg_globals P) (mkState (Cpos 0) sp a envv x sto) s -> Safe.l2_pending s.
   move=> s Hs q _.
-  exact: compile_program_pending ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs.
+  exact: (compile_program_pending (UB := ccode_univs_bounded Σ UB) ge lam ak (ccode Σ) _ v sp a envv x W sto Hx0 Hwf Hok Hcs Hsto Hfv s Hs).
 exact: (Safe.vm_safe_full_of_l2 _ _ acc_pc fw gdp Hprog_acc (Boundary.prog_small_int32 _ Hsmall)
           (compile_program_tailcall ge Hgdc lam) cap σ0 _ Hload Hgd Hsafe'
           Hstk Hinit Hl2 Hpend Hacc Hnocofix).
@@ -540,7 +540,7 @@ End VMConv.
 Section VMConvSides.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variables (ge1 ge2 : glob_env).
 Hypotheses (Hgdc1 : const_gd_ok ge1) (Hgdc2 : const_gd_ok ge2).

@@ -61,6 +61,7 @@ Variable (sl : nat -> Prop).
 (** The compiled bodies of the constants, the world of the store the
     runs start with, and the linking hypothesis in that world. *)
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 Variable (W : world).
 Hypothesis (Hcs : const_slotsW ge c gd lpos ak sl G W).
 
@@ -94,7 +95,7 @@ have Hwne : ws ++ [] <> [].
 have [s Hnorm] := norm_entry ge c gd lpos ak sl G W f wf wf (ws ++ []) (Cpos stop) val_unit 0 rest σ
   Hf (not_wrong_fun _ _ Hnw) Hwne Hσ.
 move: Hn; rw apply_state_entry => Hn.
-have Hb := (proj2 (proj2 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n))) f vs Hnw Hne.
+have Hb := (proj2 (proj2 (back_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs n))) f vs Hnw Hne.
 exact: (Hb W wf ws [] (Cpos stop) val_unit 0 rest wf σ s (wle_refl W) (or_introl Hf) Hvs Hσ Hnorm
   (fin_star _ _ _ _ _ Hn (norm_gstar (off:=0) ge c gd lpos ak sl W _ _ _ _ _ _ _ Hf Hnorm))).
 Qed.
@@ -123,7 +124,7 @@ have [s1 [Hs1 Hm1]] := ens_step (off:=0) ge c gd lpos _ _ _ R Hpl (Nat.le_0_l _)
 have Henv : env_relW (off:=0) ge c gd lpos ak sl W ρ r sz FV R :=
   env_rel_saved ge c gd lpos ak sl W _ _ _ _ _ _ _ _ _ Hcenv Hsz Hj Hst Hrec Hfv Hu1 Hu2.
 move: Hn; rw /type_state Etc => Hn.
-exact: (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ pt Hnw W md r sz [Kpop sz; Kstop] tcode st1 st2
+exact: (proj1 (back_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs n)) ρ pt Hnw W md r sz [Kpop sz; Kstop] tcode st1 st2
   FV 0 s1 R (wle_refl W) Hmo
   Hwpt Ecomp Ok1 Hpre Hfuns Hcenv Hm1 Henv Hσ ltac:(rw /=; lia)
   (tail_ret_none [Kpop sz; Kstop] sz erefl) (shape_none [Kpop sz; Kstop] R erefl)
@@ -213,7 +214,7 @@ case: a Hsafe Ha => [ρa m ba|n0|tag vs|a0 args0|ρa defs i args0|ρa defs i arg
   have Hwb : wf_lamM md #|ρ| b by move: Hwcb => /forallb_forall; apply; apply: nth_error_In Hb.
   have Hsh := Hend Rb [] ct erefl Hxb.
   rw Ha0 in Hsh.
-  have [v Hv] := (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) ρ b Hnwb W md r szb (branch :: ct) aux st1 st2 FV 0
+  have [v Hv] := (proj1 (back_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs n)) ρ b Hnwb W md r szb (branch :: ct) aux st1 st2 FV 0
     _ Rb (wle_refl W) Hmo Hwb Hcomp Ok1 Hpre Hfuns Ecb Hm2 Heb ltac:(by rw Hstb) ltac:(rw Hnp; lia) (Htr ct) Hsh
     (fin_star _ _ _ _ _ Hn Hjump).
   by exists v; apply: rss_int Hb Hv.
@@ -244,7 +245,7 @@ case: a Hsafe Ha => [ρa m ba|n0|tag vs|a0 args0|ρa defs i args0|ρa defs i arg
     by case: Hbr => -> /=; [lia|case: (_ =? 0) => /=; lia].
   have Hsh := Hend (set_sp Rb (map SVal ws ++ r_sp Rb)) (map SVal ws) ct erefl Hxb.
   rw length_map -Hlen in Hsh.
-  have [v Hv] := (proj1 (back_sl (off:=0) ge c gd lpos ak sl G W Hcs n)) (List.rev vs ++ ρ) b Hnwb W md
+  have [v Hv] := (proj1 (back_sl (off:=0) (UB := UB) ge c gd lpos ak sl G W Hcs n)) (List.rev vs ++ ρ) b Hnwb W md
     (push_param #|ids| szb r) (szb + #|ids|) _ aux st1 st2 FV 0 _ _ (wle_refl W) (mode_ok_app _ _ _ Hmo) Hwb Hcomp Ok1 Hpre Hfuns
     (cenv_ok_param lpos ak sl _ _ _ Ecb) Hm3 Henv' ltac:(by rw /= Hstb) Hnp' Htr' Hsh
     (fin_star _ _ _ _ _ Hn Hs3).
@@ -271,7 +272,7 @@ Proof.
 move=> Hf Hvs Hσ Hne Hnw Hstop.
 apply: Slice.accu_ok_of_not_bad => s Hs Hb.
 have [v Hv] := apply_back f vs wf ws stop rest σ s Hf Hvs Hσ Hne Hnw Hs (SimBack.final_bad _ _ _ Hb).
-have [s' [Hs' Hh]] := apply_reentry_gs ge c gd lpos ak sl G W Hcs f vs v wf ws stop rest σ Hv Hf Hvs
+have [s' [Hs' Hh]] := apply_reentry_gs (UB := UB) ge c gd lpos ak sl G W Hcs f vs v wf ws stop rest σ Hv Hf Hvs
   Hσ Hstop.
 exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.
@@ -285,7 +286,7 @@ move=> Har Hz Hσ Hnw.
 apply: Slice.accu_ok_of_not_bad => s Hs Hb.
 have [v Hv] := type_back acc ci ρ pt brs wacc z sw rest σ s Har Hz Hσ Hnw Hs
   (SimBack.final_bad _ _ _ Hb).
-have [W' [s' [_ [Hs' [Hh _]]]]] := type_reentry_gs ge c gd lpos ak sl G W Hcs acc ci ρ pt brs wacc z
+have [W' [s' [_ [Hs' [Hh _]]]]] := type_reentry_gs (UB := UB) ge c gd lpos ak sl G W Hcs acc ci ρ pt brs wacc z
   sw v rest σ Har Hz Hv Hσ.
 exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.
@@ -303,7 +304,7 @@ move=> Har Hz Htc Hsafe Ha Hσ Hstop Hps.
 apply: Slice.accu_ok_of_not_bad => s Hs Hb.
 have [v Hv] := branch_back acc ci ρ pt brs wacc z sw tc stop popstop a warg rest σ s Har Hz Htc
   Hsafe Ha Hσ Hs (SimBack.final_bad _ _ _ Hb).
-have [W' [s' [_ [Hs' [Hh _]]]]] := branch_reentry_gs ge c gd lpos ak sl G W Hcs acc ci ρ pt brs
+have [W' [s' [_ [Hs' [Hh _]]]]] := branch_reentry_gs (UB := UB) ge c gd lpos ak sl G W Hcs acc ci ρ pt brs
   wacc z sw tc stop popstop a v warg rest σ Har Hz Htc Hstop Hps Hv Ha Hσ.
 exact: Slice.not_bad_of_dyn _ _ _ _ (Dyn.gstar_halt_dyn _ _ _ _ Hs' Hh) Hs Hb.
 Qed.

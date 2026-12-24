@@ -1027,6 +1027,9 @@ Variables (ge : glob_env) (c : code) (gd : list value) (lpos : label -> Z) (ak :
 Variable (sl : nat -> Prop).
 (** The compiled bodies of the global constants ([eval_ok]). *)
 Variable (G : ctable).
+(** Their universe-polymorphic constants have at most [2 ^ 62] universe
+    variables. *)
+Context {UB : ctable_univs_bounded G}.
 
 #[local] Abbreviation placed := (placed ge c gd lpos).
 #[local] Abbreviation eval_ok := (eval_ok G).
@@ -1630,8 +1633,8 @@ Definition store_invW (W : world) (σ : store) : Prop := Forall2 (cell_okW W σ)
     ([BCconstant]), [Vmvalues.val_of_constant kn], the accumulator of the
     atom [Aid (ConstKey kn)]. For a polymorphic one ([BCdefined_poly],
     with universe variables), the closure that [compile_poly_at] builds,
-    whose first parameter is the instance, an OCaml array of [nu] levels:
-    [nu] is at most [2^62]. The value of a defined constant may hold
+    whose first parameter is the instance, an OCaml array of [nu] levels.
+    The value of a defined constant may hold
     cofixpoint accumulators: the hypothesis is stated in a world (the one
     of the store the run starts with), and holds in the larger ones. *)
 Definition const_slotsW (W : world) : Prop := forall kn,
@@ -1639,7 +1642,6 @@ Definition const_slotsW (W : world) : Prop := forall kn,
      exists v, eval_ok [] b v /\ vrelW W v (ge_const_val ge kn)) /\
   (G kn = Some BCconstant -> ge_const_val ge kn = accu_of (atom_id (ge_const_key ge kn)) []) /\
   (forall nu m b, G kn = Some (BCdefined_poly nu m b) -> 0 < nu ->
-     (Z.of_nat nu <= 2 ^ 62)%Z /\
      exists lbl, ge_const_val ge kn = Vclos (Cpos (lpos lbl)) closure_info [] /\
        poly_code nu #|(decompose_Llam b).1| (decompose_Llam b).2 lbl).
 
@@ -6685,7 +6687,7 @@ Proof.
 move=> Hcs Hu Hg Hi Hev IH V HV md r sz cont code st st' FV t0 s R Hmd Hwf Hc Hok Hpre Hfuns Hcenv Hm Henv Hsi Hnp _.
 have Hcl : isB md \/ (u <> [] /\ Universes.closedu_level_instance 0 u) by destruct md; [right|left].
 have Hpos : 0 < #|u| by case: (u) Hu => [|? ?] /=; [done|lia].
-have [Hb [lbl [Ewa Hpc]]] := (Hcs kn).2.2 _ _ _ Hg Hpos.
+have Hb := UB _ _ _ _ Hg; have [lbl [Ewa Hpc]] := (Hcs kn).2.2 _ _ _ Hg Hpos.
 have Hmd' : mode_ok (Bound #|u|) [L.Vuinst u'] by exists u'; rw (inst_eval_length _ _ _ Hi).
 case: u Hu Hi Hwf Hc Hg Hpos Hb Hpc Hmd' Hcl => [//|l u] _ Hi Hwf Hc Hg Hpos Hb Hpc Hmd' Hcl.
 apply bind_inv in Hc as [[] [st1 [E1 Hc]]].
@@ -6842,7 +6844,7 @@ have [u' [wa [cp [Ewa [Ewf [Hi Hcall]]]]]] : exists u' wa cp, ge_const_val ge kn
   - (* polymorphic *)
     have Hpos : 0 < #|u| by case: (u) Hu => [|? ?] /=; [done|lia].
     match goal with Hg : G kn = Some (BCdefined_poly _ ?mask ?b), Hi : L.inst_eval _ _ = Some ?u1 |- _ =>
-      have [Hb [lbl [Ewa' Hpc]]] := (Hcs kn).2.2 _ _ _ Hg Hpos;
+      have Hb := UB _ _ _ _ Hg; have [lbl [Ewa' Hpc]] := (Hcs kn).2.2 _ _ _ Hg Hpos;
       have [Hev IHb] := Hh kn u mask b u1 erefl Hu Hg Hi;
       exists u1, (Vclos (Cpos (lpos lbl)) closure_info []), (Cpos (lpos lbl)); split => //; split => //;
       split => //;
@@ -8711,7 +8713,7 @@ Proof. case=> _ H. case: n H => // n H. by have [p [q [_ [_ []]]]] := H 0 ltac:(
     [P_evalW]), the compiled code of [t] computes a value related to [v]
     in a larger world, and the store it leaves satisfies the invariant of
     that world. *)
-Theorem sim {off} ge c gd lpos ak G W :
+Theorem sim {off} ge c gd lpos ak G {UB : ctable_univs_bounded G} W :
   const_slotsW ge c gd lpos ak noslot G W ->
   (forall ρ t v, eval_ok G ρ t v -> P_evalW (off:=off) ge c gd lpos ak noslot G W ρ t v) /\
   (forall ρ ts vs, eval_args_ok G ρ ts vs -> P_argsW (off:=off) ge c gd lpos ak noslot G W ρ ts vs) /\

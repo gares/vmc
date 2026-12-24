@@ -150,6 +150,7 @@ Proof. by move=> /Forall_forall H /H []. Qed.
 
 Section Ready.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Context {UB : univs_bounded Σ}.
 Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
 Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
 Local Abbreviation run_switch_ok := (run_switch_ok (ccode Σ)).
@@ -244,6 +245,7 @@ Section Side.
 Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies ([ccode Σ] in the main theorems). *)
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 
 Definition rs_P (R : rside) : program := compile_program ge (rs_lam R).
 Definition rs_prog (R : rside) : list Z := pg_code (rs_P R).

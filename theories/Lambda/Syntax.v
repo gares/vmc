@@ -86,7 +86,7 @@
       covered; [Lfloat], [Lstring], [Lparray] and the operations compiled
       to OCaml calls ([Kcamlprim]) are not modelled. *)
 
-From Stdlib Require Import List.
+From Stdlib Require Import List ZArith.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Kernames Universes.
 From Corelib Require Import PrimInt63.
@@ -479,6 +479,15 @@ Inductive body_code :=
 | BCdefined_poly (nu : nat) (mask : list bool) (code : lambda).
 
 Definition ctable := kername -> option body_code.
+
+(** The universe-polymorphic constants of [G] have at most [2 ^ 62]
+    universe variables: the instance of such a constant is an OCaml
+    array, indexed by OCaml [int]s ([Ctable.ccode_univs_bounded]
+    gives it for the table of an environment). A class, so that the
+    sections and lemmas assuming it pass it on implicitly. *)
+Definition ctable_univs_bounded (G : ctable) : Prop :=
+  forall kn nu m b, G kn = Some (BCdefined_poly nu m b) -> (Z.of_nat nu <= 2 ^ 62)%Z.
+Existing Class ctable_univs_bounded.
 
 (** ** Free variables and the mask of unused parameters *)
 

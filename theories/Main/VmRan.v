@@ -35,6 +35,7 @@ Context `{PT : prim_table}.
 
 Section Ran.
 Context {cf : checker_flags} (Σ : global_env_ext) (ge : glob_env) (D : odec).
+Context {UB : univs_bounded Σ}.
 
 Lemma store_invW_snap0 c gd lpos ak sl G :
   store_invW ge c gd lpos ak sl G (sn_W snap0) (sn_sto snap0).

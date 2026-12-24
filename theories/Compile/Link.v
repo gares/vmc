@@ -170,6 +170,20 @@ elim: tab => [|[k o'] tab IH] //=.
 by case: (eqb_spec kn k) => [->|_]; [left|move=> /IH; right].
 Qed.
 
+(** At most [2 ^ 62] universe variables per polymorphic constant of
+    [tab], by computation ([Ctable.ccode_univs_bounded] gives it for
+    [ctab_of Σ]). *)
+Definition ctab_univs_check (tab : ctab) : bool :=
+  forallb (fun ko => if ko.2 is Some (BCdefined_poly nu _ _) then (Z.of_nat nu <=? 2 ^ 62)%Z
+                     else true) tab.
+
+Lemma ctab_univs_check_ok tab : ctab_univs_check tab -> ctable_univs_bounded (ctab_get tab).
+Proof.
+elim: tab => [|[k o] tab IH] /=; first by move=> _ ? ? ? ?.
+move=> /andP [Ho /IH H] kn nu m b /=; case: (eqb_spec kn k) => [_ Eo|_]; last exact: H.
+by move: Ho; rw Eo => /Z.leb_le.
+Qed.
+
 (** The bodies to link, the oldest first, with the universe mode of
     their compilation. *)
 Definition links (tab : ctab) : list (kername * uinstance * lambda) :=
@@ -374,6 +388,10 @@ Proof. by move=> ->. Qed.
 Lemma before_sub G pre kn bc : before G pre kn = Some bc -> G kn = Some bc.
 Proof. by rw /before; case: (G kn) => [[m b|k||nu m b]|] //; case: existsb. Qed.
 
+#[local] Instance before_univs_bounded G pre {UB : ctable_univs_bounded G} :
+  ctable_univs_bounded (before G pre).
+Proof. by move=> kn nu m b /before_sub; exact: UB. Qed.
+
 Lemma star_halt_eq c gd s s1 s2 :
   star c gd s s1 -> step_rel c gd s1 (Halt s1) -> star c gd s s2 -> step_rel c gd s2 (Halt s2) ->
   s2 = s1.
@@ -397,7 +415,7 @@ Qed.
 
 (** The simulation of the run of a closed body placed at [q]
     (as [SimProgram.compile_program_run_ext], for a program at 0). *)
-Lemma body_run ge c gd lpos ak G q lbl b v :
+Lemma body_run ge c gd lpos ak G {UB : ctable_univs_bounded G} q lbl b v :
   wf_lam 0 b -> eval_ok G [] b v ->
   const_slotsW ge c gd lpos ak noslot G [] ->
   placed ge c gd lpos q (concat (map emit_code (compile_at ge lbl b).1)) ->
@@ -436,7 +454,7 @@ Qed.
 
 (** If the run of the body returns a value and leaves no cell, this value
     is related to that of the body, in the empty world. *)
-Lemma body_val_vrel fuel ge c gd lpos ak G q lbl b v w :
+Lemma body_val_vrel fuel ge c gd lpos ak G {UB : ctable_univs_bounded G} q lbl b v w :
   wf_lam 0 b -> eval_ok G [] b v ->
   const_slotsW ge c gd lpos ak noslot G [] ->
   placed ge c gd lpos q (concat (map emit_code (compile_at ge lbl b).1)) ->
@@ -517,7 +535,7 @@ by apply: eval_ok_table_mono Hv => k bc; rw HG.
 Qed.
 
 (** The slots of the monomorphic constants, one after the other. *)
-Lemma slots_from fuel ge c gd lpos ak G bs : forall pre qs,
+Lemma slots_from fuel ge c gd lpos ak G {UB : ctable_univs_bounded G} bs : forall pre qs,
   (forall kn m b, G kn = Some (BCdefined m b) -> In kn (map (fun kb => kb.1.1) bs) ->
      In (kn, Global, b) bs) ->
   (forall kn b, In (kn, Global, b) bs -> exists m, G kn = Some (BCdefined m b)) ->
@@ -552,7 +570,7 @@ have Hstep : evals G (kn :: pre) bs /\
   move: Hevs0 => [[v Hev] Hevs]; split => //.
   have Hw : body_val fuel c gd q = Some (ge_const_val ge kn).
   { by move: Hr; case: body_val => [w|] // /eqb_val_eq ->. }
-  have Hvw := body_val_vrel _ _ _ _ _ _ _ _ _ _ _ _ Hwb Hev Hcs Hp Hw.
+  pose proof (body_val_vrel _ _ _ _ _ _ _ _ _ _ _ _ Hwb Hev Hcs Hp Hw) as Hvw.
   have [m0 Hg] := Hin2 kn b (or_introl erefl).
   move=> kn'; have [H1 [H2 H3]] := Hcs kn'; split; last split.
   2: by move=> E; apply: H2; move: E; rw /before; case: (G kn') => [[? ?|?||? ? ?]|] //=; case: ifP.
@@ -574,16 +592,14 @@ Lemma runs_poly fuel ge c gd lpos bs qs kn nu b :
   Forall link_ok bs ->
   Forall2 (fun kb q => exists lbl,
       placed ge c gd lpos q (concat (map emit_code (compile_link_at ge lbl kb.1.2 kb.2).1))) bs qs ->
-  runs_ok fuel ge c gd bs qs -> In (kn, Bound nu, b) bs ->
-  (Z.of_nat nu <= 2 ^ 62)%Z /\
+  runs_ok fuel ge c gd bs qs -> In (kn, Bound nu, b) bs -> 0 < nu ->
   exists lbl, ge_const_val ge kn = Vclos (Cpos (lpos lbl)) closure_info [] /\
     poly_code ge c gd lpos nu #|(decompose_Llam b).1| (decompose_Llam b).2 lbl.
 Proof.
 move=> Hok Hpl; elim: Hpl Hok => [|[[k md] b'] q bs' qs' [lbl Hp] Hpl IH] //=.
 move=> /Forall_cons_iff [Hk Hok] /andP [Hr Hrs] [E|Hin]; last exact: IH.
 case: E => ? ? ?; subst k md b'; clear IH.
-move: Hk Hp; rw /link_ok /=; case: nu => [|nu] //=.
-move=> /andP [/Z.leb_le Hz Hw] Hp; split => //.
+case: nu Hk Hp Hr => [|nu] Hw Hp Hr Hpos; first by lia.
 have Hw' : body_val fuel c gd q = Some (ge_const_val ge kn).
   by move: Hr; case: body_val => [w|] // /eqb_val_eq ->.
 exact: poly_body_val Hw Hp Hw'.
@@ -593,7 +609,8 @@ Qed.
     [ge] whose linked bodies are the defined constants of [G], oldest
     first. The premises [link_runs] and [evals] are checked by running
     the bodies, in the machine and in L1. *)
-Theorem link_slots fuel (ge : glob_env) (lam : lambda) (ak : nat -> nat) (G : ctable) n :
+Theorem link_slots fuel (ge : glob_env) (lam : lambda) (ak : nat -> nat) (G : ctable)
+    {UB : ctable_univs_bounded G} n :
   wf_lam n lam ->
   Forall link_ok (ge_link ge) ->
   (forall kn b, In (kn, Global, b) (ge_link ge) <-> exists m, G kn = Some (BCdefined m b)) ->
@@ -613,17 +630,16 @@ have Hpl : placed ge (pg_code P) (pg_globals P) (prog_lpos ge lam) 0 (prog_items
   exact: placed_prefix (ex_intro _ (static_code _ _) erefl) (prefix_refl _). }
 move: Hpl; rw prog_items_app => /placed_app [_]; rw Z.add_0_l => /link_starts_placed Hpl.
 have Hpoly : forall kn nu m b, G kn = Some (BCdefined_poly nu m b) -> 0 < nu ->
-    (Z.of_nat nu <= 2 ^ 62)%Z /\
     exists lbl, ge_const_val ge kn = Vclos (Cpos (prog_lpos ge lam lbl)) closure_info [] /\
       poly_code ge (pg_code P) (pg_globals P) (prog_lpos ge lam) nu #|(decompose_Llam b).1|
         (decompose_Llam b).2 lbl.
-{ move=> kn nu m b E _; apply: runs_poly Hwfl Hpl Hr _.
+{ move=> kn nu m b E Hpos; apply: runs_poly Hwfl Hpl Hr _ Hpos.
   by apply/Hlp; exists m. }
 have H0 : const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (before G []) [].
 { move=> kn; split; first by move=> m b; rw /before; case: (G kn) => [[? ?|?||? ? ?]|].
   split; first by move=> /before_sub; exact: Hax.
   by move=> nu m b /before_sub; exact: Hpoly. }
-have := slots_from _ _ _ _ _ ak G _ [] _ _ _ _ Hwfl Hpl Hr Hev H0.
+have := slots_from (UB := UB) _ _ _ _ _ ak G _ [] _ _ _ _ Hwfl Hpl Hr Hev H0.
 move=> /(_ ltac:(by move=> kn m b E _; apply/Hlk; exists m) ltac:(by move=> kn b /Hlk)
   ltac:(by move=> kn nu b /Hlp)) H kn.
 have [H1 _] := H kn; split; last split; [|by move=> /Hax|exact: Hpoly].
@@ -658,7 +674,7 @@ Proof. by case: Hck_split. Qed.
 
 (** The slots of the constants of [tab] hold the values of their bodies:
     [ConvL3Read.so_const_slots]. *)
-Theorem link_check_slots ak :
+Theorem link_check_slots {UB : ctable_univs_bounded (ctab_get tab)} ak :
   const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ctab_get tab) [].
 Proof.
 case: Hck_split => H1 H2 _ H4 H5.
@@ -670,9 +686,13 @@ apply: (link_slots fuel ge lam ak (ctab_get tab) n H1 _ _ _ _ (evals_fun_ok _ _ 
 Qed.
 
 (** The same for the table of a global environment [Σ]. *)
-Corollary link_check_ccode `{PT : prim_table} (Σ : global_env) ak : ctab_of Σ = tab ->
+Corollary link_check_ccode `{PT : prim_table} (Σ : global_env) {UB : univs_bounded Σ} ak :
+  ctab_of Σ = tab ->
   const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge lam) ak noslot (ccode Σ) [].
-Proof. by move=> E; rw -ctab_of_ccode E; exact: link_check_slots. Qed.
+Proof.
+move=> E; have UB' : ctable_univs_bounded (ctab_get tab) by rw -E ctab_of_ccode; exact: _.
+by rw -ctab_of_ccode E; exact: link_check_slots.
+Qed.
 
 (** The side conditions on the linked bodies of [Static.compiled_lcheck]. *)
 Theorem link_check_link_wf : link_wf ge.

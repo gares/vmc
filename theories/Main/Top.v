@@ -194,6 +194,12 @@ Theorem vm_conv_sound (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : odec)
         on 64-bit), and a match on [2 ^ 24] constant constructors or more
         does not even compile (vmemitcodes.ml:525). *)
     (Hctors : ctors_bounded Σ)
+    (** The constants of [Σ] have at most [2 ^ 62] universe variables, so
+        that the instance of a universe-polymorphic constant is an OCaml
+        array indexed by OCaml [int]s (Lambda/Ctable.v). Every environment
+        Rocq builds satisfies it: instances are OCaml arrays (length below
+        [2 ^ 54] on 64-bit). *)
+    (Hunivs : univs_bounded Σ)
     (** Inductive types are not universe polymorphic: the VM ignores
         universe instances (Lambda/VmInv.v). *)
     (Hmono : mono_inds Σ)
@@ -246,7 +252,7 @@ case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
   [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
   Hconv.
-exact: (vm_conv_sound_l3_types Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) ge1 ge2 D Hmono Heta pb Γ t1 t2 s1 s2 l1 l2
+exact: (vm_conv_sound_l3_types Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) (UB := Hunivs) ge1 ge2 D Hmono Heta pb Γ t1 t2 s1 s2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
   Hty1 Hty2 Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl1 Hrtbl2 Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2
@@ -271,6 +277,12 @@ Theorem vm_conv_sound_same_type (Σ : global_env_ext) (ge1 ge2 : glob_env) (D : 
         on 64-bit), and a match on [2 ^ 24] constant constructors or more
         does not even compile (vmemitcodes.ml:525). *)
     (Hctors : ctors_bounded Σ)
+    (** The constants of [Σ] have at most [2 ^ 62] universe variables, so
+        that the instance of a universe-polymorphic constant is an OCaml
+        array indexed by OCaml [int]s (Lambda/Ctable.v). Every environment
+        Rocq builds satisfies it: instances are OCaml arrays (length below
+        [2 ^ 54] on 64-bit). *)
+    (Hunivs : univs_bounded Σ)
     (** Inductive types are not universe polymorphic: the VM ignores
         universe instances (Lambda/VmInv.v). *)
     (Hmono : mono_inds Σ)
@@ -322,7 +334,7 @@ case: R1 Hran1 Hconv => l1 ak1 acc1 fw1 gdp1 stop1 popstop1
 case: R2 Hran2 Hconv => l2 ak2 acc2 fw2 gdp2 stop2 popstop2
   [/= Htr2 Hwf2 [sp2 [a2 [envv2 [x2 [X2 [Hfv2 [Hsto2 [Hld2 Hgd2]]]]]]]] Hs2 Hrun2 Hfin2]
   Hconv.
-exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) ge1 ge2 D Hmono Heta pb Γ t1 t2 T1 T2 l1 l2
+exact: (vm_conv_sound_l3_typed' Σ HΣ Hmasks Hprims (MB := MB) (SR := prim_rew_sr MB) (CB := Hctors) (UB := Hunivs) ge1 ge2 D Hmono Heta pb Γ t1 t2 T1 T2 l1 l2
   ak1 acc1 fw1 gdp1 stop1 popstop1 sp1 a1 envv1 x1 (sn_W X1) (sn_sto X1) (sn_m X1) σ01 σ11 r1
   ak2 acc2 fw2 gdp2 stop2 popstop2 sp2 a2 envv2 x2 (sn_W X2) (sn_sto X2) (sn_m X2) σ02 σ12 r2
   Hty1 Hty2 HT Htr1 Htr2 Hwf1 Hwf2 Hfv1 Hfv2 Hs1 Hs2 Hrtbl1 Hrtbl2 Hsto1 Hsto2 Hld1 Hld2 Hgd1 Hgd2

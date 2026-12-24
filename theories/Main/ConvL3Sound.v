@@ -48,6 +48,7 @@ Context `{PT : prim_table}.
 
 Section Side.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Context {UB : univs_bounded Σ}.
 (** The side runs in the environment [ge] of its program. The facts
     [machine_apply], [machine_type], ... of the relation are about any
     program compiled in [gem], which need not be [ge]. *)
@@ -142,9 +143,9 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R noslot X h f v /\
   - (* no cofixpoint is ready *)
     by move=> [_ [ρ [defs [i [args [Ev _]]]]]]; move: Hy; rw Ev => Hy; inversion Hy. }
 have [w [Hok1 Hy']] := Hw.
-have Hp := reentry_apply ge D (ccode Σ) R noslot X h f v k 1 h' r w Hok Hf Hs Haf
+have Hp := reentry_apply (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R noslot X h f v k 1 h' r w Hok Hf Hs Haf
   ((proj2 (proj2 (eval_ok_sl (ccode Σ)))) _ _ _ Hok1).
-by exists w; split; first by split => //; apply: (machine_apply_of_ok gem Σ Hgem).
+by exists w; split; first by split => //; apply: (machine_apply_of_ok gem Σ Hgem (UB := UB)).
 Qed.
 
 (** [decompose_vfun2] on one side: [m] fresh variables. *)
@@ -158,9 +159,9 @@ Proof.
 move=> Hok Hs Hy Hf Hm Hmn Haf.
 inversion Hy as [| |k' ρ' n' b' Hex Hall E1 E2|]; subst.
 have [w Hw] := Hex m Hm Hmn.
-have Hp := reentry_apply ge D (ccode Σ) R noslot X h f _ k m h' r w Hok Hf Hs Haf
+have Hp := reentry_apply (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R noslot X h f _ k m h' r w Hok Hf Hs Haf
   ((proj2 (proj2 (eval_ok_sl (ccode Σ)))) _ _ _ Hw).
-exists w; split; first by split => //; apply: (machine_apply_of_ok gem Σ Hgem).
+exists w; split; first by split => //; apply: (machine_apply_of_ok gem Σ Hgem (UB := UB)).
 by split => //; apply: Hall Hw.
 Qed.
 
@@ -207,6 +208,7 @@ End Side.
 
 Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Context {UB : univs_bounded Σ}.
 (** Each side has its own compiler environment, [ge1] and [ge2]. The
     [machine_*] facts of the relation are stated with [ge1] for both sides:
     they hold of any environment whose constants satisfy [const_gd_ok]. *)
@@ -480,8 +482,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   have [X2' [_ [Hs2' Hrt2]]] := reentry_type ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ HR2 Har2
     Hrz2 Hsw2 Hs2 Ht2 ((eval_ok_sl (ccode Σ)).1 _ _ _ Hev2).
   apply: (csw_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ vt1' vt2') => //.
-  + by split => //; apply: (machine_type_of_ok ge1 Σ Hgd1).
-  + by split => //; apply: (machine_type_of_ok ge1 Σ Hgd1).
+  + by split => //; apply: (machine_type_of_ok ge1 Σ Hgd1 (UB := UB)).
+  + by split => //; apply: (machine_type_of_ok ge1 Σ Hgd1 (UB := UB)).
   + by apply: (IHt X1' X2') => //; [apply: Hvt1|apply: Hvt2].
   + apply: (IHb X1 X2 (Conv.rtbl Σ ci1) ci1 ρ1 pt1 brs1 z1 rt1 ci2 ρ2 pt2 brs2 z2 rt1 Hs1 Hs2 Er1
       (incl_refl _) Ec _ _ Hsr1 Hsr2).
@@ -520,8 +522,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
   have [X2' [_ [Hs2' Hr2]]] := reentry_branch ge2 D (ccode Σ) R2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     HR2 Har2 Hrz2 Hsw2 Han2 Hs2 Hb2 Has2 (run_switch_ok_sl _ _ _ _ _ Hw2) Htg2.
   apply: (cbw_cons _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ w1 w2).
-  + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1).
-  + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1).
+  + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1 (UB := UB)).
+  + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1 (UB := UB)).
   + rw Nat2Z.id in IHc; apply: (IHc X1' X2') => //; [exact: Hall1 Hin1 Hw1|exact: Hall2 Hin2 Hw2].
   + apply: (IHb X1 X2 lrt' ci1 ρ1 pt1 brs1 zw1 rt1 ci2 ρ2 pt2 brs2 zw2 rt2 Hs1 Hs2 Ert
       (fun x Hx => Hin x (or_intror Hx)) Ec _ _ Hsr1 Hsr2).

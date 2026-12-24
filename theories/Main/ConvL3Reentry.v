@@ -40,6 +40,7 @@ Section Reentry.
 Variables (ge : glob_env) (D : odec).
 (** The table of compiled constant bodies. *)
 Variable (G : ctable).
+Context {UB : ctable_univs_bounded G}.
 #[local] Abbreviation apply_sl := (apply_sl G).
 #[local] Abbreviation eval_sl := (eval_sl G).
 #[local] Abbreviation run_switch_sl := (run_switch_sl G).

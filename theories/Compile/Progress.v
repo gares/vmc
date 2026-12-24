@@ -669,7 +669,7 @@ Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ) (HPT : prim_ta
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Context (Hcc : ccode_sound Σ) (Hmk : masks_ok Σ)
   (Hccons : consts_bodies (ccode Σ)).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Local Abbreviation eval_ok := (eval_ok (ccode Σ)).
 Local Abbreviation eval_args_ok := (eval_args_ok (ccode Σ)).
 Local Abbreviation apply_ok := (apply_ok (ccode Σ)).
@@ -1987,7 +1987,7 @@ Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Context (Hcc : ccode_sound Σ)
   (Hccons : consts_bodies (ccode Σ))
   (Halias : alias_ok Σ (ccode Σ)) (Hmk : masks_ok Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Local Abbreviation wrong := (wrong (ccode Σ)).
 Local Abbreviation wrong_apply := (wrong_apply (ccode Σ)).
 Local Abbreviation fixok := (fixok (ccode Σ)).

@@ -69,6 +69,7 @@ Scheme vready_mut := Induction for vready Sort Prop
 
 Section Weaken.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
+Context {UB : univs_bounded Σ}.
 Context (HPT : prim_table_wf Σ) {MB : rew_meta prim_rules}.
 Variable (sl : nat -> Prop).
 
@@ -142,7 +143,7 @@ End Weaken.
 Section CofixReady.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 Variable (sl : nat -> Prop).
 Let Hcc := ccode_soundness Σ wfΣ.
@@ -293,6 +294,7 @@ End CofixReady.
 
 Section Whd.
 Context {cf : checker_flags} (Σ : global_env_ext).
+Context {UB : univs_bounded Σ}.
 Variables (ge : glob_env) (D : odec) (sl : nat -> Prop).
 
 Definition zip_vready (k : nat) (z : zipper) : Prop :=
@@ -383,7 +385,7 @@ Section Side.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 (** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 (** The side runs in the environment [ge] of its program. The facts
     [machine_apply], [machine_type], ... of the relation are about any
@@ -543,10 +545,10 @@ have [f [Hf [Haf [E Hw]]]] : exists f, rreads ge R sl X h f v /\
     + apply: sl_apply_cofix Hd Hb _ => //; rw length_app /=; lia.
     + exact: cofix_fresh_vready. }
 have [w [Hok1 Hy']] := Hw.
-have Hp := reentry_apply ge D (ccode Σ) R sl X h f v k 1 h' r w Hok Hf Hs Haf Hok1.
+have Hp := reentry_apply (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R sl X h f v k 1 h' r w Hok Hf Hs Haf Hok1.
 exists w; split => //.
 have Hok1' := (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hok1.
-by split => //; apply: (machine_apply_of_ok gem Σ Hgem).
+by split => //; apply: (machine_apply_of_ok gem Σ Hgem (UB := UB)).
 Qed.
 
 (** [decompose_vfun2] on one side: [m] fresh variables. *)
@@ -561,9 +563,9 @@ move=> Hok Hg Hy Hf Hm Hmn Haf.
 inversion Hy as [ρ' n' b' Hc| | | | | |]; subst.
 have [Hnw Hres] := clos_reentry Σ wfΣ Hmk HPT sl k ρ n b m Hc Hm Hmn.
 have [w Hw] := back_apply3 ge D (ccode Σ) R sl X h f _ k m h' r Hok Hf Hg Haf Hm Hnw.
-have Hp := reentry_apply ge D (ccode Σ) R sl X h f _ k m h' r w Hok Hf Hg Haf Hw.
+have Hp := reentry_apply (UB := ccode_univs_bounded Σ UB) ge D (ccode Σ) R sl X h f _ k m h' r w Hok Hf Hg Haf Hw.
 have Hw' := (eval_sl_ok (ccode Σ) sl).2.2 _ _ _ Hw.
-exists w; split; first by split => //; apply: (machine_apply_of_ok gem Σ Hgem).
+exists w; split; first by split => //; apply: (machine_apply_of_ok gem Σ Hgem (UB := UB)).
 by split => //; apply: Hres.
 Qed.
 
@@ -835,7 +837,7 @@ have Hgd0 : SimSwitch.repr_gd (pg_globals (rs_P ge R)) (rs_acc R) (rs_fw R) (rs_
   exact: SimSwitch.repr_gd_weaken _ _ _ _ _ _ HsubA (si_gd _ _ _ _ _ _ _ _ _ _ Hs).
 have Hcs := rsnap_consts ge (ccode Σ) R sl X h Hs.
 have Hsto := si_sto _ _ _ _ _ _ _ _ _ _ Hs.
-have Hacc := cofix_body_back_accu_ok ge (rs_prog ge R) (pg_globals (rs_P ge R)) lpos (rs_ak R) sl
+have Hacc := cofix_body_back_accu_ok (UB := ccode_univs_bounded Σ UB) ge (rs_prog ge R) (pg_globals (rs_P ge R)) lpos (rs_ak R) sl
   (ccode Σ) (sn_W X) Hcs md ρ k defs i lbls tcs FVT fvs j ty bd lbj xs (rs_stop R) [] σ Hcc Hmo Hwf HFV
   Huf Hd Hl Hvs Hnw (so_stop _ _ _ _ Hok) Hsto.
 move: Hrun => [σ1 [Hrun [Hfin Eh]]]; subst h1'.
@@ -904,7 +906,7 @@ split => //; split => //; split.
   have [vt [Hev [X' [_ [Hs' Hrd]]]]] := cofix_type_run ge D (ccode Σ) R sl X h cw md ρ defs i1 lbls tcs FVT
     fvs l0 lb fs tcs3 cfs j ty bd tc hr.1 hr.2 Hok Hs Hcc Hmo Hwf HFV Huf Hx Hrc Ed Etc Hrun Hnw.
   have Hev' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev.
-  exists vt; split; first by split => //; apply: (machine_cofixtype_of_ok gem Σ Hgem).
+  exists vt; split; first by split => //; apply: (machine_cofixtype_of_ok gem Σ Hgem (UB := UB)).
   by exists X'; do 2 (split => //); apply: Hvr.
 - apply: Forall2_build2; first by rw -(Forall2_length Hbd) Hlc.
   move=> j [ty bd] hr Ed Ehr.
@@ -918,7 +920,7 @@ split => //; split => //; split.
   have [vb [Hcbo [X' [Hs' Hrd]]]] := cofix_body_run R sl X h cw md ρ defs i1 lbls tcs FVT fvs l0 lb fs tcs3
     cfs k j ty bd lbj hr.1 hr.2 Hok Hs Hcc Hmo Hwf HFV Huf Hx Hrc Ed Hlbj Hmcb Hnw.
   exists vb; split.
-  + by split => //; apply: (machine_cofix_body_of_ok gem Σ Hgem).
+  + by split => //; apply: (machine_cofix_body_of_ok gem Σ Hgem (UB := UB)).
   + by exists X'; do 2 (split => //); apply: Hready.
 Qed.
 
@@ -960,7 +962,7 @@ Section Sound.
 Context {cf : checker_flags} (Σ : global_env_ext) (wfΣ : wf Σ).
 (** Genlambda's dummy for an erased parameter has a denotation (Denote.v). *)
 Context (Hmk : masks_ok Σ) (HPT : prim_table_wf Σ).
-Context {CB : ctors_bounded Σ}.
+Context {CB : ctors_bounded Σ} {UB : univs_bounded Σ}.
 Context {MB : rew_meta prim_rules} {SR : rew_sr prim_rules}.
 (** Each side has its own compiler environment, [ge1] and [ge2]. The
     [machine_*] facts of the relation are stated with [ge1] for both sides:
@@ -1133,7 +1135,7 @@ have Htypes : forall ge R X h f ρ defs i0 args b fs cs tcs inf tys,
   have [vt [Hev [X' [_ [Hs' Hrd]]]]] := fix_type_run ge D (ccode Σ) R sl X h f ρ defs i0 b i fs cs tcs inf
     j d tc hr.1 hr.2 (so_fw_code _ _ _ _ HR) HR Hr Hs Hrf Ed Etc Hrun Hnw.
   have Hev' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev.
-  exists vt; split; first by split => //; apply: (machine_fixtype_of_ok ge1 Σ Hgd1).
+  exists vt; split; first by split => //; apply: (machine_fixtype_of_ok ge1 Σ Hgd1 (UB := UB)).
   by exists X'; do 2 (split => //); apply: Hvr. }
 have [vts1 [Hvt1 Hrd1]] := Htypes ge1 R1 X1 h1 f1 ρ1 defs1 i1 args1 b1 fs1 cs1 tcs1 inf1 tys1 HR1 Hr1 Hs1
   Hrf1 Hl1 Hft1 Hty1.
@@ -1471,8 +1473,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
     Hrz2 Hsw2 Hs2 Ht2 Hev2.
   have Hev1' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev1; have Hev2' := (eval_sl_ok (ccode Σ) sl).1 _ _ _ Hev2.
   apply: (csw_switch _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ vt1' vt2') => //.
-  + by split => //; apply: (machine_type_of_ok ge1 Σ Hgd1).
-  + by split => //; apply: (machine_type_of_ok ge1 Σ Hgd1).
+  + by split => //; apply: (machine_type_of_ok ge1 Σ Hgd1 (UB := UB)).
+  + by split => //; apply: (machine_type_of_ok ge1 Σ Hgd1 (UB := UB)).
   + apply: (IHt sl X1' X2') => //; apply: (vready_of_typed Σ wfΣ HPT).
     * by case: (Hvt1 _ Hev1') => [H|[n [b H]]]; [left|right; exists ρ1, n, b].
     * by case: (Hvt2 _ Hev2') => [H|[n [b H]]]; [left|right; exists ρ2, n, b].
@@ -1525,8 +1527,8 @@ apply: (conv3_mut (compare_sort Σ) D (rs_side ge1 R1) (rs_side ge2 R2)
     _ _ _ HR2 Har2 Hrz2 Hsw2 Han2 Hs2 Hb2 Has2 Hw2 Htg2.
   have Hw1' := run_switch_sl_ok _ _ _ _ _ _ Hw1; have Hw2' := run_switch_sl_ok _ _ _ _ _ _ Hw2.
   apply: (cbw_cons _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ w1 w2).
-  + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1).
-  + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1).
+  + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1 (UB := UB)).
+  + by split => //; apply: (machine_branch_of_ok ge1 Σ Hgd1 (UB := UB)).
   + rw Nat2Z.id in IHc; apply: (IHc sl X1' X2') => //; apply: (vready_of_typed Σ wfΣ HPT); left;
       [exact: Hres1 Hw1'|exact: Hres2 Hw2'].
   + apply: (IHb sl X1 X2 lrt' ci1 ρ1 pt1 brs1 zw1 rt1 ci2 ρ2 pt2 brs2 zw2 rt2 Hs1 Hs2 Ert

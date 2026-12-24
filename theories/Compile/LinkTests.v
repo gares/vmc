@@ -70,11 +70,14 @@ Example prog_run :
   body_val 1000 (pg_code P) (pg_globals P) 0 = Some (nat_v 14).
 Proof. by vm_compute. Qed.
 
+#[local] Instance tab_univs : ctable_univs_bounded (ctab_get tab).
+Proof. by apply: ctab_univs_check_ok; vm_compute. Qed.
+
 (** The hypotheses of the main theorems on the constants. *)
 Example prog_slots ak :
   let P := compile_program ge prog in
   const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge prog) ak noslot (ctab_get tab) [].
-Proof. exact: link_check_slots prog_check ak. Qed.
+Proof. exact (link_check_slots _ _ _ _ _ _ _ prog_check ak). Qed.
 
 Example prog_gd_ok k n : field (ge_const_val ge k) 1 <> Some (Vforeign n).
 Proof. exact: link_check_gd_ok prog_check k n. Qed.
@@ -116,11 +119,14 @@ Definition pvals : list (kername * value) := Eval vm_compute in load_vals 100 ge
 Example poly_check : link_check 100 100 ge0 ptab pvals 0 prog.
 Proof. by vm_compute. Qed.
 
+#[local] Instance ptab_univs : ctable_univs_bounded (ctab_get ptab).
+Proof. by apply: ctab_univs_check_ok; vm_compute. Qed.
+
 Example poly_slots ak :
   let ge := link_env ge0 ptab pvals in
   let P := compile_program ge prog in
   const_slotsW ge (pg_code P) (pg_globals P) (prog_lpos ge prog) ak noslot (ctab_get ptab) [].
-Proof. exact: link_check_slots poly_check ak. Qed.
+Proof. exact (link_check_slots _ _ _ _ _ _ _ poly_check ak). Qed.
 
 (** A body whose universe variables are not those of its constant is
     rejected. *)
